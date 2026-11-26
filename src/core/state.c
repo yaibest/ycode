@@ -139,6 +139,7 @@ void yc_emit_summary(yc_thread *t) {
     const yc_item *ask = NULL;
     for (int i = t->nitems - 1; i >= 0 && left > 0; i--)
         if (t->items[i].kind == IT_PERMISSION && !t->items[i].resolved && t->items[i].token) { ask = &t->items[i]; left--; }
+    if (t->bg) { m->blob = yc_strdup(t->bg); m->nblob = strlen(t->bg); }   /* its background tasks */
     if (t->review.turn) {   /* the turn waiting for review */
         char s[YC_REVIEW_TEXT];
         yc_review_put(s, sizeof s, &t->review);
@@ -221,6 +222,8 @@ void yc_thread_free(yc_thread *t) {
     free(t->items);
     free(t->title); free(t->agent); free(t->session); free(t->branch); free(t->worktree);
     free(t->config_json);
+    free(t->want_config);
+    free(t->bg);
     free(t->resume_at);
     for (yc_msg *m = t->deferred, *n; m; m = n) { n = m->next; yc_msg_free(m); }
     free(t);
@@ -402,6 +405,27 @@ void yc_ev_tool(yc_thread *t, const char *tool_id, const char *title, const char
     yc_item_emit(t, it);
 }
 
+void yc_ev_tool_note(yc_thread *t, const char *tool_id, const char *line) {
+    if (!tool_id || !line || !*line) return;
+    yc_item *it = NULL;
+    for (int i = t->nitems - 1; i >= 0; i--)
+        if (t->items[i].kind == IT_TOOL && t->items[i].tool_id && !strcmp(t->items[i].tool_id, tool_id)) { it = &t->items[i]; break; }
+    if (!it) return;   /* its tool not reported (yet): the step is not shown */
+    if (yc_count_lines(it->text.p, it->text.len) > YC_SUB_LINES) return;
+    size_t n = strcspn(line, "\n");
+    if (n > 300) n = 300;   /* one step, one short line */
+    yc_buf_puts(&it->text, "\n");
+    yc_buf_append(&it->text, line, n);
+    yc_item_emit(t, it);
+}
+
+void yc_ev_background(yc_thread *t, const char *lines) {
+    if (lines && !*lines) lines = NULL;
+    if ((!lines && !t->bg) || (lines && t->bg && !strcmp(lines, t->bg))) return;
+    yc_replace(&t->bg, lines);
+    yc_emit_summary(t);
+}
+
 void yc_ev_plan(yc_thread *t, const char *entries_json) {
     yc_item *it = t->plan_seq >= 0 ? yc_item_get(t, t->plan_seq) : NULL;
     if (!it) { it = yc_item_new(t, IT_PLAN); t->plan_seq = it->seq; }
@@ -424,9 +448,56 @@ yc_item *yc_ev_permission(yc_thread *t, const char *title, const char *detail, c
     return it;
 }
 
+char *yc_want_take(yc_thread *t, const char *id) {
+    if (!t->want_config || !id) return NULL;
+    yyjson_doc *d = yyjson_read(t->want_config, strlen(t->want_config), 0);
+    yyjson_mut_doc *m = yyjson_doc_mut_copy(d, NULL);
+    yyjson_doc_free(d);
+    yyjson_mut_val *root = yyjson_mut_doc_get_root(m);
+    yyjson_mut_val *v = yyjson_mut_obj_get(root, id);
+    char *value = yyjson_mut_is_str(v) ? yc_strdup(yyjson_mut_get_str(v)) : NULL;
+    if (value) yyjson_mut_obj_remove_key(root, id);
+    free(t->want_config);
+    t->want_config = yyjson_mut_obj_size(root) ? yyjson_mut_write(m, 0, NULL) : NULL;
+    yyjson_mut_doc_free(m);
+    return value;
+}
+
+/* the choices made before the session, set as their options are reported (one the driver took at start
+ * is gone from them; an option this session lacks is kept until the first turn ends) */
+static void apply_wanted(yc_thread *t, const char *config_json) {
+    if (!t->want_config || !t->drv || !t->driver->set_config) return;
+    yyjson_doc *d = yyjson_read(config_json, strlen(config_json), 0);
+    size_t i, n, j, k;
+    yyjson_val *o, *c;
+    char *ids[16];
+    int nids = 0;
+    yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, o) {
+        const char *id = yc_jstr(o, "id");
+        if (!id || nids == 16) continue;
+        yyjson_arr_foreach(yyjson_obj_get(o, "options"), j, k, c) {   /* a value it offers */
+            yyjson_val *w = NULL;
+            yyjson_doc *wd = yyjson_read(t->want_config, strlen(t->want_config), 0);
+            w = yyjson_obj_get(yyjson_doc_get_root(wd), id);
+            bool match = yyjson_is_str(w) && yc_jstr(c, "value") && !strcmp(yc_jstr(c, "value"), yyjson_get_str(w));
+            yyjson_doc_free(wd);
+            if (match) { ids[nids++] = yc_strdup(id); break; }
+        }
+    }
+    yyjson_doc_free(d);
+    for (int q = 0; q < nids; q++) {   /* set_config reports again: want_config already without it, no loop */
+        char *value = yc_want_take(t, ids[q]);
+        if (value) t->driver->set_config(t, ids[q], value);
+        free(value);
+        free(ids[q]);
+    }
+}
+
 void yc_ev_config(yc_thread *t, const char *config_json) {
     if (!config_json) return;
     yc_replace(&t->config_json, config_json);
+    yc_agent_opts_put(t->agent, config_json);   /* the agent's options, for a draft of it */
+    apply_wanted(t, config_json);
     yc_msg *m = yc_msg_new(EV_CONFIG);
     m->thread = t->id;
     m->s1 = yc_strdup(config_json);

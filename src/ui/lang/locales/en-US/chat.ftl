@@ -59,6 +59,23 @@ chat-tool-fetch-now = Fetching
 chat-tool-fetch-done = Fetched
 chat-tool-list-now = Listing
 chat-tool-list-done = Listed
+chat-background = { $n ->
+    [one] { $n } background task
+   *[other] { $n } background tasks
+}
+chat-background-title = Still running
+chat-background-agent = { "Sub-agent: " }
+chat-tool-agent-now = Delegating
+chat-tool-agent-done = Delegated
+chat-ask-agent = Sub-agent
+chat-agent-steps = { $n ->
+    [one] { $n } tool
+   *[other] { $n } tools
+}
+chat-tools-agent = delegated { $n ->
+    [one] { $n } task
+   *[other] { $n } tasks
+}
 chat-tool-other-now = Calling
 chat-tool-other-done = Called
 # the empty thread's line; the project's name is marked in it

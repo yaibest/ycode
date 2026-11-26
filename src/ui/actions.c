@@ -106,6 +106,7 @@ void ui_send_draft(ui_thread *d, const char *files_json) {
     m->i1 = d->draft_worktree;
     m->s2 = yc_strdup(d->draft);
     m->s3 = files_json ? yc_strdup(files_json) : NULL;
+    m->s4 = model_draft_choices(d);   /* its mode, model and level, from the first turn */
     yc_core_send(m);
     M.select_next_new = project;   /* selected as it comes (model.c) */
     ui_project *p = model_project(project);

@@ -7,6 +7,8 @@
  * Only installed commands are offered; nothing is downloaded or bundled. */
 #include "core/core_internal.h"
 #include "os/env.h"
+#include "core/res.h"
+#include "core/store.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -170,4 +172,74 @@ void yc_argv_free(char **argv) {
     if (!argv) return;
     for (int i = 0; argv[i]; i++) free(argv[i]);
     free(argv);
+}
+
+/* ---- the options each agent reported last (RK_AGENTOPTS) ----
+ * A draft has no session, so nothing reports its agent's mode, model or level: what a session of that
+ * agent reported last stands for them (research/ycode-对话页优化设计.html 2.2). Kept in memory and in
+ * the store (ui_state "agent_options", {agent: [options]}), written when it changes (a small write). */
+#define AGENT_OPTS 32          /* agents remembered; past it, the oldest written goes */
+#define AGENT_OPTS_MAX 65536   /* one agent's options as JSON; a longer report is not kept */
+static struct { char *agent, *json; } OPTS[AGENT_OPTS];
+static int nopts;
+
+static void opts_save(void) {
+    yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *o = yyjson_mut_obj(d);
+    for (int i = 0; i < nopts; i++) {
+        yyjson_doc *v = yyjson_read(OPTS[i].json, strlen(OPTS[i].json), 0);
+        if (v) yyjson_mut_obj_add_val(d, o, OPTS[i].agent, yyjson_val_mut_copy(d, yyjson_doc_get_root(v)));
+        yyjson_doc_free(v);
+    }
+    yyjson_mut_doc_set_root(d, o);
+    char *json = yyjson_mut_write(d, 0, NULL);
+    yyjson_mut_doc_free(d);
+    if (json) yc_store_put_ui("agent_options", json);
+    free(json);
+}
+
+static void opts_set(const char *agent, const char *json) {
+    int i = 0;
+    while (i < nopts && strcmp(OPTS[i].agent, agent)) i++;
+    if (i == nopts) {
+        if (nopts == AGENT_OPTS) {   /* the oldest goes */
+            free(OPTS[0].agent); free(OPTS[0].json);
+            memmove(&OPTS[0], &OPTS[1], sizeof OPTS[0] * (AGENT_OPTS - 1));
+            i = --nopts;
+        }
+        OPTS[i].agent = yc_strdup(agent);
+        OPTS[i].json = NULL;
+        nopts++;
+    }
+    yc_replace(&OPTS[i].json, json);
+}
+
+void yc_agent_opts_load(void) {
+    char *saved = yc_store_get_ui("agent_options");
+    yyjson_doc *d = saved ? yyjson_read(saved, strlen(saved), 0) : NULL;
+    size_t i, n;
+    yyjson_val *k, *v, *root = yyjson_doc_get_root(d);
+    if (yyjson_is_obj(root)) yyjson_obj_foreach(root, i, n, k, v) {   /* the macro steps past a NULL object's first key: not with none */
+        char *json = yyjson_is_arr(v) ? yyjson_val_write(v, 0, NULL) : NULL;
+        if (json && strlen(json) <= AGENT_OPTS_MAX) opts_set(yyjson_get_str(k), json);
+        free(json);
+    }
+    yyjson_doc_free(d);
+    free(saved);
+}
+
+void yc_agent_opts_put(const char *agent, const char *config_json) {
+    if (!agent || !config_json || strlen(config_json) > AGENT_OPTS_MAX) return;
+    for (int i = 0; i < nopts; i++)
+        if (!strcmp(OPTS[i].agent, agent) && !strcmp(OPTS[i].json, config_json)) return;   /* the same again */
+    opts_set(agent, config_json);
+    opts_save();
+    yc_res_invalidate((yc_rkey){ RK_AGENTOPTS, 0, 0, (char *)agent });
+}
+
+char *yc_res_agentopts_now(yc_rkey key, size_t *n, char **err) {
+    (void)err;
+    for (int i = 0; key.path && i < nopts; i++)
+        if (!strcmp(OPTS[i].agent, key.path)) { *n = strlen(OPTS[i].json); return yc_strdup(OPTS[i].json); }
+    return NULL;   /* not reported yet: invalidated when it is */
 }

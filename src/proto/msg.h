@@ -30,7 +30,9 @@ enum {
                           (Unix ms, 0 none): what the sidebar and the window show without the items (R7: the core's clock);
                           the oldest request waiting, to answer it from the thread list (CMD_PERMISSION): seq its item, s1 its
                           title, s2 its options (the item's s3), s3 the start of its detail (YC_ASK_DETAIL bytes at most);
-                          s4 the turn waiting for review (proto/items.h yc_review's text), NULL none */
+                          s4 the turn waiting for review (proto/items.h yc_review's text), NULL none; blob the agent's background
+                          tasks still running (a shell started in the background, a sub-agent), a line each "id \t kind \t what",
+                          at most YC_BG_TASKS of them, NULL none */
     EV_ITEM,           /* thread, seq, i1 kind, i2 tool status, s1 text, s2 title, s3 input, s4 output, i3 resolved; ver the items' version
                           (the item's own from now on); base the output's whole length when s4 is cut (proto/items.h yc_out_cut), else 0.
                           RK_ITEMS: sent only while the UI subscribes to the thread's items */
@@ -66,7 +68,8 @@ enum {
     CMD_NONE = 100,
     CMD_ADD_PROJECT,       /* s1 path */
     CMD_REMOVE_PROJECT,    /* project */
-    CMD_NEW_THREAD,        /* project, s1 agent id, i1 use worktree, s2 its first message, s3 that message's files (as CMD_PROMPT's s2):
+    CMD_NEW_THREAD,        /* project, s1 agent id, i1 use worktree, s2 its first message, s3 that message's files (as CMD_PROMPT's s2),
+                              s4 the draft's choices of the agent's options, JSON {"model": "opus", ...}, in effect from the first turn:
                               the UI's draft becomes a thread when its first message is sent (no s2: only made) */
     CMD_DELETE_THREAD,     /* thread */
     CMD_SET_AGENT,         /* thread, s1 agent id (only before the session starts) */
@@ -119,6 +122,8 @@ enum {
 
 #define YC_ATTACH_MAX ((size_t)20 << 20)   /* a pasted picture's bytes; a larger one is refused (the clipboard read stops there too) */
 
+#define YC_BG_TASKS 32      /* EV_SUMMARY's background tasks listed; past them, not */
+#define YC_BG_WHAT 160      /* a background task's description, cut there */
 #define YC_ASK_DETAIL 400   /* EV_SUMMARY s3: the rest of a long command is cut (the thread has it whole) */
 
 /* item kinds */
@@ -166,6 +171,8 @@ enum {
                           the hits in batches as they are found, RES_SNAP then RES_DELTAs, each line "path \t line \t col \t len \t at \t text"
                           (core/fs/search.c); the last batch ends with the line "\tdone". A new query is a new key: letting go of
                           the old one stops its search */
+    RK_AGENTOPTS,      /* path an agent's id: the configOptions it reported last (JSON, as EV_CONFIG's), kept across runs: a draft
+                          shows its mode, model and level before any session (agents.c); not there until it has reported once */
     RK_KINDS
 };
 enum { RES_SNAP = 1, RES_DELTA, RES_SAME, RES_ERROR, RES_GONE };

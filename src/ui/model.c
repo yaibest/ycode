@@ -110,6 +110,39 @@ static const char *js(yyjson_val *o, const char *k) {
     return yyjson_is_str(v) ? yyjson_get_str(v) : NULL;
 }
 
+static void parse_configs(ui_thread *t, const char *json);
+
+/* a draft has no session: its agent's options last reported stand for them; a choice made in the draft
+ * stays when they come again (another version, the same agent) as long as the value is still offered */
+void model_draft_configs(ui_thread *d, const char *json) {
+    char *ids[16], *vals[16];
+    int n = 0;
+    for (int i = 0; i < d->nconfigs && n < 16; i++)
+        if (d->configs[i].id && d->configs[i].current) { ids[n] = yc_strdup(d->configs[i].id); vals[n++] = yc_strdup(d->configs[i].current); }
+    parse_configs(d, json);
+    for (int i = 0; i < d->nconfigs; i++) {
+        ui_config *c = &d->configs[i];
+        for (int k = 0; k < n; k++) {
+            if (!c->id || strcmp(c->id, ids[k])) continue;
+            for (int q = 0; q < c->nchoices; q++)
+                if (!strcmp(c->choices[q].value, vals[k])) { c->selected = q; yc_replace(&c->current, vals[k]); }
+        }
+    }
+    for (int k = 0; k < n; k++) { free(ids[k]); free(vals[k]); }
+}
+
+char *model_draft_choices(const ui_thread *d) {
+    if (!d->nconfigs) return NULL;
+    yyjson_mut_doc *doc = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *o = yyjson_mut_obj(doc);
+    for (int i = 0; i < d->nconfigs; i++)
+        if (d->configs[i].id && d->configs[i].current) yyjson_mut_obj_add_strcpy(doc, o, d->configs[i].id, d->configs[i].current);
+    yyjson_mut_doc_set_root(doc, o);
+    char *json = yyjson_mut_write(doc, 0, NULL);
+    yyjson_mut_doc_free(doc);
+    return json;
+}
+
 static void parse_configs(ui_thread *t, const char *json) {
     free_configs(t);
     yyjson_doc *d = json ? yyjson_read(json, strlen(json), 0) : NULL;
@@ -218,7 +251,7 @@ static void free_thread(ui_thread *t) {
     for (int i = 0; i < t->nattach; i++) free(t->attach[i]);
     free(t->attach);
     free(t->title); free(t->agent); free(t->branch); free(t->worktree); free(t->cost);
-    free(t->ask_title); free(t->ask_options); free(t->ask_detail);
+    free(t->ask_title); free(t->ask_options); free(t->ask_detail); free(t->opts_agent); free(t->bg);
     free(t);
 }
 
@@ -1082,6 +1115,9 @@ void model_apply(yc_msg *m) {
         yc_replace(&t->ask_options, m->s2);
         yc_replace(&t->ask_detail, m->s3);
         yc_review_get(m->s4, &t->review);
+        yc_replace(&t->bg, m->nblob ? m->blob : NULL);   /* its background tasks */
+        t->nbg = 0;
+        for (const char *c = t->bg; c && *c; c++) t->nbg += *c == '\n';
         break;
     }
     case EV_ITEM: {

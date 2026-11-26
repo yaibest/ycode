@@ -112,7 +112,7 @@ static float chevron_angle(int64_t key, bool open, double now) {
 }
 
 /* a tool's kind (the ACP kind in its text, "list" ycode's own): its icon, verbs and the run's count */
-enum { TK_READ, TK_EDIT, TK_SEARCH, TK_EXECUTE, TK_FETCH, TK_OTHER, TK_LIST, TK_COUNT };
+enum { TK_READ, TK_EDIT, TK_SEARCH, TK_EXECUTE, TK_FETCH, TK_OTHER, TK_LIST, TK_AGENT, TK_COUNT };   /* list, agent: ycode's own */
 
 /* a 14 point line mark for the kind, centered on (cx, cy) (research/ycode-对话页优化设计.html 6.1) */
 static void tool_icon(cui_ctx *ui, int kind, float cx, float cy, cui_color c) {
@@ -132,6 +132,7 @@ static void tool_icon(cui_ctx *ui, int kind, float cx, float cy, cui_color c) {
         cui_draw_arc(ui, (cui_vec2){ cx - 6.0f, cy }, 7.4f, -0.71f, 0.71f, 1.1f, c);
         break;
     case TK_LIST: ui_icon_folder_line(ui, cx, cy, c); break;
+    case TK_AGENT: ui_icon_sessions(ui, cx, cy, 0.8f, c); break;   /* a sub-agent: a conversation of its own */
     default: ui_icon_gear(ui, cx, cy, c); break;
     }
 }
@@ -197,9 +198,10 @@ static void paint_item_row(cui_ctx *ui, cui_rect r, void *user) {
 }
 
 static int tool_kind_of(const ui_item *it) {   /* the ACP kind in its text */
-    static const char *const kinds[] = { "read", "edit", "search", "execute", "fetch", "other", "list" };
+    static const char *const kinds[] = { "read", "edit", "search", "execute", "fetch", "other", "list", "agent" };
     if (!it->loaded || !it->text.p) return TK_OTHER;
-    for (int k = 0; k < TK_COUNT; k++) if (!strcmp(it->text.p, kinds[k])) return k;
+    size_t kn = strcspn(it->text.p, "\n");   /* its first line: a sub-agent's steps follow (yc_ev_tool_note) */
+    for (int k = 0; k < TK_COUNT; k++) if (strlen(kinds[k]) == kn && !strncmp(it->text.p, kinds[k], kn)) return k;
     if (!strcmp(it->text.p, "delete") || !strcmp(it->text.p, "move")) return TK_EDIT;
     return TK_OTHER;
 }
@@ -222,7 +224,7 @@ static int title_kind(const char *src) {
     static const struct { const char *name; int kind; } names[] = {
         { "Bash", TK_EXECUTE }, { "run", TK_EXECUTE }, { "Read", TK_READ }, { "read", TK_READ }, { "Edit", TK_EDIT }, { "Write", TK_EDIT },
         { "MultiEdit", TK_EDIT }, { "write", TK_EDIT }, { "edit", TK_EDIT }, { "Grep", TK_SEARCH }, { "Search", TK_SEARCH }, { "Glob", TK_LIST },
-        { "LS", TK_LIST }, { "List", TK_LIST }, { "WebFetch", TK_FETCH }, { "WebSearch", TK_FETCH } };
+        { "LS", TK_LIST }, { "List", TK_LIST }, { "WebFetch", TK_FETCH }, { "WebSearch", TK_FETCH }, { "Agent", TK_AGENT }, { "Task", TK_AGENT } };
     if (src[0] == '$' && src[1] == ' ') return TK_EXECUTE;
     size_t w = strcspn(src, ": \n");
     for (size_t i = 0; i < sizeof names / sizeof names[0]; i++)
@@ -230,11 +232,23 @@ static int title_kind(const char *src) {
     return TK_OTHER;
 }
 
+/* a sub-agent's steps: the lines after the kind in its tool's text; *at their start (NULL: only counted) */
+static int tool_steps(const ui_item *it, const char **at) {
+    if (at) *at = NULL;
+    if (!it->loaded || !it->text.p) return 0;
+    const char *nl = memchr(it->text.p, '\n', it->text.len);
+    if (!nl) return 0;
+    if (at) *at = nl + 1;
+    int n = 1;
+    for (const char *q = nl + 1; q < it->text.p + it->text.len; q++) n += *q == '\n';
+    return n;
+}
+
 static void tool_phrase(const ui_item *it, item_row_paint *rp) {
     static const int now_ids[TK_COUNT] = { TR_chat_tool_read_now, TR_chat_tool_edit_now, TR_chat_tool_search_now, TR_chat_tool_execute_now,
-                                           TR_chat_tool_fetch_now, TR_chat_tool_other_now, TR_chat_tool_list_now };
+                                           TR_chat_tool_fetch_now, TR_chat_tool_other_now, TR_chat_tool_list_now, TR_chat_tool_agent_now };
     static const int done_ids[TK_COUNT] = { TR_chat_tool_read_done, TR_chat_tool_edit_done, TR_chat_tool_search_done, -1,
-                                            TR_chat_tool_fetch_done, TR_chat_tool_other_done, TR_chat_tool_list_done };
+                                            TR_chat_tool_fetch_done, TR_chat_tool_other_done, TR_chat_tool_list_done, TR_chat_tool_agent_done };
     int kind = tool_kind_of(it);
     const char *src = it->title ? it->title : TR(chat_tool);
     size_t n = strcspn(src, "\n");
@@ -251,6 +265,22 @@ static void tool_phrase(const ui_item *it, item_row_paint *rp) {
     size_t an = (size_t)(src + n - obj);
     if (an > sizeof rp->arg - 1) an = sizeof rp->arg - 1;
     snprintf(rp->arg, sizeof rp->arg, "%.*s", (int)an, obj);
+    int steps = tool_steps(it, NULL);
+    if (kind == TK_AGENT && steps > 0) {   /* how far the sub-agent got: its tool calls */
+        char more[64];
+        TRF(more, sizeof more, chat_agent_steps, TN("n", steps));
+        size_t at = strlen(rp->arg);
+        snprintf(rp->arg + at, sizeof rp->arg - at, " \xc2\xb7 %s", more);
+    }
+}
+
+static char phrase_said[256];   /* self test */
+const char *ui_chat_test_phrase(const ui_item *it) {
+    item_row_paint rp;
+    memset(&rp, 0, sizeof rp);
+    tool_phrase(it, &rp);
+    snprintf(phrase_said, sizeof phrase_said, "%s%s%s", rp.verb, rp.verb[0] && rp.arg[0] ? " " : "", rp.arg);
+    return phrase_said;
 }
 
 static void tool_item(cui_ctx *ui, ui_thread *t, ui_item *it) {
@@ -261,14 +291,17 @@ static void tool_item(cui_ctx *ui, ui_thread *t, ui_item *it) {
     memset(&rp, 0, sizeof rp);
     tool_phrase(it, &rp);
     rp.now = now;
-    rp.chevron = (it->input && *it->input) || (it->output && *it->output);
+    const char *steps = NULL;
+    tool_steps(it, &steps);
+    rp.chevron = (it->input && *it->input) || (it->output && *it->output) || steps;
     rp.angle = chevron_angle(key, open, now);
     rp.hovered = ui_hovering(ui, "row");
     if (rp.mark == 1 || (now - (open_slot(key) >= 0 ? opened[open_slot(key)].since : 0)) < 0.16) cui_request_wakeup(ui, 1.0f / 60);
     if (ui_painted(ui, "row", CUI_FILL, CUI_PX(UI_TREE_ROW), paint_item_row, &rp, sizeof rp).clicked && rp.chevron) item_toggle(key, open, now);
     if (open && rp.chevron)   /* what went in and what came out, as code; long output folds at 12 lines */
         cui_column(ui, .width = CUI_FILL, .pad_left = 26, .gap = 6) {
-            if (it->input && *it->input) ui_code_view(ui, "in", "json", it->input, (int)strlen(it->input), 12);
+            if (steps) ui_code_view(ui, "steps", "text", steps, (int)(it->text.p + it->text.len - steps), 12);   /* a sub-agent's, then its report */
+            else if (it->input && *it->input) ui_code_view(ui, "in", "json", it->input, (int)strlen(it->input), 12);
             if (it->output && *it->output) {   /* a long one came cut: whole once it is in (RK_TOOLOUT), cut meanwhile */
                 size_t n = 0;
                 const char *whole = model_tool_output(t, it, &n);
@@ -329,8 +362,8 @@ static void tool_group(cui_ctx *ui, ui_thread *t, int head) {
         failed += m->status == CUI_TASK_FAILED;
     }
     static const int phrase[TK_COUNT] = { TR_chat_tools_read, TR_chat_tools_edit, TR_chat_tools_search, TR_chat_tools_execute, TR_chat_tools_fetch,
-                                          TR_chat_tools_other, TR_chat_tools_list };
-    static const int order[TK_COUNT] = { TK_READ, TK_LIST, TK_SEARCH, TK_EDIT, TK_EXECUTE, TK_FETCH, TK_OTHER };   /* the sentence's order */
+                                          TR_chat_tools_other, TR_chat_tools_list, TR_chat_tools_agent };
+    static const int order[TK_COUNT] = { TK_READ, TK_LIST, TK_SEARCH, TK_EDIT, TK_EXECUTE, TK_FETCH, TK_AGENT, TK_OTHER };   /* the sentence's order */
     item_row_paint rp;
     memset(&rp, 0, sizeof rp);
     double now = cui_time(ui);
@@ -516,7 +549,7 @@ typedef struct {
 } ask_view;
 
 static const int ask_kind_ids[TK_COUNT] = { TR_chat_ask_read, TR_chat_ask_edit, TR_chat_ask_search, TR_chat_ask_execute,
-                                            TR_chat_ask_fetch, TR_chat_ask_other, TR_chat_ask_list };
+                                            TR_chat_ask_fetch, TR_chat_ask_other, TR_chat_ask_list, TR_chat_ask_agent };
 
 static void paint_ask_kind(cui_ctx *ui, cui_rect r, void *user) {
     tool_icon(ui, *(const int *)user, r.x + r.w / 2, r.y + r.h / 2, ui_c(ui_pal()->text_muted));
@@ -547,6 +580,36 @@ static void ask_view_of(const ui_thread *t, ask_view *v) {
     if (obj) snprintf(v->object, sizeof v->object, "%.*s", (int)strcspn(obj, "\n"), obj);
     else if (json && strcmp(json, "{}")) snprintf(v->object, sizeof v->object, "%s", json);   /* cut at the buffer (the summary sends its start) */
     else if (title[0]) snprintf(v->object, sizeof v->object, "%s", yc_tr_core_rot(title));
+}
+
+/* The agent's background tasks (research/ycode-对话页优化设计.html 9): "2 background tasks" over the
+ * composer, opening the list (a shell's command, a sub-agent's description). The agent stops them;
+ * ycode lists them (Claude's background_tasks_changed, Codex's commands left running). */
+static int bg_lines_built;   /* self test */
+int ui_chat_test_background(void) { return bg_lines_built; }
+
+static void background_bar(cui_ctx *ui, ui_thread *t) {
+    char label[64];
+    TRF(label, sizeof label, chat_background, TN("n", t->nbg));
+    cui_row(ui, .width = CUI_FILL, .align = CUI_ALIGN_CENTER, .gap = 6) {
+        kit_spinner(ui, 12);
+        kit_dropdown(ui, "bg-tasks", .label = label, .placement = CUI_PLACE_TOP_START, .width = 360) {
+            kit_menu_label(ui, TR(chat_background_title));
+            bg_lines_built = 0;
+            for (const char *line = t->bg; line && *line;) {
+                const char *end = strchr(line, '\n');
+                size_t n = end ? (size_t)(end - line) : strlen(line);
+                const char *kind = memchr(line, '\t', n), *what = kind ? memchr(kind + 1, '\t', (size_t)(line + n - kind - 1)) : NULL;
+                char item[YC_BG_WHAT + 32];
+                bool agent = kind && !strncmp(kind + 1, "agent", 5);
+                snprintf(item, sizeof item, "%s%.*s", agent ? TR(chat_background_agent) : "", what ? (int)(line + n - what - 1) : 0, what ? what + 1 : "");
+                cui_push_id_int(ui, bg_lines_built++);
+                kit_menu_item(ui, item, .disabled = true);
+                cui_pop_id(ui);
+                line = end ? end + 1 : NULL;
+            }
+        }
+    }
 }
 
 static void ask_card(cui_ctx *ui, ui_thread *t, bool focused) {
@@ -1019,6 +1082,7 @@ void ui_conversation_of(cui_ctx *ui, ui_thread *t, bool focused) {
         }
         cui_row(ui, .width = CUI_FILL, .justify = CUI_JUSTIFY_CENTER, .pad_x = 24, .pad_bottom = 16, .pad_top = 4) {
             cui_column(ui, .width = CUI_FILL, .max_width = UI_CONTENT_WIDTH, .gap = 8) {
+                if (self->nbg) background_bar(ui, self);
                 if (self->id > 0 && self->ask_seq) ask_card(ui, self, focused);   /* the composer (its draft kept) comes back once it is answered */
                 else ui_composer(ui, self);
             }

@@ -33,6 +33,9 @@ typedef struct {
     bool fork;                    /* ... in a new session */
     bool in_turn;
     int context;                  /* tokens in the latest prompt the model saw */
+    char *agents[16];             /* the Agent tools whose sub-agent runs (task_started .. task_notification): their row stays
+                                   * running when the tool's result comes first (a sub-agent run in the background); past 16, not kept */
+    int nagents;
 } cl_sess;
 
 static cl_sess *sess(yc_thread *t) { return t->drv; }
@@ -237,6 +240,7 @@ static const char *tool_kind(const char *name) {
     if (!strcmp(name, "Grep")) return "search";
     if (!strcmp(name, "Glob") || !strcmp(name, "LS")) return "list";   /* ycode's own beside ACP's kinds: a folder's files listed */
     if (!strcmp(name, "WebFetch") || !strcmp(name, "WebSearch")) return "fetch";
+    if (!strcmp(name, "Agent") || !strcmp(name, "Task")) return "agent";   /* a sub-agent (ycode's kind beside ACP's): its steps under it */
     return "other";
 }
 
@@ -285,7 +289,18 @@ static void on_stream_event(yc_thread *t, yyjson_val *msg) {
 static void on_assistant(yc_thread *t, yyjson_val *msg) {
     cl_sess *s = sess(t);
     yyjson_val *parent = yyjson_obj_get(msg, "parent_tool_use_id");
-    if (parent && !yyjson_is_null(parent)) return;
+    if (parent && !yyjson_is_null(parent)) {   /* a sub-agent's: its tool calls, a line each under the Agent tool */
+        size_t i, n;
+        yyjson_val *b;
+        yyjson_arr_foreach(yyjson_obj_get(yyjson_obj_get(msg, "message"), "content"), i, n, b) {
+            const char *bt = yc_jstr(b, "type");
+            if (!bt || strcmp(bt, "tool_use")) continue;
+            char *step = tool_title(t, yc_jstr(b, "name"), yyjson_obj_get(b, "input"));
+            yc_ev_tool_note(t, yyjson_get_str(parent), step);
+            free(step);
+        }
+        return;
+    }
     const char *uuid = yc_jstr(msg, "uuid");
     if (uuid) yc_replace(&s->last_assistant_uuid, uuid);
     yyjson_val *usage = yyjson_obj_get(yyjson_obj_get(msg, "message"), "usage");
@@ -318,7 +333,10 @@ static void on_user(yc_thread *t, yyjson_val *msg) {
         if (!bt || strcmp(bt, "tool_result")) continue;
         char *out = result_text(yyjson_obj_get(b, "content"));
         bool err = yyjson_get_bool(yyjson_obj_get(b, "is_error"));
-        yc_ev_tool(t, yc_jstr(b, "tool_use_id"), NULL, NULL, err ? TS_FAILED : TS_DONE, NULL, out ? out : "");
+        const char *tid = yc_jstr(b, "tool_use_id");
+        bool sub = false;   /* its sub-agent goes on: the result is only that it started */
+        for (int k = 0; tid && k < sess(t)->nagents; k++) sub |= !strcmp(sess(t)->agents[k], tid);
+        yc_ev_tool(t, tid, NULL, NULL, err ? TS_FAILED : sub ? TS_RUNNING : TS_DONE, NULL, out ? out : "");
         free(out);
     }
 }
@@ -489,6 +507,36 @@ static void on_system(yc_thread *t, yyjson_val *msg) {
         yc_ev_commands(t, cmds);
         free(cmds);
         emit_config(t);
+    } else if (!strcmp(sub, "background_tasks_changed")) {   /* the whole list, each time it changes */
+        yc_buf b = { 0 };
+        size_t i, n;
+        yyjson_val *task;
+        int listed = 0;
+        yyjson_arr_foreach(yyjson_obj_get(msg, "tasks"), i, n, task) {
+            const char *id = yc_jstr(task, "task_id"), *type = yc_jstr(task, "task_type"), *what = yc_jstr(task, "description");
+            if (!id || listed++ == YC_BG_TASKS) continue;
+            char line[YC_BG_WHAT + 96];
+            snprintf(line, sizeof line, "%.40s\t%s\t%.*s\n", id, type && !strcmp(type, "local_agent") ? "agent" : "shell",
+                     YC_BG_WHAT, what ? what : "");
+            for (char *c = line; *c && c[1]; c++) if (*c == '\n' && c[1]) *c = ' ';   /* one line a task */
+            yc_buf_puts(&b, line);
+        }
+        yc_ev_background(t, b.p);
+        yc_buf_free(&b);
+    } else if (!strcmp(sub, "task_started") || !strcmp(sub, "task_notification")) {   /* a sub-agent's run (not a background shell) */
+        const char *tid = yc_jstr(msg, "tool_use_id"), *type = yc_jstr(msg, "task_type");
+        if (!tid || (type && strcmp(type, "local_agent") && !strcmp(sub, "task_started"))) return;
+        int k = 0;
+        while (k < s->nagents && strcmp(s->agents[k], tid)) k++;
+        if (!strcmp(sub, "task_started")) {
+            if (k == s->nagents && s->nagents < 16) s->agents[s->nagents++] = yc_strdup(tid);
+            yc_ev_tool(t, tid, NULL, NULL, TS_RUNNING, NULL, NULL);
+        } else if (k < s->nagents) {   /* done: its row says how it ended */
+            free(s->agents[k]);
+            s->agents[k] = s->agents[--s->nagents];
+            const char *st = yc_jstr(msg, "status");
+            yc_ev_tool(t, tid, NULL, NULL, st && strcmp(st, "completed") ? TS_FAILED : TS_DONE, NULL, NULL);
+        }
     } else if (!strcmp(sub, "api_retry")) {
         const char *cat = yc_jstr(msg, "error");
         if (cat && !strcmp(cat, "rate_limit")) yc_toast(YC_T("core-rate-limited"), 0);
@@ -514,7 +562,8 @@ static void on_message(yc_rpc *r, yyjson_val *msg, void *u) {
 }
 
 static void free_sess(cl_sess *s) {
-    free(s->model); free(s->mode); free(s->effort); free(s->models_json); free(s->last_assistant_uuid); free(s->resume_at);
+    free(s->model); free(s->mode); free(s->effort); free(s->models_json);
+    for (int k = 0; k < s->nagents; k++) free(s->agents[k]); free(s->last_assistant_uuid); free(s->resume_at);
     free(s);
 }
 
@@ -523,6 +572,7 @@ static void on_agent_exit(yc_rpc *r, int64_t status, const char *tail, void *u) 
     if (!t) return;
     cl_sess *s = sess(t);
     t->drv = NULL;
+    yc_ev_background(t, NULL);   /* its background tasks went with it */
     bool busy = s->in_turn || t->status == TH_RUNNING || t->status == TH_STARTING;
     free_sess(s);
     if (CORE.quitting || !busy) return;
@@ -551,6 +601,13 @@ static bool start(yc_thread *t, const char *resume_at, bool fork) {
     if (t->session) { resume = yc_printf("--resume=%s", t->session); argv[n++] = resume; }
     if (t->session && resume_at) { at = yc_printf("--resume-session-at=%s", resume_at); argv[n++] = at; }
     if (t->session && fork) argv[n++] = "--fork-session";
+    /* a draft's choices, from the first turn: as the CLI's own flags (its control requests come after the prompt) */
+    char *want_mode = yc_want_take(t, "mode"), *want_model = yc_want_take(t, "model"), *want_effort = yc_want_take(t, "thought_level");
+    char *a_mode = want_mode ? yc_printf("--permission-mode=%s", want_mode) : NULL, *a_model = want_model ? yc_printf("--model=%s", want_model) : NULL,
+         *a_effort = want_effort ? yc_printf("--effort=%s", want_effort) : NULL;
+    if (a_mode) argv[n++] = a_mode;
+    if (a_model) argv[n++] = a_model;
+    if (a_effort) argv[n++] = a_effort;
     argv[n] = NULL;
     char *extra[] = { "CLAUDE_CODE_ENTRYPOINT=ycode", "CLAUDE_CODE_SDK_READS_SESSION_STATE=1", NULL };
     char **env = yc_env_with(extra);
@@ -561,6 +618,10 @@ static bool start(yc_thread *t, const char *resume_at, bool fork) {
     yc_argv_free(base);
     free(resume);
     free(at);
+    free(a_mode); free(a_model); free(a_effort);
+    s->mode = want_mode;      /* shown as chosen until the session reports its own */
+    s->model = want_model;
+    s->effort = want_effort;
     if (!s->rpc) {
         t->drv = NULL;
         free_sess(s);
@@ -637,6 +698,7 @@ static void drv_shutdown(yc_thread *t) {
     cl_sess *s = sess(t);
     if (!s) return;
     t->drv = NULL;
+    yc_ev_background(t, NULL);
     yc_rpc_set_user(s->rpc, NULL);
     yc_rpc_kill(s->rpc);
     free_sess(s);

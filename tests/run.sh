@@ -13,7 +13,7 @@ fresh() {   # a git repository and a data dir that knows the mock agent
     (cd "$WORK/proj" && printf '# demo\n' > README.md && printf 'int main(void) { return 0; }\n' > src/main.c &&
         git init -q && git add . && git -c user.email=t@t -c user.name=t commit -qm init)
     git -C "$WORK/proj" config user.email t@t && git -C "$WORK/proj" config user.name t
-    printf '[{"id":"mock","name":"Mock agent","command":"python3","args":["-I","%s/tests/mock_acp.py"]}]' "$ROOT" > "$WORK/data/agents.json"
+    printf '[{"id":"mock","name":"Mock agent","command":"python3","args":["-I","%s/tests/mock_acp.py"]},{"id":"mock-claude","name":"Mock Claude","command":"python3","args":["-I","%s/tests/mock_claude.py"],"driver":"claude"}]' "$ROOT" "$ROOT" > "$WORK/data/agents.json"
 }
 
 run() {     # run <name> [VAR=value ...]
@@ -32,6 +32,8 @@ if [ -z "$bad" ]; then echo "ok    views use the kit, not CUI's widgets"
 else echo "FAIL  views call CUI widgets (use the kit)"; head -5 <<<"$bad"; fail=1; fi
 # the layers of src/ include only the layers below them, and the UI does not open the project's files
 # the interface's text: tr_table.c and tr_ids.h as the .ftl files make them (tools/gen-i18n.py)
+if python3 -I "$ROOT/tools/gen-brand-icons.py" --check; then echo "ok    agent marks table up to date"
+else echo "FAIL  agent marks table (run tools/gen-brand-icons.py)"; fail=1; fi
 if python3 -I "$ROOT/tools/gen-i18n.py" --check; then echo "ok    interface text tables up to date"
 else echo "FAIL  interface text tables (run tools/gen-i18n.py)"; fail=1; fi
 deps=$("$ROOT/tools/check-deps.sh")
@@ -711,6 +713,27 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: config listed=1 label=1 level=1 fast=1 now=Mock Small · Medium" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    the agent's options: model and thinking level, speed"
 else echo "FAIL  the agent's options: model and thinking level, speed"; grep "selftest: config\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -6; fail=1; fi
+# the agent's background tasks (tests/mock_claude.py: a shell run in the background): listed over the composer once the
+# turn is over, the thread still running in the list; gone when it ends. Shot background
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_BACKGROUND=1 "$BIN" 2>&1)
+if grep -q "selftest: background listed=1 running=1 gone=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    background tasks: listed past the turn, gone when they end"
+else echo "FAIL  background tasks: listed past the turn, gone when they end"; grep "selftest: background\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; fail=1; fi
+# a sub-agent (Claude Code's Agent tool, scripted by tests/mock_claude.py): one row, "Delegated look around · 2 tools",
+# the sub-agent's tool calls under it, not rows of their own. Shot subagent
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_SUBAGENT=1 "$BIN" 2>&1)
+if grep -q "selftest: subagent one_row=1 steps=1 said=Delegated look around · 2 tools" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    a sub-agent: one row, its steps under it"
+else echo "FAIL  a sub-agent: one row, its steps under it"; grep "selftest: subagent\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; fail=1; fi
+# a draft's options: its agent's last report (RK_AGENTOPTS) offers mode, model, level and speed before any session;
+# a level and a model chosen there are the new thread's from its first turn. Shot draft-options
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_DRAFTOPTS=1 "$BIN" 2>&1)
+if grep -q "selftest: draftopts offered=1 level=1 model=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    a draft's options: chosen before the session, in effect from the first turn"
+else echo "FAIL  a draft's options: chosen before the session, in effect from the first turn"; grep "selftest: draftopts\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; fail=1; fi
 # a picture pasted into the composer: its bytes to the core (the UI writes no file), kept in the data folder,
 # its path attached to the composer, sent with the message. Shot paste-attached
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \

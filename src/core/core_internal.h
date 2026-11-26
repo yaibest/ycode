@@ -83,6 +83,10 @@ typedef struct yc_thread {
     int dirty_from;                        /* the first item that may be dirty (an index), -1 none: the flush starts there */
     int turn;                              /* turns started so far; checkpoints are numbered by it */
     char *config_json;                     /* ACP-shaped configOptions, the format every driver reports in */
+    char *bg;                              /* the agent's background tasks running, "id \t kind \t what" a line each (EV_SUMMARY's
+                                            * blob), NULL none; the agent's whole list each time (yc_ev_background) */
+    char *want_config;                     /* choices made before the session (a draft's): JSON {id: value}; taken by the driver
+                                            * at start (yc_want_take) or set once the option is reported (yc_ev_config) */
     const yc_driver *driver;
     void *drv;                             /* the driver's session state */
     char *resume_at;                       /* after a rollback: where the driver resumes the conversation on its next start */
@@ -170,6 +174,14 @@ void yc_ev_text(yc_thread *t, bool thought, const char *msg_id, const char *text
 void yc_ev_tool(yc_thread *t, const char *tool_id, const char *title, const char *kind, int status,
                 const char *input, const char *output);
 void yc_ev_plan(yc_thread *t, const char *entries_json);   /* [{content, status}] */
+/* a sub-agent's step under the tool that started it (its tool's title, "Read: a.c"): a line after the kind in
+ * the tool's text, at most YC_SUB_LINES of them; past them only counted */
+void yc_ev_tool_note(yc_thread *t, const char *tool_id, const char *line);
+/* the agent's background tasks now: lines "id \t kind \t what" (kind: shell, agent), NULL none; sent in the summary when
+ * they change. A thread with some is not idle to the sidebar though its turn ended */
+void yc_ev_background(yc_thread *t, const char *lines);
+/* YC_BG_TASKS, YC_BG_WHAT: proto/msg.h */
+#define YC_SUB_LINES 200
 /* options_json: [{optionId, name, kind}] with ACP kinds (allow_once, allow_always, reject_once, reject_always) */
 yc_item *yc_ev_permission(yc_thread *t, const char *title, const char *detail, const char *options_json, const char *token);
 void yc_ev_config(yc_thread *t, const char *config_json);
@@ -217,6 +229,9 @@ typedef struct {
 
 void yc_agents_load(void);                     /* built ins, then <data dir>/agents.json */
 const yc_agent *yc_agent_find(const char *id);
+char *yc_want_take(yc_thread *t, const char *id);   /* a choice made before the session, taken out of want_config; NULL none */
+void yc_agent_opts_load(void);                      /* agents.c, at start: each agent's options last reported (RK_AGENTOPTS) */
+void yc_agent_opts_put(const char *agent, const char *config_json);   /* what a session reported: kept, RK_AGENTOPTS invalidated */
 char *yc_agents_snapshot(void);                /* RK_AGENTS' input, on the loop: the catalog as text (agents.c) */
 /* argv for spawning: [resolved exe, args..., NULL]; NULL when the command is not installed */
 char **yc_agent_argv(const yc_agent *a, char **err);

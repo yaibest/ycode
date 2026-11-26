@@ -51,6 +51,7 @@ static const provider PROVIDERS[] = {
     /* git's list: on GIT, not BULK, so a long search does not hold quick open up; files come and go often */
     { RK_FILEINDEX, YC_LANE_GIT, true, yc_res_fileindex, NULL, WATCH_ROOT, ID_ROOT, 2000 },
     { RK_SEARCH, YC_LANE_BULK, true, NULL, NULL, WATCH_NONE, ID_ROOT, 0, yc_res_search },
+    { RK_AGENTOPTS, YC_LANE_IO, false, NULL, yc_res_agentopts_now, WATCH_NONE, ID_NONE, 0 },   /* in memory; invalidated as sessions report */
 };
 
 /* how a key's id names its folder: ID_THREAD_FOLDER's (a thread's changes) with turn 0 are the working

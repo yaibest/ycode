@@ -96,7 +96,7 @@ static void cmd_prompt(yc_thread *t, const char *text, const char *files_json);
 
 /* A thread, made when its first message is sent (a draft until then is the UI's): it is made, then the
  * message goes as a prompt would. With no message (the self tests), only made. */
-static void cmd_new_thread(int64_t project_id, const char *agent, bool worktree, const char *prompt, const char *files_json) {
+static void cmd_new_thread(int64_t project_id, const char *agent, bool worktree, const char *prompt, const char *files_json, const char *choices) {
     yc_project *p = yc_project_get(project_id);
     if (!p) return;
     const char *aid = agent && yc_agent_find(agent) ? agent : default_agent();
@@ -106,6 +106,7 @@ static void cmd_new_thread(int64_t project_id, const char *agent, bool worktree,
     t->title = yc_strdup(YC_T("core-new-thread"));
     t->agent = yc_strdup(aid);
     t->driver = yc_agent_find(aid)->driver;
+    if (choices && *choices == '{' && strlen(choices) < 4096) t->want_config = yc_strdup(choices);   /* the draft's choices */
     if (worktree) {
         char *repo = yc_strdup(yc_basename(p->path));
         char *parent = yc_printf("%s/worktrees/%s", CORE.data_dir, repo);
@@ -295,7 +296,7 @@ void yc_core_handle(yc_msg *m) {
     switch (m->kind) {
     case CMD_ADD_PROJECT: cmd_add_project(m->s1); break;
     case CMD_REMOVE_PROJECT: cmd_remove_project(m->project); break;
-    case CMD_NEW_THREAD: cmd_new_thread(m->project, m->s1, m->i1 != 0, m->s2, m->s3); break;
+    case CMD_NEW_THREAD: cmd_new_thread(m->project, m->s1, m->i1 != 0, m->s2, m->s3, m->s4); break;
     case CMD_DELETE_THREAD: if (t) { yc_store_delete_thread(t->id); delete_thread(t); yc_term_reclaim(); } break;
     case CMD_SET_AGENT: if (t) cmd_set_agent(t, m->s1); break;
     case CMD_PROMPT: if (t) cmd_prompt(t, m->s1, m->s2); break;
@@ -449,6 +450,7 @@ static void core_main(void *arg) {
     yc_agents_load();
     char *db = yc_printf("%s/state.sqlite", CORE.data_dir);
     if (!yc_store_open(db)) yc_toast(YC_T("core-db-failed"), 2);
+    yc_agent_opts_load();
 
     free(db);
     yc_store_load(&(yc_store_load_cb){ load_project, load_thread }, NULL);

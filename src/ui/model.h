@@ -58,6 +58,10 @@ typedef struct {
     yc_review review;             /* the last turn's changes not accepted yet (turn 0 none): "待验收" */
     bool want_focus;              /* its composer takes the keyboard next time it is built ("Continue") */
     bool is_draft;                /* a draft (model_draft): the UI's, id 0, a thread once its first message is sent */
+    char *opts_agent;             /* a draft: the agent whose options (RK_AGENTOPTS) its configs are, and their version */
+    char *bg;                     /* its agent's background tasks running (EV_SUMMARY's blob): "id \t kind \t what" lines; NULL none */
+    int nbg;
+    uint64_t opts_ver;
     bool draft_worktree;          /* a draft's: the thread it becomes gets a worktree */
     int held_lo, held_hi;         /* the items that may have their content here (model_items_window) */
     bool can_revert;              /* the agent can rewind its conversation */
@@ -280,6 +284,8 @@ const char *model_root_branch(int64_t root);
  * composer is written in until its first message makes it a real one; make: one when it has none */
 #define UI_DRAFTS 64   /* drafts kept; past them a new project's is not made */
 ui_thread *model_draft(int64_t project, bool make);
+void model_draft_configs(ui_thread *d, const char *json);   /* its agent's options as the configs; choices made kept */
+char *model_draft_choices(const ui_thread *d);              /* {id: value} of its configs (CMD_NEW_THREAD s4), NULL none */
 void model_draft_drop(int64_t project);
 bool model_draft_written(int64_t project);    /* it has text or files in it (kept, listed, saved) */   /* the branch checked out there (a thread's on it, or its branch list's), NULL unknown */
 const ui_agent *model_agent(const char *id);

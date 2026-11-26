@@ -3,6 +3,7 @@
  * The agent can change until the first message. */
 #include "ui/ui_internal.h"
 #include "ui/res.h"
+#include "ui/look/brandicons.h"
 #include <cui/cui_app.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -160,6 +161,20 @@ static void mention_menu(cui_ctx *ui, ui_thread *t) {
 
 /* ---- pickers: in the composer's bottom row, menus with the choice as their label (Winc's popup menus) ---- */
 
+static void paint_agent_mark(cui_ctx *ui, cui_rect r, void *user) {
+    ui_icon_brand(ui, (const char *)user, r.x, r.y + (r.h - 14) / 2, 14, ui_c(ui_pal()->text_muted));
+}
+
+static void agent_picker(cui_ctx *ui, ui_thread *t);
+
+/* the agent's mark beside its picker, when it has one (look/brandicons.h) */
+static void agent_mark(cui_ctx *ui, const char *agent) {
+    char id[48];
+    snprintf(id, sizeof id, "%s", agent ? agent : "");
+    if (!id[0] || !yc_brand_for(id)) return;
+    ui_painted(ui, "agent-mark", CUI_PX(14), CUI_PX(22), paint_agent_mark, id, sizeof id);
+}
+
 static void agent_picker(cui_ctx *ui, ui_thread *t) {
     bool started = t->turn_count > 0;   /* the core's count: its items may not be here yet */
     for (int i = 0; i < t->nitems && !started; i++) started = t->items[i].kind == IT_USER;
@@ -211,7 +226,18 @@ static const char *choice_name(const ui_config *cf, int k) {   /* the drivers' n
 static void pick(ui_thread *t, ui_config *cf, int k) {
     if (k == cf->selected || k < 0 || k >= cf->nchoices) return;
     cf->selected = k;
+    if (t->is_draft) { yc_replace(&cf->current, cf->choices[k].value); return; }   /* no session: it goes with the first message */
     ui_cmd(CMD_SET_CONFIG, 0, t->id, cf->id, cf->choices[k].value, 0, 0);
+}
+
+/* a draft's options: its agent's, as a session of it reported them last (RK_AGENTOPTS); none until one has */
+static void draft_options(ui_thread *d) {
+    if (!d->is_draft || !d->agent) return;
+    const ui_res *r = ui_res_use((yc_rkey){ RK_AGENTOPTS, 0, 0, d->agent }, YC_PRIO_VISIBLE);
+    bool other = !d->opts_agent || strcmp(d->opts_agent, d->agent);
+    if (other && d->nconfigs) model_draft_configs(d, "[]");   /* another agent: its own options, not the last one's */
+    if (other) { yc_replace(&d->opts_agent, d->agent); d->opts_ver = 0; }
+    if (r && r->state == RS_READY && r->blob && r->ver != d->opts_ver) { model_draft_configs(d, r->blob); d->opts_ver = r->ver; }
 }
 
 static void choices_menu(ui_thread *t, ui_config *cf, cui_ctx *ui) {
@@ -269,6 +295,8 @@ static void config_pickers(cui_ctx *ui, ui_thread *t) {
 
 static void composer_tools(cui_ctx *ui, void *user) {
     ui_thread *t = user;
+    draft_options(t);
+    agent_mark(ui, t->agent);
     agent_picker(ui, t);
     config_pickers(ui, t);
     if (t->worktree) kit_text(ui, "worktree", .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
@@ -309,7 +337,7 @@ void ui_composer(cui_ctx *ui, ui_thread *t) {
                                .placeholder = busy ? TR(composer_working) : TR(composer_placeholder),
                                .busy = busy, .max_lines = max_lines, .attachments = names, .attachment_count = nn, .removed = &removed,
                                .bg = ui_c(p->group_bg), .border_color = ui_over(p->group_bg, p->border), .radius = 10, .flat = true,
-                               .tools = composer_tools, .tools_user = t, .focus = t->want_focus);
+                               .tools = composer_tools, .tools_user = t, .focus = t->want_focus, .button_size = 26, .round_buttons = true);
     t->want_focus = false;
     if ((ev & CUI_COMPOSER_SEND) && t->draft[0]) send(t);
     if (ev & CUI_COMPOSER_STOP) ui_cmd(CMD_CANCEL, 0, t->id, NULL, NULL, 0, 0);

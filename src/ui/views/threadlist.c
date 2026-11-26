@@ -102,13 +102,14 @@ static void faded_text(cui_ctx *ui, float x, float right, cui_rect line, float s
 typedef struct {
     char title[256], when[16], ask[256], initials[8], plus[16], minus[16];
     int mark;                /* 0 none, 1 running, 2 waiting, 3 error, 4 worktree */
+    char agent[48];          /* its agent's id: mark 0 is its mark (look/brandicons.h), else the thread icon */
     int color;               /* the project's badge (a waiting row) */
     bool selected, hovered, chip, review, two_lines, dim;
     float turn;
     float ask_right;         /* hovered: where the answers start (last frame's), the request fading before it */
 } row_paint;
 
-static void paint_mark(cui_ctx *ui, int mark, float mx, cui_rect line, float turn) {
+static void paint_mark(cui_ctx *ui, int mark, const char *agent, float mx, cui_rect line, float turn) {
     const yc_palette *p = ui_pal();
     float cy = line.y + line.h / 2;
     switch (mark) {
@@ -120,7 +121,9 @@ static void paint_mark(cui_ctx *ui, int mark, float mx, cui_rect line, float tur
         break;
     }
     case 4: ui_icon_git(ui, mx, cy, 0.86f, ui_c(p->text_muted)); break;
-    default: ui_icon_sessions(ui, mx, cy, 0.86f, ui_c(p->text_dim)); break;
+    default:   /* the thread's agent's mark, else a thread's */
+        if (!ui_icon_brand(ui, agent, mx - 6.5f, cy - 6.5f, 13, ui_c(p->text_dim))) ui_icon_sessions(ui, mx, cy, 0.86f, ui_c(p->text_dim));
+        break;
     }
 }
 
@@ -131,7 +134,7 @@ static void paint_row(cui_ctx *ui, cui_rect row, void *user) {
     if (r->selected || r->hovered) cui_draw_rect(ui, (cui_rect){ row.x + 8, row.y + 1, row.w - 16, row.h - 2 }, CUI_CORNERS(UI_RADIUS_ROW), ui_c(bg));
     yc_color under = r->selected || r->hovered ? bg : p->sidebar_bg;
     cui_rect line = { row.x, row.y + (r->two_lines ? 2 : 0), row.w, UI_TREE_ROW - (r->two_lines ? 2 : 0) };
-    paint_mark(ui, r->mark, row.x + 22 + KIT_CHILD_INDENT, line, r->turn);   /* a level in from its group's header */
+    paint_mark(ui, r->mark, r->agent, row.x + 22 + KIT_CHILD_INDENT, line, r->turn);   /* a level in from its group's header */
     float lx = row.x + 38 + KIT_CHILD_INDENT, right = row.x + row.w - 16;
     if (r->two_lines) {   /* the project's badge at the right; the request under the title */
         small_badge(ui, right - 14, line.y + line.h / 2, r->color, r->initials);
@@ -249,7 +252,8 @@ static void thread_row(cui_ctx *ui, ui_thread *t, int group, time_t now) {
     memset(&rp, 0, sizeof rp);
     snprintf(rp.title, sizeof rp.title, "%s", t->title ? t->title : TR(common_thread));
     ago(t->updated, now, rp.when, sizeof rp.when);
-    rp.mark = waiting(t) ? 2 : ui_thread_busy(t) ? 1 : t->status == TH_ERROR ? 3 : t->worktree ? 4 : 0;
+    snprintf(rp.agent, sizeof rp.agent, "%s", t->agent ? t->agent : "");
+    rp.mark = waiting(t) ? 2 : ui_thread_busy(t) || t->nbg ? 1 : t->status == TH_ERROR ? 3 : t->worktree ? 4 : 0;   /* background tasks: still running */
     rp.selected = M.selected == t->id;
     rp.chip = waiting(t) && !two;
     rp.review = !two && to_review(t);

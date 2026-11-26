@@ -105,3 +105,7 @@ Reference images taken from Winc's own screenshot tests:
 Inputs and expected results taken from Winc's lexer and its tests:
 
     tests/unit/data/syntax/winc-tests/, tests/unit/data/syntax/expected.txt
+
+lobe-icons (https://github.com/lobehub/lobe-icons), MIT, Copyright (c) 2023 LobeHub:
+the mono marks of the agents and model makers in third_party/lobe-icons/icons, turned into
+src/ui/look/brandicons_table.c by tools/gen-brand-icons.py.

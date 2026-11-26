@@ -16,6 +16,8 @@
  *     motion.c    the clock and curve of transitions
  *     icons.c     line icons drawn in code (Winc's), and their stroke rasterizer (stroke.c)
  *     fileicons.c file and symbol icons (filekinds_table.c: generated, do not edit)
+ *     brandfill.c the agents' and model makers' marks filled (brandicons_table.c: generated from third_party/lobe-icons by
+ *                 tools/gen-brand-icons.py, do not edit); icons.c draws them (ui_icon_brand)
  *     fonts.c     system fonts: the Chinese one at start, then one per script as characters turn up
  *     fontface.c  finding a face in a font collection by its PostScript name
  *     textfit.c   fitting text into a width
@@ -112,6 +114,8 @@ void ui_icon_folder_line(cui_ctx *ui, float cx, float cy, cui_color c);
 void ui_icon_history(cui_ctx *ui, float cx, float cy, cui_color c);
 void ui_icon_filter(cui_ctx *ui, float cx, float cy, cui_color c);
 void ui_icon_terminal(cui_ctx *ui, float cx, float cy, cui_color c);
+/* icons.c: the mark of an agent (its id) or of a model's maker (its name), size x size from (x, y), tinted; false: none known */
+bool ui_icon_brand(cui_ctx *ui, const char *agent_or_model, float x, float y, float size, cui_color c);
 void ui_icon_status_lock(cui_ctx *ui, float cx, float cy, bool open, cui_color c);
 void ui_icon_folder(cui_ctx *ui, float x, float y, bool open, cui_color c);   /* 15 x 12, (x, y) its top left (fileicons.c) */
 void ui_icon_file(cui_ctx *ui, float x, float cy, const char *name, bool dark); /* the mark for the file's kind, in its color */
@@ -457,6 +461,8 @@ unsigned ui_chat_test_card_frames(void);                 /* chat.c, self test: f
 int ui_chat_test_asks_answered(void);                    /* requests answered from the card */
 const char *ui_chat_test_group(int *built);             /* the last tool run's row as built; runs built last frame */
 const char *ui_chat_test_idle(void);
+int ui_chat_test_background(void);                         /* background tasks listed when the list was last open */
+const char *ui_chat_test_phrase(const ui_item *it);       /* a tool row's words as it shows them */
 void ui_composer_attached(int64_t thread, int64_t project, int seq, const char *path, const char *error);   /* EV_ATTACHED */
 const char *ui_composer_test_model_label(void);
 void ui_composer_test_paste_png(ui_thread *t, unsigned char *png, size_t n);

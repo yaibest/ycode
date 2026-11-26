@@ -5,6 +5,7 @@
  * Apache-2.0. Modified: C, masks kept as CUI textures and tinted when drawn;
  * the sessions icon is ycode's own, in the same style. */
 #include "ui/look/icons.h"
+#include "ui/look/brandicons.h"
 #include "ui/ui_internal.h"
 #include <math.h>
 #include <stdlib.h>
@@ -81,6 +82,44 @@ void ui_stroke(cui_ctx *ui, const yc_stroke *s, int n, float width, cui_color co
     cui_rect r = { (float)e->area.x0 / scale, (float)e->area.y0 / scale, (float)(e->area.x1 - e->area.x0) / scale,
                    (float)(e->area.y1 - e->area.y0) / scale };
     cui_draw_image(ui, e->tex, r, (cui_rect){ 0, 0, 1, 1 }, CUI_CORNERS(0), color);
+}
+
+/* ---- the agents' and model makers' marks (look/brandicons.h): filled once a size, kept as textures ---- */
+
+#define BRAND_MASKS 32   /* marks at a size kept; past them, the longest unused goes */
+static struct { const yc_brand_icon *icon; int px; cui_texture tex; uint64_t used; } brands[BRAND_MASKS];
+
+bool ui_icon_brand(cui_ctx *ui, const char *agent_or_model, float x, float y, float size, cui_color c) {
+    const yc_brand_icon *b = yc_brand_for(agent_or_model);
+    if (!b || c.a == 0) return false;
+    float scale = cui_dpi_scale(ui);
+    if (scale <= 0) scale = 1;
+    int px = (int)roundf(size * scale);
+    if (px < 1 || px > YC_BRAND_MAX_PX) return false;
+    int k = -1, oldest = 0;
+    for (int i = 0; i < BRAND_MASKS && k < 0; i++) {
+        if (brands[i].icon == b && brands[i].px == px) k = i;
+        else if (brands[i].used < brands[oldest].used) oldest = i;
+    }
+    if (k < 0) {
+        uint8_t *cov = malloc((size_t)px * (size_t)px), *rgba = malloc((size_t)px * (size_t)px * 4);
+        if (!cov || !rgba) abort();
+        bool ok = yc_brand_mask(b, px, cov);
+        for (int i = 0; i < px * px; i++) { rgba[i * 4] = rgba[i * 4 + 1] = rgba[i * 4 + 2] = 255; rgba[i * 4 + 3] = cov[i]; }
+        k = oldest;
+        if (brands[k].tex) cui_image_destroy(ui, brands[k].tex);
+        brands[k].tex = ok ? cui_image_create(ui, px, px, rgba) : 0;
+        brands[k].icon = brands[k].tex ? b : NULL;
+        brands[k].px = px;
+        free(cov);
+        free(rgba);
+        if (!brands[k].tex) return false;
+    }
+    brands[k].used = ++mask_clock;
+    /* on whole pixels: a small mark stays sharp */
+    cui_rect r = { roundf(x * scale) / scale, roundf(y * scale) / scale, (float)px / scale, (float)px / scale };
+    cui_draw_image(ui, brands[k].tex, r, (cui_rect){ 0, 0, 1, 1 }, CUI_CORNERS(0), c);
+    return true;
 }
 
 /* ---- shapes ---- */

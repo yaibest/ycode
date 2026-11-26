@@ -196,8 +196,8 @@ static void on_response(yc_thread *t, int64_t id, yyjson_val *msg) {
             return;
         }
         yc_ev_session(t, yc_jstr(result, "sessionId"));
+        s->phase = PH_READY;   /* before the options: a draft's choices are set as they are reported (yc_ev_config) */
         take_config(t, result);
-        s->phase = PH_READY;
         if (s->pending) {
             char *p = s->pending;
             yc_files *f = s->pending_files;

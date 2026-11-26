@@ -26,6 +26,8 @@ typedef struct {
     char *mode, *model;
     char *effort, *tier;      /* chosen in ycode, NULL the model's default; tier "default" is standard speed */
     char *effort_now, *tier_now;   /* in effect when the thread opened (thread/start, resume): shown until one is chosen */
+    struct { char *id, *what; } run[YC_BG_TASKS];   /* commands running: those left when the turn ends are background ones */
+    int nrun;
     char *models_json;
 } cx_sess;
 
@@ -271,6 +273,35 @@ static char *command_action(yc_thread *t, yyjson_val *actions, const char **kind
     return yc_buf_take(&b);
 }
 
+/* the commands still running once the turn is over: the thread's background tasks */
+static void report_background(yc_thread *t) {
+    cx_sess *s = sess(t);
+    if (s->turn_id) return;   /* in a turn they are its tool rows */
+    yc_buf b = { 0 };
+    for (int i = 0; i < s->nrun; i++) {
+        char line[YC_BG_WHAT + 96];
+        snprintf(line, sizeof line, "%.40s\tshell\t%.*s\n", s->run[i].id, YC_BG_WHAT, s->run[i].what ? s->run[i].what : "");
+        yc_buf_puts(&b, line);
+    }
+    yc_ev_background(t, b.p);
+    yc_buf_free(&b);
+}
+
+static void track_command(yc_thread *t, const char *id, const char *what, bool running) {
+    cx_sess *s = sess(t);
+    int k = 0;
+    while (k < s->nrun && strcmp(s->run[k].id, id)) k++;
+    if (running && k == s->nrun && s->nrun < YC_BG_TASKS) {
+        s->run[s->nrun].id = yc_strdup(id);
+        s->run[s->nrun].what = yc_strndup(what ? what : "", what ? strcspn(what, "\n") : 0);
+        s->nrun++;
+    } else if (!running && k < s->nrun) {
+        free(s->run[k].id); free(s->run[k].what);
+        s->run[k] = s->run[--s->nrun];
+    } else return;
+    report_background(t);
+}
+
 /* reported as a tool call, at start and at completion */
 static void on_item(yc_thread *t, yyjson_val *item, bool done) {
     const char *type = yc_jstr(item, "type");
@@ -289,6 +320,7 @@ static void on_item(yc_thread *t, yyjson_val *item, bool done) {
         const char *out = yc_jstr(item, "aggregatedOutput");
         char *input = yc_jwrite(item);
         yc_ev_tool(t, id, title, kind, st, done ? NULL : input, out);
+        track_command(t, id, title, st == TS_RUNNING);
         free(title);
         free(input);
     } else if (!strcmp(type, "fileChange")) {
@@ -313,6 +345,14 @@ static void on_item(yc_thread *t, yyjson_val *item, bool done) {
         char *res = yc_jwrite(yyjson_obj_get(item, "result"));
         yc_ev_tool(t, id, title, "other", st, args, done ? res : NULL);
         free(title); free(args); free(res);
+    } else if (!strcmp(type, "collabAgentToolCall")) {   /* a sub-agent: its spawning is a row (its prompt); the waits and
+                                                             * messages to it are not rows of their own */
+        const char *tool = yc_jstr(item, "tool"), *prompt = yc_jstr(item, "prompt");
+        if (tool && !strcmp(tool, "spawnAgent")) {
+            char *title = yc_printf("Agent: %.*s", prompt ? (int)strcspn(prompt, "\n") : 0, prompt ? prompt : "");
+            yc_ev_tool(t, id, title, "agent", st, NULL, NULL);
+            free(title);
+        }
     } else if (!strcmp(type, "webSearch")) {
         char *title = yc_printf("Search: %s", yc_jstr(item, "query") ? yc_jstr(item, "query") : "");
         yc_ev_tool(t, id, title, "fetch", done ? TS_DONE : TS_RUNNING, NULL, NULL);
@@ -370,6 +410,7 @@ static void on_notification(yc_thread *t, const char *method, yyjson_val *p) {
         const char *st = yc_jstr(turn, "status");
         free(s->turn_id);
         s->turn_id = NULL;
+        report_background(t);   /* what still runs goes on in the background */
         if (st && !strcmp(st, "interrupted")) yc_ev_turn_ended(t, "cancelled", NULL);
         else if (st && !strcmp(st, "failed")) {
             const char *e = yc_jstr(yyjson_obj_get(turn, "error"), "message");
@@ -494,6 +535,7 @@ static void on_message(yc_rpc *r, yyjson_val *msg, void *u) {
 static void free_sess(cx_sess *s) {
     free(s->pending);
     yc_files_free(s->pending_files); free(s->turn_id); free(s->mode); free(s->model); free(s->effort); free(s->tier); free(s->effort_now); free(s->tier_now); free(s->models_json);
+    for (int i = 0; i < s->nrun; i++) { free(s->run[i].id); free(s->run[i].what); }
     free(s);
 }
 
@@ -502,6 +544,7 @@ static void on_agent_exit(yc_rpc *r, int64_t status, const char *tail, void *u) 
     if (!t) return;
     cx_sess *s = sess(t);
     t->drv = NULL;
+    yc_ev_background(t, NULL);   /* its background tasks went with it */
     free_sess(s);
     if (CORE.quitting || (t->status != TH_RUNNING && t->status != TH_STARTING)) return;
     char *e = yc_printf("codex app-server exited (status %lld).%s%s", (long long)status, tail && *tail ? "\n\n" : "", tail ? tail : "");
@@ -518,6 +561,10 @@ static bool start(yc_thread *t) {
     if (!argv) { yc_ev_turn_ended(t, NULL, err ? err : YC_T("core-unknown-agent")); free(err); return false; }
     cx_sess *s = calloc(1, sizeof *s);
     t->drv = s;
+    s->mode = yc_want_take(t, "mode");   /* a draft's choices: thread/start and the first turn/start carry them */
+    s->model = yc_want_take(t, "model");
+    s->effort = yc_want_take(t, "thought_level");
+    s->tier = yc_want_take(t, "_speed");
     s->rpc = yc_rpc_spawn(&CORE.loop, argv, yc_thread_cwd(t), yc_env_list(), &RPC, t, &err);
     yc_argv_free(argv);
     if (!s->rpc) {
@@ -589,6 +636,7 @@ static void drv_shutdown(yc_thread *t) {
     cx_sess *s = sess(t);
     if (!s) return;
     t->drv = NULL;
+    yc_ev_background(t, NULL);
     yc_rpc_set_user(s->rpc, NULL);
     yc_rpc_kill(s->rpc);
     free_sess(s);

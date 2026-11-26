@@ -2208,6 +2208,128 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.0;
             break;
         }
+        if (getenv("YCODE_SELFTEST_BACKGROUND") && yc_now() - S.step_t > 1.5) {   /* a shell left running past the turn: listed, then gone */
+            static int phase, listed, running_mark, gone;
+            static int64_t th;
+            static double at;
+            ui_thread *w = th ? model_thread(th) : NULL;
+            if (phase == 0) {
+                if (!t) break;
+                M.select_next_new = t->project;
+                ui_cmd(CMD_NEW_THREAD, t->project, 0, "mock-claude", "run it in the background", 0, 0);
+                th = -t->id;
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if ((!t || t->id == -th) && yc_now() - at < 10) break;
+                th = t ? t->id : 0;
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {   /* the turn over, the shell still running: one task, the thread not idle in the list */
+                if ((!w || ui_thread_busy(w) || !w->nbg) && yc_now() - at < 10) break;
+                listed = w && w->nbg == 1 && w->bg && strstr(w->bg, "wait a little");
+                running_mark = w && !ui_thread_busy(w) && w->nbg > 0;
+                shot("background");
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {   /* it ended: none */
+                if (w && w->nbg && yc_now() - at < 10) break;
+                gone = w && !w->nbg;
+                phase = 4; break;
+            }
+            fprintf(stderr, "selftest: background listed=%d running=%d gone=%d\n", listed, running_mark, gone);
+            if (th) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 0, 0);   /* the scenarios after this one are the mock's */
+            clear_env("YCODE_SELFTEST_BACKGROUND");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_SUBAGENT") && yc_now() - S.step_t > 1.5) {   /* a sub-agent (Claude's Agent tool): one row, its steps under it */
+            static int phase, one_row, steps_ok;
+            static int64_t th;
+            static double at;
+            static char said[256];
+            ui_thread *w = th ? model_thread(th) : NULL;
+            if (phase == 0) {   /* a thread of the scripted Claude Code (tests/mock_claude.py) */
+                if (!t) break;
+                M.select_next_new = t->project;
+                ui_cmd(CMD_NEW_THREAD, t->project, 0, "mock-claude", "look around with a subagent", 0, 0);   /* s2: its first message */
+                th = -t->id;
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if ((!t || t->id == -th) && yc_now() - at < 10) break;
+                th = t ? t->id : 0;
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {   /* its turn done: the Agent row and nothing of the sub-agent's own as rows */
+                if ((!w || w->turn_count < 1 || ui_thread_busy(w) || !w->nitems || !w->items[w->nitems - 1].loaded) && yc_now() - at < 15) break;
+                int tools = 0;
+                const ui_item *agent = NULL;
+                for (int i = 0; w && i < w->nitems; i++)
+                    if (w->items[i].kind == IT_TOOL) { tools++; if (w->items[i].text.p && !strncmp(w->items[i].text.p, "agent", 5)) agent = &w->items[i]; }
+                one_row = tools == 1 && agent;
+                if (agent) snprintf(said, sizeof said, "%s", ui_chat_test_phrase(agent));
+                steps_ok = agent && strstr(agent->text.p, "Read: README.md") && strstr(agent->text.p, "Bash: ls src")
+                        && agent->status == CUI_TASK_DONE;   /* done at its task's end, not at the result that it started */
+                shot("subagent");
+                phase = 3; break;
+            }
+            fprintf(stderr, "selftest: subagent one_row=%d steps=%d said=%s\n", one_row, steps_ok, said);
+            /* its thread goes: a new thread takes the newest one's agent, and the scenarios after this one are the mock's */
+            if (th) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 0, 0);
+            clear_env("YCODE_SELFTEST_SUBAGENT");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_DRAFTOPTS") && yc_now() - S.step_t > 1.5) {   /* a draft's options: its agent's last ones, chosen, in effect at once */
+            static int phase, offered, level, model;
+            static int64_t project;
+            static int n0;
+            static double at;
+            if (phase == 0) {
+                if (!t) break;
+                project = t->project; n0 = M.nthreads;
+                ui_new_thread(project, false);
+                at = yc_now(); phase = 1; break;
+            }
+            ui_thread *d = model_draft(project, false);
+            if (phase == 1) {   /* the agent's options came (RK_AGENTOPTS): chosen in the draft */
+                if ((!d || d->nconfigs < 4) && yc_now() - at < 10) break;
+                offered = d && d->nconfigs >= 4;
+                shot("draft-options");
+                phase = 11; break;
+            }
+            if (phase == 11) {
+                if (d) {
+                    ui_composer_test_pick(d, "thought_level", 1);
+                    if (!getenv("YCODE_DRAFTOPTS_KEEP_MODEL")) ui_composer_test_pick(d, "model", 1);   /* kept: a real agent's second model may cost more */
+                    snprintf(d->draft, sizeof d->draft, "write the file");
+                    ui_send_draft(d, NULL);
+                }
+                at = yc_now(); phase = 2; break;
+            }
+            ui_thread *w = M.nthreads > n0 ? model_thread(M.selected) : NULL;
+            for (int i = 0; w && i < w->nitems; i++)   /* its request answered, so the turn ends */
+                if (w->items[i].kind == IT_PERMISSION && !w->items[i].resolved) {
+                    yc_msg *m = yc_msg_new(CMD_PERMISSION); m->thread = w->id; m->seq = w->items[i].seq; m->s1 = pick_allow(w->items[i].input);
+                    yc_core_send(m);
+                    w->items[i].resolved = 1;
+                }
+            bool lv = false, md = false;
+            for (int c = 0; w && c < w->nconfigs; c++) {
+                ui_config *cf = &w->configs[c];
+                if (cf->id && !strcmp(cf->id, "thought_level")) lv = cf->current && !strcmp(cf->current, "medium");
+                if (cf->id && !strcmp(cf->id, "model")) md = cf->current && !strcmp(cf->current, "mock-large");
+            }
+            if ((!lv || !md || ui_thread_busy(w)) && yc_now() - at < 20) break;
+            level = lv; model = md;
+            for (int c = 0; w && c < w->nconfigs; c++)   /* what the session took (a run against a real agent reads these) */
+                fprintf(stderr, "selftest: draftopts option %s = %s\n", w->configs[c].id ? w->configs[c].id : "-", w->configs[c].current ? w->configs[c].current : "-");
+            fprintf(stderr, "selftest: draftopts offered=%d level=%d model=%d\n", offered, level, model);
+            clear_env("YCODE_SELFTEST_DRAFTOPTS");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_PASTE") && yc_now() - S.step_t > 1.5) {   /* a pasted picture: kept by the core, attached, sent */
             static int phase, kept, attached, sent;
             static long dot_n;
