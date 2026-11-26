@@ -1,0 +1,18 @@
+# build output (cmake -B build, build-release, build-bench, build-fuzz, ...)
+build*/
+# scratch: issue screenshots, stray files
+tmp/
+# libFuzzer's leftovers when a target is run by hand from the root (tools/fuzz.sh keeps them in build-fuzz)
+crash-*
+leak-*
+oom-*
+timeout-*
+slow-unit-*
+.DS_Store
+sources/
+research/
+# toolchains and sources used only to rebuild libghostty-vt (tools/build-libghostty-vt.sh); the built libraries are in third_party/
+tools/zig-*/
+tools/ghostty/
+# Claude Code's local project settings
+.claude/

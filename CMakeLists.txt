@@ -1,0 +1,183 @@
+cmake_minimum_required(VERSION 3.16)
+project(ycode VERSION 0.2.0 LANGUAGES C)
+if(APPLE)
+    enable_language(OBJC)
+endif()
+
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+# CUI (vendored and changed in place under third_party/cui; see its README.ycode.md)
+set(CUI_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(CUI_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+# macOS draws with Metal (OpenGL is deprecated there and its driver holds ~60 MB more);
+# CUI falls back to OpenGL, then software, when Metal is unavailable
+if(APPLE)
+    set(CUI_METAL ON CACHE BOOL "" FORCE)
+endif()
+add_subdirectory(third_party/cui EXCLUDE_FROM_ALL)
+
+# libuv: its own target, built as C11 by its own CMake
+set(LIBUV_BUILD_SHARED OFF CACHE BOOL "" FORCE)
+set(LIBUV_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(LIBUV_BUILD_BENCH OFF CACHE BOOL "" FORCE)
+add_subdirectory(third_party/libuv EXCLUDE_FROM_ALL)
+
+add_library(yyjson STATIC third_party/yyjson/src/yyjson.c)
+target_include_directories(yyjson PUBLIC third_party/yyjson/src)
+
+
+add_library(ycode_sqlite STATIC third_party/sqlite/sqlite3.c)
+target_include_directories(ycode_sqlite PUBLIC third_party/sqlite)
+target_compile_definitions(ycode_sqlite PRIVATE SQLITE_THREADSAFE=1 SQLITE_DEFAULT_WAL_SYNCHRONOUS=1 SQLITE_OMIT_LOAD_EXTENSION)
+
+# ---- ycode's own code, one list per layer of src/ (CLAUDE.md, 目录) ----
+# A layer includes only the layers below it: tools/check-deps.sh checks that (tests/run.sh runs it).
+
+# base: owned strings, buffers, paths, the data directory
+set(YC_BASE src/base/util.c)
+# proto: the messages between the core and the UI, their queues, the client's link to a core
+set(YC_PROTO src/proto/msg.c src/proto/wire.c src/proto/items.c)
+# text, syntax: pure libraries (no threads, no files), used from any thread; the core needs some too
+set(YC_TEXT_CORE src/text/rx.c src/text/regex.c src/text/searchmatch.c src/text/linediff.c)
+set(YC_TEXT_UI src/text/text.c src/text/history.c src/text/indent.c src/text/bookmarks.c src/text/fuzzy.c)
+set(YC_SYNTAX_CORE src/syntax/lang_table.c src/syntax/lang.c src/syntax/lexer.c src/syntax/definition.c)
+set(YC_SYNTAX_UI src/syntax/highlighter.c src/syntax/symbols.c src/syntax/scopes.c)
+# os: all that differs per platform. The core's: commands, PTYs, the login shell's environment,
+# the trash. The UI's: waking its thread, the system's fonts, mapped files.
+set(YC_OS_CORE src/os/env.c src/os/proc.c)
+set(YC_OS_UI src/os/sysfont_lang.c)
+if(WIN32)
+    list(APPEND YC_OS_CORE src/os/win32.c src/os/proc_win.c src/os/pty_win.c src/os/trash_win.c)
+    list(APPEND YC_OS_UI src/os/wake_win.c src/os/sysfont_win.c src/os/filemap_win.c src/os/locale_win.c)
+elseif(APPLE)
+    list(APPEND YC_OS_CORE src/os/proc_posix.c src/os/pty_posix.c src/os/trash_mac.m)
+    list(APPEND YC_OS_UI src/os/wake_mac.m src/os/sysfont_mac.c src/os/filemap_posix.c src/os/locale_mac.c)
+else()
+    list(APPEND YC_OS_CORE src/os/proc_posix.c src/os/pty_posix.c src/os/trash_posix.c)
+    if(CUI_PLATFORM STREQUAL "x11" OR NOT CUI_PLATFORM OR CUI_PLATFORM STREQUAL "auto")
+        list(APPEND YC_OS_UI src/os/wake_x11.c src/os/sysfont_fc.c src/os/filemap_posix.c src/os/locale_posix.c)
+        set(YCODE_X11_WAKE ON)
+    else()
+        list(APPEND YC_OS_UI src/os/wake_other.c src/os/sysfont_fc.c src/os/filemap_posix.c src/os/locale_posix.c)
+    endif()
+endif()
+# core: the server side, on the core thread and its pool (never CUI)
+set(YC_CORE
+    src/core/core.c src/core/state.c src/core/store.c src/core/sched.c src/core/res.c src/core/settings.c
+    src/core/agent/agents.c src/core/agent/acp.c src/core/agent/jsonl.c
+    src/core/agent/drv_acp.c src/core/agent/drv_claude.c src/core/agent/drv_codex.c
+    src/core/git/gitops.c src/core/git/gitrepos.c src/core/git/jobs.c
+    src/core/fs/files.c src/core/fs/watch.c src/core/fs/backup.c src/core/fs/attach.c src/core/fs/search.c src/core/fs/format.c src/core/fs/formatters.c
+    src/core/term/termhost.c src/core/term/runconfig.c)
+# ui: the client, on the UI thread
+set(YC_UI
+    src/ui/main.c src/ui/model.c src/ui/res.c src/ui/actions.c src/ui/session.c src/ui/keys.c src/ui/view.c src/ui/settings.c
+    src/ui/lang/tr.c src/ui/lang/tr_table.c
+    src/ui/kit/kit.c src/ui/kit/widgets.c src/ui/kit/controls.c
+    src/ui/look/theme.c src/ui/look/look.c src/ui/look/motion.c src/ui/look/icons.c src/ui/look/stroke.c
+    src/ui/look/fileicons.c src/ui/look/filekinds_table.c src/ui/look/fonts.c src/ui/look/fontface.c
+    src/ui/look/textfit.c src/ui/look/syncolor.c
+    src/ui/views/chrome.c src/ui/views/sidebar.c src/ui/views/threadlist.c src/ui/views/threadpage.c src/ui/views/tabs.c src/ui/views/panes.c src/ui/views/chat.c
+    src/ui/views/codeblock.c src/ui/views/composer.c src/ui/views/files.c src/ui/views/gitview.c
+    src/ui/views/branches.c src/ui/views/searchview.c src/ui/views/picker.c src/ui/views/settingsview.c
+    src/ui/editor/editor.c src/ui/editor/docsync.c src/ui/editor/nav.c src/ui/editor/mdpreview.c
+    src/ui/term/term.c src/ui/term/png.c src/ui/term/termpanel.c
+    src/ui/test/selftest.c src/ui/test/bench.c)
+
+# the core as built (tests/fuzz builds it again with the agent transport replaced), and the rest
+set(YCODE_CORE_SOURCES ${YC_BASE} ${YC_PROTO} ${YC_TEXT_CORE} ${YC_SYNTAX_CORE} ${YC_OS_CORE} ${YC_CORE})
+set(YCODE_UI_SOURCES ${YC_TEXT_UI} ${YC_SYNTAX_UI} ${YC_UI})
+set(YCODE_PLATFORM_SOURCES ${YC_OS_UI})
+
+# libghostty-vt: prebuilt static library, vendored by tools/build-libghostty-vt.sh
+set(YCODE_GHOSTTY_LIB libghostty-vt.a)
+if(WIN32)
+    set(YCODE_GHOSTTY_PLAT windows-x64)
+    set(YCODE_GHOSTTY_LIB ghostty-vt-static.lib)
+elseif(APPLE AND CMAKE_SYSTEM_PROCESSOR MATCHES "arm64|aarch64")
+    set(YCODE_GHOSTTY_PLAT macos-arm64)
+elseif(APPLE)
+    set(YCODE_GHOSTTY_PLAT macos-x64)
+elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
+    set(YCODE_GHOSTTY_PLAT linux-arm64)
+else()
+    set(YCODE_GHOSTTY_PLAT linux-x64)
+endif()
+add_library(ghostty_vt STATIC IMPORTED)
+set_target_properties(ghostty_vt PROPERTIES
+    IMPORTED_LOCATION ${CMAKE_CURRENT_SOURCE_DIR}/third_party/libghostty-vt/lib/${YCODE_GHOSTTY_PLAT}/${YCODE_GHOSTTY_LIB}
+    INTERFACE_INCLUDE_DIRECTORIES ${CMAKE_CURRENT_SOURCE_DIR}/third_party/libghostty-vt/include
+    INTERFACE_COMPILE_DEFINITIONS GHOSTTY_STATIC)
+
+add_executable(ycode ${YCODE_CORE_SOURCES} ${YCODE_UI_SOURCES} ${YCODE_PLATFORM_SOURCES})
+set_target_properties(ycode PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
+target_include_directories(ycode PRIVATE src third_party/wuffs)
+target_compile_definitions(ycode PRIVATE YCODE_VERSION_TEXT="${PROJECT_VERSION}")
+target_link_libraries(ycode PRIVATE cui::cui uv_a yyjson ycode_sqlite ghostty_vt)
+if(APPLE)
+    target_link_libraries(ycode PRIVATE "-framework Cocoa" "-framework CoreText")
+elseif(UNIX)
+    target_link_libraries(ycode PRIVATE util)   # forkpty
+    if(YCODE_X11_WAKE)
+        find_package(X11 REQUIRED)
+        target_link_libraries(ycode PRIVATE X11::X11)
+        target_compile_definitions(ycode PRIVATE YCODE_X11_WAKE)
+    endif()
+elseif(WIN32)
+    target_link_libraries(ycode PRIVATE shell32)   # trash_win.c: the Recycle Bin, Explorer
+endif()
+if(CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
+    target_compile_options(ycode PRIVATE -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers)
+endif()
+cui_app_target(ycode)
+
+option(YCODE_MACOS_BUNDLE "macOS: build ycode.app instead of a plain executable" OFF)
+if(APPLE AND YCODE_MACOS_BUNDLE)
+    set(YCODE_VERSION ${PROJECT_VERSION})
+    configure_file(packaging/macos/Info.plist.in ${CMAKE_CURRENT_BINARY_DIR}/Info.plist @ONLY)
+    set_target_properties(ycode PROPERTIES MACOSX_BUNDLE TRUE MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_BINARY_DIR}/Info.plist)
+endif()
+
+option(YCODE_ASAN "Build with AddressSanitizer and UBSan" OFF)
+if(YCODE_ASAN)
+    target_compile_options(ycode PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(ycode PRIVATE -fsanitize=address,undefined)
+endif()
+
+# unit tests of core parts (tests/run.sh runs them)
+file(GLOB YCODE_UNIT_TESTS CONFIGURE_DEPENDS tests/unit/*.c)
+# running commands (test_proc.c): the runner, without the rest of the core
+if(WIN32)
+    set(YC_UNIT_OS src/os/env.c src/os/proc.c src/os/proc_win.c src/os/win32.c src/core/sched.c)
+else()
+    set(YC_UNIT_OS src/os/env.c src/os/proc.c src/os/proc_posix.c src/core/sched.c)
+endif()
+add_executable(ycode_unit ${YCODE_UNIT_TESTS}
+               ${YC_BASE} ${YC_PROTO} ${YC_TEXT_CORE} ${YC_TEXT_UI} ${YC_SYNTAX_CORE} ${YC_SYNTAX_UI}
+               src/core/fs/formatters.c src/core/term/runconfig.c src/os/sysfont_lang.c src/ui/editor/docsync.c src/ui/res.c
+               src/ui/lang/tr.c src/ui/lang/tr_table.c
+               ${YC_UNIT_OS}
+               src/ui/look/fontface.c src/ui/look/theme.c src/ui/look/stroke.c src/ui/look/icons.c src/ui/look/fileicons.c
+               src/ui/look/filekinds_table.c src/ui/look/look.c src/ui/look/syncolor.c)
+set_target_properties(ycode_unit PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
+target_include_directories(ycode_unit PRIVATE src third_party/cui/third_party)
+target_compile_definitions(ycode_unit PRIVATE YCODE_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+target_link_libraries(ycode_unit PRIVATE cui::cui uv_a yyjson)
+if(YCODE_ASAN)
+    target_compile_options(ycode_unit PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(ycode_unit PRIVATE -fsanitize=address,undefined)
+endif()
+
+option(YCODE_FUZZ "Build the fuzz targets in tests/fuzz (see tools/fuzz.sh)" OFF)
+if(YCODE_FUZZ)
+    add_subdirectory(tests/fuzz)
+endif()
+
+# tools/pixdiff: a screenshot against Winc's reference at three levels (tests/pixel)
+add_executable(pixdiff tools/pixdiff.c)
+set_target_properties(pixdiff PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
+target_include_directories(pixdiff PRIVATE third_party/cui/third_party)
+if(NOT MSVC)
+    target_compile_options(pixdiff PRIVATE -Wno-unused-function)
+    target_link_libraries(pixdiff PRIVATE m)
+endif()

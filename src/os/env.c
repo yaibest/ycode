@@ -1,0 +1,234 @@
+#include "os/env.h"
+#include <uv.h>
+#include "base/util.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <stdbool.h>
+#include <string.h>
+#ifndef _WIN32
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <signal.h>
+#include <spawn.h>
+#include <stdint.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
+extern char **environ;
+#endif
+
+static char **g_env;
+static int g_count;
+
+static void env_set(const char *kv) {
+    const char *eq = strchr(kv, '=');
+    if (!eq || eq == kv) return;
+    size_t nl = (size_t)(eq - kv);
+    for (int i = 0; i < g_count; i++)
+        if (!strncmp(g_env[i], kv, nl) && g_env[i][nl] == '=') { free(g_env[i]); g_env[i] = yc_strdup(kv); return; }
+    g_env = realloc(g_env, sizeof(char *) * (size_t)(g_count + 2));
+    g_env[g_count++] = yc_strdup(kv);
+    g_env[g_count] = NULL;
+}
+
+#ifndef _WIN32
+/* Runs the login shell and reads its environment between two markers, so whatever an interactive
+ * rc file prints does not get in the way. In a process group of its own, at most ENV_TIMEOUT_MS
+ * (YCODE_ENV_TIMEOUT overrides, for tests): a profile that waits for input or hangs is killed, and
+ * the environment the app was started with is used (with common install folders on PATH). */
+#define ENV_TIMEOUT_MS 5000
+
+static bool capture_login_env(void) {
+    const char *shell = getenv("SHELL");
+    if (!shell || !*shell) shell = "/bin/zsh";
+    int timeout = ENV_TIMEOUT_MS;
+    if (getenv("YCODE_ENV_TIMEOUT")) timeout = atoi(getenv("YCODE_ENV_TIMEOUT"));
+    int fds[2];
+    if (pipe(fds) != 0) return false;
+    posix_spawn_file_actions_t fa;
+    posix_spawn_file_actions_init(&fa);
+    posix_spawn_file_actions_addopen(&fa, 0, "/dev/null", O_RDONLY, 0);
+    posix_spawn_file_actions_adddup2(&fa, fds[1], 1);
+    posix_spawn_file_actions_addopen(&fa, 2, "/dev/null", O_WRONLY, 0);
+    posix_spawn_file_actions_addclose(&fa, fds[0]);
+    posix_spawn_file_actions_addclose(&fa, fds[1]);
+    posix_spawnattr_t at;
+    posix_spawnattr_init(&at);
+    posix_spawnattr_setflags(&at, POSIX_SPAWN_SETPGROUP);   /* its own group: a timeout kills what it started too */
+    posix_spawnattr_setpgroup(&at, 0);
+    char script[] = "printf '__YCODE_ENV_BEGIN__'; env -0; printf '__YCODE_ENV_END__'";
+    char *argv[] = { (char *)shell, "-i", "-l", "-c", script, NULL };
+    pid_t pid;
+    int rc = posix_spawn(&pid, shell, &fa, &at, argv, environ);
+    posix_spawn_file_actions_destroy(&fa);
+    posix_spawnattr_destroy(&at);
+    close(fds[1]);
+    if (rc != 0) { close(fds[0]); return false; }
+    yc_buf b = {0};
+    char chunk[8192];
+    uint64_t deadline = uv_hrtime() / 1000000 + (uint64_t)timeout;
+    bool timed_out = false;
+    for (;;) {
+        uint64_t now = uv_hrtime() / 1000000;
+        if (now >= deadline) { timed_out = true; break; }
+        struct pollfd pf = { fds[0], POLLIN, 0 };
+        int r = poll(&pf, 1, (int)(deadline - now));
+        if (r < 0 && errno == EINTR) continue;
+        if (r <= 0) { timed_out = r == 0; break; }
+        ssize_t n = read(fds[0], chunk, sizeof chunk);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) break;   /* the shell is done */
+        yc_buf_append(&b, chunk, (size_t)n);
+    }
+    close(fds[0]);
+    if (timed_out) kill(-pid, SIGKILL);
+    int st;
+    while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
+    if (timed_out) {
+        fprintf(stderr, "ycode: the login shell (%s) did not answer in %d ms; using the environment ycode was started with\n", shell, timeout);
+        yc_buf_free(&b);
+        return false;
+    }
+    if (!b.p) return false;
+    const char *begin_m = "__YCODE_ENV_BEGIN__", *end_m = "__YCODE_ENV_END__";
+    char *s = NULL;
+    for (size_t i = 0; i + strlen(begin_m) <= b.len; i++)
+        if (!memcmp(b.p + i, begin_m, strlen(begin_m))) { s = b.p + i + strlen(begin_m); break; }
+    char *e = NULL;
+    if (s)
+        for (size_t i = (size_t)(s - b.p); i + strlen(end_m) <= b.len; i++)
+            if (!memcmp(b.p + i, end_m, strlen(end_m))) { e = b.p + i; break; }
+    if (!s || !e) { yc_buf_free(&b); return false; }
+    int got = 0;
+    for (char *p = s; p < e;) {
+        size_t len = strnlen(p, (size_t)(e - p));
+        if (len) { char *kv = yc_strndup(p, len); env_set(kv); free(kv); got++; }
+        p += len + 1;
+    }
+    yc_buf_free(&b);
+    return got > 0;
+}
+
+/* no login shell's environment: the common install folders that exist go after PATH (Winc's fallback) */
+static void common_path(void) {
+    const char *home = getenv("HOME");
+    const char *path = NULL;
+    for (int i = 0; i < g_count; i++) if (!strncmp(g_env[i], "PATH=", 5)) path = g_env[i] + 5;
+    yc_buf b = { 0 };
+    yc_buf_puts(&b, "PATH=");
+    yc_buf_puts(&b, path ? path : "/usr/bin:/bin:/usr/sbin:/sbin");
+    const char *dirs[] = { "/opt/homebrew/bin", "/usr/local/bin", "~/.local/bin", "~/.cargo/bin", "~/bin", "~/go/bin" };
+    for (size_t i = 0; i < sizeof dirs / sizeof dirs[0]; i++) {
+        char *d = dirs[i][0] == '~' ? (home ? yc_printf("%s%s", home, dirs[i] + 1) : NULL) : yc_strdup(dirs[i]);
+        struct stat st;
+        if (d && stat(d, &st) == 0 && S_ISDIR(st.st_mode)) {
+            size_t n = strlen(d);
+            const char *at = path ? strstr(path, d) : NULL;
+            bool there = at && (at[n] == ':' || at[n] == 0);
+            if (!there) { yc_buf_puts(&b, ":"); yc_buf_puts(&b, d); }
+        }
+        free(d);
+    }
+    yc_buf_append(&b, "", 1);
+    env_set(b.p);
+    yc_buf_free(&b);
+}
+#endif
+
+static uv_mutex_t ready_lock;
+static bool ready_inited, ready;
+
+void yc_env_prepare(void) { if (!ready_inited) { uv_mutex_init(&ready_lock); ready_inited = true; } }
+
+bool yc_env_ready(void) {
+    if (!ready_inited) return false;
+    uv_mutex_lock(&ready_lock);   /* also orders what yc_env_init wrote before it */
+    bool r = ready;
+    uv_mutex_unlock(&ready_lock);
+    return r;
+}
+
+void yc_env_init(void) {
+#ifndef _WIN32
+    for (char **e = environ; e && *e; e++) env_set(*e);
+    /* started from a terminal (TERM set): what it inherited is the shell's environment already (Winc's rule) */
+    const char *term = getenv("TERM");
+    if (!(term && *term) && !capture_login_env()) common_path();
+#else
+    /* Windows GUI apps inherit the user environment from the shell (Explorer). */
+    extern char **_environ;
+    for (char **e = _environ; e && *e; e++) env_set(*e);
+#endif
+    if (!g_env) { g_env = calloc(1, sizeof(char *)); }
+    yc_env_prepare();
+    uv_mutex_lock(&ready_lock);
+    ready = true;
+    uv_mutex_unlock(&ready_lock);
+}
+
+char **yc_env_list(void) { return g_env; }
+
+const char *yc_env_get(const char *name) {
+    size_t nl = strlen(name);
+    for (int i = 0; i < g_count; i++)
+        if (!strncmp(g_env[i], name, nl) && g_env[i][nl] == '=') return g_env[i] + nl + 1;
+    return NULL;
+}
+
+char *yc_env_which(const char *cmd) {
+    if (!cmd || !*cmd) return NULL;
+    if (strchr(cmd, '/') || strchr(cmd, '\\')) return yc_file_exists(cmd) ? yc_strdup(cmd) : NULL;
+    const char *path = yc_env_get("PATH");
+    if (!path) return NULL;
+#ifdef _WIN32
+    const char sep = ';';
+    /* PATHEXT is resolved here because libuv does not: .exe first, never .cmd/.bat
+     * (cmd.exe argument escaping is unsafe; see CLAUDE.md, BatBadBut). */
+    static const char *exts[] = { ".exe", ".com", "" };
+#else
+    const char sep = ':';
+    static const char *exts[] = { "" };
+#endif
+    const char *p = path;
+    while (*p) {
+        const char *q = strchr(p, sep);
+        size_t n = q ? (size_t)(q - p) : strlen(p);
+        if (n) {
+            for (size_t k = 0; k < sizeof exts / sizeof exts[0]; k++) {
+                char *full = yc_printf("%.*s/%s%s", (int)n, p, cmd, exts[k]);
+#ifndef _WIN32
+                struct stat st;
+                if (stat(full, &st) == 0 && S_ISREG(st.st_mode) && access(full, X_OK) == 0) return full;
+#else
+                if (yc_file_exists(full)) return full;
+#endif
+                free(full);
+            }
+        }
+        p += n;
+        if (*p == sep) p++;
+    }
+    return NULL;
+}
+
+char **yc_env_with(char **extra) {
+    int ne = 0;
+    while (extra && extra[ne]) ne++;
+    char **out = calloc((size_t)(g_count + ne + 1), sizeof(char *));
+    int k = 0;
+    for (int i = 0; i < g_count; i++) {
+        size_t nl = strcspn(g_env[i], "=");
+        bool replaced = false;
+        for (int j = 0; j < ne && !replaced; j++) replaced = !strncmp(extra[j], g_env[i], nl) && extra[j][nl] == '=';
+        if (!replaced) out[k++] = yc_strdup(g_env[i]);
+    }
+    for (int j = 0; j < ne; j++) out[k++] = yc_strdup(extra[j]);
+    return out;
+}
+
+void yc_env_free_list(char **env) {
+    if (!env) return;
+    for (int i = 0; env[i]; i++) free(env[i]);
+    free(env);
+}

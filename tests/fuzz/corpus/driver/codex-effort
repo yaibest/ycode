@@ -1,0 +1,7 @@
+
+{"id": 1, "result": {"userAgent": "codex"}}
+{"id": 2, "result": {"data": [{"id": "fast-one", "displayName": "Fast one", "isDefault": true, "supportedReasoningEfforts": [{"reasoningEffort": "low", "description": "quick"}, {"reasoningEffort": "ultra", "description": "deep"}, {"description": "no level"}], "defaultReasoningEffort": "low", "serviceTiers": [{"id": "priority", "name": "Fast", "description": "2x speed, increased usage"}, {"id": "default", "name": "dup"}], "defaultServiceTier": "priority"}, {"id": "plain", "displayName": "Plain", "supportedReasoningEfforts": [], "serviceTiers": null}]}}
+{"id": 3, "result": {"thread": {"id": "th1"}}}
+--
+{"id": 4, "result": {"turn": {"id": "t1", "status": "inProgress"}}}
+{"method": "turn/completed", "params": {"turn": {"id": "t1", "status": "completed"}}}

@@ -1,0 +1,23 @@
+## Dialogs (actions.c)
+
+dialog-add-project = Add a project folder
+dialog-trust-title = Trust this folder?
+dialog-trust-desc = Agents you run here can read and change its files and run commands. They may also start hooks and MCP servers configured inside the folder without asking. Add it only if you trust its contents.
+dialog-trust-ok = Trust and add
+dialog-remove-project-title = Remove project?
+dialog-remove-project-desc = Its threads are deleted from ycode. Files in the folder are not touched.
+dialog-trash-title = Move this file to the { $platform ->
+    [windows] Recycle Bin
+   *[other] Trash
+}?
+dialog-trash-desc = It is not in git: the { $platform ->
+    [windows] Recycle Bin
+   *[other] Trash
+} is the only place it will be.
+dialog-discard-title = Discard the changes?
+dialog-discard-desc = The file goes back to its last commit, in the staging area too. This cannot be undone.
+dialog-rename-thread = Rename thread
+dialog-revert-title = Revert to here?
+dialog-revert-desc-turn = The files go back to how they were after that turn, and the agent forgets the conversation after that point. Later messages are removed.
+dialog-revert-desc-start = The files go back to how they were before the first message, and the agent forgets the conversation after that point. Later messages are removed.
+dialog-revert-ok = Revert

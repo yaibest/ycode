@@ -1,0 +1,59 @@
+/* SQLite persistence, used only from the core thread. */
+#ifndef YC_STORE_H
+#define YC_STORE_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+typedef struct {
+    int64_t thread;
+    int seq, kind, status, resolved;
+    const char *text, *title, *input, *output;
+    bool keep_output;     /* put: the output in the database stays (what is in memory is cut) */
+} yc_item_row;
+
+/* a thread's row: its items are not read with it (yc_store_read_items, when it is opened) */
+typedef struct {
+    int64_t id, project, updated;
+    const char *title, *agent, *session, *branch, *worktree;
+    int turns, items, last_seq;   /* its user items, its items, the highest seq: kept in the row (schema 1) */
+    const char *review;           /* the turn waiting for review, yc_review_put's text, or NULL (schema 3) */
+} yc_thread_row;
+
+typedef struct {
+    void (*project)(void *u, int64_t id, const char *name, const char *path);
+    void (*thread)(void *u, const yc_thread_row *row);
+} yc_store_load_cb;
+
+bool yc_store_open(const char *path);
+void yc_store_close(void);
+void yc_store_load(const yc_store_load_cb *cb, void *u);   /* projects and threads, not their items */
+/* Any thread (the pool): a thread's items in order, through a read-only connection of its own (WAL lets it
+ * read while the core writes). False when the database could not be opened. */
+bool yc_store_read_items(int64_t thread, void (*item)(void *u, const yc_item_row *row), void *u);
+/* On their own read-only connection (any thread): rows offset.. (limit -1: all), and every row's sizes only */
+bool yc_store_read_items_at(int64_t thread, int offset, int limit, void (*item)(void *u, const yc_item_row *row), void *u);
+typedef struct { int seq, kind, status, resolved; int64_t text_len, lines, out_len; } yc_index_row;
+bool yc_store_read_index(int64_t thread, void (*item)(void *u, const yc_index_row *row), void *u);
+void yc_store_update_counts(int64_t thread, int turns, int items, int last_seq);
+char *yc_store_read_output(int64_t thread, int seq, size_t *n);   /* any thread (its own connection) */
+
+int64_t yc_store_add_project(const char *name, const char *path);
+void yc_store_delete_project(int64_t id);
+int64_t yc_store_add_thread(int64_t project, const char *title, const char *agent);
+void yc_store_update_thread(int64_t id, const char *title, const char *agent, const char *session,
+                            const char *branch, const char *worktree);
+void yc_store_delete_thread(int64_t id);
+void yc_store_set_review(int64_t thread, const char *review);   /* NULL: none */
+void yc_store_put_item(const yc_item_row *row);
+void yc_store_delete_items_from(int64_t thread, int seq);   /* removes items with seq >= seq */
+void yc_store_put_checkpoint(int64_t thread, int turn, const char *ref);
+void yc_store_delete_checkpoints_after(int64_t thread, int turn);
+/* The UI's own state (tabs, sidebar), a JSON text per key; get returns NULL or a malloc'd copy. */
+char *yc_store_get_ui(const char *key);
+void yc_store_put_ui(const char *key, const char *value);
+void yc_store_begin(void);
+void yc_store_commit(void);
+
+#endif

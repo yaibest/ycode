@@ -1,0 +1,939 @@
+/* The sidebar's Git view, after Winc's (crates/winc-app/src/view/git/changes.rs and
+ * view/workspace/sidebar.rs draw_context_bar, Apache-2.0), and the diff tab.
+ *
+ * The view: under the header, the folder and the branch; then the changes in groups (Changes, and
+ * Untracked files), each with a check box that ticks or unticks the files in it; a file's row: its
+ * box, its icon, its name with the folder after it in the dim color, and its status letter, which
+ * gives way on hover to Open and Discard. At the bottom the commit card: "Amend the last commit",
+ * the message, and Commit N files (only the ticked ones) and Commit and Push. What one turn
+ * changed (the header's menu) shows its files alone, without boxes or the card. A click on a row
+ * shows its diff in the main card's diff tab.
+ *
+ * When the folder holds other git repositories (Winc's multi-repository list, view/git/commit/
+ * others.rs), the folder's own changes sit under a row for its repository ("Current", a box for all
+ * of them, on a light band), the other repositories with changes follow with their files, and those
+ * without any are listed together. Above the commit card, the worktrees (worktrees.rs): each one's
+ * name, "Current" or its branch, and at the right its uncommitted changes, or "merged" / how many
+ * commits it has that this one does not.
+ *
+ * Untracked files start unticked (Winc's): a new file goes into a commit only when asked.
+ *
+ * Rows follow the files tree's (Winc: 24 high, the pill inset 8, radius 6); the status letter
+ * uses the theme's git colors. */
+#include "ui/res.h"
+#include "ui/ui_internal.h"
+#include "proto/link.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+const char *ui_lang_for(const char *path) {
+    const char *dot = strrchr(path, '.');
+    if (!dot) return "text";
+    static const char *map[][2] = { { "c", "c" }, { "h", "c" }, { "cc", "cpp" }, { "cpp", "cpp" }, { "hpp", "cpp" }, { "js", "js" },
+                                    { "mjs", "js" }, { "ts", "ts" }, { "tsx", "ts" }, { "jsx", "js" }, { "py", "python" },
+                                    { "rs", "rust" }, { "go", "go" }, { "json", "json" }, { "sh", "shell" }, { "bash", "shell" }, { "zsh", "shell" },
+                                    { "sql", "sql" }, { "java", "java" }, { "kt", "kotlin" }, { "kts", "kotlin" }, { "swift", "swift" },
+                                    { "cs", "csharp" }, { "rb", "ruby" }, { "php", "php" }, { "lua", "lua" }, { "zig", "zig" },
+                                    { "dart", "dart" }, { "scala", "scala" }, { "css", "css" }, { "scss", "css" }, { "yaml", "yaml" },
+                                    { "yml", "yaml" }, { "toml", "toml" }, { "ini", "ini" }, { "m", "c" }, { "mm", "cpp" } };
+    for (size_t i = 0; i < sizeof map / sizeof map[0]; i++) if (!strcmp(dot + 1, map[i][0])) return map[i][1];
+    return "text";
+}
+
+/* ---- which files go in the commit: all but the ones unticked ---- */
+
+static bool skipped(const char *path) {
+    for (int i = 0; i < M.ncommit_skip; i++) if (!strcmp(M.commit_skip[i], path)) return true;
+    return false;
+}
+
+static void set_skip(const char *path, bool skip) {
+    for (int i = 0; i < M.ncommit_skip; i++)
+        if (!strcmp(M.commit_skip[i], path)) {
+            if (!skip) { free(M.commit_skip[i]); M.commit_skip[i] = M.commit_skip[--M.ncommit_skip]; }
+            return;
+        }
+    if (!skip) return;
+    M.commit_skip = realloc(M.commit_skip, sizeof *M.commit_skip * (size_t)(M.ncommit_skip + 1));
+    M.commit_skip[M.ncommit_skip++] = yc_strdup(path);
+}
+
+static bool untracked(const ui_diff_file *f) { return f->status == '?'; }
+
+/* a nested repository (listed under its own row), which git shows here as an untracked folder:
+ * not shown among this one's files, and never committed into it */
+static bool is_other_repo(const char *path);
+
+/* untracked files seen so far: one seen for the first time starts unticked */
+static char **seen_untracked;
+static int nseen_untracked;
+
+static void untick_new_untracked(void) {
+    for (int i = 0; i < M.ndiff; i++) {
+        const ui_diff_file *f = &M.diff_files[i];
+        if (!untracked(f)) continue;
+        bool seen = false;
+        for (int k = 0; k < nseen_untracked && !seen; k++) seen = !strcmp(seen_untracked[k], f->path);
+        if (seen) continue;
+        seen_untracked = realloc(seen_untracked, sizeof *seen_untracked * (size_t)(nseen_untracked + 1));
+        seen_untracked[nseen_untracked++] = yc_strdup(f->path);
+        set_skip(f->path, true);
+    }
+}
+
+/* the ticked files of a group (-1 every file), and how many it has */
+static int group_ticked(int group, int *total) {
+    int n = 0, t = 0;
+    for (int i = 0; i < M.ndiff; i++) {
+        if (group >= 0 && untracked(&M.diff_files[i]) != (group == 1)) continue;
+        if (is_other_repo(M.diff_files[i].path)) continue;
+        t++;
+        n += !skipped(M.diff_files[i].path);
+    }
+    if (total) *total = t;
+    return n;
+}
+
+/* ---- the rows ---- */
+
+#define BOX_X 37.0f       /* a group's check box, from the sidebar's left (Winc's, measured); a file's is 16 further in */
+#define ROW_ACTION 20.0f  /* the hover buttons */
+
+typedef struct {
+    char name[256], dir[512];
+    char status;
+    int state;                 /* the check box: -1 off, 1 on; 2 none (a turn's files) */
+    bool selected, hovered, whole;
+    int on_action;             /* the hovered button: 1 open, 2 discard, 0 none */
+} change_paint;
+
+static yc_color status_color(const yc_palette *p, char status) {
+    return status == 'A' || status == '?' ? p->git[YC_GIT_ADDED] : status == 'D' ? p->git[YC_GIT_DELETED]
+         : status == 'U' ? p->git[YC_GIT_CONFLICT] : p->git[YC_GIT_MODIFIED];
+}
+
+static cui_rect action_rect(cui_rect row, int k) {   /* k 1: open, 2: discard (the rightmost) */
+    float x = row.x + row.w - 9 - ROW_ACTION - (k == 1 ? ROW_ACTION + 2 : 0);
+    return (cui_rect){ x, row.y + (row.h - ROW_ACTION) / 2, ROW_ACTION, ROW_ACTION };
+}
+
+static void paint_change(cui_ctx *ui, cui_rect row, void *user) {
+    const change_paint *r = user;
+    const yc_palette *p = ui_pal();
+    kit_row_band(ui, row, r->selected, true, r->hovered);
+    float cy = row.y + row.h / 2, x = row.x + BOX_X + 16;
+    if (r->state != 2) { ui_icon_checkbox(ui, x, cy, r->state, ui_c(p->accent_fill), ui_c(p->text_dim), ui_c(p->text_on_accent)); x += 14; }
+    else x -= 8;
+    ui_icon_file(ui, x + 1.5f, cy, r->name, p->dark);
+    float lx = x + 20, right = row.x + row.w - 16;
+    if (!r->whole) {
+        if (r->hovered) {   /* Open and Discard in place of the letter (Winc's change row on hover) */
+            for (int k = 1; k <= (r->state == 2 ? 1 : 2); k++) {
+                cui_rect b = action_rect(row, k);
+                if (r->on_action == k) cui_draw_rect(ui, b, CUI_CORNERS(UI_RADIUS_ROW), ui_c(p->hover));
+                cui_color c = ui_c(r->on_action == k ? p->text : p->text_muted);
+                if (k == 1) ui_icon_open_file(ui, b.x + b.w / 2, b.y + b.h / 2, c);
+                else ui_icon_discard(ui, b.x + b.w / 2, b.y + b.h / 2, c);
+            }
+            right = action_rect(row, 1).x - 4;
+        } else {
+            char letter[2] = { r->status == '?' ? 'U' : r->status, 0 };
+            cui_text_metrics lm = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, letter, -1);
+            cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ right - lm.width, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, row.y, row.h) },
+                          ui_c(status_color(p, r->status)), letter, -1);
+            right -= lm.width + 8;
+        }
+    }
+    char name[256], dir[512];
+    ui_fit_text(ui, CUI_FONT_BODY, UI_FONT, r->name, right - lx, true, name, sizeof name);
+    float end = lx + cui_measure_text(ui, CUI_FONT_BODY, UI_FONT, name, -1).width;
+    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, (cui_vec2){ lx, ui_text_top(ui, CUI_FONT_BODY, UI_FONT, row.y, row.h) },
+                  ui_c(r->status == 'D' ? p->text_dim : p->text), name, -1);
+    if (r->dir[0] && right - end - 6 > 24) {
+        ui_fit_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, r->dir, right - end - 6, true, dir, sizeof dir);
+        cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ end + 6, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, row.y, row.h) },
+                      ui_c(p->text_dim), dir, -1);
+    }
+}
+
+/* the changes, opened in the diff tab */
+/* the diff tab of what the list shows: a thread's turn, or the folder's working tree */
+void ui_git_open_file(int i) {
+    if (i < 0 || i >= M.ndiff) return;
+    M.diff_selected = i;
+    ui_tab_open_diff(M.diff_turn ? M.diff_thread : 0, M.diff_root);
+}
+
+static bool group_closed[3];
+
+static bool over(cui_rect r, cui_vec2 m) { return m.x >= r.x && m.x < r.x + r.w && m.y >= r.y && m.y < r.y + r.h; }
+
+/* one group: -1 a turn's files (no boxes), 0 Changes, 1 Untracked files; nested: under a repository's row */
+static void group_rows(cui_ctx *ui, int64_t root, int group, const char *title, bool diff_shown, bool nested) {
+    int total = 0, ticked = group >= 0 ? group_ticked(group, &total) : 0;
+    if (group < 0) total = M.ndiff;
+    if (!total) return;
+    int slot = group + 1;
+    cui_vec2 mouse = cui_mouse_pos(ui);
+    char gid[16], count[16];
+    snprintf(gid, sizeof gid, "grp-%d", group);
+    snprintf(count, sizeof count, "%d", total);
+    float fold;
+    int hit = kit_group(ui, gid, !group_closed[slot], &fold, .title = title, .count = count,
+                        .box = group < 0 ? KIT_NO_BOX : ticked == total ? 1 : ticked ? 0 : -1, .chevron_x = nested ? 37 : 22, .box_x = nested ? BOX_X + 16 : BOX_X);
+    if (hit == KIT_HIT_BOX)   /* the box: tick all, or untick all when all are */
+        for (int i = 0; i < M.ndiff; i++) { if (untracked(&M.diff_files[i]) == (group == 1) && !is_other_repo(M.diff_files[i].path)) set_skip(M.diff_files[i].path, ticked == total); }
+    else if (hit == KIT_HIT_ROW) group_closed[slot] = !group_closed[slot];
+    if (!kit_fold_begin(ui, fold, !group_closed[slot], (float)total * UI_TREE_ROW)) return;
+    for (int i = 0; i < M.ndiff; i++) {
+        const ui_diff_file *f = &M.diff_files[i];
+        if (group >= 0 && untracked(f) != (group == 1)) continue;
+        if (is_other_repo(f->path)) continue;
+        change_paint r;
+        memset(&r, 0, sizeof r);
+        const char *sl = strrchr(f->path, '/');
+        snprintf(r.name, sizeof r.name, "%s", sl ? sl + 1 : f->path);
+        if (sl) snprintf(r.dir, sizeof r.dir, "%.*s", (int)(sl - f->path), f->path);
+        r.status = f->status;
+        r.state = group < 0 ? 2 : skipped(f->path) ? -1 : 1;
+        r.selected = i == M.diff_selected && diff_shown;
+        char id[24];
+        snprintf(id, sizeof id, "chg-%d", i);
+        r.hovered = ui_hovering(ui, id);
+        cui_rect lr = cui_get_rect(ui, cui_make_id(ui, id));
+        if (r.hovered) r.on_action = over(action_rect(lr, 1), mouse) ? 1 : group >= 0 && over(action_rect(lr, 2), mouse) ? 2 : 0;
+        cui_canvas_result res = ui_painted(ui, id, CUI_FILL, CUI_PX(UI_TREE_ROW), paint_change, &r, sizeof r);
+        if (res.clicked) {
+            cui_rect box = { lr.x + BOX_X + 16 - 8, lr.y, 16, lr.h };
+            if (r.on_action == 1) ui_tab_open_file(root, f->path, false);
+            else if (r.on_action == 2) ui_ask_discard(root, f->path, untracked(f));
+            else if (group >= 0 && over(box, mouse)) set_skip(f->path, !skipped(f->path));
+            else ui_git_open_file(i);
+        }
+        if (r.hovered) {   /* a name and folder that do not fit show whole */
+            change_paint whole = r;
+            whole.whole = true;
+            float need = BOX_X + 16 + 14 + 20 + cui_measure_text(ui, CUI_FONT_BODY, UI_FONT, r.name, -1).width + 6 +
+                         cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, r.dir, -1).width + 16;
+            if (need > action_rect(lr, 1).x - 4 - lr.x + 16) ui_reveal(ui, id, lr, 8, need > lr.w ? need : lr.w + 1, true, paint_change, &whole, sizeof whole);
+        }
+    }
+    kit_fold_end(ui);
+}
+
+/* ---- the context bar: the folder, then the branch (Winc's draw_context_bar) ---- */
+
+typedef struct { char folder[128], branch[128]; bool hovered; } context_paint;
+
+static void paint_context(cui_ctx *ui, cui_rect r, void *user) {
+    const context_paint *c = user;
+    const yc_palette *p = ui_pal();
+    float cy = r.y + r.h / 2, x = r.x + 20, ty = ui_text_top(ui, CUI_FONT_BODY, UI_FONT, r.y, r.h);
+    ui_icon_folder_line(ui, x, cy, ui_c(p->text_muted));
+    x += 12;
+    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, (cui_vec2){ x, ty }, ui_c(p->text_muted), c->folder, -1);
+    x += cui_measure_text(ui, CUI_FONT_BODY, UI_FONT, c->folder, -1).width + 8;
+    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, (cui_vec2){ x, ty }, ui_c(p->text_dim), "/", -1);
+    x += 16;
+    if (!c->branch[0]) return;
+    ui_icon_branch(ui, x, cy, ui_c(p->text_muted));
+    x += 10;
+    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, (cui_vec2){ x, ty }, ui_c(p->text), c->branch, -1);
+    x += cui_measure_text(ui, CUI_FONT_BODY, UI_FONT, c->branch, -1).width + 8;
+    ui_icon_chevron(ui, x, cy, 5, 1.57079633f, ui_c(p->text_dim));
+}
+
+/* ---- the commit card (Winc's commit view): Amend, the message, Commit N files and Commit and Push ---- */
+
+static const char *commit_hint(void) {
+    static char b[64];
+    if (!b[0]) TRF(b, sizeof b, git_message_placeholder, TS("keys", ui_keys(UI_K_COMMIT)));
+    return b;
+}
+
+static bool cbutton(cui_ctx *ui, const char *id, const char *label, bool primary, bool enabled) {
+    return kit_button(ui, id, label, primary ? KIT_BUTTON_TINTED : KIT_BUTTON_NEUTRAL, enabled);
+}
+
+static void commit(int64_t root, bool push) {
+    /* the ticked files; every change ticked: NULL, so what is staged (hunks) still commits alone */
+    int total = 0, ticked = group_ticked(-1, &total);
+    char *paths = NULL;
+    if (ticked < total) {
+        yc_buf b = { 0 };
+        for (int i = 0; i < M.ndiff; i++)
+            if (!skipped(M.diff_files[i].path)) { yc_buf_append(&b, M.diff_files[i].path, strlen(M.diff_files[i].path)); yc_buf_append(&b, "\n", 1); }
+        paths = yc_buf_take(&b);
+    }
+    M.git_busy = true;
+    yc_msg *m = yc_msg_new(CMD_GIT_COMMIT);
+    m->thread = root;   /* the folder's commit (msg.h) */
+    m->s1 = M.commit_msg[0] ? yc_strdup(M.commit_msg) : NULL;
+    m->s2 = paths;
+    m->i1 = (M.commit_amend ? GIT_COMMIT_AMEND : 0) | (push ? GIT_COMMIT_PUSH : 0);
+    yc_core_send(m);
+}
+
+static bool commit_focused;
+
+static void commit_card(cui_ctx *ui, int64_t root) {
+    const yc_palette *p = ui_pal();
+    int total = 0, ticked = group_ticked(-1, &total);
+    bool can = (ticked > 0 || M.commit_amend) && !M.git_busy;
+    cui_box(ui, .width = CUI_FILL, .pad_x = 8, .pad_bottom = 8, .pad_top = 4) {
+        cui_column(ui, .width = CUI_FILL, .bg = ui_over(p->editor_bg, p->hover), .radius = UI_RADIUS_CARD - 4, .border = commit_focused ? 1.0f : 0.0f,
+                   .border_color = ui_c(p->accent), .pad = 8, .gap = 6) {
+            cui_row(ui, .width = CUI_FILL, .gap = 6, .align = CUI_ALIGN_CENTER) {
+                kit_checkbox(ui, "check-" "Amend the last commit", TR(git_amend), &M.commit_amend);
+            }
+            int f = kit_textarea(ui, "commit-msg", M.commit_msg, sizeof M.commit_msg, .placeholder = commit_hint(), .height = 48, .disabled = M.git_busy);
+            if (f & CUI_FOCUSED) commit_focused = true;
+            if (f & CUI_BLURRED) commit_focused = false;
+            bool submit = commit_focused && can && cui_shortcut(ui, CUI_MOD_PRIMARY, CUI_KEY_ENTER);
+            cui_row(ui, .width = CUI_FILL, .gap = 6, .align = CUI_ALIGN_CENTER) {
+                char label[64];
+                if (M.commit_amend && !ticked) snprintf(label, sizeof label, "%s", TR(git_amend_button));
+                else TRF(label, sizeof label, git_commit_files, TN("n", ticked));
+                if (cbutton(ui, "commit", label, true, can) || submit) commit(root, false);
+                if (cbutton(ui, "commit-push", TR(git_commit_push), false, can)) commit(root, true);
+                cui_box(ui, .width = CUI_FILL) {}
+                if (M.git_busy) kit_spinner(ui, 14);
+                kit_dropdown(ui, "git-more", .icon = CUI_ICON_CHEVRON_DOWN, .tip = TR(common_more)) {
+                    if (kit_menu_item(ui, TR(git_push))) { M.git_busy = true; ui_cmd(CMD_GIT_PUSH, 0, root, NULL, NULL, 0, 0); }
+                    if (kit_menu_item(ui, TR(git_tick_all))) for (int i = 0; i < M.ndiff; i++) set_skip(M.diff_files[i].path, is_other_repo(M.diff_files[i].path));
+                    if (kit_menu_item(ui, TR(git_untick_all))) for (int i = 0; i < M.ndiff; i++) set_skip(M.diff_files[i].path, true);
+                }
+            }
+        }
+    }
+}
+
+/* the header's buttons: the turn's changes or the working tree's (a menu), and refresh */
+void ui_git_tools(cui_ctx *ui, int64_t root) {
+    ui_thread *t = model_thread(M.selected);   /* the turns: the selected thread's, when it is on the folder */
+    if (t && t->root != root) t = NULL;
+    if (ui_icon_button(ui, "git-refresh", ICON_REFRESH, UI_BUTTON_SMALL, TR(common_refresh))) {
+        if (t && M.diff_turn) ui_load_changes(t, M.diff_turn);
+        else ui_load_root_changes(root);
+    }
+    kit_dropdown(ui, "git-source", .icon = CUI_ICON_ELLIPSIS, .tip = TR(git_what_to_show)) {
+        if (kit_menu_item(ui, TR(git_working_tree), .checked = M.diff_turn == 0)) ui_load_root_changes(root);
+        if (t && t->turns) kit_menu_separator(ui);
+        for (int k = t ? t->turns : 0; k >= 1 && k > t->turns - 20; k--) {
+            char label[32];
+            TRF(label, sizeof label, git_changed_in_turn, TN("n", k));
+            if (kit_menu_item(ui, label, .checked = M.diff_turn == k)) ui_load_changes(t, k);
+        }
+    }
+}
+
+/* self test: a file's box, a commit with the message, a discard as the dialog would */
+void ui_git_test_skip(const char *path, bool skip) { set_skip(path, skip); }
+void ui_git_test_commit(int64_t root, const char *message) { snprintf(M.commit_msg, sizeof M.commit_msg, "%s", message); commit(root, false); }
+
+/* ---- the other repositories in the folder, and the worktrees (RK_REPOS) ---- */
+
+#define MAX_OTHER 32
+#define MAX_OTHER_FILES 50
+#define MAX_TREES 16
+
+typedef struct { char letter; char path[256]; } other_file;
+typedef struct { char rel[256], branch[96]; int changes, nfiles; other_file files[MAX_OTHER_FILES]; } other_repo;
+typedef struct { char path[512], name[128], branch[96]; bool current, locked; int ahead, changes; } worktree;
+
+static other_repo others[MAX_OTHER];
+static int nothers;
+static worktree trees[MAX_TREES];
+static int ntrees;
+static int64_t parsed_root = -1;   /* the RK_REPOS parsed into others and trees: its root and version */
+static uint64_t parsed_ver;
+static bool repo_closed[MAX_OTHER + 2];   /* the current one, each other one, the unchanged ones */
+static bool trees_closed;
+
+static int fields(char *line, char **f, int max) {   /* splits at tabs, in place */
+    int n = 0;
+    for (char *p = line; n < max;) {
+        f[n++] = p;
+        char *tab = strchr(p, '\t');
+        if (!tab) break;
+        *tab = 0;
+        p = tab + 1;
+    }
+    return n;
+}
+
+static bool is_other_repo(const char *path) {
+    size_t n = strlen(path);
+    if (n && path[n - 1] == '/') n--;
+    for (int i = 0; i < nothers; i++) if (strlen(others[i].rel) == n && !strncmp(others[i].rel, path, n)) return true;
+    return false;
+}
+
+/* the folder's RK_REPOS ("R ..." and "F ..." lines, "--", then "W ..." lines), parsed once a version */
+static void parse_repos(int64_t root) {
+    const ui_res *res = ui_res_use(ui_rkey(RK_REPOS, root), YC_PRIO_VISIBLE);
+    if (parsed_root == root && parsed_ver == res->ver) return;
+    parsed_root = root;
+    parsed_ver = res->ver;
+    nothers = ntrees = 0;
+    if (!res->blob) return;
+    const char *split = strstr(res->blob, "--\n");
+    char *text = split ? yc_strndup(res->blob, (size_t)(split - res->blob)) : yc_strdup(res->blob);
+    for (char *line = text; line && *line;) {
+        char *nl = strchr(line, '\n');
+        if (nl) *nl = 0;
+        char *f[4];
+        int n = fields(line, f, 4);
+        if (n == 4 && f[0][0] == 'R' && nothers < MAX_OTHER) {
+            other_repo *r = &others[nothers++];
+            memset(r, 0, sizeof *r);
+            snprintf(r->rel, sizeof r->rel, "%s", f[1]);
+            snprintf(r->branch, sizeof r->branch, "%s", f[2]);
+            r->changes = atoi(f[3]);
+        } else if (n == 3 && f[0][0] == 'F' && nothers && others[nothers - 1].nfiles < MAX_OTHER_FILES) {
+            other_repo *r = &others[nothers - 1];
+            r->files[r->nfiles].letter = f[1][0];
+            snprintf(r->files[r->nfiles++].path, sizeof r->files[0].path, "%s", f[2]);
+        }
+        line = nl ? nl + 1 : NULL;
+    }
+    free(text);
+    text = yc_strdup(split ? split + 3 : "");
+    for (char *line = text; line && *line;) {
+        char *nl = strchr(line, '\n');
+        if (nl) *nl = 0;
+        char *f[8];
+        if (fields(line, f, 8) == 8 && f[0][0] == 'W' && ntrees < MAX_TREES) {
+            worktree *w = &trees[ntrees++];
+            snprintf(w->path, sizeof w->path, "%s", f[1]);
+            snprintf(w->name, sizeof w->name, "%s", f[2]);
+            snprintf(w->branch, sizeof w->branch, "%s", f[3]);
+            w->current = atoi(f[4]) != 0;
+            w->ahead = atoi(f[5]);
+            w->changes = atoi(f[6]);
+            w->locked = atoi(f[7]) != 0;
+        }
+        line = nl ? nl + 1 : NULL;
+    }
+    free(text);
+}
+
+/* a repository's row (Winc's repository title row): chevron, box (the current one's), its name,
+ * "Current" in the accent or its branch, the count */
+typedef struct { char name[256], branch[96], count[16]; float turn; int box; bool current, hovered; } repo_paint;
+
+static void paint_repo(cui_ctx *ui, cui_rect r, void *user) {
+    const repo_paint *g = user;
+    const yc_palette *p = ui_pal();
+    kit_row_band(ui, r, false, false, g->hovered);
+    float cy = r.y + r.h / 2, x = r.x + 22, ty = ui_text_top(ui, CUI_FONT_BODY, UI_FONT, r.y, r.h);
+    ui_icon_chevron(ui, x, cy, 6, g->turn * 1.57079633f, ui_c(p->text_dim));
+    x += 15;
+    if (g->box != KIT_NO_BOX) { ui_icon_checkbox(ui, x, cy, g->box, ui_c(p->accent_fill), ui_c(p->text_dim), ui_c(p->text_on_accent)); x += 14; }
+    ui_icon_folder_line(ui, x + 2, cy, ui_c(p->text_muted));
+    x += 15;
+    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, (cui_vec2){ x, ty }, ui_c(p->text), g->name, -1);
+    x += cui_measure_text(ui, CUI_FONT_BODY, UI_FONT, g->name, -1).width + 8;
+    if (g->current) cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, (cui_vec2){ x, ty }, ui_c(p->accent), TR(git_current), -1);
+    else if (g->branch[0]) {
+        ui_icon_branch(ui, x + 4, cy, ui_c(p->text_dim));
+        cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ x + 12, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, r.y, r.h) }, ui_c(p->text_dim), g->branch, -1);
+    }
+    float cw = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, g->count, -1).width;
+    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ r.x + r.w - 16 - cw, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, r.y, r.h) },
+                  ui_c(p->text_dim), g->count, -1);
+}
+
+static int repo_row(cui_ctx *ui, const char *id, const repo_paint *in, bool open, float *fold) {
+    repo_paint g = *in;
+    char fid[64];
+    snprintf(fid, sizeof fid, "%s-fold", id);
+    g.turn = kit_fold_progress(ui, fid, open);
+    *fold = g.turn;
+    g.hovered = ui_hovering(ui, id);
+    cui_rect last = cui_get_rect(ui, cui_make_id(ui, id));
+    cui_canvas_result r = ui_painted(ui, id, CUI_FILL, CUI_PX(UI_TREE_ROW), paint_repo, &g, sizeof g);
+    if (!r.clicked) return KIT_HIT_NONE;
+    cui_vec2 m = cui_mouse_pos(ui);
+    if (g.box != KIT_NO_BOX && m.x >= last.x + 37 - 8 && m.x < last.x + 37 + 8) return KIT_HIT_BOX;
+    return KIT_HIT_ROW;
+}
+
+/* a file of another repository: its icon, its name and folder, its letter; a click opens it */
+typedef struct { char name[256], dir[256]; char letter; bool hovered; } other_file_paint;
+
+static void paint_other_file(cui_ctx *ui, cui_rect r, void *user) {
+    const other_file_paint *f = user;
+    const yc_palette *p = ui_pal();
+    kit_row_band(ui, r, false, false, f->hovered);
+    float cy = r.y + r.h / 2, x = r.x + BOX_X + 16;
+    ui_icon_file(ui, x + 1.5f, cy, f->name, p->dark);
+    x += 20;
+    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, (cui_vec2){ x, ui_text_top(ui, CUI_FONT_BODY, UI_FONT, r.y, r.h) }, ui_c(p->text), f->name, -1);
+    float end = x + cui_measure_text(ui, CUI_FONT_BODY, UI_FONT, f->name, -1).width + 6;
+    if (f->dir[0]) cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ end, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, r.y, r.h) }, ui_c(p->text_dim), f->dir, -1);
+    char letter[2] = { f->letter, 0 };
+    float lw = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, letter, -1).width;
+    char st = f->letter == 'U' ? 'A' : f->letter;
+    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ r.x + r.w - 16 - lw, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, r.y, r.h) },
+                  ui_c(status_color(p, st)), letter, -1);
+}
+
+/* a repository without changes: its folder and its branch, one level in */
+static void paint_clean_repo(cui_ctx *ui, cui_rect r, void *user) {
+    const repo_paint *g = user;
+    const yc_palette *p = ui_pal();
+    kit_row_band(ui, r, false, false, g->hovered);
+    float cy = r.y + r.h / 2, x = r.x + 37, ty = ui_text_top(ui, CUI_FONT_BODY, UI_FONT, r.y, r.h);
+    ui_icon_folder_line(ui, x, cy, ui_c(p->text_muted));
+    x += 12;
+    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, (cui_vec2){ x, ty }, ui_c(p->text_muted), g->name, -1);
+    x += cui_measure_text(ui, CUI_FONT_BODY, UI_FONT, g->name, -1).width + 10;
+    if (!g->branch[0]) return;
+    ui_icon_branch(ui, x + 4, cy, ui_c(p->text_dim));
+    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ x + 12, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, r.y, r.h) }, ui_c(p->text_dim), g->branch, -1);
+}
+
+static void other_repos(cui_ctx *ui, int64_t root) {
+    int unchanged = 0;
+    for (int i = 0; i < nothers; i++) {
+        other_repo *r = &others[i];
+        if (!r->changes) { unchanged++; continue; }
+        repo_paint g;
+        memset(&g, 0, sizeof g);
+        snprintf(g.name, sizeof g.name, "%s", r->rel);
+        snprintf(g.branch, sizeof g.branch, "%s", r->branch);
+        snprintf(g.count, sizeof g.count, "%d", r->changes);
+        g.box = KIT_NO_BOX;
+        char id[24];
+        snprintf(id, sizeof id, "repo-%d", i);
+        float fold;
+        if (repo_row(ui, id, &g, !repo_closed[i + 1], &fold) == KIT_HIT_ROW) repo_closed[i + 1] = !repo_closed[i + 1];
+        if (!kit_fold_begin(ui, fold, !repo_closed[i + 1], (float)r->nfiles * UI_TREE_ROW)) continue;
+        for (int k = 0; k < r->nfiles; k++) {
+            other_file_paint fp;
+            memset(&fp, 0, sizeof fp);
+            const char *sl = strrchr(r->files[k].path, '/');
+            snprintf(fp.name, sizeof fp.name, "%s", sl ? sl + 1 : r->files[k].path);
+            if (sl) snprintf(fp.dir, sizeof fp.dir, "%.*s", (int)(sl - r->files[k].path), r->files[k].path);
+            fp.letter = r->files[k].letter;
+            char fid[32];
+            snprintf(fid, sizeof fid, "repo-%d-%d", i, k);
+            fp.hovered = ui_hovering(ui, fid);
+            if (ui_painted(ui, fid, CUI_FILL, CUI_PX(UI_TREE_ROW), paint_other_file, &fp, sizeof fp).clicked && fp.letter != 'D') {
+                char rel[600];
+                snprintf(rel, sizeof rel, "%s/%s", r->rel, r->files[k].path);
+                ui_tab_open_file(root, rel, false);
+            }
+        }
+        kit_fold_end(ui);
+    }
+    if (!unchanged) return;
+    char count[16];
+    snprintf(count, sizeof count, "%d", unchanged);
+    float fold;
+    if (kit_group(ui, "repos-clean", !repo_closed[MAX_OTHER + 1], &fold, .title = TR(git_clean_repos), .count = count, .box = KIT_NO_BOX) == KIT_HIT_ROW)
+        repo_closed[MAX_OTHER + 1] = !repo_closed[MAX_OTHER + 1];
+    if (!kit_fold_begin(ui, fold, !repo_closed[MAX_OTHER + 1], (float)unchanged * UI_TREE_ROW)) return;
+    for (int i = 0; i < nothers; i++) {
+        if (others[i].changes) continue;
+        repo_paint g;
+        memset(&g, 0, sizeof g);
+        snprintf(g.name, sizeof g.name, "%s", others[i].rel);
+        snprintf(g.branch, sizeof g.branch, "%s", others[i].branch);
+        g.box = KIT_NO_BOX;
+        char id[24];
+        snprintf(id, sizeof id, "clean-%d", i);
+        g.hovered = ui_hovering(ui, id);
+        ui_painted(ui, id, CUI_FILL, CUI_PX(UI_TREE_ROW), paint_clean_repo, &g, sizeof g);
+    }
+    kit_fold_end(ui);
+}
+
+/* the worktrees (Winc's worktrees.rs): a line above, the title with the count, a row each: the icon,
+ * the name, "Current" or the branch, at the right the changes, or merged / commits ahead */
+typedef struct { char name[128], branch[96], right[48]; bool current, hovered; } tree_paint;
+
+static void icon_worktree(cui_ctx *ui, float cx, float cy, cui_color c) {   /* two linked boxes */
+    cui_draw_rect_border(ui, (cui_rect){ cx - 6, cy - 6, 6.5f, 6.5f }, CUI_CORNERS(1.5f), (cui_color){ 0, 0, 0, 0 }, c, 1.2f);
+    cui_draw_rect_border(ui, (cui_rect){ cx - 0.5f, cy - 0.5f, 6.5f, 6.5f }, CUI_CORNERS(1.5f), (cui_color){ 0, 0, 0, 0 }, c, 1.2f);
+}
+
+static void paint_tree(cui_ctx *ui, cui_rect r, void *user) {
+    const tree_paint *w = user;
+    const yc_palette *p = ui_pal();
+    kit_row_band(ui, r, false, false, w->hovered);
+    float cy = r.y + r.h / 2, x = r.x + 30 + KIT_CHILD_INDENT, ty = ui_text_top(ui, CUI_FONT_BODY, UI_FONT, r.y, r.h);   /* a level in from "Worktrees" */
+    icon_worktree(ui, x, cy, ui_c(w->current ? p->accent : p->text_muted));
+    x += 14;
+    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, (cui_vec2){ x, ty }, ui_c(p->text), w->name, -1);
+    x += cui_measure_text(ui, CUI_FONT_BODY, UI_FONT, w->name, -1).width + 8;
+    if (w->current) cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, (cui_vec2){ x, ty }, ui_c(p->accent), TR(git_current), -1);
+    else if (w->branch[0]) {
+        ui_icon_branch(ui, x + 4, cy, ui_c(p->text_dim));
+        cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ x + 12, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, r.y, r.h) }, ui_c(p->text_dim), w->branch, -1);
+    }
+    float rw = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, w->right, -1).width;
+    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ r.x + r.w - 16 - rw, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, r.y, r.h) },
+                  ui_c(p->text_dim), w->right, -1);
+}
+
+static void worktrees(cui_ctx *ui) {
+    if (ntrees < 2) return;   /* only the folder itself: nothing to tell */
+    kit_separator(ui);
+    char count[16];
+    snprintf(count, sizeof count, "%d", ntrees);
+    float fold;
+    if (kit_group(ui, "worktrees", !trees_closed, &fold, .title = TR(git_worktrees), .count = count, .box = KIT_NO_BOX) == KIT_HIT_ROW) trees_closed = !trees_closed;
+    if (!kit_fold_begin(ui, fold, !trees_closed, (float)ntrees * UI_TREE_ROW)) return;
+    for (int i = 0; i < ntrees; i++) {
+        const worktree *w = &trees[i];
+        tree_paint tp;
+        memset(&tp, 0, sizeof tp);
+        snprintf(tp.name, sizeof tp.name, "%s", w->current ? TR(git_main_worktree) : w->name);
+        snprintf(tp.branch, sizeof tp.branch, "%s", w->branch);
+        tp.current = w->current;
+        if (w->current || w->changes) snprintf(tp.right, sizeof tp.right, "%d", w->changes);
+        else if (w->ahead == 0) snprintf(tp.right, sizeof tp.right, "merged");
+        else if (w->ahead > 0) TRF(tp.right, sizeof tp.right, git_ahead, TN("n", w->ahead));
+        char id[24];
+        snprintf(id, sizeof id, "tree-%d", i);
+        tp.hovered = ui_hovering(ui, id);
+        ui_painted(ui, id, CUI_FILL, CUI_PX(UI_TREE_ROW), paint_tree, &tp, sizeof tp);
+        if (tp.hovered) kit_tooltip(ui, w->path, UI_K_NONE);
+    }
+    kit_fold_end(ui);
+}
+
+void ui_git_view(cui_ctx *ui) {
+    int64_t root = model_current_root();   /* the selected thread's folder, else the project's */
+    ui_thread *t = model_thread(M.selected);
+    if (t && t->root != root) t = NULL;
+    if (!root) {
+        cui_box(ui, .width = CUI_FILL, .pad = 12) {
+            kit_text(ui, TR(git_select_thread), .small = true, .tone = KIT_TONE_MUTED, .fill = true);
+        }
+        return;
+    }
+    /* the folder's working tree, or a turn of the thread selected on it */
+    bool shown = M.diff_root == root && (!M.diff_turn || (t && M.diff_thread == t->id));
+    if (!shown) ui_load_root_changes(root);
+    model_changes_use(YC_PRIO_VISIBLE);
+    context_paint cp;
+    memset(&cp, 0, sizeof cp);
+    const char *folder = model_root_path(root), *branch = model_root_branch(root);
+    const char *base = folder ? strrchr(folder, '/') : NULL;
+    snprintf(cp.folder, sizeof cp.folder, "%s", base ? base + 1 : folder ? folder : "");
+    snprintf(cp.branch, sizeof cp.branch, "%s", branch ? branch : "");
+    ui_painted(ui, "git-context", CUI_FILL, CUI_PX(UI_TREE_ROW + 4), paint_context, &cp, sizeof cp);
+    if (M.diff_error) {
+        cui_box(ui, .pad = 12, .width = CUI_FILL) {
+            kit_text(ui, M.diff_error, .small = true, .tone = KIT_TONE_WARNING, .fill = true);
+        }
+        return;
+    }
+    ui_tab *active = ui_tab_active();
+    bool diff_shown = active && active->kind == TAB_DIFF;
+    parse_repos(root);
+    untick_new_untracked();
+    for (int i = 0; i < M.ndiff; i++) if (is_other_repo(M.diff_files[i].path) && !skipped(M.diff_files[i].path)) set_skip(M.diff_files[i].path, true);
+    cui_scroll(ui, .id = "changes", .width = CUI_FILL, .height = CUI_FILL) {
+        static double loading_since;
+        if (M.diff_loading && !M.ndiff) {   /* the first answer not here yet: placeholder rows, from 150 ms on */
+            if (!loading_since) loading_since = cui_time(ui);
+            kit_skeleton(ui, "git-loading", 4, UI_TREE_ROW, 37, KIT_AT_ONCE(loading_since));   /* the list is empty: at once */
+        } else loading_since = 0;
+        if (!M.ndiff && !M.diff_loading)
+            cui_box(ui, .width = CUI_FILL, .pad_x = 16, .pad_top = 12) {
+                kit_text(ui, M.diff_turn ? TR(git_turn_no_files) : TR(git_nothing), .small = true, .tone = KIT_TONE_DIM);
+            }
+        if (M.diff_turn) {
+            char title[48];
+            TRF(title, sizeof title, git_changed_in_turn, TN("n", M.diff_turn));
+            group_rows(ui, root, -1, title, diff_shown, false);
+        } else if (nothers) {   /* several repositories: this one's changes under its row, on a band */
+            int total = 0, ticked = group_ticked(-1, &total);
+            repo_paint g;
+            memset(&g, 0, sizeof g);
+            snprintf(g.name, sizeof g.name, "%s", cp.folder);
+            snprintf(g.count, sizeof g.count, "%d", total);
+            g.current = true;
+            g.box = !total ? KIT_NO_BOX : ticked == total ? 1 : ticked ? 0 : -1;
+            const yc_palette *p = ui_pal();
+            cui_column(ui, .width = CUI_FILL, .pad_x = 0) {
+                cui_column(ui, .width = CUI_FILL, .bg = ui_c(yc_alpha(p->selected_inactive, p->selected_inactive.a * 0.6f)), .radius = UI_RADIUS_POPUP) {
+                    float fold;
+                    int hit = repo_row(ui, "repo-current", &g, !repo_closed[0], &fold);
+                    if (hit == KIT_HIT_BOX) for (int i = 0; i < M.ndiff; i++) set_skip(M.diff_files[i].path, ticked == total || is_other_repo(M.diff_files[i].path));
+                    else if (hit == KIT_HIT_ROW) repo_closed[0] = !repo_closed[0];
+                    if (kit_fold_begin(ui, fold, !repo_closed[0], (float)(M.ndiff + 2) * UI_TREE_ROW)) {
+                        group_rows(ui, root, 0, TR(common_changes), diff_shown, true);
+                        group_rows(ui, root, 1, TR(git_untracked), diff_shown, true);
+                        kit_fold_end(ui);
+                    }
+                }
+            }
+            other_repos(ui, root);
+        } else {
+            group_rows(ui, root, 0, TR(common_changes), diff_shown, false);
+            group_rows(ui, root, 1, TR(git_untracked), diff_shown, false);
+        }
+    }
+    if (!M.diff_turn) worktrees(ui);
+    if (!M.diff_turn && M.ndiff) commit_card(ui, root);
+}
+
+/* the diff tab: the selected file's diff */
+/* ---- staging hunks ----
+ * Two lists over the diff: what is staged (HEAD against the staging area), each with Unstage,
+ * and what is not (the staging area against the working tree), each with Stage. A click writes
+ * the staging area's new text for the file (CMD_GIT_STAGE): the old one with that hunk taken
+ * from the other side, so no patch has to apply. */
+#define MAX_HUNKS 64
+
+typedef struct { size_t *at; int n; } line_index;   /* where each line starts, and the end */
+
+static line_index index_lines(const char *s) {
+    line_index li = { NULL, 0 };
+    size_t n = strlen(s), cap = 64;
+    li.at = malloc(sizeof *li.at * cap);
+    li.at[li.n++] = 0;
+    for (size_t i = 0; i < n; i++)
+        if (s[i] == '\n' && i + 1 < n) {
+            if ((size_t)li.n + 1 >= cap) { cap *= 2; li.at = realloc(li.at, sizeof *li.at * cap); }
+            li.at[li.n++] = i + 1;
+        }
+    if ((size_t)li.n + 1 >= cap) li.at = realloc(li.at, sizeof *li.at * (cap + 1));
+    li.at[li.n] = n;   /* the end */
+    return li;
+}
+
+static size_t line_at(const line_index *li, int line) { return line < 0 ? 0 : line >= li->n ? li->at[li->n] : li->at[line]; }
+
+/* base with its lines [start, start + count) replaced by src's [from, from + many) */
+static char *swap_lines(const char *base, int start, int count, const char *src, int from, int many) {
+    line_index b = index_lines(base), s = index_lines(src);
+    size_t b0 = line_at(&b, start), b1 = line_at(&b, start + count), s0 = line_at(&s, from), s1 = line_at(&s, from + many);
+    yc_buf out = { 0 };
+    yc_buf_append(&out, base, b0);
+    yc_buf_append(&out, src + s0, s1 - s0);
+    if (s1 > s0 && src[s1 - 1] != '\n' && base[b1] != 0) yc_buf_append(&out, "\n", 1);   /* src's last line, now inside */
+    yc_buf_append(&out, base + b1, strlen(base + b1));
+    free(b.at);
+    free(s.at);
+    return yc_buf_take(&out);
+}
+
+typedef struct { char label[160]; bool hovered, staged; } hunk_paint;
+
+static void paint_hunk(cui_ctx *ui, cui_rect r, void *user) {
+    const hunk_paint *h = user;
+    const yc_palette *p = ui_pal();
+    if (h->hovered) cui_draw_rect(ui, r, CUI_CORNERS(UI_RADIUS_ROW), ui_c(p->hover));
+    cui_draw_rect(ui, (cui_rect){ r.x + 8, r.y + 6, 3, r.h - 12 }, CUI_CORNERS(1), ui_c(h->staged ? p->git[YC_GIT_ADDED] : p->git[YC_GIT_MODIFIED]));
+    cui_draw_text(ui, CUI_FONT_MONO, UI_FONT_SMALL, (cui_vec2){ r.x + 18, ui_text_top(ui, CUI_FONT_MONO, UI_FONT_SMALL, r.y, r.h) }, ui_c(p->text_muted), h->label, -1);
+    const char *act = h->staged ? TR(git_unstage) : TR(git_stage);
+    float w = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, act, -1).width;
+    cui_rect b = { r.x + r.w - w - 24, r.y + 3, w + 16, r.h - 6 };
+    cui_draw_rect(ui, b, CUI_CORNERS(UI_RADIUS_ROW), ui_c(h->hovered ? p->accent_fill : p->selected_inactive));
+    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ b.x + 8, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, b.y, b.h) },
+                  ui_c(h->hovered ? p->text_on_accent : p->text), act, -1);
+}
+
+/* the staging area's text for the file with hunk h staged (its working tree lines) or unstaged (HEAD's) */
+static void stage_hunk(int64_t root, const ui_diff_file *f, const ui_diff_text *x, const cui_diff_hunk *h, bool staged) {
+    const char *index = x->index_text ? x->index_text : x->old_text ? x->old_text : "";
+    char *next;
+    if (staged) next = swap_lines(index, h->new_start, h->new_count, x->old_text ? x->old_text : "", h->old_start, h->old_count);
+    else next = swap_lines(index, h->old_start, h->old_count, x->new_text ? x->new_text : "", h->new_start, h->new_count);
+    bool gone = f->status == 'D' && !next[0] && !staged;   /* a deleted file, all of it staged: out of the staging area */
+    ui_cmd(CMD_GIT_STAGE, 0, root, f->path, gone ? NULL : next, 0, 0);
+    free(next);
+}
+
+/* one list of hunks from a to b: a click stages (b's lines into the staging area's text) or unstages */
+static void hunk_list(cui_ctx *ui, int64_t root, const ui_diff_file *f, const ui_diff_text *x, const char *a, const char *b, bool staged, const char *title) {
+    static cui_diff_hunk h[MAX_HUNKS];
+    int k = cui_diff_compute(a, strlen(a), b, strlen(b), 0, h, MAX_HUNKS, NULL);
+    if (k <= 0) return;
+    if (k > MAX_HUNKS) k = MAX_HUNKS;
+    kit_text(ui, title, .small = true, .tone = KIT_TONE_DIM, .fill = true);
+    line_index lb = index_lines(b), la = index_lines(a);
+    for (int i = 0; i < k; i++) {
+        hunk_paint hp;
+        memset(&hp, 0, sizeof hp);
+        hp.staged = staged;
+        /* "@@ -10,3 +10,5 @@ " and the first changed line */
+        const char *side = h[i].new_count ? b : a;
+        const line_index *li = h[i].new_count ? &lb : &la;
+        int first = h[i].new_count ? h[i].new_start : h[i].old_start;
+        size_t s0 = line_at(li, first), s1 = line_at(li, first + 1);
+        while (s0 < s1 && (side[s0] == ' ' || side[s0] == '\t')) s0++;
+        int len = (int)(s1 - s0);
+        while (len > 0 && (side[s0 + (size_t)len - 1] == '\n' || side[s0 + (size_t)len - 1] == '\r')) len--;
+        snprintf(hp.label, sizeof hp.label, "@@ -%d,%d +%d,%d @@  %.*s", h[i].old_start + 1, h[i].old_count, h[i].new_start + 1, h[i].new_count,
+                 len > 80 ? 80 : len, side + s0);
+        char id[32];
+        snprintf(id, sizeof id, "hunk-%d-%d", staged, i);
+        hp.hovered = ui_hovering(ui, id);
+        if (!ui_painted(ui, id, CUI_FILL, CUI_PX(24), paint_hunk, &hp, sizeof hp).clicked) continue;
+        stage_hunk(root, f, x, &h[i], staged);
+        break;
+    }
+    free(lb.at);
+    free(la.at);
+}
+
+/* self test: hunk i of the selected file's unstaged (or staged) list, as a click on it; false none */
+bool ui_git_test_stage(int i, bool staged) {
+    int64_t root = M.diff_root;
+    if (!root || M.diff_selected < 0 || M.diff_selected >= M.ndiff) return false;
+    const ui_diff_file *f = &M.diff_files[M.diff_selected];
+    const ui_diff_text *x = model_diff_text(f, YC_PRIO_VISIBLE);
+    if (!x || !x->old_text || !x->new_text) return false;
+    const char *index = x->index_text ? x->index_text : x->old_text;
+    const char *a = staged ? x->old_text : index, *b = staged ? index : x->new_text;
+    static cui_diff_hunk h[MAX_HUNKS];
+    int k = cui_diff_compute(a, strlen(a), b, strlen(b), 0, h, MAX_HUNKS, NULL);
+    if (i < 0 || i >= k || i >= MAX_HUNKS) return false;
+    stage_hunk(root, f, x, &h[i], staged);
+    return true;
+}
+
+static bool diff_last_split;   /* self test: the diff tab showed both sides, with changes */
+bool ui_git_test_diff_split(void) { return diff_last_split; }
+
+/* Over a turn's changes while that turn waits for review (research/ycode-界面形态.html 4.6): what it
+ * changed, and Accept (looked at: it waits no more), Undo this turn (back to before it: only when the
+ * agent can rewind, capabilities as they are), Continue (the thread, the caret in its message box) */
+static bool review_shown, review_revert_shown;   /* self test: last frame */
+static int review_test_click = -1;
+bool ui_git_test_review(bool *revert_shown) { *revert_shown = review_revert_shown; return review_shown; }
+void ui_git_test_review_click(int which) { review_test_click = which; }
+
+static void review_bar(cui_ctx *ui, ui_thread *t) {
+    review_shown = review_revert_shown = false;
+    if (!t->review.turn || M.diff_turn != t->review.turn || M.diff_thread != t->id) return;
+    const yc_palette *p = ui_pal();
+    bool busy = ui_thread_busy(t), revert = t->can_revert && !busy;
+    review_shown = true;
+    review_revert_shown = revert;
+    int click = review_test_click;
+    review_test_click = -1;
+    cui_row(ui, .width = CUI_FILL, .pad_x = 14, .pad_y = 8, .gap = 8, .align = CUI_ALIGN_CENTER, .bg = ui_c(yc_alpha(p->git[YC_GIT_ADDED], 0.08f))) {
+        char s[96];
+        TRF(s, sizeof s, git_review_summary, TN("turn", t->review.turn), TN("files", t->review.files));
+        kit_text(ui, s, .small = true, .nowrap = true);
+        char n[32];
+        snprintf(n, sizeof n, "+%d", t->review.added);
+        kit_text(ui, n, .small = true, .mono = true, .tone = KIT_TONE_ADDED, .nowrap = true);
+        snprintf(n, sizeof n, "\xe2\x88\x92%d", t->review.removed);
+        kit_text(ui, n, .small = true, .mono = true, .tone = KIT_TONE_DELETED, .nowrap = true);
+        cui_box(ui, .width = CUI_FILL) {}
+        if (revert && (kit_button_ex(ui, "review-undo", TR(git_review_undo), KIT_BUTTON_GHOST, true, TR(git_review_undo_tip)) || click == 1))
+            ui_confirm_revert(t, t->review.turn - 1);
+        if (kit_button_ex(ui, "review-continue", TR(git_review_continue), KIT_BUTTON_NEUTRAL, true, TR(git_review_continue_tip)) || click == 2) {
+            ui_select_thread(t->id);   /* A: its tab; C: the page */
+            t->want_focus = true;
+        }
+        if (kit_button_ex(ui, "review-accept", TR(git_review_accept), KIT_BUTTON_PRIMARY, true, TR(git_review_accept_tip)) || click == 0)
+            ui_cmd(CMD_REVIEWED, 0, t->id, NULL, NULL, t->review.turn, 0);
+    }
+    kit_separator(ui);
+}
+
+void ui_diff_tab(cui_ctx *ui) {
+    ui_tab *tab = ui_tab_active();
+    if (!tab) return;
+    ui_thread *t = model_thread(tab->thread);   /* a thread's turns; none: the folder's working tree */
+    int64_t root = t ? t->root : tab->root;
+    if (t && (M.diff_root != root || (M.diff_turn && M.diff_thread != t->id))) ui_load_changes(t, 0);
+    else if (!t && (M.diff_root != root || M.diff_turn)) ui_load_root_changes(root);
+    model_changes_use(YC_PRIO_VISIBLE);
+    if (t) review_bar(ui, t);
+    static double wait_since;   /* the changes or the file's texts on their way: code placeholders, at once */
+    if (M.diff_selected < 0 || M.diff_selected >= M.ndiff) {
+        if (M.diff_loading) {
+            if (!wait_since) wait_since = cui_time(ui);
+            kit_skeleton_box(ui, "diff-wait", CUI_FILL, CUI_FILL, KIT_SKELETON_CODE, UI_CODE_LINE, KIT_AT_ONCE(wait_since));
+            return;
+        }
+        wait_since = 0;
+        kit_empty(ui, M.diff_turn ? TR(git_clean_title_turn) : TR(git_clean_title), CUI_ICON_CIRCLE_CHECK, TR(git_clean_desc), NULL);
+        return;
+    }
+    const ui_diff_file *f = &M.diff_files[M.diff_selected];
+    const ui_diff_text *x = model_diff_text(f, YC_PRIO_VISIBLE);   /* only the file shown: its texts come from the core now */
+    if (!x) {
+        if (!wait_since) wait_since = cui_time(ui);
+        kit_skeleton_box(ui, "diff-wait", CUI_FILL, CUI_FILL, KIT_SKELETON_CODE, UI_CODE_LINE, KIT_AT_ONCE(wait_since));
+        return;
+    }
+    wait_since = 0;
+    if (!M.diff_turn && x->old_text && x->new_text && strcmp(x->new_text, "(binary file)")) {   /* the working tree: its hunks can be staged */
+        const char *index = x->index_text ? x->index_text : x->old_text;
+        cui_column(ui, .width = CUI_FILL, .pad_x = 10, .pad_top = 8, .gap = 0) {
+            hunk_list(ui, root, f, x, x->old_text, index, true, TR(git_staged));
+            hunk_list(ui, root, f, x, index, x->new_text, false, TR(git_not_staged));
+        }
+    }
+    /* the toolbar (Winc's diff tab): what is compared, then the change n of N, the lines added and
+     * removed, open the file, the previous and next change, the previous and next file, and side by
+     * side or inline. The counts are last frame's (the view is built under it). */
+    static cui_diff_result last;
+    static int current, last_file = -1;
+    bool inline_mode = ui_pref(PREF_DIFF_INLINE) != 0;   /* Git > Inline View; the toolbar's toggle changes the setting */
+    diff_last_split = last.mode == CUI_DIFF_SPLIT && last.changes > 0;
+    if (last_file != M.diff_selected) { current = 0; last_file = M.diff_selected; }
+    cui_row(ui, .width = CUI_FILL, .height = CUI_PX(32), .align = CUI_ALIGN_CENTER, .pad_left = 14, .pad_right = 8, .gap = 4) {
+        kit_text(ui, f->path, .small = true, .tone = KIT_TONE_MUTED, .nowrap = true);
+        cui_box(ui, .width = CUI_FILL) {}
+        char n[32];   /* the change n of N (the counts of lines are in the view's header, over each side) */
+        if (last.changes) {
+            snprintf(n, sizeof n, "%d/%d", last.current >= 0 ? last.current + 1 : 1, last.changes);
+            kit_text(ui, n, .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
+            cui_gap(ui, 6);
+        }
+        if (f->status != 'D' && kit_icon_button(ui, CUI_ICON_FILE, TR(git_open_file))) ui_tab_open_file(root, f->path, false);
+        if (kit_tool(ui, "diff-prev", KIT_TOOL_UP, false, last.changes > 0, 0, TR(git_prev_change), UI_BUTTON_SMALL, UI_BUTTON_SMALL))
+            current = last.current > 0 ? last.current - 1 : last.changes - 1;
+        if (kit_tool(ui, "diff-next", KIT_TOOL_DOWN, false, last.changes > 0, 0, TR(git_next_change), UI_BUTTON_SMALL, UI_BUTTON_SMALL))
+            current = last.current + 1 < last.changes ? last.current + 1 : 0;
+        if (kit_icon_button(ui, CUI_ICON_CHEVRON_LEFT, TR(git_prev_file)) && M.ndiff) { M.diff_selected = (M.diff_selected + M.ndiff - 1) % M.ndiff; }
+        if (kit_icon_button(ui, CUI_ICON_CHEVRON_RIGHT, TR(git_next_file)) && M.ndiff) { M.diff_selected = (M.diff_selected + 1) % M.ndiff; }
+        if (ui_icon_toggle(ui, "diff-split", ICON_SPLIT, UI_BUTTON_SMALL, inline_mode ? TR(git_side_by_side) : TR(git_inline)
+, !inline_mode)) ui_pref_set(PREF_DIFF_INLINE, !inline_mode);
+    }
+    if (M.diff_selected < 0 || M.diff_selected >= M.ndiff) return;
+    if (&M.diff_files[M.diff_selected] != f) {   /* another file picked in the toolbar: its texts next frame */
+        f = &M.diff_files[M.diff_selected];
+        x = model_diff_text(f, YC_PRIO_VISIBLE);
+        if (!x) return;
+    }
+    cui_box(ui, .width = CUI_FILL, .height = CUI_FILL) {
+        last = cui_diff_view(ui, "diff", x->old_text ? x->old_text : "", x->new_text ? x->new_text : "", .language = ui_lang_for(f->path),
+                             .old_title = f->status == 'A' ? TR(git_new_file) : M.diff_turn ? TR(git_before_turn) : "HEAD",
+                             .new_title = f->status == 'D' ? TR(git_deleted) : M.diff_turn ? TR(git_after_turn) : TR(git_working_tree),
+                             .height = -1, .mode = inline_mode ? CUI_DIFF_INLINE : CUI_DIFF_SPLIT, .current = &current,
+                             .old_spans = x->spans[0], .old_span_count = x->nspans[0], .new_spans = x->spans[1], .new_span_count = x->nspans[1]);
+    }
+}
+
+/* self test: the other repositories (with changes, without), the worktrees, and whether a path is ticked */
+void ui_git_test_repos(int *changed, int *clean, int *ntree) {
+    *changed = *clean = 0;
+    for (int i = 0; i < nothers; i++) { if (others[i].changes) (*changed)++; else (*clean)++; }
+    *ntree = ntrees;
+}
+bool ui_git_test_ticked(const char *path) { return !skipped(path); }
+int ui_git_test_untracked_ticked(void) {   /* untracked files that would be committed */
+    int n = 0;
+    for (int i = 0; i < M.ndiff; i++) n += untracked(&M.diff_files[i]) && !is_other_repo(M.diff_files[i].path) && !skipped(M.diff_files[i].path);
+    return n;
+}
+int ui_git_test_nested_ticked(void) {   /* nested repositories' entries among this one's files that would be committed */
+    int n = 0;
+    for (int i = 0; i < M.ndiff; i++) n += is_other_repo(M.diff_files[i].path) && !skipped(M.diff_files[i].path);
+    return n;
+}

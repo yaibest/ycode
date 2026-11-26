@@ -1,0 +1,54 @@
+/* The core's work on libuv's thread pool, admitted by lanes (CLAUDE.md: 不阻塞、能取消、有截止时间).
+ *
+ * Every task names a lane; a lane runs at most so many tasks at once, so a lane stuck (a git fetch
+ * waiting on the network, a search over a huge folder) cannot hold up the others: the pool has
+ * more threads than the lanes take together. Within a lane the task with the best priority runs
+ * first, a waiting task gaining a level each second so none starves.
+ *
+ * A task with a key replaces a queued task with the same key (the newer request has the newer
+ * answer: a second read of a file, git status asked again): the one replaced never runs, its
+ * after() gets ran = false. A key running while another comes in: the new one queues behind it.
+ * A task with a serial key waits while another with the same serial key runs: one at a time, in
+ * the order they came (writes to one file, git commands that change one repository).
+ * YC_TASK_KEEP: never dropped for room or at shutdown (saves, commits, checkpoints); still replaced
+ * by a newer task with its key, when it has one.
+ *
+ * work runs on a pool thread with yc_run_limit set to the task's seconds and cancel flag; it may
+ * call only thread-safe things (yc_emit, gitops, the file system). after runs on the loop.
+ * Not thread-safe: the loop's thread only. */
+#ifndef YC_SCHED_H
+#define YC_SCHED_H
+
+#include "proto/msg.h"   /* YC_PRIO_* */
+#include <stdbool.h>
+#include <uv.h>
+
+enum { YC_LANE_IO, YC_LANE_GIT, YC_LANE_BULK, YC_LANE_NET, YC_LANES };
+enum { YC_TASK_KEEP = 1 };
+
+#define YC_SCHED_QUEUE_MAX 256   /* tasks waiting in one lane; past it, the oldest droppable background one goes */
+
+typedef struct {
+    int lane, prio;
+    unsigned flags;            /* YC_TASK_* */
+    const char *key;           /* NULL, or replaces a queued task with this key (copied) */
+    const char *serial;        /* NULL, or one at a time with the others of this serial key (copied) */
+    double seconds;            /* each command's deadline (proc.h); 0: the default */
+} yc_task_opts;
+
+void yc_sched_init(uv_loop_t *loop);
+/* Queues work(u), then after(u, ran) on the loop (ran false: dropped before it started). */
+void yc_sched(const yc_task_opts *o, void (*work)(void *u), void (*after)(void *u, bool ran), void *u);
+/* Stops the tasks with this key: queued ones are dropped, a running one's commands are stopped. */
+void yc_sched_cancel_key(const char *key);
+/* Quitting: drops what is queued but YC_TASK_KEEP, stops the commands of what runs (but KEEP). */
+void yc_sched_shutdown(void);
+
+typedef struct {
+    int queued[YC_LANES], running[YC_LANES];
+    unsigned long done, dropped, replaced;
+    double longest_wait;       /* seconds a task waited to start, the most so far */
+} yc_sched_stats;
+void yc_sched_get_stats(yc_sched_stats *out);
+
+#endif

@@ -1,0 +1,756 @@
+#!/bin/bash
+# Regression run: every self-test scenario against the scripted mock agent
+# (tests/mock_acp.py), so no model is used. Usage: tests/run.sh [path/to/ycode]
+set -u
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+BIN=${1:-$ROOT/build/ycode}
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/ycode-tests.XXXXXX")
+fail=0
+export YCODE_SELFTEST_TIMEOUT=180   # a scenario that waits forever fails in 3 minutes, saying at which step
+
+fresh() {   # a git repository and a data dir that knows the mock agent
+    rm -rf "$WORK/proj" "$WORK/data" "$WORK/trash" && mkdir -p "$WORK/proj/src" "$WORK/data" "$WORK/shots" "$WORK/trash"
+    (cd "$WORK/proj" && printf '# demo\n' > README.md && printf 'int main(void) { return 0; }\n' > src/main.c &&
+        git init -q && git add . && git -c user.email=t@t -c user.name=t commit -qm init)
+    git -C "$WORK/proj" config user.email t@t && git -C "$WORK/proj" config user.name t
+    printf '[{"id":"mock","name":"Mock agent","command":"python3","args":["-I","%s/tests/mock_acp.py"]}]' "$ROOT" > "$WORK/data/agents.json"
+}
+
+run() {     # run <name> [VAR=value ...]
+    local name=$1; shift
+    local out
+    out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" "$@" "$BIN" 2>&1)
+    LAST=$out
+    if grep -q "selftest: passed" <<<"$out" && ! grep -q "Sanitizer" <<<"$out"; then echo "ok    $name"
+    else echo "FAIL  $name"; grep "selftest\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+}
+
+"$(dirname "$BIN")/ycode_unit" | tail -1 | grep -q " 0 failed" && echo "ok    unit tests" || { echo "FAIL  unit tests"; "$(dirname "$BIN")/ycode_unit" | grep FAIL | head -5; fail=1; }
+# the views use the kit (src/ui/kit/kit.h), not CUI's widgets: kit.h names what they may use directly
+bad=$(grep -nE '\bcui_(text|button|icon_button|menu_item|menu_separator|menu|menu_begin|context_menu|context_menu_begin|dialog|dialog_begin|dialog_footer|dialog_footer_begin|tooltip|tooltip_rect|separator|toast|spinner|checkbox|badge|input|textarea|empty_state|popover|popover_begin|modal|modal_begin|switch|segmented|select|slider|number|sheet|sheet_begin|alert|menu_label|shimmer_text|card|card_begin|nav_item|response_actions|image_viewer|json_view)(_ex)?\(' $(find "$ROOT/src/ui" -name '*.c' -not -path '*/kit/*'))
+if [ -z "$bad" ]; then echo "ok    views use the kit, not CUI's widgets"
+else echo "FAIL  views call CUI widgets (use the kit)"; head -5 <<<"$bad"; fail=1; fi
+# the layers of src/ include only the layers below them, and the UI does not open the project's files
+# the interface's text: tr_table.c and tr_ids.h as the .ftl files make them (tools/gen-i18n.py)
+if python3 -I "$ROOT/tools/gen-i18n.py" --check; then echo "ok    interface text tables up to date"
+else echo "FAIL  interface text tables (run tools/gen-i18n.py)"; fail=1; fi
+deps=$("$ROOT/tools/check-deps.sh")
+if [ -z "$deps" ]; then echo "ok    layers: core and ui meet only in proto/"
+else echo "FAIL  layers (tools/check-deps.sh)"; head -5 <<<"$deps"; fail=1; fi
+fresh
+run "turn, permission, plan, diff"
+grep -q "selftest: git view files=[1-9][0-9]* diff_tab=1" <<<"$LAST" && echo "ok    Git view and the diff tab" || { echo "FAIL  Git view"; grep "git view" <<<"$LAST"; fail=1; }
+grep -q "code_colored=[1-9]" <<<"$LAST" && echo "ok    syntax colors in the answer's code block" || { echo "FAIL  code block colors"; grep "code_colored" <<<"$LAST"; fail=1; }
+run "restart, resume, cancel"            YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_CANCEL=2 YCODE_PROMPT="slow please"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_TERM=1 "$BIN" 2>&1)
+if grep -q "selftest: preview kind=0 .* spans=[1-9]" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"; then
+    echo "ok    files panel (syntax colors) and terminal"
+else echo "FAIL  files panel and terminal"; grep "selftest\|Sanitizer" <<<"$out" | head -5; fail=1; fi
+# every message written out and read back (proto/wire.h, CLAUDE.md R2/R3): a turn, the files panel, the terminal
+run "every message through the wire"     YCODE_SELFTEST_REUSE=1 YCODE_WIRE=1 YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_TERM=1
+# a program prints 30 MB in the terminal: all of it arrives, the core stops reading the shell while the UI
+# is behind (CMD_TERM_ACK's credit), so the queue to the UI and the frames stay small
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_TERM=1 YCODE_SELFTEST_TERM_FLOOD=30000000 \
+      YCODE_SELFTEST_TERM_CMD="yes 0123456789abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuv | head -c 30000000"$'\r' "$BIN" 2>&1)
+peak=$(sed -n 's/.*selftest: flood fed=1 .*queue_peak_kb=\([0-9]*\).*/\1/p' <<<"$out")
+slow=$(sed -n 's/.*selftest: flood fed=1 .*slowest_frame_ms=\([0-9]*\).*/\1/p' <<<"$out")
+if [ -n "$peak" ] && [ "$peak" -lt 4096 ] && [ "$slow" -lt 50 ] && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    terminal flood: 30 MB through, queue ${peak} KB at most, slowest frame ${slow} ms"
+else echo "FAIL  terminal flood (queue_peak_kb=$peak slowest_frame_ms=$slow)"; grep "selftest: flood\|selftest: queues\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# the editor: type at the end of a line, save, and the file on disk has it
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_EDIT=" /* edited */" "$BIN" 2>&1)
+if grep -q "selftest: saved=1 dirty=0" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"; then echo "ok    editor: type and save"
+else echo "FAIL  editor: type and save"; grep "selftest: saved\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# find and replace: every "return" becomes "yield" in one step, and one undo takes them all back
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_FIND="return=yield" "$BIN" 2>&1)
+if grep -q "selftest: find found=1 left=0 replaced=1" <<<"$out" && grep -q "selftest: find undone=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" \
+   && ! grep -q Sanitizer <<<"$out"; then echo "ok    editor: find and replace"
+else echo "FAIL  editor: find and replace"; grep "selftest: find\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# find with a regular expression: a group put back in the replacement
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_FIND_REGEX=1 'YCODE_SELFTEST_FIND=(\w+)\(void\)=$1(int argc)' \
+      'YCODE_SELFTEST_FIND_MADE=main(int argc)' 'YCODE_SELFTEST_FIND_TOOK=main(void)' "$BIN" 2>&1)
+if grep -q "selftest: find found=1 left=0 replaced=1" <<<"$out" && grep -q "selftest: find undone=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" \
+   && ! grep -q Sanitizer <<<"$out"; then echo "ok    editor: find with a regular expression"
+else echo "FAIL  editor: find with a regular expression"; grep "selftest: find\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# Replace all: every match of every file the search covers, written back to the disk
+printf 'alpha beta alpha\n' > "$WORK/proj/rep1.txt"; printf 'x Alpha\n' > "$WORK/proj/rep2.txt"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_REPLACE=alpha "$BIN" 2>&1)
+r1=$(cat "$WORK/proj/rep1.txt"); r2=$(cat "$WORK/proj/rep2.txt")
+rm -f "$WORK/proj/rep1.txt" "$WORK/proj/rep2.txt"
+if grep -q "selftest: replace replaced=3" <<<"$out" && [ "$r1" = "omega beta omega" ] && [ "$r2" = "x omega" ] && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    search: replace all"
+else echo "FAIL  search: replace all (r1=$r1 r2=$r2)"; grep "selftest: replace\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# staging one hunk: a committed file changed in two places; the first goes to the staging area, the second stays
+seq 1 20 | sed 's/^/line /' > "$WORK/proj/stage.txt"
+git -C "$WORK/proj" add stage.txt && git -C "$WORK/proj" commit -qm "stage test" stage.txt
+sed -i.bak 's/^line 2$/line two/; s/^line 19$/line nineteen/' "$WORK/proj/stage.txt" && rm -f "$WORK/proj/stage.txt.bak"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_STAGE=stage.txt "$BIN" 2>&1)
+staged=$(git -C "$WORK/proj" diff --cached -U0 -- stage.txt | grep -c '^+line')
+unstaged=$(git -C "$WORK/proj" diff -U0 -- stage.txt | grep -c '^+line')
+first=$(git -C "$WORK/proj" diff --cached -U0 -- stage.txt | grep '^+line')
+git -C "$WORK/proj" reset -q -- stage.txt; git -C "$WORK/proj" rm -qf stage.txt; git -C "$WORK/proj" commit -qm "stage test done"
+if grep -q "selftest: stage clicked=1" <<<"$out" && grep -q "selftest: stage reloaded=1" <<<"$out" && [ "$staged" = 1 ] && [ "$unstaged" = 1 ] \
+   && [ "$first" = "+line two" ] && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    git: stage one hunk"
+else echo "FAIL  git: stage one hunk (staged=$staged unstaged=$unstaged first=$first)"; grep "selftest: stage\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# the command palette: ">" and part of a command's name, Enter runs it
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_PALETTE=">show search" "$BIN" 2>&1)
+if grep -q "selftest: palette search=1 closed=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    command palette"
+else echo "FAIL  command palette"; grep "selftest: palette\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# the settings window: pages, a change kept across a restart (the core stores it), Chinese, search
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_SETTINGS=1 "$BIN" 2>&1)
+out2=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_SETTINGS=1 "$BIN" 2>&1)
+if grep -q "selftest: settings stored=13 rows=4 found=2 sticky=0 lang=en-US shown=1" <<<"$out" && grep -q "selftest: settings stored=15 " <<<"$out2" \
+   && grep -q "selftest: passed" <<<"$out$out2" && ! grep -q Sanitizer <<<"$out$out2"
+then echo "ok    settings window"
+else echo "FAIL  settings window"; grep "selftest: settings\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out$out2" | head -5; fail=1; fi
+# the editor's "Ask the agent about this": the selection with its path and line goes into the thread's composer
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_ASK=1 "$BIN" 2>&1)
+if grep -q "selftest: ask thread=1 draft=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    editor: ask the agent about a selection"
+else echo "FAIL  editor: ask the agent about a selection"; grep "selftest: ask\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# more tabs than the strip holds: the last opened (shown) stays in sight, the rest behind a menu and the wheel
+for i in $(seq 1 20); do echo "many $i" > "$WORK/proj/src/many$i.txt"; done
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_MANYTABS=1 "$BIN" 2>&1)
+rm -f "$WORK/proj/src"/many*.txt
+if grep -q "selftest: manytabs visible=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    tabs: more than the strip holds"
+else echo "FAIL  tabs: more than the strip holds"; grep "selftest: manytabs\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# unsaved edits backed up: a crash with them unsaved, then the next start has them back (and the file on disk untouched)
+cp "$WORK/proj/src/main.c" "$WORK/main.before"
+env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+    YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_BACKUP=crash "$BIN" >/dev/null 2>&1
+backups=$(ls "$WORK/data/backups"/*.txt 2>/dev/null | wc -l | tr -d ' ')
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_BACKUP=restore "$BIN" 2>&1)
+left=$(ls "$WORK/data/backups"/*.txt 2>/dev/null | wc -l | tr -d ' ')
+if [ "$backups" = 1 ] && [ "$left" = 0 ] && cmp -s "$WORK/main.before" "$WORK/proj/src/main.c" && grep -q "selftest: backup restored=1 dirty=1" <<<"$out" \
+   && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    unsaved edits back after a crash"
+else echo "FAIL  unsaved edits back after a crash (backups=$backups left=$left)"; grep "selftest: backup\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+rm -f "$WORK/main.before"
+# each project keeps its own tabs: a second project, a file browsed in it, back and forth
+mkdir -p "$WORK/proj2" && echo "notes" > "$WORK/proj2/notes.txt"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_PROJECTS="$WORK/proj2" "$BIN" 2>&1)
+rm -rf "$WORK/proj2"
+if grep -q "selftest: projects fresh=0 back=1 again=1 restored=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    each project keeps its tabs"
+else echo "FAIL  each project keeps its tabs"; grep "selftest: projects\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# unsaved edits survive the pane showing another file, and come back with it
+echo "other" > "$WORK/proj/src/park.txt"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_PARK=1 "$BIN" 2>&1)
+rm -f "$WORK/proj/src/park.txt"
+if grep -q "selftest: park kept=1 dirty=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    unsaved edits kept across tabs"
+else echo "FAIL  unsaved edits kept across tabs"; grep "selftest: park\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# a project browsed with no thread selected: its tree lists, and a file opens
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_BROWSE=1 "$BIN" 2>&1)
+if grep -q "selftest: browse thread=1 listed=1 editor=1 selected=0" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    browse a project without a thread"
+else echo "FAIL  browse a project without a thread"; grep "selftest: browse\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# the start page: every tab closed
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_START=1 "$BIN" 2>&1)
+if grep -q "selftest: start tabs=0" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    start page"
+else echo "FAIL  start page"; grep "selftest: start\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# the threads panel at the sidebar's foot: open under the outline, closed to its header (shots threads-open, threads-closed)
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_SESSIONS=1 "$BIN" 2>&1)
+if grep -q "selftest: sessions threads=[1-9][0-9]* open_h=1 closed_h=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    threads panel"
+else echo "FAIL  threads panel"; grep "selftest: sessions\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# panes: ⌘\\ splits, a click focuses the other pane, the divider drags, a tab dropped on a pane's edge splits it, an empty pane goes
+for n in 1 2 3; do echo "tab $n" > "$WORK/proj/src/tab$n.txt"; done
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=src/tab1.txt YCODE_SELFTEST_PANES=1 "$BIN" 2>&1)
+if grep -q "selftest: panes split=1 focus=1 divider=1 dropped=1 pruned=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    panes: split, focus, divider, drop, close"
+else echo "FAIL  panes: split, focus, divider, drop, close"; grep "selftest: panes\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# someone else changes the files of two panes (one written in place, one renamed over) and adds a file:
+# both editors take the new text, the tree shows the new file and the git letters (folder watches, RK_FILESTAT,
+# RK_DIR, RK_GITSTATUS; nothing polled)
+for n in 1 2; do echo "tab $n" > "$WORK/proj/src/tab$n.txt"; done
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=src/tab1.txt YCODE_SELFTEST_WATCH=1 "$BIN" 2>&1)
+rm -f "$WORK/proj/src/fresh.txt"; git -C "$WORK/proj" checkout -q -- README.md
+if grep -q "selftest: watch other_pane=1 focused=1 tree=1 letters=MU" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    files changed by someone else: both panes, the tree and its git letters follow"
+else echo "FAIL  files changed by someone else"; grep "selftest: watch\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -5; fail=1; fi
+# tabs: a preview tab (its name lighter, shot tab-preview); a tab dragged past two others lands after them
+for n in 1 2 3; do echo "tab $n" > "$WORK/proj/src/tab$n.txt"; done
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=src/tab1.txt YCODE_SELFTEST_TABDRAG=1 "$BIN" 2>&1)
+rm -f "$WORK/proj/src/tab1.txt" "$WORK/proj/src/tab2.txt" "$WORK/proj/src/tab3.txt"
+before=$(sed -n 's/.*tabdrag before a=\([0-9]*\) c=\([0-9]*\) preview=1.*/\1 \2/p' <<<"$out")
+after=$(sed -n 's/.*tabdrag after a=\([0-9]*\) c=\([0-9]*\).*/\1 \2/p' <<<"$out")
+flipped=0   # tab 1 was on one side of tab 3 and is now on the other
+if [ -n "$before" ] && [ -n "$after" ]; then
+    if [ "${before% *}" -lt "${before#* }" ] && [ "${after% *}" -gt "${after#* }" ]; then flipped=1; fi
+    if [ "${before% *}" -gt "${before#* }" ] && [ "${after% *}" -lt "${after#* }" ]; then flipped=1; fi
+fi
+if [ $flipped = 1 ] && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    tabs: preview tab, drag to reorder"
+else echo "FAIL  tabs: preview tab, drag to reorder"; grep "selftest: tabdrag\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# the caret slides (Gliding) to a new line and rests there
+printf 'a\nb\nc\nd\ne\nf\ng\nh\ni\nj\n' > "$WORK/proj/src/slide.txt"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=src/slide.txt YCODE_SELFTEST_SLIDE=1 YCODE_SELFTEST_FOCUS=1 "$BIN" 2>&1)
+rm -f "$WORK/proj/src/slide.txt"
+if grep -q "selftest: slide between=1 rests=1 painted=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    editor: caret slide"
+else echo "FAIL  editor: caret slide"; grep "selftest: slide\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# folding: the block around the caret folds, the down arrow steps over it, a caret moved inside opens it
+{ echo "class A:"; echo "    def f(self):"; for i in $(seq 1 40); do echo "        x$i = $i"; done; echo "    def g(self):"; echo "        pass"; } > "$WORK/proj/src/fold.py"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=src/fold.py YCODE_SELFTEST_FOLD=1 "$BIN" 2>&1)
+rm -f "$WORK/proj/src/fold.py"
+if grep -q "selftest: fold hidden=40 down=42 opened=1 clicked=40,0" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    editor: folding"
+else echo "FAIL  editor: folding"; grep "selftest: fold\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# sticky lines: scrolled into a nested block, the blocks' first lines stay at the top
+{ echo "class A:"; echo "    def f(self):"; for i in $(seq 1 40); do echo "        x$i = $i"; done; } > "$WORK/proj/src/sticky.py"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=src/sticky.py YCODE_SELFTEST_STICKYLINES=1 "$BIN" 2>&1)
+rm -f "$WORK/proj/src/sticky.py"
+if grep -q "selftest: sticky lines=0,1$" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    editor: sticky lines"
+else echo "FAIL  editor: sticky lines"; grep "selftest: sticky\|selftest: tree hover\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# many carets: three in a column type at once and undo as one step; ⌘D takes the next occurrence
+printf 'a\nb\nc\nfoo bar foo\n' > "$WORK/proj/src/carets.txt"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=src/carets.txt YCODE_SELFTEST_CARETS=1 "$BIN" 2>&1)
+rm -f "$WORK/proj/src/carets.txt"
+if grep -q "selftest: carets n=3 typed=1 undone=1 selectnext=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    editor: many carets"
+else echo "FAIL  editor: many carets"; grep "selftest: carets\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# toggling a line comment (⌘/) and back; the bracket next to the caret and its partner
+printf 'int main(void) { return 0; }\n' > "$WORK/proj/src/ops.c"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=src/ops.c YCODE_SELFTEST_EDITOPS=1 "$BIN" 2>&1)
+rm -f "$WORK/proj/src/ops.c"
+if grep -q "selftest: editops commented=1 restored=1 bracket=8,13" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    editor: comment toggle and bracket matching"
+else echo "FAIL  editor: comment toggle and bracket matching"; grep "selftest: editops\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# go to definition (F12) in another file of the project, then usages (shift F12) back
+printf 'static int count(const char *s)\n{\n    return 0;\n}\n' > "$WORK/proj/src/defs.c"
+printf '#include "defs.h"\nint main(void) {\n    return count("x"); // count here is a comment\n}\n' > "$WORK/proj/src/use.c"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=src/use.c YCODE_SELFTEST_GOTODEF=1 "$BIN" 2>&1)
+rm -f "$WORK/proj/src/defs.c" "$WORK/proj/src/use.c"
+if grep -q "selftest: gotodef opened=src/defs.c selected=1" <<<"$out" && grep -q "selftest: usages count=1 in_use=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" \
+   && ! grep -q Sanitizer <<<"$out"; then echo "ok    go to definition and usages"
+else echo "FAIL  go to definition and usages"; grep "selftest: gotodef\|selftest: usages\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# the outline under the files tree: the symbols of the open C file
+printf '#define LIMIT 3\n\nstatic int count(const char *s)\n{\n    return 0;\n}\n' > "$WORK/proj/src/outline.c"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=src/outline.c YCODE_SELFTEST_OUTLINE=1 "$BIN" 2>&1)
+out2=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=src/outline.c YCODE_SELFTEST_GOTOSYM=@cou "$BIN" 2>&1)
+if grep -q "selftest: gotosym line=2 selected=1" <<<"$out2" && grep -q "selftest: passed" <<<"$out2"; then echo "ok    quick open: @ goes to a symbol"
+else echo "FAIL  quick open: @ goes to a symbol"; grep "selftest: gotosym\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out2" | head -5; fail=1; fi
+rm -f "$WORK/proj/src/outline.c"
+if grep -q "selftest: outline symbols=2 first=LIMIT" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"; then echo "ok    outline of the open file"
+else echo "FAIL  outline of the open file"; grep "selftest: outline\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# the file changes on disk while it is open (an agent writing it): taken in as one undoable step
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_DISK="/* written by an agent */" "$BIN" 2>&1)
+if grep -q "selftest: disk_merged=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"; then echo "ok    editor: the file changes on disk"
+else echo "FAIL  editor: the file changes on disk"; grep "selftest: disk\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# quick open: ⌘P, "main", Enter opens src/main.c
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_PICK=main "$BIN" 2>&1)
+if grep -q "selftest: picked=src/main.c" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"; then echo "ok    quick open"
+else echo "FAIL  quick open"; grep "selftest: picked\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# the window comes back as it was: the file tab and the files view of the run above (VIEW_FILES is 0)
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 "$BIN" 2>&1)
+if grep -q "selftest: tabs=[2-9] file_tabs=1 sidebar_view=0" <<<"$out" && grep -q "selftest: passed" <<<"$out"; then echo "ok    tabs and sidebar restored"
+else echo "FAIL  tabs and sidebar restored"; grep "selftest: tabs\|Sanitizer" <<<"$out" | head -3; fail=1; fi
+# while the agent works, the file it wrote this turn is marked in the files view (from its checkpoint)
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_PROMPT="slow please" YCODE_SELFTEST_AGENTMARK=1 "$BIN" 2>&1)
+if grep -q "selftest: agent mark=1 untouched_marked=0" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"; then echo "ok    files the agent changed this turn"
+else echo "FAIL  files the agent changed this turn"; grep "selftest: agent\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# a long folder scrolled in the files view: its row stays pinned at the top
+mkdir -p "$WORK/proj/many" && for i in $(seq 1 40); do printf 'x\n' > "$WORK/proj/many/f$i.txt"; done
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_STICKY=many "$BIN" 2>&1)
+if grep -q "selftest: sticky pinned=1 top=many" <<<"$out" && grep -q "selftest: tree hover rows=0 head=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"; then echo "ok    sticky folder in the tree"
+else echo "FAIL  sticky folder in the tree"; grep "selftest: sticky\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+rm -rf "$WORK/proj/many"
+# a new file from the files view: created (never over one), opened in a tab
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_NEWFILE=fresh.c YCODE_TRASH_DIR="$WORK/trash" "$BIN" 2>&1)
+if grep -q "selftest: newfile exists=1 opened=1" <<<"$out" && grep -q "selftest: rename on_disk=1 tab_followed=1" <<<"$out" \
+   && grep -q "selftest: trash gone=1 in_trash=1 tab_closed=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    new file, rename and trash from the tree"
+else echo "FAIL  new file, rename and trash"; grep "selftest: newfile\|selftest: rename\|selftest: trash\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# search across the folder: "return" in src/main.c (and nowhere else that git lists), opened with the match selected
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_SEARCH=return "$BIN" 2>&1)
+if grep -q "selftest: search hits=[1-9]" <<<"$out" && grep -q "selftest: search opened=.* selected=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" \
+   && ! grep -q Sanitizer <<<"$out"; then echo "ok    search across the folder"
+else echo "FAIL  search across the folder"; grep "selftest: search\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+python3 -I "$ROOT/tests/kitty_png.py" "$WORK/kitty.sh"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_TERM=1 YCODE_SELFTEST_TERM_CMD="sh $WORK/kitty.sh"$'\r' "$BIN" 2>&1)
+if grep -q "selftest: terminal images=1" <<<"$out" && grep -q "selftest: passed" <<<"$out"; then echo "ok    terminal Kitty image"
+else echo "FAIL  terminal Kitty image"; grep "selftest\|Sanitizer" <<<"$out" | head -5; fail=1; fi
+python3 -I -c "import sys; open(sys.argv[1], 'w').write(''.join('line %d of a large file\n' % (i + 1) for i in range(200000)))" "$WORK/proj/big.log"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=big.log YCODE_SELFTEST_FILE_LINE=150000 "$BIN" 2>&1)
+first=$(sed -n 's/.*selftest: preview kind=3 lines=200000 shown=[1-9][0-9]* spans=[0-9]* first=line \([0-9]*\) .*/\1/p' <<<"$out")
+if [ -n "$first" ] && [ "$first" -gt 149000 ] && [ "$first" -le 150000 ] && grep -q "selftest: passed" <<<"$out"; then echo "ok    large file, read by line"
+else echo "FAIL  large file, read by line"; grep "selftest\|Sanitizer" <<<"$out" | head -5; fail=1; fi
+# written over in place while open: the editor's copy is its own, and it opens the new text
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=big.log YCODE_SELFTEST_FILE_LINE=150000 YCODE_SELFTEST_REWRITE=1 "$BIN" 2>&1)
+if grep -q "selftest: rewrite after=rewritten 1 lines=60000" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    large file written over while open"
+else echo "FAIL  large file written over while open"; grep "selftest: rewrite\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+rm -f "$WORK/proj/big.log"
+run "@ mentions"                         YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_MENTION=mai
+run "many scripts in chat and terminal"   YCODE_SELFTEST_REUSE=1 YCODE_PROMPT="中文 한국어 日本語かな Ελληνικά Русский ไทย ✓ → ∑ ⌘" \
+    YCODE_SELFTEST_TERM=1 YCODE_SELFTEST_TERM_CMD="printf '中文终端 한글 Ελληνικά Русский ┌─┐ ✓\\n'"$'\r'
+w=$(LC_ALL=C sed -n 's/.*selftest: chinese font=[^ -][^ ]* medium=[^ ]* width=\([0-9]*\) mono_width=\([0-9]*\).*/\1 \2/p' <<<"$LAST")
+if [ -n "$w" ] && [ "${w% *}" -ge 20 ] && [ "${w#* }" -ge 20 ]; then echo "ok    system Chinese font as the fallback"
+else echo "FAIL  system Chinese font"; grep "chinese" <<<"$LAST"; fail=1; fi
+found=$(LC_ALL=C sed -n 's/.*selftest: fonts loaded=[0-9]* found=\([0-9]*\).*/\1/p' <<<"$LAST")
+if [ -n "$found" ] && [ "$found" -ge 2 ]; then echo "ok    system fonts per character ($found loaded)"
+else echo "FAIL  system fonts per character"; grep "fonts loaded" <<<"$LAST"; fail=1; fi
+# a right click on a tree row: the menu, drawn whole at once (Winc's sizes, no motion)
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_MENU=1 "$BIN" 2>&1)
+if grep -q "selftest: menu shown" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    context menu"
+else echo "FAIL  context menu"; grep "selftest: menu\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# the gap between the cards dragged: the sidebar's width, at least 260, the main card keeps 320
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_SPLIT=1 "$BIN" 2>&1)
+if grep -q "selftest: split widened=80 narrowest=260 widest=[0-9]* room=320" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    sidebar width dragged, within bounds"
+else echo "FAIL  sidebar width dragged"; grep "selftest: split\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# a long name in the tree, hovered: its row shown whole over the editor, growing in
+printf 'x\n' > "$WORK/proj/a_really_long_file_name_that_does_not_fit_in_the_sidebar_at_all.txt"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_REVEAL=a_really_long_file_name_that_does_not_fit_in_the_sidebar_at_all.txt "$BIN" 2>&1)
+rm -f "$WORK/proj/a_really_long_file_name_that_does_not_fit_in_the_sidebar_at_all.txt"
+if grep -q "selftest: reveal shown=1 grew=1" <<<"$out" && grep -q "selftest: reveal gone=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    a cut row shown whole while hovered"
+else echo "FAIL  a cut row shown whole"; grep "selftest: reveal\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# a file's text: the editor's once it opens it (the copy in the registry keeps none); a change on disk
+# arrives with its text and is merged in (RK_FILE)
+printf 'int kept(void) { return 1; }\n' > "$WORK/proj/src/fileres.c"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=src/fileres.c YCODE_SELFTEST_FILERES=1 "$BIN" 2>&1)
+rm -f "$WORK/proj/src/fileres.c"
+if grep -q "selftest: fileres taken=1 held=0 merged=1 held_after=0 takes=[2-9]" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    file content as a resource: taken by the editor, changes merged"
+else echo "FAIL  file content as a resource"; grep "selftest: fileres\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# step 6: a search's hits in batches (10000 lines match, 5000 kept); a new query lets go of the old one at
+# once; the same query again comes from the copy held; quick open's file index takes a file made on disk
+# and is let go of once quick open closes
+mkdir -p "$WORK/proj/hay" && for i in $(seq 1 200); do for k in $(seq 1 50); do echo "needle $i $k in a line long enough to fill the batches up"; done > "$WORK/proj/hay/h$i.txt"; done
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_SEARCHRES=1 "$BIN" 2>&1)
+rm -rf "$WORK/proj/hay" "$WORK/proj/src/index_new.c"
+if grep -q "selftest: searchres hits=5000 deltas=[1-9][0-9]* let_go=1 cached=1 index=[1-9][0-9]* grew=1 kept=0" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    search and file index as resources"
+else echo "FAIL  search and file index as resources"; grep "selftest: searchres\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# the search view: Include and Exclude, the replacement and filter fields open, a hit dropped from the list
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_SEARCHUI=1 "$BIN" 2>&1)
+if grep -q "selftest: searchui none=0 some=[1-9][0-9]* excluded=0 dropped=2" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    search: include, exclude, drop a hit"
+else echo "FAIL  search: include, exclude, drop a hit"; grep "selftest: searchui\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# the Git view: only the ticked files are committed; Discard puts a file back to HEAD
+printf 'changed\n' >> "$WORK/proj/README.md"; printf 'x\n' > "$WORK/proj/extra.txt"; printf 'int y;\n' >> "$WORK/proj/src/main.c"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_GITUI=1 "$BIN" 2>&1)
+committed=$(git -C "$WORK/proj" show --name-only --format= HEAD | sort | tr '\n' ' ')
+main_back=$(grep -c 'int y;' "$WORK/proj/src/main.c")
+rm -f "$WORK/proj/extra.txt"
+if grep -q "selftest: gitui before=[0-9]* after=[0-9]*" <<<"$out" && grep -q "selftest: gitui discarded" <<<"$out" && [[ "$committed" != *extra.txt* ]] && [[ "$committed" != *main.c* ]] \
+   && [[ "$committed" == *README.md* ]] && [ "$main_back" = 0 ] && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    git: commit the ticked files, discard"
+else echo "FAIL  git: commit the ticked files, discard (committed: $committed main_back=$main_back)"; grep "selftest: gitui\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# the tree's name field: typed with a / in it, the folders are made too
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_NEWFIELD=deep/er/note.md "$BIN" 2>&1)
+rm -rf "$WORK/proj/src/deep"
+if grep -q "selftest: newfield made=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    tree: new file with folders in its name"
+else echo "FAIL  tree: new file with folders in its name"; grep "selftest: newfield\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# ⌘P: the card grows in from 95%, and fades out once closed
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_PICKMOTION=1 "$BIN" 2>&1)
+if grep -q "selftest: pickmotion grew=1 settled=1 keys=1" <<<"$out" && grep -q "selftest: pickmotion again keys=1" <<<"$out" && grep -q "selftest: pickmotion fading=1" <<<"$out" && grep -q "selftest: pickmotion gone=1" <<<"$out" \
+   && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    quick open grows in and fades out"
+else echo "FAIL  quick open motion"; grep "selftest: pickmotion\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# the status bar's branch card: the branches listed, one checked out, one made
+git -C "$WORK/proj" branch feature-x; git -C "$WORK/proj" tag v1
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_BRANCHES=1 "$BIN" 2>&1)
+head_now=$(git -C "$WORK/proj" rev-parse --abbrev-ref HEAD)
+git -C "$WORK/proj" switch -q main 2>/dev/null || git -C "$WORK/proj" switch -q master 2>/dev/null
+if grep -q "selftest: branches listed=[3-9] switched=feature-x" <<<"$out" && grep -q "selftest: branches made=made-here" <<<"$out" && [ "$head_now" = made-here ] \
+   && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    branch card: switch, make a branch"
+else echo "FAIL  branch card (HEAD $head_now)"; grep "selftest: branches\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# the terminal panel: a second tab, the gap above it dragged 80 up, a tab closed
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_TERMTABS=1 "$BIN" 2>&1)
+if grep -q "selftest: termtabs two=2 taller=80 left=1 running=1" <<<"$out" && grep -q "selftest: termtabs maximized=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    terminal panel: tabs, height"
+else echo "FAIL  terminal panel: tabs, height"; grep "selftest: termtabs\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# the Markdown preview: the outline opens on the pointer resting on its dashes, and pins beside the text
+printf '# One\n\ntext\n\n## Two\n\nmore\n\n## Three\n\nend\n' > "$WORK/proj/doc.md"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=doc.md YCODE_SELFTEST_MDTOC=1 "$BIN" 2>&1)
+rm -f "$WORK/proj/doc.md"
+if grep -q "selftest: mdtoc headings=3 opened=1 pinned=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    markdown preview: the outline"
+else echo "FAIL  markdown preview: the outline"; grep "selftest: mdtoc\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# a folder opens over 160 ms and closes the same way (Winc's TREE_ANIMATION), not at once
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_FOLDANIM=1 "$BIN" 2>&1)
+if grep -q "selftest: foldanim opening=1 open=1" <<<"$out" && grep -q "selftest: foldanim closing=1 closed=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" \
+   && ! grep -q Sanitizer <<<"$out"
+then echo "ok    tree folders open and close in motion"
+else echo "FAIL  tree folder motion"; grep "selftest: foldanim\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# typed, the file is modified; undone back to what was opened, it is clean again
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_DIRTYUNDO=1 "$BIN" 2>&1)
+if grep -q "selftest: dirtyundo typed=1 undone=0" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    editor: undone back to the file is clean"
+else echo "FAIL  editor: undone back to the file"; grep "selftest: dirtyundo\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# a status bar button's tooltip: over the button (shot status-tooltip), not the bar's middle
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_TOOLTIP=1 "$BIN" 2>&1)
+if grep -q "selftest: tooltip shot" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    status bar tooltip"
+else echo "FAIL  status bar tooltip"; grep "selftest: tooltip\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# a project added with a slash after its folder ("…/proj/"): named "proj", not "proj/"
+mkdir -p "$WORK/data-slash" && cp "$WORK/data/agents.json" "$WORK/data-slash/"
+env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj/" YCODE_DATA_DIR="$WORK/data-slash" YCODE_SHOT_DIR="$WORK/shots" "$BIN" >/dev/null 2>&1
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj/" YCODE_DATA_DIR="$WORK/data-slash" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_PROJNAME=1 "$BIN" 2>&1)
+if grep -q "selftest: projname proj$" <<<"$out" && ! grep -q "selftest: projname proj/" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    project name without a trailing slash"
+else echo "FAIL  project name with a trailing slash"; grep "selftest: projname\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+rm -rf "$WORK/data-slash"
+# light to dark and back: menus (the theme's menu look) follow
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_THEMEMENU=1 "$BIN" 2>&1)
+if grep -q "selftest: thememenu dark=1 light=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    menus follow the theme"
+else echo "FAIL  menus follow the theme"; grep "selftest: thememenu\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# the last terminal tab closed by its button, the panel opened again: a shell runs (the old one's exit is not taken for it)
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_TERMREOPEN=1 "$BIN" 2>&1)
+if grep -q "selftest: termreopen open=1 running=1 tabs=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    terminal: reopened after its last tab closed"
+else echo "FAIL  terminal reopened"; grep "selftest: termreopen\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# the tree: a click opens a preview tab, a double click a tab that stays
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_DBLCLICK=1 "$BIN" 2>&1)
+if grep -q "selftest: dblclick single=1 double_kept=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    tree: double click keeps the tab"
+else echo "FAIL  tree: double click"; grep "selftest: dblclick\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# the window loses focus: popovers and menus close (one kept open stays)
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_BLURCLOSE=1 "$BIN" 2>&1)
+if grep -q "selftest: blurclose open=1 closed=1 kept=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    popovers close when the window loses focus"
+else echo "FAIL  popovers on blur"; grep "selftest: blurclose\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# a selection over several lines: one joined block, spaces as dots (shot selection)
+printf 'struct rpc {\n    int loop;\n    int in, out;\n};\n' > "$WORK/proj/src/s.c"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FOCUS=1 YCODE_SELFTEST_FILE=src/s.c YCODE_SELFTEST_SELSTYLE=1 "$BIN" 2>&1)
+rm -f "$WORK/proj/src/s.c"
+if grep -q "selftest: selstyle shot" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    editor: the selection's look"
+else echo "FAIL  editor: the selection's look"; grep "selftest: selstyle\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# a tab closed by its button narrows away (150 ms) instead of vanishing
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_TABCLOSE=1 "$BIN" 2>&1)
+if grep -q "selftest: tabclose closed=1 narrowing=1 gone=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    tabs: closing narrows away"
+else echo "FAIL  tabs: closing"; grep "selftest: tabclose\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# hiding the sidebar and the terminal: they narrow and lower over 160 ms instead of vanishing
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_PANELANIM=1 "$BIN" 2>&1)
+if grep -q "selftest: panelanim full=1 mid=1 gone=1 tfull=1 tmid=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    sidebar and terminal close with motion"
+else echo "FAIL  sidebar/terminal motion"; grep "selftest: panelanim\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# the editor's menu (Winc's groups), bookmarks that follow an edit, and formatting through the
+# project's own formatter (a fake prettier that adds a line at the top); shots editor-menu, bookmarks
+mkdir -p "$WORK/proj/node_modules/.bin"
+printf '#!/bin/sh\nprintf "// formatted\\n"\ncat\n' > "$WORK/proj/node_modules/.bin/prettier"
+chmod +x "$WORK/proj/node_modules/.bin/prettier"
+printf 'const a = 1;\nconst b = 2;\n\nfunction c() {\n  return a + b;\n}\n' > "$WORK/proj/src/a.ts"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FOCUS=1 YCODE_SELFTEST_FILE=src/a.ts YCODE_SELFTEST_EDITMENU=1 "$BIN" 2>&1)
+rm -rf "$WORK/proj/node_modules" "$WORK/proj/src/a.ts"
+if grep -q "selftest: editmenu menu=1 marked=1,1,1 formatted=1 moved=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    editor: its menu, bookmarks and formatting"
+else echo "FAIL  editor: menu, bookmarks, formatting"; grep "selftest: editmenu\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# the find bar's filter: only the 3 lines with "int" of 7 are rows, all of them again when it is off (shot find-filter)
+printf 'int a;\nchar b;\nint c;\n\nvoid d(void) {\n    int e;\n}\n' > "$WORK/proj/src/f.c"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FOCUS=1 YCODE_SELFTEST_FILE=src/f.c YCODE_SELFTEST_FINDFILTER=1 "$BIN" 2>&1)
+rm -f "$WORK/proj/src/f.c"
+if grep -q "selftest: findfilter all=8 only=3 back=8" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    editor: find shows only the lines with a match"
+else echo "FAIL  editor: find filter"; grep "selftest: findfilter\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# the terminal: split in two; a run configuration from .ycode/run.json runs in its own tab after a
+# yes, and does not ask again (shots term-split, term-run)
+mkdir -p "$WORK/proj/.ycode"
+printf '{ "configurations": [ { "name": "check", "command": "printf \\"run-ok\\\\n\\"; exit 3" } ] }\n' > "$WORK/proj/.ycode/run.json"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_TERMRUN=1 "$BIN" 2>&1)
+rm -rf "$WORK/proj/.ycode"
+if grep -q "selftest: termrun runs=1 split=2 asked=1 status=3 again_asked=0" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    terminal: split, and a run configuration confirmed once"
+else echo "FAIL  terminal: split and run"; grep "selftest: termrun\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# search results: a file's hits close over 160 ms, the file under it sliding up, not jumping
+printf 'int a(void) { return 1; }\nint b(void) { return 2; }\nint c(void) { return 3; }\n' > "$WORK/proj/src/abc.c"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_SEARCHFOLD=1 "$BIN" 2>&1)
+rm -f "$WORK/proj/src/abc.c"
+if grep -q "selftest: searchfold moved=1 between=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    search: a file's hits close with motion"
+else echo "FAIL  search: closing a file's hits"; grep "selftest: searchfold\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# a card taller than the window has room for (the branch card, every group open, in a short window):
+# it stays on screen, its list shrinks and scrolls, nothing is drawn outside it (shot branch-card-fit)
+(cd "$WORK/proj" && git branch fit-b1 && git branch fit-b2 && for i in $(seq 1 15); do git tag "fit-v$i"; done)
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_WINDOW=1000x520 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_CARDFIT=1 "$BIN" 2>&1)
+(cd "$WORK/proj" && git branch -q -D fit-b1 fit-b2 && for i in $(seq 1 15); do git tag -d "fit-v$i" >/dev/null; done)
+if grep -q "selftest: cardfit on_screen=1 inside=1 list=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    popovers fit the window, nothing drawn outside"
+else echo "FAIL  popover fit"; grep "selftest: cardfit\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# the editor's menu closes when the editor itself is clicked (it was the menu's anchor)
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FOCUS=1 YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_CTXCLOSE=1 "$BIN" 2>&1)
+if grep -q "selftest: ctxclose opened=1 closed=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    editor: its menu closes on a click in the editor"
+else echo "FAIL  editor: menu stays open on a click in it"; grep "selftest: ctxclose\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# ⌘P closed with Escape: the card is drawn on every frame of its fade, from nearly opaque down (no blink)
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_PICKESC=1 "$BIN" 2>&1)
+if grep -q "selftest: pickesc gaps=0 rises=0 starts_full=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    picker: Escape fades it out without a blink"
+else echo "FAIL  picker: closing with Escape"; grep "selftest: pickesc\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# a new terminal's first frame, dark theme: the theme's background, never black (shot term-first-frame)
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_DARK=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_TERMBG=1 "$BIN" 2>&1)
+if grep -q "selftest: termbg shot" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    terminal: the theme's background from the first frame"
+else echo "FAIL  terminal: first frame"; grep "selftest: termbg\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# the project menu in the menu look, nothing highlighted when it opens (shot project-menu)
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_DARK=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_PROJMENU=1 "$BIN" 2>&1)
+if grep -q "selftest: projmenu shot" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    the project menu"
+else echo "FAIL  the project menu"; grep "selftest: projmenu\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# a confirmation dialog in the kit's look (shot dialog)
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_DARK=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_DIALOG=1 "$BIN" 2>&1)
+if grep -q "selftest: dialog shot" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    a dialog"
+else echo "FAIL  a dialog"; grep "selftest: dialog\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# the Git view with other repositories inside the folder (one with changes, one without) and a second
+# worktree: this repository's changes under its row, the others after, the worktrees above the card;
+# untracked files start unticked and the nested repositories are never among this one's files (shot git-repos)
+(cd "$WORK/proj" && printf 'n\n' > new-file.txt && mkdir -p libs/sub libs/clean &&
+ (cd libs/sub && git init -q && printf 'a\n' > a.txt && git add . && git -c user.email=t@t -c user.name=t commit -qm i && printf 'b\n' >> a.txt) &&
+ (cd libs/clean && git init -q && printf 'a\n' > a.txt && git add . && git -c user.email=t@t -c user.name=t commit -qm i) &&
+ git worktree add -q "$WORK/wt-one" -b wt-one)
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_DARK=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_GITREPOS=1 "$BIN" 2>&1)
+(cd "$WORK/proj" && git worktree remove --force "$WORK/wt-one" && git branch -q -D wt-one && rm -rf libs new-file.txt)
+if grep -q "selftest: gitrepos changed=1 clean=1 trees=2 untracked_ticked=0 tracked_ticked=1 nested_ticked=0" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    Git view: other repositories, worktrees, untracked unticked"
+else echo "FAIL  Git view: repositories and worktrees"; grep "selftest: gitrepos\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# the diff tab side by side: HEAD on the left, the working tree on the right, the toolbar (shot diff-split)
+printf 'int added_for_the_diff;\n' >> "$WORK/proj/src/main.c"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_DARK=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_DIFFSPLIT=1 "$BIN" 2>&1)
+git -C "$WORK/proj" checkout -q -- src/main.c
+if grep -q "selftest: diffsplit split=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    diff: side by side"
+else echo "FAIL  diff: side by side"; grep "selftest: diffsplit\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# folding moves: what is under the block slides up behind its first line, then the block is folded (shot fold-moving)
+printf 'int main(void) {\n    int a = 1;\n    int b = 2;\n    return a + b;\n}\n\nint after(void) {\n    return 0;\n}\n' > "$WORK/proj/src/fm.c"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FOCUS=1 YCODE_SELFTEST_FILE=src/fm.c YCODE_SELFTEST_FOLDMOTION=1 "$BIN" 2>&1)
+rm -f "$WORK/proj/src/fm.c"
+if grep -q "selftest: foldmotion moving=1 mid_unfolded=1 folded=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    editor: folding moves, then folds"
+else echo "FAIL  editor: fold motion"; grep "selftest: foldmotion\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# a login shell that takes 1.5 s to start: the saved threads still show at once (the environment is
+# captured beside the loading)
+printf '#!/bin/sh\nsleep 1.5\nexec /bin/sh "$@"\n' > "$WORK/slow-shell"; chmod +x "$WORK/slow-shell"
+printf 'a changed line\n' >> "$WORK/proj/README.md"
+out=$(env -u TERM SHELL="$WORK/slow-shell" YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_HISTORY=1 "$BIN" 2>&1)
+git -C "$WORK/proj" checkout -q -- README.md
+if grep -q "selftest: history ms=[0-9]* fast=1" <<<"$out" && grep -q "selftest: history file_ms=[0-9]* file_fast=1" <<<"$out" \
+   && grep -q "selftest: history marks=1 after_file=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    start: threads and the open file show without waiting for the login shell, git's marks after"
+else echo "FAIL  start: threads wait for the shell"; grep "selftest: history\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# back to an editor tab: the file is drawn on its first frame, scrolled where it was (no empty frame while it is read)
+python3 -I -c "import sys; open(sys.argv[1], 'w').write(''.join('int v%d = %d;\n' % (i, i) for i in range(300)))" "$WORK/proj/src/long.c"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FOCUS=1 YCODE_SELFTEST_FILE=src/long.c YCODE_SELFTEST_TABSWITCH=1 "$BIN" 2>&1)
+rm -f "$WORK/proj/src/long.c"
+if grep -q "selftest: tabswitch drew=1 kept=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    tabs: back to a file at once, where it was"
+else echo "FAIL  tabs: switching back"; grep "selftest: tabswitch\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# a login shell that never answers (its profile waits): given up on after the timeout (800 ms here, 5 s for
+# real), the agents still listed, the app never stuck behind it
+printf '#!/bin/sh\nsleep 30\n' > "$WORK/hung-shell"; chmod +x "$WORK/hung-shell"
+out=$(env -u TERM SHELL="$WORK/hung-shell" YCODE_ENV_TIMEOUT=800 YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" \
+      YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_ENVTIMEOUT=1 "$BIN" 2>&1)
+ms=$(LC_ALL=C sed -n 's/^selftest: envtimeout agents_ms=\([0-9]*\)$/\1/p' <<<"$out" | head -1)
+if [ -n "$ms" ] && [ "$ms" -lt 2500 ] && grep -q "did not answer in 800 ms" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    start: a login shell that hangs is given up on"
+else echo "FAIL  start: a hung login shell (agents after ${ms:-?} ms)"; grep "selftest: envtimeout\|did not answer\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# another thread of the same project: the files tree keeps its open folders (it used to be listed afresh, and flashed)
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_SWITCHTREE=1 "$BIN" 2>&1)
+if grep -q "selftest: switchtree switched=1 open_before=1 open_after=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    tree kept across threads of a folder"
+else echo "FAIL  tree kept across threads of a folder"; grep "selftest: switchtree\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# the terminals are the folder's, not a thread's: another thread on the folder shows the same ones, the shell still running
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_TERMROOT=1 "$BIN" 2>&1)
+if grep -q "selftest: termroot other=1 same_root=1 tabs=2/2 running=1 kept=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    terminals kept across threads of a folder"
+else echo "FAIL  terminals kept across threads of a folder"; grep "selftest: termroot\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# a worktree has tabs of its own (the project's README tab is not among them); back and forward cross the roots
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_ROOTSWAP=1 "$BIN" 2>&1)
+if grep -q "selftest: rootswap isolated=1 back_root=1 back_tab=1 fwd_root=1 fwd_tab=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    a worktree's own tabs; back and forward across folders"
+else echo "FAIL  a worktree's own tabs, back and forward"; grep "selftest: rootswap\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# "New thread" is a draft (research/ycode-root与会话草稿设计.html 2): A opens its tab and nothing is made; its
+# first message makes the thread and goes as its prompt, the draft gone; C's page with no thread is the draft; a
+# project's header opens its first thread running, else its blank page. Shots draft, c-draft, threads-indent
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_DRAFT=1 "$BIN" 2>&1)
+if grep -q "selftest: draft none=1 tab=1 created=1 prompted=1 gone=1 c_page=1 c_none=1 opened=1 idle=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    a new thread is a draft until its first message"
+else echo "FAIL  a new thread is a draft until its first message"; grep "selftest: draft\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# a folder's files are its own, not a thread's (research/ycode-root与会话草稿设计.html 1): a backup kept by thread
+# before (its old name) is found and goes once undone; a file opened from two threads of the folder is one tab;
+# deleting one of them leaves the tab
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_ROOTTABS=1 "$BIN" 2>&1)
+if grep -q "selftest: roottabs old_found=1 old_gone=1 one_tab=1 kept=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    a folder's file tabs and backups are the folder's"
+else echo "FAIL  a folder's file tabs and backups are the folder's"; grep "selftest: roottabs\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# a turn that changed files waits for review: the core compares its two checkpoints (the summary's s4), the
+# row says so with its +/-, a click on the row opens that turn's diff with the review bar over it (opening is
+# not accepting; Undo only when the agent can rewind); Continue goes to the thread's tab, Accept clears it;
+# the next turn that changes files waits again. Shots review, review-bar
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_REVIEW=1 "$BIN" 2>&1)
+if grep -q "selftest: review set=1 files=1 counted=1 diff=1 kept=1 bar=1 undo=1 continue=1 cleared=1 again=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    a turn's changes wait for review"
+else echo "FAIL  a turn's changes wait for review"; grep "selftest: review\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# C: the terminals a tab of the page's panel: shown, a command's output in, the status bar without the file's
+# items while they are in front, kept when another thread of the folder is the page; a click on the file's tab
+# brings the editor back; the files a drawer beside it; the terminals at the bottom when set so; ⌘J hides
+# them (ends back in A). Shots c-terminal, c-drawer, c-term-bottom
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_TERMC=1 "$BIN" 2>&1)
+if grep -q "selftest: termc shown=1 fed=1 kept=1 quiet_bar=1 tab_back=1 drawer=1 bottom=1 hidden=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    terminals in the thread page's panel (C)"
+else echo "FAIL  terminals in the thread page's panel (C)"; grep "selftest: termc\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# C, the thread page (PREF_LAYOUT; ends back in A): the page alone, the panel's launcher, a file in the panel
+# with the page's thread kept; another thread of the folder changes only the page; a worktree's thread brings
+# its own tabs, its panel kept for it (back and forward); maximized; A again with the tabs and the thread's tab.
+# Shots c-page, c-launcher, c-file, c-other-root, c-max
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_LAYOUTC=1 "$BIN" 2>&1)
+if grep -q "selftest: layoutc page=1 launcher=1 file=1 same_kept=1 swapped=1 back=1 fwd=1 max=1 a_kept=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    thread page layout (C)"
+else echo "FAIL  thread page layout (C)"; grep "selftest: layoutc\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# a request in the composer's place: Esc rejects it, Return allows it once (two prompts with "tools": five tool
+# calls and the write before the request); each turn's run of six tools is one row, opened and closed again.
+# Shots ask-card, tools-folded, tools-open
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_ASKCARD=1 "$BIN" 2>&1)
+if grep -q "selftest: askcard card=1 esc=1 rejected=1 enter=1 allowed=1 runs=2 open=5 closed=1 label=Read 3 files, edited 1 file, ran 2 commands" <<<"$out" && grep -q "selftest: askcard running=Editing mock-output.txt" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    request card in the composer's place; tool calls folded"
+else echo "FAIL  request card in the composer's place; tool calls folded"; grep "selftest: askcard\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# the agent's options (configOptions): the mock reports a thinking level and a speed beside its mode and model;
+# the model and the level are one button ("Mock Small · Low"), the speed a bolt; both changed, the agent says so.
+# Shots config-composer, config-set
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_CONFIG=1 "$BIN" 2>&1)
+if grep -q "selftest: config listed=1 label=1 level=1 fast=1 now=Mock Small · Medium" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    the agent's options: model and thinking level, speed"
+else echo "FAIL  the agent's options: model and thinking level, speed"; grep "selftest: config\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -6; fail=1; fi
+# a picture pasted into the composer: its bytes to the core (the UI writes no file), kept in the data folder,
+# its path attached to the composer, sent with the message. Shot paste-attached
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_PASTE=1 "$BIN" 2>&1)
+if grep -q "selftest: paste kept=1 attached=1 sent=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    a pasted picture: kept, attached, sent"
+else echo "FAIL  a pasted picture: kept, attached, sent"; grep "selftest: paste\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -5; fail=1; fi
+# a request answered from the thread list's row (a worktree thread's, while the project's folder shows): its
+# summary carries the request, the row's allow answers it, nothing switches. Shot threads-ask
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_ASKROW=1 "$BIN" 2>&1)
+if grep -q "selftest: askrow asked=1 settled=1 same_thread=1 same_root=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    a request answered from the thread list"
+else echo "FAIL  a request answered from the thread list"; grep "selftest: askrow\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# a long thread (3,000 items, research/bench/history/inflate.py; its own data dir): opened from its index,
+# the items in view from their pages; in the middle every item built has its content; heights above the view
+# forgotten (the space above changes) move nothing on screen (scroll anchoring); a tool's output that came
+# cut is fetched whole (RK_TOOLOUT). Shots long-open, long-middle, long-anchored
+fresh
+run "a thread to make long"              YCODE_SELFTEST_FILE=README.md
+python3 -I "$ROOT/research/bench/history/inflate.py" "$WORK/data/state.sqlite" 1 3000
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_LONG=1 "$BIN" 2>&1)
+if grep -Eq "selftest: long open items=3000 built=([0-9]+) loaded=\1 at_end=1" <<<"$out" && grep -Eq "selftest: long middle built=([0-9]+) loaded=\1 " <<<"$out" &&
+   grep -Eq "selftest: long anchor forgot=[1-9][0-9]* same=20/20 moved=0\.[0-9] shift=[1-9]" <<<"$out" &&
+   grep -Eq "selftest: long toolout cut=[0-9]+ whole=([0-9]+) want=\1$" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    a long thread: pages, scroll anchoring, a tool's whole output"
+else echo "FAIL  a long thread"; grep "selftest: long\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -6; fail=1; fi
+# what shows while data comes (h the last document or conversation held, s placeholders, c content; e an
+# empty frame, which must not happen): a file never opened, then another thread never opened. And the Git
+# view's dot shows the folder's changes though the Git view was never opened (RK_GITSTATUS, not the view's list)
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_OPENFRAMES=1 YCODE_SELFTEST_SWITCHFRAMES=1 "$BIN" 2>&1)
+rm -f "$WORK/proj/src/frames_a.c"
+if grep -Eq "selftest: openframes shown=1 (h[0-9]+ )*(s[0-9]+ )*c" <<<"$out" && grep -Eq "selftest: switchframes (h[0-9]+ )*(s[0-9]+ )*c" <<<"$out" &&
+   grep -q "selftest: gitdot shown=1 changes_subscribed=0" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    no empty frame opening a file or a thread; the Git dot without the Git view"
+else echo "FAIL  first frames, or the Git dot"; grep "selftest: openframes\|selftest: switchframes\|selftest: gitdot\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -6; fail=1; fi
+fresh
+run "worktree thread and commit"         YCODE_SELFTEST_WORKTREE=1 YCODE_SELFTEST_COMMIT=1
+[ -z "$(git -C "$WORK/proj" for-each-ref refs/ycode/checkpoints)" ] && { echo "FAIL  checkpoints were not written"; fail=1; } || echo "ok    checkpoints"
+rm -rf "$WORK"
+exit $fail

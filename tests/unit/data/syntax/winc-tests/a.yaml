@@ -1,0 +1,9 @@
+a: 'b'
+    run: |  # 脚本
+      echo "it's" # c
+      key: value
+
+    env: x
+  - run: >-
+  - |2
+a: b|

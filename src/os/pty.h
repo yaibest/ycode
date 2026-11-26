@@ -1,0 +1,28 @@
+/* A shell on a pseudo terminal, read on the core thread's libuv loop.
+ * pty_posix.c: forkpty. pty_win.c: ConPTY. */
+#ifndef YC_PTY_H
+#define YC_PTY_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <uv.h>
+
+typedef struct yc_pty yc_pty;
+typedef struct {
+    void (*on_data)(yc_pty *p, const char *data, size_t len, void *u);
+    void (*on_exit)(yc_pty *p, int status, void *u);   /* p is freed after this returns */
+} yc_pty_handlers;
+
+/* command NULL: the user's login shell, interactive; else that command line run by the shell (a run
+ * configuration), which ends when it does. extra_env: NULL or NAME=value entries (NULL-terminated)
+ * over the environment. */
+yc_pty *yc_pty_open(uv_loop_t *loop, const char *cwd, char **env, char **extra_env, const char *command, int cols, int rows, const yc_pty_handlers *h,
+                    void *u, char **err);
+void yc_pty_write(yc_pty *p, const char *data, size_t len);
+void yc_pty_resize(yc_pty *p, int cols, int rows);
+void yc_pty_close(yc_pty *p);   /* hangs up the shell; no callback runs after this */
+/* Stops reading its output (the program blocks once the kernel's buffer is full) or goes on: the
+ * UI is behind (termhost.c's credit). Ending, it is read to the end again whatever was asked. */
+void yc_pty_pause(yc_pty *p, bool paused);
+
+#endif

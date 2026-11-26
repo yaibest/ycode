@@ -1,0 +1,312 @@
+/* The UI thread's read model, built only from core events. */
+#ifndef YC_MODEL_H
+#define YC_MODEL_H
+
+#include "proto/msg.h"
+#include "proto/items.h"   /* yc_review */
+#include "base/util.h"
+#include <cui/cui.h>
+#include <stdbool.h>
+#include <stdint.h>
+
+/* an item of a thread: its index entry always (RK_ITEMS), its content while a view shows it (RK_PAGE,
+ * or EV_ITEM as it changes) */
+typedef struct {
+    int seq, kind, status, resolved;
+    yc_buf text;
+    char *title, *input, *output;  /* output: a long tool output cut (out_full its whole length; RK_TOOLOUT) */
+    float height;                 /* last measured height, for virtualization; 0 none (then estimated) */
+    uint64_t ver;                 /* the core's version of it: a page holding an older one is not used */
+    uint32_t text_len, lines;     /* the index's: for a height before it is measured */
+    uint32_t out_full;
+    bool loaded;                  /* its content is here; else its entry only */
+    unsigned built;               /* the chat's frame (ui_thread.chat_frame) it was built in last */
+    bool waited;                  /* built as a placeholder, its content not here yet */
+    double shown_at;              /* when its content came after that (cui_time): it fades in; 0 none */
+    unsigned char fold;           /* the chat's, each frame: in a run of tool calls folded into one row (chat.c FOLD_*) */
+} ui_item;
+
+typedef struct {
+    char *value, *name;
+    char *description;            /* the agent's words on it ("2x speed, increased usage"), NULL none */
+} ui_choice;
+
+typedef struct {
+    char *id, *name, *category, *current;
+    ui_choice *choices;
+    const char **names;           /* choice names for cui_select */
+    int nchoices, selected;
+} ui_config;
+
+typedef struct {
+    int64_t id, project;
+    int64_t root;                 /* its folder's root: the key of the folder's resources (shared by threads on it) */
+    char *title, *agent, *branch, *worktree;
+    int status;
+    ui_item *items;
+    int nitems, cap;
+    ui_config *configs;
+    int nconfigs;
+    int used, size;
+    char *cost;
+    int turns;                    /* turns with checkpoints */
+    /* EV_SUMMARY: known without its items (they are here only while a view uses them: RK_ITEMS) */
+    int pending;                  /* permission requests waiting */
+    int item_count, turn_count;
+    int ask_seq;                  /* the oldest request waiting (its item), 0 none; its title, options (ACP JSON), detail's start */
+    char *ask_title, *ask_options, *ask_detail;
+    yc_review review;             /* the last turn's changes not accepted yet (turn 0 none): "待验收" */
+    bool want_focus;              /* its composer takes the keyboard next time it is built ("Continue") */
+    bool is_draft;                /* a draft (model_draft): the UI's, id 0, a thread once its first message is sent */
+    bool draft_worktree;          /* a draft's: the thread it becomes gets a worktree */
+    int held_lo, held_hi;         /* the items that may have their content here (model_items_window) */
+    bool can_revert;              /* the agent can rewind its conversation */
+    char draft[16384];
+    char **attach;                /* files attached to the draft, absolute paths */
+    int nattach;
+    double started;               /* when the current turn started, for the elapsed time */
+    int64_t updated;              /* when it last worked (Unix seconds): the session view's "Recent" */
+    bool at_bottom;               /* the chat was scrolled to the end last frame */
+    float scroll_off, view_h, view_w;   /* how far the chat is scrolled (where it jumps to, this frame), its visible size */
+    bool jumped;                  /* this frame's scroll_off is a jump's: no anchor */
+    float view_top;               /* last frame: the chat's top on screen (its scroll anchor is the first item below it) */
+    unsigned chat_frame;          /* frames of its chat built */
+    int built_lo, built_hi;       /* the items built in the last of them */
+    double wait_since;            /* placeholders shown since (cui_time; their 150 ms delay and breathing), 0 none */
+    bool shown_once;              /* its chat has drawn an item's content: nothing to hold the last thread's for */
+} ui_thread;
+
+typedef struct {
+    int64_t id;
+    int64_t root;                 /* its folder's root */
+    char *name, *path;
+    bool collapsed;               /* its group in the thread list closed */
+    bool show_all;                /* the thread list shows all its threads, not only the newest few */
+} ui_project;
+
+/* RK_MARKS decoded (model.c): a file's lines changed since HEAD, for the gutter */
+typedef struct { cui_line_mark *m; int n; } ui_marks;
+
+/* RK_BRANCHES decoded (model.c): l local, r remote, t tag */
+struct ui_branch { char kind; char *name; bool current; };
+typedef struct { struct ui_branch *b; int n; } ui_branches;
+
+typedef struct {
+    char *id, *name, *detail;
+    bool available;
+} ui_agent;
+
+/* a changed file (RK_CHANGES); its texts are another resource, fetched for the file shown (model_diff_text) */
+typedef struct {
+    const char *path;             /* into the list's data */
+    char status;
+    int added, removed;
+    bool staged;                  /* the staging area differs from HEAD (a hunk staged) */
+} ui_diff_file;
+
+/* a changed file's texts (RK_DIFFFILE), pointing into the resource's data */
+typedef struct {
+    const char *old_text, *new_text;   /* NULL: that side has no such file; "(binary file)" */
+    const char *index_text;            /* the staging area's text when it is not old_text's, else NULL */
+    cui_syntax_span *spans[2];         /* syntax colors of the old and new text (syncolor.c), or NULL */
+    int nspans[2];
+} ui_diff_text;
+
+/* the folder's git letters (RK_GITSTATUS), sorted by path; folders get their contents' most prominent */
+typedef struct { struct ui_git_mark { const char *path; char letter; } *m; int n; char *mem; } ui_gitstatus;
+/* while a thread's agent works: the paths it changed this turn (RK_AGENTCHG), sorted */
+typedef struct { const char **p; int n; } ui_paths;
+
+typedef struct {
+    char *path;                   /* folder, relative; "" is the root */
+    char **names;
+    bool *dirs;
+    int n;
+} ui_dir;
+
+typedef struct {
+    int64_t root;                 /* whose folder the panel shows */
+    char **open;                  /* expanded folders */
+    int nopen;
+    char *path;                   /* the previewed file (its content: model_file) */
+    int goto_line;                /* the editor: scroll to this line (1 based) next frame; 0 none */
+    int goto_at, goto_len;        /* with goto_line: select these bytes of the line (the editor) */
+    char *folder_pick;            /* the folder of the tree row clicked last: where a new file goes */
+    bool tree_focused;            /* the tree was clicked last: its selection in the focused color */
+    char *reveal_path;            /* once this file has loaded: goto_line etc. from the reveal_* below */
+    int reveal_line, reveal_at, reveal_len;
+    bool markdown_source;         /* .md shown as source instead of rendered */
+} ui_files;
+
+/* a file as on disk (RK_FILE): what its copy decodes to. Its text (FILE_TEXT) or path (FILE_IMAGE) is
+ * the copy's blob itself, n bytes, until the editor takes it */
+typedef struct { int kind; long long size; size_t n; } ui_file;
+
+typedef struct {
+    uint64_t ver;                 /* the version held; 0 none yet: a new one is a change on disk */
+    int kind;                     /* FILE_* */
+    long long size;
+    const char *body;             /* FILE_TEXT's text, FILE_IMAGE's path; NULL when taken or none */
+    size_t n;
+    bool loading, taken;
+    double since;                 /* loading: since when (cui_time), 0 not asked yet (it is this frame) */
+    const char *error;            /* it could not be read (it may be gone) */
+} ui_file_state;
+
+/* a search's hits (RK_SEARCH) as they come, grouped by file in order; they point into the copy's data */
+typedef struct {
+    const char *path, *text;
+    int line;                     /* from 1 */
+    int col, len;                 /* the match in text, bytes; len 0: an empty match */
+    int at;                       /* the match's byte in the whole line */
+    uint32_t path_at, text_at;    /* where path and text are in the copy's data (it moves as batches come) */
+} ui_search_hit;
+
+typedef struct {
+    ui_search_hit *hits;
+    int nhits, cap;
+    int files;                    /* distinct paths among the hits */
+    bool done;                    /* the last batch is in */
+} ui_search;
+
+/* a search of a folder's files: the key's (RK_SEARCH) */
+typedef struct {
+    int64_t root;
+    int flags;                    /* YC_SEARCH_* */
+    char *spec;                   /* yc_search_spec's; NULL: no search */
+} ui_search_key;
+
+enum { PANEL_CHANGES = 0, PANEL_FILES };
+
+enum { TAB_THREAD = 0, TAB_FILE, TAB_DIFF, TAB_DRAFT };   /* TAB_DRAFT: a project's draft (A), by its root */
+enum { TAB_PSEUDO_TERM = 100 };   /* drawn like a tab, not one of M.tabs (tabs.c ui_tabs_pseudo) */
+enum { FILE_MODE_SOURCE = 0, FILE_MODE_SPLIT, FILE_MODE_PREVIEW };
+typedef struct {
+    int kind;                     /* TAB_* */
+    int64_t thread;               /* TAB_THREAD: the thread; TAB_DIFF: the thread whose turn it shows, 0 the root's working tree */
+    int64_t root;                 /* the folder it is of (TAB_FILE's only key; set for every tab) */
+    char *path;                   /* TAB_FILE: relative to the root's folder */
+    bool preview;                 /* opened with one click: the next preview replaces it */
+    int mode;                     /* a file that previews: FILE_MODE_* */
+    int pane;                     /* the leaf of the pane tree it is in (panes.c) */
+    bool shown;                   /* the one its pane shows */
+    double opened;                /* when it was added (yc_now): it grows in (tabs.c); 0 restored, no motion */
+} ui_tab;
+
+typedef struct {
+    ui_project *projects;
+    int nprojects;
+    ui_thread **threads;          /* newest first */
+    int nthreads;
+    ui_agent *agents;
+    int nagents;
+    int64_t selected;             /* thread id, 0 none */
+    int64_t current_project;      /* the project picked last, for when no thread is selected */
+    int64_t select_next_new;      /* select the next new thread of this project */
+    /* diff panel */
+    bool diff_open;               /* the right panel is open */
+    int panel;                    /* PANEL_CHANGES or PANEL_FILES */
+    ui_files files;
+    bool term_open;
+    float term_height;
+    int64_t diff_project;
+    int64_t diff_thread;          /* whose turn's changes these are; 0: the root's working tree */
+    int64_t diff_root;            /* the folder they are of */
+    int diff_turn;                /* 0: working tree, n: the changes of turn n */
+    const ui_diff_file *diff_files;   /* RK_CHANGES of (diff_thread, diff_turn): its copy's (model_changes_point) */
+    int ndiff;
+    int diff_selected;
+    char *diff_keep;              /* the selected file's path: selected again when the list changes */
+    bool diff_loading;            /* nothing to show yet */
+    const char *diff_error;       /* the copy's reason (not a repository), or NULL */
+    bool git_busy;
+    char commit_msg[512];
+    bool commit_amend;            /* the Git view's "Amend the last commit" */
+    char **commit_skip;           /* files left out of the commit (their box unticked) */
+    int ncommit_skip;
+    /* tabs (tabs.c) */
+    ui_tab *tabs;
+    int ntabs, active_tab;        /* -1: none */
+    /* the sidebar */
+    bool outline_open;            /* the outline under the files tree */
+    int sidebar_view;             /* VIEW_* */
+    bool threads_open;            /* the threads panel at the sidebar's foot (A) */
+    int64_t draft_project;        /* the draft shown with no thread selected (C's page, A's draft tab), 0 none */
+    /* C (PREF_LAYOUT thread page): the panel beside the page, its state the root's (session.c) */
+    bool panel_open, panel_view;  /* open; showing the sidebar's view (M.sidebar_view) rather than its tabs */
+    bool panel_term;              /* showing the root's terminals (before a view or a tab) */
+    bool panel_term_tab;          /* the terminals' tab is in the panel's strip (closed: hidden, the shells go on) */
+    bool panel_max;               /* the panel takes the page's place */
+    float page_width;             /* the page's width beside the open panel as dragged, 0 the default */
+    float drawer_width;           /* the panel's drawer (a sidebar view) as dragged, 0 the default */
+    float threads_height;         /* its list's height as dragged, 0 the default */
+    bool sidebar_shown;
+    float sidebar_width;          /* 0: the default */
+    /* toasts to show this frame */
+    char *toast_text;
+    int toast_tone;
+} ui_model;
+
+extern ui_model M;
+
+void model_apply(yc_msg *m);              /* consumes nothing; the caller frees */
+void model_res_kinds(void);               /* what the read model does with resources' data (ui/res.h), once at start */
+/* a file's changed lines (RK_MARKS), used this frame at prio: never NULL, empty until they come */
+const ui_marks *model_marks(int64_t root, const char *path, int prio);
+/* The chat shows items lo..hi of t this frame: their pages are used (fetched, filled in), and the content
+ * of items far from them goes (their entries and heights stay). */
+void model_items_window(ui_thread *t, int lo, int hi, int prio);
+/* an open tool card's output whole: the item's own when it is not cut, else RK_TOOLOUT's (NULL until it is in) */
+const char *model_tool_output(ui_thread *t, const ui_item *it, size_t *n);
+/* the views' git resources, used this frame at prio; never NULL */
+const ui_gitstatus *model_git_status(int64_t root, int prio);
+char model_git_letter(const ui_gitstatus *gs, const char *path);
+const ui_paths *model_agent_changes(const ui_thread *t, int prio);
+bool model_agent_changed(const ui_paths *ac, const char *path);
+/* the change list of (M.diff_thread, M.diff_turn), used this frame: M.diff_files and the rest point at it */
+void model_changes_use(int prio);
+void model_changes_point(void);   /* M.diff_* from the copy held, after diff_thread or diff_turn changed */
+const ui_diff_text *model_diff_text(const ui_diff_file *f, int prio);   /* NULL until it is in */
+ui_thread *model_thread(int64_t id);      /* below 0: the project's browsing thread (msg.h) */
+ui_project *model_current_project(void);
+ui_project *model_project(int64_t id);
+int64_t model_current_root(void);              /* the folder the window is on: the selected thread's, else the current project's */
+const char *model_root_path(int64_t root);      /* its folder (a worktree, or a project's); NULL unknown */
+int64_t model_root_by_path(const char *path);   /* 0: no project or thread is on it */
+ui_project *model_root_project(int64_t root);
+bool model_root_in_use(int64_t root);          /* a project's folder or a thread's (its terminals are kept for it) */
+const char *model_root_branch(int64_t root);
+/* a project's draft (research/ycode-root与会话草稿设计.html 2): a thread of the UI's own (id 0) whose
+ * composer is written in until its first message makes it a real one; make: one when it has none */
+#define UI_DRAFTS 64   /* drafts kept; past them a new project's is not made */
+ui_thread *model_draft(int64_t project, bool make);
+void model_draft_drop(int64_t project);
+bool model_draft_written(int64_t project);    /* it has text or files in it (kept, listed, saved) */   /* the branch checked out there (a thread's on it, or its branch list's), NULL unknown */
+const ui_agent *model_agent(const char *id);
+void model_files_reset(int64_t root);            /* the files panel now shows this root's folder */
+/* a file of the thread's folder as on disk, used this frame (prio); the editor takes its text, and asks
+ * for it again when it needs it after that */
+ui_file_state model_file(int64_t root, const char *path, int prio);
+char *model_file_take(int64_t root, const char *path, size_t *n);
+void model_file_refetch(int64_t root, const char *path);
+void model_files_collapse(void);                 /* closes every folder of the files view */
+/* Syntax colors of chat code blocks (syncolor.c), kept by a hash of the
+ * fence's language and code. model_code_spans: true when the block is known
+ * (*spans NULL when the language has no colors). model_code_store keeps
+ * colors for a block; model_code_asked makes room for one (false when the
+ * cache is full of blocks in view). */
+bool model_code_spans(uint64_t key, const cui_syntax_span **spans, int *count);
+void model_code_store(uint64_t key, cui_syntax_span *spans, int n);
+bool model_code_asked(uint64_t key);
+int model_code_colored(void);                    /* code blocks with colors (for the self test) */
+void model_frame(void);                          /* once per frame, before the UI is built (ages the code colors) */
+
+/* A search's hits so far, used this frame (never NULL); *running while more may come. A key set to
+ * another lets go of the old one at once (its search stops) */
+const ui_search *model_search(const ui_search_key *k, int prio, bool *running, const char **error);
+void model_search_set(ui_search_key *k, int64_t root, int flags, const char *include, const char *exclude, const char *nav, const char *query);
+void model_search_again(const ui_search_key *k);   /* the same search over the files as they are now */
+/* every file of the thread's folder (RK_FILEINDEX), used this frame; NULL until it is in */
+const ui_paths *model_file_index(int64_t root, int prio, uint64_t *ver);
+
+#endif

@@ -1,0 +1,10 @@
+a { background: url(http://x.y/z.png); }
+.a, #b:hover::before, div > p {
+a { margin:0; color: #1e90ff }
+  background: url(http://x/y.png);
+  font-family:
+    -apple-system, Helvetica,
+    sans-serif;
+  color: red
+}
+.a,

@@ -1,0 +1,466 @@
+#include "core/git/gitops.h"
+#include "os/proc.h"
+#include "base/util.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <time.h>
+
+#define YC_DIFF_MAX_FILE (512u * 1024u)
+#define YC_DIFF_MAX_FILES 300
+
+bool yc_git_is_repo(const char *path) {
+    char *argv[] = { "git", "rev-parse", "--is-inside-work-tree", NULL };
+    char *out = NULL;
+    int rc = yc_run(path, argv, NULL, &out, 1024);
+    bool ok = rc == 0 && out && !strncmp(out, "true", 4);
+    free(out);
+    return ok;
+}
+
+char *yc_git_branch(const char *path) {
+    char *argv[] = { "git", "rev-parse", "--abbrev-ref", "HEAD", NULL };
+    char *out = NULL;
+    if (yc_run(path, argv, NULL, &out, 4096) != 0) { free(out); return NULL; }
+    if (out) { char *nl = strchr(out, '\n'); if (nl) *nl = 0; }
+    return out;
+}
+
+static bool looks_binary(const char *s, size_t n) {
+    size_t k = n < 8000 ? n : 8000;
+    return memchr(s, 0, k) != NULL;
+}
+
+/* the NUL terminated field at out[*at], or NULL when it runs past n; *at moves past it */
+static const char *field(const char *out, size_t n, size_t *at) {
+    if (*at >= n) return NULL;
+    const char *f = out + *at;
+    const char *nul = memchr(f, 0, n - *at);
+    if (!nul) return NULL;
+    *at = (size_t)(nul - out) + 1;
+    return f;
+}
+
+/* one side of XY as a change, by Winc's order (crates/winc-editor/src/git.rs, Change::from_code
+ * and Entry::shown, Apache-2.0): 0 none, then 1 D, 2 U, 3 A, 4 R, 5 M, 6 ! */
+static int change_rank(char c) {
+    switch (c) {
+    case 'D': return 1;
+    case '?': return 2;
+    case 'A': return 3;
+    case 'R': case 'C': return 4;
+    case 'M': case 'T': return 5;
+    case 'U': return 6;
+    default: return 0;
+    }
+}
+
+static char change_of(char x, char y) {
+    static const char letter[] = { 'M', 'D', 'U', 'A', 'R', 'M', '!' };
+    /* both sides added or deleted, or either unmerged: a conflict */
+    if (x == 'U' || y == 'U' || (x == 'A' && y == 'A') || (x == 'D' && y == 'D')) return '!';
+    int a = change_rank(x), b = change_rank(y);
+    return letter[a > b ? a : b];   /* neither: modified, as Winc shows it */
+}
+
+int yc_git_parse_status(const char *out, size_t n, yc_git_entry *e, int max) {
+    /* entries: XY<space>path\0, and renames and copies add the original path\0 */
+    int count = 0;
+    size_t at = 0;
+    const char *f;
+    while (count < max && (f = field(out, n, &at))) {
+        size_t len = strlen(f);
+        if (len < 4 || f[2] != ' ') continue;
+        char x = f[0], y = f[1];
+        if ((x == 'R' || x == 'C') && !field(out, n, &at)) break;   /* the original name, skipped */
+        char status = x == '?' ? 'A' : (x != ' ' ? x : y);
+        if (status == 'R') status = 'M';
+        e[count++] = (yc_git_entry){ status, f + 3, change_of(x, y) };
+    }
+    return count;
+}
+
+int yc_git_parse_name_status(const char *out, size_t n, yc_git_entry *e, int max) {
+    /* entries: S\0path\0 */
+    int count = 0;
+    size_t at = 0;
+    const char *st, *path;
+    while (count < max && (st = field(out, n, &at)) && (path = field(out, n, &at))) {
+        if (!st[0] || !path[0]) continue;
+        e[count++] = (yc_git_entry){ st[0], path, st[0] };
+    }
+    return count;
+}
+
+static char *show(const char *repo, const char *rev, const char *path) {
+    char *spec = yc_printf("%s:%s", rev, path);
+    char *argv[] = { "git", "show", spec, NULL };
+    char *text = NULL;
+    if (yc_run(repo, argv, NULL, &text, YC_DIFF_MAX_FILE) != 0) { free(text); text = NULL; }
+    free(spec);
+    if (text && looks_binary(text, strlen(text))) { free(text); text = yc_strdup("(binary file)"); }
+    return text;
+}
+
+char *yc_git_changes(const char *repo, yc_git_file_cb cb, void *u) {
+    char *argv[] = { "git", "status", "--porcelain=v1", "-z", "--untracked-files=all", NULL };
+    char *out = NULL;
+    size_t n = 0;
+    if (yc_run_bytes(repo, argv, &out, &n, 8u << 20) != 0 || !out) {
+        free(out);
+        return yc_strdup(YC_T("core-not-git"));
+
+    }
+    yc_git_entry *e = malloc(sizeof *e * YC_DIFF_MAX_FILES);
+    int count = yc_git_parse_status(out, n, e, YC_DIFF_MAX_FILES);
+    for (int i = 0; i < count; i++) {
+        bool added = e[i].status == 'A';   /* untracked or newly added: nothing in HEAD */
+        char *old_text = added ? NULL : show(repo, "HEAD", e[i].path);
+        char *new_text = NULL;
+        if (e[i].status != 'D') {
+            char *full = yc_printf("%s/%s", repo, e[i].path);
+            size_t len = 0;
+            new_text = yc_read_file(full, YC_DIFF_MAX_FILE, &len);
+            if (new_text && looks_binary(new_text, len)) { free(new_text); new_text = yc_strdup("(binary file)"); }
+            free(full);
+        }
+        char *index_text = show(repo, "", e[i].path);   /* ":path": the staging area's; none for an untracked file */
+        const char *o = old_text ? old_text : "", *x = index_text ? index_text : "";
+        char status = e[i].status == 'A' && e[i].change == 'U' ? '?' : e[i].status;   /* untracked: its own group in the Git view */
+        cb(u, e[i].path, status, o, new_text ? new_text : "", strcmp(x, o) ? x : NULL);
+        free(old_text);
+        free(new_text);
+        free(index_text);
+    }
+    free(e);
+    free(out);
+    return NULL;
+}
+
+char *yc_git_worktree_add(const char *repo, const char *branch, const char *path) {
+    char *argv[] = { "git", "worktree", "add", "-b", (char *)branch, (char *)path, "HEAD", NULL };
+    char *out = NULL;
+    int rc = yc_run(repo, argv, NULL, &out, 1 << 20);
+    free(out);
+    if (rc != 0) return yc_printf("git worktree add failed (exit %d). Is the project a git repository with at least one commit?", rc);
+    return NULL;
+}
+
+/* Commit. With `paths` (one a line), those files as they are now, the rest left alone: they are
+ * added (new, changed or deleted) and the commit takes only them. Without, what is staged when
+ * something is, else everything. `amend` rewrites the last commit (its message kept when `message`
+ * is empty). */
+char *yc_git_commit(const char *repo, const char *message, const char *paths, bool amend, char **summary) {
+    if (summary) *summary = NULL;
+    char *out = NULL;
+    int npaths = 0;
+    for (const char *p = paths; p && *p; p++) npaths += *p == '\n';
+    if (paths && *paths && paths[strlen(paths) - 1] != '\n') npaths++;
+    char **argv = calloc((size_t)npaths + 8, sizeof *argv);
+    char *list = paths && *paths ? yc_strdup(paths) : NULL;
+    int k = 0;
+    if (list) {
+        argv[k++] = "git"; argv[k++] = "add"; argv[k++] = "-A"; argv[k++] = "--";
+        int first = k;
+        for (char *p = strtok(list, "\n"); p; p = strtok(NULL, "\n")) argv[k++] = p;
+        argv[k] = NULL;
+        if (yc_run_merged(repo, argv, &out, 1 << 20) != 0) {
+            char *e = yc_printf("git add failed: %s", out ? out : "");
+            free(out); free(list); free(argv);
+            return e;
+        }
+        free(out);
+        out = NULL;
+        /* the commit: the same paths, after the options */
+        int n = k - first;
+        memmove(argv + 6, argv + first, sizeof *argv * (size_t)n);
+        k = 0;
+        argv[k++] = "git"; argv[k++] = "commit";
+        argv[k++] = amend ? "--amend" : "--quiet";
+        argv[k++] = message && *message ? "-m" : "--no-edit";
+        argv[k++] = message && *message ? (char *)message : "--quiet";
+        argv[k++] = "--";
+        k += n;
+        argv[k] = NULL;
+    } else {
+        char *staged[] = { "git", "diff", "--cached", "--quiet", NULL };
+        int any = yc_run(repo, staged, NULL, &out, 1 << 16);   /* 1: something is staged, commit just that */
+        free(out);
+        out = NULL;
+        if (any != 1 && !amend) {
+            char *add[] = { "git", "add", "-A", NULL };
+            if (yc_run_merged(repo, add, &out, 1 << 20) != 0) { char *e = yc_printf("git add failed: %s", out ? out : ""); free(out); free(argv); return e; }
+            free(out);
+            out = NULL;
+        }
+        argv[k++] = "git"; argv[k++] = "commit";
+        if (amend) argv[k++] = "--amend";
+        if (message && *message) { argv[k++] = "-m"; argv[k++] = (char *)message; }
+        else argv[k++] = "--no-edit";
+        argv[k] = NULL;
+    }
+    int rc = yc_run_merged(repo, argv, &out, 1 << 20);
+    free(argv);
+    free(list);
+    if (rc != 0) { char *e = yc_printf("git commit failed: %s", out ? out : ""); free(out); return e; }
+    if (summary) {
+        char *log = NULL, *one[] = { "git", "log", "-1", "--format=%h %s", NULL };
+        if (yc_run(repo, one, NULL, &log, 1 << 12) == 0 && log) { size_t n = strcspn(log, "\n"); *summary = yc_printf("Committed %.*s", (int)n, log); }
+        free(log);
+    }
+    free(out);
+    return NULL;
+}
+
+/* Discard a file's changes: back to HEAD, in the staging area and the working tree. A file HEAD
+ * does not have (untracked, or added) is not touched here; the UI moves it to the trash. */
+char *yc_git_discard(const char *repo, const char *path) {
+    char *out = NULL;
+    char *argv[] = { "git", "checkout", "HEAD", "--", (char *)path, NULL };
+    int rc = yc_run_merged(repo, argv, &out, 1 << 16);
+    char *e = rc ? yc_printf("git checkout failed: %s", out ? out : "") : NULL;
+    free(out);
+    return e;
+}
+
+static char *trim_line(char *s);
+
+char *yc_git_stage_text(const char *repo, const char *path, const char *text, const char *tmp_dir) {
+    char *out = NULL;
+    if (!text) {
+        char *rm[] = { "git", "rm", "--cached", "-q", "--", (char *)path, NULL };
+        int rc = yc_run_merged(repo, rm, &out, 1 << 16);
+        char *e = rc ? yc_printf("git rm --cached failed: %s", out ? out : "") : NULL;
+        free(out);
+        return e;
+    }
+    static unsigned counter;
+    char *tmp = yc_printf("%s/stage-%u-%u.tmp", tmp_dir, (unsigned)time(NULL), counter++);
+    FILE *f = fopen(tmp, "wb");
+    if (!f) { char *e = yc_printf("could not write %s", tmp); free(tmp); return e; }
+    size_t n = strlen(text);
+    bool ok = fwrite(text, 1, n, f) == n;
+    ok = fclose(f) == 0 && ok;
+    char *err = NULL;
+    if (ok) {
+        char *hash[] = { "git", "hash-object", "-w", "--no-filters", "--", tmp, NULL };
+        if (yc_run(repo, hash, NULL, &out, 1 << 10) != 0 || !out) err = yc_strdup("git hash-object failed");
+    } else err = yc_printf("could not write %s", tmp);
+    remove(tmp);
+    free(tmp);
+    if (err) { free(out); return err; }
+    char *sha = trim_line(out);
+    /* the mode the staging area has, else the file's own (executable or not) */
+    char *mode = yc_strdup("100644"), *ls_out = NULL;
+    char *ls[] = { "git", "ls-files", "-s", "--", (char *)path, NULL };
+    if (yc_run(repo, ls, NULL, &ls_out, 1 << 12) == 0 && ls_out && strlen(ls_out) >= 6) { free(mode); mode = yc_strndup(ls_out, 6); }
+    else {
+        char *full = yc_printf("%s/%s", repo, path);
+        struct stat st;
+        if (stat(full, &st) == 0 && (st.st_mode & 0111)) { free(mode); mode = yc_strdup("100755"); }
+        free(full);
+    }
+    free(ls_out);
+    char *info = yc_printf("%s,%s,%s", mode, sha, path);
+    char *update[] = { "git", "update-index", "--add", "--cacheinfo", info, NULL };
+    char *uo = NULL;
+    int rc = yc_run_merged(repo, update, &uo, 1 << 16);
+    if (rc) err = yc_printf("git update-index failed: %s", uo ? uo : "");
+    free(uo);
+    free(info);
+    free(mode);
+    free(out);
+    return err;
+}
+
+char *yc_git_push(const char *repo) {
+    char *argv[] = { "git", "push", "-u", "origin", "HEAD", NULL };
+    char *out = NULL;
+    int rc = yc_run_merged(repo, argv, &out, 1 << 20);
+    if (rc != 0) { char *e = yc_printf("git push failed: %s", out ? out : ""); free(out); return e; }
+    free(out);
+    return NULL;
+}
+
+/* ---- branches (the status bar's branch card) ---- */
+
+/* every branch and tag, a line each: "l" local, "r" remote, "t" tag, a tab, the name, a tab, "*" on
+ * the one checked out. Remote HEAD aliases ("origin/HEAD") are left out. NULL: not a repository. */
+char *yc_git_branches(const char *repo) {
+    char *argv[] = { "git", "for-each-ref", "--format=%(HEAD)%09%(refname)", "refs/heads", "refs/remotes", "refs/tags", NULL };
+    char *out = NULL;
+    if (yc_run(repo, argv, NULL, &out, 4 << 20) != 0) { free(out); return NULL; }
+    yc_buf b = { 0 };
+    for (char *line = out; line && *line;) {
+        char *nl = strchr(line, '\n');
+        if (nl) *nl = 0;
+        char *tab = strchr(line, '\t');
+        if (tab) {
+            bool head = line[0] == '*';
+            const char *ref = tab + 1, *kind = NULL, *name = NULL;
+            if (!strncmp(ref, "refs/heads/", 11)) { kind = "l"; name = ref + 11; }
+            else if (!strncmp(ref, "refs/remotes/", 13)) { kind = "r"; name = ref + 13; }
+            else if (!strncmp(ref, "refs/tags/", 10)) { kind = "t"; name = ref + 10; }
+            size_t nn = name ? strlen(name) : 0;
+            if (kind && !(kind[0] == 'r' && nn >= 5 && !strcmp(name + nn - 5, "/HEAD"))) {
+                yc_buf_puts(&b, kind);
+                yc_buf_puts(&b, "\t");
+                yc_buf_puts(&b, name);
+                yc_buf_puts(&b, head ? "\t*\n" : "\t\n");
+            }
+        }
+        if (!nl) break;
+        line = nl + 1;
+    }
+    free(out);
+    return b.p ? yc_buf_take(&b) : yc_strdup("");
+}
+
+/* check out a branch (a remote one: a local branch tracking it), a tag (detached), or a new branch
+ * from HEAD (`create`) */
+char *yc_git_switch(const char *repo, const char *name, int how) {
+    char *out = NULL;
+    char *argv[6] = { "git", "switch", NULL, NULL, NULL, NULL };
+    if (how == YC_SWITCH_CREATE) { argv[2] = "-c"; argv[3] = (char *)name; }
+    else if (how == YC_SWITCH_DETACH) { argv[2] = "--detach"; argv[3] = (char *)name; }
+    else if (how == YC_SWITCH_TRACK) { argv[2] = "--track"; argv[3] = (char *)name; }
+    else argv[2] = (char *)name;
+    int rc = yc_run_merged(repo, argv, &out, 1 << 20);
+    char *e = rc ? yc_printf("git switch failed: %s", out ? out : "") : NULL;
+    free(out);
+    return e;
+}
+
+char *yc_git_pull(const char *repo) {
+    char *argv[] = { "git", "pull", "--ff-only", NULL };
+    char *out = NULL;
+    int rc = yc_run_merged(repo, argv, &out, 1 << 20);
+    char *e = rc ? yc_printf("git pull failed: %s", out ? out : "") : NULL;
+    free(out);
+    return e;
+}
+
+char *yc_git_fetch(const char *repo) {
+    char *argv[] = { "git", "fetch", "--all", "--prune", NULL };
+    char *out = NULL;
+    int rc = yc_run_merged(repo, argv, &out, 1 << 20);
+    char *e = rc ? yc_printf("git fetch failed: %s", out ? out : "") : NULL;
+    free(out);
+    return e;
+}
+
+/* ---- checkpoints ---- */
+
+static char *trim_line(char *s) {
+    if (!s) return s;
+    size_t n = strcspn(s, "\r\n");
+    s[n] = 0;
+    return s;
+}
+
+bool yc_git_ref_exists(const char *repo, const char *ref) {
+    char *argv[] = { "git", "rev-parse", "--verify", "--quiet", (char *)ref, NULL };
+    char *out = NULL;
+    int rc = yc_run(repo, argv, NULL, &out, 4096);
+    free(out);
+    return rc == 0;
+}
+
+char *yc_git_checkpoint(const char *repo, const char *ref, const char *index_path) {
+    char *idx = yc_printf("GIT_INDEX_FILE=%s", index_path);
+    /* commits need an identity even when the user has none configured */
+    char *env[] = { idx, "GIT_AUTHOR_NAME=ycode", "GIT_AUTHOR_EMAIL=ycode@localhost", "GIT_COMMITTER_NAME=ycode",
+                    "GIT_COMMITTER_EMAIL=ycode@localhost", NULL };
+    char *out = NULL, *err = NULL;
+    bool has_head = yc_git_ref_exists(repo, "HEAD");
+    char *rt_head[] = { "git", "read-tree", "HEAD", NULL };
+    char *rt_empty[] = { "git", "read-tree", "--empty", NULL };
+    if (yc_run(repo, has_head ? rt_head : rt_empty, env, NULL, 0) != 0) { err = yc_strdup("git read-tree failed"); goto done; }
+    char *add[] = { "git", "add", "-A", "--", ".", NULL };
+    if (yc_run(repo, add, env, NULL, 0) != 0) { err = yc_strdup("git add failed"); goto done; }
+    char *wt[] = { "git", "write-tree", NULL };
+    if (yc_run(repo, wt, env, &out, 4096) != 0 || !out) { err = yc_strdup("git write-tree failed"); goto done; }
+    char *tree = trim_line(out);
+    char *ct_head[] = { "git", "commit-tree", tree, "-p", "HEAD", "-m", "ycode checkpoint", NULL };
+    char *ct_root[] = { "git", "commit-tree", tree, "-m", "ycode checkpoint", NULL };
+    char *commit = NULL;
+    if (yc_run(repo, has_head ? ct_head : ct_root, env, &commit, 4096) != 0 || !commit) { free(commit); err = yc_strdup("git commit-tree failed"); goto done; }
+    trim_line(commit);
+    char *ur[] = { "git", "update-ref", (char *)ref, commit, NULL };
+    if (yc_run(repo, ur, env, NULL, 0) != 0) err = yc_strdup("git update-ref failed");
+    free(commit);
+done:
+    free(out);
+    remove(index_path);
+    free(idx);
+    return err;
+}
+
+char *yc_git_changes_between(const char *repo, const char *a, const char *b, yc_git_file_cb cb, void *u) {
+    char *argv[] = { "git", "diff", "--name-status", "-z", "--no-renames", (char *)a, (char *)b, NULL };
+    char *out = NULL;
+    size_t n = 0;
+    if (yc_run_bytes(repo, argv, &out, &n, 8u << 20) != 0 || !out) { free(out); return yc_strdup("git diff failed"); }
+    yc_git_entry *e = malloc(sizeof *e * YC_DIFF_MAX_FILES);
+    int count = yc_git_parse_name_status(out, n, e, YC_DIFF_MAX_FILES);
+    for (int i = 0; i < count; i++) {
+        char *old_text = e[i].status != 'A' ? show(repo, a, e[i].path) : NULL;
+        char *new_text = e[i].status != 'D' ? show(repo, b, e[i].path) : NULL;
+        cb(u, e[i].path, e[i].status, old_text ? old_text : "", new_text ? new_text : "", NULL);
+        free(old_text);
+        free(new_text);
+    }
+    free(e);
+    free(out);
+    return NULL;
+}
+
+char *yc_git_restore(const char *repo, const char *ref) {
+    char *restore[] = { "git", "restore", "--source", (char *)ref, "--worktree", "--", ".", NULL };
+    char *out = NULL;
+    if (yc_run_merged(repo, restore, &out, 1 << 20) != 0) { char *e = yc_printf("git restore failed: %s", out ? out : ""); free(out); return e; }
+    free(out);
+    /* files the snapshot does not have go too (ignored files stay) */
+    char *ls[] = { "git", "diff", "--name-only", "-z", "--diff-filter=A", (char *)ref, NULL };
+    char *added = NULL;
+    yc_run(repo, ls, NULL, &added, 8u << 20);
+    char *untracked[] = { "git", "ls-files", "-z", "--others", "--exclude-standard", NULL };
+    char *others = NULL;
+    yc_run(repo, untracked, NULL, &others, 8u << 20);
+    for (char *lists[2] = { added, others }, **l = lists; l < lists + 2; l++)
+        for (char *p = *l; p && *p; p += strlen(p) + 1) {
+            char *spec = yc_printf("%s:%s", ref, p);
+            char *cat[] = { "git", "cat-file", "-e", spec, NULL };
+            if (yc_run(repo, cat, NULL, NULL, 0) != 0) {   /* not in the snapshot */
+                char *full = yc_printf("%s/%s", repo, p);
+                remove(full);
+                free(full);
+            }
+            free(spec);
+        }
+    free(added);
+    free(others);
+    return NULL;
+}
+
+/* One file's texts, as yc_git_changes and yc_git_changes_between give each: a and b NULL, HEAD
+ * against the working tree (and the staging area's when it differs from HEAD); else ref a against
+ * ref b. A side without the file is NULL; a binary one is "(binary file)". */
+void yc_git_file(const char *repo, const char *a, const char *b, const char *path, char **old_text, char **new_text, char **index_text) {
+    *old_text = *new_text = *index_text = NULL;
+    if (a && b) {
+        *old_text = show(repo, a, path);
+        *new_text = show(repo, b, path);
+        return;
+    }
+    *old_text = show(repo, "HEAD", path);
+    char *full = yc_printf("%s/%s", repo, path);
+    size_t len = 0;
+    *new_text = yc_read_file(full, YC_DIFF_MAX_FILE, &len);
+    if (*new_text && looks_binary(*new_text, len)) { free(*new_text); *new_text = yc_strdup("(binary file)"); }
+    free(full);
+    char *index = show(repo, "", path);
+    if (index && (!*old_text || strcmp(index, *old_text))) *index_text = index;
+    else free(index);
+}

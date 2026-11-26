@@ -1,0 +1,65 @@
+/* The settings the window reads (settings.c): their keys, values and defaults, what the core
+ * keeps of them (EV_SETTINGS, CMD_SETTINGS_SET) and what changing one does. The settings window
+ * (views/settingsview.c) lays them out in pages; everything else reads ui_pref.
+ *
+ * A setting is an int: a switch 0 or 1, a number between min and max, or a choice, the index of
+ * one of its values (written to JSON as that value's string). The core keeps only those changed
+ * from their default; one it sends that is out of range or of the wrong kind reads as the
+ * default. Changing one applies here at once and goes to the core; its answer (EV_SETTINGS) is
+ * taken unless a later change of this client's is still on its way. */
+#ifndef YC_UI_SETTINGS_H
+#define YC_UI_SETTINGS_H
+
+#include <cui/cui.h>
+#include <stdbool.h>
+
+enum {
+    PREF_LANGUAGE,          /* ui.language: auto, en-US, zh-CN */
+    PREF_THEME,             /* ui.theme: light, dark, system */
+    PREF_LAYOUT,            /* ui.layout: ide (A), thread (C): research/ycode-界面形态.html 4 */
+    PREF_ANIMATIONS,        /* ui.animations */
+    PREF_CODE_SIZE,         /* editor.fontSize: 9..24 */
+    PREF_CARET,             /* editor.smoothCaret: off, snappy, gliding */
+    PREF_STICKY,            /* editor.stickyScroll */
+    PREF_SELECTION_SPACES,  /* editor.selectionWhitespace: spaces in the selection drawn as dots */
+    PREF_PREVIEW_TABS,      /* files.previewTabs: one click opens a file in a preview tab */
+    PREF_DIFF_INLINE,       /* git.diffInline: the diff tab in one column */
+    PREF_TERM_SIZE,         /* terminal.fontSize: 9..24 */
+    PREF_TERM_PLACE,        /* terminal.placeThreadPage: panel, bottom (C: a tab of the panel, or a drawer under the content as A has) */
+    PREF_COUNT
+};
+
+enum { PREF_SWITCH, PREF_NUMBER, PREF_CHOICE };
+
+typedef struct {
+    const char *key;
+    int kind;                       /* PREF_SWITCH, PREF_NUMBER, PREF_CHOICE */
+    int dflt, min, max;             /* a choice: max is the last value's index */
+    const char *const *values;      /* a choice's values as written to JSON */
+} ui_pref_def;
+
+const ui_pref_def *ui_pref_info(int p);
+int ui_pref(int p);
+void ui_pref_set(int p, int value);      /* applies it and sends it to the core */
+enum { LAYOUT_IDE = 0, LAYOUT_THREAD };   /* PREF_LAYOUT */
+static inline bool ui_layout_thread(void) { return ui_pref(PREF_LAYOUT) == LAYOUT_THREAD; }
+void ui_pref_reset(int p);               /* back to its default */
+bool ui_pref_changed(int p);             /* not its default */
+
+void ui_settings_received(const char *json, int seq);   /* EV_SETTINGS */
+void ui_settings_frame(cui_ctx *ui);     /* each frame before the window: applies what changed (theme, motion) */
+
+/* the settings window (views/settingsview.c) */
+void ui_settings_open(int page);         /* -1: the page shown last */
+void ui_settings_window(cui_ctx *ui);    /* each frame, over the window */
+bool ui_settings_shown(void);
+enum { SET_PAGE_GENERAL, SET_PAGE_APPEARANCE, SET_PAGE_EDITOR, SET_PAGE_FILES, SET_PAGE_AGENTS, SET_PAGE_TERMINAL,
+       SET_PAGE_GIT, SET_PAGE_KEYS, SET_PAGE_ABOUT, SET_PAGES };
+int ui_settings_test_rows(void);         /* self test: setting rows built last frame */
+void ui_settings_test_search(const char *q);
+void ui_settings_test_close(void);
+
+/* values the parts read, kept in step with the settings */
+extern float ui_code_font, ui_code_line, ui_term_font;
+
+#endif

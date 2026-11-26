@@ -1,0 +1,319 @@
+/* User actions: each one becomes a CMD_* message to the core, sometimes after
+ * a confirmation dialog. The dialogs live here with the actions that open them. */
+#include "proto/link.h"
+#include "ui/term/term.h"
+#include "ui/res.h"
+#include "ui/ui_internal.h"
+#include <cui/cui_app.h>
+#include <stdio.h>
+#include <string.h>
+#include <yyjson.h>
+
+static struct {
+    bool trust_open;
+    char trust_path[4096];
+    bool remove_open;
+    int64_t remove_project;
+    bool rename_open;
+    char rename_buf[256];
+    int64_t rename_thread;
+    bool revert_open;
+    int64_t revert_thread;
+    int revert_turn;
+    bool discard_open, discard_untracked;
+    int64_t discard_root;
+    char discard_path[1024];
+} D;
+
+/* the Git view's Discard: asked first, as it cannot be undone (an untracked file goes to the trash) */
+void ui_ask_discard(int64_t root, const char *path, bool untracked) {
+    D.discard_open = true;
+    D.discard_root = root;
+    D.discard_untracked = untracked;
+    snprintf(D.discard_path, sizeof D.discard_path, "%s", path);
+}
+
+void ui_cmd(int kind, int64_t project, int64_t thread, const char *s1, const char *s2, int i1, int seq) {
+    yc_msg *m = yc_msg_new(kind);
+    m->project = project;
+    m->thread = thread;
+    m->s1 = yc_strdup(s1);
+    m->s2 = yc_strdup(s2);
+    m->i1 = i1;
+    m->seq = seq;
+    yc_core_send(m);
+}
+
+/* a command carrying bytes (a pasted picture's PNG): blob is handed over, the message frees it */
+void ui_cmd_blob(int kind, int64_t project, int64_t thread, int seq, char *blob, size_t n) {
+    yc_msg *m = yc_msg_new(kind);
+    m->project = project;
+    m->thread = thread;
+    m->seq = seq;
+    m->blob = blob;
+    m->nblob = n;
+    yc_core_send(m);
+}
+
+bool ui_thread_busy(const ui_thread *t) { return t && (t->status == TH_RUNNING || t->status == TH_STARTING); }
+
+static const char *default_agent(void) {
+    /* the agent of the newest thread, else the first installed one */
+    for (int i = 0; i < M.nthreads; i++) {
+        const ui_agent *a = model_agent(M.threads[i]->agent);
+        if (a && a->available) return a->id;
+    }
+    for (int i = 0; i < M.nagents; i++) if (M.agents[i].available) return M.agents[i].id;
+    return NULL;   /* the core picks */
+}
+
+void ui_add_project(void) {
+    char path[4096];
+    if (!cui_app_file_dialog(NULL, &(cui_file_dialog_opts){ .kind = CUI_FILE_FOLDER, .title = TR(dialog_add_project) }, path, sizeof path)) return;
+    snprintf(D.trust_path, sizeof D.trust_path, "%s", path);
+    D.trust_open = true;
+}
+
+/* "New thread": the project's draft, shown (A: its tab; C: the page). Nothing is made until its first
+ * message is sent (ui_send_draft): no empty thread is left behind by a look */
+void ui_new_thread(int64_t project, bool worktree) {
+    ui_thread *d = model_draft(project, true);
+    if (!d) return;
+    if (!d->agent) yc_replace(&d->agent, default_agent());
+    d->draft_worktree = worktree;
+    ui_show_draft(project);
+    d->want_focus = true;
+}
+
+void ui_show_draft(int64_t project) {
+    ui_project *p = model_project(project);
+    if (!p || !model_draft(project, true)) return;
+    M.selected = 0;
+    M.current_project = project;
+    ui_session_follow();   /* from a worktree's thread: the project's own folder first (its tabs come back) */
+    M.selected = 0;        /* not the thread its state had selected: the draft is shown */
+    M.draft_project = project;
+    if (!ui_layout_thread()) ui_tab_open_draft(p->root);   /* A: its tab; C: the page shows it */
+}
+
+/* the draft's first message: the thread is made with it (CMD_NEW_THREAD's s2), and the draft goes */
+void ui_send_draft(ui_thread *d, const char *files_json) {
+    if (!d || !d->is_draft || !d->draft[0]) return;
+    int64_t project = d->project;
+    yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
+    m->project = project;
+    m->s1 = yc_strdup(d->agent ? d->agent : default_agent());
+    m->i1 = d->draft_worktree;
+    m->s2 = yc_strdup(d->draft);
+    m->s3 = files_json ? yc_strdup(files_json) : NULL;
+    yc_core_send(m);
+    M.select_next_new = project;   /* selected as it comes (model.c) */
+    ui_project *p = model_project(project);
+    for (int i = M.ntabs - 1; i >= 0; i--) if (M.tabs[i].kind == TAB_DRAFT && p && M.tabs[i].root == p->root) ui_tab_close(i);
+    if (M.draft_project == project) M.draft_project = 0;
+    model_draft_drop(project);
+}
+
+/* a project's header clicked: the first of its threads running, else its blank page (the draft, made
+ * a thread when its first message is sent) */
+void ui_open_project(int64_t project) {
+    for (int i = 0; i < M.nthreads; i++)
+        if (M.threads[i]->project == project && ui_thread_busy(M.threads[i])) { ui_select_thread(M.threads[i]->id); return; }
+    ui_new_thread(project, false);
+}
+
+/* the conversation the window shows: the selected thread, else the draft shown (A: its tab's; C: the
+ * page's, the current project's when none was asked for: the empty page is where a new thread starts) */
+ui_thread *ui_shown_thread(void) {
+    ui_thread *t = model_thread(M.selected);
+    if (t) return t;
+    ui_project *cur = model_current_project();
+    int64_t p = M.draft_project ? M.draft_project : ui_layout_thread() && cur ? cur->id : 0;
+    ui_thread *d = p ? model_draft(p, true) : NULL;
+    if (d && !d->agent) yc_replace(&d->agent, default_agent());
+    return d;
+}
+
+/* a thread made at once, with no message (the self tests: they drive what a draft would) */
+void ui_create_thread(int64_t project, bool worktree) {
+    M.select_next_new = project;
+    ui_cmd(CMD_NEW_THREAD, project, 0, default_agent(), NULL, worktree, 0);
+}
+
+void ui_select_thread(int64_t thread) {
+    M.selected = thread;
+    ui_tab_open_thread(thread);
+}
+
+/* the Git view's list: a thread's turn (its two checkpoints), or a folder's working tree (thread 0) */
+static void load_changes(int64_t thread, int64_t root, int64_t project, int turn) {
+    bool same = M.diff_thread == thread && M.diff_root == root && M.diff_turn == turn;
+    M.diff_thread = thread;
+    M.diff_root = root;
+    M.diff_project = project;
+    M.diff_turn = turn;
+    if (!same) { M.diff_selected = -1; yc_replace(&M.diff_keep, NULL); }
+    model_changes_point();   /* what is held of that list (the cache) shows at once; the core is asked again */
+    ui_res_refresh((yc_rkey){ RK_CHANGES, turn ? thread : root, turn, NULL });
+    ui_res_refresh(ui_rkey(RK_REPOS, root));   /* the other repositories and the worktrees, with it (when the view uses them) */
+}
+
+void ui_load_changes(ui_thread *t, int turn) {
+    if (t) load_changes(t->id, t->root, t->project, turn);
+}
+
+void ui_load_root_changes(int64_t root) {
+    ui_project *p = model_root_project(root);
+    if (root) load_changes(0, root, p ? p->id : 0, 0);
+}
+
+void ui_show_changes(ui_thread *t, int turn) {
+    if (!t) return;
+    M.sidebar_view = VIEW_GIT;
+    M.sidebar_shown = true;
+    ui_load_changes(t, turn);
+}
+
+/* ---- the request a thread waits on (EV_SUMMARY's copy): the thread list's row and the card in the
+ * composer's place answer it the same way ---- */
+
+int ui_ask_options(const ui_thread *t, ui_ask_option *out, int cap) {
+    yyjson_doc *d = t->ask_options ? yyjson_read(t->ask_options, strlen(t->ask_options), 0) : NULL;
+    yyjson_val *arr = yyjson_doc_get_root(d), *o;
+    size_t i, n;
+    int k = 0;
+    /* allow once first (else the first that is not a reject), a reject second, then the rest in order */
+    for (int pass = 0; pass < 4 && cap > 0; pass++)
+        yyjson_arr_foreach(arr, i, n, o) {
+            const char *id = yyjson_get_str(yyjson_obj_get(o, "optionId")), *kind = yyjson_get_str(yyjson_obj_get(o, "kind"));
+            const char *name = yyjson_get_str(yyjson_obj_get(o, "name"));
+            if (!id || k == cap) continue;
+            bool allow = kind && !strcmp(kind, "allow_once"), reject = kind && !strncmp(kind, "reject", 6), taken = false;
+            for (int j = 0; j < k; j++) taken |= !strcmp(out[j].id, id);
+            if (taken) continue;
+            int role = pass == 0 ? (allow ? UI_ASK_ALLOW : -1) : pass == 1 ? (k == 0 && !reject ? UI_ASK_ALLOW : -1)
+                     : pass == 2 ? (reject && (k == 0 || out[k - 1].role == UI_ASK_ALLOW) ? UI_ASK_REJECT : -1) : UI_ASK_OTHER;
+            if (role < 0) continue;
+            snprintf(out[k].id, sizeof out[k].id, "%s", id);
+            snprintf(out[k].name, sizeof out[k].name, "%s", name ? yc_tr_core_rot(name) : id);
+            out[k++].role = role;
+            if (pass < 3) break;   /* one allow, one reject */
+        }
+    yyjson_doc_free(d);
+    return k;
+}
+
+void ui_ask_answer(ui_thread *t, const char *option) {
+    if (t->ask_seq) ui_cmd(CMD_PERMISSION, 0, t->id, option, NULL, 0, t->ask_seq);
+}
+
+/* the threads panel at the sidebar's foot: shown (with the sidebar), or put away */
+void ui_toggle_threads(void) {
+    if (M.sidebar_shown && M.threads_open) M.threads_open = false;
+    else { M.sidebar_shown = true; M.threads_open = true; }
+}
+
+void ui_toggle_changes(ui_thread *t) {
+    if (M.sidebar_shown && M.sidebar_view == VIEW_GIT) M.sidebar_view = VIEW_FILES;
+    else ui_show_changes(t, 0);
+}
+
+/* the terminals: A's card under the content, C's tab of the panel beside the page (the root's, as
+ * the panel's other state) */
+bool ui_term_shown(void) { return ui_term_in_panel() ? M.panel_open && M.panel_term : M.term_open; }
+
+void ui_term_show(bool on) {
+    if (!ui_term_in_panel()) { M.term_open = on; return; }   /* A, or C with the terminal at the bottom */
+    if (on) { M.panel_open = M.panel_term = M.panel_term_tab = true; return; }
+    if (!M.panel_term) return;
+    /* hidden: its tab goes (the shells go on: the root's); with nothing else in the panel, it closes too */
+    M.panel_term = M.panel_term_tab = false;
+    ui_tab *a = ui_tab_active();
+    if (!M.panel_view && !(a && a->kind != TAB_THREAD && a->kind != TAB_DRAFT)) { M.panel_open = false; M.panel_max = false; }
+}
+
+void ui_toggle_terminal(int64_t root) {
+    ui_term_show(!ui_term_shown());
+    if (ui_term_shown() && root) ui_term_panel_focus(root);
+}
+
+/* whose terminals show: the folder the window is on (C: the page's; A: the front tab's, which is the same) */
+int64_t ui_term_root(void) {
+    ui_tab *tab = ui_tab_active();
+    if (!ui_layout_thread() && tab && tab->root) return tab->root;
+    return model_current_root();
+}
+
+void ui_confirm_remove_project(int64_t project) {
+    D.remove_project = project;
+    D.remove_open = true;
+}
+
+void ui_confirm_revert(ui_thread *t, int turn) {
+    D.revert_thread = t->id;
+    D.revert_turn = turn;
+    D.revert_open = true;
+}
+
+void ui_start_rename(ui_thread *t) {
+    D.rename_thread = t->id;
+    snprintf(D.rename_buf, sizeof D.rename_buf, "%s", t->title ? t->title : "");
+    D.rename_open = true;
+}
+
+void ui_dialogs(cui_ctx *ui) {
+    /* Agents run hooks, MCP servers and commands from the project's own config
+     * (for example .claude/settings.json) without asking, so a folder is
+     * trusted once, when it is added. */
+    kit_dialog(ui, TR(dialog_trust_title), &D.trust_open, .width = 480, .description = TR(dialog_trust_desc)) {
+        kit_text(ui, D.trust_path, .small = true, .tone = KIT_TONE_MUTED, .fill = true);
+        kit_dialog_footer(ui) {
+            if (kit_button(ui, "Cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) D.trust_open = false;
+            if (kit_button(ui, "Trust and add", TR(dialog_trust_ok), KIT_BUTTON_PRIMARY, true)) {
+                ui_cmd(CMD_ADD_PROJECT, 0, 0, D.trust_path, NULL, 0, 0);
+                D.trust_open = false;
+            }
+        }
+    }
+    kit_dialog(ui, TR(dialog_remove_project_title), &D.remove_open, .description = TR(dialog_remove_project_desc)) {
+        kit_dialog_footer(ui) {
+            if (kit_button(ui, "Cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) D.remove_open = false;
+            if (kit_button(ui, "Remove", TR(common_remove), KIT_BUTTON_DANGER, true)) {
+                ui_cmd(CMD_REMOVE_PROJECT, D.remove_project, 0, NULL, NULL, 0, 0);
+                D.remove_open = false;
+            }
+        }
+    }
+    kit_dialog(ui, D.discard_untracked ? TR(dialog_trash_title) : TR(dialog_discard_title), &D.discard_open, .width = 440,
+               .description = D.discard_untracked ? TR(dialog_trash_desc) : TR(dialog_discard_desc)) {
+        kit_text(ui, D.discard_path, .small = true, .tone = KIT_TONE_MUTED, .fill = true);
+        kit_dialog_footer(ui) {
+            if (kit_button(ui, "Cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) D.discard_open = false;
+            if (kit_button(ui, D.discard_untracked ? "Move to Trash" : "Discard", D.discard_untracked ? TR(common_trash) : TR(common_discard), KIT_BUTTON_DANGER, true)) {
+                if (D.discard_untracked) ui_cmd(CMD_FILE_OP, 0, D.discard_root, D.discard_path, NULL, FILE_OP_TRASH, 0);
+                else ui_cmd(CMD_GIT_DISCARD, 0, D.discard_root, D.discard_path, NULL, 0, 0);
+                D.discard_open = false;
+            }
+        }
+    }
+    kit_dialog(ui, TR(dialog_rename_thread), &D.rename_open) {
+        int f = kit_input(ui, "name", D.rename_buf, sizeof D.rename_buf, .framed = true, .autofocus = true);
+        kit_dialog_footer(ui) {
+            if (kit_button(ui, "Cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) D.rename_open = false;
+            if (kit_button(ui, "Rename", TR(common_rename), KIT_BUTTON_PRIMARY, true) || (f & CUI_SUBMITTED)) {
+                ui_cmd(CMD_RENAME_THREAD, 0, D.rename_thread, D.rename_buf, NULL, 0, 0);
+                D.rename_open = false;
+            }
+        }
+    }
+    kit_dialog(ui, TR(dialog_revert_title), &D.revert_open, .description = D.revert_turn ? TR(dialog_revert_desc_turn) : TR(dialog_revert_desc_start)) {
+        kit_dialog_footer(ui) {
+            if (kit_button(ui, "Cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) D.revert_open = false;
+            if (kit_button(ui, "Revert", TR(dialog_revert_ok),
+ KIT_BUTTON_DANGER, true)) {
+                ui_cmd(CMD_REVERT, 0, D.revert_thread, NULL, NULL, D.revert_turn, 0);
+                D.revert_open = false;
+            }
+        }
+    }
+}

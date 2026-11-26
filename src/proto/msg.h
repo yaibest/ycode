@@ -1,0 +1,235 @@
+/* Messages between the UI thread and the core thread.
+ *
+ * Both directions use the same plain struct: a kind plus a few ids, ints and
+ * owned strings, and a blob. The UI never touches core state and the core never
+ * calls CUI; everything crosses through these two queues. A message must survive
+ * being written out and read back (proto/wire.h): no pointers, binary data with
+ * its length (CLAUDE.md R2).
+ *
+ * Data the UI shows comes as resources (research/ycode-异步资源设计.html 4-7): the
+ * UI subscribes to a key (CMD_SUB) while it uses it, the core answers with
+ * EV_RES and keeps the subscriber up to date; commands that change things stay
+ * plain CMD_*. */
+#ifndef YC_MSG_H
+#define YC_MSG_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+/* core -> UI */
+enum {
+    EV_NONE = 0,
+    EV_PROJECT,        /* project, s1 name, s2 path, i1 its folder's root (the key of its resources) */
+    EV_PROJECT_GONE,   /* project */
+    EV_THREAD,         /* thread, project, s1 title, s2 agent id, i1 status, s3 branch, s4 worktree path, i2 last saved (Unix minutes),
+                          i3 its folder's root: threads on one folder share its resources */
+    EV_THREAD_GONE,    /* thread */
+    EV_STATUS,         /* thread, i1 status, s1 error text or NULL */
+    EV_SUMMARY,        /* thread, i1 permission requests waiting, i2 its items, i3 its turns, ver when the current turn started
+                          (Unix ms, 0 none): what the sidebar and the window show without the items (R7: the core's clock);
+                          the oldest request waiting, to answer it from the thread list (CMD_PERMISSION): seq its item, s1 its
+                          title, s2 its options (the item's s3), s3 the start of its detail (YC_ASK_DETAIL bytes at most);
+                          s4 the turn waiting for review (proto/items.h yc_review's text), NULL none */
+    EV_ITEM,           /* thread, seq, i1 kind, i2 tool status, s1 text, s2 title, s3 input, s4 output, i3 resolved; ver the items' version
+                          (the item's own from now on); base the output's whole length when s4 is cut (proto/items.h yc_out_cut), else 0.
+                          RK_ITEMS: sent only while the UI subscribes to the thread's items */
+    EV_APPEND,         /* thread, seq, s1 text to append to the item's text; ver the items' version */
+    EV_CONFIG,         /* thread, s1 JSON array of ACP configOptions */
+    EV_USAGE,          /* thread, i1 used tokens, i2 context size, s1 cost text */
+    EV_TOAST,          /* s1 text, i1 tone (0 info, 1 success, 2 danger) */
+    EV_COMMANDS,       /* thread, s1 JSON array of available commands */
+    EV_CHECKPOINTS,    /* thread, i1 turns with checkpoints, i2 the agent can rewind (revert possible) */
+    EV_TRUNCATE,       /* thread, seq: items from seq on are gone (after a revert); ver the items' version */
+    EV_GIT_DONE,       /* project, thread the root it was done in, i1 ok, i2 the CMD_GIT_* it answers, s1 message */
+    EV_TERM_DATA,      /* thread: the root (EV_PROJECT i1, EV_THREAD i3) whose shell it is, not a thread; i3 the terminal (0..YC_TERMS-1), seq its shell's generation (CMD_TERM_OPEN's), s1 bytes (i1 of them),
+                          ver the offset of the first of them in the shell's output (CMD_TERM_ACK answers with offsets) */
+    EV_TERM_EXIT,      /* thread the root, i3 the terminal, seq its generation, i1 exit status */
+    EV_FILE_SAVED,     /* thread the root, s1 path, i1 1 saved, s2 error text when not */
+    EV_UI_STATE,       /* s1 the JSON the UI saved last time (CMD_UI_STATE_SAVE), after the projects and threads; not sent when there is none */
+    EV_FILE_OP,        /* thread the root, i1 FILE_OP_*, i2 1 done, s1 the path (the new one for a rename), s2 the error when not */
+    EV_REPLACED,       /* thread the root, i1 matches replaced, i2 files written, s1 an error, or NULL */
+    EV_RUN_CONFIGS,    /* thread the root: CMD_RUN_CONFIGS's edit is done, .ycode/run.json is there to open (the list is RK_RUNCONFIGS) */
+    EV_FORMATTED,      /* thread the root, seq the CMD_FORMAT's, s1 path, s2 the formatted text (NULL when it failed), s3 why not */
+    EV_RES,            /* a resource: the key (i1 RK_*, thread its id, i2 its n, s1 its path), i3 RES_*, ver its version, base the
+                          version a RES_DELTA applies to, blob its data (RES_ERROR: the reason) */
+    EV_HELLO,          /* i1 YC_PROTO_VERSION, ver the core's epoch (its versions start again with a new one), i2 the client id */
+    EV_SETTINGS,       /* s1 the settings as a JSON object ({"editor.stickyScroll": false, ...}: only those changed from their
+                          defaults), seq the last CMD_SETTINGS_SET of the client it answers it took in (0 at start); before EV_HELLO
+                          at start, and again after every change, to every client */
+    EV_ATTACHED,       /* CMD_ATTACH_IMAGE's answer: thread, project and seq as it asked, s1 the picture's path in the data folder,
+                          or NULL and s2 why not (core/fs/attach.c) */
+};
+
+/* UI -> core */
+enum {
+    CMD_NONE = 100,
+    CMD_ADD_PROJECT,       /* s1 path */
+    CMD_REMOVE_PROJECT,    /* project */
+    CMD_NEW_THREAD,        /* project, s1 agent id, i1 use worktree, s2 its first message, s3 that message's files (as CMD_PROMPT's s2):
+                              the UI's draft becomes a thread when its first message is sent (no s2: only made) */
+    CMD_DELETE_THREAD,     /* thread */
+    CMD_SET_AGENT,         /* thread, s1 agent id (only before the session starts) */
+    CMD_PROMPT,            /* thread, s1 text, s2 JSON array of attached file paths (absolute) or NULL */
+    CMD_CANCEL,            /* thread */
+    CMD_PERMISSION,        /* thread, seq, s1 option id (NULL: cancelled) */
+    CMD_SET_CONFIG,        /* thread, s1 config id, s2 value */
+    CMD_RENAME_THREAD,     /* thread, s1 title */
+    CMD_REVERT,            /* thread, i1 turn: files and conversation back to just after that turn */
+    CMD_REFRESH_AGENTS,
+    CMD_GIT_COMMIT,        /* thread the root (a folder's commands name its root: EV_PROJECT i1, EV_THREAD i3), s1 message, s2 the files to commit (one a line; NULL: what is staged, else every change),
+                              i1 GIT_COMMIT_*; EV_GIT_DONE */
+    CMD_GIT_PUSH,          /* thread the root */
+    CMD_GIT_DISCARD,       /* thread the root, s1 path: back to HEAD in the staging area and the working tree; EV_GIT_DONE */
+    CMD_GIT_SWITCH,        /* thread the root, s1 a branch or tag, i1 YC_SWITCH_* (below); EV_GIT_DONE, then the threads on that folder take the branch */
+    CMD_GIT_PULL,          /* thread the root: pull (fast-forward only); EV_GIT_DONE */
+    CMD_GIT_FETCH,         /* thread the root: fetch every remote; EV_GIT_DONE */
+    CMD_GIT_STAGE,         /* thread the root, s1 path, s2 the staging area's new text for it (NULL: out of the staging area) */
+    CMD_TERM_OPEN,         /* thread: the root the shell is for (a project's folder or a worktree: its threads share its shells), not a
+                              thread; i3 the terminal (0..YC_TERMS-1), i1 cols, i2 rows, seq the UI's generation for it: echoed in its
+                              events, so an old shell's exit is not taken for the one that replaced it; s1 a command line to run
+                              instead of the shell (a run configuration), s2 its folder (relative), s3 its environment (as EV_RUN_CONFIGS) */
+    CMD_RUN_CONFIGS,       /* thread the root: to edit them, .ycode/run.json written first when there is none; EV_RUN_CONFIGS */
+    CMD_TERM_INPUT,        /* thread the root, i3, s1 bytes (i1 of them) */
+    CMD_TERM_ACK,          /* thread the root, i3, seq the generation, ver: the UI has taken the output up to this offset. The core stops
+                              reading a shell that is YC_TERM_CREDIT ahead and goes on once it is half that; the UI answers
+                              each time the output crosses a multiple of YC_TERM_ACK_STEP */
+    CMD_TERM_RESIZE,       /* thread the root, i3, i1 cols, i2 rows */
+    CMD_TERM_CLOSE,        /* thread the root, i3 */
+    CMD_SAVE_FILE,         /* thread the root, s1 path relative to its folder, s2 the whole text (i1 bytes): written to a
+                              temporary file beside it, then renamed over it */
+    CMD_FILE_OP,           /* thread the root, i1 FILE_OP_*, s1 path, s2 the new path (rename); paths relative, inside the folder */
+    CMD_SEARCH_REPLACE,    /* thread the root, s1 query, s2 the replacement ($0..$9 for a regex's groups), i1 YC_SEARCH_* flags,
+                              s3 Include \t Exclude (as RK_SEARCH's) */
+    CMD_BACKUP_SAVE,       /* thread the root, s1 path, s2 the document's unsaved text (NULL: no backup any more; backup.c) */
+    CMD_FORMAT,            /* thread the root, seq request, s1 path relative to its folder, s2 the editor's text: through the
+                              language's formatter (format.c); EV_FORMATTED */
+    CMD_UI_STATE_SAVE,     /* s1 JSON of the window: tabs, sidebar (the core keeps it, it does not read it) */
+    CMD_SUB,               /* the key (as EV_RES's), i3 YC_PRIO_* | RES_FRESH, ver the version the UI holds (0 none): subscribes, or
+                              changes the priority. Answered with EV_RES: RES_SNAP, or RES_SAME when the UI's version is current */
+    CMD_UNSUB,             /* the key: the UI does not use it any more */
+    CMD_HELLO,             /* i1 YC_PROTO_VERSION: the first command; EV_HELLO */
+    CMD_QUIT,
+    CMD_SETTINGS_SET,      /* s1 a setting's key, s2 its value as JSON (NULL: back to its default), seq the client's own count;
+                              EV_SETTINGS. The core keeps them, it reads only its own keys (core/settings.c) */
+    CMD_REVIEWED,          /* thread, i1 turn (0: whichever): its changes were looked at, it waits for review no more */
+    CMD_ATTACH_IMAGE,      /* a picture pasted into a composer: blob its PNG (nblob bytes, at most YC_ATTACH_MAX), thread the
+                              composer's (0 a draft: project its project), seq the UI's own count; EV_ATTACHED */
+};
+
+#define YC_ATTACH_MAX ((size_t)20 << 20)   /* a pasted picture's bytes; a larger one is refused (the clipboard read stops there too) */
+
+#define YC_ASK_DETAIL 400   /* EV_SUMMARY s3: the rest of a long command is cut (the thread has it whole) */
+
+/* item kinds */
+enum { IT_USER = 1, IT_TEXT, IT_THOUGHT, IT_TOOL, IT_PLAN, IT_PERMISSION, IT_ERROR, IT_INFO };
+/* tool and plan step status, same order as cui_task_status */
+enum { TS_PENDING = 0, TS_RUNNING, TS_DONE, TS_FAILED, TS_SKIPPED };
+/* file kinds (RK_FILE) */
+enum { FILE_TEXT = 0, FILE_BINARY, FILE_IMAGE, FILE_LARGE };   /* FILE_LARGE: text over 1 MB, read by line */
+/* thread status */
+enum { TH_IDLE = 0, TH_STARTING, TH_RUNNING, TH_ERROR };
+
+enum { FILE_OP_NEW_FILE = 0, FILE_OP_NEW_DIR, FILE_OP_RENAME, FILE_OP_TRASH, FILE_OP_REVEAL };
+
+/* ---- resources ---- */
+
+#define YC_PROTO_VERSION 1
+
+/* what a key names; id, n and path as each says */
+enum {
+    RK_NONE = 0,
+    RK_AGENTS,         /* the agent catalog: JSON [{id,name,available,detail}] */
+    RK_BRANCHES,       /* id a root: "l|r|t \t name \t *?" a line each (gitops.h yc_git_branches); empty: not a repository */
+    RK_REPOS,          /* id a root: the repositories inside it, a line each, "--\n", its worktrees (gitops.h yc_git_repos, yc_git_worktrees) */
+    RK_ITEMS,          /* id a thread: its index (proto/items.h: an entry per item, no text; ver the items' version), then EV_ITEM /
+                          EV_APPEND / EV_TRUNCATE as they change. RES_SAME: the version the UI holds is current */
+    RK_PAGE,           /* id a thread, n a page: the content of its items n*YC_PAGE_ITEMS on (proto/items.h), long outputs cut */
+    RK_TOOLOUT,        /* id a thread, n an item's seq: its tool output whole (the item's EV_ITEM has it cut) */
+    RK_RUNCONFIGS,     /* id a root: "d" or "f" (recognized, or .ycode/run.json) \n, the file's problems \x1e, then a configuration a
+                          line: name \t command line \t cwd \t env (NAME=value, \x1f between) (runconfig.h) */
+    RK_DIR,            /* id a root, path a folder ("" the root): its entries, folders first, a line each: "d" or "f", \t, the name */
+    RK_FILE,           /* id a root, path a file: "kind (FILE_*) \t size \t mtime (ns) \t inode" and a newline, then FILE_TEXT's text
+                          (up to 1 MB), FILE_IMAGE's whole path; nothing for the others. A new version is a change on disk.
+                          RES_ERROR: it is not there, or not a file. The editor takes the text (ui_res_take) */
+    RK_BACKUP,         /* id a root, path a file: the editor's unsaved edits backed up for it (core/fs/backup.c), empty none */
+    RK_MARKS,          /* id a root, path a file: its lines changed since HEAD, a line each: first \t last \t color (0 changed, 3 added),
+                          lines from 0; empty when unchanged, untracked, or over 1 MB */
+    RK_GITSTATUS,      /* id a root: its git letters, a line each: letter \t path (D U A R M !; gitops.h) */
+    RK_AGENTCHG,       /* id a thread: while its agent works, the paths it changed this turn, a line each; empty otherwise */
+    RK_CHANGES,        /* n a turn and id its thread, or n 0 and id a root (the working tree against HEAD: the folder's): its changed files, a line each:
+                          status \t added \t removed \t staged (1: the staging area differs) \t path. RES_ERROR: not a repository */
+    RK_DIFFFILE,       /* id and n as RK_CHANGES', path a file: "old \t new \t staged" lengths (-1: none), a newline, the three texts each ended by a NUL */
+    RK_FILEINDEX,      /* id a root: every file git lists (tracked, and untracked not ignored), a path a line, as git sorts them;
+                          empty: not a repository. Used by quick open and @ mentions while they are open */
+    RK_SEARCH,         /* id a root, n YC_SEARCH_* flags, path "include \x1f exclude \x1f navigation \x1f query" (yc_search_spec):
+                          the hits in batches as they are found, RES_SNAP then RES_DELTAs, each line "path \t line \t col \t len \t at \t text"
+                          (core/fs/search.c); the last batch ends with the line "\tdone". A new query is a new key: letting go of
+                          the old one stops its search */
+    RK_KINDS
+};
+enum { RES_SNAP = 1, RES_DELTA, RES_SAME, RES_ERROR, RES_GONE };
+/* how soon it is wanted: on screen, likely next, open but not seen (the core's lanes order by it too) */
+enum { YC_PRIO_VISIBLE = 0, YC_PRIO_PREFETCH, YC_PRIO_BACKGROUND };
+enum { RES_PRIO_MASK = 0xff, RES_FRESH = 0x100 };   /* CMD_SUB i3: RES_FRESH asks to compute it again even when current */
+
+typedef struct {
+    int kind;          /* RK_* */
+    int64_t id;        /* a root, a thread, or 0 */
+    int n;             /* a page, a turn; 0 */
+    const char *path;  /* relative; NULL none */
+} yc_rkey;
+
+#define YC_TERMS 8   /* terminals (shells) a root may have at once: the terminal panel's tabs */
+#define YC_TERM_CREDIT (1u << 20)     /* a shell's output the UI may have not taken yet (CMD_TERM_ACK) */
+#define YC_TERM_ACK_STEP (64u << 10)
+enum { GIT_COMMIT_AMEND = 1, GIT_COMMIT_PUSH = 2 };   /* CMD_GIT_COMMIT i1 */
+enum { YC_SWITCH_PLAIN, YC_SWITCH_CREATE, YC_SWITCH_TRACK, YC_SWITCH_DETACH };   /* CMD_GIT_SWITCH i1 */
+
+typedef struct yc_msg {
+    int kind;
+    int64_t project, thread;
+    int seq;
+    uint64_t ver;      /* an offset or version where the kind says (EV_TERM_DATA, CMD_TERM_ACK, EV_RES) */
+    uint64_t base;     /* EV_RES: the version a delta applies to */
+    int i1, i2, i3;
+    char *s1, *s2, *s3, *s4;
+    char *blob;        /* EV_RES's data: nblob bytes, then a NUL that is not counted */
+    size_t nblob;
+    struct yc_msg *next;
+} yc_msg;
+
+/* Text the core shows the person (a toast, an error, a permission's title) goes as a message id,
+ * never in English (R5: the language is the client's): YC_T("core-db-failed") for a fixed one,
+ * yc_t("core-save-failed", path, NULL) with up to two variables ($a, $b). The client turns it into
+ * its language (ui/lang/tr.c yc_tr_core); text from outside (git's stderr, an agent's error) goes
+ * as it came, with no mark. The mark is a leading \x01, then the id, each variable after a \x1f. */
+#define YC_T(id) "\x01" id
+char *yc_t(const char *id, const char *a, const char *b);   /* malloc'd */
+
+yc_msg *yc_msg_new(int kind);
+void yc_msg_free(yc_msg *m);
+yc_msg *yc_msg_clone(const yc_msg *m);   /* a copy with its own strings (next NULL) */
+/* a key into m's fields (i1, thread, i2, s1: s1 copied), and back (path points into m) */
+void yc_msg_set_key(yc_msg *m, yc_rkey k);
+yc_rkey yc_msg_key(const yc_msg *m);
+bool yc_rkey_eq(yc_rkey a, yc_rkey b);
+
+/* A queue between two threads (one each way). It counts what it holds, so a producer that runs
+ * ahead of its consumer shows (CLAUDE.md: 一切都有上限). */
+typedef struct yc_queue yc_queue;
+typedef struct {
+    size_t count, bytes;             /* held now (bytes: the strings' lengths, a rough measure) */
+    size_t peak_count, peak_bytes;   /* the most it held at once */
+    size_t total;                    /* messages that went through */
+} yc_queue_stats;
+yc_queue *yc_queue_new(void);
+/* Appends m; true when the queue was empty before, so the consumer needs waking (a consumer
+ * takes everything at once, so after that the next push wakes it again). */
+bool yc_queue_push(yc_queue *q, yc_msg *m);
+/* Takes every queued message, oldest first; NULL when empty. */
+yc_msg *yc_queue_take_all(yc_queue *q);
+void yc_queue_get_stats(yc_queue *q, yc_queue_stats *out);
+size_t yc_msg_bytes(const yc_msg *m);   /* its strings' bytes (EV_TERM_DATA and the like: i1 for s1) */
+
+#endif

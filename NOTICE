@@ -1,0 +1,107 @@
+ycode
+
+This product includes code translated from, and assets of, Winc
+(https://github.com/DEEIX-AI/Winc):
+
+    winc
+    Copyright 2026 Chenyme and DEEIX AI
+
+    Licensed under the Apache License, Version 2.0. You may obtain a copy of the
+    License at https://www.apache.org/licenses/LICENSE-2.0
+
+Files translated from Winc, all modified (rewritten in C), each naming its
+source at the top:
+
+    src/ui/look/theme.c, src/ui/look/theme.h    crates/winc-app/src/theme.rs, theme/winc.rs
+    src/ui/metrics.h, src/ui/look/look.c        crates/winc-app/src/theme.rs (sizes)
+    src/ui/look/motion.c                        crates/winc-app/src/app/animation.rs
+    src/ui/views/chrome.c                       crates/winc-app/src/layout.rs, view/workspace/panel.rs
+    src/ui/look/icons.c, src/ui/look/icons.h    crates/winc-app/src/icons.rs, icons/settings.rs
+    src/ui/look/stroke.c                        crates/winc-render/src/draw/canvas.rs
+    src/ui/look/fileicons.c                     crates/winc-app/src/icons/files.rs, theme/kinds.rs
+    src/ui/look/filekinds_table.c               generated from crates/winc-app/src/theme/kinds.rs
+    tools/winc-file-kinds.py                    reads crates/winc-app/src/theme/kinds.rs
+    src/ui/views/tabs.c                         crates/winc-app/src/view/workspace/top_bar.rs (tab geometry)
+    src/ui/look/syncolor.c                      crates/winc-app/src/theme.rs (token colors)
+    src/syntax/lang_table.c                     generated from crates/winc-syntax/src/lang.rs and lang/
+    src/syntax/lang.c, lexer.c, highlighter.c, syntax.h
+                                                crates/winc-syntax/src/lang.rs, lexer.rs, lexer/, lib.rs
+    src/text/history.c                          crates/winc-core/src/editing/edit.rs (the design)
+    src/ui/look/fonts.c (ui_text_top, ui_line_top)
+                                                crates/winc-app/src/view.rs (ui_baseline, optical_center, baseline_in),
+                                                view/editor/area/line.rs (the code baseline)
+    src/syntax/definition.c, definition_forms.inc, tests/unit/test_definition.c
+                                                crates/winc-editor/src/navigation/definition.rs, usages.rs, definition/tests.rs
+    src/syntax/lang.c (names)                   crates/winc-syntax/src/lang.rs (RELATED, is_name, name_range)
+    src/syntax/scopes.c                         crates/winc-editor/src/editing/scopes.rs (fold_ranges, heading_ranges)
+    src/ui/editor/editor.c (sticky lines)       crates/winc-app/src/app/editor/sticky.rs (sticky_limit, place_sticky_rows, click_sticky)
+    src/ui/views/panes.c                        crates/winc-editor/src/panes.rs, crates/winc-app/src/app/workspace/panes.rs (rules, rewritten)
+    src/ui/editor/editor.c (folding)            crates/winc-app/src/app/editor/folding.rs (fold_column),
+                                                view/editor/area/gutter.rs (draw_fold_arrow), area/line.rs (the folded chip)
+    src/syntax/symbols.c, tests/unit/test_symbols.c
+                                                crates/winc-editor/src/navigation/symbols.rs, symbols/tests.rs
+    src/ui/look/fileicons.c (symbol marks), src/ui/views/files.c (outline)
+                                                crates/winc-app/src/icons/symbols.rs, view/workspace/outline.rs
+    src/text/indent.c, tests/unit/test_indent.c
+                                                crates/winc-core/src/text/indent.rs, indent/tests.rs
+    src/ui/look/textfit.c                       crates/winc-app/src/view.rs (fit, ellipsize), app/workspace/tab_names.rs (distinct_folder)
+    src/ui/look/icons.c (code, split, eye, status lock)
+                                                crates/winc-app/src/icons/settings.rs, icons.rs
+    src/ui/views/chrome.c (status bar)          crates/winc-app/src/view/status.rs
+    src/ui/editor/editor.c (current line, caret, overlay scrollbar)
+                                                crates/winc-app/src/view/editor/area.rs, caret.rs, app/editor/scrollbar.rs
+    tests/pixel/ref/*.png                       rendered by crates/winc-app/src/app/snapshot (shots.rs)
+    tests/pixel/run.sh (sample folder)          crates/winc-app/src/app/snapshot/mod.rs (sample_folder)
+    src/text/fuzzy.c, tests/unit/test_fuzzy.c
+                                                crates/winc-editor/src/workspace/picker/fuzzy.rs, tests.rs
+    src/ui/views/picker.c, src/ui/editor/editor.c (find bar)
+                                                crates/winc-app/src/app/workspace/picker.rs, layout/overlays.rs (sizes)
+    tools/winc-syntax-langs.py, tools/winc-syntax-dump/
+                                                read crates/winc-syntax
+    src/os/sysfont_*.c                          crates/winc-render/src/text/font.rs (font candidates)
+    third_party/cui/src/platform/cui_app_cocoa.m (window buttons placement)
+                                                crates/winc-app/src/macos/window.rs
+    src/ui/look/look.c (menu sizes: cui_menu_look)
+                                                crates/winc-app/src/view/popup_menu.rs, app/input/context_menu/popup.rs
+    src/ui/views/chrome.c (cut rows shown whole: ui_reveal)
+                                                crates/winc-app/src/view/workspace/sidebar.rs (draw_overflow_band), panel/overflow.rs
+    src/ui/kit/kit.c (rows, group headers, folds, fields, buttons, tools, cards)
+                                                crates/winc-app/src/view.rs (draw_button, draw_toggle, draw_search_options, field_box,
+                                                draw_card), app/animation.rs (TREE_ANIMATION), view/workspace/sidebar.rs
+    src/ui/views/searchview.c                   crates/winc-app/src/view/workspace/panel.rs, layout/workspace/panel.rs
+    src/text/searchmatch.c (Include, Exclude)
+                                                crates/winc-app/src/app/workspace/global.rs (include and exclude fields)
+    src/ui/views/gitview.c (the Git view)       crates/winc-app/src/view/git/changes.rs, view/workspace/sidebar.rs (draw_context_bar)
+    src/ui/look/icons.c (search, Git and branch marks)
+                                                crates/winc-app/src/icons/search.rs, icons.rs (open_file, rollback, history, expand_all, pin)
+    src/ui/editor/editor.c (find bar)           crates/winc-app/src/view/overlays.rs (draw_search_bar), layout/overlays.rs (SearchParts)
+    src/ui/views/picker.c (the card's bar, motion)
+                                                crates/winc-app/src/view/overlays.rs (draw_picker, draw_pick_row), app/animation.rs (dialog_curve)
+    src/ui/views/branches.c                     crates/winc-app/src/view/git/picker.rs, app/git/branch/picker.rs
+    src/ui/term/termpanel.c, src/ui/term/term.c (theme colors)
+                                                crates/winc-app/src/view/terminal.rs, app/terminal.rs (sizes), app/terminal/split.rs
+                                                (pane_cards), app/terminal/run.rs (run configurations: one tab each, confirmed)
+    src/core/term/runconfig.c, tests/unit/test_runconfig.c
+                                                crates/winc-config/src/run.rs (the file, the template), run/detect.rs (recognized commands)
+    src/text/bookmarks.c, tests/unit/test_bookmarks.c
+                                                crates/winc-editor/src/navigation/bookmarks.rs, bookmarks/tests.rs
+    src/ui/editor/editor.c (the context menu, selection blocks)
+                                                crates/winc-app/src/app/input/context_menu/menus.rs (editor_menu),
+                                                view/editor/caret.rs (draw_selection)
+    src/ui/keys.c (shortcuts shown)             crates/winc-app/src/keymap/presets.rs (the VS Code preset's keys)
+    src/ui/editor/mdpreview.c                   crates/winc-app/src/view/preview/markdown.rs (draw_toc), app/preview/markdown/laid.rs
+    src/ui/views/files.c (the name field in the tree)
+                                                crates/winc-app/src/view/workspace/sidebar.rs (draw_name_input)
+    src/ui/views/settingsview.c, src/ui/kit/controls.c (the settings card, its controls)
+                                                crates/winc-app/src/view/settings.rs, view/controls.rs (switch,
+                                                segment_track, popup_value), layout/settings.rs, theme.rs (SETTINGS_*)
+    src/ui/lang/tr.c, tools/gen-i18n.py, src/ui/lang/locales/ (the message format, settings' names and their
+    Chinese wording)                            crates/winc-i18n (lib.rs, locale.rs, locales/*/settings.ftl)
+
+Reference images taken from Winc's own screenshot tests:
+
+    research/winc-ref/*.png, tests/unit/data/winc/*.png
+
+Inputs and expected results taken from Winc's lexer and its tests:
+
+    tests/unit/data/syntax/winc-tests/, tests/unit/data/syntax/expected.txt

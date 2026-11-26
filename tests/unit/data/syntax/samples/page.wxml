@@ -1,0 +1,2 @@
+<view class="item" wx:for="{{list}}">{{item.name}}</view>
+<wxs module="m">var a = 1;</wxs>

@@ -1,0 +1,241 @@
+/* The kit's widgets (kit.h): CUI's widgets in ycode's look, so views never pick sizes or colors of
+ * their own. Text in the theme's tones at 13 and 12; menus in the menu look (look.c); Winc's check
+ * box (crates/winc-app/src/icons/search.rs checkbox, view/git/commit.rs the amend row, Apache-2.0). */
+#include "ui/kit/kit.h"
+#include "ui/ui_internal.h"
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+/* ---- text ---- */
+
+static yc_color tone_color(int tone) {
+    const yc_palette *p = ui_pal();
+    switch (tone) {
+    case KIT_TONE_MUTED: return p->text_muted;
+    case KIT_TONE_DIM: return p->text_dim;
+    case KIT_TONE_WARNING: return p->warning;
+    case KIT_TONE_ERROR: return p->error;
+    case KIT_TONE_ACCENT: return p->accent;
+    case KIT_TONE_ADDED: return p->git[YC_GIT_ADDED];
+    case KIT_TONE_DELETED: return p->git[YC_GIT_DELETED];
+    default: return p->text;
+    }
+}
+
+void kit_text_ex(cui_ctx *ui, const char *text, const kit_text_opts *o) {
+    cui_text(ui, text ? text : "", .size = o->small ? UI_FONT_SMALL : UI_FONT, .color = ui_c(tone_color(o->tone)),
+             .font = o->mono ? CUI_FONT_MONO : o->medium ? CUI_FONT_MEDIUM : CUI_FONT_BODY, .width = o->fill ? CUI_FILL : CUI_FIT,
+             .nowrap = o->nowrap, .align = o->center ? CUI_TEXT_CENTER : CUI_TEXT_START);
+}
+
+/* ---- menus ---- */
+
+bool kit_menu_begin_ex(cui_ctx *ui, const char *id, const kit_menu_opts *o) {
+    if (o->anchor.w > 0) cui_popover_anchor(ui, id, o->anchor);
+    return cui_popover_begin(ui, id, &(cui_popover_opts){ .placement = o->placement, .width = o->width, .menu = true });
+}
+
+void kit_menu_end(cui_ctx *ui) { cui_popover_end(ui); }
+
+bool kit_dropdown_begin_ex(cui_ctx *ui, const char *id, const kit_dropdown_opts *o) {
+    char menu_id[96];
+    snprintf(menu_id, sizeof menu_id, "%s-menu", id);
+    bool open = cui_popover_is_open(ui, menu_id), clicked;
+    cui_push_id(ui, id);
+    if (o->label) clicked = cui_button(ui, o->label, .variant = CUI_BUTTON_GHOST, .size = CUI_SIZE_SM, .icon = o->icon, .icon_right = CUI_ICON_CHEVRON_DOWN,
+                                       .selected = open, .tooltip = o->tip);
+    else clicked = cui_icon_button(ui, o->icon ? o->icon : CUI_ICON_ELLIPSIS, .variant = CUI_BUTTON_GHOST, .size = CUI_SIZE_SM, .selected = open,
+                                   .tooltip = o->tip);
+    cui_pop_id(ui);
+    if (clicked) cui_popover_toggle(ui, menu_id);
+    return cui_popover_begin(ui, menu_id, &(cui_popover_opts){ .placement = o->placement, .width = o->width, .menu = true });
+}
+
+bool kit_context_menu_begin(cui_ctx *ui, const char *id) { return cui_context_menu_begin(ui, id); }
+
+bool kit_menu_item_ex(cui_ctx *ui, const char *label, const kit_menu_item_opts *o) {
+    const char *keys = o->shortcut ? o->shortcut : ui_keys(o->keys);
+    return cui_menu_item(ui, label, .icon = o->icon, .shortcut = keys, .checked = o->checked, .disabled = o->disabled, .danger = o->danger);
+}
+
+void kit_menu_separator(cui_ctx *ui) { cui_menu_separator(ui); }
+
+/* ---- dialogs ---- */
+
+bool kit_dialog_begin_ex(cui_ctx *ui, const char *title, bool *open, const kit_dialog_opts *o) {
+    return cui_dialog_begin(ui, title, open, &(cui_dialog_opts){ .width = o->width > 0 ? o->width : 440, .description = o->description });
+}
+
+void kit_dialog_end(cui_ctx *ui) { cui_dialog_end(ui); }
+void kit_dialog_footer_begin(cui_ctx *ui) { cui_dialog_footer_begin(ui); }
+void kit_dialog_footer_end(cui_ctx *ui) { cui_dialog_footer_end(ui); }
+
+/* ---- small parts ---- */
+
+void kit_tooltip(cui_ctx *ui, const char *text, int keys) { cui_tooltip(ui, ui_tip(text, keys)); }
+void kit_tooltip_rect(cui_ctx *ui, const char *text, int keys, cui_rect r) { cui_tooltip_rect(ui, ui_tip(text, keys), r); }
+
+static void paint_line(cui_ctx *ui, cui_rect r, void *user) {
+    (void)user;
+    cui_draw_rect(ui, (cui_rect){ r.x, r.y + (r.h - 1) / 2, r.w, 1 }, CUI_CORNERS(0), ui_c(ui_pal()->border));
+}
+
+void kit_separator(cui_ctx *ui) { cui_canvas(ui, "kit-separator", CUI_FILL, CUI_PX(9), paint_line, NULL, 0); }
+
+void kit_toast(cui_ctx *ui, const char *text, int tone) {
+    cui_toast(ui, text, .tone = tone == 1 ? CUI_TONE_SUCCESS : tone == 2 ? CUI_TONE_DANGER : CUI_TONE_NEUTRAL);
+}
+
+void kit_spinner(cui_ctx *ui, float size) { cui_spinner(ui, size); }
+
+void kit_alert(cui_ctx *ui, const char *title, const char *description, int tone) {
+    cui_alert(ui, title, .description = description, .tone = tone == KIT_TONE_ERROR ? CUI_TONE_DANGER : tone == KIT_TONE_WARNING ? CUI_TONE_WARNING : CUI_TONE_NEUTRAL,
+              .icon = tone == KIT_TONE_ERROR ? CUI_ICON_CIRCLE_ALERT : NULL);
+}
+
+void kit_menu_label(cui_ctx *ui, const char *text) { cui_menu_label(ui, text); }
+
+void kit_shimmer(cui_ctx *ui, const char *text) { cui_shimmer_text(ui, text, .size = UI_FONT); }
+
+void kit_badge(cui_ctx *ui, const char *text, const char *icon) { cui_badge(ui, text, .icon = icon, .size = CUI_SIZE_SM); }
+
+bool kit_empty(cui_ctx *ui, const char *title, const char *icon, const char *description, const char *action) {
+    return cui_empty_state(ui, title, .icon = icon, .description = description, .action = action);
+}
+
+/* ---- inputs ---- */
+
+int kit_input_ex(cui_ctx *ui, const char *id, char *buf, size_t cap, const kit_input_opts *o) {
+    return cui_input(ui, id, buf, cap, .bare = !o->framed, .placeholder = o->placeholder, .autofocus = o->autofocus, .disabled = o->disabled,
+                     .width = CUI_FILL, .height = o->height > 0 ? o->height : 24);
+}
+
+int kit_textarea_ex(cui_ctx *ui, const char *id, char *buf, size_t cap, const kit_input_opts *o) {
+    return cui_textarea(ui, id, buf, cap, .bare = !o->framed, .placeholder = o->placeholder, .autofocus = o->autofocus, .disabled = o->disabled,
+                        .width = CUI_FILL, .height = o->height > 0 ? o->height : 48);
+}
+
+/* ---- placeholders while loading ---- */
+
+typedef struct { int n; float row_h, indent, k; } skeleton_paint;
+
+static void paint_skeleton(cui_ctx *ui, cui_rect r, void *user) {
+    const skeleton_paint *s = user;
+    const yc_palette *p = ui_pal();
+    static const float widths[] = { 0.62f, 0.44f, 0.71f, 0.38f, 0.55f, 0.66f };
+    for (int i = 0; i < s->n; i++) {
+        float y = r.y + (float)i * s->row_h + s->row_h / 2 - 4;
+        float w = (r.w - s->indent - 16) * widths[i % 6];
+        cui_draw_rect(ui, (cui_rect){ r.x + s->indent, y, w, 8 }, CUI_CORNERS(4), ui_c(yc_alpha(p->hover, p->hover.a * s->k)));
+    }
+}
+
+/* how strongly placeholders show `age` seconds after the loading began: none for 150 ms, then in over
+ * 150 ms and breathing (1.6 s a breath, between 60% and 100%); asks for the frames that needs */
+static float skeleton_strength(cui_ctx *ui, double since) {
+    double age = cui_time(ui) - since;
+    float k = 0;
+    if (age >= 0.15) {
+        double ph = (age - 0.15) * 3.92699;
+        k = 0.8f + 0.2f * (float)sin(ph);
+        if (age < 0.3) k *= (float)((age - 0.15) / 0.15);   /* comes in */
+    }
+    cui_request_wakeup(ui, age < 0.15 ? (float)(0.15 - age) : 1.0f / 30);
+    return k;
+}
+
+void kit_skeleton(cui_ctx *ui, const char *id, int n, float row_h, float indent, double since) {
+    skeleton_paint s = { n, row_h, indent, skeleton_strength(ui, since) };
+    cui_canvas(ui, id, CUI_FILL, CUI_PX((float)n * row_h), paint_skeleton, &s, sizeof s);
+}
+
+typedef struct { int shape; float row_h, k; } skeleton_box_paint;
+
+static void paint_skeleton_box(cui_ctx *ui, cui_rect r, void *user) {
+    const skeleton_box_paint *s = user;
+    if (s->k <= 0) return;
+    const yc_palette *p = ui_pal();
+    cui_color c = ui_c(yc_alpha(p->hover, p->hover.a * s->k));
+    if (s->shape == KIT_SKELETON_BUBBLE) {   /* the user's message: a bubble at the right */
+        float w = r.w * 0.55f, h = r.h - 8 > 24 ? r.h - 8 : 24;
+        cui_draw_rect(ui, (cui_rect){ r.x + r.w - w, r.y + 4, w, h }, CUI_CORNERS(12), c);
+        return;
+    }
+    cui_push_clip(ui, r);
+    static const float widths[] = { 0.62f, 0.44f, 0.71f, 0.38f, 0.55f, 0.66f, 0.30f, 0.58f };
+    bool code = s->shape == KIT_SKELETON_CODE;
+    float gutter = code ? 52 : 0, bar = code ? 6 : 8;
+    int rows = (int)(r.h / s->row_h);
+    if (rows > 80) rows = 80;
+    for (int i = 0; i < rows; i++) {
+        float y = r.y + (float)i * s->row_h + (s->row_h - bar) / 2;
+        if (code) {
+            if (i % 9 == 4) continue;   /* a blank line now and then */
+            cui_draw_rect(ui, (cui_rect){ r.x + gutter - 30, y, 14, bar }, CUI_CORNERS(bar / 2), c);   /* the line number */
+            float indent = (float)((i * 7) % 3) * 16;
+            float w = (r.w - gutter - 40 - indent) * widths[i % 8];
+            cui_draw_rect(ui, (cui_rect){ r.x + gutter + 6 + indent, y, w, bar }, CUI_CORNERS(bar / 2), c);
+        } else {
+            float w = (r.w - 16) * (i == rows - 1 && rows > 1 ? 0.4f : 0.72f + 0.25f * widths[i % 8]);   /* a paragraph's last line short */
+            cui_draw_rect(ui, (cui_rect){ r.x, y, w, bar }, CUI_CORNERS(bar / 2), c);
+        }
+    }
+    cui_pop_clip(ui);
+}
+
+void kit_skeleton_box(cui_ctx *ui, const char *id, cui_size width, cui_size height, int shape, float row_h, double since) {
+    skeleton_box_paint s = { shape, row_h > 0 ? row_h : 18, skeleton_strength(ui, since) };
+    cui_canvas(ui, id, width, height, paint_skeleton_box, &s, sizeof s);
+}
+
+/* ---- check box (Winc's) ---- */
+
+typedef struct { char label[96]; bool on, hovered; } check_paint;
+
+static void paint_check(cui_ctx *ui, cui_rect r, void *user) {
+    const check_paint *c = user;
+    const yc_palette *p = ui_pal();
+    float cy = r.y + r.h / 2;
+    /* hovered: the box's outline and the text darker, no band (the box lines up with what is under it) */
+    yc_color border = yc_alpha(p->text_dim, p->text_dim.a * (c->hovered ? 1.0f : 0.55f));
+    ui_icon_checkbox(ui, r.x + 7, cy, c->on ? 1 : -1, ui_c(p->accent_fill), ui_c(border), ui_c(p->text_on_accent));
+    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ r.x + 21, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, r.y, r.h) },
+                  ui_c(c->hovered ? p->text : p->text_muted), c->label, -1);
+}
+
+bool kit_checkbox(cui_ctx *ui, const char *id, const char *label, bool *on) {
+    check_paint c;
+    memset(&c, 0, sizeof c);
+    snprintf(c.label, sizeof c.label, "%s", label);
+    c.on = *on;
+    c.hovered = ui_hovering(ui, id);
+    float w = 21 + cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, c.label, -1).width + 6;
+    bool clicked = ui_painted(ui, id, CUI_PX(w), CUI_PX(22), paint_check, &c, sizeof c).clicked;
+    if (clicked) *on = !*on;
+    if (c.hovered) cui_set_cursor(ui, CUI_CURSOR_HAND);
+    return clicked;
+}
+
+bool kit_icon_button(cui_ctx *ui, const char *icon, const char *tip) {
+    return cui_icon_button(ui, icon, .variant = CUI_BUTTON_GHOST, .size = CUI_SIZE_SM, .tooltip = tip);
+}
+
+/* ---- lists and rich views ---- */
+
+void kit_list_card_begin(cui_ctx *ui) { cui_card_begin(ui, &(cui_card_opts){ .width = CUI_FILL, .pad = 4, .gap = 0 }); }
+void kit_list_card_end(cui_ctx *ui) { cui_card_end(ui); }
+
+bool kit_list_item(cui_ctx *ui, const char *label, const char *icon, const char *group) {
+    return cui_nav_item(ui, label, .icon = icon, .group = group);
+}
+
+bool kit_copy_action(cui_ctx *ui, const char *id, const char *text) {
+    return (cui_response_actions(ui, id, .copy_text = text, .no_regenerate = true, .no_share = true) & CUI_RESPONSE_COPY) != 0;
+}
+
+void kit_image_view(cui_ctx *ui, const char *id, cui_texture tex, int w, int h, cui_image_view *view) {
+    cui_image_viewer_ex(ui, id, tex, w, h, view, &(cui_image_viewer_opts){ .height = CUI_FILL, .checkerboard = true });
+}
+
+void kit_json_view(cui_ctx *ui, const char *id, const char *text) { cui_json_view(ui, id, text); }

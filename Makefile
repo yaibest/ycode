@@ -1,0 +1,86 @@
+# ycode — convenience wrapper around CMake and the scripts in tools/ and tests/.
+# `make help` lists the targets. Everything real lives in CMakeLists.txt and the scripts.
+
+JOBS        ?= 8
+BUILD       ?= build
+RELEASE_DIR := build-release
+CMAKE       ?= cmake
+ASAN        ?= ON
+FUZZ_SECS   ?= 60
+# make dev DATA=/tmp/ycode-dev   runs with a separate data dir (default: the real one)
+DATA        ?=
+ARGS        ?=
+
+APP := $(RELEASE_DIR)/ycode.app
+
+.DEFAULT_GOAL := build
+.PHONY: help configure build dev run unit test pixel fuzz fuzz-replay cross \
+        release package open-release dist clean clean-release distclean
+
+help: ## List the targets
+	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
+	@echo ""
+	@echo "  Variables: JOBS=$(JOBS) BUILD=$(BUILD) ASAN=$(ASAN) FUZZ_SECS=$(FUZZ_SECS) DATA=<dir> ARGS=<args>"
+
+# ---- development (Debug, ASan/UBSan) ----
+
+$(BUILD)/CMakeCache.txt:
+	$(CMAKE) -S . -B $(BUILD) -DCMAKE_BUILD_TYPE=Debug -DYCODE_ASAN=$(ASAN)
+
+configure: ## Configure the Debug build (re-run cmake)
+	$(CMAKE) -S . -B $(BUILD) -DCMAKE_BUILD_TYPE=Debug -DYCODE_ASAN=$(ASAN)
+
+build: $(BUILD)/CMakeCache.txt ## Build Debug + ASan (ycode, ycode_unit, pixdiff)
+	$(CMAKE) --build $(BUILD) -j$(JOBS)
+
+dev: build ## Build Debug and run it (DATA=<dir> for a separate data dir)
+	$(if $(DATA),YCODE_DATA_DIR="$(DATA)") ./$(BUILD)/ycode $(ARGS)
+
+run: dev ## Alias for dev
+
+# ---- tests ----
+
+unit: build ## Run the unit tests only
+	./$(BUILD)/ycode_unit
+
+test: build ## Unit tests + every self-test scenario against the mock agent (tests/run.sh)
+	tests/run.sh $(CURDIR)/$(BUILD)/ycode
+
+pixel: build ## Pixel comparison with the Winc references (tests/pixel/run.sh)
+	YCODE_BIN=$(CURDIR)/$(BUILD)/ycode PIXDIFF=$(CURDIR)/$(BUILD)/pixdiff tests/pixel/run.sh
+
+fuzz: ## Fuzz every target for FUZZ_SECS seconds (needs Homebrew LLVM)
+	tools/fuzz.sh $(FUZZ_SECS)
+
+fuzz-replay: ## Replay the fuzz seed corpus only
+	tools/fuzz.sh replay
+
+cross: ## Compile-check Windows and Linux sources with Zig
+	tools/check-cross.sh
+
+# ---- release ----
+
+release: ## Build the Release ycode.app and sign it (tools/package-macos.sh)
+	tools/package-macos.sh
+
+package: release ## Alias for release
+
+open-release: release ## Build the release app and open it
+	open $(APP)
+
+dist: release ## Release app zipped as build-release/ycode-<version>.zip
+	@v=$$(sed -n 's/^project(ycode VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt); \
+	rm -f $(RELEASE_DIR)/ycode-$$v.zip; \
+	ditto -c -k --keepParent $(APP) $(RELEASE_DIR)/ycode-$$v.zip; \
+	echo "$(RELEASE_DIR)/ycode-$$v.zip"
+
+# ---- cleanup ----
+
+clean: ## Clean the Debug build's outputs (keeps the CMake cache)
+	-$(CMAKE) --build $(BUILD) --target clean
+
+clean-release: ## Remove build-release
+	rm -rf $(RELEASE_DIR)
+
+distclean: ## Remove every build directory (build, build-release, build-fuzz)
+	rm -rf $(BUILD) $(RELEASE_DIR) build-fuzz

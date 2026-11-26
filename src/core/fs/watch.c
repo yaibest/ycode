@@ -1,0 +1,160 @@
+/* Folder watches (watch.h). A few roots, a few folders each: lists, scanned. */
+#include "core/fs/watch.h"
+#include "core/core_internal.h"
+#include "core/res.h"
+#include <stdlib.h>
+#include <string.h>
+
+#if defined(__APPLE__) || defined(_WIN32)
+#define RECURSIVE 1
+#else
+#define RECURSIVE 0
+#endif
+
+bool yc_watch_recursive(void) { return RECURSIVE; }
+
+typedef struct handle {
+    uv_fs_event_t ev;          /* first: the callback gets it */
+    struct root *owner;
+    char *dir;                 /* the folder it watches, relative ("" the root) */
+    int refs;
+    struct handle *next;
+} handle;
+
+typedef struct root {
+    int64_t id;
+    handle *handles;           /* recursive: one, for ""; else one per folder asked for */
+    int refs;                  /* recursive: every ref of every folder */
+    char *pending[WATCH_PATHS_MAX];
+    int npending;
+    bool everything;           /* more than WATCH_PATHS_MAX, or a change without its path */
+    uv_timer_t timer;
+    struct root *next;
+} root;
+
+static root *roots;
+
+static root *root_of(int64_t id, bool make) {
+    for (root *r = roots; r; r = r->next) if (r->id == id) return r;
+    if (!make) return NULL;
+    root *r = calloc(1, sizeof *r);
+    if (!r) abort();
+    r->id = id;
+    uv_timer_init(&CORE.loop, &r->timer);
+    r->timer.data = r;
+    r->next = roots;
+    roots = r;
+    return r;
+}
+
+/* the paths of the moment, to the resources on them */
+static void flush(uv_timer_t *t) {
+    root *r = t->data;
+    char *paths[WATCH_PATHS_MAX];
+    int n = r->npending;
+    bool all = r->everything;
+    memcpy(paths, r->pending, sizeof(char *) * (size_t)n);
+    r->npending = 0;
+    r->everything = false;
+    yc_res_paths_changed(r->id, (const char *const *)paths, n, all);
+    for (int i = 0; i < n; i++) free(paths[i]);
+}
+
+/* what in .git counts: the branch, the staging area, the refs */
+static bool git_path_counts(const char *rel) {
+    const char *g = rel + 5;   /* after ".git/" */
+    return !strcmp(g, "HEAD") || !strcmp(g, "index") || !strcmp(g, "packed-refs") || !strncmp(g, "refs/", 5);
+}
+
+static void note(root *r, const char *rel) {
+    size_t n = rel ? strlen(rel) : 0;
+    if (rel && (!strcmp(rel, ".git") || !strncmp(rel, ".git/", 5)) && (n <= 5 || !git_path_counts(rel))) return;
+    if (rel && n > 11 && !strcmp(rel + n - 11, ".ycode-save")) return;   /* our own save, renamed over the file right after */
+    if (!r->npending && !r->everything) uv_timer_start(&r->timer, flush, WATCH_DELAY_MS, 0);
+    if (r->everything) return;
+    if (!rel) { r->everything = true; return; }
+    for (int i = 0; i < r->npending; i++) if (!strcmp(r->pending[i], rel)) return;
+    if (r->npending == WATCH_PATHS_MAX) { r->everything = true; return; }
+    r->pending[r->npending++] = yc_strdup(rel);
+}
+
+static void on_event(uv_fs_event_t *ev, const char *filename, int events, int status) {
+    (void)events;
+    handle *h = (handle *)ev;
+    if (status < 0) { note(h->owner, NULL); return; }
+    if (!filename) { note(h->owner, NULL); return; }
+    char *rel = *h->dir ? yc_printf("%s/%s", h->dir, filename) : yc_strdup(filename);
+    for (char *p = rel; *p; p++) if (*p == '\\') *p = '/';   /* Windows */
+    note(h->owner, rel);
+    free(rel);
+}
+
+static void handle_closed(uv_handle_t *uh) {
+    handle *h = (handle *)uh;
+    free(h->dir);
+    free(h);
+}
+
+static handle *open_handle(root *r, const char *dir) {
+    const char *base = yc_root_path(r->id);
+    if (!base) return NULL;
+    handle *h = calloc(1, sizeof *h);
+    if (!h) abort();
+    h->owner = r;
+    h->dir = yc_strdup(dir);
+    char *path = *dir ? yc_printf("%s/%s", base, dir) : yc_strdup(base);
+    uv_fs_event_init(&CORE.loop, &h->ev);
+    int rc = uv_fs_event_start(&h->ev, on_event, path, RECURSIVE ? UV_FS_EVENT_RECURSIVE : 0);
+    free(path);
+    if (rc != 0) {   /* a folder that is not there (yet), a file system without events: the resources still work, unwatched */
+        uv_close((uv_handle_t *)&h->ev, handle_closed);
+        return NULL;
+    }
+    h->next = r->handles;
+    r->handles = h;
+    return h;
+}
+
+void yc_watch_ref(int64_t id, const char *dir) {
+    if (!dir) dir = "";
+    root *r = root_of(id, true);
+    r->refs++;
+    const char *want = RECURSIVE ? "" : dir;
+    for (handle *h = r->handles; h; h = h->next) if (!strcmp(h->dir, want)) { h->refs++; return; }
+    handle *h = open_handle(r, want);
+    if (h) h->refs = 1;
+}
+
+void yc_watch_unref(int64_t id, const char *dir) {
+    if (!dir) dir = "";
+    root *r = root_of(id, false);
+    if (!r) return;
+    if (r->refs > 0) r->refs--;
+    const char *want = RECURSIVE ? "" : dir;
+    for (handle **pp = &r->handles; *pp; pp = &(*pp)->next)
+        if (!strcmp((*pp)->dir, want)) {
+            handle *h = *pp;
+            if (--h->refs > 0) return;
+            *pp = h->next;
+            uv_fs_event_stop(&h->ev);
+            uv_close((uv_handle_t *)&h->ev, handle_closed);
+            return;
+        }
+}
+
+static void root_closed(uv_handle_t *t) { free(t->data); }   /* the root, once its timer is closed */
+
+void yc_watch_shutdown(void) {
+    for (root *r = roots, *n; r; r = n) {
+        n = r->next;
+        for (handle *h = r->handles, *hn; h; h = hn) {
+            hn = h->next;
+            uv_fs_event_stop(&h->ev);
+            uv_close((uv_handle_t *)&h->ev, handle_closed);
+        }
+        for (int i = 0; i < r->npending; i++) free(r->pending[i]);
+        uv_timer_stop(&r->timer);
+        uv_close((uv_handle_t *)&r->timer, root_closed);
+    }
+    roots = NULL;
+}

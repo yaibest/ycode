@@ -1,0 +1,663 @@
+/* Driver: Claude Code over its stream-json control protocol.
+ *
+ * One `claude` process per thread, kept open across turns. The flags are the
+ * ones the official Agent SDKs pass (see research_notes, "Claude Code CLI
+ * stream-json control protocol"). The protocol has no public spec, so this
+ * reads it leniently: unknown types and fields are ignored.
+ *
+ * stdout lines:
+ *   system/init                session id, tools, model, permission mode
+ *   stream_event               partial text and thinking (--include-partial-messages)
+ *   assistant                  whole messages: tool_use blocks are taken from here
+ *   user                       tool_result blocks
+ *   result                     the turn ended
+ *   control_request            can_use_tool (a permission prompt), and others we refuse
+ *   control_response           answers to our initialize / interrupt / set_* requests
+ *   control_cancel_request     a permission prompt is no longer wanted
+ * stdin lines: user messages, control_request, control_response. */
+#include "core/agent/acp.h"
+#include "core/core_internal.h"
+#include "os/env.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+typedef struct {
+    yc_rpc *rpc;
+    int next_req;
+    char *model, *mode;           /* current choices, for the config options */
+    char *effort;                 /* the thinking level in effect (get_settings' applied.effort), NULL not known yet */
+    char *models_json;            /* [{value, name, description}] from initialize */
+    char *last_assistant_uuid;    /* the turn's resume point */
+    char *resume_at;              /* after a rollback: resume the session at this message */
+    bool fork;                    /* ... in a new session */
+    bool in_turn;
+    int context;                  /* tokens in the latest prompt the model saw */
+} cl_sess;
+
+static cl_sess *sess(yc_thread *t) { return t->drv; }
+
+/* ---- writing ---- */
+
+static void send_control(cl_sess *s, const char *subtype, const char *key, const char *value) {
+    yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *root = yyjson_mut_obj(d);
+    char id[32];
+    snprintf(id, sizeof id, "yc_%d", ++s->next_req);
+    yyjson_mut_obj_add_str(d, root, "type", "control_request");
+    yyjson_mut_obj_add_strcpy(d, root, "request_id", id);
+    yyjson_mut_val *req = yyjson_mut_obj(d);
+    yyjson_mut_obj_add_str(d, req, "subtype", subtype);
+    if (key) yyjson_mut_obj_add_strcpy(d, req, key, value);
+    yyjson_mut_obj_add_val(d, root, "request", req);
+    yyjson_mut_doc_set_root(d, root);
+    yc_rpc_send(s->rpc, d);
+}
+
+static void send_control_response(cl_sess *s, const char *request_id, yyjson_mut_doc *d, yyjson_mut_val *response, const char *error) {
+    yyjson_mut_val *root = yyjson_mut_obj(d);
+    yyjson_mut_obj_add_str(d, root, "type", "control_response");
+    yyjson_mut_val *r = yyjson_mut_obj(d);
+    yyjson_mut_obj_add_str(d, r, "subtype", error ? "error" : "success");
+    yyjson_mut_obj_add_strcpy(d, r, "request_id", request_id);
+    if (error) yyjson_mut_obj_add_strcpy(d, r, "error", error);
+    else yyjson_mut_obj_add_val(d, r, "response", response ? response : yyjson_mut_obj(d));
+    yyjson_mut_obj_add_val(d, root, "response", r);
+    yyjson_mut_doc_set_root(d, root);
+    yc_rpc_send(s->rpc, d);
+}
+
+/* Images go as base64 blocks; other files as @path mentions, which Claude Code reads itself. */
+static void send_user(cl_sess *s, const char *text, const yc_files *files) {
+    yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *root = yyjson_mut_obj(d);
+    yyjson_mut_obj_add_str(d, root, "type", "user");
+    yyjson_mut_val *msg = yyjson_mut_obj(d);
+    yyjson_mut_obj_add_str(d, msg, "role", "user");
+    yc_buf body = { 0 };
+    yc_buf_puts(&body, text);
+    yyjson_mut_val *blocks = yyjson_mut_arr(d);
+    for (int i = 0; files && i < files->n; i++) {
+        char *b64 = yc_image_base64(files->paths[i]);
+        if (!b64) { yc_buf_puts(&body, "\n@"); yc_buf_puts(&body, files->paths[i]); continue; }
+        yyjson_mut_val *img = yyjson_mut_obj(d);
+        yyjson_mut_obj_add_str(d, img, "type", "image");
+        yyjson_mut_val *src = yyjson_mut_obj(d);
+        yyjson_mut_obj_add_str(d, src, "type", "base64");
+        yyjson_mut_obj_add_str(d, src, "media_type", yc_image_mime(files->paths[i]));
+        yyjson_mut_obj_add_strcpy(d, src, "data", b64);
+        yyjson_mut_obj_add_val(d, img, "source", src);
+        yyjson_mut_arr_append(blocks, img);
+        free(b64);
+    }
+    yyjson_mut_val *tb = yyjson_mut_obj(d);
+    yyjson_mut_obj_add_str(d, tb, "type", "text");
+    yyjson_mut_obj_add_strcpy(d, tb, "text", body.p);
+    yyjson_mut_arr_insert(blocks, tb, 0);
+    yc_buf_free(&body);
+    yyjson_mut_obj_add_val(d, msg, "content", blocks);
+    yyjson_mut_obj_add_val(d, root, "message", msg);
+    yyjson_mut_obj_add_null(d, root, "parent_tool_use_id");
+    yyjson_mut_obj_add_str(d, root, "session_id", "");
+    yyjson_mut_doc_set_root(d, root);
+    yc_rpc_send(s->rpc, d);
+}
+
+/* ---- config options, in the ACP shape the UI understands ---- */
+
+static void emit_config(yc_thread *t) {
+    cl_sess *s = sess(t);
+    yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *arr = yyjson_mut_arr(d);
+    /* modes Claude Code enforces itself */
+    static const char *modes[][2] = { { "default", YC_T("core-mode-ask") }, { "acceptEdits", YC_T("core-mode-accept-edits") }, { "plan", YC_T("core-mode-plan") },
+                                      { "bypassPermissions", YC_T("core-mode-full-access") } };
+    yyjson_mut_val *mo = yyjson_mut_obj(d);
+    yyjson_mut_obj_add_str(d, mo, "id", "mode");
+    yyjson_mut_obj_add_str(d, mo, "name", YC_T("core-mode"));
+    yyjson_mut_obj_add_str(d, mo, "category", "mode");
+    yyjson_mut_obj_add_str(d, mo, "type", "select");
+    yyjson_mut_obj_add_strcpy(d, mo, "currentValue", s->mode ? s->mode : "default");
+    yyjson_mut_val *mopts = yyjson_mut_arr(d);
+    for (size_t i = 0; i < sizeof modes / sizeof modes[0]; i++) {
+        yyjson_mut_val *o = yyjson_mut_obj(d);
+        yyjson_mut_obj_add_str(d, o, "value", modes[i][0]);
+        yyjson_mut_obj_add_str(d, o, "name", modes[i][1]);
+        yyjson_mut_arr_append(mopts, o);
+    }
+    yyjson_mut_obj_add_val(d, mo, "options", mopts);
+    yyjson_mut_arr_append(arr, mo);
+    /* models, when initialize listed them */
+    yyjson_doc *md = s->models_json ? yyjson_read(s->models_json, strlen(s->models_json), 0) : NULL;
+    yyjson_val *ml = yyjson_doc_get_root(md);
+    if (yyjson_arr_size(ml)) {
+        yyjson_mut_val *m = yyjson_mut_obj(d);
+        yyjson_mut_obj_add_str(d, m, "id", "model");
+        yyjson_mut_obj_add_str(d, m, "name", "Model");
+        yyjson_mut_obj_add_str(d, m, "category", "model");
+        yyjson_mut_obj_add_str(d, m, "type", "select");
+        /* init names the model resolved ("claude-haiku-5-5"), the list by alias ("haiku"): the entry it
+         * resolves to is the current one (an alias of its own before "default") */
+        const char *current = s->model ? s->model : "default";
+        size_t i, n;
+        yyjson_val *x;
+        bool exact = false;
+        yyjson_arr_foreach(ml, i, n, x) exact |= yc_jstr(x, "value") && !strcmp(yc_jstr(x, "value"), current);
+        if (!exact) {
+            const char *alias = NULL;
+            yyjson_arr_foreach(ml, i, n, x) {
+                const char *v = yc_jstr(x, "value"), *rm = yc_jstr(x, "resolvedModel");
+                if (v && rm && !strcmp(rm, current) && (!alias || !strcmp(alias, "default"))) alias = v;
+            }
+            if (alias) current = alias;
+        }
+        yyjson_mut_obj_add_strcpy(d, m, "currentValue", current);
+        yyjson_mut_val *opts = yyjson_mut_arr(d);
+        bool has_current = false;
+        yyjson_arr_foreach(ml, i, n, x) {
+            const char *v = yc_jstr(x, "value") ? yc_jstr(x, "value") : yc_jstr(x, "id");
+            const char *name = yc_jstr(x, "displayName") ? yc_jstr(x, "displayName") : yc_jstr(x, "name");
+            if (!v) continue;
+            yyjson_mut_val *o = yyjson_mut_obj(d);
+            yyjson_mut_obj_add_strcpy(d, o, "value", v);
+            yyjson_mut_obj_add_strcpy(d, o, "name", name ? name : v);
+            yyjson_mut_arr_append(opts, o);
+            has_current |= !strcmp(current, v);
+        }
+        if (!has_current) {   /* the session's model may be outside the list */
+            yyjson_mut_val *o = yyjson_mut_obj(d);
+            yyjson_mut_obj_add_strcpy(d, o, "value", current);
+            yyjson_mut_obj_add_strcpy(d, o, "name", current);
+            yyjson_mut_arr_append(opts, o);
+        }
+        yyjson_mut_obj_add_val(d, m, "options", opts);
+        yyjson_mut_arr_append(arr, m);
+    }
+    /* the thinking level, when the current model has levels (initialize's supportedEffortLevels) and the
+     * one in effect is known: a model without them shows none (research/ycode-对话页优化设计.html 2, 11) */
+    yyjson_val *cur = NULL, *x;
+    size_t i, n;
+    yyjson_arr_foreach(ml, i, n, x) {
+        const char *v = yc_jstr(x, "value"), *rm = yc_jstr(x, "resolvedModel");
+        const char *want = s->model ? s->model : "default";
+        if ((v && !strcmp(v, want)) || (rm && !strcmp(rm, want))) { cur = x; break; }
+    }
+    yyjson_val *levels = yyjson_obj_get(cur, "supportedEffortLevels");
+    if (s->effort && yyjson_get_bool(yyjson_obj_get(cur, "supportsEffort")) && yyjson_arr_size(levels)) {
+        yyjson_mut_val *e = yyjson_mut_obj(d);
+        yyjson_mut_obj_add_str(d, e, "id", "thought_level");
+        yyjson_mut_obj_add_str(d, e, "name", YC_T("core-thought-level"));
+        yyjson_mut_obj_add_str(d, e, "category", "thought_level");
+        yyjson_mut_obj_add_str(d, e, "type", "select");
+        yyjson_mut_obj_add_strcpy(d, e, "currentValue", s->effort);
+        yyjson_mut_val *eo = yyjson_mut_arr(d);
+        yyjson_arr_foreach(levels, i, n, x) {
+            if (!yyjson_is_str(x)) continue;
+            const char *lv = yyjson_get_str(x), *nm = yc_effort_name(lv);
+            yyjson_mut_val *o = yyjson_mut_obj(d);
+            yyjson_mut_obj_add_strcpy(d, o, "value", lv);
+            yyjson_mut_obj_add_strcpy(d, o, "name", nm ? nm : lv);
+            yyjson_mut_arr_append(eo, o);
+        }
+        yyjson_mut_obj_add_val(d, e, "options", eo);
+        yyjson_mut_arr_append(arr, e);
+    }
+    yyjson_doc_free(md);
+    yyjson_mut_doc_set_root(d, arr);
+    char *json = yyjson_mut_write(d, 0, NULL);
+    yyjson_mut_doc_free(d);
+    yc_ev_config(t, json);
+    free(json);
+}
+
+/* a flag setting changed in the running session (apply_flag_settings: no model call) */
+static void send_flag(cl_sess *s, const char *key, const char *value) {
+    yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *root = yyjson_mut_obj(d);
+    char id[32];
+    snprintf(id, sizeof id, "yc_%d", ++s->next_req);
+    yyjson_mut_obj_add_str(d, root, "type", "control_request");
+    yyjson_mut_obj_add_strcpy(d, root, "request_id", id);
+    yyjson_mut_val *req = yyjson_mut_obj(d), *set = yyjson_mut_obj(d);
+    yyjson_mut_obj_add_str(d, req, "subtype", "apply_flag_settings");
+    yyjson_mut_obj_add_strcpy(d, set, key, value);
+    yyjson_mut_obj_add_val(d, req, "settings", set);
+    yyjson_mut_obj_add_val(d, root, "request", req);
+    yyjson_mut_doc_set_root(d, root);
+    yc_rpc_send(s->rpc, d);
+}
+
+/* ---- reading ---- */
+
+static const char *tool_kind(const char *name) {
+    if (!name) return "other";
+    if (!strcmp(name, "Read") || !strcmp(name, "NotebookRead")) return "read";
+    if (!strcmp(name, "Edit") || !strcmp(name, "Write") || !strcmp(name, "MultiEdit") || !strcmp(name, "NotebookEdit")) return "edit";
+    if (!strcmp(name, "Bash") || !strcmp(name, "BashOutput") || !strcmp(name, "KillShell")) return "execute";
+    if (!strcmp(name, "Grep")) return "search";
+    if (!strcmp(name, "Glob") || !strcmp(name, "LS")) return "list";   /* ycode's own beside ACP's kinds: a folder's files listed */
+    if (!strcmp(name, "WebFetch") || !strcmp(name, "WebSearch")) return "fetch";
+    return "other";
+}
+
+/* "Read: src/main.c", "Bash: make test"; paths inside the thread's folder are shown relative to it */
+static char *tool_title(yc_thread *t, const char *name, yyjson_val *input) {
+    const char *keys[] = { "command", "file_path", "path", "pattern", "url", "query", "description", NULL };
+    const char *cwd = yc_thread_cwd(t);
+    size_t cl = strlen(cwd);
+    for (int k = 0; keys[k]; k++) {
+        const char *v = yc_jstr(input, keys[k]);
+        if (!v || !*v) continue;
+        if (!strncmp(v, cwd, cl) && v[cl] == '/') v += cl + 1;
+        return yc_printf("%s: %s", name ? name : "Tool", v);
+    }
+    return yc_strdup(name ? name : "Tool");
+}
+
+static char *result_text(yyjson_val *content) {
+    if (yyjson_is_str(content)) return yc_strdup(yyjson_get_str(content));
+    yc_buf b = { 0 };
+    size_t i, n;
+    yyjson_val *c;
+    yyjson_arr_foreach(content, i, n, c) {
+        const char *x = yc_jstr(c, "text");
+        if (x) { if (b.len) yc_buf_puts(&b, "\n"); yc_buf_puts(&b, x); }
+    }
+    return b.p ? yc_buf_take(&b) : NULL;
+}
+
+static void on_stream_event(yc_thread *t, yyjson_val *msg) {
+    if (!yyjson_is_null(yyjson_obj_get(msg, "parent_tool_use_id")) && yyjson_obj_get(msg, "parent_tool_use_id")) return;   /* subagents */
+    yyjson_val *ev = yyjson_obj_get(msg, "event");
+    const char *type = yc_jstr(ev, "type");
+    if (!type || strcmp(type, "content_block_delta")) return;
+    yyjson_val *delta = yyjson_obj_get(ev, "delta");
+    const char *dt = yc_jstr(delta, "type");
+    if (dt && !strcmp(dt, "text_delta")) {
+        const char *x = yc_jstr(delta, "text");
+        if (x) yc_ev_text(t, false, NULL, x, strlen(x));
+    } else if (dt && !strcmp(dt, "thinking_delta")) {
+        const char *x = yc_jstr(delta, "thinking");
+        if (x) yc_ev_text(t, true, NULL, x, strlen(x));
+    }
+}
+
+static void on_assistant(yc_thread *t, yyjson_val *msg) {
+    cl_sess *s = sess(t);
+    yyjson_val *parent = yyjson_obj_get(msg, "parent_tool_use_id");
+    if (parent && !yyjson_is_null(parent)) return;
+    const char *uuid = yc_jstr(msg, "uuid");
+    if (uuid) yc_replace(&s->last_assistant_uuid, uuid);
+    yyjson_val *usage = yyjson_obj_get(yyjson_obj_get(msg, "message"), "usage");
+    if (usage) s->context = yc_jcount(yyjson_get_num(yyjson_obj_get(usage, "input_tokens")) + yyjson_get_num(yyjson_obj_get(usage, "cache_read_input_tokens")) +
+                                  yyjson_get_num(yyjson_obj_get(usage, "cache_creation_input_tokens")));
+    yyjson_val *content = yyjson_obj_get(yyjson_obj_get(msg, "message"), "content");
+    size_t i, n;
+    yyjson_val *b;
+    yyjson_arr_foreach(content, i, n, b) {
+        const char *bt = yc_jstr(b, "type");
+        if (!bt || strcmp(bt, "tool_use")) continue;
+        const char *name = yc_jstr(b, "name");
+        yyjson_val *input = yyjson_obj_get(b, "input");
+        char *title = tool_title(t, name, input);
+        char *in = yc_jwrite(input);
+        yc_ev_tool(t, yc_jstr(b, "id"), title, tool_kind(name), TS_RUNNING, in, NULL);
+        free(title);
+        free(in);
+    }
+}
+
+static void on_user(yc_thread *t, yyjson_val *msg) {
+    yyjson_val *parent = yyjson_obj_get(msg, "parent_tool_use_id");
+    if (parent && !yyjson_is_null(parent)) return;
+    yyjson_val *content = yyjson_obj_get(yyjson_obj_get(msg, "message"), "content");
+    size_t i, n;
+    yyjson_val *b;
+    yyjson_arr_foreach(content, i, n, b) {
+        const char *bt = yc_jstr(b, "type");
+        if (!bt || strcmp(bt, "tool_result")) continue;
+        char *out = result_text(yyjson_obj_get(b, "content"));
+        bool err = yyjson_get_bool(yyjson_obj_get(b, "is_error"));
+        yc_ev_tool(t, yc_jstr(b, "tool_use_id"), NULL, NULL, err ? TS_FAILED : TS_DONE, NULL, out ? out : "");
+        free(out);
+    }
+}
+
+static void on_result(yc_thread *t, yyjson_val *msg) {
+    cl_sess *s = sess(t);
+    s->in_turn = false;
+    const char *sid = yc_jstr(msg, "session_id");
+    if (sid) yc_ev_session(t, sid);
+    if (s->last_assistant_uuid) yc_ev_resume_point(t, s->last_assistant_uuid);
+    int used = s->context;
+    double cost = yyjson_get_num(yyjson_obj_get(msg, "total_cost_usd"));
+    char *ctext = cost > 0 ? yc_printf("%.2f USD this session", cost) : NULL;
+    if (used > 0) yc_ev_usage(t, used, 200000, ctext);
+    free(ctext);
+    const char *subtype = yc_jstr(msg, "subtype");
+    bool is_error = yyjson_get_bool(yyjson_obj_get(msg, "is_error"));
+    if (subtype && !strcmp(subtype, "error_during_execution") && t->status == TH_RUNNING && !is_error) {
+        yc_ev_turn_ended(t, "cancelled", NULL);
+    } else if (is_error || (subtype && strncmp(subtype, "error", 5) == 0)) {
+        yc_buf e = { 0 };
+        const char *r = yc_jstr(msg, "result");
+        if (r) yc_buf_puts(&e, r);
+        size_t i, n;
+        yyjson_val *x;
+        yyjson_arr_foreach(yyjson_obj_get(msg, "errors"), i, n, x)
+            if (yyjson_is_str(x)) { if (e.len) yc_buf_puts(&e, "\n"); yc_buf_puts(&e, yyjson_get_str(x)); }
+        if (subtype && !strcmp(subtype, "error_during_execution") && !e.len) yc_ev_turn_ended(t, "cancelled", NULL);
+        else { char *et = yc_buf_take(&e); yc_ev_turn_ended(t, NULL, *et ? et : subtype); free(et); }
+    } else {
+        yc_ev_turn_ended(t, "end_turn", NULL);
+    }
+}
+
+/* A permission prompt. The token keeps what the answer needs: the request id,
+ * the tool input (echoed back as updatedInput) and the suggested rules. */
+static void on_can_use_tool(yc_thread *t, const char *request_id, yyjson_val *req) {
+    const char *tool = yc_jstr(req, "tool_name");
+    yyjson_val *input = yyjson_obj_get(req, "input");
+    yyjson_mut_doc *tok = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *tr = yyjson_mut_obj(tok);
+    yyjson_mut_obj_add_strcpy(tok, tr, "request_id", request_id);
+    yyjson_mut_obj_add_val(tok, tr, "input", yyjson_val_mut_copy(tok, input));
+    yyjson_val *sugg = yyjson_obj_get(req, "permission_suggestions");
+    if (sugg) yyjson_mut_obj_add_val(tok, tr, "suggestions", yyjson_val_mut_copy(tok, sugg));
+    const char *tuid = yc_jstr(req, "tool_use_id");
+    if (tuid) yyjson_mut_obj_add_strcpy(tok, tr, "tool_use_id", tuid);
+    yyjson_mut_doc_set_root(tok, tr);
+    char *token = yyjson_mut_write(tok, 0, NULL);
+    yyjson_mut_doc_free(tok);
+
+    yyjson_mut_doc *od = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *opts = yyjson_mut_arr(od);
+    char *title = NULL;
+    if (tool && !strcmp(tool, "AskUserQuestion")) {
+        /* a question to the user: its choices become the options (first question only) */
+        yyjson_val *q = yyjson_arr_get_first(yyjson_obj_get(input, "questions"));
+        title = yc_strdup(yc_jstr(q, "question") ? yc_jstr(q, "question") : YC_T("core-question"));
+        size_t i, n;
+        yyjson_val *o;
+        yyjson_arr_foreach(yyjson_obj_get(q, "options"), i, n, o) {
+            const char *label = yc_jstr(o, "label");
+            if (!label) continue;
+            yyjson_mut_val *x = yyjson_mut_obj(od);
+            char *oid = yc_printf("answer:%s", label);
+            yyjson_mut_obj_add_strcpy(od, x, "optionId", oid);
+            yyjson_mut_obj_add_strcpy(od, x, "name", label);
+            yyjson_mut_obj_add_str(od, x, "kind", "allow_once");
+            yyjson_mut_arr_append(opts, x);
+            free(oid);
+        }
+    } else {
+        title = tool_title(t, tool, input);
+        static const char *base[][3] = { { "allow", YC_T("core-allow-once"), "allow_once" }, { "always", YC_T("core-always-allow"), "allow_always" },
+                                              { "deny", YC_T("core-reject"), "reject_once" } };
+        for (int i = 0; i < 3; i++) {
+            if (i == 1 && !yyjson_arr_size(sugg)) continue;   /* "always" needs a rule the agent suggested */
+            yyjson_mut_val *x = yyjson_mut_obj(od);
+            yyjson_mut_obj_add_str(od, x, "optionId", base[i][0]);
+            yyjson_mut_obj_add_str(od, x, "name", base[i][1]);
+            yyjson_mut_obj_add_str(od, x, "kind", base[i][2]);
+            yyjson_mut_arr_append(opts, x);
+        }
+    }
+    yyjson_mut_doc_set_root(od, opts);
+    char *options = yyjson_mut_write(od, 0, NULL);
+    yyjson_mut_doc_free(od);
+    char *detail = yc_jwrite(input);
+    const char *reason = yc_jstr(req, "decision_reason");
+    char *full = reason ? yc_printf("%s\n\n%s", reason, detail ? detail : "") : NULL;
+    yc_ev_permission(t, title, full ? full : detail, options, token);
+    free(full); free(detail); free(options); free(title); free(token);
+}
+
+static void on_control_request(yc_thread *t, yyjson_val *msg) {
+    cl_sess *s = sess(t);
+    const char *rid = yc_jstr(msg, "request_id");
+    yyjson_val *req = yyjson_obj_get(msg, "request");
+    const char *subtype = yc_jstr(req, "subtype");
+    if (!rid) return;
+    if (subtype && !strcmp(subtype, "can_use_tool")) { on_can_use_tool(t, rid, req); return; }
+    yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+    send_control_response(s, rid, d, NULL, "Unsupported control request subtype");
+}
+
+/* the CLI no longer needs an answer to one of its prompts */
+static void on_control_cancel(yc_thread *t, yyjson_val *msg) {
+    const char *rid = yc_jstr(msg, "request_id");
+    if (!rid) return;
+    char *needle = yc_printf("\"request_id\":\"%s\"", rid);
+    for (int i = 0; i < t->nitems; i++) {
+        yc_item *it = &t->items[i];
+        if (it->kind == IT_PERMISSION && !it->resolved && it->token && strstr(it->token, needle)) {
+            it->resolved = 2;
+            yc_replace(&it->output, "Withdrawn");
+            free(it->token);
+            it->token = NULL;
+            yc_item_emit(t, it);
+            yc_permission_settled(t);   /* no longer waiting for you */
+        }
+    }
+    free(needle);
+}
+
+static void on_control_response(yc_thread *t, yyjson_val *msg) {
+    cl_sess *s = sess(t);
+    yyjson_val *r = yyjson_obj_get(msg, "response");
+    const char *subtype = yc_jstr(r, "subtype");
+    yyjson_val *payload = yyjson_obj_get(r, "response");
+    if (subtype && !strcmp(subtype, "error")) {
+        const char *e = yc_jstr(r, "error");
+        if (e && !strstr(e, "nsupported")) yc_toast(e, 2);
+        return;
+    }
+    yyjson_val *models = yyjson_obj_get(payload, "models");   /* the initialize answer */
+    if (yyjson_is_arr(models)) {
+        free(s->models_json);
+        s->models_json = yyjson_val_write(models, 0, NULL);
+        emit_config(t);
+        send_control(s, "get_settings", NULL, NULL);   /* the thinking level in effect: not in init */
+    }
+    const char *effort = yc_jstr(yyjson_obj_get(payload, "applied"), "effort");   /* the get_settings answer */
+    if (effort && (!s->effort || strcmp(effort, s->effort))) { yc_replace(&s->effort, effort); emit_config(t); }
+}
+
+static void on_system(yc_thread *t, yyjson_val *msg) {
+    cl_sess *s = sess(t);
+    const char *sub = yc_jstr(msg, "subtype");
+    if (!sub) return;
+    if (!strcmp(sub, "init")) {
+        yc_ev_session(t, yc_jstr(msg, "session_id"));
+        if (yc_jstr(msg, "model")) yc_replace(&s->model, yc_jstr(msg, "model"));
+        if (yc_jstr(msg, "permissionMode")) yc_replace(&s->mode, yc_jstr(msg, "permissionMode"));
+        /* slash commands, in the ACP availableCommands shape */
+        yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+        yyjson_mut_val *arr = yyjson_mut_arr(d);
+        size_t i, n;
+        yyjson_val *c;
+        yyjson_arr_foreach(yyjson_obj_get(msg, "slash_commands"), i, n, c) {
+            if (!yyjson_is_str(c)) continue;
+            yyjson_mut_val *o = yyjson_mut_obj(d);
+            yyjson_mut_obj_add_strcpy(d, o, "name", yyjson_get_str(c));
+            yyjson_mut_arr_append(arr, o);
+        }
+        yyjson_mut_doc_set_root(d, arr);
+        char *cmds = yyjson_mut_write(d, 0, NULL);
+        yyjson_mut_doc_free(d);
+        yc_ev_commands(t, cmds);
+        free(cmds);
+        emit_config(t);
+    } else if (!strcmp(sub, "api_retry")) {
+        const char *cat = yc_jstr(msg, "error");
+        if (cat && !strcmp(cat, "rate_limit")) yc_toast(YC_T("core-rate-limited"), 0);
+    } else if (!strcmp(sub, "status")) {
+        const char *pm = yc_jstr(msg, "permissionMode");
+        if (pm && (!s->mode || strcmp(pm, s->mode))) { yc_replace(&s->mode, pm); emit_config(t); }
+    }
+}
+
+static void on_message(yc_rpc *r, yyjson_val *msg, void *u) {
+    yc_thread *t = u;
+    if (!t || !t->drv) return;
+    const char *type = yc_jstr(msg, "type");
+    if (!type) return;
+    if (!strcmp(type, "stream_event")) on_stream_event(t, msg);
+    else if (!strcmp(type, "assistant")) on_assistant(t, msg);
+    else if (!strcmp(type, "user")) on_user(t, msg);
+    else if (!strcmp(type, "result")) on_result(t, msg);
+    else if (!strcmp(type, "system")) on_system(t, msg);
+    else if (!strcmp(type, "control_request")) on_control_request(t, msg);
+    else if (!strcmp(type, "control_response")) on_control_response(t, msg);
+    else if (!strcmp(type, "control_cancel_request")) on_control_cancel(t, msg);
+}
+
+static void free_sess(cl_sess *s) {
+    free(s->model); free(s->mode); free(s->effort); free(s->models_json); free(s->last_assistant_uuid); free(s->resume_at);
+    free(s);
+}
+
+static void on_agent_exit(yc_rpc *r, int64_t status, const char *tail, void *u) {
+    yc_thread *t = u;
+    if (!t) return;
+    cl_sess *s = sess(t);
+    t->drv = NULL;
+    bool busy = s->in_turn || t->status == TH_RUNNING || t->status == TH_STARTING;
+    free_sess(s);
+    if (CORE.quitting || !busy) return;
+    char *e = yc_printf("Claude Code exited (status %lld).%s%s", (long long)status, tail && *tail ? "\n\n" : "", tail ? tail : "");
+    yc_ev_turn_ended(t, NULL, e);
+    free(e);
+}
+
+static const yc_rpc_handlers RPC = { on_message, on_agent_exit };
+
+static bool start(yc_thread *t, const char *resume_at, bool fork) {
+    const yc_agent *a = yc_agent_find(t->agent);
+    char *err = NULL;
+    char **base = a ? yc_agent_argv(a, &err) : NULL;
+    if (!base) { yc_ev_turn_ended(t, NULL, err ? err : YC_T("core-unknown-agent")); free(err); return false; }
+    char *argv[24];
+    int n = 0;
+    for (int i = 0; base[i] && n < 8; i++) argv[n++] = base[i];
+    argv[n++] = "--output-format=stream-json";
+    argv[n++] = "--input-format=stream-json";
+    argv[n++] = "--verbose";
+    argv[n++] = "--include-partial-messages";
+    argv[n++] = "--permission-prompt-tool=stdio";
+    argv[n++] = "--setting-sources=user,project,local";
+    char *resume = NULL, *at = NULL;
+    if (t->session) { resume = yc_printf("--resume=%s", t->session); argv[n++] = resume; }
+    if (t->session && resume_at) { at = yc_printf("--resume-session-at=%s", resume_at); argv[n++] = at; }
+    if (t->session && fork) argv[n++] = "--fork-session";
+    argv[n] = NULL;
+    char *extra[] = { "CLAUDE_CODE_ENTRYPOINT=ycode", "CLAUDE_CODE_SDK_READS_SESSION_STATE=1", NULL };
+    char **env = yc_env_with(extra);
+    cl_sess *s = calloc(1, sizeof *s);
+    t->drv = s;
+    s->rpc = yc_rpc_spawn(&CORE.loop, argv, yc_thread_cwd(t), env, &RPC, t, &err);
+    yc_env_free_list(env);
+    yc_argv_free(base);
+    free(resume);
+    free(at);
+    if (!s->rpc) {
+        t->drv = NULL;
+        free_sess(s);
+        yc_ev_turn_ended(t, NULL, err ? err : YC_T("core-claude-start-failed")
+);
+        free(err);
+        return false;
+    }
+    send_control(s, "initialize", NULL, NULL);
+    return true;
+}
+
+/* ---- the driver interface ---- */
+
+static void drv_prompt(yc_thread *t, const char *text, const yc_files *files) {
+    if (!t->drv) {
+        /* after a rollback: resume at that turn's last message, in a fork */
+        char *at = t->resume_at;
+        t->resume_at = NULL;
+        bool ok = start(t, at, at != NULL);
+        free(at);
+        if (!ok) return;
+    }
+    cl_sess *s = sess(t);
+    s->in_turn = true;
+    send_user(s, text, files);
+    yc_ev_turn_started(t);
+}
+
+static void drv_cancel(yc_thread *t) { if (t->drv) send_control(sess(t), "interrupt", NULL, NULL); }
+
+static void drv_answer(yc_thread *t, yc_item *it, const char *option) {
+    cl_sess *s = sess(t);
+    if (!s || !it->token) return;
+    yyjson_doc *td = yyjson_read(it->token, strlen(it->token), 0);
+    yyjson_val *tok = yyjson_doc_get_root(td);
+    const char *rid = yc_jstr(tok, "request_id");
+    if (!rid) { yyjson_doc_free(td); return; }
+    yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *res = yyjson_mut_obj(d);
+    bool allow = option && strcmp(option, "deny");
+    if (allow) {
+        yyjson_mut_obj_add_str(d, res, "behavior", "allow");
+        yyjson_mut_val *input = yyjson_val_mut_copy(d, yyjson_obj_get(tok, "input"));
+        if (!strncmp(option, "answer:", 7)) {
+            /* AskUserQuestion: the chosen label answers the first question */
+            yyjson_val *q = yyjson_arr_get_first(yyjson_obj_get(yyjson_obj_get(tok, "input"), "questions"));
+            yyjson_mut_val *answers = yyjson_mut_obj(d);
+            if (yc_jstr(q, "question")) yyjson_mut_obj_add_strcpy(d, answers, yc_jstr(q, "question"), option + 7);
+            yyjson_mut_obj_add_val(d, input, "answers", answers);
+        }
+        yyjson_mut_obj_add_val(d, res, "updatedInput", input ? input : yyjson_mut_obj(d));   /* required before CLI 2.1.207 */
+        if (!strcmp(option, "always")) yyjson_mut_obj_add_val(d, res, "updatedPermissions", yyjson_val_mut_copy(d, yyjson_obj_get(tok, "suggestions")));
+    } else {
+        yyjson_mut_obj_add_str(d, res, "behavior", "deny");
+        yyjson_mut_obj_add_str(d, res, "message", option ? "The user rejected this." : "The user cancelled.");
+        if (!option) yyjson_mut_obj_add_bool(d, res, "interrupt", true);
+    }
+    if (yc_jstr(tok, "tool_use_id")) yyjson_mut_obj_add_strcpy(d, res, "toolUseID", yc_jstr(tok, "tool_use_id"));
+    send_control_response(s, rid, d, res, NULL);
+    yyjson_doc_free(td);
+}
+
+static void drv_set_config(yc_thread *t, const char *cid, const char *value) {
+    cl_sess *s = sess(t);
+    if (!s) return;
+    if (!strcmp(cid, "mode")) { send_control(s, "set_permission_mode", "mode", value); yc_replace(&s->mode, value); }
+    else if (!strcmp(cid, "model")) { send_control(s, "set_model", "model", value); yc_replace(&s->model, value); }
+    else if (!strcmp(cid, "thought_level")) { send_flag(s, "effortLevel", value); yc_replace(&s->effort, value); }   /* in effect at once (checked 2.1.319) */
+    emit_config(t);
+}
+
+static void drv_shutdown(yc_thread *t) {
+    cl_sess *s = sess(t);
+    if (!s) return;
+    t->drv = NULL;
+    yc_rpc_set_user(s->rpc, NULL);
+    yc_rpc_kill(s->rpc);
+    free_sess(s);
+}
+
+static bool drv_can_rollback(yc_thread *t) { return true; }
+
+/* The conversation restarts from the end of turn `keep`: the next prompt
+ * resumes the session at that turn's last message, in a fork, so the
+ * original session file stays as it was. keep 0 starts a new session. */
+static bool drv_rollback(yc_thread *t, int keep) {
+    const char *at = keep > 0 ? yc_turn_resume_point(t, keep) : NULL;
+    if (keep > 0 && !at) return false;
+    char *point = yc_strdup(at);
+    if (t->drv) drv_shutdown(t);
+    if (keep == 0) { free(t->session); t->session = NULL; yc_save_thread(t); free(point); return true; }
+    free(t->resume_at);
+    t->resume_at = point;
+    return true;
+}
+
+const yc_driver YC_DRIVER_CLAUDE = {
+    "claude", drv_prompt, drv_cancel, drv_answer, drv_set_config, drv_shutdown, drv_can_rollback, drv_rollback,
+};

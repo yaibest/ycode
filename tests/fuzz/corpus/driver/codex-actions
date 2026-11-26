@@ -1,0 +1,15 @@
+{"id": 1, "result": {"userAgent": "codex"}}
+{"id": 2, "result": {"thread": {"id": "th1"}, "model": "gpt", "approvalPolicy": "never", "sandbox": {"type": "workspaceWrite"}}}
+{"id": 3, "result": {"turn": {"id": "turn1", "status": "inProgress"}}}
+{"method": "turn/started", "params": {"threadId": "th1", "turn": {"id": "turn1"}}}
+{"method": "item/started", "params": {"item": {"type": "commandExecution", "id": "c1", "command": "/bin/zsh -lc ls", "commandActions": [{"type": "listFiles", "command": "ls", "path": null}], "status": "inProgress", "processId": "7570", "source": "unifiedExecStartup"}}}
+{"method": "item/completed", "params": {"item": {"type": "commandExecution", "id": "c1", "command": "/bin/zsh -lc ls", "commandActions": [{"type": "listFiles", "command": "ls", "path": null}], "status": "completed", "aggregatedOutput": "note.txt\n", "exitCode": 0}}}
+{"method": "item/started", "params": {"item": {"type": "commandExecution", "id": "c2", "command": "/bin/zsh -lc 'cat note.txt'", "commandActions": [{"type": "read", "command": "cat note.txt", "name": "note.txt", "path": "/w/note.txt"}], "status": "inProgress"}}}
+{"method": "item/started", "params": {"item": {"type": "commandExecution", "id": "c3", "command": "/bin/zsh -lc 'grep -rn hello .'", "commandActions": [{"type": "search", "command": "grep -rn hello .", "query": "hello", "path": "."}], "status": "inProgress"}}}
+{"method": "item/started", "params": {"item": {"type": "commandExecution", "id": "c4", "command": "cat a | grep b", "commandActions": [{"type": "read", "command": "cat a", "name": "a", "path": "/w/a"}, {"type": "search", "command": "grep b", "query": null, "path": null}], "status": "inProgress"}}}
+{"method": "item/started", "params": {"item": {"type": "commandExecution", "id": "c5", "command": "sleep 30", "commandActions": [{"type": "unknown", "command": "sleep 30"}], "status": "inProgress", "processId": "96464"}}}
+{"method": "item/started", "params": {"item": {"type": "commandExecution", "id": "c6", "command": "cat a b", "commandActions": [{"type": "read", "command": "cat a", "name": "a"}, {"type": "read", "command": "cat b", "name": null}], "status": "inProgress"}}}
+{"method": "item/started", "params": {"item": {"type": "commandExecution", "id": "c7", "command": "x", "commandActions": [], "status": "inProgress"}}}
+{"method": "item/started", "params": {"item": {"type": "commandExecution", "id": "c8", "command": "x", "commandActions": "nope", "status": "inProgress"}}}
+--
+{"method": "turn/completed", "params": {"turn": {"id": "turn1", "status": "completed"}}}

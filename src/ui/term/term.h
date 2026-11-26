@@ -1,0 +1,30 @@
+/* The terminals: libghostty-vt emulators, a root's by slot (a project's folder or a worktree, shared
+ * by its threads; the terminal panel's tabs,
+ * termpanel.c), each drawn on a CUI canvas in the theme's colors. The shells run on the core
+ * thread (core/term/termhost.c, core/pty.c); bytes cross as EV_TERM_DATA / CMD_TERM_INPUT messages
+ * with the slot in i3. */
+#ifndef YC_TERM_H
+#define YC_TERM_H
+
+#include <cui/cui.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+void term_install(cui_ctx *ui);                           /* once, before the first frame */
+void term_feed(int64_t root, int slot, int gen, const char *data, size_t len);   /* gen: the event's seq */
+void term_exited(int64_t root, int slot, int gen, int status);
+void term_forget(int64_t root, int slot);                 /* -1: every one (the folder is gone) */
+void term_close(int64_t root, int slot);                /* a tab closed: its shell ends */
+void term_view(cui_ctx *ui, int64_t root, int slot, float height);   /* the terminal itself, `height` high */
+bool term_is_running(int64_t root, int slot);
+bool term_has_exited(int64_t root, int slot);
+int term_image_count(int64_t root, int slot);   /* Kitty images shown last frame (for the self test) */
+uint64_t term_fed(int64_t root, int slot);       /* output bytes the emulator took (for the self test) */
+void term_set_command(int64_t root, int slot, const char *command, const char *cwd, const char *env);   /* runs that, not the shell */
+void term_stop(int64_t root, int slot);                 /* ends its program; the output stays */
+void term_focus(int64_t root, int slot);
+bool term_has_focus(int64_t root, int slot);
+int term_exit_status(int64_t root, int slot);           /* the exit status once it ended, else -1 */              /* had the keyboard last frame */                /* focus the terminal on its next frame */
+
+#endif

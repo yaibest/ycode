@@ -1,0 +1,93 @@
+/* The UI's copies of resources (research/ycode-异步资源设计.html 5): a view says, each frame it is
+ * built, which keys it uses (ui_res_use); at the frame's end the registry subscribes to new ones,
+ * tells the core of a changed priority, and lets go of keys unused for UI_RES_GRACE seconds. A key
+ * let go of keeps its copy (a cache, within UI_RES_CACHE_BYTES), and a subscription again tells the
+ * core which version it holds, so an unchanged one comes back as RES_SAME, nothing sent.
+ *
+ * "Unused" counts frames that were built: an idle window builds none, and keeps what it shows.
+ * Not CUI: main.c gives the time and asks for a frame when the registry wants one. UI thread. */
+#ifndef YC_UI_RES_H
+#define YC_UI_RES_H
+
+#include "proto/msg.h"
+#include <stdbool.h>
+#include <stddef.h>
+
+#define UI_RES_GRACE 2.0                  /* seconds a key stays subscribed unused */
+#define UI_RES_CACHE_BYTES (32u << 20)    /* copies of keys let go of, at most */
+#define UI_RES_CACHE_SECONDS 300.0
+#define UI_RES_MAX 512                    /* keys known at once */
+
+enum { RS_IDLE = 0, RS_LOADING, RS_READY, RS_ERROR };
+
+typedef struct ui_res {
+    yc_rkey key;            /* path owned */
+    int state;              /* RS_* */
+    bool refreshing;        /* ready, and asked again: shown as it is meanwhile */
+    uint64_t ver;           /* of the data held; 0 none */
+    const char *blob;       /* the data as it came, NUL ended; NULL none. The copy is its own: a kind's decode may cut it
+                               in place (newlines into NULs) and point into it */
+    size_t n;
+    void *data;             /* the kind's decoded form (ui_res_kind), NULL none */
+    const char *error;      /* RS_ERROR's reason */
+    double loading_since;   /* for kit_skeleton: placeholders after 150 ms */
+    /* the registry's */
+    int prio, sent_prio;
+    bool subscribed;
+    bool fresh_next;        /* ui_res_refresh while not subscribed: the next subscription asks for it computed again */
+    bool taken;             /* its blob was handed over (ui_res_take): ver is still the version held, its data is not */
+    bool refetch_next;      /* ui_res_refetch while not subscribed */
+    unsigned long used_frame;
+    double unused_since, let_go_at;
+    struct ui_res *next;
+} ui_res;
+
+/* what a kind does with its data: decode once per version (into r->data, freed with free_data),
+ * and update the read model from it (the agent catalog, a thread's branch) */
+typedef struct {
+    void *(*decode)(const ui_res *r);
+    void (*free_data)(void *data);
+    void (*changed)(const ui_res *r);
+    void (*dropped)(const ui_res *r);   /* the copy is let go of for good (the cache, RES_GONE): what the model keeps of it goes */
+    /* a streamed kind (RK_SEARCH): RES_DELTA's data was added to the blob from byte `from` on (the blob
+     * may have moved): data takes it in. Without it, the whole is decoded again */
+    void (*append)(const ui_res *r, void *data, size_t from);
+} ui_res_kind;
+
+void ui_res_kind_set(int kind, const ui_res_kind *k);
+
+/* a key whose id is a root (or 0), no n, no path */
+static inline yc_rkey ui_rkey(int kind, int64_t id) { yc_rkey k = { kind, id, 0, NULL }; return k; }
+/* This frame uses key at prio (YC_PRIO_*): the copy, never NULL. Several uses in a frame: the best prio. */
+const ui_res *ui_res_use(yc_rkey key, int prio);
+const ui_res *ui_res_peek(yc_rkey key);   /* the copy without using it: NULL when none */
+void ui_res_refresh(yc_rkey key);         /* ask the core to compute it again (the files behind it changed); not
+                                             subscribed: when it is next */
+/* let go of it now, not UI_RES_GRACE after its last use: a search replaced by another stops at once.
+ * The copy stays cached; a use later subscribes again */
+void ui_res_let_go(yc_rkey key);
+/* Hands the copy's blob over (malloc'd, NUL ended, *n bytes): the editor takes a file's text, so it is
+ * not held twice. The copy keeps its version and its decoded data (which must not point into the blob).
+ * NULL when there is none (not in, or taken already). */
+char *ui_res_take(yc_rkey key, size_t *n);
+/* the data of the version held, sent again (after it was taken, and is needed again) */
+void ui_res_refetch(yc_rkey key);
+/* let go of it now and drop its copy: data used once (a backup looked at when a file opens). A use
+ * later starts afresh. Pointers to it are no good after */
+void ui_res_forget(yc_rkey key);
+void ui_res_frame_begin(void);
+/* After the frame is built: subscribes, re-prioritizes, lets go. Returns the seconds until it needs a
+ * frame built (a key's grace running out), or a negative number. */
+double ui_res_frame_end(double now);
+void ui_res_apply(const yc_msg *m);       /* EV_RES, EV_HELLO */
+void ui_res_note_ver(yc_rkey key, uint64_t ver);   /* a change applied outside the snapshot (RK_ITEMS' EV_ITEM ...): the version held now */
+void ui_res_hello(void);                  /* the first command to the core */
+uint64_t ui_res_epoch(void);              /* the core's, from EV_HELLO; 0 before */
+
+typedef struct { int keys, subscribed; size_t cached_bytes; unsigned long subs, unsubs, snaps, sames, deltas, resyncs, takes; } ui_res_stats;
+void ui_res_get_stats(ui_res_stats *out);
+/* where commands go: main.c gives yc_core_send, tests their own (the time comes with ui_res_frame_end) */
+void ui_res_hooks(void (*send)(yc_msg *m));
+void ui_res_test_reset(void);
+
+#endif

@@ -1,0 +1,37 @@
+/* A tiny test harness: CHECK counts failures, the suites live in test_*.c. */
+#ifndef YC_UNIT_H
+#define YC_UNIT_H
+#include <stdio.h>
+
+extern int unit_checks, unit_failures;
+#define CHECK(cond) do { unit_checks++; if (!(cond)) { unit_failures++; printf("  FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); } } while (0)
+
+void test_regex(void);
+void test_fonts(void);
+void test_theme(void);
+void test_icons(void);
+void test_syntax(void);
+void test_text(void);
+void test_docsync(void);
+void test_fuzzy(void);
+void test_search(void);
+void test_indent(void);
+void test_rx(void);
+void test_symbols(void);
+void test_definition(void);
+void test_scopes(void);
+void test_bookmarks(void);
+void test_runconfig(void);
+void test_search_replace(void);
+void test_search_paths(void);
+void test_search_spec(void);
+void test_proc(void);
+void test_proc_speed(void);
+void test_wire(void);
+void test_i18n(void);
+void test_linediff(void);
+void test_items(void);
+void test_res(void);
+void test_sched(void);   /* last: it shuts the lanes down */
+
+#endif

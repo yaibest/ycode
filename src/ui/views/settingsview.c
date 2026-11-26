@@ -1,0 +1,309 @@
+/* The settings window (⌘,, the sidebar's gear), after Winc's settings card
+ * (crates/winc-app/src/view/settings.rs, layout/settings.rs, theme.rs SETTINGS_*; Apache-2.0):
+ * a modal card over the whole window, the pages at the left under a search field, at the right
+ * "Settings › Page" and the close button over the page's sections. Larger than Winc's (800 x 560):
+ * ycode's pages hold more than an editor's (agents, and pages to come), 1040 x 720 at most.
+ *
+ * Most rows come from one table (ROWS): which page and section, the name and its description, the
+ * setting (settings.h) and its control. The search field lists the rows whose name or description
+ * has the query, grouped by page. A page that is more than rows (agents, shortcuts, about) builds
+ * itself after its table rows; new pages add an entry to PAGES and either. */
+#include "ui/ui_internal.h"
+#include <stdio.h>
+#include <string.h>
+#include <ctype.h>
+
+#ifndef YCODE_VERSION_TEXT   /* CMake sets it from the project's version */
+#define YCODE_VERSION_TEXT "dev"
+#endif
+
+#define CARD_W 1040.0f
+#define CARD_H 720.0f
+#define NAV_W 240.0f            /* SETTINGS_NAV_W */
+#define HEADER_H 52.0f          /* SETTINGS_HEADER */
+#define BODY_PAD 20.0f          /* SETTINGS_PAD */
+#define GROUP_GAP 16.0f         /* SETTINGS_GROUP_GAP */
+
+enum { CTL_SWITCH, CTL_STEPPER, CTL_SEGMENTED, CTL_SELECT };
+
+typedef struct {
+    int page, section;          /* SET_PAGE_*, the section's title (TR_*) */
+    int label, desc;            /* TR_*; desc -1 none */
+    int pref, control;          /* PREF_*, CTL_* */
+} row_def;
+
+static const row_def ROWS[] = {
+    { SET_PAGE_GENERAL, TR_settings_group_language, TR_settings_language, -1, PREF_LANGUAGE, CTL_SELECT },
+    { SET_PAGE_APPEARANCE, TR_settings_group_theme, TR_settings_theme, -1, PREF_THEME, CTL_SEGMENTED },
+    { SET_PAGE_APPEARANCE, TR_settings_group_layout, TR_settings_layout, TR_settings_layout_desc, PREF_LAYOUT, CTL_SEGMENTED },
+    { SET_PAGE_APPEARANCE, TR_settings_group_interface, TR_settings_animations, TR_settings_animations_desc, PREF_ANIMATIONS, CTL_SWITCH },
+    { SET_PAGE_EDITOR, TR_settings_group_font, TR_settings_editor_size, -1, PREF_CODE_SIZE, CTL_STEPPER },
+    { SET_PAGE_EDITOR, TR_settings_group_display, TR_settings_sticky_scroll, TR_settings_sticky_scroll_desc, PREF_STICKY, CTL_SWITCH },
+    { SET_PAGE_EDITOR, TR_settings_group_display, TR_settings_selection_spaces, TR_settings_selection_spaces_desc, PREF_SELECTION_SPACES, CTL_SWITCH },
+    { SET_PAGE_EDITOR, TR_settings_group_display, TR_settings_smooth_caret, -1, PREF_CARET, CTL_SELECT },
+    { SET_PAGE_FILES, TR_settings_group_opening, TR_settings_preview_tabs, TR_settings_preview_tabs_desc, PREF_PREVIEW_TABS, CTL_SWITCH },
+    { SET_PAGE_TERMINAL, TR_settings_group_font, TR_settings_terminal_size, -1, PREF_TERM_SIZE, CTL_STEPPER },
+    { SET_PAGE_TERMINAL, TR_settings_group_layout, TR_settings_term_place, TR_settings_term_place_desc, PREF_TERM_PLACE, CTL_SEGMENTED },
+    { SET_PAGE_GIT, TR_settings_group_diff, TR_settings_diff_inline, TR_settings_diff_inline_desc, PREF_DIFF_INLINE, CTL_SWITCH },
+};
+#define NROWS ((int)(sizeof ROWS / sizeof ROWS[0]))
+
+static const struct { int title; const char *icon; } PAGES[SET_PAGES] = {
+    [SET_PAGE_GENERAL] = { TR_settings_page_general, CUI_ICON_SLIDERS_HORIZONTAL },
+    [SET_PAGE_APPEARANCE] = { TR_settings_page_appearance, CUI_ICON_PALETTE },
+    [SET_PAGE_EDITOR] = { TR_settings_page_editor, CUI_ICON_CODE },
+    [SET_PAGE_FILES] = { TR_settings_page_files, CUI_ICON_FOLDER },
+    [SET_PAGE_AGENTS] = { TR_settings_page_agents, CUI_ICON_SPARKLES },
+    [SET_PAGE_TERMINAL] = { TR_settings_page_terminal, CUI_ICON_SQUARE_TERMINAL },
+    [SET_PAGE_GIT] = { TR_settings_page_git, CUI_ICON_GIT_BRANCH },
+    [SET_PAGE_KEYS] = { TR_settings_page_keys, CUI_ICON_KEYBOARD },
+    [SET_PAGE_ABOUT] = { TR_settings_page_about, CUI_ICON_INFO },
+};
+
+static struct {
+    bool open;
+    int page;
+    char query[128];
+    bool focus_search;          /* the search field takes the keyboard next frame */
+    int rows_built;             /* self test */
+} V;
+
+void ui_settings_open(int page) {
+    if (page >= 0 && page < SET_PAGES) V.page = page;
+    if (!V.open) { V.query[0] = 0; V.focus_search = true; }
+    V.open = true;
+}
+
+bool ui_settings_shown(void) { return V.open; }
+int ui_settings_test_rows(void) { return V.rows_built; }
+void ui_settings_test_search(const char *q) { snprintf(V.query, sizeof V.query, "%s", q ? q : ""); }
+void ui_settings_test_close(void) { V.open = false; }
+
+/* ---- the choices' labels, in the current language ---- */
+
+static int choice_labels(int pref, const char **out) {
+    switch (pref) {
+    case PREF_LANGUAGE:
+        out[0] = TR(settings_language_auto);
+        out[1] = yc_tr_native_name(YC_TR_EN_US);
+        out[2] = yc_tr_native_name(YC_TR_ZH_CN);
+        return 3;
+    case PREF_THEME:   /* shown as Winc's: System, Light, Dark (see theme_slot) */
+        out[0] = TR(settings_theme_system);
+        out[1] = TR(settings_theme_light);
+        out[2] = TR(settings_theme_dark);
+        return 3;
+    case PREF_TERM_PLACE:
+        out[0] = TR(settings_term_place_panel);
+        out[1] = TR(settings_term_place_bottom);
+        return 2;
+    case PREF_LAYOUT:
+        out[0] = TR(settings_layout_ide);
+        out[1] = TR(settings_layout_thread);
+        return 2;
+    case PREF_CARET:
+        out[0] = TR(settings_smooth_caret_off);
+        out[1] = TR(settings_smooth_caret_snappy);
+        out[2] = TR(settings_smooth_caret_gliding);
+        return 3;
+    }
+    return 0;
+}
+
+/* the theme's segments run System, Light, Dark; its values light, dark, system */
+static int theme_slot(int v) { return v == 2 ? 0 : v + 1; }
+static int theme_value(int slot) { return slot == 0 ? 2 : slot - 1; }
+
+/* ---- a row ---- */
+
+static void build_row(cui_ctx *ui, int i) {
+    const row_def *r = &ROWS[i];
+    const ui_pref_def *d = ui_pref_info(r->pref);
+    char id[32];
+    snprintf(id, sizeof id, "set-%s", d->key);
+    int v = ui_pref(r->pref);
+    kit_setting_begin_ex(ui, id, yc_tr(r->label), &(kit_setting_opts){ .description = r->desc >= 0 ? yc_tr(r->desc) : NULL, .reset = ui_pref_changed(r->pref) });
+    switch (r->control) {
+    case CTL_SWITCH:
+        if (kit_switch(ui, "switch", v != 0)) ui_pref_set(r->pref, !v);
+        break;
+    case CTL_STEPPER:
+        if (kit_stepper(ui, "stepper", &v, d->min, d->max, 1)) ui_pref_set(r->pref, v);
+        break;
+    case CTL_SEGMENTED: {
+        const char *labels[8];
+        int n = choice_labels(r->pref, labels), slot = r->pref == PREF_THEME ? theme_slot(v) : v;
+        if (kit_segmented(ui, "segments", labels, n, &slot)) ui_pref_set(r->pref, r->pref == PREF_THEME ? theme_value(slot) : slot);
+        break;
+    }
+    case CTL_SELECT: {
+        const char *labels[8];
+        int n = choice_labels(r->pref, labels);
+        if (kit_select(ui, "select", labels, n, &v, 160)) ui_pref_set(r->pref, v);
+        break;
+    }
+    }
+    if (kit_setting_end(ui)) ui_pref_reset(r->pref);
+    V.rows_built++;
+}
+
+/* the table's rows of `page`, a section for each run of one section title */
+static void table_rows(cui_ctx *ui, int page) {
+    int section = -1;
+    bool open = false;
+    for (int i = 0; i < NROWS; i++) {
+        if (ROWS[i].page != page) continue;
+        if (ROWS[i].section != section) {
+            if (open) { kit_section_end(ui); cui_gap(ui, GROUP_GAP); }
+            section = ROWS[i].section;
+            kit_section_begin(ui, yc_tr(section));
+            open = true;
+        }
+        build_row(ui, i);
+    }
+    if (open) { kit_section_end(ui); cui_gap(ui, GROUP_GAP); }
+}
+
+/* ---- the pages that are more than rows ---- */
+
+static void agents_page(cui_ctx *ui) {
+    kit_section(ui, TR(settings_group_agents)) {
+        if (!M.nagents)
+            kit_setting_begin_ex(ui, "agents-none", TR(settings_agents_none), &(kit_setting_opts){ 0 }), kit_setting_end(ui);
+        for (int i = 0; i < M.nagents; i++) {
+            const ui_agent *a = &M.agents[i];
+            cui_push_id_int(ui, i);
+            kit_setting_begin_ex(ui, "agent", a->name, &(kit_setting_opts){ .description = a->detail });
+            kit_text(ui, a->available ? TR(settings_agent_available) : TR(settings_agent_missing), .small = true,
+                     .tone = a->available ? KIT_TONE_ADDED : KIT_TONE_DIM, .nowrap = true);
+            kit_setting_end(ui);
+            cui_pop_id(ui);
+        }
+    }
+    cui_gap(ui, 8);
+    cui_row(ui, .width = CUI_FILL) {
+        if (kit_button(ui, "agents-scan", TR(settings_agents_scan), KIT_BUTTON_NEUTRAL, true)) ui_cmd(CMD_REFRESH_AGENTS, 0, 0, NULL, NULL, 0, 0);
+    }
+}
+
+static bool has_query(const char *text, const char *q);
+
+static void keys_page(cui_ctx *ui, const char *q) {
+    bool any = false;
+    for (int k = UI_K_NONE + 1; k < UI_K_COUNT; k++) {
+        const char *name = ui_key_name(k), *keys = ui_keys(k);
+        if (!name || !keys || (q && !has_query(name, q) && !has_query(keys, q))) continue;
+        if (!any) { kit_section_begin(ui, q ? TR(settings_page_keys) : TR(settings_group_keys)); any = true; }
+        cui_push_id_int(ui, k);
+        kit_setting_begin_ex(ui, "key", name, &(kit_setting_opts){ 0 });
+        kit_keycap(ui, keys);
+        kit_setting_end(ui);
+        cui_pop_id(ui);
+        V.rows_built++;
+    }
+    if (any) { kit_section_end(ui); cui_gap(ui, GROUP_GAP); }
+}
+
+static void about_page(cui_ctx *ui) {
+    cui_column(ui, .width = CUI_FILL, .align = CUI_ALIGN_CENTER, .gap = 6, .pad_top = 24, .pad_bottom = 24) {
+        kit_title(ui, "ycode");
+        kit_text(ui, TR(settings_about_tagline), .tone = KIT_TONE_MUTED);
+        if (kit_link(ui, "about-version", TRS(settings_version, TS("version", YCODE_VERSION_TEXT)))) {
+            cui_set_clipboard_text(ui, YCODE_VERSION_TEXT);
+            kit_toast(ui, TR(settings_version_copied), 0);
+        }
+    }
+    static const char *const parts[][2] = {
+        { "CUI", "MIT" }, { "libuv", "MIT" }, { "yyjson", "MIT" }, { "SQLite", "Public Domain" },
+        { "libghostty-vt", "MIT" }, { "Wuffs", "Apache-2.0" }, { "Winc", "Apache-2.0" },
+    };
+    kit_section(ui, TR(settings_group_built_with)) {
+        for (int i = 0; i < (int)(sizeof parts / sizeof parts[0]); i++) {
+            cui_push_id_int(ui, i);
+            kit_setting_begin_ex(ui, "part", parts[i][0], &(kit_setting_opts){ 0 });
+            kit_text(ui, parts[i][1], .small = true, .tone = KIT_TONE_MUTED, .nowrap = true);
+            kit_setting_end(ui);
+            cui_pop_id(ui);
+        }
+    }
+}
+
+/* ---- search ---- */
+
+/* the query in the text, ignoring ASCII case */
+static bool has_query(const char *text, const char *q) {
+    size_t nq = strlen(q);
+    for (const char *t = text; *t; t++) {
+        size_t i = 0;
+        while (i < nq && t[i] && tolower((unsigned char)t[i]) == tolower((unsigned char)q[i])) i++;
+        if (i == nq) return true;
+    }
+    return false;
+}
+
+static bool row_matches(int i, const char *q) {
+    const row_def *r = &ROWS[i];
+    return has_query(yc_tr(r->label), q) || (r->desc >= 0 && has_query(yc_tr(r->desc), q)) || has_query(yc_tr(r->section), q) ||
+           has_query(yc_tr(PAGES[r->page].title), q);
+}
+
+static void search_results(cui_ctx *ui, const char *q) {
+    bool any = false;
+    for (int page = 0; page < SET_PAGES; page++) {
+        bool open = false;
+        for (int i = 0; i < NROWS; i++) {
+            if (ROWS[i].page != page || !row_matches(i, q)) continue;
+            if (!open) { kit_section_begin(ui, yc_tr(PAGES[page].title)); open = true; }
+            build_row(ui, i);
+        }
+        if (open) { kit_section_end(ui); cui_gap(ui, GROUP_GAP); any = true; }
+    }
+    int before = V.rows_built;
+    keys_page(ui, q);
+    any |= V.rows_built > before;
+    if (!any) kit_text(ui, TR(settings_search_empty), .tone = KIT_TONE_MUTED);
+}
+
+/* ---- the card ---- */
+
+static void nav(cui_ctx *ui, bool searching) {
+    cui_row(ui, .width = CUI_FILL, .height = CUI_PX(HEADER_H), .align = CUI_ALIGN_CENTER) {
+        bool focused = false;
+        kit_search_field(ui, "settings-search", V.query, sizeof V.query, TR(settings_search_placeholder), V.focus_search, &focused);
+        V.focus_search = false;
+    }
+    for (int i = 0; i < SET_PAGES; i++) {
+        cui_push_id_int(ui, i);
+        if (kit_nav_item(ui, "page", yc_tr(PAGES[i].title), PAGES[i].icon, i == V.page && !searching)) { V.page = i; V.query[0] = 0; }
+        cui_pop_id(ui);
+        cui_gap(ui, 4);
+    }
+}
+
+void ui_settings_window(cui_ctx *ui) {
+    V.rows_built = 0;
+    kit_modal(ui, "settings", &V.open, .width = CARD_W, .height = CARD_H) {
+        bool searching = V.query[strspn(V.query, " ")] != 0;
+        const char *q = V.query + strspn(V.query, " ");
+        cui_row(ui, .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_STRETCH) {
+            kit_side_panel(ui, NAV_W) { nav(ui, searching); }
+            cui_column(ui, .width = CUI_FILL, .height = CUI_FILL) {
+                cui_row(ui, .width = CUI_FILL, .height = CUI_PX(HEADER_H), .align = CUI_ALIGN_CENTER, .pad_left = BODY_PAD, .pad_right = 12) {
+                    kit_breadcrumb(ui, TR(settings_title), searching ? TR(settings_search_results) : yc_tr(PAGES[V.page].title));
+                    if (kit_tool(ui, "settings-close", KIT_TOOL_CLOSE, false, true, 0, TR(settings_close), UI_BUTTON, UI_BUTTON)) V.open = false;
+                }
+                cui_scroll(ui, .id = "settings-body", .width = CUI_FILL, .height = CUI_FILL) {
+                    cui_column(ui, .width = CUI_FILL, .pad_left = BODY_PAD, .pad_right = BODY_PAD, .pad_bottom = 24) {
+                        if (searching) search_results(ui, q);
+                        else {
+                            table_rows(ui, V.page);
+                            if (V.page == SET_PAGE_AGENTS) agents_page(ui);
+                            else if (V.page == SET_PAGE_KEYS) keys_page(ui, NULL);
+                            else if (V.page == SET_PAGE_ABOUT) about_page(ui);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

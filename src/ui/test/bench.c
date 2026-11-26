@@ -1,0 +1,204 @@
+/* The performance budgets (design 15), measured in the app itself and driven like
+ * the self tests: tests/bench.sh runs a Release build with YCODE_BENCH=<what>.
+ *
+ * A frame's cost is the UI thread's work between cui_app_frame returning and the
+ * next call (the model, the events, building every component); drawing on the GPU
+ * and presenting are CUI's and not counted. Each measure prints one line,
+ * "bench: <name> <value> <unit>", that bench.sh compares with its budget.
+ *
+ *   scroll   the editor scrolled 40 lines a frame through the open file
+ *   type     a character typed a frame in the middle of the open file (undone after)
+ *   thread   the thread with the most items in the database (bench.sh chat: 10,000 items; research/bench/
+ *            thread/run.sh): from its tab opening to every entry in and a frame built (and the slowest
+ *            frame meanwhile), then scrolled 400 points a frame, then the memory
+ *   memory   what the process holds, the open file loaded and the window idle
+ *   open     a large file from its tab opening to its first lines on screen
+ *   restore  a restart: from the process' start, when each thing the restored window shows was asked for
+ *            (its key first used) and when it was in, and the frames by then (ui_bench_restore; the self
+ *            test's steps do not run)
+ * The start (process start to the first frame built) is measured in main.c. */
+#include "ui/res.h"
+#include "ui/ui_internal.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#ifdef __APPLE__
+#include <mach/mach.h>
+#endif
+
+#define BENCH_FRAMES 300
+
+static double opening_started;
+
+static struct {
+    double times[BENCH_FRAMES];
+    int n;
+    bool recording;
+    int phase, step;
+    double t0;
+    bool opening;             /* thread: the frames while it opens */
+    double open_max, open_first;
+    int open_frames;
+} B;
+
+void ui_bench_frame_done(double seconds) {
+    if (B.recording && B.n < BENCH_FRAMES) B.times[B.n++] = seconds;
+    if (B.opening) {
+        if (seconds > B.open_max) B.open_max = seconds;
+        B.open_frames++;
+    }
+}
+
+static int cmp_double(const void *a, const void *b) {
+    double x = *(const double *)a, y = *(const double *)b;
+    return x < y ? -1 : x > y;
+}
+
+static void report_p95(const char *name) {
+    if (!B.n) { fprintf(stderr, "bench: %s none ms\n", name); return; }
+    qsort(B.times, (size_t)B.n, sizeof B.times[0], cmp_double);
+    double p95 = B.times[(int)(B.n * 0.95) < B.n ? (int)(B.n * 0.95) : B.n - 1];
+    fprintf(stderr, "bench: %s %.2f ms (p50 %.2f, max %.2f, %d frames)\n", name, p95 * 1000, B.times[B.n / 2] * 1000, B.times[B.n - 1] * 1000, B.n);
+}
+
+static double resident_mb(void) {
+#ifdef __APPLE__
+    task_vm_info_data_t info;
+    mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+    if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&info, &count) == KERN_SUCCESS) return (double)info.phys_footprint / (1024.0 * 1024.0);
+#else
+    FILE *f = fopen("/proc/self/statm", "r");
+    long pages = 0, rss = 0;
+    if (f) {
+        if (fscanf(f, "%ld %ld", &pages, &rss) != 2) rss = 0;
+        fclose(f);
+        return (double)rss * 4096 / (1024.0 * 1024.0);
+    }
+#endif
+    return -1;
+}
+
+/* one step of the bench in YCODE_BENCH; true once it has reported */
+bool ui_bench_step(cui_ctx *ui) {
+    const char *what = getenv("YCODE_BENCH");
+    if (!what) return true;
+    double now = yc_now();
+    if (!strcmp(what, "scroll")) {
+        if (B.phase == 0) { B.recording = true; B.phase = 1; }
+        ui_editor_test_scroll(B.step++ * 40 % (ui_editor_lines() > 50 ? ui_editor_lines() - 50 : 1));
+        if (B.n < BENCH_FRAMES) return false;
+        report_p95("scroll");
+    } else if (!strcmp(what, "type")) {
+        if (B.phase == 0) { ui_editor_test_caret(ui_editor_lines() / 2, 0); B.phase = 1; return false; }
+        if (B.phase == 1) { B.recording = true; B.phase = 2; }
+        ui_editor_test_type(ui, "x");
+        if (B.n < BENCH_FRAMES) return false;
+        report_p95("type");
+        for (int i = 0; i < BENCH_FRAMES + 2; i++) ui_editor_test_undo_one();   /* the file as it was: nothing is saved */
+    } else if (!strcmp(what, "thread")) {
+        static ui_thread *t;
+        if (B.phase == 0) {   /* the longest thread, opened */
+            for (int i = 0; i < M.nthreads; i++) if (!t || M.threads[i]->item_count > t->item_count) t = M.threads[i];
+            if (!t || t->item_count <= 0) return false;
+            B.opening = true;
+            B.t0 = now;
+            ui_tab_open_thread(t->id);
+            B.phase = 1;
+            return false;
+        }
+        if (B.phase == 1) {   /* every item in, and one frame built with them */
+            const ui_res *r = ui_res_peek(ui_rkey(RK_ITEMS, t->id));
+            if (!r || r->state != RS_READY || t->nitems < t->item_count) return false;
+            B.open_first = now;
+            B.phase = 2;
+            return false;
+        }
+        if (B.phase == 2) {
+            B.opening = false;
+            fprintf(stderr, "bench: thread-open %.0f ms (%d items, the items in after %.0f ms, %d frames, slowest %.1f ms)\n", (now - B.t0) * 1000,
+                    t->nitems, (B.open_first - B.t0) * 1000, B.open_frames, B.open_max * 1000);
+            B.phase = 3;
+            B.t0 = now;
+            return false;
+        }
+        if (B.phase == 3) { if (now - B.t0 < 1.0) return false; B.recording = true; B.phase = 4; }
+        if (B.phase == 4) {
+            ui_chat_test_scroll((float)(B.step++ % 200) * 400);
+            if (B.n < BENCH_FRAMES) return false;
+            report_p95("thread-scroll");
+            B.recording = false;
+            B.phase = 5;
+            B.t0 = now;
+            return false;
+        }
+        if (now - B.t0 < 2.0) return false;
+        fprintf(stderr, "bench: thread-memory %.1f MB\n", resident_mb());
+    } else if (!strcmp(what, "memory")) {
+        if (B.phase == 0) { B.t0 = now; B.phase = 1; }
+        if (now - B.t0 < 2.0) return false;   /* idle a moment first */
+        fprintf(stderr, "bench: memory %.1f MB\n", resident_mb());
+    } else if (!strcmp(what, "open")) {   /* from the tab opening (selftest.c) to the editor having its lines */
+        if (!ui_editor_shows()) return false;
+        fprintf(stderr, "bench: open %.0f ms\n", (now - opening_started) * 1000);
+    }
+    B.recording = false;
+    return true;
+}
+
+/* when the self test opened the file's tab */
+void ui_bench_file_opened(double at) { if (!opening_started) opening_started = at; }
+
+/* ---- restore: a restart, the window as the session left it ---- */
+
+typedef struct { const char *name; double asked, ready; int frame; } restore_mark;
+
+static restore_mark RM[] = { { "hello" }, { "session" }, { "agents" }, { "tree" }, { "file" }, { "chat-index" }, { "chat-text" }, { "git" } };
+enum { R_HELLO, R_SESSION, R_AGENTS, R_TREE, R_FILE, R_INDEX, R_TEXT, R_GIT, R_N };
+
+/* a key's copy: asked (it is known to the registry) and in (ready, with data or not) */
+static void mark_res(restore_mark *m, const ui_res *r, double now, int frame) {
+    if (!r) return;
+    if (!m->asked) m->asked = now;
+    if (!m->ready && (r->state == RS_READY || r->state == RS_ERROR)) { m->ready = now; m->frame = frame; }
+}
+
+static void mark_at(restore_mark *m, bool there, double now, int frame) {
+    if (there && !m->ready) { if (!m->asked) m->asked = now; m->ready = now; m->frame = frame; }
+}
+
+bool ui_bench_restore(cui_ctx *ui, double started) {
+    static int frame;
+    static double first;
+    double now = yc_now();
+    frame++;
+    if (!first) first = now;
+    mark_at(&RM[R_HELLO], ui_res_epoch() != 0, now, frame);
+    mark_at(&RM[R_SESSION], M.ntabs > 0, now, frame);
+    mark_res(&RM[R_AGENTS], ui_res_peek(ui_rkey(RK_AGENTS, 0)), now, frame);
+    int64_t b = model_current_root();
+    if (b) {
+        mark_res(&RM[R_TREE], ui_res_peek((yc_rkey){ RK_DIR, b, 0, "" }), now, frame);
+        mark_res(&RM[R_GIT], ui_res_peek(ui_rkey(RK_GITSTATUS, b)), now, frame);
+    }
+    ui_tab *tab = ui_tab_active();
+    if (tab && tab->kind == TAB_FILE && tab->root) mark_res(&RM[R_FILE], ui_res_peek((yc_rkey){ RK_FILE, tab->root, 0, tab->path }), now, frame);
+    ui_thread *t = model_thread(M.selected);
+    if (t && t->id > 0) {
+        mark_res(&RM[R_INDEX], ui_res_peek(ui_rkey(RK_ITEMS, t->id)), now, frame);
+        mark_at(&RM[R_TEXT], t->nitems > 0 && t->items[t->nitems - 1].loaded, now, frame);
+    }
+    bool all = true;
+    for (int i = 0; i < R_N; i++) all &= RM[i].ready > 0 || (i == R_FILE && !(tab && tab->kind == TAB_FILE));
+    if (!all && now - first < 8) { cui_request_wakeup(ui, 0); return false; }
+    fprintf(stderr, "bench: restore-first-frame %.0f ms\n", (first - started) * 1000);
+    double late = 0;   /* the last of them after the first frame: the window showed placeholders that long */
+    for (int i = 0; i < R_N; i++) if (RM[i].ready - first > late) late = RM[i].ready - first;
+    fprintf(stderr, "bench: restore-late %.0f ms\n", late * 1000);
+    for (int i = 0; i < R_N; i++) {
+        const restore_mark *m = &RM[i];
+        if (!m->ready) { fprintf(stderr, "bench: restore-%s none\n", m->name); continue; }
+        fprintf(stderr, "bench: restore-%s %.0f ms (asked at %.0f ms, %.0f ms after; frame %d)\n", m->name, (m->ready - started) * 1000,
+                (m->asked - started) * 1000, (m->ready - m->asked) * 1000, m->frame);
+    }
+    return true;
+}

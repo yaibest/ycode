@@ -1,0 +1,462 @@
+/* The core's resources (res.h). The keys a client uses are few (tens): a list, scanned. */
+#include "core/res.h"
+#include "core/core_internal.h"
+#include "core/fs/watch.h"
+#include "core/sched.h"
+#include "os/env.h"
+#include "os/proc.h"
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+/* what of the root a key needs to hear of (watch.c): nothing, a folder's entries, the folder a file is
+ * in, that and .git (HEAD, the index), or anything in the root (git status) */
+enum { WATCH_NONE, WATCH_DIR, WATCH_PARENT, WATCH_PARENT_GIT, WATCH_ROOT };
+
+#define SLOW_RECHECK_MS 10000   /* without a recursive watch (Linux): a root's git state looked at again this often */
+
+/* what a key's id is: a root; a thread, whose folder (and checkpoint refs) the data is of; a thread, whose items it is of */
+enum { ID_ROOT, ID_THREAD_FOLDER, ID_THREAD, ID_NONE };   /* ID_NONE: not of a folder (the agent catalog) */
+
+typedef struct {
+    int kind, lane;
+    bool needs_env;                  /* waits for the login shell's PATH */
+    YC_RES_COMPUTE((*compute));      /* on the pool */
+    /* on the loop first: in-memory data. NULL without an error: compute on the pool, or (no compute) not
+     * there yet: whoever has it later invalidates the key */
+    char *(*now)(yc_rkey key, size_t *n, char **err);
+    int watch;                       /* WATCH_*: changes compute it again */
+    int id;                          /* ID_* */
+    int min_ms;                      /* for a watch's events, at most one computation in this long (git status is slow) */
+    YC_RES_STREAM((*stream));        /* on the pool, instead of compute: batches as they are found */
+} provider;
+
+static const provider PROVIDERS[] = {
+    /* PATH looked through for each agent: on the pool (it took 100 ms of the loop at start) */
+    { RK_AGENTS, YC_LANE_IO, true, yc_res_agents, NULL, WATCH_NONE, ID_NONE, 0 },
+    { RK_BRANCHES, YC_LANE_GIT, true, yc_res_branches, NULL, WATCH_NONE, ID_ROOT, 0 },
+    { RK_REPOS, YC_LANE_GIT, true, yc_res_repos, NULL, WATCH_NONE, ID_ROOT, 0 },
+    { RK_RUNCONFIGS, YC_LANE_IO, false, yc_res_runconfigs, NULL, WATCH_NONE, ID_ROOT, 0 },
+    { RK_ITEMS, YC_LANE_IO, false, NULL, NULL, WATCH_NONE, ID_THREAD, 0 },   /* the thread's own: state.c sends its index and changes */
+    { RK_PAGE, YC_LANE_IO, false, yc_res_page, yc_res_page_now, WATCH_NONE, ID_THREAD, 0 },
+    { RK_TOOLOUT, YC_LANE_IO, false, yc_res_toolout, yc_res_toolout_now, WATCH_NONE, ID_THREAD, 0 },
+    { RK_DIR, YC_LANE_IO, false, yc_res_dir, NULL, WATCH_DIR, ID_ROOT, 0 },
+    { RK_FILE, YC_LANE_IO, false, yc_res_file, NULL, WATCH_PARENT, ID_ROOT, 0 },
+    { RK_BACKUP, YC_LANE_IO, false, yc_res_backup, NULL, WATCH_NONE, ID_ROOT, 0 },   /* a folder's document's (backup.c) */
+    { RK_MARKS, YC_LANE_GIT, true, yc_res_marks, NULL, WATCH_PARENT_GIT, ID_ROOT, 0 },
+    { RK_GITSTATUS, YC_LANE_GIT, true, yc_res_gitstatus, NULL, WATCH_ROOT, ID_ROOT, 1000 },
+    { RK_AGENTCHG, YC_LANE_GIT, true, yc_res_agentchg, NULL, WATCH_ROOT, ID_THREAD_FOLDER, 1000 },
+    { RK_CHANGES, YC_LANE_GIT, true, yc_res_changes, NULL, WATCH_ROOT, ID_THREAD_FOLDER, 1000 },
+    { RK_DIFFFILE, YC_LANE_GIT, true, yc_res_difffile, NULL, WATCH_PARENT_GIT, ID_THREAD_FOLDER, 0 },
+    /* git's list: on GIT, not BULK, so a long search does not hold quick open up; files come and go often */
+    { RK_FILEINDEX, YC_LANE_GIT, true, yc_res_fileindex, NULL, WATCH_ROOT, ID_ROOT, 2000 },
+    { RK_SEARCH, YC_LANE_BULK, true, NULL, NULL, WATCH_NONE, ID_ROOT, 0, yc_res_search },
+};
+
+/* how a key's id names its folder: ID_THREAD_FOLDER's (a thread's changes) with turn 0 are the working
+ * tree's, which is the folder's whoever looks at it: those keys name the root (RK_AGENTCHG stays the
+ * thread's: its turn running) */
+static int id_kind(const provider *p, yc_rkey key) {
+    if (!p) return ID_ROOT;
+    if (p->id == ID_THREAD_FOLDER && key.n == 0 && key.kind != RK_AGENTCHG) return ID_ROOT;
+    return p->id;
+}
+
+static const provider *provider_of(int kind) {
+    for (size_t i = 0; i < sizeof PROVIDERS / sizeof PROVIDERS[0]; i++) if (PROVIDERS[i].kind == kind) return &PROVIDERS[i];
+    return NULL;
+}
+
+typedef struct entry {
+    yc_rkey key;            /* path owned */
+    int64_t root;           /* the root it is on: its id, or its thread's folder's (0: none); a thread's items: the thread */
+    uint32_t clients;       /* a bit per subscribed client */
+    int prio;
+    uint64_t ver, hash;     /* what was sent last; ver 0: nothing yet */
+    uint64_t client_has;    /* the version the subscriber holds (it says so in CMD_SUB; then what was sent it) */
+    bool dirty;             /* invalidated, or waiting for the environment */
+    bool busy, again;       /* computing; asked again meanwhile */
+    bool quiet;             /* computed again for a watch's event: nothing is sent when it did not change */
+    bool watching;          /* holds a watch.c ref */
+    bool done;              /* a streamed kind: its last computation finished (ver is whole) */
+    double last_used, last_run, due;   /* due: a computation put off for min_ms (yc_now), 0 none */
+    struct entry *next;
+} entry;
+
+static entry *entries;
+static int nentries;
+static uint64_t epoch;
+static uv_timer_t tick, slow;   /* computations put off; the slow recheck (Linux) */
+static bool timers_on;
+
+static uint64_t hash_of(const char *p, size_t n) {
+    uint64_t h = 1469598103934665603ull;
+    for (size_t i = 0; i < n; i++) h = (h ^ (unsigned char)p[i]) * 1099511628211ull;
+    return h ? h : 1;
+}
+
+void yc_res_init(void) {
+    epoch = ((uint64_t)time(NULL) << 16) ^ (uint64_t)(uintptr_t)&epoch;
+    if (!epoch) epoch = 1;
+}
+
+uint64_t yc_res_epoch(void) { return epoch; }
+
+static entry *find(yc_rkey key) {
+    for (entry *e = entries; e; e = e->next) if (yc_rkey_eq(e->key, key)) return e;
+    return NULL;
+}
+
+static void entry_free(entry *e) {
+    free((char *)e->key.path);
+    free(e);
+}
+
+/* over YC_RES_MAX: the unsubscribed key used longest ago, and not computing, goes */
+static void trim(void) {
+    while (nentries > YC_RES_MAX) {
+        entry **worst = NULL;
+        for (entry **pp = &entries; *pp; pp = &(*pp)->next)
+            if (!(*pp)->clients && !(*pp)->busy && (!worst || (*pp)->last_used < (*worst)->last_used)) worst = pp;
+        if (!worst) return;
+        entry *e = *worst;
+        *worst = e->next;
+        entry_free(e);
+        nentries--;
+    }
+}
+
+/* the folder of a key: its root's, or its thread's (a worktree, the project); "" for a thread's items;
+ * NULL when it went */
+static const char *folder_of(const entry *e, const provider *p) {
+    int id = id_kind(p, e->key);
+    if (id == ID_NONE) return "";
+    if (id == ID_ROOT) return yc_root_path(e->key.id);
+    yc_thread *t = e->key.id ? yc_thread_get(e->key.id) : NULL;
+    if (!t) return NULL;
+    return id == ID_THREAD ? "" : yc_thread_cwd(t);
+}
+
+static entry *find_or_add(yc_rkey key) {
+    entry *e = find(key);
+    if (e) return e;
+    e = calloc(1, sizeof *e);
+    if (!e) abort();
+    e->key = key;
+    e->key.path = yc_strdup(key.path);
+    e->prio = YC_PRIO_BACKGROUND;
+    const provider *p = provider_of(key.kind);
+    bool by_thread = id_kind(p, key) == ID_THREAD_FOLDER;
+    const char *folder = by_thread ? folder_of(e, p) : NULL;
+    e->root = by_thread ? (folder ? yc_root_of(folder) : 0) : key.id;
+    e->next = entries;
+    entries = e;
+    nentries++;
+    trim();
+    return e;
+}
+
+static void send_res(yc_rkey key, int op, uint64_t ver, char *blob, size_t n) {
+    yc_msg *m = yc_msg_new(EV_RES);
+    yc_msg_set_key(m, key);
+    m->i3 = op;
+    m->ver = ver;
+    m->blob = blob;
+    m->nblob = blob ? n : 0;
+    yc_emit(m);
+}
+
+/* the data is in: RES_SAME when it is what the subscriber holds, else the data (a new version when it
+ * changed; the same version again for a subscriber that does not hold it, its copy dropped) */
+static void publish(entry *e, char *blob, size_t n, char *err) {
+    bool quiet = e->quiet;
+    e->quiet = false;
+    if (err || !blob) {
+        free(blob);
+        send_res(e->key, RES_ERROR, e->ver, err ? err : yc_strdup(YC_T("core-res-failed")), err ? strlen(err) : strlen(YC_T("core-res-failed")));
+        return;
+    }
+    uint64_t h = hash_of(blob, n);
+    if (quiet && e->ver && h == e->hash) { free(blob); return; }   /* a change nearby that did not touch it */
+    if (e->ver && h == e->hash && e->client_has == e->ver) { free(blob); send_res(e->key, RES_SAME, e->ver, NULL, 0); return; }
+    if (!e->ver || h != e->hash) { e->hash = h; e->ver++; }
+    e->client_has = e->ver;
+    send_res(e->key, RES_SNAP, e->ver, blob, n);
+}
+
+struct yc_res_stream {
+    yc_rkey key;            /* the job's */
+    uint64_t ver;           /* the version sent last (the first batch's to be, before it) */
+    bool sent, finished;
+    yc_cancel *cancel;      /* the task's (sched.c), while it runs */
+};
+
+typedef struct {
+    yc_rkey key;            /* path owned */
+    const provider *p;
+    char *root, *extra;
+    char *blob, *err;
+    size_t n;
+    yc_res_stream s;        /* a streamed kind's */
+} job;
+
+static void job_free(job *j) {
+    free((char *)j->key.path);
+    free(j->root);
+    free(j->extra);
+    free(j->blob);
+    free(j->err);
+    free(j);
+}
+
+bool yc_res_stream_stopped(const yc_res_stream *s) { return yc_cancel_is_set(s->cancel); }
+
+bool yc_res_stream_put(yc_res_stream *s, char *blob, size_t n, bool last) {
+    if (yc_res_stream_stopped(s)) { free(blob); return false; }
+    yc_msg *m = yc_msg_new(EV_RES);
+    yc_msg_set_key(m, s->key);
+    if (!s->sent) { m->i3 = RES_SNAP; m->ver = s->ver; s->sent = true; }
+    else { m->i3 = RES_DELTA; m->base = s->ver; m->ver = ++s->ver; }
+    m->blob = blob;
+    m->nblob = blob ? n : 0;
+    yc_emit(m);
+    if (last) s->finished = true;
+    return true;
+}
+
+static void job_work(void *u) {
+    job *j = u;
+    if (j->p->stream) {
+        j->s.key = j->key;
+        j->s.cancel = yc_run_limits_now().cancel;
+        j->p->stream(j->root, j->key, &j->s);
+        if (!j->s.finished) yc_res_stream_put(&j->s, yc_strdup("\tdone\n"), 6, true);   /* it ended without saying so */
+        j->s.cancel = NULL;   /* the task's, gone after it */
+        return;
+    }
+    j->blob = j->p->compute(j->root, j->key, j->extra, &j->n, &j->err);
+}
+
+static void compute(entry *e);
+
+static void job_done(void *u, bool ran) {
+    job *j = u;
+    entry *e = find(j->key);
+    if (e) {
+        e->busy = false;
+        if (j->p->stream) {   /* sent already: what it reached */
+            if (j->s.sent) { e->ver = j->s.ver; e->client_has = e->ver; }
+            e->done = ran && j->s.finished;   /* its last batch went out: whole, cancelled after or not */
+            if (!e->done) e->dirty = true;
+        } else if (ran && e->clients) { publish(e, j->blob, j->n, j->err); j->blob = j->err = NULL; }
+        else e->dirty = true;   /* nobody wanted it any more, or it was dropped: computed again when someone does */
+        if (e->again && e->clients) { e->again = false; e->quiet = true; compute(e); }   /* asked meanwhile: no reply owed now */
+    }
+    job_free(j);
+}
+
+static char *task_key(yc_rkey k) {
+    return yc_printf("res:%d:%lld:%d:%s", k.kind, (long long)k.id, k.n, k.path ? k.path : "");
+}
+
+/* what a thread's kind needs besides its folder: the refs of a turn's checkpoints, or the current turn's first */
+static char *extra_of(const entry *e) {
+    yc_thread *t = yc_thread_get(e->key.id);
+    if (!t) return NULL;
+    long long id = (long long)t->id;
+    if (e->key.kind == RK_AGENTCHG)
+        return (t->status == TH_RUNNING || t->status == TH_STARTING) && t->turn > 0 ? yc_printf("refs/ycode/checkpoints/%lld/%d", id, t->turn - 1) : NULL;
+    if (e->key.n > 0) return yc_printf("refs/ycode/checkpoints/%lld/%d\trefs/ycode/checkpoints/%lld/%d", id, e->key.n - 1, id, e->key.n);
+    return NULL;
+}
+
+static void tick_fired(uv_timer_t *t);
+
+static void timers_init(void) {
+    if (timers_on) return;
+    timers_on = true;
+    uv_timer_init(&CORE.loop, &tick);
+    uv_timer_init(&CORE.loop, &slow);
+    uv_unref((uv_handle_t *)&tick);   /* they never keep the loop from ending */
+    uv_unref((uv_handle_t *)&slow);
+}
+
+/* the tick for the soonest computation put off */
+static void arm_tick(void) {
+    double soonest = 0;
+    for (entry *e = entries; e; e = e->next) if (e->due > 0 && (!soonest || e->due < soonest)) soonest = e->due;
+    if (!soonest) return;
+    double wait = soonest - yc_now();
+    timers_init();
+    uv_timer_start(&tick, tick_fired, wait > 0 ? (uint64_t)(wait * 1000) + 1 : 1, 0);
+}
+
+static void tick_fired(uv_timer_t *t) {
+    (void)t;
+    double now = yc_now();
+    for (entry *e = entries; e; e = e->next)
+        if (e->due > 0 && e->due <= now) { e->due = 0; if (e->clients) compute(e); }
+    arm_tick();
+}
+
+static void compute(entry *e) {
+    const provider *p = provider_of(e->key.kind);
+    if (!p) { send_res(e->key, RES_ERROR, 0, yc_strdup(YC_T("core-no-resource")), strlen(YC_T("core-no-resource")));
+ return; }
+    if (p->needs_env && !yc_env_ready()) { e->dirty = true; return; }   /* yc_res_env_ready computes it */
+    if (e->busy) { e->again = true; return; }
+    double now = yc_now();
+    if (e->quiet && p->min_ms && now - e->last_run < p->min_ms / 1000.0) {   /* a watch's event soon after the last time: later */
+        if (!e->due) { e->due = e->last_run + p->min_ms / 1000.0; arm_tick(); }
+        return;
+    }
+    e->dirty = false;
+    e->due = 0;
+    if (p->now) {
+        size_t n = 0;
+        char *err = NULL;
+        char *blob = p->now(e->key, &n, &err);
+        if (blob || err) { publish(e, blob, n, err); return; }
+        if (!p->compute) { e->dirty = true; return; }   /* not there yet: invalidated when it is */
+    }
+    const char *folder = folder_of(e, p);
+    if (!folder) { send_res(e->key, RES_GONE, e->ver, NULL, 0); return; }
+    job *j = calloc(1, sizeof *j);
+    if (!j) abort();
+    j->key = e->key;
+    j->key.path = yc_strdup(e->key.path);
+    j->p = p;
+    j->root = yc_strdup(folder);
+    j->extra = id_kind(p, e->key) == ID_THREAD_FOLDER ? extra_of(e) : e->key.kind == RK_AGENTS ? yc_agents_snapshot()
+             : e->key.kind == RK_BACKUP ? yc_backup_old_ids(folder) : NULL;   /* a backup: its folder's threads, for their old ones */
+    j->s.ver = e->ver + 1;
+    e->done = false;
+    e->busy = true;
+    e->last_run = now;
+    char *key = task_key(e->key);
+    yc_sched(&(yc_task_opts){ .lane = p->lane, .prio = e->prio, .key = key }, job_work, job_done, j);
+    free(key);
+}
+
+/* ---- watches ---- */
+
+/* the folder a key's watch is on: its own (a folder's listing), the one it is in (a file), or the root */
+static char *watch_dir(const entry *e, const provider *p) {
+    const char *path = e->key.path ? e->key.path : "";
+    if (p->watch == WATCH_ROOT) return yc_strdup("");
+    if (p->watch == WATCH_DIR) return yc_strdup(path);
+    const char *slash = strrchr(path, '/');
+    return slash ? yc_strndup(path, (size_t)(slash - path)) : yc_strdup("");
+}
+
+static void slow_fired(uv_timer_t *t);
+
+static void watch(entry *e, bool on) {
+    const provider *p = provider_of(e->key.kind);
+    if (!p || p->watch == WATCH_NONE || e->watching == on || !e->root) return;
+    e->watching = on;
+    char *dir = watch_dir(e, p);
+    if (on) yc_watch_ref(e->root, dir); else yc_watch_unref(e->root, dir);
+    if ((p->watch == WATCH_PARENT_GIT || p->watch == WATCH_ROOT) && !yc_watch_recursive()) {   /* HEAD and the index: .git's own watch */
+        if (on) yc_watch_ref(e->root, ".git"); else yc_watch_unref(e->root, ".git");
+    }
+    if (on && p->watch == WATCH_ROOT && !yc_watch_recursive()) {   /* changes deeper than the folders watched: looked for now and then */
+        timers_init();
+        if (!uv_is_active((uv_handle_t *)&slow)) uv_timer_start(&slow, slow_fired, SLOW_RECHECK_MS, SLOW_RECHECK_MS);
+    }
+    free(dir);
+}
+
+static void slow_fired(uv_timer_t *t) {
+    (void)t;
+    for (entry *e = entries; e; e = e->next) {
+        const provider *p = provider_of(e->key.kind);
+        if (p && p->watch == WATCH_ROOT && e->clients) { if (!e->busy) e->quiet = true; compute(e); }
+    }
+}
+
+/* ---- subscriptions ---- */
+
+void yc_res_sub(int client, yc_rkey key, int prio, uint64_t have, bool fresh) {
+    if (client < 1 || client > 32 || !provider_of(key.kind)) return;
+    entry *e = find_or_add(key);
+    uint32_t bit = 1u << (client - 1);
+    bool was = (e->clients & bit) != 0;
+    e->clients |= bit;
+    e->prio = prio;
+    e->last_used = yc_now();
+    if (was && !fresh) return;   /* a new priority only */
+    if (!e->ver && key.kind != RK_ITEMS) e->ver = have;   /* new here (or forgotten): versions go on above the client's copy */
+    e->client_has = have;
+    const provider *p = provider_of(key.kind);
+    if (p->stream && !fresh && e->done && have && have == e->ver && !e->busy) { send_res(key, RES_SAME, have, NULL, 0); return; }
+    e->quiet = false;   /* the subscriber waits for an answer */
+    e->due = 0;
+    watch(e, true);
+    if (key.kind == RK_ITEMS) { yc_items_sub(key.id, have); return; }
+    /* while unwatched it may have changed: computed again whatever the client has (RES_SAME if it did not change) */
+    compute(e);
+}
+
+void yc_res_unsub(int client, yc_rkey key) {
+    entry *e = find(key);
+    if (!e || client < 1 || client > 32) return;
+    e->clients &= ~(1u << (client - 1));
+    e->last_used = yc_now();
+    if (!e->clients && key.kind == RK_ITEMS) yc_items_unsub(key.id);
+    if (!e->clients) { watch(e, false); e->dirty = true; e->due = 0; }   /* unwatched from now on: computed again when used again */
+    if (!e->clients && e->busy) {   /* nobody wants it: a computation still waiting goes */
+        char *k = task_key(key);
+        yc_sched_cancel_key(k);
+        free(k);
+    }
+}
+
+void yc_res_invalidate(yc_rkey key) {
+    entry *e = find(key);
+    if (!e) return;
+    if (e->clients) compute(e);
+    else e->dirty = true;
+}
+
+void yc_res_invalidate_root(int kind, int64_t root) {
+    for (entry *e = entries; e; e = e->next)
+        if ((kind == RK_NONE || e->key.kind == kind) && e->root == root && e->key.kind != RK_AGENTS && e->key.kind != RK_ITEMS) {
+            if (e->clients) compute(e);
+            else e->dirty = true;
+        }
+}
+
+void yc_res_env_ready(void) {
+    for (entry *e = entries; e; e = e->next) if (e->dirty && e->clients) compute(e);
+}
+
+/* does a change of path touch the key? a listing: its folder's entries (or the folder itself); a file:
+ * itself, or a folder above it (moved, removed); the root's git state: anything */
+static bool touches(const entry *e, const provider *p, const char *path) {
+    if (p->watch == WATCH_ROOT) return true;
+    const char *k = e->key.path ? e->key.path : "";
+    size_t kn = strlen(k), pn = strlen(path);
+    if (p->watch == WATCH_DIR) {
+        const char *slash = strrchr(path, '/');
+        size_t parent = slash ? (size_t)(slash - path) : 0;
+        if (parent == kn && !strncmp(path, k, kn)) return true;                 /* an entry of it */
+        return pn <= kn && !strncmp(k, path, pn) && (pn == kn || k[pn] == '/');   /* it, or a folder above it */
+    }
+    return pn <= kn && !strncmp(k, path, pn) && (pn == kn || k[pn] == '/');
+}
+
+void yc_res_paths_changed(int64_t root, const char *const *paths, int n, bool all) {
+    bool git = all;
+    for (int i = 0; i < n && !git; i++) git = !strncmp(paths[i], ".git/", 5);
+    for (entry *e = entries; e; e = e->next) {
+        const provider *p = provider_of(e->key.kind);
+        if (e->root != root || !p || p->watch == WATCH_NONE) continue;
+        bool hit = all || (git && p->watch == WATCH_PARENT_GIT);
+        for (int i = 0; i < n && !hit; i++) hit = touches(e, p, paths[i]);
+        if (!hit) continue;
+        if (!e->clients) { e->dirty = true; continue; }
+        if (!e->busy) e->quiet = true;   /* no reply owed: sent only if it changed */
+        compute(e);
+    }
+}

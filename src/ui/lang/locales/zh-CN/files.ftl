@@ -1,0 +1,36 @@
+## 分支卡片和文件
+
+branch-local = 本地
+branch-remote = 远程
+branch-tags = 标签
+branch-search = 搜索或新建分支
+branch-make = 新建分支 { $name }
+branch-pull = 拉取
+branch-push = 推送
+branch-fetch = 获取
+branch-new = 新建分支…
+branch-new-worktree = 新建工作树
+files-new-name = 新名称
+files-new-file = 新建文件…
+files-new-folder = 新建文件夹…
+files-reveal = { $platform ->
+    [macos] 在访达中显示
+    [windows] 在资源管理器中显示
+   *[other] 打开所在的文件夹
+}
+files-copy-path = 复制路径
+files-copy-relative = 复制相对路径
+files-rename = 重命名…
+files-name-hint = 名称；用 / 建立文件夹
+files-agent-changed = 本轮被 Agent 改过（{ $thread }）
+files-this-thread = 这个会话
+files-image-failed = 无法解码这张图片
+files-none-open = 没有打开文件
+files-none-open-desc = 在文件树中选一个文件来查看。
+files-open-system = 用系统应用打开
+files-binary = 二进制文件
+files-binary-desc = 用系统应用打开才能查看。
+files-outline = 大纲
+files-no-symbols = 这个文件中没有符号
+files-open-for-symbols = 打开一个文件以查看它的符号
+files-select-thread = 选择一个会话以查看它的文件夹。

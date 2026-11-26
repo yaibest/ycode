@@ -1,0 +1,529 @@
+/* What the UI's files share. The window is built from these parts:
+ *
+ *   main.c        the frame loop: events from the core, then the view
+ *   model.c       the read model, built from core events
+ *   res.c         the copies of resources the views use (res.h): subscribed while used, kept a while after
+ *   actions.c     user actions that become core commands, and the dialogs they open
+ *   session.c     the window's state, saved and restored: each root's tabs and panes, back and forward
+ *   keys.c        the shortcut table: the keys menus, the palette and tooltips show
+ *   settings.c    the settings (settings.h): values, defaults, the core's copy, what a change does
+ *   lang/         the interface's text in the language chosen (tr.h); tr_table.c, tr_ids.h generated from locales/
+ *   view.c        the frame: shortcuts, toasts, what goes in the cards
+ *   kit/          the components the views share (kit.h): rows, group headers, fields, buttons, tools, cards, popovers
+ *   look/         how things look
+ *     look.c      the theme's palette handed to CUI, and the sizes (metrics.h)
+ *     theme.c     themes: base tokens, the derived palette, theme files (no CUI)
+ *     motion.c    the clock and curve of transitions
+ *     icons.c     line icons drawn in code (Winc's), and their stroke rasterizer (stroke.c)
+ *     fileicons.c file and symbol icons (filekinds_table.c: generated, do not edit)
+ *     fonts.c     system fonts: the Chinese one at start, then one per script as characters turn up
+ *     fontface.c  finding a face in a font collection by its PostScript name
+ *     textfit.c   fitting text into a width
+ *     syncolor.c  syntax colors: the lexer's tokens as CUI spans
+ *   views/        the parts of the window
+ *     chrome.c    the window's frame (Winc's): the cards, top bars, view switch, status bar
+ *     sidebar.c   the sidebar: the project button, then the view (files, search, git), the threads panel at its foot
+ *     threadpage.c  C's thread page: the conversation in the middle, the root's panel beside it (tabs, views, launcher)
+ *     threadlist.c  the thread list: waiting ones pinned (answered in place), then each project's newest
+ *     files.c     the files panel: the folder tree and a preview
+ *     searchview.c  the sidebar's search across the folder (core/fs/search.c)
+ *     gitview.c   the sidebar's Git view (grouped changes with boxes, commit card, discard) and the diff tab
+ *     branches.c  the status bar's branch card: find, switch, make a branch; pull, push, fetch
+ *     tabs.c      the tabs of the main card, and what each shows
+ *     panes.c     the main card's split tree of panes: dividers, drop to split, which tab each pane shows
+ *     chat.c      the conversation: header, items (virtualized), turn controls
+ *     codeblock.c the conversation's code blocks: the editor's colors on group_bg, copy on hover, long ones folded
+ *     composer.c  the message box and the agent / mode / model pickers
+ *     picker.c    quick open (⌘P), the command palette and go to line (text/fuzzy.c ranks)
+ *     settingsview.c  the settings window (⌘,): pages at the left, their groups of settings at the right (Winc's)
+ *   editor/       the editor
+ *     editor.c    text, caret, selection, undo, find and replace, saving, disk changes
+ *     docsync.c   a file changing on disk: one undoable step, merged with unsaved edits
+ *     nav.c       go to definition, find usages
+ *     mdpreview.c the Markdown preview: the text 880 at most, centered; its outline (dashes, a list on hover, pinned)
+ *   term/         terminals
+ *     term.c      the terminal emulators (libghostty-vt), drawn cell by cell
+ *     png.c       PNG decoding for the terminal's Kitty images (Wuffs)
+ *     termpanel.c the terminal panel across the window: a root's terminals (shared by its threads), a tab each, maximize, hide
+ *   test/         selftest.c (YCODE_SELFTEST*), bench.c (YCODE_BENCH)
+ *
+ * Every part reads the read model (M) and acts only through actions.c. ui/ never includes
+ * core/: it reaches the core through proto/ (msg.h, link.h) only (tools/check-deps.sh). */
+#ifndef YC_UI_INTERNAL_H
+#define YC_UI_INTERNAL_H
+
+#include "proto/msg.h"
+#include "ui/model.h"
+#include "ui/metrics.h"
+#include "ui/look/theme.h"
+#include "ui/kit/kit.h"
+#include "ui/lang/tr.h"
+#include "ui/settings.h"
+#include <cui/cui.h>
+
+#define UI_CONTENT_WIDTH 780.0f
+
+/* ---- look (look.c) ---- */
+
+void ui_look_install(cui_ctx *ui);                       /* once, before the first frame */
+void ui_look_choose(cui_ctx *ui, const char *dark_id, const char *light_id);
+const yc_palette *ui_pal(void);                          /* the palette in use */
+bool ui_look_dark(void);
+cui_color ui_c(yc_color c);
+cui_color ui_over(yc_color under, yc_color c);           /* c over an opaque color, as Winc blends */
+
+/* ---- icons (icons.c), for paint callbacks; c is the color, positions in logical points ---- */
+
+#include "ui/look/icons.h"
+void ui_stroke(cui_ctx *ui, const yc_stroke *s, int n, float width, cui_color color);
+extern void (*ui_icon_sink)(const yc_stroke *s, int n, float width, cui_color color);   /* tests: shapes go here instead */
+void ui_icon_sidebar(cui_ctx *ui, float cx, float cy, bool open, cui_color c);
+void ui_icon_files(cui_ctx *ui, float cx, float cy, float k, cui_color c);
+void ui_icon_search(cui_ctx *ui, float cx, float cy, float k, cui_color c);
+void ui_icon_git(cui_ctx *ui, float cx, float cy, float k, cui_color c);
+void ui_icon_sessions(cui_ctx *ui, float cx, float cy, float k, cui_color c);
+void ui_icon_plus(cui_ctx *ui, float cx, float cy, float size, cui_color c);
+void ui_icon_close(cui_ctx *ui, float cx, float cy, float size, cui_color c);
+void ui_icon_chevron(cui_ctx *ui, float cx, float cy, float size, float angle, cui_color c);
+void ui_icon_more(cui_ctx *ui, float cx, float cy, cui_color c);
+void ui_icon_add_file(cui_ctx *ui, float cx, float cy, cui_color c);
+void ui_icon_add_folder(cui_ctx *ui, float cx, float cy, cui_color c);
+void ui_icon_refresh(cui_ctx *ui, float cx, float cy, float turn, cui_color c);
+void ui_icon_collapse_all(cui_ctx *ui, float cx, float cy, cui_color c);
+void ui_icon_locate(cui_ctx *ui, float cx, float cy, cui_color c);
+void ui_icon_gear(cui_ctx *ui, float cx, float cy, cui_color c);
+void ui_icon_check(cui_ctx *ui, float cx, float cy, float size, cui_color c);
+void ui_icon_code(cui_ctx *ui, float cx, float cy, cui_color c);
+void ui_icon_split(cui_ctx *ui, float cx, float cy, cui_color c);
+void ui_icon_eye(cui_ctx *ui, float cx, float cy, cui_color c);
+/* the search view's (Winc's icons/search.rs) */
+void ui_icon_clear_results(cui_ctx *ui, float cx, float cy, cui_color c);
+void ui_icon_expand_all(cui_ctx *ui, float cx, float cy, cui_color c);
+void ui_icon_ignored_files(cui_ctx *ui, float cx, float cy, cui_color c);
+void ui_icon_replace(cui_ctx *ui, float cx, float cy, bool all, cui_color c);
+void ui_icon_regex(cui_ctx *ui, float cx, float cy, cui_color c);
+void ui_icon_word_bracket(cui_ctx *ui, float cx, float y, float width, cui_color c);
+
+void ui_icon_checkbox(cui_ctx *ui, float cx, float cy, int state, cui_color accent, cui_color border, cui_color on_accent);   /* -1 off, 0 some, 1 on */
+void ui_icon_open_file(cui_ctx *ui, float cx, float cy, cui_color c);
+void ui_icon_discard(cui_ctx *ui, float cx, float cy, cui_color c);
+void ui_icon_branch(cui_ctx *ui, float cx, float cy, cui_color c);
+void ui_icon_folder_line(cui_ctx *ui, float cx, float cy, cui_color c);
+void ui_icon_history(cui_ctx *ui, float cx, float cy, cui_color c);
+void ui_icon_filter(cui_ctx *ui, float cx, float cy, cui_color c);
+void ui_icon_terminal(cui_ctx *ui, float cx, float cy, cui_color c);
+void ui_icon_status_lock(cui_ctx *ui, float cx, float cy, bool open, cui_color c);
+void ui_icon_folder(cui_ctx *ui, float x, float y, bool open, cui_color c);   /* 15 x 12, (x, y) its top left (fileicons.c) */
+void ui_icon_file(cui_ctx *ui, float x, float cy, const char *name, bool dark); /* the mark for the file's kind, in its color */
+
+/* ---- syntax colors (syncolor.c): the lexer's tokens as CUI spans ---- */
+
+struct yc_language;
+void ui_syntax_colors(cui_theme *t, const yc_palette *p);          /* the palette's syntax colors into CUI's kinds */
+const struct yc_language *ui_syntax_for_path(const char *path, const char *text);
+const struct yc_language *ui_syntax_for_fence(const char *lang);   /* NULL when unknown */
+cui_syntax_span *ui_syntax_spans(const struct yc_language *l, const char *text, size_t len, int *count);   /* malloc'd, NULL when none */
+
+/* ---- a document and its file changing on disk (docsync.c) ---- */
+
+#include "text/text.h"
+#include "syntax/symbols.h"
+/* The edits that turn t into new_text as one undoable step from `origin`; the
+ * selection moves with them; the lines that changed come back. False when
+ * nothing changed. */
+bool yc_sync_apply(yc_text *t, yc_history *h, const char *new_text, size_t n, long long origin, double now, size_t *anchor, size_t *caret,
+                   size_t *first_line, size_t *last_line);
+/* With unsaved edits: what changed from base to theirs, applied onto t when it
+ * overlaps none of t's own changes from base. 1 merged, 0 nothing new, -1 a
+ * conflict (t is left as it was). */
+int yc_sync_merge(yc_text *t, yc_history *h, const char *base, size_t nb, const char *theirs, size_t nt, long long origin, double now,
+                  size_t *anchor, size_t *caret);
+
+/* ---- motion (motion.c) ---- */
+
+typedef struct { double start; float duration; } ui_clock;
+ui_clock ui_clock_start(cui_ctx *ui, float duration);
+float ui_clock_linear(cui_ctx *ui, ui_clock c);          /* 0..1, asks for the next frame until done */
+float ui_clock_progress(cui_ctx *ui, ui_clock c);        /* ease out cubic */
+float ui_clock_between(cui_ctx *ui, ui_clock c, float from, float to);
+bool ui_clock_done(cui_ctx *ui, ui_clock c);
+void ui_motion_freeze(double at);                        /* self tests: every clock reads `at` seconds; < 0 off */
+void ui_motion_enable(bool on);                          /* the Animations setting: off, every clock is done as it starts */
+bool ui_motion_on(void);
+
+/* ---- chrome (chrome.c) ---- */
+
+enum { VIEW_FILES = 0, VIEW_SEARCH, VIEW_GIT };   /* the sidebar's views; the threads are in the panel at its foot */
+void ui_window(cui_ctx *ui, void (*sidebar_body)(cui_ctx *), void (*main_body)(cui_ctx *));
+void ui_set_view(cui_ctx *ui, int view);
+void ui_view_switch(cui_ctx *ui);
+void ui_preview_modes(cui_ctx *ui);               /* chrome.c: Markdown's source / split / preview, when the active tab previews */
+void ui_drag_area(cui_ctx *ui, const char *id, cui_size w);   /* chrome.c: an empty part of a bar in the title bar's band: moves the window */                 /* chrome.c: the files / search / Git switch (A's top bar, C's drawer) */
+enum { ICON_SIDEBAR, ICON_SIDEBAR_CLOSED, ICON_PLUS, ICON_REFRESH, ICON_ADD_FILE, ICON_ADD_FOLDER, ICON_COLLAPSE_ALL,
+       ICON_LOCATE, ICON_MORE, ICON_GEAR, ICON_CLOSE, ICON_NEW_THREAD, ICON_WORKTREE, ICON_CODE, ICON_SPLIT, ICON_EYE, ICON_FILTER, ICON_TERMINAL, ICON_FILES, ICON_GIT,
+       ICON_CLEAR_RESULTS, ICON_EXPAND_ALL, ICON_BACK, ICON_FORWARD, ICON_SEARCH, ICON_MAXIMIZE, ICON_RESTORE, ICON_PANEL, ICON_PANEL_OPEN, ICON_FAST };
+bool ui_icon_button(cui_ctx *ui, const char *id, int icon, float size, const char *tip);
+bool ui_double_click(cui_ctx *ui, const char *what);   /* this click is the second on `what` within 0.35 s */
+bool ui_file_previews(const char *path);          /* files.c: Markdown, shown as source, split or preview */
+bool ui_icon_toggle(cui_ctx *ui, const char *id, int icon, float size, const char *tip, bool on);   /* on: pressed, in selected_inactive */
+
+/* ---- tabs (tabs.c) ---- */
+
+void ui_tab_open_thread(int64_t thread);
+void ui_tab_open_file(int64_t root, const char *path, bool preview);
+void ui_tab_open_diff(int64_t thread, int64_t root);   /* a thread's turns; thread 0: the root's working tree */
+void ui_tab_close(int i);
+void ui_tab_activate(int i);
+
+/* ---- the window's state across runs (session.c) ---- */
+
+void ui_session_frame(cui_ctx *ui);              /* saves it when it changed, at most once a second */
+void ui_session_flush(void);                     /* on quit */
+size_t ui_drain_most(void);                      /* main.c: the most core events one frame applied (the drain's budget) */
+double ui_frame_slowest(bool reset);             /* main.c: the longest frame build (seconds) since the last reset */
+void ui_session_restore(const char *json);       /* EV_UI_STATE */
+void ui_session_prefetch(void);                  /* main.c, before the window: the restored window's first data asked for */
+int64_t ui_session_root(void);                   /* the root whose tabs and panes are live (model_current_root's, as of the last frame) */
+bool ui_nav_back(void);                          /* the tab shown before, in whichever root: false none */
+bool ui_nav_forward(void);
+bool ui_nav_can_back(void);
+bool ui_nav_can_forward(void);
+ui_tab *ui_tab_active(void);
+void ui_tabs_sync(void);                         /* once a frame, before the window is built */
+void ui_tabs_renamed(int64_t root, const char *from, const char *to);   /* tabs follow a rename */
+void ui_tabs_removed(int64_t root, const char *path);                    /* and close for what is gone */
+void ui_tabs_strip(cui_ctx *ui, int leaf, float max_w);   /* a pane's tabs: in the main card's top bar, or over the pane; max_w <= 0 no limit */
+bool ui_tabs_drop_hint(cui_vec2 m, cui_rect *out);   /* a tab dragged over the panes: where it would land */
+cui_rect ui_tabs_rect(int i);                    /* where tab i was drawn last frame */
+bool ui_tabs_test_ghost(void);   /* self test: a tab closed by its button, still narrowing */
+
+/* ---- search across the folder (searchview.c) ---- */
+
+void ui_search_view(cui_ctx *ui);                /* the sidebar's search view */
+void ui_search_focus(void);
+void ui_search_test_filters(cui_ctx *ui, const char *include, const char *exclude, bool replace_open, bool details_open);   /* self test */
+int ui_search_test_rows(void);
+void ui_search_test_drop_first(void);
+void ui_search_test_fold_first(void);
+float ui_search_test_second_head(cui_ctx *ui);
+void ui_search_tools(cui_ctx *ui, int64_t root);
+void ui_git_tools(cui_ctx *ui, int64_t root);
+void ui_git_test_repos(int *changed, int *clean, int *ntree);   /* self test */
+bool ui_git_test_ticked(const char *path);
+int ui_git_test_nested_ticked(void);
+int ui_git_test_untracked_ticked(void);
+bool ui_git_test_diff_split(void);
+void ui_git_test_skip(const char *path, bool skip);          /* self test */
+void ui_git_test_commit(int64_t root, const char *message);      /* the Git view's buttons in the sidebar's header */   /* the search view's buttons in the sidebar's header: refresh, clear, collapse all */                      /* the query field, next frame */
+void ui_search_test(cui_ctx *ui, const char *q); /* self test */
+bool ui_search_test_open(void);
+int ui_search_test_hits(int *files, bool *running);   /* self test: the hits so far */
+
+/* ---- quick open (picker.c, fuzzy.c) ---- */
+
+void ui_picker_open(cui_ctx *ui);                /* ⌘P */
+void ui_picker_open_query(cui_ctx *ui, const char *q);   /* open with a query: ">" commands, "@" symbols, "*" bookmarks */
+bool ui_picker_shown(void);
+void ui_picker_note_opened(const char *path);
+bool ui_branch_card_open(cui_ctx *ui);
+void ui_branch_test_rects(cui_rect *card, cui_rect *list);   /* self test */
+void ui_branch_test_open_groups(void);
+int ui_branch_test_listed(int64_t root);   /* self test: its folder's branches listed, -1 while on their way */
+void ui_branch_card(cui_ctx *ui, int64_t root, cui_rect anchor, bool clicked);   /* the status bar's branch card, over anchor */
+void ui_branch_test_open(cui_ctx *ui);
+int ui_picker_test_motion(float *opacity, float *scale);   /* self test */
+void ui_picker_test_close(cui_ctx *ui);
+int ui_picker_test_index(void);   /* self test: the file index's size */
+bool ui_picker_test_has_keys(void);   /* a file opened: quick open lists it first */
+void ui_picker(cui_ctx *ui, float width);        /* the card, in the main card's top layer */
+void ui_picker_test_query(const char *q);
+void ui_picker_test_enter(void);   /* a line icon on a hover fill; true when clicked */
+bool ui_hovering(cui_ctx *ui, const char *id);           /* the pointer is over what ui_painted drew under id last frame */
+cui_canvas_result ui_painted(cui_ctx *ui, const char *id, cui_size w, cui_size h, cui_paint_fn paint, const void *data, size_t size);
+/* a row painted cut (rect: last frame's, inset: its band's from the row's ends) shows whole while
+ * hovered: paint again on a card over its neighbours, need_w wide, growing in */
+int ui_reveal_test(float *grown);   /* self test: frames that showed a cut row whole, and how much wider it was last */
+void ui_reveal_frame(cui_ctx *ui);   /* once a frame, after the rows: draws the one shown whole */
+void ui_reveal(cui_ctx *ui, const char *id, cui_rect row, float inset, float need_w, bool hovered, cui_paint_fn paint, const void *data, size_t size);
+
+/* ---- actions (actions.c) ---- */
+
+void ui_cmd(int kind, int64_t project, int64_t thread, const char *s1, const char *s2, int i1, int seq);
+void ui_cmd_blob(int kind, int64_t project, int64_t thread, int seq, char *blob, size_t n);   /* blob handed over */
+void ui_add_project(void);                       /* folder picker, then the trust dialog */
+void ui_new_thread(int64_t project, bool worktree);   /* the project's draft, shown: made when its first message is sent */
+void ui_show_draft(int64_t project);
+void ui_session_follow(void);                              /* session.c: the window to the selection's root now */
+ui_thread *ui_shown_thread(void);
+void ui_open_project(int64_t project);                     /* its first thread running, else its blank page */
+void ui_thread_list_test_open_project(int64_t project);    /* self test: the project's header as clicked */                          /* the selected thread, else the draft shown */
+void ui_send_draft(ui_thread *d, const char *files_json);   /* the composer's send for a draft */
+void ui_create_thread(int64_t project, bool worktree);     /* a thread at once, with no message (self tests) */
+void ui_tab_open_draft(int64_t root);
+int ui_tabs_pseudo(cui_ctx *ui, const char *id, const char *title, bool active);   /* a tab not of M.tabs: 1 clicked, 2 closed */                      /* A: the draft's tab of the project whose folder root is */
+float ui_tabs_pseudo_width(cui_ctx *ui, const char *title);   /* tabs.c: its width and the gap after it */
+void ui_markdown_preview(cui_ctx *ui, const char *text);
+int ui_markdown_test_toc(bool *open, bool *pinned, int *headings);   /* self test */
+void ui_markdown_test_pin(bool on);
+cui_rect ui_markdown_test_bars(void);
+int64_t ui_term_root(void);                       /* whose terminals the panel shows: the folder the window is on */
+void ui_term_panel(cui_ctx *ui, int64_t root, float height);
+float ui_term_panel_height(float available);
+bool ui_term_panel_maximized(void);      /* the user's height within the window, or all of it maximized */
+int ui_term_active_slot(int64_t root);
+void ui_term_panel_focus(int64_t root);
+void ui_term_reclaim(void);                       /* after a thread or project went: the panels of folders no one is on */
+void ui_term_run_configs_edited(int64_t root);   /* EV_RUN_CONFIGS: .ycode/run.json is there, opened in a tab */
+char *ui_term_approvals(void);                    /* the run configurations agreed to, for the session */
+void ui_term_approvals_load(const char *text);
+int ui_term_test_split(int64_t root);           /* self test: panes in the tab in front after a split */
+int ui_term_test_runs(int64_t root);            /* run configurations known, -1 none asked */
+bool ui_term_test_run(int64_t root, const char *name);   /* true: it asks first */
+void ui_term_test_approve(void);
+int ui_term_test_run_tab(int64_t root, const char *name);
+int ui_term_test_add(int64_t root);             /* self test */
+int ui_term_test_tabs(int64_t root);
+void ui_term_test_close_active(int64_t root);
+void ui_term_test_click_close(void);
+void ui_term_test_maximize(bool on);   /* self test: the active tab closed as its button does */
+float ui_term_test_split_y(cui_ctx *ui, float *height);
+void ui_ask_discard(int64_t root, const char *path, bool untracked);   /* the Git view's Discard, confirmed first */
+void ui_select_thread(int64_t thread);
+void ui_load_changes(ui_thread *t, int turn);    /* asks the core; turn 0 = working tree (the thread's folder's) */
+void ui_load_root_changes(int64_t root);         /* a folder's working tree, with no thread */
+void ui_show_changes(ui_thread *t, int turn);    /* the sidebar's Git view, with those changes */
+void ui_toggle_changes(ui_thread *t);
+void ui_toggle_threads(void);
+bool ui_term_in_panel(void);                     /* threadpage.c: C, with the terminals a tab of the panel (PREF_TERM_PLACE) */
+bool ui_term_shown(void);                        /* the terminals show: A's card, C's panel tab */
+void ui_term_show(bool on);
+/* the request a thread waits on (EV_SUMMARY's copy of it): its options, allow once first (role
+ * UI_ASK_ALLOW), a reject second (UI_ASK_REJECT) when there is one, the rest after; and answering it */
+enum { UI_ASK_ALLOW, UI_ASK_REJECT, UI_ASK_OTHER };
+typedef struct { char id[64], name[96]; int role; } ui_ask_option;
+#define UI_ASK_OPTIONS 8
+int ui_ask_options(const ui_thread *t, ui_ask_option *out, int cap);
+void ui_ask_answer(ui_thread *t, const char *option);                   /* ⌘0: the threads panel */
+void ui_toggle_terminal(int64_t root);
+void ui_confirm_remove_project(int64_t project);
+void ui_confirm_revert(ui_thread *t, int turn);   /* back to just after `turn` */
+void ui_start_rename(ui_thread *t);
+void ui_dialogs(cui_ctx *ui);                    /* the dialogs, once per frame */
+
+/* ---- parts ---- */
+
+void ui_sidebar(cui_ctx *ui);
+void ui_conversation(cui_ctx *ui);
+/* self test: last frame's scroll anchor (its seq, its top on screen) and how many items were built, had
+ * their content, and had no measured height */
+char ui_chat_test_drew(void);
+char ui_files_test_drew(void);   /* self test: the file tab, the same letters */
+bool ui_chrome_test_git_dot(void);   /* self test: the Git view's dot drawn last frame */   /* self test: h held, e empty, s placeholders, c content */
+bool ui_chat_test_view(int *anchor_seq, float *anchor_y, int *built, int *loaded, int *estimated);
+void ui_chat_test_scroll(float y);             /* the chat scrolled to y (its own scope: panes push ids) */
+cui_scroll_info ui_chat_test_scroll_info(void);   /* the chat's scroll, last frame */
+void ui_conversation_of(cui_ctx *ui, ui_thread *t, bool focused);
+void ui_composer(cui_ctx *ui, ui_thread *t);
+void ui_git_view(cui_ctx *ui);                   /* the sidebar's Git view (gitview.c) */
+void ui_git_open_file(int i);                     /* changed file i, in the diff tab */
+void ui_diff_tab(cui_ctx *ui);                   /* the diff tab's content */
+void ui_files_panel(cui_ctx *ui, float width);
+void ui_files_tree(cui_ctx *ui);                  /* the sidebar's files view */
+void ui_files_expand(int64_t root, const char *path);
+int ui_badge_color(const ui_project *pr);        /* sidebar.c: Winc's color for the project's badge */
+void ui_files_new(int64_t root, bool dir);       /* a name field in the tree for a new file or folder */
+void ui_files_op_done(int64_t root, int op, bool ok, const char *path, const char *error);   /* EV_FILE_OP */
+void ui_files_locate(int64_t root);
+void ui_files_test_new(int64_t root, const char *folder, const char *name);
+void ui_files_test_rename(int64_t root, const char *from, const char *to);
+void ui_files_test_trash(int64_t root, const char *path);
+int ui_files_test_sticky(const char **top);
+bool ui_files_test_cut_row(cui_ctx *ui, float *x, float *y);   /* self test: a tree row half under the Outline header */
+void ui_files_test_hovers(int *rows, bool *head);
+float ui_files_test_fold(const char *path);
+void ui_files_test_toggle(int64_t root, const char *path);   /* self test: a folder's opening, 0..1, last frame */
+int ui_files_test_open(void);
+void ui_files_refresh(void);                    /* the tree's folders asked again */
+bool ui_files_test_listed(void);                /* self test: the tree's root is listed */
+bool ui_files_test_has(const char *path);       /* self test: the tree lists path */
+bool ui_files_test_row_point(const char *path, float *x, float *y);   /* self test: where a path's tree row is */                                 /* self test: folders open in the tree */            /* self test: tree rows and the header painted hovered */
+void ui_files_test_scroll(cui_ctx *ui, float y);              /* the file shown: its folders opened, scrolled to */   /* opens a folder of the tree (self test) */
+void ui_files_open(int64_t root, const char *path); /* reads the file into the preview */
+void ui_file_view(cui_ctx *ui);                   /* the previewed file, filling its tab */
+void ui_editor_view(cui_ctx *ui, int64_t root);   /* the previewed text in the editor (editor.c) */
+bool ui_editor_shows(void);
+int ui_editor_lines(void);
+void ui_editor_first_line(char *out, size_t cap);
+bool ui_editor_input(cui_ctx *ui, const cui_input_event *e);   /* keys and text while the editor has the keyboard */
+void ui_editor_saved(int64_t root, const char *path, bool ok);   /* EV_FILE_SAVED */
+bool ui_editor_dirty(int64_t root, const char *path);          /* the open file has unsaved edits */
+void ui_editor_test_edit(int line, const char *text);
+void ui_editor_test_find(const char *q, const char *repl, int *found, int *left);   /* self test */
+void ui_editor_test_undo(void);
+bool ui_editor_contains(const char *s);
+bool ui_editor_focused(void);
+void ui_editor_focus_next(void);
+/* the status bar's document items; false when no text is shown */
+typedef struct { int line, col; size_t selected; bool crlf, tabs, read_only, can_lock; int indent; const char *language; } ui_doc_status;
+bool ui_editor_status(ui_doc_status *s);
+void ui_editor_toggle_lock(void);
+const yc_symbol *ui_editor_symbols(int *n);      /* the open document's symbols (syntax/symbols.c), cached */
+int ui_editor_caret_line(void);
+bool ui_editor_name_at_caret(char *out, size_t cap, const yc_language **lang, const char **path);
+char *ui_editor_text(size_t *n);
+void ui_editor_test_caret(int line, int col);
+int ui_editor_caret_paints(void);
+void ui_editor_test_select(int l0, int c0, int l1, int c1);   /* self test */
+bool ui_editor_test_fold_point(int line, float *x, float *y);   /* self test: where a line's fold arrow is */   /* self test: frames that painted the caret */
+void ui_editor_test_comment(void);
+void ui_editor_test_scroll(int line);
+void ui_editor_test_fold(bool fold);
+void ui_editor_test_fold_moving(bool fold);
+bool ui_editor_test_fold_motion(void);
+int ui_editor_rows(void);
+bool ui_editor_opening(void);
+enum { ED_SAVE, ED_FIND, ED_REPLACE, ED_COMMENT, ED_FOLD, ED_UNFOLD, ED_DEFINITION, ED_USAGES, ED_SELECT_NEXT, ED_BOOKMARK, ED_FORMAT, ED_COPY_REFERENCE };
+bool ui_editor_run(int what);
+void ui_editor_formatted(int64_t root, int seq, const char *path, const char *text, const char *err);   /* EV_FORMATTED */
+int ui_editor_bookmarks(const size_t **lines);           /* the open document's bookmarked lines, from 0, in order */
+void ui_editor_line_text(size_t line, char *out, size_t cap);   /* a line's text without its indent */
+bool ui_editor_test_bookmark(size_t line);               /* self test: toggle one; whether the line has one now */
+void ui_editor_test_format(void);
+bool ui_editor_test_drew(cui_ctx *ui, const char *path, char *first, size_t cap);   /* self test: that file drawn this frame or the last, its first line then */
+void ui_editor_test_filter(const char *q, bool only);
+bool ui_editor_test_menu_open(cui_ctx *ui);
+
+/* the shortcut table (keys.c): what menus, the command palette and tooltips show */
+enum { UI_K_NONE = 0, UI_K_NEW_THREAD, UI_K_GO_TO_FILE, UI_K_COMMANDS, UI_K_FIND_IN_FILES, UI_K_TERMINAL, UI_K_SPLIT, UI_K_CLOSE_TAB,
+       UI_K_THREADS, UI_K_VIEW_FILES, UI_K_VIEW_SEARCH, UI_K_VIEW_GIT, UI_K_CHANGES, UI_K_FILES_BESIDE, UI_K_COMMIT,
+       UI_K_SAVE, UI_K_FIND, UI_K_REPLACE, UI_K_COMMENT, UI_K_FOLD, UI_K_UNFOLD, UI_K_DEFINITION, UI_K_USAGES,
+       UI_K_SELECT_NEXT, UI_K_BOOKMARK, UI_K_BOOKMARKS, UI_K_FORMAT, UI_K_CUT, UI_K_COPY, UI_K_PASTE, UI_K_COPY_REFERENCE,
+       UI_K_UNDO, UI_K_REDO, UI_K_SELECT_ALL, UI_K_SETTINGS, UI_K_BACK, UI_K_FORWARD, UI_K_COUNT };
+const char *ui_keys(int k);                      /* "⇧⌘P" (macOS) or "Ctrl+Shift+P"; NULL for none (UI_K_NONE) */
+const char *ui_tip(const char *label, int k);    /* "label  keys", for a tooltip */
+const char *ui_key_name(int k);                  /* what the shortcut does, in the current language; NULL none */
+void ui_editor_test_ask(void);   /* self test: Ask the agent about the selection */   /* a command palette entry on the focused document */
+void ui_sidebar_test_project_menu(void);   /* self test */
+void ui_set_theme_mode(cui_ctx *ui, int mode);   /* sidebar.c: 0 light, 1 dark, 2 the system's */
+extern int ui_theme_mode;
+bool ui_editor_has(int64_t root, const char *path);
+const char *ui_editor_base(int64_t root, const char *path);   /* its text as on disk, while a document has it */
+void ui_editor_use(int slot);
+void ui_editor_frame_begin(void);
+void ui_editor_flush_backups(void);   /* main.c, on quit */   /* main.c, each frame: the keyboard only for editors drawn again */       /* the editor the calls below are for: each pane that shows a file has one */
+int ui_editor_slot(void);
+void ui_editor_release(int slot);   /* its pane closed */
+void ui_editor_move(int from, int to, int64_t root, const char *path);   /* a file's tab moved to another pane: its edits go along */
+bool ui_editor_view_held(cui_ctx *ui);     /* the pane's document as it was, no input: false none */
+void ui_editor_view_idle(cui_ctx *ui, const ui_tab *tab);   /* a pane without the focus: the file it last showed, as it was */
+
+/* panes.c: the main card's split tree; one editor slot per leaf */
+#define YC_PANES 4
+int ui_panes_count(void);
+int ui_pane_focused(void);
+int ui_pane_tab(int leaf);                      /* the tab the leaf shows, -1 none */
+void ui_pane_show(int tab);
+bool ui_pane_in_top_row(int leaf);
+int ui_panes_top_row(int *leaves, float *shares);
+int ui_pane_split(int leaf, int side, int tab);  /* side 0 right, 1 below, 2 left, 3 above */
+void ui_pane_move(int tab, int leaf);
+void ui_panes_prune(void);
+void ui_panes_save(char *out, size_t cap);
+void ui_panes_load(const char *text);
+void ui_panes_draw(cui_ctx *ui, void (*leaf_fn)(cui_ctx *, int));
+cui_rect ui_pane_rect(int leaf);
+int ui_pane_at(cui_vec2 m, int *side);
+void ui_split_active(void);
+/* bench.c: the performance budgets (YCODE_BENCH) */
+void ui_bench_frame_done(double seconds);
+bool ui_bench_step(cui_ctx *ui);
+bool ui_bench_restore(cui_ctx *ui, double started);   /* YCODE_BENCH=restore, each frame: true when it reported */
+void ui_bench_file_opened(double at);
+/* codeblock.c: a code block in the conversation (fold: lines shown before "Show all", 0 all) */
+void ui_code_view(cui_ctx *ui, const char *id, const char *lang, const char *code, int len, int fold);
+void ui_markdown_code(cui_ctx *ui, void *user, const char *lang, const char *code, int len, int index);   /* cui_markdown's code_block */
+const cui_syntax_span *ui_code_spans(const char *lang, const char *code, int len, int *count);
+void ui_search_replace_all(int64_t root);                     /* searchview.c */
+void ui_search_replaced(const yc_msg *m);                     /* EV_REPLACED */
+int ui_search_test_replaced(void);
+void ui_search_test_replace(int64_t root, const char *repl);
+bool ui_git_test_stage(int i, bool staged);   /* gitview.c, self test */
+void ui_tabs_test_pick(int i);                 /* tabs.c, self test: the tab as clicked in its strip */
+bool ui_chrome_test_status_file(void);         /* chrome.c, self test: the status bar had a file's items last frame */
+bool ui_git_test_review(bool *revert_shown);   /* the review bar was built last frame; with Undo this turn */
+void ui_git_test_review_click(int which);      /* 0 Accept, 1 Undo, 2 Continue, as a click next frame */
+void ui_palette_open(cui_ctx *ui);   /* picker.c: ⇧⌘P, the picker on its commands */
+unsigned ui_chat_test_card_frames(void);                 /* chat.c, self test: frames the request card was built in */
+int ui_chat_test_asks_answered(void);                    /* requests answered from the card */
+const char *ui_chat_test_group(int *built);             /* the last tool run's row as built; runs built last frame */
+const char *ui_chat_test_idle(void);
+void ui_composer_attached(int64_t thread, int64_t project, int seq, const char *path, const char *error);   /* EV_ATTACHED */
+const char *ui_composer_test_model_label(void);
+void ui_composer_test_paste_png(ui_thread *t, unsigned char *png, size_t n);
+void ui_composer_test_send(ui_thread *t);                                        /* as the send button */   /* a picture as pasted (png handed over) */            /* composer.c: "model · level" as last built */
+void ui_composer_test_pick(ui_thread *t, const char *category, int k);   /* a config choice made as the composer would */                       /* the empty thread's line as last drawn */
+void ui_chat_test_toggle_group(int64_t thread);         /* the thread's last run opens or closes as a click would */
+void ui_threadpage_sidebar(cui_ctx *ui);               /* threadpage.c (C): the thread list as the sidebar */
+void ui_threadpage_main(cui_ctx *ui);                  /* the page and the panel beside it */
+void ui_panel_toggle(void);
+void ui_panel_show_view(int view);                     /* the panel open on a sidebar view (VIEW_*) */
+void ui_panel_show_changes(ui_thread *t, int turn);    /* the panel open on the thread's diff tab (turn 0: every change) */
+const char *ui_threadpage_test_drew(bool *launcher_shown);
+bool ui_threadpage_test_drawer_open(void);             /* self test: the drawer fully open last frame */   /* self test: "p" page, "P" panel, "M" panel over the page */
+void ui_main_panes(cui_ctx *ui);                        /* view.c: the panes and their tabs' content */
+void ui_thread_list(cui_ctx *ui);                       /* threadlist.c: the list, filling its box */
+void ui_thread_list_counts(int *waiting, int *running, int *review);  /* what waits for you, runs, waits for review (the panel's header) */
+void ui_thread_list_test_open(int64_t thread);          /* self test: the thread's row as clicked */
+void ui_thread_list_test_answer(int64_t thread);        /* self test: the thread's row answers allow once */
+void ui_thread_list_test_hover(int64_t thread);         /* self test: the thread's row drawn hovered (0 none) */
+int ui_thread_list_test_answered(void);
+float ui_sidebar_test_threads_height(void);             /* the threads panel's list height last frame, 0 closed */   /* view.c: ⌘\\ */
+void ui_editor_caret_drawn(float *drawn, float *target);
+extern int ui_smooth_caret;   /* the caret slides when it moves: 0 off, 1 snappy, 2 gliding (Winc's smooth caret) */   /* a large file is being read */
+void ui_editor_test_down(cui_ctx *ui);
+const char *ui_editor_sticky(void);
+void ui_editor_test_carets_below(cui_ctx *ui, int n);
+void ui_editor_test_select_next(int times);
+void ui_editor_test_type(cui_ctx *ui, const char *s);
+void ui_editor_test_undo_one(void);
+int ui_editor_carets(void);
+bool ui_editor_test_bracket(long *a, long *b);
+/* ---- go to definition, usages (nav.c), shown in the quick open card ---- */
+void ui_nav_find(cui_ctx *ui, bool usages);      /* F12, shift F12: the name under the caret */
+bool ui_nav_shown(void);
+int ui_nav_count(void);                          /* results now */
+void ui_nav_choose(int i);                       /* go to result i */
+const char *ui_nav_title(void);
+typedef struct { const char *path; int line, col, len; const char *text; bool here; } ui_nav_hit;
+bool ui_nav_hit_at(int i, ui_nav_hit *h);
+void ui_nav_close(void);
+bool ui_nav_running(void);                /* the project's hits may still come (self test) */
+void ui_nav_frame(void);                  /* the caret's line, -1 no document */
+void ui_icon_symbol(cui_ctx *ui, float x, float y, int kind, cui_color c);   /* fileicons.c: the outline's marks */   /* the editor takes the keyboard when it next draws */
+void ui_fit_text(cui_ctx *ui, cui_font font, float size, const char *text, float max, bool middle, char *out, size_t cap);   /* textfit.c */
+void ui_distinct_folder(const char *path, const char *const *others, int nothers, char *out, size_t cap);
+float ui_line_top(cui_ctx *ui, cui_font font, float size, float y, float lh);   /* fonts.c: Winc's code line placement */
+float ui_icon_center_y(cui_ctx *ui, float size, float row_y, float row_h);   /* fonts.c: an icon level with the row's text */
+float ui_text_top(cui_ctx *ui, cui_font font, float size, float row_y, float row_h);   /* fonts.c: Winc's text placement in a row */
+bool ui_editor_selection_is(const char *s);
+bool ui_editor_has_text(const char *s);                          /* self test: a disk change came in as one undoable step */            /* self test: type at a line's end, then save */
+void ui_show_files(int64_t root);                 /* opens the panel on the files tab */
+
+const char *ui_lang_for(const char *path);       /* code highlighting by file extension */
+
+bool ui_thread_busy(const ui_thread *t);
+
+/* ---- fonts (fonts.c) ---- */
+
+void ui_fonts_install(cui_ctx *ui);              /* once, after the window opens */
+void ui_fonts_release(void);                     /* after the window is gone */
+void ui_fonts_frame(cui_ctx *ui);                /* each frame before it is built: fonts for missing characters */
+const char *ui_fonts_chinese(int medium);        /* the face in use, "" when none */
+typedef struct {
+    int loaded;              /* faces loaded, the Chinese ones too */
+    int found, missed;       /* characters a font was loaded for, and those no font has */
+    double seconds, slowest; /* spent looking fonts up: in all, and in the slowest frame */
+} ui_font_stats;
+void ui_fonts_stats(ui_font_stats *s);
+
+#endif

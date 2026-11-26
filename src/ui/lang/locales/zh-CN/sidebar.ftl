@@ -1,0 +1,43 @@
+## 侧栏
+
+sidebar-running = { $n } 个运行中
+sidebar-add-project = 添加项目…
+sidebar-remove-project = 移除项目
+sidebar-no-project = 没有项目
+sidebar-new-worktree = 在工作树中新建会话
+sidebar-new-file = 新建文件
+sidebar-new-folder = 新建文件夹
+sidebar-collapse = 折叠文件夹
+sidebar-locate = 在文件树中显示打开的文件
+sidebar-delete-thread = 删除会话
+sidebar-no-projects = 添加一个项目文件夹，就可以和 Agent 开始一个会话。
+sidebar-no-threads = 还没有会话。按 { $keys } 新建一个。
+sidebar-ago-now = 刚刚
+sidebar-ago-minutes = { $n } 分钟
+sidebar-ago-hours = { $n } 小时
+sidebar-ago-days = { $n } 天
+sidebar-ago-weeks = { $n } 周
+
+## 会话列表和会话面板
+
+threads-title = 会话
+threads-waiting = 等你
+threads-waiting-count = { $n } 等你
+threads-chip-approval = 待审批
+threads-chip-review = 待验收
+threads-review-count = { $n } 待验收
+threads-show-more = 展开显示另外 { $n } 条
+threads-show-less = 收起
+threads-more-options = 更多选项
+threads-open = 打开会话
+draft-title = 新会话
+draft-discard = 丢弃草稿
+
+## 会话页的面板
+
+panel-find = 转到文件（{ $keys }），或输入 > 运行命令
+panel-open-label = 打开
+panel-new-tab = 新标签页
+panel-close = 关闭面板
+panel-drawer = 文件、搜索和 Git
+panel-toggle = 对话旁边的面板

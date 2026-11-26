@@ -1,0 +1,8 @@
+2026-11-24T10:00:00.123Z INFO  server started on 127.0.0.1:8080 in 35ms
+2026-11-24 10:00:01 [ERROR] failed to open /var/lib/app/data.db: permission denied
+Nov 24 10:00:02 host app[123]: WARN retrying request id=8f14e45f-ceea-467a-9575-a6d2b5f3c6e1
+Traceback (most recent call last):
+  File "/usr/lib/python3/a.py", line 3, in <module>
+ValueError: bad value
+    at com.example.Main.run(Main.java:42)
+level=debug msg="done" duration=1.5s url=https://example.com/a?b=c

@@ -1,0 +1,8 @@
+{"type": "system", "subtype": "init", "session_id": "S", "model": "opus", "permissionMode": "default", "slash_commands": ["review", "init"], "tools": ["Bash"]}
+{"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "thinking_delta", "thinking": "hmm"}}}
+{"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "Hello"}}}
+{"type": "assistant", "uuid": "u1", "message": {"id": "msg1", "content": [{"type": "text", "text": "Hello"}, {"type": "tool_use", "id": "tu1", "name": "Bash", "input": {"command": "ls"}}, {"type": "tool_use", "id": "tu2", "name": "TodoWrite", "input": {"todos": [{"content": "a", "status": "in_progress"}]}}]}}
+{"type": "control_request", "request_id": "r1", "request": {"subtype": "can_use_tool", "tool_name": "Bash", "input": {"command": "ls"}, "tool_use_id": "tu1", "permission_suggestions": [{"type": "setMode", "mode": "acceptEdits"}]}}
+{"type": "control_request", "request_id": "r2", "request": {"subtype": "can_use_tool", "tool_name": "AskUserQuestion", "input": {"questions": [{"question": "Which?", "options": [{"label": "A"}, {"label": "B"}]}]}}}
+--
+{"type": "result", "subtype": "error_during_execution", "is_error": true, "errors": ["boom"]}

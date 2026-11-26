@@ -1,0 +1,2 @@
+echo <<<EOT
+  EOT;

@@ -1,0 +1,950 @@
+/* The files panel: the thread's folder as a tree, folders listed on demand by
+ * the core, and a preview of the chosen file (source, rendered Markdown,
+ * JSON or an image). Text files over 1 MB open in the editor too, read on a thread of their own. */
+#include "ui/res.h"
+#include "ui/ui_internal.h"
+#include <cui/cui_app.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <math.h>
+
+#define TREE_INDENT 14.0f
+
+static struct {
+    cui_texture tex;
+    int w, h;
+    char *path;
+    cui_image_view view;
+} IMG;
+
+/* a folder of the tree: its RK_DIR, used while the tree shows it (watched: it follows the disk); NULL
+ * until it is listed */
+static yc_rkey dir_key(const char *path) {
+    yc_rkey k = { RK_DIR, M.files.root, 0, path };
+    return k;
+}
+
+static const ui_dir *find_dir(const char *path) {
+    if (!M.files.root) return NULL;
+    return ui_res_use(dir_key(path), YC_PRIO_VISIBLE)->data;
+}
+
+/* every folder the tree shows, asked again (the Refresh button) */
+void ui_files_refresh(void) {
+    if (M.files.root) ui_res_refresh(ui_rkey(RK_GITSTATUS, M.files.root));   /* the Refresh button: the letters too */
+    ui_res_refresh(dir_key(""));
+    for (int i = 0; i < M.files.nopen; i++) ui_res_refresh(dir_key(M.files.open[i]));
+}
+
+bool ui_files_test_has(const char *path) {   /* self test: the tree lists path (its folder as listed now) */
+    const char *slash = strrchr(path, '/');
+    char parent[512];
+    snprintf(parent, sizeof parent, "%.*s", slash ? (int)(slash - path) : 0, path);
+    const ui_res *r = M.files.root ? ui_res_peek(dir_key(parent)) : NULL;
+    const ui_dir *d = r ? r->data : NULL;
+    for (int i = 0; d && i < d->n; i++) if (!strcmp(d->names[i], slash ? slash + 1 : path)) return true;
+    return false;
+}
+
+bool ui_files_test_listed(void) {   /* self test: the tree's root is listed */
+    const ui_res *r = M.files.root ? ui_res_peek(dir_key("")) : NULL;
+    return r && r->state == RS_READY;
+}
+
+static int open_index(const char *path) {
+    for (int i = 0; i < M.files.nopen; i++) if (!strcmp(M.files.open[i], path)) return i;
+    return -1;
+}
+
+static void toggle_open(int64_t root, const char *path) {
+    ui_files *F = &M.files;
+    int i = open_index(path);
+    if (i >= 0) {
+        free(F->open[i]);
+        F->open[i] = F->open[--F->nopen];
+        return;
+    }
+    F->open = realloc(F->open, sizeof(char *) * (size_t)(F->nopen + 1));
+    F->open[F->nopen++] = yc_strdup(path);   /* listed as the tree uses it (find_dir) */
+    (void)root;
+}
+
+/* the file the files view and the focused pane show: its content is a resource (model_file), used
+ * by whoever draws it */
+void ui_files_open(int64_t root, const char *path) {
+    (void)root;
+    ui_files *F = &M.files;
+    yc_replace(&F->path, path);
+    F->goto_line = F->goto_at = F->goto_len = 0;
+    F->markdown_source = false;
+}
+
+/* the text of a file as on disk: its copy's, or the editor's base once the editor took the copy's;
+ * NULL until it is here (taken and gone: asked for again) */
+static const char *shown_text(int64_t root, const char *path, const ui_file_state *fs) {
+    if (fs->kind != FILE_TEXT) return NULL;
+    if (fs->body) return fs->body;
+    const char *base = ui_editor_base(root, path);
+    if (base) return base;
+    if (fs->taken) model_file_refetch(root, path);
+    return NULL;
+}
+
+/* The tab's file while it is on its way: for 150 ms the pane keeps showing the document it had (the
+ * new one, read in a frame or two, takes its place with no empty frame between); after that, code
+ * placeholders where the editor will be, and the text fades in over them when it comes */
+#define FILE_FADE 0.12
+#define FILE_HOLD 0.15
+static struct { int64_t root; char *path; bool waited, held; double shown_at, since; } FV;
+
+static char fv_drew;   /* self test: what the file tab drew last: h held, e empty, s placeholders, c content */
+char ui_files_test_drew(void) { return fv_drew; }
+
+static void file_wait(cui_ctx *ui, const ui_file_state *fs) {
+    double now = cui_time(ui);
+    if (!FV.since) FV.since = fs->since > 0 ? fs->since : now;
+    if (now - FV.since < FILE_HOLD && ui_editor_view_held(ui)) { FV.held = true; fv_drew = 'h'; cui_request_wakeup(ui, (float)(FILE_HOLD - (now - FV.since))); return; }
+    /* nothing to hold (the first file of the pane, a restored session): placeholders at once; after a hold,
+     * from its end. The text fades in over them */
+    FV.waited = true;
+    fv_drew = 's';
+    kit_skeleton_box(ui, "file-wait", CUI_FILL, CUI_FILL, KIT_SKELETON_CODE, UI_CODE_LINE, FV.held ? FV.since : KIT_AT_ONCE(FV.since));
+}
+
+/* the content's opacity this frame: 1, or fading in after a wait */
+static float file_shown(cui_ctx *ui) {
+    double now = cui_time(ui);
+    if (FV.waited) { FV.waited = false; FV.shown_at = now; }
+    if (FV.shown_at <= 0 || now - FV.shown_at >= FILE_FADE) { FV.shown_at = 0; return 1; }
+    cui_request_wakeup(ui, 0);
+    float k = (float)((now - FV.shown_at) / FILE_FADE);
+    return k < 0.02f ? 0.02f : k;
+}
+
+/* the read only view's colors, worked out once per version of the text */
+static struct { char *path; uint64_t ver; const char *text; cui_syntax_span *spans; int n; } PV;
+
+static void preview_spans(const char *path, uint64_t ver, const char *text) {
+    if (PV.path && !strcmp(PV.path, path) && PV.ver == ver && PV.text == text) return;
+    free(PV.spans);
+    PV.spans = NULL;
+    PV.n = 0;
+    yc_replace(&PV.path, path);
+    PV.ver = ver;
+    PV.text = text;
+    if (text) PV.spans = ui_syntax_spans(ui_syntax_for_path(path, text), text, strlen(text), &PV.n);
+}
+
+/* the tree shows a root's folder: kept as it is (open folders, scroll, git letters) while it is that
+ * root's, as for every thread on the folder; listed afresh for another root */
+static void files_follow(int64_t root) {
+    if (M.files.root != root) model_files_reset(root);
+}
+
+void ui_show_files(int64_t root) {
+    if (!root) return;
+    M.diff_open = true;
+    M.panel = PANEL_FILES;
+    files_follow(root);
+}
+
+/* One row of the tree, Winc's (crates/winc-app/src/view/workspace/sidebar.rs,
+ * draw_tree_entry): a pill 8 in from the card's edges, indent guides, the
+ * chevron at 14 + depth * 16 + 4, the icon 14 after it, the name at 48 +
+ * depth * 16; folders in the muted color, files in the text color. */
+typedef struct {
+    char name[256];
+    int depth;
+    bool dir, open, selected, hovered, focused;
+    float turn;              /* the chevron: 0 closed, 1 open, between while it turns */
+    char git;                /* the git letter, 0 none: a folder shows a dot */
+    bool agent;              /* the agent changed it this turn: a spark after the name */
+} tree_row_paint;
+
+static yc_color git_color(const yc_palette *p, char letter) {
+    switch (letter) {
+    case 'M': case 'R': return p->git[YC_GIT_MODIFIED];
+    case 'A': case 'U': return p->git[YC_GIT_ADDED];
+    case 'D': return p->git[YC_GIT_DELETED];
+    default: return p->git[YC_GIT_CONFLICT];
+    }
+}
+
+static void paint_tree_row(cui_ctx *ui, cui_rect row, void *user) {
+    const tree_row_paint *r = user;
+    const yc_palette *p = ui_pal();
+    kit_row_band(ui, row, r->selected, r->focused, r->hovered);
+    float indent = row.x + 14, cy = row.y + row.h / 2;
+    for (int level = 0; level < r->depth; level++)
+        cui_draw_rect(ui, (cui_rect){ roundf(indent + (float)level * UI_TREE_INDENT + 4), row.y, 1, row.h }, CUI_CORNERS(0), ui_c(p->indent_guide));
+    float x = indent + (float)r->depth * UI_TREE_INDENT;
+    if (r->dir) ui_icon_chevron(ui, x + 4, cy, 6, r->turn * 1.57079633f, ui_c(p->text_dim));
+    x += 14;
+    if (r->dir) ui_icon_folder(ui, x, roundf(cy - 6), r->open, ui_c(p->folder));
+    else ui_icon_file(ui, x + 1.5f, cy, r->name, p->dark);
+    float lx = row.x + 48 + (float)r->depth * UI_TREE_INDENT, text_right = row.x + row.w - 12;
+    /* Winc's git mark at the right end: a file's letter, a dot on a folder with changes in it */
+    if (r->git) {
+        char letter[2] = { r->git, 0 };
+        float mw = r->dir ? 6 : cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, letter, -1).width, mx = row.x + row.w - 16 - mw;
+        cui_color gc = ui_c(git_color(p, r->git));
+        if (r->dir) cui_draw_rect(ui, (cui_rect){ mx, cy - 3, 6, 6 }, CUI_CORNERS(3), gc);
+        else cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ mx, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, row.y, row.h) }, gc, letter, -1);
+        text_right = mx - 6;
+    }
+    cui_push_clip(ui, (cui_rect){ lx, row.y, text_right - lx > 0 ? text_right - lx : 0, row.h });
+    cui_color name_c = ui_c(r->git ? git_color(p, r->git) : p->text);
+    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, (cui_vec2){ lx, ui_text_top(ui, CUI_FONT_BODY, UI_FONT, row.y, row.h) }, name_c, r->name, -1);
+    if (r->agent) {   /* ycode's own mark: a four-pointed spark in the accent, after the name */
+        float sx = lx + cui_measure_text(ui, CUI_FONT_BODY, UI_FONT, r->name, -1).width + 8, a = 3.5f, b = 1.0f;
+        yc_stroke s[4] = { { YC_STROKE_LINE, { sx, cy - a, sx + b, cy - b, 0 } }, { YC_STROKE_LINE, { sx + b, cy - b, sx + a, cy, 0 } },
+                           { YC_STROKE_LINE, { sx + a, cy, sx + b, cy + b, 0 } }, { YC_STROKE_LINE, { sx + b, cy + b, sx, cy + a, 0 } } };
+        yc_stroke t[4] = { { YC_STROKE_LINE, { sx, cy - a, sx - b, cy - b, 0 } }, { YC_STROKE_LINE, { sx - b, cy - b, sx - a, cy, 0 } },
+                           { YC_STROKE_LINE, { sx - a, cy, sx - b, cy + b, 0 } }, { YC_STROKE_LINE, { sx - b, cy + b, sx, cy + a, 0 } } };
+        ui_stroke(ui, s, 4, YC_STROKE_W, ui_c(p->accent));
+        ui_stroke(ui, t, 4, YC_STROKE_W, ui_c(p->accent));
+    }
+    cui_pop_clip(ui);
+}
+
+/* ---- a new file or folder: a field in the tree, at the top of its folder (Winc's tree entry) ---- */
+
+static struct {
+    bool on, dir, focus;
+    char parent[512];      /* the folder it goes in, "" the root */
+    char name[256];
+} NEW;
+
+static void parent_of(const char *path, char *out, size_t cap) {
+    const char *slash = path ? strrchr(path, '/') : NULL;
+    snprintf(out, cap, "%.*s", slash ? (int)(slash - path) : 0, slash ? path : "");
+}
+
+/* a name field for a new file or folder in `parent` ("" the root; NULL: beside the file shown,
+ * or in the folder clicked last) */
+static void new_in(int64_t root, bool dir, const char *parent) {
+    if (!root) return;
+    memset(&NEW, 0, sizeof NEW);
+    NEW.on = NEW.focus = true;
+    NEW.dir = dir;
+    if (parent) snprintf(NEW.parent, sizeof NEW.parent, "%s", parent);
+    else if (M.files.folder_pick && *M.files.folder_pick) snprintf(NEW.parent, sizeof NEW.parent, "%s", M.files.folder_pick);
+    else parent_of(M.files.path, NEW.parent, sizeof NEW.parent);
+    /* the folders above it open, so the field shows */
+    char at[512] = "";
+    for (const char *p = NEW.parent; *p;) {
+        const char *s = strchr(p, '/');
+        size_t n = s ? (size_t)(s - NEW.parent) : strlen(NEW.parent);
+        snprintf(at, sizeof at, "%.*s", (int)n, NEW.parent);
+        if (open_index(at) < 0) toggle_open(root, at);
+        if (!s) break;
+        p = s + 1;
+    }
+}
+
+void ui_files_new(int64_t root, bool dir) { new_in(root, dir, NULL); }
+
+/* A name typed in the tree (a new entry, a rename), as Winc's draw_name_input: no box of its own,
+ * the row's pill in the hover color under it, so the line reads as the row it becomes; the
+ * indent guides, the icon (the file's kind follows the name as it is typed) and the text where
+ * a row's are. */
+typedef struct { bool dir, open; int depth; char name[256]; } entry_paint;
+
+static void paint_entry(cui_ctx *ui, cui_rect row, void *user) {
+    const entry_paint *e = user;
+    const yc_palette *p = ui_pal();
+    cui_draw_rect(ui, (cui_rect){ row.x + 8, row.y + 1, row.w - 16, row.h - 2 }, CUI_CORNERS(UI_RADIUS_ROW), ui_over(p->editor_bg, p->hover));
+    float indent = row.x + 14, cy = row.y + row.h / 2;
+    for (int level = 0; level < e->depth; level++)
+        cui_draw_rect(ui, (cui_rect){ roundf(indent + (float)level * UI_TREE_INDENT + 4), row.y, 1, row.h }, CUI_CORNERS(0), ui_c(p->indent_guide));
+    float x = indent + (float)e->depth * UI_TREE_INDENT + 14;
+    if (e->dir) ui_icon_folder(ui, x, roundf(cy - 6), e->open, ui_c(p->folder));
+    else ui_icon_file(ui, x + 1.5f, cy, e->name, p->dark);
+}
+
+static int name_field(cui_ctx *ui, const char *id, int depth, bool dir, char *buf, size_t cap, const char *placeholder, bool autofocus) {
+    int r = 0;
+    cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_PX(UI_TREE_ROW)) {
+        entry_paint e;
+        memset(&e, 0, sizeof e);
+        e.dir = dir;
+        e.depth = depth;
+        snprintf(e.name, sizeof e.name, "%s", buf);
+        cui_canvas(ui, "entry-pill", CUI_FILL, CUI_FILL, paint_entry, &e, sizeof e);
+        cui_row(ui, .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_CENTER, .pad_left = 48 + (float)depth * UI_TREE_INDENT, .pad_right = 12) {
+            r = kit_input(ui, id, buf, cap, .placeholder = placeholder, .autofocus = autofocus, .height = UI_TREE_ROW - 4);
+        }
+    }
+    return r;
+}
+
+/* a rename in place: the row's name becomes a field */
+static struct {
+    bool on, focus;
+    char path[512];        /* what is renamed */
+    char name[256];
+    char pending[512];     /* sent, the reply not back yet: the old path */
+} REN;
+
+/* the reply: the folder listed again; a new file opens; tabs follow a rename and close for the trash */
+void ui_files_op_done(int64_t root, int op, bool ok, const char *path, const char *error) {
+    if (!ok) {
+        if (error) { yc_replace(&M.toast_text, error); M.toast_tone = 2; }
+        if (op == FILE_OP_RENAME) REN.pending[0] = 0;   /* only the rename's own reply ends it */
+        return;
+    }
+    if (!path) return;
+    if (op == FILE_OP_RENAME && REN.pending[0]) { ui_tabs_renamed(root, REN.pending, path); REN.pending[0] = 0; }
+    if (op == FILE_OP_TRASH) ui_tabs_removed(root, path);
+    if (root != M.files.root) return;
+    char parent[512];
+    parent_of(path, parent, sizeof parent);
+    ui_res_refresh(dir_key(parent));   /* at once, not when the folder's watch tells */
+    if (op == FILE_OP_NEW_FILE) ui_tab_open_file(root, path, false);
+}
+
+static void rename_entry(cui_ctx *ui, int64_t root, int depth, bool dir) {
+    {
+        int r = name_field(ui, "ren-name", depth, dir, REN.name, sizeof REN.name, TR(files_new_name), REN.focus);
+        REN.focus = false;
+        if (cui_key_pressed(ui, CUI_KEY_ESCAPE)) REN.on = false;
+        if (r & CUI_SUBMITTED) {
+            REN.on = false;
+            const char *slash = strrchr(REN.path, '/'), *old = slash ? slash + 1 : REN.path;
+            if (REN.name[0] && strcmp(REN.name, old) && !strchr(REN.name, '/') && strcmp(REN.name, ".") && strcmp(REN.name, "..")) {
+                char *to = slash ? yc_printf("%.*s/%s", (int)(slash - REN.path), REN.path, REN.name) : yc_strdup(REN.name);
+                snprintf(REN.pending, sizeof REN.pending, "%s", REN.path);
+                ui_cmd(CMD_FILE_OP, 0, root, REN.path, to, FILE_OP_RENAME, 0);
+                free(to);
+            }
+        }
+    }
+}
+
+static void new_in(int64_t root, bool dir, const char *parent);
+
+/* a row's menu, in the order of Winc's tree menu: new, reveal, copy, rename and trash */
+static void row_menu(cui_ctx *ui, int64_t root, const char *child, const char *name, bool dir) {
+    if (!kit_context_menu_begin(ui, "row-menu")) return;
+    char parent[512];
+    if (dir) snprintf(parent, sizeof parent, "%s", child);
+    else parent_of(child, parent, sizeof parent);
+    if (kit_menu_item(ui, TR(files_new_file))) new_in(root, false, parent);
+    if (kit_menu_item(ui, TR(files_new_folder))) new_in(root, true, parent);
+    kit_menu_separator(ui);
+    const char *reveal = TR(files_reveal);
+    if (kit_menu_item(ui, reveal)) ui_cmd(CMD_FILE_OP, 0, root, child, NULL, FILE_OP_REVEAL, 0);
+    kit_menu_separator(ui);
+    if (kit_menu_item(ui, TR(files_copy_path))) {
+        char *full = yc_printf("%s/%s", model_root_path(root), child);
+        cui_set_clipboard_text(ui, full);
+        free(full);
+    }
+    if (kit_menu_item(ui, TR(files_copy_relative))) cui_set_clipboard_text(ui, child);
+    kit_menu_separator(ui);
+    if (kit_menu_item(ui, TR(files_rename))) {
+        REN.on = REN.focus = true;
+        snprintf(REN.path, sizeof REN.path, "%s", child);
+        snprintf(REN.name, sizeof REN.name, "%s", name);
+    }
+    if (kit_menu_item(ui, TR(common_trash))) ui_cmd(CMD_FILE_OP, 0, root, child, NULL, FILE_OP_TRASH, 0);
+    kit_menu_end(ui);
+}
+
+/* self test: rename and trash, as the menu would */
+void ui_files_test_rename(int64_t root, const char *from, const char *to) {
+    snprintf(REN.pending, sizeof REN.pending, "%s", from);
+    ui_cmd(CMD_FILE_OP, 0, root, from, to, FILE_OP_RENAME, 0);
+}
+void ui_files_test_trash(int64_t root, const char *path) { ui_cmd(CMD_FILE_OP, 0, root, path, NULL, FILE_OP_TRASH, 0); }
+
+/* self test: a new file in folder, named name, as the field's Enter would */
+void ui_files_test_new(int64_t root, const char *folder, const char *name) {
+    char *rel = *folder ? yc_printf("%s/%s", folder, name) : yc_strdup(name);
+    ui_cmd(CMD_FILE_OP, 0, root, rel, NULL, FILE_OP_NEW_FILE, 0);
+    free(rel);
+}
+
+/* a name with "/" makes the folders before it too (Winc's placeholder says so); no part "." or "..",
+ * none empty */
+static bool name_ok(const char *name) {
+    if (!*name || *name == '/') return false;
+    for (const char *at = name; *at;) {
+        const char *slash = strchr(at, '/');
+        size_t n = slash ? (size_t)(slash - at) : strlen(at);
+        if (!n || (n == 1 && at[0] == '.') || (n == 2 && at[0] == '.' && at[1] == '.')) return false;
+        if (!slash) break;
+        at = slash + 1;
+    }
+    return true;
+}
+
+static void new_entry(cui_ctx *ui, int64_t root, int depth) {
+    {
+        int r = name_field(ui, "new-name", depth, NEW.dir, NEW.name, sizeof NEW.name, TR(files_name_hint), NEW.focus);
+        NEW.focus = false;
+        if (cui_key_pressed(ui, CUI_KEY_ESCAPE)) NEW.on = false;
+        if (r & CUI_SUBMITTED) {
+            NEW.on = false;
+            if (name_ok(NEW.name)) {
+                char *rel = *NEW.parent ? yc_printf("%s/%s", NEW.parent, NEW.name) : yc_strdup(NEW.name);
+                ui_cmd(CMD_FILE_OP, 0, root, rel, NULL, NEW.dir ? FILE_OP_NEW_DIR : FILE_OP_NEW_FILE, 0);
+                free(rel);
+            }
+        }
+    }
+}
+
+/* ---- locate the file shown ---- */
+
+static bool locating;
+
+/* the row of target among the visible rows from path down, or -1; *row counts as it goes */
+static int row_of(const char *path, const char *target, int *row) {
+    const ui_dir *d = find_dir(path);
+    if (!d) return -1;
+    for (int i = 0; i < d->n; i++) {
+        char *child = *path ? yc_printf("%s/%s", path, d->names[i]) : yc_strdup(d->names[i]);
+        int at = (*row)++;
+        if (!strcmp(child, target)) { free(child); return at; }
+        int found = d->dirs[i] && open_index(child) >= 0 ? row_of(child, target, row) : -1;
+        free(child);
+        if (found >= 0) return found;
+    }
+    return -1;
+}
+
+void ui_files_locate(int64_t root) {
+    if (!root || !M.files.path) return;
+    char at[512];
+    for (const char *s = strchr(M.files.path, '/'); s; s = strchr(s + 1, '/')) {
+        snprintf(at, sizeof at, "%.*s", (int)(s - M.files.path), M.files.path);
+        if (open_index(at) < 0) toggle_open(root, at);
+    }
+    M.sidebar_view = VIEW_FILES;
+    M.sidebar_shown = true;
+    locating = true;   /* scrolled once the folders are listed */
+}
+
+int ui_files_test_open(void) { return M.files.nopen; }   /* self test: folders open in the tree */
+static char fold_probe[256];        /* self test: the folder whose opening to follow */
+static float fold_probed = -1;
+static const char *test_row_path;   /* self test: whose row's place to keep */
+static cui_rect test_row_rect;
+static int hovered_rows, hovered_rows_last;   /* tree rows painted hovered this frame and last (self test) */
+static cui_rect head_rect;                     /* the Outline header, last frame */
+static bool head_hovered;
+static cui_scroll_info tree_si;                /* the tree's scroll, last frame */
+
+/* the rows under a folder as if it were open: its entries, and theirs where open */
+static int rows_under(const char *path) {
+    const ui_dir *d = find_dir(path);
+    if (!d) return 0;
+    int n = d->n + (NEW.on && !strcmp(NEW.parent, path));
+    for (int i = 0; i < d->n; i++) {
+        if (!d->dirs[i]) continue;
+        char *child = *path ? yc_printf("%s/%s", path, d->names[i]) : yc_strdup(d->names[i]);
+        if (open_index(child) >= 0) n += rows_under(child);
+        free(child);
+    }
+    return n;
+}
+
+static const ui_gitstatus *tree_git;   /* this frame's git letters and agent's changes (ui_files_tree) */
+static const ui_paths *tree_agent;
+static const ui_thread *tree_agent_of;   /* whose turn they are: the selected thread, when it is on the tree's folder */
+
+/* what the agent changed this turn: the selected thread's (a thread's, not the folder's), if it is on the folder */
+static const ui_paths *agent_changes(int64_t root) {
+    ui_thread *sel = model_thread(M.selected);
+    tree_agent_of = sel && sel->root == root ? sel : NULL;
+    return model_agent_changes(tree_agent_of, YC_PRIO_VISIBLE);   /* none: an empty list */
+}
+
+static void tree(cui_ctx *ui, int64_t root, const char *path, int depth) {
+    const ui_dir *d = find_dir(path);
+    if (NEW.on && !strcmp(NEW.parent, path)) new_entry(ui, root, depth);
+    if (!d) {   /* being listed: the root's rows at once (the tree is empty); an opened folder's after 150 ms */
+        const ui_res *r = ui_res_peek(dir_key(path));
+        if (r && (r->state == RS_LOADING || r->state == RS_IDLE)) {
+            double since = r->state == RS_LOADING ? r->loading_since : cui_time(ui);
+            float indent = 48 + (float)depth * UI_TREE_INDENT;
+            if (!*path) kit_skeleton(ui, "tree-wait", 8, UI_TREE_ROW, indent, KIT_AT_ONCE(since));
+            else if (cui_time(ui) - since >= 0.15) kit_skeleton(ui, "tree-wait", 1, UI_TREE_ROW, indent, since);
+            else cui_request_wakeup(ui, (float)(0.15 - (cui_time(ui) - since)));
+        }
+        return;
+    }
+    for (int i = 0; i < d->n; i++) {
+        char *child = *path ? yc_printf("%s/%s", path, d->names[i]) : yc_strdup(d->names[i]);
+        cui_push_id(ui, child);
+        bool open = d->dirs[i] && open_index(child) >= 0;
+        tree_row_paint r;
+        memset(&r, 0, sizeof r);
+        snprintf(r.name, sizeof r.name, "%s", d->names[i]);
+        r.depth = depth;
+        r.dir = d->dirs[i];
+        r.open = open;
+        float fold = d->dirs[i] ? kit_fold_progress(ui, "fold", open) : 0;   /* opening or closing: 160 ms */
+        if (fold_probe[0] && !strcmp(fold_probe, child)) fold_probed = fold;
+        r.turn = fold;
+        r.selected = !d->dirs[i] && M.files.path && !strcmp(M.files.path, child);
+        r.git = model_git_letter(tree_git, child);
+        r.agent = !d->dirs[i] && model_agent_changed(tree_agent, child);
+        r.hovered = ui_hovering(ui, "row");
+        hovered_rows += r.hovered;
+        r.focused = M.files.tree_focused && !ui_editor_focused();
+        if (REN.on && !strcmp(REN.path, child)) {
+            rename_entry(ui, root, depth, d->dirs[i]);
+            if (d->dirs[i] && kit_fold_begin(ui, fold, open, (float)rows_under(child) * UI_TREE_ROW)) { tree(ui, root, child, depth + 1); kit_fold_end(ui); }
+            cui_pop_id(ui);
+            free(child);
+            continue;
+        }
+        cui_canvas_result res = ui_painted(ui, "row", CUI_FILL, CUI_PX(UI_TREE_ROW), paint_tree_row, &r, sizeof r);
+        if (test_row_path && !strcmp(test_row_path, child)) test_row_rect = res.rect;
+        if (r.hovered) {   /* a name that is cut shows whole */
+            float need = 48 + (float)depth * UI_TREE_INDENT + cui_measure_text(ui, CUI_FONT_BODY, UI_FONT, r.name, -1).width + (r.agent ? 16 : 0) +
+                         (r.git ? 30 : 12);
+            ui_reveal(ui, "row", res.rect, 8, need, true, paint_tree_row, &r, sizeof r);
+        }
+        row_menu(ui, root, child, d->names[i], d->dirs[i]);
+        if (r.agent && res.hovered) {
+            char tip[300];
+            TRF(tip, sizeof tip, files_agent_changed, TS("thread", tree_agent_of && tree_agent_of->title ? tree_agent_of->title : TR(files_this_thread)));
+            kit_tooltip(ui, tip, UI_K_NONE);
+        }
+        if (res.clicked) {
+            M.files.tree_focused = true;
+            yc_replace(&M.files.folder_pick, d->dirs[i] ? child : path);
+            if (d->dirs[i]) toggle_open(root, child);
+            else ui_tab_open_file(root, child, ui_pref(PREF_PREVIEW_TABS) && !ui_double_click(ui, child));   /* one click a preview tab (Files > Preview Tabs), two a tab that stays */
+        }
+        if (d->dirs[i] && kit_fold_begin(ui, fold, open, (float)rows_under(child) * UI_TREE_ROW)) { tree(ui, root, child, depth + 1); kit_fold_end(ui); }
+        cui_pop_id(ui);
+        free(child);
+    }
+}
+
+/* self test: a folder opened or closed, as a click does */
+void ui_files_test_toggle(int64_t root, const char *path) { toggle_open(root, path); }
+
+/* opens a folder of the tree (self test) */
+void ui_files_expand(int64_t root, const char *path) {
+    if (root && open_index(path) < 0) toggle_open(root, path);
+}
+
+static bool ends_with(const char *s, const char *suffix) {
+    size_t n = strlen(s), m = strlen(suffix);
+    return n >= m && !strcmp(s + n - m, suffix);
+}
+
+static void image_preview(cui_ctx *ui, const char *path) {
+    if (!IMG.path || strcmp(IMG.path, path)) {
+        if (IMG.tex) cui_image_destroy(ui, IMG.tex);
+        IMG.tex = cui_image_load(ui, path, &IMG.w, &IMG.h);
+        yc_replace(&IMG.path, path);
+        memset(&IMG.view, 0, sizeof IMG.view);
+    }
+    if (!IMG.tex) { kit_alert(ui, TR(files_image_failed), NULL, KIT_TONE_WARNING); return; }
+    kit_image_view(ui, "image", IMG.tex, IMG.w, IMG.h, &IMG.view);
+}
+
+bool ui_file_previews(const char *path) {
+    return path && (ends_with(path, ".md") || ends_with(path, ".markdown") || ends_with(path, ".mdx"));
+}
+
+/* mdpreview.c; the text not here yet (the editor took it, it is sent again): lines of placeholders */
+static void markdown_preview(cui_ctx *ui, const char *text) {
+    static double since;   /* the wait's start, 0 none */
+    if (text) { since = 0; ui_markdown_preview(ui, text); return; }
+    if (!since) since = cui_time(ui);
+    cui_box(ui, .width = CUI_FILL, .height = CUI_FILL, .pad = 32) { kit_skeleton_box(ui, "md-wait", CUI_FILL, CUI_FILL, KIT_SKELETON_TEXT, 24, KIT_AT_ONCE(since)); }
+}
+
+static void preview(cui_ctx *ui, int64_t root) {
+    ui_files *F = &M.files;
+    if (!F->path) {
+        kit_empty(ui, TR(files_none_open), CUI_ICON_FILE, TR(files_none_open_desc), NULL);
+        return;
+    }
+    bool json = ends_with(F->path, ".json");
+    cui_row(ui, .width = CUI_FILL, .pad_x = 10, .pad_y = 6, .gap = 8, .align = CUI_ALIGN_CENTER) {
+        kit_text(ui, F->path, .small = true, .medium = true, .fill = true, .nowrap = true);
+        if (kit_icon_button(ui, CUI_ICON_FOLDER_OPEN, TR(files_open_system))) {
+            char *full = yc_printf("file://%s/%s", model_root_path(root), F->path);
+            cui_app_open_url(full);
+            free(full);
+        }
+    }
+    kit_separator(ui);
+    ui_file_state fs = model_file(root, F->path, YC_PRIO_VISIBLE);
+    cui_box(ui, .width = CUI_FILL, .height = CUI_FILL, .pad = 8) {
+        if (fs.error) { kit_alert(ui, fs.error, NULL, KIT_TONE_WARNING); continue; }
+        if (fs.loading) { kit_skeleton_box(ui, "preview-wait", CUI_FILL, CUI_FILL, KIT_SKELETON_CODE, UI_CODE_LINE, KIT_AT_ONCE(fs.since > 0 ? fs.since : cui_time(ui))); continue; }
+        if (fs.kind == FILE_IMAGE) { if (fs.body) image_preview(ui, fs.body); continue; }
+        if (fs.kind == FILE_BINARY) { kit_empty(ui, TR(files_binary), CUI_ICON_FILE, TR(files_binary_desc), NULL); continue; }
+        if (fs.kind == FILE_LARGE) { ui_editor_view(ui, root); continue; }
+        const char *text = shown_text(root, F->path, &fs);
+        if (!text) { kit_skeleton_box(ui, "preview-wait", CUI_FILL, CUI_FILL, KIT_SKELETON_CODE, UI_CODE_LINE, KIT_AT_ONCE(cui_time(ui))); continue; }
+        if (json) {
+            cui_scroll(ui, .id = "json-preview", .width = CUI_FILL, .height = CUI_FILL) { kit_json_view(ui, "json", text); }
+        } else {
+            /* read only: the buffer is never written */
+            preview_spans(F->path, fs.ver, text);
+            cui_code_editor(ui, "source", (char *)text, strlen(text) + 1, .lang = ui_lang_for(F->path), .read_only = true, .height = -1,
+                            .line_marks = model_marks(F->root, F->path, YC_PRIO_VISIBLE)->m,
+                            .line_mark_count = model_marks(F->root, F->path, YC_PRIO_VISIBLE)->n, .spans = PV.spans, .span_count = PV.n);
+        }
+    }
+}
+
+/* The sidebar's files view: the selected thread's folder (its worktree when it has one). */
+/* ---- folders that stay at the top while their contents scroll (Winc's tree_sticky,
+ * crates/winc-app/src/app/workspace/tree.rs, Apache-2.0) ---- */
+
+#define STICKY_MAX 7
+
+typedef struct { char *path, *name; int depth, parent, end; bool dir, open; } flat_row;
+
+static flat_row *FL;
+static int nfl, capfl;
+
+/* the visible rows in order, as tree() draws them; end: one past the last row inside a folder */
+static void flatten(const char *path, int depth, int parent) {
+    if (NEW.on && !strcmp(NEW.parent, path)) {   /* the new name's field is a row too */
+        if (nfl == capfl) { capfl = capfl ? capfl * 2 : 256; FL = realloc(FL, sizeof *FL * (size_t)capfl); }
+        int at = nfl++;
+        FL[at] = (flat_row){ NULL, NULL, depth, parent, at + 1, false, false };
+    }
+    const ui_dir *d = find_dir(path);
+    if (!d) return;
+    for (int i = 0; i < d->n; i++) {
+        if (nfl == capfl) { capfl = capfl ? capfl * 2 : 256; FL = realloc(FL, sizeof *FL * (size_t)capfl); }
+        int at = nfl++;
+        char *child = *path ? yc_printf("%s/%s", path, d->names[i]) : yc_strdup(d->names[i]);
+        bool open = d->dirs[i] && open_index(child) >= 0;
+        FL[at] = (flat_row){ child, d->names[i], depth, parent, 0, d->dirs[i], open };
+        if (open) flatten(child, depth + 1, at);
+        FL[at].end = nfl;
+    }
+}
+
+static void flat_clear(void) {
+    for (int i = 0; i < nfl; i++) free(FL[i].path);
+    nfl = 0;
+}
+
+typedef struct { int index; float y; } sticky_row;
+
+/* pinned folders, outer first: under the n pinned, the row showing next; its folder at level n
+ * is pinned next, or itself if it is an open folder whose top went under; a folder whose last
+ * row passes its slot is pushed up, and nothing is pinned under it */
+static int sticky_rows(float scroll, float view_h, sticky_row *out) {
+    int n = 0, max = (int)(view_h * 0.4f / UI_TREE_ROW);
+    if (max > STICKY_MAX) max = STICKY_MAX;
+    while (n < max) {
+        float top = (float)n * UI_TREE_ROW;
+        int first = (int)((scroll + top) / UI_TREE_ROW);
+        if (first < 0 || first >= nfl) break;
+        int index = first;
+        if (FL[first].depth > n) {
+            while (FL[index].depth > n && FL[index].parent >= 0) index = FL[index].parent;
+            if (FL[index].depth != n) break;
+        } else if (!(FL[first].depth == n && FL[first].dir && FL[first].open && (float)first * UI_TREE_ROW - scroll < top - 0.5f)) break;
+        if (FL[index].end - index - 1 <= 0) break;
+        float bottom = (float)FL[index].end * UI_TREE_ROW - scroll, y = top < bottom - UI_TREE_ROW ? top : bottom - UI_TREE_ROW;
+        out[n++] = (sticky_row){ index, y };
+        if (y < top) break;
+    }
+    return n;
+}
+
+typedef struct {
+    tree_row_paint rows[STICKY_MAX];
+    float y[STICKY_MAX];
+    int n;
+    float bottom;
+} sticky_paint;
+
+static void paint_sticky(cui_ctx *ui, cui_rect r, void *user) {
+    const sticky_paint *s = user;
+    const yc_palette *p = ui_pal();
+    /* a soft shadow under the pinned rows, 6 deep */
+    for (int k = 0; k < 6; k++)
+        cui_draw_rect(ui, (cui_rect){ r.x, r.y + s->bottom + (float)k, r.w, 1 }, CUI_CORNERS(0), ui_c(yc_alpha(p->shadow, p->shadow.a * (1 - (float)k / 6) * 0.5f)));
+    for (int i = s->n - 1; i >= 0; i--) {   /* the inner ones first: an outer one pushed up covers them */
+        cui_rect row = { r.x, r.y + s->y[i], r.w, UI_TREE_ROW };
+        cui_draw_rect(ui, row, CUI_CORNERS(0), ui_c(p->sidebar_bg));
+        paint_tree_row(ui, row, (void *)&s->rows[i]);
+    }
+}
+
+/* ---- the outline under the tree (Winc's view/workspace/outline.rs, app/workspace/outline.rs,
+ * Apache-2.0): a header of 29 (a separator above, a chevron, "Outline"), and open, ten rows of
+ * the open file's symbols in the tree's geometry; the one holding the caret marked; a click goes
+ * to the symbol ---- */
+
+#define OUTLINE_GAP 2.0f
+#define OUTLINE_TOP (1.0f + OUTLINE_GAP)
+#define OUTLINE_HEADER (OUTLINE_TOP + UI_TREE_ROW + OUTLINE_GAP)
+#define OUTLINE_ROWS 10
+
+typedef struct { bool open, hovered; float turn; } outline_head_paint;
+
+static void paint_outline_head(cui_ctx *ui, cui_rect r, void *user) {
+    const outline_head_paint *h = user;
+    const yc_palette *p = ui_pal();
+    cui_draw_rect(ui, (cui_rect){ r.x, r.y, r.w, 1 }, CUI_CORNERS(0), ui_c(p->separator));
+    cui_rect band = { r.x + 8, r.y + OUTLINE_TOP, r.w - 16, r.h - OUTLINE_TOP - OUTLINE_GAP };
+    if (h->hovered) cui_draw_rect(ui, (cui_rect){ band.x, band.y + 1, band.w, band.h - 2 }, CUI_CORNERS(UI_RADIUS_ROW), ui_c(p->hover));
+    float cy = band.y + band.h / 2;
+    ui_icon_chevron(ui, band.x + 10, cy, 6, h->turn * 1.57079633f, ui_c(p->text_dim));
+    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ band.x + 20, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, band.y, band.h) },
+                  ui_c(p->text_muted), TR(files_outline), -1);
+}
+
+typedef struct {
+    char label[200];
+    int kind, depth;
+    bool current, hovered;
+} outline_row_paint;
+
+static void paint_outline_row(cui_ctx *ui, cui_rect row, void *user) {
+    const outline_row_paint *o = user;
+    const yc_palette *p = ui_pal();
+    if (o->current || o->hovered)
+        cui_draw_rect(ui, (cui_rect){ row.x + 8, row.y + 1, row.w - 16, row.h - 2 }, CUI_CORNERS(UI_RADIUS_ROW),
+                      ui_c(o->current ? p->selected_unfocused : p->hover));
+    float indent = row.x + 14, cy = row.y + row.h / 2;
+    for (int level = 0; level < o->depth; level++)
+        cui_draw_rect(ui, (cui_rect){ roundf(indent + (float)level * UI_TREE_INDENT + 4), row.y, 1, row.h }, CUI_CORNERS(0), ui_c(p->indent_guide));
+    float x = indent + (float)o->depth * UI_TREE_INDENT;
+    /* Winc's symbol_look: the syntax color of names of that kind; headings and sections muted */
+    yc_color c = o->kind == YC_SYM_FUNCTION || o->kind == YC_SYM_METHOD ? p->syntax[YC_SC_FUNCTION]
+               : o->kind == YC_SYM_TYPE ? p->syntax[YC_SC_BUILTIN] : o->kind == YC_SYM_MODULE ? p->syntax[YC_SC_KEYWORD]
+               : o->kind == YC_SYM_VARIABLE ? p->syntax[YC_SC_PROPERTY] : p->text_muted;
+    ui_icon_symbol(ui, x + 14 + 1.5f, cy - 7.5f, o->kind, ui_c(c));
+    float lx = row.x + 48 + (float)o->depth * UI_TREE_INDENT;
+    char shown[200];
+    ui_fit_text(ui, CUI_FONT_BODY, UI_FONT, o->label, row.x + row.w - 12 - lx, true, shown, sizeof shown);
+    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, (cui_vec2){ lx, ui_text_top(ui, CUI_FONT_BODY, UI_FONT, row.y, row.h) }, ui_c(p->text), shown, -1);
+}
+
+static void outline_rows(cui_ctx *ui);
+
+static void outline_section(cui_ctx *ui) {
+    float fold = kit_fold_progress(ui, "outline-fold", M.outline_open);
+    outline_head_paint hp = { M.outline_open, ui_hovering(ui, "outline-head"), fold };
+    cui_canvas_result hr = ui_painted(ui, "outline-head", CUI_FILL, CUI_PX(OUTLINE_HEADER), paint_outline_head, &hp, sizeof hp);
+    head_rect = hr.rect;
+    head_hovered = hp.hovered;
+    if (hr.clicked) M.outline_open = !M.outline_open;
+    if (kit_fold_begin(ui, fold, M.outline_open, OUTLINE_ROWS * UI_TREE_ROW)) { outline_rows(ui); kit_fold_end(ui); }
+}
+
+/* the symbols, ten rows of them */
+static void outline_rows(cui_ctx *ui) {
+    ui_tab *tab = ui_tab_active();
+    int n = 0;
+    const yc_symbol *s = tab && tab->kind == TAB_FILE ? ui_editor_symbols(&n) : NULL;
+    if (!n) {
+        cui_box(ui, .width = CUI_FILL, .height = CUI_PX(OUTLINE_ROWS * UI_TREE_ROW), .align = CUI_ALIGN_CENTER, .justify = CUI_JUSTIFY_CENTER) {
+            kit_text(ui, tab && tab->kind == TAB_FILE ? TR(files_no_symbols) : TR(files_open_for_symbols), .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
+        }
+        return;
+    }
+    int caret = ui_editor_caret_line(), current = -1;
+    for (int i = 0; i < n; i++) if (s[i].line <= caret) current = i;   /* the last one starting at or above the caret */
+    cui_scroll(ui, .id = "outline", .width = CUI_FILL, .height = CUI_PX(OUTLINE_ROWS * UI_TREE_ROW)) {
+        for (int i = 0; i < n; i++) {
+            outline_row_paint o;
+            memset(&o, 0, sizeof o);
+            if (s[i].heading) {   /* Markdown headings as written: their #s show the level */
+                char marks[8] = "######";
+                marks[s[i].heading > 6 ? 6 : s[i].heading] = 0;
+                snprintf(o.label, sizeof o.label, "%s %s", marks, s[i].name);
+            } else snprintf(o.label, sizeof o.label, "%s", s[i].name);
+            o.kind = s[i].kind;
+            o.depth = s[i].depth;
+            o.current = i == current;
+            char id[24];
+            snprintf(id, sizeof id, "sym-%d", i);
+            o.hovered = ui_hovering(ui, id);
+            if (ui_painted(ui, id, CUI_FILL, CUI_PX(UI_TREE_ROW), paint_outline_row, &o, sizeof o).clicked) {
+                M.files.goto_line = s[i].line + 1;
+                M.files.goto_at = s[i].col;
+                M.files.goto_len = (int)strlen(s[i].name);
+                ui_editor_focus_next();
+            }
+            if (o.hovered) kit_tooltip(ui, yc_symbol_kind_name(s[i].kind), UI_K_NONE);
+        }
+    }
+}
+
+static int last_sticky;   /* how many were pinned last frame (self test) */
+static const char *last_sticky_top;
+int ui_files_test_sticky(const char **top) { if (top) *top = last_sticky_top; return last_sticky; }
+void ui_files_test_scroll(cui_ctx *ui, float y) { cui_scroll_to(ui, "tree", y); }
+/* self test: the tree scrolled so its last row in view is cut in half by the Outline header,
+ * and a point on the header over that row's hidden half */
+bool ui_files_test_cut_row(cui_ctx *ui, float *x, float *y) {
+    if (tree_si.view_h <= 0 || head_rect.h <= 0) return false;
+    float rest = fmodf(tree_si.view_h, UI_TREE_ROW);   /* the bottom row shows this much at offset 0 */
+    float off = UI_TREE_ROW * 10 + (UI_TREE_ROW / 2 - rest);
+    if (off < 0) off += UI_TREE_ROW;
+    cui_scroll_to(ui, "tree", off);
+    *x = head_rect.x + head_rect.w / 2;
+    *y = head_rect.y + 6;
+    return true;
+}
+/* self test: the middle of a path's row in the tree, last frame (asked for once first) */
+bool ui_files_test_row_point(const char *path, float *x, float *y) {
+    if (!test_row_path || strcmp(test_row_path, path)) { test_row_path = path; test_row_rect = (cui_rect){ 0 }; return false; }
+    if (test_row_rect.h <= 0) return false;
+    *x = test_row_rect.x + 60;
+    *y = test_row_rect.y + test_row_rect.h / 2;
+    return true;
+}
+float ui_files_test_fold(const char *path) { snprintf(fold_probe, sizeof fold_probe, "%s", path); return fold_probed; }
+void ui_files_test_hovers(int *rows, bool *head) { *rows = hovered_rows_last; *head = head_hovered; }
+
+void ui_files_tree(cui_ctx *ui) {
+    int64_t root = model_current_root();   /* the selected thread's folder, else the current project's */
+    if (!root) {
+        cui_box(ui, .width = CUI_FILL, .pad = 12) {
+            kit_text(ui, TR(files_select_thread), .small = true, .tone = KIT_TONE_MUTED, .fill = true);
+        }
+        return;
+    }
+    files_follow(root);
+    /* the git letters, and what the agent changed this turn: the core sends them again when the folder changes */
+    tree_git = model_git_status(root, YC_PRIO_VISIBLE);
+    tree_agent = agent_changes(root);
+    if (locating && M.files.path) {
+        int row = 0, at = row_of("", M.files.path, &row);
+        if (at >= 0) {
+            cui_scroll_info si = cui_scroll_get(ui, "tree");
+            float y = (float)at * UI_TREE_ROW, view = si.view_h > 0 ? si.view_h : 400;
+            if (y < si.y || y + UI_TREE_ROW > si.y + view) cui_scroll_to(ui, "tree", y - view / 3 > 0 ? y - view / 3 : 0);
+            locating = false;
+        }
+    }
+    flat_clear();
+    flatten("", 0, -1);
+    cui_scroll_info si = cui_scroll_get(ui, "tree");
+    tree_si = si;
+    hovered_rows_last = hovered_rows;
+    hovered_rows = 0;
+    sticky_row st[STICKY_MAX];
+    int nst = si.view_h > 0 ? sticky_rows(si.y, si.view_h, st) : 0;
+    last_sticky = nst;
+    last_sticky_top = nst ? FL[st[0].index].path : NULL;
+    cui_column(ui, .width = CUI_FILL, .height = CUI_FILL) {
+    cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_FILL) {
+        cui_scroll(ui, .id = "tree", .width = CUI_FILL, .height = CUI_FILL) {
+            tree(ui, root, "", 0);
+        }
+        if (nst) {
+            sticky_paint sp;
+            memset(&sp, 0, sizeof sp);
+            sp.n = nst;
+            for (int i = 0; i < nst; i++) {
+                const flat_row *f = &FL[st[i].index];
+                tree_row_paint *r = &sp.rows[i];
+                snprintf(r->name, sizeof r->name, "%s", f->name ? f->name : "");
+                r->depth = f->depth;
+                r->dir = true;
+                r->open = true;
+                r->turn = 1;
+                r->git = f->path ? model_git_letter(tree_git, f->path) : 0;
+                sp.y[i] = st[i].y;
+                if (st[i].y + UI_TREE_ROW > sp.bottom) sp.bottom = st[i].y + UI_TREE_ROW;
+            }
+            cui_canvas_result c = ui_painted(ui, "sticky", CUI_FILL, CUI_PX(sp.bottom + 6), paint_sticky, &sp, sizeof sp);
+            if (c.clicked) {   /* the folder's own row to where it was pinned, then closed */
+                float my = c.mouse.y - c.rect.y;
+                for (int i = nst - 1; i >= 0; i--)
+                    if (my >= st[i].y && my < st[i].y + UI_TREE_ROW) {
+                        const flat_row *f = &FL[st[i].index];
+                        cui_scroll_to(ui, "tree", fmaxf(0, (float)st[i].index * UI_TREE_ROW - st[i].y));
+                        if (f->path) toggle_open(root, f->path);
+                        break;
+                    }
+            }
+        }
+    }
+    outline_section(ui);
+    }
+}
+
+void ui_file_view(cui_ctx *ui) {
+    ui_tab *tab = ui_tab_active();
+    int64_t root = tab ? tab->root : 0;
+    if (!root) return;
+    files_follow(root);
+    if (!M.files.path || strcmp(M.files.path, tab->path)) ui_files_open(root, tab->path);
+    ui_files *F = &M.files;
+    int mode = ui_file_previews(tab->path) ? tab->mode : FILE_MODE_SOURCE;
+    ui_file_state fs = model_file(root, tab->path, YC_PRIO_VISIBLE);
+    if (FV.root != root || !FV.path || strcmp(FV.path, tab->path)) {   /* another file: its own wait and fade */
+        FV.root = root;
+        yc_replace(&FV.path, tab->path);
+        FV.waited = FV.held = false;
+        FV.shown_at = FV.since = 0;
+    }
+    if (F->reveal_path && !fs.loading && F->path && !strcmp(F->reveal_path, F->path)) {   /* a search hit: its line, and the match selected */
+        F->goto_line = F->reveal_line;
+        F->goto_at = F->reveal_at;
+        F->goto_len = F->reveal_len;
+        free(F->reveal_path);
+        F->reveal_path = NULL;
+    }
+    bool md = ends_with(F->path, ".md") || ends_with(F->path, ".markdown"), json = ends_with(F->path, ".json");
+    (void)md; (void)json;
+    bool text = !fs.loading && !fs.error && fs.kind == FILE_TEXT;
+    bool code = (text && mode != FILE_MODE_PREVIEW) || (!fs.loading && !fs.error && fs.kind == FILE_LARGE) ||
+                (fs.loading && mode != FILE_MODE_PREVIEW && ui_editor_has(root, tab->path));   /* parked: the editor shows it at once */
+    if (fs.loading && !code) {   /* on its way: the editor's place keeps its layout, placeholders after 150 ms */
+        cui_column(ui, .width = CUI_FILL, .height = CUI_FILL) { file_wait(ui, &fs); }
+        return;
+    }
+    FV.since = 0;
+    FV.held = false;
+    fv_drew = 'c';
+    float shown = file_shown(ui);
+    if (text && mode == FILE_MODE_SPLIT) {   /* the source and the preview side by side */
+        cui_row(ui, .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_STRETCH, .opacity = shown) {
+            cui_column(ui, .width = CUI_FILL, .height = CUI_FILL) { ui_editor_view(ui, root); }
+            cui_box(ui, .width = CUI_PX(1), .height = CUI_FILL, .bg = ui_c(ui_pal()->separator)) {}
+            cui_column(ui, .width = CUI_FILL, .height = CUI_FILL) { markdown_preview(ui, shown_text(root, tab->path, &fs)); }
+        }
+        return;
+    }
+    cui_column(ui, .width = CUI_FILL, .height = CUI_FILL, .opacity = shown) {
+        if (code) ui_editor_view(ui, root);   /* Winc's editor: the text right under the tabs */
+        else if (text) markdown_preview(ui, shown_text(root, tab->path, &fs));
+        else preview(ui, root);
+    }
+}
+
+void ui_files_panel(cui_ctx *ui, float width) {
+    int64_t root = model_current_root();
+    if (!root) return;
+    if (M.files.root != root) ui_show_files(root);
+    cui_column(ui, .width = CUI_PX(width), .height = CUI_FILL, .bg = CUI_COLOR_SURFACE) {
+        cui_row(ui, .width = CUI_FILL, .pad_x = 14, .pad_y = 10, .gap = 8, .align = CUI_ALIGN_CENTER) {
+            kit_text(ui, TR(view_files), .medium = true, .fill = true);
+            if (kit_icon_button(ui, CUI_ICON_REFRESH_CW, TR(common_refresh))) ui_files_refresh();
+            if (kit_icon_button(ui, CUI_ICON_X, TR(settings_close)))
+ M.diff_open = false;
+        }
+        kit_separator(ui);
+        tree_git = model_git_status(root, YC_PRIO_VISIBLE);
+        tree_agent = agent_changes(root);
+        cui_scroll(ui, .id = "tree", .width = CUI_FILL, .height = CUI_PX(240), .pad = 6) { tree(ui, root, "", 0); }
+        kit_separator(ui);
+        cui_column(ui, .width = CUI_FILL, .height = CUI_FILL) { preview(ui, root); }
+    }
+}

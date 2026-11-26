@@ -1,0 +1,613 @@
+/* The terminal panel, after Winc's (crates/winc-app/src/view/terminal.rs, app/terminal.rs,
+ * app/terminal/split.rs and run.rs, Apache-2.0): a card of its own under the main card (the sidebar
+ * keeps its full height), as high as the user dragged it (at least 96, the content keeping 120);
+ * maximized, it takes the content's place.
+ *
+ * Its header, 36 high: a tab per terminal (the shell's name, a close button), "+" for one more and
+ * Split to put another beside the one in front (up to 4 in a tab, side by side, 1 px apart); at the
+ * right the run configurations (the one chosen, Run or Run again, Stop), Maximize and Hide. The
+ * terminals belong to a root (a project's folder or a worktree), not to a thread: the threads on a
+ * folder share them, and switching between those threads leaves the panel as it is. The panel shows
+ * the terminals of the root of the thread whose tab is in front (a project's browse thread for its
+ * files); they end when the folder has no project or thread any more (ui_term_reclaim).
+ *
+ * Run configurations come from the core (runconfig.c: .ycode/run.json, else what the project's files
+ * show). A configuration runs in a tab of its own, at most one each: running it again replaces it;
+ * the tab stays when it ends, with its output. Commands from a repository are not trusted: each is
+ * confirmed before it first runs and again when it changes (its command, folder or environment); the
+ * answers are kept with the session.
+ *
+ * In C (the thread page) the same panel is a tab of the page's panel (threadpage.c), not a card of
+ * its own; ui_term_show says which.
+ *
+ * The terminals themselves are term.c's, by slot (core/term/termhost.c runs their programs). */
+#include "ui/res.h"
+#include "ui/ui_internal.h"
+#include "proto/link.h"
+#include "ui/term/term.h"
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define HEADER 36.0f              /* Winc's HEADER: TAB_HEIGHT + 10 */
+#define TAB_H 26.0f
+#define PANE_BAR 24.0f            /* a split pane's own strip: its name, its close button */
+#define MAX_PANELS 64
+#define MAX_SPLIT 4
+#define MAX_RUNS 32
+
+typedef struct {
+    int panes[MAX_SPLIT];         /* the slots side by side */
+    int npanes, focus;            /* focus: an index into panes */
+    char run[64];                 /* a run configuration's tab: its name; "" shells */
+} term_tab;
+
+typedef struct { char name[64], command[512], cwd[256], env[512]; } run_config;
+
+typedef struct {
+    int64_t root;                 /* whose terminals (EV_PROJECT i1, EV_THREAD i3) */
+    term_tab tabs[YC_TERMS];
+    int n, active;                /* active: an index into tabs */
+    int names[YC_TERMS];          /* the number after the shell's name (0: none), by slot */
+    run_config runs[MAX_RUNS];    /* the folder's run configurations */
+    int nruns;
+    int64_t runs_root;            /* the RK_RUNCONFIGS parsed into runs: its root and version */
+    uint64_t runs_ver;
+    bool detected;
+    char selected[64];            /* the one chosen; "" the first */
+    char problems[512];           /* the file's problems told last, not told again */
+} panel_state;
+
+static panel_state panels[MAX_PANELS];
+static int npanels;
+static bool maximized;
+static bool test_close;   /* self test: close the active tab the way its button does, in the header */
+
+/* the run configuration waiting for the user's yes */
+static struct { bool open; int64_t root; run_config run; char key[17]; } ASK;
+
+static panel_state *panel_of(int64_t root, bool create) {
+    for (int i = 0; i < npanels; i++) if (panels[i].root == root) return &panels[i];
+    if (!create) return NULL;
+    if (npanels == MAX_PANELS) { memmove(&panels[0], &panels[1], sizeof panels[0] * (MAX_PANELS - 1)); npanels--; }
+    panel_state *s = &panels[npanels++];
+    memset(s, 0, sizeof *s);
+    s->root = root;
+    s->n = 1;   /* the first terminal: slot 0 */
+    s->tabs[0].npanes = 1;
+    return s;
+}
+
+static const char *shell_name(void) {
+    const char *sh = getenv("SHELL");
+    const char *slash = sh ? strrchr(sh, '/') : NULL;
+    return slash ? slash + 1 : sh && *sh ? sh : "shell";
+}
+
+static void slot_title(const panel_state *s, int slot, char *out, size_t cap) {
+    if (s->names[slot] > 1) snprintf(out, cap, "%s %d", shell_name(), s->names[slot]);
+    else snprintf(out, cap, "%s", shell_name());
+}
+
+static void tab_title(const panel_state *s, const term_tab *tab, char *out, size_t cap) {
+    if (tab->run[0]) { snprintf(out, cap, "%s", tab->run); return; }
+    char one[48];
+    slot_title(s, tab->panes[tab->focus], one, sizeof one);
+    if (tab->npanes > 1) snprintf(out, cap, "%s +%d", one, tab->npanes - 1);
+    else snprintf(out, cap, "%s", one);
+}
+
+static int slots_used(const panel_state *s) {
+    int n = 0;
+    for (int i = 0; i < s->n; i++) n += s->tabs[i].npanes;
+    return n;
+}
+
+/* a free slot, named as the next shell; -1 when all are taken */
+static int new_slot(panel_state *s) {
+    bool used[YC_TERMS] = { false };
+    for (int i = 0; i < s->n; i++) for (int k = 0; k < s->tabs[i].npanes; k++) used[s->tabs[i].panes[k]] = true;
+    int slot = 0;
+    while (slot < YC_TERMS && used[slot]) slot++;
+    if (slot == YC_TERMS) return -1;
+    int highest = 1;
+    for (int i = 0; i < s->n; i++)
+        for (int k = 0; k < s->tabs[i].npanes; k++) { int q = s->names[s->tabs[i].panes[k]] ? s->names[s->tabs[i].panes[k]] : 1; if (q > highest) highest = q; }
+    s->names[slot] = highest + 1;
+    return slot;
+}
+
+static int add_terminal(panel_state *s) {
+    if (s->n >= YC_TERMS || slots_used(s) >= YC_TERMS) return -1;
+    int slot = new_slot(s);
+    if (slot < 0) return -1;
+    term_tab *tab = &s->tabs[s->n];
+    memset(tab, 0, sizeof *tab);
+    tab->panes[0] = slot;
+    tab->npanes = 1;
+    s->active = s->n++;
+    term_focus(s->root, slot);
+    return slot;
+}
+
+/* one more shell beside the one in front, in the same tab (not in a run configuration's) */
+static void split_terminal(panel_state *s) {
+    term_tab *tab = &s->tabs[s->active];
+    if (tab->run[0] || tab->npanes >= MAX_SPLIT || slots_used(s) >= YC_TERMS) return;
+    int slot = new_slot(s);
+    if (slot < 0) return;
+    memmove(&tab->panes[tab->focus + 2], &tab->panes[tab->focus + 1], sizeof tab->panes[0] * (size_t)(tab->npanes - tab->focus - 1));
+    tab->panes[++tab->focus] = slot;
+    tab->npanes++;
+    term_focus(s->root, slot);
+}
+
+static void fresh_first(panel_state *s, int slot) {   /* the last one closed: the panel hides, a fresh one next time */
+    ui_term_show(false);
+    s->n = 1;
+    memset(&s->tabs[0], 0, sizeof s->tabs[0]);
+    s->tabs[0].panes[0] = slot;
+    s->tabs[0].npanes = 1;
+    s->active = 0;
+    s->names[slot] = 0;
+}
+
+static void close_tab(panel_state *s, int index) {
+    term_tab *tab = &s->tabs[index];
+    int first = tab->panes[0];
+    for (int k = 0; k < tab->npanes; k++) { term_close(s->root, tab->panes[k]); s->names[tab->panes[k]] = 0; }
+    memmove(&s->tabs[index], &s->tabs[index + 1], sizeof s->tabs[0] * (size_t)(s->n - index - 1));
+    s->n--;
+    if (s->active >= s->n) s->active = s->n - 1;
+    if (!s->n) fresh_first(s, first);
+}
+
+static void close_pane(panel_state *s, int index, int pane) {
+    term_tab *tab = &s->tabs[index];
+    if (tab->npanes <= 1) { close_tab(s, index); return; }
+    term_close(s->root, tab->panes[pane]);
+    s->names[tab->panes[pane]] = 0;
+    memmove(&tab->panes[pane], &tab->panes[pane + 1], sizeof tab->panes[0] * (size_t)(tab->npanes - pane - 1));
+    tab->npanes--;
+    if (tab->focus >= tab->npanes) tab->focus = tab->npanes - 1;
+    term_focus(s->root, tab->panes[tab->focus]);
+}
+
+/* ---- run configurations ---- */
+
+static const run_config *chosen_run(const panel_state *s) {
+    for (int i = 0; i < s->nruns; i++) if (!strcmp(s->runs[i].name, s->selected)) return &s->runs[i];
+    return s->nruns ? &s->runs[0] : NULL;
+}
+
+static int run_tab(const panel_state *s, const char *name) {
+    for (int i = 0; i < s->n; i++) if (!strcmp(s->tabs[i].run, name)) return i;
+    return -1;
+}
+
+/* what the user agrees to: the folder and everything that runs (Winc's approval), as a hash */
+static void approval_key(int64_t root, const run_config *r, char out[17]) {
+    const char *folder = model_root_path(root);
+    if (!folder) folder = "";
+    uint64_t h = 1469598103934665603ull;
+    const char *parts[4] = { folder, r->command, r->cwd, r->env };
+    for (int i = 0; i < 4; i++) {
+        for (const char *c = parts[i]; *c; c++) { h ^= (unsigned char)*c; h *= 1099511628211ull; }
+        h ^= 0x1f; h *= 1099511628211ull;   /* a separator: text moving between parts is a change */
+    }
+    snprintf(out, 17, "%016llx", (unsigned long long)h);
+}
+
+#define MAX_APPROVED 256
+static char approved[MAX_APPROVED][17];
+static int napproved;
+
+static bool is_approved(const char *key) {
+    for (int i = 0; i < napproved; i++) if (!strcmp(approved[i], key)) return true;
+    return false;
+}
+
+static void approve(const char *key) {
+    if (is_approved(key)) return;
+    if (napproved == MAX_APPROVED) { memmove(approved[0], approved[1], sizeof approved[0] * (MAX_APPROVED - 1)); napproved--; }
+    snprintf(approved[napproved++], sizeof approved[0], "%s", key);
+}
+
+/* for the session: the answers, one a line */
+char *ui_term_approvals(void) {
+    size_t cap = (size_t)napproved * 17 + 1;
+    char *s = malloc(cap);
+    if (!s) return NULL;
+    s[0] = 0;
+    for (int i = 0; i < napproved; i++) { strcat(s, approved[i]); strcat(s, "\n"); }
+    return s;
+}
+
+void ui_term_approvals_load(const char *text) {
+    napproved = 0;
+    for (const char *p = text; p && *p && napproved < MAX_APPROVED;) {
+        const char *e = strchr(p, '\n');
+        size_t n = e ? (size_t)(e - p) : strlen(p);
+        if (n == 16) { memcpy(approved[napproved], p, 16); approved[napproved++][16] = 0; }
+        p = e ? e + 1 : p + n;
+    }
+}
+
+/* run it now: in its own tab, a fresh terminal (its old tab's goes) */
+static void start_run(panel_state *s, const run_config *r) {
+    int at = run_tab(s, r->name);
+    int slot;
+    if (at >= 0) {
+        slot = s->tabs[at].panes[0];
+        term_close(s->root, slot);   /* the old program and its emulator go; the slot is reused */
+        s->active = at;
+    } else {
+        if (s->n >= YC_TERMS || slots_used(s) >= YC_TERMS) { yc_replace(&M.toast_text, TRS(term_too_many, TN("n", YC_TERMS))); M.toast_tone = 0; return; }
+        slot = add_terminal(s);
+        if (slot < 0) return;
+        snprintf(s->tabs[s->active].run, sizeof s->tabs[0].run, "%s", r->name);
+    }
+    term_set_command(s->root, slot, r->command, r->cwd, r->env);
+    term_focus(s->root, slot);
+    ui_term_show(true);
+}
+
+static void ask_run(panel_state *s, const run_config *r) {
+    char key[17];
+    approval_key(s->root, r, key);
+    if (is_approved(key)) { start_run(s, r); return; }
+    ASK.open = true;
+    ASK.root = s->root;
+    ASK.run = *r;
+    memcpy(ASK.key, key, sizeof key);
+}
+
+/* the folder's RK_RUNCONFIGS: "d" or "f", its problems up to \x1e, then a configuration a line
+ * (name \t command line \t cwd \t env); parsed once a version */
+static void parse_runs(panel_state *s, const ui_res *res) {
+    if (s->runs_root == res->key.id && s->runs_ver == res->ver) return;
+    s->runs_root = res->key.id;
+    s->runs_ver = res->ver;
+    s->nruns = 0;
+    if (!res->blob) return;
+    s->detected = res->blob[0] == 'd';
+    const char *nl = strchr(res->blob, '\n'), *rs = nl ? strchr(nl + 1, '\x1e') : NULL;
+    if (!nl || !rs) return;
+    char *problems = rs > nl + 1 ? yc_strndup(nl + 1, (size_t)(rs - nl - 1)) : NULL;
+    for (const char *p = rs + 1; *p && s->nruns < MAX_RUNS;) {
+        const char *e = strchr(p, '\n');
+        size_t n = e ? (size_t)(e - p) : strlen(p);
+        char row[1500];
+        snprintf(row, sizeof row, "%.*s", (int)n, p);
+        char *f[4] = { row, NULL, NULL, NULL };
+        for (int k = 1; k < 4; k++) { char *tab = f[k - 1] ? strchr(f[k - 1], '\t') : NULL; if (tab) { *tab = 0; f[k] = tab + 1; } }
+        if (f[1] && f[1][0]) {
+            run_config *r = &s->runs[s->nruns++];
+            snprintf(r->name, sizeof r->name, "%s", f[0]);
+            snprintf(r->command, sizeof r->command, "%s", f[1]);
+            snprintf(r->cwd, sizeof r->cwd, "%s", f[2] ? f[2] : ".");
+            snprintf(r->env, sizeof r->env, "%s", f[3] ? f[3] : "");
+        }
+        p = e ? e + 1 : p + n;
+    }
+    if (problems && strcmp(problems, s->problems)) {   /* told once, until they change */
+        snprintf(s->problems, sizeof s->problems, "%s", problems);
+        yc_buf shown = { 0 };   /* one a line, each from the core's ids */
+        for (const char *p = problems; *p;) {
+            const char *e = strchr(p, '\n');
+            char *line = yc_strndup(p, e ? (size_t)(e - p) : strlen(p));
+            const char *text = yc_tr_core_rot(line);
+            if (shown.len) yc_buf_append(&shown, "\n", 1);
+            yc_buf_append(&shown, text, strlen(text));
+            free(line);
+            p = e ? e + 1 : p + strlen(p);
+        }
+        yc_replace(&M.toast_text, shown.p ? shown.p : "");
+        yc_buf_free(&shown);
+
+        M.toast_tone = 2;
+    } else if (!problems) s->problems[0] = 0;
+    free(problems);
+}
+
+void ui_term_run_configs_edited(int64_t root) { ui_tab_open_file(root, ".ycode/run.json", false); }
+
+/* ---- the header ---- */
+
+typedef struct { char title[64]; bool active, hovered, close_hovered, run; } ttab_paint;
+
+static void paint_ttab(cui_ctx *ui, cui_rect r, void *user) {
+    const ttab_paint *t = user;
+    const yc_palette *p = ui_pal();
+    cui_rect pill = { r.x, r.y + (r.h - TAB_H) / 2, r.w, TAB_H };
+    if (t->active || t->hovered) cui_draw_rect(ui, pill, CUI_CORNERS(UI_RADIUS_ROW), ui_c(t->active ? p->selected_inactive : p->hover));
+    float tx = pill.x + 10;
+    if (t->run) {   /* a run configuration's tab: a small play mark before its name */
+        float cy = pill.y + pill.h / 2;
+        yc_stroke s[3] = { { YC_STROKE_LINE, { tx, cy - 4, tx, cy + 4, 0 } }, { YC_STROKE_LINE, { tx, cy - 4, tx + 6.5f, cy, 0 } }, { YC_STROKE_LINE, { tx, cy + 4, tx + 6.5f, cy, 0 } } };
+        ui_stroke(ui, s, 3, YC_STROKE_W, ui_c(p->accent));
+        tx += 12;
+    }
+    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, (cui_vec2){ tx, ui_text_top(ui, CUI_FONT_BODY, UI_FONT, pill.y, pill.h) }, ui_c(t->active ? p->text : p->text_muted), t->title, -1);
+    cui_rect x = { pill.x + pill.w - 22, pill.y + 3, 20, 20 };
+    if (t->close_hovered) cui_draw_rect(ui, x, CUI_CORNERS(UI_RADIUS_ROW), ui_c(p->hover));
+    if (t->active || t->hovered) ui_icon_close(ui, x.x + 10, x.y + 10, 7, ui_c(t->close_hovered ? p->text : p->text_dim));
+}
+
+/* the panel's own buttons (Winc's): maximize (two arrows apart), hide (a chevron onto a line), split
+ * (a box halved), run (a triangle), stop (a square) */
+enum { PB_MAXIMIZE, PB_HIDE, PB_SPLIT, PB_RUN, PB_STOP };
+typedef struct { int kind; bool on, hovered, enabled; } pbutton_paint;
+
+static void paint_pbutton(cui_ctx *ui, cui_rect r, void *user) {
+    const pbutton_paint *b = user;
+    const yc_palette *p = ui_pal();
+    if (b->enabled && (b->hovered || b->on)) cui_draw_rect(ui, r, CUI_CORNERS(UI_RADIUS_ROW), ui_c(b->on && !b->hovered ? p->selected_inactive : p->hover));
+    float cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+    cui_color c = ui_c(!b->enabled ? p->text_dim : b->hovered ? p->text : p->text_muted);
+    if (b->kind == PB_MAXIMIZE) {
+        float a = b->on ? -1 : 1;   /* maximized: the arrows point in */
+        yc_stroke s[6] = { { YC_STROKE_LINE, { cx + 1, cy - 1, cx + 5.5f, cy - 5.5f, 0 } }, { YC_STROKE_LINE, { cx + 5.5f - 3.5f * a, cy - 5.5f, cx + 5.5f, cy - 5.5f, 0 } },
+                           { YC_STROKE_LINE, { cx + 5.5f, cy - 5.5f, cx + 5.5f, cy - 5.5f + 3.5f * a, 0 } }, { YC_STROKE_LINE, { cx - 1, cy + 1, cx - 5.5f, cy + 5.5f, 0 } },
+                           { YC_STROKE_LINE, { cx - 5.5f + 3.5f * a, cy + 5.5f, cx - 5.5f, cy + 5.5f, 0 } }, { YC_STROKE_LINE, { cx - 5.5f, cy + 5.5f, cx - 5.5f, cy + 5.5f - 3.5f * a, 0 } } };
+        ui_stroke(ui, s, 6, YC_STROKE_W, c);
+    } else if (b->kind == PB_HIDE) {
+        ui_icon_chevron(ui, cx, cy - 1.5f, 7, 1.57079633f, c);
+        cui_draw_rect(ui, (cui_rect){ cx - 5, cy + 4.5f, 10, YC_STROKE_W }, CUI_CORNERS(0.6f), c);
+    } else if (b->kind == PB_SPLIT) {
+        yc_stroke s[5] = { { YC_STROKE_LINE, { cx - 6, cy - 5, cx + 6, cy - 5, 0 } }, { YC_STROKE_LINE, { cx + 6, cy - 5, cx + 6, cy + 5, 0 } },
+                           { YC_STROKE_LINE, { cx + 6, cy + 5, cx - 6, cy + 5, 0 } }, { YC_STROKE_LINE, { cx - 6, cy + 5, cx - 6, cy - 5, 0 } },
+                           { YC_STROKE_LINE, { cx, cy - 5, cx, cy + 5, 0 } } };
+        ui_stroke(ui, s, 5, YC_STROKE_W, c);
+    } else if (b->kind == PB_RUN) {
+        cui_color g = b->enabled ? ui_c(p->diff_added.mark) : c;
+        yc_stroke s[3] = { { YC_STROKE_LINE, { cx - 3.5f, cy - 5, cx - 3.5f, cy + 5, 0 } }, { YC_STROKE_LINE, { cx - 3.5f, cy - 5, cx + 5, cy, 0 } },
+                           { YC_STROKE_LINE, { cx - 3.5f, cy + 5, cx + 5, cy, 0 } } };
+        ui_stroke(ui, s, 3, YC_STROKE_W + 0.25f, g);
+    } else {
+        cui_draw_rect(ui, (cui_rect){ cx - 4.5f, cy - 4.5f, 9, 9 }, CUI_CORNERS(1.5f), b->enabled ? ui_c(p->error) : c);
+    }
+}
+
+static bool pbutton(cui_ctx *ui, const char *id, int kind, bool on, bool enabled, const char *tip) {
+    pbutton_paint b = { kind, on, ui_hovering(ui, id), enabled };
+    cui_canvas_result r = ui_painted(ui, id, CUI_PX(UI_BUTTON_SMALL), CUI_PX(UI_BUTTON_SMALL), paint_pbutton, &b, sizeof b);
+    if (b.hovered && tip) kit_tooltip(ui, tip, UI_K_NONE);
+    return r.clicked && enabled;
+}
+
+/* the configuration chosen, as a small menu button (its name, a chevron) */
+typedef struct { char label[64]; bool hovered, open, none; } runmenu_paint;
+
+static void paint_runmenu(cui_ctx *ui, cui_rect r, void *user) {
+    const runmenu_paint *m = user;
+    const yc_palette *p = ui_pal();
+    if (m->hovered || m->open) cui_draw_rect(ui, r, CUI_CORNERS(UI_RADIUS_ROW), ui_c(m->open ? p->selected_inactive : p->hover));
+    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, (cui_vec2){ r.x + 8, ui_text_top(ui, CUI_FONT_BODY, UI_FONT, r.y, r.h) }, ui_c(m->none ? p->text_dim : p->text_muted),
+                  m->label, -1);
+    ui_icon_chevron(ui, r.x + r.w - 11, r.y + r.h / 2, 6, 1.57079633f, ui_c(p->text_dim));
+}
+
+static void run_controls(cui_ctx *ui, panel_state *s) {
+    const run_config *r = chosen_run(s);
+    runmenu_paint mp;
+    memset(&mp, 0, sizeof mp);
+    snprintf(mp.label, sizeof mp.label, "%s", r ? r->name : TR(term_run));
+    mp.none = !r;
+    mp.hovered = ui_hovering(ui, "run-menu-btn");
+    mp.open = cui_popover_is_open(ui, "run-menu");
+    float w = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT, mp.label, -1).width + 8 + 22;
+    if (w > 180) w = 180;
+    if (ui_painted(ui, "run-menu-btn", CUI_PX(w), CUI_PX(UI_BUTTON_SMALL), paint_runmenu, &mp, sizeof mp).clicked) {
+        ui_res_refresh(ui_rkey(RK_RUNCONFIGS, s->root));   /* the file may have changed */
+        cui_popover_toggle(ui, "run-menu");
+    }
+    if (mp.hovered) kit_tooltip(ui, s->detected ? TR(term_configs_detected) : TR(term_configs_file), UI_K_NONE);
+    if (kit_popover_begin_ex(ui, "run-menu", &(kit_popover_opts){ .placement = CUI_PLACE_TOP_END, .width = 280 })) {
+        for (int i = 0; i < s->nruns; i++) {
+            cui_push_id_int(ui, i);
+            if (kit_menu_item(ui, s->runs[i].name, .checked = &s->runs[i] == r)) {
+                snprintf(s->selected, sizeof s->selected, "%s", s->runs[i].name);
+                cui_popover_close(ui, "run-menu");
+            }
+            cui_pop_id(ui);
+        }
+        if (!s->nruns) kit_text(ui, TR(term_none_recognized), .small = true, .tone = KIT_TONE_DIM, .fill = true);
+        kit_menu_separator(ui);
+        if (kit_menu_item(ui, TR(term_edit_configs))) {
+            ui_cmd(CMD_RUN_CONFIGS, 0, s->root, NULL, NULL, 0, 0);
+            cui_popover_close(ui, "run-menu");
+        }
+        kit_popover_end(ui);
+    }
+    int at = r ? run_tab(s, r->name) : -1;
+    bool running = at >= 0 && term_is_running(s->root, s->tabs[at].panes[0]);
+    char tip[96];
+    if (running) TRF(tip, sizeof tip, term_run_again_named, TS("name", r ? r->name : ""));
+    else TRF(tip, sizeof tip, term_run_named, TS("name", r ? r->name : ""));
+    if (pbutton(ui, "run-start", PB_RUN, false, r != NULL, r ? tip : TR(term_no_config))) ask_run(s, r);
+    if (running && pbutton(ui, "run-stop", PB_STOP, false, true, TR(term_stop))) term_stop(s->root, s->tabs[at].panes[0]);
+}
+
+static void header(cui_ctx *ui, panel_state *s) {
+    cui_vec2 m = cui_mouse_pos(ui);
+    cui_row(ui, .width = CUI_FILL, .height = CUI_PX(HEADER), .align = CUI_ALIGN_CENTER, .pad_x = 6, .gap = 4) {
+        int close_index = test_close && s->n ? s->active : -1;
+        test_close = false;
+        for (int i = 0; i < s->n; i++) {
+            ttab_paint tp;
+            memset(&tp, 0, sizeof tp);
+            tab_title(s, &s->tabs[i], tp.title, sizeof tp.title);
+            tp.active = i == s->active;
+            tp.run = s->tabs[i].run[0] != 0;
+            char id[16];
+            snprintf(id, sizeof id, "ttab-%d", s->tabs[i].panes[0]);
+            tp.hovered = ui_hovering(ui, id);
+            cui_rect last = cui_get_rect(ui, cui_make_id(ui, id));
+            cui_rect x = { last.x + last.w - 22, last.y + (last.h - TAB_H) / 2 + 3, 20, 20 };
+            tp.close_hovered = tp.hovered && m.x >= x.x && m.x < x.x + x.w && m.y >= x.y && m.y < x.y + x.h;
+            float w = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT, tp.title, -1).width + 10 + 28 + (tp.run ? 12 : 0);
+            if (w < 96) w = 96;
+            cui_canvas_result r = ui_painted(ui, id, CUI_PX(w), CUI_PX(HEADER), paint_ttab, &tp, sizeof tp);
+            if (r.clicked) {
+                if (tp.close_hovered) close_index = i;
+                else { s->active = i; term_focus(s->root, s->tabs[i].panes[s->tabs[i].focus]); }
+            }
+        }
+        bool room = s->n < YC_TERMS && slots_used(s) < YC_TERMS;
+        if (room && kit_tool(ui, "term-new", KIT_TOOL_PLUS, false, true, 0, TR(term_new), UI_BUTTON_SMALL, UI_BUTTON_SMALL)) add_terminal(s);
+        const term_tab *front = &s->tabs[s->active];
+        if (pbutton(ui, "term-split", PB_SPLIT, false, room && !front->run[0] && front->npanes < MAX_SPLIT, TR(term_split))) split_terminal(s);
+        cui_box(ui, .width = CUI_FILL) {}
+        run_controls(ui, s);
+        cui_gap(ui, 4);
+        if (!ui_term_in_panel() && pbutton(ui, "term-max", PB_MAXIMIZE, maximized, true, maximized ? TR(term_restore) : TR(term_maximize)))
+            maximized = !maximized;   /* C: the panel's own ⤢ */
+        if (pbutton(ui, "term-hide", PB_HIDE, false, true, ui_tip(TR(term_hide), UI_K_TERMINAL))) ui_term_show(false);
+        if (close_index >= 0) close_tab(s, close_index);
+    }
+}
+
+/* ---- the panes ---- */
+
+typedef struct { char title[48]; bool focused, hovered, close_hovered; } pane_bar_paint;
+
+static void paint_pane_bar(cui_ctx *ui, cui_rect r, void *user) {
+    const pane_bar_paint *b = user;
+    const yc_palette *p = ui_pal();
+    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ r.x + 10, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, r.y, r.h) },
+                  ui_c(b->focused ? p->text : p->text_dim), b->title, -1);
+    cui_rect x = { r.x + r.w - 22, r.y + 2, 20, 20 };
+    if (b->close_hovered) cui_draw_rect(ui, x, CUI_CORNERS(UI_RADIUS_ROW), ui_c(p->hover));
+    if (b->hovered) ui_icon_close(ui, x.x + 10, x.y + 10, 6, ui_c(b->close_hovered ? p->text : p->text_dim));
+}
+
+static void paint_divider(cui_ctx *ui, cui_rect r, void *user) {
+    (void)user;
+    cui_draw_rect(ui, r, CUI_CORNERS(0), ui_c(ui_pal()->border));
+}
+
+static void panes(cui_ctx *ui, panel_state *s, float height) {
+    term_tab *tab = &s->tabs[s->active];
+    if (tab->npanes <= 1) { term_view(ui, s->root, tab->panes[0], height); return; }
+    int close = -1;
+    cui_vec2 m = cui_mouse_pos(ui);
+    cui_row(ui, .width = CUI_FILL, .height = CUI_PX(height), .gap = 0) {   /* side by side, 1 px apart (Winc's pane_cards) */
+        for (int k = 0; k < tab->npanes; k++) {
+            cui_push_id_int(ui, tab->panes[k]);
+            if (k) cui_canvas(ui, "pane-gap", CUI_PX(1), CUI_FILL, paint_divider, NULL, 0);
+            cui_column(ui, .width = CUI_FILL, .height = CUI_FILL) {
+                pane_bar_paint b;
+                memset(&b, 0, sizeof b);
+                slot_title(s, tab->panes[k], b.title, sizeof b.title);
+                b.focused = k == tab->focus;
+                b.hovered = ui_hovering(ui, "pane-bar");
+                cui_rect last = cui_get_rect(ui, cui_make_id(ui, "pane-bar"));
+                b.close_hovered = b.hovered && m.x >= last.x + last.w - 22;
+                cui_canvas_result r = ui_painted(ui, "pane-bar", CUI_FILL, CUI_PX(PANE_BAR), paint_pane_bar, &b, sizeof b);
+                if (r.clicked) {
+                    if (b.close_hovered) close = k;
+                    else { tab->focus = k; term_focus(s->root, tab->panes[k]); }
+                }
+                term_view(ui, s->root, tab->panes[k], height - PANE_BAR);
+                if (term_has_focus(s->root, tab->panes[k])) tab->focus = k;   /* clicked into */
+            }
+            cui_pop_id(ui);
+        }
+    }
+    if (close >= 0) close_pane(s, s->active, close);
+}
+
+/* ---- the panel ---- */
+
+/* the panel's height: the user's, within the window (Winc's MIN_HEIGHT and EDITOR_MIN) */
+bool ui_term_panel_maximized(void) { return maximized; }
+
+float ui_term_panel_height(float available) {   /* available: the content column, less the gap */
+    float most = available - 120;
+    if (maximized) return available;
+    float h = M.term_height > 0 ? M.term_height : 242;
+    if (h > most) h = most;
+    if (h < 96) h = 96;
+    return h;
+}
+
+static void approval_dialog(cui_ctx *ui) {
+    if (!ASK.open) return;
+    kit_dialog(ui, TR(term_ask_title), &ASK.open, .width = 520, .description = TR(term_ask_desc)) {
+        char where[300];
+        TRF(where, sizeof where, term_in, TS("dir", strcmp(ASK.run.cwd, ".") ? ASK.run.cwd : TR(term_project_folder)));
+        kit_text(ui, ASK.run.command, .small = true, .mono = true, .fill = true);
+        kit_text(ui, where, .small = true, .tone = KIT_TONE_MUTED, .fill = true);
+        if (ASK.run.env[0]) {
+            char env[600];
+            TRF(env, sizeof env, term_with, TS("env", ASK.run.env));
+            for (char *c = env; *c; c++) if (*c == '\x1f') *c = ' ';
+            kit_text(ui, env, .small = true, .tone = KIT_TONE_MUTED, .fill = true);
+        }
+        kit_dialog_footer(ui) {
+            if (kit_button(ui, "Cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) ASK.open = false;
+            if (kit_button(ui, "Run", TR(term_run),
+ KIT_BUTTON_PRIMARY, true)) {
+                approve(ASK.key);
+                start_run(panel_of(ASK.root, true), &ASK.run);
+                ASK.open = false;
+            }
+        }
+    }
+}
+
+void ui_term_panel(cui_ctx *ui, int64_t root, float height) {
+    if (!root) return;
+    panel_state *s = panel_of(root, true);
+    parse_runs(s, ui_res_use(ui_rkey(RK_RUNCONFIGS, root), YC_PRIO_PREFETCH));
+    cui_push_id_int(ui, (int)root);
+    header(ui, s);
+    if (s->n > 0) panes(ui, s, height - HEADER);
+    cui_pop_id(ui);
+    approval_dialog(ui);
+}
+
+/* the terminal with the keyboard: the panel's active one, for ⌘J and the self test */
+int ui_term_active_slot(int64_t root) {
+    panel_state *s = panel_of(root, false);
+    return s && s->n ? s->tabs[s->active].panes[s->tabs[s->active].focus] : 0;
+}
+
+void ui_term_panel_focus(int64_t root) { term_focus(root, ui_term_active_slot(root)); }
+
+/* self test: one more terminal, the tabs, splitting, the run configurations */
+int ui_term_test_add(int64_t root) { panel_state *s = panel_of(root, true); add_terminal(s); return s->n; }
+int ui_term_test_tabs(int64_t root) { panel_state *s = panel_of(root, false); return s ? s->n : 0; }
+int ui_term_test_split(int64_t root) { panel_state *s = panel_of(root, true); split_terminal(s); return s->tabs[s->active].npanes; }
+int ui_term_test_runs(int64_t root) { panel_state *s = panel_of(root, false); return s ? s->nruns : -1; }
+bool ui_term_test_run(int64_t root, const char *name) {   /* as the Run button: true when it asks first */
+    panel_state *s = panel_of(root, true);
+    for (int i = 0; i < s->nruns; i++)
+        if (!strcmp(s->runs[i].name, name)) { snprintf(s->selected, sizeof s->selected, "%s", name); ask_run(s, &s->runs[i]); return ASK.open; }
+    return false;
+}
+void ui_term_test_approve(void) {
+    if (!ASK.open) return;
+    approve(ASK.key);
+    start_run(panel_of(ASK.root, true), &ASK.run);
+    ASK.open = false;
+}
+int ui_term_test_run_tab(int64_t root, const char *name) {   /* the slot of a configuration's tab, -1 none */
+    panel_state *s = panel_of(root, false);
+    int at = s ? run_tab(s, name) : -1;
+    return at >= 0 ? s->tabs[at].panes[0] : -1;
+}
+void ui_term_test_click_close(void) { test_close = true; }
+void ui_term_test_maximize(bool on) { maximized = on; }
+void ui_term_test_close_active(int64_t root) { panel_state *s = panel_of(root, false); if (s && s->n) close_tab(s, s->active); }
+/* the folders no project or thread is on any more: their panels and emulators go (the core ends their
+ * shells: termhost.c yc_term_reclaim). After EV_THREAD_GONE and EV_PROJECT_GONE. */
+void ui_term_reclaim(void) {
+    for (int i = 0; i < npanels;) {
+        if (model_root_in_use(panels[i].root)) { i++; continue; }
+        term_forget(panels[i].root, -1);
+        panels[i] = panels[--npanels];
+    }
+}

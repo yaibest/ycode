@@ -1,0 +1,81 @@
+## The settings window (ui/views/settingsview.c). Names after Winc's (crates/winc-i18n, Apache-2.0).
+
+settings-title = Settings
+settings-open = Settings…
+settings-search-placeholder = Search Settings
+settings-search-results = Search Results
+settings-search-empty = No matching settings
+settings-reset = Reset
+settings-close = Close
+
+## Pages
+
+settings-page-general = General
+settings-page-appearance = Appearance
+settings-page-editor = Editor
+settings-page-files = Files
+settings-page-agents = Agents
+settings-page-terminal = Terminal
+settings-page-git = Git
+settings-page-keys = Shortcuts
+settings-page-about = About
+
+## Groups
+
+settings-group-language = Language
+settings-group-theme = Theme
+settings-group-interface = Interface
+settings-group-layout = Layout
+settings-group-font = Font
+settings-group-display = Display
+settings-group-opening = Opening
+settings-group-agents = Agents Found on PATH
+settings-group-diff = Diff
+settings-group-keys = Keyboard Shortcuts
+settings-group-built-with = Built With
+
+## Settings
+
+settings-language = Interface Language
+settings-language-auto = System Default
+settings-theme = Mode
+settings-theme-light = Light
+settings-theme-dark = Dark
+settings-theme-system = System
+settings-layout = Window Layout
+settings-layout-desc = IDE: files, search and Git in the sidebar, threads in tabs. Thread page: the threads at the left, the conversation in the middle, files and changes in a panel opened beside it
+settings-layout-ide = IDE
+settings-layout-thread = Thread page
+settings-animations = Animations
+settings-animations-desc = Panels, lists and cards slide and fade as they open and close
+settings-editor-size = Font Size
+settings-sticky-scroll = Sticky Scroll
+settings-sticky-scroll-desc = Pin the enclosing blocks' first lines at the top while scrolling
+settings-smooth-caret = Smooth Caret Movement
+settings-smooth-caret-off = Off
+settings-smooth-caret-snappy = Snappy
+settings-smooth-caret-gliding = Gliding
+settings-selection-spaces = Whitespace in Selection
+settings-selection-spaces-desc = Draw spaces inside a selection as dots
+settings-preview-tabs = Preview Tabs
+settings-preview-tabs-desc = One click on a file opens it in a tab that the next file replaces; a double click keeps it
+settings-terminal-size = Font Size
+settings-term-place = Terminal in the Thread Page
+settings-term-place-desc = A tab of the panel beside the conversation, or a drawer that slides up from the bottom
+settings-term-place-panel = Panel tab
+settings-term-place-bottom = Bottom
+settings-diff-inline = Inline View
+settings-diff-inline-desc = Show a file's changes in one column instead of side by side
+
+## Agents
+
+settings-agent-available = Available
+settings-agent-missing = Not found
+settings-agents-scan = Scan Again
+settings-agents-none = No agents in the catalog
+
+## About
+
+settings-version = Version { $version }
+settings-version-copied = Version copied
+settings-about-tagline = A desktop console for coding agents

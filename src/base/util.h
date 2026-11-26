@@ -1,0 +1,29 @@
+/* Small shared helpers: owned strings, a growable byte buffer, paths. */
+#ifndef YC_UTIL_H
+#define YC_UTIL_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+char *yc_strdup(const char *s);                 /* NULL stays NULL */
+char *yc_strndup(const char *s, size_t n);
+char *yc_printf(const char *fmt, ...);
+void yc_replace(char **dst, const char *src);   /* frees the old string */
+
+typedef struct { char *p; size_t len, cap; } yc_buf;
+void yc_buf_append(yc_buf *b, const char *s, size_t n);
+void yc_buf_puts(yc_buf *b, const char *s);
+void yc_buf_free(yc_buf *b);
+char *yc_buf_take(yc_buf *b);                   /* NUL terminated, buffer emptied */
+
+const char *yc_basename(const char *path);
+bool yc_file_exists(const char *path);
+char *yc_read_file(const char *path, size_t max, size_t *len);   /* NULL on error or when larger than max */
+bool yc_mkdirs(const char *path);
+char *yc_data_dir(void);                        /* ~/Library/Application Support/ycode, ~/.local/share/ycode, %APPDATA%\ycode */
+double yc_now(void);                            /* seconds, wall clock */
+char *yc_base64(const unsigned char *data, size_t len);
+const char *yc_image_mime(const char *path);    /* "image/png" ... or NULL when not an image */
+
+#endif

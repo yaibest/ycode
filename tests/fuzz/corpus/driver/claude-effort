@@ -1,0 +1,9 @@
+
+{"type": "control_response", "response": {"subtype": "success", "request_id": "yc_1", "response": {"models": [{"value": "default", "resolvedModel": "m-big", "displayName": "Default", "supportsEffort": true, "supportedEffortLevels": ["low", "medium", "high", "xhigh", "max"], "supportsFastMode": true}, {"value": "small", "resolvedModel": "m-small", "displayName": "Small", "supportsEffort": true, "supportedEffortLevels": ["low", "medium", "weird"]}, {"value": "old", "resolvedModel": "m-old", "displayName": "Old"}]}}}
+{"type": "control_response", "response": {"subtype": "success", "request_id": "yc_2", "response": {"effective": {"model": "opus"}, "applied": {"model": "m-small", "effort": "low"}}}}
+{"type": "system", "subtype": "init", "session_id": "S", "model": "m-small", "permissionMode": "default", "slash_commands": [], "tools": []}
+--
+{"type": "control_response", "response": {"subtype": "success", "request_id": "yc_3", "response": {"applied": {"effort": "medium"}}}}
+{"type": "control_response", "response": {"subtype": "success", "request_id": "yc_4", "response": {"applied": {"effort": 7}}}}
+{"type": "system", "subtype": "init", "session_id": "S", "model": "m-old"}
+{"type": "result", "subtype": "success", "is_error": false}

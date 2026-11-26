@@ -1,0 +1,2868 @@
+#include "ui/test/selftest.h"
+#include "proto/link.h"
+#include "ui/model.h"
+#include "ui/term/term.h"
+#include "ui/res.h"
+#include "ui/ui_internal.h"
+#include <cui/cui_render.h>
+#include <stdio.h>
+#include <stdlib.h>
+#if defined(_WIN32)
+#include <process.h>
+#else
+#include <unistd.h>
+#endif
+#include <string.h>
+
+/* the self test consumes its one-shot options by clearing them */
+static void clear_env(const char *name) {
+#ifdef _WIN32
+    _putenv_s(name, "");
+#else
+    unsetenv(name);
+#endif
+}
+
+static struct { int step; double t0, step_t; bool shot_pending, git_shown; int prev_view, prev_tab; char shot_name[64]; int frames; } S = { -1 };   /* git_shown: back to the thread after 04-changes */
+
+bool selftest_enabled(void) { const char *p = getenv("YCODE_SELFTEST"); return p && *p; }
+
+#include <yyjson.h>
+/* the agent's own id for its "allow once" option (else the first option) */
+static char *pick_allow(const char *options_json) {
+    char *pick = NULL;
+    yyjson_doc *d = options_json ? yyjson_read(options_json, strlen(options_json), 0) : NULL;
+    yyjson_val *a = yyjson_doc_get_root(d);
+    size_t i, n; yyjson_val *o;
+    yyjson_arr_foreach(a, i, n, o) {
+        const char *id = yyjson_get_str(yyjson_obj_get(o, "optionId")), *k = yyjson_get_str(yyjson_obj_get(o, "kind"));
+        if (!pick && id) pick = yc_strdup(id);
+        if (id && k && !strcmp(k, "allow_once")) { free(pick); pick = yc_strdup(id); break; }
+    }
+    yyjson_doc_free(d);
+    return pick ? pick : yc_strdup("allow");
+}
+
+static void next(int step) { S.step = step; S.step_t = yc_now(); }
+
+/* The shot is taken after the next frame is built: change nothing that should be in it (closing a
+ * menu, starting a run) in the same step, only in the one after. */
+/* a thread's folder (its root), for the calls that name a folder by its root */
+static int64_t troot(int64_t thread) { ui_thread *x = model_thread(thread); return x ? x->root : 0; }
+
+static void shot(const char *name) { S.shot_pending = true; snprintf(S.shot_name, sizeof S.shot_name, "%s", name); }
+
+static void finish(int code) {
+    ui_font_stats fs;
+    ui_fonts_stats(&fs);
+    fprintf(stderr, "selftest: fonts loaded=%d found=%d missed=%d lookup_ms=%.1f slowest_frame_ms=%.1f\n", fs.loaded, fs.found, fs.missed,
+            fs.seconds * 1000, fs.slowest * 1000);
+    yc_queue_stats ev, cmd;   /* how far the core ran ahead of the UI, and the UI of the core */
+    yc_core_queue_stats(&ev, &cmd);
+    fprintf(stderr, "selftest: queues events=%zu peak=%zu peak_kb=%zu commands=%zu peak=%zu drained_most=%zu\n", ev.total, ev.peak_count,
+            ev.peak_bytes / 1024, cmd.total, cmd.peak_count, ui_drain_most());
+    fprintf(stderr, "selftest: %s\n", code ? "FAILED" : "passed");
+    cui_app_quit(NULL);
+}
+
+/* Winc's snapshot "tabs" (crates/winc-app/src/app/snapshot/shots.rs, snapshot_tabs):
+ * six files open, the second active, the files view with src's folders open.
+ * Returns true once the shot is asked for. */
+static bool pixel_scene(cui_ctx *ui, ui_thread *t, const char *scene) {
+    (void)ui;
+    if (strcmp(scene, "tabs")) { fprintf(stderr, "selftest: unknown pixel scene %s\n", scene); finish(1); return false; }
+    static const char *files[] = { ".gitignore", "AGENTS.md", "00d8067972d4c1e0a6b3f2e987157b5e-a", "patch.js", "src/editor/mod.rs", "src/render/mod.rs" };
+    if (S.frames == 0) {
+        while (M.ntabs) ui_tab_close(0);
+        for (int i = 0; i < 6; i++) ui_tab_open_file(t->root, files[i], false);
+        ui_tab_activate(1);
+        M.sidebar_view = VIEW_FILES;
+        M.sidebar_shown = true;
+        S.frames = 1;
+        S.step_t = yc_now();
+        return false;
+    }
+    if (S.frames == 1 && yc_now() - S.step_t > 0.8) {
+        ui_files_expand(t->root, "src");
+        ui_files_expand(t->root, "src/editor");
+        ui_files_expand(t->root, "src/render");
+        S.frames = 2;
+        S.step_t = yc_now();
+        return false;
+    }
+    if (S.frames == 2 && yc_now() - S.step_t > 2.0) {
+        char name[80];
+        snprintf(name, sizeof name, "pixel-%s", scene);
+        shot(name);
+        S.frames = 0;
+        return true;
+    }
+    return false;
+}
+
+static bool fileops;   /* the new file test goes on to rename and trash it */
+
+/* two folder paths, a slash at the end of either not counting (the core trims it) */
+static bool same_folder(const char *a, const char *b) {
+    size_t na = strlen(a), nb = strlen(b);
+    while (na > 1 && a[na - 1] == '/') na--;
+    while (nb > 1 && b[nb - 1] == '/') nb--;
+    return na == nb && !memcmp(a, b, na);
+}
+
+void selftest_frame(cui_ctx *ui, cui_app *app) {
+    if (!selftest_enabled()) return;
+    cui_request_wakeup(ui, 0.1f);
+    if (getenv("YCODE_SELFTEST_STARTFRAMES")) {   /* a shot of each of the first frames: what shows while the data comes */
+        static int n;   /* from the third: the first frames have no drawable to read back yet */
+        if (n < 14) { if (n >= 2) { char name[32]; snprintf(name, sizeof name, "start-f%02d", n); shot(name); } n++; cui_request_wakeup(ui, 0); }
+    }
+    if (getenv("YCODE_SELFTEST_ENVTIMEOUT")) {   /* a login shell that never answers: given up on, the agents listed anyway */
+        static double first;
+        static bool told;
+        if (!first) first = yc_now();
+        if (!told && M.nagents > 0) {
+            told = true;
+            fprintf(stderr, "selftest: envtimeout agents_ms=%.0f\n", (yc_now() - first) * 1000);
+        }
+    }
+    if (getenv("YCODE_SELFTEST_HISTORY")) {   /* threads and the open file show without waiting for the login shell (slow here); git's marks follow */
+        static double first, file_at, marks_at;
+        static bool told, told_file, told_marks;
+        double now = yc_now();
+        if (!first) first = now;
+        if (!told && M.nthreads > 0) {
+            told = true;
+            fprintf(stderr, "selftest: history ms=%.0f fast=%d\n", (now - first) * 1000, now - first < 0.5);
+            ui_tab_open_file(M.threads[0]->root, "README.md", false);   /* a file asked for at once, the shell still starting */
+            M.sidebar_view = VIEW_GIT;   /* and the Git view, which waits for git: placeholder rows meanwhile (shot git-loading) */
+            M.sidebar_shown = true;
+        }
+        static bool shot_taken;
+        if (told && !shot_taken && now - first > 0.6) { shot_taken = true; shot("git-loading"); }
+        if (!told_file && M.files.path && !strcmp(M.files.path, "README.md") && model_file(M.files.root, M.files.path, YC_PRIO_VISIBLE).ver) {
+            told_file = true;
+            file_at = now;
+            fprintf(stderr, "selftest: history file_ms=%.0f file_fast=%d\n", (now - first) * 1000, now - first < 0.5);
+        }
+        int nmarks = model_marks(M.files.root, M.files.path, YC_PRIO_VISIBLE)->n;
+        if (told_file && !told_marks && (nmarks > 0 || now - first > 8)) {
+            told_marks = true;
+            marks_at = now;
+            fprintf(stderr, "selftest: history marks=%d after_file=%d\n", nmarks > 0, marks_at > file_at);
+        }
+    }
+    const char *proj = getenv("YCODE_SELFTEST");
+    if (S.step < 0) {
+        /* the Chinese fallback: two characters about two ems wide when a font draws them */
+        cui_text_metrics w = cui_measure_text(ui, CUI_FONT_BODY, 14, "\xe4\xb8\xad\xe6\x96\x87", 6);
+        cui_text_metrics wm = cui_measure_text(ui, CUI_FONT_MONO, 14, "\xe4\xb8\xad\xe6\x96\x87", 6);
+        fprintf(stderr, "selftest: chinese font=%s medium=%s width=%.0f mono_width=%.0f\n", *ui_fonts_chinese(0) ? ui_fonts_chinese(0) : "-",
+                *ui_fonts_chinese(1) ? ui_fonts_chinese(1) : "-", w.width, wm.width);
+        S.t0 = yc_now(); next(0);
+    }
+    /* the whole run's limit: tests/run.sh sets a short one (YCODE_SELFTEST_TIMEOUT), a real agent's turns take minutes */
+    double limit = getenv("YCODE_SELFTEST_TIMEOUT") ? atof(getenv("YCODE_SELFTEST_TIMEOUT")) : 600;
+    if (S.step < 99 && yc_now() - S.t0 > limit) { fprintf(stderr, "selftest: timeout at step %d\n", S.step); shot("timeout"); next(99); return; }
+    ui_thread *t = model_thread(M.selected);
+    /* the steps read the selected thread's items, also while no conversation is on screen */
+    if (t && t->id > 0) ui_res_use(ui_rkey(RK_ITEMS, t->id), YC_PRIO_VISIBLE);
+    if (S.step == 3 || S.step == 4) {   /* answer permission requests while the turn runs */
+        if (t) for (int i = 0; i < t->nitems; i++)
+            if (t->items[i].kind == IT_PERMISSION && !t->items[i].resolved) {
+                static double seen;   /* the card fades in over 220 ms: the shot once it is in */
+                if (!S.frames++) seen = yc_now();
+                if (yc_now() - seen < 0.3) { S.frames = 1; goto answered; }
+                if (S.frames == 2) { shot("02-permission"); goto answered; }
+                if (S.frames < 6) goto answered;
+                yc_msg *m = yc_msg_new(CMD_PERMISSION); m->thread = t->id; m->seq = t->items[i].seq; m->s1 = pick_allow(t->items[i].input);
+                yc_core_send(m);
+                t->items[i].resolved = 1;
+                S.frames = 0;
+            }
+    }
+    answered:
+    switch (S.step) {
+    case 0:   /* agents scanned */
+        if (M.nagents) {
+            yc_msg *m = yc_msg_new(CMD_ADD_PROJECT); m->s1 = yc_strdup(proj); yc_core_send(m);
+            next(1);
+        }
+        break;
+    case 1:
+        if (getenv("YCODE_SELFTEST_REUSE")) {   /* continue the newest existing thread */
+            if (M.nthreads && yc_now() - S.step_t > 1) { ui_select_thread(M.threads[0]->id); next(2); }
+            break;
+        }
+        {   /* the agent asked for must be in the catalog: the core would quietly start the default one, a real model */
+            const char *want = getenv("YCODE_AGENT") ? getenv("YCODE_AGENT") : "omp";
+            bool known = false;
+            for (int i = 0; i < M.nagents; i++) if (M.agents[i].id && !strcmp(M.agents[i].id, want)) known = true;
+            if (!known && M.nagents) { fprintf(stderr, "selftest: unknown agent %s (is it in the data dir's agents.json?)\n", want); finish(1); break; }
+            if (!M.nagents) break;   /* the catalog has not arrived yet */
+        }
+        for (int i = 0; i < M.nprojects; i++)
+            if (same_folder(M.projects[i].path, proj)) {
+                M.select_next_new = M.projects[i].id;
+                yc_msg *m = yc_msg_new(CMD_NEW_THREAD); m->project = M.projects[i].id; m->i1 = getenv("YCODE_SELFTEST_WORKTREE") != NULL; m->s1 = yc_strdup(getenv("YCODE_AGENT") ? getenv("YCODE_AGENT") : "omp");
+                yc_core_send(m);
+                next(2);
+            }
+        break;
+    case 2:
+        /* a new thread was asked for: wait for it. Until it comes, the selected thread is the one the
+         * saved session restored, and the prompt went there (the run then waited 600 s for the new one). */
+        if (M.select_next_new) break;
+        if (t && getenv("YCODE_SELFTEST_PIXEL")) { next(50); break; }
+        if (t && getenv("YCODE_SELFTEST_MENTION")) {   /* type an @ mention and show the matches */
+            snprintf(t->draft, sizeof t->draft, "Look at @%s", getenv("YCODE_SELFTEST_MENTION"));
+            if (yc_now() - S.step_t > 2.5 && !S.frames) { shot("01-mention"); S.frames = 1; }
+            if (yc_now() - S.step_t > 3.0) { clear_env("YCODE_SELFTEST_MENTION"); t->draft[0] = 0; S.frames = 0; S.step_t = yc_now(); }
+            break;
+        }
+        if (t && getenv("YCODE_SELFTEST_REVERT") && t->turns > 0) {   /* revert first, then ask */
+            yc_msg *m = yc_msg_new(CMD_REVERT); m->thread = t->id; m->i1 = atoi(getenv("YCODE_SELFTEST_REVERT")); yc_core_send(m);
+            clear_env("YCODE_SELFTEST_REVERT");
+            next(10);
+            break;
+        }
+        if (t) {
+            shot("01-empty-thread");
+            const char *prompt = getenv("YCODE_PROMPT") ? getenv("YCODE_PROMPT")
+                : "Create a file named haiku.md containing a three line haiku about the C language, then reply with a two sentence summary using **bold** and a short bullet list.";
+            snprintf(t->draft, sizeof t->draft, "%s", prompt);
+            yc_msg *m = yc_msg_new(CMD_PROMPT); m->thread = t->id; m->s1 = yc_strdup(prompt); yc_core_send(m);
+            t->draft[0] = 0;
+            next(3);
+        }
+        break;
+    case 3:   /* running; answer a permission request when one shows up */
+        if (t && getenv("YCODE_SELFTEST_CANCEL") && t->status == TH_RUNNING && yc_now() - S.step_t > atof(getenv("YCODE_SELFTEST_CANCEL"))) {
+            shot("02-before-cancel");
+            yc_msg *m = yc_msg_new(CMD_CANCEL); m->thread = t->id; yc_core_send(m);
+            clear_env("YCODE_SELFTEST_CANCEL");
+        }
+
+        if (t && getenv("YCODE_SELFTEST_AGENTMARK")) {   /* the files view while the agent writes: its file marked */
+            M.sidebar_view = VIEW_FILES;
+            M.sidebar_shown = true;
+            static bool seen;
+            if (!seen && model_agent_changed(model_agent_changes(t, YC_PRIO_VISIBLE), "mock-output.txt")) { seen = true; shot("06-agent-mark"); }
+            if (seen || yc_now() - S.step_t > 15) {
+                fprintf(stderr, "selftest: agent mark=%d untouched_marked=%d\n", seen, model_agent_changed(model_agent_changes(t, YC_PRIO_VISIBLE), "README.md"));
+                clear_env("YCODE_SELFTEST_AGENTMARK");
+            }
+        }
+        if (t && t->status == TH_RUNNING && yc_now() - S.step_t > 4) { shot("02-running"); next(4); }
+        if (t && (t->status == TH_IDLE || t->status == TH_ERROR) && yc_now() - S.step_t > 2 && t->nitems > 1) next(4);
+        break;
+    case 4:
+        if (t && (t->status == TH_IDLE || t->status == TH_ERROR)) {
+            shot("03-done");   /* taken as this frame ends: the Git view opens next frame */
+            S.prev_view = M.sidebar_view;
+            S.prev_tab = M.active_tab;
+            next(5);
+        }
+        break;
+    case 5:
+        if (!S.git_shown && t) {
+            ui_show_changes(t, 0);   /* the Git view, and the first file's diff in its tab */
+            ui_tab_open_diff(t->id, t->root);
+            S.git_shown = true;
+            S.step_t = yc_now();
+            break;
+        }
+        if (!M.diff_loading && yc_now() - S.step_t > 1.5) {
+            shot("04-changes");
+            fprintf(stderr, "selftest: git view files=%d diff_tab=%d\n", M.ndiff, ui_tab_active() && ui_tab_active()->kind == TAB_DIFF);
+            if (getenv("YCODE_SELFTEST_COMMIT") && M.ndiff) {
+                snprintf(M.commit_msg, sizeof M.commit_msg, "selftest commit");
+                M.git_busy = true;
+                yc_msg *m = yc_msg_new(CMD_GIT_COMMIT); m->thread = t->root; m->s1 = yc_strdup("selftest commit"); yc_core_send(m);
+                next(7);
+            } else next(6);
+        }
+        break;
+    case 7:
+        if (!M.git_busy && !M.diff_loading && yc_now() - S.step_t > 2) { shot("05-committed"); fprintf(stderr, "selftest: after commit diff_files=%d\n", M.ndiff); next(6); }
+        break;
+    case 6:
+        if (S.shot_pending) break;   /* the Git view's shot first */
+        if (t && S.git_shown) {   /* the window as it was before the Git view's shot */
+            S.git_shown = false;
+            M.sidebar_view = S.prev_view;
+            if (S.prev_tab >= 0 && S.prev_tab < M.ntabs) ui_tab_activate(S.prev_tab); else ui_tab_open_thread(t->id);
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_FILE") && t) { ui_show_files(t->root); M.sidebar_view = VIEW_FILES; next(11); break; }
+        if (getenv("YCODE_SELFTEST_STICKY") && t) {   /* a long folder scrolled: its row stays at the top */
+            const char *folder = getenv("YCODE_SELFTEST_STICKY");
+            /* the view shown first: showing it the first time lists the folder afresh, which would close what was opened before */
+            if (!S.frames) { M.sidebar_view = VIEW_FILES; S.frames = 10; S.step_t = yc_now(); break; }
+            if (S.frames == 10) { if (yc_now() - S.step_t < 0.5) break; ui_files_expand(t->root, folder); S.frames = 1; S.step_t = yc_now(); break; }
+            if (S.frames == 1) { if (yc_now() - S.step_t < 1.5) break; ui_files_test_scroll(ui, 300); S.frames = 2; S.step_t = yc_now(); break; }
+            if (S.frames == 2) { if (yc_now() - S.step_t < 1.0) break; shot("08-sticky"); S.frames = 3; break; }
+            if (S.shot_pending) break;
+            static float hx, hy;
+            if (S.frames == 3) {   /* the pointer on the Outline header, over a tree row cut by it: only the header is hovered */
+                const char *top = NULL;
+                int n = ui_files_test_sticky(&top);
+                fprintf(stderr, "selftest: sticky pinned=%d top=%s\n", n, top ? top : "-");
+                if (!ui_files_test_cut_row(ui, &hx, &hy)) break;
+                S.frames = 4; S.step_t = yc_now(); break;
+            }
+            if (S.frames == 4) { if (yc_now() - S.step_t < 0.5) break; cui_input_mouse_move(ui, hx, hy); S.frames = 5; S.step_t = yc_now(); break; }
+            if (yc_now() - S.step_t < 0.3) break;
+            int rows;
+            bool head;
+            ui_files_test_hovers(&rows, &head);
+            fprintf(stderr, "selftest: tree hover rows=%d head=%d\n", rows, head);
+            S.frames = 0;
+            clear_env("YCODE_SELFTEST_STICKY");
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_NEWFILE") && t) {   /* a new file from the tree: on disk, and open in a tab */
+            if (!S.frames) { M.sidebar_view = VIEW_FILES; ui_files_test_new(t->root, "src", getenv("YCODE_SELFTEST_NEWFILE")); S.frames = 1; S.step_t = yc_now(); break; }
+            ui_tab *tab = ui_tab_active();
+            char want[256];
+            snprintf(want, sizeof want, "src/%s", getenv("YCODE_SELFTEST_NEWFILE"));
+            bool opened = tab && tab->kind == TAB_FILE && tab->path && !strcmp(tab->path, want);
+            if (!opened && yc_now() - S.step_t < 5) break;
+            char *full = yc_printf("%s/%s", getenv("YCODE_SELFTEST"), want);
+            FILE *f = fopen(full, "rb");
+            fprintf(stderr, "selftest: newfile exists=%d opened=%d\n", f != NULL, opened);
+            if (f) fclose(f);
+            free(full);
+            /* the same name again: refused, nothing overwritten; then renamed, then trashed */
+            ui_files_test_new(t->root, "src", getenv("YCODE_SELFTEST_NEWFILE"));
+            ui_files_test_rename(t->root, want, "src/renamed.c");
+            S.frames = 0;
+            clear_env("YCODE_SELFTEST_NEWFILE");
+            fileops = true;
+            S.step_t = yc_now();
+            break;
+        }
+        if (fileops && t) {
+            ui_tab *tab = ui_tab_active();
+            char *full = yc_printf("%s/src/renamed.c", getenv("YCODE_SELFTEST"));
+            FILE *f = fopen(full, "rb");
+            bool on_disk = f != NULL;
+            if (f) fclose(f);
+            free(full);
+            if (S.frames == 0) {
+                bool followed = tab && tab->kind == TAB_FILE && tab->path && !strcmp(tab->path, "src/renamed.c");
+                if (!(followed && on_disk) && yc_now() - S.step_t < 5) break;
+                fprintf(stderr, "selftest: rename on_disk=%d tab_followed=%d\n", on_disk, followed);
+                ui_files_test_trash(t->root, "src/renamed.c");
+                S.frames = 1;
+                S.step_t = yc_now();
+                break;
+            }
+            bool tab_gone = true;
+            for (int i = 0; i < M.ntabs; i++) if (M.tabs[i].path && !strcmp(M.tabs[i].path, "src/renamed.c")) tab_gone = false;
+            if ((on_disk || !tab_gone) && yc_now() - S.step_t < 5) break;
+            char *trashed = yc_printf("%s/renamed.c", getenv("YCODE_TRASH_DIR") ? getenv("YCODE_TRASH_DIR") : "");
+            FILE *g = fopen(trashed, "rb");
+            fprintf(stderr, "selftest: trash gone=%d in_trash=%d tab_closed=%d\n", !on_disk, g != NULL, tab_gone);
+            if (g) fclose(g);
+            free(trashed);
+            S.frames = 0;
+            fileops = false;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_SEARCH") && t) {   /* the search view: a query, a look, open the first hit */
+            if (!S.frames) { M.sidebar_view = VIEW_SEARCH; M.sidebar_shown = true; ui_search_test(ui, getenv("YCODE_SELFTEST_SEARCH")); S.frames = 1; S.step_t = yc_now(); break; }
+            if (S.frames == 1) {
+                int files;
+                bool running;
+                int hits = ui_search_test_hits(&files, &running);
+                if (running && yc_now() - S.step_t < 10) break;
+                if (yc_now() - S.step_t < 1.5) break;
+                fprintf(stderr, "selftest: search hits=%d files=%d\n", hits, files);
+                shot("10-search");
+                S.frames = 2;
+                S.step_t = yc_now();
+                break;
+            }
+            if (S.frames == 2) {
+                if (S.shot_pending) break;
+                ui_search_test_open();
+                S.frames = 3;
+                S.step_t = yc_now();
+                break;
+            }
+            if (yc_now() - S.step_t < 6.0 && !ui_editor_selection_is(getenv("YCODE_SELFTEST_SEARCH"))) break;
+            ui_tab *tab = ui_tab_active();
+            fprintf(stderr, "selftest: search opened=%s selected=%d\n", tab && tab->kind == TAB_FILE ? tab->path : "-",
+                    ui_editor_selection_is(getenv("YCODE_SELFTEST_SEARCH")));
+            S.frames = 0;
+            clear_env("YCODE_SELFTEST_SEARCH");
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_PICK") && t) {   /* ⌘P, a query, a look, Enter */
+            if (!S.frames) { ui_picker_open(ui); ui_picker_test_query(getenv("YCODE_SELFTEST_PICK")); S.frames = 1; S.step_t = yc_now(); break; }
+            if (yc_now() - S.step_t < 2.5) break;
+            if (S.frames == 1) { shot("08-picker"); S.frames = 2; S.step_t = yc_now() - 2; break; }
+            ui_picker_test_enter();
+            ui_tab *tab = ui_tab_active();
+            fprintf(stderr, "selftest: picked=%s\n", tab && tab->kind == TAB_FILE ? tab->path : "-");
+            S.frames = 0;
+            clear_env("YCODE_SELFTEST_PICK");
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_TERM") && !M.term_open) { M.term_open = true; M.diff_open = false; next(8); break; }
+        if (yc_now() - S.step_t > 0.5) {
+            int errors = 0;
+            if (t) for (int i = 0; i < t->nitems; i++) if (t->items[i].kind == IT_ERROR) errors++;
+            fprintf(stderr, "selftest: thread %lld items=%d errors=%d status=%d diff_files=%d code_colored=%d\n", t ? (long long)t->id : -1LL,
+                    t ? t->nitems : 0, errors, t ? t->status : -1, M.ndiff, model_code_colored());
+            int file_tabs = 0;
+            for (int i = 0; i < M.ntabs; i++) file_tabs += M.tabs[i].kind == TAB_FILE;
+            fprintf(stderr, "selftest: tabs=%d file_tabs=%d sidebar_view=%d\n", M.ntabs, file_tabs, M.sidebar_view);
+            if (t) for (int i = 0; i < t->nitems; i++)
+                fprintf(stderr, "  item %d kind=%d status=%d title=%s text=%.80s\n", t->items[i].seq, t->items[i].kind, t->items[i].status,
+                        t->items[i].title ? t->items[i].title : "-", t->items[i].text.p ? t->items[i].text.p : "");
+            next(100);
+            finish(errors ? 1 : 0);
+        }
+        break;
+    case 8:
+        if (yc_now() - S.step_t > 2.5) {
+            const char *cmd = getenv("YCODE_SELFTEST_TERM_CMD") ? getenv("YCODE_SELFTEST_TERM_CMD")
+                : "printf '\\033[1;32mhello\\033[0m from \\033[38;5;208mycode\\033[0m\\n'; ls -la | head -5\r";
+            yc_msg *m = yc_msg_new(CMD_TERM_INPUT); m->thread = t->root; m->s1 = yc_strdup(cmd); m->i1 = (int)strlen(cmd); yc_core_send(m);
+            next(9);
+        }
+        break;
+    case 9:
+        if (getenv("YCODE_SELFTEST_TERM_FLOOD")) {   /* a program prints a lot: all of it arrives, the queue and the frames stay small */
+            static double flood_t0;
+            uint64_t want = strtoull(getenv("YCODE_SELFTEST_TERM_FLOOD"), NULL, 10), fed = term_fed(t->root, ui_term_active_slot(t->root));
+            if (!flood_t0) { flood_t0 = yc_now(); ui_frame_slowest(true); }
+            if (fed < want && yc_now() - flood_t0 < 90) break;
+            yc_queue_stats ev;
+            yc_core_queue_stats(&ev, NULL);
+            fprintf(stderr, "selftest: flood fed=%d seconds=%.1f slowest_frame_ms=%.1f queue_peak_kb=%zu\n", fed >= want, yc_now() - flood_t0,
+                    ui_frame_slowest(false) * 1000, ev.peak_bytes / 1024);
+            clear_env("YCODE_SELFTEST_TERM_FLOOD");
+            clear_env("YCODE_SELFTEST_TERM");
+            S.frames = 0;
+            next(6);
+            break;
+        }
+        if (yc_now() - S.step_t > 1.5 && !S.frames) {
+            /* typed input, through the same entry points the platform backend uses */
+            cui_input_text(ui, "echo typed-through-the-hook");
+            cui_input_key(ui, CUI_KEY_ENTER, true, 0);
+            cui_input_key(ui, CUI_KEY_ENTER, false, 0);
+            S.frames = 1;
+        }
+        if (yc_now() - S.step_t > 3.5) { shot("06-terminal"); fprintf(stderr, "selftest: terminal images=%d\n", term_image_count(t->root, ui_term_active_slot(t->root))); clear_env("YCODE_SELFTEST_TERM"); S.frames = 0; next(6); }
+        break;
+    case 10:
+        if (yc_now() - S.step_t > 3) { shot("00-reverted"); fprintf(stderr, "selftest: after revert items=%d turns=%d\n", t ? t->nitems : -1, t ? t->turns : -1); next(2); }
+        break;
+    case 11:
+        if (yc_now() - S.step_t > 1.5) {
+            const char *f = getenv("YCODE_SELFTEST_FILE");
+            const char *slash = strrchr(f, '/');
+            if (slash) {   /* open the folder first */
+                char *dir = yc_strndup(f, (size_t)(slash - f));
+                M.files.open = realloc(M.files.open, sizeof(char *) * (size_t)(M.files.nopen + 1));
+                M.files.open[M.files.nopen++] = dir;   /* listed as the tree uses it */
+            }
+            ui_tab_open_file(t->root, f, true);   /* as a click in the tree does */
+            ui_bench_file_opened(yc_now());
+            next(getenv("YCODE_SELFTEST_FILE_LINE") ? 13 : 12);
+        }
+        break;
+    case 12:
+        if (getenv("YCODE_BENCH") && (!strcmp(getenv("YCODE_BENCH"), "open") || yc_now() - S.step_t > 1.5)) {   /* bench.c */
+            if (ui_bench_step(ui)) { clear_env("YCODE_BENCH"); S.step_t = yc_now() - 1.6; }
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_REPLACE") && yc_now() - S.step_t > 1.5) {   /* Replace all: every match of every file */
+            static int phase, view;
+            int64_t rt = model_current_root();
+            if (!rt) break;
+            if (phase == 0) { view = M.sidebar_view; M.sidebar_view = VIEW_SEARCH; ui_search_test(ui, getenv("YCODE_SELFTEST_REPLACE")); phase = 1; S.step_t = yc_now() - 0.8; break; }
+            if (phase == 1) {
+                bool running;
+                int hits = ui_search_test_hits(NULL, &running);
+                if (running || !hits) break;
+                fprintf(stderr, "selftest: replace found=%d\n", hits);
+                ui_search_test_replace(rt, "omega");
+                phase = 2;
+                S.step_t = yc_now() - 0.8;
+                break;
+            }
+            if (ui_search_test_replaced() < 0) break;
+            fprintf(stderr, "selftest: replace replaced=%d\n", ui_search_test_replaced());
+            M.sidebar_view = view;
+            clear_env("YCODE_SELFTEST_REPLACE");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_STAGE") && yc_now() - S.step_t > 1.5) {   /* one hunk of a file staged, the other left */
+            static int phase;
+            ui_thread *t = model_thread(M.selected);
+            const char *want = getenv("YCODE_SELFTEST_STAGE");
+            static double t0;
+            if (!t) break;
+            if (phase == 0) { ui_load_changes(t, 0); phase = 1; t0 = yc_now(); S.step_t = yc_now() - 0.5; break; }
+            model_changes_use(YC_PRIO_VISIBLE);   /* the list is a resource: used here whether or not a view shows it */
+            if (phase == 1) {
+                int found = -1;
+                for (int i = 0; i < M.ndiff; i++) if (M.diff_files[i].path && !strcmp(M.diff_files[i].path, want)) found = i;
+                if ((found < 0 || M.diff_loading) && yc_now() - t0 < 8) break;
+                M.diff_selected = found;
+                if (found >= 0 && !model_diff_text(&M.diff_files[found], YC_PRIO_VISIBLE) && yc_now() - t0 < 8) break;   /* its texts first */
+                ui_tab_open_diff(t->id, t->root);
+                fprintf(stderr, "selftest: stage clicked=%d\n", found >= 0 && ui_git_test_stage(0, false));
+                phase = 2;
+                S.step_t = yc_now() - 0.5;
+                break;
+            }
+            if (phase == 2) { shot("stage"); phase = 3; t0 = yc_now(); break; }
+            bool staged = !M.diff_loading && M.diff_selected >= 0 && M.diff_selected < M.ndiff && M.diff_files[M.diff_selected].staged;
+            if (!staged && yc_now() - t0 < 6) break;   /* the list computed again after the stage */
+            fprintf(stderr, "selftest: stage reloaded=%d\n", staged);
+            clear_env("YCODE_SELFTEST_STAGE");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_PALETTE") && yc_now() - S.step_t > 1.5) {   /* ⇧⌘P: a command by part of its name */
+            static int phase, view;
+            if (phase == 0) { view = M.sidebar_view; ui_palette_open(ui); ui_picker_test_query(getenv("YCODE_SELFTEST_PALETTE")); phase = 1; break; }
+            if (phase == 1) { shot("palette"); phase = 2; break; }
+            if (phase == 2) { ui_picker_test_enter(); phase = 3; break; }
+            fprintf(stderr, "selftest: palette search=%d closed=%d\n", M.sidebar_view == VIEW_SEARCH, !ui_picker_shown());
+            M.sidebar_view = view;
+            clear_env("YCODE_SELFTEST_PALETTE");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_SETTINGS") && yc_now() - S.step_t > 1.5) {   /* the settings window: pages, a change kept, Chinese, search */
+            static int phase, stored, rows, found;
+            static double at;   /* each step waits for the card's motion to settle */
+            if (phase > 0 && yc_now() - at < 0.6) break;
+            at = yc_now();
+            if (phase == 0) { stored = ui_pref(PREF_TERM_SIZE); ui_settings_open(SET_PAGE_APPEARANCE); phase = 1; break; }
+            if (phase == 1) { shot("settings-appearance"); phase = 2; break; }
+            if (phase == 2) { ui_settings_open(SET_PAGE_EDITOR); ui_pref_set(PREF_STICKY, 0); ui_pref_set(PREF_TERM_SIZE, 15); phase = 3; break; }
+            if (phase == 3) { rows = ui_settings_test_rows(); shot("settings-editor"); phase = 4; break; }
+            if (phase == 4) { ui_pref_set(PREF_LANGUAGE, 2); ui_settings_open(SET_PAGE_GENERAL); phase = 5; break; }
+            if (phase == 5) { shot("settings-zh"); ui_settings_open(SET_PAGE_KEYS); phase = 6; break; }
+            if (phase == 6) { shot("settings-keys"); ui_pref_set(PREF_LANGUAGE, 0); ui_settings_test_search("font"); phase = 7; break; }
+            if (phase == 7) { phase = 8; break; }
+            if (phase == 8) { found = ui_settings_test_rows(); shot("settings-search"); phase = 9; break; }
+            fprintf(stderr, "selftest: settings stored=%d rows=%d found=%d sticky=%d lang=%s shown=%d\n", stored, rows, found, ui_pref(PREF_STICKY),
+                    yc_tr_tag(yc_tr_locale()), ui_settings_shown());
+            ui_pref_set(PREF_STICKY, 1);
+            if (stored == 15) ui_pref_reset(PREF_TERM_SIZE);   /* the second run: as the other scenarios expect */
+            ui_settings_test_close();
+            clear_env("YCODE_SELFTEST_SETTINGS");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_ASK") && yc_now() - S.step_t > 1.5) {   /* the editor's "Ask the agent about this": the selection into the composer */
+            ui_thread *t = model_thread(M.selected);
+            if (!t || !ui_editor_shows()) break;
+            t->draft[0] = 0;
+            ui_editor_test_caret(0, 0);
+            ui_editor_test_select_next(1);   /* the word at the caret */
+            ui_editor_test_ask();
+            ui_tab *tab = ui_tab_active();
+            fprintf(stderr, "selftest: ask thread=%d draft=%d\n", tab && tab->kind == TAB_THREAD, strstr(t->draft, "```src/main.c:1\nint\n```") != NULL);
+            t->draft[0] = 0;
+            clear_env("YCODE_SELFTEST_ASK");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_MANYTABS") && yc_now() - S.step_t > 1.5) {   /* more tabs than the strip holds: the shown one stays in sight */
+            static int phase;
+            ui_thread *t = model_thread(M.selected);
+            if (!t) break;
+            if (phase == 0) {
+                char p[32];
+                for (int i = 1; i <= 20; i++) { snprintf(p, sizeof p, "src/many%d.txt", i); ui_tab_open_file(t->root, p, false); }
+                phase = 1;
+                S.step_t = yc_now() - 1.0;
+                break;
+            }
+            if (phase == 1) { shot("many-tabs"); phase = 2; break; }
+            cui_rect r = ui_tabs_rect(M.active_tab);
+            cui_vec2 vp = cui_viewport_size(ui);
+            fprintf(stderr, "selftest: manytabs visible=%d\n", r.w > 0 && r.x >= 0 && r.x + r.w <= vp.x);
+            for (int i = M.ntabs - 1; i >= 0; i--)
+                if (M.tabs[i].kind == TAB_FILE && M.tabs[i].path && !strncmp(M.tabs[i].path, "src/many", 8)) ui_tab_close(i);
+            clear_env("YCODE_SELFTEST_MANYTABS");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_BACKUP") && yc_now() - S.step_t > 1.5) {   /* crash: edits backed up, then a hard exit; restore: they are back */
+            static int phase;
+            static double at;
+            bool crash = !strcmp(getenv("YCODE_SELFTEST_BACKUP"), "crash");
+            ui_tab *tab = ui_tab_active();
+            if (!tab || tab->kind != TAB_FILE || !ui_editor_shows()) break;
+            if (crash) {
+                if (phase == 0) { ui_editor_test_caret(0, 0); ui_editor_test_type(ui, "/*kept*/"); at = yc_now(); phase = 1; break; }
+                if (yc_now() - at < 3) break;   /* a backup every 2 s */
+                fprintf(stderr, "selftest: backup crashing\n");
+                _exit(3);   /* as a crash: no session saved, the edits nowhere but in the backup */
+            }
+            if (phase == 0) {
+                size_t n = 0;
+                char *text = ui_editor_text(&n);
+                fprintf(stderr, "selftest: backup restored=%d dirty=%d\n", text && strstr(text, "/*kept*/") != NULL, ui_editor_dirty(tab->root, tab->path));
+                free(text);
+                ui_editor_test_undo_one();   /* back to the disk's: its backup goes at the next tick */
+                at = yc_now();
+                phase = 1;
+                break;
+            }
+            if (yc_now() - at < 3) break;
+            fprintf(stderr, "selftest: backup undone dirty=%d\n", ui_editor_dirty(tab->root, tab->path));
+            clear_env("YCODE_SELFTEST_BACKUP");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_PROJECTS") && yc_now() - S.step_t > 1.5) {   /* each project keeps its own tabs */
+            static int phase, before, fresh, back, again;
+            static int64_t p1, p2;
+            const char *dir = getenv("YCODE_SELFTEST_PROJECTS");
+            if (phase == 0) {
+                ui_cmd(CMD_ADD_PROJECT, 0, 0, dir, NULL, 0, 0);   /* trusted by the test: no dialog */
+                phase = 1;
+                S.step_t = yc_now() - 1.0;
+                break;
+            }
+            if (phase == 1) {
+                ui_project *cur = model_current_project();
+                p1 = cur ? cur->id : 0;
+                for (int i = 0; i < M.nprojects; i++) if (M.projects[i].path && !strcmp(M.projects[i].path, dir)) p2 = M.projects[i].id;
+                if (!p2) break;   /* not there yet */
+                before = M.ntabs;
+                M.selected = 0;   /* as the project menu does for a project with no thread */
+                M.current_project = p2;
+                phase = 2;
+                S.step_t = yc_now() - 1.0;
+                break;
+            }
+            if (phase == 2) {
+                fresh = M.ntabs;
+                ui_project *pr2 = model_project(p2);
+                ui_tab_open_file(pr2 ? pr2->root : 0, "notes.txt", false);   /* browsing its folder with no thread */
+                phase = 3;
+                S.step_t = yc_now() - 1.0;
+                break;
+            }
+            if (phase == 3) {
+                M.selected = 0;
+                M.current_project = p1;
+                phase = 4;
+                S.step_t = yc_now() - 1.0;
+                break;
+            }
+            if (phase == 4) {
+                back = M.ntabs;
+                M.selected = 0;
+                M.current_project = p2;
+                phase = 5;
+                S.step_t = yc_now() - 1.0;
+                break;
+            }
+            if (phase == 5) {
+                again = M.ntabs == 1 && M.tabs[0].path && !strcmp(M.tabs[0].path, "notes.txt");
+                M.selected = 0;
+                M.current_project = p1;
+                phase = 6;
+                S.step_t = yc_now() - 1.0;
+                break;
+            }
+            fprintf(stderr, "selftest: projects fresh=%d back=%d again=%d restored=%d\n", fresh, back == before, again, M.ntabs == before);
+            ui_cmd(CMD_REMOVE_PROJECT, p2, 0, NULL, NULL, 0, 0);
+            clear_env("YCODE_SELFTEST_PROJECTS");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_PARK") && yc_now() - S.step_t > 1.5) {   /* unsaved edits survive showing another file in the pane */
+            static int phase, main_tab;
+            ui_thread *t = model_thread(M.selected);
+            if (phase == 0) {
+                main_tab = M.active_tab;
+                ui_editor_test_caret(0, 0);
+                ui_editor_test_type(ui, "/*kept*/");
+                if (t) ui_tab_open_file(t->root, "src/park.txt", false);
+                phase = 1;
+                S.step_t = yc_now() - 1.0;
+                break;
+            }
+            if (phase == 1) {
+                for (int i = 0; i < M.ntabs; i++)
+                    if (M.tabs[i].kind == TAB_FILE && M.tabs[i].path && !strcmp(M.tabs[i].path, "src/main.c")) main_tab = i;
+                ui_tab_activate(main_tab);
+                phase = 2;
+                S.step_t = yc_now() - 1.0;
+                break;
+            }
+            size_t n = 0;
+            char *text = ui_editor_text(&n);
+            bool kept = text && strstr(text, "/*kept*/") != NULL, marked = ui_editor_dirty(M.tabs[M.active_tab].root, "src/main.c");
+            free(text);
+            fprintf(stderr, "selftest: park kept=%d dirty=%d\n", kept, marked);
+            ui_editor_test_undo_one();   /* leave the file as it was */
+            for (int i = M.ntabs - 1; i >= 0; i--)
+                if (M.tabs[i].kind == TAB_FILE && M.tabs[i].path && !strcmp(M.tabs[i].path, "src/park.txt")) ui_tab_close(i);
+            clear_env("YCODE_SELFTEST_PARK");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_BROWSE") && yc_now() - S.step_t > 1.5) {   /* no thread selected: the project's folder still browses */
+            static int phase;
+            static int64_t thread;
+            if (phase == 0) {
+                thread = M.selected;
+                while (M.ntabs) ui_tab_close(M.ntabs - 1);
+                M.selected = 0;
+                M.sidebar_view = VIEW_FILES;
+                phase = 1;
+                S.step_t = yc_now() - 1.0;
+                break;
+            }
+            int64_t b = model_current_root();   /* no thread selected: the project's own folder */
+            if (phase == 1) {
+                if (b) ui_tab_open_file(b, "src/main.c", true);   /* as a click in the tree does */
+                phase = 2;
+                S.step_t = yc_now() - 1.0;
+                break;
+            }
+            if (phase == 2) { shot("browse"); phase = 3; break; }
+            ui_project *bp = model_root_project(b);
+            fprintf(stderr, "selftest: browse thread=%d listed=%d editor=%d selected=%lld\n", b && bp && bp->root == b && !M.selected, M.files.root == b && ui_files_test_listed(),
+                    ui_editor_shows(), (long long)M.selected);
+            while (M.ntabs) ui_tab_close(M.ntabs - 1);
+            if (thread) ui_tab_open_thread(thread);   /* as the next scenarios expect */
+            clear_env("YCODE_SELFTEST_BROWSE");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_START") && yc_now() - S.step_t > 1.5) {   /* every tab closed: the start page */
+            static int phase;
+            static int64_t thread;
+            if (phase == 0) {
+                ui_thread *t = model_thread(M.selected);
+                thread = t ? t->id : 0;
+                while (M.ntabs) ui_tab_close(M.ntabs - 1);
+                phase = 1;
+                S.step_t = yc_now() - 1.2;
+                break;
+            }
+            if (phase == 1) { shot("start"); phase = 2; break; }
+            fprintf(stderr, "selftest: start tabs=%d\n", M.ntabs);
+            if (thread) ui_tab_open_thread(thread);   /* as the next scenarios expect */
+            clear_env("YCODE_SELFTEST_START");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_MENU") && yc_now() - S.step_t > 1.5) {   /* a right click on a tree row: its menu, at once */
+            static int phase;
+            static float mx, my;
+            if (phase == 0) { M.sidebar_view = VIEW_FILES; M.sidebar_shown = true; phase = 1; break; }
+            if (phase == 1) { if (!ui_files_test_row_point("README.md", &mx, &my)) break; cui_input_mouse_move(ui, mx, my); phase = 2; break; }
+            if (phase == 2) { cui_input_mouse_button(ui, CUI_MOUSE_RIGHT, true); phase = 3; break; }
+            if (phase == 3) { cui_input_mouse_button(ui, CUI_MOUSE_RIGHT, false); phase = 4; break; }
+            if (phase == 4) { cui_input_mouse_move(ui, mx + 30, my + 20); phase = 5; break; }   /* onto its first item: the highlight */
+            if (phase == 5) { shot("context-menu"); phase = 6; break; }   /* two frames after the click: drawn whole already */
+            if (phase == 6) { cui_input_key(ui, CUI_KEY_ESCAPE, true, 0); phase = 7; break; }
+            fprintf(stderr, "selftest: menu shown\n");
+            clear_env("YCODE_SELFTEST_MENU");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_REVEAL") && yc_now() - S.step_t > 1.5) {   /* a long name in the tree, hovered: shown whole over the editor */
+            static int phase, before;
+            static float mx, my, mid = -1;
+            static double at;
+            const char *name = getenv("YCODE_SELFTEST_REVEAL");
+            if (phase == 0) { M.sidebar_view = VIEW_FILES; M.sidebar_shown = true; phase = 1; break; }
+            if (phase == 1) { if (!ui_files_test_row_point(name, &mx, &my)) break; float g; before = ui_reveal_test(&g); cui_input_mouse_move(ui, mx, my); at = yc_now(); phase = 2; break; }
+            float grown;
+            int shown = ui_reveal_test(&grown);
+            if (phase == 2 && yc_now() - at > 0.04 && mid < 0) mid = grown;   /* on its way */
+            if (phase == 2 && yc_now() - at < 0.4) break;
+            if (phase == 2) { shot("reveal"); phase = 3; break; }
+            if (phase == 3) {
+                fprintf(stderr, "selftest: reveal shown=%d grew=%d whole=%.0f\n", shown > before, mid >= 0 && mid < grown - 1, grown);
+                cui_input_mouse_move(ui, 2, 2);   /* away: it goes back */
+                at = yc_now();
+                phase = 4;
+                break;
+            }
+            if (yc_now() - at < 0.4) break;
+            fprintf(stderr, "selftest: reveal gone=%d\n", grown == 0);
+            clear_env("YCODE_SELFTEST_REVEAL");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_SPLIT") && yc_now() - S.step_t > 1.5) {   /* the gap between the cards: dragged, the sidebar's width, within bounds */
+            static int phase, step;
+            static float x0, y0, widened, narrowest, widest;
+            static float targets[3];
+            float vw = cui_viewport_size(ui).x;
+            if (phase == 0) {
+                M.sidebar_shown = true;
+                M.sidebar_width = UI_PANEL_WIDTH;
+                x0 = UI_PANEL_WIDTH; y0 = 300;
+                targets[0] = x0 + 80; targets[1] = 40; targets[2] = vw - 10;
+                phase = 1; break;
+            }
+            int leg = (phase - 1) / 4, sub = (phase - 1) % 4;   /* each leg: over the gap, press, drag in steps, release */
+            if (leg < 3) {
+                float from = leg == 0 ? x0 : (M.sidebar_width > 0 ? M.sidebar_width : UI_PANEL_WIDTH);
+                static float start;
+                if (sub == 0) { start = from; cui_input_mouse_move(ui, start, y0); phase++; break; }
+                if (sub == 1) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); step = 0; phase++; break; }
+                if (sub == 2) { step++; cui_input_mouse_move(ui, start + (targets[leg] - start) * (float)step / 8, y0); if (step >= 8) phase++; break; }
+                cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false);
+                if (leg == 0) widened = M.sidebar_width; else if (leg == 1) narrowest = M.sidebar_width; else widest = M.sidebar_width;
+                phase++;
+                break;
+            }
+            fprintf(stderr, "selftest: split widened=%.0f narrowest=%.0f widest=%.0f room=%.0f\n", widened - UI_PANEL_WIDTH, narrowest, widest, vw - widest);
+            M.sidebar_width = 0;
+            clear_env("YCODE_SELFTEST_SPLIT");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_SEARCHUI") && yc_now() - S.step_t > 1.5) {   /* Include and Exclude, the fields open, a hit dropped */
+            static int phase, none, some, excluded, dropped;
+            if (phase == 0) { M.sidebar_view = VIEW_SEARCH; M.sidebar_shown = true; ui_search_test(ui, "return"); phase = 1; S.step_t = yc_now() - 0.5; break; }
+            if (phase == 1) { ui_search_test_filters(ui, "docs", "", true, true); phase = 2; S.step_t = yc_now() - 0.5; break; }
+            if (phase == 2) { none = ui_search_test_hits(NULL, NULL); ui_search_test_filters(ui, "src, *.c", "", true, true); phase = 3; S.step_t = yc_now() - 0.5; break; }
+            if (phase == 3) { some = ui_search_test_hits(NULL, NULL); shot("search-filters"); phase = 4; break; }
+            if (phase == 4) { ui_search_test_filters(ui, "src", "*.c", true, true); phase = 5; S.step_t = yc_now() - 0.5; break; }
+            if (phase == 5) { excluded = ui_search_test_hits(NULL, NULL); ui_search_test_filters(ui, "", "", false, false); phase = 6; S.step_t = yc_now() - 0.5; break; }
+            if (phase == 6) { int before = ui_search_test_rows(); ui_search_test_drop_first(); dropped = before - ui_search_test_rows(); phase = 7; break; }
+            fprintf(stderr, "selftest: searchui none=%d some=%d excluded=%d dropped=%d\n", none, some, excluded, dropped);
+            clear_env("YCODE_SELFTEST_SEARCHUI");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_SWITCHFRAMES") && yc_now() - S.step_t > 1.5) {
+            /* another thread, never opened: a shot of each of its first frames (the last one's conversation
+             * held, then this one's, no empty frame), then once settled */
+            static int phase;
+            static double since;
+            if (phase == 0) {
+                ui_thread *other = NULL;
+                for (int i = 0; i < M.nthreads && !other; i++) if (M.threads[i]->id != M.selected && M.threads[i]->item_count > 0) other = M.threads[i];
+                if (!other) { fprintf(stderr, "selftest: switchframes no other thread\n"); clear_env("YCODE_SELFTEST_SWITCHFRAMES"); break; }
+                ui_select_thread(other->id);
+                phase = 1;
+                since = yc_now();
+                cui_request_wakeup(ui, 0);
+                break;
+            }
+            static char seq[400];   /* what each of its first frames drew, and when (ms) */
+            if (phase < 40) {
+                size_t n = strlen(seq);
+                snprintf(seq + n, sizeof seq - n, "%c%d ", ui_chat_test_drew(), (int)((yc_now() - since) * 1000));
+                phase++;
+                cui_request_wakeup(ui, 0);
+                break;
+            }
+            if (yc_now() - since < 1.0) break;
+            shot("switch-done");
+            fprintf(stderr, "selftest: switchframes %s\n", seq);
+            clear_env("YCODE_SELFTEST_SWITCHFRAMES");
+            S.step_t = yc_now();
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_OPENFRAMES") && yc_now() - S.step_t > 1.5) {
+            /* first, the Git view's dot with the view's change list let go of (it comes from the folder's git
+             * state); then a file never opened: what each of its first frames drew (the document held, then
+             * the new one; placeholders only after 150 ms; never an empty frame), and a shot once settled */
+            static int phase;
+            static double since;
+            ui_thread *ot = model_thread(M.selected);
+            if (!ot) break;
+            if (phase == 0) {   /* off the Git view (a session may bring it back), until its change list is let go of */
+                if (M.sidebar_view == VIEW_GIT) M.sidebar_view = VIEW_FILES;
+                M.sidebar_shown = true;
+                if (!since) since = yc_now();
+                if (yc_now() - since < UI_RES_GRACE + 0.6) { cui_request_wakeup(ui, 0.1f); break; }
+                phase = -1;
+            }
+            if (phase == -1) {
+                const ui_res *ch = ui_res_peek((yc_rkey){ RK_CHANGES, M.diff_thread, M.diff_turn, NULL });
+                fprintf(stderr, "selftest: gitdot shown=%d changes_subscribed=%d\n", ui_chrome_test_git_dot(), ch && ch->subscribed);
+                char *path = yc_printf("%s/src/frames_a.c", getenv("YCODE_SELFTEST"));
+                FILE *f = fopen(path, "w");
+                for (int i = 0; f && i < 60; i++) fprintf(f, "static int value_%d(int x) { return x * %d; }\n", i, i);
+                if (f) fclose(f);
+                free(path);
+                ui_tab_open_file(ot->root, "src/frames_a.c", false);
+                phase = 1;
+                since = yc_now();
+                cui_request_wakeup(ui, 0);
+                break;
+            }
+            static char seq[400];   /* what each of its first frames drew, and when (ms) */
+            if (phase < 30) {
+                size_t n = strlen(seq);
+                snprintf(seq + n, sizeof seq - n, "%c%d ", ui_files_test_drew(), (int)((yc_now() - since) * 1000));
+                phase++;
+                cui_request_wakeup(ui, 0);
+                break;
+            }
+            if (yc_now() - since < 1.0) break;
+            shot("open-done");
+            fprintf(stderr, "selftest: openframes shown=%d %s\n", ui_editor_shows(), seq);
+            clear_env("YCODE_SELFTEST_OPENFRAMES");
+            S.step_t = yc_now();
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_FILERES") && yc_now() - S.step_t > 1.5) {
+            /* step 3's rest: the file's text is the editor's once it opens it (the copy keeps none); a change
+             * on disk comes as a new version with its text, merged in, and taken again */
+            static int phase, taken, held, merged, held_after;
+            static double since;
+            ui_thread *ft = model_thread(M.files.root);
+            yc_rkey k = { RK_FILE, ft ? ft->root : 0, 0, M.files.path };
+            const ui_res *r = ui_res_peek(k);
+            if (phase == 0) {
+                if (!ui_editor_shows() || !r) break;
+                taken = r->taken;
+                held = (int)r->n;
+                char *path = yc_printf("%s/%s", getenv("YCODE_SELFTEST"), M.files.path);
+                FILE *f = fopen(path, "w");
+                if (f) { fputs("/* changed on disk */\n", f); fclose(f); }
+                free(path);
+                phase = 1;
+                since = yc_now();
+                break;
+            }
+            if (phase == 1) {
+                merged = ui_editor_has_text("changed on disk");
+                if (!merged && yc_now() - since < 8) break;
+                held_after = r ? (int)r->n : -1;
+                ui_res_stats st;
+                ui_res_get_stats(&st);
+                fprintf(stderr, "selftest: fileres taken=%d held=%d merged=%d held_after=%d takes=%lu\n", taken, held, merged, held_after, st.takes);
+                clear_env("YCODE_SELFTEST_FILERES");
+                S.step_t = yc_now();
+            }
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_SEARCHRES") && yc_now() - S.step_t > 0.3) {
+            /* step 6: a search's hits in batches; a new query lets go of the old one at once; the same query
+             * again comes from the copy held (RES_SAME, no search); quick open's file index follows a file
+             * made on disk, and is let go of once quick open is closed */
+            static int phase, hits, deltas, let_go, cached, index0, grew;
+            static ui_res_stats st0;
+            static double since;
+            if (!model_current_root()) break;
+            ui_res_stats st;
+            ui_res_get_stats(&st);
+            bool running;
+            int n = ui_search_test_hits(NULL, &running);
+            if (phase == 0) { M.sidebar_view = VIEW_SEARCH; M.sidebar_shown = true; ui_res_get_stats(&st0); ui_search_test(ui, "needle"); phase = 1; since = yc_now(); break; }
+            if (phase == 1) {
+                if ((running || !n) && yc_now() - since < 10) break;
+                hits = n;
+                deltas = (int)(st.deltas - st0.deltas);
+                st0 = st;
+                ui_search_test(ui, "needle_nowhere");
+                phase = 2;
+                since = yc_now();
+                break;
+            }
+            if (phase == 2) {   /* asked in the frame after: the old key went then, not UI_RES_GRACE later */
+                if (st.unsubs == st0.unsubs && yc_now() - since < 1.0) break;
+                let_go = st.unsubs > st0.unsubs && yc_now() - since < UI_RES_GRACE;
+                phase = 3;
+                break;
+            }
+            if (phase == 3) { if (running && yc_now() - since < 10) break; ui_res_get_stats(&st0); ui_search_test(ui, "needle"); phase = 4; since = yc_now(); break; }
+            if (phase == 4) {
+                if ((running || n != hits) && yc_now() - since < 5) break;
+                cached = n == hits && st.sames > st0.sames && st.snaps == st0.snaps;
+                ui_picker_open(ui);
+                phase = 5;
+                since = yc_now();
+                break;
+            }
+            if (phase == 5) {
+                index0 = ui_picker_test_index();
+                if (!index0 && yc_now() - since < 10) break;
+                char *path = yc_printf("%s/src/index_new.c", getenv("YCODE_SELFTEST"));
+                FILE *f = fopen(path, "w");
+                if (f) { fputs("int x;\n", f); fclose(f); }
+                free(path);
+                phase = 6;
+                since = yc_now();
+                break;
+            }
+            if (phase == 6) {
+                grew = ui_picker_test_index() - index0;
+                if (grew < 1 && yc_now() - since < 10) break;
+                ui_picker_test_close(ui);
+                phase = 7;
+                since = yc_now();
+                break;
+            }
+            if (yc_now() - since < UI_RES_GRACE + 0.6) { cui_request_wakeup(ui, 0.1f); break; }
+            const ui_res *ix = ui_res_peek(ui_rkey(RK_FILEINDEX, model_current_root()));
+            fprintf(stderr, "selftest: searchres hits=%d deltas=%d let_go=%d cached=%d index=%d grew=%d kept=%d\n", hits, deltas, let_go, cached,
+                    index0, grew, ix && ix->subscribed);
+            clear_env("YCODE_SELFTEST_SEARCHRES");
+            S.step_t = yc_now();
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_GITUI") && yc_now() - S.step_t > 1.5) {   /* only the ticked files are committed; a discard puts a file back */
+            static int phase, before;
+            ui_thread *cur = model_thread(M.selected);
+            if (!cur) break;
+            if (phase == 0) { M.sidebar_view = VIEW_GIT; M.sidebar_shown = true; ui_load_changes(cur, 0); phase = 1; S.step_t = yc_now() - 0.5; break; }
+            if (phase == 1) {
+                if (M.diff_loading) break;
+                before = M.ndiff;
+                ui_git_test_skip("extra.txt", true);
+                ui_git_test_skip("src/main.c", true);
+                ui_git_test_commit(cur->root, "only the readme");
+                phase = 2; S.step_t = yc_now() - 0.5; break;
+            }
+            if (phase == 2) { if (M.git_busy || M.diff_loading) break; shot("git-view"); phase = 3; break; }
+            if (phase == 3) { fprintf(stderr, "selftest: gitui before=%d after=%d\n", before, M.ndiff); ui_cmd(CMD_GIT_DISCARD, 0, cur->root, "src/main.c", NULL, 0, 0); phase = 4; S.step_t = yc_now() - 0.5; break; }
+            if (M.git_busy || M.diff_loading) break;
+            fprintf(stderr, "selftest: gitui discarded left=%d\n", M.ndiff);
+            ui_git_test_skip("extra.txt", false);
+            ui_git_test_skip("src/main.c", false);
+            clear_env("YCODE_SELFTEST_GITUI");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_NEWFIELD") && yc_now() - S.step_t > 1.5) {   /* the tree's name field: typed, with a / for a folder */
+            static int phase;
+            int64_t cur_root = model_current_root();
+            if (!cur_root) break;
+            if (phase == 0) { M.sidebar_view = VIEW_FILES; M.sidebar_shown = true; ui_files_new(cur_root, false); phase = 1; S.step_t = yc_now() - 1.0; break; }
+            if (phase == 1) { cui_input_text(ui, getenv("YCODE_SELFTEST_NEWFIELD")); phase = 2; S.step_t = yc_now() - 1.2; break; }
+            if (phase == 2) { shot("new-field"); phase = 3; break; }
+            if (phase == 3) { cui_input_key(ui, CUI_KEY_ENTER, true, 0); cui_input_key(ui, CUI_KEY_ENTER, false, 0); phase = 4; S.step_t = yc_now() - 0.5; break; }
+            char *full = yc_printf("%s/src/%s", getenv("YCODE_SELFTEST"), getenv("YCODE_SELFTEST_NEWFIELD"));   /* beside the file shown */
+            FILE *f = fopen(full, "rb");
+            fprintf(stderr, "selftest: newfield made=%d\n", f != NULL);
+            if (f) fclose(f);
+            free(full);
+            clear_env("YCODE_SELFTEST_NEWFIELD");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_PICKMOTION") && yc_now() - S.step_t > 1.5) {   /* ⌘P grows in, and fades out once closed */
+            static int phase, frames0;
+            static float in_scale = 2, in_opacity = 2;
+            static double at;
+            float o, sc;
+            int frames = ui_picker_test_motion(&o, &sc);
+            if (phase == 0) { ui_picker_open(ui); at = yc_now(); frames0 = frames; phase = 1; break; }
+            if (phase == 1) { if (frames > frames0 && in_scale > 1) { in_scale = sc; in_opacity = o; } if (yc_now() - at < 0.5) break; phase = 2; break; }
+            if (phase == 2) { fprintf(stderr, "selftest: pickmotion grew=%d settled=%d keys=%d\n", in_scale < 0.99f && in_opacity < 0.9f, sc > 0.999f && o > 0.999f,
+                                      ui_picker_test_has_keys());
+                              ui_picker_test_close(ui); at = yc_now(); frames0 = frames; phase = 3; break; }
+            if (phase == 3) { if (yc_now() - at < 0.06) break; fprintf(stderr, "selftest: pickmotion fading=%d\n", frames > frames0 && o < 0.99f && o > 0.01f); at = yc_now(); frames0 = frames; phase = 4; break; }
+            static int settled_frames = -1;
+            if (phase == 4) { if (yc_now() - at < 0.3) break; settled_frames = frames; at = yc_now(); phase = 5; break; }
+            if (yc_now() - at < 0.2) break;
+            if (phase == 5) { fprintf(stderr, "selftest: pickmotion gone=%d\n", frames == settled_frames); ui_picker_open(ui); at = yc_now(); phase = 6; break; }   /* not drawn any more; open again */
+            if (yc_now() - at < 0.4) break;
+            fprintf(stderr, "selftest: pickmotion again keys=%d\n", ui_picker_test_has_keys());
+            ui_picker_test_close(ui);
+            clear_env("YCODE_SELFTEST_PICKMOTION");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_BRANCHES") && yc_now() - S.step_t > 1.5) {   /* the branch card: listed, a branch checked out, one made */
+            static int phase, listed;
+            ui_thread *cur = model_thread(M.selected);
+            if (!cur) break;
+            if (phase == 0) { ui_branch_test_open(ui); phase = 1; S.step_t = yc_now() - 0.5; break; }
+            if (phase == 1) { if ((listed = ui_branch_test_listed(cur->root)) < 0) break; shot("branch-card"); phase = 10; break; }
+            if (phase == 10) { cui_popover_close(ui, "branches"); phase = 11; break; }   /* closing: no field lighting up as it fades */
+            if (phase == 11) { shot("branch-card-closing"); phase = 2; break; }
+            if (phase == 2) { ui_cmd(CMD_GIT_SWITCH, 0, cur->root, "feature-x", NULL, YC_SWITCH_PLAIN, 0); M.git_busy = true; phase = 3; S.step_t = yc_now() - 0.5; break; }
+            if (phase == 3) {
+                if (M.git_busy) break;
+                fprintf(stderr, "selftest: branches listed=%d switched=%s\n", listed, cur->branch ? cur->branch : "-");
+                ui_cmd(CMD_GIT_SWITCH, 0, cur->root, "made-here", NULL, YC_SWITCH_CREATE, 0);
+                M.git_busy = true;
+                phase = 4; S.step_t = yc_now() - 0.5; break;
+            }
+            if (M.git_busy) break;
+            fprintf(stderr, "selftest: branches made=%s\n", cur->branch ? cur->branch : "-");
+            clear_env("YCODE_SELFTEST_BRANCHES");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_TERMTABS") && yc_now() - S.step_t > 1.5) {   /* the terminal panel: a second tab, a drag for its height, a tab closed */
+            static int phase, tabs2, step;
+            static float y0, h0, h1, maxed;
+            int64_t tt = ui_term_root();
+            if (!tt) break;
+            if (phase == 0) { M.term_open = true; phase = 1; S.step_t = yc_now() - 0.5; break; }
+            if (phase == 1) { tabs2 = ui_term_test_add(tt); phase = 2; S.step_t = yc_now() - 0.3; break; }
+            if (phase == 2) {
+                const char *cmd = "echo in-the-second-tab\r";
+                yc_msg *m = yc_msg_new(CMD_TERM_INPUT); m->thread = tt; m->i3 = ui_term_active_slot(tt); m->s1 = yc_strdup(cmd); m->i1 = (int)strlen(cmd);
+                yc_core_send(m);
+                phase = 3; S.step_t = yc_now() - 0.5; break;
+            }
+            if (phase == 3) { shot("terminal-tabs"); y0 = ui_term_test_split_y(ui, &h0); cui_input_mouse_move(ui, 400, y0); phase = 4; break; }
+            if (phase == 4) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); step = 0; phase = 5; break; }
+            if (phase == 5) { step++; cui_input_mouse_move(ui, 400, y0 - 80 * (float)step / 8); if (step >= 8) phase = 6; break; }
+            if (phase == 6) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false); phase = 7; break; }
+            if (phase == 7) { ui_term_test_split_y(ui, &h1); ui_term_test_maximize(true); phase = 9; S.step_t = yc_now() - 1.0; break; }
+            if (phase == 9) { shot("terminal-maximized"); phase = 12; break; }
+            if (phase == 12) { maxed = cui_get_rect(ui, cui_make_id(ui, "term-card")).h; ui_term_test_maximize(false); ui_term_test_close_active(tt); phase = 8; S.step_t = yc_now() - 1.0; break; }
+            fprintf(stderr, "selftest: termtabs two=%d taller=%.0f left=%d running=%d\n", tabs2, h1 - h0, ui_term_test_tabs(tt),
+                    term_is_running(tt, ui_term_active_slot(tt)));
+            fprintf(stderr, "selftest: termtabs maximized=%d\n", maxed > cui_viewport_size(ui).y - UI_STATUS - UI_MARGIN - 2);   /* the content's whole height */
+            M.term_open = false;
+            M.term_height = 0;
+            clear_env("YCODE_SELFTEST_TERMTABS");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_MDTOC") && yc_now() - S.step_t > 1.5) {   /* the Markdown preview: centered, the outline opened on hover, pinned */
+            static int phase;
+            static bool opened;
+            ui_tab *tab = ui_tab_active();
+            if (!tab || tab->kind != TAB_FILE) break;
+            if (phase == 0) { tab->mode = FILE_MODE_PREVIEW; phase = 1; S.step_t = yc_now() - 0.5; break; }
+            if (phase == 1) { shot("md-preview"); phase = 2; break; }
+            if (phase == 2) { cui_rect b = ui_markdown_test_bars(); cui_input_mouse_move(ui, b.x + b.w / 2, b.y + 10); phase = 3; S.step_t = yc_now() - 1.0; break; }
+            if (phase == 3) { bool o, pn; int hd; ui_markdown_test_toc(&o, &pn, &hd); opened = o; shot("md-toc-open"); phase = 4; break; }
+            if (phase == 4) { cui_input_mouse_move(ui, 2, 2); ui_markdown_test_pin(true); phase = 5; S.step_t = yc_now() - 0.8; break; }
+            if (phase == 5) { shot("md-toc-pinned"); phase = 6; break; }
+            bool o, pn;
+            int hd = 0;
+            ui_markdown_test_toc(&o, &pn, &hd);
+            fprintf(stderr, "selftest: mdtoc headings=%d opened=%d pinned=%d\n", hd, opened, pn);
+            ui_markdown_test_pin(false);
+            tab->mode = FILE_MODE_SOURCE;
+            clear_env("YCODE_SELFTEST_MDTOC");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_FOLDANIM") && yc_now() - S.step_t > 1.5) {   /* a folder opens over 160 ms, not at once, and closes the same way */
+            static int phase;
+            static float mid_open = -1, mid_close = -1;
+            static double at;
+            int64_t cur_root = model_current_root();
+            if (!cur_root) break;
+            if (phase == 0) { M.sidebar_view = VIEW_FILES; M.sidebar_shown = true; ui_files_test_fold("src"); phase = 1; S.step_t = yc_now() - 1.0; break; }
+            if (phase == 1) { ui_files_expand(cur_root, "src"); at = yc_now(); phase = 2; break; }
+            float f = ui_files_test_fold("src");
+            if (phase == 2) { if (yc_now() - at > 0.04 && mid_open < 0) mid_open = f; if (yc_now() - at < 0.5) break; phase = 3; break; }
+            if (phase == 3) { fprintf(stderr, "selftest: foldanim opening=%d open=%d\n", mid_open > 0.05f && mid_open < 0.95f, f > 0.99f); ui_files_expand(cur_root, "src");
+                              ui_files_test_toggle(cur_root, "src"); at = yc_now(); phase = 4; break; }
+            if (phase == 4) { if (yc_now() - at > 0.04 && mid_close < 0) mid_close = f; if (yc_now() - at < 0.5) break; }
+            fprintf(stderr, "selftest: foldanim closing=%d closed=%d\n", mid_close > 0.05f && mid_close < 0.95f, f < 0.01f);
+            clear_env("YCODE_SELFTEST_FOLDANIM");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_DIRTYUNDO") && yc_now() - S.step_t > 1.5) {   /* typed: modified; undone back to the file: clean again */
+            static int phase;
+            static bool typed;
+            ui_tab *tab = ui_tab_active();
+            if (!tab || tab->kind != TAB_FILE) break;
+            if (phase == 0) { ui_editor_test_caret(0, 0); ui_editor_test_type(ui, "xyz"); phase = 1; break; }
+            if (phase == 1) { typed = ui_editor_dirty(tab->root, tab->path); ui_editor_test_undo_one(); phase = 2; break; }
+            fprintf(stderr, "selftest: dirtyundo typed=%d undone=%d\n", typed, ui_editor_dirty(tab->root, tab->path));
+            clear_env("YCODE_SELFTEST_DIRTYUNDO");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_TOOLTIP") && yc_now() - S.step_t > 1.5) {   /* the status bar's lock: its tooltip over it */
+            static int phase;
+            cui_vec2 v = cui_viewport_size(ui);
+            if (phase == 0) { cui_input_mouse_move(ui, v.x - 14 - 12 - 15 - 24, v.y - UI_STATUS / 2); phase = 1; S.step_t = yc_now() - 0.3; break; }
+            if (phase == 1) { shot("status-tooltip"); phase = 2; break; }
+            fprintf(stderr, "selftest: tooltip shot\n");
+            clear_env("YCODE_SELFTEST_TOOLTIP");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_PROJNAME") && yc_now() - S.step_t > 1.5) {   /* a project added with a slash after its folder: named without it */
+            for (int i = 0; i < M.nprojects; i++) fprintf(stderr, "selftest: projname %s\n", M.projects[i].name ? M.projects[i].name : "-");
+            clear_env("YCODE_SELFTEST_PROJNAME");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_THEMEMENU") && yc_now() - S.step_t > 1.5) {   /* to dark and back: menus follow the theme */
+            static int phase;
+            static bool dark_ok;
+            if (phase == 0) { ui_set_theme_mode(ui, 1); phase = 1; S.step_t = yc_now() - 0.8; break; }
+            cui_color want = ui_c(ui_pal()->popup_bg), have = cui_theme_get(ui)->menu.bg;
+            bool same = abs(want.r - have.r) <= 4 && abs(want.g - have.g) <= 4 && abs(want.b - have.b) <= 4;   /* 8-bit channels */
+            if (phase == 1) { dark_ok = same && ui_pal()->dark; ui_set_theme_mode(ui, 0); phase = 2; S.step_t = yc_now() - 0.8; break; }
+            fprintf(stderr, "selftest: thememenu dark=%d light=%d\n", dark_ok, same && !ui_pal()->dark);
+            clear_env("YCODE_SELFTEST_THEMEMENU");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_TERMREOPEN") && yc_now() - S.step_t > 1.5) {   /* every terminal tab closed, the panel opened again: a running shell */
+            static int phase;
+            int64_t tt = ui_term_root();
+            if (!tt) break;
+            if (phase == 0) { M.term_open = true; phase = 1; S.step_t = yc_now() - 0.5; break; }
+            if (phase == 1) { ui_term_test_click_close(); phase = 2; S.step_t = yc_now() - 0.5; break; }
+            if (phase == 2) { M.term_open = true; phase = 5; S.step_t = yc_now() + 1.0; break; }
+            if (phase == 5) {
+                const char *cmd = "echo reopened-ok\r";
+                yc_msg *m = yc_msg_new(CMD_TERM_INPUT); m->thread = tt; m->i3 = ui_term_active_slot(tt); m->s1 = yc_strdup(cmd); m->i1 = (int)strlen(cmd);
+                yc_core_send(m);
+                phase = 3; S.step_t = yc_now(); break;
+            }
+            if (phase == 3) { shot("terminal-reopened"); phase = 4; break; }
+            fprintf(stderr, "selftest: termreopen open=%d running=%d tabs=%d\n", M.term_open, term_is_running(tt, ui_term_active_slot(tt)), ui_term_test_tabs(tt));
+            M.term_open = false;
+            clear_env("YCODE_SELFTEST_TERMREOPEN");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_DBLCLICK") && yc_now() - S.step_t > 1.5) {   /* the tree: one click a preview tab, two a tab that stays */
+            static int phase;
+            static float mx, my;
+            static bool single_preview;
+            if (phase == 0) { M.sidebar_view = VIEW_FILES; M.sidebar_shown = true; phase = 1; break; }
+            if (phase == 1) { if (!ui_files_test_row_point("README.md", &mx, &my)) break; cui_input_mouse_move(ui, mx, my); phase = 2; break; }
+            if (phase == 2) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); phase = 3; break; }
+            if (phase == 3) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false); phase = 4; S.step_t = yc_now() - 1.0; break; }
+            if (phase == 4) { ui_tab *a = ui_tab_active(); single_preview = a && a->kind == TAB_FILE && a->preview; phase = 5; S.step_t = yc_now() - 0.8; break; }   /* apart: two single clicks */
+            if (phase == 5) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); phase = 6; break; }
+            if (phase == 6) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false); phase = 7; break; }
+            if (phase == 7) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); phase = 8; break; }
+            if (phase == 8) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false); phase = 9; S.step_t = yc_now() - 1.0; break; }
+            ui_tab *a = ui_tab_active();
+            fprintf(stderr, "selftest: dblclick single=%d double_kept=%d\n", single_preview, a && a->kind == TAB_FILE && a->path && !strcmp(a->path, "README.md") && !a->preview);
+            clear_env("YCODE_SELFTEST_DBLCLICK");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_BLURCLOSE") && yc_now() - S.step_t > 1.5) {   /* the window loses focus: popovers close, one kept open stays */
+            static int phase;
+            static bool was_open, closed;
+            if (phase == 0) { cui_input_focus(ui, true); ui_branch_test_open(ui); phase = 1; S.step_t = yc_now() - 1.0; break; }
+            if (phase == 1) { was_open = ui_branch_card_open(ui); cui_input_focus(ui, false); phase = 2; break; }
+            if (phase == 2) { closed = !ui_branch_card_open(ui); cui_input_focus(ui, true); cui_popover_keep_open(ui, "branches", true); ui_branch_test_open(ui); phase = 3; S.step_t = yc_now() - 1.0; break; }
+            if (phase == 3) { cui_input_focus(ui, false); phase = 4; break; }
+            fprintf(stderr, "selftest: blurclose open=%d closed=%d kept=%d\n", was_open, closed, ui_branch_card_open(ui));
+            cui_popover_keep_open(ui, "branches", false);
+            cui_popover_close(ui, "branches");
+            clear_env("YCODE_SELFTEST_BLURCLOSE");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_SELSTYLE") && yc_now() - S.step_t > 1.5) {   /* a selection over lines of different lengths: one joined block */
+            static int phase;
+            if (phase == 0) { ui_editor_test_select(1, 2, 6, 3); phase = 1; S.step_t = yc_now() - 1.0; break; }
+            shot("selection");
+            fprintf(stderr, "selftest: selstyle shot\n");
+            clear_env("YCODE_SELFTEST_SELSTYLE");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_TABCLOSE") && yc_now() - S.step_t > 1.5) {   /* a tab closed by its button narrows away, not at once */
+            static int phase, before;
+            static bool narrowing;
+            static float cx, cy;
+            if (phase == 0) { ui_tab *a = ui_tab_active(); ui_tab_open_file(a ? a->root : model_current_root(), "README.md", false); phase = 1; S.step_t = yc_now() - 1.0; break; }
+            if (phase == 1) {
+                cui_rect r = ui_tabs_rect(M.active_tab);
+                cx = r.x + r.w - 14; cy = r.y + r.h / 2;
+                cui_input_mouse_move(ui, cx, cy); before = M.ntabs; phase = 2; break;
+            }
+            if (phase == 2) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); phase = 3; break; }
+            if (phase == 3) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false); phase = 4; break; }
+            if (phase == 4) { narrowing = ui_tabs_test_ghost(); phase = 5; S.step_t = yc_now() - 1.0; break; }
+            fprintf(stderr, "selftest: tabclose closed=%d narrowing=%d gone=%d\n", M.ntabs == before - 1, narrowing, !ui_tabs_test_ghost());
+            clear_env("YCODE_SELFTEST_TABCLOSE");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_PANELANIM") && yc_now() - S.step_t > 1.5) {   /* the sidebar and the terminal close over 160 ms, not at once */
+            static int phase;
+            static float full, mid, tfull, tmid;
+            static double t0;
+            if (phase == 0) { M.term_open = true; phase = 1; S.step_t = yc_now() - 1.0; break; }
+            if (phase == 1) {
+                full = cui_get_rect(ui, cui_make_id(ui, "sidebar-card")).w; tfull = cui_get_rect(ui, cui_make_id(ui, "term-card")).h;
+                M.sidebar_shown = false; M.term_open = false; t0 = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {
+                if (yc_now() - t0 < 0.06) break;
+                mid = cui_get_rect(ui, cui_make_id(ui, "sidebar-card")).w; tmid = cui_get_rect(ui, cui_make_id(ui, "term-card")).h;
+                phase = 3; S.step_t = yc_now() - 1.0; break;
+            }
+            float gone = cui_viewport_size(ui).x - 2 * UI_MARGIN - cui_get_rect(ui, cui_make_id(ui, "main-card")).w;
+            fprintf(stderr, "selftest: panelanim full=%d mid=%d gone=%d tfull=%d tmid=%d\n", full > 100, mid > 1 && mid < full - 1, gone < 1,
+                    tfull > 50, tmid > 1 && tmid < tfull - 1);
+            M.sidebar_shown = true;
+            clear_env("YCODE_SELFTEST_PANELANIM");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_EDITMENU") && yc_now() - S.step_t > 1.5) {   /* the editor's menu; bookmarks; formatting */
+            static int phase, marks_before;
+            static bool on1, on3, menu;
+            static float mx, my;
+            static double at;
+            const size_t *lines;
+            if (phase == 0) { on1 = ui_editor_test_bookmark(1); on3 = ui_editor_test_bookmark(3); marks_before = ui_editor_bookmarks(&lines); phase = 1; break; }
+            if (phase == 1) {   /* a right click in the text */
+                if (!ui_editor_test_fold_point(0, &mx, &my)) break;
+                mx += 240;
+                cui_input_mouse_move(ui, mx, my);
+                phase = 2;
+                break;
+            }
+            if (phase == 2) { cui_input_mouse_button(ui, CUI_MOUSE_RIGHT, true); phase = 3; break; }
+            if (phase == 3) { cui_input_mouse_button(ui, CUI_MOUSE_RIGHT, false); phase = 4; break; }
+            if (phase == 4) { phase = 5; break; }
+            if (phase == 5) { menu = ui_editor_test_menu_open(ui); shot("editor-menu"); phase = 51; break; }
+            if (phase == 51) { cui_input_key(ui, CUI_KEY_ESCAPE, true, 0); phase = 6; break; }   /* after the shot is taken */
+            if (phase == 6) { ui_editor_test_format(); at = yc_now(); phase = 7; break; }   /* the fake formatter adds a line at the top */
+            if (phase == 7) {
+                int n = ui_editor_bookmarks(&lines);
+                if (!(n == 2 && lines[0] == 2) && yc_now() - at < 8) break;
+                phase = 8;
+                break;
+            }
+            if (phase == 8) { ui_picker_open_query(ui, "*"); phase = 9; S.step_t = yc_now() - 1.0; break; }
+            if (phase == 9) { shot("bookmarks"); ui_picker_test_close(ui); phase = 10; S.step_t = yc_now() - 1.0; break; }
+            int n = ui_editor_bookmarks(&lines);
+            fprintf(stderr, "selftest: editmenu menu=%d marked=%d,%d,%d formatted=%d moved=%d\n", menu, on1, on3, marks_before == 2, ui_editor_dirty(M.selected, "src/a.ts"),
+                    n == 2 && lines[0] == 2 && lines[1] == 4);
+            clear_env("YCODE_SELFTEST_EDITMENU");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_FINDFILTER") && yc_now() - S.step_t > 1.5) {   /* the find bar's filter: only the lines with a match */
+            static int phase, all, only, back;
+            if (phase == 0) { all = ui_editor_rows(); ui_editor_test_filter("int", true); phase = 1; S.step_t = yc_now() - 1.0; break; }
+            if (phase == 1) { only = ui_editor_rows(); shot("find-filter"); phase = 2; break; }
+            if (phase == 2) { ui_editor_test_filter("int", false); back = ui_editor_rows(); phase = 3; break; }
+            fprintf(stderr, "selftest: findfilter all=%d only=%d back=%d\n", all, only, back);
+            clear_env("YCODE_SELFTEST_FINDFILTER");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_TERMRUN") && yc_now() - S.step_t > 1.5) {   /* split; a run configuration, confirmed once */
+            static int phase, runs, split, status = -1;
+            static bool asked, again;
+            static double at;
+            int64_t tt = ui_term_root();
+            int64_t th = tt;   /* the terminals are its folder's */
+            if (phase == 0) { M.term_open = true; at = yc_now(); phase = 1; break; }
+            if (phase == 1) { runs = ui_term_test_runs(th); if (runs <= 0 && yc_now() - at < 8) break; phase = 2; break; }
+            if (phase == 2) { split = ui_term_test_split(th); phase = 3; S.step_t = yc_now() - 1.0; break; }
+            if (phase == 3) { shot("term-split"); phase = 4; break; }
+            if (phase == 4) { asked = ui_term_test_run(th, "check"); ui_term_test_approve(); at = yc_now(); phase = 5; break; }
+            if (phase == 5) {
+                int slot = ui_term_test_run_tab(th, "check");
+                status = slot >= 0 ? term_exit_status(th, slot) : -1;
+                if (status < 0 && yc_now() - at < 10) break;
+                phase = 6;
+                S.step_t = yc_now() - 1.0;
+                break;
+            }
+            if (phase == 6) { shot("term-run"); phase = 61; break; }
+            if (phase == 61) { again = ui_term_test_run(th, "check"); phase = 7; break; }   /* after the shot is taken */
+            fprintf(stderr, "selftest: termrun runs=%d split=%d asked=%d status=%d again_asked=%d\n", runs, split, asked, status, again);
+            M.term_open = false;
+            clear_env("YCODE_SELFTEST_TERMRUN");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_SEARCHFOLD") && yc_now() - S.step_t > 1.5) {   /* a file's hits close over 160 ms: the next file slides up */
+            static int phase;
+            static float y0, mid, y1;
+            static double at;
+            if (phase == 0) { M.sidebar_view = VIEW_SEARCH; M.sidebar_shown = true; ui_search_test(ui, "return"); phase = 1; S.step_t = yc_now() - 0.5; break; }
+            if (phase == 1) { y0 = ui_search_test_second_head(ui); ui_search_test_fold_first(); at = yc_now(); phase = 2; break; }
+            if (phase == 2) { if (yc_now() - at < 0.07) break; mid = ui_search_test_second_head(ui); phase = 3; S.step_t = yc_now() - 1.0; break; }
+            y1 = ui_search_test_second_head(ui);
+            fprintf(stderr, "selftest: searchfold moved=%d between=%d\n", y1 < y0 - 1, mid < y0 - 0.5f && mid > y1 + 0.5f);
+            if (!(mid < y0 - 0.5f && mid > y1 + 0.5f)) fprintf(stderr, "selftest: searchfold y0=%.1f mid=%.1f y1=%.1f\n", y0, mid, y1);
+            clear_env("YCODE_SELFTEST_SEARCHFOLD");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_CARDFIT") && yc_now() - S.step_t > 1.5) {   /* a card taller than the room: its list shrinks, nothing outside it */
+            static int phase;
+            if (phase == 0) { ui_branch_test_open_groups(); ui_branch_test_open(ui); phase = 1; S.step_t = yc_now() - 0.5; break; }
+            if (phase == 1) { shot("branch-card-fit"); phase = 2; break; }
+            cui_rect card, list;
+            ui_branch_test_rects(&card, &list);
+            fprintf(stderr, "selftest: cardfit on_screen=%d inside=%d list=%d\n", card.y >= 0 && card.h > 0, list.y + list.h <= card.y + card.h + 0.5f && list.y >= card.y - 0.5f,
+                    list.h > 0);
+            if (!(list.y + list.h <= card.y + card.h + 0.5f)) fprintf(stderr, "selftest: cardfit card %.0f+%.0f list %.0f+%.0f\n", card.y, card.h, list.y, list.h);
+            cui_popover_close(ui, "branches");
+            clear_env("YCODE_SELFTEST_CARDFIT");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_CTXCLOSE") && yc_now() - S.step_t > 1.5) {   /* the editor's menu, then a click back in the text: it closes */
+            static int phase;
+            static bool opened;
+            static float mx, my;
+            if (phase == 0) { if (!ui_editor_test_fold_point(0, &mx, &my)) break; mx += 240; cui_input_mouse_move(ui, mx, my); phase = 1; break; }
+            if (phase == 1) { cui_input_mouse_button(ui, CUI_MOUSE_RIGHT, true); phase = 2; break; }
+            if (phase == 2) { cui_input_mouse_button(ui, CUI_MOUSE_RIGHT, false); phase = 3; break; }
+            if (phase == 3) { phase = 4; break; }
+            if (phase == 4) { opened = ui_editor_test_menu_open(ui); cui_input_mouse_move(ui, mx - 120, my); phase = 5; break; }   /* left of the menu, in the text */
+            if (phase == 5) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); phase = 6; break; }
+            if (phase == 6) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false); phase = 7; break; }
+            if (phase < 10) { phase++; break; }
+            fprintf(stderr, "selftest: ctxclose opened=%d closed=%d\n", opened, !ui_editor_test_menu_open(ui));
+            clear_env("YCODE_SELFTEST_CTXCLOSE");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_PICKESC") && yc_now() - S.step_t > 1.5) {   /* Escape: the card fades out, drawn every frame from the first */
+            static int phase, frames0, gaps, rises, n;
+            static float last = 2, first = -1;
+            float op, sc;
+            int drawn = ui_picker_test_motion(&op, &sc);
+            if (phase == 0) { ui_picker_open(ui); phase = 1; S.step_t = yc_now() - 1.0; break; }
+            if (phase == 1) { cui_input_key(ui, CUI_KEY_ESCAPE, true, 0); frames0 = drawn; phase = 2; break; }
+            if (phase == 2) {   /* each frame while it fades */
+                n++;
+                if (drawn != frames0 + n) { gaps++; frames0 = drawn - n; }
+                if (first < 0) first = op;
+                if (op > last + 0.001f) rises++;
+                last = op;
+                if (ui_picker_shown() || (op > 0.03f && n < 60)) { cui_request_wakeup(ui, 0); break; }
+                phase = 3;
+                break;
+            }
+            fprintf(stderr, "selftest: pickesc gaps=%d rises=%d starts_full=%d\n", gaps, rises, first > 0.85f);
+            clear_env("YCODE_SELFTEST_PICKESC");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_TERMBG") && yc_now() - S.step_t > 1.5) {   /* a new terminal's first frame: the theme's background, not black */
+            static int phase;
+            int64_t tt = ui_term_root();
+            if (phase == 0) { M.term_open = true; phase = 1; S.step_t = yc_now() - 1.0; break; }
+            if (phase == 1) { if (tt) ui_term_test_add(tt); shot("term-first-frame"); phase = 2; break; }
+            fprintf(stderr, "selftest: termbg shot\n");
+            M.term_open = false;
+            clear_env("YCODE_SELFTEST_TERMBG");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_PROJMENU") && yc_now() - S.step_t > 1.5) {   /* the project menu, in the menu look (shot project-menu) */
+            static int phase;
+            if (phase == 0) { M.sidebar_shown = true; ui_sidebar_test_project_menu(); phase = 1; S.step_t = yc_now() - 1.2; break; }
+            if (phase == 1) { shot("project-menu"); phase = 2; break; }
+            if (phase == 2) { cui_input_key(ui, CUI_KEY_ESCAPE, true, 0); phase = 3; break; }
+            fprintf(stderr, "selftest: projmenu shot\n");
+            clear_env("YCODE_SELFTEST_PROJMENU");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_DIALOG") && yc_now() - S.step_t > 1.5) {   /* a confirmation dialog's look (shot dialog) */
+            static int phase;
+            ui_project *pr = model_current_project();
+            if (phase == 0) { if (pr) ui_confirm_remove_project(pr->id); phase = 1; S.step_t = yc_now() - 1.0; break; }
+            if (phase == 1) { shot("dialog"); phase = 2; break; }
+            if (phase == 2) { cui_input_key(ui, CUI_KEY_ESCAPE, true, 0); phase = 3; break; }
+            fprintf(stderr, "selftest: dialog shot\n");
+            clear_env("YCODE_SELFTEST_DIALOG");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_GITREPOS") && yc_now() - S.step_t > 1.5) {   /* other repositories, worktrees, untracked unticked */
+            static int phase;
+            static double at;
+            int changed, clean, ntree;
+            ui_git_test_repos(&changed, &clean, &ntree);
+            if (phase == 0) { M.sidebar_view = VIEW_GIT; M.sidebar_shown = true; ui_load_root_changes(model_current_root()); at = yc_now(); phase = 1; break; }
+            if (phase == 1) { if ((changed < 1 || ntree < 2) && yc_now() - at < 8) break; phase = 2; S.step_t = yc_now() - 0.8; break; }
+            if (phase == 2) { shot("git-repos"); phase = 3; break; }
+            fprintf(stderr, "selftest: gitrepos changed=%d clean=%d trees=%d untracked_ticked=%d tracked_ticked=%d nested_ticked=%d\n", changed, clean, ntree,
+                    ui_git_test_untracked_ticked(), ui_git_test_ticked("README.md"), ui_git_test_nested_ticked());
+            clear_env("YCODE_SELFTEST_GITREPOS");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_DIFFSPLIT") && yc_now() - S.step_t > 1.5) {   /* the diff tab: both sides, the toolbar (shot diff-split) */
+            static int phase;
+            static double at;
+            if (phase == 0) { M.sidebar_view = VIEW_GIT; M.sidebar_shown = true; ui_load_root_changes(model_current_root()); at = yc_now(); phase = 1; break; }
+            if (phase == 1) {
+                if ((M.diff_loading || !M.ndiff) && yc_now() - at < 8) break;
+                for (int i = 0; i < M.ndiff; i++) if (!strcmp(M.diff_files[i].path, "src/main.c")) ui_git_open_file(i);
+                phase = 2; S.step_t = yc_now() - 0.6; break;
+            }
+            if (phase == 2) { shot("diff-split"); phase = 3; break; }
+            fprintf(stderr, "selftest: diffsplit split=%d\n", ui_git_test_diff_split());
+            clear_env("YCODE_SELFTEST_DIFFSPLIT");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_FOLDMOTION") && yc_now() - S.step_t > 1.5) {   /* folding moves (160 ms), then the block is folded */
+            static int phase, rows0, rows_mid, rows1;
+            static bool moving;
+            static double at;
+            if (phase == 0) { ui_editor_test_caret(1, 0); phase = 1; break; }
+            if (phase == 1) { rows0 = ui_editor_rows(); ui_editor_test_fold_moving(true); at = yc_now(); phase = 2; break; }
+            if (phase == 2) { if (yc_now() - at < 0.06) break; moving = ui_editor_test_fold_motion(); rows_mid = ui_editor_rows(); shot("fold-moving"); phase = 3; break; }
+            if (phase == 3) { if (ui_editor_test_fold_motion() && yc_now() - at < 3) break; rows1 = ui_editor_rows(); phase = 4; break; }
+            fprintf(stderr, "selftest: foldmotion moving=%d mid_unfolded=%d folded=%d\n", moving, rows_mid == rows0, rows1 < rows0);
+            clear_env("YCODE_SELFTEST_FOLDMOTION");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_TABSWITCH") && yc_now() - S.step_t > 1.5) {   /* back to a tab: drawn on its first frame, where it was */
+            static int phase;
+            static char first_line[256];
+            static bool drew;
+            ui_tab *a = ui_tab_active();
+            if (phase == 0) { ui_editor_test_scroll(100); phase = 1; S.step_t = yc_now() - 1.0; break; }
+            if (phase == 1) { ui_editor_test_drew(ui, "src/long.c", first_line, sizeof first_line); ui_tab_open_file(a ? a->root : model_current_root(), "README.md", false); phase = 2; S.step_t = yc_now() - 0.7; break; }
+            if (phase == 2) {
+                for (int i = 0; i < M.ntabs; i++) if (M.tabs[i].kind == TAB_FILE && M.tabs[i].path && !strcmp(M.tabs[i].path, "src/long.c")) ui_tab_activate(i);
+                phase = 3;
+                break;
+            }
+            if (phase == 3) { phase = 4; break; }   /* the frame that shows it */
+            char now[256];
+            drew = ui_editor_test_drew(ui, "src/long.c", now, sizeof now);
+            fprintf(stderr, "selftest: tabswitch drew=%d kept=%d\n", drew, first_line[0] && !strcmp(first_line, now));
+            clear_env("YCODE_SELFTEST_TABSWITCH");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_SWITCHTREE") && yc_now() - S.step_t > 1.5) {   /* another thread of the project: the tree stays as it was */
+            static int phase, before, nthreads;
+            static int64_t first;
+            ui_thread *cur = model_thread(M.selected);
+            if (phase == 0) {
+                if (!cur) break;
+                first = cur->id;
+                M.sidebar_view = VIEW_FILES; M.sidebar_shown = true;
+                phase = 1; S.step_t = yc_now() - 1.0; break;
+            }
+            if (phase == 1) { ui_files_expand(cur->root, "src"); phase = 2; S.step_t = yc_now() - 0.5; break; }
+            if (phase == 2) { before = ui_files_test_open(); nthreads = M.nthreads; ui_create_thread(cur->project, false); phase = 3; break; }
+            if (phase == 3) {
+                if (M.nthreads <= nthreads && yc_now() - S.step_t < 8) break;
+                int64_t other = 0;
+                for (int i = 0; i < M.nthreads; i++) if (M.threads[i]->id != first && M.threads[i]->project == cur->project) other = M.threads[i]->id;
+                if (other) { ui_select_thread(other); ui_tab_open_thread(other); }
+                phase = 4; S.step_t = yc_now() - 0.5; break;
+            }
+            ui_thread *now = model_thread(M.selected);
+            fprintf(stderr, "selftest: switchtree switched=%d open_before=%d open_after=%d\n", now && now->id != first, before, ui_files_test_open());
+            if (first) { ui_select_thread(first); ui_tab_open_thread(first); }
+            clear_env("YCODE_SELFTEST_SWITCHTREE");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_TERMROOT") && yc_now() - S.step_t > 1.5) {   /* the terminals are the folder's: another thread on it shows the same ones, still running */
+            static int phase, nthreads, tabs_before;
+            static int64_t first, root;
+            static uint64_t fed_before;
+            static double at;
+            ui_thread *cur = model_thread(M.selected);
+            if (phase == 0) {
+                if (!cur) break;
+                if (cur->worktree && *cur->worktree) {   /* a thread on the project's own folder, where the new thread will be */
+                    for (int i = 0; i < M.nthreads; i++)
+                        if (M.threads[i]->project == cur->project && !(M.threads[i]->worktree && *M.threads[i]->worktree)) { ui_select_thread(M.threads[i]->id); break; }
+                    S.step_t = yc_now() - 1.0;
+                    break;
+                }
+                first = cur->id; root = cur->root;
+                M.term_open = true;
+                phase = 1; S.step_t = yc_now() - 0.5; break;
+            }
+            if (phase == 1) {   /* a second terminal, and something in it */
+                tabs_before = ui_term_test_add(root);
+                phase = 2; S.step_t = yc_now() - 0.5; break;
+            }
+            if (phase == 2) {
+                const char *cmd = "echo termroot-marker\r";
+                yc_msg *m = yc_msg_new(CMD_TERM_INPUT); m->thread = root; m->i3 = ui_term_active_slot(root); m->s1 = yc_strdup(cmd); m->i1 = (int)strlen(cmd);
+                yc_core_send(m);
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {
+                fed_before = term_fed(root, ui_term_active_slot(root));
+                if (fed_before == 0 && yc_now() - at < 8) break;
+                nthreads = M.nthreads;
+                ui_create_thread(cur ? cur->project : 0, false);
+                at = yc_now(); phase = 4; break;
+            }
+            if (phase == 4) {
+                if (M.nthreads <= nthreads && yc_now() - at < 8) break;
+                int64_t other = 0;
+                for (int i = 0; i < M.nthreads; i++) if (M.threads[i]->id != first && M.threads[i]->root == root) other = M.threads[i]->id;
+                if (other) { ui_select_thread(other); ui_tab_open_thread(other); }
+                phase = 5; S.step_t = yc_now() - 0.5; break;
+            }
+            int64_t tt = ui_term_root();
+            int slot = tt ? ui_term_active_slot(tt) : 0;
+            fprintf(stderr, "selftest: termroot other=%d same_root=%d tabs=%d/%d running=%d kept=%d\n", tt && M.selected != first, tt && tt == root,
+                    tt ? ui_term_test_tabs(tt) : 0, tabs_before, tt && term_is_running(tt, slot), tt && fed_before > 0 && term_fed(tt, slot) >= fed_before);
+            if (first) { ui_select_thread(first); ui_tab_open_thread(first); }
+            ui_term_test_close_active(root);
+            M.term_open = false;
+            clear_env("YCODE_SELFTEST_TERMROOT");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_ROOTSWAP") && yc_now() - S.step_t > 1.5) {   /* a worktree has tabs of its own; back and forward cross roots */
+            static int phase, isolated, back_root, back_tab, fwd_root, fwd_tab;
+            static int64_t first, main_root, wt, wt_root;
+            static double at;
+            ui_thread *cur = model_thread(M.selected);
+            bool readme = false, mainc = false, wt_tab = false;
+            for (int i = 0; i < M.ntabs; i++) {
+                ui_tab *t = &M.tabs[i];
+                if (t->kind == TAB_FILE && t->path && !strcmp(t->path, "README.md") && t->root == main_root) readme = true;
+                if (t->kind == TAB_FILE && t->path && !strcmp(t->path, "src/main.c") && wt_root && t->root == wt_root) mainc = true;
+                if (wt_root && t->root == wt_root) wt_tab = true;
+            }
+            ui_tab *act = ui_tab_active();
+            if (phase == 0) {
+                if (!cur) break;
+                first = cur->id; main_root = cur->root;
+                ui_tab_open_file(troot(first), "README.md", false);
+                phase = 1; S.step_t = yc_now() - 1.0; break;
+            }
+            if (phase == 1) { ui_create_thread(cur ? cur->project : 0, true); at = yc_now(); phase = 2; break; }
+            if (phase == 2) {
+                for (int i = 0; i < M.nthreads && !wt; i++) if (M.threads[i]->root && M.threads[i]->root != main_root) { wt = M.threads[i]->id; wt_root = M.threads[i]->root; }
+                if (!wt && yc_now() - at < 15) break;
+                if (wt) ui_select_thread(wt);
+                phase = 3; S.step_t = yc_now() - 0.8; break;
+            }
+            if (phase == 3) {
+                isolated = wt && ui_session_root() == wt_root && !readme;
+                if (wt) ui_tab_open_file(troot(wt), "src/main.c", false);
+                phase = 4; S.step_t = yc_now() - 1.0; break;
+            }
+            if (phase == 4) { ui_nav_back(); phase = 5; S.step_t = yc_now() - 1.2; break; }   /* the worktree thread's tab */
+            if (phase == 5) { ui_nav_back(); phase = 6; S.step_t = yc_now() - 1.0; break; }   /* README in the project's folder */
+            if (phase == 6) {
+                back_root = ui_session_root() == main_root && !wt_tab;
+                back_tab = readme && act && act->kind == TAB_FILE && act->path && !strcmp(act->path, "README.md");
+                ui_nav_forward(); phase = 7; S.step_t = yc_now() - 1.2; break;
+            }
+            if (phase == 7) { ui_nav_forward(); phase = 8; S.step_t = yc_now() - 1.0; break; }
+            if (phase == 8) {
+                fwd_root = ui_session_root() == wt_root && !readme;
+                fwd_tab = mainc && act && act->kind == TAB_FILE && act->path && !strcmp(act->path, "src/main.c");
+                phase = 9; break;
+            }
+            fprintf(stderr, "selftest: rootswap isolated=%d back_root=%d back_tab=%d fwd_root=%d fwd_tab=%d\n", isolated, back_root, back_tab, fwd_root, fwd_tab);
+            if (first) ui_select_thread(first);   /* back to the project's folder, as the next scenarios expect */
+            clear_env("YCODE_SELFTEST_ROOTSWAP");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_SESSIONS") && yc_now() - S.step_t > 1.5) {   /* the threads panel: open with the outline, closed */
+            static int phase;
+            static float open_h;
+            if (phase == 0) { M.sidebar_view = VIEW_FILES; M.sidebar_shown = true; M.outline_open = true; M.threads_open = true; phase = 1; S.step_t = yc_now() - 1.2; break; }
+            if (phase == 1) { shot("threads-open"); open_h = ui_sidebar_test_threads_height(); phase = 2; break; }   /* taken as this frame ends */
+            if (phase == 2) { M.threads_open = false; phase = 3; S.step_t = yc_now() - 1.2; break; }
+            if (phase == 3) { shot("threads-closed"); phase = 4; break; }
+            int w, r, rv, rows = 0;
+            ui_thread_list_counts(&w, &r, &rv);
+            for (int i = 0; i < M.nthreads; i++) rows += M.threads[i]->project == (t ? t->project : 0);
+            fprintf(stderr, "selftest: sessions threads=%d open_h=%d closed_h=%d waiting=%d running=%d\n", rows, open_h > 0, ui_sidebar_test_threads_height() == 0, w, r);
+            M.threads_open = true;
+            M.outline_open = false;
+            clear_env("YCODE_SELFTEST_SESSIONS");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_DRAFT") && yc_now() - S.step_t > 1.5) {   /* "New thread" is a draft: made when its first message goes */
+            static int phase, none, tab, created, prompted, gone, c_page, c_none, opened, idle;
+            static int64_t first, project;
+            static int n0;
+            static double at;
+            ui_tab *act = ui_tab_active();
+            if (phase == 0) {
+                if (!t) break;
+                if (!(t->worktree && *t->worktree)) {   /* from a worktree's thread, when there is one: the draft is the project's folder's */
+                    for (int i = 0; i < M.nthreads; i++)
+                        if (M.threads[i]->project == t->project && M.threads[i]->worktree && *M.threads[i]->worktree && !first) {
+                            first = -1;
+                            ui_select_thread(M.threads[i]->id);
+                            S.step_t = yc_now() - 1.0;
+                            break;
+                        }
+                    if (first == -1) break;
+                }
+                first = t->id; project = t->project; n0 = M.nthreads;
+                M.sidebar_shown = true; M.threads_open = true;
+                ui_new_thread(project, false);   /* as ⌘N does */
+                phase = 1; S.step_t = yc_now() - 0.5; break;
+            }
+            if (phase == 1) {   /* a draft tab, nothing made */
+                none = M.nthreads == n0 && !M.selected && model_draft(project, false) != NULL;
+                tab = act && act->kind == TAB_DRAFT;
+                ui_project *pr = model_project(project);   /* the empty page asks what to build in it, by name */
+                idle = pr && pr->name && strstr(ui_chat_test_idle(), pr->name) != NULL;
+                shot("draft");   /* taken as this frame ends: sent in the next step */
+                phase = 11; break;
+            }
+            if (phase == 11) {
+                ui_thread *d = model_draft(project, false);
+                if (d) { snprintf(d->draft, sizeof d->draft, "write the file"); ui_send_draft(d, NULL); }
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {   /* its first message made it, and went as a prompt */
+                ui_thread *nt = model_thread(M.selected);
+                bool done = M.nthreads == n0 + 1 && nt && nt->id != first && nt->turn_count >= 1;
+                if (!done && yc_now() - at < 15) break;
+                created = M.nthreads == n0 + 1 && nt && nt->id != first;
+                prompted = nt && nt->turn_count >= 1;
+                bool draft_tab = false;
+                for (int i = 0; i < M.ntabs; i++) draft_tab |= M.tabs[i].kind == TAB_DRAFT;
+                gone = !model_draft(project, false) && !draft_tab;
+                if (nt && nt->ask_seq) { ui_ask_option o[UI_ASK_OPTIONS]; if (ui_ask_options(nt, o, UI_ASK_OPTIONS)) ui_ask_answer(nt, o[0].id); }
+                ui_pref_set(PREF_LAYOUT, LAYOUT_THREAD);   /* C: no thread selected, the page is the project's draft */
+                M.selected = 0; M.draft_project = 0; M.current_project = project;
+                n0 = M.nthreads;
+                phase = 3; S.step_t = yc_now() - 0.5; break;
+            }
+            if (phase == 3) {
+                ui_thread *shown = ui_shown_thread();
+                c_page = shown && shown->is_draft && shown->project == project;
+                c_none = M.nthreads == n0;
+                shot("c-draft");
+                phase = 31; break;
+            }
+            if (phase == 31) { ui_pref_set(PREF_LAYOUT, LAYOUT_IDE); ui_thread_list_test_open_project(project); phase = 32; S.step_t = yc_now() - 1.0; break; }
+            if (phase == 32) {   /* the project's header (not its chevron): its first thread running, else its blank page */
+                int64_t running = 0;
+                for (int i = 0; i < M.nthreads && !running; i++) if (M.threads[i]->project == project && ui_thread_busy(M.threads[i])) running = M.threads[i]->id;
+                ui_thread *shown = ui_shown_thread();
+                opened = running ? M.selected == running : (!M.selected && shown && shown->is_draft && shown->project == project);
+                shot("threads-indent");
+                phase = 4;
+            }
+            fprintf(stderr, "selftest: draft none=%d tab=%d created=%d prompted=%d gone=%d c_page=%d c_none=%d opened=%d idle=%d\n", none, tab, created, prompted, gone, c_page, c_none, opened, idle);
+            if (first) ui_select_thread(first);
+            clear_env("YCODE_SELFTEST_DRAFT");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_ROOTTABS") && yc_now() - S.step_t > 1.5) {   /* files are their folder's: one tab for two threads, kept when one goes */
+            static int phase, old_found, old_gone, one_tab, kept;
+            static int64_t first, other, root0;
+            static double at;
+            static char oldpath[1024];
+            int readmes = 0;
+            for (int i = 0; i < M.ntabs; i++) readmes += M.tabs[i].kind == TAB_FILE && M.tabs[i].path && !strcmp(M.tabs[i].path, "README.md");
+            if (phase == 0) {
+                if (!t) break;
+                if (t->worktree && *t->worktree) {   /* the project's own folder */
+                    for (int i = 0; i < M.nthreads; i++) if (M.threads[i]->project == t->project && !(M.threads[i]->worktree && *M.threads[i]->worktree)) { ui_select_thread(M.threads[i]->id); break; }
+                    S.step_t = yc_now() - 1.0; break;
+                }
+                first = t->id; root0 = t->root;
+                /* a backup kept as before 2026-11-26, by thread (backup.c's old name), of a file on disk */
+                const char *folder = model_root_path(root0), *data = getenv("YCODE_DATA_DIR");
+                char disk[1024], head[64];
+                snprintf(disk, sizeof disk, "%s/src/oldbak.txt", folder ? folder : ".");
+                FILE *f = fopen(disk, "wb");
+                if (f) { fputs("disk\n", f); fclose(f); }
+                snprintf(head, sizeof head, "%lld\t", (long long)first);
+                uint64_t h = 1469598103934665603ull;
+                for (const char *c = head; *c; c++) h = (h ^ (uint8_t)*c) * 1099511628211ull;
+                for (const char *c = "src/oldbak.txt"; *c; c++) h = (h ^ (uint8_t)*c) * 1099511628211ull;
+                snprintf(oldpath, sizeof oldpath, "%s/backups/%016llx.txt", data ? data : ".", (unsigned long long)h);
+                char dir[1024];
+                snprintf(dir, sizeof dir, "%s/backups", data ? data : ".");
+                yc_mkdirs(dir);
+                f = fopen(oldpath, "wb");
+                if (f) { fprintf(f, "%lld\tsrc/oldbak.txt\ndisk\n/*old*/\n", (long long)first); fclose(f); }
+                ui_tab_open_file(root0, "src/oldbak.txt", false);
+                phase = 1; S.step_t = yc_now() - 0.5; break;
+            }
+            if (phase == 1) {
+                size_t n = 0;
+                char *text = ui_editor_text(&n);
+                old_found = text && strstr(text, "/*old*/") != NULL && ui_editor_dirty(root0, "src/oldbak.txt");
+                free(text);
+                ui_editor_test_undo_one();   /* back to the disk's: the backup goes, its old name too */
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {
+                if (yc_now() - at < 3) break;   /* a backup tick every 2 s */
+                FILE *gone = fopen(oldpath, "rb");
+                old_gone = gone == NULL;
+                if (gone) fclose(gone);
+                ui_tab_open_file(root0, "README.md", false);
+                ui_create_thread(t->project, false);   /* another thread on the same folder */
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {
+                if (M.selected == first && yc_now() - at < 10) break;
+                other = M.selected != first ? M.selected : 0;
+                ui_tab_open_file(root0, "README.md", false);   /* from the other thread: the same tab */
+                phase = 4; S.step_t = yc_now() - 1.0; break;
+            }
+            if (phase == 4) {
+                one_tab = other && readmes == 1;
+                if (other) ui_cmd(CMD_DELETE_THREAD, 0, other, NULL, NULL, 0, 0);
+                at = yc_now(); phase = 5; break;
+            }
+            if (phase == 5) {
+                if (other && model_thread(other) && yc_now() - at < 10) break;
+                kept = !model_thread(other) && readmes == 1;
+                phase = 6;
+            }
+            fprintf(stderr, "selftest: roottabs old_found=%d old_gone=%d one_tab=%d kept=%d\n", old_found, old_gone, one_tab, kept);
+            for (int i = M.ntabs - 1; i >= 0; i--) if (M.tabs[i].kind == TAB_FILE && M.tabs[i].path && !strcmp(M.tabs[i].path, "src/oldbak.txt")) ui_tab_close(i);
+            if (first) ui_select_thread(first);
+            clear_env("YCODE_SELFTEST_ROOTTABS");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_REVIEW") && yc_now() - S.step_t > 1.5) {   /* a turn that changed files waits for review */
+            static int phase, set, files, counted, cleared, diff, again, turn1, kept, bar, undo_ok, cont;
+            static int64_t th, was;
+            static double at;
+            ui_thread *w = th ? model_thread(th) : NULL;
+            if (phase == 0) {
+                if (!t) break;
+                was = t->id;
+                M.sidebar_shown = true; M.threads_open = true;
+                ui_create_thread(t->project, false);
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if ((!t || t->id == was) && yc_now() - at < 10) break;
+                th = t ? t->id : 0;
+                if (th) { yc_msg *m = yc_msg_new(CMD_PROMPT); m->thread = th; m->s1 = yc_strdup("write the file"); yc_core_send(m); }
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2 || phase == 6) {   /* allow the write; the turn ends, its checkpoint compared with the one before */
+                if (w && w->ask_seq) { ui_ask_option o[UI_ASK_OPTIONS]; if (ui_ask_options(w, o, UI_ASK_OPTIONS) && o[0].role == UI_ASK_ALLOW) ui_ask_answer(w, o[0].id); }
+                bool done = w && !ui_thread_busy(w) && w->review.turn > (phase == 6 ? turn1 : 0);
+                if (!done && yc_now() - at < 20) break;
+                if (phase == 6) { again = done; phase = 7; break; }
+                set = w && w->review.turn > 0;
+                files = w && w->review.files >= 1 && w->review.added >= 1;
+                turn1 = w ? w->review.turn : 0;
+                int wt, rn, rv;
+                ui_thread_list_counts(&wt, &rn, &rv);
+                counted = rv >= 1;
+                phase = 3; S.step_t = yc_now() - 1.0; break;
+            }
+            if (phase == 3) { shot("review"); phase = 4; break; }
+            if (phase == 4) { ui_thread_list_test_open(th); at = yc_now(); phase = 5; break; }
+            if (phase == 5) {   /* its turn's diff, and over it the bar: opening it is not accepting it */
+                ui_tab *a = ui_tab_active();
+                diff = a && a->kind == TAB_DIFF && a->thread == th && M.diff_turn == turn1;
+                kept = w && w->review.turn == turn1;
+                bool undo;
+                bar = ui_git_test_review(&undo);
+                undo_ok = w && undo == w->can_revert;   /* only when the agent can rewind (the mock cannot) */
+                shot("review-bar");
+                ui_git_test_review_click(2);   /* Continue */
+                phase = 51; S.step_t = yc_now() - 1.0; break;
+            }
+            if (phase == 51) { phase = 511; break; }   /* the thread's tab built once: its composer took the focus */
+            if (phase == 511) {
+                ui_tab *a = ui_tab_active();
+                cont = a && a->kind == TAB_THREAD && a->thread == th && w && !w->want_focus && w->review.turn == turn1;
+                ui_show_changes(w, turn1);   /* the diff again, to accept from its bar */
+                ui_tab_open_diff(th, troot(th));
+                phase = 52; S.step_t = yc_now() - 1.0; break;
+            }
+            if (phase == 52) { ui_git_test_review_click(0); at = yc_now(); phase = 53; break; }   /* Accept */
+            if (phase == 53) {
+                if (w && w->review.turn && yc_now() - at < 5) break;
+                cleared = w && !w->review.turn;
+                if (th) { yc_msg *m = yc_msg_new(CMD_PROMPT); m->thread = th; m->s1 = yc_strdup("write it again"); yc_core_send(m); }
+                at = yc_now(); phase = 6; break;
+            }
+            fprintf(stderr, "selftest: review set=%d files=%d counted=%d diff=%d kept=%d bar=%d undo=%d continue=%d cleared=%d again=%d\n",
+                    set, files, counted, diff, kept, bar, undo_ok, cont, cleared, again);
+            if (was) ui_select_thread(was);
+            clear_env("YCODE_SELFTEST_REVIEW");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_TERMC") && yc_now() - S.step_t > 1.5) {   /* C: the terminals a tab of the panel, the folder's */
+            static int phase, shown, fed, kept, quiet_bar, tab_back, drawer, bottom, hidden;
+            static int64_t first, root, other;
+            static uint64_t fed_before;
+            static double at;
+            bool launcher_shown;
+            const char *drew = ui_threadpage_test_drew(&launcher_shown);
+            ui_tab *act = ui_tab_active();
+            bool readme_shown = act && act->kind == TAB_FILE && act->path && !strcmp(act->path, "README.md") && M.panel_open && !M.panel_term && !launcher_shown;
+            if (phase == 0) {
+                if (!t) break;
+                if (t->worktree && *t->worktree) {
+                    for (int i = 0; i < M.nthreads; i++) if (M.threads[i]->project == t->project && !(M.threads[i]->worktree && *M.threads[i]->worktree)) { ui_select_thread(M.threads[i]->id); break; }
+                    S.step_t = yc_now() - 1.0; break;
+                }
+                first = t->id; root = t->root;
+                ui_pref_set(PREF_LAYOUT, LAYOUT_THREAD);
+                M.panel_open = M.panel_view = false;
+                phase = 1; S.step_t = yc_now() - 1.0; break;
+            }
+            if (phase == 1) { ui_tab_open_file(troot(first), "README.md", false); phase = 2; S.step_t = yc_now() - 1.0; break; }
+            if (phase == 2) { ui_toggle_terminal(t->root); phase = 3; S.step_t = yc_now() - 0.5; break; }
+            if (phase == 3) {
+                shown = M.panel_open && M.panel_term && ui_term_shown() && strchr(drew, 'P') != NULL;
+                const char *cmd = "echo termc-marker\r";
+                yc_msg *m = yc_msg_new(CMD_TERM_INPUT); m->thread = root; m->i3 = ui_term_active_slot(root); m->s1 = yc_strdup(cmd); m->i1 = (int)strlen(cmd);
+                yc_core_send(m);
+                at = yc_now(); phase = 4; break;
+            }
+            if (phase == 4) {
+                fed_before = term_fed(root, ui_term_active_slot(root));
+                if (fed_before == 0 && yc_now() - at < 8) break;
+                fed = fed_before > 0;
+                quiet_bar = !ui_chrome_test_status_file();   /* the terminal in front: no file's line or encoding */
+                shot("c-terminal");
+                for (int i = 0; i < M.nthreads && !other; i++) if (M.threads[i]->root == root && M.threads[i]->id != first) other = M.threads[i]->id;
+                if (other) ui_select_thread(other);
+                phase = 5; S.step_t = yc_now() - 1.0; break;
+            }
+            if (phase == 5) {
+                kept = other && M.selected == other && M.panel_open && M.panel_term && term_fed(root, ui_term_active_slot(root)) >= fed_before;
+                for (int i = 0; i < M.ntabs; i++) if (M.tabs[i].kind == TAB_FILE && M.tabs[i].path && !strcmp(M.tabs[i].path, "README.md")) ui_tabs_test_pick(i);
+                phase = 6; S.step_t = yc_now() - 1.0; break;
+            }
+            if (phase == 6) {   /* the tab clicked: the editor, over the terminal; its line and encoding in the bar */
+                tab_back = readme_shown && ui_chrome_test_status_file();
+                ui_panel_show_view(VIEW_FILES);
+                phase = 7; S.step_t = yc_now() - 1.0; break;
+            }
+            if (phase == 7) {   /* the files a drawer beside the editor, not over it */
+                static double wait0;
+                if (!wait0) wait0 = yc_now();
+                if (!ui_threadpage_test_drawer_open() && yc_now() - wait0 < 4) { cui_request_wakeup(ui, 1.0f / 60); break; }   /* its opening's frames */
+                drawer = strchr(drew, 'd') && readme_shown;
+                shot("c-drawer");
+                phase = 71; break;   /* the shot at this frame's end: closing it on the next */
+            }
+            if (phase == 71) {
+                M.panel_view = false;
+                ui_pref_set(PREF_TERM_PLACE, 1);
+                ui_toggle_terminal(ui_term_root());
+                phase = 8; S.step_t = yc_now() - 1.0; break;
+            }
+            if (phase == 8) {   /* at the bottom: A's drawer under the content, the panel as it was */
+                bottom = M.term_open && ui_term_shown() && !M.panel_term && readme_shown;
+                shot("c-term-bottom");
+                ui_toggle_terminal(ui_term_root());   /* ⌘J */
+                ui_pref_set(PREF_TERM_PLACE, 0);
+                M.panel_open = false;
+                at = yc_now(); phase = 9; S.step_t = yc_now() - 1.0; break;
+            }
+            if (phase == 9) {   /* the panel slides shut: frames until it is gone (a hidden window draws only when asked) */
+                hidden = !ui_term_shown() && !M.term_open && !strchr(drew, 'P') && !ui_chrome_test_status_file();
+                if (!hidden && yc_now() - at < 3) { cui_request_wakeup(ui, 1.0f / 60); break; }
+            }
+            fprintf(stderr, "selftest: termc shown=%d fed=%d kept=%d quiet_bar=%d tab_back=%d drawer=%d bottom=%d hidden=%d\n",
+                    shown, fed, kept, quiet_bar, tab_back, drawer, bottom, hidden);
+            ui_pref_set(PREF_LAYOUT, LAYOUT_IDE);
+            if (first) ui_select_thread(first);
+            clear_env("YCODE_SELFTEST_TERMC");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_LAYOUTC") && yc_now() - S.step_t > 1.5) {   /* C: the page, its panel by root, back to A */
+            static int phase, page, launch, file, same_kept, swapped, back, fwd, maxed, a_kept;
+            static bool wt_panel;
+            static int64_t first, root0, other, wt, wt_root;
+            static double at;
+            bool readme = false, launcher_shown = false, thread_tab = false;
+            for (int i = 0; i < M.ntabs; i++) {
+                if (M.tabs[i].kind == TAB_FILE && M.tabs[i].path && !strcmp(M.tabs[i].path, "README.md")) readme = true;
+                if (M.tabs[i].kind == TAB_THREAD && M.tabs[i].thread == M.selected) thread_tab = true;
+            }
+            ui_tab *act = ui_tab_active();
+            bool act_readme = act && act->kind == TAB_FILE && act->path && !strcmp(act->path, "README.md");
+            const char *drew = ui_threadpage_test_drew(&launcher_shown);
+            if (phase == 0) {
+                if (!t) break;
+                for (int i = 0; i < M.nthreads && t->worktree; i++) if (!M.threads[i]->worktree && M.threads[i]->project == t->project) { ui_select_thread(M.threads[i]->id); break; }
+                phase = 1; S.step_t = yc_now() - 1.0; break;
+            }
+            if (phase == 1) {
+                first = t->id; root0 = t->root;
+                ui_pref_set(PREF_LAYOUT, LAYOUT_THREAD);
+                for (int i = M.ntabs - 1; i >= 0; i--) if (M.tabs[i].kind != TAB_THREAD) ui_tab_close(i);   /* the root's files and diffs: none, to start */
+                M.panel_open = false;
+                phase = 2; S.step_t = yc_now() - 1.0; break;
+            }
+            if (phase == 2) { page = !strcmp(drew, "p") && M.selected == first; shot("c-page"); phase = 3; break; }
+            if (phase == 3) { ui_panel_toggle(); phase = 4; S.step_t = yc_now() - 1.0; break; }
+            if (phase == 4) { launch = launcher_shown && strchr(drew, 'P') && strchr(drew, 'p'); shot("c-launcher"); phase = 5; break; }
+            if (phase == 5) { ui_tab_open_file(troot(first), "README.md", false); phase = 6; S.step_t = yc_now() - 1.0; break; }
+            if (phase == 6) {
+                file = act_readme && !launcher_shown && M.panel_open && M.selected == first;
+                shot("c-file");
+                for (int i = 0; i < M.nthreads && !other; i++) if (M.threads[i]->root == root0 && M.threads[i]->id != first) other = M.threads[i]->id;
+                if (other) ui_select_thread(other); else ui_create_thread(t->project, false);
+                at = yc_now(); phase = 7; S.step_t = yc_now() - 1.0; break;
+            }
+            if (phase == 7) {
+                if (M.selected == first && yc_now() - at < 10) break;
+                other = M.selected;
+                same_kept = act_readme && M.panel_open && other != first;
+                for (int i = 0; i < M.nthreads && !wt; i++) if (M.threads[i]->root && M.threads[i]->root != root0 && M.threads[i]->project == t->project) { wt = M.threads[i]->id; wt_root = M.threads[i]->root; }
+                if (wt) ui_select_thread(wt); else ui_create_thread(t->project, true);
+                at = yc_now(); phase = 8; S.step_t = yc_now() - 1.0; break;
+            }
+            if (phase == 8) {
+                ui_thread *cur = model_thread(M.selected);
+                if ((!cur || cur->root == root0) && yc_now() - at < 15) break;
+                wt_root = cur ? cur->root : 0;
+                bool foreign = false;   /* a tab of the project's own folder among the worktree's */
+                for (int i = 0; i < M.ntabs; i++) { ui_thread *o = model_thread(M.tabs[i].thread); foreign |= o && o->root != wt_root; }
+                swapped = wt_root && ui_session_root() == wt_root && !foreign;
+                shot("c-other-root");
+                wt_panel = M.panel_open = !M.panel_open;   /* this root's panel, the other way: kept for it */
+                phase = 81; S.step_t = yc_now() - 1.0; break;
+            }
+            if (phase == 81) { ui_nav_back(); phase = 9; S.step_t = yc_now() - 1.0; break; }
+            if (phase == 9) {
+                back = ui_session_root() == root0 && readme && M.panel_open && M.selected == other;
+                ui_nav_forward();
+                phase = 91; S.step_t = yc_now() - 1.0; break;
+            }
+            if (phase == 91) {
+                fwd = ui_session_root() == wt_root && M.panel_open == wt_panel;
+                ui_nav_back();
+                phase = 92; S.step_t = yc_now() - 1.0; break;
+            }
+            if (phase == 92) { M.panel_open = true; M.panel_max = true; phase = 10; S.step_t = yc_now() - 1.0; break; }
+            if (phase == 10) { maxed = !strcmp(drew, "M"); shot("c-max"); phase = 11; break; }
+            if (phase == 11) { M.panel_max = false; ui_pref_set(PREF_LAYOUT, LAYOUT_IDE); phase = 12; S.step_t = yc_now() - 1.0; break; }
+            if (phase == 12) a_kept = readme && thread_tab && act && act->kind == TAB_THREAD && act->thread == M.selected;
+            fprintf(stderr, "selftest: layoutc page=%d launcher=%d file=%d same_kept=%d swapped=%d back=%d fwd=%d max=%d a_kept=%d\n",
+                    page, launch, file, same_kept, swapped, back, fwd, maxed, a_kept);
+            if (first) ui_select_thread(first);
+            clear_env("YCODE_SELFTEST_LAYOUTC");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_ASKCARD") && yc_now() - S.step_t > 1.5) {   /* the request in the composer's place: Esc, then Return; a run of tools folded */
+            static int phase, card, esc, enter, rejected, allowed, folded, opened_n, closed_again;
+            static int64_t th;
+            static double at;
+            static unsigned frames0;
+            static char label[160], running[160];
+            ui_thread *w = th ? model_thread(th) : NULL;
+            if (phase == 0) {
+                if (!t) break;
+                int64_t was = t->id;
+                ui_create_thread(t->project, false);
+                th = -was;   /* the one before: the new one is the one selected next */
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if ((!t || t->id == -th) && yc_now() - at < 10) break;
+                th = t ? t->id : 0;
+                if (th) { yc_msg *m = yc_msg_new(CMD_PROMPT); m->thread = th; m->s1 = yc_strdup("tools, then write the file"); yc_core_send(m); }
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2 || phase == 5) {   /* the request: the card takes the composer's place */
+                if ((!w || !w->ask_seq) && yc_now() - at < 15) break;
+                frames0 = ui_chat_test_card_frames();
+                at = yc_now(); phase++; S.step_t = yc_now() - 1.2; break;
+            }
+            if (phase == 3) {
+                card = ui_chat_test_card_frames() > frames0;
+                int built;   /* the closed run says what runs now: the write waiting for its answer */
+                snprintf(running, sizeof running, "%s", ui_chat_test_group(&built));
+                shot("ask-card");
+                phase = 31; break;
+            }
+            if (phase == 31) { cui_input_key(ui, CUI_KEY_ESCAPE, true, 0); cui_input_key(ui, CUI_KEY_ESCAPE, false, 0); at = yc_now(); phase = 4; break; }
+            if (phase == 4) {   /* rejected: the turn ends, then the second prompt */
+                if (w && (w->pending || ui_thread_busy(w)) && yc_now() - at < 15) break;
+                esc = ui_chat_test_asks_answered() == 1;
+                for (int i = 0; w && i < w->nitems; i++) rejected |= w->items[i].kind == IT_PERMISSION && w->items[i].output && !strcmp(w->items[i].output, "Reject");
+                if (th) { yc_msg *m = yc_msg_new(CMD_PROMPT); m->thread = th; m->s1 = yc_strdup("tools again"); yc_core_send(m); }
+                at = yc_now(); phase = 5; break;
+            }
+            if (phase == 6) { cui_input_key(ui, CUI_KEY_ENTER, true, 0); cui_input_key(ui, CUI_KEY_ENTER, false, 0); at = yc_now(); phase = 7; break; }
+            if (phase == 7) {
+                if (w && (w->pending || ui_thread_busy(w)) && yc_now() - at < 15) break;
+                enter = ui_chat_test_asks_answered() == 2;
+                int n = 0;
+                for (int i = 0; w && i < w->nitems; i++) n += w->items[i].kind == IT_PERMISSION && w->items[i].output && !strcmp(w->items[i].output, "Allow once");
+                allowed = n == 1;
+                phase = 8; S.step_t = yc_now() - 1.2; break;
+            }
+            if (phase == 8) {   /* both turns' runs folded: six tools a turn, the write among them */
+                int built;
+                snprintf(label, sizeof label, "%s", ui_chat_test_group(&built));
+                folded = built;
+                shot("tools-folded");
+                ui_chat_test_toggle_group(th);
+                phase = 9; S.step_t = yc_now() - 0.5; break;
+            }
+            if (phase == 9) {
+                int open = 0;
+                for (int i = 0; w && i < w->nitems; i++) open += w->items[i].fold == 4;   /* FOLD_MEMBER: built under the run's row */
+                opened_n = open;
+                shot("tools-open");   /* taken as this frame ends: closed again in the next step */
+                phase = 91; break;
+            }
+            if (phase == 91) { ui_chat_test_toggle_group(th); phase = 10; S.step_t = yc_now() - 0.5; break; }
+            if (phase == 10) {
+                int open = 0;
+                for (int i = 0; w && i < w->nitems; i++) open += w->items[i].fold == 4;
+                closed_again = open == 0;
+            }
+            fprintf(stderr, "selftest: askcard card=%d esc=%d rejected=%d enter=%d allowed=%d runs=%d open=%d closed=%d label=%s\n",
+                    card, esc, rejected, enter, allowed, folded, opened_n, closed_again, label);
+            fprintf(stderr, "selftest: askcard running=%s\n", running);
+            clear_env("YCODE_SELFTEST_ASKCARD");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_CONFIG") && yc_now() - S.step_t > 1.5) {   /* the agent's options: model and level one button, the speed a bolt */
+            static int phase, listed, label_ok, level_set, fast_set;
+            static int64_t th;
+            static double at;
+            ui_thread *w = th ? model_thread(th) : NULL;
+            if (phase == 0) {
+                if (!t) break;
+                int64_t was = t->id;
+                M.select_next_new = t->project;   /* with the agent asked for (a real one: its options for real) */
+                ui_cmd(CMD_NEW_THREAD, t->project, 0, getenv("YCODE_AGENT"), NULL, 0, 0);
+                th = -was;
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {   /* the new one selected: a message, so the agent starts and reports its options */
+                if ((!t || t->id == -th) && yc_now() - at < 10) break;
+                th = t ? t->id : 0;
+                if (th) { yc_msg *m = yc_msg_new(CMD_PROMPT); m->thread = th; m->s1 = yc_strdup("config"); yc_core_send(m); }
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {   /* its write allowed as it comes; the options in once the session is open */
+                for (int i = 0; w && i < w->nitems; i++)
+                    if (w->items[i].kind == IT_PERMISSION && !w->items[i].resolved) {
+                        yc_msg *m = yc_msg_new(CMD_PERMISSION); m->thread = w->id; m->seq = w->items[i].seq; m->s1 = pick_allow(w->items[i].input);
+                        yc_core_send(m);
+                        w->items[i].resolved = 1;
+                    }
+                if ((!w || w->nconfigs < 4 || ui_thread_busy(w)) && yc_now() - at < 20) break;
+                int found = 0;
+                for (int c = 0; w && c < w->nconfigs; c++)
+                    found += w->configs[c].category && (!strcmp(w->configs[c].category, "model") || !strcmp(w->configs[c].category, "thought_level") ||
+                                                       !strcmp(w->configs[c].category, "_speed"));
+                listed = found == 3;
+                S.step_t = yc_now() - 1.0; phase = 3; break;
+            }
+            if (phase == 3) {   /* built once with them: "Mock Small · Low" */
+                label_ok = !strcmp(ui_composer_test_model_label(), "Mock Small \xc2\xb7 Low");
+                shot("config-composer");   /* taken as this frame ends: the choices in the next */
+                phase = 31; break;
+            }
+            if (phase == 31) {
+                ui_composer_test_pick(w, "thought_level", 1);
+                ui_composer_test_pick(w, "_speed", 1);
+                at = yc_now(); phase = 4; break;
+            }
+            if (phase == 4) {   /* the agent's answer says so */
+                bool lv = false, sp = false;
+                for (int c = 0; w && c < w->nconfigs; c++) {
+                    ui_config *cf = &w->configs[c];
+                    if (cf->category && !strcmp(cf->category, "thought_level")) lv = cf->current && !strcmp(cf->current, "medium");
+                    if (cf->category && !strcmp(cf->category, "_speed")) sp = cf->current && !strcmp(cf->current, "fast");
+                }
+                if ((!lv || !sp) && yc_now() - at < 10) break;
+                level_set = lv; fast_set = sp;
+                S.step_t = yc_now() - 1.0; phase = 5; break;
+            }
+            shot("config-set");
+            for (int c = 0; w && c < w->nconfigs; c++)   /* what the agent reported, for a run against a real one */
+                fprintf(stderr, "selftest: config option %s (%s) = %s, %d choices\n", w->configs[c].id ? w->configs[c].id : "-",
+                        w->configs[c].category ? w->configs[c].category : "-", w->configs[c].current ? w->configs[c].current : "-", w->configs[c].nchoices);
+            fprintf(stderr, "selftest: config listed=%d label=%d level=%d fast=%d now=%s\n", listed, label_ok, level_set, fast_set, ui_composer_test_model_label());
+            clear_env("YCODE_SELFTEST_CONFIG");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_PASTE") && yc_now() - S.step_t > 1.5) {   /* a pasted picture: kept by the core, attached, sent */
+            static int phase, kept, attached, sent;
+            static long dot_n;
+            static int64_t th;
+            static double at;
+            static char path[1024];
+            ui_thread *w = th ? model_thread(th) : NULL;
+            if (phase == 0) {
+                if (!t) break;
+                th = t->id;
+                static const unsigned char dot[] = {   /* a 1 x 1 PNG */
+                    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+                    0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4, 0x89, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0xf8, 0xcf, 0xc0, 0xf0,
+                    0x1f, 0x00, 0x05, 0x00, 0x01, 0xff, 0x89, 0x99, 0x3d, 0x1d, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82 };
+                unsigned char *png = malloc(sizeof dot);
+                memcpy(png, dot, sizeof dot);
+                dot_n = (long)sizeof dot;
+                ui_composer_test_paste_png(t, png, sizeof dot);
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {   /* the core's answer: the path, attached to this composer */
+                if ((!w || !w->nattach) && yc_now() - at < 10) break;
+                attached = w && w->nattach == 1 && strstr(w->attach[0], "/attachments/") && strstr(w->attach[0], ".png");
+                if (attached) snprintf(path, sizeof path, "%s", w->attach[0]);
+                FILE *f = attached ? fopen(path, "rb") : NULL;   /* the test looks at the data folder (not the UI's way) */
+                if (f) { fseek(f, 0, SEEK_END); kept = ftell(f) == dot_n; fclose(f); }
+                shot("paste-attached");
+                phase = 11; break;
+            }
+            if (phase == 11) {   /* sent with a message: the user's item carries it */
+                if (w) { snprintf(w->draft, sizeof w->draft, "what is in the picture"); ui_composer_test_send(w); }
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {
+                bool found = false;
+                for (int i = w ? w->nitems - 1 : -1; i >= 0 && !found; i--)
+                    if (w->items[i].kind == IT_USER && w->items[i].input && strstr(w->items[i].input, path)) found = true;
+                if (!found && yc_now() - at < 10) break;
+                sent = found && w->nattach == 0;
+                phase = 3; break;
+            }
+            for (int i = 0; w && i < w->nitems; i++)   /* the turn's request, answered so it ends */
+                if (w->items[i].kind == IT_PERMISSION && !w->items[i].resolved) {
+                    yc_msg *m = yc_msg_new(CMD_PERMISSION); m->thread = w->id; m->seq = w->items[i].seq; m->s1 = pick_allow(w->items[i].input);
+                    yc_core_send(m);
+                    w->items[i].resolved = 1;
+                }
+            if (w && ui_thread_busy(w) && yc_now() - at < 20) break;
+            fprintf(stderr, "selftest: paste kept=%d attached=%d sent=%d\n", kept, attached, sent);
+            clear_env("YCODE_SELFTEST_PASTE");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_ASKROW") && yc_now() - S.step_t > 1.5) {   /* a request answered from the thread list, in place */
+            static int phase, asked, settled, same_thread, same_root;
+            static int64_t first, root0, wt;
+            static double at;
+            ui_thread *w = wt ? model_thread(wt) : NULL;
+            if (phase == 0) {
+                if (!t) break;
+                first = t->id; root0 = t->root;
+                M.sidebar_shown = true; M.threads_open = true;
+                ui_create_thread(t->project, true);   /* another folder's thread: a worktree */
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                for (int i = 0; i < M.nthreads && !wt; i++) if (M.threads[i]->root && M.threads[i]->root != root0 && M.threads[i]->item_count == 0) wt = M.threads[i]->id;
+                if (!wt && yc_now() - at < 15) break;
+                ui_select_thread(first);   /* back home: the request comes from elsewhere */
+                if (wt) { yc_msg *m = yc_msg_new(CMD_PROMPT); m->thread = wt; m->s1 = yc_strdup("write the file"); yc_core_send(m); }
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {   /* the request, in the thread's summary */
+                if ((!w || !w->ask_seq) && yc_now() - at < 15) break;
+                asked = w && w->ask_seq > 0 && w->pending == 1 && w->ask_title != NULL;
+                ui_thread_list_test_hover(wt);
+                phase = 3; S.step_t = yc_now() - 1.2; break;
+            }
+            if (phase == 3) { shot("threads-ask"); phase = 4; break; }
+            if (phase == 4) { ui_thread_list_test_hover(0); ui_thread_list_test_answer(wt); at = yc_now(); phase = 5; break; }
+            if (phase == 5) {
+                if (w && w->pending && yc_now() - at < 10) break;
+                settled = w && !w->pending && !w->ask_seq && ui_thread_list_test_answered() == 1;
+                same_thread = M.selected == first;
+                same_root = ui_session_root() == root0;
+                at = yc_now(); phase = 6; break;
+            }
+            if (phase == 6 && w && ui_thread_busy(w) && yc_now() - at < 10) break;   /* its turn goes on to its end */
+            fprintf(stderr, "selftest: askrow asked=%d settled=%d same_thread=%d same_root=%d\n", asked, settled, same_thread, same_root);
+            clear_env("YCODE_SELFTEST_ASKROW");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_LONG") && yc_now() - S.step_t > 1.5) {   /* a long thread: opened, in the middle, anchored */
+            static int phase, seq0, frames, same, forgot;
+            static double t0;
+            static float y0, moved, off0;
+            static ui_thread *lt;
+            int seq, built, loaded, estimated;
+            float ay;
+            if (phase == 0) {
+                for (int i = 0; i < M.nthreads; i++) if (!lt || M.threads[i]->item_count > lt->item_count) lt = M.threads[i];
+                if (!lt) break;
+                ui_tab_open_thread(lt->id);
+                t0 = yc_now();
+                phase = 1;
+                break;
+            }
+            if (phase == 1) {   /* every entry in, and a moment for the pages */
+                const ui_res *r = ui_res_peek(ui_rkey(RK_ITEMS, lt->id));
+                if ((!r || r->state != RS_READY || lt->nitems < lt->item_count || yc_now() - t0 < 1.0) && yc_now() - t0 < 10) break;
+                ui_chat_test_view(&seq, &ay, &built, &loaded, &estimated);
+                cui_scroll_info si = ui_chat_test_scroll_info();
+                bool end = si.y + si.view_h >= si.content_h - 1;
+                fprintf(stderr, "selftest: long open items=%d built=%d loaded=%d at_end=%d\n", lt->nitems, built, loaded, end && lt->at_bottom);
+                shot("long-open");   /* taken at this frame's end: the next step waits a frame */
+                phase = 11;
+                break;
+            }
+            if (phase == 11) {
+                ui_chat_test_scroll(ui_chat_test_scroll_info().content_h / 2);
+                t0 = yc_now();
+                phase = 2;
+                break;
+            }
+            if (phase == 2) {   /* in the middle: what shows has its content */
+                if (yc_now() - t0 < 1.0) break;
+                ui_chat_test_view(&seq, &ay, &built, &loaded, &estimated);
+                fprintf(stderr, "selftest: long middle built=%d loaded=%d estimated=%d\n", built, loaded, estimated);
+                shot("long-middle");
+                phase = 12;
+                break;
+            }
+            if (phase == 12) {   /* the heights above the view forgotten: the space above changes, the first item in view must not move */
+                ui_chat_test_view(&seq, &ay, &built, &loaded, &estimated);
+                seq0 = seq;
+                y0 = ay;
+                off0 = ui_chat_test_scroll_info().y;
+                for (int i = 0; i < lt->nitems && lt->items[i].seq < seq; i++) if (lt->items[i].height > 0) { lt->items[i].height = 0; forgot++; }
+                phase = 3;
+                break;
+            }
+            if (phase == 3) {
+                ui_chat_test_view(&seq, &ay, &built, &loaded, &estimated);
+                if (seq == seq0) { same++; float d = ay - y0; if (d < 0) d = -d; if (d > moved) moved = d; }
+                if (++frames < 20) break;
+                float shift = ui_chat_test_scroll_info().y - off0;
+                fprintf(stderr, "selftest: long anchor forgot=%d same=%d/%d moved=%.1f shift=%.0f\n", forgot, same, frames, moved, shift < 0 ? -shift : shift);
+                shot("long-anchored");
+                t0 = yc_now();
+                phase = 4;
+                break;
+            }
+            /* a tool's long output came cut; opened, it is fetched whole (RK_TOOLOUT) */
+            static int tool = -1;
+            for (int i = 0; tool < 0 && i < lt->nitems; i++) if (lt->items[i].loaded && lt->items[i].kind == IT_TOOL && lt->items[i].out_full) tool = i;
+            size_t n = 0;
+            const char *whole = tool >= 0 ? model_tool_output(lt, &lt->items[tool], &n) : NULL;
+            if (!whole && yc_now() - t0 < 5) break;
+            fprintf(stderr, "selftest: long toolout cut=%zu whole=%zu want=%u\n", tool >= 0 && lt->items[tool].output ? strlen(lt->items[tool].output) : 0, n,
+                    tool >= 0 ? lt->items[tool].out_full : 0);
+            clear_env("YCODE_SELFTEST_LONG");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_WATCH") && yc_now() - S.step_t > 1.5) {   /* two panes' files and a folder, changed by someone else */
+            static int phase;
+            static double t0;
+            ui_thread *t = model_thread(M.selected);
+            int a = -1, b = -1;
+            for (int i = 0; i < M.ntabs; i++) {
+                if (M.tabs[i].kind != TAB_FILE || !M.tabs[i].path) continue;
+                if (!strcmp(M.tabs[i].path, "src/tab1.txt")) a = i;
+                if (!strcmp(M.tabs[i].path, "src/tab2.txt")) b = i;
+            }
+            if (!t) break;
+            if (phase == 0) {   /* tab 1 on the left, tab 2 on the right (focused); the tree shows src/ */
+                ui_tab_open_file(t->root, "src/tab2.txt", false);
+                for (int i = M.ntabs - 1; i >= 0; i--)
+                    if (M.tabs[i].kind != TAB_FILE || !M.tabs[i].path || (strcmp(M.tabs[i].path, "src/tab1.txt") && strcmp(M.tabs[i].path, "src/tab2.txt"))) ui_tab_close(i);
+                M.sidebar_view = VIEW_FILES;
+                M.sidebar_shown = true;
+                ui_files_expand(t->root, "src");
+                phase = 1;
+                S.step_t = yc_now() - 1.0;
+                break;
+            }
+            if (phase == 1) {
+                if (a < 0 || b < 0) break;
+                ui_tab_activate(b);
+                ui_split_active();
+                phase = 2;
+                break;
+            }
+            if (phase == 2) {   /* both shown a while: their files' states known. Then: one written in place, one renamed over */
+                ui_project *pr = model_project(t->project);
+                const char *dir = t->worktree && *t->worktree ? t->worktree : pr ? pr->path : ".";
+                char *p1 = yc_printf("%s/src/tab1.txt", dir), *tmp = yc_printf("%s/src/tab1.tmp", dir), *p2 = yc_printf("%s/src/tab2.txt", dir),
+                     *p3 = yc_printf("%s/src/fresh.txt", dir), *p4 = yc_printf("%s/README.md", dir);
+                FILE *f = fopen(p4, "ab"); if (f) { fputs("changed outside\n", f); fclose(f); }   /* tracked: its letter becomes M */
+                free(p4);
+                f = fopen(tmp, "wb"); if (f) { fputs("tab 1 changed\n", f); fclose(f); }
+                rename(tmp, p1);
+                f = fopen(p2, "wb"); if (f) { fputs("tab 2 changed\n", f); fclose(f); }
+                f = fopen(p3, "wb"); if (f) { fputs("new\n", f); fclose(f); }
+                free(p1); free(tmp); free(p2); free(p3);
+                t0 = yc_now();
+                phase = 3;
+                break;
+            }
+            char first1[256], first2[256];
+            bool d1 = ui_editor_test_drew(ui, "src/tab1.txt", first1, sizeof first1), d2 = ui_editor_test_drew(ui, "src/tab2.txt", first2, sizeof first2);
+            bool one = d1 && !strcmp(first1, "tab 1 changed"), two = d2 && !strcmp(first2, "tab 2 changed"), tree = ui_files_test_has("src/fresh.txt");
+            /* the git letters follow without being polled (RK_GITSTATUS, the root's watch) */
+            const ui_gitstatus *gs = model_git_status(t->root, YC_PRIO_VISIBLE);
+            char readme = model_git_letter(gs, "README.md"), fresh = model_git_letter(gs, "src/fresh.txt");
+            bool letters = readme == 'M' && fresh == 'U';
+            if (!(one && two && tree && letters) && yc_now() - t0 < 6) break;
+            fprintf(stderr, "selftest: watch other_pane=%d focused=%d tree=%d letters=%c%c seconds=%.1f\n", one, two, tree, readme ? readme : '-', fresh ? fresh : '-', yc_now() - t0);
+            shot("watch");
+            if (b >= 0) ui_tab_close(b);   /* its pane empties and goes: the next run starts with one pane, as it found it */
+            clear_env("YCODE_SELFTEST_WATCH");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_PANES") && yc_now() - S.step_t > 1.5) {   /* split, focus by click, drag the divider, split by dropping a tab, close a pane */
+            static int phase, step, split, focus, divider, dropped, pruned;
+            static float x0, y0, w0;
+            ui_thread *t = model_thread(M.selected);
+            int a = -1, b = -1, c = -1;
+            for (int i = 0; i < M.ntabs; i++) {
+                if (M.tabs[i].kind != TAB_FILE || !M.tabs[i].path) continue;
+                if (!strcmp(M.tabs[i].path, "src/tab1.txt")) a = i;
+                if (!strcmp(M.tabs[i].path, "src/tab2.txt")) b = i;
+                if (!strcmp(M.tabs[i].path, "src/tab3.txt")) c = i;
+            }
+            switch (phase) {
+            case 0:
+                if (!t) break;
+                ui_tab_open_file(t->root, "src/tab2.txt", false);
+                ui_tab_open_file(t->root, "src/tab3.txt", false);
+                for (int i = M.ntabs - 1; i >= 0; i--)   /* only the three, so their strip shows them all */
+                    if (M.tabs[i].kind != TAB_FILE || !M.tabs[i].path || strncmp(M.tabs[i].path, "src/tab", 7)) ui_tab_close(i);
+                phase = 1;
+                S.step_t = yc_now() - 1.2;
+                break;
+            case 1:   /* tab 2 into a pane of its own, on the right */
+                ui_tab_activate(b);
+                ui_split_active();
+                split = ui_panes_count() == 2 && M.tabs[b].pane != M.tabs[c].pane && ui_pane_focused() == M.tabs[b].pane;
+                phase = 2;
+                S.step_t = yc_now() - 1.2;
+                break;
+            case 2: {   /* a click in the left pane takes the focus there */
+                cui_rect r = ui_pane_rect(M.tabs[c].pane);
+                cui_input_mouse_move(ui, r.x + r.w / 2, r.y + r.h / 2);
+                phase = 3;
+                break;
+            }
+            case 3: cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); phase = 4; break;
+            case 4: cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false); phase = 5; S.step_t = yc_now() - 1.2; break;
+            case 5: {
+                focus = ui_pane_focused() == M.tabs[c].pane;
+                shot("panes");
+                cui_rect r = ui_pane_rect(M.tabs[c].pane);   /* its right edge is the divider */
+                x0 = r.x + r.w + 0.5f;
+                y0 = r.y + r.h / 2;
+                w0 = r.w;
+                cui_input_mouse_move(ui, x0, y0);
+                phase = 6;
+                break;
+            }
+            case 6: cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); phase = 7; break;
+            case 7: step++; cui_input_mouse_move(ui, x0 - 10 * (float)step, y0); if (step >= 10) phase = 8; break;
+            case 8: cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false); phase = 9; S.step_t = yc_now() - 1.2; break;
+            case 9: {
+                cui_rect r = ui_pane_rect(M.tabs[c].pane);
+                divider = fabsf(r.w - (w0 - 100)) < 3;
+                /* drag tab 1 from the left strip onto the right pane's right edge */
+                cui_rect ta = ui_tabs_rect(a), rp = ui_pane_rect(M.tabs[b].pane);
+                x0 = ta.x + ta.w / 2;
+                y0 = ta.y + ta.h / 2;
+                w0 = rp.x + rp.w * 0.9f;
+                cui_input_mouse_move(ui, x0, y0);
+                step = 0;
+                phase = 10;
+                (void)rp;
+                break;
+            }
+            case 10: cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); phase = 11; break;
+            case 11: {
+                step++;
+                cui_rect rp = ui_pane_rect(M.tabs[b].pane);
+                float ty = rp.y + rp.h / 2;
+                cui_input_mouse_move(ui, x0 + (w0 - x0) * (float)step / 12, y0 + (ty - y0) * (float)step / 12);
+                if (step >= 12) phase = 12;
+                break;
+            }
+            case 12: cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false); phase = 13; S.step_t = yc_now() - 1.2; break;
+            case 13:
+                dropped = ui_panes_count() == 3 && M.tabs[a].pane != M.tabs[b].pane && M.tabs[a].pane != M.tabs[c].pane;
+                shot("panes-3");
+                ui_tab_close(a);   /* its pane had only it: the pane goes */
+                pruned = ui_panes_count() == 2;
+                fprintf(stderr, "selftest: panes split=%d focus=%d divider=%d dropped=%d pruned=%d\n", split, focus, divider, dropped, pruned);
+                for (int i = M.ntabs - 1; i >= 0; i--)   /* leave the window as the next scenarios expect: one pane, the thread's tab */
+                    if (M.tabs[i].kind == TAB_FILE && M.tabs[i].path && !strncmp(M.tabs[i].path, "src/tab", 7)) ui_tab_close(i);
+                if (t) ui_tab_open_thread(t->id);
+                clear_env("YCODE_SELFTEST_PANES");
+                S.step_t = yc_now() - 1.6;
+                break;
+            }
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_TABDRAG") && yc_now() - S.step_t > 1.5) {   /* a preview tab (its name lighter); a tab dragged past two others lands after them */
+            static int phase, step;
+            static float y, x0, x1;
+            ui_thread *t = model_thread(M.selected);
+            int a = -1, c = -1;
+            for (int i = 0; i < M.ntabs; i++) {
+                if (M.tabs[i].kind != TAB_FILE || !M.tabs[i].path) continue;
+                if (!strcmp(M.tabs[i].path, "src/tab1.txt")) a = i;
+                if (!strcmp(M.tabs[i].path, "src/tab3.txt")) c = i;
+            }
+            if (phase == 0 && t) {
+                ui_tab_open_file(t->root, "src/tab2.txt", false);
+                ui_tab_open_file(t->root, "src/tab3.txt", false);
+                ui_tab_activate(a);
+                phase = 1;
+                S.step_t = yc_now() - 1.2;
+                break;
+            }
+            if (phase == 1) {
+                shot("tabs-preview");
+                fprintf(stderr, "selftest: tabdrag before a=%d c=%d preview=%d\n", a, c, a >= 0 && M.tabs[a].preview);
+                cui_rect ra = ui_tabs_rect(a), rc = ui_tabs_rect(c);
+                y = ra.y + ra.h / 2;
+                x0 = ra.x + ra.w / 2;
+                x1 = a < c ? rc.x + rc.w * 0.9f : rc.x + rc.w * 0.1f;   /* to the far side of tab 3, whichever that is */
+                cui_input_mouse_move(ui, x0, y);
+                phase = 2;
+                break;
+            }
+            if (phase == 2) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); phase = 3; break; }
+            if (phase == 3) {   /* along the strip in steps, a frame each */
+                step++;
+                cui_input_mouse_move(ui, x0 + (x1 - x0) * (float)step / 12, y);
+                if (step >= 12) phase = 4;
+                break;
+            }
+            if (phase == 4) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false); phase = 5; break; }
+            fprintf(stderr, "selftest: tabdrag after a=%d c=%d\n", a, c);
+            for (int i = M.ntabs - 1; i >= 0; i--)   /* its tabs go: the files are removed after the run */
+                if (M.tabs[i].kind == TAB_FILE && M.tabs[i].path && !strncmp(M.tabs[i].path, "src/tab", 7)) ui_tab_close(i);
+            clear_env("YCODE_SELFTEST_TABDRAG");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_SLIDE") && yc_now() - S.step_t > 1.5) {   /* the caret slides to a new line, then rests on it */
+            static int phase;
+            static double moved;
+            static float mid = -1;
+            if (phase == 0) { ui_smooth_caret = 2; ui_editor_test_caret(0, 0); phase = 1; S.step_t = yc_now() - 1.3; break; }
+            if (phase == 1) { ui_editor_test_caret(8, 0); moved = yc_now(); phase = 2; break; }
+            float drawn, target;
+            ui_editor_caret_drawn(&drawn, &target);
+            double since = yc_now() - moved;
+            if (phase == 2 && since > 0.02 && since < 0.1 && mid < 0) mid = drawn > 0.5f && drawn < target - 0.5f ? 1 : 0;
+            static int paints0 = -1;
+            if (since < 0.4) break;
+            if (paints0 < 0) { paints0 = ui_editor_caret_paints(); break; }
+            if (since < 1.6) break;   /* over a whole blink: the caret was painted in some of these frames */
+            fprintf(stderr, "selftest: slide between=%d rests=%d painted=%d\n", mid > 0, fabsf(drawn - target) < 0.01f && target > 0, ui_editor_caret_paints() > paints0);
+            ui_smooth_caret = 0;
+            clear_env("YCODE_SELFTEST_SLIDE");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_FOLD") && yc_now() - S.step_t > 1.5) {   /* ⌥⌘[ folds the block around the caret; down steps over it; a caret inside opens it */
+            static int phase, hidden, down;
+            if (phase == 0) { ui_editor_test_caret(3, 0); ui_editor_test_fold(true); phase = 1; S.step_t = yc_now() - 1.3; break; }
+            if (phase == 1) {
+                hidden = ui_editor_lines() - ui_editor_rows();
+                ui_editor_test_caret(1, 0);
+                ui_editor_test_down(ui);
+                down = ui_editor_caret_line();
+                shot("fold");
+                phase = 2;
+                S.step_t = yc_now() - 1.3;
+                break;
+            }
+            if (phase == 2) { ui_editor_test_caret(5, 0); phase = 3; S.step_t = yc_now() - 1.3; break; }
+            /* the mouse: a click on line 1's arrow, held for some frames, folds it once; a second opens it */
+            static int opened, held, clicked_fold = -1, clicked_open = -1;
+            static float fx, fy;
+            if (phase == 3) { opened = ui_editor_lines() == ui_editor_rows(); if (!ui_editor_test_fold_point(1, &fx, &fy)) break; phase = 4; held = 0; }
+            if (phase == 4 || phase == 6) {
+                if (held == 0) cui_input_mouse_move(ui, fx, fy);   /* over it first, as a hand would be */
+                if (held == 1) cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true);
+                if (++held < 10) break;   /* held over several frames: it must not toggle on each */
+                cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false);
+                phase++;
+                S.step_t = yc_now() - 1.3;
+                break;
+            }
+            if (phase == 5) { clicked_fold = ui_editor_lines() - ui_editor_rows(); phase = 6; held = 0; break; }
+            clicked_open = ui_editor_lines() - ui_editor_rows();
+            fprintf(stderr, "selftest: fold hidden=%d down=%d opened=%d clicked=%d,%d\n", hidden, down, opened, clicked_fold, clicked_open);
+            clear_env("YCODE_SELFTEST_FOLD");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_STICKYLINES") && yc_now() - S.step_t > 1.5) {   /* scrolled into a nested block: its headers pinned */
+            static int phase;
+            if (phase == 0) { ui_editor_test_scroll(5); phase = 1; S.step_t = yc_now() - 1.2; break; }
+            fprintf(stderr, "selftest: sticky lines=%s\n", ui_editor_sticky());
+            shot("sticky-lines");
+            clear_env("YCODE_SELFTEST_STICKYLINES");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_CARETS") && yc_now() - S.step_t > 1.5) {   /* many carets: typing at all, one undo, ⌘D */
+            size_t n0 = 0;
+            char *before = ui_editor_text(&n0);
+            ui_editor_test_caret(0, 0);
+            ui_editor_test_carets_below(ui, 2);
+            int carets = ui_editor_carets();
+            ui_editor_test_type(ui, "x");
+            size_t n1 = 0;
+            char *typed = ui_editor_text(&n1);
+            ui_editor_test_undo_one();
+            size_t n2 = 0;
+            char *back = ui_editor_text(&n2);
+            ui_editor_test_caret(3, 0);   /* "foo bar foo": ⌘D twice, then z */
+            ui_editor_test_select_next(2);
+            ui_editor_test_type(ui, "z");
+            size_t n3 = 0;
+            char *both = ui_editor_text(&n3);
+            const char *l4 = both ? strstr(both, "z bar z") : NULL;
+            fprintf(stderr, "selftest: carets n=%d typed=%d undone=%d selectnext=%d\n", carets, typed && !strncmp(typed, "xa\nxb\nxc\n", 9),
+                    before && back && n0 == n2 && !memcmp(before, back, n0), l4 != NULL);
+            free(before); free(typed); free(back); free(both);
+            clear_env("YCODE_SELFTEST_CARETS");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_EDITOPS") && yc_now() - S.step_t > 1.5) {   /* ⌘/ twice; the bracket at the caret */
+            size_t n0 = 0;
+            char *before = ui_editor_text(&n0);
+            ui_editor_test_caret(0, 0);
+            ui_editor_test_comment();
+            size_t n1 = 0;
+            char *commented = ui_editor_text(&n1);
+            ui_editor_test_comment();
+            size_t n2 = 0;
+            char *back = ui_editor_text(&n2);
+            ui_editor_test_caret(0, 9);   /* after "int main(" */
+            long a = -1, b = -1;
+            bool br = ui_editor_test_bracket(&a, &b);
+            fprintf(stderr, "selftest: editops commented=%d restored=%d bracket=%ld,%ld\n", commented && !strncmp(commented, "// ", 3),
+                    before && back && n0 == n2 && !memcmp(before, back, n0), br ? a : -1, br ? b : -1);
+            free(before); free(commented); free(back);
+            clear_env("YCODE_SELFTEST_EDITOPS");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_GOTODEF") && yc_now() - S.step_t > 1.5) {   /* F12 on a call: the definition in another file */
+            if (S.frames == 0) { ui_editor_test_caret(2, 12); ui_nav_find(ui, false); S.frames = 7; S.step_t = yc_now(); break; }
+            ui_tab *tab = ui_tab_active();
+            bool there = tab && tab->kind == TAB_FILE && tab->path && !strcmp(tab->path, "src/defs.c") && ui_editor_selection_is("count");
+            if (S.frames == 7) {
+                if (!there && yc_now() - S.step_t < 8) break;
+                fprintf(stderr, "selftest: gotodef opened=%s selected=%d\n", tab && tab->path ? tab->path : "-", ui_editor_selection_is("count"));
+                ui_nav_find(ui, true);   /* from the definition: its usages, the call in use.c */
+                S.frames = 8;
+                S.step_t = yc_now();
+                break;
+            }
+            if (ui_nav_running() && yc_now() - S.step_t < 8) break;
+            ui_nav_hit h;
+            bool use = false;
+            for (int i = 0; i < ui_nav_count(); i++) if (ui_nav_hit_at(i, &h) && !strcmp(h.path, "src/use.c")) use = true;
+            fprintf(stderr, "selftest: usages count=%d in_use=%d\n", ui_nav_count(), use);
+            ui_nav_close();
+            S.frames = 0;
+            clear_env("YCODE_SELFTEST_GOTODEF");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_GOTOSYM") && yc_now() - S.step_t > 1.5) {   /* ⌘P "@name", Enter: the caret at the symbol */
+            if (S.frames == 0) {
+                int n = 0;
+                ui_editor_symbols(&n);
+                if (!n && yc_now() - S.step_t < 5) break;
+                ui_picker_open(ui);
+                ui_picker_test_query(getenv("YCODE_SELFTEST_GOTOSYM"));
+                S.frames = 5;
+                S.step_t = yc_now();
+                break;
+            }
+            if (S.frames == 5) { if (yc_now() - S.step_t < 0.5) break; ui_picker_test_enter(); S.frames = 6; S.step_t = yc_now(); break; }
+            if (yc_now() - S.step_t < 1.0) break;
+            fprintf(stderr, "selftest: gotosym line=%d selected=%d\n", ui_editor_caret_line(), ui_editor_selection_is("count"));
+            S.frames = 0;
+            clear_env("YCODE_SELFTEST_GOTOSYM");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_OUTLINE") && yc_now() - S.step_t > 1.5) {   /* the outline of the file: its symbols listed */
+            M.outline_open = true;
+            int n = 0;
+            const yc_symbol *s = ui_editor_symbols(&n);
+            if (!n && yc_now() - S.step_t < 5) break;
+            if (S.frames == 0) { shot("09-outline"); S.frames = 4; break; }
+            if (S.shot_pending) break;
+            fprintf(stderr, "selftest: outline symbols=%d first=%s\n", n, n ? s[0].name : "-");
+            S.frames = 0;
+            clear_env("YCODE_SELFTEST_OUTLINE");
+            M.outline_open = false;
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_DISK") && yc_now() - S.step_t > 1.5 && S.frames == 0) {   /* the file changes on disk, as an agent would */
+            char *full = yc_printf("%s/%s", getenv("YCODE_SELFTEST"), getenv("YCODE_SELFTEST_FILE"));
+            FILE *f = fopen(full, "ab");
+            if (f) { fputs(getenv("YCODE_SELFTEST_DISK"), f); fputs("\n", f); fclose(f); }
+            free(full);
+            S.frames = 2;
+            S.step_t = yc_now();
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_DISK") && S.frames == 2) {
+            if (yc_now() - S.step_t < 2.5) break;
+            fprintf(stderr, "selftest: disk_merged=%d\n", ui_editor_has_text(getenv("YCODE_SELFTEST_DISK")));
+            S.frames = 0;
+            clear_env("YCODE_SELFTEST_DISK");
+            S.step_t = yc_now() - 1.6;
+        }
+        if (getenv("YCODE_SELFTEST_FIND") && yc_now() - S.step_t > 1.5 && S.frames == 0) {   /* "query=replacement": replace all, look, undo */
+            char q[128];
+            snprintf(q, sizeof q, "%s", getenv("YCODE_SELFTEST_FIND"));
+            char *eq = strchr(q, '=');
+            if (eq) *eq++ = 0;
+            int found = 0, left = 0;
+            ui_editor_test_find(q, eq ? eq : "", &found, &left);
+            /* a regular expression's: the text it makes and the text it took, given (FIND_MADE, FIND_TOOK) */
+            const char *made = getenv("YCODE_SELFTEST_FIND_MADE") ? getenv("YCODE_SELFTEST_FIND_MADE") : eq;
+            fprintf(stderr, "selftest: find found=%d left=%d replaced=%d\n", found, left, made && ui_editor_contains(made));
+            S.frames = 3;
+            S.step_t = yc_now();
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_FIND") && S.frames == 3) {
+            if (yc_now() - S.step_t < 1.0) break;
+            if (!S.shot_pending && strcmp(S.shot_name, "09-find")) { shot("09-find"); break; }
+            if (S.shot_pending) break;
+            char q[128];
+            snprintf(q, sizeof q, "%s", getenv("YCODE_SELFTEST_FIND"));
+            char *eq = strchr(q, '=');
+            if (eq) *eq = 0;
+            ui_editor_test_undo();   /* one step takes every replacement back */
+            const char *took = getenv("YCODE_SELFTEST_FIND_TOOK") ? getenv("YCODE_SELFTEST_FIND_TOOK") : q;
+            const char *made = getenv("YCODE_SELFTEST_FIND_MADE") ? getenv("YCODE_SELFTEST_FIND_MADE") : eq ? eq + 1 : "";
+            fprintf(stderr, "selftest: find undone=%d\n", ui_editor_contains(took) && !ui_editor_contains(made));
+            S.frames = 0;
+            clear_env("YCODE_SELFTEST_FIND");
+            S.step_t = yc_now() - 1.6;
+        }
+        if (getenv("YCODE_SELFTEST_EDIT") && yc_now() - S.step_t > 1.5 && S.frames == 0) {   /* type at the end of line 1 and save */
+            ui_editor_test_edit(0, getenv("YCODE_SELFTEST_EDIT"));
+            S.frames = 1;
+            S.step_t = yc_now();
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_EDIT") && S.frames == 1) {
+            if (yc_now() - S.step_t < 1.5) break;
+            ui_tab *tab = ui_tab_active();
+            char *full = yc_printf("%s/%s", getenv("YCODE_SELFTEST"), getenv("YCODE_SELFTEST_FILE"));
+            FILE *f = fopen(full, "rb");
+            char buf[512] = "";
+            size_t n = f ? fread(buf, 1, sizeof buf - 1, f) : 0;
+            if (f) fclose(f);
+            buf[n] = 0;
+            fprintf(stderr, "selftest: saved=%d dirty=%d\n", strstr(buf, getenv("YCODE_SELFTEST_EDIT")) != NULL,
+                    tab && ui_editor_dirty(tab->root, tab->path));
+            free(full);
+            S.frames = 0;
+            clear_env("YCODE_SELFTEST_EDIT");
+            S.step_t = yc_now() - 1.6;
+        }
+        if (getenv("YCODE_SELFTEST_REWRITE") && ui_editor_shows() && yc_now() - S.step_t > 1.5) {   /* the open large file written over in place */
+            static int phase;
+            if (phase == 0) {
+                char first[64];
+                ui_editor_first_line(first, sizeof first);
+                fprintf(stderr, "selftest: rewrite before=%.40s\n", first);
+                char *full = yc_printf("%s/%s", getenv("YCODE_SELFTEST"), getenv("YCODE_SELFTEST_FILE"));
+                FILE *f = fopen(full, "w");   /* truncated, then shorter text: past the new end a mapping would fault */
+                for (int i = 0; f && i < 60000; i++) fprintf(f, "rewritten %d\n", i + 1);
+                if (f) fclose(f);
+                free(full);
+                phase = 1;
+                S.step_t = yc_now();
+                break;
+            }
+            if (yc_now() - S.step_t < 3) break;
+            char first[64];
+            ui_editor_first_line(first, sizeof first);
+            fprintf(stderr, "selftest: rewrite after=%.40s lines=%d\n", first, ui_editor_lines() - 1);
+            clear_env("YCODE_SELFTEST_REWRITE");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (yc_now() - S.step_t > 1.5) {
+            shot("07-files");
+            char first[64];
+            ui_editor_first_line(first, sizeof first);   /* the editor shows text files of any size */
+            /* the colors of its text as on disk (the editor's base): its language known, its tokens colored */
+            const char *base = ui_editor_base(M.files.root, M.files.path);
+            int nspans = 0;
+            if (base) free(ui_syntax_spans(ui_syntax_for_path(M.files.path, base), base, strlen(base), &nspans));
+            fprintf(stderr, "selftest: preview kind=%d lines=%d shown=%d spans=%d first=%.40s\n", model_file(M.files.root, M.files.path, YC_PRIO_VISIBLE).kind,
+                    ui_editor_shows() ? ui_editor_lines() - 1 : 0, ui_editor_shows(), nspans, first[0] ? first : "-");
+            clear_env("YCODE_SELFTEST_FILE");
+            next(6);
+        }
+        break;
+    case 13:   /* a large file: go to a line deep in it, then look */
+        if (yc_now() - S.step_t > 1.5 && !S.frames) { M.files.goto_line = atoi(getenv("YCODE_SELFTEST_FILE_LINE")); S.frames = 1; }
+        if (yc_now() - S.step_t > 3) { S.frames = 0; next(12); }
+        break;
+    case 50:   /* tests/pixel: the state of one of Winc's reference shots, then one shot */
+        if (t && pixel_scene(ui, t, getenv("YCODE_SELFTEST_PIXEL"))) { next(51); }
+        break;
+    case 51:
+        if (!S.shot_pending && yc_now() - S.step_t > 0.3) finish(0);
+        break;
+    case 99: if (yc_now() - S.step_t > 0.5) { next(100); finish(1); } break;
+    }
+}
+
+void selftest_after(cui_ctx *ui, cui_app *app) {
+    if (!S.shot_pending) return;
+    S.shot_pending = false;
+    if (getenv("YCODE_BENCH")) return;   /* the read back holds GPU memory the bench would count */
+    const char *dir = getenv("YCODE_SHOT_DIR");
+    if (!dir || !*dir) return;   /* no folder named: no screenshots (they used to land in the working folder) */
+    const cui_draw_data *dd = cui_get_draw_data(ui);
+    int w = dd->width_px, h = dd->height_px;
+    unsigned char *px = malloc((size_t)w * (size_t)h * 4);
+    if (cui_app_screenshot(app, px, w, h)) {
+        char path[1024];
+        snprintf(path, sizeof path, "%s/%s.png", dir, S.shot_name);
+        cui_write_png(path, px, w, h, w * 4);
+        fprintf(stderr, "selftest: wrote %s\n", path);
+    }
+    free(px);
+}

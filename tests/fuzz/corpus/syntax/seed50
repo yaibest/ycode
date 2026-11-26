@@ -1,0 +1,7 @@
+$primary: #3d6fc4;
+.button {
+  color: $primary;
+  &:hover { background: darken($primary, 10%); }
+  font-family: Helvetica,
+    sans-serif;
+}

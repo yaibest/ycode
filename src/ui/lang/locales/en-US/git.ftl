@@ -1,0 +1,53 @@
+## The Git view and the diff tab (views/gitview.c)
+
+git-message-placeholder = Commit message ({ $keys } to commit)
+git-amend = Amend the last commit
+git-amend-button = Amend
+git-commit-files = Commit { $n ->
+    [one] { $n } file
+   *[other] { $n } files
+}
+git-commit-push = Commit and Push
+git-push = Push
+git-tick-all = Tick every file
+git-untick-all = Untick every file
+git-what-to-show = What to show
+git-working-tree = Working tree
+git-changed-in-turn = Changed in turn { $n }
+git-review-summary = Turn { $turn } changed { $files ->
+    [one] { $files } file
+   *[other] { $files } files
+}
+git-review-accept = Accept
+git-review-accept-tip = These changes are looked at: the thread waits for review no more
+git-review-undo = Undo this turn
+git-review-undo-tip = Files and conversation back to before this turn
+git-review-continue = Continue
+git-review-continue-tip = Back to the thread, to tell the agent what next
+git-current = Current
+git-clean-repos = Repositories without changes
+git-worktrees = Worktrees
+git-main-worktree = Main worktree
+git-ahead = { $n } ahead
+git-select-thread = Select a thread to see its changes.
+git-turn-no-files = This turn changed no files.
+git-nothing = Nothing to commit.
+git-untracked = Untracked files
+git-unstage = Unstage
+git-stage = Stage
+git-clean-title-turn = This turn changed no files
+git-clean-title = Working tree is clean
+git-clean-desc = Files the agent changes show up in the Git view.
+git-staged = Staged
+git-not-staged = Not staged
+git-open-file = Open the file
+git-prev-change = Previous change
+git-next-change = Next change
+git-prev-file = Previous file
+git-next-file = Next file
+git-side-by-side = Side by side
+git-inline = Inline
+git-new-file = (new file)
+git-deleted = (deleted)
+git-before-turn = Before the turn
+git-after-turn = After the turn

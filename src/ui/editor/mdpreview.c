@@ -1,0 +1,356 @@
+/* The Markdown preview, after Winc's (crates/winc-app/src/view/preview/markdown.rs, app/preview/
+ * markdown/laid.rs, theme.rs, Apache-2.0): the text at most 880 wide, centered, 32 around it (20
+ * when the area is under 600); and the outline at its left: a dash per heading, the section being
+ * read longer and in the accent, those read in the muted color. The pointer resting on the dashes
+ * for 200 ms opens the list of headings on a card, growing out of the dashes in 160 ms; a click on
+ * one scrolls to it and flashes it. The pin on the list's first row keeps it open beside the text,
+ * without its card, when the area has room for it (the text then keeps 560); pinned, it is part of
+ * the page, and it turns back to dashes where there is no room.
+ *
+ * The text is drawn a section per heading (each its own cui_markdown in a box), so where each
+ * heading is laid out is known from its box. */
+#include "ui/ui_internal.h"
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define MAX_WIDTH 880.0f
+#define PAD 32.0f
+#define PAD_NARROW 20.0f
+#define TOC_X 10.0f
+#define TOC_GAP 36.0f
+#define TOC_DASH 14.0f
+#define TOC_CURRENT 18.0f
+#define TOC_ROOM (TOC_X + TOC_CURRENT + 8.0f)
+#define TOC_STEP 8.0f
+#define TOC_BAR 2.0f
+#define TOC_ROW 20.0f
+#define TOC_PAD 4.0f
+#define TOC_INDENT 12.0f
+#define TOC_PIN TOC_ROW
+#define TOC_W_MIN 180.0f
+#define TOC_W_MAX 320.0f
+#define TOC_PINNED_COLUMN TOC_W_MIN
+#define TOC_PINNED_EDGE 12.0f
+#define TOC_PINNED_BODY (600.0f - 2.0f * PAD_NARROW)
+#define TOC_DELAY 0.2
+#define TOC_MOTION 0.16f
+#define TOC_FLASH 1.2f
+#define MAX_SECTIONS 256
+
+typedef struct { int level; char title[160]; size_t from, to; } md_section;   /* text[from, to): a heading and what follows it */
+
+static struct {
+    uint64_t hash;                 /* of the text the sections are for */
+    md_section sec[MAX_SECTIONS];
+    int n, headings;               /* sections; how many begin with a heading */
+    float y[MAX_SECTIONS];         /* each section's top in the scrolled content, last frame */
+    float h[MAX_SECTIONS];
+    bool pinned;
+    double rest_since;             /* the pointer on the dashes since; 0 not */
+    bool open;                     /* the list shown on its card (hovered) */
+    ui_clock grow, shrink;         /* opening; closing */
+    int flash;                     /* the heading clicked, flashing; -1 none */
+    ui_clock flash_clock;
+    float card_top;                /* where the open card was placed when it opened */
+} MD = { .flash = -1 };
+
+static uint64_t text_hash(const char *s) {
+    uint64_t h = 1469598103934665603ull;
+    for (; *s; s++) h = (h ^ (uint8_t)*s) * 1099511628211ull;
+    return h;
+}
+
+/* the sections: one before the first heading (if it has text), then one per ATX heading outside
+ * fenced code; a heading's title without its #s, trailing #s and spaces */
+static void split(const char *text) {
+    uint64_t h = text_hash(text);
+    if (h == MD.hash && MD.n) return;
+    MD.hash = h;
+    MD.n = MD.headings = 0;
+    size_t len = strlen(text);
+    bool fence = false;
+    char fence_c = 0;
+    MD.sec[0] = (md_section){ 0, "", 0, len };
+    MD.n = 1;
+    for (size_t at = 0; at < len;) {
+        const char *line = text + at;
+        const char *nl = memchr(line, '\n', len - at);
+        size_t n = nl ? (size_t)(nl - line) : len - at;
+        size_t k = 0;
+        while (k < n && k < 3 && line[k] == ' ') k++;
+        if (k + 2 < n + 1 && (line[k] == '`' || line[k] == '~') && k + 2 < n && line[k + 1] == line[k] && line[k + 2] == line[k]) {
+            if (!fence) { fence = true; fence_c = line[k]; }
+            else if (line[k] == fence_c) fence = false;
+        } else if (!fence && k < n && line[k] == '#') {
+            int level = 0;
+            while (k < n && line[k] == '#' && level < 7) { level++; k++; }
+            if (level <= 6 && (k == n || line[k] == ' ' || line[k] == '\t') && MD.n < MAX_SECTIONS) {
+                while (k < n && (line[k] == ' ' || line[k] == '\t')) k++;
+                size_t e = n;
+                while (e > k && (line[e - 1] == ' ' || line[e - 1] == '\t' || line[e - 1] == '\r')) e--;
+                while (e > k && line[e - 1] == '#') e--;
+                while (e > k && (line[e - 1] == ' ' || line[e - 1] == '\t')) e--;
+                if (MD.sec[MD.n - 1].from == at) MD.n--;   /* an empty first section gives way */
+                md_section *s = &MD.sec[MD.n++];
+                memset(s, 0, sizeof *s);
+                s->level = level;
+                snprintf(s->title, sizeof s->title, "%.*s", (int)(e - k), line + k);
+                s->from = at;
+                s->to = len;
+                if (MD.n > 1) MD.sec[MD.n - 2].to = at;
+                MD.headings++;
+            }
+        }
+        at += n + (nl ? 1 : 0);
+    }
+    if (MD.n == 1 && MD.sec[0].level == 0) MD.headings = 0;
+}
+
+/* ---- the outline ---- */
+
+typedef struct {
+    int first, count;              /* the sections the dashes stand for (headed ones), from `first` */
+    int current;                   /* the one being read, -1 none */
+    int top_level;
+    float x0, y0, step;            /* the dashes' left, first and spacing */
+    int shown;                     /* dashes that fit */
+    float open;                    /* 0 dashes .. 1 the list */
+    bool pinned;                   /* drawn beside the text, no card */
+    cui_rect card;
+    int start, rows;               /* the headings listed on the card */
+    int hover_row;                 /* -1 none; rows: 0..; the pin: -2 */
+    float flash;                   /* the clicked heading's flash, 0..1 */
+} toc_paint;
+
+static float dash_y(const toc_paint *t, int i) { return t->y0 + (float)i * t->step + TOC_BAR / 2; }
+
+static void paint_toc(cui_ctx *ui, cui_rect r, void *user) {
+    (void)r;
+    const toc_paint *t = user;
+    const yc_palette *p = ui_pal();
+    if (t->open <= 0.001f) {   /* the dashes */
+        for (int i = 0; i < t->shown; i++) {
+            bool cur = i == t->current;
+            float thick = cur ? TOC_BAR + 1 : TOC_BAR, len = cur ? TOC_CURRENT : TOC_DASH;
+            yc_color c = cur ? p->accent : t->current >= 0 && i < t->current ? p->text_muted : p->text_dim;
+            cui_draw_rect(ui, (cui_rect){ t->x0, t->y0 + (float)i * t->step + (TOC_BAR - thick) / 2, len, thick }, CUI_CORNERS(thick / 2), ui_c(c));
+        }
+        return;
+    }
+    float k = t->open;
+    cui_rect c = t->card;
+    /* the card grows out of the dashes; pinned, no card at all */
+    if (!t->pinned) {
+        cui_rect seed = { t->x0 - 8, t->y0 - 8, TOC_CURRENT + 16, (float)(t->shown > 0 ? t->shown - 1 : 0) * t->step + TOC_BAR + 16 };
+        cui_rect g = { seed.x + (c.x - seed.x) * k, seed.y + (c.y - seed.y) * k, seed.w + (c.w - seed.w) * k, seed.h + (c.h - seed.h) * k };
+        for (int s = 1; s <= 4; s++)
+            cui_draw_rect(ui, (cui_rect){ g.x - (float)s, g.y - (float)s + 2, g.w + 2 * (float)s, g.h + 2 * (float)s }, CUI_CORNERS(UI_RADIUS_POPUP + (float)s),
+                          ui_c(yc_alpha(p->shadow, p->shadow.a * 0.10f * k)));
+        cui_draw_rect(ui, (cui_rect){ g.x - 1, g.y - 1, g.w + 2, g.h + 2 }, CUI_CORNERS(UI_RADIUS_POPUP + 1), ui_c(yc_alpha(p->popup_border, p->popup_border.a * k)));
+        cui_draw_rect(ui, g, CUI_CORNERS(UI_RADIUS_POPUP), ui_c(yc_alpha(p->popup_bg, k)));
+        cui_push_clip(ui, g);
+    }
+    float text_x = c.x + TOC_PAD + 8 + TOC_DASH + 10;
+    for (int n = 0; n < t->rows; n++) {
+        int i = t->start + n;
+        const md_section *s = &MD.sec[t->first + i];
+        cui_rect band = { c.x + TOC_PAD, c.y + TOC_PAD + (float)n * TOC_ROW, c.w - 2 * TOC_PAD, TOC_ROW };
+        if (t->hover_row == n) cui_draw_rect(ui, band, CUI_CORNERS(UI_RADIUS_ROW), ui_c(yc_alpha(p->hover, p->hover.a * k)));
+        /* the row's dash: slid from its place among the dashes to its row */
+        float mid = band.y + band.h / 2, from = i < t->shown ? dash_y(t, i) : mid, y = from + (mid - from) * k;
+        bool cur = i == t->current;
+        float thick = cur ? TOC_BAR + 1 : TOC_BAR, len = cur ? TOC_CURRENT : TOC_DASH;
+        float dx = t->x0 + (c.x + TOC_PAD + 8 - t->x0) * k;
+        yc_color dc = cur ? p->accent : t->current >= 0 && i < t->current ? p->text_muted : p->text_dim;
+        cui_draw_rect(ui, (cui_rect){ dx, y - thick / 2, len, thick }, CUI_CORNERS(thick / 2), ui_c(yc_alpha(dc, k)));
+        float tx = text_x + (float)(s->level - t->top_level > 3 ? 3 : s->level - t->top_level) * TOC_INDENT;
+        float room = band.x + band.w - 8 - (n == 0 ? TOC_PIN : 0) - tx;
+        char title[160];
+        ui_fit_text(ui, cur ? CUI_FONT_MEDIUM : CUI_FONT_BODY, UI_FONT, s->title, room > 0 ? room : 0, true, title, sizeof title);
+        cui_draw_text(ui, cur ? CUI_FONT_MEDIUM : CUI_FONT_BODY, UI_FONT, (cui_vec2){ tx, ui_text_top(ui, CUI_FONT_BODY, UI_FONT, band.y, band.h) },
+                      ui_c(yc_alpha(cur ? p->text : p->text_muted, k)), title, -1);
+        if (n == 0) {   /* the pin, at the first row's right: in the accent when pinned */
+            float px = band.x + band.w - TOC_PIN / 2, py = band.y + band.h / 2;
+            if (t->hover_row == -2) cui_draw_rect(ui, (cui_rect){ px - TOC_PIN / 2, band.y, TOC_PIN, TOC_PIN }, CUI_CORNERS(UI_RADIUS_ROW), ui_c(p->hover));
+            cui_color pc = ui_c(yc_alpha(t->pinned ? p->accent : p->text_dim, k));
+            cui_draw_rect(ui, (cui_rect){ px - 2.5f, py - 6, 5, 5 }, CUI_CORNERS(1.5f), pc);
+            cui_draw_rect(ui, (cui_rect){ px - 4.5f, py - 1, 9, 1.5f }, CUI_CORNERS(0.75f), pc);
+            cui_draw_rect(ui, (cui_rect){ px - 0.6f, py + 0.5f, 1.2f, 5.5f }, CUI_CORNERS(0.6f), pc);
+        }
+    }
+    if (!t->pinned) cui_pop_clip(ui);
+}
+
+/* the flash behind a heading clicked in the list */
+typedef struct { cui_rect r; float a; } flash_paint;
+static void paint_flash(cui_ctx *ui, cui_rect full, void *user) {
+    (void)full;
+    const flash_paint *f = user;
+    yc_color a = ui_pal()->accent;
+    cui_draw_rect(ui, f->r, CUI_CORNERS(3), ui_c(yc_alpha(a, a.a * f->a)));
+}
+
+static cui_rect last_bars;   /* where the dashes were last drawn (self test) */
+
+static void toc(cui_ctx *ui, cui_rect area, cui_rect scroll_r, cui_scroll_info si, float body_x, float body_w, float pad, bool pinned) {
+    toc_paint t;
+    memset(&t, 0, sizeof t);
+    t.first = MD.sec[0].level == 0 ? 1 : 0;
+    t.count = MD.headings;
+    t.top_level = 6;
+    for (int i = 0; i < t.count; i++) if (MD.sec[t.first + i].level < t.top_level) t.top_level = MD.sec[t.first + i].level;
+    /* the section read: the last heading at the top or above; at the end, the last one in view */
+    t.current = -1;
+    bool at_end = si.content_h > si.view_h && si.y >= si.content_h - si.view_h - 0.5f;
+    for (int i = 0; i < t.count; i++) {
+        float y = MD.y[t.first + i];
+        if (at_end ? y < si.y + si.view_h - 2 * pad : y <= si.y + pad + 1) t.current = i;
+    }
+    float room = area.h - 2 * pad;
+    t.step = room / (float)t.count;
+    if (t.step > TOC_STEP) t.step = TOC_STEP;
+    if (t.step < TOC_BAR + 2) t.step = TOC_BAR + 2;
+    t.shown = (int)floorf(room / t.step);
+    if (t.shown > t.count) t.shown = t.count;
+    t.x0 = body_x - TOC_GAP - TOC_CURRENT;
+    if (t.x0 < area.x + TOC_X) t.x0 = area.x + TOC_X;
+    t.y0 = area.y + pad;
+    cui_rect bars = { t.x0 - 8, t.y0 - 8, TOC_CURRENT + 16, (float)(t.shown > 0 ? t.shown - 1 : 0) * t.step + TOC_BAR + 16 };
+    last_bars = bars;
+    /* the list's size: as wide as its widest title, 180 to 320 */
+    float widest = 0;
+    for (int i = 0; i < t.count; i++) {
+        const md_section *s = &MD.sec[t.first + i];
+        int d = s->level - t.top_level > 3 ? 3 : s->level - t.top_level;
+        float w = (float)d * TOC_INDENT + cui_measure_text(ui, CUI_FONT_MEDIUM, UI_FONT, s->title, -1).width;
+        if (w > widest) widest = w;
+    }
+    float natural = widest + TOC_PAD + 8 + TOC_DASH + 10 + 8 + TOC_PAD + TOC_PIN;
+    if (natural < TOC_W_MIN) natural = TOC_W_MIN;
+    if (natural > TOC_W_MAX) natural = TOC_W_MAX;
+    int fit = (int)floorf((area.h - 16 - 2 * TOC_PAD) / TOC_ROW);
+    t.rows = t.count < fit ? t.count : fit > 0 ? fit : 1;
+    t.start = (t.current > 0 ? t.current : 0) - t.rows / 2;
+    if (t.start > t.count - t.rows) t.start = t.count - t.rows;
+    if (t.start < 0) t.start = 0;
+    float h = (float)t.rows * TOC_ROW + 2 * TOC_PAD;
+    double now = cui_time(ui);
+    cui_vec2 m = cui_mouse_pos(ui);
+    cui_rect region;
+    if (pinned) {   /* beside the text, its first row on the first dash */
+        float x = area.x + 4, w = body_x - 8 - x;
+        if (w > natural) { x = body_x - 8 - natural; w = natural; }
+        t.card = (cui_rect){ x, dash_y(&t, 0) - (TOC_PAD + TOC_ROW / 2), w, h };
+        t.open = 1;
+        t.pinned = true;
+        region = t.card;
+        MD.open = false;
+    } else {
+        bool over_region = false;
+        cui_rect last = cui_get_rect(ui, cui_make_id(ui, "md-toc"));
+        over_region = cui_hovered_id(ui) == cui_make_id(ui, "md-toc") && m.x >= last.x && m.x < last.x + last.w && m.y >= last.y && m.y < last.y + last.h;
+        if (over_region) {
+            if (!MD.rest_since) MD.rest_since = now;
+            if (!MD.open && now - MD.rest_since >= TOC_DELAY) {   /* rested: the list opens, its current row on its dash */
+                MD.open = true;
+                MD.grow = ui_clock_start(ui, TOC_MOTION);
+                int anchor = t.current >= t.start && t.current < t.start + t.rows && t.current < t.shown ? t.current : t.start;
+                float bar_mid = dash_y(&t, anchor < t.shown ? anchor : t.shown - 1), row_mid = TOC_PAD + (float)(anchor - t.start) * TOC_ROW + TOC_ROW / 2;
+                float y = bar_mid - row_mid;
+                if (y > area.y + area.h - 8 - h) y = area.y + area.h - 8 - h;
+                if (y < area.y + 8) y = area.y + 8;
+                MD.card_top = y - area.y;
+            } else if (!MD.open) cui_request_wakeup(ui, (float)(TOC_DELAY - (now - MD.rest_since)));
+        } else {
+            MD.rest_since = 0;
+            if (MD.open) { MD.open = false; MD.shrink = ui_clock_start(ui, TOC_MOTION); }
+        }
+        t.open = MD.open ? ui_clock_progress(ui, MD.grow) : MD.shrink.duration > 0 ? 1 - ui_clock_progress(ui, MD.shrink) : 0;
+        float x = t.x0 - (TOC_PAD + 8);
+        if (x < area.x + 4) x = area.x + 4;
+        float w = natural < area.x + area.w - 16 - x ? natural : area.x + area.w - 16 - x;
+        t.card = (cui_rect){ x, area.y + MD.card_top, w, h };
+        region = t.open > 0 ? (cui_rect){ fminf(bars.x, t.card.x), fminf(bars.y, t.card.y),
+                                          fmaxf(bars.x + bars.w, t.card.x + t.card.w) - fminf(bars.x, t.card.x),
+                                          fmaxf(bars.y + bars.h, t.card.y + t.card.h) - fminf(bars.y, t.card.y) } : bars;
+    }
+    /* the row under the pointer; the pin */
+    t.hover_row = -1;
+    if (t.open > 0.5f && m.x >= t.card.x && m.x < t.card.x + t.card.w && m.y >= t.card.y + TOC_PAD && m.y < t.card.y + h - TOC_PAD) {
+        int n = (int)((m.y - t.card.y - TOC_PAD) / TOC_ROW);
+        if (n >= 0 && n < t.rows) t.hover_row = n;
+        if (n == 0 && m.x >= t.card.x + t.card.w - TOC_PAD - TOC_PIN) t.hover_row = -2;
+    }
+    /* the flash of the heading clicked, fading out */
+    if (MD.flash >= 0 && !ui_clock_done(ui, MD.flash_clock)) {
+        flash_paint f = { { body_x - 8, scroll_r.y + MD.y[MD.flash] - si.y - 4, body_w + 16, fminf(MD.h[MD.flash], 44) + 4 }, 0.14f * (1 - ui_clock_linear(ui, MD.flash_clock)) };
+        cui_paint_overlay(ui, paint_flash, &f, sizeof f);
+    } else MD.flash = -1;
+    cui_row(ui, .width = CUI_FILL, .pad_left = region.x - area.x, .pad_top = region.y - area.y) {
+        cui_canvas_result r = cui_canvas(ui, "md-toc", CUI_PX(region.w), CUI_PX(region.h), paint_toc, &t, sizeof t);
+        if (r.clicked && t.hover_row == -2) { MD.pinned = !MD.pinned; MD.open = false; MD.shrink = (ui_clock){ 0 }; }
+        else if (r.clicked && t.hover_row >= 0) {
+            int i = t.first + t.start + t.hover_row;
+            cui_scroll_to(ui, "md-preview", MD.y[i] - 8 > 0 ? MD.y[i] - 8 : 0);
+            MD.flash = i;
+            MD.flash_clock = ui_clock_start(ui, TOC_FLASH);
+        }
+        if (t.hover_row != -1) cui_set_cursor(ui, CUI_CURSOR_HAND);
+    }
+}
+
+/* self test: the outline's state */
+int ui_markdown_test_toc(bool *open, bool *pinned, int *headings) { *open = MD.open; *pinned = MD.pinned; *headings = MD.headings; return MD.n; }
+void ui_markdown_test_pin(bool on) { MD.pinned = on; }
+cui_rect ui_markdown_test_bars(void) { return last_bars; }
+
+void ui_markdown_preview(cui_ctx *ui, const char *text) {
+    if (!text) text = "";
+    split(text);
+    const yc_palette *p = ui_pal();
+    cui_rect area = cui_get_rect(ui, cui_make_id(ui, "md-area"));
+    float pad = area.w >= 600 || area.w <= 0 ? PAD : PAD_NARROW;
+    bool has_toc = MD.headings >= 2;
+    bool pinned_fits = MD.pinned && has_toc && area.w - (TOC_PINNED_COLUMN + TOC_PINNED_EDGE) - 2 * pad >= TOC_PINNED_BODY;
+    float reserved = pinned_fits ? TOC_PINNED_COLUMN + TOC_PINNED_EDGE : 0;
+    float body_w = area.w > 0 ? area.w - 2 * pad - reserved : 600;
+    if (body_w > MAX_WIDTH) body_w = MAX_WIDTH;
+    if (body_w < 120) body_w = 120;
+    float body_left = reserved + pad + floorf((area.w - reserved - 2 * pad - body_w) / 2);
+    if (body_left < pad) body_left = pad;
+    cui_scroll_info si = cui_scroll_get(ui, "md-preview");
+    cui_rect scroll_r = cui_get_rect(ui, cui_make_id(ui, "md-preview"));
+    /* each section's top in the content, from last frame's boxes */
+    for (int i = 0; i < MD.n; i++) {
+        char id[16];
+        snprintf(id, sizeof id, "md-sec-%d", i);
+        cui_rect b = cui_get_rect(ui, cui_make_id(ui, id));
+        MD.y[i] = b.y - scroll_r.y + si.y;
+        MD.h[i] = b.h;
+    }
+    cui_box(ui, .id = "md-area", .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_FILL) {
+        cui_scroll(ui, .id = "md-preview", .width = CUI_FILL, .height = CUI_FILL) {
+            cui_row(ui, .width = CUI_FILL, .pad_left = body_left, .pad_top = pad, .pad_bottom = pad) {
+                cui_column(ui, .width = CUI_PX(body_w)) {
+                    cui_selectable(ui, "md-text") {
+                        for (int i = 0; i < MD.n; i++) {
+                            char id[16];
+                            snprintf(id, sizeof id, "md-sec-%d", i);
+                            const md_section *s = &MD.sec[i];
+                            size_t n = s->to - s->from;
+                            char *part = cui_frame_alloc(ui, n + 1);
+                            if (!part) continue;
+                            memcpy(part, text + s->from, n);
+                            part[n] = 0;
+                            cui_box(ui, .id = id, .width = CUI_FILL, .pad_bottom = i + 1 < MD.n ? 12 : 0) { cui_markdown(ui, id, part); }
+                        }
+                    }
+                }
+            }
+        }
+        if (has_toc && area.w > 0 && body_left >= TOC_ROOM) toc(ui, area, scroll_r, si, area.x + body_left, body_w, pad, pinned_fits);
+    }
+    (void)p;
+}

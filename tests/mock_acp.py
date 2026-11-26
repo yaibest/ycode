@@ -1,0 +1,127 @@
+"""A scripted ACP (protocol v1) agent for testing ycode without a model.
+
+Each prompt: a thought, a plan, a tool call that asks for permission, and a
+streamed markdown answer. If the prompt contains "tools", five tool calls (three reads, two
+commands) come before the write. If the prompt contains "slow", the answer streams
+for about 20 seconds so cancellation can be tested. If the permission is
+allowed, the agent really writes mock-output.txt in its working directory.
+"""
+import json, os, sys, threading, time, uuid
+
+out_lock = threading.Lock()
+pending = {}          # request id -> threading.Event + result slot
+cancelled = set()
+next_id = [1000]
+
+def send(obj):
+    with out_lock:
+        sys.stdout.write(json.dumps(obj) + "\n")
+        sys.stdout.flush()
+
+def update(sid, u):
+    send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid, "update": u}})
+
+def request(method, params):
+    rid = next_id[0]; next_id[0] += 1
+    ev = threading.Event(); slot = {}
+    pending[rid] = (ev, slot)
+    send({"jsonrpc": "2.0", "id": rid, "method": method, "params": params})
+    ev.wait()
+    return slot.get("result"), slot.get("error")
+
+CONFIG = [
+    {"id": "mode", "name": "Mode", "category": "mode", "type": "select", "currentValue": "ask",
+     "options": [{"value": "ask", "name": "Ask"}, {"value": "auto", "name": "Auto"}]},
+    {"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": "mock-small",
+     "options": [{"value": "mock-small", "name": "Mock Small"}, {"value": "mock-large", "name": "Mock Large"}]},
+    # the thinking level and the speed, as the Claude and Codex drivers report theirs (ycode's _speed)
+    {"id": "thought_level", "name": "Thinking", "category": "thought_level", "type": "select", "currentValue": "low",
+     "options": [{"value": "low", "name": "Low"}, {"value": "medium", "name": "Medium"}]},
+    {"id": "_speed", "name": "Speed", "category": "_speed", "type": "select", "currentValue": "default",
+     "options": [{"value": "default", "name": "Standard"}, {"value": "fast", "name": "Fast", "description": "2x speed, increased usage"}]},
+]
+sessions = {}
+
+def run_prompt(rid, sid, text):
+    cwd = sessions.get(sid, {}).get("cwd", ".")
+    update(sid, {"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": "Reading the request. "}})
+    time.sleep(0.3)
+    update(sid, {"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": "I will write a file, then answer."}})
+    plan = [{"content": "Write mock-output.txt", "status": "in_progress", "priority": "high"},
+            {"content": "Summarize the change", "status": "pending", "priority": "medium"}]
+    update(sid, {"sessionUpdate": "plan", "entries": plan})
+    if "tools" in text:   # a run of tool calls before the write: the conversation folds them into one row
+        for kind, title in (("read", "read: README.md"), ("read", "read: src/main.c"), ("read", "read: mock-output.txt"),
+                            ("execute", "run: git status"), ("execute", "run: ls src")):
+            rc = "call_" + uuid.uuid4().hex[:8]
+            update(sid, {"sessionUpdate": "tool_call", "toolCallId": rc, "title": title, "kind": kind, "status": "in_progress"})
+            update(sid, {"sessionUpdate": "tool_call_update", "toolCallId": rc, "status": "completed",
+                         "content": [{"type": "content", "content": {"type": "text", "text": "ok"}}]})
+    tc = "call_" + uuid.uuid4().hex[:8]
+    update(sid, {"sessionUpdate": "tool_call", "toolCallId": tc, "title": "write: mock-output.txt", "kind": "edit",
+                 "status": "pending", "rawInput": {"path": "mock-output.txt", "content": "hello from the mock agent\n"}})
+    if CONFIG[0]["currentValue"] == "auto":
+        allowed = True
+    else:
+        res, err = request("session/request_permission", {"sessionId": sid,
+            "toolCall": {"toolCallId": tc, "title": "write: mock-output.txt"},
+            "options": [{"optionId": "allow", "name": "Allow once", "kind": "allow_once"},
+                        {"optionId": "always", "name": "Always allow", "kind": "allow_always"},
+                        {"optionId": "reject", "name": "Reject", "kind": "reject_once"}]})
+        outcome = (res or {}).get("outcome", {})
+        if outcome.get("outcome") == "cancelled":
+            update(sid, {"sessionUpdate": "tool_call_update", "toolCallId": tc, "status": "failed"})
+            send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "cancelled"}}); return
+        allowed = outcome.get("optionId") in ("allow", "always")
+    if allowed:
+        with open(os.path.join(cwd, "mock-output.txt"), "a") as f: f.write("hello from the mock agent\n")
+        update(sid, {"sessionUpdate": "tool_call_update", "toolCallId": tc, "status": "completed",
+                     "content": [{"type": "content", "content": {"type": "text", "text": "Wrote 26 bytes"}}]})
+    else:
+        update(sid, {"sessionUpdate": "tool_call_update", "toolCallId": tc, "status": "failed",
+                     "content": [{"type": "content", "content": {"type": "text", "text": "The user rejected the write"}}]})
+    plan[0]["status"] = "completed"; plan[1]["status"] = "in_progress"
+    update(sid, {"sessionUpdate": "plan", "entries": plan})
+    answer = ("Done. I %s `mock-output.txt`.\n\n- model: **%s**\n- mode: %s\n\n```c\nint main(void) { return 0; }\n```\n"
+              % ("wrote" if allowed else "did **not** write", CONFIG[1]["currentValue"], CONFIG[0]["currentValue"]))
+    chunks = [answer[i:i + 7] for i in range(0, len(answer), 7)]
+    delay = 20.0 / len(chunks) if "slow" in text else 0.02
+    mid = uuid.uuid4().hex
+    for c in chunks:
+        if sid in cancelled:
+            cancelled.discard(sid)
+            send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "cancelled"}}); return
+        update(sid, {"sessionUpdate": "agent_message_chunk", "messageId": mid, "content": {"type": "text", "text": c}})
+        time.sleep(delay)
+    plan[1]["status"] = "completed"
+    update(sid, {"sessionUpdate": "plan", "entries": plan})
+    update(sid, {"sessionUpdate": "usage_update", "used": 1234, "size": 100000, "cost": {"amount": 0.01, "currency": "USD"}})
+    send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
+
+for line in sys.stdin:
+    line = line.strip()
+    if not line: continue
+    msg = json.loads(line)
+    if "method" not in msg:
+        ent = pending.pop(msg.get("id"), None)
+        if ent: ent[1]["result"] = msg.get("result"); ent[1]["error"] = msg.get("error"); ent[0].set()
+        continue
+    m, rid, p = msg["method"], msg.get("id"), msg.get("params", {})
+    if m == "initialize":
+        send({"jsonrpc": "2.0", "id": rid, "result": {"protocolVersion": 1, "agentInfo": {"name": "mock", "version": "1"},
+              "authMethods": [], "agentCapabilities": {"loadSession": False, "sessionCapabilities": {"resume": {}}}}})
+    elif m in ("session/new", "session/resume"):
+        sid = p.get("sessionId") or ("mock-" + uuid.uuid4().hex[:8])
+        sessions[sid] = {"cwd": p.get("cwd", ".")}
+        send({"jsonrpc": "2.0", "id": rid, "result": {"sessionId": sid, "configOptions": CONFIG}})
+    elif m == "session/set_config_option":
+        for c in CONFIG:
+            if c["id"] == p.get("configId"): c["currentValue"] = p.get("value")
+        send({"jsonrpc": "2.0", "id": rid, "result": {"configOptions": CONFIG}})
+    elif m == "session/prompt":
+        text = " ".join(b.get("text", "") for b in p.get("prompt", []))
+        threading.Thread(target=run_prompt, args=(rid, p["sessionId"], text), daemon=True).start()
+    elif m == "session/cancel":
+        cancelled.add(p.get("sessionId"))
+    elif rid is not None:
+        send({"jsonrpc": "2.0", "id": rid, "error": {"code": -32601, "message": "unknown method " + m}})

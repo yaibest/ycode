@@ -1,0 +1,149 @@
+/* The core's lanes (core/sched.h) on a loop of their own: caps, a stuck lane not holding up
+ * the others, priority, a key replacing what it queued, serial keys in order, cancelling,
+ * shutting down, a full lane. */
+#include "unit.h"
+#include "base/util.h"
+#include "core/sched.h"
+#include "os/proc.h"
+#include <stdlib.h>
+#include <string.h>
+#include <uv.h>
+
+static uv_mutex_t lock;
+static int now_running, most_running;
+static char order[64];   /* the tasks' letters, in the order they started */
+static int ndone, ndropped;
+
+typedef struct { char name; int ms; double ended; int status; bool run_sleep; } job;
+
+static void work(void *u) {
+    job *j = u;
+    uv_mutex_lock(&lock);
+    size_t n = strlen(order);
+    if (n + 1 < sizeof order) { order[n] = j->name; order[n + 1] = 0; }
+    if (++now_running > most_running) most_running = now_running;
+    uv_mutex_unlock(&lock);
+    if (j->run_sleep) {   /* a command that would run for 30 s */
+        char *argv[] = { "/bin/sleep", "30", NULL };
+        j->status = yc_run(NULL, argv, NULL, NULL, 0);
+    } else if (j->ms) uv_sleep((unsigned)j->ms);
+    uv_mutex_lock(&lock);
+    now_running--;
+    uv_mutex_unlock(&lock);
+}
+
+static void after(void *u, bool ran) {
+    job *j = u;
+    j->ended = yc_now();
+    if (ran) ndone++; else { ndropped++; j->status = 99; }
+}
+
+static uv_loop_t loop;
+
+static void reset(void) { order[0] = 0; now_running = most_running = ndone = ndropped = 0; }
+
+static void add(job *j, int lane, int prio, unsigned flags, const char *key, const char *serial) {
+    yc_sched(&(yc_task_opts){ .lane = lane, .prio = prio, .flags = flags, .key = key, .serial = serial }, work, after, j);
+}
+
+static void cancel_k(uv_timer_t *t) { (void)t; yc_sched_cancel_key("k"); }
+
+void test_sched(void) {
+#ifndef _WIN32
+    uv_mutex_init(&lock);
+    uv_loop_init(&loop);
+    yc_sched_init(&loop);
+
+    /* a lane runs its cap at once (GIT: 2) */
+    reset();
+    job g[5];
+    for (int i = 0; i < 5; i++) { g[i] = (job){ (char)('a' + i), 60 }; add(&g[i], YC_LANE_GIT, YC_PRIO_VISIBLE, 0, NULL, NULL); }
+    uv_run(&loop, UV_RUN_DEFAULT);
+    CHECK(ndone == 5 && most_running == 2);
+
+    /* a stuck lane (NET) does not hold up the others: IO's tasks end long before it */
+    reset();
+    job slow = { 'n', 600 }, io[4];
+    add(&slow, YC_LANE_NET, YC_PRIO_VISIBLE, 0, NULL, NULL);
+    for (int i = 0; i < 4; i++) { io[i] = (job){ (char)('a' + i), 20 }; add(&io[i], YC_LANE_IO, YC_PRIO_VISIBLE, 0, NULL, NULL); }
+    uv_run(&loop, UV_RUN_DEFAULT);
+    CHECK(io[3].ended < slow.ended - 0.3);
+
+    /* priority: behind a running task, a visible one goes before the background one queued earlier */
+    reset();
+    job block = { 'x', 100 }, back = { 'b', 1 }, vis = { 'v', 1 };
+    add(&block, YC_LANE_BULK, YC_PRIO_VISIBLE, 0, NULL, NULL);
+    add(&back, YC_LANE_BULK, YC_PRIO_BACKGROUND, 0, NULL, NULL);
+    add(&vis, YC_LANE_BULK, YC_PRIO_VISIBLE, 0, NULL, NULL);
+    uv_run(&loop, UV_RUN_DEFAULT);
+    CHECK(!strcmp(order, "xvb"));
+
+    /* a key replaces what it queued (the newer request wins); one running stays */
+    reset();
+    yc_sched_stats st0, st1;
+    yc_sched_get_stats(&st0);
+    job k0 = { '0', 100 }, k1 = { '1', 1 }, k2 = { '2', 1 };
+    add(&k0, YC_LANE_BULK, YC_PRIO_VISIBLE, 0, "same", NULL);   /* starts at once */
+    add(&k1, YC_LANE_BULK, YC_PRIO_VISIBLE, 0, "same", NULL);   /* waits... */
+    add(&k2, YC_LANE_BULK, YC_PRIO_VISIBLE, 0, "same", NULL);   /* ...and is replaced by this one */
+    uv_run(&loop, UV_RUN_DEFAULT);
+    yc_sched_get_stats(&st1);
+    CHECK(!strcmp(order, "02") && k1.status == 99 && ndropped == 1 && st1.replaced == st0.replaced + 1);
+
+    /* serial keys: one at a time, in order, across lanes (a commit, then a push of the repository) */
+    reset();
+    job s1 = { 'c', 80 }, s2 = { 'p', 10 }, s3 = { 'o', 10 };
+    add(&s1, YC_LANE_GIT, YC_PRIO_BACKGROUND, YC_TASK_KEEP, NULL, "/repo");
+    add(&s2, YC_LANE_NET, YC_PRIO_VISIBLE, YC_TASK_KEEP, NULL, "/repo");
+    add(&s3, YC_LANE_GIT, YC_PRIO_VISIBLE, 0, NULL, "/other");   /* another repository: not held up */
+    uv_run(&loop, UV_RUN_DEFAULT);
+    CHECK(most_running == 2 && s2.ended > s1.ended && strchr(order, 'c') < strchr(order, 'p'));
+
+    /* cancelling a key: the running task's command stops, a queued one is dropped */
+    reset();
+    job c0 = { 'r', 0, 0, 0, true }, c1 = { 'q', 1 };
+    add(&c0, YC_LANE_BULK, YC_PRIO_VISIBLE, 0, "k", NULL);
+    add(&c1, YC_LANE_BULK, YC_PRIO_VISIBLE, 0, "k2", NULL);
+    uv_timer_t tm;
+    uv_timer_init(&loop, &tm);
+    uv_timer_start(&tm, cancel_k, 200, 0);
+    double t0 = yc_now();
+    uv_run(&loop, UV_RUN_DEFAULT);
+    CHECK(c0.status == YC_RUN_CANCELLED && c0.ended - t0 < 1.5 && ndone == 2);
+    uv_close((uv_handle_t *)&tm, NULL);
+    uv_run(&loop, UV_RUN_DEFAULT);
+
+    /* a full lane: background tasks that may be dropped make room; kept ones never go */
+    reset();
+    job hold = { 'h', 50 };
+    add(&hold, YC_LANE_BULK, YC_PRIO_VISIBLE, 0, NULL, NULL);
+    static job many[YC_SCHED_QUEUE_MAX + 20];
+    for (int i = 0; i < YC_SCHED_QUEUE_MAX + 20; i++) {
+        many[i] = (job){ 'm', 0 };
+        add(&many[i], YC_LANE_BULK, YC_PRIO_BACKGROUND, i % 2 ? YC_TASK_KEEP : 0, NULL, NULL);
+    }
+    yc_sched_stats st;
+    yc_sched_get_stats(&st);
+    CHECK(st.queued[YC_LANE_BULK] <= YC_SCHED_QUEUE_MAX && ndropped == 20);
+    uv_run(&loop, UV_RUN_DEFAULT);
+    bool kept = true;
+    for (int i = 1; i < YC_SCHED_QUEUE_MAX + 20; i += 2) kept = kept && many[i].status != 99;
+    CHECK(kept && ndone + ndropped == YC_SCHED_QUEUE_MAX + 21);
+
+    /* shutting down: queued tasks go but the kept ones; a running one's command stops */
+    reset();
+    job r0 = { 'r', 0, 0, 0, true }, d0 = { 'd', 1 }, s0 = { 's', 1 };
+    add(&r0, YC_LANE_BULK, YC_PRIO_VISIBLE, 0, NULL, NULL);
+    add(&d0, YC_LANE_BULK, YC_PRIO_VISIBLE, 0, NULL, NULL);
+    add(&s0, YC_LANE_BULK, YC_PRIO_VISIBLE, YC_TASK_KEEP, NULL, NULL);
+    uv_sleep(100);   /* r0 started */
+    yc_sched_shutdown();
+    t0 = yc_now();
+    uv_run(&loop, UV_RUN_DEFAULT);
+    CHECK(r0.status == YC_RUN_CANCELLED && d0.status == 99 && s0.status != 99 && yc_now() - t0 < 1.5);
+    job late = { 'l', 1 };
+    add(&late, YC_LANE_IO, YC_PRIO_VISIBLE, 0, NULL, NULL);   /* after shutdown: dropped at once */
+    CHECK(late.status == 99);
+    uv_loop_close(&loop);
+#endif
+}

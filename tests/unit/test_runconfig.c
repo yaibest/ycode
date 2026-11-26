@@ -1,0 +1,76 @@
+/* Run configurations (core/term/runconfig.c): recognized from a project's files, and read from
+ * .ycode/run.json; Winc's rules (https://github.com/DEEIX-AI/Winc, crates/winc-config/src/run). */
+#include "unit.h"
+#include "core/term/runconfig.h"
+#include "base/util.h"
+#include "proto/msg.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+static void put(const char *dir, const char *name, const char *text) {
+    char *p = yc_printf("%s/%s", dir, name);
+    FILE *f = fopen(p, "wb");
+    if (f) { fputs(text, f); fclose(f); }
+    free(p);
+}
+
+static void gone(const char *dir, const char *name) {
+    char *p = yc_printf("%s/%s", dir, name);
+    remove(p);
+    free(p);
+}
+
+void test_runconfig(void) {
+    char dir[] = "/tmp/ycode-run-XXXXXX";
+    if (!mkdtemp(dir)) { CHECK(false); return; }
+    put(dir, "package.json", "{ \"scripts\": { \"lint\": \"x\", \"weird name\": \"x\", \"dev\": \"x\", \"build\": \"x\", \"-bad\": \"x\" } }");
+    put(dir, "pnpm-lock.yaml", "");
+    put(dir, "Makefile", "VAR := 1\n.PHONY: all\nall: build\nbuild:\n\tcc x.c\ntest: build\n");
+    put(dir, "CMakeLists.txt", "project(x)\nenable_testing()\n");
+    bool detected = false;
+    char *problems = NULL;
+    char *lines = yc_run_configs(dir, &detected, &problems);
+    CHECK(detected && !problems);
+    /* common scripts first, unsafe names left out; a name two sources share gets its tool */
+    CHECK(strstr(lines, "dev\tpnpm run dev\t.\t\n") == lines);
+    CHECK(strstr(lines, "build (pnpm)\tpnpm run build\t") && strstr(lines, "build (make)\tmake build\t") && strstr(lines, "build (cmake)\tcmake --build build\t"));
+    CHECK(strstr(lines, "lint\tpnpm run lint\t") && !strstr(lines, "weird") && !strstr(lines, "-bad") && !strstr(lines, "VAR"));
+    CHECK(strstr(lines, "test (ctest)\tctest --test-dir build\t") && strstr(lines, "all\tmake all\t"));
+    free(lines);
+    free(problems);
+
+    /* the file wins: args quoted for the shell, cwd and env kept; bad entries reported */
+    char *ydir = yc_printf("%s/.ycode", dir);
+    mkdir(ydir, 0700);
+    put(dir, ".ycode/run.json",
+        "{\n  // comments allowed\n  \"configurations\": [\n"
+        "    { \"name\": \"serve\", \"command\": \"python3 -m http.server\", \"args\": [\"8000\", \"it's\"], \"cwd\": \"web\", \"env\": { \"A\": \"1\", \"B\": \"two\" } },\n"
+        "    { \"name\": \"serve\", \"command\": \"again\" },\n"
+        "    { \"command\": \"no name\" },\n  ],\n  \"other\": 1\n}\n");
+    lines = yc_run_configs(dir, &detected, &problems);
+    CHECK(!detected);
+    CHECK(!strcmp(lines, "serve\tpython3 -m http.server '8000' 'it'\\''s'\tweb\tA=1\x1f" "B=two\n"));
+    CHECK(problems && strstr(problems, YC_T("core-run-duplicate") "\x1f" "serve") && strstr(problems, YC_T("core-run-incomplete") "\x1f" "3") &&
+          strstr(problems, YC_T("core-run-unknown-key") "\x1f" "other"));
+
+    free(lines);
+    free(problems);
+    put(dir, ".ycode/run.json", "not json");
+    lines = yc_run_configs(dir, &detected, &problems);
+    CHECK(!lines[0] && problems && strstr(problems, YC_T("core-run-not-json")));
+    free(lines);
+    free(problems);
+    gone(dir, ".ycode/run.json");
+
+    char *t = yc_run_template(dir);   /* what was recognized, every field written out */
+    CHECK(strstr(t, "\"name\": \"dev\",\n      \"command\": \"pnpm run dev\",\n      \"args\": [],\n      \"cwd\": \".\",\n      \"env\": {}") != NULL);
+    free(t);
+    rmdir(ydir);
+    free(ydir);
+    const char *files[] = { "package.json", "pnpm-lock.yaml", "Makefile", "CMakeLists.txt" };
+    for (int i = 0; i < 4; i++) gone(dir, files[i]);
+    rmdir(dir);
+}

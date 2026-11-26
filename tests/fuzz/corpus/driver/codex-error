@@ -1,0 +1,11 @@
+{"id": 1, "result": {"userAgent": "codex"}}
+{"id": 2, "result": {"thread": {"id": "th1"}, "model": "gpt", "approvalPolicy": "on-request", "sandbox": {"type": "workspaceWrite"}}}
+{"id": 3, "result": {"turn": {"id": "turn1", "status": "inProgress"}}}
+{"method": "turn/started", "params": {"threadId": "th1", "turn": {"id": "turn1"}}}
+{"method": "item/started", "params": {"item": {"type": "commandExecution", "id": "c1", "command": "/bin/zsh -lc 'ls -la'", "status": "inProgress"}}}
+{"id": 9, "method": "item/commandExecution/requestApproval", "params": {"threadId": "th1", "itemId": "c1", "command": "ls", "reason": "list"}}
+{"method": "item/started", "params": {"item": {"type": "fileChange", "id": "f1", "changes": [{"path": "/tmp/a.c", "kind": "update", "diff": "@@ -1 +1 @@\n-a\n+b"}]}}}
+{"id": 10, "method": "item/fileChange/requestApproval", "params": {"itemId": "f1"}}
+--
+{"method": "error", "params": {"error": {"message": "overloaded"}}}
+{"method": "turn/completed", "params": {"turn": {"id": "turn1", "status": "failed", "error": {"message": "x"}}}}

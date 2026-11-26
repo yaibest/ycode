@@ -1,0 +1,288 @@
+/* The UI's copies of resources (res.h). A few dozen keys: a list, scanned. */
+#include "ui/res.h"
+#include "base/util.h"
+#include "ui/lang/tr.h"
+#include <stdlib.h>
+#include <string.h>
+
+static ui_res *list;
+static int nkeys;
+static unsigned long frame = 1;
+static uint64_t epoch;
+static ui_res_kind kinds[RK_KINDS];
+static ui_res_stats st;
+static void (*send_fn)(yc_msg *m);   /* ui_res_hooks: yc_core_send in the app */
+static ui_res overflow;   /* handed out when UI_RES_MAX keys are known: idle, never subscribed */
+
+void ui_res_hooks(void (*send)(yc_msg *m)) { send_fn = send; }
+
+void ui_res_kind_set(int kind, const ui_res_kind *k) { if (kind > 0 && kind < RK_KINDS) kinds[kind] = *k; }
+
+uint64_t ui_res_epoch(void) { return epoch; }
+
+static void drop_data(ui_res *r) {
+    if (r->data && kinds[r->key.kind].free_data) kinds[r->key.kind].free_data(r->data);
+    r->data = NULL;
+    free((char *)r->blob);
+    r->blob = NULL;
+    r->n = 0;
+    r->ver = 0;
+    r->taken = false;
+}
+
+static void res_free(ui_res *r) {
+    drop_data(r);
+    free((char *)r->error);
+    free((char *)r->key.path);
+    free(r);
+}
+
+void ui_res_test_reset(void) {
+    for (ui_res *r = list, *n; r; r = n) { n = r->next; res_free(r); }
+    list = NULL;
+    nkeys = 0;
+    frame = 1;
+    epoch = 0;
+    memset(&st, 0, sizeof st);
+    memset(kinds, 0, sizeof kinds);
+}
+
+static ui_res *find(yc_rkey key) {
+    for (ui_res *r = list; r; r = r->next) if (yc_rkey_eq(r->key, key)) return r;
+    return NULL;
+}
+
+const ui_res *ui_res_peek(yc_rkey key) { return find(key); }
+
+static void send_key(int kind, const ui_res *r, int i3, uint64_t ver) {
+    yc_msg *m = yc_msg_new(kind);
+    yc_msg_set_key(m, r->key);
+    m->i3 = i3;
+    m->ver = ver;
+    if (send_fn) send_fn(m); else yc_msg_free(m);
+}
+
+const ui_res *ui_res_use(yc_rkey key, int prio) {
+    ui_res *r = find(key);
+    if (!r) {
+        if (nkeys >= UI_RES_MAX) { memset(&overflow, 0, sizeof overflow); return &overflow; }
+        r = calloc(1, sizeof *r);
+        if (!r) abort();
+        r->key = key;
+        r->key.path = yc_strdup(key.path);
+        r->sent_prio = -1;
+        r->next = list;
+        list = r;
+        nkeys++;
+    }
+    if (r->used_frame != frame) { r->used_frame = frame; r->prio = prio; }
+    else if (prio < r->prio) r->prio = prio;
+    return r;
+}
+
+void ui_res_refresh(yc_rkey key) {
+    ui_res *r = find(key);
+    if (!r) return;   /* not known: its first subscription computes it */
+    if (!r->subscribed) { r->fresh_next = true; return; }   /* a streamed kind's held version would be taken as current */
+    send_key(CMD_SUB, r, r->sent_prio | RES_FRESH, r->ver);
+    if (r->state == RS_READY) r->refreshing = true;
+}
+
+static void let_go(ui_res *r, double now) {
+    r->subscribed = false;
+    r->let_go_at = now;
+    r->refreshing = false;
+    if (r->state == RS_LOADING) r->state = RS_IDLE;
+    send_key(CMD_UNSUB, r, 0, 0);
+    st.unsubs++;
+}
+
+static double last_now;   /* the time ui_res_frame_end was given last */
+
+void ui_res_let_go(yc_rkey key) {
+    ui_res *r = find(key);
+    if (!r || !r->subscribed) return;
+    let_go(r, last_now);
+    if (r->used_frame == frame) r->used_frame = frame - 1;   /* used earlier this frame: not subscribed again at its end */
+}
+
+char *ui_res_take(yc_rkey key, size_t *n) {
+    ui_res *r = find(key);
+    if (!r || !r->blob || r->state == RS_IDLE) return NULL;
+    char *b = (char *)r->blob;
+    if (n) *n = r->n;
+    r->blob = NULL;
+    r->n = 0;
+    r->taken = true;
+    st.takes++;
+    return b;
+}
+
+void ui_res_refetch(yc_rkey key) {
+    ui_res *r = find(key);
+    if (!r) return;
+    if (!r->subscribed) { r->refetch_next = true; return; }
+    send_key(CMD_SUB, r, r->sent_prio | RES_FRESH, 0);   /* holding nothing: the core sends what it has */
+}
+
+void ui_res_forget(yc_rkey key) {
+    for (ui_res **pp = &list; *pp; pp = &(*pp)->next) {
+        ui_res *r = *pp;
+        if (!yc_rkey_eq(r->key, key)) continue;
+        if (r->subscribed) { send_key(CMD_UNSUB, r, 0, 0); st.unsubs++; }
+        *pp = r->next;
+        nkeys--;
+        if (kinds[r->key.kind].dropped) kinds[r->key.kind].dropped(r);
+        res_free(r);
+        return;
+    }
+}
+
+void ui_res_frame_begin(void) { frame++; }
+
+/* the copies let go of: within UI_RES_CACHE_BYTES and UI_RES_CACHE_SECONDS, the oldest go first */
+static void trim(double now) {
+    for (;;) {
+        size_t bytes = 0;
+        ui_res **oldest = NULL;
+        for (ui_res **pp = &list; *pp; pp = &(*pp)->next) {
+            ui_res *r = *pp;
+            if (r->subscribed || r->used_frame == frame) continue;
+            bytes += r->n;
+            if (now - r->let_go_at > UI_RES_CACHE_SECONDS) { oldest = pp; bytes = UI_RES_CACHE_BYTES + 1; break; }
+            if (!oldest || r->let_go_at < (*oldest)->let_go_at) oldest = pp;
+        }
+        st.cached_bytes = bytes;
+        if (!oldest || bytes <= UI_RES_CACHE_BYTES) return;
+        ui_res *r = *oldest;
+        *oldest = r->next;
+        nkeys--;
+        if (kinds[r->key.kind].dropped) kinds[r->key.kind].dropped(r);
+        res_free(r);
+    }
+}
+
+double ui_res_frame_end(double now) {
+    last_now = now;
+    double soonest = -1;
+    int subscribed = 0;
+    for (ui_res *r = list; r; r = r->next) {
+        if (r->used_frame == frame) {
+            r->unused_since = 0;
+            if (!r->subscribed) {   /* new, or used again: the core is told which version is here */
+                r->subscribed = true;
+                r->sent_prio = r->prio;
+                send_key(CMD_SUB, r, r->prio | (r->fresh_next || r->refetch_next ? RES_FRESH : 0), r->refetch_next ? 0 : r->ver);
+                r->fresh_next = r->refetch_next = false;
+                st.subs++;
+                if (r->state == RS_READY) r->refreshing = true;
+                else if (r->state != RS_LOADING) { r->state = RS_LOADING; r->loading_since = now; }
+            } else if (r->prio != r->sent_prio) {
+                r->sent_prio = r->prio;
+                send_key(CMD_SUB, r, r->prio, r->ver);
+            }
+        } else if (r->subscribed) {
+            if (!r->unused_since) r->unused_since = now;   /* the first built frame without it */
+            if (now - r->unused_since >= UI_RES_GRACE) let_go(r, now);
+            else {
+                double left = UI_RES_GRACE - (now - r->unused_since);
+                if (soonest < 0 || left < soonest) soonest = left;
+            }
+        }
+        subscribed += r->subscribed;
+    }
+    st.subscribed = subscribed;
+    st.keys = nkeys;
+    trim(now);
+    return soonest;
+}
+
+void ui_res_apply(const yc_msg *m) {
+    if (m->kind == EV_HELLO) { epoch = m->ver; return; }
+    if (m->kind != EV_RES) return;
+    ui_res *r = find(yc_msg_key(m));
+    if (!r) return;   /* let go of and dropped already */
+    switch (m->i3) {
+    case RES_SNAP:
+        if (r->ver && (m->ver < r->ver || (m->ver == r->ver && !r->taken))) break;   /* an older one, late; a taken one comes again */
+        drop_data(r);
+        r->taken = false;
+        r->blob = malloc(m->nblob + 1);
+        if (!r->blob) abort();
+        if (m->nblob) memcpy((char *)r->blob, m->blob, m->nblob);
+        ((char *)r->blob)[m->nblob] = 0;
+        r->n = m->nblob;
+        r->ver = m->ver;
+        r->state = RS_READY;
+        r->refreshing = false;
+        free((char *)r->error);
+        r->error = NULL;
+        if (kinds[r->key.kind].decode) r->data = kinds[r->key.kind].decode(r);
+        if (kinds[r->key.kind].changed) kinds[r->key.kind].changed(r);
+        st.snaps++;
+        break;
+    case RES_DELTA: {   /* more of the version held (a search's next hits) */
+        if (!r->blob || r->taken || r->state != RS_READY || m->base != r->ver) {   /* not what it follows: asked again from nothing */
+            if (r->subscribed && m->ver > r->ver) { send_key(CMD_SUB, r, r->sent_prio | RES_FRESH, 0); st.resyncs++; }
+            break;
+        }
+        size_t from = r->n;
+        char *b = realloc((char *)r->blob, from + m->nblob + 1);
+        if (!b) abort();
+        if (m->nblob) memcpy(b + from, m->blob, m->nblob);
+        b[from + m->nblob] = 0;
+        r->blob = b;
+        r->n = from + m->nblob;
+        r->ver = m->ver;
+        const ui_res_kind *k = &kinds[r->key.kind];
+        if (k->append && r->data) k->append(r, r->data, from);
+        else if (k->decode) {
+            if (r->data && k->free_data) k->free_data(r->data);
+            r->data = k->decode(r);
+        }
+        if (k->changed) k->changed(r);
+        st.deltas++;
+        break;
+    }
+    case RES_SAME:   /* what is here is current */
+        st.sames++;
+        if (r->ver && m->ver == r->ver) { r->state = RS_READY; r->refreshing = false; break; }   /* taken: still that version */
+        /* not what is here (the copy went meanwhile): asked again from nothing, the core sends the data */
+        if (r->subscribed) send_key(CMD_SUB, r, r->sent_prio | RES_FRESH, 0);
+        break;
+    case RES_ERROR:
+        free((char *)r->error);
+        {   /* the core's reasons come as ids: in this language */
+            char *raw = yc_strndup(m->blob ? m->blob : "", m->nblob);
+            r->error = yc_strdup(yc_tr_core_rot(raw));
+            free(raw);
+        }
+
+        r->state = RS_ERROR;   /* what came before stays, shown with the reason */
+        r->refreshing = false;
+        break;
+    case RES_GONE:   /* its folder or thread went */
+        if (kinds[r->key.kind].dropped) kinds[r->key.kind].dropped(r);
+        drop_data(r);
+        r->state = RS_IDLE;
+        r->refreshing = false;
+        break;
+    default: break;
+    }
+}
+
+void ui_res_note_ver(yc_rkey key, uint64_t ver) {
+    ui_res *r = find(key);
+    if (r && ver > r->ver) r->ver = ver;
+}
+
+void ui_res_hello(void) {
+    yc_msg *m = yc_msg_new(CMD_HELLO);
+    m->i1 = YC_PROTO_VERSION;
+    if (send_fn) send_fn(m); else yc_msg_free(m);
+}
+
+void ui_res_get_stats(ui_res_stats *out) {
+    *out = st;
+    out->keys = nkeys;
+}

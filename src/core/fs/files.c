@@ -1,0 +1,518 @@
+/* Reading the thread's folder for the files panel and @ mentions, on the
+ * thread pool. Paths from the UI are relative to the thread's folder and may
+ * not leave it. Text files over FILE_PREVIEW_MAX come back as FILE_LARGE with
+ * no content: the editor reads them itself, on a thread of its own. */
+#include "core/core_internal.h"
+#include "core/fs/watch.h"
+#include "core/res.h"
+#include "text/linediff.h"
+#include "core/sched.h"
+#include "os/proc.h"
+#include "os/trash.h"
+#include "core/git/gitops.h"
+#include "os/env.h"
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <uv.h>
+
+#define FILE_PREVIEW_MAX (1u << 20)        /* larger text files: FILE_LARGE, read by the editor */
+#define INDEX_MAX (16u << 20)
+
+typedef struct {
+    int kind;
+    int64_t thread;
+    char *root, *rel;
+    yc_msg *reply;          /* sent from done() */
+    char *data;             /* CMD_SAVE_FILE: the text */
+    size_t ndata;
+    int req;                /* CMD_FILE_OP: the operation */
+} file_job;
+
+/* rejects absolute paths and any ".." component */
+static bool safe_rel(const char *rel) {
+    if (!rel) return false;
+    if (rel[0] == '/' || rel[0] == '\\') return false;
+    for (const char *p = rel; *p;) {
+        size_t n = strcspn(p, "/\\");
+        if (n == 2 && p[0] == '.' && p[1] == '.') return false;
+        p += n;
+        if (*p) p++;
+    }
+    return true;
+}
+
+static int cmp_entries(const void *a, const void *b) {
+    const uv_dirent_t *x = a, *y = b;
+    bool dx = x->type == UV_DIRENT_DIR, dy = y->type == UV_DIRENT_DIR;
+    if (dx != dy) return dx ? -1 : 1;
+    /* case does not matter, then bytes (Winc's tree order: a.txt before AGENTS.md) */
+    for (const unsigned char *p = (const unsigned char *)x->name, *q = (const unsigned char *)y->name;; p++, q++) {
+        int a = *p >= 'A' && *p <= 'Z' ? *p + 32 : *p, c = *q >= 'A' && *q <= 'Z' ? *q + 32 : *q;
+        if (a != c) return a - c;
+        if (!*p) break;
+    }
+    return strcmp(x->name, y->name);
+}
+
+
+static bool ends_with_ci(const char *s, const char *suffix) {
+    size_t n = strlen(s), m = strlen(suffix);
+    if (m > n) return false;
+    for (size_t i = 0; i < m; i++) {
+        char a = s[n - m + i], b = suffix[i];
+        if (a >= 'A' && a <= 'Z') a += 32;
+        if (a != b) return false;
+    }
+    return true;
+}
+
+static bool is_image(const char *path) {
+    const char *exts[] = { ".png", ".jpg", ".jpeg", ".gif", ".bmp", NULL };
+    for (int i = 0; exts[i]; i++) if (ends_with_ci(path, exts[i])) return true;
+    return false;
+}
+
+/* RK_FILEINDEX: git's list of the folder's files, a path a line (cut at INDEX_MAX, at a line's end);
+ * empty when it is not a repository */
+char *yc_res_fileindex(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
+    (void)key; (void)extra; (void)err;
+    char *out = NULL;
+    size_t len = 0;
+    char *ls[] = { "git", "ls-files", "--cached", "--others", "--exclude-standard", NULL };
+    if (yc_run_bytes(root, ls, &out, &len, INDEX_MAX) != 0 || !out) { free(out); out = NULL; len = 0; }
+    while (len && out[len - 1] != '\n') len--;   /* a path cut at the limit goes */
+    if (!out) out = yc_strdup("");
+    else out[len] = 0;
+    *n = len;
+    return out;
+}
+
+/* the whole text to a temporary file beside the file, then renamed over it,
+ * so the file is never half written; its permissions are kept */
+static void save_file(file_job *j) {
+    char *path = yc_printf("%s/%s", j->root, j->rel), *tmp = yc_printf("%s.ycode-save", path);
+    yc_msg *m = yc_msg_new(EV_FILE_SAVED);
+    m->thread = j->thread;
+    m->s1 = yc_strdup(j->rel);
+    struct stat st;
+    int mode = stat(path, &st) == 0 ? (int)(st.st_mode & 0777) : 0644;
+    FILE *f = fopen(tmp, "wb");
+    bool ok = f && fwrite(j->data, 1, j->ndata, f) == j->ndata;
+    if (f && fclose(f) != 0) ok = false;
+    if (ok) {
+        uv_fs_t req;
+        uv_fs_chmod(NULL, &req, tmp, mode, NULL);
+        uv_fs_req_cleanup(&req);
+        ok = uv_fs_rename(NULL, &req, tmp, path, NULL) == 0;
+        uv_fs_req_cleanup(&req);
+    }
+    if (!ok) { remove(tmp); m->s2 = yc_t("core-save-failed", j->rel, NULL); }
+    m->i1 = ok;
+    j->reply = m;
+    free(path);
+    free(tmp);
+}
+
+/* the folders above a new entry's path, made as needed ("a/b/c.txt": a, then a/b): the tree's
+ * name field takes a path, as Winc's does */
+static void make_parents(const char *root, const char *rel) {
+    for (const char *slash = strchr(rel, '/'); slash; slash = strchr(slash + 1, '/')) {
+        char *dir = yc_printf("%s/%.*s", root, (int)(slash - rel), rel);
+        uv_fs_t req;
+        uv_fs_mkdir(NULL, &req, dir, 0755, NULL);   /* there already: fine */
+        uv_fs_req_cleanup(&req);
+        free(dir);
+    }
+}
+
+/* a new empty file or folder, never over one that is there; or a rename, never over one either */
+static void file_op(file_job *j) {
+    char *path = yc_printf("%s/%s", j->root, j->rel);
+    yc_msg *m = yc_msg_new(EV_FILE_OP);
+    m->thread = j->thread;
+    m->i1 = j->req;
+    uv_fs_t req;
+    int r;
+    if (j->req == FILE_OP_NEW_FILE || j->req == FILE_OP_NEW_DIR) make_parents(j->root, j->rel);
+    if (j->req == FILE_OP_NEW_FILE) {
+        r = uv_fs_open(NULL, &req, path, UV_FS_O_CREAT | UV_FS_O_EXCL | UV_FS_O_WRONLY, 0644, NULL);
+        uv_fs_req_cleanup(&req);
+        if (r >= 0) { uv_fs_close(NULL, &req, r, NULL); uv_fs_req_cleanup(&req); }
+        m->s1 = yc_strdup(j->rel);
+    } else if (j->req == FILE_OP_NEW_DIR) {
+        r = uv_fs_mkdir(NULL, &req, path, 0755, NULL);
+        uv_fs_req_cleanup(&req);
+        m->s1 = yc_strdup(j->rel);
+    } else if (j->req == FILE_OP_TRASH) {
+        char why[512] = "";
+        const char *test_trash = getenv("YCODE_TRASH_DIR");   /* tests: never the user's own trash */
+        if (test_trash && *test_trash) {
+            const char *slash = strrchr(path, '/');
+            char *to = yc_printf("%s/%s", test_trash, slash ? slash + 1 : path);
+            r = uv_fs_rename(NULL, &req, path, to, NULL);
+            uv_fs_req_cleanup(&req);
+            if (r < 0) snprintf(why, sizeof why, YC_T("core-op-failed") "\x1f%s", uv_strerror(r));
+            free(to);
+        } else r = yc_trash(path, why, sizeof why);
+        m->s1 = yc_strdup(j->rel);
+        if (r < 0) { m->s2 = yc_strdup(why); m->i2 = 0; j->reply = m; free(path); return; }
+    } else if (j->req == FILE_OP_REVEAL) {
+        yc_reveal(path);
+        free(path);
+        yc_msg_free(m);
+        return;
+    } else {
+        char *to = yc_printf("%s/%s", j->root, j->data);
+        r = uv_fs_stat(NULL, &req, to, NULL) == 0 ? UV_EEXIST : 0;
+        uv_fs_req_cleanup(&req);
+        if (!r) { r = uv_fs_rename(NULL, &req, path, to, NULL); uv_fs_req_cleanup(&req); }
+        free(to);
+        m->s1 = yc_strdup(j->data);
+    }
+    m->i2 = r >= 0;
+    if (r < 0) m->s2 = r == UV_EEXIST ? yc_t("core-already-there", m->s1, NULL) : yc_t("core-op-failed", uv_strerror(r), NULL);
+    j->reply = m;
+    free(path);
+}
+
+/* git status for the file tree: a letter per changed path */
+typedef struct { const char *path, *oid; } tree_entry;
+
+static int cmp_entry(const void *a, const void *b) { return strcmp(((const tree_entry *)a)->path, ((const tree_entry *)b)->path); }
+
+static const tree_entry *find_entry(const tree_entry *t, size_t n, const char *path) {
+    tree_entry key = { path, NULL };
+    return bsearch(&key, t, n, sizeof *t, cmp_entry);
+}
+
+static void add_path(yc_buf *b, const char *path, size_t n) {
+    yc_buf_append(b, path, n);
+    yc_buf_append(b, "\n", 1);
+}
+
+#define HASH_BATCH 256   /* untracked files compared with the snapshot per git hash-object */
+
+/* The paths the agent changed since checkpoint ref, one per line into b. Tracked
+ * files: git diff against the snapshot (it reports the snapshot's untracked files
+ * as deleted, since the index does not know them, so those are left to the next
+ * step). Untracked files: new if the snapshot (which holds untracked files too)
+ * lacks them, changed if their content's hash differs from its blob. */
+static void agent_changes(const char *root, const char *ref, const yc_git_entry *st, int nst, yc_buf *b) {
+    char *tree = NULL, *out = NULL;
+    size_t nt = 0, n = 0;
+    char *ls[] = { "git", "ls-tree", "-r", "-z", "--full-tree", (char *)ref, NULL };
+    if (yc_run_bytes(root, ls, &tree, &nt, INDEX_MAX) != 0 || !tree) { free(tree); return; }   /* no snapshot: say nothing */
+    /* <mode> SP <type> SP <oid> TAB <path> NUL */
+    size_t count = 0;
+    for (size_t i = 0; i < nt; i++) count += tree[i] == 0;
+    tree_entry *te = malloc(sizeof *te * (count + 1));
+    size_t k = 0;
+    for (size_t at = 0; at < nt;) {
+        size_t len = strnlen(tree + at, nt - at);
+        if (at + len >= nt) break;
+        char *rec = tree + at, *tab = memchr(rec, '\t', len), *sp = memchr(rec, ' ', len);
+        sp = sp ? memchr(sp + 1, ' ', (size_t)(tab ? tab - sp - 1 : 0)) : NULL;
+        if (tab && sp) { *tab = 0; te[k++] = (tree_entry){ tab + 1, sp + 1 }; }
+        at += len + 1;
+    }
+    qsort(te, k, sizeof *te, cmp_entry);
+    /* tracked: the diff, but for paths that are untracked now */
+    char *diff[] = { "git", "diff", "--name-only", "-z", (char *)ref, "--", NULL };
+    if (yc_run_bytes(root, diff, &out, &n, INDEX_MAX) == 0 && out)
+        for (size_t at = 0; at < n;) {
+            size_t len = strnlen(out + at, n - at);
+            if (at + len >= n) break;
+            bool untracked = false;
+            for (int i = 0; i < nst && !untracked; i++) untracked = st[i].change == 'U' && !strcmp(st[i].path, out + at);
+            if (len && !untracked) add_path(b, out + at, len);
+            at += len + 1;
+        }
+    free(out);
+    /* untracked: new, or a content the snapshot did not have */
+    const char *check[HASH_BATCH];
+    const char *oids[HASH_BATCH];
+    int nc = 0;
+    for (int i = 0; i <= nst; i++) {
+        if (i < nst && st[i].change == 'U') {
+            const tree_entry *e = find_entry(te, k, st[i].path);
+            if (!e) { add_path(b, st[i].path, strlen(st[i].path)); continue; }
+            check[nc] = st[i].path;
+            oids[nc++] = e->oid;
+        }
+        if (nc && (nc == HASH_BATCH || i == nst)) {
+            char *argv[HASH_BATCH + 4];
+            int a = 0;
+            argv[a++] = "git";
+            argv[a++] = "hash-object";
+            argv[a++] = "--";
+            for (int c = 0; c < nc; c++) argv[a++] = (char *)check[c];
+            argv[a] = NULL;
+            char *hashes = NULL;
+            if (yc_run(root, argv, NULL, &hashes, (size_t)nc * 80 + 64) == 0 && hashes) {
+                const char *h = hashes;
+                for (int c = 0; c < nc && *h; c++) {
+                    size_t hl = strcspn(h, "\n");
+                    if (strncmp(h, oids[c], hl) || oids[c][hl] != 0) add_path(b, check[c], strlen(check[c]));
+                    h += hl;
+                    if (*h) h++;
+                }
+            }
+            free(hashes);
+            nc = 0;
+        }
+    }
+    free(te);
+    free(tree);
+}
+
+/* git status as entries (yc_git_parse_status), *k of them; NULL when git could not run (not a repository) */
+#define STATUS_MAX 20000
+static yc_git_entry *status_entries(const char *root, char **out, int *k) {
+    size_t n = 0;
+    *out = NULL;
+    *k = 0;
+    char *argv[] = { "git", "status", "--porcelain=v1", "-z", "--untracked-files=all", NULL };
+    if (yc_run_bytes(root, argv, out, &n, INDEX_MAX) != 0 || !*out) { free(*out); *out = NULL; return NULL; }
+    yc_git_entry *e = malloc(sizeof *e * STATUS_MAX);
+    if (!e) abort();
+    *k = yc_git_parse_status(*out, n, e, STATUS_MAX);
+    return e;
+}
+
+/* RK_GITSTATUS: letter \t path, a line each (D U A R M !: gitops.h); empty when nothing changed or no repository */
+char *yc_res_gitstatus(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
+    (void)key; (void)extra; (void)err;
+    char *out;
+    int k;
+    yc_git_entry *e = status_entries(root, &out, &k);
+    yc_buf b = { 0 };
+    for (int i = 0; i < k; i++) {
+        char head[3] = { e[i].change, '\t', 0 };
+        yc_buf_puts(&b, head);
+        yc_buf_puts(&b, e[i].path);
+        yc_buf_append(&b, "\n", 1);
+    }
+    free(e);
+    free(out);
+    *n = b.len;
+    return b.len ? yc_buf_take(&b) : yc_strdup("");
+}
+
+/* RK_AGENTCHG: the paths the agent changed this turn, a line each (extra: the turn's first checkpoint, NULL
+ * while no turn runs: nothing) */
+char *yc_res_agentchg(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
+    (void)key; (void)err;
+    yc_buf b = { 0 };
+    if (extra) {
+        char *out;
+        int k;
+        yc_git_entry *e = status_entries(root, &out, &k);
+        if (e) agent_changes(root, extra, e, k, &b);
+        free(e);
+        free(out);
+    }
+    *n = b.len;
+    return b.len ? yc_buf_take(&b) : yc_strdup("");
+}
+
+static void work(void *u) {
+    file_job *j = u;
+    if (j->kind == CMD_FILE_OP) file_op(j);
+    else if (j->kind == CMD_SAVE_FILE) save_file(j);
+
+}
+
+/* ran false: a newer request for the same thing replaced it before it started (that one answers) */
+static void done(void *u, bool ran) {
+    file_job *j = u;
+    if (!ran) { free(j->root); free(j->rel); free(j->data); free(j); return; }
+    if (j->reply) yc_emit(j->reply);
+    free(j->root);
+    free(j->rel);
+    free(j->data);
+    free(j);
+}
+
+/* Its lane and place (core/sched.h): reads have a key, so a newer read of the same thing replaces
+ * one still waiting (git status asked every 3 s cannot pile up); a save and a file operation are
+ * kept, and run in order with the others on that file or in that folder. */
+static void queue(file_job *j) {
+    yc_task_opts o = { .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE };
+    char *name = NULL;
+    switch (j->kind) {
+    case CMD_SAVE_FILE: name = yc_printf("%s/%s", j->root, j->rel); o.serial = name; o.flags = YC_TASK_KEEP; break;
+    default: name = yc_printf("fs:%s", j->root); o.serial = name; o.flags = YC_TASK_KEEP; break;   /* CMD_FILE_OP */
+    }
+    yc_sched(&o, work, done, j);
+    free(name);
+}
+
+
+/* quitting: the folders' watches (watch.c) close */
+void yc_files_shutdown(void) { yc_watch_shutdown(); }
+
+void yc_files_save(int64_t root, const char *rel, const char *data, size_t n) {
+    const char *folder = yc_root_path(root);
+    if (!folder || !safe_rel(rel ? rel : "") || !rel || !*rel) return;
+    file_job *j = calloc(1, sizeof *j);
+    j->kind = CMD_SAVE_FILE;
+    j->thread = root;   /* EV_FILE_SAVED goes back to the root */
+    j->root = yc_strdup(folder);
+    j->rel = yc_strdup(rel);
+    j->data = malloc(n ? n : 1);
+    if (n) memcpy(j->data, data, n);
+    j->ndata = n;
+    queue(j);
+}
+
+void yc_files_op(int64_t root, int op, const char *rel, const char *to) {
+    const char *folder = yc_root_path(root);
+    if (!folder || !rel || !*rel || !safe_rel(rel) || (op == FILE_OP_RENAME && (!to || !*to || !safe_rel(to)))) return;
+    file_job *j = calloc(1, sizeof *j);
+    j->kind = CMD_FILE_OP;
+    j->req = op;
+    j->thread = root;   /* EV_FILE_OP goes back to the root */
+    j->root = yc_strdup(folder);
+    j->rel = yc_strdup(rel);
+    if (to) { j->data = yc_strdup(to); j->ndata = strlen(to); }
+    queue(j);
+}
+
+
+/* ---- resources (core/res.h): a folder's entries, a file's state on disk, its changed lines ---- */
+
+/* RK_DIR: folders first, then files, as the tree shows them (cmp_entries); at most 4096 */
+char *yc_res_dir(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
+    (void)extra;
+    const char *rel = key.path ? key.path : "";
+    if (*rel && !safe_rel(rel)) { *err = yc_strdup(YC_T("core-outside")); return NULL; }
+    char *dir = *rel ? yc_printf("%s/%s", root, rel) : yc_strdup(root);
+    uv_fs_t req;
+    yc_buf b = { 0 };
+    int rc = uv_fs_scandir(NULL, &req, dir, 0, NULL);
+    if (rc >= 0) {
+        uv_dirent_t *ents = malloc(sizeof *ents * 4096), e;
+        if (!ents) abort();
+        int k = 0;
+        while (k < 4096 && uv_fs_scandir_next(&req, &e) != UV_EOF) {
+            if (!strcmp(e.name, ".git")) continue;
+            ents[k] = e;
+            ents[k].name = yc_strdup(e.name);
+            k++;
+        }
+        qsort(ents, (size_t)k, sizeof ents[0], cmp_entries);
+        for (int i = 0; i < k; i++) {
+            yc_buf_puts(&b, ents[i].type == UV_DIRENT_DIR ? "d\t" : "f\t");
+            yc_buf_puts(&b, ents[i].name);
+            yc_buf_append(&b, "\n", 1);
+            free((char *)ents[i].name);
+        }
+        free(ents);
+    }
+    uv_fs_req_cleanup(&req);
+    free(dir);
+    if (rc < 0) { yc_buf_free(&b); *err = yc_t("core-list-failed", uv_strerror(rc), NULL);
+ return NULL; }
+    *n = b.len;
+    return b.len ? yc_buf_take(&b) : yc_strdup("");
+}
+
+/* RK_FILE: the file on disk, "kind \t size \t mtime (ns) \t inode" and a newline, then for FILE_TEXT its
+ * text (up to FILE_PREVIEW_MAX), for FILE_IMAGE its whole path (the UI decodes it: R1's exception), for
+ * FILE_BINARY (a NUL in its first 8000 bytes) and FILE_LARGE nothing. The state is in it, so a new
+ * version is a change on disk (a rename over it changes the inode) */
+char *yc_res_file(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
+    (void)extra;
+    const char *rel = key.path ? key.path : "";
+    if (!*rel || !safe_rel(rel)) { *err = yc_strdup(YC_T("core-outside")); return NULL; }
+    char *path = yc_printf("%s/%s", root, rel);
+    uv_fs_t req;
+    if (uv_fs_stat(NULL, &req, path, NULL) != 0 || !(req.statbuf.st_mode & S_IFREG)) {
+        uv_fs_req_cleanup(&req);
+        free(path);
+        *err = yc_strdup(YC_T("core-unreadable"));
+        return NULL;
+    }
+    uv_stat_t st = req.statbuf;
+    uv_fs_req_cleanup(&req);
+    int kind = FILE_TEXT;
+    char *body = NULL;
+    size_t bn = 0;
+    if (is_image(rel)) { kind = FILE_IMAGE; body = yc_strdup(path); bn = strlen(body); }
+    else {
+        FILE *f = fopen(path, "rb");
+        if (!f) { free(path); *err = yc_strdup(YC_T("core-unreadable")); return NULL; }
+        bool large = st.st_size > FILE_PREVIEW_MAX;
+        size_t cap = large ? 8000 : (size_t)st.st_size;
+        body = malloc(cap + 1);
+        if (!body) abort();
+        bn = fread(body, 1, cap, f);
+        fclose(f);
+        body[bn] = 0;
+        if (memchr(body, 0, bn < 8000 ? bn : 8000)) kind = FILE_BINARY;
+        else if (large) kind = FILE_LARGE;   /* the editor reads it on a thread of its own */
+        if (kind != FILE_TEXT) { free(body); body = NULL; bn = 0; }
+    }
+    free(path);
+    char head[128];
+    int hn = snprintf(head, sizeof head, "%d\t%llu\t%lld%09ld\t%llu\n", kind, (unsigned long long)st.st_size, (long long)st.st_mtim.tv_sec,
+                      (long)st.st_mtim.tv_nsec, (unsigned long long)st.st_ino);
+    char *out = malloc((size_t)hn + bn + 1);
+    if (!out) abort();
+    memcpy(out, head, (size_t)hn);
+    if (bn) memcpy(out + hn, body, bn);
+    out[hn + bn] = 0;
+    free(body);
+    *n = (size_t)hn + bn;
+    return out;
+}
+
+/* RK_BACKUP: the unsaved edits backed up for the folder's file (backup.c), "" none; extra: the folder's
+ * threads, whose backups before 2026-11-26 were theirs */
+char *yc_res_backup(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
+    (void)err;
+    char *text = key.path && safe_rel(key.path) ? yc_backup_read(root, key.path, extra, FILE_PREVIEW_MAX * 4) : NULL;
+    if (!text) text = yc_strdup("");
+    *n = strlen(text);
+    return text;
+}
+
+#define MARKS_MAX 512   /* changed blocks marked; a file changed in more places shows the first ones */
+
+/* RK_MARKS: the file against HEAD's version (git show), changed blocks as ranges of new lines */
+char *yc_res_marks(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
+    (void)extra;
+    const char *rel = key.path ? key.path : "";
+    if (!*rel || !safe_rel(rel)) { *err = yc_strdup(YC_T("core-outside")); return NULL; }
+    char *path = yc_printf("%s/%s", root, rel);
+    size_t cur_len = 0;
+    char *cur = yc_read_file(path, FILE_PREVIEW_MAX, &cur_len);
+    free(path);
+    char *head = NULL;
+    size_t head_len = 0;
+    if (cur && !memchr(cur, 0, cur_len < 8000 ? cur_len : 8000)) {
+        char *spec = yc_printf("HEAD:%s", rel);
+        char *show[] = { "git", "show", spec, NULL };
+        if (yc_run_bytes(root, show, &head, &head_len, FILE_PREVIEW_MAX) != 0) { free(head); head = NULL; }
+        free(spec);
+    }
+    yc_buf b = { 0 };
+    if (cur && head) {
+        yc_hunk *h = malloc(sizeof *h * MARKS_MAX);
+        if (!h) abort();
+        int k = yc_line_diff(head, head_len, cur, cur_len, true, h, MARKS_MAX);
+        if (k > MARKS_MAX) k = MARKS_MAX;
+        for (int i = 0; i < k; i++) {
+            if (!h[i].new_count) continue;   /* a deletion has no new lines to mark */
+            char line[64];
+            snprintf(line, sizeof line, "%d\t%d\t%d\n", h[i].new_start, h[i].new_start + h[i].new_count - 1, h[i].old_count ? 0 : 3);
+            yc_buf_puts(&b, line);
+        }
+        free(h);
+    }
+    free(cur);
+    free(head);
+    *n = b.len;
+    return b.len ? yc_buf_take(&b) : yc_strdup("");
+}

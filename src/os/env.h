@@ -1,0 +1,25 @@
+/* The environment that agent processes get.
+ *
+ * An app started from the Dock or a desktop launcher does not inherit the
+ * user's shell PATH, so the login shell's environment is captured once at
+ * startup ($SHELL -i -l -c, between markers), the way VS Code and Zed do. */
+#ifndef YC_ENV_H
+#define YC_ENV_H
+
+#include <stdbool.h>
+
+void yc_env_prepare(void);                   /* before yc_env_init runs on a thread of its own */
+void yc_env_init(void);                      /* blocking (the login shell): on a thread of its own, once */
+/* The environment is there: nothing may read it before (it is being written). Any thread. */
+bool yc_env_ready(void);
+char **yc_env_list(void);                    /* NAME=value, NULL terminated, owned by env.c */
+const char *yc_env_get(const char *name);
+/* Resolves a bare command name against the captured PATH; NULL when not found.
+ * A path with a separator is returned as is when it exists. Caller frees. */
+char *yc_env_which(const char *cmd);
+/* The captured environment with `extra` (NAME=value, NULL terminated) added or
+ * replacing; free with yc_env_free_list. */
+char **yc_env_with(char **extra);
+void yc_env_free_list(char **env);
+
+#endif

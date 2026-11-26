@@ -1,0 +1,9 @@
+[package]
+name = "syndump"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+winc-syntax = { path = "../../sources/Winc/crates/winc-syntax" }
+
+[workspace]

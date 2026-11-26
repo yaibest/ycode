@@ -1,0 +1,81 @@
+## 设置窗口。译名参照 Winc（crates/winc-i18n，Apache-2.0）。
+
+settings-title = 设置
+settings-open = 设置…
+settings-search-placeholder = 搜索设置
+settings-search-results = 搜索结果
+settings-search-empty = 没有匹配的设置
+settings-reset = 恢复默认
+settings-close = 关闭
+
+## 页
+
+settings-page-general = 通用
+settings-page-appearance = 外观
+settings-page-editor = 编辑器
+settings-page-files = 文件
+settings-page-agents = Agent
+settings-page-terminal = 终端
+settings-page-git = Git
+settings-page-keys = 快捷键
+settings-page-about = 关于
+
+## 组
+
+settings-group-language = 语言
+settings-group-theme = 主题
+settings-group-interface = 界面
+settings-group-layout = 布局
+settings-group-font = 字体
+settings-group-display = 显示
+settings-group-opening = 打开
+settings-group-agents = 在 PATH 中找到的 Agent
+settings-group-diff = 差异
+settings-group-keys = 键盘快捷键
+settings-group-built-with = 使用的开源组件
+
+## 设置项
+
+settings-language = 界面语言
+settings-language-auto = 跟随系统
+settings-theme = 模式
+settings-theme-light = 浅色
+settings-theme-dark = 深色
+settings-theme-system = 跟随系统
+settings-layout = 窗口布局
+settings-layout-desc = IDE：侧栏里是文件、搜索和 Git，会话在标签里。会话页：左边是会话，中间是对话，文件和改动在旁边按需打开的面板里
+settings-layout-ide = IDE
+settings-layout-thread = 会话页
+settings-animations = 动画
+settings-animations-desc = 面板、列表和卡片打开、关闭时滑动和淡入淡出
+settings-editor-size = 字号
+settings-sticky-scroll = 粘滞滚动
+settings-sticky-scroll-desc = 滚动时在顶部钉住所在代码块的首行
+settings-smooth-caret = 平滑光标移动
+settings-smooth-caret-off = 关闭
+settings-smooth-caret-snappy = 灵敏
+settings-smooth-caret-gliding = 滑行
+settings-selection-spaces = 选区中的空白
+settings-selection-spaces-desc = 选中的文字中的空格画成圆点
+settings-preview-tabs = 预览标签
+settings-preview-tabs-desc = 单击文件时在预览标签中打开，打开下一个文件时替换它；双击则保留
+settings-terminal-size = 字号
+settings-term-place = 会话页里的终端
+settings-term-place-desc = 放在对话旁边面板的一个标签里，或者做成从底部弹出的抽屉
+settings-term-place-panel = 面板标签
+settings-term-place-bottom = 底部
+settings-diff-inline = 单栏显示
+settings-diff-inline-desc = 文件的改动显示为一栏，而不是左右对照
+
+## Agent
+
+settings-agent-available = 可用
+settings-agent-missing = 未找到
+settings-agents-scan = 重新查找
+settings-agents-none = 目录中没有 Agent
+
+## 关于
+
+settings-version = 版本 { $version }
+settings-version-copied = 已复制版本号
+settings-about-tagline = 编程 Agent 的桌面控制台

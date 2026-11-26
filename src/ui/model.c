@@ -1,0 +1,1187 @@
+#include "ui/model.h"
+#include "proto/link.h"
+#include "ui/term/term.h"
+#include "proto/items.h"
+#include "ui/res.h"
+#include "text/searchmatch.h"
+#include "ui/ui_internal.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <yyjson.h>
+
+ui_model M = { .diff_selected = -1, .sidebar_shown = true, .active_tab = -1, .threads_open = true };
+
+/* ---- drafts ---- */
+
+static ui_thread *drafts[UI_DRAFTS];
+static int ndrafts;
+
+ui_thread *model_draft(int64_t project, bool make) {
+    for (int i = 0; i < ndrafts; i++) if (drafts[i]->project == project) return drafts[i];
+    ui_project *p = make ? model_project(project) : NULL;
+    if (!p || ndrafts == UI_DRAFTS) return NULL;
+    ui_thread *d = calloc(1, sizeof *d);
+    if (!d) abort();
+    d->is_draft = true;
+    d->project = project;
+    d->root = p->root;   /* the project's folder until it is sent (a worktree is made then) */
+    d->at_bottom = true;
+    drafts[ndrafts++] = d;
+    return d;
+}
+
+static void free_thread(ui_thread *t);
+
+void model_draft_drop(int64_t project) {
+    for (int i = 0; i < ndrafts; i++)
+        if (drafts[i]->project == project) {
+            free_thread(drafts[i]);
+            drafts[i] = drafts[--ndrafts];
+            return;
+        }
+}
+
+bool model_draft_written(int64_t project) {
+    ui_thread *d = model_draft(project, false);
+    return d && (d->draft[0] || d->nattach);
+}
+
+ui_thread *model_thread(int64_t id) {
+    for (int i = 0; i < M.nthreads && id > 0; i++) if (M.threads[i]->id == id) return M.threads[i];
+    return NULL;
+}
+
+/* the project the sidebar is about: the selected thread's, else the one picked last, else the first */
+ui_project *model_current_project(void) {
+    ui_thread *t = M.selected > 0 ? model_thread(M.selected) : NULL;
+    if (t) return model_project(t->project);
+    ui_project *p = M.current_project ? model_project(M.current_project) : NULL;
+    return p ? p : M.nprojects ? &M.projects[0] : NULL;
+}
+
+
+ui_project *model_project(int64_t id) {
+    for (int i = 0; i < M.nprojects; i++) if (M.projects[i].id == id) return &M.projects[i];
+    return NULL;
+}
+
+const ui_agent *model_agent(const char *id) {
+    for (int i = 0; i < M.nagents; i++) if (id && !strcmp(M.agents[i].id, id)) return &M.agents[i];
+    return NULL;
+}
+
+static ui_item *thread_item(ui_thread *t, int seq, bool create) {
+    /* items arrive in seq order, so the match is almost always near the end */
+    for (int i = t->nitems - 1; i >= 0; i--) {
+        if (t->items[i].seq == seq) return &t->items[i];
+        if (t->items[i].seq < seq) break;
+    }
+    if (!create) return NULL;
+    if (t->nitems == t->cap) {
+        t->cap = t->cap ? t->cap * 2 : 32;
+        t->items = realloc(t->items, sizeof(ui_item) * (size_t)t->cap);
+    }
+    /* insert keeping seq order */
+    int at = t->nitems;
+    while (at > 0 && t->items[at - 1].seq > seq) at--;
+    memmove(&t->items[at + 1], &t->items[at], sizeof(ui_item) * (size_t)(t->nitems - at));
+    t->nitems++;
+    ui_item *it = &t->items[at];
+    memset(it, 0, sizeof *it);
+    it->seq = seq;
+    return it;
+}
+
+static void free_configs(ui_thread *t) {
+    for (int i = 0; i < t->nconfigs; i++) {
+        ui_config *c = &t->configs[i];
+        free(c->id); free(c->name); free(c->category); free(c->current);
+        for (int k = 0; k < c->nchoices; k++) { free(c->choices[k].value); free(c->choices[k].name); free(c->choices[k].description); }
+        free(c->choices); free(c->names);
+    }
+    free(t->configs);
+    t->configs = NULL;
+    t->nconfigs = 0;
+}
+
+static const char *js(yyjson_val *o, const char *k) {
+    yyjson_val *v = yyjson_obj_get(o, k);
+    return yyjson_is_str(v) ? yyjson_get_str(v) : NULL;
+}
+
+static void parse_configs(ui_thread *t, const char *json) {
+    free_configs(t);
+    yyjson_doc *d = json ? yyjson_read(json, strlen(json), 0) : NULL;
+    yyjson_val *arr = yyjson_doc_get_root(d);
+    if (!yyjson_is_arr(arr)) { yyjson_doc_free(d); return; }
+    t->configs = calloc(yyjson_arr_size(arr) + 1, sizeof(ui_config));
+    size_t i, n;
+    yyjson_val *o;
+    yyjson_arr_foreach(arr, i, n, o) {
+        const char *type = js(o, "type");
+        if (type && strcmp(type, "select")) continue;
+        ui_config *c = &t->configs[t->nconfigs++];
+        c->id = yc_strdup(js(o, "id"));
+        c->name = yc_strdup(js(o, "name") ? js(o, "name") : js(o, "id"));
+        c->category = yc_strdup(js(o, "category"));
+        yyjson_val *cur = yyjson_obj_get(o, "currentValue");
+        c->current = yc_strdup(yyjson_is_str(cur) ? yyjson_get_str(cur) : NULL);
+        yyjson_val *opts = yyjson_obj_get(o, "options");
+        /* options may be flat, or grouped as [{group, name, options: [...]}] */
+        size_t cap = 0, j, m;
+        yyjson_val *x;
+        yyjson_arr_foreach(opts, j, m, x) {
+            yyjson_val *sub = yyjson_obj_get(x, "options");
+            cap += yyjson_is_arr(sub) ? yyjson_arr_size(sub) : 1;
+        }
+        c->choices = calloc(cap + 1, sizeof(ui_choice));
+        c->names = calloc(cap + 1, sizeof(char *));
+        c->selected = -1;
+        yyjson_arr_foreach(opts, j, m, x) {
+            yyjson_val *sub = yyjson_obj_get(x, "options");
+            size_t q, qn;
+            yyjson_val *y;
+            if (yyjson_is_arr(sub)) {
+                yyjson_arr_foreach(sub, q, qn, y) {
+                    ui_choice *ch = &c->choices[c->nchoices];
+                    ch->value = yc_strdup(js(y, "value"));
+                    ch->name = yc_strdup(js(y, "name") ? js(y, "name") : js(y, "value"));
+                    if (!ch->value) { free(ch->name); ch->name = NULL; continue; }
+                    ch->description = yc_strdup(js(y, "description"));
+                    c->names[c->nchoices] = ch->name;
+                    if (c->current && !strcmp(c->current, ch->value)) c->selected = c->nchoices;
+                    c->nchoices++;
+                }
+            } else {
+                ui_choice *ch = &c->choices[c->nchoices];
+                ch->value = yc_strdup(js(x, "value"));
+                ch->name = yc_strdup(js(x, "name") ? js(x, "name") : js(x, "value"));
+                if (!ch->value) { free(ch->name); ch->name = NULL; continue; }
+                ch->description = yc_strdup(js(x, "description"));
+                c->names[c->nchoices] = ch->name;
+                if (c->current && !strcmp(c->current, ch->value)) c->selected = c->nchoices;
+                c->nchoices++;
+            }
+        }
+    }
+    yyjson_doc_free(d);
+}
+
+static void parse_agents(const char *json) {
+    for (int i = 0; i < M.nagents; i++) { free(M.agents[i].id); free(M.agents[i].name); free(M.agents[i].detail); }
+    free(M.agents);
+    M.agents = NULL;
+    M.nagents = 0;
+    yyjson_doc *d = json ? yyjson_read(json, strlen(json), 0) : NULL;
+    yyjson_val *arr = yyjson_doc_get_root(d);
+    if (yyjson_is_arr(arr)) {
+        M.agents = calloc(yyjson_arr_size(arr) + 1, sizeof(ui_agent));
+        size_t i, n;
+        yyjson_val *o;
+        yyjson_arr_foreach(arr, i, n, o) {
+            ui_agent *a = &M.agents[M.nagents++];
+            a->id = yc_strdup(js(o, "id"));
+            a->name = yc_strdup(js(o, "name"));
+            a->detail = yc_strdup(js(o, "detail"));
+            a->available = yyjson_get_bool(yyjson_obj_get(o, "available"));
+        }
+    }
+    yyjson_doc_free(d);
+}
+
+/* an item's content goes; its entry and height stay */
+static void unload_item(ui_item *it) {
+    yc_buf_free(&it->text);
+    free(it->title); free(it->input); free(it->output);
+    it->title = it->input = it->output = NULL;
+    it->loaded = false;
+}
+
+static void free_items(ui_thread *t) {
+    for (int i = 0; i < t->nitems; i++) unload_item(&t->items[i]);
+    free(t->items);
+    t->items = NULL;
+    t->nitems = t->cap = 0;
+    t->held_lo = 0;
+    t->held_hi = -1;
+}
+
+static void held(ui_thread *t, int i) {   /* item i has its content: within the range model_items_window looks at */
+    if (t->held_lo > t->held_hi) t->held_lo = t->held_hi = i;
+    else { if (i < t->held_lo) t->held_lo = i; if (i > t->held_hi) t->held_hi = i; }
+}
+
+static void free_thread(ui_thread *t) {
+    free_items(t);
+    free_configs(t);
+    for (int i = 0; i < t->nattach; i++) free(t->attach[i]);
+    free(t->attach);
+    free(t->title); free(t->agent); free(t->branch); free(t->worktree); free(t->cost);
+    free(t->ask_title); free(t->ask_options); free(t->ask_detail);
+    free(t);
+}
+
+
+
+/* the folder the window is on: the selected thread's (a worktree, or its project's), else the current project's.
+ * Its tabs, panes and terminals are the live ones (session.c keeps each root's) */
+int64_t model_current_root(void) {
+    ui_thread *t = M.selected > 0 ? model_thread(M.selected) : NULL;
+    if (t && t->root) return t->root;
+    ui_project *p = model_current_project();
+    return p ? p->root : 0;
+}
+
+/* a root's folder: a worktree a thread is on, else a project's own; NULL none known */
+const char *model_root_path(int64_t root) {
+    if (!root) return NULL;
+    for (int i = 0; i < M.nthreads; i++)
+        if (M.threads[i]->root == root && M.threads[i]->worktree && *M.threads[i]->worktree) return M.threads[i]->worktree;
+    for (int i = 0; i < M.nprojects; i++) if (M.projects[i].root == root) return M.projects[i].path;
+    return NULL;
+}
+
+int64_t model_root_by_path(const char *path) {
+    if (!path || !*path) return 0;
+    for (int i = 0; i < M.nprojects; i++) if (M.projects[i].path && !strcmp(M.projects[i].path, path)) return M.projects[i].root;
+    for (int i = 0; i < M.nthreads; i++)
+        if (M.threads[i]->worktree && !strcmp(M.threads[i]->worktree, path)) return M.threads[i]->root;
+    return 0;
+}
+
+ui_project *model_root_project(int64_t root) {   /* the project a root is, or the one of the threads on it */
+    if (!root) return NULL;
+    for (int i = 0; i < M.nprojects; i++) if (M.projects[i].root == root) return &M.projects[i];
+    for (int i = 0; i < M.nthreads; i++) if (M.threads[i]->root == root) return model_project(M.threads[i]->project);
+    return NULL;
+}
+
+bool model_root_in_use(int64_t root) {
+    if (!root) return false;
+    for (int i = 0; i < M.nprojects; i++) if (M.projects[i].root == root) return true;
+    for (int i = 0; i < M.nthreads; i++) if (M.threads[i]->root == root) return true;
+    return false;
+}
+
+void model_files_reset(int64_t root) {
+    ui_files *F = &M.files;
+    for (int i = 0; i < F->nopen; i++) free(F->open[i]);
+    free(F->open);
+    free(F->path);
+    memset(F, 0, sizeof *F);
+    F->root = root;
+}
+
+void model_files_collapse(void) {
+    ui_files *F = &M.files;
+    for (int i = 0; i < F->nopen; i++) free(F->open[i]);
+    free(F->open);
+    F->open = NULL;
+    F->nopen = 0;
+}
+
+
+/* ---- chat code block colors ---- */
+
+#define CODE_COLORS 256
+
+static struct {
+    uint64_t key;
+    cui_syntax_span *spans;   /* NULL: pending, or no colors */
+    int n;
+    uint64_t frame;           /* last asked for in this frame */
+} g_code[CODE_COLORS];
+static int g_ncode;
+static uint64_t g_frame;
+
+static int code_find(uint64_t key) {
+    for (int i = 0; i < g_ncode; i++) if (g_code[i].key == key) return i;
+    return -1;
+}
+
+void model_frame(void) { g_frame++; }
+
+int model_code_colored(void) {
+    int n = 0;
+    for (int i = 0; i < g_ncode; i++) n += g_code[i].spans != NULL;
+    return n;
+}
+
+bool model_code_spans(uint64_t key, const cui_syntax_span **spans, int *count) {
+    int i = code_find(key);
+    if (i < 0) return false;
+    g_code[i].frame = g_frame;
+    *spans = g_code[i].spans;
+    *count = g_code[i].n;
+    return true;
+}
+
+bool model_code_asked(uint64_t key) {
+    int i = g_ncode < CODE_COLORS ? g_ncode++ : -1;
+    if (i < 0) {   /* the entry used longest ago, unless every one is in view */
+        for (int k = 0; k < CODE_COLORS; k++) if (g_code[k].frame + 1 < g_frame && (i < 0 || g_code[k].frame < g_code[i].frame)) i = k;
+        if (i < 0) return false;
+        free(g_code[i].spans);
+    }
+    g_code[i].key = key;
+    g_code[i].spans = NULL;
+    g_code[i].n = 0;
+    g_code[i].frame = g_frame;
+    return true;
+}
+
+void model_code_store(uint64_t key, cui_syntax_span *spans, int n) {
+    if (!model_code_asked(key)) { free(spans); return; }
+    int i = code_find(key);
+    if (i < 0) { free(spans); return; }
+    g_code[i].spans = spans;
+    g_code[i].n = n;
+}
+
+/* ---- resources' data in the read model (ui/res.h) ---- */
+
+static void agents_changed(const ui_res *r) { parse_agents(r->blob); }
+
+/* RK_BRANCHES: "l|r|t \t name \t *?" a line each */
+static void *branches_decode(const ui_res *r) {
+    ui_branches *bs = calloc(1, sizeof *bs);
+    if (!bs) abort();
+    int cap = 0;
+    for (const char *line = r->blob; line && *line;) {
+        const char *nl = strchr(line, '\n');
+        size_t n = nl ? (size_t)(nl - line) : strlen(line);
+        const char *t1 = memchr(line, '\t', n), *t2 = t1 ? memchr(t1 + 1, '\t', n - (size_t)(t1 + 1 - line)) : NULL;
+        if (t1 && t2) {
+            if (bs->n == cap) { cap = cap ? cap * 2 : 32; bs->b = realloc(bs->b, sizeof *bs->b * (size_t)cap); if (!bs->b) abort(); }
+            struct ui_branch *b = &bs->b[bs->n++];
+            b->kind = line[0];
+            b->name = yc_strndup(t1 + 1, (size_t)(t2 - t1 - 1));
+            b->current = t2 + 1 < line + n && t2[1] == '*';
+        }
+        if (!nl) break;
+        line = nl + 1;
+    }
+    return bs;
+}
+
+static void branches_free(void *data) {
+    ui_branches *bs = data;
+    for (int i = 0; i < bs->n; i++) free(bs->b[i].name);
+    free(bs->b);
+    free(bs);
+}
+
+/* a folder's branch, seen in its branch list: for a folder with no thread on it (model_root_branch) */
+#define ROOT_BRANCHES 64   /* folders remembered; past them the oldest is forgotten (its list tells it again) */
+static struct { int64_t root; char *name; } root_branch[ROOT_BRANCHES];
+static int nroot_branch;
+
+/* the threads on that folder show the branch checked out, and the folder keeps it */
+static void branches_changed(const ui_res *r) {
+    const ui_branches *bs = r->data;
+    const char *current = NULL;
+    for (int i = 0; bs && i < bs->n; i++) if (bs->b[i].current && bs->b[i].kind == 'l') current = bs->b[i].name;
+    if (!current) return;
+    for (int i = 0; i < M.nthreads; i++) {
+        ui_thread *x = M.threads[i];
+        if (x->root == r->key.id && (!x->branch || strcmp(x->branch, current))) yc_replace(&x->branch, current);
+    }
+    int k = 0;
+    while (k < nroot_branch && root_branch[k].root != r->key.id) k++;
+    if (k == nroot_branch) {
+        if (nroot_branch == ROOT_BRANCHES) { free(root_branch[0].name); memmove(&root_branch[0], &root_branch[1], sizeof root_branch[0] * (ROOT_BRANCHES - 1)); nroot_branch--; k--; }
+        k = nroot_branch++;
+        root_branch[k].root = r->key.id;
+        root_branch[k].name = NULL;
+    }
+    yc_replace(&root_branch[k].name, current);
+}
+
+const char *model_root_branch(int64_t root) {
+    for (int i = 0; i < M.nthreads; i++) if (M.threads[i]->root == root && M.threads[i]->branch) return M.threads[i]->branch;
+    for (int i = 0; i < nroot_branch; i++) if (root_branch[i].root == root) return root_branch[i].name;
+    return NULL;
+}
+
+/* RK_ITEMS: the index is in. The items become its entries; what was here of an item that is still there
+ * stays (its height, and its content unless the entry is newer) */
+static void items_changed(const ui_res *r) {
+    ui_thread *t = model_thread(r->key.id);
+    if (!t) return;
+    int n = yc_index_count(r->n);
+    ui_item *items = calloc((size_t)(n ? n : 1), sizeof *items);
+    if (!items) abort();
+    int j = 0;   /* the old items, in seq order as the new */
+    for (int i = 0; i < n; i++) {
+        yc_index_entry e;
+        yc_index_get(r->blob, r->n, i, &e);
+        ui_item *it = &items[i];
+        while (j < t->nitems && t->items[j].seq < e.seq) unload_item(&t->items[j++]);
+        if (j < t->nitems && t->items[j].seq == e.seq) {
+            ui_item *old = &t->items[j++];
+            it->height = old->height;
+            if (old->loaded && old->ver >= e.ver) { *it = *old; continue; }   /* content and all */
+            unload_item(old);
+        }
+        it->seq = e.seq;
+        it->kind = e.kind;
+        it->status = e.status;
+        it->resolved = e.resolved;
+        it->ver = e.ver;
+        it->text_len = e.text_len;
+        it->lines = e.lines;
+        it->out_full = e.out_full;
+    }
+    while (j < t->nitems) unload_item(&t->items[j++]);
+    free(t->items);
+    t->items = items;
+    t->nitems = n;
+    t->cap = n ? n : 1;
+    t->held_lo = 0;
+    t->held_hi = n - 1;   /* some kept their content: the next window lets go of what it does not show */
+}
+
+/* RK_PAGE: its items, pointing into the copy's data */
+typedef struct { yc_page_item *it; int n; } ui_page;
+
+static void *page_decode(const ui_res *r) {
+    ui_page *pg = calloc(1, sizeof *pg);
+    if (!pg) abort();
+    pg->it = calloc(YC_PAGE_ITEMS, sizeof *pg->it);
+    if (!pg->it) abort();
+    size_t at = 0;
+    while (pg->n < YC_PAGE_ITEMS && yc_page_next(r->blob, r->n, &at, &pg->it[pg->n])) pg->n++;
+    return pg;
+}
+
+static void page_free(void *data) {
+    ui_page *pg = data;
+    free(pg->it);
+    free(pg);
+}
+
+/* a page's items into the thread's, where theirs is not newer; true when one of them is older than
+ * what the thread knows (the copy is stale: ask again) */
+static bool page_fill(ui_thread *t, int page, const ui_page *pg) {
+    bool stale = false;
+    for (int k = 0; k < pg->n; k++) {
+        int i = page * YC_PAGE_ITEMS + k;
+        if (i >= t->nitems) break;
+        ui_item *it = &t->items[i];
+        const yc_page_item *p = &pg->it[k];
+        if (it->seq != p->e.seq) { stale = true; continue; }   /* not this item: the page is of before a change */
+        if (it->loaded && it->ver >= p->e.ver) continue;
+        if (p->e.ver < it->ver) { stale = true; continue; }
+        unload_item(it);
+        yc_buf_append(&it->text, p->text ? p->text : "", p->text ? p->text_n : 0);
+        if (!it->text.p) yc_buf_append(&it->text, "", 0);
+        it->title = yc_strdup(p->title);
+        it->input = yc_strdup(p->input);
+        it->output = yc_strdup(p->output);
+        it->kind = p->e.kind;
+        it->status = p->e.status;
+        it->resolved = p->e.resolved;
+        it->ver = p->e.ver;
+        it->text_len = (uint32_t)it->text.len;
+        it->lines = p->e.lines;
+        it->out_full = p->e.out_full;
+        it->loaded = true;
+        held(t, i);
+    }
+    return stale;
+}
+
+static void page_changed(const ui_res *r) {
+    ui_thread *t = model_thread(r->key.id);
+    if (t && r->data) page_fill(t, r->key.n, r->data);
+}
+
+static void use_page(ui_thread *t, int p, int prio) {
+    bool missing = false;
+    for (int i = p * YC_PAGE_ITEMS; i < (p + 1) * YC_PAGE_ITEMS && i < t->nitems && !missing; i++) missing = !t->items[i].loaded;
+    const ui_res *r = ui_res_use((yc_rkey){ RK_PAGE, t->id, p, NULL }, prio);
+    if (missing && r->data && page_fill(t, p, r->data) && !r->refreshing) ui_res_refresh(r->key);
+}
+
+void model_items_window(ui_thread *t, int lo, int hi, int prio) {
+    if (!t || t->id <= 0 || !t->nitems) return;
+    if (lo < 0 || hi < lo) lo = hi = t->nitems - 1;
+    if (hi >= t->nitems) hi = t->nitems - 1;
+    int p0 = lo / YC_PAGE_ITEMS, p1 = hi / YC_PAGE_ITEMS, plast = (t->nitems - 1) / YC_PAGE_ITEMS;
+    for (int p = p0; p <= p1; p++) use_page(t, p, prio);
+    if (plast > p1) use_page(t, plast, prio);
+    /* what is held outside the pages shown goes (the last page stays: the last item is always built) */
+    int keep_lo = p0 * YC_PAGE_ITEMS, keep_hi = (p1 + 1) * YC_PAGE_ITEMS - 1, tail = plast * YC_PAGE_ITEMS;
+    if (t->held_lo <= t->held_hi) {
+        for (int i = t->held_lo; i <= t->held_hi && i < t->nitems; i++)
+            if ((i < keep_lo || i > keep_hi) && i < tail && t->items[i].loaded) unload_item(&t->items[i]);
+    }
+    t->held_lo = keep_lo;
+    t->held_hi = t->nitems - 1;   /* to the end: the tail's page, and what arrives as it changes */
+}
+
+const char *model_tool_output(ui_thread *t, const ui_item *it, size_t *n) {
+    if (!it->out_full) { *n = it->output ? strlen(it->output) : 0; return it->output; }
+    const ui_res *r = ui_res_use((yc_rkey){ RK_TOOLOUT, t->id, it->seq, NULL }, YC_PRIO_VISIBLE);
+    *n = r->blob ? r->n : 0;
+    return r->blob;
+}
+
+static void items_dropped(const ui_res *r) {
+    ui_thread *t = model_thread(r->key.id);
+    if (t) free_items(t);
+}
+
+/* RK_DIR: "d" or "f", tab, the name, a line each */
+static void *dir_decode(const ui_res *r) {
+    ui_dir *d = calloc(1, sizeof *d);
+    if (!d) abort();
+    int cap = 0;
+    for (const char *p = r->blob; p && *p;) {
+        const char *nl = strchr(p, '\n');
+        size_t n = nl ? (size_t)(nl - p) : strlen(p);
+        if (n > 2 && p[1] == '\t') {
+            if (d->n == cap) {
+                cap = cap ? cap * 2 : 64;
+                d->names = realloc(d->names, sizeof *d->names * (size_t)cap);
+                d->dirs = realloc(d->dirs, sizeof *d->dirs * (size_t)cap);
+                if (!d->names || !d->dirs) abort();
+            }
+            d->names[d->n] = yc_strndup(p + 2, n - 2);
+            d->dirs[d->n] = p[0] == 'd';
+            d->n++;
+        }
+        if (!nl) break;
+        p = nl + 1;
+    }
+    return d;
+}
+
+static void dir_free(void *data) {
+    ui_dir *d = data;
+    for (int i = 0; i < d->n; i++) free(d->names[i]);
+    free(d->names);
+    free(d->dirs);
+    free(d->path);
+    free(d);
+}
+
+/* RK_MARKS: first \t last \t color, a line each (computed by the core, core/fs/files.c) */
+static void *marks_decode(const ui_res *r) {
+    ui_marks *mk = calloc(1, sizeof *mk);
+    if (!mk) abort();
+    int cap = 0;
+    for (const char *p = r->blob; p && *p;) {
+        int a, b, c;
+        if (sscanf(p, "%d\t%d\t%d", &a, &b, &c) == 3) {
+            if (mk->n == cap) { cap = cap ? cap * 2 : 16; mk->m = realloc(mk->m, sizeof *mk->m * (size_t)cap); if (!mk->m) abort(); }
+            mk->m[mk->n++] = (cui_line_mark){ a, b, c };   /* modified: accent; added: green */
+        }
+        const char *nl = strchr(p, '\n');
+        if (!nl) break;
+        p = nl + 1;
+    }
+    return mk;
+}
+
+static void marks_free(void *data) {
+    ui_marks *mk = data;
+    free(mk->m);
+    free(mk);
+}
+
+const ui_marks *model_marks(int64_t root, const char *path, int prio) {
+    static const ui_marks none = { NULL, 0 };
+    if (!root || !path) return &none;
+    const ui_res *r = ui_res_use((yc_rkey){ RK_MARKS, root, 0, path }, prio);
+    return r->data ? r->data : &none;
+}
+
+/* ---- git (RK_GITSTATUS, RK_AGENTCHG, RK_CHANGES, RK_DIFFFILE; core/fs/files.c, core/git/jobs.c) ---- */
+
+static int git_rank(char c) { const char *order = "DUARM!"; const char *p = strchr(order, c); return p ? (int)(p - order) : -1; }
+
+static int cmp_mark(const void *a, const void *b) { return strcmp(((const struct ui_git_mark *)a)->path, ((const struct ui_git_mark *)b)->path); }
+
+/* letter \t path a line; each folder above a change gets the most prominent letter below it (Winc's decorations) */
+static void *gitstatus_decode(const ui_res *r) {
+    ui_gitstatus *gs = calloc(1, sizeof *gs);
+    if (!gs) abort();
+    yc_buf mem = { 0 };   /* the paths, each NUL ended; the marks hold offsets until it stops growing */
+    size_t *at = NULL;
+    int cap = 0;
+    for (const char *p = r->blob; p && *p;) {
+        size_t n = strcspn(p, "\n");
+        if (n > 2 && p[1] == '\t') {
+            char letter = p[0];
+            for (size_t len = n - 2;;) {   /* the path, then each folder above it */
+                if (gs->n == cap) {
+                    cap = cap ? cap * 2 : 256;
+                    gs->m = realloc(gs->m, sizeof *gs->m * (size_t)cap);
+                    at = realloc(at, sizeof *at * (size_t)cap);
+                    if (!gs->m || !at) abort();
+                }
+                at[gs->n] = mem.len;
+                gs->m[gs->n++].letter = letter;
+                yc_buf_append(&mem, p + 2, len);
+                yc_buf_append(&mem, "", 1);
+                if (letter == 'D') break;   /* a deleted file marks no folder */
+                while (len > 0 && p[2 + len - 1] != '/') len--;
+                if (!len) break;
+                len--;
+            }
+        }
+        p += n;
+        if (*p) p++;
+    }
+    gs->mem = mem.len ? yc_buf_take(&mem) : NULL;
+    yc_buf_free(&mem);
+    for (int i = 0; i < gs->n; i++) gs->m[i].path = gs->mem + at[i];
+    free(at);
+    qsort(gs->m, (size_t)gs->n, sizeof *gs->m, cmp_mark);
+    int w = 0;   /* one per path: the most prominent */
+    for (int i = 0; i < gs->n; i++) {
+        if (w && !strcmp(gs->m[w - 1].path, gs->m[i].path)) {
+            if (git_rank(gs->m[i].letter) > git_rank(gs->m[w - 1].letter)) gs->m[w - 1].letter = gs->m[i].letter;
+        } else gs->m[w++] = gs->m[i];
+    }
+    gs->n = w;
+    return gs;
+}
+
+static void gitstatus_free(void *data) {
+    ui_gitstatus *gs = data;
+    free(gs->m);
+    free(gs->mem);
+    free(gs);
+}
+
+const ui_gitstatus *model_git_status(int64_t root, int prio) {
+    static const ui_gitstatus none = { NULL, 0, NULL };
+    if (!root) return &none;
+    const ui_res *r = ui_res_use(ui_rkey(RK_GITSTATUS, root), prio);
+    return r->data ? r->data : &none;
+}
+
+char model_git_letter(const ui_gitstatus *gs, const char *path) {
+    int lo = 0, hi = gs->n - 1;
+    while (lo <= hi) {
+        int mid = (lo + hi) / 2, c = strcmp(gs->m[mid].path, path);
+        if (!c) return gs->m[mid].letter;
+        if (c < 0) lo = mid + 1; else hi = mid - 1;
+    }
+    return 0;
+}
+
+static int cmp_path(const void *a, const void *b) { return strcmp(*(const char *const *)a, *(const char *const *)b); }
+
+/* a path a line: they point into the copy's data, its newlines made NULs */
+static void *paths_decode(const ui_res *r) {
+    ui_paths *ps = calloc(1, sizeof *ps);
+    if (!ps) abort();
+    int cap = 0;
+    for (char *p = (char *)r->blob; p && *p;) {
+        size_t n = strcspn(p, "\n");
+        bool last = !p[n];
+        p[n] = 0;
+        if (n) {
+            if (ps->n == cap) { cap = cap ? cap * 2 : 64; ps->p = realloc(ps->p, sizeof *ps->p * (size_t)cap); if (!ps->p) abort(); }
+            ps->p[ps->n++] = p;
+        }
+        if (last) break;
+        p += n + 1;
+    }
+    qsort(ps->p, (size_t)ps->n, sizeof *ps->p, cmp_path);
+    return ps;
+}
+
+static void paths_free(void *data) {
+    ui_paths *ps = data;
+    free(ps->p);
+    free(ps);
+}
+
+const ui_paths *model_agent_changes(const ui_thread *t, int prio) {
+    static const ui_paths none = { NULL, 0 };
+    if (!t || (t->status != TH_RUNNING && t->status != TH_STARTING)) return &none;   /* only while a turn runs */
+    const ui_res *r = ui_res_use(ui_rkey(RK_AGENTCHG, t->id), prio);
+    return r->data ? r->data : &none;
+}
+
+bool model_agent_changed(const ui_paths *ac, const char *path) {
+    return ac->n && bsearch(&path, ac->p, (size_t)ac->n, sizeof *ac->p, cmp_path) != NULL;
+}
+
+typedef struct { ui_diff_file *f; int n; } ui_changes;
+
+/* status \t added \t removed \t staged \t path, a line each; the paths point into the copy's data */
+static void *changes_decode(const ui_res *r) {
+    ui_changes *c = calloc(1, sizeof *c);
+    if (!c) abort();
+    int cap = 0;
+    for (char *p = (char *)r->blob; p && *p;) {
+        size_t n = strcspn(p, "\n");
+        bool last = !p[n];
+        p[n] = 0;
+        int added = 0, removed = 0, staged = 0, used = 0;
+        if (n > 2 && p[1] == '\t' && sscanf(p + 2, "%d\t%d\t%d\t%n", &added, &removed, &staged, &used) == 3 && used > 0 && p[2 + used]) {
+            if (c->n == cap) { cap = cap ? cap * 2 : 32; c->f = realloc(c->f, sizeof *c->f * (size_t)cap); if (!c->f) abort(); }
+            c->f[c->n++] = (ui_diff_file){ p + 2 + used, p[0], added, removed, staged != 0 };
+        }
+        if (last) break;
+        p += n + 1;
+    }
+    return c;
+}
+
+static void changes_free(void *data) {
+    ui_changes *c = data;
+    free(c->f);
+    free(c);
+}
+
+/* a turn's changes are its thread's; the working tree's (turn 0) are the folder's, whoever looks */
+static yc_rkey changes_key(void) { return (yc_rkey){ RK_CHANGES, M.diff_turn ? M.diff_thread : M.diff_root, M.diff_turn, NULL }; }
+
+/* M.diff_files and the rest from the copy of the list shown; the selection follows its file */
+void model_changes_point(void) {
+    const ui_res *r = M.diff_thread ? ui_res_peek(changes_key()) : NULL;
+    const ui_changes *c = r ? r->data : NULL;
+    M.diff_files = c ? c->f : NULL;
+    M.ndiff = c ? c->n : 0;
+    M.diff_loading = M.diff_thread && (!r || (!r->data && r->state != RS_ERROR));
+    M.diff_error = r && r->state == RS_ERROR ? r->error : NULL;
+    static const ui_diff_file *last;   /* the list the selection was made in: another one finds its file again */
+    if (M.diff_files != last) {
+        last = M.diff_files;
+        int keep = -1;
+        for (int i = 0; M.diff_keep && i < M.ndiff && keep < 0; i++) if (!strcmp(M.diff_files[i].path, M.diff_keep)) keep = i;
+        if (keep >= 0) M.diff_selected = keep;
+    }
+    if (M.diff_selected >= M.ndiff) M.diff_selected = M.ndiff ? M.ndiff - 1 : -1;
+    else if (M.diff_selected < 0 && M.ndiff) M.diff_selected = 0;
+    const char *sel = M.diff_selected >= 0 ? M.diff_files[M.diff_selected].path : NULL;
+    if (sel && (!M.diff_keep || strcmp(M.diff_keep, sel))) yc_replace(&M.diff_keep, sel);
+}
+
+static void changes_changed(const ui_res *r) { if (yc_rkey_eq(r->key, changes_key())) model_changes_point(); }
+
+static void changes_dropped(const ui_res *r) {
+    const ui_changes *c = r->data;
+    if (c && M.diff_files == c->f) { M.diff_files = NULL; M.ndiff = 0; }
+}
+
+void model_changes_use(int prio) {
+    if (!M.diff_thread) { model_changes_point(); return; }
+    const ui_res *r = ui_res_use(changes_key(), prio);
+    (void)r;
+    model_changes_point();   /* the selection moved, or an error came: cheap (a list of at most hundreds) */
+}
+
+/* "old \t new \t staged" lengths (-1: none), a newline, the three texts each ended by a NUL */
+static void *difftext_decode(const ui_res *r) {
+    ui_diff_text *d = calloc(1, sizeof *d);
+    if (!d) abort();
+    long long len[3];
+    const char *nl = r->blob ? memchr(r->blob, '\n', r->n) : NULL;
+    if (!nl || sscanf(r->blob, "%lld\t%lld\t%lld", &len[0], &len[1], &len[2]) != 3) return d;
+    const char *p = nl + 1, *end = r->blob + r->n;
+    const char **texts[3] = { &d->old_text, &d->new_text, &d->index_text };
+    for (int i = 0; i < 3; i++) {
+        const char *z = memchr(p, 0, (size_t)(end - p));
+        if (!z) break;
+        if (len[i] >= 0) *texts[i] = p;
+        p = z + 1;
+    }
+    const char *path = r->key.path ? r->key.path : "";
+    const char *side[2] = { d->old_text, d->new_text };
+    for (int i = 0; i < 2; i++)
+        if (side[i]) d->spans[i] = ui_syntax_spans(ui_syntax_for_path(path, side[i]), side[i], strlen(side[i]), &d->nspans[i]);
+    return d;
+}
+
+static void difftext_free(void *data) {
+    ui_diff_text *d = data;
+    free(d->spans[0]);
+    free(d->spans[1]);
+    free(d);
+}
+
+const ui_diff_text *model_diff_text(const ui_diff_file *f, int prio) {
+    if (!f || !M.diff_thread) return NULL;
+    const ui_res *r = ui_res_use((yc_rkey){ RK_DIFFFILE, M.diff_turn ? M.diff_thread : M.diff_root, M.diff_turn, f->path }, prio);
+    return r->data;
+}
+
+/* ---- files as on disk (RK_FILE, core/fs/files.c) ---- */
+
+/* "kind \t size \t mtime \t inode" and a newline, then the body: moved to the blob's start, so the
+ * blob is the text, whole, for the editor to take */
+static void *file_decode(const ui_res *r) {
+    ui_file *f = calloc(1, sizeof *f);
+    if (!f) abort();
+    char *b = (char *)r->blob;
+    const char *nl = b ? memchr(b, '\n', r->n) : NULL;
+    if (!nl) { f->kind = FILE_BINARY; return f; }   /* not what the core sends: nothing to show */
+    f->kind = atoi(b);
+    const char *tab = memchr(b, '\t', (size_t)(nl - b));
+    f->size = tab ? atoll(tab + 1) : 0;
+    size_t head = (size_t)(nl + 1 - b);
+    f->n = r->n - head;
+    memmove(b, b + head, f->n);
+    b[f->n] = 0;
+    if (f->kind != FILE_TEXT && f->kind != FILE_IMAGE) f->n = 0;
+    if (f->kind == FILE_TEXT && memchr(b, 0, f->n)) f->n = strlen(b);   /* a NUL after the first 8000 bytes: cut there */
+    return f;
+}
+
+static yc_rkey file_key(int64_t root, const char *path, bool *ok) {
+    *ok = root && path && *path;
+    return (yc_rkey){ RK_FILE, root, 0, path };
+}
+
+ui_file_state model_file(int64_t root, const char *path, int prio) {
+    ui_file_state fs = { 0 };
+    bool ok;
+    yc_rkey k = file_key(root, path, &ok);
+    if (!ok) { fs.loading = true; return fs; }
+    const ui_res *r = ui_res_use(k, prio);
+    const ui_file *f = r->data;
+    fs.error = r->state == RS_ERROR ? (r->error ? r->error : TR(file_unreadable))
+ : NULL;
+    fs.loading = !f && !fs.error;
+    if (fs.loading && r->state == RS_LOADING) fs.since = r->loading_since;
+    if (!f) return fs;
+    fs.ver = r->ver;
+    fs.kind = f->kind;
+    fs.size = f->size;
+    fs.taken = r->taken;
+    if (r->blob && (f->kind == FILE_TEXT || f->kind == FILE_IMAGE)) { fs.body = r->blob; fs.n = f->n; }
+    return fs;
+}
+
+char *model_file_take(int64_t root, const char *path, size_t *n) {
+    bool ok;
+    yc_rkey k = file_key(root, path, &ok);
+    const ui_res *r = ok ? ui_res_peek(k) : NULL;
+    const ui_file *f = r ? r->data : NULL;
+    if (!f || f->kind != FILE_TEXT || !r->blob) return NULL;
+    size_t len = f->n;
+    char *b = ui_res_take(k, NULL);
+    if (b && n) *n = len;
+    return b;
+}
+
+void model_file_refetch(int64_t root, const char *path) {
+    bool ok;
+    yc_rkey k = file_key(root, path, &ok);
+    if (ok) ui_res_refetch(k);
+}
+
+/* ---- search (RK_SEARCH, core/fs/search.c) and the file index (RK_FILEINDEX) ---- */
+
+/* the hits of the copy's data from byte `from`: path \t line \t col \t len \t at \t text, a line each;
+ * the path's tab and the line's end made NULs, the hits holding where they are */
+static void search_take(const ui_res *r, ui_search *S, size_t from) {
+    char *blob = (char *)r->blob;
+    for (char *p = blob + from; p < blob + r->n && *p;) {
+        char *end = memchr(p, '\n', (size_t)(blob + r->n - p));
+        if (!end) break;   /* a batch ends with a whole line */
+        *end = 0;
+        if (*p == '\t') { if (!strcmp(p, "\tdone")) S->done = true; p = end + 1; continue; }   /* a control line */
+        char *f[6];
+        int k = 0;
+        f[k++] = p;
+        for (char *q = p; k < 6 && (q = strchr(q, '\t')); ) { *q++ = 0; f[k++] = q; }
+        if (k == 6) {
+            if (S->nhits == S->cap) { S->cap = S->cap ? S->cap * 2 : 256; S->hits = realloc(S->hits, sizeof *S->hits * (size_t)S->cap); if (!S->hits) abort(); }
+            ui_search_hit *h = &S->hits[S->nhits];
+            int tl = (int)strlen(f[5]);
+            h->path_at = (uint32_t)(f[0] - blob);
+            h->text_at = (uint32_t)(f[5] - blob);
+            h->line = atoi(f[1]);
+            h->col = atoi(f[2]);
+            h->len = atoi(f[3]);
+            h->at = atoi(f[4]);
+            if (h->col < 0) h->col = 0;
+            if (h->len < 0) h->len = 0;
+            if (h->col > tl) h->col = tl;
+            if (h->col + h->len > tl) h->len = tl - h->col;
+            if (!S->nhits || strcmp(blob + S->hits[S->nhits - 1].path_at, f[0])) S->files++;
+            S->nhits++;
+        }
+        p = end + 1;
+    }
+    for (int i = 0; i < S->nhits; i++) { S->hits[i].path = blob + S->hits[i].path_at; S->hits[i].text = blob + S->hits[i].text_at; }
+}
+
+static void *search_decode(const ui_res *r) {
+    ui_search *S = calloc(1, sizeof *S);
+    if (!S) abort();
+    search_take(r, S, 0);
+    return S;
+}
+
+static void search_append(const ui_res *r, void *data, size_t from) { search_take(r, data, from); }
+
+static void search_free(void *data) {
+    ui_search *S = data;
+    free(S->hits);
+    free(S);
+}
+
+static yc_rkey search_rkey(const ui_search_key *k) { return (yc_rkey){ RK_SEARCH, k->root, k->flags, k->spec }; }
+
+const ui_search *model_search(const ui_search_key *k, int prio, bool *running, const char **error) {
+    static const ui_search none = { 0 };
+    if (running) *running = false;
+    if (error) *error = NULL;
+    if (!k->spec || !k->root) return &none;
+    const ui_res *r = ui_res_use(search_rkey(k), prio);
+    const ui_search *S = r->data ? r->data : &none;
+    /* idle: new this frame, subscribed at its end */
+    if (running) *running = r->state == RS_IDLE || r->state == RS_LOADING || r->refreshing || (r->state == RS_READY && !S->done);
+    if (error && r->state == RS_ERROR) *error = r->error;
+    return S;
+}
+
+void model_search_set(ui_search_key *k, int64_t root, int flags, const char *include, const char *exclude, const char *nav, const char *query) {
+    char *spec = query && *query ? yc_search_spec(include, exclude, nav, query) : NULL;
+    if (k->spec && (!spec || root != k->root || flags != k->flags || strcmp(spec, k->spec))) ui_res_let_go(search_rkey(k));
+    free(k->spec);
+    k->spec = spec;
+    k->root = root;
+    k->flags = flags;
+}
+
+void model_search_again(const ui_search_key *k) { if (k->spec) ui_res_refresh(search_rkey(k)); }
+
+/* a path a line, in git's order: they point into the copy's data, its newlines made NULs */
+static void *index_decode(const ui_res *r) {
+    ui_paths *ps = calloc(1, sizeof *ps);
+    if (!ps) abort();
+    int cap = 0;
+    for (char *p = (char *)r->blob, *end = p ? p + r->n : NULL; p && p < end;) {
+        char *nl = memchr(p, '\n', (size_t)(end - p));
+        if (!nl) nl = end;
+        *nl = 0;
+        if (nl > p) {
+            if (ps->n == cap) { cap = cap ? cap * 2 : 1024; ps->p = realloc(ps->p, sizeof *ps->p * (size_t)cap); if (!ps->p) abort(); }
+            ps->p[ps->n++] = p;
+        }
+        p = nl + 1;
+    }
+    return ps;
+}
+
+const ui_paths *model_file_index(int64_t root, int prio, uint64_t *ver) {
+    if (ver) *ver = 0;
+    if (!root) return NULL;
+    const ui_res *r = ui_res_use(ui_rkey(RK_FILEINDEX, root), prio);
+    if (ver) *ver = r->ver;
+    return r->data;
+}
+
+void model_res_kinds(void) {
+    ui_res_kind_set(RK_MARKS, &(ui_res_kind){ .decode = marks_decode, .free_data = marks_free });
+    ui_res_kind_set(RK_DIR, &(ui_res_kind){ .decode = dir_decode, .free_data = dir_free });
+    ui_res_kind_set(RK_ITEMS, &(ui_res_kind){ .changed = items_changed, .dropped = items_dropped });
+    ui_res_kind_set(RK_PAGE, &(ui_res_kind){ .decode = page_decode, .free_data = page_free, .changed = page_changed });
+    ui_res_kind_set(RK_AGENTS, &(ui_res_kind){ .changed = agents_changed });
+    ui_res_kind_set(RK_BRANCHES, &(ui_res_kind){ .decode = branches_decode, .free_data = branches_free, .changed = branches_changed });
+    ui_res_kind_set(RK_GITSTATUS, &(ui_res_kind){ .decode = gitstatus_decode, .free_data = gitstatus_free });
+    ui_res_kind_set(RK_AGENTCHG, &(ui_res_kind){ .decode = paths_decode, .free_data = paths_free });
+    ui_res_kind_set(RK_CHANGES, &(ui_res_kind){ .decode = changes_decode, .free_data = changes_free, .changed = changes_changed, .dropped = changes_dropped });
+    ui_res_kind_set(RK_DIFFFILE, &(ui_res_kind){ .decode = difftext_decode, .free_data = difftext_free });
+    ui_res_kind_set(RK_FILE, &(ui_res_kind){ .decode = file_decode, .free_data = free });
+    ui_res_kind_set(RK_SEARCH, &(ui_res_kind){ .decode = search_decode, .free_data = search_free, .append = search_append });
+    ui_res_kind_set(RK_FILEINDEX, &(ui_res_kind){ .decode = index_decode, .free_data = paths_free });
+}
+
+void model_apply(yc_msg *m) {
+    switch (m->kind) {
+    case EV_PROJECT: {
+        ui_project *p = model_project(m->project);
+        if (!p) {
+            M.projects = realloc(M.projects, sizeof(ui_project) * (size_t)(M.nprojects + 1));
+            p = &M.projects[M.nprojects++];
+            memset(p, 0, sizeof *p);
+            p->id = m->project;
+        }
+        yc_replace(&p->name, m->s1);
+        yc_replace(&p->path, m->s2);
+        p->root = m->i1;
+        break;
+    }
+    case EV_PROJECT_GONE:
+        for (int i = 0; i < M.nprojects; i++)
+            if (M.projects[i].id == m->project) {
+                free(M.projects[i].name); free(M.projects[i].path);
+                memmove(&M.projects[i], &M.projects[i + 1], sizeof(ui_project) * (size_t)(M.nprojects - i - 1));
+                M.nprojects--;
+                break;
+            }
+        if (M.diff_project == m->project) { M.diff_project = M.diff_thread = 0; model_changes_point(); }
+        ui_term_reclaim();
+        break;
+    case EV_THREAD: {
+        ui_thread *t = model_thread(m->thread);
+        if (!t) {
+            t = calloc(1, sizeof *t);
+            t->id = m->thread;
+            t->at_bottom = true;
+            M.threads = realloc(M.threads, sizeof(ui_thread *) * (size_t)(M.nthreads + 1));
+            /* new threads go first, loaded ones arrive newest first and are appended */
+            if (M.select_next_new == m->project) {
+                memmove(&M.threads[1], &M.threads[0], sizeof(ui_thread *) * (size_t)M.nthreads);
+                M.threads[0] = t;
+                M.selected = t->id;
+                M.select_next_new = 0;
+            } else {
+                M.threads[M.nthreads] = t;
+            }
+            M.nthreads++;
+        }
+        t->project = m->project;
+        yc_replace(&t->title, m->s1 ? yc_tr_core_rot(m->s1) : NULL);   /* "New thread" comes as an id */
+
+        yc_replace(&t->agent, m->s2);
+        yc_replace(&t->branch, m->s3);
+        yc_replace(&t->worktree, m->s4);
+        t->updated = (int64_t)m->i2 * 60;
+        t->root = m->i3;
+        break;
+    }
+    case EV_THREAD_GONE:
+        for (int i = 0; i < M.nthreads; i++)
+            if (M.threads[i]->id == m->thread) {
+                free_thread(M.threads[i]);
+                memmove(&M.threads[i], &M.threads[i + 1], sizeof(ui_thread *) * (size_t)(M.nthreads - i - 1));
+                M.nthreads--;
+                break;
+            }
+        if (M.selected == m->thread) M.selected = 0;
+        ui_term_reclaim();   /* its folder's terminals stay while another thread or the project is on it */
+        break;
+    case EV_STATUS: {
+        ui_thread *t = model_thread(m->thread);
+        if (!t) break;
+        t->status = m->i1;   /* the turn's start comes with EV_SUMMARY: the core's clock (R7) */
+        break;
+    }
+    case EV_SUMMARY: {
+        ui_thread *t = model_thread(m->thread);
+        if (!t) break;
+        t->pending = m->i1;
+        t->item_count = m->i2;
+        t->turn_count = m->i3;
+        t->started = m->ver ? (double)m->ver / 1000.0 : 0;
+        t->ask_seq = m->seq;   /* the oldest request waiting: answered from the thread list */
+        yc_replace(&t->ask_title, m->s1);
+        yc_replace(&t->ask_options, m->s2);
+        yc_replace(&t->ask_detail, m->s3);
+        yc_review_get(m->s4, &t->review);
+        break;
+    }
+    case EV_ITEM: {
+        ui_thread *t = model_thread(m->thread);
+        if (!t) break;
+        ui_item *it = thread_item(t, m->seq, true);
+        it->kind = m->i1;
+        it->status = m->i2;
+        it->resolved = m->i3;
+        it->text.len = 0;
+        yc_buf_puts(&it->text, m->s1);
+        if (!it->text.p) yc_buf_append(&it->text, "", 0);
+        yc_replace(&it->title, m->s2);
+        yc_replace(&it->input, m->s3);
+        yc_replace(&it->output, m->s4);
+        it->out_full = (uint32_t)m->base;
+        it->ver = m->ver;
+        it->text_len = (uint32_t)it->text.len;
+        it->lines = yc_count_lines(it->text.p, it->text.len);
+        it->loaded = true;
+        held(t, (int)(it - t->items));
+        ui_res_note_ver(ui_rkey(RK_ITEMS, t->id), m->ver);
+        break;
+    }
+    case EV_APPEND: {   /* to an item whose content is not here: only its version and size (a page brings the rest) */
+        ui_thread *t = model_thread(m->thread);
+        ui_item *it = t ? thread_item(t, m->seq, false) : NULL;
+        if (it && m->s1) {
+            size_t n = strlen(m->s1);
+            if (it->loaded) yc_buf_append(&it->text, m->s1, n);
+            it->text_len += (uint32_t)n;
+            it->lines += yc_count_lines(m->s1, n);
+            it->ver = m->ver;
+        }
+        if (t) ui_res_note_ver(ui_rkey(RK_ITEMS, t->id), m->ver);
+        break;
+    }
+    case EV_CONFIG: {
+        ui_thread *t = model_thread(m->thread);
+        if (t) parse_configs(t, m->s1);
+        break;
+    }
+    case EV_USAGE: {
+        ui_thread *t = model_thread(m->thread);
+        if (t) { t->used = m->i1; t->size = m->i2; yc_replace(&t->cost, m->s1); }
+        break;
+    }
+    case EV_RES: case EV_HELLO: ui_res_apply(m); break;
+    case EV_CHECKPOINTS: {
+        ui_thread *t = model_thread(m->thread);
+        if (t) { t->turns = m->i1; t->can_revert = m->i2 != 0; }
+        break;
+    }
+    case EV_TRUNCATE: {
+        ui_thread *t = model_thread(m->thread);
+        if (!t) break;
+        int keep = 0;
+        while (keep < t->nitems && t->items[keep].seq < m->seq) keep++;
+        for (int i = keep; i < t->nitems; i++) unload_item(&t->items[i]);
+        t->nitems = keep;
+        ui_res_note_ver(ui_rkey(RK_ITEMS, t->id), m->ver);
+        break;
+    }
+    case EV_GIT_DONE:
+        M.git_busy = false;
+        yc_replace(&M.toast_text, m->s1);
+        M.toast_tone = m->i1 ? 1 : 2;
+        if (m->i1 && m->i2 == CMD_GIT_COMMIT) { M.commit_msg[0] = 0; M.commit_amend = false; }
+        break;
+    case EV_RUN_CONFIGS: ui_term_run_configs_edited(m->thread); break;
+    case EV_FORMATTED: ui_editor_formatted(m->thread, m->seq, m->s1, m->s2, m->s3); break;
+    case EV_FILE_SAVED:
+        if (m->s1) ui_editor_saved(m->thread, m->s1, m->i1);
+        if (!m->i1 && m->s2) { yc_replace(&M.toast_text, m->s2); M.toast_tone = 2; }
+        break;
+    case EV_FILE_OP: ui_files_op_done(m->thread, m->i1, m->i2 != 0, m->s1, m->s2); break;
+    case EV_REPLACED: ui_search_replaced(m); break;
+    case EV_UI_STATE: ui_session_restore(m->s1); break;
+    case EV_SETTINGS: ui_settings_received(m->s1, m->seq); break;
+    case EV_ATTACHED: ui_composer_attached(m->thread, m->project, m->seq, m->s1, m->s2); break;
+    case EV_TERM_DATA: {   /* thread: the root whose shell it is (msg.h) */
+        term_feed(m->thread, m->i3, m->seq, m->s1, (size_t)m->i1);
+        /* taken (fed, or dropped for a terminal that is gone): tell the core each YC_TERM_ACK_STEP, so it keeps
+         * reading the shell (termhost.c's credit). Acked here, not in term.c: data nobody shows is taken too. */
+        uint64_t end = m->ver + (uint64_t)(m->i1 > 0 ? m->i1 : 0);
+        if (end / YC_TERM_ACK_STEP != m->ver / YC_TERM_ACK_STEP) {
+            yc_msg *a = yc_msg_new(CMD_TERM_ACK);
+            a->thread = m->thread;
+            a->i3 = m->i3;
+            a->seq = m->seq;
+            a->ver = end;
+            yc_core_send(a);
+        }
+        break;
+    }
+    case EV_TERM_EXIT: term_exited(m->thread, m->i3, m->seq, m->i1); break;
+    case EV_TOAST:
+        yc_replace(&M.toast_text, m->s1);
+        M.toast_tone = m->i1;
+        break;
+    default: break;
+    }
+}

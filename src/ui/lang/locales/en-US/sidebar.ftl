@@ -1,0 +1,43 @@
+## The sidebar (views/sidebar.c)
+
+sidebar-running = { $n } running
+sidebar-add-project = Add project…
+sidebar-remove-project = Remove project
+sidebar-no-project = No project
+sidebar-new-worktree = New thread in a worktree
+sidebar-new-file = New file
+sidebar-new-folder = New folder
+sidebar-collapse = Collapse folders
+sidebar-locate = Show the open file in the tree
+sidebar-delete-thread = Delete thread
+sidebar-no-projects = Add a project folder to start a thread with an agent.
+sidebar-no-threads = No threads yet. Start one with { $keys }.
+sidebar-ago-now = now
+sidebar-ago-minutes = { $n }m
+sidebar-ago-hours = { $n }h
+sidebar-ago-days = { $n }d
+sidebar-ago-weeks = { $n }w
+
+## The thread list (views/threadlist.c) and the threads panel (views/sidebar.c)
+
+threads-title = Threads
+threads-waiting = Waiting for you
+threads-waiting-count = { $n } waiting
+threads-chip-approval = Approval
+threads-chip-review = Review
+threads-review-count = { $n } to review
+threads-show-more = Show { $n } more
+threads-show-less = Show less
+threads-more-options = More options
+threads-open = Open the thread
+draft-title = New thread
+draft-discard = Discard the draft
+
+## The thread page's panel (views/threadpage.c)
+
+panel-find = Go to a file ({ $keys }), or type > for a command
+panel-open-label = Open
+panel-new-tab = New tab
+panel-close = Close the panel
+panel-drawer = Files, search and Git
+panel-toggle = Panel beside the conversation

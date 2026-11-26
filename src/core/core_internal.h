@@ -1,0 +1,276 @@
+/* What the core's own files share: the state they own (projects, threads,
+ * items), the normalized events drivers report, and the driver interface.
+ *
+ * Everything here runs on the core thread (or its pool, where noted). The UI
+ * only ever sees EV_* messages (proto/msg.h); it never touches these structs.
+ * core/ never includes ui/ or CUI (tools/check-deps.sh).
+ *
+ *   core.c            the loop, command dispatch, startup and shutdown; the in-process link (proto/link.h)
+ *   state.c           projects, threads, items, the event API below
+ *   store.c           SQLite persistence (items upserted, WAL; the hot statements kept prepared)
+ *   sched.c           the thread pool's lanes (sched.h): every job goes through it, never uv_queue_work
+ *   res.c             resources (res.h): who subscribes to which key, computing them, versions, EV_RES
+ *   settings.c        the settings window's values: kept, stored, sent to the clients (EV_SETTINGS); the core's own keys
+ *   agent/            the agents
+ *     agents.c        the agent catalog (built in + agents.json)
+ *     acp.c           JSON-RPC over a child's stdio (jsonl.c frames the lines)
+ *     drv_acp.c       driver: Agent Client Protocol v1
+ *     drv_claude.c    driver: Claude Code stream-json control protocol
+ *     drv_codex.c     driver: codex app-server
+ *   git/              git, on the thread pool
+ *     jobs.c          work on the pool: diffs, commit, push, checkpoints
+ *     gitops.c        the git and gh commands those jobs run
+ *     gitrepos.c      the repositories inside a folder, a repository's worktrees (the Git view)
+ *   fs/               the thread's folder
+ *     files.c         the files panel and @ mentions: file operations; RK_FILE, RK_BACKUP, RK_DIR, RK_MARKS, RK_FILEINDEX
+ *     watch.c         folder watches (FSEvents, ReadDirectoryChangesW, inotify): changes compute those resources again
+ *     backup.c        the editor's unsaved text kept in the data dir
+ *     attach.c        pictures pasted into the composer, kept in the data dir
+ *     search.c        search across the folder, RK_SEARCH streamed from the pool (matching: text/searchmatch.c); replace all
+ *     format.c        formatting a document with its language's installed formatter (formatters.c: which, by extension)
+ *   term/             shells
+ *     termhost.c      a root's shells (up to YC_TERMS, the terminal panel's tabs), each on a PTY; shared by its threads
+ *     runconfig.c     a project's run configurations: .ycode/run.json, or commands recognized from its files
+ *
+ * Below the core: proto/ (msg.c: yc_msg and the queues; wire.c: a message as bytes; items.c: a thread's index, pages and
+ * cut outputs), base/ (util.c: strings, buffers,
+ * paths, the data dir), text/ (regex.c, searchmatch.c, rx.c, linediff.c), syntax/ (definition.c), and
+ * os/: env.c (the login shell's environment), proc_*.c (short commands with captured output),
+ * pty_*.c (forkpty, ConPTY; paused while the UI is behind), trash_*.c (the system trash, the file manager), win32.c (UTF-16,
+ * command lines, job objects). */
+#ifndef YC_CORE_INTERNAL_H
+#define YC_CORE_INTERNAL_H
+
+#include "proto/msg.h"
+#include "proto/items.h"   /* yc_review */
+#include "base/util.h"
+#include <stdbool.h>
+#include <stdint.h>
+#include <uv.h>
+#include <yyjson.h>
+
+typedef struct yc_driver yc_driver;
+
+/* files attached to a prompt */
+typedef struct { char **paths; int n; } yc_files;
+#define YC_IMAGE_MAX (10u << 20)   /* larger images are sent as links */
+struct yc_pty;
+
+/* ---- state ---- */
+
+#define YC_UNLOAD_SECONDS 30.0   /* a thread's items stay in memory this long after the UI let go of them (and no agent runs) */
+
+typedef struct {
+    int seq, kind, status, resolved;
+    yc_buf text;
+    char *title, *input, *output;
+    char *tool_id;        /* the driver's id for a tool call */
+    char *token;          /* a pending permission's reply handle, driver specific */
+    char *msg_id;         /* the driver's message id of a text or thought item */
+    uint64_t ver;         /* the items' version when it last changed (0: as read) */
+    uint32_t out_full;    /* a tool's output read cut (proto/items.h): its length in the database, which has it whole; 0 whole here */
+    bool dirty;
+} yc_item;
+
+typedef struct yc_thread {
+    int64_t id, project;
+    int64_t updated;                       /* when it was last saved (a turn ended, a title came): Unix seconds */
+    char *title, *agent, *session, *branch, *worktree;
+    int status;
+    yc_item *items;
+    int nitems, cap, next_seq;
+    int text_seq, thought_seq, plan_seq;   /* the open streaming items of the current turn, -1 none */
+    int dirty_from;                        /* the first item that may be dirty (an index), -1 none: the flush starts there */
+    int turn;                              /* turns started so far; checkpoints are numbered by it */
+    char *config_json;                     /* ACP-shaped configOptions, the format every driver reports in */
+    const yc_driver *driver;
+    void *drv;                             /* the driver's session state */
+    char *resume_at;                       /* after a rollback: where the driver resumes the conversation on its next start */
+    /* its items in memory or not (state.c): a thread from the database is read when the UI subscribes to its items
+     * or a command needs them, and let go a while after neither does; its counts are right either way */
+    bool loaded, loading;
+    yc_msg *deferred, *deferred_tail;      /* commands that wait for its items (a prompt, a revert), in order */
+    bool items_watched;                    /* the UI subscribes to RK_ITEMS: changes to its items are sent */
+    uint64_t items_ver;                    /* goes up with every change to its items */
+    uint64_t snapshot_have;                /* the version the UI holds, for the snapshot once loaded */
+    double unwatched_since;                /* when the UI let go of its items (yc_now), 0 while it holds them */
+    int total_items, last_seq;             /* kept in its row (store.h) */
+    bool counts_dirty;
+    int pending;                           /* permission requests not answered */
+    int64_t turn_started_ms;               /* the current turn's start (Unix ms), 0 none */
+    yc_review review;                      /* the last turn's changes, not looked at yet (turn 0 none): kept in its row */
+    struct yc_thread *next;
+} yc_thread;
+
+typedef struct yc_project {
+    int64_t id;
+    char *name, *path;
+    struct yc_project *next;
+} yc_project;
+
+typedef struct {
+    uv_loop_t loop;
+    yc_project *projects;
+    yc_thread *threads;
+    char *data_dir;
+    bool quitting;
+} yc_core;
+
+extern yc_core CORE;
+
+void yc_emit(yc_msg *m);                       /* to the UI, from any thread */
+void yc_core_handle(yc_msg *m);                /* runs one UI command (the loop calls it; so do the fuzz targets); does not free m */
+void yc_format(int64_t root, int seq, const char *rel, const char *text);   /* CMD_FORMAT */
+void yc_toast(const char *text, int tone);     /* 0 info, 1 success, 2 danger */
+
+/* the settings (settings.c), core thread */
+void yc_settings_load(void);                   /* at start, from the database */
+void yc_settings_emit(void);                   /* EV_SETTINGS */
+void yc_settings_set(const char *key, const char *value_json, int seq);   /* CMD_SETTINGS_SET */
+bool yc_setting_bool(const char *key, bool dflt);
+int yc_setting_int(const char *key, int dflt);
+void yc_settings_free(void);
+yc_project *yc_project_get(int64_t id);
+yc_thread *yc_thread_get(int64_t id);
+const char *yc_thread_cwd(yc_thread *t);       /* the worktree, else the project folder */
+int64_t yc_root_of(const char *path);          /* the folder's root id (made the first time), the key of its resources */
+const char *yc_root_path(int64_t id);          /* NULL: no such root */
+bool yc_root_in_use(int64_t id);               /* a project's folder, or a thread's worktree, now */
+int64_t yc_root_project(int64_t root);         /* the project it is of (its folder, or a worktree of it), 0 none */
+void yc_emit_project(yc_project *p);
+void yc_emit_thread(yc_thread *t);
+void yc_set_status(yc_thread *t, int status);
+void yc_save_thread(yc_thread *t);
+yc_thread *yc_thread_alloc(int64_t id, int64_t project);
+void yc_thread_free(yc_thread *t);             /* shuts the driver and the shell down first */
+void yc_flush_all(void);                       /* writes dirty items */
+void yc_thread_truncate(yc_thread *t, int keep); /* drops items from index keep on (memory only) */
+
+yc_item *yc_item_get(yc_thread *t, int seq);
+/* its items: loaded when needed (state.c) */
+void yc_thread_load(yc_thread *t);                          /* on the pool; deferred commands and the snapshot follow */
+void yc_thread_defer(yc_thread *t, const yc_msg *cmd);      /* runs cmd (a copy) once its items are in */
+void yc_items_sub(int64_t thread, uint64_t have);           /* RK_ITEMS subscribed (res.c) */
+void yc_items_unsub(int64_t thread);
+void yc_emit_summary(yc_thread *t);                         /* EV_SUMMARY */
+void yc_set_review(yc_thread *t, const yc_review *r);         /* NULL clears it; kept in its row, then EV_SUMMARY */
+void yc_permission_settled(yc_thread *t);                   /* one waiting permission request was answered or expired */
+void yc_emit_truncate(yc_thread *t, int seq);               /* EV_TRUNCATE, to a subscribed UI */
+yc_item *yc_item_new(yc_thread *t, int kind);
+void yc_item_emit(yc_thread *t, yc_item *it);  /* sends the whole item to the UI and marks it dirty */
+void yc_item_save(yc_thread *t, yc_item *it);
+void yc_item_dirty(yc_thread *t, yc_item *it);  /* to be written at the next flush */
+void yc_add_note(yc_thread *t, int kind, const char *text);   /* IT_INFO / IT_ERROR / IT_USER, saved at once */
+
+/* ---- normalized events, reported by drivers ---- */
+
+void yc_ev_session(yc_thread *t, const char *session_id);
+void yc_ev_text(yc_thread *t, bool thought, const char *msg_id, const char *text, size_t len);
+/* upsert by tool id; NULL fields are left as they are; status < 0 keeps it */
+void yc_ev_tool(yc_thread *t, const char *tool_id, const char *title, const char *kind, int status,
+                const char *input, const char *output);
+void yc_ev_plan(yc_thread *t, const char *entries_json);   /* [{content, status}] */
+/* options_json: [{optionId, name, kind}] with ACP kinds (allow_once, allow_always, reject_once, reject_always) */
+yc_item *yc_ev_permission(yc_thread *t, const char *title, const char *detail, const char *options_json, const char *token);
+void yc_ev_config(yc_thread *t, const char *config_json);
+void yc_ev_usage(yc_thread *t, int used, int size, const char *cost);
+void yc_ev_commands(yc_thread *t, const char *commands_json);
+void yc_ev_title(yc_thread *t, const char *title);
+void yc_ev_turn_started(yc_thread *t);
+/* stop: "end_turn", "cancelled", "max_tokens", ...; error: shown as an error item (the turn failed) */
+void yc_ev_turn_ended(yc_thread *t, const char *stop, const char *error);
+void yc_ev_ready(yc_thread *t);                /* session open, nothing to send: back to idle */
+/* A driver-specific marker for "the conversation as it was after this turn"
+ * (a message id to resume at), kept on the turn's user item and persisted. */
+void yc_ev_resume_point(yc_thread *t, const char *point);
+const char *yc_turn_resume_point(yc_thread *t, int turn);   /* turn is 1 based; NULL when unknown */
+
+/* ---- drivers ---- */
+
+struct yc_driver {
+    const char *id;
+    /* Sends a prompt, starting the agent and its session first when needed.
+     * The core has already added the user item and set TH_STARTING.
+     * files: attached files (absolute paths), may be NULL. */
+    void (*prompt)(yc_thread *t, const char *text, const yc_files *files);
+    void (*cancel)(yc_thread *t);
+    /* answers a permission item; option NULL means cancelled */
+    void (*answer)(yc_thread *t, yc_item *it, const char *option);
+    void (*set_config)(yc_thread *t, const char *config_id, const char *value);
+    /* Ends the agent. After this the driver must never call back into t. */
+    void (*shutdown)(yc_thread *t);
+    /* can the agent go back to an earlier turn of its conversation? (checkpoint revert) */
+    bool (*can_rollback)(yc_thread *t);
+    /* forgets the conversation after turn `keep` (0 = everything); false when it cannot */
+    bool (*rollback)(yc_thread *t, int keep);
+};
+
+extern const yc_driver YC_DRIVER_ACP, YC_DRIVER_CLAUDE, YC_DRIVER_CODEX;
+
+/* ---- agents ---- */
+
+typedef struct {
+    char *id, *name, *cmd, *detail;
+    char *args[8];
+    const yc_driver *driver;
+} yc_agent;
+
+void yc_agents_load(void);                     /* built ins, then <data dir>/agents.json */
+const yc_agent *yc_agent_find(const char *id);
+char *yc_agents_snapshot(void);                /* RK_AGENTS' input, on the loop: the catalog as text (agents.c) */
+/* argv for spawning: [resolved exe, args..., NULL]; NULL when the command is not installed */
+char **yc_agent_argv(const yc_agent *a, char **err);
+void yc_argv_free(char **argv);
+
+/* ---- jobs (thread pool) ---- */
+
+void yc_job_git(int kind, int64_t project, int64_t root, const char *path, const char *message, const char *paths, int flags);   /* CMD_GIT_*: EV_GIT_DONE to the root */
+void yc_job_stage(int64_t project, const char *repo, const char *path, const char *text);   /* CMD_GIT_STAGE */
+/* Snapshots the thread's files as checkpoint `turn` (0 = before the first turn) in a hidden ref.
+ * done runs on the core loop afterwards, also when the folder is not a git repository. */
+void yc_job_checkpoint(yc_thread *t, int turn, void (*done)(int64_t thread, void *u), void *u);
+/* The checkpoint after a turn, then what the turn changed (its two checkpoints compared): a turn that
+ * changed files waits for review (yc_set_review) */
+void yc_job_turn_end(yc_thread *t, int turn);
+void yc_job_restore(yc_thread *t, int turn);            /* put the files back to after turn `turn` */
+
+/* ---- files (thread pool): saves and file operations; files, folders, marks, backups, the file index and searches are resources (res.h) ---- */
+
+void yc_files_op(int64_t root, int op, const char *rel, const char *to);   /* CMD_FILE_OP */
+void yc_search_replace(int64_t root, const char *query, const char *repl, const char *filters, int flags);   /* CMD_SEARCH_REPLACE */
+void yc_backup_save(int64_t root, const char *rel, const char *text);   /* CMD_BACKUP_SAVE; NULL text removes it */
+void yc_attach_image(int64_t thread, int64_t project, int seq, char *png, size_t n);   /* CMD_ATTACH_IMAGE: png owned; EV_ATTACHED */
+void yc_attach_sweep(void);                                                            /* at start: pictures past their days go */
+char *yc_backup_read(const char *folder, const char *rel, const char *old_ids, size_t max);   /* any thread; NULL none */
+char *yc_backup_old_ids(const char *folder);   /* on the loop: the folder's threads (their backups before 2026-11-26), NULL none */
+void yc_files_shutdown(void);                         /* on quit */
+void yc_files_save(int64_t root, const char *rel, const char *data, size_t n);   /* CMD_SAVE_FILE */
+
+/* ---- terminal ---- */
+
+/* the shells belong to a root (a project's folder or a worktree), not a thread: CMD_TERM_* carry the root in `thread` */
+void yc_term_open(int64_t root, int slot, int cols, int rows, int gen, const char *command, const char *cwd, const char *env);
+void yc_term_run_configs(int64_t root);   /* CMD_RUN_CONFIGS: to edit them */
+void yc_term_input(int64_t root, int slot, const char *data, size_t len);
+void yc_term_ack(int64_t root, int slot, int gen, uint64_t upto);   /* CMD_TERM_ACK: the UI took the output up to upto */
+void yc_term_resize(int64_t root, int slot, int cols, int rows);
+void yc_term_close(int64_t root, int slot);   /* -1: every one */
+void yc_term_reclaim(void);                   /* the shells of folders no project or thread is on any more end */
+void yc_term_close_all(void);                 /* at quit */
+int yc_term_hosts(void);                      /* roots with shells now */
+
+/* ---- attachments ---- */
+
+yc_files *yc_files_copy(const yc_files *f);    /* NULL stays NULL */
+void yc_files_free(yc_files *f);
+/* the image's bytes as base64, or NULL when it is not an image or too large */
+char *yc_image_base64(const char *path);
+
+/* ---- JSON helpers ---- */
+
+const char *yc_jstr(yyjson_val *o, const char *key);
+int yc_jcount(double v);   /* a count from an agent, kept in 0..INT_MAX */
+const char *yc_effort_name(const char *level);   /* "low" -> its YC_T name; NULL for a level ycode does not know */
+char *yc_jwrite(yyjson_val *v);                /* pretty, or NULL */
+
+#endif

@@ -1,0 +1,125 @@
+/* Running a short command and collecting its output, Windows: CreateProcessW
+ * with a pipe, in a job so nothing it starts outlives it. The pipe is polled
+ * (PeekNamedPipe) so the deadline and the cancel flag (proc.h) are checked every
+ * 50 ms; a command stopped takes its whole job with it. */
+#ifdef _WIN32
+#include "os/proc.h"
+#include "os/env.h"
+#include "base/util.h"
+#include "os/win32.h"
+#include <stdbool.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int run(const char *cwd, char **argv, char **extra_env, char **out, size_t *out_len, size_t max_out, bool merge_err, const char *in_path) {
+    if (out) *out = NULL;
+    if (out_len) *out_len = 0;
+    yc_run_limits lim = yc_run_limits_now();
+    if (yc_cancel_is_set(lim.cancel)) return YC_RUN_CANCELLED;
+    char *exe = yc_env_which(argv[0]);
+    if (!exe) return YC_RUN_FAILED;
+    SECURITY_ATTRIBUTES sa = { sizeof sa, NULL, TRUE };
+    HANDLE rd = NULL, wr = NULL, nul = CreateFileW(L"NUL", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0, NULL);
+    HANDLE in = nul;
+    if (in_path) {   /* stdin from a file */
+        wchar_t *wp = yc_wide(in_path);
+        in = CreateFileW(wp, GENERIC_READ, FILE_SHARE_READ, &sa, OPEN_EXISTING, 0, NULL);
+        free(wp);
+        if (in == INVALID_HANDLE_VALUE) { CloseHandle(nul); free(exe); return YC_RUN_FAILED; }
+    }
+    if (!CreatePipe(&rd, &wr, &sa, 0)) { if (in != nul) CloseHandle(in); free(exe); return YC_RUN_FAILED; }
+    SetHandleInformation(rd, HANDLE_FLAG_INHERIT, 0);
+    /* only these three handles reach the child */
+    HANDLE inherit[3] = { nul, wr, in };
+    SIZE_T size = 0;
+    InitializeProcThreadAttributeList(NULL, 1, 0, &size);
+    LPPROC_THREAD_ATTRIBUTE_LIST attrs = malloc(size);
+    InitializeProcThreadAttributeList(attrs, 1, 0, &size);
+    UpdateProcThreadAttribute(attrs, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherit, (in != nul ? 3 : 2) * sizeof(HANDLE), NULL, NULL);
+    STARTUPINFOEXW si;
+    memset(&si, 0, sizeof si);
+    si.StartupInfo.cb = sizeof si;
+    si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+    si.StartupInfo.hStdInput = in;
+    si.StartupInfo.hStdOutput = wr;
+    si.StartupInfo.hStdError = merge_err ? wr : nul;
+    si.lpAttributeList = attrs;
+    char *argv0 = argv[0];
+    argv[0] = exe;
+    wchar_t *cmd = yc_command_line(argv);
+    argv[0] = argv0;
+    char **extra = yc_run_env_extra(argv, extra_env);
+    wchar_t *wexe = yc_wide(exe), *wcwd = yc_wide(cwd), *env = yc_env_block(extra);
+    free(extra);
+    PROCESS_INFORMATION pi;
+    HANDLE job = yc_kill_job();
+    BOOL ok = CreateProcessW(wexe, cmd, NULL, NULL, TRUE, CREATE_NO_WINDOW | CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT,
+                             env, wcwd, &si.StartupInfo, &pi);
+    CloseHandle(wr);
+    CloseHandle(nul);
+    if (in != nul) CloseHandle(in);
+    DeleteProcThreadAttributeList(attrs);
+    free(attrs); free(cmd); free(wexe); free(wcwd); free(env); free(exe);
+    if (!ok) { CloseHandle(rd); if (job) CloseHandle(job); return YC_RUN_FAILED; }
+    if (job) AssignProcessToJobObject(job, pi.hProcess);
+    ResumeThread(pi.hThread);
+    CloseHandle(pi.hThread);
+    double started = yc_now();
+    yc_buf b = { 0 };
+    char chunk[16384];
+    DWORD n;
+    bool over = false;
+    int stopped = 0;
+    for (;;) {   /* until every writer closed the pipe (ERROR_BROKEN_PIPE), or a stop */
+        DWORD avail = 0;
+        if (!PeekNamedPipe(rd, NULL, 0, NULL, &avail, NULL)) break;
+        if (avail) {
+            if (!ReadFile(rd, chunk, avail < sizeof chunk ? avail : (DWORD)sizeof chunk, &n, NULL) || !n) break;
+            if (!over) yc_buf_append(&b, chunk, n);
+            if (b.len > max_out) over = true;   /* keep draining, so the command is not blocked writing */
+            continue;
+        }
+        if (yc_cancel_is_set(lim.cancel)) { stopped = YC_RUN_CANCELLED; break; }
+        if (yc_now() - started >= lim.seconds) { stopped = YC_RUN_TIMEOUT; break; }
+        Sleep(50);
+    }
+    CloseHandle(rd);
+    while (!stopped && WaitForSingleObject(pi.hProcess, 50) == WAIT_TIMEOUT) {   /* its output closed; it may still run */
+        if (yc_cancel_is_set(lim.cancel)) stopped = YC_RUN_CANCELLED;
+        else if (yc_now() - started >= lim.seconds) stopped = YC_RUN_TIMEOUT;
+    }
+    if (stopped) {
+        if (job) TerminateJobObject(job, 1);
+        else TerminateProcess(pi.hProcess, 1);
+        WaitForSingleObject(pi.hProcess, 2000);
+    }
+    DWORD code = (DWORD)-1;
+    GetExitCodeProcess(pi.hProcess, &code);
+    CloseHandle(pi.hProcess);
+    if (job) CloseHandle(job);
+    if (stopped && merge_err && !over) {
+        char *note = yc_run_stop_note(argv, stopped, lim.seconds);
+        if (note) { yc_buf_puts(&b, note); free(note); }
+    }
+    if (out && !over && out_len) *out_len = b.len;
+    if (out) *out = over ? (yc_buf_free(&b), NULL) : yc_buf_take(&b);
+    else yc_buf_free(&b);
+    return stopped ? stopped : (int)code;
+}
+
+int yc_run(const char *cwd, char **argv, char **extra_env, char **out, size_t max_out) {
+    return run(cwd, argv, extra_env, out, NULL, max_out, false, NULL);
+}
+
+int yc_run_merged(const char *cwd, char **argv, char **out, size_t max_out) {
+    return run(cwd, argv, NULL, out, NULL, max_out, true, NULL);
+}
+
+int yc_run_bytes(const char *cwd, char **argv, char **out, size_t *out_len, size_t max_out) {
+    return run(cwd, argv, NULL, out, out_len, max_out, false, NULL);
+}
+
+int yc_run_stdin(const char *cwd, char **argv, const char *in_path, char **out, size_t max_out) {
+    return run(cwd, argv, NULL, out, NULL, max_out, false, in_path);
+}
+#endif
