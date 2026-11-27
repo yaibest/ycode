@@ -2715,6 +2715,24 @@ void ui_editor_test_caret(int line, int col) {
 
 /* self test: the view scrolled so line (from 0) is at the top; the lines pinned last frame, "a,b" */
 void ui_editor_test_scroll(int line) { D.sy = (double)line * UI_CODE_LINE; }
+
+/* split view's scroll sync (mdpreview.c), on this pane's editor: the line at the view's top, with
+ * the part of it scrolled past (from 0; -1 no document); and the view moved to put a line there
+ * (clamped when it is next built) */
+double ui_editor_top_line(void) {
+    if (!D.text || D.map) return -1;
+    double r = D.sy / UI_CODE_LINE;
+    long row = (long)floor(r);
+    return (double)line_of_row(row) + (r - (double)row);
+}
+
+void ui_editor_scroll_line(double line) {
+    if (!D.text || D.map || line < 0) return;
+    size_t last = yc_text_lines(D.text) - 1, l = (size_t)line;
+    if (l > last) l = last;
+    D.sy = ((double)row_of(l) + (line - (double)(size_t)line)) * UI_CODE_LINE;
+    D.last_sy = D.sy;   /* not a scroll the caret's slide follows */
+}
 const char *ui_editor_sticky(void) { return sticky_seen; }
 
 void ui_editor_test_ask(void) { ask_agent(); }

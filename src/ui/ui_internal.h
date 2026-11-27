@@ -293,7 +293,9 @@ int ui_tabs_pseudo(cui_ctx *ui, const char *id, const char *title, bool active);
 float ui_tabs_pseudo_width(cui_ctx *ui, const char *title);   /* tabs.c: its width and the gap after it */
 /* text: len bytes (no NUL needed), valid this frame; key: its version (the editor's ui_editor_live_text,
  * or the file's copy), 0 when none is known (it is hashed then) */
-void ui_markdown_preview(cui_ctx *ui, const char *text, size_t len, uint64_t key);
+void ui_markdown_preview(cui_ctx *ui, const char *text, size_t len, uint64_t key, bool follow);   /* follow: scrolled with the pane's editor (split view) */
+int ui_markdown_test_sync(double *editor_line, float *preview_y, double *line_there);   /* self test: times one side was set from the other */
+void ui_markdown_test_jump(float y);   /* self test: the preview moved to y, not by the sync */
 int ui_markdown_test_toc(bool *open, bool *pinned, int *headings);   /* self test */
 void ui_markdown_test_pin(bool on);
 cui_rect ui_markdown_test_bars(void);
@@ -416,6 +418,8 @@ void ui_editor_test_select(int l0, int c0, int l1, int c1);   /* self test */
 bool ui_editor_test_fold_point(int line, float *x, float *y);   /* self test: where a line's fold arrow is */   /* self test: frames that painted the caret */
 void ui_editor_test_comment(void);
 void ui_editor_test_scroll(int line);
+double ui_editor_top_line(void);           /* this pane's editor: the line at the top of its view (fraction scrolled past), -1 none */
+void ui_editor_scroll_line(double line);   /* and the view moved to show that line at the top */
 void ui_editor_test_fold(bool fold);
 void ui_editor_test_fold_moving(bool fold);
 bool ui_editor_test_fold_motion(void);

@@ -565,7 +565,7 @@ static uint64_t path_mix(const char *path) {
     return h;
 }
 
-static void markdown_preview(cui_ctx *ui, int64_t root, const char *path) {
+static void markdown_preview(cui_ctx *ui, int64_t root, const char *path, bool follow) {
     static double since;   /* the wait's start, 0 none */
     size_t n = 0;
     uint64_t key = 0;
@@ -578,7 +578,7 @@ static void markdown_preview(cui_ctx *ui, int64_t root, const char *path) {
             key = fs.body == text && fs.ver ? (fs.ver ^ path_mix(path) ^ (uint64_t)root) & ~(1ull << 62) : 0;   /* (0: hashed) */
         }
     }
-    if (text) { since = 0; ui_markdown_preview(ui, text, n, key); return; }
+    if (text) { since = 0; ui_markdown_preview(ui, text, n, key, follow); return; }
     if (!since) since = cui_time(ui);
     cui_box(ui, .width = CUI_FILL, .height = CUI_FILL, .pad = 32) { kit_skeleton_box(ui, "md-wait", CUI_FILL, CUI_FILL, KIT_SKELETON_TEXT, 24, KIT_AT_ONCE(since)); }
 }
@@ -936,13 +936,13 @@ void ui_file_view(cui_ctx *ui) {
         cui_row(ui, .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_STRETCH, .opacity = shown) {
             cui_column(ui, .width = CUI_FILL, .height = CUI_FILL) { ui_editor_view(ui, root); }
             cui_box(ui, .width = CUI_PX(1), .height = CUI_FILL, .bg = ui_c(ui_pal()->separator)) {}
-            cui_column(ui, .width = CUI_FILL, .height = CUI_FILL) { markdown_preview(ui, root, tab->path); }
+            cui_column(ui, .width = CUI_FILL, .height = CUI_FILL) { markdown_preview(ui, root, tab->path, true); }   /* scrolled with the source */
         }
         return;
     }
     cui_column(ui, .width = CUI_FILL, .height = CUI_FILL, .opacity = shown) {
         if (code) ui_editor_view(ui, root);   /* Winc's editor: the text right under the tabs */
-        else if (text) markdown_preview(ui, root, tab->path);
+        else if (text) markdown_preview(ui, root, tab->path, false);
         else preview(ui, root);
     }
 }

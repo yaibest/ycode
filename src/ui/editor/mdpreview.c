@@ -38,6 +38,8 @@
 #define TOC_MOTION 0.16f
 #define TOC_FLASH 1.2f
 #define MAX_SECTIONS 256
+#define MAX_ANCHORS 2048          /* the blocks the sync maps by; more: the last ones interpolated */
+#define MAX_SYNC_LINES (1u << 20) /* more lines: no scroll sync (the line table would be large) */
 
 typedef struct { int level; char title[160]; size_t from, to; } md_section;   /* text[from, to): a heading and what follows it */
 
@@ -54,6 +56,10 @@ static struct {
     int flash;                     /* the heading clicked, flashing; -1 none */
     ui_clock flash_clock;
     float card_top;                /* where the open card was placed when it opened */
+    uint32_t *ls;                  /* each line's first byte, of the text the sections are for (scroll sync) */
+    size_t nls, cap_ls;            /* 0: too many lines, no sync */
+    struct { double line; float y; } anc[MAX_ANCHORS];   /* source line -> content y, last frame, both rising */
+    int nanc;
 } MD = { .flash = -1 };
 
 static uint64_t text_hash(const char *s, size_t n) {
@@ -70,14 +76,23 @@ static void split(const char *text, size_t len, uint64_t key) {
     if (h == MD.key && MD.n) return;
     MD.key = h;
     MD.n = MD.headings = 0;
+    MD.nls = 0;
+    MD.nanc = 0;
     bool fence = false;
     char fence_c = 0;
     MD.sec[0] = (md_section){ 0, "", 0, len };
     MD.n = 1;
+    bool lines_ok = len < UINT32_MAX;
     for (size_t at = 0; at < len;) {
         const char *line = text + at;
         const char *nl = memchr(line, '\n', len - at);
         size_t n = nl ? (size_t)(nl - line) : len - at;
+        if (lines_ok && MD.nls == MD.cap_ls) {   /* the line table, grown */
+            size_t c = MD.cap_ls ? MD.cap_ls * 2 : 1024;
+            if (c > MAX_SYNC_LINES) lines_ok = false;
+            else { MD.ls = realloc(MD.ls, c * sizeof *MD.ls); if (!MD.ls) abort(); MD.cap_ls = c; }   /* small: fatal when it fails */
+        }
+        if (lines_ok) MD.ls[MD.nls++] = (uint32_t)at;
         size_t k = 0;
         while (k < n && k < 3 && line[k] == ' ') k++;
         if (k + 2 < n + 1 && (line[k] == '`' || line[k] == '~') && k + 2 < n && line[k + 1] == line[k] && line[k + 2] == line[k]) {
@@ -106,6 +121,89 @@ static void split(const char *text, size_t len, uint64_t key) {
         at += n + (nl ? 1 : 0);
     }
     if (MD.n == 1 && MD.sec[0].level == 0) MD.headings = 0;
+    if (!lines_ok) MD.nls = 0;
+}
+
+/* ---- scrolled with the source (split view) ----
+ * The preview's top-level blocks (cui_markdown_blocks) are anchors: the source line each begins at,
+ * and its top in the scrolled content. Between two anchors a line's place is interpolated. The side
+ * the person moves leads: the preview for a moment after its wheel or bar moved it (its glide is
+ * followed too), else the editor whenever its top line changed (keys, wheel, the caret). The other
+ * side is set, with no motion, and that is not taken for a move of its own. */
+static double line_of_byte(size_t at) {
+    size_t lo = 0, hi = MD.nls;
+    while (hi - lo > 1) { size_t mid = (lo + hi) / 2; if (MD.ls[mid] <= at) lo = mid; else hi = mid; }
+    return (double)lo;
+}
+
+static float y_of_line(double line) {
+    int lo = 0, hi = MD.nanc - 1;
+    if (line <= MD.anc[0].line) return MD.anc[0].y;
+    if (line >= MD.anc[hi].line) return MD.anc[hi].y;
+    while (hi - lo > 1) { int mid = (lo + hi) / 2; if (MD.anc[mid].line <= line) lo = mid; else hi = mid; }
+    double span = MD.anc[hi].line - MD.anc[lo].line;
+    return MD.anc[lo].y + (float)(span > 0 ? (line - MD.anc[lo].line) / span : 0) * (MD.anc[hi].y - MD.anc[lo].y);
+}
+
+static double line_of_y(float y) {
+    int lo = 0, hi = MD.nanc - 1;
+    if (y <= MD.anc[0].y) return MD.anc[0].line;
+    if (y >= MD.anc[hi].y) return MD.anc[hi].line;
+    while (hi - lo > 1) { int mid = (lo + hi) / 2; if (MD.anc[mid].y <= y) lo = mid; else hi = mid; }
+    float span = MD.anc[hi].y - MD.anc[lo].y;
+    return MD.anc[lo].line + (span > 0 ? (y - MD.anc[lo].y) / span : 0) * (MD.anc[hi].line - MD.anc[lo].line);
+}
+
+static void anchor(double line, float y) {
+    if (MD.nanc && (line <= MD.anc[MD.nanc - 1].line || y < MD.anc[MD.nanc - 1].y)) return;   /* rising only */
+    if (MD.nanc < MAX_ANCHORS) { MD.anc[MD.nanc].line = line; MD.anc[MD.nanc].y = y; MD.nanc++; }
+}
+
+static struct {
+    int lead;                      /* 0 none, 1 the editor, 2 the preview (for a moment after it moved) */
+    double since;                  /* the preview's last move */
+    double line;                   /* the editor's top line, as last seen or set */
+    float y;                       /* the preview's offset, as last seen */
+    bool have_y, set_editor, set_preview;   /* set by the sync last frame: what came of it is the new baseline */
+} SY;
+static int sync_events;   /* self test: times the other side was set */
+static float test_jump = -1;   /* self test: the preview moved as a person would (its offset, not by the sync) */
+
+/* before the preview's scroll is built: the leader this frame, and the other side set */
+static void sync_scroll(cui_ctx *ui, cui_scroll_info si, float pad) {
+    if (MD.nanc < 2) return;
+    double now = cui_time(ui), e = ui_editor_top_line();
+    if (e < 0) return;
+    if (SY.set_editor) { SY.line = e; SY.set_editor = false; }   /* what the editor made of the line it was given (clamped) */
+    /* the preview moved by itself: the wheel and its glide, the bar, keys, a jump from the outline */
+    bool moved = SY.have_y && !SY.set_preview && fabsf(si.y - SY.y) > 0.5f;
+    SY.set_preview = false;
+    SY.y = si.y;
+    SY.have_y = true;
+    if (si.user_dy != 0 || moved) { SY.lead = 2; SY.since = now; }
+    if (SY.lead == 2 && now - SY.since < 0.3) {   /* the editor follows the preview */
+        double line = line_of_y(si.y + pad);
+        if (fabs(line - SY.line) > 0.01) { ui_editor_scroll_line(line); SY.line = line; SY.set_editor = true; sync_events++; }
+        cui_request_wakeup(ui, 1.0f / 60);
+        return;
+    }
+    SY.lead = 0;
+    if (fabs(e - SY.line) > 0.001) {   /* the editor moved: the preview follows */
+        float y = y_of_line(e) - pad;
+        if (y < 0) y = 0;
+        if (fabsf(y - si.y) > 0.5f) { cui_scroll_jump(ui, "md-preview", y); SY.set_preview = true; sync_events++; }
+        SY.line = e;
+        SY.lead = 1;
+    }
+}
+
+void ui_markdown_test_jump(float y) { test_jump = y; }
+static float synced_y;   /* self test: the preview's scroll last frame */
+int ui_markdown_test_sync(double *editor_line, float *preview_y, double *line_there) {
+    *editor_line = ui_editor_top_line();
+    *preview_y = synced_y;
+    *line_there = MD.nanc >= 2 ? line_of_y(synced_y + PAD) : -1;
+    return sync_events;
 }
 
 /* ---- the outline ---- */
@@ -306,9 +404,10 @@ int ui_markdown_test_toc(bool *open, bool *pinned, int *headings) { *open = MD.o
 void ui_markdown_test_pin(bool on) { MD.pinned = on; }
 cui_rect ui_markdown_test_bars(void) { return last_bars; }
 
-void ui_markdown_preview(cui_ctx *ui, const char *text, size_t len, uint64_t key) {
+void ui_markdown_preview(cui_ctx *ui, const char *text, size_t len, uint64_t key, bool follow) {
     if (!text) { text = ""; len = 0; key = 1; }
     split(text, len, key);
+    follow = follow && MD.nls > 0;
     const yc_palette *p = ui_pal();
     cui_rect area = cui_get_rect(ui, cui_make_id(ui, "md-area"));
     float pad = area.w >= 600 || area.w <= 0 ? PAD : PAD_NARROW;
@@ -330,6 +429,11 @@ void ui_markdown_preview(cui_ctx *ui, const char *text, size_t len, uint64_t key
         MD.y[i] = b.y - scroll_r.y + si.y;
         MD.h[i] = b.h;
     }
+    if (test_jump >= 0) { cui_scroll_jump(ui, "md-preview", test_jump); test_jump = -1; cui_request_redraw(ui); }   /* seen next frame, as a person's move */
+    if (follow) sync_scroll(ui, si, pad);   /* with last frame's anchors */
+    synced_y = si.y;
+    MD.nanc = 0;
+    cui_markdown_block blk[64];
     cui_box(ui, .id = "md-area", .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_FILL) {
         cui_scroll(ui, .id = "md-preview", .width = CUI_FILL, .height = CUI_FILL) {
             cui_row(ui, .width = CUI_FILL, .pad_left = body_left, .pad_top = pad, .pad_bottom = pad) {
@@ -341,12 +445,18 @@ void ui_markdown_preview(cui_ctx *ui, const char *text, size_t len, uint64_t key
                             const md_section *s = &MD.sec[i];
                             cui_box(ui, .id = id, .width = CUI_FILL, .pad_bottom = i + 1 < MD.n ? 12 : 0) {
                                 if (s->to > s->from) cui_markdown(ui, id, text + s->from, .length = (int)(s->to - s->from));   /* (0 would mean "to the NUL") */
+                                if (follow) {   /* this section's blocks, as laid out last frame: anchors for next frame */
+                                    int nb = s->to > s->from ? cui_markdown_blocks(ui, id, blk, 64) : 0;
+                                    if (!nb) anchor(line_of_byte(s->from), MD.y[i]);
+                                    for (int k = 0; k < nb; k++) anchor(line_of_byte(s->from + (size_t)blk[k].offset), MD.y[i] + blk[k].y);
+                                }
                             }
                         }
                     }
                 }
             }
         }
+        if (follow && MD.n) anchor((double)MD.nls, MD.y[MD.n - 1] + MD.h[MD.n - 1]);   /* the end: past the last line */
         if (has_toc && area.w > 0 && body_left >= TOC_ROOM) toc(ui, area, scroll_r, si, area.x + body_left, body_w, pad, pinned_fits);
     }
     (void)p;

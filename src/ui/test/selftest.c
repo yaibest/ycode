@@ -1177,6 +1177,34 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.6;
             break;
         }
+        if (getenv("YCODE_SELFTEST_MDSYNC") && yc_now() - S.step_t > 1.5) {   /* split view: the editor's scroll moves the preview, the preview's the editor */
+            static int phase, editor_led = -1, preview_led = -1;
+            static double line0, at;
+            static float y0;
+            ui_tab *tab = ui_tab_active();
+            if (!tab || tab->kind != TAB_FILE) break;
+            double el, there;
+            float py;
+            if (phase == 0) { tab->mode = FILE_MODE_SPLIT; phase = 1; S.step_t = yc_now() - 0.5; break; }
+            if (phase == 1) { ui_editor_test_scroll(200); phase = 2; S.step_t = yc_now() - 1.0; break; }   /* the editor scrolled: the preview follows */
+            if (phase == 2) {
+                ui_markdown_test_sync(&el, &py, &there);
+                editor_led = py > 100 && fabs(there - el) < 4;
+                shot("md-sync-editor");
+                line0 = el;
+                y0 = py;
+                phase = 3; break;
+            }
+            if (phase == 3) { ui_markdown_test_jump(y0 + 3000); at = yc_now(); phase = 4; break; }   /* the preview moved further down (a wheel turn injected mid-frame is dropped) */
+            ui_markdown_test_sync(&el, &py, &there);
+            if ((py < y0 + 100 || el < line0 + 5) && yc_now() - at < 3) { cui_request_wakeup(ui, 0.02f); break; }   /* a few frames: the sync follows the next one */
+            preview_led = el > line0 + 5 && fabs(there - el) < 4;
+            fprintf(stderr, "selftest: mdsync editor_led=%d preview_led=%d (line %.1f, there %.1f)\n", editor_led, preview_led, el, there);
+            tab->mode = FILE_MODE_SOURCE;
+            clear_env("YCODE_SELFTEST_MDSYNC");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_MDSPLIT") && yc_now() - S.step_t > 1.5) {   /* split view: the preview follows the typing, and a change on disk */
             static int phase, live = -1, disk = -1;
             ui_tab *tab = ui_tab_active();
