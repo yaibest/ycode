@@ -2571,6 +2571,154 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.0;
             break;
         }
+        if (getenv("YCODE_SELFTEST_MCP_REAL") && yc_now() - S.step_t > 1.5) {   /* a real agent calls list_threads (cheapest settings; costs a turn) */
+            static int phase;
+            static int64_t th;
+            static double at;
+            static int answered_seq;
+            const char *agent = getenv("YCODE_SELFTEST_MCP_REAL");
+            ui_thread *w = th > 0 ? model_thread(th) : NULL;
+            if (w && w->ask_seq && w->ask_options && w->ask_seq != answered_seq) {   /* its MCP call's permission, allowed once */
+                yc_msg *m = yc_msg_new(CMD_PERMISSION); m->thread = w->id; m->seq = w->ask_seq; m->s1 = pick_allow(w->ask_options);
+                yc_core_send(m);
+                answered_seq = w->ask_seq;
+            }
+            if (phase == 0) {
+                if (!t) break;
+                M.select_next_new = t->project;
+                const char *choices = !strcmp(agent, "claude-code") ? "{\"model\":\"haiku\",\"thought_level\":\"low\"}" : "{\"thought_level\":\"low\"}";
+                yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
+                m->project = t->project;
+                m->s1 = yc_strdup(agent);
+                m->s2 = yc_strdup("Call the list_threads tool of the ycode MCP server once, then reply with only the number of threads it listed.");
+                m->s4 = yc_strdup(choices);
+                yc_core_send(m);
+                th = -t->id;
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if ((!t || t->id == -th) && yc_now() - at < 10) break;
+                th = t ? t->id : 0;
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {
+                if ((!w || ui_thread_busy(w) || w->turns < 1) && yc_now() - at < 120) break;
+                for (int i = 0; w && i < w->nitems; i++)
+                    fprintf(stderr, "  real item kind=%d st=%d [%.120s] [%.80s] out=[%.400s]\n", w->items[i].kind, w->items[i].status, w->items[i].title ? w->items[i].title : "",
+                            w->items[i].text.p ? w->items[i].text.p : "", w->items[i].output ? w->items[i].output : "");
+                shot("mcp-real");
+                phase = 3; break;
+            }
+            if (th > 0) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 0, 0);
+            clear_env("YCODE_SELFTEST_MCP_REAL");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_MCP") && yc_now() - S.step_t > 1.5) {   /* ycode's MCP service: an agent starts a thread, waits for it, reads it */
+            static int phase, used;
+            static int64_t th;
+            static double at;
+            static char said[400];
+            static int answered[16][2];   /* the child's requests answered as the person would, from the list's summary */
+            for (int k = 0; k < M.nthreads; k++) {
+                ui_thread *x = M.threads[k];
+                bool done = false;
+                for (int a = 0; a < 16; a++) done |= answered[a][0] == (int)x->id && answered[a][1] == x->ask_seq;
+                if (!x->ask_seq || !x->ask_options || done) continue;
+                yc_msg *m = yc_msg_new(CMD_PERMISSION); m->thread = x->id; m->seq = x->ask_seq; m->s1 = pick_allow(x->ask_options);
+                yc_core_send(m);
+                for (int a = 0; a < 16; a++) if (!answered[a][0]) { answered[a][0] = (int)x->id; answered[a][1] = x->ask_seq; break; }
+            }
+            ui_thread *w = th > 0 ? model_thread(th) : NULL;
+            if (phase == 0) {
+                if (!t) break;
+                M.select_next_new = t->project;
+                ui_cmd(CMD_NEW_THREAD, t->project, 0, "mock-claude", "use ycode tools", 0, 0);
+                th = -t->id;
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if ((!t || t->id == -th) && yc_now() - at < 10) break;
+                th = t ? t->id : 0;
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {
+                const char *reply = NULL;
+                for (int i = w ? w->nitems - 1 : -1; i >= 0 && !reply; i--)
+                    if (w->items[i].kind == IT_TEXT && w->items[i].loaded && w->items[i].text.p && strstr(w->items[i].text.p, "mcp:")) reply = w->items[i].text.p;
+                if (!reply && yc_now() - at < 60) break;
+                snprintf(said, sizeof said, "%s", reply ? reply : "");
+                used = strstr(said, "unauth=401 tools=4 listed=1") && !strstr(said, "child=0") && strstr(said, "waited=1 read=1");
+                shot("mcp");
+                phase = 3; break;
+            }
+            fprintf(stderr, "selftest: mcp used=%d (%s)\n", used, said);
+            for (int k = M.nthreads - 1; k >= 0; k--)   /* the parent and the child it started */
+                if (M.threads[k]->id == th || (M.threads[k]->title && strstr(M.threads[k]->title, "child task"))) ui_cmd(CMD_DELETE_THREAD, 0, M.threads[k]->id, NULL, NULL, 0, 0);
+            clear_env("YCODE_SELFTEST_MCP");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_SWITCH") && yc_now() - S.step_t > 1.5) {   /* a thread's agent switched: the conversation handed to the new one */
+            static int phase, switched, handed, plain;
+            static int64_t th;
+            static double at;
+            ui_thread *w = th > 0 ? model_thread(th) : NULL;
+            for (int i = 0; w && i < w->nitems; i++)
+                if (w->items[i].kind == IT_PERMISSION && !w->items[i].resolved) {
+                    yc_msg *m = yc_msg_new(CMD_PERMISSION); m->thread = w->id; m->seq = w->items[i].seq; m->s1 = pick_allow(w->items[i].input);
+                    yc_core_send(m);
+                    w->items[i].resolved = 1;
+                }
+            char path[1100], got[4096] = "";
+            snprintf(path, sizeof path, "%s/mock-claude-prompt.txt", getenv("YCODE_DATA_DIR"));
+            FILE *pf = fopen(path, "r");
+            if (pf) { size_t n = fread(got, 1, sizeof got - 1, pf); got[n] = 0; fclose(pf); }
+            if (phase == 0) {
+                if (!t) break;
+                remove(path);
+                M.select_next_new = t->project;
+                ui_cmd(CMD_NEW_THREAD, t->project, 0, "mock", "the first question", 0, 0);
+                th = -t->id;
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if ((!t || t->id == -th) && yc_now() - at < 10) break;
+                th = t ? t->id : 0;
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {
+                if ((!w || ui_thread_busy(w) || w->turns < 1) && yc_now() - at < 15) break;
+                ui_cmd(CMD_SET_AGENT, 0, w->id, "mock-claude", NULL, 0, 0);
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {
+                bool noted = false;
+                for (int i = 0; i < w->nitems; i++) noted |= w->items[i].kind == IT_INFO && w->items[i].loaded;
+                if ((!w->agent || strcmp(w->agent, "mock-claude") || !noted) && yc_now() - at < 10) break;
+                switched = w->agent && !strcmp(w->agent, "mock-claude") && noted && !w->can_revert;
+                shot("switch-agent");
+                ui_cmd(CMD_PROMPT, 0, w->id, "the follow-up", NULL, 0, 0);
+                at = yc_now(); phase = 4; break;
+            }
+            if (phase == 4) {
+                if ((!strstr(got, "the follow-up") || ui_thread_busy(w)) && yc_now() - at < 15) break;
+                handed = strstr(got, "<conversation>") && strstr(got, "the first question") && strstr(got, "Mock agent") && strstr(got, "the follow-up");
+                if (!handed) fprintf(stderr, "selftest: switch got [%.300s]\n", got);
+                ui_cmd(CMD_PROMPT, 0, w->id, "a third one", NULL, 0, 0);
+                at = yc_now(); phase = 5; break;
+            }
+            if (phase == 5) {   /* only the first message after the switch carries it */
+                if ((!strstr(got, "a third one") || ui_thread_busy(w)) && yc_now() - at < 15) break;
+                plain = !strcmp(got, "a third one");
+                phase = 6; break;
+            }
+            fprintf(stderr, "selftest: switch switched=%d handed=%d plain=%d\n", switched, handed, plain);
+            if (th > 0) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 0, 0);
+            clear_env("YCODE_SELFTEST_SWITCH");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_IMPORT") && yc_now() - S.step_t > 1.5) {   /* the agents' own sessions listed, one imported as a thread */
             static int phase, listed, made, marked;
             static double at;

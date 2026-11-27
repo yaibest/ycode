@@ -17,8 +17,12 @@
  *     drv_acp.c       driver: Agent Client Protocol v1
  *     drv_claude.c    driver: Claude Code stream-json control protocol
  *     drv_codex.c     driver: codex app-server
+ *     handoff.c       a thread's conversation as text for the agent it is switched to
  *     import.c        Claude Code's and Codex's own session files read into items (no I/O; fuzz_import)
  *     import_scan.c   finding those files (RK_IMPORTS) and making a thread of one (CMD_IMPORT_THREAD)
+ *   mcp/              ycode's MCP service for the agents it runs
+ *     http.c          just enough HTTP/1.1: requests from a connection's bytes (fuzz_http)
+ *     mcp.c           the service on 127.0.0.1: a token per thread, list / read / start / wait threads
  *   git/              git, on the thread pool
  *     jobs.c          work on the pool: diffs, commit, push, checkpoints
  *     gitops.c        the git and gh commands those jobs run
@@ -124,6 +128,8 @@ typedef struct yc_thread {
     int64_t limit_until;                   /* its last turn hit a usage limit that resets then (Unix s): it goes on then, 0 none */
     int limit_item;                        /* the error item that says so (its seq) */
     bool unresponsive;
+    int handoff_turn;                      /* its turns when its agent was switched (0 never): the next agent gets the
+                                              conversation so far with its first message (handoff.c); no rewinding past it */
     double idle_since;                     /* when it last went idle with its agent running (yc_now), 0 not: hibernation's clock */
     struct yc_thread *next;
 } yc_thread;
@@ -299,6 +305,9 @@ void yc_job_restore(yc_thread *t, int turn);            /* put the files back to
 void yc_files_op(int64_t root, int op, const char *rel, const char *to);   /* CMD_FILE_OP */
 void yc_search_replace(int64_t root, const char *query, const char *repl, const char *filters, int flags);   /* CMD_SEARCH_REPLACE */
 void yc_backup_save(int64_t root, const char *rel, const char *text);   /* CMD_BACKUP_SAVE; NULL text removes it */
+yc_thread *yc_new_thread(int64_t project, const char *agent, bool worktree, const char *prompt);   /* core.c: made by the core (mcp.c) */
+/* handoff.c: the first message to an agent taking a thread over: the conversation so far, then message */
+char *yc_handoff_text(const yc_item *items, int n, const char *from, const char *message);
 char *yc_res_imports(const char *root, yc_rkey key, const char *extra, size_t *n, char **err);   /* import_scan.c: RK_IMPORTS */
 char *yc_import_known_sessions(void);    /* the loop's: "agent \t session \t thread" a line each, RK_IMPORTS' extra */
 void yc_import_thread(const char *path, const char *agent, const char *cwd, const char *session);   /* CMD_IMPORT_THREAD */

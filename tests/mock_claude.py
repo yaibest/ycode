@@ -44,6 +44,43 @@ def tool_result(tool_id, text, parent=None):
     send({"type": "user", "parent_tool_use_id": parent,
           "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": tool_id, "content": text}]}})
 
+def mcp_config():   # ycode's MCP service as drv_claude passes it: --mcp-config <file>
+    for i, a in enumerate(sys.argv):
+        if a == "--mcp-config" and i + 1 < len(sys.argv):
+            with open(sys.argv[i + 1]) as f: return json.load(f)["mcpServers"]["ycode"]
+    return None
+
+def use_ycode_tools():   # what an agent does with them: a child thread on a task, waited for, read (as a real one would over MCP)
+    import urllib.request, urllib.error
+    cfg = mcp_config()
+    if not cfg: return "mcp: none"
+    ids = [0]
+    def rpc(method, params=None, auth=True):
+        ids[0] += 1
+        body = json.dumps({"jsonrpc": "2.0", "id": ids[0], "method": method, "params": params or {}}).encode()
+        headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
+        if auth: headers.update(cfg.get("headers", {}))
+        req = urllib.request.Request(cfg["url"], data=body, headers=headers, method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=120) as r: return r.status, json.loads(r.read() or b"{}")
+        except urllib.error.HTTPError as e: return e.code, {}
+    def call(name, args):
+        st, r = rpc("tools/call", {"name": name, "arguments": args})
+        return r.get("result", {}).get("content", [{}])[0].get("text", "")
+    unauth, _ = rpc("tools/list", auth=False)
+    st, init = rpc("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "mock", "version": "1"}})
+    st, tl = rpc("tools/list")
+    tools = len(tl.get("result", {}).get("tools", []))
+    listed = "(this thread)" in call("list_threads", {})
+    started = call("start_thread", {"task": "child task: write the file", "agent": "mock", "worktree": False})
+    import re
+    m = re.search(r"Started thread (\d+)", started)
+    child = int(m.group(1)) if m else 0
+    waited = call("wait_thread", {"thread_id": child, "timeout_seconds": 60}) if child else ""
+    read = call("read_thread", {"thread_id": child}) if child else ""
+    return "mcp: unauth=%d tools=%d listed=%d child=%d waited=%d read=%d" % (
+        unauth, tools, listed, child, "finished its turn" in waited, "child task" in read)
+
 def turn(text):
     send({"type": "system", "subtype": "init", "session_id": SESSION, "model": "mock-big", "permissionMode": "default",
           "slash_commands": [], "tools": ["Agent", "Read", "Bash"]})
@@ -109,6 +146,8 @@ def turn(text):
             send({"type": "system", "subtype": "task_notification", "task_id": "bg1", "tool_use_id": bash, "status": "completed", "summary": "done"})
             send({"type": "system", "subtype": "background_tasks_changed", "tasks": []})
         threading.Thread(target=ended, daemon=True).start()
+    elif "use ycode tools" in text:   # ycode's MCP service, for real over HTTP
+        say(use_ycode_tools())
     else:
         say("Done.")
     send({"type": "result", "subtype": "success", "is_error": False, "session_id": SESSION, "total_cost_usd": 0.0,
@@ -140,4 +179,6 @@ for line in sys.stdin:
         content = msg.get("message", {}).get("content", [])
         text = " ".join(b.get("text", "") for b in content if isinstance(b, dict))
         if ACTIVE.is_set(): STEERS.append(text); continue   # into the running turn
+        if os.environ.get("YCODE_DATA_DIR"):   # the prompt as it came, for the agent-switch test
+            with open(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-claude-prompt.txt"), "w") as f: f.write(text)
         turn(text)

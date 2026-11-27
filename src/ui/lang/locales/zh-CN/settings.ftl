@@ -91,3 +91,6 @@ settings-density-desc = 全部显示；只显示失败的（和正在运行的�
 settings-density-all = 全部
 settings-density-failed = 失败的
 settings-density-none = 不显示
+settings-group-agent-tools = 协作
+settings-agent-tools = 允许 agent 使用其他会话
+settings-agent-tools-desc = ycode 启动的 agent 可以列出和阅读这个项目的会话、为一个任务开新会话（默认在单独的工作树里）并等它做完。每次调用和 agent 的其他工具一样先征得你的同意。agent 下次启动时生效。

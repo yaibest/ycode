@@ -25,6 +25,7 @@ typedef struct {
     const char *queue;            /* its queued messages, JSON [{text, files}], or NULL (schema 6) */
     bool pinned, archived;        /* the list's (schema 7) */
     int64_t snooze_until;
+    int handoff;                  /* its turns when its agent was switched, 0 never (schema 8) */
 } yc_thread_row;
 
 typedef struct {
@@ -55,6 +56,7 @@ void yc_store_set_review(int64_t thread, const char *review);   /* NULL: none */
 void yc_store_set_usage(int64_t thread, const char *usage);     /* "used size\tcost" */
 void yc_store_set_parent(int64_t thread, int64_t parent, int parent_seq);
 void yc_store_set_queue(int64_t thread, const char *queue);   /* NULL: none */
+void yc_store_set_handoff(int64_t thread, int turn);
 void yc_store_set_marks(int64_t thread, bool pinned, bool archived, int64_t snooze_until);
 void yc_store_put_item(const yc_item_row *row);
 void yc_store_delete_items_from(int64_t thread, int seq);   /* removes items with seq >= seq */

@@ -9,6 +9,7 @@
  *   revert: thread/revert { beforeTurnId } */
 #include "core/agent/acp.h"
 #include "core/core_internal.h"
+#include "core/mcp/mcp.h"
 #include "os/env.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -494,7 +495,9 @@ static void on_item(yc_thread *t, yyjson_val *item, bool done) {
     } else if (!strcmp(type, "mcpToolCall")) {
         char *title = yc_printf("%s: %s", yc_jstr(item, "server") ? yc_jstr(item, "server") : "mcp", yc_jstr(item, "tool") ? yc_jstr(item, "tool") : "");
         char *args = yc_jwrite(yyjson_obj_get(item, "arguments"));
-        char *res = yc_jwrite(yyjson_obj_get(item, "result"));
+        yyjson_val *result = yyjson_obj_get(item, "result"), *error = yyjson_obj_get(item, "error");
+        const char *emsg = yc_jstr(error, "message");   /* a failed call: what failed, not "null" */
+        char *res = result && !yyjson_is_null(result) ? yc_jwrite(result) : emsg ? yc_strdup(emsg) : error && !yyjson_is_null(error) ? yc_jwrite(error) : NULL;
         yc_ev_tool(t, id, title, "other", st, args, done ? res : NULL);
         free(title); free(args); free(res);
     } else if (!strcmp(type, "collabAgentToolCall")) {   /* a sub-agent: its spawning is a row (its prompt); the waits and
@@ -677,6 +680,43 @@ static void on_approval(yc_thread *t, const char *id_json, const char *method, y
     free(title);
 }
 
+/* An MCP server's question (mcpServer/elicitation/request): Codex asks this way before it calls a server's tool
+ * (2026-11-27, codex 0.172: "Allow ... ?" with a form). Shown as a request; its token marks it ("e" then the id)
+ * so the answer is an elicitation's, {action, content}, the form filled from its defaults */
+static void on_elicitation(yc_thread *t, const char *id_json, yyjson_val *p) {
+    const char *msg = yc_jstr(p, "message"), *server = yc_jstr(p, "serverName"), *mode = yc_jstr(p, "mode");
+    if (mode && !strcmp(mode, "url")) { yc_rpc_respond_error(sess(t)->rpc, id_json, -32601, "Not supported by this client"); return; }
+    char *title = yc_printf("%s: %s", server ? server : "MCP", msg ? msg : "");
+    static const char *opts =
+        "[{\"optionId\":\"accept\",\"name\":\"\\u0001core-allow-once\",\"kind\":\"allow_once\"},"
+        "{\"optionId\":\"decline\",\"name\":\"\\u0001core-reject\",\"kind\":\"reject_once\"}]";
+    char *schema = yc_jwrite(yyjson_obj_get(p, "requestedSchema"));
+    char *token = yc_printf("e%s\x1f%s", id_json, schema ? schema : "{}");
+    yc_ev_permission(t, title, NULL, opts, token);
+    free(token); free(schema); free(title);
+}
+
+/* an accepted form's content: each field its default, else true, the first choice, 0 or "" */
+static yyjson_mut_val *form_content(yyjson_mut_doc *d, const char *schema_json) {
+    yyjson_mut_val *c = yyjson_mut_obj(d);
+    yyjson_doc *sd = schema_json ? yyjson_read(schema_json, strlen(schema_json), 0) : NULL;
+    yyjson_val *props = yyjson_obj_get(yyjson_doc_get_root(sd), "properties");
+    size_t i, n;
+    yyjson_val *k, *v;
+    yyjson_obj_foreach(props, i, n, k, v) {
+        const char *name = yyjson_get_str(k), *type = yc_jstr(v, "type");
+        yyjson_val *def = yyjson_obj_get(v, "default"), *en = yyjson_obj_get(v, "enum");
+        if (!name) continue;
+        if (def && !yyjson_is_null(def)) yyjson_mut_obj_add_val(d, c, name, yyjson_val_mut_copy(d, def));
+        else if (type && !strcmp(type, "boolean")) yyjson_mut_obj_add_bool(d, c, name, true);
+        else if (yyjson_arr_size(en)) yyjson_mut_obj_add_val(d, c, name, yyjson_val_mut_copy(d, yyjson_arr_get_first(en)));
+        else if (type && (!strcmp(type, "number") || !strcmp(type, "integer"))) yyjson_mut_obj_add_int(d, c, name, 0);
+        else if (type && !strcmp(type, "string")) yyjson_mut_obj_add_str(d, c, name, "");
+    }
+    yyjson_doc_free(sd);
+    return c;
+}
+
 static void on_response(yc_thread *t, int64_t id, yyjson_val *msg) {
     cx_sess *s = sess(t);
     yyjson_val *result = yyjson_obj_get(msg, "result");
@@ -794,6 +834,7 @@ static void on_message(yc_rpc *r, yyjson_val *msg, void *u) {
         char *id_json = yyjson_val_write(idv, 0, NULL);
         if (strstr(method, "requestApproval") && (strstr(method, "commandExecution") || strstr(method, "fileChange")))
             on_approval(t, id_json, method, yyjson_obj_get(msg, "params"));
+        else if (!strcmp(method, "mcpServer/elicitation/request")) on_elicitation(t, id_json, yyjson_obj_get(msg, "params"));
         else yc_rpc_respond_error(r, id_json, -32601, "Not supported by this client");
         free(id_json);
     } else if (method) {
@@ -838,7 +879,26 @@ static bool start(yc_thread *t) {
     s->model = yc_want_take(t, "model");
     s->effort = yc_want_take(t, "thought_level");
     s->tier = yc_want_take(t, "_speed");
-    s->rpc = yc_rpc_spawn(&CORE.loop, argv, yc_thread_cwd(t), yc_env_list(), &RPC, t, &err);
+    /* ycode's tools (core/mcp/mcp.c): its config given as -c, the token in its environment, not in the command line */
+    const char *tok = yc_setting_bool("agents.ycodeTools", true) && yc_mcp_port() ? yc_mcp_token(t->id) : NULL;
+    char *url = tok ? yc_printf("mcp_servers.ycode.url=\"http://127.0.0.1:%d/mcp\"", yc_mcp_port()) : NULL;
+    char *tok_env = tok ? yc_printf("YCODE_MCP_TOKEN=%s", tok) : NULL;
+    if (tok) {
+        int n = 0;
+        while (argv[n]) n++;
+        argv = realloc(argv, sizeof(char *) * (size_t)(n + 7));
+        if (!argv) abort();
+        argv[n++] = yc_strdup("-c"); argv[n++] = yc_strdup(url);
+        argv[n++] = yc_strdup("-c"); argv[n++] = yc_strdup("mcp_servers.ycode.bearer_token_env_var=\"YCODE_MCP_TOKEN\"");
+        argv[n++] = yc_strdup("-c"); argv[n++] = yc_strdup("mcp_servers.ycode.tool_timeout_sec=3700");
+        argv[n] = NULL;
+    }
+    char *extra[] = { tok_env, NULL };
+    char **env = yc_env_with(extra);
+    s->rpc = yc_rpc_spawn(&CORE.loop, argv, yc_thread_cwd(t), env, &RPC, t, &err);
+    yc_env_free_list(env);
+    free(url);
+    free(tok_env);
     yc_argv_free(argv);
     if (!s->rpc) {
         t->drv = NULL;
@@ -888,6 +948,16 @@ static void drv_answer(yc_thread *t, yc_item *it, const char *option) {
     if (!s || !it->token) return;
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *res = yyjson_mut_obj(d);
+    if (it->token[0] == 'e') {   /* an MCP server's question: an elicitation's answer */
+        const char *sep = strchr(it->token, '\x1f');
+        char *id_json = sep ? yc_strndup(it->token + 1, (size_t)(sep - it->token - 1)) : yc_strdup(it->token + 1);
+        bool accept = option && !strcmp(option, "accept");
+        yyjson_mut_obj_add_str(d, res, "action", accept ? "accept" : "decline");
+        if (accept) yyjson_mut_obj_add_val(d, res, "content", form_content(d, sep ? sep + 1 : NULL));
+        yc_rpc_respond(s->rpc, id_json, d, res);
+        free(id_json);
+        return;
+    }
     yyjson_mut_obj_add_strcpy(d, res, "decision", option ? option : "cancel");
     yc_rpc_respond(s->rpc, it->token, d, res);
 }
@@ -917,7 +987,7 @@ static void drv_shutdown(yc_thread *t) {
     free_sess(s);
 }
 
-static bool drv_can_rollback(yc_thread *t) { return true; }
+static bool drv_can_rollback(yc_thread *t) { return !t->handoff_turn; }   /* not past a switch of agent: no session has those turns */
 
 /* Keeps turns 1..keep: everything from turn keep+1 on goes, by its turn id. */
 static bool drv_rollback(yc_thread *t, int keep) {
