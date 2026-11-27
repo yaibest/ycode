@@ -117,6 +117,8 @@ typedef struct yc_thread {
     int nqueue, queue_ids;
     bool queue_held, queue_due;
     double cancel_at;                      /* when a stop was asked (yc_now), 0 none; unresponsive past YC_STOP_GRACE */
+    bool pinned, archived;                 /* the list's: kept in its row (schema 7) */
+    int64_t snooze_until;                  /* out of the list until then (Unix s), 0 not; the core clears it when it passes */
     int64_t limit_until;                   /* its last turn hit a usage limit that resets then (Unix s): it goes on then, 0 none */
     int limit_item;                        /* the error item that says so (its seq) */
     bool unresponsive;

@@ -298,6 +298,32 @@ static void check_limits(void) {
     }
 }
 
+static void marks_emit(yc_thread *t) {
+    yc_msg *m = yc_msg_new(EV_MARKS);
+    m->thread = t->id;
+    m->i1 = t->pinned;
+    m->i2 = t->archived;
+    m->ver = (uint64_t)(t->snooze_until > 0 ? t->snooze_until : 0);
+    yc_emit(m);
+}
+
+static void cmd_mark(yc_thread *t, int what, int64_t value) {
+    if (t->parent) return;   /* a sub-agent's conversation is not in the list */
+    if (what == YC_MARK_PIN) t->pinned = value != 0;
+    else if (what == YC_MARK_ARCHIVE) { t->archived = value != 0; if (t->archived) t->pinned = false; }
+    else if (what == YC_MARK_SNOOZE) t->snooze_until = value > (int64_t)time(NULL) ? value : 0;
+    else return;
+    yc_store_set_marks(t->id, t->pinned, t->archived, t->snooze_until);
+    marks_emit(t);
+}
+
+/* a snooze past its time: back in the list */
+static void check_snoozes(void) {
+    int64_t now = (int64_t)time(NULL);
+    for (yc_thread *t = CORE.threads; t; t = t->next)
+        if (t->snooze_until && now >= t->snooze_until) { t->snooze_until = 0; yc_store_set_marks(t->id, t->pinned, t->archived, 0); marks_emit(t); }
+}
+
 static void cmd_force_stop(yc_thread *t) {
     if (!turn_runs(t)) return;
     if (t->drv) t->driver->shutdown(t);   /* the process group; the next message starts it again on the same session */
@@ -452,7 +478,7 @@ static void cmd_cancel(yc_thread *t) {
 /* Back to the files and the conversation as they were after `turn`. Only
  * when the agent can rewind its conversation as well; otherwise the history
  * and the files would disagree, so nothing is touched. */
-static void cmd_revert(yc_thread *t, int turn) {
+static void cmd_revert(yc_thread *t, int turn, bool keep_files) {
     if (t->status == TH_RUNNING || t->status == TH_STARTING) { yc_toast(YC_T("core-stop-first"), 0); return; }
     if (turn < 0 || turn >= t->turn) return;
     if (!t->driver->can_rollback(t)) { yc_toast(YC_T("core-no-rewind"), 0); return; }
@@ -472,7 +498,7 @@ static void cmd_revert(yc_thread *t, int turn) {
     t->turn = turn;
     t->counts_dirty = true;
     yc_emit_summary(t);
-    yc_job_restore(t, turn);
+    if (!keep_files) yc_job_restore(t, turn);   /* kept: only the conversation went back */
     yc_msg *c = yc_msg_new(EV_CHECKPOINTS);
     c->thread = t->id;
     c->i1 = t->turn;
@@ -532,6 +558,7 @@ void yc_core_handle(yc_msg *m) {
     case CMD_QUEUE: if (t) cmd_queue(t, m->i1, m->seq, m->s1); break;
     case CMD_FORCE_STOP: if (t) cmd_force_stop(t); break;
     case CMD_NO_AUTO_CONTINUE: if (t && t->limit_until) limit_done(t); break;
+    case CMD_THREAD_MARK: if (t) cmd_mark(t, m->i1, (int64_t)(uint32_t)m->seq); break;
     case CMD_CANCEL: if (t) cmd_cancel(t); break;
     case CMD_PERMISSION: if (t) cmd_permission(t, m->seq, m->s1); break;
     case CMD_SET_CONFIG:
@@ -539,7 +566,7 @@ void yc_core_handle(yc_msg *m) {
         else if (t) yc_want_put(t, m->s1, m->s2);   /* no session yet: its start takes it (an old thread shows its agent's last options) */
         break;
     case CMD_RENAME_THREAD: if (t) yc_ev_title(t, m->s1); break;
-    case CMD_REVERT: if (t) cmd_revert(t, m->i1); break;
+    case CMD_REVERT: if (t) cmd_revert(t, m->i1, m->seq == 1); break;
     case CMD_REVIEWED: if (t && t->review.turn && (m->i1 == 0 || m->i1 == t->review.turn)) yc_set_review(t, NULL); break;
     case CMD_ATTACH_IMAGE: yc_attach_image(m->thread, m->project, m->seq, m->blob, m->nblob); m->blob = NULL; m->nblob = 0; break;   /* the bytes are its */
     case CMD_REFRESH_AGENTS: yc_agents_load(); yc_res_invalidate((yc_rkey){ RK_AGENTS, 0, 0, NULL }); break;
@@ -557,7 +584,8 @@ void yc_core_handle(yc_msg *m) {
     case CMD_GIT_COMMIT: case CMD_GIT_PUSH: if (folder) yc_job_git(m->kind, yc_root_project(m->thread), m->thread, folder, m->s1, m->s2, m->i1); break;
     case CMD_GIT_DISCARD: if (folder && m->s1) yc_job_git(m->kind, yc_root_project(m->thread), m->thread, folder, NULL, m->s1, 0); break;
     case CMD_GIT_SWITCH: if (folder && m->s1) yc_job_git(m->kind, yc_root_project(m->thread), m->thread, folder, NULL, m->s1, m->i1); break;
-    case CMD_GIT_PULL: case CMD_GIT_FETCH: if (folder) yc_job_git(m->kind, yc_root_project(m->thread), m->thread, folder, NULL, NULL, 0); break;
+    case CMD_GIT_PULL: case CMD_GIT_FETCH: case CMD_GIT_PR: if (folder) yc_job_git(m->kind, yc_root_project(m->thread), m->thread, folder, NULL, NULL, 0); break;
+    case CMD_GIT_MESSAGE: if (folder) yc_job_git(m->kind, yc_root_project(m->thread), m->thread, folder, NULL, m->s2, 0); break;
     case CMD_GIT_STAGE: if (folder && m->s1) yc_job_stage(yc_root_project(m->thread), folder, m->s1, m->s2); break;
     /* the terminals' commands carry a root in `thread` (termhost.c), not a thread */
     case CMD_TERM_OPEN: yc_term_open(m->thread, m->i3, m->i1, m->i2, m->seq, m->s1, m->s2, m->s3); break;
@@ -630,7 +658,7 @@ static void on_env_ready(uv_async_t *a) {
     env_arrived();
 }
 
-static void on_flush(uv_timer_t *h) { (void)h; yc_flush_all(); check_stops(); check_limits(); }
+static void on_flush(uv_timer_t *h) { (void)h; yc_flush_all(); check_stops(); check_limits(); check_snoozes(); }
 
 /* ---- startup: load the database and show it ---- */
 
@@ -674,6 +702,9 @@ static void load_thread(void *u, const yc_thread_row *r) {
     }
     yyjson_doc_free(qd);
     t->queue_held = t->nqueue > 0;
+    t->pinned = r->pinned;
+    t->archived = r->archived;
+    t->snooze_until = r->snooze_until;
     t->loaded = false;
     const yc_agent *a = yc_agent_find(t->agent);
     t->driver = a ? a->driver : &YC_DRIVER_ACP;
@@ -707,6 +738,7 @@ static void core_main(void *arg) {
         yc_emit_summary(t);   /* its items wait until the UI looks at it (RK_ITEMS) */
         yc_emit_usage(t);
         if (t->nqueue) queue_emit(t);
+        if (t->pinned || t->archived || t->snooze_until) marks_emit(t);
         yc_msg *c = yc_msg_new(EV_CHECKPOINTS);
         c->thread = t->id;
         c->i1 = t->turn;

@@ -24,6 +24,14 @@ static void attach(ui_thread *t, const char *path) {
     t->attach[t->nattach++] = yc_strdup(path);
 }
 
+void ui_composer_attach_json(ui_thread *t, const char *files_json) {
+    yyjson_doc *d = files_json ? yyjson_read(files_json, strlen(files_json), 0) : NULL;
+    size_t i, n;
+    yyjson_val *x;
+    yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, x) if (yyjson_is_str(x)) attach(t, yyjson_get_str(x));
+    yyjson_doc_free(d);
+}
+
 static void detach(ui_thread *t, int i) {
     if (i < 0 || i >= t->nattach) return;
     free(t->attach[i]);

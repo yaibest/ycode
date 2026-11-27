@@ -45,6 +45,60 @@ static bool listed(const ui_thread *t) {
     return !cur || t->project == cur->id;
 }
 
+/* out of its project's group: pinned (the pinned group shows it), archived, snoozed (their groups at the foot) */
+static bool set_apart(const ui_thread *t) { return t->pinned || t->archived || t->snooze_until > 0; }
+
+/* the last pin, archive or snooze, undone from the line over the list for UNDO_SECONDS */
+#define UNDO_SECONDS 5.0
+static struct { int64_t thread; int what; int64_t was; char label[200]; double at; } undo;
+
+static void mark(ui_thread *t, int what, int64_t value, int label_id) {
+    undo.thread = t->id;
+    undo.what = what;
+    undo.was = what == YC_MARK_PIN ? t->pinned : what == YC_MARK_ARCHIVE ? t->archived : t->snooze_until;
+    yc_tr_fmt(undo.label, sizeof undo.label, label_id, 1, (const yc_targ[]){ TS("title", t->title ? t->title : TR(common_thread)) });
+    undo.at = yc_now();
+    ui_cmd(CMD_THREAD_MARK, 0, t->id, NULL, NULL, what, (int)value);
+}
+
+void ui_thread_list_test_mark(int64_t thread, int what, int64_t value) {   /* self test: as the menu would */
+    ui_thread *t = model_thread(thread);
+    if (t) mark(t, what, value, what == YC_MARK_PIN ? TR_threads_pinned_note : what == YC_MARK_ARCHIVE ? TR_threads_archived_note : TR_threads_snoozed_note);
+}
+void ui_thread_list_test_undo(void) { if (undo.thread) ui_cmd(CMD_THREAD_MARK, 0, undo.thread, NULL, NULL, undo.what, (int)undo.was); undo.thread = 0; }
+
+/* tomorrow at 9 (local) */
+static int64_t tomorrow_morning(void) {
+    time_t now = time(NULL);
+    struct tm lt;
+#ifdef _WIN32
+    localtime_s(&lt, &now);
+#else
+    localtime_r(&now, &lt);
+#endif
+    lt.tm_mday += 1;
+    lt.tm_hour = 9;
+    lt.tm_min = lt.tm_sec = 0;
+    return (int64_t)mktime(&lt);
+}
+
+/* the row's menu (right click, and its ... button): pin, snooze, archive, rename, delete */
+static void thread_menu(cui_ctx *ui, ui_thread *t) {
+    if (kit_menu_item(ui, t->pinned ? TR(threads_unpin) : TR(threads_pin), .icon = CUI_ICON_BOOKMARK))
+        mark(t, YC_MARK_PIN, !t->pinned, t->pinned ? TR_threads_unpinned_note : TR_threads_pinned_note);
+    if (t->snooze_until) {
+        if (kit_menu_item(ui, TR(threads_unsnooze), .icon = CUI_ICON_CLOCK)) mark(t, YC_MARK_SNOOZE, 0, TR_threads_unsnoozed_note);
+    } else {
+        if (kit_menu_item(ui, TR(threads_snooze_hour), .icon = CUI_ICON_CLOCK)) mark(t, YC_MARK_SNOOZE, (int64_t)time(NULL) + 3600, TR_threads_snoozed_note);
+        if (kit_menu_item(ui, TR(threads_snooze_tomorrow), .icon = CUI_ICON_CLOCK)) mark(t, YC_MARK_SNOOZE, tomorrow_morning(), TR_threads_snoozed_note);
+    }
+    if (kit_menu_item(ui, t->archived ? TR(threads_unarchive) : TR(threads_archive), .icon = CUI_ICON_ARCHIVE))
+        mark(t, YC_MARK_ARCHIVE, !t->archived, t->archived ? TR_threads_unarchived_note : TR_threads_archived_note);
+    kit_menu_separator(ui);
+    if (kit_menu_item(ui, TR(common_rename), .icon = CUI_ICON_SQUARE_PEN)) ui_start_rename(t);
+    if (kit_menu_item(ui, TR(sidebar_delete_thread), .icon = CUI_ICON_TRASH_2, .danger = true)) ui_cmd(CMD_DELETE_THREAD, 0, t->id, NULL, NULL, 0, 0);
+}
+
 static bool to_review(const ui_thread *t) { return t->review.turn > 0 && !waiting(t) && !ui_thread_busy(t); }   /* the core's (EV_SUMMARY) */
 
 void ui_thread_list_counts(int *wait, int *running, int *review) {
@@ -292,18 +346,12 @@ static void thread_row(cui_ctx *ui, ui_thread *t, int group, time_t now) {
             snprintf(tip, sizeof tip, "%s%s%s", t->ask_title ? yc_tr_core_rot(t->ask_title) : "", t->ask_detail ? "\n" : "", t->ask_detail ? t->ask_detail : "");
             kit_tooltip(ui, tip, UI_K_NONE);
         }
-        kit_context_menu(ui, "thread-menu") {
-            if (kit_menu_item(ui, TR(common_rename), .icon = CUI_ICON_SQUARE_PEN)) ui_start_rename(t);
-            if (kit_menu_item(ui, TR(sidebar_delete_thread), .icon = CUI_ICON_TRASH_2, .danger = true)) ui_cmd(CMD_DELETE_THREAD, 0, t->id, NULL, NULL, 0, 0);
-        }
+        kit_context_menu(ui, "thread-menu") { thread_menu(ui, t); }
         if (two && t->ask_seq && (rp.hovered || test_answer == t->id))
             cui_column(ui, .width = CUI_FILL, .height = CUI_FILL, .justify = CUI_JUSTIFY_END) { ask_buttons(ui, t); }
         else if (rp.hovered && !rp.chip && !rp.review && !two)
             cui_row(ui, .width = CUI_FILL, .height = CUI_FILL, .justify = CUI_JUSTIFY_END, .align = CUI_ALIGN_CENTER, .pad_right = 12) {
-                kit_dropdown(ui, "More", .icon = CUI_ICON_ELLIPSIS, .tip = TR(common_more), .placement = CUI_PLACE_BOTTOM_END, .width = 200) {
-                    if (kit_menu_item(ui, TR(common_rename), .icon = CUI_ICON_SQUARE_PEN)) ui_start_rename(t);
-                    if (kit_menu_item(ui, TR(sidebar_delete_thread), .icon = CUI_ICON_TRASH_2, .danger = true)) ui_cmd(CMD_DELETE_THREAD, 0, t->id, NULL, NULL, 0, 0);
-                }
+                kit_dropdown(ui, "More", .icon = CUI_ICON_ELLIPSIS, .tip = TR(common_more), .placement = CUI_PLACE_BOTTOM_END, .width = 220) { thread_menu(ui, t); }
             }
     }
     cui_pop_id(ui);
@@ -378,21 +426,25 @@ static bool shown_in_group(const ui_project *pr, int rank, const ui_thread *t) {
 }
 
 static void project_group(cui_ctx *ui, ui_project *pr, time_t now) {
-    int count = 0, rows = 0;
-    for (int i = 0; i < M.nthreads; i++)
-        if (M.threads[i]->project == pr->id) rows += shown_in_group(pr, count++, M.threads[i]);
+    int count = 0, rows = 0, apart = 0;
+    for (int i = 0; i < M.nthreads; i++) {
+        if (M.threads[i]->project != pr->id) continue;
+        if (set_apart(M.threads[i])) apart++;
+        else rows += shown_in_group(pr, count++, M.threads[i]);
+    }
     cui_push_id_int(ui, (int)pr->id);
     float fold = project_head(ui, pr, count);
     bool more = count > THREADS_SHOWN;
-    float full = (float)(rows + more + (count == 0)) * UI_TREE_ROW;
+    bool empty = !count && !apart;   /* "No threads yet": not when its threads are pinned, snoozed or archived */
+    float full = (float)(rows + more + empty) * UI_TREE_ROW;
     if (kit_fold_begin(ui, fold, !pr->collapsed, full)) {
         int rank = 0;
         for (int i = 0; i < M.nthreads; i++) {   /* newest first */
             ui_thread *t = M.threads[i];
-            if (t->project != pr->id) continue;
+            if (t->project != pr->id || set_apart(t)) continue;
             if (shown_in_group(pr, rank++, t)) thread_row(ui, t, 1, now);
         }
-        if (more || !count) {
+        if (more || empty) {
             more_paint mp;
             memset(&mp, 0, sizeof mp);
             if (!count) TRF(mp.label, sizeof mp.label, sidebar_no_threads, TS("keys", ui_keys(UI_K_NEW_THREAD)));
@@ -406,9 +458,61 @@ static void project_group(cui_ctx *ui, ui_project *pr, time_t now) {
     cui_pop_id(ui);
 }
 
+/* a group of rows at the list's level (pinned, snoozed, archived): its head, then its threads, folding */
+static void side_group(cui_ctx *ui, const char *id, const char *title, bool *closed, bool (*in)(const ui_thread *), time_t now) {
+    int n = 0;
+    for (int i = 0; i < M.nthreads; i++) n += in(M.threads[i]) && listed(M.threads[i]);
+    if (!n) return;
+    char count[16];
+    snprintf(count, sizeof count, "%d", n);
+    float fold;
+    if (kit_group(ui, id, !*closed, &fold, .title = title, .count = count, .box = KIT_NO_BOX, .chevron_x = 18) == KIT_HIT_ROW) *closed = !*closed;
+    if (kit_fold_begin(ui, fold, !*closed, (float)n * UI_TREE_ROW)) {
+        for (int i = 0; i < M.nthreads; i++) if (in(M.threads[i]) && listed(M.threads[i])) thread_row(ui, M.threads[i], 1, now);
+        kit_fold_end(ui);
+    }
+}
+
+static bool is_pinned(const ui_thread *t) { return t->pinned && !t->archived && !t->snooze_until; }
+static bool is_snoozed(const ui_thread *t) { return t->snooze_until > 0 && !t->archived; }
+static bool is_archived(const ui_thread *t) { return t->archived; }
+
+static char query[128];   /* the search over the list: titles and project names, archived ones too */
+static int found_built;   /* self test */
+int ui_thread_list_test_found(void) { return found_built; }
+void ui_thread_list_test_search(const char *q) { snprintf(query, sizeof query, "%s", q ? q : ""); }
+
+static bool icontains(const char *s, const char *q) {
+    size_t n = strlen(q);
+    for (; s && *s; s++) if (!strncasecmp(s, q, n)) return true;
+    return false;
+}
+
 void ui_thread_list(cui_ctx *ui) {
     time_t now = time(NULL);
+    static bool pinned_closed, snoozed_closed = true, archived_closed = true;
+    if (M.nthreads > 0)
+        cui_box(ui, .width = CUI_FILL, .pad_x = 10, .pad_bottom = 6) {
+            kit_search_field(ui, "thread-search", query, sizeof query, TR(threads_search), false, NULL);
+        }
     cui_scroll(ui, .id = "threads", .width = CUI_FILL, .height = CUI_FILL, .gap = 0) {
+        if (query[0]) {   /* found: every project's, archived and snoozed too */
+            found_built = 0;
+            for (int i = 0; i < M.nthreads; i++) {
+                ui_thread *t = M.threads[i];
+                const ui_project *pr = model_project(t->project);
+                if (icontains(t->title, query) || (pr && icontains(pr->name, query))) { thread_row(ui, t, 2, now); found_built++; }
+            }
+            if (!found_built) cui_box(ui, .width = CUI_FILL, .pad = 12) { kit_text(ui, TR(threads_none_found), .small = true, .tone = KIT_TONE_DIM); }
+            continue;
+        }
+        if (undo.thread && yc_now() - undo.at < UNDO_SECONDS) {   /* the last pin, snooze or archive: undo */
+            cui_request_wakeup(ui, (float)(UNDO_SECONDS - (yc_now() - undo.at)));
+            cui_row(ui, .width = CUI_FILL, .pad_x = 16, .pad_y = 4, .gap = 8, .align = CUI_ALIGN_CENTER) {
+                kit_text(ui, undo.label, .small = true, .tone = KIT_TONE_MUTED, .fill = true, .nowrap = true);
+                if (kit_link(ui, "undo", TR(threads_undo))) { ui_cmd(CMD_THREAD_MARK, 0, undo.thread, NULL, NULL, undo.what, (int)undo.was); undo.thread = 0; }
+            }
+        }
         if (!ui_res_epoch()) {   /* the core's first list not here yet (EV_HELLO comes after it): placeholder rows */
             static double since;
             if (!since) since = cui_time(ui);
@@ -432,9 +536,12 @@ void ui_thread_list(cui_ctx *ui) {
                 kit_fold_end(ui);
             }
         }
+        side_group(ui, "pinned", TR(threads_pinned), &pinned_closed, is_pinned, now);
         ui_project *cur = model_current_project();
         for (int pi = 0; pi < M.nprojects; pi++)
             if (ui_layout_thread() || !cur || &M.projects[pi] == cur) project_group(ui, &M.projects[pi], now);
+        side_group(ui, "snoozed", TR(threads_snoozed), &snoozed_closed, is_snoozed, now);
+        side_group(ui, "archived", TR(threads_archived), &archived_closed, is_archived, now);
     }
     hot = hot_next;
     memset(&hot_next, 0, sizeof hot_next);

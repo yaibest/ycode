@@ -801,6 +801,32 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: notify asked=1 answered=1 ended=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    notifications: a request answered on it, a turn's end"
 else echo "FAIL  notifications: a request answered on it, a turn's end"; grep "selftest: notify\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; fail=1; fi
+# review notes on a turn's diff (the mock's write): written on the selected change, listed over the diff, sent to
+# the thread as one message with the file and line, then gone. Shot notes
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_NOTES=1 "$BIN" 2>&1)
+if grep -q "selftest: notes noted=1 sent=1 cleared=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    review notes on a diff, sent as one message"
+else echo "FAIL  review notes on a diff, sent as one message"; grep "selftest: notes\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; fail=1; fi
+# the thread list: pinned, archived (and undone), snoozed until a time the core clears, searched. Shot thread-marks
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_MARKS=1 "$BIN" 2>&1)
+if grep -q "selftest: marks pinned=1 archived=1 undone=1 snoozed=1 back=1 found=1 none=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    thread list: pin, archive, undo, snooze, search"
+else echo "FAIL  thread list: pin, archive, undo, snooze, search"; grep "selftest: marks\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; fail=1; fi
+# a commit message written by an agent (YCODE_TEXT_CMD stands for Claude Code's haiku), new files in what it reads;
+# a commit a hook refused, kept for "Ask the agent to fix it"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_TEXT_CMD="printf 'Add a greeting line\n\nThe mock agent wrote it.'" YCODE_SELFTEST_GITGEN=1 "$BIN" 2>&1)
+if grep -q "selftest: gitgen written=1 failed=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    commit message by an agent; a failed commit kept for it"
+else echo "FAIL  commit message by an agent; a failed commit kept for it"; grep "selftest: gitgen\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; fail=1; fi
+# back to before a message (mock-claude rewinds) with the files kept: one turn left, the message in the composer
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_EDITFROM=1 "$BIN" 2>&1)
+if grep -q "selftest: editfrom back=1 composer=1 kept=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    edit from a message: the conversation back, the files kept, the message to edit"
+else echo "FAIL  edit from a message: the conversation back, the files kept, the message to edit"; grep "selftest: editfrom\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; fail=1; fi
 # a picture pasted into the composer: its bytes to the core (the UI writes no file), kept in the data folder,
 # its path attached to the composer, sent with the message. Shot paste-attached
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \

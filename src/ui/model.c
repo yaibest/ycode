@@ -1279,6 +1279,11 @@ void model_apply(yc_msg *m) {
         if (t) ui_res_note_ver(ui_rkey(RK_ITEMS, t->id), m->ver);
         break;
     }
+    case EV_MARKS: {
+        ui_thread *t = model_thread(m->thread);
+        if (t) { t->pinned = m->i1 != 0; t->archived = m->i2 != 0; t->snooze_until = (int64_t)m->ver; }
+        break;
+    }
     case EV_QUEUE: {
         ui_thread *t = model_thread(m->thread);
         if (t) { parse_queue(t, m->s1); t->queue_held = m->i1 != 0; }
@@ -1316,10 +1321,17 @@ void model_apply(yc_msg *m) {
         break;
     }
     case EV_GIT_DONE:
+        if (m->i2 == CMD_GIT_MESSAGE) {   /* the message written: into the box (the person commits it) */
+            M.git_writing = false;
+            if (m->i1 && m->s1) snprintf(M.commit_msg, sizeof M.commit_msg, "%s", m->s1);
+            else { yc_replace(&M.toast_text, m->s1); M.toast_tone = 2; }
+            break;
+        }
         M.git_busy = false;
         yc_replace(&M.toast_text, m->s1);
         M.toast_tone = m->i1 ? 1 : 2;
-        if (m->i1 && m->i2 == CMD_GIT_COMMIT) { M.commit_msg[0] = 0; M.commit_amend = false; }
+        if (m->i1 && m->i2 == CMD_GIT_COMMIT) { M.commit_msg[0] = 0; M.commit_amend = false; yc_replace(&M.git_fail, NULL); }
+        if (!m->i1 && m->i2 == CMD_GIT_COMMIT) { yc_replace(&M.git_fail, m->s1); M.git_fail_root = m->thread; }   /* for the agent to fix */
         break;
     case EV_RUN_CONFIGS: ui_term_run_configs_edited(m->thread); break;
     case EV_FORMATTED: ui_editor_formatted(m->thread, m->seq, m->s1, m->s2, m->s3); break;

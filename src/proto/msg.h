@@ -66,6 +66,7 @@ enum {
                           at start, and again after every change, to every client */
     EV_ATTACHED,       /* CMD_ATTACH_IMAGE's answer: thread, project and seq as it asked, s1 the picture's path in the data folder,
                           or NULL and s2 why not (core/fs/attach.c) */
+    EV_MARKS,          /* thread, i1 pinned, i2 archived, ver snoozed until (Unix s, 0 not): how the list shows it (kept in its row) */
     EV_QUEUE,          /* thread, s1 its queued messages, JSON [{id, text, files}] (files as CMD_PROMPT's s2), i1 1: held (the
                           turn before was stopped or failed, or the app restarted): they wait for CMD_QUEUE resume */
 };
@@ -85,7 +86,8 @@ enum {
     CMD_PERMISSION,        /* thread, seq, s1 option id (NULL: cancelled) */
     CMD_SET_CONFIG,        /* thread, s1 config id, s2 value */
     CMD_RENAME_THREAD,     /* thread, s1 title */
-    CMD_REVERT,            /* thread, i1 turn: files and conversation back to just after that turn */
+    CMD_REVERT,            /* thread, i1 turn: files and conversation back to just after that turn; seq 1: the conversation only,
+                              the files stay as they are */
     CMD_REFRESH_AGENTS,
     CMD_GIT_COMMIT,        /* thread the root (a folder's commands name its root: EV_PROJECT i1, EV_THREAD i3), s1 message, s2 the files to commit (one a line; NULL: what is staged, else every change),
                               i1 GIT_COMMIT_*; EV_GIT_DONE */
@@ -94,6 +96,9 @@ enum {
     CMD_GIT_SWITCH,        /* thread the root, s1 a branch or tag, i1 YC_SWITCH_* (below); EV_GIT_DONE, then the threads on that folder take the branch */
     CMD_GIT_PULL,          /* thread the root: pull (fast-forward only); EV_GIT_DONE */
     CMD_GIT_FETCH,         /* thread the root: fetch every remote; EV_GIT_DONE */
+    CMD_GIT_MESSAGE,       /* thread the root, s2 the files (as CMD_GIT_COMMIT's): a commit message written by an installed agent
+                              (Claude Code's haiku, else Codex; YCODE_TEXT_CMD in tests) from their diff; EV_GIT_DONE s1 it */
+    CMD_GIT_PR,            /* thread the root: `gh pr create --fill --web`, the pull request's page opened to confirm; EV_GIT_DONE */
     CMD_GIT_STAGE,         /* thread the root, s1 path, s2 the staging area's new text for it (NULL: out of the staging area) */
     CMD_TERM_OPEN,         /* thread: the root the shell is for (a project's folder or a worktree: its threads share its shells), not a
                               thread; i3 the terminal (0..YC_TERMS-1), i1 cols, i2 rows, seq the UI's generation for it: echoed in its
@@ -128,11 +133,13 @@ enum {
     CMD_QUEUE,             /* thread, i1 YC_QUEUE_*, seq the queued message's id, s1 its new text (edit); EV_QUEUE */
     CMD_FORCE_STOP,        /* thread: its agent ended (it did not stop when asked, EV_STATUS i2), the turn with it */
     CMD_NO_AUTO_CONTINUE,  /* thread: the turn that hit its usage limit is not continued when the limit resets */
+    CMD_THREAD_MARK,       /* thread, i1 YC_MARK_*, seq its value (pinned, archived: 0 / 1; snooze: until, Unix s, 0 none); EV_MARKS */
 };
 
 /* CMD_QUEUE's ops. CMD_PROMPT while a turn runs queues the message, or (i1 1) steers it into the turn when
  * the agent can (Claude Code, Codex; not a "/" command), queued when it cannot */
 enum { YC_QUEUE_REMOVE = 0, YC_QUEUE_EDIT, YC_QUEUE_SEND_NOW, YC_QUEUE_RESUME };
+enum { YC_MARK_PIN = 0, YC_MARK_ARCHIVE, YC_MARK_SNOOZE };   /* CMD_THREAD_MARK */
 #define YC_QUEUE 16            /* messages a thread queues; past it, refused with a toast */
 #define YC_STOP_GRACE 15.0     /* seconds a stop may take before the thread is called unresponsive (YCODE_STOP_GRACE in tests) */
 /* An agent's usage limits as it last said (RK_AGENTOPTS "limits:<agent>", kept across runs): JSON [{name, used, resets}],

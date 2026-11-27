@@ -88,6 +88,8 @@ typedef struct {
     int nqueue;
     bool queue_held;              /* they wait for "go on" (the turn before was stopped or failed, or after a restart) */
     bool unresponsive;            /* it did not stop when asked (EV_STATUS i2): it can be stopped by force */
+    bool pinned, archived;        /* the list's (EV_MARKS) */
+    int64_t snooze_until;         /* out of the list until then (Unix s), 0 not */
     int reveal_seq, reveal_frames;   /* the conversation goes to this item (a sub-agent's card) for so many frames, 0 none */
     uint64_t opts_ver;
     bool draft_worktree;          /* a draft's: the thread it becomes gets a worktree */
@@ -254,7 +256,10 @@ typedef struct {
     bool diff_loading;            /* nothing to show yet */
     const char *diff_error;       /* the copy's reason (not a repository), or NULL */
     bool git_busy;
-    char commit_msg[512];
+    bool git_writing;             /* a commit message being written by an agent (CMD_GIT_MESSAGE) */
+    char *git_fail;               /* the last commit's failure (git's words), for "Ask the agent to fix it"; NULL none */
+    int64_t git_fail_root;
+    char commit_msg[2048];
     bool commit_amend;            /* the Git view's "Amend the last commit" */
     char **commit_skip;           /* files left out of the commit (their box unticked) */
     int ncommit_skip;

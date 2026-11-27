@@ -34,3 +34,42 @@ composer-working-steer = The agent is working. What you send now goes into this 
     [macos] ⌘↵
    *[other] Ctrl+Enter
 } queues it).
+notes-full = Too many notes: send or clear some first.
+notes-add-tip = Write a note on this change
+notes-pick-tip = Pick a change to write a note on it
+notes-add-title = A note on this change, for the agent
+notes-placeholder = What should change here?
+notes-save = Save note
+notes-message-head = Please revise the code as these review notes say:
+notes-removed = { " (removed lines)" }
+notes-sent = { $n ->
+    [one] Sent { $n } note to the agent
+   *[other] Sent { $n } notes to the agent
+}
+notes-count = { $n ->
+    [one] { $n } review note
+   *[other] { $n } review notes
+}
+notes-clear = Clear
+notes-send = Send to the agent
+notes-no-thread = No thread on this folder to send them to
+notes-remove = Remove the note
+threads-pin = Pin
+threads-unpin = Unpin
+threads-snooze-hour = Remind me in an hour
+threads-snooze-tomorrow = Remind me tomorrow morning
+threads-unsnooze = Back in the list now
+threads-archive = Archive
+threads-unarchive = Unarchive
+threads-pinned = Pinned
+threads-snoozed = Later
+threads-archived = Archived
+threads-pinned-note = Pinned "{ $title }"
+threads-unpinned-note = Unpinned "{ $title }"
+threads-snoozed-note = "{ $title }" comes back later
+threads-unsnoozed-note = "{ $title }" is back in the list
+threads-archived-note = Archived "{ $title }"
+threads-unarchived-note = "{ $title }" is back from the archive
+threads-undo = Undo
+threads-search = Search threads
+threads-none-found = No thread matches

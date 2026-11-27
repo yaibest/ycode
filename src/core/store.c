@@ -134,7 +134,15 @@ static void migrate(void) {
         "PRAGMA user_version = 6",
     };
     if (user_version() < 5 && !migrate_to(5, to5, sizeof to5 / sizeof to5[0])) return;
-    if (user_version() < 6) migrate_to(6, to6, sizeof to6 / sizeof to6[0]);
+    /* 7: how the thread list shows it: pinned, archived, snoozed until */
+    static const char *const to7[] = {
+        "ALTER TABLE threads ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE threads ADD COLUMN archived INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE threads ADD COLUMN snooze_until INTEGER NOT NULL DEFAULT 0",
+        "PRAGMA user_version = 7",
+    };
+    if (user_version() < 6 && !migrate_to(6, to6, sizeof to6 / sizeof to6[0])) return;
+    if (user_version() < 7) migrate_to(7, to7, sizeof to7 / sizeof to7[0]);
 }
 
 bool yc_store_open(const char *path) {
@@ -168,12 +176,13 @@ void yc_store_load(const yc_store_load_cb *cb, void *u) {
     sqlite3_stmt *st = prep("SELECT id, name, path FROM projects ORDER BY id");
     while (st && sqlite3_step(st) == SQLITE_ROW) cb->project(u, sqlite3_column_int64(st, 0), col(st, 1), col(st, 2));
     sqlite3_finalize(st);
-    st = prep("SELECT id, project_id, title, agent_id, session_id, branch, worktree, updated, turns, items, last_seq, review, usage, parent, parent_seq, queue FROM threads"
+    st = prep("SELECT id, project_id, title, agent_id, session_id, branch, worktree, updated, turns, items, last_seq, review, usage, parent, parent_seq, queue, pinned, archived, snooze_until FROM threads"
               " ORDER BY updated DESC, id DESC");
     while (st && sqlite3_step(st) == SQLITE_ROW) {
         yc_thread_row r = { sqlite3_column_int64(st, 0), sqlite3_column_int64(st, 1), sqlite3_column_int64(st, 7), col(st, 2), col(st, 3),
                             col(st, 4), col(st, 5), col(st, 6), sqlite3_column_int(st, 8), sqlite3_column_int(st, 9), sqlite3_column_int(st, 10),
-                            col(st, 11), col(st, 12), sqlite3_column_int64(st, 13), sqlite3_column_int(st, 14), col(st, 15) };
+                            col(st, 11), col(st, 12), sqlite3_column_int64(st, 13), sqlite3_column_int(st, 14), col(st, 15), sqlite3_column_int(st, 16) != 0,
+                            sqlite3_column_int(st, 17) != 0, sqlite3_column_int64(st, 18) };
         cb->thread(u, &r);
     }
     sqlite3_finalize(st);
@@ -300,6 +309,12 @@ void yc_store_delete_thread(int64_t id) {
     sqlite3_bind_int64(st, 1, id);
     sqlite3_bind_int64(st, 2, id);
     step_done(st);
+}
+
+void yc_store_set_marks(int64_t thread, bool pinned, bool archived, int64_t snooze_until) {
+    sqlite3_stmt *st = prep_kept("UPDATE threads SET pinned = ?, archived = ?, snooze_until = ? WHERE id = ?");
+    sqlite3_bind_int(st, 1, pinned); sqlite3_bind_int(st, 2, archived); sqlite3_bind_int64(st, 3, snooze_until); sqlite3_bind_int64(st, 4, thread);
+    step_kept(st);
 }
 
 void yc_store_set_queue(int64_t thread, const char *queue) {

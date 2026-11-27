@@ -24,6 +24,7 @@ struct job {
     int seq;                       /* diffs: the UI's request, echoed in the events (0: the core's own reload) */
     int64_t project, thread;
     char *path, *a, *b, *message, *err;
+    char **argv;                   /* a commit message's writer, worked out on the loop (the agent catalog is the loop's) */
     void (*done)(int64_t thread, void *u);
     void *u;
 };
@@ -35,6 +36,7 @@ static void run_after(void *u, bool ran) {
     job *j = u;
     if (ran && j->after) j->after(j);
     free(j->path); free(j->a); free(j->b); free(j->message); free(j->err);
+    yc_argv_free(j->argv);
     free(j);
 }
 
@@ -140,8 +142,117 @@ static void git_changed(const char *repo) {
 
 /* ---- commit and push ---- */
 
+#define MESSAGE_DIFF (24u << 10)   /* the diff a commit message is written from, cut there */
+
+/* what a commit of these paths (one a line; NULL every change) would hold: the staged diff, else the working tree's */
+static char *commit_diff(const char *repo, const char *paths) {
+    char *out = NULL;
+    char *staged[] = { "git", "diff", "--cached", "--stat", "-p", NULL };
+    yc_run(repo, staged, NULL, &out, 4u << 20);
+    if (out && *out) return out;
+    free(out);
+    out = NULL;
+    char *argv[72] = { "git", "diff", "HEAD", "--stat", "-p", "--" };
+    int n = 6;
+    char *copy = paths ? yc_strdup(paths) : NULL;
+    for (char *p = copy ? strtok(copy, "\n") : NULL; p && n < 70; p = strtok(NULL, "\n")) argv[n++] = p;
+    argv[n] = NULL;
+    yc_run(repo, argv, NULL, &out, 4u << 20);
+    /* and the new files git does not follow yet (a diff leaves them out): their start */
+    char *others[72] = { "git", "ls-files", "--others", "--exclude-standard", "--" }, *list = NULL;
+    int k = 5;
+    for (int i = 6; i < n && k < 70; i++) others[k++] = argv[i];
+    others[k] = NULL;
+    yc_run(repo, others, NULL, &list, 1u << 20);
+    yc_buf b = { 0 };
+    if (out) yc_buf_puts(&b, out);
+    int files = 0;
+    for (char *p = list ? strtok(list, "\n") : NULL; p && files < 20; p = strtok(NULL, "\n"), files++) {
+        char *path = yc_printf("%s/%s", repo, p), head[2048];
+        FILE *f = fopen(path, "rb");
+        size_t got = f ? fread(head, 1, sizeof head - 1, f) : 0;
+        if (f) fclose(f);
+        head[got] = 0;
+        yc_buf_puts(&b, "\nNew file ");
+        yc_buf_puts(&b, p);
+        yc_buf_puts(&b, ":\n");
+        yc_buf_puts(&b, head);
+        free(path);
+    }
+    free(list);
+    free(out);
+    free(copy);
+    return b.len ? yc_buf_take(&b) : (yc_buf_free(&b), NULL);
+}
+
+/* the writer's answer as a commit message: no fences, no blank lines around it */
+static char *clean_message(char *s) {
+    if (!s) return NULL;
+    char *p = s;
+    while (*p == ' ' || *p == '\n' || *p == '\r') p++;
+    if (!strncmp(p, "```", 3)) { p = strchr(p, '\n'); p = p ? p + 1 : s + strlen(s); }
+    char *out = yc_strdup(p);
+    free(s);
+    size_t n = strlen(out);
+    while (n && (out[n - 1] == '\n' || out[n - 1] == ' ' || out[n - 1] == '\r')) out[--n] = 0;
+    if (n >= 3 && !strcmp(out + n - 3, "```")) { out[n - 3] = 0; n -= 3; while (n && out[n - 1] == '\n') out[--n] = 0; }
+    return out;
+}
+
+static char *write_message(job *j, char **summary) {
+    char *diff = commit_diff(j->path, j->a);
+    if (!diff || !*diff) { free(diff); return yc_strdup(YC_T("core-message-nothing")); }
+    if (strlen(diff) > MESSAGE_DIFF) { size_t n = MESSAGE_DIFF; while (n && ((unsigned char)diff[n] & 0xC0) == 0x80) n--; diff[n] = 0; }
+    char *path = yc_printf("%s/commit-message-%p.txt", CORE.data_dir, (void *)j);
+    FILE *f = fopen(path, "wb");
+    if (!f) { free(diff); free(path); return yc_strdup(YC_T("core-message-failed")); }
+    fputs("Write a git commit message for the change below: a subject line of at most 72 characters in the imperative mood, "
+          "then, when the change needs it, a blank line and a few short lines saying what changed and why. "
+          "Reply with the commit message only, no quotes or code fences.\n\n", f);
+    fputs(diff, f);
+    fclose(f);
+    free(diff);
+    char *out = NULL;
+    int rc = yc_run_stdin(j->path, j->argv, path, &out, 64u << 10);
+    remove(path);
+    free(path);
+    out = clean_message(out);
+    if (rc != 0 || !out || !*out) { free(out); return yc_strdup(YC_T("core-message-failed")); }
+    *summary = out;
+    return NULL;
+}
+
+/* who writes a commit message: YCODE_TEXT_CMD (tests), else Claude Code with its cheapest model, else Codex; NULL none */
+static char **message_writer(void) {
+    const char *test = getenv("YCODE_TEXT_CMD");
+    char **argv = calloc(12, sizeof(char *));
+    if (!argv) abort();
+    if (test && *test) { argv[0] = yc_strdup("/bin/sh"); argv[1] = yc_strdup("-c"); argv[2] = yc_strdup(test); return argv; }
+    free(argv);
+    const yc_agent *claude = yc_agent_find("claude-code"), *codex = yc_agent_find("codex-cli");
+    char **base = claude ? yc_agent_argv(claude, NULL) : NULL;
+    if (base) {
+        argv = calloc(12, sizeof(char *));
+        argv[0] = yc_strdup(base[0]);
+        const char *more[] = { "-p", "--model", "haiku", "--effort", "low", "--output-format", "text", NULL };
+        for (int i = 0; more[i]; i++) argv[i + 1] = yc_strdup(more[i]);
+        yc_argv_free(base);
+        return argv;
+    }
+    base = codex ? yc_agent_argv(codex, NULL) : NULL;
+    if (base) {
+        argv = calloc(12, sizeof(char *));
+        argv[0] = yc_strdup(base[0]);
+        const char *more[] = { "exec", "--skip-git-repo-check", "-c", "model_reasoning_effort=\"low\"", "-", NULL };
+        for (int i = 0; more[i]; i++) argv[i + 1] = yc_strdup(more[i]);
+        yc_argv_free(base);
+        return argv;
+    }
+    return NULL;
+}
+
 static bool uses_network(const job *j) {
-    return j->kind == CMD_GIT_PUSH || j->kind == CMD_GIT_PULL || j->kind == CMD_GIT_FETCH ||
+    return j->kind == CMD_GIT_PUSH || j->kind == CMD_GIT_PULL || j->kind == CMD_GIT_FETCH || j->kind == CMD_GIT_MESSAGE || j->kind == CMD_GIT_PR ||
            (j->kind == CMD_GIT_COMMIT && (j->flags & GIT_COMMIT_PUSH));
 }
 
@@ -166,6 +277,14 @@ static void git_work(job *j) {
     } else if (j->kind == CMD_GIT_FETCH) {
         err = yc_git_fetch(j->path);
         if (!err) summary = yc_strdup("Fetched.");
+    } else if (j->kind == CMD_GIT_MESSAGE) {
+        err = j->argv ? write_message(j, &summary) : yc_strdup(YC_T("core-message-no-agent"));
+    } else if (j->kind == CMD_GIT_PR) {   /* the page to create it on, filled from the commits: the person confirms it there */
+        char *argv[] = { "gh", "pr", "create", "--fill", "--web", NULL }, *out = NULL;
+        int rc = yc_run_merged(j->path, argv, &out, 64u << 10);
+        if (rc != 0) err = out && *out ? yc_strdup(out) : yc_strdup(YC_T("core-pr-failed"));
+        else summary = yc_strdup(YC_T("core-pr-opened"));
+        free(out);
     } else err = yc_git_push(j->path);
     yc_msg *m = yc_msg_new(EV_GIT_DONE);
     m->project = j->project;
@@ -223,6 +342,7 @@ void yc_job_git(int kind, int64_t project, int64_t root, const char *path, const
     /* amending with no message keeps the last one's */
     j->message = message && *message ? yc_strdup(message) : (flags & GIT_COMMIT_AMEND) ? NULL : yc_strdup("Changes from ycode");
     j->a = paths && *paths ? yc_strdup(paths) : NULL;
+    if (kind == CMD_GIT_MESSAGE) j->argv = message_writer();
     bool net = uses_network(j);
     job_start(j, net ? YC_LANE_NET : YC_LANE_GIT, YC_PRIO_VISIBLE, YC_TASK_KEEP, NULL, net ? NET_SECONDS : 0);
 }

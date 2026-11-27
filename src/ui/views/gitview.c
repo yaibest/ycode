@@ -256,6 +256,27 @@ static bool cbutton(cui_ctx *ui, const char *id, const char *label, bool primary
     return kit_button(ui, id, label, primary ? KIT_BUTTON_TINTED : KIT_BUTTON_NEUTRAL, enabled);
 }
 
+/* the ticked files (one a line), NULL when all are */
+static char *ticked_paths(void) {
+    int total = 0, ticked = group_ticked(-1, &total);
+    if (ticked >= total) return NULL;
+    yc_buf b = { 0 };
+    for (int i = 0; i < M.ndiff; i++)
+        if (!skipped(M.diff_files[i].path)) { yc_buf_append(&b, M.diff_files[i].path, strlen(M.diff_files[i].path)); yc_buf_append(&b, "\n", 1); }
+    return yc_buf_take(&b);
+}
+
+/* a commit message for the ticked files, written by an installed agent (core/git/jobs.c) */
+static void write_message(int64_t root) {
+    M.git_writing = true;
+    yc_msg *m = yc_msg_new(CMD_GIT_MESSAGE);
+    m->thread = root;
+    m->s2 = ticked_paths();
+    yc_core_send(m);
+}
+
+void ui_git_test_write_message(int64_t root) { write_message(root); }   /* self test: as "Write it with AI" */
+
 static void commit(int64_t root, bool push) {
     /* the ticked files; every change ticked: NULL, so what is staged (hunks) still commits alone */
     int total = 0, ticked = group_ticked(-1, &total);
@@ -286,6 +307,9 @@ static void commit_card(cui_ctx *ui, int64_t root) {
                    .border_color = ui_c(p->accent), .pad = 8, .gap = 6) {
             cui_row(ui, .width = CUI_FILL, .gap = 6, .align = CUI_ALIGN_CENTER) {
                 kit_checkbox(ui, "check-" "Amend the last commit", TR(git_amend), &M.commit_amend);
+                cui_box(ui, .width = CUI_FILL) {}
+                if (M.git_writing) kit_spinner(ui, 12);
+                else if (kit_link(ui, "write-message", TR(git_write_message)) && ticked > 0) write_message(root);
             }
             int f = kit_textarea(ui, "commit-msg", M.commit_msg, sizeof M.commit_msg, .placeholder = commit_hint(), .height = 48, .disabled = M.git_busy);
             if (f & CUI_FOCUSED) commit_focused = true;
@@ -301,8 +325,27 @@ static void commit_card(cui_ctx *ui, int64_t root) {
                 if (M.git_busy) kit_spinner(ui, 14);
                 kit_dropdown(ui, "git-more", .icon = CUI_ICON_CHEVRON_DOWN, .tip = TR(common_more)) {
                     if (kit_menu_item(ui, TR(git_push))) { M.git_busy = true; ui_cmd(CMD_GIT_PUSH, 0, root, NULL, NULL, 0, 0); }
+                    if (kit_menu_item(ui, TR(git_open_pr))) { M.git_busy = true; ui_cmd(CMD_GIT_PR, 0, root, NULL, NULL, 0, 0); }
                     if (kit_menu_item(ui, TR(git_tick_all))) for (int i = 0; i < M.ndiff; i++) set_skip(M.diff_files[i].path, is_other_repo(M.diff_files[i].path));
                     if (kit_menu_item(ui, TR(git_untick_all))) for (int i = 0; i < M.ndiff; i++) set_skip(M.diff_files[i].path, true);
+                }
+            }
+            if (M.git_fail && M.git_fail_root == root) {   /* the commit failed (a hook, a conflict): what git said, and the agent to fix it */
+                cui_column(ui, .width = CUI_FILL, .gap = 4, .pad = 6, .radius = 6, .bg = ui_c(yc_alpha(p->error, 0.08f))) {
+                    char head[400];
+                    snprintf(head, sizeof head, "%.390s", M.git_fail);
+                    kit_text(ui, head, .small = true, .tone = KIT_TONE_ERROR, .fill = true);
+                    cui_row(ui, .width = CUI_FILL, .gap = 8, .justify = CUI_JUSTIFY_END) {
+                        if (kit_link(ui, "fail-dismiss", TR(git_dismiss))) yc_replace(&M.git_fail, NULL);
+                        ui_thread *to = ui_thread_on_root(root);
+                        if (to && kit_button(ui, "fail-fix", TR(git_fix_with_agent), KIT_BUTTON_TINTED, true)) {
+                            char *msg = yc_printf("%s\n\n```\n%s\n```", TR(git_fix_prompt), M.git_fail);
+                            ui_cmd(CMD_PROMPT, 0, to->id, msg, NULL, 0, 0);
+                            free(msg);
+                            yc_replace(&M.git_fail, NULL);
+                            ui_select_thread(to->id);
+                        }
+                    }
                 }
             }
         }
@@ -852,6 +895,8 @@ void ui_diff_tab(cui_ctx *ui) {
     else if (!t && (M.diff_root != root || M.diff_turn)) ui_load_root_changes(root);
     model_changes_use(YC_PRIO_VISIBLE);
     if (t) review_bar(ui, t);
+    int64_t note_thread = M.diff_turn ? M.diff_thread : 0;   /* notes on a turn's diff are its thread's; on the working tree, the folder's */
+    ui_notes_bar(ui, note_thread, root);
     static double wait_since;   /* the changes or the file's texts on their way: code placeholders, at once */
     if (M.diff_selected < 0 || M.diff_selected >= M.ndiff) {
         if (M.diff_loading) {
@@ -886,6 +931,8 @@ void ui_diff_tab(cui_ctx *ui) {
     bool inline_mode = ui_pref(PREF_DIFF_INLINE) != 0;   /* Git > Inline View; the toolbar's toggle changes the setting */
     diff_last_split = last.mode == CUI_DIFF_SPLIT && last.changes > 0;
     if (last_file != M.diff_selected) { current = 0; last_file = M.diff_selected; }
+    int back = ui_notes_go_change();   /* a note clicked: its change */
+    if (back >= 0) current = back;
     cui_row(ui, .width = CUI_FILL, .height = CUI_PX(32), .align = CUI_ALIGN_CENTER, .pad_left = 14, .pad_right = 8, .gap = 4) {
         kit_text(ui, f->path, .small = true, .tone = KIT_TONE_MUTED, .nowrap = true);
         cui_box(ui, .width = CUI_FILL) {}
@@ -900,6 +947,7 @@ void ui_diff_tab(cui_ctx *ui) {
             current = last.current > 0 ? last.current - 1 : last.changes - 1;
         if (kit_tool(ui, "diff-next", KIT_TOOL_DOWN, false, last.changes > 0, 0, TR(git_next_change), UI_BUTTON_SMALL, UI_BUTTON_SMALL))
             current = last.current + 1 < last.changes ? last.current + 1 : 0;
+        ui_notes_button(ui, note_thread, root, f, x, last.current, last.current >= 0 && x->new_text && strcmp(x->new_text, "(binary file)"));
         if (kit_icon_button(ui, CUI_ICON_CHEVRON_LEFT, TR(git_prev_file)) && M.ndiff) { M.diff_selected = (M.diff_selected + M.ndiff - 1) % M.ndiff; }
         if (kit_icon_button(ui, CUI_ICON_CHEVRON_RIGHT, TR(git_next_file)) && M.ndiff) { M.diff_selected = (M.diff_selected + 1) % M.ndiff; }
         if (ui_icon_toggle(ui, "diff-split", ICON_SPLIT, UI_BUTTON_SMALL, inline_mode ? TR(git_side_by_side) : TR(git_inline)

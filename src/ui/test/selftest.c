@@ -14,6 +14,10 @@
 #include <unistd.h>
 #endif
 #include <string.h>
+#include <time.h>
+#ifndef _WIN32
+#include <sys/stat.h>
+#endif
 
 /* the self test consumes its one-shot options by clearing them */
 static void clear_env(const char *name) {
@@ -2445,6 +2449,229 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             fprintf(stderr, "selftest: codexsub children=%d conversation=%d\n", children, sub_ok);
             if (th) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 0, 0);   /* the scenarios after this one are the mock's */
             clear_env("YCODE_SELFTEST_CODEXSUB");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_EDITFROM") && yc_now() - S.step_t > 1.5) {   /* back to before a message, its files kept, the message in the composer */
+            static int phase, back, in_composer, kept;
+            static int64_t th;
+            static double at;
+            static long size_before;
+            ui_thread *w = th ? model_thread(th) : NULL;
+            for (int i = 0; w && i < w->nitems; i++)
+                if (w->items[i].kind == IT_PERMISSION && !w->items[i].resolved) {
+                    yc_msg *m = yc_msg_new(CMD_PERMISSION); m->thread = w->id; m->seq = w->items[i].seq; m->s1 = pick_allow(w->items[i].input);
+                    yc_core_send(m);
+                    w->items[i].resolved = 1;
+                }
+            int users = 0;
+            for (int i = 0; w && i < w->nitems; i++) users += w->items[i].kind == IT_USER;
+            char out[1100];
+            snprintf(out, sizeof out, "%s/mock-output.txt", getenv("YCODE_SELFTEST"));
+            if (phase == 0) {
+                if (!t) break;
+                M.select_next_new = t->project;
+                ui_cmd(CMD_NEW_THREAD, t->project, 0, "mock-claude", "say hi", 0, 0);   /* Claude rewinds (--resume-session-at) */
+                th = -t->id;
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if ((!t || t->id == -th) && yc_now() - at < 10) break;
+                th = t ? t->id : 0;
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {   /* its first turn over: a second one */
+                if ((!w || ui_thread_busy(w) || w->turns < 1) && yc_now() - at < 15) break;
+                ui_cmd(CMD_PROMPT, 0, w->id, "write it once more", NULL, 0, 0);
+                FILE *g = fopen(out, "ab");   /* the files after turn 2: what "keep the files" keeps */
+                if (g) { fputs("written in turn 2\n", g); fclose(g); }
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {
+                if ((users < 2 || ui_thread_busy(w) || w->turns < 2) && yc_now() - at < 15) break;
+                FILE *f = fopen(out, "rb");
+                if (f) { fseek(f, 0, SEEK_END); size_before = ftell(f); fclose(f); }
+                w->draft[0] = 0;
+                ui_revert(w, 1, true);   /* before "write it once more", the files kept */
+                at = yc_now(); phase = 4; break;
+            }
+            if (phase == 4) {
+                if ((users > 1 || w->turns != 1) && yc_now() - at < 10) break;
+                back = users == 1 && w->turns == 1;
+                if (!back) fprintf(stderr, "selftest: editfrom users=%d turns=%d\n", users, w->turns);
+                in_composer = !strcmp(w->draft, "write it once more");
+                long size = -1;
+                FILE *f = fopen(out, "rb");
+                if (f) { fseek(f, 0, SEEK_END); size = ftell(f); fclose(f); }
+                kept = size == size_before && size > 0;
+                phase = 5; break;
+            }
+            fprintf(stderr, "selftest: editfrom back=%d composer=%d kept=%d\n", back, in_composer, kept);
+            if (w) w->draft[0] = 0;
+            if (th) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 0, 0);
+            clear_env("YCODE_SELFTEST_EDITFROM");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_GITGEN") && yc_now() - S.step_t > 1.5) {   /* a commit message written by an agent (YCODE_TEXT_CMD); a failed commit kept for the agent */
+            static int phase, written, failed;
+            static int64_t root;
+            static double at;
+            static char hook[1200];
+            if (phase == 0) {
+                if (!t) break;
+                root = t->root;
+                char path[1100];   /* the working tree has a change: the mock agent's file */
+                snprintf(path, sizeof path, "%s/gitgen.txt", getenv("YCODE_SELFTEST"));
+                FILE *f = fopen(path, "w");
+                if (f) { fputs("a change to commit\n", f); fclose(f); }
+                ui_load_root_changes(root);
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if (M.ndiff < 1 && yc_now() - at < 10) break;
+                ui_git_test_write_message(root);
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {
+                if (M.git_writing && yc_now() - at < 20) break;
+                written = !strncmp(M.commit_msg, "Add a greeting line", 19) && strstr(M.commit_msg, "The mock agent wrote it.");
+                snprintf(hook, sizeof hook, "%s/.git/hooks/pre-commit", getenv("YCODE_SELFTEST"));   /* a hook that says no */
+                FILE *f = fopen(hook, "w");
+                if (f) { fputs("#!/bin/sh\necho hook says no\nexit 1\n", f); fclose(f); }
+#ifndef _WIN32
+                chmod(hook, 0755);
+#endif
+                ui_cmd(CMD_GIT_COMMIT, 0, root, "will fail", "gitgen.txt\n", 0, 0);
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {
+                if ((!M.git_fail || !strstr(M.git_fail, "hook says no")) && yc_now() - at < 15) break;
+                failed = M.git_fail && strstr(M.git_fail, "hook says no") && M.git_fail_root == root;
+                remove(hook);
+                phase = 4; break;
+            }
+            fprintf(stderr, "selftest: gitgen written=%d failed=%d\n", written, failed);
+            clear_env("YCODE_SELFTEST_GITGEN");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_MARKS") && yc_now() - S.step_t > 1.5) {   /* the list: pin, archive, undo, snooze (back by itself), search */
+            static int phase, pinned, archived, undone, snoozed, back, found, none;
+            static int64_t a, b;
+            static double at;
+            ui_thread *ta = a ? model_thread(a) : NULL, *tb = b ? model_thread(b) : NULL;
+            if (phase == 0) {   /* two threads (of the earlier runs, else made now) */
+                static double asked;
+                if (M.nthreads < 2) {
+                    if (t && (!asked || yc_now() - asked > 2)) { asked = yc_now(); ui_create_thread(t->project, false); }
+                    break;
+                }
+                a = M.threads[0]->id;
+                b = M.threads[1]->id;
+                ui_thread_list_test_mark(a, YC_MARK_PIN, 1);
+                ui_thread_list_test_mark(b, YC_MARK_ARCHIVE, 1);
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if ((!ta->pinned || !tb->archived) && yc_now() - at < 5) break;
+                pinned = ta->pinned;
+                archived = tb->archived;
+                shot("thread-marks");
+                ui_thread_list_test_undo();   /* the archive undone */
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {
+                if (tb->archived && yc_now() - at < 5) break;
+                undone = !tb->archived;
+                ui_thread_list_test_mark(b, YC_MARK_SNOOZE, (int64_t)time(NULL) + 2);
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {
+                if (!tb->snooze_until && yc_now() - at < 5) break;
+                snoozed = tb->snooze_until > 0;
+                at = yc_now(); phase = 4; break;
+            }
+            if (phase == 4) {   /* its time passed: the core puts it back */
+                if (tb->snooze_until && yc_now() - at < 6) break;
+                back = !tb->snooze_until;
+                char q[8];
+                snprintf(q, sizeof q, "%.4s", ta->title ? ta->title : "");
+                ui_thread_list_test_search(q);
+                phase = 5; break;
+            }
+            if (phase == 5) { phase = 6; break; }   /* built once with it */
+            if (phase == 6) {
+                found = ui_thread_list_test_found() >= 1;
+                ui_thread_list_test_search("zq-no-such-thread");
+                phase = 7; break;
+            }
+            if (phase == 7) { phase = 8; break; }
+            if (phase == 8) {
+                none = ui_thread_list_test_found() == 0;
+                ui_thread_list_test_search("");
+                ui_thread_list_test_mark(a, YC_MARK_PIN, 0);
+                phase = 9; break;
+            }
+            fprintf(stderr, "selftest: marks pinned=%d archived=%d undone=%d snoozed=%d back=%d found=%d none=%d\n", pinned, archived, undone, snoozed, back, found, none);
+            clear_env("YCODE_SELFTEST_MARKS");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_NOTES") && yc_now() - S.step_t > 1.5) {   /* review notes on a turn's diff, sent as one message */
+            static int phase, noted, sent, cleared;
+            static int64_t th;
+            static double at;
+            ui_thread *w = th ? model_thread(th) : NULL;
+            for (int i = 0; w && i < w->nitems; i++)
+                if (w->items[i].kind == IT_PERMISSION && !w->items[i].resolved) {
+                    yc_msg *m = yc_msg_new(CMD_PERMISSION); m->thread = w->id; m->seq = w->items[i].seq; m->s1 = pick_allow(w->items[i].input);
+                    yc_core_send(m);
+                    w->items[i].resolved = 1;
+                }
+            if (phase == 0) {
+                if (!t) break;
+                M.select_next_new = t->project;
+                ui_cmd(CMD_NEW_THREAD, t->project, 0, "mock", "write the file", 0, 0);
+                th = -t->id;
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if ((!t || t->id == -th) && yc_now() - at < 10) break;
+                th = t ? t->id : 0;
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {   /* its turn wrote a file: that turn's changes in the diff tab */
+                if ((!w || ui_thread_busy(w) || w->turns < 1) && yc_now() - at < 15) break;
+                ui_show_changes(w, 1);
+                ui_tab_open_diff(w->id, w->root);
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {   /* the file's diff shown (a change selected): a note on it */
+                if ((M.ndiff < 1 || M.diff_selected < 0 || yc_now() - at < 1.0) && yc_now() - at < 10) break;
+                ui_notes_test_add("Use a constant for this greeting.");
+                at = yc_now(); phase = 4; break;
+            }
+            if (phase == 4) {
+                if (!ui_notes_count(w->id, w->root) && yc_now() - at < 3) break;
+                noted = ui_notes_count(w->id, w->root) == 1;
+                phase = 41; break;
+            }
+            if (phase == 41) { shot("notes"); phase = 42; break; }
+            if (phase == 42) { ui_notes_test_send(); at = yc_now(); phase = 5; break; }
+            if (phase == 5) {   /* one message: the file and line, the note */
+                bool got = false;
+                for (int i = 0; w && i < w->nitems; i++)
+                    got |= w->items[i].kind == IT_USER && w->items[i].text.p && strstr(w->items[i].text.p, "mock-output.txt:") &&
+                           strstr(w->items[i].text.p, "Use a constant for this greeting.");
+                if (!got && yc_now() - at < 10) break;
+                sent = got;
+                cleared = !ui_notes_count(w->id, w->root);
+                phase = 6; break;
+            }
+            fprintf(stderr, "selftest: notes noted=%d sent=%d cleared=%d\n", noted, sent, cleared);
+            if (th) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 0, 0);
+            clear_env("YCODE_SELFTEST_NOTES");
             S.step_t = yc_now() - 1.0;
             break;
         }

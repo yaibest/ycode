@@ -97,6 +97,14 @@ void ui_show_draft(int64_t project) {
 }
 
 /* the draft's first message: the thread is made with it (CMD_NEW_THREAD's s2), and the draft goes */
+/* the thread to hand a folder's work to (review notes, a failed commit): the one shown when it is on it, else the newest */
+ui_thread *ui_thread_on_root(int64_t root) {
+    ui_thread *s = ui_shown_thread();
+    if (s && s->id > 0 && s->root == root) return s;
+    for (int i = 0; i < M.nthreads; i++) if (M.threads[i]->root == root && !M.threads[i]->archived) return M.threads[i];
+    return NULL;
+}
+
 /* the agent asked to compact its context: "/compact" as a message (Claude Code, ACP agents read it so; the
  * Codex driver turns it into thread/compact/start); the line in the conversation comes from its report */
 void ui_compact(ui_thread *t) {
@@ -258,6 +266,26 @@ void ui_confirm_remove_project(int64_t project) {
     D.remove_open = true;
 }
 
+/* Back to after `turn`: the message that started the next one returns to the composer (its files with it,
+ * an unsent draft kept above it), to edit and send again; keep_files leaves the files as they are. */
+void ui_revert(ui_thread *t, int turn, bool keep_files) {
+    if (!t || !t->can_revert) return;   /* its agent cannot rewind: nothing changes (the button is not offered) */
+    int users = 0;
+    for (int i = 0; i < t->nitems; i++) {
+        const ui_item *it = &t->items[i];
+        if (it->kind != IT_USER || ++users != turn + 1) continue;
+        if (it->loaded && it->text.p) {
+            char *was = yc_strdup(t->draft);
+            snprintf(t->draft, sizeof t->draft, "%s%s%s", was, was[0] ? "\n\n" : "", it->text.p);
+            free(was);
+            ui_composer_attach_json(t, it->input);
+            t->want_focus = true;
+        }
+        break;
+    }
+    ui_cmd(CMD_REVERT, 0, t->id, NULL, NULL, turn, keep_files ? 1 : 0);
+}
+
 void ui_confirm_revert(ui_thread *t, int turn) {
     D.revert_thread = t->id;
     D.revert_turn = turn;
@@ -318,9 +346,9 @@ void ui_dialogs(cui_ctx *ui) {
     kit_dialog(ui, TR(dialog_revert_title), &D.revert_open, .description = D.revert_turn ? TR(dialog_revert_desc_turn) : TR(dialog_revert_desc_start)) {
         kit_dialog_footer(ui) {
             if (kit_button(ui, "Cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) D.revert_open = false;
-            if (kit_button(ui, "Revert", TR(dialog_revert_ok),
- KIT_BUTTON_DANGER, true)) {
-                ui_cmd(CMD_REVERT, 0, D.revert_thread, NULL, NULL, D.revert_turn, 0);
+            bool keep = kit_button(ui, "Keep", TR(dialog_revert_keep), KIT_BUTTON_NEUTRAL, true);
+            if (kit_button(ui, "Revert", TR(dialog_revert_ok), KIT_BUTTON_DANGER, true) || keep) {
+                ui_revert(model_thread(D.revert_thread), D.revert_turn, keep);
                 D.revert_open = false;
             }
         }

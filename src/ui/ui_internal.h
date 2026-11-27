@@ -30,6 +30,7 @@
  *     files.c     the files panel: the folder tree and a preview
  *     searchview.c  the sidebar's search across the folder (core/fs/search.c)
  *     gitview.c   the sidebar's Git view (grouped changes with boxes, commit card, discard) and the diff tab
+ *     annotate.c  review notes on a diff: written on a change, gathered over the diff, sent to the agent as one message
  *     branches.c  the status bar's branch card: find, switch, make a branch; pull, push, fetch
  *     tabs.c      the tabs of the main card, and what each shows
  *     panes.c     the main card's split tree of panes: dividers, drop to split, which tab each pane shows
@@ -262,7 +263,10 @@ ui_thread *ui_shown_thread(void);
 void ui_open_project(int64_t project);                     /* its first thread running, else its blank page */
 void ui_thread_list_test_open_project(int64_t project);    /* self test: the project's header as clicked */                          /* the selected thread, else the draft shown */
 void ui_send_draft(ui_thread *d, const char *files_json);   /* the composer's send for a draft */
-void ui_compact(ui_thread *t);                               /* the agent compacts its context (when it has /compact) */
+void ui_compact(ui_thread *t);
+void ui_revert(ui_thread *t, int turn, bool keep_files);   /* back to after turn; its next message into the composer */
+void ui_composer_attach_json(ui_thread *t, const char *files_json);   /* composer.c: files (a JSON array of paths) attached */
+ui_thread *ui_thread_on_root(int64_t root);                 /* who a folder's work goes to: the shown thread on it, else the newest */                               /* the agent compacts its context (when it has /compact) */
 void ui_create_thread(int64_t project, bool worktree);     /* a thread at once, with no message (self tests) */
 void ui_tab_open_draft(int64_t root);
 int ui_tabs_pseudo(cui_ctx *ui, const char *id, const char *title, bool active);   /* a tab not of M.tabs: 1 clicked, 2 closed */                      /* A: the draft's tab of the project whose folder root is */
@@ -330,6 +334,13 @@ cui_scroll_info ui_chat_test_scroll_info(void);   /* the chat's scroll, last fra
 void ui_conversation_of(cui_ctx *ui, ui_thread *t, bool focused);
 void ui_composer(cui_ctx *ui, ui_thread *t);
 void ui_git_view(cui_ctx *ui);                   /* the sidebar's Git view (gitview.c) */
+/* annotate.c: notes on a diff (thread 0: the folder's working tree) */
+void ui_notes_button(cui_ctx *ui, int64_t thread, int64_t root, const ui_diff_file *f, const ui_diff_text *x, int change, bool any);
+void ui_notes_bar(cui_ctx *ui, int64_t thread, int64_t root);
+int ui_notes_count(int64_t thread, int64_t root);
+int ui_notes_go_change(void);                    /* a note clicked: its change for the diff to select, -1 none */
+void ui_notes_test_add(const char *text);        /* self test: a note on the selected change */
+void ui_notes_test_send(void);                   /* self test: as "Send to the agent" */
 void ui_git_open_file(int i);                     /* changed file i, in the diff tab */
 void ui_diff_tab(cui_ctx *ui);                   /* the diff tab's content */
 void ui_files_panel(cui_ctx *ui, float width);
@@ -468,6 +479,11 @@ int ui_chat_test_sub_items(void);                           /* items built in th
 void ui_notify_test(void (*sink)(const char *id, const char *title, const char *body, bool ask));   /* self test: posts to sink */
 void ui_notify_test_answer(const char *id, int action);    /* self test: as if answered on the notification (YC_NOTIFY_*) */
 int ui_chat_test_queued(void);                              /* queued messages drawn after the conversation, last frame */
+void ui_git_test_write_message(int64_t root);              /* self test: as "Write it with AI" */
+void ui_thread_list_test_mark(int64_t thread, int what, int64_t value);   /* self test: pin, archive, snooze as the menu would */
+void ui_thread_list_test_undo(void);
+void ui_thread_list_test_search(const char *q);
+int ui_thread_list_test_found(void);
 const char *ui_status_test_limits(void);                    /* the status bar's usage limits as last built */
 void ui_composer_test_follow_up(ui_thread *t, bool steer);  /* self test: the draft sent while the agent works */
 void ui_chat_test_agents(int *rows, int *in_view, int *open); /* last frame: the list's sub-agent rows, the card gone to on screen, cards open */

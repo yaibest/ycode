@@ -34,3 +34,36 @@ composer-working-steer = Agent 正在工作。现在发送的会插进这一轮�
     [macos] ⌘↵
    *[other] Ctrl+Enter
 } 排到之后）。
+notes-full = 批注太多了：先发出或清掉一些。
+notes-add-tip = 给这一处改动写批注
+notes-pick-tip = 先选中一处改动，再写批注
+notes-add-title = 给 agent 的批注：这一处
+notes-placeholder = 这里应该怎么改？
+notes-save = 保存批注
+notes-message-head = 请按下面这些审阅批注修改代码：
+notes-removed = （删掉的行）
+notes-sent = 已把 { $n } 条批注发给 agent
+notes-count = { $n } 条审阅批注
+notes-clear = 清空
+notes-send = 发送给 agent
+notes-no-thread = 这个文件夹上没有会话可以发
+notes-remove = 删掉这条批注
+threads-pin = 置顶
+threads-unpin = 取消置顶
+threads-snooze-hour = 1 小时后再提醒
+threads-snooze-tomorrow = 明天上午再提醒
+threads-unsnooze = 现在放回列表
+threads-archive = 归档
+threads-unarchive = 取消归档
+threads-pinned = 置顶
+threads-snoozed = 稍后处理
+threads-archived = 已归档
+threads-pinned-note = 已置顶「{ $title }」
+threads-unpinned-note = 已取消置顶「{ $title }」
+threads-snoozed-note = 「{ $title }」稍后再出现
+threads-unsnoozed-note = 「{ $title }」已放回列表
+threads-archived-note = 已归档「{ $title }」
+threads-unarchived-note = 「{ $title }」已取消归档
+threads-undo = 撤销
+threads-search = 搜索会话
+threads-none-found = 没有匹配的会话
