@@ -93,37 +93,45 @@ static long crossings(const yc_lgraph *g) {
 
 static float sep_of(const yc_lgraph *g, int v) { return v < g->n ? g->node_sep : g->node_sep * 0.6f; }   /* an edge's point: room enough that the line does not graze a box */
 
+/* the room between two neighbors of a rank: their own, and between boxes of different clusters the room
+ * the clusters' boxes take round them (sideways, across the ranks is where a box's title is) */
+#define CLUSTER_GAP_TB 20.0f   /* their boxes' sides (16 each), then about 24 between them */
+#define CLUSTER_GAP_LR 40.0f   /* a box's bottom (14), the next one's top with its title (40), then about 24 */
+static float gap_of(const yc_lgraph *g, int u, int v) {
+    float gap = (sep_of(g, u) + sep_of(g, v)) / 2;
+    if (u < g->n && v < g->n && g->cluster[u] != g->cluster[v]) gap += horiz(g) ? CLUSTER_GAP_LR : CLUSTER_GAP_TB;
+    return gap;
+}
+
 /* a rank's nodes put as near to where they want to be as their order and gaps allow */
 static void place_layer(yc_lgraph *g, int r, const float *want) {
     int a = g->lay0[r], m = g->lay0[r + 1] - a, *L = g->lay + a;
     static float A[YC_LG_ALL], B[YC_LG_ALL];
     for (int i = 0; i < m; i++) {
         A[i] = want[i];
-        if (i) { float gap = (sep_of(g, L[i - 1]) + sep_of(g, L[i])) / 2, lo = A[i - 1] + g->W[L[i - 1]] + gap; if (A[i] < lo) A[i] = lo; }
+        if (i) { float gap = gap_of(g, L[i - 1], L[i]), lo = A[i - 1] + g->W[L[i - 1]] + gap; if (A[i] < lo) A[i] = lo; }
     }
     for (int i = m - 1; i >= 0; i--) {
         B[i] = want[i];
-        if (i < m - 1) { float gap = (sep_of(g, L[i + 1]) + sep_of(g, L[i])) / 2, hi = B[i + 1] - gap - g->W[L[i]]; if (B[i] > hi) B[i] = hi; }
+        if (i < m - 1) { float gap = gap_of(g, L[i], L[i + 1]), hi = B[i + 1] - gap - g->W[L[i]]; if (B[i] > hi) B[i] = hi; }
     }
     for (int i = 0; i < m; i++) {
         float x = (A[i] + B[i]) / 2;
-        if (i) { float gap = (sep_of(g, L[i - 1]) + sep_of(g, L[i])) / 2, lo = g->X[L[i - 1]] + g->W[L[i - 1]] + gap; if (x < lo) x = lo; }
+        if (i) { float gap = gap_of(g, L[i - 1], L[i]), lo = g->X[L[i - 1]] + g->W[L[i - 1]] + gap; if (x < lo) x = lo; }
         g->X[L[i]] = x;
     }
 }
 
-/* where a line from a node's center toward (px, py) leaves its outline */
-static void border(const yc_lgraph *g, int v, float cx, float cy, float w, float h, float px, float py, float *ox, float *oy) {
-    float dx = px - cx, dy = py - cy, hw = w / 2, hh = h / 2;
-    if (fabsf(dx) < 1e-3f && fabsf(dy) < 1e-3f) { *ox = cx; *oy = cy + hh; return; }
-    float t;
-    int b = v < g->n ? g->bound[v] : 0;
-    if (b == 1) t = 1.0f / (fabsf(dx) / (hw > 0 ? hw : 1) + fabsf(dy) / (hh > 0 ? hh : 1));
-    else if (b == 2) t = 1.0f / sqrtf((dx * dx) / (hw * hw > 0 ? hw * hw : 1) + (dy * dy) / (hh * hh > 0 ? hh * hh : 1));
-    else { float tx = fabsf(dx) > 1e-3f ? hw / fabsf(dx) : 1e30f, ty = fabsf(dy) > 1e-3f ? hh / fabsf(dy) : 1e30f; t = tx < ty ? tx : ty; }
-    if (t > 1) t = 1;
-    *ox = cx + dx * t;
-    *oy = cy + dy * t;
+/* An edge's end: the middle of the side that faces the rank it goes to (out: the next rank's, in: the
+ * one before), so an edge leaves down the middle of a box's bottom (sideways: of its right side) and
+ * comes in at the top; several on one side are spread along it after (spread_ports) */
+static void side_port(const yc_lgraph *g, float cx, float cy, float w, float h, bool out, float *ox, float *oy) {
+    switch (g->dir) {
+    case YC_LG_BT: *ox = cx; *oy = out ? cy - h / 2 : cy + h / 2; break;
+    case YC_LG_LR: *ox = out ? cx + w / 2 : cx - w / 2; *oy = cy; break;
+    case YC_LG_RL: *ox = out ? cx - w / 2 : cx + w / 2; *oy = cy; break;
+    default: *ox = cx; *oy = out ? cy + h / 2 : cy - h / 2; break;
+    }
 }
 
 /* Edges meeting one side of a box at one point: spread along the middle of that side, in the order
@@ -242,7 +250,7 @@ void yc_lg_layout(yc_lgraph *g) {
         for (int i = g->lay0[r]; i < g->lay0[r + 1]; i++) {
             int v = g->lay[i];
             g->X[v] = x;
-            x += g->W[v] + (i + 1 < g->lay0[r + 1] ? (sep_of(g, v) + sep_of(g, g->lay[i + 1])) / 2 : 0);
+            x += g->W[v] + (i + 1 < g->lay0[r + 1] ? gap_of(g, v, g->lay[i + 1]) : 0);
         }
     }
     static float want[YC_LG_ALL];
@@ -274,15 +282,15 @@ void yc_lg_layout(yc_lgraph *g) {
     }
     for (int c = 0; c < YC_LG_CLUSTERS; c++) {
         if (cr0[c] < 0) continue;
-        float x0 = 1e30f, x1 = -1e30f, pad = 20;
+        float x0 = 1e30f, x1 = -1e30f, pad = 20, pad_lo = horiz(g) ? 50 : 20;   /* sideways, the box's title is on its low side */
         for (int v = 0; v < g->n; v++) if (g->cluster[v] == c) { if (g->X[v] < x0) x0 = g->X[v]; if (g->X[v] + g->W[v] > x1) x1 = g->X[v] + g->W[v]; }
         for (int r = cr0[c]; r <= cr1[c]; r++)
             for (int i = g->lay0[r]; i < g->lay0[r + 1]; i++) {
                 int v = g->lay[i];
                 if (v >= g->n || g->cluster[v] == c) continue;   /* edges' points may cross it */
-                if (!(g->X[v] < x1 + pad && g->X[v] + g->W[v] > x0 - pad)) continue;
+                if (!(g->X[v] < x1 + pad && g->X[v] + g->W[v] > x0 - pad_lo)) continue;
                 if (g->X[v] + g->W[v] / 2 < (x0 + x1) / 2) {   /* out to the left, with what is left of it */
-                    float d = (x0 - pad - g->node_sep / 2) - (g->X[v] + g->W[v]);
+                    float d = (x0 - pad_lo - g->node_sep / 2) - (g->X[v] + g->W[v]);
                     for (int j = g->lay0[r]; j <= i; j++) g->X[g->lay[j]] += d;
                 } else {
                     float d = (x1 + pad + g->node_sep / 2) - g->X[v];
@@ -298,7 +306,8 @@ void yc_lg_layout(yc_lgraph *g) {
     for (int v = 0; v < g->all; v++) if (g->H[v] > rank_h[g->rank[v]]) rank_h[g->rank[v]] = g->H[v];
     static float before[YC_LG_ALL], after[YC_LG_ALL];   /* a cluster's title above its first rank, its edge below its last */
     for (int r = 0; r < g->nranks; r++) before[r] = after[r] = 0;
-    for (int c = 0; c < YC_LG_CLUSTERS; c++) if (cr0[c] >= 0) { before[cr0[c]] = 40; if (after[cr1[c]] < 20) after[cr1[c]] = 20; }
+    for (int c = 0; c < YC_LG_CLUSTERS; c++)   /* down the ranks the title is before the first; sideways only the box's edge */
+        if (cr0[c] >= 0) { before[cr0[c]] = horiz(g) ? 22 : 40; if (after[cr1[c]] < 20) after[cr1[c]] = 20; }
     float y = 0;
     for (int r = 0; r < g->nranks; r++) { y += before[r]; rank_y[r] = y; y += rank_h[r] + after[r] + (labels ? g->rank_sep / 2 : g->rank_sep); }
     /* turned to the graph's direction: centers */
@@ -333,8 +342,9 @@ void yc_lg_layout(yc_lgraph *g) {
         float *P = g->pt + g->npt * 2;
         for (int k = 0; k < nc; k++) { int d = g->chain[g->chain0[e] + k]; P[(k + 1) * 2] = cx[d]; P[(k + 1) * 2 + 1] = cy[d]; }
         float nx = nc ? P[2] : cx[v], ny = nc ? P[3] : cy[v], lx = nc ? P[nc * 2] : cx[u], ly = nc ? P[nc * 2 + 1] : cy[u];
-        border(g, u, cx[u], cy[u], g->w[u], g->h[u], nx, ny, &P[0], &P[1]);
-        border(g, v, cx[v], cy[v], g->w[v], g->h[v], lx, ly, &P[(np - 1) * 2], &P[(np - 1) * 2 + 1]);
+        (void)nx; (void)ny; (void)lx; (void)ly;
+        side_port(g, cx[u], cy[u], g->w[u], g->h[u], true, &P[0], &P[1]);
+        side_port(g, cx[v], cy[v], g->w[v], g->h[v], false, &P[(np - 1) * 2], &P[(np - 1) * 2 + 1]);
         if (g->rev[e]) for (int k = 0; k < np / 2; k++) {   /* drawn the way it was written */
             float tx = P[k * 2], ty = P[k * 2 + 1];
             P[k * 2] = P[(np - 1 - k) * 2]; P[k * 2 + 1] = P[(np - 1 - k) * 2 + 1];
