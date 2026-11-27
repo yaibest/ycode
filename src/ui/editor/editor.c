@@ -111,6 +111,10 @@ typedef struct ed_doc {
     struct caret_motion cm;
     double last_sy;                    /* the scroll last frame: a caret sliding follows a scroll */
     unsigned long caret_hist;          /* the history version the caret was last placed at: an edit since, no slide */
+    char *flat;                        /* the text in one piece for the Markdown preview (ui_editor_live_text), NULL none yet */
+    size_t flat_len;
+    unsigned long flat_ver;            /* the history version it is of */
+    uint64_t flat_key;                 /* given to the preview: new with every flattening */
     unsigned long backed;              /* the history version last backed up (backup.c), 0 none: its backup exists */
     yc_bookmarks *bm;                  /* its bookmarked lines (on the heap: the text's listener keeps the pointer) */
     int format_seq;                    /* a CMD_FORMAT waiting for its answer, 0 none */
@@ -286,6 +290,7 @@ static void close_doc(void) {
     free(D.base);
     free(D.saving_text);
     free(D.theirs);
+    free(D.flat);
     cui_ctx *ui = D.ui;
     find_clear();
     memset(&D, 0, sizeof D);
@@ -354,6 +359,8 @@ static void put_away(void) {
     if (!keep || nparked == MAX_PARKED) { close_doc(); return; }
     cui_ctx *ui = D.ui;
     find_clear();
+    free(D.flat);   /* parked: made again if a preview asks */
+    D.flat = NULL;
     parked[nparked++] = D;
     memset(&D, 0, sizeof D);
     D.ui = ui;
@@ -2578,6 +2585,37 @@ const char *ui_editor_base(int64_t root, const char *path) {
     if (D.text && D.root == root && D.path && !strcmp(D.path, path)) return D.base;
     for (int i = 0; i < nparked; i++)
         if (parked[i].root == root && parked[i].path && !strcmp(parked[i].path, path)) return parked[i].base;
+    return NULL;
+}
+
+#define FLAT_MAX (4u << 20)   /* larger: no live text for a preview (it shows the disk's) */
+static uint64_t flat_serial;
+
+static const char *doc_flat(ed_doc *d, size_t *len, uint64_t *key) {
+    if (!d->text || d->map) return NULL;
+    size_t n = yc_text_len(d->text);
+    if (n > FLAT_MAX) return NULL;
+    unsigned long v = d->hist ? yc_history_version(d->hist) : 0;
+    if (!d->flat || d->flat_ver != v || d->flat_len != n) {
+        free(d->flat);
+        d->flat = yc_text_dup(d->text, 0, n);
+        d->flat_len = n;
+        d->flat_ver = v;
+        d->flat_key = ++flat_serial | (1ull << 62);   /* apart from the file copies' versions */
+    }
+    *len = d->flat_len;
+    *key = d->flat_key;
+    return d->flat;
+}
+
+const char *ui_editor_live_text(int64_t root, const char *path, size_t *len, uint64_t *key) {
+    if (!path) return NULL;
+    for (int i = -1; i < YC_EDITORS; i++) {   /* this pane's editor first, then the others */
+        ed_doc *d = i < 0 ? ed : &eds[i];
+        if (d->text && d->root == root && d->path && !strcmp(d->path, path)) return doc_flat(d, len, key);
+    }
+    for (int i = 0; i < nparked; i++)
+        if (parked[i].root == root && parked[i].path && !strcmp(parked[i].path, path)) return doc_flat(&parked[i], len, key);
     return NULL;
 }
 

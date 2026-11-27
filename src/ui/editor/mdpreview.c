@@ -42,7 +42,7 @@
 typedef struct { int level; char title[160]; size_t from, to; } md_section;   /* text[from, to): a heading and what follows it */
 
 static struct {
-    uint64_t hash;                 /* of the text the sections are for */
+    uint64_t key;                  /* the text the sections are for: its version, or its hash when it has none */
     md_section sec[MAX_SECTIONS];
     int n, headings;               /* sections; how many begin with a heading */
     float y[MAX_SECTIONS];         /* each section's top in the scrolled content, last frame */
@@ -56,20 +56,20 @@ static struct {
     float card_top;                /* where the open card was placed when it opened */
 } MD = { .flash = -1 };
 
-static uint64_t text_hash(const char *s) {
+static uint64_t text_hash(const char *s, size_t n) {
     uint64_t h = 1469598103934665603ull;
-    for (; *s; s++) h = (h ^ (uint8_t)*s) * 1099511628211ull;
-    return h;
+    for (size_t i = 0; i < n; i++) h = (h ^ (uint8_t)s[i]) * 1099511628211ull;
+    return h | 1;
 }
 
 /* the sections: one before the first heading (if it has text), then one per ATX heading outside
- * fenced code; a heading's title without its #s, trailing #s and spaces */
-static void split(const char *text) {
-    uint64_t h = text_hash(text);
-    if (h == MD.hash && MD.n) return;
-    MD.hash = h;
+ * fenced code; a heading's title without its #s, trailing #s and spaces. Worked out once per
+ * version of the text (`key`; 0: none known, the text is hashed) */
+static void split(const char *text, size_t len, uint64_t key) {
+    uint64_t h = key ? key : text_hash(text, len);
+    if (h == MD.key && MD.n) return;
+    MD.key = h;
     MD.n = MD.headings = 0;
-    size_t len = strlen(text);
     bool fence = false;
     char fence_c = 0;
     MD.sec[0] = (md_section){ 0, "", 0, len };
@@ -306,9 +306,9 @@ int ui_markdown_test_toc(bool *open, bool *pinned, int *headings) { *open = MD.o
 void ui_markdown_test_pin(bool on) { MD.pinned = on; }
 cui_rect ui_markdown_test_bars(void) { return last_bars; }
 
-void ui_markdown_preview(cui_ctx *ui, const char *text) {
-    if (!text) text = "";
-    split(text);
+void ui_markdown_preview(cui_ctx *ui, const char *text, size_t len, uint64_t key) {
+    if (!text) { text = ""; len = 0; key = 1; }
+    split(text, len, key);
     const yc_palette *p = ui_pal();
     cui_rect area = cui_get_rect(ui, cui_make_id(ui, "md-area"));
     float pad = area.w >= 600 || area.w <= 0 ? PAD : PAD_NARROW;
@@ -339,12 +339,9 @@ void ui_markdown_preview(cui_ctx *ui, const char *text) {
                             char id[16];
                             snprintf(id, sizeof id, "md-sec-%d", i);
                             const md_section *s = &MD.sec[i];
-                            size_t n = s->to - s->from;
-                            char *part = cui_frame_alloc(ui, n + 1);
-                            if (!part) continue;
-                            memcpy(part, text + s->from, n);
-                            part[n] = 0;
-                            cui_box(ui, .id = id, .width = CUI_FILL, .pad_bottom = i + 1 < MD.n ? 12 : 0) { cui_markdown(ui, id, part); }
+                            cui_box(ui, .id = id, .width = CUI_FILL, .pad_bottom = i + 1 < MD.n ? 12 : 0) {
+                                if (s->to > s->from) cui_markdown(ui, id, text + s->from, .length = (int)(s->to - s->from));   /* (0 would mean "to the NUL") */
+                            }
                         }
                     }
                 }

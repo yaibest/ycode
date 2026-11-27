@@ -1177,6 +1177,37 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.6;
             break;
         }
+        if (getenv("YCODE_SELFTEST_MDSPLIT") && yc_now() - S.step_t > 1.5) {   /* split view: the preview follows the typing, and a change on disk */
+            static int phase, live = -1, disk = -1;
+            ui_tab *tab = ui_tab_active();
+            if (!tab || tab->kind != TAB_FILE) break;
+            bool o, pn;
+            int hd = 0;
+            if (phase == 0) { tab->mode = FILE_MODE_SPLIT; phase = 1; S.step_t = yc_now() - 0.8; break; }
+            if (phase == 1) { ui_editor_test_caret(0, 5); ui_editor_test_type(ui, "\n\n## Typed"); phase = 2; S.step_t = yc_now() - 1.2; break; }   /* not saved */
+            if (phase == 2) {
+                ui_markdown_test_toc(&o, &pn, &hd);
+                live = hd == 4;
+                shot("md-split-live");
+                ui_editor_test_undo();
+                phase = 3; S.step_t = yc_now() - 1.0; break;
+            }
+            if (phase == 3) {   /* the file changed on disk while split: merged into the clean document, the preview after it */
+                char *full = yc_printf("%s/%s", getenv("YCODE_SELFTEST"), tab->path);
+                FILE *f = fopen(full, "wb");
+                if (f) { fputs("# One\n\ntext\n\n## Two\n\n## Disk\n\n## Three\n\nend\n", f); fclose(f); }
+                free(full);
+                phase = 4; S.step_t = yc_now() - 0.2; break;
+            }
+            ui_markdown_test_toc(&o, &pn, &hd);
+            if (hd != 4 && yc_now() - S.step_t < 6) break;
+            disk = hd == 4;
+            fprintf(stderr, "selftest: mdsplit live=%d disk=%d\n", live, disk);
+            tab->mode = FILE_MODE_SOURCE;
+            clear_env("YCODE_SELFTEST_MDSPLIT");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_MDTOC") && yc_now() - S.step_t > 1.5) {   /* the Markdown preview: centered, the outline opened on hover, pinned */
             static int phase;
             static bool opened;

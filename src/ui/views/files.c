@@ -555,10 +555,30 @@ bool ui_file_previews(const char *path) {
     return path && (ends_with(path, ".md") || ends_with(path, ".markdown") || ends_with(path, ".mdx"));
 }
 
-/* mdpreview.c; the text not here yet (the editor took it, it is sent again): lines of placeholders */
-static void markdown_preview(cui_ctx *ui, const char *text) {
+/* mdpreview.c: the document's text as it is now when an editor has it (unsaved edits too), else the
+ * file's copy. Both asked here, after the editor of the pane was built: a file state read before it
+ * may point to text the editor has taken and freed since (a change on disk merged in, in split view).
+ * The text not here yet (the editor took it, it is sent again): lines of placeholders */
+static uint64_t path_mix(const char *path) {
+    uint64_t h = 1469598103934665603ull;
+    for (; *path; path++) h = (h ^ (uint8_t)*path) * 1099511628211ull;
+    return h;
+}
+
+static void markdown_preview(cui_ctx *ui, int64_t root, const char *path) {
     static double since;   /* the wait's start, 0 none */
-    if (text) { since = 0; ui_markdown_preview(ui, text); return; }
+    size_t n = 0;
+    uint64_t key = 0;
+    const char *text = ui_editor_live_text(root, path, &n, &key);
+    if (!text) {
+        ui_file_state fs = model_file(root, path, YC_PRIO_VISIBLE);
+        text = shown_text(root, path, &fs);
+        if (text) {
+            n = fs.body == text ? fs.n : strlen(text);
+            key = fs.body == text && fs.ver ? (fs.ver ^ path_mix(path) ^ (uint64_t)root) & ~(1ull << 62) : 0;   /* (0: hashed) */
+        }
+    }
+    if (text) { since = 0; ui_markdown_preview(ui, text, n, key); return; }
     if (!since) since = cui_time(ui);
     cui_box(ui, .width = CUI_FILL, .height = CUI_FILL, .pad = 32) { kit_skeleton_box(ui, "md-wait", CUI_FILL, CUI_FILL, KIT_SKELETON_TEXT, 24, KIT_AT_ONCE(since)); }
 }
@@ -916,13 +936,13 @@ void ui_file_view(cui_ctx *ui) {
         cui_row(ui, .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_STRETCH, .opacity = shown) {
             cui_column(ui, .width = CUI_FILL, .height = CUI_FILL) { ui_editor_view(ui, root); }
             cui_box(ui, .width = CUI_PX(1), .height = CUI_FILL, .bg = ui_c(ui_pal()->separator)) {}
-            cui_column(ui, .width = CUI_FILL, .height = CUI_FILL) { markdown_preview(ui, shown_text(root, tab->path, &fs)); }
+            cui_column(ui, .width = CUI_FILL, .height = CUI_FILL) { markdown_preview(ui, root, tab->path); }
         }
         return;
     }
     cui_column(ui, .width = CUI_FILL, .height = CUI_FILL, .opacity = shown) {
         if (code) ui_editor_view(ui, root);   /* Winc's editor: the text right under the tabs */
-        else if (text) markdown_preview(ui, shown_text(root, tab->path, &fs));
+        else if (text) markdown_preview(ui, root, tab->path);
         else preview(ui, root);
     }
 }

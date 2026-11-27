@@ -291,7 +291,9 @@ void ui_create_thread(int64_t project, bool worktree);     /* a thread at once, 
 void ui_tab_open_draft(int64_t root);
 int ui_tabs_pseudo(cui_ctx *ui, const char *id, const char *title, bool active);   /* a tab not of M.tabs: 1 clicked, 2 closed */                      /* A: the draft's tab of the project whose folder root is */
 float ui_tabs_pseudo_width(cui_ctx *ui, const char *title);   /* tabs.c: its width and the gap after it */
-void ui_markdown_preview(cui_ctx *ui, const char *text);
+/* text: len bytes (no NUL needed), valid this frame; key: its version (the editor's ui_editor_live_text,
+ * or the file's copy), 0 when none is known (it is hashed then) */
+void ui_markdown_preview(cui_ctx *ui, const char *text, size_t len, uint64_t key);
 int ui_markdown_test_toc(bool *open, bool *pinned, int *headings);   /* self test */
 void ui_markdown_test_pin(bool on);
 cui_rect ui_markdown_test_bars(void);
@@ -445,6 +447,9 @@ void ui_set_theme_mode(cui_ctx *ui, int mode);   /* sidebar.c: 0 light, 1 dark, 
 extern int ui_theme_mode;
 bool ui_editor_has(int64_t root, const char *path);
 const char *ui_editor_base(int64_t root, const char *path);   /* its text as on disk, while a document has it */
+/* the document's text as it is now (unsaved edits too), open in a pane or parked: flattened once per
+ * change and kept; key changes with it. NULL: no document for the file (or one too large, mapped) */
+const char *ui_editor_live_text(int64_t root, const char *path, size_t *len, uint64_t *key);
 void ui_editor_use(int slot);
 void ui_editor_frame_begin(void);
 void ui_editor_flush_backups(void);   /* main.c, on quit */   /* main.c, each frame: the keyboard only for editors drawn again */       /* the editor the calls below are for: each pane that shows a file has one */
