@@ -14,6 +14,7 @@ int main(void) {
     test_fuzzy();
     test_media();
     test_mindmap();
+    test_mermaid();
     test_i18n();
     test_search();
     test_indent();

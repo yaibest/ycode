@@ -60,6 +60,9 @@ ycode_fuzz(fuzz_driver fuzz_driver.c)
 ycode_fuzz(fuzz_import fuzz_import.c)
 ycode_fuzz(fuzz_image fuzz_image.c)
 ycode_fuzz(fuzz_mindmap fuzz_mindmap.c ${PROJECT_SOURCE_DIR}/src/diagram/mindmap.c)
+set(fuzz_diagram ${YC_DIAGRAM})
+list(TRANSFORM fuzz_diagram PREPEND ${PROJECT_SOURCE_DIR}/)
+ycode_fuzz(fuzz_mermaid fuzz_mermaid.c ${fuzz_diagram})
 ycode_fuzz(fuzz_http fuzz_http.c)
 
 ycode_fuzz(fuzz_syntax fuzz_syntax.c ${PROJECT_SOURCE_DIR}/src/syntax/lang_table.c ${PROJECT_SOURCE_DIR}/src/syntax/lang.c

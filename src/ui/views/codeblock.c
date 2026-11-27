@@ -147,7 +147,7 @@ bool ui_markdown_code(cui_ctx *ui, void *user, const char *lang, const char *cod
     (void)user;
     char id[24];
     snprintf(id, sizeof id, "code-%d", index);
-    if (lang && !strcmp(lang, "mermaid") && ui_mindmap_view(ui, id, code, len, 0)) return true;   /* a mind map: drawn */
+    if (lang && !strcmp(lang, "mermaid") && ui_mermaid_view(ui, id, code, len, 0)) return true;   /* a diagram: drawn */
     ui_code_view(ui, id, lang, code, len, 0);
     return true;
 }

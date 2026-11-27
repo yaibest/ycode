@@ -42,8 +42,10 @@ set(YC_TEXT_CORE src/text/rx.c src/text/regex.c src/text/searchmatch.c src/text/
 set(YC_TEXT_UI src/text/text.c src/text/history.c src/text/indent.c src/text/bookmarks.c src/text/fuzzy.c)
 set(YC_SYNTAX_CORE src/syntax/lang_table.c src/syntax/lang.c src/syntax/lexer.c src/syntax/definition.c)
 set(YC_SYNTAX_UI src/syntax/highlighter.c src/syntax/symbols.c src/syntax/scopes.c)
-# diagram: Mermaid's mind maps parsed and laid out, a pure library the UI draws from
-set(YC_DIAGRAM src/diagram/mindmap.c)
+# diagram: Mermaid's diagrams parsed and laid out into scenes, a pure library the UI draws from
+set(YC_DIAGRAM src/diagram/mindmap.c src/diagram/scene.c src/diagram/dparse.c src/diagram/layered.c src/diagram/mermaid.c
+    src/diagram/flowchart.c src/diagram/sequence.c src/diagram/class.c src/diagram/state.c src/diagram/er.c src/diagram/gantt.c
+    src/diagram/pie.c src/diagram/journey.c src/diagram/timeline.c src/diagram/gitgraph.c)
 # media: decoding pictures (Wuffs, inside libghostty-vt.a), a pure library the core and the UI both use
 set(YC_MEDIA src/media/image.c)
 # os: all that differs per platform. The core's: commands, PTYs, the login shell's environment,

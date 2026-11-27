@@ -413,13 +413,13 @@ cui_rect ui_markdown_test_bars(void) { return last_bars; }
 typedef struct { int64_t root; char dir[1024]; float body_w; } pic_ctx;
 static pic_ctx PC;
 
-/* a ```mermaid mind map drawn (views/diagram.c); any other block: CUI's own */
+/* a ```mermaid diagram drawn (views/diagram.c); any other block: CUI's own */
 static bool md_code(cui_ctx *ui, void *user, const char *lang, const char *code, int len, int index) {
     const pic_ctx *c = user;
     if (!lang || strcmp(lang, "mermaid")) return false;
     char id[24];
     snprintf(id, sizeof id, "diagram-%d", index);
-    return ui_mindmap_view(ui, id, code, len, c->body_w);
+    return ui_mermaid_view(ui, id, code, len, c->body_w);
 }
 
 static int pic_side(cui_ctx *ui, float w) {   /* pixels wanted, in a few sizes so widths share a decode */

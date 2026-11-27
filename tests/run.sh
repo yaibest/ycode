@@ -453,6 +453,15 @@ rm -f "$WORK/proj/map.md"
 if grep -q "selftest: mdmindmap maps=1 nodes=15" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    markdown preview: mind map"
 else echo "FAIL  markdown preview: mind map"; grep "selftest: mdmindmap\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -5; fail=1; fi
+# every common kind of Mermaid diagram in one file (tests/unit/data/mermaid/all.md: flowchart, sequence, class, state,
+# ER, gantt, pie, journey, timeline, git graph, mind map): all eleven drawn, none left as code
+cp "$ROOT/tests/unit/data/mermaid/all.md" "$WORK/proj/kinds.md"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=kinds.md YCODE_SELFTEST_MDMINDMAP=1 "$BIN" 2>&1)
+rm -f "$WORK/proj/kinds.md"
+if grep -q "selftest: mdmindmap maps=11 " <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    markdown preview: every kind of Mermaid diagram"
+else echo "FAIL  markdown preview: every kind of Mermaid diagram"; grep "selftest: mdmindmap\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -5; fail=1; fi
 # pictures in the preview: a PNG and a JPEG beside the file decoded by the core and drawn; a missing one, a GIF
 # (not shown here) and a web picture keep their alt text
 mkdir -p "$WORK/proj/docs/img"
