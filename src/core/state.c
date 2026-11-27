@@ -115,6 +115,7 @@ static int64_t now_ms(void) { return (int64_t)(yc_now() * 1000.0); }
 void yc_set_status(yc_thread *t, int status) {
     bool turn_starts = status == TH_STARTING || (status == TH_RUNNING && t->status != TH_RUNNING && t->status != TH_STARTING);
     t->status = status;
+    t->idle_since = status == TH_IDLE ? yc_now() : 0;
     yc_msg *m = yc_msg_new(EV_STATUS);
     m->thread = t->id;
     m->i1 = status;

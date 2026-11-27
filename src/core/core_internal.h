@@ -17,6 +17,8 @@
  *     drv_acp.c       driver: Agent Client Protocol v1
  *     drv_claude.c    driver: Claude Code stream-json control protocol
  *     drv_codex.c     driver: codex app-server
+ *     import.c        Claude Code's and Codex's own session files read into items (no I/O; fuzz_import)
+ *     import_scan.c   finding those files (RK_IMPORTS) and making a thread of one (CMD_IMPORT_THREAD)
  *   git/              git, on the thread pool
  *     jobs.c          work on the pool: diffs, commit, push, checkpoints
  *     gitops.c        the git and gh commands those jobs run
@@ -122,6 +124,7 @@ typedef struct yc_thread {
     int64_t limit_until;                   /* its last turn hit a usage limit that resets then (Unix s): it goes on then, 0 none */
     int limit_item;                        /* the error item that says so (its seq) */
     bool unresponsive;
+    double idle_since;                     /* when it last went idle with its agent running (yc_now), 0 not: hibernation's clock */
     struct yc_thread *next;
 } yc_thread;
 
@@ -296,7 +299,10 @@ void yc_job_restore(yc_thread *t, int turn);            /* put the files back to
 void yc_files_op(int64_t root, int op, const char *rel, const char *to);   /* CMD_FILE_OP */
 void yc_search_replace(int64_t root, const char *query, const char *repl, const char *filters, int flags);   /* CMD_SEARCH_REPLACE */
 void yc_backup_save(int64_t root, const char *rel, const char *text);   /* CMD_BACKUP_SAVE; NULL text removes it */
-void yc_attach_image(int64_t thread, int64_t project, int seq, char *png, size_t n);   /* CMD_ATTACH_IMAGE: png owned; EV_ATTACHED */
+char *yc_res_imports(const char *root, yc_rkey key, const char *extra, size_t *n, char **err);   /* import_scan.c: RK_IMPORTS */
+char *yc_import_known_sessions(void);    /* the loop's: "agent \t session \t thread" a line each, RK_IMPORTS' extra */
+void yc_import_thread(const char *path, const char *agent, const char *cwd, const char *session);   /* CMD_IMPORT_THREAD */
+void yc_attach_image(int64_t thread, int64_t project, int seq, char *png, size_t n, bool text);   /* CMD_ATTACH_IMAGE: owned; EV_ATTACHED */
 void yc_attach_sweep(void);                                                            /* at start: pictures past their days go */
 char *yc_backup_read(const char *folder, const char *rel, const char *old_ids, size_t max);   /* any thread; NULL none */
 char *yc_backup_old_ids(const char *folder);   /* on the loop: the folder's threads (their backups before 2026-11-26), NULL none */

@@ -28,6 +28,7 @@ enum {
     PREF_TERM_PLACE,        /* terminal.placeThreadPage: panel, bottom (C: a tab of the panel, or a drawer under the content as A has) */
     PREF_FOLLOWUP,          /* chat.followUp: queue, steer (a message sent while the agent works; Cmd+Enter the other) */
     PREF_NOTIFY,            /* chat.notifications: a system notification when an agent ends, fails or waits for you */
+    PREF_TOOL_DENSITY,      /* chat.toolCalls: all, failed (finished ones that worked hidden), none (only what runs; thoughts too) */
     PREF_COUNT
 };
 

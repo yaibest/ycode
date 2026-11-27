@@ -17,6 +17,7 @@
  * stdin lines: user messages, control_request, control_response. */
 #include "core/agent/acp.h"
 #include "core/core_internal.h"
+#include "core/agent/import.h"
 #include "os/env.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -236,31 +237,9 @@ static void send_flag(cl_sess *s, const char *key, const char *value) {
 
 /* ---- reading ---- */
 
-static const char *tool_kind(const char *name) {
-    if (!name) return "other";
-    if (!strcmp(name, "Read") || !strcmp(name, "NotebookRead")) return "read";
-    if (!strcmp(name, "Edit") || !strcmp(name, "Write") || !strcmp(name, "MultiEdit") || !strcmp(name, "NotebookEdit")) return "edit";
-    if (!strcmp(name, "Bash") || !strcmp(name, "BashOutput") || !strcmp(name, "KillShell")) return "execute";
-    if (!strcmp(name, "Grep")) return "search";
-    if (!strcmp(name, "Glob") || !strcmp(name, "LS")) return "list";   /* ycode's own beside ACP's kinds: a folder's files listed */
-    if (!strcmp(name, "WebFetch") || !strcmp(name, "WebSearch")) return "fetch";
-    if (!strcmp(name, "Agent") || !strcmp(name, "Task")) return "agent";   /* a sub-agent (ycode's kind beside ACP's): its steps under it */
-    return "other";
-}
-
-/* "Read: src/main.c", "Bash: make test"; paths inside the thread's folder are shown relative to it */
-static char *tool_title(yc_thread *t, const char *name, yyjson_val *input) {
-    const char *keys[] = { "command", "file_path", "path", "pattern", "url", "query", "description", NULL };
-    const char *cwd = yc_thread_cwd(t);
-    size_t cl = strlen(cwd);
-    for (int k = 0; keys[k]; k++) {
-        const char *v = yc_jstr(input, keys[k]);
-        if (!v || !*v) continue;
-        if (!strncmp(v, cwd, cl) && v[cl] == '/') v += cl + 1;
-        return yc_printf("%s: %s", name ? name : "Tool", v);
-    }
-    return yc_strdup(name ? name : "Tool");
-}
+/* the tool names' kinds and titles: shared with the import of Claude Code's own session files */
+static const char *tool_kind(const char *name) { return yc_claude_tool_kind(name); }
+static char *tool_title(yc_thread *t, const char *name, yyjson_val *input) { return yc_claude_tool_title(yc_thread_cwd(t), name, input); }
 
 static char *result_text(yyjson_val *content) {
     if (yyjson_is_str(content)) return yc_strdup(yyjson_get_str(content));

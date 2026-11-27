@@ -8,6 +8,9 @@ A message with "subagent" in it: an Agent tool call whose sub-agent reads a file
 import json, sys, threading, time, uuid
 
 SESSION = "mock-claude-" + uuid.uuid4().hex[:8]
+import os
+if os.environ.get("YCODE_DATA_DIR"):   # each start counted, for the hibernation test
+    with open(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-claude-starts"), "a") as f: f.write(SESSION + (" resume" if any(a.startswith("--resume") for a in sys.argv) else "") + "\n")
 MODELS = [
     {"value": "default", "resolvedModel": "mock-big", "displayName": "Default", "supportsEffort": True,
      "supportedEffortLevels": ["low", "medium", "high"]},

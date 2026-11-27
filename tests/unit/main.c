@@ -28,6 +28,7 @@ int main(void) {
     test_proc_speed();
     test_wire();
     test_linediff();
+    test_import();
     test_brandfill();
     test_items();
     test_res();

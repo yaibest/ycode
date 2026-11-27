@@ -48,3 +48,4 @@ cmd-caret-off = 光标移动：关闭
 cmd-caret-snappy = 光标移动：灵敏
 cmd-caret-gliding = 光标移动：滑行
 cmd-agents = 重新查找 Agent
+cmd-import-sessions = 导入 Claude Code 或 Codex 的会话…

@@ -101,3 +101,11 @@ chat-unresponsive = Agent 没有响应停止请求。
 chat-force-stop = 强制停止
 chat-limit-continue = 额度在 { $time } 重置，到时自动继续。
 chat-limit-cancel = 不用了
+chat-quote = 引用到输入框
+composer-stashed = 暂存 { $n }
+composer-stash-tip = 用 { $platform ->
+    [macos] ⌘S
+   *[other] Ctrl+S
+} 放在一边的草稿：选一条拿回来
+composer-stashed-toast = 草稿已暂存
+chat-idle-import = 导入 Claude Code 或 Codex 的已有会话

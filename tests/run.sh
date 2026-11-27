@@ -827,11 +827,31 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: editfrom back=1 composer=1 kept=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    edit from a message: the conversation back, the files kept, the message to edit"
 else echo "FAIL  edit from a message: the conversation back, the files kept, the message to edit"; grep "selftest: editfrom\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; fail=1; fi
+# an idle agent that can resume (mock-claude) ended after YCODE_HIBERNATE_SECONDS; the next message starts it on --resume
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_HIBERNATE_SECONDS=2 YCODE_SELFTEST_HIBERNATE=1 "$BIN" 2>&1)
+if grep -q "selftest: hibernate starts=1,2 resumed=1 turns=2" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    idle agent hibernated, resumed on the next message"
+else echo "FAIL  idle agent hibernated, resumed on the next message"; grep "selftest: hibernate\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; fail=1; fi
+# the composer: Up / Down through the thread's messages, a selection quoted, drafts stashed and brought back,
+# long pasted text sent as a .txt; the tool-call density (failed only, none) and back. Shots compose-*
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_COMPOSE=1 "$BIN" 2>&1)
+if grep -q "selftest: compose history=1 quote=1 stash=1 big=1 density=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    composer: history, quote, stash, long paste; tool-call density"
+else echo "FAIL  composer: history, quote, stash, long paste; tool-call density"; grep "selftest: compose\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; fail=1; fi
+# Claude Code's and Codex's own session files (written by the test in a home of its own) listed, the newest
+# imported as a thread with its conversation, then listed as imported. Shots import-*
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_IMPORT_HOME="$WORK/import-home" YCODE_SELFTEST_IMPORT=1 "$BIN" 2>&1)
+if grep -q "selftest: import listed=2 made=1 marked=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    agents' own sessions listed and imported"
+else echo "FAIL  agents' own sessions listed and imported"; grep "selftest: import\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; fail=1; fi
 # a picture pasted into the composer: its bytes to the core (the UI writes no file), kept in the data folder,
 # its path attached to the composer, sent with the message. Shot paste-attached
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_PASTE=1 "$BIN" 2>&1)
-if grep -q "selftest: paste kept=1 attached=1 sent=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+if grep -q "selftest: paste kept=1 attached=1 sent=1 thumb=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    a pasted picture: kept, attached, sent"
 else echo "FAIL  a pasted picture: kept, attached, sent"; grep "selftest: paste\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -5; fail=1; fi
 # a request answered from the thread list's row (a worktree thread's, while the project's folder shows): its

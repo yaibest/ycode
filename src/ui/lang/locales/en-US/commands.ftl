@@ -48,3 +48,4 @@ cmd-caret-off = Caret movement: off
 cmd-caret-snappy = Caret movement: snappy
 cmd-caret-gliding = Caret movement: gliding
 cmd-agents = Scan for agents again
+cmd-import-sessions = Import Claude Code or Codex sessions…

@@ -2452,6 +2452,209 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.0;
             break;
         }
+        if (getenv("YCODE_SELFTEST_IMPORT") && yc_now() - S.step_t > 1.5) {   /* the agents' own sessions listed, one imported as a thread */
+            static int phase, listed, made, marked;
+            static double at;
+            static int64_t th;
+            const char *home = getenv("YCODE_IMPORT_HOME"), *proj = getenv("YCODE_SELFTEST");
+            if (phase == 0) {
+                if (!home || !proj) { phase = 9; break; }
+                char dir[1200], path[1300];
+                snprintf(dir, sizeof dir, "%s/.codex/sessions/2026/11/27", home);
+                yc_mkdirs(dir);
+                snprintf(path, sizeof path, "%s/rollout-test.jsonl", dir);
+                FILE *f = fopen(path, "w");
+                if (f) {
+                    fprintf(f, "{\"type\":\"session_meta\",\"payload\":{\"id\":\"codex-imp-1\",\"cwd\":\"%s\"}}\n", proj);
+                    fprintf(f, "{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"older codex session\"}]}}\n");
+                    fclose(f);
+                }
+                snprintf(dir, sizeof dir, "%s/.claude/projects/-proj", home);
+                yc_mkdirs(dir);
+                snprintf(path, sizeof path, "%s/claude-imp-1.jsonl", dir);
+                f = fopen(path, "w");
+                if (f) {   /* written second: the newest */
+                    fprintf(f, "{\"type\":\"user\",\"cwd\":\"%s\",\"sessionId\":\"claude-imp-1\",\"message\":{\"content\":\"fix the build\"}}\n", proj);
+                    fprintf(f, "{\"type\":\"assistant\",\"sessionId\":\"claude-imp-1\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"Looking.\"},"
+                               "{\"type\":\"tool_use\",\"id\":\"t1\",\"name\":\"Bash\",\"input\":{\"command\":\"make\"}}]}}\n");
+                    fprintf(f, "{\"type\":\"user\",\"sessionId\":\"claude-imp-1\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"t1\",\"content\":\"ok\"}]}}\n");
+                    fprintf(f, "{\"type\":\"ai-title\",\"aiTitle\":\"Imported build fix\",\"sessionId\":\"claude-imp-1\"}\n");
+                    fprintf(f, "{\"type\":\"assistant\",\"sessionId\":\"claude-imp-1\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"Fixed.\"}]}}\n");
+                    fclose(f);
+                }
+                ui_import_open();
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if (ui_import_test(false) < 2 && yc_now() - at < 10) break;
+                listed = ui_import_test(false);
+                shot("import-list");
+                phase = 2; break;
+            }
+            if (phase == 2) { ui_import_test(true); at = yc_now(); phase = 3; break; }
+            if (phase == 3) {
+                ui_thread *found = NULL;
+                for (int i = 0; i < M.nthreads; i++) if (M.threads[i]->title && !strcmp(M.threads[i]->title, "Imported build fix")) found = M.threads[i];
+                if ((!found || found->nitems < 4) && yc_now() - at < 10) break;
+                made = found && found->nitems == 4 && found->turns == 1 && !strcmp(found->agent, "claude-code");
+                if (found) th = found->id;
+                if (!made && found) fprintf(stderr, "selftest: import n=%d turns=%d agent=%s\n", found->nitems, found->turns, found->agent);
+                shot("import-thread");
+                at = yc_now(); phase = 4; break;
+            }
+            if (phase == 4) {   /* listed again, marked as imported */
+                ui_import_test(false);
+                if (!marked && yc_now() - at < 10) { marked = ui_import_marked("claude-imp-1") == th && th; if (!marked) break; }
+                phase = 9; break;
+            }
+            fprintf(stderr, "selftest: import listed=%d made=%d marked=%d\n", listed, made, marked);
+            if (ui_import_is_open()) ui_import_open_set(false);
+            if (th) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 0, 0);
+            clear_env("YCODE_SELFTEST_IMPORT");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_COMPOSE") && yc_now() - S.step_t > 1.5) {   /* Up / Down history, a quote, stashes, long text pasted to a file */
+            static int phase, hist, quoted, stashed, big, dense;
+            static int64_t th;
+            static double at;
+            static int had;
+            ui_thread *w = th > 0 ? model_thread(th) : NULL;
+            for (int i = 0; w && i < w->nitems; i++)
+                if (w->items[i].kind == IT_PERMISSION && !w->items[i].resolved) {
+                    yc_msg *m = yc_msg_new(CMD_PERMISSION); m->thread = w->id; m->seq = w->items[i].seq; m->s1 = pick_allow(w->items[i].input);
+                    yc_core_send(m);
+                    w->items[i].resolved = 1;
+                }
+            if (phase == 0) {
+                if (!t) break;
+                M.select_next_new = t->project;
+                ui_cmd(CMD_NEW_THREAD, t->project, 0, "mock", "first message", 0, 0);
+                th = -t->id;
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if ((!t || t->id == -th) && yc_now() - at < 10) break;
+                th = t ? t->id : 0;
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {
+                if ((!w || ui_thread_busy(w) || w->turns < 1) && yc_now() - at < 15) break;
+                ui_cmd(CMD_PROMPT, 0, w->id, "second message", NULL, 0, 0);
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {
+                int loaded = 0;
+                for (int i = 0; i < w->nitems; i++) loaded += w->items[i].kind == IT_USER && w->items[i].loaded;
+                if ((loaded < 2 || ui_thread_busy(w) || w->turns < 2) && yc_now() - at < 15) break;
+                w->draft[0] = 0;
+                ui_composer_test_history(w, -1); int a1 = !strcmp(w->draft, "second message");
+                ui_composer_test_history(w, -1); int a2 = !strcmp(w->draft, "first message");
+                ui_composer_test_history(w, -1); int a3 = !strcmp(w->draft, "first message");   /* the oldest: stays */
+                ui_composer_test_history(w, 1);  int a4 = !strcmp(w->draft, "second message");
+                ui_composer_test_history(w, 1);  int a5 = !w->draft[0];                       /* past the newest: empty */
+                snprintf(w->draft, sizeof w->draft, "typed");
+                ui_composer_test_history(w, -1); int a6 = !strcmp(w->draft, "typed");           /* something typed: Up is the caret's */
+                hist = a1 && a2 && a3 && a4 && a5 && a6;
+                if (!hist) fprintf(stderr, "selftest: compose history %d%d%d%d%d%d\n", a1, a2, a3, a4, a5, a6);
+                w->draft[0] = 0;
+                ui_chat_test_quote(w, "line a\nline b");
+                quoted = !strcmp(w->draft, "> line a\n> line b\n\n");
+                if (!quoted) fprintf(stderr, "selftest: compose quote [%s]\n", w->draft);
+                char quote[64];
+                snprintf(quote, sizeof quote, "%s", w->draft);
+                ui_composer_test_stash(w, true);
+                int s1 = !w->draft[0] && ui_composer_stashed(w) == 1;
+                snprintf(w->draft, sizeof w->draft, "other draft");
+                ui_composer_test_stash(w, false);   /* the quote back, "other draft" stashed in its place */
+                stashed = s1 && !strcmp(w->draft, quote) && ui_composer_stashed(w) == 1;
+                ui_composer_test_stash(w, false);
+                stashed = stashed && !strcmp(w->draft, "other draft") && ui_composer_stashed(w) == 1;
+                had = w->nattach;
+                static char text[9001];
+                memset(text, 'x', 9000);
+                text[9000] = 0;
+                ui_composer_test_paste_text(w, text);
+                shot("compose-stash");
+                at = yc_now(); phase = 4; break;
+            }
+            if (phase == 4) {
+                if (w->nattach <= had && yc_now() - at < 10) break;
+                const char *p = w->nattach > had ? w->attach[w->nattach - 1] : "";
+                FILE *f = fopen(p, "rb");
+                long size = -1;
+                if (f) { fseek(f, 0, SEEK_END); size = ftell(f); fclose(f); }
+                big = strstr(p, "pasted-") && strstr(p, ".txt") && size == 9000;
+                ui_pref_set(PREF_TOOL_DENSITY, 1);
+                at = yc_now(); phase = 5; break;
+            }
+            if (phase >= 5 && phase <= 7) {   /* the density: the finished tool calls go, then the thoughts, then all back */
+                if (yc_now() - at < 0.3) break;
+                int tools = 0, tools_gone = 0, thoughts = 0, thoughts_gone = 0;
+                for (int i = 0; i < w->nitems; i++) {
+                    const ui_item *it = &w->items[i];
+                    if (it->kind == IT_TOOL) { tools++; tools_gone += it->gone && it->fold == FOLD_HIDDEN_TEST; }
+                    if (it->kind == IT_THOUGHT) { thoughts++; thoughts_gone += it->gone; }
+                }
+                static int ok5, ok6;
+                if (phase == 5) { ok5 = tools && tools_gone == tools && thoughts && !thoughts_gone; shot("compose-density"); ui_pref_set(PREF_TOOL_DENSITY, 2); }
+                if (phase == 6) { ok6 = tools_gone == tools && thoughts_gone == thoughts; ui_pref_set(PREF_TOOL_DENSITY, 0); }
+                if (phase == 7) { dense = ok5 && ok6 && !tools_gone && !thoughts_gone; if (!dense) fprintf(stderr, "selftest: compose density %d %d %d/%d %d/%d\n", ok5, ok6, tools_gone, tools, thoughts_gone, thoughts); }
+                at = yc_now(); phase++; break;
+            }
+            fprintf(stderr, "selftest: compose history=%d quote=%d stash=%d big=%d density=%d\n", hist, quoted, stashed, big, dense);
+            if (w) { w->draft[0] = 0; while (w->nattach) { free(w->attach[w->nattach - 1]); w->nattach--; } ui_composer_test_stash(w, false); w->draft[0] = 0; }
+            if (th > 0) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 0, 0);
+            clear_env("YCODE_SELFTEST_COMPOSE");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_HIBERNATE") && yc_now() - S.step_t > 1.5) {   /* an idle agent ended (YCODE_HIBERNATE_SECONDS), the next message resumes it */
+            static int phase, starts_idle, starts_after, resumed, turns;
+            static int64_t th;
+            static double at;
+            ui_thread *w = th > 0 ? model_thread(th) : NULL;
+            char path[1100];
+            snprintf(path, sizeof path, "%s/mock-claude-starts", getenv("YCODE_DATA_DIR"));
+            if (phase == 0) {
+                if (!t) break;
+                remove(path);
+                M.select_next_new = t->project;
+                ui_cmd(CMD_NEW_THREAD, t->project, 0, "mock-claude", "say hi", 0, 0);
+                th = -t->id;
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if ((!t || t->id == -th) && yc_now() - at < 10) break;
+                th = t ? t->id : 0;
+                at = yc_now(); phase = 2; break;
+            }
+            int lines = 0, res = 0;
+            FILE *f = fopen(path, "r");
+            char line[200];
+            while (f && fgets(line, sizeof line, f)) { lines++; res = strstr(line, " resume") != NULL; }
+            if (f) fclose(f);
+            if (phase == 2) {   /* its turn over, then idle past the hibernation time */
+                if ((!w || ui_thread_busy(w) || w->turns < 1) && yc_now() - at < 15) break;
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {
+                if (yc_now() - at < 4) break;
+                starts_idle = lines;
+                ui_cmd(CMD_PROMPT, 0, w->id, "and again", NULL, 0, 0);
+                at = yc_now(); phase = 4; break;
+            }
+            if (phase == 4) {
+                if ((w->turns < 2 || ui_thread_busy(w)) && yc_now() - at < 15) break;
+                starts_after = lines; resumed = res; turns = w->turns;
+                phase = 5; break;
+            }
+            fprintf(stderr, "selftest: hibernate starts=%d,%d resumed=%d turns=%d\n", starts_idle, starts_after, resumed, turns);
+            if (th > 0) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 0, 0);
+            clear_env("YCODE_SELFTEST_HIBERNATE");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_EDITFROM") && yc_now() - S.step_t > 1.5) {   /* back to before a message, its files kept, the message in the composer */
             static int phase, back, in_composer, kept;
             static int64_t th;
@@ -3127,7 +3330,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             break;
         }
         if (getenv("YCODE_SELFTEST_PASTE") && yc_now() - S.step_t > 1.5) {   /* a pasted picture: kept by the core, attached, sent */
-            static int phase, kept, attached, sent;
+            static int phase, kept, attached, sent, thumbed;
             static long dot_n;
             static int64_t th;
             static double at;
@@ -3150,6 +3353,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 if ((!w || !w->nattach) && yc_now() - at < 10) break;
                 attached = w && w->nattach == 1 && strstr(w->attach[0], "/attachments/") && strstr(w->attach[0], ".png");
                 if (attached) snprintf(path, sizeof path, "%s", w->attach[0]);
+                thumbed = attached && ui_thumb(path) != 0;   /* its chip shows it */
                 FILE *f = attached ? fopen(path, "rb") : NULL;   /* the test looks at the data folder (not the UI's way) */
                 if (f) { fseek(f, 0, SEEK_END); kept = ftell(f) == dot_n; fclose(f); }
                 shot("paste-attached");
@@ -3174,7 +3378,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     w->items[i].resolved = 1;
                 }
             if (w && ui_thread_busy(w) && yc_now() - at < 20) break;
-            fprintf(stderr, "selftest: paste kept=%d attached=%d sent=%d\n", kept, attached, sent);
+            fprintf(stderr, "selftest: paste kept=%d attached=%d sent=%d thumb=%d\n", kept, attached, sent, thumbed);
             clear_env("YCODE_SELFTEST_PASTE");
             S.step_t = yc_now() - 1.0;
             break;

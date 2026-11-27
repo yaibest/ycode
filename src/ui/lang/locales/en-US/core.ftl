@@ -88,3 +88,7 @@ core-message-failed = The agent did not write a commit message.
 core-message-no-agent = Writing a commit message needs Claude Code or Codex installed.
 core-pr-failed = gh could not open the pull request.
 core-pr-opened = The pull request's page is open in the browser: check it and create it there.
+core-import-failed = The session could not be read.
+core-import-already = That session is imported already.
+core-import-no-project = The session's folder is not a project: add it first.
+core-import-dropped = The session's earlier messages were not imported (it is long); the agent still has them.

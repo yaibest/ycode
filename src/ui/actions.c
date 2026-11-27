@@ -12,6 +12,7 @@
 static struct {
     bool trust_open;
     char trust_path[4096];
+    struct { char *file, *agent, *session; } trust_import;   /* a session to import once its folder is added (importview.c) */
     bool remove_open;
     int64_t remove_project;
     bool rename_open;
@@ -67,10 +68,20 @@ static const char *default_agent(void) {
     return NULL;   /* the core picks */
 }
 
+/* a session in a folder that is no project yet: the folder's trust, then the import (CMD_ADD_PROJECT first) */
+void ui_trust_then_import(const char *folder, const char *file, const char *agent, const char *session) {
+    snprintf(D.trust_path, sizeof D.trust_path, "%s", folder);
+    yc_replace(&D.trust_import.file, file);
+    yc_replace(&D.trust_import.agent, agent);
+    yc_replace(&D.trust_import.session, session);
+    D.trust_open = true;
+}
+
 void ui_add_project(void) {
     char path[4096];
     if (!cui_app_file_dialog(NULL, &(cui_file_dialog_opts){ .kind = CUI_FILE_FOLDER, .title = TR(dialog_add_project) }, path, sizeof path)) return;
     snprintf(D.trust_path, sizeof D.trust_path, "%s", path);
+    yc_replace(&D.trust_import.file, NULL);   /* only the folder */
     D.trust_open = true;
 }
 
@@ -308,6 +319,7 @@ void ui_dialogs(cui_ctx *ui) {
             if (kit_button(ui, "Cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) D.trust_open = false;
             if (kit_button(ui, "Trust and add", TR(dialog_trust_ok), KIT_BUTTON_PRIMARY, true)) {
                 ui_cmd(CMD_ADD_PROJECT, 0, 0, D.trust_path, NULL, 0, 0);
+                if (D.trust_import.file) ui_import_send(D.trust_import.file, D.trust_import.agent, D.trust_path, D.trust_import.session);   /* after it, in order */
                 D.trust_open = false;
             }
         }

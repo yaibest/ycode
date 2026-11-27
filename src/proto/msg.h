@@ -129,10 +129,13 @@ enum {
                               EV_SETTINGS. The core keeps them, it reads only its own keys (core/settings.c) */
     CMD_REVIEWED,          /* thread, i1 turn (0: whichever): its changes were looked at, it waits for review no more */
     CMD_ATTACH_IMAGE,      /* a picture pasted into a composer: blob its PNG (nblob bytes, at most YC_ATTACH_MAX), thread the
-                              composer's (0 a draft: project its project), seq the UI's own count; EV_ATTACHED */
+                              composer's (0 a draft: project its project), seq the UI's own count; EV_ATTACHED. i1 1: the
+                              blob is pasted text too long for the message (YC_PASTE_ATTACH), kept as a .txt */
     CMD_QUEUE,             /* thread, i1 YC_QUEUE_*, seq the queued message's id, s1 its new text (edit); EV_QUEUE */
     CMD_FORCE_STOP,        /* thread: its agent ended (it did not stop when asked, EV_STATUS i2), the turn with it */
     CMD_NO_AUTO_CONTINUE,  /* thread: the turn that hit its usage limit is not continued when the limit resets */
+    CMD_IMPORT_THREAD,     /* s1 a session file (an RK_IMPORTS line's), s2 its agent, s3 its folder (in a project, or under one), s4 the
+                              session: a thread of it, its items read from the file, the session kept to go on with; EV_THREAD */
     CMD_THREAD_MARK,       /* thread, i1 YC_MARK_*, seq its value (pinned, archived: 0 / 1; snooze: until, Unix s, 0 none); EV_MARKS */
 };
 
@@ -146,7 +149,12 @@ enum { YC_MARK_PIN = 0, YC_MARK_ARCHIVE, YC_MARK_SNOOZE };   /* CMD_THREAD_MARK 
  * name "5h", "week" or another window's ("6h", "2d", Claude's own key), used percent, resets Unix seconds (0 not known).
  * A turn that hit one ends with an error item whose input is {"continue_at": unix} (or {"continue_at": 0} when it
  * was called off or done): at that time, if nothing was sent since, it goes on by itself */
+#define YC_PASTE_ATTACH (8u << 10)   /* text pasted into a composer from this long goes as an attached file, not in the message */
 #define YC_LIMIT_MARGIN 60     /* seconds after the reset before going on (YCODE_LIMIT_MARGIN in tests) */
+/* An agent that can resume its session (Claude Code, Codex) is ended after this long idle with nothing waiting
+ * (no request, no background task, no sub-agent, no queue); the next message starts it again on the same session
+ * (Orca's agent hibernation). YCODE_HIBERNATE_SECONDS in tests */
+#define YC_HIBERNATE_SECONDS 1800
 
 #define YC_ATTACH_MAX ((size_t)20 << 20)   /* a pasted picture's bytes; a larger one is refused (the clipboard read stops there too) */
 
@@ -206,6 +214,8 @@ enum {
                           the old one stops its search */
     RK_AGENTOPTS,      /* path an agent's id: the configOptions it reported last (JSON, as EV_CONFIG's), kept across runs: a draft
                           shows its mode, model and level before any session (agents.c); not there until it has reported once */
+    RK_IMPORTS,        /* the sessions Claude Code and Codex kept themselves (core/agent/import_scan.c), newest first, a line each:
+                          agent \t session \t mtime (Unix s) \t folder \t title \t file \t thread (imported as, 0 not) */
     RK_KINDS
 };
 enum { RES_SNAP = 1, RES_DELTA, RES_SAME, RES_ERROR, RES_GONE };
