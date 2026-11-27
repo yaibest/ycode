@@ -219,6 +219,15 @@ void ui_icon_close(cui_ctx *ui, float cx, float cy, float size, cui_color c) {
     ui_stroke(ui, s, 2, YC_STROKE_W, c);
 }
 
+/* maximize: two arrows from the middle out to opposite corners (the terminal panel's); restore: the
+ * same two lines with their heads at the middle, pointing in */
+void ui_icon_maximize(cui_ctx *ui, float cx, float cy, bool restore, cui_color c) {
+    float o = restore ? 1.0f : 5.5f, h = restore ? 3.5f : -3.5f;   /* where the heads are, and which way they open */
+    yc_stroke s[6] = { LINE(cx + 1, cy - 1, cx + 5.5f, cy - 5.5f), LINE(cx + o, cy - o, cx + o + h, cy - o), LINE(cx + o, cy - o, cx + o, cy - o - h),
+                       LINE(cx - 1, cy + 1, cx - 5.5f, cy + 5.5f), LINE(cx - o, cy + o, cx - o - h, cy + o), LINE(cx - o, cy + o, cx - o, cy + o + h) };
+    ui_stroke(ui, s, 6, YC_STROKE_W, c);
+}
+
 /* a V pointing right, turned clockwise by angle; size is the span between the open ends */
 void ui_icon_chevron(cui_ctx *ui, float cx, float cy, float size, float angle, cui_color c) {
     float a = size / 2, b = size / 4, sn = sinf(angle), cs = cosf(angle);

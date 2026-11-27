@@ -184,9 +184,8 @@ static void paint_mark(cui_ctx *ui, int mark, const char *agent, float mx, cui_r
 static void paint_row(cui_ctx *ui, cui_rect row, void *user) {
     const row_paint *r = user;
     const yc_palette *p = ui_pal();
-    yc_color bg = r->selected ? p->selected_unfocused : p->hover;
-    if (r->selected || r->hovered) cui_draw_rect(ui, (cui_rect){ row.x + 8, row.y + 1, row.w - 16, row.h - 2 }, CUI_CORNERS(UI_RADIUS_ROW), ui_c(bg));
-    yc_color under = r->selected || r->hovered ? bg : p->sidebar_bg;
+    kit_row_band(ui, row, r->selected, false, r->hovered);   /* the list never has the keys */
+    yc_color under = r->selected || r->hovered ? kit_item_color(r->selected, false, r->hovered) : p->sidebar_bg;
     cui_rect line = { row.x, row.y + (r->two_lines ? 2 : 0), row.w, UI_TREE_ROW - (r->two_lines ? 2 : 0) };
     paint_mark(ui, r->mark, r->agent, row.x + 22 + KIT_CHILD_INDENT, line, r->turn);   /* a level in from its group's header */
     float lx = row.x + 38 + KIT_CHILD_INDENT, right = row.x + row.w - 16;
@@ -365,7 +364,7 @@ typedef struct { char name[128], initials[8], count[16]; int color; bool hovered
 static void paint_project_head(cui_ctx *ui, cui_rect row, void *user) {
     const project_head_paint *g = user;
     const yc_palette *p = ui_pal();
-    if (g->hovered) cui_draw_rect(ui, (cui_rect){ row.x + 8, row.y + 1, row.w - 16, row.h - 2 }, CUI_CORNERS(UI_RADIUS_ROW), ui_c(p->hover));
+    kit_row_band(ui, row, false, false, g->hovered);
     float cy = row.y + row.h / 2;
     ui_icon_chevron(ui, row.x + 18, cy, 6, g->turn * 1.57079633f, ui_c(p->text_dim));
     small_badge(ui, row.x + 29, cy, g->color, g->initials);
@@ -415,7 +414,7 @@ typedef struct { char label[64]; bool hovered; } more_paint;
 static void paint_more(cui_ctx *ui, cui_rect row, void *user) {
     const more_paint *mp = user;
     const yc_palette *p = ui_pal();
-    if (mp->hovered) cui_draw_rect(ui, (cui_rect){ row.x + 8, row.y + 1, row.w - 16, row.h - 2 }, CUI_CORNERS(UI_RADIUS_ROW), ui_c(p->hover));
+    kit_row_band(ui, row, false, false, mp->hovered);
     cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ row.x + 38 + KIT_CHILD_INDENT, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, row.y, row.h) },
                   ui_c(mp->hovered ? p->text_muted : p->text_dim), mp->label, -1);
 }

@@ -416,10 +416,16 @@ if grep -q "selftest: branches listed=[3-9] switched=feature-x" <<<"$out" && gre
    && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    branch card: switch, make a branch"
 else echo "FAIL  branch card (HEAD $head_now)"; grep "selftest: branches\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
-# the terminal panel: a second tab, the gap above it dragged 80 up, a tab closed
+# the sidebar's hide and show buttons, clicked (one id for both took one click twice: it hid and showed again)
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_SIDEBARBTN=1 "$BIN" 2>&1)
+if grep -q "selftest: sidebarbtn hid=1 shown=1" <<<"$out" && ! grep -q "share id" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    sidebar: hide and show buttons"
+else echo "FAIL  sidebar: hide and show buttons"; grep "selftest: sidebarbtn\|share id\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -5; fail=1; fi
+# the terminal panel: a second tab, the gap above it dragged 80 up, maximized and back (frames on the way both ways), a tab closed
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_TERMTABS=1 "$BIN" 2>&1)
-if grep -q "selftest: termtabs two=2 taller=80 left=1 running=1" <<<"$out" && grep -q "selftest: termtabs maximized=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+if grep -q "selftest: termtabs two=2 taller=80 left=1 running=1" <<<"$out" && grep -q "selftest: termtabs maximized=1" <<<"$out" && grep -Eq "selftest: termtabs max_frames grow=[1-9][0-9]* shrink=[1-9]" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    terminal panel: tabs, height"
 else echo "FAIL  terminal panel: tabs, height"; grep "selftest: termtabs\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
 # the Markdown preview: the outline opens on the pointer resting on its dashes, and pins beside the text
@@ -690,11 +696,11 @@ then echo "ok    terminals in the thread page's panel (C)"
 else echo "FAIL  terminals in the thread page's panel (C)"; grep "selftest: termc\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
 # C, the thread page (PREF_LAYOUT; ends back in A): the page alone, the panel's launcher, a file in the panel
 # with the page's thread kept; another thread of the folder changes only the page; a worktree's thread brings
-# its own tabs, its panel kept for it (back and forward); maximized; A again with the tabs and the thread's tab.
+# its own tabs, its panel kept for it (back and forward); maximized and back (frames on the way both ways); A again with the tabs and the thread's tab.
 # Shots c-page, c-launcher, c-file, c-other-root, c-max
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_LAYOUTC=1 "$BIN" 2>&1)
-if grep -q "selftest: layoutc page=1 launcher=1 file=1 same_kept=1 swapped=1 back=1 fwd=1 max=1 a_kept=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+if grep -q "selftest: layoutc page=1 launcher=1 file=1 same_kept=1 swapped=1 back=1 fwd=1 max=1 a_kept=1" <<<"$out" && grep -Eq "selftest: layoutc max_frames grow=[1-9][0-9]* shrink=[1-9]" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    thread page layout (C)"
 else echo "FAIL  thread page layout (C)"; grep "selftest: layoutc\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
 # a request in the composer's place: Esc rejects it, Return allows it once (two prompts with "tools": five tool

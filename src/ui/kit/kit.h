@@ -21,6 +21,7 @@
 #define YC_KIT_H
 
 #include <cui/cui.h>
+#include "ui/look/theme.h"   /* yc_color: kit_item_color */
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -31,8 +32,16 @@
  * further right than the header's, their band where the header's is (the files tree's indent) */
 #define KIT_CHILD_INDENT 16.0f
 
-/* a list row's band: 8 in from the row's ends, a pixel above and below; selected (the focused list's
- * tint, or the unfocused one), else hovered, else nothing */
+/* The one look of an item (a list's row, a picker's row, a menu's item; look.c gives menus the same):
+ * - hovered, or a menu's current item (the pointer and the keys share it): the hover tint
+ * - selected, the current one of its list (the tree's file, the shown thread, the picker's row the
+ *   keys are on, the current branch): the accent's tint, lighter when the list does not have the keys
+ * Selected wins over hovered. A pressed or open button (a toggle, a menu's trigger) is not an item:
+ * it keeps selected_inactive. Alpha 0: nothing to draw. */
+yc_color kit_item_color(bool selected, bool focused, bool hovered);
+/* an item's band in its own rectangle, a pixel above and below (rows in a popup, which pads them) */
+void kit_item_band(cui_ctx *ui, cui_rect r, bool selected, bool focused, bool hovered);
+/* a list row's band: as kit_item_band, 8 in from the row's ends (rows in a card) */
 void kit_row_band(cui_ctx *ui, cui_rect row, bool selected, bool focused, bool hovered);
 
 /* a list that opens and closes in 160 ms (Winc's TREE_ANIMATION): ask the progress once a frame,

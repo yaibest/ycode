@@ -175,7 +175,7 @@ typedef struct { char name[96], keys[32]; bool selected, hovered; } command_pain
 static void paint_command_row(cui_ctx *ui, cui_rect r, void *user) {
     const command_paint *c = user;
     const yc_palette *p = ui_pal();
-    if (c->selected || c->hovered) cui_draw_rect(ui, (cui_rect){ r.x, r.y + 1, r.w, r.h - 2 }, CUI_CORNERS(UI_RADIUS_ROW), ui_c(c->selected ? p->selected_inactive : p->hover));
+    kit_item_band(ui, r, c->selected, true, c->hovered);   /* selected: the row the keys are on (the picker has them) */
     cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, (cui_vec2){ r.x + 8, ui_text_top(ui, CUI_FONT_BODY, UI_FONT, r.y, r.h) }, ui_c(p->text), c->name, -1);
     if (c->keys[0]) {   /* Winc's keycap: 20 high, the keys small and muted */
         float kw = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, c->keys, -1).width;
@@ -259,7 +259,7 @@ typedef struct {
 static void paint_symbol_row(cui_ctx *ui, cui_rect r, void *user) {
     const symbol_paint *w = user;
     const yc_palette *p = ui_pal();
-    if (w->selected || w->hovered) cui_draw_rect(ui, (cui_rect){ r.x, r.y + 1, r.w, r.h - 2 }, CUI_CORNERS(UI_RADIUS_ROW), ui_c(w->selected ? p->selected_inactive : p->hover));
+    kit_item_band(ui, r, w->selected, true, w->hovered);
     float cy = r.y + r.h / 2;
     yc_color c = w->sym == YC_SYM_FUNCTION || w->sym == YC_SYM_METHOD ? p->syntax[YC_SC_FUNCTION]
                : w->sym == YC_SYM_TYPE ? p->syntax[YC_SC_BUILTIN] : w->sym == YC_SYM_MODULE ? p->syntax[YC_SC_KEYWORD]
@@ -310,8 +310,7 @@ static void rank(void) {
 
 /* a row's band (Winc's draw_pick_row): the chosen one in the neutral selection, a hovered one lighter */
 static void pick_band(cui_ctx *ui, cui_rect r, bool selected, bool hovered) {
-    const yc_palette *p = ui_pal();
-    if (selected || hovered) cui_draw_rect(ui, (cui_rect){ r.x, r.y + 1, r.w, r.h - 2 }, CUI_CORNERS(UI_RADIUS_ROW), ui_c(selected ? p->selected_inactive : p->hover));
+    kit_item_band(ui, r, selected, true, hovered);
 }
 
 typedef struct {
@@ -406,7 +405,7 @@ typedef struct {
 static void paint_nav_row(cui_ctx *ui, cui_rect r, void *user) {
     const nav_paint *w = user;
     const yc_palette *p = ui_pal();
-    if (w->selected || w->hovered) cui_draw_rect(ui, r, CUI_CORNERS(UI_RADIUS_ROW), ui_c(w->selected ? p->selected : p->hover));
+    kit_item_band(ui, r, w->selected, true, w->hovered);
     float cy = r.y + r.h / 2, ty = ui_text_top(ui, CUI_FONT_BODY, UI_FONT, r.y, r.h), tys = ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, r.y, r.h);
     ui_icon_file(ui, r.x + 8, cy, w->name, p->dark);
     float x = r.x + 8 + 12 + 8;

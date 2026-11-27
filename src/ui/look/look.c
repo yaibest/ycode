@@ -77,11 +77,12 @@ static void builder(cui_theme *t, cui_theme_mode mode, cui_accent accent, void *
     t->text_body = UI_FONT;
     t->text_lg = 15;
     /* menus as Winc draws its own (winc-app view/popup_menu.rs, Apache-2.0): rows of 24, 5 above
-     * and below, separators of 9, the highlighted row an accent band with text on accent; and no
-     * motion, a menu answers a click at once */
-    t->menu = (cui_menu_look){ .row_h = 24, .pad = 5, .min_w = 160, .text_size = UI_FONT, .item_pad = 10, .item_radius = UI_RADIUS_ROW - 2,
-                               .separator_h = 9, .radius = UI_RADIUS_POPUP, .bg = ui_c(p->popup_bg), .highlight = ui_c(p->accent_fill),
-                               .highlight_fg = ui_c(p->text_on_accent), .instant = true, .check_left = true };
+     * and below, separators of 9; and no motion, a menu answers a click at once. The highlighted
+     * item looks as a hovered row of a list does (kit_item_color: the hover tint, the text as it
+     * is, the rows' corners), not Winc's accent band */
+    t->menu = (cui_menu_look){ .row_h = 24, .pad = 5, .min_w = 160, .text_size = UI_FONT, .item_pad = 10, .item_radius = UI_RADIUS_ROW,
+                               .separator_h = 9, .radius = UI_RADIUS_POPUP, .bg = ui_c(p->popup_bg), .highlight = ui_c(p->hover),
+                               .instant = true, .check_left = true };
     ui_syntax_colors(t, p);
 }
 

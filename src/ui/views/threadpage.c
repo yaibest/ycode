@@ -270,6 +270,8 @@ static void page_split(cui_ctx *ui, float page_w, float card_w) {
 
 static char drew[8];   /* self test: "p" the page, "P" the panel, "M" maximized or covering, "d" the drawer */
 const char *ui_threadpage_test_drew(bool *launcher_shown) { *launcher_shown = launched; return drew; }
+static int squeezed_frames;
+int ui_threadpage_test_squeezed(void) { int n = squeezed_frames; squeezed_frames = 0; return n; }
 
 void ui_threadpage_main(cui_ctx *ui) {
     follow();
@@ -282,23 +284,34 @@ void ui_threadpage_main(cui_ctx *ui) {
     bool open = M.panel_open && M.nprojects;
     float k = kit_fold_progress(ui, "c-panel-fold", open);   /* opening and closing: its width, 160 ms */
     bool panel = k > 0.002f;
-    bool cover = open && (M.panel_max || card_w < PAGE_NARROW);
+    /* maximizing and restoring take 160 ms: the panel widens to the card (its content follows), the page
+     * shrinks to nothing, laid out at its own width and clipped; a card too narrow covers at once */
+    float kx = kit_fold_progress(ui, "c-panel-max", open && M.panel_max);
+    bool cover = open && (kx >= 0.998f || card_w < PAGE_NARROW);
+    bool squeezed = open && !cover && kx > 0.002f;
+    squeezed_frames += squeezed;
     float page_w = M.page_width > 0 ? M.page_width : PAGE_DEFAULT;
     if (page_w > card_w - PANEL_MIN) page_w = card_w - PANEL_MIN;
     if (page_w < PAGE_MIN) page_w = PAGE_MIN;
+    float pw = cover ? card_w : card_w - page_w - 6;
+    if (squeezed) pw = roundf(pw + (card_w - 5 - pw) * kx);
+    /* laid out at its full width, revealed as it grows (the sidebar's way); covering, at once */
+    float shown = cover ? card_w : roundf((pw + 5) * k);
     cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_FILL) {
         cui_row(ui, .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_STRETCH) {
             if (!cover) {
                 strcat(drew, "p");
-                cui_column(ui, .width = CUI_FILL, .height = CUI_FILL) { ui_conversation_of(ui, t, true); }
+                cui_column(ui, .width = CUI_FILL, .height = CUI_FILL, .clip = squeezed) {
+                    if (squeezed) cui_column_begin(ui, &(cui_box){ .width = CUI_PX(page_w + 1), .height = CUI_FILL });   /* its width at rest */
+                    ui_conversation_of(ui, t, true);
+                    if (squeezed) cui_box_end(ui);
+                }
             }
             if (panel) {
                 strcat(drew, cover ? "M" : "P");
-                float pw = cover ? card_w : card_w - page_w - 6;
-                /* laid out at its full width, revealed as it grows (the sidebar's way); covering, at once */
-                float shown = cover ? card_w : roundf((pw + 5) * k);
                 cui_row(ui, .id = "c-panel", .width = cover ? CUI_FILL : CUI_PX(shown), .height = CUI_FILL, .align = CUI_ALIGN_STRETCH, .clip = true) {
-                if (!cover) page_split(ui, page_w, card_w);
+                if (squeezed) cui_box(ui, .width = CUI_PX(5)) {}   /* the split's place; not dragged on the way */
+                else if (!cover) page_split(ui, page_w, card_w);
                 cui_column(ui, .width = CUI_PX(pw), .height = CUI_FILL) {
                     panel_bar(ui, pw);
                     cui_box(ui, .width = CUI_FILL, .height = CUI_PX(1), .bg = ui_c(ui_pal()->separator)) {}   /* 1 px: the body's height below counts on it */

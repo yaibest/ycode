@@ -16,3 +16,5 @@ tools/zig-*/
 tools/ghostty/
 # Claude Code's local project settings
 .claude/
+# git worktrees for parallel work (git worktree add .worktrees/<name>)
+.worktrees/

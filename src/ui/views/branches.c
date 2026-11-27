@@ -91,8 +91,7 @@ static void paint_branch(cui_ctx *ui, cui_rect r, void *user) {
     const branch_paint *b = user;
     const yc_palette *p = ui_pal();
     /* a row of its group: its band where the group header's is, its tick and name a level in */
-    kit_row_band(ui, r, false, false, b->hovered);
-    if (b->current && !b->hovered) cui_draw_rect(ui, (cui_rect){ r.x + 8, r.y + 1, r.w - 16, r.h - 2 }, CUI_CORNERS(UI_RADIUS_ROW), ui_c(p->selected_inactive));
+    kit_row_band(ui, r, b->current, false, b->hovered);
     float cy = r.y + r.h / 2, in = KIT_CHILD_INDENT;
     if (b->current) ui_icon_check(ui, r.x + 24 + in, cy, 10, ui_c(p->text));
     char shown[200];

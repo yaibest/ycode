@@ -76,12 +76,11 @@ void kit_dialog_footer_end(cui_ctx *ui) { cui_dialog_footer_end(ui); }
 void kit_tooltip(cui_ctx *ui, const char *text, int keys) { cui_tooltip(ui, ui_tip(text, keys)); }
 void kit_tooltip_rect(cui_ctx *ui, const char *text, int keys, cui_rect r) { cui_tooltip_rect(ui, ui_tip(text, keys), r); }
 
-static void paint_line(cui_ctx *ui, cui_rect r, void *user) {
-    (void)user;
-    cui_draw_rect(ui, (cui_rect){ r.x, r.y + (r.h - 1) / 2, r.w, 1 }, CUI_CORNERS(0), ui_c(ui_pal()->border));
+/* a 1 px line in the middle of 9: boxes, not a canvas (a canvas takes the pointer, and every separator
+ * of a menu would be one part with one id) */
+void kit_separator(cui_ctx *ui) {
+    cui_column(ui, .width = CUI_FILL, .height = CUI_PX(9), .pad_top = 4) { cui_box(ui, .width = CUI_FILL, .height = CUI_PX(1), .bg = ui_c(ui_pal()->border)) {} }
 }
-
-void kit_separator(cui_ctx *ui) { cui_canvas(ui, "kit-separator", CUI_FILL, CUI_PX(9), paint_line, NULL, 0); }
 
 void kit_toast(cui_ctx *ui, const char *text, int tone) {
     cui_toast(ui, text, .tone = tone == 1 ? CUI_TONE_SUCCESS : tone == 2 ? CUI_TONE_DANGER : CUI_TONE_NEUTRAL);

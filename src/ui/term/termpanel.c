@@ -343,15 +343,12 @@ typedef struct { int kind; bool on, hovered, enabled; } pbutton_paint;
 static void paint_pbutton(cui_ctx *ui, cui_rect r, void *user) {
     const pbutton_paint *b = user;
     const yc_palette *p = ui_pal();
-    if (b->enabled && (b->hovered || b->on)) cui_draw_rect(ui, r, CUI_CORNERS(UI_RADIUS_ROW), ui_c(b->on && !b->hovered ? p->selected_inactive : p->hover));
+    bool pressed = b->on && b->kind != PB_MAXIMIZE;   /* maximized shows in the icon, as the C panel's does, not as a pressed button */
+    if (b->enabled && (b->hovered || pressed)) cui_draw_rect(ui, r, CUI_CORNERS(UI_RADIUS_ROW), ui_c(pressed && !b->hovered ? p->selected_inactive : p->hover));
     float cx = r.x + r.w / 2, cy = r.y + r.h / 2;
     cui_color c = ui_c(!b->enabled ? p->text_dim : b->hovered ? p->text : p->text_muted);
     if (b->kind == PB_MAXIMIZE) {
-        float a = b->on ? -1 : 1;   /* maximized: the arrows point in */
-        yc_stroke s[6] = { { YC_STROKE_LINE, { cx + 1, cy - 1, cx + 5.5f, cy - 5.5f, 0 } }, { YC_STROKE_LINE, { cx + 5.5f - 3.5f * a, cy - 5.5f, cx + 5.5f, cy - 5.5f, 0 } },
-                           { YC_STROKE_LINE, { cx + 5.5f, cy - 5.5f, cx + 5.5f, cy - 5.5f + 3.5f * a, 0 } }, { YC_STROKE_LINE, { cx - 1, cy + 1, cx - 5.5f, cy + 5.5f, 0 } },
-                           { YC_STROKE_LINE, { cx - 5.5f + 3.5f * a, cy + 5.5f, cx - 5.5f, cy + 5.5f, 0 } }, { YC_STROKE_LINE, { cx - 5.5f, cy + 5.5f, cx - 5.5f, cy + 5.5f - 3.5f * a, 0 } } };
-        ui_stroke(ui, s, 6, YC_STROKE_W, c);
+        ui_icon_maximize(ui, cx, cy, b->on, c);   /* maximized: the heads point in (the C panel's ⤢ too) */
     } else if (b->kind == PB_HIDE) {
         ui_icon_chevron(ui, cx, cy - 1.5f, 7, 1.57079633f, c);
         cui_draw_rect(ui, (cui_rect){ cx - 5, cy + 4.5f, 10, YC_STROKE_W }, CUI_CORNERS(0.6f), c);
@@ -521,12 +518,12 @@ static void panes(cui_ctx *ui, panel_state *s, float height) {
 
 /* ---- the panel ---- */
 
-/* the panel's height: the user's, within the window (Winc's MIN_HEIGHT and EDITOR_MIN) */
+/* the panel's height: the user's, within the window (Winc's MIN_HEIGHT and EDITOR_MIN); maximized
+ * or not (chrome.c grows it from this to the whole column) */
 bool ui_term_panel_maximized(void) { return maximized; }
 
 float ui_term_panel_height(float available) {   /* available: the content column, less the gap */
     float most = available - 120;
-    if (maximized) return available;
     float h = M.term_height > 0 ? M.term_height : 242;
     if (h > most) h = most;
     if (h < 96) h = 96;

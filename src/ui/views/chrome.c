@@ -109,14 +109,7 @@ static void paint_button(cui_ctx *ui, cui_rect r, void *user) {
     case ICON_BACK: ui_icon_chevron(ui, cx, cy, 8, 3.14159265f, c); break;
     case ICON_FORWARD: ui_icon_chevron(ui, cx, cy, 8, 0, c); break;
     case ICON_SEARCH: ui_icon_search(ui, cx, cy, 0.86f, c); break;
-    case ICON_MAXIMIZE: case ICON_RESTORE: {   /* two arrows apart (the terminal panel's); to restore, their heads at the middle */
-        float o = b->icon == ICON_RESTORE ? 1.0f : 5.5f, h = b->icon == ICON_RESTORE ? 3.5f : -3.5f;   /* where the heads are, and which way they open */
-        yc_stroke s[6] = { { YC_STROKE_LINE, { cx + 1, cy - 1, cx + 5.5f, cy - 5.5f, 0 } }, { YC_STROKE_LINE, { cx + o, cy - o, cx + o + h, cy - o, 0 } },
-                           { YC_STROKE_LINE, { cx + o, cy - o, cx + o, cy - o - h, 0 } }, { YC_STROKE_LINE, { cx - 1, cy + 1, cx - 5.5f, cy + 5.5f, 0 } },
-                           { YC_STROKE_LINE, { cx - o, cy + o, cx - o - h, cy + o, 0 } }, { YC_STROKE_LINE, { cx - o, cy + o, cx - o, cy + o + h, 0 } } };
-        ui_stroke(ui, s, 6, YC_STROKE_W, c);
-        break;
-    }
+    case ICON_MAXIMIZE: case ICON_RESTORE: ui_icon_maximize(ui, cx, cy, b->icon == ICON_RESTORE, c); break;
     case ICON_PANEL: case ICON_PANEL_OPEN: {   /* a window with a panel at its right, filled while open */
         yc_stroke s[5] = { { YC_STROKE_LINE, { cx - 7, cy - 6, cx + 7, cy - 6, 0 } }, { YC_STROKE_LINE, { cx + 7, cy - 6, cx + 7, cy + 6, 0 } },
                            { YC_STROKE_LINE, { cx + 7, cy + 6, cx - 7, cy + 6, 0 } }, { YC_STROKE_LINE, { cx - 7, cy + 6, cx - 7, cy - 6, 0 } },
@@ -311,7 +304,10 @@ void ui_view_switch(cui_ctx *ui) {
 }
 
 /* back and forward (session.c), beside the sidebar's toggle; dimmed when there is nowhere to go */
-static void nav_buttons(cui_ctx *ui) {
+/* back and forward; `where` keeps the sidebar's pair apart from the main card's while the sidebar
+ * closes (both are on screen then, and one id would take one click twice) */
+static void nav_buttons(cui_ctx *ui, const char *where) {
+    cui_push_id(ui, where);
     static const struct { const char *id; int icon, name, keys; } b[2] = {
         { "nav-back", ICON_BACK, TR_cmd_back, UI_K_BACK }, { "nav-forward", ICON_FORWARD, TR_cmd_forward, UI_K_FORWARD } };
     for (int i = 0; i < 2; i++) {
@@ -321,6 +317,7 @@ static void nav_buttons(cui_ctx *ui) {
         if (r.hovered) kit_tooltip(ui, yc_tr(b[i].name), b[i].keys);
         if (r.clicked && can) { if (i == 0) ui_nav_back(); else ui_nav_forward(); }
     }
+    cui_pop_id(ui);
 }
 
 /* ---- the sidebar's top bar ---- */
@@ -339,10 +336,12 @@ static float toggle_x(void) {
 static void sidebar_top_bar(cui_ctx *ui) {
     cui_row(ui, .width = CUI_FILL, .height = CUI_PX(UI_TOP_BAR), .align = CUI_ALIGN_CENTER, .pad_right = 8) {
         ui_drag_area(ui, "drag-l", CUI_PX(toggle_x() - UI_MARGIN));
-        if (ui_icon_button(ui, "toggle", ICON_SIDEBAR, UI_BUTTON, TR(cmd_sidebar))) M.sidebar_shown = false;
+        /* not the id of the main card's "show" button: built in the same frame once this one is
+         * clicked, at the same place, it would take the same click and open the sidebar again */
+        if (ui_icon_button(ui, "sidebar-hide", ICON_SIDEBAR, UI_BUTTON, TR(cmd_sidebar))) M.sidebar_shown = false;
         /* a narrow sidebar has no room for them beside the view switch: the keys and the palette still go back */
         float sw = M.sidebar_width > 0 ? M.sidebar_width : UI_PANEL_WIDTH;
-        if (sw >= toggle_x() - UI_MARGIN + 3 * UI_BUTTON + TRACK_W + 24) nav_buttons(ui);
+        if (sw >= toggle_x() - UI_MARGIN + 3 * UI_BUTTON + TRACK_W + 24) nav_buttons(ui, "side");
         ui_drag_area(ui, "drag-m", CUI_FILL);
         if (!ui_layout_thread()) ui_view_switch(ui);   /* C: the views are the panel's drawer's (threadpage.c) */
     }
@@ -378,8 +377,8 @@ static void main_top_bar(cui_ctx *ui) {
             /* the toggle stays beside the window buttons; the tabs start after it */
             float x = toggle_x() - UI_MARGIN - UI_TAB_INSET;
             if (x > 0) ui_drag_area(ui, "drag-t", CUI_PX(x));
-            if (ui_icon_button(ui, "toggle", ICON_SIDEBAR_CLOSED, UI_BUTTON, TR(cmd_sidebar))) M.sidebar_shown = true;
-            nav_buttons(ui);
+            if (ui_icon_button(ui, "sidebar-show", ICON_SIDEBAR_CLOSED, UI_BUTTON, TR(cmd_sidebar))) M.sidebar_shown = true;
+            nav_buttons(ui, "main");
         }
         /* the first row of panes keeps its tabs here, each over its pane (Winc's PaneRects) */
         int leaves[YC_PANES];
@@ -742,6 +741,9 @@ float ui_term_test_split_y(cui_ctx *ui, float *height) {
     return vh - UI_STATUS - th - UI_GAP / 2;
 }
 
+static int term_squeezed;
+int ui_term_test_squeezed(void) { int n = term_squeezed; term_squeezed = 0; return n; }
+
 /* The gap above the terminal panel: dragged, the panel's height */
 static struct { bool held; float y0, h0; } TSPLIT;
 
@@ -787,25 +789,36 @@ void ui_window(cui_ctx *ui, void (*sidebar_body)(cui_ctx *), void (*main_body)(c
             (void)open_w;
             int64_t tt = (M.term_open || kt > 0.002f) && !ui_term_in_panel() ? ui_term_root() : 0;   /* C: the panel's tab, unless at the bottom */
             float column_h = cui_viewport_size(ui).y - UI_MARGIN - UI_STATUS;
-            float th = tt ? ui_term_panel_height(column_h - UI_GAP) : 0;
-            bool whole = tt && M.term_open && ui_term_panel_maximized();   /* maximized: the terminal takes the content's place */
+            /* maximized, the terminal takes the content's place; maximizing and restoring take 160 ms: the
+             * terminal's card grows to the column's height (its rows follow, as when the gap is dragged), the
+             * content's card above shrinks to nothing, laid out at its own height and clipped, so it does not
+             * reflow on the way */
+            float km = tt ? kit_fold_progress(ui, "terminal-max", M.term_open && ui_term_panel_maximized()) : 0;
+            float th_user = tt ? ui_term_panel_height(column_h - UI_GAP) : 0;
+            float th = roundf(th_user + (column_h - th_user) * km);
+            bool whole = tt && km >= 0.998f;
+            bool squeezed = tt && !whole && km > 0.002f;   /* on the way: the content keeps its height inside its shrinking card */
+            term_squeezed += squeezed;
+            float rest_h = column_h - roundf(UI_GAP * kt) - roundf(th_user * kt);
             cui_column(ui, .width = CUI_PX(main_w), .height = CUI_FILL) {
                 if (!whole)
                     cui_column(ui, .id = "main-card", .width = CUI_FILL, .height = CUI_FILL, .bg = CUI_COLOR_SURFACE, .radius = UI_RADIUS_CARD, .clip = true) {
+                        if (squeezed) cui_column_begin(ui, &(cui_box){ .width = CUI_FILL, .height = CUI_PX(rest_h) });
                         if (!ui_layout_thread()) main_top_bar(ui);   /* C: the page and the panel have their own */
                         else if (!M.sidebar_shown)   /* the toggle and back and forward, as the top bar has them */
                             cui_row(ui, .width = CUI_FILL, .height = CUI_PX(UI_TOP_BAR), .align = CUI_ALIGN_CENTER, .pad_right = 8, .gap = UI_TAB_GAP) {
                                 float x = toggle_x() - UI_MARGIN;
                                 if (x > 0) ui_drag_area(ui, "drag-t", CUI_PX(x));
-                                if (ui_icon_button(ui, "toggle", ICON_SIDEBAR_CLOSED, UI_BUTTON, TR(cmd_sidebar))) M.sidebar_shown = true;
-                                nav_buttons(ui);
+                                if (ui_icon_button(ui, "sidebar-show", ICON_SIDEBAR_CLOSED, UI_BUTTON, TR(cmd_sidebar))) M.sidebar_shown = true;
+                                nav_buttons(ui, "main");
                                 ui_drag_area(ui, "drag-r", CUI_FILL);
                             }
                         main_body(ui);
+                        if (squeezed) cui_box_end(ui);
                     }
                 if (tt) {   /* the terminal panel: its own card under the content, the gap above it dragged for its height */
-                    if (!whole && kt >= 0.998f) term_split(ui, th, column_h - UI_GAP);
-                    else if (!whole) cui_box(ui, .height = CUI_PX(roundf(UI_GAP * kt))) {}
+                    if (!whole && kt >= 0.998f && km <= 0.002f) term_split(ui, th, column_h - UI_GAP);
+                    else if (!whole) cui_box(ui, .height = CUI_PX(roundf(UI_GAP * kt * (1 - km)))) {}
                     cui_column(ui, .id = "term-card", .width = CUI_FILL, .height = whole ? CUI_FILL : CUI_PX(roundf(th * kt)), .bg = CUI_COLOR_SURFACE,
                                .radius = UI_RADIUS_CARD, .clip = true) {
                         ui_term_panel(ui, tt, whole ? column_h : th);

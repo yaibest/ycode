@@ -11,11 +11,20 @@
 
 /* ---- rows ---- */
 
-void kit_row_band(cui_ctx *ui, cui_rect row, bool selected, bool focused, bool hovered) {
+yc_color kit_item_color(bool selected, bool focused, bool hovered) {
     const yc_palette *p = ui_pal();
+    if (selected) return focused ? p->selected : p->selected_unfocused;
+    if (hovered) return p->hover;
+    return yc_alpha(p->hover, 0);
+}
+
+void kit_item_band(cui_ctx *ui, cui_rect r, bool selected, bool focused, bool hovered) {
     if (!selected && !hovered) return;
-    yc_color c = selected ? (focused ? p->selected : p->selected_unfocused) : p->hover;
-    cui_draw_rect(ui, (cui_rect){ row.x + 8, row.y + 1, row.w - 16, row.h - 2 }, CUI_CORNERS(UI_RADIUS_ROW), ui_c(c));
+    cui_draw_rect(ui, (cui_rect){ r.x, r.y + 1, r.w, r.h - 2 }, CUI_CORNERS(UI_RADIUS_ROW), ui_c(kit_item_color(selected, focused, hovered)));
+}
+
+void kit_row_band(cui_ctx *ui, cui_rect row, bool selected, bool focused, bool hovered) {
+    kit_item_band(ui, (cui_rect){ row.x + 8, row.y, row.w - 16, row.h }, selected, focused, hovered);
 }
 
 /* ---- lists that open and close ----

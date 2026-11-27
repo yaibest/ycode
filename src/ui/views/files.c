@@ -714,9 +714,7 @@ typedef struct {
 static void paint_outline_row(cui_ctx *ui, cui_rect row, void *user) {
     const outline_row_paint *o = user;
     const yc_palette *p = ui_pal();
-    if (o->current || o->hovered)
-        cui_draw_rect(ui, (cui_rect){ row.x + 8, row.y + 1, row.w - 16, row.h - 2 }, CUI_CORNERS(UI_RADIUS_ROW),
-                      ui_c(o->current ? p->selected_unfocused : p->hover));
+    kit_row_band(ui, row, o->current, false, o->hovered);
     float indent = row.x + 14, cy = row.y + row.h / 2;
     for (int level = 0; level < o->depth; level++)
         cui_draw_rect(ui, (cui_rect){ roundf(indent + (float)level * UI_TREE_INDENT + 4), row.y, 1, row.h }, CUI_CORNERS(0), ui_c(p->indent_guide));

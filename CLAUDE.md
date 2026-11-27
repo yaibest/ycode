@@ -172,8 +172,9 @@
 - `cui_app_desc.hidden` 在 macOS 上同时不进 Dock、不抢焦点（静默自测用）。
 - `CUI_KEY_LEFT_BRACKET` / `CUI_KEY_RIGHT_BRACKET`：各后端都报告 `[` `]`，用于 ⌥⌘[ / ⌥⌘] 折叠。
 - `cui_draw_text_slanted`：绕基线倾斜的文字（模拟斜体），预览标签的标题用它（Winc 的 0.25）。
+- 调试构建里同一帧两个可交互部件 id 相同时，CUI 在 stderr 报一次（`cui: two interactive parts share id ...`，带两个矩形）：它们共用悬停和点击，一次点击会被两个都收到（侧栏的收起、展开按钮曾经同名，点收起又被展开）。同一帧里可能同时出现的按钮要用不同的 id 或 `cui_push_id`。
 - `cui_hovered_id`：这一帧鼠标下的可交互部件（按上一帧布局、裁剪和浮层命中），构建之前就知道；`ui_hovering` 用它，所以被滚动区裁掉或被标题、菜单盖住的行不再算悬停。
-- `cui_theme.menu`（`cui_menu_look`）：菜单的行高、留白、宽度、分隔线、圆角、高亮色，以及 `instant`（开合和高亮不做动画）。ycode 用 Winc 的尺寸：行 24、上下 5、分隔线 9、强调色高亮、无动画。
+- `cui_theme.menu`（`cui_menu_look`）：菜单的行高、留白、宽度、分隔线、圆角、高亮色，以及 `instant`（开合和高亮不做动画）。ycode 用 Winc 的尺寸：行 24、上下 5、分隔线 9、无动画；高亮和列表行的悬停一样（2026-11-27 起不再是强调色底）。所有条目的颜色由 kit 的 `kit_item_color` 统一：悬停（以及菜单里指针和键盘共用的当前项）用 hover，选中或当前的一项用 selected（列表没有键盘时用 selected_unfocused），按下或打开着的按钮才用 selected_inactive；行画底色用 `kit_row_band`（卡片里，左右缩 8）或 `kit_item_band`（弹层里），不要自己挑颜色。菜单往下移时上一项多亮一帧的问题已修（`cui__menu_nav_lit`）。
 - `cui_composer_opts.focus`：这一帧把键盘交给对话输入框（待验收栏的“继续”）。
 - `cui_paint_overlay`：页面画完后、浮层之下再画一层，不参与命中；截断的行悬停时展开全文（`ui_reveal`）用它。
 - `cui_input_opts.bare`：没有自己外框的输入框，嵌在应用自绘的框里（搜索框、查找框、命令面板、名字输入）。
@@ -218,7 +219,7 @@ ycode 这边已做：
 - 终端面板（`termpanel.c`）：A 里是内容区下面的独立卡片（侧栏保持全高），C 里是线程页旁边面板的一个标签（同一个组件，`M.panel_term`；显示与否一律走 `ui_term_show` / `ui_term_shown`，⌘J、标题栏、状态栏、启动台都打开面板里的终端，C 不画底部卡片，最大化用面板自己的 ⤢）；上方的缝拖动调高度（至少 96，编辑区留 120），最大化时取代内容区，可隐藏；终端属于 root（项目目录或某个 worktree），不属于线程：同一个 root 的线程共用这些终端，在它们之间切换时终端不动；没有项目或线程再用这个 root 时，core 结束它的 shell（`yc_term_reclaim`），UI 回收面板和模拟器（`ui_term_reclaim`）。每个 root 最多 `YC_TERMS` 个终端，最多 64 个 root 同时开着终端（再多就提示）；`CMD_TERM_*` / `EV_TERM_*` 的 `thread` 字段放的是 root，i3 是终端序号，seq 是 UI 给的代号（旧 shell 的退出不会落到新终端上）；颜色跟随主题（文字、背景、16 个 ANSI 色）。拆分：一个标签里最多并排 4 个终端，各有一条带名字和关闭按钮的窄条。
 - 运行配置（`core/term/runconfig.c`，照 Winc）：`.ycode/run.json`（`configurations`：name、command、args、cwd、env，允许注释），没有这个文件时从项目根目录的文件识别（Node、Rust、Go、Python、Zig、CMake、make、just；Winc 还认的其他种类没有做）。标签栏右侧选配置、运行 / 再次运行、停止；每个配置一个标签，再次运行替换它，结束后保留输出。命令来自仓库，不可信：第一次运行前和命令、目录、环境变量改动后都要确认，同意过的（哈希）随会话保存。“Edit run configurations…”没有文件时按识别结果写一个再打开。`yc_pty_open` 可以不开交互 shell，而用 shell 执行一条命令（`$SHELL -l -c`，Windows 用 PowerShell 的 `-Command` 或 `cmd /d /c`）。
 - Markdown 预览（`mdpreview.c`）：正文最宽 880、居中；左侧大纲指示条，停留 200 ms 展开标题列表（160 ms），点击滚到标题并闪一下，图钉钉在正文左侧。
-- 动画：文件树、Git 分组、会话分组、搜索结果的文件分组、大纲、分支卡片的展开收起（`kit_fold_*`，160 ms），箭头随之转动；侧栏和终端面板的打开和关闭（宽度、高度，160 ms）；新标签长出来、点关闭的标签收窄消失（150 ms）；状态栏变化的项淡入；⌘P 放大淡入、淡出；预览模式按钮出现时淡入。预览标签的名字颜色浅一级，不用斜体。侧栏宽度可拖动（260 到窗口宽减 320）。
+- 动画：文件树、Git 分组、会话分组、搜索结果的文件分组、大纲、分支卡片的展开收起（`kit_fold_*`，160 ms），箭头随之转动；侧栏和终端面板的打开和关闭（宽度、高度，160 ms）；终端（A）和面板（C）的最大化和还原（160 ms：变大的那块尺寸跟着走，被挤走的那块按原尺寸排版、裁掉，到头才不构建；自测 TERMTABS、LAYOUTC 数中间帧）；新标签长出来、点关闭的标签收窄消失（150 ms）；状态栏变化的项淡入；⌘P 放大淡入、淡出；预览模式按钮出现时淡入。预览标签的名字颜色浅一级，不用斜体。侧栏宽度可拖动（260 到窗口宽减 320）。
 - 终端 Kitty 图片：用 Wuffs 解码（见上表），解码后的图片存储限制为 64MB。
 - 系统字体（`ui/look/fonts.c`），做法和成熟 GUI 一样：逐字符动态回退。CUI 内置字体只有拉丁字母。
   - **启动时**装一个中文字体，作为所有文字角色的 fallback：常规字重给 Body 和 Mono，中等字重给 Medium 和 Display。按系统语言选简体、繁体或香港字形。候选：macOS 是 PingFang → Hiragino Sans GB → STHeiti；Windows 是微软雅黑/正黑 → 宋体/细明体；Linux 用 `fc-match -s` 的排序，没有 fontconfig 时找 Noto Sans CJK 和文泉驿。`YCODE_CJK_FONT` / `YCODE_CJK_FACE` 可以手动指定。

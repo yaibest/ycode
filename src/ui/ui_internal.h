@@ -87,6 +87,7 @@ void ui_icon_git(cui_ctx *ui, float cx, float cy, float k, cui_color c);
 void ui_icon_sessions(cui_ctx *ui, float cx, float cy, float k, cui_color c);
 void ui_icon_plus(cui_ctx *ui, float cx, float cy, float size, cui_color c);
 void ui_icon_close(cui_ctx *ui, float cx, float cy, float size, cui_color c);
+void ui_icon_maximize(cui_ctx *ui, float cx, float cy, bool restore, cui_color c);   /* restore: the heads point in */
 void ui_icon_chevron(cui_ctx *ui, float cx, float cy, float size, float angle, cui_color c);
 void ui_icon_more(cui_ctx *ui, float cx, float cy, cui_color c);
 void ui_icon_add_file(cui_ctx *ui, float cx, float cy, cui_color c);
@@ -277,8 +278,8 @@ void ui_markdown_test_pin(bool on);
 cui_rect ui_markdown_test_bars(void);
 int64_t ui_term_root(void);                       /* whose terminals the panel shows: the folder the window is on */
 void ui_term_panel(cui_ctx *ui, int64_t root, float height);
-float ui_term_panel_height(float available);
-bool ui_term_panel_maximized(void);      /* the user's height within the window, or all of it maximized */
+float ui_term_panel_height(float available);   /* the user's height within the window, maximized or not */
+bool ui_term_panel_maximized(void);
 int ui_term_active_slot(int64_t root);
 void ui_term_panel_focus(int64_t root);
 void ui_term_reclaim(void);                       /* after a thread or project went: the panels of folders no one is on */
@@ -296,6 +297,7 @@ void ui_term_test_close_active(int64_t root);
 void ui_term_test_click_close(void);
 void ui_term_test_maximize(bool on);   /* self test: the active tab closed as its button does */
 float ui_term_test_split_y(cui_ctx *ui, float *height);
+int ui_term_test_squeezed(void);   /* self test: frames drawn half way to or from maximized since the last call */
 void ui_ask_discard(int64_t root, const char *path, bool untracked);   /* the Git view's Discard, confirmed first */
 void ui_select_thread(int64_t thread);
 void ui_load_changes(ui_thread *t, int turn);    /* asks the core; turn 0 = working tree (the thread's folder's) */
@@ -502,6 +504,7 @@ void ui_panel_toggle(void);
 void ui_panel_show_view(int view);                     /* the panel open on a sidebar view (VIEW_*) */
 void ui_panel_show_changes(ui_thread *t, int turn);    /* the panel open on the thread's diff tab (turn 0: every change) */
 const char *ui_threadpage_test_drew(bool *launcher_shown);
+int ui_threadpage_test_squeezed(void);   /* self test: frames with the panel half way to or from maximized since the last call */
 bool ui_threadpage_test_drawer_open(void);             /* self test: the drawer fully open last frame */   /* self test: "p" page, "P" panel, "M" panel over the page */
 void ui_main_panes(cui_ctx *ui);                        /* view.c: the panes and their tabs' content */
 void ui_thread_list(cui_ctx *ui);                       /* threadlist.c: the list, filling its box */

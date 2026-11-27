@@ -1121,8 +1121,28 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.6;
             break;
         }
+        if (getenv("YCODE_SELFTEST_SIDEBARBTN") && yc_now() - S.step_t > 1.5) {   /* the sidebar's own buttons, clicked as a person does: hide, then show */
+            static int phase, hid = -1, shown = -1;
+            const char *id = phase < 10 ? "sidebar-hide" : "sidebar-show";
+            cui_rect r = cui_get_rect(ui, cui_make_id(ui, id));
+            if (phase == 0 || phase == 10) {
+                if (!M.sidebar_shown && phase == 0) { M.sidebar_shown = true; S.step_t = yc_now() - 1.0; break; }
+                if (r.w <= 0) break;
+                cui_input_mouse_move(ui, r.x + r.w / 2, r.y + r.h / 2);
+                phase++; break;
+            }
+            if (phase == 1 || phase == 11) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); phase++; break; }
+            if (phase == 2 || phase == 12) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false); phase++; S.step_t = yc_now() - 1.0; break; }   /* the closing or opening runs */
+            if (phase == 3) { hid = !M.sidebar_shown; shot("sidebar-hidden"); phase = 10; break; }
+            if (phase == 13) shown = M.sidebar_shown;
+            fprintf(stderr, "selftest: sidebarbtn hid=%d shown=%d\n", hid, shown);
+            M.sidebar_shown = true;
+            clear_env("YCODE_SELFTEST_SIDEBARBTN");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_TERMTABS") && yc_now() - S.step_t > 1.5) {   /* the terminal panel: a second tab, a drag for its height, a tab closed */
-            static int phase, tabs2, step;
+            static int phase, tabs2, step, grow, shrink;
             static float y0, h0, h1, maxed;
             int64_t tt = ui_term_root();
             if (!tt) break;
@@ -1138,12 +1158,14 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 4) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); step = 0; phase = 5; break; }
             if (phase == 5) { step++; cui_input_mouse_move(ui, 400, y0 - 80 * (float)step / 8); if (step >= 8) phase = 6; break; }
             if (phase == 6) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false); phase = 7; break; }
-            if (phase == 7) { ui_term_test_split_y(ui, &h1); ui_term_test_maximize(true); phase = 9; S.step_t = yc_now() - 1.0; break; }
-            if (phase == 9) { shot("terminal-maximized"); phase = 12; break; }
-            if (phase == 12) { maxed = cui_get_rect(ui, cui_make_id(ui, "term-card")).h; ui_term_test_maximize(false); ui_term_test_close_active(tt); phase = 8; S.step_t = yc_now() - 1.0; break; }
+            if (phase == 7) { ui_term_test_split_y(ui, &h1); ui_term_test_squeezed(); ui_term_test_maximize(true); phase = 9; S.step_t = yc_now() - 1.0; break; }
+            if (phase == 9) { shot("terminal-maximized"); grow = ui_term_test_squeezed(); phase = 12; break; }
+            if (phase == 12) { maxed = cui_get_rect(ui, cui_make_id(ui, "term-card")).h; ui_term_test_maximize(false); phase = 13; S.step_t = yc_now() - 1.0; break; }
+            if (phase == 13) { shrink = ui_term_test_squeezed(); ui_term_test_close_active(tt); phase = 8; S.step_t = yc_now() - 1.0; break; }
             fprintf(stderr, "selftest: termtabs two=%d taller=%.0f left=%d running=%d\n", tabs2, h1 - h0, ui_term_test_tabs(tt),
                     term_is_running(tt, ui_term_active_slot(tt)));
             fprintf(stderr, "selftest: termtabs maximized=%d\n", maxed > cui_viewport_size(ui).y - UI_STATUS - UI_MARGIN - 2);   /* the content's whole height */
+            fprintf(stderr, "selftest: termtabs max_frames grow=%d shrink=%d\n", grow, shrink);   /* the frames on the way, both ways */
             M.term_open = false;
             M.term_height = 0;
             clear_env("YCODE_SELFTEST_TERMTABS");
@@ -2006,7 +2028,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             break;
         }
         if (getenv("YCODE_SELFTEST_LAYOUTC") && yc_now() - S.step_t > 1.5) {   /* C: the page, its panel by root, back to A */
-            static int phase, page, launch, file, same_kept, swapped, back, fwd, maxed, a_kept;
+            static int phase, page, launch, file, same_kept, swapped, back, fwd, maxed, a_kept, max_grow, max_shrink;
             static bool wt_panel;
             static int64_t first, root0, other, wt, wt_root;
             static double at;
@@ -2071,12 +2093,15 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 ui_nav_back();
                 phase = 92; S.step_t = yc_now() - 1.0; break;
             }
-            if (phase == 92) { M.panel_open = true; M.panel_max = true; phase = 10; S.step_t = yc_now() - 1.0; break; }
-            if (phase == 10) { maxed = !strcmp(drew, "M"); shot("c-max"); phase = 11; break; }
-            if (phase == 11) { M.panel_max = false; ui_pref_set(PREF_LAYOUT, LAYOUT_IDE); phase = 12; S.step_t = yc_now() - 1.0; break; }
+            if (phase == 92) { M.panel_open = true; ui_threadpage_test_squeezed(); M.panel_max = true; phase = 10; S.step_t = yc_now() - 1.0; break; }
+            if (phase == 10) { maxed = !strcmp(drew, "M"); max_grow = ui_threadpage_test_squeezed(); shot("c-max"); phase = 101; break; }
+            if (phase == 101) { M.panel_max = false; phase = 102; S.step_t = yc_now() - 1.0; break; }
+            if (phase == 102) { max_shrink = ui_threadpage_test_squeezed(); phase = 11; break; }
+            if (phase == 11) { ui_pref_set(PREF_LAYOUT, LAYOUT_IDE); phase = 12; S.step_t = yc_now() - 1.0; break; }
             if (phase == 12) a_kept = readme && thread_tab && act && act->kind == TAB_THREAD && act->thread == M.selected;
             fprintf(stderr, "selftest: layoutc page=%d launcher=%d file=%d same_kept=%d swapped=%d back=%d fwd=%d max=%d a_kept=%d\n",
                     page, launch, file, same_kept, swapped, back, fwd, maxed, a_kept);
+            fprintf(stderr, "selftest: layoutc max_frames grow=%d shrink=%d\n", max_grow, max_shrink);   /* the frames on the way, both ways */
             if (first) ui_select_thread(first);
             clear_env("YCODE_SELFTEST_LAYOUTC");
             S.step_t = yc_now() - 1.0;
