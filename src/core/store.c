@@ -115,7 +115,20 @@ static void migrate(void) {
     };
     if (user_version() < 1 && !migrate_to(1, to1, sizeof to1 / sizeof to1[0])) return;
     if (user_version() < 2 && !migrate_to(2, to2, sizeof to2 / sizeof to2[0])) return;
-    if (user_version() < 3) migrate_to(3, to3, sizeof to3 / sizeof to3[0]);
+    /* 4: the context used, its size and the cost text when it last said (yc_ev_usage): "used size\tcost" */
+    static const char *const to4[] = {
+        "ALTER TABLE threads ADD COLUMN usage TEXT",
+        "PRAGMA user_version = 4",
+    };
+    if (user_version() < 3 && !migrate_to(3, to3, sizeof to3 / sizeof to3[0])) return;
+    /* 5: a sub-agent's conversation is a thread of its own under its parent's row */
+    static const char *const to5[] = {
+        "ALTER TABLE threads ADD COLUMN parent INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE threads ADD COLUMN parent_seq INTEGER NOT NULL DEFAULT 0",
+        "PRAGMA user_version = 5",
+    };
+    if (user_version() < 4 && !migrate_to(4, to4, sizeof to4 / sizeof to4[0])) return;
+    if (user_version() < 5) migrate_to(5, to5, sizeof to5 / sizeof to5[0]);
 }
 
 bool yc_store_open(const char *path) {
@@ -149,12 +162,12 @@ void yc_store_load(const yc_store_load_cb *cb, void *u) {
     sqlite3_stmt *st = prep("SELECT id, name, path FROM projects ORDER BY id");
     while (st && sqlite3_step(st) == SQLITE_ROW) cb->project(u, sqlite3_column_int64(st, 0), col(st, 1), col(st, 2));
     sqlite3_finalize(st);
-    st = prep("SELECT id, project_id, title, agent_id, session_id, branch, worktree, updated, turns, items, last_seq, review FROM threads"
+    st = prep("SELECT id, project_id, title, agent_id, session_id, branch, worktree, updated, turns, items, last_seq, review, usage, parent, parent_seq FROM threads"
               " ORDER BY updated DESC, id DESC");
     while (st && sqlite3_step(st) == SQLITE_ROW) {
         yc_thread_row r = { sqlite3_column_int64(st, 0), sqlite3_column_int64(st, 1), sqlite3_column_int64(st, 7), col(st, 2), col(st, 3),
                             col(st, 4), col(st, 5), col(st, 6), sqlite3_column_int(st, 8), sqlite3_column_int(st, 9), sqlite3_column_int(st, 10),
-                            col(st, 11) };
+                            col(st, 11), col(st, 12), sqlite3_column_int64(st, 13), sqlite3_column_int(st, 14) };
         cb->thread(u, &r);
     }
     sqlite3_finalize(st);
@@ -264,6 +277,12 @@ void yc_store_update_thread(int64_t id, const char *title, const char *agent, co
     step_kept(st);
 }
 
+void yc_store_set_usage(int64_t thread, const char *usage) {
+    sqlite3_stmt *st = prep_kept("UPDATE threads SET usage = ? WHERE id = ?");
+    bind_text(st, 1, usage); sqlite3_bind_int64(st, 2, thread);
+    step_kept(st);
+}
+
 void yc_store_set_review(int64_t thread, const char *review) {
     sqlite3_stmt *st = prep_kept("UPDATE threads SET review = ? WHERE id = ?");
     bind_text(st, 1, review); sqlite3_bind_int64(st, 2, thread);
@@ -271,8 +290,15 @@ void yc_store_set_review(int64_t thread, const char *review) {
 }
 
 void yc_store_delete_thread(int64_t id) {
-    sqlite3_stmt *st = prep("DELETE FROM threads WHERE id = ?");
+    sqlite3_stmt *st = prep("DELETE FROM threads WHERE id = ? OR parent = ?");   /* its sub-agents' with it */
     sqlite3_bind_int64(st, 1, id);
+    sqlite3_bind_int64(st, 2, id);
+    step_done(st);
+}
+
+void yc_store_set_parent(int64_t thread, int64_t parent, int parent_seq) {
+    sqlite3_stmt *st = prep("UPDATE threads SET parent = ?, parent_seq = ? WHERE id = ?");
+    sqlite3_bind_int64(st, 1, parent); sqlite3_bind_int(st, 2, parent_seq); sqlite3_bind_int64(st, 3, thread);
     step_done(st);
 }
 

@@ -4,6 +4,7 @@
  * view/workspace/sidebar.rs rows; Apache-2.0). */
 #include "ui/kit/kit.h"
 #include "ui/ui_internal.h"
+#include "ui/look/brandicons.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -196,6 +197,45 @@ bool kit_tool(cui_ctx *ui, const char *id, int kind, bool on, bool enabled, floa
     return r.clicked && enabled;
 }
 
+
+/* ---- chips: the composer's pickers ---- */
+
+typedef struct { char label[120], brand[64]; bool chevron, open, hovered; int join; } chip_paint;
+
+#define CHIP_PAD 6.0f
+#define CHIP_MARK 14.0f
+#define CHIP_CHEVRON 10.0f
+
+static void paint_chip(cui_ctx *ui, cui_rect r, void *user) {
+    const chip_paint *c = user;
+    const yc_palette *p = ui_pal();
+    float rad = UI_RADIUS_ROW;
+    cui_corners k = c->join == KIT_CHIP_LEFT ? (cui_corners){ rad, 0, 0, rad } : c->join == KIT_CHIP_RIGHT ? (cui_corners){ 0, rad, rad, 0 } : CUI_CORNERS(rad);
+    if (c->open || c->hovered) cui_draw_rect(ui, r, k, ui_c(c->open ? p->selected_inactive : p->hover));
+    /* a pair rests as the other chips do, no frame: a thin line between its parts, drawn by the left one */
+    if (c->join == KIT_CHIP_LEFT) cui_draw_rect(ui, (cui_rect){ r.x + r.w - 1, r.y + 6, 1, r.h - 12 }, CUI_CORNERS(0), ui_c(p->border));
+    cui_color ink = ui_c(c->open || c->hovered ? p->text : p->text_muted);
+    float x = r.x + CHIP_PAD;
+    if (c->brand[0] && ui_icon_brand(ui, c->brand, x, r.y + (r.h - CHIP_MARK) / 2, CHIP_MARK, ink)) x += CHIP_MARK + 5;
+    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, (cui_vec2){ x, ui_text_top(ui, CUI_FONT_BODY, UI_FONT, r.y, r.h) }, ink, c->label, -1);
+    if (c->chevron) ui_icon_chevron(ui, r.x + r.w - CHIP_PAD - CHIP_CHEVRON / 2, r.y + r.h / 2, 5.0f, 1.57079633f, ink);
+}
+
+bool kit_chip_ex(cui_ctx *ui, const char *id, const kit_chip_opts *o) {
+    chip_paint c;
+    memset(&c, 0, sizeof c);
+    snprintf(c.label, sizeof c.label, "%s", o->label ? o->label : "");
+    if (o->brand && yc_brand_for(o->brand)) snprintf(c.brand, sizeof c.brand, "%s", o->brand);
+    c.chevron = o->chevron;
+    c.open = o->open;
+    c.join = o->join;
+    c.hovered = !o->inert && ui_hovering(ui, id);
+    float w = CHIP_PAD * 2 + cui_measure_text(ui, CUI_FONT_BODY, UI_FONT, c.label, -1).width + (c.brand[0] ? CHIP_MARK + 5 : 0) + (c.chevron ? CHIP_CHEVRON + 3 : 0);
+    bool clicked = ui_painted(ui, id, CUI_PX(ceilf(w)), CUI_PX(UI_BUTTON_SMALL), paint_chip, &c, sizeof c).clicked;
+    if (c.hovered) cui_set_cursor(ui, CUI_CURSOR_HAND);
+    if (c.hovered && o->tip && !o->open) cui_tooltip(ui, o->tip);
+    return clicked && !o->inert;
+}
 
 /* ---- cards and popovers ---- */
 

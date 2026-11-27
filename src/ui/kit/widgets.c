@@ -33,7 +33,7 @@ void kit_text_ex(cui_ctx *ui, const char *text, const kit_text_opts *o) {
 
 bool kit_menu_begin_ex(cui_ctx *ui, const char *id, const kit_menu_opts *o) {
     if (o->anchor.w > 0) cui_popover_anchor(ui, id, o->anchor);
-    return cui_popover_begin(ui, id, &(cui_popover_opts){ .placement = o->placement, .width = o->width, .menu = true });
+    return cui_popover_begin(ui, id, &(cui_popover_opts){ .placement = o->placement, .width = o->width, .menu = true, .motion = o->motion });
 }
 
 void kit_menu_end(cui_ctx *ui) { cui_popover_end(ui); }

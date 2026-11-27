@@ -56,6 +56,10 @@ static void unlink_thread(yc_thread *t) {
 }
 
 static void delete_thread(yc_thread *t) {
+    for (yc_thread *x = CORE.threads, *nx; x; x = nx) {   /* its sub-agents' conversations go with it */
+        nx = x->next;
+        if (x->parent == t->id) { delete_thread(x); nx = CORE.threads; }
+    }
     unlink_thread(t);
     yc_msg *g = yc_msg_new(EV_THREAD_GONE);
     g->thread = t->id;
@@ -299,12 +303,12 @@ void yc_core_handle(yc_msg *m) {
     case CMD_NEW_THREAD: cmd_new_thread(m->project, m->s1, m->i1 != 0, m->s2, m->s3, m->s4); break;
     case CMD_DELETE_THREAD: if (t) { yc_store_delete_thread(t->id); delete_thread(t); yc_term_reclaim(); } break;
     case CMD_SET_AGENT: if (t) cmd_set_agent(t, m->s1); break;
-    case CMD_PROMPT: if (t) cmd_prompt(t, m->s1, m->s2); break;
+    case CMD_PROMPT: if (t && !t->parent) cmd_prompt(t, m->s1, m->s2); break;   /* a sub-agent's is the agent's to write */
     case CMD_CANCEL: if (t) cmd_cancel(t); break;
     case CMD_PERMISSION: if (t) cmd_permission(t, m->seq, m->s1); break;
     case CMD_SET_CONFIG:
         if (t && t->drv) t->driver->set_config(t, m->s1, m->s2);
-        else yc_toast(YC_T("core-session-first"), 0);
+        else if (t) yc_want_put(t, m->s1, m->s2);   /* no session yet: its start takes it (an old thread shows its agent's last options) */
         break;
     case CMD_RENAME_THREAD: if (t) yc_ev_title(t, m->s1); break;
     case CMD_REVERT: if (t) cmd_revert(t, m->i1); break;
@@ -427,6 +431,9 @@ static void load_thread(void *u, const yc_thread_row *r) {
     t->last_seq = r->last_seq;
     t->next_seq = r->last_seq + 1;
     yc_review_get(r->review, &t->review);
+    t->usage = yc_strdup(r->usage);
+    t->parent = r->parent;
+    t->parent_seq = r->parent_seq;
     t->loaded = false;
     const yc_agent *a = yc_agent_find(t->agent);
     t->driver = a ? a->driver : &YC_DRIVER_ACP;
@@ -458,10 +465,11 @@ static void core_main(void *arg) {
     for (yc_thread *t = CORE.threads; t; t = t->next) {
         yc_emit_thread(t);
         yc_emit_summary(t);   /* its items wait until the UI looks at it (RK_ITEMS) */
+        yc_emit_usage(t);
         yc_msg *c = yc_msg_new(EV_CHECKPOINTS);
         c->thread = t->id;
         c->i1 = t->turn;
-        c->i2 = t->driver->can_rollback(t);
+        c->i2 = !t->parent && t->driver->can_rollback(t);   /* a sub-agent's conversation is not rewound */
         yc_emit(c);
     }
     yc_attach_sweep();

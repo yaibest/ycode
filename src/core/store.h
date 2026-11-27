@@ -19,6 +19,9 @@ typedef struct {
     const char *title, *agent, *session, *branch, *worktree;
     int turns, items, last_seq;   /* its user items, its items, the highest seq: kept in the row (schema 1) */
     const char *review;           /* the turn waiting for review, yc_review_put's text, or NULL (schema 3) */
+    const char *usage;            /* "used size\tcost" as the agent last said, or NULL (schema 4) */
+    int64_t parent;               /* a sub-agent's conversation: its parent thread and the row there, 0 none (schema 5) */
+    int parent_seq;
 } yc_thread_row;
 
 typedef struct {
@@ -46,6 +49,8 @@ void yc_store_update_thread(int64_t id, const char *title, const char *agent, co
                             const char *branch, const char *worktree);
 void yc_store_delete_thread(int64_t id);
 void yc_store_set_review(int64_t thread, const char *review);   /* NULL: none */
+void yc_store_set_usage(int64_t thread, const char *usage);     /* "used size\tcost" */
+void yc_store_set_parent(int64_t thread, int64_t parent, int parent_seq);
 void yc_store_put_item(const yc_item_row *row);
 void yc_store_delete_items_from(int64_t thread, int seq);   /* removes items with seq >= seq */
 void yc_store_put_checkpoint(int64_t thread, int turn, const char *ref);

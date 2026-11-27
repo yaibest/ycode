@@ -105,6 +105,8 @@ void yc_emit_thread(yc_thread *t) {
     m->i1 = t->status;
     m->i2 = (int)(t->updated / 60);   /* minutes: an int holds them for millennia */
     m->i3 = (int)yc_root_of(yc_thread_cwd(t));
+    m->ver = (uint64_t)(t->parent > 0 ? t->parent : 0);
+    m->seq = t->parent_seq;
     yc_emit(m);
 }
 
@@ -119,11 +121,57 @@ void yc_set_status(yc_thread *t, int status) {
     yc_emit(m);
     if (turn_starts) {   /* the last turn's changes are not waiting any more: the person went on */
         t->turn_started_ms = now_ms();
+        int keep = 0;   /* the last turn's sub-agents go, those still running stay */
+        for (int k = 0; k < t->nsubs; k++) if (!t->subs[k].ended_ms) t->subs[keep++] = t->subs[k];
+        t->nsubs = keep;
         if (t->review.turn) yc_set_review(t, NULL);
         else yc_emit_summary(t);
     }
     if (turn_starts || status == TH_IDLE || status == TH_ERROR)   /* its agent's changes start, or end with the turn */
         yc_res_invalidate((yc_rkey){ RK_AGENTCHG, t->id, 0, NULL });
+}
+
+/* s's first line (to a tab or a newline) is kind */
+static bool kind_is(const yc_buf *s, const char *kind) {
+    size_t n = strlen(kind);
+    return s->len >= n && !strncmp(s->p, kind, n) && (s->len == n || s->p[n] == '\t' || s->p[n] == '\n');
+}
+
+/* n bytes of text as one field of a line: tabs and newlines as spaces, at most YC_BG_WHAT bytes, not cut inside a character */
+static void field(yc_buf *b, const char *text, size_t n) {
+    if (n > YC_BG_WHAT) { n = YC_BG_WHAT; while (n > 0 && ((unsigned char)text[n] & 0xC0) == 0x80) n--; }
+    for (size_t i = 0; i < n; i++) { char c = text[i] == '\t' || text[i] == '\n' || text[i] == '\r' ? ' ' : text[i]; yc_buf_append(b, &c, 1); }
+}
+
+/* EV_SUMMARY's blob: the background tasks (a sub-agent among them dropped while its row is listed), then the
+ * sub-agent rows (msg.h); NULL none */
+static char *summary_tasks(yc_thread *t) {
+    yc_buf b = { 0 };
+    for (const char *line = t->bg; line && *line;) {
+        const char *end = strchr(line, '\n');
+        size_t n = end ? (size_t)(end - line + 1) : strlen(line);
+        const char *kind = memchr(line, '\t', n);
+        bool agent = kind && !strncmp(kind + 1, "agent\t", 6);
+        if (!agent || !t->nsubs) yc_buf_append(&b, line, n);
+        line += n;
+    }
+    for (int k = 0; k < t->nsubs; k++) {
+        const yc_item *it = yc_item_get(t, t->subs[k].seq);
+        if (!it) continue;
+        int steps = 0;
+        const char *last = NULL;
+        for (size_t i = 0; i < it->text.len; i++) if (it->text.p[i] == '\n') { steps++; last = it->text.p + i + 1; }
+        char head[160];
+        snprintf(head, sizeof head, "@%d\t%d\t%lld\t%lld\t%d\t%d\t", it->seq, it->status, (long long)t->subs[k].started_ms,
+                 (long long)t->subs[k].ended_ms, steps, t->subs[k].tokens);
+        yc_buf_puts(&b, head);
+        const char *title = it->title ? it->title : "";
+        field(&b, title, strcspn(title, "\n"));
+        yc_buf_puts(&b, "\t");
+        if (last) field(&b, last, (size_t)(it->text.p + it->text.len - last));
+        yc_buf_puts(&b, "\n");
+    }
+    return b.len ? yc_buf_take(&b) : (yc_buf_free(&b), NULL);
 }
 
 void yc_emit_summary(yc_thread *t) {
@@ -139,7 +187,8 @@ void yc_emit_summary(yc_thread *t) {
     const yc_item *ask = NULL;
     for (int i = t->nitems - 1; i >= 0 && left > 0; i--)
         if (t->items[i].kind == IT_PERMISSION && !t->items[i].resolved && t->items[i].token) { ask = &t->items[i]; left--; }
-    if (t->bg) { m->blob = yc_strdup(t->bg); m->nblob = strlen(t->bg); }   /* its background tasks */
+    char *blob = summary_tasks(t);   /* its background tasks and this turn's sub-agents */
+    if (blob) { m->blob = blob; m->nblob = strlen(blob); }
     if (t->review.turn) {   /* the turn waiting for review */
         char s[YC_REVIEW_TEXT];
         yc_review_put(s, sizeof s, &t->review);
@@ -223,6 +272,7 @@ void yc_thread_free(yc_thread *t) {
     free(t->title); free(t->agent); free(t->session); free(t->branch); free(t->worktree);
     free(t->config_json);
     free(t->want_config);
+    free(t->usage);
     free(t->bg);
     free(t->resume_at);
     for (yc_msg *m = t->deferred, *n; m; m = n) { n = m->next; yc_msg_free(m); }
@@ -387,6 +437,115 @@ void yc_ev_text(yc_thread *t, bool thought, const char *msg_id, const char *text
     yc_emit(m);
 }
 
+/* the row's first line, "agent \t seconds \t tokens", once its time or tokens are known */
+static void sub_stats(yc_item *it, int secs, int tokens) {
+    char head[64];
+    int n = snprintf(head, sizeof head, "agent\t%d\t%d", secs, tokens);
+    size_t old = strcspn(it->text.p ? it->text.p : "", "\n");
+    if (old > it->text.len) old = it->text.len;
+    yc_buf b = { 0 };
+    yc_buf_append(&b, head, (size_t)n);
+    yc_buf_append(&b, it->text.p + old, it->text.len - old);
+    yc_buf_free(&it->text);
+    it->text = b;
+}
+
+/* a sub-agent row seen: its entry (its start now), its end once it no longer runs; true while it is listed.
+ * Full: one that ended makes room, else it is not listed */
+static bool sub_track(yc_thread *t, yc_item *it) {
+    int k = 0;
+    while (k < t->nsubs && t->subs[k].seq != it->seq) k++;
+    if (k == t->nsubs) {
+        if (it->status != TS_RUNNING && it->status != TS_PENDING) return false;   /* an old row, done: not this turn's */
+        if (k == YC_SUBAGENTS) {
+            for (k = 0; k < t->nsubs && !t->subs[k].ended_ms; k++) {}
+            if (k == t->nsubs) return false;
+        } else t->nsubs++;
+        t->subs[k].seq = it->seq;
+        t->subs[k].started_ms = now_ms();
+        t->subs[k].ended_ms = 0;
+        t->subs[k].tokens = 0;
+    }
+    bool running = it->status == TS_RUNNING || it->status == TS_PENDING;
+    if (!running && !t->subs[k].ended_ms) {
+        t->subs[k].ended_ms = now_ms();
+        sub_stats(it, (int)((t->subs[k].ended_ms - t->subs[k].started_ms + 500) / 1000), t->subs[k].tokens);
+    } else if (running) t->subs[k].ended_ms = 0;   /* again (Claude: started, its result, then its task's end) */
+    return true;
+}
+
+static yc_item *tool_row(yc_thread *t, const char *tool_id) {
+    for (int i = t->nitems - 1; i >= 0 && tool_id; i--)
+        if (t->items[i].kind == IT_TOOL && t->items[i].tool_id && !strcmp(t->items[i].tool_id, tool_id)) return &t->items[i];
+    return NULL;
+}
+
+yc_thread *yc_sub_thread_of(yc_thread *parent, const char *tool_id) {
+    const yc_item *row = tool_row(parent, tool_id);
+    for (yc_thread *x = CORE.threads; x && row; x = x->next) if (x->parent == parent->id && x->parent_seq == row->seq) return x;
+    return NULL;
+}
+
+yc_thread *yc_sub_thread(yc_thread *parent, const char *tool_id, const char *title, const char *prompt) {
+    const yc_item *row = tool_row(parent, tool_id);
+    if (!row || parent->id <= 0 || parent->parent) return NULL;   /* a sub-agent's sub-agents: steps on its row only */
+    yc_thread *x = yc_sub_thread_of(parent, tool_id);
+    if (x) return x;
+    int64_t id = yc_store_add_thread(parent->project, title && *title ? title : row->title, parent->agent);
+    yc_store_set_parent(id, parent->id, row->seq);
+    x = yc_thread_alloc(id, parent->project);
+    x->parent = parent->id;
+    x->parent_seq = row->seq;
+    x->title = yc_strdup(title && *title ? title : row->title ? row->title : "Sub-agent");
+    x->agent = yc_strdup(parent->agent);
+    x->branch = yc_strdup(parent->branch);
+    x->worktree = yc_strdup(parent->worktree);   /* its folder: the parent's */
+    x->driver = parent->driver;
+    x->loaded = true;
+    x->status = TH_RUNNING;
+    yc_thread **pp = &CORE.threads;
+    while (*pp) pp = &(*pp)->next;
+    *pp = x;
+    yc_save_thread(x);
+    yc_emit_thread(x);
+    if (prompt && *prompt) {   /* what it was asked: its first message */
+        yc_item *u = yc_item_new(x, IT_USER);
+        yc_buf_puts(&u->text, prompt);
+        yc_item_emit(x, u);
+    }
+    return x;
+}
+
+void yc_sub_thread_end(yc_thread *x, bool failed) {
+    if (!x || x->status != TH_RUNNING) return;
+    for (int i = 0; i < x->nitems; i++) {   /* what it left open */
+        yc_item *it = &x->items[i];
+        if (it->kind == IT_TOOL && (it->status == TS_PENDING || it->status == TS_RUNNING)) { it->status = failed ? TS_FAILED : TS_SKIPPED; yc_item_emit(x, it); }
+    }
+    close_streams(x);
+    x->status = failed ? TH_ERROR : TH_IDLE;
+    yc_msg *m = yc_msg_new(EV_STATUS);
+    m->thread = x->id;
+    m->i1 = x->status;
+    yc_emit(m);
+    yc_save_thread(x);
+    yc_emit_thread(x);
+}
+
+void yc_ev_tool_tokens(yc_thread *t, const char *tool_id, int tokens) {
+    yc_item *it = NULL;
+    for (int i = t->nitems - 1; i >= 0 && tool_id && !it; i--)
+        if (t->items[i].kind == IT_TOOL && t->items[i].tool_id && !strcmp(t->items[i].tool_id, tool_id)) it = &t->items[i];
+    if (!it || tokens <= 0) return;
+    for (int k = 0; k < t->nsubs; k++) {
+        if (t->subs[k].seq != it->seq || t->subs[k].tokens == tokens) continue;
+        t->subs[k].tokens = tokens;
+        if (t->subs[k].ended_ms) sub_stats(it, (int)((t->subs[k].ended_ms - t->subs[k].started_ms + 500) / 1000), tokens);
+        yc_item_emit(t, it);
+        yc_emit_summary(t);
+    }
+}
+
 void yc_ev_tool(yc_thread *t, const char *tool_id, const char *title, const char *kind, int status,
                 const char *input, const char *output) {
     yc_item *it = NULL;
@@ -402,7 +561,9 @@ void yc_ev_tool(yc_thread *t, const char *tool_id, const char *title, const char
     if (status >= 0) it->status = status;
     if (input) yc_replace(&it->input, input);
     if (output) { yc_replace(&it->output, output); it->out_full = 0; }   /* whole again */
+    bool listed = kind_is(&it->text, "agent") && sub_track(t, it);
     yc_item_emit(t, it);
+    if (listed) yc_emit_summary(t);
 }
 
 void yc_ev_tool_note(yc_thread *t, const char *tool_id, const char *line) {
@@ -417,6 +578,7 @@ void yc_ev_tool_note(yc_thread *t, const char *tool_id, const char *line) {
     yc_buf_puts(&it->text, "\n");
     yc_buf_append(&it->text, line, n);
     yc_item_emit(t, it);
+    for (int k = 0; k < t->nsubs; k++) if (t->subs[k].seq == it->seq) { yc_emit_summary(t); break; }   /* its step, in the list */
 }
 
 void yc_ev_background(yc_thread *t, const char *lines) {
@@ -504,20 +666,95 @@ void yc_ev_config(yc_thread *t, const char *config_json) {
     yc_emit(m);
 }
 
+#define USAGE_TEXT 160   /* "used size\tcost": the cost text cut there */
+
 void yc_ev_usage(yc_thread *t, int used, int size, const char *cost) {
+    char s[USAGE_TEXT];
+    snprintf(s, sizeof s, "%d %d\t%s", used, size, cost ? cost : "");
+    if (!t->usage || strcmp(t->usage, s)) {   /* kept, so an old thread's header has it before its agent runs again */
+        yc_replace(&t->usage, s);
+        if (t->id > 0) yc_store_set_usage(t->id, s);
+    }
+    yc_emit_usage(t);
+}
+
+void yc_emit_usage(yc_thread *t) {
+    int used = 0, size = 0;
+    const char *tab = t->usage ? strchr(t->usage, '\t') : NULL;
+    if (!tab || sscanf(t->usage, "%d %d", &used, &size) != 2 || used <= 0) return;
     yc_msg *m = yc_msg_new(EV_USAGE);
     m->thread = t->id;
     m->i1 = used;
     m->i2 = size;
-    m->s1 = yc_strdup(cost);
+    m->s1 = tab[1] ? yc_strdup(tab + 1) : NULL;
     yc_emit(m);
 }
 
+void yc_want_put(yc_thread *t, const char *id, const char *value) {
+    if (!id || !value) return;
+    yyjson_doc *d = t->want_config ? yyjson_read(t->want_config, strlen(t->want_config), 0) : NULL;
+    yyjson_mut_doc *m = d ? yyjson_doc_mut_copy(d, NULL) : yyjson_mut_doc_new(NULL);
+    yyjson_doc_free(d);
+    yyjson_mut_val *root = yyjson_mut_doc_get_root(m);
+    if (!yyjson_mut_is_obj(root)) { root = yyjson_mut_obj(m); yyjson_mut_doc_set_root(m, root); }
+    yyjson_mut_obj_remove_key(root, id);
+    if (yyjson_mut_obj_size(root) < 16) yyjson_mut_obj_add_strcpy(m, root, id, value);   /* at most a few options a session */
+    free(t->want_config);
+    t->want_config = yyjson_mut_write(m, 0, NULL);
+    yyjson_mut_doc_free(m);
+}
+
 void yc_ev_commands(yc_thread *t, const char *commands_json) {
+    if (!commands_json) return;
+    if (t->agent) {   /* for a draft of its agent, and its old threads (RK_AGENTOPTS "cmds:<agent>") */
+        char *key = yc_printf("cmds:%s", t->agent);
+        yc_agent_opts_put(key, commands_json);
+        free(key);
+    }
     yc_msg *m = yc_msg_new(EV_COMMANDS);
     m->thread = t->id;
     m->s1 = yc_strdup(commands_json);
     yc_emit(m);
+}
+
+void yc_cmd_add(yyjson_mut_doc *d, yyjson_mut_val *arr, const char *name, const char *description, const char *hint, const char *group) {
+    if (!name || !*name || yyjson_mut_arr_size(arr) >= YC_CMDS) return;
+    if (name[0] == '/') name++;
+    char desc[YC_CMD_DESC + 1] = "";
+    if (description) {   /* its first line, cut on a character */
+        size_t n = strcspn(description, "\r\n");
+        if (n > YC_CMD_DESC) { n = YC_CMD_DESC; while (n > 0 && ((unsigned char)description[n] & 0xC0) == 0x80) n--; }
+        memcpy(desc, description, n);
+        desc[n] = 0;
+    }
+    yyjson_mut_val *o = yyjson_mut_obj(d);
+    yyjson_mut_obj_add_strncpy(d, o, "name", name, strcspn(name, " \t\r\n"));
+    yyjson_mut_obj_add_strcpy(d, o, "description", desc);
+    yyjson_mut_obj_add_strncpy(d, o, "hint", hint ? hint : "", hint ? (strlen(hint) < 120 ? strlen(hint) : 120) : 0);
+    yyjson_mut_obj_add_str(d, o, "group", group ? group : "other");
+    yyjson_mut_arr_append(arr, o);
+}
+
+/* The compaction's row: the one running, else (its end said again, or its tokens after its end: Claude's
+ * status then its boundary) the last item when it is one, else a new one. */
+void yc_ev_compact(yc_thread *t, int state, const char *trigger, int before, int after) {
+    yc_item *it = NULL;
+    for (int i = t->nitems - 1; i >= 0 && !it && t->items[i].kind != IT_USER; i--)
+        if (t->items[i].kind == IT_COMPACT && t->items[i].status == TS_RUNNING) it = &t->items[i];
+    if (!it && state != 0 && t->nitems && t->items[t->nitems - 1].kind == IT_COMPACT) it = &t->items[t->nitems - 1];
+    if (!it) {
+        it = yc_item_new(t, IT_COMPACT);
+        close_streams(t);
+    }
+    char was[16] = "auto";
+    int b = 0, a = 0;
+    if (it->text.p && it->text.len) sscanf(it->text.p, "%15[^\t]\t%d\t%d", was, &b, &a);
+    char line[64];
+    snprintf(line, sizeof line, "%s\t%d\t%d", trigger ? trigger : was, before > 0 ? before : b, after > 0 ? after : a);
+    it->text.len = 0;
+    yc_buf_puts(&it->text, line);
+    it->status = state == 0 ? TS_RUNNING : state == 1 ? TS_DONE : TS_FAILED;
+    yc_item_emit(t, it);
 }
 
 void yc_ev_title(yc_thread *t, const char *title) {
@@ -529,13 +766,26 @@ void yc_ev_title(yc_thread *t, const char *title) {
 
 void yc_ev_turn_started(yc_thread *t) { yc_set_status(t, TH_RUNNING); }
 
+static yc_item *turn_user_item(yc_thread *t, int turn);
+
 void yc_ev_turn_ended(yc_thread *t, const char *stop, const char *error) {
     t->text_seq = t->thought_seq = t->plan_seq = -1;
+    yc_item *u = t->turn_started_ms > 0 ? turn_user_item(t, t->turn) : NULL;
+    if (u) {   /* how long it worked, on its message: the turn's rule shows it */
+        int64_t secs = (now_ms() - t->turn_started_ms + 500) / 1000;
+        u->status = secs < 1 ? 1 : secs > 0x7fffffff ? 0x7fffffff : (int)secs;
+        yc_item_emit(t, u);
+    }
     /* settle whatever the agent left open */
     for (int i = 0; i < t->nitems; i++) {
         yc_item *it = &t->items[i];
         if (it->kind == IT_TOOL && (it->status == TS_PENDING || it->status == TS_RUNNING)) {
             it->status = error ? TS_FAILED : TS_SKIPPED;
+            if (kind_is(&it->text, "agent")) sub_track(t, it);   /* its end and time; the summary below lists it */
+            yc_item_emit(t, it);
+        }
+        if (it->kind == IT_COMPACT && it->status == TS_RUNNING) {   /* the agent did not say it ended: with the turn */
+            it->status = error ? TS_FAILED : TS_DONE;
             yc_item_emit(t, it);
         }
         if (it->kind == IT_PERMISSION && !it->resolved) {
@@ -684,7 +934,7 @@ static void send_snapshot(yc_thread *t, uint64_t have);
  * a thread is not read (the index, its pages): the same either way. True when it changed something. */
 static bool stale_fix(int kind, int *status, int *resolved) {
     if (kind == IT_PERMISSION && !*resolved) { *resolved = 2; return true; }
-    if (kind == IT_TOOL && (*status == TS_PENDING || *status == TS_RUNNING)) { *status = TS_SKIPPED; return true; }
+    if ((kind == IT_TOOL || kind == IT_COMPACT) && (*status == TS_PENDING || *status == TS_RUNNING)) { *status = TS_SKIPPED; return true; }
     return false;
 }
 

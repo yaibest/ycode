@@ -36,9 +36,12 @@ typedef struct {
     char *agents[16];             /* the Agent tools whose sub-agent runs (task_started .. task_notification): their row stays
                                    * running when the tool's result comes first (a sub-agent run in the background); past 16, not kept */
     int nagents;
+    bool have_commands;           /* the list with descriptions came (initialize, commands_changed): init's names alone not used */
+    bool streamed;                /* text or thinking came streamed for the assistant message on its way (else it is taken whole) */
 } cl_sess;
 
 static cl_sess *sess(yc_thread *t) { return t->drv; }
+static void report_commands(yc_thread *t, yyjson_val *list);
 
 /* ---- writing ---- */
 
@@ -279,24 +282,36 @@ static void on_stream_event(yc_thread *t, yyjson_val *msg) {
     const char *dt = yc_jstr(delta, "type");
     if (dt && !strcmp(dt, "text_delta")) {
         const char *x = yc_jstr(delta, "text");
-        if (x) yc_ev_text(t, false, NULL, x, strlen(x));
+        if (x) { yc_ev_text(t, false, NULL, x, strlen(x)); sess(t)->streamed = true; }
     } else if (dt && !strcmp(dt, "thinking_delta")) {
         const char *x = yc_jstr(delta, "thinking");
-        if (x) yc_ev_text(t, true, NULL, x, strlen(x));
+        if (x) { yc_ev_text(t, true, NULL, x, strlen(x)); sess(t)->streamed = true; }
     }
 }
 
 static void on_assistant(yc_thread *t, yyjson_val *msg) {
     cl_sess *s = sess(t);
     yyjson_val *parent = yyjson_obj_get(msg, "parent_tool_use_id");
-    if (parent && !yyjson_is_null(parent)) {   /* a sub-agent's: its tool calls, a line each under the Agent tool */
+    if (parent && !yyjson_is_null(parent)) {   /* a sub-agent's: its tool calls a line each under the Agent tool, all of it in its own conversation */
+        const char *row = yyjson_get_str(parent);
+        yc_thread *x = yc_sub_thread(t, row, NULL, NULL);
+        const char *mid = yc_jstr(yyjson_obj_get(msg, "message"), "id");
         size_t i, n;
         yyjson_val *b;
         yyjson_arr_foreach(yyjson_obj_get(yyjson_obj_get(msg, "message"), "content"), i, n, b) {
             const char *bt = yc_jstr(b, "type");
-            if (!bt || strcmp(bt, "tool_use")) continue;
-            char *step = tool_title(t, yc_jstr(b, "name"), yyjson_obj_get(b, "input"));
-            yc_ev_tool_note(t, yyjson_get_str(parent), step);
+            if (!bt) continue;
+            if (x && !strcmp(bt, "text") && yc_jstr(b, "text")) yc_ev_text(x, false, mid, yc_jstr(b, "text"), strlen(yc_jstr(b, "text")));
+            else if (x && !strcmp(bt, "thinking") && yc_jstr(b, "thinking")) yc_ev_text(x, true, mid, yc_jstr(b, "thinking"), strlen(yc_jstr(b, "thinking")));
+            if (strcmp(bt, "tool_use")) continue;
+            const char *name = yc_jstr(b, "name");
+            char *step = tool_title(t, name, yyjson_obj_get(b, "input"));
+            yc_ev_tool_note(t, row, step);
+            if (x) {
+                char *in = yc_jwrite(yyjson_obj_get(b, "input"));
+                yc_ev_tool(x, yc_jstr(b, "id"), step, tool_kind(name), TS_RUNNING, in, NULL);
+                free(in);
+            }
             free(step);
         }
         return;
@@ -309,14 +324,19 @@ static void on_assistant(yc_thread *t, yyjson_val *msg) {
     yyjson_val *content = yyjson_obj_get(yyjson_obj_get(msg, "message"), "content");
     size_t i, n;
     yyjson_val *b;
+    bool whole = !s->streamed;   /* nothing of it streamed (a local command's answer: /context, /cost): its text whole */
+    s->streamed = false;
     yyjson_arr_foreach(content, i, n, b) {
         const char *bt = yc_jstr(b, "type");
+        if (whole && bt && !strcmp(bt, "text") && yc_jstr(b, "text")) yc_ev_text(t, false, NULL, yc_jstr(b, "text"), strlen(yc_jstr(b, "text")));
         if (!bt || strcmp(bt, "tool_use")) continue;
         const char *name = yc_jstr(b, "name");
         yyjson_val *input = yyjson_obj_get(b, "input");
         char *title = tool_title(t, name, input);
         char *in = yc_jwrite(input);
         yc_ev_tool(t, yc_jstr(b, "id"), title, tool_kind(name), TS_RUNNING, in, NULL);
+        if (!strcmp(tool_kind(name), "agent"))   /* its sub-agent's own conversation, its prompt the first message */
+            yc_sub_thread(t, yc_jstr(b, "id"), yc_jstr(input, "description"), yc_jstr(input, "prompt"));
         free(title);
         free(in);
     }
@@ -324,10 +344,20 @@ static void on_assistant(yc_thread *t, yyjson_val *msg) {
 
 static void on_user(yc_thread *t, yyjson_val *msg) {
     yyjson_val *parent = yyjson_obj_get(msg, "parent_tool_use_id");
-    if (parent && !yyjson_is_null(parent)) return;
     yyjson_val *content = yyjson_obj_get(yyjson_obj_get(msg, "message"), "content");
     size_t i, n;
     yyjson_val *b;
+    if (parent && !yyjson_is_null(parent)) {   /* a sub-agent's tool results: into its own conversation */
+        yc_thread *x = yc_sub_thread_of(t, yyjson_get_str(parent));
+        yyjson_arr_foreach(content, i, n, b) {
+            const char *bt = yc_jstr(b, "type");
+            if (!x || !bt || strcmp(bt, "tool_result")) continue;
+            char *out = result_text(yyjson_obj_get(b, "content"));
+            yc_ev_tool(x, yc_jstr(b, "tool_use_id"), NULL, NULL, yyjson_get_bool(yyjson_obj_get(b, "is_error")) ? TS_FAILED : TS_DONE, NULL, out ? out : "");
+            free(out);
+        }
+        return;
+    }
     yyjson_arr_foreach(content, i, n, b) {
         const char *bt = yc_jstr(b, "type");
         if (!bt || strcmp(bt, "tool_result")) continue;
@@ -337,6 +367,7 @@ static void on_user(yc_thread *t, yyjson_val *msg) {
         bool sub = false;   /* its sub-agent goes on: the result is only that it started */
         for (int k = 0; tid && k < sess(t)->nagents; k++) sub |= !strcmp(sess(t)->agents[k], tid);
         yc_ev_tool(t, tid, NULL, NULL, err ? TS_FAILED : sub ? TS_RUNNING : TS_DONE, NULL, out ? out : "");
+        if (!sub) yc_sub_thread_end(yc_sub_thread_of(t, tid), err);   /* a sub-agent that ran in the foreground: its result is its end */
         free(out);
     }
 }
@@ -471,7 +502,8 @@ static void on_control_response(yc_thread *t, yyjson_val *msg) {
         if (e && !strstr(e, "nsupported")) yc_toast(e, 2);
         return;
     }
-    yyjson_val *models = yyjson_obj_get(payload, "models");   /* the initialize answer */
+    report_commands(t, yyjson_obj_get(payload, "commands"));   /* the initialize answer: its commands, described */
+    yyjson_val *models = yyjson_obj_get(payload, "models");
     if (yyjson_is_arr(models)) {
         free(s->models_json);
         s->models_json = yyjson_val_write(models, 0, NULL);
@@ -482,6 +514,39 @@ static void on_control_response(yc_thread *t, yyjson_val *msg) {
     if (effort && (!s->effort || strcmp(effort, s->effort))) { yc_replace(&s->effort, effort); emit_config(t); }
 }
 
+/* Claude Code's commands ([{name, description, argumentHint}], initialize and commands_changed) as
+ * yc_cmd_add's: where one comes from is the description's last "(...)": "(user)", "(project)", a plugin's;
+ * none a built-in one */
+static void report_commands(yc_thread *t, yyjson_val *list) {
+    if (!yyjson_is_arr(list)) return;
+    yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *arr = yyjson_mut_arr(d);
+    size_t i, n;
+    yyjson_val *c;
+    yyjson_arr_foreach(list, i, n, c) {
+        const char *name = yc_jstr(c, "name"), *desc = yc_jstr(c, "description");
+        char text[YC_CMD_DESC + 64] = "";
+        snprintf(text, sizeof text, "%s", desc ? desc : "");
+        const char *group = "builtin";
+        size_t len = strlen(text);
+        char *open = len && text[len - 1] == ')' ? strrchr(text, '(') : NULL;
+        if (open) {
+            if (!strcmp(open, "(user)")) group = "user";
+            else if (!strcmp(open, "(project)")) group = "project";
+            else if (strstr(open, "plugin")) group = "plugin";
+            else group = "other";
+            if (strcmp(group, "other")) { *open = 0; while (open > text && open[-1] == ' ') *--open = 0; }   /* the group says it */
+        }
+        yc_cmd_add(d, arr, name, text, yc_jstr(c, "argumentHint"), group);
+    }
+    yyjson_mut_doc_set_root(d, arr);
+    char *cmds = yyjson_mut_write(d, 0, NULL);
+    yyjson_mut_doc_free(d);
+    yc_ev_commands(t, cmds);
+    free(cmds);
+    sess(t)->have_commands = true;
+}
+
 static void on_system(yc_thread *t, yyjson_val *msg) {
     cl_sess *s = sess(t);
     const char *sub = yc_jstr(msg, "subtype");
@@ -490,23 +555,33 @@ static void on_system(yc_thread *t, yyjson_val *msg) {
         yc_ev_session(t, yc_jstr(msg, "session_id"));
         if (yc_jstr(msg, "model")) yc_replace(&s->model, yc_jstr(msg, "model"));
         if (yc_jstr(msg, "permissionMode")) yc_replace(&s->mode, yc_jstr(msg, "permissionMode"));
-        /* slash commands, in the ACP availableCommands shape */
-        yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
-        yyjson_mut_val *arr = yyjson_mut_arr(d);
-        size_t i, n;
-        yyjson_val *c;
-        yyjson_arr_foreach(yyjson_obj_get(msg, "slash_commands"), i, n, c) {
-            if (!yyjson_is_str(c)) continue;
-            yyjson_mut_val *o = yyjson_mut_obj(d);
-            yyjson_mut_obj_add_strcpy(d, o, "name", yyjson_get_str(c));
-            yyjson_mut_arr_append(arr, o);
+        if (!s->have_commands) {   /* its slash commands' names, until the list with descriptions comes */
+            yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+            yyjson_mut_val *arr = yyjson_mut_arr(d);
+            size_t i, n;
+            yyjson_val *c;
+            yyjson_arr_foreach(yyjson_obj_get(msg, "slash_commands"), i, n, c)
+                if (yyjson_is_str(c)) yc_cmd_add(d, arr, yyjson_get_str(c), NULL, NULL, "builtin");
+            yyjson_mut_doc_set_root(d, arr);
+            char *cmds = yyjson_mut_arr_size(arr) ? yyjson_mut_write(d, 0, NULL) : NULL;
+            yyjson_mut_doc_free(d);
+            yc_ev_commands(t, cmds);
+            free(cmds);
         }
-        yyjson_mut_doc_set_root(d, arr);
-        char *cmds = yyjson_mut_write(d, 0, NULL);
-        yyjson_mut_doc_free(d);
-        yc_ev_commands(t, cmds);
-        free(cmds);
         emit_config(t);
+    } else if (!strcmp(sub, "commands_changed")) {
+        report_commands(t, yyjson_obj_get(msg, "commands"));
+    } else if (!strcmp(sub, "status")) {   /* "compacting", then null with compact_result: its context made smaller */
+        const char *st = yc_jstr(msg, "status"), *res = yc_jstr(msg, "compact_result");
+        if (st && !strcmp(st, "compacting")) yc_ev_compact(t, 0, NULL, 0, 0);
+        else if (res && strcmp(res, "success")) yc_ev_compact(t, 2, NULL, 0, 0);
+        const char *pm = yc_jstr(msg, "permissionMode");
+        if (pm && (!s->mode || strcmp(pm, s->mode))) { yc_replace(&s->mode, pm); emit_config(t); }
+    } else if (!strcmp(sub, "compact_boundary")) {   /* how: manual or auto, the tokens before and after */
+        yyjson_val *md = yyjson_obj_get(msg, "compact_metadata");
+        int after = yc_jcount(yyjson_get_num(yyjson_obj_get(md, "post_tokens")));
+        yc_ev_compact(t, 1, yc_jstr(md, "trigger"), yc_jcount(yyjson_get_num(yyjson_obj_get(md, "pre_tokens"))), after);
+        if (after > 0) s->context = after;   /* what the next turn starts from */
     } else if (!strcmp(sub, "background_tasks_changed")) {   /* the whole list, each time it changes */
         yc_buf b = { 0 };
         size_t i, n;
@@ -523,11 +598,23 @@ static void on_system(yc_thread *t, yyjson_val *msg) {
         }
         yc_ev_background(t, b.p);
         yc_buf_free(&b);
+    } else if (!strcmp(sub, "task_progress")) {   /* a sub-agent's tokens so far */
+        yyjson_val *u = yyjson_obj_get(msg, "usage");
+        yc_ev_tool_tokens(t, yc_jstr(msg, "tool_use_id"), yc_jcount(yyjson_get_num(yyjson_obj_get(u, "total_tokens"))));
     } else if (!strcmp(sub, "task_started") || !strcmp(sub, "task_notification")) {   /* a sub-agent's run (not a background shell) */
         const char *tid = yc_jstr(msg, "tool_use_id"), *type = yc_jstr(msg, "task_type");
         if (!tid || (type && strcmp(type, "local_agent") && !strcmp(sub, "task_started"))) return;
         int k = 0;
         while (k < s->nagents && strcmp(s->agents[k], tid)) k++;
+        if (!strcmp(sub, "task_notification")) {   /* its tokens; its summary the report when the result only said it started */
+            yc_ev_tool_tokens(t, tid, yc_jcount(yyjson_get_num(yyjson_obj_get(yyjson_obj_get(msg, "usage"), "total_tokens"))));
+            const char *summary = yc_jstr(msg, "summary");
+            const yc_item *row = NULL;
+            for (int i = t->nitems - 1; i >= 0 && !row; i--)
+                if (t->items[i].kind == IT_TOOL && t->items[i].tool_id && !strcmp(t->items[i].tool_id, tid)) row = &t->items[i];
+            if (summary && *summary && row && (!row->output || !*row->output || !strncmp(row->output, "Async agent launched", 20)))
+                yc_ev_tool(t, tid, NULL, NULL, -1, NULL, summary);
+        }
         if (!strcmp(sub, "task_started")) {
             if (k == s->nagents && s->nagents < 16) s->agents[s->nagents++] = yc_strdup(tid);
             yc_ev_tool(t, tid, NULL, NULL, TS_RUNNING, NULL, NULL);
@@ -536,13 +623,11 @@ static void on_system(yc_thread *t, yyjson_val *msg) {
             s->agents[k] = s->agents[--s->nagents];
             const char *st = yc_jstr(msg, "status");
             yc_ev_tool(t, tid, NULL, NULL, st && strcmp(st, "completed") ? TS_FAILED : TS_DONE, NULL, NULL);
+            yc_sub_thread_end(yc_sub_thread_of(t, tid), st && strcmp(st, "completed"));
         }
     } else if (!strcmp(sub, "api_retry")) {
         const char *cat = yc_jstr(msg, "error");
         if (cat && !strcmp(cat, "rate_limit")) yc_toast(YC_T("core-rate-limited"), 0);
-    } else if (!strcmp(sub, "status")) {
-        const char *pm = yc_jstr(msg, "permissionMode");
-        if (pm && (!s->mode || strcmp(pm, s->mode))) { yc_replace(&s->mode, pm); emit_config(t); }
     }
 }
 

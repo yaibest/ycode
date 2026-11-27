@@ -41,7 +41,17 @@ def tool_result(tool_id, text, parent=None):
 def turn(text):
     send({"type": "system", "subtype": "init", "session_id": SESSION, "model": "mock-big", "permissionMode": "default",
           "slash_commands": [], "tools": ["Agent", "Read", "Bash"]})
-    if "subagent" in text:
+    if text.startswith("/context"):   # a local command: its answer whole, nothing streamed (as 2.1.319)
+        assistant([{"type": "text", "text": "## Context Usage\n\n**Tokens:** 25.3k / 200k (13%)"}])
+    elif text.startswith("/compact"):   # status compacting, then its boundary (captured 2026-11-27)
+        send({"type": "system", "subtype": "status", "status": "compacting", "session_id": SESSION})
+        time.sleep(0.3)
+        send({"type": "system", "subtype": "status", "status": None, "compact_result": "success", "session_id": SESSION})
+        send({"type": "system", "subtype": "compact_boundary", "session_id": SESSION,
+              "compact_metadata": {"trigger": "manual", "pre_tokens": 43357, "post_tokens": 9782, "duration_ms": 300}})
+        send({"type": "user", "isSynthetic": True, "message": {"role": "user", "content": "This session is being continued from a previous conversation..."}})
+        send({"type": "user", "isReplay": True, "message": {"role": "user", "content": "<local-command-stdout>Compacted </local-command-stdout>"}})
+    elif "subagent" in text:
         agent = "toolu_agent_" + uuid.uuid4().hex[:6]
         assistant([{"type": "tool_use", "id": agent, "name": "Agent",
                     "input": {"description": "look around", "prompt": "Read README.md and list src.", "subagent_type": "general-purpose"}}])
@@ -51,13 +61,13 @@ def turn(text):
         # its steps and its end after it
         tool_result(agent, "Async agent launched successfully.")
         read, ls = "toolu_r_" + uuid.uuid4().hex[:6], "toolu_l_" + uuid.uuid4().hex[:6]
-        assistant([{"type": "tool_use", "id": read, "name": "Read", "input": {"file_path": "README.md"}}], parent=agent)
+        assistant([{"type": "text", "text": "Let me look."}, {"type": "tool_use", "id": read, "name": "Read", "input": {"file_path": "README.md"}}], parent=agent)
         tool_result(read, "# demo", parent=agent)
         assistant([{"type": "tool_use", "id": ls, "name": "Bash", "input": {"command": "ls src"}}], parent=agent)
         tool_result(ls, "main.c", parent=agent)
         send({"type": "system", "subtype": "task_notification", "task_id": "t1", "tool_use_id": agent, "status": "completed",
               "summary": "README is a title; src has main.c", "usage": {"total_tokens": 100, "tool_uses": 2, "duration_ms": 900}})
-        say("The sub-agent looked around.")
+        say("The sub-agent looked around." + ("".join("\n\nLine %d of a long answer: the card above scrolls out of view." % k for k in range(60)) if "long" in text else ""))
     elif "background" in text:   # a shell left running past the turn: listed until it ends, 1.5 s later
         bash = "toolu_b_" + uuid.uuid4().hex[:6]
         assistant([{"type": "tool_use", "id": bash, "name": "Bash", "input": {"command": "sleep 2", "description": "wait a little", "run_in_background": True}}])
@@ -84,8 +94,11 @@ for line in sys.stdin:
     if kind == "control_request":
         req, rid = msg.get("request", {}), msg.get("request_id")
         sub = req.get("subtype")
-        if sub == "initialize":
-            control_answer(rid, {"models": MODELS, "current_permission_mode": "default"})
+        if sub == "initialize":   # its commands as 2.1.319 lists them: the group in the description's last "(...)"
+            control_answer(rid, {"models": MODELS, "current_permission_mode": "default", "commands": [
+                {"name": "compact", "description": "Clear conversation history but keep a summary in context", "argumentHint": "<optional custom summarization instructions>"},
+                {"name": "context", "description": "Visualize current context usage", "argumentHint": ""},
+                {"name": "code-review", "description": "Review the changes since a fixed point (user)", "argumentHint": "[base]"}]})
         elif sub == "get_settings":
             control_answer(rid, {"effective": {}, "applied": {"model": "mock-big", "effort": effort}})
         elif sub == "apply_flag_settings":

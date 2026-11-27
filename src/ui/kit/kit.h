@@ -83,6 +83,23 @@ enum { KIT_TOOL_CHEVRON, KIT_TOOL_CASE, KIT_TOOL_WORD, KIT_TOOL_REGEX, KIT_TOOL_
        KIT_TOOL_IGNORED, KIT_TOOL_UP, KIT_TOOL_DOWN, KIT_TOOL_CLOSE, KIT_TOOL_PLUS };
 bool kit_tool(cui_ctx *ui, const char *id, int kind, bool on, bool enabled, float turn, const char *tip, float w, float h);
 
+/* a compact picker button for a bar of them (the composer's agent, mode, model, level): an agent's or
+ * model maker's mark (look/brandicons.h, none when unknown), the label muted (the text's color hovered
+ * or open), a small chevron; 24 high, 6 at the sides. join: 1 the left part of a pair, 2 the right one:
+ * flush, a thin line between, each part its own button (its own hover, its own menu). */
+enum { KIT_CHIP_ALONE = 0, KIT_CHIP_LEFT, KIT_CHIP_RIGHT };
+typedef struct kit_chip_opts {
+    int _;
+    const char *label;
+    const char *brand;           /* an agent id or a model name for its mark; NULL none */
+    bool chevron, open;          /* open: its menu is (the pressed look) */
+    bool inert;                  /* only shown: no hover, not clicked */
+    int join;
+    const char *tip;
+} kit_chip_opts;
+bool kit_chip_ex(cui_ctx *ui, const char *id, const kit_chip_opts *o);
+#define kit_chip(ui, id, ...) kit_chip_ex((ui), (id), &(kit_chip_opts){ ._ = 0, __VA_ARGS__ })
+
 /* ---- cards and popovers ---- */
 
 /* a floating card (Winc's draw_card): a soft shadow, a thin border, the popup color; k fades it (0..1) */
@@ -125,6 +142,7 @@ typedef struct kit_menu_opts {
     cui_placement placement;
     float width;
     cui_rect anchor;             /* w > 0: placed by this rectangle */
+    bool motion;                 /* opens and closes with motion (the menu look is instant): the composer's pickers */
 } kit_menu_opts;
 bool kit_menu_begin_ex(cui_ctx *ui, const char *id, const kit_menu_opts *o);
 void kit_menu_end(cui_ctx *ui);

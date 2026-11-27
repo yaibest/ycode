@@ -97,6 +97,14 @@ void ui_show_draft(int64_t project) {
 }
 
 /* the draft's first message: the thread is made with it (CMD_NEW_THREAD's s2), and the draft goes */
+/* the agent asked to compact its context: "/compact" as a message (Claude Code, ACP agents read it so; the
+ * Codex driver turns it into thread/compact/start); the line in the conversation comes from its report */
+void ui_compact(ui_thread *t) {
+    if (!t || t->id <= 0 || ui_thread_busy(t)) return;
+    ui_cmd(CMD_PROMPT, 0, t->id, "/compact", NULL, 0, 0);
+    t->at_bottom = true;
+}
+
 void ui_send_draft(ui_thread *d, const char *files_json) {
     if (!d || !d->is_draft || !d->draft[0]) return;
     int64_t project = d->project;

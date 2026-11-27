@@ -16,6 +16,8 @@
 
 enum { PH_INIT = 1, PH_THREAD, PH_READY };
 
+#define CX_SUBS 16
+
 typedef struct {
     yc_rpc *rpc;
     int phase;
@@ -29,6 +31,15 @@ typedef struct {
     struct { char *id, *what; } run[YC_BG_TASKS];   /* commands running: those left when the turn ends are background ones */
     int nrun;
     char *models_json;
+    /* the sub-agents spawned (collabAgentToolCall spawnAgent): each a thread of its own on the same app-server,
+     * its notifications carrying its threadId; they go to the row of the spawn that made it, not into the
+     * conversation. At most CX_SUBS: one past it shows no steps */
+    struct { char *thread, *row; bool done; int64_t child; } subs[CX_SUBS];   /* child: its own conversation (yc_sub_thread), 0 none */
+    int nsubs;
+    int64_t skills_req;
+    char *skills_json;        /* skills/list's [{name, description, path, scope, enabled, pluginId}]: "/name" sends the skill */
+    bool compact_manual;      /* the compaction on its way was asked for (/compact: thread/compact/start) */
+    int used;                 /* the context as last said (thread/tokenUsage/updated): a compaction's before and after */
 } cx_sess;
 
 static cx_sess *sess(yc_thread *t) { return t->drv; }
@@ -155,12 +166,54 @@ static void emit_config(yc_thread *t) {
 /* ---- requests ---- */
 
 /* images as localImage inputs; other files are named in the text */
+/* "/name ..." at the start of text: name's length, 0 none */
+static size_t slash_name(const char *text) {
+    if (!text || text[0] != '/') return 0;
+    return strcspn(text + 1, " \t\r\n");
+}
+
+/* the skill "/name" names (skills/list): its path, NULL none */
+static const char *skill_path(cx_sess *s, const char *name, size_t n, char *out, size_t cap) {
+    yyjson_doc *d = s->skills_json ? yyjson_read(s->skills_json, strlen(s->skills_json), 0) : NULL;
+    size_t i, k;
+    yyjson_val *x;
+    const char *found = NULL;
+    yyjson_arr_foreach(yyjson_doc_get_root(d), i, k, x) {
+        const char *sn = yc_jstr(x, "name"), *path = yc_jstr(x, "path");
+        if (sn && path && strlen(sn) == n && !strncmp(sn, name, n)) { snprintf(out, cap, "%s", path); found = out; break; }
+    }
+    yyjson_doc_free(d);
+    return found;
+}
+
 static void send_turn(yc_thread *t, const char *text, const yc_files *files) {
     cx_sess *s = sess(t);
+    size_t sn = slash_name(text);
+    if (sn == 7 && !strncmp(text + 1, "compact", 7)) {   /* its own request: a turn of its own that compacts the thread */
+        yyjson_mut_doc *cd = yyjson_mut_doc_new(NULL);
+        yyjson_mut_val *cp = yyjson_mut_obj(cd);
+        yyjson_mut_obj_add_strcpy(cd, cp, "threadId", t->session);
+        s->compact_manual = true;
+        s->turn_req = yc_rpc_request(s->rpc, "thread/compact/start", cd, cp);
+        yc_ev_turn_started(t);
+        return;
+    }
+    char path[1024];
+    const char *skill = sn ? skill_path(s, text + 1, sn, path, sizeof path) : NULL;
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *p = yyjson_mut_obj(d);
     yyjson_mut_obj_add_strcpy(d, p, "threadId", t->session);
     yyjson_mut_val *input = yyjson_mut_arr(d);
+    if (skill) {   /* "/skill what to do": the skill as its own input, the rest as the text */
+        yyjson_mut_val *sk = yyjson_mut_obj(d);
+        yyjson_mut_obj_add_str(d, sk, "type", "skill");
+        yyjson_mut_obj_add_strncpy(d, sk, "name", text + 1, sn);
+        yyjson_mut_obj_add_strcpy(d, sk, "path", skill);
+        yyjson_mut_arr_append(input, sk);
+        text += 1 + sn;
+        while (*text == ' ') text++;
+        if (!*text) text = "Use the skill.";
+    }
     yc_buf body = { 0 };
     yc_buf_puts(&body, text);
     for (int i = 0; files && i < files->n; i++) {
@@ -302,6 +355,100 @@ static void track_command(yc_thread *t, const char *id, const char *what, bool r
     report_background(t);
 }
 
+static int sub_of(cx_sess *s, const char *thread) {
+    for (int i = 0; thread && i < s->nsubs; i++) if (!strcmp(s->subs[i].thread, thread)) return i;
+    return -1;
+}
+
+/* a spawn's new agents (receiverThreadIds), their notifications to its row */
+static void add_subs(cx_sess *s, yyjson_val *receivers, const char *row) {
+    size_t i, n;
+    yyjson_val *r;
+    yyjson_arr_foreach(receivers, i, n, r) {
+        const char *th = yyjson_get_str(r);
+        if (!th || !row || sub_of(s, th) >= 0) continue;
+        int k = s->nsubs;
+        for (int j = 0; k == CX_SUBS && j < s->nsubs; j++) if (s->subs[j].done) k = j;   /* full: one that ended makes room */
+        if (k == CX_SUBS) return;
+        if (k == s->nsubs) s->nsubs++;
+        else { free(s->subs[k].thread); free(s->subs[k].row); }
+        s->subs[k].thread = yc_strdup(th);
+        s->subs[k].row = yc_strdup(row);
+        s->subs[k].done = false;
+        s->subs[k].child = 0;
+    }
+}
+
+static bool subs_running(cx_sess *s, const char *row) {
+    for (int i = 0; i < s->nsubs; i++) if (!s->subs[i].done && !strcmp(s->subs[i].row, row)) return true;
+    return false;
+}
+
+/* a tool call of a sub-agent as one step under its row ("Read: a.c", "$ make"), NULL when it is not one */
+static char *step_line(yc_thread *t, yyjson_val *item) {
+    const char *type = yc_jstr(item, "type");
+    if (!type) return NULL;
+    if (!strcmp(type, "commandExecution")) {
+        const char *kind = "execute";
+        char *title = command_action(t, yyjson_obj_get(item, "commandActions"), &kind);
+        if (title) return title;
+        char *shown = display_command(yc_jstr(item, "command"));
+        title = yc_printf("$ %s", shown);
+        free(shown);
+        return title;
+    }
+    if (!strcmp(type, "fileChange")) {
+        yyjson_val *c = yyjson_arr_get_first(yyjson_obj_get(item, "changes"));
+        char *p = rel_path(t, yc_jstr(c, "path") ? yc_jstr(c, "path") : "");
+        char *line = yc_printf("Edit: %s", p);
+        free(p);
+        return line;
+    }
+    if (!strcmp(type, "mcpToolCall")) return yc_printf("%s: %s", yc_jstr(item, "server") ? yc_jstr(item, "server") : "mcp", yc_jstr(item, "tool") ? yc_jstr(item, "tool") : "");
+    if (!strcmp(type, "webSearch")) return yc_printf("Search: %s", yc_jstr(item, "query") ? yc_jstr(item, "query") : "");
+    return NULL;
+}
+
+/* A sub-agent's notification: its tool calls are steps of its row, its last message the row's report, its
+ * turn's end the row's; its text as it streams, its plan, usage and the rest are not the conversation's. */
+static void on_item(yc_thread *t, yyjson_val *item, bool done);
+
+static void on_sub(yc_thread *t, const char *thread, const char *method, yyjson_val *p) {
+    cx_sess *s = sess(t);
+    int k = sub_of(s, thread);
+    if (k < 0) return;
+    const char *row = s->subs[k].row;
+    yc_thread *x = s->subs[k].child ? yc_thread_get(s->subs[k].child) : NULL;   /* its own conversation, all of it */
+    if (x && !strcmp(method, "item/agentMessage/delta") && yc_jstr(p, "delta"))
+        yc_ev_text(x, false, yc_jstr(p, "itemId"), yc_jstr(p, "delta"), strlen(yc_jstr(p, "delta")));
+    else if (x && (!strcmp(method, "item/reasoning/summaryTextDelta") || !strcmp(method, "item/reasoning/textDelta")) && yc_jstr(p, "delta"))
+        yc_ev_text(x, true, yc_jstr(p, "itemId"), yc_jstr(p, "delta"), strlen(yc_jstr(p, "delta")));
+    else if (x && !strcmp(method, "item/started")) on_item(x, yyjson_obj_get(p, "item"), false);
+    if (!strcmp(method, "item/completed")) {
+        yyjson_val *item = yyjson_obj_get(p, "item");
+        if (x) on_item(x, item, true);
+        const char *type = yc_jstr(item, "type");
+        if (type && !strcmp(type, "agentMessage") && yc_jstr(item, "text")) yc_ev_tool(t, row, NULL, NULL, -1, NULL, yc_jstr(item, "text"));
+        else if (type && !strcmp(type, "collabAgentToolCall")) {   /* a sub-agent of its own: on the same row */
+            char *r = yc_strdup(row);
+            add_subs(s, yyjson_obj_get(item, "receiverThreadIds"), r);
+            free(r);
+        } else {
+            char *line = step_line(t, item);
+            yc_ev_tool_note(t, row, line);
+            free(line);
+        }
+    } else if (!strcmp(method, "thread/tokenUsage/updated")) {   /* its whole count so far */
+        yyjson_val *total = yyjson_obj_get(yyjson_obj_get(p, "tokenUsage"), "total");
+        yc_ev_tool_tokens(t, row, yc_jcount(yyjson_get_num(yyjson_obj_get(total, "totalTokens"))));
+    } else if (!strcmp(method, "turn/completed")) {
+        s->subs[k].done = true;
+        const char *st = yc_jstr(yyjson_obj_get(p, "turn"), "status");
+        yc_sub_thread_end(x, st && !strcmp(st, "failed"));
+        if (!subs_running(s, row)) yc_ev_tool(t, row, NULL, NULL, st && !strcmp(st, "failed") ? TS_FAILED : TS_DONE, NULL, NULL);
+    }
+}
+
 /* reported as a tool call, at start and at completion */
 static void on_item(yc_thread *t, yyjson_val *item, bool done) {
     const char *type = yc_jstr(item, "type");
@@ -320,7 +467,7 @@ static void on_item(yc_thread *t, yyjson_val *item, bool done) {
         const char *out = yc_jstr(item, "aggregatedOutput");
         char *input = yc_jwrite(item);
         yc_ev_tool(t, id, title, kind, st, done ? NULL : input, out);
-        track_command(t, id, title, st == TS_RUNNING);
+        if (t->drv) track_command(t, id, title, st == TS_RUNNING);   /* a sub-agent's conversation (no session): not the thread's background */
         free(title);
         free(input);
     } else if (!strcmp(type, "fileChange")) {
@@ -350,9 +497,51 @@ static void on_item(yc_thread *t, yyjson_val *item, bool done) {
         const char *tool = yc_jstr(item, "tool"), *prompt = yc_jstr(item, "prompt");
         if (tool && !strcmp(tool, "spawnAgent")) {
             char *title = yc_printf("Agent: %.*s", prompt ? (int)strcspn(prompt, "\n") : 0, prompt ? prompt : "");
+            if (t->drv) add_subs(sess(t), yyjson_obj_get(item, "receiverThreadIds"), id);
+            if (t->drv && st == TS_DONE && subs_running(sess(t), id)) st = TS_RUNNING;   /* spawned: it goes on until its own turn ends */
             yc_ev_tool(t, id, title, "agent", st, NULL, NULL);
+            cx_sess *s = t->drv ? sess(t) : NULL;
+            for (int k = 0; s && k < s->nsubs; k++)   /* each new one's own conversation, under this row */
+                if (!s->subs[k].child && !strcmp(s->subs[k].row, id) && !s->subs[k].done) {
+                    yc_thread *x = yc_sub_thread(t, id, title + 7, prompt);   /* past "Agent: " */
+                    s->subs[k].child = x ? x->id : 0;
+                    break;
+                }
             free(title);
         }
+    } else if (!strcmp(type, "subAgentActivity") && t->drv) {   /* codex 0.16x: a sub-agent started, worked, ended (no spawnAgent item) */
+        const char *kind = yc_jstr(item, "kind"), *sub = yc_jstr(item, "agentThreadId"), *path = yc_jstr(item, "agentPath");
+        cx_sess *s = sess(t);
+        int k = sub_of(s, sub);
+        if (kind && !strcmp(kind, "started") && sub && k < 0) {   /* its row and its own conversation; named by its path ("/root/ls_ok": "ls ok") */
+            const char *slash = path ? strrchr(path, '/') : NULL;
+            char *name = yc_strdup(slash && slash[1] ? slash + 1 : path ? path : "sub-agent");
+            for (char *c = name; *c; c++) if (*c == '_' || *c == '-') *c = ' ';
+            char *title = yc_printf("Agent: %s", name);
+            yc_ev_tool(t, id, title, "agent", TS_RUNNING, NULL, NULL);
+            yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);   /* add_subs takes the receivers as an array */
+            yyjson_mut_val *arr = yyjson_mut_arr(d);
+            yyjson_mut_arr_add_strcpy(d, arr, sub);
+            yyjson_mut_doc_set_root(d, arr);
+            yyjson_doc *rd = yyjson_mut_doc_imut_copy(d, NULL);
+            add_subs(s, yyjson_doc_get_root(rd), id);
+            yyjson_doc_free(rd);
+            yyjson_mut_doc_free(d);
+            k = sub_of(s, sub);
+            yc_thread *x = k >= 0 ? yc_sub_thread(t, id, name, NULL) : NULL;
+            if (x) s->subs[k].child = x->id;
+            free(title);
+            free(name);
+        } else if (kind && (!strcmp(kind, "completed") || !strcmp(kind, "interrupted")) && k >= 0 && done) {   /* its end, if its turn's did not say */
+            bool failed = !strcmp(kind, "interrupted");
+            s->subs[k].done = true;
+            yc_sub_thread_end(s->subs[k].child ? yc_thread_get(s->subs[k].child) : NULL, failed);
+            if (!subs_running(s, s->subs[k].row)) yc_ev_tool(t, s->subs[k].row, NULL, NULL, failed ? TS_FAILED : TS_DONE, NULL, NULL);
+        }
+    } else if (!strcmp(type, "contextCompaction") && t->drv) {   /* the context made smaller: before and after from the usage reports */
+        cx_sess *s = sess(t);
+        if (!done) yc_ev_compact(t, 0, s->compact_manual ? "manual" : "auto", s->used, 0);
+        else yc_ev_compact(t, st == TS_FAILED ? 2 : 1, NULL, 0, s->used);
     } else if (!strcmp(type, "webSearch")) {
         char *title = yc_printf("Search: %s", yc_jstr(item, "query") ? yc_jstr(item, "query") : "");
         yc_ev_tool(t, id, title, "fetch", done ? TS_DONE : TS_RUNNING, NULL, NULL);
@@ -368,6 +557,8 @@ static void on_item(yc_thread *t, yyjson_val *item, bool done) {
 
 static void on_notification(yc_thread *t, const char *method, yyjson_val *p) {
     cx_sess *s = sess(t);
+    const char *thread = yc_jstr(p, "threadId");
+    if (thread && t->session && strcmp(thread, t->session)) { on_sub(t, thread, method, p); return; }   /* another agent's: not this conversation's */
     if (!strcmp(method, "item/agentMessage/delta")) {
         const char *x = yc_jstr(p, "delta");
         if (x) yc_ev_text(t, false, yc_jstr(p, "itemId"), x, strlen(x));
@@ -402,14 +593,17 @@ static void on_notification(yc_thread *t, const char *method, yyjson_val *p) {
     } else if (!strcmp(method, "thread/tokenUsage/updated")) {
         yyjson_val *u = yyjson_obj_get(p, "tokenUsage");
         yyjson_val *last = yyjson_obj_get(u, "last");
-        int used = yc_jcount(yyjson_get_num(yyjson_obj_get(last, "inputTokens")) + yyjson_get_num(yyjson_obj_get(last, "cachedInputTokens")));
+        /* what the window holds: the last request's whole count (its cached input is part of its input, not more) */
+        int used = yc_jcount(yyjson_get_num(yyjson_obj_get(last, "totalTokens")));
+        if (used <= 0) used = yc_jcount(yyjson_get_num(yyjson_obj_get(last, "inputTokens")));
         int size = yc_jcount(yyjson_get_num(yyjson_obj_get(u, "modelContextWindow")));
-        if (used > 0) yc_ev_usage(t, used, size > 0 ? size : 272000, NULL);
+        if (used > 0) { yc_ev_usage(t, used, size > 0 ? size : 272000, NULL); s->used = used; }
     } else if (!strcmp(method, "turn/completed")) {
         yyjson_val *turn = yyjson_obj_get(p, "turn");
         const char *st = yc_jstr(turn, "status");
         free(s->turn_id);
         s->turn_id = NULL;
+        s->compact_manual = false;
         report_background(t);   /* what still runs goes on in the background */
         if (st && !strcmp(st, "interrupted")) yc_ev_turn_ended(t, "cancelled", NULL);
         else if (st && !strcmp(st, "failed")) {
@@ -419,6 +613,8 @@ static void on_notification(yc_thread *t, const char *method, yyjson_val *p) {
     } else if (!strcmp(method, "error")) {
         const char *e = yc_jstr(yyjson_obj_get(p, "error"), "message");
         if (e) yc_add_note(t, IT_INFO, e);
+    } else if (!strcmp(method, "thread/compacted")) {   /* the older report of it (now the contextCompaction item) */
+        yc_ev_compact(t, 1, s->compact_manual ? "manual" : "auto", 0, 0);
     } else if (!strcmp(method, "thread/name/updated")) {
         yc_ev_title(t, yc_jstr(p, "threadName") ? yc_jstr(p, "threadName") : yc_jstr(p, "name"));
     }
@@ -475,6 +671,11 @@ static void on_response(yc_thread *t, int64_t id, yyjson_val *msg) {
         s->phase = PH_READY;
         yyjson_mut_doc *md = yyjson_mut_doc_new(NULL);   /* params {}: codex refuses a request without them ("missing field `params`") */
         s->models_req = yc_rpc_request(s->rpc, "model/list", md, yyjson_mut_obj(md));
+        yyjson_mut_doc *sd = yyjson_mut_doc_new(NULL);   /* its skills, the "/" list */
+        yyjson_mut_val *sp = yyjson_mut_obj(sd), *cwds = yyjson_mut_arr(sd);
+        yyjson_mut_arr_add_strcpy(sd, cwds, yc_thread_cwd(t));
+        yyjson_mut_obj_add_val(sd, sp, "cwds", cwds);
+        s->skills_req = yc_rpc_request(s->rpc, "skills/list", sd, sp);
         emit_config(t);
         if (t->resume_at) {   /* a rollback waited for the thread */
             char *before = t->resume_at;
@@ -508,6 +709,31 @@ static void on_response(yc_thread *t, int64_t id, yyjson_val *msg) {
             s->models_json = yyjson_val_write(data, 0, NULL);
             emit_config(t);
         }
+    } else if (id == s->skills_req) {   /* the commands: /compact (ycode asks for it) and the skills */
+        s->skills_req = 0;
+        yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+        yyjson_mut_val *arr = yyjson_mut_arr(d), *kept = yyjson_mut_arr(d);
+        yc_cmd_add(d, arr, "compact", YC_T("core-cmd-compact"), NULL, "builtin");
+        size_t i, n, j, k;
+        yyjson_val *g, *x;
+        yyjson_arr_foreach(yyjson_obj_get(result, "data"), i, n, g) yyjson_arr_foreach(yyjson_obj_get(g, "skills"), j, k, x) {
+            if (yyjson_is_false(yyjson_obj_get(x, "enabled")) || !yc_jstr(x, "name")) continue;
+            const char *scope = yc_jstr(x, "scope");
+            const char *group = yc_jstr(x, "pluginId") ? "plugin" : scope && !strcmp(scope, "user") ? "user" : scope && strcmp(scope, "system") ? "project" : "skill";
+            yc_cmd_add(d, arr, yc_jstr(x, "name"), yc_jstr(x, "description"), NULL, group);
+            yyjson_mut_val *o = yyjson_mut_obj(d);
+            yyjson_mut_obj_add_strcpy(d, o, "name", yc_jstr(x, "name"));
+            yyjson_mut_obj_add_strcpy(d, o, "path", yc_jstr(x, "path") ? yc_jstr(x, "path") : "");
+            yyjson_mut_arr_append(kept, o);
+        }
+        yyjson_mut_doc_set_root(d, kept);
+        free(s->skills_json);
+        s->skills_json = yyjson_mut_write(d, 0, NULL);
+        yyjson_mut_doc_set_root(d, arr);
+        char *cmds = yyjson_mut_write(d, 0, NULL);
+        yyjson_mut_doc_free(d);
+        yc_ev_commands(t, cmds);
+        free(cmds);
     } else if (id == s->revert_req) {
         s->revert_req = 0;
         if (error) yc_toast(emsg ? emsg : YC_T("core-codex-revert-failed"), 2);
@@ -536,6 +762,8 @@ static void free_sess(cx_sess *s) {
     free(s->pending);
     yc_files_free(s->pending_files); free(s->turn_id); free(s->mode); free(s->model); free(s->effort); free(s->tier); free(s->effort_now); free(s->tier_now); free(s->models_json);
     for (int i = 0; i < s->nrun; i++) { free(s->run[i].id); free(s->run[i].what); }
+    for (int i = 0; i < s->nsubs; i++) { free(s->subs[i].thread); free(s->subs[i].row); }
+    free(s->skills_json);
     free(s);
 }
 

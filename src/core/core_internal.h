@@ -103,6 +103,14 @@ typedef struct yc_thread {
     int pending;                           /* permission requests not answered */
     int64_t turn_started_ms;               /* the current turn's start (Unix ms), 0 none */
     yc_review review;                      /* the last turn's changes, not looked at yet (turn 0 none): kept in its row */
+    char *usage;                           /* the context as the agent last said, "used size\tcost" (EV_USAGE): kept in its row */
+    struct { int seq; int64_t started_ms, ended_ms; int tokens; } subs[YC_SUBAGENTS];   /* the sub-agent rows (kind agent)
+                                            * of this turn and the ones still running from before: EV_SUMMARY's; their time and
+                                            * tokens also go into the row once it ends ("agent \t seconds \t tokens", its first line) */
+    int nsubs;
+    int64_t parent;                        /* a sub-agent's own conversation (yc_sub_thread): its parent thread and the row there
+                                            * (parent_seq), 0 none; no session, no prompts, not in the thread list */
+    int parent_seq;
     struct yc_thread *next;
 } yc_thread;
 
@@ -186,7 +194,14 @@ void yc_ev_background(yc_thread *t, const char *lines);
 yc_item *yc_ev_permission(yc_thread *t, const char *title, const char *detail, const char *options_json, const char *token);
 void yc_ev_config(yc_thread *t, const char *config_json);
 void yc_ev_usage(yc_thread *t, int used, int size, const char *cost);
-void yc_ev_commands(yc_thread *t, const char *commands_json);
+void yc_ev_commands(yc_thread *t, const char *commands_json);   /* yc_cmd_add's list; kept for the agent (drafts, old threads) */
+/* one command into a list for yc_ev_commands: its description one line of at most YC_CMD_DESC bytes */
+#define YC_CMD_DESC 240
+#define YC_CMDS 400            /* commands a list keeps; past them, not listed */
+void yc_cmd_add(yyjson_mut_doc *d, yyjson_mut_val *arr, const char *name, const char *description, const char *hint, const char *group);
+/* the agent compacting its context: state 0 it starts (the row, running), 1 it is done, 2 it failed;
+ * trigger "manual" or "auto" (NULL kept), tokens before and after (0 not known, kept) */
+void yc_ev_compact(yc_thread *t, int state, const char *trigger, int before, int after);
 void yc_ev_title(yc_thread *t, const char *title);
 void yc_ev_turn_started(yc_thread *t);
 /* stop: "end_turn", "cancelled", "max_tokens", ...; error: shown as an error item (the turn failed) */
@@ -229,6 +244,15 @@ typedef struct {
 
 void yc_agents_load(void);                     /* built ins, then <data dir>/agents.json */
 const yc_agent *yc_agent_find(const char *id);
+void yc_ev_tool_tokens(yc_thread *t, const char *tool_id, int tokens);
+/* A sub-agent's own conversation: a thread under the parent's row (tool_id), made the first time (its title,
+ * its prompt the first message), running; the driver reports its text and tools into it with the yc_ev_*
+ * calls (no session of its own: no yc_set_status, no turns), and ends it. NULL: no such row. */
+yc_thread *yc_sub_thread(yc_thread *parent, const char *tool_id, const char *title, const char *prompt);
+yc_thread *yc_sub_thread_of(yc_thread *parent, const char *tool_id);   /* the one made, NULL none */
+void yc_sub_thread_end(yc_thread *sub, bool failed);   /* a sub-agent row's tokens so far (its agent's count) */
+void yc_want_put(yc_thread *t, const char *id, const char *value);   /* a choice made with no session: set once it has one */
+void yc_emit_usage(yc_thread *t);   /* the context as last said (t->usage), when known */
 char *yc_want_take(yc_thread *t, const char *id);   /* a choice made before the session, taken out of want_config; NULL none */
 void yc_agent_opts_load(void);                      /* agents.c, at start: each agent's options last reported (RK_AGENTOPTS) */
 void yc_agent_opts_put(const char *agent, const char *config_json);   /* what a session reported: kept, RK_AGENTOPTS invalidated */

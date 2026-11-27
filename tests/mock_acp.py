@@ -33,7 +33,9 @@ CONFIG = [
     {"id": "mode", "name": "Mode", "category": "mode", "type": "select", "currentValue": "ask",
      "options": [{"value": "ask", "name": "Ask"}, {"value": "auto", "name": "Auto"}]},
     {"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": "mock-small",
-     "options": [{"value": "mock-small", "name": "Mock Small"}, {"value": "mock-large", "name": "Mock Large"}]},
+     # more than the composer lists without a search field (MODEL_SEARCH_AT), more than its rows (MODEL_ROWS)
+     "options": [{"value": "mock-small", "name": "Mock Small"}, {"value": "mock-large", "name": "Mock Large"}]
+                + [{"value": "mock-%d" % n, "name": "Mock Model %d" % n} for n in range(3, 15)]},
     # the thinking level and the speed, as the Claude and Codex drivers report theirs (ycode's _speed)
     {"id": "thought_level", "name": "Thinking", "category": "thought_level", "type": "select", "currentValue": "low",
      "options": [{"value": "low", "name": "Low"}, {"value": "medium", "name": "Medium"}]},
@@ -114,6 +116,10 @@ for line in sys.stdin:
         sid = p.get("sessionId") or ("mock-" + uuid.uuid4().hex[:8])
         sessions[sid] = {"cwd": p.get("cwd", ".")}
         send({"jsonrpc": "2.0", "id": rid, "result": {"sessionId": sid, "configOptions": CONFIG}})
+        update(sid, {"sessionUpdate": "available_commands_update", "availableCommands": [   # its "/" commands (ACP's shape)
+            {"name": "review", "description": "Review the changes so far", "input": {"hint": "[files]"}},
+            {"name": "plan", "description": "Write a plan first\nthen wait", "input": None},
+            {"name": "compact", "description": "Summarize the conversation"}]})
     elif m == "session/set_config_option":
         for c in CONFIG:
             if c["id"] == p.get("configId"): c["currentValue"] = p.get("value")

@@ -23,7 +23,8 @@ enum {
     EV_PROJECT,        /* project, s1 name, s2 path, i1 its folder's root (the key of its resources) */
     EV_PROJECT_GONE,   /* project */
     EV_THREAD,         /* thread, project, s1 title, s2 agent id, i1 status, s3 branch, s4 worktree path, i2 last saved (Unix minutes),
-                          i3 its folder's root: threads on one folder share its resources */
+                          i3 its folder's root: threads on one folder share its resources; ver its parent thread, seq the parent's
+                          row (a sub-agent's own conversation, research/ycode-对话页优化设计.html 8), 0 none: not a thread of the list */
     EV_THREAD_GONE,    /* thread */
     EV_STATUS,         /* thread, i1 status, s1 error text or NULL */
     EV_SUMMARY,        /* thread, i1 permission requests waiting, i2 its items, i3 its turns, ver when the current turn started
@@ -32,7 +33,9 @@ enum {
                           title, s2 its options (the item's s3), s3 the start of its detail (YC_ASK_DETAIL bytes at most);
                           s4 the turn waiting for review (proto/items.h yc_review's text), NULL none; blob the agent's background
                           tasks still running (a shell started in the background, a sub-agent), a line each "id \t kind \t what",
-                          at most YC_BG_TASKS of them, NULL none */
+                          at most YC_BG_TASKS of them, then the sub-agents of the current turn (their rows), a line each
+                          "@seq \t status \t started \t ended \t steps \t tokens \t what \t step" (Unix ms, ended 0 running; tokens 0
+                          not known; what the row's title, step its last), at most YC_SUBAGENTS; NULL none */
     EV_ITEM,           /* thread, seq, i1 kind, i2 tool status, s1 text, s2 title, s3 input, s4 output, i3 resolved; ver the items' version
                           (the item's own from now on); base the output's whole length when s4 is cut (proto/items.h yc_out_cut), else 0.
                           RK_ITEMS: sent only while the UI subscribes to the thread's items */
@@ -40,7 +43,8 @@ enum {
     EV_CONFIG,         /* thread, s1 JSON array of ACP configOptions */
     EV_USAGE,          /* thread, i1 used tokens, i2 context size, s1 cost text */
     EV_TOAST,          /* s1 text, i1 tone (0 info, 1 success, 2 danger) */
-    EV_COMMANDS,       /* thread, s1 JSON array of available commands */
+    EV_COMMANDS,       /* thread, s1 the agent's commands, JSON [{name, description, hint, group}] (yc_cmd_add): group "builtin",
+                          "project", "user", "plugin", "skill" or "other"; the same kept for its agent (RK_AGENTOPTS "cmds:<agent>") */
     EV_CHECKPOINTS,    /* thread, i1 turns with checkpoints, i2 the agent can rewind (revert possible) */
     EV_TRUNCATE,       /* thread, seq: items from seq on are gone (after a revert); ver the items' version */
     EV_GIT_DONE,       /* project, thread the root it was done in, i1 ok, i2 the CMD_GIT_* it answers, s1 message */
@@ -124,10 +128,14 @@ enum {
 
 #define YC_BG_TASKS 32      /* EV_SUMMARY's background tasks listed; past them, not */
 #define YC_BG_WHAT 160      /* a background task's description, cut there */
+#define YC_SUBAGENTS 16     /* EV_SUMMARY's sub-agents of a turn; past them, not listed (their rows are still there) */
 #define YC_ASK_DETAIL 400   /* EV_SUMMARY s3: the rest of a long command is cut (the thread has it whole) */
 
 /* item kinds */
-enum { IT_USER = 1, IT_TEXT, IT_THOUGHT, IT_TOOL, IT_PLAN, IT_PERMISSION, IT_ERROR, IT_INFO };
+/* item kinds; a user item's status is how long its turn worked, in seconds (0 not known or not over); a
+ * compaction's (the agent made its context smaller) is a tool status, running while it compacts, its text
+ * "trigger \t tokens before \t tokens after" (trigger "manual" or "auto", 0 not known) */
+enum { IT_USER = 1, IT_TEXT, IT_THOUGHT, IT_TOOL, IT_PLAN, IT_PERMISSION, IT_ERROR, IT_INFO, IT_COMPACT };
 /* tool and plan step status, same order as cui_task_status */
 enum { TS_PENDING = 0, TS_RUNNING, TS_DONE, TS_FAILED, TS_SKIPPED };
 /* file kinds (RK_FILE) */

@@ -95,3 +95,42 @@ chat-start-desc = Choose a project to start a new thread with an agent.
 chat-starting = Starting the agent…
 chat-first-message = Send a message to start the agent in this project.
 chat-error = Error
+chat-status-idle = Idle
+chat-status-starting = Starting
+chat-status-running = Running
+chat-status-waiting = Waiting for you
+chat-status-error = Error
+chat-context-tip = Context: { $used } / { $size } tokens ({ $pct }%)
+chat-turn-worked = worked { $time }
+chat-agents-running = { $n ->
+    [one] { $n } sub-agent running
+   *[other] { $n } sub-agents running
+}
+chat-agents-done = { $n ->
+    [one] { $n } sub-agent done
+   *[other] { $n } sub-agents done
+}
+chat-agents-count = { $n ->
+    [one] { $n } sub-agent
+   *[other] { $n } sub-agents
+}
+chat-agent-tokens = { $n } tokens
+chat-agent-earlier = { $n ->
+    [one] { $n } earlier step
+   *[other] { $n } earlier steps
+}
+chat-agent-report = Report
+chat-agent-finished = Done
+chat-agent-failed = Failed
+chat-agent-jump = Go to its card in the conversation
+chat-agent-open = Open its conversation
+chat-agent-nothing = Nothing yet
+chat-agent-close = Close the sub-agent's conversation
+chat-compacting = Compacting the context…
+chat-compacted = Context compacted
+chat-compact-failed = Compacting the context failed
+chat-compact-manual = asked for
+chat-compact-auto = automatic
+chat-compact-tokens = { $before } → { $after } tokens
+chat-status-compacting = Compacting
+chat-compact-now = Compact the context

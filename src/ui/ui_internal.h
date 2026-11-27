@@ -262,6 +262,7 @@ ui_thread *ui_shown_thread(void);
 void ui_open_project(int64_t project);                     /* its first thread running, else its blank page */
 void ui_thread_list_test_open_project(int64_t project);    /* self test: the project's header as clicked */                          /* the selected thread, else the draft shown */
 void ui_send_draft(ui_thread *d, const char *files_json);   /* the composer's send for a draft */
+void ui_compact(ui_thread *t);                               /* the agent compacts its context (when it has /compact) */
 void ui_create_thread(int64_t project, bool worktree);     /* a thread at once, with no message (self tests) */
 void ui_tab_open_draft(int64_t root);
 int ui_tabs_pseudo(cui_ctx *ui, const char *id, const char *title, bool active);   /* a tab not of M.tabs: 1 clicked, 2 closed */                      /* A: the draft's tab of the project whose folder root is */
@@ -462,9 +463,14 @@ int ui_chat_test_asks_answered(void);                    /* requests answered fr
 const char *ui_chat_test_group(int *built);             /* the last tool run's row as built; runs built last frame */
 const char *ui_chat_test_idle(void);
 int ui_chat_test_background(void);                         /* background tasks listed when the list was last open */
+void ui_chat_reveal(ui_thread *t, int seq);                 /* the conversation goes to that item (a sub-agent's card), open */
+int ui_chat_test_sub_items(void);                           /* items built in the sub-agent conversation beside, last frame */
+void ui_chat_test_agents(int *rows, int *in_view, int *open); /* last frame: the list's sub-agent rows, the card gone to on screen, cards open */
 const char *ui_chat_test_phrase(const ui_item *it);       /* a tool row's words as it shows them */
 void ui_composer_attached(int64_t thread, int64_t project, int seq, const char *path, const char *error);   /* EV_ATTACHED */
 const char *ui_composer_test_model_label(void);
+void ui_composer_test_open_models(const char *query);   /* the model menu opened with query typed; NULL closes it */
+int ui_composer_test_slash(void);                           /* rows of the "/" list last frame */
 void ui_composer_test_paste_png(ui_thread *t, unsigned char *png, size_t n);
 void ui_composer_test_send(ui_thread *t);                                        /* as the send button */   /* a picture as pasted (png handed over) */            /* composer.c: "model · level" as last built */
 void ui_composer_test_pick(ui_thread *t, const char *category, int k);   /* a config choice made as the composer would */                       /* the empty thread's line as last drawn */

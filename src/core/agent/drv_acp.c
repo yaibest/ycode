@@ -84,10 +84,18 @@ static void on_update(yc_thread *t, yyjson_val *params) {
         char *ctext = cost ? yc_printf("%.2f %s", yyjson_get_num(yyjson_obj_get(cost, "amount")), yc_jstr(cost, "currency") ? yc_jstr(cost, "currency") : "") : NULL;
         yc_ev_usage(t, yc_jcount(yyjson_get_num(yyjson_obj_get(u, "used"))), yc_jcount(yyjson_get_num(yyjson_obj_get(u, "size"))), ctext);
         free(ctext);
-    } else if (!strcmp(kind, "available_commands_update")) {
-        char *c = yyjson_val_write(yyjson_obj_get(u, "availableCommands"), 0, NULL);
-        yc_ev_commands(t, c);
-        free(c);
+    } else if (!strcmp(kind, "available_commands_update")) {   /* [{name, description, input: {hint}}] as yc_cmd_add's */
+        yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+        yyjson_mut_val *arr = yyjson_mut_arr(d);
+        size_t i, n;
+        yyjson_val *c;
+        yyjson_arr_foreach(yyjson_obj_get(u, "availableCommands"), i, n, c)
+            yc_cmd_add(d, arr, yc_jstr(c, "name"), yc_jstr(c, "description"), yc_jstr(yyjson_obj_get(c, "input"), "hint"), "builtin");
+        yyjson_mut_doc_set_root(d, arr);
+        char *cmds = yyjson_mut_write(d, 0, NULL);
+        yyjson_mut_doc_free(d);
+        yc_ev_commands(t, cmds);
+        free(cmds);
     } else if (!strcmp(kind, "session_info_update")) {
         yc_ev_title(t, yc_jstr(u, "title"));
     }
@@ -334,8 +342,7 @@ static void drv_cancel(yc_thread *t) {
 
 static void drv_set_config(yc_thread *t, const char *cid, const char *value) {
     acp_sess *s = sess(t);
-    if (!s || s->phase != PH_READY) { yc_toast(YC_T("core-session-first"), 0);
- return; }
+    if (!s || s->phase != PH_READY) { yc_want_put(t, cid, value); return; }   /* set once it reports its options */
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *p = yyjson_mut_obj(d);
     yyjson_mut_obj_add_strcpy(d, p, "sessionId", t->session);

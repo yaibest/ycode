@@ -98,6 +98,7 @@ static void c_select_next(cui_ctx *ui) { (void)ui; ui_editor_run(ED_SELECT_NEXT)
 static void c_bookmark(cui_ctx *ui) { (void)ui; ui_editor_run(ED_BOOKMARK); }
 static void c_bookmarks(cui_ctx *ui) { ui_picker_open_query(ui, "*"); }
 static void c_format(cui_ctx *ui) { (void)ui; ui_editor_run(ED_FORMAT); }
+static void c_compact(cui_ctx *ui) { (void)ui; ui_compact(ui_shown_thread()); }
 static void c_copy_reference(cui_ctx *ui) { (void)ui; ui_editor_run(ED_COPY_REFERENCE); }
 static void c_light(cui_ctx *ui) { (void)ui; ui_pref_set(PREF_THEME, 0); }
 static void c_dark(cui_ctx *ui) { (void)ui; ui_pref_set(PREF_THEME, 1); }
@@ -110,6 +111,7 @@ static void c_agents(cui_ctx *ui) { (void)ui; ui_cmd(CMD_REFRESH_AGENTS, 0, 0, N
 
 static const struct { int name; int keys; void (*run)(cui_ctx *); } commands[] = {   /* keys: the shortcut table's (keys.c), UI_K_NONE none */
     { TR_cmd_new_thread, UI_K_NEW_THREAD, c_new_thread },
+    { TR_chat_compact_now, UI_K_NONE, c_compact },
     { TR_cmd_new_worktree, UI_K_NONE, c_new_worktree },
     { TR_cmd_add_project, UI_K_NONE, c_add_project },
     { TR_cmd_go_to_file, UI_K_GO_TO_FILE, c_go_to_file },

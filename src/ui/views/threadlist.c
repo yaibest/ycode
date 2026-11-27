@@ -253,7 +253,7 @@ static void thread_row(cui_ctx *ui, ui_thread *t, int group, time_t now) {
     snprintf(rp.title, sizeof rp.title, "%s", t->title ? t->title : TR(common_thread));
     ago(t->updated, now, rp.when, sizeof rp.when);
     snprintf(rp.agent, sizeof rp.agent, "%s", t->agent ? t->agent : "");
-    rp.mark = waiting(t) ? 2 : ui_thread_busy(t) || t->nbg ? 1 : t->status == TH_ERROR ? 3 : t->worktree ? 4 : 0;   /* background tasks: still running */
+    rp.mark = waiting(t) ? 2 : ui_thread_busy(t) || t->nbg || t->agents_running ? 1 : t->status == TH_ERROR ? 3 : t->worktree ? 4 : 0;   /* background tasks: still running */
     rp.selected = M.selected == t->id;
     rp.chip = waiting(t) && !two;
     rp.review = !two && to_review(t);

@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+"""A scripted stand-in for `codex app-server` (newline-delimited JSON-RPC without the "jsonrpc" member), so
+the Codex driver is tested without a model. Shapes follow the schema the installed codex generates
+(`codex app-server generate-json-schema`, 2026-11-27).
+
+A message with "subagents" in it: the main agent starts two sub-agents, each a thread of its own whose text,
+tool calls and turn end come interleaved with the main agent's reply (its threadId tells them apart). The
+first is announced the older way (collabAgentToolCall spawnAgent, with its prompt), the second as codex
+0.16x does (subAgentActivity started / completed with agentThreadId and agentPath, no prompt; captured
+2026-11-27). Any other message: a short answer."""
+import json, sys, threading, time, uuid
+
+LOCK = threading.Lock()
+MAIN = "th-main-" + uuid.uuid4().hex[:6]
+MODELS = [
+    {"id": "mock-codex", "model": "mock-codex", "displayName": "Mock Codex", "isDefault": True,
+     "supportedReasoningEfforts": [{"reasoningEffort": "low"}, {"reasoningEffort": "medium"}], "defaultReasoningEffort": "low"},
+]
+
+def send(obj):
+    with LOCK:
+        sys.stdout.write(json.dumps(obj) + "\n")
+        sys.stdout.flush()
+
+def note(method, params):
+    send({"method": method, "params": params})
+
+def delta(thread, turn, item, text):
+    note("item/agentMessage/delta", {"threadId": thread, "turnId": turn, "itemId": item, "delta": text})
+
+def item(thread, turn, it, done):
+    note("item/completed" if done else "item/started", {"threadId": thread, "turnId": turn, "item": it,
+                                                         ("completedAtMs" if done else "startedAtMs"): int(time.time() * 1000)})
+
+def turn(text):
+    tid = "turn-" + uuid.uuid4().hex[:6]
+    note("turn/started", {"threadId": MAIN, "turn": {"id": tid}})
+    m = "msg-" + uuid.uuid4().hex[:6]
+    if "subagents" in text:
+        subs = []
+        for k, what in enumerate(("the runtime", "the plugins")):
+            sid, sub = "spawn-%d" % k, "th-sub-%d-" % k + uuid.uuid4().hex[:4]
+            if k == 0:
+                spawn = {"type": "collabAgentToolCall", "id": sid, "tool": "spawnAgent", "prompt": "Check " + what,
+                         "senderThreadId": MAIN, "receiverThreadIds": [], "agentsStates": {}, "status": "inProgress"}
+                item(MAIN, tid, spawn, False)
+                spawn = dict(spawn, receiverThreadIds=[sub], agentsStates={sub: {"status": "running"}}, status="completed")
+                item(MAIN, tid, spawn, True)
+            else:
+                act = {"type": "subAgentActivity", "model": "mock-codex", "reasoningEffort": "low", "id": "call_" + sid, "kind": "started",
+                       "agentThreadId": sub, "agentPath": "/root/check_plugins"}
+                item(MAIN, tid, act, False)
+                item(MAIN, tid, act, True)
+            subs.append((sub, what))
+        delta(MAIN, tid, m, "I split it ")
+        for n, (sub, what) in enumerate(subs):   # the sub-agents speak and work between the main agent's words
+            st = "t-" + sub
+            note("turn/started", {"threadId": sub, "turn": {"id": st}})
+            delta(sub, st, "m-" + sub, "I own " + what)
+            delta(MAIN, tid, m, ["into ", "two lines. "][n])
+            cmd = {"type": "commandExecution", "id": "c-" + sub, "command": "/bin/zsh -lc 'cat README.md'",
+                   "commandActions": [{"type": "read", "command": "cat README.md", "name": "README.md", "path": "README.md"}], "status": "inProgress"}
+            item(sub, st, cmd, False)
+            item(sub, st, dict(cmd, status="completed", aggregatedOutput="# demo\n"), True)
+            note("thread/tokenUsage/updated", {"threadId": sub, "turnId": st, "tokenUsage": {
+                "last": {"totalTokens": 99999, "inputTokens": 99000, "cachedInputTokens": 0, "outputTokens": 999, "reasoningOutputTokens": 0},
+                "total": {"totalTokens": 99999, "inputTokens": 99000, "cachedInputTokens": 0, "outputTokens": 999, "reasoningOutputTokens": 0},
+                "modelContextWindow": 100000}})
+            item(sub, st, {"type": "agentMessage", "id": "m-" + sub, "text": "I own " + what + ": fine."}, True)
+            note("turn/completed", {"threadId": sub, "turn": {"id": st, "status": "completed"}})
+            if n == 1:   # the newer way also says it in the main thread
+                act = {"type": "subAgentActivity", "model": None, "reasoningEffort": None, "id": "subagent-completed-" + sub, "kind": "completed",
+                       "agentThreadId": sub, "agentPath": "/root/check_plugins"}
+                item(MAIN, tid, act, False)
+                item(MAIN, tid, act, True)
+        delta(MAIN, tid, m, "Done.")
+        item(MAIN, tid, {"type": "agentMessage", "id": m, "text": "I split it into two lines. Done."}, True)
+    elif text.startswith("skill:"):   # a skill sent as its own input: said back
+        _, name, rest = text.split(":", 2)
+        said = "Used the skill %s: %s" % (name, rest)
+        delta(MAIN, tid, m, said)
+        item(MAIN, tid, {"type": "agentMessage", "id": m, "text": said}, True)
+    else:
+        delta(MAIN, tid, m, "Done.")
+        item(MAIN, tid, {"type": "agentMessage", "id": m, "text": "Done."}, True)
+    note("thread/tokenUsage/updated", {"threadId": MAIN, "turnId": tid, "tokenUsage": {
+        "last": {"totalTokens": 2000, "inputTokens": 1800, "cachedInputTokens": 1500, "outputTokens": 200, "reasoningOutputTokens": 0},
+        "total": {"totalTokens": 2000, "inputTokens": 1800, "cachedInputTokens": 1500, "outputTokens": 200, "reasoningOutputTokens": 0},
+        "modelContextWindow": 100000}})
+    note("turn/completed", {"threadId": MAIN, "turn": {"id": tid, "status": "completed"}})
+    return tid
+
+for line in sys.stdin:
+    try:
+        msg = json.loads(line)
+    except ValueError:
+        continue
+    method, rid = msg.get("method"), msg.get("id")
+    if rid is None:   # a notification ("initialized")
+        continue
+    if method == "initialize":
+        send({"id": rid, "result": {"userAgent": "mock-codex"}})
+    elif method in ("thread/start", "thread/resume"):
+        send({"id": rid, "result": {"thread": {"id": MAIN}, "model": "mock-codex", "reasoningEffort": "low",
+                                    "approvalPolicy": "never", "sandbox": {"type": "workspaceWrite"}}})
+    elif method == "model/list":
+        send({"id": rid, "result": {"data": MODELS}})
+    elif method == "skills/list":
+        send({"id": rid, "result": {"data": [{"cwd": ".", "skills": [
+            {"name": "mock-skill", "description": "A skill for the tests", "path": "/tmp/mock-skill/SKILL.md", "scope": "user", "enabled": True, "pluginId": None},
+            {"name": "off-skill", "description": "Switched off", "path": "/tmp/off/SKILL.md", "scope": "user", "enabled": False}]}]}})
+    elif method == "thread/compact/start":   # its own turn: a contextCompaction item, the usage after it (captured 2026-11-27)
+        send({"id": rid, "result": {}})
+        ct = "turn-c-" + uuid.uuid4().hex[:6]
+        note("turn/started", {"threadId": MAIN, "turn": {"id": ct}})
+        cid = "cc-" + uuid.uuid4().hex[:6]
+        item(MAIN, ct, {"type": "contextCompaction", "id": cid}, False)
+        note("thread/tokenUsage/updated", {"threadId": MAIN, "turnId": ct, "tokenUsage": {
+            "last": {"totalTokens": 500, "inputTokens": 450, "cachedInputTokens": 0, "outputTokens": 50, "reasoningOutputTokens": 0},
+            "total": {"totalTokens": 2500, "inputTokens": 2250, "cachedInputTokens": 0, "outputTokens": 250, "reasoningOutputTokens": 0},
+            "modelContextWindow": 100000}})
+        item(MAIN, ct, {"type": "contextCompaction", "id": cid}, True)
+        note("turn/completed", {"threadId": MAIN, "turn": {"id": ct, "status": "completed"}})
+    elif method == "turn/start":
+        inp = msg.get("params", {}).get("input", [])
+        text = " ".join(x.get("text", "") for x in inp if isinstance(x, dict) and x.get("type") == "text")
+        skills = [x.get("name") for x in inp if isinstance(x, dict) and x.get("type") == "skill"]
+        if skills: text = "skill:%s:%s" % (skills[0], text)
+        send({"id": rid, "result": {"turn": {"id": "turn-ack", "status": "inProgress"}}})
+        turn(text)
+    else:
+        send({"id": rid, "result": {}})

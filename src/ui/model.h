@@ -38,6 +38,17 @@ typedef struct {
     int nchoices, selected;
 } ui_config;
 
+/* one of the agent's commands (EV_COMMANDS), "/name" in the composer */
+enum { UI_CMD_YCODE = 0, UI_CMD_BUILTIN, UI_CMD_PROJECT, UI_CMD_USER, UI_CMD_SKILL, UI_CMD_PLUGIN, UI_CMD_OTHER, UI_CMD_GROUPS };
+typedef struct { char *name, *description, *hint; int group; } ui_command;
+
+/* a sub-agent of the current turn, as EV_SUMMARY lists it (its row is the item seq) */
+typedef struct {
+    int seq, status, steps, tokens;   /* tokens 0: not known */
+    double started, ended;            /* on yc_now's clock (the core's, R7); ended 0 while it runs */
+    char *what, *step;                /* its row's title; the step it is on (or did last), "" none */
+} ui_subagent;
+
 typedef struct {
     int64_t id, project;
     int64_t root;                 /* its folder's root: the key of the folder's resources (shared by threads on it) */
@@ -58,9 +69,22 @@ typedef struct {
     yc_review review;             /* the last turn's changes not accepted yet (turn 0 none): "待验收" */
     bool want_focus;              /* its composer takes the keyboard next time it is built ("Continue") */
     bool is_draft;                /* a draft (model_draft): the UI's, id 0, a thread once its first message is sent */
-    char *opts_agent;             /* a draft: the agent whose options (RK_AGENTOPTS) its configs are, and their version */
+    char *opts_agent;             /* with no session's options: the agent whose options (RK_AGENTOPTS) its configs are, and their version */
+    bool configs_live;            /* its configs are its session's (EV_CONFIG), not its agent's last ones */
+    ui_command *cmds;             /* its agent's commands: its session's (EV_COMMANDS), else the agent's last ones (RK_AGENTOPTS "cmds:") */
+    int ncmds;
+    bool cmds_live;
+    char *cmds_agent;             /* whose the cached ones are, and their version */
+    uint64_t cmds_ver;
     char *bg;                     /* its agent's background tasks running (EV_SUMMARY's blob): "id \t kind \t what" lines; NULL none */
     int nbg;
+    ui_subagent agents[YC_SUBAGENTS];   /* this turn's sub-agents (EV_SUMMARY's blob, its "@" lines) */
+    int nagents, agents_running;
+    bool tray_open;               /* the list over the composer (sub-agents, background tasks) is open */
+    int64_t parent;               /* a sub-agent's conversation: its parent thread and the row there (parent_seq), 0 none */
+    int parent_seq;
+    int64_t sub_view;             /* the sub-agent conversation shown beside this one, 0 none */
+    int reveal_seq, reveal_frames;   /* the conversation goes to this item (a sub-agent's card) for so many frames, 0 none */
     uint64_t opts_ver;
     bool draft_worktree;          /* a draft's: the thread it becomes gets a worktree */
     int held_lo, held_hi;         /* the items that may have their content here (model_items_window) */
@@ -202,6 +226,8 @@ typedef struct {
     int nprojects;
     ui_thread **threads;          /* newest first */
     int nthreads;
+    ui_thread **subs;             /* sub-agents' own conversations (EV_THREAD with a parent): not threads of the list */
+    int nsubs;
     ui_agent *agents;
     int nagents;
     int64_t selected;             /* thread id, 0 none */
@@ -272,6 +298,9 @@ void model_changes_use(int prio);
 void model_changes_point(void);   /* M.diff_* from the copy held, after diff_thread or diff_turn changed */
 const ui_diff_text *model_diff_text(const ui_diff_file *f, int prio);   /* NULL until it is in */
 ui_thread *model_thread(int64_t id);      /* below 0: the project's browsing thread (msg.h) */
+ui_thread *model_sub_thread(int64_t parent, int seq);
+void model_commands(ui_thread *t, const char *json);   /* EV_COMMANDS' list (or the agent's kept one) into t */
+const ui_command *model_command(const ui_thread *t, const char *name, size_t n);   /* the one of that name, NULL none */   /* the sub-agent conversation under that row, NULL none */
 ui_project *model_current_project(void);
 ui_project *model_project(int64_t id);
 int64_t model_current_root(void);              /* the folder the window is on: the selected thread's, else the current project's */

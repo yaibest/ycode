@@ -13,7 +13,7 @@ fresh() {   # a git repository and a data dir that knows the mock agent
     (cd "$WORK/proj" && printf '# demo\n' > README.md && printf 'int main(void) { return 0; }\n' > src/main.c &&
         git init -q && git add . && git -c user.email=t@t -c user.name=t commit -qm init)
     git -C "$WORK/proj" config user.email t@t && git -C "$WORK/proj" config user.name t
-    printf '[{"id":"mock","name":"Mock agent","command":"python3","args":["-I","%s/tests/mock_acp.py"]},{"id":"mock-claude","name":"Mock Claude","command":"python3","args":["-I","%s/tests/mock_claude.py"],"driver":"claude"}]' "$ROOT" "$ROOT" > "$WORK/data/agents.json"
+    printf '[{"id":"mock","name":"Mock agent","command":"python3","args":["-I","%s/tests/mock_acp.py"]},{"id":"mock-claude","name":"Mock Claude","command":"python3","args":["-I","%s/tests/mock_claude.py"],"driver":"claude"},{"id":"mock-codex","name":"Mock Codex","command":"python3","args":["-I","%s/tests/mock_codex.py"],"driver":"codex"}]' "$ROOT" "$ROOT" "$ROOT" > "$WORK/data/agents.json"
 }
 
 run() {     # run <name> [VAR=value ...]
@@ -706,11 +706,11 @@ if grep -q "selftest: askcard card=1 esc=1 rejected=1 enter=1 allowed=1 runs=2 o
 then echo "ok    request card in the composer's place; tool calls folded"
 else echo "FAIL  request card in the composer's place; tool calls folded"; grep "selftest: askcard\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
 # the agent's options (configOptions): the mock reports a thinking level and a speed beside its mode and model;
-# the model and the level are one button ("Mock Small · Low"), the speed a bolt; both changed, the agent says so.
+# the model and the level a joined pair of chips ("Mock Small | Low"), the speed a bolt; both changed, the agent says so.
 # Shots config-composer, config-set
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_CONFIG=1 "$BIN" 2>&1)
-if grep -q "selftest: config listed=1 label=1 level=1 fast=1 now=Mock Small · Medium" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+if grep -q "selftest: config listed=1 label=1 level=1 fast=1 now=Mock Small | Medium" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    the agent's options: model and thinking level, speed"
 else echo "FAIL  the agent's options: model and thinking level, speed"; grep "selftest: config\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -6; fail=1; fi
 # the agent's background tasks (tests/mock_claude.py: a shell run in the background): listed over the composer once the
@@ -727,6 +727,14 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: subagent one_row=1 steps=1 said=Delegated look around · 2 tools" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    a sub-agent: one row, its steps under it"
 else echo "FAIL  a sub-agent: one row, its steps under it"; grep "selftest: subagent\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; fail=1; fi
+# Codex's sub-agents (tests/mock_codex.py: two spawned, their text and tool calls interleaved with the main reply,
+# told apart by threadId): the reply one item, whole; a row each sub-agent with its step and report, done at its
+# turn's end; the context the main thread's; the turn's working time on its message. Shot codex-subagents
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_CODEXSUB=1 "$BIN" 2>&1)
+if grep -q "selftest: codexsub one_text=1 rows=1 usage=1 worked=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    Codex's sub-agents: on their rows, the reply whole"
+else echo "FAIL  Codex's sub-agents: on their rows, the reply whole"; grep "selftest: codexsub\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; fail=1; fi
 # a draft's options: its agent's last report (RK_AGENTOPTS) offers mode, model, level and speed before any session;
 # a level and a model chosen there are the new thread's from its first turn. Shot draft-options
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
@@ -734,6 +742,29 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: draftopts offered=1 level=1 model=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    a draft's options: chosen before the session, in effect from the first turn"
 else echo "FAIL  a draft's options: chosen before the session, in effect from the first turn"; grep "selftest: draftopts\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; fail=1; fi
+# a thread with no session (an old one after a restart): its agent's last options offered, a choice made there
+# kept by the core for the session's start; the context an earlier run reported back from the database. Shots
+# old-options, old-options-set (the header's state and context)
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_OLDOPTS=1 "$BIN" 2>&1)
+if grep -q "selftest: oldopts usage=1 offered=1 mode=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    an old thread's options: offered before its session, a choice in effect at its start"
+else echo "FAIL  an old thread's options: offered before its session, a choice in effect at its start"; grep "selftest: oldopts\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; fail=1; fi
+# "/" commands: the agent's list (mock_acp's available_commands_update) and ycode's own over the composer, "/rev"
+# down to one, Return filling it in, "/rename" done by ycode, a draft of the agent with the list kept. Shot slash-menu
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_SLASH=1 "$BIN" 2>&1)
+if grep -q "selftest: slash listed=1 all=8 rev=1 filled=1 renamed=1 cached=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    / commands: listed, filtered, filled in, ycode's own"
+else echo "FAIL  / commands: listed, filtered, filled in, ycode's own"; grep "selftest: slash\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; fail=1; fi
+# compaction (mock_claude: status compacting, compact_boundary; mock_codex: thread/compact/start, a contextCompaction
+# item): a line with how and the tokens before and after; a local command's answer that came whole (/context); a
+# Codex skill sent as its own input. Shots compact-claude, compact-codex
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_COMPACT=1 "$BIN" 2>&1)
+if grep -q "selftest: compact local=1 claude=1 codex=1 skill=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    compaction lines, a local command's answer, a Codex skill"
+else echo "FAIL  compaction lines, a local command's answer, a Codex skill"; grep "selftest: compact\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; fail=1; fi
 # a picture pasted into the composer: its bytes to the core (the UI writes no file), kept in the data folder,
 # its path attached to the composer, sent with the message. Shot paste-attached
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \

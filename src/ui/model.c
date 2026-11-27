@@ -49,6 +49,12 @@ bool model_draft_written(int64_t project) {
 
 ui_thread *model_thread(int64_t id) {
     for (int i = 0; i < M.nthreads && id > 0; i++) if (M.threads[i]->id == id) return M.threads[i];
+    for (int i = 0; i < M.nsubs && id > 0; i++) if (M.subs[i]->id == id) return M.subs[i];
+    return NULL;
+}
+
+ui_thread *model_sub_thread(int64_t parent, int seq) {
+    for (int i = 0; i < M.nsubs; i++) if (M.subs[i]->parent == parent && M.subs[i]->parent_seq == seq) return M.subs[i];
     return NULL;
 }
 
@@ -105,6 +111,42 @@ static void free_configs(ui_thread *t) {
     t->nconfigs = 0;
 }
 
+static void free_commands(ui_thread *t) {
+    for (int i = 0; i < t->ncmds; i++) { free(t->cmds[i].name); free(t->cmds[i].description); free(t->cmds[i].hint); }
+    free(t->cmds);
+    t->cmds = NULL;
+    t->ncmds = 0;
+}
+
+void model_commands(ui_thread *t, const char *json) {
+    static const char *const groups[] = { "ycode", "builtin", "project", "user", "skill", "plugin", "other" };
+    free_commands(t);
+    yyjson_doc *d = json ? yyjson_read(json, strlen(json), 0) : NULL;
+    yyjson_val *arr = yyjson_doc_get_root(d);
+    if (yyjson_is_arr(arr) && yyjson_arr_size(arr)) {
+        t->cmds = calloc(yyjson_arr_size(arr), sizeof *t->cmds);
+        if (!t->cmds) abort();
+        size_t i, n;
+        yyjson_val *c;
+        yyjson_arr_foreach(arr, i, n, c) {
+            const char *name = yyjson_get_str(yyjson_obj_get(c, "name")), *group = yyjson_get_str(yyjson_obj_get(c, "group"));
+            if (!name || !*name) continue;
+            ui_command *k = &t->cmds[t->ncmds++];
+            k->name = yc_strdup(name);
+            k->description = yc_strdup(yyjson_get_str(yyjson_obj_get(c, "description")));
+            k->hint = yc_strdup(yyjson_get_str(yyjson_obj_get(c, "hint")));
+            k->group = UI_CMD_OTHER;
+            for (int g = 0; group && g < UI_CMD_GROUPS; g++) if (!strcmp(group, groups[g])) k->group = g;
+        }
+    }
+    yyjson_doc_free(d);
+}
+
+const ui_command *model_command(const ui_thread *t, const char *name, size_t n) {
+    for (int i = 0; i < t->ncmds; i++) if (strlen(t->cmds[i].name) == n && !strncmp(t->cmds[i].name, name, n)) return &t->cmds[i];
+    return NULL;
+}
+
 static const char *js(yyjson_val *o, const char *k) {
     yyjson_val *v = yyjson_obj_get(o, k);
     return yyjson_is_str(v) ? yyjson_get_str(v) : NULL;
@@ -141,6 +183,43 @@ char *model_draft_choices(const ui_thread *d) {
     char *json = yyjson_mut_write(doc, 0, NULL);
     yyjson_mut_doc_free(doc);
     return json;
+}
+
+static void free_agents(ui_thread *t) {
+    for (int k = 0; k < t->nagents; k++) { free(t->agents[k].what); free(t->agents[k].step); }
+    t->nagents = t->agents_running = 0;
+}
+
+/* EV_SUMMARY's blob (msg.h): the background tasks' lines into bg, the sub-agents' ("@...") into agents */
+static void summary_tasks(ui_thread *t, const char *blob, size_t n) {
+    free_agents(t);
+    yc_buf bg = { 0 };
+    t->nbg = 0;
+    for (size_t at = 0; blob && at < n;) {
+        const char *line = blob + at, *end = memchr(line, '\n', n - at);
+        size_t len = end ? (size_t)(end - line) : n - at;
+        at += len + 1;
+        if (!len) continue;
+        if (line[0] != '@') { yc_buf_append(&bg, line, len); yc_buf_puts(&bg, "\n"); t->nbg++; continue; }
+        if (t->nagents == YC_SUBAGENTS) continue;
+        char *copy = yc_strndup(line + 1, len - 1), *f[8] = { 0 }, *c = copy;
+        for (int k = 0; k < 8 && c; k++) { f[k] = c; c = strchr(c, '\t'); if (c) *c++ = 0; }
+        if (f[7]) {
+            ui_subagent *a = &t->agents[t->nagents++];
+            a->seq = atoi(f[0]);
+            a->status = atoi(f[1]);
+            a->started = (double)strtoll(f[2], NULL, 10) / 1000.0;
+            a->ended = (double)strtoll(f[3], NULL, 10) / 1000.0;
+            a->steps = atoi(f[4]);
+            a->tokens = atoi(f[5]);
+            a->what = yc_strdup(f[6]);
+            a->step = yc_strdup(f[7]);
+            t->agents_running += a->ended <= 0;
+        }
+        free(copy);
+    }
+    free(t->bg);
+    t->bg = bg.len ? yc_buf_take(&bg) : (yc_buf_free(&bg), NULL);
 }
 
 static void parse_configs(ui_thread *t, const char *json) {
@@ -251,7 +330,7 @@ static void free_thread(ui_thread *t) {
     for (int i = 0; i < t->nattach; i++) free(t->attach[i]);
     free(t->attach);
     free(t->title); free(t->agent); free(t->branch); free(t->worktree); free(t->cost);
-    free(t->ask_title); free(t->ask_options); free(t->ask_detail); free(t->opts_agent); free(t->bg);
+    free(t->ask_title); free(t->ask_options); free(t->ask_detail); free(t->opts_agent); free(t->bg); free_agents(t); free_commands(t); free(t->cmds_agent);
     free(t);
 }
 
@@ -1060,6 +1139,17 @@ void model_apply(yc_msg *m) {
         break;
     case EV_THREAD: {
         ui_thread *t = model_thread(m->thread);
+        if (!t && m->ver > 0) {   /* a sub-agent's conversation: in a list of its own */
+            t = calloc(1, sizeof *t);
+            if (!t) abort();
+            t->id = m->thread;
+            t->at_bottom = true;
+            t->parent = (int64_t)m->ver;
+            t->parent_seq = m->seq;
+            M.subs = realloc(M.subs, sizeof(ui_thread *) * (size_t)(M.nsubs + 1));
+            if (!M.subs) abort();
+            M.subs[M.nsubs++] = t;
+        }
         if (!t) {
             t = calloc(1, sizeof *t);
             t->id = m->thread;
@@ -1087,6 +1177,14 @@ void model_apply(yc_msg *m) {
         break;
     }
     case EV_THREAD_GONE:
+        for (int i = 0; i < M.nsubs; i++)
+            if (M.subs[i]->id == m->thread) {
+                for (int k = 0; k < M.nthreads; k++) if (M.threads[k]->sub_view == m->thread) M.threads[k]->sub_view = 0;
+                free_thread(M.subs[i]);
+                memmove(&M.subs[i], &M.subs[i + 1], sizeof(ui_thread *) * (size_t)(M.nsubs - i - 1));
+                M.nsubs--;
+                break;
+            }
         for (int i = 0; i < M.nthreads; i++)
             if (M.threads[i]->id == m->thread) {
                 free_thread(M.threads[i]);
@@ -1115,9 +1213,7 @@ void model_apply(yc_msg *m) {
         yc_replace(&t->ask_options, m->s2);
         yc_replace(&t->ask_detail, m->s3);
         yc_review_get(m->s4, &t->review);
-        yc_replace(&t->bg, m->nblob ? m->blob : NULL);   /* its background tasks */
-        t->nbg = 0;
-        for (const char *c = t->bg; c && *c; c++) t->nbg += *c == '\n';
+        summary_tasks(t, m->blob, m->nblob);
         break;
     }
     case EV_ITEM: {
@@ -1155,9 +1251,14 @@ void model_apply(yc_msg *m) {
         if (t) ui_res_note_ver(ui_rkey(RK_ITEMS, t->id), m->ver);
         break;
     }
+    case EV_COMMANDS: {
+        ui_thread *t = model_thread(m->thread);
+        if (t) { model_commands(t, m->s1); t->cmds_live = true; }
+        break;
+    }
     case EV_CONFIG: {
         ui_thread *t = model_thread(m->thread);
-        if (t) parse_configs(t, m->s1);
+        if (t) { parse_configs(t, m->s1); t->configs_live = true; }
         break;
     }
     case EV_USAGE: {

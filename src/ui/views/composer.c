@@ -5,6 +5,7 @@
 #include "ui/res.h"
 #include "ui/look/brandicons.h"
 #include <cui/cui_app.h>
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -159,22 +160,20 @@ static void mention_menu(cui_ctx *ui, ui_thread *t) {
     free(q);
 }
 
-/* ---- pickers: in the composer's bottom row, menus with the choice as their label (Winc's popup menus) ---- */
+/* ---- pickers: in the composer's bottom row, compact chips (kit_chip) opening their menus ---- */
 
-static void paint_agent_mark(cui_ctx *ui, cui_rect r, void *user) {
-    ui_icon_brand(ui, (const char *)user, r.x, r.y + (r.h - 14) / 2, 14, ui_c(ui_pal()->text_muted));
+/* a chip and its menu above it; true while the menu is built (end it with kit_menu_end) */
+static bool chip_menu(cui_ctx *ui, const char *id, const kit_chip_opts *o, float width, bool *open) {
+    char menu[64];
+    snprintf(menu, sizeof menu, "%s-menu", id);
+    kit_chip_opts c = *o;
+    c.open = cui_popover_is_open(ui, menu);
+    if (kit_chip_ex(ui, id, &c)) cui_popover_toggle(ui, menu);
+    if (open) *open = c.open;
+    return kit_menu_begin_ex(ui, menu, &(kit_menu_opts){ .placement = CUI_PLACE_TOP_START, .width = width, .motion = true });
 }
 
-static void agent_picker(cui_ctx *ui, ui_thread *t);
-
-/* the agent's mark beside its picker, when it has one (look/brandicons.h) */
-static void agent_mark(cui_ctx *ui, const char *agent) {
-    char id[48];
-    snprintf(id, sizeof id, "%s", agent ? agent : "");
-    if (!id[0] || !yc_brand_for(id)) return;
-    ui_painted(ui, "agent-mark", CUI_PX(14), CUI_PX(22), paint_agent_mark, id, sizeof id);
-}
-
+/* the agent: its mark and name in one chip; a thread keeps its agent, so there it is only shown */
 static void agent_picker(cui_ctx *ui, ui_thread *t) {
     bool started = t->turn_count > 0;   /* the core's count: its items may not be here yet */
     for (int i = 0; i < t->nitems && !started; i++) started = t->items[i].kind == IT_USER;
@@ -187,11 +186,11 @@ static void agent_picker(cui_ctx *ui, ui_thread *t) {
         kit_skeleton_box(ui, "agent-wait", CUI_PX(84), CUI_PX(22), KIT_SKELETON_TEXT, 22, KIT_AT_ONCE(since));
         return;
     }
-    if (started) {   /* a thread keeps its agent */
-        kit_text(ui, label, .small = true, .tone = KIT_TONE_MUTED, .nowrap = true);
+    if (started) {
+        kit_chip(ui, "agent-shown", .label = label, .brand = t->agent, .inert = true);
         return;
     }
-    kit_dropdown(ui, "agent-picker", .label = label, .placement = CUI_PLACE_TOP_START, .width = 240) {
+    if (chip_menu(ui, "agent-picker", &(kit_chip_opts){ .label = label, .brand = t->agent, .chevron = true }, 240, NULL)) {
         kit_menu_label(ui, TR(common_agent));
         int shown = 0;
         for (int i = 0; i < M.nagents; i++) {
@@ -206,10 +205,11 @@ static void agent_picker(cui_ctx *ui, ui_thread *t) {
             cui_pop_id(ui);
         }
         if (!shown) kit_menu_item(ui, TR(composer_no_agent_found), .disabled = true);
+        kit_menu_end(ui);
     }
 }
 
-static char model_label[160];   /* self test: the model button's label as last built */
+static char model_label[160];   /* self test: the model and level chips' labels as last built */
 const char *ui_composer_test_model_label(void) { return model_label; }
 
 static ui_config *config_of(ui_thread *t, const char *category) {
@@ -222,22 +222,25 @@ static const char *choice_name(const ui_config *cf, int k) {   /* the drivers' n
     return yc_tr_core_rot(k >= 0 && k < cf->nchoices && cf->names[k] ? cf->names[k] : cf->name ? cf->name : "");
 }
 
-/* one choice picked: the read model at once (the driver's answer confirms it), the core told */
+/* one choice picked: the read model at once (the driver's answer confirms it), the core told; with no
+ * session (an old thread after a restart) the core keeps it for the session's start */
 static void pick(ui_thread *t, ui_config *cf, int k) {
     if (k == cf->selected || k < 0 || k >= cf->nchoices) return;
     cf->selected = k;
-    if (t->is_draft) { yc_replace(&cf->current, cf->choices[k].value); return; }   /* no session: it goes with the first message */
+    yc_replace(&cf->current, cf->choices[k].value);
+    if (t->is_draft) return;   /* no thread: it goes with the first message */
     ui_cmd(CMD_SET_CONFIG, 0, t->id, cf->id, cf->choices[k].value, 0, 0);
 }
 
-/* a draft's options: its agent's, as a session of it reported them last (RK_AGENTOPTS); none until one has */
-static void draft_options(ui_thread *d) {
-    if (!d->is_draft || !d->agent) return;
-    const ui_res *r = ui_res_use((yc_rkey){ RK_AGENTOPTS, 0, 0, d->agent }, YC_PRIO_VISIBLE);
-    bool other = !d->opts_agent || strcmp(d->opts_agent, d->agent);
-    if (other && d->nconfigs) model_draft_configs(d, "[]");   /* another agent: its own options, not the last one's */
-    if (other) { yc_replace(&d->opts_agent, d->agent); d->opts_ver = 0; }
-    if (r && r->state == RS_READY && r->blob && r->ver != d->opts_ver) { model_draft_configs(d, r->blob); d->opts_ver = r->ver; }
+/* With no session's options (a draft, or a thread whose agent has not run since the start): its agent's,
+ * as a session of it reported them last (RK_AGENTOPTS); none until one has. */
+static void cached_options(ui_thread *t) {
+    if (!t->agent || (!t->is_draft && t->configs_live)) return;
+    const ui_res *r = ui_res_use((yc_rkey){ RK_AGENTOPTS, 0, 0, t->agent }, YC_PRIO_VISIBLE);
+    bool other = !t->opts_agent || strcmp(t->opts_agent, t->agent);
+    if (other && t->nconfigs) model_draft_configs(t, "[]");   /* another agent: its own options, not the last one's */
+    if (other) { yc_replace(&t->opts_agent, t->agent); t->opts_ver = 0; }
+    if (r && r->state == RS_READY && r->blob && r->ver != t->opts_ver) { model_draft_configs(t, r->blob); t->opts_ver = r->ver; }
 }
 
 static void choices_menu(ui_thread *t, ui_config *cf, cui_ctx *ui) {
@@ -251,6 +254,62 @@ static void choices_menu(ui_thread *t, ui_config *cf, cui_ctx *ui) {
     cui_pop_id(ui);
 }
 
+/* case-insensitive: q in s */
+static bool contains(const char *s, const char *q) {
+    if (!q[0]) return true;
+    for (; s && *s; s++) {
+        size_t i = 0;
+        while (q[i] && s[i] && tolower((unsigned char)s[i]) == tolower((unsigned char)q[i])) i++;
+        if (!q[i]) return true;
+    }
+    return false;
+}
+
+#define MODEL_ROWS 10       /* the model list's height in rows; more scroll */
+#define MODEL_SEARCH_AT 7   /* models before the list has a search field */
+#define MENU_ROW 24.0f      /* the menu look's row (look.c) */
+
+/* the models: a search field when there are many, then the list, MODEL_ROWS high, scrolling */
+static char model_query[64];
+static struct { bool open, close; char query[64]; } test_models;   /* self test: the model menu opened with this typed, closed */
+static bool open_level;   /* /effort: the level's menu opens */
+
+void ui_composer_test_open_models(const char *query) {
+    if (!query) { test_models.close = true; return; }
+    test_models.open = true;
+    snprintf(test_models.query, sizeof test_models.query, "%s", query);
+    snprintf(model_query, sizeof model_query, "%s", query);   /* typed, when it is open already */
+}
+
+static void model_menu(cui_ctx *ui, ui_thread *t, ui_config *cf, bool opened) {
+    char *query = model_query;
+    if (opened) snprintf(model_query, sizeof model_query, "%s", test_models.query);
+    test_models.query[0] = 0;
+    bool search = cf->nchoices >= MODEL_SEARCH_AT;
+    kit_menu_label(ui, cf->name ? yc_tr_core_rot(cf->name) : "");
+    if (search) {
+        cui_box(ui, .width = CUI_FILL, .pad_left = 4, .pad_right = 4, .pad_bottom = 4) {
+            kit_search_field(ui, "model-search", model_query, sizeof model_query, TR(composer_search_models), true, NULL);
+        }
+    }
+    int n = 0, at = -1;
+    for (int k = 0; k < cf->nchoices; k++)
+        if (contains(choice_name(cf, k), query) || contains(cf->choices[k].value, query)) { if (k == cf->selected) at = n; n++; }
+    if (!n) { kit_menu_item(ui, TR(composer_no_models), .disabled = true); return; }
+    int rows = n < MODEL_ROWS ? n : MODEL_ROWS;
+    if (opened && at >= rows) cui_scroll_jump(ui, "model-list", (float)(at - rows / 2) * MENU_ROW);   /* the current one in view */
+    cui_push_id(ui, cf->id);
+    cui_scroll(ui, .id = "model-list", .width = CUI_FILL, .height = CUI_PX((float)rows * MENU_ROW)) {
+        for (int k = 0; k < cf->nchoices; k++) {
+            if (!contains(choice_name(cf, k), query) && !contains(cf->choices[k].value, query)) continue;
+            cui_push_id_int(ui, k);
+            if (kit_menu_item(ui, choice_name(cf, k), .checked = k == cf->selected)) pick(t, cf, k);
+            cui_pop_id(ui);
+        }
+    }
+    cui_pop_id(ui);
+}
+
 /* self test: a choice made as its menu item or the bolt would */
 void ui_composer_test_pick(ui_thread *t, const char *category, int k) {
     ui_config *cf = config_of(t, category);
@@ -258,29 +317,40 @@ void ui_composer_test_pick(ui_thread *t, const char *category, int k) {
 }
 
 /* The agent's options, as it reports them (configOptions, research/ycode-对话页优化设计.html 2): the
- * mode and any other its own picker; the model and its thinking level one button, "Opus · High",
- * opening the models and then the levels; the speed a bolt to switch on its faster tier (the
- * agent's words on what that costs in its tip). Only what this session reported is shown. */
+ * mode and any other its own chip; the model and its thinking level a joined pair, each its own menu
+ * ("GPT-6-Sol | 中"); the speed a bolt to switch on its faster tier (the agent's words on what that
+ * costs in its tip). Only what the session (or the agent's last one) reported is shown. */
 static void config_pickers(cui_ctx *ui, ui_thread *t) {
     ui_config *model = config_of(t, "model"), *level = config_of(t, "thought_level"), *speed = config_of(t, "_speed");
     for (int c = 0; c < t->nconfigs; c++) {
         ui_config *cf = &t->configs[c];
         if (!cf->nchoices || cf == model || cf == level || cf == speed) continue;
         cui_push_id(ui, cf->id);
-        const char *label = choice_name(cf, cf->selected < 0 ? 0 : cf->selected);
-        kit_dropdown(ui, "config-picker", .label = label, .placement = CUI_PLACE_TOP_START, .width = 260) { choices_menu(t, cf, ui); }
+        if (chip_menu(ui, "config-picker", &(kit_chip_opts){ .label = choice_name(cf, cf->selected < 0 ? 0 : cf->selected), .chevron = true }, 260, NULL)) {
+            choices_menu(t, cf, ui);
+            kit_menu_end(ui);
+        }
         cui_pop_id(ui);
     }
-    if (model || level) {
-        char label[160];
-        const char *mn = model ? choice_name(model, model->selected < 0 ? 0 : model->selected) : NULL;
-        const char *ln = level && level->selected >= 0 ? choice_name(level, level->selected) : NULL;
-        snprintf(label, sizeof label, "%s%s%s", mn ? mn : "", mn && ln ? " \xc2\xb7 " : "", ln ? ln : "");
-        snprintf(model_label, sizeof model_label, "%s", label);
-        kit_dropdown(ui, "model-picker", .label = label, .placement = CUI_PLACE_TOP_START, .width = 280) {
-            if (model) choices_menu(t, model, ui);
-            if (model && level) kit_menu_separator(ui);
-            if (level) choices_menu(t, level, ui);
+    const char *mn = model ? choice_name(model, model->selected < 0 ? 0 : model->selected) : NULL;
+    const char *ln = level && level->selected >= 0 ? choice_name(level, level->selected) : NULL;
+    snprintf(model_label, sizeof model_label, "%s%s%s", mn ? mn : "", mn && ln ? " | " : "", ln ? ln : "");
+    if (model || (level && ln)) cui_row(ui, .gap = 0, .align = CUI_ALIGN_CENTER) {   /* the pair flush: one shape */
+        if (model) {
+            static bool was_open;
+            bool open;
+            if (test_models.close) { cui_popover_close(ui, "model-picker-menu"); test_models.close = false; }
+            if (test_models.open) { cui_popover_open(ui, "model-picker-menu"); test_models.open = false; }
+            if (chip_menu(ui, "model-picker", &(kit_chip_opts){ .label = mn, .chevron = !ln, .join = ln ? KIT_CHIP_LEFT : KIT_CHIP_ALONE }, 280, &open)) {
+                model_menu(ui, t, model, !was_open);
+                kit_menu_end(ui);
+            }
+            was_open = open;
+        }
+        if (open_level) { cui_popover_open(ui, "level-picker-menu"); open_level = false; }
+    if (level && ln && chip_menu(ui, "level-picker", &(kit_chip_opts){ .label = ln, .chevron = true, .join = model ? KIT_CHIP_RIGHT : KIT_CHIP_ALONE }, 200, NULL)) {
+            choices_menu(t, level, ui);
+            kit_menu_end(ui);
         }
     }
     if (speed && speed->nchoices >= 2) {   /* standard first, the faster tier after it */
@@ -295,8 +365,7 @@ static void config_pickers(cui_ctx *ui, ui_thread *t) {
 
 static void composer_tools(cui_ctx *ui, void *user) {
     ui_thread *t = user;
-    draft_options(t);
-    agent_mark(ui, t->agent);
+    cached_options(t);
     agent_picker(ui, t);
     config_pickers(ui, t);
     if (t->worktree) kit_text(ui, "worktree", .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
@@ -304,9 +373,205 @@ static void composer_tools(cui_ctx *ui, void *user) {
         t->draft_worktree = !t->draft_worktree;   /* the thread it becomes gets a worktree of its own */
 }
 
+/* ---- "/" commands (research/ycode-对话页优化设计.html 12) ----
+ * Typed at the start of the draft: the agent's commands (EV_COMMANDS; with no session, its agent's last
+ * list, RK_AGENTOPTS "cmds:<agent>") and ycode's own, filtered as it types; ↑↓ pick, Return fills in
+ * "/name " (or sends it once it is whole), Esc closes. ycode's own are done here; the rest go to the agent
+ * as the message's text (Claude Code and ACP agents read "/name args" so; the Codex driver turns /compact
+ * and a skill's name into their requests). */
+
+/* with no session's list: its agent's last one */
+static void cached_commands(ui_thread *t) {
+    if (!t->agent || (!t->is_draft && t->cmds_live)) return;
+    char key[96];
+    snprintf(key, sizeof key, "cmds:%s", t->agent);
+    const ui_res *r = ui_res_use((yc_rkey){ RK_AGENTOPTS, 0, 0, key }, YC_PRIO_VISIBLE);
+    bool other = !t->cmds_agent || strcmp(t->cmds_agent, t->agent);
+    if (other) { model_commands(t, NULL); yc_replace(&t->cmds_agent, t->agent); t->cmds_ver = 0; }
+    if (r && r->state == RS_READY && r->blob && r->ver != t->cmds_ver) { model_commands(t, r->blob); t->cmds_ver = r->ver; }
+}
+
+/* ycode's own: what they need (a model to pick, a thread to rename) */
+enum { OWN_MODEL, OWN_EFFORT, OWN_FAST, OWN_RENAME, OWN_CLEAR, OWN_COUNT };
+static const char *const OWN_NAMES[OWN_COUNT] = { "model", "effort", "fast", "rename", "clear" };
+
+static bool own_offered(ui_thread *t, int k) {
+    switch (k) {
+    case OWN_MODEL: return config_of(t, "model") != NULL;
+    case OWN_EFFORT: return config_of(t, "thought_level") != NULL;
+    case OWN_FAST: return config_of(t, "_speed") != NULL;
+    case OWN_RENAME: return !t->is_draft;
+    default: return true;
+    }
+}
+
+static const char *own_description(int k) {
+    static const int ids[OWN_COUNT] = { TR_cmd_own_model, TR_cmd_own_effort, TR_cmd_own_fast, TR_cmd_own_rename, TR_cmd_own_clear };
+    return yc_tr(ids[k]);
+}
+
+#define SLASH_SHOWN 60   /* matches listed; the rest are found by typing more */
+#define SLASH_ROWS 8     /* rows the list is high; more scroll */
+#define SLASH_ROW 30.0f
+
+typedef struct { const char *name, *description, *hint; int group; } slash_entry;
+static struct { slash_entry e[SLASH_SHOWN]; int n, hl; char dismissed[64]; int64_t thread; bool moved; } SL;
+
+/* the "/query" being typed: the whole draft, one word; NULL none */
+static const char *slash_query(const ui_thread *t) {
+    if (t->draft[0] != '/' || strpbrk(t->draft, " \t\n")) return NULL;
+    if (SL.dismissed[0] && !strcmp(SL.dismissed, t->draft)) return NULL;   /* Esc'd: until it changes */
+    return t->draft + 1;
+}
+
+static bool icontains(const char *s, const char *q, size_t *at) {
+    size_t qn = strlen(q);
+    for (size_t i = 0; s && s[i]; i++) if (!strncasecmp(s + i, q, qn)) { if (at) *at = i; return true; }
+    return false;
+}
+
+/* the matches, best first: a name starting with it, then one holding it, then a description; by group, then name */
+static int slash_score(const char *name, const char *desc, const char *q) {
+    size_t at = 0;
+    if (!*q || !strncasecmp(name, q, strlen(q))) return (int)strlen(name);
+    if (icontains(name, q, &at)) return 1000 + (int)at;
+    if (icontains(desc, q, NULL)) return 2000;
+    return -1;
+}
+
+static void slash_collect(ui_thread *t, const char *q) {
+    int score[SLASH_SHOWN];
+    SL.n = 0;
+    int total = OWN_COUNT + t->ncmds;
+    for (int i = 0; i < total; i++) {
+        slash_entry e;
+        if (i < OWN_COUNT) {
+            if (!own_offered(t, i)) continue;
+            e = (slash_entry){ OWN_NAMES[i], own_description(i), i == OWN_RENAME ? "<name>" : "", UI_CMD_YCODE };
+        } else {
+            const ui_command *c = &t->cmds[i - OWN_COUNT];
+            bool own = false;   /* ycode does it: the agent's of that name not listed */
+            for (int k = 0; k < OWN_COUNT && !own; k++) own = own_offered(t, k) && !strcmp(c->name, OWN_NAMES[k]);
+            if (own) continue;
+            e = (slash_entry){ c->name, c->description ? yc_tr_core_rot(c->description) : "", c->hint ? c->hint : "", c->group };
+        }
+        int s = slash_score(e.name, e.description, q);
+        if (s < 0) continue;
+        s = s * UI_CMD_GROUPS + e.group;
+        int k;
+        if (SL.n < SLASH_SHOWN) k = SL.n++;
+        else if (s < score[SLASH_SHOWN - 1]) k = SLASH_SHOWN - 1;
+        else continue;
+        while (k > 0 && (score[k - 1] > s || (score[k - 1] == s && strcmp(SL.e[k - 1].name, e.name) > 0))) { SL.e[k] = SL.e[k - 1]; score[k] = score[k - 1]; k--; }
+        SL.e[k] = e;
+        score[k] = s;
+    }
+}
+
+typedef struct { char name[96], hint[96], desc[256], group[32]; bool hl, hovered; } slash_paint;
+
+static void paint_slash(cui_ctx *ui, cui_rect r, void *user) {
+    const slash_paint *w = user;
+    const yc_palette *p = ui_pal();
+    if (w->hl || w->hovered) cui_draw_rect(ui, r, CUI_CORNERS(UI_RADIUS_ROW), ui_c(w->hl ? p->selected_inactive : p->hover));
+    float ty = ui_text_top(ui, CUI_FONT_BODY, UI_FONT, r.y, r.h), x = r.x + 10, right = r.x + r.w - 10;
+    float gw = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, w->group, -1).width;
+    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ right - gw, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, r.y, r.h) }, ui_c(p->text_dim), w->group, -1);
+    right -= gw + 14;
+    cui_push_clip(ui, (cui_rect){ x, r.y, right - x, r.h });
+    cui_draw_text(ui, CUI_FONT_MEDIUM, UI_FONT, (cui_vec2){ x, ty }, ui_c(p->text), w->name, -1);
+    x += cui_measure_text(ui, CUI_FONT_MEDIUM, UI_FONT, w->name, -1).width + 8;
+    if (w->hint[0]) {
+        cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, (cui_vec2){ x, ty }, ui_c(p->text_dim), w->hint, -1);
+        x += cui_measure_text(ui, CUI_FONT_BODY, UI_FONT, w->hint, -1).width + 12;
+    }
+    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, (cui_vec2){ x, ty }, ui_c(p->text_muted), w->desc, -1);
+    cui_pop_clip(ui);
+}
+
+static int slash_built;   /* self test: rows in the list last frame */
+int ui_composer_test_slash(void) { return slash_built; }
+
+static void fill(ui_thread *t, const char *name) { snprintf(t->draft, sizeof t->draft, "/%s ", name); SL.dismissed[0] = 0; }
+
+static void slash_menu(cui_ctx *ui, ui_thread *t) {
+    slash_built = 0;
+    const char *q = slash_query(t);
+    if (!q) { SL.n = 0; return; }
+    if (SL.thread != t->id) { SL.thread = t->id; SL.hl = 0; }
+    static char last_q[64];
+    if (strcmp(last_q, q)) { snprintf(last_q, sizeof last_q, "%s", q); SL.hl = 0; }
+    slash_collect(t, q);
+    if (!SL.n) return;
+    if (cui_key_pressed(ui, CUI_KEY_DOWN)) { SL.hl = (SL.hl + 1) % SL.n; SL.moved = true; }
+    if (cui_key_pressed(ui, CUI_KEY_UP)) { SL.hl = (SL.hl + SL.n - 1) % SL.n; SL.moved = true; }
+    if (cui_key_pressed(ui, CUI_KEY_ESCAPE)) { snprintf(SL.dismissed, sizeof SL.dismissed, "%s", t->draft); SL.n = 0; return; }
+    if (SL.hl >= SL.n) SL.hl = SL.n - 1;
+    static const int group_ids[UI_CMD_GROUPS] = { TR_cmd_group_ycode, TR_cmd_group_builtin, TR_cmd_group_project, TR_cmd_group_user,
+                                                  TR_cmd_group_skill, TR_cmd_group_plugin, TR_cmd_group_other };
+    int rows = SL.n < SLASH_ROWS ? SL.n : SLASH_ROWS;
+    if (SL.moved) {   /* the picked one in view */
+        cui_scroll_info si = cui_scroll_get(ui, "slash-list");
+        float y = (float)SL.hl * SLASH_ROW;
+        if (y < si.y) cui_scroll_jump(ui, "slash-list", y);
+        else if (y + SLASH_ROW > si.y + (float)rows * SLASH_ROW) cui_scroll_jump(ui, "slash-list", y + SLASH_ROW - (float)rows * SLASH_ROW);
+        SL.moved = false;
+    }
+    kit_list_card(ui) {
+        cui_scroll(ui, .id = "slash-list", .width = CUI_FILL, .height = CUI_PX((float)rows * SLASH_ROW)) {
+            for (int k = 0; k < SL.n; k++) {
+                slash_paint w;
+                memset(&w, 0, sizeof w);
+                snprintf(w.name, sizeof w.name, "/%s", SL.e[k].name);
+                snprintf(w.hint, sizeof w.hint, "%s", SL.e[k].hint ? SL.e[k].hint : "");
+                snprintf(w.desc, sizeof w.desc, "%s", SL.e[k].description ? SL.e[k].description : "");
+                snprintf(w.group, sizeof w.group, "%s", yc_tr(group_ids[SL.e[k].group]));
+                w.hl = k == SL.hl;
+                cui_push_id_int(ui, k);
+                w.hovered = ui_hovering(ui, "slash");
+                if (ui_painted(ui, "slash", CUI_FILL, CUI_PX(SLASH_ROW), paint_slash, &w, sizeof w).clicked) fill(t, SL.e[k].name);
+                if (w.hovered) cui_set_cursor(ui, CUI_CURSOR_HAND);
+                cui_pop_id(ui);
+                slash_built++;
+            }
+        }
+    }
+}
+
+/* Return while the list is up: the picked one filled in, unless it is what is typed already (then it is sent) */
+static bool slash_accept(ui_thread *t) {
+    if (!slash_query(t) || !SL.n || SL.hl < 0 || SL.hl >= SL.n) return false;
+    if (!strcmp(t->draft + 1, SL.e[SL.hl].name)) return false;
+    fill(t, SL.e[SL.hl].name);
+    return true;
+}
+
+/* ycode's own commands, done here: true when the draft was one */
+static bool own_command(ui_thread *t) {
+    if (t->draft[0] != '/') return false;
+    size_t n = strcspn(t->draft + 1, " \t\n");
+    const char *args = t->draft + 1 + n;
+    while (*args == ' ' || *args == '\t') args++;
+    int k = 0;
+    while (k < OWN_COUNT && !(strlen(OWN_NAMES[k]) == n && !strncmp(t->draft + 1, OWN_NAMES[k], n))) k++;
+    if (k == OWN_COUNT || !own_offered(t, k)) return false;
+    if ((k == OWN_MODEL || k == OWN_EFFORT) && *args) return false;   /* "/model opus": the agent's own */
+    ui_config *speed = config_of(t, "_speed");
+    switch (k) {
+    case OWN_MODEL: test_models.open = true; test_models.query[0] = 0; break;
+    case OWN_EFFORT: open_level = true; break;
+    case OWN_FAST: if (speed && speed->nchoices >= 2) pick(t, speed, speed->selected > 0 ? 0 : 1); break;
+    case OWN_RENAME: if (!*args) return false; ui_cmd(CMD_RENAME_THREAD, 0, t->id, args, NULL, 0, 0); break;
+    case OWN_CLEAR: if (!t->is_draft) ui_new_thread(t->project, false); break;
+    }
+    t->draft[0] = 0;
+    return true;
+}
+
 /* ---- the composer ---- */
 
 static void send(ui_thread *t) {
+    if (slash_accept(t) || own_command(t)) return;
     char *files = attachments_json(t);
     if (t->is_draft) {   /* its first message: the thread is made with it, and the draft goes */
         ui_send_draft(t, files);
@@ -326,6 +591,8 @@ void ui_composer(cui_ctx *ui, ui_thread *t) {
     bool busy = ui_thread_busy(t);
     take_dropped_files(ui, t);
     mention_menu(ui, t);
+    cached_commands(t);
+    slash_menu(ui, t);
     const char *names[32];
     int nn = t->nattach < 32 ? t->nattach : 32, removed = -1;
     for (int i = 0; i < nn; i++) names[i] = yc_basename(t->attach[i]);
