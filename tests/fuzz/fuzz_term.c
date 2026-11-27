@@ -1,8 +1,8 @@
-/* Terminal output (libghostty-vt as ui/term/term.c sets it up, with ui/term/png.c
+/* Terminal output (libghostty-vt as ui/term/term.c sets it up, with media/image.c
  * decoding Kitty images): any bytes, in pieces, then everything the
  * panel reads back to draw a frame. Byte 0 sets the piece size and byte 1
  * the grid size, so resizes in the middle of a sequence are covered too. */
-#include "ui/term/png.h"
+#include "media/image.h"
 #include <ghostty/vt.h>
 #include <stdint.h>
 #include <string.h>

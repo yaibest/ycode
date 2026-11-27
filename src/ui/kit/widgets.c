@@ -233,6 +233,10 @@ bool kit_copy_action(cui_ctx *ui, const char *id, const char *text) {
     return (cui_response_actions(ui, id, .copy_text = text, .no_regenerate = true, .no_share = true) & CUI_RESPONSE_COPY) != 0;
 }
 
+void kit_picture(cui_ctx *ui, cui_texture tex, float w, float h, float radius) {
+    cui_image_ex(ui, tex, &(cui_image_opts){ .width = CUI_PX(w), .height = CUI_PX(h), .radius = radius });
+}
+
 void kit_image_view(cui_ctx *ui, const char *id, cui_texture tex, int w, int h, cui_image_view *view) {
     cui_image_viewer_ex(ui, id, tex, w, h, view, &(cui_image_viewer_opts){ .height = CUI_FILL, .checkerboard = true });
 }

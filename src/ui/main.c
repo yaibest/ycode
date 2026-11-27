@@ -123,6 +123,7 @@ int main(void) {
         model_frame();
         ui_settings_frame(ui);
         ui_fonts_frame(ui);
+        ui_pictures_frame();   /* the pictures drawn this frame are counted from here */
         drain(ui);
         ui_res_frame_begin();
         ui_res_use(ui_rkey(RK_AGENTS, 0), YC_PRIO_BACKGROUND);   /* the catalog: the whole window uses it */

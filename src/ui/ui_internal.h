@@ -23,6 +23,7 @@
  *     textfit.c   fitting text into a width
  *     syncolor.c  syntax colors: the lexer's tokens as CUI spans
  *     thumbs.c    thumbnails of pasted pictures for the composer's chips (Wuffs, cropped and scaled small)
+ *     pictures.c  pictures of a folder (a Markdown file's) as textures, from RK_IMAGE's pixels, within a budget
  *   views/        the parts of the window
  *     chrome.c    the window's frame (Winc's): the cards, top bars, view switch, status bar
  *     sidebar.c   the sidebar: the project button, then the view (files, search, git), the threads panel at its foot
@@ -291,9 +292,19 @@ void ui_create_thread(int64_t project, bool worktree);     /* a thread at once, 
 void ui_tab_open_draft(int64_t root);
 int ui_tabs_pseudo(cui_ctx *ui, const char *id, const char *title, bool active);   /* a tab not of M.tabs: 1 clicked, 2 closed */                      /* A: the draft's tab of the project whose folder root is */
 float ui_tabs_pseudo_width(cui_ctx *ui, const char *title);   /* tabs.c: its width and the gap after it */
+/* look/pictures.c: a picture of a folder (RK_IMAGE, decoded by the core) as a texture, its longer side at
+ * most `side` pixels; w, h: its size in the file. Kept while drawn, within a budget */
+enum { UI_PIC_LOADING = 0, UI_PIC_READY, UI_PIC_ERROR };
+typedef struct { int state; cui_texture tex; int w, h; const char *error; double since; } ui_picture;
+ui_picture ui_picture_use(cui_ctx *ui, int64_t root, const char *path, int side, int prio);
+void ui_pictures_frame(void);                 /* each frame, before the views */
+size_t ui_pictures_bytes(int *count);         /* self test: the textures' pixels held, and how many */
+
 /* text: len bytes (no NUL needed), valid this frame; key: its version (the editor's ui_editor_live_text,
  * or the file's copy), 0 when none is known (it is hashed then) */
-void ui_markdown_preview(cui_ctx *ui, const char *text, size_t len, uint64_t key, bool follow);   /* follow: scrolled with the pane's editor (split view) */
+/* follow: scrolled with the pane's editor (split view); root and path: the file's, its pictures' folder */
+void ui_markdown_preview(cui_ctx *ui, const char *text, size_t len, uint64_t key, bool follow, int64_t root, const char *path);
+int ui_markdown_test_pictures(void);   /* self test: pictures held as textures */
 int ui_markdown_test_sync(double *editor_line, float *preview_y, double *line_there);   /* self test: times one side was set from the other */
 void ui_markdown_test_jump(float y);   /* self test: the preview moved to y, not by the sync */
 int ui_markdown_test_toc(bool *open, bool *pinned, int *headings);   /* self test */

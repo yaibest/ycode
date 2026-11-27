@@ -1177,6 +1177,24 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.6;
             break;
         }
+        if (getenv("YCODE_SELFTEST_MDIMAGE") && yc_now() - S.step_t > 1.5) {   /* pictures in the preview: decoded by the core, drawn as textures */
+            static int phase;
+            static double at;
+            ui_tab *tab = ui_tab_active();
+            if (!tab || tab->kind != TAB_FILE) break;
+            if (phase == 0) { tab->mode = FILE_MODE_PREVIEW; at = yc_now(); phase = 1; break; }
+            int n = ui_markdown_test_pictures();
+            if (n < 2 && yc_now() - at < 8) { cui_request_wakeup(ui, 0.1f); break; }
+            if (phase == 1) { phase = 2; S.step_t = yc_now() - 1.2; break; }   /* settled, then the shot */
+            if (phase == 2) { shot("md-pictures"); phase = 3; S.step_t = yc_now() - 1.0; break; }
+            int count = 0;
+            size_t bytes = ui_pictures_bytes(&count);
+            fprintf(stderr, "selftest: mdimage pictures=%d bytes=%zu\n", count, bytes);
+            tab->mode = FILE_MODE_SOURCE;
+            clear_env("YCODE_SELFTEST_MDIMAGE");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_MDSYNC") && yc_now() - S.step_t > 1.5) {   /* split view: the editor's scroll moves the preview, the preview's the editor */
             static int phase, editor_led = -1, preview_led = -1;
             static double line0, at;

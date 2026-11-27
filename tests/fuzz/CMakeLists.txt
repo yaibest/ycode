@@ -25,9 +25,9 @@ list(REMOVE_ITEM fuzz_core src/core/agent/acp.c)
 list(TRANSFORM fuzz_core PREPEND ${PROJECT_SOURCE_DIR}/)
 add_library(ycode_fuzz_core STATIC ${fuzz_core} fake_rpc.c)
 set_target_properties(ycode_fuzz_core PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
-target_include_directories(ycode_fuzz_core PUBLIC ${PROJECT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(ycode_fuzz_core PUBLIC ${PROJECT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/third_party/wuffs)
 target_compile_options(ycode_fuzz_core PRIVATE ${YCODE_FUZZ_COMPILE})
-target_link_libraries(ycode_fuzz_core PUBLIC uv_a yyjson ycode_sqlite)
+target_link_libraries(ycode_fuzz_core PUBLIC uv_a yyjson ycode_sqlite ghostty_vt)   # ghostty_vt: Wuffs (media/image.c)
 if(UNIX AND NOT APPLE)
     target_link_libraries(ycode_fuzz_core PUBLIC util)
 endif()
@@ -58,6 +58,7 @@ ycode_fuzz(fuzz_symbols fuzz_symbols.c ${PROJECT_SOURCE_DIR}/src/syntax/symbols.
            ${PROJECT_SOURCE_DIR}/src/syntax/lang_table.c ${PROJECT_SOURCE_DIR}/src/syntax/lang.c)
 ycode_fuzz(fuzz_driver fuzz_driver.c)
 ycode_fuzz(fuzz_import fuzz_import.c)
+ycode_fuzz(fuzz_image fuzz_image.c)
 
 ycode_fuzz(fuzz_syntax fuzz_syntax.c ${PROJECT_SOURCE_DIR}/src/syntax/lang_table.c ${PROJECT_SOURCE_DIR}/src/syntax/lang.c
            ${PROJECT_SOURCE_DIR}/src/syntax/lexer.c ${PROJECT_SOURCE_DIR}/src/syntax/highlighter.c)
@@ -70,6 +71,6 @@ target_link_libraries(fuzz_docsync PRIVATE cui::cui)
 
 ycode_fuzz(fuzz_fontface fuzz_fontface.c ${PROJECT_SOURCE_DIR}/src/ui/look/fontface.c)
 
-ycode_fuzz(fuzz_term fuzz_term.c ${PROJECT_SOURCE_DIR}/src/ui/term/png.c)
+ycode_fuzz(fuzz_term fuzz_term.c)
 target_include_directories(fuzz_term PRIVATE ${PROJECT_SOURCE_DIR}/third_party/wuffs)
 target_link_libraries(fuzz_term PRIVATE ghostty_vt)

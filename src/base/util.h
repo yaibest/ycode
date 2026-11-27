@@ -18,6 +18,10 @@ void yc_buf_free(yc_buf *b);
 char *yc_buf_take(yc_buf *b);                   /* NUL terminated, buffer emptied */
 
 const char *yc_basename(const char *path);
+/* A link's target in a file of `dir` (a folder's relative path, "" its top) as a path relative to the folder:
+ * %xx decoded, ?query and #fragment dropped, "." and ".." resolved, a leading / from the folder's top.
+ * false: a URL (a scheme, "//host"), empty, or out of the folder. src is n bytes, need not end in NUL */
+bool yc_path_resolve(const char *dir, const char *src, size_t n, char *out, size_t cap);
 bool yc_file_exists(const char *path);
 char *yc_read_file(const char *path, size_t max, size_t *len);   /* NULL on error or when larger than max */
 bool yc_mkdirs(const char *path);

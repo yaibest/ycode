@@ -42,6 +42,8 @@ set(YC_TEXT_CORE src/text/rx.c src/text/regex.c src/text/searchmatch.c src/text/
 set(YC_TEXT_UI src/text/text.c src/text/history.c src/text/indent.c src/text/bookmarks.c src/text/fuzzy.c)
 set(YC_SYNTAX_CORE src/syntax/lang_table.c src/syntax/lang.c src/syntax/lexer.c src/syntax/definition.c)
 set(YC_SYNTAX_UI src/syntax/highlighter.c src/syntax/symbols.c src/syntax/scopes.c)
+# media: decoding pictures (Wuffs, inside libghostty-vt.a), a pure library the core and the UI both use
+set(YC_MEDIA src/media/image.c)
 # os: all that differs per platform. The core's: commands, PTYs, the login shell's environment,
 # the trash. The UI's: waking its thread, the system's fonts, mapped files.
 set(YC_OS_CORE src/os/env.c src/os/proc.c)
@@ -76,16 +78,16 @@ set(YC_UI
     src/ui/kit/kit.c src/ui/kit/widgets.c src/ui/kit/controls.c
     src/ui/look/theme.c src/ui/look/look.c src/ui/look/motion.c src/ui/look/icons.c src/ui/look/stroke.c src/ui/look/brandfill.c src/ui/look/brandicons_table.c
     src/ui/look/fileicons.c src/ui/look/filekinds_table.c src/ui/look/fonts.c src/ui/look/fontface.c
-    src/ui/look/textfit.c src/ui/look/syncolor.c src/ui/look/thumbs.c
+    src/ui/look/textfit.c src/ui/look/syncolor.c src/ui/look/thumbs.c src/ui/look/pictures.c
     src/ui/views/chrome.c src/ui/views/sidebar.c src/ui/views/threadlist.c src/ui/views/threadpage.c src/ui/views/tabs.c src/ui/views/panes.c src/ui/views/chat.c
     src/ui/views/codeblock.c src/ui/views/composer.c src/ui/views/files.c src/ui/views/gitview.c src/ui/views/annotate.c src/ui/views/importview.c
     src/ui/views/branches.c src/ui/views/searchview.c src/ui/views/picker.c src/ui/views/settingsview.c
     src/ui/editor/editor.c src/ui/editor/docsync.c src/ui/editor/nav.c src/ui/editor/mdpreview.c
-    src/ui/term/term.c src/ui/term/png.c src/ui/term/termpanel.c
+    src/ui/term/term.c src/ui/term/termpanel.c
     src/ui/test/selftest.c src/ui/test/bench.c)
 
 # the core as built (tests/fuzz builds it again with the agent transport replaced), and the rest
-set(YCODE_CORE_SOURCES ${YC_BASE} ${YC_PROTO} ${YC_TEXT_CORE} ${YC_SYNTAX_CORE} ${YC_OS_CORE} ${YC_CORE})
+set(YCODE_CORE_SOURCES ${YC_BASE} ${YC_PROTO} ${YC_TEXT_CORE} ${YC_SYNTAX_CORE} ${YC_MEDIA} ${YC_OS_CORE} ${YC_CORE})
 set(YCODE_UI_SOURCES ${YC_TEXT_UI} ${YC_SYNTAX_UI} ${YC_UI})
 set(YCODE_PLATFORM_SOURCES ${YC_OS_UI})
 
@@ -153,16 +155,16 @@ else()
     set(YC_UNIT_OS src/os/env.c src/os/proc.c src/os/proc_posix.c src/core/sched.c)
 endif()
 add_executable(ycode_unit ${YCODE_UNIT_TESTS}
-               ${YC_BASE} ${YC_PROTO} ${YC_TEXT_CORE} ${YC_TEXT_UI} ${YC_SYNTAX_CORE} ${YC_SYNTAX_UI}
+               ${YC_BASE} ${YC_PROTO} ${YC_TEXT_CORE} ${YC_TEXT_UI} ${YC_SYNTAX_CORE} ${YC_SYNTAX_UI} ${YC_MEDIA}
                src/core/fs/formatters.c src/core/term/runconfig.c src/core/agent/import.c src/os/sysfont_lang.c src/ui/editor/docsync.c src/ui/res.c
                src/ui/lang/tr.c src/ui/lang/tr_table.c
                ${YC_UNIT_OS}
                src/ui/look/fontface.c src/ui/look/theme.c src/ui/look/stroke.c src/ui/look/icons.c src/ui/look/fileicons.c src/ui/look/brandfill.c src/ui/look/brandicons_table.c
                src/ui/look/filekinds_table.c src/ui/look/look.c src/ui/look/syncolor.c)
 set_target_properties(ycode_unit PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
-target_include_directories(ycode_unit PRIVATE src third_party/cui/third_party)
+target_include_directories(ycode_unit PRIVATE src third_party/cui/third_party third_party/wuffs)
 target_compile_definitions(ycode_unit PRIVATE YCODE_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
-target_link_libraries(ycode_unit PRIVATE cui::cui uv_a yyjson)
+target_link_libraries(ycode_unit PRIVATE cui::cui uv_a yyjson ghostty_vt)   # ghostty_vt: Wuffs (media/image.c)
 if(YCODE_ASAN)
     target_compile_options(ycode_unit PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
     target_link_options(ycode_unit PRIVATE -fsanitize=address,undefined)

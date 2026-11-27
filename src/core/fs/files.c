@@ -3,6 +3,7 @@
  * not leave it. Text files over FILE_PREVIEW_MAX come back as FILE_LARGE with
  * no content: the editor reads them itself, on a thread of its own. */
 #include "core/core_internal.h"
+#include "media/image.h"
 #include "core/fs/watch.h"
 #include "core/res.h"
 #include "text/linediff.h"
@@ -416,6 +417,50 @@ char *yc_res_dir(const char *root, yc_rkey key, const char *extra, size_t *n, ch
  return NULL; }
     *n = b.len;
     return b.len ? yc_buf_take(&b) : yc_strdup("");
+}
+
+/* RK_IMAGE: a picture (a Markdown file's), decoded here, on the pool, so the UI only makes a texture of
+ * it: "w \t h \t width \t height" and a newline, then RGBA8. Bounded: a file of IMAGE_FILE_MAX at most,
+ * decoded within media/image.c's limits, sent with its longer side at most key.n (64..4096) */
+#define IMAGE_FILE_MAX (20u << 20)
+static uint8_t *px_alloc(void *u, size_t n) { (void)u; return malloc(n); }
+static void px_release(void *u, uint8_t *p, size_t n) { (void)u; (void)n; free(p); }
+
+char *yc_res_image(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
+    (void)extra;
+    const char *rel = key.path ? key.path : "";
+    if (!*rel || !safe_rel(rel)) { *err = yc_strdup(YC_T("core-outside")); return NULL; }
+    char *path = yc_printf("%s/%s", root, rel);
+    FILE *f = fopen(path, "rb");
+    free(path);
+    if (!f) { *err = yc_strdup(YC_T("core-unreadable")); return NULL; }
+    uint8_t *bytes = malloc(IMAGE_FILE_MAX + 1);
+    if (!bytes) { fclose(f); *err = yc_strdup(YC_T("core-image-too-large")); return NULL; }
+    size_t got = fread(bytes, 1, IMAGE_FILE_MAX + 1, f);
+    fclose(f);
+    if (got > IMAGE_FILE_MAX) { free(bytes); *err = yc_strdup(YC_T("core-image-too-large")); return NULL; }
+    if (!yc_image_known(bytes, got)) { free(bytes); *err = yc_strdup(YC_T("core-image-unsupported")); return NULL; }
+    yc_png_alloc a = { px_alloc, px_release, NULL };
+    uint32_t w = 0, h = 0;
+    uint8_t *px = NULL;
+    size_t len = 0;
+    bool ok = yc_decode_image(bytes, got, &a, &w, &h, &px, &len);
+    free(bytes);
+    if (!ok) { *err = yc_strdup(YC_T("core-image-too-large")); return NULL; }   /* broken, or past the decoder's limits */
+    uint32_t side = key.n < 64 ? 64 : key.n > 4096 ? 4096 : (uint32_t)key.n, sw = w, sh = h;
+    uint8_t *small = yc_image_shrink(px, w, h, side, &sw, &sh);
+    if (small) { free(px); px = small; } else { sw = w; sh = h; }
+    char head[96];
+    int hn = snprintf(head, sizeof head, "%u\t%u\t%u\t%u\n", sw, sh, w, h);
+    size_t pn = (size_t)sw * sh * 4;
+    char *out = malloc((size_t)hn + pn + 1);
+    if (!out) abort();
+    memcpy(out, head, (size_t)hn);
+    memcpy(out + hn, px, pn);
+    out[hn + pn] = 0;
+    free(px);
+    *n = (size_t)hn + pn;
+    return out;
 }
 
 /* RK_FILE: the file on disk, "kind \t size \t mtime (ns) \t inode" and a newline, then for FILE_TEXT its

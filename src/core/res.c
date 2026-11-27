@@ -53,6 +53,7 @@ static const provider PROVIDERS[] = {
     { RK_SEARCH, YC_LANE_BULK, true, NULL, NULL, WATCH_NONE, ID_ROOT, 0, yc_res_search },
     { RK_AGENTOPTS, YC_LANE_IO, false, NULL, yc_res_agentopts_now, WATCH_NONE, ID_NONE, 0 },   /* in memory; invalidated as sessions report */
     { RK_IMPORTS, YC_LANE_BULK, false, yc_res_imports, NULL, WATCH_NONE, ID_NONE, 0 },   /* the home folder's session files, read */
+    { RK_IMAGE, YC_LANE_IO, false, yc_res_image, NULL, WATCH_PARENT, ID_ROOT, 0 },   /* a picture of a Markdown file, decoded */
 };
 
 /* how a key's id names its folder: ID_THREAD_FOLDER's (a thread's changes) with turn 0 are the working

@@ -216,6 +216,9 @@ enum {
                           shows its mode, model and level before any session (agents.c); not there until it has reported once */
     RK_IMPORTS,        /* the sessions Claude Code and Codex kept themselves (core/agent/import_scan.c), newest first, a line each:
                           agent \t session \t mtime (Unix s) \t folder \t title \t file \t thread (imported as, 0 not) */
+    RK_IMAGE,          /* id a root, n the longest side wanted (pixels), path a picture (PNG, JPEG): "w \t h \t width \t height" (as
+                          sent, scaled down to n; as in the file) and a newline, then RGBA8, w*h*4 bytes (core/fs/files.c, decoded with
+                          media/image.c). A new version is a change on disk. RES_ERROR: not there, not a picture shown, too large */
     RK_KINDS
 };
 enum { RES_SNAP = 1, RES_DELTA, RES_SAME, RES_ERROR, RES_GONE };

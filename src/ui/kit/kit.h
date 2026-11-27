@@ -245,6 +245,7 @@ bool kit_list_item(cui_ctx *ui, const char *label, const char *icon, const char 
 bool kit_copy_action(cui_ctx *ui, const char *id, const char *text);   /* a reply's copy button; true when it copied */
 /* a picture to zoom and pan on a checkerboard, filling its box; JSON as a tree that folds */
 void kit_image_view(cui_ctx *ui, const char *id, cui_texture tex, int w, int h, cui_image_view *view);
+void kit_picture(cui_ctx *ui, cui_texture tex, float w, float h, float radius);   /* a picture drawn at w x h points */
 void kit_json_view(cui_ctx *ui, const char *id, const char *text);
 
 /* ---- controls (controls.c) ---- */

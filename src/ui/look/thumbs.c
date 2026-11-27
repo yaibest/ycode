@@ -1,12 +1,12 @@
 /* Thumbnails of pictures attached to a message (research/ycode-竞品差距与借鉴.html 7): only pasted ones,
  * whose PNG bytes the UI holds when they are pasted (it opens no file, R1). Decoded with Wuffs
- * (ui/term/png.c, written for untrusted input), cropped to a square from the middle and box-filtered
+ * (media/image.c, written for untrusted input), cropped to a square from the middle and box-filtered
  * to THUMB_SIDE pixels, so the texture is small whatever the screenshot was. Kept by path once the core
  * says where the picture went; at most THUMBS, the least recently used destroyed past them.
  * Decoding is on the UI thread at the paste (a big screenshot takes tens of ms): the same exception
  * as reading the clipboard there (CLAUDE.md). */
 #include "ui/ui_internal.h"
-#include "ui/term/png.h"
+#include "media/image.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

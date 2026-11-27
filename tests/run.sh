@@ -445,6 +445,18 @@ rm -f "$WORK/proj/doc.md"
 if grep -q "selftest: mdsplit live=1 disk=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    markdown split view: live text, a change on disk"
 else echo "FAIL  markdown split view"; grep "selftest: mdsplit\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -5; fail=1; fi
+# pictures in the preview: a PNG and a JPEG beside the file decoded by the core and drawn; a missing one, a GIF
+# (not shown here) and a web picture keep their alt text
+mkdir -p "$WORK/proj/docs/img"
+cp "$ROOT/tests/unit/data/images/t.png" "$ROOT/tests/unit/data/images/r16.jpg" "$WORK/proj/docs/img/"
+printf 'GIF89a' > "$WORK/proj/docs/img/x.gif"
+printf '# Pictures\n\n![tiny](img/t.png)\n\n![red](./img/r16.jpg "Red")\n\n![missing](img/none.png)\n\n![gif](img/x.gif)\n\n![web](https://example.com/a.png)\n' > "$WORK/proj/docs/pics.md"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=docs/pics.md YCODE_SELFTEST_MDIMAGE=1 "$BIN" 2>&1)
+rm -rf "$WORK/proj/docs"
+if grep -q "selftest: mdimage pictures=2 " <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    markdown preview: pictures"
+else echo "FAIL  markdown preview: pictures"; grep "selftest: mdimage\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -5; fail=1; fi
 # split view: the editor scrolled moves the preview to the same line, the preview moved moves the editor
 for i in $(seq 1 60); do printf '## Section %d\n\nA paragraph of text\nthat goes on.\n\n```c\nint a = %d;\nint b;\n```\n\n' $i $i; done > "$WORK/proj/long.md"
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \

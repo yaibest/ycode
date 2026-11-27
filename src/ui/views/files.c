@@ -578,7 +578,7 @@ static void markdown_preview(cui_ctx *ui, int64_t root, const char *path, bool f
             key = fs.body == text && fs.ver ? (fs.ver ^ path_mix(path) ^ (uint64_t)root) & ~(1ull << 62) : 0;   /* (0: hashed) */
         }
     }
-    if (text) { since = 0; ui_markdown_preview(ui, text, n, key, follow); return; }
+    if (text) { since = 0; ui_markdown_preview(ui, text, n, key, follow, root, path); return; }
     if (!since) since = cui_time(ui);
     cui_box(ui, .width = CUI_FILL, .height = CUI_FILL, .pad = 32) { kit_skeleton_box(ui, "md-wait", CUI_FILL, CUI_FILL, KIT_SKELETON_TEXT, 24, KIT_AT_ONCE(since)); }
 }

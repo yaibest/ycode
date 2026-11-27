@@ -1,7 +1,7 @@
 #include "ui/term/term.h"
 #include "proto/link.h"
 #include "base/util.h"
-#include "ui/term/png.h"
+#include "media/image.h"
 #include "ui/ui_internal.h"
 #include <ghostty/vt.h>
 #include <math.h>
@@ -308,7 +308,7 @@ static bool input_hook(cui_ctx *ui, const cui_input_event *e, void *user) {
     return false;
 }
 
-/* Kitty images arrive as PNG in terminal output, which is untrusted (ui/term/png.c) */
+/* Kitty images arrive as PNG in terminal output, which is untrusted (media/image.c) */
 static uint8_t *ghostty_buf(void *u, size_t len) { return ghostty_alloc((const GhosttyAllocator *)u, len); }
 static void ghostty_buf_free(void *u, uint8_t *p, size_t len) { ghostty_free((const GhosttyAllocator *)u, p, len); }
 

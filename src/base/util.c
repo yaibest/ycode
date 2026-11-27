@@ -164,3 +164,54 @@ const char *yc_image_mime(const char *path) {
     }
     return NULL;
 }
+
+static int hexv(char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; }
+
+bool yc_path_resolve(const char *dir, const char *src, size_t n, char *out, size_t cap) {
+    if (!src || !out || cap < 2 || n == 0 || n > 4096) return false;
+    char s[4097];
+    size_t k = 0;
+    for (size_t i = 0; i < n; i++) {   /* decoded, up to a query or a fragment */
+        char c = src[i];
+        if (c == '?' || c == '#') break;
+        if (c == '%' && i + 2 < n && hexv(src[i + 1]) >= 0 && hexv(src[i + 2]) >= 0) { c = (char)(hexv(src[i + 1]) * 16 + hexv(src[i + 2])); i += 2; }
+        if (c == 0 || c == '\\') return false;   /* a NUL; backslashes are not paths here */
+        s[k++] = c;
+    }
+    s[k] = 0;
+    if (!k) return false;
+    for (size_t i = 0; i < k; i++) {   /* a scheme ("https:", "data:", "C:" too): not a file of the folder */
+        if (s[i] == ':') return false;
+        if (s[i] == '/') break;
+    }
+    if (s[0] == '/' && s[1] == '/') return false;
+    /* the parts: the folder's (unless from the top), then the link's */
+    size_t o = 0;
+    out[0] = 0;
+    const char *parts[2] = { s[0] == '/' ? "" : (dir ? dir : ""), s };
+    for (int pi = 0; pi < 2; pi++) {
+        const char *p = parts[pi];
+        while (*p) {
+            while (*p == '/') p++;
+            const char *e = p;
+            while (*e && *e != '/') e++;
+            size_t len = (size_t)(e - p);
+            if (len == 0) break;
+            if (len == 1 && p[0] == '.') {}
+            else if (len == 2 && p[0] == '.' && p[1] == '.') {   /* up one: out of the folder is refused */
+                if (!o) return false;
+                while (o > 0 && out[o - 1] != '/') o--;
+                if (o > 0) o--;
+                out[o] = 0;
+            } else {
+                if (o + (o ? 1 : 0) + len + 1 > cap) return false;
+                if (o) out[o++] = '/';
+                memcpy(out + o, p, len);
+                o += len;
+                out[o] = 0;
+            }
+            p = e;
+        }
+    }
+    return o > 0;
+}

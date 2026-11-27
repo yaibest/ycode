@@ -10,6 +10,7 @@
  * The text is drawn a section per heading (each its own cui_markdown in a box), so where each
  * heading is laid out is known from its box. */
 #include "ui/ui_internal.h"
+#include "ui/lang/tr.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -404,8 +405,51 @@ int ui_markdown_test_toc(bool *open, bool *pinned, int *headings) { *open = MD.o
 void ui_markdown_test_pin(bool on) { MD.pinned = on; }
 cui_rect ui_markdown_test_bars(void) { return last_bars; }
 
-void ui_markdown_preview(cui_ctx *ui, const char *text, size_t len, uint64_t key, bool follow) {
+/* ---- pictures ----
+ * A picture alone in its paragraph (cui_markdown_opts.image): its link resolved in the file's folder
+ * (yc_path_resolve; a URL, data: or a path out of the folder keep their alt text), decoded by the core
+ * (RK_IMAGE) at the size the width needs, drawn at its own size in points or narrower. Waiting:
+ * placeholders; it cannot be shown: its alt text and the reason, dimmed. */
+typedef struct { int64_t root; char dir[1024]; } pic_ctx;
+static pic_ctx PC;
+
+static int pic_side(cui_ctx *ui, float w) {   /* pixels wanted, in a few sizes so widths share a decode */
+    float px = w * cui_dpi_scale(ui);
+    return px <= 512 ? 512 : px <= 1024 ? 1024 : 2048;
+}
+
+static bool md_picture(cui_ctx *ui, void *user, const char *src, int slen, const char *alt, int alen, float max_w) {
+    const pic_ctx *c = user;
+    char rel[1024];
+    if (!c->root || !yc_path_resolve(c->dir, src, (size_t)slen, rel, sizeof rel)) return false;
+    ui_picture pic = ui_picture_use(ui, c->root, rel, pic_side(ui, max_w), YC_PRIO_VISIBLE);
+    cui_push_id(ui, rel);
+    if (pic.state == UI_PIC_READY) {
+        float w = pic.w > 0 ? (float)pic.w : max_w, h = pic.h > 0 ? (float)pic.h : w, dw = w < max_w ? w : max_w;
+        kit_picture(ui, pic.tex, roundf(dw), roundf(h * dw / w), 6);
+    } else if (pic.state == UI_PIC_LOADING) {
+        kit_skeleton_box(ui, "pic-wait", CUI_PX(max_w < 480 ? max_w : 480), CUI_PX(180), KIT_SKELETON_TEXT, 24,
+                         KIT_AT_ONCE(pic.since > 0 ? pic.since : cui_time(ui)));
+    } else {
+        char buf[256], line[700];
+        const char *why = yc_tr_core(pic.error ? pic.error : YC_T("core-unreadable"), buf, sizeof buf);
+        snprintf(line, sizeof line, "%.*s  (%s)", alen > 0 ? alen : (int)strlen(rel), alen > 0 ? alt : rel, why ? why : "");
+        kit_text(ui, line, .small = true, .tone = KIT_TONE_DIM, .fill = true);
+    }
+    cui_pop_id(ui);
+    return true;
+}
+
+int ui_markdown_test_pictures(void) { int n = 0; ui_pictures_bytes(&n); return n; }
+
+void ui_markdown_preview(cui_ctx *ui, const char *text, size_t len, uint64_t key, bool follow, int64_t root, const char *path) {
     if (!text) { text = ""; len = 0; key = 1; }
+    PC.root = root;   /* the pictures' folder: the file's */
+    PC.dir[0] = 0;
+    if (path) {
+        const char *slash = strrchr(path, '/');
+        if (slash && (size_t)(slash - path) < sizeof PC.dir) snprintf(PC.dir, sizeof PC.dir, "%.*s", (int)(slash - path), path);
+    }
     split(text, len, key);
     follow = follow && MD.nls > 0;
     const yc_palette *p = ui_pal();
@@ -444,7 +488,8 @@ void ui_markdown_preview(cui_ctx *ui, const char *text, size_t len, uint64_t key
                             snprintf(id, sizeof id, "md-sec-%d", i);
                             const md_section *s = &MD.sec[i];
                             cui_box(ui, .id = id, .width = CUI_FILL, .pad_bottom = i + 1 < MD.n ? 12 : 0) {
-                                if (s->to > s->from) cui_markdown(ui, id, text + s->from, .length = (int)(s->to - s->from));   /* (0 would mean "to the NUL") */
+                                if (s->to > s->from)   /* (0 would mean "to the NUL") */
+                                    cui_markdown(ui, id, text + s->from, .length = (int)(s->to - s->from), .image = md_picture, .image_user = &PC);
                                 if (follow) {   /* this section's blocks, as laid out last frame: anchors for next frame */
                                     int nb = s->to > s->from ? cui_markdown_blocks(ui, id, blk, 64) : 0;
                                     if (!nb) anchor(line_of_byte(s->from), MD.y[i]);

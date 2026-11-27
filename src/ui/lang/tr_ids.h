@@ -231,6 +231,8 @@ enum {
     TR_core_effort_ultra,
     TR_core_effort_xhigh,
     TR_core_format_write_failed,
+    TR_core_image_too_large,
+    TR_core_image_unsupported,
     TR_core_import_already,
     TR_core_import_dropped,
     TR_core_import_failed,
