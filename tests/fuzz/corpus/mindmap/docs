@@ -1,0 +1,13 @@
+mindmap
+  root((mindmap))
+    Origins
+      Long history
+      ::icon(fa fa-book)
+    Research
+      id1[On Automatic creation]
+        Uses
+    Tools
+      id2{{Mermaid}}
+      id3))Bang((
+      id4)Cloud(
+      id5("`**Rounded**`")

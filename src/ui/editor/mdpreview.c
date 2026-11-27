@@ -410,8 +410,17 @@ cui_rect ui_markdown_test_bars(void) { return last_bars; }
  * (yc_path_resolve; a URL, data: or a path out of the folder keep their alt text), decoded by the core
  * (RK_IMAGE) at the size the width needs, drawn at its own size in points or narrower. Waiting:
  * placeholders; it cannot be shown: its alt text and the reason, dimmed. */
-typedef struct { int64_t root; char dir[1024]; } pic_ctx;
+typedef struct { int64_t root; char dir[1024]; float body_w; } pic_ctx;
 static pic_ctx PC;
+
+/* a ```mermaid mind map drawn (views/diagram.c); any other block: CUI's own */
+static bool md_code(cui_ctx *ui, void *user, const char *lang, const char *code, int len, int index) {
+    const pic_ctx *c = user;
+    if (!lang || strcmp(lang, "mermaid")) return false;
+    char id[24];
+    snprintf(id, sizeof id, "diagram-%d", index);
+    return ui_mindmap_view(ui, id, code, len, c->body_w);
+}
 
 static int pic_side(cui_ctx *ui, float w) {   /* pixels wanted, in a few sizes so widths share a decode */
     float px = w * cui_dpi_scale(ui);
@@ -461,6 +470,7 @@ void ui_markdown_preview(cui_ctx *ui, const char *text, size_t len, uint64_t key
     float body_w = area.w > 0 ? area.w - 2 * pad - reserved : 600;
     if (body_w > MAX_WIDTH) body_w = MAX_WIDTH;
     if (body_w < 120) body_w = 120;
+    PC.body_w = body_w;
     float body_left = reserved + pad + floorf((area.w - reserved - 2 * pad - body_w) / 2);
     if (body_left < pad) body_left = pad;
     cui_scroll_info si = cui_scroll_get(ui, "md-preview");
@@ -489,7 +499,8 @@ void ui_markdown_preview(cui_ctx *ui, const char *text, size_t len, uint64_t key
                             const md_section *s = &MD.sec[i];
                             cui_box(ui, .id = id, .width = CUI_FILL, .pad_bottom = i + 1 < MD.n ? 12 : 0) {
                                 if (s->to > s->from)   /* (0 would mean "to the NUL") */
-                                    cui_markdown(ui, id, text + s->from, .length = (int)(s->to - s->from), .image = md_picture, .image_user = &PC);
+                                    cui_markdown(ui, id, text + s->from, .length = (int)(s->to - s->from), .image = md_picture, .image_user = &PC,
+                                                 .code_block = md_code, .code_block_user = &PC);
                                 if (follow) {   /* this section's blocks, as laid out last frame: anchors for next frame */
                                     int nb = s->to > s->from ? cui_markdown_blocks(ui, id, blk, 64) : 0;
                                     if (!nb) anchor(line_of_byte(s->from), MD.y[i]);

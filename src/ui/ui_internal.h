@@ -39,6 +39,7 @@
  *     panes.c     the main card's split tree of panes: dividers, drop to split, which tab each pane shows
  *     chat.c      the conversation: header, items (virtualized), turn controls
  *     codeblock.c the conversation's code blocks: the editor's colors on group_bg, copy on hover, long ones folded
+ *     diagram.c   ```mermaid mind maps drawn (diagram/mindmap.c lays them out), in the preview and the conversation
  *     composer.c  the message box and the agent / mode / model pickers
  *     picker.c    quick open (⌘P), the command palette and go to line (text/fuzzy.c ranks)
  *     settingsview.c  the settings window (⌘,): pages at the left, their groups of settings at the right (Winc's)
@@ -498,7 +499,11 @@ bool ui_bench_restore(cui_ctx *ui, double started);   /* YCODE_BENCH=restore, ea
 void ui_bench_file_opened(double at);
 /* codeblock.c: a code block in the conversation (fold: lines shown before "Show all", 0 all) */
 void ui_code_view(cui_ctx *ui, const char *id, const char *lang, const char *code, int len, int fold);
-void ui_markdown_code(cui_ctx *ui, void *user, const char *lang, const char *code, int len, int index);   /* cui_markdown's code_block */
+bool ui_markdown_code(cui_ctx *ui, void *user, const char *lang, const char *code, int len, int index);   /* cui_markdown's code_block */
+/* views/diagram.c: a ```mermaid mind map drawn (false: not one, the block stays code); max_w 0: the width there is */
+bool ui_mindmap_view(cui_ctx *ui, const char *id, const char *code, int len, float max_w);
+void ui_diagrams_frame(void);   /* each frame, before the views */
+int ui_diagrams_test(int *nodes);   /* self test: maps drawn last frame, the nodes of the largest */
 const cui_syntax_span *ui_code_spans(const char *lang, const char *code, int len, int *count);
 void ui_search_replace_all(int64_t root);                     /* searchview.c */
 void ui_search_replaced(const yc_msg *m);                     /* EV_REPLACED */

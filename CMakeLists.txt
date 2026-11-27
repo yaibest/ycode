@@ -42,6 +42,8 @@ set(YC_TEXT_CORE src/text/rx.c src/text/regex.c src/text/searchmatch.c src/text/
 set(YC_TEXT_UI src/text/text.c src/text/history.c src/text/indent.c src/text/bookmarks.c src/text/fuzzy.c)
 set(YC_SYNTAX_CORE src/syntax/lang_table.c src/syntax/lang.c src/syntax/lexer.c src/syntax/definition.c)
 set(YC_SYNTAX_UI src/syntax/highlighter.c src/syntax/symbols.c src/syntax/scopes.c)
+# diagram: Mermaid's mind maps parsed and laid out, a pure library the UI draws from
+set(YC_DIAGRAM src/diagram/mindmap.c)
 # media: decoding pictures (Wuffs, inside libghostty-vt.a), a pure library the core and the UI both use
 set(YC_MEDIA src/media/image.c)
 # os: all that differs per platform. The core's: commands, PTYs, the login shell's environment,
@@ -81,14 +83,14 @@ set(YC_UI
     src/ui/look/textfit.c src/ui/look/syncolor.c src/ui/look/thumbs.c src/ui/look/pictures.c
     src/ui/views/chrome.c src/ui/views/sidebar.c src/ui/views/threadlist.c src/ui/views/threadpage.c src/ui/views/tabs.c src/ui/views/panes.c src/ui/views/chat.c
     src/ui/views/codeblock.c src/ui/views/composer.c src/ui/views/files.c src/ui/views/gitview.c src/ui/views/annotate.c src/ui/views/importview.c
-    src/ui/views/branches.c src/ui/views/searchview.c src/ui/views/picker.c src/ui/views/settingsview.c
+    src/ui/views/branches.c src/ui/views/searchview.c src/ui/views/picker.c src/ui/views/settingsview.c src/ui/views/diagram.c
     src/ui/editor/editor.c src/ui/editor/docsync.c src/ui/editor/nav.c src/ui/editor/mdpreview.c
     src/ui/term/term.c src/ui/term/termpanel.c
     src/ui/test/selftest.c src/ui/test/bench.c)
 
 # the core as built (tests/fuzz builds it again with the agent transport replaced), and the rest
 set(YCODE_CORE_SOURCES ${YC_BASE} ${YC_PROTO} ${YC_TEXT_CORE} ${YC_SYNTAX_CORE} ${YC_MEDIA} ${YC_OS_CORE} ${YC_CORE})
-set(YCODE_UI_SOURCES ${YC_TEXT_UI} ${YC_SYNTAX_UI} ${YC_UI})
+set(YCODE_UI_SOURCES ${YC_TEXT_UI} ${YC_SYNTAX_UI} ${YC_DIAGRAM} ${YC_UI})
 set(YCODE_PLATFORM_SOURCES ${YC_OS_UI})
 
 # libghostty-vt: prebuilt static library, vendored by tools/build-libghostty-vt.sh
@@ -155,7 +157,7 @@ else()
     set(YC_UNIT_OS src/os/env.c src/os/proc.c src/os/proc_posix.c src/core/sched.c)
 endif()
 add_executable(ycode_unit ${YCODE_UNIT_TESTS}
-               ${YC_BASE} ${YC_PROTO} ${YC_TEXT_CORE} ${YC_TEXT_UI} ${YC_SYNTAX_CORE} ${YC_SYNTAX_UI} ${YC_MEDIA}
+               ${YC_BASE} ${YC_PROTO} ${YC_TEXT_CORE} ${YC_TEXT_UI} ${YC_SYNTAX_CORE} ${YC_SYNTAX_UI} ${YC_MEDIA} ${YC_DIAGRAM}
                src/core/fs/formatters.c src/core/term/runconfig.c src/core/agent/import.c src/os/sysfont_lang.c src/ui/editor/docsync.c src/ui/res.c
                src/ui/lang/tr.c src/ui/lang/tr_table.c
                ${YC_UNIT_OS}

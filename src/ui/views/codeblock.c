@@ -143,9 +143,11 @@ void ui_code_view(cui_ctx *ui, const char *id, const char *lang, const char *cod
 }
 
 /* cui_markdown's code_block: every fenced block of an answer drawn as above */
-void ui_markdown_code(cui_ctx *ui, void *user, const char *lang, const char *code, int len, int index) {
+bool ui_markdown_code(cui_ctx *ui, void *user, const char *lang, const char *code, int len, int index) {
     (void)user;
     char id[24];
     snprintf(id, sizeof id, "code-%d", index);
+    if (lang && !strcmp(lang, "mermaid") && ui_mindmap_view(ui, id, code, len, 0)) return true;   /* a mind map: drawn */
     ui_code_view(ui, id, lang, code, len, 0);
+    return true;
 }

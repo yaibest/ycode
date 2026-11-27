@@ -445,6 +445,14 @@ rm -f "$WORK/proj/doc.md"
 if grep -q "selftest: mdsplit live=1 disk=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    markdown split view: live text, a change on disk"
 else echo "FAIL  markdown split view"; grep "selftest: mdsplit\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -5; fail=1; fi
+# a ```mermaid mind map in the preview is drawn (a map of 17 nodes), not shown as code; shot md-mindmap
+printf '# Map\n\n```mermaid\nmindmap\n  root((mindmap))\n    Origins\n      Long history\n      ::icon(fa fa-book)\n      Popularisation\n        British popular psychology author Tony Buzan\n    Research\n      On effectiveness<br/>and features\n      On Automatic creation\n        Uses\n            Creative techniques\n            Strategic planning\n            Argument mapping\n    Tools\n      Pen and paper\n      Mermaid\n```\n' > "$WORK/proj/map.md"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=map.md YCODE_SELFTEST_MDMINDMAP=1 "$BIN" 2>&1)
+rm -f "$WORK/proj/map.md"
+if grep -q "selftest: mdmindmap maps=1 nodes=15" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    markdown preview: mind map"
+else echo "FAIL  markdown preview: mind map"; grep "selftest: mdmindmap\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -5; fail=1; fi
 # pictures in the preview: a PNG and a JPEG beside the file decoded by the core and drawn; a missing one, a GIF
 # (not shown here) and a web picture keep their alt text
 mkdir -p "$WORK/proj/docs/img"

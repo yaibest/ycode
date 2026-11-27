@@ -1,7 +1,7 @@
 #!/bin/bash
 # The layers of src/ include only what is below them (CLAUDE.md, 目录):
-#   base < text < syntax;  base < proto;  base < os;  base < media;
-#   core: base proto text syntax media os;   ui: base proto text syntax media os (and CUI).
+#   base < text < syntax;  base < proto;  base < os;  base < media;  base < diagram;
+#   core: base proto text syntax media os;   ui: base proto text syntax media diagram os (and CUI).
 # core and ui never include each other: they meet only in proto/ (messages, the link).
 # Also: CUI only in ui/; the UI does not open the project's files itself (CLAUDE.md R1), except the
 # files listed in R1_EXCEPTIONS, each with the reason it still does.
@@ -17,12 +17,13 @@ allowed() {   # allowed <layer>: the include prefixes it may use
     syntax) echo "base text syntax" ;;
     os)     echo "base os" ;;
     media)  echo "base media" ;;
+    diagram) echo "base diagram" ;;
     core)   echo "base proto text syntax media os core" ;;
-    ui)     echo "base proto text syntax media os ui" ;;
+    ui)     echo "base proto text syntax media diagram os ui" ;;
     esac
 }
 
-for layer in base proto text syntax media os core ui; do
+for layer in base proto text syntax media diagram os core ui; do
     ok=" $(allowed $layer) "
     while IFS= read -r hit; do
         file=${hit%%:*}

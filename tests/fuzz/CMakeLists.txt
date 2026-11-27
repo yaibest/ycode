@@ -59,6 +59,7 @@ ycode_fuzz(fuzz_symbols fuzz_symbols.c ${PROJECT_SOURCE_DIR}/src/syntax/symbols.
 ycode_fuzz(fuzz_driver fuzz_driver.c)
 ycode_fuzz(fuzz_import fuzz_import.c)
 ycode_fuzz(fuzz_image fuzz_image.c)
+ycode_fuzz(fuzz_mindmap fuzz_mindmap.c ${PROJECT_SOURCE_DIR}/src/diagram/mindmap.c)
 
 ycode_fuzz(fuzz_syntax fuzz_syntax.c ${PROJECT_SOURCE_DIR}/src/syntax/lang_table.c ${PROJECT_SOURCE_DIR}/src/syntax/lang.c
            ${PROJECT_SOURCE_DIR}/src/syntax/lexer.c ${PROJECT_SOURCE_DIR}/src/syntax/highlighter.c)

@@ -1177,6 +1177,18 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.6;
             break;
         }
+        if (getenv("YCODE_SELFTEST_MDMINDMAP") && yc_now() - S.step_t > 1.5) {   /* a ```mermaid mind map in the preview: drawn, not code */
+            static int phase, maps, nodes;
+            ui_tab *tab = ui_tab_active();
+            if (!tab || tab->kind != TAB_FILE) break;
+            if (phase == 0) { tab->mode = FILE_MODE_PREVIEW; phase = 1; S.step_t = yc_now() - 0.8; break; }
+            if (phase == 1) { maps = ui_diagrams_test(&nodes); shot("md-mindmap"); phase = 2; S.step_t = yc_now() - 1.0; break; }
+            fprintf(stderr, "selftest: mdmindmap maps=%d nodes=%d\n", maps, nodes);
+            tab->mode = FILE_MODE_SOURCE;
+            clear_env("YCODE_SELFTEST_MDMINDMAP");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_MDIMAGE") && yc_now() - S.step_t > 1.5) {   /* pictures in the preview: decoded by the core, drawn as textures */
             static int phase;
             static double at;
