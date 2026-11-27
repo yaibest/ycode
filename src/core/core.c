@@ -3,6 +3,7 @@
  * See core_internal.h for how the core's files divide the work. */
 #include "proto/link.h"
 #include "core/core_internal.h"
+#include "core/mcp/mcp.h"
 #include "os/env.h"
 #include "core/git/gitops.h"
 #include "core/res.h"
@@ -366,9 +367,9 @@ static void check_stops(void) {
 
 /* A thread, made when its first message is sent (a draft until then is the UI's): it is made, then the
  * message goes as a prompt would. With no message (the self tests), only made. */
-static void cmd_new_thread(int64_t project_id, const char *agent, bool worktree, const char *prompt, const char *files_json, const char *choices) {
+static yc_thread *cmd_new_thread(int64_t project_id, const char *agent, bool worktree, const char *prompt, const char *files_json, const char *choices) {
     yc_project *p = yc_project_get(project_id);
-    if (!p) return;
+    if (!p) return NULL;
     const char *aid = agent && yc_agent_find(agent) ? agent : default_agent();
     int64_t id = yc_store_add_thread(p->id, YC_T("core-new-thread"), aid);
     yc_thread *t = yc_thread_alloc(id, p->id);
@@ -400,12 +401,44 @@ static void cmd_new_thread(int64_t project_id, const char *agent, bool worktree,
     c->i2 = t->driver->can_rollback(t);
     yc_emit(c);
     if (prompt && *prompt) cmd_prompt(t, prompt, files_json);
+    return t;
+}
+
+/* a thread made by the core itself (an agent's start_thread, mcp.c) */
+yc_thread *yc_new_thread(int64_t project, const char *agent, bool worktree, const char *prompt) {
+    return cmd_new_thread(project, agent, worktree, prompt, NULL, NULL);
+}
+
+/* A thread that has talked to its agent switched to another (research/ycode-竞品差距与借鉴.html 8): the old
+ * agent ended, its session let go; the next message starts the new agent's own session and carries the
+ * conversation so far (handoff.c). The turns before cannot be rewound (no agent has them as a session). */
+static void switch_agent(yc_thread *t, const yc_agent *a) {
+    if (t->status == TH_RUNNING || t->status == TH_STARTING || t->parent) { yc_toast(YC_T("core-agent-busy"), 0); return; }
+    const yc_agent *was = yc_agent_find(t->agent);
+    if (t->drv) t->driver->shutdown(t);
+    free(t->session); t->session = NULL;
+    free(t->resume_at); t->resume_at = NULL;
+    free(t->want_config); t->want_config = NULL;
+    yc_replace(&t->agent, a->id);
+    t->driver = a->driver;
+    t->handoff_turn = t->turn > 0 ? t->turn : 1;
+    yc_store_set_handoff(t->id, t->handoff_turn);
+    char *note = yc_t("core-agent-switched", was ? was->name : "?", a->name);
+    yc_add_note(t, IT_INFO, note);
+    free(note);
+    yc_save_thread(t);
+    yc_emit_thread(t);
+    yc_msg *c = yc_msg_new(EV_CHECKPOINTS);
+    c->thread = t->id;
+    c->i1 = t->turn;
+    c->i2 = 0;   /* nothing before the switch can be rewound */
+    yc_emit(c);
 }
 
 static void cmd_set_agent(yc_thread *t, const char *agent) {
-    /* the agent stays fixed once its session started */
     const yc_agent *a = yc_agent_find(agent);
-    if (t->session || t->drv || !a) return;
+    if (!a || (t->agent && !strcmp(t->agent, agent))) return;
+    if (t->session || t->drv || t->turn) { switch_agent(t, a); return; }   /* it has talked: a switch, with the conversation handed over */
     yc_replace(&t->agent, agent);
     t->driver = a->driver;
     yc_save_thread(t);
@@ -435,7 +468,17 @@ static void cmd_prompt(yc_thread *t, const char *text, const char *files_json) {
     if (!text || !*text) return;
     if (t->status == TH_RUNNING || t->status == TH_STARTING) { yc_toast(YC_T("core-agent-busy"), 0); return; }
     pending_prompt *p = calloc(1, sizeof *p);
-    p->text = yc_strdup(text);
+    /* the first message since its agent was switched: the conversation so far goes with it (the item shows the message) */
+    if (t->handoff_turn && t->turn == t->handoff_turn && !t->session) {
+        char from[128] = "";   /* the agent it was: the switch's note names it ("\x01core-agent-switched\x1f<was>\x1f<now>") */
+        static const char tag[] = "\x01" "core-agent-switched\x1f";
+        for (int i = t->nitems - 1; i >= 0 && !from[0]; i--)
+            if (t->items[i].kind == IT_INFO && t->items[i].text.p && !strncmp(t->items[i].text.p, tag, sizeof tag - 1)) {
+                const char *s = t->items[i].text.p + sizeof tag - 1;
+                snprintf(from, sizeof from, "%.*s", (int)strcspn(s, "\x1f"), s);
+            }
+        p->text = yc_handoff_text(t->items, t->nitems, from[0] ? from : NULL, text);
+    } else p->text = yc_strdup(text);
     yyjson_doc *fd = files_json ? yyjson_read(files_json, strlen(files_json), 0) : NULL;
     yyjson_val *arr = yyjson_doc_get_root(fd);
     size_t i, n;
@@ -544,6 +587,7 @@ static void cmd_quit(void) {
         if (t->drv) t->driver->shutdown(t);
     }
     yc_term_close_all();
+    yc_mcp_stop();
     yc_files_shutdown();
     yc_sched_shutdown();   /* what waits goes (but saves, commits, checkpoints); running commands stop */
     if (ENV.apart && !ENV.up) {   /* quitting before the shell answered: wait for it, then let its handle go */
@@ -563,7 +607,7 @@ void yc_core_handle(yc_msg *m) {
      * terminals) name its root (msg.h), whose folder is yc_root_path's */
     yc_thread *t = m->thread > 0 ? yc_thread_get(m->thread) : NULL;
     const char *folder = m->thread > 0 ? yc_root_path(m->thread) : NULL;
-    if (t && !t->loaded && (m->kind == CMD_PROMPT || m->kind == CMD_REVERT)) { yc_thread_defer(t, m); return; }   /* they need its items */
+    if (t && !t->loaded && (m->kind == CMD_PROMPT || m->kind == CMD_REVERT || m->kind == CMD_SET_AGENT)) { yc_thread_defer(t, m); return; }   /* they need its items */
     switch (m->kind) {
     case CMD_ADD_PROJECT: cmd_add_project(m->s1); break;
     case CMD_REMOVE_PROJECT: cmd_remove_project(m->project); break;
@@ -722,6 +766,7 @@ static void load_thread(void *u, const yc_thread_row *r) {
     t->pinned = r->pinned;
     t->archived = r->archived;
     t->snooze_until = r->snooze_until;
+    t->handoff_turn = r->handoff;
     t->loaded = false;
     const yc_agent *a = yc_agent_find(t->agent);
     t->driver = a ? a->driver : &YC_DRIVER_ACP;
@@ -790,6 +835,7 @@ void yc_core_start(yc_wake_fn wake) {
     uv_timer_init(&CORE.loop, &queue_timer);
     uv_timer_init(&CORE.loop, &L.flush);
     uv_timer_start(&L.flush, on_flush, 1000, 1000);
+    yc_mcp_start();   /* the agents' tools (core/mcp/mcp.c): a port of this computer only */
     uv_thread_create(&L.thread, core_main, NULL);
 }
 

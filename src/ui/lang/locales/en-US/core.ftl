@@ -92,3 +92,4 @@ core-import-failed = The session could not be read.
 core-import-already = That session is imported already.
 core-import-no-project = The session's folder is not a project: add it first.
 core-import-dropped = The session's earlier messages were not imported (it is long); the agent still has them.
+core-agent-switched = Switched from { $a } to { $b }: your next message brings { $b } the conversation so far.

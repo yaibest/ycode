@@ -109,3 +109,5 @@ composer-stash-tip = 用 { $platform ->
 } 放在一边的草稿：选一条拿回来
 composer-stashed-toast = 草稿已暂存
 chat-idle-import = 导入 Claude Code 或 Codex 的已有会话
+composer-switch-to = 把这个会话换给
+composer-switch-tip = 可以换另一个 agent 接手这个会话：下一条消息会把之前的对话交给它

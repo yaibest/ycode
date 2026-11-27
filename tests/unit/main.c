@@ -29,6 +29,7 @@ int main(void) {
     test_wire();
     test_linediff();
     test_import();
+    test_handoff();
     test_brandfill();
     test_items();
     test_res();

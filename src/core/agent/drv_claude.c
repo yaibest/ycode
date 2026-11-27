@@ -18,6 +18,7 @@
 #include "core/agent/acp.h"
 #include "core/core_internal.h"
 #include "core/agent/import.h"
+#include "core/mcp/mcp.h"
 #include "os/env.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -702,8 +703,11 @@ static bool start(yc_thread *t, const char *resume_at, bool fork) {
     if (a_mode) argv[n++] = a_mode;
     if (a_model) argv[n++] = a_model;
     if (a_effort) argv[n++] = a_effort;
+    /* ycode's tools (core/mcp/mcp.c): a config file of its own token; the wait may be long (MCP_TOOL_TIMEOUT, ms) */
+    char *mcp = yc_setting_bool("agents.ycodeTools", true) ? yc_mcp_claude_config(t->id) : NULL;
+    if (mcp) { argv[n++] = "--mcp-config"; argv[n++] = mcp; }
     argv[n] = NULL;
-    char *extra[] = { "CLAUDE_CODE_ENTRYPOINT=ycode", "CLAUDE_CODE_SDK_READS_SESSION_STATE=1", NULL };
+    char *extra[] = { "CLAUDE_CODE_ENTRYPOINT=ycode", "CLAUDE_CODE_SDK_READS_SESSION_STATE=1", mcp ? "MCP_TOOL_TIMEOUT=3700000" : NULL, NULL };
     char **env = yc_env_with(extra);
     cl_sess *s = calloc(1, sizeof *s);
     t->drv = s;
@@ -713,6 +717,7 @@ static bool start(yc_thread *t, const char *resume_at, bool fork) {
     free(resume);
     free(at);
     free(a_mode); free(a_model); free(a_effort);
+    free(mcp);
     s->mode = want_mode;      /* shown as chosen until the session reports its own */
     s->model = want_model;
     s->effort = want_effort;
@@ -798,7 +803,7 @@ static void drv_shutdown(yc_thread *t) {
     free_sess(s);
 }
 
-static bool drv_can_rollback(yc_thread *t) { return true; }
+static bool drv_can_rollback(yc_thread *t) { return !t->handoff_turn; }   /* not past a switch of agent: no session has those turns */
 
 /* The conversation restarts from the end of turn `keep`: the next prompt
  * resumes the session at that turn's last message, in a fork, so the

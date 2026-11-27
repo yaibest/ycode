@@ -157,3 +157,5 @@ composer-stash-tip = Drafts put aside with { $platform ->
 }: pick one to bring it back
 composer-stashed-toast = Draft stashed
 chat-idle-import = Import sessions from Claude Code or Codex
+composer-switch-to = Switch this thread to
+composer-switch-tip = Another agent can take this thread over: your next message brings it the conversation so far

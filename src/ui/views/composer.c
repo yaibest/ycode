@@ -232,8 +232,22 @@ static void agent_picker(cui_ctx *ui, ui_thread *t) {
         kit_skeleton_box(ui, "agent-wait", CUI_PX(84), CUI_PX(22), KIT_SKELETON_TEXT, 22, KIT_AT_ONCE(since));
         return;
     }
-    if (started) {
-        kit_chip(ui, "agent-shown", .label = label, .brand = t->agent, .inert = true);
+    if (started) {   /* it has talked: another agent takes it over (the conversation handed to it, core/agent/handoff.c) */
+        bool busy = ui_thread_busy(t) || t->parent;
+        if (busy) { kit_chip(ui, "agent-shown", .label = label, .brand = t->agent, .inert = true); return; }
+        if (chip_menu(ui, "agent-switch", &(kit_chip_opts){ .label = label, .brand = t->agent, .chevron = true, .tip = TR(composer_switch_tip) }, 260, NULL)) {
+            kit_menu_label(ui, TR(composer_switch_to));
+            int shown = 0;
+            for (int i = 0; i < M.nagents; i++) {
+                if (!M.agents[i].available || cur == &M.agents[i]) continue;
+                shown++;
+                cui_push_id_int(ui, i);
+                if (kit_menu_item(ui, M.agents[i].name, .shortcut = M.agents[i].detail)) ui_cmd(CMD_SET_AGENT, 0, t->id, M.agents[i].id, NULL, 0, 0);
+                cui_pop_id(ui);
+            }
+            if (!shown) kit_menu_item(ui, TR(composer_no_agent_found), .disabled = true);
+            kit_menu_end(ui);
+        }
         return;
     }
     if (chip_menu(ui, "agent-picker", &(kit_chip_opts){ .label = label, .brand = t->agent, .chevron = true }, 240, NULL)) {

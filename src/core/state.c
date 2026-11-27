@@ -2,6 +2,7 @@
  * SQLite and mirrored to the UI as EV_* messages. Drivers report what the
  * agent does through the yc_ev_* functions; they never touch items directly. */
 #include "core/core_internal.h"
+#include "core/mcp/mcp.h"
 #include "core/res.h"
 #include "proto/items.h"
 #include "core/sched.h"
@@ -839,6 +840,7 @@ void yc_ev_turn_ended(yc_thread *t, const char *stop, const char *error) {
     t->unresponsive = false;
     yc_set_status(t, error ? TH_ERROR : TH_IDLE);
     yc_queue_turn_ended(t, !error && (!stop || strcmp(stop, "cancelled")));   /* the next message waiting, or held */
+    yc_mcp_turn_ended(t);   /* an agent waiting for this thread (wait_thread) answered */
 }
 
 void yc_ev_ready(yc_thread *t) {
