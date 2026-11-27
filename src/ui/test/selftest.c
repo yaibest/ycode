@@ -551,7 +551,12 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 0) { view = M.sidebar_view; ui_palette_open(ui); ui_picker_test_query(getenv("YCODE_SELFTEST_PALETTE")); phase = 1; break; }
             if (phase == 1) { shot("palette"); phase = 2; break; }
             if (phase == 2) { ui_picker_test_enter(); phase = 3; break; }
-            fprintf(stderr, "selftest: palette search=%d closed=%d\n", M.sidebar_view == VIEW_SEARCH, !ui_picker_shown());
+            static int search, closed;   /* then quick open again, closed by a press outside its card */
+            if (phase == 3) { search = M.sidebar_view == VIEW_SEARCH; closed = !ui_picker_shown(); ui_picker_open(ui); phase = 4; S.step_t = yc_now() - 1.0; break; }
+            cui_vec2 vs = cui_viewport_size(ui);
+            if (phase == 4) { cui_input_mouse_move(ui, vs.x * 0.6f, vs.y - 120); cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); phase = 5; break; }
+            if (phase == 5) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false); phase = 6; break; }
+            fprintf(stderr, "selftest: palette search=%d closed=%d away=%d\n", search, closed, !ui_picker_shown());
             M.sidebar_view = view;
             clear_env("YCODE_SELFTEST_PALETTE");
             S.step_t = yc_now() - 1.6;
@@ -3727,7 +3732,14 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (since < 0.4) break;
             if (paints0 < 0) { paints0 = ui_editor_caret_paints(); break; }
             if (since < 1.6) break;   /* over a whole blink: the caret was painted in some of these frames */
-            fprintf(stderr, "selftest: slide between=%d rests=%d painted=%d\n", mid > 0, fabsf(drawn - target) < 0.01f && target > 0, ui_editor_caret_paints() > paints0);
+            static int rests = -1, typed = -1;
+            if (rests < 0) { rests = fabsf(drawn - target) < 0.01f && target > 0; cui_input_text(ui, "x"); break; }   /* an edit moves it a letter on */
+            if (typed < 0) {   /* there in the frame of the edit: no slide after typing; then the edit undone */
+                typed = fabsf(drawn - target) < 0.01f && target > 0;
+                cui_input_key(ui, CUI_KEY_Z, true, CUI_MOD_PRIMARY); cui_input_key(ui, CUI_KEY_Z, false, CUI_MOD_PRIMARY);
+                break;
+            }
+            fprintf(stderr, "selftest: slide between=%d rests=%d painted=%d typed=%d\n", mid > 0, rests, ui_editor_caret_paints() > paints0, typed);
             ui_smooth_caret = 0;
             clear_env("YCODE_SELFTEST_SLIDE");
             S.step_t = yc_now() - 1.6;

@@ -421,6 +421,20 @@ static void paint_nav_row(cui_ctx *ui, cui_rect r, void *user) {
 }
 
 /* go to definition and usages: the card listing their results (nav.c) */
+/* A press outside the card (its rectangle as laid out last frame), or the window losing the
+ * keyboard: the card goes, as a popover does. It is a card in the page, not a CUI popover, so
+ * nothing closed it before (a click in the editor took the keyboard and left it open). The press
+ * still reaches what it was on. */
+static bool pressed_away(cui_ctx *ui, const char *card, bool *was_focused) {
+    bool focused = cui_window_focused(ui), blurred = *was_focused && !focused;
+    *was_focused = focused;
+    if (blurred) return true;
+    if (!cui_mouse_clicked(ui, CUI_MOUSE_LEFT) && !cui_mouse_clicked(ui, CUI_MOUSE_RIGHT)) return false;
+    cui_rect r = cui_get_rect(ui, cui_make_id(ui, card));
+    cui_vec2 m = cui_mouse_pos(ui);
+    return r.w > 0 && !(m.x >= r.x && m.x < r.x + r.w && m.y >= r.y && m.y < r.y + r.h);
+}
+
 static void nav_card(cui_ctx *ui, float width) {
     static int sel;
     static bool was_open;
@@ -429,7 +443,8 @@ static void nav_card(cui_ctx *ui, float width) {
     ui_nav_frame();
     if (!ui_nav_shown()) { was_open = false; return; }
     int n = ui_nav_count();
-    if (cui_key_pressed(ui, CUI_KEY_ESCAPE)) { ui_nav_close(); was_open = false; return; }
+    static bool nav_focused;
+    if (cui_key_pressed(ui, CUI_KEY_ESCAPE) || pressed_away(ui, "nav-card", &nav_focused)) { ui_nav_close(); was_open = false; return; }
     if (cui_key_pressed(ui, CUI_KEY_DOWN) && n) sel = (sel + 1) % n;
     if (cui_key_pressed(ui, CUI_KEY_UP) && n) sel = (sel + n - 1) % n;
     if (cui_key_pressed(ui, CUI_KEY_ENTER) && n) { ui_nav_choose(sel < n ? sel : 0); was_open = false; return; }
@@ -437,7 +452,7 @@ static void nav_card(cui_ctx *ui, float width) {
     const yc_palette *p = ui_pal();
     float w = width - 48 < PICKER_W ? width - 48 : PICKER_W;
     cui_row(ui, .width = CUI_FILL, .justify = CUI_JUSTIFY_CENTER, .pad_top = 8) {
-        cui_column(ui, .width = CUI_PX(w), .bg = ui_c(p->popup_bg), .border = 1, .border_color = ui_over(p->popup_bg, p->popup_border),
+        cui_column(ui, .id = "nav-card", .width = CUI_PX(w), .bg = ui_c(p->popup_bg), .border = 1, .border_color = ui_over(p->popup_bg, p->popup_border),
                    .radius = UI_RADIUS_POPUP, .elevation = CUI_ELEVATION_FLOATING, .pad = PICKER_PAD) {
             char head[260];
             snprintf(head, sizeof head, "%s%s", ui_nav_title(), ui_nav_running() ? "  …" : "");
@@ -518,7 +533,8 @@ void ui_picker(cui_ctx *ui, float width) {
         else P.nhits = 0;
         /* Escape: it fades out from this frame on; returning here left one frame with no card at all
          * before the fade began, a blink */
-        if (cui_key_pressed(ui, CUI_KEY_ESCAPE)) { picker_close(ui); closing = true; }
+        static bool picker_focused;
+        if (cui_key_pressed(ui, CUI_KEY_ESCAPE) || pressed_away(ui, "picker-card", &picker_focused)) { picker_close(ui); closing = true; }
         if (cui_key_pressed(ui, CUI_KEY_DOWN) && P.nhits) P.sel = (P.sel + 1) % P.nhits;
         if (cui_key_pressed(ui, CUI_KEY_UP) && P.nhits) P.sel = (P.sel + P.nhits - 1) % P.nhits;
     }
@@ -545,7 +561,7 @@ void ui_picker(cui_ctx *ui, float width) {
     float count_w = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, bp.count, -1).width;
     int chosen = -1;   /* Enter or a click: acted on once the card is built (not while it fades out) */
     cui_row(ui, .width = CUI_FILL, .justify = CUI_JUSTIFY_CENTER, .pad_top = 8) {
-        cui_column(ui, .width = CUI_PX(w), .bg = ui_c(p->popup_bg), .border = 1, .border_color = ui_over(p->popup_bg, p->popup_border),
+        cui_column(ui, .id = "picker-card", .width = CUI_PX(w), .bg = ui_c(p->popup_bg), .border = 1, .border_color = ui_over(p->popup_bg, p->popup_border),
                    .radius = UI_RADIUS_BAR, .elevation = CUI_ELEVATION_FLOATING, .opacity = opacity < 0.02f ? 0.02f : opacity, .scale = scale, .clip = true) {
             int r = 0;
             cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_PX(UI_BAR_HEIGHT)) {

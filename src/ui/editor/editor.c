@@ -110,6 +110,7 @@ typedef struct ed_doc {
     int nchip_hit;
     struct caret_motion cm;
     double last_sy;                    /* the scroll last frame: a caret sliding follows a scroll */
+    unsigned long caret_hist;          /* the history version the caret was last placed at: an edit since, no slide */
     unsigned long backed;              /* the history version last backed up (backup.c), 0 none: its backup exists */
     yc_bookmarks *bm;                  /* its bookmarked lines (on the heap: the text's listener keeps the pointer) */
     int format_seq;                    /* a CMD_FORMAT waiting for its answer, 0 none */
@@ -428,13 +429,15 @@ static void caret_painted(double now, float *x, float *y) {
     *y = D.cm.fy + (D.cm.ty - D.cm.fy) * t;
 }
 
-/* where to draw the caret this frame, the target being (x, y); true while it slides */
-static bool caret_advance(double now, size_t pos, float x, float y, bool scrolled, float *ox, float *oy) {
+/* where to draw the caret this frame, the target being (x, y); true while it slides. edited: the
+ * text changed since the last frame, so the caret goes there at once (VS Code's "explicit" smooth
+ * caret: a slide for moves, none for typing) */
+static bool caret_advance(double now, size_t pos, float x, float y, bool scrolled, bool edited, float *ox, float *oy) {
     if (!ui_smooth_caret) { D.cm.have = false; *ox = x; *oy = y; return false; }
     if (D.cm.moving && now - D.cm.start >= D.cm.dur) { D.cm.moving = false; D.cm.fx = D.cm.tx; D.cm.fy = D.cm.ty; }   /* settled */
     bool same_spot = fabsf(D.cm.tx - x) <= 0.1f && fabsf(D.cm.ty - y) <= 0.1f;
-    if (!D.cm.have || D.cm.doc != (const void *)D.text || (D.cm.pos == pos && !same_spot && !(D.cm.moving && scrolled))) {
-        /* first, another document, or the same place drawn elsewhere (an edit above it): no slide */
+    if (!D.cm.have || D.cm.doc != (const void *)D.text || edited || (D.cm.pos == pos && !same_spot && !(D.cm.moving && scrolled))) {
+        /* first, another document, an edit, or the same place drawn elsewhere (an edit above it): no slide */
         D.cm.have = true;
         D.cm.doc = D.text;
         D.cm.pos = pos;
@@ -1801,9 +1804,9 @@ static void paint_editor(cui_ctx *ui, cui_rect r, void *user) {
             float bx = r.x + 6, by = y + 3, bh = e->lh - 6;
             cui_draw_rect(ui, (cui_rect){ bx, by, 7, bh }, CUI_CORNERS(1.5f), ui_c(p->accent));
         }
-        if (dl->mark) {
+        if (dl->mark) {   /* by the numbers, left of the fold arrows' column (it touched the arrows when it was by the text) */
             const yc_diff_shade *s = dl->mark == 1 ? &p->diff_modified : &p->diff_added;
-            cui_draw_rect(ui, (cui_rect){ r.x + e->gutter - 6, y, 3, e->lh }, CUI_CORNERS(1), ui_c(s->mark));
+            cui_draw_rect(ui, (cui_rect){ r.x + e->gutter - UI_GUTTER_PADDING + 1, y, 3, e->lh }, CUI_CORNERS(1), ui_c(s->mark));
         }
         float x = tx;
         for (int k = 0; k < dl->nruns; k++) {
@@ -1889,6 +1892,18 @@ static size_t at_point(cui_ctx *ui, cui_vec2 m) {
     if ((size_t)row >= rows_total()) return yc_text_len(D.text);
     (void)total;
     return at_x(ui, line_of_row(row), m.x - (D.area.x + D.gutter + UI_TEXT_PAD));
+}
+
+/* the pointer over a part that is clicked, not typed in: the gutter (numbers, fold arrows) and a
+ * folded block's chip take the arrow; the text takes the I-beam */
+static bool over_control(cui_ctx *ui, cui_rect area) {
+    cui_vec2 m = cui_mouse_pos(ui);
+    if (m.x < area.x + D.gutter) return true;
+    for (int i = 0; i < D.nchip_hit; i++) {
+        cui_rect c = D.chip_hit[i].r;
+        if (m.x >= c.x && m.x < c.x + c.w && m.y >= c.y && m.y < c.y + c.h) return true;
+    }
+    return false;
 }
 
 static void pointer(cui_ctx *ui, cui_canvas_result r, bool over_bar) {
@@ -2355,9 +2370,15 @@ static void editor_frame(cui_ctx *ui) {
     {
         bool scrolled = D.sy != D.last_sy;
         D.last_sy = D.sy;
+        /* the caret slides only where it is moved (keys, a click, a jump); moved by an edit (typing,
+         * deleting, paste, undo) it is where the text is at once: sliding after the text, it sat on the
+         * letter just typed or in the space just deleted, back and forth while typing */
+        unsigned long hv = D.hist ? yc_history_version(D.hist) : 0;
+        bool edited = hv != D.caret_hist;
+        D.caret_hist = hv;
         float tx = gutter + UI_TEXT_PAD + e.caret_x, ty = (float)((double)row_of(caret_line) * lh - D.sy);
         caret_target_y = ty;
-        bool sliding = caret_advance(now, D.caret, tx, ty, scrolled, &e.caret_px, &e.caret_py);
+        bool sliding = caret_advance(now, D.caret, tx, ty, scrolled, edited, &e.caret_px, &e.caret_py);
         caret_drawn_y = e.caret_py;
         if (sliding) {
             cui_request_wakeup(ui, 0);
@@ -2544,7 +2565,7 @@ static void editor_frame(cui_ctx *ui) {
     }
     if (!frame_idle && (r.pressed || want_focus)) { cui_request_component_focus(ui, id); want_focus = false; D.blink_t = cui_time(ui); }
     D.focused = cui_focused_id(ui) == id && (cui_window_focused(ui) || getenv("YCODE_SELFTEST_PIXEL") || getenv("YCODE_SELFTEST_FOCUS"));   /* hidden test windows have no focus */
-    if (r.hovered) cui_set_cursor(ui, over_bar ? CUI_CURSOR_ARROW : CUI_CURSOR_TEXT);
+    if (r.hovered) cui_set_cursor(ui, over_bar || over_control(ui, r.rect) ? CUI_CURSOR_ARROW : CUI_CURSOR_TEXT);
     D.area = r.rect;
     pointer(ui, r, over_bar);
 }

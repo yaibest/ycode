@@ -102,10 +102,10 @@ if grep -q "selftest: stage clicked=1" <<<"$out" && grep -q "selftest: stage rel
    && [ "$first" = "+line two" ] && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    git: stage one hunk"
 else echo "FAIL  git: stage one hunk (staged=$staged unstaged=$unstaged first=$first)"; grep "selftest: stage\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
-# the command palette: ">" and part of a command's name, Enter runs it
+# the command palette: ">" and part of a command's name, Enter runs it; quick open again, closed by a press outside it
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_PALETTE=">show search" "$BIN" 2>&1)
-if grep -q "selftest: palette search=1 closed=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+if grep -q "selftest: palette search=1 closed=1 away=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    command palette"
 else echo "FAIL  command palette"; grep "selftest: palette\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
 # the settings window: pages, a change kept across a restart (the core stores it), Chinese, search
@@ -215,7 +215,7 @@ printf 'a\nb\nc\nd\ne\nf\ng\nh\ni\nj\n' > "$WORK/proj/src/slide.txt"
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=src/slide.txt YCODE_SELFTEST_SLIDE=1 YCODE_SELFTEST_FOCUS=1 "$BIN" 2>&1)
 rm -f "$WORK/proj/src/slide.txt"
-if grep -q "selftest: slide between=1 rests=1 painted=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+if grep -q "selftest: slide between=1 rests=1 painted=1 typed=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    editor: caret slide"
 else echo "FAIL  editor: caret slide"; grep "selftest: slide\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
 # folding: the block around the caret folds, the down arrow steps over it, a caret moved inside opens it
