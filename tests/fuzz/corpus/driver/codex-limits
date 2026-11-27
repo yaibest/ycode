@@ -1,0 +1,12 @@
+{"id": 1, "result": {"userAgent": "codex"}}
+{"id": 2, "result": {"thread": {"id": "m1"}, "model": "gpt"}}
+{"id": 5, "result": {"turn": {"id": "t1", "status": "inProgress"}}}
+{"method": "turn/started", "params": {"threadId": "m1", "turn": {"id": "t1"}}}
+{"method": "account/rateLimits/updated", "params": {"rateLimits": {"primary": {"usedPercent": 100, "windowDurationMins": 300, "resetsAt": 4102444800}, "secondary": {"usedPercent": 99999999999, "windowDurationMins": 10080, "resetsAt": null}}}}
+{"method": "account/rateLimits/updated", "params": {"rateLimits": {"primary": null, "secondary": {"usedPercent": -1, "windowDurationMins": 2880}}}}
+{"method": "account/rateLimits/updated", "params": {"rateLimits": {"primary": {"usedPercent": 100, "windowDurationMins": 45, "resetsAt": 4102444800}}}}
+{"id": 6, "error": {"code": -32600, "message": "no active turn to steer"}}
+{"id": 7, "result": {"turnId": "t1"}}
+{"method": "turn/completed", "params": {"threadId": "m1", "turn": {"id": "t1", "status": "failed", "error": {"message": "limit", "codexErrorInfo": "usageLimitExceeded"}}}}
+--
+{"method": "turn/completed", "params": {"threadId": "m1", "turn": {"id": "t2", "status": "failed", "error": {"message": "x", "codexErrorInfo": {"httpConnectionFailed": {}}}}}}

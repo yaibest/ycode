@@ -3,6 +3,7 @@
  * changes panel on the right. See ui_internal.h for the parts. */
 #include "ui/view.h"
 #include "os/wake.h"
+#include "os/notify.h"
 #include "ui/ui_internal.h"
 #include <stdlib.h>
 #include <stdio.h>
@@ -53,6 +54,88 @@ static void attention(cui_ctx *ui) {
         yc_attention(pending, away && (pending > last_pending || busy < last_busy));
     last_pending = pending;
     last_busy = busy;
+}
+
+/* System notifications (os/notify.h; PREF_NOTIFY): a turn done, a turn failed, a request waiting, for a thread the
+ * person is not looking at (the window in the background, or another thread shown). A request alone in its
+ * thread, with an allow and a reject, gets those as the notification's buttons; answered there, it is answered
+ * here as the card would. Ids: "ask-<thread>-<seq>", "end-<thread>". */
+#define NOTE_THREADS 256   /* threads followed; past them, a new one is not notified about */
+static struct { int64_t id; int status, ask; } NT[NOTE_THREADS];
+static int nnt;
+static void (*notify_sink)(const char *id, const char *title, const char *body, bool ask);   /* self test: posts go here */
+static struct { char id[64]; int action; } test_answer;
+
+void ui_notify_test(void (*sink)(const char *id, const char *title, const char *body, bool ask)) { notify_sink = sink; }
+void ui_notify_test_answer(const char *id, int action) { snprintf(test_answer.id, sizeof test_answer.id, "%s", id); test_answer.action = action; }
+
+static void post(const char *id, const char *title, const char *body, bool ask) {
+    if (notify_sink) notify_sink(id, title, body, ask);
+    else yc_notify_post(id, title, body, ask);
+}
+
+static void notify_answer(const char *id, int action) {
+    long long th = 0;
+    int seq = 0;
+    if (sscanf(id, "ask-%lld-%d", &th, &seq) == 2) {
+        ui_thread *t = model_thread(th);
+        if (!t) return;
+        if (action == YC_NOTIFY_OPEN || t->ask_seq != seq) { ui_select_thread(t->id); return; }   /* opened, or answered meanwhile */
+        ui_ask_option o[UI_ASK_OPTIONS];
+        int n = ui_ask_options(t, o, UI_ASK_OPTIONS);
+        for (int k = 0; k < n; k++)
+            if (o[k].role == (action == YC_NOTIFY_ALLOW ? UI_ASK_ALLOW : UI_ASK_REJECT)) { ui_ask_answer(t, o[k].id); return; }
+    } else if (sscanf(id, "end-%lld", &th) == 1 && model_thread(th)) ui_select_thread(th);
+}
+
+static void notifications(cui_ctx *ui) {
+    static bool inited;
+    if (!inited) { inited = true; yc_notify_init(TR(notify_allow), TR(notify_reject)); }
+    char aid[128];
+    int action;
+    while (yc_notify_take(aid, sizeof aid, &action)) notify_answer(aid, action);
+    if (test_answer.id[0]) { notify_answer(test_answer.id, test_answer.action); test_answer.id[0] = 0; }
+    bool on = ui_pref(PREF_NOTIFY), away = !cui_window_focused(ui) || notify_sink;   /* self test: as if looking elsewhere */
+    ui_thread *shown = ui_shown_thread();
+    for (int i = 0; i < M.nthreads; i++) {
+        ui_thread *t = M.threads[i];
+        int k = 0;
+        while (k < nnt && NT[k].id != t->id) k++;
+        if (k == nnt) {   /* first seen: what it is doing now is not news */
+            if (nnt == NOTE_THREADS) continue;
+            NT[nnt].id = t->id;
+            NT[nnt].status = t->status;
+            NT[nnt++].ask = t->ask_seq;
+            continue;
+        }
+        bool looking = !away && t == shown;
+        char id[64], title[256];
+        const char *name = t->title ? t->title : TR(common_thread);
+        if (t->ask_seq && t->ask_seq != NT[k].ask && on && !looking) {   /* a request waiting */
+            ui_ask_option o[UI_ASK_OPTIONS];
+            int n = ui_ask_options(t, o, UI_ASK_OPTIONS), allow = 0, reject = 0;
+            for (int j = 0; j < n; j++) { allow += o[j].role == UI_ASK_ALLOW; reject += o[j].role == UI_ASK_REJECT; }
+            char body[512];
+            snprintf(body, sizeof body, "%s%s%s", t->ask_title ? yc_tr_core_rot(t->ask_title) : "", t->ask_detail ? "\n" : "", t->ask_detail ? t->ask_detail : "");
+            snprintf(id, sizeof id, "ask-%lld-%d", (long long)t->id, t->ask_seq);
+            TRF(title, sizeof title, notify_ask, TS("title", name));
+            post(id, title, body, t->pending == 1 && allow && reject);   /* the buttons only when it is the one request */
+        }
+        if (NT[k].ask && NT[k].ask != t->ask_seq && !notify_sink) {   /* answered (here or there): its notification goes */
+            snprintf(id, sizeof id, "ask-%lld-%d", (long long)t->id, NT[k].ask);
+            yc_notify_remove(id);
+        }
+        bool was = NT[k].status == TH_RUNNING || NT[k].status == TH_STARTING, now = t->status == TH_RUNNING || t->status == TH_STARTING;
+        if (was && !now && on && !looking && (t->status == TH_IDLE || t->status == TH_ERROR)) {   /* a turn's end */
+            const ui_project *p = model_project(t->project);
+            snprintf(id, sizeof id, "end-%lld", (long long)t->id);
+            if (t->status == TH_ERROR) TRF(title, sizeof title, notify_failed, TS("title", name));
+            else TRF(title, sizeof title, notify_done, TS("title", name));
+            post(id, title, p && p->name ? p->name : "", false);
+        }
+        NT[k].status = t->status;
+        NT[k].ask = t->ask_seq;
+    }
 }
 
 static void toasts(cui_ctx *ui) {
@@ -205,4 +288,5 @@ void view_frame(cui_ctx *ui) {
     ui_settings_window(ui);
     toasts(ui);
     attention(ui);
+    notifications(ui);
 }

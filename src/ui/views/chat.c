@@ -8,6 +8,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 #include <yyjson.h>
 
 #define ITEM_GAP 14.0f
@@ -947,6 +948,87 @@ static void user_message(cui_ctx *ui, const char *text) {
     }
 }
 
+/* a message steered into a running turn: the person's, smaller, "Steered in" over it (or queued, too late) */
+static void steer_item(cui_ctx *ui, const ui_item *it) {
+    const yc_palette *p = ui_pal();
+    cui_column(ui, .width = CUI_FILL, .align = CUI_ALIGN_END, .gap = 3) {
+        kit_text(ui, it->status == CUI_TASK_SKIPPED ? TR(chat_steer_queued) : TR(chat_steered), .small = true, .tone = KIT_TONE_DIM);
+        cui_box(ui, .bg = ui_c(p->group_bg), .radius = 8, .pad_x = 12, .pad_y = 8, .max_width = UI_CONTENT_WIDTH * 0.8f) {
+            kit_text(ui, it->text.p ? it->text.p : "", .tone = KIT_TONE_MUTED);
+        }
+    }
+}
+
+/* The messages waiting for the running turn to end (EV_QUEUE), after the conversation: each the person's,
+ * outlined, with edit (back into the composer), remove and send now (steered in when the agent can); held,
+ * a line saying why and "Go on". */
+static int queued_built;   /* self test */
+int ui_chat_test_queued(void) { return queued_built; }
+
+static void queued_messages(cui_ctx *ui, ui_thread *t) {
+    const yc_palette *p = ui_pal();
+    queued_built = 0;
+    if (!t->nqueue || t->id <= 0) return;
+    cui_column(ui, .width = CUI_FILL, .gap = 8, .pad_top = ITEM_GAP) {
+        if (t->queue_held)
+            cui_row(ui, .width = CUI_FILL, .gap = 10, .align = CUI_ALIGN_CENTER, .justify = CUI_JUSTIFY_END) {
+                kit_text(ui, TR(chat_queue_held), .small = true, .tone = KIT_TONE_WARNING);
+                if (kit_button(ui, "queue-resume", TR(chat_queue_resume), KIT_BUTTON_TINTED, true)) ui_cmd(CMD_QUEUE, 0, t->id, NULL, NULL, YC_QUEUE_RESUME, 0);
+            }
+        for (int i = 0; i < t->nqueue; i++) {
+            const struct ui_queued *q = &t->queue[i];
+            cui_push_id_int(ui, q->id);
+            cui_column(ui, .width = CUI_FILL, .align = CUI_ALIGN_END, .gap = 3) {
+                cui_row(ui, .gap = 10, .align = CUI_ALIGN_CENTER) {
+                    kit_text(ui, TR(chat_queued), .small = true, .tone = KIT_TONE_DIM);
+                    if (kit_link(ui, "q-edit", TR(chat_queue_edit))) {   /* back into the composer (when it is empty), out of the queue */
+                        if (!t->draft[0]) snprintf(t->draft, sizeof t->draft, "%s", q->text);
+                        t->want_focus = true;
+                        ui_cmd(CMD_QUEUE, 0, t->id, NULL, NULL, YC_QUEUE_REMOVE, q->id);
+                    }
+                    if (kit_link(ui, "q-remove", TR(chat_queue_remove))) ui_cmd(CMD_QUEUE, 0, t->id, NULL, NULL, YC_QUEUE_REMOVE, q->id);
+                    if (kit_link(ui, "q-now", TR(chat_queue_send_now))) ui_cmd(CMD_QUEUE, 0, t->id, NULL, NULL, YC_QUEUE_SEND_NOW, q->id);
+                }
+                cui_box(ui, .radius = 8, .pad_x = 12, .pad_y = 8, .border = 1, .border_color = ui_c(p->border), .max_width = UI_CONTENT_WIDTH * 0.8f) {
+                    kit_text(ui, q->text, .tone = KIT_TONE_MUTED);
+                }
+            }
+            cui_pop_id(ui);
+            queued_built++;
+        }
+    }
+}
+
+/* it did not stop when asked: say so, over the composer, with the force stop */
+static void unresponsive_bar(cui_ctx *ui, ui_thread *t) {
+    cui_row(ui, .width = CUI_FILL, .gap = 10, .align = CUI_ALIGN_CENTER, .pad_x = 12, .pad_y = 6, .radius = 8, .bg = ui_c(yc_alpha(ui_pal()->error, 0.10f))) {
+        kit_text(ui, TR(chat_unresponsive), .tone = KIT_TONE_ERROR, .fill = true);
+        if (kit_button(ui, "force-stop", TR(chat_force_stop), KIT_BUTTON_DANGER, true)) ui_cmd(CMD_FORCE_STOP, 0, t->id, NULL, NULL, 0, 0);
+    }
+}
+
+/* under an error that was a usage limit: when it goes on by itself (msg.h), and "Don't" */
+static void limit_line(cui_ctx *ui, ui_thread *t, const ui_item *it) {
+    const char *at = it->input ? strstr(it->input, "\"continue_at\":") : NULL;
+    long long when = at ? atoll(at + 14) : 0;
+    if (when <= 0) return;
+    time_t tt = (time_t)when;
+    struct tm lt;
+    char hm[16];
+#ifdef _WIN32
+    localtime_s(&lt, &tt);
+#else
+    localtime_r(&tt, &lt);
+#endif
+    strftime(hm, sizeof hm, "%H:%M", &lt);
+    char line[160];
+    TRF(line, sizeof line, chat_limit_continue, TS("time", hm));
+    cui_row(ui, .width = CUI_FILL, .gap = 10, .align = CUI_ALIGN_CENTER, .pad_left = 4) {
+        kit_text(ui, line, .small = true, .tone = KIT_TONE_MUTED);
+        if (kit_link(ui, "limit-cancel", TR(chat_limit_cancel))) ui_cmd(CMD_NO_AUTO_CONTINUE, 0, t->id, NULL, NULL, 0, 0);
+    }
+}
+
 /* "43k" */
 static void count_text(char *out, size_t cap, int n) {
     if (n < 1000) snprintf(out, cap, "%d", n);
@@ -1016,8 +1098,12 @@ static void render_item(cui_ctx *ui, ui_thread *t, ui_item *it, bool last, bool 
         break;
     case IT_PLAN: plan_item(ui, it); break;
     case IT_COMPACT: compact_item(ui, it); break;
+    case IT_STEER: steer_item(ui, it); break;
     case IT_PERMISSION: permission_item(ui, t, it); break;
-    case IT_ERROR: kit_alert(ui, TR(chat_error), yc_tr_core_rot(text), KIT_TONE_ERROR); break;   /* the core's notes come as ids */
+    case IT_ERROR:
+        kit_alert(ui, TR(chat_error), yc_tr_core_rot(text), KIT_TONE_ERROR);   /* the core's notes come as ids */
+        limit_line(ui, t, it);
+        break;
     case IT_INFO: kit_text(ui, yc_tr_core_rot(text), .small = true, .tone = KIT_TONE_DIM, .fill = true); break;
 
     }
@@ -1218,6 +1304,7 @@ static float est_height(const ui_item *it, float width) {
     case IT_TEXT: return lines * 21 + 32;
     case IT_THOUGHT: case IT_TOOL: return UI_TREE_ROW;
     case IT_COMPACT: return 30;
+    case IT_STEER: return 22 + 24 + ((float)it->lines + 1 + (float)it->text_len / (per_line * 0.8f > 16 ? per_line * 0.8f : 16)) * 20;
     case IT_PLAN: return 32 + (float)it->lines * 24;
     case IT_PERMISSION: return 120;
     case IT_ERROR: return 56 + lines * 18;
@@ -1525,11 +1612,13 @@ void ui_conversation_of(cui_ctx *ui, ui_thread *t, bool focused) {
                             else if (!t->nitems && !ui_thread_busy(t))
                                 idle_line(ui, t, t->view_h > 260 ? t->view_h - 48 - 60 : 200);   /* the middle of the page, a little above */
                             cui_selectable(ui, "chat-text", .gap = ITEM_GAP) { items(ui, t); }   /* drag to select, Cmd C to copy */
+                            if (body == self) queued_messages(ui, t);
                         }
                     }
                 }
                 cui_row(ui, .width = CUI_FILL, .justify = CUI_JUSTIFY_CENTER, .pad_x = 24, .pad_bottom = 16, .pad_top = 4) {
                     cui_column(ui, .width = CUI_FILL, .max_width = UI_CONTENT_WIDTH, .gap = 8) {
+                        if (self->unresponsive && ui_thread_busy(self)) unresponsive_bar(ui, self);
                         if (self->nbg || self->nagents) activity_bar(ui, self);
                         if (self->id > 0 && self->ask_seq) ask_card(ui, self, focused);   /* the composer (its draft kept) comes back once it is answered */
                         else ui_composer(ui, self);

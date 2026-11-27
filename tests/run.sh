@@ -765,6 +765,42 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: compact local=1 claude=1 codex=1 skill=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    compaction lines, a local command's answer, a Codex skill"
 else echo "FAIL  compaction lines, a local command's answer, a Codex skill"; grep "selftest: compact\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; fail=1; fi
+# messages while a turn runs (mock_acp "steady": 3 s): queued (the ACP agent cannot steer, so a steer is queued too),
+# one removed, the other sent by itself after the turn; after a stop the queue is held until "go on". Shots queue, queue-held
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_QUEUE=1 "$BIN" 2>&1)
+if grep -q "selftest: queue queued=1 rows=2 removed=1 auto=1 held=1 resumed=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    queued messages: sent after the turn, held after a stop"
+else echo "FAIL  queued messages: sent after the turn, held after a stop"; grep "selftest: queue \|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; fail=1; fi
+# a message steered into a running turn (mock_claude: written while it runs, read by that turn; mock_codex: turn/steer):
+# a "Steered in" row, one turn, the reply after both. Shots steer-claude, steer-codex
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_STEER=1 "$BIN" 2>&1)
+if grep -q "selftest: steer claude=1 codex=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    steering into a running turn (Claude, Codex)"
+else echo "FAIL  steering into a running turn (Claude, Codex)"; grep "selftest: steer\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; fail=1; fi
+# a stop the agent never takes (mock_acp "hang"): unresponsive past YCODE_STOP_GRACE (1 s here), stopped by force,
+# the next message on the same session. Shot force-stop
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_STOP_GRACE=1 YCODE_SELFTEST_FORCESTOP=1 "$BIN" 2>&1)
+if grep -q "selftest: forcestop unresponsive=1 stopped=1 again=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    force stop of an agent that does not stop"
+else echo "FAIL  force stop of an agent that does not stop"; grep "selftest: forcestop\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; fail=1; fi
+# usage limits (mock_claude rate_limit_event, mock_codex account/rateLimits/updated) in the status bar; a turn that
+# hit one (reset in 2 s, YCODE_LIMIT_MARGIN 0) goes on by itself (Claude: its message again), or not when called
+# off (Codex). Shots limit-claude, limit-codex
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_LIMIT_MARGIN=0 YCODE_SELFTEST_LIMITS=1 "$BIN" 2>&1)
+if grep -q "selftest: limits shown=1,1 marked=1,1 went_on=1 called_off=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    usage limits shown; going on after a limit resets"
+else echo "FAIL  usage limits shown; going on after a limit resets"; grep "selftest: limits\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; fail=1; fi
+# notifications (posted to the self test, the person looking elsewhere): a request with its buttons, answered from
+# the notification as the card would; the turn's end
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_NOTIFY=1 "$BIN" 2>&1)
+if grep -q "selftest: notify asked=1 answered=1 ended=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    notifications: a request answered on it, a turn's end"
+else echo "FAIL  notifications: a request answered on it, a turn's end"; grep "selftest: notify\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; fail=1; fi
 # a picture pasted into the composer: its bytes to the core (the UI writes no file), kept in the data folder,
 # its path attached to the composer, sent with the message. Shot paste-attached
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \

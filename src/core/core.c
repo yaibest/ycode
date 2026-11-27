@@ -98,6 +98,230 @@ static const char *default_agent(void) {
 
 static void cmd_prompt(yc_thread *t, const char *text, const char *files_json);
 
+/* ---- the queue: messages for after the running turn (msg.h CMD_QUEUE) ---- */
+
+static uv_timer_t queue_timer;   /* a turn ended: the next message goes on the next loop pass (not inside the driver's callback) */
+
+static void queue_emit(yc_thread *t) {
+    yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *arr = yyjson_mut_arr(d), *kept = yyjson_mut_arr(d);
+    for (int i = 0; i < t->nqueue; i++) {
+        yyjson_mut_val *o = yyjson_mut_obj(d), *k = yyjson_mut_obj(d);
+        yyjson_mut_obj_add_int(d, o, "id", t->queue[i].id);
+        yyjson_mut_obj_add_strcpy(d, o, "text", t->queue[i].text);
+        yyjson_mut_obj_add_strcpy(d, k, "text", t->queue[i].text);
+        if (t->queue[i].files) { yyjson_mut_obj_add_strcpy(d, o, "files", t->queue[i].files); yyjson_mut_obj_add_strcpy(d, k, "files", t->queue[i].files); }
+        yyjson_mut_arr_append(arr, o);
+        yyjson_mut_arr_append(kept, k);
+    }
+    yyjson_mut_doc_set_root(d, kept);
+    char *saved = t->nqueue ? yyjson_mut_write(d, 0, NULL) : NULL;
+    if (t->id > 0) yc_store_set_queue(t->id, saved);   /* a small write: it survives a quit */
+    free(saved);
+    yyjson_mut_doc_set_root(d, arr);
+    yc_msg *m = yc_msg_new(EV_QUEUE);
+    m->thread = t->id;
+    m->s1 = yyjson_mut_write(d, 0, NULL);
+    m->i1 = t->queue_held;
+    yc_emit(m);
+    yyjson_mut_doc_free(d);
+}
+
+static bool queue_add(yc_thread *t, const char *text, const char *files, bool front) {
+    if (t->nqueue == YC_QUEUE) { yc_toast(YC_T("core-queue-full"), 0); return false; }
+    int k = front ? 0 : t->nqueue;
+    if (front) memmove(&t->queue[1], &t->queue[0], sizeof t->queue[0] * (size_t)t->nqueue);
+    t->queue[k].id = ++t->queue_ids;
+    t->queue[k].text = yc_strdup(text);
+    t->queue[k].files = files && *files && strcmp(files, "[]") ? yc_strdup(files) : NULL;
+    t->nqueue++;
+    queue_emit(t);
+    return true;
+}
+
+static int queue_find(yc_thread *t, int id) {
+    for (int i = 0; i < t->nqueue; i++) if (t->queue[i].id == id) return i;
+    return -1;
+}
+
+static void queue_drop(yc_thread *t, int i) {
+    free(t->queue[i].text);
+    free(t->queue[i].files);
+    memmove(&t->queue[i], &t->queue[i + 1], sizeof t->queue[0] * (size_t)(t->nqueue - i - 1));
+    t->nqueue--;
+}
+
+static bool turn_runs(const yc_thread *t) { return t->status == TH_RUNNING || t->status == TH_STARTING; }
+static void limit_done(yc_thread *t);
+
+/* the first queued message, as a prompt of its own */
+static void queue_start(yc_thread *t) {
+    if (!t->nqueue || turn_runs(t)) return;
+    char *text = t->queue[0].text, *files = t->queue[0].files;
+    t->queue[0].text = t->queue[0].files = NULL;
+    queue_drop(t, 0);
+    queue_emit(t);
+    cmd_prompt(t, text, files);
+    free(text);
+    free(files);
+}
+
+static void on_queue(uv_timer_t *h) {
+    (void)h;
+    for (yc_thread *t = CORE.threads; t; t = t->next)
+        if (t->queue_due) { t->queue_due = false; if (!t->queue_held) queue_start(t); }
+}
+
+void yc_queue_turn_ended(yc_thread *t, bool ok) {
+    if (!t->nqueue) return;
+    if (!ok) { t->queue_held = true; queue_emit(t); return; }   /* stopped or failed: the person says when to go on */
+    t->queue_due = true;
+    uv_timer_start(&queue_timer, on_queue, 0, 0);
+}
+
+static void files_of(const char *json, yc_files *f) {
+    f->paths = NULL;
+    f->n = 0;
+    yyjson_doc *d = json ? yyjson_read(json, strlen(json), 0) : NULL;
+    yyjson_val *arr = yyjson_doc_get_root(d), *x;
+    size_t i, n;
+    f->paths = calloc(yyjson_arr_size(arr) + 1, sizeof(char *));
+    if (!f->paths) abort();
+    yyjson_arr_foreach(arr, i, n, x) if (yyjson_is_str(x)) f->paths[f->n++] = yc_strdup(yyjson_get_str(x));
+    yyjson_doc_free(d);
+}
+
+static void files_free(yc_files *f) {
+    for (int i = 0; i < f->n; i++) free(f->paths[i]);
+    free(f->paths);
+}
+
+/* into the running turn: shown as the person's (no turn of its own); false when the agent cannot take it now */
+static bool steer(yc_thread *t, const char *text, const char *files_json) {
+    if (!t->drv || !t->driver->steer || text[0] == '/') return false;   /* a command would replace the agent's task */
+    yc_files f;
+    files_of(files_json, &f);
+    bool ok = t->driver->steer(t, text, &f);
+    files_free(&f);
+    if (!ok) return false;
+    yc_item *s = yc_item_new(t, IT_STEER);
+    yc_buf_puts(&s->text, text);
+    if (files_json && strcmp(files_json, "[]")) s->input = yc_strdup(files_json);
+    yc_item_emit(t, s);
+    yc_item_save(t, s);
+    return true;
+}
+
+void yc_ev_steer_failed(yc_thread *t, const char *text) {
+    for (int i = t->nitems - 1; i >= 0; i--)   /* its row says where it went */
+        if (t->items[i].kind == IT_STEER && t->items[i].status == 0 && t->items[i].text.p && !strcmp(t->items[i].text.p, text)) {
+            t->items[i].status = TS_SKIPPED;
+            yc_item_emit(t, &t->items[i]);
+            break;
+        }
+    queue_add(t, text, NULL, true);
+    if (!turn_runs(t)) { t->queue_due = true; uv_timer_start(&queue_timer, on_queue, 0, 0); }
+}
+
+static void cmd_queue(yc_thread *t, int op, int id, const char *text) {
+    int i = queue_find(t, id);
+    switch (op) {
+    case YC_QUEUE_REMOVE: if (i >= 0) { queue_drop(t, i); queue_emit(t); } break;
+    case YC_QUEUE_EDIT: if (i >= 0 && text && *text) { yc_replace(&t->queue[i].text, text); queue_emit(t); } break;
+    case YC_QUEUE_SEND_NOW:   /* into the running turn when the agent takes it, else first; started at once when idle */
+        if (i < 0) break;
+        if (turn_runs(t) && steer(t, t->queue[i].text, t->queue[i].files)) { queue_drop(t, i); queue_emit(t); break; }
+        if (i > 0) {
+            char *qt = t->queue[i].text, *qf = t->queue[i].files;
+            t->queue[i].text = t->queue[i].files = NULL;
+            queue_drop(t, i);
+            queue_add(t, qt, qf, true);
+            free(qt); free(qf);
+        }
+        t->queue_held = false;
+        if (!turn_runs(t)) queue_start(t);
+        else queue_emit(t);
+        break;
+    case YC_QUEUE_RESUME:
+        t->queue_held = false;
+        queue_emit(t);
+        if (!turn_runs(t)) queue_start(t);
+        break;
+    }
+}
+
+/* CMD_PROMPT: while a turn runs, steered into it (asked, and the agent can) or queued; else a turn of its own */
+static void cmd_message(yc_thread *t, const char *text, const char *files_json, bool want_steer) {
+    if (!text || !*text) return;
+    if (turn_runs(t)) {
+        if (want_steer && steer(t, text, files_json)) return;
+        queue_add(t, text, files_json, false);
+        return;
+    }
+    t->queue_held = false;   /* a message of the person's own: what waits goes on after it */
+    if (t->limit_until) limit_done(t);   /* and the turn that hit its limit does not go on by itself */
+    if (t->nqueue) queue_emit(t);
+    cmd_prompt(t, text, files_json);
+}
+
+/* the error item's word on going on: called off or done */
+static void limit_done(yc_thread *t) {
+    yc_item *e = t->limit_item ? yc_item_get(t, t->limit_item) : NULL;
+    t->limit_until = 0;
+    t->limit_item = 0;
+    if (!e) return;
+    yc_replace(&e->input, "{\"continue_at\":0}");
+    yc_item_emit(t, e);
+    yc_item_save(t, e);
+}
+
+/* Its limit has reset (and a margin): it goes on as a retry would, unless something was sent since. A turn
+ * with output gets "continue", one with none its message again (cindy's usage-limit-auto-continue). */
+static void check_limits(void) {
+    static int64_t margin = -1;
+    if (margin < 0) { const char *m = getenv("YCODE_LIMIT_MARGIN"); margin = m ? atoll(m) : YC_LIMIT_MARGIN; }
+    int64_t now = (int64_t)time(NULL);
+    for (yc_thread *t = CORE.threads; t; t = t->next) {
+        if (!t->limit_until || now < t->limit_until + margin || turn_runs(t)) continue;
+        const yc_item *e = yc_item_get(t, t->limit_item);
+        int last_user = -1;
+        bool output = false;
+        for (int i = 0; i < t->nitems; i++) if (t->items[i].kind == IT_USER) last_user = i;
+        for (int i = last_user + 1; i < t->nitems; i++) output |= t->items[i].kind == IT_TEXT || t->items[i].kind == IT_TOOL;
+        bool latest = e && t->nitems && t->items[t->nitems - 1].seq <= e->seq + 1;   /* nothing after the error but a note */
+        char *again = !output && last_user >= 0 ? yc_strdup(t->items[last_user].text.p) : NULL;
+        char *files = !output && last_user >= 0 ? yc_strdup(t->items[last_user].input) : NULL;
+        limit_done(t);
+        if (latest) cmd_message(t, again ? again : "Continue where you left off.", files, false);
+        free(again);
+        free(files);
+    }
+}
+
+static void cmd_force_stop(yc_thread *t) {
+    if (!turn_runs(t)) return;
+    if (t->drv) t->driver->shutdown(t);   /* the process group; the next message starts it again on the same session */
+    yc_ev_turn_ended(t, "cancelled", NULL);
+}
+
+/* a stop that did not take: past YC_STOP_GRACE the thread is unresponsive (EV_STATUS i2), it can be stopped by force */
+static void check_stops(void) {
+    static double grace;
+    if (!grace) { const char *g = getenv("YCODE_STOP_GRACE"); grace = g && atof(g) > 0 ? atof(g) : YC_STOP_GRACE; }
+    double now = yc_now();
+    for (yc_thread *t = CORE.threads; t; t = t->next) {
+        if (!t->cancel_at || t->unresponsive) continue;
+        if (!turn_runs(t)) { t->cancel_at = 0; continue; }
+        if (now - t->cancel_at < grace) continue;
+        t->unresponsive = true;
+        yc_msg *m = yc_msg_new(EV_STATUS);
+        m->thread = t->id;
+        m->i1 = t->status;
+        m->i2 = 1;
+        yc_emit(m);
+    }
+}
+
 /* A thread, made when its first message is sent (a draft until then is the UI's): it is made, then the
  * message goes as a prompt would. With no message (the self tests), only made. */
 static void cmd_new_thread(int64_t project_id, const char *agent, bool worktree, const char *prompt, const char *files_json, const char *choices) {
@@ -221,7 +445,7 @@ static void cmd_permission(yc_thread *t, int seq, const char *option) {
 static void cmd_cancel(yc_thread *t) {
     for (int i = 0; i < t->nitems; i++)
         if (t->items[i].kind == IT_PERMISSION && !t->items[i].resolved) cmd_permission(t, t->items[i].seq, NULL);
-    if (t->drv) t->driver->cancel(t);
+    if (t->drv) { t->driver->cancel(t); if (turn_runs(t) && !t->cancel_at) t->cancel_at = yc_now(); }
     else if (t->status != TH_IDLE) yc_ev_turn_ended(t, "cancelled", NULL);
 }
 
@@ -289,6 +513,7 @@ static void cmd_quit(void) {
     }
     uv_close((uv_handle_t *)&L.async, NULL);
     uv_close((uv_handle_t *)&L.flush, NULL);
+    uv_close((uv_handle_t *)&queue_timer, NULL);
 }
 
 void yc_core_handle(yc_msg *m) {
@@ -303,7 +528,10 @@ void yc_core_handle(yc_msg *m) {
     case CMD_NEW_THREAD: cmd_new_thread(m->project, m->s1, m->i1 != 0, m->s2, m->s3, m->s4); break;
     case CMD_DELETE_THREAD: if (t) { yc_store_delete_thread(t->id); delete_thread(t); yc_term_reclaim(); } break;
     case CMD_SET_AGENT: if (t) cmd_set_agent(t, m->s1); break;
-    case CMD_PROMPT: if (t && !t->parent) cmd_prompt(t, m->s1, m->s2); break;   /* a sub-agent's is the agent's to write */
+    case CMD_PROMPT: if (t && !t->parent) cmd_message(t, m->s1, m->s2, m->i1 == 1); break;   /* a sub-agent's is the agent's to write */
+    case CMD_QUEUE: if (t) cmd_queue(t, m->i1, m->seq, m->s1); break;
+    case CMD_FORCE_STOP: if (t) cmd_force_stop(t); break;
+    case CMD_NO_AUTO_CONTINUE: if (t && t->limit_until) limit_done(t); break;
     case CMD_CANCEL: if (t) cmd_cancel(t); break;
     case CMD_PERMISSION: if (t) cmd_permission(t, m->seq, m->s1); break;
     case CMD_SET_CONFIG:
@@ -402,7 +630,7 @@ static void on_env_ready(uv_async_t *a) {
     env_arrived();
 }
 
-static void on_flush(uv_timer_t *h) { yc_flush_all(); }
+static void on_flush(uv_timer_t *h) { (void)h; yc_flush_all(); check_stops(); check_limits(); }
 
 /* ---- startup: load the database and show it ---- */
 
@@ -434,6 +662,18 @@ static void load_thread(void *u, const yc_thread_row *r) {
     t->usage = yc_strdup(r->usage);
     t->parent = r->parent;
     t->parent_seq = r->parent_seq;
+    yyjson_doc *qd = r->queue ? yyjson_read(r->queue, strlen(r->queue), 0) : NULL;   /* what waited: held after a restart */
+    size_t qi, qn;
+    yyjson_val *q;
+    yyjson_arr_foreach(yyjson_doc_get_root(qd), qi, qn, q) {
+        if (t->nqueue == YC_QUEUE || !yc_jstr(q, "text")) continue;
+        t->queue[t->nqueue].id = ++t->queue_ids;
+        t->queue[t->nqueue].text = yc_strdup(yc_jstr(q, "text"));
+        t->queue[t->nqueue].files = yc_strdup(yc_jstr(q, "files"));
+        t->nqueue++;
+    }
+    yyjson_doc_free(qd);
+    t->queue_held = t->nqueue > 0;
     t->loaded = false;
     const yc_agent *a = yc_agent_find(t->agent);
     t->driver = a ? a->driver : &YC_DRIVER_ACP;
@@ -466,6 +706,7 @@ static void core_main(void *arg) {
         yc_emit_thread(t);
         yc_emit_summary(t);   /* its items wait until the UI looks at it (RK_ITEMS) */
         yc_emit_usage(t);
+        if (t->nqueue) queue_emit(t);
         yc_msg *c = yc_msg_new(EV_CHECKPOINTS);
         c->thread = t->id;
         c->i1 = t->turn;
@@ -497,6 +738,7 @@ void yc_core_start(yc_wake_fn wake) {
     yc_res_init();
     yc_wire_on();   /* read YCODE_WIRE once, before the threads that ask */   /* before anything reaches the pool: it sets the pool's size */
     uv_async_init(&CORE.loop, &L.async, on_async);
+    uv_timer_init(&CORE.loop, &queue_timer);
     uv_timer_init(&CORE.loop, &L.flush);
     uv_timer_start(&L.flush, on_flush, 1000, 1000);
     uv_thread_create(&L.thread, core_main, NULL);

@@ -46,6 +46,9 @@ sessions = {}
 
 def run_prompt(rid, sid, text):
     cwd = sessions.get(sid, {}).get("cwd", ".")
+    if "hang" in text:   # a stop it never takes: only killing it ends the turn (ycode's force stop)
+        update(sid, {"sessionUpdate": "agent_message_chunk", "messageId": "h", "content": {"type": "text", "text": "Working on it"}})
+        while True: time.sleep(1)
     update(sid, {"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": "Reading the request. "}})
     time.sleep(0.3)
     update(sid, {"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": "I will write a file, then answer."}})
@@ -87,7 +90,7 @@ def run_prompt(rid, sid, text):
     answer = ("Done. I %s `mock-output.txt`.\n\n- model: **%s**\n- mode: %s\n\n```c\nint main(void) { return 0; }\n```\n"
               % ("wrote" if allowed else "did **not** write", CONFIG[1]["currentValue"], CONFIG[0]["currentValue"]))
     chunks = [answer[i:i + 7] for i in range(0, len(answer), 7)]
-    delay = 20.0 / len(chunks) if "slow" in text else 0.02
+    delay = 20.0 / len(chunks) if "slow" in text else 3.0 / len(chunks) if "steady" in text else 0.02
     mid = uuid.uuid4().hex
     for c in chunks:
         if sid in cancelled:

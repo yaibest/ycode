@@ -111,6 +111,15 @@ typedef struct yc_thread {
     int64_t parent;                        /* a sub-agent's own conversation (yc_sub_thread): its parent thread and the row there
                                             * (parent_seq), 0 none; no session, no prompts, not in the thread list */
     int parent_seq;
+    /* messages for after the running turn (CMD_PROMPT while it runs): kept in its row (schema 6), held after a
+     * stopped or failed turn and after a restart */
+    struct { int id; char *text, *files; } queue[YC_QUEUE];
+    int nqueue, queue_ids;
+    bool queue_held, queue_due;
+    double cancel_at;                      /* when a stop was asked (yc_now), 0 none; unresponsive past YC_STOP_GRACE */
+    int64_t limit_until;                   /* its last turn hit a usage limit that resets then (Unix s): it goes on then, 0 none */
+    int limit_item;                        /* the error item that says so (its seq) */
+    bool unresponsive;
     struct yc_thread *next;
 } yc_thread;
 
@@ -230,6 +239,9 @@ struct yc_driver {
     bool (*can_rollback)(yc_thread *t);
     /* forgets the conversation after turn `keep` (0 = everything); false when it cannot */
     bool (*rollback)(yc_thread *t, int keep);
+    /* puts a message into the turn running now; false when it cannot (no such way, no turn): the core queues it.
+     * NULL: the agent has none. One that fails later says so with yc_ev_steer_failed */
+    bool (*steer)(yc_thread *t, const char *text, const yc_files *files);
 };
 
 extern const yc_driver YC_DRIVER_ACP, YC_DRIVER_CLAUDE, YC_DRIVER_CODEX;
@@ -245,6 +257,10 @@ typedef struct {
 void yc_agents_load(void);                     /* built ins, then <data dir>/agents.json */
 const yc_agent *yc_agent_find(const char *id);
 void yc_ev_tool_tokens(yc_thread *t, const char *tool_id, int tokens);
+void yc_ev_steer_failed(yc_thread *t, const char *text);
+void yc_ev_limits(yc_thread *t, const char *limits_json);   /* the agent's usage limits (msg.h), kept for it */
+void yc_ev_limit_hit(yc_thread *t, int64_t resets);        /* the turn ending now hit a limit that resets then */   /* a steer the agent refused (its turn had ended): queued first */
+void yc_queue_turn_ended(yc_thread *t, bool ok);   /* core.c: the next queued message after a turn that ended well, else held */
 /* A sub-agent's own conversation: a thread under the parent's row (tool_id), made the first time (its title,
  * its prompt the first message), running; the driver reports its text and tools into it with the yc_ev_*
  * calls (no session of its own: no yc_set_status, no turns), and ends it. NULL: no such row. */

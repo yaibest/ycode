@@ -465,6 +465,11 @@ const char *ui_chat_test_idle(void);
 int ui_chat_test_background(void);                         /* background tasks listed when the list was last open */
 void ui_chat_reveal(ui_thread *t, int seq);                 /* the conversation goes to that item (a sub-agent's card), open */
 int ui_chat_test_sub_items(void);                           /* items built in the sub-agent conversation beside, last frame */
+void ui_notify_test(void (*sink)(const char *id, const char *title, const char *body, bool ask));   /* self test: posts to sink */
+void ui_notify_test_answer(const char *id, int action);    /* self test: as if answered on the notification (YC_NOTIFY_*) */
+int ui_chat_test_queued(void);                              /* queued messages drawn after the conversation, last frame */
+const char *ui_status_test_limits(void);                    /* the status bar's usage limits as last built */
+void ui_composer_test_follow_up(ui_thread *t, bool steer);  /* self test: the draft sent while the agent works */
 void ui_chat_test_agents(int *rows, int *in_view, int *open); /* last frame: the list's sub-agent rows, the card gone to on screen, cards open */
 const char *ui_chat_test_phrase(const ui_item *it);       /* a tool row's words as it shows them */
 void ui_composer_attached(int64_t thread, int64_t project, int seq, const char *path, const char *error);   /* EV_ATTACHED */

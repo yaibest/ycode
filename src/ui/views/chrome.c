@@ -9,6 +9,8 @@
  *   toggle        28 x 28, 10 right of the window buttons (macOS), y 12
  *   view switch   3 segments of 28 x 22 in a 26 high track, 8 from the card's right edge */
 #include "ui/ui_internal.h"
+#include "ui/res.h"
+#include <yyjson.h>
 #include <cui/cui_app.h>
 #include <math.h>
 #include <stdio.h>
@@ -427,6 +429,32 @@ static void main_top_bar(cui_ctx *ui) {
 #define CRUMB_GAP 22.0f
 #define CRUMB_PAD 5.0f
 #define STATUS_SLOT 16.0f
+/* "5h 34% · week 77%": the agent's usage limits (msg.h), "" when it said none */
+static char limits_said[96];   /* self test */
+const char *ui_status_test_limits(void) { return limits_said; }
+
+static void limits_text(const char *agent, char *out, size_t cap) {
+    char key[96];
+    snprintf(key, sizeof key, "limits:%s", agent);
+    const ui_res *r = ui_res_use((yc_rkey){ RK_AGENTOPTS, 0, 0, key }, YC_PRIO_BACKGROUND);
+    out[0] = 0;
+    yyjson_doc *d = r && r->state == RS_READY && r->blob ? yyjson_read(r->blob, r->n, 0) : NULL;
+    size_t i, n, at = 0;
+    yyjson_val *w;
+    yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, w) {
+        const char *name = yyjson_get_str(yyjson_obj_get(w, "name"));
+        int used = (int)yyjson_get_int(yyjson_obj_get(w, "used"));
+        if (!name || at >= cap) continue;
+        char part[48];
+        if (!strcmp(name, "5h")) TRF(part, sizeof part, status_limit_5h, TN("n", used));
+        else if (!strcmp(name, "week")) TRF(part, sizeof part, status_limit_week, TN("n", used));
+        else TRF(part, sizeof part, status_limit_other, TS("name", name), TN("n", used));
+        at += (size_t)snprintf(out + at, cap - at, "%s%s", at ? " \xc2\xb7 " : "", part);
+    }
+    yyjson_doc_free(d);
+    snprintf(limits_said, sizeof limits_said, "%s", out);
+}
+
 #define STATUS_ITEMS 8
 #define STATUS_CRUMBS 8
 
@@ -608,6 +636,10 @@ static void status_bar(cui_ctx *ui) {
             break;
         }
         if (t->size > 0 && s.nitems < STATUS_ITEMS) TRF(s.items[s.nitems++], sizeof s.items[0], status_context, TN("n", (long long)t->used * 100 / t->size));
+        if (t->agent && s.nitems < STATUS_ITEMS) {   /* its account's usage limits, as the agent last said (RK_AGENTOPTS "limits:") */
+            limits_text(t->agent, s.items[s.nitems], sizeof s.items[0]);
+            if (s.items[s.nitems][0]) s.nitems++;
+        }
         if (ui_thread_busy(t) && t->started > 0 && s.nitems < STATUS_ITEMS) {
             int secs = (int)(yc_now() - t->started);   /* started is on yc_now's clock (model.c) */
             if (secs < 0) secs = 0;

@@ -26,7 +26,8 @@ enum {
                           i3 its folder's root: threads on one folder share its resources; ver its parent thread, seq the parent's
                           row (a sub-agent's own conversation, research/ycode-对话页优化设计.html 8), 0 none: not a thread of the list */
     EV_THREAD_GONE,    /* thread */
-    EV_STATUS,         /* thread, i1 status, s1 error text or NULL */
+    EV_STATUS,         /* thread, i1 status, s1 error text or NULL, i2 1: it did not stop when asked (YC_STOP_GRACE): it can be
+                          stopped by force (CMD_FORCE_STOP) */
     EV_SUMMARY,        /* thread, i1 permission requests waiting, i2 its items, i3 its turns, ver when the current turn started
                           (Unix ms, 0 none): what the sidebar and the window show without the items (R7: the core's clock);
                           the oldest request waiting, to answer it from the thread list (CMD_PERMISSION): seq its item, s1 its
@@ -65,6 +66,8 @@ enum {
                           at start, and again after every change, to every client */
     EV_ATTACHED,       /* CMD_ATTACH_IMAGE's answer: thread, project and seq as it asked, s1 the picture's path in the data folder,
                           or NULL and s2 why not (core/fs/attach.c) */
+    EV_QUEUE,          /* thread, s1 its queued messages, JSON [{id, text, files}] (files as CMD_PROMPT's s2), i1 1: held (the
+                          turn before was stopped or failed, or the app restarted): they wait for CMD_QUEUE resume */
 };
 
 /* UI -> core */
@@ -122,7 +125,21 @@ enum {
     CMD_REVIEWED,          /* thread, i1 turn (0: whichever): its changes were looked at, it waits for review no more */
     CMD_ATTACH_IMAGE,      /* a picture pasted into a composer: blob its PNG (nblob bytes, at most YC_ATTACH_MAX), thread the
                               composer's (0 a draft: project its project), seq the UI's own count; EV_ATTACHED */
+    CMD_QUEUE,             /* thread, i1 YC_QUEUE_*, seq the queued message's id, s1 its new text (edit); EV_QUEUE */
+    CMD_FORCE_STOP,        /* thread: its agent ended (it did not stop when asked, EV_STATUS i2), the turn with it */
+    CMD_NO_AUTO_CONTINUE,  /* thread: the turn that hit its usage limit is not continued when the limit resets */
 };
+
+/* CMD_QUEUE's ops. CMD_PROMPT while a turn runs queues the message, or (i1 1) steers it into the turn when
+ * the agent can (Claude Code, Codex; not a "/" command), queued when it cannot */
+enum { YC_QUEUE_REMOVE = 0, YC_QUEUE_EDIT, YC_QUEUE_SEND_NOW, YC_QUEUE_RESUME };
+#define YC_QUEUE 16            /* messages a thread queues; past it, refused with a toast */
+#define YC_STOP_GRACE 15.0     /* seconds a stop may take before the thread is called unresponsive (YCODE_STOP_GRACE in tests) */
+/* An agent's usage limits as it last said (RK_AGENTOPTS "limits:<agent>", kept across runs): JSON [{name, used, resets}],
+ * name "5h", "week" or another window's ("6h", "2d", Claude's own key), used percent, resets Unix seconds (0 not known).
+ * A turn that hit one ends with an error item whose input is {"continue_at": unix} (or {"continue_at": 0} when it
+ * was called off or done): at that time, if nothing was sent since, it goes on by itself */
+#define YC_LIMIT_MARGIN 60     /* seconds after the reset before going on (YCODE_LIMIT_MARGIN in tests) */
 
 #define YC_ATTACH_MAX ((size_t)20 << 20)   /* a pasted picture's bytes; a larger one is refused (the clipboard read stops there too) */
 
@@ -132,10 +149,11 @@ enum {
 #define YC_ASK_DETAIL 400   /* EV_SUMMARY s3: the rest of a long command is cut (the thread has it whole) */
 
 /* item kinds */
-/* item kinds; a user item's status is how long its turn worked, in seconds (0 not known or not over); a
+/* item kinds (IT_STEER: a message steered into a running turn, shown as the user's but no turn of its own);
+ * a user item's status is how long its turn worked, in seconds (0 not known or not over); a
  * compaction's (the agent made its context smaller) is a tool status, running while it compacts, its text
  * "trigger \t tokens before \t tokens after" (trigger "manual" or "auto", 0 not known) */
-enum { IT_USER = 1, IT_TEXT, IT_THOUGHT, IT_TOOL, IT_PLAN, IT_PERMISSION, IT_ERROR, IT_INFO, IT_COMPACT };
+enum { IT_USER = 1, IT_TEXT, IT_THOUGHT, IT_TOOL, IT_PLAN, IT_PERMISSION, IT_ERROR, IT_INFO, IT_COMPACT, IT_STEER };
 /* tool and plan step status, same order as cui_task_status */
 enum { TS_PENDING = 0, TS_RUNNING, TS_DONE, TS_FAILED, TS_SKIPPED };
 /* file kinds (RK_FILE) */

@@ -40,6 +40,10 @@ typedef struct {
     char *skills_json;        /* skills/list's [{name, description, path, scope, enabled, pluginId}]: "/name" sends the skill */
     bool compact_manual;      /* the compaction on its way was asked for (/compact: thread/compact/start) */
     int used;                 /* the context as last said (thread/tokenUsage/updated): a compaction's before and after */
+    int64_t steer_req;        /* turn/steer on its way, and its text: refused (the turn ended), the core queues it */
+    char *steer_text;
+    bool cancel_wanted;       /* a stop asked before the turn had its id: sent once it has */
+    int64_t limit_resets;     /* the latest reset among the windows used up (account/rateLimits/updated), 0 none */
 } cx_sess;
 
 static cx_sess *sess(yc_thread *t) { return t->drv; }
@@ -412,6 +416,7 @@ static char *step_line(yc_thread *t, yyjson_val *item) {
 /* A sub-agent's notification: its tool calls are steps of its row, its last message the row's report, its
  * turn's end the row's; its text as it streams, its plan, usage and the rest are not the conversation's. */
 static void on_item(yc_thread *t, yyjson_val *item, bool done);
+static void drv_cancel(yc_thread *t);
 
 static void on_sub(yc_thread *t, const char *thread, const char *method, yyjson_val *p) {
     cx_sess *s = sess(t);
@@ -572,6 +577,7 @@ static void on_notification(yc_thread *t, const char *method, yyjson_val *p) {
     } else if (!strcmp(method, "turn/started")) {
         const char *tid = yc_jstr(yyjson_obj_get(p, "turn"), "id");
         if (tid) { yc_replace(&s->turn_id, tid); yc_ev_resume_point(t, tid); }
+        if (s->turn_id && s->cancel_wanted) drv_cancel(t);
     } else if (!strcmp(method, "turn/plan/updated")) {
         /* to the ACP plan shape */
         yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
@@ -604,15 +610,46 @@ static void on_notification(yc_thread *t, const char *method, yyjson_val *p) {
         free(s->turn_id);
         s->turn_id = NULL;
         s->compact_manual = false;
+        s->cancel_wanted = false;
         report_background(t);   /* what still runs goes on in the background */
         if (st && !strcmp(st, "interrupted")) yc_ev_turn_ended(t, "cancelled", NULL);
         else if (st && !strcmp(st, "failed")) {
             const char *e = yc_jstr(yyjson_obj_get(turn, "error"), "message");
+            const char *why = yc_jstr(yyjson_obj_get(turn, "error"), "codexErrorInfo");
+            if (why && !strcmp(why, "usageLimitExceeded") && s->limit_resets) yc_ev_limit_hit(t, s->limit_resets);   /* it goes on at the reset */
             yc_ev_turn_ended(t, NULL, e ? e : YC_T("core-turn-failed"));
         } else yc_ev_turn_ended(t, "end_turn", NULL);
     } else if (!strcmp(method, "error")) {
         const char *e = yc_jstr(yyjson_obj_get(p, "error"), "message");
         if (e) yc_add_note(t, IT_INFO, e);
+    } else if (!strcmp(method, "account/rateLimits/updated")) {   /* the account's windows: primary, secondary */
+        yyjson_val *rl = yyjson_obj_get(p, "rateLimits");
+        static const char *const sides[] = { "primary", "secondary" };
+        yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+        yyjson_mut_val *arr = yyjson_mut_arr(d);
+        s->limit_resets = 0;
+        for (int k = 0; k < 2; k++) {
+            yyjson_val *w = yyjson_obj_get(rl, sides[k]);
+            if (!yyjson_is_obj(w)) continue;
+            int mins = yc_jcount(yyjson_get_num(yyjson_obj_get(w, "windowDurationMins"))), used = yc_jcount(yyjson_get_num(yyjson_obj_get(w, "usedPercent")));
+            int resets = yc_jcount(yyjson_get_num(yyjson_obj_get(w, "resetsAt")));
+            char name[24];
+            if (mins == 10080) snprintf(name, sizeof name, "week");
+            else if (mins >= 1440 && mins % 1440 == 0) snprintf(name, sizeof name, "%dd", mins / 1440);
+            else if (mins >= 60) snprintf(name, sizeof name, "%dh", mins / 60);
+            else snprintf(name, sizeof name, "%s", sides[k]);
+            yyjson_mut_val *o = yyjson_mut_obj(d);
+            yyjson_mut_obj_add_strcpy(d, o, "name", name);
+            yyjson_mut_obj_add_int(d, o, "used", used > 100 ? 100 : used);
+            yyjson_mut_obj_add_int(d, o, "resets", resets);
+            yyjson_mut_arr_append(arr, o);
+            if (used >= 100 && resets > s->limit_resets) s->limit_resets = resets;
+        }
+        yyjson_mut_doc_set_root(d, arr);
+        char *json = yyjson_mut_arr_size(arr) ? yyjson_mut_write(d, 0, NULL) : NULL;   /* none (an API key, another provider): nothing */
+        yyjson_mut_doc_free(d);
+        yc_ev_limits(t, json);
+        free(json);
     } else if (!strcmp(method, "thread/compacted")) {   /* the older report of it (now the contextCompaction item) */
         yc_ev_compact(t, 1, s->compact_manual ? "manual" : "auto", 0, 0);
     } else if (!strcmp(method, "thread/name/updated")) {
@@ -700,6 +737,7 @@ static void on_response(yc_thread *t, int64_t id, yyjson_val *msg) {
         else {
             const char *tid = yc_jstr(yyjson_obj_get(result, "turn"), "id");
             if (tid && !s->turn_id) { s->turn_id = yc_strdup(tid); yc_ev_resume_point(t, tid); }
+        if (s->turn_id && s->cancel_wanted) drv_cancel(t);   /* a stop asked before it had its id */
         }
     } else if (id == s->models_req) {
         s->models_req = 0;
@@ -728,12 +766,19 @@ static void on_response(yc_thread *t, int64_t id, yyjson_val *msg) {
         }
         yyjson_mut_doc_set_root(d, kept);
         free(s->skills_json);
+    free(s->steer_text);
         s->skills_json = yyjson_mut_write(d, 0, NULL);
         yyjson_mut_doc_set_root(d, arr);
         char *cmds = yyjson_mut_write(d, 0, NULL);
         yyjson_mut_doc_free(d);
         yc_ev_commands(t, cmds);
         free(cmds);
+    } else if (id == s->steer_req) {
+        s->steer_req = 0;
+        char *text = s->steer_text;
+        s->steer_text = NULL;
+        if (error && text) yc_ev_steer_failed(t, text);   /* its turn had ended: first in the queue */
+        free(text);
     } else if (id == s->revert_req) {
         s->revert_req = 0;
         if (error) yc_toast(emsg ? emsg : YC_T("core-codex-revert-failed"), 2);
@@ -828,7 +873,9 @@ static void drv_prompt(yc_thread *t, const char *text, const yc_files *files) {
 
 static void drv_cancel(yc_thread *t) {
     cx_sess *s = sess(t);
+    if (s && !s->turn_id) { s->cancel_wanted = true; return; }   /* the turn has no id yet: an interrupt now would be lost */
     if (!s || !s->turn_id || !t->session) return;
+    s->cancel_wanted = false;
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *p = yyjson_mut_obj(d);
     yyjson_mut_obj_add_strcpy(d, p, "threadId", t->session);
@@ -881,6 +928,34 @@ static bool drv_rollback(yc_thread *t, int keep) {
     return true;
 }
 
+/* turn/steer into the running turn (expectedTurnId: refused once it has ended, then the core queues it) */
+static bool drv_steer(yc_thread *t, const char *text, const yc_files *files) {
+    cx_sess *s = sess(t);
+    if (!s || !s->turn_id || !t->session || s->steer_req) return false;
+    yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *p = yyjson_mut_obj(d), *input = yyjson_mut_arr(d);
+    yyjson_mut_obj_add_strcpy(d, p, "threadId", t->session);
+    yyjson_mut_obj_add_strcpy(d, p, "expectedTurnId", s->turn_id);
+    yc_buf body = { 0 };
+    yc_buf_puts(&body, text);
+    for (int i = 0; files && i < files->n; i++) {
+        if (!yc_image_mime(files->paths[i])) { yc_buf_puts(&body, "\nAttached file: "); yc_buf_puts(&body, files->paths[i]); continue; }
+        yyjson_mut_val *img = yyjson_mut_obj(d);
+        yyjson_mut_obj_add_str(d, img, "type", "localImage");
+        yyjson_mut_obj_add_strcpy(d, img, "path", files->paths[i]);
+        yyjson_mut_arr_append(input, img);
+    }
+    yyjson_mut_val *blk = yyjson_mut_obj(d);
+    yyjson_mut_obj_add_str(d, blk, "type", "text");
+    yyjson_mut_obj_add_strcpy(d, blk, "text", body.p);
+    yyjson_mut_arr_insert(input, blk, 0);
+    yc_buf_free(&body);
+    yyjson_mut_obj_add_val(d, p, "input", input);
+    yc_replace(&s->steer_text, text);
+    s->steer_req = yc_rpc_request(s->rpc, "turn/steer", d, p);
+    return true;
+}
+
 const yc_driver YC_DRIVER_CODEX = {
-    "codex", drv_prompt, drv_cancel, drv_answer, drv_set_config, drv_shutdown, drv_can_rollback, drv_rollback,
+    "codex", drv_prompt, drv_cancel, drv_answer, drv_set_config, drv_shutdown, drv_can_rollback, drv_rollback, drv_steer,
 };

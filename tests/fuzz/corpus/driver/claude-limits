@@ -1,0 +1,9 @@
+{"type":"control_response","response":{"subtype":"success","request_id":"yc_1","response":{"models":[]}}}
+{"type":"system","subtype":"init","session_id":"s1","model":"m"}
+{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","resetsAt":1796050800,"utilization":0.77,"unifiedWindows":{"five_hour":{"utilization":0.34,"resetsAt":1795765800},"seven_day":{"utilization":1e300,"resetsAt":-5},"x":7,"seven_day_opus":{"utilization":"no"}}}}
+{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":4102444800,"unifiedWindows":[]}}
+{"type":"rate_limit_event","rate_limit_info":null}
+{"type":"result","subtype":"success","is_error":true,"result":"You've hit your limit","session_id":"s1"}
+--
+{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":1}}
+{"type":"result","subtype":"error_during_execution","is_error":true,"session_id":"s1"}

@@ -26,3 +26,11 @@ cmd-group-user = 个人
 cmd-group-skill = 技能
 cmd-group-plugin = 插件
 cmd-group-other = 其他
+composer-working-queue = Agent 正在工作。现在发送的会排到这一轮之后（{ $platform ->
+    [macos] ⌘↵
+   *[other] Ctrl+Enter
+} 插进这一轮）。
+composer-working-steer = Agent 正在工作。现在发送的会插进这一轮（{ $platform ->
+    [macos] ⌘↵
+   *[other] Ctrl+Enter
+} 排到之后）。

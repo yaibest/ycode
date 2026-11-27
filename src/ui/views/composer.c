@@ -570,6 +570,19 @@ static bool own_command(ui_thread *t) {
 
 /* ---- the composer ---- */
 
+/* while a turn runs: queued for after it, or steered into it (PREF_FOLLOWUP; Cmd+Enter the other way) */
+static void follow_up(ui_thread *t, bool other) {
+    char *files = attachments_json(t);
+    bool want_steer = (ui_pref(PREF_FOLLOWUP) == 1) != other;
+    ui_cmd(CMD_PROMPT, 0, t->id, t->draft, files, want_steer ? 1 : 0, 0);
+    free(files);
+    t->draft[0] = 0;
+    while (t->nattach) detach(t, 0);
+    t->at_bottom = true;
+}
+
+void ui_composer_test_follow_up(ui_thread *t, bool steer) { follow_up(t, (ui_pref(PREF_FOLLOWUP) == 1) != steer); }   /* self test */
+
 static void send(ui_thread *t) {
     if (slash_accept(t) || own_command(t)) return;
     char *files = attachments_json(t);
@@ -601,12 +614,15 @@ void ui_composer(cui_ctx *ui, ui_thread *t) {
     int max_lines = t->view_h > 0 ? (int)(t->view_h * 0.4f / (UI_FONT * 1.5f)) : 12;
     if (max_lines < 3) max_lines = 3;
     int ev = cui_chat_composer(ui, "composer", t->draft, sizeof t->draft,
-                               .placeholder = busy ? TR(composer_working) : TR(composer_placeholder),
+                               .placeholder = busy ? (ui_pref(PREF_FOLLOWUP) == 1 ? TR(composer_working_steer) : TR(composer_working_queue)) : TR(composer_placeholder),
                                .busy = busy, .max_lines = max_lines, .attachments = names, .attachment_count = nn, .removed = &removed,
                                .bg = ui_c(p->group_bg), .border_color = ui_over(p->group_bg, p->border), .radius = 10, .flat = true,
-                               .tools = composer_tools, .tools_user = t, .focus = t->want_focus, .button_size = 26, .round_buttons = true);
+                               .tools = composer_tools, .tools_user = t, .focus = t->want_focus, .button_size = 26, .round_buttons = true, .send_while_busy = t->id > 0);
     t->want_focus = false;
-    if ((ev & CUI_COMPOSER_SEND) && t->draft[0]) send(t);
+    if ((ev & CUI_COMPOSER_SEND) && t->draft[0]) {
+        if (busy && t->id > 0 && !slash_accept(t)) follow_up(t, (ev & CUI_COMPOSER_ALT) != 0);
+        else if (!busy || t->id <= 0) send(t);
+    }
     if (ev & CUI_COMPOSER_STOP) ui_cmd(CMD_CANCEL, 0, t->id, NULL, NULL, 0, 0);
     if (ev & CUI_COMPOSER_REMOVE) detach(t, removed);
     if (ev & CUI_COMPOSER_PASTE) paste(t);

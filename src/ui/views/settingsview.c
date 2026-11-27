@@ -34,6 +34,8 @@ typedef struct {
 
 static const row_def ROWS[] = {
     { SET_PAGE_GENERAL, TR_settings_group_language, TR_settings_language, -1, PREF_LANGUAGE, CTL_SELECT },
+    { SET_PAGE_GENERAL, TR_settings_group_chat, TR_settings_followup, TR_settings_followup_desc, PREF_FOLLOWUP, CTL_SEGMENTED },
+    { SET_PAGE_GENERAL, TR_settings_group_chat, TR_settings_notify, TR_settings_notify_desc, PREF_NOTIFY, CTL_SWITCH },
     { SET_PAGE_APPEARANCE, TR_settings_group_theme, TR_settings_theme, -1, PREF_THEME, CTL_SEGMENTED },
     { SET_PAGE_APPEARANCE, TR_settings_group_layout, TR_settings_layout, TR_settings_layout_desc, PREF_LAYOUT, CTL_SEGMENTED },
     { SET_PAGE_APPEARANCE, TR_settings_group_interface, TR_settings_animations, TR_settings_animations_desc, PREF_ANIMATIONS, CTL_SWITCH },
@@ -93,6 +95,10 @@ static int choice_labels(int pref, const char **out) {
         out[1] = TR(settings_theme_light);
         out[2] = TR(settings_theme_dark);
         return 3;
+    case PREF_FOLLOWUP:
+        out[0] = TR(settings_followup_queue);
+        out[1] = TR(settings_followup_steer);
+        return 2;
     case PREF_TERM_PLACE:
         out[0] = TR(settings_term_place_panel);
         out[1] = TR(settings_term_place_bottom);

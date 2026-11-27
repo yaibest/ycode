@@ -26,3 +26,11 @@ cmd-group-user = Personal
 cmd-group-skill = Skill
 cmd-group-plugin = Plugin
 cmd-group-other = Other
+composer-working-queue = The agent is working. What you send now waits for this turn to end ({ $platform ->
+    [macos] ⌘↵
+   *[other] Ctrl+Enter
+} steers it in).
+composer-working-steer = The agent is working. What you send now goes into this turn ({ $platform ->
+    [macos] ⌘↵
+   *[other] Ctrl+Enter
+} queues it).

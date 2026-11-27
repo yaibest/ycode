@@ -11,6 +11,9 @@ first is announced the older way (collabAgentToolCall spawnAgent, with its promp
 import json, sys, threading, time, uuid
 
 LOCK = threading.Lock()
+ACTIVE = {}   # a "steady" turn running in a thread: its id; turn/steer goes into it
+STEERS = []
+LIMITED = []
 MAIN = "th-main-" + uuid.uuid4().hex[:6]
 MODELS = [
     {"id": "mock-codex", "model": "mock-codex", "displayName": "Mock Codex", "isDefault": True,
@@ -32,8 +35,35 @@ def item(thread, turn, it, done):
     note("item/completed" if done else "item/started", {"threadId": thread, "turnId": turn, "item": it,
                                                          ("completedAtMs" if done else "startedAtMs"): int(time.time() * 1000)})
 
-def turn(text):
-    tid = "turn-" + uuid.uuid4().hex[:6]
+def limits(primary):
+    note("account/rateLimits/updated", {"rateLimits": {"limitId": "codex",
+        "primary": {"usedPercent": primary, "windowDurationMins": 300, "resetsAt": int(time.time()) + (2 if primary >= 100 else 3600)},
+        "secondary": {"usedPercent": 81, "windowDurationMins": 10080, "resetsAt": int(time.time()) + 86400}}})
+
+def turn(text, tid=None):
+    tid = tid or "turn-" + uuid.uuid4().hex[:6]
+    if "limit" in text and not LIMITED:   # the usage limit hit, reset in 2 s: the turn fails with usageLimitExceeded
+        LIMITED.append(1)
+        note("turn/started", {"threadId": MAIN, "turn": {"id": tid}})
+        limits(100)
+        note("turn/completed", {"threadId": MAIN, "turn": {"id": tid, "status": "failed",
+             "error": {"message": "You've hit your usage limit.", "codexErrorInfo": "usageLimitExceeded"}}})
+        return tid
+    limits(42)
+    if "steady" in text:   # a turn that takes a while, in a thread: turn/steer meanwhile goes into it
+        def run():
+            note("turn/started", {"threadId": MAIN, "turn": {"id": tid}})
+            time.sleep(2.5)
+            m = "msg-" + uuid.uuid4().hex[:6]
+            said = "first" + "".join(" / " + s for s in STEERS)
+            del STEERS[:]
+            delta(MAIN, tid, m, said)
+            item(MAIN, tid, {"type": "agentMessage", "id": m, "text": said}, True)
+            ACTIVE.clear()
+            note("turn/completed", {"threadId": MAIN, "turn": {"id": tid, "status": "completed"}})
+        ACTIVE["id"] = tid
+        threading.Thread(target=run, daemon=True).start()
+        return tid
     note("turn/started", {"threadId": MAIN, "turn": {"id": tid}})
     m = "msg-" + uuid.uuid4().hex[:6]
     if "subagents" in text:
@@ -105,6 +135,13 @@ for line in sys.stdin:
                                     "approvalPolicy": "never", "sandbox": {"type": "workspaceWrite"}}})
     elif method == "model/list":
         send({"id": rid, "result": {"data": MODELS}})
+    elif method == "turn/steer":   # into the running turn when its id is the one expected, else refused (as codex 0.172)
+        p = msg.get("params", {})
+        if ACTIVE.get("id") and ACTIVE["id"] == p.get("expectedTurnId"):
+            STEERS.append(" ".join(x.get("text", "") for x in p.get("input", []) if isinstance(x, dict) and x.get("type") == "text"))
+            send({"id": rid, "result": {"turnId": ACTIVE["id"]}})
+        else:
+            send({"id": rid, "error": {"code": -32600, "message": "no active turn to steer"}})
     elif method == "skills/list":
         send({"id": rid, "result": {"data": [{"cwd": ".", "skills": [
             {"name": "mock-skill", "description": "A skill for the tests", "path": "/tmp/mock-skill/SKILL.md", "scope": "user", "enabled": True, "pluginId": None},
@@ -126,7 +163,8 @@ for line in sys.stdin:
         text = " ".join(x.get("text", "") for x in inp if isinstance(x, dict) and x.get("type") == "text")
         skills = [x.get("name") for x in inp if isinstance(x, dict) and x.get("type") == "skill"]
         if skills: text = "skill:%s:%s" % (skills[0], text)
-        send({"id": rid, "result": {"turn": {"id": "turn-ack", "status": "inProgress"}}})
-        turn(text)
+        tid = "turn-" + uuid.uuid4().hex[:6]   # the turn's id in the answer, as codex gives it
+        send({"id": rid, "result": {"turn": {"id": tid, "status": "inProgress"}}})
+        turn(text, tid)
     else:
         send({"id": rid, "result": {}})

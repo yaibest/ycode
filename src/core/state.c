@@ -273,6 +273,7 @@ void yc_thread_free(yc_thread *t) {
     free(t->config_json);
     free(t->want_config);
     free(t->usage);
+    for (int i = 0; i < t->nqueue; i++) { free(t->queue[i].text); free(t->queue[i].files); }
     free(t->bg);
     free(t->resume_at);
     for (yc_msg *m = t->deferred, *n; m; m = n) { n = m->next; yc_msg_free(m); }
@@ -530,6 +531,17 @@ void yc_sub_thread_end(yc_thread *x, bool failed) {
     yc_emit(m);
     yc_save_thread(x);
     yc_emit_thread(x);
+}
+
+void yc_ev_limits(yc_thread *t, const char *limits_json) {
+    if (!t->agent || !limits_json) return;
+    char *key = yc_printf("limits:%s", t->agent);
+    yc_agent_opts_put(key, limits_json);   /* the account's, not the thread's: every thread of that agent shows it */
+    free(key);
+}
+
+void yc_ev_limit_hit(yc_thread *t, int64_t resets) {
+    if (resets > (int64_t)time(NULL)) t->limit_until = resets;
 }
 
 void yc_ev_tool_tokens(yc_thread *t, const char *tool_id, int tokens) {
@@ -799,7 +811,19 @@ void yc_ev_turn_ended(yc_thread *t, const char *stop, const char *error) {
     t->pending = 0;
     t->turn_started_ms = 0;
     yc_emit_summary(t);
-    if (error) yc_add_note(t, IT_ERROR, error);
+    if (!error) t->limit_until = 0;   /* a limit said but the turn went well: nothing to go on with */
+    if (error) {
+        yc_add_note(t, IT_ERROR, error);
+        if (t->limit_until) {   /* a usage limit: the error says when it goes on (msg.h YC_LIMIT_MARGIN) */
+            yc_item *e = &t->items[t->nitems - 1];
+            char *in = yc_printf("{\"continue_at\":%lld}", (long long)t->limit_until);
+            yc_replace(&e->input, in);
+            free(in);
+            t->limit_item = e->seq;
+            yc_item_emit(t, e);
+            yc_item_save(t, e);
+        }
+    }
     else if (stop && !strcmp(stop, "cancelled")) yc_add_note(t, IT_INFO, YC_T("core-stopped"));
     else if (stop && strcmp(stop, "end_turn")) {
         char *note = yc_t("core-turn-ended", stop, NULL);
@@ -810,7 +834,10 @@ void yc_ev_turn_ended(yc_thread *t, const char *stop, const char *error) {
     yc_flush_all();
     yc_save_thread(t);
     yc_emit_thread(t);   /* the session view sorts by when a thread last worked */
+    t->cancel_at = 0;
+    t->unresponsive = false;
     yc_set_status(t, error ? TH_ERROR : TH_IDLE);
+    yc_queue_turn_ended(t, !error && (!stop || strcmp(stop, "cancelled")));   /* the next message waiting, or held */
 }
 
 void yc_ev_ready(yc_thread *t) {

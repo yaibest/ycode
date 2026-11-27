@@ -16,6 +16,9 @@ MODELS = [
 effort = "medium"
 
 LOCK = threading.Lock()   # the background branch writes from a thread of its own
+ACTIVE = threading.Event()   # a "steady" turn runs (in a thread): a user message now is steered into it
+STEERS = []
+LIMITED = []   # "limit" was refused once: the next time it goes through
 
 def send(obj):
     with LOCK:
@@ -41,6 +44,29 @@ def tool_result(tool_id, text, parent=None):
 def turn(text):
     send({"type": "system", "subtype": "init", "session_id": SESSION, "model": "mock-big", "permissionMode": "default",
           "slash_commands": [], "tools": ["Agent", "Read", "Bash"]})
+    send({"type": "rate_limit_event", "rate_limit_info": {"status": "allowed", "resetsAt": int(time.time()) + 3600, "rateLimitType": "five_hour",
+          "utilization": 0.34, "unifiedWindows": {"five_hour": {"utilization": 0.34, "resetsAt": int(time.time()) + 3600, "status": "allowed"},
+                                                  "seven_day": {"utilization": 0.77, "resetsAt": int(time.time()) + 86400, "status": "allowed_warning"}}}})
+    if "limit" in text and not LIMITED:   # the usage limit hit, reset in 2 s (rate_limit_event "rejected", the result an error)
+        LIMITED.append(1)
+        send({"type": "rate_limit_event", "rate_limit_info": {"status": "rejected", "resetsAt": int(time.time()) + 2, "rateLimitType": "five_hour",
+              "utilization": 1.0, "unifiedWindows": {"five_hour": {"utilization": 1.0, "resetsAt": int(time.time()) + 2, "status": "rejected"}}}})
+        send({"type": "result", "subtype": "success", "is_error": True, "result": "You've hit your limit", "session_id": SESSION})
+        return True
+    if "steady" in text:   # a turn that takes a while; what is written meanwhile is read by it (as 2.1.319 does)
+        def run():
+            bash = "toolu_s_" + uuid.uuid4().hex[:6]
+            assistant([{"type": "tool_use", "id": bash, "name": "Bash", "input": {"command": "sleep 2"}}])
+            time.sleep(2.5)
+            tool_result(bash, "")
+            say("first" + "".join(" / " + s for s in STEERS))
+            del STEERS[:]
+            send({"type": "result", "subtype": "success", "is_error": False, "session_id": SESSION, "total_cost_usd": 0.0,
+                  "usage": {"input_tokens": 1, "output_tokens": 1}})
+            ACTIVE.clear()
+        ACTIVE.set()
+        threading.Thread(target=run, daemon=True).start()
+        return False
     if text.startswith("/context"):   # a local command: its answer whole, nothing streamed (as 2.1.319)
         assistant([{"type": "text", "text": "## Context Usage\n\n**Tokens:** 25.3k / 200k (13%)"}])
     elif text.startswith("/compact"):   # status compacting, then its boundary (captured 2026-11-27)
@@ -84,6 +110,7 @@ def turn(text):
         say("Done.")
     send({"type": "result", "subtype": "success", "is_error": False, "session_id": SESSION, "total_cost_usd": 0.0,
           "usage": {"input_tokens": 1, "output_tokens": 1}})
+    return True
 
 for line in sys.stdin:
     try:
@@ -109,4 +136,5 @@ for line in sys.stdin:
     elif kind == "user":
         content = msg.get("message", {}).get("content", [])
         text = " ".join(b.get("text", "") for b in content if isinstance(b, dict))
+        if ACTIVE.is_set(): STEERS.append(text); continue   # into the running turn
         turn(text)

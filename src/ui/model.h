@@ -84,6 +84,10 @@ typedef struct {
     int64_t parent;               /* a sub-agent's conversation: its parent thread and the row there (parent_seq), 0 none */
     int parent_seq;
     int64_t sub_view;             /* the sub-agent conversation shown beside this one, 0 none */
+    struct ui_queued { int id; char *text, *files; } *queue;   /* messages for after the running turn (EV_QUEUE) */
+    int nqueue;
+    bool queue_held;              /* they wait for "go on" (the turn before was stopped or failed, or after a restart) */
+    bool unresponsive;            /* it did not stop when asked (EV_STATUS i2): it can be stopped by force */
     int reveal_seq, reveal_frames;   /* the conversation goes to this item (a sub-agent's card) for so many frames, 0 none */
     uint64_t opts_ver;
     bool draft_worktree;          /* a draft's: the thread it becomes gets a worktree */

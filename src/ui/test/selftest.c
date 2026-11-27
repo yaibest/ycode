@@ -4,6 +4,7 @@
 #include "ui/term/term.h"
 #include "ui/res.h"
 #include "ui/ui_internal.h"
+#include "os/notify.h"
 #include <cui/cui_render.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -49,6 +50,16 @@ static void next(int step) { S.step = step; S.step_t = yc_now(); }
  * menu, starting a run) in the same step, only in the one after. */
 /* a thread's folder (its root), for the calls that name a folder by its root */
 static int64_t troot(int64_t thread) { ui_thread *x = model_thread(thread); return x ? x->root : 0; }
+
+static struct { char id[64], title[160]; bool ask; } notes[16];   /* NOTIFY: what was posted */
+static int nnotes;
+static void note_sink(const char *id, const char *title, const char *body, bool ask) {
+    (void)body;
+    if (nnotes == 16) return;
+    snprintf(notes[nnotes].id, sizeof notes[0].id, "%s", id);
+    snprintf(notes[nnotes].title, sizeof notes[0].title, "%s", title);
+    notes[nnotes++].ask = ask;
+}
 
 static void shot(const char *name) { S.shot_pending = true; snprintf(S.shot_name, sizeof S.shot_name, "%s", name); }
 
@@ -2434,6 +2445,288 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             fprintf(stderr, "selftest: codexsub children=%d conversation=%d\n", children, sub_ok);
             if (th) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 0, 0);   /* the scenarios after this one are the mock's */
             clear_env("YCODE_SELFTEST_CODEXSUB");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_NOTIFY") && yc_now() - S.step_t > 1.5) {   /* notifications: a request (answered on it), a turn's end */
+            static int phase, asked, answered, ended;
+            static int64_t th;
+            static double at;
+            ui_thread *w = th ? model_thread(th) : NULL;
+            if (phase == 0) {
+                if (!t) break;
+                ui_notify_test(note_sink);   /* the window is hidden: the person is not looking */
+                nnotes = 0;
+                M.select_next_new = t->project;
+                ui_cmd(CMD_NEW_THREAD, t->project, 0, "mock", "write the file", 0, 0);
+                th = -t->id;
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if ((!t || t->id == -th) && yc_now() - at < 10) break;
+                th = t ? t->id : 0;
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {   /* its write waits: a notification with the buttons; allowed from it */
+                int k = -1;
+                for (int i = 0; i < nnotes; i++) if (!strncmp(notes[i].id, "ask-", 4)) k = i;
+                if (k < 0 && yc_now() - at < 10) break;
+                asked = k >= 0 && notes[k].ask;
+                if (k >= 0) ui_notify_test_answer(notes[k].id, YC_NOTIFY_ALLOW);
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {   /* answered as the card would: the turn goes on and ends; its end notified */
+                int k = -1;
+                for (int i = 0; i < nnotes; i++) if (!strncmp(notes[i].id, "end-", 4)) k = i;
+                bool allowed = false;
+                for (int i = 0; w && i < w->nitems; i++) allowed |= w->items[i].kind == IT_PERMISSION && w->items[i].resolved == 1;
+                if ((k < 0 || !allowed) && yc_now() - at < 15) break;
+                answered = allowed;
+                ended = k >= 0 && strstr(notes[k].title, "done") != NULL;
+                phase = 4; break;
+            }
+            fprintf(stderr, "selftest: notify asked=%d answered=%d ended=%d posts=%d\n", asked, answered, ended, nnotes);
+            ui_notify_test(NULL);
+            if (th) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 0, 0);
+            clear_env("YCODE_SELFTEST_NOTIFY");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_LIMITS") && yc_now() - S.step_t > 1.5) {   /* usage limits shown; a turn that hit one goes on at the reset */
+            static int phase, k, shown[2], marked[2], went_on, called_off;
+            static int64_t th[2];
+            static double at;
+            ui_thread *w = th[k] ? model_thread(th[k]) : NULL;
+            int users = 0;
+            const ui_item *err = NULL;
+            for (int i = 0; w && i < w->nitems; i++) {
+                users += w->items[i].kind == IT_USER;
+                if (w->items[i].kind == IT_ERROR) err = &w->items[i];
+            }
+            bool idle = w && !ui_thread_busy(w) && w->nitems && w->items[w->nitems - 1].loaded;
+            if (phase == 0) {
+                if (!t) break;
+                M.select_next_new = t->project;
+                ui_cmd(CMD_NEW_THREAD, t->project, 0, k ? "mock-codex" : "mock-claude", "hi", 0, 0);
+                th[k] = -t->id;
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if ((!t || t->id == -th[k]) && yc_now() - at < 10) break;
+                th[k] = t ? t->id : 0;
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {   /* the status bar: the account's windows */
+                const char *want = k ? "5h 42% \xc2\xb7 week 81%" : "5h 34% \xc2\xb7 week 77%";
+                if ((!idle || strcmp(ui_status_test_limits(), want)) && yc_now() - at < 10) break;
+                shown[k] = !strcmp(ui_status_test_limits(), want);
+                if (!shown[k]) fprintf(stderr, "selftest: limits said %s\n", ui_status_test_limits());
+                ui_cmd(CMD_PROMPT, 0, w->id, "limit please", NULL, 0, 0);
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {   /* the limit: the error says when it goes on */
+                bool mark = err && err->input && strstr(err->input, "\"continue_at\":") && !strstr(err->input, "\"continue_at\":0");
+                if ((!mark || !idle) && yc_now() - at < 10) break;
+                marked[k] = mark;
+                shot(k ? "limit-codex" : "limit-claude");
+                if (k) ui_cmd(CMD_NO_AUTO_CONTINUE, 0, w->id, NULL, NULL, 0, 0);   /* Codex: called off */
+                at = yc_now(); phase = 4; break;
+            }
+            if (phase == 4) {
+                if (k == 0) {   /* reset (2 s, no margin here): its message again, answered this time */
+                    if ((users < 3 || !idle) && yc_now() - at < 12) break;
+                    went_on = users == 3 && w->items[w->nitems - 1].kind != IT_ERROR;
+                    k = 1; phase = 0; break;
+                }
+                if (yc_now() - at < 4) break;   /* past the reset: nothing more */
+                called_off = users == 2 && err && err->input && strstr(err->input, "\"continue_at\":0");
+                phase = 5; break;
+            }
+            fprintf(stderr, "selftest: limits shown=%d,%d marked=%d,%d went_on=%d called_off=%d\n", shown[0], shown[1], marked[0], marked[1], went_on, called_off);
+            for (int i = 0; i < 2; i++) if (th[i] > 0) ui_cmd(CMD_DELETE_THREAD, 0, th[i], NULL, NULL, 0, 0);
+            clear_env("YCODE_SELFTEST_LIMITS");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_QUEUE") && yc_now() - S.step_t > 1.5) {   /* messages while a turn runs: queued, sent after it; held after a stop */
+            static int phase, queued, rows, removed, autosent, held, resumed;
+            static int64_t th;
+            static double at;
+            ui_thread *w = th ? model_thread(th) : NULL;
+            for (int i = 0; w && i < w->nitems; i++)   /* its writes allowed as they come */
+                if (w->items[i].kind == IT_PERMISSION && !w->items[i].resolved) {
+                    yc_msg *m = yc_msg_new(CMD_PERMISSION); m->thread = w->id; m->seq = w->items[i].seq; m->s1 = pick_allow(w->items[i].input);
+                    yc_core_send(m);
+                    w->items[i].resolved = 1;
+                }
+            int users = 0;
+            for (int i = 0; w && i < w->nitems; i++) users += w->items[i].kind == IT_USER;
+            if (phase == 0) {
+                if (!t) break;
+                M.select_next_new = t->project;
+                ui_cmd(CMD_NEW_THREAD, t->project, 0, "mock", "steady please", 0, 0);
+                th = -t->id;
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if ((!t || t->id == -th) && yc_now() - at < 10) break;
+                th = t ? t->id : 0;
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {   /* running: two more, queued */
+                if ((!w || !ui_thread_busy(w)) && yc_now() - at < 10) break;
+                ui_cmd(CMD_PROMPT, 0, w->id, "second", NULL, 0, 0);
+                ui_cmd(CMD_PROMPT, 0, w->id, "third", NULL, 1, 0);   /* asked to steer: the ACP agent cannot, so queued */
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {
+                if (w->nqueue < 2 && yc_now() - at < 5) break;
+                queued = w->nqueue == 2 && !strcmp(w->queue[0].text, "second") && !strcmp(w->queue[1].text, "third");
+                phase = 4; break;
+            }
+            if (phase == 4) {   /* built once: two outlined messages after the conversation */
+                rows = ui_chat_test_queued();
+                shot("queue");
+                if (w->nqueue == 2) ui_cmd(CMD_QUEUE, 0, w->id, NULL, NULL, YC_QUEUE_REMOVE, w->queue[1].id);
+                at = yc_now(); phase = 5; break;
+            }
+            if (phase == 5) {   /* the first turn over: "second" goes by itself */
+                if (w->nqueue == 2 && yc_now() - at < 5) break;
+                removed = w->nqueue == 1;
+                at = yc_now(); phase = 6; break;
+            }
+            if (phase == 6) {
+                if ((users < 2 || ui_thread_busy(w) || w->nqueue) && yc_now() - at < 20) break;
+                autosent = users == 2 && !w->nqueue;
+                ui_cmd(CMD_PROMPT, 0, w->id, "steady three", NULL, 0, 0);
+                at = yc_now(); phase = 7; break;
+            }
+            if (phase == 7) {   /* running: one queued, then stopped: it stays, held */
+                if (!ui_thread_busy(w) && yc_now() - at < 10) break;
+                ui_cmd(CMD_PROMPT, 0, w->id, "fourth", NULL, 0, 0);
+                at = yc_now(); phase = 8; break;
+            }
+            if (phase == 8) {
+                if (!w->nqueue && yc_now() - at < 5) break;
+                ui_cmd(CMD_CANCEL, 0, w->id, NULL, NULL, 0, 0);
+                at = yc_now(); phase = 9; break;
+            }
+            if (phase == 9) {
+                if ((ui_thread_busy(w) || !w->queue_held) && yc_now() - at < 10) break;
+                held = !ui_thread_busy(w) && w->queue_held && w->nqueue == 1;
+                shot("queue-held");
+                ui_cmd(CMD_QUEUE, 0, w->id, NULL, NULL, YC_QUEUE_RESUME, 0);
+                at = yc_now(); phase = 10; break;
+            }
+            if (phase == 10) {
+                if ((users < 4 || w->nqueue || ui_thread_busy(w)) && yc_now() - at < 20) break;
+                resumed = users == 4 && !w->nqueue && !w->queue_held;
+                phase = 11; break;
+            }
+            fprintf(stderr, "selftest: queue queued=%d rows=%d removed=%d auto=%d held=%d resumed=%d\n", queued, rows, removed, autosent, held, resumed);
+            if (th) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 0, 0);
+            clear_env("YCODE_SELFTEST_QUEUE");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_STEER") && yc_now() - S.step_t > 1.5) {   /* a message steered into a running turn (Claude, Codex) */
+            static int phase, k, steered[2];
+            static int64_t th[2];
+            static double at;
+            ui_thread *w = th[k] ? model_thread(th[k]) : NULL;
+            if (phase == 0) {
+                if (!t) break;
+                M.select_next_new = t->project;
+                ui_cmd(CMD_NEW_THREAD, t->project, 0, k ? "mock-codex" : "mock-claude", "steady please", 0, 0);
+                th[k] = -t->id;
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if ((!t || t->id == -th[k]) && yc_now() - at < 10) break;
+                th[k] = t ? t->id : 0;
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {   /* its turn under way: the message into it */
+                if ((!w || w->status != TH_RUNNING || yc_now() - at < 0.8) && yc_now() - at < 10) break;
+                ui_cmd(CMD_PROMPT, 0, w->id, "BANANA", NULL, 1, 0);
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {   /* one turn: the steered row, the reply after both */
+                bool row = false, reply = false;
+                int users = 0;
+                for (int i = 0; w && i < w->nitems; i++) {
+                    const ui_item *it = &w->items[i];
+                    users += it->kind == IT_USER;
+                    row |= it->kind == IT_STEER && it->status == 0 && it->text.p && !strcmp(it->text.p, "BANANA");
+                    reply |= it->kind == IT_TEXT && it->text.p && strstr(it->text.p, "first / BANANA");
+                }
+                bool done = w && !ui_thread_busy(w) && row && reply;
+                if (!done && yc_now() - at < 10) break;
+                steered[k] = done && users == 1 && !w->nqueue;
+                shot(k ? "steer-codex" : "steer-claude");
+                if (k == 0) { k = 1; phase = 0; break; }
+                phase = 4; break;
+            }
+            fprintf(stderr, "selftest: steer claude=%d codex=%d\n", steered[0], steered[1]);
+            for (int i = 0; i < 2; i++) if (th[i] > 0) ui_cmd(CMD_DELETE_THREAD, 0, th[i], NULL, NULL, 0, 0);
+            clear_env("YCODE_SELFTEST_STEER");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_FORCESTOP") && yc_now() - S.step_t > 1.5) {   /* a stop the agent never takes: unresponsive, stopped by force */
+            static int phase, unresp, stopped, again;
+            static int64_t th;
+            static double at;
+            ui_thread *w = th ? model_thread(th) : NULL;
+            for (int i = 0; w && i < w->nitems; i++)
+                if (w->items[i].kind == IT_PERMISSION && !w->items[i].resolved) {
+                    yc_msg *m = yc_msg_new(CMD_PERMISSION); m->thread = w->id; m->seq = w->items[i].seq; m->s1 = pick_allow(w->items[i].input);
+                    yc_core_send(m);
+                    w->items[i].resolved = 1;
+                }
+            if (phase == 0) {
+                if (!t) break;
+                M.select_next_new = t->project;
+                ui_cmd(CMD_NEW_THREAD, t->project, 0, "mock", "hang please", 0, 0);
+                th = -t->id;
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if ((!t || t->id == -th) && yc_now() - at < 10) break;
+                th = t ? t->id : 0;
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {
+                if ((!w || w->status != TH_RUNNING || yc_now() - at < 0.5) && yc_now() - at < 10) break;
+                ui_cmd(CMD_CANCEL, 0, w->id, NULL, NULL, 0, 0);
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {   /* YCODE_STOP_GRACE (1 s here): unresponsive, the force stop offered */
+                if (!w->unresponsive && yc_now() - at < 8) break;
+                unresp = w->unresponsive && ui_thread_busy(w);
+                at = yc_now(); phase = 4; break;
+            }
+            if (phase == 4) { shot("force-stop"); ui_cmd(CMD_FORCE_STOP, 0, w->id, NULL, NULL, 0, 0); at = yc_now(); phase = 5; break; }
+            if (phase == 5) {
+                if (ui_thread_busy(w) && yc_now() - at < 8) break;
+                stopped = !ui_thread_busy(w) && !w->unresponsive;
+                ui_cmd(CMD_PROMPT, 0, w->id, "hello again", NULL, 0, 0);   /* the agent again, on the same session */
+                at = yc_now(); phase = 6; break;
+            }
+            if (phase == 6) {
+                int users = 0;
+                bool replied = false;
+                for (int i = 0; w && i < w->nitems; i++) {
+                    users += w->items[i].kind == IT_USER;
+                    if (users == 2 && w->items[i].kind == IT_TEXT) replied = true;
+                }
+                if ((!replied || ui_thread_busy(w)) && yc_now() - at < 15) break;
+                again = replied && !ui_thread_busy(w);
+                phase = 7; break;
+            }
+            fprintf(stderr, "selftest: forcestop unresponsive=%d stopped=%d again=%d\n", unresp, stopped, again);
+            if (th) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 0, 0);
+            clear_env("YCODE_SELFTEST_FORCESTOP");
             S.step_t = yc_now() - 1.0;
             break;
         }

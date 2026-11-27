@@ -81,3 +81,4 @@ core-run-not-json = .ycode/run.json 不是有效的 JSON。
 core-run-not-list = "configurations" 应该是一个列表。
 core-run-incomplete = .ycode/run.json 中的第 { $a } 个配置需要名称和命令。
 core-cmd-compact = 压缩上下文：把目前的对话总结成摘要
+core-queue-full = 队列已满：先发出或删掉一条。

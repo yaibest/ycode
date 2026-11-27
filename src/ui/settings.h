@@ -26,6 +26,8 @@ enum {
     PREF_DIFF_INLINE,       /* git.diffInline: the diff tab in one column */
     PREF_TERM_SIZE,         /* terminal.fontSize: 9..24 */
     PREF_TERM_PLACE,        /* terminal.placeThreadPage: panel, bottom (C: a tab of the panel, or a drawer under the content as A has) */
+    PREF_FOLLOWUP,          /* chat.followUp: queue, steer (a message sent while the agent works; Cmd+Enter the other) */
+    PREF_NOTIFY,            /* chat.notifications: a system notification when an agent ends, fails or waits for you */
     PREF_COUNT
 };
 

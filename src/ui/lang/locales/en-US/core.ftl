@@ -82,3 +82,4 @@ core-run-not-json = .ycode/run.json is not valid JSON.
 core-run-not-list = "configurations" should be a list.
 core-run-incomplete = Configuration { $a } in .ycode/run.json needs a name and a command.
 core-cmd-compact = Compact the context: summarize the conversation so far
+core-queue-full = The queue is full: send or remove a message first.

@@ -38,6 +38,7 @@ typedef struct {
     int nagents;
     bool have_commands;           /* the list with descriptions came (initialize, commands_changed): init's names alone not used */
     bool streamed;                /* text or thinking came streamed for the assistant message on its way (else it is taken whole) */
+    int64_t limited_until;        /* rate_limit_event said "rejected": its reset (Unix s); a turn failing now hit that limit */
 } cl_sess;
 
 static cl_sess *sess(yc_thread *t) { return t->drv; }
@@ -385,6 +386,7 @@ static void on_result(yc_thread *t, yyjson_val *msg) {
     free(ctext);
     const char *subtype = yc_jstr(msg, "subtype");
     bool is_error = yyjson_get_bool(yyjson_obj_get(msg, "is_error"));
+    if ((is_error || (subtype && !strncmp(subtype, "error", 5))) && s->limited_until) yc_ev_limit_hit(t, s->limited_until);   /* it goes on at the reset */
     if (subtype && !strcmp(subtype, "error_during_execution") && t->status == TH_RUNNING && !is_error) {
         yc_ev_turn_ended(t, "cancelled", NULL);
     } else if (is_error || (subtype && strncmp(subtype, "error", 5) == 0)) {
@@ -631,6 +633,33 @@ static void on_system(yc_thread *t, yyjson_val *msg) {
     }
 }
 
+/* rate_limit_event (every request): the account's windows as msg.h's limits ("five_hour" is 5h, "seven_day" a week);
+ * "rejected": a limit hit, its reset kept for the turn's end */
+static void on_rate_limit(yc_thread *t, yyjson_val *msg) {
+    yyjson_val *info = yyjson_obj_get(msg, "rate_limit_info"), *wins = yyjson_obj_get(info, "unifiedWindows"), *k, *v;
+    size_t i, n;
+    yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *arr = yyjson_mut_arr(d);
+    if (yyjson_is_obj(wins)) yyjson_obj_foreach(wins, i, n, k, v) {
+        const char *key = yyjson_get_str(k);
+        if (!key || !yyjson_is_obj(v) || yyjson_mut_arr_size(arr) >= 8) continue;
+        yyjson_mut_val *o = yyjson_mut_obj(d);
+        yyjson_mut_obj_add_strcpy(d, o, "name", !strcmp(key, "five_hour") ? "5h" : !strcmp(key, "seven_day") ? "week" : key);
+        double u = yyjson_get_num(yyjson_obj_get(v, "utilization"));
+        yyjson_mut_obj_add_int(d, o, "used", u > 0 && u < 100 ? (int)(u * 100 + 0.5) : u >= 100 ? 100 : 0);
+        yyjson_mut_obj_add_int(d, o, "resets", yc_jcount(yyjson_get_num(yyjson_obj_get(v, "resetsAt"))));
+        yyjson_mut_arr_append(arr, o);
+    }
+    yyjson_mut_doc_set_root(d, arr);
+    char *json = yyjson_mut_arr_size(arr) ? yyjson_mut_write(d, 0, NULL) : NULL;
+    yyjson_mut_doc_free(d);
+    yc_ev_limits(t, json);
+    free(json);
+    const char *st = yc_jstr(info, "status");
+    if (st && !strcmp(st, "rejected")) sess(t)->limited_until = yc_jcount(yyjson_get_num(yyjson_obj_get(info, "resetsAt")));
+    else sess(t)->limited_until = 0;
+}
+
 static void on_message(yc_rpc *r, yyjson_val *msg, void *u) {
     yc_thread *t = u;
     if (!t || !t->drv) return;
@@ -644,6 +673,7 @@ static void on_message(yc_rpc *r, yyjson_val *msg, void *u) {
     else if (!strcmp(type, "control_request")) on_control_request(t, msg);
     else if (!strcmp(type, "control_response")) on_control_response(t, msg);
     else if (!strcmp(type, "control_cancel_request")) on_control_cancel(t, msg);
+    else if (!strcmp(type, "rate_limit_event")) on_rate_limit(t, msg);
 }
 
 static void free_sess(cl_sess *s) {
@@ -805,6 +835,14 @@ static bool drv_rollback(yc_thread *t, int keep) {
     return true;
 }
 
+/* A message written while a turn runs is read by that turn (2.1.319, checked 2026-11-27: one result, the
+ * reply following both); none runs: the core queues it. */
+static bool drv_steer(yc_thread *t, const char *text, const yc_files *files) {
+    if (!t->drv || !sess(t)->in_turn) return false;
+    send_user(sess(t), text, files);
+    return true;
+}
+
 const yc_driver YC_DRIVER_CLAUDE = {
-    "claude", drv_prompt, drv_cancel, drv_answer, drv_set_config, drv_shutdown, drv_can_rollback, drv_rollback,
+    "claude", drv_prompt, drv_cancel, drv_answer, drv_set_config, drv_shutdown, drv_can_rollback, drv_rollback, drv_steer,
 };

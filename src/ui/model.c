@@ -111,6 +111,33 @@ static void free_configs(ui_thread *t) {
     t->nconfigs = 0;
 }
 
+static void free_queue(ui_thread *t) {
+    for (int i = 0; i < t->nqueue; i++) { free(t->queue[i].text); free(t->queue[i].files); }
+    free(t->queue);
+    t->queue = NULL;
+    t->nqueue = 0;
+}
+
+static void parse_queue(ui_thread *t, const char *json) {
+    free_queue(t);
+    yyjson_doc *d = json ? yyjson_read(json, strlen(json), 0) : NULL;
+    yyjson_val *arr = yyjson_doc_get_root(d), *q;
+    size_t i, n;
+    if (yyjson_is_arr(arr) && yyjson_arr_size(arr)) {
+        t->queue = calloc(yyjson_arr_size(arr), sizeof *t->queue);
+        if (!t->queue) abort();
+        yyjson_arr_foreach(arr, i, n, q) {
+            const char *text = yyjson_get_str(yyjson_obj_get(q, "text"));
+            if (!text) continue;
+            struct ui_queued *k = &t->queue[t->nqueue++];
+            k->id = (int)yyjson_get_int(yyjson_obj_get(q, "id"));
+            k->text = yc_strdup(text);
+            k->files = yc_strdup(yyjson_get_str(yyjson_obj_get(q, "files")));
+        }
+    }
+    yyjson_doc_free(d);
+}
+
 static void free_commands(ui_thread *t) {
     for (int i = 0; i < t->ncmds; i++) { free(t->cmds[i].name); free(t->cmds[i].description); free(t->cmds[i].hint); }
     free(t->cmds);
@@ -330,7 +357,7 @@ static void free_thread(ui_thread *t) {
     for (int i = 0; i < t->nattach; i++) free(t->attach[i]);
     free(t->attach);
     free(t->title); free(t->agent); free(t->branch); free(t->worktree); free(t->cost);
-    free(t->ask_title); free(t->ask_options); free(t->ask_detail); free(t->opts_agent); free(t->bg); free_agents(t); free_commands(t); free(t->cmds_agent);
+    free(t->ask_title); free(t->ask_options); free(t->ask_detail); free(t->opts_agent); free(t->bg); free_agents(t); free_commands(t); free(t->cmds_agent); free_queue(t);
     free(t);
 }
 
@@ -1199,6 +1226,7 @@ void model_apply(yc_msg *m) {
         ui_thread *t = model_thread(m->thread);
         if (!t) break;
         t->status = m->i1;   /* the turn's start comes with EV_SUMMARY: the core's clock (R7) */
+        t->unresponsive = m->i2 != 0;
         break;
     }
     case EV_SUMMARY: {
@@ -1249,6 +1277,11 @@ void model_apply(yc_msg *m) {
             it->ver = m->ver;
         }
         if (t) ui_res_note_ver(ui_rkey(RK_ITEMS, t->id), m->ver);
+        break;
+    }
+    case EV_QUEUE: {
+        ui_thread *t = model_thread(m->thread);
+        if (t) { parse_queue(t, m->s1); t->queue_held = m->i1 != 0; }
         break;
     }
     case EV_COMMANDS: {
