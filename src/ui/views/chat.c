@@ -481,6 +481,17 @@ static int64_t toggle_last;      /* self test: this thread's last run opens or c
 const char *ui_chat_test_group(int *built) { *built = groups_built; return group_label; }
 void ui_chat_test_toggle_group(int64_t thread) { toggle_last = thread; }
 
+/* PREF_TOOL_DENSITY: 1 leaves out the tool calls that finished and worked, 2 every finished one and the
+ * thoughts (only what runs now shows). Sub-agents' cards stay (what was delegated matters), as do the
+ * open questions; a tool whose page is not here yet counts as a tool. By the index: no page needed. */
+static bool gone_by_density(const ui_item *it, int density, bool streaming) {
+    if (it->kind == IT_THOUGHT) return density == 2 && !streaming;   /* a thought has no status: the busy thread's last one streams */
+    bool running = it->status == CUI_TASK_RUNNING || it->status == CUI_TASK_PENDING;
+    if (it->kind != IT_TOOL || running) return false;
+    if (it->loaded && tool_kind_of(it) == TK_AGENT) return false;
+    return it->status == CUI_TASK_DONE || density == 2;
+}
+
 /* this frame's runs, before anything is laid out: O(items), as the other passes over the index */
 static void fold_runs(ui_thread *t, double now) {
     if (toggle_last == t->id) {
@@ -493,9 +504,13 @@ static void fold_runs(ui_thread *t, double now) {
                 break;
             }
     }
+    int density = ui_pref(PREF_TOOL_DENSITY);
+    bool busy = ui_thread_busy(t);
+    for (int i = 0; i < t->nitems; i++) t->items[i].gone = density && gone_by_density(&t->items[i], density, busy && i == t->nitems - 1);
     for (int i = 0; i < t->nitems;) {
+        if (t->items[i].gone) { t->items[i].fold = FOLD_HIDDEN; i++; continue; }
         int j = i;
-        while (j < t->nitems && t->items[j].kind == IT_TOOL) j++;
+        while (j < t->nitems && t->items[j].kind == IT_TOOL && !t->items[j].gone) j++;
         if (j - i >= 2) {
             bool open = item_open(run_key(t, &t->items[i]), false);
             t->items[i].fold = open ? FOLD_HEAD_OPEN : FOLD_HEAD;
@@ -511,7 +526,7 @@ static void fold_runs(ui_thread *t, double now) {
  * by kind ("Read 3 files, ran 2 commands"), with the icon of the kind it did most. */
 static void tool_group(cui_ctx *ui, ui_thread *t, int head) {
     int counts[TK_COUNT] = { 0 }, last_running = -1, failed = 0, i = head;
-    for (; i < t->nitems && t->items[i].kind == IT_TOOL; i++) {
+    for (; i < t->nitems && t->items[i].kind == IT_TOOL && !t->items[i].gone; i++) {
         const ui_item *m = &t->items[i];
         counts[tool_kind_of(m)]++;
         if (m->status == CUI_TASK_RUNNING || m->status == CUI_TASK_PENDING) last_running = i;
@@ -1000,6 +1015,47 @@ static void queued_messages(cui_ctx *ui, ui_thread *t) {
 }
 
 /* it did not stop when asked: say so, over the composer, with the force stop */
+/* ---- quoting a reply (t3code's "cite in composer"): text selected in the conversation, "Quote" over the
+ * composer puts it there as "> " lines. A press on the button clears the selection (CUI clears it on a press
+ * elsewhere), so the text is kept here and the button stays until the press is over. */
+#define QUOTE_MAX 4000   /* the selection quoted, cut there (at a character) */
+static char quote_text[QUOTE_MAX + 1];
+static bool quote_down;   /* the pointer was down last frame with a quote kept */
+
+static void quote_into(ui_thread *t, const char *sel) {
+    size_t at = strlen(t->draft), cap = sizeof t->draft;
+    if (at && at + 2 < cap) { if (t->draft[at - 1] != '\n') t->draft[at++] = '\n'; t->draft[at++] = '\n'; t->draft[at] = 0; }
+    for (const char *p = sel; *p && at + 4 < cap;) {
+        size_t n = strcspn(p, "\n");
+        if (at + n + 4 >= cap) n = cap - at - 4;
+        t->draft[at++] = '>'; t->draft[at++] = ' ';
+        memcpy(t->draft + at, p, n);
+        at += n;
+        t->draft[at++] = '\n';
+        p += n;
+        if (*p == '\n') p++;
+    }
+    if (at + 1 < cap) t->draft[at++] = '\n';
+    t->draft[at] = 0;
+    t->want_focus = true;
+    t->caret_end = true;
+}
+
+void ui_chat_test_quote(ui_thread *t, const char *sel) { quote_into(t, sel); }   /* self test: as the button */
+
+static void quote_bar(cui_ctx *ui, ui_thread *t, const char *sel) {
+    if (sel && *sel) {
+        size_t n = strlen(sel);
+        if (n > QUOTE_MAX) { n = QUOTE_MAX; while (n && ((unsigned char)sel[n] & 0xC0) == 0x80) n--; }
+        if (n != strlen(quote_text) || memcmp(quote_text, sel, n)) { memcpy(quote_text, sel, n); quote_text[n] = 0; }
+    } else if (!quote_down) quote_text[0] = 0;
+    quote_down = quote_text[0] && cui_mouse_down(ui, CUI_MOUSE_LEFT);
+    if (!quote_text[0]) return;
+    cui_row(ui, .width = CUI_FILL, .justify = CUI_JUSTIFY_END) {
+        if (kit_button(ui, "quote", TR(chat_quote), KIT_BUTTON_NEUTRAL, true)) { quote_into(t, quote_text); quote_text[0] = 0; quote_down = false; }
+    }
+}
+
 static void unresponsive_bar(cui_ctx *ui, ui_thread *t) {
     cui_row(ui, .width = CUI_FILL, .gap = 10, .align = CUI_ALIGN_CENTER, .pad_x = 12, .pad_y = 6, .radius = 8, .bg = ui_c(yc_alpha(ui_pal()->error, 0.10f))) {
         kit_text(ui, TR(chat_unresponsive), .tone = KIT_TONE_ERROR, .fill = true);
@@ -1512,6 +1568,10 @@ static void idle_line(cui_ctx *ui, ui_thread *t, float height) {
     snprintf(idle_said, sizeof idle_said, "%s%s%s", w.before, w.name, w.after);
     cui_column(ui, .width = CUI_FILL, .height = CUI_PX(height), .justify = CUI_JUSTIFY_CENTER) {
         cui_canvas(ui, "idle", CUI_FILL, CUI_PX(96), paint_idle, &w, sizeof w);
+        if (!M.nthreads)   /* the first look: what the agents did before ycode can come in */
+            cui_row(ui, .width = CUI_FILL, .justify = CUI_JUSTIFY_CENTER) {
+                if (kit_link(ui, "idle-import", TR(chat_idle_import))) ui_import_open();
+            }
     }
 }
 
@@ -1618,6 +1678,7 @@ void ui_conversation_of(cui_ctx *ui, ui_thread *t, bool focused) {
                 }
                 cui_row(ui, .width = CUI_FILL, .justify = CUI_JUSTIFY_CENTER, .pad_x = 24, .pad_bottom = 16, .pad_top = 4) {
                     cui_column(ui, .width = CUI_FILL, .max_width = UI_CONTENT_WIDTH, .gap = 8) {
+                        if (body == self && !self->ask_seq) quote_bar(ui, self, cui_selectable_text(ui, "chat-text"));
                         if (self->unresponsive && ui_thread_busy(self)) unresponsive_bar(ui, self);
                         if (self->nbg || self->nagents) activity_bar(ui, self);
                         if (self->id > 0 && self->ask_seq) ask_card(ui, self, focused);   /* the composer (its draft kept) comes back once it is answered */

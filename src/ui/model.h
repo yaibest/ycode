@@ -24,6 +24,7 @@ typedef struct {
     bool waited;                  /* built as a placeholder, its content not here yet */
     double shown_at;              /* when its content came after that (cui_time): it fades in; 0 none */
     unsigned char fold;           /* the chat's, each frame: in a run of tool calls folded into one row (chat.c FOLD_*) */
+    bool gone;                    /* the chat's, each frame: left out by the tool-call density (PREF_TOOL_DENSITY); fold FOLD_HIDDEN */
 } ui_item;
 
 typedef struct {
@@ -68,6 +69,8 @@ typedef struct {
     char *ask_title, *ask_options, *ask_detail;
     yc_review review;             /* the last turn's changes not accepted yet (turn 0 none): "待验收" */
     bool want_focus;              /* its composer takes the keyboard next time it is built ("Continue") */
+    int hist_seq;                 /* Up in the composer: the message recalled (its item seq), 0 none */
+    bool caret_end;               /* the composer's caret to the end next frame (text put there) */
     bool is_draft;                /* a draft (model_draft): the UI's, id 0, a thread once its first message is sent */
     char *opts_agent;             /* with no session's options: the agent whose options (RK_AGENTOPTS) its configs are, and their version */
     bool configs_live;            /* its configs are its session's (EV_CONFIG), not its agent's last ones */

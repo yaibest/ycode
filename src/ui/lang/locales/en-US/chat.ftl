@@ -146,3 +146,14 @@ chat-unresponsive = The agent did not stop when asked.
 chat-force-stop = Stop it by force
 chat-limit-continue = Goes on by itself at { $time }, when the usage limit resets.
 chat-limit-cancel = Don't
+chat-quote = Quote in the message
+composer-stashed = { $n ->
+    [one] 1 stashed
+   *[other] { $n } stashed
+}
+composer-stash-tip = Drafts put aside with { $platform ->
+    [macos] ⌘S
+   *[other] Ctrl+S
+}: pick one to bring it back
+composer-stashed-toast = Draft stashed
+chat-idle-import = Import sessions from Claude Code or Codex

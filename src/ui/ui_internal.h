@@ -22,10 +22,12 @@
  *     fontface.c  finding a face in a font collection by its PostScript name
  *     textfit.c   fitting text into a width
  *     syncolor.c  syntax colors: the lexer's tokens as CUI spans
+ *     thumbs.c    thumbnails of pasted pictures for the composer's chips (Wuffs, cropped and scaled small)
  *   views/        the parts of the window
  *     chrome.c    the window's frame (Winc's): the cards, top bars, view switch, status bar
  *     sidebar.c   the sidebar: the project button, then the view (files, search, git), the threads panel at its foot
  *     threadpage.c  C's thread page: the conversation in the middle, the root's panel beside it (tabs, views, launcher)
+ *     importview.c  "Import sessions": Claude Code's and Codex's own sessions (RK_IMPORTS), made threads
  *     threadlist.c  the thread list: waiting ones pinned (answered in place), then each project's newest
  *     files.c     the files panel: the folder tree and a preview
  *     searchview.c  the sidebar's search across the folder (core/fs/search.c)
@@ -265,8 +267,25 @@ void ui_open_project(int64_t project);                     /* its first thread r
 void ui_thread_list_test_open_project(int64_t project);    /* self test: the project's header as clicked */                          /* the selected thread, else the draft shown */
 void ui_send_draft(ui_thread *d, const char *files_json);   /* the composer's send for a draft */
 void ui_compact(ui_thread *t);
+void ui_import_open(void);                                   /* importview.c: the agents' own sessions, to import */
+bool ui_import_is_open(void);
+void ui_import_dialog(cui_ctx *ui);
+void ui_import_send(const char *file, const char *agent, const char *folder, const char *session);   /* CMD_IMPORT_THREAD */
+int ui_import_test(bool go);
+void ui_import_open_set(bool open);
+int64_t ui_import_marked(const char *session);                                 /* self test: the sessions listed; go: the newest imported */
+void ui_trust_then_import(const char *folder, const char *file, const char *agent, const char *session);   /* actions.c */
 void ui_revert(ui_thread *t, int turn, bool keep_files);   /* back to after turn; its next message into the composer */
-void ui_composer_attach_json(ui_thread *t, const char *files_json);   /* composer.c: files (a JSON array of paths) attached */
+void ui_composer_attach_json(ui_thread *t, const char *files_json);
+void ui_composer_test_history(ui_thread *t, int dir);
+#define FOLD_HIDDEN_TEST 3                                    /* chat.c's FOLD_HIDDEN, for the self test */
+void ui_thumb_paste(cui_ctx *ui, int seq, const unsigned char *png, size_t n);   /* thumbs.c: a pasted picture's thumbnail */
+void ui_thumb_named(int seq, const char *path);              /* the paste's file named by the core */
+cui_texture ui_thumb(const char *path);                      /* an attached file's thumbnail, 0 none */
+void ui_composer_test_stash(ui_thread *t, bool put);       /* self test: Cmd+S, or the newest stash brought back */
+int ui_composer_stashed(const ui_thread *t);               /* drafts stashed for this composer */
+void ui_chat_test_quote(ui_thread *t, const char *sel);     /* self test: the selection quoted into the composer */
+void ui_composer_test_paste_text(ui_thread *t, const char *text);   /* self test: long text pasted (to a file) */       /* self test: Up (-1) / Down (+1) in the composer */   /* composer.c: files (a JSON array of paths) attached */
 ui_thread *ui_thread_on_root(int64_t root);                 /* who a folder's work goes to: the shown thread on it, else the newest */                               /* the agent compacts its context (when it has /compact) */
 void ui_create_thread(int64_t project, bool worktree);     /* a thread at once, with no message (self tests) */
 void ui_tab_open_draft(int64_t root);

@@ -317,6 +317,22 @@ static void cmd_mark(yc_thread *t, int what, int64_t value) {
     marks_emit(t);
 }
 
+/* An idle agent that can resume its session, nothing of it waiting: ended (msg.h YC_HIBERNATE_SECONDS) */
+static void check_hibernation(void) {
+    static double after;
+    if (!after) { const char *s = getenv("YCODE_HIBERNATE_SECONDS"); after = s && atof(s) > 0 ? atof(s) : YC_HIBERNATE_SECONDS; }
+    double now = yc_now();
+    for (yc_thread *t = CORE.threads; t; t = t->next) {
+        if (!t->drv || t->status != TH_IDLE || !t->idle_since || now - t->idle_since < after || !t->session) continue;
+        if (t->driver != &YC_DRIVER_CLAUDE && t->driver != &YC_DRIVER_CODEX) continue;   /* an ACP agent may not resume */
+        bool busy = t->pending || t->bg || t->nqueue || t->limit_until;
+        for (int k = 0; k < t->nsubs && !busy; k++) busy = !t->subs[k].ended_ms;
+        if (busy) continue;
+        t->driver->shutdown(t);   /* the next message starts it again on t->session */
+        t->idle_since = 0;
+    }
+}
+
 /* a snooze past its time: back in the list */
 static void check_snoozes(void) {
     int64_t now = (int64_t)time(NULL);
@@ -558,6 +574,7 @@ void yc_core_handle(yc_msg *m) {
     case CMD_QUEUE: if (t) cmd_queue(t, m->i1, m->seq, m->s1); break;
     case CMD_FORCE_STOP: if (t) cmd_force_stop(t); break;
     case CMD_NO_AUTO_CONTINUE: if (t && t->limit_until) limit_done(t); break;
+    case CMD_IMPORT_THREAD: yc_import_thread(m->s1, m->s2, m->s3, m->s4); break;
     case CMD_THREAD_MARK: if (t) cmd_mark(t, m->i1, (int64_t)(uint32_t)m->seq); break;
     case CMD_CANCEL: if (t) cmd_cancel(t); break;
     case CMD_PERMISSION: if (t) cmd_permission(t, m->seq, m->s1); break;
@@ -568,7 +585,7 @@ void yc_core_handle(yc_msg *m) {
     case CMD_RENAME_THREAD: if (t) yc_ev_title(t, m->s1); break;
     case CMD_REVERT: if (t) cmd_revert(t, m->i1, m->seq == 1); break;
     case CMD_REVIEWED: if (t && t->review.turn && (m->i1 == 0 || m->i1 == t->review.turn)) yc_set_review(t, NULL); break;
-    case CMD_ATTACH_IMAGE: yc_attach_image(m->thread, m->project, m->seq, m->blob, m->nblob); m->blob = NULL; m->nblob = 0; break;   /* the bytes are its */
+    case CMD_ATTACH_IMAGE: yc_attach_image(m->thread, m->project, m->seq, m->blob, m->nblob, m->i1 == 1); m->blob = NULL; m->nblob = 0; break;   /* the bytes are its */
     case CMD_REFRESH_AGENTS: yc_agents_load(); yc_res_invalidate((yc_rkey){ RK_AGENTS, 0, 0, NULL }); break;
     case CMD_SUB: yc_res_sub(1, yc_msg_key(m), m->i3 & RES_PRIO_MASK, m->ver, (m->i3 & RES_FRESH) != 0); break;
     case CMD_UNSUB: yc_res_unsub(1, yc_msg_key(m)); break;
@@ -658,7 +675,7 @@ static void on_env_ready(uv_async_t *a) {
     env_arrived();
 }
 
-static void on_flush(uv_timer_t *h) { (void)h; yc_flush_all(); check_stops(); check_limits(); check_snoozes(); }
+static void on_flush(uv_timer_t *h) { (void)h; yc_flush_all(); check_stops(); check_limits(); check_snoozes(); check_hibernation(); }
 
 /* ---- startup: load the database and show it ---- */
 

@@ -62,7 +62,7 @@ static void attach_done(void *u, bool ran) {
     free(j);
 }
 
-void yc_attach_image(int64_t thread, int64_t project, int seq, char *data, size_t n) {
+void yc_attach_image(int64_t thread, int64_t project, int seq, char *data, size_t n, bool text) {
     if (!data || !n || n > YC_ATTACH_MAX || !CORE.data_dir) {
         free(data);
         yc_msg *m = yc_msg_new(EV_ATTACHED);
@@ -74,7 +74,7 @@ void yc_attach_image(int64_t thread, int64_t project, int seq, char *data, size_
     attach_job *j = calloc(1, sizeof *j);
     if (!j) abort();
     j->dir = yc_printf("%s/attachments", CORE.data_dir);
-    j->path = yc_printf("%s/attachments/%016llx.png", CORE.data_dir, (unsigned long long)fnv_bytes(data, n));
+    j->path = yc_printf(text ? "%s/attachments/pasted-%016llx.txt" : "%s/attachments/%016llx.png", CORE.data_dir, (unsigned long long)fnv_bytes(data, n));
     j->data = data;
     j->n = n;
     j->thread = thread; j->project = project; j->seq = seq;

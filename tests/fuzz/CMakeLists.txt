@@ -57,6 +57,7 @@ ycode_fuzz(fuzz_definition fuzz_definition.c ${PROJECT_SOURCE_DIR}/src/syntax/de
 ycode_fuzz(fuzz_symbols fuzz_symbols.c ${PROJECT_SOURCE_DIR}/src/syntax/symbols.c ${PROJECT_SOURCE_DIR}/src/syntax/scopes.c ${PROJECT_SOURCE_DIR}/src/text/rx.c
            ${PROJECT_SOURCE_DIR}/src/syntax/lang_table.c ${PROJECT_SOURCE_DIR}/src/syntax/lang.c)
 ycode_fuzz(fuzz_driver fuzz_driver.c)
+ycode_fuzz(fuzz_import fuzz_import.c)
 
 ycode_fuzz(fuzz_syntax fuzz_syntax.c ${PROJECT_SOURCE_DIR}/src/syntax/lang_table.c ${PROJECT_SOURCE_DIR}/src/syntax/lang.c
            ${PROJECT_SOURCE_DIR}/src/syntax/lexer.c ${PROJECT_SOURCE_DIR}/src/syntax/highlighter.c)

@@ -87,3 +87,7 @@ core-message-failed = agent 没有写出提交信息。
 core-message-no-agent = 写提交信息需要装有 Claude Code 或 Codex。
 core-pr-failed = gh 没能打开 PR。
 core-pr-opened = PR 页面已在浏览器里打开：确认后在那里创建。
+core-import-failed = 读不了这个会话。
+core-import-already = 这个会话已经导入过了。
+core-import-no-project = 会话所在的文件夹还不是项目：请先添加它。
+core-import-dropped = 这个会话太长，更早的消息没有导入；agent 那边仍然有完整的记录。

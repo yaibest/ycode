@@ -3,6 +3,7 @@
  * The agent can change until the first message. */
 #include "ui/ui_internal.h"
 #include "ui/res.h"
+#include "proto/link.h"
 #include "ui/look/brandicons.h"
 #include <cui/cui_app.h>
 #include <ctype.h>
@@ -80,13 +81,49 @@ static void paste(ui_thread *t) {
 /* self test: a picture pasted as from the clipboard (png: malloc'd, handed over) */
 void ui_composer_test_paste_png(ui_thread *t, unsigned char *png, size_t n) { paste_png(t, png, n); }
 
+static cui_ctx *paste_ui;   /* the composer's, for the thumbnail (set each frame it is built) */
+
 static void paste_png(ui_thread *t, unsigned char *png, size_t n) {
+    if (paste_ui) ui_thumb_paste(paste_ui, paste_seq + 1, png, n);   /* before the bytes are handed over */
     if (npastes == PASTES) { memmove(&pastes[0], &pastes[1], sizeof pastes[0] * (PASTES - 1)); npastes--; }
     pastes[npastes].seq = ++paste_seq;
     pastes[npastes].thread = t->id;
     pastes[npastes++].project = t->project;
     ui_cmd_blob(CMD_ATTACH_IMAGE, t->project, t->id, paste_seq, (char *)png, n);   /* handed over: the message frees it */
 }
+
+/* Text pasted from YC_PASTE_ATTACH long: out of the message (where it went, in part: the draft is 16 KB) and to
+ * the core as a .txt beside the pictures, attached like them; the agent reads the file. */
+static char paste_before[sizeof ((ui_thread *)0)->draft];
+static bool paste_big;
+
+static void paste_text(ui_thread *t, const char *text, size_t n) {
+    if (npastes == PASTES) { memmove(&pastes[0], &pastes[1], sizeof pastes[0] * (PASTES - 1)); npastes--; }
+    pastes[npastes].seq = ++paste_seq;
+    pastes[npastes].thread = t->id;
+    pastes[npastes++].project = t->project;
+    char *copy = malloc(n);
+    if (!copy) return;
+    memcpy(copy, text, n);
+    yc_msg *m = yc_msg_new(CMD_ATTACH_IMAGE);
+    m->project = t->project; m->thread = t->id; m->seq = paste_seq; m->i1 = 1;
+    m->blob = copy; m->nblob = n;
+    yc_core_send(m);
+}
+
+/* before the composer: Cmd+V with long text on the clipboard, the draft as it was kept (put back after) */
+static void paste_check(cui_ctx *ui, ui_thread *t) {
+    paste_big = false;
+    if (!cui_shortcut(ui, CUI_MOD_PRIMARY, CUI_KEY_V)) return;
+    const char *clip = cui_get_clipboard_text(ui);
+    if (!clip || strlen(clip) < YC_PASTE_ATTACH) return;
+    memcpy(paste_before, t->draft, sizeof paste_before);
+    paste_big = true;
+}
+
+static bool test_big_paste;
+void ui_composer_test_paste_text(ui_thread *t, const char *text) { paste_text(t, text, strlen(text)); test_big_paste = true; }
+bool ui_composer_test_pasted_big(void) { bool b = test_big_paste; test_big_paste = false; return b; }
 
 void ui_composer_attached(int64_t thread, int64_t project, int seq, const char *path, const char *error) {
     int k = 0;
@@ -95,6 +132,7 @@ void ui_composer_attached(int64_t thread, int64_t project, int seq, const char *
     memmove(&pastes[k], &pastes[k + 1], sizeof pastes[0] * (size_t)(npastes - k - 1));
     npastes--;
     if (!path) { if (error) { yc_replace(&M.toast_text, error); M.toast_tone = 2; } return; }
+    ui_thumb_named(seq, path);
     ui_thread *t = thread > 0 ? model_thread(thread) : model_draft(project, false);
     if (t) attach(t, path);
 }
@@ -371,6 +409,8 @@ static void config_pickers(cui_ctx *ui, ui_thread *t) {
     }
 }
 
+static void stash_chip(cui_ctx *ui, ui_thread *t);
+
 static void composer_tools(cui_ctx *ui, void *user) {
     ui_thread *t = user;
     cached_options(t);
@@ -379,6 +419,7 @@ static void composer_tools(cui_ctx *ui, void *user) {
     if (t->worktree) kit_text(ui, "worktree", .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
     if (t->is_draft && ui_icon_toggle(ui, "draft-worktree", ICON_WORKTREE, UI_BUTTON_SMALL, TR(sidebar_new_worktree), t->draft_worktree))
         t->draft_worktree = !t->draft_worktree;   /* the thread it becomes gets a worktree of its own */
+    stash_chip(ui, t);
 }
 
 /* ---- "/" commands (research/ycode-对话页优化设计.html 12) ----
@@ -576,6 +617,102 @@ static bool own_command(ui_thread *t) {
     return true;
 }
 
+/* ---- Up and Down: the thread's earlier messages (shell-like), when the draft is empty or is the one recalled ---- */
+
+static const ui_item *user_item(const ui_thread *t, int seq) {
+    for (int i = t->nitems - 1; i >= 0; i--) if (t->items[i].seq == seq) return &t->items[i];
+    return NULL;
+}
+
+static bool recalled(const ui_thread *t) {
+    if (!t->hist_seq) return false;
+    const ui_item *it = user_item(t, t->hist_seq);
+    return it && it->loaded && it->text.p && !strcmp(t->draft, it->text.p);
+}
+
+static bool blank(const char *s) { for (; *s; s++) if (*s != ' ' && *s != '\n' && *s != '\t') return false; return true; }
+
+/* older (dir -1) or newer (+1) than the one recalled: the user's messages whose text is here (the pages
+ * in view; the newest are, since the composer is at the bottom); true when the draft changed */
+static bool history(ui_thread *t, int dir) {
+    bool was = recalled(t);
+    if (!was && (dir > 0 || !blank(t->draft))) return false;
+    int from = t->nitems;
+    if (was) for (int i = 0; i < t->nitems; i++) if (t->items[i].seq == t->hist_seq) from = i;
+    for (int i = from + dir; i >= 0 && i < t->nitems; i += dir) {
+        const ui_item *it = &t->items[i];
+        if ((it->kind != IT_USER && it->kind != IT_STEER) || !it->loaded || !it->text.p || !it->text.p[0]) continue;
+        snprintf(t->draft, sizeof t->draft, "%s", it->text.p);
+        t->hist_seq = it->seq;
+        t->caret_end = true;
+        return true;
+    }
+    if (dir > 0 && was) { t->draft[0] = 0; t->hist_seq = 0; return true; }   /* past the newest: empty again */
+    return false;
+}
+
+void ui_composer_test_history(ui_thread *t, int dir) { history(t, dir); }   /* self test: as Up / Down */
+
+/* ---- stashed drafts (t3code's Cmd+S): the draft put aside, the composer empty for something else; the
+ * stash chip lists them, a click brings one back (the draft there goes in its place). Per thread (a draft
+ * thread: per project), kept for this run, at most STASHES: past them the oldest goes. */
+#define STASHES 16
+static struct { int64_t thread, project; char *text; } stash[STASHES];
+static int nstash;
+
+static bool stash_mine(int k, const ui_thread *t) { return t->id > 0 ? stash[k].thread == t->id : !stash[k].thread && stash[k].project == t->project; }
+
+int ui_composer_stashed(const ui_thread *t) { int c = 0; for (int k = 0; k < nstash; k++) c += stash_mine(k, t); return c; }
+
+static void stash_put(ui_thread *t) {
+    if (blank(t->draft)) return;
+    if (nstash == STASHES) { free(stash[0].text); memmove(&stash[0], &stash[1], sizeof stash[0] * (STASHES - 1)); nstash--; }
+    stash[nstash].thread = t->id > 0 ? t->id : 0;
+    stash[nstash].project = t->project;
+    stash[nstash++].text = yc_strdup(t->draft);
+    t->draft[0] = 0;
+    t->hist_seq = 0;
+}
+
+static void stash_take(ui_thread *t, int k) {
+    char *text = stash[k].text;
+    memmove(&stash[k], &stash[k + 1], sizeof stash[0] * (size_t)(nstash - k - 1));
+    nstash--;
+    stash_put(t);   /* what was being written takes its place */
+    snprintf(t->draft, sizeof t->draft, "%s", text);
+    free(text);
+    t->want_focus = true;
+    t->caret_end = true;
+}
+
+void ui_composer_test_stash(ui_thread *t, bool put) {   /* self test: Cmd+S, or the newest brought back */
+    if (put) { stash_put(t); return; }
+    for (int k = nstash - 1; k >= 0; k--) if (stash_mine(k, t)) { stash_take(t, k); return; }
+}
+
+/* the chip in the composer's bottom row: "N stashed", its menu the drafts' first lines */
+static void stash_chip(cui_ctx *ui, ui_thread *t) {
+    int count = ui_composer_stashed(t);
+    if (!count) return;
+    char label[48];
+    TRF(label, sizeof label, composer_stashed, TN("n", count));
+    static bool open;
+    kit_chip_opts o = { .label = label, .chevron = true, .tip = TR(composer_stash_tip) };
+    if (chip_menu(ui, "stash", &o, 320, &open)) {
+        for (int k = nstash - 1; k >= 0; k--) {
+            if (!stash_mine(k, t)) continue;
+            char line[96];
+            size_t n = strcspn(stash[k].text, "\n");
+            snprintf(line, sizeof line, "%.*s%s", (int)(n < 80 ? n : 80), stash[k].text, n > 80 || stash[k].text[n] ? "…" : "");
+            cui_push_id_int(ui, k);
+            bool hit = kit_menu_item(ui, line);
+            cui_pop_id(ui);
+            if (hit) { stash_take(t, k); break; }
+        }
+        kit_menu_end(ui);
+    }
+}
+
 /* ---- the composer ---- */
 
 /* while a turn runs: queued for after it, or steered into it (PREF_FOLLOWUP; Cmd+Enter the other way) */
@@ -614,26 +751,41 @@ void ui_composer(cui_ctx *ui, ui_thread *t) {
     mention_menu(ui, t);
     cached_commands(t);
     slash_menu(ui, t);
+    paste_check(ui, t);
+    paste_ui = ui;
     const char *names[32];
+    cui_texture thumbs[32];
     int nn = t->nattach < 32 ? t->nattach : 32, removed = -1;
-    for (int i = 0; i < nn; i++) names[i] = yc_basename(t->attach[i]);
+    for (int i = 0; i < nn; i++) { names[i] = yc_basename(t->attach[i]); thumbs[i] = ui_thumb(t->attach[i]); }
     /* Winc's input bar (design 6): group_bg, radius 10, no shadow; it grows to 40 % of the pane */
     const yc_palette *p = ui_pal();
     int max_lines = t->view_h > 0 ? (int)(t->view_h * 0.4f / (UI_FONT * 1.5f)) : 12;
     if (max_lines < 3) max_lines = 3;
     int ev = cui_chat_composer(ui, "composer", t->draft, sizeof t->draft,
                                .placeholder = busy ? (ui_pref(PREF_FOLLOWUP) == 1 ? TR(composer_working_steer) : TR(composer_working_queue)) : TR(composer_placeholder),
-                               .busy = busy, .max_lines = max_lines, .attachments = names, .attachment_count = nn, .removed = &removed,
+                               .busy = busy, .max_lines = max_lines, .attachments = names, .attachment_count = nn, .attachment_images = thumbs, .removed = &removed,
                                .bg = ui_c(p->group_bg), .border_color = ui_over(p->group_bg, p->border), .radius = 10, .flat = true,
-                               .tools = composer_tools, .tools_user = t, .focus = t->want_focus, .button_size = 26, .round_buttons = true, .send_while_busy = t->id > 0);
+                               .tools = composer_tools, .tools_user = t, .focus = t->want_focus, .button_size = 26, .round_buttons = true, .send_while_busy = t->id > 0,
+                               .caret_end = t->caret_end);
     t->want_focus = false;
+    t->caret_end = false;
+    if ((ev & CUI_COMPOSER_FOCUSED) && cui_shortcut(ui, CUI_MOD_PRIMARY, CUI_KEY_S) && !blank(t->draft)) {
+        stash_put(t);
+        kit_toast(ui, TR(composer_stashed_toast), 1);
+    }
+    if ((ev & (CUI_COMPOSER_PREV | CUI_COMPOSER_NEXT)) && !SL.n && history(t, (ev & CUI_COMPOSER_PREV) ? -1 : 1)) cui_request_redraw(ui);
     if ((ev & CUI_COMPOSER_SEND) && t->draft[0]) {
         if (busy && t->id > 0 && !slash_accept(t)) follow_up(t, (ev & CUI_COMPOSER_ALT) != 0);
         else if (!busy || t->id <= 0) send(t);
     }
     if (ev & CUI_COMPOSER_STOP) ui_cmd(CMD_CANCEL, 0, t->id, NULL, NULL, 0, 0);
     if (ev & CUI_COMPOSER_REMOVE) detach(t, removed);
-    if (ev & CUI_COMPOSER_PASTE) paste(t);
+    if ((ev & CUI_COMPOSER_PASTE) && paste_big) {   /* the long text out of the draft, into a file */
+        memcpy(t->draft, paste_before, sizeof t->draft);
+        const char *clip = cui_get_clipboard_text(ui);
+        if (clip) paste_text(t, clip, strlen(clip));
+        t->caret_end = true;
+    } else if (ev & CUI_COMPOSER_PASTE) paste(t);
     if (ev & CUI_COMPOSER_ATTACH) {
         char path[4096];
         if (cui_app_file_dialog(NULL, &(cui_file_dialog_opts){ .kind = CUI_FILE_OPEN, .title = TR(composer_attach) }
