@@ -117,6 +117,9 @@ set_target_properties(ghostty_vt PROPERTIES
     INTERFACE_COMPILE_DEFINITIONS GHOSTTY_STATIC)
 
 add_executable(ycode ${YCODE_CORE_SOURCES} ${YCODE_UI_SOURCES} ${YCODE_PLATFORM_SOURCES})
+if(WIN32)
+    target_sources(ycode PRIVATE packaging/windows/ycode.rc)   # the executable's icon
+endif()
 set_target_properties(ycode PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
 target_include_directories(ycode PRIVATE src third_party/wuffs)
 target_compile_definitions(ycode PRIVATE YCODE_VERSION_TEXT="${PROJECT_VERSION}")
@@ -143,6 +146,9 @@ if(APPLE AND YCODE_MACOS_BUNDLE)
     set(YCODE_VERSION ${PROJECT_VERSION})
     configure_file(packaging/macos/Info.plist.in ${CMAKE_CURRENT_BINARY_DIR}/Info.plist @ONLY)
     set_target_properties(ycode PROPERTIES MACOSX_BUNDLE TRUE MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_BINARY_DIR}/Info.plist)
+    # the app's icon (packaging/icons/README.md), into Contents/Resources
+    target_sources(ycode PRIVATE packaging/icons/macos/AppIcon.icns)
+    set_source_files_properties(packaging/icons/macos/AppIcon.icns PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
 endif()
 
 option(YCODE_ASAN "Build with AddressSanitizer and UBSan" OFF)

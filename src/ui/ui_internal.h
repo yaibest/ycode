@@ -122,6 +122,7 @@ void ui_icon_filter(cui_ctx *ui, float cx, float cy, cui_color c);
 void ui_icon_terminal(cui_ctx *ui, float cx, float cy, cui_color c);
 /* icons.c: the mark of an agent (its id) or of a model's maker (its name), size x size from (x, y), tinted; false: none known */
 bool ui_icon_brand(cui_ctx *ui, const char *agent_or_model, float x, float y, float size, cui_color c);
+void ui_icon_logo(cui_ctx *ui, float x, float y, float size);   /* ycode's own icon (packaging/icons) */
 void ui_icon_status_lock(cui_ctx *ui, float cx, float cy, bool open, cui_color c);
 void ui_icon_folder(cui_ctx *ui, float x, float y, bool open, cui_color c);   /* 15 x 12, (x, y) its top left (fileicons.c) */
 void ui_icon_file(cui_ctx *ui, float x, float cy, const char *name, bool dark); /* the mark for the file's kind, in its color */

@@ -575,7 +575,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 5) { shot("settings-zh"); ui_settings_open(SET_PAGE_KEYS); phase = 6; break; }
             if (phase == 6) { shot("settings-keys"); ui_pref_set(PREF_LANGUAGE, 0); ui_settings_test_search("font"); phase = 7; break; }
             if (phase == 7) { phase = 8; break; }
-            if (phase == 8) { found = ui_settings_test_rows(); shot("settings-search"); phase = 9; break; }
+            if (phase == 8) { found = ui_settings_test_rows(); shot("settings-search"); ui_settings_test_search(""); ui_settings_open(SET_PAGE_ABOUT); phase = 9; break; }
+            if (phase == 9) { shot("settings-about"); phase = 10; break; }   /* the app's icon over its name */
             fprintf(stderr, "selftest: settings stored=%d rows=%d found=%d sticky=%d lang=%s shown=%d\n", stored, rows, found, ui_pref(PREF_STICKY),
                     yc_tr_tag(yc_tr_locale()), ui_settings_shown());
             ui_pref_set(PREF_STICKY, 1);

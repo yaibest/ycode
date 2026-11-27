@@ -238,9 +238,12 @@ static void paint_start_row(cui_ctx *ui, cui_rect row, void *user) {
     }
 }
 
+static void paint_start_logo(cui_ctx *ui, cui_rect r, void *user) { (void)user; ui_icon_logo(ui, r.x + (r.w - 56) / 2, r.y, 56); }
+
 static void start_page(cui_ctx *ui) {
     cui_box(ui, .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_CENTER, .justify = CUI_JUSTIFY_CENTER) {
         cui_column(ui, .width = CUI_PX(280), .gap = 0) {
+            cui_canvas(ui, "start-logo", CUI_FILL, CUI_PX(56 + 28), paint_start_logo, NULL, 0);   /* the app's icon over the rows */
             for (int i = 0; i < START_ITEMS; i++) {
                 ui_thread *t = model_thread(M.selected);
                 int64_t project = t ? t->project : (M.nprojects ? M.projects[0].id : 0);
