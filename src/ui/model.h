@@ -73,6 +73,7 @@ typedef struct {
     bool caret_end;               /* the composer's caret to the end next frame (text put there) */
     bool is_draft;                /* a draft (model_draft): the UI's, id 0, a thread once its first message is sent */
     char *opts_agent;             /* with no session's options: the agent whose options (RK_AGENTOPTS) its configs are, and their version */
+    char *want_model;             /* a draft switched with a model of the other agent's (the model menu): picked once its options come */
     bool configs_live;            /* its configs are its session's (EV_CONFIG), not its agent's last ones */
     ui_command *cmds;             /* its agent's commands: its session's (EV_COMMANDS), else the agent's last ones (RK_AGENTOPTS "cmds:") */
     int ncmds;
@@ -131,6 +132,10 @@ typedef struct { struct ui_branch *b; int n; } ui_branches;
 typedef struct {
     char *id, *name, *detail;
     bool available;
+    char *brand;                  /* whose mark it shows: a profile its base's */
+    char *base, *home;            /* a profile's (research/ycode-多账号与多供应商设计.html 2): what it is of, its config folder */
+    char *missing;                /* a variable it uses that the login shell lacks (it is not available), NULL none */
+    bool user;                    /* from agents.json: removable */
 } ui_agent;
 
 /* a changed file (RK_CHANGES); its texts are another resource, fetched for the file shown (model_diff_text) */
@@ -218,6 +223,7 @@ enum { PANEL_CHANGES = 0, PANEL_FILES };
 enum { TAB_THREAD = 0, TAB_FILE, TAB_DIFF, TAB_DRAFT };   /* TAB_DRAFT: a project's draft (A), by its root */
 enum { TAB_PSEUDO_TERM = 100 };   /* drawn like a tab, not one of M.tabs (tabs.c ui_tabs_pseudo) */
 enum { FILE_MODE_SOURCE = 0, FILE_MODE_SPLIT, FILE_MODE_PREVIEW };
+#define UI_MAX_TABS 64   /* tabs open at once; past it a new one is not opened, a restored session keeps the first */
 typedef struct {
     int kind;                     /* TAB_* */
     int64_t thread;               /* TAB_THREAD: the thread; TAB_DIFF: the thread whose turn it shows, 0 the root's working tree */
@@ -334,6 +340,7 @@ char *model_draft_choices(const ui_thread *d);              /* {id: value} of it
 void model_draft_drop(int64_t project);
 bool model_draft_written(int64_t project);    /* it has text or files in it (kept, listed, saved) */   /* the branch checked out there (a thread's on it, or its branch list's), NULL unknown */
 const ui_agent *model_agent(const char *id);
+const char *model_agent_brand(const char *id);   /* the mark an agent (or model name) shows: a profile's base's */
 void model_files_reset(int64_t root);            /* the files panel now shows this root's folder */
 /* a file of the thread's folder as on disk, used this frame (prio); the editor takes its text, and asks
  * for it again when it needs it after that */

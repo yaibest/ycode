@@ -234,7 +234,8 @@ bool kit_chip_ex(cui_ctx *ui, const char *id, const kit_chip_opts *o) {
     chip_paint c;
     memset(&c, 0, sizeof c);
     snprintf(c.label, sizeof c.label, "%s", o->label ? o->label : "");
-    if (o->brand && yc_brand_for(o->brand)) snprintf(c.brand, sizeof c.brand, "%s", o->brand);
+    const char *brand = o->brand ? model_agent_brand(o->brand) : NULL;   /* a profile: its base's mark */
+    if (brand && yc_brand_for(brand)) snprintf(c.brand, sizeof c.brand, "%s", brand);
     c.chevron = o->chevron;
     c.open = o->open;
     c.join = o->join;

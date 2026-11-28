@@ -86,7 +86,8 @@ enum {
                               s4 the draft's choices of the agent's options, JSON {"model": "opus", ...}, in effect from the first turn:
                               the UI's draft becomes a thread when its first message is sent (no s2: only made) */
     CMD_DELETE_THREAD,     /* thread */
-    CMD_SET_AGENT,         /* thread, s1 agent id (only before the session starts) */
+    CMD_SET_AGENT,         /* thread, s1 agent id; one that has talked is switched (its session parked or going on, core.c's
+                              switch_agent); s2 a model of that agent's, set from its next start (the model menu's other agents) */
     CMD_PROMPT,            /* thread, s1 text, s2 JSON array of attached file paths (absolute) or NULL */
     CMD_CANCEL,            /* thread */
     CMD_PERMISSION,        /* thread, seq, s1 option id (NULL: cancelled) */
@@ -148,6 +149,8 @@ enum {
     CMD_TERM_DETACH,       /* thread the root, i3: this client stops getting the shell's output (it reads on into its ring; a
                               CMD_TERM_OPEN again attaches it, from the offset it holds) */
     CMD_PING,              /* a client's link asks the core whether it still answers (ui/link_socket.c, each 5 s); EV_PONG */
+    CMD_AGENT_ACCOUNT,     /* i1 1: an account added: s1 the CLI's agent (Claude Code, Codex), s2 its name, s3 its config folder;
+                              i1 0: s1 a profile of agents.json removed. RK_AGENTS changes (core/agent/accounts.c) */
     /* new kinds go at the end (both enums): a core and a client of different builds number them the same (YC_PROTO_VERSION) */
 };
 

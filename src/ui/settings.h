@@ -63,6 +63,7 @@ enum { SET_PAGE_GENERAL, SET_PAGE_APPEARANCE, SET_PAGE_EDITOR, SET_PAGE_FILES, S
 int ui_settings_test_rows(void);         /* self test: setting rows built last frame */
 void ui_settings_test_search(const char *q);
 void ui_settings_test_close(void);
+void ui_settings_test_account(bool open);   /* the Agent page's "Add an account" dialog, a name typed */
 
 /* values the parts read, kept in step with the settings */
 extern float ui_code_font, ui_code_line, ui_term_font;

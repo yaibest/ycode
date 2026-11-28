@@ -1,5 +1,6 @@
-/* Switching a thread's agent (research/ycode-竞品差距与借鉴.html 8, Cindy's "portable handoff"): the new
- * agent starts a session of its own, so its first message carries the conversation so far, written from
+/* Switching a thread's agent (research/ycode-竞品差距与借鉴.html 8, Cindy's "portable handoff"): an agent new
+ * to it starts a session of its own, so its first message carries the conversation so far; one coming back to the
+ * session it left gets only what happened after `after` (research/ycode-多账号与多供应商设计.html 4). Written from
  * the thread's items: the person's messages and the replies whole (each cut at HANDOFF_ITEM), each tool
  * call a line with the start of what it gave. Past HANDOFF_MAX the oldest part goes (the newest matters
  * most). The files are as the other agent left them; the text says so. English: it is for the agent. */
@@ -21,10 +22,11 @@ static void put_cut(yc_buf *b, const char *s, size_t n, size_t max) {
     } else yc_buf_append(b, s, n);
 }
 
-char *yc_handoff_text(const yc_item *items, int n, const char *from, const char *message) {
+char *yc_handoff_text(const yc_item *items, int n, int after, const char *from, const char *message) {
     yc_buf t = { 0 };
     for (int i = 0; i < n; i++) {
         const yc_item *it = &items[i];
+        if (after > 0 && it->seq <= after) continue;   /* back to an agent: what it has not seen */
         const char *text = it->text.p ? it->text.p : "";
         if (it->kind == IT_USER || it->kind == IT_STEER) {
             yc_buf_puts(&t, "\n[user]\n");
@@ -59,10 +61,15 @@ char *yc_handoff_text(const yc_item *items, int n, const char *from, const char 
         len = strlen(body);
         cut = true;
     }
-    char *s = yc_printf("You are taking over this conversation from another coding agent (%s). It worked in this same folder: the "
-                        "files are as it left them. The conversation so far is below%s; then the person's new message, which is "
-                        "what to answer now.\n\n<conversation>\n%.*s</conversation>\n\nThe new message:\n\n%s",
-                        from ? from : "another agent", cut ? " (its oldest part left out)" : "", (int)len, body, message ? message : "");
+    char *s = after > 0
+        ? yc_printf("You are back in this conversation. While you were away, another coding agent (%s) went on with it in this same "
+                    "folder: the files are as it left them. What happened since your last turn is below%s; then the person's new "
+                    "message, which is what to answer now.\n\n<conversation>\n%.*s</conversation>\n\nThe new message:\n\n%s",
+                    from ? from : "another agent", cut ? " (its oldest part left out)" : "", (int)len, body, message ? message : "")
+        : yc_printf("You are taking over this conversation from another coding agent (%s). It worked in this same folder: the "
+                    "files are as it left them. The conversation so far is below%s; then the person's new message, which is "
+                    "what to answer now.\n\n<conversation>\n%.*s</conversation>\n\nThe new message:\n\n%s",
+                    from ? from : "another agent", cut ? " (its oldest part left out)" : "", (int)len, body, message ? message : "");
     yc_buf_free(&t);
     return s;
 }

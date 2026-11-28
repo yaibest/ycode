@@ -12,7 +12,8 @@
  *   res.c             resources (res.h): who subscribes to which key, computing them, versions, EV_RES
  *   settings.c        the settings window's values: kept, stored, sent to the clients (EV_SETTINGS); the core's own keys
  *   agent/            the agents
- *     agents.c        the agent catalog (built in + agents.json)
+ *     agents.c        the agent catalog (built in + agents.json): profiles (accounts, providers), their environment
+ *     accounts.c      an account added or removed from the settings window: agents.json and its folder
  *     acp.c           JSON-RPC over a child's stdio (jsonl.c frames the lines)
  *     drv_acp.c       driver: Agent Client Protocol v1
  *     drv_claude.c    driver: Claude Code stream-json control protocol
@@ -129,8 +130,11 @@ typedef struct yc_thread {
     int64_t limit_until;                   /* its last turn hit a usage limit that resets then (Unix s): it goes on then, 0 none */
     int limit_item;                        /* the error item that says so (its seq) */
     bool unresponsive;
-    int handoff_turn;                      /* its turns when its agent was switched (0 never): the next agent gets the
-                                              conversation so far with its first message (handoff.c); no rewinding past it */
+    int handoff_turn;                      /* its turns when its agent was switched (0 never): no rewinding past it */
+    int handoff_from;                      /* the next message carries the conversation after this item (handoff.c): 0
+                                              all of it (an agent new to it), n what happened since that agent left; -1 none */
+    char *parked;                          /* the sessions it left, by continuation: {key: {agent, session, seq}} (JSON) */
+    bool handoff_sent;                     /* this turn's message carried the handoff: cleared when it ends well */
     double idle_since;                     /* when it last went idle with its agent running (yc_now), 0 not: hibernation's clock */
     struct yc_thread *next;
 } yc_thread;
@@ -260,10 +264,22 @@ extern const yc_driver YC_DRIVER_ACP, YC_DRIVER_CLAUDE, YC_DRIVER_CODEX;
 
 /* ---- agents ---- */
 
+#define YC_AGENT_ENV 16   /* a profile's own variables; more are left out */
+
+/* An agent ycode can start: a built-in CLI, or a profile of agents.json (research/ycode-多账号与多供应商设计.html 2):
+ * another of them (`base`) with a config folder of its own (an account), variables (a provider's endpoint, `${NAME}`
+ * taken from the login shell's), its models */
 typedef struct {
     char *id, *name, *cmd, *detail;
     char *args[8];
     const yc_driver *driver;
+    char *brand;                  /* whose mark it shows (yc_brand_for): its base's id for a profile */
+    char *base;                   /* the agent it is a profile of, NULL a built-in or a whole entry of its own */
+    char *home;                   /* its config folder (CLAUDE_CONFIG_DIR, CODEX_HOME), ~ expanded; NULL the CLI's own */
+    char *env[YC_AGENT_ENV];      /* NAME=value as written: ${NAME} expanded when it starts (yc_agent_env) */
+    char *models;                 /* its models, JSON [{value, name}], NULL the agent's own report */
+    char *continuation;           /* sessions of agents with the same one continue in each other (yc_agent_continuation) */
+    bool user;                    /* from agents.json */
 } yc_agent;
 
 void yc_agents_load(void);                     /* built ins, then <data dir>/agents.json */
@@ -284,9 +300,17 @@ void yc_emit_usage(yc_thread *t);   /* the context as last said (t->usage), when
 char *yc_want_take(yc_thread *t, const char *id);   /* a choice made before the session, taken out of want_config; NULL none */
 void yc_agent_opts_load(void);                      /* agents.c, at start: each agent's options last reported (RK_AGENTOPTS) */
 void yc_agent_opts_put(const char *agent, const char *config_json);   /* what a session reported: kept, RK_AGENTOPTS invalidated */
+void yc_agent_account(bool add, const char *base, const char *name, const char *home);   /* CMD_AGENT_ACCOUNT (accounts.c) */
 char *yc_agents_snapshot(void);                /* RK_AGENTS' input, on the loop: the catalog as text (agents.c) */
 /* argv for spawning: [resolved exe, args..., NULL]; NULL when the command is not installed */
 char **yc_agent_argv(const yc_agent *a, char **err);
+/* the environment it starts in: the login shell's without a host session's variables (and, for a profile with its own
+ * routing, its family's), its home and variables set, `extra` (NAME=value) on top. NULL and *err when a ${NAME} it uses
+ * is not set. Free with yc_env_free_list */
+char **yc_agent_env(const yc_agent *a, char **extra, char **err);
+char *yc_agent_models_option(const yc_agent *a, const char *current);   /* its models as a configOption (JSON), NULL none */
+char *yc_agent_config_models(const yc_agent *a, const char *config_json);   /* a report with its models in, NULL as is */
+const char *yc_agent_continuation(const yc_agent *a);   /* sessions of agents with the same one continue in each other */
 void yc_argv_free(char **argv);
 
 /* ---- jobs (thread pool) ---- */
@@ -323,7 +347,7 @@ bool yc_term_busy(void);                   /* termhost.c: a terminal runs a prog
 void yc_greet(uint32_t client, const char *name);   /* core.c: everything a client shows, then EV_HELLO */
 yc_thread *yc_new_thread(int64_t project, const char *agent, bool worktree, const char *prompt);   /* core.c: made by the core (mcp.c) */
 /* handoff.c: the first message to an agent taking a thread over: the conversation so far, then message */
-char *yc_handoff_text(const yc_item *items, int n, const char *from, const char *message);
+char *yc_handoff_text(const yc_item *items, int n, int after, const char *from, const char *message);   /* after: 0 all */
 char *yc_res_imports(const char *root, yc_rkey key, const char *extra, size_t *n, char **err);   /* import_scan.c: RK_IMPORTS */
 char *yc_import_known_sessions(void);    /* the loop's: "agent \t session \t thread" a line each, RK_IMPORTS' extra */
 void yc_import_thread(const char *path, const char *agent, const char *cwd, const char *session);   /* CMD_IMPORT_THREAD */

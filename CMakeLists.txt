@@ -70,7 +70,7 @@ endif()
 # core: the server side, on the core thread and its pool (never CUI)
 set(YC_CORE
     src/core/core.c src/core/clients.c src/core/state.c src/core/store.c src/core/sched.c src/core/res.c src/core/settings.c
-    src/core/agent/agents.c src/core/agent/acp.c src/core/agent/jsonl.c src/core/agent/import.c src/core/agent/import_scan.c src/core/agent/handoff.c
+    src/core/agent/agents.c src/core/agent/acp.c src/core/agent/jsonl.c src/core/agent/import.c src/core/agent/import_scan.c src/core/agent/handoff.c src/core/agent/accounts.c
     src/core/mcp/http.c src/core/mcp/mcp.c
     src/core/agent/drv_acp.c src/core/agent/drv_claude.c src/core/agent/drv_codex.c
     src/core/git/gitops.c src/core/git/gitrepos.c src/core/git/jobs.c

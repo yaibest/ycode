@@ -415,21 +415,80 @@ yc_thread *yc_new_thread(int64_t project, const char *agent, bool worktree, cons
     return cmd_new_thread(project, agent, worktree, prompt, NULL, NULL);
 }
 
-/* A thread that has talked to its agent switched to another (research/ycode-竞品差距与借鉴.html 8): the old
- * agent ended, its session let go; the next message starts the new agent's own session and carries the
- * conversation so far (handoff.c). The turns before cannot be rewound (no agent has them as a session). */
+/* A thread that has talked to its agent switched to another (research/ycode-多账号与多供应商设计.html 4): the old agent
+ * ends, its session parked by its continuation (where its CLI keeps sessions). The new one:
+ *   - the same continuation (another account or provider of the same CLI, the same sessions): the session goes on,
+ *     nothing handed over, rewinding as before;
+ *   - one it left before: that parked session goes on, and the next message carries what happened since;
+ *   - else: a session of its own, the next message carrying the conversation so far (handoff.c).
+ * The turns before a handoff cannot be rewound (no one session has them). */
+#define PARKED_MAX 8   /* continuations a thread keeps a session of; past it the oldest goes */
+
+/* parked[key] = {agent, session, seq}, or taken out (session NULL): the JSON object kept in t->parked */
+static void park(yc_thread *t, const char *key, const char *agent, const char *session, int seq) {
+    yyjson_doc *d = t->parked ? yyjson_read(t->parked, strlen(t->parked), 0) : NULL;
+    yyjson_mut_doc *md = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *o = yyjson_mut_obj(md);
+    size_t i, n, kept = 0, total = yyjson_obj_size(yyjson_doc_get_root(d));
+    yyjson_val *k, *v;
+    if (yyjson_is_obj(yyjson_doc_get_root(d))) yyjson_obj_foreach(yyjson_doc_get_root(d), i, n, k, v) {
+        if (!strcmp(yyjson_get_str(k), key)) continue;
+        if (session && total - kept >= PARKED_MAX) { total--; continue; }   /* the oldest go: room for the new one */
+        yyjson_mut_obj_add(o, yyjson_val_mut_copy(md, k), yyjson_val_mut_copy(md, v));
+        kept++;
+    }
+    if (session) {
+        yyjson_mut_val *e = yyjson_mut_obj(md);
+        yyjson_mut_obj_add_strcpy(md, e, "agent", agent);
+        yyjson_mut_obj_add_strcpy(md, e, "session", session);
+        yyjson_mut_obj_add_int(md, e, "seq", seq);
+        yyjson_mut_obj_add(o, yyjson_mut_strcpy(md, key), e);
+    }
+    yyjson_mut_doc_set_root(md, o);
+    free(t->parked);
+    t->parked = yyjson_mut_obj_size(o) ? yyjson_mut_write(md, 0, NULL) : NULL;
+    yyjson_mut_doc_free(md);
+    yyjson_doc_free(d);
+}
+
+/* the session parked for key and the item it saw last; NULL none */
+static char *parked_session(yc_thread *t, const char *key, int *seq) {
+    yyjson_doc *d = t->parked ? yyjson_read(t->parked, strlen(t->parked), 0) : NULL;
+    yyjson_val *e = yyjson_obj_get(yyjson_doc_get_root(d), key);
+    char *s = yc_strdup(yc_jstr(e, "session"));
+    *seq = (int)yyjson_get_int(yyjson_obj_get(e, "seq"));
+    yyjson_doc_free(d);
+    return s;
+}
+
 static void switch_agent(yc_thread *t, const yc_agent *a) {
     if (t->status == TH_RUNNING || t->status == TH_STARTING || t->parent) { yc_toast(YC_T("core-agent-busy"), 0); return; }
     const yc_agent *was = yc_agent_find(t->agent);
+    const char *from_key = was ? yc_agent_continuation(was) : NULL, *to_key = yc_agent_continuation(a);
     if (t->drv) t->driver->shutdown(t);
-    free(t->session); t->session = NULL;
-    free(t->resume_at); t->resume_at = NULL;
+    int last = t->next_seq - 1;   /* the item it saw last */
+    bool same = from_key && !strcmp(from_key, to_key) && t->session;
+    if (!same && t->session && from_key) park(t, from_key, t->agent, t->session, last);
+    const char *note_id;
+    if (same) {   /* its session goes on under the new account or provider: nothing to hand over */
+        note_id = "core-agent-switched-same";
+    } else {
+        int seen = 0;
+        char *back = parked_session(t, to_key, &seen);
+        free(t->session);
+        t->session = back;   /* NULL: a session of its own */
+        free(t->resume_at); t->resume_at = NULL;
+        if (back) park(t, to_key, NULL, NULL, 0);   /* in use again: no longer parked */
+        t->handoff_from = back ? seen : 0;   /* back: what happened since it left; else all of it */
+        t->handoff_turn = t->turn > 0 ? t->turn : 1;
+        yc_store_set_handoff(t->id, t->handoff_turn);
+        note_id = back ? "core-agent-switched-back" : "core-agent-switched";
+    }
     free(t->want_config); t->want_config = NULL;
     yc_replace(&t->agent, a->id);
     t->driver = a->driver;
-    t->handoff_turn = t->turn > 0 ? t->turn : 1;
-    yc_store_set_handoff(t->id, t->handoff_turn);
-    char *note = yc_t("core-agent-switched", was ? was->name : "?", a->name);
+    yc_store_set_parked(t->id, t->handoff_from, t->parked);
+    char *note = yc_t(note_id, was ? was->name : "?", a->name);
     yc_add_note(t, IT_INFO, note);
     free(note);
     yc_save_thread(t);
@@ -437,18 +496,26 @@ static void switch_agent(yc_thread *t, const yc_agent *a) {
     yc_msg *c = yc_msg_new(EV_CHECKPOINTS);
     c->thread = t->id;
     c->i1 = t->turn;
-    c->i2 = 0;   /* nothing before the switch can be rewound */
+    c->i2 = t->driver->can_rollback(t);   /* nothing before a handoff can be rewound */
     yc_emit(c);
 }
 
-static void cmd_set_agent(yc_thread *t, const char *agent) {
+/* model: one of that agent's models picked with it (the model menu's other profiles), set when its session starts */
+static void cmd_set_agent(yc_thread *t, const char *agent, const char *model) {
     const yc_agent *a = yc_agent_find(agent);
-    if (!a || (t->agent && !strcmp(t->agent, agent))) return;
-    if (t->session || t->drv || t->turn) { switch_agent(t, a); return; }   /* it has talked: a switch, with the conversation handed over */
-    yc_replace(&t->agent, agent);
-    t->driver = a->driver;
-    yc_save_thread(t);
-    yc_emit_thread(t);
+    if (!a) return;
+    if (!t->agent || strcmp(t->agent, agent)) {
+        if (t->session || t->drv || t->turn) {   /* it has talked: a switch */
+            switch_agent(t, a);
+            if (strcmp(t->agent, agent)) return;   /* not switched (busy) */
+        } else {
+            yc_replace(&t->agent, agent);
+            t->driver = a->driver;
+            yc_save_thread(t);
+            yc_emit_thread(t);
+        }
+    }
+    if (model && *model) yc_want_put(t, "model", model);
 }
 
 /* ---- prompts ---- */
@@ -475,15 +542,16 @@ static void cmd_prompt(yc_thread *t, const char *text, const char *files_json) {
     if (t->status == TH_RUNNING || t->status == TH_STARTING) { yc_toast(YC_T("core-agent-busy"), 0); return; }
     pending_prompt *p = calloc(1, sizeof *p);
     /* the first message since its agent was switched: the conversation so far goes with it (the item shows the message) */
-    if (t->handoff_turn && t->turn == t->handoff_turn && !t->session) {
-        char from[128] = "";   /* the agent it was: the switch's note names it ("\x01core-agent-switched\x1f<was>\x1f<now>") */
-        static const char tag[] = "\x01" "core-agent-switched\x1f";
+    if (t->handoff_from >= 0) {
+        char from[128] = "";   /* the agent it was: the last switch's note names it ("\x01core-agent-switched…\x1f<was>\x1f<now>") */
+        static const char tag[] = "\x01" "core-agent-switched";
         for (int i = t->nitems - 1; i >= 0 && !from[0]; i--)
             if (t->items[i].kind == IT_INFO && t->items[i].text.p && !strncmp(t->items[i].text.p, tag, sizeof tag - 1)) {
-                const char *s = t->items[i].text.p + sizeof tag - 1;
-                snprintf(from, sizeof from, "%.*s", (int)strcspn(s, "\x1f"), s);
+                const char *s = strchr(t->items[i].text.p, '\x1f');
+                if (s) snprintf(from, sizeof from, "%.*s", (int)strcspn(s + 1, "\x1f"), s + 1);
             }
-        p->text = yc_handoff_text(t->items, t->nitems, from[0] ? from : NULL, text);
+        p->text = yc_handoff_text(t->items, t->nitems, t->handoff_from, from[0] ? from : NULL, text);
+        t->handoff_sent = true;   /* the turn's end clears it (state.c): one that fails, the next message carries it again */
     } else p->text = yc_strdup(text);
     yyjson_doc *fd = files_json ? yyjson_read(files_json, strlen(files_json), 0) : NULL;
     yyjson_val *arr = yyjson_doc_get_root(fd);
@@ -630,7 +698,7 @@ static void handle(yc_msg *m) {
     case CMD_REMOVE_PROJECT: cmd_remove_project(m->project); break;
     case CMD_NEW_THREAD: cmd_new_thread(m->project, m->s1, m->i1 != 0, m->s2, m->s3, m->s4); break;
     case CMD_DELETE_THREAD: if (t) { yc_store_delete_thread(t->id); delete_thread(t); yc_term_reclaim(); } break;
-    case CMD_SET_AGENT: if (t) cmd_set_agent(t, m->s1); break;
+    case CMD_SET_AGENT: if (t) cmd_set_agent(t, m->s1, m->s2); break;
     case CMD_PROMPT: if (t && !t->parent) cmd_message(t, m->s1, m->s2, m->i1 == 1); break;   /* a sub-agent's is the agent's to write */
     case CMD_QUEUE: if (t) cmd_queue(t, m->i1, m->seq, m->s1); break;
     case CMD_FORCE_STOP: if (t) cmd_force_stop(t); break;
@@ -648,6 +716,7 @@ static void handle(yc_msg *m) {
     case CMD_REVIEWED: if (t && t->review.turn && (m->i1 == 0 || m->i1 == t->review.turn)) yc_set_review(t, NULL); break;
     case CMD_ATTACH_IMAGE: yc_attach_image(m->thread, m->project, m->seq, m->blob, m->nblob, m->i1 == 1); m->blob = NULL; m->nblob = 0; break;   /* the bytes are its */
     case CMD_REFRESH_AGENTS: yc_agents_load(); yc_res_invalidate((yc_rkey){ RK_AGENTS, 0, 0, NULL }); break;
+    case CMD_AGENT_ACCOUNT: yc_agent_account(m->i1 != 0, m->s1, m->s2, m->s3); break;
     case CMD_SUB: yc_res_sub(m->from ? (int)m->from : 1, yc_msg_key(m), m->i3 & RES_PRIO_MASK, m->ver, (m->i3 & RES_FRESH) != 0); break;
     case CMD_UNSUB: yc_res_unsub(m->from ? (int)m->from : 1, yc_msg_key(m)); break;
     case CMD_HELLO: {   /* a client's first command: everything it shows, then EV_HELLO (s2 its name, for its window's state) */
@@ -846,6 +915,8 @@ static void load_thread(void *u, const yc_thread_row *r) {
     t->archived = r->archived;
     t->snooze_until = r->snooze_until;
     t->handoff_turn = r->handoff;
+    t->handoff_from = r->handoff_from;
+    t->parked = yc_strdup(r->parked);
     t->loaded = false;
     const yc_agent *a = yc_agent_find(t->agent);
     t->driver = a ? a->driver : &YC_DRIVER_ACP;

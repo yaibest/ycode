@@ -4,11 +4,22 @@
  *   [{"id": "mine", "name": "My agent", "command": "/path/to/agent", "args": ["--acp"],
  *     "driver": "acp"}]          driver: "acp" (default), "claude" or "codex"
  *
- * Only installed commands are offered; nothing is downloaded or bundled. */
+ * or profiles of another (research/ycode-多账号与多供应商设计.html 2): an account, a provider,
+ *
+ *   {"id": "claude-ds", "name": "Claude · DeepSeek", "base": "claude-code", "home": "~/.claude-ds",
+ *    "env": {"ANTHROPIC_BASE_URL": "https://…", "ANTHROPIC_AUTH_TOKEN": "${DEEPSEEK_API_KEY}"},
+ *    "models": [{"value": "deepseek-v4-pro", "name": "DeepSeek V4 Pro"}, "deepseek-v4-flash"]}
+ *
+ * `base` gives the command, arguments (its own `args` after them), driver and mark; `home` the config
+ * folder the CLI keeps its login and sessions in; `env` variables, `${NAME}` taken from the login
+ * shell's environment when it starts (keys stay out of ycode's files and messages); `models` replace
+ * the ones the agent reports. Only installed commands are offered; nothing is downloaded or bundled. */
 #include "core/core_internal.h"
 #include "os/env.h"
 #include "core/res.h"
 #include "core/store.h"
+#include <uv.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -38,6 +49,8 @@ static void clear(void) {
         yc_agent *a = &g_agents[i];
         free(a->id); free(a->name); free(a->cmd); free(a->detail);
         for (int k = 0; k < 8 && a->args[k]; k++) free(a->args[k]);
+        free(a->brand); free(a->base); free(a->home); free(a->models); free(a->continuation);
+        for (int k = 0; k < YC_AGENT_ENV && a->env[k]; k++) free(a->env[k]);
     }
     memset(g_agents, 0, sizeof g_agents);
     g_count = 0;
@@ -56,6 +69,84 @@ static const yc_driver *driver_named(const char *name) {
     return &YC_DRIVER_ACP;
 }
 
+/* "~" and "~/x" from the home folder; other paths as they are */
+static char *expand_home(const char *p) {
+    if (!p || !*p) return NULL;
+    if (p[0] != '~' || (p[1] && p[1] != '/' && p[1] != '\\')) return yc_strdup(p);
+    char home[1024];
+    size_t n = sizeof home;
+    if (uv_os_homedir(home, &n) != 0) return yc_strdup(p);
+    return yc_printf("%s%s", home, p + 1);
+}
+
+/* the models of agents.json, as [{value, name}]: a string is its own name */
+static char *models_of(yyjson_val *arr) {
+    if (!yyjson_arr_size(arr)) return NULL;
+    yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *out = yyjson_mut_arr(d);
+    size_t i, n;
+    yyjson_val *x;
+    yyjson_arr_foreach(arr, i, n, x) {
+        const char *v = yyjson_is_str(x) ? yyjson_get_str(x) : yc_jstr(x, "value");
+        const char *name = yyjson_is_str(x) ? v : yc_jstr(x, "name");
+        if (!v || !*v || yyjson_mut_arr_size(out) >= 64) continue;   /* MODELS: more are left out */
+        yyjson_mut_val *o = yyjson_mut_obj(d);
+        yyjson_mut_obj_add_strcpy(d, o, "value", v);
+        yyjson_mut_obj_add_strcpy(d, o, "name", name && *name ? name : v);
+        yyjson_mut_arr_append(out, o);
+    }
+    yyjson_mut_doc_set_root(d, out);
+    char *json = yyjson_mut_arr_size(out) ? yyjson_mut_write(d, 0, NULL) : NULL;
+    yyjson_mut_doc_free(d);
+    return json;
+}
+
+/* one entry of agents.json into a (zeroed): false when it names no command and no base there is */
+static bool from_json(yc_agent *a, yyjson_val *o) {
+    const char *id = yc_jstr(o, "id"), *cmd = yc_jstr(o, "command"), *base_id = yc_jstr(o, "base");
+    const yc_agent *base = base_id ? yc_agent_find(base_id) : NULL;
+    if (!id || (!cmd && !base)) return false;
+    a->id = yc_strdup(id);
+    a->name = yc_strdup(yc_jstr(o, "name") ? yc_jstr(o, "name") : id);
+    a->user = true;
+    int k = 0;
+    if (base) {   /* its command, arguments, driver, mark, and a profile's home, variables and models */
+        a->base = yc_strdup(base->id);
+        a->cmd = yc_strdup(cmd ? cmd : base->cmd);
+        if (!cmd) for (; k < 7 && base->args[k]; k++) a->args[k] = yc_strdup(base->args[k]);
+        a->driver = base->driver;
+        a->brand = yc_strdup(base->brand ? base->brand : base->id);
+        a->home = yc_strdup(base->home);
+        a->models = yc_strdup(base->models);
+        for (int e = 0; e < YC_AGENT_ENV && base->env[e]; e++) a->env[e] = yc_strdup(base->env[e]);
+    } else {
+        a->cmd = yc_strdup(cmd);
+        a->driver = &YC_DRIVER_ACP;
+        a->brand = yc_strdup(id);
+    }
+    size_t j, m;
+    yyjson_val *x;
+    yyjson_arr_foreach(yyjson_obj_get(o, "args"), j, m, x)
+        if (k < 7 && yyjson_is_str(x)) a->args[k++] = yc_strdup(yyjson_get_str(x));
+    if (yc_jstr(o, "driver")) a->driver = driver_named(yc_jstr(o, "driver"));
+    if (yc_jstr(o, "brand")) yc_replace(&a->brand, yc_jstr(o, "brand"));
+    if (yc_jstr(o, "home")) { free(a->home); a->home = expand_home(yc_jstr(o, "home")); }
+    char *models = models_of(yyjson_obj_get(o, "models"));
+    if (models) { free(a->models); a->models = models; }
+    yyjson_val *env = yyjson_obj_get(o, "env"), *ek, *ev;
+    if (yyjson_is_obj(env)) yyjson_obj_foreach(env, j, m, ek, ev) {
+        const char *name = yyjson_get_str(ek), *value = yyjson_get_str(ev);
+        if (!name || !value || !*name || strchr(name, '=')) continue;
+        int e = 0;   /* the base's of the same name replaced */
+        while (e < YC_AGENT_ENV && a->env[e] && !(strncmp(a->env[e], name, strlen(name)) == 0 && a->env[e][strlen(name)] == '=')) e++;
+        if (e == YC_AGENT_ENV) continue;
+        free(a->env[e]);
+        a->env[e] = yc_printf("%s=%s", name, value);
+    }
+    a->detail = detail_of(a);
+    return true;
+}
+
 void yc_agents_load(void) {
     clear();
     for (size_t i = 0; i < sizeof BUILTINS / sizeof BUILTINS[0]; i++) {
@@ -65,6 +156,7 @@ void yc_agents_load(void) {
         a->cmd = yc_strdup(BUILTINS[i].cmd);
         for (int k = 0; k < 4 && BUILTINS[i].args[k]; k++) a->args[k] = yc_strdup(BUILTINS[i].args[k]);
         a->driver = BUILTINS[i].driver;
+        a->brand = yc_strdup(BUILTINS[i].id);
         a->detail = detail_of(a);
     }
     char *path = yc_printf("%s/agents.json", CORE.data_dir);
@@ -76,19 +168,12 @@ void yc_agents_load(void) {
     size_t i, n;
     yyjson_val *o;
     yyjson_arr_foreach(arr, i, n, o) {
-        const char *id = yc_jstr(o, "id"), *cmd = yc_jstr(o, "command");
-        if (!id || !cmd || g_count >= MAX_AGENTS) continue;
-        yc_agent *a = &g_agents[g_count++];
-        a->id = yc_strdup(id);
-        a->name = yc_strdup(yc_jstr(o, "name") ? yc_jstr(o, "name") : id);
-        a->cmd = yc_strdup(cmd);
-        size_t j, m;
-        yyjson_val *x;
-        int k = 0;
-        yyjson_arr_foreach(yyjson_obj_get(o, "args"), j, m, x)
-            if (k < 7 && yyjson_is_str(x)) a->args[k++] = yc_strdup(yyjson_get_str(x));
-        a->driver = driver_named(yc_jstr(o, "driver"));
-        a->detail = detail_of(a);
+        if (g_count >= MAX_AGENTS) break;
+        const char *id = yc_jstr(o, "id");
+        if (!id || yc_agent_find(id)) continue;   /* a second of an id: the first stays */
+        yc_agent *a = &g_agents[g_count];
+        if (from_json(a, o)) g_count++;
+        else memset(a, 0, sizeof *a);
     }
     yyjson_doc_free(d);
     free(json);
@@ -100,23 +185,132 @@ const yc_agent *yc_agent_find(const char *id) {
     return NULL;
 }
 
-/* RK_AGENTS's data: which are installed needs the login shell's PATH */
-/* the catalog as text, on the loop (where it is loaded and refreshed): "id \x1f name \x1f detail \x1f
- * driver \x1f command" a line each, for RK_AGENTS' computation on the pool */
-char *yc_agents_snapshot(void) {
+/* ---- a profile's environment (research/ycode-多账号与多供应商设计.html 2) ---- */
+
+/* A Claude Code session that started ycode (its terminal) exports these: an agent started with them takes itself
+ * for part of that session (its id, messaging socket, effort). t3code's ClaudeHome.ts has the list. */
+static const char *const HOST_SESSION[] = {
+    "CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_HOST_SESSION_ID", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_SESSION_ATTENDED",
+    "CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN", "CLAUDE_CODE_EXECPATH", "CLAUDE_CODE_DESKTOP_APP_VERSION",
+    "CLAUDE_EFFORT", "CLAUDE_PID", "CLAUDE_AGENT_SDK_VERSION",
+};
+/* a profile with routing of its own: the login shell's of its family go (no key or endpoint of another account) */
+static const char *const CLAUDE_ROUTING[] = { "ANTHROPIC_*", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_USE_*", "CLAUDE_SECURESTORAGE_CONFIG_DIR" };
+static const char *const CODEX_ROUTING[] = { "OPENAI_*", "CODEX_HOME", "CODEX_API_KEY" };
+
+static const char *home_var(const yc_agent *a) {
+    return a->driver == &YC_DRIVER_CLAUDE ? "CLAUDE_CONFIG_DIR" : a->driver == &YC_DRIVER_CODEX ? "CODEX_HOME" : NULL;
+}
+
+/* raw with each ${NAME} from the login shell's environment; NULL and *missing (its name) when one is not set */
+static char *expand_vars(const char *raw, char **missing) {
     yc_buf b = { 0 };
-    for (int i = 0; i < g_count; i++) {
-        const char *f[5] = { g_agents[i].id, g_agents[i].name, g_agents[i].detail, g_agents[i].driver->id, g_agents[i].cmd };
-        for (int k = 0; k < 5; k++) {
-            for (const char *c = f[k] ? f[k] : ""; *c; c++) if (*c != '\x1f' && *c != '\n') yc_buf_append(&b, c, 1);
-            yc_buf_append(&b, k < 4 ? "\x1f" : "\n", 1);
-        }
+    for (const char *s = raw; *s;) {
+        const char *open = strstr(s, "${"), *close = open ? strchr(open + 2, '}') : NULL;
+        if (!open || !close) { yc_buf_puts(&b, s); break; }
+        yc_buf_append(&b, s, (size_t)(open - s));
+        char name[128];
+        snprintf(name, sizeof name, "%.*s", (int)(close - open - 2), open + 2);
+        const char *v = yc_env_ready() ? yc_env_get(name) : NULL;
+        if (!v) { if (missing) *missing = yc_strdup(name); yc_buf_free(&b); return NULL; }
+        yc_buf_puts(&b, v);
+        s = close + 1;
     }
     return b.len ? yc_buf_take(&b) : yc_strdup("");
 }
 
-/* RK_AGENTS, on the pool: the snapshot's agents as JSON [{id,name,detail,driver,available}], available
- * when its command is on PATH (a stat in each of PATH's folders, for each agent: not on the loop) */
+char **yc_agent_env(const yc_agent *a, char **extra, char **err) {
+    const char *drop[32];
+    int nd = 0;
+    for (size_t i = 0; i < sizeof HOST_SESSION / sizeof HOST_SESSION[0]; i++) drop[nd++] = HOST_SESSION[i];
+    bool own = a->home || a->env[0];
+    if (own && a->driver == &YC_DRIVER_CLAUDE) for (size_t i = 0; i < sizeof CLAUDE_ROUTING / sizeof CLAUDE_ROUTING[0]; i++) drop[nd++] = CLAUDE_ROUTING[i];
+    if (own && a->driver == &YC_DRIVER_CODEX) for (size_t i = 0; i < sizeof CODEX_ROUTING / sizeof CODEX_ROUTING[0]; i++) drop[nd++] = CODEX_ROUTING[i];
+    drop[nd] = NULL;
+    char *set[YC_AGENT_ENV + 24];
+    int ns = 0;
+    if (a->home && home_var(a)) set[ns++] = yc_printf("%s=%s", home_var(a), a->home);
+    for (int k = 0; k < YC_AGENT_ENV && a->env[k]; k++) {
+        size_t nl = strcspn(a->env[k], "=");
+        char *missing = NULL, *v = expand_vars(a->env[k] + nl + 1, &missing);
+        if (!v) {
+            if (err) *err = yc_t("core-agent-env-missing", a->name, missing ? missing : "?");
+            free(missing);
+            for (int q = 0; q < ns; q++) free(set[q]);
+            return NULL;
+        }
+        set[ns++] = yc_printf("%.*s=%s", (int)nl, a->env[k], v);
+        free(v);
+    }
+    for (int k = 0; extra && extra[k] && ns < YC_AGENT_ENV + 23; k++) set[ns++] = yc_strdup(extra[k]);
+    set[ns] = NULL;
+    char **env = yc_env_edit(drop, set);
+    for (int q = 0; q < ns; q++) free(set[q]);
+    return env;
+}
+
+/* the first ${NAME} it uses that the login shell does not have, NULL none (malloc'd) */
+static char *missing_var(const char *const *env) {
+    for (int k = 0; k < YC_AGENT_ENV && env[k]; k++) {
+        char *missing = NULL, *v = expand_vars(env[k] + strcspn(env[k], "=") + 1, &missing);
+        free(v);
+        if (missing) return missing;
+    }
+    return NULL;
+}
+
+/* Where its CLI keeps sessions, the real path (links undone): two agents with the same one continue each
+ * other's sessions (research/ycode-多账号与多供应商设计.html 3). An ACP agent's is its own. */
+const char *yc_agent_continuation(const yc_agent *a) {
+    yc_agent *w = (yc_agent *)a;   /* computed once: the folder is not looked at again */
+    if (w->continuation) return w->continuation;
+    const char *var = home_var(a);
+    if (!var) { w->continuation = yc_printf("%s:%s", a->driver->id, a->id); return w->continuation; }
+    char *dir = NULL;
+    if (a->home) dir = yc_strdup(a->home);
+    for (int k = 0; !dir && k < YC_AGENT_ENV && a->env[k]; k++)   /* a profile's own variable */
+        if (!strncmp(a->env[k], var, strlen(var)) && a->env[k][strlen(var)] == '=') dir = expand_vars(a->env[k] + strlen(var) + 1, NULL);
+    if (!dir && yc_env_ready() && yc_env_get(var) && !(a->user && (a->home || a->env[0]))) dir = yc_strdup(yc_env_get(var));
+    if (!dir) dir = expand_home(a->driver == &YC_DRIVER_CLAUDE ? "~/.claude" : "~/.codex");
+    char *sessions = yc_printf("%s/%s", dir, a->driver == &YC_DRIVER_CLAUDE ? "projects" : "sessions");
+    uv_fs_t req;
+    const char *real = sessions;
+    if (uv_fs_realpath(NULL, &req, sessions, NULL) == 0 && req.ptr) real = req.ptr;   /* a few stats: a local folder */
+    w->continuation = yc_printf("%s:%s", a->driver->id, real);
+    uv_fs_req_cleanup(&req);
+    free(sessions);
+    free(dir);
+    return w->continuation;
+}
+
+/* RK_AGENTS's data: which are installed needs the login shell's PATH */
+/* the catalog as text, on the loop (where it is loaded and refreshed): "id \x1f name \x1f detail \x1f driver \x1f
+ * command \x1f brand \x1f base \x1f home \x1f variables (NAME=raw, \x1e between) \x1f user" a line each, for RK_AGENTS'
+ * computation on the pool. The variables' values stay in the core: only whether they can be filled goes out */
+#define SNAP_FIELDS 10
+
+char *yc_agents_snapshot(void) {
+    yc_buf b = { 0 };
+    for (int i = 0; i < g_count; i++) {
+        const yc_agent *a = &g_agents[i];
+        yc_buf env = { 0 };
+        for (int k = 0; k < YC_AGENT_ENV && a->env[k]; k++) {
+            if (k) yc_buf_append(&env, "\x1e", 1);
+            yc_buf_puts(&env, a->env[k]);
+        }
+        const char *f[SNAP_FIELDS] = { a->id, a->name, a->detail, a->driver->id, a->cmd, a->brand, a->base, a->home, env.p, a->user ? "1" : "" };
+        for (int k = 0; k < SNAP_FIELDS; k++) {
+            for (const char *c = f[k] ? f[k] : ""; *c; c++) if (*c != '\x1f' && *c != '\n') yc_buf_append(&b, c, 1);
+            yc_buf_append(&b, k < SNAP_FIELDS - 1 ? "\x1f" : "\n", 1);
+        }
+        yc_buf_free(&env);
+    }
+    return b.len ? yc_buf_take(&b) : yc_strdup("");
+}
+
+/* RK_AGENTS, on the pool: the snapshot's agents as JSON [{id,name,detail,driver,available,brand,base,home,user,
+ * missing}], available when its command is on PATH (a stat in each of PATH's folders, for each agent: not on the
+ * loop) and the variables it uses are set (missing: the first that is not) */
 char *yc_res_agents(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
     (void)root; (void)key; (void)err;
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
@@ -124,27 +318,43 @@ char *yc_res_agents(const char *root, yc_rkey key, const char *extra, size_t *n,
     for (const char *line = extra; line && *line;) {
         const char *nl = strchr(line, '\n');
         size_t len = nl ? (size_t)(nl - line) : strlen(line);
-        char *f[5] = { 0 };
+        char *f[SNAP_FIELDS] = { 0 };
         int k = 0;
-        for (const char *s = line, *end = line + len; k < 5 && s <= end; k++) {
+        for (const char *s = line, *end = line + len; k < SNAP_FIELDS && s <= end; k++) {
             const char *sep = memchr(s, '\x1f', (size_t)(end - s));
             size_t fl = sep ? (size_t)(sep - s) : (size_t)(end - s);
             f[k] = yc_strndup(s, fl);
             s += fl + 1;
             if (!sep) { k++; break; }
         }
-        if (k == 5) {
+        if (k == SNAP_FIELDS) {
             char *exe = yc_env_which(f[4]);
+            char *env[YC_AGENT_ENV + 1] = { 0 };
+            int ne = 0;
+            for (char *e = f[8]; e && *e && ne < YC_AGENT_ENV;) {
+                char *sep = strchr(e, '\x1e');
+                env[ne++] = sep ? yc_strndup(e, (size_t)(sep - e)) : yc_strdup(e);
+                if (!sep) break;
+                e = sep + 1;
+            }
+            char *missing = missing_var((const char *const *)env);
+            for (int q = 0; q < ne; q++) free(env[q]);
             yyjson_mut_val *o = yyjson_mut_obj(d);
             yyjson_mut_obj_add_strcpy(d, o, "id", f[0]);
             yyjson_mut_obj_add_strcpy(d, o, "name", f[1]);
             yyjson_mut_obj_add_strcpy(d, o, "detail", f[2]);
             yyjson_mut_obj_add_strcpy(d, o, "driver", f[3]);
-            yyjson_mut_obj_add_bool(d, o, "available", exe != NULL);
+            yyjson_mut_obj_add_bool(d, o, "available", exe != NULL && !missing);
+            yyjson_mut_obj_add_strcpy(d, o, "brand", f[5]);
+            if (*f[6]) yyjson_mut_obj_add_strcpy(d, o, "base", f[6]);
+            if (*f[7]) yyjson_mut_obj_add_strcpy(d, o, "home", f[7]);
+            if (*f[9]) yyjson_mut_obj_add_bool(d, o, "user", true);
+            if (missing) yyjson_mut_obj_add_strcpy(d, o, "missing", missing);
             yyjson_mut_arr_append(arr, o);
             free(exe);
+            free(missing);
         }
-        for (int i = 0; i < 5; i++) free(f[i]);
+        for (int i = 0; i < SNAP_FIELDS; i++) free(f[i]);
         if (!nl) break;
         line = nl + 1;
     }
@@ -241,5 +451,78 @@ char *yc_res_agentopts_now(yc_rkey key, size_t *n, char **err) {
     (void)err;
     for (int i = 0; key.path && i < nopts; i++)
         if (!strcmp(OPTS[i].agent, key.path)) { *n = strlen(OPTS[i].json); return yc_strdup(OPTS[i].json); }
-    return NULL;   /* not reported yet: invalidated when it is */
+    char *own = key.path ? yc_agent_models_option(yc_agent_find(key.path), NULL) : NULL;   /* a profile's models, before any report */
+    if (own) *n = strlen(own);
+    return own;   /* NULL: not reported yet, invalidated when it is */
+}
+
+/* ---- a profile's models (research/ycode-多账号与多供应商设计.html 2) ---- */
+
+/* its models as a configOption, current (or the first) in effect: for a draft of it before any session reported */
+char *yc_agent_models_option(const yc_agent *a, const char *current) {
+    yyjson_doc *md = a && a->models ? yyjson_read(a->models, strlen(a->models), 0) : NULL;
+    yyjson_val *ml = yyjson_doc_get_root(md);
+    if (!yyjson_arr_size(ml)) { yyjson_doc_free(md); return NULL; }
+    yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *arr = yyjson_mut_arr(d), *m = yyjson_mut_obj(d);
+    yyjson_mut_obj_add_str(d, m, "id", "model");
+    yyjson_mut_obj_add_str(d, m, "name", "Model");
+    yyjson_mut_obj_add_str(d, m, "category", "model");
+    yyjson_mut_obj_add_str(d, m, "type", "select");
+    yyjson_mut_val *opts = yyjson_mut_arr(d);
+    bool has = false;
+    size_t i, n;
+    yyjson_val *x;
+    yyjson_arr_foreach(ml, i, n, x) {
+        const char *v = yc_jstr(x, "value");
+        yyjson_mut_arr_append(opts, yyjson_val_mut_copy(d, x));
+        has |= current && v && !strcmp(v, current);
+    }
+    if (current && *current && !has) {   /* the session's own, outside the list */
+        yyjson_mut_val *o = yyjson_mut_obj(d);
+        yyjson_mut_obj_add_strcpy(d, o, "value", current);
+        yyjson_mut_obj_add_strcpy(d, o, "name", current);
+        yyjson_mut_arr_append(opts, o);
+    }
+    yyjson_mut_obj_add_strcpy(d, m, "currentValue", current && *current ? current : yc_jstr(yyjson_arr_get_first(ml), "value"));
+    yyjson_mut_obj_add_val(d, m, "options", opts);
+    yyjson_mut_arr_append(arr, m);
+    yyjson_mut_doc_set_root(d, arr);
+    char *json = yyjson_mut_write(d, 0, NULL);
+    yyjson_mut_doc_free(d);
+    yyjson_doc_free(md);
+    return json;
+}
+
+/* A session's report with a profile's models in place of the model option the agent gave (a third party's endpoint:
+ * Claude Code lists Anthropic's whatever it talks to), the model in effect kept. NULL: no models of its own, as is */
+char *yc_agent_config_models(const yc_agent *a, const char *config_json) {
+    if (!a || !a->models || !config_json) return NULL;
+    yyjson_doc *d = yyjson_read(config_json, strlen(config_json), 0);
+    yyjson_val *root = yyjson_doc_get_root(d);
+    if (!yyjson_is_arr(root)) { yyjson_doc_free(d); return NULL; }
+    const char *current = NULL;
+    size_t i, n;
+    yyjson_val *o;
+    yyjson_arr_foreach(root, i, n, o)
+        if (yc_jstr(o, "category") && !strcmp(yc_jstr(o, "category"), "model")) current = yc_jstr(o, "currentValue");
+    if (current && !strcmp(current, "default")) current = NULL;   /* the agent's own default: the first of ours */
+    char *mo = yc_agent_models_option(a, current);
+    yyjson_doc *md = mo ? yyjson_read(mo, strlen(mo), 0) : NULL;
+    yyjson_mut_doc *out = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *arr = yyjson_mut_arr(out);
+    bool put = false;
+    yyjson_arr_foreach(root, i, n, o) {
+        bool model = yc_jstr(o, "category") && !strcmp(yc_jstr(o, "category"), "model");
+        if (model && !put) { yyjson_mut_arr_append(arr, yyjson_val_mut_copy(out, yyjson_arr_get_first(yyjson_doc_get_root(md)))); put = true; }
+        else if (!model) yyjson_mut_arr_append(arr, yyjson_val_mut_copy(out, o));
+    }
+    if (!put && md) yyjson_mut_arr_append(arr, yyjson_val_mut_copy(out, yyjson_arr_get_first(yyjson_doc_get_root(md))));
+    yyjson_mut_doc_set_root(out, arr);
+    char *json = yyjson_mut_write(out, 0, NULL);
+    yyjson_mut_doc_free(out);
+    yyjson_doc_free(md);
+    yyjson_doc_free(d);
+    free(mo);
+    return json;
 }

@@ -10,6 +10,7 @@
  * itself after its table rows; new pages add an entry to PAGES and either. */
 #include "ui/ui_internal.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
 
@@ -179,24 +180,112 @@ static void table_rows(cui_ctx *ui, int page) {
 
 /* ---- the pages that are more than rows ---- */
 
+/* the command that logs a profile of Claude Code or Codex in, in its own folder; false for others */
+static bool login_command(const ui_agent *a, char *out, size_t cap) {
+    const ui_agent *b = a->base ? model_agent(a->base) : NULL;
+    const char *driver = b && b->detail ? b->detail : "";
+    if (!a->home) return false;
+    if (!strncmp(driver, "claude", 6)) snprintf(out, cap, "CLAUDE_CONFIG_DIR=%s claude", a->home);
+    else if (!strncmp(driver, "codex", 5)) snprintf(out, cap, "CODEX_HOME=%s codex login", a->home);
+    else return false;
+    return true;
+}
+
+/* "Add an account" (research/ycode-多账号与多供应商设计.html 2): Claude Code or Codex, a name, a folder; the core
+ * writes it into agents.json and links the folder's sessions to the CLI's default ones (core/agent/accounts.c) */
+static struct { bool open; int cli; char name[64], folder[256]; } ACC;
+static const char *const ACC_CLI[] = { "claude-code", "codex-cli" };
+
+static void account_folder_default(void) {   /* ~/.claude-<name>: lower case, a dash for a space */
+    snprintf(ACC.folder, sizeof ACC.folder, ACC.cli ? "~/.codex-%s" : "~/.claude-%s", ACC.name[0] ? ACC.name : "2");
+    for (char *c = ACC.folder; *c; c++) *c = *c == ' ' ? '-' : (char)tolower((unsigned char)*c);
+}
+
+static void copy_button(cui_ctx *ui, const char *text) {   /* a command to copy */
+    if (kit_icon_button(ui, CUI_ICON_COPY, TR(settings_agent_copy_login))) cui_set_clipboard_text(ui, text);
+}
+
+void ui_settings_test_account(bool open) {   /* self test: the dialog as "Add Account…" opens it */
+    ACC.open = open;
+    snprintf(ACC.name, sizeof ACC.name, "Work");
+    account_folder_default();
+}
+
+static void account_dialog(cui_ctx *ui) {
+    kit_dialog(ui, TR(settings_account_title), &ACC.open, .width = 480, .description = TR(settings_account_desc)) {
+        const char *names[2] = { model_agent(ACC_CLI[0]) ? model_agent(ACC_CLI[0])->name : "Claude Code",
+                                 model_agent(ACC_CLI[1]) ? model_agent(ACC_CLI[1])->name : "Codex" };
+        if (kit_segmented(ui, "account-cli", names, 2, &ACC.cli)) account_folder_default();
+        int f = 0, g = 0;
+        cui_column(ui, .width = CUI_FILL, .gap = 4) {   /* each label with its field */
+            kit_text(ui, TR(settings_account_name), .small = true, .tone = KIT_TONE_DIM);
+            char was[64];
+            snprintf(was, sizeof was, "%s", ACC.name);
+            f = kit_input(ui, "account-name", ACC.name, sizeof ACC.name, .framed = true, .autofocus = true);
+            if (strcmp(was, ACC.name)) account_folder_default();   /* the folder follows the name until it is typed in */
+        }
+        cui_column(ui, .width = CUI_FILL, .gap = 4) {
+            kit_text(ui, TR(settings_account_folder), .small = true, .tone = KIT_TONE_DIM);
+            g = kit_input(ui, "account-folder", ACC.folder, sizeof ACC.folder, .framed = true);
+        }
+        char login[400];
+        snprintf(login, sizeof login, ACC.cli ? "CODEX_HOME=%s codex login" : "CLAUDE_CONFIG_DIR=%s claude", ACC.folder);
+        cui_column(ui, .width = CUI_FILL, .gap = 4) {
+            kit_text(ui, ACC.cli ? TR(settings_account_login) : TR(settings_account_login_claude), .small = true, .tone = KIT_TONE_DIM);
+            cui_row(ui, .width = CUI_FILL, .gap = 6, .align = CUI_ALIGN_CENTER) {
+                kit_text(ui, login, .small = true, .mono = true);
+                copy_button(ui, login);
+            }
+        }
+        kit_dialog_footer(ui) {
+            if (kit_button(ui, "account-cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) ACC.open = false;
+            bool ok = ACC.name[0] && ACC.folder[0];
+            if ((kit_button(ui, "account-add", TR(settings_account_add), KIT_BUTTON_PRIMARY, ok) || ((f | g) & CUI_SUBMITTED)) && ok) {
+                ui_agent_account_add(ACC_CLI[ACC.cli], ACC.name, ACC.folder);
+                ACC.open = false;
+            }
+        }
+    }
+}
+
 static void agents_page(cui_ctx *ui) {
     kit_section(ui, TR(settings_group_agents)) {
         if (!M.nagents)
             kit_setting_begin_ex(ui, "agents-none", TR(settings_agents_none), &(kit_setting_opts){ 0 }), kit_setting_end(ui);
         for (int i = 0; i < M.nagents; i++) {
             const ui_agent *a = &M.agents[i];
+            const ui_agent *b = a->base ? model_agent(a->base) : NULL;
+            char desc[400];
+            if (b && a->home) TRF(desc, sizeof desc, settings_agent_profile, TS("base", b->name), TS("home", a->home));
+            else snprintf(desc, sizeof desc, "%s", a->detail ? a->detail : "");
             cui_push_id_int(ui, i);
-            kit_setting_begin_ex(ui, "agent", a->name, &(kit_setting_opts){ .description = a->detail });
-            kit_text(ui, a->available ? TR(settings_agent_available) : TR(settings_agent_missing), .small = true,
-                     .tone = a->available ? KIT_TONE_ADDED : KIT_TONE_DIM, .nowrap = true);
+            kit_setting_begin_ex(ui, "agent", a->name, &(kit_setting_opts){ .description = desc });
+            char login[400];
+            if (login_command(a, login, sizeof login)) copy_button(ui, login);
+            if (a->user && kit_icon_button(ui, CUI_ICON_TRASH_2, TR(settings_agent_remove))) ui_cmd(CMD_AGENT_ACCOUNT, 0, 0, a->id, NULL, 0, 0);
+            const char *state = a->available ? TR(settings_agent_available) : a->missing ? TRS(settings_agent_needs, TS("name", a->missing)) : TR(settings_agent_missing);
+            kit_text(ui, state, .small = true, .tone = a->available ? KIT_TONE_ADDED : KIT_TONE_DIM, .nowrap = true);
             kit_setting_end(ui);
             cui_pop_id(ui);
         }
     }
     cui_gap(ui, 8);
-    cui_row(ui, .width = CUI_FILL) {
+    cui_row(ui, .width = CUI_FILL, .gap = 8) {
         if (kit_button(ui, "agents-scan", TR(settings_agents_scan), KIT_BUTTON_NEUTRAL, true)) ui_cmd(CMD_REFRESH_AGENTS, 0, 0, NULL, NULL, 0, 0);
+        if (kit_button(ui, "agents-add", TR(settings_agents_add), KIT_BUTTON_NEUTRAL, true)) {
+            ACC.open = true;
+            ACC.name[0] = 0;
+            account_folder_default();
+        }
     }
+    cui_gap(ui, 8);
+    char *dir = yc_data_dir(), note[1200];
+    char *path = yc_printf("%s/agents.json", dir ? dir : "");
+    TRF(note, sizeof note, settings_agents_providers, TS("path", path));
+    kit_text(ui, note, .small = true, .tone = KIT_TONE_DIM);
+    free(path);
+    free(dir);
+    account_dialog(ui);
 }
 
 static bool has_query(const char *text, const char *q);

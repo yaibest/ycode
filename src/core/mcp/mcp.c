@@ -225,7 +225,7 @@ static void answer_wait(conn *c, yc_thread *t, bool timed_out) {
 }
 
 static void answer_read(conn *c, yc_thread *t) {
-    char *full = yc_handoff_text(t->items, t->nitems, NULL, "");
+    char *full = yc_handoff_text(t->items, t->nitems, 0, NULL, "");
     const char *a = strstr(full, "<conversation>"), *b = a ? strstr(a, "</conversation>") : NULL;   /* the conversation, not the preamble */
     char *text;
     if (a && b) {

@@ -20,6 +20,9 @@ char *yc_env_which(const char *cmd);
 /* The captured environment with `extra` (NAME=value, NULL terminated) added or
  * replacing; free with yc_env_free_list. */
 char **yc_env_with(char **extra);
+/* The captured environment without the names in `drop` (exact, or a prefix ending in '*'; NULL terminated)
+ * and with `set` (NAME=value) added or replacing; free with yc_env_free_list. */
+char **yc_env_edit(const char *const *drop, char **set);
 void yc_env_free_list(char **env);
 
 #endif

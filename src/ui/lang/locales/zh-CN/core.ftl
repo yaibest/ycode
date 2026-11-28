@@ -94,3 +94,6 @@ core-import-already = 这个会话已经导入过了。
 core-import-no-project = 会话所在的文件夹还不是项目：请先添加它。
 core-import-dropped = 这个会话太长，更早的消息没有导入；agent 那边仍然有完整的记录。
 core-agent-switched = 已从 { $a } 换成 { $b }：下一条消息会把之前的对话交给 { $b }。
+core-agent-switched-same = 已从 { $a } 换成 { $b }：接着同一个会话。
+core-agent-switched-back = 已从 { $a } 换回 { $b }：接着它原来的会话，下一条消息会带上这期间的对话。
+core-agent-env-missing = { $a } 需要 shell 环境里的 { $b }，但它没有设置。

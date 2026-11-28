@@ -73,6 +73,19 @@ settings-agent-available = 可用
 settings-agent-missing = 未找到
 settings-agents-scan = 重新查找
 settings-agents-none = 目录中没有 Agent
+settings-agent-needs = 需要 { $name }
+settings-agent-profile = { $base } · { $home }
+settings-agent-remove = 从目录中移除（目录文件夹保留）
+settings-agent-copy-login = 复制登录命令
+settings-agents-add = 添加账号…
+settings-agents-providers = 其他供应商的 API（DeepSeek、Kimi、GLM……）在 agents.json 里写成档案，给出端点和密钥变量；密钥写成 ${"{"}NAME{"}"} 就从 shell 环境里取：{ $path }
+settings-account-title = 添加账号
+settings-account-desc = Claude Code 或 Codex 的另一个登录，放在单独的文件夹里。会话在同一个 CLI 的账号之间切换时接着原来的会话。
+settings-account-name = 名字
+settings-account-folder = 配置文件夹
+settings-account-login = 然后在终端里登录一次：
+settings-account-login-claude = 然后在终端里运行一次，并在里面输入 /login：
+settings-account-add = 添加
 
 ## 关于
 

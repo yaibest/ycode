@@ -708,10 +708,10 @@ static bool start(yc_thread *t, const char *resume_at, bool fork) {
     if (mcp) { argv[n++] = "--mcp-config"; argv[n++] = mcp; }
     argv[n] = NULL;
     char *extra[] = { "CLAUDE_CODE_ENTRYPOINT=ycode", "CLAUDE_CODE_SDK_READS_SESSION_STATE=1", mcp ? "MCP_TOOL_TIMEOUT=3700000" : NULL, NULL };
-    char **env = yc_env_with(extra);
+    char **env = yc_agent_env(a, extra, &err);   /* a profile's home and variables; NULL: one it uses is not set (err) */
     cl_sess *s = calloc(1, sizeof *s);
     t->drv = s;
-    s->rpc = yc_rpc_spawn(&CORE.loop, argv, yc_thread_cwd(t), env, &RPC, t, &err);
+    s->rpc = env ? yc_rpc_spawn(&CORE.loop, argv, yc_thread_cwd(t), env, &RPC, t, &err) : NULL;
     yc_env_free_list(env);
     yc_argv_free(base);
     free(resume);

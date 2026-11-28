@@ -8,6 +8,7 @@
 #include "os/daemon.h"
 #include "proto/link.h"
 #include <cui/cui_render.h>
+#include <uv.h>
 #include <stdio.h>
 #include <stdlib.h>
 #if defined(_WIN32)
@@ -36,6 +37,14 @@ bool selftest_enabled(void) { const char *p = getenv("YCODE_SELFTEST"); return p
 
 #include <yyjson.h>
 /* the agent's own id for its "allow once" option (else the first option) */
+/* the thread's model option has value in effect, from a list of two (a profile's own: PROFILES) */
+static bool profile_model_is(const ui_thread *w, const char *value) {
+    for (int c = 0; w && c < w->nconfigs; c++)
+        if (w->configs[c].category && !strcmp(w->configs[c].category, "model"))
+            return w->configs[c].current && !strcmp(w->configs[c].current, value) && w->configs[c].nchoices == 2;
+    return false;
+}
+
 static char *pick_allow(const char *options_json) {
     char *pick = NULL;
     yyjson_doc *d = options_json ? yyjson_read(options_json, strlen(options_json), 0) : NULL;
@@ -2849,6 +2858,183 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             fprintf(stderr, "selftest: switch switched=%d handed=%d plain=%d\n", switched, handed, plain);
             if (th > 0) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 0, 0);
             clear_env("YCODE_SELFTEST_SWITCH");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_PROFILES") && yc_now() - S.step_t > 1.5) {
+            /* profiles of one CLI (research/ycode-多账号与多供应商设计.html 6): pa and pb keep their sessions in one folder,
+             * pc in its own (with a variable from the shell and models of its own), pd lacks its variable. A thread on pa;
+             * to pb the session goes on (no handoff, rewinding kept); to pc all of it is handed over; back to pa its own
+             * session, and only pc's turn handed over; a model of pc's picked from the menu: to pc, its session, that model */
+            static int phase, same = -1, same_revert = -1, full = -1, back = -1, model = -1, missing = -1, host = -1, added = -1, removed = -1;
+            static int64_t th;
+            static double at;
+            static char first[64];
+            ui_thread *w = th > 0 ? model_thread(th) : NULL;
+            for (int i = 0; w && i < w->nitems; i++)
+                if (w->items[i].kind == IT_PERMISSION && !w->items[i].resolved) {
+                    yc_msg *m = yc_msg_new(CMD_PERMISSION); m->thread = w->id; m->seq = w->items[i].seq; m->s1 = pick_allow(w->items[i].input);
+                    yc_core_send(m);
+                    w->items[i].resolved = 1;
+                }
+            char path[1100], got[8192] = "", last[400] = "";
+            snprintf(path, sizeof path, "%s/mock-claude-prompt.txt", getenv("YCODE_DATA_DIR"));
+            FILE *pf = fopen(path, "r");
+            if (pf) { size_t n = fread(got, 1, sizeof got - 1, pf); got[n] = 0; fclose(pf); }
+            char spath[1100];
+            snprintf(spath, sizeof spath, "%s/mock-claude-starts", getenv("YCODE_DATA_DIR"));
+            FILE *sf = fopen(spath, "r");
+            int starts = 0;
+            for (char line[400]; sf && fgets(line, sizeof line, sf);) { starts++; snprintf(last, sizeof last, "%s", line); }
+            if (sf) fclose(sf);
+            static int starts_at;
+            /* the last start: session, resumed, home, model */
+            char sess[64] = "", home[600] = "", mdl[64] = "";
+            sscanf(last, "%63s", sess);
+            const char *h = strstr(last, " home="), *mo = strstr(last, " model=");
+            if (h) sscanf(h + 6, "%599s", home);
+            if (mo) sscanf(mo + 7, "%63s", mdl);
+            bool resumed = strstr(last, " resume ") != NULL, started = starts > starts_at;
+            const char *work = getenv("YCODE_PROFILES_WORK");
+            char want[700];
+            #define TURN_DONE(w) ((w) && !ui_thread_busy(w) && started && strstr(got, msg))
+            static const char *msg = "";
+            if (phase == 0) {
+                if (!t || !M.nagents) break;
+                const ui_agent *pd = model_agent("pd");
+                missing = pd && !pd->available && pd->missing && !strcmp(pd->missing, "YCODE_NO_SUCH_VAR");
+                remove(path); remove(spath);
+                M.select_next_new = t->project;
+                msg = "first on a";
+                ui_cmd(CMD_NEW_THREAD, t->project, 0, "pa", msg, 0, 0);
+                th = -t->id;
+                starts_at = 0;
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if ((!t || t->id == -th) && yc_now() - at < 10) break;
+                th = t ? t->id : 0;
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {
+                if (!(TURN_DONE(w) && w->turns >= 1) && yc_now() - at < 20) break;
+                snprintf(first, sizeof first, "%s", sess);
+                host = strstr(last, " host=0") != NULL;   /* a Claude Code session's variables (this test may run in one) not passed on */
+                ui_cmd(CMD_SET_AGENT, 0, w->id, "pb", NULL, 0, 0);
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {
+                if ((!w->agent || strcmp(w->agent, "pb")) && yc_now() - at < 10) break;
+                msg = "second on b";
+                starts_at = starts;
+                ui_cmd(CMD_PROMPT, 0, w->id, msg, NULL, 0, 0);
+                at = yc_now(); phase = 4; break;
+            }
+            if (phase == 4) {
+                if (!TURN_DONE(w) && yc_now() - at < 20) break;
+                snprintf(want, sizeof want, "%s/cb", work ? work : "");
+                same = !strcmp(sess, first) && resumed && !strcmp(home, want) && !strcmp(got, "second on b");
+                if (!same) fprintf(stderr, "selftest: profiles same: [%s] [%.200s]\n", last, got);
+                same_revert = w->can_revert;
+                ui_cmd(CMD_SET_AGENT, 0, w->id, "pc", NULL, 0, 0);
+                at = yc_now(); phase = 5; break;
+            }
+            if (phase == 5) {
+                if ((!w->agent || strcmp(w->agent, "pc")) && yc_now() - at < 10) break;
+                msg = "third on c";
+                starts_at = starts;
+                ui_cmd(CMD_PROMPT, 0, w->id, msg, NULL, 0, 0);
+                at = yc_now(); phase = 6; break;
+            }
+            if (phase == 6) {
+                if (!TURN_DONE(w) && yc_now() - at < 20) break;
+                snprintf(want, sizeof want, "%s/cc", work ? work : "");
+                full = strcmp(sess, first) && !resumed && !strcmp(home, want) && strstr(last, " token=1") && strstr(got, "<conversation>")
+                       && strstr(got, "first on a") && strstr(got, "second on b") && !w->can_revert;
+                if (!full) fprintf(stderr, "selftest: profiles full: [%s] [%.300s]\n", last, got);
+                ui_cmd(CMD_SET_AGENT, 0, w->id, "pa", NULL, 0, 0);
+                at = yc_now(); phase = 7; break;
+            }
+            if (phase == 7) {
+                if ((!w->agent || strcmp(w->agent, "pa")) && yc_now() - at < 10) break;
+                msg = "fourth on a";
+                starts_at = starts;
+                ui_cmd(CMD_PROMPT, 0, w->id, msg, NULL, 0, 0);
+                at = yc_now(); phase = 8; break;
+            }
+            if (phase == 8) {
+                if (!TURN_DONE(w) && yc_now() - at < 20) break;
+                snprintf(want, sizeof want, "%s/ca", work ? work : "");
+                back = !strcmp(sess, first) && resumed && !strcmp(home, want) && strstr(got, "You are back") && strstr(got, "third on c")
+                       && !strstr(got, "first on a") && !strstr(got, "second on b");
+                if (!back) fprintf(stderr, "selftest: profiles back: [%s] [%.300s]\n", last, got);
+                ui_composer_test_pick_other(w, "pc", "mock-y");   /* pc's second model, from the model menu */
+                at = yc_now(); phase = 9; break;
+            }
+            if (phase == 9) {
+                if ((!w->agent || strcmp(w->agent, "pc")) && yc_now() - at < 10) break;
+                msg = "fifth on c";
+                starts_at = starts;
+                ui_cmd(CMD_PROMPT, 0, w->id, msg, NULL, 0, 0);
+                at = yc_now(); phase = 10; break;
+            }
+            if (phase == 10) {
+                if (!TURN_DONE(w) && yc_now() - at < 20) break;
+                model = resumed && strcmp(sess, first) && !strcmp(mdl, "mock-y") && strstr(got, "You are back") && strstr(got, "fourth on a")
+                        && profile_model_is(w, "mock-y");   /* the thread's model option: the profile's own list, that one in effect */
+                if (!model) fprintf(stderr, "selftest: profiles model: [%s] [%.300s]\n", last, got);
+                shot("profiles");
+                ui_composer_test_open_models("");   /* the menu: pc's own models, then the other profiles' */
+                at = yc_now(); phase = 11; break;
+            }
+            if (phase == 11) {
+                if (yc_now() - at < 0.6) break;
+                shot("profiles-models");   /* taken as this frame ends: closed in the next */
+                phase = 12; break;
+            }
+            if (phase == 12) { ui_composer_test_open_models(NULL); ui_settings_open(SET_PAGE_AGENTS); at = yc_now(); phase = 13; break; }
+            /* the Agent page: the profiles, then "Add an account" */
+            if (phase == 13) { if (yc_now() - at < 0.8) break; shot("profiles-settings"); phase = 14; break; }
+            if (phase == 14) { ui_settings_test_account(true); at = yc_now(); phase = 15; break; }
+            if (phase == 15) { if (yc_now() - at < 0.6) break; shot("profiles-account"); phase = 16; break; }
+            if (phase == 16) {   /* an account added from pa: its folder made, its sessions linked to pa's */
+                ui_settings_test_account(false);
+                ui_settings_test_close();
+                char folder[700];
+                snprintf(folder, sizeof folder, "%s/ce", work ? work : "");
+                ui_agent_account_add("pa", "Profile E", folder);
+                at = yc_now(); phase = 17; break;
+            }
+            if (phase == 17) {
+                const ui_agent *e = NULL;
+                for (int i = 0; i < M.nagents; i++) if (M.agents[i].name && !strcmp(M.agents[i].name, "Profile E")) e = &M.agents[i];
+                if (!e && yc_now() - at < 10) break;
+                char link[700], sh[700], real[1200] = "";
+                snprintf(link, sizeof link, "%s/ce/projects", work ? work : "");
+                snprintf(sh, sizeof sh, "%s/shared", work ? work : "");
+                uv_fs_t a, b;   /* both folders' real paths: the link leads to pa's sessions */
+                bool ra = uv_fs_realpath(NULL, &a, link, NULL) == 0, rb = uv_fs_realpath(NULL, &b, sh, NULL) == 0;
+                bool linked = ra && rb && !strcmp(a.ptr, b.ptr);
+                if (ra) snprintf(real, sizeof real, "%s", (const char *)a.ptr);
+                uv_fs_req_cleanup(&a);
+                uv_fs_req_cleanup(&b);
+                added = e && e->user && e->home && strstr(e->home, "/ce") && linked && e->base && !strcmp(e->base, "mock-claude");
+                if (!added) fprintf(stderr, "selftest: profiles added: agent=%d linked=%d [%s]\n", e != NULL, linked, real);
+                if (e) ui_cmd(CMD_AGENT_ACCOUNT, 0, 0, e->id, NULL, 0, 0);
+                at = yc_now(); phase = 18; break;
+            }
+            if (phase == 18) {
+                bool there = false;
+                for (int i = 0; i < M.nagents; i++) there |= M.agents[i].name && !strcmp(M.agents[i].name, "Profile E");
+                if (there && yc_now() - at < 10) break;
+                removed = !there;
+                phase = 19; break;
+            }
+            #undef TURN_DONE
+            fprintf(stderr, "selftest: profiles same=%d revert=%d full=%d back=%d model=%d missing=%d host=%d added=%d removed=%d\n", same, same_revert, full,
+                    back, model, missing, host, added, removed);
+            if (th > 0) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 0, 0);
+            clear_env("YCODE_SELFTEST_PROFILES");
             S.step_t = yc_now() - 1.0;
             break;
         }

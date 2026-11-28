@@ -18,7 +18,7 @@
 
 #define TAB_CHROME (10.0f + 12.0f + 7.0f + 6.0f + 16.0f + 6.0f)
 #define TAB_DIVIDER 14.0f
-#define MAX_TABS 64
+#define MAX_TABS UI_MAX_TABS
 #define MORE_BUTTON 24.0f   /* the menu of every tab, when they do not all fit */
 
 static struct {

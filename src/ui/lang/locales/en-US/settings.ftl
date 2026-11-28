@@ -73,6 +73,19 @@ settings-agent-available = Available
 settings-agent-missing = Not found
 settings-agents-scan = Scan Again
 settings-agents-none = No agents in the catalog
+settings-agent-needs = Needs { $name }
+settings-agent-profile = { $base } · { $home }
+settings-agent-remove = Remove from the catalog (its folder stays)
+settings-agent-copy-login = Copy the login command
+settings-agents-add = Add Account…
+settings-agents-providers = Another provider's API (DeepSeek, Kimi, GLM…) is a profile in agents.json with its endpoint and key variables; write keys as ${"{"}NAME{"}"} to take them from your shell: { $path }
+settings-account-title = Add an account
+settings-account-desc = Another login of Claude Code or Codex, in a folder of its own. A thread switched between its accounts keeps its session.
+settings-account-name = Name
+settings-account-folder = Config folder
+settings-account-login = Then log in once, in a terminal:
+settings-account-login-claude = Then log in once, in a terminal, and type /login there:
+settings-account-add = Add
 
 ## About
 

@@ -301,6 +301,16 @@ static void cached_options(ui_thread *t) {
     if (other && t->nconfigs) model_draft_configs(t, "[]");   /* another agent: its own options, not the last one's */
     if (other) { yc_replace(&t->opts_agent, t->agent); t->opts_ver = 0; }
     if (r && r->state == RS_READY && r->blob && r->ver != t->opts_ver) { model_draft_configs(t, r->blob); t->opts_ver = r->ver; }
+    if (t->want_model && t->is_draft && r && r->state == RS_READY) {   /* a model of this agent picked with it: chosen now */
+        for (int c = 0; c < t->nconfigs; c++) {
+            ui_config *cf = &t->configs[c];
+            if (!cf->category || strcmp(cf->category, "model")) continue;
+            for (int k = 0; k < cf->nchoices; k++)
+                if (cf->choices[k].value && !strcmp(cf->choices[k].value, t->want_model)) { cf->selected = k; yc_replace(&cf->current, cf->choices[k].value); }
+        }
+        free(t->want_model);
+        t->want_model = NULL;
+    }
 }
 
 static void choices_menu(ui_thread *t, ui_config *cf, cui_ctx *ui) {
@@ -341,6 +351,66 @@ void ui_composer_test_open_models(const char *query) {
     snprintf(model_query, sizeof model_query, "%s", query);   /* typed, when it is open already */
 }
 
+/* ---- the other agents' models (research/ycode-多账号与多供应商设计.html 5) ----
+ * After the agent's own, each other agent (another account, provider, CLI) with models known: the ones its last session
+ * reported, or a profile's own list (RK_AGENTOPTS, used while the menu is open). One picked switches the thread to that
+ * agent with it: the conversation goes on there (core.c's switch_agent), the model in effect from its next start. */
+#define OTHER_AGENTS 16   /* agents listed after the own; more are left out */
+#define OTHER_MODELS 64   /* an agent's models listed; more are left out */
+typedef struct { char *agent; uint64_t ver; int n; char *value[OTHER_MODELS], *name[OTHER_MODELS]; } other_models;
+static other_models others[OTHER_AGENTS];
+static int nothers;
+
+static void other_clear(other_models *o) {
+    for (int k = 0; k < o->n; k++) { free(o->value[k]); free(o->name[k]); }
+    o->n = 0;
+}
+
+/* agent's models, decoded when its options' version changes; NULL none known yet */
+static const other_models *other_of(const char *agent) {
+    const ui_res *r = ui_res_use((yc_rkey){ RK_AGENTOPTS, 0, 0, (char *)agent }, YC_PRIO_VISIBLE);
+    int i = 0;
+    while (i < nothers && strcmp(others[i].agent, agent)) i++;
+    if (i == nothers) {
+        if (nothers == OTHER_AGENTS) return NULL;
+        others[nothers].agent = yc_strdup(agent);
+        others[nothers].ver = 0;
+        nothers++;
+    }
+    other_models *o = &others[i];
+    if (!r || r->state != RS_READY || !r->blob) return o->n ? o : NULL;
+    if (r->ver == o->ver) return o->n ? o : NULL;
+    o->ver = r->ver;
+    other_clear(o);
+    yyjson_doc *d = yyjson_read(r->blob, strlen(r->blob), 0);
+    size_t i2, n2, j, m;
+    yyjson_val *opt, *x;
+    yyjson_arr_foreach(yyjson_doc_get_root(d), i2, n2, opt) {
+        const char *cat = yyjson_get_str(yyjson_obj_get(opt, "category"));
+        if (!cat || strcmp(cat, "model")) continue;
+        yyjson_arr_foreach(yyjson_obj_get(opt, "options"), j, m, x) {
+            const char *v = yyjson_get_str(yyjson_obj_get(x, "value")), *nm = yyjson_get_str(yyjson_obj_get(x, "name"));
+            if (!v || o->n == OTHER_MODELS) continue;
+            o->value[o->n] = yc_strdup(v);
+            o->name[o->n] = yc_strdup(nm ? nm : v);
+            o->n++;
+        }
+        break;
+    }
+    yyjson_doc_free(d);
+    return o->n ? o : NULL;
+}
+
+/* one of another agent's models picked: the thread (a draft: its agent and model at once) switched to it */
+static void pick_other(ui_thread *t, const char *agent, const char *model) {
+    if (t->is_draft) {
+        yc_replace(&t->agent, agent);
+        yc_replace(&t->want_model, model);   /* chosen once that agent's options are here (cached_options) */
+        return;
+    }
+    ui_cmd(CMD_SET_AGENT, 0, t->id, agent, model, 0, 0);
+}
+
 static void model_menu(cui_ctx *ui, ui_thread *t, ui_config *cf, bool opened) {
     char *query = model_query;
     if (opened) snprintf(model_query, sizeof model_query, "%s", test_models.query);
@@ -355,6 +425,23 @@ static void model_menu(cui_ctx *ui, ui_thread *t, ui_config *cf, bool opened) {
     int n = 0, at = -1;
     for (int k = 0; k < cf->nchoices; k++)
         if (contains(choice_name(cf, k), query) || contains(cf->choices[k].value, query)) { if (k == cf->selected) at = n; n++; }
+    /* the other agents with models known, and how many of theirs match */
+    const other_models *oth[OTHER_AGENTS];
+    const ui_agent *oth_agent[OTHER_AGENTS];
+    int no = 0;
+    bool can_switch = !t->parent && !ui_thread_busy(t);
+    for (int i = 0; i < M.nagents && no < OTHER_AGENTS; i++) {
+        const ui_agent *a = &M.agents[i];
+        if (!a->available || (t->agent && !strcmp(a->id, t->agent))) continue;
+        const other_models *o = other_of(a->id);
+        if (!o) continue;
+        int matched = 0;
+        for (int k = 0; k < o->n; k++) matched += contains(o->name[k], query) || contains(o->value[k], query) || contains(a->name, query);
+        if (!matched) continue;
+        oth[no] = o;
+        oth_agent[no++] = a;
+        n += matched + 1;   /* its label a row too */
+    }
     if (!n) { kit_menu_item(ui, TR(composer_no_models), .disabled = true); return; }
     int rows = n < MODEL_ROWS ? n : MODEL_ROWS;
     if (opened && at >= rows) cui_scroll_jump(ui, "model-list", (float)(at - rows / 2) * MENU_ROW);   /* the current one in view */
@@ -366,9 +453,25 @@ static void model_menu(cui_ctx *ui, ui_thread *t, ui_config *cf, bool opened) {
             if (kit_menu_item(ui, choice_name(cf, k), .checked = k == cf->selected)) pick(t, cf, k);
             cui_pop_id(ui);
         }
+        for (int g = 0; g < no; g++) {   /* the other agents': a label each, their models under it */
+            const other_models *o = oth[g];
+            const ui_agent *a = oth_agent[g];
+            cui_push_id(ui, a->id);
+            kit_menu_label(ui, a->name);
+            for (int k = 0; k < o->n; k++) {
+                if (!contains(o->name[k], query) && !contains(o->value[k], query) && !contains(a->name, query)) continue;
+                cui_push_id_int(ui, k);
+                if (kit_menu_item(ui, o->name[k], .disabled = !can_switch)) pick_other(t, a->id, o->value[k]);
+                cui_pop_id(ui);
+            }
+            cui_pop_id(ui);
+        }
     }
     cui_pop_id(ui);
 }
+
+/* self test: one of another agent's models picked, as its menu item would */
+void ui_composer_test_pick_other(ui_thread *t, const char *agent, const char *model) { pick_other(t, agent, model); }
 
 /* self test: a choice made as its menu item or the bolt would */
 void ui_composer_test_pick(ui_thread *t, const char *category, int k) {

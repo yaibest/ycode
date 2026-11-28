@@ -277,7 +277,9 @@ static bool start(yc_thread *t) {
     acp_sess *s = calloc(1, sizeof *s);
     s->t = t;
     t->drv = s;
-    s->rpc = yc_rpc_spawn(&CORE.loop, argv, yc_thread_cwd(t), yc_env_list(), &RPC, t, &err);
+    char **env = yc_agent_env(a, NULL, &err);   /* a profile's variables; NULL: one it uses is not set (err) */
+    s->rpc = env ? yc_rpc_spawn(&CORE.loop, argv, yc_thread_cwd(t), env, &RPC, t, &err) : NULL;
+    yc_env_free_list(env);
     yc_argv_free(argv);
     if (!s->rpc) {
         t->drv = NULL;

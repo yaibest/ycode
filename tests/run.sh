@@ -1030,6 +1030,30 @@ old_pid=$(cat "$WORK/data/run/core.pid" 2>/dev/null)
 sock "a new window, after the old core's turn" BGCHECK "selftest: bgcheck done=1"
 sleep 2
 kill -0 "$old_pid" 2>/dev/null && { echo "FAIL  socket: the old busy core did not retire"; kill "$old_pid"; fail=1; } || echo "ok    socket: the old busy core retired after its turn"
+# profiles of one CLI (research/ycode-多账号与多供应商设计.html 6), in a data dir of their own: pa and pb keep their
+# sessions in one folder (their projects linked to it), pc in its own with a variable from the shell and models of
+# its own, pd lacks its variable. Switched pa -> pb (the session goes on), -> pc (all handed over), -> pa (its session,
+# the rest handed over), a model of pc's from the menu (its session, that model); an account added from pa and removed
+fresh
+rm -rf "$WORK/profiles" && mkdir -p "$WORK/profiles/shared" "$WORK/profiles/cc/projects" "$WORK/profiles/ca" "$WORK/profiles/cb"
+ln -s "$WORK/profiles/shared" "$WORK/profiles/ca/projects" && ln -s "$WORK/profiles/shared" "$WORK/profiles/cb/projects"
+python3 -I - "$WORK/data/agents.json" "$WORK/profiles" <<'PY'
+import json, sys
+path, w = sys.argv[1], sys.argv[2]
+agents = json.load(open(path))
+agents += [{"id": "pa", "name": "Profile A", "base": "mock-claude", "home": w + "/ca"},
+           {"id": "pb", "name": "Profile B", "base": "mock-claude", "home": w + "/cb"},
+           {"id": "pc", "name": "Profile C", "base": "mock-claude", "home": w + "/cc", "env": {"MOCK_TOKEN": "${YCODE_TEST_TOKEN}"},
+            "models": ["mock-x", {"value": "mock-y", "name": "Mock Y"}]},
+           {"id": "pd", "name": "Profile D", "base": "mock-claude", "env": {"MOCK_TOKEN": "${YCODE_NO_SUCH_VAR}"}}]
+json.dump(agents, open(path, "w"))
+PY
+run "base for the profiles"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_PROFILES=1 YCODE_PROFILES_WORK="$WORK/profiles" YCODE_TEST_TOKEN=secret "$BIN" 2>&1)
+if grep -q "selftest: profiles same=1 revert=1 full=1 back=1 model=1 missing=1 host=1 added=1 removed=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    profiles: accounts and providers of one CLI, a thread switched between them"
+else echo "FAIL  profiles: accounts and providers of one CLI, a thread switched between them"; grep "selftest: profiles\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; fail=1; fi
 fresh
 run "worktree thread and commit"         YCODE_SELFTEST_WORKTREE=1 YCODE_SELFTEST_COMMIT=1
 [ -z "$(git -C "$WORK/proj" for-each-ref refs/ycode/checkpoints)" ] && { echo "FAIL  checkpoints were not written"; fail=1; } || echo "ok    checkpoints"

@@ -212,20 +212,31 @@ char *yc_env_which(const char *cmd) {
     return NULL;
 }
 
-char **yc_env_with(char **extra) {
+static bool dropped(const char *kv, size_t nl, const char *const *drop) {
+    for (int j = 0; drop && drop[j]; j++) {
+        size_t dl = strlen(drop[j]);
+        if (dl && drop[j][dl - 1] == '*' ? nl >= dl - 1 && !strncmp(kv, drop[j], dl - 1) : dl == nl && !strncmp(kv, drop[j], nl)) return true;
+    }
+    return false;
+}
+
+char **yc_env_edit(const char *const *drop, char **set) {
     int ne = 0;
-    while (extra && extra[ne]) ne++;
+    while (set && set[ne]) ne++;
     char **out = calloc((size_t)(g_count + ne + 1), sizeof(char *));
+    if (!out) abort();
     int k = 0;
     for (int i = 0; i < g_count; i++) {
         size_t nl = strcspn(g_env[i], "=");
-        bool replaced = false;
-        for (int j = 0; j < ne && !replaced; j++) replaced = !strncmp(extra[j], g_env[i], nl) && extra[j][nl] == '=';
+        bool replaced = dropped(g_env[i], nl, drop);
+        for (int j = 0; j < ne && !replaced; j++) replaced = !strncmp(set[j], g_env[i], nl) && set[j][nl] == '=';
         if (!replaced) out[k++] = yc_strdup(g_env[i]);
     }
-    for (int j = 0; j < ne; j++) out[k++] = yc_strdup(extra[j]);
+    for (int j = 0; j < ne; j++) out[k++] = yc_strdup(set[j]);
     return out;
 }
+
+char **yc_env_with(char **extra) { return yc_env_edit(NULL, extra); }
 
 void yc_env_free_list(char **env) {
     if (!env) return;

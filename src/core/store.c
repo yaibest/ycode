@@ -148,7 +148,16 @@ static void migrate(void) {
         "ALTER TABLE threads ADD COLUMN handoff INTEGER NOT NULL DEFAULT 0",
         "PRAGMA user_version = 8",
     };
-    if (user_version() < 8) migrate_to(8, to8, sizeof to8 / sizeof to8[0]);
+    if (user_version() < 8 && !migrate_to(8, to8, sizeof to8 / sizeof to8[0])) return;
+    /* 9: the sessions it left on switching profiles, and where the next message's handoff starts
+     * (research/ycode-多账号与多供应商设计.html 4); a switch waiting for its first message before it: all of it */
+    static const char *const to9[] = {
+        "ALTER TABLE threads ADD COLUMN parked TEXT",
+        "ALTER TABLE threads ADD COLUMN handoff_from INTEGER NOT NULL DEFAULT -1",
+        "UPDATE threads SET handoff_from = 0 WHERE handoff > 0 AND handoff = turns AND session_id IS NULL",
+        "PRAGMA user_version = 9",
+    };
+    if (user_version() < 9) migrate_to(9, to9, sizeof to9 / sizeof to9[0]);
 }
 
 bool yc_store_open(const char *path) {
@@ -182,13 +191,14 @@ void yc_store_load(const yc_store_load_cb *cb, void *u) {
     sqlite3_stmt *st = prep("SELECT id, name, path FROM projects ORDER BY id");
     while (st && sqlite3_step(st) == SQLITE_ROW) cb->project(u, sqlite3_column_int64(st, 0), col(st, 1), col(st, 2));
     sqlite3_finalize(st);
-    st = prep("SELECT id, project_id, title, agent_id, session_id, branch, worktree, updated, turns, items, last_seq, review, usage, parent, parent_seq, queue, pinned, archived, snooze_until, handoff FROM threads"
+    st = prep("SELECT id, project_id, title, agent_id, session_id, branch, worktree, updated, turns, items, last_seq, review, usage, parent, parent_seq, queue, pinned, archived, snooze_until, handoff, handoff_from, parked FROM threads"
               " ORDER BY updated DESC, id DESC");
     while (st && sqlite3_step(st) == SQLITE_ROW) {
         yc_thread_row r = { sqlite3_column_int64(st, 0), sqlite3_column_int64(st, 1), sqlite3_column_int64(st, 7), col(st, 2), col(st, 3),
                             col(st, 4), col(st, 5), col(st, 6), sqlite3_column_int(st, 8), sqlite3_column_int(st, 9), sqlite3_column_int(st, 10),
                             col(st, 11), col(st, 12), sqlite3_column_int64(st, 13), sqlite3_column_int(st, 14), col(st, 15), sqlite3_column_int(st, 16) != 0,
-                            sqlite3_column_int(st, 17) != 0, sqlite3_column_int64(st, 18), sqlite3_column_int(st, 19) };
+                            sqlite3_column_int(st, 17) != 0, sqlite3_column_int64(st, 18), sqlite3_column_int(st, 19), sqlite3_column_int(st, 20),
+                            col(st, 21) };
         cb->thread(u, &r);
     }
     sqlite3_finalize(st);
@@ -326,6 +336,12 @@ void yc_store_set_marks(int64_t thread, bool pinned, bool archived, int64_t snoo
 void yc_store_set_handoff(int64_t thread, int turn) {
     sqlite3_stmt *st = prep_kept("UPDATE threads SET handoff = ? WHERE id = ?");
     sqlite3_bind_int(st, 1, turn); sqlite3_bind_int64(st, 2, thread);
+    step_kept(st);
+}
+
+void yc_store_set_parked(int64_t thread, int handoff_from, const char *parked) {
+    sqlite3_stmt *st = prep_kept("UPDATE threads SET handoff_from = ?, parked = ? WHERE id = ?");
+    sqlite3_bind_int(st, 1, handoff_from); bind_text(st, 2, parked); sqlite3_bind_int64(st, 3, thread);
     step_kept(st);
 }
 

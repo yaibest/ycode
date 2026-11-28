@@ -894,8 +894,8 @@ static bool start(yc_thread *t) {
         argv[n] = NULL;
     }
     char *extra[] = { tok_env, NULL };
-    char **env = yc_env_with(extra);
-    s->rpc = yc_rpc_spawn(&CORE.loop, argv, yc_thread_cwd(t), env, &RPC, t, &err);
+    char **env = yc_agent_env(a, extra, &err);   /* a profile's home and variables; NULL: one it uses is not set (err) */
+    s->rpc = env ? yc_rpc_spawn(&CORE.loop, argv, yc_thread_cwd(t), env, &RPC, t, &err) : NULL;
     yc_env_free_list(env);
     free(url);
     free(tok_env);

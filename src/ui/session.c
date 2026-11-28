@@ -165,7 +165,7 @@ static void read_state(yyjson_val *root, int64_t of) {
         ui_thread *th = model_thread(thread);
         bool ok = kind == TAB_FILE ? path != NULL : kind == TAB_DIFF ? (!thread || (th && th->root == of)) : kind == TAB_DRAFT ? model_root_project(of) != NULL
                 : kind == TAB_THREAD && th;
-        if (!ok || !of) continue;
+        if (!ok || !of || M.ntabs >= UI_MAX_TABS) continue;   /* the tab strip holds UI_MAX_TABS */
         M.tabs = realloc(M.tabs, sizeof *M.tabs * (size_t)(M.ntabs + 1));
         M.tabs[M.ntabs] = (ui_tab){ kind, thread, th ? th->root : of, path ? yc_strdup(path) : NULL, yyjson_get_bool(yyjson_obj_get(t, "preview")) };
         int pane = (int)yyjson_get_int(yyjson_obj_get(t, "pane"));

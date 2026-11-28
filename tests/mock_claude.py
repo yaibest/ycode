@@ -9,8 +9,14 @@ import json, sys, threading, time, uuid
 
 SESSION = "mock-claude-" + uuid.uuid4().hex[:8]
 import os
-if os.environ.get("YCODE_DATA_DIR"):   # each start counted, for the hibernation test
-    with open(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-claude-starts"), "a") as f: f.write(SESSION + (" resume" if any(a.startswith("--resume") for a in sys.argv) else "") + "\n")
+for a in sys.argv:   # resumed: the session it was given goes on under its id, as Claude Code's does
+    if a.startswith("--resume="): SESSION = a[len("--resume="):]
+MODEL_ARG = next((a[len("--model="):] for a in sys.argv if a.startswith("--model=")), "-")
+if os.environ.get("YCODE_DATA_DIR"):   # each start: the hibernation test counts them, the profiles test reads where it ran
+    with open(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-claude-starts"), "a") as f:
+        f.write(SESSION + (" resume" if any(a.startswith("--resume") for a in sys.argv) else "") +
+                " home=" + os.environ.get("CLAUDE_CONFIG_DIR", "-") + " model=" + MODEL_ARG +
+                " token=" + ("1" if os.environ.get("MOCK_TOKEN") else "0") + " host=" + ("1" if os.environ.get("CLAUDECODE") else "0") + "\n")
 MODELS = [
     {"value": "default", "resolvedModel": "mock-big", "displayName": "Default", "supportsEffort": True,
      "supportedEffortLevels": ["low", "medium", "high"]},
@@ -82,7 +88,7 @@ def use_ycode_tools():   # what an agent does with them: a child thread on a tas
         unauth, tools, listed, child, "finished its turn" in waited, "child task" in read)
 
 def turn(text):
-    send({"type": "system", "subtype": "init", "session_id": SESSION, "model": "mock-big", "permissionMode": "default",
+    send({"type": "system", "subtype": "init", "session_id": SESSION, "model": MODEL_ARG if MODEL_ARG != "-" else "mock-big", "permissionMode": "default",
           "slash_commands": [], "tools": ["Agent", "Read", "Bash"]})
     send({"type": "rate_limit_event", "rate_limit_info": {"status": "allowed", "resetsAt": int(time.time()) + 3600, "rateLimitType": "five_hour",
           "utilization": 0.34, "unifiedWindows": {"five_hour": {"utilization": 0.34, "resetsAt": int(time.time()) + 3600, "status": "allowed"},

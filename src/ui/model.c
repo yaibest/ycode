@@ -77,6 +77,11 @@ const ui_agent *model_agent(const char *id) {
     return NULL;
 }
 
+const char *model_agent_brand(const char *id) {
+    const ui_agent *a = id ? model_agent(id) : NULL;
+    return a && a->brand ? a->brand : id;
+}
+
 static ui_item *thread_item(ui_thread *t, int seq, bool create) {
     /* items arrive in seq order, so the match is almost always near the end */
     for (int i = t->nitems - 1; i >= 0; i--) {
@@ -308,7 +313,10 @@ static void parse_configs(ui_thread *t, const char *json) {
 }
 
 static void parse_agents(const char *json) {
-    for (int i = 0; i < M.nagents; i++) { free(M.agents[i].id); free(M.agents[i].name); free(M.agents[i].detail); }
+    for (int i = 0; i < M.nagents; i++) {
+        ui_agent *a = &M.agents[i];
+        free(a->id); free(a->name); free(a->detail); free(a->brand); free(a->base); free(a->home); free(a->missing);
+    }
     free(M.agents);
     M.agents = NULL;
     M.nagents = 0;
@@ -324,6 +332,11 @@ static void parse_agents(const char *json) {
             a->name = yc_strdup(js(o, "name"));
             a->detail = yc_strdup(js(o, "detail"));
             a->available = yyjson_get_bool(yyjson_obj_get(o, "available"));
+            a->brand = yc_strdup(js(o, "brand"));
+            a->base = yc_strdup(js(o, "base"));
+            a->home = yc_strdup(js(o, "home"));
+            a->missing = yc_strdup(js(o, "missing"));
+            a->user = yyjson_get_bool(yyjson_obj_get(o, "user"));
         }
     }
     yyjson_doc_free(d);
@@ -357,7 +370,7 @@ static void free_thread(ui_thread *t) {
     for (int i = 0; i < t->nattach; i++) free(t->attach[i]);
     free(t->attach);
     free(t->title); free(t->agent); free(t->branch); free(t->worktree); free(t->cost);
-    free(t->ask_title); free(t->ask_options); free(t->ask_detail); free(t->opts_agent); free(t->bg); free_agents(t); free_commands(t); free(t->cmds_agent); free_queue(t);
+    free(t->ask_title); free(t->ask_options); free(t->ask_detail); free(t->opts_agent); free(t->want_model); free(t->bg); free_agents(t); free_commands(t); free(t->cmds_agent); free_queue(t);
     free(t);
 }
 
@@ -1205,6 +1218,9 @@ void model_apply(yc_msg *m) {
         yc_replace(&t->worktree, m->s4);
         t->updated = (int64_t)m->i2 * 60;
         t->root = m->i3;
+        /* its status as the core has it: a new core after one that died mid-turn sends it idle, and no EV_STATUS */
+        t->status = m->i1;
+        if (t->status != TH_RUNNING && t->status != TH_STARTING) t->unresponsive = false;
         break;
     }
     case EV_THREAD_GONE:

@@ -262,6 +262,7 @@ void ui_reveal(cui_ctx *ui, const char *id, cui_rect row, float inset, float nee
 
 void ui_cmd(int kind, int64_t project, int64_t thread, const char *s1, const char *s2, int i1, int seq);
 void ui_cmd_blob(int kind, int64_t project, int64_t thread, int seq, char *blob, size_t n);   /* blob handed over */
+void ui_agent_account_add(const char *base, const char *name, const char *folder);   /* CMD_AGENT_ACCOUNT: an account added */
 void ui_add_project(void);                       /* folder picker, then the trust dialog */
 void ui_new_thread(int64_t project, bool worktree);   /* the project's draft, shown: made when its first message is sent */
 void ui_show_draft(int64_t project);
@@ -545,6 +546,7 @@ int ui_composer_test_slash(void);                           /* rows of the "/" l
 void ui_composer_test_paste_png(ui_thread *t, unsigned char *png, size_t n);
 void ui_composer_test_send(ui_thread *t);                                        /* as the send button */   /* a picture as pasted (png handed over) */            /* composer.c: "model · level" as last built */
 void ui_composer_test_pick(ui_thread *t, const char *category, int k);   /* a config choice made as the composer would */                       /* the empty thread's line as last drawn */
+void ui_composer_test_pick_other(ui_thread *t, const char *agent, const char *model);   /* another agent's model, as its menu item */
 void ui_chat_test_toggle_group(int64_t thread);         /* the thread's last run opens or closes as a click would */
 void ui_threadpage_sidebar(cui_ctx *ui);               /* threadpage.c (C): the thread list as the sidebar */
 void ui_threadpage_main(cui_ctx *ui);                  /* the page and the panel beside it */

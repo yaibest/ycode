@@ -229,6 +229,7 @@ yc_thread *yc_thread_alloc(int64_t id, int64_t project) {
     t->project = project;
     t->text_seq = t->thought_seq = t->plan_seq = -1;
     t->dirty_from = -1;
+    t->handoff_from = -1;   /* no handoff waiting */
     t->next_seq = 1;
     t->loaded = true;   /* a new thread has all its items: none; one from the database is not */
     t->items_ver = 1;
@@ -269,6 +270,7 @@ void yc_thread_free(yc_thread *t) {
     free(t->items);
     free(t->title); free(t->agent); free(t->session); free(t->branch); free(t->worktree);
     free(t->config_json);
+    free(t->parked);
     free(t->want_config);
     free(t->usage);
     for (int i = 0; i < t->nqueue; i++) { free(t->queue[i].text); free(t->queue[i].files); }
@@ -669,6 +671,8 @@ static void apply_wanted(yc_thread *t, const char *config_json) {
 
 void yc_ev_config(yc_thread *t, const char *config_json) {
     if (!config_json) return;
+    char *own = yc_agent_config_models(yc_agent_find(t->agent), config_json);   /* a profile's models in the agent's place */
+    if (own) config_json = own;
     yc_replace(&t->config_json, config_json);
     yc_agent_opts_put(t->agent, config_json);   /* the agent's options, for a draft of it */
     apply_wanted(t, config_json);
@@ -676,6 +680,7 @@ void yc_ev_config(yc_thread *t, const char *config_json) {
     m->thread = t->id;
     m->s1 = yc_strdup(config_json);
     yc_emit(m);
+    free(own);
 }
 
 #define USAGE_TEXT 160   /* "used size\tcost": the cost text cut there */
@@ -782,6 +787,10 @@ static yc_item *turn_user_item(yc_thread *t, int turn);
 
 void yc_ev_turn_ended(yc_thread *t, const char *stop, const char *error) {
     t->text_seq = t->thought_seq = t->plan_seq = -1;
+    if (t->handoff_sent) {   /* the turn that carried a handoff: done with it once it went through (else the next one carries it) */
+        t->handoff_sent = false;
+        if (!error && t->id > 0) { t->handoff_from = -1; yc_store_set_parked(t->id, -1, t->parked); }
+    }
     yc_item *u = t->turn_started_ms > 0 ? turn_user_item(t, t->turn) : NULL;
     if (u) {   /* how long it worked, on its message: the turn's rule shows it */
         int64_t secs = (now_ms() - t->turn_started_ms + 500) / 1000;

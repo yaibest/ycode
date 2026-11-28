@@ -176,7 +176,7 @@ static void paint_mark(cui_ctx *ui, int mark, const char *agent, float mx, cui_r
     }
     case 4: ui_icon_git(ui, mx, cy, 0.86f, ui_c(p->text_muted)); break;
     default:   /* the thread's agent's mark, else a thread's */
-        if (!ui_icon_brand(ui, agent, mx - 6.5f, cy - 6.5f, 13, ui_c(p->text_dim))) ui_icon_sessions(ui, mx, cy, 0.86f, ui_c(p->text_dim));
+        if (!ui_icon_brand(ui, model_agent_brand(agent), mx - 6.5f, cy - 6.5f, 13, ui_c(p->text_dim))) ui_icon_sessions(ui, mx, cy, 0.86f, ui_c(p->text_dim));
         break;
     }
 }
