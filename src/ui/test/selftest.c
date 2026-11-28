@@ -207,9 +207,9 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         }
         break;
     case 1:
-        if (getenv("YCODE_SELFTEST_REUSE")) {   /* continue the newest existing thread */
+        if (getenv("YCODE_SELFTEST_REUSE") && (M.nthreads || yc_now() - S.step_t < 3)) {   /* continue the newest existing thread */
             if (M.nthreads && yc_now() - S.step_t > 1) { ui_select_thread(M.threads[0]->id); next(2); }
-            break;
+            break;   /* none after 3 s (a fresh data folder, the benchmarks'): a new one, below */
         }
         {   /* the agent asked for must be in the catalog: the core would quietly start the default one, a real model */
             const char *want = getenv("YCODE_AGENT") ? getenv("YCODE_AGENT") : "omp";

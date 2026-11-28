@@ -108,6 +108,7 @@ int main(int argc, char **argv) {
                                                    .renderer = getenv("CUI_RENDERER") ? CUI_RENDERER_AUTO : CUI_RENDERER_GPU,
                                                    /* self tests run without a window on screen (YCODE_SELFTEST_SHOW=1 shows it) */
                                                    .hidden = selftest_enabled() && !getenv("YCODE_SELFTEST_SHOW") });
+    yc_core_settle();   /* a core started for this window came up while it was made, or the core runs in process */
     if (!app) { yc_core_stop(); return 1; }
     bool timing = getenv("YCODE_BENCH") && !strcmp(getenv("YCODE_BENCH"), "start");   /* where the start goes */
     bool restore = getenv("YCODE_BENCH") && !strcmp(getenv("YCODE_BENCH"), "restore");   /* a restart's things, as they come */

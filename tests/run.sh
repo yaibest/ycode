@@ -999,6 +999,9 @@ kill "$(cat "$WORK/data/run/core.pid")" 2>/dev/null; wait
 [ "$second" = 3 ] && echo "ok    socket: one core per data folder" || { echo "FAIL  socket: a second core ran ($second)"; fail=1; }
 run "socket: no core, in process instead" YCODE_LINK=socket YCODE_CORE_EXE=/nonexistent/ycode
 grep -q "the core runs in this one" <<<"$LAST" && echo "ok    socket: the fallback said so" || { echo "FAIL  socket: no fallback"; fail=1; }
+# a core that starts but never answers (it exits at once here; a real one could hang starting): in process after 2 s
+run "socket: a core that never answers, in process instead" YCODE_LINK=socket YCODE_CORE_EXE=/usr/bin/true
+grep -q "the core process did not answer" <<<"$LAST" && echo "ok    socket: the late fallback said so" || { echo "FAIL  socket: no late fallback"; fail=1; }
 # the core works on with the window closed: a turn started, the window goes, the core stays (it is busy); the next
 # window finds the turn done and says so once; "Quit completely" ends the core too
 fresh

@@ -958,7 +958,7 @@ static void inproc_stop(void) {
 
 static int inproc_state(void) { return YC_LINK_LOCAL; }
 
-const yc_link_impl YC_LINK_INPROC = { inproc_start, inproc_stop, inproc_send, inproc_take, inproc_stats, inproc_state, NULL };
+const yc_link_impl YC_LINK_INPROC = { inproc_start, NULL, inproc_stop, inproc_send, inproc_take, inproc_stats, inproc_state, NULL };
 
 /* `ycode --core`: the core as a process of its own (research/ycode-core拆分设计.html 9). The data folder's lock first
  * (another core has it: exit 3, the window connects to that one); then the token and pid files, the endpoint, and the

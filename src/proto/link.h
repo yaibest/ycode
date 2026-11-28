@@ -15,6 +15,9 @@ enum { YC_LINK_DOWN = 0, YC_LINK_UP, YC_LINK_CONNECTING, YC_LINK_LOCAL, YC_LINK_
 
 typedef struct {
     bool (*start)(yc_wake_fn wake);              /* false: it could not (a socket's core not reached): use another */
+    /* the window made: true once connected (waits for it, to a deadline); false: never connected, stopped, and *held
+     * the commands sent meanwhile, in order, for another link. NULL: nothing to wait for */
+    bool (*settle)(yc_msg **held);
     void (*stop)(void);
     void (*send)(yc_msg *cmd);
     yc_msg *(*take_events)(void);
@@ -30,6 +33,7 @@ const yc_link_impl *yc_link_current(void);
 
 /* Starts the link. wake is called (from any thread) after events are queued. */
 void yc_core_start(yc_wake_fn wake);
+void yc_core_settle(void);               /* after the window is made: a core started meanwhile answered, or in process */
 void yc_core_stop(void);                 /* in process: ends every agent and joins the thread; a socket: leaves the core running */
 void yc_core_send(yc_msg *cmd);          /* UI -> core; takes ownership */
 yc_msg *yc_core_take_events(void);       /* core -> UI; a list linked by next, oldest first */

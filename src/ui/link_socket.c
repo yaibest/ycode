@@ -2,7 +2,8 @@
  * with a libuv loop of its own holds the connection to `ycode --core` over the data folder's endpoint (os/daemon.h).
  * Commands from the UI thread go into a queue the transport writes out as frames (proto/wire.c); frames read become
  * events in the queue the UI drains each frame, as in process. Starting: connect; nothing there, start the core and
- * try again for CONNECT_WAIT; still nothing, start() says so and link.c falls back to the core in process.
+ * return at once: it comes up while the window is made (tried each 20 ms), the commands meanwhile held and sent after
+ * the hello. A core that cannot be started at all: start() says so and link.c runs the core in process instead.
  *
  * The UI's CMD_HELLO is kept (with the core's token, read from run/core.token) and sent again first on each
  * reconnect; the UI hears of the link going down and coming back as EV_LINK (made here, never on the wire), after
@@ -18,9 +19,10 @@
 #include <string.h>
 #include <uv.h>
 
-#define CONNECT_WAIT 2.0            /* seconds start() waits for a core it started */
+#define CONNECT_WAIT 2.0            /* seconds from start() a core this window started has to answer (sock_settle) */
 #define SEND_QUEUE_MAX (32u << 20)  /* bytes written and not yet taken by the core: past it the link is closed */
 #define BACKOFF_MAX 10.0            /* the longest wait between reconnects, seconds */
+#define SPAWN_FAST 3.0              /* seconds after starting a core: connecting is tried each 20 ms */
 #define PING_EVERY 5000             /* ms: a CMD_PING when nothing came for this long */
 #define LINK_STUCK_AFTER 15.0       /* seconds with nothing from the core although asked: it does not answer */
 
@@ -40,12 +42,21 @@ static struct {
     yc_msg *hello;             /* the UI's, with the token: first on each connection */
     int state;                 /* YC_LINK_* (written by the transport thread, read by the UI thread: an int) */
     double backoff;
+    double spawned_at;         /* when a core was last started (now_s), 0 none */
     size_t queued;             /* bytes being written */
     uv_mutex_t lock;           /* guards started_ok / start_done, start()'s wait */
     uv_cond_t cond;
     bool start_done, started_ok;
+    bool connected;            /* the first connection made (under lock): settle's wait */
+    double began;              /* when start() was called (now_s): settle waits to began + CONNECT_WAIT */
     unsigned long dropped;
+    yc_msg *held, *held_tail;  /* commands before the first connection: sent after the hello (at most HELD_MAX) */
+    int nheld;
 } S;
+
+#define HELD_MAX 8192           /* commands held before the first connection; past it the oldest goes */
+
+static double now_s(void) { return (double)uv_hrtime() / 1e9; }
 
 static void push_event(yc_msg *m) {
     if (yc_queue_push(S.in, m) && S.wake) S.wake();
@@ -115,6 +126,13 @@ static void flush_out(void) {
             }
             continue;
         }
+        if (S.state != YC_LINK_UP && !S.ever_up) {   /* not connected yet: kept for the first connection */
+            if (S.nheld == HELD_MAX) { yc_msg *old = S.held; S.held = old->next; if (!S.held) S.held_tail = NULL; yc_msg_free(old); S.nheld--; S.dropped++; }
+            if (S.held_tail) S.held_tail->next = m; else S.held = m;
+            S.held_tail = m;
+            S.nheld++;
+            continue;
+        }
         if (S.state != YC_LINK_UP) { S.dropped++; yc_msg_free(m); continue; }
         write_msg(m);
     }
@@ -123,8 +141,6 @@ static void flush_out(void) {
 static void on_wake_tx(uv_async_t *a) { (void)a; flush_out(); }
 
 /* ---- reading ---- */
-
-static double now_s(void) { return (double)uv_hrtime() / 1e9; }
 
 static void on_frame(void *u, yc_msg *m) {
     (void)u;
@@ -159,7 +175,8 @@ static void on_pipe_closed(uv_handle_t *h) {
     if (S.quitting) return;
     if (S.state == YC_LINK_UP) link_event(YC_LINK_DOWN, false);
     S.state = YC_LINK_CONNECTING;
-    S.backoff = S.backoff <= 0 ? 0.05 : S.backoff * 2 > BACKOFF_MAX ? BACKOFF_MAX : S.backoff * 2;
+    if (S.spawned_at && now_s() - S.spawned_at < SPAWN_FAST) S.backoff = 0.02;   /* a core just started: tried often until it listens */
+    else S.backoff = S.backoff <= 0 ? 0.05 : S.backoff * 2 > BACKOFF_MAX ? BACKOFF_MAX : S.backoff * 2;
     uv_timer_start(&S.retry, on_retry, (uint64_t)(S.backoff * 1000), 0);
 }
 
@@ -183,6 +200,7 @@ static void on_connected(uv_connect_t *c, int status) {
             S.spawned = true;
             char *log = yc_printf("%s/core.log", S.data_dir), *err = NULL;
             if (!yc_spawn_core(S.exe, S.data_dir, log, &err)) { fprintf(stderr, "ycode: the core could not be started: %s\n", err ? err : "?"); start_result(false); }
+            else { S.spawned_at = now_s(); start_result(true); }   /* it comes up while the window is made (research 9.1): not waited for */
             free(err);
             free(log);
         }
@@ -190,6 +208,9 @@ static void on_connected(uv_connect_t *c, int status) {
         return;
     }
     S.state = YC_LINK_UP;
+    uv_mutex_lock(&S.lock);
+    if (!S.connected) { S.connected = true; uv_cond_broadcast(&S.cond); }
+    uv_mutex_unlock(&S.lock);
     S.last_rx = now_s();
     S.backoff = 0;
     S.spawned = false;   /* gone later: started again then */
@@ -202,6 +223,9 @@ static void on_connected(uv_connect_t *c, int status) {
         h->s3 = yc_strdup(yc_build_id());
         write_msg(h);
     }
+    for (yc_msg *m = S.held, *n; m; m = n) { n = m->next; m->next = NULL; write_msg(m); }   /* what waited for this first connection */
+    S.held = S.held_tail = NULL;
+    S.nheld = 0;
     if (S.ever_up) link_event(YC_LINK_UP, true);   /* back: the UI subscribes again (model.c) */
     S.ever_up = true;
     start_result(true);
@@ -237,6 +261,7 @@ static void transport_main(void *arg) {
 
 static bool sock_start(yc_wake_fn wake) {
     S.wake = wake;
+    S.began = now_s();
     S.in = yc_queue_new();
     S.out = yc_queue_new();
     S.data_dir = yc_data_dir();
@@ -275,6 +300,30 @@ static bool sock_start(yc_wake_fn wake) {
     return ok;
 }
 
+/* the window made (main.c): a core this window started has had that long to come up; still not connected at
+ * CONNECT_WAIT from the start, it is given up on (one that hangs as it starts: research 2.1), and the commands sent
+ * so far -- the hello first -- go to the core in process instead */
+static bool sock_settle(yc_msg **held) {
+    uv_mutex_lock(&S.lock);
+    uint64_t deadline = (uint64_t)((S.began + CONNECT_WAIT) * 1e9);
+    while (!S.connected) {
+        uint64_t now = uv_hrtime();
+        if (now >= deadline || uv_cond_timedwait(&S.cond, &S.lock, deadline - now) != 0) break;
+    }
+    bool ok = S.connected;
+    uv_mutex_unlock(&S.lock);
+    if (ok) return true;
+    uv_async_send(&S.quit);
+    uv_thread_join(&S.thread);
+    yc_msg *list = NULL, **tail = &list;
+    if (S.hello) { *tail = S.hello; tail = &S.hello->next; S.hello = NULL; }
+    if (S.held) { *tail = S.held; tail = &S.held_tail->next; S.held = S.held_tail = NULL; S.nheld = 0; }
+    *tail = yc_queue_take_all(S.out);   /* sent after the transport's last look */
+    *held = list;
+    fprintf(stderr, "ycode: the core process did not answer (%s): the core runs in this one\n", S.endpoint);
+    return false;
+}
+
 static void sock_stop(void) {   /* the window goes; the core stays while it has work (research 8) */
     uv_async_send(&S.quit);
     uv_thread_join(&S.thread);
@@ -301,4 +350,4 @@ static void sock_end_core(void) {
     if (pid > 0 && pid != yc_self_pid()) yc_pid_kill(pid);
 }
 
-const yc_link_impl YC_LINK_SOCKET = { sock_start, sock_stop, sock_send, sock_take, sock_stats, sock_state, sock_end_core };
+const yc_link_impl YC_LINK_SOCKET = { sock_start, sock_settle, sock_stop, sock_send, sock_take, sock_stats, sock_state, sock_end_core };
