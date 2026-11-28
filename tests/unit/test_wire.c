@@ -6,6 +6,15 @@
 #include <stdlib.h>
 #include <string.h>
 
+static int frames_n, frames_seq[8];
+static void on_frame(void *u, yc_msg *m) {
+    (void)u;
+    if (frames_n < 8) frames_seq[frames_n] = m->seq;
+    frames_n++;
+    if (m->kind == EV_TERM_DATA && (m->i1 != 3 || memcmp(m->s1, "a\0b", 3))) frames_seq[frames_n - 1] = -1;
+    yc_msg_free(m);
+}
+
 void test_wire(void) {
     /* every field, a blob */
     yc_msg *m = yc_msg_new(EV_RES);
@@ -60,4 +69,26 @@ void test_wire(void) {
     free(a);
     free(two);
     yc_msg_free(m);
+
+    /* a stream of frames in pieces of every size: each message whole, in order; garbage closes it */
+    
+    size_t n1 = 0, n2 = 0;
+    yc_msg *a1 = yc_msg_new(CMD_PROMPT); a1->seq = 1; a1->s1 = yc_strdup("first");
+    yc_msg *a2 = yc_msg_new(EV_TERM_DATA); a2->seq = 2; a2->s1 = malloc(3); memcpy(a2->s1, "a\0b", 3); a2->i1 = 3;
+    char *f1 = yc_wire_encode(a1, &n1), *f2 = yc_wire_encode(a2, &n2);
+    char stream[512];
+    memcpy(stream, f1, n1); memcpy(stream + n1, f2, n2); memcpy(stream + n1 + n2, f1, n1);
+    size_t total = n1 * 2 + n2;
+    for (size_t step = 1; step <= total; step += step < 8 ? 1 : 13) {
+        yc_wire_reader r = { 0 };
+        frames_n = 0;
+        bool ok = true;
+        for (size_t at = 0; at < total && ok; at += step) ok = yc_wire_read(&r, stream + at, at + step > total ? total - at : step, on_frame, NULL);
+        CHECK(ok && frames_n == 3 && frames_seq[0] == 1 && frames_seq[1] == 2 && frames_seq[2] == 1);
+        yc_wire_reader_free(&r);
+    }
+    yc_wire_reader junk = { 0 };
+    CHECK(!yc_wire_read(&junk, "\xff\xff\xff\xff....", 8, on_frame, NULL));
+    yc_wire_reader_free(&junk);
+    free(f1); free(f2); yc_msg_free(a1); yc_msg_free(a2);
 }

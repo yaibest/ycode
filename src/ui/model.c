@@ -1138,7 +1138,11 @@ void model_res_kinds(void) {
     ui_res_kind_set(RK_FILEINDEX, &(ui_res_kind){ .decode = index_decode, .free_data = paths_free });
 }
 
+static unsigned long seen_kinds[EV_KINDS];   /* events applied, by kind (the self test: what reached this client) */
+unsigned long model_seen(int kind) { return kind >= 0 && kind < EV_KINDS ? seen_kinds[kind] : 0; }
+
 void model_apply(yc_msg *m) {
+    if (m->kind >= 0 && m->kind < EV_KINDS) seen_kinds[m->kind]++;
     switch (m->kind) {
     case EV_PROJECT: {
         ui_project *p = model_project(m->project);
@@ -1304,7 +1308,16 @@ void model_apply(yc_msg *m) {
         if (t) { t->used = m->i1; t->size = m->i2; yc_replace(&t->cost, m->s1); }
         break;
     }
-    case EV_RES: case EV_HELLO: ui_res_apply(m); break;
+    case EV_RES: ui_res_apply(m); break;
+    case EV_HELLO:
+        ui_res_apply(m);
+        /* a core that worked on with no window (it ran before this one came): said once, the first time */
+        if (m->i3 > 0 && yc_link_state() != YC_LINK_LOCAL && !ui_pref(PREF_BG_TOLD)) {
+            yc_replace(&M.toast_text, TR(app_background_note));
+            M.toast_tone = 0;
+            ui_pref_set(PREF_BG_TOLD, 1);
+        }
+        break;
     case EV_CHECKPOINTS: {
         ui_thread *t = model_thread(m->thread);
         if (t) { t->turns = m->i1; t->can_revert = m->i2 != 0; }
@@ -1345,7 +1358,7 @@ void model_apply(yc_msg *m) {
     case EV_SETTINGS: ui_settings_received(m->s1, m->seq); break;
     case EV_ATTACHED: ui_composer_attached(m->thread, m->project, m->seq, m->s1, m->s2); break;
     case EV_TERM_DATA: {   /* thread: the root whose shell it is (msg.h) */
-        term_feed(m->thread, m->i3, m->seq, m->s1, (size_t)m->i1);
+        term_feed(m->thread, m->i3, m->seq, m->ver, m->s1, (size_t)m->i1);
         /* taken (fed, or dropped for a terminal that is gone): tell the core each YC_TERM_ACK_STEP, so it keeps
          * reading the shell (termhost.c's credit). Acked here, not in term.c: data nobody shows is taken too. */
         uint64_t end = m->ver + (uint64_t)(m->i1 > 0 ? m->i1 : 0);
@@ -1360,6 +1373,10 @@ void model_apply(yc_msg *m) {
         break;
     }
     case EV_TERM_EXIT: term_exited(m->thread, m->i3, m->seq, m->i1); break;
+    case EV_LINK:   /* the link to the core went down or came back (ui/link_socket.c) */
+        M.link_state = m->i1;
+        if (m->i2) { ui_res_reconnected(false); term_reattach_all(); M.link_back_at = yc_now(); }   /* the hello went first */
+        break;
     case EV_TOAST:
         yc_replace(&M.toast_text, m->s1);
         M.toast_tone = m->i1;

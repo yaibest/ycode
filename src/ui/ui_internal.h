@@ -1,6 +1,7 @@
 /* What the UI's files share. The window is built from these parts:
  *
- *   main.c        the frame loop: events from the core, then the view
+ *   main.c        the frame loop: events from the core, then the view; `--core` runs the core instead (no window)
+ *   link_socket.c the link to a core of its own process (proto/link.h): its connection, starting it, reconnecting
  *   model.c       the read model, built from core events
  *   res.c         the copies of resources the views use (res.h): subscribed while used, kept a while after
  *   actions.c     user actions that become core commands, and the dialogs they open
@@ -270,6 +271,7 @@ void ui_open_project(int64_t project);                     /* its first thread r
 void ui_thread_list_test_open_project(int64_t project);    /* self test: the project's header as clicked */                          /* the selected thread, else the draft shown */
 void ui_send_draft(ui_thread *d, const char *files_json);   /* the composer's send for a draft */
 void ui_compact(ui_thread *t);
+void ui_quit_all(void);                                      /* "Quit completely": the core and its agents end too */
 void ui_import_open(void);                                   /* importview.c: the agents' own sessions, to import */
 bool ui_import_is_open(void);
 void ui_import_dialog(cui_ctx *ui);

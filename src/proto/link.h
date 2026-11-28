@@ -1,6 +1,7 @@
-/* The client's link to a core: the only way the UI reaches it. In process today: core/core.c
- * runs the core on a thread of its own with a libuv loop. A remote core would implement the
- * same four calls over a transport (research/ycode-异步资源设计.html, section 18). */
+/* The client's link to a core: the only way the UI reaches it (research/ycode-core拆分设计.html 3). Two kinds:
+ * in process (core/core.c: the core on a thread of its own with a libuv loop; tests, benchmarks, the fallback) and a
+ * socket to `ycode --core` (ui/link_socket.c: a core of its own process, which outlives the window). main.c picks
+ * one with yc_link_use before yc_core_start; the five calls go to it. */
 #ifndef YC_LINK_H
 #define YC_LINK_H
 
@@ -8,11 +9,33 @@
 
 typedef void (*yc_wake_fn)(void);
 
-/* Starts the core thread. wake is called (from any thread) after events are queued. */
+/* yc_link_state: DOWN after it was up (reconnecting), STUCK the core connected but not answering (no frame for
+ * LINK_STUCK_AFTER seconds although asked: ui/link_socket.c), LOCAL the core in process */
+enum { YC_LINK_DOWN = 0, YC_LINK_UP, YC_LINK_CONNECTING, YC_LINK_LOCAL, YC_LINK_STUCK };
+
+typedef struct {
+    bool (*start)(yc_wake_fn wake);              /* false: it could not (a socket's core not reached): use another */
+    void (*stop)(void);
+    void (*send)(yc_msg *cmd);
+    yc_msg *(*take_events)(void);
+    void (*queue_stats)(yc_queue_stats *events, yc_queue_stats *commands);
+    int (*state)(void);                          /* YC_LINK_* */
+    void (*end_core)(void);                      /* NULL: nothing to end (in process) */
+} yc_link_impl;
+
+extern const yc_link_impl YC_LINK_INPROC;       /* core/core.c */
+extern const yc_link_impl YC_LINK_SOCKET;       /* ui/link_socket.c */
+void yc_link_use(const yc_link_impl *impl);     /* before yc_core_start; in process when none is picked */
+const yc_link_impl *yc_link_current(void);
+
+/* Starts the link. wake is called (from any thread) after events are queued. */
 void yc_core_start(yc_wake_fn wake);
-void yc_core_stop(void);                 /* ends every agent and joins the thread */
+void yc_core_stop(void);                 /* in process: ends every agent and joins the thread; a socket: leaves the core running */
 void yc_core_send(yc_msg *cmd);          /* UI -> core; takes ownership */
 yc_msg *yc_core_take_events(void);       /* core -> UI; a list linked by next, oldest first */
 void yc_core_queue_stats(yc_queue_stats *events, yc_queue_stats *commands);   /* either may be NULL */
+int yc_link_state(void);                 /* YC_LINK_* */
+void yc_link_end_core(void);             /* a socket link: the core that does not answer ended (its pid), another started */
+int yc_core_serve(void);                 /* core/core.c: `ycode --core`, a core of its own process; its exit status */
 
 #endif

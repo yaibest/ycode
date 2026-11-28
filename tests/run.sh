@@ -952,6 +952,81 @@ if grep -Eq "selftest: openframes shown=1 (h[0-9]+ )*(s[0-9]+ )*c" <<<"$out" && 
    grep -q "selftest: gitdot shown=1 changes_subscribed=0" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    no empty frame opening a file or a thread; the Git dot without the Git view"
 else echo "FAIL  first frames, or the Git dot"; grep "selftest: openframes\|selftest: switchframes\|selftest: gitdot\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -6; fail=1; fi
+# ---- the core as a process of its own (research/ycode-core拆分设计.html; YCODE_LINK=socket) ----
+# a terminal's shell read on while its client is detached, what it lacks sent on attaching again (in process here)
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_TERMATTACH=1 "$BIN" 2>&1)
+if grep -q "selftest: termattach before=1 quiet=1 replayed=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    terminal: detached, read on, attached again from its offset"
+else echo "FAIL  terminal: detached, read on, attached again from its offset"; grep "selftest: termattach\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; fail=1; fi
+# the same scenarios over a socket: each window starts `ycode --core` (it ends with the window: YCODE_CORE_LINGER=0)
+fresh
+sock() {   # sock <name> <scenario> <its result line, a grep -E pattern> [VAR=value ...]
+    local name=$1 sc=$2 want=$3; shift 3
+    local out
+    out=$(env YCODE_LINK=socket YCODE_CORE_LINGER=0 YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" \
+          YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md "YCODE_SELFTEST_$sc=1" "$@" "$BIN" 2>&1)
+    if grep -Eq "$want" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q "Sanitizer\|no core process" <<<"$out"
+    then echo "ok    socket: $name"
+    else echo "FAIL  socket: $name"; grep "selftest: \|Sanitizer\|ERROR\|timeout at step\|no core process" <<<"$out" | grep -v "selftest: \(thread\|tabs\|fonts\|queues\|wrote\) " | head -5; fail=1; fi
+}
+run "socket: a first turn" YCODE_LINK=socket YCODE_CORE_LINGER=0
+grep -q "no core process" <<<"$LAST" && { echo "FAIL  socket: it ran in process"; fail=1; }
+sock "terminal attach" TERMATTACH "selftest: termattach before=1 quiet=1 replayed=1"
+sock "queued messages" QUEUE "selftest: queue queued=1 rows=2 removed=1 auto=1 held=1 resumed=1"
+sock "a pasted picture" PASTE "selftest: paste kept=1 attached=1 sent=1 thumb=1"
+sock "thread marks" MARKS "selftest: marks pinned=1 archived=1 undone=1 snoozed=1 back=1 found=1 none=1"
+sock "review notes" NOTES "selftest: notes noted=1 sent=1 cleared=1"
+[ "$(grep -c ' pid ' "$WORK/data/core.log" 2>/dev/null)" -ge 6 ] && echo "ok    socket: a core process per window" || { echo "FAIL  socket: no core processes started"; fail=1; }
+# two windows on one core: the second only watches; it gets the marks the first one changes (state, everyone's), not
+# the first one's commit results (a command's, its client's). It starts the core, so the core has its environment
+# (the commit message writer's stand-in among it)
+rm -f "$WORK/peer-ready"
+( env YCODE_LINK=socket YCODE_CORE_LINGER=0 YCODE_TEXT_CMD="printf 'Add a greeting line\n\nThe mock agent wrote it.'" YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_PEER=1 YCODE_SELFTEST_PEER_SECONDS=60 YCODE_SELFTEST_PEER_READY="$WORK/peer-ready" "$BIN" > "$WORK/peer.out" 2>&1 ) &
+for i in $(seq 1 150); do [ -f "$WORK/peer-ready" ] && break; sleep 0.2; done
+sock "the other window's marks" MARKS "selftest: marks pinned=1"
+sock "the other window's commit" GITGEN "selftest: gitgen written=1 failed=1"
+wait
+if grep -Eq "selftest: peer marks=[1-9][0-9]* git_done=0 toasts=0 link=1" "$WORK/peer.out" && grep -q "selftest: passed" "$WORK/peer.out"
+then echo "ok    socket: two windows, state to both, results to the one that asked"
+else echo "FAIL  socket: two windows"; grep "selftest: peer\|Sanitizer\|timeout" "$WORK/peer.out" | head -3; fail=1; fi
+# one core per data folder: a second one exits 3 (the lock); a window whose core cannot start runs it in process
+( env YCODE_DATA_DIR="$WORK/data" YCODE_CORE_LINGER=20 "$BIN" --core > /dev/null 2>&1 ) &
+for i in $(seq 1 50); do [ -s "$WORK/data/run/core.pid" ] && [ "$(cat "$WORK/data/run/core.pid")" -gt 0 ] 2>/dev/null && kill -0 "$(cat "$WORK/data/run/core.pid")" 2>/dev/null && break; sleep 0.1; done
+env YCODE_DATA_DIR="$WORK/data" "$BIN" --core > /dev/null 2>&1; second=$?
+kill "$(cat "$WORK/data/run/core.pid")" 2>/dev/null; wait
+[ "$second" = 3 ] && echo "ok    socket: one core per data folder" || { echo "FAIL  socket: a second core ran ($second)"; fail=1; }
+run "socket: no core, in process instead" YCODE_LINK=socket YCODE_CORE_EXE=/nonexistent/ycode
+grep -q "the core runs in this one" <<<"$LAST" && echo "ok    socket: the fallback said so" || { echo "FAIL  socket: no fallback"; fail=1; }
+# the core works on with the window closed: a turn started, the window goes, the core stays (it is busy); the next
+# window finds the turn done and says so once; "Quit completely" ends the core too
+fresh
+run "socket: base for the background" YCODE_LINK=socket YCODE_CORE_LINGER=0
+sock "a turn left running" BGSTART "selftest: bgstart running=1 link=1" YCODE_CORE_LINGER=30
+bg_pid=$(cat "$WORK/data/run/core.pid" 2>/dev/null)
+kill -0 "$bg_pid" 2>/dev/null && echo "ok    socket: the core stayed for the turn" || { echo "FAIL  socket: the core went with the window"; fail=1; }
+sleep 3
+sock "the turn done meanwhile" BGCHECK "selftest: bgcheck done=1 told=1" YCODE_CORE_LINGER=30
+# (it closes the window at once: no "passed" line after it)
+out=$(env YCODE_LINK=socket YCODE_CORE_LINGER=30 YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_QUITALL=1 "$BIN" 2>&1)
+grep -q "selftest: quitall link=1" <<<"$out" && ! grep -q Sanitizer <<<"$out" && echo "ok    socket: quit completely" || { echo "FAIL  socket: quit completely"; fail=1; }
+sleep 1
+kill -0 "$bg_pid" 2>/dev/null && { echo "FAIL  socket: quit completely left the core"; kill "$bg_pid"; fail=1; } || echo "ok    socket: quit completely ended the core"
+# the core killed under a window: the window shows it, a new core comes, it works
+sock "the core killed and back" COREDIE "selftest: coredie down=1 back=1 works=1"
+# a core of an older build (YCODE_BUILD_ID stands for it) retires when a window of this build comes: at once when idle,
+# after its turn when busy; the window goes on with a new core
+sock "an old idle core" QUEUE "selftest: queue queued=1" YCODE_BUILD_ID=old YCODE_CORE_LINGER=60
+old_pid=$(cat "$WORK/data/run/core.pid" 2>/dev/null)
+sock "a new window, the old core retired" MARKS "selftest: marks pinned=1"
+kill -0 "$old_pid" 2>/dev/null && { echo "FAIL  socket: the old core did not retire"; kill "$old_pid"; fail=1; } || echo "ok    socket: the old idle core retired"
+sock "an old busy core" BGSTART "selftest: bgstart running=1" YCODE_BUILD_ID=old YCODE_CORE_LINGER=60
+old_pid=$(cat "$WORK/data/run/core.pid" 2>/dev/null)
+sock "a new window, after the old core's turn" BGCHECK "selftest: bgcheck done=1"
+sleep 2
+kill -0 "$old_pid" 2>/dev/null && { echo "FAIL  socket: the old busy core did not retire"; kill "$old_pid"; fail=1; } || echo "ok    socket: the old busy core retired after its turn"
 fresh
 run "worktree thread and commit"         YCODE_SELFTEST_WORKTREE=1 YCODE_SELFTEST_COMMIT=1
 [ -z "$(git -C "$WORK/proj" for-each-ref refs/ycode/checkpoints)" ] && { echo "FAIL  checkpoints were not written"; fail=1; } || echo "ok    checkpoints"

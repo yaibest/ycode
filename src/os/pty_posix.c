@@ -29,6 +29,7 @@ struct yc_pty {
     uint64_t eof_at;              /* the output ended (ms, the loop's clock): reaped soon, else hung up after 2 s; 0 not yet */
     bool closing;
     bool paused;                  /* not read for now (yc_pty_pause) */
+    bool command;                 /* a command line run, not an interactive shell: busy while it runs */
 };
 
 
@@ -139,6 +140,7 @@ yc_pty *yc_pty_open(uv_loop_t *loop, const char *cwd, char **env, char **extra_e
     p->u = u;
     p->fd = fd;
     p->pid = pid;
+    p->command = command != NULL;
     p->status = -1;
     p->handles = 2;
     uv_poll_init(loop, &p->poll, fd);
@@ -184,4 +186,13 @@ void yc_pty_pause(yc_pty *p, bool paused) {
     if (p->eof_at) return;   /* its output ended: nothing to read */
     if (paused) uv_poll_stop(&p->poll);
     else uv_poll_start(&p->poll, UV_READABLE | UV_DISCONNECT, on_poll);
+}
+
+/* a program in front of the shell: the terminal's foreground process group is not the shell's own (it leads its
+ * session and group), or the pty runs a command line; an interactive shell at its prompt is not busy */
+bool yc_pty_foreground_busy(yc_pty *p) {
+    if (!p || p->closing || p->fd < 0 || p->pid <= 0) return false;
+    if (p->command) return true;
+    pid_t fg = tcgetpgrp(p->fd);
+    return fg > 0 && fg != p->pid;
 }

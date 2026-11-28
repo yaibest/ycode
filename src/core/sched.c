@@ -22,7 +22,33 @@ typedef struct task {
     void (*work)(void *u);
     void (*after)(void *u, bool ran);
     void *u;
+    uint32_t requester;        /* the client whose command queued it: its after runs as that client's (yc_requester) */
 } task;
+
+uint32_t yc_requester;
+static uv_key_t work_requester;   /* a pool thread's: the client of the task it runs (thread local) */
+static uv_thread_t loop_thread;
+static bool keyed;
+
+uint32_t yc_requester_now(void) {
+    uv_thread_t self = uv_thread_self();
+    if (!keyed || uv_thread_equal(&self, &loop_thread)) return yc_requester;
+    return (uint32_t)(uintptr_t)uv_key_get(&work_requester);
+}
+
+bool yc_on_loop_thread(void) {
+    uv_thread_t self = uv_thread_self();
+    return !keyed || uv_thread_equal(&self, &loop_thread);
+}
+
+/* t's after, with the client that asked as the one its results go to (research/ycode-core拆分设计.html 4.3) */
+static void run_after(task *t, bool ran) {
+    if (!t->after) return;
+    uint32_t was = yc_requester;
+    yc_requester = t->requester;
+    t->after(t->u, ran);
+    yc_requester = was;
+}
 
 static struct {
     uv_loop_t *loop;
@@ -44,8 +70,10 @@ static void task_free(task *t) {
 }
 
 /* a task that will not run: its owner frees what it holds */
+void yc_sched_set_loop_thread(void) { loop_thread = uv_thread_self(); }
+
 static void drop(task *t) {
-    if (t->after) t->after(t->u, false);
+    run_after(t, false);
     task_free(t);
 }
 
@@ -67,7 +95,9 @@ static bool startable(const task *t) {
 static void on_work(uv_work_t *w) {
     task *t = (task *)w;
     yc_run_limits before = yc_run_limit(t->seconds, t->cancel);
+    if (keyed) uv_key_set(&work_requester, (void *)(uintptr_t)t->requester);   /* what the work emits goes back to that client */
     t->work(t->u);
+    if (keyed) uv_key_set(&work_requester, NULL);
     yc_run_limit_restore(before);
 }
 
@@ -79,7 +109,7 @@ static void on_after(uv_work_t *w, int status) {
         if (*pp == t) { *pp = t->next; break; }
     Q.nrunning[t->lane]--;
     Q.st.done++;
-    if (t->after) t->after(t->u, status != UV_ECANCELED);
+    run_after(t, status != UV_ECANCELED);
     task_free(t);
     pump();
 }
@@ -114,6 +144,8 @@ static void pump(void) {
 
 void yc_sched_init(uv_loop_t *loop) {
     Q.loop = loop;
+    if (!keyed && uv_key_create(&work_requester) == 0) keyed = true;
+    loop_thread = uv_thread_self();   /* called on the thread that runs the loop (or before it starts: yc_sched_set_loop_thread) */
     /* libuv reads it when the pool first starts; the user's own setting stays */
     char have[16];
     size_t n = sizeof have;
@@ -133,6 +165,7 @@ void yc_sched(const yc_task_opts *o, void (*work)(void *u), void (*after)(void *
     t->work = work;
     t->after = after;
     t->u = u;
+    t->requester = yc_requester;
     t->seq = ++Q.seq;
     t->queued_at = yc_now();
     if (Q.quitting && !(t->flags & YC_TASK_KEEP)) { Q.st.dropped++; drop(t); return; }

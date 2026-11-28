@@ -82,9 +82,10 @@ double ui_res_frame_end(double now);
 void ui_res_apply(const yc_msg *m);       /* EV_RES, EV_HELLO */
 void ui_res_note_ver(yc_rkey key, uint64_t ver);   /* a change applied outside the snapshot (RK_ITEMS' EV_ITEM ...): the version held now */
 void ui_res_hello(void);                  /* the first command to the core */
+void ui_res_reconnected(bool new_epoch);  /* the link back, or a new core: all in use subscribed again (versions dropped with a new core) */
 uint64_t ui_res_epoch(void);              /* the core's, from EV_HELLO; 0 before */
 
-typedef struct { int keys, subscribed; size_t cached_bytes; unsigned long subs, unsubs, snaps, sames, deltas, resyncs, takes; } ui_res_stats;
+typedef struct { int keys, subscribed; size_t cached_bytes; unsigned long subs, unsubs, snaps, sames, deltas, resyncs, takes, reconnects; } ui_res_stats;
 void ui_res_get_stats(ui_res_stats *out);
 /* where commands go: main.c gives yc_core_send, tests their own (the time comes with ui_res_frame_end) */
 void ui_res_hooks(void (*send)(yc_msg *m));

@@ -43,6 +43,7 @@ done < <(grep -rn '#include <cui/' src)
 # R1: the UI asks the core for the project's files. These still read them themselves:
 R1_EXCEPTIONS=(
     src/ui/look/fonts.c      # the system's font files, not the project's
+    src/ui/link_socket.c     # the core process's token in the data folder (run/core.token): the link's own, not the project's
     src/ui/editor/editor.c   # files over 1 MB, read or mapped by the editor (remote: a range resource, design 18.2)
     src/ui/views/files.c     # the image preview, decoded from its path (remote: bytes in the file resource)
     src/ui/test/selftest.c   # self tests

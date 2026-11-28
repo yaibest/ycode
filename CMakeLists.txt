@@ -36,7 +36,7 @@ target_compile_definitions(ycode_sqlite PRIVATE SQLITE_THREADSAFE=1 SQLITE_DEFAU
 # base: owned strings, buffers, paths, the data directory
 set(YC_BASE src/base/util.c)
 # proto: the messages between the core and the UI, their queues, the client's link to a core
-set(YC_PROTO src/proto/msg.c src/proto/wire.c src/proto/items.c)
+set(YC_PROTO src/proto/msg.c src/proto/wire.c src/proto/items.c src/proto/route.c)
 # text, syntax: pure libraries (no threads, no files), used from any thread; the core needs some too
 set(YC_TEXT_CORE src/text/rx.c src/text/regex.c src/text/searchmatch.c src/text/linediff.c)
 set(YC_TEXT_UI src/text/text.c src/text/history.c src/text/indent.c src/text/bookmarks.c src/text/fuzzy.c)
@@ -50,16 +50,16 @@ set(YC_DIAGRAM src/diagram/mindmap.c src/diagram/scene.c src/diagram/dparse.c sr
 set(YC_MEDIA src/media/image.c)
 # os: all that differs per platform. The core's: commands, PTYs, the login shell's environment,
 # the trash. The UI's: waking its thread, the system's fonts, mapped files.
-set(YC_OS_CORE src/os/env.c src/os/proc.c)
+set(YC_OS_CORE src/os/env.c src/os/proc.c)   # (daemon_*.c: both the core and the UI's link use it)
 set(YC_OS_UI src/os/sysfont_lang.c)
 if(WIN32)
-    list(APPEND YC_OS_CORE src/os/win32.c src/os/proc_win.c src/os/pty_win.c src/os/trash_win.c)
+    list(APPEND YC_OS_CORE src/os/win32.c src/os/proc_win.c src/os/pty_win.c src/os/trash_win.c src/os/daemon_win.c)
     list(APPEND YC_OS_UI src/os/wake_win.c src/os/sysfont_win.c src/os/filemap_win.c src/os/locale_win.c src/os/notify_other.c)
 elseif(APPLE)
-    list(APPEND YC_OS_CORE src/os/proc_posix.c src/os/pty_posix.c src/os/trash_mac.m)
+    list(APPEND YC_OS_CORE src/os/proc_posix.c src/os/pty_posix.c src/os/trash_mac.m src/os/daemon_posix.c)
     list(APPEND YC_OS_UI src/os/wake_mac.m src/os/sysfont_mac.c src/os/filemap_posix.c src/os/locale_mac.c src/os/notify_mac.m)
 else()
-    list(APPEND YC_OS_CORE src/os/proc_posix.c src/os/pty_posix.c src/os/trash_posix.c)
+    list(APPEND YC_OS_CORE src/os/proc_posix.c src/os/pty_posix.c src/os/trash_posix.c src/os/daemon_posix.c)
     if(CUI_PLATFORM STREQUAL "x11" OR NOT CUI_PLATFORM OR CUI_PLATFORM STREQUAL "auto")
         list(APPEND YC_OS_UI src/os/wake_x11.c src/os/sysfont_fc.c src/os/filemap_posix.c src/os/locale_posix.c src/os/notify_other.c)
         set(YCODE_X11_WAKE ON)
@@ -69,7 +69,7 @@ else()
 endif()
 # core: the server side, on the core thread and its pool (never CUI)
 set(YC_CORE
-    src/core/core.c src/core/state.c src/core/store.c src/core/sched.c src/core/res.c src/core/settings.c
+    src/core/core.c src/core/clients.c src/core/state.c src/core/store.c src/core/sched.c src/core/res.c src/core/settings.c
     src/core/agent/agents.c src/core/agent/acp.c src/core/agent/jsonl.c src/core/agent/import.c src/core/agent/import_scan.c src/core/agent/handoff.c
     src/core/mcp/http.c src/core/mcp/mcp.c
     src/core/agent/drv_acp.c src/core/agent/drv_claude.c src/core/agent/drv_codex.c
@@ -78,6 +78,7 @@ set(YC_CORE
     src/core/term/termhost.c src/core/term/runconfig.c)
 # ui: the client, on the UI thread
 set(YC_UI
+    src/proto/link.c src/ui/link_socket.c   # the link's dispatch: it names both kinds (the core's in process, the UI's socket), so only the app has it
     src/ui/main.c src/ui/model.c src/ui/res.c src/ui/actions.c src/ui/session.c src/ui/keys.c src/ui/view.c src/ui/settings.c
     src/ui/lang/tr.c src/ui/lang/tr_table.c
     src/ui/kit/kit.c src/ui/kit/widgets.c src/ui/kit/controls.c

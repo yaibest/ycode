@@ -21,6 +21,12 @@ char *yc_wire_encode(const yc_msg *m, size_t *n);
 int yc_wire_decode(const char *buf, size_t n, yc_msg **out, size_t *used);
 /* m written out and read back: a new message, m freed (YCODE_WIRE). Aborts when m does not survive it. */
 yc_msg *yc_wire_roundtrip(yc_msg *m);
+
+/* Frames from a byte stream (a socket's reads, any sizes): feed it what came; each whole frame is decoded and handed to
+ * on (which owns the message). False when the stream is malformed or a frame is over YC_WIRE_MAX: close it. */
+typedef struct { char *p; size_t len, cap; } yc_wire_reader;
+bool yc_wire_read(yc_wire_reader *r, const char *data, size_t n, void (*on)(void *u, yc_msg *m), void *u);
+void yc_wire_reader_free(yc_wire_reader *r);
 bool yc_wire_on(void);   /* YCODE_WIRE is set */
 
 #endif

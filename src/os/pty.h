@@ -24,5 +24,8 @@ void yc_pty_close(yc_pty *p);   /* hangs up the shell; no callback runs after th
 /* Stops reading its output (the program blocks once the kernel's buffer is full) or goes on: the
  * UI is behind (termhost.c's credit). Ending, it is read to the end again whatever was asked. */
 void yc_pty_pause(yc_pty *p, bool paused);
+/* a program runs in it in front of the shell (a build, a dev server), or it runs a command line: the core stays for it
+ * when the windows go (research/ycode-core拆分设计.html 8.2) */
+bool yc_pty_foreground_busy(yc_pty *p);
 
 #endif

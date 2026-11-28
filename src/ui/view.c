@@ -5,6 +5,8 @@
 #include "os/wake.h"
 #include "os/notify.h"
 #include "ui/ui_internal.h"
+#include <string.h>
+#include "proto/link.h"
 #include <stdlib.h>
 #include <stdio.h>
 #include <math.h>
@@ -281,6 +283,33 @@ static void main_content(cui_ctx *ui) {
     }
 }
 
+/* The link to a core process down or stuck (research/ycode-core拆分设计.html 11, 14): a strip at the top of the window,
+ * over the page and taking no input; what is shown stays (it is not emptied, no skeletons): the data is old meanwhile.
+ * Ending a core that does not answer is in the command palette. */
+typedef struct { char text[200]; bool error; } banner_paint;
+
+static void paint_banner(cui_ctx *ui, cui_rect r, void *user) {
+    const banner_paint *b = user;
+    const yc_palette *p = ui_pal();
+    float w = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, b->text, -1).width + 28;
+    cui_rect band = { r.x + (r.w - w) / 2, r.y + 8, w, 26 };
+    cui_draw_rect(ui, band, CUI_CORNERS(13), ui_c(b->error ? p->error : p->text));
+    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ band.x + 14, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, band.y, band.h) }, ui_c(p->frame_bg),
+                  b->text, -1);
+}
+
+static void link_banner(cui_ctx *ui) {
+    int s = yc_link_state();
+    if (s == YC_LINK_UP || s == YC_LINK_LOCAL || (s == YC_LINK_CONNECTING && !M.link_back_at && !M.link_state)) return;   /* starting: not yet */
+    if (s == YC_LINK_CONNECTING && !M.link_state) return;
+    banner_paint b;
+    memset(&b, 0, sizeof b);
+    snprintf(b.text, sizeof b.text, "%s", s == YC_LINK_STUCK ? TR(app_link_stuck) : TR(app_link_down));
+    b.error = s == YC_LINK_STUCK;
+    cui_paint_overlay(ui, paint_banner, &b, sizeof b);
+    cui_request_wakeup(ui, 0.25f);   /* the link's state changes without an event to the UI thread (it is read here) */
+}
+
 void view_frame(cui_ctx *ui) {
     ui_tabs_sync();
     shortcuts(ui);
@@ -291,6 +320,7 @@ void view_frame(cui_ctx *ui) {
     ui_import_dialog(ui);
     ui_settings_window(ui);
     toasts(ui);
+    link_banner(ui);
     attention(ui);
     notifications(ui);
 }

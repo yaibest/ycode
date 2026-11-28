@@ -30,6 +30,7 @@ enum {
     PREF_NOTIFY,            /* chat.notifications: a system notification when an agent ends, fails or waits for you */
     PREF_AGENT_TOOLS,       /* agents.ycodeTools: the agents ycode runs get its MCP tools (list, read, start, wait threads) */
     PREF_TOOL_DENSITY,      /* chat.toolCalls: all, failed (finished ones that worked hidden), none (only what runs; thoughts too) */
+    PREF_BG_TOLD,           /* app.backgroundTold: the note that the core works on with the windows closed was shown (not in the window) */
     PREF_COUNT
 };
 

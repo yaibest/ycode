@@ -3,7 +3,13 @@
  * See core_internal.h for how the core's files divide the work. */
 #include "proto/link.h"
 #include "core/core_internal.h"
+#ifndef _WIN32
+#include <sys/stat.h>
+#endif
+#include <signal.h>
+#include "os/daemon.h"
 #include "core/mcp/mcp.h"
+#include "proto/route.h"
 #include "os/env.h"
 #include "core/git/gitops.h"
 #include "core/res.h"
@@ -600,9 +606,20 @@ static void cmd_quit(void) {
     uv_close((uv_handle_t *)&L.async, NULL);
     uv_close((uv_handle_t *)&L.flush, NULL);
     uv_close((uv_handle_t *)&queue_timer, NULL);
+    yc_clients_stop();   /* a core process: its clients' connections and the endpoint */
 }
 
+static void handle(yc_msg *m);
+
+/* A command, as its client's: what it causes goes back to that client (sched.h yc_requester, proto/route.h) */
 void yc_core_handle(yc_msg *m) {
+    uint32_t was = yc_requester;
+    yc_requester = m->from;
+    handle(m);
+    yc_requester = was;
+}
+
+static void handle(yc_msg *m) {
     /* a thread's commands name the thread; a folder's (files, search, git, backups, run configurations,
      * terminals) name its root (msg.h), whose folder is yc_root_path's */
     yc_thread *t = m->thread > 0 ? yc_thread_get(m->thread) : NULL;
@@ -631,15 +648,12 @@ void yc_core_handle(yc_msg *m) {
     case CMD_REVIEWED: if (t && t->review.turn && (m->i1 == 0 || m->i1 == t->review.turn)) yc_set_review(t, NULL); break;
     case CMD_ATTACH_IMAGE: yc_attach_image(m->thread, m->project, m->seq, m->blob, m->nblob, m->i1 == 1); m->blob = NULL; m->nblob = 0; break;   /* the bytes are its */
     case CMD_REFRESH_AGENTS: yc_agents_load(); yc_res_invalidate((yc_rkey){ RK_AGENTS, 0, 0, NULL }); break;
-    case CMD_SUB: yc_res_sub(1, yc_msg_key(m), m->i3 & RES_PRIO_MASK, m->ver, (m->i3 & RES_FRESH) != 0); break;
-    case CMD_UNSUB: yc_res_unsub(1, yc_msg_key(m)); break;
-    case CMD_HELLO: {   /* one client in process: id 1 */
+    case CMD_SUB: yc_res_sub(m->from ? (int)m->from : 1, yc_msg_key(m), m->i3 & RES_PRIO_MASK, m->ver, (m->i3 & RES_FRESH) != 0); break;
+    case CMD_UNSUB: yc_res_unsub(m->from ? (int)m->from : 1, yc_msg_key(m)); break;
+    case CMD_HELLO: {   /* a client's first command: everything it shows, then EV_HELLO (s2 its name, for its window's state) */
         if (m->i1 != YC_PROTO_VERSION) yc_toast(YC_T("core-protocol"), 2);
-        yc_msg *h = yc_msg_new(EV_HELLO);
-        h->i1 = YC_PROTO_VERSION;
-        h->ver = yc_res_epoch();
-        h->i2 = 1;
-        yc_emit(h);
+        yc_client_named(m->from ? m->from : 1, m->s2);
+        yc_greet(m->from ? m->from : 1, m->s2);
         break;
     }
     case CMD_GIT_COMMIT: case CMD_GIT_PUSH: if (folder) yc_job_git(m->kind, yc_root_project(m->thread), m->thread, folder, m->s1, m->s2, m->i1); break;
@@ -649,7 +663,8 @@ void yc_core_handle(yc_msg *m) {
     case CMD_GIT_MESSAGE: if (folder) yc_job_git(m->kind, yc_root_project(m->thread), m->thread, folder, NULL, m->s2, 0); break;
     case CMD_GIT_STAGE: if (folder && m->s1) yc_job_stage(yc_root_project(m->thread), folder, m->s1, m->s2); break;
     /* the terminals' commands carry a root in `thread` (termhost.c), not a thread */
-    case CMD_TERM_OPEN: yc_term_open(m->thread, m->i3, m->i1, m->i2, m->seq, m->s1, m->s2, m->s3); break;
+    case CMD_TERM_OPEN: yc_term_open(m->thread, m->i3, m->i1, m->i2, m->seq, m->ver, m->s1, m->s2, m->s3); break;
+    case CMD_TERM_DETACH: yc_term_detach(m->thread, m->i3); break;
     case CMD_RUN_CONFIGS: if (folder) yc_term_run_configs(m->thread); break;
     case CMD_TERM_INPUT: yc_term_input(m->thread, m->i3, m->s1, (size_t)m->i1); break;
     case CMD_TERM_ACK: yc_term_ack(m->thread, m->i3, m->seq, m->ver); break;
@@ -660,8 +675,9 @@ void yc_core_handle(yc_msg *m) {
     case CMD_BACKUP_SAVE: if (folder) yc_backup_save(m->thread, m->s1, m->s2); break;
     case CMD_FORMAT: if (folder && m->s1 && m->s2) yc_format(m->thread, m->seq, m->s1, m->s2); break;
     case CMD_SAVE_FILE: if (folder && m->s2) yc_files_save(m->thread, m->s1, m->s2, (size_t)m->i1); break;
-    case CMD_UI_STATE_SAVE: if (m->s1) yc_store_put_ui("window", m->s1); break;
+    case CMD_UI_STATE_SAVE: if (m->s1) { char *key = yc_window_key(m->from); yc_store_put_ui(key, m->s1); free(key); } break;   /* its window's */
     case CMD_QUIT: cmd_quit(); break;
+    case CMD_PING: yc_emit(yc_msg_new(EV_PONG)); break;   /* to the client that asked */
     case CMD_SETTINGS_SET: yc_settings_set(m->s1, m->s2, m->seq); break;
     }
 }
@@ -669,7 +685,7 @@ void yc_core_handle(yc_msg *m) {
 
 static bool needs_env(int kind) {
     switch (kind) {
-    case CMD_SAVE_FILE: case CMD_BACKUP_SAVE: case CMD_UI_STATE_SAVE:
+    case CMD_SAVE_FILE: case CMD_BACKUP_SAVE: case CMD_UI_STATE_SAVE: case CMD_PING:
     case CMD_RENAME_THREAD: case CMD_RUN_CONFIGS: case CMD_TERM_ACK: case CMD_QUIT: case CMD_SETTINGS_SET:
     case CMD_REVIEWED: case CMD_SUB: case CMD_UNSUB: case CMD_HELLO: case CMD_ATTACH_IMAGE:   /* recorded at once; kinds that need it wait inside res.c */
         return false;
@@ -678,18 +694,42 @@ static bool needs_env(int kind) {
     }
 }
 
+/* a file only its owner reads, written beside and renamed (the token, the pid) */
+static bool write_private(const char *path, const char *text) {
+    char *tmp = yc_printf("%s.tmp", path);
+    FILE *f = fopen(tmp, "wb");
+    bool ok = f != NULL;
+    if (f) {
+#ifndef _WIN32
+        chmod(tmp, 0600);
+#endif
+        ok = fputs(text, f) >= 0;
+        ok = fclose(f) == 0 && ok;
+    }
+    ok = ok && rename(tmp, path) == 0;
+    if (!ok) remove(tmp);
+    free(tmp);
+    return ok;
+}
+
+/* a command, from the in-process queue or a client's connection (clients.c): handled, or kept for the environment */
+void yc_core_accept(yc_msg *m) {
+    m->next = NULL;
+    if (!ENV.up && !CORE.quitting && needs_env(m->kind)) {   /* kept for when the environment is there */
+        if (ENV.held_tail) ENV.held_tail->next = m;
+        else ENV.held = m;
+        ENV.held_tail = m;
+        return;
+    }
+    if (!CORE.quitting || m->kind == CMD_QUIT) yc_core_handle(m);
+    yc_msg_free(m);
+}
+
 static void on_async(uv_async_t *a) {
+    (void)a;
     for (yc_msg *m = yc_queue_take_all(L.in), *n; m; m = n) {
         n = m->next;
-        if (!ENV.up && !CORE.quitting && needs_env(m->kind)) {   /* kept for when the environment is there */
-            m->next = NULL;
-            if (ENV.held_tail) ENV.held_tail->next = m;
-            else ENV.held = m;
-            ENV.held_tail = m;
-            continue;
-        }
-        if (!CORE.quitting || m->kind == CMD_QUIT) yc_core_handle(m);
-        yc_msg_free(m);
+        yc_core_accept(m);
     }
 }
 
@@ -719,7 +759,46 @@ static void on_env_ready(uv_async_t *a) {
     env_arrived();
 }
 
-static void on_flush(uv_timer_t *h) { (void)h; yc_flush_all(); check_stops(); check_limits(); check_snoozes(); check_hibernation(); }
+/* ---- a core of its own process (research/ycode-core拆分设计.html 8): it stays while it has work, and for
+ * YC_CORE_LINGER after its last client went with nothing to do; then it ends ---- */
+#define YC_CORE_LINGER 600   /* seconds; YCODE_CORE_LINGER in tests */
+
+static struct { bool serving, retiring; double idle_since; double linger; } SERVE;
+
+/* a client of another build came: this core ends as soon as it has nothing to do, whoever is connected (they reconnect
+ * to a new core of their build) */
+void yc_core_retire(void) {
+    if (SERVE.retiring) return;
+    SERVE.retiring = true;
+    fprintf(stderr, "ycode core: a client of another build: retiring once idle\n");
+}
+
+/* work that must not stop when the windows go: a turn, a message waiting its turn, a limit to go on after, a
+ * question asked (it waits for its answer, however long), an agent's background task or sub-agent */
+static bool busy(void) {
+    for (yc_thread *t = CORE.threads; t; t = t->next) {
+        if (t->status == TH_RUNNING || t->status == TH_STARTING || t->pending || t->bg || t->limit_until) return true;
+        if (t->nqueue && !t->queue_held) return true;
+        for (int k = 0; k < t->nsubs; k++) if (!t->subs[k].ended_ms) return true;
+    }
+    return yc_term_busy();
+}
+
+static void check_linger(void) {
+    if (!SERVE.serving || CORE.quitting) return;
+    if (SERVE.retiring && !busy()) { fprintf(stderr, "ycode core: retired (another build's windows came)\n"); cmd_quit(); return; }
+    double now = yc_now();
+    if (yc_clients_count() > 0 || busy()) { SERVE.idle_since = 0; return; }
+    if (!SERVE.idle_since) SERVE.idle_since = now;
+    if (now - SERVE.idle_since >= SERVE.linger) {
+        fprintf(stderr, "ycode core: no client and nothing to do for %.0f s: ending\n", SERVE.linger);
+        cmd_quit();
+    }
+}
+
+static void client_gone(void) { SERVE.idle_since = 0; check_linger(); }
+
+static void on_flush(uv_timer_t *h) { (void)h; yc_flush_all(); check_stops(); check_limits(); check_snoozes(); check_hibernation(); check_linger(); }
 
 /* ---- startup: load the database and show it ---- */
 
@@ -780,6 +859,7 @@ static void load_thread(void *u, const yc_thread_row *r) {
 #define LOOP_RUN_SECONDS 10.0
 
 static void core_main(void *arg) {
+    yc_sched_set_loop_thread();   /* the loop runs here (in process its handles were made on the UI's thread) */
     yc_run_limit(LOOP_RUN_SECONDS, NULL);
     yc_env_prepare();
     uv_async_init(&CORE.loop, &ENV.ready, on_env_ready);
@@ -794,10 +874,25 @@ static void core_main(void *arg) {
 
     free(db);
     yc_store_load(&(yc_store_load_cb){ load_project, load_thread }, NULL);
+    yc_attach_sweep();
+    yc_settings_load();
+    if (!ENV.apart) env_arrived();   /* a client's first view is sent when it says hello (yc_greet) */
+    uv_run(&CORE.loop, UV_RUN_DEFAULT);   /* commands that need the environment wait for it there (on_env_ready) */
+    uv_run(&CORE.loop, UV_RUN_DEFAULT);   /* agents and shells finish exiting */
+    yc_store_close();
+    yc_settings_free();
+}
+
+/* A client's first view (research/ycode-core拆分设计.html 5.3), to it alone: settings (its language and theme from its
+ * first frame), the projects, each thread with its summary, usage, queue, marks and turns, its window's state (by
+ * its name: "local", or none, is the window's of before), then EV_HELLO with the epoch and its id. All in memory. */
+void yc_greet(uint32_t client, const char *name) {
+    yc_route_only(yc_client_bit(client));
+    yc_settings_emit();
     for (yc_project *p = CORE.projects; p; p = p->next) yc_emit_project(p);
     for (yc_thread *t = CORE.threads; t; t = t->next) {
         yc_emit_thread(t);
-        yc_emit_summary(t);   /* its items wait until the UI looks at it (RK_ITEMS) */
+        yc_emit_summary(t);   /* its items wait until the client looks at it (RK_ITEMS) */
         yc_emit_usage(t);
         if (t->nqueue) queue_emit(t);
         if (t->pinned || t->archived || t->snooze_until) marks_emit(t);
@@ -807,23 +902,25 @@ static void core_main(void *arg) {
         c->i2 = !t->parent && t->driver->can_rollback(t);   /* a sub-agent's conversation is not rewound */
         yc_emit(c);
     }
-    yc_attach_sweep();
-    yc_settings_load();
-    yc_settings_emit();   /* before EV_HELLO: the window's language and theme from its first frame */
-    char *ui_state = yc_store_get_ui("window");
+    (void)name;
+    char *key = yc_window_key(client);
+    char *ui_state = yc_store_get_ui(key);
+    free(key);
     if (ui_state) {
         yc_msg *u = yc_msg_new(EV_UI_STATE);
         u->s1 = ui_state;
         yc_emit(u);
     }
-    if (!ENV.apart) env_arrived();
-    uv_run(&CORE.loop, UV_RUN_DEFAULT);   /* commands that need the environment wait for it there (on_env_ready) */
-    uv_run(&CORE.loop, UV_RUN_DEFAULT);   /* agents and shells finish exiting */
-    yc_store_close();
-    yc_settings_free();
+    yc_msg *h = yc_msg_new(EV_HELLO);
+    h->i1 = YC_PROTO_VERSION;
+    h->ver = yc_res_epoch();
+    h->i2 = (int)client;
+    h->i3 = (int)(yc_clients_alone_for() + 0.999);   /* it ran with no window before this one (EV_HELLO's i3) */
+    yc_emit(h);
+    yc_route_only(0);
 }
 
-void yc_core_start(yc_wake_fn wake) {
+static bool inproc_start(yc_wake_fn wake) {
     yc_core_wake = wake;
     L.in = yc_queue_new();
     yc_core_out = yc_queue_new();
@@ -837,22 +934,70 @@ void yc_core_start(yc_wake_fn wake) {
     uv_timer_start(&L.flush, on_flush, 1000, 1000);
     yc_mcp_start();   /* the agents' tools (core/mcp/mcp.c): a port of this computer only */
     uv_thread_create(&L.thread, core_main, NULL);
+    return true;
 }
 
-void yc_core_send(yc_msg *cmd) {
+static void inproc_send(yc_msg *cmd) {
+    if (!cmd->from) cmd->from = 1;   /* in process: the one client */
     if (yc_wire_on()) cmd = yc_wire_roundtrip(cmd);   /* YCODE_WIRE: every message as bytes and back */
     yc_queue_push(L.in, cmd);
     uv_async_send(&L.async);
 }
 
-yc_msg *yc_core_take_events(void) { return yc_queue_take_all(yc_core_out); }
+static yc_msg *inproc_take(void) { return yc_queue_take_all(yc_core_out); }
 
-void yc_core_queue_stats(yc_queue_stats *events, yc_queue_stats *commands) {
+static void inproc_stats(yc_queue_stats *events, yc_queue_stats *commands) {
     if (events) yc_queue_get_stats(yc_core_out, events);
     if (commands) yc_queue_get_stats(L.in, commands);
 }
 
-void yc_core_stop(void) {
-    yc_core_send(yc_msg_new(CMD_QUIT));
+static void inproc_stop(void) {
+    inproc_send(yc_msg_new(CMD_QUIT));
     uv_thread_join(&L.thread);
+}
+
+static int inproc_state(void) { return YC_LINK_LOCAL; }
+
+const yc_link_impl YC_LINK_INPROC = { inproc_start, inproc_stop, inproc_send, inproc_take, inproc_stats, inproc_state, NULL };
+
+/* `ycode --core`: the core as a process of its own (research/ycode-core拆分设计.html 9). The data folder's lock first
+ * (another core has it: exit 3, the window connects to that one); then the token and pid files, the endpoint, and the
+ * core as in process, on this thread. Returns when it ends (complete quit, or lingering out). */
+int yc_core_serve(void) {
+    char *dir = yc_data_dir(), *run = yc_printf("%s/run", dir);
+    yc_mkdirs(run);
+    char *lock = yc_printf("%s/core.lock", run);
+    if (!yc_lock_take(lock)) { fprintf(stderr, "ycode core: another core has %s\n", dir); return 3; }
+    unsigned char r[32];
+    char tok[65];
+    if (uv_random(NULL, NULL, r, sizeof r, 0, NULL) != 0) { fprintf(stderr, "ycode core: no randomness for its token\n"); return 1; }
+    for (int i = 0; i < 32; i++) snprintf(tok + i * 2, 3, "%02x", r[i]);
+    char *tpath = yc_printf("%s/core.token", run), *ppath = yc_printf("%s/core.pid", run);
+    char pid[32];
+    snprintf(pid, sizeof pid, "%lld\n", (long long)yc_self_pid());
+    if (!write_private(tpath, tok) || !write_private(ppath, pid)) { fprintf(stderr, "ycode core: %s not writable\n", run); return 1; }
+    const char *lg = getenv("YCODE_CORE_LINGER");
+    SERVE.linger = lg && *lg ? atof(lg) : YC_CORE_LINGER;
+    SERVE.serving = true;
+#ifndef _WIN32
+    signal(SIGPIPE, SIG_IGN);   /* a client gone mid-write: an error from the write, not the end of the core */
+    signal(SIGHUP, SIG_IGN);
+#endif
+    L.in = yc_queue_new();
+    yc_core_out = yc_queue_new();   /* unused (no client in process), kept for the code that counts it */
+    uv_loop_init(&CORE.loop);
+    yc_sched_init(&CORE.loop);
+    yc_res_init();
+    yc_wire_on();
+    uv_async_init(&CORE.loop, &L.async, on_async);
+    uv_timer_init(&CORE.loop, &queue_timer);
+    uv_timer_init(&CORE.loop, &L.flush);
+    uv_timer_start(&L.flush, on_flush, 1000, 1000);
+    yc_mcp_start();
+    char *endpoint = yc_core_endpoint(dir);
+    if (!yc_clients_listen(&CORE.loop, endpoint, tok, client_gone)) { fprintf(stderr, "ycode core: cannot listen on %s\n", endpoint); return 1; }
+    fprintf(stderr, "ycode core: pid %s on %s\n", pid, endpoint);
+    free(endpoint); free(tpath); free(ppath); free(lock); free(run); free(dir);
+    core_main(NULL);
+    return 0;
 }

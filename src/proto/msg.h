@@ -60,7 +60,9 @@ enum {
     EV_FORMATTED,      /* thread the root, seq the CMD_FORMAT's, s1 path, s2 the formatted text (NULL when it failed), s3 why not */
     EV_RES,            /* a resource: the key (i1 RK_*, thread its id, i2 its n, s1 its path), i3 RES_*, ver its version, base the
                           version a RES_DELTA applies to, blob its data (RES_ERROR: the reason) */
-    EV_HELLO,          /* i1 YC_PROTO_VERSION, ver the core's epoch (its versions start again with a new one), i2 the client id */
+    EV_HELLO,          /* i1 YC_PROTO_VERSION, ver the core's epoch (its versions start again with a new one), i2 the client id,
+                          i3 the seconds the core ran with no client before this one came (0 none: a window that comes to a core
+                          that kept working without one says so, once) */
     EV_SETTINGS,       /* s1 the settings as a JSON object ({"editor.stickyScroll": false, ...}: only those changed from their
                           defaults), seq the last CMD_SETTINGS_SET of the client it answers it took in (0 at start); before EV_HELLO
                           at start, and again after every change, to every client */
@@ -69,6 +71,10 @@ enum {
     EV_MARKS,          /* thread, i1 pinned, i2 archived, ver snoozed until (Unix s, 0 not): how the list shows it (kept in its row) */
     EV_QUEUE,          /* thread, s1 its queued messages, JSON [{id, text, files}] (files as CMD_PROMPT's s2), i1 1: held (the
                           turn before was stopped or failed, or the app restarted): they wait for CMD_QUEUE resume */
+    EV_LINK,           /* made by the client's own link (ui/link_socket.c), never sent by a core: i1 YC_LINK_* (proto/link.h),
+                          i2 1: back after it was down (subscribe again, reattach the terminals) */
+    EV_PONG,           /* CMD_PING's answer, to the client that asked */
+    EV_KINDS           /* not a kind: the count, for proto/route.c's table */
 };
 
 /* UI -> core */
@@ -103,7 +109,9 @@ enum {
     CMD_TERM_OPEN,         /* thread: the root the shell is for (a project's folder or a worktree: its threads share its shells), not a
                               thread; i3 the terminal (0..YC_TERMS-1), i1 cols, i2 rows, seq the UI's generation for it: echoed in its
                               events, so an old shell's exit is not taken for the one that replaced it; s1 a command line to run
-                              instead of the shell (a run configuration), s2 its folder (relative), s3 its environment (as EV_RUN_CONFIGS) */
+                              instead of the shell (a run configuration), s2 its folder (relative), s3 its environment (as EV_RUN_CONFIGS);
+                              ver the offset of its output the client holds. A shell running there already is not opened again: the
+                              client is attached to it and sent what it lacks of the last YC_TERM_RING bytes (core/term/termhost.c) */
     CMD_RUN_CONFIGS,       /* thread the root: to edit them, .ycode/run.json written first when there is none; EV_RUN_CONFIGS */
     CMD_TERM_INPUT,        /* thread the root, i3, s1 bytes (i1 of them) */
     CMD_TERM_ACK,          /* thread the root, i3, seq the generation, ver: the UI has taken the output up to this offset. The core stops
@@ -137,6 +145,10 @@ enum {
     CMD_IMPORT_THREAD,     /* s1 a session file (an RK_IMPORTS line's), s2 its agent, s3 its folder (in a project, or under one), s4 the
                               session: a thread of it, its items read from the file, the session kept to go on with; EV_THREAD */
     CMD_THREAD_MARK,       /* thread, i1 YC_MARK_*, seq its value (pinned, archived: 0 / 1; snooze: until, Unix s, 0 none); EV_MARKS */
+    CMD_TERM_DETACH,       /* thread the root, i3: this client stops getting the shell's output (it reads on into its ring; a
+                              CMD_TERM_OPEN again attaches it, from the offset it holds) */
+    CMD_PING,              /* a client's link asks the core whether it still answers (ui/link_socket.c, each 5 s); EV_PONG */
+    /* new kinds go at the end (both enums): a core and a client of different builds number them the same (YC_PROTO_VERSION) */
 };
 
 /* CMD_QUEUE's ops. CMD_PROMPT while a turn runs queues the message, or (i1 1) steers it into the turn when
@@ -249,6 +261,9 @@ typedef struct yc_msg {
     char *s1, *s2, *s3, *s4;
     char *blob;        /* EV_RES's data: nblob bytes, then a NUL that is not counted */
     size_t nblob;
+    /* routing, inside a process only (not on the wire, proto/route.h): from, the client a command came from (its
+     * id, 1..YC_CLIENTS; 0 the core's own); to, an event's clients (a bit each, bit id-1), 0 as its kind's audience */
+    uint32_t from, to;
     struct yc_msg *next;
 } yc_msg;
 

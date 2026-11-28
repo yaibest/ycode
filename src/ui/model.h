@@ -258,6 +258,9 @@ typedef struct {
     char *diff_keep;              /* the selected file's path: selected again when the list changes */
     bool diff_loading;            /* nothing to show yet */
     const char *diff_error;       /* the copy's reason (not a repository), or NULL */
+    bool quit_all;                /* "Quit completely": the window goes and the core with it (main.c) */
+    int link_state;               /* the link to the core (proto/link.h YC_LINK_*), from EV_LINK; 0 in process too until told */
+    double link_back_at;          /* when it last came back (yc_now) */
     bool git_busy;
     bool git_writing;             /* a commit message being written by an agent (CMD_GIT_MESSAGE) */
     char *git_fail;               /* the last commit's failure (git's words), for "Ask the agent to fix it"; NULL none */
@@ -291,7 +294,8 @@ typedef struct {
 
 extern ui_model M;
 
-void model_apply(yc_msg *m);              /* consumes nothing; the caller frees */
+void model_apply(yc_msg *m);
+unsigned long model_seen(int kind);   /* events of this kind applied so far (self tests) */              /* consumes nothing; the caller frees */
 void model_res_kinds(void);               /* what the read model does with resources' data (ui/res.h), once at start */
 /* a file's changed lines (RK_MARKS), used this frame at prio: never NULL, empty until they come */
 const ui_marks *model_marks(int64_t root, const char *path, int prio);

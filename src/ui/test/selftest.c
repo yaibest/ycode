@@ -5,6 +5,8 @@
 #include "ui/res.h"
 #include "ui/ui_internal.h"
 #include "os/notify.h"
+#include "os/daemon.h"
+#include "proto/link.h"
 #include <cui/cui_render.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1704,6 +1706,136 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             fprintf(stderr, "selftest: switchtree switched=%d open_before=%d open_after=%d\n", now && now->id != first, before, ui_files_test_open());
             if (first) { ui_select_thread(first); ui_tab_open_thread(first); }
             clear_env("YCODE_SELFTEST_SWITCHTREE");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_PEER") && yc_now() - S.step_t > 1.5) {   /* a second window on the same core: it only watches what reaches it */
+            static double until;
+            static unsigned long marks0, git0, toast0;
+            if (!until) {
+                until = yc_now() + (getenv("YCODE_SELFTEST_PEER_SECONDS") ? atof(getenv("YCODE_SELFTEST_PEER_SECONDS")) : 30);
+                marks0 = model_seen(EV_MARKS); git0 = model_seen(EV_GIT_DONE); toast0 = model_seen(EV_TOAST);
+                FILE *f = getenv("YCODE_SELFTEST_PEER_READY") ? fopen(getenv("YCODE_SELFTEST_PEER_READY"), "w") : NULL;
+                if (f) fclose(f);   /* connected and greeted: the other window may start */
+            }
+            if (yc_now() < until) { cui_request_wakeup(ui, 0.2f); break; }
+            fprintf(stderr, "selftest: peer marks=%lu git_done=%lu toasts=%lu link=%d\n", model_seen(EV_MARKS) - marks0, model_seen(EV_GIT_DONE) - git0,
+                    model_seen(EV_TOAST) - toast0, yc_link_state());
+            clear_env("YCODE_SELFTEST_PEER");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_BGSTART") && yc_now() - S.step_t > 1.5) {   /* a turn started, then the window goes while it runs */
+            static int phase;
+            static double at;
+            if (phase == 0) {
+                if (!t) break;
+                M.select_next_new = t->project;
+                ui_cmd(CMD_NEW_THREAD, t->project, 0, "mock-claude", "steady background work", 0, 0);   /* mock_claude: 2.5 s */
+                at = yc_now(); phase = 1; break;
+            }
+            bool running = false;
+            for (int i = 0; i < M.nthreads; i++) running |= M.threads[i]->title && strstr(M.threads[i]->title, "steady background") && ui_thread_busy(M.threads[i]);
+            if (!running && yc_now() - at < 10) break;
+            fprintf(stderr, "selftest: bgstart running=%d link=%d\n", running, yc_link_state());
+            clear_env("YCODE_SELFTEST_BGSTART");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_BGCHECK") && yc_now() - S.step_t > 1.5) {   /* the next window: the turn went on without one */
+            static double at;
+            if (!at) at = yc_now();
+            ui_thread *w = NULL;
+            for (int i = 0; i < M.nthreads; i++) if (M.threads[i]->title && strstr(M.threads[i]->title, "steady background")) w = M.threads[i];
+            bool done = w && w->turns >= 1 && !ui_thread_busy(w);
+            if (!done && yc_now() - at < 10) break;
+            fprintf(stderr, "selftest: bgcheck done=%d told=%d\n", done, ui_pref(PREF_BG_TOLD));
+            if (w) ui_cmd(CMD_DELETE_THREAD, 0, w->id, NULL, NULL, 0, 0);
+            clear_env("YCODE_SELFTEST_BGCHECK");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_QUITALL") && yc_now() - S.step_t > 1.5) {   /* "Quit completely": the core ends with the window */
+            fprintf(stderr, "selftest: quitall link=%d\n", yc_link_state());
+            ui_quit_all();
+            clear_env("YCODE_SELFTEST_QUITALL");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_COREDIE") && yc_now() - S.step_t > 1.5) {   /* the core killed under the window: down, back, and working */
+            static int phase, down, works;
+            static double at, killed;
+            static int nthreads;
+            if (phase == 0) {
+                char *dir = yc_data_dir();
+                int64_t pid = yc_core_pid(dir);
+                free(dir);
+                if (pid <= 0) { phase = 9; break; }
+                yc_pid_kill(pid);
+                killed = yc_now();
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {   /* it shows the link down, then back */
+                if (yc_link_state() != YC_LINK_UP) down = 1;
+                if ((!down || M.link_back_at < killed) && yc_now() - at < 15) break;
+                nthreads = M.nthreads;
+                if (t) ui_create_thread(t->project, false);   /* a command to the new core */
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {
+                if (M.nthreads <= nthreads && yc_now() - at < 10) break;
+                works = M.nthreads > nthreads;
+                phase = 9; break;
+            }
+            fprintf(stderr, "selftest: coredie down=%d back=%d works=%d\n", down, M.link_back_at >= killed && killed > 0, works);
+            clear_env("YCODE_SELFTEST_COREDIE");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_TERMATTACH") && yc_now() - S.step_t > 1.5) {   /* a shell read on while nobody is attached, its output sent on attaching again */
+            static int phase, before, during, once;
+            static int64_t root;
+            static int slot;
+            static double at;
+            ui_thread *cur = model_thread(M.selected);
+            if (phase == 0) {
+                if (!cur) break;
+                root = cur->root;
+                M.term_open = true;
+                phase = 1; S.step_t = yc_now() - 0.5; break;
+            }
+            if (phase == 1) {
+                slot = ui_term_active_slot(root);
+                const char *cmd = "echo attach-before\r";
+                yc_msg *m = yc_msg_new(CMD_TERM_INPUT); m->thread = root; m->i3 = slot; m->s1 = yc_strdup(cmd); m->i1 = (int)strlen(cmd);
+                yc_core_send(m);
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {
+                before = strstr(term_test_tail(root, slot), "attach-before") != NULL;
+                if (!before && yc_now() - at < 8) break;
+                yc_msg *d = yc_msg_new(CMD_TERM_DETACH); d->thread = root; d->i3 = slot; yc_core_send(d);   /* as a window gone */
+                const char *cmd = "echo attach-$((40+2))-during\r";   /* the shell prints attach-42-during: not the echoed command line */
+                yc_msg *m = yc_msg_new(CMD_TERM_INPUT); m->thread = root; m->i3 = slot; m->s1 = yc_strdup(cmd); m->i1 = (int)strlen(cmd);
+                yc_core_send(m);
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {   /* nothing comes while detached */
+                if (yc_now() - at < 1.0) break;
+                during = strstr(term_test_tail(root, slot), "attach-42-during") == NULL;
+                term_reattach_all();   /* as when the link comes back: open again from what it holds */
+                at = yc_now(); phase = 4; break;
+            }
+            if (phase == 4) {
+                const char *tail = term_test_tail(root, slot), *a1 = strstr(tail, "attach-42-during");
+                if (!a1 && yc_now() - at < 8) break;
+                once = a1 && !strstr(a1 + 1, "attach-42-during");   /* sent once: what it had is not sent again */
+                phase = 5; break;
+            }
+            fprintf(stderr, "selftest: termattach before=%d quiet=%d replayed=%d\n", before, during, once);
+            ui_term_test_close_active(root);
+            M.term_open = false;
+            clear_env("YCODE_SELFTEST_TERMATTACH");
             S.step_t = yc_now() - 1.6;
             break;
         }

@@ -36,6 +36,14 @@ typedef struct {
     double seconds;            /* each command's deadline (proc.h); 0: the default */
 } yc_task_opts;
 
+/* The client whose command is being handled (its id; 0 none: a timer, a child's exit, the core's own work), set by
+ * the core around each command; a task queued then keeps it and its after runs with it set again, so a result
+ * goes back to the client that asked (proto/route.h YC_AUD_REQUESTER) without every task carrying it. */
+extern uint32_t yc_requester;
+uint32_t yc_requester_now(void);   /* yc_requester on the loop; on a pool thread, the client of the task it runs */
+bool yc_on_loop_thread(void);
+void yc_sched_set_loop_thread(void);   /* the loop runs on this thread (its init was made on another) */
+
 void yc_sched_init(uv_loop_t *loop);
 /* Queues work(u), then after(u, ran) on the loop (ran false: dropped before it started). */
 void yc_sched(const yc_task_opts *o, void (*work)(void *u), void (*after)(void *u, bool ran), void *u);

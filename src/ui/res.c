@@ -198,7 +198,11 @@ double ui_res_frame_end(double now) {
 }
 
 void ui_res_apply(const yc_msg *m) {
-    if (m->kind == EV_HELLO) { epoch = m->ver; return; }
+    if (m->kind == EV_HELLO) {   /* a new core (another epoch: it restarted): what is held is shown on, asked for again */
+        if (epoch && m->ver != epoch) ui_res_reconnected(true);
+        epoch = m->ver;
+        return;
+    }
     if (m->kind != EV_RES) return;
     ui_res *r = find(yc_msg_key(m));
     if (!r) return;   /* let go of and dropped already */
@@ -276,9 +280,21 @@ void ui_res_note_ver(yc_rkey key, uint64_t ver) {
     if (r && ver > r->ver) r->ver = ver;
 }
 
+/* The link to the core came back (link.h), or a new core answered (new_epoch): every key in use is subscribed
+ * again at the frame's end; with a new core the versions held mean nothing there (a thread's index counts from its
+ * own), so none is claimed: each comes again whole. The copies stay and are shown meanwhile (no skeletons). */
+void ui_res_reconnected(bool new_epoch) {
+    for (ui_res *r = list; r; r = r->next) {
+        r->subscribed = false;
+        if (new_epoch) { r->ver = 0; r->fresh_next = true; }
+    }
+    st.reconnects++;
+}
+
 void ui_res_hello(void) {
     yc_msg *m = yc_msg_new(CMD_HELLO);
     m->i1 = YC_PROTO_VERSION;
+    m->s2 = yc_strdup("local");   /* this computer's window: its state is kept as "window" (core/clients.c) */
     if (send_fn) send_fn(m); else yc_msg_free(m);
 }
 

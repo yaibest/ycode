@@ -729,8 +729,18 @@ static void stash_chip(cui_ctx *ui, ui_thread *t) {
 
 /* ---- the composer ---- */
 
+/* the link to the core is down (a socket core restarting): nothing is sent; the draft stays to send once it is back */
+static bool link_down(void) {
+    int s = yc_link_state();
+    if (s == YC_LINK_UP || s == YC_LINK_LOCAL) return false;
+    yc_replace(&M.toast_text, TR(app_link_not_sent));
+    M.toast_tone = 2;
+    return true;
+}
+
 /* while a turn runs: queued for after it, or steered into it (PREF_FOLLOWUP; Cmd+Enter the other way) */
 static void follow_up(ui_thread *t, bool other) {
+    if (link_down()) return;
     char *files = attachments_json(t);
     bool want_steer = (ui_pref(PREF_FOLLOWUP) == 1) != other;
     ui_cmd(CMD_PROMPT, 0, t->id, t->draft, files, want_steer ? 1 : 0, 0);
@@ -744,6 +754,7 @@ void ui_composer_test_follow_up(ui_thread *t, bool steer) { follow_up(t, (ui_pre
 
 static void send(ui_thread *t) {
     if (slash_accept(t) || own_command(t)) return;
+    if (link_down()) return;
     char *files = attachments_json(t);
     if (t->is_draft) {   /* its first message: the thread is made with it, and the draft goes */
         ui_send_draft(t, files);

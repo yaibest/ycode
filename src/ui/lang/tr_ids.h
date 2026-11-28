@@ -3,6 +3,10 @@
 #define YC_TR_IDS_H
 
 enum {
+    TR_app_background_note,
+    TR_app_link_down,
+    TR_app_link_not_sent,
+    TR_app_link_stuck,
     TR_branch_fetch,
     TR_branch_local,
     TR_branch_make,
@@ -134,6 +138,7 @@ enum {
     TR_cmd_cut,
     TR_cmd_dark,
     TR_cmd_definition,
+    TR_cmd_end_core,
     TR_cmd_files_beside,
     TR_cmd_find,
     TR_cmd_find_in_files,
@@ -160,6 +165,7 @@ enum {
     TR_cmd_own_model,
     TR_cmd_own_rename,
     TR_cmd_paste,
+    TR_cmd_quit_all,
     TR_cmd_redo,
     TR_cmd_replace,
     TR_cmd_save,
@@ -301,6 +307,9 @@ enum {
     TR_dialog_add_project,
     TR_dialog_discard_desc,
     TR_dialog_discard_title,
+    TR_dialog_quit_all_desc,
+    TR_dialog_quit_all_ok,
+    TR_dialog_quit_all_title,
     TR_dialog_remove_project_desc,
     TR_dialog_remove_project_title,
     TR_dialog_rename_thread,

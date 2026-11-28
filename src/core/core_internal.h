@@ -20,6 +20,7 @@
  *     handoff.c       a thread's conversation as text for the agent it is switched to
  *     import.c        Claude Code's and Codex's own session files read into items (no I/O; fuzz_import)
  *     import_scan.c   finding those files (RK_IMPORTS) and making a thread of one (CMD_IMPORT_THREAD)
+ *   clients.c         the clients and where each event goes (proto/route.h): in process, one
  *   mcp/              ycode's MCP service for the agents it runs
  *     http.c          just enough HTTP/1.1: requests from a connection's bytes (fuzz_http)
  *     mcp.c           the service on 127.0.0.1: a token per thread, list / read / start / wait threads
@@ -100,9 +101,9 @@ typedef struct yc_thread {
      * or a command needs them, and let go a while after neither does; its counts are right either way */
     bool loaded, loading;
     yc_msg *deferred, *deferred_tail;      /* commands that wait for its items (a prompt, a revert), in order */
-    bool items_watched;                    /* the UI subscribes to RK_ITEMS: changes to its items are sent */
+    uint32_t items_watched;                /* the clients subscribed to RK_ITEMS (a bit each): changes to its items go to them */
     uint64_t items_ver;                    /* goes up with every change to its items */
-    uint64_t snapshot_have;                /* the version the UI holds, for the snapshot once loaded */
+    uint64_t snapshot_have;                /* the version the last subscriber holds, for the snapshot once loaded */
     double unwatched_since;                /* when the UI let go of its items (yc_now), 0 while it holds them */
     int total_items, last_seq;             /* kept in its row (store.h) */
     bool counts_dirty;
@@ -182,8 +183,8 @@ yc_item *yc_item_get(yc_thread *t, int seq);
 /* its items: loaded when needed (state.c) */
 void yc_thread_load(yc_thread *t);                          /* on the pool; deferred commands and the snapshot follow */
 void yc_thread_defer(yc_thread *t, const yc_msg *cmd);      /* runs cmd (a copy) once its items are in */
-void yc_items_sub(int64_t thread, uint64_t have);           /* RK_ITEMS subscribed (res.c) */
-void yc_items_unsub(int64_t thread);
+void yc_items_sub(int64_t thread, uint64_t have, int client);   /* RK_ITEMS subscribed by a client (res.c) */
+void yc_items_unsub(int64_t thread, int client);
 void yc_emit_summary(yc_thread *t);                         /* EV_SUMMARY */
 void yc_set_review(yc_thread *t, const yc_review *r);         /* NULL clears it; kept in its row, then EV_SUMMARY */
 void yc_permission_settled(yc_thread *t);                   /* one waiting permission request was answered or expired */
@@ -305,6 +306,21 @@ void yc_job_restore(yc_thread *t, int turn);            /* put the files back to
 void yc_files_op(int64_t root, int op, const char *rel, const char *to);   /* CMD_FILE_OP */
 void yc_search_replace(int64_t root, const char *query, const char *repl, const char *filters, int flags);   /* CMD_SEARCH_REPLACE */
 void yc_backup_save(int64_t root, const char *rel, const char *text);   /* CMD_BACKUP_SAVE; NULL text removes it */
+/* clients.c: where events go (proto/route.h) */
+void yc_route(yc_msg *m);                  /* yc_emit's: to its recipients, or dropped */
+uint32_t yc_route_to(const yc_msg *m);     /* its recipients: a bit per client */
+uint32_t yc_clients_connected(void);
+void yc_client_named(uint32_t id, const char *name);   /* at its hello */
+char *yc_window_key(uint32_t id);          /* its window state's key in ui_state (malloc'd) */
+void yc_route_only(uint32_t mask);
+bool yc_clients_listen(uv_loop_t *loop, const char *endpoint, const char *token, void (*gone)(void));   /* a core process */
+int yc_clients_count(void);
+void yc_core_retire(void);                 /* core.c: a client of another build: end once idle */
+double yc_clients_alone_for(void);         /* seconds the core had no client before the latest came, 0 none */
+void yc_clients_stop(void);
+void yc_core_accept(yc_msg *m);
+bool yc_term_busy(void);                   /* termhost.c: a terminal runs a program (not only its shell): a core stays for it */            /* core.c: a command from a client, as one from the queue (held for the environment) */         /* nonzero: what is emitted goes to these alone (a greeting), 0 back to normal */
+void yc_greet(uint32_t client, const char *name);   /* core.c: everything a client shows, then EV_HELLO */
 yc_thread *yc_new_thread(int64_t project, const char *agent, bool worktree, const char *prompt);   /* core.c: made by the core (mcp.c) */
 /* handoff.c: the first message to an agent taking a thread over: the conversation so far, then message */
 char *yc_handoff_text(const yc_item *items, int n, const char *from, const char *message);
@@ -321,7 +337,10 @@ void yc_files_save(int64_t root, const char *rel, const char *data, size_t n);  
 /* ---- terminal ---- */
 
 /* the shells belong to a root (a project's folder or a worktree), not a thread: CMD_TERM_* carry the root in `thread` */
-void yc_term_open(int64_t root, int slot, int cols, int rows, int gen, const char *command, const char *cwd, const char *env);
+/* a shell in that slot, or (one runs there already) the asking client attached to it from offset `from` (what it holds) */
+void yc_term_open(int64_t root, int slot, int cols, int rows, int gen, uint64_t from, const char *command, const char *cwd, const char *env);
+void yc_term_detach(int64_t root, int slot);   /* CMD_TERM_DETACH: the asking client stops getting its output */
+void yc_term_client_gone(int client);          /* a client's connection closed: its terminals read on without it */
 void yc_term_run_configs(int64_t root);   /* CMD_RUN_CONFIGS: to edit them */
 void yc_term_input(int64_t root, int slot, const char *data, size_t len);
 void yc_term_ack(int64_t root, int slot, int gen, uint64_t upto);   /* CMD_TERM_ACK: the UI took the output up to upto */

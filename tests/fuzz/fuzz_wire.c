@@ -3,6 +3,7 @@
  * page (proto/items.h, an EV_RES's data): read no further than they are, every string ended. */
 #include "proto/items.h"
 #include "proto/wire.h"
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -23,8 +24,34 @@ static void items(const char *d, size_t n) {
     free(cut);
 }
 
+static size_t got;
+static void on_msg(void *u, yc_msg *m) { (void)u; got++; yc_msg_free(m); }
+
+/* a socket's stream (proto/wire.h yc_wire_read): the same bytes in pieces of a size the input picks; as many frames
+ * read as decoding them one after another gives, and no more */
+static void stream(const uint8_t *data, size_t size) {
+    if (!size) return;
+    size_t step = (size_t)(data[0] % 97) + 1, whole = 0, at = 0;
+    while (at < size) {
+        yc_msg *m = NULL;
+        size_t used = 0;
+        if (yc_wire_decode((const char *)data + at, size - at, &m, &used) != 1) break;
+        yc_msg_free(m);
+        whole++;
+        at += used;
+    }
+    yc_wire_reader r = { 0 };
+    got = 0;
+    bool ok = true;
+    for (size_t i = 0; i < size && ok; i += step) ok = yc_wire_read(&r, (const char *)data + i, i + step > size ? size - i : step, on_msg, NULL);
+    if (got != whole && ok) abort();   /* a stream that stayed whole gave each frame once */
+    if (got < whole) abort();
+    yc_wire_reader_free(&r);
+}
+
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     items((const char *)data, size);
+    stream(data, size);
     size_t at = 0;
     while (at < size) {
         yc_msg *m = NULL;

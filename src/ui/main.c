@@ -81,8 +81,15 @@ static void prefetch(void) {
     if (ui_res_epoch()) ui_session_prefetch();
 }
 
-int main(void) {
+int main(int argc, char **argv) {
+    if (argc > 1 && !strcmp(argv[1], "--core")) return yc_core_serve();   /* the core as a process of its own, no window */
     double started = yc_now();   /* YCODE_BENCH=start: to the first frame built */
+    /* the link (research/ycode-core拆分设计.html 3, 5): a core of its own process, which keeps working with the window
+     * closed; in process for the self tests and benchmarks (they count on a core of their own each run); YCODE_LINK
+     * (socket, inproc) decides otherwise */
+    const char *link = getenv("YCODE_LINK");
+    bool test = selftest_enabled() || getenv("YCODE_BENCH");
+    if (link ? !strcmp(link, "socket") : !test) yc_link_use(&YC_LINK_SOCKET);
     yc_core_start(yc_wake_ui);
     ui_res_hooks(yc_core_send);
     model_res_kinds();
@@ -135,6 +142,7 @@ int main(void) {
         if (res_due >= 0) cui_request_wakeup(ui, (float)res_due + 0.01f);
         ui_session_frame(ui);
         selftest_after(ui, app);
+        if (M.quit_all) cui_app_quit(app);   /* "Quit completely": the core told after the loop */
         ui_bench_frame_done(yc_now() - frame_t0);
         if (yc_now() - frame_t0 > slowest_frame) slowest_frame = yc_now() - frame_t0;
         if (first && timing) fprintf(stderr, "bench: start-frame %.0f ms\nbench: start %.0f ms\n", (yc_now() - frame_t0) * 1000, (yc_now() - started) * 1000);
@@ -144,6 +152,7 @@ int main(void) {
     pending = pending_tail = NULL;
     ui_session_flush();
     ui_editor_flush_backups();   /* sent before the core stops */
+    if (M.quit_all && yc_link_state() != YC_LINK_LOCAL) yc_core_send(yc_msg_new(CMD_QUIT));   /* its agents and shells end with it */
     cui_app_destroy(app);
     ui_fonts_release();
     yc_core_stop();

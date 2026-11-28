@@ -1,0 +1,23 @@
+/* Each event kind's audience (route.h). */
+#include "proto/route.h"
+
+int yc_audience(int kind) {
+    switch (kind) {
+    case EV_PROJECT: case EV_PROJECT_GONE: case EV_THREAD: case EV_THREAD_GONE: case EV_STATUS: case EV_SUMMARY:
+    case EV_CONFIG: case EV_USAGE: case EV_COMMANDS: case EV_CHECKPOINTS: case EV_SETTINGS: case EV_MARKS: case EV_QUEUE:
+        return YC_AUD_ALL;
+    case EV_TOAST: case EV_GIT_DONE: case EV_FILE_SAVED: case EV_FILE_OP: case EV_REPLACED: case EV_FORMATTED:
+    case EV_RUN_CONFIGS: case EV_ATTACHED:
+        return YC_AUD_REQUESTER;
+    case EV_RES:
+        return YC_AUD_SUBSCRIBERS;
+    case EV_ITEM: case EV_APPEND: case EV_TRUNCATE:
+        return YC_AUD_WATCHERS;
+    case EV_TERM_DATA: case EV_TERM_EXIT:
+        return YC_AUD_ATTACHED;
+    case EV_HELLO: case EV_UI_STATE: case EV_LINK: case EV_PONG:
+        return YC_AUD_ONE;
+    default:
+        return YC_AUD_NONE;
+    }
+}

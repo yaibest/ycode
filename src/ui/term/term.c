@@ -35,6 +35,9 @@ typedef struct ui_term {
     bool started, exited, want_focus;
     bool got_output;           /* its program has written something: until then "Starting the shell..." */
     uint64_t fed;              /* bytes of output given to the emulator (the self test's flood) */
+    uint64_t received;         /* the core's offset of the end of its shell's output taken: CMD_TERM_OPEN gives it again when the
+                                  link comes back, so the core sends only what is missing (core/term/termhost.c attach) */
+    char tail[2048];           /* the last bytes fed, NUL ended (the self test reads what came) */
     double started_at;         /* when it was asked to start (cui_time) */
     int exit_status;
     char *command, *cwd, *env;   /* a run configuration's (CMD_TERM_OPEN's s1..s3); NULL: the shell */
@@ -110,9 +113,36 @@ static void term_free(ui_term *x) {
     free(x);
 }
 
-void term_feed(int64_t root, int slot, int gen, const char *data, size_t len) {
+void term_feed(int64_t root, int slot, int gen, uint64_t at, const char *data, size_t len) {
     ui_term *x = term_get(root, slot, false);
-    if (x && x->gen == gen) { ghostty_terminal_vt_write(x->term, (const uint8_t *)data, len); x->got_output = true; x->fed += len; }
+    if (!x || x->gen != gen) return;
+    if (at < x->received) {   /* sent again after the link came back: what it has already is not fed twice */
+        uint64_t skip = x->received - at;
+        if (skip >= len) return;
+        data += skip; len -= (size_t)skip; at += skip;
+    }
+    ghostty_terminal_vt_write(x->term, (const uint8_t *)data, len);
+    x->got_output = true;
+    x->fed += len;
+    x->received = at + len;
+    size_t keep = sizeof x->tail - 1, have = strlen(x->tail);
+    if (len >= keep) { memcpy(x->tail, data + len - keep, keep); x->tail[keep] = 0; }
+    else {
+        if (have + len > keep) { memmove(x->tail, x->tail + (have + len - keep), keep - len); have = keep - len; }
+        memcpy(x->tail + have, data, len);
+        x->tail[have + len] = 0;
+    }
+}
+
+const char *term_test_tail(int64_t root, int slot) {
+    ui_term *x = term_get(root, slot, false);
+    return x ? x->tail : "";
+}
+
+/* the link to the core came back (link.h): each running emulator opens again with what it holds, the core attaching it
+ * to its shell and sending what it lacks; done when each is next shown */
+void term_reattach_all(void) {
+    for (ui_term *x = g_terms; x; x = x->next) if (x->started && !x->exited) x->started = false;
 }
 
 uint64_t term_fed(int64_t root, int slot) {
@@ -545,11 +575,12 @@ void term_view(cui_ctx *ui, int64_t root, int slot, float height) {
         if (!x->started && !x->exited) {
             yc_msg *o = yc_msg_new(CMD_TERM_OPEN);
             o->thread = root; o->i3 = slot; o->i1 = cols; o->i2 = rows; o->seq = x->gen;
+            o->ver = x->received;   /* 0 for a new one; after a reconnect, what it has: the core attaches it to the running shell */
             if (x->command) { o->s1 = yc_strdup(x->command); o->s2 = x->cwd ? yc_strdup(x->cwd) : NULL; o->s3 = x->env ? yc_strdup(x->env) : NULL; }
             yc_core_send(o);
             x->started = true;
             x->want_focus = true;
-            x->got_output = false;
+            if (!x->received) x->got_output = false;   /* attached again: what it shows stays */
             x->started_at = cui_time(ui);
         } else if (x->started) {
             yc_msg *o = yc_msg_new(CMD_TERM_RESIZE);

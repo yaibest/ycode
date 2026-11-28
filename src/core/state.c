@@ -2,6 +2,7 @@
  * SQLite and mirrored to the UI as EV_* messages. Drivers report what the
  * agent does through the yc_ev_* functions; they never touch items directly. */
 #include "core/core_internal.h"
+#include "proto/route.h"
 #include "core/mcp/mcp.h"
 #include "core/res.h"
 #include "proto/items.h"
@@ -15,7 +16,6 @@
 
 yc_core CORE;
 
-extern yc_queue *yc_core_out;
 extern void (*yc_core_wake)(void);
 
 /* ---- roots: each folder a project or a worktree is, numbered: the id of its resources' keys ---- */
@@ -45,12 +45,7 @@ bool yc_root_in_use(int64_t id) {
     return false;
 }
 
-void yc_emit(yc_msg *m) {
-    if (yc_wire_on()) m = yc_wire_roundtrip(m);   /* YCODE_WIRE: every message as bytes and back */
-    /* wake the UI only when the queue was empty: it takes everything there at once, so one wake per
-     * batch (a streaming agent or a busy terminal sent one per message before) */
-    if (yc_queue_push(yc_core_out, m) && yc_core_wake) yc_core_wake();
-}
+void yc_emit(yc_msg *m) { yc_route(m); }   /* clients.c: to whom */
 
 void yc_toast(const char *text, int tone) {
     yc_msg *m = yc_msg_new(EV_TOAST);
@@ -261,6 +256,7 @@ void yc_thread_truncate(yc_thread *t, int keep) {
 void yc_emit_truncate(yc_thread *t, int seq) {
     if (!t->items_watched) return;
     yc_msg *m = yc_msg_new(EV_TRUNCATE);
+    m->to = t->items_watched;
     m->thread = t->id;
     m->seq = seq;
     m->ver = t->items_ver;
@@ -352,6 +348,7 @@ void yc_item_emit(yc_thread *t, yc_item *it) {
     yc_item_dirty(t, it);
     if (!t->items_watched) return;
     yc_msg *m = yc_msg_new(EV_ITEM);
+    m->to = t->items_watched;
     m->ver = t->items_ver;
     m->thread = t->id;
     m->seq = it->seq;
@@ -433,6 +430,7 @@ void yc_ev_text(yc_thread *t, bool thought, const char *msg_id, const char *text
     it->ver = t->items_ver;
     if (!t->items_watched) return;
     yc_msg *m = yc_msg_new(EV_APPEND);
+    m->to = t->items_watched;
     m->ver = t->items_ver;
     m->thread = t->id;
     m->seq = it->seq;
@@ -997,7 +995,12 @@ static void load_free(load_job *j) {
 }
 
 static void loaded(yc_thread *t) {
-    if (t->items_watched) send_snapshot(t, t->snapshot_have);
+    if (t->items_watched) {   /* to the clients watching (not to whoever's command read the items in) */
+        bool one = !(t->items_watched & (t->items_watched - 1));
+        yc_route_only(t->items_watched);
+        send_snapshot(t, one ? t->snapshot_have : 0);
+        yc_route_only(0);
+    }
     yc_res_invalidate_root(RK_PAGE, t->id);      /* pages asked for before the items were here */
     yc_res_invalidate_root(RK_TOOLOUT, t->id);
     yc_msg *list = t->deferred;   /* in order; one may defer again only if the thread went meanwhile */
@@ -1194,10 +1197,10 @@ char *yc_res_page(const char *root, yc_rkey key, const char *extra, size_t *n, c
     return data;
 }
 
-void yc_items_sub(int64_t thread, uint64_t have) {
+void yc_items_sub(int64_t thread, uint64_t have, int client) {
     yc_thread *t = thread > 0 ? yc_thread_get(thread) : NULL;
-    if (!t) { send_res(thread, RES_GONE, 0); return; }
-    t->items_watched = true;
+    if (!t) { send_res(thread, RES_GONE, 0); return; }   /* the answers go to the client asking (yc_requester) */
+    t->items_watched |= yc_client_bit((uint32_t)client);
     t->unwatched_since = 0;
     t->snapshot_have = have;
     if (t->loaded) { send_snapshot(t, have); return; }
@@ -1212,9 +1215,9 @@ void yc_items_sub(int64_t thread, uint64_t have) {
     yc_sched(&(yc_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .key = key }, index_work, index_done, j);
 }
 
-void yc_items_unsub(int64_t thread) {
+void yc_items_unsub(int64_t thread, int client) {
     yc_thread *t = thread > 0 ? yc_thread_get(thread) : NULL;
     if (!t) return;
-    t->items_watched = false;
-    t->unwatched_since = yc_now();
+    t->items_watched &= ~yc_client_bit((uint32_t)client);
+    if (!t->items_watched) t->unwatched_since = yc_now();
 }

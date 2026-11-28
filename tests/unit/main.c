@@ -33,6 +33,7 @@ int main(void) {
     test_linediff();
     test_import();
     test_handoff();
+    test_route();
     test_brandfill();
     test_items();
     test_res();

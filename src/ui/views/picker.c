@@ -14,6 +14,7 @@
  * in from 95% and fades in over 220 ms, and fades out over 150 ms
  * (animation.rs dialog_curve, DIALOG_IN and DIALOG_OUT). */
 #include "ui/ui_internal.h"
+#include "proto/link.h"
 #include "text/fuzzy.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -73,6 +74,8 @@ static void c_new_thread(cui_ctx *ui) { (void)ui; ui_project *p = model_current_
 static void c_new_worktree(cui_ctx *ui) { (void)ui; ui_project *p = model_current_project(); if (p) ui_new_thread(p->id, true); }
 static void c_add_project(cui_ctx *ui) { (void)ui; ui_add_project(); }
 static void c_import(cui_ctx *ui) { (void)ui; ui_import_open(); }
+static void c_quit_all(cui_ctx *ui) { (void)ui; ui_quit_all(); }
+static void c_end_core(cui_ctx *ui) { (void)ui; yc_link_end_core(); }
 static void c_go_to_file(cui_ctx *ui) { ui_picker_open(ui); }
 static void c_find_in_files(cui_ctx *ui) { (void)ui; M.sidebar_view = VIEW_SEARCH; M.sidebar_shown = true; ui_search_focus(); }
 static void c_sidebar(cui_ctx *ui) { (void)ui; M.sidebar_shown = !M.sidebar_shown; }
@@ -116,6 +119,8 @@ static const struct { int name; int keys; void (*run)(cui_ctx *); } commands[] =
     { TR_cmd_new_worktree, UI_K_NONE, c_new_worktree },
     { TR_cmd_add_project, UI_K_NONE, c_add_project },
     { TR_cmd_import_sessions, UI_K_NONE, c_import },
+    { TR_cmd_quit_all, UI_K_NONE, c_quit_all },
+    { TR_cmd_end_core, UI_K_NONE, c_end_core },
     { TR_cmd_go_to_file, UI_K_GO_TO_FILE, c_go_to_file },
     { TR_cmd_find_in_files, UI_K_FIND_IN_FILES, c_find_in_files },
     { TR_cmd_sidebar, UI_K_NONE, c_sidebar },

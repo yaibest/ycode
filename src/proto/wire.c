@@ -112,3 +112,34 @@ bool yc_wire_on(void) {
     if (on < 0) on = getenv("YCODE_WIRE") && *getenv("YCODE_WIRE") && strcmp(getenv("YCODE_WIRE"), "0");
     return on == 1;
 }
+
+bool yc_wire_read(yc_wire_reader *r, const char *data, size_t n, void (*on)(void *u, yc_msg *m), void *u) {
+    if (n) {
+        if (r->len + n > (size_t)YC_WIRE_MAX + 64) return false;   /* a frame cannot be this long: the peer is broken */
+        if (r->len + n > r->cap) {
+            size_t cap = r->cap ? r->cap : 65536;
+            while (cap < r->len + n) cap *= 2;
+            char *p = realloc(r->p, cap);
+            if (!p) return false;
+            r->p = p;
+            r->cap = cap;
+        }
+        memcpy(r->p + r->len, data, n);
+        r->len += n;
+    }
+    size_t at = 0;
+    for (;;) {
+        yc_msg *m = NULL;
+        size_t used = 0;
+        int got = yc_wire_decode(r->p + at, r->len - at, &m, &used);
+        if (got < 0) return false;
+        if (got == 0) break;
+        at += used;
+        on(u, m);
+    }
+    if (at) { memmove(r->p, r->p + at, r->len - at); r->len -= at; }
+    if (!r->len && r->cap > (1u << 20)) { free(r->p); r->p = NULL; r->cap = 0; }   /* a big frame passed: its room goes */
+    return true;
+}
+
+void yc_wire_reader_free(yc_wire_reader *r) { free(r->p); r->p = NULL; r->len = r->cap = 0; }

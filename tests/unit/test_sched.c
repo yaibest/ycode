@@ -48,11 +48,29 @@ static void add(job *j, int lane, int prio, unsigned flags, const char *key, con
 
 static void cancel_k(uv_timer_t *t) { (void)t; yc_sched_cancel_key("k"); }
 
+static uint32_t seen_req[2];
+static void after_seen0(void *u, bool ran) { after(u, ran); seen_req[0] = yc_requester; }
+static void after_seen1(void *u, bool ran) { after(u, ran); seen_req[1] = yc_requester; }
+
 void test_sched(void) {
 #ifndef _WIN32
     uv_mutex_init(&lock);
     uv_loop_init(&loop);
     yc_sched_init(&loop);
+
+    /* a task's after runs as the client whose command queued it, and the one before is back after it */
+    reset();
+    static uint32_t seen[2];
+    job q[2] = { { 'q', 5 }, { 'r', 5 } };
+    yc_requester = 7;
+    yc_sched(&(yc_task_opts){ .lane = YC_LANE_IO }, work, after_seen0, &q[0]);
+    yc_requester = 0;
+    yc_sched(&(yc_task_opts){ .lane = YC_LANE_IO }, work, after_seen1, &q[1]);
+    yc_requester = 3;
+    uv_run(&loop, UV_RUN_DEFAULT);
+    seen[0] = seen_req[0]; seen[1] = seen_req[1];
+    CHECK(seen[0] == 7 && seen[1] == 0 && yc_requester == 3);
+    yc_requester = 0;
 
     /* a lane runs its cap at once (GIT: 2) */
     reset();

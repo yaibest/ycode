@@ -30,3 +30,9 @@ import-open = Open
 import-none = No sessions found
 import-none-desc = Claude Code keeps them in ~/.claude/projects, Codex in ~/.codex/sessions.
 import-no-match = Nothing matches.
+dialog-quit-all-title = Quit completely?
+dialog-quit-all-desc = { $n ->
+    [one] 1 thread is still working. Quitting completely ends its agent and every terminal.
+   *[other] { $n } threads are still working. Quitting completely ends their agents and every terminal.
+} Closing the window instead lets them go on in the background.
+dialog-quit-all-ok = Quit completely

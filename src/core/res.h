@@ -27,6 +27,7 @@
 void yc_res_init(void);
 void yc_res_sub(int client, yc_rkey key, int prio, uint64_t have, bool fresh);   /* CMD_SUB */
 void yc_res_unsub(int client, yc_rkey key);                                     /* CMD_UNSUB */
+void yc_res_client_gone(int client);                                             /* its connection closed: all its subscriptions go */
 void yc_res_invalidate(yc_rkey key);
 void yc_res_invalidate_root(int kind, int64_t root);   /* kind's key on that root (RK_NONE: every kind's) */
 void yc_res_env_ready(void);   /* the login shell's environment came: what waited for it is computed */

@@ -30,3 +30,6 @@ import-open = 打开
 import-none = 没有找到会话
 import-none-desc = Claude Code 的会话在 ~/.claude/projects，Codex 的在 ~/.codex/sessions。
 import-no-match = 没有匹配的会话。
+dialog-quit-all-title = 完全退出？
+dialog-quit-all-desc = 还有 { $n } 个会话在运行。完全退出会结束它们的 agent 和所有终端。只关窗口的话，它们会在后台继续。
+dialog-quit-all-ok = 完全退出

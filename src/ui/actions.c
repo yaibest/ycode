@@ -10,6 +10,8 @@
 #include <yyjson.h>
 
 static struct {
+    bool quit_open;                /* "Quit completely" asked while agents work */
+    int quit_running;
     bool trust_open;
     char trust_path[4096];
     struct { char *file, *agent, *session; } trust_import;   /* a session to import once its folder is added (importview.c) */
@@ -69,6 +71,16 @@ static const char *default_agent(void) {
 }
 
 /* a session in a folder that is no project yet: the folder's trust, then the import (CMD_ADD_PROJECT first) */
+/* "Quit completely" (research/ycode-core拆分设计.html 8.3): the window and the core both end, the agents and shells with
+ * them; asked once when something runs (a turn, a queued message waiting its turn), at once otherwise */
+void ui_quit_all(void) {
+    int running = 0;
+    for (int i = 0; i < M.nthreads; i++) running += ui_thread_busy(M.threads[i]) || M.threads[i]->ask_seq;
+    if (!running) { M.quit_all = true; return; }
+    D.quit_running = running;
+    D.quit_open = true;
+}
+
 void ui_trust_then_import(const char *folder, const char *file, const char *agent, const char *session) {
     snprintf(D.trust_path, sizeof D.trust_path, "%s", folder);
     yc_replace(&D.trust_import.file, file);
@@ -353,6 +365,14 @@ void ui_dialogs(cui_ctx *ui) {
                 ui_cmd(CMD_RENAME_THREAD, 0, D.rename_thread, D.rename_buf, NULL, 0, 0);
                 D.rename_open = false;
             }
+        }
+    }
+    char quit_desc[200];
+    TRF(quit_desc, sizeof quit_desc, dialog_quit_all_desc, TN("n", D.quit_running));
+    kit_dialog(ui, TR(dialog_quit_all_title), &D.quit_open, .description = quit_desc) {
+        kit_dialog_footer(ui) {
+            if (kit_button(ui, "Cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) D.quit_open = false;
+            if (kit_button(ui, "Quit", TR(dialog_quit_all_ok), KIT_BUTTON_DANGER, true)) { D.quit_open = false; M.quit_all = true; }
         }
     }
     kit_dialog(ui, TR(dialog_revert_title), &D.revert_open, .description = D.revert_turn ? TR(dialog_revert_desc_turn) : TR(dialog_revert_desc_start)) {

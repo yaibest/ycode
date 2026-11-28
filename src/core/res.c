@@ -1,5 +1,6 @@
 /* The core's resources (res.h). The keys a client uses are few (tens): a list, scanned. */
 #include "core/res.h"
+#include "proto/route.h"
 #include "core/core_internal.h"
 #include "core/fs/watch.h"
 #include "core/sched.h"
@@ -76,7 +77,8 @@ typedef struct entry {
     uint32_t clients;       /* a bit per subscribed client */
     int prio;
     uint64_t ver, hash;     /* what was sent last; ver 0: nothing yet */
-    uint64_t client_has;    /* the version the subscriber holds (it says so in CMD_SUB; then what was sent it) */
+    uint64_t has[YC_CLIENTS];   /* the version each subscriber holds (it says so in CMD_SUB; then what was sent it), by client id - 1 */
+    uint32_t owed;          /* the subscribers waiting for an answer (a new subscription, or a fresh one): RES_SAME is theirs */
     bool dirty;             /* invalidated, or waiting for the environment */
     bool busy, again;       /* computing; asked again meanwhile */
     bool quiet;             /* computed again for a watch's event: nothing is sent when it did not change */
@@ -159,8 +161,10 @@ static entry *find_or_add(yc_rkey key) {
     return e;
 }
 
-static void send_res(yc_rkey key, int op, uint64_t ver, char *blob, size_t n) {
+/* to those clients (a bit each; 0: the client whose command or task this is, proto/route.h) */
+static void send_res(uint32_t to, yc_rkey key, int op, uint64_t ver, char *blob, size_t n) {
     yc_msg *m = yc_msg_new(EV_RES);
+    m->to = to;
     yc_msg_set_key(m, key);
     m->i3 = op;
     m->ver = ver;
@@ -171,20 +175,32 @@ static void send_res(yc_rkey key, int op, uint64_t ver, char *blob, size_t n) {
 
 /* the data is in: RES_SAME when it is what the subscriber holds, else the data (a new version when it
  * changed; the same version again for a subscriber that does not hold it, its copy dropped) */
+/* Each subscriber on its own (research/ycode-core拆分设计.html 6.1): one that holds this version gets RES_SAME if it
+ * waits for an answer (else nothing), the others the data, in one message to all of them (encoded once). */
 static void publish(entry *e, char *blob, size_t n, char *err) {
     bool quiet = e->quiet;
     e->quiet = false;
+    uint32_t owed = e->owed & e->clients;
     if (err || !blob) {
         free(blob);
-        send_res(e->key, RES_ERROR, e->ver, err ? err : yc_strdup(YC_T("core-res-failed")), err ? strlen(err) : strlen(YC_T("core-res-failed")));
+        e->owed = 0;
+        send_res(e->clients, e->key, RES_ERROR, e->ver, err ? err : yc_strdup(YC_T("core-res-failed")), err ? strlen(err) : strlen(YC_T("core-res-failed")));
         return;
     }
     uint64_t h = hash_of(blob, n);
-    if (quiet && e->ver && h == e->hash) { free(blob); return; }   /* a change nearby that did not touch it */
-    if (e->ver && h == e->hash && e->client_has == e->ver) { free(blob); send_res(e->key, RES_SAME, e->ver, NULL, 0); return; }
+    if (quiet && !owed && e->ver && h == e->hash) { free(blob); return; }   /* a change nearby that did not touch it */
     if (!e->ver || h != e->hash) { e->hash = h; e->ver++; }
-    e->client_has = e->ver;
-    send_res(e->key, RES_SNAP, e->ver, blob, n);
+    e->owed = 0;
+    uint32_t same = 0, snap = 0;
+    for (int c = 0; c < YC_CLIENTS; c++) {
+        uint32_t bit = 1u << c;
+        if (!(e->clients & bit)) continue;
+        if (e->has[c] == e->ver) { if (owed & bit) same |= bit; }
+        else { snap |= bit; e->has[c] = e->ver; }
+    }
+    if (same) send_res(same, e->key, RES_SAME, e->ver, NULL, 0);
+    if (snap) send_res(snap, e->key, RES_SNAP, e->ver, blob, n);
+    else free(blob);
 }
 
 struct yc_res_stream {
@@ -192,6 +208,7 @@ struct yc_res_stream {
     uint64_t ver;           /* the version sent last (the first batch's to be, before it) */
     bool sent, finished;
     yc_cancel *cancel;      /* the task's (sched.c), while it runs */
+    uint32_t to;            /* the subscribers when it started: the batches go to them */
 };
 
 typedef struct {
@@ -218,6 +235,7 @@ bool yc_res_stream_put(yc_res_stream *s, char *blob, size_t n, bool last) {
     if (yc_res_stream_stopped(s)) { free(blob); return false; }
     yc_msg *m = yc_msg_new(EV_RES);
     yc_msg_set_key(m, s->key);
+    m->to = s->to;
     if (!s->sent) { m->i3 = RES_SNAP; m->ver = s->ver; s->sent = true; }
     else { m->i3 = RES_DELTA; m->base = s->ver; m->ver = ++s->ver; }
     m->blob = blob;
@@ -248,7 +266,7 @@ static void job_done(void *u, bool ran) {
     if (e) {
         e->busy = false;
         if (j->p->stream) {   /* sent already: what it reached */
-            if (j->s.sent) { e->ver = j->s.ver; e->client_has = e->ver; }
+            if (j->s.sent) { e->ver = j->s.ver; for (int c = 0; c < YC_CLIENTS; c++) if (j->s.to & (1u << c)) e->has[c] = e->ver; }
             e->done = ran && j->s.finished;   /* its last batch went out: whole, cancelled after or not */
             if (!e->done) e->dirty = true;
         } else if (ran && e->clients) { publish(e, j->blob, j->n, j->err); j->blob = j->err = NULL; }
@@ -304,7 +322,7 @@ static void tick_fired(uv_timer_t *t) {
 
 static void compute(entry *e) {
     const provider *p = provider_of(e->key.kind);
-    if (!p) { send_res(e->key, RES_ERROR, 0, yc_strdup(YC_T("core-no-resource")), strlen(YC_T("core-no-resource")));
+    if (!p) { send_res(e->clients, e->key, RES_ERROR, 0, yc_strdup(YC_T("core-no-resource")), strlen(YC_T("core-no-resource")));
  return; }
     if (p->needs_env && !yc_env_ready()) { e->dirty = true; return; }   /* yc_res_env_ready computes it */
     if (e->busy) { e->again = true; return; }
@@ -323,7 +341,7 @@ static void compute(entry *e) {
         if (!p->compute) { e->dirty = true; return; }   /* not there yet: invalidated when it is */
     }
     const char *folder = folder_of(e, p);
-    if (!folder) { send_res(e->key, RES_GONE, e->ver, NULL, 0); return; }
+    if (!folder) { send_res(e->clients, e->key, RES_GONE, e->ver, NULL, 0); return; }
     job *j = calloc(1, sizeof *j);
     if (!j) abort();
     j->key = e->key;
@@ -332,6 +350,7 @@ static void compute(entry *e) {
     j->root = yc_strdup(folder);
     j->extra = id_kind(p, e->key) == ID_THREAD_FOLDER ? extra_of(e) : e->key.kind == RK_AGENTS ? yc_agents_snapshot() : e->key.kind == RK_IMPORTS ? yc_import_known_sessions()
              : e->key.kind == RK_BACKUP ? yc_backup_old_ids(folder) : NULL;   /* a backup: its folder's threads, for their old ones */
+    j->s.to = e->clients;   /* a streamed kind: its batches to the subscribers of now */
     j->s.ver = e->ver + 1;
     e->done = false;
     e->busy = true;
@@ -381,7 +400,7 @@ static void slow_fired(uv_timer_t *t) {
 /* ---- subscriptions ---- */
 
 void yc_res_sub(int client, yc_rkey key, int prio, uint64_t have, bool fresh) {
-    if (client < 1 || client > 32 || !provider_of(key.kind)) return;
+    if (client < 1 || client > YC_CLIENTS || !provider_of(key.kind)) return;
     entry *e = find_or_add(key);
     uint32_t bit = 1u << (client - 1);
     bool was = (e->clients & bit) != 0;
@@ -390,28 +409,42 @@ void yc_res_sub(int client, yc_rkey key, int prio, uint64_t have, bool fresh) {
     e->last_used = yc_now();
     if (was && !fresh) return;   /* a new priority only */
     if (!e->ver && key.kind != RK_ITEMS) e->ver = have;   /* new here (or forgotten): versions go on above the client's copy */
-    e->client_has = have;
+    if (client <= YC_CLIENTS) e->has[client - 1] = have;
+    e->owed |= bit;
     const provider *p = provider_of(key.kind);
-    if (p->stream && !fresh && e->done && have && have == e->ver && !e->busy) { send_res(key, RES_SAME, have, NULL, 0); return; }
+    if (p->stream && !fresh && e->done && have && have == e->ver && !e->busy) { e->owed &= ~bit; send_res(bit, key, RES_SAME, have, NULL, 0); return; }
     e->quiet = false;   /* the subscriber waits for an answer */
     e->due = 0;
     watch(e, true);
-    if (key.kind == RK_ITEMS) { yc_items_sub(key.id, have); return; }
+    if (key.kind == RK_ITEMS) { yc_items_sub(key.id, have, client); return; }
     /* while unwatched it may have changed: computed again whatever the client has (RES_SAME if it did not change) */
     compute(e);
 }
 
 void yc_res_unsub(int client, yc_rkey key) {
     entry *e = find(key);
-    if (!e || client < 1 || client > 32) return;
+    if (!e || client < 1 || client > YC_CLIENTS) return;
     e->clients &= ~(1u << (client - 1));
+    e->owed &= ~(1u << (client - 1));
+    e->has[client - 1] = 0;
     e->last_used = yc_now();
-    if (!e->clients && key.kind == RK_ITEMS) yc_items_unsub(key.id);
+    if (key.kind == RK_ITEMS) yc_items_unsub(key.id, client);
     if (!e->clients) { watch(e, false); e->dirty = true; e->due = 0; }   /* unwatched from now on: computed again when used again */
     if (!e->clients && e->busy) {   /* nobody wants it: a computation still waiting goes */
         char *k = task_key(key);
         yc_sched_cancel_key(k);
         free(k);
+    }
+}
+
+/* a client gone (its connection closed): its subscriptions go, as if it had let go of each */
+void yc_res_client_gone(int client) {
+    uint32_t bit = client >= 1 && client <= YC_CLIENTS ? 1u << (client - 1) : 0;
+    if (!bit) return;
+    for (entry *e = entries; e; e = e->next) {
+        if (!(e->clients & bit)) continue;
+        yc_rkey key = e->key;   /* unsub may cancel its task; the entry stays */
+        yc_res_unsub(client, key);
     }
 }
 

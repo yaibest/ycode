@@ -30,6 +30,7 @@ struct yc_pty {
     chunk *head, *tail;
     bool eof, exited, closing, finished;
     bool paused;                  /* under lock: the reader stops (yc_pty_pause); never while ending, ConPTY must be drained */
+    bool command;                 /* a command line run (a run configuration): busy while it runs */
     DWORD status;
 };
 
@@ -197,6 +198,7 @@ yc_pty *yc_pty_open(uv_loop_t *loop, const char *cwd, char **env, char **extra_e
     yc_pty *p = calloc(1, sizeof *p);
     p->h = *h;
     p->u = u;
+    p->command = command != NULL;
     p->pc = pc;
     p->in_wr = in_wr;
     p->out_rd = out_rd;
@@ -247,3 +249,6 @@ void yc_pty_pause(yc_pty *p, bool paused) {
     uv_mutex_unlock(&p->lock);
 }
 #endif
+
+/* ConPTY cannot tell what runs in front of the shell: only a run configuration's command counts */
+bool yc_pty_foreground_busy(yc_pty *p) { return p && p->command && !p->exited && !p->closing; }

@@ -49,3 +49,5 @@ cmd-caret-snappy = Caret movement: snappy
 cmd-caret-gliding = Caret movement: gliding
 cmd-agents = Scan for agents again
 cmd-import-sessions = Import Claude Code or Codex sessions…
+cmd-quit-all = Quit completely (end the agents working in the background)
+cmd-end-core = End the background process (it does not answer)

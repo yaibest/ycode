@@ -36,6 +36,7 @@ static ui_pref_def defs[PREF_COUNT] = {   /* const but for init: the self tests'
     [PREF_FOLLOWUP] = { "chat.followUp", PREF_CHOICE, 0, 0, 1, followups },
     [PREF_NOTIFY] = { "chat.notifications", PREF_SWITCH, 1, 0, 1, NULL },
     [PREF_AGENT_TOOLS] = { "agents.ycodeTools", PREF_SWITCH, 1, 0, 1, NULL },   /* the core reads it when it starts an agent */
+    [PREF_BG_TOLD] = { "app.backgroundTold", PREF_SWITCH, 0, 0, 1, NULL },
     [PREF_TOOL_DENSITY] = { "chat.toolCalls", PREF_CHOICE, 0, 0, 2, densities },
 };
 
