@@ -1001,6 +1001,7 @@ run "socket: a first turn" YCODE_LINK=socket YCODE_CORE_LINGER=0
 grep -q "no core process" <<<"$LAST" && { echo "FAIL  socket: it ran in process"; fail=1; }
 sock "terminal attach" TERMATTACH "selftest: termattach before=1 quiet=1 replayed=1"
 sock "queued messages" QUEUE "selftest: queue queued=1 rows=2 removed=1 auto=1 held=1 resumed=1"
+sock "a core ended under the window: its tabs not doubled" RELINK "selftest: relink same=1 reconnected=1" YCODE_SELFTEST_FILE=README.md
 sock "a pasted picture" PASTE "selftest: paste kept=1 attached=1 sent=1 thumb=1"
 sock "thread marks" MARKS "selftest: marks pinned=1 archived=1 undone=1 snoozed=1 back=1 found=1 none=1"
 sock "review notes" NOTES "selftest: notes noted=1 sent=1 cleared=1"

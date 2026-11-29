@@ -187,6 +187,12 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 *ui_fonts_chinese(1) ? ui_fonts_chinese(1) : "-", w.width, wm.width);
         S.t0 = yc_now(); next(0);
     }
+    if (getenv("YCODE_SELFTEST_SNAPONLY")) {   /* a copied data folder as it restores: a shot after 3 s, nothing done to it */
+        static bool laid;
+        if (!laid && getenv("YCODE_SELFTEST_SNAPONLY")[0] == 'C') { ui_pref_set(PREF_LAYOUT, LAYOUT_THREAD); laid = true; }   /* "C": the thread page */
+        if (yc_now() - S.t0 > 3.0 && S.step < 99) { shot("snap"); next(99); }
+        if (S.step < 99) return;
+    }
     /* the whole run's limit: tests/run.sh sets a short one (YCODE_SELFTEST_TIMEOUT), a real agent's turns take minutes */
     double limit = getenv("YCODE_SELFTEST_TIMEOUT") ? atof(getenv("YCODE_SELFTEST_TIMEOUT")) : 600;
     if (S.step < 99 && yc_now() - S.t0 > limit) { fprintf(stderr, "selftest: timeout at step %d\n", S.step); shot("timeout"); next(99); return; }
@@ -3506,6 +3512,23 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     back, model, missing, host, added, removed);
             if (th > 0) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 0, 0);
             clear_env("YCODE_SELFTEST_PROFILES");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_RELINK") && yc_now() - S.step_t > 1.5) {
+            /* the core ended under the window (as "End the background process" does): the window reconnects to a new
+             * one, which greets it with the saved state again; its tabs stay as they were (not the saved ones added) */
+            static int phase, before = -1, after = -1;
+            static double at;
+            static uint64_t epoch0;
+            if (phase == 0) { before = M.ntabs; epoch0 = ui_res_epoch(); yc_link_end_core(); at = yc_now(); phase = 1; break; }
+            if (phase == 1) {
+                if (ui_res_epoch() == epoch0 && yc_now() - at < 20) break;   /* reconnected: a new core's epoch */
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) { if (yc_now() - at < 1.5) break; after = M.ntabs; }
+            fprintf(stderr, "selftest: relink same=%d reconnected=%d (tabs %d, then %d)\n", before > 0 && after == before, ui_res_epoch() != epoch0, before, after);
+            clear_env("YCODE_SELFTEST_RELINK");
             S.step_t = yc_now() - 1.0;
             break;
         }

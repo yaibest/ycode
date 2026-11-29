@@ -166,17 +166,27 @@ static void read_state(yyjson_val *root, int64_t of) {
         bool ok = kind == TAB_FILE ? path != NULL : kind == TAB_DIFF ? (!thread || (th && th->root == of)) : kind == TAB_DRAFT ? model_root_project(of) != NULL
                 : kind == TAB_THREAD && th;
         if (!ok || !of || M.ntabs >= UI_MAX_TABS) continue;   /* the tab strip holds UI_MAX_TABS */
+        int64_t troot = th ? th->root : of;
+        int same = -1;   /* one there already (read twice: the start's early restore and its own): not a second */
+        for (int k = 0; k < M.ntabs && same < 0; k++) {
+            const ui_tab *e = &M.tabs[k];
+            if (e->kind == kind && e->thread == thread && e->root == troot && ((!e->path && !path) || (e->path && path && !strcmp(e->path, path)))) same = k;
+        }
+        if (same >= 0) {
+            if ((int)idx == active) active_kept = same;
+            continue;
+        }
         M.tabs = realloc(M.tabs, sizeof *M.tabs * (size_t)(M.ntabs + 1));
         M.tabs[M.ntabs] = (ui_tab){ kind, thread, th ? th->root : of, path ? yc_strdup(path) : NULL, yyjson_get_bool(yyjson_obj_get(t, "preview")) };
         int pane = (int)yyjson_get_int(yyjson_obj_get(t, "pane"));
         M.tabs[M.ntabs].pane = pane >= 0 && pane < YC_PANES ? pane : 0;
         M.tabs[M.ntabs].shown = yyjson_get_bool(yyjson_obj_get(t, "shown"));
         M.ntabs++;
-        if ((int)idx == active) active_kept = kept;
+        if ((int)idx == active) active_kept = M.ntabs - 1;   /* where it is in M.tabs (tabs may have been there before) */
         kept++;
     }
     ui_panes_load(yyjson_get_str(yyjson_obj_get(root, "panes")));   /* tabs of panes that are not there come to the first */
-    if (kept) ui_tab_activate(active_kept >= 0 ? active_kept : 0);
+    if (kept || active_kept >= 0) ui_tab_activate(active_kept >= 0 ? active_kept : 0);
     /* the thread the window had on it, else (a file in front, or none kept) one on a worktree's root: the
      * window is on this root (a project's own folder may have none selected) */
     ui_thread *sel = model_thread(yyjson_get_sint(yyjson_obj_get(root, "selected")));
@@ -387,6 +397,11 @@ void ui_session_prefetch(void) {
 }
 
 void ui_session_restore(const char *json) {
+    /* once a run: the core greets every connection with it (yc_greet), a reconnect too (a core restarted, a new
+     * build's), and restoring again put the saved tabs beside the live ones, twice as many each time */
+    static bool restored;
+    if (restored) return;
+    restored = true;
     yyjson_doc *d = json ? yyjson_read(json, strlen(json), 0) : NULL;
     yyjson_val *root = d ? yyjson_doc_get_root(d) : NULL;
     if (!yyjson_is_obj(root)) { yyjson_doc_free(d); return; }
