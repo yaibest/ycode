@@ -38,6 +38,8 @@ static ui_pref_def defs[PREF_COUNT] = {   /* const but for init: the self tests'
     [PREF_AGENT_TOOLS] = { "agents.ycodeTools", PREF_SWITCH, 1, 0, 1, NULL },   /* the core reads it when it starts an agent */
     [PREF_BG_TOLD] = { "app.backgroundTold", PREF_SWITCH, 0, 0, 1, NULL },
     [PREF_TOOL_DENSITY] = { "chat.toolCalls", PREF_CHOICE, 0, 0, 2, densities },
+    [PREF_CODE_FONT] = { "editor.fontFamily", PREF_FONT, 0, 0, 1, NULL },
+    [PREF_TERM_FONT] = { "terminal.fontFamily", PREF_FONT, 0, 0, 1, NULL },
 };
 
 static struct {
@@ -45,6 +47,8 @@ static struct {
     bool loaded;            /* the core's copy came at least once */
     int sent;               /* CMD_SETTINGS_SET sent so far (their seq) */
     int applied[PREF_COUNT];   /* what ui_settings_frame last applied; -1 never */
+    ui_font_pref font[PREF_COUNT];   /* a PREF_FONT's value */
+    int font_ver[PREF_COUNT], font_applied[PREF_COUNT];   /* changed, and applied, at these counts */
 } S;
 
 float ui_code_font = 12, ui_code_line = 18, ui_term_font = 13;
@@ -93,6 +97,23 @@ static void send(int p) {
     char json[64];
     const ui_pref_def *d = &defs[p];
     int v = S.value[p];
+    if (d->kind == PREF_FONT) {   /* {"family", "path", "face"}, escaped by yyjson */
+        const ui_font_pref *f = &S.font[p];
+        char *text = NULL;
+        if (f->family[0]) {
+            yyjson_mut_doc *doc = yyjson_mut_doc_new(NULL);
+            yyjson_mut_val *o = yyjson_mut_obj(doc);
+            yyjson_mut_doc_set_root(doc, o);
+            yyjson_mut_obj_add_str(doc, o, "family", f->family);
+            yyjson_mut_obj_add_str(doc, o, "path", f->path);
+            yyjson_mut_obj_add_int(doc, o, "face", f->face);
+            text = yyjson_mut_write(doc, 0, NULL);
+            yyjson_mut_doc_free(doc);
+        }
+        ui_cmd(CMD_SETTINGS_SET, 0, 0, d->key, text, 0, ++S.sent);
+        free(text);
+        return;
+    }
     if (d->kind == PREF_SWITCH) snprintf(json, sizeof json, "%s", v ? "true" : "false");
     else if (d->kind == PREF_CHOICE) snprintf(json, sizeof json, "\"%s\"", d->values[v]);
     else snprintf(json, sizeof json, "%d", v);
@@ -111,7 +132,48 @@ void ui_pref_set(int p, int value) {
     send(p);
 }
 
-void ui_pref_reset(int p) { if (p >= 0 && p < PREF_COUNT) ui_pref_set(p, defs[p].dflt); }
+void ui_pref_reset(int p) {
+    if (p < 0 || p >= PREF_COUNT) return;
+    if (defs[p].kind == PREF_FONT) ui_pref_set_font(p, NULL, NULL, 0);
+    else ui_pref_set(p, defs[p].dflt);
+}
+
+const ui_font_pref *ui_pref_font(int p) {
+    init();
+    return &S.font[p >= 0 && p < PREF_COUNT ? p : 0];
+}
+
+void ui_pref_set_font(int p, const char *family, const char *path, int face) {
+    init();
+    if (p < 0 || p >= PREF_COUNT || defs[p].kind != PREF_FONT) return;
+    ui_font_pref *f = &S.font[p];
+    if (!family) family = "";
+    if (!path) path = "";
+    if (!strcmp(f->family, family) && !strcmp(f->path, path) && f->face == face) return;
+    snprintf(f->family, sizeof f->family, "%s", family);
+    snprintf(f->path, sizeof f->path, "%s", family[0] ? path : "");
+    f->face = family[0] ? face : 0;
+    S.value[p] = family[0] != 0;
+    S.font_ver[p]++;
+    send(p);
+}
+
+/* a font's value from the core: {"family", "path", "face"}; anything else is none */
+static void read_font(int p, yyjson_val *v) {
+    ui_font_pref f = { "", "", 0 };
+    const char *family = yyjson_get_str(yyjson_obj_get(v, "family")), *path = yyjson_get_str(yyjson_obj_get(v, "path"));
+    yyjson_val *face = yyjson_obj_get(v, "face");
+    if (yyjson_is_obj(v) && family && strlen(family) < sizeof f.family) {
+        snprintf(f.family, sizeof f.family, "%s", family);
+        if (path && strlen(path) < sizeof f.path) snprintf(f.path, sizeof f.path, "%s", path);
+        if (yyjson_is_int(face) && yyjson_get_sint(face) >= 0 && yyjson_get_sint(face) < 256) f.face = (int)yyjson_get_sint(face);
+    }
+    if (strcmp(f.family, S.font[p].family) || strcmp(f.path, S.font[p].path) || f.face != S.font[p].face) {
+        S.font[p] = f;
+        S.font_ver[p]++;
+    }
+    S.value[p] = f.family[0] != 0;
+}
 
 /* a value from the core: the default when it is missing, of the wrong kind or out of range */
 static int read_value(const ui_pref_def *d, yyjson_val *v) {
@@ -134,8 +196,11 @@ void ui_settings_received(const char *json, int seq) {
     if (seq && seq < S.sent) return;
     yyjson_doc *doc = json ? yyjson_read(json, strlen(json), 0) : NULL;
     yyjson_val *root = yyjson_doc_get_root(doc);
-    for (int i = 0; i < PREF_COUNT; i++)
-        S.value[i] = read_value(&defs[i], yyjson_is_obj(root) ? yyjson_obj_get(root, defs[i].key) : NULL);
+    for (int i = 0; i < PREF_COUNT; i++) {
+        yyjson_val *v = yyjson_is_obj(root) ? yyjson_obj_get(root, defs[i].key) : NULL;
+        if (defs[i].kind == PREF_FONT) read_font(i, v);
+        else S.value[i] = read_value(&defs[i], v);
+    }
     yyjson_doc_free(doc);
     S.loaded = true;
     apply_values();
@@ -162,6 +227,19 @@ void ui_settings_frame(cui_ctx *ui) {
         S.applied[PREF_THEME] = theme;
         if (!(first && (theme == 2 || selftest_enabled()))) ui_set_theme_mode(ui, theme);
         else ui_theme_mode = theme;
+    }
+    /* the fonts: on a change, and while the installed families are still being listed to find one */
+    static const int font_prefs[2] = { PREF_CODE_FONT, PREF_TERM_FONT };
+    for (int k = 0; k < 2; k++) {
+        int p = font_prefs[k];
+        if (S.font_applied[p] == S.font_ver[p] + 1 && ui_fonts_status(k) != UI_FONT_PENDING) continue;   /* +1: applied once */
+        S.font_applied[p] = S.font_ver[p] + 1;
+        const ui_font_pref *f = &S.font[p];
+        char found[1024];
+        int face = 0;
+        int st = ui_fonts_use(ui, k == 0 ? UI_FONT_CODE : UI_FONT_TERM, f->family, f->path, f->face, found, sizeof found, &face);
+        if (st == UI_FONT_PENDING) cui_request_wakeup(ui, 0.1f);
+        if (st == UI_FONT_OK && found[0]) ui_pref_set_font(p, f->family, found, face);   /* moved: where it is now, kept */
     }
     int anim = S.value[PREF_ANIMATIONS];
     if (S.applied[PREF_ANIMATIONS] != anim) {

@@ -604,6 +604,81 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.6;
             break;
         }
+        if (getenv("YCODE_SELFTEST_FONTS") && yc_now() - S.step_t > 1.5) {   /* the editor's and the terminal's fonts: picked from those installed, searched, back to the default */
+            static int phase, families, mono, code_ok, term_ok, menu_rows, search_rows, reset_ok;
+            static double at, wait_from;
+            static char a[128], b[128];
+            if (phase > 0 && yc_now() - at < 0.6) break;
+            at = yc_now();
+            int n = 0;
+            bool busy = false;
+            const ui_font_family *fam = ui_font_families(&n, &busy);
+            if (phase == 0 && !strcmp(getenv("YCODE_SELFTEST_FONTS"), "2")) {   /* the second run: the font the first left, loaded at start */
+                if (ui_fonts_status(UI_FONT_CODE) == UI_FONT_PENDING && yc_now() - S.step_t < 30) break;
+                static bool shown;
+                if (!shown) { shown = true; shot("editor-chosen-font"); S.step_t = yc_now() - 1.0; break; }   /* the editor in it; reset on the next step */
+                const char *kept = ui_pref_font(PREF_CODE_FONT)->family;
+                fprintf(stderr, "selftest: fonts restart family=%s ok=%d\n", kept[0] ? kept : "-", kept[0] && ui_fonts_status(UI_FONT_CODE) == UI_FONT_OK);
+                ui_pref_reset(PREF_CODE_FONT);   /* as the other scenarios expect */
+                clear_env("YCODE_SELFTEST_FONTS");
+                S.step_t = yc_now() - 1.6;
+                break;
+            }
+            if (phase == 0) { ui_settings_open(SET_PAGE_EDITOR); ui_font_families_scan(); wait_from = yc_now(); phase = 1; break; }
+            if (phase == 1) {   /* the list, then two monospaced families that are not the default */
+                if ((!fam || busy) && yc_now() - wait_from < 30) break;
+                families = n;
+                for (int i = 0; fam && i < n; i++) {
+                    if (!fam[i].mono) continue;
+                    mono++;
+                    if (!strcmp(fam[i].name, ui_fonts_default_family())) continue;
+                    if (!a[0]) snprintf(a, sizeof a, "%s", fam[i].name);
+                    else if (!b[0]) snprintf(b, sizeof b, "%s", fam[i].name);
+                }
+                ui_settings_test_font(PREF_CODE_FONT, a);
+                phase = 2;
+                break;
+            }
+            if (phase == 2) {
+                code_ok = a[0] && ui_fonts_status(UI_FONT_CODE) == UI_FONT_OK && !strcmp(ui_pref_font(PREF_CODE_FONT)->family, a);
+                ui_settings_test_font_menu(PREF_CODE_FONT, "");
+                phase = 3;
+                break;
+            }
+            if (phase == 3) { menu_rows = ui_settings_test_font_rows(); shot("settings-font-menu"); ui_settings_test_font_menu(PREF_CODE_FONT, "mono"); phase = 4; break; }
+            if (phase == 4) { phase = 5; break; }   /* typed, then drawn */
+            if (phase == 5) {
+                search_rows = ui_settings_test_font_rows();
+                shot("settings-font-search");
+                ui_settings_test_font_menu(PREF_CODE_FONT, NULL);
+                ui_settings_open(SET_PAGE_TERMINAL);
+                ui_settings_test_font(PREF_TERM_FONT, b[0] ? b : a);
+                phase = 6;
+                break;
+            }
+            if (phase == 6) {
+                term_ok = ui_fonts_status(UI_FONT_TERM) == UI_FONT_OK && ui_term_face != CUI_FONT_MONO;
+                phase = 7;
+                break;
+            }
+            if (phase == 7) {
+                shot("settings-terminal-font");
+                ui_settings_test_font(PREF_TERM_FONT, "");
+                ui_pref_reset(PREF_CODE_FONT);
+                phase = 8;
+                break;
+            }
+            reset_ok = !ui_pref_font(PREF_CODE_FONT)->family[0] && !ui_pref_font(PREF_TERM_FONT)->family[0] && ui_term_face == CUI_FONT_MONO &&
+                       ui_fonts_status(UI_FONT_CODE) == UI_FONT_OK;
+            fprintf(stderr, "selftest: fonts families=%d mono=%d code=%d term=%d menu_rows=%d search_rows=%d reset=%d (%s, %s)\n", families, mono,
+                    code_ok, term_ok, menu_rows, search_rows, reset_ok, a, b);
+            const ui_font_family *keep = ui_font_family_find(a);   /* left for the second run (YCODE_SELFTEST_FONTS=2) */
+            if (keep) ui_pref_set_font(PREF_CODE_FONT, keep->name, keep->path, keep->face);
+            ui_settings_test_close();
+            clear_env("YCODE_SELFTEST_FONTS");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_ASK") && yc_now() - S.step_t > 1.5) {   /* the editor's "Ask the agent about this": the selection into the composer */
             ui_thread *t = model_thread(M.selected);
             if (!t || !ui_editor_shows()) break;

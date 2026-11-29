@@ -113,10 +113,21 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
       YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_SETTINGS=1 "$BIN" 2>&1)
 out2=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_SETTINGS=1 "$BIN" 2>&1)
-if grep -q "selftest: settings stored=13 rows=4 found=2 sticky=0 lang=en-US shown=1" <<<"$out" && grep -q "selftest: settings stored=15 " <<<"$out2" \
+if grep -q "selftest: settings stored=13 rows=5 found=4 sticky=0 lang=en-US shown=1" <<<"$out" && grep -q "selftest: settings stored=15 " <<<"$out2" \
    && grep -q "selftest: passed" <<<"$out$out2" && ! grep -q Sanitizer <<<"$out$out2"
 then echo "ok    settings window"
 else echo "FAIL  settings window"; grep "selftest: settings\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out$out2" | head -5; fail=1; fi
+# the editor's and the terminal's fonts: the families installed here listed (a scan of the font folders), one picked
+# for each, the menu searched (rows in view only), back to the default; a font kept across a restart (shots
+# settings-font-menu, settings-font-search)
+out=$(env YCODE_WINDOW=1100x700 YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_FONTS=1 "$BIN" 2>&1)
+out2=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_FONTS=2 "$BIN" 2>&1)
+if grep -Eq "selftest: fonts families=[1-9][0-9]* mono=[1-9][0-9]* code=1 term=1 menu_rows=([1-9]|1[0-6]) search_rows=[1-9][0-9]* reset=1" <<<"$out" \
+   && grep -q "selftest: fonts restart family=.* ok=1" <<<"$out2" && grep -q "selftest: passed" <<<"$out$out2" && ! grep -q "Sanitizer\|share id" <<<"$out$out2"
+then echo "ok    settings: editor and terminal fonts"
+else echo "FAIL  settings: editor and terminal fonts"; grep "selftest: fonts\|share id\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out$out2" | head -5; fail=1; fi
 # the editor's "Ask the agent about this": the selection with its path and line goes into the thread's composer
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_ASK=1 "$BIN" 2>&1)

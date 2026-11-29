@@ -20,7 +20,8 @@
  *     brandfill.c the agents' and model makers' marks filled (brandicons_table.c: generated from third_party/lobe-icons by
  *                 tools/gen-brand-icons.py, do not edit); icons.c draws them (ui_icon_brand)
  *     fonts.c     system fonts: the Chinese one at start, then one per script as characters turn up
- *     fontface.c  finding a face in a font collection by its PostScript name
+ *     fontface.c  finding a face in a font collection by its PostScript name; a face's family, style and pitch
+ *     fontlist.c  the font families installed here, for the font settings (a scan on a thread of its own)
  *     textfit.c   fitting text into a width
  *     syncolor.c  syntax colors: the lexer's tokens as CUI spans
  *     thumbs.c    thumbnails of pasted pictures for the composer's chips (Wuffs, cropped and scaled small)
@@ -633,6 +634,21 @@ void ui_fonts_install(cui_ctx *ui);              /* once, after the window opens
 void ui_fonts_release(void);                     /* after the window is gone */
 void ui_fonts_frame(cui_ctx *ui);                /* each frame before it is built: fonts for missing characters */
 const char *ui_fonts_chinese(int medium);        /* the face in use, "" when none */
+/* the editor's and the terminal's fonts (settings editor.fontFamily, terminal.fontFamily): family "" the default
+ * (the system's code font; for the terminal the editor's). path and face: where it was last found; when that
+ * no longer holds it, the installed families are looked through, and where it is now is written to found. */
+enum { UI_FONT_CODE, UI_FONT_TERM };
+enum { UI_FONT_OK, UI_FONT_PENDING, UI_FONT_MISSING, UI_FONT_FULL };   /* PENDING: the installed families still being listed */
+int ui_fonts_use(cui_ctx *ui, int slot, const char *family, const char *path, int face, char *found, size_t found_cap, int *found_face);
+int ui_fonts_status(int slot);
+const char *ui_fonts_default_family(void);       /* the system's code font's family, "" CUI's own */
+extern cui_font ui_term_face;                    /* what the terminal draws with */
+/* fontlist.c: the font families installed here (system and user font folders), scanned on a thread of the window's own */
+typedef struct { const char *name, *path; int face; bool mono; } ui_font_family;
+void ui_font_families_scan(void);                /* starts a scan unless one runs or the last ended under a minute ago */
+const ui_font_family *ui_font_families(int *n, bool *scanning);   /* sorted by name; NULL before the first scan ends */
+const ui_font_family *ui_font_family_find(const char *name);       /* in the last scan, case-insensitively */
+void ui_font_families_release(void);
 typedef struct {
     int loaded;              /* faces loaded, the Chinese ones too */
     int found, missed;       /* characters a font was loaded for, and those no font has */

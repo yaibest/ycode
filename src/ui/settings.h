@@ -3,7 +3,9 @@
  * (views/settingsview.c) lays them out in pages; everything else reads ui_pref.
  *
  * A setting is an int: a switch 0 or 1, a number between min and max, or a choice, the index of
- * one of its values (written to JSON as that value's string). The core keeps only those changed
+ * one of its values (written to JSON as that value's string). A font is the exception: a family
+ * and where it was found, {"family": "JetBrains Mono", "path": "...", "face": 0} (ui_pref_font);
+ * its int is 1 when one is chosen. The core keeps only those changed
  * from their default; one it sends that is out of range or of the wrong kind reads as the
  * default. Changing one applies here at once and goes to the core; its answer (EV_SETTINGS) is
  * taken unless a later change of this client's is still on its way. */
@@ -31,10 +33,12 @@ enum {
     PREF_AGENT_TOOLS,       /* agents.ycodeTools: the agents ycode runs get its MCP tools (list, read, start, wait threads) */
     PREF_TOOL_DENSITY,      /* chat.toolCalls: all, failed (finished ones that worked hidden), none (only what runs; thoughts too) */
     PREF_BG_TOLD,           /* app.backgroundTold: the note that the core works on with the windows closed was shown (not in the window) */
+    PREF_CODE_FONT,         /* editor.fontFamily: the editor's (and the code's) font; none the system's code font */
+    PREF_TERM_FONT,         /* terminal.fontFamily: the terminal's; none the editor's */
     PREF_COUNT
 };
 
-enum { PREF_SWITCH, PREF_NUMBER, PREF_CHOICE };
+enum { PREF_SWITCH, PREF_NUMBER, PREF_CHOICE, PREF_FONT };
 
 typedef struct {
     const char *key;
@@ -49,6 +53,9 @@ void ui_pref_set(int p, int value);      /* applies it and sends it to the core 
 enum { LAYOUT_IDE = 0, LAYOUT_THREAD };   /* PREF_LAYOUT */
 static inline bool ui_layout_thread(void) { return ui_pref(PREF_LAYOUT) == LAYOUT_THREAD; }
 void ui_pref_reset(int p);               /* back to its default */
+typedef struct { char family[128], path[1024]; int face; } ui_font_pref;
+const ui_font_pref *ui_pref_font(int p);   /* a PREF_FONT's; family "" none chosen */
+void ui_pref_set_font(int p, const char *family, const char *path, int face);   /* family NULL or "": none */
 bool ui_pref_changed(int p);             /* not its default */
 
 void ui_settings_received(const char *json, int seq);   /* EV_SETTINGS */
@@ -63,6 +70,9 @@ enum { SET_PAGE_GENERAL, SET_PAGE_APPEARANCE, SET_PAGE_EDITOR, SET_PAGE_FILES, S
 int ui_settings_test_rows(void);         /* self test: setting rows built last frame */
 void ui_settings_test_search(const char *q);
 void ui_settings_test_close(void);
+void ui_settings_test_font(int pref, const char *family);   /* that family picked as its row would ("": the default) */
+void ui_settings_test_font_menu(int pref, const char *query);   /* its menu opened, the query typed (NULL: closed) */
+int ui_settings_test_font_rows(void);    /* the font menu's rows built last frame */
 void ui_settings_test_account(bool open);   /* the Agent page's "Add an account" dialog, a name typed */
 
 /* values the parts read, kept in step with the settings */

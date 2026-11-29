@@ -26,7 +26,7 @@
 #define BODY_PAD 20.0f          /* SETTINGS_PAD */
 #define GROUP_GAP 16.0f         /* SETTINGS_GROUP_GAP */
 
-enum { CTL_SWITCH, CTL_STEPPER, CTL_SEGMENTED, CTL_SELECT };
+enum { CTL_SWITCH, CTL_STEPPER, CTL_SEGMENTED, CTL_SELECT, CTL_FONT };
 
 typedef struct {
     int page, section;          /* SET_PAGE_*, the section's title (TR_*) */
@@ -43,11 +43,13 @@ static const row_def ROWS[] = {
     { SET_PAGE_APPEARANCE, TR_settings_group_theme, TR_settings_theme, -1, PREF_THEME, CTL_SEGMENTED },
     { SET_PAGE_APPEARANCE, TR_settings_group_layout, TR_settings_layout, TR_settings_layout_desc, PREF_LAYOUT, CTL_SEGMENTED },
     { SET_PAGE_APPEARANCE, TR_settings_group_interface, TR_settings_animations, TR_settings_animations_desc, PREF_ANIMATIONS, CTL_SWITCH },
+    { SET_PAGE_EDITOR, TR_settings_group_font, TR_settings_editor_font, TR_settings_editor_font_desc, PREF_CODE_FONT, CTL_FONT },
     { SET_PAGE_EDITOR, TR_settings_group_font, TR_settings_editor_size, -1, PREF_CODE_SIZE, CTL_STEPPER },
     { SET_PAGE_EDITOR, TR_settings_group_display, TR_settings_sticky_scroll, TR_settings_sticky_scroll_desc, PREF_STICKY, CTL_SWITCH },
     { SET_PAGE_EDITOR, TR_settings_group_display, TR_settings_selection_spaces, TR_settings_selection_spaces_desc, PREF_SELECTION_SPACES, CTL_SWITCH },
     { SET_PAGE_EDITOR, TR_settings_group_display, TR_settings_smooth_caret, -1, PREF_CARET, CTL_SELECT },
     { SET_PAGE_FILES, TR_settings_group_opening, TR_settings_preview_tabs, TR_settings_preview_tabs_desc, PREF_PREVIEW_TABS, CTL_SWITCH },
+    { SET_PAGE_TERMINAL, TR_settings_group_font, TR_settings_terminal_font, TR_settings_terminal_font_desc, PREF_TERM_FONT, CTL_FONT },
     { SET_PAGE_TERMINAL, TR_settings_group_font, TR_settings_terminal_size, -1, PREF_TERM_SIZE, CTL_STEPPER },
     { SET_PAGE_TERMINAL, TR_settings_group_layout, TR_settings_term_place, TR_settings_term_place_desc, PREF_TERM_PLACE, CTL_SEGMENTED },
     { SET_PAGE_GIT, TR_settings_group_diff, TR_settings_diff_inline, TR_settings_diff_inline_desc, PREF_DIFF_INLINE, CTL_SWITCH },
@@ -130,6 +132,149 @@ static int choice_labels(int pref, const char **out) {
 static int theme_slot(int v) { return v == 2 ? 0 : v + 1; }
 static int theme_value(int slot) { return slot == 0 ? 2 : slot - 1; }
 
+/* ---- a font: picked from the families installed here (fontlist.c), searched by name ---- */
+
+#define FONT_FIELD_W 260.0f
+#define FONT_ROWS 12         /* the list's height in rows; more scroll */
+#define FONT_MENU_ROW 24.0f  /* the menu look's row (look.c) */
+
+static struct { char query[64]; int open_pref; double since; } FP = { "", -1, 0 };
+static struct { int pref; char family[128]; bool pick; int menu_pref; int menu; char query[64]; int rows; } font_test = { .menu_pref = -1 };   /* self test */
+
+/* self test: that font's menu opened (query NULL: closed), the query typed once it is; rows built last frame */
+void ui_settings_test_font_menu(int pref, const char *query) {
+    font_test.menu_pref = pref;
+    font_test.menu = query ? 1 : 2;
+    snprintf(font_test.query, sizeof font_test.query, "%s", query ? query : "");
+}
+int ui_settings_test_font_rows(void) { return font_test.rows; }
+
+void ui_settings_test_font(int pref, const char *family) {
+    font_test.pref = pref;
+    snprintf(font_test.family, sizeof font_test.family, "%s", family ? family : "");
+    font_test.pick = true;
+}
+
+static bool font_matches(const char *s, const char *q) {
+    if (!q[0]) return true;
+    for (; *s; s++) {
+        size_t i = 0;
+        while (q[i] && s[i] && tolower((unsigned char)s[i]) == tolower((unsigned char)q[i])) i++;
+        if (!q[i]) return true;
+    }
+    return false;
+}
+
+/* what the field says: the family, or the default, and why it is not in use when it is not */
+static void font_label(int pref, char *out, size_t cap) {
+    const ui_font_pref *f = ui_pref_font(pref);
+    int slot = pref == PREF_TERM_FONT ? UI_FONT_TERM : UI_FONT_CODE;
+    if (!f->family[0]) {
+        const char *def = ui_fonts_default_family();
+        if (slot == UI_FONT_TERM) snprintf(out, cap, "%s", TR(settings_font_follow_editor));
+        else if (def[0]) TRF(out, cap, settings_font_default, TS("name", def));
+        else snprintf(out, cap, "%s", TR(settings_font_default_plain));
+        return;
+    }
+    switch (ui_fonts_status(slot)) {
+    case UI_FONT_MISSING: TRF(out, cap, settings_font_missing, TS("name", f->family)); break;
+    case UI_FONT_FULL: TRF(out, cap, settings_font_later, TS("name", f->family)); break;
+    case UI_FONT_PENDING: TRF(out, cap, settings_font_finding, TS("name", f->family)); break;
+    default: snprintf(out, cap, "%s", f->family);
+    }
+}
+
+/* the menu: a search field, the default, then the monospaced families and the others, each under its
+ * label; only the rows in view are built (a Mac has several hundred families) */
+static void font_menu(cui_ctx *ui, int pref, bool opened) {
+    const ui_font_pref *cur = ui_pref_font(pref);
+    if (opened) { FP.query[0] = 0; FP.since = cui_time(ui); ui_font_families_scan(); }
+    else if (font_test.query[0]) { snprintf(FP.query, sizeof FP.query, "%s", font_test.query); font_test.query[0] = 0; }
+    cui_box(ui, .width = CUI_FILL, .pad_left = 4, .pad_right = 4, .pad_bottom = 4) {
+        kit_search_field(ui, "font-search", FP.query, sizeof FP.query, TR(settings_font_search), true, NULL);
+    }
+    int n = 0;
+    bool busy = false;
+    const ui_font_family *fam = ui_font_families(&n, &busy);
+    if (!fam) {   /* the first scan: rows of skeleton, the default still there to pick */
+        if (kit_menu_item(ui, pref == PREF_TERM_FONT ? TR(settings_font_follow_editor) : TR(settings_font_default_plain), .checked = !cur->family[0]))
+            ui_pref_set_font(pref, NULL, NULL, 0);
+        kit_skeleton(ui, "font-skeleton", 6, FONT_MENU_ROW, 8, FP.since);
+        cui_request_wakeup(ui, 0.1f);
+        return;
+    }
+    /* the rows: -1 the default, -2 the monospaced label, -3 the others' label, i >= 0 family i */
+    int *rows = cui_frame_alloc(ui, sizeof *rows * (size_t)(n + 3));
+    int nr = 0, at = -1, nmono = 0, nother = 0;
+    if (!FP.query[0]) rows[nr++] = -1;
+    for (int i = 0; i < n; i++) if (fam[i].mono && font_matches(fam[i].name, FP.query)) nmono++;
+    for (int i = 0; i < n; i++) if (!fam[i].mono && font_matches(fam[i].name, FP.query)) nother++;
+    for (int pass = 0; pass < 2; pass++) {
+        if (!(pass ? nother : nmono)) continue;
+        rows[nr++] = pass ? -3 : -2;
+        for (int i = 0; i < n; i++) {
+            if (fam[i].mono == (pass != 0) || !font_matches(fam[i].name, FP.query)) continue;
+            if (!strcmp(fam[i].name, cur->family)) at = nr;
+            rows[nr++] = i;
+        }
+    }
+    if (!cur->family[0] && !FP.query[0]) at = 0;
+    if (nr == 0) { kit_menu_item(ui, TR(settings_font_none), .disabled = true); return; }
+    int shown = nr < FONT_ROWS ? nr : FONT_ROWS, first = 0, last = 0;
+    if (opened && at >= shown) cui_scroll_jump(ui, "font-list", (float)(at - shown / 2) * FONT_MENU_ROW);   /* the chosen one in view */
+    kit_menu_keep_check_column(ui);
+    cui_virtual_list(ui, "font-list", nr, FONT_MENU_ROW, CUI_PX((float)shown * FONT_MENU_ROW), &first, &last) {
+        font_test.rows = last - first;
+        for (int r = first; r < last; r++) {
+            int k = rows[r];
+            cui_push_id_int(ui, r);
+            cui_box(ui, .width = CUI_FILL, .height = CUI_PX(FONT_MENU_ROW)) {
+                if (k == -1) {
+                    char label[192];
+                    snprintf(label, sizeof label, "%s", "");
+                    if (pref == PREF_TERM_FONT) snprintf(label, sizeof label, "%s", TR(settings_font_follow_editor));
+                    else if (ui_fonts_default_family()[0]) TRF(label, sizeof label, settings_font_default, TS("name", ui_fonts_default_family()));
+                    else snprintf(label, sizeof label, "%s", TR(settings_font_default_plain));
+                    if (kit_menu_item(ui, label, .checked = !cur->family[0])) ui_pref_set_font(pref, NULL, NULL, 0);
+                } else if (k == -2) kit_menu_label(ui, TR(settings_font_mono));
+                else if (k == -3) kit_menu_label(ui, TR(settings_font_other));
+                else if (kit_menu_item(ui, fam[k].name, .checked = !strcmp(fam[k].name, cur->family)))
+                    ui_pref_set_font(pref, fam[k].name, fam[k].path, fam[k].face);
+            }
+            cui_pop_id(ui);
+        }
+    }
+}
+
+static void font_control(cui_ctx *ui, int pref) {
+    if (font_test.pick && font_test.pref == pref) {   /* self test */
+        const ui_font_family *f = ui_font_family_find(font_test.family);
+        if (!font_test.family[0]) ui_pref_set_font(pref, NULL, NULL, 0);
+        else if (f) ui_pref_set_font(pref, f->name, f->path, f->face);
+        font_test.pick = false;
+    }
+    char label[192];
+    font_label(pref, label, sizeof label);
+    char id[24];
+    snprintf(id, sizeof id, "font-%d", pref);
+    cui_box(ui, .width = CUI_PX(FONT_FIELD_W)) {
+        if (font_test.menu && font_test.menu_pref == pref) {   /* self test */
+            char mid[40];
+            snprintf(mid, sizeof mid, "%s-menu", id);
+            if (font_test.menu == 1) cui_popover_open(ui, mid);
+            else cui_popover_close(ui, mid);
+            font_test.menu = 0;
+        }
+        bool open = false;
+        kit_select_field(ui, id, label) {
+            open = true;
+            font_menu(ui, pref, FP.open_pref != pref);
+            FP.open_pref = pref;
+        }
+        if (!open && FP.open_pref == pref) FP.open_pref = -1;
+    }
+}
+
 /* ---- a row ---- */
 
 static void build_row(cui_ctx *ui, int i) {
@@ -158,6 +303,9 @@ static void build_row(cui_ctx *ui, int i) {
         if (kit_select(ui, "select", labels, n, &v, 160)) ui_pref_set(r->pref, v);
         break;
     }
+    case CTL_FONT:
+        font_control(ui, r->pref);
+        break;
     }
     if (kit_setting_end(ui)) ui_pref_reset(r->pref);
     V.rows_built++;

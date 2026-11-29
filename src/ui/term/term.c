@@ -722,9 +722,9 @@ static void paint_term(cui_ctx *ui, cui_rect r, void *user) {
                     }
                     cui_color fc = rgb(fg);
                     if (styled && (st.flags & GHOSTTY_STYLE_FLAG_FAINT)) fc.a = 150;
-                    cui_draw_text(ui, CUI_FONT_MONO, TERM_FONT_SIZE, (cui_vec2){ cx, y }, fc, utf8, n);
+                    cui_draw_text(ui, ui_term_face, TERM_FONT_SIZE, (cui_vec2){ cx, y }, fc, utf8, n);
                     if (styled && (st.flags & GHOSTTY_STYLE_FLAG_BOLD))   /* one mono weight: a second pass a hair to the right */
-                        cui_draw_text(ui, CUI_FONT_MONO, TERM_FONT_SIZE, (cui_vec2){ cx + 0.6f, y }, fc, utf8, n);
+                        cui_draw_text(ui, ui_term_face, TERM_FONT_SIZE, (cui_vec2){ cx + 0.6f, y }, fc, utf8, n);
                     if (styled && GHOSTTY_STYLE_UNDERLINE(st))
                         cui_draw_rect(ui, (cui_rect){ cx, y + p->ch - 2, p->cw, 1 }, CUI_CORNERS(0), fc);
                     if (styled && (st.flags & GHOSTTY_STYLE_FLAG_STRIKETHROUGH))
@@ -760,7 +760,7 @@ void term_view(cui_ctx *ui, int64_t root, int slot, float height) {
     ui_term *x = term_get(root, slot, true);
     if (!x) return;
     apply_theme(x);
-    cui_text_metrics m = cui_measure_text(ui, CUI_FONT_MONO, TERM_FONT_SIZE, "M", 1);
+    cui_text_metrics m = cui_measure_text(ui, ui_term_face, TERM_FONT_SIZE, "M", 1);
     float cw = m.width > 0 ? m.width : 7.8f;
     float ch = ceilf(m.line_height > 0 ? m.line_height : TERM_FONT_SIZE * 1.3f);
     cui_push_id_int(ui, (int)root);

@@ -22,6 +22,11 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
         int upm, xh, ch;
         if (yc_font_face_heights(d, size, i, &upm, &xh, &ch) && upm <= 0) abort();
         for (int c = 0; c < (int)(sizeof cps / sizeof *cps); c++) yc_font_face_has_char(d, size, i, cps[c]);
+        yc_face_info fi;   /* names NUL ended within their arrays, a face it reads a usable one */
+        if (yc_font_face_info(d, size, i, &fi)) {
+            if (!fi.family[0] || memchr(fi.family, 0, sizeof fi.family) == NULL || memchr(fi.style, 0, sizeof fi.style) == NULL) abort();
+            if (!yc_font_face_usable(d, size, i)) abort();
+        }
     }
     free(d);
     return 0;

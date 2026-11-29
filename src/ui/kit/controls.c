@@ -282,7 +282,14 @@ static void paint_reset(cui_ctx *ui, cui_rect r, void *user) {
 static bool reset_clicked;
 
 bool kit_setting_begin_ex(cui_ctx *ui, const char *id, const char *label, const kit_setting_opts *o) {
-    if (SEC.rows++ > 0) cui_canvas(ui, "kit-rule", CUI_FILL, CUI_PX(1), paint_rule, NULL, 0);
+    if (SEC.rows++ > 0) {   /* an id each, counted over the frame: rules of one id in a page (CUI's warning) */
+        static uint64_t frame;
+        static int rules;
+        if (frame != (uint64_t)cui_frame_count(ui)) { frame = (uint64_t)cui_frame_count(ui); rules = 0; }
+        cui_push_id_int(ui, ++rules);
+        cui_canvas(ui, "kit-rule", CUI_FILL, CUI_PX(1), paint_rule, NULL, 0);
+        cui_pop_id(ui);
+    }
     bool tall = o->description && *o->description;
     cui_push_id(ui, id);
     cui_row_begin(ui, &(cui_box){ .width = CUI_FILL, .height = o->height > 0 ? CUI_PX(o->height) : tall ? CUI_FIT : CUI_PX(ROW_H), .align = CUI_ALIGN_CENTER,

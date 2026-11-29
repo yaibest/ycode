@@ -102,6 +102,27 @@ void test_fonts(void) {
         for (size_t cut = 0; cut < n; cut++) yc_font_face_has_char(cm, cut, 0, 0x2000F);   /* cut short: no reads past the end (ASan) */
     }
 
+    /* a face's family, style and pitch: none without a family name (the synthetic faces have only the
+     * PostScript one); a system font's where there is one (macOS: Menlo is monospaced, Helvetica is not) */
+    yc_face_info fi;
+    CHECK(!yc_font_face_info(one.b, one.n, 0, &fi) && !yc_font_face_info(ttc.b, ttc.n, 9, &fi));
+    for (size_t cut = 0; cut < ttc.n; cut += 5) yc_font_face_info(ttc.b, cut, 2, &fi);   /* cut short: no reads past the end (ASan) */
+    static const struct { const char *path, *family; int mono; } sys[] = {
+        { "/System/Library/Fonts/Menlo.ttc", "Menlo", 1 }, { "/System/Library/Fonts/Helvetica.ttc", "Helvetica", 0 } };
+    for (int k = 0; k < 2; k++) {
+        FILE *sf = fopen(sys[k].path, "rb");
+        if (!sf) continue;
+        fseek(sf, 0, SEEK_END);
+        long len = ftell(sf);
+        fseek(sf, 0, SEEK_SET);
+        unsigned char *d = len > 0 && len < (64L << 20) ? malloc((size_t)len) : NULL;
+        size_t got = d ? fread(d, 1, (size_t)len, sf) : 0;
+        fclose(sf);
+        if (!d) continue;
+        CHECK(yc_font_face_info(d, got, 0, &fi) && !strcmp(fi.family, sys[k].family) && fi.mono == sys[k].mono && fi.weight >= 100 && fi.weight <= 900);
+        free(d);
+    }
+
     /* the variant for the user's language */
     CHECK(yc_sysfont_variant("zh-Hans-CN") == YC_ZH_SC && yc_sysfont_variant("zh-CN") == YC_ZH_SC && yc_sysfont_variant("zh_SG.UTF-8") == YC_ZH_SC);
     CHECK(yc_sysfont_variant("zh-Hant-TW") == YC_ZH_TC && yc_sysfont_variant("zh-TW") == YC_ZH_TC && yc_sysfont_variant("zh_TW.UTF-8") == YC_ZH_TC);
