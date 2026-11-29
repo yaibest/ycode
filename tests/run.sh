@@ -1088,7 +1088,7 @@ PY
 run "base for the logins"
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_LOGINS=1 "$BIN" 2>&1)
-if grep -q "selftest: logins claude_out=1 waiting=1 in=1 out=1 codex_in=1 device=1 key=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+if grep -q "selftest: logins claude_out=1 waiting=1 in=1 out=1 codex_in=1 device=1 key=1 added=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    logins: Claude Code and Codex logged in and out from the Accounts page"
 else echo "FAIL  logins: Claude Code and Codex logged in and out from the Accounts page"; grep "selftest: logins\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; fail=1; fi
 fresh

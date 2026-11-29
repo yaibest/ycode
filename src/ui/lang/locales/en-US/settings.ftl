@@ -86,6 +86,15 @@ settings-account-name = Name
 settings-account-folder = Config folder
 settings-account-login = Then log in once, in a terminal:
 settings-account-login-claude = Then log in once, in a terminal, and type /login there:
+settings-account-how = How it logs in
+settings-account-how-claudeai = Subscription
+settings-account-how-console = Console
+settings-account-how-sso = SSO
+settings-account-how-chatgpt = ChatGPT
+settings-account-how-device = With a code
+settings-account-how-apikey = API key
+settings-account-after = Once it is added, its sign-in page opens in your browser: finish there, and it shows here as logged in.
+settings-account-after-key = Codex keeps the key in the account's folder; ycode does not.
 settings-account-add = Add
 
 ## About

@@ -2866,7 +2866,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
              * signed out, its login started (the page's link, the prompt for a code), the code given, signed in (email,
              * plan), logged out; one of mock-codex ("lc"): ChatGPT (it completes on its own), a device code (shown), an
              * API key */
-            static int phase, c_out = -1, c_wait = -1, c_in = -1, c_bye = -1, x_in = -1, x_dev = -1, x_key = -1;
+            static int phase, c_out = -1, c_wait = -1, c_in = -1, c_bye = -1, x_in = -1, x_dev = -1, x_key = -1, added = -1;
             static double at;
             ui_auth *la = model_auth("la", false), *lc = model_auth("lc", false);
             #define AUTH_IS(s, st) ((s) && (s)->state == (st))
@@ -2926,11 +2926,24 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 13) {
                 if (!AUTH_IS(lc, YC_AUTH_IN) && yc_now() - at < 15) break;
                 x_key = AUTH_IS(lc, YC_AUTH_IN) && lc->method && !strcmp(lc->method, "apiKey");
+                /* an account added from the dialog logs in at once: its login under way, its page's link there */
+                char folder[1100];
+                snprintf(folder, sizeof folder, "%s/lz", getenv("YCODE_DATA_DIR"));
+                ui_account_test_add(ui, "mock-claude", "Login Z", folder, "claudeai");
+                at = yc_now(); phase = 14; break;
+            }
+            if (phase == 14) {
+                const ui_agent *z = NULL;
+                for (int i = 0; i < M.nagents; i++) if (M.agents[i].name && !strcmp(M.agents[i].name, "Login Z")) z = &M.agents[i];
+                ui_auth *za = z ? model_auth(z->id, false) : NULL;
+                if (!(AUTH_IS(za, YC_AUTH_WAITING) && za->url) && yc_now() - at < 15) break;
+                added = AUTH_IS(za, YC_AUTH_WAITING) && za->url != NULL;
+                if (z) { ui_agent_auth(z->id, 3, NULL, NULL); ui_cmd(CMD_AGENT_ACCOUNT, 0, 0, z->id, NULL, 0, 0); }   /* cancelled, removed */
                 ui_settings_test_close();
-                phase = 14; break;
+                phase = 15; break;
             }
             #undef AUTH_IS
-            fprintf(stderr, "selftest: logins claude_out=%d waiting=%d in=%d out=%d codex_in=%d device=%d key=%d\n", c_out, c_wait, c_in, c_bye, x_in, x_dev, x_key);
+            fprintf(stderr, "selftest: logins claude_out=%d waiting=%d in=%d out=%d codex_in=%d device=%d key=%d added=%d\n", c_out, c_wait, c_in, c_bye, x_in, x_dev, x_key, added);
             clear_env("YCODE_SELFTEST_LOGINS");
             S.step_t = yc_now() - 1.0;
             break;

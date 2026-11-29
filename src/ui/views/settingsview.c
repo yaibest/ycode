@@ -194,8 +194,35 @@ static bool login_command(const ui_agent *a, char *out, size_t cap) {
 
 /* "Add an account" (research/ycode-多账号与多供应商设计.html 2): Claude Code or Codex, a name, a folder; the core
  * writes it into agents.json and links the folder's sessions to the CLI's default ones (core/agent/accounts.c) */
-static struct { bool open; int cli; char name[64], folder[256]; } ACC;
+static struct { bool open; int cli, how; char name[64], folder[256], key[300]; } ACC;
 static const char *const ACC_CLI[] = { "claude-code", "codex-cli" };
+
+/* an account just added, logged in once it is in the catalog (its login started on its row: views/providerview.c) */
+static struct { char name[64], base[96]; char how[32], key[300]; double until; } PENDING;
+static const char *const HOW[2][3] = { { "claudeai", "console", "sso" }, { "chatgpt", "chatgptDeviceCode", "apiKey" } };
+
+/* self test: an account added as the dialog adds it, of any base (a mock's), logged in once listed */
+void ui_account_test_add(cui_ctx *ui, const char *base, const char *name, const char *folder, const char *how) {
+    ui_agent_account_add(base, name, folder);
+    snprintf(PENDING.name, sizeof PENDING.name, "%s", name);
+    snprintf(PENDING.base, sizeof PENDING.base, "%s", base);
+    snprintf(PENDING.how, sizeof PENDING.how, "%s", how);
+    PENDING.key[0] = 0;
+    PENDING.until = cui_time(ui) + 15;
+}
+
+/* the account added a moment ago, once the catalog has it: its login started (the key, if any, handed over and dropped) */
+void ui_account_pending_login(double now) {
+    if (!PENDING.name[0]) return;
+    if (now > PENDING.until) { memset(&PENDING, 0, sizeof PENDING); return; }
+    for (int i = 0; i < M.nagents; i++) {
+        const ui_agent *a = &M.agents[i];
+        if (!a->user || !a->home || !a->name || strcmp(a->name, PENDING.name) || !a->base || strcmp(a->base, PENDING.base)) continue;
+        ui_agent_auth(a->id, 1, PENDING.how, PENDING.key[0] ? PENDING.key : NULL);
+        memset(&PENDING, 0, sizeof PENDING);
+        return;
+    }
+}
 
 static void account_folder_default(void) {   /* ~/.claude-<name>: lower case, a dash for a space */
     snprintf(ACC.folder, sizeof ACC.folder, ACC.cli ? "~/.codex-%s" : "~/.claude-%s", ACC.name[0] ? ACC.name : "2");
@@ -216,7 +243,7 @@ static void account_dialog(cui_ctx *ui) {
     kit_dialog(ui, TR(settings_account_title), &ACC.open, .width = 480, .description = TR(settings_account_desc)) {
         const char *names[2] = { model_agent(ACC_CLI[0]) ? model_agent(ACC_CLI[0])->name : "Claude Code",
                                  model_agent(ACC_CLI[1]) ? model_agent(ACC_CLI[1])->name : "Codex" };
-        if (kit_segmented(ui, "account-cli", names, 2, &ACC.cli)) account_folder_default();
+        if (kit_segmented(ui, "account-cli", names, 2, &ACC.cli)) { account_folder_default(); ACC.how = 0; }
         int f = 0, g = 0;
         cui_column(ui, .width = CUI_FILL, .gap = 4) {   /* each label with its field */
             kit_text(ui, TR(settings_account_name), .small = true, .tone = KIT_TONE_DIM);
@@ -229,24 +256,32 @@ static void account_dialog(cui_ctx *ui) {
             kit_text(ui, TR(settings_account_folder), .small = true, .tone = KIT_TONE_DIM);
             g = kit_input(ui, "account-folder", ACC.folder, sizeof ACC.folder, .framed = true);
         }
-        char login[400];
-        snprintf(login, sizeof login, ACC.cli ? "CODEX_HOME=%s codex login" : "CLAUDE_CONFIG_DIR=%s claude", ACC.folder);
+        /* how it logs in (the CLI's own ways: core/agent/login.c), started as soon as it is added */
         cui_column(ui, .width = CUI_FILL, .gap = 4) {
-            kit_text(ui, ACC.cli ? TR(settings_account_login) : TR(settings_account_login_claude), .small = true, .tone = KIT_TONE_DIM);
-            cui_row(ui, .width = CUI_FILL, .gap = 6, .align = CUI_ALIGN_CENTER) {
-                kit_text(ui, login, .small = true, .mono = true);
-                copy_button(ui, login);
-            }
+            kit_text(ui, TR(settings_account_how), .small = true, .tone = KIT_TONE_DIM);
+            const char *hows[2][3] = { { TR(settings_account_how_claudeai), TR(settings_account_how_console), TR(settings_account_how_sso) },
+                                       { TR(settings_account_how_chatgpt), TR(settings_account_how_device), TR(settings_account_how_apikey) } };
+            kit_segmented(ui, "account-how", hows[ACC.cli], 3, &ACC.how);
         }
+        bool by_key = ACC.cli == 1 && ACC.how == 2;
+        if (by_key) kit_input(ui, "account-key", ACC.key, sizeof ACC.key, .framed = true, .password = true, .placeholder = TR(accounts_apikey));
+        kit_text(ui, by_key ? TR(settings_account_after_key) : TR(settings_account_after), .small = true, .tone = KIT_TONE_DIM);
         kit_dialog_footer(ui) {
             if (kit_button(ui, "account-cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) ACC.open = false;
-            bool ok = ACC.name[0] && ACC.folder[0];
+            bool ok = ACC.name[0] && ACC.folder[0] && (!by_key || ACC.key[0]);
             if ((kit_button(ui, "account-add", TR(settings_account_add), KIT_BUTTON_PRIMARY, ok) || ((f | g) & CUI_SUBMITTED)) && ok) {
                 ui_agent_account_add(ACC_CLI[ACC.cli], ACC.name, ACC.folder);
+                snprintf(PENDING.name, sizeof PENDING.name, "%s", ACC.name);   /* logged in when the catalog has it */
+                snprintf(PENDING.base, sizeof PENDING.base, "%s", ACC_CLI[ACC.cli]);
+                snprintf(PENDING.how, sizeof PENDING.how, "%s", HOW[ACC.cli][ACC.how]);
+                snprintf(PENDING.key, sizeof PENDING.key, "%s", by_key ? ACC.key : "");
+                PENDING.until = cui_time(ui) + 15;
                 ACC.open = false;
             }
         }
     }
+    if (!ACC.open) memset(ACC.key, 0, sizeof ACC.key);   /* not kept in the window */
+    ui_account_pending_login(cui_time(ui));
 }
 
 /* one of the catalog's rows: its name, what it is, copy its login, remove it (agents.json's), whether it can run */

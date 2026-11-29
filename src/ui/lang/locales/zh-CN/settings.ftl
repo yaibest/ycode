@@ -86,6 +86,15 @@ settings-account-name = 名字
 settings-account-folder = 配置文件夹
 settings-account-login = 然后在终端里登录一次：
 settings-account-login-claude = 然后在终端里运行一次，并在里面输入 /login：
+settings-account-how = 登录方式
+settings-account-how-claudeai = 订阅
+settings-account-how-console = Console
+settings-account-how-sso = SSO
+settings-account-how-chatgpt = ChatGPT
+settings-account-how-device = 验证码
+settings-account-how-apikey = API Key
+settings-account-after = 添加后会在浏览器里打开登录页，在那里完成后，这里会显示已登录。
+settings-account-after-key = Key 由 Codex 保存在这个账号的文件夹里，ycode 不保存。
 settings-account-add = 添加
 
 ## 关于

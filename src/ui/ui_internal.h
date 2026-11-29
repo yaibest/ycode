@@ -267,7 +267,9 @@ void ui_agent_account_add(const char *base, const char *name, const char *folder
 void ui_provider_open(const char *id);          /* views/providerview.c: its dialog, for a new provider (NULL) or that one */
 void ui_provider_dialog(cui_ctx *ui);
 void ui_accounts_page(cui_ctx *ui);            /* the settings' Accounts page: a card for each provider */
-void ui_account_open(int cli);                 /* settingsview.c: "Add an account" for Claude Code (0) or Codex (1) */
+void ui_account_open(int cli);
+void ui_account_pending_login(double now);
+void ui_account_test_add(cui_ctx *ui, const char *base, const char *name, const char *folder, const char *how);   /* self test */     /* settingsview.c: an account just added logged in once it is listed */                 /* settingsview.c: "Add an account" for Claude Code (0) or Codex (1) */
 void ui_provider_test_fill(const char *base, int cli, const char *name, const char *url, const char *key);   /* self test */
 void ui_provider_test_fetch(void);
 bool ui_provider_test_waiting(void);
