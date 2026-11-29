@@ -204,6 +204,7 @@
 - `cui_popover_opts.motion`：菜单样式的弹层在菜单外观是无动画（`instant`）时仍然淡入、放大、滑入；输入框的选择菜单用它。
 - `cui_canvas_opts.unclipped`：画布的绘制可以超出自己的矩形（仍受外层裁剪），对话里展开的工具组用它画一条穿过条目间距的竖线。
 - 输入框：`CUI_COMPOSER_PREV` / `_NEXT`（光标在首行按 ↑、末行按 ↓，给应用做历史）、`.caret_end`（光标放到末尾）、`CUI_COMPOSER_FOCUSED`（文字有键盘，⌘S 暂存用）、`.attachment_images`（附件块的缩略图）。
+- 菜单项自己画的图标 `cui_menu_item_opts.icon_paint`（16×16，不接输入，点击归菜单项）：kit 的 `kit_menu_item(.brand = agent id)` 用它在 agent 菜单里画每个 agent 的标志，没有标志的画终端图标；`cui_menu_keep_check_column`：只构建可见行的长菜单（模型菜单）在勾选项滚出视图时保留勾选列，名字不左移。
 - 剪贴板里的图片和文件：`cui_app_clipboard_image`（PNG 字节；macOS 读 PNG/TIFF，Windows 读 “PNG” 格式或 CF_DIB 转 PNG（`cui__png_encode`，软件渲染器里那份 stb_image_write），X11 读 image/png；剪贴板上有文件时算没有图片，因为文件管理器会顺带放图标）、`cui_app_clipboard_files`（文件 URL、CF_HDROP、text/uri-list）；输入框在文本里按粘贴时报 `CUI_COMPOSER_PASTE`（文字照常粘进去）。SDL2、GLFW 报没有。
 
 ycode 这边已做：

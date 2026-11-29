@@ -3379,7 +3379,14 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 if (k && yc_now() - at < 10) break;
                 removed = !k;
                 ui_settings_test_close();
+                at = yc_now(); phase = 9; break;
             }
+            if (phase == 9) {
+                if (yc_now() - at < 0.5) break;
+                static int64_t was = -1;
+                if (was < 0) { was = 0; for (int i = 0; i < M.nthreads; i++) if (M.threads[i]->turn_count > 0) { ui_tab_open_thread(M.threads[i]->id); break; } at = yc_now(); break; }
+                ui_composer_test_agent_menu(); at = yc_now(); phase = 10; break; }   /* each agent with its mark */
+            if (phase == 10) { if (yc_now() - at < 0.6) break; shot("agents-menu"); cui_input_key(ui, CUI_KEY_ESCAPE, true, 0); }
             fprintf(stderr, "selftest: agents once=%d off=%d on=%d added=%d kept=%d removed=%d\n", once, off, on, added, kept, removed);
             clear_env("YCODE_SELFTEST_AGENTS");
             S.step_t = yc_now() - 1.0;

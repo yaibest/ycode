@@ -3,6 +3,8 @@
  * box (crates/winc-app/src/icons/search.rs checkbox, view/git/commit.rs the amend row, Apache-2.0). */
 #include "ui/kit/kit.h"
 #include "ui/ui_internal.h"
+#include "ui/model.h"
+#include "ui/look/brandicons.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -54,8 +56,24 @@ bool kit_dropdown_begin_ex(cui_ctx *ui, const char *id, const kit_dropdown_opts 
 
 bool kit_context_menu_begin(cui_ctx *ui, const char *id) { return cui_context_menu_begin(ui, id); }
 
+typedef struct { char brand[64]; } menu_mark;
+
+static void paint_menu_mark(cui_ctx *ui, cui_rect r, void *user) {
+    const menu_mark *m = user;
+    ui_icon_brand(ui, m->brand, r.x + 1, r.y + 1, r.w - 2, ui_c(ui_pal()->text_muted));
+}
+
 bool kit_menu_item_ex(cui_ctx *ui, const char *label, const kit_menu_item_opts *o) {
     const char *keys = o->shortcut ? o->shortcut : ui_keys(o->keys);
+    const char *brand = o->brand ? model_agent_brand(o->brand) : NULL;   /* a profile: its base's mark */
+    if (o->brand && !(brand && yc_brand_for(brand)))   /* no mark of its own (OMP, one you added) */
+        return cui_menu_item(ui, label, .icon = CUI_ICON_TERMINAL, .shortcut = keys, .checked = o->checked, .disabled = o->disabled, .danger = o->danger);
+    if (o->brand) {
+        menu_mark m;
+        snprintf(m.brand, sizeof m.brand, "%s", brand);
+        return cui_menu_item(ui, label, .icon_paint = paint_menu_mark, .icon_user = &m, .icon_user_size = sizeof m, .shortcut = keys,
+                             .checked = o->checked, .disabled = o->disabled, .danger = o->danger);
+    }
     return cui_menu_item(ui, label, .icon = o->icon, .shortcut = keys, .checked = o->checked, .disabled = o->disabled, .danger = o->danger);
 }
 

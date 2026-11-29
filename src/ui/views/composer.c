@@ -219,6 +219,9 @@ static bool chip_menu(cui_ctx *ui, const char *id, const kit_chip_opts *o, float
     return kit_menu_begin_ex(ui, menu, &(kit_menu_opts){ .placement = CUI_PLACE_TOP_START, .width = width, .motion = true });
 }
 
+static bool test_agent_menu;   /* self test: the agent menu (a started thread's "hand it to") opened */
+void ui_composer_test_agent_menu(void) { test_agent_menu = true; }
+
 /* the agent: its mark and name in one chip; a thread keeps its agent, so there it is only shown */
 static void agent_picker(cui_ctx *ui, ui_thread *t) {
     bool started = t->turn_count > 0;   /* the core's count: its items may not be here yet */
@@ -235,6 +238,7 @@ static void agent_picker(cui_ctx *ui, ui_thread *t) {
     if (started) {   /* it has talked: another agent takes it over (the conversation handed to it, core/agent/handoff.c) */
         bool busy = ui_thread_busy(t) || t->parent;
         if (busy) { kit_chip(ui, "agent-shown", .label = label, .brand = t->agent, .inert = true); return; }
+        if (test_agent_menu) { cui_popover_open(ui, "agent-switch-menu"); test_agent_menu = false; }
         if (chip_menu(ui, "agent-switch", &(kit_chip_opts){ .label = label, .brand = t->agent, .chevron = true, .tip = TR(composer_switch_tip) }, 260, NULL)) {
             kit_menu_label(ui, TR(composer_switch_to));
             int shown = 0;
@@ -242,7 +246,7 @@ static void agent_picker(cui_ctx *ui, ui_thread *t) {
                 if (!M.agents[i].available || cur == &M.agents[i]) continue;
                 shown++;
                 cui_push_id_int(ui, i);
-                if (kit_menu_item(ui, M.agents[i].name, .shortcut = M.agents[i].detail)) ui_cmd(CMD_SET_AGENT, 0, t->id, M.agents[i].id, NULL, 0, 0);
+                if (kit_menu_item(ui, M.agents[i].name, .brand = M.agents[i].id, .shortcut = M.agents[i].detail)) ui_cmd(CMD_SET_AGENT, 0, t->id, M.agents[i].id, NULL, 0, 0);
                 cui_pop_id(ui);
             }
             if (!shown) kit_menu_item(ui, TR(composer_no_agent_found), .disabled = true);
@@ -250,6 +254,7 @@ static void agent_picker(cui_ctx *ui, ui_thread *t) {
         }
         return;
     }
+    if (test_agent_menu) { cui_popover_open(ui, "agent-picker-menu"); test_agent_menu = false; }
     if (chip_menu(ui, "agent-picker", &(kit_chip_opts){ .label = label, .brand = t->agent, .chevron = true }, 240, NULL)) {
         kit_menu_label(ui, TR(common_agent));
         int shown = 0;
@@ -257,7 +262,7 @@ static void agent_picker(cui_ctx *ui, ui_thread *t) {
             if (!M.agents[i].available) continue;
             shown++;
             cui_push_id_int(ui, i);
-            if (kit_menu_item(ui, M.agents[i].name, .checked = cur == &M.agents[i], .shortcut = M.agents[i].detail))
+            if (kit_menu_item(ui, M.agents[i].name, .brand = M.agents[i].id, .checked = cur == &M.agents[i], .shortcut = M.agents[i].detail))
             {
                 if (t->is_draft) yc_replace(&t->agent, M.agents[i].id);   /* a draft's: the thread is made with it */
                 else ui_cmd(CMD_SET_AGENT, 0, t->id, M.agents[i].id, NULL, 0, 0);

@@ -280,6 +280,7 @@ const char *ui_provider_test_status(void);
 void ui_provider_test_tick(int n);
 void ui_provider_test_add(const char *value);
 void ui_provider_test_add_dialog(const char *value);
+void ui_composer_test_agent_menu(void);             /* the composer's agent menu opened next frame */
 void ui_agent_test_edit(const char *id);            /* the Agents page's settings dialog of that agent (NULL: a new ACP one) */
 void ui_agent_test_new(const char *name, const char *command, const char *args);   /* a custom ACP agent saved */
 void ui_agent_test_switch(const char *id);          /* its switch flipped */   /* the add-a-model dialog open with that id typed */
