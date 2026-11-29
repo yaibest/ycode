@@ -50,16 +50,16 @@ set(YC_DIAGRAM src/diagram/mindmap.c src/diagram/scene.c src/diagram/dparse.c sr
 set(YC_MEDIA src/media/image.c)
 # os: all that differs per platform. The core's: commands, PTYs, the login shell's environment,
 # the trash. The UI's: waking its thread, the system's fonts, mapped files.
-set(YC_OS_CORE src/os/env.c src/os/proc.c)   # (daemon_*.c: both the core and the UI's link use it)
+set(YC_OS_CORE src/os/env.c src/os/proc.c)   # (daemon_*.c: both the core and the UI's link use it; perms_*.c: the core's probes, the UI's signature)
 set(YC_OS_UI src/os/sysfont_lang.c)
 if(WIN32)
-    list(APPEND YC_OS_CORE src/os/win32.c src/os/proc_win.c src/os/pty_win.c src/os/trash_win.c src/os/daemon_win.c)
+    list(APPEND YC_OS_CORE src/os/win32.c src/os/proc_win.c src/os/pty_win.c src/os/trash_win.c src/os/daemon_win.c src/os/perms_other.c)
     list(APPEND YC_OS_UI src/os/wake_win.c src/os/sysfont_win.c src/os/filemap_win.c src/os/locale_win.c src/os/notify_other.c)
 elseif(APPLE)
-    list(APPEND YC_OS_CORE src/os/proc_posix.c src/os/pty_posix.c src/os/trash_mac.m src/os/daemon_posix.c)
+    list(APPEND YC_OS_CORE src/os/proc_posix.c src/os/pty_posix.c src/os/trash_mac.m src/os/daemon_posix.c src/os/perms_mac.c)
     list(APPEND YC_OS_UI src/os/wake_mac.m src/os/sysfont_mac.c src/os/filemap_posix.c src/os/locale_mac.c src/os/notify_mac.m)
 else()
-    list(APPEND YC_OS_CORE src/os/proc_posix.c src/os/pty_posix.c src/os/trash_posix.c src/os/daemon_posix.c)
+    list(APPEND YC_OS_CORE src/os/proc_posix.c src/os/pty_posix.c src/os/trash_posix.c src/os/daemon_posix.c src/os/perms_other.c)
     if(CUI_PLATFORM STREQUAL "x11" OR NOT CUI_PLATFORM OR CUI_PLATFORM STREQUAL "auto")
         list(APPEND YC_OS_UI src/os/wake_x11.c src/os/sysfont_fc.c src/os/filemap_posix.c src/os/locale_posix.c src/os/notify_other.c)
         set(YCODE_X11_WAKE ON)
@@ -74,7 +74,7 @@ set(YC_CORE
     src/core/mcp/http.c src/core/mcp/mcp.c
     src/core/agent/drv_acp.c src/core/agent/drv_claude.c src/core/agent/drv_codex.c
     src/core/git/gitops.c src/core/git/gitrepos.c src/core/git/jobs.c
-    src/core/fs/files.c src/core/fs/watch.c src/core/fs/backup.c src/core/fs/attach.c src/core/fs/search.c src/core/fs/format.c src/core/fs/formatters.c
+    src/core/fs/files.c src/core/fs/watch.c src/core/fs/backup.c src/core/fs/attach.c src/core/fs/search.c src/core/fs/format.c src/core/fs/formatters.c src/core/fs/perms.c
     src/core/term/termhost.c src/core/term/runconfig.c)
 # ui: the client, on the UI thread
 set(YC_UI
@@ -87,7 +87,7 @@ set(YC_UI
     src/ui/look/textfit.c src/ui/look/syncolor.c src/ui/look/thumbs.c src/ui/look/pictures.c
     src/ui/views/chrome.c src/ui/views/sidebar.c src/ui/views/threadlist.c src/ui/views/threadpage.c src/ui/views/tabs.c src/ui/views/panes.c src/ui/views/chat.c
     src/ui/views/codeblock.c src/ui/views/composer.c src/ui/views/files.c src/ui/views/gitview.c src/ui/views/annotate.c src/ui/views/importview.c
-    src/ui/views/branches.c src/ui/views/searchview.c src/ui/views/picker.c src/ui/views/settingsview.c src/ui/views/providerview.c src/ui/views/diagram.c
+    src/ui/views/branches.c src/ui/views/searchview.c src/ui/views/picker.c src/ui/views/settingsview.c src/ui/views/providerview.c src/ui/views/permsview.c src/ui/views/diagram.c
     src/ui/editor/editor.c src/ui/editor/docsync.c src/ui/editor/nav.c src/ui/editor/mdpreview.c
     src/ui/term/term.c src/ui/term/termpanel.c
     src/ui/test/selftest.c src/ui/test/bench.c)
@@ -126,7 +126,7 @@ target_include_directories(ycode PRIVATE src third_party/wuffs)
 target_compile_definitions(ycode PRIVATE YCODE_VERSION_TEXT="${PROJECT_VERSION}")
 target_link_libraries(ycode PRIVATE cui::cui uv_a yyjson ycode_sqlite ghostty_vt)
 if(APPLE)
-    target_link_libraries(ycode PRIVATE "-framework Cocoa" "-framework CoreText" "-framework UserNotifications")
+    target_link_libraries(ycode PRIVATE "-framework Cocoa" "-framework CoreText" "-framework UserNotifications" "-framework Security")
 elseif(UNIX)
     target_link_libraries(ycode PRIVATE util)   # forkpty
     if(YCODE_X11_WAKE)

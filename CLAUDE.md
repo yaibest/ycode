@@ -64,7 +64,7 @@
 - 改到 Windows 或 Linux 代码后跑 `tools/check-cross.sh`：用 Zig 交叉做语法检查，因为这里没有 Windows 和 Linux 机器，那两个平台尚未实际运行过。
 - 改 CUI 后，在独立构建目录里跑它的 `ctest`。`cui_test_window_state` 在这台机器上本来就失败（窗口管理器的位置问题），与改动无关。`cui_tests` 另有 6 条已知失败（`tests/test_main.c` 637、1494、1497、1508：下拉选择用指针打开后再用 ↓ ↵ 选，选不中），2026-11-26 核实过不是那天的改动带来的，待排查，怀疑是“用指针打开的菜单一开始没有高亮项”那项改动。
 - 图标：用 yttt 的（`packaging/icons/`，说明见那里的 README）：macOS 包的 `AppIcon.icns`（`CFBundleIconFile`）、Windows 可执行文件的 `AppIcon.ico`（`packaging/windows/ycode.rc`）、各尺寸 PNG、菜单栏 / 托盘用的 `tray/*.rgba`（还没用上）；界面里的标志（开始页、关于页）是 `look/icons.c` 的 `ui_icon_logo`，把 SVG 的三个形状当多边形画，SVG 改了要同步。
-- 打包：`tools/package-macos.sh` 生成 `build-release/ycode.app`（约 3.9 MB），默认 ad hoc 签名；设置 `YCODE_SIGN_ID` / `YCODE_NOTARY_PROFILE` 时做 Developer ID 签名和公证。
+- 打包：`tools/package-macos.sh` 生成 `build-release/ycode.app`（约 3.9 MB）；`tools/make-dev-cert.sh` 建过本机的“ycode dev”证书时用它签名（见平台陷阱的“隐私权限”），否则 ad hoc；设置 `YCODE_SIGN_ID` / `YCODE_NOTARY_PROFILE` 时做 Developer ID 签名和公证。
 - 更新依赖：`tools/build-libghostty-vt.sh`（换 libghostty-vt 时，把它 `pkg/wuffs` 锁定的 `wuffs-v0.4.c` 也复制到 `third_party/wuffs/`）；Winc 的文件类型表（`theme/kinds.rs`）更新后跑 `tools/winc-file-kinds.py` 重新生成 `src/ui/look/filekinds_table.c`（不要手改）；Winc 的语言表更新后跑 `tools/winc-syntax-langs.py` 重新生成 `src/syntax/lang_table.c`，并按 `tests/unit/data/syntax/README.md` 重新生成差分测试的期望结果。
 
 ## 架构约定
@@ -164,6 +164,7 @@
 - **`.cmd` 脚本与 BatBadBut**：npm 安装的 CLI 在 Windows 上多是 `.cmd` 脚本，经 `cmd.exe` 传参有注入风险。尽量解析成 `node.exe` 加脚本路径直接启动；用户输入一律走 stdin，不拼进命令行参数。
 - **ConPTY**：管道必须同步读写，每个会话的输入和输出各占一个线程；`ClosePseudoConsole` 可能阻塞，要在 UI 线程之外调用，并持续读输出直到管道断开。需要较新行为时，随应用附带 NuGet 包里的 `conpty.dll` 和 `OpenConsole.exe`。
 - **macOS 后台进程的隐私权限**：`ycode --core` 用 `responsibility_spawnattrs_setdisclaim` 拉起时它自己负责（访问“文稿”等记在它名下，不随窗口进程，Orca 踩过的坑），但只对 app 包里的可执行文件这样做：开发构建（`build/ycode`，在 `/Volumes/WorkSpace` 这样单独的卷上）带 disclaim 时会卡在 dyld 打开自己（在等“可移除的卷”的授权提示），2026-11-28 实测。`YCODE_CORE_DISCLAIM=0/1` 可以强制。
+- **macOS 隐私权限（TCC）和签名**（2026-11-29，设置的“权限”页 `views/permsview.c`、`os/perms.h`、core 的 `fs/perms.c`）：权限记在“负责进程”名下：从 ycode.app 启动时是 ycode（core 被 disclaim，agent、终端、git 都算 ycode 的）；直接运行 `build/ycode` 时是启动它的终端（`yc_perm_owner`，页面上写明是哪个 app）。TCC 按签名认 app：ad hoc 签名的指定要求是 cdhash，**每次构建都变，系统会忘掉已给的权限、重新询问**；`tools/make-dev-cert.sh` 在单独的 keychain（`~/Library/Keychains/ycode-dev.keychain-db`，密码写在脚本里，只放这张证书，不要管理员密码）里建一张自签名、不受信任的“ycode dev”证书，codesign 按 SHA-1 用它签，指定要求变成“identifier + 证书 leaf”，构建之间不变（`--remove` 删掉并恢复 keychain 列表）。页面：权限记在谁名下和签名、完全磁盘访问（读 `~/Library/Application Support/com.apple.TCC/TCC.db`，不弹窗）、桌面 / 文稿 / 下载 / `/Volumes` 下其他磁盘（RK_PERMS 只报上次检查的结果；“检查”是 `CMD_PERMS_PROBE`，在 BULK 车道列目录，系统没问过的这时弹窗并等答复，所以不在 loop 和 UI 线程上做）、通知（`yc_notify_status` / `_request`）、开发者工具 / 本地网络 / 自动化（系统不给状态，只打开对应的系统设置面板）；页面开着时每 2 s 重读一次。`Info.plist` 有各项的用途说明。自测 PERMS 用 `YCODE_PERMS_HOME` 指向临时目录，不碰真的文件夹、不弹窗。
 - **macOS 分发**：Developer ID 签名 + hardened runtime + notarytool 公证 + staple。不能开 App Sandbox（要启动用户安装的 CLI），所以不上 Mac App Store。
 
 ## CUI 补丁与剩余缺口

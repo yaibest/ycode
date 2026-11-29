@@ -65,6 +65,7 @@ static const struct { int title; const char *icon; } PAGES[SET_PAGES] = {
     [SET_PAGE_ACCOUNTS] = { TR_settings_page_accounts, CUI_ICON_KEY_ROUND },
     [SET_PAGE_TERMINAL] = { TR_settings_page_terminal, CUI_ICON_SQUARE_TERMINAL },
     [SET_PAGE_GIT] = { TR_settings_page_git, CUI_ICON_GIT_BRANCH },
+    [SET_PAGE_PERMISSIONS] = { TR_settings_page_permissions, CUI_ICON_SHIELD },
     [SET_PAGE_KEYS] = { TR_settings_page_keys, CUI_ICON_KEYBOARD },
     [SET_PAGE_ABOUT] = { TR_settings_page_about, CUI_ICON_INFO },
 };
@@ -746,6 +747,7 @@ void ui_settings_window(cui_ctx *ui) {
                             table_rows(ui, V.page);
                             if (V.page == SET_PAGE_AGENTS) agents_page(ui);
                             else if (V.page == SET_PAGE_ACCOUNTS) accounts_page(ui);
+                            else if (V.page == SET_PAGE_PERMISSIONS) ui_permissions_page(ui);
                             else if (V.page == SET_PAGE_KEYS) keys_page(ui, NULL);
                             else if (V.page == SET_PAGE_ABOUT) about_page(ui);
                         }

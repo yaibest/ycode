@@ -46,6 +46,7 @@
  *     picker.c    quick open (⌘P), the command palette and go to line (text/fuzzy.c ranks)
  *     settingsview.c  the settings window (⌘,): pages at the left, their groups of settings at the right (Winc's)
  *     providerview.c  the Agent page's providers and the dialog that adds or changes one (its models fetched, ticked)
+ *     permsview.c the settings' Permissions page: what the system lets ycode reach (RK_PERMS), how to give the rest
  *   editor/       the editor
  *     editor.c    text, caret, selection, undo, find and replace, saving, disk changes
  *     docsync.c   a file changing on disk: one undoable step, merged with unsaved edits
@@ -268,6 +269,9 @@ void ui_agent_account_add(const char *base, const char *name, const char *folder
 void ui_provider_open(const char *id);          /* views/providerview.c: its dialog, for a new provider (NULL) or that one */
 void ui_provider_dialog(cui_ctx *ui);
 void ui_accounts_page(cui_ctx *ui);            /* the settings' Accounts page: a card for each provider */
+void ui_permissions_page(cui_ctx *ui);         /* the settings' Permissions page (permsview.c) */
+void ui_permissions_test_check_all(void);      /* self test: its "Check All" pressed */
+bool ui_permissions_test_state(int *full, int *granted, int *denied, int *absent, int *unknown, char *owner, size_t cap);
 void ui_account_open(int cli);
 void ui_account_pending_login(double now);
 void ui_account_test_add(cui_ctx *ui, const char *base, const char *name, const char *folder, const char *how);   /* self test */     /* settingsview.c: an account just added logged in once it is listed */                 /* settingsview.c: "Add an account" for Claude Code (0) or Codex (1) */

@@ -18,4 +18,11 @@ void yc_notify_remove(const char *id);
 /* the oldest answer given on one: its id, YC_NOTIFY_*; false none */
 bool yc_notify_take(char *id, size_t cap, int *action);
 
+/* whether ycode may show them (the settings' permissions page): as last read; refresh reads it again (the UI
+ * is woken when it has), request asks the system's question when it has not been asked yet */
+enum { YC_NOTIFY_NONE /* none here */, YC_NOTIFY_UNDECIDED, YC_NOTIFY_DENIED, YC_NOTIFY_ALLOWED };
+int yc_notify_status(void);
+void yc_notify_refresh(void);
+void yc_notify_request(void);
+
 #endif

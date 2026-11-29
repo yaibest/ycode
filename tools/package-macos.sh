@@ -1,5 +1,7 @@
 #!/bin/sh
-# Builds a Release ycode.app. Signs it ad hoc by default; with
+# Builds a Release ycode.app. Signs it with this Mac's own "ycode dev" certificate when tools/make-dev-cert.sh
+# made one (the same signature every build, so macOS keeps the permissions given to the app), else ad hoc
+# (the system forgets them with each build); with
 #   YCODE_SIGN_ID="Developer ID Application: ..."  it signs with hardened runtime,
 #   YCODE_NOTARY_PROFILE=<keychain profile>        it also notarizes and staples (xcrun notarytool).
 set -eu
@@ -17,6 +19,18 @@ if [ -n "${YCODE_SIGN_ID:-}" ]; then
         xcrun stapler staple "$APP"
     fi
 else
-    codesign --force --sign - "$APP"   # ad hoc: runs here, Gatekeeper blocks it elsewhere
+    KC="$HOME/Library/Keychains/ycode-dev.keychain-db"
+    DEV=""
+    if [ -e "$KC" ]; then
+        security unlock-keychain -p ycode-dev "$KC" 2>/dev/null || true   # tools/make-dev-cert.sh's keychain (after a restart it is locked)
+        DEV=$(security find-identity -p codesigning "$KC" 2>/dev/null | awk 'index($0, "\"ycode dev\"") { print $2; exit }')
+    fi
+    if [ -n "$DEV" ]; then
+        codesign --force --sign "$DEV" "$APP"   # self-signed: runs here, keeps its permissions across builds
+        echo "signed with ycode dev ($DEV)"
+    else
+        codesign --force --sign - "$APP"   # ad hoc: runs here, Gatekeeper blocks it elsewhere; permissions asked again each build
+        echo "signed ad hoc (tools/make-dev-cert.sh: a certificate that keeps permissions across builds)"
+    fi
 fi
 echo "$APP"

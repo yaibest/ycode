@@ -10,7 +10,8 @@
 #include <string.h>
 
 static bool available;
-static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;   /* guards answers: the center's queue adds, the UI thread takes */
+static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;   /* guards answers and status: the center's queue writes, the UI thread reads */
+static int status = YC_NOTIFY_UNDECIDED;
 static struct { char id[128]; int action; } answers[YC_NOTIFY_ANSWERS];
 static int nanswers;
 
@@ -60,7 +61,7 @@ bool yc_notify_init(const char *allow_label, const char *reject_label) {
                                                                              options:UNNotificationCategoryOptionNone];
         [c setNotificationCategories:[NSSet setWithObject:ask]];
         [c requestAuthorizationWithOptions:(UNAuthorizationOptionAlert | UNAuthorizationOptionSound)
-                         completionHandler:^(BOOL granted, NSError *error) { (void)granted; (void)error; }];
+                         completionHandler:^(BOOL granted, NSError *error) { (void)granted; (void)error; yc_notify_refresh(); }];
     }
     available = true;
     return true;
@@ -97,4 +98,35 @@ bool yc_notify_take(char *id, size_t cap, int *action) {
     }
     pthread_mutex_unlock(&lock);
     return got;
+}
+
+int yc_notify_status(void) {
+    if (!available) return YC_NOTIFY_NONE;
+    pthread_mutex_lock(&lock);
+    int s = status;
+    pthread_mutex_unlock(&lock);
+    return s;
+}
+
+void yc_notify_refresh(void) {
+    if (!available) return;
+    @autoreleasepool {
+        [UNUserNotificationCenter.currentNotificationCenter getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings *settings) {
+            UNAuthorizationStatus a = settings.authorizationStatus;
+            int s = a == UNAuthorizationStatusNotDetermined ? YC_NOTIFY_UNDECIDED : a == UNAuthorizationStatusDenied ? YC_NOTIFY_DENIED : YC_NOTIFY_ALLOWED;
+            pthread_mutex_lock(&lock);
+            bool changed = s != status;
+            status = s;
+            pthread_mutex_unlock(&lock);
+            if (changed) yc_wake_ui();
+        }];
+    }
+}
+
+void yc_notify_request(void) {
+    if (!available) return;
+    @autoreleasepool {
+        [UNUserNotificationCenter.currentNotificationCenter requestAuthorizationWithOptions:(UNAuthorizationOptionAlert | UNAuthorizationOptionSound)
+                                                                          completionHandler:^(BOOL granted, NSError *error) { (void)granted; (void)error; yc_notify_refresh(); }];
+    }
 }

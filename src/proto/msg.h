@@ -163,6 +163,8 @@ enum {
                               2 the code its sign-in page gave (s2), 3 cancel the login, 4 log out; EV_AGENT_AUTH */
     CMD_PROVIDER_MODELS,   /* a provider's models listed: seq the client's, s1 its base URL, s2 its key (empty: the stored one of
                               agent s3), s4 where its list is (empty: guessed); EV_PROVIDER_MODELS (core/agent/providers.c) */
+    CMD_PERMS_PROBE,       /* s1 a folder of RK_PERMS's (empty: every one): its listing read, which may show the system's prompt
+                              (core/fs/perms.c); RK_PERMS changes */
     /* new kinds go at the end (both enums): a core and a client of different builds number them the same (YC_PROTO_VERSION) */
 };
 
@@ -247,6 +249,9 @@ enum {
     RK_IMAGE,          /* id a root, n the longest side wanted (pixels), path a picture (PNG, JPEG): "w \t h \t width \t height" (as
                           sent, scaled down to n; as in the file) and a newline, then RGBA8, w*h*4 bytes (core/fs/files.c, decoded with
                           media/image.c). A new version is a change on disk. RES_ERROR: not there, not a picture shown, too large */
+    RK_PERMS,          /* the system's permissions for what the core and its programs touch (os/perms.h), a line each: "system 	 mac|windows|linux",
+                          "owner 	 app" (whose they are when not ycode's; empty: ycode's), "full 	 state", then "dir 	 kind 	 state 	 path"
+                          (state YC_PERM_*; a folder not probed yet is UNKNOWN, or GRANTED under Full Disk Access) */
     RK_KINDS
 };
 enum { RES_SNAP = 1, RES_DELTA, RES_SAME, RES_ERROR, RES_GONE };
