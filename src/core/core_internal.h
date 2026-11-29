@@ -320,6 +320,7 @@ char *yc_agent_expand(const char *raw, char **missing);   /* ${NAME} from the lo
 /* providers.c: a provider's models (CMD_PROVIDER_MODELS, EV_PROVIDER_MODELS) */
 void yc_provider_models(int64_t seq, const char *url, const char *key, const char *agent, const char *models_url);
 void yc_provider_sweep(void);
+int yc_curl_get(const char *cfg, const char *url, const char *key, char **out, size_t *body, char **err);   /* providers.c: on the pool */
 void yc_agent_auth(const char *agent, int op, const char *arg, const char *key);   /* CMD_AGENT_AUTH (login.c) */                    /* at start: curl config files left behind */
 char *yc_models_parse(const char *json, size_t len);   /* any API's list of models as [{value, name}], NULL none */
 int yc_models_urls(const char *base, const char *models_url, char **out, int max);   /* where a list may be */

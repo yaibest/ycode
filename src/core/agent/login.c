@@ -338,6 +338,52 @@ static void codex_start(auth *a, const yc_agent *ag, int op, const char *method,
     emit(a);
 }
 
+/* ---- Codex: the address a ChatGPT sign-in ended on, when the browser could not reach codex's local server (another
+ * machine's browser, a page that did not load): fetched here, on this machine, it finishes the login as the redirect
+ * would have (account/login/completed comes as usual). Only this computer's addresses, with a code in them. ---- */
+
+typedef struct { char *agent, *url, *cfg, *err; int code; } callback_job;
+
+static bool local_callback(const char *url) {
+    static const char *const OK[] = { "http://localhost:", "http://127.0.0.1:", "http://[::1]:" };
+    bool local = false;
+    for (size_t i = 0; i < sizeof OK / sizeof OK[0]; i++) local |= !strncmp(url, OK[i], strlen(OK[i]));
+    return local && strstr(url, "code=") && strlen(url) < 4096 && !strpbrk(url, " \t\r\n\"");
+}
+
+static void callback_work(void *u) {
+    callback_job *j = u;
+    char *out = NULL;
+    size_t body = 0;
+    j->code = yc_curl_get(j->cfg, j->url, NULL, &out, &body, &j->err);
+    free(out);
+}
+
+static void callback_after(void *u, bool ran) {
+    callback_job *j = u;
+    auth *a = find(j->agent, false);
+    if (a && ran && (j->code < 200 || j->code >= 400) && a->state == YC_AUTH_WAITING) {   /* still waiting: why, under it */
+        char *why = j->err ? yc_strdup(j->err) : yc_printf("HTTP %d", j->code);
+        yc_replace(&a->error, why);
+        free(why);
+        emit(a);
+    }
+    free(j->agent); free(j->url); free(j->cfg); free(j->err);
+    free(j);
+}
+
+static void codex_callback(auth *a, const char *url) {
+    if (!local_callback(url)) { yc_replace(&a->error, YC_T("core-auth-callback-bad")); emit(a); return; }
+    free(a->error); a->error = NULL;
+    callback_job *j = calloc(1, sizeof *j);
+    if (!j) abort();
+    static unsigned n;
+    j->agent = yc_strdup(a->agent);
+    j->url = yc_strdup(url);
+    j->cfg = yc_printf("%s/curl-%u-cb%u.cfg", CORE.data_dir, (unsigned)uv_os_getpid(), ++n);   /* swept at start (providers.c) */
+    yc_sched(&(yc_task_opts){ .lane = YC_LANE_NET, .seconds = 20 }, callback_work, callback_after, j);
+}
+
 /* ---- the deadline, the command ---- */
 
 static void on_deadline(uv_timer_t *t) {
@@ -367,8 +413,10 @@ void yc_agent_auth(const char *agent, int op, const char *arg, const char *key) 
             claude_login(a, ag, arg);
         }
         break;
-    case OP_CODE:   /* the code the sign-in page gave, for Claude's prompt */
-        if (a->rpc && !a->codex && arg && *arg) { char *line = yc_printf("%s\n", arg); yc_rpc_write_raw(a->rpc, line); free(line); }
+    case OP_CODE:   /* what the sign-in page gave: Claude's code (for its prompt), the address a Codex sign-in ended on */
+        if (!a->rpc || !arg || !*arg) break;
+        if (a->codex) codex_callback(a, arg);
+        else { char *line = yc_printf("%s\n", arg); yc_rpc_write_raw(a->rpc, line); free(line); }
         break;
     case OP_CANCEL:
         if (a->rpc && a->codex && a->login_ref) { const char *kv[] = { "loginId", a->login_ref, NULL }; int64_t id; cx_request(a, &id, "account/login/cancel", kv); }

@@ -166,6 +166,10 @@ typedef struct kit_dropdown_opts {
     float width;
 } kit_dropdown_opts;
 bool kit_dropdown_begin_ex(cui_ctx *ui, const char *id, const kit_dropdown_opts *o);
+/* a form's choice: a framed field as wide as its row, the value at the left, a chevron at the right, its menu under it
+ * as wide as it (the caller adds kit_menu_items, then kit_menu_end) */
+bool kit_select_field_begin(cui_ctx *ui, const char *id, const char *value);
+#define kit_select_field(ui, id, value) for (int kit__sf = kit_select_field_begin((ui), (id), (value)); kit__sf; kit__sf = 0, kit_menu_end(ui))
 #define kit_dropdown(ui, id, ...) for (int kit__d = kit_dropdown_begin_ex((ui), (id), &(kit_dropdown_opts){ ._ = 0, __VA_ARGS__ }); kit__d; kit__d = 0, kit_menu_end(ui))
 
 bool kit_context_menu_begin(cui_ctx *ui, const char *id);

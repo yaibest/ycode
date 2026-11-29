@@ -73,19 +73,33 @@ static bool write_cfg(const char *path, const char *url, const char *key) {
     return ok;
 }
 
+/* On the pool: a GET of url with curl, its config (the URL, the key's headers) in a 0600 file at cfg removed after.
+ * Returns the HTTP status (0: no answer), *out the whole output (the body, then a line with the status; NULL when
+ * curl could not run), *err set to a reason when there is no answer. */
+int yc_curl_get(const char *cfg, const char *url, const char *key, char **out, size_t *body, char **err) {
+    *out = NULL;
+    *body = 0;
+    if (!write_cfg(cfg, url, key)) { yc_replace(err, "Could not write a temporary file in the data folder."); return 0; }
+    char *argv[] = { "curl", "-K", (char *)cfg, NULL };
+    int rc = yc_run(NULL, argv, NULL, out, MODELS_BODY_MAX);
+    remove(cfg);
+    if (rc == YC_RUN_FAILED && !*out) { yc_replace(err, "curl could not be run (is it installed?)."); return 0; }
+    if (rc == YC_RUN_TIMEOUT || rc == YC_RUN_CANCELLED) { free(*out); *out = NULL; yc_replace(err, "The request took too long."); return 0; }
+    const char *nl = *out ? strrchr(*out, '\n') : NULL;
+    *body = nl ? (size_t)(nl - *out) : 0;
+    return nl ? atoi(nl + 1) : 0;
+}
+
 /* on the pool: each URL until one lists models */
 static void fetch_work(void *u) {
     fetch_job *j = u;
     for (int i = 0; i < j->nurls && !j->models; i++) {
-        if (!write_cfg(j->cfg, j->urls[i], j->key)) { yc_replace(&j->err, "Could not write a temporary file in the data folder."); break; }
-        char *argv[] = { "curl", "-K", j->cfg, NULL }, *out = NULL;
-        int rc = yc_run(NULL, argv, NULL, &out, MODELS_BODY_MAX);
-        remove(j->cfg);
-        if (rc == YC_RUN_FAILED && !out) { yc_replace(&j->err, "curl could not be run (is it installed?)."); break; }
-        if (rc == YC_RUN_TIMEOUT || rc == YC_RUN_CANCELLED) { free(out); yc_replace(&j->err, "The request took too long."); break; }
-        const char *nl = out ? strrchr(out, '\n') : NULL;
-        int code = nl ? atoi(nl + 1) : 0;
-        size_t body = nl ? (size_t)(nl - out) : 0;
+        char *out = NULL;
+        size_t body = 0;
+        char *why = NULL;
+        int code = yc_curl_get(j->cfg, j->urls[i], j->key, &out, &body, &why);
+        if (!out && why) { free(j->err); j->err = why; break; }
+        free(why);
         char *models = code == 200 ? yc_models_parse(out, body) : NULL;
         if (models && strcmp(models, "[]")) j->models = models;
         else {

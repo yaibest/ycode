@@ -1077,18 +1077,19 @@ ls "$WORK/data"/curl-*.cfg >/dev/null 2>&1 && { echo "FAIL  providers: a curl co
 # the CLIs' logins from the Accounts page (core/agent/login.c) on the mocks: an account folder of mock-claude (claude auth
 # status / login with a code / logout) and one of mock-codex (app-server account/read, login by ChatGPT, device code, key)
 fresh
-mkdir -p "$WORK/la" "$WORK/lc"
+mkdir -p "$WORK/la" "$WORK/lc" "$WORK/lm" && touch "$WORK/lm/manual"   # lm: its sign-in finishes only by the address pasted
 python3 -I - "$WORK/data/agents.json" "$WORK" <<'PY'
 import json, sys
 path, w = sys.argv[1], sys.argv[2]
 agents = json.load(open(path))
-agents += [{"id": "la", "name": "Login A", "base": "mock-claude", "home": w + "/la"}, {"id": "lc", "name": "Login C", "base": "mock-codex", "home": w + "/lc"}]
+agents += [{"id": "la", "name": "Login A", "base": "mock-claude", "home": w + "/la"}, {"id": "lc", "name": "Login C", "base": "mock-codex", "home": w + "/lc"},
+           {"id": "lm", "name": "Login M", "base": "mock-codex", "home": w + "/lm"}]
 json.dump(agents, open(path, "w"))
 PY
 run "base for the logins"
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_LOGINS=1 "$BIN" 2>&1)
-if grep -q "selftest: logins claude_out=1 waiting=1 in=1 out=1 codex_in=1 device=1 key=1 added=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+if grep -q "selftest: logins claude_out=1 waiting=1 in=1 out=1 codex_in=1 device=1 key=1 added=1 refused=1 pasted=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    logins: Claude Code and Codex logged in and out from the Accounts page"
 else echo "FAIL  logins: Claude Code and Codex logged in and out from the Accounts page"; grep "selftest: logins\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; fail=1; fi
 fresh

@@ -183,6 +183,36 @@ static void paint_select(cui_ctx *ui, cui_rect r, void *user) {
     cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, (cui_vec2){ r.x + 10 + room - w, ui_text_top(ui, CUI_FONT_BODY, UI_FONT, r.y, r.h) }, ui_c(p->text_muted), shown, -1);
 }
 
+#define SELECT_FIELD_H 34.0f   /* a framed input's height (a dialog's form) */
+
+typedef struct { char text[160]; bool hovered, open; } select_field_paint;
+
+static void paint_select_field(cui_ctx *ui, cui_rect r, void *user) {
+    const select_field_paint *s = user;
+    const yc_palette *p = ui_pal();
+    cui_draw_rect_border(ui, r, CUI_CORNERS(UI_RADIUS_ROW), s->hovered || s->open ? ui_over(p->editor_bg, p->hover) : ui_c(p->editor_bg),
+                         s->open ? ui_c(p->accent) : ui_c(p->border), 1.0f);
+    float room = r.w - 12 - 30;
+    char shown[160];
+    ui_fit_text(ui, CUI_FONT_BODY, UI_FONT, s->text, room, false, shown, sizeof shown);
+    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, (cui_vec2){ r.x + 12, ui_text_top(ui, CUI_FONT_BODY, UI_FONT, r.y, r.h) }, ui_c(p->text), shown, -1);
+    ui_icon_chevron(ui, r.x + r.w - 16, r.y + r.h / 2, 5.0f, 1.57079633f, ui_c(p->text_dim));
+}
+
+bool kit_select_field_begin(cui_ctx *ui, const char *id, const char *value) {
+    char mid[96];
+    snprintf(mid, sizeof mid, "%s-menu", id);
+    select_field_paint s;
+    memset(&s, 0, sizeof s);
+    snprintf(s.text, sizeof s.text, "%s", value ? value : "");
+    s.hovered = ui_hovering(ui, id);
+    s.open = cui_popover_is_open(ui, mid);
+    if (ui_painted(ui, id, CUI_FILL, CUI_PX(SELECT_FIELD_H), paint_select_field, &s, sizeof s).clicked) cui_popover_toggle(ui, mid);
+    if (s.hovered) cui_set_cursor(ui, CUI_CURSOR_HAND);
+    cui_rect at = cui_last_rect(ui);
+    return kit_menu_begin_ex(ui, mid, &(kit_menu_opts){ .placement = CUI_PLACE_BOTTOM_START, .width = at.w > 160 ? at.w : 160 });
+}
+
 bool kit_select(cui_ctx *ui, const char *id, const char *const *labels, int n, int *index, float width) {
     char mid[96];
     snprintf(mid, sizeof mid, "%s-menu", id);

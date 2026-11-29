@@ -152,6 +152,25 @@ for line in sys.stdin:
             with open(st, "w") as f: json.dump({"type": "apiKey"}, f)
             send({"id": rid, "result": {"type": "apiKey"}})
         else:
+            home = os.environ.get("CODEX_HOME") or os.environ.get("YCODE_DATA_DIR") or "."
+            if p.get("type") == "chatgpt" and os.path.exists(os.path.join(home, "manual")):
+                # as codex does it: a local server the sign-in page redirects to (/auth/callback?code=...); here only
+                # the address pasted into ycode reaches it, and "good" is the code that signs in
+                import http.server
+                class CB(http.server.BaseHTTPRequestHandler):
+                    def do_GET(self):
+                        ok = self.path.startswith("/auth/callback") and "code=good" in self.path
+                        if ok:
+                            with open(st, "w") as f: json.dump({"type": "chatgpt", "email": "manual@example.com", "planType": "pro"}, f)
+                        self.send_response(200 if ok else 400); self.end_headers(); self.wfile.write(b"done" if ok else b"bad code")
+                        if ok: note("account/login/completed", {"loginId": "L1", "success": True, "error": None})
+                    def log_message(self, *a): pass
+                srv = http.server.HTTPServer(("127.0.0.1", 0), CB)
+                threading.Thread(target=srv.serve_forever, daemon=True).start()
+                port = srv.server_address[1]
+                send({"id": rid, "result": {"type": "chatgpt", "loginId": "L1",
+                                            "authUrl": "https://example.test/codex-auth?redirect_uri=http%%3A%%2F%%2Flocalhost%%3A%d%%2Fauth%%2Fcallback" % port}})
+                continue
             if p.get("type") == "chatgptDeviceCode":
                 send({"id": rid, "result": {"type": "chatgptDeviceCode", "loginId": "L1", "userCode": "ABCD-1234", "verificationUrl": "https://example.test/device"}})
             else:
