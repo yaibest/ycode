@@ -469,9 +469,8 @@ static void login_panel(cui_ctx *ui, const ui_agent *a, ui_auth *s) {
             }
         }
     }
-    /* a Codex sign-in page: opened once (codex does not open it itself; Claude's CLI does); not in the self tests */
-    if (s->codex && s->url && strcmp(s->opened, s->url) && !getenv("YCODE_SELFTEST")) cui_app_open_url(s->url);
-    if (s->url) snprintf(s->opened, sizeof s->opened, "%s", s->url);
+    /* the page is not opened for the person: they open or copy it themselves (an address longer than a buffer kept to
+     * open it "once" was opened again every frame) */
 }
 
 /* a folder as a row shows it: ~ for the home folder, the middle left out past PATH_SHOWN characters (a path has no

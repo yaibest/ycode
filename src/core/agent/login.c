@@ -7,7 +7,7 @@
  *                a link to use when that does not work, then waits for a code pasted on its stdin; the window shows the
  *                link and a field for the code. It ends 0 when logged in. `claude auth logout`.
  *   Codex        `codex app-server`, started for the while: account/read; account/login/start with chatgpt (an authUrl
- *                the window opens), chatgptDeviceCode (a code to enter at a URL) or apiKey; account/login/completed when
+ *                the person opens from the window), chatgptDeviceCode (a code to enter at a URL) or apiKey; account/login/completed when
  *                done; account/logout; account/login/cancel.
  *
  * No credential passes through ycode but a Codex API key typed for apiKey login, handed to codex and not kept. */

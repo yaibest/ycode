@@ -152,7 +152,6 @@ typedef struct {
     char *email, *plan, *method, *expires, *url, *user_code, *error;
     bool needs_code, codex;
     double asked;                 /* when the window last asked for its state (cui time), 0 never */
-    char opened[300];             /* the login page the window opened for it (a Codex one, once) */
 } ui_auth;
 
 /* a provider's models as its API listed them (EV_PROVIDER_MODELS), for the settings window's provider dialog */
