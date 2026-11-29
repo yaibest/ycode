@@ -3515,6 +3515,52 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.0;
             break;
         }
+        if (getenv("YCODE_SELFTEST_PANELFIT") && yc_now() - S.step_t > 1.5) {
+            /* C's panel with a Markdown file (its three preview buttons) while the window is made narrower and wider:
+             * maximize and close always inside the card (they were cut off when the panel was wider than its room) */
+            static const int widths[] = { 1400, 1300, 1250, 1200, 1150, 1100, 1050, 1000, 980, 950, 1250, 1500 };
+            static int phase, k, inside = 1, seen = 0;
+            static double at;
+            if (phase == 0) {
+                ui_pref_set(PREF_LAYOUT, LAYOUT_THREAD);
+                M.panel_open = true; M.panel_view = false;
+                M.page_width = 718;   /* a wide page: the panel gets what is left */
+                for (int i = 0; i < M.ntabs; i++) if (M.tabs[i].kind == TAB_FILE && M.tabs[i].path && strstr(M.tabs[i].path, ".md")) ui_tab_activate(i);
+                k = 0; cui_app_set_size(app, widths[0], 800); at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if (yc_now() - at < 1.0) break;
+                cui_rect close, card;
+                ui_threadpage_test_fit(&close, &card);
+                bool ok = close.w > 0 && card.w > 0 && close.x + close.w <= card.x + card.w + 0.5f && close.x >= card.x;
+                if (close.w > 0) seen++;
+                cui_vec2 vp = cui_viewport_size(ui);
+                fprintf(stderr, "selftest: panelfit at %d viewport %.0f close %.0f+%.0f card %.0f+%.0f%s\n", widths[k], vp.x, close.x, close.w, card.x, card.w, ok ? "" : " OUT");
+                if (!ok) inside = 0;
+                if (k == 6) shot("panel-fit-narrow");   /* one shot: reading back right after a resize is not safe on Metal */
+                if (++k < (int)(sizeof widths / sizeof widths[0])) { cui_app_set_size(app, widths[k], 800); at = yc_now(); break; }
+                k = 0; phase = 2; at = yc_now(); break;
+            }
+            static const float pages[] = { 360, 600, 760, 820, 900, 1000 };   /* the page's divider dragged: the panel down to its least */
+            if (phase == 2) {
+                if (k == 0 && yc_now() - at < 0.05) { M.page_width = pages[0]; break; }
+                if (yc_now() - at < 0.6) break;
+                cui_rect close, card;
+                ui_threadpage_test_fit(&close, &card);
+                bool ok = close.w > 0 && close.x + close.w <= card.x + card.w + 0.5f && close.x >= card.x;
+                fprintf(stderr, "selftest: panelfit page %.0f close %.0f+%.0f card %.0f+%.0f%s\n", pages[k], close.x, close.w, card.x, card.w, ok ? "" : " OUT");
+                if (!ok) inside = 0;
+                if (k == 5) shot("panel-fit-least");
+                if (++k < (int)(sizeof pages / sizeof pages[0])) { M.page_width = pages[k]; at = yc_now(); break; }
+                phase = 3; break;
+            }
+            ui_pref_set(PREF_LAYOUT, LAYOUT_IDE);
+            M.panel_open = false;
+            fprintf(stderr, "selftest: panelfit inside=%d seen=%d\n", inside, seen);
+            clear_env("YCODE_SELFTEST_PANELFIT");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_RELINK") && yc_now() - S.step_t > 1.5) {
             /* the core ended under the window (as "End the background process" does): the window reconnects to a new
              * one, which greets it with the saved state again; its tabs stay as they were (not the saved ones added) */

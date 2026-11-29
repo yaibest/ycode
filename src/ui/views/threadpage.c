@@ -15,7 +15,7 @@
 #include <string.h>
 
 #define PAGE_DEFAULT 560.0f   /* the page's width beside the open panel until dragged */
-#define PAGE_MIN 360.0f
+#define PAGE_MIN 440.0f      /* the page's content needs about this much (the composer's row of pickers) */
 #define PANEL_MIN 360.0f
 #define PAGE_NARROW 900.0f    /* narrower: the open panel covers the page */
 #define DRAWER_DEFAULT 260.0f /* the drawer's width until dragged */
@@ -148,10 +148,17 @@ static void launcher(cui_ctx *ui) {
 /* The panel's bar (research/ycode-root与会话草稿设计.html 4): each way in once. The drawer's switch (its
  * views are chosen in the drawer), the root's tabs and the terminals' (a tab like the others when they
  * are the panel's), then new tab, maximize and close. */
+static cui_rect test_close, test_card;   /* self test: the close button and the card, as last laid out */
+void ui_threadpage_test_fit(cui_rect *close, cui_rect *card) { *close = test_close; *card = test_card; }
+
 #define PANEL_BAR_RIGHT 12   /* the bar's right padding: close clear of the window's rounded corner */
 
 static void panel_bar(cui_ctx *ui, float w) {
-    cui_row(ui, .width = CUI_FILL, .height = CUI_PX(UI_TOP_BAR), .align = CUI_ALIGN_CENTER, .pad_left = UI_TAB_INSET, .pad_right = PANEL_BAR_RIGHT, .gap = UI_TAB_GAP) {
+    /* what is really there, as last laid out: the bar's width (the panel may be narrower than w: revealed as it
+     * grows, the card narrower than estimated) and the right end's (the preview buttons fade in at their own size) */
+    cui_rect bar_was = cui_get_rect(ui, cui_make_id(ui, "panel-bar")), right_was = cui_get_rect(ui, cui_make_id(ui, "panel-bar-end"));
+    if (bar_was.w > 0 && bar_was.w < w) w = bar_was.w;
+    cui_row(ui, .id = "panel-bar", .width = CUI_FILL, .height = CUI_PX(UI_TOP_BAR), .align = CUI_ALIGN_CENTER, .pad_left = UI_TAB_INSET, .pad_right = PANEL_BAR_RIGHT, .gap = UI_TAB_GAP) {
         if (ui_icon_toggle(ui, "pv-drawer", ICON_FILES, UI_BUTTON, ui_tip(TR(panel_drawer), UI_K_VIEW_FILES), M.panel_view)) {
             if (M.panel_view) M.panel_view = false;
             else ui_panel_show_view(M.sidebar_view);
@@ -167,8 +174,9 @@ static void panel_bar(cui_ctx *ui, float w) {
          * (the drawer's switch and the line, ＋ after the tabs, the modes, maximize and close) */
         /* the tabs' box is exactly what the buttons leave (a FILL box grows to its content: a tab wider than the
          * room pushed maximize and close out of a narrow panel); inside it the tabs clip */
-        float box = w - UI_TAB_INSET - PANEL_BAR_RIGHT - (UI_BUTTON + UI_TAB_GAP) - (1 + UI_TAB_GAP)
-                  - (modes ? 3 * (UI_BUTTON + UI_TAB_GAP) : 0) - 2 * (UI_BUTTON + UI_TAB_GAP);
+        float end = (modes ? 3 * (UI_BUTTON + UI_TAB_GAP) : 0) + 2 * (UI_BUTTON + UI_TAB_GAP) - UI_TAB_GAP;   /* modes, maximize, close */
+        if (right_was.w > end) end = right_was.w;
+        float box = w - UI_TAB_INSET - PANEL_BAR_RIGHT - (UI_BUTTON + UI_TAB_GAP) - (1 + UI_TAB_GAP) - end - UI_TAB_GAP;
         if (box < 0) box = 0;
         float room = box - (UI_BUTTON + UI_TAB_GAP) - (term ? ui_tabs_pseudo_width(ui, TR(chat_terminal)) + UI_TAB_GAP : 0) - 8;
         if (room < 1) room = 1;   /* 0 would mean "no limit" to the strip */
@@ -183,10 +191,13 @@ static void panel_bar(cui_ctx *ui, float w) {
             if (ui_icon_button(ui, "panel-new", ICON_PLUS, UI_BUTTON, TR(panel_new_tab))) { M.panel_term = false; M.active_tab = -1; }
             ui_drag_area(ui, "drag-panel", CUI_FILL);   /* the rest: moves the window */
         }
-        if (!M.panel_term) ui_preview_modes(ui);   /* a Markdown file's source / split / preview */
-        if (ui_icon_button(ui, "panel-max", M.panel_max ? ICON_RESTORE : ICON_MAXIMIZE, UI_BUTTON, M.panel_max ? TR(term_restore) : TR(term_maximize)))
-            M.panel_max = !M.panel_max;
-        if (ui_icon_button(ui, "panel-close", ICON_CLOSE, UI_BUTTON, TR(panel_close))) { M.panel_open = false; M.panel_max = false; }
+        cui_row(ui, .id = "panel-bar-end", .gap = UI_TAB_GAP, .align = CUI_ALIGN_CENTER) {   /* measured: the tabs get the rest */
+            if (!M.panel_term) ui_preview_modes(ui);   /* a Markdown file's source / split / preview */
+            if (ui_icon_button(ui, "panel-max", M.panel_max ? ICON_RESTORE : ICON_MAXIMIZE, UI_BUTTON, M.panel_max ? TR(term_restore) : TR(term_maximize)))
+                M.panel_max = !M.panel_max;
+            if (ui_icon_button(ui, "panel-close", ICON_CLOSE, UI_BUTTON, TR(panel_close))) { M.panel_open = false; M.panel_max = false; }
+            test_close = cui_last_rect(ui);
+        }
     }
 }
 
@@ -294,6 +305,11 @@ void ui_threadpage_main(cui_ctx *ui) {
     float vw = cui_viewport_size(ui).x;
     float side = M.sidebar_shown ? (M.sidebar_width > 0 ? M.sidebar_width : UI_PANEL_WIDTH) : 0;
     float card_w = vw - side - UI_MARGIN - UI_GAP / 2;
+    /* the card's width as last laid out: the estimate from the window ran past it while the window or the
+     * sidebar changed width, and the panel, that much too wide, had its right end (maximize, close) cut off */
+    cui_rect laid = cui_get_rect(ui, cui_make_id(ui, "c-card"));
+    if (laid.w > 0) card_w = laid.w;
+    test_card = laid;
     ui_thread *t = ui_shown_thread();   /* the selected thread, else the current project's draft */
     bool open = M.panel_open && M.nprojects;
     float k = kit_fold_progress(ui, "c-panel-fold", open);   /* opening and closing: its width, 160 ms */
@@ -311,11 +327,15 @@ void ui_threadpage_main(cui_ctx *ui) {
     if (squeezed) pw = roundf(pw + (card_w - 5 - pw) * kx);
     /* laid out at its full width, revealed as it grows (the sidebar's way); covering, at once */
     float shown = cover ? card_w : roundf((pw + 5) * k);
-    cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_FILL) {
+    cui_box(ui, .id = "c-card", .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_FILL) {
         cui_row(ui, .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_STRETCH) {
             if (!cover) {
                 strcat(drew, "p");
-                cui_column(ui, .width = CUI_FILL, .height = CUI_FILL, .clip = squeezed) {
+                /* exactly what the panel leaves: a FILL column grew to its content's width (the composer's row of
+                 * pickers) past page_w and pushed the panel off the card, maximize and close cut off */
+                float page_box = card_w - (panel ? shown : 0);
+                cui_column(ui, .id = "c-page", .width = panel && !squeezed ? CUI_PX(page_box > 0 ? page_box : 0) : CUI_FILL, .height = CUI_FILL,
+                           .clip = squeezed || panel) {
                     if (squeezed) cui_column_begin(ui, &(cui_box){ .width = CUI_PX(page_w + 1), .height = CUI_FILL });   /* its width at rest */
                     ui_conversation_of(ui, t, true);
                     if (squeezed) cui_box_end(ui);

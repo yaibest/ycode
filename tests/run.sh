@@ -1101,6 +1101,15 @@ kill "$api_pid" 2>/dev/null; wait "$api_pid" 2>/dev/null
 if grep -q "selftest: providers listed=1 saved=1 ran=1 kept=1 refused=1 codex=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    providers: a key, the models listed and ticked, Claude Code and Codex on it"
 else echo "FAIL  providers: a key, the models listed and ticked, Claude Code and Codex on it"; grep "selftest: providers\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; fail=1; fi
+# C's panel while the window is made narrower and wider and the page's divider dragged: maximize and close
+# always inside the card (the page grew to its content's width and pushed the panel off)
+fresh
+run "base for the panel's fit"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_PANELFIT=1 "$BIN" 2>&1)
+if grep -q "selftest: panelfit inside=1 seen=12" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    C's panel: its buttons inside at any width"
+else echo "FAIL  C's panel: its buttons inside at any width"; grep "selftest: panelfit.*OUT\|selftest: panelfit inside\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; fail=1; fi
 # C's panel never shows a conversation: a draft's tab and a file in A, then C with the panel open shows the file
 fresh
 run "base for the panel's tabs"
