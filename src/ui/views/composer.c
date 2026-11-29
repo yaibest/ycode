@@ -458,6 +458,7 @@ static void model_menu(cui_ctx *ui, ui_thread *t, ui_config *cf, bool opened) {
     int rows = nr < MODEL_ROWS ? nr : MODEL_ROWS, first = 0, last = 0;
     if (opened && at >= rows) cui_scroll_jump(ui, "model-list", (float)(at - rows / 2) * MENU_ROW);   /* the current one in view */
     cui_push_id(ui, cf->id);
+    kit_menu_keep_check_column(ui);   /* the checked one may be out of view: the labels stay where they are */
     cui_virtual_list(ui, "model-list", nr, MENU_ROW, CUI_PX((float)rows * MENU_ROW), &first, &last) {
         for (int r = first; r < last; r++) {
             int g = rows_of[r].g, k = rows_of[r].k;

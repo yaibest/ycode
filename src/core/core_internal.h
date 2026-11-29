@@ -287,6 +287,9 @@ typedef struct {
     char *models_url;             /* where the provider lists its models, NULL: derived from url (providers.c) */
     char *provider;               /* whose API it is ("DeepSeek", the preset it was made from), NULL: the window guesses by url */
     bool user;                    /* from agents.json */
+    bool disabled;                /* switched off (agents.json's {"id", "enabled": false}): not offered, not available */
+    bool builtin;                 /* one of agents.c's own, maybe with an override in agents.json (its switch, args, env) */
+    int nown_args;                /* the override's arguments: the last nown_args of args (shown to edit) */
 } yc_agent;
 
 void yc_agents_load(void);                     /* built ins, then <data dir>/agents.json */
@@ -308,7 +311,8 @@ char *yc_want_take(yc_thread *t, const char *id);   /* a choice made before the 
 void yc_agent_opts_load(void);                      /* agents.c, at start: each agent's options last reported (RK_AGENTOPTS) */
 void yc_agent_opts_put(const char *agent, const char *config_json);   /* what a session reported: kept, RK_AGENTOPTS invalidated */
 void yc_agent_account(bool add, const char *base, const char *name, const char *home);   /* CMD_AGENT_ACCOUNT (accounts.c) */
-void yc_agent_provider_save(const char *entry_json);   /* CMD_AGENT_ACCOUNT's provider (accounts.c) */
+void yc_agent_provider_save(const char *entry_json);
+void yc_agent_entry_save(const char *entry_json);     /* CMD_AGENT_ACCOUNT's agent: a built-in's override, a custom ACP agent */   /* CMD_AGENT_ACCOUNT's provider (accounts.c) */
 char *yc_agents_snapshot(void);                /* RK_AGENTS' input, on the loop: the catalog as text (agents.c) */
 /* argv for spawning: [resolved exe, args..., NULL]; NULL when the command is not installed */
 char **yc_agent_argv(const yc_agent *a, char **err);
@@ -316,7 +320,9 @@ char **yc_agent_argv(const yc_agent *a, char **err);
  * routing, its family's), its home and variables set, `extra` (NAME=value) on top. NULL and *err when a ${NAME} it uses
  * is not set. Free with yc_env_free_list */
 char **yc_agent_env(const yc_agent *a, char **extra, char **err);
-char *yc_agent_expand(const char *raw, char **missing);   /* ${NAME} from the login shell; NULL and *missing when unset */
+char *yc_agent_expand(const char *raw, char **missing);
+bool yc_env_name_secret(const char *name, size_t n);
+char *yc_key_hint(const char *key);              /* "••••abcd", or a ${NAME} as written; NULL none (malloc'd) */   /* KEY, TOKEN, SECRET, PASSWORD, AUTH in it: its value is not shown */   /* ${NAME} from the login shell; NULL and *missing when unset */
 /* providers.c: a provider's models (CMD_PROVIDER_MODELS, EV_PROVIDER_MODELS) */
 void yc_provider_models(int64_t seq, const char *url, const char *key, const char *agent, const char *models_url);
 void yc_provider_sweep(void);

@@ -24,6 +24,7 @@ const yc_brand_icon *yc_brand_for(const char *s) {
     if (!s || !*s) return NULL;
     if (has(s, "claude") || has(s, "anthropic") || has(s, "opus") || has(s, "sonnet") || has(s, "haiku")) return yc_brand_find("claude");
     if (has(s, "codex") || has(s, "gpt") || has(s, "openai") || (s[0] == 'o' && s[1] >= '1' && s[1] <= '9')) return yc_brand_find("openai");
+    if (has(s, "antigravity") || !strcmp(s, "agy")) return yc_brand_find("antigravity");
     if (has(s, "gemini")) return yc_brand_find("gemini");
     if (has(s, "qwen")) return yc_brand_find("qwen");
     if (has(s, "cursor")) return yc_brand_find("cursor");

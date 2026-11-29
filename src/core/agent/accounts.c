@@ -81,6 +81,17 @@ static void account_work(void *u) {
             yyjson_mut_obj_remove_key(e, "key");
             yyjson_mut_obj_add_strcpy(md, e, "key", yc_jstr(replaced, "key"));
         }
+        /* a variable sent back as the hint the window was given (a secret's): the value it had */
+        yyjson_mut_val *env = yyjson_mut_obj_get(e, "env");
+        yyjson_val *old_env = replaced ? yyjson_obj_get(replaced, "env") : NULL;
+        size_t ei, en;
+        yyjson_mut_val *ek, *ev;
+        if (yyjson_mut_is_obj(env) && yyjson_is_obj(old_env)) yyjson_mut_obj_foreach(env, ei, en, ek, ev) {
+            const char *name = yyjson_mut_get_str(ek), *was = yc_jstr(old_env, name);
+            char *hint = was ? yc_key_hint(was) : NULL;
+            if (hint && yyjson_mut_get_str(ev) && !strcmp(hint, yyjson_mut_get_str(ev))) yyjson_mut_set_str(ev, was);   /* was lives in d, freed after the file is written */
+            free(hint);
+        }
         yyjson_doc_free(ed);
         if (e) yyjson_mut_arr_append(arr, e);
     }
@@ -209,5 +220,62 @@ void yc_agent_provider_save(const char *entry_json) {
     yyjson_mut_doc_free(md);
     yyjson_doc_free(d);
     if (!j->id || !j->entry) { account_after(j, false); return; }
+    yc_sched(&(yc_task_opts){ .lane = YC_LANE_IO, .flags = YC_TASK_KEEP, .serial = "agents.json" }, account_work, account_after, j);
+}
+
+/* CMD_AGENT_ACCOUNT's agent (i1 3): {id (a built-in's, a custom one's, none: new), name, command, args [], env {}, enabled}.
+ * A built-in's is its override in agents.json (only what is not its default: switched off, arguments after its own,
+ * variables; none of them: the override goes); a custom one is an ACP agent: a name and a command */
+void yc_agent_entry_save(const char *entry_json) {
+    yyjson_doc *d = entry_json ? yyjson_read(entry_json, strlen(entry_json), 0) : NULL;
+    yyjson_val *e = yyjson_doc_get_root(d);
+    const char *id = yc_jstr(e, "id"), *name = yc_jstr(e, "name"), *cmd = yc_jstr(e, "command");
+    const yc_agent *old = id && *id ? yc_agent_find(id) : NULL;
+    bool builtin = old && old->builtin, enabled = !yyjson_is_bool(yyjson_obj_get(e, "enabled")) || yyjson_get_bool(yyjson_obj_get(e, "enabled"));
+    if (!yyjson_is_obj(e) || (!builtin && (!name || !*name || !cmd || !*cmd)) || (old && !builtin && !old->user)) {
+        yyjson_doc_free(d); yc_toast(YC_T("core-agent-invalid"), 2); return;
+    }
+    account_job *j = calloc(1, sizeof *j);
+    if (!j) abort();
+    j->path = yc_printf("%s/agents.json", CORE.data_dir);
+    yyjson_mut_doc *md = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *out = yyjson_mut_obj(md);
+    size_t nargs = yyjson_arr_size(yyjson_obj_get(e, "args")), nenv = yyjson_obj_size(yyjson_obj_get(e, "env"));
+    if (builtin) {
+        j->id = yc_strdup(old->id);
+        if (enabled && !nargs && !nenv) {   /* its defaults: no override */
+            yyjson_mut_doc_free(md); yyjson_doc_free(d);
+            yc_sched(&(yc_task_opts){ .lane = YC_LANE_IO, .flags = YC_TASK_KEEP, .serial = "agents.json" }, account_work, account_after, j);
+            return;
+        }
+        yyjson_mut_obj_add_strcpy(md, out, "id", old->id);
+        if (!enabled) yyjson_mut_obj_add_bool(md, out, "enabled", false);
+    } else {
+        if (old) j->id = yc_strdup(old->id);
+        else {   /* <name's letters>, then -2, -3... until free */
+            char slug[48];
+            size_t k = 0;
+            for (const char *c = name; *c && k < sizeof slug - 1; c++)
+                slug[k++] = (*c >= 'A' && *c <= 'Z') ? (char)(*c + 32) : ((*c >= 'a' && *c <= 'z') || (*c >= '0' && *c <= '9')) ? *c : '-';
+            slug[k] = 0;
+            if (!k || slug[0] == '-') snprintf(slug, sizeof slug, "agent");
+            for (int n = 1; n < 1000 && !j->id; n++) {
+                char *cand = n == 1 ? yc_strdup(slug) : yc_printf("%s-%d", slug, n);
+                if (!yc_agent_find(cand)) j->id = cand; else free(cand);
+            }
+        }
+        if (!j->id) { yyjson_mut_doc_free(md); yyjson_doc_free(d); account_after(j, false); return; }
+        yyjson_mut_obj_add_strcpy(md, out, "id", j->id);
+        yyjson_mut_obj_add_strcpy(md, out, "name", name);
+        yyjson_mut_obj_add_strcpy(md, out, "command", cmd);
+        yyjson_mut_obj_add_str(md, out, "driver", "acp");
+        if (!enabled) yyjson_mut_obj_add_bool(md, out, "enabled", false);
+    }
+    if (nargs) yyjson_mut_obj_add_val(md, out, "args", yyjson_val_mut_copy(md, yyjson_obj_get(e, "args")));
+    if (nenv) yyjson_mut_obj_add_val(md, out, "env", yyjson_val_mut_copy(md, yyjson_obj_get(e, "env")));
+    yyjson_mut_doc_set_root(md, out);
+    j->entry = yyjson_mut_write(md, 0, NULL);
+    yyjson_mut_doc_free(md);
+    yyjson_doc_free(d);
     yc_sched(&(yc_task_opts){ .lane = YC_LANE_IO, .flags = YC_TASK_KEEP, .serial = "agents.json" }, account_work, account_after, j);
 }

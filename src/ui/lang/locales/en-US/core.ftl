@@ -101,4 +101,5 @@ core-provider-invalid = A provider needs a name, a URL and Claude Code or Codex 
 core-auth-no-status = Could not tell whether it is logged in.
 core-auth-callback-bad = That is not the address a sign-in ends on: it starts with http://localhost: and has a code in it.
 core-auth-ended = The login ended before it was done.
+core-agent-invalid = An agent needs a name and the command that starts it.
 core-agent-env-missing = { $a } needs { $b } in your shell's environment, and it is not set.

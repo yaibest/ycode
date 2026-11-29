@@ -27,14 +27,13 @@
 
 typedef struct { const char *id, *name, *cmd, *args[4]; const yc_driver *driver; } builtin;
 
+/* each CLI once, by its own driver where ycode has one (Claude Code's and Codex's: no ACP adapter of them listed) */
 static const builtin BUILTINS[] = {
     { "claude-code", "Claude Code", "claude", { NULL }, &YC_DRIVER_CLAUDE },
     { "codex-cli", "Codex", "codex", { "app-server" }, &YC_DRIVER_CODEX },
+    { "antigravity", "Antigravity", "agy", { "acp" }, &YC_DRIVER_ACP },
     { "omp", "OMP", "omp", { "acp" }, &YC_DRIVER_ACP },
     { "opencode", "OpenCode", "opencode", { "acp" }, &YC_DRIVER_ACP },
-    { "claude", "Claude Agent (ACP)", "claude-agent-acp", { NULL }, &YC_DRIVER_ACP },
-    { "codex", "Codex (ACP)", "codex-acp", { NULL }, &YC_DRIVER_ACP },
-    { "gemini", "Gemini CLI", "gemini", { "--acp" }, &YC_DRIVER_ACP },
     { "cursor", "Cursor", "cursor-agent", { "acp" }, &YC_DRIVER_ACP },
     { "copilot", "GitHub Copilot", "copilot", { "--acp" }, &YC_DRIVER_ACP },
     { "qwen", "Qwen Code", "qwen", { "--acp" }, &YC_DRIVER_ACP },
@@ -103,6 +102,29 @@ static char *models_of(yyjson_val *arr) {
     return json;
 }
 
+/* agents.json's entry for a built-in, {"id", "enabled", "args", "env"}: switched off, arguments after its own,
+ * variables of its own (${NAME} from the shell, as a profile's) */
+static void override(yc_agent *a, yyjson_val *o) {
+    yyjson_val *en = yyjson_obj_get(o, "enabled");
+    if (yyjson_is_bool(en)) a->disabled = !yyjson_get_bool(en);
+    int k = 0;
+    while (k < 7 && a->args[k]) k++;
+    size_t j, m;
+    yyjson_val *x, *ek, *ev;
+    yyjson_arr_foreach(yyjson_obj_get(o, "args"), j, m, x)
+        if (k < 7 && yyjson_is_str(x) && *yyjson_get_str(x)) { a->args[k++] = yc_strdup(yyjson_get_str(x)); a->nown_args++; }
+    int e = 0;
+    while (e < YC_AGENT_ENV && a->env[e]) e++;
+    yyjson_val *env = yyjson_obj_get(o, "env");
+    if (yyjson_is_obj(env)) yyjson_obj_foreach(env, j, m, ek, ev) {
+        const char *name = yyjson_get_str(ek), *value = yyjson_get_str(ev);
+        if (name && value && *name && !strchr(name, '=') && e < YC_AGENT_ENV) a->env[e++] = yc_printf("%s=%s", name, value);
+    }
+    a->user = true;   /* it has an entry: "reset" takes it out */
+    free(a->detail);
+    a->detail = detail_of(a);
+}
+
 /* one entry of agents.json into a (zeroed): false when it names no command and no base there is */
 static bool from_json(yc_agent *a, yyjson_val *o) {
     const char *id = yc_jstr(o, "id"), *cmd = yc_jstr(o, "command"), *base_id = yc_jstr(o, "base");
@@ -111,6 +133,8 @@ static bool from_json(yc_agent *a, yyjson_val *o) {
     a->id = yc_strdup(id);
     a->name = yc_strdup(yc_jstr(o, "name") ? yc_jstr(o, "name") : id);
     a->user = true;
+    yyjson_val *en = yyjson_obj_get(o, "enabled");
+    if (yyjson_is_bool(en)) a->disabled = !yyjson_get_bool(en);
     int k = 0;
     if (base) {   /* its command, arguments, driver, mark, and a profile's home, variables and models */
         a->base = yc_strdup(base->id);
@@ -166,6 +190,7 @@ void yc_agents_load(void) {
         for (int k = 0; k < 4 && BUILTINS[i].args[k]; k++) a->args[k] = yc_strdup(BUILTINS[i].args[k]);
         a->driver = BUILTINS[i].driver;
         a->brand = yc_strdup(BUILTINS[i].id);
+        a->builtin = true;
         a->detail = detail_of(a);
     }
     char *path = yc_printf("%s/agents.json", CORE.data_dir);
@@ -179,7 +204,10 @@ void yc_agents_load(void) {
     yyjson_arr_foreach(arr, i, n, o) {
         if (g_count >= MAX_AGENTS) break;
         const char *id = yc_jstr(o, "id");
-        if (!id || yc_agent_find(id)) continue;   /* a second of an id: the first stays */
+        yc_agent *same = NULL;
+        for (int k = 0; id && k < g_count; k++) if (!strcmp(g_agents[k].id, id)) same = &g_agents[k];
+        if (same && same->builtin && !yc_jstr(o, "command") && !yc_jstr(o, "base")) { override(same, o); continue; }   /* a built-in's settings */
+        if (!id || same) continue;   /* a second of an id: the first stays */
         yc_agent *a = &g_agents[g_count];
         if (from_json(a, o)) g_count++;
         else memset(a, 0, sizeof *a);
@@ -370,7 +398,9 @@ const char *yc_agent_continuation(const yc_agent *a) {
  * it is loaded and refreshed) for RK_AGENTS' computation on the pool: each agent's fields, its variables as written
  * (to see whether the login shell has the ones they use). The variables and the key stay in the core: RK_AGENTS
  * sends only whether they can be filled and the key's hint */
-static char *key_hint(const char *key) {
+char *yc_key_hint(const char *key);
+static char *key_hint(const char *key) { return yc_key_hint(key); }
+char *yc_key_hint(const char *key) {
     if (!key || !*key) return NULL;
     if (strstr(key, "${")) return yc_strdup(key);   /* from the shell: its name is no secret */
     size_t n = strlen(key);
@@ -388,6 +418,13 @@ char *yc_agents_snapshot(void) {
                                { "models_url", a->models_url }, { "key", a->key }, { "provider", a->provider } };
         for (size_t k = 0; k < sizeof f / sizeof f[0]; k++) if (f[k][1]) yyjson_mut_obj_add_strcpy(d, o, f[k][0], f[k][1]);
         if (a->user) yyjson_mut_obj_add_bool(d, o, "user", true);
+        if (a->disabled) yyjson_mut_obj_add_bool(d, o, "disabled", true);
+        if (a->builtin) yyjson_mut_obj_add_bool(d, o, "builtin", true);
+        int na = 0;
+        while (na < 8 && a->args[na]) na++;
+        yyjson_mut_val *own = yyjson_mut_arr(d);   /* the arguments a person added (a built-in's override, a custom agent's all) */
+        for (int k = a->builtin ? na - a->nown_args : 0; k < na; k++) if (k >= 0) yyjson_mut_arr_add_strcpy(d, own, a->args[k]);
+        yyjson_mut_obj_add_val(d, o, "args", own);
         yyjson_mut_val *env = yyjson_mut_arr(d);
         for (int k = 0; k < YC_AGENT_ENV && a->env[k]; k++) yyjson_mut_arr_add_strcpy(d, env, a->env[k]);
         yyjson_mut_obj_add_val(d, o, "env", env);
@@ -405,6 +442,17 @@ char *yc_agents_snapshot(void) {
 /* RK_AGENTS, on the pool: the snapshot's agents as JSON [{id, name, detail, driver, available, brand, base, home, user,
  * missing, url, wire, models_url, key_hint, models}], available when its command is on PATH (a stat in each of PATH's
  * folders, for each agent: not on the loop) and the variables it uses are set (missing: the first that is not) */
+/* a variable whose value is a secret by its name (an API key, a token): the window gets its hint, not its value */
+bool yc_env_name_secret(const char *name, size_t n) {
+    static const char *const WORDS[] = { "KEY", "TOKEN", "SECRET", "PASSWORD", "AUTH" };
+    for (size_t w = 0; w < sizeof WORDS / sizeof WORDS[0]; w++) {
+        size_t wl = strlen(WORDS[w]);
+        for (size_t i = 0; i + wl <= n; i++) if (!strncmp(name + i, WORDS[w], wl)) return true;
+    }
+    return false;
+}
+#define secret_name yc_env_name_secret
+
 char *yc_res_agents(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
     (void)root; (void)key; (void)err;
     yyjson_doc *in = extra ? yyjson_read(extra, strlen(extra), 0) : NULL;
@@ -424,11 +472,31 @@ char *yc_res_agents(const char *root, yc_rkey key, const char *extra, size_t *n,
         char *missing = missing_var(env);
         free(keyvar);
         yyjson_mut_val *o = yyjson_mut_obj(d);
-        static const char *const COPY[] = { "id", "name", "detail", "driver", "brand", "base", "home", "url", "wire", "models_url", "provider" };
+        static const char *const COPY[] = { "id", "name", "detail", "driver", "cmd", "brand", "base", "home", "url", "wire", "models_url", "provider" };
         for (size_t k = 0; k < sizeof COPY / sizeof COPY[0]; k++)
             if (yc_jstr(a, COPY[k])) yyjson_mut_obj_add_strcpy(d, o, COPY[k], yc_jstr(a, COPY[k]));
-        yyjson_mut_obj_add_bool(d, o, "available", exe != NULL && !missing);
+        bool off = yyjson_get_bool(yyjson_obj_get(a, "disabled"));
+        yyjson_mut_obj_add_bool(d, o, "available", exe != NULL && !missing && !off);   /* switched off: not offered anywhere */
+        yyjson_mut_obj_add_bool(d, o, "installed", exe != NULL);
+        if (off) yyjson_mut_obj_add_bool(d, o, "disabled", true);
+        if (yyjson_get_bool(yyjson_obj_get(a, "builtin"))) yyjson_mut_obj_add_bool(d, o, "builtin", true);
         if (yyjson_get_bool(yyjson_obj_get(a, "user"))) yyjson_mut_obj_add_bool(d, o, "user", true);
+        if (yyjson_obj_get(a, "args")) yyjson_mut_obj_add_val(d, o, "args", yyjson_val_mut_copy(d, yyjson_obj_get(a, "args")));
+        if (!yc_jstr(a, "url")) {   /* its variables to edit, a value as a hint (a key stays here) */
+            yyjson_mut_val *shown = yyjson_mut_arr(d);
+            size_t q, qn;
+            yyjson_val *ev;
+            yyjson_arr_foreach(yyjson_obj_get(a, "env"), q, qn, ev) {
+                const char *kv = yyjson_get_str(ev);
+                if (!kv) continue;
+                size_t nl = strcspn(kv, "=");
+                char *hint = secret_name(kv, nl) ? key_hint(kv[nl] ? kv + nl + 1 : "") : yc_strdup(kv[nl] ? kv + nl + 1 : "");
+                char *line = yc_printf("%.*s=%s", (int)nl, kv, hint ? hint : "");
+                yyjson_mut_arr_add_strcpy(d, shown, line);
+                free(line); free(hint);
+            }
+            yyjson_mut_obj_add_val(d, o, "env", shown);
+        }
         if (missing) yyjson_mut_obj_add_strcpy(d, o, "missing", missing);
         char *hint = key_hint(yc_jstr(a, "key"));
         if (hint) yyjson_mut_obj_add_strcpy(d, o, "key_hint", hint);

@@ -279,7 +279,10 @@ void ui_provider_test_presets(void);
 const char *ui_provider_test_status(void);
 void ui_provider_test_tick(int n);
 void ui_provider_test_add(const char *value);
-void ui_provider_test_add_dialog(const char *value);   /* the add-a-model dialog open with that id typed */
+void ui_provider_test_add_dialog(const char *value);
+void ui_agent_test_edit(const char *id);            /* the Agents page's settings dialog of that agent (NULL: a new ACP one) */
+void ui_agent_test_new(const char *name, const char *command, const char *args);   /* a custom ACP agent saved */
+void ui_agent_test_switch(const char *id);          /* its switch flipped */   /* the add-a-model dialog open with that id typed */
 void ui_provider_test_save(void);
 void ui_agent_auth(const char *agent, int op, const char *arg, const char *key);   /* CMD_AGENT_AUTH (the Accounts page) */
 void ui_fetch_provider_models(int64_t seq, const char *url, const char *key, const char *agent, const char *models_url);   /* CMD_PROVIDER_MODELS */

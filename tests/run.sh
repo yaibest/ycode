@@ -1073,6 +1073,15 @@ kill "$api_pid" 2>/dev/null; wait "$api_pid" 2>/dev/null
 if grep -q "selftest: providers listed=1 saved=1 ran=1 kept=1 refused=1 codex=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    providers: a key, the models listed and ticked, Claude Code and Codex on it"
 else echo "FAIL  providers: a key, the models listed and ticked, Claude Code and Codex on it"; grep "selftest: providers\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; fail=1; fi
+# the Agents page: each CLI once (native drivers, no ACP duplicates), a built-in switched off and on, an ACP agent
+# added with a secret variable (the window gets its hint, saving keeps the value), removed
+fresh
+run "base for the agents page"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_AGENTS=1 "$BIN" 2>&1)
+if grep -q "selftest: agents once=1 off=1 on=1 added=1 kept=1 removed=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    agents: each CLI once, switched off and on, an ACP agent added and removed"
+else echo "FAIL  agents: each CLI once, switched off and on, an ACP agent added and removed"; grep "selftest: agents\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; fail=1; fi
 ls "$WORK/data"/curl-*.cfg >/dev/null 2>&1 && { echo "FAIL  providers: a curl config (with a key) left behind"; fail=1; } || echo "ok    providers: no curl config left behind"
 # the CLIs' logins from the Accounts page (core/agent/login.c) on the mocks: an account folder of mock-claude (claude auth
 # status / login with a code / logout) and one of mock-codex (app-server account/read, login by ChatGPT, device code, key)

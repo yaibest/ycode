@@ -97,7 +97,7 @@ static const char *default_agent(void) {
     static const char *prefer[] = { "claude-code", "codex-cli", "omp", NULL };
     for (int i = 0; prefer[i]; i++) {
         const yc_agent *a = yc_agent_find(prefer[i]);
-        char **argv = a ? yc_agent_argv(a, NULL) : NULL;
+        char **argv = a && !a->disabled ? yc_agent_argv(a, NULL) : NULL;
         if (argv) { yc_argv_free(argv); return prefer[i]; }
     }
     return "omp";
@@ -717,7 +717,11 @@ static void handle(yc_msg *m) {
     case CMD_REVIEWED: if (t && t->review.turn && (m->i1 == 0 || m->i1 == t->review.turn)) yc_set_review(t, NULL); break;
     case CMD_ATTACH_IMAGE: yc_attach_image(m->thread, m->project, m->seq, m->blob, m->nblob, m->i1 == 1); m->blob = NULL; m->nblob = 0; break;   /* the bytes are its */
     case CMD_REFRESH_AGENTS: yc_agents_load(); yc_res_invalidate((yc_rkey){ RK_AGENTS, 0, 0, NULL }); break;
-    case CMD_AGENT_ACCOUNT: if (m->i1 == 2) yc_agent_provider_save(m->s1); else yc_agent_account(m->i1 != 0, m->s1, m->s2, m->s3); break;
+    case CMD_AGENT_ACCOUNT:
+        if (m->i1 == 2) yc_agent_provider_save(m->s1);
+        else if (m->i1 == 3) yc_agent_entry_save(m->s1);
+        else yc_agent_account(m->i1 != 0, m->s1, m->s2, m->s3);
+        break;
     case CMD_AGENT_AUTH: yc_agent_auth(m->s1, m->i1, m->s2, m->s3); break;
     case CMD_PROVIDER_MODELS: yc_provider_models(m->seq, m->s1, m->s2, m->s3, m->s4); break;
     case CMD_SUB: yc_res_sub(m->from ? (int)m->from : 1, yc_msg_key(m), m->i3 & RES_PRIO_MASK, m->ver, (m->i3 & RES_FRESH) != 0); break;

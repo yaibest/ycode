@@ -333,6 +333,7 @@ static void parse_agents(const char *json) {
         ui_agent *a = &M.agents[i];
         free(a->id); free(a->name); free(a->detail); free(a->brand); free(a->base); free(a->home); free(a->missing);
         free(a->url); free(a->wire); free(a->models_url); free(a->key_hint); free(a->models); free(a->provider); free(a->driver);
+        free(a->args_text); free(a->env_text); free(a->cmd);
     }
     free(M.agents);
     M.agents = NULL;
@@ -358,6 +359,18 @@ static void parse_agents(const char *json) {
             a->wire = yc_strdup(js(o, "wire"));
             a->models_url = yc_strdup(js(o, "models_url"));
             a->provider = yc_strdup(js(o, "provider"));
+            a->cmd = yc_strdup(js(o, "cmd"));
+            a->disabled = yyjson_get_bool(yyjson_obj_get(o, "disabled"));
+            a->builtin = yyjson_get_bool(yyjson_obj_get(o, "builtin"));
+            a->installed = yyjson_get_bool(yyjson_obj_get(o, "installed"));
+            yc_buf at = { 0 }, et = { 0 };
+            size_t q, qn;
+            yyjson_val *x;
+            yyjson_arr_foreach(yyjson_obj_get(o, "args"), q, qn, x) if (yyjson_is_str(x)) { if (at.len) yc_buf_puts(&at, " "); yc_buf_puts(&at, yyjson_get_str(x)); }
+            yyjson_arr_foreach(yyjson_obj_get(o, "env"), q, qn, x) if (yyjson_is_str(x)) { if (et.len) yc_buf_puts(&et, "\n"); yc_buf_puts(&et, yyjson_get_str(x)); }
+            a->args_text = at.len ? yc_buf_take(&at) : NULL;
+            a->env_text = et.len ? yc_buf_take(&et) : NULL;
+            yc_buf_free(&at); yc_buf_free(&et);
             a->driver = yc_strdup(js(o, "driver"));
             a->key_hint = yc_strdup(js(o, "key_hint"));
             yyjson_val *mv = yyjson_obj_get(o, "models");

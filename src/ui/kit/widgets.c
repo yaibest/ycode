@@ -123,6 +123,7 @@ void kit_alert(cui_ctx *ui, const char *title, const char *description, int tone
 }
 
 void kit_menu_label(cui_ctx *ui, const char *text) { cui_menu_label(ui, text); }
+void kit_menu_keep_check_column(cui_ctx *ui) { cui_menu_keep_check_column(ui); }
 
 void kit_shimmer(cui_ctx *ui, const char *text) { cui_shimmer_text(ui, text, .size = UI_FONT); }
 

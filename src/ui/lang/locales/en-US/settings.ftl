@@ -30,7 +30,7 @@ settings-group-layout = Layout
 settings-group-font = Font
 settings-group-display = Display
 settings-group-opening = Opening
-settings-group-agents = Agents Found on PATH
+settings-group-agents = Agents
 settings-group-diff = Diff
 settings-group-keys = Keyboard Shortcuts
 settings-group-built-with = Built With
@@ -70,6 +70,22 @@ settings-diff-inline-desc = Show a file's changes in one column instead of side 
 
 ## Agents
 
+settings-agent-add-title = Add an ACP Agent
+settings-agent-add-desc = Any CLI that speaks the Agent Client Protocol on stdin and stdout (ycode runs it in the project folder).
+settings-agent-edit-builtin = What ycode adds when it starts it: arguments after its own, variables in its environment.
+settings-agent-edit-custom = An ACP agent you added: the command that starts it, its arguments and variables.
+settings-agent-command = Command
+settings-agent-args = Arguments
+settings-agent-args-more = More arguments
+settings-agent-env = Environment variables
+settings-agent-env-desc = One NAME=value a line. ${"{"}NAME{"}"} takes it from your shell; a key is kept in agents.json, only you can read it.
+settings-agent-reset = Reset to Defaults
+settings-agent-settings = Settings
+settings-agent-delete = Remove
+settings-agent-off = Off
+settings-agent-add = Add ACP Agent…
+settings-group-custom-agents = Added by You
+settings-agents-native-note = Claude Code and Codex run through their own protocols (sessions, rewind, models); their accounts and APIs are on the Accounts page.
 settings-agent-available = Available
 settings-agent-missing = Not found
 settings-agents-scan = Scan Again

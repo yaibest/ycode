@@ -185,6 +185,7 @@ typedef struct kit_menu_item_opts {
 bool kit_menu_item_ex(cui_ctx *ui, const char *label, const kit_menu_item_opts *o);
 #define kit_menu_item(ui, label, ...) kit_menu_item_ex((ui), (label), &(kit_menu_item_opts){ ._ = 0, __VA_ARGS__ })
 void kit_menu_separator(cui_ctx *ui);
+void kit_menu_keep_check_column(cui_ctx *ui);   /* a long menu of rows in view only: its labels do not move when the checked one is away */
 
 /* a dialog (modal, the window dimmed); its footer holds kit_buttons, the answer last */
 typedef struct kit_dialog_opts { int _; float width; const char *description; } kit_dialog_opts;

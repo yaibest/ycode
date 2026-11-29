@@ -100,4 +100,5 @@ core-provider-invalid = 供应商需要名字、URL，以及用来运行它的 C
 core-auth-no-status = 无法确定它是否已登录。
 core-auth-callback-bad = 这不是登录结束时的地址：它以 http://localhost: 开头，并带有 code。
 core-auth-ended = 登录在完成之前结束了。
+core-agent-invalid = Agent 需要名字和启动它的命令。
 core-agent-env-missing = { $a } 需要 shell 环境里的 { $b }，但它没有设置。

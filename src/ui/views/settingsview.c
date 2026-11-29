@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <yyjson.h>
 #include <ctype.h>
 
 #ifndef YCODE_VERSION_TEXT   /* CMake sets it from the project's version */
@@ -284,39 +285,185 @@ static void account_dialog(cui_ctx *ui) {
     ui_account_pending_login(cui_time(ui));
 }
 
-/* one of the catalog's rows: its name, what it is, copy its login, remove it (agents.json's), whether it can run */
-static void agent_row(cui_ctx *ui, int i) {
-    {
-        {
-            const ui_agent *a = &M.agents[i];
-            const ui_agent *b = a->base ? model_agent(a->base) : NULL;
-            char desc[400];
-            if (b && a->home) TRF(desc, sizeof desc, settings_agent_profile, TS("base", b->name), TS("home", a->home));
-            else snprintf(desc, sizeof desc, "%s", a->detail ? a->detail : "");
-            cui_push_id_int(ui, i);
-            kit_setting_begin_ex(ui, "agent", a->name, &(kit_setting_opts){ .description = desc });
-            char login[400];
-            if (login_command(a, login, sizeof login)) copy_button(ui, login);
-            if (a->user && kit_icon_button(ui, CUI_ICON_TRASH_2, TR(settings_agent_remove))) ui_cmd(CMD_AGENT_ACCOUNT, 0, 0, a->id, NULL, 0, 0);
-            const char *state = a->available ? TR(settings_agent_available) : a->missing ? TRS(settings_agent_needs, TS("name", a->missing)) : TR(settings_agent_missing);
-            kit_text(ui, state, .small = true, .tone = a->available ? KIT_TONE_ADDED : KIT_TONE_DIM, .nowrap = true);
-            kit_setting_end(ui);
-            cui_pop_id(ui);
-        }
-    }
+/* ---- an agent's settings: a built-in's switch, arguments added after its own and variables (agents.json's override);
+ * a custom ACP agent's name and command as well (accounts.c yc_agent_entry_save) ---- */
+
+#define AGENT_ICON_W 28   /* kit_icon_button's width (CUI_SIZE_SM): a native row's empty settings column */
+
+static struct { bool open, builtin, enabled; char id[96], name[64], command[256], args[512], env[2048]; } AG;
+
+/* what each one can be given (their own documentation's variables): a hint in the empty field */
+static const struct { const char *id, *env; } AGENT_HINTS[] = {
+    { "antigravity", "GEMINI_API_KEY=${GEMINI_API_KEY}" },
+    { "omp", "OPENAI_API_KEY=${OPENAI_API_KEY}" },
+    { "opencode", "OPENCODE_CONFIG=~/.config/opencode/opencode.json" },
+    { "cursor", "CURSOR_API_KEY=${CURSOR_API_KEY}" },
+    { "copilot", "GH_TOKEN=${GH_TOKEN}" },
+    { "qwen", "OPENAI_API_KEY=${OPENAI_API_KEY}\nOPENAI_BASE_URL=https://…\nOPENAI_MODEL=qwen3-coder-plus" },
+    { "goose", "GOOSE_PROVIDER=anthropic\nGOOSE_MODEL=claude-sonnet-4-5" },
+};
+
+static const char *env_hint(const char *id) {
+    for (size_t i = 0; i < sizeof AGENT_HINTS / sizeof AGENT_HINTS[0]; i++) if (!strcmp(AGENT_HINTS[i].id, id)) return AGENT_HINTS[i].env;
+    return "NAME=value\nKEY=${KEY}";
 }
 
-/* the CLIs found (accounts and providers have a page of their own: providerview.c) */
+static void agent_edit(const ui_agent *a) {   /* NULL: a new ACP agent */
+    memset(&AG, 0, sizeof AG);
+    AG.open = true;
+    AG.enabled = !a || !a->disabled;
+    if (!a) return;
+    AG.builtin = a->builtin;
+    snprintf(AG.id, sizeof AG.id, "%s", a->id);
+    snprintf(AG.name, sizeof AG.name, "%s", a->name);
+    snprintf(AG.command, sizeof AG.command, "%s", a->cmd ? a->cmd : "");
+    snprintf(AG.args, sizeof AG.args, "%s", a->args_text ? a->args_text : "");
+    snprintf(AG.env, sizeof AG.env, "%s", a->env_text ? a->env_text : "");
+}
+
+/* the dialog's fields (or a row's: its switch flipped) to agents.json: arguments split at spaces ("…" keeps one),
+ * variables a NAME=value a line */
+static void agent_send(const char *id, bool builtin, bool enabled, const char *name, const char *command, const char *args, const char *env) {
+    yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *o = yyjson_mut_obj(d);
+    if (id && *id) yyjson_mut_obj_add_strcpy(d, o, "id", id);
+    if (!builtin) { yyjson_mut_obj_add_strcpy(d, o, "name", name); yyjson_mut_obj_add_strcpy(d, o, "command", command); }
+    yyjson_mut_obj_add_bool(d, o, "enabled", enabled);
+    yyjson_mut_val *av = yyjson_mut_arr(d);
+    for (const char *c = args ? args : ""; *c; ) {
+        while (*c == ' ' || *c == '\t' || *c == '\n') c++;
+        if (!*c) break;
+        char one[512];
+        size_t n = 0;
+        bool quoted = *c == '"';
+        if (quoted) c++;
+        while (*c && (quoted ? *c != '"' : (*c != ' ' && *c != '\t' && *c != '\n')) && n < sizeof one - 1) one[n++] = *c++;
+        if (quoted && *c == '"') c++;
+        one[n] = 0;
+        if (n) yyjson_mut_arr_add_strcpy(d, av, one);
+    }
+    yyjson_mut_obj_add_val(d, o, "args", av);
+    yyjson_mut_val *ev = yyjson_mut_obj(d);
+    for (const char *c = env ? env : ""; *c; ) {
+        size_t n = strcspn(c, "\n");
+        const char *eq = memchr(c, '=', n);
+        if (eq && eq > c) {
+            char key[128], val[1024];
+            snprintf(key, sizeof key, "%.*s", (int)(eq - c), c);
+            snprintf(val, sizeof val, "%.*s", (int)(n - (size_t)(eq - c) - 1), eq + 1);
+            char *k = key;
+            while (*k == ' ') k++;
+            for (char *e = k + strlen(k); e > k && e[-1] == ' '; ) *--e = 0;
+            if (*k) yyjson_mut_obj_add(ev, yyjson_mut_strcpy(d, k), yyjson_mut_strcpy(d, val));
+        }
+        c += n;
+        if (*c) c++;
+    }
+    yyjson_mut_obj_add_val(d, o, "env", ev);
+    yyjson_mut_doc_set_root(d, o);
+    char *json = yyjson_mut_write(d, 0, NULL);
+    yyjson_mut_doc_free(d);
+    if (json) ui_cmd(CMD_AGENT_ACCOUNT, 0, 0, json, NULL, 3, 0);
+    free(json);
+}
+
+static void agent_dialog(cui_ctx *ui) {
+    if (!AG.open) return;
+    const char *title = !AG.id[0] ? TR(settings_agent_add_title) : AG.name;
+    kit_dialog(ui, title, &AG.open, .width = 520, .description = !AG.id[0] ? TR(settings_agent_add_desc) : AG.builtin ? TR(settings_agent_edit_builtin) : TR(settings_agent_edit_custom)) {
+        int f = 0;
+        if (!AG.builtin) {
+            cui_column(ui, .width = CUI_FILL, .gap = 4) {
+                kit_text(ui, TR(settings_account_name), .small = true, .tone = KIT_TONE_DIM);
+                f |= kit_input(ui, "agent-name", AG.name, sizeof AG.name, .framed = true, .autofocus = !AG.id[0], .placeholder = "Kimi CLI");
+            }
+            cui_column(ui, .width = CUI_FILL, .gap = 4) {
+                kit_text(ui, TR(settings_agent_command), .small = true, .tone = KIT_TONE_DIM);
+                f |= kit_input(ui, "agent-command", AG.command, sizeof AG.command, .framed = true, .placeholder = "kimi");
+            }
+        } else {
+            cui_column(ui, .width = CUI_FILL, .gap = 4) {
+                kit_text(ui, TR(settings_agent_command), .small = true, .tone = KIT_TONE_DIM);
+                const ui_agent *a = model_agent(AG.id);
+                kit_text(ui, a && a->detail ? a->detail : AG.command, .mono = true, .nowrap = true);
+            }
+        }
+        cui_column(ui, .width = CUI_FILL, .gap = 4) {
+            kit_text(ui, AG.builtin ? TR(settings_agent_args_more) : TR(settings_agent_args), .small = true, .tone = KIT_TONE_DIM);
+            f |= kit_input(ui, "agent-args", AG.args, sizeof AG.args, .framed = true, .placeholder = AG.builtin ? "--model …" : "acp");
+        }
+        cui_column(ui, .width = CUI_FILL, .gap = 4) {
+            kit_text(ui, TR(settings_agent_env), .small = true, .tone = KIT_TONE_DIM);
+            kit_textarea(ui, "agent-env", AG.env, sizeof AG.env, .framed = true, .height = 96, .placeholder = env_hint(AG.id));
+            kit_text(ui, TR(settings_agent_env_desc), .small = true, .tone = KIT_TONE_DIM);
+        }
+        kit_dialog_footer(ui) {
+            if (AG.builtin && kit_button(ui, "agent-reset", TR(settings_agent_reset), KIT_BUTTON_GHOST, AG.args[0] || AG.env[0])) AG.args[0] = AG.env[0] = 0;
+            cui_spacer(ui);
+            if (kit_button(ui, "agent-cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) AG.open = false;
+            bool ok = AG.builtin || (AG.name[0] && AG.command[0]);
+            if ((kit_button(ui, "agent-save", TR(provider_save), KIT_BUTTON_PRIMARY, ok) || (f & CUI_SUBMITTED)) && ok) {
+                agent_send(AG.id, AG.builtin, AG.enabled, AG.name, AG.command, AG.args, AG.env);
+                AG.open = false;
+            }
+        }
+    }
+    if (!AG.open) memset(AG.env, 0, sizeof AG.env);
+}
+
+void ui_agent_test_edit(const char *id) { agent_edit(id ? model_agent(id) : NULL); }
+void ui_agent_test_new(const char *name, const char *command, const char *args) {
+    agent_send(NULL, false, true, name, command, args, NULL);
+}
+void ui_agent_test_switch(const char *id) {
+    const ui_agent *a = model_agent(id);
+    if (a) agent_send(a->id, a->builtin, a->disabled, a->name, a->cmd, a->args_text, a->env_text);
+}
+
+/* one of the catalog's rows: its name, what it is, copy its login, its settings, remove it (a custom one), whether it
+ * can run, its switch */
+static void agent_row(cui_ctx *ui, int i) {
+    const ui_agent *a = &M.agents[i];
+    char desc[400];
+    snprintf(desc, sizeof desc, "%s", a->detail ? a->detail : "");
+    cui_push_id_int(ui, i);
+    kit_setting_begin_ex(ui, "agent", a->name, &(kit_setting_opts){ .description = desc });
+    char login[400];
+    if (!a->disabled && login_command(a, login, sizeof login)) copy_button(ui, login);
+    bool native = a->driver && (!strcmp(a->driver, "claude") || !strcmp(a->driver, "codex"));
+    if (a->user && !a->builtin && kit_icon_button(ui, CUI_ICON_TRASH_2, TR(settings_agent_delete))) ui_cmd(CMD_AGENT_ACCOUNT, 0, 0, a->id, NULL, 0, 0);
+    const char *state = a->disabled ? TR(settings_agent_off) : a->available ? TR(settings_agent_available)
+                      : a->missing ? TRS(settings_agent_needs, TS("name", a->missing)) : TR(settings_agent_missing);
+    kit_text(ui, state, .small = true, .tone = !a->disabled && a->available ? KIT_TONE_ADDED : KIT_TONE_DIM, .nowrap = true);
+    /* the settings in a column of their own (the same place on every row; the native ones have theirs on the Accounts page) */
+    if (native) cui_box(ui, .width = CUI_PX(AGENT_ICON_W), .height = CUI_PX(1)) {}
+    else if (kit_icon_button(ui, CUI_ICON_SLIDERS_HORIZONTAL, TR(settings_agent_settings))) agent_edit(a);
+    if (kit_switch(ui, "agent-on", !a->disabled)) agent_send(a->id, a->builtin, a->disabled, a->name, a->cmd, a->args_text, a->env_text);
+    kit_setting_end(ui);
+    cui_pop_id(ui);
+}
+
+/* the CLIs ycode knows, each once (accounts and providers have a page of their own: providerview.c), and the ACP
+ * agents a person added */
 static void agents_page(cui_ctx *ui) {
     kit_section(ui, TR(settings_group_agents)) {
         if (!M.nagents)
             kit_setting_begin_ex(ui, "agents-none", TR(settings_agents_none), &(kit_setting_opts){ 0 }), kit_setting_end(ui);
-        for (int i = 0; i < M.nagents; i++) if (!M.agents[i].home && !M.agents[i].url) agent_row(ui, i);
+        for (int i = 0; i < M.nagents; i++) if (!M.agents[i].home && !M.agents[i].url && !M.agents[i].base && (M.agents[i].builtin || !M.agents[i].user)) agent_row(ui, i);
+    }
+    bool custom = false;
+    for (int i = 0; i < M.nagents; i++) if (M.agents[i].user && !M.agents[i].builtin && !M.agents[i].base && !M.agents[i].url) custom = true;
+    if (custom) kit_section(ui, TR(settings_group_custom_agents)) {
+        for (int i = 0; i < M.nagents; i++) if (M.agents[i].user && !M.agents[i].builtin && !M.agents[i].base && !M.agents[i].url) agent_row(ui, i);
     }
     cui_gap(ui, 8);
     cui_row(ui, .width = CUI_FILL, .gap = 8) {
-        if (kit_button(ui, "agents-scan", TR(settings_agents_scan), KIT_BUTTON_NEUTRAL, true)) ui_cmd(CMD_REFRESH_AGENTS, 0, 0, NULL, NULL, 0, 0);
+        if (kit_button(ui, "agents-add-acp", TR(settings_agent_add), KIT_BUTTON_NEUTRAL, true)) agent_edit(NULL);
+        if (kit_button(ui, "agents-scan", TR(settings_agents_scan), KIT_BUTTON_GHOST, true)) ui_cmd(CMD_REFRESH_AGENTS, 0, 0, NULL, NULL, 0, 0);
     }
+    cui_gap(ui, 6);
+    kit_text(ui, TR(settings_agents_native_note), .small = true, .tone = KIT_TONE_DIM);
+    agent_dialog(ui);
 }
 
 /* "Add an account" for the CLI (0 Claude Code, 1 Codex): opened from its card on the Accounts page */

@@ -156,7 +156,8 @@ enum {
     CMD_AGENT_ACCOUNT,     /* i1 1: an account added: s1 the CLI's agent (Claude Code, Codex), s2 its name, s3 its config folder;
                               i1 2: a provider added or changed: s1 its entry, JSON {id (none: a new one), name, base, url, key
                               (none or empty: the one it has), wire, models_url, models}; i1 0: s1 a profile of agents.json
-                              removed. RK_AGENTS changes (core/agent/accounts.c) */
+                              removed; i1 3: an agent, s1 {id (a built-in's: its switch, args, env; a custom one's; none: a new ACP agent),
+                              name, command, args, env, enabled}. RK_AGENTS changes (core/agent/accounts.c) */
     CMD_AGENT_AUTH,        /* s1 a subscription agent (Claude Code, Codex, an account of theirs): i1 0 its state, 1 log in (s2 how:
                               Claude "claudeai" / "console" / "sso", Codex "chatgpt" / "chatgptDeviceCode" / "apiKey" with s3 the key),
                               2 the code its sign-in page gave (s2), 3 cancel the login, 4 log out; EV_AGENT_AUTH */

@@ -138,6 +138,10 @@ typedef struct {
     bool user;                    /* from agents.json: removable */
     char *url, *wire, *models_url;   /* a provider's (research/ycode-多账号与多供应商设计.html 7): its API, how Codex speaks it */
     char *provider;               /* whose API (a preset's name), NULL: guessed from url (providerview.c) */
+    char *cmd;                    /* its command (a custom agent's, to edit) */
+    bool disabled, builtin, installed;   /* switched off; one of the core's own; its command found */
+    char *args_text;              /* the arguments a person added (a built-in's after its own; a custom one's), one line */
+    char *env_text;               /* its variables, NAME=value a line, secrets' values as hints */
     char *driver;                 /* "claude", "codex", "acp" */
     char *key_hint;               /* its key as shown: "••••abcd", or the ${NAME} it is taken from; never the key */
     char *models;                 /* its models, JSON [{value, name}], NULL the agent's own */

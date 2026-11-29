@@ -30,7 +30,7 @@ settings-group-layout = 布局
 settings-group-font = 字体
 settings-group-display = 显示
 settings-group-opening = 打开
-settings-group-agents = 在 PATH 中找到的 Agent
+settings-group-agents = Agent
 settings-group-diff = 差异
 settings-group-keys = 键盘快捷键
 settings-group-built-with = 使用的开源组件
@@ -70,6 +70,22 @@ settings-diff-inline-desc = 文件的改动显示为一栏，而不是左右对�
 
 ## Agent
 
+settings-agent-add-title = 添加 ACP Agent
+settings-agent-add-desc = 任何在标准输入输出上讲 Agent Client Protocol 的 CLI（ycode 在项目文件夹里启动它）。
+settings-agent-edit-builtin = ycode 启动它时额外加上的：跟在它自己的参数后面的参数、它环境里的变量。
+settings-agent-edit-custom = 你添加的 ACP agent：启动它的命令、参数和变量。
+settings-agent-command = 命令
+settings-agent-args = 参数
+settings-agent-args-more = 附加参数
+settings-agent-env = 环境变量
+settings-agent-env-desc = 每行一个 NAME=value。写成 ${"{"}NAME{"}"} 就从你的 shell 里取；密钥保存在 agents.json 里，只有你能读。
+settings-agent-reset = 恢复默认
+settings-agent-settings = 设置
+settings-agent-delete = 移除
+settings-agent-off = 已关闭
+settings-agent-add = 添加 ACP Agent…
+settings-group-custom-agents = 你添加的
+settings-agents-native-note = Claude Code 和 Codex 走它们自己的协议（会话、回退、模型），账号和 API 在“账号与供应商”页。
 settings-agent-available = 可用
 settings-agent-missing = 未找到
 settings-agents-scan = 重新查找

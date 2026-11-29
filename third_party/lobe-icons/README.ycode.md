@@ -6,3 +6,4 @@
   agent the person installed; they are not ycode's own mark.
 - `tools/gen-brand-icons.py` turns them into `src/ui/look/brandicons_table.c` (polygons, no SVG at run time); run it after
   adding or replacing one, `tests/run.sh` checks the table is current (`--check`).
+- `antigravity.svg`: the same mono mark, from `@lobehub/icons-static-svg` 1.103.0, added 2026-11-29 for Antigravity (`agy`).

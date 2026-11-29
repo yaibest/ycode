@@ -3307,6 +3307,84 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.0;
             break;
         }
+        if (getenv("YCODE_SELFTEST_AGENTS") && yc_now() - S.step_t > 1.5) {
+            /* the Agents page: each CLI once (no ACP adapters of Claude Code and Codex, no Gemini, Antigravity there);
+             * a built-in switched off and on again (agents.json's override, gone again at its defaults); an ACP agent
+             * added, given a variable (a secret's value kept when the hint comes back), removed */
+            static int phase, once = -1, off = -1, on = -1, added = -1, kept = -1, removed = -1;
+            static double at;
+            if (phase == 0) {
+                int claudes = 0, gem = 0, agy = 0;
+                for (int i = 0; i < M.nagents; i++) {
+                    const ui_agent *a = &M.agents[i];
+                    if (!a->builtin) continue;
+                    claudes += a->driver && !strcmp(a->driver, "acp") && a->cmd && (strstr(a->cmd, "claude") || strstr(a->cmd, "codex"));
+                    gem += !strcmp(a->id, "gemini");
+                    agy += !strcmp(a->id, "antigravity");
+                }
+                once = !claudes && !gem && agy;
+                ui_settings_open(SET_PAGE_AGENTS);
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) { if (yc_now() - at < 0.8) break; shot("agents-page"); ui_agent_test_switch("goose"); at = yc_now(); phase = 2; break; }
+            const ui_agent *g = model_agent("goose"), *k = NULL;
+            for (int i = 0; i < M.nagents; i++) if (M.agents[i].name && !strcmp(M.agents[i].name, "Kimi Test")) k = &M.agents[i];
+            if (phase == 2) {
+                if (!(g && g->disabled) && yc_now() - at < 10) break;
+                off = g && g->disabled && !g->available;
+                shot("agents-off");
+                ui_agent_test_switch("goose"); at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {
+                if (g && g->disabled && yc_now() - at < 10) break;
+                on = g && !g->disabled && !g->user;   /* its defaults: the override gone */
+                ui_agent_test_new("Kimi Test", "kimi-test-cli", "acp --yolo");
+                at = yc_now(); phase = 4; break;
+            }
+            if (phase == 4) {
+                if (!k && yc_now() - at < 10) break;
+                added = k && !k->builtin && k->user && k->args_text && !strcmp(k->args_text, "acp --yolo") && !k->available;
+                if (k) {   /* a key in its variables: the window gets a hint, saving the hint back keeps the key */
+                    char id[96]; snprintf(id, sizeof id, "%s", k->id);
+                    char *json = yc_printf("{\"id\":\"%s\",\"name\":\"Kimi Test\",\"command\":\"kimi-test-cli\",\"args\":[\"acp\"],\"env\":{\"KIMI_API_KEY\":\"sk-secret-123456\",\"KIMI_MODEL\":\"k2\"}}", id);
+                    ui_cmd(CMD_AGENT_ACCOUNT, 0, 0, json, NULL, 3, 0);
+                    free(json);
+                }
+                at = yc_now(); phase = 5; break;
+            }
+            if (phase == 5) {
+                if (!(k && k->env_text && strstr(k->env_text, "KIMI_MODEL=k2")) && yc_now() - at < 10) break;
+                if (k) { ui_agent_test_edit(k->id); }
+                at = yc_now(); phase = 6; break;
+            }
+            if (phase == 6) {
+                if (yc_now() - at < 0.8) break;
+                shot("agents-edit");
+                bool hidden = k && k->env_text && !strstr(k->env_text, "sk-secret") && strstr(k->env_text, "KIMI_API_KEY=");
+                if (k) ui_agent_test_switch(k->id);   /* sends the hint back: the key stays */
+                kept = hidden;
+                at = yc_now(); phase = 7; break;
+            }
+            if (phase == 7) {
+                if (!(k && k->disabled) && yc_now() - at < 10) break;
+                char path[1024]; snprintf(path, sizeof path, "%s/agents.json", getenv("YCODE_DATA_DIR"));
+                FILE *f = fopen(path, "rb");
+                char buf[16384] = { 0 };
+                if (f) { fread(buf, 1, sizeof buf - 1, f); fclose(f); }
+                kept = kept && strstr(buf, "sk-secret-123456") && !strstr(buf, "\"goose\"");
+                if (k) ui_cmd(CMD_AGENT_ACCOUNT, 0, 0, k->id, NULL, 0, 0);
+                at = yc_now(); phase = 8; break;
+            }
+            if (phase == 8) {
+                if (k && yc_now() - at < 10) break;
+                removed = !k;
+                ui_settings_test_close();
+            }
+            fprintf(stderr, "selftest: agents once=%d off=%d on=%d added=%d kept=%d removed=%d\n", once, off, on, added, kept, removed);
+            clear_env("YCODE_SELFTEST_AGENTS");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_IMPORT") && yc_now() - S.step_t > 1.5) {   /* the agents' own sessions listed, one imported as a thread */
             static int phase, listed, made, marked;
             static double at;
