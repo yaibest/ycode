@@ -35,6 +35,17 @@ mkdir -p "$ROOT/third_party/libghostty-vt/lib/$PLAT"
 rm -rf "$ROOT/third_party/libghostty-vt/include"
 cp -R "$SRC/zig-out/include" "$ROOT/third_party/libghostty-vt/include"
 cp "$SRC"/zig-out/lib/*ghostty-vt*.a "$SRC"/zig-out/lib/*ghostty-vt*.lib "$ROOT/third_party/libghostty-vt/lib/$PLAT/" 2>/dev/null || true
+# Linux: the library is built without libc, so Wuffs' glue (pkg/wuffs/src/main.zig) exports weak stand-ins for
+# calloc (always NULL) and free (does nothing) for its *_alloc() helpers. In a static link a weak definition in the
+# executable beats glibc's, so every calloc in ycode returned NULL (it aborted at start) and free leaked. Renamed,
+# the stand-ins stay with the Wuffs helpers that use them (ycode never calls those) and the rest gets glibc's.
+case "$PLAT" in
+  linux-*)
+    OBJCOPY=$(command -v llvm-objcopy || command -v /opt/homebrew/opt/llvm/bin/llvm-objcopy || command -v objcopy || true)
+    [ -n "$OBJCOPY" ] || { echo "needs llvm-objcopy or objcopy (brew install llvm) for linux libraries"; exit 1; }
+    "$OBJCOPY" --redefine-sym calloc=ghostty_wuffs_calloc_stub --redefine-sym free=ghostty_wuffs_free_stub \
+        "$ROOT/third_party/libghostty-vt/lib/$PLAT/libghostty-vt.a" ;;
+esac
 cp "$SRC/LICENSE" "$ROOT/third_party/libghostty-vt/LICENSE"
 echo "$TAG $(git -C "$SRC" rev-parse HEAD)" > "$ROOT/third_party/libghostty-vt/VERSION"
 echo "vendored libghostty-vt $TAG for $PLAT"
