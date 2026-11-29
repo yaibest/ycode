@@ -724,7 +724,6 @@ static void handle(yc_msg *m) {
         break;
     case CMD_AGENT_AUTH: yc_agent_auth(m->s1, m->i1, m->s2, m->s3); break;
     case CMD_PROVIDER_MODELS: yc_provider_models(m->seq, m->s1, m->s2, m->s3, m->s4); break;
-    case CMD_PERMS_PROBE: yc_perms_probe(m->s1); break;
     case CMD_SUB: yc_res_sub(m->from ? (int)m->from : 1, yc_msg_key(m), m->i3 & RES_PRIO_MASK, m->ver, (m->i3 & RES_FRESH) != 0); break;
     case CMD_UNSUB: yc_res_unsub(m->from ? (int)m->from : 1, yc_msg_key(m)); break;
     case CMD_HELLO: {   /* a client's first command: everything it shows, then EV_HELLO (s2 its name, for its window's state) */

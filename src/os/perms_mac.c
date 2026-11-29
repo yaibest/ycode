@@ -1,21 +1,16 @@
 /* The system's permissions on macOS (perms.h): TCC, read the only ways it can be without asking.
  *
- * Full Disk Access: the user's TCC database opens only with it (no prompt either way). A folder (Desktop,
- * Documents, Downloads, another volume): its listing read; the first time it may show the prompt, and the
- * read waits for the answer. Whose permissions they are: the responsible process (the private
+ * Full Disk Access: the user's TCC database opens only with it (no prompt either way). Whose permissions they are: the responsible process (the private
  * responsibility_get_pid_responsible_for_pid, weakly linked as responsibility_spawnattrs_setdisclaim is in
  * daemon_posix.c). The signature: Security's view of this executable. */
 #include "os/perms.h"
 #include <Security/Security.h>
-#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <libproc.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/mount.h>
-#include <sys/stat.h>
 #include <unistd.h>
 
 extern pid_t responsibility_get_pid_responsible_for_pid(pid_t pid) __attribute__((weak_import));
@@ -28,45 +23,6 @@ int yc_perm_full_disk(void) {
     int fd = open(p, O_RDONLY);
     if (fd >= 0) { close(fd); return YC_PERM_GRANTED; }
     return errno == EPERM || errno == EACCES ? YC_PERM_DENIED : YC_PERM_UNKNOWN;
-}
-
-int yc_perm_folders(const char *home, yc_perm_folder *out, int max) {
-    int n = 0;
-    bool own = !home;
-    if (own) home = getenv("HOME");
-    static const char *const names[3] = { "Desktop", "Documents", "Downloads" };
-    for (int i = 0; home && i < 3 && n < max; i++) {
-        out[n].kind = YC_PERM_DESKTOP + i;
-        snprintf(out[n].path, sizeof out[n].path, "%s/%s", home, names[i]);
-        n++;
-    }
-    if (!own) return n;   /* a test's home: its folders only */
-    /* the other volumes: a mount point under /Volumes that is not the startup disk (its entry is a link to /) */
-    DIR *d = opendir("/Volumes");
-    struct dirent *e;
-    while (d && n < max && (e = readdir(d))) {
-        if (e->d_name[0] == '.') continue;
-        char p[1024];
-        snprintf(p, sizeof p, "/Volumes/%s", e->d_name);
-        struct stat st;
-        struct statfs fs;
-        if (lstat(p, &st) || !S_ISDIR(st.st_mode) || statfs(p, &fs) || strcmp(fs.f_mntonname, p) || (fs.f_flags & MNT_ROOTFS)) continue;
-        out[n].kind = (fs.f_flags & MNT_LOCAL) ? YC_PERM_REMOVABLE : YC_PERM_NETWORK;
-        snprintf(out[n].path, sizeof out[n].path, "%s", p);
-        n++;
-    }
-    if (d) closedir(d);
-    return n;
-}
-
-int yc_perm_probe(const char *path) {
-    DIR *d = opendir(path);
-    if (!d) return errno == ENOENT || errno == ENOTDIR ? YC_PERM_ABSENT : errno == EPERM || errno == EACCES ? YC_PERM_DENIED : YC_PERM_UNKNOWN;
-    errno = 0;
-    struct dirent *e = readdir(d);   /* the listing itself is what is protected */
-    int err = errno;
-    closedir(d);
-    return !e && (err == EPERM || err == EACCES) ? YC_PERM_DENIED : YC_PERM_GRANTED;
 }
 
 bool yc_perm_owner(char *name, size_t cap) {

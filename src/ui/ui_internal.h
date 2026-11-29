@@ -270,8 +270,7 @@ void ui_provider_open(const char *id);          /* views/providerview.c: its dia
 void ui_provider_dialog(cui_ctx *ui);
 void ui_accounts_page(cui_ctx *ui);            /* the settings' Accounts page: a card for each provider */
 void ui_permissions_page(cui_ctx *ui);         /* the settings' Permissions page (permsview.c) */
-void ui_permissions_test_check_all(void);      /* self test: its "Check All" pressed */
-bool ui_permissions_test_state(int *full, int *granted, int *denied, int *absent, int *unknown, char *owner, size_t cap);
+bool ui_permissions_test_state(int *full, char *owner, size_t cap);   /* self test: what it holds */
 void ui_account_open(int cli);
 void ui_account_pending_login(double now);
 void ui_account_test_add(cui_ctx *ui, const char *base, const char *name, const char *folder, const char *how);   /* self test */     /* settingsview.c: an account just added logged in once it is listed */                 /* settingsview.c: "Add an account" for Claude Code (0) or Codex (1) */

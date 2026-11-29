@@ -39,7 +39,7 @@
  *     attach.c        pictures pasted into the composer, kept in the data dir
  *     search.c        search across the folder, RK_SEARCH streamed from the pool (matching: text/searchmatch.c); replace all
  *     format.c        formatting a document with its language's installed formatter (formatters.c: which, by extension)
- *     perms.c         the system's permissions for the folders the core's programs touch (RK_PERMS; os/perms.h), a probe on request
+ *     perms.c         the system's permissions for what the core's programs touch (RK_PERMS; os/perms.h): whose they are, Full Disk Access
  *   term/             shells
  *     termhost.c      a root's shells (up to YC_TERMS, the terminal panel's tabs), each on a PTY; shared by its threads
  *     runconfig.c     a project's run configurations: .ycode/run.json, or commands recognized from its files
@@ -376,8 +376,6 @@ yc_thread *yc_new_thread(int64_t project, const char *agent, bool worktree, cons
 char *yc_handoff_text(const yc_item *items, int n, int after, const char *from, const char *message);   /* after: 0 all */
 char *yc_res_imports(const char *root, yc_rkey key, const char *extra, size_t *n, char **err);   /* import_scan.c: RK_IMPORTS */
 char *yc_res_perms(const char *root, yc_rkey key, const char *extra, size_t *n, char **err);     /* fs/perms.c: RK_PERMS */
-char *yc_perms_snapshot(void);           /* fs/perms.c, the loop: what the probes found, for RK_PERMS's computation */
-void yc_perms_probe(const char *path);   /* CMD_PERMS_PROBE */
 char *yc_import_known_sessions(void);    /* the loop's: "agent \t session \t thread" a line each, RK_IMPORTS' extra */
 void yc_import_thread(const char *path, const char *agent, const char *cwd, const char *session);   /* CMD_IMPORT_THREAD */
 void yc_attach_image(int64_t thread, int64_t project, int seq, char *png, size_t n, bool text);   /* CMD_ATTACH_IMAGE: owned; EV_ATTACHED */

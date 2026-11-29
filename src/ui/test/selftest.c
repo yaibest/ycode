@@ -686,27 +686,16 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.6;
             break;
         }
-        if (getenv("YCODE_SELFTEST_PERMS") && yc_now() - S.step_t > 1.5) {   /* the Permissions page: what the core found, then every folder checked */
-            static int phase, before_unknown, full;
+        if (getenv("YCODE_SELFTEST_PERMS") && yc_now() - S.step_t > 1.5) {   /* the Permissions page: whose they are, Full Disk Access */
+            static int phase;
             static double since;
-            int f, g, d, a, u;
-            char owner[256];
-            bool have = ui_permissions_test_state(&f, &g, &d, &a, &u, owner, sizeof owner);
+            int full = -1;
+            char owner[256] = "";
+            bool have = ui_permissions_test_state(&full, owner, sizeof owner);
             if (phase == 0) { ui_settings_open(SET_PAGE_PERMISSIONS); since = yc_now(); phase = 1; break; }
-            if (phase == 1) {
-                if (!have && yc_now() - since < 10) break;
-                before_unknown = have ? u : -1;
-                full = have ? f : -1;
-                shot("settings-permissions");
-                ui_permissions_test_check_all();
-                since = yc_now();
-                phase = 2;
-                break;
-            }
-            if (have && u > 0 && yc_now() - since < 10) break;   /* the probes, then RK_PERMS again */
-            fprintf(stderr, "selftest: perms before_unknown=%d granted=%d absent=%d denied=%d full_known=%d owner=%s\n", before_unknown, g, a, d,
-                    full == YC_PERM_GRANTED || full == YC_PERM_DENIED, owner[0] ? owner : "-");
-            shot("settings-permissions-checked");
+            if (!have && yc_now() - since < 10) break;
+            if (phase == 1) { shot("settings-permissions"); phase = 2; S.step_t = yc_now() - 1.0; break; }   /* the card shown; closed next step */
+            fprintf(stderr, "selftest: perms shown=%d full_known=%d owner=%s\n", have, full == YC_PERM_GRANTED || full == YC_PERM_DENIED, owner[0] ? owner : "-");
             ui_settings_test_close();
             clear_env("YCODE_SELFTEST_PERMS");
             S.step_t = yc_now() - 1.6;
