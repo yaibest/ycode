@@ -26,9 +26,11 @@ bool ui_term_in_panel(void) { return ui_layout_thread() && ui_pref(PREF_TERM_PLA
 
 /* ---- the panel's state ---- */
 
-static int panel_tab(void) {   /* the tab the panel shows: the active one unless it is a thread's */
+static bool page_tab(const ui_tab *a) { return a && (a->kind == TAB_THREAD || a->kind == TAB_DRAFT); }   /* C shows it as the page */
+
+static int panel_tab(void) {   /* the tab the panel shows: the active one unless it is a thread's or a draft's */
     ui_tab *a = ui_tab_active();
-    return a && a->kind != TAB_THREAD ? M.active_tab : -1;
+    return a && !page_tab(a) ? M.active_tab : -1;
 }
 
 void ui_panel_toggle(void) {
@@ -193,6 +195,11 @@ static void panel_content(cui_ctx *ui, float height) {
     if (M.panel_term && t && ui_term_in_panel()) {   /* the same terminals A shows under its content, never taller than the body */
         cui_box(ui, .width = CUI_FILL, .height = CUI_PX(height), .clip = true) { ui_term_panel(ui, ui_term_root(), height); }
         return;
+    }
+    if (page_tab(ui_tab_active())) {   /* a thread's or a draft's tab active (from A, a session restored): the pane's file instead */
+        int k = ui_pane_tab(ui_pane_focused());
+        M.active_tab = k;
+        if (k >= 0) ui_pane_show(k);
     }
     if (panel_tab() < 0) { launcher(ui); return; }
     ui_main_panes(ui);

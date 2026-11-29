@@ -3434,6 +3434,36 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.0;
             break;
         }
+        if (getenv("YCODE_SELFTEST_PANELTABS") && yc_now() - S.step_t > 1.5) {
+            /* C's panel never shows a conversation: a draft's tab active in A (⌘N) with a file open beside it, then C
+             * with its panel open: the panel shows the file (or its launcher), the draft is the page */
+            static int phase, file = -1;
+            static double at;
+            ui_thread *t = model_thread(M.selected);
+            if (phase == 0) { if (!t) break; ui_new_thread(t->project, false); at = yc_now(); phase = 1; break; }
+            if (phase == 1) {
+                if (yc_now() - at < 0.5) break;
+                ui_tab *a = ui_tab_active();
+                bool draft = a && a->kind == TAB_DRAFT;
+                ui_pref_set(PREF_LAYOUT, LAYOUT_THREAD);
+                M.panel_open = true; M.panel_view = false;
+                if (!draft) fprintf(stderr, "selftest: paneltabs no draft tab\n");
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {
+                if (yc_now() - at < 0.6) break;
+                ui_tab *a = ui_tab_active();
+                file = !a ? 0 : a->kind == TAB_FILE ? 1 : a->kind == TAB_THREAD || a->kind == TAB_DRAFT ? -1 : 2;
+                shot("c-panel-tabs");
+                phase = 3; break;
+            }
+            ui_pref_set(PREF_LAYOUT, LAYOUT_IDE);
+            M.panel_open = false;
+            fprintf(stderr, "selftest: paneltabs file=%d\n", file);
+            clear_env("YCODE_SELFTEST_PANELTABS");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_AGENTS") && yc_now() - S.step_t > 1.5) {
             /* the Agents page: each CLI once (no ACP adapters of Claude Code and Codex, no Gemini, Antigravity there);
              * a built-in switched off and on again (agents.json's override, gone again at its defaults); an ACP agent
