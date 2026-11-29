@@ -336,6 +336,7 @@ then echo "ok    large file written over while open"
 else echo "FAIL  large file written over while open"; grep "selftest: rewrite\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
 rm -f "$WORK/proj/big.log"
 run "@ mentions"                         YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_MENTION=mai
+grep -q "selftest: mention picked=1" <<<"$LAST" || { echo "FAIL  @ mentions: Return takes the match"; fail=1; }
 run "many scripts in chat and terminal"   YCODE_SELFTEST_REUSE=1 YCODE_PROMPT="中文 한국어 日本語かな Ελληνικά Русский ไทย ✓ → ∑ ⌘" \
     YCODE_SELFTEST_TERM=1 YCODE_SELFTEST_TERM_CMD="printf '中文终端 한글 Ελληνικά Русский ┌─┐ ✓\\n'"$'\r'
 w=$(LC_ALL=C sed -n 's/.*selftest: chinese font=[^ -][^ ]* medium=[^ ]* width=\([0-9]*\) mono_width=\([0-9]*\).*/\1 \2/p' <<<"$LAST")

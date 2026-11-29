@@ -241,9 +241,16 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         if (M.select_next_new) break;
         if (t && getenv("YCODE_SELFTEST_PIXEL")) { next(50); break; }
         if (t && getenv("YCODE_SELFTEST_MENTION")) {   /* type an @ mention and show the matches */
-            snprintf(t->draft, sizeof t->draft, "Look at @%s", getenv("YCODE_SELFTEST_MENTION"));
+            /* a floating list over the conversation; Return takes the first match into the draft (not sent) */
+            if (!S.frames) snprintf(t->draft, sizeof t->draft, "Look at @%s", getenv("YCODE_SELFTEST_MENTION"));
             if (yc_now() - S.step_t > 2.5 && !S.frames) { shot("01-mention"); S.frames = 1; }
-            if (yc_now() - S.step_t > 3.0) { clear_env("YCODE_SELFTEST_MENTION"); t->draft[0] = 0; S.frames = 0; S.step_t = yc_now(); }
+            else if (yc_now() - S.step_t > 2.8 && S.frames == 1) { ui_composer_test_send(t); S.frames = 2; }
+            if (yc_now() - S.step_t > 3.2) {
+                size_t n = strlen(t->draft);
+                bool picked = !strncmp(t->draft, "Look at @", 9) && n > 10 && t->draft[n - 1] == ' ' && strcmp(t->draft + 9, getenv("YCODE_SELFTEST_MENTION"));
+                fprintf(stderr, "selftest: mention picked=%d [%s]\n", picked, t->draft);
+                clear_env("YCODE_SELFTEST_MENTION"); t->draft[0] = 0; S.frames = 0; S.step_t = yc_now();
+            }
             break;
         }
         if (t && getenv("YCODE_SELFTEST_REVERT") && t->turns > 0) {   /* revert first, then ask */

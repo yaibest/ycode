@@ -280,6 +280,7 @@ const char *ui_provider_test_status(void);
 void ui_provider_test_tick(int n);
 void ui_provider_test_add(const char *value);
 void ui_provider_test_add_dialog(const char *value);
+bool ui_file_row(cui_ctx *ui, const char *path, const char *query, bool selected);   /* picker.c: quick open's row of a file; clicked */
 void ui_composer_test_agent_menu(void);             /* the composer's agent menu opened next frame */
 void ui_thread_list_test_running(int64_t thread);   /* that thread's row drawn as running (0 none) */
 void ui_agent_test_edit(const char *id);            /* the Agents page's settings dialog of that agent (NULL: a new ACP one) */

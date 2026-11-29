@@ -2,6 +2,7 @@
  * then the agent and its config options (mode, model, ...) as pickers.
  * The agent can change until the first message. */
 #include "ui/ui_internal.h"
+#include "text/fuzzy.h"
 #include "ui/res.h"
 #include "proto/link.h"
 #include "ui/look/brandicons.h"
@@ -155,55 +156,84 @@ static char *mention_query(const char *draft, size_t *at) {
     return yc_strdup(draft + i);
 }
 
-/* subsequence match; lower is better, -1 when it does not match */
-static int match_score(const char *path, const char *q) {
-    const char *base = strrchr(path, '/');
-    base = base ? base + 1 : path;
-    if (!*q) return (int)strlen(path);
-    if (!strncmp(base, q, strlen(q))) return (int)strlen(path);   /* a file name prefix ranks first */
-    const char *p = path;
-    int gaps = 0;
-    for (const char *c = q; *c; c++) {
-        const char *f = strchr(p, *c);
-        if (!f) return -1;
-        gaps += (int)(f - p);
-        p = f + 1;
-    }
-    return 100000 + gaps * 4 + (int)strlen(path);
+/* The @ and / lists float over the conversation, right above the composer and as wide as it (a popover by the
+ * composer's rect of the last frame); they follow the draft: open while it has a query, closed when not. */
+static cui_rect composer_rect;   /* the composer last frame */
+#define FLOAT_ROW 28.0f          /* a file row with its padding (quick open's: 24 and 2 a side) */
+
+static bool float_list(cui_ctx *ui, const char *id, bool shown) {
+    if (!shown || composer_rect.w <= 0) { if (cui_popover_is_open(ui, id)) cui_popover_close(ui, id); return false; }
+    if (!cui_popover_is_open(ui, id)) cui_popover_open(ui, id);
+    return kit_popover_begin_ex(ui, id, &(kit_popover_opts){ .placement = CUI_PLACE_TOP_START, .width = composer_rect.w, .pad = 6,
+                                                            .gap = 6, .anchor = composer_rect, .keep_open = true });
 }
+
+/* the @ list: the folder's files ranked as quick open ranks them (text/fuzzy.c), ↑ ↓ to pick, Return to take it,
+ * Esc to put the list away until the query changes */
+static struct { int64_t thread; int hits[MENTION_MAX], n, hl; char query[128], dismissed[160]; bool moved; } MN;
+
+static void mention_rank(const ui_paths *ix, const char *q) {
+    char needle[256];
+    size_t nq = yc_fuzzy_normalize(q, needle, sizeof needle);
+    long best[MENTION_MAX];
+    MN.n = 0;
+    for (int i = 0; ix && i < ix->n; i++) {
+        long s = nq ? yc_fuzzy_score(needle, nq, ix->p[i], NULL) : -(long)strlen(ix->p[i]);   /* no query: the shortest paths */
+        if (nq && s < 0) continue;
+        if (MN.n == MENTION_MAX && s <= best[MENTION_MAX - 1]) continue;
+        int at = MN.n < MENTION_MAX ? MN.n++ : MENTION_MAX - 1;
+        while (at > 0 && s > best[at - 1]) { best[at] = best[at - 1]; MN.hits[at] = MN.hits[at - 1]; at--; }
+        best[at] = s;
+        MN.hits[at] = i;
+    }
+}
+
+static void mention_take(ui_thread *t, size_t at, const char *path) {
+    t->draft[at] = 0;
+    snprintf(t->draft + at, sizeof t->draft - at, "@%s ", path);
+    t->caret_end = true;
+    MN.n = 0;
+}
+
+static const ui_paths *mention_index;   /* this frame's, for Return */
+static size_t mention_at;
 
 static void mention_menu(cui_ctx *ui, ui_thread *t) {
     size_t at = 0;
     char *q = mention_query(t->draft, &at);
-    if (!q) return;
+    bool on = q && strcmp(MN.dismissed, t->draft);
+    mention_index = NULL;
+    if (!on) { MN.n = 0; float_list(ui, "mention-list", false); free(q); return; }
     const ui_paths *ix = model_file_index(t->root, YC_PRIO_VISIBLE, NULL);   /* the folder's files, while @ is typed */
-    int best[MENTION_MAX], score[MENTION_MAX], n = 0;
-    for (int i = 0; ix && i < ix->n; i++) {
-        int s = match_score(ix->p[i], q);
-        if (s < 0) continue;
-        /* keep the best MENTION_MAX, sorted */
-        int k;
-        if (n < MENTION_MAX) k = n++;
-        else if (s < score[MENTION_MAX - 1]) k = MENTION_MAX - 1;
-        else continue;
-        while (k > 0 && score[k - 1] > s) { best[k] = best[k - 1]; score[k] = score[k - 1]; k--; }
-        best[k] = i;
-        score[k] = s;
+    if (MN.thread != t->id || strcmp(MN.query, q)) { MN.thread = t->id; MN.hl = 0; snprintf(MN.query, sizeof MN.query, "%s", q); }
+    mention_rank(ix, q);
+    mention_index = ix;
+    mention_at = at;
+    if (MN.n) {
+        if (cui_key_pressed(ui, CUI_KEY_DOWN)) MN.hl = (MN.hl + 1) % MN.n;
+        if (cui_key_pressed(ui, CUI_KEY_UP)) MN.hl = (MN.hl + MN.n - 1) % MN.n;
+        if (cui_key_pressed(ui, CUI_KEY_ESCAPE)) { snprintf(MN.dismissed, sizeof MN.dismissed, "%s", t->draft); MN.n = 0; }
+        if (MN.hl >= MN.n) MN.hl = MN.n - 1;
     }
-    if (n) {
-        kit_list_card(ui) {
-            for (int k = 0; k < n; k++) {
-                const char *path = ix->p[best[k]];
-                cui_push_id_int(ui, k);
-                if (kit_list_item(ui, path, CUI_ICON_FILE, "mentions")) {
-                    t->draft[at] = 0;
-                    snprintf(t->draft + at, sizeof t->draft - at, "@%s ", path);
-                }
-                cui_pop_id(ui);
-            }
+    if (float_list(ui, "mention-list", MN.n > 0)) {
+        for (int k = 0; k < MN.n; k++) {
+            const char *path = ix->p[MN.hits[k]];
+            cui_push_id_int(ui, k);
+            bool took = false;
+            cui_box(ui, .width = CUI_FILL, .height = CUI_PX(FLOAT_ROW), .pad_x = 2, .align = CUI_ALIGN_CENTER) { took = ui_file_row(ui, path, q, k == MN.hl); }
+            if (took) mention_take(t, at, path);
+            cui_pop_id(ui);
         }
+        kit_popover_end(ui);
     }
     free(q);
+}
+
+/* Return while the @ list is up: the picked file in the draft (not sent) */
+static bool mention_accept(ui_thread *t) {
+    if (!MN.n || !mention_index || MN.hl < 0 || MN.hl >= MN.n || MN.hits[MN.hl] >= mention_index->n) return false;
+    mention_take(t, mention_at, mention_index->p[MN.hits[MN.hl]]);
+    return true;
 }
 
 /* ---- pickers: in the composer's bottom row, compact chips (kit_chip) opening their menus ---- */
@@ -672,15 +702,15 @@ static void fill(ui_thread *t, const char *name) { snprintf(t->draft, sizeof t->
 static void slash_menu(cui_ctx *ui, ui_thread *t) {
     slash_built = 0;
     const char *q = slash_query(t);
-    if (!q) { SL.n = 0; return; }
+    if (!q) { SL.n = 0; float_list(ui, "slash-float", false); return; }
     if (SL.thread != t->id) { SL.thread = t->id; SL.hl = 0; }
     static char last_q[64];
     if (strcmp(last_q, q)) { snprintf(last_q, sizeof last_q, "%s", q); SL.hl = 0; }
     slash_collect(t, q);
-    if (!SL.n) return;
+    if (!SL.n) { float_list(ui, "slash-float", false); return; }
     if (cui_key_pressed(ui, CUI_KEY_DOWN)) { SL.hl = (SL.hl + 1) % SL.n; SL.moved = true; }
     if (cui_key_pressed(ui, CUI_KEY_UP)) { SL.hl = (SL.hl + SL.n - 1) % SL.n; SL.moved = true; }
-    if (cui_key_pressed(ui, CUI_KEY_ESCAPE)) { snprintf(SL.dismissed, sizeof SL.dismissed, "%s", t->draft); SL.n = 0; return; }
+    if (cui_key_pressed(ui, CUI_KEY_ESCAPE)) { snprintf(SL.dismissed, sizeof SL.dismissed, "%s", t->draft); SL.n = 0; float_list(ui, "slash-float", false); return; }
     if (SL.hl >= SL.n) SL.hl = SL.n - 1;
     static const int group_ids[UI_CMD_GROUPS] = { TR_cmd_group_ycode, TR_cmd_group_builtin, TR_cmd_group_project, TR_cmd_group_user,
                                                   TR_cmd_group_skill, TR_cmd_group_plugin, TR_cmd_group_other };
@@ -692,7 +722,7 @@ static void slash_menu(cui_ctx *ui, ui_thread *t) {
         else if (y + SLASH_ROW > si.y + (float)rows * SLASH_ROW) cui_scroll_jump(ui, "slash-list", y + SLASH_ROW - (float)rows * SLASH_ROW);
         SL.moved = false;
     }
-    kit_list_card(ui) {
+    if (float_list(ui, "slash-float", true)) {
         cui_scroll(ui, .id = "slash-list", .width = CUI_FILL, .height = CUI_PX((float)rows * SLASH_ROW)) {
             for (int k = 0; k < SL.n; k++) {
                 slash_paint w;
@@ -710,6 +740,7 @@ static void slash_menu(cui_ctx *ui, ui_thread *t) {
                 slash_built++;
             }
         }
+        kit_popover_end(ui);
     }
 }
 
@@ -865,7 +896,7 @@ static void follow_up(ui_thread *t, bool other) {
 void ui_composer_test_follow_up(ui_thread *t, bool steer) { follow_up(t, (ui_pref(PREF_FOLLOWUP) == 1) != steer); }   /* self test */
 
 static void send(ui_thread *t) {
-    if (slash_accept(t) || own_command(t)) return;
+    if (mention_accept(t) || slash_accept(t) || own_command(t)) return;
     if (link_down()) return;
     char *files = attachments_json(t);
     if (t->is_draft) {   /* its first message: the thread is made with it, and the draft goes */
@@ -885,9 +916,7 @@ void ui_composer_test_send(ui_thread *t) { send(t); }   /* self test: as the sen
 void ui_composer(cui_ctx *ui, ui_thread *t) {
     bool busy = ui_thread_busy(t);
     take_dropped_files(ui, t);
-    mention_menu(ui, t);
     cached_commands(t);
-    slash_menu(ui, t);
     paste_check(ui, t);
     paste_ui = ui;
     const char *names[32];
@@ -904,15 +933,18 @@ void ui_composer(cui_ctx *ui, ui_thread *t) {
                                .bg = ui_c(p->group_bg), .border_color = ui_over(p->group_bg, p->border), .radius = 10, .flat = true,
                                .tools = composer_tools, .tools_user = t, .focus = t->want_focus, .button_size = 26, .round_buttons = true, .send_while_busy = t->id > 0,
                                .caret_end = t->caret_end);
+    composer_rect = cui_last_rect(ui);   /* the lists float right above it (next frame's anchor) */
     t->want_focus = false;
     t->caret_end = false;
+    mention_menu(ui, t);
+    slash_menu(ui, t);
     if ((ev & CUI_COMPOSER_FOCUSED) && cui_shortcut(ui, CUI_MOD_PRIMARY, CUI_KEY_S) && !blank(t->draft)) {
         stash_put(t);
         kit_toast(ui, TR(composer_stashed_toast), 1);
     }
-    if ((ev & (CUI_COMPOSER_PREV | CUI_COMPOSER_NEXT)) && !SL.n && history(t, (ev & CUI_COMPOSER_PREV) ? -1 : 1)) cui_request_redraw(ui);
+    if ((ev & (CUI_COMPOSER_PREV | CUI_COMPOSER_NEXT)) && !SL.n && !MN.n && history(t, (ev & CUI_COMPOSER_PREV) ? -1 : 1)) cui_request_redraw(ui);
     if ((ev & CUI_COMPOSER_SEND) && t->draft[0]) {
-        if (busy && t->id > 0 && !slash_accept(t)) follow_up(t, (ev & CUI_COMPOSER_ALT) != 0);
+        if (busy && t->id > 0 && !mention_accept(t) && !slash_accept(t)) follow_up(t, (ev & CUI_COMPOSER_ALT) != 0);
         else if (!busy || t->id <= 0) send(t);
     }
     if (ev & CUI_COMPOSER_STOP) ui_cmd(CMD_CANCEL, 0, t->id, NULL, NULL, 0, 0);

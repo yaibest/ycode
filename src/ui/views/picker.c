@@ -495,10 +495,10 @@ static void nav_card(cui_ctx *ui, float width) {
 
 /* the card, in the main card's top layer; width: the main card's */
 /* the code points of path the query matched, as bytes of its name (the part after the last slash) */
-static void mark_name(const char *path, const char *name, unsigned char *marked, size_t cap) {
+static void mark_name_q(const char *query, const char *path, const char *name, unsigned char *marked, size_t cap) {
     memset(marked, 0, cap);
     char needle[256];
-    size_t nq = yc_fuzzy_normalize(P.query, needle, sizeof needle);
+    size_t nq = yc_fuzzy_normalize(query, needle, sizeof needle);
     if (!nq) return;
     size_t at[256];
     if (yc_fuzzy_score(needle, nq, path, at) < 0) return;
@@ -515,6 +515,24 @@ static void mark_name(const char *path, const char *name, unsigned char *marked,
             if (cp++ == want) { marked[b] = 1; break; }
         }
     }
+}
+static void mark_name(const char *path, const char *name, unsigned char *marked, size_t cap) { mark_name_q(P.query, path, name, marked, cap); }
+
+/* quick open's row for a file elsewhere (the composer's @ list): its kind's icon, the name with the letters the
+ * query matched in the accent, its folder dimmed; true when clicked */
+bool ui_file_row(cui_ctx *ui, const char *path, const char *query, bool selected) {
+    row_paint w;
+    memset(&w, 0, sizeof w);
+    const char *name = strrchr(path, '/');
+    name = name ? name + 1 : path;
+    snprintf(w.name, sizeof w.name, "%s", name);
+    if (name > path) snprintf(w.dir, sizeof w.dir, "%.*s", (int)(name - path - 1), path);
+    mark_name_q(query ? query : "", path, name, w.marked, sizeof w.marked);
+    w.selected = selected;
+    w.hovered = ui_hovering(ui, "file-row");
+    cui_canvas_result r = ui_painted(ui, "file-row", CUI_FILL, CUI_PX(PICKER_ROW), paint_row, &w, sizeof w);
+    if (w.hovered) cui_set_cursor(ui, CUI_CURSOR_HAND);
+    return r.clicked;
 }
 
 void ui_picker(cui_ctx *ui, float width) {
