@@ -152,7 +152,7 @@ provider-fetched = { $n ->
     [one] { $n } listed
    *[other] { $n } listed
 }
-provider-models-none = Fetch the list from the API, or add a model by its id below.
+provider-models-none = Fetch the list from the API, or add a model by its id with +.
 provider-picked = { $n } picked
 provider-model-id = A model's id
 provider-model-add = Add
@@ -165,6 +165,10 @@ provider-filter-picked = Picked { $n }
 provider-no-match = No model matches.
 provider-tab-connection = Connection
 provider-tab-models = Models ({ $n })
+provider-add-title = Add a model
+provider-add-desc = One the API does not list, by its id. It is added picked.
+provider-model-name = Name (optional)
+provider-model-name-hint = As the menus show it; the id when empty
 provider-save = Save
 accounts-claude = Claude Code subscription
 accounts-codex = Codex subscription

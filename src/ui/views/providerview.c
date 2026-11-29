@@ -57,6 +57,8 @@ static struct {
     char status[400];
     int filter;           /* the list: 0 all, 1 only the ticked ones */
     int tab;              /* a narrow window's: 0 the connection, 1 the models */
+    bool add_open;        /* the little dialog that adds a model by its id */
+    char add_name[160];
 } P;
 
 static void rows_clear(void) {
@@ -269,6 +271,7 @@ static void models_panel(cui_ctx *ui, float height) {
             if (P.nrows && kit_button(ui, "provider-none", TR(provider_none), KIT_BUTTON_GHOST, picked_n > 0)) none = true;
             for (int k = 0; (all || none) && k < ns; k++) P.rows[shown[k]].on = all;   /* the ones the search shows */
             if (kit_button(ui, "provider-fetch", TR(provider_fetch), KIT_BUTTON_NEUTRAL, P.url[0] && !P.seq)) fetch();
+            if (kit_icon_button(ui, CUI_ICON_PLUS, TR(provider_add_title))) { P.add_open = true; P.add[0] = P.add_name[0] = 0; }   /* one by its id */
         }
         if (P.status[0] && !P.seq && !M.provider_models.ok) kit_text(ui, P.status, .small = true, .tone = KIT_TONE_ERROR);   /* why: its own lines */
         cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
@@ -295,11 +298,28 @@ static void models_panel(cui_ctx *ui, float height) {
                 }
             }
         }
-        cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
-            int f = kit_input(ui, "provider-add", P.add, sizeof P.add, .framed = true, .placeholder = TR(provider_model_id));
-            if ((kit_button(ui, "provider-add-button", TR(provider_model_add), KIT_BUTTON_NEUTRAL, P.add[0]) || (f & CUI_SUBMITTED)) && P.add[0]) {
-                row_add(P.add, NULL, true);
-                P.add[0] = 0;
+    }
+}
+
+/* a model the API does not list (or before it was fetched): its id, a name to show (optional); it comes ticked */
+static void add_model_dialog(cui_ctx *ui) {
+    if (!P.add_open) return;
+    kit_dialog(ui, TR(provider_add_title), &P.add_open, .width = 420, .description = TR(provider_add_desc)) {
+        int f = 0, g = 0;
+        cui_column(ui, .width = CUI_FILL, .gap = 6) {
+            label(ui, TR(provider_model_id));
+            f = kit_input(ui, "provider-add-id", P.add, sizeof P.add, .framed = true, .autofocus = true, .placeholder = "deepseek-v4-pro");
+        }
+        cui_column(ui, .width = CUI_FILL, .gap = 6) {
+            label(ui, TR(provider_model_name));
+            g = kit_input(ui, "provider-add-name", P.add_name, sizeof P.add_name, .framed = true, .placeholder = TR(provider_model_name_hint));
+        }
+        kit_dialog_footer(ui) {
+            if (kit_button(ui, "provider-add-cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) P.add_open = false;
+            if ((kit_button(ui, "provider-add-ok", TR(provider_model_add), KIT_BUTTON_PRIMARY, P.add[0]) || ((f | g) & CUI_SUBMITTED)) && P.add[0]) {
+                row_add(P.add, P.add_name[0] ? P.add_name : NULL, true);
+                P.add[0] = P.add_name[0] = 0;
+                P.add_open = false;
             }
         }
     }
@@ -341,7 +361,8 @@ void ui_provider_dialog(cui_ctx *ui) {
             }
         }
     }
-    if (!P.open) { memset(P.key, 0, sizeof P.key); rows_clear(); }   /* closed: nothing of it kept */
+    add_model_dialog(ui);   /* over it */
+    if (!P.open) { memset(P.key, 0, sizeof P.key); rows_clear(); P.add_open = false; }   /* closed: nothing of it kept */
 }
 
 /* ---- the Accounts page: a card for each provider ---- */
@@ -660,4 +681,5 @@ bool ui_provider_test_open(void) { return P.open; }
 const char *ui_provider_test_status(void) { return P.status; }
 void ui_provider_test_tick(int n) { for (int i = 0; i < P.nrows; i++) P.rows[i].on = i < n; }
 void ui_provider_test_add(const char *value) { row_add(value, NULL, true); }
+void ui_provider_test_add_dialog(const char *value) { P.add_open = true; snprintf(P.add, sizeof P.add, "%s", value); P.add_name[0] = 0; }
 void ui_provider_test_save(void) { save(); P.open = false; rows_clear(); }

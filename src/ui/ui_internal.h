@@ -279,6 +279,7 @@ void ui_provider_test_presets(void);
 const char *ui_provider_test_status(void);
 void ui_provider_test_tick(int n);
 void ui_provider_test_add(const char *value);
+void ui_provider_test_add_dialog(const char *value);   /* the add-a-model dialog open with that id typed */
 void ui_provider_test_save(void);
 void ui_agent_auth(const char *agent, int op, const char *arg, const char *key);   /* CMD_AGENT_AUTH (the Accounts page) */
 void ui_fetch_provider_models(int64_t seq, const char *url, const char *key, const char *agent, const char *models_url);   /* CMD_PROVIDER_MODELS */

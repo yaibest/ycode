@@ -3113,7 +3113,9 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 11; break;
             }
             if (phase == 11) { if (yc_now() - at < 0.8) break; shot("providers-settings"); ui_provider_open(id); at = yc_now(); phase = 12; break; }
-            if (phase == 12) { if (yc_now() - at < 1.2) break; shot("providers-dialog"); fprintf(stderr, "selftest: providers hint [%s]\n", fa && fa->key_hint ? fa->key_hint : "-"); phase = 13; break; }
+            if (phase == 12) { if (yc_now() - at < 1.2) break; shot("providers-dialog"); phase = 21; break; }
+            if (phase == 21) { ui_provider_test_add_dialog("fake-new"); at = yc_now(); phase = 22; break; }   /* + : one model by its id */
+            if (phase == 22) { if (yc_now() - at < 0.6) break; shot("providers-add"); phase = 13; break; }
             if (phase == 13) {   /* closed, the two removed, the threads gone */
                 ui_provider_test_save();   /* (unchanged) */
                 ui_settings_test_close();
