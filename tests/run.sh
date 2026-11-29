@@ -436,6 +436,13 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: termtabs two=2 taller=80 left=1 running=1" <<<"$out" && grep -q "selftest: termtabs maximized=1" <<<"$out" && grep -Eq "selftest: termtabs max_frames grow=[1-9][0-9]* shrink=[1-9]" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    terminal panel: tabs, height"
 else echo "FAIL  terminal panel: tabs, height"; grep "selftest: termtabs\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# the terminal's selection: a drag, a double click on a word, ⌘C copies it, typing clears it, held past the top it
+# scrolls, the wheel while held carries it on (shot terminal-select)
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FOCUS=1 YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_TERMSELECT=1 "$BIN" 2>&1)
+if grep -q "selftest: termselect drag=1 word=1 copied=1 cleared=1 autoscroll=1 wheel=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    terminal: select, copy, scroll while selecting"
+else echo "FAIL  terminal: select, copy, scroll while selecting"; grep "selftest: termselect\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -5; fail=1; fi
 # the Markdown preview: the outline opens on the pointer resting on its dashes, and pins beside the text
 printf '# One\n\ntext\n\n## Two\n\nmore\n\n## Three\n\nend\n' > "$WORK/proj/doc.md"
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \

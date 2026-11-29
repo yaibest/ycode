@@ -14,6 +14,8 @@
 
 #define TERM_IMAGE_STORAGE (64u << 20)   /* bytes of decoded Kitty images a terminal may keep */
 #define TERM_MAX_TEXTURES 32
+#define SURFACE_SCALE 64.0          /* the selection gesture counts in whole "surface pixels": points times this */
+#define AUTOSCROLL_EVERY 0.05       /* seconds between rows scrolled while a selection is dragged past an edge */
 
 typedef struct { uint32_t id; uint64_t generation; cui_texture tex; } term_tex;
 
@@ -42,6 +44,14 @@ typedef struct ui_term {
     int exit_status;
     char *command, *cwd, *env;   /* a run configuration's (CMD_TERM_OPEN's s1..s3); NULL: the shell */
     int nimages_shown;         /* Kitty images placed in the last frame */
+    /* the selection: libghostty-vt keeps it (tracked, so it stays on its text as output scrolls it) and
+     * reads the pointer's gestures into it: a drag selects cells, a double click words, a triple lines */
+    GhosttySelectionGesture gesture;
+    GhosttySelectionGestureEvent g_press, g_drag, g_release, g_tick;
+    bool selecting;            /* a press in it, not let go yet */
+    double next_tick;          /* while dragged past the top or bottom: when to scroll another row */
+    cui_rect rect;             /* the canvas last frame */
+    float cw, ch;              /* its cell last frame */
     struct ui_term *next;
 } ui_term;
 
@@ -91,6 +101,11 @@ static ui_term *term_get(int64_t root, int slot, bool create) {
     ghostty_terminal_set(x->term, GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_STORAGE_LIMIT, &limit);
     ghostty_render_state_image_iterator_new(NULL, &x->images);
     ghostty_key_event_new(NULL, &x->ev);
+    ghostty_selection_gesture_new(NULL, &x->gesture);
+    ghostty_selection_gesture_event_new(NULL, &x->g_press, GHOSTTY_SELECTION_GESTURE_EVENT_TYPE_PRESS);
+    ghostty_selection_gesture_event_new(NULL, &x->g_drag, GHOSTTY_SELECTION_GESTURE_EVENT_TYPE_DRAG);
+    ghostty_selection_gesture_event_new(NULL, &x->g_release, GHOSTTY_SELECTION_GESTURE_EVENT_TYPE_RELEASE);
+    ghostty_selection_gesture_event_new(NULL, &x->g_tick, GHOSTTY_SELECTION_GESTURE_EVENT_TYPE_AUTOSCROLL_TICK);
     apply_theme(x);   /* the theme's colors before its first byte, not on its first frame */
     x->next = g_terms;
     g_terms = x;
@@ -100,6 +115,11 @@ static ui_term *term_get(int64_t root, int slot, bool create) {
 static void term_free(ui_term *x) {
     if (g_focused == x) g_focused = NULL;
     for (int i = 0; i < x->ntex; i++) cui_image_destroy(g_ui, x->tex[i].tex);
+    ghostty_selection_gesture_event_free(x->g_press);
+    ghostty_selection_gesture_event_free(x->g_drag);
+    ghostty_selection_gesture_event_free(x->g_release);
+    ghostty_selection_gesture_event_free(x->g_tick);
+    ghostty_selection_gesture_free(x->gesture, x->term);   /* before the terminal: it releases what it tracks there */
     ghostty_render_state_image_iterator_free(x->images);
     ghostty_key_event_free(x->ev);
     ghostty_key_encoder_free(x->enc);
@@ -250,6 +270,189 @@ static void apply_theme(ui_term *x) {
     ghostty_terminal_set(x->term, GHOSTTY_TERMINAL_OPT_COLOR_PALETTE, pal);
 }
 
+/* ---- the selection ---- */
+
+static bool has_selection(ui_term *x) {
+    GhosttySelection sel;
+    return ghostty_terminal_get(x->term, GHOSTTY_TERMINAL_DATA_SELECTION, &sel) == GHOSTTY_SUCCESS;
+}
+
+static void clear_selection(ui_term *x) {
+    if (!has_selection(x)) return;
+    ghostty_terminal_set(x->term, GHOSTTY_TERMINAL_OPT_SELECTION, NULL);
+    ghostty_selection_gesture_reset(x->gesture, x->term);
+    x->selecting = false;
+}
+
+/* the selected text (malloc'd, NULL none): rows the terminal wrapped come out as one line, trailing
+ * blanks trimmed (the formatter's). At most the scrollback's 10000 lines, so bounded */
+static char *selection_text(ui_term *x) {
+    GhosttySelection sel;
+    if (ghostty_terminal_get(x->term, GHOSTTY_TERMINAL_DATA_SELECTION, &sel) != GHOSTTY_SUCCESS) return NULL;
+    GhosttyFormatter f = NULL;
+    if (ghostty_formatter_terminal_new(NULL, &f, x->term) != GHOSTTY_SUCCESS) return NULL;
+    bool unwrap = true;
+    ghostty_formatter_set(f, GHOSTTY_FORMATTER_OPT_UNWRAP, &unwrap);
+    ghostty_formatter_set(f, GHOSTTY_FORMATTER_OPT_SELECTION, &sel);
+    uint8_t *out = NULL;
+    size_t n = 0;
+    char *text = NULL;
+    if (ghostty_formatter_format_alloc(f, NULL, &out, &n) == GHOSTTY_SUCCESS && out) {
+        text = yc_strndup((const char *)out, n);   /* NUL ended */
+        ghostty_free(NULL, out, n);
+    }
+    ghostty_formatter_free(f);
+    return text;
+}
+
+static bool copy_selection(ui_term *x, cui_ctx *ui) {
+    char *text = selection_text(x);
+    if (!text) return false;
+    cui_set_clipboard_text(ui, text);
+    free(text);
+    return true;
+}
+
+static void select_all(ui_term *x) {
+    GhosttySelection sel;
+    if (ghostty_terminal_select_all(x->term, &sel) == GHOSTTY_SUCCESS) ghostty_terminal_set(x->term, GHOSTTY_TERMINAL_OPT_SELECTION, &sel);
+}
+
+/* the drag's geometry in surface units: the grid's columns and cell, the pad on its left, its height */
+static GhosttySelectionGestureGeometry gesture_geometry(const ui_term *x) {
+    GhosttySelectionGestureGeometry g = { (uint32_t)x->cols, (uint32_t)lround(x->cw * SURFACE_SCALE), (uint32_t)lround(TERM_PAD * SURFACE_SCALE),
+                                          (uint32_t)lround((double)x->rows * x->ch * SURFACE_SCALE) };
+    if (!g.cell_width) g.cell_width = 1;
+    if (!g.screen_height) g.screen_height = 1;
+    return g;
+}
+
+/* the pointer: its viewport cell (clamped to the grid, so a drag past an edge keeps going) and its
+ * place on the surface (x from the canvas's left, y from the grid's top; past the grid when it is) */
+static bool pointer_at(ui_term *x, cui_vec2 m, GhosttyGridRef *ref, GhosttyPointCoordinate *cell, GhosttySurfacePosition *pos) {
+    float ox = x->rect.x + TERM_PAD, oy = x->rect.y + TERM_PAD / 2;
+    long col = (long)floorf((m.x - ox) / x->cw), row = (long)floorf((m.y - oy) / x->ch);
+    if (col < 0) col = 0;
+    if (col >= x->cols) col = x->cols - 1;
+    if (row < 0) row = 0;
+    if (row >= x->rows) row = x->rows - 1;
+    *cell = (GhosttyPointCoordinate){ (uint16_t)col, (uint32_t)row };
+    *pos = (GhosttySurfacePosition){ (m.x - x->rect.x) * SURFACE_SCALE, (m.y - oy) * SURFACE_SCALE };
+    GhosttyPoint pt = { .tag = GHOSTTY_POINT_TAG_VIEWPORT, .value = { .coordinate = *cell } };
+    return ghostty_terminal_grid_ref(x->term, pt, ref) == GHOSTTY_SUCCESS;
+}
+
+static void take_selection(ui_term *x, GhosttyResult r, const GhosttySelection *sel) {
+    if (r == GHOSTTY_SUCCESS) ghostty_terminal_set(x->term, GHOSTTY_TERMINAL_OPT_SELECTION, sel);
+}
+
+/* a press in the terminal starts a gesture; held, it drags (and past the top or bottom scrolls a
+ * row every AUTOSCROLL_EVERY); let go, it ends. Uses last frame's canvas, before this frame's state */
+static void selection_input(cui_ctx *ui, ui_term *x, cui_id id) {
+    if (x->rect.w <= 0 || x->cw <= 0 || x->ch <= 0) return;
+    cui_vec2 m = cui_mouse_pos(ui);
+    GhosttyGridRef ref;
+    GhosttyPointCoordinate cell;
+    GhosttySurfacePosition pos;
+    GhosttySelection sel;
+    double now = cui_time(ui);
+    if (cui_mouse_clicked(ui, CUI_MOUSE_LEFT) && cui_hovered_id(ui) == id) {
+        if (!pointer_at(x, m, &ref, &cell, &pos)) return;
+        uint64_t t = (uint64_t)(now * 1e9), interval = 400000000u;   /* a double click within 400 ms */
+        double dist = 6 * SURFACE_SCALE;
+        bool rect = (cui_key_mods(ui) & CUI_MOD_ALT) != 0;   /* ⌥ drags a block */
+        ghostty_selection_gesture_event_set(x->g_press, GHOSTTY_SELECTION_GESTURE_EVENT_OPT_REF, &ref);
+        ghostty_selection_gesture_event_set(x->g_press, GHOSTTY_SELECTION_GESTURE_EVENT_OPT_POSITION, &pos);
+        ghostty_selection_gesture_event_set(x->g_press, GHOSTTY_SELECTION_GESTURE_EVENT_OPT_TIME_NS, &t);
+        ghostty_selection_gesture_event_set(x->g_press, GHOSTTY_SELECTION_GESTURE_EVENT_OPT_REPEAT_INTERVAL_NS, &interval);
+        ghostty_selection_gesture_event_set(x->g_press, GHOSTTY_SELECTION_GESTURE_EVENT_OPT_REPEAT_DISTANCE, &dist);
+        ghostty_selection_gesture_event_set(x->g_drag, GHOSTTY_SELECTION_GESTURE_EVENT_OPT_RECTANGLE, &rect);
+        ghostty_selection_gesture_event_set(x->g_tick, GHOSTTY_SELECTION_GESTURE_EVENT_OPT_RECTANGLE, &rect);
+        GhosttyResult r = ghostty_selection_gesture_event(x->gesture, x->term, x->g_press, &sel);
+        if (r == GHOSTTY_SUCCESS) ghostty_terminal_set(x->term, GHOSTTY_TERMINAL_OPT_SELECTION, &sel);   /* a word, a line */
+        else ghostty_terminal_set(x->term, GHOSTTY_TERMINAL_OPT_SELECTION, NULL);   /* a single click: none until it drags */
+        x->selecting = true;
+        x->next_tick = 0;
+        return;
+    }
+    if (!x->selecting) return;
+    if (!cui_mouse_down(ui, CUI_MOUSE_LEFT)) {
+        x->selecting = false;
+        if (pointer_at(x, m, &ref, &cell, &pos)) ghostty_selection_gesture_event_set(x->g_release, GHOSTTY_SELECTION_GESTURE_EVENT_OPT_REF, &ref);
+        else ghostty_selection_gesture_event_set(x->g_release, GHOSTTY_SELECTION_GESTURE_EVENT_OPT_REF, NULL);
+        ghostty_selection_gesture_event(x->gesture, x->term, x->g_release, NULL);
+        return;
+    }
+    GhosttySelectionGestureGeometry geo = gesture_geometry(x);
+    GhosttySelectionGestureAutoscroll dir = GHOSTTY_SELECTION_GESTURE_AUTOSCROLL_NONE;
+    ghostty_selection_gesture_get(x->gesture, x->term, GHOSTTY_SELECTION_GESTURE_DATA_AUTOSCROLL, &dir);
+    if (dir != GHOSTTY_SELECTION_GESTURE_AUTOSCROLL_NONE) {   /* past an edge: a row at a time, from a timer of ours */
+        if (now >= x->next_tick) {
+            if (!pointer_at(x, m, &ref, &cell, &pos)) return;
+            ghostty_selection_gesture_event_set(x->g_tick, GHOSTTY_SELECTION_GESTURE_EVENT_OPT_VIEWPORT, &cell);
+            ghostty_selection_gesture_event_set(x->g_tick, GHOSTTY_SELECTION_GESTURE_EVENT_OPT_POSITION, &pos);
+            ghostty_selection_gesture_event_set(x->g_tick, GHOSTTY_SELECTION_GESTURE_EVENT_OPT_GEOMETRY, &geo);
+            take_selection(x, ghostty_selection_gesture_event(x->gesture, x->term, x->g_tick, &sel), &sel);
+            x->next_tick = now + AUTOSCROLL_EVERY;
+        }
+        cui_request_wakeup(ui, (float)(x->next_tick - now > 0 ? x->next_tick - now : 0));
+    }
+    /* every held frame, also after a wheel scroll: the end follows the pointer over what is under it now */
+    if (!pointer_at(x, m, &ref, &cell, &pos)) return;
+    ghostty_selection_gesture_event_set(x->g_drag, GHOSTTY_SELECTION_GESTURE_EVENT_OPT_REF, &ref);
+    ghostty_selection_gesture_event_set(x->g_drag, GHOSTTY_SELECTION_GESTURE_EVENT_OPT_POSITION, &pos);
+    ghostty_selection_gesture_event_set(x->g_drag, GHOSTTY_SELECTION_GESTURE_EVENT_OPT_GEOMETRY, &geo);
+    take_selection(x, ghostty_selection_gesture_event(x->gesture, x->term, x->g_drag, &sel), &sel);
+    if (dir == GHOSTTY_SELECTION_GESTURE_AUTOSCROLL_NONE) {   /* it may just have gone past an edge: start the timer */
+        ghostty_selection_gesture_get(x->gesture, x->term, GHOSTTY_SELECTION_GESTURE_DATA_AUTOSCROLL, &dir);
+        if (dir != GHOSTTY_SELECTION_GESTURE_AUTOSCROLL_NONE) { x->next_tick = now + AUTOSCROLL_EVERY; cui_request_wakeup(ui, (float)AUTOSCROLL_EVERY); }
+    }
+}
+
+/* self test: a text in the rows in view (ASCII), the window point of a cell, what is selected */
+bool term_test_find(int64_t root, int slot, const char *needle, int *col, int *row) {
+    ui_term *x = term_get(root, slot, false);
+    if (!x || ghostty_render_state_get(x->rs, GHOSTTY_RENDER_STATE_DATA_ROW_ITERATOR, &x->it) != GHOSTTY_SUCCESS) return false;
+    char line[512];
+    for (int r = 0; ghostty_render_state_row_iterator_next(x->it); r++) {
+        int n = 0;
+        if (ghostty_render_state_row_get(x->it, GHOSTTY_RENDER_STATE_ROW_DATA_CELLS, &x->cells) != GHOSTTY_SUCCESS) continue;
+        while (ghostty_render_state_row_cells_next(x->cells) && n < (int)sizeof line - 1) {
+            uint32_t glen = 0, cp = ' ';
+            ghostty_render_state_row_cells_get(x->cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_LEN, &glen);
+            if (glen) {
+                uint32_t cps[8];
+                GhosttyCodepointBuffer gb = { .ptr = cps, .cap = 8 };
+                ghostty_render_state_row_cells_get(x->cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_BUF, &gb);
+                cp = gb.len ? cps[0] : ' ';
+            }
+            line[n++] = cp < 0x80 ? (char)cp : '?';
+        }
+        line[n] = 0;
+        const char *at = strstr(line, needle);
+        if (at) { *col = (int)(at - line); *row = r; return true; }
+    }
+    return false;
+}
+
+bool term_test_cell_point(int64_t root, int slot, float col, int row, float *px, float *py) {
+    ui_term *x = term_get(root, slot, false);
+    if (!x || x->rect.w <= 0) return false;
+    *px = x->rect.x + TERM_PAD + col * x->cw;
+    *py = x->rect.y + TERM_PAD / 2 + ((float)row + 0.5f) * x->ch;
+    return true;
+}
+
+char *term_test_selected(int64_t root, int slot) {
+    ui_term *x = term_get(root, slot, false);
+    return x ? selection_text(x) : NULL;
+}
+
+int term_test_rows(int64_t root, int slot) {
+    ui_term *x = term_get(root, slot, false);
+    return x ? x->rows : 0;
+}
+
 /* ---- keyboard ---- */
 
 static GhosttyKey map_key(cui_key k, uint32_t *cp) {
@@ -308,15 +511,24 @@ static bool input_hook(cui_ctx *ui, const cui_input_event *e, void *user) {
     if (e->kind == CUI_INPUT_KEY) {
         g_last_mods = e->mods;
         if (!e->down) return false;
-        if (e->mods & CUI_MOD_SUPER) {
-            if (e->key == CUI_KEY_V) { paste(x, ui); return true; }
-            return false;
+        /* the clipboard: ⌘C ⌘V ⌘A on macOS; elsewhere Ctrl+Shift+C/V/A (Ctrl+C is the shell's) */
+#ifdef __APPLE__
+        bool clip_mods = (e->mods & (CUI_MOD_SUPER | CUI_MOD_CTRL | CUI_MOD_ALT)) == CUI_MOD_SUPER;
+#else
+        bool clip_mods = (e->mods & (CUI_MOD_CTRL | CUI_MOD_SHIFT | CUI_MOD_ALT | CUI_MOD_SUPER)) == (CUI_MOD_CTRL | CUI_MOD_SHIFT);
+#endif
+        if (clip_mods) {
+            if (e->key == CUI_KEY_V) { clear_selection(x); paste(x, ui); return true; }
+            if (e->key == CUI_KEY_C) return copy_selection(x, ui);   /* nothing selected: on to the app's ⌘C */
+            if (e->key == CUI_KEY_A) { select_all(x); return true; }
         }
+        if (e->mods & CUI_MOD_SUPER) return false;
         uint32_t cp;
         GhosttyKey k = map_key(e->key, &cp);
         if (k == GHOSTTY_KEY_UNIDENTIFIED) return false;
         bool printable = cp != 0 && !(e->mods & (CUI_MOD_CTRL | CUI_MOD_ALT));
         if (printable) return true;   /* the text event that follows carries it */
+        clear_selection(x);   /* typed to the program: what was selected goes (as in other terminals) */
         ghostty_key_encoder_set_from_terminal(x->enc, x->term);
         ghostty_key_event_set_action(x->ev, GHOSTTY_KEY_ACTION_PRESS);
         ghostty_key_event_set_key(x->ev, k);
@@ -332,6 +544,7 @@ static bool input_hook(cui_ctx *ui, const cui_input_event *e, void *user) {
     }
     if (e->kind == CUI_INPUT_TEXT && e->text) {
         if (g_last_mods & (CUI_MOD_CTRL | CUI_MOD_SUPER)) return true;   /* already sent as a key */
+        clear_selection(x);
         send_input(x, e->text, strlen(e->text));
         return true;
     }
@@ -481,8 +694,14 @@ static void paint_term(cui_ctx *ui, cui_rect r, void *user) {
                 if (styled && (st.flags & GHOSTTY_STYLE_FLAG_INVERSE)) { GhosttyColorRgb t = fg; fg = bg; bg = t; has_bg = true; }
                 bool selected = false;
                 ghostty_render_state_row_cells_get(x->cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_SELECTED, &selected);
-                if (has_bg || selected) {
-                    cui_color c = selected ? (cui_color){ 80, 110, 200, 255 } : rgb(bg);
+                if (has_bg || selected) {   /* the selection in the theme's color, laid on the cell's own (opaque: cells overlap by half a point) */
+                    cui_color c = rgb(bg);
+                    if (selected) {
+                        yc_color sc = p->focused ? pal->selection : pal->selection_inactive;
+                        float a = sc.a;
+                        c = (cui_color){ (uint8_t)(bg.r * (1 - a) + sc.r * 255 * a + 0.5f), (uint8_t)(bg.g * (1 - a) + sc.g * 255 * a + 0.5f),
+                                         (uint8_t)(bg.b * (1 - a) + sc.b * 255 * a + 0.5f), 255 };
+                    }
                     cui_draw_rect(ui, (cui_rect){ cx, y, p->cw + 0.5f, p->ch + 0.5f }, CUI_CORNERS(0), c);
                 }
                 uint32_t glen = 0;
@@ -547,8 +766,15 @@ void term_view(cui_ctx *ui, int64_t root, int slot, float height) {
     cui_push_id_int(ui, (int)root);
     cui_push_id_int(ui, slot);
     cui_id id = cui_make_id(ui, "term");
-    bool focused = cui_focused_id(ui) == id && cui_window_focused(ui);
+    bool focused = cui_focused_id(ui) == id && (cui_window_focused(ui) || getenv("YCODE_SELFTEST_FOCUS"));   /* hidden test windows have no focus */
     g_focused = focused ? x : (g_focused == x ? NULL : g_focused);
+    /* the wheel and the pointer first, on last frame's canvas: what they change shows in this frame */
+    cui_vec2 wheel;
+    if (cui_wheel_take(ui, id, &wheel) && wheel.y != 0) {   /* a selection stays on its text; one being dragged follows the pointer below */
+        GhosttyTerminalScrollViewport sv = { .tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_DELTA, .value = { .delta = (intptr_t)(-wheel.y * 3) } };
+        ghostty_terminal_scroll_viewport(x->term, sv);
+    }
+    selection_input(ui, x, id);
     ghostty_render_state_update(x->rs, x->term);   /* also before it starts (its colors, not black) and after it ends (its output) */
     term_paint p = { x, id, cw, ch, m.ascent, focused, NULL, 0, 0 };
     if (x->started && !x->got_output) {   /* from 150 ms on, fading in */
@@ -560,8 +786,18 @@ void term_view(cui_ctx *ui, int64_t root, int slot, float height) {
     x->nimages_shown = p.nimages;
     cui_canvas_result r = cui_canvas_ex(ui, "term", CUI_FILL, CUI_PX(height), paint_term, &p, sizeof p,
                                         &(cui_canvas_opts){ .focusable = true, .component_input = true });
-    if (r.clicked || x->want_focus) { cui_request_component_focus(ui, id); x->want_focus = false; }
+    if (r.pressed || x->want_focus) { cui_request_component_focus(ui, id); x->want_focus = false; }   /* on the press: a drag selects in a focused terminal */
     if (r.hovered) cui_set_cursor(ui, CUI_CURSOR_TEXT);
+    x->rect = r.rect;
+    x->cw = cw;
+    x->ch = ch;
+    kit_context_menu(ui, "term-menu") {
+        bool any = has_selection(x);
+        if (kit_menu_item(ui, TR(cmd_copy), .keys = UI_K_COPY, .disabled = !any)) copy_selection(x, ui);
+        if (kit_menu_item(ui, TR(cmd_paste), .keys = UI_K_PASTE, .disabled = !x->started)) { clear_selection(x); paste(x, ui); }
+        kit_menu_separator(ui);
+        if (kit_menu_item(ui, TR(cmd_select_all), .keys = UI_K_SELECT_ALL)) select_all(x);
+    }
     /* size: from the canvas as laid out last frame */
     int cols = (int)((r.rect.w - TERM_PAD * 2) / cw), rows = (int)((r.rect.h - TERM_PAD) / ch);
     if (cols < 20) cols = 20;
@@ -587,11 +823,6 @@ void term_view(cui_ctx *ui, int64_t root, int slot, float height) {
             o->thread = root; o->i3 = slot; o->i1 = cols; o->i2 = rows;
             yc_core_send(o);
         }
-    }
-    cui_vec2 wheel;
-    if (cui_wheel_take(ui, id, &wheel) && wheel.y != 0) {
-        GhosttyTerminalScrollViewport sv = { .tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_DELTA, .value = { .delta = (intptr_t)(-wheel.y * 3) } };
-        ghostty_terminal_scroll_viewport(x->term, sv);
     }
     if (x->exited) {
         cui_row(ui, .width = CUI_FILL, .pad_x = 10, .pad_y = 6, .gap = 8, .align = CUI_ALIGN_CENTER) {

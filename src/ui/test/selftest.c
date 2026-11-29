@@ -1189,6 +1189,125 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.6;
             break;
         }
+        if (getenv("YCODE_SELFTEST_TERMSELECT") && yc_now() - S.step_t > 1.5) {   /* the terminal: a drag, a double click, ⌘C, typing clears it, past the top scrolls, the wheel while held */
+            static int phase, col, row, drag, word, copied, cleared, autoscroll, wheel, lines_auto, lines_wheel;
+            static float px, py;
+            static char *clip_was;
+            int64_t tt = ui_term_root();
+            if (!tt) break;
+            int slot = ui_term_active_slot(tt), rows = term_test_rows(tt, slot);
+            char *sel = NULL;
+#define TS_NEXT(n) do { phase = (n); S.step_t = yc_now() - 1.5; } while (0)   /* on the next frame */
+            if (phase == 0) { M.term_open = true; phase = 1; S.step_t = yc_now() + 1.0; break; }   /* the shell starts */
+            if (phase == 1) {
+                const char *cmd = "clear; printf 'al''pha be''ta gam''ma\\n'\r";   /* the output, not the command line, says it whole */
+                yc_msg *m = yc_msg_new(CMD_TERM_INPUT); m->thread = tt; m->i3 = slot; m->s1 = yc_strdup(cmd); m->i1 = (int)strlen(cmd);
+                yc_core_send(m);
+                phase = 2;
+                break;
+            }
+            if (phase == 2) {
+                if (!term_test_find(tt, slot, "alpha beta gamma", &col, &row)) { S.step_t = yc_now() - 1.2; break; }
+                term_test_cell_point(tt, slot, (float)col + 0.2f, row, &px, &py);
+                cui_input_mouse_move(ui, px, py);
+                TS_NEXT(3);
+                break;
+            }
+            if (phase == 3) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); TS_NEXT(4); break; }
+            if (phase == 4) { term_test_cell_point(tt, slot, (float)col + 9.8f, row, &px, &py); cui_input_mouse_move(ui, px, py); TS_NEXT(5); break; }
+            if (phase == 5) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false); TS_NEXT(6); break; }
+            if (phase == 6) {   /* "alpha beta" dragged over; then a double click on "gamma" */
+                sel = term_test_selected(tt, slot);
+                drag = sel && !strcmp(sel, "alpha beta");
+                if (!drag) fprintf(stderr, "selftest: termselect dragged=[%s]\n", sel ? sel : "(none)");
+                free(sel);
+                term_test_cell_point(tt, slot, (float)col + 13.5f, row, &px, &py);
+                cui_input_mouse_move(ui, px, py);
+                TS_NEXT(7);
+                break;
+            }
+            if (phase >= 7 && phase <= 10) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, phase == 7 || phase == 9); TS_NEXT(phase + 1); break; }
+            if (phase == 11) {
+                sel = term_test_selected(tt, slot);
+                word = sel && !strcmp(sel, "gamma");
+                if (!word) fprintf(stderr, "selftest: termselect word=[%s]\n", sel ? sel : "(none)");
+                free(sel);
+                const char *c = cui_get_clipboard_text(ui);
+                clip_was = yc_strdup(c ? c : "");   /* put back after: the test does not keep the user's clipboard */
+                cui_set_clipboard_text(ui, "");
+#ifdef __APPLE__
+                int mods = CUI_MOD_SUPER;
+#else
+                int mods = CUI_MOD_CTRL | CUI_MOD_SHIFT;
+#endif
+                cui_input_key(ui, CUI_KEY_C, true, mods);
+                cui_input_key(ui, CUI_KEY_C, false, mods);
+                TS_NEXT(12);
+                break;
+            }
+            if (phase == 12) {
+                const char *c = cui_get_clipboard_text(ui);
+                copied = c && !strcmp(c, "gamma");
+                cui_set_clipboard_text(ui, clip_was);
+                free(clip_was);
+                clip_was = NULL;
+                cui_input_key(ui, CUI_KEY_X, true, 0);   /* typed (a key, then its text, as a keyboard gives them): the selection goes */
+                cui_input_text(ui, "x");
+                cui_input_key(ui, CUI_KEY_X, false, 0);
+                TS_NEXT(13);
+                break;
+            }
+            if (phase == 13) {
+                sel = term_test_selected(tt, slot);
+                cleared = !sel;
+                free(sel);
+                cui_input_key(ui, CUI_KEY_BACKSPACE, true, 0);
+                cui_input_key(ui, CUI_KEY_BACKSPACE, false, 0);
+                const char *cmd = "seq 1 300\r";
+                yc_msg *m = yc_msg_new(CMD_TERM_INPUT); m->thread = tt; m->i3 = slot; m->s1 = yc_strdup(cmd); m->i1 = (int)strlen(cmd);
+                yc_core_send(m);
+                phase = 14;
+                S.step_t = yc_now() - 0.5;
+                break;
+            }
+            if (phase == 14) { term_test_cell_point(tt, slot, 1.5f, rows / 2, &px, &py); cui_input_mouse_move(ui, px, py); TS_NEXT(15); break; }
+            if (phase == 15) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); TS_NEXT(16); break; }
+            if (phase == 16) {   /* held above the top: it scrolls up a row at a time */
+                float x0, y0;
+                term_test_cell_point(tt, slot, 1.5f, 0, &x0, &y0);
+                cui_input_mouse_move(ui, px, y0 - 40);
+                phase = 17;
+                S.step_t = yc_now() - 0.5;   /* a second of it */
+                break;
+            }
+            if (phase == 17) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false); TS_NEXT(18); break; }
+            if (phase == 18) {
+                sel = term_test_selected(tt, slot);
+                lines_auto = 0;
+                for (const char *c = sel; c && *c; c++) lines_auto += *c == '\n';
+                autoscroll = lines_auto >= rows / 2 + 5;   /* more than were in view above the press */
+                free(sel);
+                cui_input_mouse_move(ui, px, py);
+                TS_NEXT(19);
+                break;
+            }
+            if (phase == 19) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); TS_NEXT(20); break; }
+            if (phase == 20) { cui_input_scroll(ui, 0, 5); TS_NEXT(21); break; }   /* the wheel while held: 15 rows up */
+            if (phase == 21) { shot("terminal-select"); TS_NEXT(22); break; }
+            if (phase == 22) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false); TS_NEXT(23); break; }
+            sel = term_test_selected(tt, slot);
+            lines_wheel = 0;
+            for (const char *c = sel; c && *c; c++) lines_wheel += *c == '\n';
+            wheel = lines_wheel >= 15;
+            free(sel);
+            fprintf(stderr, "selftest: termselect drag=%d word=%d copied=%d cleared=%d autoscroll=%d wheel=%d (lines %d, %d of %d rows)\n", drag, word,
+                    copied, cleared, autoscroll, wheel, lines_auto, lines_wheel, rows);
+#undef TS_NEXT
+            M.term_open = false;
+            clear_env("YCODE_SELFTEST_TERMSELECT");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_MDMINDMAP") && yc_now() - S.step_t > 1.5) {   /* a ```mermaid mind map in the preview: drawn, not code */
             static int phase, maps, nodes;
             ui_tab *tab = ui_tab_active();

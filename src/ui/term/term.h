@@ -27,6 +27,11 @@ void term_set_command(int64_t root, int slot, const char *command, const char *c
 void term_stop(int64_t root, int slot);                 /* ends its program; the output stays */
 void term_focus(int64_t root, int slot);
 bool term_has_focus(int64_t root, int slot);
+/* self test: the selection */
+bool term_test_find(int64_t root, int slot, const char *needle, int *col, int *row);   /* in view, as last drawn */
+bool term_test_cell_point(int64_t root, int slot, float col, int row, float *x, float *y);   /* a cell (col may be fractional) in the window */
+char *term_test_selected(int64_t root, int slot);   /* the selected text (malloc'd), NULL none */
+int term_test_rows(int64_t root, int slot);
 int term_exit_status(int64_t root, int slot);           /* the exit status once it ended, else -1 */              /* had the keyboard last frame */                /* focus the terminal on its next frame */
 
 #endif
