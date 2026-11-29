@@ -58,6 +58,16 @@ void ui_agent_account_add(const char *base, const char *name, const char *folder
     yc_core_send(m);
 }
 
+/* CMD_AGENT_AUTH: a subscription agent's login, op 0 state, 1 log in (arg how, key a Codex API key), 2 a code, 3 cancel, 4 out */
+void ui_agent_auth(const char *agent, int op, const char *arg, const char *key) {
+    yc_msg *m = yc_msg_new(CMD_AGENT_AUTH);
+    m->s1 = yc_strdup(agent);
+    m->i1 = op;
+    m->s2 = yc_strdup(arg);
+    m->s3 = yc_strdup(key);
+    yc_core_send(m);
+}
+
 /* CMD_PROVIDER_MODELS: four strings (the URL, the key typed, the profile whose stored key, where its list is) */
 void ui_fetch_provider_models(int64_t seq, const char *url, const char *key, const char *agent, const char *models_url) {
     yc_msg *m = yc_msg_new(CMD_PROVIDER_MODELS);

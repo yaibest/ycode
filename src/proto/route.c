@@ -15,6 +15,8 @@ int yc_audience(int kind) {
         return YC_AUD_WATCHERS;
     case EV_TERM_DATA: case EV_TERM_EXIT:
         return YC_AUD_ATTACHED;
+    case EV_AGENT_AUTH:
+        return YC_AUD_ALL;
     case EV_HELLO: case EV_UI_STATE: case EV_LINK: case EV_PONG:
         return YC_AUD_ONE;
     default:

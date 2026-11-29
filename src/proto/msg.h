@@ -76,6 +76,8 @@ enum {
     EV_PONG,           /* CMD_PING's answer, to the client that asked */
     EV_PROVIDER_MODELS, /* CMD_PROVIDER_MODELS' answer, to the client that asked: seq its, i1 1 listed (s2 JSON [{value, name}]),
                           0 not (s1 why) */
+    EV_AGENT_AUTH,     /* a subscription agent's login (core/agent/login.c), to every client: s1 the agent, i1 YC_AUTH_*, s2 JSON
+                          {email, plan, method, expires, url (a login's page), user_code, needs_code, error, codex} */
     EV_KINDS           /* not a kind: the count, for proto/route.c's table */
 };
 
@@ -155,6 +157,9 @@ enum {
                               i1 2: a provider added or changed: s1 its entry, JSON {id (none: a new one), name, base, url, key
                               (none or empty: the one it has), wire, models_url, models}; i1 0: s1 a profile of agents.json
                               removed. RK_AGENTS changes (core/agent/accounts.c) */
+    CMD_AGENT_AUTH,        /* s1 a subscription agent (Claude Code, Codex, an account of theirs): i1 0 its state, 1 log in (s2 how:
+                              Claude "claudeai" / "console" / "sso", Codex "chatgpt" / "chatgptDeviceCode" / "apiKey" with s3 the key),
+                              2 the code its sign-in page gave (s2), 3 cancel the login, 4 log out; EV_AGENT_AUTH */
     CMD_PROVIDER_MODELS,   /* a provider's models listed: seq the client's, s1 its base URL, s2 its key (empty: the stored one of
                               agent s3), s4 where its list is (empty: guessed); EV_PROVIDER_MODELS (core/agent/providers.c) */
     /* new kinds go at the end (both enums): a core and a client of different builds number them the same (YC_PROTO_VERSION) */
@@ -162,6 +167,7 @@ enum {
 
 /* CMD_QUEUE's ops. CMD_PROMPT while a turn runs queues the message, or (i1 1) steers it into the turn when
  * the agent can (Claude Code, Codex; not a "/" command), queued when it cannot */
+enum { YC_AUTH_UNKNOWN = 0, YC_AUTH_CHECKING, YC_AUTH_OUT, YC_AUTH_IN, YC_AUTH_WAITING, YC_AUTH_ERROR };   /* EV_AGENT_AUTH's i1 */
 enum { YC_QUEUE_REMOVE = 0, YC_QUEUE_EDIT, YC_QUEUE_SEND_NOW, YC_QUEUE_RESUME };
 enum { YC_MARK_PIN = 0, YC_MARK_ARCHIVE, YC_MARK_SNOOZE };   /* CMD_THREAD_MARK */
 #define YC_QUEUE 16            /* messages a thread queues; past it, refused with a toast */

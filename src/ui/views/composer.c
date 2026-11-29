@@ -336,6 +336,7 @@ static bool contains(const char *s, const char *q) {
 }
 
 #define MODEL_ROWS 10       /* the model list's height in rows; more scroll */
+#define MODEL_ENTRIES 8192  /* rows of the model list (its own, other agents' labels and models); more are left out */
 #define MODEL_SEARCH_AT 7   /* models before the list has a search field */
 #define MENU_ROW 24.0f      /* the menu look's row (look.c) */
 
@@ -443,26 +444,28 @@ static void model_menu(cui_ctx *ui, ui_thread *t, ui_config *cf, bool opened) {
         n += matched + 1;   /* its label a row too */
     }
     if (!n) { kit_menu_item(ui, TR(composer_no_models), .disabled = true); return; }
-    int rows = n < MODEL_ROWS ? n : MODEL_ROWS;
+    /* one list of rows (its own models, then each other agent's label and models), only those in view built
+     * (cui_virtual_list: a provider such as OpenRouter lists hundreds) */
+    static struct { short g; int k; } rows_of[MODEL_ENTRIES];   /* g -1: its own model k; g >= 0: other agent g's label (k -1) or model k */
+    int nr = 0;
+    for (int k = 0; k < cf->nchoices && nr < MODEL_ENTRIES; k++)
+        if (contains(choice_name(cf, k), query) || contains(cf->choices[k].value, query)) { rows_of[nr].g = -1; rows_of[nr++].k = k; }
+    for (int g = 0; g < no && nr < MODEL_ENTRIES; g++) {
+        rows_of[nr].g = (short)g; rows_of[nr++].k = -1;
+        for (int k = 0; k < oth[g]->n && nr < MODEL_ENTRIES; k++)
+            if (contains(oth[g]->name[k], query) || contains(oth[g]->value[k], query) || contains(oth_agent[g]->name, query)) { rows_of[nr].g = (short)g; rows_of[nr++].k = k; }
+    }
+    int rows = nr < MODEL_ROWS ? nr : MODEL_ROWS, first = 0, last = 0;
     if (opened && at >= rows) cui_scroll_jump(ui, "model-list", (float)(at - rows / 2) * MENU_ROW);   /* the current one in view */
     cui_push_id(ui, cf->id);
-    cui_scroll(ui, .id = "model-list", .width = CUI_FILL, .height = CUI_PX((float)rows * MENU_ROW)) {
-        for (int k = 0; k < cf->nchoices; k++) {
-            if (!contains(choice_name(cf, k), query) && !contains(cf->choices[k].value, query)) continue;
-            cui_push_id_int(ui, k);
-            if (kit_menu_item(ui, choice_name(cf, k), .checked = k == cf->selected)) pick(t, cf, k);
-            cui_pop_id(ui);
-        }
-        for (int g = 0; g < no; g++) {   /* the other agents': a label each, their models under it */
-            const other_models *o = oth[g];
-            const ui_agent *a = oth_agent[g];
-            cui_push_id(ui, a->id);
-            kit_menu_label(ui, a->name);
-            for (int k = 0; k < o->n; k++) {
-                if (!contains(o->name[k], query) && !contains(o->value[k], query) && !contains(a->name, query)) continue;
-                cui_push_id_int(ui, k);
-                if (kit_menu_item(ui, o->name[k], .disabled = !can_switch)) pick_other(t, a->id, o->value[k]);
-                cui_pop_id(ui);
+    cui_virtual_list(ui, "model-list", nr, MENU_ROW, CUI_PX((float)rows * MENU_ROW), &first, &last) {
+        for (int r = first; r < last; r++) {
+            int g = rows_of[r].g, k = rows_of[r].k;
+            cui_push_id_int(ui, r);
+            cui_box(ui, .width = CUI_FILL, .height = CUI_PX(MENU_ROW)) {
+                if (g < 0) { if (kit_menu_item(ui, choice_name(cf, k), .checked = k == cf->selected)) pick(t, cf, k); }
+                else if (k < 0) kit_menu_label(ui, oth_agent[g]->name);   /* the other agents': a label each, their models under it */
+                else if (kit_menu_item(ui, oth[g]->name[k], .disabled = !can_switch)) pick_other(t, oth_agent[g]->id, oth[g]->value[k]);
             }
             cui_pop_id(ui);
         }

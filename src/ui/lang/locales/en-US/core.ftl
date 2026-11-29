@@ -98,4 +98,6 @@ core-agent-switched = Switched from { $a } to { $b }: your next message brings {
 core-agent-switched-same = Switched from { $a } to { $b }: the same session goes on.
 core-agent-switched-back = Back from { $a } to { $b }: its session goes on, and your next message brings it what happened meanwhile.
 core-provider-invalid = A provider needs a name, a URL and Claude Code or Codex to run it.
+core-auth-no-status = Could not tell whether it is logged in.
+core-auth-ended = The login ended before it was done.
 core-agent-env-missing = { $a } needs { $b } in your shell's environment, and it is not set.

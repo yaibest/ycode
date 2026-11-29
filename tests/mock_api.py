@@ -2,7 +2,7 @@
 """A stand-in for a provider's API, for the provider test: GET /v1/models lists two models when the key is
 "test-key" (as Bearer or x-api-key), 401 otherwise; anything else 404 (so ycode's guesses at where the list is
 are tried in turn). Listens on 127.0.0.1, its port written to argv[1]."""
-import http.server, json, sys
+import http.server, json, os, sys
 
 class H(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
@@ -12,7 +12,8 @@ class H(http.server.BaseHTTPRequestHandler):
         elif not auth:
             code, body = 401, {"error": "bad key"}
         else:
-            code, body = 200, {"data": [{"id": "fake-pro", "display_name": "Fake Pro"}, {"id": "fake-mini"}, {"id": "fake-max"}]}
+            extra = [{"id": "fake-extra-%d" % n} for n in range(int(os.environ.get("MOCK_API_EXTRA", "0")))]   # a long list, to look at
+            code, body = 200, {"data": [{"id": "fake-pro", "display_name": "Fake Pro"}, {"id": "fake-mini"}, {"id": "fake-max"}] + extra}
         out = json.dumps(body).encode()
         self.send_response(code)
         self.send_header("Content-Type", "application/json")

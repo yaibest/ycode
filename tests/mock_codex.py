@@ -141,6 +141,32 @@ for line in sys.stdin:
                 f.write("model=" + str((msg.get("params") or {}).get("model")) + "\n")
         send({"id": rid, "result": {"thread": {"id": MAIN}, "model": (msg.get("params") or {}).get("model") or "mock-codex", "reasoningEffort": "low",
                                     "approvalPolicy": "never", "sandbox": {"type": "workspaceWrite"}}})
+    elif method == "account/read":   # its login in a file of CODEX_HOME's (else the data dir's)
+        st = os.path.join(os.environ.get("CODEX_HOME") or os.environ.get("YCODE_DATA_DIR") or ".", "mock-codex-auth.json")
+        acc = json.load(open(st)) if os.path.exists(st) else None
+        send({"id": rid, "result": {"account": acc, "requiresOpenaiAuth": True}})
+    elif method == "account/login/start":
+        p = msg.get("params") or {}
+        st = os.path.join(os.environ.get("CODEX_HOME") or os.environ.get("YCODE_DATA_DIR") or ".", "mock-codex-auth.json")
+        if p.get("type") == "apiKey":
+            with open(st, "w") as f: json.dump({"type": "apiKey"}, f)
+            send({"id": rid, "result": {"type": "apiKey"}})
+        else:
+            if p.get("type") == "chatgptDeviceCode":
+                send({"id": rid, "result": {"type": "chatgptDeviceCode", "loginId": "L1", "userCode": "ABCD-1234", "verificationUrl": "https://example.test/device"}})
+            else:
+                send({"id": rid, "result": {"type": "chatgpt", "loginId": "L1", "authUrl": "https://example.test/codex-auth"}})
+            def done():   # the person finishes in the browser a moment later
+                time.sleep(0.8)
+                with open(st, "w") as f: json.dump({"type": "chatgpt", "email": "mock@example.com", "planType": "plus"}, f)
+                note("account/login/completed", {"loginId": "L1", "success": True, "error": None})
+            threading.Thread(target=done, daemon=True).start()
+    elif method == "account/logout":
+        st = os.path.join(os.environ.get("CODEX_HOME") or os.environ.get("YCODE_DATA_DIR") or ".", "mock-codex-auth.json")
+        if os.path.exists(st): os.remove(st)
+        send({"id": rid, "result": {}})
+    elif method == "account/login/cancel":
+        send({"id": rid, "result": {"status": "canceled"}})
     elif method == "model/list":
         send({"id": rid, "result": {"data": MODELS}})
     elif method == "turn/steer":   # into the running turn when its id is the one expected, else refused (as codex 0.172)

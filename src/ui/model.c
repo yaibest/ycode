@@ -77,6 +77,22 @@ const ui_agent *model_agent(const char *id) {
     return NULL;
 }
 
+ui_auth *model_auth(const char *agent, bool make) {
+    for (int i = 0; i < UI_AUTHS; i++) if (M.auths[i].agent && !strcmp(M.auths[i].agent, agent)) return &M.auths[i];
+    if (!make) return NULL;
+    int at = 0;
+    while (at < UI_AUTHS && M.auths[at].agent) at++;
+    if (at == UI_AUTHS) {   /* full: the first goes */
+        ui_auth *o = &M.auths[0];
+        free(o->agent); free(o->email); free(o->plan); free(o->method); free(o->expires); free(o->url); free(o->user_code); free(o->error);
+        memmove(&M.auths[0], &M.auths[1], sizeof M.auths[0] * (UI_AUTHS - 1));
+        at = UI_AUTHS - 1;
+    }
+    memset(&M.auths[at], 0, sizeof M.auths[at]);
+    M.auths[at].agent = yc_strdup(agent);
+    return &M.auths[at];
+}
+
 const char *model_agent_brand(const char *id) {
     const ui_agent *a = id ? model_agent(id) : NULL;
     return a && a->brand ? a->brand : id;
@@ -1403,6 +1419,20 @@ void model_apply(yc_msg *m) {
         M.link_state = m->i1;
         if (m->i2) { ui_res_reconnected(false); term_reattach_all(); M.link_back_at = yc_now(); }   /* the hello went first */
         break;
+    case EV_AGENT_AUTH: {   /* a login's state (the Accounts page) */
+        ui_auth *a = m->s1 ? model_auth(m->s1, true) : NULL;
+        if (!a) break;
+        a->state = m->i1;
+        yyjson_doc *d = m->s2 ? yyjson_read(m->s2, strlen(m->s2), 0) : NULL;
+        yyjson_val *o = yyjson_doc_get_root(d);
+        yc_replace(&a->email, js(o, "email")); yc_replace(&a->plan, js(o, "plan")); yc_replace(&a->method, js(o, "method"));
+        yc_replace(&a->expires, js(o, "expires")); yc_replace(&a->url, js(o, "url")); yc_replace(&a->user_code, js(o, "user_code"));
+        yc_replace(&a->error, js(o, "error"));
+        a->needs_code = yyjson_get_bool(yyjson_obj_get(o, "needs_code"));
+        a->codex = yyjson_get_bool(yyjson_obj_get(o, "codex"));
+        yyjson_doc_free(d);
+        break;
+    }
     case EV_PROVIDER_MODELS:   /* the provider dialog's request answered (settingsview.c) */
         M.provider_models.seq = m->seq;
         M.provider_models.ok = m->i1 != 0;

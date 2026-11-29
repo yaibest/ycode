@@ -5,6 +5,7 @@
  * (CMD_PROVIDER_MODELS) ticked, any by its id. Saved whole into agents.json by the core (CMD_AGENT_ACCOUNT, i1 2). */
 #include "ui/ui_internal.h"
 #include <yyjson.h>
+#include <cui/cui_app.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -37,7 +38,6 @@ static const preset PRESETS[] = {
 #define NPRESETS ((int)(sizeof PRESETS / sizeof PRESETS[0]))
 static const char *const CLIS[] = { "claude-code", "codex-cli" };
 #define LIST_MAX 2000     /* models in the dialog's list (the API's and the ones added); more are left out */
-#define LIST_ROWS 8       /* the list's height in rows; more scroll */
 #define ROW_H 28.0f
 
 typedef struct { char *value, *name; bool on; } model_row;
@@ -55,6 +55,7 @@ static struct {
     int nrows;
     int64_t seq, asked;   /* the request in flight, 0 none; the last asked */
     char status[400];
+    bool picked_only;     /* the list shows only the ticked ones */
 } P;
 
 static void rows_clear(void) {
@@ -196,81 +197,125 @@ static void save(void) {
 
 static void label(cui_ctx *ui, const char *text) { kit_text(ui, text, .small = true, .tone = KIT_TONE_DIM); }
 
+static bool test_presets;   /* self test: the preset menu opens */
+void ui_provider_test_presets(void) { test_presets = true; }
+
+/* the connection: which CLI, the preset, name, URL, key, Codex's wire API */
+static void connection_fields(cui_ctx *ui) {
+    cui_column(ui, .width = CUI_FILL, .gap = 4) {
+        label(ui, TR(provider_cli));
+        const char *clis[2] = { model_agent(CLIS[0]) ? model_agent(CLIS[0])->name : "Claude Code",
+                                model_agent(CLIS[1]) ? model_agent(CLIS[1])->name : "Codex" };
+        if (kit_segmented(ui, "provider-cli", clis, 2, &P.cli) && P.preset) apply_preset(P.preset, false);
+    }
+    cui_column(ui, .width = CUI_FILL, .gap = 4) {
+        label(ui, TR(provider_preset));
+        if (test_presets) { cui_popover_open(ui, "provider-preset-menu"); test_presets = false; }
+        kit_dropdown(ui, "provider-preset", .label = P.preset ? PRESETS[P.preset].name : TR(provider_preset_custom), .placement = CUI_PLACE_BOTTOM_START,
+                     .width = 260) {
+            for (int k = 0; k < NPRESETS; k++) {
+                cui_push_id_int(ui, k);
+                if (k == 1) kit_menu_separator(ui);
+                const char *url = P.cli ? PRESETS[k].openai : PRESETS[k].anthropic;
+                bool usable = !k || url;   /* a preset without this CLI's kind of endpoint is not offered for it */
+                if (kit_menu_item(ui, k ? PRESETS[k].name : TR(provider_preset_custom), .checked = k == P.preset, .disabled = !usable) && k != P.preset) {
+                    P.preset = k;
+                    if (k) apply_preset(k, true);
+                }
+                cui_pop_id(ui);
+            }
+        }
+    }
+    cui_column(ui, .width = CUI_FILL, .gap = 4) {
+        label(ui, TR(provider_name));
+        kit_input(ui, "provider-name", P.name, sizeof P.name, .framed = true, .autofocus = !P.id[0]);
+    }
+    cui_column(ui, .width = CUI_FILL, .gap = 4) {
+        label(ui, P.cli ? TR(provider_url_codex) : TR(provider_url_claude));
+        kit_input(ui, "provider-url", P.url, sizeof P.url, .framed = true, .placeholder = "https://");
+    }
+    cui_column(ui, .width = CUI_FILL, .gap = 4) {
+        label(ui, TR(provider_key));
+        static char keep[200];   /* the placeholder is read when the frame is drawn: not a local's */
+        keep[0] = 0;
+        if (P.key_hint[0]) TRF(keep, sizeof keep, provider_key_keep, TS("hint", P.key_hint));
+        kit_input(ui, "provider-key", P.key, sizeof P.key, .framed = true, .password = true, .placeholder = keep[0] ? keep : "sk-…");
+    }
+    if (P.cli) cui_column(ui, .width = CUI_FILL, .gap = 4) {
+        label(ui, TR(provider_wire));
+        const char *wires[2] = { TR(provider_wire_responses), TR(provider_wire_chat) };
+        kit_segmented(ui, "provider-wire", wires, 2, &P.wire);
+    }
+}
+
+/* the models: fetched from the API, ticked, any added by its id; the list `rows` high, only the rows in view built
+ * (cui_virtual_list: an API may list thousands) */
+static void models_block(cui_ctx *ui, int list_rows) {
+    cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
+        kit_text(ui, TR(provider_models), .medium = true);
+        char n[64];
+        TRF(n, sizeof n, provider_picked, TN("n", picked()));
+        kit_text(ui, n, .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
+        bool failed = P.status[0] && !P.seq && !M.provider_models.ok;
+        if (P.status[0] && !failed) kit_text(ui, P.status, .small = true, .nowrap = true, .tone = P.seq ? KIT_TONE_DIM : KIT_TONE_ADDED);
+        cui_box(ui, .width = CUI_FILL) {}
+        if (kit_button(ui, "provider-fetch", TR(provider_fetch), KIT_BUTTON_NEUTRAL, P.url[0] && !P.seq)) fetch();
+    }
+    if (P.status[0] && !P.seq && !M.provider_models.ok) kit_text(ui, P.status, .small = true, .tone = KIT_TONE_ERROR);   /* why: its own lines */
+    if (P.nrows) cui_row(ui, .width = CUI_FILL, .gap = 6, .align = CUI_ALIGN_CENTER) {
+        kit_input(ui, "provider-search", P.query, sizeof P.query, .framed = true, .placeholder = TR(provider_search));
+        bool all = false, none = false;
+        if (kit_button(ui, "provider-all", TR(provider_all), KIT_BUTTON_GHOST, true)) all = true;
+        if (kit_button(ui, "provider-none", TR(provider_none), KIT_BUTTON_GHOST, picked() > 0)) none = true;
+        kit_checkbox(ui, "provider-picked-only", TR(provider_picked_only), &P.picked_only);
+        for (int i = 0; (all || none) && i < P.nrows; i++)   /* the ones the search shows */
+            if (matches(&P.rows[i], P.query) && (!P.picked_only || P.rows[i].on)) P.rows[i].on = all;
+    }
+    static int shown[LIST_MAX];
+    int ns = 0;
+    for (int i = 0; i < P.nrows; i++) if (matches(&P.rows[i], P.query) && (!P.picked_only || P.rows[i].on)) shown[ns++] = i;
+    if (!P.nrows) kit_text(ui, TR(provider_models_none), .small = true, .tone = KIT_TONE_DIM);
+    else {
+        int rows = ns < list_rows ? ns : list_rows, first = 0, last = 0;
+        cui_virtual_list(ui, "provider-models", ns, ROW_H, CUI_PX((float)(rows ? rows : 1) * ROW_H), &first, &last) {
+            for (int k = first; k < last; k++) {
+                model_row *r = &P.rows[shown[k]];
+                cui_push_id_int(ui, shown[k]);
+                char text[300];
+                if (strcmp(r->name, r->value)) snprintf(text, sizeof text, "%s  \xc2\xb7  %s", r->name, r->value);
+                else snprintf(text, sizeof text, "%s", r->value);
+                cui_box(ui, .width = CUI_FILL, .height = CUI_PX(ROW_H)) { kit_checkbox(ui, "model", text, &r->on); }
+                cui_pop_id(ui);
+            }
+        }
+    }
+    cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
+        int f = kit_input(ui, "provider-add", P.add, sizeof P.add, .framed = true, .placeholder = TR(provider_model_id));
+        if ((kit_button(ui, "provider-add-button", TR(provider_model_add), KIT_BUTTON_NEUTRAL, P.add[0]) || (f & CUI_SUBMITTED)) && P.add[0]) {
+            row_add(P.add, NULL, true);
+            P.add[0] = 0;
+        }
+    }
+}
+
+#define WIDE_AT 1000.0f       /* the window this wide or more: the dialog in two columns, the models at the right */
+#define DIALOG_ROOM 300.0f    /* the dialog's title, footer, margins, and the models' header, search and add rows */
+
 void ui_provider_dialog(cui_ctx *ui) {
     if (!P.open) return;
     take_answer();
-    kit_dialog(ui, P.id[0] ? TR(provider_title_edit) : TR(provider_title_add), &P.open, .width = 600, .description = TR(provider_desc)) {
-        cui_row(ui, .width = CUI_FILL, .gap = 16, .align = CUI_ALIGN_END) {
-            cui_column(ui, .gap = 4) {
-                label(ui, TR(provider_cli));
-                const char *clis[2] = { model_agent(CLIS[0]) ? model_agent(CLIS[0])->name : "Claude Code",
-                                        model_agent(CLIS[1]) ? model_agent(CLIS[1])->name : "Codex" };
-                if (kit_segmented(ui, "provider-cli", clis, 2, &P.cli) && P.preset) apply_preset(P.preset, false);
-            }
-            cui_column(ui, .width = CUI_FILL, .gap = 4) {
-                label(ui, TR(provider_preset));
-                const char *names[NPRESETS];
-                names[0] = TR(provider_preset_custom);
-                for (int k = 1; k < NPRESETS; k++) names[k] = PRESETS[k].name;
-                int was = P.preset;
-                if (kit_select(ui, "provider-preset", names, NPRESETS, &P.preset, 240) && P.preset != was && P.preset) apply_preset(P.preset, true);
-            }
-        }
-        cui_column(ui, .width = CUI_FILL, .gap = 4) {
-            label(ui, TR(provider_name));
-            kit_input(ui, "provider-name", P.name, sizeof P.name, .framed = true, .autofocus = !P.id[0]);
-        }
-        cui_column(ui, .width = CUI_FILL, .gap = 4) {
-            label(ui, P.cli ? TR(provider_url_codex) : TR(provider_url_claude));
-            kit_input(ui, "provider-url", P.url, sizeof P.url, .framed = true, .placeholder = "https://");
-        }
-        cui_column(ui, .width = CUI_FILL, .gap = 4) {
-            label(ui, TR(provider_key));
-            static char keep[200];   /* the placeholder is read when the frame is drawn: not a local's */
-            keep[0] = 0;
-            if (P.key_hint[0]) TRF(keep, sizeof keep, provider_key_keep, TS("hint", P.key_hint));
-            kit_input(ui, "provider-key", P.key, sizeof P.key, .framed = true, .password = true, .placeholder = keep[0] ? keep : "sk-…");
-        }
-        if (P.cli) cui_row(ui, .width = CUI_FILL, .gap = 10, .align = CUI_ALIGN_CENTER) {
-            label(ui, TR(provider_wire));
-            const char *wires[2] = { TR(provider_wire_responses), TR(provider_wire_chat) };
-            kit_segmented(ui, "provider-wire", wires, 2, &P.wire);
-        }
-        /* the models: fetched from the API, ticked; any by its id */
-        cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
-            kit_text(ui, TR(provider_models), .medium = true);
-            char n[64];
-            TRF(n, sizeof n, provider_picked, TN("n", picked()));
-            kit_text(ui, n, .small = true, .tone = KIT_TONE_DIM);
-            cui_box(ui, .width = CUI_FILL) {}
-            if (kit_button(ui, "provider-fetch", TR(provider_fetch), KIT_BUTTON_NEUTRAL, P.url[0] && !P.seq)) fetch();
-        }
-        if (P.status[0]) kit_text(ui, P.status, .small = true, .tone = P.seq ? KIT_TONE_DIM : M.provider_models.ok ? KIT_TONE_ADDED : KIT_TONE_DIM);
-        if (P.nrows > LIST_ROWS) kit_input(ui, "provider-search", P.query, sizeof P.query, .framed = true, .placeholder = TR(provider_search));
-        int shown = 0;
-        for (int i = 0; i < P.nrows; i++) shown += matches(&P.rows[i], P.query);
-        if (!P.nrows) kit_text(ui, TR(provider_models_none), .small = true, .tone = KIT_TONE_DIM);
-        else {
-            int rows = shown < LIST_ROWS ? shown : LIST_ROWS;
-            cui_scroll(ui, .id = "provider-models", .width = CUI_FILL, .height = CUI_PX((float)(rows ? rows : 1) * ROW_H)) {
-                for (int i = 0; i < P.nrows; i++) {
-                    model_row *r = &P.rows[i];
-                    if (!matches(r, P.query)) continue;
-                    cui_push_id_int(ui, i);
-                    char text[300];
-                    if (strcmp(r->name, r->value)) snprintf(text, sizeof text, "%s  \xc2\xb7  %s", r->name, r->value);
-                    else snprintf(text, sizeof text, "%s", r->value);
-                    kit_checkbox(ui, "model", text, &r->on);
-                    cui_pop_id(ui);
-                }
-            }
-        }
-        cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
-            int f = kit_input(ui, "provider-add", P.add, sizeof P.add, .framed = true, .placeholder = TR(provider_model_id));
-            if ((kit_button(ui, "provider-add-button", TR(provider_model_add), KIT_BUTTON_NEUTRAL, P.add[0]) || (f & CUI_SUBMITTED)) && P.add[0]) {
-                row_add(P.add, NULL, true);
-                P.add[0] = 0;
-            }
+    cui_vec2 vp = cui_viewport_size(ui);
+    bool wide = vp.x >= WIDE_AT;
+    /* the list as tall as the room: beside the fields (wide), or under them (their ~380 taken as well) */
+    int rows = (int)((vp.y - DIALOG_ROOM - (wide ? 0 : 380)) / ROW_H);
+    rows = rows < 4 ? 4 : rows > 16 ? 16 : rows;
+    kit_dialog(ui, P.id[0] ? TR(provider_title_edit) : TR(provider_title_add), &P.open, .width = wide ? 920 : 600, .description = TR(provider_desc)) {
+        if (wide) cui_row(ui, .width = CUI_FILL, .gap = 28, .align = CUI_ALIGN_START) {
+            cui_column(ui, .width = CUI_PX(340), .gap = 12) { connection_fields(ui); }
+            cui_column(ui, .width = CUI_FILL, .gap = 10) { models_block(ui, rows); }
+        } else {
+            connection_fields(ui);
+            models_block(ui, rows);
         }
         kit_dialog_footer(ui) {
             if (kit_button(ui, "provider-cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) P.open = false;
@@ -344,6 +389,124 @@ static const char *state_of(const ui_agent *a) {
     return a->available ? TR(settings_agent_available) : a->missing ? TRS(settings_agent_needs, TS("name", a->missing)) : TR(settings_agent_missing);
 }
 
+/* ---- a subscription's login (core/agent/login.c): its state, log in / out, the sign-in under way ---- */
+
+static struct { char agent[96]; char code[200]; char key[300]; bool key_open; } LOGIN;   /* the code or key being typed, for one agent */
+
+#define auth_cmd ui_agent_auth   /* actions.c */
+
+/* its state, asked for when the page shows it and then each AUTH_REFRESH seconds (a login under way is pushed) */
+#define AUTH_REFRESH 120.0
+static ui_auth *auth_of(cui_ctx *ui, const ui_agent *a) {
+    ui_auth *s = model_auth(a->id, true);
+    double now = cui_time(ui);
+    if (s && a->available && s->state != YC_AUTH_WAITING && s->state != YC_AUTH_CHECKING && (!s->asked || now - s->asked > AUTH_REFRESH)) {
+        s->asked = now;
+        auth_cmd(a->id, 0, NULL, NULL);
+    }
+    return s;
+}
+
+static void login_menu(cui_ctx *ui, const ui_agent *a, bool codex) {
+    kit_dropdown(ui, "login", .label = TR(accounts_login), .placement = CUI_PLACE_BOTTOM_END, .width = 260) {
+        if (codex) {
+            if (kit_menu_item(ui, TR(accounts_login_chatgpt))) auth_cmd(a->id, 1, "chatgpt", NULL);
+            if (kit_menu_item(ui, TR(accounts_login_device))) auth_cmd(a->id, 1, "chatgptDeviceCode", NULL);
+            if (kit_menu_item(ui, TR(accounts_login_apikey))) {
+                snprintf(LOGIN.agent, sizeof LOGIN.agent, "%s", a->id);
+                LOGIN.key[0] = 0;
+                LOGIN.key_open = true;
+            }
+        } else {
+            if (kit_menu_item(ui, TR(accounts_login_claudeai))) auth_cmd(a->id, 1, "claudeai", NULL);
+            if (kit_menu_item(ui, TR(accounts_login_console))) auth_cmd(a->id, 1, "console", NULL);
+            if (kit_menu_item(ui, TR(accounts_login_sso))) auth_cmd(a->id, 1, "sso", NULL);
+        }
+    }
+}
+
+/* under the row while it logs in: the page to sign in on, and Claude's code or Codex's device code */
+static void login_panel(cui_ctx *ui, const ui_agent *a, ui_auth *s) {
+    cui_column(ui, .width = CUI_FILL, .gap = 8, .pad_left = 14, .pad_right = 14, .pad_bottom = 12) {
+        if (s->user_code) {
+            kit_text(ui, TR(accounts_device), .small = true, .tone = KIT_TONE_DIM);
+            kit_text(ui, s->user_code, .medium = true, .mono = true);
+        } else kit_text(ui, s->codex ? TR(accounts_browser_codex) : TR(accounts_browser_claude), .small = true, .tone = KIT_TONE_DIM);
+        if (s->url) cui_row(ui, .gap = 8) {
+            if (kit_button(ui, "open-page", TR(accounts_open_page), KIT_BUTTON_NEUTRAL, true)) cui_app_open_url(s->url);
+            if (kit_button(ui, "copy-link", TR(accounts_copy_link), KIT_BUTTON_GHOST, true)) cui_set_clipboard_text(ui, s->url);
+        }
+        if (!s->codex && s->needs_code) cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
+            if (strcmp(LOGIN.agent, a->id)) { snprintf(LOGIN.agent, sizeof LOGIN.agent, "%s", a->id); LOGIN.code[0] = 0; }
+            int f = kit_input(ui, "login-code", LOGIN.code, sizeof LOGIN.code, .framed = true, .placeholder = TR(accounts_code));
+            if ((kit_button(ui, "login-submit", TR(accounts_submit), KIT_BUTTON_PRIMARY, LOGIN.code[0]) || (f & CUI_SUBMITTED)) && LOGIN.code[0]) {
+                auth_cmd(a->id, 2, LOGIN.code, NULL);
+                LOGIN.code[0] = 0;
+            }
+        }
+    }
+    /* a Codex sign-in page: opened once (codex does not open it itself; Claude's CLI does); not in the self tests */
+    if (s->codex && s->url && strcmp(s->opened, s->url) && !getenv("YCODE_SELFTEST")) cui_app_open_url(s->url);
+    if (s->url) snprintf(s->opened, sizeof s->opened, "%s", s->url);
+}
+
+/* a folder as a row shows it: ~ for the home folder, the middle left out past PATH_SHOWN characters (a path has no
+ * spaces to wrap at: whole, it would widen the row past the page) */
+#define PATH_SHOWN 56
+static void short_path(const char *path, char *out, size_t cap) {
+    const char *home = getenv("HOME");
+    size_t hn = home ? strlen(home) : 0;
+    char tmp[1024];
+    if (hn && !strncmp(path, home, hn) && (path[hn] == '/' || !path[hn])) snprintf(tmp, sizeof tmp, "~%s", path + hn);
+    else snprintf(tmp, sizeof tmp, "%s", path);
+    size_t n = strlen(tmp);
+    if (n <= PATH_SHOWN) { snprintf(out, cap, "%s", tmp); return; }
+    size_t head = 18, tail = PATH_SHOWN - head - 1;
+    while (tail < n && ((unsigned char)tmp[n - tail] & 0xC0) == 0x80) tail++;   /* not in a character */
+    snprintf(out, cap, "%.*s\xe2\x80\xa6%s", (int)head, tmp, tmp + n - tail);
+}
+
+/* an account of a subscription card: who is logged in, log in / out, its folder's login command, remove */
+static void account_row(cui_ctx *ui, const ui_agent *a, bool codex) {
+    ui_auth *s = auth_of(ui, a);
+    int st = s ? s->state : YC_AUTH_UNKNOWN;
+    char desc[700], who[300] = "";
+    if (st == YC_AUTH_IN) {
+        const char *method = s->method && !strcmp(s->method, "apiKey") ? TR(accounts_api_key_method) : NULL;
+        snprintf(who, sizeof who, "%s%s%s%s%s", s->email ? s->email : method ? method : "", s->plan && (s->email || method) ? " \xc2\xb7 " : "",
+                 s->plan ? s->plan : "", method && s->email ? " \xc2\xb7 " : "", method && s->email ? method : "");
+    }
+    const char *state = !a->available ? state_of(a) : st == YC_AUTH_IN ? who : st == YC_AUTH_OUT ? TR(accounts_not_signed_in)
+                      : st == YC_AUTH_WAITING ? TR(accounts_waiting) : st == YC_AUTH_ERROR ? TRS(accounts_failed, TS("why", s->error ? s->error : "?"))
+                      : TR(accounts_checking);
+    char folder[200];
+    if (a->home) short_path(a->home, folder, sizeof folder);
+    snprintf(desc, sizeof desc, "%s\n%s", state, a->home ? folder : TR(accounts_default_desc));
+    kit_setting_begin_ex(ui, "account", !a->home && !a->user ? TR(accounts_default) : a->name, &(kit_setting_opts){ .description = desc });
+    if (a->home) {
+        char login[600];
+        snprintf(login, sizeof login, codex ? "CODEX_HOME=%s codex login" : "CLAUDE_CONFIG_DIR=%s claude", a->home);
+        if (kit_icon_button(ui, CUI_ICON_COPY, TR(settings_agent_copy_login))) cui_set_clipboard_text(ui, login);
+    }
+    if (a->user && kit_icon_button(ui, CUI_ICON_TRASH_2, TR(settings_agent_remove))) ui_cmd(CMD_AGENT_ACCOUNT, 0, 0, a->id, NULL, 0, 0);
+    if (a->available) {
+        if (st == YC_AUTH_IN) { if (kit_button(ui, "logout", TR(accounts_logout), KIT_BUTTON_GHOST, true)) auth_cmd(a->id, 4, NULL, NULL); }
+        else if (st == YC_AUTH_WAITING) { if (kit_button(ui, "cancel-login", TR(common_cancel), KIT_BUTTON_GHOST, true)) auth_cmd(a->id, 3, NULL, NULL); }
+        else if (st != YC_AUTH_CHECKING) login_menu(ui, a, codex);
+    }
+    kit_setting_end(ui);
+    if (s && st == YC_AUTH_WAITING) login_panel(ui, a, s);
+    if (LOGIN.key_open && !strcmp(LOGIN.agent, a->id)) cui_row(ui, .width = CUI_FILL, .gap = 8, .pad_left = 14, .pad_right = 14, .pad_bottom = 12, .align = CUI_ALIGN_CENTER) {
+        int f = kit_input(ui, "login-key", LOGIN.key, sizeof LOGIN.key, .framed = true, .password = true, .placeholder = TR(accounts_apikey));
+        if ((kit_button(ui, "login-key-go", TR(accounts_login), KIT_BUTTON_PRIMARY, LOGIN.key[0]) || (f & CUI_SUBMITTED)) && LOGIN.key[0]) {
+            auth_cmd(a->id, 1, "apiKey", LOGIN.key);
+            memset(LOGIN.key, 0, sizeof LOGIN.key);
+            LOGIN.key_open = false;
+        }
+        if (kit_button(ui, "login-key-cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) { memset(LOGIN.key, 0, sizeof LOGIN.key); LOGIN.key_open = false; }
+    }
+}
+
 /* a card: its title, what it is under it, a "+" at the right; its rows built by the caller */
 static bool card_head(cui_ctx *ui, const char *title, const char *sub, const char *tip) {
     bool add = false;
@@ -382,17 +545,7 @@ void ui_accounts_page(cui_ctx *ui) {
                 const ui_agent *a = &M.agents[i];
                 if (!ON_CARD(a)) continue;
                 cui_push_id(ui, a->id);
-                bool own = !a->home;   /* the CLI's own folder */
-                kit_setting_begin_ex(ui, "account", own && !a->user ? TR(accounts_default) : a->name,
-                                     &(kit_setting_opts){ .description = a->home ? a->home : TR(accounts_default_desc) });
-                char login[600];
-                if (a->home) {
-                    snprintf(login, sizeof login, c ? "CODEX_HOME=%s codex login" : "CLAUDE_CONFIG_DIR=%s claude", a->home);
-                    if (kit_icon_button(ui, CUI_ICON_COPY, TR(settings_agent_copy_login))) cui_set_clipboard_text(ui, login);
-                }
-                if (a->user && kit_icon_button(ui, CUI_ICON_TRASH_2, TR(settings_agent_remove))) ui_cmd(CMD_AGENT_ACCOUNT, 0, 0, a->id, NULL, 0, 0);
-                kit_text(ui, state_of(a), .small = true, .tone = a->available ? KIT_TONE_ADDED : KIT_TONE_DIM, .nowrap = true);
-                kit_setting_end(ui);
+                account_row(ui, a, c == 1);
                 cui_pop_id(ui);
             }
         }
@@ -441,7 +594,9 @@ void ui_accounts_page(cui_ctx *ui) {
                 if (strcmp(a->name, names[k])) snprintf(label, sizeof label, "%s \xc2\xb7 %s", b ? b->name : "?", a->name);
                 else snprintf(label, sizeof label, "%s", b ? b->name : "?");
                 models_line(a, models, sizeof models);
-                snprintf(desc, sizeof desc, "%s%s%s%s%s", a->url, a->key_hint ? " \xc2\xb7 " : "", a->key_hint ? a->key_hint : "", models[0] ? "\n" : "", models);
+                char url[200];
+                short_path(a->url, url, sizeof url);
+                snprintf(desc, sizeof desc, "%s%s%s%s%s", url, a->key_hint ? " \xc2\xb7 " : "", a->key_hint ? a->key_hint : "", models[0] ? "\n" : "", models);
                 kit_setting_begin_ex(ui, "provider", label, &(kit_setting_opts){ .description = desc });
                 if (kit_icon_button(ui, CUI_ICON_PENCIL, TR(settings_provider_edit))) ui_provider_open(a->id);
                 if (kit_icon_button(ui, CUI_ICON_TRASH_2, TR(settings_provider_remove))) ui_cmd(CMD_AGENT_ACCOUNT, 0, 0, a->id, NULL, 0, 0);
@@ -453,9 +608,10 @@ void ui_accounts_page(cui_ctx *ui) {
         cui_pop_id(ui);
         cui_gap(ui, 16);
     }
-    char *dir = yc_data_dir(), note[1200];
+    char *dir = yc_data_dir(), note[1200], shown[200];
     char *path = yc_printf("%s/agents.json", dir ? dir : "");
-    TRF(note, sizeof note, settings_agents_providers, TS("path", path));
+    short_path(path, shown, sizeof shown);
+    TRF(note, sizeof note, settings_agents_providers, TS("path", shown));
     kit_text(ui, note, .small = true, .tone = KIT_TONE_DIM);
     free(path);
     free(dir);
@@ -473,6 +629,7 @@ void ui_provider_test_fill(const char *base, int cli, const char *name, const ch
 void ui_provider_test_fetch(void) { fetch(); }
 bool ui_provider_test_waiting(void) { take_answer(); return P.seq != 0; }
 int ui_provider_test_rows(void) { return P.nrows; }
+bool ui_provider_test_open(void) { return P.open; }
 const char *ui_provider_test_status(void) { return P.status; }
 void ui_provider_test_tick(int n) { for (int i = 0; i < P.nrows; i++) P.rows[i].on = i < n; }
 void ui_provider_test_add(const char *value) { row_add(value, NULL, true); }

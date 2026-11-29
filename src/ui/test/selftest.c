@@ -2861,6 +2861,80 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.0;
             break;
         }
+        if (getenv("YCODE_SELFTEST_LOGINS") && yc_now() - S.step_t > 1.5) {
+            /* the CLIs' logins from the Accounts page (core/agent/login.c), on the mocks: an account of mock-claude ("la")
+             * signed out, its login started (the page's link, the prompt for a code), the code given, signed in (email,
+             * plan), logged out; one of mock-codex ("lc"): ChatGPT (it completes on its own), a device code (shown), an
+             * API key */
+            static int phase, c_out = -1, c_wait = -1, c_in = -1, c_bye = -1, x_in = -1, x_dev = -1, x_key = -1;
+            static double at;
+            ui_auth *la = model_auth("la", false), *lc = model_auth("lc", false);
+            #define AUTH_IS(s, st) ((s) && (s)->state == (st))
+            if (phase == 0) { ui_settings_open(SET_PAGE_ACCOUNTS); at = yc_now(); phase = 1; break; }
+            if (phase == 1) {   /* the page asks each its state */
+                if (!(AUTH_IS(la, YC_AUTH_OUT) && AUTH_IS(lc, YC_AUTH_OUT)) && yc_now() - at < 15) break;
+                c_out = AUTH_IS(la, YC_AUTH_OUT);
+                ui_agent_auth("la", 1, "claudeai", NULL);
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {
+                if (!(AUTH_IS(la, YC_AUTH_WAITING) && la->url && la->needs_code) && yc_now() - at < 15) break;
+                c_wait = AUTH_IS(la, YC_AUTH_WAITING) && la->url && strstr(la->url, "example.test") && la->needs_code;
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) { if (yc_now() - at < 0.5) break; shot("login-claude-waiting"); phase = 4; break; }
+            if (phase == 4) { ui_agent_auth("la", 2, "good-code", NULL); at = yc_now(); phase = 5; break; }
+            if (phase == 5) {
+                if (!AUTH_IS(la, YC_AUTH_IN) && yc_now() - at < 15) break;
+                c_in = AUTH_IS(la, YC_AUTH_IN) && la->email && !strcmp(la->email, "mock@example.com") && la->plan && !strcmp(la->plan, "max");
+                at = yc_now(); phase = 6; break;
+            }
+            if (phase == 6) { if (yc_now() - at < 0.5) break; shot("login-claude-in"); ui_agent_auth("la", 4, NULL, NULL); at = yc_now(); phase = 7; break; }
+            if (phase == 7) {
+                if (!AUTH_IS(la, YC_AUTH_OUT) && yc_now() - at < 15) break;
+                c_bye = AUTH_IS(la, YC_AUTH_OUT);
+                ui_agent_auth("lc", 1, "chatgpt", NULL);
+                at = yc_now(); phase = 8; break;
+            }
+            if (phase == 8) {
+                if (!AUTH_IS(lc, YC_AUTH_IN) && yc_now() - at < 15) break;
+                x_in = AUTH_IS(lc, YC_AUTH_IN) && lc->email && !strcmp(lc->email, "mock@example.com") && lc->plan && !strcmp(lc->plan, "plus");
+                ui_agent_auth("lc", 4, NULL, NULL);
+                at = yc_now(); phase = 9; break;
+            }
+            if (phase == 9) {
+                if (!AUTH_IS(lc, YC_AUTH_OUT) && yc_now() - at < 15) break;
+                ui_agent_auth("lc", 1, "chatgptDeviceCode", NULL);
+                at = yc_now(); phase = 10; break;
+            }
+            if (phase == 10) {   /* the code to enter, shown while it waits */
+                if (!(AUTH_IS(lc, YC_AUTH_WAITING) && lc->user_code) && !AUTH_IS(lc, YC_AUTH_IN) && yc_now() - at < 15) break;
+                x_dev = lc && lc->user_code && !strcmp(lc->user_code, "ABCD-1234");
+                if (x_dev) shot("login-codex-device");
+                at = yc_now(); phase = 11; break;
+            }
+            if (phase == 11) {
+                if (!AUTH_IS(lc, YC_AUTH_IN) && yc_now() - at < 15) break;
+                ui_agent_auth("lc", 4, NULL, NULL);
+                at = yc_now(); phase = 12; break;
+            }
+            if (phase == 12) {
+                if (!AUTH_IS(lc, YC_AUTH_OUT) && yc_now() - at < 15) break;
+                ui_agent_auth("lc", 1, "apiKey", "sk-test");
+                at = yc_now(); phase = 13; break;
+            }
+            if (phase == 13) {
+                if (!AUTH_IS(lc, YC_AUTH_IN) && yc_now() - at < 15) break;
+                x_key = AUTH_IS(lc, YC_AUTH_IN) && lc->method && !strcmp(lc->method, "apiKey");
+                ui_settings_test_close();
+                phase = 14; break;
+            }
+            #undef AUTH_IS
+            fprintf(stderr, "selftest: logins claude_out=%d waiting=%d in=%d out=%d codex_in=%d device=%d key=%d\n", c_out, c_wait, c_in, c_bye, x_in, x_dev, x_key);
+            clear_env("YCODE_SELFTEST_LOGINS");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_PROVIDERS") && yc_now() - S.step_t > 1.5) {
             /* providers (research/ycode-多账号与多供应商设计.html 7), against a fake API (tests/mock_api.py, key "test-key"): one
              * for Claude Code from an Anthropic face's URL (its list found at the API's /v1/models), two of its three models
@@ -2887,12 +2961,22 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 0) {
                 if (!t || !port) { phase = 30; break; }
                 remove(path);
+                ui_settings_open(SET_PAGE_ACCOUNTS);   /* the dialog is the Accounts page's: the page first */
+                at = yc_now(); phase = 20; break;
+            }
+            if (phase == 20) {
+                if (yc_now() - at < 0.6) break;
                 ui_provider_test_fill("mock-claude", 0, "Fake", url, "test-key");
                 ui_provider_test_fetch();
                 at = yc_now(); phase = 1; break;
             }
             if (phase == 1) {
                 if (ui_provider_test_waiting() && yc_now() - at < 20) break;
+                static int pic;   /* 0 the list just in, 1 waiting, 2 taken */
+                if (pic == 0) { pic = 1; at = yc_now(); break; }
+                if (pic == 1) { if (yc_now() - at < 0.8) break; shot("providers-fetched"); ui_provider_test_presets(); at = yc_now(); pic = 2; break; }   /* taken as the frame ends */
+                if (pic == 2) { if (yc_now() - at < 0.6) break; shot("providers-presets"); pic = 3; break; }   /* the presets' menu, scrolling where the window is short */
+                ui_settings_test_close();   /* a frame after the picture */
                 listed = ui_provider_test_rows() == 3;
                 if (!listed) fprintf(stderr, "selftest: providers listed: %d [%s]\n", ui_provider_test_rows(), ui_provider_test_status());
                 ui_provider_test_tick(2);

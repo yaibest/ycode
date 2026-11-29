@@ -80,6 +80,7 @@ static void on_object(void *u, yyjson_val *obj) {
 static void on_stdout(uv_stream_t *s, ssize_t nread, const uv_buf_t *buf) {
     yc_rpc *r = s->data;
     if (nread > 0) {
+        if (r->h.on_raw) r->h.on_raw(r, buf->base, (size_t)nread, r->u);
         if (!yc_jsonl_feed(&r->lines, buf->base, (size_t)nread)) yc_rpc_kill(r);
     } else if (nread < 0) {
         uv_read_stop(s);
@@ -93,6 +94,7 @@ static void on_stderr(uv_stream_t *s, ssize_t nread, const uv_buf_t *buf) {
     yc_rpc *r = s->data;
     if (nread > 0) {
         size_t n = (size_t)nread;
+        if (r->h.on_raw) r->h.on_raw(r, buf->base, n, r->u);
         if (n >= YC_STDERR_TAIL) { memcpy(r->err_tail, buf->base + n - (YC_STDERR_TAIL - 1), YC_STDERR_TAIL - 1); r->err_len = YC_STDERR_TAIL - 1; }
         else {
             if (r->err_len + n >= YC_STDERR_TAIL) {
@@ -192,6 +194,16 @@ static void write_doc(yc_rpc *r, yyjson_mut_doc *doc) {
 }
 
 void yc_rpc_send(yc_rpc *r, yyjson_mut_doc *doc) { write_doc(r, doc); }
+
+void yc_rpc_write_raw(yc_rpc *r, const char *text) {
+    if (r->exited || r->killing || r->in_closed || !text || !*text) return;
+    size_t len = strlen(text);
+    write_req *wr = calloc(1, sizeof *wr);
+    if (!wr) abort();
+    wr->data = yc_strndup(text, len);
+    uv_buf_t b = uv_buf_init(wr->data, (unsigned)len);
+    if (uv_write(&wr->req, (uv_stream_t *)&r->in, &b, 1, on_written) != 0) { free(wr->data); free(wr); }
+}
 
 int64_t yc_rpc_request(yc_rpc *r, const char *method, yyjson_mut_doc *doc, yyjson_mut_val *params) {
     int64_t id = r->next_id++;

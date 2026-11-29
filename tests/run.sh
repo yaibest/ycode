@@ -1074,6 +1074,23 @@ if grep -q "selftest: providers listed=1 saved=1 ran=1 kept=1 refused=1 codex=1"
 then echo "ok    providers: a key, the models listed and ticked, Claude Code and Codex on it"
 else echo "FAIL  providers: a key, the models listed and ticked, Claude Code and Codex on it"; grep "selftest: providers\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; fail=1; fi
 ls "$WORK/data"/curl-*.cfg >/dev/null 2>&1 && { echo "FAIL  providers: a curl config (with a key) left behind"; fail=1; } || echo "ok    providers: no curl config left behind"
+# the CLIs' logins from the Accounts page (core/agent/login.c) on the mocks: an account folder of mock-claude (claude auth
+# status / login with a code / logout) and one of mock-codex (app-server account/read, login by ChatGPT, device code, key)
+fresh
+mkdir -p "$WORK/la" "$WORK/lc"
+python3 -I - "$WORK/data/agents.json" "$WORK" <<'PY'
+import json, sys
+path, w = sys.argv[1], sys.argv[2]
+agents = json.load(open(path))
+agents += [{"id": "la", "name": "Login A", "base": "mock-claude", "home": w + "/la"}, {"id": "lc", "name": "Login C", "base": "mock-codex", "home": w + "/lc"}]
+json.dump(agents, open(path, "w"))
+PY
+run "base for the logins"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_LOGINS=1 "$BIN" 2>&1)
+if grep -q "selftest: logins claude_out=1 waiting=1 in=1 out=1 codex_in=1 device=1 key=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    logins: Claude Code and Codex logged in and out from the Accounts page"
+else echo "FAIL  logins: Claude Code and Codex logged in and out from the Accounts page"; grep "selftest: logins\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; fail=1; fi
 fresh
 run "worktree thread and commit"         YCODE_SELFTEST_WORKTREE=1 YCODE_SELFTEST_COMMIT=1
 [ -z "$(git -C "$WORK/proj" for-each-ref refs/ycode/checkpoints)" ] && { echo "FAIL  checkpoints were not written"; fail=1; } || echo "ok    checkpoints"

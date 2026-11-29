@@ -33,6 +33,8 @@ static struct {
 } BC;
 
 static const char kinds[GROUPS] = { 'l', 'r', 't' };
+#define BRANCH_VIRTUAL_AT 200   /* rows past which the list builds only those in view (and folds without motion) */
+#define BRANCH_ROWS_MAX 65536   /* rows of that list; more are left out */
 static const int group_names[GROUPS] = { TR_branch_local, TR_branch_remote, TR_branch_tags };
 
 bool ui_branch_card_open(cui_ctx *ui) { return cui_popover_is_open(ui, "branches"); }
@@ -186,6 +188,53 @@ void ui_branch_card(cui_ctx *ui, int64_t root, cui_rect anchor, bool clicked) {
     float list_h = (float)rows * ROW > 480 ? 480 : (float)rows * ROW;   /* it grows with the groups opened, the card with it */
     /* as high as its rows, at most 480, and less when the window has no room for the card: it shrinks
      * first (the card's height is the room on its side) */
+    if (rows > BRANCH_VIRTUAL_AT) {
+        /* many (a large repository): one list of rows, the groups' titles and their branches, only those in view built
+         * (cui_virtual_list); the groups fold at once, without the motion of the short list below */
+        static struct { short g; int i; } items[BRANCH_ROWS_MAX];   /* i -1: group g's title */
+        int ni = 0;
+        for (int g = 0; g < GROUPS && ni < BRANCH_ROWS_MAX; g++) {
+            int count = 0;
+            for (int i = 0; i < nbranches; i++) count += branches[i].kind == kinds[g] && matches(branches[i].name);
+            if (!count && BC.query[0]) continue;
+            items[ni].g = (short)g; items[ni++].i = -1;
+            if (BC.closed[g] && !BC.query[0]) continue;
+            for (int i = 0; i < nbranches && ni < BRANCH_ROWS_MAX; i++)
+                if (branches[i].kind == kinds[g] && matches(branches[i].name)) {
+                    if (first_match < 0) first_match = i;
+                    items[ni].g = (short)g; items[ni++].i = i;
+                }
+        }
+        int first = 0, last = 0;
+        cui_virtual_list(ui, "branch-list", ni, ROW, CUI_PX(list_h), &first, &last) {
+            for (int k = first; k < last; k++) {
+                int g = items[k].g, i = items[k].i;
+                if (i < 0) {
+                    int count = 0;
+                    for (int q = 0; q < nbranches; q++) count += branches[q].kind == kinds[g] && matches(branches[q].name);
+                    char gid[16], n[16];
+                    snprintf(gid, sizeof gid, "bgrp-%d", g);
+                    snprintf(n, sizeof n, "%d", count);
+                    bool open = !BC.closed[g] || BC.query[0];
+                    float fold;
+                    if (kit_group(ui, gid, open, &fold, .title = yc_tr(group_names[g]), .count = n, .box = KIT_NO_BOX, .chevron_x = 14, .count_pill = true,
+                                  .muted_title = true, .height = ROW) == KIT_HIT_ROW)
+                        BC.closed[g] = !BC.closed[g];
+                    continue;
+                }
+                const struct ui_branch *b = &branches[i];
+                branch_paint bp;
+                memset(&bp, 0, sizeof bp);
+                snprintf(bp.name, sizeof bp.name, "%s", b->name);
+                bp.current = b->current;
+                char id[24];
+                snprintf(id, sizeof id, "br-%d", i);
+                bp.hovered = ui_hovering(ui, id);
+                if (bp.hovered) cui_set_cursor(ui, CUI_CURSOR_HAND);
+                if (ui_painted(ui, id, CUI_FILL, CUI_PX(ROW), paint_branch, &bp, sizeof bp).clicked) switch_to(ui, root, b);
+            }
+        }
+    } else {
     cui_column(ui, .width = CUI_FILL, .height = CUI_FIT, .max_height = list_h) {
     cui_scroll(ui, .id = "branch-list", .width = CUI_FILL, .height = CUI_FILL) {
         for (int g = 0; g < GROUPS; g++) {
@@ -218,6 +267,7 @@ void ui_branch_card(cui_ctx *ui, int64_t root, cui_rect anchor, bool clicked) {
             }
             kit_fold_end(ui);
         }
+    }
     }
     }
     if ((r & CUI_SUBMITTED) && !can_make && first_match >= 0) switch_to(ui, root, &branches[first_match]);   /* Enter: the first one found */

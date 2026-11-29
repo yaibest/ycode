@@ -112,6 +112,9 @@ static void ago(int64_t then, char *out, size_t cap) {
     else TRF(out, cap, sidebar_ago_weeks, TN("n", d / (7 * 86400)));
 }
 
+#define IMPORT_ROW_H 52.0f     /* a row: its title and its folder and age */
+#define IMPORT_ROWS_MAX 4096   /* rows matched for the list (the core lists 200) */
+
 static void row(cui_ctx *ui, const import_row *r, int i) {
     cui_push_id_int(ui, i);
     cui_row(ui, .width = CUI_FILL, .gap = 10, .align = CUI_ALIGN_CENTER, .pad_x = 8, .pad_y = 6) {
@@ -148,17 +151,15 @@ void ui_import_dialog(cui_ctx *ui) {
             } else if (!V.n) {
                 kit_empty(ui, TR(import_none), NULL, TR(import_none_desc), NULL);
             } else {
-                cui_scroll(ui, .id = "import-list", .width = CUI_FILL, .height = CUI_FILL) {
-                    cui_column(ui, .width = CUI_FILL) {
-                        int shown = 0;
-                        for (int i = 0; i < V.n; i++) {
-                            const import_row *x = &V.rows[i];
-                            if (!has(x->title, V.query) && !has(x->folder, V.query)) continue;
-                            row(ui, x, i);
-                            shown++;
-                        }
-                        if (!shown) kit_text(ui, TR(import_no_match), .small = true, .tone = KIT_TONE_MUTED);
-                    }
+                /* only the rows in view built (cui_virtual_list), over the ones the search keeps */
+                static int match[IMPORT_ROWS_MAX];
+                int nm = 0, first = 0, last = 0;
+                for (int i = 0; i < V.n && nm < IMPORT_ROWS_MAX; i++)
+                    if (has(V.rows[i].title, V.query) || has(V.rows[i].folder, V.query)) match[nm++] = i;
+                if (!nm) kit_text(ui, TR(import_no_match), .small = true, .tone = KIT_TONE_MUTED);
+                else cui_virtual_list(ui, "import-list", nm, IMPORT_ROW_H, CUI_FILL, &first, &last) {
+                    for (int k = first; k < last; k++)
+                        cui_box(ui, .width = CUI_FILL, .height = CUI_PX(IMPORT_ROW_H)) { row(ui, &V.rows[match[k]], match[k]); }
                 }
             }
         }

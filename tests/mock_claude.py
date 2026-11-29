@@ -9,6 +9,32 @@ import json, sys, threading, time, uuid
 
 SESSION = "mock-claude-" + uuid.uuid4().hex[:8]
 import os
+if len(sys.argv) > 1 and "auth" in sys.argv[1:3]:   # claude auth status / login / logout, as 2.1.319 does them (its login state in a file)
+    home = os.environ.get("CLAUDE_CONFIG_DIR") or os.environ.get("YCODE_DATA_DIR") or "."
+    state = os.path.join(home, "mock-auth.json")
+    cmd = sys.argv[sys.argv.index("auth") + 1] if sys.argv.index("auth") + 1 < len(sys.argv) else ""
+    if cmd == "status":
+        inn = os.path.exists(state)
+        print(json.dumps({"loggedIn": inn, "authMethod": "claude.ai" if inn else "none", "email": "mock@example.com" if inn else None,
+                          "subscriptionType": "max" if inn else None, "configDirectory": home}))
+        sys.exit(0)
+    if cmd == "login":
+        print("Opening browser to sign in\u2026")
+        print("If the browser didn't open, visit: https://example.test/oauth/authorize?code=true&state=mock")
+        sys.stdout.write("Paste code here if prompted > ")
+        sys.stdout.flush()
+        code = sys.stdin.readline().strip()
+        if code == "good-code":
+            with open(state, "w") as f: f.write("{}")
+            print("Login successful.")
+            sys.exit(0)
+        print("OAuth error: Invalid code")
+        sys.exit(1)
+    if cmd == "logout":
+        if os.path.exists(state): os.remove(state)
+        print("Successfully logged out from your Anthropic account.")
+        sys.exit(0)
+    sys.exit(2)
 for a in sys.argv:   # resumed: the session it was given goes on under its id, as Claude Code's does
     if a.startswith("--resume="): SESSION = a[len("--resume="):]
 MODEL_ARG = next((a[len("--model="):] for a in sys.argv if a.startswith("--model=")), "-")

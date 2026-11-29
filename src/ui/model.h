@@ -144,6 +144,17 @@ typedef struct {
     int nmodels;
 } ui_agent;
 
+/* a subscription agent's login as the core has it (EV_AGENT_AUTH; core/agent/login.c) */
+#define UI_AUTHS 24   /* agents whose login state is kept; past it, the oldest goes */
+typedef struct {
+    char *agent;
+    int state;                    /* YC_AUTH_* */
+    char *email, *plan, *method, *expires, *url, *user_code, *error;
+    bool needs_code, codex;
+    double asked;                 /* when the window last asked for its state (cui time), 0 never */
+    char opened[300];             /* the login page the window opened for it (a Codex one, once) */
+} ui_auth;
+
 /* a provider's models as its API listed them (EV_PROVIDER_MODELS), for the settings window's provider dialog */
 typedef struct {
     int64_t seq;                  /* the request answered; the dialog's last */
@@ -259,6 +270,7 @@ typedef struct {
     ui_agent *agents;
     int nagents;
     ui_provider_models provider_models;
+    ui_auth auths[UI_AUTHS];
     int64_t selected;             /* thread id, 0 none */
     int64_t current_project;      /* the project picked last, for when no thread is selected */
     int64_t select_next_new;      /* select the next new thread of this project */
@@ -354,7 +366,8 @@ char *model_draft_choices(const ui_thread *d);              /* {id: value} of it
 void model_draft_drop(int64_t project);
 bool model_draft_written(int64_t project);    /* it has text or files in it (kept, listed, saved) */   /* the branch checked out there (a thread's on it, or its branch list's), NULL unknown */
 const ui_agent *model_agent(const char *id);
-const char *model_agent_brand(const char *id);   /* the mark an agent (or model name) shows: a profile's base's */
+const char *model_agent_brand(const char *id);
+ui_auth *model_auth(const char *agent, bool make);   /* its login state, made empty when make */   /* the mark an agent (or model name) shows: a profile's base's */
 void model_files_reset(int64_t root);            /* the files panel now shows this root's folder */
 /* a file of the thread's folder as on disk, used this frame (prio); the editor takes its text, and asks
  * for it again when it needs it after that */

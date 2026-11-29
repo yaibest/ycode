@@ -272,10 +272,13 @@ void ui_provider_test_fill(const char *base, int cli, const char *name, const ch
 void ui_provider_test_fetch(void);
 bool ui_provider_test_waiting(void);
 int ui_provider_test_rows(void);
+bool ui_provider_test_open(void);
+void ui_provider_test_presets(void);
 const char *ui_provider_test_status(void);
 void ui_provider_test_tick(int n);
 void ui_provider_test_add(const char *value);
 void ui_provider_test_save(void);
+void ui_agent_auth(const char *agent, int op, const char *arg, const char *key);   /* CMD_AGENT_AUTH (the Accounts page) */
 void ui_fetch_provider_models(int64_t seq, const char *url, const char *key, const char *agent, const char *models_url);   /* CMD_PROVIDER_MODELS */
 void ui_add_project(void);                       /* folder picker, then the trust dialog */
 void ui_new_thread(int64_t project, bool worktree);   /* the project's draft, shown: made when its first message is sent */

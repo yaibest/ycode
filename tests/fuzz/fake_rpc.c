@@ -34,6 +34,7 @@ void yc_rpc_respond(yc_rpc *r, const char *id_json, yyjson_mut_doc *doc, yyjson_
 void yc_rpc_respond_error(yc_rpc *r, const char *id_json, int code, const char *message) { (void)r; (void)id_json; (void)code; (void)message; }
 void yc_rpc_send(yc_rpc *r, yyjson_mut_doc *doc) { (void)r; yyjson_mut_doc_free(doc); }
 void yc_rpc_kill(yc_rpc *r) { (void)r; }   /* the process "exits" in fake_rpc_exit_all */
+void yc_rpc_write_raw(yc_rpc *r, const char *text) { (void)r; (void)text; }
 void yc_rpc_set_user(yc_rpc *r, void *u) { r->u = u; }
 void yc_rpc_set_bare(yc_rpc *r, bool bare) { (void)r; (void)bare; }
 

@@ -63,12 +63,41 @@ void kit_menu_separator(cui_ctx *ui) { cui_menu_separator(ui); }
 
 /* ---- dialogs ---- */
 
+/* A dialog never taller than the window: its body scrolls in the room the title, the footer and the margins leave,
+ * as tall as its content up to that (the content's height as the last frame measured it; the first frame fits it,
+ * hidden by the dialog's fade in); the footer is outside the scroll, always in view. */
+#define DIALOG_DEPTH 8          /* dialogs open in one another; deeper ones are not limited */
+#define DIALOG_CHROME 236.0f    /* the title, the footer, the padding and the margins around the body */
+#define DIALOG_DESC 56.0f       /* a description's two lines */
+static bool dialog_scroll[DIALOG_DEPTH];   /* each open dialog's body scroll still open (closed by the footer) */
+static int dialog_depth;
+
 bool kit_dialog_begin_ex(cui_ctx *ui, const char *title, bool *open, const kit_dialog_opts *o) {
-    return cui_dialog_begin(ui, title, open, &(cui_dialog_opts){ .width = o->width > 0 ? o->width : 440, .description = o->description });
+    if (!cui_dialog_begin(ui, title, open, &(cui_dialog_opts){ .width = o->width > 0 ? o->width : 440, .description = o->description })) return false;
+    bool limit = dialog_depth < DIALOG_DEPTH;
+    if (limit) {
+        float room = cui_viewport_size(ui).y - DIALOG_CHROME - (o->description ? DIALOG_DESC : 0);
+        if (room < 120) room = 120;
+        cui_scroll_info si = cui_scroll_get(ui, "kit-dialog-body");
+        float h = si.content_h > 0 ? (si.content_h < room ? si.content_h : room) : 0;
+        cui_scroll_begin(ui, &(cui_scroll_opts){ .id = "kit-dialog-body", .width = CUI_FILL, .height = h > 0 ? CUI_PX(h) : (cui_size){ 0 }, .gap = 12,
+                                                 .fade_edges = true });
+        dialog_scroll[dialog_depth] = true;
+    }
+    dialog_depth++;
+    return true;
 }
 
-void kit_dialog_end(cui_ctx *ui) { cui_dialog_end(ui); }
-void kit_dialog_footer_begin(cui_ctx *ui) { cui_dialog_footer_begin(ui); }
+void kit_dialog_end(cui_ctx *ui) {
+    if (dialog_depth > 0 && --dialog_depth < DIALOG_DEPTH && dialog_scroll[dialog_depth]) { cui_scroll_end(ui); dialog_scroll[dialog_depth] = false; }
+    cui_dialog_end(ui);
+}
+
+void kit_dialog_footer_begin(cui_ctx *ui) {
+    int top = dialog_depth - 1;
+    if (top >= 0 && top < DIALOG_DEPTH && dialog_scroll[top]) { cui_scroll_end(ui); dialog_scroll[top] = false; }   /* the footer outside it */
+    cui_dialog_footer_begin(ui);
+}
 void kit_dialog_footer_end(cui_ctx *ui) { cui_dialog_footer_end(ui); }
 
 /* ---- small parts ---- */

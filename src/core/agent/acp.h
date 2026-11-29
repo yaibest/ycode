@@ -19,6 +19,8 @@ typedef struct {
     void (*on_message)(yc_rpc *r, yyjson_val *msg, void *u);
     /* the process ended (or could not start); the rpc is freed after this returns */
     void (*on_exit)(yc_rpc *r, int64_t status, const char *stderr_tail, void *u);
+    /* optional: the bytes of stdout and stderr as they come, for a child that prints text (claude auth login) */
+    void (*on_raw)(yc_rpc *r, const char *data, size_t n, void *u);
 } yc_rpc_handlers;
 
 /* argv[0] is the resolved executable. Returns NULL with *err set on failure. */
@@ -32,6 +34,8 @@ void yc_rpc_respond(yc_rpc *r, const char *id_json, yyjson_mut_doc *doc, yyjson_
 void yc_rpc_respond_error(yc_rpc *r, const char *id_json, int code, const char *message);
 /* Writes the doc's root object as one line, for line protocols that are not JSON-RPC. The doc is consumed. */
 void yc_rpc_send(yc_rpc *r, yyjson_mut_doc *doc);
+/* Writes text as it is (a line typed for a child that reads stdin: a login's code). */
+void yc_rpc_write_raw(yc_rpc *r, const char *text);
 /* Ends the process group: SIGTERM now, SIGKILL after a grace period. */
 void yc_rpc_kill(yc_rpc *r);
 void yc_rpc_set_user(yc_rpc *r, void *u);
