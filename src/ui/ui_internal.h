@@ -458,6 +458,8 @@ void ui_editor_test_select(int l0, int c0, int l1, int c1);   /* self test */
 bool ui_editor_test_fold_point(int line, float *x, float *y);   /* self test: where a line's fold arrow is */   /* self test: frames that painted the caret */
 void ui_editor_test_comment(void);
 void ui_editor_test_scroll(int line);
+void ui_editor_test_reveal(void);          /* self test: the caret brought into view next frame */
+bool ui_editor_test_view(double *sy, double *sx, float *text_w, float *view_h, float *caret_x);   /* self test: the scroll both ways */
 double ui_editor_top_line(void);           /* this pane's editor: the line at the top of its view (fraction scrolled past), -1 none */
 void ui_editor_scroll_line(double line);   /* and the view moved to show that line at the top */
 void ui_editor_test_fold(bool fold);

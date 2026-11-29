@@ -33,7 +33,8 @@
 #define HIGHLIGHT_BUDGET 4000      /* line states worked out per frame (Winc's) */
 #define LOOKBACK 2000              /* huge files: states from this many lines back */
 #define HUGE_LINES 2000000         /* past this many lines, look back instead of keeping every state */
-#define MAX_DRAWN 512              /* bytes of a line drawn; longer lines are cut */
+#define MAX_DRAWN 2048             /* bytes of a line drawn; longer lines are cut (and scroll sideways no further) */
+#define MAX_RUNS 128               /* color runs of a drawn line; past them the rest is plain */
 #define EDIT_MAX (64u << 20)       /* larger files open read only */
 #define TAB_COLS 4
 #define BLINK 0.53                 /* the caret's half period, seconds (Winc: 530 ms) */
@@ -81,11 +82,13 @@ typedef struct ed_doc {
     struct ed_fold { int start, end; } fold[MAX_FOLDS];   /* folded blocks, by start; a block inside a folded one stays listed */
     int nfold;
     double sy;
+    double sx;                     /* scrolled sideways, from the text's left edge */
+    float wide;                    /* the widest line seen drawn in this document: how far it scrolls sideways */
     bool locked;                   /* the status bar's lock: the user made it read only */
-    double sb_seen_sy, sb_since;   /* the scrollbar: the scroll it last saw, when it last moved */
+    double sb_seen_sy, sb_seen_sx, sb_since;   /* the scrollbars: the scroll they last saw, when it last moved */
     float sb_opacity;              /* it shows while held or just after a scroll, then fades */
-    bool bar_drag, selecting, reveal;
-    float bar_grab;
+    bool bar_drag, hbar_drag, selecting, reveal;
+    float bar_grab, hbar_grab;
     double blink_t, last_click;
     int clicks;
     bool focused;
@@ -1658,7 +1661,7 @@ typedef struct { int start, len; cui_color color; } run;
 typedef struct {
     char text[MAX_DRAWN + 1];
     int len;
-    run runs[64];
+    run runs[MAX_RUNS];
     int nruns;
     int mark;                      /* git mark: 1 modified, 2 added, 0 none */
     float sel_x0, sel_x1;          /* the selection on this line, text x; sel_x1 < 0 none */
@@ -1681,7 +1684,8 @@ typedef struct {
     int first, count, total;
     float lh, cw, gutter, size;
     double sy;
-    bool scroll_hover, focused, show_caret, has_selection;
+    float sx, text_w, max_sx;      /* sideways: the scroll, the text's width in view, how far it goes */
+    bool scroll_hover, hscroll_hover, focused, show_caret, has_selection;
     float bar_opacity;
     int pulse_first, pulse_last;   /* lines tinted, -1 none */
     int fm_line;                   /* a fold moving: rows of lines after this one shift by fm_dy, under fm_clip_y; -1 none */
@@ -1736,7 +1740,7 @@ static void build_line(drawn_line *dl, const char *bytes, size_t n, const yc_tok
     dl->nruns = 0;
     int at = 0;
     cui_color plain = token_color(p, YC_TOK_TEXT);
-    for (size_t k = 0; k < ntok && dl->nruns < 62; k++) {
+    for (size_t k = 0; k < ntok && dl->nruns < MAX_RUNS - 2; k++) {
         size_t sb = offsets[toks[k].start], eb = offsets[toks[k].end];
         if (sb >= lim) break;
         if (eb > lim) eb = lim;
@@ -1750,12 +1754,29 @@ static void build_line(drawn_line *dl, const char *bytes, size_t n, const yc_tok
     if (at < out) dl->runs[dl->nruns++] = (run){ at, out - at, plain };
 }
 
+/* sideways: the text's width in view (right of the gutter, short of the vertical scrollbar), and the
+ * horizontal scrollbar along the bottom (the same overlay bar on its side; its track stops short of
+ * the vertical one's column) */
+#define RIGHT_ROOM (UI_SCROLLBAR_INSET + UI_SCROLLBAR_THUMB + UI_TEXT_PAD)
+static float text_view_w(cui_rect area, float gutter) {
+    float w = area.w - gutter - UI_TEXT_PAD - RIGHT_ROOM;
+    return w > 1 ? w : 1;
+}
+static void hbar_geom(cui_rect area, float gutter, float text_w, float max_sx, double sx, float *track, float *th, float *thx) {
+    float x0 = area.x + gutter;
+    *track = fmaxf(1, area.w - gutter - 2 * UI_SCROLLBAR_INSET - UI_SCROLLBAR_THUMB);
+    *th = fmaxf(24, *track * text_w / (text_w + max_sx));
+    if (*th > *track) *th = *track;
+    *thx = x0 + (*track - *th) * (float)(max_sx > 0 ? sx / max_sx : 0);
+}
+
 static void paint_editor(cui_ctx *ui, cui_rect r, void *user) {
     const editor_paint *e = user;
     const yc_palette *p = ui_pal();
     cui_text_metrics m = cui_measure_text(ui, CUI_FONT_MONO, e->size, "M", 1);
     (void)m;
-    float tx = r.x + e->gutter + UI_TEXT_PAD;
+    float tx = r.x + e->gutter + UI_TEXT_PAD - e->sx;
+    cui_rect text_clip = { r.x + e->gutter, r.y, r.w - e->gutter, r.h };   /* text scrolled sideways goes under the gutter */
     cui_push_clip(ui, r);
     D.nchip_hit = 0;
     bool fm_clipped = false;
@@ -1778,6 +1799,7 @@ static void paint_editor(cui_ctx *ui, cui_rect r, void *user) {
         if (caret_line && !e->has_selection) cui_draw_rect(ui, (cui_rect){ r.x + 6, y, r.w - 12, e->lh }, CUI_CORNERS(UI_RADIUS_ROW), ui_c(p->current_line));
         if (line >= e->pulse_first && line <= e->pulse_last && e->pulse > 0)
             cui_draw_rect(ui, (cui_rect){ r.x, y, r.w, e->lh }, CUI_CORNERS(0), ui_c(yc_alpha(p->diff_added.line, e->pulse)));
+        cui_push_clip(ui, text_clip);
         for (int k = 0; k < dl->nb; k++)   /* Winc's match_brace, radius 3 */
             cui_draw_rect(ui, (cui_rect){ tx + dl->bx[k], y, dl->bw[k], e->lh }, CUI_CORNERS(3), ui_c(p->match_brace));
         for (int k = 0; k < dl->nm; k++)
@@ -1802,6 +1824,7 @@ static void paint_editor(cui_ctx *ui, cui_rect r, void *user) {
                 cui_draw_rect(ui, (cui_rect){ tx + roundf(sx + e->cw / 2) - 1, cy, 2, 2 }, CUI_CORNERS(1), ui_c(yc_alpha(p->text_dim, p->text_dim.a * 0.8f)));
             }
         }
+        cui_pop_clip(ui);
         char num[16];
         snprintf(num, sizeof num, "%d", line + 1);
         float nw = cui_measure_text(ui, CUI_FONT_MONO, e->size, num, -1).width;
@@ -1815,15 +1838,16 @@ static void paint_editor(cui_ctx *ui, cui_rect r, void *user) {
             const yc_diff_shade *s = dl->mark == 1 ? &p->diff_modified : &p->diff_added;
             cui_draw_rect(ui, (cui_rect){ r.x + e->gutter - UI_GUTTER_PADDING + 1, y, 3, e->lh }, CUI_CORNERS(1), ui_c(s->mark));
         }
+        if (dl->folded || (dl->foldable && e->gutter_hover)) {   /* Winc's fold arrow: down open, right folded, in the gutter's padding by the text */
+            float cx = r.x + e->gutter - UI_GUTTER_PADDING + UI_GUTTER_PADDING / 2 + 1;
+            ui_icon_chevron(ui, cx, y + e->lh / 2, 6, dl->folded ? 0 : 1.5707963f, ui_c(p->text_dim));
+        }
+        cui_push_clip(ui, text_clip);
         float x = tx;
         for (int k = 0; k < dl->nruns; k++) {
             const run *u = &dl->runs[k];
             cui_draw_text(ui, CUI_FONT_MONO, e->size, (cui_vec2){ x, ui_line_top(ui, CUI_FONT_MONO, e->size, y, e->lh) }, u->color, dl->text + u->start, u->len);
             x += cui_measure_text(ui, CUI_FONT_MONO, e->size, dl->text + u->start, u->len).width;
-        }
-        if (dl->folded || (dl->foldable && e->gutter_hover)) {   /* Winc's fold arrow: down open, right folded, in the gutter's padding by the text */
-            float cx = r.x + e->gutter - UI_GUTTER_PADDING + UI_GUTTER_PADDING / 2 + 1;
-            ui_icon_chevron(ui, cx, y + e->lh / 2, 6, dl->folded ? 0 : 1.5707963f, ui_c(p->text_dim));
         }
         if (dl->folded) {   /* a chip with three dots after the line: click to open */
             float cx = (float)round(x + D.cw);
@@ -1848,13 +1872,16 @@ static void paint_editor(cui_ctx *ui, cui_rect r, void *user) {
             }
             if (e->show_caret && e->preedit[0]) cui_draw_rect(ui, (cui_rect){ cx, y + 1, 2, e->lh - 2 }, CUI_CORNERS(0), ui_c(p->caret));
         }
+        cui_pop_clip(ui);
     }
     if (fm_clipped) cui_pop_clip(ui);
     if (e->focused && e->show_caret && !e->preedit[0]) {   /* the primary caret, where its slide has got to */
         caret_paints++;
         float cdy = e->fm_line >= 0 && e->caret_line > e->fm_line ? e->fm_dy : 0;
+        cui_push_clip(ui, text_clip);
         if (!(cdy != 0 && e->caret_py + cdy + e->lh < e->fm_clip_y))
             cui_draw_rect(ui, (cui_rect){ r.x + e->caret_px, r.y + e->caret_py + cdy + 1, 2, e->lh - 2 }, CUI_CORNERS(0), ui_c(p->caret));
+        cui_pop_clip(ui);
     }
     if (e->nsticky) {   /* pinned rows: the inner ones first, so an outer one pushed up covers them; a shadow under them */
         float bottom = 0;
@@ -1870,21 +1897,30 @@ static void paint_editor(cui_ctx *ui, cui_rect r, void *user) {
             float nw = cui_measure_text(ui, CUI_FONT_MONO, e->size, num, -1).width;
             cui_draw_text(ui, CUI_FONT_MONO, e->size, (cui_vec2){ r.x + e->gutter - UI_GUTTER_PADDING - nw, ui_line_top(ui, CUI_FONT_MONO, e->size, y, e->lh) },
                           ui_c(p->gutter_text), num, -1);
-            float x = r.x + e->gutter + UI_TEXT_PAD;
+            float x = tx;
+            cui_push_clip(ui, text_clip);
             for (int k = 0; k < dl->nruns; k++) {
                 const run *u = &dl->runs[k];
                 cui_draw_text(ui, CUI_FONT_MONO, e->size, (cui_vec2){ x, ui_line_top(ui, CUI_FONT_MONO, e->size, y, e->lh) }, u->color, dl->text + u->start, u->len);
                 x += cui_measure_text(ui, CUI_FONT_MONO, e->size, dl->text + u->start, u->len).width;
             }
+            cui_pop_clip(ui);
         }
     }
-    double content = (double)e->total * e->lh + r.h - e->lh;
+    double content = (double)e->total * e->lh;   /* the last line ends at the bottom: no scrolling past it */
     if (content > r.h && e->bar_opacity > 0) {
         float th = fmaxf(24, (float)(r.h * r.h / content));
         float ty = r.y + (float)((r.h - th) * (e->sy / (content - r.h)));
         cui_draw_rect(ui, (cui_rect){ r.x + r.w - UI_SCROLLBAR_INSET - UI_SCROLLBAR_THUMB, ty, UI_SCROLLBAR_THUMB, th }, CUI_CORNERS(3),
                       ui_c(yc_alpha(e->scroll_hover ? p->scrollbar_active : p->scrollbar,
                                     (e->scroll_hover ? p->scrollbar_active : p->scrollbar).a * e->bar_opacity)));
+    }
+    if (e->max_sx > 0 && e->bar_opacity > 0) {   /* sideways */
+        float track, th, thx;
+        hbar_geom(r, e->gutter, e->text_w, e->max_sx, e->sx, &track, &th, &thx);
+        yc_color c = e->hscroll_hover ? p->scrollbar_active : p->scrollbar;
+        cui_draw_rect(ui, (cui_rect){ thx, r.y + r.h - UI_SCROLLBAR_INSET - UI_SCROLLBAR_THUMB, th, UI_SCROLLBAR_THUMB }, CUI_CORNERS(3),
+                      ui_c(yc_alpha(c, c.a * e->bar_opacity)));
     }
     cui_pop_clip(ui);
 }
@@ -1898,7 +1934,7 @@ static size_t at_point(cui_ctx *ui, cui_vec2 m) {
     if (row < 0) return 0;
     if ((size_t)row >= rows_total()) return yc_text_len(D.text);
     (void)total;
-    return at_x(ui, line_of_row(row), m.x - (D.area.x + D.gutter + UI_TEXT_PAD));
+    return at_x(ui, line_of_row(row), (float)(m.x - (D.area.x + D.gutter + UI_TEXT_PAD) + D.sx));
 }
 
 /* the pointer over a part that is clicked, not typed in: the gutter (numbers, fold arrows) and a
@@ -1973,6 +2009,8 @@ static void pointer(cui_ctx *ui, cui_canvas_result r, bool over_bar) {
         D.caret = at_point(ui, m);
         if (m.y < D.area.y) D.sy -= UI_CODE_LINE;   /* drag past the edge: scroll */
         if (m.y > D.area.y + D.area.h) D.sy += UI_CODE_LINE;
+        if (m.x > D.area.x + D.area.w) D.sx += 2 * D.cw;   /* and sideways */
+        if (m.x < D.area.x + D.gutter && D.sx > 0) D.sx -= 2 * D.cw;
     }
     if (!down) D.selecting = false;
 }
@@ -2272,7 +2310,12 @@ static void editor_frame(cui_ctx *ui) {
     cui_id wid = cui_make_id(ui, "editor-wheel");
     cui_wheel_region(ui, wid, D.area);
     cui_vec2 wheel;
-    if (cui_wheel_take(ui, wid, &wheel)) D.sy -= wheel.y * lh * 2;
+    if (cui_wheel_take(ui, wid, &wheel)) {
+        float dx = wheel.x, dy = wheel.y;
+        if ((cui_key_mods(ui) & CUI_MOD_SHIFT) && dx == 0) { dx = dy; dy = 0; }   /* ⇧ with a plain wheel: sideways */
+        D.sy -= dy * lh * 2;
+        D.sx -= dx * lh * 2;
+    }
     refresh_blocks();
     if (M.files.goto_line > 0 && !frame_idle) {
         unfold_around((size_t)(M.files.goto_line - 1));
@@ -2293,22 +2336,45 @@ static void editor_frame(cui_ctx *ui) {
         if (hiding(l) >= 0) unfold_around(l);
     }
     size_t rows = rows_total();
-    if (D.reveal) {   /* keep the caret in view */
+    float caret_x = x_in_line(ui, caret_line, D.caret);
+    float text_w = text_view_w(D.area, gutter);
+    if (caret_x + D.cw > D.wide) D.wide = caret_x + D.cw;   /* the caret's place is always in reach */
+    if (D.reveal) {   /* keep the caret in view, both ways */
         double cy = (double)row_of(caret_line) * lh;
         if (cy < D.sy) D.sy = cy;
         if (cy + lh > D.sy + view_h) D.sy = cy + lh - view_h;
+        if (D.area.w > 0) {
+            double margin = 4 * D.cw < text_w / 4 ? 4 * D.cw : text_w / 4;   /* a few cells of what comes next */
+            if (caret_x < D.sx + margin) D.sx = caret_x - margin;
+            if (caret_x + D.cw > D.sx + text_w - margin) D.sx = caret_x + D.cw - text_w + margin;
+        }
         D.reveal = false;
     }
-    double max_sy = (double)rows * lh - lh;
+    double max_sy = (double)rows * lh - view_h;   /* the last line at the bottom, not scrolled up past it */
+    if (max_sy < 0) max_sy = 0;
     if (D.sy > max_sy) D.sy = max_sy;
     if (D.sy < 0) D.sy = 0;
+    float max_sx = D.wide - text_w > 0 ? D.wide - text_w : 0;
+    if (D.sx > max_sx) D.sx = max_sx;
+    if (D.sx < 0) D.sx = 0;
 
     cui_vec2 mouse = cui_mouse_pos(ui);
     bool over_bar = mouse.x >= D.area.x + D.area.w - UI_SCROLLBAR_HIT && mouse.x < D.area.x + D.area.w && mouse.y >= D.area.y &&
                     mouse.y < D.area.y + D.area.h;
-    double content = (double)rows * lh + D.area.h - lh;
+    bool over_hbar = max_sx > 0 && !over_bar && mouse.y >= D.area.y + D.area.h - UI_SCROLLBAR_HIT && mouse.y < D.area.y + D.area.h &&
+                     mouse.x >= D.area.x + gutter && mouse.x < D.area.x + D.area.w;
+    double content = (double)rows * lh;
     if (cui_mouse_down(ui, CUI_MOUSE_LEFT)) {
-        if (!D.bar_drag && !D.selecting && over_bar && content > D.area.h) { D.bar_drag = true; D.bar_grab = mouse.y; }
+        if (!D.hbar_drag && !D.bar_drag && !D.selecting && over_hbar) { D.hbar_drag = true; D.hbar_grab = mouse.x; }
+        if (D.hbar_drag) {
+            float track, th, thx;
+            hbar_geom(D.area, gutter, text_w, max_sx, D.sx, &track, &th, &thx);
+            D.sx += (mouse.x - D.hbar_grab) * max_sx / fmaxf(1, track - th);
+            D.hbar_grab = mouse.x;
+            if (D.sx > max_sx) D.sx = max_sx;
+            if (D.sx < 0) D.sx = 0;
+        }
+        if (!D.bar_drag && !D.hbar_drag && !D.selecting && over_bar && content > D.area.h) { D.bar_drag = true; D.bar_grab = mouse.y; }
         if (D.bar_drag && D.area.h > 0) {
             float th = fmaxf(24, (float)(D.area.h * D.area.h / content));
             D.sy += (mouse.y - D.bar_grab) * (content - D.area.h) / fmax(1, D.area.h - th);
@@ -2316,7 +2382,7 @@ static void editor_frame(cui_ctx *ui) {
             if (D.sy > max_sy) D.sy = max_sy;
             if (D.sy < 0) D.sy = 0;
         }
-    } else D.bar_drag = false;
+    } else D.bar_drag = D.hbar_drag = false;
 
     /* a fold moving: how far (eased), and while folding the rows that come up from below */
     float fm_e = 0;
@@ -2348,15 +2414,19 @@ static void editor_frame(cui_ctx *ui) {
     e.gutter = gutter;
     e.size = size;
     e.sy = D.sy;
+    e.sx = (float)D.sx;
+    e.text_w = text_w;
+    e.max_sx = max_sx;
     e.scroll_hover = over_bar || D.bar_drag;
+    e.hscroll_hover = over_hbar || D.hbar_drag;
     {   /* Winc's overlay scrollbar (crates/winc-app/src/app/editor/scrollbar.rs, Apache-2.0):
          * shown while held, and 800 ms after a scroll; in over 150 ms, out over 300 ms */
         double now = cui_time(ui);
         static double last;
         float dt = last > 0 ? (float)(now - last) : 0;
         last = now;
-        if (D.sy != D.sb_seen_sy) { D.sb_since = now; D.sb_seen_sy = D.sy; }
-        bool show = e.scroll_hover || (D.sb_since > 0 && now < D.sb_since + 0.8);
+        if (D.sy != D.sb_seen_sy || D.sx != D.sb_seen_sx) { D.sb_since = now; D.sb_seen_sy = D.sy; D.sb_seen_sx = D.sx; }
+        bool show = e.scroll_hover || e.hscroll_hover || (D.sb_since > 0 && now < D.sb_since + 0.8);
         D.sb_opacity += show ? dt / 0.15f : -dt / 0.3f;
         if (D.sb_opacity < 0) D.sb_opacity = 0;
         if (D.sb_opacity > 1) D.sb_opacity = 1;
@@ -2372,7 +2442,7 @@ static void editor_frame(cui_ctx *ui) {
         e.pulse_last = (int)D.pulse_last;
         e.pulse = 1 - ui_clock_linear(ui, D.pulse);
     }
-    e.caret_x = x_in_line(ui, caret_line, D.caret);
+    e.caret_x = caret_x;
     double now = cui_time(ui);
     {
         bool scrolled = D.sy != D.last_sy;
@@ -2383,7 +2453,7 @@ static void editor_frame(cui_ctx *ui) {
         unsigned long hv = D.hist ? yc_history_version(D.hist) : 0;
         bool edited = hv != D.caret_hist;
         D.caret_hist = hv;
-        float tx = gutter + UI_TEXT_PAD + e.caret_x, ty = (float)((double)row_of(caret_line) * lh - D.sy);
+        float tx = gutter + UI_TEXT_PAD + e.caret_x - (float)D.sx, ty = (float)((double)row_of(caret_line) * lh - D.sy);
         caret_target_y = ty;
         bool sliding = caret_advance(now, D.caret, tx, ty, scrolled, edited, &e.caret_px, &e.caret_py);
         caret_drawn_y = e.caret_py;
@@ -2398,7 +2468,7 @@ static void editor_frame(cui_ctx *ui) {
         int pc = 0;
         snprintf(e.preedit, sizeof e.preedit, "%s", cui_preedit_text(ui, &pc));
         float cy = D.area.y + (float)((double)row_of(caret_line) * lh - D.sy);
-        cui_set_text_input_rect(ui, (cui_rect){ D.area.x + gutter + UI_TEXT_PAD + e.caret_x, cy, 2, lh });
+        cui_set_text_input_rect(ui, (cui_rect){ D.area.x + gutter + UI_TEXT_PAD + e.caret_x - (float)D.sx, cy, 2, lh });
     }
 
     yc_line_state st = { 0, 0, 0 };
@@ -2433,6 +2503,10 @@ static void editor_frame(cui_ctx *ui) {
         }
         drawn_line *dl = &e.lines[i];
         build_line(dl, bytes, len, toks, ntok, offsets, p);
+        if (dl->len * D.cw > D.wide - D.cw) {   /* maybe wider than any seen yet (CJK is wider than a cell, so measured) */
+            float w = cui_measure_text(ui, CUI_FONT_MONO, size, dl->text, dl->len).width + D.cw;
+            if (w > D.wide) D.wide = w;
+        }
         dl->line = (int)ln;
         dl->bookmark = D.bm && yc_bookmarks_has(D.bm, ln);
         dl->folded = fold_at((int)ln) >= 0;
@@ -2572,9 +2646,9 @@ static void editor_frame(cui_ctx *ui) {
     }
     if (!frame_idle && (r.pressed || want_focus)) { cui_request_component_focus(ui, id); want_focus = false; D.blink_t = cui_time(ui); }
     D.focused = cui_focused_id(ui) == id && (cui_window_focused(ui) || getenv("YCODE_SELFTEST_PIXEL") || getenv("YCODE_SELFTEST_FOCUS"));   /* hidden test windows have no focus */
-    if (r.hovered) cui_set_cursor(ui, over_bar || over_control(ui, r.rect) ? CUI_CURSOR_ARROW : CUI_CURSOR_TEXT);
+    if (r.hovered) cui_set_cursor(ui, over_bar || over_hbar || over_control(ui, r.rect) ? CUI_CURSOR_ARROW : CUI_CURSOR_TEXT);
     D.area = r.rect;
-    pointer(ui, r, over_bar);
+    pointer(ui, r, over_bar || over_hbar || D.hbar_drag);
 }
 
 bool ui_editor_shows(void) { return D.text != NULL; }
@@ -2715,6 +2789,19 @@ void ui_editor_test_caret(int line, int col) {
 
 /* self test: the view scrolled so line (from 0) is at the top; the lines pinned last frame, "a,b" */
 void ui_editor_test_scroll(int line) { D.sy = (double)line * UI_CODE_LINE; }
+/* self test: the caret brought into view on the next frame (as a key would) */
+void ui_editor_test_reveal(void) { D.reveal = true; }
+/* self test: the view, as last built: scrolled down and sideways, the text's width and height in
+ * view, the primary caret's x (from the text's left edge); false no document */
+bool ui_editor_test_view(double *sy, double *sx, float *text_w, float *view_h, float *caret_x) {
+    if (!D.text || !D.ui) return false;
+    *sy = D.sy;
+    *sx = D.sx;
+    *text_w = text_view_w(D.area, D.gutter);
+    *view_h = D.area.h;
+    *caret_x = x_in_line(D.ui, yc_text_line_of(D.text, D.caret), D.caret);
+    return true;
+}
 
 /* split view's scroll sync (mdpreview.c), on this pane's editor: the line at the view's top, with
  * the part of it scrolled past (from 0; -1 no document); and the view moved to put a line there

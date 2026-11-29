@@ -226,8 +226,16 @@ rm -f "$WORK/proj/src/fold.py"
 if grep -q "selftest: fold hidden=40 down=42 opened=1 clicked=40,0" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    editor: folding"
 else echo "FAIL  editor: folding"; grep "selftest: fold\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# the editor scrolls no further than its last line at the bottom, and sideways (wheel, caret) on a long line
+{ for i in $(seq 1 200); do echo "int x$i = $i;"; done; printf 'char *s = "%0600d";\n' 0; echo "int y;"; echo "int z;"; } > "$WORK/proj/src/wide.c"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=src/wide.c YCODE_SELFTEST_HSCROLL=1 "$BIN" 2>&1)
+rm -f "$WORK/proj/src/wide.c"
+if grep -q "selftest: hscroll bottom=1 wheel=1 reveal=1 back=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    editor: scrolling (end, sideways)"
+else echo "FAIL  editor: scrolling (end, sideways)"; grep "selftest: hscroll\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -5; fail=1; fi
 # sticky lines: scrolled into a nested block, the blocks' first lines stay at the top
-{ echo "class A:"; echo "    def f(self):"; for i in $(seq 1 40); do echo "        x$i = $i"; done; } > "$WORK/proj/src/sticky.py"
+{ echo "class A:"; echo "    def f(self):"; for i in $(seq 1 100); do echo "        x$i = $i"; done; } > "$WORK/proj/src/sticky.py"
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=src/sticky.py YCODE_SELFTEST_STICKYLINES=1 "$BIN" 2>&1)
 rm -f "$WORK/proj/src/sticky.py"

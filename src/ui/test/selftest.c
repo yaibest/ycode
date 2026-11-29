@@ -4698,6 +4698,56 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.6;
             break;
         }
+        if (getenv("YCODE_SELFTEST_HSCROLL") && yc_now() - S.step_t > 1.5) {   /* no scrolling past the end; sideways by the wheel and to the caret */
+            static int phase;
+            static int bottom, wheel, reveal, back;
+            double sy, sx;
+            float tw, vh, cx, fx, fy;
+            int wide_line = ui_editor_lines() - 4;   /* the long line (the file ends with two short ones and a newline) */
+            if (!ui_editor_test_view(&sy, &sx, &tw, &vh, &cx)) break;
+            if (phase == 0) {   /* the pointer over the text first: the wheel goes where it was last frame */
+                if (!ui_editor_test_fold_point(0, &fx, &fy)) break;
+                cui_input_mouse_move(ui, fx + 200, fy + 100);
+                phase = 1;
+                break;
+            }
+            if (phase == 1) {
+                cui_input_scroll(ui, 0, -10000);   /* far down */
+                phase = 2;
+                S.step_t = yc_now() - 1.2;
+                break;
+            }
+            if (phase == 2) {   /* the last line at the bottom: scrolled no further */
+                double want = (double)ui_editor_lines() * UI_CODE_LINE - vh;
+                bottom = want > 0 && fabs(sy - want) < 0.5;
+                cui_input_scroll(ui, -4, 0);   /* sideways, as a trackpad does */
+                phase = 3;
+                S.step_t = yc_now() - 1.2;
+                break;
+            }
+            if (phase == 3) {
+                wheel = sx > 0;
+                shot("editor-hscroll");
+                ui_editor_test_caret(wide_line, 600);   /* the end of the long line */
+                ui_editor_test_reveal();
+                phase = 4;
+                S.step_t = yc_now() - 1.2;
+                break;
+            }
+            if (phase == 4) {
+                reveal = sx > 0 && cx >= sx && cx <= sx + tw;
+                ui_editor_test_caret(wide_line, 0);
+                ui_editor_test_reveal();
+                phase = 5;
+                S.step_t = yc_now() - 1.2;
+                break;
+            }
+            back = sx == 0;
+            fprintf(stderr, "selftest: hscroll bottom=%d wheel=%d reveal=%d back=%d\n", bottom, wheel, reveal, back);
+            clear_env("YCODE_SELFTEST_HSCROLL");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_CARETS") && yc_now() - S.step_t > 1.5) {   /* many carets: typing at all, one undo, ⌘D */
             size_t n0 = 0;
             char *before = ui_editor_text(&n0);
