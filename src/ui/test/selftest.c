@@ -2861,6 +2861,152 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.0;
             break;
         }
+        if (getenv("YCODE_SELFTEST_PROVIDERS") && yc_now() - S.step_t > 1.5) {
+            /* providers (research/ycode-多账号与多供应商设计.html 7), against a fake API (tests/mock_api.py, key "test-key"): one
+             * for Claude Code from an Anthropic face's URL (its list found at the API's /v1/models), two of its three models
+             * ticked, saved (agents.json holds the key, 0600), a thread on it (the URL, the key, its first model, the aliases
+             * to it); changed with the key left empty (kept), a model added; a wrong key said so; one for Codex (its own
+             * model provider on the command line, the key in its environment, its model) */
+            static int phase, listed = -1, saved = -1, ran = -1, kept = -1, refused = -1, codex = -1;
+            static int64_t th, th2;
+            static double at;
+            static char id[96], id2[96];
+            const char *port = getenv("YCODE_TEST_API_PORT"), *data = getenv("YCODE_DATA_DIR");
+            char url[200], path[1100], starts[2000] = "";
+            snprintf(url, sizeof url, "http://127.0.0.1:%s/anthropic", port ? port : "1");
+            snprintf(path, sizeof path, "%s/mock-claude-starts", data);
+            FILE *sf = fopen(path, "r");
+            for (char line[500]; sf && fgets(line, sizeof line, sf);) snprintf(starts, sizeof starts, "%s", line);
+            if (sf) fclose(sf);
+            const ui_agent *fa = NULL, *fc = NULL;
+            for (int i = 0; i < M.nagents; i++) {
+                if (M.agents[i].url && M.agents[i].name && !strcmp(M.agents[i].name, "Fake")) fa = &M.agents[i];
+                if (M.agents[i].url && M.agents[i].name && !strcmp(M.agents[i].name, "FakeCodex")) fc = &M.agents[i];
+            }
+            ui_thread *w = th > 0 ? model_thread(th) : NULL, *w2 = th2 > 0 ? model_thread(th2) : NULL;
+            if (phase == 0) {
+                if (!t || !port) { phase = 30; break; }
+                remove(path);
+                ui_provider_test_fill("mock-claude", 0, "Fake", url, "test-key");
+                ui_provider_test_fetch();
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if (ui_provider_test_waiting() && yc_now() - at < 20) break;
+                listed = ui_provider_test_rows() == 3;
+                if (!listed) fprintf(stderr, "selftest: providers listed: %d [%s]\n", ui_provider_test_rows(), ui_provider_test_status());
+                ui_provider_test_tick(2);
+                ui_provider_test_save();
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {
+                if ((!fa || fa->nmodels != 2) && yc_now() - at < 10) break;
+                char ap[1100], *json = NULL;
+                snprintf(ap, sizeof ap, "%s/agents.json", data);
+                size_t n = 0;
+                json = yc_read_file(ap, 1 << 20, &n);
+                uv_fs_t st;
+                bool priv = uv_fs_stat(NULL, &st, ap, NULL) == 0 && (st.statbuf.st_mode & 0077) == 0;
+                uv_fs_req_cleanup(&st);
+                saved = fa && fa->nmodels == 2 && json && strstr(json, "\"test-key\"") && fa->key_hint && !strstr(fa->key_hint, "test") && priv;
+                if (!saved) fprintf(stderr, "selftest: providers saved: agent=%d private=%d hint=%s\n", fa != NULL, priv, fa && fa->key_hint ? fa->key_hint : "-");
+                free(json);
+                if (fa) snprintf(id, sizeof id, "%s", fa->id);
+                M.select_next_new = t->project;
+                ui_cmd(CMD_NEW_THREAD, t->project, 0, id, "hello provider", 0, 0);
+                th = -t->id;
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {
+                if ((!t || t->id == -th) && yc_now() - at < 10) break;
+                th = t ? t->id : 0;
+                at = yc_now(); phase = 4; break;
+            }
+            if (phase == 4) {
+                if ((!w || ui_thread_busy(w) || w->turns < 1 || !strstr(starts, " url=")) && yc_now() - at < 20) break;
+                char want[300];
+                snprintf(want, sizeof want, " url=%s key=1 haiku=fake-pro", url);
+                ran = strstr(starts, want) && strstr(starts, " model=fake-pro ");
+                if (!ran) fprintf(stderr, "selftest: providers ran: [%s]\n", starts);
+                ui_provider_open(id);   /* changed: a model added, the key left empty */
+                ui_provider_test_add("fake-max");
+                ui_provider_test_save();
+                at = yc_now(); phase = 5; break;
+            }
+            if (phase == 5) {
+                if ((!fa || fa->nmodels != 3) && yc_now() - at < 10) break;
+                char ap[1100];
+                snprintf(ap, sizeof ap, "%s/agents.json", data);
+                size_t n = 0;
+                char *json = yc_read_file(ap, 1 << 20, &n);
+                kept = fa && fa->nmodels == 3 && json && strstr(json, "\"test-key\"");
+                free(json);
+                ui_provider_test_fill("mock-claude", 0, "Wrong", url, "not-the-key");
+                ui_provider_test_fetch();
+                at = yc_now(); phase = 6; break;
+            }
+            if (phase == 6) {
+                if (ui_provider_test_waiting() && yc_now() - at < 20) break;
+                refused = ui_provider_test_rows() == 0 && strstr(ui_provider_test_status(), "401");
+                if (!refused) fprintf(stderr, "selftest: providers refused: [%s]\n", ui_provider_test_status());
+                char curl[200];
+                snprintf(curl, sizeof curl, "http://127.0.0.1:%s/v1", port);
+                ui_provider_test_fill("mock-codex", 1, "FakeCodex", curl, "test-key");
+                ui_provider_test_fetch();
+                at = yc_now(); phase = 7; break;
+            }
+            if (phase == 7) {
+                if (ui_provider_test_waiting() && yc_now() - at < 20) break;
+                ui_provider_test_tick(1);
+                ui_provider_test_save();
+                at = yc_now(); phase = 8; break;
+            }
+            if (phase == 8) {
+                if (!fc && yc_now() - at < 10) break;
+                if (fc) snprintf(id2, sizeof id2, "%s", fc->id);
+                M.select_next_new = t->project;
+                ui_cmd(CMD_NEW_THREAD, t->project, 0, id2, "hello codex provider", 0, 0);
+                th2 = -t->id;
+                at = yc_now(); phase = 9; break;
+            }
+            if (phase == 9) {
+                if ((!t || t->id == -th2) && yc_now() - at < 10) break;
+                th2 = t ? t->id : 0;
+                at = yc_now(); phase = 10; break;
+            }
+            if (phase == 10) {
+                if ((!w2 || ui_thread_busy(w2) || w2->turns < 1) && yc_now() - at < 20) break;
+                char cp[1100], *cs = NULL, want[300];
+                snprintf(cp, sizeof cp, "%s/mock-codex-starts", data);
+                size_t n = 0;
+                cs = yc_read_file(cp, 1 << 16, &n);
+                snprintf(want, sizeof want, "model_providers.ycode.base_url=\"http://127.0.0.1:%s/v1\"", port);
+                codex = cs && strstr(cs, want) && strstr(cs, "model_provider=\"ycode\"") && strstr(cs, "key=1") && strstr(cs, "model=fake-pro");
+                if (!codex) {
+                    fprintf(stderr, "selftest: providers codex: [%s] thread=%d turns=%d status=%d\n", cs ? cs : "-", w2 != NULL, w2 ? w2->turns : -1, w2 ? w2->status : -1);
+                    for (int i = 0; w2 && i < w2->nitems; i++) fprintf(stderr, "  item %d kind=%d %.200s\n", i, w2->items[i].kind, w2->items[i].text.p ? w2->items[i].text.p : "");
+                }
+                free(cs);
+                shot("providers");
+                ui_settings_open(SET_PAGE_ACCOUNTS);
+                at = yc_now(); phase = 11; break;
+            }
+            if (phase == 11) { if (yc_now() - at < 0.8) break; shot("providers-settings"); ui_provider_open(id); at = yc_now(); phase = 12; break; }
+            if (phase == 12) { if (yc_now() - at < 1.2) break; shot("providers-dialog"); fprintf(stderr, "selftest: providers hint [%s]\n", fa && fa->key_hint ? fa->key_hint : "-"); phase = 13; break; }
+            if (phase == 13) {   /* closed, the two removed, the threads gone */
+                ui_provider_test_save();   /* (unchanged) */
+                ui_settings_test_close();
+                if (fa) ui_cmd(CMD_AGENT_ACCOUNT, 0, 0, fa->id, NULL, 0, 0);
+                if (fc) ui_cmd(CMD_AGENT_ACCOUNT, 0, 0, fc->id, NULL, 0, 0);
+                if (th > 0) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 0, 0);
+                if (th2 > 0) ui_cmd(CMD_DELETE_THREAD, 0, th2, NULL, NULL, 0, 0);
+                phase = 30; break;
+            }
+            fprintf(stderr, "selftest: providers listed=%d saved=%d ran=%d kept=%d refused=%d codex=%d\n", listed, saved, ran, kept, refused, codex);
+            clear_env("YCODE_SELFTEST_PROVIDERS");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_PROFILES") && yc_now() - S.step_t > 1.5) {
             /* profiles of one CLI (research/ycode-多账号与多供应商设计.html 6): pa and pb keep their sessions in one folder,
              * pc in its own (with a variable from the shell and models of its own), pd lacks its variable. A thread on pa;
@@ -2992,7 +3138,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 shot("profiles-models");   /* taken as this frame ends: closed in the next */
                 phase = 12; break;
             }
-            if (phase == 12) { ui_composer_test_open_models(NULL); ui_settings_open(SET_PAGE_AGENTS); at = yc_now(); phase = 13; break; }
+            if (phase == 12) { ui_composer_test_open_models(NULL); ui_settings_open(SET_PAGE_ACCOUNTS); at = yc_now(); phase = 13; break; }
             /* the Agent page: the profiles, then "Add an account" */
             if (phase == 13) { if (yc_now() - at < 0.8) break; shot("profiles-settings"); phase = 14; break; }
             if (phase == 14) { ui_settings_test_account(true); at = yc_now(); phase = 15; break; }

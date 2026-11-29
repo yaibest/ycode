@@ -259,6 +259,9 @@ static void open_thread(yc_thread *t) {
     yyjson_mut_obj_add_str(d, p, "sandbox", "workspace-write");
     yyjson_mut_obj_add_str(d, p, "approvalPolicy", approval_policy(s));
     if (t->session) yyjson_mut_obj_add_strcpy(d, p, "threadId", t->session);
+    /* the model chosen (a draft's, a provider's): the thread opens on it, else on the user's codex default, which a
+     * provider's API may not have (the answer's model would then be taken for the one to use) */
+    if (s->model) yyjson_mut_obj_add_strcpy(d, p, "model", s->model);
     s->phase = PH_THREAD;
     s->thread_req = yc_rpc_request(s->rpc, t->session ? "thread/resume" : "thread/start", d, p);
 }
@@ -877,6 +880,7 @@ static bool start(yc_thread *t) {
     t->drv = s;
     s->mode = yc_want_take(t, "mode");   /* a draft's choices: thread/start and the first turn/start carry them */
     s->model = yc_want_take(t, "model");
+    if (!s->model) s->model = yc_agent_start_model(a, t->config_json);   /* a provider: its own model, not Codex's default */
     s->effort = yc_want_take(t, "thought_level");
     s->tier = yc_want_take(t, "_speed");
     /* ycode's tools (core/mcp/mcp.c): its config given as -c, the token in its environment, not in the command line */
@@ -891,6 +895,16 @@ static bool start(yc_thread *t) {
         argv[n++] = yc_strdup("-c"); argv[n++] = yc_strdup(url);
         argv[n++] = yc_strdup("-c"); argv[n++] = yc_strdup("mcp_servers.ycode.bearer_token_env_var=\"YCODE_MCP_TOKEN\"");
         argv[n++] = yc_strdup("-c"); argv[n++] = yc_strdup("mcp_servers.ycode.tool_timeout_sec=3700");
+        argv[n] = NULL;
+    }
+    char *pargs[12];
+    int np = yc_agent_codex_args(a, pargs, 12);   /* a provider's API as a model provider of its own */
+    if (np) {
+        int n = 0;
+        while (argv[n]) n++;
+        argv = realloc(argv, sizeof(char *) * (size_t)(n + np + 1));
+        if (!argv) abort();
+        for (int q = 0; q < np; q++) argv[n++] = pargs[q];
         argv[n] = NULL;
     }
     char *extra[] = { tok_env, NULL };

@@ -210,6 +210,7 @@ typedef struct kit_input_opts {
     int _;
     const char *placeholder;
     bool autofocus, framed, disabled;
+    bool password;               /* dots, with an eye to show it (a key) */
     float height;                /* 0: 24 */
 } kit_input_opts;
 int kit_input_ex(cui_ctx *ui, const char *id, char *buf, size_t cap, const kit_input_opts *o);

@@ -13,7 +13,9 @@
  *   settings.c        the settings window's values: kept, stored, sent to the clients (EV_SETTINGS); the core's own keys
  *   agent/            the agents
  *     agents.c        the agent catalog (built in + agents.json): profiles (accounts, providers), their environment
- *     accounts.c      an account added or removed from the settings window: agents.json and its folder
+ *     accounts.c      an account or provider added, changed or removed from the settings window: agents.json
+ *     providers.c     a provider's models as its API lists them (curl on the NET lane)
+ *     modellist.c     that list's shapes parsed, where a base URL's list is (pure)
  *     acp.c           JSON-RPC over a child's stdio (jsonl.c frames the lines)
  *     drv_acp.c       driver: Agent Client Protocol v1
  *     drv_claude.c    driver: Claude Code stream-json control protocol
@@ -279,6 +281,10 @@ typedef struct {
     char *env[YC_AGENT_ENV];      /* NAME=value as written: ${NAME} expanded when it starts (yc_agent_env) */
     char *models;                 /* its models, JSON [{value, name}], NULL the agent's own report */
     char *continuation;           /* sessions of agents with the same one continue in each other (yc_agent_continuation) */
+    char *url, *key;              /* a provider's API (a relay's, any): its base URL and key (as written: a ${NAME} expanded) */
+    char *wire;                   /* Codex: "responses" (default) or "chat", the API it speaks to the provider */
+    char *models_url;             /* where the provider lists its models, NULL: derived from url (providers.c) */
+    char *provider;               /* whose API it is ("DeepSeek", the preset it was made from), NULL: the window guesses by url */
     bool user;                    /* from agents.json */
 } yc_agent;
 
@@ -301,6 +307,7 @@ char *yc_want_take(yc_thread *t, const char *id);   /* a choice made before the 
 void yc_agent_opts_load(void);                      /* agents.c, at start: each agent's options last reported (RK_AGENTOPTS) */
 void yc_agent_opts_put(const char *agent, const char *config_json);   /* what a session reported: kept, RK_AGENTOPTS invalidated */
 void yc_agent_account(bool add, const char *base, const char *name, const char *home);   /* CMD_AGENT_ACCOUNT (accounts.c) */
+void yc_agent_provider_save(const char *entry_json);   /* CMD_AGENT_ACCOUNT's provider (accounts.c) */
 char *yc_agents_snapshot(void);                /* RK_AGENTS' input, on the loop: the catalog as text (agents.c) */
 /* argv for spawning: [resolved exe, args..., NULL]; NULL when the command is not installed */
 char **yc_agent_argv(const yc_agent *a, char **err);
@@ -308,6 +315,15 @@ char **yc_agent_argv(const yc_agent *a, char **err);
  * routing, its family's), its home and variables set, `extra` (NAME=value) on top. NULL and *err when a ${NAME} it uses
  * is not set. Free with yc_env_free_list */
 char **yc_agent_env(const yc_agent *a, char **extra, char **err);
+char *yc_agent_expand(const char *raw, char **missing);   /* ${NAME} from the login shell; NULL and *missing when unset */
+/* providers.c: a provider's models (CMD_PROVIDER_MODELS, EV_PROVIDER_MODELS) */
+void yc_provider_models(int64_t seq, const char *url, const char *key, const char *agent, const char *models_url);
+void yc_provider_sweep(void);                    /* at start: curl config files left behind */
+char *yc_models_parse(const char *json, size_t len);   /* any API's list of models as [{value, name}], NULL none */
+int yc_models_urls(const char *base, const char *models_url, char **out, int max);   /* where a list may be */
+char *yc_agent_default_model(const yc_agent *a);   /* a provider's first model (malloc'd), NULL none */
+char *yc_agent_start_model(const yc_agent *a, const char *config_json);   /* a provider's model to start on (malloc'd), NULL none */
+int yc_agent_codex_args(const yc_agent *a, char **out, int max);   /* a provider's -c options for Codex (malloc'd each) */
 char *yc_agent_models_option(const yc_agent *a, const char *current);   /* its models as a configOption (JSON), NULL none */
 char *yc_agent_config_models(const yc_agent *a, const char *config_json);   /* a report with its models in, NULL as is */
 const char *yc_agent_continuation(const yc_agent *a);   /* sessions of agents with the same one continue in each other */

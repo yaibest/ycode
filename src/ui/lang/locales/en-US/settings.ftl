@@ -15,6 +15,7 @@ settings-page-appearance = Appearance
 settings-page-editor = Editor
 settings-page-files = Files
 settings-page-agents = Agents
+settings-page-accounts = Accounts
 settings-page-terminal = Terminal
 settings-page-git = Git
 settings-page-keys = Shortcuts
@@ -107,3 +108,51 @@ settings-density-none = None
 settings-group-agent-tools = Working together
 settings-agent-tools = Let agents use other threads
 settings-agent-tools-desc = The agents ycode runs get tools to list and read this project's threads, start a thread on a task (in a worktree of its own) and wait for it to finish. Each call asks for your permission as the agents' other tools do. Takes effect when an agent starts.
+
+## Providers (views/providerview.c)
+
+settings-group-providers = Providers
+settings-group-accounts = Accounts
+settings-providers-none = None yet. A provider runs Claude Code or Codex on another API: DeepSeek, Kimi, GLM, Qwen, OpenRouter, a relay of your own.
+settings-providers-add = Add Provider…
+settings-provider-edit = Edit
+settings-provider-remove = Remove
+settings-provider-models = { $n ->
+    [one] { $n } model
+   *[other] { $n } models
+}
+provider-title-add = Add a provider
+provider-title-edit = Edit provider
+provider-desc = An API that Claude Code or Codex talks to in place of its own: a provider's, or a relay's. Its key is kept in ycode's agents.json, readable only by you.
+provider-cli = Runs in
+provider-preset = Preset
+provider-preset-custom = Custom / relay
+provider-name = Name
+provider-url = Base URL
+provider-url-claude = Its Anthropic-compatible (Messages) endpoint
+provider-url-codex = Its OpenAI-compatible endpoint
+provider-key = API key
+provider-key-keep = Empty keeps the key it has ({ $hint })
+provider-wire = API
+provider-wire-responses = Responses
+provider-wire-chat = Chat Completions
+provider-models = Models
+provider-fetch = Fetch Models
+provider-fetching = Fetching…
+provider-fetched = { $n ->
+    [one] { $n } listed
+   *[other] { $n } listed
+}
+provider-models-none = Fetch the list from the API, or add a model by its id below.
+provider-picked = { $n } picked
+provider-model-id = A model's id
+provider-model-add = Add
+provider-search = Search models
+provider-save = Save
+accounts-claude = Claude Code subscription
+accounts-codex = Codex subscription
+accounts-default = Default login
+accounts-default-desc = The CLI's own folder
+accounts-add-here = Add to this provider
+accounts-add-account-here = Add an account
+accounts-intro = A card for each provider: the subscriptions the CLIs log in to themselves, and the APIs they talk to with a key.

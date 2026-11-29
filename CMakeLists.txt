@@ -70,7 +70,7 @@ endif()
 # core: the server side, on the core thread and its pool (never CUI)
 set(YC_CORE
     src/core/core.c src/core/clients.c src/core/state.c src/core/store.c src/core/sched.c src/core/res.c src/core/settings.c
-    src/core/agent/agents.c src/core/agent/acp.c src/core/agent/jsonl.c src/core/agent/import.c src/core/agent/import_scan.c src/core/agent/handoff.c src/core/agent/accounts.c
+    src/core/agent/agents.c src/core/agent/acp.c src/core/agent/jsonl.c src/core/agent/import.c src/core/agent/import_scan.c src/core/agent/handoff.c src/core/agent/accounts.c src/core/agent/providers.c src/core/agent/modellist.c
     src/core/mcp/http.c src/core/mcp/mcp.c
     src/core/agent/drv_acp.c src/core/agent/drv_claude.c src/core/agent/drv_codex.c
     src/core/git/gitops.c src/core/git/gitrepos.c src/core/git/jobs.c
@@ -87,7 +87,7 @@ set(YC_UI
     src/ui/look/textfit.c src/ui/look/syncolor.c src/ui/look/thumbs.c src/ui/look/pictures.c
     src/ui/views/chrome.c src/ui/views/sidebar.c src/ui/views/threadlist.c src/ui/views/threadpage.c src/ui/views/tabs.c src/ui/views/panes.c src/ui/views/chat.c
     src/ui/views/codeblock.c src/ui/views/composer.c src/ui/views/files.c src/ui/views/gitview.c src/ui/views/annotate.c src/ui/views/importview.c
-    src/ui/views/branches.c src/ui/views/searchview.c src/ui/views/picker.c src/ui/views/settingsview.c src/ui/views/diagram.c
+    src/ui/views/branches.c src/ui/views/searchview.c src/ui/views/picker.c src/ui/views/settingsview.c src/ui/views/providerview.c src/ui/views/diagram.c
     src/ui/editor/editor.c src/ui/editor/docsync.c src/ui/editor/nav.c src/ui/editor/mdpreview.c
     src/ui/term/term.c src/ui/term/termpanel.c
     src/ui/test/selftest.c src/ui/test/bench.c)
@@ -168,7 +168,7 @@ else()
 endif()
 add_executable(ycode_unit ${YCODE_UNIT_TESTS}
                ${YC_BASE} ${YC_PROTO} ${YC_TEXT_CORE} ${YC_TEXT_UI} ${YC_SYNTAX_CORE} ${YC_SYNTAX_UI} ${YC_MEDIA} ${YC_DIAGRAM}
-               src/core/fs/formatters.c src/core/term/runconfig.c src/core/agent/import.c src/core/agent/handoff.c src/os/sysfont_lang.c src/ui/editor/docsync.c src/ui/res.c
+               src/core/fs/formatters.c src/core/term/runconfig.c src/core/agent/import.c src/core/agent/handoff.c src/core/agent/modellist.c src/os/sysfont_lang.c src/ui/editor/docsync.c src/ui/res.c
                src/ui/lang/tr.c src/ui/lang/tr_table.c
                ${YC_UNIT_OS}
                src/ui/look/fontface.c src/ui/look/theme.c src/ui/look/stroke.c src/ui/look/icons.c src/ui/look/fileicons.c src/ui/look/brandfill.c src/ui/look/brandicons_table.c

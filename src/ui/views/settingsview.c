@@ -59,6 +59,7 @@ static const struct { int title; const char *icon; } PAGES[SET_PAGES] = {
     [SET_PAGE_EDITOR] = { TR_settings_page_editor, CUI_ICON_CODE },
     [SET_PAGE_FILES] = { TR_settings_page_files, CUI_ICON_FOLDER },
     [SET_PAGE_AGENTS] = { TR_settings_page_agents, CUI_ICON_SPARKLES },
+    [SET_PAGE_ACCOUNTS] = { TR_settings_page_accounts, CUI_ICON_KEY_ROUND },
     [SET_PAGE_TERMINAL] = { TR_settings_page_terminal, CUI_ICON_SQUARE_TERMINAL },
     [SET_PAGE_GIT] = { TR_settings_page_git, CUI_ICON_GIT_BRANCH },
     [SET_PAGE_KEYS] = { TR_settings_page_keys, CUI_ICON_KEYBOARD },
@@ -248,11 +249,10 @@ static void account_dialog(cui_ctx *ui) {
     }
 }
 
-static void agents_page(cui_ctx *ui) {
-    kit_section(ui, TR(settings_group_agents)) {
-        if (!M.nagents)
-            kit_setting_begin_ex(ui, "agents-none", TR(settings_agents_none), &(kit_setting_opts){ 0 }), kit_setting_end(ui);
-        for (int i = 0; i < M.nagents; i++) {
+/* one of the catalog's rows: its name, what it is, copy its login, remove it (agents.json's), whether it can run */
+static void agent_row(cui_ctx *ui, int i) {
+    {
+        {
             const ui_agent *a = &M.agents[i];
             const ui_agent *b = a->base ? model_agent(a->base) : NULL;
             char desc[400];
@@ -269,23 +269,34 @@ static void agents_page(cui_ctx *ui) {
             cui_pop_id(ui);
         }
     }
+}
+
+/* the CLIs found (accounts and providers have a page of their own: providerview.c) */
+static void agents_page(cui_ctx *ui) {
+    kit_section(ui, TR(settings_group_agents)) {
+        if (!M.nagents)
+            kit_setting_begin_ex(ui, "agents-none", TR(settings_agents_none), &(kit_setting_opts){ 0 }), kit_setting_end(ui);
+        for (int i = 0; i < M.nagents; i++) if (!M.agents[i].home && !M.agents[i].url) agent_row(ui, i);
+    }
     cui_gap(ui, 8);
     cui_row(ui, .width = CUI_FILL, .gap = 8) {
         if (kit_button(ui, "agents-scan", TR(settings_agents_scan), KIT_BUTTON_NEUTRAL, true)) ui_cmd(CMD_REFRESH_AGENTS, 0, 0, NULL, NULL, 0, 0);
-        if (kit_button(ui, "agents-add", TR(settings_agents_add), KIT_BUTTON_NEUTRAL, true)) {
-            ACC.open = true;
-            ACC.name[0] = 0;
-            account_folder_default();
-        }
     }
-    cui_gap(ui, 8);
-    char *dir = yc_data_dir(), note[1200];
-    char *path = yc_printf("%s/agents.json", dir ? dir : "");
-    TRF(note, sizeof note, settings_agents_providers, TS("path", path));
-    kit_text(ui, note, .small = true, .tone = KIT_TONE_DIM);
-    free(path);
-    free(dir);
+}
+
+/* "Add an account" for the CLI (0 Claude Code, 1 Codex): opened from its card on the Accounts page */
+void ui_account_open(int cli) {
+    ACC.open = true;
+    ACC.cli = cli;
+    ACC.name[0] = 0;
+    account_folder_default();
+}
+
+/* the Accounts page (views/providerview.c) and its two dialogs */
+static void accounts_page(cui_ctx *ui) {
+    ui_accounts_page(ui);
     account_dialog(ui);
+    ui_provider_dialog(ui);
 }
 
 static bool has_query(const char *text, const char *q);
@@ -404,6 +415,7 @@ void ui_settings_window(cui_ctx *ui) {
                         else {
                             table_rows(ui, V.page);
                             if (V.page == SET_PAGE_AGENTS) agents_page(ui);
+                            else if (V.page == SET_PAGE_ACCOUNTS) accounts_page(ui);
                             else if (V.page == SET_PAGE_KEYS) keys_page(ui, NULL);
                             else if (V.page == SET_PAGE_ABOUT) about_page(ui);
                         }

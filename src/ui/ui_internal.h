@@ -44,6 +44,7 @@
  *     composer.c  the message box and the agent / mode / model pickers
  *     picker.c    quick open (⌘P), the command palette and go to line (text/fuzzy.c ranks)
  *     settingsview.c  the settings window (⌘,): pages at the left, their groups of settings at the right (Winc's)
+ *     providerview.c  the Agent page's providers and the dialog that adds or changes one (its models fetched, ticked)
  *   editor/       the editor
  *     editor.c    text, caret, selection, undo, find and replace, saving, disk changes
  *     docsync.c   a file changing on disk: one undoable step, merged with unsaved edits
@@ -263,6 +264,19 @@ void ui_reveal(cui_ctx *ui, const char *id, cui_rect row, float inset, float nee
 void ui_cmd(int kind, int64_t project, int64_t thread, const char *s1, const char *s2, int i1, int seq);
 void ui_cmd_blob(int kind, int64_t project, int64_t thread, int seq, char *blob, size_t n);   /* blob handed over */
 void ui_agent_account_add(const char *base, const char *name, const char *folder);   /* CMD_AGENT_ACCOUNT: an account added */
+void ui_provider_open(const char *id);          /* views/providerview.c: its dialog, for a new provider (NULL) or that one */
+void ui_provider_dialog(cui_ctx *ui);
+void ui_accounts_page(cui_ctx *ui);            /* the settings' Accounts page: a card for each provider */
+void ui_account_open(int cli);                 /* settingsview.c: "Add an account" for Claude Code (0) or Codex (1) */
+void ui_provider_test_fill(const char *base, int cli, const char *name, const char *url, const char *key);   /* self test */
+void ui_provider_test_fetch(void);
+bool ui_provider_test_waiting(void);
+int ui_provider_test_rows(void);
+const char *ui_provider_test_status(void);
+void ui_provider_test_tick(int n);
+void ui_provider_test_add(const char *value);
+void ui_provider_test_save(void);
+void ui_fetch_provider_models(int64_t seq, const char *url, const char *key, const char *agent, const char *models_url);   /* CMD_PROVIDER_MODELS */
 void ui_add_project(void);                       /* folder picker, then the trust dialog */
 void ui_new_thread(int64_t project, bool worktree);   /* the project's draft, shown: made when its first message is sent */
 void ui_show_draft(int64_t project);

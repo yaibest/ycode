@@ -58,6 +58,17 @@ void ui_agent_account_add(const char *base, const char *name, const char *folder
     yc_core_send(m);
 }
 
+/* CMD_PROVIDER_MODELS: four strings (the URL, the key typed, the profile whose stored key, where its list is) */
+void ui_fetch_provider_models(int64_t seq, const char *url, const char *key, const char *agent, const char *models_url) {
+    yc_msg *m = yc_msg_new(CMD_PROVIDER_MODELS);
+    m->seq = seq;
+    m->s1 = yc_strdup(url);
+    m->s2 = yc_strdup(key);
+    m->s3 = yc_strdup(agent);
+    m->s4 = yc_strdup(models_url);
+    yc_core_send(m);
+}
+
 void ui_cmd_blob(int kind, int64_t project, int64_t thread, int seq, char *blob, size_t n) {
     yc_msg *m = yc_msg_new(kind);
     m->project = project;

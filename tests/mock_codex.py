@@ -15,6 +15,11 @@ ACTIVE = {}   # a "steady" turn running in a thread: its id; turn/steer goes int
 STEERS = []
 LIMITED = []
 MAIN = "th-main-" + uuid.uuid4().hex[:6]
+import os
+if os.environ.get("YCODE_DATA_DIR"):   # each start: a provider's options and whether its key came (compared, never written)
+    with open(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-codex-starts"), "a") as f:
+        f.write(" ".join(a for a in sys.argv[1:] if a.startswith("model_provider")) + " key=" +
+                ("1" if os.environ.get("YCODE_PROVIDER_KEY") and os.environ.get("YCODE_PROVIDER_KEY") == os.environ.get("YCODE_TEST_KEY") else "0") + "\n")
 MODELS = [
     {"id": "mock-codex", "model": "mock-codex", "displayName": "Mock Codex", "isDefault": True,
      "supportedReasoningEfforts": [{"reasoningEffort": "low"}, {"reasoningEffort": "medium"}], "defaultReasoningEffort": "low"},
@@ -131,7 +136,10 @@ for line in sys.stdin:
     if method == "initialize":
         send({"id": rid, "result": {"userAgent": "mock-codex"}})
     elif method in ("thread/start", "thread/resume"):
-        send({"id": rid, "result": {"thread": {"id": MAIN}, "model": "mock-codex", "reasoningEffort": "low",
+        if os.environ.get("YCODE_DATA_DIR"):   # the model it was asked to use (a provider's)
+            with open(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-codex-starts"), "a") as f:
+                f.write("model=" + str((msg.get("params") or {}).get("model")) + "\n")
+        send({"id": rid, "result": {"thread": {"id": MAIN}, "model": (msg.get("params") or {}).get("model") or "mock-codex", "reasoningEffort": "low",
                                     "approvalPolicy": "never", "sandbox": {"type": "workspaceWrite"}}})
     elif method == "model/list":
         send({"id": rid, "result": {"data": MODELS}})

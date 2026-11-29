@@ -74,6 +74,8 @@ enum {
     EV_LINK,           /* made by the client's own link (ui/link_socket.c), never sent by a core: i1 YC_LINK_* (proto/link.h),
                           i2 1: back after it was down (subscribe again, reattach the terminals) */
     EV_PONG,           /* CMD_PING's answer, to the client that asked */
+    EV_PROVIDER_MODELS, /* CMD_PROVIDER_MODELS' answer, to the client that asked: seq its, i1 1 listed (s2 JSON [{value, name}]),
+                          0 not (s1 why) */
     EV_KINDS           /* not a kind: the count, for proto/route.c's table */
 };
 
@@ -150,7 +152,11 @@ enum {
                               CMD_TERM_OPEN again attaches it, from the offset it holds) */
     CMD_PING,              /* a client's link asks the core whether it still answers (ui/link_socket.c, each 5 s); EV_PONG */
     CMD_AGENT_ACCOUNT,     /* i1 1: an account added: s1 the CLI's agent (Claude Code, Codex), s2 its name, s3 its config folder;
-                              i1 0: s1 a profile of agents.json removed. RK_AGENTS changes (core/agent/accounts.c) */
+                              i1 2: a provider added or changed: s1 its entry, JSON {id (none: a new one), name, base, url, key
+                              (none or empty: the one it has), wire, models_url, models}; i1 0: s1 a profile of agents.json
+                              removed. RK_AGENTS changes (core/agent/accounts.c) */
+    CMD_PROVIDER_MODELS,   /* a provider's models listed: seq the client's, s1 its base URL, s2 its key (empty: the stored one of
+                              agent s3), s4 where its list is (empty: guessed); EV_PROVIDER_MODELS (core/agent/providers.c) */
     /* new kinds go at the end (both enums): a core and a client of different builds number them the same (YC_PROTO_VERSION) */
 };
 

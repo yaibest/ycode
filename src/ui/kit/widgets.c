@@ -107,7 +107,7 @@ bool kit_empty(cui_ctx *ui, const char *title, const char *icon, const char *des
 
 int kit_input_ex(cui_ctx *ui, const char *id, char *buf, size_t cap, const kit_input_opts *o) {
     return cui_input(ui, id, buf, cap, .bare = !o->framed, .placeholder = o->placeholder, .autofocus = o->autofocus, .disabled = o->disabled,
-                     .width = CUI_FILL, .height = o->height > 0 ? o->height : 24);
+                     .password = o->password, .width = CUI_FILL, .height = o->height > 0 ? o->height : 24);
 }
 
 int kit_textarea_ex(cui_ctx *ui, const char *id, char *buf, size_t cap, const kit_input_opts *o) {

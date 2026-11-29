@@ -7,7 +7,7 @@ int yc_audience(int kind) {
     case EV_CONFIG: case EV_USAGE: case EV_COMMANDS: case EV_CHECKPOINTS: case EV_SETTINGS: case EV_MARKS: case EV_QUEUE:
         return YC_AUD_ALL;
     case EV_TOAST: case EV_GIT_DONE: case EV_FILE_SAVED: case EV_FILE_OP: case EV_REPLACED: case EV_FORMATTED:
-    case EV_RUN_CONFIGS: case EV_ATTACHED:
+    case EV_RUN_CONFIGS: case EV_ATTACHED: case EV_PROVIDER_MODELS:
         return YC_AUD_REQUESTER;
     case EV_RES:
         return YC_AUD_SUBSCRIBERS;

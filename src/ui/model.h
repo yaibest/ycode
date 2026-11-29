@@ -136,7 +136,20 @@ typedef struct {
     char *base, *home;            /* a profile's (research/ycode-多账号与多供应商设计.html 2): what it is of, its config folder */
     char *missing;                /* a variable it uses that the login shell lacks (it is not available), NULL none */
     bool user;                    /* from agents.json: removable */
+    char *url, *wire, *models_url;   /* a provider's (research/ycode-多账号与多供应商设计.html 7): its API, how Codex speaks it */
+    char *provider;               /* whose API (a preset's name), NULL: guessed from url (providerview.c) */
+    char *driver;                 /* "claude", "codex", "acp" */
+    char *key_hint;               /* its key as shown: "••••abcd", or the ${NAME} it is taken from; never the key */
+    char *models;                 /* its models, JSON [{value, name}], NULL the agent's own */
+    int nmodels;
 } ui_agent;
+
+/* a provider's models as its API listed them (EV_PROVIDER_MODELS), for the settings window's provider dialog */
+typedef struct {
+    int64_t seq;                  /* the request answered; the dialog's last */
+    bool ok;
+    char *json, *error;           /* [{value, name}], or why there is none */
+} ui_provider_models;
 
 /* a changed file (RK_CHANGES); its texts are another resource, fetched for the file shown (model_diff_text) */
 typedef struct {
@@ -245,6 +258,7 @@ typedef struct {
     int nsubs;
     ui_agent *agents;
     int nagents;
+    ui_provider_models provider_models;
     int64_t selected;             /* thread id, 0 none */
     int64_t current_project;      /* the project picked last, for when no thread is selected */
     int64_t select_next_new;      /* select the next new thread of this project */

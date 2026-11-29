@@ -485,6 +485,7 @@ static void switch_agent(yc_thread *t, const yc_agent *a) {
         note_id = back ? "core-agent-switched-back" : "core-agent-switched";
     }
     free(t->want_config); t->want_config = NULL;
+    free(t->config_json); t->config_json = NULL;   /* the old agent's options: the new one reports its own */
     yc_replace(&t->agent, a->id);
     t->driver = a->driver;
     yc_store_set_parked(t->id, t->handoff_from, t->parked);
@@ -716,7 +717,8 @@ static void handle(yc_msg *m) {
     case CMD_REVIEWED: if (t && t->review.turn && (m->i1 == 0 || m->i1 == t->review.turn)) yc_set_review(t, NULL); break;
     case CMD_ATTACH_IMAGE: yc_attach_image(m->thread, m->project, m->seq, m->blob, m->nblob, m->i1 == 1); m->blob = NULL; m->nblob = 0; break;   /* the bytes are its */
     case CMD_REFRESH_AGENTS: yc_agents_load(); yc_res_invalidate((yc_rkey){ RK_AGENTS, 0, 0, NULL }); break;
-    case CMD_AGENT_ACCOUNT: yc_agent_account(m->i1 != 0, m->s1, m->s2, m->s3); break;
+    case CMD_AGENT_ACCOUNT: if (m->i1 == 2) yc_agent_provider_save(m->s1); else yc_agent_account(m->i1 != 0, m->s1, m->s2, m->s3); break;
+    case CMD_PROVIDER_MODELS: yc_provider_models(m->seq, m->s1, m->s2, m->s3, m->s4); break;
     case CMD_SUB: yc_res_sub(m->from ? (int)m->from : 1, yc_msg_key(m), m->i3 & RES_PRIO_MASK, m->ver, (m->i3 & RES_FRESH) != 0); break;
     case CMD_UNSUB: yc_res_unsub(m->from ? (int)m->from : 1, yc_msg_key(m)); break;
     case CMD_HELLO: {   /* a client's first command: everything it shows, then EV_HELLO (s2 its name, for its window's state) */
@@ -946,6 +948,7 @@ static void core_main(void *arg) {
     free(db);
     yc_store_load(&(yc_store_load_cb){ load_project, load_thread }, NULL);
     yc_attach_sweep();
+    yc_provider_sweep();
     yc_settings_load();
     if (!ENV.apart) env_arrived();   /* a client's first view is sent when it says hello (yc_greet) */
     uv_run(&CORE.loop, UV_RUN_DEFAULT);   /* commands that need the environment wait for it there (on_env_ready) */

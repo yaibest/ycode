@@ -195,8 +195,10 @@ static void on_read(uv_stream_t *s, ssize_t n, const uv_buf_t *b) {
 static void on_connected(uv_connect_t *c, int status) {
     (void)c;
     if (status < 0) {
-        /* nobody there: start the core once (another window may be starting it too: its lock decides), then retry */
-        if (!S.spawned && S.exe) {
+        /* nobody there: start the core (another window may be starting it too: its lock decides), then retry. Still
+         * nobody SPAWN_FAST after a start: that one is gone (it lost the lock to a core that was ending, a retiring
+         * one, or it crashed): started again, at most once a retry */
+        if ((!S.spawned || now_s() - S.spawned_at > SPAWN_FAST) && S.exe) {
             S.spawned = true;
             char *log = yc_printf("%s/core.log", S.data_dir), *err = NULL;
             if (!yc_spawn_core(S.exe, S.data_dir, log, &err)) { fprintf(stderr, "ycode: the core could not be started: %s\n", err ? err : "?"); start_result(false); }

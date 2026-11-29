@@ -96,4 +96,5 @@ core-import-dropped = 这个会话太长，更早的消息没有导入；agent �
 core-agent-switched = 已从 { $a } 换成 { $b }：下一条消息会把之前的对话交给 { $b }。
 core-agent-switched-same = 已从 { $a } 换成 { $b }：接着同一个会话。
 core-agent-switched-back = 已从 { $a } 换回 { $b }：接着它原来的会话，下一条消息会带上这期间的对话。
+core-provider-invalid = 供应商需要名字、URL，以及用来运行它的 Claude Code 或 Codex。
 core-agent-env-missing = { $a } 需要 shell 环境里的 { $b }，但它没有设置。

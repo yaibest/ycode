@@ -316,6 +316,7 @@ static void parse_agents(const char *json) {
     for (int i = 0; i < M.nagents; i++) {
         ui_agent *a = &M.agents[i];
         free(a->id); free(a->name); free(a->detail); free(a->brand); free(a->base); free(a->home); free(a->missing);
+        free(a->url); free(a->wire); free(a->models_url); free(a->key_hint); free(a->models); free(a->provider); free(a->driver);
     }
     free(M.agents);
     M.agents = NULL;
@@ -337,6 +338,15 @@ static void parse_agents(const char *json) {
             a->home = yc_strdup(js(o, "home"));
             a->missing = yc_strdup(js(o, "missing"));
             a->user = yyjson_get_bool(yyjson_obj_get(o, "user"));
+            a->url = yc_strdup(js(o, "url"));
+            a->wire = yc_strdup(js(o, "wire"));
+            a->models_url = yc_strdup(js(o, "models_url"));
+            a->provider = yc_strdup(js(o, "provider"));
+            a->driver = yc_strdup(js(o, "driver"));
+            a->key_hint = yc_strdup(js(o, "key_hint"));
+            yyjson_val *mv = yyjson_obj_get(o, "models");
+            a->models = yyjson_is_arr(mv) ? yyjson_val_write(mv, 0, NULL) : NULL;
+            a->nmodels = (int)yyjson_arr_size(mv);
         }
     }
     yyjson_doc_free(d);
@@ -1392,6 +1402,12 @@ void model_apply(yc_msg *m) {
     case EV_LINK:   /* the link to the core went down or came back (ui/link_socket.c) */
         M.link_state = m->i1;
         if (m->i2) { ui_res_reconnected(false); term_reattach_all(); M.link_back_at = yc_now(); }   /* the hello went first */
+        break;
+    case EV_PROVIDER_MODELS:   /* the provider dialog's request answered (settingsview.c) */
+        M.provider_models.seq = m->seq;
+        M.provider_models.ok = m->i1 != 0;
+        yc_replace(&M.provider_models.json, m->s2);
+        yc_replace(&M.provider_models.error, m->s1);
         break;
     case EV_TOAST:
         yc_replace(&M.toast_text, m->s1);

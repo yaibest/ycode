@@ -10,7 +10,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SECONDS_EACH=60
 if [ "${1:-}" = replay ]; then SECONDS_EACH=0; shift; elif [[ "${1:-}" =~ ^[0-9]+$ ]]; then SECONDS_EACH=$1; shift; fi
 TARGETS=("$@")
-[ ${#TARGETS[@]} -eq 0 ] && TARGETS=(fuzz_jsonl fuzz_wire fuzz_git fuzz_driver fuzz_syntax fuzz_text fuzz_docsync fuzz_search fuzz_runconfig fuzz_import fuzz_http fuzz_rx fuzz_symbols fuzz_definition fuzz_fontface fuzz_term fuzz_image fuzz_mindmap fuzz_mermaid)
+[ ${#TARGETS[@]} -eq 0 ] && TARGETS=(fuzz_jsonl fuzz_wire fuzz_git fuzz_driver fuzz_syntax fuzz_text fuzz_docsync fuzz_search fuzz_runconfig fuzz_import fuzz_http fuzz_rx fuzz_symbols fuzz_definition fuzz_fontface fuzz_term fuzz_image fuzz_mindmap fuzz_mermaid fuzz_models)
 
 CC=${CC:-}
 if [ -z "$CC" ]; then

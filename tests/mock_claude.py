@@ -16,7 +16,10 @@ if os.environ.get("YCODE_DATA_DIR"):   # each start: the hibernation test counts
     with open(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-claude-starts"), "a") as f:
         f.write(SESSION + (" resume" if any(a.startswith("--resume") for a in sys.argv) else "") +
                 " home=" + os.environ.get("CLAUDE_CONFIG_DIR", "-") + " model=" + MODEL_ARG +
-                " token=" + ("1" if os.environ.get("MOCK_TOKEN") else "0") + " host=" + ("1" if os.environ.get("CLAUDECODE") else "0") + "\n")
+                " token=" + ("1" if os.environ.get("MOCK_TOKEN") else "0") + " host=" + ("1" if os.environ.get("CLAUDECODE") else "0") +
+                " url=" + os.environ.get("ANTHROPIC_BASE_URL", "-") +   # a provider's (its key compared, never written)
+                " key=" + ("1" if os.environ.get("ANTHROPIC_AUTH_TOKEN") and os.environ.get("ANTHROPIC_AUTH_TOKEN") == os.environ.get("YCODE_TEST_KEY") else "0") +
+                " haiku=" + os.environ.get("ANTHROPIC_DEFAULT_HAIKU_MODEL", "-") + "\n")
 MODELS = [
     {"value": "default", "resolvedModel": "mock-big", "displayName": "Default", "supportsEffort": True,
      "supportedEffortLevels": ["low", "medium", "high"]},

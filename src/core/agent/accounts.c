@@ -1,8 +1,12 @@
-/* Accounts added from the settings window (research/ycode-多账号与多供应商设计.html 2, 3): a profile of Claude Code
+/* Accounts and providers added from the settings window (research/ycode-多账号与多供应商设计.html 2, 3): a profile of Claude Code
  * or Codex with a config folder of its own, written into <data dir>/agents.json. The person logs in there themselves
  * (the window shows the command); ycode makes the folder and links its sessions folder to the one of the agent it is
  * added from (the CLI's default, for the CLI itself), so a thread switched between accounts goes on in the same session (t3code's Codex "shadow home", for Claude the same).
  * Removing takes the entry out of agents.json and leaves the folder (its login is the person's).
+ *
+ * A provider (research/ycode-多账号与多供应商设计.html 7) is an entry the window writes whole: its API's URL, its key, its
+ * models picked from the list the API gave. The key is kept in agents.json as written (the usual way of such apps: the
+ * file is the person's, 0600); a change that leaves the key empty keeps the one there was.
  *
  * The file work runs on the IO lane, one at a time (serial "agents.json"); the catalog is loaded again after. */
 #include "core/core_internal.h"
@@ -21,6 +25,7 @@ typedef struct {
     char *path;                      /* agents.json */
     char *link_to;                   /* add: the CLI's default sessions folder the new one links to, NULL none */
     char *link_name;                 /* "projects" / "sessions" */
+    char *entry;                     /* a provider's entry, its id set: added, or in place of the one with that id */
     char *err;
 } account_job;
 
@@ -61,11 +66,23 @@ static void account_work(void *u) {
     yyjson_mut_doc *md = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *arr = yyjson_mut_arr(md);
     size_t i, n;
-    yyjson_val *o;
+    yyjson_val *o, *replaced = NULL;
     yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, o) {
         const char *id = yc_jstr(o, "id");
-        if (!j->add && id && !strcmp(id, j->id)) continue;   /* the one removed */
+        if (!j->add && !j->entry && id && !strcmp(id, j->id)) continue;   /* the one removed */
+        if (j->entry && id && !strcmp(id, j->id)) { replaced = o; continue; }   /* changed: put back below, its key kept if not given */
         yyjson_mut_arr_append(arr, yyjson_val_mut_copy(md, o));
+    }
+    if (j->entry) {
+        yyjson_doc *ed = yyjson_read(j->entry, strlen(j->entry), 0);
+        yyjson_mut_val *e = yyjson_val_mut_copy(md, yyjson_doc_get_root(ed));
+        const char *key = yc_jstr(yyjson_doc_get_root(ed), "key");
+        if ((!key || !*key) && replaced && yc_jstr(replaced, "key")) {
+            yyjson_mut_obj_remove_key(e, "key");
+            yyjson_mut_obj_add_strcpy(md, e, "key", yc_jstr(replaced, "key"));
+        }
+        yyjson_doc_free(ed);
+        if (e) yyjson_mut_arr_append(arr, e);
     }
     if (j->add) {
         if (!mkdirs(j->home)) { j->err = yc_printf("Could not make the folder %s.", j->home); yyjson_mut_doc_free(md); goto out; }
@@ -92,14 +109,18 @@ static void account_work(void *u) {
     char *out = yyjson_mut_write(md, YYJSON_WRITE_PRETTY, NULL);
     yyjson_mut_doc_free(md);
     char *tmp = yc_printf("%s.tmp", j->path);
-    FILE *f = fopen(tmp, "wb");
-    bool ok = f && out;
-    if (f) {
+    uv_fs_t req;   /* only its owner reads it: it holds keys */
+    int fd = uv_fs_open(NULL, &req, tmp, UV_FS_O_WRONLY | UV_FS_O_CREAT | UV_FS_O_TRUNC, 0600, NULL);
+    uv_fs_req_cleanup(&req);
+    bool ok = fd >= 0 && out;
+    if (fd >= 0) {
         size_t on = out ? strlen(out) : 0;
-        ok = ok && fwrite(out, 1, on, f) == on;
-        ok = fclose(f) == 0 && ok;
+        uv_buf_t buf = uv_buf_init(out ? out : "", (unsigned)on);
+        ok = ok && uv_fs_write(NULL, &req, fd, &buf, 1, -1, NULL) == (int)on;
+        uv_fs_req_cleanup(&req);
+        uv_fs_close(NULL, &req, fd, NULL);
+        uv_fs_req_cleanup(&req);
     }
-    uv_fs_t req;
     if (ok && uv_fs_rename(NULL, &req, tmp, j->path, NULL) == 0) uv_fs_req_cleanup(&req);
     else { remove(tmp); j->err = yc_printf("Could not write %s.", j->path); }
     free(tmp);
@@ -115,7 +136,7 @@ static void account_after(void *u, bool ran) {
         yc_agents_load();
         yc_res_invalidate((yc_rkey){ RK_AGENTS, 0, 0, NULL });
     } else if (j->err) yc_toast(j->err, 2);
-    free(j->id); free(j->name); free(j->base); free(j->home); free(j->path); free(j->link_to); free(j->link_name); free(j->err);
+    free(j->id); free(j->name); free(j->base); free(j->home); free(j->path); free(j->link_to); free(j->link_name); free(j->err); free(j->entry);
     free(j);
 }
 
@@ -145,5 +166,48 @@ void yc_agent_account(bool add, const char *base, const char *name, const char *
         j->link_to = yc_printf("%s/%s", def, j->link_name);
         free(def);
     } else j->id = yc_strdup(b->id);
+    yc_sched(&(yc_task_opts){ .lane = YC_LANE_IO, .flags = YC_TASK_KEEP, .serial = "agents.json" }, account_work, account_after, j);
+}
+
+/* CMD_AGENT_ACCOUNT's provider: entry {id (none: new), name, base, url, key, wire, models_url, models}, checked here: a
+ * base of Claude Code's or Codex's driver, a URL, a name; a new one gets an id from its name */
+void yc_agent_provider_save(const char *entry_json) {
+    yyjson_doc *d = entry_json ? yyjson_read(entry_json, strlen(entry_json), 0) : NULL;
+    yyjson_val *e = yyjson_doc_get_root(d);
+    const char *id = yc_jstr(e, "id"), *name = yc_jstr(e, "name"), *base = yc_jstr(e, "base"), *url = yc_jstr(e, "url");
+    const yc_agent *b = base ? yc_agent_find(base) : NULL;
+    const yc_agent *old = id && *id ? yc_agent_find(id) : NULL;
+    bool ok = yyjson_is_obj(e) && name && *name && url && *url && b && (b->driver == &YC_DRIVER_CLAUDE || b->driver == &YC_DRIVER_CODEX)
+              && (!id || !*id || (old && old->user));
+    if (!ok) { yyjson_doc_free(d); yc_toast(YC_T("core-provider-invalid"), 2); return; }
+    account_job *j = calloc(1, sizeof *j);
+    if (!j) abort();
+    j->path = yc_printf("%s/agents.json", CORE.data_dir);
+    if (old) j->id = yc_strdup(old->id);
+    else {   /* <name's letters>, then -2, -3... until free */
+        char slug[48];
+        size_t k = 0;
+        for (const char *c = name; *c && k < sizeof slug - 1; c++)
+            slug[k++] = (*c >= 'A' && *c <= 'Z') ? (char)(*c + 32) : ((*c >= 'a' && *c <= 'z') || (*c >= '0' && *c <= '9')) ? *c : '-';
+        slug[k] = 0;
+        if (!k || slug[0] == '-') snprintf(slug, sizeof slug, "provider");
+        for (int n = 1; n < 1000 && !j->id; n++) {
+            char *cand = n == 1 ? yc_strdup(slug) : yc_printf("%s-%d", slug, n);
+            if (!yc_agent_find(cand)) j->id = cand; else free(cand);
+        }
+    }
+    yyjson_mut_doc *md = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *o = yyjson_val_mut_copy(md, e);
+    yyjson_mut_obj_remove_key(o, "id");
+    yyjson_mut_val *out = yyjson_mut_obj(md);   /* id first, then the rest as given */
+    yyjson_mut_obj_add_strcpy(md, out, "id", j->id ? j->id : "provider");
+    size_t i, n;
+    yyjson_mut_val *k, *v;
+    yyjson_mut_obj_foreach(o, i, n, k, v) yyjson_mut_obj_add(out, yyjson_mut_val_mut_copy(md, k), yyjson_mut_val_mut_copy(md, v));   /* copies: o is being walked */
+    yyjson_mut_doc_set_root(md, out);
+    j->entry = yyjson_mut_write(md, 0, NULL);
+    yyjson_mut_doc_free(md);
+    yyjson_doc_free(d);
+    if (!j->id || !j->entry) { account_after(j, false); return; }
     yc_sched(&(yc_task_opts){ .lane = YC_LANE_IO, .flags = YC_TASK_KEEP, .serial = "agents.json" }, account_work, account_after, j);
 }

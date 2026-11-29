@@ -97,4 +97,5 @@ core-import-dropped = The session's earlier messages were not imported (it is lo
 core-agent-switched = Switched from { $a } to { $b }: your next message brings { $b } the conversation so far.
 core-agent-switched-same = Switched from { $a } to { $b }: the same session goes on.
 core-agent-switched-back = Back from { $a } to { $b }: its session goes on, and your next message brings it what happened meanwhile.
+core-provider-invalid = A provider needs a name, a URL and Claude Code or Codex to run it.
 core-agent-env-missing = { $a } needs { $b } in your shell's environment, and it is not set.

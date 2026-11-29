@@ -698,6 +698,7 @@ static bool start(yc_thread *t, const char *resume_at, bool fork) {
     if (t->session && fork) argv[n++] = "--fork-session";
     /* a draft's choices, from the first turn: as the CLI's own flags (its control requests come after the prompt) */
     char *want_mode = yc_want_take(t, "mode"), *want_model = yc_want_take(t, "model"), *want_effort = yc_want_take(t, "thought_level");
+    if (!want_model) want_model = yc_agent_start_model(a, t->config_json);   /* a provider: its own model, a resumed session too */
     char *a_mode = want_mode ? yc_printf("--permission-mode=%s", want_mode) : NULL, *a_model = want_model ? yc_printf("--model=%s", want_model) : NULL,
          *a_effort = want_effort ? yc_printf("--effort=%s", want_effort) : NULL;
     if (a_mode) argv[n++] = a_mode;

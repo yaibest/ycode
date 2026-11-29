@@ -1019,6 +1019,12 @@ sleep 1
 kill -0 "$bg_pid" 2>/dev/null && { echo "FAIL  socket: quit completely left the core"; kill "$bg_pid"; fail=1; } || echo "ok    socket: quit completely ended the core"
 # the core killed under a window: the window shows it, a new core comes, it works
 sock "the core killed and back" COREDIE "selftest: coredie down=1 back=1 works=1"
+# the core killed, and the window's next one ends at once (it lost the lock to a core still ending, as a retiring
+# one does): the window starts another, and is back
+printf '#!/bin/bash\nn=$(cat "%s/corewrap.n" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "%s/corewrap.n"\n[ $n = 2 ] && exit 3\nexec "%s" "$@"\n' "$WORK" "$WORK" "$BIN" > "$WORK/corewrap.sh"
+chmod +x "$WORK/corewrap.sh"; rm -f "$WORK/corewrap.n"
+sock "a core that loses the lock, started again" COREDIE "selftest: coredie down=1 back=1 works=1" YCODE_CORE_EXE="$WORK/corewrap.sh"
+[ "$(cat "$WORK/corewrap.n" 2>/dev/null)" -ge 3 ] 2>/dev/null && echo "ok    socket: started again after a lost lock" || { echo "FAIL  socket: not started again ($(cat "$WORK/corewrap.n" 2>/dev/null))"; fail=1; }
 # a core of an older build (YCODE_BUILD_ID stands for it) retires when a window of this build comes: at once when idle,
 # after its turn when busy; the window goes on with a new core
 sock "an old idle core" QUEUE "selftest: queue queued=1" YCODE_BUILD_ID=old YCODE_CORE_LINGER=60
@@ -1054,6 +1060,20 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: profiles same=1 revert=1 full=1 back=1 model=1 missing=1 host=1 added=1 removed=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    profiles: accounts and providers of one CLI, a thread switched between them"
 else echo "FAIL  profiles: accounts and providers of one CLI, a thread switched between them"; grep "selftest: profiles\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; fail=1; fi
+# providers (research/ycode-多账号与多供应商设计.html 7) against a fake API (tests/mock_api.py: models for the key "test-key"):
+# its list fetched and two ticked, saved (the key in agents.json, 0600), a thread on it, changed with the key kept, a
+# wrong key refused, one for Codex (a model provider of its own on the command line, the key in its environment)
+fresh
+run "base for the providers"
+python3 -I "$ROOT/tests/mock_api.py" "$WORK/api-port" & api_pid=$!
+for i in $(seq 1 50); do [ -s "$WORK/api-port" ] && break; sleep 0.1; done
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_PROVIDERS=1 YCODE_TEST_API_PORT="$(cat "$WORK/api-port")" YCODE_TEST_KEY=test-key "$BIN" 2>&1)
+kill "$api_pid" 2>/dev/null; wait "$api_pid" 2>/dev/null
+if grep -q "selftest: providers listed=1 saved=1 ran=1 kept=1 refused=1 codex=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    providers: a key, the models listed and ticked, Claude Code and Codex on it"
+else echo "FAIL  providers: a key, the models listed and ticked, Claude Code and Codex on it"; grep "selftest: providers\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; fail=1; fi
+ls "$WORK/data"/curl-*.cfg >/dev/null 2>&1 && { echo "FAIL  providers: a curl config (with a key) left behind"; fail=1; } || echo "ok    providers: no curl config left behind"
 fresh
 run "worktree thread and commit"         YCODE_SELFTEST_WORKTREE=1 YCODE_SELFTEST_COMMIT=1
 [ -z "$(git -C "$WORK/proj" for-each-ref refs/ycode/checkpoints)" ] && { echo "FAIL  checkpoints were not written"; fail=1; } || echo "ok    checkpoints"
