@@ -1159,6 +1159,7 @@ static void *index_decode(const ui_res *r) {
         *nl = 0;
         if (nl > p) {
             if (ps->n == cap) { cap = cap ? cap * 2 : 1024; ps->p = realloc(ps->p, sizeof *ps->p * (size_t)cap); if (!ps->p) abort(); }
+            if (nl[-1] != '/') ps->nfiles = ps->n + 1;   /* the files come first */
             ps->p[ps->n++] = p;
         }
         p = nl + 1;

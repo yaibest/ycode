@@ -74,8 +74,53 @@ static bool is_image(const char *path) {
     return false;
 }
 
-/* RK_FILEINDEX: git's list of the folder's files, a path a line (cut at INDEX_MAX, at a line's end);
- * empty when it is not a repository */
+#define INDEX_DIRS 65536   /* folders added to the index at most (their table is twice that); past it the rest are left out */
+
+static uint64_t dir_hash(const char *s, size_t n) {
+    uint64_t h = 1469598103934665603ull;
+    for (size_t i = 0; i < n; i++) h = (h ^ (unsigned char)s[i]) * 1099511628211ull;
+    return h;
+}
+
+/* the folders of the paths in out[0..len) (each line's every "a/", "a/b/"), once each, appended as lines ending in
+ * "/" after the files: an @ mention names a folder too */
+static char *with_folders(char *out, size_t *len) {
+    enum { SLOTS = INDEX_DIRS * 2 };
+    struct slot { uint32_t at, n; } *set = calloc(SLOTS, sizeof *set);   /* at + 1 (0 empty), into out */
+    if (!set) return out;
+    yc_buf b = { 0 };
+    yc_buf_append(&b, out, *len);
+    int dirs = 0;
+    for (size_t i = 0; i < *len && dirs < INDEX_DIRS;) {
+        size_t e = i;
+        while (e < *len && out[e] != '\n') e++;
+        for (size_t k = i; k < e && dirs < INDEX_DIRS; k++) {
+            if (out[k] != '/') continue;
+            size_t n = k - i;   /* "a/b" of "a/b/c" */
+            uint64_t h = dir_hash(out + i, n);
+            size_t s = (size_t)(h % SLOTS);
+            bool seen = false;
+            while (set[s].at) {
+                if (set[s].n == n && !memcmp(out + set[s].at - 1, out + i, n)) { seen = true; break; }
+                s = (s + 1) % SLOTS;
+            }
+            if (seen) continue;
+            set[s].at = (uint32_t)i + 1;
+            set[s].n = (uint32_t)n;
+            yc_buf_append(&b, out + i, n);
+            yc_buf_puts(&b, "/\n");
+            dirs++;
+        }
+        i = e + 1;
+    }
+    free(set);
+    free(out);
+    *len = b.len;
+    return yc_buf_take(&b);
+}
+
+/* RK_FILEINDEX: git's list of the folder's files, a path a line (cut at INDEX_MAX, at a line's end), then their
+ * folders, each once with a "/" at its end; empty when it is not a repository */
 char *yc_res_fileindex(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
     (void)key; (void)extra; (void)err;
     char *out = NULL;
@@ -84,7 +129,7 @@ char *yc_res_fileindex(const char *root, yc_rkey key, const char *extra, size_t 
     if (yc_run_bytes(root, ls, &out, &len, INDEX_MAX) != 0 || !out) { free(out); out = NULL; len = 0; }
     while (len && out[len - 1] != '\n') len--;   /* a path cut at the limit goes */
     if (!out) out = yc_strdup("");
-    else out[len] = 0;
+    else { out[len] = 0; out = with_folders(out, &len); }
     *n = len;
     return out;
 }

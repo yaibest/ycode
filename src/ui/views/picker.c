@@ -18,6 +18,7 @@
 #include "text/fuzzy.h"
 #include <stdio.h>
 #include <stdlib.h>
+#include <math.h>
 #include <string.h>
 
 #define PICKER_W 560.0f
@@ -282,7 +283,7 @@ static void paint_symbol_row(cui_ctx *ui, cui_rect r, void *user) {
 /* the folder's files (RK_FILEINDEX), used this frame while the picker lists files: NULL until in */
 static const ui_paths *IX;   /* this frame's only: the next version frees it */
 static uint64_t IX_ver;
-static int index_n(void) { return IX ? IX->n : 0; }
+static int index_n(void) { return IX ? IX->nfiles : 0; }   /* quick open opens files: the folders after them left out */
 
 static void rank(void) {
     if (!strcmp(P.last, P.query) && P.last_ver == IX_ver) return;
@@ -323,7 +324,7 @@ static void pick_band(cui_ctx *ui, cui_rect r, bool selected, bool hovered) {
 typedef struct {
     char name[256], dir[512];
     unsigned char marked[256];   /* the name's bytes the query matched (1), drawn in the accent */
-    bool selected, hovered, recent_tag;
+    bool selected, hovered, recent_tag, folder;
 } row_paint;
 
 static void paint_row(cui_ctx *ui, cui_rect r, void *user) {
@@ -331,7 +332,8 @@ static void paint_row(cui_ctx *ui, cui_rect r, void *user) {
     const yc_palette *p = ui_pal();
     pick_band(ui, r, w->selected, w->hovered);
     float cy = r.y + r.h / 2, x = r.x - 6 + PICKER_ICON_X, ty = ui_text_top(ui, CUI_FONT_BODY, UI_FONT, r.y, r.h);
-    ui_icon_file(ui, x, cy, w->name, p->dark);
+    if (w->folder) ui_icon_folder(ui, x, roundf(cy - 6), false, ui_c(p->folder));   /* a folder (the @ list's), as the file tree draws it */
+    else ui_icon_file(ui, x, cy, w->name, p->dark);
     x = r.x - 6 + PICKER_TEXT_X;
     /* the name in runs: the letters the query matched in the accent, the rest in the text color */
     for (int i = 0; w->name[i];) {
@@ -523,11 +525,15 @@ static void mark_name(const char *path, const char *name, unsigned char *marked,
 bool ui_file_row(cui_ctx *ui, const char *path, const char *query, bool selected) {
     row_paint w;
     memset(&w, 0, sizeof w);
-    const char *name = strrchr(path, '/');
-    name = name ? name + 1 : path;
+    char bare[512];   /* a folder's path without its "/" */
+    size_t pn = strlen(path);
+    w.folder = pn > 1 && path[pn - 1] == '/';
+    snprintf(bare, sizeof bare, "%.*s", (int)(w.folder ? pn - 1 : pn), path);
+    const char *name = strrchr(bare, '/');
+    name = name ? name + 1 : bare;
     snprintf(w.name, sizeof w.name, "%s", name);
-    if (name > path) snprintf(w.dir, sizeof w.dir, "%.*s", (int)(name - path - 1), path);
-    mark_name_q(query ? query : "", path, name, w.marked, sizeof w.marked);
+    if (name > bare) snprintf(w.dir, sizeof w.dir, "%.*s", (int)(name - bare - 1), bare);
+    mark_name_q(query ? query : "", bare, name, w.marked, sizeof w.marked);
     w.selected = selected;
     w.hovered = ui_hovering(ui, "file-row");
     cui_canvas_result r = ui_painted(ui, "file-row", CUI_FILL, CUI_PX(PICKER_ROW), paint_row, &w, sizeof w);
@@ -719,6 +725,6 @@ void ui_picker_test_close(cui_ctx *ui) { picker_close(ui); }
 /* the files quick open lists from: asked now (IX is this frame's, a new version may have come since) */
 int ui_picker_test_index(void) {
     const ui_paths *ix = P.open ? model_file_index(model_current_root(), YC_PRIO_VISIBLE, NULL) : NULL;
-    return ix ? ix->n : 0;
+    return ix ? ix->nfiles : 0;
 }
 bool ui_picker_test_has_keys(void) { return P.has_keys; }

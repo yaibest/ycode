@@ -184,7 +184,7 @@ typedef struct {
 /* the folder's git letters (RK_GITSTATUS), sorted by path; folders get their contents' most prominent */
 typedef struct { struct ui_git_mark { const char *path; char letter; } *m; int n; char *mem; } ui_gitstatus;
 /* while a thread's agent works: the paths it changed this turn (RK_AGENTCHG), sorted */
-typedef struct { const char **p; int n; } ui_paths;
+typedef struct { const char **p; int n, nfiles; } ui_paths;   /* nfiles: the file index's files, its folders ("a/") after them */
 
 typedef struct {
     char *path;                   /* folder, relative; "" is the root */
