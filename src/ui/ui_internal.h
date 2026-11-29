@@ -365,7 +365,8 @@ int ui_term_test_add(int64_t root);             /* self test */
 int ui_term_test_tabs(int64_t root);
 void ui_term_test_close_active(int64_t root);
 void ui_term_test_click_close(void);
-void ui_term_test_maximize(bool on);   /* self test: the active tab closed as its button does */
+void ui_term_test_maximize(bool on);
+unsigned long ui_term_test_resizes(void);   /* grid resizes so far, every terminal's (they wait for a size to hold) */   /* self test: the active tab closed as its button does */
 float ui_term_test_split_y(cui_ctx *ui, float *height);
 int ui_term_test_squeezed(void);   /* self test: frames drawn half way to or from maximized since the last call */
 void ui_ask_discard(int64_t root, const char *path, bool untracked);   /* the Git view's Discard, confirmed first */

@@ -15,6 +15,7 @@
 #define TERM_IMAGE_STORAGE (64u << 20)   /* bytes of decoded Kitty images a terminal may keep */
 #define TERM_MAX_TEXTURES 32
 #define SURFACE_SCALE 64.0          /* the selection gesture counts in whole "surface pixels": points times this */
+#define RESIZE_SETTLE 0.12          /* seconds a new size holds before the grid takes it (a panel maximized, a window dragged) */
 #define AUTOSCROLL_EVERY 0.05       /* seconds between rows scrolled while a selection is dragged past an edge */
 
 typedef struct { uint32_t id; uint64_t generation; cui_texture tex; } term_tex;
@@ -34,6 +35,9 @@ typedef struct ui_term {
     GhosttyKeyEncoder enc;
     GhosttyKeyEvent ev;
     int cols, rows;
+    int want_cols, want_rows;  /* a size it is being given that the grid has not taken yet */
+    double want_since;         /* since when: taken once it held RESIZE_SETTLE (resizes counted in resizes) */
+    unsigned long resizes;
     bool started, exited, want_focus;
     bool got_output;           /* its program has written something: until then "Starting the shell..." */
     uint64_t fed;              /* bytes of output given to the emulator (the self test's flood) */
@@ -77,6 +81,12 @@ static void on_write_pty(GhosttyTerminal t, void *user, const uint8_t *data, siz
 }
 
 static void apply_theme(ui_term *x);
+
+unsigned long ui_term_test_resizes(void) {   /* self test, bench: grid resizes so far, every terminal's */
+    unsigned long n = 0;
+    for (ui_term *x = g_terms; x; x = x->next) n += x->resizes;
+    return n;
+}
 
 static ui_term *term_get(int64_t root, int slot, bool create) {
     for (ui_term *x = g_terms; x; x = x->next) if (x->root == root && x->slot == slot) return x;
@@ -672,6 +682,9 @@ static void paint_term(cui_ctx *ui, cui_rect r, void *user) {
     colors.foreground = ghostty_rgb(pal->text);
     cui_draw_rect(ui, r, CUI_CORNERS(0), rgb(colors.background));
     float ox = r.x + TERM_PAD, oy = r.y + TERM_PAD / 2;
+    /* a grid taller than the canvas (its size not taken yet: being restored): its bottom in view, where the prompt is */
+    float grid_h = (float)x->rows * p->ch;
+    if (grid_h > r.h - TERM_PAD / 2) oy = r.y + r.h - grid_h;
     cui_push_clip(ui, r);
     if (ghostty_render_state_get(x->rs, GHOSTTY_RENDER_STATE_DATA_ROW_ITERATOR, &x->it) == GHOSTTY_SUCCESS) {
         int row = 0;
@@ -802,11 +815,22 @@ void term_view(cui_ctx *ui, int64_t root, int slot, float height) {
     int cols = (int)((r.rect.w - TERM_PAD * 2) / cw), rows = (int)((r.rect.h - TERM_PAD) / ch);
     if (cols < 20) cols = 20;
     if (rows < 4) rows = 4;
-    if (r.rect.w > 0 && (cols != x->cols || rows != x->rows || !x->started)) {
+    /* While the size keeps changing (a panel maximized or restored, the window or a divider dragged), the grid keeps
+     * its size, drawn clipped: resized every frame, the text was wrapped anew each frame and the shell redrew its
+     * prompt each time (SIGWINCH), the move juddered. It takes the size once it held RESIZE_SETTLE; a new one at once. */
+    bool settled = true;
+    if (x->started && r.rect.w > 0 && (cols != x->cols || rows != x->rows)) {
+        double now = cui_time(ui);
+        if (cols != x->want_cols || rows != x->want_rows) { x->want_cols = cols; x->want_rows = rows; x->want_since = now; }
+        settled = now - x->want_since >= RESIZE_SETTLE;
+        if (!settled) cui_request_wakeup(ui, (float)(RESIZE_SETTLE - (now - x->want_since)) + 0.01f);
+    }
+    if (r.rect.w > 0 && settled && (cols != x->cols || rows != x->rows || !x->started)) {
         if (cols != x->cols || rows != x->rows) {
             ghostty_terminal_resize(x->term, (uint16_t)cols, (uint16_t)rows, (uint32_t)cw, (uint32_t)ch);   /* a cell is cw x ch image pixels */
             x->cols = cols;
             x->rows = rows;
+            x->resizes++;
         }
         if (!x->started && !x->exited) {
             yc_msg *o = yc_msg_new(CMD_TERM_OPEN);

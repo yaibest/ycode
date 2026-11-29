@@ -13,11 +13,14 @@
  *            frame meanwhile), then scrolled 400 points a frame, then the memory
  *   memory   what the process holds, the open file loaded and the window idle
  *   open     a large file from its tab opening to its first lines on screen
+ *   maxterm  A's terminal maximized and restored 8 times (its 160 ms each way): every frame meanwhile
+ *   maxpanel C's panel (a file open in it) maximized and restored 8 times: every frame meanwhile
  *   restore  a restart: from the process' start, when each thing the restored window shows was asked for
  *            (its key first used) and when it was in, and the frames by then (ui_bench_restore; the self
  *            test's steps do not run)
  * The start (process start to the first frame built) is measured in main.c. */
 #include "ui/res.h"
+#include "proto/link.h"
 #include "ui/ui_internal.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -133,6 +136,50 @@ bool ui_bench_step(cui_ctx *ui) {
         }
         if (now - B.t0 < 2.0) return false;
         fprintf(stderr, "bench: thread-memory %.1f MB\n", resident_mb());
+    } else if (!strcmp(what, "maxterm") || !strcmp(what, "maxpanel")) {
+        bool term = !strcmp(what, "maxterm");
+        static unsigned long resizes0;
+        /* YCODE_BENCH_TERM: the terminal shown (in C: the panel's), a long scrollback printed in it first (40,000 lines) */
+        bool with_term = term || getenv("YCODE_BENCH_TERM");
+        if (B.phase == 0) {
+            if (!term) {
+                ui_pref_set(PREF_LAYOUT, LAYOUT_THREAD);
+                M.panel_open = true; M.panel_view = false;
+                for (int i = 0; i < M.ntabs; i++) if (M.tabs[i].kind == TAB_FILE) { ui_tab_activate(i); break; }
+            }
+            if (with_term) ui_term_show(true);
+            B.t0 = now; B.phase = 1; return false;
+        }
+        if (B.phase == 1) {
+            if (now - B.t0 < 2.0) return false;
+            if (with_term && B.step == 0) {
+                const char *cmd = "seq 1 40000 | sed 's/$/ of a line long enough to wrap when the terminal is narrow, and it is/'\r";
+                yc_msg *m = yc_msg_new(CMD_TERM_INPUT); m->thread = ui_term_root(); m->s1 = yc_strdup(cmd); m->i1 = (int)strlen(cmd); yc_core_send(m);
+                B.step = 1; B.t0 = now; return false;
+            }
+            if (with_term && now - B.t0 < 4.0) return false;
+            B.recording = true; B.t0 = now; B.phase = 2; B.step = 0;
+            resizes0 = ui_term_test_resizes();
+        }
+        static double gaps[600], last_frame;   /* the time between frames while moving: what is seen (drawing included) */
+        static int ngaps;
+        static double moved_at;
+        if (B.phase == 2 && last_frame > 0 && now - moved_at < 0.2 && ngaps < 600) gaps[ngaps++] = now - last_frame;
+        last_frame = now;
+        if (B.phase == 2) {   /* a toggle every 0.4 s: the 160 ms move and a rest */
+            if (B.step < 16 && now - B.t0 >= 0.4) {
+                B.t0 = now;
+                bool on = (B.step++ % 2) == 0;
+                if (term) ui_term_test_maximize(on); else M.panel_max = on;
+                moved_at = now;
+            }
+            if (B.step < 16 || now - B.t0 < 0.4) return false;
+            B.recording = false;
+            report_p95(what);
+            qsort(gaps, (size_t)ngaps, sizeof gaps[0], cmp_double);
+            if (ngaps) fprintf(stderr, "bench: %s-gap %.1f ms (p50 %.1f, max %.1f, %d frames in 16 moves, %lu terminal resizes)\n", what,
+                               gaps[(int)(ngaps * 0.95)] * 1000, gaps[ngaps / 2] * 1000, gaps[ngaps - 1] * 1000, ngaps, ui_term_test_resizes() - resizes0);
+        }
     } else if (!strcmp(what, "memory")) {
         if (B.phase == 0) { B.t0 = now; B.phase = 1; }
         if (now - B.t0 < 2.0) return false;   /* idle a moment first */

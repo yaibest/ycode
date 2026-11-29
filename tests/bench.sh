@@ -3,7 +3,7 @@
 # in a Release build driven like the self tests (src/ui/test/bench.c), with the window
 # hidden. Each line: ok or OVER, the measure, the budget. Exit 1 when one is over.
 #   tests/bench.sh            all of them
-#   tests/bench.sh scroll     some of them: start restore memory scroll type chat open size
+#   tests/bench.sh scroll     some of them: start restore memory scroll type chat open size maxterm maxpanel
 # The 1 GB file is made once in the bench's work folder (about 5 s) and removed after.
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -13,7 +13,7 @@ trap 'rm -rf "$WORK"' EXIT
 cmake -S "$ROOT" -B "$B" -DCMAKE_BUILD_TYPE=Release >/dev/null && cmake --build "$B" -j8 --target ycode >/dev/null || { echo "build failed"; exit 1; }
 BIN="$B/ycode"
 WANT=("$@")
-[ ${#WANT[@]} -eq 0 ] && WANT=(start restore memory scroll type chat open size)
+[ ${#WANT[@]} -eq 0 ] && WANT=(start restore memory scroll type chat open size maxterm maxpanel)
 over=0
 
 mkdir -p "$WORK/proj/src" "$WORK/data" "$WORK/shots"
@@ -49,6 +49,9 @@ for w in "${WANT[@]}"; do
     restore)   # a restart: what the restored window shows (tree, file, chat, git, agents) in after its first frame
         out=$(run YCODE_BENCH=restore); check restore "$(value_of restore-late "$out")" 50 "ms after the first frame"
         sed -n 's/^bench: restore-\([a-z-]*\) \([0-9]*\) ms (.*frame \([0-9]*\))/      \1 \2 ms, frame \3/p' <<<"$out" ;;
+    maxterm|maxpanel)   # maximized and restored 16 times, a terminal with 40,000 lines in it: the time between frames
+        out=$(run YCODE_BENCH=$w YCODE_BENCH_TERM=1 YCODE_SELFTEST_TIMEOUT=120 YCODE_SELFTEST_FILE=src/sqlite3.c)
+        check "$w" "$(value_of "$w-gap" "$out")" 20 "ms between frames, p95"; sed 's/^bench: /      /' <<<"$out" ;;
     memory) out=$(run YCODE_BENCH=memory YCODE_SELFTEST_FILE=src/lines.txt); check memory "$(value_of memory "$out")" 150 MB ;;
     scroll) out=$(run YCODE_BENCH=scroll YCODE_SELFTEST_FILE=src/sqlite3.c); check scroll "$(value_of scroll "$out")" 2 "ms p95"; sed 's/^bench: /      /' <<<"$out" ;;
     type)   out=$(run YCODE_BENCH=type YCODE_SELFTEST_FILE=src/sqlite3.c); check type "$(value_of type "$out")" 4 "ms p95"; sed 's/^bench: /      /' <<<"$out" ;;
