@@ -13,6 +13,7 @@
 #include "ui/ui_internal.h"
 #include "ui/res.h"
 #include <stdio.h>
+#include <math.h>
 #include <string.h>
 #include <ctype.h>
 #include <time.h>
@@ -30,6 +31,8 @@ static int answered;            /* self test: requests answered from a row */
 static int64_t test_open;       /* self test: this thread's row as clicked */
 static int64_t test_open_project;   /* self test: this project's header as clicked (not on its chevron) */
 void ui_thread_list_test_open_project(int64_t project) { test_open_project = project; }
+static int64_t test_running;   /* self test: this thread's row drawn as running (its shimmer in a shot) */
+void ui_thread_list_test_running(int64_t thread) { test_running = thread; }
 void ui_thread_list_test_open(int64_t thread) { test_open = thread; }
 
 void ui_thread_list_test_answer(int64_t thread) { test_answer = thread; }
@@ -151,11 +154,43 @@ static void faded_text(cui_ctx *ui, float x, float right, cui_rect line, float s
                           ui_c(yc_alpha(under, under.a * ((float)k + 1) / NAME_FADE)));
 }
 
+/* the title of a running thread: muted, a lighter band sweeping across it (the chat's tool rows, chat.c), faded at
+ * its end as faded_text when it does not fit */
+#define SHIMMER_PERIOD 1.6   /* seconds a sweep takes */
+#define SHIMMER_SLICES 8
+
+static void shimmer_text(cui_ctx *ui, float x, float right, cui_rect line, float size, double now, yc_color under, const char *s) {
+    const yc_palette *p = ui_pal();
+    float room = right - x;
+    if (room <= 0 || !s) return;
+    float tw = cui_measure_text(ui, CUI_FONT_BODY, size, s, -1).width, ty = ui_text_top(ui, CUI_FONT_BODY, size, line.y, line.h);
+    cui_color base = ui_c(p->text_muted), hi = ui_c(p->text);
+    cui_push_clip(ui, (cui_rect){ x, line.y, room, line.h });
+    cui_draw_text(ui, CUI_FONT_BODY, size, (cui_vec2){ x, ty }, base, s, -1);
+    float span = tw < room ? tw : room, band = size * 3.2f;
+    double f = fmod(now, SHIMMER_PERIOD) / SHIMMER_PERIOD;
+    float at = x - band + (span + 2 * band) * (float)f, slice = band / SHIMMER_SLICES;
+    for (int k = 0; k < SHIMMER_SLICES; k++) {
+        float sx = at - band / 2 + (float)k * slice;
+        if (sx + slice < x || sx > x + span) continue;
+        cui_push_clip(ui, (cui_rect){ sx, line.y, slice, line.h });
+        cui_draw_text(ui, CUI_FONT_BODY, size, (cui_vec2){ x, ty }, cui_mix(base, hi, sinf(3.14159265f * ((float)k + 0.5f) / SHIMMER_SLICES)), s, -1);
+        cui_pop_clip(ui);
+    }
+    cui_pop_clip(ui);
+    if (tw > room)
+        for (int k = 0; k < (int)NAME_FADE; k++)
+            cui_draw_rect(ui, (cui_rect){ right - NAME_FADE + (float)k, line.y + 1, 1, line.h - 2 }, CUI_CORNERS(0),
+                          ui_c(yc_alpha(under, under.a * ((float)k + 1) / NAME_FADE)));
+}
+
 /* ---- rows ---- */
 
 typedef struct {
     char title[256], when[16], ask[256], initials[8], plus[16], minus[16];
-    int mark;                /* 0 none, 1 running, 2 waiting, 3 error, 4 worktree */
+    int mark;                /* 0 none, 2 waiting, 3 error, 4 worktree */
+    bool running;            /* its title shimmers (its mark stays the agent's) */
+    double now;
     char agent[48];          /* its agent's id: mark 0 is its mark (look/brandicons.h), else the thread icon */
     int color;               /* the project's badge (a waiting row) */
     bool selected, hovered, chip, review, two_lines, dim;
@@ -167,7 +202,6 @@ static void paint_mark(cui_ctx *ui, int mark, const char *agent, float mx, cui_r
     const yc_palette *p = ui_pal();
     float cy = line.y + line.h / 2;
     switch (mark) {
-    case 1: ui_icon_refresh(ui, mx, cy, turn, ui_c(p->accent)); break;
     case 2: cui_draw_circle(ui, (cui_vec2){ mx, cy }, 3.5f, ui_c(p->warning)); break;
     case 3: {
         cui_text_metrics m = cui_measure_text(ui, CUI_FONT_MEDIUM, UI_FONT, "!", 1);
@@ -222,7 +256,8 @@ static void paint_row(cui_ctx *ui, cui_rect row, void *user) {
                       ui_c(p->text_dim), r->when, -1);
         right -= ww + 8;
     }
-    faded_text(ui, lx, right, line, UI_FONT, r->dim ? p->text_muted : p->text, under, r->title);
+    if (r->running) shimmer_text(ui, lx, right, line, UI_FONT, r->now, under, r->title);
+    else faded_text(ui, lx, right, line, UI_FONT, r->dim ? p->text_muted : p->text, under, r->title);
     if (r->two_lines) {   /* the request; the answers take its right while hovered (laid over it) */
         cui_rect l2 = { row.x, line.y + line.h - 4, row.w, row.h - line.h - 2 };
         float r2 = r->hovered ? (r->ask_right > lx ? r->ask_right - 6 : row.x + row.w * 0.45f) : row.x + row.w - 16;
@@ -306,7 +341,9 @@ static void thread_row(cui_ctx *ui, ui_thread *t, int group, time_t now) {
     snprintf(rp.title, sizeof rp.title, "%s", t->title ? t->title : TR(common_thread));
     ago(t->updated, now, rp.when, sizeof rp.when);
     snprintf(rp.agent, sizeof rp.agent, "%s", t->agent ? t->agent : "");
-    rp.mark = waiting(t) ? 2 : ui_thread_busy(t) || t->nbg || t->agents_running ? 1 : t->status == TH_ERROR ? 3 : t->worktree ? 4 : 0;   /* background tasks: still running */
+    rp.running = !waiting(t) && (ui_thread_busy(t) || t->nbg || t->agents_running || (test_running && t->id == test_running));   /* background tasks: still running */
+    rp.mark = waiting(t) ? 2 : rp.running ? 0 : t->status == TH_ERROR ? 3 : t->worktree ? 4 : 0;
+    rp.now = cui_time(ui);
     rp.selected = M.selected == t->id;
     rp.chip = waiting(t) && !two;
     rp.review = !two && to_review(t);
@@ -326,7 +363,7 @@ static void thread_row(cui_ctx *ui, ui_thread *t, int group, time_t now) {
         if (ask_at.thread == t->id) rp.ask_right = ask_at.left;
         for (char *c = rp.ask; *c; c++) if (*c == '\n') *c = ' ';
     }
-    if (rp.mark == 1) cui_request_wakeup(ui, 1.0f / 30);
+    if (rp.running) cui_request_wakeup(ui, 1.0f / 30);
     float h = two ? WAIT_ROW : UI_TREE_ROW;
     cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_PX(h)) {
         cui_canvas_result r = ui_painted(ui, "row", CUI_FILL, CUI_PX(h), paint_row, &rp, sizeof rp);
@@ -359,12 +396,19 @@ static void thread_row(cui_ctx *ui, ui_thread *t, int group, time_t now) {
 
 /* ---- a project's header: its badge and name, the count, and on hover a new thread there ---- */
 
-typedef struct { char name[128], initials[8], count[16]; int color; bool hovered; float turn; } project_head_paint;
+typedef struct { char name[128], initials[8], count[16]; int color; bool hovered, selected; float turn; } project_head_paint;
+
+/* the project whose new thread (its draft) is the page shown: its header is the selected row */
+static int64_t draft_shown_project(void) {
+    if (model_thread(M.selected)) return 0;
+    ui_project *cur = model_current_project();
+    return M.draft_project ? M.draft_project : ui_layout_thread() && cur ? cur->id : 0;
+}
 
 static void paint_project_head(cui_ctx *ui, cui_rect row, void *user) {
     const project_head_paint *g = user;
     const yc_palette *p = ui_pal();
-    kit_row_band(ui, row, false, false, g->hovered);
+    kit_row_band(ui, row, g->selected, false, g->hovered);
     float cy = row.y + row.h / 2;
     ui_icon_chevron(ui, row.x + 18, cy, 6, g->turn * 1.57079633f, ui_c(p->text_dim));
     small_badge(ui, row.x + 29, cy, g->color, g->initials);
@@ -374,7 +418,8 @@ static void paint_project_head(cui_ctx *ui, cui_rect row, void *user) {
         cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ right - w, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, row.y, row.h) }, ui_c(p->text_dim), g->count, -1);
         right -= w + 8;
     }
-    faded_text(ui, row.x + 50, right, row, UI_FONT_SMALL, p->text_muted, g->hovered ? p->hover : p->sidebar_bg, g->name);
+    yc_color under = g->selected || g->hovered ? kit_item_color(g->selected, false, g->hovered) : p->sidebar_bg;
+    faded_text(ui, row.x + 50, right, row, UI_FONT_SMALL, g->selected ? p->text : p->text_muted, under, g->name);
 }
 
 static struct { int64_t project; cui_rect r; } hot_head, next_head;   /* a header hovered while on its buttons, as the rows */
@@ -385,6 +430,7 @@ static float project_head(cui_ctx *ui, ui_project *pr, int count) {
     snprintf(gp.name, sizeof gp.name, "%s", pr->name ? pr->name : "");
     initials_of(pr->name, gp.initials);
     gp.color = ui_badge_color(pr);
+    gp.selected = draft_shown_project() == pr->id;
     if (count) snprintf(gp.count, sizeof gp.count, "%d", count);
     float fold = kit_fold_progress(ui, "fold", !pr->collapsed);
     gp.turn = fold;

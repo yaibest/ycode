@@ -2135,6 +2135,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 if (nt && nt->ask_seq) { ui_ask_option o[UI_ASK_OPTIONS]; if (ui_ask_options(nt, o, UI_ASK_OPTIONS)) ui_ask_answer(nt, o[0].id); }
                 ui_pref_set(PREF_LAYOUT, LAYOUT_THREAD);   /* C: no thread selected, the page is the project's draft */
                 M.selected = 0; M.draft_project = 0; M.current_project = project;
+                ui_thread_list_test_running(first);   /* a running row's shimmer in the shot, the draft's project the selected row */
                 n0 = M.nthreads;
                 phase = 3; S.step_t = yc_now() - 0.5; break;
             }
@@ -2142,10 +2143,10 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 ui_thread *shown = ui_shown_thread();
                 c_page = shown && shown->is_draft && shown->project == project;
                 c_none = M.nthreads == n0;
-                shot("c-draft");
+                shot("c-draft");   /* taken at the frame's end: the running row is cleared in the next step */
                 phase = 31; break;
             }
-            if (phase == 31) { ui_pref_set(PREF_LAYOUT, LAYOUT_IDE); ui_thread_list_test_open_project(project); phase = 32; S.step_t = yc_now() - 1.0; break; }
+            if (phase == 31) { ui_thread_list_test_running(0); ui_pref_set(PREF_LAYOUT, LAYOUT_IDE); ui_thread_list_test_open_project(project); phase = 32; S.step_t = yc_now() - 1.0; break; }
             if (phase == 32) {   /* the project's header (not its chevron): its first thread running, else its blank page */
                 int64_t running = 0;
                 for (int i = 0; i < M.nthreads && !running; i++) if (M.threads[i]->project == project && ui_thread_busy(M.threads[i])) running = M.threads[i]->id;

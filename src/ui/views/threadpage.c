@@ -146,8 +146,10 @@ static void launcher(cui_ctx *ui) {
 /* The panel's bar (research/ycode-root与会话草稿设计.html 4): each way in once. The drawer's switch (its
  * views are chosen in the drawer), the root's tabs and the terminals' (a tab like the others when they
  * are the panel's), then new tab, maximize and close. */
+#define PANEL_BAR_RIGHT 12   /* the bar's right padding: close clear of the window's rounded corner */
+
 static void panel_bar(cui_ctx *ui, float w) {
-    cui_row(ui, .width = CUI_FILL, .height = CUI_PX(UI_TOP_BAR), .align = CUI_ALIGN_CENTER, .pad_left = UI_TAB_INSET, .pad_right = 8, .gap = UI_TAB_GAP) {
+    cui_row(ui, .width = CUI_FILL, .height = CUI_PX(UI_TOP_BAR), .align = CUI_ALIGN_CENTER, .pad_left = UI_TAB_INSET, .pad_right = PANEL_BAR_RIGHT, .gap = UI_TAB_GAP) {
         if (ui_icon_toggle(ui, "pv-drawer", ICON_FILES, UI_BUTTON, ui_tip(TR(panel_drawer), UI_K_VIEW_FILES), M.panel_view)) {
             if (M.panel_view) M.panel_view = false;
             else ui_panel_show_view(M.sidebar_view);
@@ -161,9 +163,14 @@ static void panel_bar(cui_ctx *ui, float w) {
         bool modes = !M.panel_term && at && at->kind == TAB_FILE && ui_file_previews(at->path);
         /* what the tabs have: the bar less its padding and every other part in it, each with its gap
          * (the drawer's switch and the line, ＋ after the tabs, the modes, maximize and close) */
-        float room = w - UI_TAB_INSET - 8 - (UI_BUTTON + UI_TAB_GAP) - (1 + UI_TAB_GAP) - (UI_BUTTON + UI_TAB_GAP)
-                   - (modes ? 3 * (UI_BUTTON + UI_TAB_GAP) : 0) - 2 * (UI_BUTTON + UI_TAB_GAP) - (term ? ui_tabs_pseudo_width(ui, TR(chat_terminal)) + UI_TAB_GAP : 0) - 8;
-        cui_box(ui, .dir = CUI_ROW, .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_CENTER, .gap = UI_TAB_GAP, .clip = true) {
+        /* the tabs' box is exactly what the buttons leave (a FILL box grows to its content: a tab wider than the
+         * room pushed maximize and close out of a narrow panel); inside it the tabs clip */
+        float box = w - UI_TAB_INSET - PANEL_BAR_RIGHT - (UI_BUTTON + UI_TAB_GAP) - (1 + UI_TAB_GAP)
+                  - (modes ? 3 * (UI_BUTTON + UI_TAB_GAP) : 0) - 2 * (UI_BUTTON + UI_TAB_GAP);
+        if (box < 0) box = 0;
+        float room = box - (UI_BUTTON + UI_TAB_GAP) - (term ? ui_tabs_pseudo_width(ui, TR(chat_terminal)) + UI_TAB_GAP : 0) - 8;
+        if (room < 1) room = 1;   /* 0 would mean "no limit" to the strip */
+        cui_box(ui, .dir = CUI_ROW, .width = CUI_PX(box), .height = CUI_FILL, .align = CUI_ALIGN_CENTER, .gap = UI_TAB_GAP, .clip = true) {
             if (term) {   /* the root's terminals: shown, or switched to; closed: hidden, the shells go on */
                 int hit = ui_tabs_pseudo(ui, "pv-term", TR(chat_terminal), M.panel_term);
                 if (hit == 2) ui_term_show(false);
