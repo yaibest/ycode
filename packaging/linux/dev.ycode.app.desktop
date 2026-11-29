@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=ycode
+GenericName=Coding Agent Console
+GenericName[zh_CN]=编程 Agent 控制台
+Comment=Drive the coding agents installed on this computer
+Comment[zh_CN]=驱动本机已安装的编程 agent
+Exec=ycode
+Icon=dev.ycode.app
+Terminal=false
+Categories=Development;IDE;
+Keywords=agent;claude;codex;acp;git;terminal;editor;
+StartupWMClass=dev.ycode.app
+StartupNotify=false

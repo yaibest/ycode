@@ -15,7 +15,7 @@ APP := $(RELEASE_DIR)/ycode.app
 
 .DEFAULT_GOAL := build
 .PHONY: help configure build dev run unit test pixel fuzz fuzz-replay cross \
-        release package open-release dist clean clean-release distclean
+        release package dmg linux open-release dist clean clean-release distclean
 
 help: ## List the targets
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
@@ -64,6 +64,12 @@ release: ## Build the Release ycode.app and sign it (tools/package-macos.sh)
 	tools/package-macos.sh
 
 package: release ## Alias for release
+
+dmg: ## Release app and its disk image build-release/ycode-<version>-macos-<arch>.dmg
+	tools/package-macos.sh --dmg
+
+linux: ## Linux .deb, .rpm, .tar.gz in build-linux-x64 (in Docker when not on Linux; ARCH=arm64 for ARM)
+	tools/package-linux.sh $(if $(ARCH),--arch $(ARCH))
 
 open-release: release ## Build the release app and open it
 	open $(APP)

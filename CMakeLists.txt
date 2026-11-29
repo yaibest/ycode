@@ -152,6 +152,9 @@ if(APPLE AND YCODE_MACOS_BUNDLE)
     set_source_files_properties(packaging/icons/macos/AppIcon.icns PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
 endif()
 
+# installing and packaging (Windows, Linux; the macOS .app is above)
+include(packaging/packaging.cmake)
+
 option(YCODE_ASAN "Build with AddressSanitizer and UBSan" OFF)
 if(YCODE_ASAN)
     target_compile_options(ycode PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
