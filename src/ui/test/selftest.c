@@ -2739,7 +2739,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 kept = w && w->review.turn == turn1;
                 bool undo;
                 bar = ui_git_test_review(&undo);
-                undo_ok = w && undo == w->can_revert;   /* only when the agent can rewind (the mock cannot) */
+                undo_ok = w && undo == (ui_revert_kind(w, w->review.turn - 1) != 0);   /* G28: any agent goes back (the mock in a new session) */
                 shot("review-bar");
                 ui_git_test_review_click(2);   /* Continue */
                 phase = 51; S.step_t = yc_now() - 1.0; break;
@@ -3387,6 +3387,69 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.0;
             break;
         }
+        if (getenv("YCODE_SELFTEST_REVERTFRESH") && yc_now() - S.step_t > 1.5) {
+            /* G28: an agent that cannot rewind (the ACP mock) goes back in a new session: the turn after is cut, a note says
+             * so, and the next message goes to a new session with the conversation up to there, worded as a restart */
+            static int phase, kind, cut, fresh, handed;
+            static int64_t th;
+            static double at;
+            static char old_sid[64];
+            ui_thread *w = th > 0 ? model_thread(th) : NULL;
+            char path[1100], got[8192] = "";
+            snprintf(path, sizeof path, "%s/mock-acp-prompt.txt", getenv("YCODE_DATA_DIR"));
+            FILE *pf = fopen(path, "r");
+            if (pf) { size_t n = fread(got, 1, sizeof got - 1, pf); got[n] = 0; fclose(pf); }
+            allow_all(w);
+            if (phase == 0) {
+                if (!t) break;
+                M.select_next_new = t->project;
+                ui_cmd(CMD_NEW_THREAD, t->project, 0, "mock", "fresh one", 0, 0);
+                th = -t->id;
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if (STILL_WAITING((!t || t->id == -th), at, 10)) break;
+                th = t ? t->id : 0;
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {
+                if (STILL_WAITING((!w || ui_thread_busy(w) || w->turns < 1), at, 20)) break;
+                ui_cmd(CMD_PROMPT, 0, w->id, "fresh two", NULL, 0, 0);
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {
+                if (STILL_WAITING((ui_thread_busy(w) || w->turns < 2 || !strstr(got, "fresh two")), at, 20)) break;
+                kind = ui_revert_kind(w, 1);
+                sscanf(got, "%*s %63s", old_sid);
+                ui_draft(w)[0] = 0;
+                ui_revert(w, 1, true);   /* to after the first turn, the files kept */
+                at = yc_now(); phase = 4; break;
+            }
+            if (phase == 4) {
+                bool noted = false;
+                for (int i = 0; i < w->nitems; i++)
+                    noted |= w->items[i].kind == IT_INFO && w->items[i].loaded && w->items[i].text.p && strstr(w->items[i].text.p, "core-reverted-fresh");
+                if (STILL_WAITING((w->turns != 1 || !noted), at, 10)) break;
+                cut = strstr(ui_draft_text(w), "fresh two") != NULL;   /* the message back in the composer */
+                ui_draft(w)[0] = 0;
+                ui_cmd(CMD_PROMPT, 0, w->id, "fresh three", NULL, 0, 0);
+                at = yc_now(); phase = 5; break;
+            }
+            if (phase == 5) {
+                if (STILL_WAITING((!strstr(got, "fresh three") || ui_thread_busy(w)), at, 20)) break;
+                char sid[64] = "";
+                sscanf(got, "%*s %63s", sid);
+                fresh = !strncmp(got, "new ", 4) && strcmp(sid, old_sid);
+                handed = strstr(got, "taken back to an earlier point") && strstr(got, "fresh one") && !strstr(got, "[user]\nfresh two");
+                if (!fresh || !handed) fprintf(stderr, "selftest: revertfresh got [%.400s]\n", got);
+                phase = 6; break;
+            }
+            fprintf(stderr, "selftest: revertfresh kind=%d cut=%d fresh=%d handed=%d\n", kind, cut, fresh, handed);
+            if (th > 0) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 0, 0);
+            clear_env("YCODE_SELFTEST_REVERTFRESH");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_SWITCHBACK") && yc_now() - S.step_t > 1.5) {
             /* G20/G21: a mock-claude thread switched to another agent and back with no message between: the next message
              * goes as it is (no handoff), to its own session, and its turns can still be rewound */
@@ -3858,7 +3921,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 6) {
                 if (STILL_WAITING(!TURN_DONE(w), at, 20)) break;
                 snprintf(want, sizeof want, "%s/cc", work ? work : "");
-                full = strcmp(sess, first) && !resumed && !strcmp(home, want) && strstr(last, " token=1") && strstr(got, "<conversation>")
+                full = strcmp(sess, first) && !resumed && !strcmp(home, want) && strstr(last, " token=1") && strstr(got, "<<<<\n")
                        && strstr(got, "first on a") && strstr(got, "second on b") && !w->can_revert;
                 if (!full) fprintf(stderr, "selftest: profiles full: [%s] [%.300s]\n", last, got);
                 ui_cmd(CMD_SET_AGENT, 0, w->id, "pa", NULL, 0, 0);

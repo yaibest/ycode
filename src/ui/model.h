@@ -104,7 +104,9 @@ typedef struct {
     uint64_t opts_ver;
     bool draft_worktree;          /* a draft's: the thread it becomes gets a worktree */
     int held_lo, held_hi;         /* the items that may have their content here (model_items_window) */
-    bool can_revert;              /* the agent can rewind its conversation */
+    bool can_revert;              /* the agent can rewind its conversation (after handoff_turn) */
+    bool can_restart;             /* G28: it can go back in a new session (any agent; not a sub-agent's) */
+    int handoff_turn;             /* the last handoff's turn: the turns up to it are not rewound natively; 0 none */
     char *draft_buf;       /* S4: the composer's text, UI_DRAFT_CAP bytes when first used (ui_draft); NULL: empty */
     char **attach;                /* files attached to the draft, absolute paths */
     int nattach;

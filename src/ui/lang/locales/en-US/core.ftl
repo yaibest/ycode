@@ -137,3 +137,5 @@ core-trash-no-home = There is no home folder for the trash.
 core-trash-unwritable = The trash could not be written to.
 core-trash-other-disk = It is on another disk than the trash.
 core-trash-failed = It could not be moved to the trash: { $a }
+core-reverted-fresh = Went back here in a new session: the next message gives the agent the conversation up to this point.
+core-rewind-fell-back = The agent could not rewind its conversation; going back in a new session instead.

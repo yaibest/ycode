@@ -1544,7 +1544,7 @@ void model_apply(yc_msg *m) {
         break;
     case EV_CHECKPOINTS: {
         ui_thread *t = model_thread(m->thread);
-        if (t) { t->turns = m->i1; t->can_revert = m->i2 != 0; }
+        if (t) { t->turns = m->i1; t->can_revert = (m->i2 & YC_REVERT_NATIVE) != 0; t->can_restart = (m->i2 & YC_REVERT_FRESH) != 0; t->handoff_turn = m->i3; }
         break;
     }
     case EV_TRUNCATE: {

@@ -484,13 +484,7 @@ void yc_job_turn_end(yc_thread *t, int turn) {
 }
 
 /* the turns that have both their checkpoints, for the UI's turn picker and revert */
-static void emit_checkpoints(yc_thread *t) {
-    yc_msg *m = yc_msg_new(EV_CHECKPOINTS);
-    m->thread = t->id;
-    m->i1 = t->turn;
-    m->i2 = t->driver && t->driver->can_rollback(t);
-    yc_emit(m);
-}
+static void emit_checkpoints(yc_thread *t) { yc_emit_checkpoints(t); }
 
 static void restore_work(job *j) {
     j->err = yc_git_restore(j->path, j->a);

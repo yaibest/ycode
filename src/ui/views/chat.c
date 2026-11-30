@@ -944,9 +944,11 @@ static void turn_rule(cui_ctx *ui, ui_thread *t, int turn, bool current) {
                 ui_tab_open_diff(t->id, t->root);
             }
         }
-        if (t->can_revert && !busy) {
+        int rk = busy ? 0 : ui_revert_kind(t, turn - 1);
+        if (rk) {   /* G28: the agent rewinding itself, or a new session that gets the conversation up to here */
             kit_text(ui, "\xc2\xb7", .small = true, .tone = KIT_TONE_DIM);
-            if (kit_button_ex(ui, "back-here", TR(chat_back), KIT_BUTTON_GHOST, true, TR(chat_back_tip)))
+            if (kit_button_ex(ui, "back-here", rk == YC_REVERT_FRESH ? TR(chat_back_fresh) : TR(chat_back), KIT_BUTTON_GHOST, true,
+                              rk == YC_REVERT_FRESH ? TR(chat_back_fresh_tip) : TR(chat_back_tip)))
                 ui_confirm_revert(t, turn - 1);
         }
         cui_box(ui, .width = CUI_FILL, .height = CUI_PX(1), .bg = ui_c(p->separator)) {}

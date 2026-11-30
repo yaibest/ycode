@@ -46,7 +46,7 @@ enum {
     EV_TOAST,          /* s1 text, i1 tone (0 info, 1 success, 2 danger) */
     EV_COMMANDS,       /* thread, s1 the agent's commands, JSON [{name, description, hint, group}] (yc_cmd_add): group "builtin",
                           "project", "user", "plugin", "skill" or "other"; the same kept for its agent (RK_AGENTOPTS "cmds:<agent>") */
-    EV_CHECKPOINTS,    /* thread, i1 turns with checkpoints, i2 the agent can rewind (revert possible) */
+    EV_CHECKPOINTS,    /* thread, i1 turns with checkpoints, i2 YC_REVERT_* (how it can go back), i3 the last handoff's turn (0 none) */
     EV_TRUNCATE,       /* thread, seq: items from seq on are gone (after a revert); ver the items' version */
     EV_GIT_DONE,       /* project, thread the root it was done in, i1 ok, i2 the CMD_GIT_* it answers, s1 message */
     EV_TERM_DATA,      /* thread: the root (EV_PROJECT i1, EV_THREAD i3) whose shell it is, not a thread; i3 the terminal (0..YC_TERMS-1), seq its shell's generation (CMD_TERM_OPEN's), s1 bytes (i1 of them),
@@ -209,6 +209,7 @@ enum { YC_WT_RETRY = 1, YC_WT_IN_PROJECT = 2, YC_WT_RECREATE = 3 };   /* CMD_WOR
  * a user item's status is how long its turn worked, in seconds (0 not known or not over); a
  * compaction's (the agent made its context smaller) is a tool status, running while it compacts, its text
  * "trigger \t tokens before \t tokens after" (trigger "manual" or "auto", 0 not known) */
+enum { YC_REVERT_NATIVE = 1, YC_REVERT_FRESH = 2 };   /* EV_CHECKPOINTS i2: the agent rewinds itself (after i3); a new session (G28) */
 enum { IT_USER = 1, IT_TEXT, IT_THOUGHT, IT_TOOL, IT_PLAN, IT_PERMISSION, IT_ERROR, IT_INFO, IT_COMPACT, IT_STEER };
 /* tool and plan step status, same order as cui_task_status */
 enum { TS_PENDING = 0, TS_RUNNING, TS_DONE, TS_FAILED, TS_SKIPPED };

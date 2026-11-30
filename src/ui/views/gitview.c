@@ -874,7 +874,7 @@ static void review_bar(cui_ctx *ui, ui_thread *t) {
     review_shown = review_revert_shown = false;
     if (!t->review.turn || M.diff_turn != t->review.turn || M.diff_thread != t->id) return;
     const yc_palette *p = ui_pal();
-    bool busy = ui_thread_busy(t), revert = t->can_revert && !busy;
+    bool busy = ui_thread_busy(t), revert = !busy && ui_revert_kind(t, t->review.turn - 1);
     review_shown = true;
     review_revert_shown = revert;
     int click = review_test_click;

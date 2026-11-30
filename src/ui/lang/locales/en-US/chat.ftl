@@ -176,3 +176,5 @@ chat-handoff-omitted = { $n ->
     [one] One earlier item was left out; the agent can read it with read_thread.
    *[other] { $n } earlier items were left out; the agent can read them with read_thread.
 }
+chat-back-fresh = ↺ Back to here (new session)
+chat-back-fresh-tip = Go back to before this message in a new session: the agent cannot rewind this far itself, so it starts again with the conversation up to here and loses what it had in mind

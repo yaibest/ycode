@@ -212,7 +212,11 @@ char *yc_handoff_make(const yc_item *items, int n, yc_handoff_opts *o) {
     yc_buf s = { 0 };
     char head[1024];
     const char *from = o->from ? o->from : "another agent";
-    if (o->after > 0)
+    if (o->restart)
+        snprintf(head, sizeof head, "This conversation was taken back to an earlier point and goes on in a new session. The conversation up to "
+                 "there is between the %s and %s lines below (the files are as they were then, unless the person kept them); then the "
+                 "person's new message, which is what to answer now.", open, close);
+    else if (o->after > 0)
         snprintf(head, sizeof head, "You are back in this conversation. While you were away, another coding agent (%s) went on with it in "
                  "this same folder: the files are as it left them. What happened since your last turn is between the %s and %s lines "
                  "below; then the person's new message, which is what to answer now.", from, open, close);

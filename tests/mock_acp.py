@@ -6,7 +6,7 @@ commands) come before the write. If the prompt contains "slow", the answer strea
 for about 20 seconds so cancellation can be tested. If the permission is
 allowed, the agent really writes mock-output.txt in its working directory.
 """
-import json, os, sys, threading, time, uuid
+import json, os, re, sys, threading, time, uuid
 
 out_lock = threading.Lock()
 pending = {}          # request id -> threading.Event + result slot
@@ -46,7 +46,7 @@ sessions = {}
 
 def run_prompt(rid, sid, text):
     cwd = sessions.get(sid, {}).get("cwd", ".")
-    if "hang" in text:   # a stop it never takes: only killing it ends the turn (ycode's force stop)
+    if re.search(r"\bhang\b", text):   # (a word: "change" is not it) a stop it never takes: only killing it ends the turn (ycode's force stop)
         update(sid, {"sessionUpdate": "agent_message_chunk", "messageId": "h", "content": {"type": "text", "text": "Working on it"}})
         while True: time.sleep(1)
     update(sid, {"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": "Reading the request. "}})
@@ -117,7 +117,7 @@ for line in sys.stdin:
               "authMethods": [], "agentCapabilities": {"loadSession": False, "sessionCapabilities": {"resume": {}}}}})
     elif m in ("session/new", "session/resume"):
         sid = p.get("sessionId") or ("mock-" + uuid.uuid4().hex[:8])
-        sessions[sid] = {"cwd": p.get("cwd", ".")}
+        sessions[sid] = {"cwd": p.get("cwd", "."), "new": m == "session/new"}
         send({"jsonrpc": "2.0", "id": rid, "result": {"sessionId": sid, "configOptions": CONFIG}})
         update(sid, {"sessionUpdate": "available_commands_update", "availableCommands": [   # its "/" commands (ACP's shape)
             {"name": "review", "description": "Review the changes so far", "input": {"hint": "[files]"}},
@@ -129,6 +129,10 @@ for line in sys.stdin:
         send({"jsonrpc": "2.0", "id": rid, "result": {"configOptions": CONFIG}})
     elif m == "session/prompt":
         text = " ".join(b.get("text", "") for b in p.get("prompt", []))
+        if os.environ.get("YCODE_DATA_DIR"):   # what it got and in which session, for the self tests (G28)
+            s0 = sessions.get(p.get("sessionId"), {})
+            with open(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-acp-prompt.txt"), "w") as f:
+                f.write(("new " if s0.get("new") else "resumed ") + str(p.get("sessionId")) + "\n" + text)
         threading.Thread(target=run_prompt, args=(rid, p["sessionId"], text), daemon=True).start()
     elif m == "session/cancel":
         cancelled.add(p.get("sessionId"))

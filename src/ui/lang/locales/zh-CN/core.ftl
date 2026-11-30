@@ -136,3 +136,5 @@ core-trash-no-home = 没有用户主目录，无法放进废纸篓。
 core-trash-unwritable = 无法写入废纸篓。
 core-trash-other-disk = 它和废纸篓不在同一个磁盘上。
 core-trash-failed = 无法移到废纸篓：{ $a }
+core-reverted-fresh = 已在新会话里回到这里：下一条消息会把到这里为止的对话交给 agent。
+core-rewind-fell-back = agent 没能回退它的对话，改为在新会话里回到这里。

@@ -67,9 +67,11 @@ mkdir -p "$GDIR"
 awk -v d="$GDIR" '/^#@@ groups$/ {on = 1; next} on && /^#@ group / {n++; f = sprintf("%s/g%03d.sh", d, n); print > f; next} on && n {print > f}' "$0"
 run_group() {   # run_group <file>: in a subshell, its own WORK; its status in <file>.rc
     local g=$1
+    local t0=$SECONDS
     ( WORK=$(mktemp -d "${TMPDIR:-/tmp}/ycode-tests.XXXXXX"); export YCODE_WORKTREES_DIR="$WORK/worktrees"; fail=0; LAST=
       . "$g"; rm -rf "$WORK"; exit $fail ) > "$g.out" 2>&1
     echo $? > "$g.rc"
+    echo "$((SECONDS - t0)) $(head -1 "$g" | awk '{print $3}')" > "$g.time"   # its seconds and number: the slowest are said at the end
 }
 pids=()
 wanted() { [ -z "${ONLY:-}" ] && return 0; local n; n=$(head -1 "$1" | awk '{print $3}'); [[ ",$ONLY," == *",$n,"* ]]; }   # ONLY=3,6: only those groups (not GROUPS: bash's own)
@@ -92,6 +94,7 @@ for g in "$GDIR"/g*.sh; do
     cat "$g.out"
     [ "$(cat "$g.rc" 2>/dev/null)" = 0 ] || fail=1
 done
+echo "slowest groups: $(cat "$GDIR"/g*.time 2>/dev/null | sort -rn | head -5 | awk '{printf "%s%s (%d s)", (NR > 1 ? ", " : ""), $2, $1}')"
 rm -rf "$WORK"
 exit $fail
 
@@ -1035,6 +1038,13 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: import listed=2 made=1 marked=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    agents' own sessions listed and imported"
 else echo "FAIL  agents' own sessions listed and imported"; grep "selftest: import\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; fail=1; fi
+# G28: back to here on an agent that cannot rewind (the ACP mock): the later turn cut, its message back in the composer,
+# the next message in a new session given the conversation up to there, worded as a restart
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_REVERTFRESH=1 "$BIN" 2>&1)
+if grep -q "selftest: revertfresh kind=2 cut=1 fresh=1 handed=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    back to here in a new session (an agent that cannot rewind)"
+else echo "FAIL  back to here in a new session"; grep "selftest: revertfresh\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; fail=1; fi
 # a thread's agent switched (mock to mock-claude): a note, no rewinding before it, the next message carries the
 # conversation so far (mock_claude writes down what it got), fenced (G27), the note keeping what went (G26, shot
 # switch-sent), the one after it only itself. Shot switch-agent

@@ -23,6 +23,7 @@ static struct {
     bool revert_open;
     int64_t revert_thread;
     int revert_turn;
+    bool revert_fresh;             /* G28: in a new session */
     bool discard_open, discard_untracked;
     int64_t discard_root;
     char discard_path[1024];
@@ -322,8 +323,16 @@ void ui_confirm_remove_project(int64_t project) {
 
 /* Back to after `turn`: the message that started the next one returns to the composer (its files with it,
  * an unsent draft kept above it), to edit and send again; keep_files leaves the files as they are. */
+/* how the thread can go back to after `turn`: the agent rewinding itself, or a new session (G28); 0 not */
+int ui_revert_kind(const ui_thread *t, int turn) {
+    if (!t || turn < 0) return 0;
+    if (t->can_revert && (!t->handoff_turn || turn > t->handoff_turn)) return YC_REVERT_NATIVE;   /* as the core's cmd_revert */
+    return t->can_restart ? YC_REVERT_FRESH : 0;
+}
+
 void ui_revert(ui_thread *t, int turn, bool keep_files) {
-    if (!t || !t->can_revert) return;   /* its agent cannot rewind: nothing changes (the button is not offered) */
+    int kind = ui_revert_kind(t, turn);
+    if (!kind) return;   /* it cannot go back: nothing changes (the button is not offered) */
     int users = 0;
     for (int i = 0; i < t->nitems; i++) {
         const ui_item *it = &t->items[i];
@@ -337,12 +346,13 @@ void ui_revert(ui_thread *t, int turn, bool keep_files) {
         }
         break;
     }
-    ui_cmd(CMD_REVERT, 0, t->id, NULL, NULL, turn, keep_files ? 1 : 0);
+    ui_cmd(CMD_REVERT, 0, t->id, NULL, NULL, turn, (keep_files ? 1 : 0) | (kind == YC_REVERT_FRESH ? 2 : 0));
 }
 
 void ui_confirm_revert(ui_thread *t, int turn) {
     D.revert_thread = t->id;
     D.revert_turn = turn;
+    D.revert_fresh = ui_revert_kind(t, turn) == YC_REVERT_FRESH;
     D.revert_open = true;
 }
 
@@ -406,7 +416,9 @@ void ui_dialogs(cui_ctx *ui) {
             if (kit_button(ui, "Quit", TR(dialog_quit_all_ok), KIT_BUTTON_DANGER, true)) { D.quit_open = false; M.quit_all = true; }
         }
     }
-    kit_dialog(ui, TR(dialog_revert_title), &D.revert_open, .description = D.revert_turn ? TR(dialog_revert_desc_turn) : TR(dialog_revert_desc_start)) {
+    const char *rdesc = D.revert_fresh ? (D.revert_turn ? TR(dialog_revert_fresh_desc_turn) : TR(dialog_revert_fresh_desc_start))
+                                       : D.revert_turn ? TR(dialog_revert_desc_turn) : TR(dialog_revert_desc_start);
+    kit_dialog(ui, TR(dialog_revert_title), &D.revert_open, .description = rdesc) {
         kit_dialog_footer(ui) {
             if (kit_button(ui, "Cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) D.revert_open = false;
             bool keep = kit_button(ui, "Keep", TR(dialog_revert_keep), KIT_BUTTON_NEUTRAL, true);

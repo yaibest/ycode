@@ -450,10 +450,7 @@ static yc_thread *cmd_new_thread(int64_t project_id, const char *agent, bool wor
     yc_emit_thread(t);
     if (t->wt_state) yc_emit_worktree(t);
     else yc_thread_branch_later(t);
-    yc_msg *c = yc_msg_new(EV_CHECKPOINTS);
-    c->thread = t->id;
-    c->i2 = t->driver->can_rollback(t);
-    yc_emit(c);
+    yc_emit_checkpoints(t);
     if (prompt && *prompt) cmd_prompt(t, prompt, files_json);
     return t;
 }
@@ -555,11 +552,7 @@ static void switch_agent(yc_thread *t, const yc_agent *a) {
     free(note);
     yc_save_thread(t);
     yc_emit_thread(t);
-    yc_msg *c = yc_msg_new(EV_CHECKPOINTS);
-    c->thread = t->id;
-    c->i1 = t->turn;
-    c->i2 = t->driver->can_rollback(t);   /* nothing before a handoff can be rewound */
-    yc_emit(c);
+    yc_emit_checkpoints(t);   /* nothing before a handoff can be rewound natively */
 }
 
 /* model: one of that agent's models picked with it (the model menu's other profiles), set when its session starts */
@@ -696,17 +689,22 @@ static void cmd_prompt(yc_thread *t, const char *text, const char *files_json) {
     /* the first message since its agent was switched: the conversation so far goes with it (the item shows the message) */
     if (t->handoff_from >= 0) {
         char from[128] = "";   /* the agent it was: the last switch's note names it ("\x01core-agent-switched…\x1f<was>\x1f<now>") */
-        static const char tag[] = "\x01" "core-agent-switched";
+        static const char tag[] = "\x01" "core-agent-switched", again[] = "\x01" "core-reverted-fresh";
         int note = -1;
-        for (int i = t->nitems - 1; i >= 0 && note < 0; i--)
-            if (t->items[i].kind == IT_INFO && t->items[i].text.p && !strncmp(t->items[i].text.p, tag, sizeof tag - 1)) {
+        bool restart = false;   /* G28: the newest is a revert in a new session: worded as the same agent starting again */
+        for (int i = t->nitems - 1; i >= 0 && note < 0; i--) {
+            const char *nt = t->items[i].kind == IT_INFO ? t->items[i].text.p : NULL;
+            if (!nt) continue;
+            if (!strncmp(nt, again, sizeof again - 1)) { note = i; restart = true; }
+            else if (!strncmp(nt, tag, sizeof tag - 1)) {
                 note = i;
-                const char *s = strchr(t->items[i].text.p, '\x1f');
+                const char *s = strchr(nt, '\x1f');
                 if (s) snprintf(from, sizeof from, "%.*s", (int)strcspn(s + 1, "\x1f"), s + 1);
             }
+        }
         /* G25: the agent's window is not known yet (it has not run here): the default budget */
         yc_handoff_opts ho = { .after = t->handoff_from, .from = from[0] ? from : NULL, .message = text,
-                               .budget = yc_handoff_budget(0, strlen(text)), .thread_id = t->id };
+                               .budget = yc_handoff_budget(0, strlen(text)), .thread_id = t->id, .restart = restart };
         p->text = yc_handoff_make(t->items, t->nitems, &ho);
         if (note >= 0) {   /* G26: the note shows what went (its input) and whether some was left out (its output: the count) */
             yc_item *n = &t->items[note];
@@ -788,13 +786,18 @@ static void cmd_cancel(yc_thread *t) {
  * and the files would disagree, so nothing is touched. */
 static void revert_apply(yc_thread *t, int turn, bool keep_files);
 
-static void cmd_revert(yc_thread *t, int turn, bool keep_files) {
+static void revert_fresh(yc_thread *t, int turn, bool keep_files);
+
+/* fresh: in a new session (G28), whatever the agent can do; else natively, which falls back to fresh when the agent
+ * fails to rewind */
+static void cmd_revert(yc_thread *t, int turn, bool keep_files, bool fresh) {
     if (t->status == TH_RUNNING || t->status == TH_STARTING) { yc_toast(YC_T("core-stop-first"), 0); return; }
-    if (turn < 0 || turn >= t->turn) return;
-    if (!t->driver->can_rollback(t) || (t->handoff_turn && turn <= t->handoff_turn)) { yc_toast(YC_T("core-no-rewind"), 0); return; }   /* G20: the turns before a switch */
+    if (turn < 0 || turn >= t->turn || t->parent) return;
     if (t->revert_turn >= 0) { yc_toast(YC_T("core-agent-busy"), 0); return; }   /* one asked, not answered yet */
+    bool native = t->driver->can_rollback(t) && !(t->handoff_turn && turn <= t->handoff_turn);   /* G20: the turns before a handoff */
+    if (fresh || !native) { revert_fresh(t, turn, keep_files); return; }
     int r = t->driver->rollback(t, turn);
-    if (r == YC_ROLLBACK_FAILED) { yc_toast(YC_T("core-rewind-failed"), 2); return; }
+    if (r == YC_ROLLBACK_FAILED) { yc_toast(YC_T("core-rewind-fell-back"), 1); revert_fresh(t, turn, keep_files); return; }
     if (r == YC_ROLLBACK_ASKED) { t->revert_turn = turn; t->revert_keep = keep_files; return; }   /* yc_rollback_answered */
     revert_apply(t, turn, keep_files);
 }
@@ -802,7 +805,8 @@ static void cmd_revert(yc_thread *t, int turn, bool keep_files) {
 void yc_rollback_answered(yc_thread *t, bool ok) {
     int turn = t->revert_turn;
     t->revert_turn = -1;
-    if (turn < 0 || !ok) return;   /* refused: nothing touched (the driver said why) */
+    if (turn < 0) return;
+    if (!ok) { yc_toast(YC_T("core-rewind-fell-back"), 1); revert_fresh(t, turn, t->revert_keep); return; }   /* G28: refused, a new session instead */
     revert_apply(t, turn, t->revert_keep);
 }
 
@@ -824,11 +828,39 @@ static void revert_apply(yc_thread *t, int turn, bool keep_files) {
     t->counts_dirty = true;
     yc_emit_summary(t);
     if (!keep_files) yc_job_restore(t, turn);   /* kept: only the conversation went back */
+    yc_emit_checkpoints(t);
+}
+
+/* EV_CHECKPOINTS: the turns with checkpoints, how it can go back (YC_REVERT_*), the turn of the last handoff (the
+ * turns up to it are not rewound natively) */
+void yc_emit_checkpoints(yc_thread *t) {
     yc_msg *c = yc_msg_new(EV_CHECKPOINTS);
     c->thread = t->id;
     c->i1 = t->turn;
-    c->i2 = 1;
+    c->i2 = t->parent || !t->driver ? 0 : (t->driver->can_rollback(t) ? YC_REVERT_NATIVE : 0) | YC_REVERT_FRESH;   /* a sub-agent's: not */
+    c->i3 = t->handoff_turn;
     yc_emit(c);
+}
+
+/* G28: back to after `turn` on any agent. Its session goes, and the ones parked (they have the later turns too);
+ * the next message starts a new session carrying the conversation as it is then (handoff.c, worded as a restart);
+ * the turns up to `turn` are not rewound natively after (handoff_turn). The files as for a rewind */
+static void revert_fresh(yc_thread *t, int turn, bool keep_files) {
+    if (t->drv) t->driver->shutdown(t);
+    free(t->session);
+    t->session = NULL;
+    free(t->resume_at);
+    t->resume_at = NULL;
+    yc_save_resume(t);
+    free(t->parked);
+    t->parked = NULL;
+    t->handoff_from = 0;
+    t->handoff_turn = turn;
+    if (t->id > 0) { yc_store_set_handoff(t->id, t->handoff_turn); yc_store_set_parked(t->id, t->handoff_from, NULL); }
+    revert_apply(t, turn, keep_files);
+    yc_add_note(t, IT_INFO, YC_T("core-reverted-fresh"));
+    yc_save_thread(t);
+    yc_emit_thread(t);
 }
 
 /* ---- dispatch ---- */
@@ -915,7 +947,7 @@ static void handle(yc_msg *m) {
         else if (t) yc_want_put(t, m->s1, m->s2);   /* no session yet: its start takes it (an old thread shows its agent's last options) */
         break;
     case CMD_RENAME_THREAD: if (t) yc_ev_title(t, m->s1); break;
-    case CMD_REVERT: if (t) cmd_revert(t, m->i1, m->seq == 1); break;
+    case CMD_REVERT: if (t) cmd_revert(t, m->i1, (m->seq & 1) != 0, (m->seq & 2) != 0); break;   /* seq: 1 keep the files, 2 in a new session */
     case CMD_WORKTREE: if (t) yc_wt_command(t, m->i1); break;
     case CMD_REVIEWED: if (t && t->review.turn && (m->i1 == 0 || m->i1 == t->review.turn)) yc_set_review(t, NULL); break;
     case CMD_ATTACH_IMAGE: yc_attach_image(m->thread, m->project, m->seq, m->blob, m->nblob, m->i1 == 1); m->blob = NULL; m->nblob = 0; break;   /* the bytes are its */
@@ -1198,11 +1230,7 @@ void yc_greet(uint32_t client, const char *name) {
         if (t->pinned || t->archived || t->snooze_until) marks_emit(t);
         if (t->wt_state != YC_WT_NONE && t->wt_state != YC_WT_READY) yc_emit_worktree(t);
         if (t->agent_next) agent_next_emit(t);
-        yc_msg *c = yc_msg_new(EV_CHECKPOINTS);
-        c->thread = t->id;
-        c->i1 = t->turn;
-        c->i2 = !t->parent && t->driver->can_rollback(t);   /* a sub-agent's conversation is not rewound */
-        yc_emit(c);
+        yc_emit_checkpoints(t);
     }
     (void)name;
     char *key = yc_window_key(client);
