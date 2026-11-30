@@ -169,3 +169,10 @@ chat-worktree-recreate = Make it again
 composer-switch-next = { $agent } takes over with your next message.
 composer-switch-undo = Undo
 composer-switch-keep = stays
+chat-handoff-show = Show what was sent
+chat-handoff-hide = Hide what was sent
+chat-handoff-whole = The whole conversation went with it.
+chat-handoff-omitted = { $n ->
+    [one] One earlier item was left out; the agent can read it with read_thread.
+   *[other] { $n } earlier items were left out; the agent can read them with read_thread.
+}

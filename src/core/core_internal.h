@@ -433,7 +433,20 @@ bool yc_term_busy(void);                   /* termhost.c: a terminal runs a prog
 void yc_greet(uint32_t client, const char *name);   /* core.c: everything a client shows, then EV_HELLO */
 yc_thread *yc_new_thread(int64_t project, const char *agent, bool worktree, const char *prompt, int64_t origin, const char *choices);   /* core.c: made by the core (mcp.c) */
 /* handoff.c: the first message to an agent taking a thread over: the conversation so far, then message */
-char *yc_handoff_text(const yc_item *items, int n, int after, const char *from, const char *message);   /* after: 0 all */
+typedef struct {
+    int after;              /* back to an agent: only what came after this item's seq; 0 all */
+    const char *from;       /* the agent it was, for the preamble; NULL "another agent" */
+    const char *message;    /* the person's new message, last */
+    size_t budget;          /* the conversation's bytes (yc_handoff_budget); 0 the default */
+    int64_t thread_id;      /* named for read_thread when items were left out; 0 not */
+    int omitted;            /* out: items left out */
+} yc_handoff_opts;
+char *yc_handoff_make(const yc_item *items, int n, yc_handoff_opts *o);
+char *yc_handoff_text(const yc_item *items, int n, int after, const char *from, const char *message);   /* after: 0 all; the default budget */
+size_t yc_handoff_budget(int window_tokens, size_t message);   /* G25: min(64 KB, 30% of the window less the message); 16 KB unknown (0) */
+char *yc_handoff_page(const yc_item *items, int n, int before, size_t budget);   /* read_thread: the items before seq `before` (0 all) */
+char *yc_handoff_item(const yc_item *it, size_t offset);   /* read_thread: one item whole, 4000 bytes from offset */
+int yc_fence_len(const char *s, size_t n, char mark, int least);   /* G27: one more than the longest run of mark in s, at least least */
 char *yc_res_imports(const char *root, yc_rkey key, const char *extra, size_t *n, char **err);   /* import_scan.c: RK_IMPORTS */
 char *yc_res_perms(const char *root, yc_rkey key, const char *extra, size_t *n, char **err);     /* fs/perms.c: RK_PERMS */
 char *yc_import_known_sessions(void);    /* the loop's: "agent \t session \t thread" a line each, RK_IMPORTS' extra */

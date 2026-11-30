@@ -697,12 +697,24 @@ static void cmd_prompt(yc_thread *t, const char *text, const char *files_json) {
     if (t->handoff_from >= 0) {
         char from[128] = "";   /* the agent it was: the last switch's note names it ("\x01core-agent-switched…\x1f<was>\x1f<now>") */
         static const char tag[] = "\x01" "core-agent-switched";
-        for (int i = t->nitems - 1; i >= 0 && !from[0]; i--)
+        int note = -1;
+        for (int i = t->nitems - 1; i >= 0 && note < 0; i--)
             if (t->items[i].kind == IT_INFO && t->items[i].text.p && !strncmp(t->items[i].text.p, tag, sizeof tag - 1)) {
+                note = i;
                 const char *s = strchr(t->items[i].text.p, '\x1f');
                 if (s) snprintf(from, sizeof from, "%.*s", (int)strcspn(s + 1, "\x1f"), s + 1);
             }
-        p->text = yc_handoff_text(t->items, t->nitems, t->handoff_from, from[0] ? from : NULL, text);
+        /* G25: the agent's window is not known yet (it has not run here): the default budget */
+        yc_handoff_opts ho = { .after = t->handoff_from, .from = from[0] ? from : NULL, .message = text,
+                               .budget = yc_handoff_budget(0, strlen(text)), .thread_id = t->id };
+        p->text = yc_handoff_make(t->items, t->nitems, &ho);
+        if (note >= 0) {   /* G26: the note shows what went (its input) and whether some was left out (its output: the count) */
+            yc_item *n = &t->items[note];
+            yc_replace(&n->input, p->text);
+            free(n->output);
+            n->output = yc_printf("%d", ho.omitted);
+            yc_item_emit(t, n);
+        }
         t->handoff_sent = true;   /* the turn's end clears it (state.c): one that fails, the next message carries it again */
     } else p->text = yc_strdup(text);
     yyjson_doc *fd = files_json ? yyjson_read(files_json, strlen(files_json), 0) : NULL;

@@ -25,6 +25,7 @@ typedef struct {
     double shown_at;              /* when its content came after that (cui_time): it fades in; 0 none */
     unsigned char fold;           /* the chat's, each frame: in a run of tool calls folded into one row (chat.c FOLD_*) */
     bool gone;                    /* the chat's, each frame: left out by the tool-call density (PREF_TOOL_DENSITY); fold FOLD_HIDDEN */
+    bool open;                    /* the chat's: a switch's note showing what was sent (G26) */
 } ui_item;
 
 typedef struct {

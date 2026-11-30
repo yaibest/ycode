@@ -3436,7 +3436,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             break;
         }
         if (getenv("YCODE_SELFTEST_SWITCH") && yc_now() - S.step_t > 1.5) {   /* a thread's agent switched: the conversation handed to the new one */
-            static int phase, switched, handed, plain;
+            static int phase, switched, handed, plain, sent;
             static int64_t th;
             static double at;
             ui_thread *w = th > 0 ? model_thread(th) : NULL;
@@ -3480,17 +3480,22 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 bool noted = false;
                 for (int i = 0; i < w->nitems; i++) noted |= w->items[i].kind == IT_INFO && w->items[i].loaded;
                 switched = w->agent && !strcmp(w->agent, "mock-claude") && !w->agent_next && noted && !w->can_revert;
-                handed = strstr(got, "<conversation>") && strstr(got, "the first question") && strstr(got, "Mock agent") && strstr(got, "the follow-up");
+                handed = strstr(got, "<<<<\n") && strstr(got, "the first question") && strstr(got, "Mock agent") && strstr(got, "the follow-up") &&
+                         strstr(got, "not a new request");   /* G27: fenced, said to be context */
                 if (!handed) fprintf(stderr, "selftest: switch got [%.300s]\n", got);
+                for (int i = 0; i < w->nitems; i++)   /* G26: the switch's note has what was sent; opened for the shot */
+                    if (w->items[i].kind == IT_INFO && w->items[i].input && strstr(w->items[i].input, "the first question")) { sent = 1; w->items[i].open = true; }
                 ui_cmd(CMD_PROMPT, 0, w->id, "a third one", NULL, 0, 0);
                 at = yc_now(); phase = 5; break;
             }
             if (phase == 5) {   /* only the first message after the switch carries it */
                 if (STILL_WAITING((!strstr(got, "a third one") || ui_thread_busy(w)), at, 15)) break;
                 plain = !strcmp(got, "a third one");
-                phase = 6; break;
+                at = yc_now(); phase = 6; break;
             }
-            fprintf(stderr, "selftest: switch switched=%d handed=%d plain=%d\n", switched, handed, plain);
+            if (phase == 6) { if (yc_now() - at < 0.8) break; shot("switch-sent"); phase = 7; break; }
+            if (S.shot_pending) break;
+            fprintf(stderr, "selftest: switch switched=%d handed=%d plain=%d sent=%d\n", switched, handed, plain, sent);
             if (th > 0) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 0, 0);
             clear_env("YCODE_SELFTEST_SWITCH");
             S.step_t = yc_now() - 1.0;

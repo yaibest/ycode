@@ -37,6 +37,8 @@ typedef struct conn {
     int64_t held_thread;
     double held_until;
     char *held_id;            /* its JSON-RPC id, as JSON */
+    int read_before, read_item;   /* read_thread's: the page before this item, or this item whole (G24); 0 none */
+    size_t read_offset;
     struct conn *next;
 } conn;
 
@@ -240,8 +242,11 @@ static const char TOOLS[] =
     "{\"tools\":["
     "{\"name\":\"list_threads\",\"description\":\"List the threads (conversations with coding agents) of this project in ycode, newest first: "
     "id, title, agent, status.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
-    "{\"name\":\"read_thread\",\"description\":\"Read another thread's conversation in this project: the person's messages, the agent's replies, "
-    "its tool calls.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"thread_id\":{\"type\":\"integer\"}},\"required\":[\"thread_id\"]}},"
+    "{\"name\":\"read_thread\",\"description\":\"Read a thread's conversation in this project: the person's messages, the agent's replies, "
+    "its tool calls, the newest that fit; where items were left out a line names them. before_item: the items before that one instead "
+    "(to page back). item: that one item whole (a long one in parts, from offset).\",\"inputSchema\":{\"type\":\"object\",\"properties\":{"
+    "\"thread_id\":{\"type\":\"integer\"},\"before_item\":{\"type\":\"integer\"},\"item\":{\"type\":\"integer\"},"
+    "\"offset\":{\"type\":\"integer\"}},\"required\":[\"thread_id\"]}},"
     "{\"name\":\"start_thread\",\"description\":\"Start a new thread in this project that works on a task with a coding agent, by default in a "
     "git worktree of its own so its changes stay apart. Returns its id; call wait_thread to wait for it to finish (do not poll). "
     "A thread started this way cannot start threads itself.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{"
@@ -296,20 +301,22 @@ static void answer_wait(conn *c, yc_thread *t, bool timed_out) {
     c->held_id = NULL;
 }
 
+/* G24: the newest items that fit in MCP_READ_MAX (or those before read_before), whole; or one item from an offset */
 static void answer_read(conn *c, yc_thread *t) {
-    char *full = yc_handoff_text(t->items, t->nitems, 0, NULL, "");
-    const char *a = strstr(full, "<conversation>"), *b = a ? strstr(a, "</conversation>") : NULL;   /* the conversation, not the preamble */
-    char *text;
-    if (a && b) {
-        a += strlen("<conversation>");
-        size_t n = (size_t)(b - a);
-        if (n > MCP_READ_MAX) { a = b - MCP_READ_MAX; n = MCP_READ_MAX; }
-        text = yc_printf("Thread %lld \"%s\" (%s, %s):\n%.*s", (long long)t->id, t->title ? t->title : "", t->agent ? t->agent : "?",
-                         status_name(t), (int)n, a);
-    } else text = yc_strdup(full);
+    char *body = NULL, *text;
+    if (c->read_item > 0) {
+        const yc_item *it = NULL;
+        for (int i = 0; i < t->nitems && !it; i++) if (t->items[i].seq == c->read_item) it = &t->items[i];
+        body = it ? yc_handoff_item(it, c->read_offset) : yc_printf("Thread %lld has no item %d.", (long long)t->id, c->read_item);
+        text = yc_strdup(body);
+    } else {
+        body = yc_handoff_page(t->items, t->nitems, c->read_before, MCP_READ_MAX);
+        text = yc_printf("Thread %lld \"%s\" (%s, %s):\n%s", (long long)t->id, t->title ? t->title : "", t->agent ? t->agent : "?",
+                         status_name(t), body);
+    }
     send_tool(c, c->held_id, text, false);
     free(text);
-    free(full);
+    free(body);
     c->held = 0;
     free(c->held_id);
     c->held_id = NULL;
@@ -389,6 +396,10 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
         yc_thread *t = visible(me, tid);
         if (!t) { send_tool(c, id, "No such thread in this project.", true); return; }
         hold(c, 2, t->id, 30, id);
+        c->read_before = (int)yyjson_get_int(yyjson_obj_get(args, "before_item"));
+        c->read_item = (int)yyjson_get_int(yyjson_obj_get(args, "item"));
+        int64_t off = yyjson_get_int(yyjson_obj_get(args, "offset"));
+        c->read_offset = off > 0 ? (size_t)off : 0;
         if (t->loaded) answer_read(c, t);
         else yc_thread_load(t);   /* the timer answers once its items are here */
         return;

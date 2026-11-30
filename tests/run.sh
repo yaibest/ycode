@@ -1036,10 +1036,11 @@ if grep -q "selftest: import listed=2 made=1 marked=1" <<<"$out" && grep -q "sel
 then echo "ok    agents' own sessions listed and imported"
 else echo "FAIL  agents' own sessions listed and imported"; grep "selftest: import\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; fail=1; fi
 # a thread's agent switched (mock to mock-claude): a note, no rewinding before it, the next message carries the
-# conversation so far (mock_claude writes down what it got), the one after it only itself. Shot switch-agent
+# conversation so far (mock_claude writes down what it got), fenced (G27), the note keeping what went (G26, shot
+# switch-sent), the one after it only itself. Shot switch-agent
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_SWITCH=1 "$BIN" 2>&1)
-if grep -q "selftest: switch switched=1 handed=1 plain=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+if grep -q "selftest: switch switched=1 handed=1 plain=1 sent=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    thread's agent switched, the conversation handed over"
 else echo "FAIL  thread's agent switched, the conversation handed over"; grep "selftest: switch\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; fail=1; fi
 # ycode's MCP service: mock-claude calls it over HTTP with the token of its --mcp-config (none: 401), lists the

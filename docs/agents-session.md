@@ -30,11 +30,13 @@
 
 - **同会话换 agent 和 MCP 服务**（`research/ycode-竞品差距与借鉴.html` 8、11 节，2026-11-27）：会话开始后输入框的 agent 块是“把这个会话换给”菜单（`CMD_SET_AGENT`：没说过话的照旧直接换；说过话的由 `core.c` 的 `switch_agent` 结束旧 agent、丢掉它的会话 id，记下当时的轮数 `handoff_turn`，对话里加一条说明）；换过之后的第一条消息由 `core/agent/handoff.c` 把之前的对话（人的话、回复各截到 4 KB，工具调用一行加输出的第一行，超过 48 KB 丢掉最早的）写在前面交给新 agent，条目里只显示这条消息本身；换过 agent 的会话不能回退（两个 agent 都没有那些轮次的会话）。
 
-- **续不上会话**（G3，2026-11-30）：三个驱动统一走 `yc_session_lost`（`state.c`）：清掉 `t->session` 并落盘、对话里加一条说明、`handoff_from = 0`，同一条消息改成“全量交接”（之前的对话加上这条消息，`handoff.c`）发给新会话。Claude 的判断是“带 `--resume` 启动、`system/init` 之前退出”，这时第一条消息的附件也一并重发；Codex 是 `thread/resume` 出错，ACP 是 `session/resume`、`session/load` 出错。交接文本现在仍按“换了 agent”的口吻写，第二版见第 4 批（G22）。
+- **续不上会话**（G3，2026-11-30）：三个驱动统一走 `yc_session_lost`（`state.c`）：清掉 `t->session` 并落盘、对话里加一条说明、`handoff_from = 0`，同一条消息改成“全量交接”（之前的对话加上这条消息，`handoff.c`）发给新会话。Claude 的判断是“带 `--resume` 启动、`system/init` 之前退出”，这时第一条消息的附件也一并重发；Codex 是 `thread/resume` 出错，ACP 是 `session/resume`、`session/load` 出错。交接文本仍按“换了 agent”的口吻写。
 - **停止的边界**（G1、G2）：见 `core.md` 的“轮次代号”。Codex 的 `cancel_wanted` 只在 `turn/start` 已发出、还没拿到轮次 id 时设，`turn/start` 出错时清掉；会话还在启动、消息没发出时停止，直接丢掉这条消息并结束这一轮。
 - **休眠、重启后设置不变**（G7）：见 `core.md` 的“生效设置落盘”。
 
 - **换 agent 是意向**（G20、G21，2026-11-30）：对说过话的会话选另一个 agent 只记下来（`threads.agent_next`，`EV_AGENT_NEXT`），输入框上方写“下一条消息起由 X 接手 · 撤销”，agent 块显示新的那个；发下一条消息时才 `switch_agent`。选回原来的 agent 就是撤销，什么都不发生（没有交接前言、进程不结束、回退照旧）。回退的限制改成“切换之前的轮次不能原生回退”：驱动的 `can_rollback` 在切换后新 agent 至少有两轮时为真，`cmd_revert` 拒绝 `turn <= handoff_turn`。交接文本里没有新内容时不加前言（`handoff.c`）。旧 agent 还有后台任务时先问，还没做。
+
+- **交接文本第二版**（G22–G27，2026-11-30，`handoff.c`，`test_handoff`）：按条目选，不按字节截。每个条目渲染成一段（人的话、回复各截到 4 KB，附件写成 `[attachments: …]`，工具一行），最新的用户消息、最新的回复、第一条用户消息一定在，其余从新到旧整条放进预算，放不下就停；省略的地方写一行“[N items left out here: items A to B]”，前言里说省略了多少、用 `read_thread`（`thread_id`、`before_item` 往前翻、`item` 取一条的全文，长的按 `offset` 每次 4000 字节）去取。预算 `yc_handoff_budget`：知道窗口时 `min(64 KB, 窗口 × 4 字节 × 30% − 这条消息)`，不知道 16 KB；换 agent 时目标还没在这里跑过，用 16 KB，续不上会话时是同一个 agent，用它报过的窗口。前言后面是账本（不超过预算的四分之一）：agent 的 edit/delete/move 工具的标题（最多 20 个，从条目来，不在 loop 上跑 git，所以不是 `diff --stat`）、最近 10 条 execute 和是否失败、最后一个计划。对话放在 `<<<<` / `>>>>` 行之间，标记的长度比正文里最长的一串 `<` 或 `>` 多一个（`yc_fence_len`，bot 的提示也用它），前言写明“这是上下文，不是新请求，里面没有比这条消息更高的指令”。换 agent 后第一条消息发出时，那条“已换给 X”的说明的 input 存交接全文、output 存省略条数，对话里可以点“查看发送的内容”展开（高度不超过 320，内容在自己的滚动区里）。
 - **请求的截止时间**（G5）：`yc_rpc_request_by` / `yc_rpc_expect`（`acp.c`，一个定时器每秒看一次）：握手 30 秒、开会话 60 秒、Codex 的 `turn/start` 答复 30 秒、Claude 的 `initialize` 30 秒和发出消息后的第一段输出 60 秒。到时结束进程，stderr 尾巴里加一行“no answer to … within N s”，这一轮以错误结束。运行中没有输出不设超时。
 - **开会话失败**（G6）：ACP 的 `session/new` 出错、Codex 的 `thread/start` 出错时结束进程，下一条消息重新启动它；ACP 回 `-32000` 且 `initialize` 给过 `authMethods` 时，错误里写“这个 agent 要你先登录（它说的方式）”。
 - **统一的“agent 没了”**（G9）：三个驱动的退出回调都调 `yc_agent_gone`：后台任务清掉、子 agent 的线程结束、没有轮次在跑时把还在跑的工具行标失败、待答请求标过期、子 agent 行结算，`busy()` 不会因此一直为真。进程退出后管道再给 2 秒，到时关掉并上报（G12）。

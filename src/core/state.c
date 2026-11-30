@@ -450,7 +450,10 @@ char *yc_session_lost(yc_thread *t, const char *note) {
     int user = -1;   /* the message being sent: the last one of the user's */
     for (int i = t->nitems - 1; i >= 0 && user < 0; i--) if (t->items[i].kind == IT_USER) user = i;
     char *msg = yc_strdup(user >= 0 && t->items[user].text.p ? t->items[user].text.p : "");
-    char *text = yc_handoff_text(t->items, user >= 0 ? user : t->nitems, 0, NULL, msg);
+    int window = 0;   /* G25: the same agent: its window as it last said ("used size\tcost") */
+    if (t->usage) sscanf(t->usage, "%*d %d", &window);
+    yc_handoff_opts ho = { .message = msg, .budget = yc_handoff_budget(window, strlen(msg)), .thread_id = t->id };
+    char *text = yc_handoff_make(t->items, user >= 0 ? user : t->nitems, &ho);
     free(msg);
     yc_add_note(t, IT_INFO, note);
     t->handoff_from = 0;

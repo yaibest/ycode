@@ -121,3 +121,7 @@ chat-worktree-recreate = 重新创建
 composer-switch-next = 下一条消息起由 { $agent } 接手。
 composer-switch-undo = 撤销
 composer-switch-keep = 不换
+chat-handoff-show = 查看发送的内容
+chat-handoff-hide = 收起发送的内容
+chat-handoff-whole = 整个对话都发过去了。
+chat-handoff-omitted = 省略了较早的 { $n } 条，agent 可以用 read_thread 读取。

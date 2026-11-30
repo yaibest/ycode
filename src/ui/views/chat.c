@@ -1156,6 +1156,22 @@ static void compact_item(cui_ctx *ui, const ui_item *it) {
     }
 }
 
+/* a note; a switch's (G26) can show what was sent to the new agent: the handoff whole, in a box that scrolls */
+#define SENT_MAX_H 320.0f
+static void info_item(cui_ctx *ui, ui_item *it, const char *text) {
+    kit_text(ui, yc_tr_core_rot(text), .small = true, .tone = KIT_TONE_DIM, .fill = true);
+    if (!it->input || !*it->input) return;
+    if (kit_link(ui, "sent", it->open ? TR(chat_handoff_hide) : TR(chat_handoff_show))) it->open = !it->open;
+    if (!it->open) return;
+    int omitted = it->output ? atoi(it->output) : 0;
+    kit_text(ui, omitted ? TRS(chat_handoff_omitted, TN("n", omitted)) : TR(chat_handoff_whole), .small = true, .tone = KIT_TONE_DIM);
+    cui_scroll_info si = cui_scroll_get(ui, "sent-text");
+    float h = si.content_h > 0 && si.content_h < SENT_MAX_H ? si.content_h : SENT_MAX_H;   /* its text's height, at most SENT_MAX_H */
+    cui_scroll(ui, .id = "sent-text", .width = CUI_FILL, .height = CUI_PX(h)) {
+        cui_selectable(ui, "sent-sel") { kit_text(ui, it->input, .small = true, .mono = true, .fill = true); }
+    }
+}
+
 static void render_item(cui_ctx *ui, ui_thread *t, ui_item *it, bool last, bool running, int turn, bool current_turn, int turn_ended) {
     cui_push_id_int(ui, it->seq);
     const char *text = it->text.p ? it->text.p : "";
@@ -1195,7 +1211,7 @@ static void render_item(cui_ctx *ui, ui_thread *t, ui_item *it, bool last, bool 
         kit_alert(ui, TR(chat_error), yc_tr_core_rot(text), KIT_TONE_ERROR);   /* the core's notes come as ids */
         limit_line(ui, t, it);
         break;
-    case IT_INFO: kit_text(ui, yc_tr_core_rot(text), .small = true, .tone = KIT_TONE_DIM, .fill = true); break;
+    case IT_INFO: info_item(ui, it, text); break;
 
     }
     if (turn_ended > 0) turn_end(ui, turn_ended);
