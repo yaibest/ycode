@@ -80,6 +80,8 @@ def run_prompt(rid, sid, text):
         allowed = outcome.get("optionId") in ("allow", "always")
     if allowed:
         with open(os.path.join(cwd, "mock-output.txt"), "a") as f: f.write("hello from the mock agent\n")
+        if "broken code" in text:   # lint step 3: a C file with a "(" never closed, as a careless turn would leave it
+            with open(os.path.join(cwd, "broken.c"), "w") as f: f.write("int f(void) {\n    return (1;\n}\n")
         update(sid, {"sessionUpdate": "tool_call_update", "toolCallId": tc, "status": "completed",
                      "content": [{"type": "content", "content": {"type": "text", "text": "Wrote 26 bytes"}}]})
     else:

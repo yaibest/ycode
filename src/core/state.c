@@ -194,11 +194,7 @@ void yc_emit_summary(yc_thread *t) {
         if (t->items[i].kind == IT_PERMISSION && !t->items[i].resolved && t->items[i].token) { ask = &t->items[i]; left--; }
     char *blob = summary_tasks(t);   /* its background tasks and this turn's sub-agents */
     if (blob) { m->blob = blob; m->nblob = strlen(blob); }
-    if (t->review.turn) {   /* the turn waiting for review */
-        char s[YC_REVIEW_TEXT];
-        yc_review_put(s, sizeof s, &t->review);
-        m->s4 = yc_strdup(s);
-    }
+    if (t->review.turn) m->s4 = yc_review_text(t);   /* the turn waiting for review, its new problems listed */
     if (ask) {
         m->seq = ask->seq;
         m->s1 = yc_strdup(ask->title);
@@ -210,13 +206,24 @@ void yc_emit_summary(yc_thread *t) {
     yc_emit(m);
 }
 
-void yc_set_review(yc_thread *t, const yc_review *r) {
+void yc_set_review(yc_thread *t, const yc_review *r) { yc_set_review_list(t, r, NULL); }
+
+/* the review and its new problems' list (lint step 3), kept in the row after the counts' line */
+char *yc_review_text(const yc_thread *t) {
+    char s[YC_REVIEW_TEXT];
+    yc_review_put(s, sizeof s, &t->review);
+    if (!s[0]) return NULL;
+    return t->review_list && *t->review_list ? yc_printf("%s\n%s", s, t->review_list) : yc_strdup(s);
+}
+
+void yc_set_review_list(yc_thread *t, const yc_review *r, const char *list) {
     yc_review none = { 0 };
     t->review = r ? *r : none;
+    yc_replace(&t->review_list, r ? list : NULL);
     if (t->id > 0) {
-        char s[YC_REVIEW_TEXT];
-        yc_review_put(s, sizeof s, &t->review);
-        yc_store_set_review(t->id, s[0] ? s : NULL);
+        char *s = yc_review_text(t);
+        yc_store_set_review(t->id, s);
+        free(s);
     }
     yc_emit_summary(t);
 }
@@ -294,6 +301,7 @@ void yc_thread_free(yc_thread *t) {
     free(t->agent_next);
     free(t->agent_next_model);
     free(t->wt_base);
+    free(t->review_list);
     yc_pending_free(t->wt_wait);
     for (yc_msg *m = t->deferred, *n; m; m = n) { n = m->next; yc_msg_free(m); }
     free(t);

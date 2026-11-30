@@ -119,7 +119,8 @@ uint32_t yc_count_lines(const char *s, size_t n) {
 void yc_review_put(char *out, size_t cap, const yc_review *r) {
     if (!cap) return;
     if (!r || r->turn <= 0) { out[0] = 0; return; }
-    snprintf(out, cap, "%d %d %d %d", r->turn, r->files, r->added, r->removed);
+    if (r->problems > 0) snprintf(out, cap, "%d %d %d %d %d", r->turn, r->files, r->added, r->removed, r->problems);
+    else snprintf(out, cap, "%d %d %d %d", r->turn, r->files, r->added, r->removed);
 }
 
 bool yc_review_get(const char *s, yc_review *r) {
@@ -136,7 +137,20 @@ bool yc_review_get(const char *s, yc_review *r) {
         p = end;
     }
     while (*p == ' ') p++;
-    if (*p || v[0] <= 0) { memset(r, 0, sizeof *r); return false; }
-    r->turn = (int)v[0]; r->files = (int)v[1]; r->added = (int)v[2]; r->removed = (int)v[3];
+    long problems = 0;   /* a fifth count (lint step 3), optional */
+    if (*p >= '0' && *p <= '9') {
+        char *end;
+        problems = strtol(p, &end, 10);
+        if (problems < 0 || problems > 1000000000L) { memset(r, 0, sizeof *r); return false; }
+        p = end;
+        while (*p == ' ') p++;
+    }
+    if ((*p && *p != '\n') || v[0] <= 0) { memset(r, 0, sizeof *r); return false; }
+    r->turn = (int)v[0]; r->files = (int)v[1]; r->added = (int)v[2]; r->removed = (int)v[3]; r->problems = (int)problems;
     return true;
+}
+
+const char *yc_review_list(const char *s) {
+    const char *nl = s ? strchr(s, '\n') : NULL;
+    return nl ? nl + 1 : "";
 }

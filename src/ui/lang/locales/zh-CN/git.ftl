@@ -56,3 +56,7 @@ git-worktree-external = 外部
 git-worktree-new-thread = 在这个工作树里新建会话
 git-worktree-delete = 和它的会话一起删除…
 git-worktrees-more = 还有 { $n } 个工作树
+git-review-problems = { $n } 个新问题
+git-review-fix = 让 agent 修
+git-review-fix-tip = 把这一轮带来的问题放进输入框，发给 agent
+git-review-fix-head = 上一轮在它改过的文件里留下了这些问题，请修复：

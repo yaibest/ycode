@@ -3047,6 +3047,50 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.0;
             break;
         }
+        if (getenv("YCODE_SELFTEST_LINTTURN") && yc_now() - S.step_t > 1.5) {
+            /* lint step 3: a turn writes a C file with a bracket never closed: its review says "1 new problem" (the turn's
+             * diff's bar, shot lint-turn), and "Let the agent fix" puts it in the composer, not sent */
+            static int phase, problems, in_composer, not_sent;
+            static int64_t th, was;
+            static double at;
+            ui_thread *w = th ? model_thread(th) : NULL;
+            if (phase == 0) {
+                if (!t) break;
+                was = t->id;
+                ui_create_thread(t->project, false);
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if (STILL_WAITING((!t || t->id == was), at, 10)) break;
+                th = t ? t->id : 0;
+                if (th) { yc_msg *m = yc_msg_new(CMD_PROMPT); m->thread = th; m->s1 = yc_strdup("write broken code"); yc_core_send(m); }
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {
+                if (w && w->ask_seq) { ui_ask_option o[UI_ASK_OPTIONS]; if (ui_ask_options(w, o, UI_ASK_OPTIONS) && o[0].role == UI_ASK_ALLOW) ui_ask_answer(w, o[0].id); }
+                if (STILL_WAITING(!(w && !ui_thread_busy(w) && w->review.turn > 0), at, 20)) break;
+                problems = w->review.problems;
+                ui_show_changes(w, w->review.turn);
+                ui_tab_open_diff(th, troot(th));
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) { if (yc_now() - at < 1.0) break; shot("lint-turn"); phase = 4; break; }
+            if (phase == 4) {
+                if (S.shot_pending) break;
+                int turns = w->turns;
+                ui_review_fix(w);
+                in_composer = strstr(ui_draft_text(w), "- broken.c:3:") != NULL;   /* the "}" that meets the "(" left open */
+                not_sent = w->turns == turns && !ui_thread_busy(w);
+                ui_draft(w)[0] = 0;
+                phase = 5; break;
+            }
+            fprintf(stderr, "selftest: lintturn problems=%d in_composer=%d not_sent=%d\n", problems, in_composer, not_sent);
+            if (th) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 0, 0);
+            if (was) ui_select_thread(was);
+            clear_env("YCODE_SELFTEST_LINTTURN");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_REVIEW") && yc_now() - S.step_t > 1.5) {   /* a turn that changed files waits for review */
             static int phase, set, files, counted, cleared, diff, again, turn1, kept, bar, undo_ok, cont;
             static int64_t th, was;

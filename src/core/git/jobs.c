@@ -6,6 +6,8 @@
  * request replaces one still waiting; what changes a repository is kept and
  * runs in order with the others on that repository (its serial key). */
 #include "core/core_internal.h"
+#include "syntax/lint.h"
+#include "syntax/syntax.h"
 #include "core/git/gitops.h"
 #include "os/proc.h"
 #include "core/sched.h"
@@ -29,6 +31,7 @@ struct job {
     char **argv;                   /* a commit message's writer, worked out on the loop (the agent catalog is the loop's) */
     void (*done)(int64_t thread, void *u);
     void *u;
+    int problems;                  /* a turn's end: the problems it brought (lint step 3), its list in message */
 };
 
 static void run_work(void *u) { job *j = u; j->work(j); }
@@ -438,13 +441,66 @@ void yc_job_checkpoint(yc_thread *t, int turn, void (*done)(int64_t thread, void
 
 /* ---- after a turn: its checkpoint, then what it changed ---- */
 
-typedef struct { int files, added, removed; } turn_count;
+/* lint step 3: the problems a turn brought into its files: ycode's checks of the file after the turn, less those its
+ * text had before (a problem is the same when its rule and its line's text are: lines move). LINT_FILES files at most,
+ * LINT_SECONDS of the pool together; YC_REVIEW_LIST_MAX listed ("path \t line \t rule \t level \t arg \t code") */
+#define LINT_FILES 50
+#define LINT_SECONDS 20.0
+#define LINT_CAP 64
+
+typedef struct { int files, added, removed, problems, linted; double t0; yc_buf list; } turn_count;
+
+static void line_of(const char *text, uint32_t line, const char **s, size_t *n) {   /* a line's text, its leading blanks off */
+    const char *p = text;
+    for (uint32_t i = 0; i < line && p; i++) { p = strchr(p, '\n'); if (p) p++; }
+    if (!p) { *s = ""; *n = 0; return; }
+    while (*p == ' ' || *p == '\t') p++;
+    size_t k = strcspn(p, "\r\n");
+    *s = p;
+    *n = k;
+}
+
+static void turn_problems(turn_count *c, const char *path, const char *old_text, const char *new_text) {
+    if (c->linted >= LINT_FILES || yc_now() - c->t0 > LINT_SECONDS) return;
+    size_t nn = strlen(new_text), on = strlen(old_text);
+    if (nn > YC_LINT_MAX_BYTES) return;
+    c->linted++;
+    const yc_language *lang = yc_syn_detect(path);
+    yc_problem *now = malloc(sizeof *now * LINT_CAP), *was = malloc(sizeof *was * LINT_CAP);
+    if (!now || !was) abort();   /* small: fatal when it fails */
+    int k = yc_lint(new_text, nn, lang, path, now, LINT_CAP), w = on <= YC_LINT_MAX_BYTES ? yc_lint(old_text, on, lang, path, was, LINT_CAP) : 0;
+    for (int i = 0; i < k; i++) {
+        if (now[i].level > YC_PROB_WARNING) continue;   /* TODOs are not the turn's problems */
+        const char *ls;
+        size_t ln;
+        line_of(new_text, now[i].line, &ls, &ln);
+        bool before = false;
+        for (int j = 0; j < w && !before; j++) {
+            if (was[j].rule != now[i].rule) continue;
+            const char *os;
+            size_t oln;
+            line_of(old_text, was[j].line, &os, &oln);
+            before = oln == ln && !memcmp(os, ls, ln);
+        }
+        if (before) continue;
+        c->problems++;
+        if (c->problems > YC_REVIEW_LIST_MAX) continue;
+        size_t cl = ln < 120 ? ln : 120;
+        char *row = yc_printf("%s\t%u\t%d\t%d\t%s\t%.*s\n", path, now[i].line, now[i].rule, now[i].level, now[i].arg, (int)cl, ls);
+        for (char *q = row; *q && q[1]; q++) if (*q == '\n') *q = ' ';   /* one line a problem */
+        yc_buf_puts(&c->list, row);
+        free(row);
+    }
+    free(now);
+    free(was);
+}
 
 static void count_turn_file(void *u, const char *path, char status, const char *old_text, const char *new_text, const char *index_text) {
-    (void)path; (void)status; (void)index_text;
+    (void)status; (void)index_text;
     turn_count *c = u;
     c->files++;
     if (!strcmp(old_text, "(binary file)") || !strcmp(new_text, "(binary file)")) return;
+    if (status != 'D') turn_problems(c, path, old_text, new_text);
     yc_hunk *h = malloc(sizeof *h * COUNT_HUNKS);
     if (!h) abort();
     int k = yc_line_diff(old_text, strlen(old_text), new_text, strlen(new_text), true, h, COUNT_HUNKS);
@@ -459,6 +515,7 @@ static void turn_end_work(job *j) {
     if (j->err || j->turn < 1) return;
     char *before = checkpoint_ref(j, j->turn - 1);
     turn_count c = { 0 };
+    c.t0 = yc_now();
     if (yc_git_ref_exists(j->path, before)) {
         char *e = yc_git_changes_between(j->path, before, j->a, count_turn_file, &c);
         free(e);   /* not counted: nothing waits for review */
@@ -467,6 +524,10 @@ static void turn_end_work(job *j) {
     j->flags = c.files;
     j->seq = c.added;
     j->kind = c.removed;
+    j->problems = c.problems;
+    free(j->message);
+    j->message = c.list.len ? yc_buf_take(&c.list) : NULL;
+    yc_buf_free(&c.list);
 }
 
 static void turn_end_after(job *j) {
@@ -474,7 +535,7 @@ static void turn_end_after(job *j) {
     yc_thread *t = yc_thread_get(j->thread);
     /* a turn that changed files waits for review, unless another one started meanwhile */
     if (t && !j->err && j->flags > 0 && t->turn == j->turn && t->status != TH_RUNNING && t->status != TH_STARTING)
-        yc_set_review(t, &(yc_review){ j->turn, j->flags, j->seq, j->kind });
+        yc_set_review_list(t, &(yc_review){ j->turn, j->flags, j->seq, j->kind, j->problems }, j->message);
 }
 
 void yc_job_turn_end(yc_thread *t, int turn) {

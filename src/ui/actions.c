@@ -553,3 +553,55 @@ void ui_dialogs(cui_ctx *ui) {
         }
     }
 }
+
+/* lint step 3: the review's new problems (yc_review_list's lines) worded, one a line: "path:line: what  `code`" */
+static void review_problem_lines(const char *list, yc_buf *b, bool code) {
+    for (const char *p = list; p && *p;) {
+        const char *nl = strchr(p, '\n');
+        size_t n = nl ? (size_t)(nl - p) : strlen(p);
+        char row[512];
+        snprintf(row, sizeof row, "%.*s", (int)(n < sizeof row - 1 ? n : sizeof row - 1), p);
+        char *f[6] = { 0 };
+        int k = 0;
+        for (char *q = row; k < 6 && q;) { f[k++] = q; char *tab = k < 6 ? strchr(q, '\t') : NULL; if (tab) { *tab = 0; q = tab + 1; } else q = NULL; }
+        if (k == 6) {
+            yc_problem pr;
+            memset(&pr, 0, sizeof pr);
+            pr.line = (uint32_t)strtoul(f[1], NULL, 10);
+            pr.rule = (uint8_t)atoi(f[2]);
+            pr.level = (uint8_t)atoi(f[3]);
+            snprintf(pr.arg, sizeof pr.arg, "%s", f[4]);
+            char *line = code && f[5][0] ? yc_printf("- %s:%u: %s  `%s`\n", f[0], pr.line + 1, ui_editor_problem_text(&pr), f[5])
+                                         : yc_printf("%s:%u: %s\n", f[0], pr.line + 1, ui_editor_problem_text(&pr));
+            yc_buf_puts(b, line);
+            free(line);
+        }
+        p = nl ? nl + 1 : NULL;
+    }
+}
+
+const char *ui_review_problems_text(const char *list) {   /* for a tooltip: one a line (rotating: until the next frame) */
+    static char *last;
+    yc_buf b = { 0 };
+    review_problem_lines(list, &b, false);
+    free(last);
+    last = b.len ? yc_buf_take(&b) : yc_strdup("");
+    yc_buf_free(&b);
+    return last;
+}
+
+/* "Let the agent fix": the problems the turn brought, as a message in the thread's composer; not sent */
+void ui_review_fix(ui_thread *t) {
+    if (!t || !t->review_list) return;
+    yc_buf b = { 0 };
+    char *head = yc_printf("%s%s\n", ui_draft(t)[0] ? "\n\n" : "", TR(git_review_fix_head));
+    yc_buf_puts(&b, head);
+    free(head);
+    review_problem_lines(t->review_list, &b, true);
+    if (t->review.problems > YC_REVIEW_LIST_MAX) { char *more = yc_printf("%s\n", TRS(editor_fix_more, TN("n", t->review.problems - YC_REVIEW_LIST_MAX))); yc_buf_puts(&b, more); free(more); }
+    size_t used = strlen(ui_draft(t));
+    if (used + b.len < UI_DRAFT_CAP) memcpy(ui_draft(t) + used, b.p, b.len + 1);
+    yc_buf_free(&b);
+    ui_select_thread(t->id);
+    t->want_focus = true;
+}

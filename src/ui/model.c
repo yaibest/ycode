@@ -459,6 +459,7 @@ static void held(ui_thread *t, int i) {   /* item i has its content: within the 
 
 static void free_thread(ui_thread *t) {
     free(t->draft_buf);
+    free(t->review_list);
     free(t->draft_wt_at);
     free_items(t);
     free_configs(t);
@@ -1523,6 +1524,7 @@ void model_apply(yc_msg *m) {
         yc_replace(&t->ask_options, m->s2);
         yc_replace(&t->ask_detail, m->s3);
         yc_review_get(m->s4, &t->review);
+        yc_replace(&t->review_list, t->review.turn && *yc_review_list(m->s4) ? yc_review_list(m->s4) : NULL);   /* lint step 3 */
         summary_tasks(t, m->blob, m->nblob);
         break;
     }

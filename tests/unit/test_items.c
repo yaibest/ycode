@@ -25,8 +25,16 @@ static void reviews(void) {
     r.turn = 0;
     yc_review_put(s, sizeof s, &r);
     CHECK(s[0] == 0 && !yc_review_get(s, &back) && back.turn == 0);
+    /* lint step 3: a fifth count, the new problems, and their list after a newline; four counts still read */
+    yc_review rp = { 2, 1, 3, 0, 4 }, rb;
+    char sp[64];
+    yc_review_put(sp, sizeof sp, &rp);
+    CHECK(!strcmp(sp, "2 1 3 0 4") && yc_review_get(sp, &rb) && rb.problems == 4 && rb.turn == 2);
+    CHECK(yc_review_get("2 1 3 0 4\nbroken.c\t2\t1\t0\t)\treturn (1;\n", &rb) && rb.problems == 4 &&
+          !strncmp(yc_review_list("2 1 3 0 4\nbroken.c\t2"), "broken.c", 8));
+    CHECK(yc_review_get("5 1 1 1", &rb) && rb.problems == 0 && !*yc_review_list("5 1 1 1"));
     /* not one: none, and nothing of it kept */
-    const char *bad[] = { NULL, "", "3 2 14", "3 2 14 3 9", "0 1 1 1", "-1 1 1 1", "3 x 1 1", "3 2 14 3x", "99999999999 1 1 1" };
+    const char *bad[] = { NULL, "", "3 2 14", "3 2 14 3 9 9", "0 1 1 1", "-1 1 1 1", "3 x 1 1", "3 2 14 3x", "99999999999 1 1 1" };
     for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) CHECK(!yc_review_get(bad[i], &back) && back.turn == 0 && back.files == 0);
     char tiny[4];
     r = (yc_review){ 12345, 1, 2, 3 };

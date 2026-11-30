@@ -124,6 +124,7 @@ typedef struct yc_thread {
     int pending;                           /* permission requests not answered */
     int64_t turn_started_ms;               /* the current turn's start (Unix ms), 0 none */
     yc_review review;                      /* the last turn's changes, not looked at yet (turn 0 none): kept in its row */
+    char *review_list;                     /* the new problems it brought (lint step 3; yc_review_list's lines), NULL none */
     char *usage;                           /* the context as the agent last said, "used size\tcost" (EV_USAGE): kept in its row */
     struct { int seq; int64_t started_ms, ended_ms; int tokens; } subs[YC_SUBAGENTS];   /* the sub-agent rows (kind agent)
                                             * of this turn and the ones still running from before: EV_SUMMARY's; their time and
@@ -225,6 +226,8 @@ void yc_items_sub(int64_t thread, uint64_t have, int client);   /* RK_ITEMS subs
 void yc_items_unsub(int64_t thread, int client);
 void yc_emit_summary(yc_thread *t);                         /* EV_SUMMARY */
 void yc_set_review(yc_thread *t, const yc_review *r);         /* NULL clears it; kept in its row, then EV_SUMMARY */
+void yc_set_review_list(yc_thread *t, const yc_review *r, const char *list);   /* with its new problems (lint step 3) */
+char *yc_review_text(const yc_thread *t);                     /* the row's and EV_SUMMARY's text: counts, then the list */
 void yc_permission_settled(yc_thread *t);                   /* one waiting permission request was answered or expired */
 void yc_emit_truncate(yc_thread *t, int seq);               /* EV_TRUNCATE, to a subscribed UI */
 yc_item *yc_item_new(yc_thread *t, int kind);

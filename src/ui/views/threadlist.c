@@ -270,6 +270,7 @@ typedef struct {
     char agent[48];          /* its agent's id: mark 0 is its mark (look/brandicons.h), else the thread icon */
     int color;               /* the project's badge (a waiting row) */
     bool selected, hovered, chip, review, two_lines, dim;
+    bool review_problems;   /* lint step 3: the turn brought problems: the pill in the warning color */
     float turn;
     float ask_right;         /* hovered: where the answers start (last frame's), the request fading before it */
 } row_paint;
@@ -311,7 +312,7 @@ static void paint_row(cui_ctx *ui, cui_rect row, void *user) {
         right -= w + 8;
     } else if (r->review) {   /* "Review" in the added color on a tint of it, the turn's +/- before it */
         const char *s = TR(threads_chip_review);
-        yc_color g = p->git[YC_GIT_ADDED];
+        yc_color g = r->review_problems ? p->warning : p->git[YC_GIT_ADDED];
         float w = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, s, -1).width + 10;
         cui_rect pill = { right - w, line.y + line.h / 2 - 8, w, 16 };
         cui_draw_rect(ui, pill, CUI_CORNERS(4), ui_c(yc_alpha(g, 0.16f)));
@@ -423,6 +424,7 @@ static void thread_row(cui_ctx *ui, ui_thread *t, int group, time_t now) {
     rp.selected = M.selected == t->id;
     rp.chip = waiting(t) && !two;
     rp.review = !two && to_review(t);
+    rp.review_problems = rp.review && t->review.problems > 0;
     if (rp.review) {
         snprintf(rp.plus, sizeof rp.plus, "+%d", t->review.added);
         snprintf(rp.minus, sizeof rp.minus, "\xe2\x88\x92%d", t->review.removed);

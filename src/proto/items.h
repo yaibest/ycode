@@ -54,10 +54,13 @@ bool yc_page_next(const char *data, size_t n, size_t *at, yc_page_item *it);
 /* A turn waiting for review (research/ycode-界面形态.html 4.6): what it changed, between its two
  * checkpoints. The core keeps it in the thread's row and sends it in EV_SUMMARY's s4, as text:
  * "turn files added removed". Cleared when its changes are opened (CMD_REVIEWED) or a turn starts. */
-typedef struct { int turn, files, added, removed; } yc_review;
+typedef struct { int turn, files, added, removed, problems; } yc_review;   /* problems: new in the turn (lint step 3) */
 #define YC_REVIEW_TEXT 64
 void yc_review_put(char *out, size_t cap, const yc_review *r);   /* "" when r is none (turn 0) */
-bool yc_review_get(const char *s, yc_review *r);   /* false (r zeroed): NULL, empty, or not four counts with a turn above 0 */
+bool yc_review_get(const char *s, yc_review *r);   /* false (r zeroed): NULL, empty, or not four counts with a turn above 0 (a fifth,
+                                                   * the problems, may follow); after a newline the problems' list (yc_review_list) */
+const char *yc_review_list(const char *s);         /* the list after the counts' line ("" none): "path \t line \t rule \t level \t arg \t code" a line */
+#define YC_REVIEW_LIST_MAX 20                      /* new problems listed; past them only counted */
 
 /* lines and bytes of a text, for its entry */
 uint32_t yc_count_lines(const char *s, size_t n);

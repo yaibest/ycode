@@ -924,6 +924,13 @@ static void review_bar(cui_ctx *ui, ui_thread *t) {
         snprintf(n, sizeof n, "\xe2\x88\x92%d", t->review.removed);
         kit_text(ui, n, .small = true, .mono = true, .tone = KIT_TONE_DELETED, .nowrap = true);
         cui_box(ui, .width = CUI_FILL) {}
+        if (t->review.problems > 0) {   /* lint step 3: what the turn broke, and the agent asked to fix it (into the composer) */
+            char np[64];
+            TRF(np, sizeof np, git_review_problems, TN("n", t->review.problems));
+            kit_text(ui, np, .small = true, .tone = KIT_TONE_WARNING, .nowrap = true);
+            if (t->review_list) kit_tooltip(ui, ui_review_problems_text(t->review_list), UI_K_NONE);
+            if (kit_button_ex(ui, "review-fix", TR(git_review_fix), KIT_BUTTON_NEUTRAL, true, TR(git_review_fix_tip)) || click == 3) ui_review_fix(t);
+        }
         if (revert && (kit_button_ex(ui, "review-undo", TR(git_review_undo), KIT_BUTTON_GHOST, true, TR(git_review_undo_tip)) || click == 1))
             ui_confirm_revert(t, t->review.turn - 1);
         if (kit_button_ex(ui, "review-continue", TR(git_review_continue), KIT_BUTTON_NEUTRAL, true, TR(git_review_continue_tip)) || click == 2) {

@@ -70,6 +70,7 @@ typedef struct {
     int ask_seq;                  /* the oldest request waiting (its item), 0 none; its title, options (ACP JSON), detail's start */
     char *ask_title, *ask_options, *ask_detail;
     yc_review review;             /* the last turn's changes not accepted yet (turn 0 none): "待验收" */
+    char *review_list;            /* the new problems it brought (lint step 3, yc_review_list's lines), NULL none */
     bool want_focus;              /* its composer takes the keyboard next time it is built ("Continue") */
     int hist_seq;                 /* Up in the composer: the message recalled (its item seq), 0 none */
     bool caret_end;               /* the composer's caret to the end next frame (text put there) */

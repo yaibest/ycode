@@ -1224,6 +1224,7 @@ static void load_thread(void *u, const yc_thread_row *r) {
     t->last_seq = r->last_seq;
     t->next_seq = r->last_seq + 1;
     yc_review_get(r->review, &t->review);
+    if (t->review.turn && *yc_review_list(r->review)) t->review_list = yc_strdup(yc_review_list(r->review));
     t->usage = yc_strdup(r->usage);
     t->parent = r->parent;
     t->parent_seq = r->parent_seq;

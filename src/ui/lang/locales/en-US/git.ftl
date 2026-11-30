@@ -62,3 +62,10 @@ git-worktree-external = external
 git-worktree-new-thread = New thread in this worktree
 git-worktree-delete = Delete with its thread…
 git-worktrees-more = { $n } more worktrees
+git-review-problems = { $n ->
+    [one] 1 new problem
+   *[other] { $n } new problems
+}
+git-review-fix = Let the agent fix
+git-review-fix-tip = Put the problems this turn brought in the composer, to send to the agent
+git-review-fix-head = The last turn left these problems in the files it changed. Fix them:

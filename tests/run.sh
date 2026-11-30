@@ -1489,4 +1489,12 @@ rm -f "$WORK/proj/src/bad.py"
 if grep -Eq "selftest: linttools errors=[1-9][0-9]* source=(ruff|python3) listed=1 fixed=1 in_composer=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    lint: an installed checker's error, listed, handed to the composer"
 else echo "FAIL  lint: an installed checker's error"; grep "selftest: linttools\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; fail=1; fi
+# lint step 3: a turn writes a C file with a bracket never closed: its review has 1 new problem (shot lint-turn), and
+# "Let the agent fix" puts it in the composer without sending it
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_LINTTURN=1 "$BIN" 2>&1)
+rm -f "$WORK/proj/broken.c"
+if grep -q "selftest: lintturn problems=1 in_composer=1 not_sent=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    lint: a turn's new problem on its review, handed to the composer"
+else echo "FAIL  lint: a turn's new problem"; grep "selftest: lintturn\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; fail=1; fi
 

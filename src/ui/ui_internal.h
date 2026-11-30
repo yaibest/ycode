@@ -335,6 +335,8 @@ int64_t ui_import_marked(const char *session);                                 /
 void ui_trust_then_import(const char *folder, const char *file, const char *agent, const char *session);   /* actions.c */
 void ui_revert(ui_thread *t, int turn, bool keep_files);   /* back to after turn; its next message into the composer */
 int ui_revert_kind(const ui_thread *t, int turn);
+const char *ui_review_problems_text(const char *list);   /* lint step 3: a review's new problems, worded */
+void ui_review_fix(ui_thread *t);   /* those into the thread's composer (not sent) */
 int ui_started_running(const ui_thread *t, ui_thread **out, int cap);   /* G44: the threads it started still working */
 void ui_stop_thread(ui_thread *t);           /* Stop: asked first when threads it started still work */
 void ui_stop_children(const ui_thread *t);   /* those stopped */
