@@ -37,6 +37,7 @@ int main(void) {
     test_handoff();
     test_ignorepat();
     test_wtname();
+    test_lint();
     test_models();
     test_route();
     test_brandfill();
