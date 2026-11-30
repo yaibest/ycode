@@ -873,6 +873,50 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.6;
             break;
         }
+        if (getenv("YCODE_SELFTEST_FINDPANES") && yc_now() - S.step_t > 1.5) {
+            /* U12: two panes, two files, both find bars open on a query: once searched, a frame searches neither again
+             * (one shared find state made each pane's search the other's out of date, every frame) */
+            static int phase;
+            static double at;
+            static long runs0;
+            if (!t) break;
+            if (phase == 0) {
+                ui_tab_open_file(t->root, "src/main.c", false);
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if (yc_now() - at < 1.0) break;
+                int tab = -1;
+                for (int i = 0; i < M.ntabs; i++) if (M.tabs[i].kind == TAB_FILE && M.tabs[i].path && !strcmp(M.tabs[i].path, "src/main.c")) tab = i;
+                if (tab < 0) break;
+                ui_pane_split(0, 0, tab);
+                at = yc_now(); phase = 2; break;
+            }
+            static int docs;
+            if (phase == 2) {   /* the first pane on README.md */
+                if (yc_now() - at < 1.0) break;
+                for (int i = 0; i < M.ntabs; i++) if (M.tabs[i].kind == TAB_FILE && M.tabs[i].path && !strcmp(M.tabs[i].path, "README.md")) ui_tab_activate(i);
+                at = yc_now(); phase = 10; break;
+            }
+            if (phase == 10) {
+                if (yc_now() - at < 1.5) break;
+                docs = 0;
+                for (int slot = 0; slot < YC_EDITOR_SLOTS; slot++) { ui_editor_use(slot); if (ui_editor_shows()) { docs++; ui_editor_test_filter("i", false); } }
+                ui_editor_use(0);
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) { if (yc_now() - at < 1.0) break; runs0 = ui_editor_find_runs(); at = yc_now(); phase = 4; break; }
+            if (phase == 4) {
+                if (yc_now() - at < 1.5) break;
+                shot("find-panes");
+                fprintf(stderr, "selftest: findpanes docs=%d again=%ld\n", docs, ui_editor_find_runs() - runs0);
+                phase = 5; break;
+            }
+            if (S.shot_pending) break;
+            clear_env("YCODE_SELFTEST_FINDPANES");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_PARK") && yc_now() - S.step_t > 1.5) {   /* unsaved edits survive showing another file in the pane */
             static int phase, main_tab;
             ui_thread *t = model_thread(M.selected);

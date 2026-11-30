@@ -5,7 +5,7 @@
 /* ---- find and replace ---- */
 
 
-ed_fd_state FD;
+long ed_find_runs;
 
 void find_clear(void) {
     free(FD.at);
@@ -60,6 +60,7 @@ void find_update(void) {
     FD.last_version = v;
     FD.last_text = D.text;
     if (!FD.query[0] || !D.text || yc_text_len(D.text) > EDIT_MAX) { FD.cur = -1; return; }
+    ed_find_runs++;
     yc_search_pat *pat = yc_search_pat_new(FD.query, FD.flags);
     if (!pat) { FD.bad = true; FD.cur = -1; return; }
     size_t len = yc_text_len(D.text);

@@ -513,6 +513,8 @@ void ui_editor_line_text(size_t line, char *out, size_t cap);   /* a line's text
 bool ui_editor_test_bookmark(size_t line);               /* self test: toggle one; whether the line has one now */
 void ui_editor_test_format(void);
 bool ui_editor_test_drew(cui_ctx *ui, const char *path, char *first, size_t cap);   /* self test: that file drawn this frame or the last, its first line then */
+#define YC_EDITOR_SLOTS 4   /* the editor's panes (editor_internal.h YC_EDITORS) */
+long ui_editor_find_runs(void);   /* self test: the find bar's searches run so far (U12) */
 void ui_editor_test_filter(const char *q, bool only);
 bool ui_editor_test_menu_open(cui_ctx *ui);
 

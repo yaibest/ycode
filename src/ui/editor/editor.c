@@ -1920,6 +1920,8 @@ bool ui_editor_has_text(const char *s) {
 
 /* for the self test: find, replace every match, report how many were found and remain */
 /* self test: the find bar open on a query, its filter on or off */
+long ui_editor_find_runs(void) { return ed_find_runs; }   /* self test (U12): searches run */
+
 void ui_editor_test_filter(const char *q, bool only) {
     find_open(false);
     snprintf(FD.query, sizeof FD.query, "%s", q);

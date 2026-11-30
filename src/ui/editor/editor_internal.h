@@ -43,6 +43,24 @@ struct caret_motion {          /* the caret's slide (below) */
 };
 
 /* one editor: a pane's (every pane that shows a file has its own) */
+/* the find bar of a document (find.c): its query, toggles and matches. Each document its own (U12): two panes that
+ * show two files with their bars open no longer search each other's again every frame */
+typedef struct {
+    bool open, replace, focus_query, focus_repl;
+    int flags;                     /* YC_SEARCH_CASE, _WORD, _REGEX: the bar's toggles */
+    bool only;                     /* show only the lines with a match (the filter toggle) */
+    size_t *rows;                  /* the lines with a match, in order, once each: the rows while filtering */
+    int nrows, rows_cap;
+    char query[256], repl[256];
+    size_t *at, *len;              /* the matches' starts, in order, and lengths */
+    int n, cur;                    /* -1: none current */
+    bool bad;                      /* a regular expression that does not parse */
+    char last[256];                /* the query the matches are for */
+    int last_flags;
+    unsigned long last_version;
+    const yc_text *last_text;
+} ed_fd_state;
+
 typedef struct ed_doc {
     int64_t root;
     char *path;
@@ -120,6 +138,7 @@ typedef struct ed_doc {
     unsigned long syms_ver;
     const void *syms_text;
     bool syms_done;
+    ed_fd_state fd;                    /* its find bar (FD) */
     struct fold_motion {               /* a block folding or unfolding (Winc's fold animation, 160 ms) */
         bool on, folding;
         int line, k;                   /* the fold's first line; the lines it hides */
@@ -132,21 +151,7 @@ typedef struct ed_doc {
 
 
 
-typedef struct {
-    bool open, replace, focus_query, focus_repl;
-    int flags;                     /* YC_SEARCH_CASE, _WORD, _REGEX: the bar's toggles */
-    bool only;                     /* show only the lines with a match (the filter toggle) */
-    size_t *rows;                  /* the lines with a match, in order, once each: the rows while filtering */
-    int nrows, rows_cap;
-    char query[256], repl[256];
-    size_t *at, *len;              /* the matches' starts, in order, and lengths */
-    int n, cur;                    /* -1: none current */
-    bool bad;                      /* a regular expression that does not parse */
-    char last[256];                /* the query the matches are for */
-    int last_flags;
-    unsigned long last_version;
-    const yc_text *last_text;
-} ed_fd_state;
+
 
 /* the pieces' constants */
 #define FOLD_MOTION 0.16
@@ -178,7 +183,8 @@ void ed_an_want(bool syms);           /* fold.c: the current document's analysis
 
 extern ed_doc eds[YC_EDITORS];
 extern ed_doc *ed;
-extern ed_fd_state FD;
+#define FD (D.fd)   /* the current document's find bar */
+extern long ed_find_runs;   /* searches run (the self test reads it) */
 extern ed_doc parked[MAX_PARKED];
 extern int nparked;
 extern int park_max;
