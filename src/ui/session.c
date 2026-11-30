@@ -113,7 +113,7 @@ static char *state_json(void) {
         if (!dr || !M.projects[i].path) continue;
         yyjson_mut_val *o = yyjson_mut_obj(d);
         yyjson_mut_obj_add_strcpy(d, o, "path", M.projects[i].path);
-        yyjson_mut_obj_add_strcpy(d, o, "text", dr->draft);
+        yyjson_mut_obj_add_strcpy(d, o, "text", ui_draft_text(dr));
         if (dr->agent) yyjson_mut_obj_add_strcpy(d, o, "agent", dr->agent);
         yyjson_mut_obj_add_bool(d, o, "worktree", dr->draft_worktree);
         yyjson_mut_arr_append(drafts, o);
@@ -426,7 +426,7 @@ void ui_session_restore(const char *json) {
         ui_thread *dr = p && p->root == r ? model_draft(p->id, true) : NULL;
         const char *text = yyjson_get_str(yyjson_obj_get(o, "text"));
         if (!dr || !text) continue;
-        snprintf(dr->draft, sizeof dr->draft, "%s", text);
+        snprintf(ui_draft(dr), UI_DRAFT_CAP, "%s", text);
         yc_replace(&dr->agent, yyjson_get_str(yyjson_obj_get(o, "agent")));
         dr->draft_worktree = yyjson_get_bool(yyjson_obj_get(o, "worktree"));
     }

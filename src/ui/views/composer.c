@@ -95,7 +95,7 @@ static void paste_png(ui_thread *t, unsigned char *png, size_t n) {
 
 /* Text pasted from YC_PASTE_ATTACH long: out of the message (where it went, in part: the draft is 16 KB) and to
  * the core as a .txt beside the pictures, attached like them; the agent reads the file. */
-static char paste_before[sizeof ((ui_thread *)0)->draft];
+static char paste_before[UI_DRAFT_CAP];
 static bool paste_big;
 
 static void paste_text(ui_thread *t, const char *text, size_t n) {
@@ -118,7 +118,7 @@ static void paste_check(cui_ctx *ui, ui_thread *t) {
     if (!cui_shortcut(ui, CUI_MOD_PRIMARY, CUI_KEY_V)) return;
     const char *clip = cui_get_clipboard_text(ui);
     if (!clip || strlen(clip) < YC_PASTE_ATTACH) return;
-    memcpy(paste_before, t->draft, sizeof paste_before);
+    memcpy(paste_before, ui_draft(t), sizeof paste_before);
     paste_big = true;
 }
 
@@ -201,8 +201,8 @@ static void mention_rank(const ui_paths *ix, const char *q) {
 }
 
 static void mention_take(ui_thread *t, size_t at, const char *path) {
-    t->draft[at] = 0;
-    snprintf(t->draft + at, sizeof t->draft - at, "@%s ", path);
+    ui_draft(t)[at] = 0;
+    snprintf(ui_draft(t) + at, UI_DRAFT_CAP - at, "@%s ", path);
     t->caret_end = true;
     MN.n = 0;
 }
@@ -212,8 +212,8 @@ static size_t mention_at;
 
 static void mention_menu(cui_ctx *ui, ui_thread *t) {
     size_t at = 0;
-    char *q = mention_query(t->draft, &at);
-    bool on = q && strcmp(MN.dismissed, t->draft);
+    char *q = mention_query(ui_draft(t), &at);
+    bool on = q && strcmp(MN.dismissed, ui_draft(t));
     mention_index = NULL;
     if (!on) { MN.n = 0; float_list(ui, "mention-list", false); free(q); return; }
     const ui_paths *ix = model_file_index(t->root, YC_PRIO_VISIBLE, NULL);   /* the folder's files, while @ is typed */
@@ -224,7 +224,7 @@ static void mention_menu(cui_ctx *ui, ui_thread *t) {
     if (MN.n) {
         if (cui_key_pressed(ui, CUI_KEY_DOWN)) MN.hl = (MN.hl + 1) % MN.n;
         if (cui_key_pressed(ui, CUI_KEY_UP)) MN.hl = (MN.hl + MN.n - 1) % MN.n;
-        if (cui_key_pressed(ui, CUI_KEY_ESCAPE)) { snprintf(MN.dismissed, sizeof MN.dismissed, "%s", t->draft); MN.n = 0; }
+        if (cui_key_pressed(ui, CUI_KEY_ESCAPE)) { snprintf(MN.dismissed, sizeof MN.dismissed, "%s", ui_draft(t)); MN.n = 0; }
         if (MN.hl >= MN.n) MN.hl = MN.n - 1;
     }
     if (float_list(ui, "mention-list", MN.n > 0)) {
@@ -640,9 +640,9 @@ static struct { slash_entry e[SLASH_SHOWN]; int n, hl; char dismissed[64]; int64
 
 /* the "/query" being typed: the whole draft, one word; NULL none */
 static const char *slash_query(const ui_thread *t) {
-    if (t->draft[0] != '/' || strpbrk(t->draft, " \t\n")) return NULL;
-    if (SL.dismissed[0] && !strcmp(SL.dismissed, t->draft)) return NULL;   /* Esc'd: until it changes */
-    return t->draft + 1;
+    if (ui_draft_text(t)[0] != '/' || strpbrk(ui_draft_text(t), " \t\n")) return NULL;
+    if (SL.dismissed[0] && !strcmp(SL.dismissed, ui_draft_text(t))) return NULL;   /* Esc'd: until it changes */
+    return ui_draft_text(t) + 1;
 }
 
 static bool icontains(const char *s, const char *q, size_t *at) {
@@ -713,7 +713,7 @@ static void paint_slash(cui_ctx *ui, cui_rect r, void *user) {
 static int slash_built;   /* self test: rows in the list last frame */
 int ui_composer_test_slash(void) { return slash_built; }
 
-static void fill(ui_thread *t, const char *name) { snprintf(t->draft, sizeof t->draft, "/%s ", name); SL.dismissed[0] = 0; }
+static void fill(ui_thread *t, const char *name) { snprintf(ui_draft(t), UI_DRAFT_CAP, "/%s ", name); SL.dismissed[0] = 0; }
 
 static void slash_menu(cui_ctx *ui, ui_thread *t) {
     slash_built = 0;
@@ -726,7 +726,7 @@ static void slash_menu(cui_ctx *ui, ui_thread *t) {
     if (!SL.n) { float_list(ui, "slash-float", false); return; }
     if (cui_key_pressed(ui, CUI_KEY_DOWN)) { SL.hl = (SL.hl + 1) % SL.n; SL.moved = true; }
     if (cui_key_pressed(ui, CUI_KEY_UP)) { SL.hl = (SL.hl + SL.n - 1) % SL.n; SL.moved = true; }
-    if (cui_key_pressed(ui, CUI_KEY_ESCAPE)) { snprintf(SL.dismissed, sizeof SL.dismissed, "%s", t->draft); SL.n = 0; float_list(ui, "slash-float", false); return; }
+    if (cui_key_pressed(ui, CUI_KEY_ESCAPE)) { snprintf(SL.dismissed, sizeof SL.dismissed, "%s", ui_draft(t)); SL.n = 0; float_list(ui, "slash-float", false); return; }
     if (SL.hl >= SL.n) SL.hl = SL.n - 1;
     static const int group_ids[UI_CMD_GROUPS] = { TR_cmd_group_ycode, TR_cmd_group_builtin, TR_cmd_group_project, TR_cmd_group_user,
                                                   TR_cmd_group_skill, TR_cmd_group_plugin, TR_cmd_group_other };
@@ -763,19 +763,19 @@ static void slash_menu(cui_ctx *ui, ui_thread *t) {
 /* Return while the list is up: the picked one filled in, unless it is what is typed already (then it is sent) */
 static bool slash_accept(ui_thread *t) {
     if (!slash_query(t) || !SL.n || SL.hl < 0 || SL.hl >= SL.n) return false;
-    if (!strcmp(t->draft + 1, SL.e[SL.hl].name)) return false;
+    if (!strcmp(ui_draft(t) + 1, SL.e[SL.hl].name)) return false;
     fill(t, SL.e[SL.hl].name);
     return true;
 }
 
 /* ycode's own commands, done here: true when the draft was one */
 static bool own_command(ui_thread *t) {
-    if (t->draft[0] != '/') return false;
-    size_t n = strcspn(t->draft + 1, " \t\n");
-    const char *args = t->draft + 1 + n;
+    if (ui_draft(t)[0] != '/') return false;
+    size_t n = strcspn(ui_draft(t) + 1, " \t\n");
+    const char *args = ui_draft(t) + 1 + n;
     while (*args == ' ' || *args == '\t') args++;
     int k = 0;
-    while (k < OWN_COUNT && !(strlen(OWN_NAMES[k]) == n && !strncmp(t->draft + 1, OWN_NAMES[k], n))) k++;
+    while (k < OWN_COUNT && !(strlen(OWN_NAMES[k]) == n && !strncmp(ui_draft(t) + 1, OWN_NAMES[k], n))) k++;
     if (k == OWN_COUNT || !own_offered(t, k)) return false;
     if ((k == OWN_MODEL || k == OWN_EFFORT) && *args) return false;   /* "/model opus": the agent's own */
     ui_config *speed = config_of(t, "_speed");
@@ -786,7 +786,7 @@ static bool own_command(ui_thread *t) {
     case OWN_RENAME: if (!*args) return false; ui_cmd(CMD_RENAME_THREAD, 0, t->id, args, NULL, 0, 0); break;
     case OWN_CLEAR: if (!t->is_draft) ui_new_thread(t->project, false); break;
     }
-    t->draft[0] = 0;
+    ui_draft(t)[0] = 0;
     return true;
 }
 
@@ -800,7 +800,7 @@ static const ui_item *user_item(const ui_thread *t, int seq) {
 static bool recalled(const ui_thread *t) {
     if (!t->hist_seq) return false;
     const ui_item *it = user_item(t, t->hist_seq);
-    return it && it->loaded && it->text.p && !strcmp(t->draft, it->text.p);
+    return it && it->loaded && it->text.p && !strcmp(ui_draft_text(t), it->text.p);
 }
 
 static bool blank(const char *s) { for (; *s; s++) if (*s != ' ' && *s != '\n' && *s != '\t') return false; return true; }
@@ -809,18 +809,18 @@ static bool blank(const char *s) { for (; *s; s++) if (*s != ' ' && *s != '\n' &
  * in view; the newest are, since the composer is at the bottom); true when the draft changed */
 static bool history(ui_thread *t, int dir) {
     bool was = recalled(t);
-    if (!was && (dir > 0 || !blank(t->draft))) return false;
+    if (!was && (dir > 0 || !blank(ui_draft(t)))) return false;
     int from = t->nitems;
     if (was) for (int i = 0; i < t->nitems; i++) if (t->items[i].seq == t->hist_seq) from = i;
     for (int i = from + dir; i >= 0 && i < t->nitems; i += dir) {
         const ui_item *it = &t->items[i];
         if ((it->kind != IT_USER && it->kind != IT_STEER) || !it->loaded || !it->text.p || !it->text.p[0]) continue;
-        snprintf(t->draft, sizeof t->draft, "%s", it->text.p);
+        snprintf(ui_draft(t), UI_DRAFT_CAP, "%s", it->text.p);
         t->hist_seq = it->seq;
         t->caret_end = true;
         return true;
     }
-    if (dir > 0 && was) { t->draft[0] = 0; t->hist_seq = 0; return true; }   /* past the newest: empty again */
+    if (dir > 0 && was) { ui_draft(t)[0] = 0; t->hist_seq = 0; return true; }   /* past the newest: empty again */
     return false;
 }
 
@@ -838,12 +838,12 @@ static bool stash_mine(int k, const ui_thread *t) { return t->id > 0 ? stash[k].
 int ui_composer_stashed(const ui_thread *t) { int c = 0; for (int k = 0; k < nstash; k++) c += stash_mine(k, t); return c; }
 
 static void stash_put(ui_thread *t) {
-    if (blank(t->draft)) return;
+    if (blank(ui_draft(t))) return;
     if (nstash == STASHES) { free(stash[0].text); memmove(&stash[0], &stash[1], sizeof stash[0] * (STASHES - 1)); nstash--; }
     stash[nstash].thread = t->id > 0 ? t->id : 0;
     stash[nstash].project = t->project;
-    stash[nstash++].text = yc_strdup(t->draft);
-    t->draft[0] = 0;
+    stash[nstash++].text = yc_strdup(ui_draft(t));
+    ui_draft(t)[0] = 0;
     t->hist_seq = 0;
 }
 
@@ -852,7 +852,7 @@ static void stash_take(ui_thread *t, int k) {
     memmove(&stash[k], &stash[k + 1], sizeof stash[0] * (size_t)(nstash - k - 1));
     nstash--;
     stash_put(t);   /* what was being written takes its place */
-    snprintf(t->draft, sizeof t->draft, "%s", text);
+    snprintf(ui_draft(t), UI_DRAFT_CAP, "%s", text);
     free(text);
     t->want_focus = true;
     t->caret_end = true;
@@ -902,9 +902,9 @@ static void follow_up(ui_thread *t, bool other) {
     if (link_down()) return;
     char *files = attachments_json(t);
     bool want_steer = (ui_pref(PREF_FOLLOWUP) == 1) != other;
-    ui_cmd(CMD_PROMPT, 0, t->id, t->draft, files, want_steer ? 1 : 0, 0);
+    ui_cmd(CMD_PROMPT, 0, t->id, ui_draft(t), files, want_steer ? 1 : 0, 0);
     free(files);
-    t->draft[0] = 0;
+    ui_draft(t)[0] = 0;
     while (t->nattach) detach(t, 0);
     t->at_bottom = true;
 }
@@ -920,9 +920,9 @@ static void send(ui_thread *t) {
         free(files);
         return;
     }
-    ui_cmd(CMD_PROMPT, 0, t->id, t->draft, files, 0, 0);
+    ui_cmd(CMD_PROMPT, 0, t->id, ui_draft(t), files, 0, 0);
     free(files);
-    t->draft[0] = 0;
+    ui_draft(t)[0] = 0;
     while (t->nattach) detach(t, 0);
     t->at_bottom = true;
 }
@@ -952,7 +952,7 @@ void ui_composer(cui_ctx *ui, ui_thread *t) {
     const yc_palette *p = ui_pal();
     int max_lines = t->view_h > 0 ? (int)(t->view_h * 0.4f / (UI_FONT * 1.5f)) : 12;
     if (max_lines < 3) max_lines = 3;
-    int ev = cui_chat_composer(ui, "composer", t->draft, sizeof t->draft,
+    int ev = cui_chat_composer(ui, "composer", ui_draft(t), UI_DRAFT_CAP,
                                .placeholder = busy ? (ui_pref(PREF_FOLLOWUP) == 1 ? TR(composer_working_steer) : TR(composer_working_queue)) : TR(composer_placeholder),
                                .busy = busy, .max_lines = max_lines, .attachments = names, .attachment_count = nn, .attachment_images = thumbs, .removed = &removed,
                                .bg = ui_c(p->group_bg), .border_color = ui_over(p->group_bg, p->border), .radius = 10, .flat = true,
@@ -963,19 +963,19 @@ void ui_composer(cui_ctx *ui, ui_thread *t) {
     t->caret_end = false;
     mention_menu(ui, t);
     slash_menu(ui, t);
-    if ((ev & CUI_COMPOSER_FOCUSED) && cui_shortcut(ui, CUI_MOD_PRIMARY, CUI_KEY_S) && !blank(t->draft)) {
+    if ((ev & CUI_COMPOSER_FOCUSED) && cui_shortcut(ui, CUI_MOD_PRIMARY, CUI_KEY_S) && !blank(ui_draft(t))) {
         stash_put(t);
         kit_toast(ui, TR(composer_stashed_toast), 1);
     }
     if ((ev & (CUI_COMPOSER_PREV | CUI_COMPOSER_NEXT)) && !SL.n && !MN.n && history(t, (ev & CUI_COMPOSER_PREV) ? -1 : 1)) cui_request_redraw(ui);
-    if ((ev & CUI_COMPOSER_SEND) && t->draft[0]) {
+    if ((ev & CUI_COMPOSER_SEND) && ui_draft(t)[0]) {
         if (busy && t->id > 0 && !mention_accept(t) && !slash_accept(t)) follow_up(t, (ev & CUI_COMPOSER_ALT) != 0);
         else if (!busy || t->id <= 0) send(t);
     }
     if (ev & CUI_COMPOSER_STOP) ui_cmd(CMD_CANCEL, 0, t->id, NULL, NULL, 0, 0);
     if (ev & CUI_COMPOSER_REMOVE) detach(t, removed);
     if ((ev & CUI_COMPOSER_PASTE) && paste_big) {   /* the long text out of the draft, into a file */
-        memcpy(t->draft, paste_before, sizeof t->draft);
+        memcpy(ui_draft(t), paste_before, UI_DRAFT_CAP);
         const char *clip = cui_get_clipboard_text(ui);
         if (clip) paste_text(t, clip, strlen(clip));
         t->caret_end = true;

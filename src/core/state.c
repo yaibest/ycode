@@ -319,10 +319,18 @@ static char *item_output(const yc_item *it, size_t *full) {
     return cut;
 }
 
-static yc_index_entry item_entry(const yc_item *it) {
-    yc_index_entry e = { it->seq, it->kind, it->status, it->resolved, it->ver, (uint32_t)it->text.len,
-                         yc_count_lines(it->text.p, it->text.len), it->out_full };
-    if (!e.out_full && it->kind == IT_TOOL && it->output && strlen(it->output) > YC_OUT_KEEP) e.out_full = (uint32_t)strlen(it->output);
+long yc_sizes_counted;   /* K3: items whose sizes were counted again (the unit test reads it) */
+
+static yc_index_entry item_entry(yc_item *it) {
+    if (it->sizes_key != it->ver + 1 || it->sizes_len != it->text.len) {   /* K3: changed since last counted */
+        it->lines = yc_count_lines(it->text.p, it->text.len);
+        it->out_len = !it->out_full && it->kind == IT_TOOL && it->output ? (uint32_t)strlen(it->output) : 0;
+        it->sizes_key = it->ver + 1;
+        it->sizes_len = it->text.len;
+        yc_sizes_counted++;
+    }
+    yc_index_entry e = { it->seq, it->kind, it->status, it->resolved, it->ver, (uint32_t)it->text.len, it->lines, it->out_full };
+    if (!e.out_full && it->out_len > YC_OUT_KEEP) e.out_full = it->out_len;
     return e;
 }
 
@@ -512,8 +520,14 @@ void yc_ev_text(yc_thread *t, bool thought, const char *msg_id, const char *text
         len += sizeof cut_note - 1;   /* what goes to the window: the part that fit and the note */
     } else yc_buf_append(&it->text, text, len);
     yc_item_dirty(t, it);
+    bool counted = it->sizes_key == it->ver + 1 && it->sizes_len + len == it->text.len;   /* K3: up to date before this append */
     t->items_ver++;
     it->ver = t->items_ver;
+    if (counted) {
+        for (size_t i = 0; i < len; i++) it->lines += text[i] == '\n';
+        it->sizes_key = it->ver + 1;
+        it->sizes_len = it->text.len;
+    }
     if (!t->items_watched) return;
     if (t->append.len && t->append_seq != it->seq) yc_appends_flush(t);   /* another item's: it goes first */
     if (!t->append.len) {   /* waits for the loop turn's end */

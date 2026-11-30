@@ -207,6 +207,7 @@ bool ui_bench_step(cui_ctx *ui) {
             } else if (!strcmp(what, "difftab")) {
                 M.sidebar_view = VIEW_GIT; M.sidebar_shown = true;
                 ui_load_root_changes(t->root);
+                B.opening = true; B.open_max = 0; B.open_frames = 0;   /* its texts come (and are colored) from here */
             } else if (!strcmp(what, "gitlist")) {
                 M.sidebar_view = VIEW_GIT; M.sidebar_shown = true;
                 ui_load_root_changes(t->root);
@@ -226,10 +227,15 @@ bool ui_bench_step(cui_ctx *ui) {
                 B.step = 1;
             }
             if (now - B.t0 < 3.0) return false;
+            if (B.opening) {
+                B.opening = false;
+                fprintf(stderr, "bench: difftab-open %.2f ms (the slowest frame of %d from the Git view opened; colored on a thread %ld times)\n",
+                        B.open_max * 1000, B.open_frames, ui_diff_lex_runs());
+            }
             B.recording = true; B.phase = 2; B.step = 0;
         }
         char q[32];   /* the queries: a new one each frame, as typing makes them */
-        if (!strcmp(what, "mention") && t) snprintf(t->draft, sizeof t->draft, "@f%d", B.step % 97);
+        if (!strcmp(what, "mention") && t) snprintf(ui_draft(t), UI_DRAFT_CAP, "@f%d", B.step % 97);
         if (!strcmp(what, "quickopen")) { snprintf(q, sizeof q, "f%d", B.step % 97); ui_picker_test_query(q); }
         if (!strcmp(what, "mdpreview")) ui_markdown_test_jump((float)(B.step % 200) * 300);
         B.step++;
@@ -238,7 +244,12 @@ bool ui_bench_step(cui_ctx *ui) {
         ui_res_stats rs;
         ui_res_get_stats(&rs);
         fprintf(stderr, "bench: %s-keys %d keys (peak %d)\n", what, rs.keys, rs.keys_peak);
-        if (t && !strcmp(what, "mention")) t->draft[0] = 0;
+        fprintf(stderr, "bench: %s-decode %.2f ms (the longest a resource took to decode)\n", what, rs.decode_max * 1000);
+        if (t && !strcmp(what, "mention")) ui_draft(t)[0] = 0;
+        if (!strcmp(what, "difftab") && M.diff_selected >= 0 && M.diff_selected < M.ndiff) {   /* U11: the colors came */
+            const ui_diff_text *x = model_diff_text(&M.diff_files[M.diff_selected], YC_PRIO_VISIBLE);
+            fprintf(stderr, "bench: difftab-spans %d spans (new side; old %d, %s, runs %ld)\n", x ? x->nspans[1] : -1, x ? x->nspans[0] : -1, M.diff_files[M.diff_selected].path, ui_diff_lex_runs());
+        }
     } else if (!strcmp(what, "checkpoint") || !strcmp(what, "wtcreate")) {
         /* a message: to its turn running (checkpoint); a worktree thread: to its worktree ready (wtcreate) */
         static int64_t before;

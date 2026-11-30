@@ -115,15 +115,15 @@ with open(sys.argv[1], 'w') as f:
         out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/bigrepo" YCODE_DATA_DIR="$WORK/data-big" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
               YCODE_WORKTREES_DIR="$WORK/worktrees" YCODE_SELFTEST_TIMEOUT=300 YCODE_BENCH=$w YCODE_SELFTEST_FILE=README.md "$BIN" 2>&1 | grep "^bench: ")
         record "$w" "$out" ;;
-    difftab)   # one file of 500 KB, a line in ten changed
-        python3 -I -c "import sys; open(sys.argv[1], 'w').write(''.join('line %d of a long file for the diff tab, its text\n' % i for i in range(10000)))" "$WORK/proj/diffbig.txt"
-        git -C "$WORK/proj" add diffbig.txt && git -C "$WORK/proj" -c user.email=b@b -c user.name=b commit -qm diffbig
+    difftab)   # one file of 480 KB (under the core's 512 KB a side), a line in ten changed
+        python3 -I -c "import sys; open(sys.argv[1], 'w').write(''.join('line %d of a long file for the diff tab, its text\n' % i for i in range(9000)))" "$WORK/proj/diffbig.c"
+        git -C "$WORK/proj" add diffbig.c && git -C "$WORK/proj" -c user.email=b@b -c user.name=b commit -qm diffbig
         python3 -I -c "
 import sys
 p = sys.argv[1]; lines = open(p).read().split('\n')
-open(p, 'w').write('\n'.join(l + ' changed' if i % 10 == 0 else l for i, l in enumerate(lines)))" "$WORK/proj/diffbig.txt"
-        out=$(run YCODE_BENCH=difftab YCODE_SELFTEST_FILE=diffbig.txt)
-        record difftab "$out"; git -C "$WORK/proj" checkout -q -- diffbig.txt ;;
+open(p, 'w').write('\n'.join(l + ' changed' if i % 10 == 0 else l for i, l in enumerate(lines)))" "$WORK/proj/diffbig.c"
+        out=$(run YCODE_BENCH=difftab YCODE_SELFTEST_FILE=diffbig.c)
+        record difftab "$out"; git -C "$WORK/proj" checkout -q -- diffbig.c ;;
     gitlist)   # 300 untracked files
         mkdir -p "$WORK/proj/untracked"; for i in $(seq 0 299); do echo "$i" > "$WORK/proj/untracked/u$i.txt"; done
         out=$(run YCODE_BENCH=gitlist YCODE_SELFTEST_FILE=README.md)

@@ -168,13 +168,13 @@ void ui_compact(ui_thread *t) {
 }
 
 void ui_send_draft(ui_thread *d, const char *files_json) {
-    if (!d || !d->is_draft || !d->draft[0]) return;
+    if (!d || !d->is_draft || !ui_draft_has(d)) return;
     int64_t project = d->project;
     yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
     m->project = project;
     m->s1 = yc_strdup(d->agent ? d->agent : default_agent());
     m->i1 = d->draft_worktree;
-    m->s2 = yc_strdup(d->draft);
+    m->s2 = yc_strdup(ui_draft(d));
     m->s3 = files_json ? yc_strdup(files_json) : NULL;
     m->s4 = model_draft_choices(d);   /* its mode, model and level, from the first turn */
     yc_core_send(m);
@@ -329,8 +329,8 @@ void ui_revert(ui_thread *t, int turn, bool keep_files) {
         const ui_item *it = &t->items[i];
         if (it->kind != IT_USER || ++users != turn + 1) continue;
         if (it->loaded && it->text.p) {
-            char *was = yc_strdup(t->draft);
-            snprintf(t->draft, sizeof t->draft, "%s%s%s", was, was[0] ? "\n\n" : "", it->text.p);
+            char *was = yc_strdup(ui_draft(t));
+            snprintf(ui_draft(t), UI_DRAFT_CAP, "%s%s%s", was, was[0] ? "\n\n" : "", it->text.p);
             free(was);
             ui_composer_attach_json(t, it->input);
             t->want_focus = true;

@@ -104,7 +104,7 @@ typedef struct {
     bool draft_worktree;          /* a draft's: the thread it becomes gets a worktree */
     int held_lo, held_hi;         /* the items that may have their content here (model_items_window) */
     bool can_revert;              /* the agent can rewind its conversation */
-    char draft[16384];
+    char *draft_buf;       /* S4: the composer's text, UI_DRAFT_CAP bytes when first used (ui_draft); NULL: empty */
     char **attach;                /* files attached to the draft, absolute paths */
     int nattach;
     double started;               /* when the current turn started, for the elapsed time */
@@ -356,6 +356,10 @@ bool model_agent_changed(const ui_paths *ac, const char *path);
 void model_changes_use(int prio);
 void model_changes_point(void);   /* M.diff_* from the copy held, after diff_thread or diff_turn changed */
 const ui_diff_text *model_diff_text(const ui_diff_file *f, int prio);   /* NULL until it is in */
+#define UI_DRAFT_CAP 16384
+char *ui_draft(ui_thread *t);             /* S4: the thread's composer text, allocated (UI_DRAFT_CAP) when first asked for */
+bool ui_draft_has(const ui_thread *t);    /* it has text (nothing allocated to tell) */
+const char *ui_draft_text(const ui_thread *t);   /* to read: "" when none was allocated */
 ui_thread *model_thread(int64_t id);      /* below 0: the project's browsing thread (msg.h) */
 ui_thread *model_sub_thread(int64_t parent, int seq);
 void model_commands(ui_thread *t, const char *json);   /* EV_COMMANDS' list (or the agent's kept one) into t */

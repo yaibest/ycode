@@ -997,7 +997,7 @@ static void queued_messages(cui_ctx *ui, ui_thread *t) {
                 cui_row(ui, .gap = 10, .align = CUI_ALIGN_CENTER) {
                     kit_text(ui, TR(chat_queued), .small = true, .tone = KIT_TONE_DIM);
                     if (kit_link(ui, "q-edit", TR(chat_queue_edit))) {   /* back into the composer (when it is empty), out of the queue */
-                        if (!t->draft[0]) snprintf(t->draft, sizeof t->draft, "%s", q->text);
+                        if (!ui_draft(t)[0]) snprintf(ui_draft(t), UI_DRAFT_CAP, "%s", q->text);
                         t->want_focus = true;
                         ui_cmd(CMD_QUEUE, 0, t->id, NULL, NULL, YC_QUEUE_REMOVE, q->id);
                     }
@@ -1023,20 +1023,20 @@ static char quote_text[QUOTE_MAX + 1];
 static bool quote_down;   /* the pointer was down last frame with a quote kept */
 
 static void quote_into(ui_thread *t, const char *sel) {
-    size_t at = strlen(t->draft), cap = sizeof t->draft;
-    if (at && at + 2 < cap) { if (t->draft[at - 1] != '\n') t->draft[at++] = '\n'; t->draft[at++] = '\n'; t->draft[at] = 0; }
+    size_t at = strlen(ui_draft(t)), cap = UI_DRAFT_CAP;
+    if (at && at + 2 < cap) { if (ui_draft(t)[at - 1] != '\n') ui_draft(t)[at++] = '\n'; ui_draft(t)[at++] = '\n'; ui_draft(t)[at] = 0; }
     for (const char *p = sel; *p && at + 4 < cap;) {
         size_t n = strcspn(p, "\n");
         if (at + n + 4 >= cap) n = cap - at - 4;
-        t->draft[at++] = '>'; t->draft[at++] = ' ';
-        memcpy(t->draft + at, p, n);
+        ui_draft(t)[at++] = '>'; ui_draft(t)[at++] = ' ';
+        memcpy(ui_draft(t) + at, p, n);
         at += n;
-        t->draft[at++] = '\n';
+        ui_draft(t)[at++] = '\n';
         p += n;
         if (*p == '\n') p++;
     }
-    if (at + 1 < cap) t->draft[at++] = '\n';
-    t->draft[at] = 0;
+    if (at + 1 < cap) ui_draft(t)[at++] = '\n';
+    ui_draft(t)[at] = 0;
     t->want_focus = true;
     t->caret_end = true;
 }

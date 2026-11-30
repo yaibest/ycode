@@ -2236,12 +2236,12 @@ static void ask_agent(void) {
     size_t l0 = yc_text_line_of(D.text, a) + 1, l1 = yc_text_line_of(D.text, b > a ? b - 1 : b) + 1;
     char *code = yc_text_dup(D.text, a, b - a);
     char head[512];
-    if (l0 == l1) snprintf(head, sizeof head, "%s```%s:%zu\n", t->draft[0] ? "\n\n" : "", D.path ? D.path : "", l0);
-    else snprintf(head, sizeof head, "%s```%s:%zu-%zu\n", t->draft[0] ? "\n\n" : "", D.path ? D.path : "", l0, l1);
-    size_t used = strlen(t->draft), cap = sizeof t->draft;
-    int w = snprintf(t->draft + used, cap - used, "%s%s%s```\n", head, code, code[0] && code[strlen(code) - 1] == '\n' ? "" : "\n");
+    if (l0 == l1) snprintf(head, sizeof head, "%s```%s:%zu\n", ui_draft(t)[0] ? "\n\n" : "", D.path ? D.path : "", l0);
+    else snprintf(head, sizeof head, "%s```%s:%zu-%zu\n", ui_draft(t)[0] ? "\n\n" : "", D.path ? D.path : "", l0, l1);
+    size_t used = strlen(ui_draft(t)), cap = UI_DRAFT_CAP;
+    int w = snprintf(ui_draft(t) + used, cap - used, "%s%s%s```\n", head, code, code[0] && code[strlen(code) - 1] == '\n' ? "" : "\n");
     if (w < 0 || (size_t)w >= cap - used) {   /* too long for the composer: nothing half added */
-        t->draft[used] = 0;
+        ui_draft(t)[used] = 0;
         yc_replace(&M.toast_text, TR(editor_ask_too_long));
         M.toast_tone = 2;
     } else if (draft) ui_new_thread(pr->id, false);

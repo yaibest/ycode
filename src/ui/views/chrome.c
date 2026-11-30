@@ -436,6 +436,20 @@ static void limits_text(const char *agent, char *out, size_t cap) {
     char key[96];
     snprintf(key, sizeof key, "limits:%s", agent);
     const ui_res *r = ui_res_use((yc_rkey){ RK_AGENTOPTS, 0, 0, key }, YC_PRIO_BACKGROUND);
+    /* U14: made again only when the limits, the agent or the language changed; not parsed each frame */
+    static char made_key[96], made[96];
+    static uint64_t made_ver;
+    static int made_locale = -1;
+    static bool made_ready;
+    bool ready = r && r->state == RS_READY && r->blob;
+    if (ready == made_ready && (!ready || r->ver == made_ver) && made_locale == yc_tr_locale() && !strcmp(made_key, key)) {
+        snprintf(out, cap, "%s", made);
+        return;
+    }
+    made_ready = ready;
+    made_ver = ready ? r->ver : 0;
+    made_locale = yc_tr_locale();
+    snprintf(made_key, sizeof made_key, "%s", key);
     out[0] = 0;
     yyjson_doc *d = r && r->state == RS_READY && r->blob ? yyjson_read(r->blob, r->n, 0) : NULL;
     size_t i, n, at = 0;
@@ -452,6 +466,7 @@ static void limits_text(const char *agent, char *out, size_t cap) {
     }
     yyjson_doc_free(d);
     snprintf(limits_said, sizeof limits_said, "%s", out);
+    snprintf(made, sizeof made, "%s", out);
 }
 
 #define STATUS_ITEMS 8

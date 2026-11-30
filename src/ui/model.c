@@ -5,6 +5,8 @@
 #include "ui/res.h"
 #include "text/searchmatch.h"
 #include "ui/ui_internal.h"
+#include "os/wake.h"
+#include <uv.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -49,12 +51,59 @@ void model_draft_drop(int64_t project) {
 
 bool model_draft_written(int64_t project) {
     ui_thread *d = model_draft(project, false);
-    return d && (d->draft[0] || d->nattach);
+    return d && (ui_draft_has(d) || d->nattach);
 }
 
+/* S3: thread id -> the thread (the list's and the sub-agents'), open addressing; grows at half full, so it never fills.
+ * A removed one leaves a tombstone (TH_GONE), reused by an insert, cleared when the table is made again */
+#define TH_GONE ((ui_thread *)1)
+static struct { ui_thread **slot; int cap, used; } TH;   /* used: live and tombstones */
+
+static unsigned th_hash(int64_t id) { uint64_t h = (uint64_t)id * 0x9E3779B97F4A7C15ull; return (unsigned)(h >> 32); }
+
+static void th_put(ui_thread *t);
+
+static void th_grow(void) {
+    ui_thread **old = TH.slot;
+    int n = TH.cap, live = 0;
+    for (int i = 0; i < n; i++) live += old[i] && old[i] != TH_GONE;
+    TH.cap = !TH.cap ? 256 : live * 4 >= TH.cap ? TH.cap * 2 : TH.cap;   /* mostly tombstones: the same size, cleared */
+    TH.slot = calloc((size_t)TH.cap, sizeof *TH.slot);
+    if (!TH.slot) abort();   /* small: fatal when it fails */
+    TH.used = 0;
+    for (int i = 0; i < n; i++) if (old[i] && old[i] != TH_GONE) th_put(old[i]);
+    free(old);
+}
+
+static void th_put(ui_thread *t) {
+    if ((TH.used + 1) * 2 > TH.cap) th_grow();
+    unsigned mask = (unsigned)TH.cap - 1, i = th_hash(t->id) & mask;
+    while (TH.slot[i] && TH.slot[i] != TH_GONE) i = (i + 1) & mask;
+    if (!TH.slot[i]) TH.used++;
+    TH.slot[i] = t;
+}
+
+static void th_drop(int64_t id) {
+    if (!TH.cap) return;
+    unsigned mask = (unsigned)TH.cap - 1;
+    for (unsigned i = th_hash(id) & mask; TH.slot[i]; i = (i + 1) & mask)
+        if (TH.slot[i] != TH_GONE && TH.slot[i]->id == id) { TH.slot[i] = TH_GONE; return; }
+}
+
+char *ui_draft(ui_thread *t) {
+    if (!t->draft_buf) { t->draft_buf = calloc(1, UI_DRAFT_CAP); if (!t->draft_buf) abort(); }   /* small: fatal when it fails */
+    return t->draft_buf;
+}
+
+bool ui_draft_has(const ui_thread *t) { return t->draft_buf && t->draft_buf[0]; }
+
+const char *ui_draft_text(const ui_thread *t) { return t->draft_buf ? t->draft_buf : ""; }
+
 ui_thread *model_thread(int64_t id) {
-    for (int i = 0; i < M.nthreads && id > 0; i++) if (M.threads[i]->id == id) return M.threads[i];
-    for (int i = 0; i < M.nsubs && id > 0; i++) if (M.subs[i]->id == id) return M.subs[i];
+    if (id <= 0 || !TH.cap) return NULL;
+    unsigned mask = (unsigned)TH.cap - 1;
+    for (unsigned i = th_hash(id) & mask; TH.slot[i]; i = (i + 1) & mask)
+        if (TH.slot[i] != TH_GONE && TH.slot[i]->id == id) return TH.slot[i];
     return NULL;
 }
 
@@ -409,6 +458,7 @@ static void held(ui_thread *t, int i) {   /* item i has its content: within the 
 }
 
 static void free_thread(ui_thread *t) {
+    free(t->draft_buf);
     free_items(t);
     free_configs(t);
     for (int i = 0; i < t->nattach; i++) free(t->attach[i]);
@@ -977,6 +1027,93 @@ void model_changes_use(int prio) {
     model_changes_point();   /* the selection moved, or an error came: cheap (a list of at most hundreds) */
 }
 
+/* U11: a diff's two sides colored on a thread of the UI's own when they are over DIFF_LEX_INLINE together (500 KB: 20 ms
+ * on the UI thread). One at a time, on copies of the texts (the resource's data may go first); a diff asked for while one
+ * runs waits in `next` (a newer one takes its place). The result goes to its ui_diff_text if that is still there, picked
+ * up each frame by model_diff_text. The view draws the sides plain until then */
+#define DIFF_LEX_INLINE (32u << 10)
+static struct {
+    uv_mutex_t lock;   /* guards done (the thread sets it); the rest is the UI thread's, or the job's while it runs */
+    bool lock_made, running, done;
+    uv_thread_t th;
+    ui_diff_text *d, *next;   /* the one it is for (NULL: gone), the one waiting */
+    char *next_path;          /* the waiting one's file (its language) */
+    char *text[2];
+    size_t len[2];
+    const yc_language *lang[2];
+    cui_syntax_span *spans[2];
+    int n[2];
+    long ran;   /* jobs run (self test, bench) */
+} DL;
+
+static void diff_lex_main(void *arg) {
+    (void)arg;
+    ui_syn_scratch *scr = ui_syn_scratch_new();
+    for (int i = 0; i < 2; i++) DL.spans[i] = DL.text[i] ? ui_syntax_spans_with(DL.lang[i], DL.text[i], DL.len[i], &DL.n[i], scr) : NULL;
+    free(scr);
+    uv_mutex_lock(&DL.lock);
+    DL.done = true;
+    uv_mutex_unlock(&DL.lock);
+    yc_wake_ui();
+}
+
+static void diff_lex_run(ui_diff_text *d, const char *path, const char **side, const size_t *n) {
+    DL.d = d;
+    for (int i = 0; i < 2; i++) {
+        DL.text[i] = side[i] ? yc_strndup(side[i], n[i]) : NULL;
+        DL.len[i] = n[i];
+        DL.lang[i] = side[i] ? ui_syntax_for_path(path, side[i]) : NULL;
+        DL.spans[i] = NULL;
+        DL.n[i] = 0;
+    }
+    DL.done = false;
+    DL.ran++;
+    DL.running = uv_thread_create(&DL.th, diff_lex_main, NULL) == 0;
+    if (!DL.running) { for (int i = 0; i < 2; i++) { free(DL.text[i]); DL.text[i] = NULL; } DL.d = NULL; }   /* stays plain */
+}
+
+static void diff_lex_start(ui_diff_text *d, const char *path, const char **side, const size_t *n) {
+    if (!DL.lock_made) { uv_mutex_init(&DL.lock); DL.lock_made = true; }
+    if (DL.running) {   /* (its texts read again when it starts: they are its resource's, alive with it) */
+        DL.next = d;
+        yc_replace(&DL.next_path, path);
+        return;
+    }
+    diff_lex_run(d, path, side, n);
+}
+
+static void diff_lex_forget(ui_diff_text *d) {
+    if (DL.d == d) DL.d = NULL;
+    if (DL.next == d) DL.next = NULL;
+}
+
+/* each frame (model_diff_text): a finished job's colors given to their diff, the waiting one started */
+static void diff_lex_poll(void) {
+    if (!DL.running) return;
+    uv_mutex_lock(&DL.lock);
+    bool done = DL.done;
+    uv_mutex_unlock(&DL.lock);
+    if (!done) return;
+    uv_thread_join(&DL.th);
+    DL.running = false;
+    for (int i = 0; i < 2; i++) {
+        free(DL.text[i]);
+        DL.text[i] = NULL;
+        if (DL.d) { DL.d->spans[i] = DL.spans[i]; DL.d->nspans[i] = DL.n[i]; }
+        else free(DL.spans[i]);
+    }
+    DL.d = NULL;
+    if (DL.next) {
+        ui_diff_text *d = DL.next;
+        DL.next = NULL;
+        const char *side[2] = { d->old_text, d->new_text };
+        size_t n[2] = { side[0] ? strlen(side[0]) : 0, side[1] ? strlen(side[1]) : 0 };
+        diff_lex_run(d, DL.next_path ? DL.next_path : "", side, n);
+    }
+}
+
+long ui_diff_lex_runs(void) { return DL.ran; }
+
 /* "old \t new \t staged" lengths (-1: none), a newline, the three texts each ended by a NUL */
 static void *difftext_decode(const ui_res *r) {
     ui_diff_text *d = calloc(1, sizeof *d);
@@ -994,13 +1131,16 @@ static void *difftext_decode(const ui_res *r) {
     }
     const char *path = r->key.path ? r->key.path : "";
     const char *side[2] = { d->old_text, d->new_text };
+    size_t n[2] = { side[0] ? strlen(side[0]) : 0, side[1] ? strlen(side[1]) : 0 };
+    if (n[0] + n[1] > DIFF_LEX_INLINE) { diff_lex_start(d, path, side, n); return d; }   /* U11: on a thread; plain until then */
     for (int i = 0; i < 2; i++)
-        if (side[i]) d->spans[i] = ui_syntax_spans(ui_syntax_for_path(path, side[i]), side[i], strlen(side[i]), &d->nspans[i]);
+        if (side[i]) d->spans[i] = ui_syntax_spans(ui_syntax_for_path(path, side[i]), side[i], n[i], &d->nspans[i]);
     return d;
 }
 
 static void difftext_free(void *data) {
     ui_diff_text *d = data;
+    diff_lex_forget(d);
     free(d->spans[0]);
     free(d->spans[1]);
     free(d);
@@ -1008,6 +1148,7 @@ static void difftext_free(void *data) {
 
 const ui_diff_text *model_diff_text(const ui_diff_file *f, int prio) {
     if (!f || !changes_target()) return NULL;
+    diff_lex_poll();   /* U11: colors that came from the thread */
     const ui_res *r = ui_res_use((yc_rkey){ RK_DIFFFILE, changes_target(), M.diff_turn, f->path }, prio);
     return r->data;
 }
@@ -1246,6 +1387,7 @@ void model_apply(yc_msg *m) {
             M.subs = realloc(M.subs, sizeof(ui_thread *) * (size_t)(M.nsubs + 1));
             if (!M.subs) abort();
             M.subs[M.nsubs++] = t;
+            th_put(t);
         }
         if (!t) {
             t = calloc(1, sizeof *t);
@@ -1262,6 +1404,7 @@ void model_apply(yc_msg *m) {
                 M.threads[M.nthreads] = t;
             }
             M.nthreads++;
+            th_put(t);
         }
         t->project = m->project;
         yc_replace(&t->title, m->s1 ? yc_tr_core_rot(m->s1) : NULL);   /* "New thread" comes as an id */
@@ -1280,6 +1423,7 @@ void model_apply(yc_msg *m) {
         for (int i = 0; i < M.nsubs; i++)
             if (M.subs[i]->id == m->thread) {
                 for (int k = 0; k < M.nthreads; k++) if (M.threads[k]->sub_view == m->thread) M.threads[k]->sub_view = 0;
+                th_drop(m->thread);
                 free_thread(M.subs[i]);
                 memmove(&M.subs[i], &M.subs[i + 1], sizeof(ui_thread *) * (size_t)(M.nsubs - i - 1));
                 M.nsubs--;
@@ -1287,6 +1431,7 @@ void model_apply(yc_msg *m) {
             }
         for (int i = 0; i < M.nthreads; i++)
             if (M.threads[i]->id == m->thread) {
+                th_drop(m->thread);
                 free_thread(M.threads[i]);
                 memmove(&M.threads[i], &M.threads[i + 1], sizeof(ui_thread *) * (size_t)(M.nthreads - i - 1));
                 M.nthreads--;

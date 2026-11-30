@@ -83,6 +83,11 @@ typedef struct {
     char *msg_id;         /* the driver's message id of a text or thought item */
     uint64_t ver;         /* the items' version when it last changed (0: as read) */
     uint32_t out_full;    /* a tool's output read cut (proto/items.h): its length in the database, which has it whole; 0 whole here */
+    /* K3: the index entry's counts, for the item as it was at ver (sizes_key = ver + 1; 0 not worked out) and text.len
+     * sizes_len: the snapshot counts only items that changed; an append adds its own newlines */
+    uint64_t sizes_key;
+    size_t sizes_len;
+    uint32_t lines, out_len;
     bool dirty;
 } yc_item;
 

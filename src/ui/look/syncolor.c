@@ -58,11 +58,25 @@ const yc_language *ui_syntax_for_fence(const char *lang) {
     return i >= 0 ? yc_syn_language_at(i) : NULL;
 }
 
+struct ui_syn_scratch { uint32_t chars[YC_SYN_MAX_LINE_CHARS + 2], offsets[YC_SYN_MAX_LINE_CHARS + 3]; yc_token toks[2048]; };
+
+ui_syn_scratch *ui_syn_scratch_new(void) {
+    ui_syn_scratch *s = malloc(sizeof *s);
+    if (!s) abort();   /* small (100 KB): fatal when it fails */
+    return s;
+}
+
 cui_syntax_span *ui_syntax_spans(const yc_language *l, const char *text, size_t len, int *count) {
+    static ui_syn_scratch *ui_own;   /* the UI thread's */
+    if (!ui_own) ui_own = ui_syn_scratch_new();
+    return ui_syntax_spans_with(l, text, len, count, ui_own);
+}
+
+cui_syntax_span *ui_syntax_spans_with(const yc_language *l, const char *text, size_t len, int *count, ui_syn_scratch *scr) {
     *count = 0;
     if (!l || !text || l == yc_syn_plain()) return NULL;
-    static uint32_t chars[YC_SYN_MAX_LINE_CHARS + 2], offsets[YC_SYN_MAX_LINE_CHARS + 3];
-    static yc_token toks[2048];
+    uint32_t *chars = scr->chars, *offsets = scr->offsets;
+    yc_token *toks = scr->toks;
     cui_syntax_span *out = NULL;
     int n = 0, cap = 0;
     yc_line_state st = { 0, 0, 0 };
@@ -82,7 +96,7 @@ cui_syntax_span *ui_syntax_spans(const yc_language *l, const char *text, size_t 
                 int s = (int)(at + offsets[toks[k].start]), e = (int)(at + offsets[toks[k].end]);
                 if (n && out[n - 1].start + out[n - 1].len > s) s = out[n - 1].start + out[n - 1].len;   /* keep them apart */
                 if (e <= s) continue;
-                if (n == cap) { cap = cap ? cap * 2 : 256; out = realloc(out, sizeof *out * (size_t)cap); }
+                if (n == cap) { cap = cap ? cap * 2 : 256; out = realloc(out, sizeof *out * (size_t)cap); if (!out) abort(); }
                 out[n++] = (cui_syntax_span){ s, e - s, kind };
             }
             st = next;

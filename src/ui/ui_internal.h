@@ -138,6 +138,10 @@ void ui_syntax_colors(cui_theme *t, const yc_palette *p);          /* the palett
 const struct yc_language *ui_syntax_for_path(const char *path, const char *text);
 const struct yc_language *ui_syntax_for_fence(const char *lang);   /* NULL when unknown */
 cui_syntax_span *ui_syntax_spans(const struct yc_language *l, const char *text, size_t len, int *count);   /* malloc'd, NULL when none */
+/* the same with scratch of the caller's (one per thread): from a thread of the UI's own (the diff's colors, model.c) */
+typedef struct ui_syn_scratch ui_syn_scratch;
+ui_syn_scratch *ui_syn_scratch_new(void);   /* free() when done */
+cui_syntax_span *ui_syntax_spans_with(const struct yc_language *l, const char *text, size_t len, int *count, ui_syn_scratch *s);
 
 /* ---- a document and its file changing on disk (docsync.c) ---- */
 
@@ -543,6 +547,7 @@ void ui_split_active(void);
 /* bench.c: the performance budgets (YCODE_BENCH) */
 void ui_bench_frame_done(double seconds);
 bool ui_bench_step(cui_ctx *ui);
+long ui_diff_lex_runs(void);   /* diffs colored on the UI's own thread (model.c, U11) */
 bool ui_bench_restore(cui_ctx *ui, double started);   /* YCODE_BENCH=restore, each frame: true when it reported */
 void ui_bench_file_opened(double at);
 /* codeblock.c: a code block in the conversation (fold: lines shown before "Show all", 0 all) */

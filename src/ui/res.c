@@ -13,6 +13,7 @@ static ui_res_kind kinds[RK_KINDS];
 static ui_res_stats st;
 static void (*send_fn)(yc_msg *m);   /* ui_res_hooks: yc_core_send in the app */
 static int keys_peak;   /* the most keys known at once (ui_res_get_stats) */
+static double decode_max;   /* the longest decode (seconds; the bench reads it) */
 #define RES_SLOTS 1024
 #define RES_TOMBS 256
 static ui_res *slots[RES_SLOTS];
@@ -290,7 +291,11 @@ void ui_res_apply(const yc_msg *m) {
         r->refreshing = false;
         free((char *)r->error);
         r->error = NULL;
-        if (kinds[r->key.kind].decode) r->data = kinds[r->key.kind].decode(r);
+        if (kinds[r->key.kind].decode) {
+            double t0 = yc_now();
+            r->data = kinds[r->key.kind].decode(r);
+            if (yc_now() - t0 > decode_max) decode_max = yc_now() - t0;
+        }
         if (kinds[r->key.kind].changed) kinds[r->key.kind].changed(r);
         st.snaps++;
         break;
@@ -372,4 +377,5 @@ void ui_res_get_stats(ui_res_stats *out) {
     *out = st;
     out->keys = nkeys;
     out->keys_peak = keys_peak;
+    out->decode_max = decode_max;
 }

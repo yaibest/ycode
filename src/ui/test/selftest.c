@@ -298,14 +298,14 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         if (t && getenv("YCODE_SELFTEST_PIXEL")) { next(50); break; }
         if (t && getenv("YCODE_SELFTEST_MENTION")) {   /* type an @ mention and show the matches */
             /* a floating list over the conversation; Return takes the first match into the draft (not sent) */
-            if (!S.frames) snprintf(t->draft, sizeof t->draft, "Look at @%s", getenv("YCODE_SELFTEST_MENTION"));
+            if (!S.frames) snprintf(ui_draft(t), UI_DRAFT_CAP, "Look at @%s", getenv("YCODE_SELFTEST_MENTION"));
             if (yc_now() - S.step_t > 2.5 && !S.frames) { shot("01-mention"); S.frames = 1; }
             else if (yc_now() - S.step_t > 2.8 && S.frames == 1) { ui_composer_test_send(t); S.frames = 2; }
             if (yc_now() - S.step_t > 3.2) {
-                size_t n = strlen(t->draft);
-                bool picked = !strncmp(t->draft, "Look at @", 9) && n > 10 && t->draft[n - 1] == ' ' && strcmp(t->draft + 9, getenv("YCODE_SELFTEST_MENTION"));
-                fprintf(stderr, "selftest: mention picked=%d [%s]\n", picked, t->draft);
-                clear_env("YCODE_SELFTEST_MENTION"); t->draft[0] = 0; S.frames = 0; S.step_t = yc_now();
+                size_t n = strlen(ui_draft(t));
+                bool picked = !strncmp(ui_draft(t), "Look at @", 9) && n > 10 && ui_draft(t)[n - 1] == ' ' && strcmp(ui_draft(t) + 9, getenv("YCODE_SELFTEST_MENTION"));
+                fprintf(stderr, "selftest: mention picked=%d [%s]\n", picked, ui_draft(t));
+                clear_env("YCODE_SELFTEST_MENTION"); ui_draft(t)[0] = 0; S.frames = 0; S.step_t = yc_now();
             }
             break;
         }
@@ -319,9 +319,9 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             shot("01-empty-thread");
             const char *prompt = getenv("YCODE_PROMPT") ? getenv("YCODE_PROMPT")
                 : "Create a file named haiku.md containing a three line haiku about the C language, then reply with a two sentence summary using **bold** and a short bullet list.";
-            snprintf(t->draft, sizeof t->draft, "%s", prompt);
+            snprintf(ui_draft(t), UI_DRAFT_CAP, "%s", prompt);
             yc_msg *m = yc_msg_new(CMD_PROMPT); m->thread = t->id; m->s1 = yc_strdup(prompt); yc_core_send(m);
-            t->draft[0] = 0;
+            ui_draft(t)[0] = 0;
             next(3);
         }
         break;
@@ -753,13 +753,13 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         if (getenv("YCODE_SELFTEST_ASK") && yc_now() - S.step_t > 1.5) {   /* the editor's "Ask the agent about this": the selection into the composer */
             ui_thread *t = model_thread(M.selected);
             if (!t || !ui_editor_shows()) break;
-            t->draft[0] = 0;
+            ui_draft(t)[0] = 0;
             ui_editor_test_caret(0, 0);
             ui_editor_test_select_next(1);   /* the word at the caret */
             ui_editor_test_ask();
             ui_tab *tab = ui_tab_active();
-            fprintf(stderr, "selftest: ask thread=%d draft=%d\n", tab && tab->kind == TAB_THREAD, strstr(t->draft, "```src/main.c:1\nint\n```") != NULL);
-            t->draft[0] = 0;
+            fprintf(stderr, "selftest: ask thread=%d draft=%d\n", tab && tab->kind == TAB_THREAD, strstr(ui_draft(t), "```src/main.c:1\nint\n```") != NULL);
+            ui_draft(t)[0] = 0;
             clear_env("YCODE_SELFTEST_ASK");
             S.step_t = yc_now() - 1.6;
             break;
@@ -2586,7 +2586,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             if (phase == 11) {
                 ui_thread *d = model_draft(project, false);
-                if (d) { snprintf(d->draft, sizeof d->draft, "write the file"); ui_send_draft(d, NULL); }
+                if (d) { snprintf(ui_draft(d), UI_DRAFT_CAP, "write the file"); ui_send_draft(d, NULL); }
                 at = yc_now(); phase = 2; break;
             }
             if (phase == 2) {   /* its first message made it, and went as a prompt */
@@ -3208,7 +3208,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 if (d) {
                     ui_composer_test_pick(d, "thought_level", 1);
                     if (!getenv("YCODE_DRAFTOPTS_KEEP_MODEL")) ui_composer_test_pick(d, "model", 1);   /* kept: a real agent's second model may cost more */
-                    snprintf(d->draft, sizeof d->draft, "write the file");
+                    snprintf(ui_draft(d), UI_DRAFT_CAP, "write the file");
                     ui_send_draft(d, NULL);
                 }
                 at = yc_now(); phase = 2; break;
@@ -4215,29 +4215,29 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 int loaded = 0;
                 for (int i = 0; i < w->nitems; i++) loaded += w->items[i].kind == IT_USER && w->items[i].loaded;
                 if (STILL_WAITING((loaded < 2 || ui_thread_busy(w) || w->turns < 2), at, 15)) break;
-                w->draft[0] = 0;
-                ui_composer_test_history(w, -1); int a1 = !strcmp(w->draft, "second message");
-                ui_composer_test_history(w, -1); int a2 = !strcmp(w->draft, "first message");
-                ui_composer_test_history(w, -1); int a3 = !strcmp(w->draft, "first message");   /* the oldest: stays */
-                ui_composer_test_history(w, 1);  int a4 = !strcmp(w->draft, "second message");
-                ui_composer_test_history(w, 1);  int a5 = !w->draft[0];                       /* past the newest: empty */
-                snprintf(w->draft, sizeof w->draft, "typed");
-                ui_composer_test_history(w, -1); int a6 = !strcmp(w->draft, "typed");           /* something typed: Up is the caret's */
+                ui_draft(w)[0] = 0;
+                ui_composer_test_history(w, -1); int a1 = !strcmp(ui_draft(w), "second message");
+                ui_composer_test_history(w, -1); int a2 = !strcmp(ui_draft(w), "first message");
+                ui_composer_test_history(w, -1); int a3 = !strcmp(ui_draft(w), "first message");   /* the oldest: stays */
+                ui_composer_test_history(w, 1);  int a4 = !strcmp(ui_draft(w), "second message");
+                ui_composer_test_history(w, 1);  int a5 = !ui_draft(w)[0];                       /* past the newest: empty */
+                snprintf(ui_draft(w), UI_DRAFT_CAP, "typed");
+                ui_composer_test_history(w, -1); int a6 = !strcmp(ui_draft(w), "typed");           /* something typed: Up is the caret's */
                 hist = a1 && a2 && a3 && a4 && a5 && a6;
                 if (!hist) fprintf(stderr, "selftest: compose history %d%d%d%d%d%d\n", a1, a2, a3, a4, a5, a6);
-                w->draft[0] = 0;
+                ui_draft(w)[0] = 0;
                 ui_chat_test_quote(w, "line a\nline b");
-                quoted = !strcmp(w->draft, "> line a\n> line b\n\n");
-                if (!quoted) fprintf(stderr, "selftest: compose quote [%s]\n", w->draft);
+                quoted = !strcmp(ui_draft(w), "> line a\n> line b\n\n");
+                if (!quoted) fprintf(stderr, "selftest: compose quote [%s]\n", ui_draft(w));
                 char quote[64];
-                snprintf(quote, sizeof quote, "%s", w->draft);
+                snprintf(quote, sizeof quote, "%s", ui_draft(w));
                 ui_composer_test_stash(w, true);
-                int s1 = !w->draft[0] && ui_composer_stashed(w) == 1;
-                snprintf(w->draft, sizeof w->draft, "other draft");
+                int s1 = !ui_draft(w)[0] && ui_composer_stashed(w) == 1;
+                snprintf(ui_draft(w), UI_DRAFT_CAP, "other draft");
                 ui_composer_test_stash(w, false);   /* the quote back, "other draft" stashed in its place */
-                stashed = s1 && !strcmp(w->draft, quote) && ui_composer_stashed(w) == 1;
+                stashed = s1 && !strcmp(ui_draft(w), quote) && ui_composer_stashed(w) == 1;
                 ui_composer_test_stash(w, false);
-                stashed = stashed && !strcmp(w->draft, "other draft") && ui_composer_stashed(w) == 1;
+                stashed = stashed && !strcmp(ui_draft(w), "other draft") && ui_composer_stashed(w) == 1;
                 had = w->nattach;
                 static char text[9001];
                 memset(text, 'x', 9000);
@@ -4271,7 +4271,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase++; break;
             }
             fprintf(stderr, "selftest: compose history=%d quote=%d stash=%d big=%d density=%d\n", hist, quoted, stashed, big, dense);
-            if (w) { w->draft[0] = 0; while (w->nattach) { free(w->attach[w->nattach - 1]); w->nattach--; } ui_composer_test_stash(w, false); w->draft[0] = 0; }
+            if (w) { ui_draft(w)[0] = 0; while (w->nattach) { free(w->attach[w->nattach - 1]); w->nattach--; } ui_composer_test_stash(w, false); ui_draft(w)[0] = 0; }
             if (th > 0) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 0, 0);
             clear_env("YCODE_SELFTEST_COMPOSE");
             S.step_t = yc_now() - 1.0;
@@ -4362,7 +4362,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 if (STILL_WAITING((users < 2 || ui_thread_busy(w) || w->turns < 2), at, 15)) break;
                 FILE *f = fopen(out, "rb");
                 if (f) { fseek(f, 0, SEEK_END); size_before = ftell(f); fclose(f); }
-                w->draft[0] = 0;
+                ui_draft(w)[0] = 0;
                 ui_revert(w, 1, true);   /* before "write it once more", the files kept */
                 at = yc_now(); phase = 4; break;
             }
@@ -4370,7 +4370,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 if (STILL_WAITING((users > 1 || w->turns != 1), at, 10)) break;
                 back = users == 1 && w->turns == 1;
                 if (!back) fprintf(stderr, "selftest: editfrom users=%d turns=%d\n", users, w->turns);
-                in_composer = !strcmp(w->draft, "write it once more");
+                in_composer = !strcmp(ui_draft(w), "write it once more");
                 long size = -1;
                 FILE *f = fopen(out, "rb");
                 if (f) { fseek(f, 0, SEEK_END); size = ftell(f); fclose(f); }
@@ -4378,7 +4378,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 phase = 5; break;
             }
             fprintf(stderr, "selftest: editfrom back=%d composer=%d kept=%d\n", back, in_composer, kept);
-            if (w) w->draft[0] = 0;
+            if (w) ui_draft(w)[0] = 0;
             if (th) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 0, 0);
             clear_env("YCODE_SELFTEST_EDITFROM");
             S.step_t = yc_now() - 1.0;
@@ -4855,28 +4855,28 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     }
                 if (STILL_WAITING((!w || !w->cmds_live || w->ncmds < 3 || ui_thread_busy(w)), at, 15)) break;
                 listed = w && w->ncmds == 3 && model_command(w, "review", 6) && !strcmp(model_command(w, "plan", 4)->description, "Write a plan first");
-                if (w) snprintf(w->draft, sizeof w->draft, "/");
+                if (w) snprintf(ui_draft(w), UI_DRAFT_CAP, "/");
                 phase = 3; break;
             }
             if (phase == 3) { phase = 4; break; }   /* built once with it */
             if (phase == 4) {
                 rows_all = ui_composer_test_slash();   /* 3 of the agent's, ycode's model, effort, fast, rename, clear */
                 shot("slash-menu");
-                snprintf(w->draft, sizeof w->draft, "/rev");
+                snprintf(ui_draft(w), UI_DRAFT_CAP, "/rev");
                 phase = 5; break;
             }
             if (phase == 5) { phase = 6; break; }
             if (phase == 6) {
                 rows_rev = ui_composer_test_slash();
                 ui_composer_test_send(w);   /* Return: filled in, not sent */
-                filled = !strcmp(w->draft, "/review ");
-                snprintf(w->draft, sizeof w->draft, "/rename Renamed by a command");
+                filled = !strcmp(ui_draft(w), "/review ");
+                snprintf(ui_draft(w), UI_DRAFT_CAP, "/rename Renamed by a command");
                 ui_composer_test_send(w);
                 at = yc_now(); phase = 7; break;
             }
             if (phase == 7) {
                 if (STILL_WAITING((!w->title || strcmp(w->title, "Renamed by a command")), at, 5)) break;
-                renamed = w->title && !strcmp(w->title, "Renamed by a command") && !w->draft[0];
+                renamed = w->title && !strcmp(w->title, "Renamed by a command") && !ui_draft(w)[0];
                 ui_new_thread(project, false);   /* a draft of the agent: its list kept from the session (RK_AGENTOPTS "cmds:") */
                 at = yc_now(); phase = 8; break;
             }
@@ -5028,7 +5028,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 phase = 11; break;
             }
             if (phase == 11) {   /* sent with a message: the user's item carries it */
-                if (w) { snprintf(w->draft, sizeof w->draft, "what is in the picture"); ui_composer_test_send(w); }
+                if (w) { snprintf(ui_draft(w), UI_DRAFT_CAP, "what is in the picture"); ui_composer_test_send(w); }
                 at = yc_now(); phase = 2; break;
             }
             if (phase == 2) {
