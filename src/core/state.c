@@ -1403,17 +1403,17 @@ char *yc_res_page(const char *root, yc_rkey key, const char *extra, size_t *n, c
 }
 
 /* RK_THREADSEARCH (F3): key.path the query, key.id a thread (its matches in order, for the conversation's find bar) or
- * 0 (every thread's best, at most SEARCH_PER_THREAD each: the thread list's search). A line each: "thread \t seq \t
+ * 0 (every thread's best, at most TS_SEARCH_PER_THREAD each: the thread list's search). A line each: "thread \t seq \t
  * snippet" (the text around the first place it is, a line) */
-#define SEARCH_ALL 60
-#define SEARCH_THREAD 500
-#define SEARCH_PER_THREAD 3
+#define TS_SEARCH_ALL 60
+#define TS_SEARCH_THREAD 500
+#define TS_SEARCH_PER_THREAD 3
 typedef struct { yc_buf b; const char *q; bool all; int64_t last; int run; } search_job;
 
 static void search_hit(void *u, int64_t thread, int seq, const char *text) {
     search_job *j = u;
     if (thread != j->last) { j->last = thread; j->run = 0; }
-    if (j->all && ++j->run > SEARCH_PER_THREAD) return;   /* (all threads': ordered by rank, a thread's in a run or not) */
+    if (j->all && ++j->run > TS_SEARCH_PER_THREAD) return;   /* (all threads': ordered by rank, a thread's in a run or not) */
     size_t qn = strlen(j->q), tn = text ? strlen(text) : 0, at = 0;
     for (size_t i = 0; i + qn <= tn; i++) {   /* the first place, ASCII's case aside (as trigram matches) */
         size_t k = 0;
@@ -1434,7 +1434,7 @@ static void search_hit(void *u, int64_t thread, int seq, const char *text) {
 char *yc_res_threadsearch(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
     (void)root; (void)extra;
     search_job j = { { 0 }, key.path ? key.path : "", key.id == 0, 0, 0 };
-    if (!yc_store_search(j.q, key.id, key.id ? SEARCH_THREAD : SEARCH_ALL, search_hit, &j)) { yc_buf_free(&j.b); *err = yc_strdup(YC_T("core-load-failed")); return NULL; }
+    if (!yc_store_search(j.q, key.id, key.id ? TS_SEARCH_THREAD : TS_SEARCH_ALL, search_hit, &j)) { yc_buf_free(&j.b); *err = yc_strdup(YC_T("core-load-failed")); return NULL; }
     *n = j.b.len;
     char *data = j.b.len ? yc_buf_take(&j.b) : yc_strdup("");
     yc_buf_free(&j.b);

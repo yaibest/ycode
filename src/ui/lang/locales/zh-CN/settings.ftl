@@ -237,3 +237,6 @@ settings-problems = 显示问题
 settings-problems-desc = 不配对的括号、没结束的字符串、合并冲突和 JSON 错误，画在文字下面并显示在状态栏（F8 跳到下一个）。
 settings-problem-tools = 使用本机安装的检查工具
 settings-problem-tools-desc = 对已保存的文件，也请本机安装的检查工具看一遍（ruff 或 python3、node、shellcheck 或 bash、gofmt）。它们只读文件，不运行项目里的任何代码。
+settings-group-startup = 启动
+settings-login = 登录时启动
+settings-login-desc = 登录后 ycode 出现在菜单栏，没有窗口时 bot 的定时也照常运行。在系统设置的“登录项”里也看得到。

@@ -83,7 +83,8 @@ enum {
     EV_AGENT_NEXT,     /* thread, s1 the agent that takes it over with the next message (G20: chosen, not done yet; NULL none),
                           s2 its model (NULL: its default) */
     EV_BOT,            /* a bot (core/bot/bot.c, docs/design/bot/bot.md), to every client: ver its id, project its folder's project
-                          (0 while the folder is made), s1 its name, s2 its agent, s3 its folder, i1 1 paused */
+                          (0 while the folder is made), s1 its name, s2 its agent, s3 its folder, i1 1 paused, i2 its soonest
+                          automation's time (Unix minutes; 0 none, or paused), i3 bits: 1 a run of it going, 2 an automation of it on */
     EV_BOT_GONE,       /* ver the bot's id: deleted (its project goes by EV_PROJECT_GONE) */
     EV_KINDS           /* not a kind: the count, for proto/route.c's table */
 };

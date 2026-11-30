@@ -1527,4 +1527,13 @@ if grep -q "selftest: botcron ontime=1 caught=1 missed=1 skipped=1 running=1 onc
    && grep -q "selftest: passed" <<<"$out" && grep -q "selftest: passed" <<<"$out2" && ! grep -q Sanitizer <<<"$out$out2"
 then echo "ok    bot automations: on time, caught up once, missed, skipped; left running is unknown after a restart"
 else echo "FAIL  bot automations"; grep "selftest: botcron\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out$out2" | head -6; fail=1; fi
+# the tray (bot step 2): started by the window for a bot's automation; its menu: the bot and its next time, a thread
+# waiting with the icon's dot, the bot paused; "quit" asks first while a bot has an automation (answered no)
+WORK_TR="$WORK/tray"; rm -rf "$WORK_TR"; mkdir -p "$WORK_TR/data" "$WORK_TR/trash"; cp -R "$WORK/proj" "$WORK_TR/proj"; cp "$WORK/data/agents.json" "$WORK_TR/data/"
+out=$(env YCODE_LINK=socket YCODE_CORE_LINGER=0 YCODE_AGENT=mock YCODE_SELFTEST="$WORK_TR/proj" YCODE_DATA_DIR="$WORK_TR/data" YCODE_TRASH_DIR="$WORK_TR/trash" \
+      YCODE_SHOT_DIR="$WORK/shots" YCODE_TRAY_TEST="$WORK_TR/menu.txt" YCODE_TRAY_TEST_CONFIRM=no YCODE_LANG=en-US \
+      YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_TRAY=1 "$BIN" 2>&1)
+if grep -q "selftest: tray started=1 listed=1 waiting=1 dot=1 paused=1 asked=1 alive=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    tray: started for a bot, its menu follows, quitting asks first"
+else echo "FAIL  tray"; grep "selftest: tray\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -6; fail=1; fi
 

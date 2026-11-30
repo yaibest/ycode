@@ -1,0 +1,16 @@
+tray-open = 打开 ycode
+tray-waiting = { $n } 个会话在等你
+tray-more = 还有 { $n } 个…
+tray-bots = Bots
+tray-bot-next = 下一次 { $time }
+tray-bot-running = 运行中
+tray-bot-paused = 已暂停
+tray-pause-all = 暂停所有 bot 的定时
+tray-login = 登录时启动
+tray-settings = 设置…
+tray-quit = 退出 ycode
+tray-quit-title = 退出 ycode？
+tray-quit-bots = 会停掉 { $n } 个 bot 的定时，直到 ycode 再次运行。
+tray-quit-running = 有 { $n } 个会话在运行，会被停止。
+tray-quit-ok = 退出
+tray-cancel = 取消

@@ -9,6 +9,7 @@
  * has the query, grouped by page. A page that is more than rows (agents, shortcuts, about) builds
  * itself after its table rows; new pages add an entry to PAGES and either. */
 #include "ui/ui_internal.h"
+#include "os/autostart.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -26,7 +27,7 @@
 #define BODY_PAD 20.0f          /* SETTINGS_PAD */
 #define GROUP_GAP 16.0f         /* SETTINGS_GROUP_GAP */
 
-enum { CTL_SWITCH, CTL_STEPPER, CTL_SEGMENTED, CTL_SELECT, CTL_FONT };
+enum { CTL_SWITCH, CTL_STEPPER, CTL_SEGMENTED, CTL_SELECT, CTL_FONT, CTL_LOGIN };   /* CTL_LOGIN: the system's (os/autostart.h), no PREF */
 
 typedef struct {
     int page, section;          /* SET_PAGE_*, the section's title (TR_*) */
@@ -38,6 +39,7 @@ static const row_def ROWS[] = {
     { SET_PAGE_GENERAL, TR_settings_group_language, TR_settings_language, -1, PREF_LANGUAGE, CTL_SELECT },
     { SET_PAGE_GENERAL, TR_settings_group_chat, TR_settings_followup, TR_settings_followup_desc, PREF_FOLLOWUP, CTL_SEGMENTED },
     { SET_PAGE_GENERAL, TR_settings_group_chat, TR_settings_notify, TR_settings_notify_desc, PREF_NOTIFY, CTL_SWITCH },
+    { SET_PAGE_GENERAL, TR_settings_group_startup, TR_settings_login, TR_settings_login_desc, -1, CTL_LOGIN },
     { SET_PAGE_GENERAL, TR_settings_group_chat, TR_settings_density, TR_settings_density_desc, PREF_TOOL_DENSITY, CTL_SEGMENTED },
     { SET_PAGE_AGENTS, TR_settings_group_agent_tools, TR_settings_agent_tools, TR_settings_agent_tools_desc, PREF_AGENT_TOOLS, CTL_SWITCH },
     { SET_PAGE_AGENTS, TR_settings_group_agent_tools, TR_settings_started_at_once, TR_settings_started_at_once_desc, PREF_STARTED_AT_ONCE, CTL_STEPPER },
@@ -286,8 +288,27 @@ static void font_control(cui_ctx *ui, int pref) {
 
 /* ---- a row ---- */
 
+/* start at login: the system's state is the truth, read when the settings come into view (a file under HOME: not each
+ * frame), set at once when switched (docs/design/product/tray-resident.md) */
+static void login_row(cui_ctx *ui, const row_def *r) {
+    static bool on;
+    static unsigned long seen;
+    unsigned long f = cui_frame_count(ui);
+    if (f - seen > 2) on = yc_autostart_get(NULL);
+    seen = f;
+    kit_setting_begin_ex(ui, "set-login", yc_tr(r->label), &(kit_setting_opts){ .description = yc_tr(r->desc) });
+    if (kit_switch(ui, "switch", on)) {
+        char *tray = ui_tray_exe();
+        if (tray && yc_autostart_set(!on, tray)) on = !on;
+        if (on) ui_tray_ensure(true);
+        free(tray);
+    }
+    kit_setting_end(ui);
+}
+
 static void build_row(cui_ctx *ui, int i) {
     const row_def *r = &ROWS[i];
+    if (r->control == CTL_LOGIN) { login_row(ui, r); return; }
     const ui_pref_def *d = ui_pref_info(r->pref);
     char id[32];
     snprintf(id, sizeof id, "set-%s", d->key);

@@ -1,8 +1,8 @@
 # 远程的传输：libnpf 之上
 
-**状态**：设计已存，**先不实现**（2026-11-30 定）。
+**状态**：要做，放在最后（第 9 批；2026-12-01 定，取消 11-30 的“先不实现”）。
 
-[远程](remote.md) · [平台](platform.md) · 计划：[第 8 批](../../plans/08-remote.md) · 全文：`research/ycode-远程设计.html` 第 5、9、14 节
+[远程](remote.md) · [平台](platform.md) · 计划：[第 9 批](../../plans/09-remote.md) · 全文：`research/ycode-远程设计.html` 第 5、9、14 节
 
 libnpf 负责的：端到端加密（Noise IK，握手放在呼叫信令里，1 个来回）；会话里的数据通道是 AnLiu 的流，4 档优先级、各自可靠有序、丢包只拖住自己那条；BBRv2、SACK / RACK、FEC；先在中转上开始、后台打洞、成功后同一条连接切到直连；UDP 不通走 WebSocket 中转；网络变化后自己恢复。通道未确认的字节到 2 MB 时发送被拒（`NPF_EBUSY`），降到一半时回调 `channel_writable`。
 

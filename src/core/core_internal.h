@@ -234,6 +234,7 @@ void yc_autos_tick(void);                       /* each second */
 bool yc_autos_resident(void);                   /* one can fire: the core stays */
 int64_t yc_autos_next(int64_t bot);             /* its soonest time, 0 none */
 bool yc_autos_running(int64_t bot);
+bool yc_autos_has(int64_t bot);                 /* one of it is on */
 void yc_autos_forget_bot(int64_t bot);          /* a deleted bot's */
 void yc_autos_turn_ended(yc_thread *t, const char *stop, const char *error);
 void yc_auto_set(int64_t id, const char *json); /* CMD_AUTOMATION_SET */

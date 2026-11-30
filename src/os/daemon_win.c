@@ -17,8 +17,8 @@ char *yc_self_exe(void) {
     return yc_utf8(buf);
 }
 
-bool yc_spawn_core(const char *exe, const char *data_dir, const char *log, char **err) {
-    char *argv[] = { (char *)exe, "--core", NULL };
+bool yc_spawn_detached(const char *exe, const char *arg, const char *data_dir, const char *log, char **err) {
+    char *argv[] = { (char *)exe, (char *)arg, NULL };
     wchar_t *cmd = yc_command_line(argv), *wexe = yc_wide(exe);
     char *dd = yc_printf("YCODE_DATA_DIR=%s", data_dir);
     char *extra[] = { dd, NULL };
@@ -126,3 +126,5 @@ char *yc_build_id_now(void) {
     return id;
 }
 #endif
+
+bool yc_spawn_core(const char *exe, const char *data_dir, const char *log, char **err) { return yc_spawn_detached(exe, "--core", data_dir, log, err); }

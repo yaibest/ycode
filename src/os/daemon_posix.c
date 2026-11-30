@@ -42,7 +42,7 @@ char *yc_self_exe(void) {
 #endif
 }
 
-bool yc_spawn_core(const char *exe, const char *data_dir, const char *log, char **err) {
+bool yc_spawn_detached(const char *exe, const char *arg, const char *data_dir, const char *log, char **err) {
     posix_spawnattr_t a;
     posix_spawn_file_actions_t fa;
     posix_spawnattr_init(&a);
@@ -79,7 +79,7 @@ bool yc_spawn_core(const char *exe, const char *data_dir, const char *log, char 
     char *dd = yc_printf("YCODE_DATA_DIR=%s", data_dir);
     env[k++] = dd;
     env[k] = NULL;
-    char *argv[] = { (char *)exe, "--core", NULL };
+    char *argv[] = { (char *)exe, (char *)arg, NULL };
     pid_t pid = 0;
     int rc = posix_spawn(&pid, exe, &fa, &a, argv, env);
     free(dd);
@@ -166,3 +166,5 @@ char *yc_build_id_now(void) {
     return id;
 }
 #endif
+
+bool yc_spawn_core(const char *exe, const char *data_dir, const char *log, char **err) { return yc_spawn_detached(exe, "--core", data_dir, log, err); }

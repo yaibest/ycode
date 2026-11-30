@@ -31,7 +31,8 @@
  *     sidebar.c   the sidebar: the project button, then the view (files, search, git), the threads panel at its foot
  *     threadpage.c  C's thread page: the conversation in the middle, the root's panel beside it (tabs, views, launcher)
  *     importview.c  "Import sessions": Claude Code's and Codex's own sessions (RK_IMPORTS), made threads
- *     bots.c        bots: the dialog that makes one, its draft opened once its folder is there
+ *     bots.c        bots: the dialog that makes one, its draft opened once its folder is there; its automations; the tray started
+ *   tray/tray.c     ycode-tray, a program of its own (base, proto, os, lang, the socket link; no CUI): the menu bar item
  *     threadlist.c  the thread list: waiting ones pinned (answered in place), then each project's newest
  *     files.c     the files panel: the folder tree and a preview
  *     searchview.c  the sidebar's search across the folder (core/fs/search.c)
@@ -648,7 +649,9 @@ void ui_bot_automations(int64_t bot);                   /* bots.c: its automatio
 void ui_bot_automations_dialog(cui_ctx *ui);
 bool ui_bot_test_automations(int64_t bot, int *n, int *runs, int *last_status);
 int ui_bot_test_runs(const char *name, int status);
-void ui_bot_test_edit(void);   /* self test: opened, what it shows */
+void ui_bot_test_edit(void);
+char *ui_tray_exe(void);                                /* bots.c: ycode-tray beside this program, malloc'd */
+void ui_tray_ensure(bool now);                          /* started when it should be there (once; now: again) */   /* self test: opened, what it shows */
 void ui_thread_list_counts(int *waiting, int *running, int *review);  /* what waits for you, runs, waits for review (the panel's header) */
 void ui_thread_list_test_open(int64_t thread);          /* self test: the thread's row as clicked */
 void ui_thread_list_test_answer(int64_t thread);        /* self test: the thread's row answers allow once */

@@ -10,7 +10,7 @@
  * which it subscribes again and reattaches its terminals (model.c). While down, commands are dropped and counted:
  * the resource registry sends its subscriptions again itself, and what changes things is not replayed (t3code's
  * rule): the UI says it was not done. */
-#include "ui/ui_internal.h"
+#include "base/util.h"
 #include "proto/link.h"
 #include "proto/wire.h"
 #include "os/daemon.h"

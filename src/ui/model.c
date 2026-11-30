@@ -1446,6 +1446,7 @@ void model_apply(yc_msg *m) {
         ui_project *bp = model_project(b->project);
         if (bp) bp->bot = b->id;   /* (its EV_PROJECT came first, before the bot knew it) */
         ui_bot_arrived(b);
+        if (m->i3 & 2) ui_tray_ensure(false);   /* an automation on: the core stays, so a tray shows it (tray-resident.md) */
         break;
     }
     case EV_BOT_GONE:

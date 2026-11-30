@@ -25,4 +25,14 @@
 - 检查命令是主人在自己的对话框里写的，保存就是确认；不像运行配置那样来自仓库，所以没有另外的确认框。
 - 自测 BOTCRON（两次运行，`YCODE_BOT_TICK=1`，用 `test_next_in` 把到期时间拨到眼前，只在 `YCODE_SELFTEST` 下认）：按时的跑了、一小时前到期的补一次、超出宽限的错过、检查失败的跳过、卡住的那个在下次启动时是“结果不明”且没再跑，补过的也没再跑；截图 `bot-automations`、`bot-automation-form`（900×700）。mock agent 认 `quick`：只回一句、不调工具不问权限。
 
-还没做的：core 常驻时的托盘和登录时启动（第 2 步的后半）；bot 的模型和模式（记录里有列，界面上还不能设）；自动化接着某个会话跑（现在每次新会话）；渠道。
+## 第 2 步的后半：常驻、托盘、登录时启动（2026-12-01）
+
+- **托盘是单独的小程序 `ycode-tray`**（`src/ui/tray/tray.c`，CMake 目标 `ycode-tray`）：只链接 base、proto、os、`ui/lang` 和 socket 连接（`ui/link_socket.c`，它的 include 从 `ui_internal.h` 改成 `base/util.h`），不链接 CUI，不建窗口；`check-deps.sh` 检查 `ui/tray/` 只 include 这几层。Release 构建实测 phys_footprint 12 MB（窗口进程约 144 MB）。图标的像素在配置时从 `packaging/icons/tray/*.rgba` 生成 C 数组。macOS 的 bundle 里它在 `Contents/MacOS/ycode-tray`（`ycode` 构建后复制过去，打包脚本先签它再签 app），Windows 和 Linux 的安装规则里也有它。
+- **平台层** `os/tray.h`：图标、用普通结构体描述的菜单、点了哪一行、图标状态（原样 / 加点 / 加警告）、系统的确认框、主循环和唤醒。`tray_mac.m`（`NSStatusItem` + `NSMenu`，accessory 程序不出现在 Dock，用 ARC 编译：菜单每次重建，手动管理会泄漏）；`tray_other.c` 是空的（Windows 在第 7 批，Linux 不做）。
+- **它是 core 的又一个客户端**（hello 的名字 `tray`）：只听所有客户端都收到的事件（项目、会话和摘要、`EV_BOT`、设置），记下菜单要的几个字段（会话最多 4096 个），有变化才重建菜单；每 15 秒唤醒一次刷新“下一次”的时间。core 不在时 socket 连接照常拉起它（`YCODE_CORE_EXE` 指向旁边的 `ycode`）。菜单：打开 ycode；等你的会话（每组最多 8 行，多的“还有 N 个”，标题中间省略到 40 字）；Bots（下一次的时间、运行中、已暂停）；暂停所有 bot 的定时（设置 `bots.paused`）；登录时启动；设置…；退出 ycode。有东西等你时图标加一个点。
+- **退出**：有开着自动化的 bot 或在运行的会话时先用系统的提示框确认（“会停掉 N 个 bot 的定时”），然后发 `CMD_QUIT`，托盘跟着退出。打开窗口、打开某个会话、打开设置都是启动旁边的 `ycode`（`--open-thread=<id>`、`--open-settings`，窗口的 `main.c` 认）。
+- **什么时候有托盘**：窗口收到 `EV_BOT` 且这个 bot 有开着的自动化（i3 的 2 位）时启动它（每个窗口进程一次，只在 core 是独立进程时；`ui_tray_ensure`）；登录项启动它；开“登录时启动”时也立即启动。每个数据目录一个（`run/tray.lock`）。没有开着自动化的 bot、也没开登录时启动，30 秒后自己退出（`YCODE_TRAY_LINGER`、`YCODE_TRAY_STAY`）。core 在有能触发的自动化时不因空闲退出（第 2 步前半）。
+- **登录时启动** `os/autostart.h`：macOS 和 Linux 是 `autostart_posix.c`（`~/Library/LaunchAgents/dev.ycode.tray.plist` 带 `RunAtLoad`，在系统设置的“登录项”里看得到；`~/.config/autostart/ycode-tray.desktop`），Windows 是 `autostart_win.c`（`HKCU\…\Run`）。**以系统为准**，不自己存：设置窗口“通用 > 启动 > 登录时启动”在设置进入视野时读一次（不是每帧读文件），托盘的菜单项也读它；托盘启动时发现登记的路径不是自己（app 被移动）就重写（`yc_autostart_follow`）。设计里 macOS 13+ 用 `SMAppService`：它要求是签过名的 bundle，开发构建用不了，所以统一用 LaunchAgent，13+ 上同样出现在“登录项”里。`test_autostart` 在临时 HOME 下写、读、跟随、关掉。
+- 自测 TRAY（socket 连接，`YCODE_TRAY_TEST=<文件>`：托盘不建真的图标，把菜单按行写进文件，从 `<文件>.click` 读点击，确认框按 `YCODE_TRAY_TEST_CONFIRM` 回答并记到 `<文件>.log`，`<文件>.stop` 让它退出）：建了带自动化的 bot 后窗口拉起托盘、菜单里有这个 bot 和下一次的时间；一个等权限的会话出现在菜单里、图标加点；暂停后显示“已暂停”；点“退出”先问（答否，托盘还在）；最后删掉 bot、停掉托盘。
+
+还没做的：第一次打开定时时提示一次“要不要登录时启动”；图标的警告状态（断路器、渠道连不上，第 3 步以后才有）；Windows 的托盘（第 7 批）；bot 的模型和模式（记录里有列，界面上还不能设）；自动化接着某个会话跑（现在每次新会话）；渠道。

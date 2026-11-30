@@ -1,0 +1,49 @@
+/* os/autostart.h for Windows: HKCU\Software\Microsoft\Windows\CurrentVersion\Run, the value "ycode-tray": the program
+ * in quotes. (YCODE_DATA_DIR is not carried: a login starts the default data folder's.) */
+#ifdef _WIN32
+#include "os/autostart.h"
+#include "os/win32.h"
+#include "base/util.h"
+#include <windows.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define RUN_KEY L"Software\\Microsoft\\Windows\\CurrentVersion\\Run"
+#define RUN_NAME L"ycode-tray"
+
+bool yc_autostart_get(char **exe) {
+    if (exe) *exe = NULL;
+    wchar_t buf[2048];
+    DWORD n = sizeof buf, type = 0;
+    if (RegGetValueW(HKEY_CURRENT_USER, RUN_KEY, RUN_NAME, RRF_RT_REG_SZ, &type, buf, &n) != ERROR_SUCCESS) return false;
+    if (exe) {
+        char *s = yc_utf8(buf);
+        if (s && s[0] == '"') { char *e = strrchr(s + 1, '"'); if (e) *e = 0; *exe = yc_strdup(s + 1); free(s); }
+        else *exe = s;
+    }
+    return true;
+}
+
+bool yc_autostart_set(bool on, const char *exe) {
+    HKEY k;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, RUN_KEY, 0, NULL, 0, KEY_SET_VALUE, NULL, &k, NULL) != ERROR_SUCCESS) return false;
+    LSTATUS rc;
+    if (!on) { rc = RegDeleteValueW(k, RUN_NAME); if (rc == ERROR_FILE_NOT_FOUND) rc = ERROR_SUCCESS; }
+    else {
+        char *q = yc_printf("\"%s\"", exe ? exe : "");
+        wchar_t *w = yc_wide(q);
+        rc = w ? RegSetValueExW(k, RUN_NAME, 0, REG_SZ, (const BYTE *)w, (DWORD)((wcslen(w) + 1) * sizeof(wchar_t))) : ERROR_OUTOFMEMORY;
+        free(w);
+        free(q);
+    }
+    RegCloseKey(k);
+    return rc == ERROR_SUCCESS;
+}
+
+void yc_autostart_follow(const char *exe) {
+    char *have = NULL;
+    if (!exe || !yc_autostart_get(&have)) return;
+    if (!have || strcmp(have, exe)) yc_autostart_set(true, exe);
+    free(have);
+}
+#endif

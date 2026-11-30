@@ -1,6 +1,6 @@
 # 调度和派出的会话（J10–J21）
 
-[设计总览](../README.md) · 计划：[第 9 批](../../plans/09-roles.md)（**设计已存，先不实现**）· 同组：[角色](roles.md)、[技能](skills.md)、[MCP](mcp.md)、[依据](basis.md)
+[设计总览](../README.md) · 计划：[第 8 批](../../plans/08-roles.md)· 同组：[角色](roles.md)、[技能](skills.md)、[MCP](mcp.md)、[依据](basis.md)
 
 “@codex 你来实现”的意思是**让主 agent 调度**：主 agent 写任务、派出去，报告回来后它再验收。接力（同一个会话里换人说话）就是现有的同会话换 agent，这里不讨论（[角色](roles.md) J4）。
 

@@ -26,6 +26,7 @@ notarize() {   # <file to submit>
     xcrun notarytool submit "$1" --keychain-profile "$YCODE_NOTARY_PROFILE" --wait
 }
 if [ -n "${YCODE_SIGN_ID:-}" ]; then
+    codesign --force --options runtime --timestamp --sign "$YCODE_SIGN_ID" "$APP/Contents/MacOS/ycode-tray"   # (inside first: the bundle's seal covers it)
     codesign --force --options runtime --timestamp --sign "$YCODE_SIGN_ID" "$APP"
     if [ -n "${YCODE_NOTARY_PROFILE:-}" ] && [ $DMG = 0 ]; then
         ditto -c -k --keepParent "$APP" "$B/ycode.zip"
@@ -40,9 +41,11 @@ else
         DEV=$(security find-identity -p codesigning "$KC" 2>/dev/null | awk 'index($0, "\"ycode dev\"") { print $2; exit }')
     fi
     if [ -n "$DEV" ]; then
+        codesign --force --sign "$DEV" "$APP/Contents/MacOS/ycode-tray"
         codesign --force --sign "$DEV" "$APP"   # self-signed: runs here, keeps its permissions across builds
         echo "signed with ycode dev ($DEV)"
     else
+        codesign --force --sign - "$APP/Contents/MacOS/ycode-tray"
         codesign --force --sign - "$APP"   # ad hoc: runs here, Gatekeeper blocks it elsewhere; permissions asked again each build
         echo "signed ad hoc (tools/make-dev-cert.sh: a certificate that keeps permissions across builds)"
     fi

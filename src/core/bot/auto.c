@@ -45,7 +45,7 @@ static struct { int64_t run, thread, bot; } active[YC_AUTO_ACTIVE];   /* runs wh
 static int nactive;
 static struct { int64_t bot; int64_t at[YC_AUTO_PER_HOUR]; int n; } hours[64];   /* each bot's latest run starts */
 
-static void local(int64_t t, struct tm *out) { time_t x = (time_t)t; localtime_r(&x, out); }
+static void local(int64_t t, struct tm *out) { yc_localtime(t, out); }
 static int64_t from_local(struct tm *tm) { return (int64_t)mktime(tm); }
 static const yc_cron_clock CLOCK = { local, from_local };
 
@@ -105,6 +105,11 @@ int64_t yc_autos_next(int64_t bot) {   /* its soonest time, 0 none */
     for (yc_auto *a = autos; a; a = a->next)
         if (a->bot == bot && can_fire(a) && a->next_at && (!best || a->next_at < best)) best = a->next_at;
     return best;
+}
+
+bool yc_autos_has(int64_t bot) {   /* an automation of it is on (paused or not): the tray stays for it */
+    for (yc_auto *a = autos; a; a = a->next) if (a->bot == bot && a->enabled) return true;
+    return false;
 }
 
 bool yc_autos_running(int64_t bot) {

@@ -1042,6 +1042,90 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.0;
             break;
         }
+        if (getenv("YCODE_SELFTEST_TRAY") && yc_now() - S.step_t > 1.5) {
+            /* the tray (socket link, YCODE_TRAY_TEST=<file>): a bot with an automation on starts it (from the window); its
+             * menu lists the bot with its next time, a thread waiting (and the icon's dot), the bot paused; "quit" with a bot
+             * asks first (answered no: it stays). Then the bot deleted and the tray stopped (the core may go) */
+            static int phase, started, listed, waiting, dot, paused, asked, alive;
+            static double at;
+            static int64_t bid;
+            const char *file = getenv("YCODE_TRAY_TEST");
+            const ui_bot *bot = M.nbots ? &M.bots[0] : NULL;
+            size_t n = 0;
+            char *menu = file ? yc_read_file(file, 1 << 16, &n) : NULL;
+            if (phase == 0) {
+                ui_bot_test_create("Tray bot", "mock", "You show in the menu bar.");
+                at = yc_now(); phase = 1;
+            } else if (phase == 1) {
+                if (!STILL_WAITING(!bot || bot->project <= 0, at, 20)) {
+                    bid = bot->id;
+                    char *j = yc_printf("{\"bot\":%lld,\"name\":\"daily\",\"schedule\":\"0 9 * * *\",\"prompt\":\"quick\"}", (long long)bid);
+                    yc_msg *m = yc_msg_new(CMD_AUTOMATION_SET);
+                    m->s1 = j;
+                    yc_core_send(m);
+                    at = yc_now(); phase = 2;
+                }
+            } else if (phase == 2) {   /* started by the window, its menu written */
+                if (!STILL_WAITING(!menu || !strstr(menu, "Tray bot") || !strstr(menu, "next"), at, 20)) {
+                    started = listed = 1;
+                    yc_msg *m = yc_msg_new(CMD_NEW_THREAD);   /* one that asks: waiting */
+                    m->project = M.projects[0].bot ? (M.nprojects > 1 ? M.projects[1].id : 0) : M.projects[0].id;
+                    m->s1 = yc_strdup("mock");
+                    m->s2 = yc_strdup("write it");
+                    yc_core_send(m);
+                    at = yc_now(); phase = 3;
+                }
+            } else if (phase == 3) {
+                if (!STILL_WAITING(!menu || !strstr(menu, "waiting for you") || !strstr(menu, "icon: dot"), at, 20)) {
+                    waiting = dot = 1;
+                    yc_msg *m = yc_msg_new(CMD_BOT_PAUSE);
+                    m->ver = (uint64_t)bid;
+                    m->i1 = 1;
+                    yc_core_send(m);
+                    at = yc_now(); phase = 4;
+                }
+            } else if (phase == 4) {
+                if (!STILL_WAITING(!menu || !strstr(menu, "Tray bot · paused"), at, 10)) {
+                    paused = 1;
+                    char *click = yc_printf("%s.click", file);
+                    FILE *f = fopen(click, "w");
+                    if (f) { fputs("quit", f); fclose(f); }
+                    free(click);
+                    at = yc_now(); phase = 5;
+                }
+            } else if (phase == 5) {
+                char *log = yc_printf("%s.log", file);
+                size_t ln = 0;
+                char *l = yc_read_file(log, 4096, &ln);
+                free(log);
+                bool seen = l && strstr(l, "confirm: This stops 1 bot") != NULL;
+                free(l);
+                if (!STILL_WAITING(!seen, at, 10)) {
+                    asked = 1;
+                    at = yc_now(); phase = 6;
+                }
+            } else if (phase == 6) {   /* answered no: it goes on (its menu still written) */
+                if (yc_now() - at >= 2.5) {
+                    struct stat st;
+                    alive = menu && stat(file, &st) == 0 && (double)st.st_mtime >= (double)time(NULL) - 4;
+                    yc_msg *m = yc_msg_new(CMD_BOT_DELETE);
+                    m->ver = (uint64_t)bid;
+                    yc_core_send(m);
+                    char *stop = yc_printf("%s.stop", file);
+                    FILE *f = fopen(stop, "w");
+                    if (f) fclose(f);
+                    free(stop);
+                    for (int i = 0; i < M.nthreads; i++) allow_all(M.threads[i]);
+                    phase = 7;
+                }
+            } else {
+                fprintf(stderr, "selftest: tray started=%d listed=%d waiting=%d dot=%d paused=%d asked=%d alive=%d\n", started, listed, waiting, dot, paused, asked, alive);
+                clear_env("YCODE_SELFTEST_TRAY");
+                S.step_t = yc_now() - 1.0;
+            }
+            free(menu);
+            break;
+        }
         if (getenv("YCODE_SELFTEST_SEARCHWORDS") && yc_now() - S.step_t > 1.5) {
             /* F3: words only in an old conversation's text (not its title: "two sentence summary" is past the 60 characters of
              * the base thread's first message): found by the thread list's search, opened at that item; then ⌘F there */

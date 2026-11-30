@@ -84,6 +84,9 @@ static void prefetch(void) {
 int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "--core")) return yc_core_serve();   /* the core as a process of its own, no window */
     double started = yc_now();   /* YCODE_BENCH=start: to the first frame built */
+    /* from the tray (ui/tray/tray.c): a thread to show, or the settings */
+    int64_t open_thread = argc > 1 && !strncmp(argv[1], "--open-thread=", 14) ? atoll(argv[1] + 14) : 0;
+    bool open_settings = argc > 1 && !strcmp(argv[1], "--open-settings");
     /* the link (research/ycode-core拆分设计.html 3, 5): a core of its own process, which keeps working with the window
      * closed; in process for the self tests and benchmarks (they count on a core of their own each run); YCODE_LINK
      * (socket, inproc) decides otherwise */
@@ -137,6 +140,9 @@ int main(int argc, char **argv) {
         ui_res_frame_begin();
         ui_res_use(ui_rkey(RK_AGENTS, 0), YC_PRIO_BACKGROUND);   /* the catalog: the whole window uses it */
         if (!restore) selftest_frame(ui, app);   /* the restart is measured alone, the steps would change the window */
+        if (open_settings) { ui_settings_open(-1); open_settings = false; }
+        if (open_thread && model_thread(open_thread)) { ui_select_thread(open_thread); open_thread = 0; }
+        else if (open_thread && yc_now() - started > 10) open_thread = 0;   /* (not there: deleted meanwhile) */
         view_frame(ui);
         if (restore && ui_bench_restore(ui, started)) cui_app_quit(app);
         double res_due = ui_res_frame_end(cui_time(ui));   /* subscribe, let go; the clock kit_skeleton reads */

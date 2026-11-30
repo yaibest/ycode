@@ -20,7 +20,7 @@ endif()
 
 if(WIN32)
     # one folder: ycode.exe, the C runtime next to it (app-local, no VC++ redistributable to install), NOTICE
-    install(TARGETS ycode RUNTIME DESTINATION . COMPONENT ycode)
+    install(TARGETS ycode ycode-tray RUNTIME DESTINATION . COMPONENT ycode)
     set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION .)
     set(CMAKE_INSTALL_SYSTEM_RUNTIME_COMPONENT ycode)
     set(CMAKE_INSTALL_UCRT_LIBRARIES OFF)   # the UCRT is part of Windows 10, the minimum
@@ -30,7 +30,7 @@ elseif(APPLE)
     # the .app is the package (tools/package-macos.sh); nothing to install
 else()
     include(GNUInstallDirs)
-    install(TARGETS ycode RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT ycode)
+    install(TARGETS ycode ycode-tray RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT ycode)
     install(FILES ${CMAKE_SOURCE_DIR}/packaging/linux/${YC_PKG_ID}.desktop
             DESTINATION ${CMAKE_INSTALL_DATADIR}/applications COMPONENT ycode)
     foreach(px 16 32 48 64 128 256 512)

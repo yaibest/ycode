@@ -1,8 +1,8 @@
 # 远程：SSH、直连、平台中转
 
-[设计总览](../README.md) · [传输](transport.md) · [平台](platform.md) · 计划：[第 8 批](../../plans/08-remote.md) · 全文和依据：`research/ycode-远程设计.html`（第四版）
+[设计总览](../README.md) · [传输](transport.md) · [平台](platform.md) · 计划：[第 9 批](../../plans/09-remote.md) · 全文和依据：`research/ycode-远程设计.html`（第四版）
 
-**状态**：设计已存，**先不实现**（2026-11-30 定）。
+**状态**：要做，放在最后（第 9 批；2026-12-01 定，取消 11-30 的“先不实现”）。
 
 **已定（2026-11-30）**：
 

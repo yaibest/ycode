@@ -1,6 +1,6 @@
 # MCP 管理（J40–J47）
 
-[设计总览](../README.md) · 计划：[第 9 批](../../plans/09-roles.md)（**设计已存，先不实现**）· 同组：[角色](roles.md)、[调度](dispatch.md)、[技能](skills.md)、[依据](basis.md)
+[设计总览](../README.md) · 计划：[第 8 批](../../plans/08-roles.md)· 同组：[角色](roles.md)、[调度](dispatch.md)、[技能](skills.md)、[依据](basis.md)
 
 ## 现状
 

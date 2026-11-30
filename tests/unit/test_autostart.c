@@ -1,0 +1,38 @@
+/* Start at login (os/autostart_posix.c) under a temporary HOME: set, read back with its program (a path with a space
+ * and an "&" in it), followed to a moved program, turned off; nothing there reads as off. */
+#include "unit.h"
+#include "os/autostart.h"
+#include "base/util.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+void test_autostart(void) {
+#ifndef _WIN32
+    char home[256];
+    snprintf(home, sizeof home, "/tmp/ycode-unit-home-%d", (int)((long long)(yc_now() * 1000) % 1000000));
+    const char *was = getenv("HOME"), *xdg = getenv("XDG_CONFIG_HOME");
+    char *keep = was ? yc_strdup(was) : NULL, *keep_xdg = xdg ? yc_strdup(xdg) : NULL;
+    setenv("HOME", home, 1);
+    unsetenv("XDG_CONFIG_HOME");
+    char *exe = NULL;
+    CHECK(!yc_autostart_get(&exe) && !exe);
+    CHECK(yc_autostart_set(true, "/Apps/My Tools & Co/ycode-tray"));
+    CHECK(yc_autostart_get(&exe) && exe && !strcmp(exe, "/Apps/My Tools & Co/ycode-tray"));
+    free(exe);
+    yc_autostart_follow("/Applications/ycode.app/Contents/MacOS/ycode-tray");   /* moved: written for the new place */
+    CHECK(yc_autostart_get(&exe) && exe && !strcmp(exe, "/Applications/ycode.app/Contents/MacOS/ycode-tray"));
+    free(exe);
+    CHECK(yc_autostart_set(false, NULL) && !yc_autostart_get(NULL));
+    CHECK(yc_autostart_set(false, NULL));   /* off again: still fine */
+    yc_autostart_follow("/x/ycode-tray");   /* off: following does not turn it on */
+    CHECK(!yc_autostart_get(NULL));
+    if (keep) setenv("HOME", keep, 1); else unsetenv("HOME");
+    if (keep_xdg) setenv("XDG_CONFIG_HOME", keep_xdg, 1);
+    free(keep);
+    free(keep_xdg);
+    char *cmd = yc_printf("rm -rf '%s'", home);
+    if (system(cmd) != 0) {}
+    free(cmd);
+#endif
+}

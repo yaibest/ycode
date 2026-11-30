@@ -40,10 +40,20 @@ while IFS= read -r hit; do
     case $hit in src/ui/*) ;; *) echo "check-deps: $hit: CUI is for src/ui only"; status=1 ;; esac
 done < <(grep -rn '#include <cui/' src)
 
+# the tray (ui/tray/, its own small program ycode-tray): base, proto, os, ui/lang and the socket link; never CUI or the
+# window's code (docs/design/product/tray-resident.md)
+while IFS= read -r hit; do
+    case $hit in
+        *'"base/'*|*'"proto/'*|*'"os/'*|*'"ui/lang/'*) ;;
+        *) echo "check-deps: $hit: the tray uses base, proto, os and ui/lang only"; status=1 ;;
+    esac
+done < <(grep -rn '#include ["<]' src/ui/tray | grep -v '#include <[a-z]*\.h>\|#include <uv.h>\|#include <yyjson.h>')
+
 # R1: the UI asks the core for the project's files. These still read them themselves:
 R1_EXCEPTIONS=(
     src/ui/look/fonts.c      # the system's font files, not the project's
     src/ui/look/fontlist.c   # the system's and the user's font folders, scanned for the font settings: not the project's
+    src/ui/tray/tray.c       # the self test's menu file and its click file (YCODE_TRAY_TEST), in the data folder's place
     src/ui/link_socket.c     # the core process's token in the data folder (run/core.token): the link's own, not the project's
     src/ui/editor/park.c     # files over 1 MB, read or mapped by the editor (remote: a range resource, design 18.2)
     src/ui/views/files.c     # the image preview, decoded from its path (remote: bytes in the file resource)

@@ -46,11 +46,11 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | 已有基准的路径不再继续压 | 11-29 | [`performance/benchmarks-budgets.md`](performance/benchmarks-budgets.md) |
 | 远程的设计：SSH、直连、经平台中转；直连和中转用 libnpf；主机上 libnpf 放辅助进程；压缩用 zstd | 11-30 | [`remote/remote.md`](remote/remote.md)、[`remote/transport.md`](remote/transport.md) |
 | 远程的平台服务端用 Go，单独的仓库，开源、可以自己部署；不指望 libnpf 作者的平台 | 11-30 | [`remote/platform.md`](remote/platform.md) |
-| **远程先不实现**：只存设计，不排期 | 11-30 | [`../plans/08-remote.md`](../plans/08-remote.md) |
-| 角色、调度、技能和 MCP 管理单独一批（第 9 批），**先不实现**，只存设计 | 11-30 | [`roles/`](roles/)、[`../plans/09-roles.md`](../plans/09-roles.md) |
+| 远程要做，放在最后（第 9 批；取消 11-30 的“先不实现”） | 12-01 | [`../plans/09-remote.md`](../plans/09-remote.md) |
+| 角色、调度、技能和 MCP 管理单独一批（第 8 批，在第 7 批之后；12-01 取消“先不实现”） | 11-30、12-01 | [`roles/`](roles/)、[`../plans/08-roles.md`](../plans/08-roles.md) |
 | 消息里 `@角色` 由主 agent 调度；派出去的会话没有输入框，人只能批准、停止、接管；每个角色两个开关 | 11-30 | [`roles/dispatch.md`](roles/dispatch.md) |
 | 技能的总目录是 `~/.agents/skills`；bot = 角色 + 文件夹、记忆、触发、渠道，人设走系统提示 | 11-30 | [`roles/skills.md`](roles/skills.md)、[`roles/roles.md`](roles/roles.md) J7 |
-| 明确不做或推后 | 此前 | WebView、移动端、事件日志 / projection、预测下一条消息、统一的权限分级（远程：设计已存，先不实现，见上） |
+| 明确不做或推后 | 此前 | WebView、移动端、事件日志 / projection、预测下一条消息、统一的权限分级 |
 
 ## 怎么读条目
 
@@ -91,10 +91,10 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | | [`product/custom-themes.md`](product/custom-themes.md) | S6 自定义主题 |
 | | [`product/platform.md`](product/platform.md) | L1–L7 平台 |
 | | [`product/docs-structure.md`](product/docs-structure.md) | D1–D5 文档，S2、S5、S6 结构 |
-| 远程 | [`remote/remote.md`](remote/remote.md) | 场景、结构、身份和认证、主机的辅助进程、SSH、客户端、远程时行为不同的、威胁模型（设计已存，**先不实现**） |
+| 远程 | [`remote/remote.md`](remote/remote.md) | 场景、结构、身份和认证、主机的辅助进程、SSH、客户端、远程时行为不同的、威胁模型（第 9 批） |
 | | [`remote/transport.md`](remote/transport.md) | libnpf 之上：通道、跨通道的顺序、远程终端、紧凑编码、压缩、慢客户端、会话层、上限、指标 |
 | | [`remote/platform.md`](remote/platform.md) | Go 平台：范围、和 ycode 的约定、计费策略、隐私、自部署、两个仓库一起测 |
-| 角色（设计已存，**先不实现**） | [`roles/roles.md`](roles/roles.md) | J1–J9 角色的数据、背景注入、续接身份、三个入口、设置页、和 bot 的关系 |
+| 角色（第 8 批） | [`roles/roles.md`](roles/roles.md) | J1–J9 角色的数据、背景注入、续接身份、三个入口、设置页、和 bot 的关系 |
 | | [`roles/dispatch.md`](roles/dispatch.md) | J10–J21 点名、名册和两个开关、`start_thread` 的改动、派出去的会话（没有输入框、两个新工具、来回的上限、接管）、侧栏面板 |
 | | [`roles/skills.md`](roles/skills.md) | J30–J35 技能 × agent 的表、装和链接、按会话停用、按角色限定、测试用假的 home |
 | | [`roles/mcp.md`](roles/mcp.md) | J40–J47 三种来源、按会话注入（含 F6）、状态、停用、按角色限定、OAuth、导入 |
@@ -114,8 +114,8 @@ U12 + S1（文档分析线程）──► lint 的后台计算
 lint 的冲突标记规则 ──► F7（冲突解决）、工作树“更新到基线”
 第 2 批（clients.c 稳定）──► 远程第 0 步
 托盘和常驻（第 6 批第 2 步）──► 远程主机的常驻和登录时启动
-G40–G46（多 agent，已做）──► 第 9 批的派出去的会话和调度；F6 ──► ACP 当主 agent 时能调度
-第 9 批第 6 步（bot 引用角色）◄──► 第 6 批 bot 的数据：谁先做谁改
+G40–G46（多 agent，已做）──► 第 8 批的派出去的会话和调度；F6 ──► ACP 当主 agent 时能调度
+第 6 批 bot 的数据 ──► 第 8 批第 6 步（bot 引用角色，改 bot 的表）
 ```
 
 ## 所有设计都要守的

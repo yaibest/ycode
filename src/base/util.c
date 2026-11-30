@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <sys/stat.h>
 #include <uv.h>
 #ifdef _WIN32
@@ -295,4 +296,13 @@ bool yc_path_resolve(const char *dir, const char *src, size_t n, char *out, size
         }
     }
     return o > 0;
+}
+
+void yc_localtime(int64_t t, struct tm *out) {
+    time_t x = (time_t)t;
+#ifdef _WIN32
+    localtime_s(out, &x);
+#else
+    localtime_r(&x, out);
+#endif
 }

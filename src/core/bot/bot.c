@@ -66,7 +66,7 @@ static void yc_emit_bot(const yc_bot *b) {
     m->i1 = b->paused;
     int64_t next = yc_autos_next(b->id);
     m->i2 = next > 0 ? (int)(next / 60) : 0;       /* its soonest automation, in minutes (the tray's "next 18:00") */
-    m->i3 = yc_autos_running(b->id);
+    m->i3 = (yc_autos_running(b->id) ? 1 : 0) | (yc_autos_has(b->id) ? 2 : 0);   /* 1 a run going, 2 an automation on */
     yc_emit(m);
 }
 
