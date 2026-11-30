@@ -153,6 +153,9 @@ char *yc_res_difffile(const char *root, yc_rkey key, const char *extra, size_t *
 }
 
 /* a repository changed (a commit, a stage, files put back): its git resources are computed again */
+static void git_changed(const char *repo);
+void yc_git_changed_at(const char *repo) { git_changed(repo); }
+
 static void git_changed(const char *repo) {
     int64_t root = yc_root_of(repo);
     int kinds[] = { RK_GITSTATUS, RK_CHANGES, RK_DIFFFILE, RK_MARKS, RK_REPOS };

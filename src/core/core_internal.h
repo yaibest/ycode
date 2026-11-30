@@ -151,6 +151,8 @@ typedef struct yc_thread {
     char *wt_error;                        /* why it could not be made (git's words), or NULL */
     int64_t wt_id;                         /* its row in the worktrees table, 0 none */
     char *wt_base;                         /* the commit it started from (the row's base_oid), NULL not known */
+    bool wt_merging;                       /* step 5: an update to its base left conflicts in it (EV_WORKTREE i2) */
+    bool wt_busy;                          /* step 5: an apply or update of it runs */
     void *wt_wait;                         /* the message waiting for the worktree (core.c's pending prompt), NULL none */
     unsigned turn_gen;                     /* G1: a stop adds one; a prompt waiting for its checkpoint carries the number it was sent under */
     bool prompt_waiting;                   /* a prompt sent, its "before" checkpoint still being made: the agent not told yet */
@@ -349,7 +351,9 @@ void yc_emit_usage(yc_thread *t);   /* the context as last said (t->usage), when
 /* worktree.c (docs/design/worktree/model-create.md, step 1). The worktree is made by a GIT task; the thread's first
  * message waits (t->wt_wait) until it is ready, then yc_wt_settled(t, true) sends it. Failed or cancelled: rolled back
  * (never left half made), yc_wt_settled(t, false), the thread kept with the reason until retried or moved to the folder */
-void yc_wt_create(yc_thread *t, const char *opts, const char *message);   /* opts: JSON (worktree.c), NULL the defaults; message: the branch's name from it */
+void yc_wt_create(yc_thread *t, const char *opts, const char *message);
+void yc_wt_back(yc_thread *t, int what, bool with_changes);
+void yc_git_changed_at(const char *repo);   /* jobs.c: a folder's git resources computed again (it changed) */   /* step 5: YC_WT_APPLY, _UPDATE, _MERGE_ABORT */   /* opts: JSON (worktree.c), NULL the defaults; message: the branch's name from it */
 void yc_wt_branch_name(const char *message, int64_t thread, char *out, size_t cap);   /* ycode/<words>-<thread> */
 void yc_wt_cancel(yc_thread *t);        /* a stop while it is made */
 void yc_wt_command(yc_thread *t, int what);   /* CMD_WORKTREE: YC_WT_RETRY, YC_WT_IN_PROJECT */
@@ -451,7 +455,8 @@ typedef struct {
     int omitted;            /* out: items left out */
 } yc_handoff_opts;
 char *yc_handoff_make(const yc_item *items, int n, yc_handoff_opts *o);
-void yc_emit_checkpoints(yc_thread *t);   /* EV_CHECKPOINTS: turns, YC_REVERT_* bits, handoff_turn (core.c) */
+void yc_emit_checkpoints(yc_thread *t);
+void yc_reveal_later(const char *path);   /* core.c: a folder in the file manager, from the pool */   /* EV_CHECKPOINTS: turns, YC_REVERT_* bits, handoff_turn (core.c) */
 char *yc_handoff_text(const yc_item *items, int n, int after, const char *from, const char *message);   /* after: 0 all; the default budget */
 size_t yc_handoff_budget(int window_tokens, size_t message);   /* G25: min(64 KB, 30% of the window less the message); 16 KB unknown (0) */
 char *yc_handoff_page(const yc_item *items, int n, int before, size_t budget);   /* read_thread: the items before seq `before` (0 all) */

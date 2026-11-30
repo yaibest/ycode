@@ -6,6 +6,7 @@
 #ifndef _WIN32
 #include <sys/stat.h>
 #endif
+#include "os/trash.h"   /* yc_reveal */
 #include <signal.h>
 #include "os/daemon.h"
 #include "core/mcp/mcp.h"
@@ -488,6 +489,14 @@ static yc_thread *cmd_new_thread(int64_t project_id, const char *agent, bool wor
     if (choices && *choices == '{' && strlen(choices) < 4096) t->want_config = yc_strdup(choices);   /* the draft's choices */
     t->refs_ns = yc_strdup(yc_install_id());
     yc_store_set_refs_ns(t->id, t->refs_ns);
+    char *existing = NULL;   /* step 4: a worktree there already (the draft picked it): the thread runs in it, ycode makes nothing */
+    if (!worktree && wt_opts) {
+        yyjson_doc *od = yyjson_read(wt_opts, strlen(wt_opts), 0);
+        const char *e = yyjson_get_str(yyjson_obj_get(yyjson_doc_get_root(od), "existing"));
+        if (e && (*e == '/' || (e[0] && e[1] == ':'))) existing = yc_strdup(e);   /* an absolute path (git's list) */
+        yyjson_doc_free(od);
+    }
+    if (existing) t->worktree = existing;   /* (saved with the thread below) */
     if (worktree) yc_wt_create(t, wt_opts, name_from ? name_from : prompt);   /* on the pool: the thread shows at once, its first message waits for it */
     yc_save_thread(t);
     t->next = CORE.threads;
@@ -915,6 +924,18 @@ static void revert_fresh(yc_thread *t, int turn, bool keep_files) {
     yc_emit_thread(t);
 }
 
+/* CMD_REVEAL: a folder in the file manager, on the IO lane (it is looked at first: only a folder) */
+static void reveal_work(void *u) {
+    uv_fs_t req;
+    bool dir = uv_fs_stat(NULL, &req, (const char *)u, NULL) == 0 && (req.statbuf.st_mode & 0170000) == 0040000;   /* (S_IFMT, S_IFDIR) */
+    uv_fs_req_cleanup(&req);
+    if (dir) yc_reveal((const char *)u);
+}
+static void reveal_after(void *u, bool ran) { (void)ran; free(u); }
+void yc_reveal_later(const char *path) {
+    yc_sched(&(yc_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE }, reveal_work, reveal_after, yc_strdup(path));
+}
+
 /* ---- dispatch ---- */
 
 /* ---- the login shell's environment: captured on a thread of its own (env_thread) ----
@@ -1005,7 +1026,11 @@ static void handle(yc_msg *m) {
         break;
     case CMD_RENAME_THREAD: if (t) yc_ev_title(t, m->s1); break;
     case CMD_REVERT: if (t) cmd_revert(t, m->i1, (m->seq & 1) != 0, (m->seq & 2) != 0); break;   /* seq: 1 keep the files, 2 in a new session */
-    case CMD_WORKTREE: if (t) yc_wt_command(t, m->i1); break;
+    case CMD_WORKTREE:
+        if (t && m->i1 >= YC_WT_APPLY) yc_wt_back(t, m->i1, m->seq == 1);   /* step 5 */
+        else if (t) yc_wt_command(t, m->i1);
+        break;
+    case CMD_REVEAL: if (m->s1 && *m->s1) yc_reveal_later(m->s1); break;
     case CMD_REVIEWED: if (t && t->review.turn && (m->i1 == 0 || m->i1 == t->review.turn)) yc_set_review(t, NULL); break;
     case CMD_ATTACH_IMAGE: yc_attach_image(m->thread, m->project, m->seq, m->blob, m->nblob, m->i1 == 1); m->blob = NULL; m->nblob = 0; break;   /* the bytes are its */
     case CMD_REFRESH_AGENTS: yc_agents_load(); yc_res_invalidate((yc_rkey){ RK_AGENTS, 0, 0, NULL }); break;

@@ -13,6 +13,7 @@
 #include "text/ignorepat.h"
 #include "yyjson.h"
 #include <stdio.h>
+#include <uv.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -69,6 +70,7 @@ void yc_emit_worktree(yc_thread *t) {
     yc_msg *m = yc_msg_new(EV_WORKTREE);
     m->thread = t->id;
     m->i1 = t->wt_state;
+    m->i2 = t->wt_merging;
     m->s1 = yc_strdup(t->wt_error);
     yc_emit(m);
 }
@@ -115,6 +117,14 @@ static void rollback(wt_job *j) {   /* its own task: the create's cancel flag wo
 
 /* ---- making it ---- */
 
+static bool lsize(const char *path, unsigned long long *size) {   /* there (a link not followed), its size */
+    uv_fs_t req;
+    bool ok = uv_fs_lstat(NULL, &req, path, NULL) == 0;
+    if (ok && size) *size = req.statbuf.st_size;
+    uv_fs_req_cleanup(&req);
+    return ok;
+}
+
 /* .worktreeinclude: the untracked ignored files of the folder its patterns name, copied (copy on write where it can),
  * within INCLUDE_*. Without the file only the agents' own local settings; ignored .env files then said, never copied */
 static void copy_included(wt_job *j, const char *src) {
@@ -143,18 +153,17 @@ static void copy_included(wt_job *j, const char *src) {
             name = own[k++];
         }
         char *from = yc_printf("%s/%s", src, name), *to = yc_printf("%s/%s", j->path, name);
-        struct stat st;
-        bool there = lstat(from, &st) == 0, taken = lstat(to, &st) == 0 || !there;   /* tracked: checked out already */
+        unsigned long long size = 0;
+        bool there = lsize(from, &size), taken = !there || lsize(to, NULL);   /* tracked: checked out already */
         if (there && !taken) {
-            lstat(from, &st);
-            if (copied >= INCLUDE_FILES || (unsigned long long)st.st_size > INCLUDE_FILE_MAX || bytes + (unsigned long long)st.st_size > INCLUDE_BYTES) skipped++;
+            if (copied >= INCLUDE_FILES || size > INCLUDE_FILE_MAX || bytes + size > INCLUDE_BYTES) skipped++;
             else {
                 char *dir = yc_strdup(to);
                 char *slash = strrchr(dir, '/');
                 if (slash) { *slash = 0; yc_mkdirs(dir); }
                 free(dir);
                 bool cloned;
-                if (yc_copy_file(from, to, &cloned) == 0) { copied++; bytes += (unsigned long long)st.st_size; }
+                if (yc_copy_file(from, to, &cloned) == 0) { copied++; bytes += size; }
                 else failed++;
             }
         }
@@ -296,6 +305,161 @@ void yc_wt_forget(yc_thread *t) {
 }
 
 static void recreate(yc_thread *t);
+
+/* ---- step 5: the work brought back (docs/design/worktree/bring-back-ui.md) ----
+ * APPLY: the branch's changes from its base into the project's folder as uncommitted changes (merge --squash): the
+ * folder must have no changes of its own (ycode does not stash for you), the worktree none either unless asked (then a
+ * checkpoint of it is what goes). A conflict leaves nothing half merged there (reset --merge) and names the files.
+ * UPDATE: the base merged into the worktree (not a rebase: the commits the agent knows stay); a remote base fetched
+ * first. A conflict stays in the worktree (the agent's to resolve), said; MERGE_ABORT takes it back. One GIT task,
+ * the repository's serial key, KEEP */
+enum { BACK_LIST_MAX = 20 };   /* conflicted files named in a note; past it "and N more" */
+
+typedef struct {
+    int64_t thread;
+    int what, conflicts;
+    bool with_changes, merging, ok;
+    char *repo, *path, *branch, *base, *snap_ref, *snap_index, *note;
+} back_job;
+
+static void back_free(back_job *j) {
+    free(j->repo); free(j->path); free(j->branch); free(j->base); free(j->snap_ref); free(j->snap_index); free(j->note);
+    free(j);
+}
+
+/* changes of tracked files (and, when asked, untracked ones) in dir */
+static bool has_changes(const char *dir, bool untracked_too) {
+    char *argv[] = { "git", "status", "--porcelain=v1", "-z", untracked_too ? "--untracked-files=normal" : "--untracked-files=no", NULL };
+    char *out = NULL;
+    size_t n = 0;
+    bool any = yc_run_bytes(dir, argv, &out, &n, 1u << 20) != 0 || n > 0;   /* (it could not say: as if changed) */
+    free(out);
+    return any;
+}
+
+/* the files left conflicted in dir: their count, the first BACK_LIST_MAX named (one a line) */
+static int conflicted(const char *dir, char **names) {
+    char *argv[] = { "git", "diff", "--name-only", "--diff-filter=U", "-z", NULL };
+    char *out = NULL;
+    size_t n = 0;
+    *names = NULL;
+    if (yc_run_bytes(dir, argv, &out, &n, 1u << 20) != 0) { free(out); return 0; }
+    yc_buf b = { 0 };
+    int k = 0;
+    for (size_t at = 0; at < n; at += strlen(out + at) + 1, k++)
+        if (k < BACK_LIST_MAX) { yc_buf_puts(&b, out + at); yc_buf_puts(&b, "\n"); }
+    if (k > BACK_LIST_MAX) { char more[48]; snprintf(more, sizeof more, "(%d more)\n", k - BACK_LIST_MAX); yc_buf_puts(&b, more); }
+    free(out);
+    *names = yc_buf_take(&b);
+    yc_buf_free(&b);
+    return k;
+}
+
+static void back_work(void *u) {
+    back_job *j = u;
+    char *out = NULL, *names = NULL;
+    char count[16];
+    if (j->what == YC_WT_MERGE_ABORT) {
+        char *ab[] = { "git", "merge", "--abort", NULL };
+        int rc = yc_run_merged(j->path, ab, &out, 64u << 10);
+        j->ok = rc == 0;
+        j->note = j->ok ? yc_strdup(YC_T("core-wt-merge-aborted")) : yc_t("core-git-op-failed", "merge --abort", out ? out : "");
+        free(out);
+        return;
+    }
+    if (j->what == YC_WT_APPLY) {
+        if (has_changes(j->repo, false)) { j->note = yc_strdup(YC_T("core-wt-project-dirty")); return; }
+        const char *src = j->branch;
+        char *snap = NULL;
+        if (has_changes(j->path, true)) {
+            if (!j->with_changes) { j->note = yc_strdup(YC_T("core-wt-commit-first")); return; }
+            char *err = yc_git_checkpoint(j->path, j->snap_ref, j->snap_index, false);   /* its uncommitted changes as a commit */
+            if (err) { j->note = err; return; }
+            snap = yc_git_resolve_commit(j->repo, j->snap_ref);
+            src = snap;
+        }
+        char *merge[] = { "git", "merge", "--squash", "--no-commit", (char *)src, NULL };
+        int rc = src ? yc_run_merged(j->repo, merge, &out, 256u << 10) : -1;
+        if (rc != 0) {
+            int k = conflicted(j->repo, &names);
+            char *reset[] = { "git", "reset", "-q", "--merge", NULL };   /* nothing half merged left in the folder */
+            yc_run(j->repo, reset, NULL, NULL, 0);
+            snprintf(count, sizeof count, "%d", k);
+            j->note = k ? yc_t("core-wt-apply-conflicts", count, names ? names : "") : yc_t("core-git-op-failed", "merge --squash", out ? out : "");
+        } else { j->ok = true; j->note = yc_strdup(YC_T("core-wt-applied")); }
+        if (snap) { char *del[] = { "git", "update-ref", "-d", j->snap_ref, NULL }; yc_run(j->repo, del, NULL, NULL, 0); }
+        free(snap);
+        free(names);
+        free(out);
+        return;
+    }
+    /* YC_WT_UPDATE */
+    if (!j->base || !*j->base) { j->note = yc_strdup(YC_T("core-wt-no-base")); return; }
+    if (!strncmp(j->base, "origin/", 7)) {   /* a remote base: fetched first (its deadline the fetch's) */
+        char *spec = yc_printf("refs/heads/%s:refs/remotes/%s", j->base + 7, j->base);
+        char *fetch[] = { "git", "fetch", "--no-tags", "origin", spec, NULL };
+        yc_run_limits was = yc_run_limit(YC_GIT_FETCH_SECONDS, NULL);
+        yc_run_limit(YC_GIT_FETCH_SECONDS, was.cancel);
+        yc_run_merged(j->repo, fetch, &out, 64u << 10);   /* not fetched: merged with what is here */
+        yc_run_limit_restore(was);
+        free(spec);
+        free(out);
+        out = NULL;
+    }
+    if (has_changes(j->path, false)) { j->note = yc_strdup(YC_T("core-wt-commit-first")); return; }
+    char *merge[] = { "git", "merge", "--no-edit", j->base, NULL };
+    int rc = yc_run_merged(j->path, merge, &out, 256u << 10);
+    if (rc != 0) {
+        int k = conflicted(j->path, &names);
+        snprintf(count, sizeof count, "%d", k);
+        if (k) { j->merging = true; j->conflicts = k; j->note = yc_t("core-wt-update-conflicts", count, names ? names : ""); }
+        else j->note = yc_t("core-git-op-failed", "merge", out ? out : "");
+    } else { j->ok = true; j->note = yc_strdup(out && strstr(out, "Already up to date") ? YC_T("core-wt-up-to-date") : YC_T("core-wt-updated")); }
+    free(names);
+    free(out);
+}
+
+static void back_after(void *u, bool ran) {
+    back_job *j = u;
+    yc_thread *t = yc_thread_get(j->thread);
+    if (t) {
+        t->wt_busy = false;
+        if (ran && j->note) yc_add_note(t, IT_INFO, j->note);
+        if (j->what == YC_WT_UPDATE) t->wt_merging = j->merging;
+        if (j->what == YC_WT_MERGE_ABORT && j->ok) t->wt_merging = false;
+        yc_emit_worktree(t);
+        yc_git_changed_at(j->repo);   /* both folders' git state again */
+        yc_git_changed_at(j->path);
+    }
+    back_free(j);
+}
+
+void yc_wt_back(yc_thread *t, int what, bool with_changes) {
+    if (!t->wt_id || t->wt_state != YC_WT_READY || !t->worktree) return;
+    if (t->status == TH_RUNNING || t->status == TH_STARTING || t->wt_busy) { yc_toast(YC_T("core-agent-busy"), 0); return; }
+    if (what == YC_WT_APPLY && t->wt_merging) { yc_toast(YC_T("core-wt-merging"), 0); return; }
+    yc_project *p = yc_project_get(t->project);
+    yc_wt_row r;
+    if (!p || !yc_store_wt_get(t->wt_id, &r)) return;
+    back_job *j = calloc(1, sizeof *j);
+    if (!j) abort();
+    j->thread = t->id;
+    j->what = what;
+    j->with_changes = with_changes;
+    j->repo = yc_strdup(p->path);
+    j->path = yc_strdup(t->worktree);
+    j->branch = yc_strdup(r.branch);
+    j->base = yc_strdup(r.base_ref && *r.base_ref ? r.base_ref : r.base_oid);
+    yc_wt_row_free(&r);
+    j->snap_ref = yc_printf("refs/ycode/%s/apply/t%lld", yc_install_id(), (long long)t->id);
+    char *dir = yc_printf("%s/checkpoint-index", CORE.data_dir);
+    yc_mkdirs(dir);
+    j->snap_index = yc_printf("%s/apply-%lld.index", dir, (long long)t->id);
+    free(dir);
+    t->wt_busy = true;
+    yc_sched(&(yc_task_opts){ .lane = YC_LANE_GIT, .prio = YC_PRIO_VISIBLE, .flags = YC_TASK_KEEP, .serial = j->repo, .seconds = WT_ADD_SECONDS },
+             back_work, back_after, j);
+}
 
 void yc_wt_command(yc_thread *t, int what) {
     if (what == YC_WT_RECREATE && t->wt_state == YC_WT_MISSING) { recreate(t); return; }
@@ -537,9 +701,14 @@ void yc_wt_delete(yc_thread *t) {
     yc_wt_row_free(&r);
 }
 
-char *yc_wt_summary_extra(int64_t thread) {
+char *yc_wt_summary_extra(int64_t thread) {   /* "deletable \t start oid \t base ref" (a small read of its row) */
     yc_thread *t = yc_thread_get(thread);
-    return t ? yc_printf("%d\t%s", yc_wt_deletable(t), t->wt_base ? t->wt_base : "") : NULL;
+    if (!t) return NULL;
+    yc_wt_row r;
+    bool got = t->wt_id && yc_store_wt_get(t->wt_id, &r);
+    char *x = yc_printf("%d\t%s\t%s", yc_wt_deletable(t), t->wt_base ? t->wt_base : "", got && r.base_ref ? r.base_ref : "");
+    if (got) yc_wt_row_free(&r);
+    return x;
 }
 
 /* RK_WTSUMMARY (res.h): root its folder, extra "deletable \t base" */
@@ -547,7 +716,13 @@ char *yc_res_wtsummary(const char *root, yc_rkey key, const char *extra, size_t 
     (void)key;
     int deletable = extra ? atoi(extra) : 0;
     const char *tab = extra ? strchr(extra, '\t') : NULL;
-    const char *base = tab && tab[1] ? tab + 1 : NULL;
+    char base_buf[64] = "", ref_buf[256] = "";
+    if (tab) {
+        const char *t2 = strchr(tab + 1, '\t');
+        snprintf(base_buf, sizeof base_buf, "%.*s", (int)(t2 ? t2 - tab - 1 : (long)strlen(tab + 1)), tab + 1);
+        if (t2) snprintf(ref_buf, sizeof ref_buf, "%s", t2 + 1);
+    }
+    const char *base = base_buf[0] ? base_buf : NULL, *base_ref = ref_buf[0] ? ref_buf : NULL;
     yc_buf b = { 0 };
     char line[160];
     snprintf(line, sizeof line, "deletable\t%d\n", deletable);
@@ -578,6 +753,27 @@ char *yc_res_wtsummary(const char *root, yc_rkey key, const char *extra, size_t 
         free(range);
     }
     snprintf(line, sizeof line, "ahead\t%d\n", ahead);
+    yc_buf_puts(&b, line);
+    /* step 5: commits of its base it does not have; whether merging them would conflict (git 2.38's merge-tree;
+     * older: -1, not said) */
+    int behind = -1, conflicts = -1;
+    if (base_ref) {
+        char *range = yc_printf("HEAD..%s", base_ref), *cnt = NULL;
+        char *rl[] = { "git", "rev-list", "--count", range, NULL };
+        if (yc_run(root, rl, NULL, &cnt, 64) == 0 && cnt) behind = atoi(cnt);
+        free(cnt);
+        free(range);
+        char *mt[] = { "git", "merge-tree", "--write-tree", "--name-only", "--no-messages", (char *)base_ref, "HEAD", NULL };
+        char *mo = NULL;
+        int mrc = yc_run(root, mt, NULL, &mo, 64u << 10);
+        if (mrc == 0) conflicts = 0;
+        else if (mrc == 1 && mo) {   /* the tree, then a conflicted file a line */
+            conflicts = 0;
+            for (char *p = strchr(mo, '\n'); p && p[1]; p = strchr(p + 1, '\n')) if (p[1] != '\n') conflicts++;
+        }
+        free(mo);
+    }
+    snprintf(line, sizeof line, "behind\t%d\nconflicts\t%d\n", behind, conflicts);
     yc_buf_puts(&b, line);
     char *ig = NULL;
     size_t gn = 0;

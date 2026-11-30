@@ -59,9 +59,9 @@ sock() {   # sock <name> <scenario> <its result line, a grep -E pattern> [VAR=va
     else echo "FAIL  socket: $name"; grep "selftest: \|Sanitizer\|ERROR\|timeout at step\|no core process" <<<"$out" | grep -v "selftest: \(thread\|tabs\|fonts\|queues\|wrote\) " | head -5; fail=1; fi
 }
 
-# T3: the groups below ("#@ group <name> [serial]"), each from a "fresh" data folder of its own, JOBS (8) at a time;
+# T3: the groups below ("#@ group <name> [serial]"), each from a "fresh" data folder of its own, JOBS (6) at a time;
 # a group marked serial runs alone after the others (its checks time frames). Their outputs come in order.
-JOBS=${JOBS:-8}
+JOBS=${JOBS:-6}
 GDIR="$WORK/groups"
 mkdir -p "$GDIR"
 awk -v d="$GDIR" '/^#@@ groups$/ {on = 1; next} on && /^#@ group / {n++; f = sprintf("%s/g%03d.sh", d, n); print > f; next} on && n {print > f}' "$0"
@@ -420,6 +420,10 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 first=$(sed -n 's/.*selftest: preview kind=3 lines=200000 shown=[1-9][0-9]* spans=[0-9]* first=line \([0-9]*\) .*/\1/p' <<<"$out")
 if [ -n "$first" ] && [ "$first" -gt 149000 ] && [ "$first" -le 150000 ] && grep -q "selftest: passed" <<<"$out"; then echo "ok    large file, read by line"
 else echo "FAIL  large file, read by line"; grep "selftest\|Sanitizer" <<<"$out" | head -5; fail=1; fi
+#@ group 25
+fresh
+run "a base for this group"
+python3 -I -c "import sys; open(sys.argv[1], 'w').write(''.join('line %d of a large file\n' % (i + 1) for i in range(200000)))" "$WORK/proj/big.log"
 # written over in place while open: the editor's copy is its own, and it opens the new text
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=big.log YCODE_SELFTEST_FILE_LINE=150000 YCODE_SELFTEST_REWRITE=1 "$BIN" 2>&1)
@@ -864,6 +868,9 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: roottabs old_found=1 old_gone=1 one_tab=1 kept=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    a folder's file tabs and backups are the folder's"
 else echo "FAIL  a folder's file tabs and backups are the folder's"; grep "selftest: roottabs\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+#@ group 26
+fresh
+run "a base for this group"
 # a turn that changed files waits for review: the core compares its two checkpoints (the summary's s4), the
 # row says so with its +/-, a click on the row opens that turn's diff with the review bar over it (opening is
 # not accepting; Undo only when the agent can rewind); Continue goes to the thread's tab, Accept clears it;
@@ -1419,3 +1426,43 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: wtinclude copied=1 env_left=1 noted=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    worktree: .worktreeinclude's ignored files copied, the rest left"
 else echo "FAIL  worktree: .worktreeinclude"; grep "selftest: wtinclude\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; fail=1; fi
+# worktree step 4: the draft's "where it runs" (shot wt-pick): a new worktree from "side" (made above), then a thread
+# in that worktree as one there already
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_WTPICK=1 "$BIN" 2>&1)
+if grep -q "selftest: wtpick from_branch=1 same=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    worktree: picked in the draft, a new one from a branch, then one there already"
+else echo "FAIL  worktree: picked in the draft"; grep "selftest: wtpick\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; fail=1; fi
+# 30 worktrees made with git outside ycode's folder: all listed, external, the state of 12 worked out (a bound on git's
+# commands), the view in a small window (shot wt-list)
+for i in $(seq 1 30); do git -C "$WORK/proj" worktree add -q -b "many$i" "$WORK/many/w$i" >/dev/null 2>&1; done
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_WINDOW=900x700 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_WTLIST=1 "$BIN" 2>&1)
+for i in $(seq 1 30); do git -C "$WORK/proj" worktree remove --force "$WORK/many/w$i" >/dev/null 2>&1; done
+if grep -q "selftest: wtlist rows=31 unknown=18 more=0 external=30" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    worktree: 30 listed, the state of 12 worked out"
+else echo "FAIL  worktree: 30 listed"; grep "selftest: wtlist\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; fail=1; fi
+# A11: back to before a turn in a folder whose files changed after it (as another thread would): the dialog says so and
+# offers keeping the files first (shot revert-shared)
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_REVERTSHARED=1 "$BIN" 2>&1)
+rm -f "$WORK/proj/changed-elsewhere.txt"
+if grep -q "selftest: revertshared since=1 files_offered=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    revert in a shared folder: later changes said, the files kept first"
+else echo "FAIL  revert in a shared folder"; grep "selftest: revertshared\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; fail=1; fi
+# worktree step 5: a worktree's work applied to the project's folder (with its uncommitted changes: the mock's file
+# there, staged, the branch untouched); then another updated to its base after the base moved on (base2.txt merged in)
+rm -f "$WORK/proj/mock-output.txt"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_WTAPPLY=1 "$BIN" 2>&1)
+staged=$(git -C "$WORK/proj" diff --cached --name-only)
+git -C "$WORK/proj" reset -q; rm -f "$WORK/proj/mock-output.txt"
+if grep -q "selftest: wtapply done=1" <<<"$out" && [ "$staged" = "mock-output.txt" ] && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    worktree: its work applied to the project's folder"
+else echo "FAIL  worktree: applied (staged=[$staged])"; grep "selftest: wtapply\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; fail=1; fi
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_WTUPDATE=1 "$BIN" 2>&1)
+if grep -q "selftest: wtupdate done=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    worktree: updated to its base"
+else echo "FAIL  worktree: updated to its base"; grep "selftest: wtupdate\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; fail=1; fi
+

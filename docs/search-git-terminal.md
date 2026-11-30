@@ -17,3 +17,22 @@
 - **终端输入排队写**（C2，2026-11-30）：每个终端一个输入队列，最多 `YC_PTY_INPUT_MAX`（1 MB）在等；放不下的这次写入整个丢掉，`yc_pty_write` 返回 false，core 提示 `core-term-input-dropped`。POSIX：能写多少写多少，剩下的留在队列里，`uv_poll` 加上可写事件等终端再收，不再在 loop 上睡眠重试；输出结束时队列清空。Windows：输入由单独的写线程 `WriteFile`，关闭时先通知它，卡在 `WriteFile` 里的用 `CancelSynchronousIo` 取消。`test_pty`：一个不读输入的程序，2 MB 的写入立即返回，超出的被拒。
 
 - **git 失败和取消**（A4、C5，2026-11-30）：Git 视图、文件树字母、分支卡片、快速打开、搜索在 git 失败时显示原因并保留旧数据，暂时性的失败自动重试（`core.md`）。推送、拉取、获取进行中时提交卡片的转圈旁边有“取消”（`CMD_GIT_CANCEL`）。目录超过 4096 项时文件树最后一行是“还有 N 项没有列出”（B6）。搜索结果按文件折叠不再限 64 个（B5）。
+
+## 工作树第 4 步：界面（2026-11-30）
+
+- **草稿的“在哪里运行”**（`composer.c` 的 `where_picker`）：输入框底部的块，菜单是“项目目录 / 新工作树 / 已有的工作树（`model_worktrees` 解析 `RK_REPOS` 的 W 行，最多 32 个，菜单自己滚动）”；选了新工作树时多一块“从…开始”（当前提交 / 远程的默认分支（先获取） / 本地分支，来自 `RK_BRANCHES`）；新工作树且项目目录有未提交的改动时菜单底部是“带上 N 个未提交的改动”。选择记在项目上（`ui_project.where_*`，随会话存档的 `where`），没有记过时用设置 `git.worktreeStart`（Git 页“工作树”组：当前提交 / 远程默认分支）。发送时 `CMD_NEW_THREAD` 的 blob 带上选项（`draft_wt_opts`）；已有的工作树是 `{"existing": 路径}`，core 只把它设成会话的文件夹，不建也不登记（删除会话时不会删它）。
+- **会话开始后**：同一位置是一个块，显示分支（悬停是路径），菜单：在访达中显示、复制路径、在这个工作树里新建会话。不再有英文字面量 “worktree”（A9）。
+- **Git 视图的工作树组**：行上显示状态（改动数、领先几个、已合并），不是 ycode 建的（不在 `yc_worktrees_dir()` 下）标“外部”；右键：在这个工作树里新建会话、在访达中显示（`CMD_REVEAL`：core 在 IO 车道确认是文件夹后打开）、复制路径；ycode 建的且有会话在用的多一个“和它的会话一起删除…”（会话的删除对话框）。最多 64 行，再多写“还有 N 个”。core 只为前 12 个工作树算状态（每个两个 git 命令），其余的显示 -1（不显示），所以 30 个工作树时 git 命令数有上限（`gitrepos.c` 的 `WT_DETAILS`）；`count_changes` 原来用的 static 数组在两个线程同时跑时会冲突，改成堆上分配。
+- **git 的环境**：启动 git 前去掉 `GIT_DIR`、`GIT_WORK_TREE`、`GIT_INDEX_FILE`、`GIT_CONFIG_COUNT`、`GIT_CONFIG_KEY_*`、`GIT_CONFIG_VALUE_*`、`GIT_CONFIG_PARAMETERS`（`yc_run_env_drop`）；和远程打交道的（fetch、push、pull、ls-remote、clone）再加 `GCM_INTERACTIVE=never`、`SSH_ASKPASS_REQUIRE=never`，用户没设 `GIT_SSH_COMMAND`/`GIT_SSH` 时加 `GIT_SSH_COMMAND=ssh -o BatchMode=yes`。
+- 自测 WTPICK（草稿选新工作树、从分支 side 开始，再在这个工作树里开第二个会话）、WTLIST（30 个工作树，900×700 截图）。
+- 没做：设置里的位置和分支前缀（设置页还没有文本输入控件）、状态栏分支项的工作树图标、“仓库是链接工作树 / 裸仓库 / 没有提交时置灰”和 `git --version` 探测、行上的“打开”悬停按钮。
+
+
+## 工作树第 5 步：把结果拿回来，A11（2026-11-30）
+
+- **状态**：`RK_WTSUMMARY` 多了 `behind`（`rev-list --count HEAD..<基线>`）和 `conflicts`（`git merge-tree --write-tree --name-only --no-messages <基线> HEAD`，git 2.38 起；退出码 1 时第一行之后每行一个冲突文件；更老的 git 是 -1，不显示）。基线是 worktrees 行的 `base_ref`（当前提交起的是项目当时的分支名，远程默认分支起的是 `origin/<分支>`）。工作树块的菜单顶上一行“↑3 ↓12 · 可以干净合并 / N 个文件会冲突”。
+- **应用到项目目录**（`CMD_WORKTREE` `YC_WT_APPLY`，seq 1 连未提交的一起；`worktree.c` 的 `back_work`）：项目目录有已跟踪文件的改动就拒绝（不替用户 stash）；工作树有改动（含未跟踪）而没勾“连未提交的一起”就请先提交，勾了就在工作树里拍一个 checkpoint 提交（`refs/ycode/<安装 id>/apply/t<会话>`，用完删掉）代替分支头；项目目录里 `git merge --squash --no-commit`。冲突时 `git reset --merge` 撤回，说明里列出冲突的文件（最多 20 个），项目目录不留半截的合并。成功后改动在项目目录里是已暂存、未提交的；工作树和分支都不动。
+- **更新到基线**（`YC_WT_UPDATE`）：基线是 `origin/…` 时先获取（60 s，失败就用本地已有的）；工作树有已跟踪文件的改动就请先提交；工作树里 `git merge --no-edit <基线>`（不 rebase）。冲突留在工作树里（`t->wt_merging`，`EV_WORKTREE` 的 i2），说明里列出文件；菜单换成“把冲突交给 agent”（发一条固定的消息）和“撤回合并”（`YC_WT_MERGE_ABORT`：`git merge --abort`）。同一仓库的这些操作和创建、删除一样走 GIT 车道的串行键，KEEP；会话在运行或已有一个在做时拒绝。做完让两个文件夹的 git 资源重算（`yc_git_changed_at`）。
+- **A11**（回退和共享文件夹）：回退确认框用 `RK_AGENTCHG` 的 `n = 1`（这个会话最后一个 checkpoint 对现在的工作区）数出之后被改过的文件，有就警告并把“保留文件”作为主按钮；同一文件夹里有别的会话在运行时只能回退对话（不出现“回退”按钮）。独占工作树的会话照旧。
+- 自测 WTAPPLY、WTUPDATE、REVERTSHARED（第 24 组）。
+- 没做：待验收栏上的“应用到项目目录”按钮和“合并冲突时换成两个按钮”（现在在工作树块的菜单里）、Git 视图行菜单里的应用和更新、删除工作树时“连分支一起删”的勾。

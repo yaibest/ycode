@@ -583,14 +583,144 @@ static void config_pickers(cui_ctx *ui, ui_thread *t) {
 
 static void stash_chip(cui_ctx *ui, ui_thread *t);
 
+/* ---- where it runs (worktree step 4) ----
+ * A draft: "Project folder" / "New worktree" / a worktree there already; a new one has a second chip, its start
+ * (the current commit, the remote's default branch, a branch); "Bring N uncommitted changes" under them when the
+ * folder has some. The project keeps the last choice. A thread in a worktree: its branch, a menu to show the folder,
+ * copy its path, or start another thread there */
+#define WHERE_TREES 32   /* worktrees in the menu (a menu scrolls itself) */
+
+static void remember_where(ui_thread *d) {
+    ui_project *p = model_project(d->project);
+    if (!p) return;
+    p->where_new = d->draft_worktree;
+    p->where_base = d->draft_wt_base;
+    snprintf(p->where_ref, sizeof p->where_ref, "%s", d->draft_wt_ref);
+}
+
+static bool test_where_open;   /* self test: the "where" menu opened (shot), ui_composer_test_where */
+void ui_composer_test_where(void) { test_where_open = true; }
+
+static void where_picker(cui_ctx *ui, ui_thread *t) {
+    ui_project *p = model_project(t->project);
+    int64_t root = p ? p->root : 0;
+    const char *label = t->draft_wt_at ? yc_basename(t->draft_wt_at) : t->draft_worktree ? TR(composer_where_new) : TR(composer_where_folder);
+    static ui_wt_entry trees[WHERE_TREES];
+    int ntrees = model_worktrees(root, trees, WHERE_TREES, YC_PRIO_BACKGROUND);
+    const ui_gitstatus *gs = root ? model_git_status(root, YC_PRIO_BACKGROUND) : NULL;
+    int changes = gs ? gs->n : 0;
+    if (test_where_open) { cui_popover_open(ui, "where-menu"); test_where_open = false; }
+    if (chip_menu(ui, "where", &(kit_chip_opts){ .label = label, .chevron = true, .tip = TR(composer_where_tip) }, 320, NULL)) {
+        if (kit_menu_item(ui, TR(composer_where_folder), .checked = !t->draft_worktree && !t->draft_wt_at)) {
+            t->draft_worktree = false; yc_replace(&t->draft_wt_at, NULL); remember_where(t);
+        }
+        if (kit_menu_item(ui, TR(composer_where_new), .checked = t->draft_worktree, .icon = NULL)) {
+            t->draft_worktree = true; yc_replace(&t->draft_wt_at, NULL); remember_where(t);
+        }
+        bool label_shown = false;
+        for (int i = 0; i < ntrees; i++) {
+            if (trees[i].current) continue;
+            if (!label_shown) { kit_menu_separator(ui); kit_menu_label(ui, TR(composer_where_existing)); label_shown = true; }
+            cui_push_id_int(ui, i);
+            bool on = t->draft_wt_at && !strcmp(t->draft_wt_at, trees[i].path);
+            if (kit_menu_item(ui, yc_basename(trees[i].path), .checked = on, .shortcut = trees[i].branch)) {
+                t->draft_worktree = false; yc_replace(&t->draft_wt_at, trees[i].path);
+            }
+            cui_pop_id(ui);
+        }
+        if (changes && t->draft_worktree) {
+            kit_menu_separator(ui);
+            if (kit_menu_item(ui, TRS(composer_where_carry, TN("n", changes)), .checked = t->draft_wt_carry)) t->draft_wt_carry = !t->draft_wt_carry;
+        }
+        kit_menu_end(ui);
+    }
+    if (!t->draft_worktree) return;
+    const ui_res *br = root ? ui_res_use(ui_rkey(RK_BRANCHES, root), YC_PRIO_BACKGROUND) : NULL;
+    const ui_branches *bs = br ? br->data : NULL;
+    const char *from = t->draft_wt_base == YC_WT_BASE_REMOTE ? TR(composer_base_remote) : t->draft_wt_base == YC_WT_BASE_BRANCH ? t->draft_wt_ref : TR(composer_base_head);
+    char flabel[160];
+    TRF(flabel, sizeof flabel, composer_base_from, TS("what", from));
+    if (chip_menu(ui, "where-base", &(kit_chip_opts){ .label = flabel, .chevron = true }, 280, NULL)) {
+        if (kit_menu_item(ui, TR(composer_base_head), .checked = t->draft_wt_base == YC_WT_BASE_HEAD)) { t->draft_wt_base = YC_WT_BASE_HEAD; remember_where(t); }
+        if (kit_menu_item(ui, TR(composer_base_remote), .checked = t->draft_wt_base == YC_WT_BASE_REMOTE)) { t->draft_wt_base = YC_WT_BASE_REMOTE; remember_where(t); }
+        bool shown = false;
+        for (int i = 0; bs && i < bs->n; i++) {
+            if (bs->b[i].kind != 'l' || !bs->b[i].name) continue;
+            if (!shown) { kit_menu_separator(ui); kit_menu_label(ui, TR(composer_base_branches)); shown = true; }
+            cui_push_id_int(ui, i);
+            bool on = t->draft_wt_base == YC_WT_BASE_BRANCH && !strcmp(t->draft_wt_ref, bs->b[i].name);
+            if (kit_menu_item(ui, bs->b[i].name, .checked = on)) {
+                t->draft_wt_base = YC_WT_BASE_BRANCH;
+                snprintf(t->draft_wt_ref, sizeof t->draft_wt_ref, "%s", bs->b[i].name);
+                remember_where(t);
+            }
+            cui_pop_id(ui);
+        }
+        kit_menu_end(ui);
+    }
+}
+
+/* RK_WTSUMMARY's "name \t n" line, -1 none */
+static int summary_num(const char *blob, const char *name) {
+    char key[32];
+    snprintf(key, sizeof key, "%s\t", name);
+    for (const char *p = blob; p && *p; p = strchr(p, '\n') ? strchr(p, '\n') + 1 : NULL)
+        if (!strncmp(p, key, strlen(key))) return atoi(p + strlen(key));
+    return -1;
+}
+
+static bool test_back_apply;   /* self test (WTAPPLY): the menu's "apply, with its uncommitted changes" as clicked */
+static bool test_back_update;  /* (WTUPDATE): "update to its base" */
+void ui_composer_test_back(int what) { if (what == YC_WT_APPLY) test_back_apply = true; else test_back_update = true; }
+
+/* a thread in a worktree: its branch (the path on hover), a menu: the folder shown, its path, another thread there; for
+ * one ycode made, its work brought back (step 5): applied to the project's folder, updated to its base, a merge's
+ * conflicts handed to the agent or taken back */
+static void worktree_chip(cui_ctx *ui, ui_thread *t) {
+    char label[160];
+    snprintf(label, sizeof label, "%s", t->branch && *t->branch ? t->branch : yc_basename(t->worktree));
+    char tip[700];
+    snprintf(tip, sizeof tip, "%s", t->worktree);
+    bool ours = t->wt_state == YC_WT_READY, idle = !ui_thread_busy(t);
+    if (ours && test_back_apply) { test_back_apply = false; ui_cmd(CMD_WORKTREE, 0, t->id, NULL, NULL, YC_WT_APPLY, 1); }
+    if (ours && test_back_update) { test_back_update = false; ui_cmd(CMD_WORKTREE, 0, t->id, NULL, NULL, YC_WT_UPDATE, 0); }
+    if (chip_menu(ui, "worktree", &(kit_chip_opts){ .label = label, .chevron = true, .tip = tip }, 300, NULL)) {
+        if (ours) {
+            const ui_res *r = ui_res_use((yc_rkey){ RK_WTSUMMARY, t->id, 0, NULL }, YC_PRIO_VISIBLE);
+            int changed = summary_num(r->blob, "changed"), ahead = summary_num(r->blob, "ahead");
+            int behind = summary_num(r->blob, "behind"), conflicts = summary_num(r->blob, "conflicts");
+            if (r->blob) {   /* "↑3 ↓12 · merges cleanly" */
+                char s[160], c[96] = "";
+                if (conflicts > 0) TRF(c, sizeof c, composer_wt_conflicts, TN("n", conflicts));
+                else if (conflicts == 0 && behind > 0) snprintf(c, sizeof c, "%s", TR(composer_wt_clean_merge));
+                snprintf(s, sizeof s, "\xe2\x86\x91%d \xe2\x86\x93%d%s%s", ahead < 0 ? 0 : ahead, behind < 0 ? 0 : behind, c[0] ? " \xc2\xb7 " : "", c);
+                kit_menu_label(ui, s);
+            }
+            if (t->wt_merging) {
+                if (kit_menu_item(ui, TR(composer_wt_resolve), .disabled = !idle)) ui_cmd(CMD_PROMPT, 0, t->id, TR(composer_wt_resolve_prompt), NULL, 0, 0);
+                if (kit_menu_item(ui, TR(composer_wt_abort), .disabled = !idle)) ui_cmd(CMD_WORKTREE, 0, t->id, NULL, NULL, YC_WT_MERGE_ABORT, 0);
+            } else {
+                if (kit_menu_item(ui, TR(composer_wt_apply), .disabled = !idle)) ui_cmd(CMD_WORKTREE, 0, t->id, NULL, NULL, YC_WT_APPLY, 0);
+                if (changed > 0 && kit_menu_item(ui, TR(composer_wt_apply_all), .disabled = !idle)) ui_cmd(CMD_WORKTREE, 0, t->id, NULL, NULL, YC_WT_APPLY, 1);
+                if (kit_menu_item(ui, TR(composer_wt_update), .disabled = !idle)) ui_cmd(CMD_WORKTREE, 0, t->id, NULL, NULL, YC_WT_UPDATE, 0);
+            }
+            kit_menu_separator(ui);
+        }
+        if (kit_menu_item(ui, TR(files_reveal))) ui_cmd(CMD_REVEAL, 0, 0, t->worktree, NULL, 0, 0);
+        if (kit_menu_item(ui, TR(files_copy_path))) cui_set_clipboard_text(ui, t->worktree);
+        kit_menu_separator(ui);
+        if (kit_menu_item(ui, TR(git_worktree_new_thread))) ui_new_thread_in(t->project, t->worktree);
+        kit_menu_end(ui);
+    }
+}
+
 static void composer_tools(cui_ctx *ui, void *user) {
     ui_thread *t = user;
     cached_options(t);
     agent_picker(ui, t);
     config_pickers(ui, t);
-    if (t->worktree) kit_text(ui, "worktree", .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
-    if (t->is_draft && ui_icon_toggle(ui, "draft-worktree", ICON_WORKTREE, UI_BUTTON_SMALL, TR(sidebar_new_worktree), t->draft_worktree))
-        t->draft_worktree = !t->draft_worktree;   /* the thread it becomes gets a worktree of its own */
+    if (t->is_draft) where_picker(ui, t);
+    else if (t->worktree) worktree_chip(ui, t);   /* (A9: no English literal) */
     stash_chip(ui, t);
 }
 

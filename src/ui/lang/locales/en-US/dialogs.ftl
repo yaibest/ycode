@@ -42,3 +42,8 @@ dialog-stop-title = Stop this thread?
 dialog-stop-desc = Threads its agent started are still working:
 dialog-stop-children = Stop them too
 dialog-stop-ok = Stop
+dialog-revert-since = { $n ->
+    [one] A file in this folder was changed after this thread's last turn (by you or another thread). Putting the files back would undo that too.
+   *[other] { $n } files in this folder were changed after this thread's last turn (by you or another thread). Putting the files back would undo that too.
+}
+dialog-revert-other-runs = Another thread is working in this folder: only the conversation goes back; the files stay as they are.

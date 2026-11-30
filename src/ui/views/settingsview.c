@@ -54,6 +54,7 @@ static const row_def ROWS[] = {
     { SET_PAGE_TERMINAL, TR_settings_group_font, TR_settings_terminal_size, -1, PREF_TERM_SIZE, CTL_STEPPER },
     { SET_PAGE_TERMINAL, TR_settings_group_layout, TR_settings_term_place, TR_settings_term_place_desc, PREF_TERM_PLACE, CTL_SEGMENTED },
     { SET_PAGE_GIT, TR_settings_group_diff, TR_settings_diff_inline, TR_settings_diff_inline_desc, PREF_DIFF_INLINE, CTL_SWITCH },
+    { SET_PAGE_GIT, TR_settings_group_worktrees, TR_settings_wt_start, TR_settings_wt_start_desc, PREF_WT_START, CTL_SEGMENTED },
 };
 #define NROWS ((int)(sizeof ROWS / sizeof ROWS[0]))
 
@@ -109,6 +110,10 @@ static int choice_labels(int pref, const char **out) {
         out[1] = TR(settings_density_failed);
         out[2] = TR(settings_density_none);
         return 3;
+    case PREF_WT_START:
+        out[0] = TR(settings_wt_start_head);
+        out[1] = TR(settings_wt_start_remote);
+        return 2;
     case PREF_FOLLOWUP:
         out[0] = TR(settings_followup_queue);
         out[1] = TR(settings_followup_steer);

@@ -229,6 +229,9 @@ char *yc_env_which(const char *cmd) {
     return NULL;
 }
 
+static bool dropped(const char *kv, size_t nl, const char *const *drop);
+bool yc_env_dropped(const char *kv, const char *const *drop) { return dropped(kv, strcspn(kv, "="), drop); }
+
 static bool dropped(const char *kv, size_t nl, const char *const *drop) {
     for (int j = 0; drop && drop[j]; j++) {
         size_t dl = strlen(drop[j]);

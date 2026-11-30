@@ -13,6 +13,7 @@ char *yc_utf8(const wchar_t *wide);
 wchar_t *yc_command_line(char **argv);
 /* "NAME=value\0...\0\0" from the captured environment plus extra. */
 wchar_t *yc_env_block(char **extra);
+wchar_t *yc_env_block_drop(const char *const *drop, char **extra);   /* without the names in drop (yc_env_edit's) */
 /* A job that kills every process in it when ycode closes its handle. */
 HANDLE yc_kill_job(void);
 #endif

@@ -116,9 +116,27 @@ static char *state_json(void) {
         yyjson_mut_obj_add_strcpy(d, o, "text", ui_draft_text(dr));
         if (dr->agent) yyjson_mut_obj_add_strcpy(d, o, "agent", dr->agent);
         yyjson_mut_obj_add_bool(d, o, "worktree", dr->draft_worktree);
+        if (dr->draft_worktree) {   /* its start and its carried changes (worktree step 4) */
+            yyjson_mut_obj_add_int(d, o, "wt_base", dr->draft_wt_base);
+            if (dr->draft_wt_ref[0]) yyjson_mut_obj_add_strcpy(d, o, "wt_ref", dr->draft_wt_ref);
+            if (dr->draft_wt_carry) yyjson_mut_obj_add_bool(d, o, "wt_carry", true);
+        }
+        if (dr->draft_wt_at) yyjson_mut_obj_add_strcpy(d, o, "wt_at", dr->draft_wt_at);
         yyjson_mut_arr_append(drafts, o);
     }
     yyjson_mut_obj_add_val(d, root, "drafts", drafts);
+    yyjson_mut_val *where = yyjson_mut_arr(d);   /* each project's last "where it runs" (a new worktree, from what) */
+    for (int i = 0; i < M.nprojects; i++) {
+        const ui_project *pr = &M.projects[i];
+        if (!pr->path || (!pr->where_new && !pr->where_base)) continue;
+        yyjson_mut_val *o = yyjson_mut_obj(d);
+        yyjson_mut_obj_add_strcpy(d, o, "path", pr->path);
+        yyjson_mut_obj_add_bool(d, o, "new", pr->where_new);
+        yyjson_mut_obj_add_int(d, o, "base", pr->where_base);
+        if (pr->where_ref[0]) yyjson_mut_obj_add_strcpy(d, o, "ref", pr->where_ref);
+        yyjson_mut_arr_append(where, o);
+    }
+    yyjson_mut_obj_add_val(d, root, "where", where);
     char *ok = ui_term_approvals();   /* the run configurations agreed to */
     if (ok && *ok) yyjson_mut_obj_add_strcpy(d, root, "run_approved", ok);
     free(ok);
@@ -429,6 +447,21 @@ void ui_session_restore(const char *json) {
         snprintf(ui_draft(dr), UI_DRAFT_CAP, "%s", text);
         yc_replace(&dr->agent, yyjson_get_str(yyjson_obj_get(o, "agent")));
         dr->draft_worktree = yyjson_get_bool(yyjson_obj_get(o, "worktree"));
+        dr->draft_wt_base = (int)yyjson_get_int(yyjson_obj_get(o, "wt_base"));
+        snprintf(dr->draft_wt_ref, sizeof dr->draft_wt_ref, "%s", yyjson_get_str(yyjson_obj_get(o, "wt_ref")) ? yyjson_get_str(yyjson_obj_get(o, "wt_ref")) : "");
+        dr->draft_wt_carry = yyjson_get_bool(yyjson_obj_get(o, "wt_carry"));
+        yc_replace(&dr->draft_wt_at, yyjson_get_str(yyjson_obj_get(o, "wt_at")));
+    }
+    yyjson_val *where = yyjson_obj_get(root, "where");
+    yyjson_arr_foreach(where, idx, max, o) {
+        const char *path = yyjson_get_str(yyjson_obj_get(o, "path"));
+        for (int i = 0; path && i < M.nprojects; i++) {
+            ui_project *pr = &M.projects[i];
+            if (!pr->path || strcmp(pr->path, path)) continue;
+            pr->where_new = yyjson_get_bool(yyjson_obj_get(o, "new"));
+            pr->where_base = (int)yyjson_get_int(yyjson_obj_get(o, "base"));
+            snprintf(pr->where_ref, sizeof pr->where_ref, "%s", yyjson_get_str(yyjson_obj_get(o, "ref")) ? yyjson_get_str(yyjson_obj_get(o, "ref")) : "");
+        }
     }
     yyjson_arr_foreach(others, idx, max, o) {
         const char *path = yyjson_get_str(yyjson_obj_get(o, "path"));

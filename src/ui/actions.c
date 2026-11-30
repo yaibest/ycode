@@ -24,6 +24,8 @@ static struct {
     int64_t revert_thread;
     int revert_turn;
     bool revert_fresh;             /* G28: in a new session */
+    int revert_since;              /* A11: files changed in the folder since the thread's last turn (said in the dialog) */
+    bool revert_files_offered;     /* A11: no other thread runs in the folder: the files may go back */
     bool stop_open, stop_children; /* G44: a stop of a thread whose started threads still run: them too (ticked) */
     int64_t stop_thread;
     bool discard_open, discard_untracked;
@@ -137,9 +139,42 @@ void ui_new_thread(int64_t project, bool worktree) {
     ui_thread *d = model_draft(project, true);
     if (!d) return;
     if (!d->agent) yc_replace(&d->agent, default_agent());
-    d->draft_worktree = worktree;
+    ui_project *p = model_project(project);
+    d->draft_worktree = worktree || (p && p->where_new);   /* the project's last choice (worktree step 4) */
+    if (p && d->draft_worktree) {   /* its start: the project's last, else the setting's */
+        bool remembered = p->where_new || p->where_base;
+        d->draft_wt_base = remembered ? p->where_base : ui_pref(PREF_WT_START) == 1 ? YC_WT_BASE_REMOTE : YC_WT_BASE_HEAD;
+        snprintf(d->draft_wt_ref, sizeof d->draft_wt_ref, "%s", remembered ? p->where_ref : "");
+    }
+    yc_replace(&d->draft_wt_at, NULL);
     ui_show_draft(project);
     d->want_focus = true;
+}
+
+/* a draft that runs in a worktree there already (its path; NULL: the project's folder) */
+void ui_new_thread_in(int64_t project, const char *worktree_path) {
+    ui_new_thread(project, false);
+    ui_thread *d = model_draft(project, false);
+    if (!d) return;
+    d->draft_worktree = false;
+    yc_replace(&d->draft_wt_at, worktree_path);
+}
+
+/* the draft's worktree options (the core's, CMD_NEW_THREAD's blob): NULL the defaults */
+static char *draft_wt_opts(const ui_thread *d) {
+    if (!d->draft_worktree && !d->draft_wt_at) return NULL;
+    yyjson_mut_doc *doc = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *o = yyjson_mut_obj(doc);
+    if (d->draft_wt_at) yyjson_mut_obj_add_strcpy(doc, o, "existing", d->draft_wt_at);
+    else {
+    yyjson_mut_obj_add_str(doc, o, "base", d->draft_wt_base == YC_WT_BASE_REMOTE ? "remote" : d->draft_wt_base == YC_WT_BASE_BRANCH ? "branch" : "head");
+    if (d->draft_wt_base == YC_WT_BASE_BRANCH) yyjson_mut_obj_add_strcpy(doc, o, "ref", d->draft_wt_ref);
+    if (d->draft_wt_carry) yyjson_mut_obj_add_bool(doc, o, "carry", true);
+    }
+    yyjson_mut_doc_set_root(doc, o);
+    char *s = yyjson_mut_write(doc, 0, NULL);
+    yyjson_mut_doc_free(doc);
+    return s;
 }
 
 void ui_show_draft(int64_t project) {
@@ -180,6 +215,8 @@ void ui_send_draft(ui_thread *d, const char *files_json) {
     m->s2 = yc_strdup(ui_draft(d));
     m->s3 = files_json ? yc_strdup(files_json) : NULL;
     m->s4 = model_draft_choices(d);   /* its mode, model and level, from the first turn */
+    char *opts = draft_wt_opts(d);   /* worktree step 3, 4: its start, changes carried, or one there already */
+    if (opts) { m->blob = opts; m->nblob = strlen(opts); }
     yc_core_send(m);
     M.select_next_new = project;   /* selected as it comes (model.c) */
     ui_project *p = model_project(project);
@@ -348,6 +385,9 @@ void ui_stop_children(const ui_thread *t) {   /* G44: the threads it started tha
     for (int i = 0; i < n && i < 64; i++) ui_cmd(CMD_CANCEL, 0, kids[i]->id, NULL, NULL, 0, 0);
 }
 
+void ui_revert_test_info(int *since, bool *files) { *since = D.revert_since; *files = D.revert_files_offered; }   /* self test (A11) */
+void ui_revert_test_close(void) { D.revert_open = false; }
+
 bool ui_test_stop_dialog(bool answer) {   /* self test: the stop dialog open; answered (them too or not) */
     if (!D.stop_open) return false;
     ui_thread *t = model_thread(D.stop_thread);
@@ -484,13 +524,29 @@ void ui_dialogs(cui_ctx *ui) {
             }
         }
     }
+    /* A11: a folder shared with other threads: the files changed since this thread's last turn said (the files go back
+     * only if asked: "Keep the files" first), and none put back while another thread there runs. Its own worktree: as before */
+    ui_thread *rt = D.revert_open ? model_thread(D.revert_thread) : NULL;
+    bool own_tree = rt && rt->worktree && rt->wt_state == YC_WT_READY;
+    int since = 0;
+    bool other_runs = false;
+    if (rt && !own_tree) {
+        const ui_res *r = ui_res_use((yc_rkey){ RK_AGENTCHG, rt->id, 1, NULL }, YC_PRIO_VISIBLE);
+        for (const char *p = r->blob; p && *p; p = strchr(p, '\n') ? strchr(p, '\n') + 1 : NULL) if (*p != '\n') since++;
+        for (int i = 0; i < M.nthreads; i++)
+            if (M.threads[i] != rt && M.threads[i]->root == rt->root && ui_thread_busy(M.threads[i])) other_runs = true;
+    }
+    D.revert_since = since;
+    D.revert_files_offered = !other_runs;
     const char *rdesc = D.revert_fresh ? (D.revert_turn ? TR(dialog_revert_fresh_desc_turn) : TR(dialog_revert_fresh_desc_start))
                                        : D.revert_turn ? TR(dialog_revert_desc_turn) : TR(dialog_revert_desc_start);
     kit_dialog(ui, TR(dialog_revert_title), &D.revert_open, .description = rdesc) {
+        if (other_runs) kit_alert(ui, TR(dialog_revert_other_runs), NULL, KIT_TONE_WARNING);
+        else if (since) { char w[200]; TRF(w, sizeof w, dialog_revert_since, TN("n", since)); kit_alert(ui, w, NULL, KIT_TONE_WARNING); }
         kit_dialog_footer(ui) {
             if (kit_button(ui, "Cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) D.revert_open = false;
-            bool keep = kit_button(ui, "Keep", TR(dialog_revert_keep), KIT_BUTTON_NEUTRAL, true);
-            if (kit_button(ui, "Revert", TR(dialog_revert_ok), KIT_BUTTON_DANGER, true) || keep) {
+            bool keep = kit_button(ui, "Keep", TR(dialog_revert_keep), since || other_runs ? KIT_BUTTON_PRIMARY : KIT_BUTTON_NEUTRAL, true);
+            if ((!other_runs && kit_button(ui, "Revert", TR(dialog_revert_ok), KIT_BUTTON_DANGER, true)) || keep) {
                 ui_revert(model_thread(D.revert_thread), D.revert_turn, keep);
                 D.revert_open = false;
             }

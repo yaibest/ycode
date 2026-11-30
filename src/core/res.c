@@ -323,6 +323,8 @@ static char *task_key(yc_rkey k) {
 static char *extra_of(const entry *e) {
     yc_thread *t = yc_thread_get(e->key.id);
     if (!t) return NULL;
+    if (e->key.kind == RK_AGENTCHG && e->key.n == 1)   /* A11: the files changed since its last checkpoint (the revert dialog) */
+        return t->turn > 0 ? yc_checkpoint_ref(t, t->turn) : NULL;
     if (e->key.kind == RK_AGENTCHG)
         return (t->status == TH_RUNNING || t->status == TH_STARTING) && t->turn > 0 ? yc_checkpoint_ref(t, t->turn - 1) : NULL;
     if (e->key.n > 0) {

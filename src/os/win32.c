@@ -47,8 +47,10 @@ wchar_t *yc_command_line(char **argv) {
     return w;
 }
 
-wchar_t *yc_env_block(char **extra) {
-    char **env = yc_env_with(extra);
+wchar_t *yc_env_block(char **extra) { return yc_env_block_drop(NULL, extra); }
+
+wchar_t *yc_env_block_drop(const char *const *drop, char **extra) {
+    char **env = yc_env_edit(drop, extra);
     yc_buf b = { 0 };
     for (int i = 0; env[i]; i++) yc_buf_append(&b, env[i], strlen(env[i]) + 1);
     yc_buf_append(&b, "", 1);

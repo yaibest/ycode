@@ -3,6 +3,7 @@
 #include "ui/model.h"
 #include "ui/term/term.h"
 #include "ui/res.h"
+#include "os/proc.h"
 #include "ui/ui_internal.h"
 #include "os/notify.h"
 #include "os/perms.h"
@@ -1900,6 +1901,173 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             fprintf(stderr, "selftest: dialog shot\n");
             clear_env("YCODE_SELFTEST_DIALOG");
             S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if ((getenv("YCODE_SELFTEST_WTAPPLY") || getenv("YCODE_SELFTEST_WTUPDATE")) && yc_now() - S.step_t > 1.5) {
+            /* worktree step 5. WTAPPLY: a worktree thread's work (the mock's mock-output.txt, uncommitted) applied to the
+             * project's folder with its uncommitted changes: the file there, nothing else touched. WTUPDATE: its base
+             * moves on (a commit here, base2.txt), the worktree updated to it: base2.txt in the worktree */
+            static int phase, done_ok;
+            static double at;
+            static int64_t th;
+            bool apply = getenv("YCODE_SELFTEST_WTAPPLY") != NULL;
+            ui_thread *w = th > 0 ? model_thread(th) : NULL;
+            allow_all(w);
+            if (phase == 0) {
+                if (!t) break;
+                M.select_next_new = t->project;
+                yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
+                m->project = t->project;
+                m->s1 = yc_strdup("mock");
+                m->s2 = yc_strdup(apply ? "work to apply" : "work to update");
+                m->i1 = 1;
+                m->blob = yc_strdup("{}");
+                m->nblob = 2;
+                yc_core_send(m);
+                th = -t->id;
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if (STILL_WAITING((!t || t->id == -th), at, 10)) break;
+                th = t->id;
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {   /* made, its turn done */
+                if (STILL_WAITING((!w || w->wt_state != YC_WT_READY || w->turns < 1 || ui_thread_busy(w)), at, 60)) break;
+                if (!apply) {   /* the base moves on: a commit in the project's folder */
+                    char path[1100];
+                    snprintf(path, sizeof path, "%s/base2.txt", getenv("YCODE_SELFTEST"));
+                    FILE *f = fopen(path, "w");
+                    if (f) { fputs("on the base\n", f); fclose(f); }
+                    char *add[] = { "git", "add", "base2.txt", NULL }, *ci[] = { "git", "commit", "-qm", "base moves on", NULL };
+                    yc_run(getenv("YCODE_SELFTEST"), add, NULL, NULL, 0);
+                    yc_run(getenv("YCODE_SELFTEST"), ci, NULL, NULL, 0);
+                }
+                if (apply) {   /* the folder's own mock-output.txt (the run's first turn wrote one): not there to be overwritten */
+                    char own[1100];
+                    snprintf(own, sizeof own, "%s/mock-output.txt", getenv("YCODE_SELFTEST"));
+                    remove(own);
+                }
+                ui_composer_test_back(apply ? YC_WT_APPLY : YC_WT_UPDATE);
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {
+                const char *want = apply ? "core-wt-applied" : "core-wt-updated";
+                bool noted = false;
+                for (int i = 0; i < w->nitems; i++)
+                    noted |= w->items[i].kind == IT_INFO && w->items[i].loaded && w->items[i].text.p && strstr(w->items[i].text.p, want);
+                if (STILL_WAITING(!noted, at, 30)) break;
+                char path[1100];
+                if (apply) snprintf(path, sizeof path, "%s/mock-output.txt", getenv("YCODE_SELFTEST"));
+                else snprintf(path, sizeof path, "%s/base2.txt", w->worktree);
+                done_ok = noted && yc_file_exists(path);
+                phase = 4; break;
+            }
+            fprintf(stderr, "selftest: %s done=%d\n", apply ? "wtapply" : "wtupdate", done_ok);
+            if (th > 0) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 1, 0);
+            clear_env(apply ? "YCODE_SELFTEST_WTAPPLY" : "YCODE_SELFTEST_WTUPDATE");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_REVERTSHARED") && yc_now() - S.step_t > 1.5) {
+            /* A11: a file of the folder changed after the thread's last turn (as another thread would): the revert
+             * dialog says so and keeps the files first (shot revert-shared) */
+            static int phase, since;
+            static bool files;
+            static double at;
+            if (phase == 0) {
+                if (!t || t->turns < 1) break;
+                char path[1100];
+                snprintf(path, sizeof path, "%s/changed-elsewhere.txt", getenv("YCODE_SELFTEST"));
+                FILE *f = fopen(path, "w");
+                if (f) { fputs("another thread wrote this\n", f); fclose(f); }
+                ui_confirm_revert(t, t->turns - 1);
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                ui_revert_test_info(&since, &files);
+                if (STILL_WAITING(since < 1, at, 15)) break;
+                if (yc_now() - at < 0.8) break;
+                shot("revert-shared");
+                phase = 2; break;
+            }
+            if (S.shot_pending) break;
+            ui_revert_test_close();
+            fprintf(stderr, "selftest: revertshared since=%d files_offered=%d\n", since > 0, files);
+            clear_env("YCODE_SELFTEST_REVERTSHARED");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_WTLIST") && yc_now() - S.step_t > 1.5) {
+            /* worktree step 4: 30 worktrees (tests/run.sh made them with git, outside ycode's folder): all listed (or "more"),
+             * marked external, the state worked out for 12 of them only; the Git view's shot in a small window */
+            static int phase;
+            static double at;
+            int rows, unknown, more, external;
+            ui_git_test_trees(&rows, &unknown, &more, &external);
+            if (phase == 0) { M.sidebar_view = VIEW_GIT; M.sidebar_shown = true; ui_load_root_changes(model_current_root()); at = yc_now(); phase = 1; break; }
+            if (phase == 1) { if (STILL_WAITING(rows < 31, at, 20)) break; phase = 2; S.step_t = yc_now() - 0.8; break; }
+            if (phase == 2) { shot("wt-list"); phase = 3; break; }
+            fprintf(stderr, "selftest: wtlist rows=%d unknown=%d more=%d external=%d\n", rows, unknown, more, external);
+            clear_env("YCODE_SELFTEST_WTLIST");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_WTPICK") && yc_now() - S.step_t > 1.5) {
+            /* worktree step 4: the draft's "where it runs": its menu (shot), a new worktree from the branch "side", sent;
+             * then another draft in that worktree (one there already): the thread runs in it, nothing made */
+            static int phase;
+            static double at;
+            static int64_t th, th2;
+            static char made[600];
+            static int from_branch, same;
+            ui_project *p = t ? model_project(t->project) : NULL;
+            if (phase == 0) {
+                if (!t || !p) break;
+                ui_new_thread(p->id, false);
+                ui_composer_test_where();
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) { if (yc_now() - at < 1.0) break; shot("wt-pick"); at = yc_now(); phase = 2; break; }
+            if (phase == 2) {
+                if (S.shot_pending) break;
+                ui_project *pp = model_project(M.draft_project);
+                ui_thread *d = pp ? model_draft(pp->id, false) : NULL;
+                if (!d) break;
+                d->draft_worktree = true;   /* as the menu's items set them */
+                d->draft_wt_base = YC_WT_BASE_BRANCH;
+                snprintf(d->draft_wt_ref, sizeof d->draft_wt_ref, "side");
+                snprintf(ui_draft(d), UI_DRAFT_CAP, "picked from the side branch");
+                ui_send_draft(d, NULL);
+                th = -1;
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {   /* the new thread selected, its worktree made */
+                ui_thread *w = model_thread(M.selected);
+                if (STILL_WAITING((!w || !w->worktree || w->wt_state != YC_WT_READY || strncmp(w->title ? w->title : "", "picked", 6)), at, 60)) break;
+                th = w->id;
+                snprintf(made, sizeof made, "%s", w->worktree);
+                char side[700];
+                snprintf(side, sizeof side, "%s/side.txt", w->worktree);
+                from_branch = yc_file_exists(side);
+                ui_new_thread_in(w->project, made);
+                ui_project *pp = model_project(w->project);
+                ui_thread *d = pp ? model_draft(pp->id, false) : NULL;
+                if (d) { snprintf(ui_draft(d), UI_DRAFT_CAP, "again in that worktree"); ui_send_draft(d, NULL); }
+                at = yc_now(); phase = 4; break;
+            }
+            if (phase == 4) {
+                ui_thread *w = model_thread(M.selected);
+                if (STILL_WAITING((!w || w->id == th || !w->worktree), at, 20)) break;
+                th2 = w->id;
+                same = !strcmp(w->worktree, made) && w->wt_state == YC_WT_NONE;
+                phase = 5; break;
+            }
+            fprintf(stderr, "selftest: wtpick from_branch=%d same=%d\n", from_branch, same);
+            if (th2 > 0) ui_cmd(CMD_DELETE_THREAD, 0, th2, NULL, NULL, 0, 0);
+            if (th > 0) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 1, 0);
+            clear_env("YCODE_SELFTEST_WTPICK");
+            S.step_t = yc_now() - 1.0;
             break;
         }
         if (getenv("YCODE_SELFTEST_GITREPOS") && yc_now() - S.step_t > 1.5) {   /* other repositories, worktrees, untracked unticked */

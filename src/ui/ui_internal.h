@@ -228,6 +228,9 @@ float ui_search_test_second_head(cui_ctx *ui);
 void ui_search_tools(cui_ctx *ui, int64_t root);
 void ui_git_tools(cui_ctx *ui, int64_t root);
 void ui_git_test_repos(int *changed, int *clean, int *ntree);   /* self test */
+void ui_git_test_trees(int *rows, int *unknown, int *more, int *external);   /* self test: the worktree rows (WTLIST) */
+void ui_composer_test_where(void);   /* self test: the draft's "where it runs" menu opened */
+void ui_composer_test_back(int what);   /* self test: YC_WT_APPLY (with its changes) or YC_WT_UPDATE as from the worktree menu */
 bool ui_git_test_ticked(const char *path);
 int ui_git_test_nested_ticked(void);
 int ui_git_test_untracked_ticked(void);
@@ -304,6 +307,7 @@ void ui_agent_auth(const char *agent, int op, const char *arg, const char *key);
 void ui_fetch_provider_models(int64_t seq, const char *url, const char *key, const char *agent, const char *models_url);   /* CMD_PROVIDER_MODELS */
 void ui_add_project(void);                       /* folder picker, then the trust dialog */
 void ui_new_thread(int64_t project, bool worktree);   /* the project's draft, shown: made when its first message is sent */
+void ui_new_thread_in(int64_t project, const char *worktree_path);   /* the draft, in a worktree there already (NULL the folder) */
 void ui_show_draft(int64_t project);
 void ui_session_follow(void);                              /* session.c: the window to the selection's root now */
 ui_thread *ui_shown_thread(void);
@@ -330,7 +334,9 @@ int ui_started_running(const ui_thread *t, ui_thread **out, int cap);   /* G44: 
 void ui_stop_thread(ui_thread *t);           /* Stop: asked first when threads it started still work */
 void ui_stop_children(const ui_thread *t);   /* those stopped */
 void ui_started_list(cui_ctx *ui, const ui_thread *t);   /* those listed (dialogs) */
-bool ui_test_stop_dialog(bool answer);       /* self test */           /* YC_REVERT_NATIVE, YC_REVERT_FRESH (a new session, G28), 0 not */
+bool ui_test_stop_dialog(bool answer);       /* self test */
+void ui_revert_test_info(int *since, bool *files);   /* self test: the revert dialog's A11 state */
+void ui_revert_test_close(void);           /* YC_REVERT_NATIVE, YC_REVERT_FRESH (a new session, G28), 0 not */
 void ui_composer_attach_json(ui_thread *t, const char *files_json);
 void ui_composer_test_history(ui_thread *t, int dir);
 #define FOLD_HIDDEN_TEST 3                                    /* chat.c's FOLD_HIDDEN, for the self test */

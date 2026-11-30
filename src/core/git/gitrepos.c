@@ -91,8 +91,10 @@ static int count_changes(const char *dir) {
     char *out = NULL;
     size_t n = 0;
     if (yc_run_bytes(dir, argv, &out, &n, 4u << 20) != 0) { free(out); return 0; }
-    static yc_git_entry e[4000];
+    yc_git_entry *e = malloc(sizeof *e * 4000);   /* (a pool thread's: not static, two may run at once) */
+    if (!e) abort();
     int k = yc_git_parse_status(out, n, e, 4000);
+    free(e);
     free(out);
     return k;
 }
@@ -106,6 +108,10 @@ static char *toplevel(const char *dir) {
     return out;
 }
 
+/* the worktrees whose state (commits ahead, changes) is worked out: two git commands each; past them only listed
+ * (-1 unknown), so 30 worktrees cost no more than WT_DETAILS (worktree step 4, WTLIST) */
+#define WT_DETAILS 12
+
 char *yc_git_worktrees(const char *repo) {
     char *argv[] = { "git", "worktree", "list", "--porcelain", NULL };
     char *out = NULL;
@@ -114,6 +120,9 @@ char *yc_git_worktrees(const char *repo) {
     yc_buf b = { 0 };
     char path[1024] = "", branch[256] = "";
     bool locked = false;
+    int detailed = 0;
+    char *ours = yc_worktrees_dir();   /* under it: ycode made it (else "external", no delete) */
+    size_t nours = strlen(ours);
     for (char *line = out; line;) {
         char *nl = strchr(line, '\n');
         if (nl) *nl = 0;
@@ -121,11 +130,13 @@ char *yc_git_worktrees(const char *repo) {
         else if (!strncmp(line, "branch refs/heads/", 18)) snprintf(branch, sizeof branch, "%s", line + 18);
         else if (!strncmp(line, "locked", 6)) locked = true;
         bool last = !nl || !nl[1];
-        if ((!line[0] || last) && path[0]) {   /* one worktree: path \t name \t branch \t current \t ahead (-1 unknown) \t changes \t locked */
+        if ((!line[0] || last) && path[0]) {   /* path \t name \t branch \t current \t ahead (-1 unknown) \t changes (-1) \t locked \t ycode's */
             const char *slash = strrchr(path, '/');
             bool current = here && !strcmp(here, path);
+            bool detail = current || detailed < WT_DETAILS;
+            if (!current && detail) detailed++;
             int ahead = -1;
-            if (!current && branch[0]) {   /* its commits not in this one's HEAD: 0 is merged */
+            if (!current && branch[0] && detail) {   /* its commits not in this one's HEAD: 0 is merged */
                 char range[300];
                 snprintf(range, sizeof range, "HEAD..%s", branch);
                 char *rv[] = { "git", "rev-list", "--count", range, NULL };
@@ -133,7 +144,9 @@ char *yc_git_worktrees(const char *repo) {
                 if (yc_run(repo, rv, NULL, &c, 64) == 0 && c) ahead = atoi(c);
                 free(c);
             }
-            char *row = yc_printf("W\t%s\t%s\t%s\t%d\t%d\t%d\t%d\n", path, slash ? slash + 1 : path, branch, current, ahead, count_changes(path), locked);
+            bool mine = !strncmp(path, ours, nours) && path[nours] == '/';
+            char *row = yc_printf("W\t%s\t%s\t%s\t%d\t%d\t%d\t%d\t%d\n", path, slash ? slash + 1 : path, branch, current, ahead,
+                                  detail ? count_changes(path) : -1, locked, mine);
             yc_buf_puts(&b, row);
             free(row);
             path[0] = branch[0] = 0;
@@ -143,5 +156,6 @@ char *yc_git_worktrees(const char *repo) {
     }
     free(out);
     free(here);
+    free(ours);
     return b.p ? yc_buf_take(&b) : yc_strdup("");
 }

@@ -50,7 +50,7 @@ static int run(const char *cwd, char **argv, char **extra_env, char **out, size_
     wchar_t *cmd = yc_command_line(argv);
     argv[0] = argv0;
     char **extra = yc_run_env_extra(argv, extra_env);
-    wchar_t *wexe = yc_wide(exe), *wcwd = yc_wide(cwd), *env = yc_env_block(extra);
+    wchar_t *wexe = yc_wide(exe), *wcwd = yc_wide(cwd), *env = yc_env_block_drop(yc_run_env_drop(argv), extra);
     free(extra);
     PROCESS_INFORMATION pi;
     HANDLE job = yc_kill_job();

@@ -146,3 +146,15 @@ core-worktree-no-branch = There is no branch or commit named { $a } to start the
 core-worktree-copied = Copied { $a } ignored files into the worktree (.worktreeinclude).
 core-worktree-copied-some = Copied { $a } ignored files into the worktree (.worktreeinclude); { $b } were left out (over the limits, or they could not be copied).
 core-worktree-env-hint = This folder has ignored .env files; they were not copied into the worktree. To copy them, name them in a .worktreeinclude file.
+core-wt-merge-aborted = The merge was taken back; the worktree is as it was before the update.
+core-wt-project-dirty = The project's folder has changes of its own: commit or put them aside first (ycode does not stash them for you).
+core-wt-commit-first = The worktree has uncommitted changes: commit them first (or apply them with the uncommitted changes).
+core-wt-apply-conflicts = Applying would conflict in { $a } files, so nothing was changed in the project's folder. Update the worktree to its base first and resolve them there:
+    { $b }
+core-wt-applied = The worktree's changes are in the project's folder now, uncommitted: look at them, run them, commit them there.
+core-wt-no-base = This worktree's base is not known, so it cannot be updated.
+core-wt-update-conflicts = Merging the base left conflicts in { $a } files of the worktree. Hand them to the agent, or take the merge back:
+    { $b }
+core-wt-up-to-date = The worktree already has everything of its base.
+core-wt-updated = The worktree is updated to its base (merged).
+core-wt-merging = The worktree is in the middle of a merge: resolve it or take it back first.

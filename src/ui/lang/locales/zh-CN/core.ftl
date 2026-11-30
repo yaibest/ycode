@@ -145,3 +145,15 @@ core-worktree-no-branch = 没有叫 { $a } 的分支或提交可以作为工作�
 core-worktree-copied = 已把 { $a } 个被忽略的文件复制进工作树（.worktreeinclude）。
 core-worktree-copied-some = 已把 { $a } 个被忽略的文件复制进工作树（.worktreeinclude）；{ $b } 个没有复制（超过上限，或者复制失败）。
 core-worktree-env-hint = 这个文件夹里有被忽略的 .env 文件，没有复制进工作树。要复制它们，在 .worktreeinclude 文件里写上它们的名字。
+core-wt-merge-aborted = 合并已撤回，工作树回到更新之前的样子。
+core-wt-project-dirty = 项目目录里有它自己的改动：先提交或放到一边（ycode 不替你 stash）。
+core-wt-commit-first = 工作树里有未提交的改动：先提交（或者连未提交的改动一起应用）。
+core-wt-apply-conflicts = 应用会在 { $a } 个文件上冲突，所以项目目录没有任何改动。先把工作树更新到基线，在那里解决：
+    { $b }
+core-wt-applied = 工作树的改动已经作为未提交的改动放进项目目录：在那里查看、运行、提交。
+core-wt-no-base = 不知道这个工作树的基线，没法更新。
+core-wt-update-conflicts = 合并基线后工作树里有 { $a } 个文件冲突。交给 agent 解决，或者撤回合并：
+    { $b }
+core-wt-up-to-date = 工作树已经包含基线的全部内容。
+core-wt-updated = 工作树已经更新到基线（合并）。
+core-wt-merging = 工作树正在合并中：先解决或撤回。

@@ -39,3 +39,5 @@ dialog-stop-title = 停止这个会话？
 dialog-stop-desc = 它的 agent 启动的会话还在运行：
 dialog-stop-children = 一起停止
 dialog-stop-ok = 停止
+dialog-revert-since = 这个文件夹里有 { $n } 个文件在这个会话的最后一轮之后被改过（你自己或别的会话）。恢复文件会把这些也撤掉。
+dialog-revert-other-runs = 有别的会话正在这个文件夹里工作：只回退对话，文件保持现在的样子。

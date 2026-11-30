@@ -19,6 +19,7 @@ static const char *const layouts[] = { "ide", "thread" };
 static const char *const term_places[] = { "panel", "bottom" };
 static const char *const followups[] = { "queue", "steer" };
 static const char *const densities[] = { "all", "failed", "none" };
+static const char *const wt_starts[] = { "head", "remote" };
 
 static ui_pref_def defs[PREF_COUNT] = {   /* const but for init: the self tests' layout */
     [PREF_LANGUAGE] = { "ui.language", PREF_CHOICE, 0, 0, 2, languages },
@@ -41,6 +42,7 @@ static ui_pref_def defs[PREF_COUNT] = {   /* const but for init: the self tests'
     [PREF_TOOL_DENSITY] = { "chat.toolCalls", PREF_CHOICE, 0, 0, 2, densities },
     [PREF_CODE_FONT] = { "editor.fontFamily", PREF_FONT, 0, 0, 1, NULL },
     [PREF_TERM_FONT] = { "terminal.fontFamily", PREF_FONT, 0, 0, 1, NULL },
+    [PREF_WT_START] = { "git.worktreeStart", PREF_CHOICE, 0, 0, 1, wt_starts },
 };
 
 static struct {

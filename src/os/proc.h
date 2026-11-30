@@ -61,6 +61,7 @@ int yc_run_stdin(const char *cwd, char **argv, const char *in_path, char **out, 
 
 /* the extra environment for argv: extra_env plus git's two, NULL terminated; free with free()
  * (the strings are not copied) */
+const char *const *yc_run_env_drop(char **argv);   /* the names a command's environment goes without (git's GIT_DIR...); NULL none */
 char **yc_run_env_extra(char **argv, char **extra_env);
 /* why a command was stopped, for the end of merged output: "\n<git> did not finish in 30 s ..." */
 char *yc_run_stop_note(char **argv, int status, double seconds);

@@ -459,6 +459,7 @@ static void held(ui_thread *t, int i) {   /* item i has its content: within the 
 
 static void free_thread(ui_thread *t) {
     free(t->draft_buf);
+    free(t->draft_wt_at);
     free_items(t);
     free_configs(t);
     for (int i = 0; i < t->nattach; i++) free(t->attach[i]);
@@ -583,6 +584,35 @@ void model_code_store(uint64_t key, cui_syntax_span *spans, int n) {
     if (i < 0) { free(spans); return; }
     g_code[i].spans = spans;
     g_code[i].n = n;
+}
+
+/* RK_REPOS' "W" lines (core/git/gitrepos.c): path \t name \t branch \t current ... */
+int model_worktrees(int64_t root, ui_wt_entry *out, int cap, int prio) {
+    const ui_res *r = root ? ui_res_use(ui_rkey(RK_REPOS, root), prio) : NULL;
+    const char *split = r && r->blob ? strstr(r->blob, "--\n") : NULL;
+    int n = 0;
+    for (const char *line = split ? split + 3 : NULL; line && *line && n < cap;) {
+        const char *nl = strchr(line, '\n');
+        size_t len = nl ? (size_t)(nl - line) : strlen(line);
+        if (len > 2 && line[0] == 'W' && line[1] == '\t') {
+            const char *f[5] = { 0 };
+            int k = 0;
+            for (const char *p = line + 2; k < 5 && p < line + len;) {
+                f[k++] = p;
+                const char *tab = memchr(p, '\t', (size_t)(line + len - p));
+                if (!tab) break;
+                p = tab + 1;
+            }
+            if (k >= 4) {
+                ui_wt_entry *e = &out[n++];
+                snprintf(e->path, sizeof e->path, "%.*s", (int)strcspn(f[0], "\t\n"), f[0]);
+                snprintf(e->branch, sizeof e->branch, "%.*s", (int)strcspn(f[2], "\t\n"), f[2]);
+                e->current = f[3][0] == '1';
+            }
+        }
+        line = nl ? nl + 1 : NULL;
+    }
+    return n;
 }
 
 /* ---- resources' data in the read model (ui/res.h) ---- */
@@ -1510,7 +1540,7 @@ void model_apply(yc_msg *m) {
     }
     case EV_WORKTREE: {
         ui_thread *t = model_thread(m->thread);
-        if (t) { t->wt_state = m->i1; yc_replace(&t->wt_error, m->s1); }
+        if (t) { t->wt_state = m->i1; t->wt_merging = m->i2 != 0; yc_replace(&t->wt_error, m->s1); }
         break;
     }
     case EV_QUEUE: {

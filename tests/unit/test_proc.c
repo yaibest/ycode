@@ -3,6 +3,7 @@
 #include "unit.h"
 #include "base/util.h"
 #include "os/proc.h"
+#include "os/env.h"
 #include <errno.h>
 #include <limits.h>
 #include <stdlib.h>
@@ -63,6 +64,16 @@ void test_proc(void) {
     e = yc_run_env_extra(ls, NULL);
     CHECK(e[0] == NULL);
     free(e);
+    /* worktree step 4: a git that talks to a remote never prompts; the variables that would point git elsewhere go */
+    char *fetch[] = { "git", "fetch", "origin", NULL };
+    e = yc_run_env_extra(fetch, NULL);
+    bool gcm = false, ssh = false;
+    for (int i = 0; e[i]; i++) { gcm |= !strcmp(e[i], "GCM_INTERACTIVE=never"); ssh |= !strncmp(e[i], "SSH_ASKPASS_REQUIRE=", 20); }
+    CHECK(gcm && ssh);
+    free(e);
+    const char *const *drop = yc_run_env_drop(git);
+    CHECK(drop && yc_env_dropped("GIT_DIR=/x", drop) && yc_env_dropped("GIT_CONFIG_KEY_0=a", drop) && !yc_env_dropped("GIT_AUTHOR_NAME=a", drop));
+    CHECK(!yc_run_env_drop(ls));
 
 #ifndef _WIN32
     /* output, exit status */

@@ -380,16 +380,16 @@ void ui_git_test_commit(int64_t root, const char *message) { snprintf(M.commit_m
 
 #define MAX_OTHER 32
 #define MAX_OTHER_FILES 50
-#define MAX_TREES 16
+#define MAX_TREES 64   /* rows kept; past it "N more" (the core works out the state of the first 12 only, gitrepos.c) */
 
 typedef struct { char letter; char path[256]; } other_file;
 typedef struct { char rel[256], branch[96]; int changes, nfiles; other_file files[MAX_OTHER_FILES]; } other_repo;
-typedef struct { char path[512], name[128], branch[96]; bool current, locked; int ahead, changes; } worktree;
+typedef struct { char path[512], name[128], branch[96]; bool current, locked, ours; int ahead, changes; } worktree;
 
 static other_repo others[MAX_OTHER];
 static int nothers;
 static worktree trees[MAX_TREES];
-static int ntrees;
+static int ntrees, trees_more;   /* more: listed past MAX_TREES */
 static int64_t parsed_root = -1;   /* the RK_REPOS parsed into others and trees: its root and version */
 static uint64_t parsed_ver;
 static bool repo_closed[MAX_OTHER + 2];   /* the current one, each other one, the unchanged ones */
@@ -420,7 +420,7 @@ static void parse_repos(int64_t root) {
     if (parsed_root == root && parsed_ver == res->ver) return;
     parsed_root = root;
     parsed_ver = res->ver;
-    nothers = ntrees = 0;
+    nothers = ntrees = trees_more = 0;
     if (!res->blob) return;
     const char *split = strstr(res->blob, "--\n");
     char *text = split ? yc_strndup(res->blob, (size_t)(split - res->blob)) : yc_strdup(res->blob);
@@ -447,9 +447,12 @@ static void parse_repos(int64_t root) {
     for (char *line = text; line && *line;) {
         char *nl = strchr(line, '\n');
         if (nl) *nl = 0;
-        char *f[8];
-        if (fields(line, f, 8) == 8 && f[0][0] == 'W' && ntrees < MAX_TREES) {
+        char *f[9];
+        int nf = fields(line, f, 9);
+        if (nf >= 8 && f[0][0] == 'W' && ntrees == MAX_TREES) trees_more++;
+        else if (nf >= 8 && f[0][0] == 'W') {
             worktree *w = &trees[ntrees++];
+            w->ours = nf >= 9 && atoi(f[8]) != 0;
             snprintf(w->path, sizeof w->path, "%s", f[1]);
             snprintf(w->name, sizeof w->name, "%s", f[2]);
             snprintf(w->branch, sizeof w->branch, "%s", f[3]);
@@ -597,7 +600,7 @@ static void other_repos(cui_ctx *ui, int64_t root) {
 
 /* the worktrees (Winc's worktrees.rs): a line above, the title with the count, a row each: the icon,
  * the name, "Current" or the branch, at the right the changes, or merged / commits ahead */
-typedef struct { char name[128], branch[96], right[48]; bool current, hovered; } tree_paint;
+typedef struct { char name[128], branch[96], right[48]; bool current, hovered, external; } tree_paint;
 
 static void icon_worktree(cui_ctx *ui, float cx, float cy, cui_color c) {   /* two linked boxes */
     cui_draw_rect_border(ui, (cui_rect){ cx - 6, cy - 6, 6.5f, 6.5f }, CUI_CORNERS(1.5f), (cui_color){ 0, 0, 0, 0 }, c, 1.2f);
@@ -617,10 +620,31 @@ static void paint_tree(cui_ctx *ui, cui_rect r, void *user) {
     else if (w->branch[0]) {
         ui_icon_branch(ui, x + 4, cy, ui_c(p->text_dim));
         cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ x + 12, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, r.y, r.h) }, ui_c(p->text_dim), w->branch, -1);
+        x += 12 + cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, w->branch, -1).width + 8;
     }
+    if (w->external)   /* not made by ycode: no delete */
+        cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ x, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, r.y, r.h) }, ui_c(p->text_dim), TR(git_worktree_external), -1);
     float rw = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, w->right, -1).width;
     cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ r.x + r.w - 16 - rw, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, r.y, r.h) },
                   ui_c(p->text_dim), w->right, -1);
+}
+
+/* a worktree row's menu: a thread in it, the folder shown or its path copied, and for one ycode made, delete (its
+ * thread's delete dialog: the worktree goes with it) */
+static void tree_menu(cui_ctx *ui, const worktree *w) {
+    if (!kit_context_menu_begin(ui, "tree-menu")) return;
+    ui_project *proj = model_project(M.current_project);
+    if (kit_menu_item(ui, TR(git_worktree_new_thread)) && proj) ui_new_thread_in(proj->id, w->current ? NULL : w->path);
+    kit_menu_separator(ui);
+    if (kit_menu_item(ui, TR(files_reveal))) ui_cmd(CMD_REVEAL, 0, 0, w->path, NULL, 0, 0);
+    if (kit_menu_item(ui, TR(files_copy_path))) cui_set_clipboard_text(ui, w->path);
+    ui_thread *owner = NULL;
+    for (int i = 0; i < M.nthreads && !owner; i++) if (M.threads[i]->worktree && !strcmp(M.threads[i]->worktree, w->path)) owner = M.threads[i];
+    if (w->ours && !w->current) {
+        kit_menu_separator(ui);
+        if (kit_menu_item(ui, TR(git_worktree_delete), .danger = true, .disabled = !owner) && owner) ui_delete_thread(owner);
+    }
+    kit_menu_end(ui);
 }
 
 static void worktrees(cui_ctx *ui) {
@@ -630,7 +654,7 @@ static void worktrees(cui_ctx *ui) {
     snprintf(count, sizeof count, "%d", ntrees);
     float fold;
     if (kit_group(ui, "worktrees", !trees_closed, &fold, .title = TR(git_worktrees), .count = count, .box = KIT_NO_BOX) == KIT_HIT_ROW) trees_closed = !trees_closed;
-    if (!kit_fold_begin(ui, fold, !trees_closed, (float)ntrees * UI_TREE_ROW)) return;
+    if (!kit_fold_begin(ui, fold, !trees_closed, (float)(ntrees + (trees_more > 0)) * UI_TREE_ROW)) return;
     for (int i = 0; i < ntrees; i++) {
         const worktree *w = &trees[i];
         tree_paint tp;
@@ -638,14 +662,25 @@ static void worktrees(cui_ctx *ui) {
         snprintf(tp.name, sizeof tp.name, "%s", w->current ? TR(git_main_worktree) : w->name);
         snprintf(tp.branch, sizeof tp.branch, "%s", w->branch);
         tp.current = w->current;
-        if (w->current || w->changes) snprintf(tp.right, sizeof tp.right, "%d", w->changes);
-        else if (w->ahead == 0) snprintf(tp.right, sizeof tp.right, "merged");
+        tp.external = !w->current && !w->ours;
+        if (w->changes > 0 || (w->current && w->changes >= 0)) snprintf(tp.right, sizeof tp.right, "%d", w->changes);
+        else if (w->ahead == 0 && w->changes == 0) snprintf(tp.right, sizeof tp.right, "%s", TR(git_merged));
         else if (w->ahead > 0) TRF(tp.right, sizeof tp.right, git_ahead, TN("n", w->ahead));
         char id[24];
         snprintf(id, sizeof id, "tree-%d", i);
         tp.hovered = ui_hovering(ui, id);
         ui_painted(ui, id, CUI_FILL, CUI_PX(UI_TREE_ROW), paint_tree, &tp, sizeof tp);
         if (tp.hovered) kit_tooltip(ui, w->path, UI_K_NONE);
+        cui_push_id_int(ui, i);
+        tree_menu(ui, w);
+        cui_pop_id(ui);
+    }
+    if (trees_more > 0) {   /* past MAX_TREES: said, not drawn */
+        char more[64];
+        TRF(more, sizeof more, git_worktrees_more, TN("n", trees_more));
+        cui_row(ui, .width = CUI_FILL, .height = CUI_PX(UI_TREE_ROW), .align = CUI_ALIGN_CENTER, .pad_left = 44 + KIT_CHILD_INDENT) {
+            kit_text(ui, more, .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
+        }
     }
     kit_fold_end(ui);
 }
@@ -988,6 +1023,12 @@ void ui_git_test_repos(int *changed, int *clean, int *ntree) {
     *changed = *clean = 0;
     for (int i = 0; i < nothers; i++) { if (others[i].changes) (*changed)++; else (*clean)++; }
     *ntree = ntrees;
+}
+void ui_git_test_trees(int *rows, int *unknown, int *more, int *external) {   /* self test (WTLIST) */
+    *unknown = *external = 0;
+    for (int i = 0; i < ntrees; i++) { *unknown += !trees[i].current && trees[i].changes < 0; *external += !trees[i].current && !trees[i].ours; }
+    *rows = ntrees;
+    *more = trees_more;
 }
 bool ui_git_test_ticked(const char *path) { return !skipped(path); }
 int ui_git_test_untracked_ticked(void) {   /* untracked files that would be committed */

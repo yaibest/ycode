@@ -99,10 +99,15 @@ typedef struct {
     int note_status, note_ask;
     int wt_state;                 /* its worktree's YC_WT_* (EV_WORKTREE): being made, or could not be (wt_error why) */
     char *wt_error;
+    bool wt_merging;              /* worktree step 5: an update to its base left conflicts in it */
     int64_t snooze_until;         /* out of the list until then (Unix s), 0 not */
     int reveal_seq, reveal_frames;   /* the conversation goes to this item (a sub-agent's card) for so many frames, 0 none */
     uint64_t opts_ver;
     bool draft_worktree;          /* a draft's: the thread it becomes gets a worktree */
+    int draft_wt_base;            /* that worktree's start: YC_WT_BASE_* (worktree step 4) */
+    char draft_wt_ref[128];       /* the branch it starts from (BASE_BRANCH) */
+    bool draft_wt_carry;          /* the folder's uncommitted changes go with it */
+    char *draft_wt_at;            /* else: in this worktree that is there already (its path), NULL none */
     int held_lo, held_hi;         /* the items that may have their content here (model_items_window) */
     bool can_revert;              /* the agent can rewind its conversation (after handoff_turn) */
     bool can_restart;             /* G28: it can go back in a new session (any agent; not a sub-agent's) */
@@ -129,7 +134,14 @@ typedef struct {
     char *name, *path;
     bool collapsed;               /* its group in the thread list closed */
     bool show_all;                /* the thread list shows all its threads, not only the newest few */
+    bool where_new;               /* the last draft's "where it runs": a new worktree (kept in the session), from where_base/ref */
+    int where_base;
+    char where_ref[128];
 } ui_project;
+
+enum { YC_WT_BASE_HEAD = 0, YC_WT_BASE_BRANCH, YC_WT_BASE_REMOTE };   /* a new worktree's start (the core's opts "base") */
+typedef struct { char path[512], branch[128]; bool current; } ui_wt_entry;
+int model_worktrees(int64_t root, ui_wt_entry *out, int cap, int prio);   /* RK_REPOS' worktrees (the folder's own first) */
 
 /* RK_MARKS decoded (model.c): a file's lines changed since HEAD, for the gutter */
 typedef struct { cui_line_mark *m; int n; } ui_marks;

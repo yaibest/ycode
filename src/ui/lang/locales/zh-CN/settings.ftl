@@ -81,6 +81,11 @@ settings-term-place-panel = 面板标签
 settings-term-place-bottom = 底部
 settings-diff-inline = 单栏显示
 settings-diff-inline-desc = 文件的改动显示为一栏，而不是左右对照
+settings-group-worktrees = 工作树
+settings-wt-start = 新工作树的起点
+settings-wt-start-desc = 项目还没有自己的选择时新工作树从哪里开始（草稿会记住上一次的选择）。
+settings-wt-start-head = 当前提交
+settings-wt-start-remote = 远程的默认分支
 
 ## Agent
 

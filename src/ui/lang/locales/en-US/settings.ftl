@@ -81,6 +81,11 @@ settings-term-place-panel = Panel tab
 settings-term-place-bottom = Bottom
 settings-diff-inline = Inline View
 settings-diff-inline-desc = Show a file's changes in one column instead of side by side
+settings-group-worktrees = Worktrees
+settings-wt-start = A new worktree starts from
+settings-wt-start-desc = Where a new worktree begins when the project has no choice of its own yet (the draft remembers the last one).
+settings-wt-start-head = The current commit
+settings-wt-start-remote = The remote default branch
 
 ## Agents
 

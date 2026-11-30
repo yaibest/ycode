@@ -109,7 +109,10 @@ static int run(const char *cwd, char **argv, char **extra_env, char **out, size_
     char **env = calloc((size_t)(nb + ne + 1), sizeof(char *));
     if (!env) abort();
     for (int i = 0; i < ne; i++) env[i] = extra[i];
-    for (int i = 0; i < nb; i++) env[ne + i] = base[i];
+    const char *const *drop = yc_run_env_drop(argv);
+    int kept = ne;
+    for (int i = 0; i < nb; i++) if (!drop || !yc_env_dropped(base[i], drop)) env[kept++] = base[i];
+    env[kept] = NULL;
 
     int fds[2];
     if (pipe(fds) != 0) { free(env); free(extra); free(exe); return YC_RUN_FAILED; }

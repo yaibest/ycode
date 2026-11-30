@@ -1,6 +1,7 @@
 /* What the command runners share (proc.h): cancel flags, the per-thread limits, git's
  * environment. Any thread. */
 #include "os/proc.h"
+#include "os/env.h"
 #include <stdio.h>
 #include <assert.h>
 #include "base/util.h"
@@ -90,15 +91,33 @@ static bool is_git(const char *exe) {
     return !strcmp(base, "git") || !strcmp(base, "git.exe");
 }
 
+/* git: what a login shell may have set that would point it elsewhere (docs/design/worktree/bring-back-ui.md) */
+static const char *const git_drop[] = { "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_*",
+                                        "GIT_CONFIG_VALUE_*", "GIT_CONFIG_PARAMETERS", NULL };
+const char *const *yc_run_env_drop(char **argv) { return argv && argv[0] && is_git(argv[0]) ? git_drop : NULL; }
+
+/* a git command that talks to a remote: no prompt for a password or a passphrase anywhere (it fails instead) */
+static bool talks_to_remote(char **argv) {
+    for (int i = 1; argv[i] && i < 6; i++)
+        if (!strcmp(argv[i], "fetch") || !strcmp(argv[i], "push") || !strcmp(argv[i], "pull") || !strcmp(argv[i], "ls-remote") || !strcmp(argv[i], "clone"))
+            return true;
+    return false;
+}
+
 char **yc_run_env_extra(char **argv, char **extra_env) {
     int n = 0;
     while (extra_env && extra_env[n]) n++;
-    char **env = calloc((size_t)n + 3, sizeof(char *));
+    char **env = calloc((size_t)n + 8, sizeof(char *));
     if (!env) abort();
     int k = 0;
     if (argv && argv[0] && is_git(argv[0])) {
         env[k++] = "GIT_TERMINAL_PROMPT=0";
         env[k++] = "GIT_OPTIONAL_LOCKS=0";
+        if (talks_to_remote(argv)) {
+            env[k++] = "GCM_INTERACTIVE=never";
+            env[k++] = "SSH_ASKPASS_REQUIRE=never";
+            if (!yc_env_get("GIT_SSH_COMMAND") && !yc_env_get("GIT_SSH")) env[k++] = "GIT_SSH_COMMAND=ssh -o BatchMode=yes";
+        }
     }
     for (int i = 0; i < n; i++) env[k++] = extra_env[i];
     env[k] = NULL;
