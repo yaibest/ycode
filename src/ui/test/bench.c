@@ -18,6 +18,15 @@
  *   restore  a restart: from the process' start, when each thing the restored window shows was asked for
  *            (its key first used) and when it was in, and the frames by then (ui_bench_restore; the self
  *            test's steps do not run)
+ *   tree       (T6) the files view with YCODE_BENCH_DIRS folders "big/dN" expanded: frames, and the keys in use
+ *   mention    the composer's @ list open, its query changed every frame (each frame ranks the folder's index again)
+ *   quickopen  ⌘P open, its query changed every frame
+ *   difftab    the diff tab of YCODE_SELFTEST_FILE (both sides large): frames
+ *   gitlist    the Git view with the folder's changes (many untracked files): frames
+ *   threads    the thread list searched for what every thread's title has: frames
+ *   mdpreview  the open Markdown file in preview, scrolled: frames
+ *   checkpoint a message sent: from it to the agent's turn running (its "before" checkpoint in between)
+ *   wtcreate   a thread with a worktree: from it asked for to its worktree ready
  * The start (process start to the first frame built) is measured in main.c. */
 #include "ui/res.h"
 #include "proto/link.h"
@@ -180,6 +189,74 @@ bool ui_bench_step(cui_ctx *ui) {
             if (ngaps) fprintf(stderr, "bench: %s-gap %.1f ms (p50 %.1f, max %.1f, %d frames in 16 moves, %lu terminal resizes)\n", what,
                                gaps[(int)(ngaps * 0.95)] * 1000, gaps[ngaps / 2] * 1000, gaps[ngaps - 1] * 1000, ngaps, ui_term_test_resizes() - resizes0);
         }
+    } else if (!strcmp(what, "tree") || !strcmp(what, "mention") || !strcmp(what, "quickopen") || !strcmp(what, "difftab") ||
+               !strcmp(what, "gitlist") || !strcmp(what, "threads") || !strcmp(what, "mdpreview")) {
+        /* T6: a view set up, 3 s for its data, then BENCH_FRAMES frames recorded (the action of each frame first) */
+        ui_thread *t = model_thread(M.selected);
+        if (B.phase == 0) {
+            if (!t) return false;
+            if (!strcmp(what, "tree")) {
+                M.sidebar_view = VIEW_FILES; M.sidebar_shown = true;
+                ui_files_expand(t->root, "big");
+                int dirs = getenv("YCODE_BENCH_DIRS") ? atoi(getenv("YCODE_BENCH_DIRS")) : 300;
+                for (int i = 0; i < dirs; i++) { char p[32]; snprintf(p, sizeof p, "big/d%d", i); ui_files_expand(t->root, p); }
+            } else if (!strcmp(what, "mention")) {
+                ui_tab_open_thread(t->id);
+            } else if (!strcmp(what, "quickopen")) {
+                ui_picker_open(ui);
+            } else if (!strcmp(what, "difftab")) {
+                M.sidebar_view = VIEW_GIT; M.sidebar_shown = true;
+                ui_load_root_changes(t->root);
+            } else if (!strcmp(what, "gitlist")) {
+                M.sidebar_view = VIEW_GIT; M.sidebar_shown = true;
+                ui_load_root_changes(t->root);
+            } else if (!strcmp(what, "threads")) {
+                M.sidebar_shown = true; M.threads_open = true;
+                ui_thread_list_test_search(getenv("YCODE_BENCH_QUERY") ? getenv("YCODE_BENCH_QUERY") : "Synthetic");   /* inflate.py's titles */
+            } else if (!strcmp(what, "mdpreview")) {
+                ui_tab *tab = ui_tab_active();
+                if (tab && tab->kind == TAB_FILE) tab->mode = FILE_MODE_PREVIEW;
+            }
+            B.t0 = now; B.phase = 1; return false;
+        }
+        if (B.phase == 1) {
+            if (!strcmp(what, "difftab") && M.ndiff && now - B.t0 > 1.5 && B.step == 0) {   /* the big file's diff tab */
+                for (int i = 0; i < M.ndiff; i++)
+                    if (getenv("YCODE_SELFTEST_FILE") && !strcmp(M.diff_files[i].path, getenv("YCODE_SELFTEST_FILE"))) ui_git_open_file(i);
+                B.step = 1;
+            }
+            if (now - B.t0 < 3.0) return false;
+            B.recording = true; B.phase = 2; B.step = 0;
+        }
+        char q[32];   /* the queries: a new one each frame, as typing makes them */
+        if (!strcmp(what, "mention") && t) snprintf(t->draft, sizeof t->draft, "@f%d", B.step % 97);
+        if (!strcmp(what, "quickopen")) { snprintf(q, sizeof q, "f%d", B.step % 97); ui_picker_test_query(q); }
+        if (!strcmp(what, "mdpreview")) ui_markdown_test_jump((float)(B.step % 200) * 300);
+        B.step++;
+        if (B.n < BENCH_FRAMES) return false;
+        report_p95(what);
+        ui_res_stats rs;
+        ui_res_get_stats(&rs);
+        fprintf(stderr, "bench: %s-keys %d keys (peak %d)\n", what, rs.keys, rs.keys_peak);
+        if (t && !strcmp(what, "mention")) t->draft[0] = 0;
+    } else if (!strcmp(what, "checkpoint") || !strcmp(what, "wtcreate")) {
+        /* a message: to its turn running (checkpoint); a worktree thread: to its worktree ready (wtcreate) */
+        static int64_t before;
+        ui_thread *t = model_thread(M.selected);
+        if (B.phase == 0) {
+            if (!t || ui_thread_busy(t)) return false;
+            B.t0 = now;
+            if (!strcmp(what, "checkpoint")) ui_cmd(CMD_PROMPT, 0, t->id, "bench: a message", NULL, 0, 0);
+            else { before = t->id; M.select_next_new = t->project; ui_cmd(CMD_NEW_THREAD, t->project, 0, "mock", "bench: a worktree", 1, 0); }
+            B.phase = 1;
+            return false;
+        }
+        if (!strcmp(what, "checkpoint")) {
+            if (!t || t->status != TH_RUNNING) { if (now - B.t0 < 60) return false; }
+        } else {
+            if (!t || t->id == before || t->wt_state != YC_WT_READY) { if (now - B.t0 < 120) return false; }
+        }
+        fprintf(stderr, "bench: %s %.0f ms\n", what, (now - B.t0) * 1000);
     } else if (!strcmp(what, "memory")) {
         if (B.phase == 0) { B.t0 = now; B.phase = 1; }
         if (now - B.t0 < 2.0) return false;   /* idle a moment first */

@@ -30,7 +30,26 @@
 
 ## 并行的全量（T3，2026-11-30）
 
-- `tests/run.sh` 的场景分成组（`#@ group <号> [serial]`，在文件末尾的 `#@@ groups` 之后），每组从 `fresh` 开始、有自己的临时数据目录（`WORK`），`JOBS`（默认 4）组同时跑；标了 `serial` 的组（30 MB 终端洪水，量帧时间）在别的组都跑完后单独跑。输出按组的顺序打印。`GROUPS=3,6 tests/run.sh` 只跑那几组。前面的检查（单元测试、kit、i18n、层、选项登记）照旧先串行跑。
+- `tests/run.sh` 的场景分成组（`#@ group <号> [serial]`，在文件末尾的 `#@@ groups` 之后），每组从 `fresh` 开始、有自己的临时数据目录（`WORK`），`JOBS`（默认 4）组同时跑；标了 `serial` 的组（30 MB 终端洪水，量帧时间）在别的组都跑完后单独跑。输出按组的顺序打印。`ONLY=3,6 tests/run.sh` 只跑那几组（不能叫 GROUPS：bash 自己有这个变量）。前面的检查（单元测试、kit、i18n、层、选项登记）照旧先串行跑。
 - 原来一个数据目录里接连跑的长段在四处切开（编辑器、光标动画、Markdown 分屏、慢 shell、草稿选项），每段开头补一次 `fresh` 和一次基础运行。组内的场景仍然按顺序共用数据目录，新场景加在哪一组就依赖那一组前面留下的状态。
 - 2026-11-30 本机：串行约 2 小时（同时还有构建在跑），并行 12.5 分钟，220 项。
 - **`make check`**（T4，2026-11-30）：`tools/check.sh`，一分钟内：构建、单元测试、层的检查、生成的表、fuzz 种子回放、Windows 和 Linux 的交叉语法检查（`check-cross.sh` 8 个文件同时，约 11 秒）。`make hooks` 把 `tools/hooks/pre-push` 装进 `.git/hooks`，推送前先跑它（`YCODE_NO_CHECK=1 git push` 跳过）。自测不在里面，全量照旧用 `tests/run.sh`。
+
+## 大仓库和大文档的基准（T6、K11，2026-11-30）
+
+`tests/bench.sh` 新加的十项只记录（`rec`），不报 OVER；默认的一组没有它们，要点名：`tests/bench.sh tree mention quickopen difftab gitlist threads mdpreview type-src checkpoint wtcreate`。`mention`、`quickopen`、`checkpoint`、`wtcreate` 用一个 5 万个文件的仓库（第一次跑时生成，约 20 秒）。冷启动拆成两条（K11）：`start-own`（总时间减去 AppKit 建窗口）预算 40 ms，超了算回归；总时间只记录。
+
+| 基准 | 改之前 | 改之后 | 改了什么 |
+|---|---|---|---|
+| `tree`：3300 行全展开，每帧 p95 | 4.31 ms | 1.04 ms | U1（只建视口里的行，扁平表按代数重建）、U2 |
+| `mention`：5 万个文件，`@` 列表每帧换查询 | 2.52 ms，键 512（满） | 2.03 ms，键 15 | U2：没展开的目录不订阅 |
+| `quickopen`：同上，⌘P | 2.21 ms，键 512 | 1.24 ms，键 15 | U2；U9（超过 2 万个文件时每帧打分 1 ms，先显示已有的最好结果） |
+| `difftab`：两侧各 500 KB | 0.30 ms | | U5 已在测之前做了 |
+| `gitlist`：300 个未跟踪文件 | 1.10 ms | | 不改（达标） |
+| `threads`：500 个会话，搜索全命中 | 0.94 ms | | 不改 |
+| `mdpreview`：300 KB、1500 个标题，滚动 | 6.48 ms | 1.17 ms | U10（视口外的节用占位块，分屏时不用：滚动同步要每个块做锚点）、节数上限 256 → 2048 |
+| `type-src`：1.5 MB 源文件按键 | 2.67 ms | | 不改 |
+| `checkpoint`：5 万个文件，发消息到 agent 开始 | 445 ms | | K2 已在测之前做了 |
+| `wtcreate`：5 万个文件，建工作树 | 2.7 s | | 暂不做快速检出 |
+
+`mention` 每次按键仍有约 2 ms（5 万个文件），没有分片。

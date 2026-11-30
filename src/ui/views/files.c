@@ -463,9 +463,39 @@ static const ui_paths *agent_changes(int64_t root) {
     return model_agent_changes(tree_agent_of, YC_PRIO_VISIBLE);   /* none: an empty list */
 }
 
+/* U1: only the rows in view are built (and VT_MARGIN more each side); the rows above and below, whole open folders
+ * among them, are a box of their height. Off while a folder opens or closes (its rows' heights move), and for a tree
+ * not in a scroll area yet (its first frame) */
+#define VT_MARGIN 10
+static struct { bool on, folding, folding_last; int row, first, last; float pending; } VT;
+
+static void vt_flush(cui_ctx *ui) {
+    if (VT.pending <= 0) return;
+    cui_box(ui, .width = CUI_FILL, .height = CUI_PX(VT.pending)) {}
+    VT.pending = 0;
+}
+
+static void vt_begin(const cui_scroll_info *si) {
+    VT.folding_last = VT.folding;
+    VT.folding = false;
+    VT.row = 0;
+    VT.pending = 0;
+    VT.on = !VT.folding_last && si->view_h > 0;
+    VT.first = (int)(si->y / UI_TREE_ROW) - VT_MARGIN;
+    VT.last = (int)((si->y + si->view_h) / UI_TREE_ROW) + VT_MARGIN;
+}
+
+/* this row (and, for an open folder, the n under it) out of view: skipped, its height kept */
+static bool vt_skip(int n) {
+    if (!VT.on || (VT.row + n >= VT.first && VT.row <= VT.last)) return false;
+    VT.row += 1 + n;
+    VT.pending += (float)(1 + n) * UI_TREE_ROW;
+    return true;
+}
+
 static void tree(cui_ctx *ui, int64_t root, const char *path, int depth) {
     const ui_dir *d = find_dir(path);
-    if (NEW.on && !strcmp(NEW.parent, path)) new_entry(ui, root, depth);
+    if (NEW.on && !strcmp(NEW.parent, path)) { vt_flush(ui); new_entry(ui, root, depth); VT.row++; }
     if (!d) {   /* being listed: the root's rows at once (the tree is empty); an opened folder's after 150 ms */
         const ui_res *r = ui_res_peek(dir_key(path));
         if (r && (r->state == RS_LOADING || r->state == RS_IDLE)) {
@@ -479,8 +509,11 @@ static void tree(cui_ctx *ui, int64_t root, const char *path, int depth) {
     }
     for (int i = 0; i < d->n; i++) {
         char *child = *path ? yc_printf("%s/%s", path, d->names[i]) : yc_strdup(d->names[i]);
-        cui_push_id(ui, child);
         bool open = d->dirs[i] && open_index(child) >= 0;
+        if (VT.on && !(REN.on && !strcmp(REN.path, child)) && vt_skip(open ? rows_under(child) : 0)) { free(child); continue; }
+        vt_flush(ui);
+        VT.row++;
+        cui_push_id(ui, child);
         tree_row_paint r;
         memset(&r, 0, sizeof r);
         snprintf(r.name, sizeof r.name, "%s", d->names[i]);
@@ -488,6 +521,7 @@ static void tree(cui_ctx *ui, int64_t root, const char *path, int depth) {
         r.dir = d->dirs[i];
         r.open = open;
         float fold = d->dirs[i] ? kit_fold_progress(ui, "fold", open) : 0;   /* opening or closing: 160 ms */
+        if (fold > 0 && fold < 1) VT.folding = true;   /* moving: the next frame builds every row */
         if (fold_probe[0] && !strcmp(fold_probe, child)) fold_probed = fold;
         r.turn = fold;
         r.selected = !d->dirs[i] && M.files.path && !strcmp(M.files.path, child);
@@ -498,7 +532,7 @@ static void tree(cui_ctx *ui, int64_t root, const char *path, int depth) {
         r.focused = M.files.tree_focused && !ui_editor_focused();
         if (REN.on && !strcmp(REN.path, child)) {
             rename_entry(ui, root, depth, d->dirs[i]);
-            if (d->dirs[i] && kit_fold_begin(ui, fold, open, (float)rows_under(child) * UI_TREE_ROW)) { tree(ui, root, child, depth + 1); kit_fold_end(ui); }
+            if (d->dirs[i] && kit_fold_begin(ui, fold, open, (open || fold > 0 ? (float)rows_under(child) : 0) * UI_TREE_ROW)) { tree(ui, root, child, depth + 1); kit_fold_end(ui); }
             cui_pop_id(ui);
             free(child);
             continue;
@@ -522,17 +556,19 @@ static void tree(cui_ctx *ui, int64_t root, const char *path, int depth) {
             if (d->dirs[i]) toggle_open(root, child);
             else ui_tab_open_file(root, child, ui_pref(PREF_PREVIEW_TABS) && !ui_double_click(ui, child));   /* one click a preview tab (Files > Preview Tabs), two a tab that stays */
         }
-        if (d->dirs[i] && kit_fold_begin(ui, fold, open, (float)rows_under(child) * UI_TREE_ROW)) { tree(ui, root, child, depth + 1); kit_fold_end(ui); }
+        if (d->dirs[i] && kit_fold_begin(ui, fold, open, (open || fold > 0 ? (float)rows_under(child) : 0) * UI_TREE_ROW)) { tree(ui, root, child, depth + 1); kit_fold_end(ui); }
         cui_pop_id(ui);
         free(child);
     }
-    if (d->more > 0) {   /* B6: the core listed 4096; the rest said, not hidden */
+    if (d->more > 0 && !vt_skip(0)) {   /* B6: the core listed 4096; the rest said, not hidden */
+        vt_flush(ui);
+        VT.row++;
         char line[96];
         TRF(line, sizeof line, files_more_not_listed, TN("n", d->more));
         cui_row(ui, .width = CUI_FILL, .height = CUI_PX(UI_TREE_ROW), .align = CUI_ALIGN_CENTER, .pad_left = 48 + (float)depth * UI_TREE_INDENT) {
             kit_text(ui, line, .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
         }
-    }
+    }    vt_flush(ui);   /* this folder's rows skipped at its end: inside its own fold box */
 }
 
 /* self test: a folder opened or closed, as a click does */
@@ -662,6 +698,28 @@ static void flatten(const char *path, int depth, int parent) {
 static void flat_clear(void) {
     for (int i = 0; i < nfl; i++) free(FL[i].path);
     nfl = 0;
+}
+
+/* U1: the flat rows made again only when what they are made of changed: the folders open, each listed folder's version,
+ * the new name's field; worked out from those (the open folders, not every row) */
+static void flat_update(void) {
+    static uint64_t made;
+    static int64_t made_root;
+    uint64_t g = 1469598103934665603ull;
+    const ui_res *r = M.files.root ? ui_res_peek(dir_key("")) : NULL;
+    g = (g ^ (r ? r->ver : 0)) * 1099511628211ull;
+    for (int i = 0; i < M.files.nopen; i++) {
+        for (const char *p = M.files.open[i]; *p; p++) g = (g ^ (unsigned char)*p) * 1099511628211ull;
+        const ui_res *o = ui_res_peek(dir_key(M.files.open[i]));
+        g = (g ^ (o ? o->ver + 1 : 0)) * 1099511628211ull;
+    }
+    if (NEW.on) for (const char *p = NEW.parent; *p; p++) g = (g ^ (unsigned char)*p) * 1099511628211ull;
+    g = (g ^ (uint64_t)NEW.on) * 1099511628211ull;
+    if (g == made && made_root == M.files.root && nfl) return;
+    made = g;
+    made_root = M.files.root;
+    flat_clear();
+    flatten("", 0, -1);
 }
 
 typedef struct { int index; float y; } sticky_row;
@@ -857,8 +915,7 @@ void ui_files_tree(cui_ctx *ui) {
             locating = false;
         }
     }
-    flat_clear();
-    flatten("", 0, -1);
+    flat_update();
     cui_scroll_info si = cui_scroll_get(ui, "tree");
     tree_si = si;
     hovered_rows_last = hovered_rows;
@@ -870,7 +927,9 @@ void ui_files_tree(cui_ctx *ui) {
     cui_column(ui, .width = CUI_FILL, .height = CUI_FILL) {
     cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_FILL) {
         cui_scroll(ui, .id = "tree", .width = CUI_FILL, .height = CUI_FILL) {
+            vt_begin(&si);
             tree(ui, root, "", 0);
+            vt_flush(ui);
         }
         if (nst) {
             sticky_paint sp;
@@ -969,7 +1028,12 @@ void ui_files_panel(cui_ctx *ui, float width) {
         kit_separator(ui);
         tree_git = model_git_status(root, YC_PRIO_VISIBLE);
         tree_agent = agent_changes(root);
-        cui_scroll(ui, .id = "tree", .width = CUI_FILL, .height = CUI_PX(240), .pad = 6) { tree(ui, root, "", 0); }
+        cui_scroll(ui, .id = "tree", .width = CUI_FILL, .height = CUI_PX(240), .pad = 6) {
+            cui_scroll_info si = cui_scroll_get(ui, "tree");
+            vt_begin(&si);
+            tree(ui, root, "", 0);
+            vt_flush(ui);
+        }
         kit_separator(ui);
         cui_column(ui, .width = CUI_FILL, .height = CUI_FILL) { preview(ui, root); }
     }

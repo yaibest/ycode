@@ -38,7 +38,7 @@
 #define TOC_DELAY 0.2
 #define TOC_MOTION 0.16f
 #define TOC_FLASH 1.2f
-#define MAX_SECTIONS 256
+#define MAX_SECTIONS 2048   /* U10: a heading each; past it the last one holds the rest (built whole when in view) */
 #define MAX_ANCHORS 2048          /* the blocks the sync maps by; more: the last ones interpolated */
 #define MAX_SYNC_LINES (1u << 20) /* more lines: no scroll sync (the line table would be large) */
 
@@ -493,10 +493,24 @@ void ui_markdown_preview(cui_ctx *ui, const char *text, size_t len, uint64_t key
             cui_row(ui, .width = CUI_FILL, .pad_left = body_left, .pad_top = pad, .pad_bottom = pad) {
                 cui_column(ui, .width = CUI_PX(body_w)) {
                     cui_selectable(ui, "md-text") {
+                        /* U10: a section a view or more away is a box of its height last frame; all are built when the
+                         * width or the text changed (their heights with them), or one was never measured, and in the
+                         * split view (its scroll follows the editor's by each block's line: a box has only its first) */
+                        static float built_w;
+                        static uint64_t built_key;
+                        bool all = follow || built_w != body_w || built_key != MD.key || si.view_h <= 0;   /* split view: every block an anchor */
+                        for (int i = 0; i < MD.n && !all; i++) all = MD.h[i] <= 0;
+                        built_w = body_w;
+                        built_key = MD.key;
                         for (int i = 0; i < MD.n; i++) {
                             char id[16];
                             snprintf(id, sizeof id, "md-sec-%d", i);
                             const md_section *s = &MD.sec[i];
+                            if (!all && (MD.y[i] + MD.h[i] < si.y - si.view_h || MD.y[i] > si.y + 2 * si.view_h)) {
+                                cui_box(ui, .id = id, .width = CUI_FILL, .height = CUI_PX(MD.h[i])) {}
+                                if (follow) anchor(line_of_byte(s->from), MD.y[i]);
+                                continue;
+                            }
                             cui_box(ui, .id = id, .width = CUI_FILL, .pad_bottom = i + 1 < MD.n ? 12 : 0) {
                                 if (s->to > s->from)   /* (0 would mean "to the NUL") */
                                     cui_markdown(ui, id, text + s->from, .length = (int)(s->to - s->from), .image = md_picture, .image_user = &PC,

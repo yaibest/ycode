@@ -4,6 +4,8 @@
 # hidden. Each line: ok or OVER, the measure, the budget. Exit 1 when one is over.
 #   tests/bench.sh            all of them
 #   tests/bench.sh scroll     some of them: start restore memory scroll type chat open size maxterm maxpanel
+#   T6 (recorded, no budget yet; not in the default set): tree mention quickopen difftab gitlist threads mdpreview
+#   type-src checkpoint wtcreate. The 50,000 file repository they use is made once (about 20 s)
 # The 1 GB file is made once in the bench's work folder (about 5 s) and removed after.
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -36,16 +38,43 @@ check() {   # check name value budget unit
 
 value_of() { sed -n "s/^bench: $1 \([0-9.]*\) .*/\1/p" <<<"$2" | head -1; }
 
+record() {   # record name output: a measure with no budget yet (T6), its lines as they came
+    sed 's/^bench: /rec   /' <<<"$2"
+    [ -n "$2" ] || { echo "FAIL  $1: no measure"; over=1; }
+}
+
+bigrepo() {   # a repository of 50,000 files (500 folders of 100), and a data folder knowing the mock agent; made once
+    [ -d "$WORK/bigrepo/.git" ] && return
+    mkdir -p "$WORK/bigrepo" "$WORK/data-big"
+    python3 -I -c "
+import os, sys
+r = sys.argv[1]
+for d in range(500):
+    os.makedirs('%s/m%d' % (r, d), exist_ok=True)
+    for f in range(100): open('%s/m%d/f%d.c' % (r, d, f), 'w').write('int f%d_%d(void) { return %d; }\n' % (d, f, f))
+open(r + '/README.md', 'w').write('# big\n')" "$WORK/bigrepo"
+    (cd "$WORK/bigrepo" && git init -q && git add . && git -c user.email=b@b -c user.name=b commit -qm big)
+    cp "$WORK/data/agents.json" "$WORK/data-big/"
+    env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/bigrepo" YCODE_DATA_DIR="$WORK/data-big" YCODE_SHOT_DIR="$WORK/shots" "$BIN" >/dev/null 2>&1
+}
+
 # a first run: the thread, then five file tabs for the start to restore
 env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" "$BIN" >/dev/null 2>&1
 for i in 1 2 3 4 5; do run YCODE_SELFTEST_FILE=src/tab$i.c >/dev/null; done
 
 for w in "${WANT[@]}"; do
     case $w in
-    start)   # the median of three: the window's creation (AppKit, the GL context) varies by tens of ms
-        vals=$(for k in 1 2 3; do value_of start "$(run YCODE_BENCH=start)"; done | sort -n)
-        check start "$(sed -n 2p <<<"$vals")" 200 ms
-        out=$(run YCODE_BENCH=start); sed -n 's/^bench: start-\([a-z]*\) \([0-9]*\) ms/      \1 \2 ms/p' <<<"$out" ;;
+    start)   # K11: ycode's own part (all but AppKit's window) has the budget, 40 ms; the whole is recorded. The median of three
+        own=() all=()
+        for k in 1 2 3; do
+            o=$(run YCODE_BENCH=start)
+            all+=("$(value_of start "$o")")
+            own+=("$(awk -v t="$(value_of start "$o")" -v w="$(value_of start-window "$o")" 'BEGIN { printf "%d", t - w }')")
+            last=$o
+        done
+        check start-own "$(printf '%s\n' "${own[@]}" | sort -n | sed -n 2p)" 40 "ms (without the window AppKit makes)"
+        printf "rec   start %s ms (the whole, median of three)\n" "$(printf '%s\n' "${all[@]}" | sort -n | sed -n 2p)"
+        sed -n 's/^bench: start-\([a-z]*\) \([0-9]*\) ms/      \1 \2 ms/p' <<<"$last" ;;
     restore)   # a restart: what the restored window shows (tree, file, chat, git, agents) in after its first frame
         out=$(run YCODE_BENCH=restore); check restore "$(value_of restore-late "$out")" 50 "ms after the first frame"
         sed -n 's/^bench: restore-\([a-z-]*\) \([0-9]*\) ms (.*frame \([0-9]*\))/      \1 \2 ms, frame \3/p' <<<"$out" ;;
@@ -76,6 +105,47 @@ with open(sys.argv[1], 'w') as f:
             kb=$(du -sk "$ROOT/build-release/ycode.app" | cut -f1)
             check size "$(awk "BEGIN { printf \"%.1f\", $kb / 1024 }")" 8 MB
         else echo "FAIL  size: no app (tools/package-macos.sh)"; over=1; fi ;;
+    tree)   # 300 folders of 10 files, every one open: 3,300 rows
+        mkdir -p "$WORK/proj/big"
+        for d in $(seq 0 299); do mkdir -p "$WORK/proj/big/d$d"; for f in $(seq 0 9); do : > "$WORK/proj/big/d$d/f$f.c"; done; done
+        out=$(run YCODE_BENCH=tree YCODE_BENCH_DIRS=300 YCODE_SELFTEST_FILE=README.md)
+        record tree "$out"; rm -rf "$WORK/proj/big" ;;
+    mention|quickopen|checkpoint|wtcreate)   # the 50,000 file repository
+        bigrepo
+        out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/bigrepo" YCODE_DATA_DIR="$WORK/data-big" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+              YCODE_WORKTREES_DIR="$WORK/worktrees" YCODE_SELFTEST_TIMEOUT=300 YCODE_BENCH=$w YCODE_SELFTEST_FILE=README.md "$BIN" 2>&1 | grep "^bench: ")
+        record "$w" "$out" ;;
+    difftab)   # one file of 500 KB, a line in ten changed
+        python3 -I -c "import sys; open(sys.argv[1], 'w').write(''.join('line %d of a long file for the diff tab, its text\n' % i for i in range(10000)))" "$WORK/proj/diffbig.txt"
+        git -C "$WORK/proj" add diffbig.txt && git -C "$WORK/proj" -c user.email=b@b -c user.name=b commit -qm diffbig
+        python3 -I -c "
+import sys
+p = sys.argv[1]; lines = open(p).read().split('\n')
+open(p, 'w').write('\n'.join(l + ' changed' if i % 10 == 0 else l for i, l in enumerate(lines)))" "$WORK/proj/diffbig.txt"
+        out=$(run YCODE_BENCH=difftab YCODE_SELFTEST_FILE=diffbig.txt)
+        record difftab "$out"; git -C "$WORK/proj" checkout -q -- diffbig.txt ;;
+    gitlist)   # 300 untracked files
+        mkdir -p "$WORK/proj/untracked"; for i in $(seq 0 299); do echo "$i" > "$WORK/proj/untracked/u$i.txt"; done
+        out=$(run YCODE_BENCH=gitlist YCODE_SELFTEST_FILE=README.md)
+        record gitlist "$out"; rm -rf "$WORK/proj/untracked" ;;
+    threads)   # 500 threads of 10 items, all found by the search
+        rm -rf "$WORK/data-threads" && cp -R "$WORK/data" "$WORK/data-threads"
+        python3 -I "$ROOT/research/bench/history/inflate.py" "$WORK/data-threads/state.sqlite" 500 10
+        out=$(run YCODE_DATA_DIR="$WORK/data-threads" YCODE_BENCH=threads YCODE_SELFTEST_FILE=README.md)
+        record threads "$out" ;;
+    mdpreview)   # 300 KB of Markdown in preview, scrolled
+        python3 -I -c "
+import sys
+out = []
+for i in range(1500):
+    out.append('## Section %d\n\nSome text of section %d with **bold**, %scode%s and a [link](https://example.com).\n\n- one\n- two\n\n' % (i, i, chr(96), chr(96)))
+open(sys.argv[1], 'w').write(''.join(out))" "$WORK/proj/doc.md"
+        out=$(run YCODE_BENCH=mdpreview YCODE_SELFTEST_FILE=doc.md)
+        record mdpreview "$out"; rm -f "$WORK/proj/doc.md" ;;
+    type-src)   # a 1.5 MB source file (sqlite3.c's first part): folding blocks still worked out
+        head -c 1500000 "$ROOT/third_party/sqlite/sqlite3.c" > "$WORK/proj/src/big.c"
+        out=$(run YCODE_BENCH=type YCODE_SELFTEST_FILE=src/big.c)
+        record type-src "$out"; rm -f "$WORK/proj/src/big.c" ;;
     *) echo "unknown: $w"; over=1 ;;
     esac
 done

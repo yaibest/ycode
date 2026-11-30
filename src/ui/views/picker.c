@@ -40,6 +40,10 @@ static struct {
     int nhits;
     char last[256];        /* the query the hits are for */
     uint64_t last_ver;     /* the index version they are for */
+    int scan_at;           /* U9: how far a large index is scored for this query (its best so far shown), -1 done */
+    long best[PICKER_ROWS];
+    char needle[256];
+    size_t nq;
     ui_clock in, out;      /* growing in; fading out once closed (out.duration 0: not) */
     int recent;            /* hits from the recent files, at the top (no query) */
     bool has_keys;         /* the query field has the keyboard (self test) */
@@ -285,20 +289,33 @@ static const ui_paths *IX;   /* this frame's only: the next version frees it */
 static uint64_t IX_ver;
 static int index_n(void) { return IX ? IX->nfiles : 0; }   /* quick open opens files: the folders after them left out */
 
-static void rank(void) {
-    if (!strcmp(P.last, P.query) && P.last_ver == IX_ver) return;
-    snprintf(P.last, sizeof P.last, "%s", P.query);
-    P.last_ver = IX_ver;
-    char needle[256];
-    size_t nq = yc_fuzzy_normalize(P.query, needle, sizeof needle);
-    long best[PICKER_ROWS];
-    P.nhits = 0;
-    P.recent = 0;
+/* U9: an index past RANK_SLICE_FROM files is scored a slice a frame (RANK_SLICE_S of the UI thread's time), the best
+ * so far shown meanwhile; a new query starts again from its first file. whole: all at once (Return, the self test) */
+#define RANK_SLICE_FROM 20000
+#define RANK_SLICE_S 0.001
+static bool rank(bool whole) {
+    bool fresh = strcmp(P.last, P.query) || P.last_ver != IX_ver;
+    if (!fresh && P.scan_at < 0) return true;
+    if (fresh) {
+        snprintf(P.last, sizeof P.last, "%s", P.query);
+        P.last_ver = IX_ver;
+        P.nq = yc_fuzzy_normalize(P.query, P.needle, sizeof P.needle);
+        P.nhits = 0;
+        P.recent = 0;
+        P.scan_at = 0;
+    }
+    const char *needle = P.needle;
+    size_t nq = P.nq;
+    long *best = P.best;
+    if (!nq) P.scan_at = 0;
     if (!nq)   /* no query: the files opened last first, then the index's order */
         for (int r = 0; r < nrecent && P.nhits < PICKER_ROWS; r++)
             for (int i = 0; i < index_n(); i++)
                 if (!strcmp(IX->p[i], recent_files[r])) { P.hits[P.nhits++] = i; P.recent++; break; }
-    for (int i = 0; i < index_n(); i++) {
+    double until = yc_now() + RANK_SLICE_S;
+    bool sliced = !whole && index_n() > RANK_SLICE_FROM;
+    int i = nq ? P.scan_at : 0;
+    for (; i < index_n(); i++) {
         if (!nq) {
             if (P.nhits == PICKER_ROWS) break;
             bool dup = false;
@@ -306,6 +323,7 @@ static void rank(void) {
             if (!dup) P.hits[P.nhits++] = i;
             continue;
         }
+        if (sliced && (i & 255) == 0 && i > P.scan_at && yc_now() > until) break;   /* the rest next frame */
         long s = yc_fuzzy_score(needle, nq, IX->p[i], NULL);
         if (s < 0 || (P.nhits == PICKER_ROWS && s <= best[PICKER_ROWS - 1])) continue;
         int at = P.nhits < PICKER_ROWS ? P.nhits++ : PICKER_ROWS - 1;   /* the last place, then up while better */
@@ -313,7 +331,9 @@ static void rank(void) {
         best[at] = s;
         P.hits[at] = i;
     }
+    P.scan_at = nq && i < index_n() ? i : -1;
     if (P.sel >= P.nhits) P.sel = P.nhits ? P.nhits - 1 : 0;
+    return P.scan_at < 0;
 }
 
 /* a row's band (Winc's draw_pick_row): the chosen one in the neutral selection, a hovered one lighter */
@@ -558,7 +578,7 @@ void ui_picker(cui_ctx *ui, float width) {
         if (command_mode) rank_commands();
         else if (symbol_mode) rank_symbols();
         else if (mark_mode) rank_bookmarks();
-        else if (!line_mode) rank();
+        else if (!line_mode) { if (!rank(false)) cui_request_wakeup(ui, 0); }   /* U9: more of the index next frame */
         else P.nhits = 0;
         /* Escape: it fades out from this frame on; returning here left one frame with no card at all
          * before the fade began, a blink */
@@ -715,7 +735,7 @@ void ui_picker_test_enter(void) {
     if (P.query[0] == '>') rank_commands();
     else if (P.query[0] == '@') rank_symbols();   /* as the picker ranks what it shows */
     else if (P.query[0] == '*') rank_bookmarks();
-    else if (P.query[0] != ':') rank();
+    else if (P.query[0] != ':') rank(true);
     choose(root, P.sel);
 }
 

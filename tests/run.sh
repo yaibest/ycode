@@ -72,7 +72,7 @@ run_group() {   # run_group <file>: in a subshell, its own WORK; its status in <
     echo $? > "$g.rc"
 }
 pids=()
-wanted() { [ -z "${GROUPS:-}" ] && return 0; local n; n=$(head -1 "$1" | awk '{print $3}'); [[ ",$GROUPS," == *",$n,"* ]]; }   # GROUPS=3,6: only those
+wanted() { [ -z "${ONLY:-}" ] && return 0; local n; n=$(head -1 "$1" | awk '{print $3}'); [[ ",$ONLY," == *",$n,"* ]]; }   # ONLY=3,6: only those groups (not GROUPS: bash's own)
 for g in "$GDIR"/g*.sh; do
     wanted "$g" || continue
     head -1 "$g" | grep -q serial && continue
