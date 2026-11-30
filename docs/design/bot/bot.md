@@ -53,6 +53,8 @@ bot_outbox(id, event_id, channel, body, tries, next_try)
 
 bot 是身份，自动化是“什么时候、让谁、做什么”，两者分开。
 
+> **和第 9 批的关系**（11-30 定，见 [`../roles/roles.md`](../roles/roles.md) J7）：bot = 角色 + 文件夹、记忆、触发、渠道。`bots` 的 `agent`、`model`、`mode` 换成 `role_id`；不再有单独的 `SOUL.md`，人设就是角色的背景，**走系统提示**，这样 bot 去别的项目里干活（第 5 步）时人设也跟着；这取代上面“文件夹和人设”那一行的“不改系统提示”。第 9 批先不实现，在那之前照这里做；两边谁先做，谁负责改成这个样子。
+
 ## 文件夹 `<数据目录>/bots/<folder>/`
 
 | 文件 | 谁写 |

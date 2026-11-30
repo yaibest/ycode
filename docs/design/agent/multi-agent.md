@@ -7,6 +7,8 @@
 - **原生子 agent**（Claude 的 Agent 工具、Codex 的 collab）：每个子 agent 一个子线程，完整对话可看。分流是对的。
 - **ycode 的 MCP 服务**（`core/mcp/mcp.c`）：`list_threads`、`read_thread`、`start_thread`（默认新工作树）、`wait_thread`（挂到那一轮结束，最长 1 小时）。每个 agent 一个随机令牌，只能看和开同一个项目的会话。被启动的会话不能再启动别人，每个会话最多启动 8 个。只接了 Claude 和 Codex。
 
+> **第 9 批会改这里**（11-30 定，设计已存，先不实现，见 [`../roles/dispatch.md`](../roles/dispatch.md)）：agent 启动的会话不再接受人的输入，由发起者用新加的 `send_to_thread`、`stop_thread` 驱动，人只能批准、停止、接管（J15–J18）；会话列表里它们不单独占行，取代第 1 节的“缩进在发起者下面”（J19）；G49 由 J15 做完；`start_thread` 加 `role`（J14）。
+
 ## 设计
 
 ### 1. 关系落盘：`threads.origin`（G40 · P0 · 已核 · 已做 11-30）
