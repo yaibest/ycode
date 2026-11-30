@@ -132,13 +132,15 @@ typedef struct yc_thread {
     int parent_seq;
     /* messages for after the running turn (CMD_PROMPT while it runs): kept in its row (schema 6), held after a
      * stopped or failed turn and after a restart */
-    struct { int id; char *text, *files; } queue[YC_QUEUE];
+    struct { int id; char *text, *files; int reports; } queue[YC_QUEUE];   /* reports: G41's merged into it (0 the person's) */
     int nqueue, queue_ids;
     bool queue_held, queue_due;
     double cancel_at;                      /* when a stop was asked (yc_now), 0 none; unresponsive past YC_STOP_GRACE */
     int revert_turn;                       /* G8: a rollback asked of the agent, applied when it answers; -1 none */
     bool revert_keep;
     int64_t origin;                        /* G40: the thread that started it (MCP start_thread), 0 the person (schema 14) */
+    bool report_quiet;                     /* G41: start_thread's notify false: its turns' ends not reported to its origin (not kept) */
+    int last_end;                          /* G43: how its last turn ended: YC_END_* (mcp.c's reports) */
     char mcp_tok[33];                      /* its token for ycode's MCP service (mcp.c), "" none yet */
     char *agent_next, *agent_next_model;   /* G20: the agent (and model) chosen for the next message, switched to when it is sent */
     char *refs_ns;                         /* B1: its checkpoint refs' install id ("refs/ycode/<it>/checkpoints/<thread>"); NULL: an
@@ -332,6 +334,8 @@ void yc_ev_steer_failed(yc_thread *t, const char *text);
 void yc_ev_limits(yc_thread *t, const char *limits_json);   /* the agent's usage limits (msg.h), kept for it */
 void yc_ev_limit_hit(yc_thread *t, int64_t resets);        /* the turn ending now hit a limit that resets then */   /* a steer the agent refused (its turn had ended): queued first */
 void yc_queue_turn_ended(yc_thread *t, bool ok);   /* core.c: the next queued message after a turn that ended well, else held */
+void yc_queue_report(yc_thread *t, const char *text);   /* core.c, G41: a report for the thread into its queue, merged, started when idle */
+enum { YC_END_DONE = 0, YC_END_ERROR, YC_END_STOPPED };
 /* A sub-agent's own conversation: a thread under the parent's row (tool_id), made the first time (its title,
  * its prompt the first message), running; the driver reports its text and tools into it with the yc_ev_*
  * calls (no session of its own: no yc_set_status, no turns), and ends it. NULL: no such row. */

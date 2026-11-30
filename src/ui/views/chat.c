@@ -1180,6 +1180,8 @@ static void render_item(cui_ctx *ui, ui_thread *t, ui_item *it, bool last, bool 
     switch (it->kind) {
     case IT_USER:
         if (!t->parent) turn_rule(ui, t, turn, current_turn);   /* a sub-agent's conversation: its task, no turns of its own */
+        if (it->title && !strcmp(it->title, "report"))   /* G41: a report of the threads it started, from ycode */
+            cui_row(ui, .width = CUI_FILL, .justify = CUI_JUSTIFY_END) { kit_text(ui, TR(chat_report_from), .small = true, .tone = KIT_TONE_DIM); }
         user_message(ui, text);
         if (it->input) attachment_chips(ui, it->input);
         break;

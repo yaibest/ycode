@@ -127,3 +127,4 @@ chat-handoff-whole = 整个对话都发过去了。
 chat-handoff-omitted = 省略了较早的 { $n } 条，agent 可以用 read_thread 读取。
 chat-back-fresh = ↺ 回到这里（重新开始会话）
 chat-back-fresh-tip = 在新会话里回到这条消息之前：agent 自己回退不到这里，会带着到这里为止的对话重新开始，失去它原来的内部上下文
+chat-report-from = 来自 ycode：这个会话启动的会话的报告

@@ -3387,6 +3387,57 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.0;
             break;
         }
+        if (getenv("YCODE_SELFTEST_REPORT") && yc_now() - S.step_t > 1.5) {
+            /* G41: an agent starts a thread and ends its turn; the thread ends, and a report of it comes to the agent as a
+             * message of ycode's (its item says so), which it answers in a turn of its own */
+            static int phase, reported, answered_it;
+            static int64_t th;
+            static double at;
+            static int answered[16][2];
+            for (int k = 0; k < M.nthreads; k++) {   /* the child's requests answered as the person would */
+                ui_thread *x = M.threads[k];
+                bool done = false;
+                for (int a = 0; a < 16; a++) done |= answered[a][0] == (int)x->id && answered[a][1] == x->ask_seq;
+                if (!x->ask_seq || !x->ask_options || done) continue;
+                yc_msg *m = yc_msg_new(CMD_PERMISSION); m->thread = x->id; m->seq = x->ask_seq; m->s1 = pick_allow(x->ask_options);
+                yc_core_send(m);
+                for (int a = 0; a < 16; a++) if (!answered[a][0]) { answered[a][0] = (int)x->id; answered[a][1] = x->ask_seq; break; }
+            }
+            ui_thread *w = th > 0 ? model_thread(th) : NULL;
+            if (phase == 0) {
+                if (!t) break;
+                M.select_next_new = t->project;
+                ui_cmd(CMD_NEW_THREAD, t->project, 0, "mock-claude", "start one and go", 0, 0);
+                th = -t->id;
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if (STILL_WAITING((!t || t->id == -th), at, 10)) break;
+                th = t ? t->id : 0;
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {
+                const ui_item *rep = NULL;
+                bool got_it = false;
+                for (int i = 0; w && i < w->nitems; i++) {
+                    const ui_item *it = &w->items[i];
+                    if (it->kind == IT_USER && it->loaded && it->title && !strcmp(it->title, "report")) rep = it;
+                    if (rep && it->kind == IT_TEXT && it->loaded && it->text.p && strstr(it->text.p, "Got the report")) got_it = true;
+                }
+                if (STILL_WAITING((!rep || !got_it || ui_thread_busy(w)), at, 40)) break;
+                reported = rep && rep->text.p && strstr(rep->text.p, "which you started, ended its turn") && strstr(rep->text.p, "finished its turn");
+                answered_it = got_it && w->turns == 2;
+                shot("report");
+                phase = 3; break;
+            }
+            if (S.shot_pending) break;
+            fprintf(stderr, "selftest: report reported=%d answered=%d\n", reported, answered_it);
+            for (int k = M.nthreads - 1; k >= 0; k--)
+                if (M.threads[k]->id == th || (M.threads[k]->title && strstr(M.threads[k]->title, "child task"))) ui_cmd(CMD_DELETE_THREAD, 0, M.threads[k]->id, NULL, NULL, 0, 0);
+            clear_env("YCODE_SELFTEST_REPORT");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_REVERTFRESH") && yc_now() - S.step_t > 1.5) {
             /* G28: an agent that cannot rewind (the ACP mock) goes back in a new session: the turn after is cut, a note says
              * so, and the next message goes to a new session with the conversation up to there, worded as a restart */

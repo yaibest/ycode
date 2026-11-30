@@ -196,6 +196,7 @@ static bool queue_add(yc_thread *t, const char *text, const char *files, bool fr
     t->queue[k].id = ++t->queue_ids;
     t->queue[k].text = yc_strdup(text);
     t->queue[k].files = files && *files && strcmp(files, "[]") ? yc_strdup(files) : NULL;
+    t->queue[k].reports = 0;
     t->nqueue++;
     queue_emit(t);
     return true;
@@ -217,15 +218,44 @@ static bool turn_runs(const yc_thread *t) { return t->status == TH_RUNNING || t-
 static void limit_done(yc_thread *t);
 
 /* the first queued message, as a prompt of its own */
+static bool prompt_is_report;   /* G41: the message cmd_prompt sends now is reports (its item says so: title "report") */
+
 static void queue_start(yc_thread *t) {
     if (!t->nqueue || turn_runs(t)) return;
     char *text = t->queue[0].text, *files = t->queue[0].files;
+    bool report = t->queue[0].reports > 0;
     t->queue[0].text = t->queue[0].files = NULL;
     queue_drop(t, 0);
     queue_emit(t);
+    prompt_is_report = report;
     cmd_prompt(t, text, files);
+    prompt_is_report = false;
     free(text);
     free(files);
+}
+
+/* G41: the reports of the threads it started, for the thread that started them. One not sent yet takes the next ones
+ * (REPORT_MERGE of them, REPORT_BYTES at most: the same merge as the bot's messages that come together); started at
+ * once when the thread is idle and its queue is not held (a person's stop holds it: the reports wait for their next
+ * message). A full queue drops the report (said in a toast) */
+#define REPORT_MERGE 8
+#define REPORT_BYTES (32u << 10)
+static void on_queue(uv_timer_t *h);
+void yc_queue_report(yc_thread *t, const char *text) {
+    int at = -1;
+    for (int i = t->nqueue - 1; i >= 0 && at < 0; i--)
+        if (t->queue[i].reports > 0 && t->queue[i].reports < REPORT_MERGE && strlen(t->queue[i].text) + strlen(text) + 2 <= REPORT_BYTES) at = i;
+    if (at >= 0) {
+        char *m = yc_printf("%s\n\n%s", t->queue[at].text, text);
+        free(t->queue[at].text);
+        t->queue[at].text = m;
+        t->queue[at].reports++;
+        queue_emit(t);
+    } else {
+        if (!queue_add(t, text, NULL, false)) return;
+        t->queue[t->nqueue - 1].reports = 1;
+    }
+    if (!turn_runs(t) && !t->queue_held) { t->queue_due = true; uv_timer_start(&queue_timer, on_queue, 0, 0); }
 }
 
 static void on_queue(uv_timer_t *h) {
@@ -725,6 +755,7 @@ static void cmd_prompt(yc_thread *t, const char *text, const char *files_json) {
     yc_item *u = yc_item_new(t, IT_USER);
     yc_buf_puts(&u->text, text);
     if (p->files.n) u->input = yc_strdup(files_json);   /* shown as chips under the message */
+    if (prompt_is_report) u->title = yc_strdup("report");   /* G41: from ycode, not the person */
     yc_item_emit(t, u);
     yc_item_save(t, u);
     if (!strcmp(t->title, YC_T("core-new-thread")) || !strcmp(t->title, "New thread")) {   /* (the English one: threads made before the ids) */

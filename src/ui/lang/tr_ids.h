@@ -112,6 +112,7 @@ enum {
     TR_chat_queue_send_now,
     TR_chat_queued,
     TR_chat_quote,
+    TR_chat_report_from,
     TR_chat_start,
     TR_chat_start_desc,
     TR_chat_starting,

@@ -85,7 +85,8 @@ def mcp_config():   # ycode's MCP service as drv_claude passes it: --mcp-config 
             with open(sys.argv[i + 1]) as f: return json.load(f)["mcpServers"]["ycode"]
     return None
 
-def use_ycode_tools():   # what an agent does with them: a child thread on a task, waited for, read (as a real one would over MCP)
+def use_ycode_tools(go=False):   # what an agent does with them: a child thread on a task, waited for, read (as a real one would over MCP)
+    # go: started and not waited for (G41: its report comes as a message)
     import urllib.request, urllib.error
     cfg = mcp_config()
     if not cfg: return "mcp: none"
@@ -111,7 +112,12 @@ def use_ycode_tools():   # what an agent does with them: a child thread on a tas
     import re
     m = re.search(r"Started thread (\d+)", started)
     child = int(m.group(1)) if m else 0
-    waited = call("wait_thread", {"thread_id": child, "timeout_seconds": 60}) if child else ""
+    if go: return "mcp: started=%d" % child
+    waited = ""
+    for _ in range(20):   # G42: a wait comes back while the child waits for the person; waited again, as the answer says
+        waited = call("wait_thread", {"thread_id": child, "timeout_seconds": 45}) if child else ""
+        if "waiting for the person" not in waited: break
+        time.sleep(0.5)
     read = call("read_thread", {"thread_id": child}) if child else ""
     return "mcp: unauth=%d tools=%d listed=%d child=%d waited=%d read=%d" % (
         unauth, tools, listed, child, "finished its turn" in waited, "child task" in read)
@@ -181,6 +187,10 @@ def turn(text):
             send({"type": "system", "subtype": "task_notification", "task_id": "bg1", "tool_use_id": bash, "status": "completed", "summary": "done"})
             send({"type": "system", "subtype": "background_tasks_changed", "tasks": []})
         threading.Thread(target=ended, daemon=True).start()
+    elif "A report from ycode" in text:   # G41: a thread it started ended
+        say("Got the report.")
+    elif "start one and go" in text:   # G41: a thread started, not waited for
+        say(use_ycode_tools(go=True))
     elif "use ycode tools" in text:   # ycode's MCP service, for real over HTTP
         say(use_ycode_tools())
     else:

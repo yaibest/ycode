@@ -1038,6 +1038,13 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: import listed=2 made=1 marked=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    agents' own sessions listed and imported"
 else echo "FAIL  agents' own sessions listed and imported"; grep "selftest: import\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; fail=1; fi
+# G41: a thread started by an agent that then ended its turn: the thread's end reported to it as a message of
+# ycode's, which it answers in a turn of its own. Shot report
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_REPORT=1 "$BIN" 2>&1)
+if grep -q "selftest: report reported=1 answered=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    MCP: a started thread's end reported to the agent that started it"
+else echo "FAIL  MCP: a started thread's end reported"; grep "selftest: report\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; fail=1; fi
 # G28: back to here on an agent that cannot rewind (the ACP mock): the later turn cut, its message back in the composer,
 # the next message in a new session given the conversation up to there, worded as a restart
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \

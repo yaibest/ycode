@@ -1023,7 +1023,8 @@ void yc_ev_turn_ended(yc_thread *t, const char *stop, const char *error) {
     t->unresponsive = false;
     yc_set_status(t, error ? TH_ERROR : TH_IDLE);
     yc_queue_turn_ended(t, !error && (!stop || strcmp(stop, "cancelled")));   /* the next message waiting, or held */
-    yc_mcp_turn_ended(t);   /* an agent waiting for this thread (wait_thread) answered */
+    t->last_end = error ? YC_END_ERROR : stop && !strcmp(stop, "cancelled") ? YC_END_STOPPED : YC_END_DONE;
+    yc_mcp_turn_ended(t);   /* an agent waiting for this thread (wait_thread) answered; else its origin told (G41) */
 }
 
 void yc_ev_ready(yc_thread *t) {

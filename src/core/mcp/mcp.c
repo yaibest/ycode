@@ -22,8 +22,9 @@
 
 #define MCP_CONNS 64          /* connections at once; past it a new one is closed */
 #define MCP_STARTS 8          /* threads one thread may start (G40: counted from threads.origin, a restart gives no more) */
-#define MCP_WAIT_DEFAULT 1800 /* wait_thread's timeout, seconds, unless asked (at most MCP_WAIT_MAX) */
-#define MCP_WAIT_MAX 3600
+#define MCP_WAIT_DEFAULT 30   /* wait_thread's timeout, seconds, unless asked (at most MCP_WAIT_MAX). G42: short; a thread's end */
+#define MCP_WAIT_MAX 45       /* wakes the one that started it (G41), so it does not wait its turn away */
+#define REPORT_REPLY (8u << 10)   /* G43: a report's reply, cut there (read_thread has it whole) */
 #define MCP_READ_MAX (64u << 10)   /* read_thread's text, its newest part kept */
 
 typedef yc_thread token;   /* G40: a token is its thread's own (t->mcp_tok), the limits counted from threads.origin */
@@ -248,15 +249,18 @@ static const char TOOLS[] =
     "\"thread_id\":{\"type\":\"integer\"},\"before_item\":{\"type\":\"integer\"},\"item\":{\"type\":\"integer\"},"
     "\"offset\":{\"type\":\"integer\"}},\"required\":[\"thread_id\"]}},"
     "{\"name\":\"start_thread\",\"description\":\"Start a new thread in this project that works on a task with a coding agent, by default in a "
-    "git worktree of its own so its changes stay apart. Returns its id; call wait_thread to wait for it to finish (do not poll). "
+    "git worktree of its own so its changes stay apart. Returns its id. When its turn ends, a report of it comes to you as a "
+    "message (unless notify is false), so there is no need to wait or poll: go on with other work, or end your turn. "
     "A thread started this way cannot start threads itself.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{"
     "\"task\":{\"type\":\"string\",\"description\":\"What to do: the new thread's first message, complete on its own.\"},"
     "\"agent\":{\"type\":\"string\",\"description\":\"An agent id (claude-code, codex-cli, ...); default: this thread's.\"},"
     "\"worktree\":{\"type\":\"boolean\",\"description\":\"In a new git worktree (default true).\"},"
-    "\"mode\":{\"type\":\"string\",\"description\":\"Its permission mode (as the agent names it); default and at most: this thread's own.\"}},\"required\":[\"task\"]}},"
-    "{\"name\":\"wait_thread\",\"description\":\"Wait until a thread's current turn ends, then return its status and last reply. "
-    "Returns at once when it is not working.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"thread_id\":{\"type\":\"integer\"},"
-    "\"timeout_seconds\":{\"type\":\"integer\",\"description\":\"At most 3600; default 1800.\"}},\"required\":[\"thread_id\"]}}"
+    "\"mode\":{\"type\":\"string\",\"description\":\"Its permission mode (as the agent names it); default and at most: this thread's own.\"},"
+    "\"notify\":{\"type\":\"boolean\",\"description\":\"Report its turns' ends to you as messages (default true).\"}},\"required\":[\"task\"]}},"
+    "{\"name\":\"wait_thread\",\"description\":\"Wait a short while for a thread's current turn to end, then return how it ended, "
+    "where it worked and its last reply. Returns at once when it is not working or waits for the person. Threads you started "
+    "report to you when they end anyway.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"thread_id\":{\"type\":\"integer\"},"
+    "\"timeout_seconds\":{\"type\":\"integer\",\"description\":\"At most 45; default 30.\"}},\"required\":[\"thread_id\"]}}"
     "]}";
 
 static const char *status_name(const yc_thread *t) {
@@ -286,16 +290,60 @@ static char *last_reply(const yc_thread *t, bool *failed) {
     return NULL;
 }
 
-static void answer_wait(conn *c, yc_thread *t, bool timed_out) {
+/* G43: what a thread did, for the one that started it: how its turn ended, where it worked, the files it edited this
+ * turn, its last reply (cut at REPORT_REPLY; read_thread has it whole) */
+static char *report(yc_thread *t) {
     bool failed = false;
-    char *reply = t && t->loaded ? last_reply(t, &failed) : NULL;
+    char *reply = t->loaded ? last_reply(t, &failed) : NULL;
+    const char *how = t->pending ? "is waiting for the person (a permission to answer)"
+                    : t->last_end == YC_END_STOPPED ? "was stopped by the person"
+                    : t->last_end == YC_END_ERROR || failed ? "ended with an error" : "finished its turn";
+    yc_buf b = { 0 };
+    char *head = yc_printf("Thread %lld (\"%s\", %s) %s.", (long long)t->id, t->title ? t->title : "", t->agent ? t->agent : "?", how);
+    yc_buf_puts(&b, head);
+    free(head);
+    if (t->worktree) {
+        char *w = yc_printf("\nWorktree: %s%s%s%s", t->worktree, t->branch ? " (branch " : "", t->branch ? t->branch : "", t->branch ? ")" : "");
+        yc_buf_puts(&b, w);
+        free(w);
+    }
+    int users = 0, from = 0;   /* this turn's items: from the last message */
+    for (int i = t->nitems - 1; i >= 0 && !users; i--) if (t->items[i].kind == IT_USER) { users = 1; from = i; }
+    int files = 0;
+    for (int i = from; i < t->nitems && files < 20; i++) {
+        const yc_item *it = &t->items[i];
+        if (it->kind != IT_TOOL || !it->title || it->text.len < 4 || strncmp(it->text.p, "edit", 4)) continue;
+        yc_buf_puts(&b, files++ ? "; " : "\nFiles it edited: ");
+        yc_buf_puts(&b, it->title);
+    }
+    if (reply) {
+        size_t n = strlen(reply);
+        yc_buf_puts(&b, "\n\nIts last reply:\n\n");
+        if (n > REPORT_REPLY) {
+            size_t k = REPORT_REPLY;
+            while (k && ((unsigned char)reply[k] & 0xC0) == 0x80) k--;
+            yc_buf_append(&b, reply, k);
+            char *more = yc_printf(" […]\n(cut here: read_thread with thread_id %lld has it whole)", (long long)t->id);
+            yc_buf_puts(&b, more);
+            free(more);
+        } else yc_buf_puts(&b, reply);
+    }
+    free(reply);
+    char *r = yc_buf_take(&b);
+    yc_buf_free(&b);
+    return r;
+}
+
+static void answer_wait(conn *c, yc_thread *t, bool timed_out) {
     char *text = !t ? yc_strdup("The thread is gone (it was deleted).")
-               : timed_out ? yc_printf("Thread %lld is still %s; it did not finish in the time given.", (long long)t->id, status_name(t))
-               : yc_printf("Thread %lld %s.%s%s", (long long)t->id, failed ? "ended with an error" : "finished its turn",
-                           reply ? "\n\nIts last reply:\n\n" : "", reply ? reply : "");
+               : timed_out ? yc_printf("Thread %lld is still %s after the time given. %s", (long long)t->id, status_name(t),
+                                       t->report_quiet ? "Wait again later if you need its result."
+                                                       : "It will wake you when it finishes: do not wait again or poll; go on with other "
+                                                         "work, and if there is none, end this turn.")
+               : report(t);
+    bool failed = t && !timed_out && (t->last_end == YC_END_ERROR);
     send_tool(c, c->held_id, text, !t || failed);
     free(text);
-    free(reply);
     c->held = 0;
     free(c->held_id);
     c->held_id = NULL;
@@ -327,8 +375,9 @@ static void handle(conn *c, const yc_http_req *r);
 static void close_conn(conn *c);
 
 static char *started_text(yc_thread *t) {
-    return yc_printf("Started thread %lld (%s)%s%s. Call wait_thread with thread_id %lld to wait for it to finish.", (long long)t->id,
-                     t->agent, t->worktree ? ", in the worktree " : "", t->worktree ? t->worktree : "", (long long)t->id);
+    return yc_printf("Started thread %lld (%s)%s%s. %s", (long long)t->id, t->agent, t->worktree ? ", in the worktree " : "",
+                     t->worktree ? t->worktree : "",
+                     t->report_quiet ? "Call wait_thread to see how it goes." : "Its report comes to you as a message when its turn ends: no need to wait.");
 }
 
 /* a start_thread held while its worktree was made: answered. One that could not be made is an error, and the
@@ -412,7 +461,8 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
         if (secs <= 0) secs = MCP_WAIT_DEFAULT;
         if (secs > MCP_WAIT_MAX) secs = MCP_WAIT_MAX;
         hold(c, 1, t->id, (double)secs, id);
-        bool working = t->status == TH_RUNNING || t->status == TH_STARTING || t->nqueue;
+        bool working = t->status == TH_RUNNING || t->status == TH_STARTING || (t->nqueue && !t->queue_held);   /* G48: a held queue is not work */
+        if (t->pending && t->loaded) { answer_wait(c, t, false); return; }   /* G42: it waits for the person: said at once */
         if (!working) {
             if (t->loaded) answer_wait(c, t, false);
             else yc_thread_load(t);
@@ -430,9 +480,14 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
         const char *refusal = NULL;
         char *choices = child_choices(caller, agent ? agent : caller->agent, yyjson_get_str(yyjson_obj_get(args, "mode")), &refusal);
         if (refusal) { send_tool(c, id, refusal, true); free(choices); return; }
-        yc_thread *t = yc_new_thread(caller->project, agent ? agent : caller->agent, worktree, task, caller->id, choices);
+        /* G43: in a worktree, the result is to be on its branch */
+        char *full = worktree ? yc_printf("%s\n\n(When you are done, commit your changes to this worktree's branch.)", task) : yc_strdup(task);
+        yc_thread *t = yc_new_thread(caller->project, agent ? agent : caller->agent, worktree, full, caller->id, choices);
+        free(full);
         free(choices);
         if (!t) { send_tool(c, id, "The thread could not be made.", true); return; }
+        yyjson_val *nf = yyjson_obj_get(args, "notify");
+        t->report_quiet = yyjson_is_bool(nf) && !yyjson_get_bool(nf);
         yc_mcp_token(t->id);
         if (t->wt_state == YC_WT_PREPARING) { hold(c, 3, t->id, 660, id); return; }   /* answered when its worktree is made (or not) */
         char *text = started_text(t);
@@ -529,9 +584,17 @@ static void on_tick(uv_timer_t *h) {
 }
 
 void yc_mcp_turn_ended(yc_thread *t) {
-    (void)t;
-    if (!uv_is_active((uv_handle_t *)&tick)) return;
-    on_tick(&tick);   /* a wait for it answered at once */
+    bool waited = false;   /* G41: someone holds a wait for it: answered now; else its origin gets the report in its queue */
+    for (conn *c = conns; c && !waited; c = c->next) waited = c->held == 1 && c->held_thread == t->id;
+    if (waited) { on_tick(&tick); return; }
+    yc_thread *o = t->origin > 0 && !t->report_quiet ? yc_thread_get(t->origin) : NULL;
+    if (!o || !t->loaded) return;
+    char *r = report(t);
+    char *text = yc_printf("[A report from ycode: thread %lld, which you started, ended its turn. It is not a message of the person.]\n%s",
+                           (long long)t->id, r);
+    yc_queue_report(o, text);
+    free(text);
+    free(r);
 }
 
 void yc_mcp_start(void) {
