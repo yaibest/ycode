@@ -534,6 +534,11 @@ enum { UI_K_NONE = 0, UI_K_NEW_THREAD, UI_K_GO_TO_FILE, UI_K_COMMANDS, UI_K_FIND
 const char *ui_keys(int k);                      /* "⇧⌘P" (macOS) or "Ctrl+Shift+P"; NULL for none (UI_K_NONE) */
 const char *ui_tip(const char *label, int k);    /* "label  keys", for a tooltip */
 const char *ui_key_name(int k);                  /* what the shortcut does, in the current language; NULL none */
+void ui_chat_test_find(const char *q);   /* self test (F3): the conversation's ⌘F with this query */
+int ui_chat_test_find_hits(int *cur);
+void ui_chat_test_find_next(void);
+int ui_thread_list_test_content(void);    /* self test (F3): the search's rows found in conversations */
+void ui_thread_list_test_open_hit(void);   /* the first opened as if clicked */
 void ui_editor_test_ask(void);   /* self test: Ask the agent about the selection */   /* a command palette entry on the focused document */
 void ui_sidebar_test_project_menu(void);   /* self test */
 void ui_set_theme_mode(cui_ctx *ui, int mode);   /* sidebar.c: 0 light, 1 dark, 2 the system's */

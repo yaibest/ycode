@@ -611,6 +611,61 @@ static bool icontains(const char *s, const char *q) {
     return false;
 }
 
+/* F3: the search's matches inside the conversations (RK_THREADSEARCH, FTS5; a query of 3 characters at least): under the
+ * titles found, a row each (the thread's title, the text around the words); a click opens it at that item */
+static int content_built;   /* self test */
+int ui_thread_list_test_content(void) { return content_built; }
+static int64_t test_open_hit = -1;   /* self test: the first hit opened as if clicked */
+void ui_thread_list_test_open_hit(void) { test_open_hit = 0; }
+
+typedef struct { char title[160], snip[400]; bool hovered; } hit_paint;
+
+static void paint_hit(cui_ctx *ui, cui_rect r, void *user) {   /* the thread's title, the words' surroundings under it */
+    const hit_paint *h = user;
+    const yc_palette *p = ui_pal();
+    kit_row_band(ui, r, false, false, h->hovered);
+    cui_push_clip(ui, (cui_rect){ r.x + 16, r.y, r.w - 24, r.h });
+    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, (cui_vec2){ r.x + 16, ui_text_top(ui, CUI_FONT_BODY, UI_FONT, r.y + 2, 18) }, ui_c(p->text), h->title, -1);
+    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ r.x + 16, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, r.y + 20, 18) }, ui_c(p->text_dim), h->snip, -1);
+    cui_pop_clip(ui);
+}
+
+static int content_hits(cui_ctx *ui, time_t now) {
+    (void)now;
+    content_built = 0;
+    if (strlen(query) < 3) return 0;
+    const ui_res *r = ui_res_use((yc_rkey){ RK_THREADSEARCH, 0, 0, query }, YC_PRIO_VISIBLE);
+    if (!r->blob || !*r->blob) return 0;
+    cui_box(ui, .width = CUI_FILL, .pad_x = 16, .pad_top = 8, .pad_bottom = 2) { kit_text(ui, TR(threads_in_conversations), .small = true, .tone = KIT_TONE_DIM); }
+    int k = 0;
+    for (const char *line = r->blob; line && *line && k < 60; k++) {
+        const char *nl = strchr(line, '\n');
+        size_t n = nl ? (size_t)(nl - line) : strlen(line);
+        char row[600];
+        snprintf(row, sizeof row, "%.*s", (int)(n < sizeof row - 1 ? n : sizeof row - 1), line);
+        line = nl ? nl + 1 : NULL;
+        char *t1 = strchr(row, '\t'), *t2 = t1 ? strchr(t1 + 1, '\t') : NULL;
+        if (!t2) continue;
+        *t1 = *t2 = 0;
+        int64_t id = strtoll(row, NULL, 10);
+        int seq = atoi(t1 + 1);
+        ui_thread *t = model_thread(id);
+        if (!t) continue;
+        cui_push_id_int(ui, k);
+        hit_paint hp;
+        memset(&hp, 0, sizeof hp);
+        snprintf(hp.title, sizeof hp.title, "%s", t->title ? t->title : "");
+        snprintf(hp.snip, sizeof hp.snip, "%s", t2 + 1);
+        hp.hovered = ui_hovering(ui, "hit");
+        bool clicked = ui_painted(ui, "hit", CUI_FILL, CUI_PX(40), paint_hit, &hp, sizeof hp).clicked || test_open_hit == k;
+        if (hp.hovered) { cui_set_cursor(ui, CUI_CURSOR_HAND); kit_tooltip(ui, t2 + 1, UI_K_NONE); }
+        if (clicked) { test_open_hit = -1; ui_select_thread(id); t->reveal_seq = seq; t->reveal_frames = 4; }
+        cui_pop_id(ui);
+        content_built++;
+    }
+    return content_built;
+}
+
 void ui_thread_list(cui_ctx *ui) {
     time_t now = time(NULL);
     static bool pinned_closed, snoozed_closed = true, archived_closed = true;
@@ -626,7 +681,8 @@ void ui_thread_list(cui_ctx *ui) {
                 const ui_project *pr = model_project(t->project);
                 if (icontains(t->title, query) || (pr && icontains(pr->name, query))) { thread_row(ui, t, 2, now); found_built++; }
             }
-            if (!found_built) cui_box(ui, .width = CUI_FILL, .pad = 12) { kit_text(ui, TR(threads_none_found), .small = true, .tone = KIT_TONE_DIM); }
+            int words = content_hits(ui, now);   /* F3: where the words are in the conversations */
+            if (!found_built && !words) cui_box(ui, .width = CUI_FILL, .pad = 12) { kit_text(ui, TR(threads_none_found), .small = true, .tone = KIT_TONE_DIM); }
             continue;
         }
         if (undo.thread && yc_now() - undo.at < UNDO_SECONDS) {   /* the last pin, snooze or archive: undo */

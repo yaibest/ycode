@@ -33,6 +33,10 @@ static void raw(const char *path, const char *sql) {
     sqlite3_close(db);
 }
 
+static int fts_n, fts_seq;
+static int64_t fts_thread;
+static void fts_hit(void *u, int64_t thread, int seq, const char *text) { (void)u; (void)text; fts_n++; fts_seq = seq; fts_thread = thread; }
+
 void test_store(void) {
     char path[256];
     snprintf(path, sizeof path, "/tmp/ycode-unit-store-%d.db", (int)((long long)(yc_now() * 1000) % 1000000));
@@ -40,12 +44,14 @@ void test_store(void) {
     /* a database at schema 10: what 11 adds taken away, two threads in one worktree, one in another, one in none */
     CHECK(yc_store_open(path));
     yc_store_close();
-    raw(path, "DROP TABLE worktrees; ALTER TABLE threads DROP COLUMN worktree_id; ALTER TABLE threads DROP COLUMN refs_ns; ALTER TABLE threads DROP COLUMN agent_next; ALTER TABLE threads DROP COLUMN origin;"
+    raw(path, "DROP TRIGGER items_fts_ai; DROP TRIGGER items_fts_ad; DROP TRIGGER items_fts_au; DROP TABLE items_fts; DROP TABLE worktrees; ALTER TABLE threads DROP COLUMN worktree_id; ALTER TABLE threads DROP COLUMN refs_ns; ALTER TABLE threads DROP COLUMN agent_next; ALTER TABLE threads DROP COLUMN origin;"
               "ALTER TABLE threads DROP COLUMN resume_at; ALTER TABLE threads DROP COLUMN limit_until; ALTER TABLE threads DROP COLUMN limit_item; PRAGMA user_version = 10;"
               "INSERT INTO projects(id, name, path) VALUES(1, 'p', '/p');"
               "INSERT INTO threads(id, project_id, title, branch, worktree, created) VALUES(1, 1, 'a', 'ycode/thread-1', '/w/one', 1),"
               " (2, 1, 'b', 'ycode/thread-1', '/w/one', 2), (3, 1, 'c', 'ycode/thread-3', '/w/three', 3), (4, 1, 'd', 'main', NULL, 4);"
-              "UPDATE threads SET want_config = '{\"mode\":\"untrusted\"}' WHERE id = 3;");
+              "UPDATE threads SET want_config = '{\"mode\":\"untrusted\"}' WHERE id = 3;"
+              "INSERT INTO items(thread_id, seq, kind, text) VALUES(4, 1, 1, 'an old message about the worktrees'), (4, 2, 2, '修复登录页面的跳转问题'),"
+              " (4, 3, 4, 'edit');");   /* F3: items of before the search: found once backfilled */
     CHECK(yc_store_open(path));
     seen s = { 0 };
     yc_store_load(&(yc_store_load_cb){ on_project, on_thread }, &s);
@@ -79,6 +85,30 @@ void test_store(void) {
     yc_store_delete_thread(a);
     int64_t b = yc_store_add_thread(1, "y", "mock");
     CHECK(a > 4 && b == a + 1);
+    /* F3: the search. The old items once backfilled (not before), any script; a new one at once; one written over: its new
+     * words, not its old; a query under 3 characters finds nothing; a tool's text is not searched */
+    fts_n = 0;
+    CHECK(yc_store_search("worktrees", 0, 10, fts_hit, NULL) && fts_n == 0);
+    while (yc_store_fts_backfill()) {}
+    fts_n = 0;
+    CHECK(yc_store_search("worktrees", 0, 10, fts_hit, NULL) && fts_n == 1 && fts_seq == 1 && fts_thread == 4);
+    fts_n = 0;
+    CHECK(yc_store_search("登录页", 4, 10, fts_hit, NULL) && fts_n == 1 && fts_seq == 2);
+    fts_n = 0;
+    CHECK(yc_store_search("edit", 0, 10, fts_hit, NULL) && fts_n == 0);   /* kind 4, a tool's */
+    yc_item_row nr = { 4, 5, 2, 0, 0, "a reply that says platypus", NULL, NULL, NULL, false };
+    yc_store_put_item(&nr);
+    fts_n = 0;
+    CHECK(yc_store_search("platypus", 0, 10, fts_hit, NULL) && fts_n == 1 && fts_seq == 5);
+    nr.text = "now it says wombat";
+    yc_store_put_item(&nr);   /* (INSERT OR REPLACE: its old words out by the delete trigger) */
+    fts_n = 0;
+    CHECK(yc_store_search("platypus", 0, 10, fts_hit, NULL) && fts_n == 0);
+    fts_n = 0;
+    CHECK(yc_store_search("wombat", 0, 10, fts_hit, NULL) && fts_n == 1);
+    fts_n = 0;
+    CHECK(yc_store_search("wo", 0, 10, fts_hit, NULL) && fts_n == 0);
+    CHECK(yc_store_search("say \"quoted\" OR x", 0, 10, fts_hit, NULL));   /* quotes and words of FTS's own: a phrase still */
     yc_store_close();
     /* opened again: nothing to migrate, nothing lost */
     CHECK(yc_store_open(path));

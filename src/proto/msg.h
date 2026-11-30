@@ -273,6 +273,8 @@ enum {
                           gone with it), then up to 5 of those paths */
     RK_PROBLEMS,       /* id a root, path a file: its problems on disk (core/fs/checkers.c: ycode's checks and an installed checker),
                           a line each: "line \t col \t len \t level \t rule \t source \t text" (syntax/lint.h's; 0-based), by line */
+    RK_THREADSEARCH,   /* path a query (3 characters at least), id a thread (its matches, in order: the conversation's find bar) or 0
+                          (every thread's, best first, 3 each: the thread list's search); a line each: "thread \t seq \t snippet" (F3) */
     RK_KINDS
 };
 enum { RES_SNAP = 1, RES_DELTA, RES_SAME, RES_ERROR, RES_GONE };

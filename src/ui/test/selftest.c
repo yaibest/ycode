@@ -873,6 +873,48 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.6;
             break;
         }
+        if (getenv("YCODE_SELFTEST_SEARCHWORDS") && yc_now() - S.step_t > 1.5) {
+            /* F3: words only in an old conversation's text (not its title: "two sentence summary" is past the 60 characters of
+             * the base thread's first message): found by the thread list's search, opened at that item; then ⌘F there */
+            static int phase, found, opened, infind;
+            static double at;
+            if (phase == 0) {
+                M.sidebar_shown = true; M.threads_open = true;
+                ui_thread_list_test_search("two sentence summary");
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if (STILL_WAITING(ui_thread_list_test_content() < 1, at, 15)) break;
+                found = ui_thread_list_test_content();
+                ui_thread_list_test_open_hit();
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {
+                if (yc_now() - at < 1.0) break;
+                opened = M.selected > 0;
+                ui_thread_list_test_search("");
+                ui_chat_test_find("sentence");
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {
+                int cur;
+                if (STILL_WAITING(ui_chat_test_find_hits(&cur) < 1, at, 10)) break;
+                ui_chat_test_find_next();
+                at = yc_now(); phase = 4; break;
+            }
+            if (phase == 4) {
+                if (yc_now() - at < 0.8) break;
+                int cur;
+                infind = ui_chat_test_find_hits(&cur) >= 1 && cur == 0;
+                shot("search-words");
+                phase = 5; break;
+            }
+            if (S.shot_pending) break;
+            fprintf(stderr, "selftest: searchwords found=%d opened=%d infind=%d\n", found > 0, opened, infind);
+            clear_env("YCODE_SELFTEST_SEARCHWORDS");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_LINTTOOLS") && yc_now() - S.step_t > 1.5) {
             /* lint step 2: a saved Python file with a syntax error (not a language of ycode's own bracket rule): the installed
              * checker's error (ruff or python3, RK_PROBLEMS), in the list ("!"), and "Fix the problems" into the composer */
@@ -2557,6 +2599,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             static double at;
             char name[48], want[48];
             if (!t) break;
+            snprintf(name, sizeof name, "park%d-%d.txt", i, tag);
             if (phase == 0) {   /* four files, a park area of two: each one opened pushes an unsaved one out */
                 tag = (int)((long long)(yc_now() * 1000) % 1000000);
                 for (int k = 0; k < 4; k++) {
@@ -2582,6 +2625,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             if (phase == 4) {   /* each one opened again: its edit there (parked, or restored from its backup) */
                 snprintf(want, sizeof want, "park %d edited", i);
+                if (yc_now() - at > 19) { char first[64]; ui_editor_first_line(first, sizeof first); fprintf(stderr, "selftest: parkfull missing i=%d first=[%s] dirty=%d\n", i, first, ui_editor_dirty(t->root, name)); }
                 if (STILL_WAITING(!ui_editor_contains(want), at, 20)) break;
                 kept += ui_editor_contains(want);
                 if (++i < 4) { phase = 3; break; }

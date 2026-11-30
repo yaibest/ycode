@@ -1497,4 +1497,11 @@ rm -f "$WORK/proj/broken.c"
 if grep -q "selftest: lintturn problems=1 in_composer=1 not_sent=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    lint: a turn's new problem on its review, handed to the composer"
 else echo "FAIL  lint: a turn's new problem"; grep "selftest: lintturn\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; fail=1; fi
+# F3: words only in an old conversation's text: found by the thread list's search, opened at that item, then found by
+# the conversation's own find (shot search-words)
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_SEARCHWORDS=1 "$BIN" 2>&1)
+if grep -q "selftest: searchwords found=1 opened=1 infind=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    search: words in the conversations found, opened there, found again in it"
+else echo "FAIL  search: words in the conversations"; grep "selftest: searchwords\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; fail=1; fi
 

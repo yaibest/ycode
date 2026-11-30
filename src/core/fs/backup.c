@@ -16,6 +16,7 @@
  * Writes go through a file beside it and a rename, so a crash mid-write keeps the
  * last whole backup. */
 #include "core/core_internal.h"
+#include "core/res.h"
 #include "core/sched.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -32,6 +33,10 @@ static char *backup_path(const char *folder, const char *rel) {
     uint64_t h = fnv(fnv(fnv(1469598103934665603ull, folder), "\t"), rel);
     return yc_printf("%s/backups/%016llx.txt", CORE.data_dir, (unsigned long long)h);
 }
+
+/* RK_BACKUP's task's serial key (res.c): the file's saves' own, so a read of the backup waits for a save of it asked
+ * before (a document pushed out of the park area, opened again at once: its edit is in the backup being written) */
+char *yc_backup_serial(const char *folder, const char *rel) { return folder && rel && CORE.data_dir ? backup_path(folder, rel) : NULL; }
 
 static char *old_backup_path(int64_t thread, const char *rel) {   /* before 2026-11-26: by thread */
     char head[64];
@@ -55,7 +60,7 @@ char *yc_backup_old_ids(const char *folder) {
     return b.len ? yc_buf_take(&b) : (yc_buf_free(&b), NULL);
 }
 
-typedef struct { char *dir, *path, *text, *head, *olds[OLD_IDS]; int nolds; } backup_job;
+typedef struct { char *dir, *path, *text, *head, *rel, *olds[OLD_IDS]; int nolds; int64_t root; } backup_job;
 
 /* on the pool: the text to a file beside the backup, then renamed over it; NULL text removes it */
 static void backup_work(void *u) {
@@ -80,9 +85,12 @@ static void backup_work(void *u) {
 }
 
 static void backup_done(void *u, bool ran) {
-    (void)ran;   /* not run: a newer backup of the document replaced it */
+    /* ran false: not run, a newer backup of the document replaced it */
     backup_job *j = u;
-    free(j->dir); free(j->path); free(j->text); free(j->head);
+    /* the document's RK_BACKUP, if still known, is stale now: one opened again soon after it was pushed out of the park
+     * area must not be given the "no backup" of its first opening */
+    if (ran) yc_res_invalidate((yc_rkey){ RK_BACKUP, j->root, 0, j->rel });
+    free(j->dir); free(j->path); free(j->text); free(j->head); free(j->rel);
     for (int i = 0; i < j->nolds; i++) free(j->olds[i]);
     free(j);
 }
@@ -98,6 +106,8 @@ void yc_backup_save(int64_t root, const char *rel, const char *text) {
     j->path = backup_path(folder, rel);
     j->text = text ? yc_strdup(text) : NULL;
     j->head = yc_printf("%s\t%s\n", folder, rel);
+    j->rel = yc_strdup(rel);
+    j->root = root;
     for (yc_thread *t = CORE.threads; t && j->nolds < OLD_IDS; t = t->next)
         if (!strcmp(yc_thread_cwd(t), folder)) j->olds[j->nolds++] = old_backup_path(t->id, rel);
     char *key = yc_printf("backup:%s", j->path);

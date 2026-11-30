@@ -84,3 +84,4 @@ threads-delete-ok = Delete
 res-too-many = Too much is open at once; close some tabs or panels.
 tabs-too-many = Too many tabs are open: close some to open another.
 drafts-too-many = Too many new threads are open as drafts: send or close some.
+threads-in-conversations = In the conversations

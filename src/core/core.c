@@ -924,6 +924,19 @@ static void revert_fresh(yc_thread *t, int turn, bool keep_files) {
     yc_emit_thread(t);
 }
 
+/* F3: the items of before the search existed, indexed FTS_CHUNK at a time every FTS_TICK_MS (a small write on the loop
+ * each), until done; it goes on at the next start where it stopped */
+#define FTS_TICK_MS 200
+static uv_timer_t fts_timer;
+static void fts_tick(uv_timer_t *h) {
+    if (CORE.quitting || !yc_store_fts_backfill()) { uv_timer_stop(h); uv_close((uv_handle_t *)h, NULL); }
+}
+static void fts_backfill_start(void) {
+    uv_timer_init(&CORE.loop, &fts_timer);
+    uv_unref((uv_handle_t *)&fts_timer);   /* it never keeps the loop */
+    uv_timer_start(&fts_timer, fts_tick, FTS_TICK_MS, FTS_TICK_MS);
+}
+
 /* CMD_REVEAL: a folder in the file manager, on the IO lane (it is looked at first: only a folder) */
 static void reveal_work(void *u) {
     uv_fs_t req;
@@ -1290,6 +1303,7 @@ static void core_main(void *arg) {
     yc_attach_sweep();
     yc_provider_sweep();
     yc_settings_load();
+    fts_backfill_start();   /* F3: the conversations of before the search, indexed a few at a time */
     if (!ENV.apart) env_arrived();   /* a client's first view is sent when it says hello (yc_greet) */
     uv_run(&CORE.loop, UV_RUN_DEFAULT);   /* commands that need the environment wait for it there (on_env_ready) */
     uv_run(&CORE.loop, UV_RUN_DEFAULT);   /* agents and shells finish exiting */

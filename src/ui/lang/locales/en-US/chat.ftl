@@ -179,3 +179,7 @@ chat-handoff-omitted = { $n ->
 chat-back-fresh = ↺ Back to here (new session)
 chat-back-fresh-tip = Go back to before this message in a new session: the agent cannot rewind this far itself, so it starts again with the conversation up to here and loses what it had in mind
 chat-report-from = From ycode: a report of a thread this one started
+chat-find = Find in this conversation
+chat-find-prev = Previous
+chat-find-next = Next
+chat-find-close = Close

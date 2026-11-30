@@ -460,7 +460,8 @@ typedef struct {
 } yc_handoff_opts;
 char *yc_handoff_make(const yc_item *items, int n, yc_handoff_opts *o);
 void yc_emit_checkpoints(yc_thread *t);
-void yc_reveal_later(const char *path);   /* core.c: a folder in the file manager, from the pool */   /* EV_CHECKPOINTS: turns, YC_REVERT_* bits, handoff_turn (core.c) */
+void yc_reveal_later(const char *path);
+char *yc_backup_serial(const char *folder, const char *rel);   /* backup.c: its saves' serial key (RK_BACKUP waits behind them) */   /* core.c: a folder in the file manager, from the pool */   /* EV_CHECKPOINTS: turns, YC_REVERT_* bits, handoff_turn (core.c) */
 char *yc_handoff_text(const yc_item *items, int n, int after, const char *from, const char *message);   /* after: 0 all; the default budget */
 size_t yc_handoff_budget(int window_tokens, size_t message);   /* G25: min(64 KB, 30% of the window less the message); 16 KB unknown (0) */
 char *yc_handoff_page(const yc_item *items, int n, int before, size_t budget);   /* read_thread: the items before seq `before` (0 all) */

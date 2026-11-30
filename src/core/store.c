@@ -212,12 +212,83 @@ static void migrate(void) {
         "ALTER TABLE worktrees ADD COLUMN opts TEXT",
         "PRAGMA user_version = 16",
     };
-    if (user_version() < 16) migrate_to(16, to16, sizeof to16 / sizeof to16[0]);
+    if (user_version() < 16 && !migrate_to(16, to16, sizeof to16 / sizeof to16[0])) return;
+    /* 17 (F3): the conversations' words, searched by FTS5 (trigram: any script, any part of a word). Contentless, deletes by
+     * rowid (contentless_delete), kept by triggers as items are written; the person's messages and the replies only (kinds
+     * 1, 2, 10: user, text, steer). The items there before are added later, a few at a time (yc_store_fts_backfill), up to
+     * the rowid they had now (ui_state "fts-backfill": next rowid, "fts-backfill-to": the last) */
+    static const char *const to17[] = {
+        "CREATE VIRTUAL TABLE IF NOT EXISTS items_fts USING fts5(text, content='', contentless_delete=1, tokenize='trigram')",
+        "CREATE TRIGGER IF NOT EXISTS items_fts_ai AFTER INSERT ON items WHEN new.kind IN (1, 2, 10) BEGIN"
+        " INSERT OR REPLACE INTO items_fts(rowid, text) VALUES (new.rowid, new.text); END",
+        "CREATE TRIGGER IF NOT EXISTS items_fts_ad AFTER DELETE ON items BEGIN DELETE FROM items_fts WHERE rowid = old.rowid; END",
+        "CREATE TRIGGER IF NOT EXISTS items_fts_au AFTER UPDATE OF text ON items BEGIN DELETE FROM items_fts WHERE rowid = old.rowid;"
+        " INSERT OR REPLACE INTO items_fts(rowid, text) SELECT new.rowid, new.text WHERE new.kind IN (1, 2, 10); END",
+        "INSERT OR REPLACE INTO ui_state(key, value) SELECT 'fts-backfill-to', COALESCE(MAX(rowid), 0) FROM items",
+        "INSERT OR REPLACE INTO ui_state(key, value) VALUES ('fts-backfill', '0')",
+        "PRAGMA user_version = 17",
+    };
+    if (user_version() < 17) migrate_to(17, to17, sizeof to17 / sizeof to17[0]);
+}
+
+/* F3: the next FTS_CHUNK items of before the search existed, into it; false when none are left. On the loop: a small write */
+#define FTS_CHUNK 100
+bool yc_store_fts_backfill(void) {
+    char *at = yc_store_get_ui("fts-backfill"), *to = yc_store_get_ui("fts-backfill-to");
+    long long from = at ? atoll(at) : -1, last = to ? atoll(to) : -1;
+    free(at);
+    free(to);
+    if (from < 0 || last < 0 || from > last) return false;
+    sqlite3_stmt *st = prep("SELECT MAX(rowid) FROM (SELECT rowid FROM items WHERE rowid > ? AND rowid <= ? ORDER BY rowid LIMIT ?)");
+    long long next = last + 1;
+    if (st) {
+        sqlite3_bind_int64(st, 1, from); sqlite3_bind_int64(st, 2, last); sqlite3_bind_int(st, 3, FTS_CHUNK);
+        if (sqlite3_step(st) == SQLITE_ROW && sqlite3_column_type(st, 0) != SQLITE_NULL) next = sqlite3_column_int64(st, 0);
+        sqlite3_finalize(st);
+    }
+    if (next <= last) {
+        st = prep("INSERT OR REPLACE INTO items_fts(rowid, text) SELECT rowid, text FROM items WHERE rowid > ? AND rowid <= ? AND kind IN (1, 2, 10)");
+        if (st) { sqlite3_bind_int64(st, 1, from); sqlite3_bind_int64(st, 2, next); step_done(st); }
+    }
+    char v[32];
+    snprintf(v, sizeof v, "%lld", next >= last ? last + 1 : next);
+    yc_store_put_ui("fts-backfill", v);
+    return next < last;
+}
+
+/* F3: what matches query (a phrase; 3 characters at least, trigram's), on a connection of its own (the pool): thread
+ * 0 every thread's (not the sub-agents'), else that one's; each a thread, seq and the item's text */
+bool yc_store_search(const char *query, int64_t thread, int limit, void (*hit)(void *u, int64_t thread, int seq, const char *text), void *u) {
+    if (!db_path || !query || strlen(query) < 3) return true;
+    sqlite3 *rd = NULL;
+    if (sqlite3_open_v2(db_path, &rd, SQLITE_OPEN_READONLY, NULL) != SQLITE_OK) { sqlite3_close(rd); return false; }
+    sqlite3_busy_timeout(rd, 2000);
+    yc_buf phrase = { 0 };   /* "the query", its quotes doubled */
+    yc_buf_puts(&phrase, "\"");
+    for (const char *p = query; *p; p++) { if (*p == '"') yc_buf_puts(&phrase, "\""); yc_buf_append(&phrase, p, 1); }
+    yc_buf_puts(&phrase, "\"");
+    const char *sql = thread
+        ? "SELECT i.thread_id, i.seq, i.text FROM items_fts f JOIN items i ON i.rowid = f.rowid WHERE items_fts MATCH ? AND i.thread_id = ?"
+          " ORDER BY i.seq LIMIT ?"
+        : "SELECT i.thread_id, i.seq, i.text FROM items_fts f JOIN items i ON i.rowid = f.rowid JOIN threads t ON t.id = i.thread_id"
+          " WHERE items_fts MATCH ? AND COALESCE(t.parent, 0) = 0 AND ? = 0 ORDER BY f.rank LIMIT ?";
+    sqlite3_stmt *st = NULL;
+    bool ok = sqlite3_prepare_v2(rd, sql, -1, &st, NULL) == SQLITE_OK;
+    if (ok) {
+        sqlite3_bind_text(st, 1, phrase.p, (int)phrase.len, SQLITE_TRANSIENT);
+        sqlite3_bind_int64(st, 2, thread);
+        sqlite3_bind_int(st, 3, limit);
+        while (sqlite3_step(st) == SQLITE_ROW) hit(u, sqlite3_column_int64(st, 0), sqlite3_column_int(st, 1), col(st, 2));
+        sqlite3_finalize(st);
+    }
+    yc_buf_free(&phrase);
+    sqlite3_close(rd);
+    return ok;
 }
 
 bool yc_store_open(const char *path) {
     if (sqlite3_open(path, &db) != SQLITE_OK) return false;
-    exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON;");
+    exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON;");   /* (F3: REPLACE's delete fires items' delete trigger) */
     exec("CREATE TABLE IF NOT EXISTS projects(id INTEGER PRIMARY KEY, name TEXT NOT NULL, path TEXT NOT NULL UNIQUE, created INTEGER);"
          "CREATE TABLE IF NOT EXISTS threads(id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,"
          "  title TEXT, agent_id TEXT, session_id TEXT, branch TEXT, worktree TEXT, created INTEGER, updated INTEGER);"

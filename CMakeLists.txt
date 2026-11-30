@@ -28,7 +28,7 @@ target_include_directories(yyjson PUBLIC third_party/yyjson/src)
 
 add_library(ycode_sqlite STATIC third_party/sqlite/sqlite3.c)
 target_include_directories(ycode_sqlite PUBLIC third_party/sqlite)
-target_compile_definitions(ycode_sqlite PRIVATE SQLITE_THREADSAFE=1 SQLITE_DEFAULT_WAL_SYNCHRONOUS=1 SQLITE_OMIT_LOAD_EXTENSION)
+target_compile_definitions(ycode_sqlite PRIVATE SQLITE_THREADSAFE=1 SQLITE_DEFAULT_WAL_SYNCHRONOUS=1 SQLITE_OMIT_LOAD_EXTENSION SQLITE_ENABLE_FTS5)   # FTS5: the conversations' search (F3)
 
 # ---- ycode's own code, one list per layer of src/ (CLAUDE.md, 目录) ----
 # A layer includes only the layers below it: tools/check-deps.sh checks that (tests/run.sh runs it).

@@ -1438,6 +1438,59 @@ bool ui_chat_test_view(int *anchor_seq, float *anchor_y, int *built, int *loaded
     return last_view.seq >= 0;
 }
 
+/* ---- ⌘F in a conversation (F3): its items whose text has the words (RK_THREADSEARCH with the thread, FTS5, 3 characters
+ * at least), one after another: the view goes to each (reveal, which tints it). Items not yet written to the database
+ * (the last second's) are not found ---- */
+#define FIND_HITS 500
+static struct { bool open, focus; int64_t thread; char query[128]; int cur; } CF;
+static int find_seqs[FIND_HITS], nfind;
+static bool test_find_open;
+void ui_chat_test_find(const char *q) { test_find_open = true; snprintf(CF.query, sizeof CF.query, "%s", q); CF.cur = -1; }
+int ui_chat_test_find_hits(int *cur) { *cur = CF.cur; return nfind; }
+void ui_chat_test_find_next(void) { CF.focus = false; if (nfind) CF.cur = (CF.cur + 1) % nfind; }
+
+static void find_go(ui_thread *t) {
+    if (CF.cur < 0 || CF.cur >= nfind) return;
+    t->reveal_seq = find_seqs[CF.cur];
+    t->reveal_frames = 4;
+}
+
+static void chat_find(cui_ctx *ui, ui_thread *t) {
+    if ((cui_shortcut(ui, CUI_MOD_PRIMARY, CUI_KEY_F) && !ui_editor_focused()) || test_find_open) {
+        if (!test_find_open) CF.query[0] = 0;
+        CF.open = CF.focus = true;
+        CF.thread = t->id;
+        CF.cur = test_find_open ? CF.cur : -1;
+        test_find_open = false;
+    }
+    if (!CF.open || CF.thread != t->id || t->id <= 0) return;
+    nfind = 0;
+    if (strlen(CF.query) >= 3) {
+        const ui_res *r = ui_res_use((yc_rkey){ RK_THREADSEARCH, t->id, 0, CF.query }, YC_PRIO_VISIBLE);
+        for (const char *line = r->blob; line && *line && nfind < FIND_HITS;) {
+            const char *tab = strchr(line, '\t');
+            if (tab) find_seqs[nfind++] = atoi(tab + 1);
+            const char *nl = strchr(line, '\n');
+            line = nl ? nl + 1 : NULL;
+        }
+    }
+    static int was_cur = -2;
+    if (CF.cur >= nfind) CF.cur = nfind ? 0 : -1;
+    cui_row(ui, .width = CUI_FILL, .pad_x = 16, .pad_y = 6, .gap = 6, .align = CUI_ALIGN_CENTER) {
+        bool enter = (kit_search_field(ui, "chat-find", CF.query, sizeof CF.query, TR(chat_find), CF.focus, NULL) & CUI_SUBMITTED) != 0;
+        CF.focus = false;
+        char count[32] = "";
+        if (strlen(CF.query) >= 3) snprintf(count, sizeof count, nfind ? "%d/%d" : "0", CF.cur + 1, nfind);
+        kit_text(ui, count, .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
+        bool up = kit_icon_button(ui, CUI_ICON_CHEVRON_UP, TR(chat_find_prev));
+        bool down = kit_icon_button(ui, CUI_ICON_CHEVRON_DOWN, TR(chat_find_next)) || enter;
+        if (nfind && (up || down)) CF.cur = CF.cur < 0 ? 0 : (CF.cur + (up ? nfind - 1 : 1)) % nfind;
+        if (kit_icon_button(ui, CUI_ICON_X, TR(chat_find_close)) || cui_key_pressed(ui, CUI_KEY_ESCAPE)) CF.open = false;
+    }
+    if (CF.cur != was_cur) { was_cur = CF.cur; find_go(t); }
+    kit_separator(ui);
+}
+
 /* Going to an item (a sub-agent's card from the list over the composer): its run and itself opened and it
  * tinted (the first frame), the view put a little above it; done again for a few frames, as the items
  * between get their real heights. */
@@ -1718,6 +1771,7 @@ void ui_conversation_of(cui_ctx *ui, ui_thread *t, bool focused) {
         t = body;
         /* nothing held (the first look, or the hold ran out): placeholders at once, fading in */
         if (items_loading && !t->wait_since) t->wait_since = KIT_AT_ONCE(cui_time(ui));
+        if (focused && self == t) chat_find(ui, t);   /* F3: ⌘F, the conversation's own words */
         cui_row(ui, .width = CUI_FILL, .height = CUI_FILL) {
             cui_column(ui, .width = CUI_FILL, .height = CUI_FILL) {
                 follow(ui, t);

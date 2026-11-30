@@ -28,7 +28,7 @@ F1（诊断）见 [`editor/lint.md`](../editor/lint.md)，F2（工作树）见 [
 
 | 编号 | 缺口 | 做法 | 级 | 量 |
 |---|---|---|---|---|
-| F3 | 对话里不能搜索；会话搜索只匹配标题和项目名 | SQLite 的 FTS5（amalgamation 里有，编译时打开）：items 的文字建一张外部内容的 FTS 表，随条目落盘更新。会话列表的搜索框多一组“内容里的命中”（资源 `RK_THREADSEARCH`，DB 或 IO 车道）；对话页 ⌘F 用同一张表定位到条目，再在页里高亮 | P1 | 中 |
+| F3（已做 11-30，见 docs/chat-review.md；页内不逐字高亮） | 对话里不能搜索；会话搜索只匹配标题和项目名 | SQLite 的 FTS5（amalgamation 里有，编译时打开）：items 的文字建一张外部内容的 FTS 表，随条目落盘更新。会话列表的搜索框多一组“内容里的命中”（资源 `RK_THREADSEARCH`，DB 或 IO 车道）；对话页 ⌘F 用同一张表定位到条目，再在页里高亮 | P1 | 中 |
 | F4 | 快捷键不能改 | `keys.c` 的表已经是唯一来源：加一层覆盖（设置里存“命令 id → 键”），设置页的只读列表每行加“录制”，冲突时标出两条。**主要工作量**：按键的处理处要统一从表里查（现在是“按键本身仍在起作用的地方处理”） | P2 | 中 |
 | F5 | 后台任务不能停止、看不到输出 | Codex：打开实验性 API 用 `backgroundTerminals/terminate`。Claude：没有控制请求，先只做“看输出”（任务的 `output_file`，经 core 读成资源），停止等 CLI 提供 | P2 | 中 |
 | F6 | ACP agent 没接 ycode 的 MCP 服务（`drv_acp.c:162` 发空数组） | `session/new` 的 `mcpServers` 填 HTTP 的那一项（URL 加带令牌的头）；agent 在 `initialize` 里没声明支持 HTTP 的 MCP 时不填 | P2 | 小 |

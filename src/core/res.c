@@ -60,6 +60,7 @@ static const provider PROVIDERS[] = {
     { RK_PERMS, YC_LANE_IO, false, yc_res_perms, NULL, WATCH_NONE, ID_NONE, 0 },   /* no prompt: whose they are, Full Disk Access */
     { RK_WTSUMMARY, YC_LANE_GIT, true, yc_res_wtsummary, NULL, WATCH_NONE, ID_THREAD_FOLDER, 0 },   /* the delete dialog's */
     { RK_PROBLEMS, YC_LANE_BULK, true, yc_res_problems, NULL, WATCH_PARENT, ID_ROOT, 0 },   /* lint step 2: a file's, with a checker */
+    { RK_THREADSEARCH, YC_LANE_DB, false, yc_res_threadsearch, NULL, WATCH_NONE, ID_NONE, 0 },   /* F3: the conversations' words (FTS5) */
 };
 
 /* how a key's id names its folder: ID_THREAD_FOLDER's (a thread's changes) with turn 0 are the working
@@ -403,7 +404,9 @@ static void compute(entry *e) {
     e->busy = true;
     e->last_run = now;
     char *key = task_key(e->key);
-    yc_sched(&(yc_task_opts){ .lane = p->lane, .prio = e->prio, .key = key }, job_work, job_done, j);
+    char *serial = e->key.kind == RK_BACKUP ? yc_backup_serial(folder, e->key.path) : NULL;   /* after a save of it asked before */
+    yc_sched(&(yc_task_opts){ .lane = p->lane, .prio = e->prio, .key = key, .serial = serial }, job_work, job_done, j);
+    free(serial);
     free(key);
 }
 
