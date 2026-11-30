@@ -37,6 +37,7 @@ void close_doc(void) {
     marks_keep();
     if (D.backed && D.path) ui_cmd(CMD_BACKUP_SAVE, 0, D.root, D.path, NULL, 0, 0);   /* closed with no edits: its backup goes */
     free(D.blk);
+    yc_symbols_free(D.syms, D.nsyms);
     yc_text_free(D.text);
     yc_history_free(D.hist);
     yc_highlighter_free(D.hl);

@@ -17,31 +17,100 @@ int find_block(int start) {
     return -1;
 }
 
-double ui_editor_blocks_max;   /* the longest scan for blocks (the bench reads it, U12) */
-
-void refresh_blocks(void) {
-    unsigned long v = D.hist ? yc_history_version(D.hist) : 0;
-    if (D.blk_text == (const void *)D.text && D.blk_version == v) return;
+/* the blocks of D's text at version v (NULL: none, a large file): folds follow them, a fold whose first line no longer
+ * starts one opens */
+static void set_blocks(yc_fold *blk, int nblk, unsigned long v) {
     free(D.blk);
-    D.blk = NULL;
-    D.nblk = 0;
-    if (D.text && yc_text_len(D.text) <= (2u << 20)) {   /* the scan runs again after each edit */
-        double t0 = yc_now();
-        size_t n = yc_text_len(D.text);
-        char *all = yc_text_dup(D.text, 0, n);
-        D.nblk = yc_fold_ranges(all, n, D.lang, 4, &D.blk);
-        free(all);
-        double took = yc_now() - t0;
-        if (took > ui_editor_blocks_max) ui_editor_blocks_max = took;
-    }
+    D.blk = blk;
+    D.nblk = nblk;
     D.blk_text = D.text;
     D.blk_version = v;
-    int w = 0;   /* folds follow their blocks: a fold whose first line no longer starts one opens */
+    int w = 0;
     for (int i = 0; i < D.nfold; i++) {
         int b = find_block(D.fold[i].start);
         if (b >= 0) { D.fold[w] = D.fold[i]; D.fold[w++].end = D.blk[b].end; }
     }
     D.nfold = w;
+}
+
+static void set_syms(yc_symbol *syms, int n, unsigned long v) {
+    yc_symbols_free(D.syms, D.nsyms);
+    D.syms = syms;
+    D.nsyms = n;
+    D.syms_ver = v;
+    D.syms_text = D.text;
+    D.syms_done = true;
+}
+
+static ed_doc *doc_of(uint64_t uid) {
+    for (int i = 0; i < YC_EDITORS; i++) if (eds[i].text && eds[i].uid == uid) return &eds[i];
+    for (int i = 0; i < nparked; i++) if (parked[i].text && parked[i].uid == uid) return &parked[i];
+    return NULL;
+}
+
+/* U12: the analysis thread's results to their documents; one for a version a document moved on from, or for one that
+ * went, is dropped (the document asks again) */
+void ed_an_collect(void) {
+    ed_an_result r;
+    while (ed_an_take(&r)) {
+        ed_doc *d = doc_of(r.uid);
+        unsigned long v = d && d->hist ? yc_history_version(d->hist) : 0;
+        if (!d || r.ver != v) { if (d && d->an_pending == r.ver) d->an_pending = 0; ed_an_result_free(&r); continue; }
+        ed_doc *was = ed;
+        ed = d;
+        D.an_pending = 0;
+        if (r.has_blocks) { set_blocks(r.blk, r.nblk, r.ver); r.blk = NULL; r.nblk = 0; }
+        if (r.has_syms) { set_syms(r.syms, r.nsyms, r.ver); r.syms = NULL; r.nsyms = 0; }
+        ed = was;
+        ed_an_result_free(&r);
+    }
+}
+
+double ui_editor_blocks_max;   /* the longest the UI thread spent on it in a frame (the bench reads it, U12) */
+static uint64_t uid_next;
+
+/* D's blocks (and, asked, its symbols) for its text now: at once for a small text; else a job for the analysis thread
+ * once the text has not changed for AN_SETTLE (at once when it has none yet), the last ones shown meanwhile. Blocks only
+ * up to 2 MB, symbols up to 4 MB */
+void ed_an_want(bool syms) {
+    if (!D.text) return;
+    double t0 = yc_now();
+    if (!D.uid) D.uid = ++uid_next;
+    unsigned long v = D.hist ? yc_history_version(D.hist) : 0;
+    if (v != D.seen_ver) { D.seen_ver = v; D.edit_at = t0; }
+    bool blocks_due = !(D.blk_text == (const void *)D.text && D.blk_version == v);
+    bool syms_due = syms && !(D.syms_done && D.syms_text == (const void *)D.text && D.syms_ver == v);
+    if (!blocks_due && !syms_due) return;
+    size_t n = yc_text_len(D.text);
+    bool want_blocks = blocks_due && n <= (2u << 20), want_syms = syms_due && n <= (4u << 20);
+    if (blocks_due && !want_blocks) set_blocks(NULL, 0, v);   /* too large: none */
+    if (syms_due && !want_syms) set_syms(NULL, 0, v);
+    if (!want_blocks && !want_syms) return;
+    const yc_language *sl = D.path ? yc_syn_detect(D.path) : NULL;
+    bool first = (want_blocks && D.blk_text != (const void *)D.text) || (want_syms && D.syms_text != (const void *)D.text);
+    if (n > AN_INLINE) {
+        if (D.an_pending == v) return;   /* its job is out */
+        if (!first && t0 - D.edit_at < AN_SETTLE) { cui_request_wakeup(D.ui, (float)(AN_SETTLE - (t0 - D.edit_at)) + 0.01f); return; }
+        char *all = yc_text_dup(D.text, 0, n);
+        bool sent = ed_an_submit(D.uid, v, all, n, D.lang, sl, want_blocks, want_syms);
+        if (sent) {
+            D.an_pending = v;
+            double took = yc_now() - t0;
+            if (took > ui_editor_blocks_max) ui_editor_blocks_max = took;
+            return;
+        }
+    }
+    char *all = yc_text_dup(D.text, 0, n);   /* small, or no thread: here */
+    if (want_blocks) { yc_fold *blk = NULL; int nb = yc_fold_ranges(all, n, D.lang, 4, &blk); set_blocks(blk, nb, v); }
+    if (want_syms) { yc_symbol *s = NULL; int ns = yc_symbols(all, n, sl, &s); set_syms(s, ns, v); }
+    free(all);
+    double took = yc_now() - t0;
+    if (took > ui_editor_blocks_max) ui_editor_blocks_max = took;
+}
+
+void refresh_blocks(void) {
+    ed_an_collect();
+    ed_an_want(false);
 }
 
 /* the row of a line; a hidden line gives its fold's row */

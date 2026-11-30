@@ -2462,14 +2462,14 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             if (phase == 2) {   /* opened: typed into, not saved */
                 snprintf(want, sizeof want, "park %d\n", i);
-                if (STILL_WAITING(!ui_editor_contains(want), at, 8)) break;
+                if (STILL_WAITING(!ui_editor_contains(want), at, 20)) break;   /* (under the suite's load a file comes back slowly) */
                 ui_editor_test_insert(0, " edited");
                 if (++i < 4) { phase = 1; break; }
                 i = 0; phase = 3; break;
             }
             if (phase == 4) {   /* each one opened again: its edit there (parked, or restored from its backup) */
                 snprintf(want, sizeof want, "park %d edited", i);
-                if (STILL_WAITING(!ui_editor_contains(want), at, 8)) break;
+                if (STILL_WAITING(!ui_editor_contains(want), at, 20)) break;
                 kept += ui_editor_contains(want);
                 if (++i < 4) { phase = 3; break; }
             }

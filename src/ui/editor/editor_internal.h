@@ -110,6 +110,16 @@ typedef struct ed_doc {
     yc_bookmarks *bm;                  /* its bookmarked lines (on the heap: the text's listener keeps the pointer) */
     int format_seq;                    /* a CMD_FORMAT waiting for its answer, 0 none */
     unsigned long format_ver;          /* the history version it was asked at: edits since, and the answer is dropped */
+    /* U12: the analysis thread's (analysis.c): this document's id (0 none yet), the version a job is out for (0 none),
+     * when its text last changed; its symbols (the outline) for syms_ver of syms_text */
+    uint64_t uid;
+    unsigned long an_pending, seen_ver;
+    double edit_at;
+    yc_symbol *syms;
+    int nsyms;
+    unsigned long syms_ver;
+    const void *syms_text;
+    bool syms_done;
     struct fold_motion {               /* a block folding or unfolding (Winc's fold animation, 160 ms) */
         bool on, folding;
         int line, k;                   /* the fold's first line; the lines it hides */
@@ -152,6 +162,19 @@ typedef struct {
 #define PULSE 0.6f                 /* seconds the lines changed on disk stay tinted (Winc's DIFF_PULSE) */
 
 typedef struct { int key; bool shift, alt, cmd; const char *text; size_t n; } ed_action;   /* a key or text, done at each caret */
+
+/* ---- the analysis thread (analysis.c, U12) ---- */
+#define AN_INLINE (64u << 10)   /* texts this small: worked out at once on the UI thread (about a tenth of a ms) */
+#define AN_SETTLE 0.3           /* a larger one: after its text has not changed for this long (the old result shown meanwhile) */
+typedef struct { uint64_t uid; unsigned long ver; bool has_blocks, has_syms; yc_fold *blk; int nblk; yc_symbol *syms; int nsyms; } ed_an_result;
+/* text is taken (freed by the analysis); false: no thread (it was freed: work it out inline) */
+bool ed_an_submit(uint64_t uid, unsigned long ver, char *text, size_t n, const yc_language *lang, const yc_language *sym_lang,
+                  bool blocks, bool syms);
+bool ed_an_take(ed_an_result *out);   /* a finished result, the UI thread's to keep or free */
+void ed_an_result_free(ed_an_result *r);
+long ed_an_runs(void);
+void ed_an_collect(void);             /* fold.c: finished results given to their documents */
+void ed_an_want(bool syms);           /* fold.c: the current document's analysis up to date, or asked for */
 
 extern ed_doc eds[YC_EDITORS];
 extern ed_doc *ed;

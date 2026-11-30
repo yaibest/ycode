@@ -1747,27 +1747,13 @@ bool ui_editor_status(ui_doc_status *s) {
 }
 
 /* the open document's symbols, worked out again when its text changes; NULL with *n 0 when none */
-const yc_symbol *ui_editor_symbols(int *n) {
-    static yc_symbol *syms;
-    static int count;
-    static const yc_text *seen;
-    static unsigned long version;
-    static bool computed;   /* U3: worked out for (seen, version), even when it found none (syms NULL) */
+const yc_symbol *ui_editor_symbols(int *n) {   /* U12: the document's own, from the analysis thread for a large text */
     *n = 0;
-    if (!D.text || yc_text_len(D.text) > (4u << 20)) return NULL;
-    unsigned long v = D.hist ? yc_history_version(D.hist) : 0;
-    if (seen != D.text || version != v || !computed) {
-        computed = true;
-        yc_symbols_free(syms, count);
-        size_t len = yc_text_len(D.text);
-        char *all = yc_text_dup(D.text, 0, len);
-        count = yc_symbols(all, len, D.path ? yc_syn_detect(D.path) : NULL, &syms);
-        free(all);
-        seen = D.text;
-        version = v;
-    }
-    *n = count;
-    return syms;
+    if (!D.text) return NULL;
+    ed_an_collect();
+    ed_an_want(true);
+    *n = D.nsyms;
+    return D.syms;
 }
 
 /* the name at or just before the caret (the document's language's rule), its language and the path */

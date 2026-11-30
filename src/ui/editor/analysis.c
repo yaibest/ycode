@@ -1,0 +1,120 @@
+/* The editor's document analysis (U12, docs/design/editor/analysis-thread.md): a thread of the editor's own that works
+ * out a document's folding blocks and its symbols (the outline) from a snapshot of its text, off the UI thread (a
+ * 1.5 MB source file took 2.5 ms of each keystroke). It never touches CUI.
+ *
+ * A job is a snapshot (a blob: the UI thread does not touch it after submitting) with the document's id and history
+ * version; a newer job of the same document replaces one still queued. A result comes back with the same id and
+ * version, and the UI drops it when the document moved on or went. The queue and the finished list are the only shared
+ * state, under one lock (an_lock); nothing is called and nothing large is allocated while it is held. */
+#include "ui/editor/editor_internal.h"
+#include "os/wake.h"
+#include <uv.h>
+
+#define AN_QUEUE 8    /* jobs waiting (a document each); past it the oldest goes (its document asks again) */
+#define AN_DONE 16    /* results not taken yet; past it the oldest is dropped (freed) */
+
+typedef struct {
+    uint64_t uid;
+    unsigned long ver;
+    char *text;
+    size_t n;
+    const yc_language *lang, *sym_lang;
+    bool blocks, syms;
+} an_job;
+
+static struct {
+    uv_mutex_t lock;   /* an_lock: guards queue, done, quit (the worker and the UI thread) */
+    uv_cond_t wake;
+    uv_thread_t th;
+    bool up, quit;
+    an_job queue[AN_QUEUE];
+    int nqueue;
+    ed_an_result done[AN_DONE];
+    int ndone;
+    long runs;         /* jobs worked out (the self tests and the bench read it) */
+} AN;
+
+static void result_free(ed_an_result *r) { free(r->blk); yc_symbols_free(r->syms, r->nsyms); memset(r, 0, sizeof *r); }
+
+static void an_main(void *arg) {
+    (void)arg;
+    for (;;) {
+        uv_mutex_lock(&AN.lock);
+        while (!AN.nqueue && !AN.quit) uv_cond_wait(&AN.wake, &AN.lock);
+        if (AN.quit) { uv_mutex_unlock(&AN.lock); return; }
+        an_job j = AN.queue[0];
+        memmove(&AN.queue[0], &AN.queue[1], sizeof AN.queue[0] * (size_t)(AN.nqueue - 1));
+        AN.nqueue--;
+        uv_mutex_unlock(&AN.lock);
+        ed_an_result r;
+        memset(&r, 0, sizeof r);
+        r.uid = j.uid;
+        r.ver = j.ver;
+        if (j.blocks) { r.has_blocks = true; r.nblk = yc_fold_ranges(j.text, j.n, j.lang, 4, &r.blk); }
+        if (j.syms) { r.has_syms = true; r.nsyms = yc_symbols(j.text, j.n, j.sym_lang, &r.syms); }
+        free(j.text);
+        ed_an_result dropped;
+        memset(&dropped, 0, sizeof dropped);
+        uv_mutex_lock(&AN.lock);
+        if (AN.ndone == AN_DONE) { dropped = AN.done[0]; memmove(&AN.done[0], &AN.done[1], sizeof AN.done[0] * (AN_DONE - 1)); AN.ndone--; }
+        AN.done[AN.ndone++] = r;
+        AN.runs++;
+        uv_mutex_unlock(&AN.lock);
+        result_free(&dropped);   /* (outside the lock) */
+        yc_wake_ui();
+    }
+}
+
+static void an_start(void) {
+    if (AN.up) return;
+    AN.up = true;
+    yc_symbol *none = NULL;
+    yc_symbols("", 0, NULL, &none);   /* its patterns compiled here, on the UI thread, not first by the worker */
+    uv_mutex_init(&AN.lock);
+    uv_cond_init(&AN.wake);
+    if (uv_thread_create(&AN.th, an_main, NULL) != 0) AN.up = false;   /* none: worked out inline (ed_an_submit says) */
+}
+
+bool ed_an_submit(uint64_t uid, unsigned long ver, char *text, size_t n, const yc_language *lang, const yc_language *sym_lang,
+                  bool blocks, bool syms) {
+    an_start();
+    if (!AN.up) { free(text); return false; }
+    char *gone = NULL;
+    uv_mutex_lock(&AN.lock);
+    int at = -1;
+    for (int i = 0; i < AN.nqueue; i++) if (AN.queue[i].uid == uid) at = i;
+    if (at >= 0) {   /* still waiting: the newer text, and what either asked for */
+        gone = AN.queue[at].text;
+        blocks |= AN.queue[at].blocks;
+        syms |= AN.queue[at].syms;
+    } else if (AN.nqueue == AN_QUEUE) {   /* the oldest goes: its document submits again when it looks */
+        gone = AN.queue[0].text;
+        memmove(&AN.queue[0], &AN.queue[1], sizeof AN.queue[0] * (AN_QUEUE - 1));
+        at = --AN.nqueue;
+        AN.nqueue++;
+    } else at = AN.nqueue++;
+    AN.queue[at] = (an_job){ uid, ver, text, n, lang, sym_lang, blocks, syms };
+    uv_cond_signal(&AN.wake);
+    uv_mutex_unlock(&AN.lock);
+    free(gone);
+    return true;
+}
+
+bool ed_an_take(ed_an_result *out) {
+    if (!AN.up) return false;
+    uv_mutex_lock(&AN.lock);
+    bool got = AN.ndone > 0;
+    if (got) { *out = AN.done[0]; memmove(&AN.done[0], &AN.done[1], sizeof AN.done[0] * (size_t)(AN.ndone - 1)); AN.ndone--; }
+    uv_mutex_unlock(&AN.lock);
+    return got;
+}
+
+long ed_an_runs(void) {
+    if (!AN.up) return 0;
+    uv_mutex_lock(&AN.lock);
+    long n = AN.runs;
+    uv_mutex_unlock(&AN.lock);
+    return n;
+}
+
+void ed_an_result_free(ed_an_result *r) { result_free(r); }
