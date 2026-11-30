@@ -161,7 +161,7 @@ char *yc_git_worktree_add(const char *repo, const char *branch, const char *path
     char *out = NULL;
     int rc = yc_run_merged(repo, argv, &out, 64u << 10);
     if (rc == 0) { free(out); return NULL; }
-    char *e = out && *out ? yc_strdup(out) : yc_printf("git worktree add failed (exit %d).", rc);
+    char *e = out && *out ? yc_strdup(out) : yc_t("core-git-op-failed", "worktree add", NULL);
     free(out);
     size_t n = strlen(e);
     while (n && (e[n - 1] == '\n' || e[n - 1] == ' ')) e[--n] = 0;
@@ -218,7 +218,7 @@ char *yc_git_commit(const char *repo, const char *message, const char *paths, bo
         for (char *p = strtok(list, "\n"); p; p = strtok(NULL, "\n")) argv[k++] = p;
         argv[k] = NULL;
         if (yc_run_merged(repo, argv, &out, 1 << 20) != 0) {
-            char *e = yc_printf("git add failed: %s", out ? out : "");
+            char *e = yc_t("core-git-op-failed", "add", out ? out : "");
             free(out); free(list); free(argv);
             return e;
         }
@@ -242,7 +242,7 @@ char *yc_git_commit(const char *repo, const char *message, const char *paths, bo
         out = NULL;
         if (any != 1 && !amend) {
             char *add[] = { "git", "add", "-A", NULL };
-            if (yc_run_merged(repo, add, &out, 1 << 20) != 0) { char *e = yc_printf("git add failed: %s", out ? out : ""); free(out); free(argv); return e; }
+            if (yc_run_merged(repo, add, &out, 1 << 20) != 0) { char *e = yc_t("core-git-op-failed", "add", out ? out : ""); free(out); free(argv); return e; }
             free(out);
             out = NULL;
         }
@@ -255,10 +255,10 @@ char *yc_git_commit(const char *repo, const char *message, const char *paths, bo
     int rc = yc_run_merged(repo, argv, &out, 1 << 20);
     free(argv);
     free(list);
-    if (rc != 0) { char *e = yc_printf("git commit failed: %s", out ? out : ""); free(out); return e; }
+    if (rc != 0) { char *e = yc_t("core-git-op-failed", "commit", out ? out : ""); free(out); return e; }
     if (summary) {
         char *log = NULL, *one[] = { "git", "log", "-1", "--format=%h %s", NULL };
-        if (yc_run(repo, one, NULL, &log, 1 << 12) == 0 && log) { size_t n = strcspn(log, "\n"); *summary = yc_printf("Committed %.*s", (int)n, log); }
+        if (yc_run(repo, one, NULL, &log, 1 << 12) == 0 && log) { size_t n = strcspn(log, "\n"); *summary = yc_strndup(log, n);   /* "abc1234 its subject": the job says it (YC_T) */ }
         free(log);
     }
     free(out);
@@ -271,7 +271,7 @@ char *yc_git_discard(const char *repo, const char *path) {
     char *out = NULL;
     char *argv[] = { "git", "checkout", "HEAD", "--", (char *)path, NULL };
     int rc = yc_run_merged(repo, argv, &out, 1 << 16);
-    char *e = rc ? yc_printf("git checkout failed: %s", out ? out : "") : NULL;
+    char *e = rc ? yc_t("core-git-op-failed", "checkout", out ? out : "") : NULL;
     free(out);
     return e;
 }
@@ -283,14 +283,14 @@ char *yc_git_stage_text(const char *repo, const char *path, const char *text, co
     if (!text) {
         char *rm[] = { "git", "rm", "--cached", "-q", "--", (char *)path, NULL };
         int rc = yc_run_merged(repo, rm, &out, 1 << 16);
-        char *e = rc ? yc_printf("git rm --cached failed: %s", out ? out : "") : NULL;
+        char *e = rc ? yc_t("core-git-op-failed", "rm --cached", out ? out : "") : NULL;
         free(out);
         return e;
     }
     static unsigned counter;
     char *tmp = yc_printf("%s/stage-%u-%u.tmp", tmp_dir, (unsigned)time(NULL), counter++);
     FILE *f = fopen(tmp, "wb");
-    if (!f) { char *e = yc_printf("could not write %s", tmp); free(tmp); return e; }
+    if (!f) { char *e = yc_t("core-write-failed", tmp, NULL); free(tmp); return e; }
     size_t n = strlen(text);
     bool ok = fwrite(text, 1, n, f) == n;
     ok = fclose(f) == 0 && ok;
@@ -298,7 +298,7 @@ char *yc_git_stage_text(const char *repo, const char *path, const char *text, co
     if (ok) {
         char *hash[] = { "git", "hash-object", "-w", "--no-filters", "--", tmp, NULL };
         if (yc_run(repo, hash, NULL, &out, 1 << 10) != 0 || !out) err = yc_strdup("git hash-object failed");
-    } else err = yc_printf("could not write %s", tmp);
+    } else err = yc_t("core-write-failed", tmp, NULL);
     remove(tmp);
     free(tmp);
     if (err) { free(out); return err; }
@@ -318,7 +318,7 @@ char *yc_git_stage_text(const char *repo, const char *path, const char *text, co
     char *update[] = { "git", "update-index", "--add", "--cacheinfo", info, NULL };
     char *uo = NULL;
     int rc = yc_run_merged(repo, update, &uo, 1 << 16);
-    if (rc) err = yc_printf("git update-index failed: %s", uo ? uo : "");
+    if (rc) err = yc_t("core-git-op-failed", "update-index", uo ? uo : "");
     free(uo);
     free(info);
     free(mode);
@@ -330,7 +330,7 @@ char *yc_git_push(const char *repo) {
     char *argv[] = { "git", "push", "-u", "origin", "HEAD", NULL };
     char *out = NULL;
     int rc = yc_run_merged(repo, argv, &out, 1 << 20);
-    if (rc != 0) { char *e = yc_printf("git push failed: %s", out ? out : ""); free(out); return e; }
+    if (rc != 0) { char *e = yc_t("core-git-op-failed", "push", out ? out : ""); free(out); return e; }
     free(out);
     return NULL;
 }
@@ -381,7 +381,7 @@ char *yc_git_switch(const char *repo, const char *name, int how) {
     else if (how == YC_SWITCH_TRACK) { argv[2] = "--track"; argv[3] = (char *)name; }
     else argv[2] = (char *)name;
     int rc = yc_run_merged(repo, argv, &out, 1 << 20);
-    char *e = rc ? yc_printf("git switch failed: %s", out ? out : "") : NULL;
+    char *e = rc ? yc_t("core-git-op-failed", "switch", out ? out : "") : NULL;
     free(out);
     return e;
 }
@@ -390,7 +390,7 @@ char *yc_git_pull(const char *repo) {
     char *argv[] = { "git", "pull", "--ff-only", NULL };
     char *out = NULL;
     int rc = yc_run_merged(repo, argv, &out, 1 << 20);
-    char *e = rc ? yc_printf("git pull failed: %s", out ? out : "") : NULL;
+    char *e = rc ? yc_t("core-git-op-failed", "pull", out ? out : "") : NULL;
     free(out);
     return e;
 }
@@ -399,7 +399,7 @@ char *yc_git_fetch(const char *repo) {
     char *argv[] = { "git", "fetch", "--all", "--prune", NULL };
     char *out = NULL;
     int rc = yc_run_merged(repo, argv, &out, 1 << 20);
-    char *e = rc ? yc_printf("git fetch failed: %s", out ? out : "") : NULL;
+    char *e = rc ? yc_t("core-git-op-failed", "fetch", out ? out : "") : NULL;
     free(out);
     return e;
 }
@@ -421,7 +421,24 @@ bool yc_git_ref_exists(const char *repo, const char *ref) {
     return rc == 0;
 }
 
-char *yc_git_checkpoint(const char *repo, const char *ref, const char *index_path) {
+/* the repository's own index (.git/index, or a worktree's): copied as a long-lived checkpoint index's start */
+static bool copy_git_index(const char *repo, const char *to) {
+    char *argv[] = { "git", "rev-parse", "--git-path", "index", NULL };
+    char *out = NULL;
+    if (yc_run(repo, argv, NULL, &out, 4096) != 0 || !out) { free(out); return false; }
+    char *rel = trim_line(out);
+    char *from = rel[0] == '/' ? yc_strdup(rel) : yc_printf("%s/%s", repo, rel);
+    size_t n = 0;
+    char *data = yc_read_file(from, 512u << 20, &n);
+    bool ok = data && yc_write_atomic(to, data, n);
+    free(data);
+    free(from);
+    free(out);
+    return ok;
+}
+
+char *yc_git_checkpoint(const char *repo, const char *ref, const char *index_path, bool keep) {
+    if (keep && !yc_file_exists(index_path)) copy_git_index(repo, index_path);   /* its stat data from the start */
     char *idx = yc_printf("GIT_INDEX_FILE=%s", index_path);
     /* commits need an identity even when the user has none configured */
     char *env[] = { idx, "GIT_AUTHOR_NAME=ycode", "GIT_AUTHOR_EMAIL=ycode@localhost", "GIT_COMMITTER_NAME=ycode",
@@ -429,8 +446,14 @@ char *yc_git_checkpoint(const char *repo, const char *ref, const char *index_pat
     char *out = NULL, *err = NULL;
     bool has_head = yc_git_ref_exists(repo, "HEAD");
     char *rt_head[] = { "git", "read-tree", "HEAD", NULL };
+    char *rt_keep[] = { "git", "read-tree", "-m", "HEAD", NULL };   /* K2: what matches HEAD keeps its stat data */
     char *rt_empty[] = { "git", "read-tree", "--empty", NULL };
-    if (yc_run(repo, has_head ? rt_head : rt_empty, env, NULL, 0) != 0) { err = yc_strdup("git read-tree failed"); goto done; }
+    char **rt = !has_head ? rt_empty : keep && yc_file_exists(index_path) ? rt_keep : rt_head;
+    if (yc_run(repo, rt, env, NULL, 0) != 0) {
+        if (rt != rt_keep) { err = yc_strdup("git read-tree failed"); goto done; }
+        remove(index_path);   /* the kept one unreadable (another git's version, broken): from nothing, as before */
+        if (yc_run(repo, rt_head, env, NULL, 0) != 0) { err = yc_strdup("git read-tree failed"); goto done; }
+    }
     char *add[] = { "git", "add", "-A", "--", ".", NULL };
     if (yc_run(repo, add, env, NULL, 0) != 0) { err = yc_strdup("git add failed"); goto done; }
     char *wt[] = { "git", "write-tree", NULL };
@@ -446,7 +469,7 @@ char *yc_git_checkpoint(const char *repo, const char *ref, const char *index_pat
     free(commit);
 done:
     free(out);
-    remove(index_path);
+    if (!keep || err) remove(index_path);   /* a kept one that failed: made again next time */
     free(idx);
     return err;
 }
@@ -473,7 +496,7 @@ char *yc_git_changes_between(const char *repo, const char *a, const char *b, yc_
 char *yc_git_restore(const char *repo, const char *ref) {
     char *restore[] = { "git", "restore", "--source", (char *)ref, "--worktree", "--", ".", NULL };
     char *out = NULL;
-    if (yc_run_merged(repo, restore, &out, 1 << 20) != 0) { char *e = yc_printf("git restore failed: %s", out ? out : ""); free(out); return e; }
+    if (yc_run_merged(repo, restore, &out, 1 << 20) != 0) { char *e = yc_t("core-git-op-failed", "restore", out ? out : ""); free(out); return e; }
     free(out);
     /* files the snapshot does not have go too (ignored files stay) */
     char *ls[] = { "git", "diff", "--name-only", "-z", "--diff-filter=A", (char *)ref, NULL };

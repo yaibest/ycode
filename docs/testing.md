@@ -25,3 +25,11 @@
 - **修缺陷先让断言在旧代码上失败**：第 1 批的做法是临时把修复改回旧行为（或加一个临时的环境变量开关），确认场景失败，再恢复。用来复用数据目录手动跑的场景，测试用的文件名要每次不同（PARKFULL 带时间戳），否则上次留下的备份会让旧代码也通过。
 - 新的环境变量：`YCODE_WORKTREES_DIR`（新工作树的根目录，`run.sh` 指到临时目录，默认 `~/ycode/worktrees`）、`YCODE_WT_SLOW=<秒>`（创建工作树前先跑一个可取消的 `sleep`，WTCANCEL 用）。mock：数据目录里有 `mock-claude-lost` 时 `mock_claude.py` 带 `--resume` 启动就在 `system/init` 之前退出（G3）；`mock_codex.py` 认 `turn/interrupt`，“steady”的一轮被中断时以 `interrupted` 结束（G2）。
 - 第 1 批加的场景：GITROOT（A1）、PARKFULL（A3）、STOPEARLY（G1）、LATESTOP（G2，mock-codex）、续接失败（G3，mock-claude）、REVERT（登记，mock-claude）、WTFAIL、WTCANCEL（C1）；单元测试 `test_proc` 的 cwd 用例（A2）、`test_pty`（C2）。
+
+- **第 2 批加的**：`tests/fake_git.sh`（经 `YCODE_TEST_BIN` 放在 PATH 之前；`YCODE_FAKE_GIT_FAILS=<文件>` 里的数字是接下来要被杀掉的 `git status` 次数，`YCODE_FAKE_GIT_SLOW=<秒>` 让 push 先睡）。场景：GITRETRY（A5）、WTDELETE、WTRESTORE、WTCRASH（`YCODE_WT_DIE_AT=<步>` 让 core 在那一步之后 `_exit`）、QUITPUSH（C4，退出要在 3 秒内）、GITCANCEL（C5）、SWITCHBACK（G20）；单元测试 `test_store`（迁移到 11 及以后、线程号不复用）、`test_res` 的键满淘汰、`test_proc` 的 `yc_write_atomic`、`yc_run_bytes_head`、`${}` 展开；`run.sh` 末尾检查没有客户端的 core 会自己退出。在别的场景之前插入会改变“最新的会话”的场景时，要自己建、自己删会话（LATESTOP 就是这样），不然后面 `REUSE` 的场景会接着用它。
+
+## 并行的全量（T3，2026-11-30）
+
+- `tests/run.sh` 的场景分成组（`#@ group <号> [serial]`，在文件末尾的 `#@@ groups` 之后），每组从 `fresh` 开始、有自己的临时数据目录（`WORK`），`JOBS`（默认 4）组同时跑；标了 `serial` 的组（30 MB 终端洪水，量帧时间）在别的组都跑完后单独跑。输出按组的顺序打印。`GROUPS=3,6 tests/run.sh` 只跑那几组。前面的检查（单元测试、kit、i18n、层、选项登记）照旧先串行跑。
+- 原来一个数据目录里接连跑的长段在四处切开（编辑器、光标动画、Markdown 分屏、慢 shell、草稿选项），每段开头补一次 `fresh` 和一次基础运行。组内的场景仍然按顺序共用数据目录，新场景加在哪一组就依赖那一组前面留下的状态。
+- 2026-11-30 本机：串行约 2 小时（同时还有构建在跑），并行 12.5 分钟，220 项。

@@ -79,12 +79,12 @@ static bool write_cfg(const char *path, const char *url, const char *key) {
 int yc_curl_get(const char *cfg, const char *url, const char *key, char **out, size_t *body, char **err) {
     *out = NULL;
     *body = 0;
-    if (!write_cfg(cfg, url, key)) { yc_replace(err, "Could not write a temporary file in the data folder."); return 0; }
+    if (!write_cfg(cfg, url, key)) { yc_replace(err, YC_T("core-provider-tmp-failed")); return 0; }
     char *argv[] = { "curl", "-K", (char *)cfg, NULL };
     int rc = yc_run(NULL, argv, NULL, out, MODELS_BODY_MAX);
     remove(cfg);
     if (rc == YC_RUN_FAILED && !*out) { yc_replace(err, "curl could not be run (is it installed?)."); return 0; }
-    if (rc == YC_RUN_TIMEOUT || rc == YC_RUN_CANCELLED) { free(*out); *out = NULL; yc_replace(err, "The request took too long."); return 0; }
+    if (rc == YC_RUN_TIMEOUT || rc == YC_RUN_CANCELLED) { free(*out); *out = NULL; yc_replace(err, YC_T("core-provider-too-long")); return 0; }
     const char *nl = *out ? strrchr(*out, '\n') : NULL;
     *body = nl ? (size_t)(nl - *out) : 0;
     return nl ? atoi(nl + 1) : 0;
@@ -119,7 +119,7 @@ static void fetch_after(void *u, bool ran) {
     yc_msg *m = yc_msg_new(EV_PROVIDER_MODELS);
     m->seq = j->seq;
     m->i1 = ran && j->models;
-    m->s1 = yc_strdup(j->models ? NULL : j->err ? j->err : "No models listed.");
+    m->s1 = yc_strdup(j->models ? NULL : j->err ? j->err : YC_T("core-provider-no-models"));
     m->s2 = yc_strdup(j->models);
     yc_emit(m);   /* to the client that asked (route.c) */
     for (int i = 0; i < j->nurls; i++) free(j->urls[i]);
@@ -142,7 +142,7 @@ void yc_provider_models(int64_t seq, const char *url, const char *key, const cha
     static unsigned counter;
     j->cfg = yc_printf("%s/curl-%u-%u.cfg", CORE.data_dir, (unsigned)uv_os_getpid(), ++counter);
     if (!j->nurls || j->err) {
-        if (!j->err) j->err = yc_strdup("No URL.");
+        if (!j->err) j->err = yc_strdup(YC_T("core-provider-no-url"));
         fetch_after(j, true);
         return;
     }

@@ -34,3 +34,4 @@ files-outline = 大纲
 files-no-symbols = 这个文件中没有符号
 files-open-for-symbols = 打开一个文件以查看它的符号
 files-select-thread = 选择一个会话以查看它的文件夹。
+files-more-not-listed = 还有 { $n } 项没有列出

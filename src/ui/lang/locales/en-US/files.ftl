@@ -34,3 +34,4 @@ files-outline = Outline
 files-no-symbols = No symbols in this file
 files-open-for-symbols = Open a file to see its symbols
 files-select-thread = Select a thread to see its folder.
+files-more-not-listed = { $n } more not listed

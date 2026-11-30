@@ -196,6 +196,7 @@ typedef struct {
     char **names;
     bool *dirs;
     int n;
+    int more;                     /* entries past the core's limit, not listed (B6), 0 none */
 } ui_dir;
 
 typedef struct {

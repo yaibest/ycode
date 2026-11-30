@@ -442,7 +442,7 @@ static cui_scroll_info tree_si;                /* the tree's scroll, last frame 
 static int rows_under(const char *path) {
     const ui_dir *d = find_dir(path);
     if (!d) return 0;
-    int n = d->n + (NEW.on && !strcmp(NEW.parent, path));
+    int n = d->n + (NEW.on && !strcmp(NEW.parent, path)) + (d->more > 0);
     for (int i = 0; i < d->n; i++) {
         if (!d->dirs[i]) continue;
         char *child = *path ? yc_printf("%s/%s", path, d->names[i]) : yc_strdup(d->names[i]);
@@ -525,6 +525,13 @@ static void tree(cui_ctx *ui, int64_t root, const char *path, int depth) {
         if (d->dirs[i] && kit_fold_begin(ui, fold, open, (float)rows_under(child) * UI_TREE_ROW)) { tree(ui, root, child, depth + 1); kit_fold_end(ui); }
         cui_pop_id(ui);
         free(child);
+    }
+    if (d->more > 0) {   /* B6: the core listed 4096; the rest said, not hidden */
+        char line[96];
+        TRF(line, sizeof line, files_more_not_listed, TN("n", d->more));
+        cui_row(ui, .width = CUI_FILL, .height = CUI_PX(UI_TREE_ROW), .align = CUI_ALIGN_CENTER, .pad_left = 48 + (float)depth * UI_TREE_INDENT) {
+            kit_text(ui, line, .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
+        }
     }
 }
 

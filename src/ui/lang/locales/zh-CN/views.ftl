@@ -76,3 +76,5 @@ threads-delete-ahead = { $n } 个自己的提交：分支 { $branch } 保留。
 threads-delete-ignored = { $n } 个被忽略的文件（{ $size }）不在快照里，会一起删掉：
 threads-delete-ok = 删除
 res-too-many = 同时打开的内容太多；请关掉一些标签或面板。
+tabs-too-many = 打开的标签太多：请关掉一些再打开。
+drafts-too-many = 未发送的新会话草稿太多：请先发送或关掉一些。

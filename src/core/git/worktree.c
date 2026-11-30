@@ -285,7 +285,7 @@ static void del_work(void *u) {
         if (!dir_exists(j->path)) break;   /* already gone: nothing to keep */
         {
             char *idx = yc_printf("%s/trash-%lld.index", CORE.data_dir, (long long)j->wt);
-            char *e = yc_git_checkpoint(j->path, j->trash, idx);
+            char *e = yc_git_checkpoint(j->path, j->trash, idx, false);
             remove(idx);
             free(idx);
             if (e) { j->ok = false; j->err = e; }   /* not deleted without its snapshot */

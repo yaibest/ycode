@@ -17,7 +17,7 @@
 | T5 | 测试钩子（`ui_*_test_*`）散在每个视图的生产代码里，随 Release 发布 | 用 `#if YCODE_SELFTEST` 包起来；Release 加 `-DYCODE_SELFTEST=OFF`（见 K10），基准构建保留 | P2 | 小 |
 | T6 | 基准不覆盖大仓库和大文档 | [`performance/benchmarks-budgets.md`](../performance/benchmarks-budgets.md) | P1 | 中 |
 | T7（已做 11-30） | Linux 的代码从没执行过 | `tools/package-linux.sh` 的镜像里构建后跑 `ycode_unit`。A2 之类的问题在这里拦住 | P1 | 小 |
-| T8 | 缺的单元测试：`${}` 展开和续接身份；“空闲到期 core 自动退出”；层级缩进只有截图 | 前两个加进 `tests/unit/` 和 `run.sh` 的 core 那组；缩进加几何断言（子行的 x 比组标题大 `KIT_CHILD_INDENT`） | P2 | 小 |
+| T8（大部分已做 11-30：`${}` 展开、空闲退出；续接身份和缩进的几何断言还没有） | 缺的单元测试：`${}` 展开和续接身份；“空闲到期 core 自动退出”；层级缩进只有截图 | 前两个加进 `tests/unit/` 和 `run.sh` 的 core 那组；缩进加几何断言（子行的 x 比组标题大 `KIT_CHILD_INDENT`） | P2 | 小 |
 
 ## mock agent 要先补的情形
 

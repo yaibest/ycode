@@ -96,7 +96,7 @@ static void account_work(void *u) {
         if (e) yyjson_mut_arr_append(arr, e);
     }
     if (j->add) {
-        if (!mkdirs(j->home)) { j->err = yc_printf("Could not make the folder %s.", j->home); yyjson_mut_doc_free(md); goto out; }
+        if (!mkdirs(j->home)) { j->err = yc_t("core-mkdir-failed", j->home, NULL); yyjson_mut_doc_free(md); goto out; }
         if (j->link_to) {   /* its sessions in the default folder: switching accounts keeps the session */
             char *mine = yc_printf("%s/%s", j->home, j->link_name);
             uv_fs_t req;
@@ -133,7 +133,7 @@ static void account_work(void *u) {
         uv_fs_req_cleanup(&req);
     }
     if (ok && uv_fs_rename(NULL, &req, tmp, j->path, NULL) == 0) uv_fs_req_cleanup(&req);
-    else { remove(tmp); j->err = yc_printf("Could not write %s.", j->path); }
+    else { remove(tmp); j->err = yc_t("core-write-failed", j->path, NULL); }
     free(tmp);
     free(out);
 out:

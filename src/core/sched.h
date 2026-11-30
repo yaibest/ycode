@@ -57,7 +57,7 @@ void yc_sched_stop_all(void);   /* quitting past its 2 s (C4): KEEP tasks stoppe
 
 typedef struct {
     int queued[YC_LANES], running[YC_LANES];
-    unsigned long done, dropped, replaced;
+    unsigned long done, dropped, replaced, refused;   /* refused: KEEP tasks past KEEP_PER_SERIAL (B12) */
     double longest_wait;       /* seconds a task waited to start, the most so far */
 } yc_sched_stats;
 void yc_sched_get_stats(yc_sched_stats *out);

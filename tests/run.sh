@@ -49,6 +49,54 @@ else echo "FAIL  self-test options never run by tests/run.sh:$unrun"; fail=1; fi
 deps=$("$ROOT/tools/check-deps.sh")
 if [ -z "$deps" ]; then echo "ok    layers: core and ui meet only in proto/"
 else echo "FAIL  layers (tools/check-deps.sh)"; head -5 <<<"$deps"; fail=1; fi
+sock() {   # sock <name> <scenario> <its result line, a grep -E pattern> [VAR=value ...]
+    local name=$1 sc=$2 want=$3; shift 3
+    local out
+    out=$(env YCODE_LINK=socket YCODE_CORE_LINGER=0 YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" \
+          YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md "YCODE_SELFTEST_$sc=1" "$@" "$BIN" 2>&1)
+    if grep -Eq "$want" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q "Sanitizer\|no core process" <<<"$out"
+    then echo "ok    socket: $name"
+    else echo "FAIL  socket: $name"; grep "selftest: \|Sanitizer\|ERROR\|timeout at step\|no core process" <<<"$out" | grep -v "selftest: \(thread\|tabs\|fonts\|queues\|wrote\) " | head -5; fail=1; fi
+}
+
+# T3: the groups below ("#@ group <name> [serial]"), each from a "fresh" data folder of its own, JOBS (4) at a time;
+# a group marked serial runs alone after the others (its checks time frames). Their outputs come in order.
+JOBS=${JOBS:-4}
+GDIR="$WORK/groups"
+mkdir -p "$GDIR"
+awk -v d="$GDIR" '/^#@@ groups$/ {on = 1; next} on && /^#@ group / {n++; f = sprintf("%s/g%03d.sh", d, n); print > f; next} on && n {print > f}' "$0"
+run_group() {   # run_group <file>: in a subshell, its own WORK; its status in <file>.rc
+    local g=$1
+    ( WORK=$(mktemp -d "${TMPDIR:-/tmp}/ycode-tests.XXXXXX"); export YCODE_WORKTREES_DIR="$WORK/worktrees"; fail=0; LAST=
+      . "$g"; rm -rf "$WORK"; exit $fail ) > "$g.out" 2>&1
+    echo $? > "$g.rc"
+}
+pids=()
+wanted() { [ -z "${GROUPS:-}" ] && return 0; local n; n=$(head -1 "$1" | awk '{print $3}'); [[ ",$GROUPS," == *",$n,"* ]]; }   # GROUPS=3,6: only those
+for g in "$GDIR"/g*.sh; do
+    wanted "$g" || continue
+    head -1 "$g" | grep -q serial && continue
+    while :; do   # bash 3.2 (macOS): no wait -n; a slot is looked for every 200 ms
+        running=0
+        for p in ${pids[@]+"${pids[@]}"}; do kill -0 "$p" 2>/dev/null && running=$((running + 1)); done
+        [ $running -lt "$JOBS" ] && break
+        sleep 0.2
+    done
+    run_group "$g" &
+    pids+=($!)
+done
+wait
+for g in "$GDIR"/g*.sh; do wanted "$g" && head -1 "$g" | grep -q serial && run_group "$g"; done
+for g in "$GDIR"/g*.sh; do
+    wanted "$g" || continue
+    cat "$g.out"
+    [ "$(cat "$g.rc" 2>/dev/null)" = 0 ] || fail=1
+done
+rm -rf "$WORK"
+exit $fail
+
+#@@ groups
+#@ group 1
 fresh
 run "turn, permission, plan, diff"
 grep -q "selftest: git view files=[1-9][0-9]* diff_tab=1" <<<"$LAST" && echo "ok    Git view and the diff tab" || { echo "FAIL  Git view"; grep "git view" <<<"$LAST"; fail=1; }
@@ -61,6 +109,9 @@ if grep -q "selftest: preview kind=0 .* spans=[1-9]" <<<"$out" && grep -q "selft
 else echo "FAIL  files panel and terminal"; grep "selftest\|Sanitizer" <<<"$out" | head -5; fail=1; fi
 # every message written out and read back (proto/wire.h, CLAUDE.md R2/R3): a turn, the files panel, the terminal
 run "every message through the wire"     YCODE_SELFTEST_REUSE=1 YCODE_WIRE=1 YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_TERM=1
+#@ group 2 serial
+fresh
+run "a base for this group"
 # a program prints 30 MB in the terminal: all of it arrives, the core stops reading the shell while the UI
 # is behind (CMD_TERM_ACK's credit), so the queue to the UI and the frames stay small
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
@@ -71,6 +122,9 @@ slow=$(sed -n 's/.*selftest: flood fed=1 .*slowest_frame_ms=\([0-9]*\).*/\1/p' <
 if [ -n "$peak" ] && [ "$peak" -lt 4096 ] && [ "$slow" -lt 50 ] && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    terminal flood: 30 MB through, queue ${peak} KB at most, slowest frame ${slow} ms"
 else echo "FAIL  terminal flood (queue_peak_kb=$peak slowest_frame_ms=$slow)"; grep "selftest: flood\|selftest: queues\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+#@ group 3
+fresh
+run "a base for this group"
 # the editor: type at the end of a line, save, and the file on disk has it
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_EDIT=" /* edited */" "$BIN" 2>&1)
@@ -239,6 +293,9 @@ fi
 if [ $flipped = 1 ] && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    tabs: preview tab, drag to reorder"
 else echo "FAIL  tabs: preview tab, drag to reorder"; grep "selftest: tabdrag\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+#@ group 4
+fresh
+run "a base for this group"
 # the caret slides (Gliding) to a new line and rests there
 printf 'a\nb\nc\nd\ne\nf\ng\nh\ni\nj\n' > "$WORK/proj/src/slide.txt"
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
@@ -481,6 +538,9 @@ rm -f "$WORK/proj/doc.md"
 if grep -q "selftest: mdtoc headings=3 opened=1 pinned=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    markdown preview: the outline"
 else echo "FAIL  markdown preview: the outline"; grep "selftest: mdtoc\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+#@ group 5
+fresh
+run "a base for this group"
 # split view (source and preview): the preview shows what is typed before it is saved, and a change on
 # disk merged in (the preview used to read the file's text after the editor had taken and freed it)
 printf '# One\n\ntext\n\n## Two\n\nmore\n\n## Three\n\nend\n' > "$WORK/proj/doc.md"
@@ -730,6 +790,9 @@ rm -f "$WORK/proj/src/fm.c"
 if grep -q "selftest: foldmotion moving=1 mid_unfolded=1 folded=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    editor: folding moves, then folds"
 else echo "FAIL  editor: fold motion"; grep "selftest: foldmotion\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+#@ group 6
+fresh
+run "a base for this group"
 # a login shell that takes 1.5 s to start: the saved threads still show at once (the environment is
 # captured beside the loading)
 printf '#!/bin/sh\nsleep 1.5\nexec /bin/sh "$@"\n' > "$WORK/slow-shell"; chmod +x "$WORK/slow-shell"
@@ -818,7 +881,7 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_LAYOUTC=1 "$BIN" 2>&1)
 if grep -q "selftest: layoutc page=1 launcher=1 file=1 same_kept=1 swapped=1 back=1 fwd=1 max=1 a_kept=1" <<<"$out" && grep -Eq "selftest: layoutc max_frames grow=[1-9][0-9]* shrink=[1-9]" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    thread page layout (C)"
-else echo "FAIL  thread page layout (C)"; grep "selftest: layoutc\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+else echo "FAIL  thread page layout (C)"; grep "gave up\|selftest: layoutc\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
 # a request in the composer's place: Esc rejects it, Return allows it once (two prompts with "tools": five tool
 # calls and the write before the request); each turn's run of six tools is one row, opened and closed again.
 # Shots ask-card, tools-folded, tools-open
@@ -857,6 +920,9 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: codexsub one_text=1 rows=1 usage=1 worked=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    Codex's sub-agents: on their rows, the reply whole"
 else echo "FAIL  Codex's sub-agents: on their rows, the reply whole"; grep "selftest: codexsub\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; fail=1; fi
+#@ group 7
+fresh
+run "a base for this group"
 # a draft's options: its agent's last report (RK_AGENTOPTS) offers mode, model, level and speed before any session;
 # a level and a model chosen there are the new thread's from its first turn. Shot draft-options
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
@@ -1002,6 +1068,7 @@ else echo "FAIL  a request answered from the thread list"; grep "selftest: askro
 # the items in view from their pages; in the middle every item built has its content; heights above the view
 # forgotten (the space above changes) move nothing on screen (scroll anchoring); a tool's output that came
 # cut is fetched whole (RK_TOOLOUT). Shots long-open, long-middle, long-anchored
+#@ group 8
 fresh
 run "a thread to make long"              YCODE_SELFTEST_FILE=README.md
 python3 -I "$ROOT/research/bench/history/inflate.py" "$WORK/data/state.sqlite" 1 3000
@@ -1030,16 +1097,8 @@ if grep -q "selftest: termattach before=1 quiet=1 replayed=1" <<<"$out" && grep 
 then echo "ok    terminal: detached, read on, attached again from its offset"
 else echo "FAIL  terminal: detached, read on, attached again from its offset"; grep "selftest: termattach\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; fail=1; fi
 # the same scenarios over a socket: each window starts `ycode --core` (it ends with the window: YCODE_CORE_LINGER=0)
+#@ group 9
 fresh
-sock() {   # sock <name> <scenario> <its result line, a grep -E pattern> [VAR=value ...]
-    local name=$1 sc=$2 want=$3; shift 3
-    local out
-    out=$(env YCODE_LINK=socket YCODE_CORE_LINGER=0 YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" \
-          YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md "YCODE_SELFTEST_$sc=1" "$@" "$BIN" 2>&1)
-    if grep -Eq "$want" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q "Sanitizer\|no core process" <<<"$out"
-    then echo "ok    socket: $name"
-    else echo "FAIL  socket: $name"; grep "selftest: \|Sanitizer\|ERROR\|timeout at step\|no core process" <<<"$out" | grep -v "selftest: \(thread\|tabs\|fonts\|queues\|wrote\) " | head -5; fail=1; fi
-}
 run "socket: a first turn" YCODE_LINK=socket YCODE_CORE_LINGER=0
 grep -q "no core process" <<<"$LAST" && { echo "FAIL  socket: it ran in process"; fail=1; }
 sock "terminal attach" TERMATTACH "selftest: termattach before=1 quiet=1 replayed=1"
@@ -1075,6 +1134,7 @@ run "socket: a core that never answers, in process instead" YCODE_LINK=socket YC
 grep -q "the core process did not answer" <<<"$LAST" && echo "ok    socket: the late fallback said so" || { echo "FAIL  socket: no late fallback"; fail=1; }
 # the core works on with the window closed: a turn started, the window goes, the core stays (it is busy); the next
 # window finds the turn done and says so once; "Quit completely" ends the core too
+#@ group 10
 fresh
 run "socket: base for the background" YCODE_LINK=socket YCODE_CORE_LINGER=0
 sock "a turn left running" BGSTART "selftest: bgstart running=1 link=1" YCODE_CORE_LINGER=30
@@ -1111,6 +1171,7 @@ kill -0 "$old_pid" 2>/dev/null && { echo "FAIL  socket: the old busy core did no
 # sessions in one folder (their projects linked to it), pc in its own with a variable from the shell and models of
 # its own, pd lacks its variable. Switched pa -> pb (the session goes on), -> pc (all handed over), -> pa (its session,
 # the rest handed over), a model of pc's from the menu (its session, that model); an account added from pa and removed
+#@ group 11
 fresh
 rm -rf "$WORK/profiles" && mkdir -p "$WORK/profiles/shared" "$WORK/profiles/cc/projects" "$WORK/profiles/ca" "$WORK/profiles/cb"
 ln -s "$WORK/profiles/shared" "$WORK/profiles/ca/projects" && ln -s "$WORK/profiles/shared" "$WORK/profiles/cb/projects"
@@ -1134,6 +1195,7 @@ else echo "FAIL  profiles: accounts and providers of one CLI, a thread switched 
 # providers (research/ycode-多账号与多供应商设计.html 7) against a fake API (tests/mock_api.py: models for the key "test-key"):
 # its list fetched and two ticked, saved (the key in agents.json, 0600), a thread on it, changed with the key kept, a
 # wrong key refused, one for Codex (a model provider of its own on the command line, the key in its environment)
+#@ group 12
 fresh
 run "base for the providers"
 python3 -I "$ROOT/tests/mock_api.py" "$WORK/api-port" & api_pid=$!
@@ -1146,6 +1208,7 @@ then echo "ok    providers: a key, the models listed and ticked, Claude Code and
 else echo "FAIL  providers: a key, the models listed and ticked, Claude Code and Codex on it"; grep "selftest: providers\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; fail=1; fi
 # C's panel while the window is made narrower and wider and the page's divider dragged: maximize and close
 # always inside the card (the page grew to its content's width and pushed the panel off)
+#@ group 13
 fresh
 run "base for the panel's fit"
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
@@ -1154,6 +1217,7 @@ if grep -q "selftest: panelfit inside=1 seen=12" <<<"$out" && grep -q "selftest:
 then echo "ok    C's panel: its buttons inside at any width"
 else echo "FAIL  C's panel: its buttons inside at any width"; grep "selftest: panelfit.*OUT\|selftest: panelfit inside\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; fail=1; fi
 # C's panel never shows a conversation: a draft's tab and a file in A, then C with the panel open shows the file
+#@ group 14
 fresh
 run "base for the panel's tabs"
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
@@ -1163,6 +1227,7 @@ then echo "ok    C's panel: a file, never a conversation"
 else echo "FAIL  C's panel: a file, never a conversation"; grep "selftest: paneltabs\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; fail=1; fi
 # the Agents page: each CLI once (native drivers, no ACP duplicates), a built-in switched off and on, an ACP agent
 # added with a secret variable (the window gets its hint, saving keeps the value), removed
+#@ group 15
 fresh
 run "base for the agents page"
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
@@ -1173,6 +1238,7 @@ else echo "FAIL  agents: each CLI once, switched off and on, an ACP agent added 
 ls "$WORK/data"/curl-*.cfg >/dev/null 2>&1 && { echo "FAIL  providers: a curl config (with a key) left behind"; fail=1; } || echo "ok    providers: no curl config left behind"
 # the CLIs' logins from the Accounts page (core/agent/login.c) on the mocks: an account folder of mock-claude (claude auth
 # status / login with a code / logout) and one of mock-codex (app-server account/read, login by ChatGPT, device code, key)
+#@ group 16
 fresh
 mkdir -p "$WORK/la" "$WORK/lc" "$WORK/lm" && touch "$WORK/lm/manual"   # lm: its sign-in finishes only by the address pasted
 python3 -I - "$WORK/data/agents.json" "$WORK" <<'PY'
@@ -1191,6 +1257,7 @@ then echo "ok    logins: Claude Code and Codex logged in and out from the Accoun
 else echo "FAIL  logins: Claude Code and Codex logged in and out from the Accounts page"; grep "selftest: logins\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; fail=1; fi
 # G3: the Claude mock's stored session gone (out before system/init on --resume): the message goes to a new
 # session with the conversation so far, a note says so, and the thread works on
+#@ group 17
 fresh
 run "a Claude thread whose session will be lost" YCODE_AGENT=mock-claude YCODE_PROMPT="remember the word walnut"
 touch "$WORK/data/mock-claude-lost"
@@ -1203,10 +1270,12 @@ if grep -q "selftest: thread [0-9]* items=[0-9]* errors=0 status=0" <<<"$LAST" &
 then echo "ok    a lost Claude session: a new one, given the conversation"
 else echo "FAIL  a lost Claude session (starts=$starts fresh=$fresh_start)"; grep "selftest: thread\|could not reopen" <<<"$LAST" | head -3; fail=1; fi
 # rewind to the start (YCODE_SELFTEST_REVERT=<turn>): the Claude mock can (the ACP one cannot), so a thread of its first
+#@ group 18
 fresh
 run "a Claude thread to rewind"          YCODE_AGENT=mock-claude
 run "rewound to the start, then asked again" YCODE_AGENT=mock-claude YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_REVERT=0
 grep -q "selftest: after revert items=0 turns=0" <<<"$LAST" && echo "ok    rewind: the turns and their items gone" || { echo "FAIL  rewind"; grep "after revert" <<<"$LAST"; fail=1; }
+#@ group 19
 fresh
 run "worktree thread and commit"         YCODE_SELFTEST_WORKTREE=1 YCODE_SELFTEST_COMMIT=1
 # C1: a worktree made on the pool. One that cannot be made (the worktrees folder under a file): the message waits, the agent
@@ -1274,10 +1343,9 @@ grep -q "selftest: switchback chosen=1 plain=1 revert=1" <<<"$LAST" && echo "ok 
   || { echo "FAIL  switch agent and back"; grep "switchback\|gave up" <<<"$LAST"; fail=1; }
 git -C "$WORK/proj" for-each-ref refs/ycode | grep -q "/checkpoints/" && echo "ok    checkpoints" || { echo "FAIL  checkpoints were not written"; fail=1; }
 # T8: a core with no client and nothing to do ends after YCODE_CORE_LINGER (2 s here)
+#@ group 20
 fresh
 env YCODE_DATA_DIR="$WORK/data" YCODE_CORE_LINGER=2 "$BIN" --core >/dev/null 2>&1 &
 cpid=$!
 for i in $(seq 1 40); do kill -0 $cpid 2>/dev/null || break; sleep 0.25; done
 if kill -0 $cpid 2>/dev/null; then echo "FAIL  an idle core with no client did not end"; kill $cpid; fail=1; else echo "ok    an idle core with no client ends by itself"; fi
-rm -rf "$WORK"
-exit $fail

@@ -13,6 +13,11 @@ static ui_res_kind kinds[RK_KINDS];
 static ui_res_stats st;
 static void (*send_fn)(yc_msg *m);   /* ui_res_hooks: yc_core_send in the app */
 static int keys_peak;   /* the most keys known at once (ui_res_get_stats) */
+#define RES_SLOTS 1024
+#define RES_TOMBS 256
+static ui_res *slots[RES_SLOTS];
+static ui_res tomb;   /* a removed key's slot */
+static int ntombs;
 static ui_res overflow;   /* handed out when UI_RES_MAX keys are known: idle, never subscribed */
 
 void ui_res_hooks(void (*send)(yc_msg *m)) { send_fn = send; }
@@ -42,6 +47,8 @@ void ui_res_test_reset(void) {
     for (ui_res *r = list, *n; r; r = n) { n = r->next; res_free(r); }
     list = NULL;
     nkeys = 0;
+    memset(slots, 0, sizeof slots);
+    ntombs = 0;
     frame = 1;
     epoch = 0;
     memset(&st, 0, sizeof st);
@@ -49,9 +56,42 @@ void ui_res_test_reset(void) {
     memset(kinds, 0, sizeof kinds);
 }
 
+/* U6: the keys by hash, open addressing (linear probing) over a table twice UI_RES_MAX; the list stays for the order of
+ * letting go. A removed key leaves a tombstone; past RES_TOMBS of them the table is built again from the list */
+
+static uint32_t key_hash(yc_rkey k) {
+    uint32_t h = 2166136261u;
+    h = (h ^ (uint32_t)k.kind) * 16777619u;
+    h = (h ^ (uint32_t)k.id) * 16777619u;
+    h = (h ^ (uint32_t)(k.id >> 32)) * 16777619u;
+    h = (h ^ (uint32_t)k.n) * 16777619u;
+    for (const char *p = k.path; p && *p; p++) h = (h ^ (unsigned char)*p) * 16777619u;
+    return h;
+}
+
 static ui_res *find(yc_rkey key) {
-    for (ui_res *r = list; r; r = r->next) if (yc_rkey_eq(r->key, key)) return r;
+    for (uint32_t i = key_hash(key) & (RES_SLOTS - 1), probes = 0; slots[i] && probes < RES_SLOTS; i = (i + 1) & (RES_SLOTS - 1), probes++)
+        if (slots[i] != &tomb && yc_rkey_eq(slots[i]->key, key)) return slots[i];
     return NULL;
+}
+
+static void slot_add(ui_res *r) {
+    uint32_t i = key_hash(r->key) & (RES_SLOTS - 1);
+    while (slots[i] && slots[i] != &tomb) i = (i + 1) & (RES_SLOTS - 1);   /* nkeys <= UI_RES_MAX < RES_SLOTS: a place is there */
+    if (slots[i] == &tomb) ntombs--;
+    slots[i] = r;
+}
+
+static void slots_rebuild(void) {
+    memset(slots, 0, sizeof slots);
+    ntombs = 0;
+    for (ui_res *r = list; r; r = r->next) slot_add(r);
+}
+
+static void slot_del(ui_res *r) {
+    for (uint32_t i = key_hash(r->key) & (RES_SLOTS - 1), probes = 0; slots[i] && probes < RES_SLOTS; i = (i + 1) & (RES_SLOTS - 1), probes++)
+        if (slots[i] == r) { slots[i] = &tomb; ntombs++; break; }
+    if (ntombs > RES_TOMBS) slots_rebuild();   /* the list no longer has r: built without it */
 }
 
 const ui_res *ui_res_peek(yc_rkey key) { return find(key); }
@@ -76,6 +116,7 @@ static bool make_room(void) {
     ui_res *r = *oldest;
     *oldest = r->next;
     nkeys--;
+    slot_del(r);
     if (kinds[r->key.kind].dropped) kinds[r->key.kind].dropped(r);
     res_free(r);
     return true;
@@ -98,6 +139,7 @@ const ui_res *ui_res_use(yc_rkey key, int prio) {
         r->next = list;
         list = r;
         nkeys++;
+        slot_add(r);
         if (nkeys > keys_peak) keys_peak = nkeys;
     }
     if (r->used_frame != frame) { r->used_frame = frame; r->prio = prio; }
@@ -157,6 +199,7 @@ void ui_res_forget(yc_rkey key) {
         if (r->subscribed) { send_key(CMD_UNSUB, r, 0, 0); st.unsubs++; }
         *pp = r->next;
         nkeys--;
+        slot_del(r);
         if (kinds[r->key.kind].dropped) kinds[r->key.kind].dropped(r);
         res_free(r);
         return;
@@ -182,6 +225,7 @@ static void trim(double now) {
         ui_res *r = *oldest;
         *oldest = r->next;
         nkeys--;
+        slot_del(r);
         if (kinds[r->key.kind].dropped) kinds[r->key.kind].dropped(r);
         res_free(r);
     }

@@ -14,6 +14,13 @@
 #include <stdio.h>
 #include <time.h>
 
+/* K1 (below, yc_appends_flush): the threads whose streamed text waits for the loop turn's end; past APPEND_THREADS the
+ * oldest is sent first */
+#define APPEND_THREADS 64
+static int64_t append_waiting[APPEND_THREADS];
+static int nappend_waiting;
+static uv_check_t append_check;
+
 yc_core CORE;
 
 extern void (*yc_core_wake)(void);
@@ -256,6 +263,7 @@ void yc_thread_truncate(yc_thread *t, int keep) {
 }
 
 void yc_emit_truncate(yc_thread *t, int seq) {
+    yc_appends_flush(t);
     if (!t->items_watched) return;
     yc_msg *m = yc_msg_new(EV_TRUNCATE);
     m->to = t->items_watched;
@@ -278,6 +286,9 @@ void yc_thread_free(yc_thread *t) {
     free(t->bg);
     free(t->resume_at);
     free(t->wt_error);
+    yc_buf_free(&t->append);
+    for (int i = 0; i < nappend_waiting; i++)   /* K1: it waits no more */
+        if (append_waiting[i] == t->id) { append_waiting[i] = append_waiting[--nappend_waiting]; break; }
     free(t->refs_ns);
     free(t->agent_next);
     free(t->agent_next_model);
@@ -352,6 +363,7 @@ void yc_item_save(yc_thread *t, yc_item *it) {
 /* to the UI while it subscribes to the thread's items; the version goes up either way, so a UI that
  * subscribes again later can tell it missed something (RK_ITEMS) */
 void yc_item_emit(yc_thread *t, yc_item *it) {
+    yc_appends_flush(t);   /* K1: the text that came before this goes before it */
     t->items_ver++;
     it->ver = t->items_ver;
     yc_item_dirty(t, it);
@@ -438,6 +450,44 @@ char *yc_session_lost(yc_thread *t, const char *note) {
     return text;
 }
 
+#define YC_ITEM_TEXT_MAX ((size_t)16 << 20)   /* B10: one item's text; past it cut, and said so */
+
+/* ---- K1: the streamed text of a loop turn sent as one EV_APPEND a thread (CLAUDE.md: 每轮 loop 合并成一条消息) ----
+ * yc_ev_text adds to the item and to t->append; a uv_check (the loop turn's end) sends what waits. Any other event of
+ * the thread's items (a new item, a truncation) sends it first, so the order stays. At most APPEND_THREADS threads wait
+ * at once; one more sends the oldest's first */
+
+void yc_appends_flush(yc_thread *t) {
+    if (!t->append.len) return;
+    if (t->items_watched) {
+        yc_msg *m = yc_msg_new(EV_APPEND);
+        m->to = t->items_watched;
+        m->ver = t->items_ver;
+        m->thread = t->id;
+        m->seq = t->append_seq;
+        m->s1 = yc_buf_take(&t->append);
+        yc_emit(m);
+    }
+    yc_buf_free(&t->append);
+    for (int i = 0; i < nappend_waiting; i++)
+        if (append_waiting[i] == t->id) { append_waiting[i] = append_waiting[--nappend_waiting]; break; }
+}
+
+static void appends_at_turn_end(uv_check_t *h) {
+    (void)h;
+    while (nappend_waiting) {
+        yc_thread *t = yc_thread_get(append_waiting[nappend_waiting - 1]);
+        if (t) yc_appends_flush(t);
+        else nappend_waiting--;
+    }
+}
+
+void yc_appends_init(uv_loop_t *loop) {
+    uv_check_init(loop, &append_check);
+    uv_check_start(&append_check, appends_at_turn_end);
+    uv_unref((uv_handle_t *)&append_check);
+}
+
 void yc_ev_text(yc_thread *t, bool thought, const char *msg_id, const char *text, size_t len) {
     if (!text || !len) return;
     int *open = thought ? &t->thought_seq : &t->text_seq;
@@ -451,18 +501,27 @@ void yc_ev_text(yc_thread *t, bool thought, const char *msg_id, const char *text
         if (thought) t->text_seq = -1; else t->thought_seq = -1;
         yc_item_emit(t, it);
     }
-    yc_buf_append(&it->text, text, len);
+    static const char cut_note[] = "\n\n[ycode: the rest of this text was left out: it is past 16 MB]";
+    if (it->text.len >= YC_ITEM_TEXT_MAX) return;   /* B10: cut already (said at its end) */
+    if (it->text.len + len > YC_ITEM_TEXT_MAX) {   /* the part that fits, then the note: whole lines are not looked for */
+        len = YC_ITEM_TEXT_MAX - it->text.len;
+        while (len && ((unsigned char)text[len] & 0xC0) == 0x80) len--;   /* not in the middle of a character */
+        yc_buf_append(&it->text, text, len);
+        yc_buf_append(&it->text, cut_note, sizeof cut_note - 1);
+        text = it->text.p + it->text.len - len - (sizeof cut_note - 1);
+        len += sizeof cut_note - 1;   /* what goes to the window: the part that fit and the note */
+    } else yc_buf_append(&it->text, text, len);
     yc_item_dirty(t, it);
     t->items_ver++;
     it->ver = t->items_ver;
     if (!t->items_watched) return;
-    yc_msg *m = yc_msg_new(EV_APPEND);
-    m->to = t->items_watched;
-    m->ver = t->items_ver;
-    m->thread = t->id;
-    m->seq = it->seq;
-    m->s1 = yc_strndup(text, len);
-    yc_emit(m);
+    if (t->append.len && t->append_seq != it->seq) yc_appends_flush(t);   /* another item's: it goes first */
+    if (!t->append.len) {   /* waits for the loop turn's end */
+        if (nappend_waiting == APPEND_THREADS) { yc_thread *o = yc_thread_get(append_waiting[0]); if (o) yc_appends_flush(o); else append_waiting[0] = append_waiting[--nappend_waiting]; }
+        append_waiting[nappend_waiting++] = t->id;
+    }
+    t->append_seq = it->seq;
+    yc_buf_append(&t->append, text, len);
 }
 
 /* the row's first line, "agent \t seconds \t tokens", once its time or tokens are known */
@@ -607,6 +666,18 @@ void yc_ev_tool(yc_thread *t, const char *tool_id, const char *title, const char
     bool listed = kind_is(&it->text, "agent") && sub_track(t, it);
     yc_item_emit(t, it);
     if (listed) yc_emit_summary(t);
+    /* B10: a tool that ended: its whole output in the database now, only its head and tail in memory (RK_TOOLOUT reads
+     * the rest), so a long session's outputs do not stay whole while the agent runs */
+    if ((it->status == TS_DONE || it->status == TS_FAILED) && it->output && !it->out_full && t->id > 0) {
+        size_t n = strlen(it->output);
+        char *cut = yc_out_cut(it->output, n);
+        if (cut) {
+            yc_item_save(t, it);   /* whole */
+            free(it->output);
+            it->output = cut;
+            it->out_full = (uint32_t)(n > 0xffffffffu ? 0xffffffffu : n);
+        }
+    }
 }
 
 void yc_ev_tool_note(yc_thread *t, const char *tool_id, const char *line) {

@@ -2783,10 +2783,12 @@ const yc_symbol *ui_editor_symbols(int *n) {
     static int count;
     static const yc_text *seen;
     static unsigned long version;
+    static bool computed;   /* U3: worked out for (seen, version), even when it found none (syms NULL) */
     *n = 0;
     if (!D.text || yc_text_len(D.text) > (4u << 20)) return NULL;
     unsigned long v = D.hist ? yc_history_version(D.hist) : 0;
-    if (seen != D.text || version != v || !syms) {
+    if (seen != D.text || version != v || !computed) {
+        computed = true;
         yc_symbols_free(syms, count);
         size_t len = yc_text_len(D.text);
         char *all = yc_text_dup(D.text, 0, len);

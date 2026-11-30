@@ -53,9 +53,12 @@ char *yc_git_stage_text(const char *repo, const char *path, const char *text, co
 char *yc_git_push(const char *repo);
 
 /* Snapshot of every file (untracked included, ignored ones not) as a commit in
- * `ref`, built with a temporary index so neither the branch nor the user's
- * staging area change. Returns an error text or NULL. */
-char *yc_git_checkpoint(const char *repo, const char *ref, const char *index_path);
+ * `ref`, built with an index of its own so neither the branch nor the user's
+ * staging area change. Returns an error text or NULL. keep: index_path is the folder's
+ * long-lived one (K2): brought to HEAD with read-tree -m, which keeps the files' stat data, so
+ * `add -A` hashes only what changed; made from .git/index the first time, again when unreadable.
+ * Not kept: a temporary one, removed after. */
+char *yc_git_checkpoint(const char *repo, const char *ref, const char *index_path, bool keep);
 /* One file's old, new and staged texts (NULL: that side has no such file; the staged text only when
  * it is not the old one), working tree against HEAD with a and b NULL, else ref a against ref b. */
 void yc_git_file(const char *repo, const char *a, const char *b, const char *path, char **old_text, char **new_text, char **index_text);

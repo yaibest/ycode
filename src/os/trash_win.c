@@ -24,7 +24,7 @@ int yc_trash(const char *path, char *err, size_t cap) {
     free(list);
     free(w);
     if (r == 0 && !op.fAnyOperationsAborted) return 0;
-    if (err && cap) snprintf(err, cap, "It could not be moved to the Recycle Bin (error %d).", r);
+    if (err && cap) snprintf(err, cap, "\x01" "core-trash-failed" "\x1f" "error %d", r);   /* an id as YC_T makes them: os/ is below proto */
     return -1;
 }
 

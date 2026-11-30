@@ -20,7 +20,12 @@ static int ndrafts;
 ui_thread *model_draft(int64_t project, bool make) {
     for (int i = 0; i < ndrafts; i++) if (drafts[i]->project == project) return drafts[i];
     ui_project *p = make ? model_project(project) : NULL;
-    if (!p || ndrafts == UI_DRAFTS) return NULL;
+    if (!p) return NULL;
+    if (ndrafts == UI_DRAFTS) {   /* B5: said, not silent (once in a while: a view asks every frame) */
+        static double told;
+        if (yc_now() - told > 3) { told = yc_now(); yc_replace(&M.toast_text, TR(drafts_too_many)); M.toast_tone = 2; }
+        return NULL;
+    }
     ui_thread *d = calloc(1, sizeof *d);
     if (!d) abort();
     d->is_draft = true;
@@ -732,7 +737,8 @@ static void *dir_decode(const ui_res *r) {
     for (const char *p = r->blob; p && *p;) {
         const char *nl = strchr(p, '\n');
         size_t n = nl ? (size_t)(nl - p) : strlen(p);
-        if (n > 2 && p[1] == '\t') {
+        if (n > 2 && p[0] == 'm' && p[1] == '\t') d->more = atoi(p + 2);   /* B6: the rest not listed */
+        else if (n > 2 && p[1] == '\t') {
             if (d->n == cap) {
                 cap = cap ? cap * 2 : 64;
                 d->names = realloc(d->names, sizeof *d->names * (size_t)cap);

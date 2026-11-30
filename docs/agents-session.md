@@ -33,3 +33,9 @@
 - **续不上会话**（G3，2026-11-30）：三个驱动统一走 `yc_session_lost`（`state.c`）：清掉 `t->session` 并落盘、对话里加一条说明、`handoff_from = 0`，同一条消息改成“全量交接”（之前的对话加上这条消息，`handoff.c`）发给新会话。Claude 的判断是“带 `--resume` 启动、`system/init` 之前退出”，这时第一条消息的附件也一并重发；Codex 是 `thread/resume` 出错，ACP 是 `session/resume`、`session/load` 出错。交接文本现在仍按“换了 agent”的口吻写，第二版见第 4 批（G22）。
 - **停止的边界**（G1、G2）：见 `core.md` 的“轮次代号”。Codex 的 `cancel_wanted` 只在 `turn/start` 已发出、还没拿到轮次 id 时设，`turn/start` 出错时清掉；会话还在启动、消息没发出时停止，直接丢掉这条消息并结束这一轮。
 - **休眠、重启后设置不变**（G7）：见 `core.md` 的“生效设置落盘”。
+
+- **换 agent 是意向**（G20、G21，2026-11-30）：对说过话的会话选另一个 agent 只记下来（`threads.agent_next`，`EV_AGENT_NEXT`），输入框上方写“下一条消息起由 X 接手 · 撤销”，agent 块显示新的那个；发下一条消息时才 `switch_agent`。选回原来的 agent 就是撤销，什么都不发生（没有交接前言、进程不结束、回退照旧）。回退的限制改成“切换之前的轮次不能原生回退”：驱动的 `can_rollback` 在切换后新 agent 至少有两轮时为真，`cmd_revert` 拒绝 `turn <= handoff_turn`。交接文本里没有新内容时不加前言（`handoff.c`）。旧 agent 还有后台任务时先问，还没做。
+- **请求的截止时间**（G5）：`yc_rpc_request_by` / `yc_rpc_expect`（`acp.c`，一个定时器每秒看一次）：握手 30 秒、开会话 60 秒、Codex 的 `turn/start` 答复 30 秒、Claude 的 `initialize` 30 秒和发出消息后的第一段输出 60 秒。到时结束进程，stderr 尾巴里加一行“no answer to … within N s”，这一轮以错误结束。运行中没有输出不设超时。
+- **开会话失败**（G6）：ACP 的 `session/new` 出错、Codex 的 `thread/start` 出错时结束进程，下一条消息重新启动它；ACP 回 `-32000` 且 `initialize` 给过 `authMethods` 时，错误里写“这个 agent 要你先登录（它说的方式）”。
+- **统一的“agent 没了”**（G9）：三个驱动的退出回调都调 `yc_agent_gone`：后台任务清掉、子 agent 的线程结束、没有轮次在跑时把还在跑的工具行标失败、待答请求标过期、子 agent 行结算，`busy()` 不会因此一直为真。进程退出后管道再给 2 秒，到时关掉并上报（G12）。
+- **回退的状态落盘**（G8）：Claude 的 `resume_at`、限额的 `limit_until` 和 `limit_item` 进 threads 行。Codex 的回退等 `thread/revert` 的答复：驱动返回 `YC_ROLLBACK_ASKED`，成功后 `yc_rollback_answered` 才截断条目、恢复文件，失败什么都不动。

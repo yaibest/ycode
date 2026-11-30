@@ -8,7 +8,8 @@
 
 /* how many a lane runs at once; together fewer than the pool's threads (POOL_THREADS) */
 static const int CAP[YC_LANES] = { 2, 2, 1, 3 };   /* IO, GIT, BULK, NET (C5: a push stuck does not hold the rest of NET) */
-#define POOL_THREADS "10"   /* more than the lanes take together */
+#define POOL_THREADS "10"
+#define KEEP_PER_SERIAL 64   /* B12: tasks that must not be dropped, waiting for one serial key (a repository, a file); past it the next is refused */   /* more than the lanes take together */
 
 typedef struct task {
     uv_work_t w;               /* first: the pool hands it back */
@@ -171,6 +172,11 @@ void yc_sched(const yc_task_opts *o, void (*work)(void *u), void (*after)(void *
     t->seq = ++Q.seq;
     t->queued_at = yc_now();
     if (Q.quitting && !(t->flags & YC_TASK_KEEP)) { Q.st.dropped++; drop(t); return; }
+    if ((t->flags & YC_TASK_KEEP) && t->serial) {   /* B12: one repository's changes waiting: at most KEEP_PER_SERIAL, past it refused */
+        int n = 0;
+        for (int l = 0; l < YC_LANES; l++) for (task *q = Q.queue[l]; q; q = q->next) n += same(q->serial, t->serial);
+        if (n >= KEEP_PER_SERIAL) { Q.st.dropped++; Q.st.refused++; drop(t); return; }   /* its after (ran false) answers its asker */
+    }
     /* the same key queued already: this one replaces it */
     task *old = NULL;
     if (t->key)

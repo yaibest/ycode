@@ -156,6 +156,8 @@ typedef struct yc_thread {
     char *parked;                          /* the sessions it left, by continuation: {key: {agent, session, seq}} (JSON) */
     bool handoff_sent;                     /* this turn's message carried the handoff: cleared when it ends well */
     double idle_since;                     /* when it last went idle with its agent running (yc_now), 0 not: hibernation's clock */
+    yc_buf append;                         /* K1: text streamed this loop turn, not sent yet (append_seq's item) */
+    int append_seq;
     struct yc_thread *next;
 } yc_thread;
 
@@ -223,6 +225,8 @@ void yc_add_note(yc_thread *t, int kind, const char *text);   /* IT_INFO / IT_ER
 
 void yc_ev_session(yc_thread *t, const char *session_id);
 void yc_agent_gone(yc_thread *t);
+void yc_appends_init(uv_loop_t *loop);   /* state.c: K1, the streamed text's appends sent at each loop turn's end */
+void yc_appends_flush(yc_thread *t);     /* t's waiting append sent now (before another event of its items) */
 void yc_save_resume(yc_thread *t);
 enum { YC_ROLLBACK_FAILED = 0, YC_ROLLBACK_DONE = 1, YC_ROLLBACK_ASKED = 2 };
 void yc_rollback_answered(yc_thread *t, bool ok);   /* core.c: the agent's answer to a rollback asked (Codex's thread/revert) */   /* G8: resume_at, limit_until, limit_item into its row */   /* G9: its agent's process ended (each driver's exit): what it left open is settled */

@@ -1222,6 +1222,7 @@ static bool inproc_start(yc_wake_fn wake) {
     uv_timer_init(&CORE.loop, &queue_timer);
     uv_timer_init(&CORE.loop, &L.flush);
     uv_timer_start(&L.flush, on_flush, 1000, 1000);
+    yc_appends_init(&CORE.loop);   /* K1: streamed text as one EV_APPEND a thread a loop turn */
     yc_mcp_start();   /* the agents' tools (core/mcp/mcp.c): a port of this computer only */
     uv_thread_create(&L.thread, core_main, NULL);
     return true;
@@ -1283,6 +1284,7 @@ int yc_core_serve(void) {
     uv_timer_init(&CORE.loop, &queue_timer);
     uv_timer_init(&CORE.loop, &L.flush);
     uv_timer_start(&L.flush, on_flush, 1000, 1000);
+    yc_appends_init(&CORE.loop);   /* K1: streamed text as one EV_APPEND a thread a loop turn */
     yc_mcp_start();
     char *endpoint = yc_core_endpoint(dir);
     if (!yc_clients_listen(&CORE.loop, endpoint, tok, client_gone)) { fprintf(stderr, "ycode core: cannot listen on %s\n", endpoint); return 1; }

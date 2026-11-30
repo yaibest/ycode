@@ -37,8 +37,8 @@ static struct {
     int nrows, cap;
     int rows_for;                   /* the hit count rows were built for (-1: build them again) */
     const ui_search *rows_of;       /* and the hits */
-    int folded_first[64];           /* first hit of the folded files */
-    int nfolded;
+    bool *fold;                     /* by a file's first hit: toggled from all_folded (B5: as many files as there are hits) */
+    int fold_cap, nfolded;          /* nfolded: how many are toggled */
     int last_replaced;              /* matches the last Replace all changed, for the self test */
     char include[256], exclude[256];
     char asked_filters[520];
@@ -84,6 +84,7 @@ static void ask(int64_t root) {
     V.rows_for = -1;
     V.nfolded = 0;
     V.all_folded = 0;
+    if (V.fold) memset(V.fold, 0, (size_t)V.fold_cap);
     if (V.gone) memset(V.gone, 0, (size_t)V.gone_cap);
 }
 
@@ -103,17 +104,24 @@ static void drop_hit(int i) {
 }
 
 static bool folded(int first) {
-    bool listed = false;
-    for (int i = 0; i < V.nfolded; i++) if (V.folded_first[i] == first) listed = true;
+    bool listed = V.fold && first >= 0 && first < V.fold_cap && V.fold[first];
     return V.all_folded ? !listed : listed;   /* with every file folded, the list holds the ones opened */
 }
 
 static void fold_toggle(int first) {
     V.anim_first = first;
     V.anim_until = yc_now() + 0.2;
-    for (int f = 0; f < V.nfolded; f++)
-        if (V.folded_first[f] == first) { V.folded_first[f] = V.folded_first[--V.nfolded]; V.rows_for = -1; return; }
-    if (V.nfolded < 64) V.folded_first[V.nfolded++] = first;
+    if (first < 0) return;
+    if (first >= V.fold_cap) {   /* grown to the hits: at most SEARCH_HITS_MAX of them */
+        int cap = S->nhits > first + 1 ? S->nhits : first + 1;
+        bool *f = realloc(V.fold, (size_t)cap);
+        if (!f) return;
+        memset(f + V.fold_cap, 0, (size_t)(cap - V.fold_cap));
+        V.fold = f;
+        V.fold_cap = cap;
+    }
+    V.fold[first] = !V.fold[first];
+    V.nfolded += V.fold[first] ? 1 : -1;
     V.rows_for = -1;
 }
 
@@ -344,6 +352,7 @@ void ui_search_tools(cui_ctx *ui, int64_t root) {
     if (ui_icon_button(ui, "search-fold", all ? ICON_EXPAND_ALL : ICON_COLLAPSE_ALL, UI_BUTTON_SMALL, all ? TR(search_expand_all) : TR(search_collapse_all)) && has) {
         V.all_folded = !all;
         V.nfolded = 0;
+        if (V.fold) memset(V.fold, 0, (size_t)V.fold_cap);
         V.rows_for = -1;
     }
 }

@@ -26,7 +26,7 @@ int yc_trash(const char *path, char *err, size_t cap) {
     char trash[4096];
     if (data && *data) snprintf(trash, sizeof trash, "%s/Trash", data);
     else if (home) snprintf(trash, sizeof trash, "%s/.local/share/Trash", home);
-    else { if (err) snprintf(err, cap, "There is no home folder for the trash."); return -1; }
+    else { if (err) snprintf(err, cap, "\x01" "core-trash-no-home"); return -1; }
     char files[4200], info[4200];
     snprintf(files, sizeof files, "%s/files", trash);
     snprintf(info, sizeof info, "%s/info", trash);
@@ -42,7 +42,7 @@ int yc_trash(const char *path, char *err, size_t cap) {
         fd = open(info_path, O_WRONLY | O_CREAT | O_EXCL, 0600);
         if (fd < 0 && errno != EEXIST) break;
     }
-    if (fd < 0) { if (err) snprintf(err, cap, "The trash could not be written to."); return -1; }
+    if (fd < 0) { if (err) snprintf(err, cap, "\x01" "core-trash-unwritable"); return -1; }
     char when[32];
     time_t now = time(NULL);
     struct tm tm;
@@ -61,7 +61,7 @@ int yc_trash(const char *path, char *err, size_t cap) {
     if (rename(path, dest) == 0) return 0;
     int e = errno;
     unlink(info_path);
-    if (err) snprintf(err, cap, e == EXDEV ? "It is on another disk than the trash." : "It could not be moved to the trash: %s.", strerror(e));
+    if (err) snprintf(err, cap, e == EXDEV ? "\x01" "core-trash-other-disk" : "\x01" "core-trash-failed" "\x1f" "%s", strerror(e));
     return -1;
 }
 

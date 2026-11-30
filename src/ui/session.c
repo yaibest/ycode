@@ -293,7 +293,9 @@ static void hist_note(void) {
     const char *path = NULL;
     bool tab_new = t && !(page && t->kind == TAB_THREAD);
     if (page && tab_new) {   /* C: a tab is a step when it changed in the same root, not when a root's came back */
-        bool changed = !place_is(&S.seen, t), same = S.seen_root == S.root;
+        /* the same root: the tab seen before was this root's too (the window's root can change in the frame its old tab is
+         * still in front, so the root seen then says nothing of the tab) */
+        bool changed = !place_is(&S.seen, t), same = S.seen_root == S.root && S.seen.root == t->root;
         place_free(&S.seen);
         S.seen = (place){ t->kind, t->thread, t->root, t->path ? yc_strdup(t->path) : NULL };
         tab_new = changed && same;

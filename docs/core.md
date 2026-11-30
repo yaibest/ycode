@@ -24,3 +24,16 @@
 - **loop 上不跑命令**：core 的 loop 线程启动时 `yc_run_forbid_here()`，之后在它上面调 `yc_run` 在调试构建里 assert，发布构建里打印一次再照跑。原来的 `LOOP_RUN_SECONDS` 已删。
 - **轮次代号**（G1）：`cmd_prompt` 把 `t->turn_gen` 记进 `pending_prompt`，checkpoint 完成后号对不上就丢掉这条消息；消息还在等 checkpoint 时停止（`t->prompt_waiting`）直接以“已停止”结束这一轮并加一。没有轮次在跑时 `CMD_CANCEL` 只处理待答的请求，不碰驱动（G2）。
 - **生效设置落盘**（G7）：agent 结束时（退出、休眠、强制停止、退出程序）`yc_config_keep` 把 `config_json` 里各项的当前值写进 `want_config`（已有的、没会话时选的不覆盖），`want_config` 每次变化都写进 threads 行（schema 10），启动时读回；下次启动驱动照旧从 `want_config` 取（Claude 的 `--permission-mode`、`--model`、`--effort`，Codex 的 approvalPolicy 等）。换 agent 时清空并落盘。
+
+## 回收、截止、错误（第 2 批，2026-11-30）
+
+- **git 失败是错误**（A4）：`yc_git_failure(repo, rc)` 区分三种：不是仓库（返回 NULL，界面照常显示“没有”）、暂时性的（超时、被停止、进程被信号结束，原因前加 `YC_ERR_TRANSIENT` 标记）、其余的失败。status、文件索引、分支列表、搜索的文件列表都按它返回 `*err`；文件索引超过 `INDEX_MAX` 时用 `yc_run_bytes_head` 保留前面的部分（截在整行），不再变成空。搜索失败时流里有一行 `\terror\t<原因>`，搜索视图显示原因而不是“没有结果”。
+- **暂时性错误退避重试**（A5，`core/res.c`）：带标记的错误第一次发 `RES_ERROR`（`seq = 1`：会重试，界面 `ui_res.retrying`），之后在还有订阅者时按 1、2、4…30 秒重算，期间不再重复报错；成功后对每个订阅者都答复一次（清掉错误）。被调度器挤掉的资源任务也走这条路（B12）。重试次数 `yc_res_retries()`。资源数据的 hash 在线程池里算好带回（C6）。
+- **checkpoint ref 的命名和回收**（B1）：数据目录里的 `install-id`（8 位十六进制，第一次启动时生成）；新会话的 ref 是 `refs/ycode/<安装 id>/checkpoints/<线程>/<轮>`（threads 行的 `refs_ns`，schema 12），老会话仍是 `refs/ycode/checkpoints/…`，统一由 `yc_checkpoint_prefix` / `yc_checkpoint_ref` 给出。删除会话时 GIT 车道一个 KEEP 任务把它的 ref 一次事务删掉（`for-each-ref` 的输出经文件喂给 `update-ref --stdin`）。线程号不再复用（`ui_state` 的 `thread-id-high`），工作树目录和分支名也就不会撞上被删的旧会话。
+- **工作树第 2 步**（`worktree.c`）：删除会话时对话框（`RK_WTSUMMARY`：可否删除、未提交的文件数、领先起点的提交数、被忽略的文件和大小）里勾“同时删除它的工作树”才删（`CMD_DELETE_THREAD i1 = 1`），只删 ycode 建的、没有别的会话在用的。删除分步，每一步写进 `worktrees.step`，异常退出后启动时从下一步接着做：快照（含未跟踪文件，`refs/ycode/<安装 id>/trash/<工作树 id>`，30 天后启动时删 ref）→ `worktree remove --force`（文件夹里还留着东西就停下报告，不 `rm -rf`）→ `prune` → 分支：没有自己的提交就比较后删，否则保留并提示分支名。文件夹不见了（启动时在 IO 车道 `stat` 一次，发消息时 checkpoint 也会发现）：状态“文件夹不见了”，消息留着，“重新创建”（`CMD_WORKTREE` `YC_WT_RECREATE`：`prune`、按分支或起点重新 `worktree add`、恢复最后一个 checkpoint）或“改在项目目录里运行”。存储页、撤销和“登记表对不上只报告”还没做（第 7 批）。
+- **调度器**：NET 车道 3 个位置（池 10 个线程）；网络 git 任务带 tag `net:<文件夹>`，`CMD_GIT_CANCEL` → `yc_sched_cancel_tag` 停掉（排队中被丢掉的也回 `EV_GIT_DONE` “已取消”，C5）。KEEP 任务每个串行键最多排 64 个，再来的拒绝（`refused` 计数，B12）。退出时起 2 秒的定时器，到时 `yc_sched_stop_all` 连 KEEP 任务一起停（杀进程组，C4）。
+- **队列和上限**：环境就绪前排队的命令最多 1024 条（B7）；core 到客户端积压超过 32 MB 时停读 agent 的 stdout，降到 16 MB 再读（`acp.c`，`yc_clients_backlog`，B7）；客户端断开的门槛不算正在发的那一帧，图片资源边长上限 2048（B8）。子 agent 的线程不随问候发，父线程的条目被订阅时才发给那个客户端；每个父线程只留最近 64 个（`yc_prune_children`，B9）。运行中的工具结束后完整输出先落盘，内存里只留头尾（B10）；单条文字上限 16 MB，超了截断并写明。
+- **加了的 schema**：12 `refs_ns`；13 `agent_next`（换 agent 的意向）；14 `origin`（发起它的会话）；15 `resume_at`、`limit_until`、`limit_item`（G8）。
+
+- **流式文本合并**（K1，2026-11-30）：`yc_ev_text` 只往条目和线程的 `append` 缓冲里加；一个 `uv_check`（每轮 loop 的末尾）把每个线程攒下的发成一条 `EV_APPEND`。同一线程的别的条目事件（新条目、截断）之前先发掉，顺序不变；最多 64 个线程同时有待发的，再多就先发最早的。
+- **checkpoint 的长期 index**（K2）：每个文件夹一份 `<数据目录>/checkpoint-index/<路径 hash>.index`，第一次从仓库自己的 index 复制（带 stat 数据），之后每次 `read-tree -m HEAD`（和 HEAD 一样的条目保留 stat 数据）再 `add -A`，git 只重新哈希改过的文件；读不了就删掉、按原来的办法从头来。得到的 tree 和原来一样（HEAD 加上工作区）。删除工作树前的快照仍用临时 index。

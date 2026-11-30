@@ -797,13 +797,28 @@ static void stage_hunk(int64_t root, const ui_diff_file *f, const ui_diff_text *
 }
 
 /* one list of hunks from a to b: a click stages (b's lines into the staging area's text) or unstages */
+/* U5: one list's blocks and its texts' line starts, worked out once a version of the file's texts (RK_DIFFFILE's decoded
+ * copy: a new version is a new one), not every frame; one slot for the staged list, one for the rest */
+typedef struct { const ui_diff_text *x; const char *a, *b; size_t na, nb; cui_diff_hunk h[MAX_HUNKS]; int k; line_index la, lb; } hunk_cache;
+static hunk_cache HL[2];
+
 static void hunk_list(cui_ctx *ui, int64_t root, const ui_diff_file *f, const ui_diff_text *x, const char *a, const char *b, bool staged, const char *title) {
-    static cui_diff_hunk h[MAX_HUNKS];
-    int k = cui_diff_compute(a, strlen(a), b, strlen(b), 0, h, MAX_HUNKS, NULL);
+    hunk_cache *c = &HL[staged ? 1 : 0];
+    size_t na = strlen(a), nb = strlen(b);   /* with the pointers: a copy freed and another made at the same place is told apart */
+    if (c->x != x || c->a != a || c->b != b || c->na != na || c->nb != nb) {
+        free(c->la.at);
+        free(c->lb.at);
+        c->x = x; c->a = a; c->b = b; c->na = na; c->nb = nb;
+        c->k = cui_diff_compute(a, na, b, nb, 0, c->h, MAX_HUNKS, NULL);
+        if (c->k > MAX_HUNKS) c->k = MAX_HUNKS;
+        c->lb = index_lines(b);
+        c->la = index_lines(a);
+    }
+    cui_diff_hunk *h = c->h;
+    int k = c->k;
     if (k <= 0) return;
-    if (k > MAX_HUNKS) k = MAX_HUNKS;
     kit_text(ui, title, .small = true, .tone = KIT_TONE_DIM, .fill = true);
-    line_index lb = index_lines(b), la = index_lines(a);
+    line_index lb = c->lb, la = c->la;
     for (int i = 0; i < k; i++) {
         hunk_paint hp;
         memset(&hp, 0, sizeof hp);
@@ -825,8 +840,6 @@ static void hunk_list(cui_ctx *ui, int64_t root, const ui_diff_file *f, const ui
         stage_hunk(root, f, x, &h[i], staged);
         break;
     }
-    free(lb.at);
-    free(la.at);
 }
 
 /* self test: hunk i of the selected file's unstaged (or staged) list, as a click on it; false none */

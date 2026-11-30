@@ -173,6 +173,17 @@ static bool float_list(cui_ctx *ui, const char *id, bool shown) {
 static struct { int64_t thread; int hits[MENTION_MAX], n, hl; char query[128], dismissed[160]; bool moved; } MN;
 
 static void mention_rank(const ui_paths *ix, const char *q) {
+    /* U4: ranked once for a query and an index (its decoded copy: a new version is a new one), not every frame */
+    static const ui_paths *ranked_ix;
+    static const char **ranked_p;
+    static int ranked_n = -1;
+    static char ranked_q[128];
+    static int ranked_count = -1;   /* what it gave: the list emptied meanwhile (Esc, a pick) is ranked again */
+    if (ix == ranked_ix && ix && ix->p == ranked_p && ix->n == ranked_n && MN.n == ranked_count && !strcmp(q, ranked_q)) return;
+    ranked_ix = ix;
+    ranked_p = ix ? ix->p : NULL;
+    ranked_n = ix ? ix->n : -1;
+    snprintf(ranked_q, sizeof ranked_q, "%s", q);
     char needle[256];
     size_t nq = yc_fuzzy_normalize(q, needle, sizeof needle);
     long best[MENTION_MAX];
@@ -186,6 +197,7 @@ static void mention_rank(const ui_paths *ix, const char *q) {
         best[at] = s;
         MN.hits[at] = i;
     }
+    ranked_count = MN.n;
 }
 
 static void mention_take(ui_thread *t, size_t at, const char *path) {

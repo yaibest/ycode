@@ -36,14 +36,14 @@ core 为每个会话记“当前生效的设置”（`config_json` 里各项的�
 | G2（已做 11-30） | Codex：迟到的停止杀掉下一轮。没有轮次时 `drv_codex.c:950` 记下 `cancel_wanted`，下一条消息一开始就被中断；`turn/start` 出错后这个标志也留着 | 机制 1；`cancel_wanted` 只在“这一轮已发出、还没拿到 id”时才允许设，轮次开始失败和结束时清掉 | P0 |
 | G3（已做 11-30） | Claude：续不上会话就再也发不出消息（`drv_claude.c:665–677`、`:696`）。带着 `--resume` 退出时没人清 `t->session`。触发：Claude Code 自己清理旧会话文件、项目文件夹改名、工作树被删。Codex 和 ACP 会退到新会话但不带上下文 | 机制 2 | P0 |
 | G4（已做 11-30） | `drv_codex.c:812` 放错位置的 `free(s->steer_text)`：在 `skills/list` 的答复里释放却不置空。插话在途时这个答复到达 → 释放后使用，再在 824 行二次释放；`free_sess` 又不释放它 | 删掉这一行，在 `free_sess` 里释放 | P0 |
-| G5 | 对 agent 的请求都没有超时：`initialize`、`session/new`、`thread/start`、`turn/start`、`model/list`、Claude 的第一段输出，任何一个不回，会话永远停在“启动中” | 握手 30 秒、开会话 60 秒、`turn/start` 的答复 30 秒；超时就结束进程并以错误结束这一轮（带 stderr 的尾巴）。“运行中没有任何输出”不设超时，只在标题栏显示“N 分钟没有动静” | P1 |
-| G6 | 开会话失败后下一条消息卡住（Codex、ACP）：出错时结束了这一轮但进程还活着、阶段没到就绪，下一条消息被存起来永远不发。ACP 回“需要登录”是典型情况，而 `authenticate` 没实现 | 开会话出错就结束进程并复位阶段。ACP 的 `authMethods`：先做到把“这个 agent 要你先登录：在终端里运行 X”显示出来 | P1 |
+| G5（已做 11-30） | 对 agent 的请求都没有超时：`initialize`、`session/new`、`thread/start`、`turn/start`、`model/list`、Claude 的第一段输出，任何一个不回，会话永远停在“启动中” | 握手 30 秒、开会话 60 秒、`turn/start` 的答复 30 秒；超时就结束进程并以错误结束这一轮（带 stderr 的尾巴）。“运行中没有任何输出”不设超时，只在标题栏显示“N 分钟没有动静” | P1 |
+| G6（已做 11-30） | 开会话失败后下一条消息卡住（Codex、ACP）：出错时结束了这一轮但进程还活着、阶段没到就绪，下一条消息被存起来永远不发。ACP 回“需要登录”是典型情况，而 `authenticate` 没实现 | 开会话出错就结束进程并复位阶段。ACP 的 `authMethods`：先做到把“这个 agent 要你先登录：在终端里运行 X”显示出来 | P1 |
 | G7（已做 11-30） | 休眠、强制停止、崩溃后模式、模型、思考强度丢失。Codex 续接时显式带 `on-request`（`drv_codex.c:59–63`、`:260`），“untrusted”的会话空闲 30 分钟后变宽；Claude 重启时不带 `--permission-mode`、`--model`、`--effort` | 机制 3 | P0 |
-| G8 | 回退的状态只在内存里：Claude 的 `resume_at` 不落盘，回退后重启 core，agent 又记得被回退掉的几轮。Codex 的 `drv_rollback` 在 `thread/revert` 答复之前就返回成功。`limit_until` 也不落盘，重启后“到点自动继续”不再发生 | `resume_at`、`limit_until`、`limit_item` 进 threads 行。Codex 的回退等答复：成功才截断条目和恢复文件，失败就什么都不动（并退到通用回退，G28） | P1 |
-| G9 | 进程意外退出留下的状态：子 agent 的线程一直是“运行中”；空闲时退出，运行中的子 agent 行和待答请求不清，`busy()` 因此让 core 一直不退 | 机制 4 | P1 |
+| G8（已做 11-30） | 回退的状态只在内存里：Claude 的 `resume_at` 不落盘，回退后重启 core，agent 又记得被回退掉的几轮。Codex 的 `drv_rollback` 在 `thread/revert` 答复之前就返回成功。`limit_until` 也不落盘，重启后“到点自动继续”不再发生 | `resume_at`、`limit_until`、`limit_item` 进 threads 行。Codex 的回退等答复：成功才截断条目和恢复文件，失败就什么都不动（并退到通用回退，G28） | P1 |
+| G9（已做 11-30） | 进程意外退出留下的状态：子 agent 的线程一直是“运行中”；空闲时退出，运行中的子 agent 行和待答请求不清，`busy()` 因此让 core 一直不退 | 机制 4 | P1 |
 | G10 | 父轮次结束时把还在后台跑的子 agent 标成“跳过”（`state.c:801–807`） | 结算时跳过驱动标了“后台”的行 | P2 |
 | G11 | Claude：`result` 不和发起它的那条消息对应。CLI 自己开一轮时输出出现在一个“空闲”的会话里，没有停止按钮；这时用户发的消息会被第一个 `result` 提前结束。依赖 CLI 的实际行为，没有复现 | 驱动里认“agent 自己发起的一轮”：空闲时收到 assistant 输出就置为运行中（一个不带用户消息的轮次），它的 `result` 只结束它自己。**先给 mock 加这种情形再改** | P1 |
-| G12 | 退出要等两条管道都读到结尾才上报（`acp.c:47–59`）：一个活下来的子孙进程拿着 stdout，崩溃就永远报不出来 | 进程退出后给管道 2 秒，到时关闭并上报 | P1 |
+| G12（已做 11-30） | 退出要等两条管道都读到结尾才上报（`acp.c:47–59`）：一个活下来的子孙进程拿着 stdout，崩溃就永远报不出来 | 进程退出后给管道 2 秒，到时关闭并上报 | P1 |
 | G13 | 上限不起作用或悄悄丢：`drv_claude.c:574` 的 `listed++ == YC_BG_TASKS` 只跳过第 33 个，之后的照加；`agents[16]`、`CX_SUBS 16`、`YC_SUBAGENTS 16` 满了以后的子 agent 被提前标完成或不显示 | `>=`；满了的显示“还有 N 个”，不标成完成 | P2 |
 | G14 | 各驱动的能力差异没有告诉界面（见下） | 能力位 | P2 |
 | G15 | 进程内模式不忽略 SIGPIPE；往 agent 的 stdin 写没有上限、写错误被忽略；驱动里还有英文原话（`drv_claude.c:674`、`drv_codex.c:730`、“Expired”“Withdrawn”） | 启动时统一忽略 SIGPIPE；写错误当作进程已死；文字换成 `YC_T` | P3 |

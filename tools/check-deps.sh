@@ -59,4 +59,10 @@ while IFS= read -r hit; do
     status=1
 done < <(grep -rnE '\b(fopen|opendir|yc_read_file|yc_file_map|cui_image_load)\(|[^_a-z]stat\(' src/ui --include='*.c')
 
+# A8: the core sends no English: a toast is an id (YC_T / yc_t) or an outside program's own words, never a literal
+while IFS= read -r hit; do
+    echo "check-deps: $hit: a toast with English in it (CLAUDE.md: core 不发英文; use YC_T)"
+    status=1
+done < <(grep -rnE 'yc_toast\("' src/core --include='*.c')
+
 exit $status

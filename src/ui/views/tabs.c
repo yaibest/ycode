@@ -88,7 +88,7 @@ static int add_tab(int kind, int64_t thread, int64_t root, const char *path, boo
                 M.tabs[i].pane = pane;
                 return i;
             }
-    if (M.ntabs == MAX_TABS) return M.active_tab;
+    if (M.ntabs == MAX_TABS) { yc_replace(&M.toast_text, TR(tabs_too_many)); M.toast_tone = 2; return M.active_tab; }   /* B5: said, not silent */
     M.tabs = realloc(M.tabs, sizeof *M.tabs * (size_t)(M.ntabs + 1));
     int at = M.active_tab >= 0 && M.active_tab < M.ntabs ? M.active_tab + 1 : M.ntabs;
     memmove(&M.tabs[at + 1], &M.tabs[at], sizeof *M.tabs * (size_t)(M.ntabs - at));

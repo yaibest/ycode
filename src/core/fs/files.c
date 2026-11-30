@@ -433,7 +433,7 @@ void yc_files_op(int64_t root, int op, const char *rel, const char *to) {
 
 /* ---- resources (core/res.h): a folder's entries, a file's state on disk, its changed lines ---- */
 
-/* RK_DIR: folders first, then files, as the tree shows them (cmp_entries); at most 4096 */
+/* RK_DIR: folders first, then files, as the tree shows them (cmp_entries); at most 4096, then "m \t N": N more not listed */
 char *yc_res_dir(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
     (void)extra;
     const char *rel = key.path ? key.path : "";
@@ -445,9 +445,10 @@ char *yc_res_dir(const char *root, yc_rkey key, const char *extra, size_t *n, ch
     if (rc >= 0) {
         uv_dirent_t *ents = malloc(sizeof *ents * 4096), e;
         if (!ents) abort();
-        int k = 0;
-        while (k < 4096 && uv_fs_scandir_next(&req, &e) != UV_EOF) {
+        int k = 0, more = 0;
+        while (uv_fs_scandir_next(&req, &e) != UV_EOF) {
             if (!strcmp(e.name, ".git")) continue;
+            if (k == 4096) { more++; continue; }   /* B6: past the limit only counted, said in the last line */
             ents[k] = e;
             ents[k].name = yc_strdup(e.name);
             k++;
@@ -459,6 +460,7 @@ char *yc_res_dir(const char *root, yc_rkey key, const char *extra, size_t *n, ch
             yc_buf_append(&b, "\n", 1);
             free((char *)ents[i].name);
         }
+        if (more) { char line[32]; snprintf(line, sizeof line, "m\t%d\n", more); yc_buf_puts(&b, line); }
         free(ents);
     }
     uv_fs_req_cleanup(&req);

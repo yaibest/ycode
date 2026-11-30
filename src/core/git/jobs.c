@@ -280,22 +280,23 @@ static void git_work(job *j) {
     if (j->kind == CMD_GIT_COMMIT) {
         bool amend = j->flags & GIT_COMMIT_AMEND;
         err = yc_git_commit(j->path, j->message, j->a, amend, &summary);
+        if (!err && summary && !(j->flags & GIT_COMMIT_PUSH)) { char *s = yc_t("core-committed-as", summary, NULL); free(summary); summary = s; }
         if (!err && (j->flags & GIT_COMMIT_PUSH)) {   /* and push: the commit's summary, then the push's outcome */
             err = yc_git_push(j->path);
-            if (!err) { char *both = yc_printf("%s, pushed.", summary ? summary : "Committed"); free(summary); summary = both; }
+            if (!err) { char *both = yc_t("core-committed-pushed", summary ? summary : "", NULL); free(summary); summary = both; }
         }
     } else if (j->kind == CMD_GIT_DISCARD) {
         err = yc_git_discard(j->path, j->a);
         if (!err) summary = yc_t("core-discarded", j->a, NULL);
     } else if (j->kind == CMD_GIT_SWITCH) {
         err = yc_git_switch(j->path, j->a, j->flags);
-        if (!err) { j->b = yc_git_branch(j->path); summary = yc_printf("On %s.", j->b ? j->b : j->a); }
+        if (!err) { j->b = yc_git_branch(j->path); summary = yc_t("core-on-branch", j->b ? j->b : j->a, NULL); }
     } else if (j->kind == CMD_GIT_PULL) {
         err = yc_git_pull(j->path);
-        if (!err) summary = yc_strdup("Pulled.");
+        if (!err) summary = yc_strdup(YC_T("core-pulled"));
     } else if (j->kind == CMD_GIT_FETCH) {
         err = yc_git_fetch(j->path);
-        if (!err) summary = yc_strdup("Fetched.");
+        if (!err) summary = yc_strdup(YC_T("core-fetched"));
     } else if (j->kind == CMD_GIT_MESSAGE) {
         err = j->argv ? write_message(j, &summary) : yc_strdup(YC_T("core-message-no-agent"));
     } else if (j->kind == CMD_GIT_PR) {   /* the page to create it on, filled from the commits: the person confirms it there */
@@ -310,7 +311,7 @@ static void git_work(job *j) {
     m->thread = j->thread;
     m->i1 = err == NULL;
     m->i2 = j->kind;
-    m->s1 = err ? err : summary ? summary : yc_strdup(j->kind == CMD_GIT_COMMIT ? "Committed." : "Pushed.");
+    m->s1 = err ? err : summary ? summary : yc_strdup(j->kind == CMD_GIT_COMMIT ? YC_T("core-committed") : YC_T("core-pushed"));
     if (err) free(summary);
     yc_emit(m);
 }
@@ -395,8 +396,14 @@ static void checkpoint_work(job *j) {
     if (!yc_file_exists(j->path)) { j->kind = -1; j->err = yc_strdup("the folder is not there"); return; }   /* a worktree's that went */
     if (!yc_git_is_repo(j->path)) { j->err = yc_strdup("not a git repository"); return; }
     char *ref = checkpoint_ref(j, j->turn);
-    char *idx = yc_printf("%s/checkpoint-%lld-%d.index", CORE.data_dir, (long long)j->thread, j->turn);
-    j->err = yc_git_checkpoint(j->path, ref, idx);
+    /* K2: the folder's long-lived index (by its path's hash): git hashes only what changed since the last one */
+    unsigned h = 2166136261u;
+    for (const char *p = j->path; *p; p++) { h ^= (unsigned char)*p; h *= 16777619u; }
+    char *dir = yc_printf("%s/checkpoint-index", CORE.data_dir);
+    yc_mkdirs(dir);
+    char *idx = yc_printf("%s/%08x.index", dir, h);
+    free(dir);
+    j->err = yc_git_checkpoint(j->path, ref, idx, true);
     j->a = ref;
     free(idx);
 }
