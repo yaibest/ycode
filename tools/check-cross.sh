@@ -11,12 +11,12 @@ while IFS= read -r f; do
     case $f in src/os/*_posix.c|src/os/*_win.c|src/os/*_mac.c|src/os/*_x11.c|src/os/*_fc.c|src/os/*_other.c|src/os/win32.c) ;; *) COMMON+=("$f") ;; esac
 done < <(find src -name '*.c' | sort)
 status=0
-check() {
+check() {   # 8 files at a time (T4: the quick check in about a minute); zig's own notes left out
     local target=$1; shift
-    for f in "$@"; do
-        out=$("$Z" cc -target "$target" -std=c99 -D_GNU_SOURCE -fsyntax-only -Wall -Wno-unused-parameter "${INC[@]}" "$f" 2>&1 | grep -E "error|warning:" | grep -v "unused during compilation\|failed to rename")
-        if [ -n "$out" ]; then echo "$out"; status=1; fi
-    done
+    local out
+    out=$(printf '%s\n' "$@" | xargs -P 8 -n 1 "$Z" cc -target "$target" -std=c99 -D_GNU_SOURCE -fsyntax-only -Wall -Wno-unused-parameter "${INC[@]}" 2>&1 \
+          | grep -E "error|warning:" | grep -v "unused during compilation\|failed to rename")
+    if [ -n "$out" ]; then echo "$out"; status=1; fi
 }
 echo "== windows"; check x86_64-windows-gnu "${COMMON[@]}" src/os/*_win.c src/os/win32.c
 # wake_x11.c is left out: Zig has no X11 headers

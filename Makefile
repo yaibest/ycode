@@ -14,7 +14,7 @@ ARGS        ?=
 APP := $(RELEASE_DIR)/ycode.app
 
 .DEFAULT_GOAL := build
-.PHONY: help configure build dev run unit test pixel fuzz fuzz-replay cross \
+.PHONY: help configure build dev run unit test check hooks pixel fuzz fuzz-replay cross \
         release package dmg linux open-release dist clean clean-release distclean
 
 help: ## List the targets
@@ -43,8 +43,14 @@ run: dev ## Alias for dev
 unit: build ## Run the unit tests only
 	./$(BUILD)/ycode_unit
 
-test: build ## Unit tests + every self-test scenario against the mock agent (tests/run.sh)
+test: build ## Unit tests + every self-test scenario against the mock agent (tests/run.sh; JOBS groups at a time)
 	tests/run.sh $(CURDIR)/$(BUILD)/ycode
+
+check: $(BUILD)/CMakeCache.txt ## The quick check (about a minute): unit tests, layers, generated tables, fuzz seeds, cross compile
+	BUILD=$(CURDIR)/$(BUILD) tools/check.sh
+
+hooks: ## Run `make check` before each git push (tools/hooks/pre-push into .git/hooks)
+	cp tools/hooks/pre-push .git/hooks/pre-push && chmod +x .git/hooks/pre-push
 
 pixel: build ## Pixel comparison with the Winc references (tests/pixel/run.sh)
 	YCODE_BIN=$(CURDIR)/$(BUILD)/ycode PIXDIFF=$(CURDIR)/$(BUILD)/pixdiff tests/pixel/run.sh

@@ -1,0 +1,4 @@
+#!/bin/sh
+# git pre-push (make hooks puts it in .git/hooks): the quick check first; YCODE_NO_CHECK=1 git push skips it
+[ -n "$YCODE_NO_CHECK" ] && exit 0
+exec "$(git rev-parse --show-toplevel)/tools/check.sh"
