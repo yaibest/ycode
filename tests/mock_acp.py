@@ -49,6 +49,26 @@ def run_prompt(rid, sid, text):
     if re.search(r"\bhang\b", text):   # (a word: "change" is not it) a stop it never takes: only killing it ends the turn (ycode's force stop)
         update(sid, {"sessionUpdate": "agent_message_chunk", "messageId": "h", "content": {"type": "text", "text": "Working on it"}})
         while True: time.sleep(1)
+    if "ycode tools" in text:   # F6: the MCP servers ycode gave it: tools/list from each (HTTP), their names as the answer
+        import urllib.request
+        names = []
+        for srv in sessions.get(sid, {}).get("mcp", []):
+            if srv.get("type") != "http": continue
+            hdrs = {h["name"]: h["value"] for h in srv.get("headers", [])}
+            hdrs["Content-Type"] = "application/json"; hdrs["Accept"] = "application/json, text/event-stream"
+            def call(method, params, i):
+                req = urllib.request.Request(srv["url"], json.dumps({"jsonrpc": "2.0", "id": i, "method": method, "params": params}).encode(), hdrs)
+                with urllib.request.urlopen(req, timeout=10) as r: body = r.read().decode()
+                if body.startswith("event:") or body.startswith("data:"): body = [l[5:] for l in body.splitlines() if l.startswith("data:")][0]
+                return json.loads(body)
+            try:
+                call("initialize", {"protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "mock", "version": "1"}}, 1)
+                names += [t["name"] for t in call("tools/list", {}, 2).get("result", {}).get("tools", [])]
+            except Exception as e:
+                names.append("error: %s" % e)
+        update(sid, {"sessionUpdate": "agent_message_chunk", "messageId": uuid.uuid4().hex,
+                     "content": {"type": "text", "text": "ycode tools: " + (", ".join(names) if names else "none")}})
+        send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}}); return
     if re.search(r"\bquick\b", text):   # an answer alone, no tool and no permission asked (a bot's automation's run)
         update(sid, {"sessionUpdate": "agent_message_chunk", "messageId": uuid.uuid4().hex, "content": {"type": "text", "text": "Done quickly."}})
         send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}}); return
@@ -119,10 +139,11 @@ for line in sys.stdin:
     m, rid, p = msg["method"], msg.get("id"), msg.get("params", {})
     if m == "initialize":
         send({"jsonrpc": "2.0", "id": rid, "result": {"protocolVersion": 1, "agentInfo": {"name": "mock", "version": "1"},
-              "authMethods": [], "agentCapabilities": {"loadSession": False, "sessionCapabilities": {"resume": {}}}}})
+              "authMethods": [], "agentCapabilities": {"loadSession": False, "sessionCapabilities": {"resume": {}},
+                                                      "mcpCapabilities": {"http": True}}}})
     elif m in ("session/new", "session/resume"):
         sid = p.get("sessionId") or ("mock-" + uuid.uuid4().hex[:8])
-        sessions[sid] = {"cwd": p.get("cwd", "."), "new": m == "session/new"}
+        sessions[sid] = {"cwd": p.get("cwd", "."), "new": m == "session/new", "mcp": p.get("mcpServers") or []}
         send({"jsonrpc": "2.0", "id": rid, "result": {"sessionId": sid, "configOptions": CONFIG}})
         update(sid, {"sessionUpdate": "available_commands_update", "availableCommands": [   # its "/" commands (ACP's shape)
             {"name": "review", "description": "Review the changes so far", "input": {"hint": "[files]"}},

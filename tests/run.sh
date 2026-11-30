@@ -1545,4 +1545,10 @@ if grep -q "selftest: keys old_none=1 fired=1 shown=1 conflict=1 cleared=1" <<<"
    && grep -q "selftest: passed" <<<"$out$out2" && ! grep -q Sanitizer <<<"$out$out2"
 then echo "ok    shortcuts: rebound, the old keys off, a conflict said, kept over a restart"
 else echo "FAIL  shortcuts"; grep "selftest: keys\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out$out2" | head -6; fail=1; fi
+# F6: an ACP agent gets ycode's MCP service (HTTP, its token) and lists its tools
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_ACPMCP=1 "$BIN" 2>&1)
+if grep -q "selftest: acpmcp listed=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    ACP agents get ycode's MCP service"
+else echo "FAIL  ACP agents get ycode's MCP service"; grep "selftest: acpmcp\|Sanitizer\|ERROR\|gave up" <<<"$out" | head -4; fail=1; fi
 

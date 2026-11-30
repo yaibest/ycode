@@ -21,3 +21,8 @@
 - `EV_THREAD` 的 `base` 是发起它的会话（`origin`），UI 存在 `ui_thread.origin`。
 - **停止**（G44）：输入框的停止按钮走 `ui_stop_thread`：它启动的会话里还有在运行的，先弹确认框列出它们（`ui_started_list`，超过几行在自己的滚动区里），“一起停止”默认勾上；没有就直接停。删除会话的对话框里同样列出、默认一起停止。子会话被人单独停止时，发起者收到的报告写“被人停止”（G43 的报告）。自测 STOPKIDS（子会话卡在没人答的权限请求上）。
 - **同时运行的上限**（G46）：设置 `agents.startedAtOnce`（Agents 页，默认 6，1–32）。agent 启动的会话（`origin > 0`）要开一轮时，如果正在运行的 agent 已经有这么多，消息放进它自己队列的最前面并标 `cap_wait`，任何一轮结束时重新看一次。人自己发的消息不受限。重启后 `cap_wait` 不保留，消息留在队列里（重启后队列是暂停的）。自测 REPORT=cap（上限 1，mock-claude 的 “start one and go slowly” 让父会话多跑 2 秒，子会话在这期间排队）。
+
+## ACP 的 agent（F6，2026-12-01）
+
+- `drv_acp.c` 在 `session/new`（以及 resume、load）的 `mcpServers` 里放 ycode 的服务：`{type: "http", name: "ycode", url: "http://127.0.0.1:<端口>/mcp", headers: [{name: "Authorization", value: "Bearer <这个会话的令牌>"}]}`。只给在 `initialize` 里声明了 `agentCapabilities.mcpCapabilities.http` 的 agent，没声明的照旧发空数组；设置 `agents.ycodeTools` 关掉时也不发。
+- mock ACP agent 声明了 HTTP，消息里有 “ycode tools” 时对给它的每个服务发 `initialize` 和 `tools/list`，把工具名当回答。自测 ACPMCP：回答里有 `read_thread`。

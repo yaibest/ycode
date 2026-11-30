@@ -4,6 +4,7 @@
  * tools. Permission requests become permission items whose token is the
  * JSON-RPC request id; config options arrive in the ACP shape the core uses. */
 #include "core/agent/acp.h"
+#include "core/mcp/mcp.h"
 #include "core/core_internal.h"
 #include "os/env.h"
 #include <stdlib.h>
@@ -19,7 +20,7 @@ typedef struct {
     char *pending;          /* prompt waiting for the session */
     char *auth;             /* G6: the ways it says one logs in (initialize's authMethods' names), NULL none */
     yc_files *pending_files;
-    bool can_load, can_resume, replaying, images;
+    bool can_load, can_resume, replaying, images, mcp_http;   /* mcp_http: it takes HTTP MCP servers (F6) */
 } acp_sess;
 
 static acp_sess *sess(yc_thread *t) { return t->drv; }
@@ -159,7 +160,24 @@ static void open_session(yc_thread *t) {
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *p = yyjson_mut_obj(d);
     yyjson_mut_obj_add_strcpy(d, p, "cwd", yc_thread_cwd(t));
-    yyjson_mut_obj_add_val(d, p, "mcpServers", yyjson_mut_arr(d));
+    /* F6: ycode's own MCP service (core/mcp/mcp.c: other threads' tools), as an HTTP server with this thread's token, to an
+     * agent that said it takes HTTP ones (agentCapabilities.mcpCapabilities.http); none to any other */
+    yyjson_mut_val *servers = yyjson_mut_arr(d);
+    const char *token = s->mcp_http && yc_mcp_port() && yc_setting_bool("agents.ycodeTools", true) ? yc_mcp_token(t->id) : NULL;
+    if (token) {
+        yyjson_mut_val *srv = yyjson_mut_arr_add_obj(d, servers);
+        char *url = yc_printf("http://127.0.0.1:%d/mcp", yc_mcp_port()), *auth = yc_printf("Bearer %s", token);
+        yyjson_mut_obj_add_str(d, srv, "type", "http");
+        yyjson_mut_obj_add_str(d, srv, "name", "ycode");
+        yyjson_mut_obj_add_strcpy(d, srv, "url", url);
+        yyjson_mut_val *hs = yyjson_mut_arr(d), *h = yyjson_mut_arr_add_obj(d, hs);
+        yyjson_mut_obj_add_str(d, h, "name", "Authorization");
+        yyjson_mut_obj_add_strcpy(d, h, "value", auth);
+        yyjson_mut_obj_add_val(d, srv, "headers", hs);
+        free(url);
+        free(auth);
+    }
+    yyjson_mut_obj_add_val(d, p, "mcpServers", servers);
     const char *method = "session/new";
     if (t->session && s->can_resume) method = "session/resume";
     else if (t->session && s->can_load) { method = "session/load"; s->replaying = true; }   /* history is already ours */
@@ -188,6 +206,7 @@ static void on_response(yc_thread *t, int64_t id, yyjson_val *msg) {
         s->can_load = yyjson_get_bool(yyjson_obj_get(caps, "loadSession"));
         s->can_resume = yyjson_obj_get(yyjson_obj_get(caps, "sessionCapabilities"), "resume") != NULL;
         s->images = yyjson_get_bool(yyjson_obj_get(yyjson_obj_get(caps, "promptCapabilities"), "image"));
+        s->mcp_http = yyjson_get_bool(yyjson_obj_get(yyjson_obj_get(caps, "mcpCapabilities"), "http"));   /* F6 */
         yc_buf ab = { 0 };   /* G6: what it says to log in with, for when it refuses the session */
         size_t ai, an;
         yyjson_val *am;

@@ -1162,6 +1162,33 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.0;
             break;
         }
+        if (getenv("YCODE_SELFTEST_ACPMCP") && yc_now() - S.step_t > 1.5) {
+            /* F6: an ACP agent that takes HTTP MCP servers gets ycode's in session/new: it lists ycode's tools (read_thread...) */
+            static int phase, listed;
+            static double at;
+            static int64_t proj;
+            if (phase == 0) {
+                if (!t) break;
+                proj = t->project;
+                M.select_next_new = proj;
+                yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
+                m->project = proj;
+                m->s1 = yc_strdup("mock");
+                m->s2 = yc_strdup("list the ycode tools");
+                yc_core_send(m);
+                at = yc_now(); phase = 1; break;
+            }
+            ui_thread *w = model_thread(M.selected);
+            bool found = false;
+            for (int i = 0; w && i < w->nitems; i++)
+                if (w->items[i].kind == IT_TEXT && w->items[i].text.p && strstr(w->items[i].text.p, "ycode tools:")) { found = true; listed = strstr(w->items[i].text.p, "read_thread") != NULL; }
+            if (STILL_WAITING(!found, at, 20)) break;
+            fprintf(stderr, "selftest: acpmcp listed=%d\n", listed);
+            if (w) ui_cmd(CMD_DELETE_THREAD, 0, w->id, NULL, NULL, 0, 0);
+            clear_env("YCODE_SELFTEST_ACPMCP");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_SEARCHWORDS") && yc_now() - S.step_t > 1.5) {
             /* F3: words only in an old conversation's text (not its title: "two sentence summary" is past the 60 characters of
              * the base thread's first message): found by the thread list's search, opened at that item; then ⌘F there */
