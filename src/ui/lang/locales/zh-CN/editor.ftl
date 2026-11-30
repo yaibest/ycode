@@ -23,3 +23,7 @@ editor-plain-text = 纯文本
 editor-format-failed = 无法格式化这个文件。
 editor-format-stale = 格式化期间文件被改动了，请重新格式化。
 editor-formatted-already = 已经是格式化好的。
+editor-problem-bracket = “{ $b }”没有配对的括号
+editor-problem-unclosed = 字符串或注释从这里开始，一直没有结束
+editor-problem-conflict = 文件里留着合并冲突
+editor-problem-json = 这里的 JSON 无法解析：{ $msg }

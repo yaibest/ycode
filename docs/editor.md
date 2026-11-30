@@ -47,3 +47,7 @@
 ## 文件内检查（lint 第 1 步的核心，2026-11-30）
 
 `src/syntax/lint.c` 的 `yc_lint`（纯函数）：括号不配对（词法器的 string、escape、comment token 盖住的不算代码；第一处对不上的就是唯一的问题，不连锁；C 的 `#if/#elif/#else` 每个分支从 `#if` 时的栈开始，各分支结束时不一样就整个文件放弃这条规则）、文件末尾还开着的字符串或块注释（报在它开始的那一行）、合并冲突标记（`<<<<<<<`、单独一行的 `=======`、`>>>>>>>` 依次出现才算，Markdown 的标题下划线不算）、JSON 语法（yyjson 的错误和位置；所有 `.json` 都允许注释和尾逗号，只查 `.json`/`.jsonc`，不查 `.ndjson`）、注释里的 TODO / FIXME（信息级，只进列表）。超过 2 MB 不查；一行超过词法器读的长度时括号和“末尾还开着”两条放弃。括号和“末尾还开着”只对信得过的语言：C、C++、Rust、Go、Java、C#、Kotlin、Swift、Dart、Scala、Lua、Zig。**零误报门槛**（`test_lint`）：ycode 的 `src/`、`sqlite3.c`（按顶层的 `}` 切成 2 MB 以内的几段）、Winc 的源码、词法器的样例、`sources/` 下几个项目的抽样（每次 1500 个文件；`YCODE_LINT_GATE=all` 全量，6.5 万个文件，约 3 分钟）上一条错误都不报。全量跑时 JavaScript、TypeScript（模板字符串和正则）、CSS（选择器里的引号）报过错，已从名单拿掉；`.json` 里的注释（oxlint、VS Code 的配置）报过错，所以总是允许。`fuzz_lint`。
+
+## 编辑器里的问题（lint 第 1 步，2026-11-30）
+
+问题和折叠块一起算（`fold.c` 的 `ed_an_want`：64 KB 以下当场算，更大的在分析线程上，`analysis.c` 的 `ed_lint` 按行排序，每个文档最多 `ED_PROBLEMS` 256 条），存在 `ed_doc.probs`。构建可见行时按行二分找到这一行的问题（错误和警告；提示和 TODO 只进以后的列表），画在 `paint_editor` 里：问题范围下面一条波浪线（错误色、警告色），行号栏左边一个点（这一行最重的级别）；长度为 0 的（“没结束”）从列开始到行尾，在行尾时一个字宽。悬停时 tooltip 说是什么问题（`ed_problem_text`：括号、没结束、冲突用界面的话，JSON 解析器的原话照原样）。F8 / ⇧F8 跳到下一个 / 上一个（`keys.c` 的 `UI_K_NEXT_PROBLEM`、`UI_K_PREV_PROBLEM`，到头绕回），状态栏有问题时多一项“✕ 2 ⚠ 1”。自测 LINT。设置里的开关和问题列表在第 2 步。

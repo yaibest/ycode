@@ -33,6 +33,12 @@ static void set_blocks(yc_fold *blk, int nblk, unsigned long v) {
     D.nfold = w;
 }
 
+static void set_probs(yc_problem *p, int n) {   /* with the blocks: the same version */
+    free(D.probs);
+    D.probs = p;
+    D.nprobs = n;
+}
+
 static void set_syms(yc_symbol *syms, int n, unsigned long v) {
     yc_symbols_free(D.syms, D.nsyms);
     D.syms = syms;
@@ -59,7 +65,7 @@ void ed_an_collect(void) {
         ed_doc *was = ed;
         ed = d;
         D.an_pending = 0;
-        if (r.has_blocks) { set_blocks(r.blk, r.nblk, r.ver); r.blk = NULL; r.nblk = 0; }
+        if (r.has_blocks) { set_blocks(r.blk, r.nblk, r.ver); r.blk = NULL; r.nblk = 0; set_probs(r.probs, r.nprobs); r.probs = NULL; r.nprobs = 0; }
         if (r.has_syms) { set_syms(r.syms, r.nsyms, r.ver); r.syms = NULL; r.nsyms = 0; }
         ed = was;
         ed_an_result_free(&r);
@@ -83,7 +89,7 @@ void ed_an_want(bool syms) {
     if (!blocks_due && !syms_due) return;
     size_t n = yc_text_len(D.text);
     bool want_blocks = blocks_due && n <= (2u << 20), want_syms = syms_due && n <= (4u << 20);
-    if (blocks_due && !want_blocks) set_blocks(NULL, 0, v);   /* too large: none */
+    if (blocks_due && !want_blocks) { set_blocks(NULL, 0, v); set_probs(NULL, 0); }   /* too large: none */
     if (syms_due && !want_syms) set_syms(NULL, 0, v);
     if (!want_blocks && !want_syms) return;
     const yc_language *sl = D.path ? yc_syn_detect(D.path) : NULL;
@@ -92,7 +98,7 @@ void ed_an_want(bool syms) {
         if (D.an_pending == v) return;   /* its job is out */
         if (!first && t0 - D.edit_at < AN_SETTLE) { cui_request_wakeup(D.ui, (float)(AN_SETTLE - (t0 - D.edit_at)) + 0.01f); return; }
         char *all = yc_text_dup(D.text, 0, n);
-        bool sent = ed_an_submit(D.uid, v, all, n, D.lang, sl, want_blocks, want_syms);
+        bool sent = ed_an_submit(D.uid, v, all, n, D.lang, sl, want_blocks, want_syms, D.path);
         if (sent) {
             D.an_pending = v;
             double took = yc_now() - t0;
@@ -101,7 +107,14 @@ void ed_an_want(bool syms) {
         }
     }
     char *all = yc_text_dup(D.text, 0, n);   /* small, or no thread: here */
-    if (want_blocks) { yc_fold *blk = NULL; int nb = yc_fold_ranges(all, n, D.lang, 4, &blk); set_blocks(blk, nb, v); }
+    if (want_blocks) {
+        yc_fold *blk = NULL;
+        int nb = yc_fold_ranges(all, n, D.lang, 4, &blk);
+        set_blocks(blk, nb, v);
+        yc_problem *pr = NULL;
+        int np = ed_lint(all, n, D.lang, D.path, &pr);
+        set_probs(pr, np);
+    }
     if (want_syms) { yc_symbol *s = NULL; int ns = yc_symbols(all, n, sl, &s); set_syms(s, ns, v); }
     free(all);
     double took = yc_now() - t0;

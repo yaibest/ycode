@@ -873,6 +873,32 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.6;
             break;
         }
+        if (getenv("YCODE_SELFTEST_LINT") && yc_now() - S.step_t > 1.5) {
+            /* lint step 1: the open file (src/bad.c, a "(" never closed on its line 3) has one error: the status bar's
+             * count, F8 to it, the wavy line (shot lint) */
+            static int phase, errors, line;
+            static double at;
+            ui_doc_status d;
+            bool shown = ui_editor_status(&d);
+            if (phase == 0) { at = yc_now(); phase = 1; break; }
+            if (phase == 1) {
+                if (STILL_WAITING((!shown || d.errors < 1), at, 10)) break;
+                errors = d.errors;
+                ui_editor_test_caret(0, 0);
+                ui_editor_test_next_problem();
+                phase = 2; break;
+            }
+            if (phase == 2) {
+                line = ui_editor_caret_line() + 1;
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) { if (yc_now() - at < 0.6) break; shot("lint"); phase = 4; break; }
+            if (S.shot_pending) break;
+            fprintf(stderr, "selftest: lint errors=%d at_line=%d\n", errors, line);
+            clear_env("YCODE_SELFTEST_LINT");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_FINDPANES") && yc_now() - S.step_t > 1.5) {
             /* U12: two panes, two files, both find bars open on a query: once searched, a frame searches neither again
              * (one shared find state made each pane's search the other's out of date, every frame) */

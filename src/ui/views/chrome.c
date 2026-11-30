@@ -632,6 +632,8 @@ static void status_bar(cui_ctx *ui) {
             if (d.tabs) TRF(s.items[s.nitems++], sizeof s.items[0], status_tab_size, TN("n", d.indent));
             else TRF(s.items[s.nitems++], sizeof s.items[0], status_spaces, TN("n", d.indent));
             snprintf(s.items[s.nitems++], sizeof s.items[0], "%s", d.language);
+            if ((d.errors || d.warnings) && s.nitems < STATUS_ITEMS)   /* lint: "✕ 2 ⚠ 1" */
+                snprintf(s.items[s.nitems++], sizeof s.items[0], "\xe2\x9c\x95 %d  \xe2\x9a\xa0 %d", d.errors, d.warnings);
             s.lock = d.can_lock;
             s.locked = d.read_only;
         }

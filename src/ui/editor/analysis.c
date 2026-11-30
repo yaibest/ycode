@@ -20,6 +20,7 @@ typedef struct {
     size_t n;
     const yc_language *lang, *sym_lang;
     bool blocks, syms;
+    char *path;   /* its file's name (JSON with comments), lint's */
 } an_job;
 
 static struct {
@@ -34,7 +35,22 @@ static struct {
     long runs;         /* jobs worked out (the self tests and the bench read it) */
 } AN;
 
-static void result_free(ed_an_result *r) { free(r->blk); yc_symbols_free(r->syms, r->nsyms); memset(r, 0, sizeof *r); }
+static void result_free(ed_an_result *r) { free(r->blk); free(r->probs); yc_symbols_free(r->syms, r->nsyms); memset(r, 0, sizeof *r); }
+
+static int prob_cmp(const void *a, const void *b) {
+    const yc_problem *x = a, *y = b;
+    return x->line != y->line ? (x->line < y->line ? -1 : 1) : (x->col < y->col ? -1 : x->col > y->col);
+}
+
+int ed_lint(const char *text, size_t n, const yc_language *lang, const char *path, yc_problem **out) {
+    yc_problem *p = malloc(sizeof *p * ED_PROBLEMS);
+    if (!p) abort();   /* small: fatal when it fails */
+    int k = yc_lint(text, n, lang, path, p, ED_PROBLEMS);
+    if (!k) { free(p); *out = NULL; return 0; }
+    qsort(p, (size_t)k, sizeof *p, prob_cmp);
+    *out = p;
+    return k;
+}
 
 static void an_main(void *arg) {
     (void)arg;
@@ -50,9 +66,14 @@ static void an_main(void *arg) {
         memset(&r, 0, sizeof r);
         r.uid = j.uid;
         r.ver = j.ver;
-        if (j.blocks) { r.has_blocks = true; r.nblk = yc_fold_ranges(j.text, j.n, j.lang, 4, &r.blk); }
+        if (j.blocks) {
+            r.has_blocks = true;
+            r.nblk = yc_fold_ranges(j.text, j.n, j.lang, 4, &r.blk);
+            r.nprobs = ed_lint(j.text, j.n, j.lang, j.path, &r.probs);
+        }
         if (j.syms) { r.has_syms = true; r.nsyms = yc_symbols(j.text, j.n, j.sym_lang, &r.syms); }
         free(j.text);
+        free(j.path);
         ed_an_result dropped;
         memset(&dropped, 0, sizeof dropped);
         uv_mutex_lock(&AN.lock);
@@ -76,27 +97,30 @@ static void an_start(void) {
 }
 
 bool ed_an_submit(uint64_t uid, unsigned long ver, char *text, size_t n, const yc_language *lang, const yc_language *sym_lang,
-                  bool blocks, bool syms) {
+                  bool blocks, bool syms, const char *path) {
     an_start();
-    if (!AN.up) { free(text); return false; }
-    char *gone = NULL;
+    if (!AN.up) { free(text); return false; }   /* (path is the caller's) */
+    char *gone = NULL, *gone_path = NULL, *mine = path ? yc_strdup(path) : NULL;   /* (copied before the lock) */
     uv_mutex_lock(&AN.lock);
     int at = -1;
     for (int i = 0; i < AN.nqueue; i++) if (AN.queue[i].uid == uid) at = i;
     if (at >= 0) {   /* still waiting: the newer text, and what either asked for */
         gone = AN.queue[at].text;
+        gone_path = AN.queue[at].path;
         blocks |= AN.queue[at].blocks;
         syms |= AN.queue[at].syms;
     } else if (AN.nqueue == AN_QUEUE) {   /* the oldest goes: its document submits again when it looks */
         gone = AN.queue[0].text;
+        gone_path = AN.queue[0].path;
         memmove(&AN.queue[0], &AN.queue[1], sizeof AN.queue[0] * (AN_QUEUE - 1));
         at = --AN.nqueue;
         AN.nqueue++;
     } else at = AN.nqueue++;
-    AN.queue[at] = (an_job){ uid, ver, text, n, lang, sym_lang, blocks, syms };
+    AN.queue[at] = (an_job){ uid, ver, text, n, lang, sym_lang, blocks, syms, mine };
     uv_cond_signal(&AN.wake);
     uv_mutex_unlock(&AN.lock);
     free(gone);
+    free(gone_path);
     return true;
 }
 

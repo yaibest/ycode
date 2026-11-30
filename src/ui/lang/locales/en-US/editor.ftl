@@ -23,3 +23,7 @@ editor-plain-text = Plain Text
 editor-format-failed = The file could not be formatted.
 editor-format-stale = The file changed while it was formatted; format it again.
 editor-formatted-already = Already formatted.
+editor-problem-bracket = “{ $b }” does not pair with another bracket
+editor-problem-unclosed = A string or comment starts here and is never closed
+editor-problem-conflict = A merge conflict is left in the file
+editor-problem-json = JSON does not parse here: { $msg }

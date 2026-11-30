@@ -483,7 +483,7 @@ bool ui_editor_contains(const char *s);
 bool ui_editor_focused(void);
 void ui_editor_focus_next(void);
 /* the status bar's document items; false when no text is shown */
-typedef struct { int line, col; size_t selected; bool crlf, tabs, read_only, can_lock; int indent; const char *language; } ui_doc_status;
+typedef struct { int line, col; size_t selected; bool crlf, tabs, read_only, can_lock; int indent; const char *language; int errors, warnings; } ui_doc_status;   /* errors, warnings: lint's */
 bool ui_editor_status(ui_doc_status *s);
 void ui_editor_toggle_lock(void);
 const yc_symbol *ui_editor_symbols(int *n);      /* the open document's symbols (syntax/symbols.c), cached */
@@ -514,7 +514,8 @@ bool ui_editor_test_bookmark(size_t line);               /* self test: toggle on
 void ui_editor_test_format(void);
 bool ui_editor_test_drew(cui_ctx *ui, const char *path, char *first, size_t cap);   /* self test: that file drawn this frame or the last, its first line then */
 #define YC_EDITOR_SLOTS 4   /* the editor's panes (editor_internal.h YC_EDITORS) */
-long ui_editor_find_runs(void);   /* self test: the find bar's searches run so far (U12) */
+long ui_editor_find_runs(void);
+void ui_editor_test_next_problem(void);   /* self test: F8 (lint) */   /* self test: the find bar's searches run so far (U12) */
 void ui_editor_test_filter(const char *q, bool only);
 bool ui_editor_test_menu_open(cui_ctx *ui);
 
@@ -523,7 +524,7 @@ enum { UI_K_NONE = 0, UI_K_NEW_THREAD, UI_K_GO_TO_FILE, UI_K_COMMANDS, UI_K_FIND
        UI_K_THREADS, UI_K_VIEW_FILES, UI_K_VIEW_SEARCH, UI_K_VIEW_GIT, UI_K_CHANGES, UI_K_FILES_BESIDE, UI_K_COMMIT,
        UI_K_SAVE, UI_K_FIND, UI_K_REPLACE, UI_K_COMMENT, UI_K_FOLD, UI_K_UNFOLD, UI_K_DEFINITION, UI_K_USAGES,
        UI_K_SELECT_NEXT, UI_K_BOOKMARK, UI_K_BOOKMARKS, UI_K_FORMAT, UI_K_CUT, UI_K_COPY, UI_K_PASTE, UI_K_COPY_REFERENCE,
-       UI_K_UNDO, UI_K_REDO, UI_K_SELECT_ALL, UI_K_SETTINGS, UI_K_BACK, UI_K_FORWARD, UI_K_COUNT };
+       UI_K_UNDO, UI_K_REDO, UI_K_SELECT_ALL, UI_K_SETTINGS, UI_K_BACK, UI_K_FORWARD, UI_K_NEXT_PROBLEM, UI_K_PREV_PROBLEM, UI_K_COUNT };
 const char *ui_keys(int k);                      /* "⇧⌘P" (macOS) or "Ctrl+Shift+P"; NULL for none (UI_K_NONE) */
 const char *ui_tip(const char *label, int k);    /* "label  keys", for a tooltip */
 const char *ui_key_name(int k);                  /* what the shortcut does, in the current language; NULL none */

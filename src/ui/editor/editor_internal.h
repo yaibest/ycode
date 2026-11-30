@@ -3,6 +3,8 @@
 #ifndef YC_EDITOR_INTERNAL_H
 #define YC_EDITOR_INTERNAL_H
 
+#include "syntax/lint.h"
+
 #include "text/searchmatch.h"
 #include "os/filemap.h"
 #include "os/wake.h"
@@ -138,6 +140,8 @@ typedef struct ed_doc {
     unsigned long syms_ver;
     const void *syms_text;
     bool syms_done;
+    yc_problem *probs;                 /* lint step 1: its problems (syntax/lint.c) with its blocks, by line; NULL none */
+    int nprobs;
     ed_fd_state fd;                    /* its find bar (FD) */
     struct fold_motion {               /* a block folding or unfolding (Winc's fold animation, 160 ms) */
         bool on, folding;
@@ -171,10 +175,14 @@ typedef struct { int key; bool shift, alt, cmd; const char *text; size_t n; } ed
 /* ---- the analysis thread (analysis.c, U12) ---- */
 #define AN_INLINE (64u << 10)   /* texts this small: worked out at once on the UI thread (about a tenth of a ms) */
 #define AN_SETTLE 0.3           /* a larger one: after its text has not changed for this long (the old result shown meanwhile) */
-typedef struct { uint64_t uid; unsigned long ver; bool has_blocks, has_syms; yc_fold *blk; int nblk; yc_symbol *syms; int nsyms; } ed_an_result;
+typedef struct { uint64_t uid; unsigned long ver; bool has_blocks, has_syms; yc_fold *blk; int nblk; yc_symbol *syms; int nsyms;
+                 yc_problem *probs; int nprobs; } ed_an_result;   /* probs: with the blocks */
+#define ED_PROBLEMS 256   /* problems kept a document (lint); past them the rest not shown */
+int ed_lint(const char *text, size_t n, const yc_language *lang, const char *path, yc_problem **out);
+const char *ed_problem_text(const yc_problem *pr);   /* editor.c: what it says */   /* analysis.c: sorted by line */
 /* text is taken (freed by the analysis); false: no thread (it was freed: work it out inline) */
 bool ed_an_submit(uint64_t uid, unsigned long ver, char *text, size_t n, const yc_language *lang, const yc_language *sym_lang,
-                  bool blocks, bool syms);
+                  bool blocks, bool syms, const char *path);
 bool ed_an_take(ed_an_result *out);   /* a finished result, the UI thread's to keep or free */
 void ed_an_result_free(ed_an_result *r);
 long ed_an_runs(void);

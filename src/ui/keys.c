@@ -43,6 +43,8 @@ static const struct { int mods; const char *key; } table[UI_K_COUNT] = {
     [UI_K_REDO] = { K_CMD | K_SHIFT, "Z" },
     [UI_K_SELECT_ALL] = { K_CMD, "A" },
     [UI_K_SETTINGS] = { K_CMD, "," },
+    [UI_K_NEXT_PROBLEM] = { 0, "F8" },
+    [UI_K_PREV_PROBLEM] = { K_SHIFT, "F8" },
 #ifdef __APPLE__   /* Xcode's and VS Code's */
     [UI_K_BACK] = { K_CTRL, "-" },
     [UI_K_FORWARD] = { K_CTRL | K_SHIFT, "-" },
@@ -64,7 +66,8 @@ static const int names[UI_K_COUNT] = {
     [UI_K_BOOKMARK] = TR_cmd_bookmark, [UI_K_BOOKMARKS] = TR_cmd_bookmarks, [UI_K_FORMAT] = TR_cmd_format, [UI_K_CUT] = TR_cmd_cut,
     [UI_K_COPY] = TR_cmd_copy, [UI_K_PASTE] = TR_cmd_paste, [UI_K_COPY_REFERENCE] = TR_cmd_copy_reference, [UI_K_UNDO] = TR_cmd_undo,
     [UI_K_REDO] = TR_cmd_redo, [UI_K_SELECT_ALL] = TR_cmd_select_all, [UI_K_SETTINGS] = TR_cmd_settings,
-    [UI_K_BACK] = TR_cmd_back, [UI_K_FORWARD] = TR_cmd_forward,
+    [UI_K_BACK] = TR_cmd_back, [UI_K_FORWARD] = TR_cmd_forward, [UI_K_NEXT_PROBLEM] = TR_cmd_next_problem,
+    [UI_K_PREV_PROBLEM] = TR_cmd_prev_problem,
 };
 
 const char *ui_key_name(int k) { return k > UI_K_NONE && k < UI_K_COUNT && table[k].key ? yc_tr(names[k]) : NULL; }

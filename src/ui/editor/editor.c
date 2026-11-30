@@ -781,6 +781,41 @@ bool ui_editor_input(cui_ctx *ui, const cui_input_event *e) {   /* to the editor
     return false;
 }
 
+/* ---- lint's problems (lint step 1): F8, the hover, the status bar ---- */
+
+/* the next (dir 1) or previous error or warning from the caret's line, around the end; the caret to it */
+static void problem_step(int dir) {
+    if (!D.text || !D.nprobs) return;
+    size_t cl = yc_text_line_of(D.text, D.caret), cc = D.caret - yc_text_line_start(D.text, cl);
+    int pick = -1;
+    for (int pass = 0; pass < 2 && pick < 0; pass++)
+        for (int k = 0; k < D.nprobs && pick < 0; k++) {
+            int i = dir > 0 ? k : D.nprobs - 1 - k;
+            const yc_problem *pr = &D.probs[i];
+            if (pr->level > YC_PROB_WARNING) continue;
+            bool after = pr->line > cl || (pr->line == cl && pr->col > cc), before = pr->line < cl || (pr->line == cl && pr->col < cc);
+            if (pass == 1 || (dir > 0 ? after : before)) pick = i;   /* the second pass: around the end */
+        }
+    if (pick < 0) return;
+    size_t at = yc_text_line_start(D.text, D.probs[pick].line) + D.probs[pick].col;
+    if (at > yc_text_len(D.text)) at = yc_text_len(D.text);
+    D.anchor = D.caret = at;
+    unfold_around(D.probs[pick].line);
+    D.reveal = true;
+}
+
+/* what a problem says (the interface's words; a tool's or the parser's message as it is) */
+const char *ed_problem_text(const yc_problem *pr) {
+    switch (pr->rule) {
+    case YC_RULE_BRACKET: return TRS(editor_problem_bracket, TS("b", pr->arg));
+    case YC_RULE_UNCLOSED: return TR(editor_problem_unclosed);
+    case YC_RULE_CONFLICT: return TR(editor_problem_conflict);
+    case YC_RULE_JSON: return TRS(editor_problem_json, TS("msg", pr->arg));
+    case YC_RULE_TODO: return pr->arg;
+    }
+    return "";
+}
+
 static bool editor_input(cui_ctx *ui, const cui_input_event *e) {
     if (!D.focused || !D.text) return false;
     if (ui_nav_shown() && e->kind == CUI_INPUT_KEY &&
@@ -837,6 +872,7 @@ static bool editor_input(cui_ctx *ui, const cui_input_event *e) {
         find_open(alt);
         break;   /* ⇧⌘F: the search view */
     case CUI_KEY_F12: ui_nav_find(D.ui, shift); break;   /* go to definition; shift: usages */
+    case CUI_KEY_F8: problem_step(shift ? -1 : 1); break;   /* lint: the next problem; shift: the one before */
     case CUI_KEY_SLASH: if (!cmd) return false; toggle_comment(); break;
     case CUI_KEY_G: if (!cmd) return false; find_step(shift ? -1 : 1); break;
     default: return cmd ? false : (e->key != CUI_KEY_NONE);
@@ -867,6 +903,10 @@ typedef struct {
     float mx0[16], mx1[16];        /* find matches on this line, text x */
     bool mcur[16];
     int nm;
+    float px0[4], px1[4];          /* lint: the problems on this line (errors and warnings), text x; their level */
+    uint8_t plevel[4];
+    int np;
+    int pdot;                      /* the gutter's dot: the line's worst level, -1 none */
 } drawn_line;
 
 typedef struct {
@@ -1020,6 +1060,10 @@ static void paint_editor(cui_ctx *ui, cui_rect r, void *user) {
         float nw = cui_measure_text(ui, CUI_FONT_MONO, e->size, num, -1).width;
         cui_draw_text(ui, CUI_FONT_MONO, e->size, (cui_vec2){ r.x + e->gutter - UI_GUTTER_PADDING - nw, ui_line_top(ui, CUI_FONT_MONO, e->size, y, e->lh) },
                       ui_c(caret_line ? p->gutter_text_current : p->gutter_text), num, -1);
+        if (dl->pdot >= 0) {   /* lint: a dot by the numbers, the line's worst problem's color */
+            cui_color dc = ui_c(dl->pdot == YC_PROB_ERROR ? p->error : p->warning);
+            cui_draw_circle(ui, (cui_vec2){ r.x + 9, y + e->lh / 2 }, 3, dc);
+        }
         if (dl->bookmark) {   /* a ribbon at the gutter's left */
             float bx = r.x + 6, by = y + 3, bh = e->lh - 6;
             cui_draw_rect(ui, (cui_rect){ bx, by, 7, bh }, CUI_CORNERS(1.5f), ui_c(p->accent));
@@ -1048,6 +1092,14 @@ static void paint_editor(cui_ctx *ui, cui_rect r, void *user) {
             float dy = (float)round(chip.y + chip.h / 2 - 1);
             for (int k = 0; k < 3; k++) cui_draw_rect(ui, (cui_rect){ chip.x + 6 + (float)k * 4, dy, 2, 2 }, CUI_CORNERS(1), ui_c(p->text_muted));
             if (D.nchip_hit < 64) D.chip_hit[D.nchip_hit++] = (struct chip_hit){ chip, line };
+        }
+        for (int k = 0; k < dl->np; k++) {   /* lint: a wavy line under the problem, its level's color */
+            cui_color wc = ui_c(dl->plevel[k] == YC_PROB_ERROR ? p->error : p->warning);
+            float wy = y + e->lh - 3, x0 = tx + dl->px0[k], x1 = tx + fmaxf(dl->px1[k], dl->px0[k] + 4);
+            for (float wx = x0; wx < x1; wx += 2) {
+                bool up = ((int)((wx - x0) / 2)) & 1;
+                cui_draw_rect(ui, (cui_rect){ wx, wy + (up ? 0 : 1), 2, 1 }, CUI_CORNERS(0), wc);
+            }
         }
         if (e->focused && e->show_caret)
             for (int k = 0; k < dl->nxc; k++) cui_draw_rect(ui, (cui_rect){ tx + dl->xc[k], y + 1, 2, e->lh - 2 }, CUI_CORNERS(1), ui_c(p->caret));
@@ -1527,6 +1579,23 @@ static void editor_frame(cui_ctx *ui) {
                 dl->bw[dl->nb] = x_in_line(ui, ln, at + 1) - dl->bx[dl->nb];
                 dl->nb++;
             }
+        dl->np = 0;   /* lint: the problems of this line (sorted by line: a binary search for its first) */
+        dl->pdot = -1;
+        if (D.nprobs) {
+            int lo = 0, hi = D.nprobs;
+            while (lo < hi) { int mid = (lo + hi) / 2; if (D.probs[mid].line < ln) lo = mid + 1; else hi = mid; }
+            size_t ls = yc_text_line_start(D.text, ln), le = yc_text_line_end(D.text, ln);
+            for (int k = lo; k < D.nprobs && D.probs[k].line == ln; k++) {
+                const yc_problem *pr = &D.probs[k];
+                if (pr->level > YC_PROB_WARNING) continue;   /* hints and TODOs: the list's, not drawn */
+                if (dl->pdot < 0 || pr->level < dl->pdot) dl->pdot = pr->level;
+                if (dl->np == 4) continue;
+                size_t a = ls + pr->col < le ? ls + pr->col : le, b = pr->len ? (a + pr->len < le ? a + pr->len : le) : le;
+                dl->px0[dl->np] = x_in_line(ui, ln, a);
+                dl->px1[dl->np] = b > a ? x_in_line(ui, ln, b) : dl->px0[dl->np] + D.cw;   /* at the end: a cell wide */
+                dl->plevel[dl->np++] = pr->level;
+            }
+        }
         if (FD.open && FD.n) {   /* the matches that start on this line */
             size_t ls = yc_text_line_start(D.text, ln), le = yc_text_line_end(D.text, ln);
             int lo = 0, hi = FD.n;
@@ -1651,6 +1720,18 @@ static void editor_frame(cui_ctx *ui) {
     if (r.hovered) cui_set_cursor(ui, over_bar || over_hbar || over_control(ui, r.rect) ? CUI_CURSOR_ARROW : CUI_CURSOR_TEXT);
     D.area = r.rect;
     pointer(ui, r, over_bar || over_hbar || D.hbar_drag);
+    if (r.hovered && D.nprobs && !D.selecting) {   /* lint: the problem under the pointer, in a tooltip */
+        size_t at = at_point(ui, cui_mouse_pos(ui));
+        size_t ln = yc_text_line_of(D.text, at), col = at - yc_text_line_start(D.text, ln);
+        for (int k = 0; k < D.nprobs; k++) {
+            const yc_problem *pr = &D.probs[k];
+            if (pr->line != ln || pr->level > YC_PROB_WARNING) continue;
+            size_t end = pr->len ? pr->col + pr->len : (size_t)-1;
+            if (col + 1 < pr->col || col > end) continue;
+            kit_tooltip_rect(ui, ed_problem_text(pr), UI_K_NONE, r.rect);
+            break;
+        }
+    }
 }
 
 bool ui_editor_shows(void) { return D.text != NULL; }
@@ -1718,6 +1799,7 @@ bool ui_editor_status(ui_doc_status *s) {
     s->selected = D.caret > D.anchor ? D.caret - D.anchor : D.anchor - D.caret;
     s->read_only = D.read_only || D.locked;
     s->can_lock = !D.read_only;   /* read only by its own state (too large): no switch */
+    for (int k = 0; k < D.nprobs; k++) { s->errors += D.probs[k].level == YC_PROB_ERROR; s->warnings += D.probs[k].level == YC_PROB_WARNING; }
     /* the line ending and the indent: worked out when the file opens (as Winc does), not on each key */
     static const yc_text *seen_text;
     static bool crlf;
@@ -1920,7 +2002,8 @@ bool ui_editor_has_text(const char *s) {
 
 /* for the self test: find, replace every match, report how many were found and remain */
 /* self test: the find bar open on a query, its filter on or off */
-long ui_editor_find_runs(void) { return ed_find_runs; }   /* self test (U12): searches run */
+long ui_editor_find_runs(void) { return ed_find_runs; }
+void ui_editor_test_next_problem(void) { problem_step(1); }   /* self test: F8 */   /* self test (U12): searches run */
 
 void ui_editor_test_filter(const char *q, bool only) {
     find_open(false);
