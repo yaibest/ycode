@@ -110,6 +110,7 @@ void yc_emit_thread(yc_thread *t) {
     m->i3 = (int)yc_root_of(yc_thread_cwd(t));
     m->ver = (uint64_t)(t->parent > 0 ? t->parent : 0);
     m->seq = t->parent_seq;
+    m->base = (uint64_t)(t->origin > 0 ? t->origin : 0);   /* G44: the thread that started it */
     yc_emit(m);
 }
 

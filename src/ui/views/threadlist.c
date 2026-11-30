@@ -105,7 +105,7 @@ static void thread_menu(cui_ctx *ui, ui_thread *t) {
 
 /* ---- deleting a thread with a worktree of its own: what it takes, and whether the worktree goes too ---- */
 
-static struct { bool open, with_wt; int64_t thread; } DEL;
+static struct { bool open, with_wt, stop_kids; int64_t thread; } DEL;   /* stop_kids: G44, the threads it started that work stopped too */
 static int64_t test_delete_answer = -1;   /* self test: the dialog answered (1 with the worktree, 0 without) */
 
 void ui_delete_thread(ui_thread *t) {
@@ -113,6 +113,7 @@ void ui_delete_thread(ui_thread *t) {
     DEL.open = true;
     DEL.thread = t->id;
     DEL.with_wt = true;
+    DEL.stop_kids = true;
 }
 
 void ui_delete_test_answer(bool with_worktree) { test_delete_answer = with_worktree; }
@@ -160,11 +161,16 @@ void ui_delete_dialog(cui_ctx *ui) {
                 }
             }
         }
+        if (ui_started_running(t, NULL, 0)) {   /* G44: the threads it started still working, stopped with it (ticked) */
+            ui_started_list(ui, t);
+            kit_checkbox(ui, "del-kids", TR(dialog_stop_children), &DEL.stop_kids);
+        }
         kit_dialog_footer(ui) {
             if (kit_button(ui, "del-cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) DEL.open = false;
             bool go = kit_button(ui, "del-ok", TR(threads_delete_ok), KIT_BUTTON_DANGER, r->blob || r->state == RS_ERROR);
             if (test_delete_answer >= 0 && r->blob) { go = true; DEL.with_wt = test_delete_answer == 1; test_delete_answer = -1; }
             if (go) {
+                if (DEL.stop_kids) ui_stop_children(t);
                 ui_cmd(CMD_DELETE_THREAD, 0, t->id, NULL, NULL, deletable && DEL.with_wt ? 1 : 0, 0);
                 DEL.open = false;
             }

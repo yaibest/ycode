@@ -35,3 +35,7 @@ dialog-quit-all-desc = 还有 { $n } 个会话在运行。完全退出会结束�
 dialog-quit-all-ok = 完全退出
 dialog-revert-fresh-desc-turn = 文件回到那一轮之后的样子，之后的消息被删除。agent 自己回退不到这里，所以下一条消息会开一个新会话，并带上到这里为止的对话；它在那之后的内部上下文会丢失。这条消息回到输入框，可以修改后再发。“保留文件”让文件保持现在的样子。
 dialog-revert-fresh-desc-start = 文件回到第一条消息之前的样子，所有消息被删除。下一条消息起 agent 开一个新会话。这条消息回到输入框，可以修改后再发。“保留文件”让文件保持现在的样子。
+dialog-stop-title = 停止这个会话？
+dialog-stop-desc = 它的 agent 启动的会话还在运行：
+dialog-stop-children = 一起停止
+dialog-stop-ok = 停止

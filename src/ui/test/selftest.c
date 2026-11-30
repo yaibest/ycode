@@ -3390,10 +3390,15 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         if (getenv("YCODE_SELFTEST_REPORT") && yc_now() - S.step_t > 1.5) {
             /* G41: an agent starts a thread and ends its turn; the thread ends, and a report of it comes to the agent as a
              * message of ycode's (its item says so), which it answers in a turn of its own */
-            static int phase, reported, answered_it;
+            static int phase, reported, answered_it, waited = -1;
             static int64_t th;
             static double at;
             static int answered[16][2];
+            /* =cap (G46): one agent at once: the child waits in its queue while its starter works, and goes after */
+            bool cap = !strcmp(getenv("YCODE_SELFTEST_REPORT"), "cap");
+            if (cap && phase == 0) { ui_pref_set(PREF_STARTED_AT_ONCE, 1); waited = 0; }
+            for (int k = 0; cap && k < M.nthreads; k++)
+                if (th > 0 && M.threads[k]->origin == th && M.threads[k]->nqueue > 0 && !ui_thread_busy(M.threads[k])) waited = 1;
             for (int k = 0; k < M.nthreads; k++) {   /* the child's requests answered as the person would */
                 ui_thread *x = M.threads[k];
                 bool done = false;
@@ -3407,7 +3412,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 0) {
                 if (!t) break;
                 M.select_next_new = t->project;
-                ui_cmd(CMD_NEW_THREAD, t->project, 0, "mock-claude", "start one and go", 0, 0);
+                ui_cmd(CMD_NEW_THREAD, t->project, 0, "mock-claude", cap ? "start one and go slowly" : "start one and go", 0, 0);
                 th = -t->id;
                 at = yc_now(); phase = 1; break;
             }
@@ -3431,10 +3436,49 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 phase = 3; break;
             }
             if (S.shot_pending) break;
-            fprintf(stderr, "selftest: report reported=%d answered=%d\n", reported, answered_it);
+            fprintf(stderr, "selftest: report reported=%d answered=%d waited=%d\n", reported, answered_it, waited);
+            if (cap) ui_pref_set(PREF_STARTED_AT_ONCE, 6);
             for (int k = M.nthreads - 1; k >= 0; k--)
                 if (M.threads[k]->id == th || (M.threads[k]->title && strstr(M.threads[k]->title, "child task"))) ui_cmd(CMD_DELETE_THREAD, 0, M.threads[k]->id, NULL, NULL, 0, 0);
             clear_env("YCODE_SELFTEST_REPORT");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_STOPKIDS") && yc_now() - S.step_t > 1.5) {
+            /* G44: a thread whose started thread still works (waiting on a permission nobody answers): its stop is asked
+             * first, the started one listed, and "stop them too" stops it */
+            static int phase, asked, stopped;
+            static int64_t th, kid;
+            static double at;
+            ui_thread *w = th > 0 ? model_thread(th) : NULL, *k = kid > 0 ? model_thread(kid) : NULL;
+            if (phase == 0) {
+                if (!t) break;
+                M.select_next_new = t->project;
+                ui_cmd(CMD_NEW_THREAD, t->project, 0, "mock-claude", "start one and go", 0, 0);
+                th = -t->id;
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if (STILL_WAITING((!t || t->id == -th), at, 10)) break;
+                th = t ? t->id : 0;
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {
+                for (int i = 0; w && i < M.nthreads && !kid; i++) if (M.threads[i]->origin == w->id) kid = M.threads[i]->id;
+                if (STILL_WAITING((!k || !ui_thread_busy(k) || ui_thread_busy(w)), at, 20)) break;
+                ui_stop_thread(w);
+                asked = ui_test_stop_dialog(true);
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {
+                if (STILL_WAITING(ui_thread_busy(k), at, 10)) break;
+                stopped = k && !ui_thread_busy(k);
+                phase = 4; break;
+            }
+            fprintf(stderr, "selftest: stopkids asked=%d stopped=%d\n", asked, stopped);
+            if (kid > 0) ui_cmd(CMD_DELETE_THREAD, 0, kid, NULL, NULL, 0, 0);
+            if (th > 0) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 0, 0);
+            clear_env("YCODE_SELFTEST_STOPKIDS");
             S.step_t = yc_now() - 1.0;
             break;
         }

@@ -1042,9 +1042,22 @@ else echo "FAIL  agents' own sessions listed and imported"; grep "selftest: impo
 # ycode's, which it answers in a turn of its own. Shot report
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_REPORT=1 "$BIN" 2>&1)
-if grep -q "selftest: report reported=1 answered=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+if grep -q "selftest: report reported=1 answered=1 waited=-1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    MCP: a started thread's end reported to the agent that started it"
 else echo "FAIL  MCP: a started thread's end reported"; grep "selftest: report\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; fail=1; fi
+# G46: one agent at once (agents.startedAtOnce 1): the started thread waits in its queue while its starter works,
+# then goes, and its end is reported as before
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_REPORT=cap "$BIN" 2>&1)
+if grep -q "selftest: report reported=1 answered=1 waited=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    MCP: started threads wait for room (agents at once)"
+else echo "FAIL  MCP: started threads wait for room"; grep "selftest: report\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; fail=1; fi
+# G44: a stop of a thread whose started thread still works: asked first, "stop them too" stops it
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_STOPKIDS=1 "$BIN" 2>&1)
+if grep -q "selftest: stopkids asked=1 stopped=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    MCP: stopping a thread stops the threads it started (asked)"
+else echo "FAIL  MCP: stopping a thread stops the threads it started"; grep "selftest: stopkids\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; fail=1; fi
 # G28: back to here on an agent that cannot rewind (the ACP mock): the later turn cut, its message back in the composer,
 # the next message in a new session given the conversation up to there, worded as a restart
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \

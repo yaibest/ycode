@@ -189,8 +189,10 @@ def turn(text):
         threading.Thread(target=ended, daemon=True).start()
     elif "A report from ycode" in text:   # G41: a thread it started ended
         say("Got the report.")
-    elif "start one and go" in text:   # G41: a thread started, not waited for
-        say(use_ycode_tools(go=True))
+    elif "start one and go" in text:   # G41: a thread started, not waited for ("slowly": the turn goes on 2 s after, G46)
+        r = use_ycode_tools(go=True)
+        if "slowly" in text: time.sleep(2)
+        say(r)
     elif "use ycode tools" in text:   # ycode's MCP service, for real over HTTP
         say(use_ycode_tools())
     else:

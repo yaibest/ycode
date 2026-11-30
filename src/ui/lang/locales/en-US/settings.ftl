@@ -147,6 +147,8 @@ settings-density-none = None
 settings-group-agent-tools = Working together
 settings-agent-tools = Let agents use other threads
 settings-agent-tools-desc = The agents ycode runs get tools to list and read this project's threads, start a thread on a task (in a worktree of its own) and wait for it to finish. Each call asks for your permission as the agents' other tools do. Takes effect when an agent starts.
+settings-started-at-once = Threads agents start, working at once
+settings-started-at-once-desc = At most this many agents work at a time when an agent started the thread; the others wait their turn. Your own messages never wait.
 
 ## Providers (views/providerview.c)
 

@@ -147,6 +147,8 @@ settings-density-none = 不显示
 settings-group-agent-tools = 协作
 settings-agent-tools = 允许 agent 使用其他会话
 settings-agent-tools-desc = ycode 启动的 agent 可以列出和阅读这个项目的会话、为一个任务开新会话（默认在单独的工作树里）并等它做完。每次调用和 agent 的其他工具一样先征得你的同意。agent 下次启动时生效。
+settings-started-at-once = agent 启动的会话同时运行的数量
+settings-started-at-once-desc = 由 agent 启动的会话，同时最多运行这么多个 agent，其余的排队等候。你自己发的消息不受限制。
 
 ## 供应商（views/providerview.c）
 

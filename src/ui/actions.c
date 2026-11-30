@@ -24,6 +24,8 @@ static struct {
     int64_t revert_thread;
     int revert_turn;
     bool revert_fresh;             /* G28: in a new session */
+    bool stop_open, stop_children; /* G44: a stop of a thread whose started threads still run: them too (ticked) */
+    int64_t stop_thread;
     bool discard_open, discard_untracked;
     int64_t discard_root;
     char discard_path[1024];
@@ -323,6 +325,54 @@ void ui_confirm_remove_project(int64_t project) {
 
 /* Back to after `turn`: the message that started the next one returns to the composer (its files with it,
  * an unsent draft kept above it), to edit and send again; keep_files leaves the files as they are. */
+/* G44: the threads `t` started that are still working (at most cap, into out); their count */
+int ui_started_running(const ui_thread *t, ui_thread **out, int cap) {
+    int n = 0;
+    for (int i = 0; t && i < M.nthreads; i++)
+        if (M.threads[i]->origin == t->id && ui_thread_busy(M.threads[i])) { if (n < cap && out) out[n] = M.threads[i]; n++; }
+    return n;
+}
+
+/* the Stop button: at once, unless threads it started still work: then asked, them listed, "stop them too" ticked */
+void ui_stop_thread(ui_thread *t) {
+    if (!t) return;
+    if (!ui_started_running(t, NULL, 0)) { ui_cmd(CMD_CANCEL, 0, t->id, NULL, NULL, 0, 0); return; }
+    D.stop_thread = t->id;
+    D.stop_children = true;
+    D.stop_open = true;
+}
+
+void ui_stop_children(const ui_thread *t) {   /* G44: the threads it started that work, stopped */
+    ui_thread *kids[64];
+    int n = ui_started_running(t, kids, 64);
+    for (int i = 0; i < n && i < 64; i++) ui_cmd(CMD_CANCEL, 0, kids[i]->id, NULL, NULL, 0, 0);
+}
+
+bool ui_test_stop_dialog(bool answer) {   /* self test: the stop dialog open; answered (them too or not) */
+    if (!D.stop_open) return false;
+    ui_thread *t = model_thread(D.stop_thread);
+    if (t) { ui_cmd(CMD_CANCEL, 0, t->id, NULL, NULL, 0, 0); if (answer) ui_stop_children(t); }
+    D.stop_open = false;
+    return true;
+}
+
+/* the started threads still working, a line each (in a box that scrolls past a few) */
+void ui_started_list(cui_ctx *ui, const ui_thread *t) {
+    ui_thread *kids[64];
+    int n = ui_started_running(t, kids, 64);
+    cui_scroll_info si = cui_scroll_get(ui, "started-list");
+    float h = si.content_h > 0 && si.content_h < 160 ? si.content_h : 160;
+    cui_scroll(ui, .id = "started-list", .width = CUI_FILL, .height = CUI_PX(h)) {
+        cui_column(ui, .width = CUI_FILL, .gap = 4, .pad_left = KIT_CHILD_INDENT) {
+            for (int i = 0; i < n && i < 64; i++) {
+                cui_push_id_int(ui, (int)kids[i]->id);
+                kit_text(ui, kids[i]->title ? kids[i]->title : "", .small = true, .tone = KIT_TONE_MUTED, .nowrap = true, .fill = true);
+                cui_pop_id(ui);
+            }
+        }
+    }
+}
+
 /* how the thread can go back to after `turn`: the agent rewinding itself, or a new session (G28); 0 not */
 int ui_revert_kind(const ui_thread *t, int turn) {
     if (!t || turn < 0) return 0;
@@ -414,6 +464,24 @@ void ui_dialogs(cui_ctx *ui) {
         kit_dialog_footer(ui) {
             if (kit_button(ui, "Cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) D.quit_open = false;
             if (kit_button(ui, "Quit", TR(dialog_quit_all_ok), KIT_BUTTON_DANGER, true)) { D.quit_open = false; M.quit_all = true; }
+        }
+    }
+    kit_dialog(ui, TR(dialog_stop_title), &D.stop_open, .width = 440, .description = TR(dialog_stop_desc)) {
+        ui_thread *st = model_thread(D.stop_thread);
+        if (!st || !ui_started_running(st, NULL, 0)) {   /* they ended meanwhile: the stop as asked */
+            if (st) ui_cmd(CMD_CANCEL, 0, st->id, NULL, NULL, 0, 0);
+            D.stop_open = false;
+        } else {
+            ui_started_list(ui, st);
+            kit_checkbox(ui, "stop-kids", TR(dialog_stop_children), &D.stop_children);
+            kit_dialog_footer(ui) {
+                if (kit_button(ui, "stop-cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) D.stop_open = false;
+                if (kit_button(ui, "stop-ok", TR(dialog_stop_ok), KIT_BUTTON_DANGER, true)) {
+                    ui_cmd(CMD_CANCEL, 0, st->id, NULL, NULL, 0, 0);
+                    if (D.stop_children) ui_stop_children(st);
+                    D.stop_open = false;
+                }
+            }
         }
     }
     const char *rdesc = D.revert_fresh ? (D.revert_turn ? TR(dialog_revert_fresh_desc_turn) : TR(dialog_revert_fresh_desc_start))

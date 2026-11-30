@@ -1407,6 +1407,7 @@ void model_apply(yc_msg *m) {
             th_put(t);
         }
         t->project = m->project;
+        t->origin = (int64_t)m->base;
         yc_replace(&t->title, m->s1 ? yc_tr_core_rot(m->s1) : NULL);   /* "New thread" comes as an id */
         if (t->agent && m->s2 && strcmp(t->agent, m->s2)) { free_configs(t); t->configs_live = false; }   /* switched: the new agent's last options */
         yc_replace(&t->agent, m->s2);

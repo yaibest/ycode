@@ -107,6 +107,7 @@ typedef struct {
     bool can_revert;              /* the agent can rewind its conversation (after handoff_turn) */
     bool can_restart;             /* G28: it can go back in a new session (any agent; not a sub-agent's) */
     int handoff_turn;             /* the last handoff's turn: the turns up to it are not rewound natively; 0 none */
+    int64_t origin;               /* G44: the thread whose agent started it (MCP start_thread), 0 the person */
     char *draft_buf;       /* S4: the composer's text, UI_DRAFT_CAP bytes when first used (ui_draft); NULL: empty */
     char **attach;                /* files attached to the draft, absolute paths */
     int nattach;

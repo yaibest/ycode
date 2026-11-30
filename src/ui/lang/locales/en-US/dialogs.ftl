@@ -38,3 +38,7 @@ dialog-quit-all-desc = { $n ->
 dialog-quit-all-ok = Quit completely
 dialog-revert-fresh-desc-turn = The files go back to how they were after that turn and later messages are removed. The agent cannot rewind itself this far, so its next message starts a new session that is given the conversation up to here; what it had in mind beyond that is lost. The message comes back to the composer, to edit and send again. "Keep the files" leaves the files as they are now.
 dialog-revert-fresh-desc-start = The files go back to how they were before the first message and every message is removed. The agent starts a new session with the next message. The message comes back to the composer, to edit and send again. "Keep the files" leaves the files as they are now.
+dialog-stop-title = Stop this thread?
+dialog-stop-desc = Threads its agent started are still working:
+dialog-stop-children = Stop them too
+dialog-stop-ok = Stop

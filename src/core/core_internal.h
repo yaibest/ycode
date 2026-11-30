@@ -140,6 +140,7 @@ typedef struct yc_thread {
     bool revert_keep;
     int64_t origin;                        /* G40: the thread that started it (MCP start_thread), 0 the person (schema 14) */
     bool report_quiet;                     /* G41: start_thread's notify false: its turns' ends not reported to its origin (not kept) */
+    bool cap_wait;                         /* G46: its message waits in its queue for an agent to end (agents.startedAtOnce) */
     int last_end;                          /* G43: how its last turn ended: YC_END_* (mcp.c's reports) */
     char mcp_tok[33];                      /* its token for ycode's MCP service (mcp.c), "" none yet */
     char *agent_next, *agent_next_model;   /* G20: the agent (and model) chosen for the next message, switched to when it is sent */

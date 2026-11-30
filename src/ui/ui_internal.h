@@ -325,7 +325,12 @@ void ui_import_open_set(bool open);
 int64_t ui_import_marked(const char *session);                                 /* self test: the sessions listed; go: the newest imported */
 void ui_trust_then_import(const char *folder, const char *file, const char *agent, const char *session);   /* actions.c */
 void ui_revert(ui_thread *t, int turn, bool keep_files);   /* back to after turn; its next message into the composer */
-int ui_revert_kind(const ui_thread *t, int turn);           /* YC_REVERT_NATIVE, YC_REVERT_FRESH (a new session, G28), 0 not */
+int ui_revert_kind(const ui_thread *t, int turn);
+int ui_started_running(const ui_thread *t, ui_thread **out, int cap);   /* G44: the threads it started still working */
+void ui_stop_thread(ui_thread *t);           /* Stop: asked first when threads it started still work */
+void ui_stop_children(const ui_thread *t);   /* those stopped */
+void ui_started_list(cui_ctx *ui, const ui_thread *t);   /* those listed (dialogs) */
+bool ui_test_stop_dialog(bool answer);       /* self test */           /* YC_REVERT_NATIVE, YC_REVERT_FRESH (a new session, G28), 0 not */
 void ui_composer_attach_json(ui_thread *t, const char *files_json);
 void ui_composer_test_history(ui_thread *t, int dir);
 #define FOLD_HIDDEN_TEST 3                                    /* chat.c's FOLD_HIDDEN, for the self test */

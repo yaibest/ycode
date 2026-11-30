@@ -260,11 +260,24 @@ void yc_queue_report(yc_thread *t, const char *text) {
 
 static void on_queue(uv_timer_t *h) {
     (void)h;
-    for (yc_thread *t = CORE.threads; t; t = t->next)
+    for (yc_thread *t = CORE.threads; t; t = t->next) {
         if (t->queue_due) { t->queue_due = false; if (!t->queue_held) queue_start(t); }
+        else if (t->cap_wait && !turn_runs(t)) { t->cap_wait = false; queue_start(t); }   /* G46: room now, or waits again */
+    }
+}
+
+/* G46: agents working at once; a thread an agent started waits (its message first in its queue) while
+ * agents.startedAtOnce of them work. The person's own messages never wait */
+#define STARTED_AT_ONCE 6
+static int agents_working(void) {
+    int n = 0;
+    for (yc_thread *t = CORE.threads; t; t = t->next) n += turn_runs(t);
+    return n;
 }
 
 void yc_queue_turn_ended(yc_thread *t, bool ok) {
+    for (yc_thread *o = CORE.threads; o; o = o->next)   /* one ended: a thread waiting for room may go */
+        if (o->cap_wait) { uv_timer_start(&queue_timer, on_queue, 0, 0); break; }
     if (!t->nqueue) return;
     if (!ok) { t->queue_held = true; queue_emit(t); return; }   /* stopped or failed: the person says when to go on */
     t->queue_due = true;
@@ -713,6 +726,11 @@ static void prompt_after_checkpoint(int64_t thread, void *u) {
 static void cmd_prompt(yc_thread *t, const char *text, const char *files_json) {
     if (!text || !*text) return;
     if (t->status == TH_RUNNING || t->status == TH_STARTING) { yc_toast(YC_T("core-agent-busy"), 0); return; }
+    int at_once = yc_setting_int("agents.startedAtOnce", STARTED_AT_ONCE);
+    if (t->origin > 0 && at_once > 0 && agents_working() >= at_once) {   /* G46: it waits for room, first in its queue */
+        if (queue_add(t, text, files_json, true)) t->cap_wait = true;
+        return;
+    }
     agent_next_apply(t);   /* G20: a switch chosen happens now */
     if (t->wt_state == YC_WT_FAILED || ((t->wt_state == YC_WT_PREPARING || t->wt_state == YC_WT_MISSING) && t->wt_wait)) { yc_toast(YC_T("core-worktree-not-ready"), 0); return; }
     pending_prompt *p = calloc(1, sizeof *p);

@@ -972,7 +972,7 @@ void ui_composer(cui_ctx *ui, ui_thread *t) {
         if (busy && t->id > 0 && !mention_accept(t) && !slash_accept(t)) follow_up(t, (ev & CUI_COMPOSER_ALT) != 0);
         else if (!busy || t->id <= 0) send(t);
     }
-    if (ev & CUI_COMPOSER_STOP) ui_cmd(CMD_CANCEL, 0, t->id, NULL, NULL, 0, 0);
+    if (ev & CUI_COMPOSER_STOP) ui_stop_thread(t);   /* G44: asked when threads it started still work */
     if (ev & CUI_COMPOSER_REMOVE) detach(t, removed);
     if ((ev & CUI_COMPOSER_PASTE) && paste_big) {   /* the long text out of the draft, into a file */
         memcpy(ui_draft(t), paste_before, UI_DRAFT_CAP);
