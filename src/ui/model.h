@@ -139,7 +139,14 @@ typedef struct {
     bool where_new;               /* the last draft's "where it runs": a new worktree (kept in the session), from where_base/ref */
     int where_base;
     char where_ref[128];
+    int64_t bot;                  /* a bot's folder: the bot (EV_PROJECT's i2), 0 none */
 } ui_project;
+
+typedef struct {                  /* a bot (EV_BOT), the core's record's copy */
+    int64_t id, project;          /* project 0: its folder being made */
+    char *name, *agent, *folder;
+    bool paused;
+} ui_bot;
 
 enum { YC_WT_BASE_HEAD = 0, YC_WT_BASE_BRANCH, YC_WT_BASE_REMOTE };   /* a new worktree's start (the core's opts "base") */
 typedef struct { char path[512], branch[128]; bool current; } ui_wt_entry;
@@ -298,6 +305,8 @@ typedef struct {
     int nsubs;
     ui_agent *agents;
     int nagents;
+    ui_bot *bots;
+    int nbots;
     ui_provider_models provider_models;
     ui_auth auths[UI_AUTHS];
     int64_t selected;             /* thread id, 0 none */

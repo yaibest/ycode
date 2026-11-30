@@ -34,6 +34,10 @@
  *     gitrepos.c      the repositories inside a folder, a repository's worktrees (the Git view)
  *     worktree.c      a thread's own worktree made on the pool (registered, cancellable, rolled back on failure); a thread's branch
  *     wtname.c        a worktree's branch named from the first message (pure)
+ *   bot/              bots (docs/design/bot/bot.md)
+ *     bot.c           a bot's record and folder (a project of its own): made, deleted, its AGENTS.md before each turn
+ *     botfiles.c      a bot's name checked, its AGENTS.md's text, when a schedule runs (pure)
+ *     auto.c          its automations: schedules looked at, caught up or missed, runs recorded (RK_BOT)
  *   fs/               the thread's folder
  *     files.c         the files panel and @ mentions: file operations; RK_FILE, RK_BACKUP, RK_DIR, RK_MARKS, RK_FILEINDEX
  *     watch.c         folder watches (FSEvents, ReadDirectoryChangesW, inotify): changes compute those resources again
@@ -203,6 +207,46 @@ bool yc_setting_bool(const char *key, bool dflt);
 int yc_setting_int(const char *key, int dflt);
 void yc_settings_free(void);
 yc_project *yc_project_get(int64_t id);
+yc_project *yc_add_project_named(const char *path, const char *name);   /* core.c: NULL name its folder's; NULL when one already */
+void yc_remove_project(int64_t id);             /* its threads with it */
+
+/* bots (bot/bot.c), the loop's */
+void yc_bots_load(void);                        /* at start, after the projects */
+void yc_bots_emit(void);                        /* EV_BOT each (a client's first view) */
+void yc_bots_free(void);
+void yc_bot_create(const char *name, const char *agent, const char *persona);   /* CMD_BOT_CREATE */
+void yc_bot_delete(int64_t id);                 /* CMD_BOT_DELETE (and removing its project) */
+int64_t yc_bot_of_project(int64_t project);     /* the bot whose folder it is, 0 none */
+const char *yc_bot_agent(int64_t project);      /* that bot's agent, NULL none */
+/* a thread in a bot's folder: its AGENTS.md written again on the pool, then go(thread, u) on the loop; false (go not
+ * called) for any other thread */
+bool yc_bot_before_turn(yc_thread *t, void (*go)(int64_t thread, void *u), void *u);
+int64_t yc_bot_project(int64_t id);             /* its project, 0 none (or being made) */
+bool yc_bot_paused(int64_t id);                 /* true when paused or gone */
+char *yc_bot_folder(int64_t id);                /* malloc'd, NULL none */
+void yc_bot_changed(int64_t id);                /* its EV_BOT again (auto.c: its next time, a run) */
+void yc_bot_pause(int64_t id, bool paused);     /* CMD_BOT_PAUSE */
+yc_thread *yc_bot_new_thread(int64_t project, const char *title, const char *prompt);   /* core.c: a thread titled so, sent prompt */
+/* automations (bot/auto.c), the loop's */
+void yc_autos_load(void);                       /* at start, after the bots: runs left going marked unknown */
+void yc_autos_free(void);
+void yc_autos_tick(void);                       /* each second */
+bool yc_autos_resident(void);                   /* one can fire: the core stays */
+int64_t yc_autos_next(int64_t bot);             /* its soonest time, 0 none */
+bool yc_autos_running(int64_t bot);
+void yc_autos_forget_bot(int64_t bot);          /* a deleted bot's */
+void yc_autos_turn_ended(yc_thread *t, const char *stop, const char *error);
+void yc_auto_set(int64_t id, const char *json); /* CMD_AUTOMATION_SET */
+void yc_auto_delete(int64_t id);                /* CMD_AUTOMATION_DELETE */
+void yc_auto_run_now(int64_t id);               /* CMD_AUTOMATION_RUN */
+int64_t yc_bot_now(void);                       /* the bots' clock (YCODE_NOW_OFFSET moves it on, for the self tests) */
+bool yc_bot_name_ok(const char *name);          /* botfiles.c: letters, digits, spaces, hyphens, CJK; 1-40 characters */
+char *yc_bot_agents_md(const char *name, const char *soul, size_t soul_n, const char *memory, size_t memory_n);
+enum { YC_AUTO_WAIT, YC_AUTO_RUN, YC_AUTO_MISSED };
+struct yc_cron; struct yc_cron_clock;
+/* botfiles.c: what a schedule due at next_at does now: YC_AUTO_RUN (*due the latest time due: within grace), _MISSED
+ * (past it), _WAIT (not due); *next its next time after now */
+int yc_auto_decide(const struct yc_cron *c, const struct yc_cron_clock *clock, int64_t next_at, int64_t now, int grace_min, int64_t *due, int64_t *next);
 yc_thread *yc_thread_get(int64_t id);
 const char *yc_thread_cwd(yc_thread *t);       /* the worktree, else the project folder */
 int64_t yc_root_of(const char *path);          /* the folder's root id (made the first time), the key of its resources */

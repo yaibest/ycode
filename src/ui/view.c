@@ -311,6 +311,8 @@ void view_frame(cui_ctx *ui) {
     else ui_window(ui, ui_sidebar, main_body);
     ui_reveal_frame(ui);
     ui_dialogs(ui);
+    ui_bot_dialog(ui);
+    ui_bot_automations_dialog(ui);
     ui_import_dialog(ui);
     ui_delete_dialog(ui);
     ui_settings_window(ui);

@@ -873,6 +873,175 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.6;
             break;
         }
+        if (getenv("YCODE_SELFTEST_BOT") && yc_now() - S.step_t > 1.5) {
+            /* bot step 1: made (its folder a git repository with its files, a project of its own, a draft opened there);
+             * asked with another agent and a worktree named: its own agent, in its folder; MEMORY.md's line in AGENTS.md
+             * after the turn. The second run (=2): it is still there after the restart, then deleted: its project goes */
+            static int phase, made, files, opened, own_agent, memory, kept, gone;
+            static double at;
+            static int64_t bp, th;
+            static char dir[1024];
+            bool second = !strcmp(getenv("YCODE_SELFTEST_BOT"), "2");
+            const ui_bot *bot = M.nbots ? &M.bots[0] : NULL;
+            if (phase == 0) {
+                if (second) { kept = bot && bot->project > 0 && model_project(bot->project) && model_project(bot->project)->bot == bot->id; phase = 10; break; }
+                ui_new_bot();   /* the dialog, looked at (shot bot-dialog), then made as if from it */
+                at = yc_now(); phase = 20; break;
+            }
+            if (phase == 20) { if (yc_now() - at < 0.6) break; shot("bot-dialog"); phase = 21; break; }
+            if (phase == 21) {
+                if (S.shot_pending) break;
+                ui_bot_test_close();
+                ui_bot_test_create("Daily", "mock", "You write the daily report.");
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if (STILL_WAITING(!bot || bot->project <= 0 || M.current_project != bot->project, at, 20)) break;
+                bp = bot->project;
+                snprintf(dir, sizeof dir, "%s", bot->folder);
+                made = model_project(bp) && model_project(bp)->bot == bot->id;
+                opened = model_draft(bp, false) != NULL;
+                size_t n = 0;
+                char *path = yc_printf("%s/AGENTS.md", dir), *a = yc_read_file(path, 1 << 20, &n);
+                free(path);
+                path = yc_printf("%s/CLAUDE.md", dir);
+                char *c = yc_read_file(path, 4096, &n);
+                free(path);
+                path = yc_printf("%s/.git", dir);
+                files = a && strstr(a, "# Daily") && strstr(a, "You write the daily report.") && c && !strcmp(c, "@AGENTS.md\n") && yc_file_exists(path);
+                free(path); free(a); free(c);
+                path = yc_printf("%s/MEMORY.md", dir);
+                const char *fact = "- the owner wants it short\n";
+                FILE *f = fopen(path, "w");
+                if (f) { fputs(fact, f); fclose(f); }
+                free(path);
+                M.select_next_new = bp;
+                yc_msg *m = yc_msg_new(CMD_NEW_THREAD);   /* another agent, a worktree: the core holds to the bot's */
+                m->project = bp;
+                m->s1 = yc_strdup("omp");
+                m->s2 = yc_strdup("what is on today");
+                m->i1 = 1;
+                yc_core_send(m);
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {
+                ui_thread *w = NULL;
+                for (int i = 0; i < M.nthreads; i++) if (M.threads[i]->project == bp) w = M.threads[i];
+                allow_all(w);
+                if (STILL_WAITING(!w || w->turns < 1 || ui_thread_busy(w), at, 20)) break;
+                th = w->id;
+                own_agent = w->agent && !strcmp(w->agent, "mock") && !w->worktree;
+                size_t n = 0;
+                char *path = yc_printf("%s/AGENTS.md", dir), *a = yc_read_file(path, 1 << 20, &n);
+                memory = a && strstr(a, "the owner wants it short") != NULL;
+                free(path); free(a);
+                shot("bot");
+                phase = 3; break;
+            }
+            if (phase == 10) {   /* the second run: deleted */
+                if (!bot) { phase = 12; break; }
+                bp = bot->project;
+                snprintf(dir, sizeof dir, "%s", bot->folder);
+                yc_msg *m = yc_msg_new(CMD_BOT_DELETE);
+                m->ver = (uint64_t)bot->id;
+                yc_core_send(m);
+                at = yc_now(); phase = 11; break;
+            }
+            if (phase == 11) {
+                if (STILL_WAITING(M.nbots || model_project(bp) || yc_file_exists(dir), at, 15)) break;
+                gone = 1;
+                phase = 12; break;
+            }
+            if (S.shot_pending) break;
+            if (second) fprintf(stderr, "selftest: bot kept=%d gone=%d\n", kept, gone);
+            else fprintf(stderr, "selftest: bot made=%d files=%d opened=%d own_agent=%d memory=%d\n", made, files, opened, own_agent, memory);
+            (void)th;
+            clear_env("YCODE_SELFTEST_BOT");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_BOTCRON") && yc_now() - S.step_t > 1.5) {
+            /* bot step 2 (YCODE_BOT_TICK=1): an automation due runs on time; one due an hour ago, within its grace, is caught
+             * up once; one past its grace is missed; one whose check says 1 is skipped; one left running at quit (=2: the
+             * next start) is "unknown" and not run again, and the caught up one not again either (shot bot-automations) */
+            static int phase, ontime, caught, missed, skipped, running, unknown, again, once;
+            static double at;
+            static int64_t bid;
+            bool second = !strcmp(getenv("YCODE_SELFTEST_BOTCRON"), "2");
+            const ui_bot *bot = M.nbots ? &M.bots[0] : NULL;
+            int na, nr, last;
+            if (phase == 0) {
+                if (second) { at = yc_now(); phase = 10; break; }
+                ui_bot_test_create("Cron", "mock", "You run on a schedule.");
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if (STILL_WAITING(!bot || bot->project <= 0, at, 20)) break;
+                bid = bot->id;
+                const char *autos[] = {   /* name, schedule, due in (s), grace (min), check, prompt */
+                    "{\"name\":\"ontime\",\"schedule\":\"0 0 29 2 *\",\"test_next_in\":2,\"grace\":60,\"prompt\":\"quick ontime\"}",
+                    "{\"name\":\"caught\",\"schedule\":\"0 0 29 2 *\",\"test_next_in\":-3600,\"grace\":720,\"prompt\":\"quick caught\"}",
+                    "{\"name\":\"missed\",\"schedule\":\"0 0 29 2 *\",\"test_next_in\":-7200,\"grace\":60,\"prompt\":\"quick missed\"}",
+                    "{\"name\":\"skipped\",\"schedule\":\"0 0 29 2 *\",\"test_next_in\":1,\"grace\":60,\"precheck\":\"exit 1\",\"prompt\":\"quick skipped\"}",
+                    "{\"name\":\"left\",\"schedule\":\"0 0 29 2 *\",\"test_next_in\":1,\"grace\":60,\"prompt\":\"hang\"}",
+                };
+                for (int i = 0; i < 5; i++) {
+                    char *j = yc_printf("{\"bot\":%lld,%s", (long long)bid, autos[i] + 1);
+                    yc_msg *m = yc_msg_new(CMD_AUTOMATION_SET);
+                    m->s1 = j;
+                    yc_core_send(m);
+                }
+                ui_bot_automations(bid);
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {
+                ui_bot_test_automations(bid, &na, &nr, &last);
+                bool all = ui_bot_test_runs("ontime", YC_BOTRUN_DONE) && ui_bot_test_runs("caught", YC_BOTRUN_DONE) && ui_bot_test_runs("missed", YC_BOTRUN_MISSED) &&
+                           ui_bot_test_runs("skipped", YC_BOTRUN_SKIPPED) && ui_bot_test_runs("left", YC_BOTRUN_RUNNING);
+                if (STILL_WAITING(!all, at, 25)) break;
+                ontime = ui_bot_test_runs("ontime", YC_BOTRUN_DONE) == 1;
+                caught = ui_bot_test_runs("caught", YC_BOTRUN_DONE) == 1;
+                missed = ui_bot_test_runs("missed", YC_BOTRUN_MISSED) == 1;
+                skipped = ui_bot_test_runs("skipped", YC_BOTRUN_SKIPPED) == 1;
+                running = ui_bot_test_runs("left", YC_BOTRUN_RUNNING) == 1;
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {   /* a few looks more: nothing again */
+                if (yc_now() - at < 3) break;
+                ui_bot_test_automations(bid, &na, &nr, &last);
+                once = ui_bot_test_runs("caught", -1) == 1 && ui_bot_test_runs("ontime", -1) == 1 && ui_bot_test_runs("missed", -1) == 1;
+                shot("bot-automations");
+                phase = 4; break;
+            }
+            if (phase == 4) {   /* the form, as a new one opens */
+                if (S.shot_pending) break;
+                static bool asked;
+                if (!asked) { asked = true; ui_bot_test_edit(); at = yc_now(); break; }
+                if (yc_now() - at < 0.6) break;
+                shot("bot-automation-form");
+                phase = 5; break;
+            }
+            if (phase == 10) {   /* the next start */
+                if (STILL_WAITING(!bot, at, 15)) break;
+                bid = bot->id;
+                ui_bot_automations(bid);
+                at = yc_now(); phase = 11; break;
+            }
+            if (phase == 11) {
+                bool have = ui_bot_test_automations(bid, &na, &nr, &last);
+                if (STILL_WAITING(!have || !ui_bot_test_runs("left", -1), at, 15)) break;
+                if (yc_now() - at < 3) break;   /* (looks after the start: nothing run again) */
+                unknown = ui_bot_test_runs("left", YC_BOTRUN_UNKNOWN) == 1 && ui_bot_test_runs("left", -1) == 1;
+                again = ui_bot_test_runs("caught", -1) != 1;
+                phase = 5; break;
+            }
+            if (S.shot_pending) break;
+            if (second) fprintf(stderr, "selftest: botcron unknown=%d again=%d\n", unknown, again);
+            else fprintf(stderr, "selftest: botcron ontime=%d caught=%d missed=%d skipped=%d running=%d once=%d\n", ontime, caught, missed, skipped, running, once);
+            clear_env("YCODE_SELFTEST_BOTCRON");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_SEARCHWORDS") && yc_now() - S.step_t > 1.5) {
             /* F3: words only in an old conversation's text (not its title: "two sentence summary" is past the 60 characters of
              * the base thread's first message): found by the thread list's search, opened at that item; then ⌘F there */

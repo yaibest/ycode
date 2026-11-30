@@ -138,9 +138,11 @@ void ui_add_project(void) {
 void ui_new_thread(int64_t project, bool worktree) {
     ui_thread *d = model_draft(project, true);
     if (!d) return;
-    if (!d->agent) yc_replace(&d->agent, default_agent());
     ui_project *p = model_project(project);
-    d->draft_worktree = worktree || (p && p->where_new);   /* the project's last choice (worktree step 4) */
+    const ui_bot *bot = p && p->bot ? model_bot(p->bot) : NULL;
+    if (bot && bot->agent) yc_replace(&d->agent, bot->agent);   /* a bot's folder: its agent, in its folder (the core holds to it too) */
+    if (!d->agent) yc_replace(&d->agent, default_agent());
+    d->draft_worktree = !bot && (worktree || (p && p->where_new));   /* the project's last choice (worktree step 4) */
     if (p && d->draft_worktree) {   /* its start: the project's last, else the setting's */
         bool remembered = p->where_new || p->where_base;
         d->draft_wt_base = remembered ? p->where_base : ui_pref(PREF_WT_START) == 1 ? YC_WT_BASE_REMOTE : YC_WT_BASE_HEAD;

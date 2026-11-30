@@ -30,6 +30,8 @@ int main(void) {
     test_proc();
     test_pty();
     test_store();
+    test_bot();
+    test_cron();
     test_proc_speed();
     test_wire();
     test_linediff();

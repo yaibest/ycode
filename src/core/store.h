@@ -2,6 +2,7 @@
 #ifndef YC_STORE_H
 #define YC_STORE_H
 
+#include "proto/msg.h"   /* YC_RUN_* */
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -65,6 +66,34 @@ typedef struct { int seq, kind, status, resolved; int64_t text_len, lines, out_l
 bool yc_store_read_index(int64_t thread, void (*item)(void *u, const yc_index_row *row), void *u);
 void yc_store_update_counts(int64_t thread, int turns, int items, int last_seq);
 char *yc_store_read_output(int64_t thread, int seq, size_t *n);   /* any thread (its own connection) */
+
+/* bots (schema 18, core/bot/bot.c) */
+typedef struct {
+    int64_t id, project;
+    const char *name, *folder, *agent, *model, *mode;   /* folder: its name under <data>/bots; model, mode: NULL the agent's */
+    bool paused;
+} yc_bot_row;
+int64_t yc_store_add_bot(const char *name, const char *agent);   /* its id; the rest set by yc_store_update_bot */
+void yc_store_update_bot(const yc_bot_row *b);
+void yc_store_delete_bot(int64_t id);
+void yc_store_load_bots(void (*bot)(void *u, const yc_bot_row *b), void *u);
+
+/* automations and their runs (schema 19, core/bot/auto.c) */
+typedef struct {
+    int64_t id, bot;
+    const char *name, *prompt, *schedule, *precheck;   /* schedule: 5 fields of cron (text/cron.h); precheck NULL none */
+    int grace_min;
+    bool enabled;
+    int64_t next_at;                                   /* seconds, 0 not worked out yet */
+} yc_auto_row;
+int64_t yc_store_auto_save(const yc_auto_row *a);      /* id 0: added; its id */
+void yc_store_auto_delete(int64_t id);                 /* its runs too */
+void yc_store_bot_forget(int64_t bot);                 /* a bot's automations and runs */
+void yc_store_load_autos(void (*row)(void *u, const yc_auto_row *a), void *u);
+int64_t yc_store_run_add(int64_t automation, int64_t bot, int64_t thread, int64_t due, int status, const char *note);
+void yc_store_run_set(int64_t id, int64_t thread, int status, const char *note);   /* note NULL: kept */
+int yc_store_runs_unknown(void);                       /* at start: running ones made YC_BOTRUN_UNKNOWN; how many */
+char *yc_store_bot_json(int64_t bot, size_t *n);       /* RK_BOT, any thread: {automations: [...], runs: [...]}; NULL on error */
 
 int64_t yc_store_add_project(const char *name, const char *path);
 void yc_store_delete_project(int64_t id);

@@ -44,19 +44,24 @@ static char *folder_path(const char *path) {
     return p;
 }
 
-static void cmd_add_project(const char *raw) {
-    if (!raw || !*raw) return;
+/* a folder made a project, named (NULL: by its folder); NULL when it is one already */
+yc_project *yc_add_project_named(const char *raw, const char *name) {
+    if (!raw || !*raw) return NULL;
     char *path = folder_path(raw);
     for (yc_project *p = CORE.projects; p; p = p->next)
-        if (!strcmp(p->path, path)) { yc_toast(YC_T("core-already-project"), 0); free(path); return; }
+        if (!strcmp(p->path, path)) { yc_toast(YC_T("core-already-project"), 0); free(path); return NULL; }
     yc_project *p = calloc(1, sizeof *p);
-    p->name = yc_strdup(yc_basename(path));
+    if (!p) abort();
+    p->name = yc_strdup(name ? name : yc_basename(path));
     p->path = path;
     p->id = yc_store_add_project(p->name, p->path);
     p->next = CORE.projects;
     CORE.projects = p;
     yc_emit_project(p);
+    return p;
 }
+
+static void cmd_add_project(const char *raw) { yc_add_project_named(raw, NULL); }
 
 static void unlink_thread(yc_thread *t) {
     for (yc_thread **pp = &CORE.threads; *pp; pp = &(*pp)->next)
@@ -130,7 +135,7 @@ void yc_thread_delete(yc_thread *t) {
     yc_term_reclaim();
 }
 
-static void cmd_remove_project(int64_t id) {
+void yc_remove_project(int64_t id) {
     for (yc_thread *x = CORE.threads, *nx; x; x = nx) {
         nx = x->next;
         if (x->project == id) delete_thread(x);
@@ -479,6 +484,8 @@ static yc_thread *cmd_new_thread(int64_t project_id, const char *agent, bool wor
                                  const char *wt_opts, const char *name_from) {
     yc_project *p = yc_project_get(project_id);
     if (!p) return NULL;
+    const char *bot_agent = yc_bot_agent(p->id);   /* a bot's folder: its threads run its agent, in its folder */
+    if (bot_agent && yc_agent_find(bot_agent)) { agent = bot_agent; worktree = false; wt_opts = NULL; }
     const char *aid = agent && yc_agent_find(agent) ? agent : default_agent();
     int64_t id = yc_store_add_thread(p->id, YC_T("core-new-thread"), aid);
     yc_thread *t = yc_thread_alloc(id, p->id);
@@ -506,6 +513,15 @@ static yc_thread *cmd_new_thread(int64_t project_id, const char *agent, bool wor
     else yc_thread_branch_later(t);
     yc_emit_checkpoints(t);
     if (prompt && *prompt) cmd_prompt(t, prompt, files_json);
+    return t;
+}
+
+/* an automation's run (bot/auto.c): a thread in the bot's folder, titled after it, its prompt sent */
+yc_thread *yc_bot_new_thread(int64_t project, const char *title, const char *prompt) {
+    yc_thread *t = cmd_new_thread(project, NULL, false, NULL, NULL, NULL, NULL, NULL);
+    if (!t) return NULL;
+    if (title && *title) yc_ev_title(t, title);
+    cmd_message(t, prompt, NULL, false);
     return t;
 }
 
@@ -693,10 +709,24 @@ static void encode_after(void *u, bool ran) {
 }
 
 /* the message on its way: its pictures encoded (when it has any), its "before" checkpoint, then the agent */
+static void turn_checkpoint(yc_thread *t, pending_prompt *p);
+
+static void bot_ready(int64_t thread, void *u) {   /* a bot's AGENTS.md written again: the turn goes on (unless stopped meanwhile) */
+    pending_prompt *p = u;
+    yc_thread *t = yc_thread_get(thread);
+    if (t && p->gen == t->turn_gen && !CORE.quitting) turn_checkpoint(t, p);
+    else pending_free(p);
+}
+
 static void turn_go(yc_thread *t, pending_prompt *p) {
     p->gen = t->turn_gen;
     p->thread = t->id;
     t->prompt_waiting = true;
+    if (yc_bot_before_turn(t, bot_ready, p)) return;
+    turn_checkpoint(t, p);
+}
+
+static void turn_checkpoint(yc_thread *t, pending_prompt *p) {
     bool pictures = false;
     for (int i = 0; i < p->files.n && !pictures; i++) pictures = yc_image_mime(p->files.paths[i]) != NULL;
     if (pictures) yc_sched(&(yc_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YC_TASK_KEEP }, encode_work, encode_after, p);
@@ -1016,7 +1046,16 @@ static void handle(yc_msg *m) {
     if (t && !t->loaded && (m->kind == CMD_PROMPT || m->kind == CMD_REVERT || m->kind == CMD_SET_AGENT)) { yc_thread_defer(t, m); return; }   /* they need its items */
     switch (m->kind) {
     case CMD_ADD_PROJECT: cmd_add_project(m->s1); break;
-    case CMD_REMOVE_PROJECT: cmd_remove_project(m->project); break;
+    case CMD_REMOVE_PROJECT:
+        if (yc_bot_of_project(m->project)) yc_bot_delete(yc_bot_of_project(m->project));   /* a bot's: the bot goes with it */
+        else yc_remove_project(m->project);
+        break;
+    case CMD_BOT_CREATE: yc_bot_create(m->s1, m->s2, m->s3); break;
+    case CMD_BOT_DELETE: yc_bot_delete((int64_t)m->ver); break;
+    case CMD_BOT_PAUSE: yc_bot_pause((int64_t)m->ver, m->i1 != 0); break;
+    case CMD_AUTOMATION_SET: yc_auto_set((int64_t)m->ver, m->s1); break;
+    case CMD_AUTOMATION_DELETE: yc_auto_delete((int64_t)m->ver); break;
+    case CMD_AUTOMATION_RUN: yc_auto_run_now((int64_t)m->ver); break;
     case CMD_NEW_THREAD: {   /* blob: the worktree's options (JSON, worktree.c), when it has one */
         char *opts = m->blob && m->nblob && m->nblob < 4096 ? yc_strndup(m->blob, m->nblob) : NULL;
         cmd_new_thread(m->project, m->s1, m->i1 != 0, m->s2, m->s3, m->s4, opts, NULL);
@@ -1024,7 +1063,7 @@ static void handle(yc_msg *m) {
         break;
     }
     case CMD_DELETE_THREAD: if (t) { if (m->i1 == 1) yc_wt_delete(t); yc_thread_delete(t); } break;   /* its worktree first: it needs the thread */
-    case CMD_SET_AGENT: if (t) cmd_set_agent(t, m->s1, m->s2); break;
+    case CMD_SET_AGENT: if (t && !yc_bot_of_project(t->project)) cmd_set_agent(t, m->s1, m->s2); break;   /* a bot's threads: its agent */
     case CMD_PROMPT: if (t && !t->parent) cmd_message(t, m->s1, m->s2, m->i1 == 1); break;   /* a sub-agent's is the agent's to write */
     case CMD_QUEUE: if (t) cmd_queue(t, m->i1, m->seq, m->s1); break;
     case CMD_FORCE_STOP: if (t) cmd_force_stop(t); break;
@@ -1191,7 +1230,7 @@ static bool busy(void) {
         if (t->nqueue && !t->queue_held) return true;
         for (int k = 0; k < t->nsubs; k++) if (!t->subs[k].ended_ms) return true;
     }
-    return yc_term_busy();
+    return yc_term_busy() || yc_autos_resident();   /* a bot's schedule that can fire: the core stays (docs/design/product/tray-resident.md) */
 }
 
 static void check_linger(void) {
@@ -1208,7 +1247,7 @@ static void check_linger(void) {
 
 static void client_gone(void) { SERVE.idle_since = 0; check_linger(); }
 
-static void on_flush(uv_timer_t *h) { (void)h; yc_flush_all(); check_stops(); check_limits(); check_snoozes(); check_hibernation(); check_linger(); }
+static void on_flush(uv_timer_t *h) { (void)h; yc_flush_all(); check_stops(); check_limits(); check_snoozes(); check_hibernation(); yc_autos_tick(); check_linger(); }
 
 /* ---- startup: load the database and show it ---- */
 
@@ -1298,6 +1337,8 @@ static void core_main(void *arg) {
 
     free(db);
     yc_store_load(&(yc_store_load_cb){ load_project, load_thread }, NULL);
+    yc_bots_load();
+    yc_autos_load();
     yc_wt_startup();   /* worktrees the last run left half made: rolled back */
     for (yc_thread *t = CORE.threads, *n; t; t = n) { n = t->next; if (!t->parent) yc_prune_children(t->id); }   /* B9 */
     yc_attach_sweep();
@@ -1309,6 +1350,8 @@ static void core_main(void *arg) {
     uv_run(&CORE.loop, UV_RUN_DEFAULT);   /* agents and shells finish exiting */
     yc_store_close();
     yc_settings_free();
+    yc_autos_free();
+    yc_bots_free();
 }
 
 /* A client's first view (research/ycode-core拆分设计.html 5.3), to it alone: settings (its language and theme from its
@@ -1318,6 +1361,7 @@ void yc_greet(uint32_t client, const char *name) {
     yc_route_only(yc_client_bit(client));
     yc_settings_emit();
     for (yc_project *p = CORE.projects; p; p = p->next) yc_emit_project(p);
+    yc_bots_emit();
     for (yc_thread *t = CORE.threads; t; t = t->next) {
         if (t->parent) continue;   /* B9: a sub-agent's conversation goes when its parent's items are looked at (yc_items_sub) */
         yc_emit_thread(t);

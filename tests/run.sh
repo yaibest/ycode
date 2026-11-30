@@ -1504,4 +1504,27 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: searchwords found=1 opened=1 infind=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    search: words in the conversations found, opened there, found again in it"
 else echo "FAIL  search: words in the conversations"; grep "selftest: searchwords\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; fail=1; fi
+# bot step 1: made (its folder, files, git, a project apart, its draft opened), asked (its own agent in its folder, MEMORY.md
+# in AGENTS.md); after a restart still there, then deleted (its project and folder go) (shot bot)
+WORK_BOT="$WORK/bot"; rm -rf "$WORK_BOT"; mkdir -p "$WORK_BOT/data" "$WORK_BOT/trash"; cp -R "$WORK/proj" "$WORK_BOT/proj"
+cp "$WORK/data/agents.json" "$WORK_BOT/data/"   # (its own data: a bot project does not show in the others' lists)
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_BOT/proj" YCODE_DATA_DIR="$WORK_BOT/data" YCODE_TRASH_DIR="$WORK_BOT/trash" YCODE_SHOT_DIR="$WORK/shots" \
+      YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_BOT=1 "$BIN" 2>&1)
+out2=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_BOT/proj" YCODE_DATA_DIR="$WORK_BOT/data" YCODE_TRASH_DIR="$WORK_BOT/trash" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_BOT=2 "$BIN" 2>&1)
+if grep -q "selftest: bot made=1 files=1 opened=1 own_agent=1 memory=1" <<<"$out" && grep -q "selftest: bot kept=1 gone=1" <<<"$out2" \
+   && grep -q "selftest: passed" <<<"$out" && grep -q "selftest: passed" <<<"$out2" && ! grep -q Sanitizer <<<"$out$out2"
+then echo "ok    bot: made with its folder, asked in it with its own agent, kept over a restart, deleted"
+else echo "FAIL  bot"; grep "selftest: bot\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out$out2" | head -6; fail=1; fi
+# bot step 2: automations on time, caught up once within the grace, missed past it, skipped by their check; one left
+# running at quit is "unknown" at the next start and nothing runs again (shot bot-automations)
+WORK_BC="$WORK/botcron"; rm -rf "$WORK_BC"; mkdir -p "$WORK_BC/data" "$WORK_BC/trash"; cp -R "$WORK/proj" "$WORK_BC/proj"; cp "$WORK/data/agents.json" "$WORK_BC/data/"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_BC/proj" YCODE_DATA_DIR="$WORK_BC/data" YCODE_TRASH_DIR="$WORK_BC/trash" YCODE_SHOT_DIR="$WORK/shots" \
+      YCODE_BOT_TICK=1 YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_BOTCRON=1 "$BIN" 2>&1)
+out2=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_BC/proj" YCODE_DATA_DIR="$WORK_BC/data" YCODE_TRASH_DIR="$WORK_BC/trash" YCODE_SHOT_DIR="$WORK/shots" \
+      YCODE_BOT_TICK=1 YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_BOTCRON=2 "$BIN" 2>&1)
+if grep -q "selftest: botcron ontime=1 caught=1 missed=1 skipped=1 running=1 once=1" <<<"$out" && grep -q "selftest: botcron unknown=1 again=0" <<<"$out2" \
+   && grep -q "selftest: passed" <<<"$out" && grep -q "selftest: passed" <<<"$out2" && ! grep -q Sanitizer <<<"$out$out2"
+then echo "ok    bot automations: on time, caught up once, missed, skipped; left running is unknown after a restart"
+else echo "FAIL  bot automations"; grep "selftest: botcron\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out$out2" | head -6; fail=1; fi
 

@@ -53,3 +53,5 @@ cmd-agents = 重新查找 Agent
 cmd-import-sessions = 导入 Claude Code 或 Codex 的会话…
 cmd-quit-all = 完全退出（结束在后台工作的 agent）
 cmd-end-core = 结束后台进程（它没有响应时）
+cmd-new-bot = 新建 bot
+cmd-bot-automations = bot 的自动化

@@ -277,6 +277,8 @@ static void agent_picker(cui_ctx *ui, ui_thread *t) {
         kit_skeleton_box(ui, "agent-wait", CUI_PX(84), CUI_PX(22), KIT_SKELETON_TEXT, 22, KIT_AT_ONCE(since));
         return;
     }
+    const ui_project *bot_home = model_project(t->project);
+    if (cur && bot_home && bot_home->bot) { kit_chip(ui, "agent-shown", .label = label, .brand = t->agent, .inert = true); return; }   /* a bot's: its own agent */
     if (started) {   /* it has talked: another agent takes it over (the conversation handed to it, core/agent/handoff.c) */
         const ui_agent *next = t->agent_next ? model_agent(t->agent_next) : NULL;   /* G20: chosen, from the next message on */
         if (next) { label = next->name; }
@@ -719,7 +721,8 @@ static void composer_tools(cui_ctx *ui, void *user) {
     cached_options(t);
     agent_picker(ui, t);
     config_pickers(ui, t);
-    if (t->is_draft) where_picker(ui, t);
+    const ui_project *wp = t->is_draft ? model_project(t->project) : NULL;
+    if (t->is_draft && !(wp && wp->bot)) where_picker(ui, t);   /* a bot's: in its folder, always */
     else if (t->worktree) worktree_chip(ui, t);   /* (A9: no English literal) */
     stash_chip(ui, t);
 }

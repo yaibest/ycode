@@ -82,6 +82,9 @@ enum {
                           worktree is made when it is (docs/design/worktree/model-create.md), its first message waiting meanwhile */
     EV_AGENT_NEXT,     /* thread, s1 the agent that takes it over with the next message (G20: chosen, not done yet; NULL none),
                           s2 its model (NULL: its default) */
+    EV_BOT,            /* a bot (core/bot/bot.c, docs/design/bot/bot.md), to every client: ver its id, project its folder's project
+                          (0 while the folder is made), s1 its name, s2 its agent, s3 its folder, i1 1 paused */
+    EV_BOT_GONE,       /* ver the bot's id: deleted (its project goes by EV_PROJECT_GONE) */
     EV_KINDS           /* not a kind: the count, for proto/route.c's table */
 };
 
@@ -173,8 +176,19 @@ enum {
     CMD_WORKTREE,          /* thread whose worktree could not be made: i1 1 try again, 2 run in the project's folder instead
                               (its waiting message goes then); a stop (CMD_CANCEL) while it is made cancels it */
     CMD_REVEAL,            /* s1 a folder (a worktree no thread uses: it has no root), shown in the file manager */
+    CMD_BOT_CREATE,        /* s1 its name (yc_bot_name_ok), s2 its agent, s3 who it is (SOUL.md's text): made with its folder and project */
+    CMD_BOT_DELETE,        /* ver the bot: its record and project go, its folder to the trash */
+    CMD_BOT_PAUSE,         /* ver the bot, i1 1 paused: its triggers off (what falls due meanwhile is caught up or missed after) */
+    CMD_AUTOMATION_SET,    /* ver the automation (0 a new one), s1 JSON {bot, name, prompt, schedule (5 fields of cron), grace (minutes),
+                              enabled, precheck (a shell command; not 0 skips the run)}; a bad one refused with a toast */
+    CMD_AUTOMATION_DELETE, /* ver the automation (its runs with it) */
+    CMD_AUTOMATION_RUN,    /* ver the automation: run now */
     /* new kinds go at the end (both enums): a core and a client of different builds number them the same (YC_PROTO_VERSION) */
 };
+
+/* an automation's run (RK_BOT's status, bot_runs.status): going; done; its turn failed or was stopped; missed (past its
+ * grace); skipped (its check said not 0); unknown (going when the core went: not run again); limited (its bot's hour) */
+enum { YC_BOTRUN_RUNNING, YC_BOTRUN_DONE, YC_BOTRUN_FAILED, YC_BOTRUN_MISSED, YC_BOTRUN_SKIPPED, YC_BOTRUN_UNKNOWN, YC_BOTRUN_LIMITED };
 
 /* CMD_QUEUE's ops. CMD_PROMPT while a turn runs queues the message, or (i1 1) steers it into the turn when
  * the agent can (Claude Code, Codex; not a "/" command), queued when it cannot */
@@ -275,6 +289,8 @@ enum {
                           a line each: "line \t col \t len \t level \t rule \t source \t text" (syntax/lint.h's; 0-based), by line */
     RK_THREADSEARCH,   /* path a query (3 characters at least), id a thread (its matches, in order: the conversation's find bar) or 0
                           (every thread's, best first, 3 each: the thread list's search); a line each: "thread \t seq \t snippet" (F3) */
+    RK_BOT,            /* id a bot: JSON {automations: [{id, name, prompt, schedule, grace, enabled, next, precheck, last_status,
+                          last_at}], runs: [{id, automation, name, thread, due, started, ended, status (YC_RUN_*), note}]} (newest 50) */
     RK_KINDS
 };
 enum { RES_SNAP = 1, RES_DELTA, RES_SAME, RES_ERROR, RES_GONE };

@@ -1,0 +1,295 @@
+/* Bots, step 1 (docs/design/bot/bot.md): an identity with its own folder, which is a project of its own.
+ *
+ * Made by a person only (CMD_BOT_CREATE: the window's; no MCP tool makes or changes one). Its folder,
+ * <data>/bots/bot-<id>/, is a git repository (checkpoints work; its owner sees in the Git view what each turn changed of
+ * it): SOUL.md (who it is, the owner's), MEMORY.md (its own), memory/ and skills/, CLAUDE.md ("@AGENTS.md") and AGENTS.md,
+ * which ycode writes again before each of its turns (botfiles.c) and git ignores. Asking it is a thread in its project;
+ * its threads run its agent. The records are the loop's; the folder is made and written on the pool. */
+#include "core/core_internal.h"
+#include "core/sched.h"
+#include "core/store.h"
+#include "base/util.h"
+#include "os/proc.h"
+#include "os/trash.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define SOUL_READ_MAX (1u << 20)    /* SOUL.md, MEMORY.md read for AGENTS.md: larger ones as if empty (botfiles.c cuts) */
+#define PERSONA_MAX (16u << 10)     /* CMD_BOT_CREATE's text: past it, cut */
+#define BOTS_MAX 64                 /* past it: refused, said so */
+
+typedef struct yc_bot {
+    int64_t id, project;
+    char *name, *folder, *agent, *model, *mode;
+    bool paused;
+    struct yc_bot *next;
+} yc_bot;
+
+static yc_bot *bots;
+
+static void bot_free(yc_bot *b) {
+    free(b->name); free(b->folder); free(b->agent); free(b->model); free(b->mode);
+    free(b);
+}
+
+static char *bot_path(const yc_bot *b) { return yc_printf("%s/bots/%s", CORE.data_dir, b->folder); }
+
+static yc_bot *bot_get(int64_t id) {
+    for (yc_bot *b = bots; b; b = b->next) if (b->id == id) return b;
+    return NULL;
+}
+
+static yc_bot *bot_of_project(int64_t project) {
+    for (yc_bot *b = bots; b && project > 0; b = b->next) if (b->project == project) return b;
+    return NULL;
+}
+
+int64_t yc_bot_of_project(int64_t project) { yc_bot *b = bot_of_project(project); return b ? b->id : 0; }
+int64_t yc_bot_project(int64_t id) { yc_bot *b = bot_get(id); return b ? b->project : 0; }
+bool yc_bot_paused(int64_t id) { yc_bot *b = bot_get(id); return !b || b->paused; }
+char *yc_bot_folder(int64_t id) { yc_bot *b = bot_get(id); return b ? bot_path(b) : NULL; }
+const char *yc_bot_agent(int64_t project) { yc_bot *b = bot_of_project(project); return b ? b->agent : NULL; }
+
+static void save(const yc_bot *b) {
+    yc_bot_row r = { b->id, b->project, b->name, b->folder, b->agent, b->model, b->mode, b->paused };
+    yc_store_update_bot(&r);
+}
+
+static void yc_emit_bot(const yc_bot *b) {
+    yc_msg *m = yc_msg_new(EV_BOT);
+    m->ver = (uint64_t)b->id;
+    m->project = b->project;
+    m->s1 = yc_strdup(b->name);
+    m->s2 = yc_strdup(b->agent);
+    m->s3 = bot_path(b);
+    m->i1 = b->paused;
+    int64_t next = yc_autos_next(b->id);
+    m->i2 = next > 0 ? (int)(next / 60) : 0;       /* its soonest automation, in minutes (the tray's "next 18:00") */
+    m->i3 = yc_autos_running(b->id);
+    yc_emit(m);
+}
+
+void yc_bot_changed(int64_t id) { yc_bot *b = bot_get(id); if (b) yc_emit_bot(b); }
+
+void yc_bot_pause(int64_t id, bool paused) {   /* CMD_BOT_PAUSE: its triggers off (what falls due meanwhile: caught up or missed after) */
+    yc_bot *b = bot_get(id);
+    if (!b || b->paused == paused) return;
+    b->paused = paused;
+    save(b);
+    yc_emit_bot(b);
+}
+
+void yc_bots_emit(void) { for (yc_bot *b = bots; b; b = b->next) yc_emit_bot(b); }
+
+static void on_row(void *u, const yc_bot_row *r) {
+    (void)u;
+    yc_bot *b = calloc(1, sizeof *b);
+    if (!b) abort();
+    b->id = r->id;
+    b->project = r->project;
+    b->name = yc_strdup(r->name);
+    b->folder = yc_strdup(r->folder);
+    b->agent = yc_strdup(r->agent);
+    b->model = yc_strdup(r->model);
+    b->mode = yc_strdup(r->mode);
+    b->paused = r->paused;
+    yc_bot **pp = &bots;
+    while (*pp) pp = &(*pp)->next;
+    *pp = b;
+}
+
+/* at start, after the projects: a bot whose folder was never made (quit while it was) has no project and goes */
+void yc_bots_load(void) {
+    yc_store_load_bots(on_row, NULL);
+    for (yc_bot **pp = &bots; *pp;) {
+        yc_bot *b = *pp;
+        if (b->project > 0 && yc_project_get(b->project)) { pp = &b->next; continue; }
+        yc_store_delete_bot(b->id);
+        *pp = b->next;
+        bot_free(b);
+    }
+}
+
+/* ---- made: the folder and its files, git init and a first commit (the pool), then its project (the loop) ---- */
+typedef struct { int64_t id; char *path, *name, *soul; bool ok; char err[256]; } make_job;
+
+static bool put(const char *dir, const char *name, const char *text, bool keep) {   /* keep: one there already stays */
+    char *path = yc_printf("%s/%s", dir, name);
+    bool ok = (keep && yc_file_exists(path)) || yc_write_atomic(path, text, strlen(text));
+    free(path);
+    return ok;
+}
+
+static void make_work(void *u) {
+    make_job *j = u;
+    char *memory = yc_printf("%s/memory", j->path), *skills = yc_printf("%s/skills", j->path);
+    j->ok = yc_mkdirs(j->path) && yc_mkdirs(memory) && yc_mkdirs(skills);
+    free(memory);
+    free(skills);
+    char *agents = j->ok ? yc_bot_agents_md(j->name, j->soul, strlen(j->soul), "", 0) : NULL;
+    j->ok = j->ok && put(j->path, "SOUL.md", j->soul, false) && put(j->path, "MEMORY.md", "", true) &&
+            put(j->path, "CLAUDE.md", "@AGENTS.md\n", false) && put(j->path, ".gitignore", "AGENTS.md\n", false) &&
+            put(j->path, "AGENTS.md", agents, false);
+    free(agents);
+    if (!j->ok) { snprintf(j->err, sizeof j->err, "%s", j->path); return; }
+    char *init[] = { "git", "init", "-q", NULL };
+    char *add[] = { "git", "add", "-A", NULL };
+    char *commit[] = { "git", "-c", "user.name=ycode", "-c", "user.email=ycode@localhost", "-c", "commit.gpgsign=false",
+                       "commit", "-q", "-m", "A new bot", NULL };
+    char *out = NULL;
+    int rc = yc_run(j->path, init, NULL, &out, 4096);
+    if (rc == 0) { free(out); out = NULL; rc = yc_run(j->path, add, NULL, &out, 4096); }
+    if (rc == 0) { free(out); out = NULL; rc = yc_run(j->path, commit, NULL, &out, 4096); }
+    if (rc != 0) { j->ok = false; snprintf(j->err, sizeof j->err, "%s", out && *out ? out : "git"); }
+    free(out);
+}
+
+static void make_after(void *u, bool ran) {
+    make_job *j = u;
+    yc_bot *b = bot_get(j->id);
+    if (b && ran && j->ok) {
+        yc_project *p = yc_add_project_named(j->path, b->name);
+        b->project = p ? p->id : 0;
+        save(b);
+        yc_emit_bot(b);
+    } else if (b) {   /* not made: the record goes, the reason said */
+        char *why = yc_t("core-bot-not-made", j->err[0] ? j->err : "?", NULL);
+        yc_toast(why, 2);
+        free(why);
+        for (yc_bot **pp = &bots; *pp; pp = &(*pp)->next)
+            if (*pp == b) { *pp = b->next; break; }
+        yc_store_delete_bot(b->id);
+        yc_msg *g = yc_msg_new(EV_BOT_GONE);
+        g->ver = (uint64_t)b->id;
+        yc_emit(g);
+        bot_free(b);
+    }
+    free(j->path); free(j->name); free(j->soul);
+    free(j);
+}
+
+void yc_bot_create(const char *name, const char *agent, const char *persona) {
+    if (!yc_bot_name_ok(name)) { yc_toast(YC_T("core-bot-bad-name"), 2); return; }
+    int n = 0;
+    for (yc_bot *b = bots; b; b = b->next) {
+        if (!strcmp(b->name, name)) { yc_toast(YC_T("core-bot-name-taken"), 2); return; }
+        n++;
+    }
+    if (n >= BOTS_MAX) { yc_toast(YC_T("core-bot-too-many"), 2); return; }
+    const char *aid = agent && yc_agent_find(agent) ? agent : NULL;
+    if (!aid) { yc_toast(YC_T("core-bot-no-agent"), 2); return; }
+    yc_bot *b = calloc(1, sizeof *b);
+    if (!b) abort();
+    b->id = yc_store_add_bot(name, aid);
+    b->name = yc_strdup(name);
+    b->agent = yc_strdup(aid);
+    b->folder = yc_printf("bot-%lld", (long long)b->id);
+    save(b);
+    yc_bot **pp = &bots;
+    while (*pp) pp = &(*pp)->next;
+    *pp = b;
+    yc_emit_bot(b);   /* (project 0: being made) */
+    make_job *j = calloc(1, sizeof *j);
+    if (!j) abort();
+    j->id = b->id;
+    j->path = bot_path(b);
+    j->name = yc_strdup(name);
+    size_t pn = persona ? strlen(persona) : 0;
+    if (pn > PERSONA_MAX) { pn = PERSONA_MAX; while (pn > 0 && ((unsigned char)persona[pn] & 0xC0) == 0x80) pn--; }
+    j->soul = yc_strndup(persona ? persona : "", pn);
+    char *key = yc_printf("bot:%lld", (long long)b->id);
+    yc_sched(&(yc_task_opts){ .lane = YC_LANE_GIT, .prio = YC_PRIO_VISIBLE, .flags = YC_TASK_KEEP, .serial = key }, make_work, make_after, j);
+    free(key);
+}
+
+/* ---- deleted: its record and project (its threads with it) at once, its folder to the trash on the pool ---- */
+typedef struct { char *path; } trash_job;
+
+static void trash_work(void *u) {
+    trash_job *j = u;
+    char err[256];
+    if (yc_file_exists(j->path) && yc_trash(j->path, err, sizeof err) != 0) fprintf(stderr, "ycode: a bot's folder not trashed: %s\n", err);
+}
+
+static void trash_after(void *u, bool ran) {
+    (void)ran;
+    trash_job *j = u;
+    free(j->path);
+    free(j);
+}
+
+void yc_bot_delete(int64_t id) {
+    yc_bot *b = bot_get(id);   /* one being made too: its folder's job and the trash's share a serial key, in order */
+    if (!b) return;
+    for (yc_bot **pp = &bots; *pp; pp = &(*pp)->next)
+        if (*pp == b) { *pp = b->next; break; }
+    yc_store_delete_bot(b->id);
+    yc_autos_forget_bot(b->id);
+    if (b->project > 0) yc_remove_project(b->project);
+    yc_msg *g = yc_msg_new(EV_BOT_GONE);
+    g->ver = (uint64_t)b->id;
+    yc_emit(g);
+    trash_job *j = calloc(1, sizeof *j);
+    if (!j) abort();
+    j->path = bot_path(b);
+    char *key = yc_printf("bot:%lld", (long long)b->id);
+    yc_sched(&(yc_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_BACKGROUND, .flags = YC_TASK_KEEP, .serial = key }, trash_work, trash_after, j);
+    free(key);
+    bot_free(b);
+}
+
+/* ---- before each turn of a thread in a bot's folder: AGENTS.md again, with SOUL.md and MEMORY.md as they are now ---- */
+typedef struct { int64_t thread; char *path, *name; void (*go)(int64_t thread, void *u); void *u; } prep_job;
+
+static char *read_text(const char *dir, const char *name, size_t *n) {
+    char *path = yc_printf("%s/%s", dir, name);
+    char *all = yc_read_file(path, SOUL_READ_MAX, n);
+    free(path);
+    if (!all) *n = 0;
+    return all;
+}
+
+static void prep_work(void *u) {
+    prep_job *j = u;
+    size_t sn = 0, mn = 0;
+    char *soul = read_text(j->path, "SOUL.md", &sn), *memory = read_text(j->path, "MEMORY.md", &mn);
+    char *text = yc_bot_agents_md(j->name, soul, sn, memory, mn);
+    char *path = yc_printf("%s/AGENTS.md", j->path);
+    size_t have_n = 0;
+    char *have = yc_read_file(path, SOUL_READ_MAX * 2, &have_n);
+    if (!have || have_n != strlen(text) || memcmp(have, text, have_n)) yc_write_atomic(path, text, strlen(text));   /* (the same: not touched) */
+    free(have);
+    free(path);
+    free(text);
+    free(soul);
+    free(memory);
+}
+
+static void prep_after(void *u, bool ran) {
+    (void)ran;   /* not run (quitting): the turn goes on, with the file as it was */
+    prep_job *j = u;
+    j->go(j->thread, j->u);
+    free(j->path); free(j->name);
+    free(j);
+}
+
+bool yc_bot_before_turn(yc_thread *t, void (*go)(int64_t thread, void *u), void *u) {
+    yc_bot *b = t->worktree ? NULL : bot_of_project(t->project);
+    if (!b) return false;
+    prep_job *j = calloc(1, sizeof *j);
+    if (!j) abort();
+    j->thread = t->id;
+    j->path = bot_path(b);
+    j->name = yc_strdup(b->name);
+    j->go = go;
+    j->u = u;
+    char *key = yc_printf("bot:%lld", (long long)b->id);
+    yc_sched(&(yc_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YC_TASK_KEEP, .serial = key }, prep_work, prep_after, j);
+    free(key);
+    return true;
+}
+
+void yc_bots_free(void) {
+    while (bots) { yc_bot *b = bots; bots = b->next; bot_free(b); }
+}

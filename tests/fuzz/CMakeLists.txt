@@ -83,3 +83,4 @@ ycode_fuzz(fuzz_fontface fuzz_fontface.c ${PROJECT_SOURCE_DIR}/src/ui/look/fontf
 ycode_fuzz(fuzz_term fuzz_term.c)
 target_include_directories(fuzz_term PRIVATE ${PROJECT_SOURCE_DIR}/third_party/wuffs)
 target_link_libraries(fuzz_term PRIVATE ghostty_vt)
+ycode_fuzz(fuzz_cron fuzz_cron.c)

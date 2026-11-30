@@ -94,6 +94,7 @@ void yc_emit_project(yc_project *p) {
     m->s1 = yc_strdup(p->name);
     m->s2 = yc_strdup(p->path);
     m->i1 = (int)yc_root_of(p->path);
+    m->i2 = (int)yc_bot_of_project(p->id);   /* a bot's folder: its id, 0 none */
     yc_emit(m);
 }
 
@@ -971,6 +972,7 @@ void yc_agent_gone(yc_thread *t) {
 
 void yc_ev_turn_ended(yc_thread *t, const char *stop, const char *error) {
     t->text_seq = t->thought_seq = t->plan_seq = -1;
+    yc_autos_turn_ended(t, stop, error);   /* an automation's run: done or failed */
     if (t->handoff_sent) {   /* the turn that carried a handoff: done with it once it went through (else the next one carries it) */
         t->handoff_sent = false;
         if (!error && t->id > 0) { t->handoff_from = -1; yc_store_set_parked(t->id, -1, t->parked); }

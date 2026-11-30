@@ -78,6 +78,14 @@ static void picker_close(cui_ctx *ui) {
 static void c_new_thread(cui_ctx *ui) { (void)ui; ui_project *p = model_current_project(); if (p) ui_new_thread(p->id, false); }
 static void c_new_worktree(cui_ctx *ui) { (void)ui; ui_project *p = model_current_project(); if (p) ui_new_thread(p->id, true); }
 static void c_add_project(cui_ctx *ui) { (void)ui; ui_add_project(); }
+static void c_new_bot(cui_ctx *ui) { (void)ui; ui_new_bot(); }
+static void c_bot_automations(cui_ctx *ui) {   /* the current project's bot, else the first bot */
+    (void)ui;
+    const ui_project *p = model_current_project();
+    if (p && p->bot) ui_bot_automations(p->bot);
+    else if (M.nbots) ui_bot_automations(M.bots[0].id);
+    else ui_new_bot();
+}
 static void c_import(cui_ctx *ui) { (void)ui; ui_import_open(); }
 static void c_quit_all(cui_ctx *ui) { (void)ui; ui_quit_all(); }
 static void c_end_core(cui_ctx *ui) { (void)ui; yc_link_end_core(); }
@@ -123,6 +131,8 @@ static const struct { int name; int keys; void (*run)(cui_ctx *); } commands[] =
     { TR_chat_compact_now, UI_K_NONE, c_compact },
     { TR_cmd_new_worktree, UI_K_NONE, c_new_worktree },
     { TR_cmd_add_project, UI_K_NONE, c_add_project },
+    { TR_cmd_new_bot, UI_K_NONE, c_new_bot },
+    { TR_cmd_bot_automations, UI_K_NONE, c_bot_automations },
     { TR_cmd_import_sessions, UI_K_NONE, c_import },
     { TR_cmd_quit_all, UI_K_NONE, c_quit_all },
     { TR_cmd_end_core, UI_K_NONE, c_end_core },

@@ -1426,8 +1426,37 @@ void model_apply(yc_msg *m) {
         yc_replace(&p->name, m->s1);
         yc_replace(&p->path, m->s2);
         p->root = m->i1;
+        p->bot = m->i2;
         break;
     }
+    case EV_BOT: {
+        ui_bot *b = (ui_bot *)model_bot((int64_t)m->ver);
+        if (!b) {
+            M.bots = realloc(M.bots, sizeof(ui_bot) * (size_t)(M.nbots + 1));
+            if (!M.bots) abort();
+            b = &M.bots[M.nbots++];
+            memset(b, 0, sizeof *b);
+            b->id = (int64_t)m->ver;
+        }
+        b->project = m->project;
+        yc_replace(&b->name, m->s1);
+        yc_replace(&b->agent, m->s2);
+        yc_replace(&b->folder, m->s3);
+        b->paused = m->i1 != 0;
+        ui_project *bp = model_project(b->project);
+        if (bp) bp->bot = b->id;   /* (its EV_PROJECT came first, before the bot knew it) */
+        ui_bot_arrived(b);
+        break;
+    }
+    case EV_BOT_GONE:
+        for (int i = 0; i < M.nbots; i++)
+            if (M.bots[i].id == (int64_t)m->ver) {
+                free(M.bots[i].name); free(M.bots[i].agent); free(M.bots[i].folder);
+                memmove(&M.bots[i], &M.bots[i + 1], sizeof(ui_bot) * (size_t)(M.nbots - i - 1));
+                M.nbots--;
+                break;
+            }
+        break;
     case EV_PROJECT_GONE:
         for (int i = 0; i < M.nprojects; i++)
             if (M.projects[i].id == m->project) {

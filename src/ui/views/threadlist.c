@@ -717,8 +717,24 @@ void ui_thread_list(cui_ctx *ui) {
         }
         side_group(ui, "pinned", TR(threads_pinned), &pinned_closed, is_pinned, now);
         ui_project *cur = model_current_project();
-        for (int pi = 0; pi < M.nprojects; pi++)
+        int nbot = 0;
+        for (int pi = 0; pi < M.nprojects; pi++) {
+            if (M.projects[pi].bot) { nbot++; continue; }   /* bots' folders: apart, below */
             if (ui_layout_thread() || !cur || &M.projects[pi] == cur) project_group(ui, &M.projects[pi], now);
+        }
+        if (nbot) {   /* bots (docs/design/bot/bot.md): each its folder's threads; a new one in it is asking it */
+            static bool bots_closed;
+            char n[16];
+            snprintf(n, sizeof n, "%d", nbot);
+            float fold;
+            if (kit_group(ui, "bots", !bots_closed, &fold, .title = TR(threads_bots), .count = n, .box = KIT_NO_BOX, .chevron_x = 18) == KIT_HIT_ROW)
+                bots_closed = !bots_closed;
+            if (kit_fold_begin(ui, fold, !bots_closed, (float)nbot * UI_TREE_ROW * 2)) {
+                for (int pi = 0; pi < M.nprojects; pi++)
+                    if (M.projects[pi].bot && (ui_layout_thread() || !cur || &M.projects[pi] == cur || cur->bot)) project_group(ui, &M.projects[pi], now);
+                kit_fold_end(ui);
+            }
+        }
         side_group(ui, "snoozed", TR(threads_snoozed), &snoozed_closed, is_snoozed, now);
         side_group(ui, "archived", TR(threads_archived), &archived_closed, is_archived, now);
     }

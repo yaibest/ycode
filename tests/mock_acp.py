@@ -49,6 +49,9 @@ def run_prompt(rid, sid, text):
     if re.search(r"\bhang\b", text):   # (a word: "change" is not it) a stop it never takes: only killing it ends the turn (ycode's force stop)
         update(sid, {"sessionUpdate": "agent_message_chunk", "messageId": "h", "content": {"type": "text", "text": "Working on it"}})
         while True: time.sleep(1)
+    if re.search(r"\bquick\b", text):   # an answer alone, no tool and no permission asked (a bot's automation's run)
+        update(sid, {"sessionUpdate": "agent_message_chunk", "messageId": uuid.uuid4().hex, "content": {"type": "text", "text": "Done quickly."}})
+        send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}}); return
     update(sid, {"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": "Reading the request. "}})
     time.sleep(0.3)
     update(sid, {"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": "I will write a file, then answer."}})

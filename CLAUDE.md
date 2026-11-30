@@ -179,6 +179,7 @@
 | `docs/agents-accounts.md` | agent 目录和 `agents.json`、档案（多账号、多供应商）、续接身份、供应商对话框、在窗口里登录 CLI |
 | `docs/agents-mcp.md` | ycode 给 agent 的 MCP 服务（其他会话的工具） |
 | `docs/subagents.md` | 子 agent 的行、卡片、子线程，后台任务 |
+| `docs/bots.md` | bot：记录、文件夹和 AGENTS.md、问它、删除；之后的自动化、常驻、渠道 |
 | `docs/chat-review.md` | diff 批注、AI 写提交信息、会话的置顶 / 归档 / 稍后、回退；输入框的历史、引用、暂存、大段粘贴、工具调用密度 |
 | `docs/ui.md` | 过渡和骨架、长对话的虚拟化、窗格、项目 / root / 草稿、A 和 C 布局、会话列表、审批卡片、工具行、命令面板、粘贴图片、设置窗口、kit、动画 |
 | `docs/editor.md` | 编辑器、大文件、停放的文档和备份、书签、格式化、差异标签、Markdown 预览和 Mermaid、词法器的怪癖 |

@@ -31,6 +31,7 @@
  *     sidebar.c   the sidebar: the project button, then the view (files, search, git), the threads panel at its foot
  *     threadpage.c  C's thread page: the conversation in the middle, the root's panel beside it (tabs, views, launcher)
  *     importview.c  "Import sessions": Claude Code's and Codex's own sessions (RK_IMPORTS), made threads
+ *     bots.c        bots: the dialog that makes one, its draft opened once its folder is there
  *     threadlist.c  the thread list: waiting ones pinned (answered in place), then each project's newest
  *     files.c     the files panel: the folder tree and a preview
  *     searchview.c  the sidebar's search across the folder (core/fs/search.c)
@@ -637,6 +638,17 @@ int ui_threadpage_test_squeezed(void);   /* self test: frames with the panel hal
 bool ui_threadpage_test_drawer_open(void);             /* self test: the drawer fully open last frame */   /* self test: "p" page, "P" panel, "M" panel over the page */
 void ui_main_panes(cui_ctx *ui);                        /* view.c: the panes and their tabs' content */
 void ui_thread_list(cui_ctx *ui);                       /* threadlist.c: the list, filling its box */
+void ui_new_bot(void);                                  /* bots.c: the dialog that makes one */
+void ui_bot_dialog(cui_ctx *ui);
+const ui_bot *model_bot(int64_t id);
+void ui_bot_arrived(const ui_bot *b);                   /* model.c's EV_BOT: one made from here, its draft opened */
+void ui_bot_test_create(const char *name, const char *agent, const char *soul);   /* self test */
+void ui_bot_test_close(void);
+void ui_bot_automations(int64_t bot);                   /* bots.c: its automations' dialog */
+void ui_bot_automations_dialog(cui_ctx *ui);
+bool ui_bot_test_automations(int64_t bot, int *n, int *runs, int *last_status);
+int ui_bot_test_runs(const char *name, int status);
+void ui_bot_test_edit(void);   /* self test: opened, what it shows */
 void ui_thread_list_counts(int *waiting, int *running, int *review);  /* what waits for you, runs, waits for review (the panel's header) */
 void ui_thread_list_test_open(int64_t thread);          /* self test: the thread's row as clicked */
 void ui_thread_list_test_answer(int64_t thread);        /* self test: the thread's row answers allow once */
