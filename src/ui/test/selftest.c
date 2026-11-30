@@ -1950,6 +1950,72 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.6;
             break;
         }
+        if ((getenv("YCODE_SELFTEST_WTBASE") || getenv("YCODE_SELFTEST_WTCARRY") || getenv("YCODE_SELFTEST_WTINCLUDE")) && yc_now() - S.step_t > 1.5) {
+            /* worktree step 3 (tests/run.sh sets the folder up): WTBASE from the branch "side" (its side.txt there, the
+             * branch named from the message); WTCARRY the folder's uncommitted changes carried (README.md changed,
+             * carry.txt new), the folder untouched; WTINCLUDE .worktreeinclude's "secrets/" copied, the ignored .env not */
+            static int phase;
+            static double at;
+            static int64_t th;
+            const char *which = getenv("YCODE_SELFTEST_WTBASE") ? "base" : getenv("YCODE_SELFTEST_WTCARRY") ? "carry" : "include";
+            ui_thread *w = th > 0 ? model_thread(th) : NULL;
+            if (phase == 0) {
+                if (!t) break;   /* (after the delete below none is selected: only here) */
+                M.select_next_new = t->project;
+                yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
+                m->project = t->project;
+                m->s1 = yc_strdup("mock");
+                m->s2 = yc_strdup(!strcmp(which, "base") ? "a worktree from a branch" : !strcmp(which, "carry") ? "carry my changes" : "copy the secrets");
+                m->i1 = 1;
+                const char *opts = !strcmp(which, "base") ? "{\"base\":\"branch\",\"ref\":\"side\"}" : !strcmp(which, "carry") ? "{\"carry\":true}" : "{}";
+                m->blob = yc_strdup(opts);
+                m->nblob = strlen(opts);
+                yc_core_send(m);
+                th = -t->id;
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if (STILL_WAITING((!t || t->id == -th), at, 10)) break;
+                th = t->id;
+                at = yc_now(); phase = 2; break;
+            }
+            if (!w && phase < 3) break;
+            if (phase == 2) {
+                if (STILL_WAITING((w->wt_state != YC_WT_READY || !w->worktree), at, 60)) break;
+                if (yc_now() - at < 1.0) break;   /* its notes after it */
+                char path[1200];
+                int ok = 0;
+                if (!strcmp(which, "base")) {
+                    snprintf(path, sizeof path, "%s/side.txt", w->worktree);
+                    ok = yc_file_exists(path) && w->branch && !strncmp(w->branch, "ycode/a-worktree-from-a-", 24);
+                    fprintf(stderr, "selftest: wtbase from_branch=%d named=%d (%s)\n", yc_file_exists(path), w->branch && !strncmp(w->branch, "ycode/a-worktree-from-a-", 24), w->branch ? w->branch : "-");
+                } else if (!strcmp(which, "carry")) {
+                    snprintf(path, sizeof path, "%s/README.md", w->worktree);
+                    size_t n = 0;
+                    char *r = yc_read_file(path, 4096, &n);
+                    snprintf(path, sizeof path, "%s/carry.txt", w->worktree);
+                    ok = r && strstr(r, "changed here") && yc_file_exists(path);
+                    fprintf(stderr, "selftest: wtcarry carried=%d\n", ok);
+                    free(r);
+                } else {
+                    char env[1200];
+                    snprintf(path, sizeof path, "%s/secrets/key.txt", w->worktree);
+                    snprintf(env, sizeof env, "%s/.env", w->worktree);
+                    bool noted = false;
+                    for (int i = 0; i < w->nitems; i++)
+                        noted |= w->items[i].kind == IT_INFO && w->items[i].loaded && w->items[i].text.p && strstr(w->items[i].text.p, "core-worktree-copied");
+                    ok = yc_file_exists(path) && !yc_file_exists(env) && noted;
+                    fprintf(stderr, "selftest: wtinclude copied=%d env_left=%d noted=%d\n", yc_file_exists(path), !yc_file_exists(env), noted);
+                }
+                (void)ok;
+                ui_cmd(CMD_DELETE_THREAD, 0, w->id, NULL, NULL, 1, 0);   /* with its worktree */
+                th = 0;
+                phase = 3; break;
+            }
+            clear_env(getenv("YCODE_SELFTEST_WTBASE") ? "YCODE_SELFTEST_WTBASE" : getenv("YCODE_SELFTEST_WTCARRY") ? "YCODE_SELFTEST_WTCARRY" : "YCODE_SELFTEST_WTINCLUDE");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if ((getenv("YCODE_SELFTEST_WTFAIL") || getenv("YCODE_SELFTEST_WTCANCEL")) && yc_now() - S.step_t > 1.5) {
             /* WTFAIL: its worktree cannot be made (tests/run.sh points the worktrees at a file): the message waits, the
              * agent does not start in the project's folder by itself; "run in the project folder" sends it there.

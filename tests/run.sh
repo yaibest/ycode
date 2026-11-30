@@ -59,9 +59,9 @@ sock() {   # sock <name> <scenario> <its result line, a grep -E pattern> [VAR=va
     else echo "FAIL  socket: $name"; grep "selftest: \|Sanitizer\|ERROR\|timeout at step\|no core process" <<<"$out" | grep -v "selftest: \(thread\|tabs\|fonts\|queues\|wrote\) " | head -5; fail=1; fi
 }
 
-# T3: the groups below ("#@ group <name> [serial]"), each from a "fresh" data folder of its own, JOBS (4) at a time;
+# T3: the groups below ("#@ group <name> [serial]"), each from a "fresh" data folder of its own, JOBS (8) at a time;
 # a group marked serial runs alone after the others (its checks time frames). Their outputs come in order.
-JOBS=${JOBS:-4}
+JOBS=${JOBS:-8}
 GDIR="$WORK/groups"
 mkdir -p "$GDIR"
 awk -v d="$GDIR" '/^#@@ groups$/ {on = 1; next} on && /^#@ group / {n++; f = sprintf("%s/g%03d.sh", d, n); print > f; next} on && n {print > f}' "$0"
@@ -209,6 +209,9 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: ask thread=1 draft=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    editor: ask the agent about a selection"
 else echo "FAIL  editor: ask the agent about a selection"; grep "selftest: ask\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+#@ group 21
+fresh
+run "a base for this group"
 # more tabs than the strip holds: the last opened (shown) stays in sight, the rest behind a menu and the wheel
 for i in $(seq 1 20); do echo "many $i" > "$WORK/proj/src/many$i.txt"; done
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
@@ -662,6 +665,9 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: panelanim full=1 mid=1 gone=1 tfull=1 tmid=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    sidebar and terminal close with motion"
 else echo "FAIL  sidebar/terminal motion"; grep "selftest: panelanim\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+#@ group 22
+fresh
+run "a base for this group"
 # the editor's menu (Winc's groups), bookmarks that follow an edit, and formatting through the
 # project's own formatter (a fake prettier that adds a line at the top); shots editor-menu, bookmarks
 mkdir -p "$WORK/proj/node_modules/.bin"
@@ -1012,6 +1018,9 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: gitgen written=1 failed=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    commit message by an agent; a failed commit kept for it"
 else echo "FAIL  commit message by an agent; a failed commit kept for it"; grep "selftest: gitgen\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; fail=1; fi
+#@ group 23
+fresh
+run "a base for this group"
 # back to before a message (mock-claude rewinds) with the files kept: one turn left, the message in the composer
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_EDITFROM=1 "$BIN" 2>&1)
@@ -1380,3 +1389,33 @@ env YCODE_DATA_DIR="$WORK/data" YCODE_CORE_LINGER=2 "$BIN" --core >/dev/null 2>&
 cpid=$!
 for i in $(seq 1 40); do kill -0 $cpid 2>/dev/null || break; sleep 0.25; done
 if kill -0 $cpid 2>/dev/null; then echo "FAIL  an idle core with no client did not end"; kill $cpid; fail=1; else echo "ok    an idle core with no client ends by itself"; fi
+#@ group 24
+fresh
+run "a base for this group"
+# worktree step 3: from a branch (side.txt only there; the branch named from the message)
+git -C "$WORK/proj" checkout -q -b side && echo side > "$WORK/proj/side.txt" && git -C "$WORK/proj" add side.txt &&
+    git -C "$WORK/proj" commit -qm side && git -C "$WORK/proj" checkout -q -
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_WTBASE=1 "$BIN" 2>&1)
+if grep -q "selftest: wtbase from_branch=1 named=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    worktree: from a branch, named from the message"
+else echo "FAIL  worktree: from a branch"; grep "selftest: wtbase\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; fail=1; fi
+# the folder's uncommitted changes carried into the worktree; the folder itself untouched (its status the same)
+printf '# demo\nchanged here\n' > "$WORK/proj/README.md"; echo new > "$WORK/proj/carry.txt"
+before=$(git -C "$WORK/proj" status --porcelain)
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_WTCARRY=1 "$BIN" 2>&1)
+after=$(git -C "$WORK/proj" status --porcelain)
+git -C "$WORK/proj" checkout -q -- README.md; rm -f "$WORK/proj/carry.txt"
+if grep -q "selftest: wtcarry carried=1" <<<"$out" && [ "$before" = "$after" ] && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    worktree: uncommitted changes carried, the folder untouched"
+else echo "FAIL  worktree: changes carried (before=[$before] after=[$after])"; grep "selftest: wtcarry\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; fail=1; fi
+# .worktreeinclude: its ignored "secrets/" copied, the ignored .env (not named) left, a note says what was copied
+printf 'secrets/\n.env\n' > "$WORK/proj/.gitignore"; printf 'secrets/\n' > "$WORK/proj/.worktreeinclude"
+mkdir -p "$WORK/proj/secrets" && echo k > "$WORK/proj/secrets/key.txt" && echo E=1 > "$WORK/proj/.env"
+git -C "$WORK/proj" add .gitignore .worktreeinclude && git -C "$WORK/proj" commit -qm include
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_WTINCLUDE=1 "$BIN" 2>&1)
+if grep -q "selftest: wtinclude copied=1 env_left=1 noted=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    worktree: .worktreeinclude's ignored files copied, the rest left"
+else echo "FAIL  worktree: .worktreeinclude"; grep "selftest: wtinclude\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; fail=1; fi

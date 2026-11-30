@@ -541,3 +541,100 @@ void yc_git_file(const char *repo, const char *a, const char *b, const char *pat
     if (index && (!*old_text || strcmp(index, *old_text))) *index_text = index;
     else free(index);
 }
+
+/* ---- a worktree's start, its carried changes, its ignored files (worktree step 3) ---- */
+
+static yc_run_limits limit_to(double seconds) {   /* this thread's commands' deadline for a while, its cancel kept */
+    yc_run_limits was = yc_run_limit(seconds, NULL);
+    yc_run_limit(seconds, was.cancel);
+    return was;
+}
+
+char *yc_git_resolve_commit(const char *repo, const char *spec) {
+    if (!spec || !*spec || spec[0] == '-') return NULL;   /* not an option */
+    char *full = yc_printf("%s^{commit}", spec);
+    char *argv[] = { "git", "rev-parse", "--verify", "--quiet", "--end-of-options", full, NULL };
+    char *out = NULL;
+    int rc = yc_run(repo, argv, NULL, &out, 256);
+    free(full);
+    if (rc != 0 || !out || strlen(trim_line(out)) < 40) { free(out); return NULL; }
+    return out;
+}
+
+char *yc_git_remote_start(const char *repo, char **oid, char **branch, char **note) {
+    *oid = *note = NULL;
+    *branch = NULL;
+    char *sym[] = { "git", "ls-remote", "--symref", "origin", "HEAD", NULL };
+    char *out = NULL;
+    yc_run_limits was = limit_to(YC_GIT_FETCH_SECONDS);
+    int rc = yc_run(repo, sym, NULL, &out, 64u << 10);
+    if (rc == 0 && out) {   /* "ref: refs/heads/main\tHEAD" */
+        const char *r = strstr(out, "ref: refs/heads/");
+        if (r) { r += 16; *branch = yc_strndup(r, strcspn(r, "\t\r\n")); }
+    }
+    free(out);
+    out = NULL;
+    if (!*branch) {   /* not reachable: the branch origin/HEAD names locally */
+        char *loc[] = { "git", "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD", NULL };
+        if (yc_run(repo, loc, NULL, &out, 256) == 0 && out && !strncmp(trim_line(out), "origin/", 7)) *branch = yc_strdup(out + 7);
+        free(out);
+        out = NULL;
+    }
+    if (!*branch) { yc_run_limit_restore(was); return yc_strdup(YC_T("core-worktree-no-remote")); }
+    char *spec = yc_printf("refs/heads/%s:refs/remotes/origin/%s", *branch, *branch);
+    char *fetch[] = { "git", "fetch", "--no-tags", "origin", spec, NULL };
+    rc = yc_run_merged(repo, fetch, &out, 64u << 10);
+    free(spec);
+    free(out);
+    out = NULL;
+    yc_run_limit_restore(was);
+    char *remote_ref = yc_printf("refs/remotes/origin/%s", *branch), *local_ref = yc_printf("refs/heads/%s", *branch);
+    char *remote = yc_git_resolve_commit(repo, remote_ref), *local = yc_git_resolve_commit(repo, local_ref);
+    if (rc != 0 && remote) {   /* not fetched: the remote ref as it was, and how old it is said */
+        char *log[] = { "git", "log", "-1", "--format=%ct", remote_ref, NULL };
+        long long when = 0;
+        if (yc_run(repo, log, NULL, &out, 64) == 0 && out) when = atoll(out);
+        free(out);
+        long long days = when ? ((long long)time(NULL) - when) / 86400 : 0;
+        char d[24];
+        snprintf(d, sizeof d, "%lld", days);
+        *note = yc_t("core-worktree-not-fetched", *branch, d);
+    }
+    /* the remote's unless the local branch is ahead of it (its own commits not pushed) */
+    if (remote && local && strcmp(remote, local)) {
+        char *anc[] = { "git", "merge-base", "--is-ancestor", remote, local, NULL };
+        if (yc_run(repo, anc, NULL, NULL, 0) == 0) { free(remote); remote = local; local = NULL; }
+    }
+    *oid = remote ? remote : local;
+    if (remote) free(local);
+    free(remote_ref);
+    free(local_ref);
+    return *oid ? NULL : yc_strdup(YC_T("core-worktree-no-remote"));
+}
+
+char *yc_git_carry(const char *wt, const char *snapshot) {
+    char *out = NULL;
+    char *pick[] = { "git", "-c", "user.name=ycode", "-c", "user.email=ycode@localhost", "cherry-pick", "--no-commit", (char *)snapshot, NULL };
+    int rc = yc_run_merged(wt, pick, &out, 64u << 10);
+    if (rc != 0) {
+        char *e = yc_t("core-worktree-carry-failed", out ? out : "", NULL);
+        free(out);
+        char *abort_[] = { "git", "cherry-pick", "--abort", NULL };
+        yc_run(wt, abort_, NULL, NULL, 0);
+        return e;
+    }
+    free(out);
+    char *reset[] = { "git", "reset", "-q", NULL };   /* unstaged, as they were */
+    yc_run(wt, reset, NULL, NULL, 0);
+    return NULL;
+}
+
+char *yc_git_ignored(const char *dir, size_t *n, bool *cut) {
+    char *argv[] = { "git", "ls-files", "--others", "--ignored", "--exclude-standard", "-z", NULL };
+    char *out = NULL;
+    *n = 0;
+    *cut = false;
+    if (yc_run_bytes_head(dir, argv, &out, n, YC_GIT_IGNORED_MAX, cut) != 0) { free(out); *n = 0; return NULL; }
+    if (*cut) while (*n && out[*n - 1]) (*n)--;   /* the name cut in two left out */
+    return out;
+}

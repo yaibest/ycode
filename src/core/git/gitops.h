@@ -68,6 +68,16 @@ char *yc_git_changes_between(const char *repo, const char *a, const char *b, yc_
 char *yc_git_restore(const char *repo, const char *ref);
 bool yc_git_ref_exists(const char *repo, const char *ref);
 
+/* ---- a worktree's start (docs/design/worktree/model-create.md, step 3) ---- */
+#define YC_GIT_FETCH_SECONDS 60.0         /* the remote's default branch fetched: at most this */
+#define YC_GIT_IGNORED_MAX (4u << 20)     /* the ignored files listed: their names, at most this; past it the rest left out (said) */
+char *yc_git_resolve_commit(const char *repo, const char *spec);   /* spec's commit, its oid; NULL none */
+/* the remote's default branch, fetched (ls-remote --symref, fetch --no-tags): *oid the remote's, or the local branch's
+ * when that is ahead; not fetched: the remote ref as it was and *note says how old. An error text, or NULL */
+char *yc_git_remote_start(const char *repo, char **oid, char **branch, char **note);
+char *yc_git_carry(const char *wt, const char *snapshot);   /* a checkpoint's changes into a worktree, unstaged; error or NULL */
+char *yc_git_ignored(const char *dir, size_t *n, bool *cut);   /* the untracked ignored files, NUL after each */
+
 /* ---- parsing git's -z output ----
  * Bounded by n: an entry whose final NUL is missing (output cut short) is
  * dropped, so every path returned is a NUL terminated string inside out. */

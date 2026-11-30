@@ -482,7 +482,15 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
         if (refusal) { send_tool(c, id, refusal, true); free(choices); return; }
         /* G43: in a worktree, the result is to be on its branch */
         char *full = worktree ? yc_printf("%s\n\n(When you are done, commit your changes to this worktree's branch.)", task) : yc_strdup(task);
-        yc_thread *t = yc_new_thread(caller->project, agent ? agent : caller->agent, worktree, full, caller->id, choices);
+        /* its start: the HEAD of the folder the caller works in (its worktree, if it has one), without its changes */
+        yyjson_mut_doc *od = yyjson_mut_doc_new(NULL);
+        yyjson_mut_val *oo = yyjson_mut_obj(od);
+        yyjson_mut_obj_add_strcpy(od, oo, "from", yc_thread_cwd(caller));
+        yyjson_mut_doc_set_root(od, oo);
+        char *wt_opts = yyjson_mut_write(od, 0, NULL);
+        yyjson_mut_doc_free(od);
+        yc_thread *t = yc_new_thread(caller->project, agent ? agent : caller->agent, worktree, full, caller->id, choices, wt_opts);
+        free(wt_opts);
         free(full);
         free(choices);
         if (!t) { send_tool(c, id, "The thread could not be made.", true); return; }

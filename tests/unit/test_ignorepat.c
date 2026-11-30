@@ -1,0 +1,76 @@
+/* gitignore's patterns (text/ignorepat.c), as a worktree's .worktreeinclude has them: names at any depth, patterns
+ * tied to the root, folders only, '!' taking back, '*' within a name, '**' across folders, classes, comments, the
+ * limits on untrusted text; and a pattern of many stars on a long path stays fast. */
+#include "unit.h"
+#include "text/ignorepat.h"
+#include "base/util.h"
+#include "core/core_internal.h"
+#include <stdlib.h>
+#include <string.h>
+
+static bool m(const char *text, const char *path, bool dir) {
+    yc_ignore ig;
+    yc_ignore_parse(&ig, text, strlen(text));
+    bool r = yc_ignore_match(&ig, path, dir);
+    yc_ignore_free(&ig);
+    return r;
+}
+
+void test_ignorepat(void) {
+    CHECK(yc_ignore_glob("*.env", "a.env") && !yc_ignore_glob("*.env", "x/a.env"));
+    CHECK(yc_ignore_glob("**/a", "a") && yc_ignore_glob("**/a", "x/y/a") && yc_ignore_glob("a/**", "a/b/c") && !yc_ignore_glob("a/**", "a"));
+    CHECK(yc_ignore_glob("a/**/b", "a/b") && yc_ignore_glob("a/**/b", "a/x/y/b") && !yc_ignore_glob("a/*/b", "a/x/y/b"));
+    CHECK(yc_ignore_glob("f?o", "foo") && !yc_ignore_glob("f?o", "f/o") && yc_ignore_glob("[a-c]x", "bx") && !yc_ignore_glob("[!a-c]x", "bx"));
+    CHECK(!yc_ignore_glob("[abc", "a") && yc_ignore_glob("\\*", "*") && !yc_ignore_glob("\\*", "a"));
+
+    CHECK(m(".env\n", ".env", false) && m(".env\n", "app/.env", false));          /* a name: any depth */
+    CHECK(m("/.env\n", ".env", false) && !m("/.env\n", "app/.env", false));       /* tied to the root */
+    CHECK(m("config/local.json\n", "config/local.json", false) && !m("config/local.json\n", "x/config/local.json", false));
+    CHECK(m("build/\n", "build/out.o", false) && !m("build/\n", "build", false));  /* a folder: what is in it */
+    CHECK(m(".env*\n!.env.example\n", ".env.local", false) && !m(".env*\n!.env.example\n", ".env.example", false));
+    CHECK(!m("# .env\n\n", ".env", false) && m("\\#x\n", "#x", false));
+    CHECK(m("node_modules\n", "node_modules/a/b.js", false));
+    CHECK(!m("", "a", false) && !m("a\n", "", false));
+
+    /* the repository's text: lines past the limits left out, said */
+    yc_ignore ig;
+    char *big = malloc(YC_IGNORE_LINE_MAX + 10);
+    memset(big, 'a', YC_IGNORE_LINE_MAX + 5);
+    big[YC_IGNORE_LINE_MAX + 5] = '\n';
+    memcpy(big + YC_IGNORE_LINE_MAX + 6, "b\n", 2);
+    yc_ignore_parse(&ig, big, YC_IGNORE_LINE_MAX + 8);
+    CHECK(ig.n == 1 && ig.dropped == 1 && yc_ignore_match(&ig, "b", false));
+    yc_ignore_free(&ig);
+    free(big);
+    yc_buf many = { 0 };
+    for (int i = 0; i < YC_IGNORE_PATTERNS + 10; i++) yc_buf_puts(&many, "x\n");
+    yc_ignore_parse(&ig, many.p, many.len);
+    CHECK(ig.n == YC_IGNORE_PATTERNS && ig.dropped == 10);
+    yc_ignore_free(&ig);
+    yc_buf_free(&many);
+
+    /* many stars on a long path that does not match: pruned, not tried n to the k */
+    char path[2001], pat[64];
+    memset(path, 'a', 2000);
+    path[2000] = 0;
+    strcpy(pat, "*a*a*a*a*a*a*a*a*a*a*a*a*b");
+    double t0 = yc_now();
+    CHECK(!yc_ignore_glob(pat, path));
+    CHECK(yc_now() - t0 < 0.5);
+}
+
+/* a worktree's branch from the first message (core/git/worktree.c): its first English words, whole, at most 24
+ * characters of them, lower case, then the thread; other scripts and punctuation left out; none: t<thread> */
+void test_wtname(void) {
+    char b[96];
+    yc_wt_branch_name("Fix the login page's redirect loop", 12, b, sizeof b);
+    CHECK(!strcmp(b, "ycode/fix-the-login-page-s-12"));
+    yc_wt_branch_name("修复登录 bug 和 UI", 7, b, sizeof b);
+    CHECK(!strcmp(b, "ycode/bug-ui-7"));
+    yc_wt_branch_name("只有中文", 3, b, sizeof b);
+    CHECK(!strcmp(b, "ycode/t3"));
+    yc_wt_branch_name(NULL, 4, b, sizeof b);
+    CHECK(!strcmp(b, "ycode/t4"));
+    yc_wt_branch_name("Supercalifragilisticexpialidocious word", 5, b, sizeof b);   /* a first word past 24: none */
+    CHECK(!strcmp(b, "ycode/t5"));
+}

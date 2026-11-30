@@ -9,6 +9,9 @@
 #include "core/sched.h"
 #include "core/store.h"
 #include "os/proc.h"
+#include "os/copy.h"
+#include "text/ignorepat.h"
+#include "yyjson.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -25,16 +28,40 @@
 #define WT_STARTUP_MAX 64
 #define WT_TRASH_DAYS 30       /* a deleted worktree's snapshot is kept this long, then its ref goes (git's gc takes the objects) */      /* rows left being made by a crash, rolled back at start; more wait for the next start */
 
+/* step 3: what it starts from (opts' "base"), whether the folder's uncommitted changes go with it ("carry"), the
+ * folder they and the start come from ("from"; default the project's). JSON in the worktrees row (schema 16) */
+enum { BASE_HEAD = 0, BASE_BRANCH, BASE_REMOTE };
+
+#define INCLUDE_FILES 1000              /* .worktreeinclude: files copied at most; past it the rest left (said) */
+#define INCLUDE_BYTES (256ull << 20)    /* all of them together */
+#define INCLUDE_FILE_MAX (64ull << 20)  /* one file; a larger one left (said) */
+
 typedef struct {
     int64_t thread, wt;
     char *repo, *path, *branch, *oid, *ref, *err;
-    bool ok;
+    int base;
+    char *base_name, *from, *carry_ref, *carry_index, *note, *copied;
+    bool ok, carry;
 } wt_job;
 
 static void job_free(wt_job *j) {
     free(j->repo); free(j->path); free(j->branch); free(j->oid); free(j->ref); free(j->err);
+    free(j->base_name); free(j->from); free(j->carry_ref); free(j->carry_index); free(j->note); free(j->copied);
     free(j);
 }
+
+static void read_opts(wt_job *j, const char *opts) {
+    yyjson_doc *d = opts ? yyjson_read(opts, strlen(opts), 0) : NULL;
+    yyjson_val *o = yyjson_doc_get_root(d);
+    const char *base = yyjson_get_str(yyjson_obj_get(o, "base")), *ref = yyjson_get_str(yyjson_obj_get(o, "ref"));
+    const char *from = yyjson_get_str(yyjson_obj_get(o, "from"));
+    j->base = base && !strcmp(base, "branch") && ref && *ref ? BASE_BRANCH : base && !strcmp(base, "remote") ? BASE_REMOTE : BASE_HEAD;
+    if (j->base == BASE_BRANCH) j->base_name = yc_strdup(ref);
+    j->carry = yyjson_get_bool(yyjson_obj_get(o, "carry"));
+    if (from && *from) j->from = yc_strdup(from);
+    yyjson_doc_free(d);
+}
+
 
 static char *cancel_key(int64_t thread) { return yc_printf("wt:%lld", (long long)thread); }
 
@@ -88,10 +115,87 @@ static void rollback(wt_job *j) {   /* its own task: the create's cancel flag wo
 
 /* ---- making it ---- */
 
+/* .worktreeinclude: the untracked ignored files of the folder its patterns name, copied (copy on write where it can),
+ * within INCLUDE_*. Without the file only the agents' own local settings; ignored .env files then said, never copied */
+static void copy_included(wt_job *j, const char *src) {
+    char *inc_path = yc_printf("%s/.worktreeinclude", src);
+    size_t tn = 0;
+    char *text = yc_read_file(inc_path, YC_IGNORE_TEXT_MAX, &tn);   /* larger: as if none (the defaults) */
+    free(inc_path);
+    int copied = 0, skipped = 0, failed = 0;
+    unsigned long long bytes = 0;
+    bool env_seen = false;
+    size_t ln = 0;
+    bool cut = false;
+    char *list = yc_git_ignored(src, &ln, &cut);
+    yc_ignore ig;
+    yc_ignore_parse(&ig, text, tn);
+    static const char *const own[] = { ".claude/settings.local.json", "CLAUDE.local.md", ".mcp.json" };
+    for (size_t at = 0, k = 0; ; ) {
+        const char *name;
+        if (text) {   /* the file's patterns over the ignored files */
+            if (at >= ln) break;
+            name = list + at;
+            at += strlen(name) + 1;
+            if (!yc_ignore_match(&ig, name, false)) continue;
+        } else {      /* no file: the agents' own local files that are not tracked */
+            if (k == sizeof own / sizeof own[0]) break;
+            name = own[k++];
+        }
+        char *from = yc_printf("%s/%s", src, name), *to = yc_printf("%s/%s", j->path, name);
+        struct stat st;
+        bool there = lstat(from, &st) == 0, taken = lstat(to, &st) == 0 || !there;   /* tracked: checked out already */
+        if (there && !taken) {
+            lstat(from, &st);
+            if (copied >= INCLUDE_FILES || (unsigned long long)st.st_size > INCLUDE_FILE_MAX || bytes + (unsigned long long)st.st_size > INCLUDE_BYTES) skipped++;
+            else {
+                char *dir = yc_strdup(to);
+                char *slash = strrchr(dir, '/');
+                if (slash) { *slash = 0; yc_mkdirs(dir); }
+                free(dir);
+                bool cloned;
+                if (yc_copy_file(from, to, &cloned) == 0) { copied++; bytes += (unsigned long long)st.st_size; }
+                else failed++;
+            }
+        }
+        free(from);
+        free(to);
+    }
+    if (!text)   /* ignored .env files: said once, not copied (a key is not ycode's to spread) */
+        for (size_t at = 0; at < ln && !env_seen; at += strlen(list + at) + 1) {
+            const char *b = strrchr(list + at, '/');
+            env_seen = !strncmp(b ? b + 1 : list + at, ".env", 4);
+        }
+    yc_ignore_free(&ig);
+    free(list);
+    free(text);
+    char a[16], b[16];
+    snprintf(a, sizeof a, "%d", copied);
+    snprintf(b, sizeof b, "%d", skipped + failed + (cut ? 1 : 0));
+    if (skipped || failed || cut) j->copied = yc_t("core-worktree-copied-some", a, b);
+    else if (copied && text) j->copied = yc_t("core-worktree-copied", a, NULL);
+    if (env_seen) { char *e = yc_t("core-worktree-env-hint", NULL, NULL); if (j->copied) { char *both = yc_printf("%s\n%s", j->copied, e); free(j->copied); free(e); j->copied = both; } else j->copied = e; }
+}
+
 static void create_work(void *u) {
     wt_job *j = u;
-    j->oid = yc_git_head_oid(j->repo, &j->ref);
+    const char *src = j->from ? j->from : j->repo;   /* where the start (HEAD) and the carried changes come from */
+    if (j->base == BASE_BRANCH) {
+        j->oid = yc_git_resolve_commit(j->repo, j->base_name);
+        if (j->oid) j->ref = yc_strdup(j->base_name);
+        else { j->err = yc_t("core-worktree-no-branch", j->base_name, NULL); return; }
+    } else if (j->base == BASE_REMOTE) {
+        char *b = NULL;
+        j->err = yc_git_remote_start(j->repo, &j->oid, &b, &j->note);
+        if (b) { j->ref = yc_printf("origin/%s", b); free(b); }
+        if (j->err) return;
+    } else j->oid = yc_git_head_oid(src, &j->ref);
     if (!j->oid) { j->err = yc_strdup(YC_T("core-worktree-no-commit")); return; }
+    if (!strncmp(j->branch, "ycode/", 6) && yc_git_ref_exists(j->repo, "refs/heads/ycode")) j->branch[5] = '-';   /* a branch "ycode" there: "ycode-..." */
+    if (j->carry) {   /* the folder's changes as a checkpoint (its branch and staging area untouched), put in after */
+        j->err = yc_git_checkpoint(src, j->carry_ref, j->carry_index, false);
+        if (j->err) return;
+    }
     char *parent = repo_dir(j->repo);
     yc_mkdirs(parent);
     free(parent);
@@ -104,6 +208,13 @@ static void create_work(void *u) {
         if (rc == YC_RUN_CANCELLED || rc == YC_RUN_TIMEOUT) { j->err = yc_strdup(YC_T("core-worktree-cancelled")); return; }
     }
     j->err = yc_git_worktree_add(j->repo, j->branch, j->path, j->oid);
+    if (!j->err && j->carry) {
+        char *snap = yc_git_resolve_commit(j->repo, j->carry_ref);
+        j->err = snap ? yc_git_carry(j->path, snap) : yc_strdup(YC_T("core-worktree-carry-failed"));
+        free(snap);
+    }
+    if (j->carry) { char *del[] = { "git", "update-ref", "-d", j->carry_ref, NULL }; yc_run(j->repo, del, NULL, NULL, 0); }   /* used or not: gone */
+    if (!j->err) copy_included(j, src);
     j->ok = !j->err;
 }
 
@@ -113,6 +224,12 @@ static void create_after(void *u, bool ran) {
     if (ran && j->ok && t && t->wt_id == j->wt && t->wt_state == YC_WT_PREPARING) {
         yc_store_wt_set(j->wt, YC_WT_READY, 0, j->ref, j->oid);
         yc_replace(&t->wt_base, j->oid);
+        if (strcmp(t->branch ? t->branch : "", j->branch)) {   /* "ycode-..." after all */
+            yc_replace(&t->branch, j->branch);
+            yc_store_wt_set_branch(j->wt, j->branch);
+        }
+        if (j->note) yc_add_note(t, IT_INFO, j->note);       /* not fetched: the start is as old as it says */
+        if (j->copied) yc_add_note(t, IT_INFO, j->copied);   /* .worktreeinclude: what was copied, what not */
         set_state(t, YC_WT_READY, NULL);
         yc_emit_thread(t);   /* its folder is there now: the files, the terminal */
         yc_wt_settled(t, true);
@@ -124,7 +241,7 @@ static void create_after(void *u, bool ran) {
     rollback(j);
 }
 
-static void start(yc_thread *t, yc_project *p) {
+static void start(yc_thread *t, yc_project *p, const char *opts, const char *message) {
     wt_job *j = calloc(1, sizeof *j);
     if (!j) abort();
     j->thread = t->id;
@@ -132,8 +249,22 @@ static void start(yc_thread *t, yc_project *p) {
     char *parent = repo_dir(p->path);
     j->path = yc_printf("%s/t%lld", parent, (long long)t->id);
     free(parent);
-    j->branch = yc_printf("ycode/t%lld", (long long)t->id);
+    read_opts(j, opts);
+    if (t->branch && !strncmp(t->branch, "ycode", 5)) j->branch = yc_strdup(t->branch);   /* a retry: its name as before */
+    else {
+        char name[96];
+        yc_wt_branch_name(message, t->id, name, sizeof name);
+        j->branch = yc_strdup(name);
+    }
+    if (j->carry) {
+        j->carry_ref = yc_printf("refs/ycode/%s/carry/t%lld", yc_install_id(), (long long)t->id);
+        char *dir = yc_printf("%s/checkpoint-index", CORE.data_dir);
+        yc_mkdirs(dir);
+        j->carry_index = yc_printf("%s/carry-%lld.index", dir, (long long)t->id);
+        free(dir);
+    }
     j->wt = yc_store_wt_add(p->id, j->path, j->branch, YC_WT_PREPARING);
+    yc_store_wt_set_opts(j->wt, opts);
     t->wt_id = j->wt;
     yc_store_set_thread_wt(t->id, j->wt);
     yc_replace(&t->worktree, j->path);
@@ -146,9 +277,9 @@ static void start(yc_thread *t, yc_project *p) {
     free(key);
 }
 
-void yc_wt_create(yc_thread *t) {
+void yc_wt_create(yc_thread *t, const char *opts, const char *message) {
     yc_project *p = yc_project_get(t->project);
-    if (p) start(t, p);
+    if (p) start(t, p, opts, message);
 }
 
 void yc_wt_cancel(yc_thread *t) {
@@ -169,7 +300,12 @@ static void recreate(yc_thread *t);
 void yc_wt_command(yc_thread *t, int what) {
     if (what == YC_WT_RECREATE && t->wt_state == YC_WT_MISSING) { recreate(t); return; }
     if (t->wt_state != YC_WT_FAILED && t->wt_state != YC_WT_MISSING) return;
-    if (what == YC_WT_RETRY && t->wt_state == YC_WT_FAILED) { yc_wt_create(t); return; }
+    if (what == YC_WT_RETRY && t->wt_state == YC_WT_FAILED) {   /* as it was asked (schema 16) */
+        char *opts = t->wt_id ? yc_store_wt_opts(t->wt_id) : NULL;
+        yc_wt_create(t, opts, NULL);
+        free(opts);
+        return;
+    }
     if (what != YC_WT_IN_PROJECT) return;
     /* the person chose it: the project's folder, its branch from the pool */
     if (t->wt_id) yc_store_wt_set(t->wt_id, YC_WT_DELETED, 0, NULL, NULL);

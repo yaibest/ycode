@@ -473,7 +473,9 @@ static void check_stops(void) {
 
 /* A thread, made when its first message is sent (a draft until then is the UI's): it is made, then the
  * message goes as a prompt would. With no message (the self tests), only made. */
-static yc_thread *cmd_new_thread(int64_t project_id, const char *agent, bool worktree, const char *prompt, const char *files_json, const char *choices) {
+/* name_from: the message its worktree's branch is named from (NULL: prompt) */
+static yc_thread *cmd_new_thread(int64_t project_id, const char *agent, bool worktree, const char *prompt, const char *files_json, const char *choices,
+                                 const char *wt_opts, const char *name_from) {
     yc_project *p = yc_project_get(project_id);
     if (!p) return NULL;
     const char *aid = agent && yc_agent_find(agent) ? agent : default_agent();
@@ -486,7 +488,7 @@ static yc_thread *cmd_new_thread(int64_t project_id, const char *agent, bool wor
     if (choices && *choices == '{' && strlen(choices) < 4096) t->want_config = yc_strdup(choices);   /* the draft's choices */
     t->refs_ns = yc_strdup(yc_install_id());
     yc_store_set_refs_ns(t->id, t->refs_ns);
-    if (worktree) yc_wt_create(t);   /* on the pool: the thread shows at once, its first message waits for it */
+    if (worktree) yc_wt_create(t, wt_opts, name_from ? name_from : prompt);   /* on the pool: the thread shows at once, its first message waits for it */
     yc_save_thread(t);
     t->next = CORE.threads;
     CORE.threads = t;
@@ -502,11 +504,12 @@ static yc_thread *cmd_new_thread(int64_t project_id, const char *agent, bool wor
  * options from the first turn (G45: its permission mode, capped by the asker's) */
 static void cmd_prompt(yc_thread *t, const char *text, const char *files_json);
 
-yc_thread *yc_new_thread(int64_t project, const char *agent, bool worktree, const char *prompt, int64_t origin, const char *choices) {
+yc_thread *yc_new_thread(int64_t project, const char *agent, bool worktree, const char *prompt, int64_t origin, const char *choices,
+                         const char *wt_opts) {
     yc_project *p = yc_project_get(project);
     if (!p) return NULL;
-    /* made first without the message, so its origin is set before anything can ask for it */
-    yc_thread *t = cmd_new_thread(project, agent, worktree, NULL, NULL, choices);
+    /* made first without the message, so its origin is set before anything can ask for it (the branch's name from it) */
+    yc_thread *t = cmd_new_thread(project, agent, worktree, NULL, NULL, choices, wt_opts, prompt);
     if (!t) return NULL;
     t->origin = origin;
     yc_store_set_origin(t->id, origin);
@@ -980,7 +983,12 @@ static void handle(yc_msg *m) {
     switch (m->kind) {
     case CMD_ADD_PROJECT: cmd_add_project(m->s1); break;
     case CMD_REMOVE_PROJECT: cmd_remove_project(m->project); break;
-    case CMD_NEW_THREAD: cmd_new_thread(m->project, m->s1, m->i1 != 0, m->s2, m->s3, m->s4); break;
+    case CMD_NEW_THREAD: {   /* blob: the worktree's options (JSON, worktree.c), when it has one */
+        char *opts = m->blob && m->nblob && m->nblob < 4096 ? yc_strndup(m->blob, m->nblob) : NULL;
+        cmd_new_thread(m->project, m->s1, m->i1 != 0, m->s2, m->s3, m->s4, opts, NULL);
+        free(opts);
+        break;
+    }
     case CMD_DELETE_THREAD: if (t) { if (m->i1 == 1) yc_wt_delete(t); yc_thread_delete(t); } break;   /* its worktree first: it needs the thread */
     case CMD_SET_AGENT: if (t) cmd_set_agent(t, m->s1, m->s2); break;
     case CMD_PROMPT: if (t && !t->parent) cmd_message(t, m->s1, m->s2, m->i1 == 1); break;   /* a sub-agent's is the agent's to write */

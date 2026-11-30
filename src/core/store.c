@@ -206,7 +206,13 @@ static void migrate(void) {
         "ALTER TABLE threads ADD COLUMN limit_item INTEGER NOT NULL DEFAULT 0",
         "PRAGMA user_version = 15",
     };
-    if (user_version() < 15) migrate_to(15, to15, sizeof to15 / sizeof to15[0]);
+    if (user_version() < 15 && !migrate_to(15, to15, sizeof to15 / sizeof to15[0])) return;
+    /* 16: a worktree's options as asked (its start, its changes carried, where from: worktree step 3), for a retry */
+    static const char *const to16[] = {
+        "ALTER TABLE worktrees ADD COLUMN opts TEXT",
+        "PRAGMA user_version = 16",
+    };
+    if (user_version() < 16) migrate_to(16, to16, sizeof to16 / sizeof to16[0]);
 }
 
 bool yc_store_open(const char *path) {
@@ -423,6 +429,30 @@ int64_t yc_store_wt_add(int64_t project, const char *path, const char *branch, i
     int64_t id = 0;
     if (st) { bind_text(st, 1, path); if (sqlite3_step(st) == SQLITE_ROW) id = sqlite3_column_int64(st, 0); sqlite3_finalize(st); }
     return id;
+}
+
+void yc_store_wt_set_branch(int64_t id, const char *branch) {
+    sqlite3_stmt *st = prep("UPDATE worktrees SET branch = ? WHERE id = ?");
+    if (!st) return;
+    bind_text(st, 1, branch); sqlite3_bind_int64(st, 2, id);
+    step_done(st);
+}
+
+void yc_store_wt_set_opts(int64_t id, const char *opts) {
+    sqlite3_stmt *st = prep("UPDATE worktrees SET opts = ? WHERE id = ?");
+    if (!st) return;
+    bind_text(st, 1, opts); sqlite3_bind_int64(st, 2, id);
+    step_done(st);
+}
+
+char *yc_store_wt_opts(int64_t id) {
+    sqlite3_stmt *st = prep("SELECT opts FROM worktrees WHERE id = ?");
+    char *r = NULL;
+    if (!st) return NULL;
+    sqlite3_bind_int64(st, 1, id);
+    if (sqlite3_step(st) == SQLITE_ROW && col(st, 0)) r = yc_strdup(col(st, 0));
+    sqlite3_finalize(st);
+    return r;
 }
 
 void yc_store_wt_set(int64_t id, int state, int step, const char *base_ref, const char *base_oid) {

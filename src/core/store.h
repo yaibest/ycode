@@ -81,7 +81,10 @@ void yc_store_set_parked(int64_t thread, int handoff_from, const char *parked); 
 void yc_store_set_want(int64_t thread, const char *want_config);   /* NULL: none */
 int64_t yc_store_wt_add(int64_t project, const char *path, const char *branch, int state);   /* its id (a path registered before: reused) */
 void yc_store_wt_set(int64_t id, int state, int step, const char *base_ref, const char *base_oid);   /* NULL: kept */
-bool yc_store_wt_get(int64_t id, yc_wt_row *out);   /* false none; free with yc_wt_row_free */
+bool yc_store_wt_get(int64_t id, yc_wt_row *out);
+void yc_store_wt_set_opts(int64_t id, const char *opts);
+void yc_store_wt_set_branch(int64_t id, const char *branch);   /* schema 16: the options it was asked with (JSON) */
+char *yc_store_wt_opts(int64_t id);   /* false none; free with yc_wt_row_free */
 void yc_wt_row_free(yc_wt_row *r);
 void yc_store_wt_trash(int64_t id, const char *ref);
 /* deleted ones whose snapshot is older than before (Unix s): ids, refs and their repositories (malloc'd), at most max */

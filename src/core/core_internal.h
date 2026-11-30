@@ -33,6 +33,7 @@
  *     gitops.c        the git and gh commands those jobs run
  *     gitrepos.c      the repositories inside a folder, a repository's worktrees (the Git view)
  *     worktree.c      a thread's own worktree made on the pool (registered, cancellable, rolled back on failure); a thread's branch
+ *     wtname.c        a worktree's branch named from the first message (pure)
  *   fs/               the thread's folder
  *     files.c         the files panel and @ mentions: file operations; RK_FILE, RK_BACKUP, RK_DIR, RK_MARKS, RK_FILEINDEX
  *     watch.c         folder watches (FSEvents, ReadDirectoryChangesW, inotify): changes compute those resources again
@@ -348,7 +349,8 @@ void yc_emit_usage(yc_thread *t);   /* the context as last said (t->usage), when
 /* worktree.c (docs/design/worktree/model-create.md, step 1). The worktree is made by a GIT task; the thread's first
  * message waits (t->wt_wait) until it is ready, then yc_wt_settled(t, true) sends it. Failed or cancelled: rolled back
  * (never left half made), yc_wt_settled(t, false), the thread kept with the reason until retried or moved to the folder */
-void yc_wt_create(yc_thread *t);
+void yc_wt_create(yc_thread *t, const char *opts, const char *message);   /* opts: JSON (worktree.c), NULL the defaults; message: the branch's name from it */
+void yc_wt_branch_name(const char *message, int64_t thread, char *out, size_t cap);   /* ycode/<words>-<thread> */
 void yc_wt_cancel(yc_thread *t);        /* a stop while it is made */
 void yc_wt_command(yc_thread *t, int what);   /* CMD_WORKTREE: YC_WT_RETRY, YC_WT_IN_PROJECT */
 void yc_wt_startup(void);
@@ -436,7 +438,8 @@ void yc_clients_stop(void);
 void yc_core_accept(yc_msg *m);
 bool yc_term_busy(void);                   /* termhost.c: a terminal runs a program (not only its shell): a core stays for it */            /* core.c: a command from a client, as one from the queue (held for the environment) */         /* nonzero: what is emitted goes to these alone (a greeting), 0 back to normal */
 void yc_greet(uint32_t client, const char *name);   /* core.c: everything a client shows, then EV_HELLO */
-yc_thread *yc_new_thread(int64_t project, const char *agent, bool worktree, const char *prompt, int64_t origin, const char *choices);   /* core.c: made by the core (mcp.c) */
+yc_thread *yc_new_thread(int64_t project, const char *agent, bool worktree, const char *prompt, int64_t origin, const char *choices,
+                         const char *wt_opts);   /* core.c: made by the core (mcp.c) */
 /* handoff.c: the first message to an agent taking a thread over: the conversation so far, then message */
 typedef struct {
     int after;              /* back to an agent: only what came after this item's seq; 0 all */
