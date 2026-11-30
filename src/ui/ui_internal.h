@@ -536,6 +536,19 @@ enum { UI_K_NONE = 0, UI_K_NEW_THREAD, UI_K_GO_TO_FILE, UI_K_COMMANDS, UI_K_FIND
 const char *ui_keys(int k);                      /* "⇧⌘P" (macOS) or "Ctrl+Shift+P"; NULL for none (UI_K_NONE) */
 const char *ui_tip(const char *label, int k);    /* "label  keys", for a tooltip */
 const char *ui_key_name(int k);                  /* what the shortcut does, in the current language; NULL none */
+/* F4: the binding in force (the person's, else the default) */
+cui_key_combo ui_key_combo(int k);
+bool ui_key(cui_ctx *ui, int k);                 /* its binding pressed this frame (a view's shortcut); never while recording */
+int ui_key_match(int mods, cui_key key, const int *among, int n);   /* the command of among bound to it (the editor's keys), UI_K_NONE */
+int ui_key_conflict(int k);                      /* another of its scope with the same binding, UI_K_NONE none */
+bool ui_key_is_own(int k);                       /* the person chose it */
+void ui_key_set(int k, cui_key_combo c, bool reset);   /* chosen (CUI_KEY_NONE: none), or back to the default; saved */
+void ui_key_text(cui_key_combo c, char *out, size_t cap);   /* "cmd+shift+n" */
+bool ui_key_parse(const char *s, cui_key_combo *out);
+void ui_keys_load(const char *json, size_t n);   /* settings.c: "keys.bindings" */
+void ui_keys_recording(bool on);                 /* the settings' recorder has the keyboard */
+bool ui_key_capture(cui_ctx *ui, cui_key_combo *out, bool *cancel);
+int ui_settings_test_conflicts(void);            /* settingsview.c, self test: rows in conflict */   /* the combination pressed this frame (the recorder) */
 void ui_chat_test_find(const char *q);   /* self test (F3): the conversation's ⌘F with this query */
 int ui_chat_test_find_hits(int *cur);
 void ui_chat_test_find_next(void);

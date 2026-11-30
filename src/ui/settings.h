@@ -54,6 +54,8 @@ typedef struct {
 const ui_pref_def *ui_pref_info(int p);
 int ui_pref(int p);
 void ui_pref_set(int p, int value);      /* applies it and sends it to the core */
+bool ui_settings_loaded(void);           /* the core's settings came */
+void ui_pref_set_json(const char *key, const char *json);   /* one not in the table (keys.bindings), its JSON; NULL none */
 enum { LAYOUT_IDE = 0, LAYOUT_THREAD };   /* PREF_LAYOUT */
 static inline bool ui_layout_thread(void) { return ui_pref(PREF_LAYOUT) == LAYOUT_THREAD; }
 void ui_pref_reset(int p);               /* back to its default */

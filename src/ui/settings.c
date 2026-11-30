@@ -195,6 +195,14 @@ static int read_value(const ui_pref_def *d, yyjson_val *v) {
     return d->dflt;
 }
 
+bool ui_settings_loaded(void) { return S.loaded; }
+
+/* a setting that is not in the table (F4's "keys.bindings": an object), its JSON as it is; "{}" or NULL back to none */
+void ui_pref_set_json(const char *key, const char *json) {
+    init();
+    ui_cmd(CMD_SETTINGS_SET, 0, 0, key, json && strcmp(json, "{}") ? json : NULL, 0, ++S.sent);
+}
+
 void ui_settings_received(const char *json, int seq) {
     init();
     /* an answer to a change of ours with a later one still on its way: what we have is newer */
@@ -206,6 +214,11 @@ void ui_settings_received(const char *json, int seq) {
         if (defs[i].kind == PREF_FONT) read_font(i, v);
         else S.value[i] = read_value(&defs[i], v);
     }
+    yyjson_val *kb = yyjson_is_obj(root) ? yyjson_obj_get(root, "keys.bindings") : NULL;   /* F4: the person's shortcuts */
+    size_t kn = 0;
+    char *kj = kb ? yyjson_val_write(kb, 0, &kn) : NULL;
+    ui_keys_load(kj, kn);
+    free(kj);
     yyjson_doc_free(doc);
     S.loaded = true;
     apply_values();

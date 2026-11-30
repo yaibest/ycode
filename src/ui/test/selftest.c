@@ -1126,6 +1126,42 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             free(menu);
             break;
         }
+        if (getenv("YCODE_SELFTEST_KEYS") && yc_now() - S.step_t > 1.5) {
+            /* F4: "find in files" rebound to ⇧⌘9: the old keys do nothing, the new ones open the search; shown so; another
+             * command on ⌘D (as "changes") conflicts, reset it does not. =2 (the next start): kept, then reset */
+            static int phase, old_none, fired, shown, conflict, cleared, kept;
+            bool second = !strcmp(getenv("YCODE_SELFTEST_KEYS"), "2");
+            if (second) {
+                if (phase == 0) { if (!ui_settings_loaded()) break; const char *k = ui_keys(UI_K_FIND_IN_FILES); kept = k && strstr(k, "9") != NULL; ui_key_set(UI_K_FIND_IN_FILES, (cui_key_combo){ 0, CUI_KEY_NONE }, true); phase = 1; break; }
+                fprintf(stderr, "selftest: keys kept=%d\n", kept);
+                clear_env("YCODE_SELFTEST_KEYS"); S.step_t = yc_now() - 1.0; break;
+            }
+            if (phase == 0) { ui_key_set(UI_K_FIND_IN_FILES, (cui_key_combo){ CUI_MOD_PRIMARY | CUI_MOD_SHIFT, CUI_KEY_9 }, false); M.sidebar_view = VIEW_FILES; phase = 1; break; }
+            if (phase == 1) { cui_input_key(ui, CUI_KEY_F, true, CUI_MOD_PRIMARY | CUI_MOD_SHIFT); cui_input_key(ui, CUI_KEY_F, false, CUI_MOD_PRIMARY | CUI_MOD_SHIFT); phase = 2; break; }
+            if (phase == 2) { old_none = M.sidebar_view == VIEW_FILES; cui_input_key(ui, CUI_KEY_9, true, CUI_MOD_PRIMARY | CUI_MOD_SHIFT); cui_input_key(ui, CUI_KEY_9, false, CUI_MOD_PRIMARY | CUI_MOD_SHIFT); phase = 3; break; }
+            if (phase == 3) {
+                fired = M.sidebar_view == VIEW_SEARCH;
+                const char *k = ui_keys(UI_K_FIND_IN_FILES);
+                shown = k && strstr(k, "9") != NULL;
+                ui_key_set(UI_K_NEW_THREAD, (cui_key_combo){ CUI_MOD_PRIMARY, CUI_KEY_D }, false);
+                conflict = ui_key_conflict(UI_K_NEW_THREAD) == UI_K_CHANGES && ui_key_conflict(UI_K_CHANGES) == UI_K_NEW_THREAD;
+                ui_settings_open(SET_PAGE_KEYS);   /* the page with the conflict (shot keys-conflict) */
+                phase = 10; break;
+            }
+            if (phase == 10) { static double since; if (!since) since = yc_now(); if (yc_now() - since < 0.6) break; shot("keys-conflict"); phase = 11; break; }
+            if (phase == 11) {
+                if (S.shot_pending) break;
+                ui_settings_test_close();
+                ui_key_set(UI_K_NEW_THREAD, (cui_key_combo){ 0, CUI_KEY_NONE }, true);
+                cleared = !ui_key_conflict(UI_K_NEW_THREAD) && ui_settings_test_conflicts() == 0;
+                M.sidebar_view = VIEW_FILES;
+                phase = 4; break;
+            }
+            fprintf(stderr, "selftest: keys old_none=%d fired=%d shown=%d conflict=%d cleared=%d\n", old_none, fired, shown, conflict, cleared);
+            clear_env("YCODE_SELFTEST_KEYS");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_SEARCHWORDS") && yc_now() - S.step_t > 1.5) {
             /* F3: words only in an old conversation's text (not its title: "two sentence summary" is past the 60 characters of
              * the base thread's first message): found by the thread list's search, opened at that item; then ⌘F there */

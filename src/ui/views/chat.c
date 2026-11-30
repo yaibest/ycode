@@ -1456,7 +1456,7 @@ static void find_go(ui_thread *t) {
 }
 
 static void chat_find(cui_ctx *ui, ui_thread *t) {
-    if ((cui_shortcut(ui, CUI_MOD_PRIMARY, CUI_KEY_F) && !ui_editor_focused()) || test_find_open) {
+    if ((ui_key(ui, UI_K_FIND) && !ui_editor_focused()) || test_find_open) {
         if (!test_find_open) CF.query[0] = 0;
         CF.open = CF.focus = true;
         CF.thread = t->id;

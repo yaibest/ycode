@@ -1,58 +1,223 @@
-/* The shortcut table (ui_internal.h UI_K_*): one place for every shortcut ycode shows, so a menu, the
- * command palette and a tooltip say the same keys. Each is a modifier set and a key; on macOS it reads
- * ⌃⌥⇧⌘ then the key (Apple's order), elsewhere Ctrl+Alt+Shift+ then the key (⌘ is Ctrl there).
- * The keys themselves are handled where they act (editor.c, actions.c); this only names them. */
+/* The shortcut table (ui_internal.h UI_K_*): one place for every shortcut ycode shows and handles, so a menu, the command
+ * palette, a tooltip and the key itself agree. Each command has its default (a modifier set and a CUI key) and, when the
+ * person chose another in the settings (F4, Shortcuts page: record, reset), its own: the setting "keys.bindings", a JSON
+ * object {"newThread": "cmd+shift+n", ...} ("" for none). ui_key (a view's shortcut) and ui_key_match (the editor's keys)
+ * look up the binding in force. On macOS a binding reads ⌃⌥⇧⌘ then the key (Apple's order), elsewhere Ctrl+Alt+Shift+
+ * then the key (cmd is Ctrl there). */
 #include "ui/ui_internal.h"
+#include "proto/link.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <yyjson.h>
 
-enum { K_CMD = 1, K_SHIFT = 2, K_ALT = 4, K_CTRL = 8 };
+enum { K_CMD = CUI_MOD_PRIMARY, K_SHIFT = CUI_MOD_SHIFT, K_ALT = CUI_MOD_ALT, K_CTRL = CUI_MOD_CTRL };
+enum { SCOPE_VIEW = 0, SCOPE_EDITOR };   /* where a binding acts: two in one scope with one combination conflict */
 
-static const struct { int mods; const char *key; } table[UI_K_COUNT] = {
-    [UI_K_NEW_THREAD] = { K_CMD, "N" },
-    [UI_K_GO_TO_FILE] = { K_CMD, "P" },
-    [UI_K_COMMANDS] = { K_CMD | K_SHIFT, "P" },
-    [UI_K_FIND_IN_FILES] = { K_CMD | K_SHIFT, "F" },
-    [UI_K_TERMINAL] = { K_CMD, "J" },
-    [UI_K_SPLIT] = { K_CMD, "\\" },
-    [UI_K_CLOSE_TAB] = { K_CMD, "W" },
-    [UI_K_THREADS] = { K_CMD, "0" },
-    [UI_K_VIEW_FILES] = { K_CMD, "1" },
-    [UI_K_VIEW_SEARCH] = { K_CMD, "2" },
-    [UI_K_VIEW_GIT] = { K_CMD, "3" },
-    [UI_K_CHANGES] = { K_CMD, "D" },
-    [UI_K_FILES_BESIDE] = { K_CMD, "E" },
-    [UI_K_COMMIT] = { K_CMD, "\xe2\x86\xa9" },
-    [UI_K_SAVE] = { K_CMD, "S" },
-    [UI_K_FIND] = { K_CMD, "F" },
-    [UI_K_REPLACE] = { K_CMD | K_ALT, "F" },
-    [UI_K_COMMENT] = { K_CMD, "/" },
-    [UI_K_FOLD] = { K_CMD | K_ALT, "[" },
-    [UI_K_UNFOLD] = { K_CMD | K_ALT, "]" },
-    [UI_K_DEFINITION] = { 0, "F12" },
-    [UI_K_USAGES] = { K_SHIFT, "F12" },
-    [UI_K_SELECT_NEXT] = { K_CMD, "D" },
-    [UI_K_BOOKMARK] = { 0, "F3" },
-    [UI_K_BOOKMARKS] = { K_CMD, "F3" },
-    [UI_K_FORMAT] = { K_SHIFT | K_ALT, "F" },
-    [UI_K_CUT] = { K_CMD, "X" },
-    [UI_K_COPY] = { K_CMD, "C" },
-    [UI_K_PASTE] = { K_CMD, "V" },
-    [UI_K_COPY_REFERENCE] = { K_CMD | K_SHIFT | K_ALT, "C" },
-    [UI_K_UNDO] = { K_CMD, "Z" },
-    [UI_K_REDO] = { K_CMD | K_SHIFT, "Z" },
-    [UI_K_SELECT_ALL] = { K_CMD, "A" },
-    [UI_K_SETTINGS] = { K_CMD, "," },
-    [UI_K_NEXT_PROBLEM] = { 0, "F8" },
-    [UI_K_PREV_PROBLEM] = { K_SHIFT, "F8" },
+static const struct { int mods; cui_key key; const char *id; int scope; } defaults[UI_K_COUNT] = {
+    [UI_K_NEW_THREAD] = { K_CMD, CUI_KEY_N, "newThread", SCOPE_VIEW },
+    [UI_K_GO_TO_FILE] = { K_CMD, CUI_KEY_P, "goToFile", SCOPE_VIEW },
+    [UI_K_COMMANDS] = { K_CMD | K_SHIFT, CUI_KEY_P, "commands", SCOPE_VIEW },
+    [UI_K_FIND_IN_FILES] = { K_CMD | K_SHIFT, CUI_KEY_F, "findInFiles", SCOPE_VIEW },
+    [UI_K_TERMINAL] = { K_CMD, CUI_KEY_J, "terminal", SCOPE_VIEW },
+    [UI_K_SPLIT] = { K_CMD, CUI_KEY_BACKSLASH, "split", SCOPE_VIEW },
+    [UI_K_CLOSE_TAB] = { K_CMD, CUI_KEY_W, "closeTab", SCOPE_VIEW },
+    [UI_K_THREADS] = { K_CMD, CUI_KEY_0, "threads", SCOPE_VIEW },
+    [UI_K_VIEW_FILES] = { K_CMD, CUI_KEY_1, "viewFiles", SCOPE_VIEW },
+    [UI_K_VIEW_SEARCH] = { K_CMD, CUI_KEY_2, "viewSearch", SCOPE_VIEW },
+    [UI_K_VIEW_GIT] = { K_CMD, CUI_KEY_3, "viewGit", SCOPE_VIEW },
+    [UI_K_CHANGES] = { K_CMD, CUI_KEY_D, "changes", SCOPE_VIEW },
+    [UI_K_FILES_BESIDE] = { K_CMD, CUI_KEY_E, "filesBeside", SCOPE_VIEW },
+    [UI_K_COMMIT] = { K_CMD, CUI_KEY_ENTER, "commit", SCOPE_VIEW },
+    [UI_K_SAVE] = { K_CMD, CUI_KEY_S, "save", SCOPE_EDITOR },
+    [UI_K_FIND] = { K_CMD, CUI_KEY_F, "find", SCOPE_EDITOR },
+    [UI_K_REPLACE] = { K_CMD | K_ALT, CUI_KEY_F, "replace", SCOPE_EDITOR },
+    [UI_K_COMMENT] = { K_CMD, CUI_KEY_SLASH, "comment", SCOPE_EDITOR },
+    [UI_K_FOLD] = { K_CMD | K_ALT, CUI_KEY_LEFT_BRACKET, "fold", SCOPE_EDITOR },
+    [UI_K_UNFOLD] = { K_CMD | K_ALT, CUI_KEY_RIGHT_BRACKET, "unfold", SCOPE_EDITOR },
+    [UI_K_DEFINITION] = { 0, CUI_KEY_F12, "definition", SCOPE_EDITOR },
+    [UI_K_USAGES] = { K_SHIFT, CUI_KEY_F12, "usages", SCOPE_EDITOR },
+    [UI_K_SELECT_NEXT] = { K_CMD, CUI_KEY_D, "selectNext", SCOPE_EDITOR },
+    [UI_K_BOOKMARK] = { 0, CUI_KEY_F3, "bookmark", SCOPE_EDITOR },
+    [UI_K_BOOKMARKS] = { K_CMD, CUI_KEY_F3, "bookmarks", SCOPE_EDITOR },
+    [UI_K_FORMAT] = { K_SHIFT | K_ALT, CUI_KEY_F, "format", SCOPE_EDITOR },
+    [UI_K_CUT] = { K_CMD, CUI_KEY_X, "cut", SCOPE_EDITOR },
+    [UI_K_COPY] = { K_CMD, CUI_KEY_C, "copy", SCOPE_EDITOR },
+    [UI_K_PASTE] = { K_CMD, CUI_KEY_V, "paste", SCOPE_EDITOR },
+    [UI_K_COPY_REFERENCE] = { K_CMD | K_SHIFT | K_ALT, CUI_KEY_C, "copyReference", SCOPE_EDITOR },
+    [UI_K_UNDO] = { K_CMD, CUI_KEY_Z, "undo", SCOPE_EDITOR },
+    [UI_K_REDO] = { K_CMD | K_SHIFT, CUI_KEY_Z, "redo", SCOPE_EDITOR },
+    [UI_K_SELECT_ALL] = { K_CMD, CUI_KEY_A, "selectAll", SCOPE_EDITOR },
+    [UI_K_SETTINGS] = { K_CMD, CUI_KEY_COMMA, "settings", SCOPE_VIEW },
+    [UI_K_NEXT_PROBLEM] = { 0, CUI_KEY_F8, "nextProblem", SCOPE_EDITOR },
+    [UI_K_PREV_PROBLEM] = { K_SHIFT, CUI_KEY_F8, "previousProblem", SCOPE_EDITOR },
 #ifdef __APPLE__   /* Xcode's and VS Code's */
-    [UI_K_BACK] = { K_CTRL, "-" },
-    [UI_K_FORWARD] = { K_CTRL | K_SHIFT, "-" },
+    [UI_K_BACK] = { K_CTRL, CUI_KEY_MINUS, "back", SCOPE_VIEW },
+    [UI_K_FORWARD] = { K_CTRL | K_SHIFT, CUI_KEY_MINUS, "forward", SCOPE_VIEW },
 #else
-    [UI_K_BACK] = { K_ALT, "\xe2\x86\x90" },
-    [UI_K_FORWARD] = { K_ALT, "\xe2\x86\x92" },
+    [UI_K_BACK] = { K_ALT, CUI_KEY_LEFT, "back", SCOPE_VIEW },
+    [UI_K_FORWARD] = { K_ALT, CUI_KEY_RIGHT, "forward", SCOPE_VIEW },
 #endif
 };
+
+static cui_key_combo own[UI_K_COUNT];   /* the person's, where has_own */
+static bool has_own[UI_K_COUNT];
+static char shown[UI_K_COUNT][40];      /* ui_keys' text, made once a binding (emptied when one changes) */
+static bool recording;                  /* the settings' recorder has the keyboard: no shortcut acts meanwhile */
+
+cui_key_combo ui_key_combo(int k) {
+    if (k <= UI_K_NONE || k >= UI_K_COUNT) return (cui_key_combo){ 0, CUI_KEY_NONE };
+    return has_own[k] ? own[k] : (cui_key_combo){ defaults[k].mods, defaults[k].key };
+}
+
+bool ui_key_is_own(int k) { return k > UI_K_NONE && k < UI_K_COUNT && has_own[k]; }
+void ui_keys_recording(bool on) { recording = on; }
+
+bool ui_key(cui_ctx *ui, int k) {
+    cui_key_combo c = ui_key_combo(k);
+    return !recording && c.key != CUI_KEY_NONE && cui_shortcut(ui, c.mods, c.key);
+}
+
+int ui_key_match(int mods, cui_key key, const int *among, int n) {
+    mods &= CUI_MOD_SHIFT | CUI_MOD_CTRL | CUI_MOD_ALT | CUI_MOD_SUPER;
+    for (int i = 0; i < n && !recording; i++) {
+        cui_key_combo c = ui_key_combo(among[i]);
+        if (c.key != CUI_KEY_NONE && c.key == key && c.mods == mods) return among[i];
+    }
+    return UI_K_NONE;
+}
+
+/* another command of its scope bound to the same combination: the first such, UI_K_NONE none */
+int ui_key_conflict(int k) {
+    cui_key_combo c = ui_key_combo(k);
+    if (c.key == CUI_KEY_NONE) return UI_K_NONE;
+    for (int o = UI_K_NONE + 1; o < UI_K_COUNT; o++) {
+        if (o == k || defaults[o].scope != defaults[k].scope) continue;
+        cui_key_combo d = ui_key_combo(o);
+        if (d.key == c.key && d.mods == c.mods) return o;
+    }
+    return UI_K_NONE;
+}
+
+/* ---- a combination as text: "cmd+shift+n" (the setting), and as shown ---- */
+static const char *key_word(cui_key key) {   /* the setting's name of a key: lower case, no spaces */
+    static char one[2];
+    if (key >= CUI_KEY_A && key <= CUI_KEY_Z) { one[0] = (char)('a' + (key - CUI_KEY_A)); one[1] = 0; return one; }
+    if (key >= CUI_KEY_0 && key <= CUI_KEY_9) { one[0] = (char)('0' + (key - CUI_KEY_0)); one[1] = 0; return one; }
+    static char fk[4];
+    if (key >= CUI_KEY_F1 && key <= CUI_KEY_F12) { snprintf(fk, sizeof fk, "f%d", 1 + (int)(key - CUI_KEY_F1)); return fk; }
+    switch (key) {
+    case CUI_KEY_TAB: return "tab"; case CUI_KEY_ENTER: return "enter"; case CUI_KEY_ESCAPE: return "escape";
+    case CUI_KEY_BACKSPACE: return "backspace"; case CUI_KEY_DELETE: return "delete"; case CUI_KEY_SPACE: return "space";
+    case CUI_KEY_LEFT: return "left"; case CUI_KEY_RIGHT: return "right"; case CUI_KEY_UP: return "up"; case CUI_KEY_DOWN: return "down";
+    case CUI_KEY_HOME: return "home"; case CUI_KEY_END: return "end"; case CUI_KEY_PAGE_UP: return "pageup"; case CUI_KEY_PAGE_DOWN: return "pagedown";
+    case CUI_KEY_MINUS: return "-"; case CUI_KEY_EQUAL: return "="; case CUI_KEY_COMMA: return ","; case CUI_KEY_PERIOD: return ".";
+    case CUI_KEY_SLASH: return "/"; case CUI_KEY_LEFT_BRACKET: return "["; case CUI_KEY_RIGHT_BRACKET: return "]"; case CUI_KEY_BACKSLASH: return "\\";
+    default: return NULL;
+    }
+}
+
+static const char *key_shown(cui_key key) {   /* as a keycap shows it */
+    switch (key) {
+#ifdef __APPLE__
+    case CUI_KEY_ENTER: return "\xe2\x86\xa9";
+    case CUI_KEY_BACKSPACE: return "\xe2\x8c\xab";
+    case CUI_KEY_ESCAPE: return "\xe2\x8e\x8b";
+    case CUI_KEY_TAB: return "\xe2\x87\xa5";
+#else
+    case CUI_KEY_ENTER: return "Enter";
+    case CUI_KEY_BACKSPACE: return "Backspace";
+    case CUI_KEY_ESCAPE: return "Esc";
+    case CUI_KEY_TAB: return "Tab";
+#endif
+    case CUI_KEY_LEFT: return "\xe2\x86\x90"; case CUI_KEY_RIGHT: return "\xe2\x86\x92";
+    case CUI_KEY_UP: return "\xe2\x86\x91"; case CUI_KEY_DOWN: return "\xe2\x86\x93";
+    case CUI_KEY_SPACE: return "Space"; case CUI_KEY_DELETE: return "Del"; case CUI_KEY_HOME: return "Home"; case CUI_KEY_END: return "End";
+    case CUI_KEY_PAGE_UP: return "PgUp"; case CUI_KEY_PAGE_DOWN: return "PgDn";
+    default: break;
+    }
+    static char up[8];
+    const char *w = key_word(key);
+    if (!w) return "?";
+    snprintf(up, sizeof up, "%s", w);
+    for (char *p = up; *p; p++) if (*p >= 'a' && *p <= 'z') *p = (char)(*p - 32);
+    return up;
+}
+
+/* "cmd+alt+f" from a combination; "" none. cmd is the primary modifier (⌘ on macOS, Ctrl elsewhere); ctrl is Control
+ * itself only where it is not the primary one */
+void ui_key_text(cui_key_combo c, char *out, size_t cap) {
+    const char *w = c.key != CUI_KEY_NONE ? key_word(c.key) : NULL;
+    if (!w) { if (cap) out[0] = 0; return; }
+    snprintf(out, cap, "%s%s%s%s%s", c.mods & CUI_MOD_PRIMARY ? "cmd+" : "", (c.mods & CUI_MOD_CTRL) && CUI_MOD_CTRL != CUI_MOD_PRIMARY ? "ctrl+" : "",
+             c.mods & CUI_MOD_ALT ? "alt+" : "", c.mods & CUI_MOD_SHIFT ? "shift+" : "", w);
+}
+
+/* back: false when it is not one (an unknown word, no key, two keys) */
+bool ui_key_parse(const char *s, cui_key_combo *out) {
+    *out = (cui_key_combo){ 0, CUI_KEY_NONE };
+    if (!s || strlen(s) > 40) return false;
+    char buf[48];
+    snprintf(buf, sizeof buf, "%s", s);
+    char *part = buf;
+    for (;;) {
+        char *plus = strchr(part, '+');
+        if (plus && plus == part) plus = NULL;   /* "+" itself is not a key we have; a leading one ends here */
+        if (plus) *plus = 0;
+        if (!strcmp(part, "cmd")) out->mods |= CUI_MOD_PRIMARY;
+        else if (!strcmp(part, "ctrl")) out->mods |= CUI_MOD_CTRL;
+        else if (!strcmp(part, "alt")) out->mods |= CUI_MOD_ALT;
+        else if (!strcmp(part, "shift")) out->mods |= CUI_MOD_SHIFT;
+        else {
+            if (out->key != CUI_KEY_NONE || plus) return false;
+            for (int k = CUI_KEY_NONE + 1; k < CUI_KEY_COUNT; k++) {
+                const char *w = key_word((cui_key)k);
+                if (w && !strcmp(w, part)) { out->key = (cui_key)k; break; }
+            }
+            if (out->key == CUI_KEY_NONE) return false;
+        }
+        if (!plus) break;
+        part = plus + 1;
+    }
+    return out->key != CUI_KEY_NONE;
+}
+
+/* EV_SETTINGS' "keys.bindings" (ui/settings.c): the person's bindings, those not there back to their defaults */
+void ui_keys_load(const char *json, size_t n) {
+    yyjson_doc *d = json ? yyjson_read(json, n, 0) : NULL;
+    yyjson_val *root = yyjson_doc_get_root(d);
+    for (int k = UI_K_NONE + 1; k < UI_K_COUNT; k++) {
+        has_own[k] = false;
+        const char *v = defaults[k].id ? yyjson_get_str(yyjson_obj_get(root, defaults[k].id)) : NULL;
+        if (!v) continue;
+        cui_key_combo c;
+        if (!*v) { own[k] = (cui_key_combo){ 0, CUI_KEY_NONE }; has_own[k] = true; }   /* "": none */
+        else if (ui_key_parse(v, &c)) { own[k] = c; has_own[k] = true; }
+    }
+    memset(shown, 0, sizeof shown);
+    yyjson_doc_free(d);
+}
+
+/* a binding chosen (CUI_KEY_NONE: none), or (reset) back to its default: the whole object sent as the setting */
+void ui_key_set(int k, cui_key_combo c, bool reset) {
+    if (k <= UI_K_NONE || k >= UI_K_COUNT) return;
+    has_own[k] = !reset && !(c.key == defaults[k].key && c.mods == defaults[k].mods);
+    own[k] = c;
+    memset(shown, 0, sizeof shown);
+    yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *o = yyjson_mut_obj(d);
+    yyjson_mut_doc_set_root(d, o);
+    for (int i = UI_K_NONE + 1; i < UI_K_COUNT; i++) {
+        if (!has_own[i] || !defaults[i].id) continue;
+        char t[48];
+        ui_key_text(own[i], t, sizeof t);
+        yyjson_mut_obj_add_strcpy(d, o, defaults[i].id, t);
+    }
+    char *json = yyjson_mut_write(d, 0, NULL);
+    yyjson_mut_doc_free(d);
+    ui_pref_set_json("keys.bindings", json);
+    free(json);
+}
 
 /* what each does (the Shortcuts page of the settings) */
 static const int names[UI_K_COUNT] = {
@@ -70,24 +235,22 @@ static const int names[UI_K_COUNT] = {
     [UI_K_PREV_PROBLEM] = TR_cmd_prev_problem,
 };
 
-const char *ui_key_name(int k) { return k > UI_K_NONE && k < UI_K_COUNT && table[k].key ? yc_tr(names[k]) : NULL; }
-
-static char shown[UI_K_COUNT][40];
+const char *ui_key_name(int k) { return k > UI_K_NONE && k < UI_K_COUNT && defaults[k].key ? yc_tr(names[k]) : NULL; }
 
 const char *ui_keys(int k) {
-    if (k < 0 || k >= UI_K_COUNT || !table[k].key) return NULL;
+    if (k <= UI_K_NONE || k >= UI_K_COUNT) return NULL;
+    cui_key_combo c = ui_key_combo(k);
+    if (c.key == CUI_KEY_NONE) return NULL;
     if (shown[k][0]) return shown[k];
-    int m = table[k].mods;
+    int m = c.mods;
 #ifdef __APPLE__
-    snprintf(shown[k], sizeof shown[k], "%s%s%s%s%s", m & K_CTRL ? "\xe2\x8c\x83" : "", m & K_ALT ? "\xe2\x8c\xa5" : "", m & K_SHIFT ? "\xe2\x87\xa7" : "",
-             m & K_CMD ? "\xe2\x8c\x98" : "", table[k].key);
+    snprintf(shown[k], sizeof shown[k], "%s%s%s%s%s", m & CUI_MOD_CTRL ? "\xe2\x8c\x83" : "", m & CUI_MOD_ALT ? "\xe2\x8c\xa5" : "",
+             m & CUI_MOD_SHIFT ? "\xe2\x87\xa7" : "", m & CUI_MOD_SUPER ? "\xe2\x8c\x98" : "", key_shown(c.key));
 #else
-    const char *key = strcmp(table[k].key, "\xe2\x86\xa9") ? table[k].key : "Enter";
-    snprintf(shown[k], sizeof shown[k], "%s%s%s%s", m & (K_CMD | K_CTRL) ? "Ctrl+" : "", m & K_ALT ? "Alt+" : "", m & K_SHIFT ? "Shift+" : "", key);
+    snprintf(shown[k], sizeof shown[k], "%s%s%s%s", m & CUI_MOD_CTRL ? "Ctrl+" : "", m & CUI_MOD_ALT ? "Alt+" : "", m & CUI_MOD_SHIFT ? "Shift+" : "", key_shown(c.key));
 #endif
     return shown[k];
 }
-
 /* "label  keys" for a tooltip, in one of a few rotating buffers (several tooltips a frame) */
 const char *ui_tip(const char *label, int k) {
     static char bufs[8][160];
@@ -97,4 +260,18 @@ const char *ui_tip(const char *label, int k) {
     if (keys) snprintf(b, sizeof bufs[0], "%s  %s", label, keys);
     else snprintf(b, sizeof bufs[0], "%s", label);
     return b;
+}
+
+/* the settings' recorder (F4): the combination pressed this frame, one with a key; Escape is not one (it cancels),
+ * Backspace alone clears (*out none). Only while recording, so its 16 x 60 looks are not every frame's */
+bool ui_key_capture(cui_ctx *ui, cui_key_combo *out, bool *cancel) {
+    *cancel = false;
+    if (cui_shortcut(ui, 0, CUI_KEY_ESCAPE)) { *cancel = true; return false; }
+    if (cui_shortcut(ui, 0, CUI_KEY_BACKSPACE)) { *out = (cui_key_combo){ 0, CUI_KEY_NONE }; return true; }
+    for (int key = CUI_KEY_NONE + 1; key < CUI_KEY_COUNT; key++) {
+        if (!cui_key_pressed(ui, (cui_key)key)) continue;
+        for (int m = 0; m < 16; m++)
+            if (cui_shortcut(ui, m, (cui_key)key)) { *out = (cui_key_combo){ m, (cui_key)key }; return true; }
+    }
+    return false;
 }

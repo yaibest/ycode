@@ -14,31 +14,27 @@
 static void shortcuts(cui_ctx *ui) {
     int64_t troot = ui_term_root();
     ui_thread *t = model_thread(M.selected);
-    if (troot && cui_shortcut(ui, CUI_MOD_PRIMARY, CUI_KEY_J)) ui_toggle_terminal(troot);   /* also from inside the terminal */
-    if (cui_shortcut(ui, CUI_MOD_PRIMARY | CUI_MOD_SHIFT, CUI_KEY_P)) ui_palette_open(ui);   /* the command palette */
-    else if (cui_shortcut(ui, CUI_MOD_PRIMARY, CUI_KEY_P)) ui_picker_open(ui);   /* also from the editor */
-    if (cui_shortcut(ui, CUI_MOD_PRIMARY, CUI_KEY_COMMA)) ui_settings_open(-1);
-    if (cui_shortcut(ui, CUI_MOD_PRIMARY | CUI_MOD_SHIFT, CUI_KEY_F)) { M.sidebar_view = VIEW_SEARCH; M.sidebar_shown = true; ui_search_focus(); }
-#ifdef __APPLE__   /* back and forward (session.c), from the editor too: ⌃- types nothing there */
-    if (cui_shortcut(ui, CUI_MOD_CTRL | CUI_MOD_SHIFT, CUI_KEY_MINUS)) ui_nav_forward();
-    else if (cui_shortcut(ui, CUI_MOD_CTRL, CUI_KEY_MINUS)) ui_nav_back();
-#else
-    if (cui_shortcut(ui, CUI_MOD_ALT, CUI_KEY_LEFT)) ui_nav_back();
-    if (cui_shortcut(ui, CUI_MOD_ALT, CUI_KEY_RIGHT)) ui_nav_forward();
-#endif
+    /* the bindings in force (keys.c: the person's, else the defaults; F4) */
+    if (troot && ui_key(ui, UI_K_TERMINAL)) ui_toggle_terminal(troot);   /* also from inside the terminal */
+    if (ui_key(ui, UI_K_COMMANDS)) ui_palette_open(ui);   /* the command palette */
+    else if (ui_key(ui, UI_K_GO_TO_FILE)) ui_picker_open(ui);   /* also from the editor */
+    if (ui_key(ui, UI_K_SETTINGS)) ui_settings_open(-1);
+    if (ui_key(ui, UI_K_FIND_IN_FILES)) { M.sidebar_view = VIEW_SEARCH; M.sidebar_shown = true; ui_search_focus(); }
+    if (ui_key(ui, UI_K_FORWARD)) ui_nav_forward();   /* back and forward (session.c), from the editor too */
+    else if (ui_key(ui, UI_K_BACK)) ui_nav_back();
     if (cui_wants_keyboard(ui)) return;
-    static const cui_key views[3] = { CUI_KEY_1, CUI_KEY_2, CUI_KEY_3 };
+    static const int views[3] = { UI_K_VIEW_FILES, UI_K_VIEW_SEARCH, UI_K_VIEW_GIT };
     for (int i = 0; i < 3; i++)
-        if (cui_shortcut(ui, CUI_MOD_PRIMARY, views[i])) { if (ui_layout_thread()) ui_panel_show_view(i); else ui_set_view(ui, i); }
-    if (cui_shortcut(ui, CUI_MOD_PRIMARY, CUI_KEY_0)) { if (ui_layout_thread()) M.sidebar_shown = !M.sidebar_shown; else ui_toggle_threads(); }
-    if (cui_shortcut(ui, CUI_MOD_PRIMARY, CUI_KEY_N)) {
+        if (ui_key(ui, views[i])) { if (ui_layout_thread()) ui_panel_show_view(i); else ui_set_view(ui, i); }
+    if (ui_key(ui, UI_K_THREADS)) { if (ui_layout_thread()) M.sidebar_shown = !M.sidebar_shown; else ui_toggle_threads(); }
+    if (ui_key(ui, UI_K_NEW_THREAD)) {
         int64_t p = t ? t->project : (M.nprojects ? M.projects[0].id : 0);
         if (p) ui_new_thread(p, false);
     }
-    if (t && cui_shortcut(ui, CUI_MOD_PRIMARY, CUI_KEY_D)) ui_toggle_changes(t);
-    if (cui_shortcut(ui, CUI_MOD_PRIMARY, CUI_KEY_W) && M.active_tab >= 0) ui_tab_close(M.active_tab);
-    if (cui_shortcut(ui, CUI_MOD_PRIMARY, CUI_KEY_BACKSLASH)) ui_split_active();
-    if (t && cui_shortcut(ui, CUI_MOD_PRIMARY, CUI_KEY_E)) { if (M.diff_open && M.panel == PANEL_FILES) M.diff_open = false; else ui_show_files(t->root); }
+    if (t && ui_key(ui, UI_K_CHANGES)) ui_toggle_changes(t);
+    if (ui_key(ui, UI_K_CLOSE_TAB) && M.active_tab >= 0) ui_tab_close(M.active_tab);
+    if (ui_key(ui, UI_K_SPLIT)) ui_split_active();
+    if (t && ui_key(ui, UI_K_FILES_BESIDE)) { if (M.diff_open && M.panel == PANEL_FILES) M.diff_open = false; else ui_show_files(t->root); }
 }
 
 /* Badge = approvals waiting anywhere; bounce when one appears or a turn ends

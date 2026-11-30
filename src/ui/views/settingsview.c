@@ -661,16 +661,44 @@ static void accounts_page(cui_ctx *ui) {
 
 static bool has_query(const char *text, const char *q);
 
+/* F4: each command's binding (keys.c), recorded again by a click on "Change" and the keys pressed (Escape cancels,
+ * Backspace leaves it with none), back to its default by "Reset" (the row's reset); two of one scope on one
+ * combination both say so, in the warning's tone */
+static int recording_k;   /* the row recording, UI_K_NONE none */
+int ui_settings_test_conflicts(void) {   /* self test */
+    int n = 0;
+    for (int k = UI_K_NONE + 1; k < UI_K_COUNT; k++) n += ui_key_conflict(k) != UI_K_NONE;
+    return n;
+}
+
 static void keys_page(cui_ctx *ui, const char *q) {
     bool any = false;
+    if (recording_k) {
+        cui_key_combo c;
+        bool cancel;
+        if (ui_key_capture(ui, &c, &cancel)) { ui_key_set(recording_k, c, false); recording_k = UI_K_NONE; }
+        else if (cancel) recording_k = UI_K_NONE;
+    }
+    ui_keys_recording(recording_k != UI_K_NONE);
     for (int k = UI_K_NONE + 1; k < UI_K_COUNT; k++) {
         const char *name = ui_key_name(k), *keys = ui_keys(k);
-        if (!name || !keys || (q && !has_query(name, q) && !has_query(keys, q))) continue;
+        if (!name || (q && !has_query(name, q) && !(keys && has_query(keys, q)))) continue;
         if (!any) { kit_section_begin(ui, q ? TR(settings_page_keys) : TR(settings_group_keys)); any = true; }
         cui_push_id_int(ui, k);
-        kit_setting_begin_ex(ui, "key", name, &(kit_setting_opts){ 0 });
-        kit_keycap(ui, keys);
-        kit_setting_end(ui);
+        int other = ui_key_conflict(k);
+        char also[200] = "";
+        if (other) TRF(also, sizeof also, settings_key_conflict, TS("other", ui_key_name(other)));
+        bool reset = kit_setting_begin_ex(ui, "key", name, &(kit_setting_opts){ .description = other ? also : NULL, .reset = ui_key_is_own(k) });
+        (void)reset;
+        cui_row(ui, .gap = 8, .align = CUI_ALIGN_CENTER) {
+            if (recording_k == k) kit_text(ui, TR(settings_key_press), .small = true, .tone = KIT_TONE_ACCENT, .nowrap = true);
+            else if (keys) kit_keycap(ui, keys);
+            else kit_text(ui, TR(settings_key_none), .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
+            if (other) kit_text(ui, "\xe2\x9a\xa0", .small = true, .tone = KIT_TONE_WARNING);
+            if (kit_link(ui, "change", recording_k == k ? TR(common_cancel) : TR(settings_key_change)))
+                recording_k = recording_k == k ? UI_K_NONE : k;
+        }
+        if (kit_setting_end(ui)) { ui_key_set(k, (cui_key_combo){ 0, CUI_KEY_NONE }, true); if (recording_k == k) recording_k = UI_K_NONE; }
         cui_pop_id(ui);
         V.rows_built++;
     }

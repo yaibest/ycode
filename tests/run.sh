@@ -1536,4 +1536,13 @@ out=$(env YCODE_LINK=socket YCODE_CORE_LINGER=0 YCODE_AGENT=mock YCODE_SELFTEST=
 if grep -q "selftest: tray started=1 listed=1 waiting=1 dot=1 paused=1 asked=1 alive=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    tray: started for a bot, its menu follows, quitting asks first"
 else echo "FAIL  tray"; grep "selftest: tray\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -6; fail=1; fi
+# F4: a shortcut rebound (the old keys nothing, the new ones act, shown so), a conflict said and cleared; kept over a restart
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_KEYS=1 "$BIN" 2>&1)
+out2=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_KEYS=2 "$BIN" 2>&1)
+if grep -q "selftest: keys old_none=1 fired=1 shown=1 conflict=1 cleared=1" <<<"$out" && grep -q "selftest: keys kept=1" <<<"$out2" \
+   && grep -q "selftest: passed" <<<"$out$out2" && ! grep -q Sanitizer <<<"$out$out2"
+then echo "ok    shortcuts: rebound, the old keys off, a conflict said, kept over a restart"
+else echo "FAIL  shortcuts"; grep "selftest: keys\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out$out2" | head -6; fail=1; fi
 

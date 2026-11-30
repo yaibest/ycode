@@ -240,3 +240,7 @@ settings-problem-tools-desc = 对已保存的文件，也请本机安装的检�
 settings-group-startup = 启动
 settings-login = 登录时启动
 settings-login-desc = 登录后 ycode 出现在菜单栏，没有窗口时 bot 的定时也照常运行。在系统设置的“登录项”里也看得到。
+settings-key-change = 修改
+settings-key-press = 按下新的组合键…
+settings-key-none = 无
+settings-key-conflict = 和“{ $other }”用的是同一组键

@@ -246,3 +246,7 @@ settings-problem-tools-desc = For a saved file, ask the checkers installed on th
 settings-group-startup = Startup
 settings-login = Start at login
 settings-login-desc = Puts ycode in the menu bar when you log in, so bots' schedules run with no window open. It is in System Settings > Login Items too.
+settings-key-change = Change
+settings-key-press = Press the keys…
+settings-key-none = None
+settings-key-conflict = Also bound to { $other }

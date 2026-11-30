@@ -833,6 +833,34 @@ static bool editor_input(cui_ctx *ui, const cui_input_event *e) {
     if (e->kind != CUI_INPUT_KEY || !e->down) return false;
     bool cmd = e->mods & (CUI_MOD_SUPER | CUI_MOD_CTRL), shift = e->mods & CUI_MOD_SHIFT, alt = e->mods & CUI_MOD_ALT;
     ed_action act = { e->key, shift, alt, cmd, NULL, 0 };
+    /* the editor's commands, by the binding in force (keys.c, F4): a key rebound away is not one of them any more */
+    static const int ED_KEYS[] = { UI_K_SELECT_NEXT, UI_K_FOLD, UI_K_UNFOLD, UI_K_SELECT_ALL, UI_K_COPY_REFERENCE, UI_K_COPY, UI_K_CUT,
+                                   UI_K_PASTE, UI_K_BOOKMARK, UI_K_BOOKMARKS, UI_K_UNDO, UI_K_REDO, UI_K_SAVE, UI_K_FORMAT, UI_K_REPLACE,
+                                   UI_K_FIND, UI_K_DEFINITION, UI_K_USAGES, UI_K_NEXT_PROBLEM, UI_K_PREV_PROBLEM, UI_K_COMMENT };
+    switch (ui_key_match(e->mods, e->key, ED_KEYS, (int)(sizeof ED_KEYS / sizeof ED_KEYS[0]))) {
+    case UI_K_SELECT_NEXT: add_next_occurrence(); return true;
+    case UI_K_FOLD: fold_caret(true); return true;
+    case UI_K_UNFOLD: fold_caret(false); return true;
+    case UI_K_SELECT_ALL: D.anchor = 0; D.caret = yc_text_len(D.text); return true;
+    case UI_K_COPY_REFERENCE: copy_reference(); return true;
+    case UI_K_COPY: copy_selection(false); return true;
+    case UI_K_CUT: if (!D.read_only) copy_selection(true); return true;
+    case UI_K_PASTE: paste(ui); return true;
+    case UI_K_BOOKMARK: toggle_bookmark(); return true;
+    case UI_K_BOOKMARKS: ui_picker_open_query(ui, "*"); return true;
+    case UI_K_UNDO: undo(false); return true;
+    case UI_K_REDO: undo(true); return true;
+    case UI_K_SAVE: save(); return true;
+    case UI_K_FORMAT: format_doc(); return true;
+    case UI_K_REPLACE: find_open(true); return true;
+    case UI_K_FIND: find_open(false); return true;
+    case UI_K_DEFINITION: ui_nav_find(D.ui, false); return true;
+    case UI_K_USAGES: ui_nav_find(D.ui, true); return true;
+    case UI_K_NEXT_PROBLEM: problem_step(1); return true;
+    case UI_K_PREV_PROBLEM: problem_step(-1); return true;
+    case UI_K_COMMENT: toggle_comment(); return true;
+    default: break;
+    }
     switch (e->key) {
     case CUI_KEY_UP: case CUI_KEY_DOWN:
         if (cmd && alt) { add_cursor_vertical(ui, e->key == CUI_KEY_UP ? -1 : 1); break; }   /* a caret above or below */
@@ -854,27 +882,7 @@ static bool editor_input(cui_ctx *ui, const cui_input_event *e) {
         if (D.nex) { D.nex = 0; break; }   /* one caret again */
         if (has_selection()) move_to(D.caret, false); else return false;
         break;
-    case CUI_KEY_D: if (!cmd) return false; add_next_occurrence(); break;
-    case CUI_KEY_LEFT_BRACKET: case CUI_KEY_RIGHT_BRACKET:
-        if (!(cmd && alt)) return false;
-        fold_caret(e->key == CUI_KEY_LEFT_BRACKET);
-        break;
-    case CUI_KEY_A: if (!cmd) return false; D.anchor = 0; D.caret = yc_text_len(D.text); break;
-    case CUI_KEY_C: if (!cmd) return false; if (shift && alt) copy_reference(); else copy_selection(false); break;
-    case CUI_KEY_X: if (!cmd) return false; if (!D.read_only) copy_selection(true); break;
-    case CUI_KEY_V: if (!cmd) return false; paste(ui); break;
-    case CUI_KEY_F3: if (cmd) ui_picker_open_query(ui, "*"); else toggle_bookmark(); break;   /* bookmarks: toggle; ⌘: the list */
-    case CUI_KEY_Z: if (!cmd) return false; undo(shift); break;
-    case CUI_KEY_Y: if (!cmd) return false; undo(true); break;
-    case CUI_KEY_S: if (!cmd) return false; save(); break;
-    case CUI_KEY_F:
-        if (shift && alt && !cmd) { format_doc(); break; }   /* ⇧⌥F: format the document */
-        if (!cmd || shift) return false;
-        find_open(alt);
-        break;   /* ⇧⌘F: the search view */
-    case CUI_KEY_F12: ui_nav_find(D.ui, shift); break;   /* go to definition; shift: usages */
-    case CUI_KEY_F8: problem_step(shift ? -1 : 1); break;   /* lint: the next problem; shift: the one before */
-    case CUI_KEY_SLASH: if (!cmd) return false; toggle_comment(); break;
+    case CUI_KEY_Y: if (!cmd) return false; undo(true); break;   /* (redo's other key, fixed) */
     case CUI_KEY_G: if (!cmd) return false; find_step(shift ? -1 : 1); break;
     default: return cmd ? false : (e->key != CUI_KEY_NONE);
     }

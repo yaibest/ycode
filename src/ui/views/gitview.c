@@ -314,7 +314,7 @@ static void commit_card(cui_ctx *ui, int64_t root) {
             int f = kit_textarea(ui, "commit-msg", M.commit_msg, sizeof M.commit_msg, .placeholder = commit_hint(), .height = 48, .disabled = M.git_busy);
             if (f & CUI_FOCUSED) commit_focused = true;
             if (f & CUI_BLURRED) commit_focused = false;
-            bool submit = commit_focused && can && cui_shortcut(ui, CUI_MOD_PRIMARY, CUI_KEY_ENTER);
+            bool submit = commit_focused && can && ui_key(ui, UI_K_COMMIT);
             cui_row(ui, .width = CUI_FILL, .gap = 6, .align = CUI_ALIGN_CENTER) {
                 char label[64];
                 if (M.commit_amend && !ticked) snprintf(label, sizeof label, "%s", TR(git_amend_button));
