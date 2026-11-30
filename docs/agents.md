@@ -1,0 +1,28 @@
+# agent：驱动、配置项、“/”命令、标题栏状态
+
+从 CLAUDE.md 拆出（2026-11-30）的实现说明，不是规则；规则在根目录的 CLAUDE.md。文中的“上表”“架构约定”指 structure.md 和 core.md。改了这里描述的东西就同步更新这里。
+
+## 驱动接口和配置项
+
+- **agent 接入通过驱动接口**（`core_internal.h` 里的 `yc_driver`）。驱动只通过 `yc_ev_*` 报告事件，不直接操作 item；配置项统一用 ACP 的 `configOptions` 形状，按 `category` 分：`mode`、`model`、`thought_level`（思考强度）是 ACP 的，`_speed`（速度档）是 ycode 自己的；只报告这次会话真的有的（按当前模型：Claude 取 `initialize` 的 `models[].supportedEffortLevels`，当前值用 `get_settings` 的 `applied.effort`，改用 `apply_flag_settings {effortLevel}`，立即生效；Codex 取 `model/list` 的 `supportedReasoningEfforts` 和 `serviceTiers`，当前值先用 `thread/start` 回复里的 `reasoningEffort` / `serviceTier`，选了就在每次 `turn/start` 带上 `effort` / `serviceTier`，`"default"` 是标准速度）；强度的名字用 `yc_effort_name`。输入框底部一行是紧凑的选择块（kit 的 `kit_chip`：标志、文字、小箭头，左右各 6）：agent 是“标志 + 名字”一块（会话开始后只显示），模式等各一块，模型和思考强度是连成一体的两块（`KIT_CHIP_LEFT` / `_RIGHT`，平时和别的块一样没有外框，中间一道细线，各自悬停、各开各的菜单：“GPT-6-Sol | 中”），速度是一个闪电开关，提示里是 agent 自己对它的说明（“2x speed, increased usage”）；这些菜单带动画（`kit_menu_opts.motion`，CUI 的 `cui_popover_opts.motion`，其余菜单仍是 Winc 的无动画）。模型有 `MODEL_SEARCH_AT`（7）个以上时菜单顶部有搜索框（名字或值，不分大小写），列表最多 `MODEL_ROWS`（10）行高、超出滚动，打开时滚到当前那个。还没有会话的线程（重启后的老会话）和草稿一样显示这个 agent 上次报告的选项（`cached_options`，`ui_thread.configs_live` 区分）；在上面选了，core 记进 `want_config`（`yc_want_put`；ACP 驱动在会话就绪前收到的也这样），会话启动时生效。选择不随会话保存到下次运行（模式、模型也一样），见 `research/ycode-对话页优化设计.html` 第 2 节。输入框的附件和发送按钮是 26 的圆形（CUI 的 `cui_composer_opts.button_size` / `.round_buttons`）。
+  - `drv_claude.c`：Claude Code 的 stream-json 控制协议。启动参数照抄官方 SDK；这个协议没有公开规范，所以解析要宽松，未知类型直接忽略。
+  - `drv_codex.c`：`codex app-server`，换行分隔的 JSON-RPC，不带 `jsonrpc` 字段。字段名以已安装 codex 的 `codex app-server generate-json-schema` 为准。请求必须带 `params`（没有参数也要 `{}`，否则回 “missing field `params`”：2026-11-27 之前 `model/list` 因此一直失败，模型选择从没出现过）。
+  - `drv_acp.c`：通用 ACP v1 客户端，不声明 `fs`、`terminal` 两项客户端能力。
+
+## “/”命令和压缩
+
+- “/”命令和压缩（设计文档第 12 节）：驱动把命令列表统一成 `[{name, description, hint, group}]`（`yc_cmd_add`；Claude 取 `initialize` 的 `commands` 和 `commands_changed`，Codex 是内置的 compact 加 `skills/list` 的技能，ACP 是 `available_commands_update`），按 agent 缓存（`RK_AGENTOPTS` 的 `cmds:<agent>`）；输入框开头打 `/` 出列表（`composer.c` 的 `slash_menu`；它和 `@` 的文件列表都是浮在输入框正上方、和输入框一样宽的弹层（`float_list`，按上一帧输入框的矩形定位），`@` 的行用快速打开的那种（`picker.c` 的 `ui_file_row`：文件种类图标、匹配的字母、灰色的文件夹），按快速打开的模糊匹配排序，↑ ↓ 选、↵ 填进输入框、Esc 收起），ycode 自己处理 model / effort / fast / rename / clear（`own_command`），其余照文字发给 agent（Claude 的本地命令答复没有流式片段，驱动在一条 assistant 消息之前没有片段时取它的全文）。Codex 驱动把 `/compact` 换成 `thread/compact/start`、`/技能名` 换成技能输入。压缩是条目种类 `IT_COMPACT`（`yc_ev_compact`），画成一条线（`chat.c` 的 `compact_item`）；手动压缩：上下文条的菜单、命令面板（`ui_compact`，agent 有 `compact` 命令时）。
+
+## 标题栏的状态和上下文用量
+
+- 对话页的标题栏（A、C 都有）在标题后面显示运行状态（`header_status`：运行中带计时、启动中、等你答复、出错、后台任务、空闲）和上下文条（`header_context`：占用比例，悬停显示 token 数和费用）；上下文用量由 core 存在 threads 行的 `usage` 列（schema 4，`yc_ev_usage` 改了才写），启动时随线程发出，老会话也有。A 的标题栏不再有终端 / 文件 / 变更按钮（侧栏和底部终端已有）。Codex 的上下文用量取 `last.totalTokens`（缓存的输入本来就算在输入里，2026-11-27 之前多加了一遍）。
+
+## 边界
+
+- **只驱动用户本机已安装的 agent。** 依赖 Node 的 agent（Gemini、Copilot、Qwen、Grok 等）只有在检测到本机有 Node 和对应 CLI 时才启用，应用不安装也不捆绑 Node。只启动用户自己登录过、未经修改的 CLI；订阅登录（`/login`、`codex login`）只由 CLI 自己做，ycode 不碰 OAuth 凭据。**第三方 API 的 key 由 ycode 保存**（2026-11-29 用户决定，照常规做法）：设置里输入的 key 直接写进数据目录的 `agents.json`（0600），启动 agent 时经环境变量交给它（Claude Code 的 `ANTHROPIC_AUTH_TOKEN`，Codex 的 `env_key` 指向的 `YCODE_PROVIDER_KEY`），不进命令行参数、数据库、日志和发给窗口的消息（窗口只拿到 `key_hint`）；也可以写成 `${名字}` 从 shell 环境取。界面上不使用 “Claude Code” 作为本产品的名字。
+- **添加项目时确认工作区信任**（`actions.c` 的信任对话框）：agent 会不经确认执行项目里的 hook 和 MCP 服务器。
+- **能力如实声明**：权限模式只暴露 agent 原生支持的；按用户设置自动应答审批是允许的，但不能把它当成一种“原生模式”展示。
+
+## 厂商标志
+
+- agent 和模型厂商的标志（设计文档第 3 节）：`third_party/lobe-icons`（MIT）里只放用到的单色 SVG，`tools/gen-brand-icons.py` 把路径展平成多边形生成 `src/ui/look/brandicons_table.c`（生成文件，不手改；`run.sh` 用 `--check` 检查），运行时 `look/brandfill.c` 按偶奇或非零规则填成遮罩（不依赖 CUI，`test_brandfill`），`icons.c` 的 `ui_icon_brand` 按尺寸缓存成纹理着色画出；`yc_brand_for` 按 agent id 或模型名认厂商。用在会话列表的行（原来的对话图标）和输入框的 agent 名字前；认不出的照旧。新加一个标志：把 SVG 放进 `third_party/lobe-icons/icons/`，重新生成，在 `yc_brand_for` 里加名字。

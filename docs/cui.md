@@ -1,0 +1,43 @@
+# 加进 CUI 的改动
+
+从 CLAUDE.md 拆出（2026-11-30）的实现说明，不是规则；规则在根目录的 CLAUDE.md。文中的“上表”“架构约定”指 structure.md 和 core.md。改了这里描述的东西就同步更新这里。 每项改动另记在 third_party/cui/README.ycode.md 和 CUI 的 CHANGELOG。
+
+## 已加入 CUI
+
+- `cui_scroll_get`：读取滚动位置，用于虚拟化；`.user_dy` 是这一帧滚轮或滚动条造成的移动（区分用户滚动和程序滚动）。
+- 滚动锚点 `cui_scroll_anchor`：滚动区里指定一个节点，它上方的内容变高变矮时，同一次布局里修正偏移，屏幕上不动；`cui_scroll_stick_end`：偏移贴在这次布局的内容末尾；`cui_scroll_jump`：不带动画的 `cui_scroll_to`。对话的虚拟化靠它们。
+- `cui_input_preedit`：输入法组字串内联显示，已接 macOS、Win32、SDL2 和 X11。X11 先要 on-the-spot（`XIMPreeditCallbacks`），输入法不支持就退回 over-the-spot。
+- `cui_selectable`：跨段落和 markdown 的文本选择与复制。
+- 编辑器行号栏标记 `.line_marks`：用于 git 改动和评审批注。
+- `cui_font_load_memory_face`：按序号加载字体集（`.ttc`）里的某个 face。
+- `cui_missing_glyphs`：报告所有已加载字体都没有的字符，每个字符只报一次，由应用去找系统字体。
+- 外部高亮 `cui_syntax_span`：代码块、编辑器用 `.spans`，diff 用 `.old_spans`/`.new_spans`，markdown 的代码块用 `.code_spans` 回调。
+- 另外 13 种语言的内置高亮。
+- 自绘标题栏 `cui_app_desc.custom_titlebar`（macOS：全尺寸内容视图、红绿灯位置、`cui_app_drag_window`）。视图不让 AppKit 拖窗口（`mouseDownCanMoveWindow` 为 NO，否则按在按钮上稍一移动就拖走窗口、放大的窗口还原），双击也交给应用；所以标题栏那一条里每个栏的空白处都要用 `ui_drag_area`（`chrome.c`）标出来，新加的顶栏照此做。
+- 主题构建钩子 `cui_set_theme_builder`：应用的配色随深浅色切换一起动画。
+- `cui_theme.syntax[]`：应用自己的语法颜色。
+- `cui_font_set_plain_advances`：某个字体只按字形 advance 排版，不做字距调整，也不加 CUI 为自带字体调的按字号 tracking。SF Pro/SF Mono 开着它，文字宽度才和 Winc 一致（Winc 只对 emoji 整形）。
+- `cui_app_desc.hidden` 在 macOS 上同时不进 Dock、不抢焦点（静默自测用）。
+- `CUI_KEY_LEFT_BRACKET` / `CUI_KEY_RIGHT_BRACKET`：各后端都报告 `[` `]`，用于 ⌥⌘[ / ⌥⌘] 折叠。
+- `cui_draw_text_slanted`：绕基线倾斜的文字（模拟斜体），预览标签的标题用它（Winc 的 0.25）。
+- 调试构建里同一帧两个可交互部件 id 相同时，CUI 在 stderr 报一次（`cui: two interactive parts share id ...`，带两个矩形）：它们共用悬停和点击，一次点击会被两个都收到（侧栏的收起、展开按钮曾经同名，点收起又被展开）。同一帧里可能同时出现的按钮要用不同的 id 或 `cui_push_id`。
+- 一帧之内，按键之后才到的修饰键变化留到下一帧生效（`late_mods`）：快速按 ⌘, 时 ⌘ 的抬起常和按键落在同一批事件里，原来这一帧看到的修饰键是 0，快捷键丢失（帧越慢越常见）。
+- `cui_hovered_id`：这一帧鼠标下的可交互部件（按上一帧布局、裁剪和浮层命中），构建之前就知道；`ui_hovering` 用它，所以被滚动区裁掉或被标题、菜单盖住的行不再算悬停。
+- `cui_theme.menu`（`cui_menu_look`）：菜单的行高、留白、宽度、分隔线、圆角、高亮色，以及 `instant`（开合和高亮不做动画）。ycode 用 Winc 的尺寸：行 24、上下 5、分隔线 9、无动画；高亮和列表行的悬停一样（2026-11-27 起不再是强调色底）。所有条目的颜色由 kit 的 `kit_item_color` 统一：悬停（以及菜单里指针和键盘共用的当前项）用 hover，选中或当前的一项用 selected（列表没有键盘时用 selected_unfocused），按下或打开着的按钮才用 selected_inactive；行画底色用 `kit_row_band`（卡片里，左右缩 8）或 `kit_item_band`（弹层里），不要自己挑颜色。菜单往下移时上一项多亮一帧的问题已修（`cui__menu_nav_lit`）。
+- `cui_composer_opts.focus`：这一帧把键盘交给对话输入框（待验收栏的“继续”）。
+- 换行在中日韩文字之间也可以断（修复：原来只在空格处断，中文段落只在偶尔的空格处换行，留下很短的一行）；句末标点（，。、！？）…）不放到行首。
+- 菜单放不下时滚动（修复：原来超出 `max_height` 或锚点一侧空间的菜单项被裁掉、滚不到）：`cui__popup_begin` 对菜单在面板里开一个填满它的滚动区；放得下时排版不变（组件截图逐字节一致）。别的弹层不加，它们自己排版：里面的长列表用 `.height = CUI_FILL` 的滚动区占剩下的空间（分支卡片那样，搜索框留在外面）。
+- `cui_paint_overlay`：页面画完后、浮层之下再画一层，不参与命中；截断的行悬停时展开全文（`ui_reveal`）用它。
+- `cui_input_opts.bare`：没有自己外框的输入框，嵌在应用自绘的框里（搜索框、查找框、命令面板、名字输入）。
+- `cui_box.scale`：绕中心缩放绘制（命中跟着缩放，布局不变），命令面板放大进场用它。
+- `cui_popover_anchor`：弹层按一个矩形定位，用于画在画布里的部件（状态栏的分支项）。
+- 在鼠标处弹出的右键菜单按内容定宽，不再至少和被点的那一行一样宽。
+- `cui_menu_look.check_left`：勾选标记放在菜单项左侧的一列（桌面菜单的做法）；用指针打开的菜单一开始没有高亮项（修复：原来第一项看起来像已选中）。
+- 弹层裁掉放不下的内容，按锚点上下两侧的空间定高（修复：内容画到卡片外面）；右键菜单在被右键的部件上按下时关闭（修复：编辑器的菜单点编辑器不关）；`cui_popover_opts.menu` 让应用自己的按钮打开菜单样式的弹层；勾选列只在有勾选项的菜单里出现。
+- 窗口失去焦点时菜单和弹层关闭（和在外面按下一样）；`cui_popover_keep_open` 让某个弹层保持打开。
+- `cui_composer_opts.button_size`、`.round_buttons`：输入框的附件和发送按钮的大小，以及画成圆形。
+- `cui_popover_opts.motion`：菜单样式的弹层在菜单外观是无动画（`instant`）时仍然淡入、放大、滑入；输入框的选择菜单用它。
+- `cui_canvas_opts.unclipped`：画布的绘制可以超出自己的矩形（仍受外层裁剪），对话里展开的工具组用它画一条穿过条目间距的竖线。
+- 输入框：`CUI_COMPOSER_PREV` / `_NEXT`（光标在首行按 ↑、末行按 ↓，给应用做历史）、`.caret_end`（光标放到末尾）、`CUI_COMPOSER_FOCUSED`（文字有键盘，⌘S 暂存用）、`.attachment_images`（附件块的缩略图）。
+- 菜单项自己画的图标 `cui_menu_item_opts.icon_paint`（16×16，不接输入，点击归菜单项）：kit 的 `kit_menu_item(.brand = agent id)` 用它在 agent 菜单里画每个 agent 的标志，没有标志的画终端图标；`cui_menu_keep_check_column`：只构建可见行的长菜单（模型菜单）在勾选项滚出视图时保留勾选列，名字不左移。
+- 剪贴板里的图片和文件：`cui_app_clipboard_image`（PNG 字节；macOS 读 PNG/TIFF，Windows 读 “PNG” 格式或 CF_DIB 转 PNG（`cui__png_encode`，软件渲染器里那份 stb_image_write），X11 读 image/png；剪贴板上有文件时算没有图片，因为文件管理器会顺带放图标）、`cui_app_clipboard_files`（文件 URL、CF_HDROP、text/uri-list）；输入框在文本里按粘贴时报 `CUI_COMPOSER_PASTE`（文字照常粘进去）。SDL2、GLFW 报没有。

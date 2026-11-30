@@ -10,7 +10,9 @@ timeout-*
 slow-unit-*
 .DS_Store
 sources/
-research/
+# research/ is versioned; only the large reference images and generated comparisons are left out
+research/winc-ref/
+research/syntax-compare/
 # toolchains and sources used only to rebuild libghostty-vt (tools/build-libghostty-vt.sh); the built libraries are in third_party/
 tools/zig-*/
 tools/ghostty/
@@ -18,3 +20,4 @@ tools/ghostty/
 .claude/
 # git worktrees for parallel work (git worktree add .worktrees/<name>)
 .worktrees/
+docs/issues

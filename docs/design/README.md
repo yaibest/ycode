@@ -1,0 +1,112 @@
+# ycode 设计：稳固、性能、agent 核心、工作树、静态分析、bot
+
+2026-11-30 · 基于 `master` `71a616c` · 计划见 [`../plans/README.md`](../plans/README.md)
+
+这一组文档把 `research/` 里五份报告的结论整理成可以照着做的设计。它只回答“做成什么样、为什么”；“先做哪个、做到什么算完”在 plans 里。
+
+## 来源
+
+| 报告（`research/`） | 日期 | 这里用到的 |
+|---|---|---|
+| `ycode-项目评估.html` | 11-29 | 现状数字、缺陷、性能和工程方向 |
+| `ycode-问题清单与方案.html` | 11-30 | A、B、C、U、K、T、D、S、L、F 共 101 条，轻量静态分析 |
+| `ycode-agent核心调研.html` | 11-30 | G1–G62 共 41 条（编号不连续） |
+| `ycode-bot方案.html` | 11-30 | bot 的数据、触发、渠道、安全 |
+| `ycode-worktree方案.html` | 11-29 | 工作树的六步（问题清单的 B2、C1、F2、A11 指向它） |
+
+报告是当时的调研记录，不再更新。**两边不一致时以这里为准**；这里的条目做完后，实现说明写进 `docs/` 对应的文件（CLAUDE.md 的 docs 索引），并把条目从这里划掉。
+
+## 现状（一句话）
+
+macOS 上功能面已经很宽，已有基准的路径（启动、长对话、大文件、编辑、终端）全部达标或接近。短板是四处：
+
+1. **有已确认的缺陷**：Git 视图不显示工作区改动、Linux 包里 git 跑错目录、停放区会丢未保存的改动、Codex 驱动里一处释放后使用、loop 上还有同步操作。
+2. **异常路径和回收没做完**：checkpoint ref 和工作树只增不删；失败被显示成“没有数据”；agent 的续接失败、休眠、换 agent 都有会出错的洞。
+3. **基准没覆盖大仓库**：文件树、@ 列表、快速打开、diff 标签、Markdown 预览每帧的工作量随总量增长，没有数字。
+4. **测试会空过**：自测“等不到也继续”，第 1 条里的 Git 视图缺陷就是这样漏掉的。
+
+## 已定的决定
+
+| 决定 | 日期 | 影响 |
+|---|---|---|
+| 不做 LSP；改做文件内的轻量静态分析 | 11-29 | [`editor/lint.md`](editor/lint.md) |
+| 工作树是会话所在的地方，不是侧栏的单位 | 11-29 | [`worktree/`](worktree/) |
+| 做 bot；渠道先 Telegram，再飞书；飞书用 WebSocket 长连接 | 11-30 | [`bot/feishu.md`](bot/feishu.md) |
+| bot 的渠道是“通用接口 + 适配器”，适配器不做 I/O，以后能做成插件 | 11-30 | [`bot/channel-interface.md`](bot/channel-interface.md) |
+| WebSocket（TLS）客户端：macOS、Windows 用系统自带的；Linux 用 vendored 的 libwebsockets 加 Mbed TLS（做 Linux 时再引入）。远程模式要做时回头统一 | 11-30 | 同上，“传输”一节 |
+| ycode 不运营云服务；外部事件靠“拉”或用户自己的中转 | 11-30 | [`bot/channels-security.md`](bot/channels-security.md) |
+| core 常驻时支持登录时启动，并且要有托盘菜单 | 11-30 | [`product/tray-resident.md`](product/tray-resident.md) |
+| 不支持 Intel Mac | 11-30 | [`product/platform.md`](product/platform.md) |
+| app 体积预算 8 MB（原 6 MB） | 11-30 | [`performance/benchmarks-budgets.md`](performance/benchmarks-budgets.md) |
+| `research/`、`docs/design/`、`docs/plans/` 进版本管理 | 11-30 | [`product/docs-structure.md`](product/docs-structure.md) |
+| 实机先只跑 Windows（`ssh 102windev`）；Linux 实机推后 | 11-30 | [`product/platform.md`](product/platform.md) |
+| `yc_theme_parse` 接上，做成自定义主题 | 11-30 | [`product/custom-themes.md`](product/custom-themes.md) |
+| 外部触发的运行不放宽权限 | 11-30 | 同上 |
+| 已有基准的路径不再继续压 | 11-29 | [`performance/benchmarks-budgets.md`](performance/benchmarks-budgets.md) |
+| 明确不做或推后 | 此前 | WebView、远程和移动端、事件日志 / projection、预测下一条消息、统一的权限分级 |
+
+## 怎么读条目
+
+每条有编号、级别、量、依据。编号沿用报告的，不重排，方便对回去。
+
+- **级**：P0 现在就错、会丢东西或挡着发布；P1 违反 CLAUDE.md 自己的约束、迟早出事；P2 值得做，先量再做或排后面；P3 顺手。
+- **量**：小（一两个文件、半天内）、中（几个文件、要加自测）、大（要设计）。
+- **依据**：实测（跑出来的）、已核（读过对应代码）、审计（来自只读审计，**动手前先看一眼代码**）。
+- 文件名后的行号是 `aa29e31` 时的，只用来定位，以符号名为准。
+
+2026-11-30 在 `71a616c` 上抽查过，仍然存在：A1（`ui/model.c` 三处 `M.diff_thread` 判断）、A2（`os/proc_posix.c` 的 `addchdir_np`）、G4（`drv_codex.c` 里放错位置的 `free(s->steer_text)`）、T2（`run.sh` 里没有 `YCODE_SELFTEST_REVERT`）。其余没有重新核对。
+
+## 索引
+
+| 领域 | 文件 | 条目 |
+|---|---|---|
+| 稳固 | [`stability/defects.md`](stability/defects.md) | A1–A11 正确性缺陷 |
+| | [`stability/reclaim-limits.md`](stability/reclaim-limits.md) | B1–B12 回收和上限 |
+| | [`stability/loop-deadlines.md`](stability/loop-deadlines.md) | C1–C8 loop、截止时间、退出 |
+| | [`stability/testing.md`](stability/testing.md) | T1–T8 测试 |
+| 性能 | [`performance/benchmarks-budgets.md`](performance/benchmarks-budgets.md) | 今天的数字、要补的基准（T6）、预算（K10、K11） |
+| | [`performance/ui-frame.md`](performance/ui-frame.md) | U1–U19 UI 每帧的工作量，S3、S4 |
+| | [`performance/core-datapath.md`](performance/core-datapath.md) | K1–K9 core 的数据通路 |
+| agent 核心 | [`agent/driver-turn.md`](agent/driver-turn.md) | G1–G15 驱动和轮次 |
+| | [`agent/handoff.md`](agent/handoff.md) | G20–G29 换 agent 和交接、通用回退 |
+| | [`agent/multi-agent.md`](agent/multi-agent.md) | G40–G52 多 agent，G60–G62 空闲回收 |
+| 工作树 | [`worktree/model-create.md`](worktree/model-create.md) | 数据模型、位置、创建 |
+| | [`worktree/delete-restore.md`](worktree/delete-restore.md) | 删除、丢失、恢复、启动时收拾 |
+| | [`worktree/bring-back-ui.md`](worktree/bring-back-ui.md) | 拿回结果、界面、健壮性、不做的 |
+| 编辑器 | [`editor/analysis-thread.md`](editor/analysis-thread.md) | U12、S1 文档分析线程和 `editor.c` 拆分 |
+| | [`editor/lint.md`](editor/lint.md) | F1 轻量静态分析 |
+| bot | [`bot/bot.md`](bot/bot.md) | 身份、事件、一次运行 |
+| | [`bot/channel-interface.md`](bot/channel-interface.md) | 渠道的通用接口、适配器、宿主、传输（含 WebSocket 客户端的选型）、插件化 |
+| | [`bot/feishu.md`](bot/feishu.md) | 飞书长连接 |
+| | [`bot/channels-security.md`](bot/channels-security.md) | 渠道一览、安全、界面、待定的 |
+| 产品 | [`product/feature-gaps.md`](product/feature-gaps.md) | F3–F14 其余功能缺口 |
+| | [`product/tray-resident.md`](product/tray-resident.md) | core 常驻、登录时启动、托盘菜单 |
+| | [`product/custom-themes.md`](product/custom-themes.md) | S6 自定义主题 |
+| | [`product/platform.md`](product/platform.md) | L1–L7 平台 |
+| | [`product/docs-structure.md`](product/docs-structure.md) | D1–D5 文档，S2、S5、S6 结构 |
+
+## 领域之间的依赖
+
+```
+T1（等待超时即失败）──► 之后每一步的自测才可信
+C1 = 工作树第 1 步 ──► 工作树第 2 步（含 B1、B2）──► 第 3–5 步（含 A11）
+A4（git 失败是错误）──► A5（重试）──► 工作树的列表和清理
+G7（设置落盘）──► bot 第 1 步
+G40 / G45（origin、权限继承）──► G41–G46（完成时唤醒）──► bot 第 4 步
+C5（NET 车道、可取消）──► bot 第 3 步（POLL 车道、渠道宿主）──► 第 4 步（os/wss、飞书）
+T6（大仓库基准）──► U、K 组的先后
+U12 + S1（文档分析线程）──► lint 的后台计算
+lint 的冲突标记规则 ──► F7（冲突解决）、工作树“更新到基线”
+```
+
+## 所有设计都要守的
+
+这些已经在 CLAUDE.md 里，这里只列和本组设计最相关的，评审时对照：
+
+- 新的显示数据做成资源（`RK_*`），不加“请求 + 回复 + loading”。
+- core 的耗时工作经 `core/sched.c` 的车道；loop 上不 `yc_run`、不读写文件。
+- 每个队列、表、缓存有上限，旁边写明到上限时怎么办，并带计数。
+- 解析外部输入的新代码都有 fuzz target（本组新增：`fuzz_lint`、`fuzz_checkers`、`fuzz_wtinclude`、`fuzz_cron`、`fuzz_telegram`、`fuzz_feishu`、`fuzz_pbwire`、`fuzz_ghnotify`、`fuzz_theme`）。
+- core 不发英文；界面不写英文字面量。
+- 浮层和列表：不超出窗口、长列表虚拟化、在小窗口和多数据下截图看。
+- 每完成一个plan，记得将plan/plan文件标记为完成

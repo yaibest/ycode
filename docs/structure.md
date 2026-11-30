@@ -1,0 +1,50 @@
+# 技术选型、分层和目录
+
+从 CLAUDE.md 拆出（2026-11-30）的实现说明，不是规则；规则在根目录的 CLAUDE.md。文中的“上表”“架构约定”指 structure.md 和 core.md。改了这里描述的东西就同步更新这里。
+
+## 当前选型
+
+| 用途 | 选择 |
+|---|---|
+| 事件循环、管道、定时器、子进程（POSIX） | libuv（MIT，C11）。Tier 1 平台：Windows 10+（VS2017+）、macOS 11+、Linux（内核 4.18+、glibc 2.28+）。因此 Windows 最低版本为 10 |
+| PTY | 自己写一层：POSIX 用 `forkpty`/`openpty`；Windows 用 ConPTY（`CreatePseudoConsole`，需要 Win10 1809+），用 `CreateProcessW` 加 `PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE` 启动。libuv 不支持 PTY，`uv_spawn` 也不能挂接伪控制台 |
+| JSON | yyjson（MIT，C89）。逐行的 JSON-RPC 用 `YYJSON_READ_STOP_WHEN_DONE` 解析 |
+| 持久化 | SQLite amalgamation，开启 WAL。数据库固定放在本地用户目录（WAL 不能放在网络文件系统上） |
+| 语法高亮 | **`src/syntax/`：Winc 的 winc-syntax 翻译成的 C**（67 种语言，表驱动的逐行词法，4 字节行首状态）。语言表 `lang_table.c` 由 `tools/winc-syntax-langs.py` 从 Winc 的 Rust 源码生成，不要手改。`tests/unit/test_syntax.c` 是差分测试：`tests/unit/data/syntax/expected.txt` 由 Winc 原版（`tools/winc-syntax-dump`）生成，要求逐 token、逐状态一致；改词法器后必须仍然零差异。UI 线程同步着色（`ui/look/syncolor.c`：token 转成 CUI 的 `.spans`，颜色来自主题），文件预览、diff 和聊天代码块都走它；代码块的结果按语言和代码的 hash 缓存在 read model 里。tree-sitter 已移除（2026-11-24），app 从 22 MB 降到 3.9 MB |
+| 终端 VT 解析 | **libghostty-vt `vt-1.0.1`**（MIT，C ABI）。`tools/build-libghostty-vt.sh` 用 `tools/` 下的 Zig 0.17.1 编译，再把头文件和 `.a` 放进 `third_party/libghostty-vt/`；CMake 只链接这个 `.a`。t3code 锁定的 revision `3ff6d08` 需要 Zig 0.15.2，而 Zig 0.15.2 在 macOS 26 上连 hello world 都链接不了，所以不用它。**必须加 `-Dsimd=false`**：开 SIMD 会引入 C++ 的 Highway 和 simdutf；关掉后只依赖 libc。它内置 Wuffs（Apache-2.0，已接受）解码 Kitty 图片的 zlib 数据。静态库 11.6 MB（归档文件，不是链接增量）。由它负责终端状态、回滚区、Kitty 键盘和图形协议；`src/ui/term/term.c` 用 `cui_canvas` 逐格绘制。|
+| 终端里的 PNG（Kitty 图片） | **Wuffs**：直接用 `libghostty-vt.a` 里已有的那份实现。`third_party/wuffs/` 只放同一 commit 的头文件，`src/ui/term/png.c` 只包含声明。原计划用系统解码器（ImageIO、WIC），后来放弃：fuzz 发现 ImageIO 解码截断或损坏的 PNG 时会在 CoreGraphics 里泄漏，每张约 4 KB；Wuffs 为不可信输入而写，三个平台用同一套 |
+| Git | 以子进程调用 `git` 和 `gh` CLI |
+| 界面文字（i18n） | **自己写的 Fluent 子集**（`src/ui/lang/`，照 Winc 的 winc-i18n）：文案在 `locales/<语言>/*.ftl`（en-US 是源语言，zh-CN 缺的条目显示英文），`tools/gen-i18n.py` 生成 `tr_table.c` 和 `tr_ids.h`（不要手改；改了 `.ftl` 就重新生成，`run.sh` 用 `--check` 检查）。代码里 `TR(id)` 取静态文本，`TRF`/`TRS` 代入变量（`TS` 字符串、`TN` 数字，数字参与 `[one]`/`[other]` 复数选择），`$platform` 总是可用。查找是数组下标，每帧不分配。界面上不再写英文字面量 |
+
+- 纯 C 带来的内存安全风险用这几样手段兜住：按生命周期分配的 arena；用“指针 + 长度”的切片表示字符串；开 ASan/UBSan 的调试构建；对所有解析外部输入的代码做 fuzz（`tests/fuzz/`：agent 输出分帧、三个驱动、git `-z` 输出、语法词法（`fuzz_syntax`）、全局搜索的匹配（`fuzz_search`，含正则）、带捕获组的正则引擎（`fuzz_rx`）、大纲的符号提取和代码块划分（`fuzz_symbols`）、转到定义和查找用法（`fuzz_definition`）、文档文本的编辑和撤销（`fuzz_text`）、字体文件的 face 查找、终端字节流、运行配置（`fuzz_runconfig`：`run.json` 和用来识别命令的项目文件）、导入的会话文件（`fuzz_import`：Claude Code 和 Codex 自己存的 jsonl）、图片解码和 Markdown 里的图片路径（`fuzz_image`）、Mermaid 图（`fuzz_mermaid`：每种的解析和排版；思维导图另有 `fuzz_mindmap`）、MCP 服务的 HTTP 请求（`fuzz_http`）、供应商 API 的模型列表和列表地址（`fuzz_models`））。
+
+## 目录
+
+`src/` 按层分目录，**每层只能 include 它下面的层**。`tools/check-deps.sh` 会检查这一点，`tests/run.sh` 也会跑它：
+
+| 层 | 目录 | 内容 | 可以依赖 |
+|---|---|---|---|
+| 基础 | `src/base/` | 字符串、`yc_buf`、路径、数据目录（`util.c`） | 只有 libc |
+| 纯库 | `src/text/` | 编辑中文档的文本（piece tree，可挂一个编辑监听）、撤销事务、缩进识别、书签、模糊匹配（`fuzzy.c`）；搜索匹配（`searchmatch.c`：字面量或正则逐行匹配，以及 Include/Exclude 的 glob）；带捕获组、不回溯的正则引擎 `rx.c`（Pike VM，Rust regex 语法的子集：命名组、惰性量词、`{m,n}`、`\b`、`(?i)`、类相减），大纲、转到定义和搜索的命中位置都用它；老的 `regex.c` 只判断是否匹配。不碰线程，不读文件 | base |
+| 纯库 | `src/syntax/` | 语法词法（翻译自 Winc，见上表）、符号、作用域、转到定义 | base、text |
+| 纯库 | `src/diagram/` | Mermaid 图：每种解析并排版成一个场景（`scene.c`：框（各种形状）、线（端点标记、虚线、平滑或 Bezier）、文字、扇形，按角色给颜色，池子有上限、超了就截断）。`mermaid.c` 认种类、分派；`dparse.c` 是共用的行和文字处理（注释、front matter、引号、`<br>`、`#quot;`）；`layered.c` 是分层图布局（Sugiyama：断环、分级、长边加点、按重心扫减少交叉、子图成员在每级相邻且其他框不进它的范围、坐标松弛、TB/BT/LR/RL、边在框的轮廓处出入并在同一侧分开），流程图、类图、状态图、ER 图用它；各种类一个文件：`flowchart.c`、`sequence.c`、`class.c`、`state.c`、`er.c`、`gantt.c`、`pie.c`、`journey.c`、`timeline.c`、`gitgraph.c`，思维导图是 `mindmap.c`（自己的左右整齐树）。文字尺寸由调用方量（`yc_dmeasure`），画法在 `ui/views/diagram.c` | base |
+| 纯库 | `src/media/` | 图片解码（`image.c`：PNG、JPEG，用 libghostty-vt.a 里的 Wuffs；按比例缩小）。core 的 `RK_IMAGE`、终端的 Kitty 图片、粘贴图片的缩略图都用它 | base |
+| 契约 | `src/proto/` | core 和 UI 之间的全部约定：`msg.h`（EV_*/CMD_* 和它们用到的枚举）、`msg.c`（`yc_msg` 和队列）、`wire.c`（帧和字节流读取）、`route.h`（每种事件发给谁）、`link.h`（UI 连接 core 的唯一入口，两种实现：`core/core.c` 的进程内、`ui/link_socket.c` 的本机套接字；`link.c` 只编进 app） | base |
+| 平台 | `src/os/` | 所有因平台而异的代码，每种能力一个头文件。core 用的：`proc`、`pty`、`env`、`trash`、`win32`；UI 用的：`wake`（跨线程唤醒、Dock 徽标、任务栏闪烁）、`sysfont`（启动时的中文字体、按字符找字体）、`filemap`。实现按后缀分：`_posix`、`_win`、`_mac`、`_x11`、`_fc`、`_other` | base |
+| 服务端 | `src/core/` | core 线程（libuv 事件循环）：`core.c`、`state.c`、`store.c`，以及 `agent/`（agent 目录、ACP 传输、三个驱动）、`git/`、`fs/`（文件、备份、搜索、格式化）、`term/`（shell、运行配置）。各文件的分工见 `src/core/core_internal.h` 开头的表 | base、proto、text、syntax、media、os；**不碰 ui，也不碰 CUI** |
+| 客户端 | `src/ui/` | UI 线程：read model（`model.c`）、用户操作（`actions.c`，一律变成 CMD）、会话、快捷键、设置（`settings.c`）；`lang/`（界面文字）、`kit/`（视图共用的组件）、`look/`（主题、图标、字体、着色）、`views/`（窗口的各个部分）、`editor/`、`term/`（终端模拟器和面板）、`test/`（自测和基准）。各文件的分工见 `src/ui/ui_internal.h` 开头的表 | base、proto、text、syntax、media、diagram、os、CUI；**不碰 core** |
+
+- 新文件放进它所属的层和子目录，同时更新这一层的文件表（`core_internal.h` 或 `ui_internal.h`）和 `CMakeLists.txt` 里这一层的列表（`YC_*`）。两边都要用的代码往下沉到 base、text 或 proto，不要让 ui 去 include core，反过来也一样。
+- 一个子目录只放一个领域的代码（`os/` 例外：文件按“能力_平台”命名，平铺即可）。一个文件超过 2000 行左右时按职责拆开，现有两个超过的：`ui/editor/editor.c`、`ui/test/selftest.c`。
+- 生成的文件（`syntax/lang_table.c`、`ui/look/filekinds_table.c`、`ui/lang/tr_table.c`、`ui/lang/tr_ids.h`）不要手改。
+- `tests/`：`run.sh`（回归）、`unit/`（不需要 UI 和 agent 的单元测试，`ycode_unit`，目录里的 `*.c` 自动编进去）、`fuzz/`（fuzz target、种子语料、替换 agent 进程的 `fake_rpc.c`）、`mock_acp.py`、`bench.sh`、`pixel/`。
+- `third_party/cui`：UI 库（上游 https://github.com/yappologistic/CUI，MIT），vendored 在这里并直接改源码（不用补丁序列）。修改前先读并遵守 `third_party/cui/CLAUDE.md`：组件提纲、截图逐字节一致、soak 指纹、CHANGELOG。上游、基于的版本和 ycode 加的改动记在 `third_party/cui/README.ycode.md`，每加一项改动同步更新它。
+- `sources/t3code`：只用来参考设计，不复用代码，也不对接它的私有 RPC 协议。设计编排、provider、checkpoint 之前，先读 `sources/t3code/docs/internals/` 里对应的文档。
+- `sources/Winc`：Rust 写的编辑器（Apache-2.0），ycode 的 UI、编辑器和高亮以它为样本，**可以借鉴，也可以翻译成 C**。每处引用都要致谢：翻译的文件开头写 `/* Translated from Winc (https://github.com/DEEIX-AI/Winc), crates/<路径>, Apache-2.0. */`，只借了常量或片段的在旁边注明出处，并更新根目录的 `NOTICE`。界面上不出现 Winc 的名字、图标和主题名。复刻阶段 UI 照 Winc 逐像素对齐过（参考图和标准见 `research/ycode-ade-设计.html` 第 8 节）；那个阶段已结束，之后的界面改动不再要求和 Winc 一致。
+- `third_party/`：vendored 依赖（CUI、libuv、yyjson、SQLite、libghostty-vt、wuffs 头文件）。`tools/` 放构建、vendoring、检查脚本（`check-deps.sh`、`check-cross.sh`）、fuzz 脚本和 Zig 工具链。
+- `research/`：调研报告（本地 HTML）、`bench/`（测试程序和测量脚本）、`notes/`（报告的 Markdown 原稿和资料）。ADE 的总体设计：`ycode-ade-设计.html`；**界面形态（A、C 两个布局预设，标签、窗格、终端按 root）和落地顺序：`ycode-界面形态.html`**；**接下来的五件事（去掉浏览线程按 root 定位、会话草稿、没有会话时的面板、标题栏和面板按钮、层级缩进）：`ycode-root与会话草稿设计.html`**；**异步资源层、调度、流控和远程就绪的设计：`ycode-异步资源设计.html`**；**对话页优化（agent 能力抽象：思考强度、速度档；工具行、子 agent、后台任务、粘贴图片）：`ycode-对话页优化设计.html`**；**和 t3code、Cindy、Orca 的差距与可借鉴之处、补齐的顺序：`ycode-竞品差距与借鉴.html`**（2026-11-27；agent 通信、多 agent 调度、多供应商的源码级拆解在 `cindy_t3code_agent_and_model_research.md`）；Winc 调研：`ycode-ade-winc调研.html`；Winc 参考截图：`winc-ref/`；主报告：`cui-agent-desktop-research.html`；协议、依赖、平台方面的核实结论：`纯C Agent 桌面应用深度调研.html`。
+- 根目录只放构建入口和文档。构建输出都在 `build*/` 里，本地草稿（问题截图等）放在 `tmp/`，两者都不进版本管理。
+
+## 更新依赖
+
+- 更新依赖：`tools/build-libghostty-vt.sh`（换 libghostty-vt 时，把它 `pkg/wuffs` 锁定的 `wuffs-v0.4.c` 也复制到 `third_party/wuffs/`；Linux 的库是不链 libc 编的，Wuffs 的胶水导出弱符号 `calloc`（总是 NULL）和 `free`（什么都不做），静态链接时它们盖过 glibc，ycode 一启动就 abort；脚本对 Linux 的 `.a` 用 objcopy 把这两个改名，需要 `llvm-objcopy` 或 `objcopy`）；Winc 的文件类型表（`theme/kinds.rs`）更新后跑 `tools/winc-file-kinds.py` 重新生成 `src/ui/look/filekinds_table.c`（不要手改）；Winc 的语言表更新后跑 `tools/winc-syntax-langs.py` 重新生成 `src/syntax/lang_table.c`，并按 `tests/unit/data/syntax/README.md` 重新生成差分测试的期望结果。

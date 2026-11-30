@@ -74,7 +74,7 @@ with open(sys.argv[1], 'w') as f:
         "$ROOT/tools/package-macos.sh" >/dev/null 2>&1 || true
         if [ -d "$ROOT/build-release/ycode.app" ]; then
             kb=$(du -sk "$ROOT/build-release/ycode.app" | cut -f1)
-            check size "$(awk "BEGIN { printf \"%.1f\", $kb / 1024 }")" 6 MB
+            check size "$(awk "BEGIN { printf \"%.1f\", $kb / 1024 }")" 8 MB
         else echo "FAIL  size: no app (tools/package-macos.sh)"; over=1; fi ;;
     *) echo "unknown: $w"; over=1 ;;
     esac

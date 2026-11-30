@@ -1,0 +1,31 @@
+# 运行中的会话：排队、插话、停止、额度、通知、休眠、导入、换 agent
+
+从 CLAUDE.md 拆出（2026-11-30）的实现说明，不是规则；规则在根目录的 CLAUDE.md。文中的“上表”“架构约定”指 structure.md 和 core.md。改了这里描述的东西就同步更新这里。
+
+## 排队和插话
+
+- **运行中的会话**（`research/ycode-竞品差距与借鉴.html` 第 4 节，2026-11-27）：agent 运行时发的消息默认排到这一轮之后（`PREF_FOLLOWUP`，⌘↵ 用另一种；CUI 的 `cui_composer_opts.send_while_busy` 和 `CUI_COMPOSER_ALT`），也可以插进正在进行的这一轮（`CMD_PROMPT` 的 i1 为 1；驱动的 `steer`：Claude 在这一轮进行中再写一条 user 消息，实测会被这一轮读到；Codex 用 `turn/steer`，带 `expectedTurnId`，这一轮已结束时返回错误，`yc_ev_steer_failed` 改为排到队首；ACP 不能，照样排队；“/”命令不插话）。插进去的是条目种类 `IT_STEER`（不算新的一轮）。队列在 core（每线程最多 `YC_QUEUE` 条，存在 threads 行的 `queue` 列），`EV_QUEUE` 发给 UI，对话末尾画成带编辑 / 删除 / 立即发送的气泡；一轮正常结束自动发下一条，停止或出错后暂停（重启后也暂停），按“继续”（`CMD_QUEUE` 的 `YC_QUEUE_RESUME`）。
+
+## 停止和强制停止
+
+- 停止请求 `YC_STOP_GRACE`（15 s，测试用 `YCODE_STOP_GRACE`）后线程还在跑就标“无响应”（`EV_STATUS` 的 i2），输入框上方出现“强制停止”（`CMD_FORCE_STOP`：驱动 `shutdown`，杀进程组）；Codex 在这一轮还没有 id 时收到的停止先记下，拿到 id 再发。
+
+## 额度和限额后自动继续
+
+- 额度：Claude 的 `rate_limit_event`、Codex 的 `account/rateLimits/updated` 统一成窗口列表（`yc_ev_limits`，按 agent 缓存在 `RK_AGENTOPTS` 的 `limits:<agent>`），状态栏显示“5h 34% · week 77%”；撞限额（Claude：`rate_limit_event` 为 rejected 且这一轮出错；Codex：`usageLimitExceeded`）时错误条目的 input 带 `continue_at`，到重置时刻加 `YC_LIMIT_MARGIN`（60 s，测试用 `YCODE_LIMIT_MARGIN`）后，如果期间没发过消息就自动继续（这一轮有产出发“Continue where you left off.”，没有就重发原消息），错误下面可以“不用了”（`CMD_NO_AUTO_CONTINUE`）。
+
+## 系统通知
+
+- 系统通知（`os/notify.h`，`PREF_NOTIFY`）：一轮完成、出错、等你批准，只在你没看着这个会话时发；只有一条请求在等时通知上有“允许一次 / 拒绝”，在通知上答复和点卡片一样（`view.c` 的 `notifications`）。macOS 用 UNUserNotificationCenter，**只在 app 包里有**（直接跑 `build/ycode` 没有 bundle id，不发），Windows、Linux 还是空实现（`notify_other.c`）。
+
+## 空闲休眠
+
+- 空闲 agent 休眠：能续会话的（Claude、Codex）空闲 `YC_HIBERNATE_SECONDS`（30 分钟，测试用 `YCODE_HIBERNATE_SECONDS`）且没有待答请求、后台任务、子 agent、排队、限额等待时结束进程（`core.c` 的 `check_hibernation`），下一条消息用原来的会话 id 重新启动。
+
+## 导入已有会话
+
+- 导入已有会话（`core/agent/import.c`、`import_scan.c`、`views/importview.c`）：资源 `RK_IMPORTS` 在 BULK 车道扫 `~/.claude/projects/*/*.jsonl` 和 `~/.codex/sessions/**/rollout-*.jsonl`（最多看 5000 个文件，列最新 200 个，每个读开头 256 KB 取会话 id、文件夹、标题；测试用 `YCODE_IMPORT_HOME`），对话框里点“导入”（`CMD_IMPORT_THREAD`）：IO 车道读文件末尾最多 64 MB，解析成条目（人的话去掉 CLI 包的上下文和命令输出，工具调用带结果，子 agent 的对话不要；最多 `YC_IMPORT_ITEMS` 条，太长的丢掉开头并留一条说明），建成线程并记下会话 id，下一条消息就接着那个会话；文件夹还不是项目时先走信任对话框。导入的会话没有 checkpoint，不能回退到导入前的轮次。入口：命令面板、还没有任何会话时的空白页。
+
+## 同会话换 agent（交接）
+
+- **同会话换 agent 和 MCP 服务**（`research/ycode-竞品差距与借鉴.html` 8、11 节，2026-11-27）：会话开始后输入框的 agent 块是“把这个会话换给”菜单（`CMD_SET_AGENT`：没说过话的照旧直接换；说过话的由 `core.c` 的 `switch_agent` 结束旧 agent、丢掉它的会话 id，记下当时的轮数 `handoff_turn`，对话里加一条说明）；换过之后的第一条消息由 `core/agent/handoff.c` 把之前的对话（人的话、回复各截到 4 KB，工具调用一行加输出的第一行，超过 48 KB 丢掉最早的）写在前面交给新 agent，条目里只显示这条消息本身；换过 agent 的会话不能回退（两个 agent 都没有那些轮次的会话）。

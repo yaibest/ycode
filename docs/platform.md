@@ -1,0 +1,18 @@
+# 平台陷阱（子进程、PTY、权限、签名）
+
+从 CLAUDE.md 拆出（2026-11-30）的实现说明，不是规则；规则在根目录的 CLAUDE.md。文中的“上表”“架构约定”指 structure.md 和 core.md。改了这里描述的东西就同步更新这里。
+
+## 平台陷阱
+
+实现文件（都在 `src/os/`）：`proc_posix.c` / `proc_win.c`、`pty_posix.c` / `pty_win.c`、`win32.c`、`env.c`。
+
+- **GUI 启动拿不到 shell 的 PATH。** 从 Dock 或开始菜单启动时，应用没有用户 shell 里的 PATH，启动时要用 `$SHELL -i -l -c` 捕获一次环境并缓存，做法参考 VS Code 和 Zed。捕获在 core 的单独线程里做（`core.c` 的 `env_thread`）。读数据库、列目录、读写文件这些用不到它的照常立即处理；要启动程序的命令（agent、终端、git、格式化、搜索、废纸篓，见 `needs_env`）在它就绪前按顺序排队，就绪后再执行；需要 git 的资源（改动行标记、分支……）先记下，就绪后再算。环境只能在 `yc_env_ready()` 之后读（它在另一个线程里写入）。shell 配置慢时（1 秒以上），会话、文件树和文件也是秒出。
+- **Windows 子进程**：
+  - 用 `STARTUPINFOEXW` 加 `PROC_THREAD_ATTRIBUTE_HANDLE_LIST` 控制句柄继承。
+  - 每个 agent 一个不允许 breakaway 的 Job Object，才能杀掉整棵进程树（libuv 的全局 job 允许 breakaway）。
+  - 自己按 PATHEXT 解析可执行文件路径（libuv 不处理 PATHEXT）。
+- **`.cmd` 脚本与 BatBadBut**：npm 安装的 CLI 在 Windows 上多是 `.cmd` 脚本，经 `cmd.exe` 传参有注入风险。尽量解析成 `node.exe` 加脚本路径直接启动；用户输入一律走 stdin，不拼进命令行参数。
+- **ConPTY**：管道必须同步读写，每个会话的输入和输出各占一个线程；`ClosePseudoConsole` 可能阻塞，要在 UI 线程之外调用，并持续读输出直到管道断开。需要较新行为时，随应用附带 NuGet 包里的 `conpty.dll` 和 `OpenConsole.exe`。
+- **macOS 后台进程的隐私权限**：`ycode --core` 用 `responsibility_spawnattrs_setdisclaim` 拉起时它自己负责（访问“文稿”等记在它名下，不随窗口进程，Orca 踩过的坑），但只对 app 包里的可执行文件这样做：开发构建（`build/ycode`，在 `/Volumes/WorkSpace` 这样单独的卷上）带 disclaim 时会卡在 dyld 打开自己（在等“可移除的卷”的授权提示），2026-11-28 实测。`YCODE_CORE_DISCLAIM=0/1` 可以强制。
+- **macOS 隐私权限（TCC）和签名**（2026-11-29，设置的“权限”页 `views/permsview.c`、`os/perms.h`、core 的 `fs/perms.c`）：权限记在“负责进程”名下：从 ycode.app 启动时是 ycode（core 被 disclaim，agent、终端、git 都算 ycode 的）；直接运行 `build/ycode` 时是启动它的终端（`yc_perm_owner`，页面上写明是哪个 app）。TCC 按签名认 app：ad hoc 签名的指定要求是 cdhash，**每次构建都变，系统会忘掉已给的权限、重新询问**；`tools/make-dev-cert.sh` 在单独的 keychain（`~/Library/Keychains/ycode-dev.keychain-db`，密码写在脚本里，只放这张证书，不要管理员密码）里建一张自签名、不受信任的“ycode dev”证书，codesign 按 SHA-1 用它签，指定要求变成“identifier + 证书 leaf”，构建之间不变（`--remove` 删掉并恢复 keychain 列表）。页面（RK_PERMS 和窗口自己读的，都不弹窗）：权限记在谁名下和签名、完全磁盘访问（读 `~/Library/Application Support/com.apple.TCC/TCC.db`）、通知（`yc_notify_status` / `_request`）、开发者工具 / 本地网络 / 自动化（系统不给状态，只打开对应的系统设置面板）；页面开着时每 2 s 重读一次。不逐个列文件夹（桌面、文稿、其他磁盘）：第一次用到时系统自己会问（2026-11-29 用户决定），`Info.plist` 有各项的用途说明。自测 PERMS。
+- **macOS 分发**：Developer ID 签名 + hardened runtime + notarytool 公证 + staple。不能开 App Sandbox（要启动用户安装的 CLI），所以不上 Mac App Store。
