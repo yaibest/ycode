@@ -1056,6 +1056,7 @@ static void handle(yc_msg *m) {
     case CMD_AUTOMATION_SET: yc_auto_set((int64_t)m->ver, m->s1); break;
     case CMD_AUTOMATION_DELETE: yc_auto_delete((int64_t)m->ver); break;
     case CMD_AUTOMATION_RUN: yc_auto_run_now((int64_t)m->ver); break;
+    case CMD_BG_STOP: if (t && t->drv && t->driver->bg_stop && yc_bg_stoppable(t, m->s1)) t->driver->bg_stop(t, m->s1); break;   /* F5 */
     case CMD_NEW_THREAD: {   /* blob: the worktree's options (JSON, worktree.c), when it has one */
         char *opts = m->blob && m->nblob && m->nblob < 4096 ? yc_strndup(m->blob, m->nblob) : NULL;
         cmd_new_thread(m->project, m->s1, m->i1 != 0, m->s2, m->s3, m->s4, opts, NULL);

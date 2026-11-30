@@ -180,10 +180,12 @@ def turn(text):
         assistant([{"type": "tool_use", "id": bash, "name": "Bash", "input": {"command": "sleep 2", "description": "wait a little", "run_in_background": True}}])
         send({"type": "system", "subtype": "background_tasks_changed", "tasks": [{"task_id": "bg1", "task_type": "local_bash", "description": "wait a little"}]})
         send({"type": "system", "subtype": "task_started", "task_id": "bg1", "tool_use_id": bash, "is_backgrounded": True, "task_type": "local_bash"})
-        tool_result(bash, "Command running in background with ID: bg1.")
+        out = os.path.join(os.environ.get("YCODE_DATA_DIR", "/tmp"), "mock-bg1.output")   # F5: its output, as Claude Code names it
+        with open(out, "w") as f: f.write("".join("line %d of the background output\n" % k for k in range(1, 41)))
+        tool_result(bash, "Command running in background with ID: bg1. Output is being written to: %s" % out)
         say("Started it.")
         def ended():
-            time.sleep(1.5)
+            time.sleep(4.0 if "long" in text else 1.5)
             send({"type": "system", "subtype": "task_notification", "task_id": "bg1", "tool_use_id": bash, "status": "completed", "summary": "done"})
             send({"type": "system", "subtype": "background_tasks_changed", "tasks": []})
         threading.Thread(target=ended, daemon=True).start()

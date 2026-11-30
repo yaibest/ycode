@@ -183,3 +183,6 @@ chat-find = Find in this conversation
 chat-find-prev = Previous
 chat-find-next = Next
 chat-find-close = Close
+chat-background-output = Show its output
+chat-background-stop = Stop it
+chat-background-no-output = No output yet.

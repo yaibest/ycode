@@ -1467,3 +1467,59 @@ void yc_items_unsub(int64_t thread, int client) {
     t->items_watched &= ~yc_client_bit((uint32_t)client);
     if (!t->items_watched) t->unwatched_since = yc_now();
 }
+
+/* F5: a background task's output file, from its line in t->bg ("id \t kind \t what \t flags \t path"); malloc'd, NULL none.
+ * The loop's (res.c gives it to RK_BGOUT's computing as its extra) */
+char *yc_bg_output_path(int64_t thread, const char *task) {
+    yc_thread *t = yc_thread_get(thread);
+    if (!t || !task) return NULL;
+    size_t tn = strlen(task);
+    for (const char *line = t->bg; line && *line;) {
+        const char *end = strchr(line, '\n');
+        size_t n = end ? (size_t)(end - line) : strlen(line);
+        if (n > tn && !strncmp(line, task, tn) && line[tn] == '\t') {
+            const char *f = line;
+            for (int k = 0; k < 4 && f; k++) { f = memchr(f, '\t', (size_t)(line + n - f)); if (f) f++; }
+            return f && f < line + n && *f == '/' ? yc_strndup(f, (size_t)(line + n - f)) : NULL;
+        }
+        line = end ? end + 1 : NULL;
+    }
+    return NULL;
+}
+
+bool yc_bg_stoppable(yc_thread *t, const char *task) {   /* its line's flags have "s" */
+    size_t tn = task ? strlen(task) : 0;
+    for (const char *line = t->bg; tn && line && *line;) {
+        const char *end = strchr(line, '\n');
+        size_t n = end ? (size_t)(end - line) : strlen(line);
+        if (n > tn && !strncmp(line, task, tn) && line[tn] == '\t') {
+            const char *f = line;
+            for (int k = 0; k < 3 && f; k++) { f = memchr(f, '\t', (size_t)(line + n - f)); if (f) f++; }
+            return f && f < line + n && *f == 's';
+        }
+        line = end ? end + 1 : NULL;
+    }
+    return false;
+}
+
+/* RK_BGOUT (the IO lane): the end of the file the extra names, cut on a line's start; "" none yet */
+char *yc_res_bgout(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
+    (void)root; (void)key;
+    if (!extra || !*extra) { *n = 0; return yc_strdup(""); }
+    FILE *f = fopen(extra, "rb");
+    if (!f) { *n = 0; return yc_strdup(""); }   /* not written yet */
+    fseek(f, 0, SEEK_END);
+    long size = ftell(f);
+    long from = size > (long)YC_BGOUT_TAIL ? size - (long)YC_BGOUT_TAIL : 0;
+    fseek(f, from, SEEK_SET);
+    char *buf = malloc((size_t)(size - from) + 1);
+    if (!buf) { fclose(f); *err = yc_strdup(YC_T("core-load-failed")); return NULL; }
+    size_t got = fread(buf, 1, (size_t)(size - from), f);
+    fclose(f);
+    buf[got] = 0;
+    size_t skip = 0;
+    if (from > 0) { const char *nl = memchr(buf, '\n', got); if (nl) skip = (size_t)(nl - buf) + 1; }   /* a whole first line */
+    if (skip) memmove(buf, buf + skip, got - skip + 1);
+    *n = got - skip;
+    return buf;
+}

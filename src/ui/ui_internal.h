@@ -549,6 +549,8 @@ void ui_keys_load(const char *json, size_t n);   /* settings.c: "keys.bindings" 
 void ui_keys_recording(bool on);                 /* the settings' recorder has the keyboard */
 bool ui_key_capture(cui_ctx *ui, cui_key_combo *out, bool *cancel);
 int ui_settings_test_conflicts(void);            /* settingsview.c, self test: rows in conflict */   /* the combination pressed this frame (the recorder) */
+int ui_chat_test_bg_output(void);   /* self test (F5): the open background task's output bytes, -1 none */
+void ui_chat_test_bg_open(int64_t thread, const char *id);
 void ui_chat_test_find(const char *q);   /* self test (F3): the conversation's ⌘F with this query */
 int ui_chat_test_find_hits(int *cur);
 void ui_chat_test_find_next(void);

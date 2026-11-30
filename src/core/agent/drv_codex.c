@@ -45,6 +45,8 @@ typedef struct {
     char *steer_text;
     bool cancel_wanted;       /* a stop asked before the turn had its id: sent once it has */
     int64_t limit_resets;     /* the latest reset among the windows used up (account/rateLimits/updated), 0 none */
+    int64_t bg_list_req;      /* F5: thread/backgroundTerminals/list asked to stop bg_stop_item (its processId is in the list) */
+    char *bg_stop_item;
 } cx_sess;
 
 static cx_sess *sess(yc_thread *t) { return t->drv; }
@@ -341,7 +343,7 @@ static void report_background(yc_thread *t) {
     yc_buf b = { 0 };
     for (int i = 0; i < s->nrun; i++) {
         char line[YC_BG_WHAT + 96];
-        snprintf(line, sizeof line, "%.40s\tshell\t%.*s\n", s->run[i].id, YC_BG_WHAT, s->run[i].what ? s->run[i].what : "");
+        snprintf(line, sizeof line, "%.40s\tshell\t%.*s\ts\t\n", s->run[i].id, YC_BG_WHAT, s->run[i].what ? s->run[i].what : "");   /* s: stoppable */
         yc_buf_puts(&b, line);
     }
     yc_ev_background(t, b.p);
@@ -725,6 +727,23 @@ static void on_response(yc_thread *t, int64_t id, yyjson_val *msg) {
     yyjson_val *result = yyjson_obj_get(msg, "result");
     yyjson_val *error = yyjson_obj_get(msg, "error");
     const char *emsg = error ? yc_jstr(error, "message") : NULL;
+    if (id && id == s->bg_list_req) {   /* F5: the running ones listed: the one asked stopped by its process */
+        s->bg_list_req = 0;
+        size_t i, n;
+        yyjson_val *x;
+        yyjson_arr_foreach(yyjson_obj_get(result, "data"), i, n, x) {
+            const char *item = yc_jstr(x, "itemId"), *proc = yc_jstr(x, "processId");
+            if (!item || !proc || !s->bg_stop_item || strcmp(item, s->bg_stop_item)) continue;
+            yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+            yyjson_mut_val *p = yyjson_mut_obj(d);
+            yyjson_mut_obj_add_strcpy(d, p, "threadId", t->session);
+            yyjson_mut_obj_add_strcpy(d, p, "processId", proc);
+            yc_rpc_request_by(s->rpc, "thread/backgroundTerminals/terminate", d, p, 30);
+        }
+        free(s->bg_stop_item);
+        s->bg_stop_item = NULL;
+        return;
+    }
     if (id == s->init_id) {
         s->init_id = 0;
         if (error) { yc_ev_turn_ended(t, NULL, emsg ? emsg : "codex app-server refused to initialize."); yc_rpc_kill(s->rpc); return; }
@@ -855,6 +874,7 @@ static void free_sess(cx_sess *s) {
     for (int i = 0; i < s->nsubs; i++) { free(s->subs[i].thread); free(s->subs[i].row); }
     free(s->skills_json);
     free(s->steer_text);   /* a steer still in flight when the agent went */
+    free(s->bg_stop_item);
     free(s);
 }
 
@@ -934,6 +954,9 @@ static bool start(yc_thread *t) {
     yyjson_mut_obj_add_str(d, info, "title", "ycode");
     yyjson_mut_obj_add_str(d, info, "version", "0.2.0");
     yyjson_mut_obj_add_val(d, p, "clientInfo", info);
+    yyjson_mut_val *caps = yyjson_mut_obj(d);   /* F5: the backgroundTerminals methods (checked with codex 0.172 on 2026-12-01) */
+    yyjson_mut_obj_add_bool(d, caps, "experimentalApi", true);
+    yyjson_mut_obj_add_val(d, p, "capabilities", caps);
     s->init_id = yc_rpc_request_by(s->rpc, "initialize", d, p, 30);   /* G5 */
     return true;
 }
@@ -1055,6 +1078,18 @@ static bool drv_steer(yc_thread *t, const char *text, const yc_files *files) {
     return true;
 }
 
+/* F5: a command left running after its turn, stopped: the list says its process, then terminate (on_response) */
+static bool drv_bg_stop(yc_thread *t, const char *task) {
+    cx_sess *s = t->drv ? sess(t) : NULL;
+    if (!s || !s->rpc || !t->session || !task || s->bg_list_req) return false;
+    yc_replace(&s->bg_stop_item, task);
+    yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *p = yyjson_mut_obj(d);
+    yyjson_mut_obj_add_strcpy(d, p, "threadId", t->session);
+    s->bg_list_req = yc_rpc_request_by(s->rpc, "thread/backgroundTerminals/list", d, p, 30);
+    return true;
+}
+
 const yc_driver YC_DRIVER_CODEX = {
-    "codex", drv_prompt, drv_cancel, drv_answer, drv_set_config, drv_shutdown, drv_can_rollback, drv_rollback, drv_steer,
+    "codex", drv_prompt, drv_cancel, drv_answer, drv_set_config, drv_shutdown, drv_can_rollback, drv_rollback, drv_steer, drv_bg_stop,
 };

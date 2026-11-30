@@ -132,3 +132,6 @@ chat-find = 在这个对话里查找
 chat-find-prev = 上一个
 chat-find-next = 下一个
 chat-find-close = 关闭
+chat-background-output = 查看输出
+chat-background-stop = 停止它
+chat-background-no-output = 还没有输出。

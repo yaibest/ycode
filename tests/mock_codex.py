@@ -11,6 +11,7 @@ first is announced the older way (collabAgentToolCall spawnAgent, with its promp
 import json, sys, threading, time, uuid
 
 LOCK = threading.Lock()
+BG = {}       # F5: commands left running: item id -> (turn, item)
 ACTIVE = {}   # a "steady" turn running in a thread: its id; turn/steer goes into it
 STEERS = []
 LIMITED = []
@@ -116,6 +117,12 @@ def turn(text, tid=None):
                 item(MAIN, tid, act, True)
         delta(MAIN, tid, m, "Done.")
         item(MAIN, tid, {"type": "agentMessage", "id": m, "text": "I split it into two lines. Done."}, True)
+    elif "background" in text:   # F5: a command left running past the turn, until thread/backgroundTerminals/terminate
+        cmd = {"type": "commandExecution", "id": "bgc-1", "command": "/bin/zsh -lc 'sleep 600'", "commandActions": [], "status": "inProgress"}
+        item(MAIN, tid, cmd, False)
+        BG["bgc-1"] = (tid, cmd)
+        delta(MAIN, tid, m, "Started it.")
+        item(MAIN, tid, {"type": "agentMessage", "id": m, "text": "Started it."}, True)
     elif text.startswith("skill:"):   # a skill sent as its own input: said back
         _, name, rest = text.split(":", 2)
         said = "Used the skill %s: %s" % (name, rest)
@@ -217,6 +224,15 @@ for line in sys.stdin:
             "modelContextWindow": 100000}})
         item(MAIN, ct, {"type": "contextCompaction", "id": cid}, True)
         note("turn/completed", {"threadId": MAIN, "turn": {"id": ct, "status": "completed"}})
+    elif method == "thread/backgroundTerminals/list":   # F5 (experimental API)
+        send({"id": rid, "result": {"data": [{"itemId": k, "processId": "proc-" + k, "command": v[1]["command"], "cwd": "/"} for k, v in BG.items()],
+                                    "nextCursor": None}})
+    elif method == "thread/backgroundTerminals/terminate":
+        k = msg.get("params", {}).get("processId", "")[5:]
+        send({"id": rid, "result": {}})
+        if k in BG:
+            tid0, cmd = BG.pop(k)
+            item(MAIN, tid0, dict(cmd, status="failed", exitCode=143, aggregatedOutput=""), True)
     elif method == "turn/interrupt":
         STOPPED.add(msg.get("params", {}).get("turnId"))
         send({"id": rid, "result": {}})

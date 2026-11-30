@@ -241,6 +241,8 @@ void yc_auto_set(int64_t id, const char *json); /* CMD_AUTOMATION_SET */
 void yc_auto_delete(int64_t id);                /* CMD_AUTOMATION_DELETE */
 void yc_auto_run_now(int64_t id);               /* CMD_AUTOMATION_RUN */
 int64_t yc_bot_now(void);                       /* the bots' clock (YCODE_NOW_OFFSET moves it on, for the self tests) */
+char *yc_bg_output_path(int64_t thread, const char *task);   /* state.c, F5: a background task's output file, NULL none */
+bool yc_bg_stoppable(yc_thread *t, const char *task);
 bool yc_bot_name_ok(const char *name);          /* botfiles.c: letters, digits, spaces, hyphens, CJK; 1-40 characters */
 char *yc_bot_agents_md(const char *name, const char *soul, size_t soul_n, const char *memory, size_t memory_n);
 enum { YC_AUTO_WAIT, YC_AUTO_RUN, YC_AUTO_MISSED };
@@ -349,6 +351,8 @@ struct yc_driver {
     /* puts a message into the turn running now; false when it cannot (no such way, no turn): the core queues it.
      * NULL: the agent has none. One that fails later says so with yc_ev_steer_failed */
     bool (*steer)(yc_thread *t, const char *text, const yc_files *files);
+    /* F5: stops a background task of its (the id as yc_ev_background listed it); false when it cannot. NULL: no way */
+    bool (*bg_stop)(yc_thread *t, const char *task);
 };
 
 extern const yc_driver YC_DRIVER_ACP, YC_DRIVER_CLAUDE, YC_DRIVER_CODEX;

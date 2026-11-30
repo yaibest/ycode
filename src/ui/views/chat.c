@@ -767,6 +767,34 @@ void ui_chat_reveal(ui_thread *t, int seq) {   /* the conversation goes to its c
 
 void ui_chat_test_agents(int *rows, int *cards, int *open) { *rows = agent_rows_built; *cards = flashed_in_view; *open = cards_open; }
 
+/* F5: a background task's output (RK_BGOUT: its file's end), asked again each second while it is open; in a scroll area
+ * as high as its text up to BG_OUT_H, at its end */
+#define BG_OUT_H 150   /* (the bar sits over the composer: room for it there) */
+static char bg_open[48];
+static int64_t bg_open_thread;
+static int bg_out_bytes = -1;   /* self test */
+int ui_chat_test_bg_output(void) { return bg_out_bytes; }
+void ui_chat_test_bg_open(int64_t thread, const char *id) { snprintf(bg_open, sizeof bg_open, "%s", id); bg_open_thread = thread; }
+
+static void bg_output(cui_ctx *ui, ui_thread *t, const char *id) {
+    yc_rkey key = { RK_BGOUT, t->id, 0, id };
+    const ui_res *r = ui_res_use(key, YC_PRIO_VISIBLE);
+    static double asked;
+    double now = cui_time(ui);
+    if (now - asked >= 1) { asked = now; ui_res_refresh(key); }
+    cui_request_wakeup(ui, 1);
+    bg_out_bytes = r->blob ? (int)r->n : -1;
+    const char *text = r->blob && *r->blob ? r->blob : TR(chat_background_no_output);
+    cui_scroll_info si = cui_scroll_get(ui, "bg-out");
+    float h = si.content_h > 0 && si.content_h < BG_OUT_H ? si.content_h : BG_OUT_H;
+    cui_box(ui, .width = CUI_FILL, .pad_x = 24, .pad_bottom = 4) {
+        cui_scroll(ui, .id = "bg-out", .width = CUI_FILL, .height = CUI_PX(h)) {
+            cui_selectable(ui, "bg-sel") { kit_text(ui, text, .small = true, .mono = true, .fill = true, .tone = r->blob && *r->blob ? KIT_TONE_TEXT : KIT_TONE_DIM); }
+        }
+    }
+    if (si.content_h > h) cui_scroll_jump(ui, "bg-out", si.content_h - h);   /* its newest lines */
+}
+
 static void activity_bar(cui_ctx *ui, ui_thread *t) {
     const yc_palette *p = ui_pal();
     double now = cui_time(ui);
@@ -823,20 +851,38 @@ static void activity_bar(cui_ctx *ui, ui_thread *t) {
             agent_rows_built++;
             if (running) cui_request_wakeup(ui, 1.0f / 60);
         }
-        for (const char *line = t->bg; line && *line;) {   /* the background tasks: "id \t kind \t what" */
+        for (const char *line = t->bg; line && *line;) {   /* the background tasks: "id \t kind \t what \t flags \t output file" */
             const char *end = strchr(line, '\n');
             size_t n = end ? (size_t)(end - line) : strlen(line);
-            const char *kind = memchr(line, '\t', n), *what = kind ? memchr(kind + 1, '\t', (size_t)(line + n - kind - 1)) : NULL;
-            bool agent = kind && !strncmp(kind + 1, "agent", 5);
+            const char *f[5] = { line, NULL, NULL, NULL, NULL };   /* its fields' starts */
+            for (int k = 1; k < 5 && f[k - 1]; k++) { const char *tab = memchr(f[k - 1], '\t', (size_t)(line + n - f[k - 1])); f[k] = tab ? tab + 1 : NULL; }
+            size_t len[5];
+            for (int k = 0; k < 5; k++) len[k] = !f[k] ? 0 : k < 4 && f[k + 1] ? (size_t)(f[k + 1] - f[k] - 1) : (size_t)(line + n - f[k]);
+            bool agent = f[1] && !strncmp(f[1], "agent", 5), stoppable = f[3] && len[3] && f[3][0] == 's', has_out = f[4] && len[4];
+            char id[48];
+            snprintf(id, sizeof id, "%.*s", (int)(len[0] < sizeof id ? len[0] : sizeof id - 1), line);
+            bool open = !strcmp(bg_open, id) && bg_open_thread == t->id;
             item_row_paint rp;
             memset(&rp, 0, sizeof rp);
-            snprintf(rp.verb, sizeof rp.verb, "%s%.*s", agent ? TR(chat_background_agent) : "", what ? (int)(line + n - what - 1) : 0, what ? what + 1 : "");
+            snprintf(rp.verb, sizeof rp.verb, "%s%.*s", agent ? TR(chat_background_agent) : "", f[2] ? (int)len[2] : 0, f[2] ? f[2] : "");
             rp.icon = agent ? TK_AGENT : TK_EXECUTE;
             rp.mark = 1;
             rp.shimmer = true;
             rp.now = now;
+            rp.chevron = has_out;
+            rp.angle = open ? 1.5707963f : 0;
             cui_push_id_int(ui, 100000 + bg_lines_built++);
-            ui_painted(ui, "bg", CUI_FILL, CUI_PX(UI_TREE_ROW), paint_item_row, &rp, sizeof rp);
+            cui_row(ui, .width = CUI_FILL, .align = CUI_ALIGN_CENTER) {
+                rp.hovered = has_out && ui_hovering(ui, "bg");
+                if (ui_painted(ui, "bg", CUI_FILL, CUI_PX(UI_TREE_ROW), paint_item_row, &rp, sizeof rp).clicked && has_out) {   /* F5: its output */
+                    if (open) bg_open[0] = 0;
+                    else { snprintf(bg_open, sizeof bg_open, "%s", id); bg_open_thread = t->id; }
+                    open = !open;
+                }
+                if (rp.hovered) { cui_set_cursor(ui, CUI_CURSOR_HAND); kit_tooltip(ui, TR(chat_background_output), 0); }
+                if (stoppable && kit_icon_button(ui, CUI_ICON_SQUARE, TR(chat_background_stop))) ui_cmd(CMD_BG_STOP, 0, t->id, id, NULL, 0, 0);
+            }
+            if (open && has_out) bg_output(ui, t, id);
             cui_pop_id(ui);
             cui_request_wakeup(ui, 1.0f / 60);
             line = end ? end + 1 : NULL;

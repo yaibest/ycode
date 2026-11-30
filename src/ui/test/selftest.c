@@ -1189,6 +1189,56 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.0;
             break;
         }
+        if (getenv("YCODE_SELFTEST_BGTASKS") && yc_now() - S.step_t > 1.5) {
+            /* F5: Claude's background shell shows its output (its file, named in its result); Codex's command left running is
+             * stopped from its row (thread/backgroundTerminals: list, terminate) */
+            static int phase, shown, listed, stopped;
+            static double at;
+            static int64_t proj;
+            ui_thread *w = model_thread(M.selected);
+            if (phase == 0 || phase == 3) {
+                if (!t && !proj) break;
+                if (!proj) proj = t->project;
+                M.select_next_new = proj;
+                yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
+                m->project = proj;
+                m->s1 = yc_strdup(phase == 0 ? "mock-claude" : "mock-codex");
+                m->s2 = yc_strdup(phase == 0 ? "background long" : "background");
+                yc_core_send(m);
+                at = yc_now(); phase++; break;
+            }
+            if (phase == 1) {   /* Claude's: listed with its file, opened */
+                if (STILL_WAITING(!w || !w->bg || !strstr(w->bg, "mock-bg1.output"), at, 20)) break;
+                w->tray_open = true;
+                ui_chat_test_bg_open(w->id, "bg1");
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {
+                if (STILL_WAITING(ui_chat_test_bg_output() <= 0, at, 10)) break;
+                static double seen;
+                if (!seen) seen = yc_now();
+                if (yc_now() - seen < 0.8) break;   /* (scrolled to its end) */
+                shown = ui_chat_test_bg_output() > 100;
+                shot("bg-output");
+                phase = 3; break;
+            }
+            if (phase == 4) {   /* Codex's: listed as stoppable, stopped */
+                if (STILL_WAITING(!w || !w->bg || !strstr(w->bg, "bgc-1"), at, 20)) break;
+                listed = strstr(w->bg, "\ts\t") != NULL;
+                ui_cmd(CMD_BG_STOP, 0, w->id, "bgc-1", NULL, 0, 0);
+                at = yc_now(); phase = 5; break;
+            }
+            if (phase == 5) {
+                if (STILL_WAITING(w && w->bg && strstr(w->bg, "bgc-1"), at, 10)) break;
+                stopped = 1;
+                phase = 6; break;
+            }
+            if (S.shot_pending) break;
+            fprintf(stderr, "selftest: bgtasks shown=%d listed=%d stopped=%d\n", shown, listed, stopped);
+            clear_env("YCODE_SELFTEST_BGTASKS");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_SEARCHWORDS") && yc_now() - S.step_t > 1.5) {
             /* F3: words only in an old conversation's text (not its title: "two sentence summary" is past the 60 characters of
              * the base thread's first message): found by the thread list's search, opened at that item; then ⌘F there */

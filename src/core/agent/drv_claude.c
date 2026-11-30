@@ -43,7 +43,50 @@ typedef struct {
     int64_t limited_until;        /* rate_limit_event said "rejected": its reset (Unix s); a turn failing now hit that limit */
     bool resumed, inited;         /* started with --resume; its system/init came (G3: an exit before it is a session it could not open) */
     yc_files *first_files;        /* the first message's files, sent again to a new session when the stored one could not be opened */
+    struct { char id[48]; char *path; } bg_out[YC_BG_TASKS];   /* F5: a background shell's output file, from its tool result */
+    int nbg_out;                  /* (a ring: the oldest replaced past YC_BG_TASKS) */
+    char *bg_base;                /* the last list, "id \t kind \t what" a line: sent again with the paths as they come */
 } cl_sess;
+
+/* F5: "Command running in background with ID: <id>. Output is being written to: <path>" (Claude Code's Bash result): kept */
+static void note_bg_output(cl_sess *s, const char *out) {
+    const char *a = out ? strstr(out, "with ID: ") : NULL, *b = out ? strstr(out, "Output is being written to: ") : NULL;
+    if (!a || !b) return;
+    a += 9;
+    b += 28;
+    size_t an = strcspn(a, ". \n"), bn = strcspn(b, "\n");
+    while (bn && (b[bn - 1] == ' ' || b[bn - 1] == '.' || b[bn - 1] == '\r')) bn--;
+    if (!an || an >= sizeof s->bg_out[0].id || !bn || bn > 1024 || b[0] != '/') return;   /* an absolute path */
+    int k = s->nbg_out++ % YC_BG_TASKS;
+    snprintf(s->bg_out[k].id, sizeof s->bg_out[k].id, "%.*s", (int)an, a);
+    free(s->bg_out[k].path);
+    s->bg_out[k].path = yc_strndup(b, bn);
+}
+
+static const char *bg_output(cl_sess *s, const char *id) {
+    for (int k = 0; k < YC_BG_TASKS && k < s->nbg_out; k++) if (!strcmp(s->bg_out[k].id, id)) return s->bg_out[k].path;
+    return NULL;
+}
+
+/* the list as the core takes it: "id \t kind \t what \t flags \t output file" (no stop for Claude: flags empty) */
+static void emit_bg(yc_thread *t) {
+    cl_sess *s = t->drv;
+    yc_buf b = { 0 };
+    for (const char *line = s->bg_base; line && *line;) {
+        const char *end = strchr(line, '\n');
+        size_t n = end ? (size_t)(end - line) : strlen(line);
+        char id[48];
+        snprintf(id, sizeof id, "%.*s", (int)strcspn(line, "\t"), line);
+        const char *path = bg_output(s, id);
+        yc_buf_append(&b, line, n);
+        yc_buf_puts(&b, "\t\t");
+        if (path) yc_buf_puts(&b, path);
+        yc_buf_puts(&b, "\n");
+        line = end ? end + 1 : NULL;
+    }
+    yc_ev_background(t, b.p);
+    yc_buf_free(&b);
+}
 
 static cl_sess *sess(yc_thread *t) { return t->drv; }
 static void drv_prompt(yc_thread *t, const char *text, const yc_files *files);
@@ -350,6 +393,7 @@ static void on_user(yc_thread *t, yyjson_val *msg) {
         bool sub = false;   /* its sub-agent goes on: the result is only that it started */
         for (int k = 0; tid && k < sess(t)->nagents; k++) sub |= !strcmp(sess(t)->agents[k], tid);
         yc_ev_tool(t, tid, NULL, NULL, err ? TS_FAILED : sub ? TS_RUNNING : TS_DONE, NULL, out ? out : "");
+        if (out && strstr(out, "Output is being written to: ")) { note_bg_output(sess(t), out); emit_bg(t); }
         if (!sub) yc_sub_thread_end(yc_sub_thread_of(t, tid), err);   /* a sub-agent that ran in the foreground: its result is its end */
         free(out);
     }
@@ -580,10 +624,12 @@ static void on_system(yc_thread *t, yyjson_val *msg) {
             char line[YC_BG_WHAT + 96];
             snprintf(line, sizeof line, "%.40s\t%s\t%.*s\n", id, type && !strcmp(type, "local_agent") ? "agent" : "shell",
                      YC_BG_WHAT, what ? what : "");
-            for (char *c = line; *c && c[1]; c++) if (*c == '\n' && c[1]) *c = ' ';   /* one line a task */
+            for (char *c = line; *c && c[1]; c++) if ((*c == '\n' || *c == '\r') && c[1]) *c = ' ';   /* one line a task */
             yc_buf_puts(&b, line);
         }
-        yc_ev_background(t, b.p);
+        free(s->bg_base);
+        s->bg_base = b.p ? yc_strdup(b.p) : NULL;
+        emit_bg(t);   /* F5: with the output files known */
         yc_buf_free(&b);
     } else if (!strcmp(sub, "task_progress")) {   /* a sub-agent's tokens so far */
         yyjson_val *u = yyjson_obj_get(msg, "usage");
@@ -663,6 +709,8 @@ static void on_message(yc_rpc *r, yyjson_val *msg, void *u) {
 
 static void free_sess(cl_sess *s) {
     free(s->model); free(s->mode); free(s->effort); free(s->models_json);
+    for (int k = 0; k < YC_BG_TASKS; k++) free(s->bg_out[k].path);
+    free(s->bg_base);
     for (int k = 0; k < s->nagents; k++) free(s->agents[k]); free(s->last_assistant_uuid); free(s->resume_at);
     yc_files_free(s->first_files);
     free(s);
