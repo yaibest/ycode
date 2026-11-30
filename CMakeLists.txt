@@ -73,7 +73,7 @@ set(YC_CORE
     src/core/agent/agents.c src/core/agent/acp.c src/core/agent/jsonl.c src/core/agent/import.c src/core/agent/import_scan.c src/core/agent/handoff.c src/core/agent/accounts.c src/core/agent/providers.c src/core/agent/modellist.c src/core/agent/login.c
     src/core/mcp/http.c src/core/mcp/mcp.c
     src/core/agent/drv_acp.c src/core/agent/drv_claude.c src/core/agent/drv_codex.c
-    src/core/git/gitops.c src/core/git/gitrepos.c src/core/git/jobs.c
+    src/core/git/gitops.c src/core/git/gitrepos.c src/core/git/jobs.c src/core/git/worktree.c
     src/core/fs/files.c src/core/fs/watch.c src/core/fs/backup.c src/core/fs/attach.c src/core/fs/search.c src/core/fs/format.c src/core/fs/formatters.c src/core/fs/perms.c
     src/core/term/termhost.c src/core/term/runconfig.c)
 # ui: the client, on the UI thread
@@ -167,11 +167,11 @@ file(GLOB YCODE_UNIT_TESTS CONFIGURE_DEPENDS tests/unit/*.c)
 if(WIN32)
     set(YC_UNIT_OS src/os/env.c src/os/proc.c src/os/proc_win.c src/os/win32.c src/core/sched.c)
 else()
-    set(YC_UNIT_OS src/os/env.c src/os/proc.c src/os/proc_posix.c src/core/sched.c)
+    set(YC_UNIT_OS src/os/env.c src/os/proc.c src/os/proc_posix.c src/os/pty_posix.c src/core/sched.c)
 endif()
 add_executable(ycode_unit ${YCODE_UNIT_TESTS}
                ${YC_BASE} ${YC_PROTO} ${YC_TEXT_CORE} ${YC_TEXT_UI} ${YC_SYNTAX_CORE} ${YC_SYNTAX_UI} ${YC_MEDIA} ${YC_DIAGRAM}
-               src/core/fs/formatters.c src/core/term/runconfig.c src/core/agent/import.c src/core/agent/handoff.c src/core/agent/modellist.c src/os/sysfont_lang.c src/ui/editor/docsync.c src/ui/res.c
+               src/core/store.c src/core/fs/formatters.c src/core/term/runconfig.c src/core/agent/import.c src/core/agent/handoff.c src/core/agent/modellist.c src/os/sysfont_lang.c src/ui/editor/docsync.c src/ui/res.c
                src/ui/lang/tr.c src/ui/lang/tr_table.c
                ${YC_UNIT_OS}
                src/ui/look/fontface.c src/ui/look/theme.c src/ui/look/stroke.c src/ui/look/icons.c src/ui/look/fileicons.c src/ui/look/brandfill.c src/ui/look/brandicons_table.c
@@ -179,7 +179,10 @@ add_executable(ycode_unit ${YCODE_UNIT_TESTS}
 set_target_properties(ycode_unit PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
 target_include_directories(ycode_unit PRIVATE src third_party/cui/third_party third_party/wuffs)
 target_compile_definitions(ycode_unit PRIVATE YCODE_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
-target_link_libraries(ycode_unit PRIVATE cui::cui uv_a yyjson ghostty_vt)   # ghostty_vt: Wuffs (media/image.c)
+target_link_libraries(ycode_unit PRIVATE cui::cui uv_a yyjson ycode_sqlite ghostty_vt)   # ghostty_vt: Wuffs (media/image.c)
+if(UNIX AND NOT APPLE)
+    target_link_libraries(ycode_unit PRIVATE util)   # forkpty (test_pty)
+endif()
 if(YCODE_ASAN)
     target_compile_options(ycode_unit PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
     target_link_options(ycode_unit PRIVATE -fsanitize=address,undefined)

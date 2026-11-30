@@ -211,4 +211,23 @@ void test_res(void) {
     CHECK(nsent == 1 && sent[0]->kind == CMD_SUB && sent[0]->ver == 0 && ui_res_peek(kf)->state == RS_LOADING);
     clear_sent();
     ui_res_test_reset();
+
+    /* B3: full, the key let go of longest ago makes room; all in use, an error (not a skeleton forever) */
+    ui_res_hooks(capture);
+    ui_res_frame_begin();
+    for (int i = 0; i < UI_RES_MAX; i++) ui_res_use(ui_rkey(RK_BRANCHES, 1000 + i), YC_PRIO_VISIBLE);
+    const ui_res *full = ui_res_use(ui_rkey(RK_BRANCHES, 99999), YC_PRIO_VISIBLE);   /* every one used this frame */
+    CHECK(full->state == RS_ERROR && full->error && !ui_res_peek(ui_rkey(RK_BRANCHES, 99999)));
+    ui_res_frame_end(500.0);
+    clear_sent();
+    for (int f = 0; f < 3; f++) { ui_res_frame_begin(); ui_res_frame_end(500.0 + UI_RES_GRACE + 1 + f); clear_sent(); }   /* none used: let go of */
+    ui_res_frame_begin();
+    const ui_res *room = ui_res_use(ui_rkey(RK_BRANCHES, 99999), YC_PRIO_VISIBLE);
+    CHECK(room->state != RS_ERROR && ui_res_peek(ui_rkey(RK_BRANCHES, 99999)) == room);
+    ui_res_stats kstat;
+    ui_res_get_stats(&kstat);
+    CHECK(kstat.keys == UI_RES_MAX && kstat.keys_peak == UI_RES_MAX);
+    ui_res_frame_end(600.0);
+    clear_sent();
+    ui_res_test_reset();
 }

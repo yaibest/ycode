@@ -17,6 +17,7 @@ typedef struct {
     int phase;
     int64_t init_id, session_req, prompt_id, config_req;
     char *pending;          /* prompt waiting for the session */
+    char *auth;             /* G6: the ways it says one logs in (initialize's authMethods' names), NULL none */
     yc_files *pending_files;
     bool can_load, can_resume, replaying, images;
 } acp_sess;
@@ -120,13 +121,12 @@ static void on_permission(yc_thread *t, const char *id_json, yyjson_val *params)
 static void add_files(acp_sess *s, yyjson_mut_doc *d, yyjson_mut_val *arr, const yc_files *files) {
     for (int i = 0; files && i < files->n; i++) {
         const char *path = files->paths[i];
-        char *b64 = s->images ? yc_image_base64(path) : NULL;
+        const char *b64 = s->images ? yc_files_b64(files, i) : NULL;   /* made on the pool (C3) */
         yyjson_mut_val *blk = yyjson_mut_obj(d);
         if (b64) {
             yyjson_mut_obj_add_str(d, blk, "type", "image");
             yyjson_mut_obj_add_str(d, blk, "mimeType", yc_image_mime(path));
             yyjson_mut_obj_add_strcpy(d, blk, "data", b64);
-            free(b64);
         } else {
             char *uri = yc_printf("file://%s", path);
             yyjson_mut_obj_add_str(d, blk, "type", "resource_link");
@@ -165,7 +165,7 @@ static void open_session(yc_thread *t) {
     else if (t->session && s->can_load) { method = "session/load"; s->replaying = true; }   /* history is already ours */
     if (strcmp(method, "session/new")) yyjson_mut_obj_add_strcpy(d, p, "sessionId", t->session);
     s->phase = PH_SESSION;
-    s->session_req = yc_rpc_request(s->rpc, method, d, p);
+    s->session_req = yc_rpc_request_by(s->rpc, method, d, p, 60);   /* G5: a session that never opens ends the agent */
 }
 
 static void take_config(yc_thread *t, yyjson_val *result) {
@@ -188,19 +188,37 @@ static void on_response(yc_thread *t, int64_t id, yyjson_val *msg) {
         s->can_load = yyjson_get_bool(yyjson_obj_get(caps, "loadSession"));
         s->can_resume = yyjson_obj_get(yyjson_obj_get(caps, "sessionCapabilities"), "resume") != NULL;
         s->images = yyjson_get_bool(yyjson_obj_get(yyjson_obj_get(caps, "promptCapabilities"), "image"));
+        yc_buf ab = { 0 };   /* G6: what it says to log in with, for when it refuses the session */
+        size_t ai, an;
+        yyjson_val *am;
+        yyjson_arr_foreach(yyjson_obj_get(result, "authMethods"), ai, an, am) {
+            const char *nm = yc_jstr(am, "name") ? yc_jstr(am, "name") : yc_jstr(am, "id");
+            if (!nm || ab.len > 400) continue;
+            if (ab.len) yc_buf_puts(&ab, ", ");
+            yc_buf_puts(&ab, nm);
+            if (yc_jstr(am, "description")) { yc_buf_puts(&ab, " ("); yc_buf_puts(&ab, yc_jstr(am, "description")); yc_buf_puts(&ab, ")"); }
+        }
+        free(s->auth);
+        s->auth = ab.len ? yc_buf_take(&ab) : NULL;
+        yc_buf_free(&ab);
         open_session(t);
     } else if (id == s->session_req) {
         s->session_req = 0;
         s->replaying = false;
         if (error) {
-            if (t->session) {   /* the stored session is gone: start a new one */
-                free(t->session);
-                t->session = NULL;
-                yc_add_note(t, IT_INFO, YC_T("core-session-reopen-failed"));
+            if (t->session) {   /* the stored session is gone: a new one, told the conversation so far (G3) */
+                char *text = yc_session_lost(t, YC_T("core-session-reopen-failed"));
+                if (s->pending) { free(s->pending); s->pending = text; } else free(text);   /* no message waiting: nothing to send */
                 open_session(t);
                 return;
             }
-            yc_ev_turn_ended(t, NULL, emsg ? emsg : YC_T("core-session-failed"));
+            /* G6: the agent ends with it (its next message starts it again, not waiting for a session that never comes);
+             * one that wants a login first says how */
+            int64_t code = yyjson_get_sint(yyjson_obj_get(error, "code"));
+            char *why = code == -32000 && s->auth ? yc_t("core-acp-login-first", s->auth, NULL) : NULL;
+            yc_ev_turn_ended(t, NULL, why ? why : emsg ? emsg : YC_T("core-session-failed"));
+            free(why);
+            yc_rpc_kill(s->rpc);
             return;
         }
         yc_ev_session(t, yc_jstr(result, "sessionId"));
@@ -246,6 +264,7 @@ static void on_message(yc_rpc *r, yyjson_val *msg, void *u) {
 }
 
 static void free_sess(acp_sess *s) {
+    free(s->auth);
     free(s->pending);
     yc_files_free(s->pending_files);
     free(s);
@@ -256,6 +275,8 @@ static void on_agent_exit(yc_rpc *r, int64_t status, const char *tail, void *u) 
     if (!t) return;   /* shut down on purpose */
     acp_sess *s = sess(t);
     t->drv = NULL;
+    yc_config_keep(t);   /* G7: what was in effect, for its next session */
+    yc_agent_gone(t);   /* G9 */
     bool was_busy = t->status == TH_RUNNING || t->status == TH_STARTING;
     free_sess(s);
     if (CORE.quitting || !was_busy) return;
@@ -303,7 +324,7 @@ static bool start(yc_thread *t) {
     yyjson_mut_obj_add_str(d, info, "name", "ycode");
     yyjson_mut_obj_add_str(d, info, "version", "0.2.0");
     yyjson_mut_obj_add_val(d, p, "clientInfo", info);
-    s->init_id = yc_rpc_request(s->rpc, "initialize", d, p);
+    s->init_id = yc_rpc_request_by(s->rpc, "initialize", d, p, 30);   /* G5 */
     return true;
 }
 
@@ -364,7 +385,7 @@ static void drv_shutdown(yc_thread *t) {
 
 /* ACP v1 has no stable way to rewind a conversation */
 static bool drv_can_rollback(yc_thread *t) { return false; }
-static bool drv_rollback(yc_thread *t, int keep) { return false; }
+static int drv_rollback(yc_thread *t, int keep) { (void)t; (void)keep; return YC_ROLLBACK_FAILED; }
 
 const yc_driver YC_DRIVER_ACP = {
     "acp", drv_prompt, drv_cancel, drv_answer, drv_set_config, drv_shutdown, drv_can_rollback, drv_rollback,

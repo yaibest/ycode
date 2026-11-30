@@ -13,7 +13,7 @@ S1（拆 `editor.c`）在 [`editor/analysis-thread.md`](../editor/analysis-threa
 | 编号 | 问题 | 做法 | 级 | 状态（2026-11-30） |
 |---|---|---|---|---|
 | D2 | CLAUDE.md 118 KB，规则、架构、功能清单、变更记录混在一起 | CLAUDE.md 只留规则和约束、目录和层、构建和测试；实现说明进 `docs/`，按需读 | P1 | **已做**：现在 23 KB，实现说明拆进了 `docs/*.md`（未提交）。原目标是 15 KB 以内，没到，不再追 |
-| D1 | 不属实的内容 | 逐条改，见下表 | P1 | 部分还在 |
+| D1（已做 11-30） | 不属实的内容 | 逐条改，见下表 | P1 | 下表已改完；K1 仍按“改代码”留在第 3 批 |
 | D3 | `research/` 整个被 `.gitignore` 忽略，设计文档没有版本历史，工作树里也没有 | 纳入版本管理，只忽略 `research/winc-ref/`、`research/syntax-compare/` 这类大的参考图和生成物 | P1 | **已定并已改 `.gitignore`**（2026-11-30）：`research/`、`docs/design/`、`docs/plans/` 都进版本管理，只忽略 `research/winc-ref/` 和 `research/syntax-compare/`；`CLAUDE.md` 里“不进版本管理”那句同步改了。还没提交 |
 | D4 | README 过时：3.9 MB、全量测试“约一分钟”、每个线程一个 shell、⌘D / ⌘E | 按现状重写“它做什么”一节 | P2 | 没做 |
 | D5 | ADE 设计的进度说明停在 11 月 24 日，M6 写“未开始” | 文档开头加一行“进度以 `docs/` 为准”，不再维护两处 | P3 | 没做 |

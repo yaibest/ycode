@@ -18,7 +18,10 @@ typedef struct {
  * over the environment. */
 yc_pty *yc_pty_open(uv_loop_t *loop, const char *cwd, char **env, char **extra_env, const char *command, int cols, int rows, const yc_pty_handlers *h,
                     void *u, char **err);
-void yc_pty_write(yc_pty *p, const char *data, size_t len);
+/* Input for the program: queued, written as the terminal takes it (never waited for on the loop, C2). At most
+ * YC_PTY_INPUT_MAX bytes wait; a write that does not fit is dropped whole (a paste), false */
+#define YC_PTY_INPUT_MAX ((size_t)1 << 20)
+bool yc_pty_write(yc_pty *p, const char *data, size_t len);
 void yc_pty_resize(yc_pty *p, int cols, int rows);
 void yc_pty_close(yc_pty *p);   /* hangs up the shell; no callback runs after this */
 /* Stops reading its output (the program blocks once the kernel's buffer is full) or goes on: the

@@ -14,6 +14,7 @@ LOCK = threading.Lock()
 ACTIVE = {}   # a "steady" turn running in a thread: its id; turn/steer goes into it
 STEERS = []
 LIMITED = []
+STOPPED = set()   # turns asked to stop (turn/interrupt): a steady one ends "interrupted", saying nothing
 MAIN = "th-main-" + uuid.uuid4().hex[:6]
 import os
 if os.environ.get("YCODE_DATA_DIR"):   # each start: a provider's options and whether its key came (compared, never written)
@@ -58,7 +59,12 @@ def turn(text, tid=None):
     if "steady" in text:   # a turn that takes a while, in a thread: turn/steer meanwhile goes into it
         def run():
             note("turn/started", {"threadId": MAIN, "turn": {"id": tid}})
-            time.sleep(2.5)
+            for _ in range(25):
+                time.sleep(0.1)
+                if tid in STOPPED:
+                    ACTIVE.clear()
+                    note("turn/completed", {"threadId": MAIN, "turn": {"id": tid, "status": "interrupted"}})
+                    return
             m = "msg-" + uuid.uuid4().hex[:6]
             said = "first" + "".join(" / " + s for s in STEERS)
             del STEERS[:]
@@ -211,6 +217,9 @@ for line in sys.stdin:
             "modelContextWindow": 100000}})
         item(MAIN, ct, {"type": "contextCompaction", "id": cid}, True)
         note("turn/completed", {"threadId": MAIN, "turn": {"id": ct, "status": "completed"}})
+    elif method == "turn/interrupt":
+        STOPPED.add(msg.get("params", {}).get("turnId"))
+        send({"id": rid, "result": {}})
     elif method == "turn/start":
         inp = msg.get("params", {}).get("input", [])
         text = " ".join(x.get("text", "") for x in inp if isinstance(x, dict) and x.get("type") == "text")

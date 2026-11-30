@@ -3,7 +3,8 @@
  * ConPTY needs synchronous pipes, so output is read on a thread of its own and
  * handed to the core loop through a uv_async. The process exit is watched with
  * a wait callback. ClosePseudoConsole can block until the output is drained,
- * so it runs on a thread too, while the reader keeps draining. */
+ * so it runs on a thread too, while the reader keeps draining. Input is written
+ * by a thread of its own as well (WriteFile blocks while ConPTY is not reading, C2). */
 #ifdef _WIN32
 #include "os/pty.h"
 #include "os/env.h"
@@ -24,10 +25,14 @@ struct yc_pty {
     yc_pty_handlers h;
     void *u;
     HPCON pc;
-    HANDLE in_wr, out_rd, process, job, wait, reader;
+    HANDLE in_wr, out_rd, process, job, wait, reader, writer;
     uv_mutex_t lock;
     uv_cond_t resume;             /* the reader waits on it while paused */
+    uv_cond_t input;              /* the writer waits on it for input (or the end) */
     chunk *head, *tail;
+    chunk *in_head, *in_tail;     /* under lock: input for the writer, in_bytes of it (at most YC_PTY_INPUT_MAX) */
+    size_t in_bytes;
+    bool in_stop;                 /* under lock: the writer ends */
     bool eof, exited, closing, finished;
     bool paused;                  /* under lock: the reader stops (yc_pty_pause); never while ending, ConPTY must be drained */
     bool command;                 /* a command line run (a run configuration): busy while it runs */
@@ -73,6 +78,29 @@ static DWORD WINAPI reader_main(void *arg) {
     return 0;
 }
 
+/* the input queue, written in order; a write that fails (the console gone) ends it */
+static DWORD WINAPI writer_main(void *arg) {
+    yc_pty *p = arg;
+    for (;;) {
+        uv_mutex_lock(&p->lock);
+        while (!p->in_head && !p->in_stop) uv_cond_wait(&p->input, &p->lock);
+        if (p->in_stop) { uv_mutex_unlock(&p->lock); break; }
+        chunk *c = p->in_head;
+        p->in_head = c->next;
+        if (!p->in_head) p->in_tail = NULL;
+        p->in_bytes -= c->len;
+        uv_mutex_unlock(&p->lock);
+        const char *d = c->data;
+        size_t left = c->len;
+        DWORD n;
+        bool ok = true;
+        while (left && (ok = WriteFile(p->in_wr, d, (DWORD)left, &n, NULL) && n)) { d += n; left -= n; }
+        free(c);
+        if (!ok) break;
+    }
+    return 0;
+}
+
 static void unpause(yc_pty *p) {   /* under lock */
     p->paused = false;
     uv_cond_signal(&p->resume);
@@ -95,6 +123,7 @@ static DWORD WINAPI closer_main(void *arg) {
 
 static void on_closed(uv_handle_t *h) {
     yc_pty *p = h->data;
+    uv_cond_destroy(&p->input);
     uv_cond_destroy(&p->resume);
     uv_mutex_destroy(&p->lock);
     free(p);
@@ -107,6 +136,16 @@ static void finish(yc_pty *p) {
     DWORD code = (DWORD)-1;
     if (p->process) { GetExitCodeProcess(p->process, &code); CloseHandle(p->process); }
     if (p->reader) { WaitForSingleObject(p->reader, 2000); CloseHandle(p->reader); }
+    if (p->writer) {   /* told to end; one stuck in WriteFile is cancelled */
+        uv_mutex_lock(&p->lock);
+        p->in_stop = true;
+        uv_cond_signal(&p->input);
+        uv_mutex_unlock(&p->lock);
+        if (WaitForSingleObject(p->writer, 200) != WAIT_OBJECT_0) { CancelSynchronousIo(p->writer); WaitForSingleObject(p->writer, 2000); }
+        CloseHandle(p->writer);
+    }
+    for (chunk *c = p->in_head, *n; c; c = n) { n = c->next; free(c); }
+    p->in_head = p->in_tail = NULL;
     if (p->out_rd) CloseHandle(p->out_rd);
     if (p->in_wr) CloseHandle(p->in_wr);
     if (p->job) CloseHandle(p->job);
@@ -209,17 +248,34 @@ yc_pty *yc_pty_open(uv_loop_t *loop, const char *cwd, char **env, char **extra_e
     CloseHandle(pi.hThread);
     uv_mutex_init(&p->lock);
     uv_cond_init(&p->resume);
+    uv_cond_init(&p->input);
     uv_async_init(loop, &p->async, on_async);
     p->async.data = p;
     p->reader = CreateThread(NULL, 0, reader_main, p, 0, NULL);
+    p->writer = CreateThread(NULL, 0, writer_main, p, 0, NULL);
     RegisterWaitForSingleObject(&p->wait, pi.hProcess, on_process_exit, p, INFINITE, WT_EXECUTEONLYONCE);
     return p;
 }
 
-void yc_pty_write(yc_pty *p, const char *data, size_t len) {
-    if (!p || p->closing) return;
-    DWORD n;
-    while (len && WriteFile(p->in_wr, data, (DWORD)len, &n, NULL) && n) { data += n; len -= n; }
+bool yc_pty_write(yc_pty *p, const char *data, size_t len) {
+    if (!p || p->closing || !len) return true;
+    chunk *c = malloc(sizeof *c + len);
+    if (!c) abort();
+    c->next = NULL;
+    c->len = len;
+    memcpy(c->data, data, len);
+    bool fits;
+    uv_mutex_lock(&p->lock);
+    fits = p->in_bytes + len <= YC_PTY_INPUT_MAX;   /* too much waiting: this one dropped */
+    if (fits) {
+        if (p->in_tail) p->in_tail->next = c; else p->in_head = c;
+        p->in_tail = c;
+        p->in_bytes += len;
+        uv_cond_signal(&p->input);
+    }
+    uv_mutex_unlock(&p->lock);
+    if (!fits) free(c);
+    return fits;
 }
 
 void yc_pty_resize(yc_pty *p, int cols, int rows) {

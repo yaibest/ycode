@@ -7,8 +7,8 @@
 #include <string.h>
 
 /* how many a lane runs at once; together fewer than the pool's threads (POOL_THREADS) */
-static const int CAP[YC_LANES] = { 2, 2, 1, 1 };   /* IO, GIT, BULK, NET */
-#define POOL_THREADS "8"
+static const int CAP[YC_LANES] = { 2, 2, 1, 3 };   /* IO, GIT, BULK, NET (C5: a push stuck does not hold the rest of NET) */
+#define POOL_THREADS "10"   /* more than the lanes take together */
 
 typedef struct task {
     uv_work_t w;               /* first: the pool hands it back */
@@ -16,7 +16,7 @@ typedef struct task {
     unsigned long seq;         /* the order tasks came in */
     int lane, prio;
     unsigned flags;
-    char *key, *serial;
+    char *key, *serial, *tag;
     double seconds, queued_at;
     yc_cancel *cancel;
     void (*work)(void *u);
@@ -66,6 +66,7 @@ static void task_free(task *t) {
     yc_cancel_free(t->cancel);
     free(t->key);
     free(t->serial);
+    free(t->tag);
     free(t);
 }
 
@@ -160,6 +161,7 @@ void yc_sched(const yc_task_opts *o, void (*work)(void *u), void (*after)(void *
     t->flags = o->flags;
     t->key = yc_strdup(o->key);
     t->serial = yc_strdup(o->serial);
+    t->tag = yc_strdup(o->tag);
     t->seconds = o->seconds;
     t->cancel = yc_cancel_new();
     t->work = work;
@@ -199,6 +201,17 @@ void yc_sched_cancel_key(const char *key) {
     pump();
 }
 
+void yc_sched_cancel_tag(const char *tag) {
+    if (!tag) return;
+    for (task *r = Q.running; r; r = r->next) if (same(r->tag, tag)) yc_cancel_set(r->cancel);
+    for (int l = 0; l < YC_LANES; l++)
+        for (task *q = Q.queue[l], *n; q; q = n) {
+            n = q->next;
+            if (same(q->tag, tag)) { unlink_queued(q); Q.st.dropped++; drop(q); }
+        }
+    pump();
+}
+
 void yc_sched_shutdown(void) {
     Q.quitting = true;
     for (task *r = Q.running; r; r = r->next) if (!(r->flags & YC_TASK_KEEP)) yc_cancel_set(r->cancel);
@@ -206,6 +219,18 @@ void yc_sched_shutdown(void) {
         for (task *q = Q.queue[l], *n; q; q = n) {
             n = q->next;
             if (!(q->flags & YC_TASK_KEEP)) { unlink_queued(q); Q.st.dropped++; drop(q); }
+        }
+}
+
+/* C4: quitting took too long: what runs is stopped (its commands' process groups killed), what waits goes, KEEP or not */
+void yc_sched_stop_all(void) {
+    for (task *r = Q.running; r; r = r->next) yc_cancel_set(r->cancel);
+    for (int l = 0; l < YC_LANES; l++)
+        for (task *q = Q.queue[l], *n; q; q = n) {
+            n = q->next;
+            unlink_queued(q);
+            Q.st.dropped++;
+            drop(q);
         }
 }
 

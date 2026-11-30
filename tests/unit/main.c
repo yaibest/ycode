@@ -28,6 +28,8 @@ int main(void) {
     test_search_paths();
     test_search_spec();
     test_proc();
+    test_pty();
+    test_store();
     test_proc_speed();
     test_wire();
     test_linediff();

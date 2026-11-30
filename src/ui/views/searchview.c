@@ -62,8 +62,9 @@ enum { F_QUERY, F_REPLACE, F_INCLUDE, F_EXCLUDE };
 /* the hits of key, used this frame (S) and whether more may come */
 static const ui_search *S;
 static bool S_running;
+static const char *S_error;   /* the search failed: why (model_search), NULL none */
 
-static void use_hits(void) { S = model_search(&V.key, YC_PRIO_VISIBLE, &S_running, NULL); }
+static void use_hits(void) { S = model_search(&V.key, YC_PRIO_VISIBLE, &S_running, &S_error); }
 
 void ui_search_focus(void) { V.focus = true; }
 
@@ -385,6 +386,9 @@ void ui_search_view(cui_ctx *ui) {
                 char shown[24];
                 snprintf(shown, sizeof shown, "%d%s", S->nhits, S->nhits >= 5000 ? "+" : "");
                 TRF(sum, sizeof sum, search_summary, TN("results", S->nhits), TS("shown", shown), TN("files", S->files), TS("more", S_running ? "\xe2\x80\xa6" : ""));
+            } else if (S_error) {   /* it failed (git could not list the files): why, not "no results" (A4) */
+                char why[80];
+                snprintf(sum, sizeof sum, "%s", yc_tr_core(S_error, why, sizeof why));
             } else snprintf(sum, sizeof sum, "%s", S_running ? TR(search_running) : TR(search_none));
 
         }

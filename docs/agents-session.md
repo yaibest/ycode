@@ -29,3 +29,7 @@
 ## 同会话换 agent（交接）
 
 - **同会话换 agent 和 MCP 服务**（`research/ycode-竞品差距与借鉴.html` 8、11 节，2026-11-27）：会话开始后输入框的 agent 块是“把这个会话换给”菜单（`CMD_SET_AGENT`：没说过话的照旧直接换；说过话的由 `core.c` 的 `switch_agent` 结束旧 agent、丢掉它的会话 id，记下当时的轮数 `handoff_turn`，对话里加一条说明）；换过之后的第一条消息由 `core/agent/handoff.c` 把之前的对话（人的话、回复各截到 4 KB，工具调用一行加输出的第一行，超过 48 KB 丢掉最早的）写在前面交给新 agent，条目里只显示这条消息本身；换过 agent 的会话不能回退（两个 agent 都没有那些轮次的会话）。
+
+- **续不上会话**（G3，2026-11-30）：三个驱动统一走 `yc_session_lost`（`state.c`）：清掉 `t->session` 并落盘、对话里加一条说明、`handoff_from = 0`，同一条消息改成“全量交接”（之前的对话加上这条消息，`handoff.c`）发给新会话。Claude 的判断是“带 `--resume` 启动、`system/init` 之前退出”，这时第一条消息的附件也一并重发；Codex 是 `thread/resume` 出错，ACP 是 `session/resume`、`session/load` 出错。交接文本现在仍按“换了 agent”的口吻写，第二版见第 4 批（G22）。
+- **停止的边界**（G1、G2）：见 `core.md` 的“轮次代号”。Codex 的 `cancel_wanted` 只在 `turn/start` 已发出、还没拿到轮次 id 时设，`turn/start` 出错时清掉；会话还在启动、消息没发出时停止，直接丢掉这条消息并结束这一轮。
+- **休眠、重启后设置不变**（G7）：见 `core.md` 的“生效设置落盘”。

@@ -20,23 +20,20 @@
 #include <sys/stat.h>
 #endif
 
-#define MCP_TOKENS 256        /* threads with a token this run; past it the oldest is forgotten (its agent's calls get 401) */
 #define MCP_CONNS 64          /* connections at once; past it a new one is closed */
-#define MCP_STARTS 8          /* threads one thread may start this run */
+#define MCP_STARTS 8          /* threads one thread may start (G40: counted from threads.origin, a restart gives no more) */
 #define MCP_WAIT_DEFAULT 1800 /* wait_thread's timeout, seconds, unless asked (at most MCP_WAIT_MAX) */
 #define MCP_WAIT_MAX 3600
 #define MCP_READ_MAX (64u << 10)   /* read_thread's text, its newest part kept */
 
-typedef struct { char tok[33]; int64_t thread; int starts; bool started; } token;
-static token tokens[MCP_TOKENS];
-static int ntokens;
+typedef yc_thread token;   /* G40: a token is its thread's own (t->mcp_tok), the limits counted from threads.origin */
 
 typedef struct conn {
     uv_tcp_t tcp;
     yc_http_conn http;
     bool closing;
     /* a request held (wait_thread, or read_thread while the items are read) */
-    int held;                 /* 0 none, 1 wait, 2 read */
+    int held;                 /* 0 none, 1 wait, 2 read, 3 start (its worktree being made) */
     int64_t held_thread;
     double held_until;
     char *held_id;            /* its JSON-RPC id, as JSON */
@@ -54,27 +51,101 @@ int yc_mcp_port(void) { return port; }
 /* ---- tokens ---- */
 
 const char *yc_mcp_token(int64_t thread) {
-    for (int i = 0; i < ntokens; i++) if (tokens[i].thread == thread) return tokens[i].tok;
-    if (ntokens == MCP_TOKENS) { memmove(&tokens[0], &tokens[1], sizeof tokens[0] * (MCP_TOKENS - 1)); ntokens--; }
+    yc_thread *t = yc_thread_get(thread);
+    if (!t) return NULL;
+    if (t->mcp_tok[0]) return t->mcp_tok;
     unsigned char r[16];
     if (uv_random(NULL, NULL, r, sizeof r, 0, NULL) != 0) return NULL;   /* no randomness: no tools rather than a guessable token */
-    token *t = &tokens[ntokens++];
-    memset(t, 0, sizeof *t);
-    for (int i = 0; i < 16; i++) snprintf(t->tok + i * 2, 3, "%02x", r[i]);
-    t->thread = thread;
-    return t->tok;
+    for (int i = 0; i < 16; i++) snprintf(t->mcp_tok + i * 2, 3, "%02x", r[i]);
+    return t->mcp_tok;
 }
 
 static token *token_of(const char *auth) {
     if (strncmp(auth, "Bearer ", 7)) return NULL;
     const char *v = auth + 7;
     if (strlen(v) != 32) return NULL;
-    for (int i = 0; i < ntokens; i++) {
+    for (yc_thread *t = CORE.threads; t; t = t->next) {
+        if (!t->mcp_tok[0]) continue;
         unsigned diff = 0;   /* compared whole, not stopping at the first difference */
-        for (int k = 0; k < 32; k++) diff |= (unsigned)(tokens[i].tok[k] ^ v[k]);
-        if (!diff) return &tokens[i];
+        for (int k = 0; k < 32; k++) diff |= (unsigned)(t->mcp_tok[k] ^ v[k]);
+        if (!diff) return t;
     }
     return NULL;
+}
+
+/* ---- G45: a started thread's permission mode is the asker's, never wider ---- */
+
+/* the permission modes the agents name, strictest first (0 plans only, 1 asks for every change, 2 edits without
+ * asking, 3 runs anything); -1 a name not known (never chosen for a thread started by another) */
+static int mode_rank(const char *v) {
+    static const struct { const char *name; int rank; } R[] = {
+        { "plan", 0 }, { "read-only", 0 },
+        { "default", 1 }, { "untrusted", 1 }, { "ask", 1 },
+        { "acceptEdits", 2 }, { "on-request", 2 }, { "auto-edit", 2 }, { "agent", 2 },
+        { "never", 3 }, { "bypassPermissions", 3 }, { "full-auto", 3 }, { "auto", 3 }, { "yolo", 3 }, { "dontAsk", 3 },
+    };
+    for (size_t i = 0; v && i < sizeof R / sizeof R[0]; i++) if (!strcmp(R[i].name, v)) return R[i].rank;
+    return -1;
+}
+
+/* the value of a configOptions JSON's option of this category ("mode"), into out; false none */
+static bool current_of(const char *json, char *out, size_t cap) {
+    yyjson_doc *d = json ? yyjson_read(json, strlen(json), 0) : NULL;
+    size_t i, n;
+    yyjson_val *o;
+    bool got = false;
+    yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, o) {
+        const char *c = yc_jstr(o, "category"), *v = yc_jstr(o, "currentValue");
+        if (c && v && !strcmp(c, "mode")) { snprintf(out, cap, "%s", v); got = true; break; }
+    }
+    yyjson_doc_free(d);
+    return got;
+}
+
+/* the mode for a thread of `agent` started by `caller`, asked (NULL: none) or not: *err a refusal; the result malloc'd
+ * ({"mode": value}, the new thread's choices) or NULL to leave it as its agent starts (nothing known of it) */
+static char *child_choices(yc_thread *caller, const char *agent, const char *asked, const char **err) {
+    *err = NULL;
+    char cap[64] = "";
+    if (!current_of(caller->config_json, cap, sizeof cap) && caller->want_config) {   /* not reported yet: as chosen */
+        yyjson_doc *d = yyjson_read(caller->want_config, strlen(caller->want_config), 0);
+        const char *v = yc_jstr(yyjson_doc_get_root(d), "mode");
+        if (v) snprintf(cap, sizeof cap, "%s", v);
+        yyjson_doc_free(d);
+    }
+    int top = cap[0] && mode_rank(cap) >= 0 ? mode_rank(cap) : 1;   /* not known: asking for every change */
+    if (asked && mode_rank(asked) > top) { *err = "That permission mode is wider than this thread's own: a started thread may not have more."; return NULL; }
+    if (asked && mode_rank(asked) < 0) { *err = "No such permission mode."; return NULL; }
+    int limit = asked ? mode_rank(asked) : top;
+    /* the agent's own modes (as it last reported them): the widest one within the limit */
+    const char *opts = yc_agent_opts_of(agent);
+    yyjson_doc *d = opts ? yyjson_read(opts, strlen(opts), 0) : NULL;
+    size_t i, n, j, k;
+    yyjson_val *o, *c;
+    const char *best = NULL;
+    int best_rank = -1;
+    yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, o) {
+        const char *cat = yc_jstr(o, "category");
+        if (!cat || strcmp(cat, "mode")) continue;
+        yyjson_arr_foreach(yyjson_obj_get(o, "options"), j, k, c) {
+            const char *v = yc_jstr(c, "value");
+            int r = mode_rank(v);
+            if (r >= 0 && r <= limit && r > best_rank) { best = v; best_rank = r; }
+        }
+    }
+    char *out = NULL;
+    if (best) out = yc_printf("{\"mode\":\"%s\"}", best);
+    else if (!d && caller->agent && !strcmp(caller->agent, agent) && (asked || cap[0])) out = yc_printf("{\"mode\":\"%s\"}", asked ? asked : cap);
+    yyjson_doc_free(d);
+    if (!out && !d) *err = NULL;   /* nothing known of that agent's modes: it starts as it does (its own default) */
+    return out;
+}
+
+/* threads this one started (G40: from the database's origin, so a restart does not give it more) */
+static int started_by(int64_t thread) {
+    int n = 0;
+    for (yc_thread *t = CORE.threads; t; t = t->next) n += t->origin == thread;
+    return n;
 }
 
 /* Claude Code's --mcp-config: a file only its owner reads (the token must not show in the process list) */
@@ -176,7 +247,8 @@ static const char TOOLS[] =
     "A thread started this way cannot start threads itself.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{"
     "\"task\":{\"type\":\"string\",\"description\":\"What to do: the new thread's first message, complete on its own.\"},"
     "\"agent\":{\"type\":\"string\",\"description\":\"An agent id (claude-code, codex-cli, ...); default: this thread's.\"},"
-    "\"worktree\":{\"type\":\"boolean\",\"description\":\"In a new git worktree (default true).\"}},\"required\":[\"task\"]}},"
+    "\"worktree\":{\"type\":\"boolean\",\"description\":\"In a new git worktree (default true).\"},"
+    "\"mode\":{\"type\":\"string\",\"description\":\"Its permission mode (as the agent names it); default and at most: this thread's own.\"}},\"required\":[\"task\"]}},"
     "{\"name\":\"wait_thread\",\"description\":\"Wait until a thread's current turn ends, then return its status and last reply. "
     "Returns at once when it is not working.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"thread_id\":{\"type\":\"integer\"},"
     "\"timeout_seconds\":{\"type\":\"integer\",\"description\":\"At most 3600; default 1800.\"}},\"required\":[\"thread_id\"]}}"
@@ -191,7 +263,7 @@ static const char *status_name(const yc_thread *t) {
 
 /* the thread asked about, if the caller may see it: same project, not a sub-agent's conversation */
 static yc_thread *visible(const token *me, int64_t id) {
-    yc_thread *caller = yc_thread_get(me->thread), *t = yc_thread_get(id);
+    yc_thread *caller = (yc_thread *)me, *t = yc_thread_get(id);
     if (!caller || !t || t->parent || t->project != caller->project) return NULL;
     return t;
 }
@@ -244,6 +316,43 @@ static void answer_read(conn *c, yc_thread *t) {
 }
 
 static void on_tick(uv_timer_t *h);
+static void handle(conn *c, const yc_http_req *r);
+static void close_conn(conn *c);
+
+static char *started_text(yc_thread *t) {
+    return yc_printf("Started thread %lld (%s)%s%s. Call wait_thread with thread_id %lld to wait for it to finish.", (long long)t->id,
+                     t->agent, t->worktree ? ", in the worktree " : "", t->worktree ? t->worktree : "", (long long)t->id);
+}
+
+/* a start_thread held while its worktree was made: answered. One that could not be made is an error, and the
+ * thread goes (docs/design/worktree/model-create.md: an agent's start that fails makes no thread) */
+static void answer_start(conn *c, yc_thread *t) {
+    bool ok = t && t->wt_state != YC_WT_FAILED && t->wt_state != YC_WT_PREPARING;
+    char *text = ok ? started_text(t)
+               : !t ? yc_strdup("The thread is gone.")
+               : yc_printf("The worktree could not be made: %s", t->wt_error ? t->wt_error : "?");
+    send_tool(c, c->held_id, text, !ok);
+    free(text);
+    c->held = 0;
+    free(c->held_id);
+    c->held_id = NULL;
+    if (t && !ok) yc_thread_delete(t);
+}
+
+/* answered: what came after it on the connection is read now; false: the connection was closed */
+static bool drain(conn *c) {
+    yc_http_req r;
+    int got = 0;
+    while (!c->held && (got = yc_http_feed(&c->http, NULL, 0, &r)) == 1) handle(c, &r);
+    if (got < 0) { send_http(c, 400, NULL); close_conn(c); return false; }
+    return true;
+}
+
+void yc_mcp_worktree_settled(yc_thread *t, bool ready) {
+    (void)ready;
+    for (conn *c = conns; c; c = c->next)
+        if (c->held == 3 && c->held_thread == t->id) { answer_start(c, t); drain(c); return; }   /* t may be gone now */
+}
 
 static void hold(conn *c, int what, int64_t thread, double seconds, const char *id) {
     c->held = what;
@@ -257,7 +366,7 @@ static void hold(conn *c, int what, int64_t thread, double seconds, const char *
 static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
     const char *name = yyjson_get_str(yyjson_obj_get(params, "name"));
     yyjson_val *args = yyjson_obj_get(params, "arguments");
-    yc_thread *caller = yc_thread_get(me->thread);
+    yc_thread *caller = me;
     if (!name || !caller) { send_error(c, id, -32602, "unknown tool or thread"); return; }
     if (!strcmp(name, "list_threads")) {
         yc_buf b = { 0 };
@@ -304,16 +413,18 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
         yyjson_val *wt = yyjson_obj_get(args, "worktree");
         bool worktree = !yyjson_is_bool(wt) || yyjson_get_bool(wt);
         if (!task || !*task) { send_tool(c, id, "A task is needed.", true); return; }
-        if (me->started) { send_tool(c, id, "A thread started by another one cannot start threads.", true); return; }
-        if (me->starts >= MCP_STARTS) { send_tool(c, id, "This thread has started as many threads as it may.", true); return; }
+        if (me->origin) { send_tool(c, id, "A thread started by another one cannot start threads.", true); return; }
+        if (started_by(me->id) >= MCP_STARTS) { send_tool(c, id, "This thread has started as many threads as it may.", true); return; }
         if (agent && !yc_agent_find(agent)) { send_tool(c, id, "No such agent.", true); return; }
-        yc_thread *t = yc_new_thread(caller->project, agent ? agent : caller->agent, worktree, task);
+        const char *refusal = NULL;
+        char *choices = child_choices(caller, agent ? agent : caller->agent, yyjson_get_str(yyjson_obj_get(args, "mode")), &refusal);
+        if (refusal) { send_tool(c, id, refusal, true); free(choices); return; }
+        yc_thread *t = yc_new_thread(caller->project, agent ? agent : caller->agent, worktree, task, caller->id, choices);
+        free(choices);
         if (!t) { send_tool(c, id, "The thread could not be made.", true); return; }
-        me->starts++;
         yc_mcp_token(t->id);
-        for (int i = 0; i < ntokens; i++) if (tokens[i].thread == t->id) tokens[i].started = true;
-        char *text = yc_printf("Started thread %lld (%s)%s%s. Call wait_thread with thread_id %lld to wait for it to finish.", (long long)t->id,
-                               t->agent, t->worktree ? ", in the worktree " : "", t->worktree ? t->worktree : "", (long long)t->id);
+        if (t->wt_state == YC_WT_PREPARING) { hold(c, 3, t->id, 660, id); return; }   /* answered when its worktree is made (or not) */
+        char *text = started_text(t);
         send_tool(c, id, text, false);
         free(text);
         return;
@@ -388,19 +499,19 @@ static void on_tick(uv_timer_t *h) {
         if (!c->held) continue;
         yc_thread *t = yc_thread_get(c->held_thread);
         if (!t) { if (c->held == 1) answer_wait(c, NULL, false); else { send_tool(c, c->held_id, "The thread is gone.", true); c->held = 0; } continue; }
-        bool working = t->status == TH_RUNNING || t->status == TH_STARTING || t->nqueue;
-        if (c->held == 2 && t->loaded) answer_read(c, t);
-        else if (c->held == 1 && !working && t->loaded) answer_wait(c, t, false);
-        else if (now > c->held_until) {
-            if (c->held == 1) answer_wait(c, t, true);
-            else { send_tool(c, c->held_id, "The thread could not be read in time.", true); c->held = 0; }
+        if (c->held == 3) {   /* a start: its worktree's end answers it (yc_mcp_worktree_settled); this for one too slow */
+            if (t->wt_state != YC_WT_PREPARING) answer_start(c, t);
+            else if (now > c->held_until) { yc_wt_cancel(t); c->held_until = now + 60; }   /* the rollback's end answers */
+        } else {
+            bool working = t->status == TH_RUNNING || t->status == TH_STARTING || t->nqueue;
+            if (c->held == 2 && t->loaded) answer_read(c, t);
+            else if (c->held == 1 && !working && t->loaded) answer_wait(c, t, false);
+            else if (now > c->held_until) {
+                if (c->held == 1) answer_wait(c, t, true);
+                else { send_tool(c, c->held_id, "The thread could not be read in time.", true); c->held = 0; }
+            }
         }
-        if (!c->held) {   /* answered: what came after it on the connection is read now */
-            yc_http_req r;
-            int got;
-            while (!c->held && (got = yc_http_feed(&c->http, NULL, 0, &r)) == 1) handle(c, &r);
-            if (got < 0) { send_http(c, 400, NULL); close_conn(c); break; }
-        }
+        if (!c->held && !drain(c)) break;
         any |= c->held != 0;
     }
     if (!any) uv_timer_stop(&tick);

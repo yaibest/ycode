@@ -30,7 +30,35 @@ struct yc_pty {
     bool closing;
     bool paused;                  /* not read for now (yc_pty_pause) */
     bool command;                 /* a command line run, not an interactive shell: busy while it runs */
+    yc_buf in;                    /* input not taken yet (C2): in.p + in_off .. in.len, written when the terminal is writable */
+    size_t in_off;
 };
+
+static void on_poll(uv_poll_t *h, int status, int events);
+
+/* what the poll waits for: output unless paused or ended, and writable while input waits */
+static void watch(yc_pty *p) {
+    if (p->closing || p->fd < 0) return;
+    int ev = 0;
+    if (!p->paused && !p->eof_at) ev |= UV_READABLE | UV_DISCONNECT;
+    if (p->in.len > p->in_off) ev |= UV_WRITABLE;
+    if (ev) uv_poll_start(&p->poll, ev, on_poll);
+    else uv_poll_stop(&p->poll);
+}
+
+static void in_clear(yc_pty *p) { yc_buf_free(&p->in); p->in_off = 0; }
+
+/* as much of the waiting input as the terminal takes now */
+static void flush_in(yc_pty *p) {
+    while (p->in.len > p->in_off) {
+        ssize_t w = write(p->fd, p->in.p + p->in_off, p->in.len - p->in_off);
+        if (w > 0) { p->in_off += (size_t)w; continue; }
+        if (w < 0 && errno == EINTR) continue;
+        if (w < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) return;   /* the poll says when it takes more */
+        break;   /* the terminal is gone: what waited goes */
+    }
+    in_clear(p);
+}
 
 
 static void on_handle_closed(uv_handle_t *h) {
@@ -38,10 +66,39 @@ static void on_handle_closed(uv_handle_t *h) {
     if (--p->handles == 0) free(p);
 }
 
+/* A7: shells closed that had not ended by then: waited for every 500 ms, their group killed past 2 s, so none is left
+ * a zombie. At most ORPHANS_MAX (the terminals there can be); one past it is killed at once */
+#define ORPHANS_MAX 64
+static struct { pid_t pid; uint64_t since; } orphans[ORPHANS_MAX];
+static int norphans;
+static uv_timer_t orphan_timer;
+static bool orphan_timer_made;
+
+static void orphans_reap(uv_timer_t *t) {
+    int keep = 0;
+    for (int i = 0; i < norphans; i++) {
+        int st;
+        if (waitpid(orphans[i].pid, &st, WNOHANG) == orphans[i].pid) continue;   /* gone */
+        if (uv_now(t->loop) - orphans[i].since > 2000) kill(-orphans[i].pid, SIGKILL);
+        orphans[keep++] = orphans[i];
+    }
+    norphans = keep;
+    if (!norphans) uv_timer_stop(t);
+}
+
+static void orphan_add(uv_loop_t *loop, pid_t pid) {
+    if (norphans == ORPHANS_MAX) { kill(-pid, SIGKILL); waitpid(pid, NULL, WNOHANG); return; }
+    orphans[norphans].pid = pid;
+    orphans[norphans++].since = uv_now(loop);
+    if (!orphan_timer_made) { uv_timer_init(loop, &orphan_timer); uv_unref((uv_handle_t *)&orphan_timer); orphan_timer_made = true; }
+    if (!uv_is_active((uv_handle_t *)&orphan_timer)) uv_timer_start(&orphan_timer, orphans_reap, 500, 500);
+}
+
 static void finish(yc_pty *p) {
     if (p->closing) return;
     p->closing = true;
     uv_poll_stop(&p->poll);
+    in_clear(p);
     if (p->fd >= 0) { close(p->fd); p->fd = -1; }
     int st = 0, status = p->status;   /* reaped already: its status */
     if (p->pid > 0) {
@@ -49,6 +106,7 @@ static void finish(yc_pty *p) {
         else {
             kill(-p->pid, SIGHUP);
             if (waitpid(p->pid, &st, WNOHANG) == p->pid) status = WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+            else orphan_add(p->reap.loop, p->pid);   /* A7: reaped later */
         }
         p->pid = -1;
     }
@@ -65,6 +123,11 @@ static void on_reap(uv_timer_t *t);
 static void on_poll(uv_poll_t *h, int status, int events) {
     yc_pty *p = h->data;
     if (status < 0) { finish(p); return; }
+    if (events & UV_WRITABLE) {
+        flush_in(p);
+        watch(p);   /* drained: no longer waiting to write */
+    }
+    if (!(events & (UV_READABLE | UV_DISCONNECT)) || p->paused || p->eof_at) return;
     char buf[65536];
     size_t used = 0;
     for (int rounds = 0; rounds < 8;) {
@@ -84,9 +147,10 @@ static void on_poll(uv_poll_t *h, int status, int events) {
         if (n > 0) continue;
         /* EOF or EIO: the program is ending. Its status comes when it is reaped (soon, every 20 ms);
          * killing it now would lose that status. */
-        uv_poll_stop(&p->poll);
         p->eof_at = uv_now(p->reap.loop);
         if (!p->eof_at) p->eof_at = 1;
+        in_clear(p);   /* no one reads it any more */
+        watch(p);
         uv_timer_start(&p->reap, on_reap, 20, 20);
         return;
     }
@@ -146,24 +210,24 @@ yc_pty *yc_pty_open(uv_loop_t *loop, const char *cwd, char **env, char **extra_e
     uv_poll_init(loop, &p->poll, fd);
     uv_timer_init(loop, &p->reap);
     p->poll.data = p->reap.data = p;
-    uv_poll_start(&p->poll, UV_READABLE | UV_DISCONNECT, on_poll);
+    watch(p);
     uv_timer_start(&p->reap, on_reap, 500, 500);
     return p;
 }
 
-void yc_pty_write(yc_pty *p, const char *data, size_t len) {
-    if (!p || p->closing || p->fd < 0) return;
-    while (len) {
-        ssize_t w = write(p->fd, data, len);
-        if (w > 0) { data += w; len -= (size_t)w; continue; }
-        if (w < 0 && errno == EINTR) continue;
-        if (w < 0 && errno == EAGAIN) {   /* the shell is not reading: wait briefly */
-            struct timespec ts = { 0, 2000000 };
-            nanosleep(&ts, NULL);
-            continue;
-        }
-        break;
+bool yc_pty_write(yc_pty *p, const char *data, size_t len) {
+    if (!p || p->closing || p->fd < 0 || p->eof_at) return true;
+    if (!len) return true;
+    if (p->in.len - p->in_off + len > YC_PTY_INPUT_MAX) return false;   /* too much waiting: this one dropped */
+    if (p->in_off) {   /* what was written goes from the front: the buffer holds at most what waits */
+        memmove(p->in.p, p->in.p + p->in_off, p->in.len - p->in_off);
+        p->in.len -= p->in_off;
+        p->in_off = 0;
     }
+    yc_buf_append(&p->in, data, len);
+    flush_in(p);
+    watch(p);
+    return true;
 }
 
 void yc_pty_resize(yc_pty *p, int cols, int rows) {
@@ -183,9 +247,7 @@ void yc_pty_close(yc_pty *p) {
 void yc_pty_pause(yc_pty *p, bool paused) {
     if (!p || p->closing || p->paused == paused) return;
     p->paused = paused;
-    if (p->eof_at) return;   /* its output ended: nothing to read */
-    if (paused) uv_poll_stop(&p->poll);
-    else uv_poll_start(&p->poll, UV_READABLE | UV_DISCONNECT, on_poll);
+    watch(p);
 }
 
 /* a program in front of the shell: the terminal's foreground process group is not the shell's own (it leads its

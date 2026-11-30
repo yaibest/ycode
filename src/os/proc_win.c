@@ -11,7 +11,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-static int run(const char *cwd, char **argv, char **extra_env, char **out, size_t *out_len, size_t max_out, bool merge_err, const char *in_path) {
+static int run(const char *cwd, char **argv, char **extra_env, char **out, size_t *out_len, size_t max_out, bool merge_err, const char *in_path,
+               bool *cut) {   /* cut: over max_out, the first max_out bytes kept and *cut set (else none) */
     if (out) *out = NULL;
     if (out_len) *out_len = 0;
     yc_run_limits lim = yc_run_limits_now();
@@ -101,6 +102,8 @@ static int run(const char *cwd, char **argv, char **extra_env, char **out, size_
         char *note = yc_run_stop_note(argv, stopped, lim.seconds);
         if (note) { yc_buf_puts(&b, note); free(note); }
     }
+    if (cut) *cut = over;
+    if (over && cut) { b.len = max_out; over = false; }   /* the head, whole lines or not: the caller trims */
     if (out && !over && out_len) *out_len = b.len;
     if (out) *out = over ? (yc_buf_free(&b), NULL) : yc_buf_take(&b);
     else yc_buf_free(&b);
@@ -108,18 +111,22 @@ static int run(const char *cwd, char **argv, char **extra_env, char **out, size_
 }
 
 int yc_run(const char *cwd, char **argv, char **extra_env, char **out, size_t max_out) {
-    return run(cwd, argv, extra_env, out, NULL, max_out, false, NULL);
+    return run(cwd, argv, extra_env, out, NULL, max_out, false, NULL, NULL);
 }
 
 int yc_run_merged(const char *cwd, char **argv, char **out, size_t max_out) {
-    return run(cwd, argv, NULL, out, NULL, max_out, true, NULL);
+    return run(cwd, argv, NULL, out, NULL, max_out, true, NULL, NULL);
 }
 
 int yc_run_bytes(const char *cwd, char **argv, char **out, size_t *out_len, size_t max_out) {
-    return run(cwd, argv, NULL, out, out_len, max_out, false, NULL);
+    return run(cwd, argv, NULL, out, out_len, max_out, false, NULL, NULL);
+}
+
+int yc_run_bytes_head(const char *cwd, char **argv, char **out, size_t *out_len, size_t max_out, bool *cut) {
+    return run(cwd, argv, NULL, out, out_len, max_out, false, NULL, cut);
 }
 
 int yc_run_stdin(const char *cwd, char **argv, const char *in_path, char **out, size_t max_out) {
-    return run(cwd, argv, NULL, out, NULL, max_out, false, in_path);
+    return run(cwd, argv, NULL, out, NULL, max_out, false, in_path, NULL);
 }
 #endif

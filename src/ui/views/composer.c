@@ -266,14 +266,18 @@ static void agent_picker(cui_ctx *ui, ui_thread *t) {
         return;
     }
     if (started) {   /* it has talked: another agent takes it over (the conversation handed to it, core/agent/handoff.c) */
+        const ui_agent *next = t->agent_next ? model_agent(t->agent_next) : NULL;   /* G20: chosen, from the next message on */
+        if (next) { label = next->name; }
         bool busy = ui_thread_busy(t) || t->parent;
-        if (busy) { kit_chip(ui, "agent-shown", .label = label, .brand = t->agent, .inert = true); return; }
+        if (busy && !next) { kit_chip(ui, "agent-shown", .label = label, .brand = t->agent, .inert = true); return; }
         if (test_agent_menu) { cui_popover_open(ui, "agent-switch-menu"); test_agent_menu = false; }
-        if (chip_menu(ui, "agent-switch", &(kit_chip_opts){ .label = label, .brand = t->agent, .chevron = true, .tip = TR(composer_switch_tip) }, 260, NULL)) {
+        if (chip_menu(ui, "agent-switch", &(kit_chip_opts){ .label = label, .brand = next ? t->agent_next : t->agent, .chevron = true, .tip = TR(composer_switch_tip) }, 260, NULL)) {
             kit_menu_label(ui, TR(composer_switch_to));
             int shown = 0;
+            if (next && cur && kit_menu_item(ui, cur->name, .brand = cur->id, .shortcut = TR(composer_switch_keep)))   /* undone: its own agent goes on */
+                ui_cmd(CMD_SET_AGENT, 0, t->id, cur->id, NULL, 0, 0);
             for (int i = 0; i < M.nagents; i++) {
-                if (!M.agents[i].available || cur == &M.agents[i]) continue;
+                if (!M.agents[i].available || cur == &M.agents[i] || next == &M.agents[i]) continue;
                 shown++;
                 cui_push_id_int(ui, i);
                 if (kit_menu_item(ui, M.agents[i].name, .brand = M.agents[i].id, .shortcut = M.agents[i].detail)) ui_cmd(CMD_SET_AGENT, 0, t->id, M.agents[i].id, NULL, 0, 0);
@@ -915,6 +919,15 @@ void ui_composer_test_send(ui_thread *t) { send(t); }   /* self test: as the sen
 
 void ui_composer(cui_ctx *ui, ui_thread *t) {
     bool busy = ui_thread_busy(t);
+    const ui_agent *next = !t->is_draft && t->agent_next ? model_agent(t->agent_next) : NULL;
+    if (next) {   /* G20: chosen, not done: the next message is its, and the choice can be taken back */
+        char line[200];
+        TRF(line, sizeof line, composer_switch_next, TS("agent", next->name));
+        cui_row(ui, .width = CUI_FILL, .gap = 10, .align = CUI_ALIGN_CENTER, .pad_left = 4) {
+            kit_text(ui, line, .small = true, .tone = KIT_TONE_MUTED, .fill = true);
+            if (kit_link(ui, "agent-next-undo", TR(composer_switch_undo))) ui_cmd(CMD_SET_AGENT, 0, t->id, t->agent, NULL, 0, 0);
+        }
+    }
     take_dropped_files(ui, t);
     cached_commands(t);
     paste_check(ui, t);

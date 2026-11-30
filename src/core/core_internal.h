@@ -32,6 +32,7 @@
  *     jobs.c          work on the pool: diffs, commit, push, checkpoints
  *     gitops.c        the git and gh commands those jobs run
  *     gitrepos.c      the repositories inside a folder, a repository's worktrees (the Git view)
+ *     worktree.c      a thread's own worktree made on the pool (registered, cancellable, rolled back on failure); a thread's branch
  *   fs/               the thread's folder
  *     files.c         the files panel and @ mentions: file operations; RK_FILE, RK_BACKUP, RK_DIR, RK_MARKS, RK_FILEINDEX
  *     watch.c         folder watches (FSEvents, ReadDirectoryChangesW, inotify): changes compute those resources again
@@ -64,7 +65,8 @@
 typedef struct yc_driver yc_driver;
 
 /* files attached to a prompt */
-typedef struct { char **paths; int n; } yc_files;
+typedef struct { char **paths; int n; char **b64; } yc_files;   /* b64: each picture's data, read and encoded on the pool (C3); NULL none */
+const char *yc_files_b64(const yc_files *f, int i);   /* the picture's base64 made before, NULL none (not a picture, too big) */
 #define YC_IMAGE_MAX (10u << 20)   /* larger images are sent as links */
 struct yc_pty;
 
@@ -129,6 +131,20 @@ typedef struct yc_thread {
     int nqueue, queue_ids;
     bool queue_held, queue_due;
     double cancel_at;                      /* when a stop was asked (yc_now), 0 none; unresponsive past YC_STOP_GRACE */
+    int revert_turn;                       /* G8: a rollback asked of the agent, applied when it answers; -1 none */
+    bool revert_keep;
+    int64_t origin;                        /* G40: the thread that started it (MCP start_thread), 0 the person (schema 14) */
+    char mcp_tok[33];                      /* its token for ycode's MCP service (mcp.c), "" none yet */
+    char *agent_next, *agent_next_model;   /* G20: the agent (and model) chosen for the next message, switched to when it is sent */
+    char *refs_ns;                         /* B1: its checkpoint refs' install id ("refs/ycode/<it>/checkpoints/<thread>"); NULL: an
+                                            * older thread's "refs/ycode/checkpoints/<thread>" */
+    int wt_state;                          /* its worktree's YC_WT_* (worktree.c), YC_WT_NONE: none (the project's folder) */
+    char *wt_error;                        /* why it could not be made (git's words), or NULL */
+    int64_t wt_id;                         /* its row in the worktrees table, 0 none */
+    char *wt_base;                         /* the commit it started from (the row's base_oid), NULL not known */
+    void *wt_wait;                         /* the message waiting for the worktree (core.c's pending prompt), NULL none */
+    unsigned turn_gen;                     /* G1: a stop adds one; a prompt waiting for its checkpoint carries the number it was sent under */
+    bool prompt_waiting;                   /* a prompt sent, its "before" checkpoint still being made: the agent not told yet */
     bool pinned, archived;                 /* the list's: kept in its row (schema 7) */
     int64_t snooze_until;                  /* out of the list until then (Unix s), 0 not; the core clears it when it passes */
     int64_t limit_until;                   /* its last turn hit a usage limit that resets then (Unix s): it goes on then, 0 none */
@@ -206,6 +222,13 @@ void yc_add_note(yc_thread *t, int kind, const char *text);   /* IT_INFO / IT_ER
 /* ---- normalized events, reported by drivers ---- */
 
 void yc_ev_session(yc_thread *t, const char *session_id);
+void yc_agent_gone(yc_thread *t);
+void yc_save_resume(yc_thread *t);
+enum { YC_ROLLBACK_FAILED = 0, YC_ROLLBACK_DONE = 1, YC_ROLLBACK_ASKED = 2 };
+void yc_rollback_answered(yc_thread *t, bool ok);   /* core.c: the agent's answer to a rollback asked (Codex's thread/revert) */   /* G8: resume_at, limit_until, limit_item into its row */   /* G9: its agent's process ended (each driver's exit): what it left open is settled */
+/* G3: the agent could not open the thread's stored session. Clears it, says so (note: a YC_T id), and returns
+ * the text to send to the new session now: the conversation so far, ending with the message being sent */
+char *yc_session_lost(yc_thread *t, const char *note);
 void yc_ev_text(yc_thread *t, bool thought, const char *msg_id, const char *text, size_t len);
 /* upsert by tool id; NULL fields are left as they are; status < 0 keeps it */
 void yc_ev_tool(yc_thread *t, const char *tool_id, const char *title, const char *kind, int status,
@@ -258,7 +281,7 @@ struct yc_driver {
     /* can the agent go back to an earlier turn of its conversation? (checkpoint revert) */
     bool (*can_rollback)(yc_thread *t);
     /* forgets the conversation after turn `keep` (0 = everything); false when it cannot */
-    bool (*rollback)(yc_thread *t, int keep);
+    int (*rollback)(yc_thread *t, int keep);   /* YC_ROLLBACK_*: done, refused, or asked (G8: yc_rollback_answered later) */
     /* puts a message into the turn running now; false when it cannot (no such way, no turn): the core queues it.
      * NULL: the agent has none. One that fails later says so with yc_ev_steer_failed */
     bool (*steer)(yc_thread *t, const char *text, const yc_files *files);
@@ -308,9 +331,36 @@ yc_thread *yc_sub_thread_of(yc_thread *parent, const char *tool_id);   /* the on
 void yc_sub_thread_end(yc_thread *sub, bool failed);   /* a sub-agent row's tokens so far (its agent's count) */
 void yc_want_put(yc_thread *t, const char *id, const char *value);   /* a choice made with no session: set once it has one */
 void yc_emit_usage(yc_thread *t);   /* the context as last said (t->usage), when known */
+/* worktree.c (docs/design/worktree/model-create.md, step 1). The worktree is made by a GIT task; the thread's first
+ * message waits (t->wt_wait) until it is ready, then yc_wt_settled(t, true) sends it. Failed or cancelled: rolled back
+ * (never left half made), yc_wt_settled(t, false), the thread kept with the reason until retried or moved to the folder */
+void yc_wt_create(yc_thread *t);
+void yc_wt_cancel(yc_thread *t);        /* a stop while it is made */
+void yc_wt_command(yc_thread *t, int what);   /* CMD_WORKTREE: YC_WT_RETRY, YC_WT_IN_PROJECT */
+void yc_wt_startup(void);
+void yc_wt_delete(yc_thread *t);         /* CMD_DELETE_THREAD i1 1, before the thread goes: its worktree deleted in steps (resumed after a crash) */
+bool yc_wt_deletable(const yc_thread *t);
+char *yc_wt_summary_extra(int64_t thread);
+void yc_wt_missing(yc_thread *t);       /* its folder is not there any more: "missing" (recreate, or the project's folder) */   /* RK_WTSUMMARY's: "deletable \t base oid" (loop) */   /* ycode made it, it is there, no other thread uses it */               /* rows left being made by the last run: rolled back, their threads failed */
+void yc_wt_forget(yc_thread *t);        /* the thread goes: one being made is cancelled (and rolled back) */
+void yc_emit_worktree(yc_thread *t);
+void yc_thread_branch_later(yc_thread *t);   /* the branch of its folder, from the pool (EV_THREAD when known) */
+void yc_pending_free(void *p);
+size_t yc_clients_backlog(void);        /* clients.c: bytes waiting to go to the clients (B7: agents' output is not read past 32 MB) */
+const char *yc_install_id(void);        /* core.c: this data folder's own (8 hex, kept in it): refs of two data folders never meet */
+char *yc_checkpoint_prefix(const yc_thread *t);    /* its checkpoint refs' prefix, without the "/<turn>" (malloc'd) */
+char *yc_checkpoint_ref(const yc_thread *t, int turn);
+void yc_job_drop_refs(yc_thread *t, const char *repo);   /* jobs.c: its checkpoint refs deleted, in one transaction (B1) */
+void yc_thread_delete(yc_thread *t);
+#define YC_SUB_KEEP 64                  /* sub-agent conversations a thread keeps; older ones go (B9) */
+void yc_prune_children(int64_t parent);    /* core.c: as CMD_DELETE_THREAD (its row, its sub-agents, EV_THREAD_GONE) */          /* core.c: a waiting message (t->wt_wait) freed */
+void yc_mcp_worktree_settled(yc_thread *t, bool ready);   /* mcp.c: a start_thread held until its worktree is made, answered */
+void yc_wt_settled(yc_thread *t, bool ready);   /* core.c: the worktree is ready (send the waiting message) or not */
+void yc_config_keep(yc_thread *t);   /* G7: an agent going: its options in effect become its next session's start */
 char *yc_want_take(yc_thread *t, const char *id);   /* a choice made before the session, taken out of want_config; NULL none */
 void yc_agent_opts_load(void);                      /* agents.c, at start: each agent's options last reported (RK_AGENTOPTS) */
-void yc_agent_opts_put(const char *agent, const char *config_json);   /* what a session reported: kept, RK_AGENTOPTS invalidated */
+void yc_agent_opts_put(const char *agent, const char *config_json);
+const char *yc_agent_opts_of(const char *agent);   /* its options as last reported (configOptions JSON), NULL none */   /* what a session reported: kept, RK_AGENTOPTS invalidated */
 void yc_agent_account(bool add, const char *base, const char *name, const char *home);   /* CMD_AGENT_ACCOUNT (accounts.c) */
 void yc_agent_provider_save(const char *entry_json);
 void yc_agent_entry_save(const char *entry_json);     /* CMD_AGENT_ACCOUNT's agent: a built-in's override, a custom ACP agent */   /* CMD_AGENT_ACCOUNT's provider (accounts.c) */
@@ -342,6 +392,7 @@ void yc_argv_free(char **argv);
 /* ---- jobs (thread pool) ---- */
 
 void yc_job_git(int kind, int64_t project, int64_t root, const char *path, const char *message, const char *paths, int flags);   /* CMD_GIT_*: EV_GIT_DONE to the root */
+void yc_job_git_cancel(const char *path);   /* CMD_GIT_CANCEL: a push, pull or fetch of that folder stopped */
 void yc_job_stage(int64_t project, const char *repo, const char *path, const char *text);   /* CMD_GIT_STAGE */
 /* Snapshots the thread's files as checkpoint `turn` (0 = before the first turn) in a hidden ref.
  * done runs on the core loop afterwards, also when the folder is not a git repository. */
@@ -371,7 +422,7 @@ void yc_clients_stop(void);
 void yc_core_accept(yc_msg *m);
 bool yc_term_busy(void);                   /* termhost.c: a terminal runs a program (not only its shell): a core stays for it */            /* core.c: a command from a client, as one from the queue (held for the environment) */         /* nonzero: what is emitted goes to these alone (a greeting), 0 back to normal */
 void yc_greet(uint32_t client, const char *name);   /* core.c: everything a client shows, then EV_HELLO */
-yc_thread *yc_new_thread(int64_t project, const char *agent, bool worktree, const char *prompt);   /* core.c: made by the core (mcp.c) */
+yc_thread *yc_new_thread(int64_t project, const char *agent, bool worktree, const char *prompt, int64_t origin, const char *choices);   /* core.c: made by the core (mcp.c) */
 /* handoff.c: the first message to an agent taking a thread over: the conversation so far, then message */
 char *yc_handoff_text(const yc_item *items, int n, int after, const char *from, const char *message);   /* after: 0 all */
 char *yc_res_imports(const char *root, yc_rkey key, const char *extra, size_t *n, char **err);   /* import_scan.c: RK_IMPORTS */

@@ -13,6 +13,7 @@
 #include "ui/ui_internal.h"
 #include "ui/res.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <math.h>
 #include <string.h>
 #include <ctype.h>
@@ -99,7 +100,76 @@ static void thread_menu(cui_ctx *ui, ui_thread *t) {
         mark(t, YC_MARK_ARCHIVE, !t->archived, t->archived ? TR_threads_unarchived_note : TR_threads_archived_note);
     kit_menu_separator(ui);
     if (kit_menu_item(ui, TR(common_rename), .icon = CUI_ICON_SQUARE_PEN)) ui_start_rename(t);
-    if (kit_menu_item(ui, TR(sidebar_delete_thread), .icon = CUI_ICON_TRASH_2, .danger = true)) ui_cmd(CMD_DELETE_THREAD, 0, t->id, NULL, NULL, 0, 0);
+    if (kit_menu_item(ui, TR(sidebar_delete_thread), .icon = CUI_ICON_TRASH_2, .danger = true)) ui_delete_thread(t);
+}
+
+/* ---- deleting a thread with a worktree of its own: what it takes, and whether the worktree goes too ---- */
+
+static struct { bool open, with_wt; int64_t thread; } DEL;
+static int64_t test_delete_answer = -1;   /* self test: the dialog answered (1 with the worktree, 0 without) */
+
+void ui_delete_thread(ui_thread *t) {
+    if (!t->worktree || t->wt_state == YC_WT_PREPARING) { ui_cmd(CMD_DELETE_THREAD, 0, t->id, NULL, NULL, 0, 0); return; }
+    DEL.open = true;
+    DEL.thread = t->id;
+    DEL.with_wt = true;
+}
+
+void ui_delete_test_answer(bool with_worktree) { test_delete_answer = with_worktree; }
+bool ui_delete_test_open(void) { return DEL.open; }
+
+void ui_delete_dialog(cui_ctx *ui) {
+    if (!DEL.open) return;
+    ui_thread *t = model_thread(DEL.thread);
+    if (!t) { DEL.open = false; return; }
+    const ui_res *r = ui_res_use((yc_rkey){ RK_WTSUMMARY, t->id, 0, NULL }, YC_PRIO_VISIBLE);
+    int deletable = 0, changed = 0, ahead = 0, nig = 0;
+    long long bytes = 0;
+    const char *names = NULL;
+    if (r->blob) {
+        const char *p = r->blob;
+        sscanf(p, "deletable\t%d", &deletable);
+        const char *c = strstr(p, "\nchanged\t"), *a = strstr(p, "\nahead\t"), *g = strstr(p, "\nignored\t");
+        if (c) changed = atoi(c + 9);
+        if (a) ahead = atoi(a + 7);
+        if (g) { sscanf(g + 9, "%d\t%lld", &nig, &bytes); names = strchr(g + 1, '\n'); if (names) names++; }
+    }
+    kit_dialog(ui, TR(threads_delete_title), &DEL.open, .width = 460, .description = TR(threads_delete_desc)) {
+        if (!r->blob && r->state != RS_ERROR) kit_skeleton(ui, "del-loading", 3, 18, 0, r->loading_since);
+        else if (r->state == RS_ERROR && !r->blob) kit_text(ui, r->error ? r->error : "", .small = true, .tone = KIT_TONE_ERROR, .fill = true);
+        else if (!deletable) kit_text(ui, TR(threads_delete_wt_shared), .small = true, .tone = KIT_TONE_MUTED, .fill = true);
+        else {
+            kit_checkbox(ui, "del-wt", TR(threads_delete_wt), &DEL.with_wt);
+            if (DEL.with_wt && (changed || ahead || nig)) cui_column(ui, .width = CUI_FILL, .gap = 4, .pad_left = KIT_CHILD_INDENT) {
+                char line[200];
+                if (changed) { TRF(line, sizeof line, threads_delete_changed, TN("n", changed)); kit_text(ui, line, .small = true, .tone = KIT_TONE_MUTED, .fill = true); }
+                if (ahead) { TRF(line, sizeof line, threads_delete_ahead, TN("n", ahead), TS("branch", t->branch ? t->branch : "")); kit_text(ui, line, .small = true, .tone = KIT_TONE_MUTED, .fill = true); }
+                if (nig) {
+                    char size[32];
+                    if (bytes >= (1 << 20)) snprintf(size, sizeof size, "%.1f MB", bytes / 1048576.0); else snprintf(size, sizeof size, "%lld KB", (bytes + 1023) / 1024);
+                    TRF(line, sizeof line, threads_delete_ignored, TN("n", nig), TS("size", size));
+                    kit_text(ui, line, .small = true, .tone = KIT_TONE_WARNING, .fill = true);
+                    for (const char *q = names; q && *q;) {   /* the first few, as they are */
+                        const char *nl = strchr(q, '\n');
+                        size_t n = nl ? (size_t)(nl - q) : strlen(q);
+                        char name[160];
+                        snprintf(name, sizeof name, "%.*s", (int)(n < sizeof name - 1 ? n : sizeof name - 1), q);
+                        kit_text(ui, name, .small = true, .mono = true, .tone = KIT_TONE_MUTED, .nowrap = true, .fill = true);
+                        q = nl ? nl + 1 : q + n;
+                    }
+                }
+            }
+        }
+        kit_dialog_footer(ui) {
+            if (kit_button(ui, "del-cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) DEL.open = false;
+            bool go = kit_button(ui, "del-ok", TR(threads_delete_ok), KIT_BUTTON_DANGER, r->blob || r->state == RS_ERROR);
+            if (test_delete_answer >= 0 && r->blob) { go = true; DEL.with_wt = test_delete_answer == 1; test_delete_answer = -1; }
+            if (go) {
+                ui_cmd(CMD_DELETE_THREAD, 0, t->id, NULL, NULL, deletable && DEL.with_wt ? 1 : 0, 0);
+                DEL.open = false;
+            }
+        }
+    }
 }
 
 static bool to_review(const ui_thread *t) { return t->review.turn > 0 && !waiting(t) && !ui_thread_busy(t); }   /* the core's (EV_SUMMARY) */

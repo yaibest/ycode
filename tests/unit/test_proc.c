@@ -4,11 +4,13 @@
 #include "base/util.h"
 #include "os/proc.h"
 #include <errno.h>
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 #include <uv.h>
 #ifndef _WIN32
 #include <signal.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -28,7 +30,24 @@ static bool gone(long pid) {
 }
 #endif
 
+static const char *test_var(const char *name, void *u) {
+    (void)u;
+    if (!strcmp(name, "KEY")) return "sk-123";
+    if (!strcmp(name, "HOME")) return "/home/me";
+    return NULL;
+}
+
 void test_proc(void) {
+    /* T8: a profile's ${NAME}s from the login shell's environment */
+    char *miss = NULL, *x;
+    CHECK((x = yc_expand_vars("Bearer ${KEY}", test_var, NULL, &miss)) && !strcmp(x, "Bearer sk-123") && !miss); free(x);
+    CHECK((x = yc_expand_vars("${HOME}/.claude-${KEY}", test_var, NULL, &miss)) && !strcmp(x, "/home/me/.claude-sk-123")); free(x);
+    CHECK((x = yc_expand_vars("plain", test_var, NULL, &miss)) && !strcmp(x, "plain")); free(x);
+    CHECK((x = yc_expand_vars("", test_var, NULL, &miss)) && !strcmp(x, "")); free(x);
+    CHECK((x = yc_expand_vars("half ${KEY", test_var, NULL, &miss)) && !strcmp(x, "half ${KEY")); free(x);   /* no "}": as it is */
+    CHECK(!yc_expand_vars("${NOPE} and ${KEY}", test_var, NULL, &miss) && miss && !strcmp(miss, "NOPE")); free(miss); miss = NULL;
+    CHECK(!yc_expand_vars("${}", test_var, NULL, &miss) && miss && !*miss); free(miss); miss = NULL;
+
     /* limits: the default, set and put back */
     CHECK(yc_run_limits_now().seconds == YC_RUN_DEFAULT_SECONDS && yc_run_limits_now().cancel == NULL);
     yc_run_limits before = yc_run_limit(5, NULL);
@@ -52,8 +71,56 @@ void test_proc(void) {
     CHECK(yc_run(NULL, echo, NULL, &out, 1024) == 3 && out && !strcmp(out, "hi\n"));
     free(out);
     out = NULL;
+    /* A6: a file written whole: through a link (the link stays, the file it names changes), its mode kept */
+    {
+        char tmpl[] = "/tmp/ycode-unit-atomic.XXXXXX";
+        char *dir = mkdtemp(tmpl);
+        char *file = yc_printf("%s/real.txt", dir), *link = yc_printf("%s/link.txt", dir);
+        FILE *f = fopen(file, "w");
+        if (f) { fputs("old\n", f); fclose(f); }
+        chmod(file, 0640);
+        CHECK(symlink("real.txt", link) == 0);
+        CHECK(yc_write_atomic(link, "new text\n", 9));
+        struct stat ls, fs;
+        CHECK(lstat(link, &ls) == 0 && S_ISLNK(ls.st_mode));
+        CHECK(stat(file, &fs) == 0 && (fs.st_mode & 0777) == 0640 && fs.st_size == 9);
+        size_t n = 0;
+        char *back = yc_read_file(file, 64, &n);
+        CHECK(back && n == 9 && !memcmp(back, "new text\n", 9));
+        free(back);
+        char *fresh = yc_printf("%s/new.txt", dir);
+        CHECK(yc_write_atomic(fresh, "x", 1) && stat(fresh, &fs) == 0 && fs.st_size == 1);
+        remove(fresh); remove(link); remove(file);
+        free(fresh); free(file); free(link);
+        rmdir(dir);
+    }
+    /* A2: in the folder asked for (pwd -P: the real path, /tmp is a link on macOS); one that is not there fails */
+    {
+        char tmpl[] = "/tmp/ycode-unit-cwd.XXXXXX";
+        char *dir = mkdtemp(tmpl);
+        char real[1024] = "";
+        CHECK(dir && realpath(dir, real));
+        char *pwd[] = { "/bin/sh", "-c", "pwd -P", NULL };
+        CHECK(yc_run(dir, pwd, NULL, &out, 4096) == 0 && out && !strncmp(out, real, strlen(real)) && out[strlen(real)] == '\n');
+        free(out);
+        out = NULL;
+        CHECK(yc_run("/nonexistent/ycode-unit", pwd, NULL, &out, 4096) != 0);
+        free(out);
+        out = NULL;
+        if (dir) rmdir(dir);
+    }
     char *big[] = { "/bin/sh", "-c", "i=0; while [ $i -lt 2000 ]; do echo 0123456789; i=$((i+1)); done", NULL };
     CHECK(yc_run(NULL, big, NULL, &out, 100) == 0 && out == NULL);   /* over max_out: drained, no output */
+    {   /* A4: the head kept, said cut; one that fits, not cut */
+        char *head = NULL;
+        size_t hn = 0;
+        bool cut = false;
+        CHECK(yc_run_bytes_head(NULL, big, &head, &hn, 100, &cut) == 0 && head && hn == 100 && cut && !memcmp(head, "0123456789\n", 11));
+        free(head);
+        head = NULL;
+        CHECK(yc_run_bytes_head(NULL, echo, &head, &hn, 100, &cut) == 3 && head && hn == 3 && !cut);
+        free(head);
+    }
 
     /* a deadline stops it in time, and says so in merged output */
     before = yc_run_limit(0.3, NULL);

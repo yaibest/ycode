@@ -12,6 +12,7 @@ static uint64_t epoch;
 static ui_res_kind kinds[RK_KINDS];
 static ui_res_stats st;
 static void (*send_fn)(yc_msg *m);   /* ui_res_hooks: yc_core_send in the app */
+static int keys_peak;   /* the most keys known at once (ui_res_get_stats) */
 static ui_res overflow;   /* handed out when UI_RES_MAX keys are known: idle, never subscribed */
 
 void ui_res_hooks(void (*send)(yc_msg *m)) { send_fn = send; }
@@ -44,6 +45,7 @@ void ui_res_test_reset(void) {
     frame = 1;
     epoch = 0;
     memset(&st, 0, sizeof st);
+    keys_peak = 0;
     memset(kinds, 0, sizeof kinds);
 }
 
@@ -62,10 +64,32 @@ static void send_key(int kind, const ui_res *r, int i3, uint64_t ver) {
     if (send_fn) send_fn(m); else yc_msg_free(m);
 }
 
+/* B3: full: the unsubscribed key let go of longest ago goes (not one used this frame); false: all are in use */
+static bool make_room(void) {
+    ui_res **oldest = NULL;
+    for (ui_res **pp = &list; *pp; pp = &(*pp)->next) {
+        ui_res *r = *pp;
+        if (r->subscribed || r->used_frame == frame) continue;
+        if (!oldest || r->let_go_at < (*oldest)->let_go_at) oldest = pp;
+    }
+    if (!oldest) return false;
+    ui_res *r = *oldest;
+    *oldest = r->next;
+    nkeys--;
+    if (kinds[r->key.kind].dropped) kinds[r->key.kind].dropped(r);
+    res_free(r);
+    return true;
+}
+
 const ui_res *ui_res_use(yc_rkey key, int prio) {
     ui_res *r = find(key);
     if (!r) {
-        if (nkeys >= UI_RES_MAX) { memset(&overflow, 0, sizeof overflow); return &overflow; }
+        if (nkeys >= UI_RES_MAX && !make_room()) {   /* every one in use: said so, not a skeleton forever */
+            memset(&overflow, 0, sizeof overflow);
+            overflow.state = RS_ERROR;
+            overflow.error = TR(res_too_many);
+            return &overflow;
+        }
         r = calloc(1, sizeof *r);
         if (!r) abort();
         r->key = key;
@@ -74,6 +98,7 @@ const ui_res *ui_res_use(yc_rkey key, int prio) {
         r->next = list;
         list = r;
         nkeys++;
+        if (nkeys > keys_peak) keys_peak = nkeys;
     }
     if (r->used_frame != frame) { r->used_frame = frame; r->prio = prio; }
     else if (prio < r->prio) r->prio = prio;
@@ -263,6 +288,7 @@ void ui_res_apply(const yc_msg *m) {
         }
 
         r->state = RS_ERROR;   /* what came before stays, shown with the reason */
+        r->retrying = m->seq == 1;
         r->refreshing = false;
         break;
     case RES_GONE:   /* its folder or thread went */
@@ -301,4 +327,5 @@ void ui_res_hello(void) {
 void ui_res_get_stats(ui_res_stats *out) {
     *out = st;
     out->keys = nkeys;
+    out->keys_peak = keys_peak;
 }

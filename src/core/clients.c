@@ -59,7 +59,8 @@ static void on_off_loop(uv_async_t *a) {
 
 /* ---- connections ---- */
 
-#define CLIENT_SEND_MAX (32u << 20)   /* bytes written to a client and not yet taken: past it the client is stuck, closed */
+#define CLIENT_SEND_MAX (32u << 20)   /* bytes written to a client and not yet taken, before the one being sent: past it the
+                                       * client is stuck, closed (B8: one large frame, a picture, is not counted against it) */
 
 typedef struct conn {
     uv_pipe_t pipe;
@@ -133,10 +134,11 @@ static void deliver(yc_msg *m, uint32_t to) {
         r->f = f;
         r->c = c;
         f->refs++;
+        size_t before = c->queued;
         c->queued += n;
         uv_buf_t b = uv_buf_init(f->data, (unsigned)n);
         if (uv_write(&r->w, (uv_stream_t *)&c->pipe, &b, 1, on_written) != 0) { c->queued -= n; f->refs--; free(r); close_conn(c); continue; }
-        if (c->queued > CLIENT_SEND_MAX) { fprintf(stderr, "ycode core: client %u does not read: closed\n", id); close_conn(c); }
+        if (before > CLIENT_SEND_MAX) { fprintf(stderr, "ycode core: client %u does not read: closed\n", id); close_conn(c); }
     }
     if (--f->refs == 0) free(f);
 }
@@ -272,4 +274,12 @@ void yc_route(yc_msg *m) {
     /* wake the UI only when the queue was empty: it takes everything there at once, so one wake per
      * batch (a streaming agent or a busy terminal sent one per message before) */
     if (yc_queue_push(yc_core_out, m) && yc_core_wake) yc_core_wake();
+}
+
+/* B7: what waits to go to the clients (bytes): the in-process queue, else the most any connection has waiting */
+size_t yc_clients_backlog(void) {
+    size_t most = 0;
+    if (yc_core_out) { yc_queue_stats q; yc_queue_get_stats(yc_core_out, &q); most = q.bytes; }
+    for (conn *c = conns; c; c = c->next) if (c->queued > most) most = c->queued;
+    return most;
 }

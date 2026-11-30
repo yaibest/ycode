@@ -230,6 +230,7 @@ yc_thread *yc_thread_alloc(int64_t id, int64_t project) {
     t->text_seq = t->thought_seq = t->plan_seq = -1;
     t->dirty_from = -1;
     t->handoff_from = -1;   /* no handoff waiting */
+    t->revert_turn = -1;    /* no rollback asked */
     t->next_seq = 1;
     t->loaded = true;   /* a new thread has all its items: none; one from the database is not */
     t->items_ver = 1;
@@ -276,6 +277,12 @@ void yc_thread_free(yc_thread *t) {
     for (int i = 0; i < t->nqueue; i++) { free(t->queue[i].text); free(t->queue[i].files); }
     free(t->bg);
     free(t->resume_at);
+    free(t->wt_error);
+    free(t->refs_ns);
+    free(t->agent_next);
+    free(t->agent_next_model);
+    free(t->wt_base);
+    yc_pending_free(t->wt_wait);
     for (yc_msg *m = t->deferred, *n; m; m = n) { n = m->next; yc_msg_free(m); }
     free(t);
 }
@@ -413,6 +420,24 @@ void yc_ev_session(yc_thread *t, const char *session_id) {
     yc_save_thread(t);
 }
 
+/* The stored session is gone (the CLI cleaned it up, the folder moved, the worktree went): the thread goes on
+ * in a new one that is told everything so far (the whole handoff, handoff.c), the message being sent last.
+ * handoff_sent: a turn that fails carries it again (as cmd_prompt's) */
+char *yc_session_lost(yc_thread *t, const char *note) {
+    free(t->session);
+    t->session = NULL;
+    yc_save_thread(t);
+    int user = -1;   /* the message being sent: the last one of the user's */
+    for (int i = t->nitems - 1; i >= 0 && user < 0; i--) if (t->items[i].kind == IT_USER) user = i;
+    char *msg = yc_strdup(user >= 0 && t->items[user].text.p ? t->items[user].text.p : "");
+    char *text = yc_handoff_text(t->items, user >= 0 ? user : t->nitems, 0, NULL, msg);
+    free(msg);
+    yc_add_note(t, IT_INFO, note);
+    t->handoff_from = 0;
+    t->handoff_sent = true;
+    return text;
+}
+
 void yc_ev_text(yc_thread *t, bool thought, const char *msg_id, const char *text, size_t len) {
     if (!text || !len) return;
     int *open = thought ? &t->thought_seq : &t->text_seq;
@@ -511,6 +536,7 @@ yc_thread *yc_sub_thread(yc_thread *parent, const char *tool_id, const char *tit
     *pp = x;
     yc_save_thread(x);
     yc_emit_thread(x);
+    yc_prune_children(parent->id);   /* B9: the newest YC_SUB_KEEP of them stay */
     if (prompt && *prompt) {   /* what it was asked: its first message */
         yc_item *u = yc_item_new(x, IT_USER);
         yc_buf_puts(&u->text, prompt);
@@ -542,8 +568,11 @@ void yc_ev_limits(yc_thread *t, const char *limits_json) {
     free(key);
 }
 
+/* G8: where it goes on (a rewound session, a usage limit's reset), in its row: a restart keeps them */
+void yc_save_resume(yc_thread *t) { if (t->id > 0) yc_store_set_resume(t->id, t->resume_at, t->limit_until, t->limit_item); }
+
 void yc_ev_limit_hit(yc_thread *t, int64_t resets) {
-    if (resets > (int64_t)time(NULL)) t->limit_until = resets;
+    if (resets > (int64_t)time(NULL)) { t->limit_until = resets; yc_save_resume(t); }
 }
 
 void yc_ev_tool_tokens(yc_thread *t, const char *tool_id, int tokens) {
@@ -624,6 +653,30 @@ yc_item *yc_ev_permission(yc_thread *t, const char *title, const char *detail, c
     return it;
 }
 
+static void want_save(yc_thread *t) { if (t->id > 0) yc_store_set_want(t->id, t->want_config); }
+
+/* G7: the agent is going (it exited, slept, was stopped or crashed): what is in effect now becomes what its
+ * next session starts with, so a sleep or a restart never brings back a wider permission mode. A choice made
+ * meanwhile with no session (want_config has it) stays as made */
+void yc_config_keep(yc_thread *t) {
+    if (!t->config_json) return;
+    yyjson_doc *d = yyjson_read(t->config_json, strlen(t->config_json), 0);
+    yyjson_doc *wd = t->want_config ? yyjson_read(t->want_config, strlen(t->want_config), 0) : NULL;
+    size_t i, n;
+    yyjson_val *o;
+    char *ids[16], *values[16];
+    int k = 0;
+    yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, o) {
+        const char *id = yc_jstr(o, "id"), *cur = yc_jstr(o, "currentValue");
+        if (!id || !cur || k == 16 || yyjson_obj_get(yyjson_doc_get_root(wd), id)) continue;
+        ids[k] = yc_strdup(id);
+        values[k++] = yc_strdup(cur);
+    }
+    yyjson_doc_free(wd);
+    yyjson_doc_free(d);
+    for (int q = 0; q < k; q++) { yc_want_put(t, ids[q], values[q]); free(ids[q]); free(values[q]); }
+}
+
 char *yc_want_take(yc_thread *t, const char *id) {
     if (!t->want_config || !id) return NULL;
     yyjson_doc *d = yyjson_read(t->want_config, strlen(t->want_config), 0);
@@ -636,6 +689,7 @@ char *yc_want_take(yc_thread *t, const char *id) {
     free(t->want_config);
     t->want_config = yyjson_mut_obj_size(root) ? yyjson_mut_write(m, 0, NULL) : NULL;
     yyjson_mut_doc_free(m);
+    if (value) want_save(t);
     return value;
 }
 
@@ -719,6 +773,7 @@ void yc_want_put(yc_thread *t, const char *id, const char *value) {
     free(t->want_config);
     t->want_config = yyjson_mut_write(m, 0, NULL);
     yyjson_mut_doc_free(m);
+    want_save(t);
 }
 
 void yc_ev_commands(yc_thread *t, const char *commands_json) {
@@ -785,6 +840,38 @@ void yc_ev_turn_started(yc_thread *t) { yc_set_status(t, TH_RUNNING); }
 
 static yc_item *turn_user_item(yc_thread *t, int turn);
 
+/* G9: the agent's process is gone, in a turn or not (each driver's exit calls this): what it left open is settled, so
+ * nothing stays "running" and busy() lets the core end. Its background tasks go; its sub-agents' conversations end;
+ * its rows still running and its requests not answered are closed (a turn running ends after, as before) */
+void yc_agent_gone(yc_thread *t) {
+    yc_ev_background(t, NULL);
+    for (yc_thread *x = CORE.threads; x; x = x->next) if (x->parent == t->id && x->status == TH_RUNNING) yc_sub_thread_end(x, true);
+    bool running = t->status == TH_RUNNING || t->status == TH_STARTING;
+    if (running) return;   /* its turn's end settles the rows (yc_ev_turn_ended) */
+    bool changed = false;
+    for (int i = 0; i < t->nitems; i++) {
+        yc_item *it = &t->items[i];
+        if (it->kind == IT_TOOL && (it->status == TS_PENDING || it->status == TS_RUNNING)) {
+            it->status = TS_FAILED;
+            if (kind_is(&it->text, "agent")) sub_track(t, it);
+            yc_item_emit(t, it);
+            yc_item_dirty(t, it);
+            changed = true;
+        }
+        if (it->kind == IT_PERMISSION && !it->resolved) {
+            it->resolved = 2;
+            yc_replace(&it->output, "Expired");
+            free(it->token);
+            it->token = NULL;
+            yc_item_emit(t, it);
+            yc_item_dirty(t, it);
+            changed = true;
+        }
+    }
+    for (int k = 0; k < t->nsubs; k++) if (!t->subs[k].ended_ms) { t->subs[k].ended_ms = now_ms(); changed = true; }
+    if (changed || t->pending) { t->pending = 0; yc_emit_summary(t); }
+}
+
 void yc_ev_turn_ended(yc_thread *t, const char *stop, const char *error) {
     t->text_seq = t->thought_seq = t->plan_seq = -1;
     if (t->handoff_sent) {   /* the turn that carried a handoff: done with it once it went through (else the next one carries it) */
@@ -839,6 +926,7 @@ void yc_ev_turn_ended(yc_thread *t, const char *stop, const char *error) {
         yc_add_note(t, IT_INFO, note);
         free(note);
     }
+    yc_save_resume(t);   /* G8: the limit it goes on after (or none now), in its row */
     if (t->turn > 0) yc_job_turn_end(t, t->turn);   /* the files after this turn, and whether it changed any */
     yc_flush_all();
     yc_save_thread(t);
@@ -880,13 +968,21 @@ yc_files *yc_files_copy(const yc_files *f) {
     yc_files *c = calloc(1, sizeof *c);
     c->paths = calloc((size_t)f->n + 1, sizeof(char *));
     for (int i = 0; i < f->n; i++) c->paths[c->n++] = yc_strdup(f->paths[i]);
+    if (f->b64) {
+        c->b64 = calloc((size_t)f->n + 1, sizeof(char *));
+        if (!c->b64) abort();
+        for (int i = 0; i < f->n; i++) c->b64[i] = yc_strdup(f->b64[i]);
+    }
     return c;
 }
 
+const char *yc_files_b64(const yc_files *f, int i) { return f && f->b64 && i >= 0 && i < f->n ? f->b64[i] : NULL; }
+
 void yc_files_free(yc_files *f) {
     if (!f) return;
-    for (int i = 0; i < f->n; i++) free(f->paths[i]);
+    for (int i = 0; i < f->n; i++) { free(f->paths[i]); if (f->b64) free(f->b64[i]); }
     free(f->paths);
+    free(f->b64);
     free(f);
 }
 
@@ -1211,6 +1307,8 @@ void yc_items_sub(int64_t thread, uint64_t have, int client) {
     if (!t) { send_res(thread, RES_GONE, 0); return; }   /* the answers go to the client asking (yc_requester) */
     t->items_watched |= yc_client_bit((uint32_t)client);
     t->unwatched_since = 0;
+    for (yc_thread *x = CORE.threads; x; x = x->next)   /* B9: its sub-agents' conversations, to this client, now */
+        if (x->parent == t->id) { yc_emit_thread(x); yc_emit_summary(x); }
     t->snapshot_have = have;
     if (t->loaded) { send_snapshot(t, have); return; }
     if (have && have == t->items_ver) { send_res(t->id, RES_SAME, have); return; }   /* not read since: nothing changed it */

@@ -25,6 +25,11 @@ bool yc_path_resolve(const char *dir, const char *src, size_t n, char *out, size
 bool yc_file_exists(const char *path);
 char *yc_read_file(const char *path, size_t max, size_t *len);   /* NULL on error or when larger than max */
 bool yc_mkdirs(const char *path);
+bool yc_write_atomic(const char *path, const char *data, size_t n);   /* A6: temporary file beside it, fsync, rename; links kept */
+bool yc_rmdir_empty(const char *path);
+/* raw with each ${NAME} as get(NAME) has it; NULL and *missing (the name, malloc'd) when one is not there (or empty) */
+char *yc_expand_vars(const char *raw, const char *(*get)(const char *name, void *u), void *u, char **missing);   /* removed when it is an empty folder */
+char *yc_worktrees_dir(void);            /* where new worktrees go (malloc'd) */
 char *yc_data_dir(void);                        /* ~/Library/Application Support/ycode, ~/.local/share/ycode, %APPDATA%\ycode */
 double yc_now(void);                            /* seconds, wall clock */
 char *yc_base64(const unsigned char *data, size_t len);

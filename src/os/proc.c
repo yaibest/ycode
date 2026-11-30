@@ -1,6 +1,8 @@
 /* What the command runners share (proc.h): cancel flags, the per-thread limits, git's
  * environment. Any thread. */
 #include "os/proc.h"
+#include <stdio.h>
+#include <assert.h>
 #include "base/util.h"
 #include <stdlib.h>
 #include <string.h>
@@ -68,8 +70,15 @@ yc_run_limits yc_run_limit(double seconds, yc_cancel *cancel) {
 
 void yc_run_limit_restore(yc_run_limits before) { *mine() = before; }
 
+void yc_run_forbid_here(void) { mine()->forbidden = true; }
+
 yc_run_limits yc_run_limits_now(void) {
     yc_run_limits l = *mine();
+    if (l.forbidden) {   /* a command on the loop's thread: a bug (it belongs on the pool, core/sched.h) */
+        static bool told;
+        if (!told) { told = true; fprintf(stderr, "ycode: a command was run on the core's loop thread\n"); }
+        assert(!"yc_run on the loop thread");
+    }
     if (l.seconds <= 0) l.seconds = YC_RUN_DEFAULT_SECONDS;
     return l;
 }

@@ -12,9 +12,9 @@
 
 | 编号 | 问题 | 做法 | 级 | 量 | 依据 |
 |---|---|---|---|---|---|
-| A1 | Git 视图不显示工作区的改动。`ui/model.c` 三处（940、967、1003）在 `M.diff_thread == 0` 时不订阅，而 0 正是“文件夹的工作区”；键（`changes_key`）已按 root，判断没跟着改 | 三处都换成“有没有目标”：`M.diff_turn ? M.diff_thread : M.diff_root` 非 0，`diff_loading` 同样。自测：没有选中会话、只有项目时进 Git 视图，断言 `M.ndiff` 等于 `git status` 的行数 | P0 | 小 | 实测 |
-| A2 | Linux 包里 `yc_run` 的 `cwd` 被静默忽略：`os/proc_posix.c:73` 只在 glibc ≥ 2.29 编译 `addchdir_np`，打包镜像是 2.28，musl 也没有。git、格式化、搜索的文件列表都在错误的目录执行 | 非 Apple 平台不用 `posix_spawn`：`fork` 后在子进程里 `setpgid`、`dup2`、`chdir`、`execve`（都 async-signal-safe）。`chdir` 失败时子进程以 127 退出，父进程报错。`test_proc` 加一条“在临时目录里跑 `pwd`”，这样 Docker 里跑单元测试（T7）能拦住 | P0 | 小 | 已核 |
-| A3 | 停放区 32 个全是未保存文档时，第 33 个被 `close_doc()` 并删掉备份（`editor.c:285`、`:362`），未保存的改动丢失 | `close_doc` 分两种：干净的照旧删备份；有未保存改动的先发一次带全文的 `CMD_BACKUP_SAVE` 再释放，下次打开从备份恢复（这条路已有）。停放区另加字节上限（256 MB），超了同样“写备份后释放” | P0 | 小 | 已核 |
+| A1（已做 11-30） | Git 视图不显示工作区的改动。`ui/model.c` 三处（940、967、1003）在 `M.diff_thread == 0` 时不订阅，而 0 正是“文件夹的工作区”；键（`changes_key`）已按 root，判断没跟着改 | 三处都换成“有没有目标”：`M.diff_turn ? M.diff_thread : M.diff_root` 非 0，`diff_loading` 同样。自测：没有选中会话、只有项目时进 Git 视图，断言 `M.ndiff` 等于 `git status` 的行数 | P0 | 小 | 实测 |
+| A2（已做 11-30） | Linux 包里 `yc_run` 的 `cwd` 被静默忽略：`os/proc_posix.c:73` 只在 glibc ≥ 2.29 编译 `addchdir_np`，打包镜像是 2.28，musl 也没有。git、格式化、搜索的文件列表都在错误的目录执行 | 非 Apple 平台不用 `posix_spawn`：`fork` 后在子进程里 `setpgid`、`dup2`、`chdir`、`execve`（都 async-signal-safe）。`chdir` 失败时子进程以 127 退出，父进程报错。`test_proc` 加一条“在临时目录里跑 `pwd`”，这样 Docker 里跑单元测试（T7）能拦住 | P0 | 小 | 已核 |
+| A3（已做 11-30） | 停放区 32 个全是未保存文档时，第 33 个被 `close_doc()` 并删掉备份（`editor.c:285`、`:362`），未保存的改动丢失 | `close_doc` 分两种：干净的照旧删备份；有未保存改动的先发一次带全文的 `CMD_BACKUP_SAVE` 再释放，下次打开从备份恢复（这条路已有）。停放区另加字节上限（256 MB），超了同样“写备份后释放” | P0 | 小 | 已核 |
 | A4 | git 失败被显示成空：status、文件索引、分支、搜索的文件列表在超时或输出超限时返回空（`files.c:322`、`:129`、`jobs.c:318`、`search.c:35`） | 四个计算函数按上面的三种结果返回；失败走 `RES_ERROR`，界面保留旧数据并标过期。文件索引超限时改成真的截断：`yc_run` 加“超限时保留已读部分”的选项，和 `files.c:129` 的注释一致 | P1 | 中 | 审计 |
 | A5 | 资源出错不重试：`core/res.c:185` 发一次 `RES_ERROR` 就结束，UI 停在错误状态 | `core/res.c` 给条目加重试。错误分暂时性（超时、`index.lock`、EAGAIN、被取消、被调度器挤掉）和永久性；暂时性的在还有订阅者时按 1、2、4…30 秒退避重算。第一次失败就发 `RES_ERROR`（带“正在重试”），成功后照常发新版本。重试次数进指标；自测用一个会失败两次的假 git | P1 | 中 | 已核 |
 | A6 | 保存和全局替换的“临时文件 + 改名”会把符号链接换成普通文件，没有 fsync（`files.c:145`、`search.c:244`） | 合成一个 `yc_write_atomic`：先 `realpath`，临时文件建在目标所在目录，fsync 后对真实路径改名，保留原文件的权限位 | P1 | 小 | 审计 |

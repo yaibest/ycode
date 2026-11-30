@@ -28,6 +28,9 @@ yc_rpc *yc_rpc_spawn(uv_loop_t *loop, char **argv, const char *cwd, char **env, 
 
 /* Sends a request; params may be NULL. The doc is consumed. Returns the id. */
 int64_t yc_rpc_request(yc_rpc *r, const char *method, yyjson_mut_doc *doc, yyjson_mut_val *params);
+/* G5: the same, its answer owed within seconds: past it the agent is ended, the reason in its stderr's tail */
+int64_t yc_rpc_request_by(yc_rpc *r, const char *method, yyjson_mut_doc *doc, yyjson_mut_val *params, double seconds);
+void yc_rpc_expect(yc_rpc *r, const char *what, double seconds);   /* some output owed within seconds (Claude's) */
 void yc_rpc_notify(yc_rpc *r, const char *method, yyjson_mut_doc *doc, yyjson_mut_val *params);
 /* id_json is the request id exactly as it came in (yyjson_val_write of the id). */
 void yc_rpc_respond(yc_rpc *r, const char *id_json, yyjson_mut_doc *doc, yyjson_mut_val *result);

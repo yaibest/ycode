@@ -56,3 +56,4 @@ git-open-pr = Open a pull request…
 git-fix-with-agent = Ask the agent to fix it
 git-fix-prompt = The commit failed with the output below. Fix what made it fail, but do not commit and do not bypass the hooks.
 git-dismiss = Dismiss
+git-cancel = Cancel

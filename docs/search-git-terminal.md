@@ -13,3 +13,5 @@
 ## 终端图片
 
 - 终端 Kitty 图片：用 Wuffs 解码（见上表），解码后的图片存储限制为 64MB。
+
+- **终端输入排队写**（C2，2026-11-30）：每个终端一个输入队列，最多 `YC_PTY_INPUT_MAX`（1 MB）在等；放不下的这次写入整个丢掉，`yc_pty_write` 返回 false，core 提示 `core-term-input-dropped`。POSIX：能写多少写多少，剩下的留在队列里，`uv_poll` 加上可写事件等终端再收，不再在 loop 上睡眠重试；输出结束时队列清空。Windows：输入由单独的写线程 `WriteFile`，关闭时先通知它，卡在 `WriteFile` 里的用 `CancelSynchronousIo` 取消。`test_pty`：一个不读输入的程序，2 MB 的写入立即返回，超出的被拒。

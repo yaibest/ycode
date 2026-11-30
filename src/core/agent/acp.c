@@ -3,6 +3,7 @@
 #include "base/util.h"
 #include "proto/msg.h"
 #include <signal.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -25,6 +26,10 @@ struct yc_rpc {
     size_t err_len;
     int open_handles;
     bool exited, killing, out_closed, err_closed, reported, in_closed, bare;
+    bool held;                   /* B7: its stdout not read while the clients are BACKLOG_HIGH behind */
+    struct { int64_t id; double due, secs; char what[40]; } waits[8];   /* G5: answers it owes by a time (id -1: any output) */
+    int nwaits;
+    struct yc_rpc *next_live;
     int64_t status;
 #ifdef _WIN32
     HANDLE job;   /* every process the agent starts; closing it kills them all */
@@ -33,9 +38,41 @@ struct yc_rpc {
 
 typedef struct { uv_write_t req; char *data; } write_req;
 
+/* B7: backpressure. Past BACKLOG_HIGH bytes waiting for the clients, an agent's stdout is not read (the agent blocks
+ * writing, as a terminal's program does); read again once below BACKLOG_LOW (looked at every 20 ms) */
+size_t yc_clients_backlog(void);   /* core/clients.c */
+#define BACKLOG_HIGH (32u << 20)
+#define BACKLOG_LOW (16u << 20)
+static yc_rpc *live;   /* every rpc with its handles open */
+static uv_timer_t held_timer;
+static bool held_timer_made;
+static unsigned long held_times;   /* how often an agent's output was held back (yc_rpc_held_times) */
+
+unsigned long yc_rpc_held_times(void) { return held_times; }
+
+static void alloc_cb(uv_handle_t *h, size_t suggested, uv_buf_t *buf);
+static void on_stdout(uv_stream_t *s, ssize_t nread, const uv_buf_t *buf);
+
+static void held_check(uv_timer_t *t) {
+    if (yc_clients_backlog() > BACKLOG_LOW) return;
+    for (yc_rpc *r = live; r; r = r->next_live)
+        if (r->held) { r->held = false; if (!r->out_closed) uv_read_start((uv_stream_t *)&r->out, alloc_cb, on_stdout); }
+    uv_timer_stop(t);
+}
+
+static void hold_if_behind(yc_rpc *r) {
+    if (r->out_closed || r->held || yc_clients_backlog() <= BACKLOG_HIGH) return;
+    uv_read_stop((uv_stream_t *)&r->out);
+    r->held = true;
+    held_times++;
+    if (!held_timer_made) { uv_timer_init(r->loop, &held_timer); uv_unref((uv_handle_t *)&held_timer); held_timer_made = true; }
+    if (!uv_is_active((uv_handle_t *)&held_timer)) uv_timer_start(&held_timer, held_check, 20, 20);
+}
+
 static void on_close(uv_handle_t *h) {
     yc_rpc *r = h->data;
     if (--r->open_handles == 0) {
+        for (yc_rpc **pp = &live; *pp; pp = &(*pp)->next_live) if (*pp == r) { *pp = r->next_live; break; }
 #ifdef _WIN32
         if (r->job) CloseHandle(r->job);
 #endif
@@ -58,11 +95,22 @@ static void maybe_finish(yc_rpc *r) {
     uv_close((uv_handle_t *)&r->kill_timer, on_close);
 }
 
+/* G12: the process ended but something it started still holds its pipes: after PIPE_GRACE_MS they are let go of
+ * (closed) and its end reported, crash or not */
+#define PIPE_GRACE_MS 2000
+static void on_pipe_grace(uv_timer_t *t) {
+    yc_rpc *r = t->data;
+    if (!r->out_closed) { uv_read_stop((uv_stream_t *)&r->out); r->out_closed = true; }
+    if (!r->err_closed) { uv_read_stop((uv_stream_t *)&r->err); r->err_closed = true; }
+    maybe_finish(r);
+}
+
 static void on_exit_cb(uv_process_t *p, int64_t status, int sig) {
     yc_rpc *r = p->data;
     r->exited = true;
     r->status = sig ? -sig : status;
     uv_timer_stop(&r->kill_timer);
+    if (!r->out_closed || !r->err_closed) uv_timer_start(&r->kill_timer, on_pipe_grace, PIPE_GRACE_MS, 0);
     maybe_finish(r);
 }
 
@@ -72,8 +120,74 @@ static void alloc_cb(uv_handle_t *h, size_t suggested, uv_buf_t *buf) {
     buf->len = buf->base ? suggested : 0;
 }
 
+/* ---- G5: answers owed by a deadline. One timer for every rpc, each second while one owes something: past it, the
+ * agent is ended (its process group) and the reason added to its stderr's tail, which its turn's error shows ---- */
+static uv_timer_t wait_timer;
+static bool wait_timer_made;
+
+static void tail_add(yc_rpc *r, const char *text) {
+    size_t n = strlen(text);
+    if (n >= YC_STDERR_TAIL) n = YC_STDERR_TAIL - 1;
+    if (r->err_len + n >= YC_STDERR_TAIL) {
+        size_t drop = r->err_len + n - (YC_STDERR_TAIL - 1);
+        memmove(r->err_tail, r->err_tail + drop, r->err_len - drop);
+        r->err_len -= drop;
+    }
+    memcpy(r->err_tail + r->err_len, text, n);
+    r->err_len += n;
+}
+
+static void wait_check(uv_timer_t *t) {
+    double now = yc_now();
+    bool any = false;
+    for (yc_rpc *r = live; r; r = r->next_live) {
+        for (int i = 0; i < r->nwaits; i++)
+            if (r->waits[i].due <= now && !r->exited && !r->killing) {
+                char note[160];
+                snprintf(note, sizeof note, "\nycode: no answer to %s within %.0f s; the agent was ended.\n", r->waits[i].what, r->waits[i].secs);
+                tail_add(r, note);
+                r->nwaits = 0;
+                yc_rpc_kill(r);
+                break;
+            }
+        any |= r->nwaits > 0;
+    }
+    if (!any) uv_timer_stop(t);
+}
+
+static void add_wait(yc_rpc *r, int64_t id, const char *what, double secs) {
+    if (r->nwaits == (int)(sizeof r->waits / sizeof r->waits[0])) { memmove(&r->waits[0], &r->waits[1], sizeof r->waits[0] * (size_t)(r->nwaits - 1)); r->nwaits--; }
+    r->waits[r->nwaits].id = id;
+    r->waits[r->nwaits].secs = secs;
+    r->waits[r->nwaits].due = yc_now() + secs;
+    snprintf(r->waits[r->nwaits].what, sizeof r->waits[0].what, "%s", what);
+    r->nwaits++;
+    if (!wait_timer_made) { uv_timer_init(r->loop, &wait_timer); uv_unref((uv_handle_t *)&wait_timer); wait_timer_made = true; }
+    if (!uv_is_active((uv_handle_t *)&wait_timer)) uv_timer_start(&wait_timer, wait_check, 1000, 1000);
+}
+
+/* an object came: the answer owed to its id goes, and every "any output" one */
+static void waits_met(yc_rpc *r, yyjson_val *obj) {
+    if (!r->nwaits) return;
+    yyjson_val *idv = yyjson_obj_get(obj, "id");
+    bool answer = idv && yyjson_is_int(idv) && (yyjson_obj_get(obj, "result") || yyjson_obj_get(obj, "error"));
+    int64_t id = answer ? yyjson_get_int(idv) : -2;
+    int keep = 0;
+    for (int i = 0; i < r->nwaits; i++) if (r->waits[i].id != -1 && r->waits[i].id != id) r->waits[keep++] = r->waits[i];
+    r->nwaits = keep;
+}
+
+int64_t yc_rpc_request_by(yc_rpc *r, const char *method, yyjson_mut_doc *doc, yyjson_mut_val *params, double seconds) {
+    int64_t id = yc_rpc_request(r, method, doc, params);
+    add_wait(r, id, method, seconds);
+    return id;
+}
+
+void yc_rpc_expect(yc_rpc *r, const char *what, double seconds) { add_wait(r, -1, what, seconds); }
+
 static void on_object(void *u, yyjson_val *obj) {
     yc_rpc *r = u;
+    waits_met(r, obj);
     if (r->h.on_message) r->h.on_message(r, obj, r->u);
 }
 
@@ -82,6 +196,7 @@ static void on_stdout(uv_stream_t *s, ssize_t nread, const uv_buf_t *buf) {
     if (nread > 0) {
         if (r->h.on_raw) r->h.on_raw(r, buf->base, (size_t)nread, r->u);
         if (!yc_jsonl_feed(&r->lines, buf->base, (size_t)nread)) yc_rpc_kill(r);
+        else hold_if_behind(r);
     } else if (nread < 0) {
         uv_read_stop(s);
         r->out_closed = true;
@@ -168,6 +283,8 @@ yc_rpc *yc_rpc_spawn(uv_loop_t *loop, char **argv, const char *cwd, char **env, 
 #endif
     uv_read_start((uv_stream_t *)&r->out, alloc_cb, on_stdout);
     uv_read_start((uv_stream_t *)&r->err, alloc_cb, on_stderr);
+    r->next_live = live;
+    live = r;
     return r;
 }
 

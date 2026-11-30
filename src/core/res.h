@@ -31,7 +31,8 @@ void yc_res_client_gone(int client);                                            
 void yc_res_invalidate(yc_rkey key);
 void yc_res_invalidate_root(int kind, int64_t root);   /* kind's key on that root (RK_NONE: every kind's) */
 void yc_res_env_ready(void);   /* the login shell's environment came: what waited for it is computed */
-uint64_t yc_res_epoch(void);   /* this core's: versions start again with another one (EV_HELLO) */
+uint64_t yc_res_epoch(void);
+unsigned long yc_res_retries(void);   /* computations tried again after a passing failure (A5), so far */   /* this core's: versions start again with another one (EV_HELLO) */
 
 /* ---- the kinds' data (each in its domain's file) ---- */
 
@@ -58,6 +59,7 @@ YC_RES_COMPUTE(yc_res_agentchg);     /* core/fs/files.c */
 YC_RES_COMPUTE(yc_res_fileindex);    /* core/fs/files.c */
 YC_RES_COMPUTE(yc_res_toolout);      /* core/state.c: from the database */
 YC_RES_COMPUTE(yc_res_page);         /* core/state.c: from the database, a thread not read */
+YC_RES_COMPUTE(yc_res_wtsummary);    /* core/git/worktree.c: extra its base commit and "deletable" */
 /* On the pool: a streamed kind's data, put out in batches */
 typedef struct yc_res_stream yc_res_stream;
 #define YC_RES_STREAM(name) void name(const char *root, yc_rkey key, yc_res_stream *s)

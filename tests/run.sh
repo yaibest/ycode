@@ -7,6 +7,7 @@ BIN=${1:-$ROOT/build/ycode}
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/ycode-tests.XXXXXX")
 fail=0
 export YCODE_SELFTEST_TIMEOUT=180   # a scenario that waits forever fails in 3 minutes, saying at which step
+export YCODE_WORKTREES_DIR="$WORK/worktrees"   # new worktrees here, not in ~/ycode/worktrees
 
 fresh() {   # a git repository and a data dir that knows the mock agent
     rm -rf "$WORK/proj" "$WORK/data" "$WORK/trash" && mkdir -p "$WORK/proj/src" "$WORK/data" "$WORK/shots" "$WORK/trash"
@@ -36,6 +37,15 @@ if python3 -I "$ROOT/tools/gen-brand-icons.py" --check; then echo "ok    agent m
 else echo "FAIL  agent marks table (run tools/gen-brand-icons.py)"; fail=1; fi
 if python3 -I "$ROOT/tools/gen-i18n.py" --check; then echo "ok    interface text tables up to date"
 else echo "FAIL  interface text tables (run tools/gen-i18n.py)"; fail=1; fi
+# T2: every self-test option (YCODE_SELFTEST_<NAME> in selftest.c) is run here, by its whole name or as sock's <scenario>;
+# the ones only for looking by hand are listed with why
+manual="PIXEL SNAPONLY STARTFRAMES MCP_REAL"   # MCP_REAL: a real agent, costs a turn; PIXEL: tests/pixel (Winc's shots); SNAPONLY: a copied data folder's restore, looked at; STARTFRAMES: the first frames' shots
+unrun=""
+for n in $(grep -oE 'YCODE_SELFTEST_[A-Z0-9_]+' "$ROOT/src/ui/test/selftest.c" | sort -u | sed 's/^YCODE_SELFTEST_//'); do
+    grep -qE "^[^#]*YCODE_SELFTEST_$n\b|^sock \"[^\"]*\" $n " "$0" || [[ " $manual " == *" $n "* ]] || unrun="$unrun $n"
+done
+if [ -z "$unrun" ]; then echo "ok    every self-test option is run here"
+else echo "FAIL  self-test options never run by tests/run.sh:$unrun"; fail=1; fi
 deps=$("$ROOT/tools/check-deps.sh")
 if [ -z "$deps" ]; then echo "ok    layers: core and ui meet only in proto/"
 else echo "FAIL  layers (tools/check-deps.sh)"; head -5 <<<"$deps"; fail=1; fi
@@ -687,6 +697,31 @@ git -C "$WORK/proj" checkout -q -- src/main.c
 if grep -q "selftest: diffsplit split=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    diff: side by side"
 else echo "FAIL  diff: side by side"; grep "selftest: diffsplit\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
+# A1: no thread chosen, the folder's Git view lists its working tree's changes, as many as git status
+printf 'int added_for_the_root;\n' >> "$WORK/proj/src/main.c"; printf 'x\n' > "$WORK/proj/root-new.txt"
+want=$(git -C "$WORK/proj" status --porcelain --untracked-files=all | wc -l | tr -d ' ')
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_GITROOT=1 "$BIN" 2>&1)
+git -C "$WORK/proj" checkout -q -- src/main.c; rm -f "$WORK/proj/root-new.txt"
+if grep -q "selftest: gitroot files=$want loading=0" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    Git view of a folder, no thread chosen ($want files)"
+else echo "FAIL  Git view of a folder, no thread chosen (want $want)"; grep "selftest: gitroot\|gave up\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; fail=1; fi
+# G1: a message sent and stopped at once (its checkpoint still being made): the agent never starts on it
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_STOPEARLY=1 "$BIN" 2>&1)
+if grep -q "selftest: stopearly sent=1 answered=0 status=0" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    stopped while its checkpoint is made: the agent does not start"
+else echo "FAIL  stopped while its checkpoint is made"; grep "selftest: stopearly\|gave up\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; fail=1; fi
+# G2: a stop with no turn running (the Codex mock's session idle), then a message: it is answered, not interrupted
+run "a late stop, then a message"        YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_LATESTOP=1
+grep -q "selftest: latestop agent=mock-codex answered=1" <<<"$LAST" && echo "ok    a late stop does not stop the next turn" || { echo "FAIL  a late stop stopped the next turn"; grep "latestop" <<<"$LAST"; fail=1; }
+# A3: a park area of two and four unsaved documents: the ones pushed out keep their edits (in their backups)
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_PARKFULL=1 "$BIN" 2>&1)
+rm -f "$WORK/proj"/park[0-3]-*.txt
+if grep -q "selftest: parkfull kept=4 of 4 pushed_out=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    editor: a full park area loses no unsaved edits"
+else echo "FAIL  editor: a full park area loses unsaved edits"; grep "selftest: parkfull\|gave up\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; fail=1; fi
 # folding moves: what is under the block slides up behind its first line, then the block is folded (shot fold-moving)
 printf 'int main(void) {\n    int a = 1;\n    int b = 2;\n    return a + b;\n}\n\nint after(void) {\n    return 0;\n}\n' > "$WORK/proj/src/fm.c"
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
@@ -1154,8 +1189,95 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: logins claude_out=1 waiting=1 in=1 out=1 codex_in=1 device=1 key=1 added=1 refused=1 pasted=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    logins: Claude Code and Codex logged in and out from the Accounts page"
 else echo "FAIL  logins: Claude Code and Codex logged in and out from the Accounts page"; grep "selftest: logins\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; fail=1; fi
+# G3: the Claude mock's stored session gone (out before system/init on --resume): the message goes to a new
+# session with the conversation so far, a note says so, and the thread works on
+fresh
+run "a Claude thread whose session will be lost" YCODE_AGENT=mock-claude YCODE_PROMPT="remember the word walnut"
+touch "$WORK/data/mock-claude-lost"
+run "its session lost, the message sent again" YCODE_AGENT=mock-claude YCODE_SELFTEST_REUSE=1 YCODE_PROMPT="and now the follow-up"
+rm -f "$WORK/data/mock-claude-lost"
+starts=$(grep -c . "$WORK/data/mock-claude-starts" 2>/dev/null)
+fresh_start=$(tail -1 "$WORK/data/mock-claude-starts" 2>/dev/null | grep -vc " resume")
+if grep -q "selftest: thread [0-9]* items=[0-9]* errors=0 status=0" <<<"$LAST" && grep -q "walnut" "$WORK/data/mock-claude-prompt.txt" \
+   && grep -q "and now the follow-up" "$WORK/data/mock-claude-prompt.txt" && grep -qE "claude-resume-failed|could not reopen the previous session" <<<"$LAST" && [ "$fresh_start" = 1 ]
+then echo "ok    a lost Claude session: a new one, given the conversation"
+else echo "FAIL  a lost Claude session (starts=$starts fresh=$fresh_start)"; grep "selftest: thread\|could not reopen" <<<"$LAST" | head -3; fail=1; fi
+# rewind to the start (YCODE_SELFTEST_REVERT=<turn>): the Claude mock can (the ACP one cannot), so a thread of its first
+fresh
+run "a Claude thread to rewind"          YCODE_AGENT=mock-claude
+run "rewound to the start, then asked again" YCODE_AGENT=mock-claude YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_REVERT=0
+grep -q "selftest: after revert items=0 turns=0" <<<"$LAST" && echo "ok    rewind: the turns and their items gone" || { echo "FAIL  rewind"; grep "after revert" <<<"$LAST"; fail=1; }
 fresh
 run "worktree thread and commit"         YCODE_SELFTEST_WORKTREE=1 YCODE_SELFTEST_COMMIT=1
-[ -z "$(git -C "$WORK/proj" for-each-ref refs/ycode/checkpoints)" ] && { echo "FAIL  checkpoints were not written"; fail=1; } || echo "ok    checkpoints"
+# C1: a worktree made on the pool. One that cannot be made (the worktrees folder under a file): the message waits, the agent
+# is not started in the project's folder by itself; "run in the project folder" sends it there
+run "a worktree that cannot be made"     YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_WTFAIL=1 YCODE_WORKTREES_DIR="$WORK/proj/README.md/wt"
+grep -q "selftest: wtfail failed=1 why=1 ran_before=0 in_project=1" <<<"$LAST" && echo "ok    worktree: a failure says why, runs in the folder only when asked" \
+  || { echo "FAIL  worktree: a failure"; grep "wtfail\|gave up" <<<"$LAST"; fail=1; }
+# a slow one (YCODE_WT_SLOW) stopped while it is made: rolled back at once, no folder and no branch left
+branches0=$(git -C "$WORK/proj" branch --list 'ycode/*' | wc -l | tr -d ' ')
+run "a worktree cancelled while it is made" YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_WTCANCEL=1 YCODE_WT_SLOW=30
+branches=$(git -C "$WORK/proj" branch --list 'ycode/*' | wc -l | tr -d ' ')
+if grep -q "selftest: wtcancel failed=1 why=1 ran_before=0 in_project=0 fast=1" <<<"$LAST" && [ "$branches" = "$branches0" ]
+then echo "ok    worktree: cancelled while it is made, rolled back"
+else echo "FAIL  worktree: cancel (branches=$branches)"; grep "wtcancel\|gave up" <<<"$LAST"; fail=1; fi
+# A4/A5: git killed twice (tests/fake_git.sh through YCODE_TEST_BIN): the Git view says so, then the list comes by itself
+mkdir -p "$WORK/bin" && ln -sf "$ROOT/tests/fake_git.sh" "$WORK/bin/git"
+run "git fails twice, then works"        YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_GITRETRY=1 \
+    YCODE_TEST_BIN="$WORK/bin" YCODE_REAL_GIT="$(command -v git)" YCODE_FAKE_GIT_FAILS="$WORK/gitfails"
+rm -f "$WORK/proj/retry-change.txt" "$WORK/gitfails"
+grep -q "selftest: gitretry failed_first=1 retrying=1 recovered=1" <<<"$LAST" && echo "ok    git: a failure is an error, tried again until it works" \
+  || { echo "FAIL  git: failure and retry"; grep "gitretry\|gave up" <<<"$LAST"; fail=1; }
+# WTDELETE: a worktree thread after a turn, a file left uncommitted, deleted with its worktree: its snapshot under trash,
+# its folder, branch and checkpoint refs gone (B1)
+run "a worktree deleted with its thread"  YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_WTDELETE=1
+iid=$(cat "$WORK/data/install-id"); th=$(sed -n 's/.*selftest: wtdelete gone=1 thread=\([0-9]*\).*/\1/p' <<<"$LAST"); br=$(sed -n 's/.*selftest: wtdelete gone=1 thread=[0-9]* branch=\(.*\)/\1/p' <<<"$LAST")
+trash=$(git -C "$WORK/proj" for-each-ref "refs/ycode/$iid/trash" | wc -l | tr -d ' ')
+ck=$(git -C "$WORK/proj" for-each-ref "refs/ycode/$iid/checkpoints/$th" | wc -l | tr -d ' ')
+if [ -n "$th" ] && [ "$trash" -ge 1 ] && [ "$ck" = 0 ] && [ -z "$(git -C "$WORK/proj" branch --list "$br")" ]
+then echo "ok    worktree: deleted with its thread (snapshot kept; folder, branch, checkpoints gone)"
+else echo "FAIL  worktree: delete (thread=$th trash=$trash checkpoints=$ck branch=$br)"; grep "wtdelete\|gave up" <<<"$LAST"; fail=1; fi
+# WTRESTORE: its folder deleted by hand: the next message finds it gone; made again with the turn's file, then sent
+run "a worktree's folder gone, made again" YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_WTRESTORE=1
+grep -q "selftest: wtrestore missing=1 back=1 file_back=1 answered=1" <<<"$LAST" && echo "ok    worktree: a folder gone, made again" \
+  || { echo "FAIL  worktree: restore"; grep "wtrestore\|gave up" <<<"$LAST"; fail=1; }
+# WTCRASH: the core ends right after removing it (YCODE_WT_DIE_AT); the next start deletes on (prune, branch)
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_WTDELETE=1 YCODE_WT_DIE_AT=2 "$BIN" 2>&1)
+left=$(git -C "$WORK/proj" branch --list 'ycode/*' | wc -l | tr -d ' ')
+run "after a crash while deleting"       YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md
+after=$(git -C "$WORK/proj" branch --list 'ycode/*' | wc -l | tr -d ' ')
+if [ "$after" -lt "$left" ]   # its branch (nothing of its own) deleted by the steps the next start did
+then echo "ok    worktree: a delete cut short by a crash finishes at the next start"
+else echo "FAIL  worktree: crash while deleting (branches $left, then $after)"; fail=1; fi
+# C4: quitting while a push hangs 30 s (fake git): the process is out within 3 s of asking
+s0=$(python3 -c 'import time;print(time.time())')
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_QUITPUSH=1 YCODE_TEST_BIN="$WORK/bin" YCODE_REAL_GIT="$(command -v git)" YCODE_FAKE_GIT_SLOW=30 "$BIN" 2>&1 \
+      | python3 -c 'import sys,time
+t=None
+for l in sys.stdin:
+    sys.stdout.write(l)
+    if "quitpush asked" in l: t=time.time()
+print("quitpush took=%.1f" % (time.time()-t if t else 99))')
+took=$(sed -n 's/^quitpush took=\([0-9.]*\)/\1/p' <<<"$out")
+if grep -q "selftest: passed" <<<"$out" && python3 -c "import sys; sys.exit(0 if float('$took') < 3 else 1)"
+then echo "ok    quit: out in ${took} s with a push hanging"
+else echo "FAIL  quit with a push hanging (took $took s)"; fail=1; fi
+# C5: a push hanging (fake git) cancelled from the Git view: answered within 3 s, its git gone
+run "a hanging push cancelled"           YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_GITCANCEL=1 \
+    YCODE_TEST_BIN="$WORK/bin" YCODE_REAL_GIT="$(command -v git)" YCODE_FAKE_GIT_SLOW=30
+grep -q "selftest: gitcancel done=1 fast=1" <<<"$LAST" && echo "ok    git: a push cancelled" || { echo "FAIL  git: cancel a push"; grep "gitcancel\|gave up" <<<"$LAST"; fail=1; }
+# G20/G21: switched and back with no message between: the message goes plain to its own session, rewinding still there
+run "switched and back, nothing sent"    YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_SWITCHBACK=1
+grep -q "selftest: switchback chosen=1 plain=1 revert=1" <<<"$LAST" && echo "ok    switch agent: a choice taken back costs nothing" \
+  || { echo "FAIL  switch agent and back"; grep "switchback\|gave up" <<<"$LAST"; fail=1; }
+git -C "$WORK/proj" for-each-ref refs/ycode | grep -q "/checkpoints/" && echo "ok    checkpoints" || { echo "FAIL  checkpoints were not written"; fail=1; }
+# T8: a core with no client and nothing to do ends after YCODE_CORE_LINGER (2 s here)
+fresh
+env YCODE_DATA_DIR="$WORK/data" YCODE_CORE_LINGER=2 "$BIN" --core >/dev/null 2>&1 &
+cpid=$!
+for i in $(seq 1 40); do kill -0 $cpid 2>/dev/null || break; sleep 0.25; done
+if kill -0 $cpid 2>/dev/null; then echo "FAIL  an idle core with no client did not end"; kill $cpid; fail=1; else echo "ok    an idle core with no client ends by itself"; fi
 rm -rf "$WORK"
 exit $fail

@@ -238,7 +238,7 @@ static void send_turn(yc_thread *t, const char *text, const yc_files *files) {
     if (s->model) yyjson_mut_obj_add_strcpy(d, p, "model", s->model);
     if (s->effort) yyjson_mut_obj_add_strcpy(d, p, "effort", s->effort);   /* this turn and the next ones */
     if (s->tier) yyjson_mut_obj_add_strcpy(d, p, "serviceTier", s->tier);
-    s->turn_req = yc_rpc_request(s->rpc, "turn/start", d, p);
+    s->turn_req = yc_rpc_request_by(s->rpc, "turn/start", d, p, 30);   /* G5: its answer, not the turn */
     yc_ev_turn_started(t);
 }
 
@@ -263,7 +263,7 @@ static void open_thread(yc_thread *t) {
      * provider's API may not have (the answer's model would then be taken for the one to use) */
     if (s->model) yyjson_mut_obj_add_strcpy(d, p, "model", s->model);
     s->phase = PH_THREAD;
-    s->thread_req = yc_rpc_request(s->rpc, t->session ? "thread/resume" : "thread/start", d, p);
+    s->thread_req = yc_rpc_request_by(s->rpc, t->session ? "thread/resume" : "thread/start", d, p, 60);   /* G5 */
 }
 
 /* ---- items ---- */
@@ -733,14 +733,14 @@ static void on_response(yc_thread *t, int64_t id, yyjson_val *msg) {
     } else if (id == s->thread_req) {
         s->thread_req = 0;
         if (error) {
-            if (t->session) {   /* the stored thread is gone */
-                free(t->session);
-                t->session = NULL;
-                yc_add_note(t, IT_INFO, YC_T("core-codex-reopen-failed"));
+            if (t->session) {   /* the stored thread is gone: a new one, told the conversation so far (G3) */
+                char *text = yc_session_lost(t, YC_T("core-codex-reopen-failed"));
+                if (s->pending) { free(s->pending); s->pending = text; } else free(text);   /* no message waiting: nothing to send */
                 open_thread(t);
                 return;
             }
             yc_ev_turn_ended(t, NULL, emsg ? emsg : YC_T("core-codex-thread-failed"));
+            yc_rpc_kill(s->rpc);   /* G6: the next message starts it again, not waiting for a thread that never comes */
             return;
         }
         yyjson_val *thread = yyjson_obj_get(result, "thread");
@@ -760,6 +760,7 @@ static void on_response(yc_thread *t, int64_t id, yyjson_val *msg) {
         if (t->resume_at) {   /* a rollback waited for the thread */
             char *before = t->resume_at;
             t->resume_at = NULL;
+            yc_save_resume(t);
             send_revert(t, before);
             free(before);
         }
@@ -776,7 +777,7 @@ static void on_response(yc_thread *t, int64_t id, yyjson_val *msg) {
         }
     } else if (id == s->turn_req) {
         s->turn_req = 0;
-        if (error) yc_ev_turn_ended(t, NULL, emsg ? emsg : YC_T("core-codex-turn-failed"));
+        if (error) { s->cancel_wanted = false; yc_ev_turn_ended(t, NULL, emsg ? emsg : YC_T("core-codex-turn-failed")); }
         else {
             const char *tid = yc_jstr(yyjson_obj_get(result, "turn"), "id");
             if (tid && !s->turn_id) { s->turn_id = yc_strdup(tid); yc_ev_resume_point(t, tid); }
@@ -809,7 +810,6 @@ static void on_response(yc_thread *t, int64_t id, yyjson_val *msg) {
         }
         yyjson_mut_doc_set_root(d, kept);
         free(s->skills_json);
-    free(s->steer_text);
         s->skills_json = yyjson_mut_write(d, 0, NULL);
         yyjson_mut_doc_set_root(d, arr);
         char *cmds = yyjson_mut_write(d, 0, NULL);
@@ -825,6 +825,7 @@ static void on_response(yc_thread *t, int64_t id, yyjson_val *msg) {
     } else if (id == s->revert_req) {
         s->revert_req = 0;
         if (error) yc_toast(emsg ? emsg : YC_T("core-codex-revert-failed"), 2);
+        yc_rollback_answered(t, !error);   /* G8: only now are the items cut and the files put back (or nothing) */
     }
 }
 
@@ -853,6 +854,7 @@ static void free_sess(cx_sess *s) {
     for (int i = 0; i < s->nrun; i++) { free(s->run[i].id); free(s->run[i].what); }
     for (int i = 0; i < s->nsubs; i++) { free(s->subs[i].thread); free(s->subs[i].row); }
     free(s->skills_json);
+    free(s->steer_text);   /* a steer still in flight when the agent went */
     free(s);
 }
 
@@ -861,7 +863,8 @@ static void on_agent_exit(yc_rpc *r, int64_t status, const char *tail, void *u) 
     if (!t) return;
     cx_sess *s = sess(t);
     t->drv = NULL;
-    yc_ev_background(t, NULL);   /* its background tasks went with it */
+    yc_config_keep(t);   /* G7: what was in effect, for its next session */
+    yc_agent_gone(t);   /* G9: its background tasks, sub-agents, rows and requests settled */
     free_sess(s);
     if (CORE.quitting || (t->status != TH_RUNNING && t->status != TH_STARTING)) return;
     char *e = yc_printf("codex app-server exited (status %lld).%s%s", (long long)status, tail && *tail ? "\n\n" : "", tail ? tail : "");
@@ -931,7 +934,7 @@ static bool start(yc_thread *t) {
     yyjson_mut_obj_add_str(d, info, "title", "ycode");
     yyjson_mut_obj_add_str(d, info, "version", "0.2.0");
     yyjson_mut_obj_add_val(d, p, "clientInfo", info);
-    s->init_id = yc_rpc_request(s->rpc, "initialize", d, p);
+    s->init_id = yc_rpc_request_by(s->rpc, "initialize", d, p, 30);   /* G5 */
     return true;
 }
 
@@ -947,8 +950,19 @@ static void drv_prompt(yc_thread *t, const char *text, const yc_files *files) {
 
 static void drv_cancel(yc_thread *t) {
     cx_sess *s = sess(t);
-    if (s && !s->turn_id) { s->cancel_wanted = true; return; }   /* the turn has no id yet: an interrupt now would be lost */
-    if (!s || !s->turn_id || !t->session) return;
+    if (!s) return;
+    if (!s->turn_id) {   /* G2: only a turn on its way may be stopped later; none, nothing to stop */
+        if (s->turn_req) s->cancel_wanted = true;   /* turn/start sent, no id yet: an interrupt now would be lost */
+        else if (s->pending) {   /* the session still starting: the message is not sent at all */
+            free(s->pending);
+            s->pending = NULL;
+            yc_files_free(s->pending_files);
+            s->pending_files = NULL;
+            yc_ev_turn_ended(t, "cancelled", NULL);
+        }
+        return;
+    }
+    if (!t->session) return;
     s->cancel_wanted = false;
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *p = yyjson_mut_obj(d);
@@ -1001,15 +1015,16 @@ static void drv_shutdown(yc_thread *t) {
     free_sess(s);
 }
 
-static bool drv_can_rollback(yc_thread *t) { return !t->handoff_turn; }   /* not past a switch of agent: no session has those turns */
+static bool drv_can_rollback(yc_thread *t) { return !t->handoff_turn || t->turn > t->handoff_turn + 1; }   /* G20: its own turns since a switch (core.c refuses the older ones) */
 
 /* Keeps turns 1..keep: everything from turn keep+1 on goes, by its turn id. */
-static bool drv_rollback(yc_thread *t, int keep) {
+static int drv_rollback(yc_thread *t, int keep) {
     const char *before = yc_turn_resume_point(t, keep + 1);
-    if (!before || !t->session) return false;
-    if (t->drv && sess(t)->phase == PH_READY) { send_revert(t, before); return true; }
+    if (!before || !t->session) return YC_ROLLBACK_FAILED;
+    if (t->drv && sess(t)->phase == PH_READY) { send_revert(t, before); return YC_ROLLBACK_ASKED; }   /* G8: its answer decides */
     yc_replace(&t->resume_at, before);   /* sent once the thread is open again */
-    return true;
+    yc_save_resume(t);   /* G8: a restart meanwhile still sends it */
+    return YC_ROLLBACK_DONE;
 }
 
 /* turn/steer into the running turn (expectedTurnId: refused once it has ended, then the core queues it) */

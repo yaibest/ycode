@@ -78,6 +78,10 @@ enum {
                           0 not (s1 why) */
     EV_AGENT_AUTH,     /* a subscription agent's login (core/agent/login.c), to every client: s1 the agent, i1 YC_AUTH_*, s2 JSON
                           {email, plan, method, expires, url (a login's page), user_code, needs_code, error, codex} */
+    EV_WORKTREE,       /* thread, i1 its worktree's YC_WT_* (below), s1 why it failed (git's own words), NULL none: a thread whose
+                          worktree is made when it is (docs/design/worktree/model-create.md), its first message waiting meanwhile */
+    EV_AGENT_NEXT,     /* thread, s1 the agent that takes it over with the next message (G20: chosen, not done yet; NULL none),
+                          s2 its model (NULL: its default) */
     EV_KINDS           /* not a kind: the count, for proto/route.c's table */
 };
 
@@ -89,9 +93,11 @@ enum {
     CMD_NEW_THREAD,        /* project, s1 agent id, i1 use worktree, s2 its first message, s3 that message's files (as CMD_PROMPT's s2),
                               s4 the draft's choices of the agent's options, JSON {"model": "opus", ...}, in effect from the first turn:
                               the UI's draft becomes a thread when its first message is sent (no s2: only made) */
-    CMD_DELETE_THREAD,     /* thread */
-    CMD_SET_AGENT,         /* thread, s1 agent id; one that has talked is switched (its session parked or going on, core.c's
-                              switch_agent); s2 a model of that agent's, set from its next start (the model menu's other agents) */
+    CMD_DELETE_THREAD,     /* thread; i1 1: its worktree too, when ycode made it and no other thread uses it (RK_WTSUMMARY):
+                              snapshotted, removed, its branch deleted only when it has nothing of its own */
+    CMD_SET_AGENT,         /* thread, s1 agent id; one that has talked gets it as its next message's (G20: EV_AGENT_NEXT; the
+                              switch, core.c's switch_agent, when that message is sent; its own agent again: none); s2 a model of
+                              that agent's, set from its next start (the model menu's other agents) */
     CMD_PROMPT,            /* thread, s1 text, s2 JSON array of attached file paths (absolute) or NULL */
     CMD_CANCEL,            /* thread */
     CMD_PERMISSION,        /* thread, seq, s1 option id (NULL: cancelled) */
@@ -163,6 +169,9 @@ enum {
                               2 the code its sign-in page gave (s2), 3 cancel the login, 4 log out; EV_AGENT_AUTH */
     CMD_PROVIDER_MODELS,   /* a provider's models listed: seq the client's, s1 its base URL, s2 its key (empty: the stored one of
                               agent s3), s4 where its list is (empty: guessed); EV_PROVIDER_MODELS (core/agent/providers.c) */
+    CMD_GIT_CANCEL,        /* thread the root: its push, pull or fetch running (or waiting) stopped; EV_GIT_DONE says so (C5) */
+    CMD_WORKTREE,          /* thread whose worktree could not be made: i1 1 try again, 2 run in the project's folder instead
+                              (its waiting message goes then); a stop (CMD_CANCEL) while it is made cancels it */
     /* new kinds go at the end (both enums): a core and a client of different builds number them the same (YC_PROTO_VERSION) */
 };
 
@@ -171,6 +180,10 @@ enum {
 enum { YC_AUTH_UNKNOWN = 0, YC_AUTH_CHECKING, YC_AUTH_OUT, YC_AUTH_IN, YC_AUTH_WAITING, YC_AUTH_ERROR };   /* EV_AGENT_AUTH's i1 */
 enum { YC_QUEUE_REMOVE = 0, YC_QUEUE_EDIT, YC_QUEUE_SEND_NOW, YC_QUEUE_RESUME };
 enum { YC_MARK_PIN = 0, YC_MARK_ARCHIVE, YC_MARK_SNOOZE };   /* CMD_THREAD_MARK */
+/* a worktree's state (EV_WORKTREE, the worktrees table): being made, there, could not be made (or was cancelled), its
+ * folder gone, being deleted, deleted */
+enum { YC_WT_NONE = 0, YC_WT_PREPARING, YC_WT_READY, YC_WT_FAILED, YC_WT_MISSING, YC_WT_DELETING, YC_WT_DELETED };
+enum { YC_WT_RETRY = 1, YC_WT_IN_PROJECT = 2, YC_WT_RECREATE = 3 };   /* CMD_WORKTREE's i1 (RECREATE: its folder went, made again) */
 #define YC_QUEUE 16            /* messages a thread queues; past it, refused with a toast */
 #define YC_STOP_GRACE 15.0     /* seconds a stop may take before the thread is called unresponsive (YCODE_STOP_GRACE in tests) */
 /* An agent's usage limits as it last said (RK_AGENTOPTS "limits:<agent>", kept across runs): JSON [{name, used, resets}],
@@ -249,6 +262,10 @@ enum {
                           media/image.c). A new version is a change on disk. RES_ERROR: not there, not a picture shown, too large */
     RK_PERMS,          /* the system's permissions for what the core and its programs touch (os/perms.h), a line each: "system \t mac|windows|linux",
                           "owner \t app" (whose they are when not ycode's; empty: ycode's), "full \t state" (Full Disk Access, YC_PERM_*) */
+    RK_WTSUMMARY,      /* id a thread: what deleting its worktree would take (core/git/worktree.c), a line each: "deletable \t 0|1"
+                          (1: ycode made it and no other thread uses it), "changed \t N" (uncommitted files: in the snapshot),
+                          "ahead \t M" (commits past where it started: the branch stays), "ignored \t K \t bytes" (not in the snapshot:
+                          gone with it), then up to 5 of those paths */
     RK_KINDS
 };
 enum { RES_SNAP = 1, RES_DELTA, RES_SAME, RES_ERROR, RES_GONE };

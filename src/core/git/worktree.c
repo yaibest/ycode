@@ -1,0 +1,612 @@
+/* A thread's own worktree (docs/design/worktree/model-create.md, step 1): registered in the worktrees table first,
+ * then made by a GIT task, one repository at a time, while the thread already shows (its first message waiting).
+ * A failure, a timeout, a cancel or a crash all end the one way back: the rollback (yc_git_worktree_rollback) on a
+ * task of its own, then the thread says why, with "try again" and "run in the project's folder" (CMD_WORKTREE).
+ * Never quietly run in the project's folder instead. Location: yc_worktrees_dir()/<repo>-<hash>/t<thread>, branch
+ * ycode/t<thread>: never reused (Claude Code keeps sessions by folder). */
+#include "core/core_internal.h"
+#include "core/git/gitops.h"
+#include "core/sched.h"
+#include "core/store.h"
+#include "os/proc.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <time.h>
+#ifdef _WIN32
+#include <process.h>   /* _exit */
+#else
+#include <unistd.h>
+#endif
+
+#define WT_ADD_SECONDS 600.0   /* git worktree add, a large repository's checkout: ten minutes */
+#define WT_ROLLBACK_SECONDS 60.0
+#define WT_STARTUP_MAX 64
+#define WT_TRASH_DAYS 30       /* a deleted worktree's snapshot is kept this long, then its ref goes (git's gc takes the objects) */      /* rows left being made by a crash, rolled back at start; more wait for the next start */
+
+typedef struct {
+    int64_t thread, wt;
+    char *repo, *path, *branch, *oid, *ref, *err;
+    bool ok;
+} wt_job;
+
+static void job_free(wt_job *j) {
+    free(j->repo); free(j->path); free(j->branch); free(j->oid); free(j->ref); free(j->err);
+    free(j);
+}
+
+static char *cancel_key(int64_t thread) { return yc_printf("wt:%lld", (long long)thread); }
+
+void yc_emit_worktree(yc_thread *t) {
+    yc_msg *m = yc_msg_new(EV_WORKTREE);
+    m->thread = t->id;
+    m->i1 = t->wt_state;
+    m->s1 = yc_strdup(t->wt_error);
+    yc_emit(m);
+}
+
+static void set_state(yc_thread *t, int state, const char *err) {
+    t->wt_state = state;
+    yc_replace(&t->wt_error, err);
+    yc_emit_worktree(t);
+}
+
+/* <repo>-<6 hex of its path's hash>: two repositories of one name stay apart */
+static char *repo_dir(const char *repo) {
+    unsigned h = 2166136261u;
+    for (const char *p = repo; *p; p++) { h ^= (unsigned char)*p; h *= 16777619u; }
+    char *base = yc_worktrees_dir();
+    char *d = yc_printf("%s/%s-%06x", base, yc_basename(repo), h & 0xffffffu);
+    free(base);
+    return d;
+}
+
+/* ---- rolling back ---- */
+
+static void rollback_work(void *u) {
+    wt_job *j = u;
+    yc_git_worktree_rollback(j->repo, j->path, j->branch, j->oid);
+}
+
+static void rollback_after(void *u, bool ran) {
+    wt_job *j = u;
+    (void)ran;
+    if (j->wt) yc_store_wt_set(j->wt, YC_WT_FAILED, 0, NULL, NULL);
+    yc_thread *t = yc_thread_get(j->thread);
+    if (t && t->wt_id == j->wt) {
+        set_state(t, YC_WT_FAILED, j->err ? j->err : YC_T("core-worktree-cancelled"));
+        yc_wt_settled(t, false);
+    }
+    job_free(j);
+}
+
+static void rollback(wt_job *j) {   /* its own task: the create's cancel flag would stop these commands too */
+    yc_sched(&(yc_task_opts){ .lane = YC_LANE_GIT, .prio = YC_PRIO_VISIBLE, .flags = YC_TASK_KEEP, .serial = j->repo, .seconds = WT_ROLLBACK_SECONDS },
+             rollback_work, rollback_after, j);
+}
+
+/* ---- making it ---- */
+
+static void create_work(void *u) {
+    wt_job *j = u;
+    j->oid = yc_git_head_oid(j->repo, &j->ref);
+    if (!j->oid) { j->err = yc_strdup(YC_T("core-worktree-no-commit")); return; }
+    char *parent = repo_dir(j->repo);
+    yc_mkdirs(parent);
+    free(parent);
+    const char *slow = getenv("YCODE_WT_SLOW");   /* tests: a slow checkout (a command, so a cancel stops it as it stops git) */
+    if (slow && *slow) {
+        char *sleep_argv[] = { "sleep", (char *)slow, NULL };
+        char *o = NULL;
+        int rc = yc_run(NULL, sleep_argv, NULL, &o, 1024);
+        free(o);
+        if (rc == YC_RUN_CANCELLED || rc == YC_RUN_TIMEOUT) { j->err = yc_strdup(YC_T("core-worktree-cancelled")); return; }
+    }
+    j->err = yc_git_worktree_add(j->repo, j->branch, j->path, j->oid);
+    j->ok = !j->err;
+}
+
+static void create_after(void *u, bool ran) {
+    wt_job *j = u;
+    yc_thread *t = yc_thread_get(j->thread);
+    if (ran && j->ok && t && t->wt_id == j->wt && t->wt_state == YC_WT_PREPARING) {
+        yc_store_wt_set(j->wt, YC_WT_READY, 0, j->ref, j->oid);
+        yc_replace(&t->wt_base, j->oid);
+        set_state(t, YC_WT_READY, NULL);
+        yc_emit_thread(t);   /* its folder is there now: the files, the terminal */
+        yc_wt_settled(t, true);
+        job_free(j);
+        return;
+    }
+    /* failed, cancelled, timed out, or the thread went meanwhile: back to nothing */
+    if (!j->err && ran && !j->ok) j->err = yc_strdup(YC_T("core-worktree-cancelled"));
+    rollback(j);
+}
+
+static void start(yc_thread *t, yc_project *p) {
+    wt_job *j = calloc(1, sizeof *j);
+    if (!j) abort();
+    j->thread = t->id;
+    j->repo = yc_strdup(p->path);
+    char *parent = repo_dir(p->path);
+    j->path = yc_printf("%s/t%lld", parent, (long long)t->id);
+    free(parent);
+    j->branch = yc_printf("ycode/t%lld", (long long)t->id);
+    j->wt = yc_store_wt_add(p->id, j->path, j->branch, YC_WT_PREPARING);
+    t->wt_id = j->wt;
+    yc_store_set_thread_wt(t->id, j->wt);
+    yc_replace(&t->worktree, j->path);
+    yc_replace(&t->branch, j->branch);
+    set_state(t, YC_WT_PREPARING, NULL);
+    char *key = cancel_key(t->id);
+    yc_sched(&(yc_task_opts){ .lane = YC_LANE_GIT, .prio = YC_PRIO_VISIBLE, .flags = YC_TASK_KEEP, .key = key, .serial = j->repo,
+                              .seconds = WT_ADD_SECONDS },
+             create_work, create_after, j);
+    free(key);
+}
+
+void yc_wt_create(yc_thread *t) {
+    yc_project *p = yc_project_get(t->project);
+    if (p) start(t, p);
+}
+
+void yc_wt_cancel(yc_thread *t) {
+    if (t->wt_state != YC_WT_PREPARING) return;
+    char *key = cancel_key(t->id);
+    yc_sched_cancel_key(key);   /* a queued one is dropped (create_after ran = false), a running one's git is stopped */
+    free(key);
+}
+
+void yc_wt_forget(yc_thread *t) {
+    yc_wt_cancel(t);
+    free(t->wt_error);
+    t->wt_error = NULL;
+}
+
+static void recreate(yc_thread *t);
+
+void yc_wt_command(yc_thread *t, int what) {
+    if (what == YC_WT_RECREATE && t->wt_state == YC_WT_MISSING) { recreate(t); return; }
+    if (t->wt_state != YC_WT_FAILED && t->wt_state != YC_WT_MISSING) return;
+    if (what == YC_WT_RETRY && t->wt_state == YC_WT_FAILED) { yc_wt_create(t); return; }
+    if (what != YC_WT_IN_PROJECT) return;
+    /* the person chose it: the project's folder, its branch from the pool */
+    if (t->wt_id) yc_store_wt_set(t->wt_id, YC_WT_DELETED, 0, NULL, NULL);
+    t->wt_id = 0;
+    yc_store_set_thread_wt(t->id, 0);
+    free(t->worktree);
+    t->worktree = NULL;
+    free(t->branch);
+    t->branch = NULL;
+    set_state(t, YC_WT_NONE, NULL);
+    yc_save_thread(t);
+    yc_emit_thread(t);
+    yc_thread_branch_later(t);
+    yc_wt_settled(t, true);
+}
+
+static void del_start(const yc_wt_row *r, const char *repo, int from);
+static void check_folders(void);
+static void expire_trash(void);
+
+/* the last run ended while some were being made: rolled back now (the thread shows it could not be made); while
+ * some were being deleted: deleted on from the step it got to; the ready ones' folders looked at (gone: "missing") */
+void yc_wt_startup(void) {
+    int64_t dels[WT_STARTUP_MAX];
+    int nd = yc_store_wt_in_state(YC_WT_DELETING, dels, WT_STARTUP_MAX);
+    for (int i = 0; i < nd; i++) {
+        yc_wt_row r;
+        if (!yc_store_wt_get(dels[i], &r)) continue;
+        yc_project *p = yc_project_get(r.project);
+        if (p) del_start(&r, p->path, r.step + 1);
+        yc_wt_row_free(&r);
+    }
+    check_folders();
+    expire_trash();
+    int64_t ids[WT_STARTUP_MAX];
+    int n = yc_store_wt_in_state(YC_WT_PREPARING, ids, WT_STARTUP_MAX);
+    for (int i = 0; i < n; i++) {
+        yc_wt_row r;
+        if (!yc_store_wt_get(ids[i], &r)) continue;
+        yc_project *p = yc_project_get(r.project);
+        wt_job *j = calloc(1, sizeof *j);
+        if (!j) abort();
+        j->wt = r.id;
+        j->repo = yc_strdup(p ? p->path : NULL);
+        j->path = yc_strdup(r.path);
+        j->branch = yc_strdup(r.branch);
+        j->oid = yc_strdup(r.base_oid);   /* NULL: add had not said; the branch is left alone */
+        j->err = yc_strdup(YC_T("core-worktree-interrupted"));
+        for (yc_thread *t = CORE.threads; t; t = t->next) if (t->wt_id == r.id) j->thread = t->id;
+        yc_wt_row_free(&r);
+        if (!j->repo) { yc_store_wt_set(j->wt, YC_WT_FAILED, 0, NULL, NULL); job_free(j); continue; }
+        rollback(j);
+    }
+}
+
+/* ---- a thread's branch, off the loop ---- */
+
+typedef struct { int64_t thread; char *path, *branch; } branch_job;
+
+static void branch_work(void *u) { branch_job *j = u; j->branch = yc_git_branch(j->path); }
+
+static void branch_after(void *u, bool ran) {
+    branch_job *j = u;
+    yc_thread *t = yc_thread_get(j->thread);
+    if (ran && t && !t->worktree && j->branch && (!t->branch || strcmp(t->branch, j->branch))) {
+        yc_replace(&t->branch, j->branch);
+        yc_save_thread(t);
+        yc_emit_thread(t);
+    }
+    free(j->path); free(j->branch); free(j);
+}
+
+void yc_thread_branch_later(yc_thread *t) {
+    yc_project *p = yc_project_get(t->project);
+    if (!p) return;
+    branch_job *j = calloc(1, sizeof *j);
+    if (!j) abort();
+    j->thread = t->id;
+    j->path = yc_strdup(p->path);
+    yc_sched(&(yc_task_opts){ .lane = YC_LANE_GIT, .prio = YC_PRIO_VISIBLE }, branch_work, branch_after, j);
+}
+
+/* ---- deleting a worktree (docs/design/worktree/delete-restore.md, step 2) ----
+ * Only when the person deletes its thread and asks for it (CMD_DELETE_THREAD i1 1). A chain of steps, one GIT task each
+ * (one repository at a time); each step done is written in the row (step), so a crash resumes there (yc_wt_startup):
+ *   1 registered as being deleted   2 a snapshot of it (untracked files too) under refs/ycode/<install>/trash/<id>
+ *   3 git worktree remove --force; a folder left with something in it stops the chain (never rm -rf)
+ *   4 git worktree prune            5 its branch: deleted when it has no commit of its own, kept otherwise (said so)
+ *   6 registered as deleted. Its thread's checkpoint refs go with the thread (B1, yc_job_drop_refs). */
+
+enum { DEL_SNAPSHOT = 1, DEL_REMOVE, DEL_PRUNE, DEL_BRANCH, DEL_DONE };
+
+typedef struct {
+    int64_t wt, project;
+    char *repo, *path, *branch, *base, *trash, *err, *kept;
+    int step;           /* the step to do now */
+    bool ok;
+} del_job;
+
+static void del_free(del_job *j) {
+    free(j->repo); free(j->path); free(j->branch); free(j->base); free(j->trash); free(j->err); free(j->kept);
+    free(j);
+}
+
+static bool dir_exists(const char *path) { return yc_file_exists(path); }
+
+static void del_work(void *u) {
+    del_job *j = u;
+    j->ok = true;
+    char *out = NULL;
+    switch (j->step) {
+    case DEL_SNAPSHOT:   /* what was in it, untracked files too: restorable for 30 days (the storage page, step 6) */
+        if (!dir_exists(j->path)) break;   /* already gone: nothing to keep */
+        {
+            char *idx = yc_printf("%s/trash-%lld.index", CORE.data_dir, (long long)j->wt);
+            char *e = yc_git_checkpoint(j->path, j->trash, idx);
+            remove(idx);
+            free(idx);
+            if (e) { j->ok = false; j->err = e; }   /* not deleted without its snapshot */
+        }
+        break;
+    case DEL_REMOVE: {
+        char *rm[] = { "git", "worktree", "remove", "--force", j->path, NULL };
+        yc_run_merged(j->repo, rm, &out, 64u << 10);
+        yc_rmdir_empty(j->path);
+        if (dir_exists(j->path)) {   /* something git does not own is left in it: stop here and say so */
+            j->ok = false;
+            j->err = out && *out ? yc_strdup(out) : yc_strdup(YC_T("core-worktree-left"));
+        }
+        break;
+    }
+    case DEL_PRUNE: {
+        char *prune[] = { "git", "worktree", "prune", NULL };
+        yc_run_merged(j->repo, prune, &out, 64u << 10);
+        break;
+    }
+    case DEL_BRANCH: {   /* never -D: gone only when it holds nothing of its own */
+        if (!j->branch) break;
+        char *ref = yc_printf("refs/heads/%s", j->branch);
+        char *tip = NULL;
+        char *rv[] = { "git", "rev-parse", "--verify", "--quiet", ref, NULL };
+        if (yc_run(j->repo, rv, NULL, &tip, 256) == 0 && tip) {
+            tip[strcspn(tip, "\r\n")] = 0;
+            bool own = true;
+            if (j->base) {   /* commits past where it started */
+                char *range = yc_printf("%s..%s", j->base, tip);
+                char *cnt = NULL;
+                char *rl[] = { "git", "rev-list", "--count", range, NULL };
+                if (yc_run(j->repo, rl, NULL, &cnt, 64) == 0 && cnt) own = atoi(cnt) > 0;
+                free(cnt);
+                free(range);
+            }
+            if (!own) {   /* compared: one that moved meanwhile is not deleted */
+                char *del[] = { "git", "update-ref", "-d", ref, tip, NULL };
+                char *o = NULL;
+                yc_run_merged(j->repo, del, &o, 4096);
+                free(o);
+            } else j->kept = yc_strdup(j->branch);
+        }
+        free(tip);
+        free(ref);
+        break;
+    }
+    default: break;
+    }
+    free(out);
+}
+
+static void del_next(del_job *j);
+
+static void del_after(void *u, bool ran) {
+    del_job *j = u;
+    if (!ran || !j->ok) {   /* stopped: it stays "being deleted" at this step, tried again at the next start */
+        yc_toast(j->err ? j->err : YC_T("core-worktree-delete-failed"), 2);
+        del_free(j);
+        return;
+    }
+    const char *die = getenv("YCODE_WT_DIE_AT");   /* tests (WTCRASH): the core ends right after this step */
+    yc_store_wt_set(j->wt, YC_WT_DELETING, j->step, NULL, NULL);
+    if (j->step == DEL_SNAPSHOT) yc_store_wt_trash(j->wt, j->trash);
+    if (die && atoi(die) == j->step) _exit(9);
+    j->step++;
+    if (j->step == DEL_DONE) {
+        yc_store_wt_set(j->wt, YC_WT_DELETED, DEL_DONE, NULL, NULL);
+        if (j->kept) {
+            char *note = yc_t("core-worktree-branch-kept", j->kept, NULL);
+            yc_toast(note, 0);
+            free(note);
+        }
+        del_free(j);
+        return;
+    }
+    del_next(j);
+}
+
+static void del_next(del_job *j) {
+    yc_sched(&(yc_task_opts){ .lane = YC_LANE_GIT, .prio = YC_PRIO_BACKGROUND, .flags = YC_TASK_KEEP, .serial = j->repo, .seconds = WT_ADD_SECONDS },
+             del_work, del_after, j);
+}
+
+static void del_start(const yc_wt_row *r, const char *repo, int from) {
+    del_job *j = calloc(1, sizeof *j);
+    if (!j) abort();
+    j->wt = r->id;
+    j->project = r->project;
+    j->repo = yc_strdup(repo);
+    j->path = yc_strdup(r->path);
+    j->branch = yc_strdup(r->branch);
+    j->base = yc_strdup(r->base_oid);
+    j->trash = yc_printf("refs/ycode/%s/trash/%lld", yc_install_id(), (long long)r->id);
+    j->step = from < DEL_SNAPSHOT ? DEL_SNAPSHOT : from;
+    if (from <= DEL_SNAPSHOT) yc_store_wt_set(r->id, YC_WT_DELETING, 0, NULL, NULL);
+    del_next(j);
+}
+
+bool yc_wt_deletable(const yc_thread *t) {
+    if (!t->wt_id || t->wt_state != YC_WT_READY) return false;
+    for (yc_thread *x = CORE.threads; x; x = x->next)
+        if (x != t && x->wt_id == t->wt_id && x->parent != t->id) return false;   /* another thread works there */
+    return true;
+}
+
+void yc_wt_delete(yc_thread *t) {
+    if (!yc_wt_deletable(t)) return;
+    yc_project *p = yc_project_get(t->project);
+    yc_wt_row r;
+    if (!p || !yc_store_wt_get(t->wt_id, &r)) return;
+    if (r.managed) del_start(&r, p->path, 0);
+    yc_wt_row_free(&r);
+}
+
+char *yc_wt_summary_extra(int64_t thread) {
+    yc_thread *t = yc_thread_get(thread);
+    return t ? yc_printf("%d\t%s", yc_wt_deletable(t), t->wt_base ? t->wt_base : "") : NULL;
+}
+
+/* RK_WTSUMMARY (res.h): root its folder, extra "deletable \t base" */
+char *yc_res_wtsummary(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
+    (void)key;
+    int deletable = extra ? atoi(extra) : 0;
+    const char *tab = extra ? strchr(extra, '\t') : NULL;
+    const char *base = tab && tab[1] ? tab + 1 : NULL;
+    yc_buf b = { 0 };
+    char line[160];
+    snprintf(line, sizeof line, "deletable\t%d\n", deletable);
+    yc_buf_puts(&b, line);
+    char *st = NULL;
+    size_t sn = 0;
+    char *sv[] = { "git", "status", "--porcelain=v1", "-z", "--untracked-files=all", NULL };
+    int rc = yc_run_bytes(root, sv, &st, &sn, 4u << 20);
+    if (rc != 0) { free(st); yc_buf_free(&b); *err = yc_git_failure(root, rc); if (!*err) *err = yc_strdup(YC_T("core-not-git")); return NULL; }
+    int changed = 0;
+    for (size_t i = 0; i < sn;) {   /* entries "XY path\0", a rename's second path after it */
+        const char *e = st + i;
+        size_t len = strnlen(e, sn - i);
+        if (len >= 3) changed++;
+        bool rename = len >= 2 && (e[0] == 'R' || e[0] == 'C');
+        i += len + 1;
+        if (rename && i < sn) i += strnlen(st + i, sn - i) + 1;
+    }
+    free(st);
+    snprintf(line, sizeof line, "changed\t%d\n", changed);
+    yc_buf_puts(&b, line);
+    int ahead = 0;
+    if (base) {
+        char *range = yc_printf("%s..HEAD", base), *cnt = NULL;
+        char *rl[] = { "git", "rev-list", "--count", range, NULL };
+        if (yc_run(root, rl, NULL, &cnt, 64) == 0 && cnt) ahead = atoi(cnt);
+        free(cnt);
+        free(range);
+    }
+    snprintf(line, sizeof line, "ahead\t%d\n", ahead);
+    yc_buf_puts(&b, line);
+    char *ig = NULL;
+    size_t gn = 0;
+    char *gv[] = { "git", "ls-files", "--others", "--ignored", "--exclude-standard", "-z", NULL };
+    bool cut = false;
+    yc_run_bytes_head(root, gv, &ig, &gn, 4u << 20, &cut);   /* a huge node_modules: the first 4 MB of names counted */
+    int nig = 0;
+    long long bytes = 0;
+    yc_buf names = { 0 };
+    for (size_t i = 0; ig && i < gn && nig < 10000;) {
+        const char *e = ig + i;
+        size_t len = strnlen(e, gn - i);
+        if (len) {
+            char *full = yc_printf("%s/%s", root, e);
+            struct stat sb;
+            if (stat(full, &sb) == 0) bytes += (long long)sb.st_size;
+            free(full);
+            if (nig < 5) { yc_buf_append(&names, e, len); yc_buf_puts(&names, "\n"); }
+            nig++;
+        }
+        i += len + 1;
+    }
+    free(ig);
+    snprintf(line, sizeof line, "ignored\t%d\t%lld\n", nig, bytes);
+    yc_buf_puts(&b, line);
+    if (names.len) yc_buf_append(&b, names.p, names.len);
+    yc_buf_free(&names);
+    *n = b.len;
+    return yc_buf_take(&b);
+}
+
+/* ---- a worktree whose folder went (deleted by hand, a disk not there): made again on request ---- */
+
+typedef struct { int64_t thread, wt; char *repo, *path, *branch, *base, *ckpt, *err; int turns; } re_job;   /* ckpt: the refs' prefix */
+
+static void re_work(void *u) {
+    re_job *j = u;
+    char *out = NULL;
+    char *prune[] = { "git", "worktree", "prune", NULL };
+    yc_run_merged(j->repo, prune, &out, 64u << 10);
+    free(out);
+    out = NULL;
+    char *ref = yc_printf("refs/heads/%s", j->branch ? j->branch : "");
+    char *rv[] = { "git", "rev-parse", "--verify", "--quiet", ref, NULL };
+    bool have = j->branch && yc_run(j->repo, rv, NULL, &out, 256) == 0;
+    free(out);
+    out = NULL;
+    free(ref);
+    char *parent = yc_strdup(j->path);
+    char *slash = strrchr(parent, '/');
+    if (slash) { *slash = 0; yc_mkdirs(parent); }
+    free(parent);
+    int rc;
+    if (have) {   /* its branch is there: checked out again */
+        char *add[] = { "git", "-c", "checkout.workers=0", "worktree", "add", j->path, j->branch, NULL };
+        rc = yc_run_merged(j->repo, add, &out, 64u << 10);
+    } else if (j->base && j->branch) {   /* from where it started */
+        char *add[] = { "git", "-c", "checkout.workers=0", "worktree", "add", "--no-track", "-b", j->branch, j->path, j->base, NULL };
+        rc = yc_run_merged(j->repo, add, &out, 64u << 10);
+    } else rc = -1;
+    if (rc != 0) { j->err = out && *out ? yc_strdup(out) : yc_strdup(YC_T("core-worktree-recreate-failed")); free(out); return; }
+    free(out);
+    for (int turn = j->turns; j->ckpt && turn >= 0; turn--) {   /* its newest checkpoint: what was not committed comes back too */
+        char *ref = yc_printf("%s/%d", j->ckpt, turn);
+        bool there = yc_git_ref_exists(j->repo, ref);
+        if (there) { char *e = yc_git_restore(j->path, ref); free(e); }
+        free(ref);
+        if (there) break;
+    }
+}
+
+static void re_after(void *u, bool ran) {
+    re_job *j = u;
+    yc_thread *t = yc_thread_get(j->thread);
+    if (t && t->wt_id == j->wt) {
+        if (ran && !j->err) {
+            yc_store_wt_set(j->wt, YC_WT_READY, 0, NULL, NULL);
+            set_state(t, YC_WT_READY, NULL);
+            yc_emit_thread(t);
+            yc_wt_settled(t, true);
+        } else set_state(t, YC_WT_MISSING, j->err ? j->err : YC_T("core-worktree-recreate-failed"));
+    }
+    free(j->repo); free(j->path); free(j->branch); free(j->base); free(j->ckpt); free(j->err);
+    free(j);
+}
+
+static void recreate(yc_thread *t) {
+    yc_project *p = yc_project_get(t->project);
+    if (!p || !t->worktree) return;
+    re_job *j = calloc(1, sizeof *j);
+    if (!j) abort();
+    j->thread = t->id;
+    j->wt = t->wt_id;
+    j->repo = yc_strdup(p->path);
+    j->path = yc_strdup(t->worktree);
+    j->branch = yc_strdup(t->branch);
+    j->base = yc_strdup(t->wt_base);
+    j->ckpt = yc_checkpoint_prefix(t);
+    j->turns = t->turn;
+    set_state(t, YC_WT_PREPARING, NULL);
+    yc_sched(&(yc_task_opts){ .lane = YC_LANE_GIT, .prio = YC_PRIO_VISIBLE, .flags = YC_TASK_KEEP, .serial = j->repo, .seconds = WT_ADD_SECONDS },
+             re_work, re_after, j);
+}
+
+/* a ready worktree whose folder went (looked at when a message is sent: the checkpoint finds it gone) */
+void yc_wt_missing(yc_thread *t) {
+    if (t->wt_id && t->wt_state == YC_WT_READY) set_state(t, YC_WT_MISSING, NULL);
+}
+
+/* ---- at start: the ready worktrees' folders still there? (IO, a stat each) ---- */
+
+#define WT_CHECK_MAX 256   /* folders looked at once at start; more are found when a message is sent */
+
+typedef struct { int n; int64_t thread[WT_CHECK_MAX]; char *path[WT_CHECK_MAX]; bool gone[WT_CHECK_MAX]; } check_job;
+
+static void check_work(void *u) {
+    check_job *j = u;
+    for (int i = 0; i < j->n; i++) j->gone[i] = !yc_file_exists(j->path[i]);
+}
+
+static void check_after(void *u, bool ran) {
+    check_job *j = u;
+    for (int i = 0; i < j->n; i++) {
+        yc_thread *t = ran && j->gone[i] ? yc_thread_get(j->thread[i]) : NULL;
+        if (t) yc_wt_missing(t);
+        free(j->path[i]);
+    }
+    free(j);
+}
+
+static void check_folders(void) {
+    check_job *j = calloc(1, sizeof *j);
+    if (!j) abort();
+    for (yc_thread *t = CORE.threads; t && j->n < WT_CHECK_MAX; t = t->next)
+        if (t->wt_id && t->wt_state == YC_WT_READY && t->worktree) { j->thread[j->n] = t->id; j->path[j->n++] = yc_strdup(t->worktree); }
+    if (!j->n) { free(j); return; }
+    yc_sched(&(yc_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_BACKGROUND }, check_work, check_after, j);
+}
+
+/* ---- snapshots of deleted worktrees past WT_TRASH_DAYS: their refs go ---- */
+
+typedef struct { int64_t id; char *ref, *repo; } trash_job;
+
+static void trash_work(void *u) {
+    trash_job *j = u;
+    char *out = NULL;
+    char *del[] = { "git", "update-ref", "-d", j->ref, NULL };
+    yc_run_merged(j->repo, del, &out, 4096);
+    free(out);
+}
+
+static void trash_after(void *u, bool ran) {
+    trash_job *j = u;
+    if (ran) yc_store_wt_trash(j->id, NULL);
+    free(j->ref); free(j->repo); free(j);
+}
+
+static void expire_trash(void) {
+    int64_t ids[WT_STARTUP_MAX];
+    char *refs[WT_STARTUP_MAX], *repos[WT_STARTUP_MAX];
+    int n = yc_store_wt_expired((int64_t)time(NULL) - WT_TRASH_DAYS * 86400, ids, refs, repos, WT_STARTUP_MAX);
+    for (int i = 0; i < n; i++) {
+        trash_job *j = calloc(1, sizeof *j);
+        if (!j) abort();
+        j->id = ids[i]; j->ref = refs[i]; j->repo = repos[i];
+        yc_sched(&(yc_task_opts){ .lane = YC_LANE_GIT, .prio = YC_PRIO_BACKGROUND, .flags = YC_TASK_KEEP, .serial = j->repo }, trash_work, trash_after, j);
+    }
+}

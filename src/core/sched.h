@@ -33,6 +33,7 @@ typedef struct {
     unsigned flags;            /* YC_TASK_* */
     const char *key;           /* NULL, or replaces a queued task with this key (copied) */
     const char *serial;        /* NULL, or one at a time with the others of this serial key (copied) */
+    const char *tag;           /* NULL, or what yc_sched_cancel_tag stops it by (copied; unlike key, never replaces) */
     double seconds;            /* each command's deadline (proc.h); 0: the default */
 } yc_task_opts;
 
@@ -49,8 +50,10 @@ void yc_sched_init(uv_loop_t *loop);
 void yc_sched(const yc_task_opts *o, void (*work)(void *u), void (*after)(void *u, bool ran), void *u);
 /* Stops the tasks with this key: queued ones are dropped, a running one's commands are stopped. */
 void yc_sched_cancel_key(const char *key);
+void yc_sched_cancel_tag(const char *tag);   /* the same, by tag (C5: a root's network git, CMD_GIT_CANCEL) */
 /* Quitting: drops what is queued but YC_TASK_KEEP, stops the commands of what runs (but KEEP). */
 void yc_sched_shutdown(void);
+void yc_sched_stop_all(void);   /* quitting past its 2 s (C4): KEEP tasks stopped and dropped too */
 
 typedef struct {
     int queued[YC_LANES], running[YC_LANES];

@@ -17,3 +17,10 @@
 ## Checkpoint
 
 - **Checkpoint**：每个 turn 开始前在线程池里拍一次快照，快照完成后才把 prompt 交给 agent；turn 结束后再拍一次。快照放在隐藏 ref `refs/ycode/checkpoints/<thread>/<turn>`，用临时 index 构建，不动用户的分支和暂存区。revert 要求驱动能回退对话（`can_rollback`）：Claude 用 `--resume-session-at` 加 `--fork-session`，Codex 用 `thread/revert`；ACP v1 不支持，就不提供 revert。
+
+## 工作树、轮次代号、生效设置（第 1 批，2026-11-30）
+
+- **工作树在线程池里建**（C1，工作树第 1 步，`core/git/worktree.c`）：`CMD_NEW_THREAD` 带工作树时先在 `worktrees` 表（schema 11）登记一行“准备中”，线程立即出现（`EV_THREAD` 里已有目标路径和分支，`EV_WORKTREE` 发状态），第一条消息照常记成用户条目、状态“启动中”，`pending_prompt` 挂在 `t->wt_wait` 上。GIT 车道一个 KEEP 任务（键 `wt:<线程>`、按仓库串行、10 分钟）：`rev-parse HEAD` → `git -c checkout.workers=0 worktree add --no-track -b ycode/t<线程> <根>/<仓库名>-<路径 hash 6 位>/t<线程> <oid>`。成功：行改“就绪”并记 `base_ref`、`base_oid`，`yc_wt_settled(t, true)` 照常拍 checkpoint 后把消息交给 agent。失败、超时、取消（准备期间的 `CMD_CANCEL`）、上次异常退出（启动时 `yc_wt_startup`）都走同一个回滚任务（`yc_git_worktree_rollback`：`worktree remove --force`、空目录删掉、`worktree prune`、分支还指着起点时 `update-ref -d` 比较后删除），然后线程停在“准备失败”，带 git 的原话；消息留着，`CMD_WORKTREE` 的“重试”或“改在项目目录里运行”之后才发，不会自己退回项目目录。准备中或失败时再发消息被拒（`core-worktree-not-ready`）。MCP 的 `start_thread` 带工作树时，回答等到工作树建好（`hold` 3）；建不成就回错误并删掉这个线程。根目录默认 `~/ycode/worktrees`（`yc_worktrees_dir`），目录名和分支名不复用。迁移把已有的 `threads.worktree` 路径各登记成一行（ycode 建的、就绪），`threads.worktree_id` 指向它；以前建在数据目录里的工作树不搬。不带工作树的新线程，分支名也在线程池里取（`yc_thread_branch_later`）。
+- **loop 上不跑命令**：core 的 loop 线程启动时 `yc_run_forbid_here()`，之后在它上面调 `yc_run` 在调试构建里 assert，发布构建里打印一次再照跑。原来的 `LOOP_RUN_SECONDS` 已删。
+- **轮次代号**（G1）：`cmd_prompt` 把 `t->turn_gen` 记进 `pending_prompt`，checkpoint 完成后号对不上就丢掉这条消息；消息还在等 checkpoint 时停止（`t->prompt_waiting`）直接以“已停止”结束这一轮并加一。没有轮次在跑时 `CMD_CANCEL` 只处理待答的请求，不碰驱动（G2）。
+- **生效设置落盘**（G7）：agent 结束时（退出、休眠、强制停止、退出程序）`yc_config_keep` 把 `config_json` 里各项的当前值写进 `want_config`（已有的、没会话时选的不覆盖），`want_config` 每次变化都写进 threads 行（schema 10），启动时读回；下次启动驱动照旧从 `want_config` 取（Claude 的 `--permission-mode`、`--model`、`--effort`，Codex 的 approvalPolicy 等）。换 agent 时清空并落盘。

@@ -19,6 +19,22 @@ bool yc_git_is_repo(const char *path) {
     return ok;
 }
 
+char *yc_git_failure(const char *repo, int rc) {
+    if (rc == YC_RUN_TIMEOUT) return yc_strdup(YC_ERR_TRANSIENT YC_T("core-git-timeout"));
+    if (rc == YC_RUN_CANCELLED) return yc_strdup(YC_ERR_TRANSIENT YC_T("core-git-cancelled"));
+    char *argv[] = { "git", "rev-parse", "--git-dir", NULL };   /* is it one at all? */
+    char *out = NULL;
+    int r = yc_run(repo, argv, NULL, &out, 4096);
+    free(out);
+    if (r == YC_RUN_TIMEOUT || r == YC_RUN_CANCELLED) return yc_strdup(YC_ERR_TRANSIENT YC_T("core-git-timeout"));
+    if (r == 128) return NULL;   /* not a repository */
+    char code[16];
+    snprintf(code, sizeof code, "%d", rc);
+    char *e = yc_printf(YC_T("core-git-failed") "\x1f%s", code);
+    if (rc == YC_RUN_FAILED) { char *t = yc_printf(YC_ERR_TRANSIENT "%s", e); free(e); e = t; }   /* could not start (a moment's lack of something) */
+    return e;
+}
+
 char *yc_git_branch(const char *path) {
     char *argv[] = { "git", "rev-parse", "--abbrev-ref", "HEAD", NULL };
     char *out = NULL;
@@ -107,10 +123,12 @@ char *yc_git_changes(const char *repo, yc_git_file_cb cb, void *u) {
     char *argv[] = { "git", "status", "--porcelain=v1", "-z", "--untracked-files=all", NULL };
     char *out = NULL;
     size_t n = 0;
-    if (yc_run_bytes(repo, argv, &out, &n, 8u << 20) != 0 || !out) {
+    int rc = yc_run_bytes(repo, argv, &out, &n, 8u << 20);
+    if (rc != 0 || !out) {
         free(out);
-        return yc_strdup(YC_T("core-not-git"));
-
+        if (rc == 0) return yc_strdup(YC_T("core-git-too-much"));   /* over 8 MB of status */
+        char *e = yc_git_failure(repo, rc);
+        return e ? e : yc_strdup(YC_T("core-not-git"));
     }
     yc_git_entry *e = malloc(sizeof *e * YC_DIFF_MAX_FILES);
     int count = yc_git_parse_status(out, n, e, YC_DIFF_MAX_FILES);
@@ -138,13 +156,47 @@ char *yc_git_changes(const char *repo, yc_git_file_cb cb, void *u) {
     return NULL;
 }
 
-char *yc_git_worktree_add(const char *repo, const char *branch, const char *path) {
-    char *argv[] = { "git", "worktree", "add", "-b", (char *)branch, (char *)path, "HEAD", NULL };
+char *yc_git_worktree_add(const char *repo, const char *branch, const char *path, const char *oid) {
+    char *argv[] = { "git", "-c", "checkout.workers=0", "worktree", "add", "--no-track", "-b", (char *)branch, (char *)path, (char *)oid, NULL };
     char *out = NULL;
-    int rc = yc_run(repo, argv, NULL, &out, 1 << 20);
+    int rc = yc_run_merged(repo, argv, &out, 64u << 10);
+    if (rc == 0) { free(out); return NULL; }
+    char *e = out && *out ? yc_strdup(out) : yc_printf("git worktree add failed (exit %d).", rc);
     free(out);
-    if (rc != 0) return yc_printf("git worktree add failed (exit %d). Is the project a git repository with at least one commit?", rc);
-    return NULL;
+    size_t n = strlen(e);
+    while (n && (e[n - 1] == '\n' || e[n - 1] == ' ')) e[--n] = 0;
+    return e;
+}
+
+char *yc_git_head_oid(const char *repo, char **ref) {
+    if (ref) *ref = NULL;
+    char *argv[] = { "git", "rev-parse", "--verify", "--quiet", "HEAD^{commit}", NULL };
+    char *out = NULL;
+    if (yc_run(repo, argv, NULL, &out, 256) != 0 || !out) { free(out); return NULL; }
+    out[strcspn(out, "\r\n")] = 0;
+    if (strlen(out) < 40) { free(out); return NULL; }
+    if (ref) *ref = yc_git_branch(repo);
+    return out;
+}
+
+void yc_git_worktree_rollback(const char *repo, const char *path, const char *branch, const char *oid) {
+    char *out = NULL;
+    char *rm[] = { "git", "worktree", "remove", "--force", (char *)path, NULL };
+    yc_run_merged(repo, rm, &out, 64u << 10);
+    free(out);
+    out = NULL;
+    yc_rmdir_empty(path);   /* left empty (add stopped before checking out): it goes; with files in it, it stays */
+    char *prune[] = { "git", "worktree", "prune", NULL };
+    yc_run_merged(repo, prune, &out, 64u << 10);
+    free(out);
+    out = NULL;
+    if (branch && oid) {   /* compared: a branch moved since (someone committed on it) is not ours to delete */
+        char *refname = yc_printf("refs/heads/%s", branch);
+        char *del[] = { "git", "update-ref", "-d", refname, (char *)oid, NULL };
+        yc_run_merged(repo, del, &out, 64u << 10);
+        free(out);
+        free(refname);
+    }
 }
 
 /* Commit. With `paths` (one a line), those files as they are now, the rest left alone: they are
@@ -287,10 +339,12 @@ char *yc_git_push(const char *repo) {
 
 /* every branch and tag, a line each: "l" local, "r" remote, "t" tag, a tab, the name, a tab, "*" on
  * the one checked out. Remote HEAD aliases ("origin/HEAD") are left out. NULL: not a repository. */
-char *yc_git_branches(const char *repo) {
+char *yc_git_branches(const char *repo, char **err) {
     char *argv[] = { "git", "for-each-ref", "--format=%(HEAD)%09%(refname)", "refs/heads", "refs/remotes", "refs/tags", NULL };
     char *out = NULL;
-    if (yc_run(repo, argv, NULL, &out, 4 << 20) != 0) { free(out); return NULL; }
+    *err = NULL;
+    int rc = yc_run(repo, argv, NULL, &out, 4 << 20);
+    if (rc != 0 || !out) { free(out); *err = rc ? yc_git_failure(repo, rc) : yc_strdup(YC_T("core-git-too-much")); return NULL; }
     yc_buf b = { 0 };
     for (char *line = out; line && *line;) {
         char *nl = strchr(line, '\n');

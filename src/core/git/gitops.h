@@ -17,14 +17,27 @@ typedef void (*yc_git_file_cb)(void *u, const char *path, char status, const cha
 /* Working tree against HEAD, untracked files included. Returns an error text or NULL. */
 char *yc_git_changes(const char *repo, yc_git_file_cb cb, void *u);
 
-/* git worktree add -b branch path HEAD. Returns an error text or NULL. */
-char *yc_git_worktree_add(const char *repo, const char *branch, const char *path);
+/* A4: a failure is an error, not "nothing". A reason starting with YC_ERR_TRANSIENT may go away by itself (a timeout,
+ * a stop, a lock taken): resources try those again (core/res.c); the marker is not shown */
+#define YC_ERR_TRANSIENT "\x02"
+/* why git failed with rc in repo (malloc'd); NULL when repo is not a repository (nothing to show, not an error) */
+char *yc_git_failure(const char *repo, int rc);
+
+/* A new worktree at path on a new branch from oid (docs/design/worktree/model-create.md):
+ * git -c checkout.workers=0 worktree add --no-track -b branch path oid. NULL done, else git's own words (malloc'd) */
+char *yc_git_worktree_add(const char *repo, const char *branch, const char *path, const char *oid);
+/* HEAD's commit (40 hex, malloc'd) and its branch's short name (or "HEAD" when detached); NULL: none (no commit yet, not a repository) */
+char *yc_git_head_oid(const char *repo, char **ref);
+/* Undoes a worktree add, whatever got done of it: the worktree removed (forced), its folder if it is left empty,
+ * git's records pruned, and the branch deleted while it still points at oid (made for it, never moved since) */
+void yc_git_worktree_rollback(const char *repo, const char *path, const char *branch, const char *oid);
 
 /* git commit -m message: what is staged, or (nothing staged) every change, as git add -A would.
  * Returns an error text or NULL; *summary gets the new commit line. */
 char *yc_git_commit(const char *repo, const char *message, const char *paths, bool amend, char **summary);   /* paths: one a line, NULL every change */
 char *yc_git_discard(const char *repo, const char *path);   /* a file back to HEAD */
-char *yc_git_branches(const char *repo);   /* "l|r|t \t name \t *?" a line each; NULL not a repository */
+/* "l|r|t \t name \t *?" a line each; NULL: not a repository (*err NULL), or git failed (*err why, yc_git_failure's) */
+char *yc_git_branches(const char *repo, char **err);
 char *yc_git_switch(const char *repo, const char *name, int how);
 char *yc_git_pull(const char *repo);       /* --ff-only */
 char *yc_git_fetch(const char *repo);      /* --all --prune */

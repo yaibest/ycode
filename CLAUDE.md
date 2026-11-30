@@ -35,7 +35,7 @@
 | 终端 VT 解析 | libghostty-vt（必须 `-Dsimd=false`，否则引入 C++） |
 | 图片解码 | `libghostty-vt.a` 里的 Wuffs，三个平台同一套；不用系统解码器 |
 | Git | 以子进程调用 `git` 和 `gh` |
-| 界面文字 | 自己写的 Fluent 子集（`src/ui/lang/`，文案在 `locales/`） |
+| 界面文字 | 自己写的 Fluent 子集（`src/ui/lang/`，文案在 `src/ui/lang/locales/`） |
 
 - 纯 C 的内存安全靠这几样兜住：按生命周期分配的 arena；“指针 + 长度”的切片；开 ASan/UBSan 的调试构建；**所有解析外部输入的代码都有 fuzz target**（`tests/fuzz/`）。
 
@@ -142,7 +142,7 @@
 ## 界面规则
 
 - **视图只用 kit**（`src/ui/kit/`，接口和例外清单在 `kit.h`）；直接用 CUI 的只有布局、canvas、markdown、输入区、代码编辑器、selectable。`tests/run.sh` 会检查。条目的颜色用 `kit_item_color`，行的底色用 `kit_row_band` / `kit_item_band`，不自己挑颜色。
-- **界面上不写英文字面量**：文案在 `locales/<语言>/*.ftl`（en-US 是源语言），代码里用 `TR` / `TRF` / `TRS`；改了 `.ftl` 就用 `tools/gen-i18n.py` 重新生成。
+- **界面上不写英文字面量**：文案在 `src/ui/lang/locales/<语言>/*.ftl`（en-US 是源语言），代码里用 `TR` / `TRF` / `TRS`；改了 `.ftl` 就用 `tools/gen-i18n.py` 重新生成。
 - **数据没到时不出空白帧，也不用转圈或 “Loading…”**：有旧内容就先保留 150 ms，超过才出骨架（`kit_skeleton`）；原来就是空的从第一帧出骨架；内容到了淡入。新的“第一眼看得到、要等数据”的地方都这样做。
 - 对话框用 `kit_dialog`；浮层、列表、宽度的要求见上面的“可视区域与尺寸”。
 - 带展开项的列表，子行比组标题缩进一级（`KIT_CHILD_INDENT`）。

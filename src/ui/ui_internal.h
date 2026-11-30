@@ -228,6 +228,10 @@ bool ui_git_test_ticked(const char *path);
 int ui_git_test_nested_ticked(void);
 int ui_git_test_untracked_ticked(void);
 bool ui_git_test_diff_split(void);
+/* T1: what a view drew last, cleared as a self-test scenario starts (a value left from the one before must not pass it) */
+void ui_git_test_reset(void);
+void ui_files_test_reset(void);
+void ui_chat_test_reset(void);
 void ui_git_test_skip(const char *path, bool skip);          /* self test */
 void ui_git_test_commit(int64_t root, const char *message);      /* the Git view's buttons in the sidebar's header */   /* the search view's buttons in the sidebar's header: refresh, clear, collapse all */                      /* the query field, next frame */
 void ui_search_test(cui_ctx *ui, const char *q); /* self test */
@@ -307,6 +311,10 @@ void ui_quit_all(void);                                      /* "Quit completely
 void ui_import_open(void);                                   /* importview.c: the agents' own sessions, to import */
 bool ui_import_is_open(void);
 void ui_import_dialog(cui_ctx *ui);
+void ui_delete_thread(ui_thread *t);        /* threadlist.c: at once, or (a worktree's thread) after a dialog */
+void ui_delete_dialog(cui_ctx *ui);
+void ui_delete_test_answer(bool with_worktree);   /* self test: the open dialog answered so */
+bool ui_delete_test_open(void);
 void ui_import_send(const char *file, const char *agent, const char *folder, const char *session);   /* CMD_IMPORT_THREAD */
 int ui_import_test(bool go);
 void ui_import_open_set(bool open);
@@ -447,6 +455,8 @@ bool ui_editor_input(cui_ctx *ui, const cui_input_event *e);   /* keys and text 
 void ui_editor_saved(int64_t root, const char *path, bool ok);   /* EV_FILE_SAVED */
 bool ui_editor_dirty(int64_t root, const char *path);          /* the open file has unsaved edits */
 void ui_editor_test_edit(int line, const char *text);
+void ui_editor_test_insert(int line, const char *text);   /* self test: typed, not saved */
+int ui_editor_test_park_max(int n);   /* self test: the park area this small (A3); returns how many were pushed out since the last call */
 void ui_editor_test_find(const char *q, const char *repl, int *found, int *left);   /* self test */
 void ui_editor_test_undo(void);
 bool ui_editor_contains(const char *s);

@@ -168,9 +168,9 @@ void ui_branch_card(cui_ctx *ui, int64_t root, cui_rect anchor, bool clicked) {
             close_card(ui);
         }
     } else if (!BC.query[0]) {
-        if (action(ui, "pull", ACT_PULL, TR(branch_pull))) { M.git_busy = true; ui_cmd(CMD_GIT_PULL, 0, root, NULL, NULL, 0, 0); close_card(ui); }
-        if (action(ui, "push", ACT_PUSH, TR(branch_push))) { M.git_busy = true; ui_cmd(CMD_GIT_PUSH, 0, root, NULL, NULL, 0, 0); close_card(ui); }
-        if (action(ui, "fetch", ACT_FETCH, TR(branch_fetch))) { M.git_busy = true; ui_cmd(CMD_GIT_FETCH, 0, root, NULL, NULL, 0, 0); close_card(ui); }
+        if (action(ui, "pull", ACT_PULL, TR(branch_pull))) { M.git_busy = M.git_net = true; ui_cmd(CMD_GIT_PULL, 0, root, NULL, NULL, 0, 0); close_card(ui); }
+        if (action(ui, "push", ACT_PUSH, TR(branch_push))) { M.git_busy = M.git_net = true; ui_cmd(CMD_GIT_PUSH, 0, root, NULL, NULL, 0, 0); close_card(ui); }
+        if (action(ui, "fetch", ACT_FETCH, TR(branch_fetch))) { M.git_busy = M.git_net = true; ui_cmd(CMD_GIT_FETCH, 0, root, NULL, NULL, 0, 0); close_card(ui); }
         if (action(ui, "new-branch", ACT_NEW_BRANCH, TR(branch_new))) { BC.focus = true; }
         if (action(ui, "new-worktree", ACT_NEW_WORKTREE, TR(branch_new_worktree))
 ) { ui_project *pr = model_root_project(root); if (pr) ui_new_thread(pr->id, true); close_card(ui); }

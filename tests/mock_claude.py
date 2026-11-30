@@ -214,6 +214,10 @@ for line in sys.stdin:
         content = msg.get("message", {}).get("content", [])
         text = " ".join(b.get("text", "") for b in content if isinstance(b, dict))
         if ACTIVE.is_set(): STEERS.append(text); continue   # into the running turn
+        if (os.environ.get("YCODE_DATA_DIR") and os.path.exists(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-claude-lost"))
+                and any(a.startswith("--resume") for a in sys.argv)):   # the stored session gone: out before system/init, as Claude Code does
+            sys.stderr.write("No conversation found with session ID: %s\n" % SESSION)
+            sys.exit(1)
         if os.environ.get("YCODE_DATA_DIR"):   # the prompt as it came, for the agent-switch test
             with open(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-claude-prompt.txt"), "w") as f: f.write(text)
         turn(text)

@@ -13,8 +13,8 @@
 
 | 编号 | 问题 | 做法 | 级 | 量 | 依据 |
 |---|---|---|---|---|---|
-| C1 | 新建工作树在 loop 上同步跑 `git worktree add`，最长 10 秒（`core.c:393`）；MCP 的 `start_thread` 默认走这条路，一次 agent 调用就能让所有会话和终端停住，大仓库还会被杀在半路 | GIT 车道的任务，会话先以“准备中”出现。就是工作树的第 1 步，见 [`worktree/model-create.md`](../worktree/model-create.md)，不单独做一个过渡版本 | P0 | 中 | 已核 |
-| C2 | 往终端写：EAGAIN 时睡 2 ms 重试、没有次数上限（`pty_posix.c:154`）；Windows 在 loop 上同步 `WriteFile`（`pty_win.c:219`） | 每个终端一个输入队列，上限 1 MB，超了丢掉这次粘贴并提示。POSIX：写不完的留在队列里，`uv_poll` 等可写再写。Windows：输入单独一个线程 | P0 | 中 | 已核 |
+| C1（已做 11-30） | 新建工作树在 loop 上同步跑 `git worktree add`，最长 10 秒（`core.c:393`）；MCP 的 `start_thread` 默认走这条路，一次 agent 调用就能让所有会话和终端停住，大仓库还会被杀在半路 | GIT 车道的任务，会话先以“准备中”出现。就是工作树的第 1 步，见 [`worktree/model-create.md`](../worktree/model-create.md)，不单独做一个过渡版本 | P0 | 中 | 已核 |
+| C2（已做 11-30） | 往终端写：EAGAIN 时睡 2 ms 重试、没有次数上限（`pty_posix.c:154`）；Windows 在 loop 上同步 `WriteFile`（`pty_win.c:219`） | 每个终端一个输入队列，上限 1 MB，超了丢掉这次粘贴并提示。POSIX：写不完的留在队列里，`uv_poll` 等可写再写。Windows：输入单独一个线程 | P0 | 中 | 已核 |
 | C3 | 附件图片在 loop 上读入并 base64（`state.c:893`，经 `driver->prompt`）：每张最多 10 MB、每条消息最多 16 张 | 发消息前本来就有 checkpoint 任务：把“读附件、编码”放进同一个任务（或它前面的 IO 任务），`prompt` 只拿编好的数据 | P1 | 中 | 审计 |
 | C4 | 退出没有 2 秒上限：`yc_sched_shutdown`（`sched.c:202`）不动 KEEP 任务，`cmd_quit` 不设定时器，push / pull / fetch / checkpoint 最长拖 120 秒 | `cmd_quit` 起 2 秒定时器，到时把还在跑的 KEEP 任务也取消（杀进程组）。保存文件这类毫秒级的不受影响。自测：睡 30 秒的假 push，断言退出在 3 秒内 | P1 | 小 | 已核 |
 | C5 | 网络 git 任务不能取消；NET 车道只有 1 个位置，卡住的 push 挡住写提交信息、建 PR、登录状态、模型列表 | push / pull / fetch 带键（root），进行中时提交卡片显示进度和“取消”（`CMD_GIT_CANCEL` → `yc_sched_cancel_key`）。NET 放宽到 3，同一个 root 的网络 git 任务仍串行（串行键已有） | P1 | 中 | 审计 |

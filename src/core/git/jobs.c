@@ -12,6 +12,7 @@
 #include "core/res.h"
 #include "text/linediff.h"
 #include "core/store.h"
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -24,6 +25,7 @@ struct job {
     int seq;                       /* diffs: the UI's request, echoed in the events (0: the core's own reload) */
     int64_t project, thread;
     char *path, *a, *b, *message, *err;
+    char *ns;                      /* its thread's checkpoint refs' prefix (yc_checkpoint_prefix), for the pool */
     char **argv;                   /* a commit message's writer, worked out on the loop (the agent catalog is the loop's) */
     void (*done)(int64_t thread, void *u);
     void *u;
@@ -32,10 +34,21 @@ struct job {
 static void run_work(void *u) { job *j = u; j->work(j); }
 
 /* ran false: replaced by a newer request before it started; its after does not run */
+static void git_work(job *j);
+
 static void run_after(void *u, bool ran) {
     job *j = u;
     if (ran && j->after) j->after(j);
-    free(j->path); free(j->a); free(j->b); free(j->message); free(j->err);
+    if (!ran && j->work == git_work) {   /* dropped before it ran (CMD_GIT_CANCEL, quitting): the window waits for its answer */
+        yc_msg *m = yc_msg_new(EV_GIT_DONE);
+        m->project = j->project;
+        m->thread = j->thread;
+        m->i1 = 0;
+        m->i2 = j->kind;
+        m->s1 = yc_strdup(YC_T("core-git-cancelled-op"));
+        yc_emit(m);
+    }
+    free(j->path); free(j->a); free(j->b); free(j->message); free(j->err); free(j->ns);
     yc_argv_free(j->argv);
     free(j);
 }
@@ -54,14 +67,20 @@ static void job_start(job *j, int lane, int prio, unsigned flags, const char *ke
     char *key = key_kind ? yc_printf("%s:%s", key_kind, j->path) : NULL;
     /* what changes the repository: one at a time, in order */
     const char *serial = flags & YC_TASK_KEEP ? j->path : NULL;
-    yc_sched(&(yc_task_opts){ .lane = lane, .prio = prio, .flags = flags, .key = key, .serial = serial, .seconds = seconds },
+    char *tag = lane == YC_LANE_NET ? yc_printf("net:%s", j->path) : NULL;   /* C5: CMD_GIT_CANCEL stops it */
+    yc_sched(&(yc_task_opts){ .lane = lane, .prio = prio, .flags = flags, .key = key, .serial = serial, .tag = tag, .seconds = seconds },
              run_work, run_after, j);
     free(key);
+    free(tag);
 }
 
-static char *checkpoint_ref(int64_t thread, int turn) {
-    return yc_printf("refs/ycode/checkpoints/%lld/%d", (long long)thread, turn);
+void yc_job_git_cancel(const char *path) {
+    char *tag = yc_printf("net:%s", path);
+    yc_sched_cancel_tag(tag);
+    free(tag);
 }
+
+static char *checkpoint_ref(const job *j, int turn) { return yc_printf("%s/%d", j->ns, turn); }
 
 /* ---- the changes and one file's diff (resources, core/res.h) ---- */
 
@@ -315,7 +334,8 @@ static void git_after(job *j) {
 char *yc_res_branches(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
     (void)extra;
     (void)err; (void)key;
-    char *s = yc_git_branches(root);   /* NULL: not a repository, an empty list */
+    char *s = yc_git_branches(root, err);   /* NULL: not a repository (an empty list), or failed (*err, A4) */
+    if (!s && *err) return NULL;
     if (!s) s = yc_strdup("");
     *n = strlen(s);
     return s;
@@ -372,8 +392,9 @@ void yc_job_stage(int64_t project, const char *repo, const char *path, const cha
 static void emit_checkpoints(yc_thread *t);
 
 static void checkpoint_work(job *j) {
+    if (!yc_file_exists(j->path)) { j->kind = -1; j->err = yc_strdup("the folder is not there"); return; }   /* a worktree's that went */
     if (!yc_git_is_repo(j->path)) { j->err = yc_strdup("not a git repository"); return; }
-    char *ref = checkpoint_ref(j->thread, j->turn);
+    char *ref = checkpoint_ref(j, j->turn);
     char *idx = yc_printf("%s/checkpoint-%lld-%d.index", CORE.data_dir, (long long)j->thread, j->turn);
     j->err = yc_git_checkpoint(j->path, ref, idx);
     j->a = ref;
@@ -382,6 +403,7 @@ static void checkpoint_work(job *j) {
 
 static void checkpoint_after(job *j) {
     yc_thread *t = yc_thread_get(j->thread);
+    if (t && j->kind == -1) yc_wt_missing(t);   /* its message then waits for it (core.c) */
     if (t && !j->err) {
         yc_store_put_checkpoint(t->id, j->turn, j->a);
         emit_checkpoints(t);
@@ -395,6 +417,7 @@ static void checkpoint_after(job *j) {
 void yc_job_checkpoint(yc_thread *t, int turn, void (*done)(int64_t thread, void *u), void *u) {
     job *j = job_new(checkpoint_work, checkpoint_after);
     j->thread = t->id;
+    j->ns = yc_checkpoint_prefix(t);
     j->turn = turn;
     j->path = yc_strdup(yc_thread_cwd(t));
     j->done = done;
@@ -424,7 +447,7 @@ static void count_turn_file(void *u, const char *path, char status, const char *
 static void turn_end_work(job *j) {
     checkpoint_work(j);
     if (j->err || j->turn < 1) return;
-    char *before = checkpoint_ref(j->thread, j->turn - 1);
+    char *before = checkpoint_ref(j, j->turn - 1);
     turn_count c = { 0 };
     if (yc_git_ref_exists(j->path, before)) {
         char *e = yc_git_changes_between(j->path, before, j->a, count_turn_file, &c);
@@ -447,6 +470,7 @@ static void turn_end_after(job *j) {
 void yc_job_turn_end(yc_thread *t, int turn) {
     job *j = job_new(turn_end_work, turn_end_after);
     j->thread = t->id;
+    j->ns = yc_checkpoint_prefix(t);
     j->turn = turn;
     j->path = yc_strdup(yc_thread_cwd(t));
     job_start(j, YC_LANE_GIT, YC_PRIO_BACKGROUND, YC_TASK_KEEP, NULL, SNAPSHOT_SECONDS);
@@ -476,6 +500,40 @@ void yc_job_restore(yc_thread *t, int turn) {
     j->thread = t->id;
     j->turn = turn;
     j->path = yc_strdup(yc_thread_cwd(t));
-    j->a = checkpoint_ref(t->id, turn);
+    j->ns = yc_checkpoint_prefix(t);
+    j->a = checkpoint_ref(j, turn);
     job_start(j, YC_LANE_GIT, YC_PRIO_VISIBLE, YC_TASK_KEEP, NULL, SNAPSHOT_SECONDS);
+}
+
+/* ---- a thread's checkpoint refs, gone with it (B1) ---- */
+
+static void drop_refs_work(job *j) {
+    char *list = NULL;
+    char *prefix = yc_printf("%s/", j->ns);
+    char *ls[] = { "git", "for-each-ref", "--format=delete %(refname)", prefix, NULL };
+    int rc = yc_run(j->path, ls, NULL, &list, 4u << 20);
+    free(prefix);
+    if (rc == 0 && list && *list) {   /* one transaction: all of them or none */
+        char *tmp = yc_printf("%s/drop-refs-%lld.txt", CORE.data_dir, (long long)j->thread);
+        FILE *f = fopen(tmp, "wb");
+        if (f) {
+            fputs(list, f);
+            fclose(f);
+            char *upd[] = { "git", "update-ref", "--stdin", NULL };
+            char *out = NULL;
+            yc_run_stdin(j->path, upd, tmp, &out, 64u << 10);
+            free(out);
+            remove(tmp);
+        }
+        free(tmp);
+    }
+    free(list);
+}
+
+void yc_job_drop_refs(yc_thread *t, const char *repo) {
+    job *j = job_new(drop_refs_work, NULL);
+    j->thread = t->id;
+    j->path = yc_strdup(repo);
+    j->ns = yc_checkpoint_prefix(t);
+    job_start(j, YC_LANE_GIT, YC_PRIO_BACKGROUND, YC_TASK_KEEP, NULL, 0);
 }

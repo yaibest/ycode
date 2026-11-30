@@ -100,6 +100,7 @@ static struct { int64_t root; char *path; bool waited, held; double shown_at, si
 
 static char fv_drew;   /* self test: what the file tab drew last: h held, e empty, s placeholders, c content */
 char ui_files_test_drew(void) { return fv_drew; }
+void ui_files_test_reset(void) { fv_drew = 0; }
 
 static void file_wait(cui_ctx *ui, const ui_file_state *fs) {
     double now = cui_time(ui);

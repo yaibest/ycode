@@ -408,7 +408,7 @@ static void free_thread(ui_thread *t) {
     free_configs(t);
     for (int i = 0; i < t->nattach; i++) free(t->attach[i]);
     free(t->attach);
-    free(t->title); free(t->agent); free(t->branch); free(t->worktree); free(t->cost);
+    free(t->title); free(t->agent); free(t->branch); free(t->worktree); free(t->cost); free(t->wt_error); free(t->agent_next);
     free(t->ask_title); free(t->ask_options); free(t->ask_detail); free(t->opts_agent); free(t->want_model); free(t->bg); free_agents(t); free_commands(t); free(t->cmds_agent); free_queue(t);
     free(t);
 }
@@ -933,15 +933,16 @@ static void changes_free(void *data) {
 }
 
 /* a turn's changes are its thread's; the working tree's (turn 0) are the folder's, whoever looks */
-static yc_rkey changes_key(void) { return (yc_rkey){ RK_CHANGES, M.diff_turn ? M.diff_thread : M.diff_root, M.diff_turn, NULL }; }
+static int64_t changes_target(void) { return M.diff_turn ? M.diff_thread : M.diff_root; }   /* 0: no list asked for */
+static yc_rkey changes_key(void) { return (yc_rkey){ RK_CHANGES, changes_target(), M.diff_turn, NULL }; }
 
 /* M.diff_files and the rest from the copy of the list shown; the selection follows its file */
 void model_changes_point(void) {
-    const ui_res *r = M.diff_thread ? ui_res_peek(changes_key()) : NULL;
+    const ui_res *r = changes_target() ? ui_res_peek(changes_key()) : NULL;   /* A1: the working tree is thread 0, by its root */
     const ui_changes *c = r ? r->data : NULL;
     M.diff_files = c ? c->f : NULL;
     M.ndiff = c ? c->n : 0;
-    M.diff_loading = M.diff_thread && (!r || (!r->data && r->state != RS_ERROR));
+    M.diff_loading = changes_target() && (!r || (!r->data && r->state != RS_ERROR));
     M.diff_error = r && r->state == RS_ERROR ? r->error : NULL;
     static const ui_diff_file *last;   /* the list the selection was made in: another one finds its file again */
     if (M.diff_files != last) {
@@ -964,7 +965,7 @@ static void changes_dropped(const ui_res *r) {
 }
 
 void model_changes_use(int prio) {
-    if (!M.diff_thread) { model_changes_point(); return; }
+    if (!changes_target()) { model_changes_point(); return; }
     const ui_res *r = ui_res_use(changes_key(), prio);
     (void)r;
     model_changes_point();   /* the selection moved, or an error came: cheap (a list of at most hundreds) */
@@ -1000,8 +1001,8 @@ static void difftext_free(void *data) {
 }
 
 const ui_diff_text *model_diff_text(const ui_diff_file *f, int prio) {
-    if (!f || !M.diff_thread) return NULL;
-    const ui_res *r = ui_res_use((yc_rkey){ RK_DIFFFILE, M.diff_turn ? M.diff_thread : M.diff_root, M.diff_turn, f->path }, prio);
+    if (!f || !changes_target()) return NULL;
+    const ui_res *r = ui_res_use((yc_rkey){ RK_DIFFFILE, changes_target(), M.diff_turn, f->path }, prio);
     return r->data;
 }
 
@@ -1080,7 +1081,12 @@ static void search_take(const ui_res *r, ui_search *S, size_t from) {
         char *end = memchr(p, '\n', (size_t)(blob + r->n - p));
         if (!end) break;   /* a batch ends with a whole line */
         *end = 0;
-        if (*p == '\t') { if (!strcmp(p, "\tdone")) S->done = true; p = end + 1; continue; }   /* a control line */
+        if (*p == '\t') {   /* a control line */
+            if (!strcmp(p, "\tdone")) S->done = true;
+            else if (!strncmp(p, "\terror\t", 7)) S->error_at = (uint32_t)(p + 7 - blob);
+            p = end + 1;
+            continue;
+        }
         char *f[6];
         int k = 0;
         f[k++] = p;
@@ -1134,6 +1140,7 @@ const ui_search *model_search(const ui_search_key *k, int prio, bool *running, c
     /* idle: new this frame, subscribed at its end */
     if (running) *running = r->state == RS_IDLE || r->state == RS_LOADING || r->refreshing || (r->state == RS_READY && !S->done);
     if (error && r->state == RS_ERROR) *error = r->error;
+    if (error && !*error && S->error_at && r->blob) *error = r->blob + S->error_at;   /* git could not list the files (A4) */
     return S;
 }
 
@@ -1218,7 +1225,7 @@ void model_apply(yc_msg *m) {
                 M.nprojects--;
                 break;
             }
-        if (M.diff_project == m->project) { M.diff_project = M.diff_thread = 0; model_changes_point(); }
+        if (M.diff_project == m->project) { M.diff_project = M.diff_thread = M.diff_root = 0; M.diff_turn = 0; model_changes_point(); }
         ui_term_reclaim();
         break;
     case EV_THREAD: {
@@ -1344,6 +1351,16 @@ void model_apply(yc_msg *m) {
         if (t) { t->pinned = m->i1 != 0; t->archived = m->i2 != 0; t->snooze_until = (int64_t)m->ver; }
         break;
     }
+    case EV_AGENT_NEXT: {
+        ui_thread *t = model_thread(m->thread);
+        if (t) yc_replace(&t->agent_next, m->s1);
+        break;
+    }
+    case EV_WORKTREE: {
+        ui_thread *t = model_thread(m->thread);
+        if (t) { t->wt_state = m->i1; yc_replace(&t->wt_error, m->s1); }
+        break;
+    }
     case EV_QUEUE: {
         ui_thread *t = model_thread(m->thread);
         if (t) { parse_queue(t, m->s1); t->queue_held = m->i1 != 0; }
@@ -1397,6 +1414,7 @@ void model_apply(yc_msg *m) {
             break;
         }
         M.git_busy = false;
+        M.git_net = false;
         yc_replace(&M.toast_text, m->s1);
         M.toast_tone = m->i1 ? 1 : 2;
         if (m->i1 && m->i2 == CMD_GIT_COMMIT) { M.commit_msg[0] = 0; M.commit_amend = false; yc_replace(&M.git_fail, NULL); }

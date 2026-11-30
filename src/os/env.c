@@ -18,6 +18,9 @@
 extern char **environ;
 #endif
 
+#define ENV_OUT_MAX (1u << 20)   /* A10: the login shell's output read at most (env is a few KB); past it the start's environment */
+#define ENV_EXIT_MS 5000          /* A10: its exit waited for this long after its output closed */
+
 static char **g_env;
 static int g_count;
 
@@ -79,12 +82,20 @@ static bool capture_login_env(void) {
         ssize_t n = read(fds[0], chunk, sizeof chunk);
         if (n < 0 && errno == EINTR) continue;
         if (n <= 0) break;   /* the shell is done */
+        if (b.len + (size_t)n > ENV_OUT_MAX) { timed_out = true; break; }   /* A10: a profile printing without end: given up on */
         yc_buf_append(&b, chunk, (size_t)n);
     }
     close(fds[0]);
     if (timed_out) kill(-pid, SIGKILL);
+    /* A10: its output closed but it may not exit (something it started keeps it): waited for within ENV_EXIT_MS, then killed */
     int st;
-    while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
+    uint64_t exit_by = uv_hrtime() / 1000000 + ENV_EXIT_MS;
+    for (;;) {
+        pid_t w = waitpid(pid, &st, WNOHANG);
+        if (w == pid || (w < 0 && errno != EINTR)) break;
+        if (uv_hrtime() / 1000000 >= exit_by) { kill(-pid, SIGKILL); while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {} break; }
+        usleep(10000);
+    }
     if (timed_out) {
         fprintf(stderr, "ycode: the login shell (%s) did not answer in %d ms; using the environment ycode was started with\n", shell, timeout);
         yc_buf_free(&b);
@@ -179,6 +190,12 @@ const char *yc_env_get(const char *name) {
 char *yc_env_which(const char *cmd) {
     if (!cmd || !*cmd) return NULL;
     if (strchr(cmd, '/') || strchr(cmd, '\\')) return yc_file_exists(cmd) ? yc_strdup(cmd) : NULL;
+    const char *first = getenv("YCODE_TEST_BIN");   /* tests: their stand-ins (tests/fake_git.sh) before the PATH's */
+    if (first && *first) {
+        char *full = yc_printf("%s/%s", first, cmd);
+        if (yc_file_exists(full)) return full;
+        free(full);
+    }
     const char *path = yc_env_get("PATH");
     if (!path) return NULL;
 #ifdef _WIN32

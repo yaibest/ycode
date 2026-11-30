@@ -28,7 +28,25 @@ typedef struct {
     int handoff;                  /* its turns when its agent was switched, 0 never (schema 8) */
     int handoff_from;             /* the next message's handoff starts after this item, 0 all of it, -1 none (schema 9) */
     const char *parked;           /* the sessions it left, JSON {continuation: {agent, session, seq}} (schema 9) */
+    const char *want_config;      /* the choices its next session starts with, JSON {id: value} (schema 10, G7) */
+    int64_t worktree_id;          /* its worktree's row, 0 none (schema 11) */
+    int worktree_state;           /* that row's YC_WT_* */
+    const char *refs_ns;          /* its checkpoint refs' install id, NULL the old names (schema 12, B1) */
+    const char *worktree_base;    /* that row's base_oid */
+    const char *agent_next;       /* "agent \t model" its next message goes to (schema 13, G20), NULL none */
+    int64_t origin;               /* the thread that started it, 0 the person (schema 14, G40) */
+    const char *resume_at;        /* schema 15 (G8): a rewound session's point, the usage limit it goes on after */
+    int64_t limit_until;
+    int limit_item;
 } yc_thread_row;
+
+/* a worktree ycode registered (schema 11; docs/design/worktree/model-create.md). state: YC_WT_* (proto/msg.h) */
+typedef struct {
+    int64_t id, project;
+    char *path, *branch, *base_ref, *base_oid;
+    bool managed;
+    int state, step;
+} yc_wt_row;
 
 typedef struct {
     void (*project)(void *u, int64_t id, const char *name, const char *path);
@@ -60,6 +78,20 @@ void yc_store_set_parent(int64_t thread, int64_t parent, int parent_seq);
 void yc_store_set_queue(int64_t thread, const char *queue);   /* NULL: none */
 void yc_store_set_handoff(int64_t thread, int turn);
 void yc_store_set_parked(int64_t thread, int handoff_from, const char *parked);   /* the switch's sessions left, the handoff to come */
+void yc_store_set_want(int64_t thread, const char *want_config);   /* NULL: none */
+int64_t yc_store_wt_add(int64_t project, const char *path, const char *branch, int state);   /* its id (a path registered before: reused) */
+void yc_store_wt_set(int64_t id, int state, int step, const char *base_ref, const char *base_oid);   /* NULL: kept */
+bool yc_store_wt_get(int64_t id, yc_wt_row *out);   /* false none; free with yc_wt_row_free */
+void yc_wt_row_free(yc_wt_row *r);
+void yc_store_wt_trash(int64_t id, const char *ref);
+/* deleted ones whose snapshot is older than before (Unix s): ids, refs and their repositories (malloc'd), at most max */
+int yc_store_wt_expired(int64_t before, int64_t *ids, char **refs, char **paths, int max);   /* the snapshot taken before it was deleted */
+int yc_store_wt_in_state(int state, int64_t *ids, int max);   /* the rows in that state (at most max) */
+void yc_store_set_thread_wt(int64_t thread, int64_t wt);
+void yc_store_set_refs_ns(int64_t thread, const char *ns);
+void yc_store_set_agent_next(int64_t thread, const char *v);
+void yc_store_set_origin(int64_t thread, int64_t origin);
+void yc_store_set_resume(int64_t thread, const char *resume_at, int64_t limit_until, int limit_item);   /* NULL: none */
 void yc_store_set_marks(int64_t thread, bool pinned, bool archived, int64_t snooze_until);
 void yc_store_put_item(const yc_item_row *row);
 void yc_store_delete_items_from(int64_t thread, int seq);   /* removes items with seq >= seq */

@@ -67,11 +67,66 @@ static void delete_thread(yc_thread *t) {
         nx = x->next;
         if (x->parent == t->id) { delete_thread(x); nx = CORE.threads; }
     }
+    yc_wt_forget(t);   /* one being made: cancelled, rolled back */
     unlink_thread(t);
     yc_msg *g = yc_msg_new(EV_THREAD_GONE);
     g->thread = t->id;
     yc_emit(g);
     yc_thread_free(t);
+}
+
+/* the data folder's own id (B1): in its file "install-id", made once */
+const char *yc_install_id(void) {
+    static char id[9];
+    if (id[0]) return id;
+    char *path = yc_printf("%s/install-id", CORE.data_dir);
+    size_t n = 0;
+    char *have = yc_read_file(path, 64, &n);
+    if (have && n >= 8) { memcpy(id, have, 8); id[8] = 0; }
+    free(have);
+    bool ok = strlen(id) == 8;
+    for (int i = 0; ok && i < 8; i++) ok = (id[i] >= '0' && id[i] <= '9') || (id[i] >= 'a' && id[i] <= 'f');
+    if (!ok) {
+        unsigned char r[4];
+        if (uv_random(NULL, NULL, r, sizeof r, 0, NULL) != 0) { uint64_t x = (uint64_t)(yc_now() * 1e6); memcpy(r, &x, 4); }
+        snprintf(id, sizeof id, "%02x%02x%02x%02x", r[0], r[1], r[2], r[3]);
+        FILE *f = fopen(path, "wb");
+        if (f) { fputs(id, f); fclose(f); }
+    }
+    free(path);
+    return id;
+}
+
+char *yc_checkpoint_prefix(const yc_thread *t) {
+    return t->refs_ns ? yc_printf("refs/ycode/%s/checkpoints/%lld", t->refs_ns, (long long)t->id)
+                      : yc_printf("refs/ycode/checkpoints/%lld", (long long)t->id);
+}
+
+char *yc_checkpoint_ref(const yc_thread *t, int turn) {
+    char *p = yc_checkpoint_prefix(t);
+    char *r = yc_printf("%s/%d", p, turn);
+    free(p);
+    return r;
+}
+
+/* B9: a parent keeps its newest YC_SUB_KEEP sub-agent conversations; older ones (not running) go with their items */
+void yc_prune_children(int64_t parent) {
+    for (;;) {
+        int n = 0;
+        yc_thread *oldest = NULL;
+        for (yc_thread *x = CORE.threads; x; x = x->next)
+            if (x->parent == parent) { n++; if (x->status != TH_RUNNING && (!oldest || x->id < oldest->id)) oldest = x; }
+        if (n <= YC_SUB_KEEP || !oldest) return;
+        yc_thread_delete(oldest);
+    }
+}
+
+void yc_thread_delete(yc_thread *t) {
+    yc_project *p = yc_project_get(t->project);
+    if (p) yc_job_drop_refs(t, p->path);   /* B1: its checkpoints go with it (the refs are the repository's, worktrees share them) */
+    yc_store_delete_thread(t->id);
+    delete_thread(t);
+    yc_term_reclaim();
 }
 
 static void cmd_remove_project(int64_t id) {
@@ -276,6 +331,7 @@ static void limit_done(yc_thread *t) {
     yc_item *e = t->limit_item ? yc_item_get(t, t->limit_item) : NULL;
     t->limit_until = 0;
     t->limit_item = 0;
+    yc_save_resume(t);
     if (!e) return;
     yc_replace(&e->input, "{\"continue_at\":0}");
     yc_item_emit(t, e);
@@ -335,6 +391,7 @@ static void check_hibernation(void) {
         bool busy = t->pending || t->bg || t->nqueue || t->limit_until;
         for (int k = 0; k < t->nsubs && !busy; k++) busy = !t->subs[k].ended_ms;
         if (busy) continue;
+        yc_config_keep(t);   /* G7: it starts again as it was (mode, model, thinking) */
         t->driver->shutdown(t);   /* the next message starts it again on t->session */
         t->idle_since = 0;
     }
@@ -349,7 +406,7 @@ static void check_snoozes(void) {
 
 static void cmd_force_stop(yc_thread *t) {
     if (!turn_runs(t)) return;
-    if (t->drv) t->driver->shutdown(t);   /* the process group; the next message starts it again on the same session */
+    if (t->drv) { yc_config_keep(t); t->driver->shutdown(t); }   /* the process group; the next message starts it again on the same session */
     yc_ev_turn_ended(t, "cancelled", NULL);
 }
 
@@ -384,24 +441,15 @@ static yc_thread *cmd_new_thread(int64_t project_id, const char *agent, bool wor
     t->agent = yc_strdup(aid);
     t->driver = yc_agent_find(aid)->driver;
     if (choices && *choices == '{' && strlen(choices) < 4096) t->want_config = yc_strdup(choices);   /* the draft's choices */
-    if (worktree) {
-        char *repo = yc_strdup(yc_basename(p->path));
-        char *parent = yc_printf("%s/worktrees/%s", CORE.data_dir, repo);
-        char *dir = yc_printf("%s/thread-%lld", parent, (long long)id);
-        char *branch = yc_printf("ycode/thread-%lld", (long long)id);
-        yc_mkdirs(parent);
-        char *err = yc_git_worktree_add(p->path, branch, dir);
-        if (err) { yc_toast(err, 2); free(err); free(branch); free(dir); }
-        else { t->branch = branch; t->worktree = dir; }
-        free(parent);
-        free(repo);
-    } else {
-        t->branch = yc_git_branch(p->path);
-    }
+    t->refs_ns = yc_strdup(yc_install_id());
+    yc_store_set_refs_ns(t->id, t->refs_ns);
+    if (worktree) yc_wt_create(t);   /* on the pool: the thread shows at once, its first message waits for it */
     yc_save_thread(t);
     t->next = CORE.threads;
     CORE.threads = t;
     yc_emit_thread(t);
+    if (t->wt_state) yc_emit_worktree(t);
+    else yc_thread_branch_later(t);
     yc_msg *c = yc_msg_new(EV_CHECKPOINTS);
     c->thread = t->id;
     c->i2 = t->driver->can_rollback(t);
@@ -410,9 +458,20 @@ static yc_thread *cmd_new_thread(int64_t project_id, const char *agent, bool wor
     return t;
 }
 
-/* a thread made by the core itself (an agent's start_thread, mcp.c) */
-yc_thread *yc_new_thread(int64_t project, const char *agent, bool worktree, const char *prompt) {
-    return cmd_new_thread(project, agent, worktree, prompt, NULL, NULL);
+/* a thread made by the core itself (an agent's start_thread, mcp.c): origin the thread that asked (G40), choices its
+ * options from the first turn (G45: its permission mode, capped by the asker's) */
+static void cmd_prompt(yc_thread *t, const char *text, const char *files_json);
+
+yc_thread *yc_new_thread(int64_t project, const char *agent, bool worktree, const char *prompt, int64_t origin, const char *choices) {
+    yc_project *p = yc_project_get(project);
+    if (!p) return NULL;
+    /* made first without the message, so its origin is set before anything can ask for it */
+    yc_thread *t = cmd_new_thread(project, agent, worktree, NULL, NULL, choices);
+    if (!t) return NULL;
+    t->origin = origin;
+    yc_store_set_origin(t->id, origin);
+    if (prompt && *prompt) cmd_prompt(t, prompt, NULL);
+    return t;
 }
 
 /* A thread that has talked to its agent switched to another (research/ycode-多账号与多供应商设计.html 4): the old agent
@@ -478,6 +537,7 @@ static void switch_agent(yc_thread *t, const yc_agent *a) {
         free(t->session);
         t->session = back;   /* NULL: a session of its own */
         free(t->resume_at); t->resume_at = NULL;
+        yc_save_resume(t);
         if (back) park(t, to_key, NULL, NULL, 0);   /* in use again: no longer parked */
         t->handoff_from = back ? seen : 0;   /* back: what happened since it left; else all of it */
         t->handoff_turn = t->turn > 0 ? t->turn : 1;
@@ -485,6 +545,7 @@ static void switch_agent(yc_thread *t, const yc_agent *a) {
         note_id = back ? "core-agent-switched-back" : "core-agent-switched";
     }
     free(t->want_config); t->want_config = NULL;
+    if (t->id > 0) yc_store_set_want(t->id, NULL);   /* the old agent's choices do not go to the new one */
     free(t->config_json); t->config_json = NULL;   /* the old agent's options: the new one reports its own */
     yc_replace(&t->agent, a->id);
     t->driver = a->driver;
@@ -502,14 +563,46 @@ static void switch_agent(yc_thread *t, const yc_agent *a) {
 }
 
 /* model: one of that agent's models picked with it (the model menu's other profiles), set when its session starts */
+static void agent_next_emit(yc_thread *t) {
+    yc_msg *m = yc_msg_new(EV_AGENT_NEXT);
+    m->thread = t->id;
+    m->s1 = yc_strdup(t->agent_next);
+    m->s2 = yc_strdup(t->agent_next_model);
+    yc_emit(m);
+}
+
+/* G20: the agent (and model) chosen for the next message, NULL none: kept on the thread (and its row) until it is sent */
+static void agent_next_set(yc_thread *t, const char *agent, const char *model) {
+    yc_replace(&t->agent_next, agent);
+    yc_replace(&t->agent_next_model, agent ? model : NULL);
+    char *v = agent ? yc_printf("%s\t%s", agent, model ? model : "") : NULL;
+    if (t->id > 0) yc_store_set_agent_next(t->id, v);
+    free(v);
+    agent_next_emit(t);
+}
+
+/* the switch chosen, done now that a message goes (G20): nothing ended before it was needed */
+static void agent_next_apply(yc_thread *t) {
+    if (!t->agent_next) return;
+    const yc_agent *a = yc_agent_find(t->agent_next);
+    char *model = t->agent_next_model && *t->agent_next_model ? yc_strdup(t->agent_next_model) : NULL;
+    agent_next_set(t, NULL, NULL);
+    if (a && strcmp(t->agent, a->id)) switch_agent(t, a);
+    if (model) yc_want_put(t, "model", model);
+    free(model);
+}
+
 static void cmd_set_agent(yc_thread *t, const char *agent, const char *model) {
     const yc_agent *a = yc_agent_find(agent);
     if (!a) return;
+    if (t->session || t->drv || t->turn) {   /* it has talked: the next message's (G20), its own again: none */
+        if (t->parent) return;
+        if (t->agent && !strcmp(t->agent, agent)) { agent_next_set(t, NULL, NULL); if (model && *model) yc_want_put(t, "model", model); }
+        else agent_next_set(t, agent, model);
+        return;
+    }
     if (!t->agent || strcmp(t->agent, agent)) {
-        if (t->session || t->drv || t->turn) {   /* it has talked: a switch */
-            switch_agent(t, a);
-            if (strcmp(t->agent, agent)) return;   /* not switched (busy) */
-        } else {
+        {
             yc_replace(&t->agent, agent);
             t->driver = a->driver;
             yc_save_thread(t);
@@ -521,26 +614,84 @@ static void cmd_set_agent(yc_thread *t, const char *agent, const char *model) {
 
 /* ---- prompts ---- */
 
-typedef struct { char *text; yc_files files; } pending_prompt;
+typedef struct { char *text; yc_files files; unsigned gen; int64_t thread; } pending_prompt;   /* gen: t->turn_gen when sent */
 
 static void pending_free(pending_prompt *p) {
-    for (int i = 0; i < p->files.n; i++) free(p->files.paths[i]);
+    for (int i = 0; i < p->files.n; i++) { free(p->files.paths[i]); if (p->files.b64) free(p->files.b64[i]); }
     free(p->files.paths);
+    free(p->files.b64);
     free(p->text);
     free(p);
+}
+
+void yc_pending_free(void *p) { if (p) pending_free(p); }
+
+static void prompt_after_checkpoint(int64_t thread, void *u);
+
+/* C3: its pictures read and encoded on the pool (yc_image_base64: YC_IMAGE_MAX each), then its checkpoint */
+static void encode_work(void *u) {
+    pending_prompt *p = u;
+    p->files.b64 = calloc((size_t)p->files.n + 1, sizeof(char *));
+    if (!p->files.b64) abort();
+    for (int i = 0; i < p->files.n; i++) p->files.b64[i] = yc_image_base64(p->files.paths[i]);
+}
+
+static void encode_after(void *u, bool ran) {
+    (void)ran;   /* dropped: the pictures go as their paths */
+    pending_prompt *p = u;
+    yc_thread *t = yc_thread_get(p->thread);
+    if (!t || p->gen != t->turn_gen) { pending_free(p); return; }   /* stopped meanwhile (G1) */
+    yc_job_checkpoint(t, t->turn - 1, prompt_after_checkpoint, p);
+}
+
+/* the message on its way: its pictures encoded (when it has any), its "before" checkpoint, then the agent */
+static void turn_go(yc_thread *t, pending_prompt *p) {
+    p->gen = t->turn_gen;
+    p->thread = t->id;
+    t->prompt_waiting = true;
+    bool pictures = false;
+    for (int i = 0; i < p->files.n && !pictures; i++) pictures = yc_image_mime(p->files.paths[i]) != NULL;
+    if (pictures) yc_sched(&(yc_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YC_TASK_KEEP }, encode_work, encode_after, p);
+    else yc_job_checkpoint(t, t->turn - 1, prompt_after_checkpoint, p);
+}
+
+/* worktree.c: the thread's worktree is there (or it runs in the folder now): its waiting message goes; or it could
+ * not be made: the message waits on (CMD_WORKTREE), the thread idle meanwhile */
+void yc_wt_settled(yc_thread *t, bool ready) {
+    pending_prompt *p = t->wt_wait;
+    if (!ready) {
+        if (turn_runs(t)) yc_set_status(t, TH_IDLE);
+        yc_mcp_worktree_settled(t, false);
+        return;
+    }
+    yc_mcp_worktree_settled(t, true);
+    if (!p) return;
+    t->wt_wait = NULL;
+    if (!turn_runs(t)) yc_set_status(t, TH_STARTING);
+    turn_go(t, p);
 }
 
 /* the "before" checkpoint is in place: now the agent may start editing */
 static void prompt_after_checkpoint(int64_t thread, void *u) {
     pending_prompt *p = u;
     yc_thread *t = yc_thread_get(thread);
-    if (t && !CORE.quitting) t->driver->prompt(t, p->text, p->files.n ? &p->files : NULL);
+    if (t && p->gen == t->turn_gen) {   /* else stopped meanwhile (G1): the turn has ended, the agent is not started */
+        t->prompt_waiting = false;
+        if (t->wt_state == YC_WT_MISSING && !t->wt_wait) {   /* its folder went (the checkpoint found it gone): waits for it */
+            t->wt_wait = p;
+            yc_set_status(t, TH_IDLE);
+            return;
+        }
+        if (!CORE.quitting) t->driver->prompt(t, p->text, p->files.n ? &p->files : NULL);
+    }
     pending_free(p);
 }
 
 static void cmd_prompt(yc_thread *t, const char *text, const char *files_json) {
     if (!text || !*text) return;
     if (t->status == TH_RUNNING || t->status == TH_STARTING) { yc_toast(YC_T("core-agent-busy"), 0); return; }
+    agent_next_apply(t);   /* G20: a switch chosen happens now */
+    if (t->wt_state == YC_WT_FAILED || ((t->wt_state == YC_WT_PREPARING || t->wt_state == YC_WT_MISSING) && t->wt_wait)) { yc_toast(YC_T("core-worktree-not-ready"), 0); return; }
     pending_prompt *p = calloc(1, sizeof *p);
     /* the first message since its agent was switched: the conversation so far goes with it (the item shows the message) */
     if (t->handoff_from >= 0) {
@@ -576,7 +727,8 @@ static void cmd_prompt(yc_thread *t, const char *text, const char *files_json) {
     t->turn++;
     t->counts_dirty = true;
     yc_set_status(t, TH_STARTING);
-    yc_job_checkpoint(t, t->turn - 1, prompt_after_checkpoint, p);
+    if (t->wt_state == YC_WT_PREPARING) { t->wt_wait = p; return; }   /* its folder is being made: sent when it is there (yc_wt_settled) */
+    turn_go(t, p);
 }
 
 static void cmd_permission(yc_thread *t, int seq, const char *option) {
@@ -602,9 +754,19 @@ static void cmd_permission(yc_thread *t, int seq, const char *option) {
     yc_item_save(t, it);
 }
 
+/* Stop: nothing when no turn runs (a late one must not stop the next, G2). A turn whose prompt still
+ * waits for its checkpoint ends here, and the prompt is dropped when the checkpoint is done (G1) */
 static void cmd_cancel(yc_thread *t) {
+    if (t->wt_state == YC_WT_PREPARING) { yc_wt_cancel(t); return; }   /* its worktree being made: cancelled, rolled back */
     for (int i = 0; i < t->nitems; i++)
         if (t->items[i].kind == IT_PERMISSION && !t->items[i].resolved) cmd_permission(t, t->items[i].seq, NULL);
+    if (!turn_runs(t)) return;
+    if (t->prompt_waiting) {
+        t->prompt_waiting = false;
+        t->turn_gen++;
+        yc_ev_turn_ended(t, "cancelled", NULL);
+        return;
+    }
     if (t->drv) { t->driver->cancel(t); if (turn_runs(t) && !t->cancel_at) t->cancel_at = yc_now(); }
     else if (t->status != TH_IDLE) yc_ev_turn_ended(t, "cancelled", NULL);
 }
@@ -612,11 +774,28 @@ static void cmd_cancel(yc_thread *t) {
 /* Back to the files and the conversation as they were after `turn`. Only
  * when the agent can rewind its conversation as well; otherwise the history
  * and the files would disagree, so nothing is touched. */
+static void revert_apply(yc_thread *t, int turn, bool keep_files);
+
 static void cmd_revert(yc_thread *t, int turn, bool keep_files) {
     if (t->status == TH_RUNNING || t->status == TH_STARTING) { yc_toast(YC_T("core-stop-first"), 0); return; }
     if (turn < 0 || turn >= t->turn) return;
-    if (!t->driver->can_rollback(t)) { yc_toast(YC_T("core-no-rewind"), 0); return; }
-    if (!t->driver->rollback(t, turn)) { yc_toast(YC_T("core-rewind-failed"), 2); return; }
+    if (!t->driver->can_rollback(t) || (t->handoff_turn && turn <= t->handoff_turn)) { yc_toast(YC_T("core-no-rewind"), 0); return; }   /* G20: the turns before a switch */
+    if (t->revert_turn >= 0) { yc_toast(YC_T("core-agent-busy"), 0); return; }   /* one asked, not answered yet */
+    int r = t->driver->rollback(t, turn);
+    if (r == YC_ROLLBACK_FAILED) { yc_toast(YC_T("core-rewind-failed"), 2); return; }
+    if (r == YC_ROLLBACK_ASKED) { t->revert_turn = turn; t->revert_keep = keep_files; return; }   /* yc_rollback_answered */
+    revert_apply(t, turn, keep_files);
+}
+
+void yc_rollback_answered(yc_thread *t, bool ok) {
+    int turn = t->revert_turn;
+    t->revert_turn = -1;
+    if (turn < 0 || !ok) return;   /* refused: nothing touched (the driver said why) */
+    revert_apply(t, turn, t->revert_keep);
+}
+
+/* the conversation back to after `turn` (the agent rewound it too), the files as well unless kept */
+static void revert_apply(yc_thread *t, int turn, bool keep_files) {
     /* the items of later turns go: they start at the (turn + 1)th user message */
     int users = 0, cut = -1;
     for (int i = 0; i < t->nitems; i++)
@@ -652,14 +831,24 @@ static struct {
     uv_async_t ready;
     bool apart, up;
     yc_msg *held, *held_tail;
+    int nheld;   /* commands held (at most ENV_HELD_MAX) */
 } ENV;
+#define ENV_HELD_MAX 1024   /* B7: commands waiting for the environment; past it one is refused (a toast) */
+
+#define QUIT_GRACE_MS 2000   /* C4: saves, commits, checkpoints may finish within this; then they are stopped (a push stuck on the network) */
+static uv_timer_t quit_timer;
+static void quit_late(uv_timer_t *h) { (void)h; yc_sched_stop_all(); uv_close((uv_handle_t *)&quit_timer, NULL); }
 
 static void cmd_quit(void) {
+    if (CORE.quitting) return;
     CORE.quitting = true;
+    uv_timer_init(&CORE.loop, &quit_timer);
+    uv_timer_start(&quit_timer, quit_late, QUIT_GRACE_MS, 0);
+    uv_unref((uv_handle_t *)&quit_timer);   /* it does not keep the loop: done sooner, the core ends sooner */
     uv_timer_stop(&L.flush);
     yc_flush_all();
     for (yc_thread *t = CORE.threads; t; t = t->next) {
-        if (t->drv) t->driver->shutdown(t);
+        if (t->drv) { yc_config_keep(t); t->driver->shutdown(t); }   /* G7: a restart starts it as it was */
     }
     yc_term_close_all();
     yc_mcp_stop();
@@ -671,6 +860,7 @@ static void cmd_quit(void) {
         uv_close((uv_handle_t *)&ENV.ready, NULL);
         for (yc_msg *m = ENV.held, *n; m; m = n) { n = m->next; yc_msg_free(m); }
         ENV.held = ENV.held_tail = NULL;
+        ENV.nheld = 0;
     }
     uv_close((uv_handle_t *)&L.async, NULL);
     uv_close((uv_handle_t *)&L.flush, NULL);
@@ -698,7 +888,7 @@ static void handle(yc_msg *m) {
     case CMD_ADD_PROJECT: cmd_add_project(m->s1); break;
     case CMD_REMOVE_PROJECT: cmd_remove_project(m->project); break;
     case CMD_NEW_THREAD: cmd_new_thread(m->project, m->s1, m->i1 != 0, m->s2, m->s3, m->s4); break;
-    case CMD_DELETE_THREAD: if (t) { yc_store_delete_thread(t->id); delete_thread(t); yc_term_reclaim(); } break;
+    case CMD_DELETE_THREAD: if (t) { if (m->i1 == 1) yc_wt_delete(t); yc_thread_delete(t); } break;   /* its worktree first: it needs the thread */
     case CMD_SET_AGENT: if (t) cmd_set_agent(t, m->s1, m->s2); break;
     case CMD_PROMPT: if (t && !t->parent) cmd_message(t, m->s1, m->s2, m->i1 == 1); break;   /* a sub-agent's is the agent's to write */
     case CMD_QUEUE: if (t) cmd_queue(t, m->i1, m->seq, m->s1); break;
@@ -714,6 +904,7 @@ static void handle(yc_msg *m) {
         break;
     case CMD_RENAME_THREAD: if (t) yc_ev_title(t, m->s1); break;
     case CMD_REVERT: if (t) cmd_revert(t, m->i1, m->seq == 1); break;
+    case CMD_WORKTREE: if (t) yc_wt_command(t, m->i1); break;
     case CMD_REVIEWED: if (t && t->review.turn && (m->i1 == 0 || m->i1 == t->review.turn)) yc_set_review(t, NULL); break;
     case CMD_ATTACH_IMAGE: yc_attach_image(m->thread, m->project, m->seq, m->blob, m->nblob, m->i1 == 1); m->blob = NULL; m->nblob = 0; break;   /* the bytes are its */
     case CMD_REFRESH_AGENTS: yc_agents_load(); yc_res_invalidate((yc_rkey){ RK_AGENTS, 0, 0, NULL }); break;
@@ -735,6 +926,7 @@ static void handle(yc_msg *m) {
     case CMD_GIT_COMMIT: case CMD_GIT_PUSH: if (folder) yc_job_git(m->kind, yc_root_project(m->thread), m->thread, folder, m->s1, m->s2, m->i1); break;
     case CMD_GIT_DISCARD: if (folder && m->s1) yc_job_git(m->kind, yc_root_project(m->thread), m->thread, folder, NULL, m->s1, 0); break;
     case CMD_GIT_SWITCH: if (folder && m->s1) yc_job_git(m->kind, yc_root_project(m->thread), m->thread, folder, NULL, m->s1, m->i1); break;
+    case CMD_GIT_CANCEL: if (folder) yc_job_git_cancel(folder); break;
     case CMD_GIT_PULL: case CMD_GIT_FETCH: case CMD_GIT_PR: if (folder) yc_job_git(m->kind, yc_root_project(m->thread), m->thread, folder, NULL, NULL, 0); break;
     case CMD_GIT_MESSAGE: if (folder) yc_job_git(m->kind, yc_root_project(m->thread), m->thread, folder, NULL, m->s2, 0); break;
     case CMD_GIT_STAGE: if (folder && m->s1) yc_job_stage(yc_root_project(m->thread), folder, m->s1, m->s2); break;
@@ -792,6 +984,8 @@ static bool write_private(const char *path, const char *text) {
 void yc_core_accept(yc_msg *m) {
     m->next = NULL;
     if (!ENV.up && !CORE.quitting && needs_env(m->kind)) {   /* kept for when the environment is there */
+        if (ENV.nheld >= ENV_HELD_MAX) { yc_toast(YC_T("core-busy-starting"), 2); yc_msg_free(m); return; }   /* B7: refused, said so */
+        ENV.nheld++;
         if (ENV.held_tail) ENV.held_tail->next = m;
         else ENV.held = m;
         ENV.held_tail = m;
@@ -825,6 +1019,7 @@ static void env_arrived(void) {
         yc_msg_free(m);
     }
     ENV.held = ENV.held_tail = NULL;
+    ENV.nheld = 0;
 }
 
 static void on_env_ready(uv_async_t *a) {
@@ -924,6 +1119,20 @@ static void load_thread(void *u, const yc_thread_row *r) {
     t->handoff_turn = r->handoff;
     t->handoff_from = r->handoff_from;
     t->parked = yc_strdup(r->parked);
+    t->refs_ns = yc_strdup(r->refs_ns);
+    t->origin = r->origin;
+    t->resume_at = yc_strdup(r->resume_at);
+    t->limit_until = r->limit_until;
+    t->limit_item = r->limit_item;
+    if (r->agent_next && *r->agent_next) {   /* "agent \t model" */
+        const char *tab = strchr(r->agent_next, '\t');
+        t->agent_next = tab ? yc_strndup(r->agent_next, (size_t)(tab - r->agent_next)) : yc_strdup(r->agent_next);
+        if (tab && tab[1]) t->agent_next_model = yc_strdup(tab + 1);
+    }
+    t->wt_base = yc_strdup(r->worktree_base);
+    t->wt_id = r->worktree_id;
+    t->wt_state = r->worktree_id ? r->worktree_state : YC_WT_NONE;
+    if (r->want_config && *r->want_config == '{' && strlen(r->want_config) < 4096) t->want_config = yc_strdup(r->want_config);
     t->loaded = false;
     const yc_agent *a = yc_agent_find(t->agent);
     t->driver = a ? a->driver : &YC_DRIVER_ACP;
@@ -932,19 +1141,16 @@ static void load_thread(void *u, const yc_thread_row *r) {
     *pp = t;
 }
 
-/* The loop runs a few short git commands itself (a new worktree, the branch of a new thread): it may
- * not wait on them long. They belong on the pool (CLAUDE.md: the loop never waits on a child). */
-#define LOOP_RUN_SECONDS 10.0
-
 static void core_main(void *arg) {
     yc_sched_set_loop_thread();   /* the loop runs here (in process its handles were made on the UI's thread) */
-    yc_run_limit(LOOP_RUN_SECONDS, NULL);
+    yc_run_forbid_here();   /* the loop never waits on a command: they go on the pool (a debug build asserts) */
     yc_env_prepare();
     uv_async_init(&CORE.loop, &ENV.ready, on_env_ready);
     ENV.apart = uv_thread_create(&ENV.thread, env_thread, NULL) == 0;
     if (!ENV.apart) { yc_env_init(); uv_close((uv_handle_t *)&ENV.ready, NULL); }
     CORE.data_dir = yc_data_dir();
     yc_mkdirs(CORE.data_dir);
+    yc_install_id();   /* read (or made) now, before the loop runs: the refs of new threads are under it */
     yc_agents_load();
     char *db = yc_printf("%s/state.sqlite", CORE.data_dir);
     if (!yc_store_open(db)) yc_toast(YC_T("core-db-failed"), 2);
@@ -952,6 +1158,8 @@ static void core_main(void *arg) {
 
     free(db);
     yc_store_load(&(yc_store_load_cb){ load_project, load_thread }, NULL);
+    yc_wt_startup();   /* worktrees the last run left half made: rolled back */
+    for (yc_thread *t = CORE.threads, *n; t; t = n) { n = t->next; if (!t->parent) yc_prune_children(t->id); }   /* B9 */
     yc_attach_sweep();
     yc_provider_sweep();
     yc_settings_load();
@@ -970,11 +1178,14 @@ void yc_greet(uint32_t client, const char *name) {
     yc_settings_emit();
     for (yc_project *p = CORE.projects; p; p = p->next) yc_emit_project(p);
     for (yc_thread *t = CORE.threads; t; t = t->next) {
+        if (t->parent) continue;   /* B9: a sub-agent's conversation goes when its parent's items are looked at (yc_items_sub) */
         yc_emit_thread(t);
         yc_emit_summary(t);   /* its items wait until the client looks at it (RK_ITEMS) */
         yc_emit_usage(t);
         if (t->nqueue) queue_emit(t);
         if (t->pinned || t->archived || t->snooze_until) marks_emit(t);
+        if (t->wt_state != YC_WT_NONE && t->wt_state != YC_WT_READY) yc_emit_worktree(t);
+        if (t->agent_next) agent_next_emit(t);
         yc_msg *c = yc_msg_new(EV_CHECKPOINTS);
         c->thread = t->id;
         c->i1 = t->turn;

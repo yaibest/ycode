@@ -328,22 +328,60 @@ static bool dirty(void) {
  * (text, undo, caret, scroll), and comes back at once when its file is opened again, so switching
  * tabs draws the file on the same frame instead of an empty editor until it is read. The core still
  * reads the file then, and what it reads is merged in (it may have changed on disk meanwhile).
- * Documents with unsaved edits always stay; clean ones are kept up to PARK_CLEAN_MAX bytes each,
- * the oldest going first when the list is full. In the order they were put away. */
+ * Clean ones are kept up to PARK_CLEAN_MAX bytes each. When the list is full (MAX_PARKED) or holds more
+ * than PARK_BYTES_MAX, the oldest clean one goes; when all have unsaved edits, the oldest of those goes
+ * with its edits written to its backup first (A3), so opening the file again brings them back
+ * (backup_check). In the order they were put away. */
 #define MAX_PARKED 32
 #define PARK_CLEAN_MAX (8u << 20)
+#define PARK_BYTES_MAX ((size_t)256 << 20)   /* the texts of all parked documents: over it, one goes as above */
 static ed_doc parked[MAX_PARKED];
 static int nparked;
+static int park_max = MAX_PARKED;   /* self test: fewer (ui_editor_test_park_max), to fill it with a few files */
+static size_t park_bytes_max = PARK_BYTES_MAX;
 
 static void fold_motion_end(void);
 
-static void drop_parked(int i) {   /* a clean parked document, closed */
+/* D goes for good. Unsaved edits are written to its backup first (and the backup kept, not removed as
+ * close_doc does for a clean one): the file opened again restores them (A3) */
+static void evict_doc(void) {
+    if (D.text && D.path && dirty()) {
+        char *all = yc_text_dup(D.text, 0, yc_text_len(D.text));
+        if (all) ui_cmd(CMD_BACKUP_SAVE, 0, D.root, D.path, all, 0, 0);
+        free(all);
+        D.backed = 0;
+    }
+    close_doc();
+}
+
+static int parked_dropped;   /* self test: how many went (ui_editor_test_park_max) */
+
+static void drop_parked(int i) {   /* a parked document, closed (its edits to its backup) */
+    parked_dropped++;
     ed_doc keep = D;
     D = parked[i];
-    close_doc();
+    evict_doc();
     D = keep;
     memmove(&parked[i], &parked[i + 1], sizeof parked[0] * (size_t)(nparked - i - 1));
     nparked--;
+}
+
+/* the parked one to make room: the oldest clean one, else the oldest */
+static int park_victim(void) {
+    for (int i = 0; i < nparked; i++) {
+        ed_doc was = D;
+        D = parked[i];
+        bool clean = !dirty();
+        D = was;
+        if (clean) return i;
+    }
+    return nparked ? 0 : -1;
+}
+
+static size_t parked_bytes(void) {
+    size_t n = 0;
+    for (int i = 0; i < nparked; i++) n += parked[i].text ? yc_text_len(parked[i].text) : 0;
+    return n;
 }
 
 /* D goes: parked (unsaved edits always; a clean one when small enough), else closed */
@@ -351,15 +389,10 @@ static void put_away(void) {
     if (!D.text) return;
     fold_motion_end();
     bool keep = dirty() || (!D.map && yc_text_len(D.text) <= PARK_CLEAN_MAX);
-    if (keep && nparked == MAX_PARKED)   /* full: the oldest clean one makes room */
-        for (int i = 0; i < nparked; i++) {
-            ed_doc was = D;
-            D = parked[i];
-            bool clean = !dirty();
-            D = was;
-            if (clean) { drop_parked(i); break; }
-        }
-    if (!keep || nparked == MAX_PARKED) { close_doc(); return; }
+    if (!keep) { close_doc(); return; }
+    size_t mine = yc_text_len(D.text);
+    while (nparked && (nparked >= park_max || parked_bytes() + mine > park_bytes_max)) drop_parked(park_victim());
+    if (nparked >= park_max) { evict_doc(); return; }   /* park_max 0 */
     cui_ctx *ui = D.ui;
     find_clear();
     free(D.flat);   /* parked: made again if a preview asks */
@@ -2969,6 +3002,19 @@ bool ui_editor_contains(const char *s) {
 }
 
 /* for the self test: type text at the end of line `line` and save */
+/* self test (A3): the park area this small; an edit typed at a line's end, not saved */
+int ui_editor_test_park_max(int n) {
+    park_max = n < 0 ? 0 : n > MAX_PARKED ? MAX_PARKED : n;
+    int d = parked_dropped;
+    parked_dropped = 0;
+    return d;
+}
+void ui_editor_test_insert(int line, const char *text) {
+    if (!D.text) return;
+    move_to(line_end_at((size_t)line), false);
+    insert(text, strlen(text), YC_EDIT_TYPING);
+}
+
 void ui_editor_test_edit(int line, const char *text) {
     if (!D.text) return;
     move_to(line_end_at((size_t)line), false);

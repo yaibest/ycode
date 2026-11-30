@@ -93,6 +93,11 @@ typedef struct {
     bool queue_held;              /* they wait for "go on" (the turn before was stopped or failed, or after a restart) */
     bool unresponsive;            /* it did not stop when asked (EV_STATUS i2): it can be stopped by force */
     bool pinned, archived;        /* the list's (EV_MARKS) */
+    char *agent_next;             /* G20 (EV_AGENT_NEXT): the agent its next message goes to, chosen, NULL none */
+    bool note_seen;               /* notifications (view.c): looked at once, then what it was doing then */
+    int note_status, note_ask;
+    int wt_state;                 /* its worktree's YC_WT_* (EV_WORKTREE): being made, or could not be (wt_error why) */
+    char *wt_error;
     int64_t snooze_until;         /* out of the list until then (Unix s), 0 not */
     int reveal_seq, reveal_frames;   /* the conversation goes to this item (a sub-agent's card) for so many frames, 0 none */
     uint64_t opts_ver;
@@ -236,6 +241,7 @@ typedef struct {
     int nhits, cap;
     int files;                    /* distinct paths among the hits */
     bool done;                    /* the last batch is in */
+    uint32_t error_at;            /* git could not list the files ("\terror\t<why>"): where why is in the data, 0 none (A4) */
 } ui_search;
 
 /* a search of a folder's files: the key's (RK_SEARCH) */
@@ -297,6 +303,7 @@ typedef struct {
     int link_state;               /* the link to the core (proto/link.h YC_LINK_*), from EV_LINK; 0 in process too until told */
     double link_back_at;          /* when it last came back (yc_now) */
     bool git_busy;
+    bool git_net;                 /* the busy one is a push, pull or fetch: it can be cancelled (CMD_GIT_CANCEL, C5) */
     bool git_writing;             /* a commit message being written by an agent (CMD_GIT_MESSAGE) */
     char *git_fail;               /* the last commit's failure (git's words), for "Ask the agent to fix it"; NULL none */
     int64_t git_fail_root;

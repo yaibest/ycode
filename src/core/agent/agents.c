@@ -240,21 +240,8 @@ static const char *home_var(const yc_agent *a) {
 }
 
 /* raw with each ${NAME} from the login shell's environment; NULL and *missing (its name) when one is not set */
-static char *expand_vars(const char *raw, char **missing) {
-    yc_buf b = { 0 };
-    for (const char *s = raw; *s;) {
-        const char *open = strstr(s, "${"), *close = open ? strchr(open + 2, '}') : NULL;
-        if (!open || !close) { yc_buf_puts(&b, s); break; }
-        yc_buf_append(&b, s, (size_t)(open - s));
-        char name[128];
-        snprintf(name, sizeof name, "%.*s", (int)(close - open - 2), open + 2);
-        const char *v = yc_env_ready() ? yc_env_get(name) : NULL;
-        if (!v) { if (missing) *missing = yc_strdup(name); yc_buf_free(&b); return NULL; }
-        yc_buf_puts(&b, v);
-        s = close + 1;
-    }
-    return b.len ? yc_buf_take(&b) : yc_strdup("");
-}
+static const char *login_var(const char *name, void *u) { (void)u; return yc_env_ready() ? yc_env_get(name) : NULL; }
+static char *expand_vars(const char *raw, char **missing) { return yc_expand_vars(raw, login_var, NULL, missing); }
 
 char *yc_agent_expand(const char *raw, char **missing) { return expand_vars(raw, missing); }
 
@@ -594,6 +581,11 @@ void yc_agent_opts_put(const char *agent, const char *config_json) {
     opts_set(agent, config_json);
     opts_save();
     yc_res_invalidate((yc_rkey){ RK_AGENTOPTS, 0, 0, (char *)agent });
+}
+
+const char *yc_agent_opts_of(const char *agent) {
+    for (int i = 0; agent && i < nopts; i++) if (!strcmp(OPTS[i].agent, agent)) return OPTS[i].json;
+    return NULL;
 }
 
 char *yc_res_agentopts_now(yc_rkey key, size_t *n, char **err) {

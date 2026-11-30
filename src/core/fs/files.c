@@ -122,12 +122,19 @@ static char *with_folders(char *out, size_t *len) {
 /* RK_FILEINDEX: git's list of the folder's files, a path a line (cut at INDEX_MAX, at a line's end), then their
  * folders, each once with a "/" at its end; empty when it is not a repository */
 char *yc_res_fileindex(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
-    (void)key; (void)extra; (void)err;
+    (void)key; (void)extra;
     char *out = NULL;
     size_t len = 0;
     char *ls[] = { "git", "ls-files", "--cached", "--others", "--exclude-standard", NULL };
-    if (yc_run_bytes(root, ls, &out, &len, INDEX_MAX) != 0 || !out) { free(out); out = NULL; len = 0; }
-    while (len && out[len - 1] != '\n') len--;   /* a path cut at the limit goes */
+    bool cut = false;
+    int rc = yc_run_bytes_head(root, ls, &out, &len, INDEX_MAX, &cut);
+    if (rc != 0 || !out) {   /* A4: a failure is an error (the list held stays); not a repository: none */
+        free(out);
+        if (rc != 0 && (*err = yc_git_failure(root, rc))) return NULL;
+        out = NULL;
+        len = 0;
+    }
+    while (len && out[len - 1] != '\n') len--;   /* cut at INDEX_MAX: the path cut there goes, the rest is the list */
     if (!out) out = yc_strdup("");
     else { out[len] = 0; out = with_folders(out, &len); }
     *n = len;
@@ -137,27 +144,15 @@ char *yc_res_fileindex(const char *root, yc_rkey key, const char *extra, size_t 
 /* the whole text to a temporary file beside the file, then renamed over it,
  * so the file is never half written; its permissions are kept */
 static void save_file(file_job *j) {
-    char *path = yc_printf("%s/%s", j->root, j->rel), *tmp = yc_printf("%s.ycode-save", path);
+    char *path = yc_printf("%s/%s", j->root, j->rel);
     yc_msg *m = yc_msg_new(EV_FILE_SAVED);
     m->thread = j->thread;
     m->s1 = yc_strdup(j->rel);
-    struct stat st;
-    int mode = stat(path, &st) == 0 ? (int)(st.st_mode & 0777) : 0644;
-    FILE *f = fopen(tmp, "wb");
-    bool ok = f && fwrite(j->data, 1, j->ndata, f) == j->ndata;
-    if (f && fclose(f) != 0) ok = false;
-    if (ok) {
-        uv_fs_t req;
-        uv_fs_chmod(NULL, &req, tmp, mode, NULL);
-        uv_fs_req_cleanup(&req);
-        ok = uv_fs_rename(NULL, &req, tmp, path, NULL) == 0;
-        uv_fs_req_cleanup(&req);
-    }
-    if (!ok) { remove(tmp); m->s2 = yc_t("core-save-failed", j->rel, NULL); }
+    bool ok = yc_write_atomic(path, j->data, j->ndata);   /* A6: a link stays a link, synced, its permissions kept */
+    if (!ok) m->s2 = yc_t("core-save-failed", j->rel, NULL);
     m->i1 = ok;
     j->reply = m;
     free(path);
-    free(tmp);
 }
 
 /* the folders above a new entry's path, made as needed ("a/b/c.txt": a, then a/b): the tree's
@@ -312,14 +307,22 @@ static void agent_changes(const char *root, const char *ref, const yc_git_entry 
     free(tree);
 }
 
-/* git status as entries (yc_git_parse_status), *k of them; NULL when git could not run (not a repository) */
+/* git status as entries (yc_git_parse_status), *k of them; NULL when there are none to have: not a repository
+ * (*err NULL), or git failed (*err why, A4) */
 #define STATUS_MAX 20000
-static yc_git_entry *status_entries(const char *root, char **out, int *k) {
+static yc_git_entry *status_entries(const char *root, char **out, int *k, char **err) {
     size_t n = 0;
     *out = NULL;
     *k = 0;
+    *err = NULL;
     char *argv[] = { "git", "status", "--porcelain=v1", "-z", "--untracked-files=all", NULL };
-    if (yc_run_bytes(root, argv, out, &n, INDEX_MAX) != 0 || !*out) { free(*out); *out = NULL; return NULL; }
+    int rc = yc_run_bytes(root, argv, out, &n, INDEX_MAX);
+    if (rc != 0 || !*out) {
+        free(*out);
+        *out = NULL;
+        *err = rc ? yc_git_failure(root, rc) : yc_strdup(YC_T("core-git-too-much"));
+        return NULL;
+    }
     yc_git_entry *e = malloc(sizeof *e * STATUS_MAX);
     if (!e) abort();
     *k = yc_git_parse_status(*out, n, e, STATUS_MAX);
@@ -328,10 +331,11 @@ static yc_git_entry *status_entries(const char *root, char **out, int *k) {
 
 /* RK_GITSTATUS: letter \t path, a line each (D U A R M !: gitops.h); empty when nothing changed or no repository */
 char *yc_res_gitstatus(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
-    (void)key; (void)extra; (void)err;
+    (void)key; (void)extra;
     char *out;
     int k;
-    yc_git_entry *e = status_entries(root, &out, &k);
+    yc_git_entry *e = status_entries(root, &out, &k, err);
+    if (*err) return NULL;
     yc_buf b = { 0 };
     for (int i = 0; i < k; i++) {
         char head[3] = { e[i].change, '\t', 0 };
@@ -348,12 +352,13 @@ char *yc_res_gitstatus(const char *root, yc_rkey key, const char *extra, size_t 
 /* RK_AGENTCHG: the paths the agent changed this turn, a line each (extra: the turn's first checkpoint, NULL
  * while no turn runs: nothing) */
 char *yc_res_agentchg(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
-    (void)key; (void)err;
+    (void)key;
     yc_buf b = { 0 };
     if (extra) {
         char *out;
         int k;
-        yc_git_entry *e = status_entries(root, &out, &k);
+        yc_git_entry *e = status_entries(root, &out, &k, err);
+        if (*err) return NULL;
         if (e) agent_changes(root, extra, e, k, &b);
         free(e);
         free(out);
@@ -492,7 +497,7 @@ char *yc_res_image(const char *root, yc_rkey key, const char *extra, size_t *n, 
     bool ok = yc_decode_image(bytes, got, &a, &w, &h, &px, &len);
     free(bytes);
     if (!ok) { *err = yc_strdup(YC_T("core-image-too-large")); return NULL; }   /* broken, or past the decoder's limits */
-    uint32_t side = key.n < 64 ? 64 : key.n > 4096 ? 4096 : (uint32_t)key.n, sw = w, sh = h;
+    uint32_t side = key.n < 64 ? 64 : key.n > 2048 ? 2048 : (uint32_t)key.n, sw = w, sh = h;   /* B8: at most 16.7 MB of pixels */
     uint8_t *small = yc_image_shrink(px, w, h, side, &sw, &sh);
     if (small) { free(px); px = small; } else { sw = w; sh = h; }
     char head[96];

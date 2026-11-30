@@ -51,6 +51,7 @@ char *yc_handoff_text(const yc_item *items, int n, int after, const char *from, 
             yc_buf_puts(&t, "\n(the earlier context was compacted here)\n");
         }
     }
+    if (!t.len) { yc_buf_free(&t); return yc_strdup(message ? message : ""); }   /* G21: nothing happened it has not seen: no preamble */
     const char *body = t.p ? t.p : "";
     size_t len = t.len;
     bool cut = false;

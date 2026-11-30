@@ -41,9 +41,12 @@ typedef struct {
     bool have_commands;           /* the list with descriptions came (initialize, commands_changed): init's names alone not used */
     bool streamed;                /* text or thinking came streamed for the assistant message on its way (else it is taken whole) */
     int64_t limited_until;        /* rate_limit_event said "rejected": its reset (Unix s); a turn failing now hit that limit */
+    bool resumed, inited;         /* started with --resume; its system/init came (G3: an exit before it is a session it could not open) */
+    yc_files *first_files;        /* the first message's files, sent again to a new session when the stored one could not be opened */
 } cl_sess;
 
 static cl_sess *sess(yc_thread *t) { return t->drv; }
+static void drv_prompt(yc_thread *t, const char *text, const yc_files *files);
 static void report_commands(yc_thread *t, yyjson_val *list);
 
 /* ---- writing ---- */
@@ -87,7 +90,7 @@ static void send_user(cl_sess *s, const char *text, const yc_files *files) {
     yc_buf_puts(&body, text);
     yyjson_mut_val *blocks = yyjson_mut_arr(d);
     for (int i = 0; files && i < files->n; i++) {
-        char *b64 = yc_image_base64(files->paths[i]);
+        const char *b64 = yc_files_b64(files, i);   /* made on the pool (C3) */
         if (!b64) { yc_buf_puts(&body, "\n@"); yc_buf_puts(&body, files->paths[i]); continue; }
         yyjson_mut_val *img = yyjson_mut_obj(d);
         yyjson_mut_obj_add_str(d, img, "type", "image");
@@ -97,7 +100,6 @@ static void send_user(cl_sess *s, const char *text, const yc_files *files) {
         yyjson_mut_obj_add_strcpy(d, src, "data", b64);
         yyjson_mut_obj_add_val(d, img, "source", src);
         yyjson_mut_arr_append(blocks, img);
-        free(b64);
     }
     yyjson_mut_val *tb = yyjson_mut_obj(d);
     yyjson_mut_obj_add_str(d, tb, "type", "text");
@@ -534,6 +536,9 @@ static void on_system(yc_thread *t, yyjson_val *msg) {
     const char *sub = yc_jstr(msg, "subtype");
     if (!sub) return;
     if (!strcmp(sub, "init")) {
+        s->inited = true;
+        yc_files_free(s->first_files);
+        s->first_files = NULL;
         yc_ev_session(t, yc_jstr(msg, "session_id"));
         if (yc_jstr(msg, "model")) yc_replace(&s->model, yc_jstr(msg, "model"));
         if (yc_jstr(msg, "permissionMode")) yc_replace(&s->mode, yc_jstr(msg, "permissionMode"));
@@ -659,6 +664,7 @@ static void on_message(yc_rpc *r, yyjson_val *msg, void *u) {
 static void free_sess(cl_sess *s) {
     free(s->model); free(s->mode); free(s->effort); free(s->models_json);
     for (int k = 0; k < s->nagents; k++) free(s->agents[k]); free(s->last_assistant_uuid); free(s->resume_at);
+    yc_files_free(s->first_files);
     free(s);
 }
 
@@ -667,9 +673,21 @@ static void on_agent_exit(yc_rpc *r, int64_t status, const char *tail, void *u) 
     if (!t) return;
     cl_sess *s = sess(t);
     t->drv = NULL;
-    yc_ev_background(t, NULL);   /* its background tasks went with it */
+    yc_config_keep(t);   /* G7: what was in effect, for its next session */
+    yc_agent_gone(t);   /* G9: its background tasks, sub-agents, rows and requests settled */
     bool busy = s->in_turn || t->status == TH_RUNNING || t->status == TH_STARTING;
+    bool lost = s->resumed && !s->inited && t->session;   /* G3: gone before its init: the stored session could not be opened */
+    yc_files *files = s->first_files;
+    s->first_files = NULL;
     free_sess(s);
+    if (!CORE.quitting && busy && lost) {   /* the same message to a new session, with the conversation so far */
+        char *text = yc_session_lost(t, YC_T("core-claude-resume-failed"));
+        drv_prompt(t, text, files);
+        free(text);
+        yc_files_free(files);
+        return;
+    }
+    yc_files_free(files);
     if (CORE.quitting || !busy) return;
     char *e = yc_printf("Claude Code exited (status %lld).%s%s", (long long)status, tail && *tail ? "\n\n" : "", tail ? tail : "");
     yc_ev_turn_ended(t, NULL, e);
@@ -719,6 +737,7 @@ static bool start(yc_thread *t, const char *resume_at, bool fork) {
     free(at);
     free(a_mode); free(a_model); free(a_effort);
     free(mcp);
+    s->resumed = resume != NULL;
     s->mode = want_mode;      /* shown as chosen until the session reports its own */
     s->model = want_model;
     s->effort = want_effort;
@@ -731,6 +750,7 @@ static bool start(yc_thread *t, const char *resume_at, bool fork) {
         return false;
     }
     send_control(s, "initialize", NULL, NULL);
+    yc_rpc_expect(s->rpc, "initialize", 30);   /* G5: a CLI that never answers ends, with the reason */
     return true;
 }
 
@@ -741,13 +761,16 @@ static void drv_prompt(yc_thread *t, const char *text, const yc_files *files) {
         /* after a rollback: resume at that turn's last message, in a fork */
         char *at = t->resume_at;
         t->resume_at = NULL;
+        yc_save_resume(t);
         bool ok = start(t, at, at != NULL);
         free(at);
         if (!ok) return;
+        if (sess(t)->resumed) sess(t)->first_files = yc_files_copy(files);   /* for a new session, should this one not open */
     }
     cl_sess *s = sess(t);
     s->in_turn = true;
     send_user(s, text, files);
+    yc_rpc_expect(s->rpc, "the message", 60);   /* its first output (system/init), not the turn: a turn may think for long */
     yc_ev_turn_started(t);
 }
 
@@ -804,20 +827,21 @@ static void drv_shutdown(yc_thread *t) {
     free_sess(s);
 }
 
-static bool drv_can_rollback(yc_thread *t) { return !t->handoff_turn; }   /* not past a switch of agent: no session has those turns */
+static bool drv_can_rollback(yc_thread *t) { return !t->handoff_turn || t->turn > t->handoff_turn + 1; }   /* G20: its own turns since a switch (core.c refuses the older ones) */
 
 /* The conversation restarts from the end of turn `keep`: the next prompt
  * resumes the session at that turn's last message, in a fork, so the
  * original session file stays as it was. keep 0 starts a new session. */
-static bool drv_rollback(yc_thread *t, int keep) {
+static int drv_rollback(yc_thread *t, int keep) {
     const char *at = keep > 0 ? yc_turn_resume_point(t, keep) : NULL;
-    if (keep > 0 && !at) return false;
+    if (keep > 0 && !at) return YC_ROLLBACK_FAILED;
     char *point = yc_strdup(at);
     if (t->drv) drv_shutdown(t);
-    if (keep == 0) { free(t->session); t->session = NULL; yc_save_thread(t); free(point); return true; }
+    if (keep == 0) { free(t->session); t->session = NULL; yc_save_thread(t); free(point); return YC_ROLLBACK_DONE; }
     free(t->resume_at);
     t->resume_at = point;
-    return true;
+    yc_save_resume(t);   /* G8: after a restart the agent still does not remember the turns rewound */
+    return YC_ROLLBACK_DONE;
 }
 
 /* A message written while a turn runs is read by that turn (2.1.319, checked 2026-11-27: one result, the

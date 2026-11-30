@@ -32,8 +32,11 @@ bool yc_cancel_is_set(const yc_cancel *c);   /* any thread; false for NULL */
 /* The limits of the commands this thread runs from now on: seconds (each command's, from its
  * start; 0: YC_RUN_DEFAULT_SECONDS) and a cancel flag (NULL: none; not owned). Returns the ones
  * before, for yc_run_limit_restore. */
-typedef struct { double seconds; yc_cancel *cancel; } yc_run_limits;
+typedef struct { double seconds; yc_cancel *cancel; bool forbidden; } yc_run_limits;
 yc_run_limits yc_run_limit(double seconds, yc_cancel *cancel);
+/* This thread never waits on a command (the core's loop: CLAUDE.md, the loop never waits on a child): a command run
+ * here anyway asserts in a debug build, in a release one it says so once and runs */
+void yc_run_forbid_here(void);
 void yc_run_limit_restore(yc_run_limits before);
 yc_run_limits yc_run_limits_now(void);       /* this thread's, with the default filled in */
 
@@ -49,6 +52,8 @@ int yc_run(const char *cwd, char **argv, char **extra_env, char **out, size_t ma
 int yc_run_merged(const char *cwd, char **argv, char **out, size_t max_out);
 /* yc_run for output with NUL bytes in it (git -z): *out_len gets its length. */
 int yc_run_bytes(const char *cwd, char **argv, char **out, size_t *out_len, size_t max_out);
+/* yc_run_bytes keeping the first max_out bytes when there is more (*cut true) instead of no output (A4: a list cut, said so) */
+int yc_run_bytes_head(const char *cwd, char **argv, char **out, size_t *out_len, size_t max_out, bool *cut);
 /* yc_run with the file at in_path as stdin (a formatter reading the text to format). */
 int yc_run_stdin(const char *cwd, char **argv, const char *in_path, char **out, size_t max_out);
 

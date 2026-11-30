@@ -1063,6 +1063,41 @@ static void unresponsive_bar(cui_ctx *ui, ui_thread *t) {
     }
 }
 
+/* its worktree being made (the first message waits for it): cancel; or it could not be: why, try again, or run in
+ * the project's folder instead (never done without asking, docs/design/worktree/model-create.md) */
+static void worktree_bar(cui_ctx *ui, ui_thread *t) {
+    bool failed = t->wt_state == YC_WT_FAILED || t->wt_state == YC_WT_MISSING;
+    bool missing = t->wt_state == YC_WT_MISSING;   /* its folder went: made again, never by itself (a queued message) */
+    const yc_palette *p = ui_pal();
+    cui_column(ui, .width = CUI_FILL, .gap = 6, .pad_x = 12, .pad_y = 8, .radius = 8,
+               .bg = ui_c(yc_alpha(failed ? p->error : p->accent, 0.08f))) {
+        if (!failed) {
+            cui_row(ui, .width = CUI_FILL, .gap = 10, .align = CUI_ALIGN_CENTER) {
+                char line[200];
+                TRF(line, sizeof line, chat_worktree_making, TS("branch", t->branch ? t->branch : ""));
+                kit_text(ui, line, .tone = KIT_TONE_MUTED, .fill = true);
+                if (kit_button(ui, "wt-cancel", TR(chat_worktree_cancel), KIT_BUTTON_NEUTRAL, true)) ui_cmd(CMD_CANCEL, 0, t->id, NULL, NULL, 0, 0);
+            }
+        } else {
+            kit_text(ui, missing ? TR(chat_worktree_missing) : TR(chat_worktree_failed), .tone = KIT_TONE_ERROR, .fill = true);
+            if (t->wt_error && *t->wt_error) {   /* git's own words (the core's own reason in this language) */
+                char buf[480];
+                const char *why = yc_tr_core(t->wt_error, buf, sizeof buf);
+                char cut[480];
+                snprintf(cut, sizeof cut, "%s", why);
+                kit_text(ui, cut, .small = true, .mono = true, .tone = KIT_TONE_MUTED, .fill = true);
+            }
+            cui_row(ui, .width = CUI_FILL, .gap = 8, .justify = CUI_JUSTIFY_END) {
+                if (missing) {
+                    if (kit_button(ui, "wt-recreate", TR(chat_worktree_recreate), KIT_BUTTON_NEUTRAL, true)) ui_cmd(CMD_WORKTREE, 0, t->id, NULL, NULL, YC_WT_RECREATE, 0);
+                } else if (kit_button(ui, "wt-retry", TR(chat_worktree_retry), KIT_BUTTON_NEUTRAL, true)) ui_cmd(CMD_WORKTREE, 0, t->id, NULL, NULL, YC_WT_RETRY, 0);
+                if (kit_button(ui, "wt-here", TR(chat_worktree_in_project), KIT_BUTTON_NEUTRAL, true))
+                    ui_cmd(CMD_WORKTREE, 0, t->id, NULL, NULL, YC_WT_IN_PROJECT, 0);
+            }
+        }
+    }
+}
+
 /* under an error that was a usage limit: when it goes on by itself (msg.h), and "Don't" */
 static void limit_line(cui_ctx *ui, ui_thread *t, const ui_item *it) {
     const char *at = it->input ? strstr(it->input, "\"continue_at\":") : NULL;
@@ -1624,6 +1659,7 @@ void ui_conversation(cui_ctx *ui) { ui_conversation_of(ui, ui_shown_thread(), tr
 
 static char drew_kind;   /* self test: what the focused body drew last: h held, e empty, s placeholders, c content */
 char ui_chat_test_drew(void) { return drew_kind; }
+void ui_chat_test_reset(void) { drew_kind = 0; }
 
 /* a thread's conversation; in a pane without the focus (focused false) with no terminal */
 void ui_conversation_of(cui_ctx *ui, ui_thread *t, bool focused) {
@@ -1679,6 +1715,7 @@ void ui_conversation_of(cui_ctx *ui, ui_thread *t, bool focused) {
                 cui_row(ui, .width = CUI_FILL, .justify = CUI_JUSTIFY_CENTER, .pad_x = 24, .pad_bottom = 16, .pad_top = 4) {
                     cui_column(ui, .width = CUI_FILL, .max_width = UI_CONTENT_WIDTH, .gap = 8) {
                         if (body == self && !self->ask_seq) quote_bar(ui, self, cui_selectable_text(ui, "chat-text"));
+                        if (self->wt_state == YC_WT_PREPARING || self->wt_state == YC_WT_FAILED || self->wt_state == YC_WT_MISSING) worktree_bar(ui, self);
                         if (self->unresponsive && ui_thread_busy(self)) unresponsive_bar(ui, self);
                         if (self->nbg || self->nagents) activity_bar(ui, self);
                         if (self->id > 0 && self->ask_seq) ask_card(ui, self, focused);   /* the composer (its draft kept) comes back once it is answered */

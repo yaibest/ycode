@@ -23,8 +23,17 @@
 #include <sys/stat.h>
 #endif
 
-/* the self test consumes its one-shot options by clearing them */
+/* T1: the views' "what was drawn last" values, cleared as a scenario starts: an assertion reads what its own
+ * scenario made, not what the one before it left */
+static void ui_test_reset(void) {
+    ui_git_test_reset();
+    ui_files_test_reset();
+    ui_chat_test_reset();
+}
+
+/* the self test consumes its one-shot options by clearing them; one cleared is a scenario ended, the next one starts clean */
 static void clear_env(const char *name) {
+    if (!strncmp(name, "YCODE_SELFTEST_", 15)) ui_test_reset();
 #ifdef _WIN32
     _putenv_s(name, "");
 #else
@@ -62,6 +71,43 @@ static char *pick_allow(const char *options_json) {
 
 static void next(int step) { S.step = step; S.step_t = yc_now(); }
 
+/* a thread's permission requests allowed (the mock asks before it writes) */
+static void allow_all(ui_thread *w) {
+    for (int i = 0; w && i < w->nitems; i++)
+        if (w->items[i].kind == IT_PERMISSION && !w->items[i].resolved) {
+            yc_msg *m = yc_msg_new(CMD_PERMISSION); m->thread = w->id; m->seq = w->items[i].seq; m->s1 = pick_allow(w->items[i].input);
+            yc_core_send(m);
+            w->items[i].resolved = 1;
+        }
+}
+
+/* G20: the agent its next message goes to (chosen), else its own */
+static bool agent_will_be(const ui_thread *w, const char *id) {
+    const char *a = w->agent_next ? w->agent_next : w->agent;
+    return a && !strcmp(a, id);
+}
+
+static bool has_text(const ui_thread *w) {
+    for (int i = 0; w && i < w->nitems; i++) if (w->items[i].kind == IT_TEXT) return true;
+    return false;
+}
+
+/* T1: a wait that gives up fails the run. STILL_WAITING(not_yet, since, seconds) is true while the thing
+ * waited for has not happened and the time is not up; when it is up it says what it gave up on, once for
+ * each place, and finish() reports the run as failed. A step then carries on, so the rest still prints. */
+#define STILL_WAITING(not_yet, since, secs) ((not_yet) && still_waiting_((since), (secs), __LINE__, #not_yet))
+static int gave_up;   /* how many waits timed out: any one fails the run */
+static bool still_waiting_(double since, double secs, int line, const char *what) {
+    if (yc_now() - since < secs) return true;
+    static int told[32];   /* the lines already reported: a wait in a step that runs again says it once */
+    static int ntold;
+    for (int i = 0; i < ntold; i++) if (told[i] == line) return false;
+    if (ntold < 32) told[ntold++] = line;
+    fprintf(stderr, "selftest: gave up waiting for %s (selftest.c:%d, %.0f s)\n", what, line, secs);
+    gave_up++;
+    return false;
+}
+
 /* The shot is taken after the next frame is built: change nothing that should be in it (closing a
  * menu, starting a run) in the same step, only in the one after. */
 /* a thread's folder (its root), for the calls that name a folder by its root */
@@ -86,8 +132,11 @@ static void finish(int code) {
             fs.seconds * 1000, fs.slowest * 1000);
     yc_queue_stats ev, cmd;   /* how far the core ran ahead of the UI, and the UI of the core */
     yc_core_queue_stats(&ev, &cmd);
-    fprintf(stderr, "selftest: queues events=%zu peak=%zu peak_kb=%zu commands=%zu peak=%zu drained_most=%zu\n", ev.total, ev.peak_count,
-            ev.peak_bytes / 1024, cmd.total, cmd.peak_count, ui_drain_most());
+    ui_res_stats rs;
+    ui_res_get_stats(&rs);
+    fprintf(stderr, "selftest: queues events=%zu peak=%zu peak_kb=%zu commands=%zu peak=%zu drained_most=%zu res_keys_peak=%d\n", ev.total, ev.peak_count,
+            ev.peak_bytes / 1024, cmd.total, cmd.peak_count, ui_drain_most(), rs.keys_peak);
+    if (gave_up) code = 1;   /* STILL_WAITING: a wait that timed out */
     fprintf(stderr, "selftest: %s\n", code ? "FAILED" : "passed");
     cui_app_quit(NULL);
 }
@@ -367,7 +416,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             char want[256];
             snprintf(want, sizeof want, "src/%s", getenv("YCODE_SELFTEST_NEWFILE"));
             bool opened = tab && tab->kind == TAB_FILE && tab->path && !strcmp(tab->path, want);
-            if (!opened && yc_now() - S.step_t < 5) break;
+            if (STILL_WAITING(!opened, S.step_t, 5)) break;
             char *full = yc_printf("%s/%s", getenv("YCODE_SELFTEST"), want);
             FILE *f = fopen(full, "rb");
             fprintf(stderr, "selftest: newfile exists=%d opened=%d\n", f != NULL, opened);
@@ -391,7 +440,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             free(full);
             if (S.frames == 0) {
                 bool followed = tab && tab->kind == TAB_FILE && tab->path && !strcmp(tab->path, "src/renamed.c");
-                if (!(followed && on_disk) && yc_now() - S.step_t < 5) break;
+                if (STILL_WAITING(!(followed && on_disk), S.step_t, 5)) break;
                 fprintf(stderr, "selftest: rename on_disk=%d tab_followed=%d\n", on_disk, followed);
                 ui_files_test_trash(t->root, "src/renamed.c");
                 S.frames = 1;
@@ -400,7 +449,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             bool tab_gone = true;
             for (int i = 0; i < M.ntabs; i++) if (M.tabs[i].path && !strcmp(M.tabs[i].path, "src/renamed.c")) tab_gone = false;
-            if ((on_disk || !tab_gone) && yc_now() - S.step_t < 5) break;
+            if (STILL_WAITING((on_disk || !tab_gone), S.step_t, 5)) break;
             char *trashed = yc_printf("%s/renamed.c", getenv("YCODE_TRASH_DIR") ? getenv("YCODE_TRASH_DIR") : "");
             FILE *g = fopen(trashed, "rb");
             fprintf(stderr, "selftest: trash gone=%d in_trash=%d tab_closed=%d\n", !on_disk, g != NULL, tab_gone);
@@ -416,7 +465,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 int files;
                 bool running;
                 int hits = ui_search_test_hits(&files, &running);
-                if (running && yc_now() - S.step_t < 10) break;
+                if (STILL_WAITING(running, S.step_t, 10)) break;
                 if (yc_now() - S.step_t < 1.5) break;
                 fprintf(stderr, "selftest: search hits=%d files=%d\n", hits, files);
                 shot("10-search");
@@ -431,7 +480,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 S.step_t = yc_now();
                 break;
             }
-            if (yc_now() - S.step_t < 6.0 && !ui_editor_selection_is(getenv("YCODE_SELFTEST_SEARCH"))) break;
+            if (STILL_WAITING(!ui_editor_selection_is(getenv("YCODE_SELFTEST_SEARCH")), S.step_t, 6.0)) break;
             ui_tab *tab = ui_tab_active();
             fprintf(stderr, "selftest: search opened=%s selected=%d\n", tab && tab->kind == TAB_FILE ? tab->path : "-",
                     ui_editor_selection_is(getenv("YCODE_SELFTEST_SEARCH")));
@@ -479,7 +528,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             static double flood_t0;
             uint64_t want = strtoull(getenv("YCODE_SELFTEST_TERM_FLOOD"), NULL, 10), fed = term_fed(t->root, ui_term_active_slot(t->root));
             if (!flood_t0) { flood_t0 = yc_now(); ui_frame_slowest(true); }
-            if (fed < want && yc_now() - flood_t0 < 90) break;
+            if (STILL_WAITING(fed < want, flood_t0, 90)) break;
             yc_queue_stats ev;
             yc_core_queue_stats(&ev, NULL);
             fprintf(stderr, "selftest: flood fed=%d seconds=%.1f slowest_frame_ms=%.1f queue_peak_kb=%zu\n", fed >= want, yc_now() - flood_t0,
@@ -554,9 +603,9 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 1) {
                 int found = -1;
                 for (int i = 0; i < M.ndiff; i++) if (M.diff_files[i].path && !strcmp(M.diff_files[i].path, want)) found = i;
-                if ((found < 0 || M.diff_loading) && yc_now() - t0 < 8) break;
+                if (STILL_WAITING((found < 0 || M.diff_loading), t0, 8)) break;
                 M.diff_selected = found;
-                if (found >= 0 && !model_diff_text(&M.diff_files[found], YC_PRIO_VISIBLE) && yc_now() - t0 < 8) break;   /* its texts first */
+                if (STILL_WAITING(found >= 0 && !model_diff_text(&M.diff_files[found], YC_PRIO_VISIBLE), t0, 8)) break;   /* its texts first */
                 ui_tab_open_diff(t->id, t->root);
                 fprintf(stderr, "selftest: stage clicked=%d\n", found >= 0 && ui_git_test_stage(0, false));
                 phase = 2;
@@ -565,7 +614,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             if (phase == 2) { shot("stage"); phase = 3; t0 = yc_now(); break; }
             bool staged = !M.diff_loading && M.diff_selected >= 0 && M.diff_selected < M.ndiff && M.diff_files[M.diff_selected].staged;
-            if (!staged && yc_now() - t0 < 6) break;   /* the list computed again after the stage */
+            if (STILL_WAITING(!staged, t0, 6)) break;   /* the list computed again after the stage */
             fprintf(stderr, "selftest: stage reloaded=%d\n", staged);
             clear_env("YCODE_SELFTEST_STAGE");
             S.step_t = yc_now() - 1.6;
@@ -621,7 +670,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             bool busy = false;
             const ui_font_family *fam = ui_font_families(&n, &busy);
             if (phase == 0 && !strcmp(getenv("YCODE_SELFTEST_FONTS"), "2")) {   /* the second run: the font the first left, loaded at start */
-                if (ui_fonts_status(UI_FONT_CODE) == UI_FONT_PENDING && yc_now() - S.step_t < 30) break;
+                if (STILL_WAITING(ui_fonts_status(UI_FONT_CODE) == UI_FONT_PENDING, S.step_t, 30)) break;
                 static bool shown;
                 if (!shown) { shown = true; shot("editor-chosen-font"); S.step_t = yc_now() - 1.0; break; }   /* the editor in it; reset on the next step */
                 const char *kept = ui_pref_font(PREF_CODE_FONT)->family;
@@ -633,7 +682,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             if (phase == 0) { ui_settings_open(SET_PAGE_EDITOR); ui_font_families_scan(); wait_from = yc_now(); phase = 1; break; }
             if (phase == 1) {   /* the list, then two monospaced families that are not the default */
-                if ((!fam || busy) && yc_now() - wait_from < 30) break;
+                if (STILL_WAITING((!fam || busy), wait_from, 30)) break;
                 families = n;
                 for (int i = 0; fam && i < n; i++) {
                     if (!fam[i].mono) continue;
@@ -693,7 +742,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             char owner[256] = "";
             bool have = ui_permissions_test_state(&full, owner, sizeof owner);
             if (phase == 0) { ui_settings_open(SET_PAGE_PERMISSIONS); since = yc_now(); phase = 1; break; }
-            if (!have && yc_now() - since < 10) break;
+            if (STILL_WAITING(!have, since, 10)) break;
             if (phase == 1) { shot("settings-permissions"); phase = 2; S.step_t = yc_now() - 1.0; break; }   /* the card shown; closed next step */
             fprintf(stderr, "selftest: perms shown=%d full_known=%d owner=%s\n", have, full == YC_PERM_GRANTED || full == YC_PERM_DENIED, owner[0] ? owner : "-");
             ui_settings_test_close();
@@ -1032,7 +1081,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 phase = -1;
             }
             if (phase == -1) {
-                const ui_res *ch = ui_res_peek((yc_rkey){ RK_CHANGES, M.diff_thread, M.diff_turn, NULL });
+                const ui_res *ch = ui_res_peek((yc_rkey){ RK_CHANGES, M.diff_turn ? M.diff_thread : M.diff_root, M.diff_turn, NULL });   /* the working tree's is by root */
                 fprintf(stderr, "selftest: gitdot shown=%d changes_subscribed=%d\n", ui_chrome_test_git_dot(), ch && ch->subscribed);
                 char *path = yc_printf("%s/src/frames_a.c", getenv("YCODE_SELFTEST"));
                 FILE *f = fopen(path, "w");
@@ -1082,7 +1131,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             if (phase == 1) {
                 merged = ui_editor_has_text("changed on disk");
-                if (!merged && yc_now() - since < 8) break;
+                if (STILL_WAITING(!merged, since, 8)) break;
                 held_after = r ? (int)r->n : -1;
                 ui_res_stats st;
                 ui_res_get_stats(&st);
@@ -1106,7 +1155,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             int n = ui_search_test_hits(NULL, &running);
             if (phase == 0) { M.sidebar_view = VIEW_SEARCH; M.sidebar_shown = true; ui_res_get_stats(&st0); ui_search_test(ui, "needle"); phase = 1; since = yc_now(); break; }
             if (phase == 1) {
-                if ((running || !n) && yc_now() - since < 10) break;
+                if (STILL_WAITING((running || !n), since, 10)) break;
                 hits = n;
                 deltas = (int)(st.deltas - st0.deltas);
                 st0 = st;
@@ -1116,14 +1165,14 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 break;
             }
             if (phase == 2) {   /* asked in the frame after: the old key went then, not UI_RES_GRACE later */
-                if (st.unsubs == st0.unsubs && yc_now() - since < 1.0) break;
+                if (STILL_WAITING(st.unsubs == st0.unsubs, since, 1.0)) break;
                 let_go = st.unsubs > st0.unsubs && yc_now() - since < UI_RES_GRACE;
                 phase = 3;
                 break;
             }
-            if (phase == 3) { if (running && yc_now() - since < 10) break; ui_res_get_stats(&st0); ui_search_test(ui, "needle"); phase = 4; since = yc_now(); break; }
+            if (phase == 3) { if (STILL_WAITING(running, since, 10)) break; ui_res_get_stats(&st0); ui_search_test(ui, "needle"); phase = 4; since = yc_now(); break; }
             if (phase == 4) {
-                if ((running || n != hits) && yc_now() - since < 5) break;
+                if (STILL_WAITING((running || n != hits), since, 5)) break;
                 cached = n == hits && st.sames > st0.sames && st.snaps == st0.snaps;
                 ui_picker_open(ui);
                 phase = 5;
@@ -1132,7 +1181,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             if (phase == 5) {
                 index0 = ui_picker_test_index();
-                if (!index0 && yc_now() - since < 10) break;
+                if (STILL_WAITING(!index0, since, 10)) break;
                 char *path = yc_printf("%s/src/index_new.c", getenv("YCODE_SELFTEST"));
                 FILE *f = fopen(path, "w");
                 if (f) { fputs("int x;\n", f); fclose(f); }
@@ -1143,7 +1192,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             if (phase == 6) {
                 grew = ui_picker_test_index() - index0;
-                if (grew < 1 && yc_now() - since < 10) break;
+                if (STILL_WAITING(grew < 1, since, 10)) break;
                 ui_picker_test_close(ui);
                 phase = 7;
                 since = yc_now();
@@ -1431,7 +1480,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (!tab || tab->kind != TAB_FILE) break;
             if (phase == 0) { tab->mode = FILE_MODE_PREVIEW; at = yc_now(); phase = 1; break; }
             int n = ui_markdown_test_pictures();
-            if (n < 2 && yc_now() - at < 8) { cui_request_wakeup(ui, 0.1f); break; }
+            if (STILL_WAITING(n < 2, at, 8)) { cui_request_wakeup(ui, 0.1f); break; }
             if (phase == 1) { phase = 2; S.step_t = yc_now() - 1.2; break; }   /* settled, then the shot */
             if (phase == 2) { shot("md-pictures"); phase = 3; S.step_t = yc_now() - 1.0; break; }
             int count = 0;
@@ -1462,7 +1511,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             if (phase == 3) { ui_markdown_test_jump(y0 + 3000); at = yc_now(); phase = 4; break; }   /* the preview moved further down (a wheel turn injected mid-frame is dropped) */
             ui_markdown_test_sync(&el, &py, &there);
-            if ((py < y0 + 100 || el < line0 + 5) && yc_now() - at < 3) { cui_request_wakeup(ui, 0.02f); break; }   /* a few frames: the sync follows the next one */
+            if (STILL_WAITING((py < y0 + 100 || el < line0 + 5), at, 3)) { cui_request_wakeup(ui, 0.02f); break; }   /* a few frames: the sync follows the next one */
             preview_led = el > line0 + 5 && fabs(there - el) < 4;
             fprintf(stderr, "selftest: mdsync editor_led=%d preview_led=%d (line %.1f, there %.1f)\n", editor_led, preview_led, el, there);
             tab->mode = FILE_MODE_SOURCE;
@@ -1493,7 +1542,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 phase = 4; S.step_t = yc_now() - 0.2; break;
             }
             ui_markdown_test_toc(&o, &pn, &hd);
-            if (hd != 4 && yc_now() - S.step_t < 6) break;
+            if (STILL_WAITING(hd != 4, S.step_t, 6)) break;
             disk = hd == 4;
             fprintf(stderr, "selftest: mdsplit live=%d disk=%d\n", live, disk);
             tab->mode = FILE_MODE_SOURCE;
@@ -1704,7 +1753,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 6) { ui_editor_test_format(); at = yc_now(); phase = 7; break; }   /* the fake formatter adds a line at the top */
             if (phase == 7) {
                 int n = ui_editor_bookmarks(&lines);
-                if (!(n == 2 && lines[0] == 2) && yc_now() - at < 8) break;
+                if (STILL_WAITING(!(n == 2 && lines[0] == 2), at, 8)) break;
                 phase = 8;
                 break;
             }
@@ -1734,14 +1783,14 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             int64_t tt = ui_term_root();
             int64_t th = tt;   /* the terminals are its folder's */
             if (phase == 0) { M.term_open = true; at = yc_now(); phase = 1; break; }
-            if (phase == 1) { runs = ui_term_test_runs(th); if (runs <= 0 && yc_now() - at < 8) break; phase = 2; break; }
+            if (phase == 1) { runs = ui_term_test_runs(th); if (STILL_WAITING(runs <= 0, at, 8)) break; phase = 2; break; }
             if (phase == 2) { split = ui_term_test_split(th); phase = 3; S.step_t = yc_now() - 1.0; break; }
             if (phase == 3) { shot("term-split"); phase = 4; break; }
             if (phase == 4) { asked = ui_term_test_run(th, "check"); ui_term_test_approve(); at = yc_now(); phase = 5; break; }
             if (phase == 5) {
                 int slot = ui_term_test_run_tab(th, "check");
                 status = slot >= 0 ? term_exit_status(th, slot) : -1;
-                if (status < 0 && yc_now() - at < 10) break;
+                if (STILL_WAITING(status < 0, at, 10)) break;
                 phase = 6;
                 S.step_t = yc_now() - 1.0;
                 break;
@@ -1859,7 +1908,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             int changed, clean, ntree;
             ui_git_test_repos(&changed, &clean, &ntree);
             if (phase == 0) { M.sidebar_view = VIEW_GIT; M.sidebar_shown = true; ui_load_root_changes(model_current_root()); at = yc_now(); phase = 1; break; }
-            if (phase == 1) { if ((changed < 1 || ntree < 2) && yc_now() - at < 8) break; phase = 2; S.step_t = yc_now() - 0.8; break; }
+            if (phase == 1) { if (STILL_WAITING((changed < 1 || ntree < 2), at, 8)) break; phase = 2; S.step_t = yc_now() - 0.8; break; }
             if (phase == 2) { shot("git-repos"); phase = 3; break; }
             fprintf(stderr, "selftest: gitrepos changed=%d clean=%d trees=%d untracked_ticked=%d tracked_ticked=%d nested_ticked=%d\n", changed, clean, ntree,
                     ui_git_test_untracked_ticked(), ui_git_test_ticked("README.md"), ui_git_test_nested_ticked());
@@ -1872,13 +1921,326 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             static double at;
             if (phase == 0) { M.sidebar_view = VIEW_GIT; M.sidebar_shown = true; ui_load_root_changes(model_current_root()); at = yc_now(); phase = 1; break; }
             if (phase == 1) {
-                if ((M.diff_loading || !M.ndiff) && yc_now() - at < 8) break;
+                if (STILL_WAITING((M.diff_loading || !M.ndiff), at, 8)) break;
                 for (int i = 0; i < M.ndiff; i++) if (!strcmp(M.diff_files[i].path, "src/main.c")) ui_git_open_file(i);
                 phase = 2; S.step_t = yc_now() - 0.6; break;
             }
             if (phase == 2) { shot("diff-split"); phase = 3; break; }
             fprintf(stderr, "selftest: diffsplit split=%d\n", ui_git_test_diff_split());
             clear_env("YCODE_SELFTEST_DIFFSPLIT");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_GITROOT") && yc_now() - S.step_t > 1.5) {   /* A1: no thread chosen, the folder's Git view: its working tree's changes */
+            static int phase;
+            static double at;
+            static int64_t root, keep;
+            if (phase == 0) {
+                if (!t) break;
+                root = t->root; keep = M.selected;
+                M.selected = 0;
+                M.sidebar_view = VIEW_GIT; M.sidebar_shown = true;
+                ui_load_root_changes(root);
+                at = yc_now(); phase = 1; break;
+            }
+            if (STILL_WAITING((M.diff_loading || !M.ndiff), at, 8)) break;
+            fprintf(stderr, "selftest: gitroot files=%d loading=%d\n", M.ndiff, M.diff_loading);   /* tests/run.sh: as many as git status */
+            M.selected = keep;
+            clear_env("YCODE_SELFTEST_GITROOT");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if ((getenv("YCODE_SELFTEST_WTFAIL") || getenv("YCODE_SELFTEST_WTCANCEL")) && yc_now() - S.step_t > 1.5) {
+            /* WTFAIL: its worktree cannot be made (tests/run.sh points the worktrees at a file): the message waits, the
+             * agent does not start in the project's folder by itself; "run in the project folder" sends it there.
+             * WTCANCEL: a slow one (YCODE_WT_SLOW) stopped: rolled back at once, nothing left */
+            static int phase;
+            static double at, stopped_at;
+            static int64_t th;
+            static bool failed_seen, why, ran_before, in_project, fast;
+            bool cancel = getenv("YCODE_SELFTEST_WTCANCEL") != NULL;
+            ui_thread *w = th > 0 ? model_thread(th) : NULL;
+            if (!t) break;
+            if (phase == 0) {
+                M.select_next_new = t->project;
+                ui_cmd(CMD_NEW_THREAD, t->project, 0, "mock", cancel ? "a worktree to cancel" : "a worktree that fails", 1, 0);
+                th = -t->id;   /* the next selected one that is not this */
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {   /* the new thread selected */
+                if (STILL_WAITING((!t || t->id == -th), at, 10)) break;
+                th = t->id;
+                at = yc_now(); phase = 2; break;
+            }
+            if (!w) break;
+            if (phase == 2) {   /* being made */
+                if (STILL_WAITING(w->wt_state != YC_WT_PREPARING && w->wt_state != YC_WT_FAILED, at, 10)) break;
+                if (cancel) { if (yc_now() - at < 1.0) break; shot("wt-making"); ui_cmd(CMD_CANCEL, 0, w->id, NULL, NULL, 0, 0); stopped_at = yc_now(); }
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {   /* could not be made (or cancelled): why, and the message not answered */
+                if (STILL_WAITING(w->wt_state != YC_WT_FAILED, at, cancel ? 5 : 30)) break;
+                failed_seen = w->wt_state == YC_WT_FAILED;
+                fast = cancel && yc_now() - stopped_at < 3;
+                why = w->wt_error && *w->wt_error;
+                for (int i = 0; i < w->nitems; i++) ran_before |= w->items[i].kind == IT_TEXT;
+                if (yc_now() - at < 1.0) break;
+                shot(cancel ? "wt-cancelled" : "wt-failed");
+                if (cancel) phase = 9;
+                else { ui_cmd(CMD_WORKTREE, 0, w->id, NULL, NULL, YC_WT_IN_PROJECT, 0); at = yc_now(); phase = 4; }
+                break;
+            }
+            if (phase == 4) {   /* in the project's folder now: answered there (its write allowed) */
+                bool answered = false;
+                for (int i = 0; i < w->nitems; i++) {
+                    answered |= w->items[i].kind == IT_TEXT;
+                    if (w->items[i].kind == IT_PERMISSION && !w->items[i].resolved) {
+                        yc_msg *m = yc_msg_new(CMD_PERMISSION); m->thread = w->id; m->seq = w->items[i].seq; m->s1 = pick_allow(w->items[i].input);
+                        yc_core_send(m);
+                        w->items[i].resolved = 1;
+                    }
+                }
+                if (STILL_WAITING(!answered || ui_thread_busy(w), at, 20)) break;
+                in_project = answered && !w->worktree && w->wt_state == YC_WT_NONE;
+                phase = 9;
+            }
+            fprintf(stderr, "selftest: %s failed=%d why=%d ran_before=%d in_project=%d fast=%d\n", cancel ? "wtcancel" : "wtfail",
+                    failed_seen, why, ran_before, in_project, fast);
+            if (w) ui_cmd(CMD_DELETE_THREAD, 0, w->id, NULL, NULL, 0, 0);
+            clear_env(cancel ? "YCODE_SELFTEST_WTCANCEL" : "YCODE_SELFTEST_WTFAIL");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_GITRETRY") && yc_now() - S.step_t > 1.5) {   /* A5: git killed twice (tests/fake_git.sh): an error, then the list by itself */
+            static int phase, failed_first, retrying, recovered;
+            static double at;
+            static int64_t root;
+            if (!t) break;
+            if (phase == 0) {
+                root = t->root;
+                FILE *f = fopen(getenv("YCODE_FAKE_GIT_FAILS"), "w");   /* the next two `git status` die */
+                if (f) { fputs("2\n", f); fclose(f); }
+                char *path = yc_printf("%s/retry-change.txt", getenv("YCODE_SELFTEST"));
+                f = fopen(path, "w");
+                if (f) { fputs("a change\n", f); fclose(f); }
+                free(path);
+                M.sidebar_view = VIEW_GIT; M.sidebar_shown = true;
+                ui_load_root_changes(root);
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {   /* the first try fails: said, and tried again */
+                if (STILL_WAITING(!M.diff_error, at, 8)) break;
+                failed_first = M.diff_error != NULL;
+                const ui_res *r = ui_res_peek((yc_rkey){ RK_CHANGES, root, 0, NULL });
+                retrying = r && r->retrying;
+                at = yc_now(); phase = 2; break;
+            }
+            if (STILL_WAITING((M.diff_error || M.ndiff < 1), at, 15)) break;   /* 1 s, then 2 s: the third try works */
+            recovered = !M.diff_error && M.ndiff >= 1;
+            fprintf(stderr, "selftest: gitretry failed_first=%d retrying=%d recovered=%d\n", failed_first, retrying, recovered);
+            clear_env("YCODE_SELFTEST_GITRETRY");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if ((getenv("YCODE_SELFTEST_WTDELETE") || getenv("YCODE_SELFTEST_WTRESTORE")) && yc_now() - S.step_t > 1.5) {
+            /* WTDELETE: a worktree thread after a turn (its checkpoints), a file left uncommitted, deleted with its worktree:
+             * tests/run.sh then looks at the repository (snapshot there, folder, branch and checkpoint refs gone).
+             * WTRESTORE: the same thread's folder deleted by hand: the next message finds it gone, "make it again" brings it
+             * back with the turn's file, then the message goes */
+            static int phase;
+            static double at;
+            static int64_t th;
+            static char dir[1024], branch[128];
+            static bool missing, back, file_back, answered, gone;
+            bool restore = getenv("YCODE_SELFTEST_WTRESTORE") != NULL;
+            ui_thread *w = th > 0 ? model_thread(th) : NULL;
+            if (!t && phase < 2) break;   /* later the thread deleted may leave none selected */
+            if (phase == 0) {
+                M.select_next_new = t->project;
+                ui_cmd(CMD_NEW_THREAD, t->project, 0, "mock", restore ? "a worktree to lose" : "a worktree to delete", 1, 0);
+                th = -t->id;
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if (STILL_WAITING((!t || t->id == -th), at, 10)) break;
+                th = t->id;
+                at = yc_now(); phase = 2; break;
+            }
+            if (!w) { if (phase >= 6) goto wtdel_report; break; }
+            allow_all(w);
+            if (phase == 2) {   /* made, and its turn done */
+                if (STILL_WAITING(!(w->wt_state == YC_WT_READY && has_text(w) && !ui_thread_busy(w)), at, 30)) break;
+                snprintf(dir, sizeof dir, "%s", w->worktree ? w->worktree : "");
+                snprintf(branch, sizeof branch, "%s", w->branch ? w->branch : "");
+                if (restore) {   /* gone by hand */
+#ifndef _WIN32
+                    char *cmd = yc_printf("rm -rf '%s'", dir);
+                    if (system(cmd) != 0) fprintf(stderr, "selftest: could not remove %s\n", dir);
+                    free(cmd);
+#endif
+                    ui_cmd(CMD_PROMPT, 0, w->id, "after the folder went", NULL, 0, 0);
+                    at = yc_now(); phase = 3; break;
+                }
+                char *path = yc_printf("%s/left-uncommitted.txt", dir);
+                FILE *f = fopen(path, "w");
+                if (f) { fputs("work in progress\n", f); fclose(f); }
+                free(path);
+                ui_delete_thread(w);
+                at = yc_now(); phase = 5; break;
+            }
+            if (phase == 3) {   /* found gone: the banner, the message waiting */
+                if (STILL_WAITING(w->wt_state != YC_WT_MISSING, at, 15)) break;
+                missing = true;
+                if (yc_now() - at < 1.0) break;
+                shot("wt-missing");
+                ui_cmd(CMD_WORKTREE, 0, w->id, NULL, NULL, YC_WT_RECREATE, 0);
+                at = yc_now(); phase = 4; break;
+            }
+            if (phase == 4) {   /* made again: the turn's file back, then the message answered */
+                int texts = 0;
+                for (int i = 0; i < w->nitems; i++) texts += w->items[i].kind == IT_TEXT;
+                if (STILL_WAITING(!(w->wt_state == YC_WT_READY && texts >= 2 && !ui_thread_busy(w)), at, 30)) break;
+                back = w->wt_state == YC_WT_READY;
+                char *path = yc_printf("%s/mock-output.txt", dir);
+                file_back = yc_file_exists(path);
+                free(path);
+                answered = texts >= 2;
+                phase = 9;
+                goto wtdel_report;
+            }
+            if (phase == 5) {   /* the dialog: with the worktree */
+                if (STILL_WAITING(!ui_delete_test_open(), at, 5)) break;
+                ui_delete_test_answer(true);
+                at = yc_now(); phase = 6; break;
+            }
+            break;
+          wtdel_report:
+            if (!restore && phase == 6) {   /* the thread went; its folder goes in a few steps */
+                if (STILL_WAITING(yc_file_exists(dir), at, 20)) break;
+                gone = !yc_file_exists(dir);
+            }
+            if (restore) fprintf(stderr, "selftest: wtrestore missing=%d back=%d file_back=%d answered=%d\n", missing, back, file_back, answered);
+            else fprintf(stderr, "selftest: wtdelete gone=%d thread=%lld branch=%s\n", gone, (long long)th, branch);
+            if (restore && w) ui_cmd(CMD_DELETE_THREAD, 0, w->id, NULL, NULL, 1, 0);
+            clear_env(restore ? "YCODE_SELFTEST_WTRESTORE" : "YCODE_SELFTEST_WTDELETE");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_GITCANCEL") && yc_now() - S.step_t > 1.5) {   /* C5: a push hanging (fake git) cancelled: answered at once */
+            static int phase;
+            static double at;
+            if (!t) break;
+            if (phase == 0) { M.git_busy = M.git_net = true; ui_cmd(CMD_GIT_PUSH, 0, t->root, NULL, NULL, 0, 0); at = yc_now(); phase = 1; break; }
+            if (phase == 1) { if (yc_now() - at < 1.0) break; ui_cmd(CMD_GIT_CANCEL, 0, t->root, NULL, NULL, 0, 0); at = yc_now(); phase = 2; break; }
+            if (STILL_WAITING(M.git_busy, at, 5)) break;
+            fprintf(stderr, "selftest: gitcancel done=%d fast=%d\n", !M.git_busy, yc_now() - at < 3);
+            clear_env("YCODE_SELFTEST_GITCANCEL");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_QUITPUSH") && yc_now() - S.step_t > 1.5) {   /* C4: quitting while a push hangs (fake git): out in 2 s */
+            static int phase;
+            static double at;
+            if (!t) break;
+            if (phase == 0) { ui_cmd(CMD_GIT_PUSH, 0, t->root, NULL, NULL, 0, 0); at = yc_now(); phase = 1; break; }
+            if (yc_now() - at < 1.0) break;   /* the push running */
+            fprintf(stderr, "selftest: quitpush asked\n");
+            clear_env("YCODE_SELFTEST_QUITPUSH");
+            next(100);
+            finish(0);
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_STOPEARLY") && yc_now() - S.step_t > 1.5) {   /* G1: stopped while its checkpoint is made: the agent never starts */
+            static int phase, n0;
+            static double at;
+            if (!t) break;
+            if (phase == 0) {   /* sent and stopped in one frame: the core has the stop before the checkpoint is done */
+                if (ui_thread_busy(t)) break;
+                n0 = t->nitems;
+                ui_cmd(CMD_PROMPT, 0, t->id, "stopped before it starts", NULL, 0, 0);
+                ui_cmd(CMD_CANCEL, 0, t->id, NULL, NULL, 0, 0);
+                at = yc_now(); phase = 1; break;
+            }
+            if (yc_now() - at < 4) break;   /* the mock answers within a second: long enough for one that started anyway */
+            int answered = 0, users = 0;
+            for (int i = n0; i < t->nitems; i++) {   /* anything of the agent's: thinking, a plan, a tool, a request, an answer */
+                int k = t->items[i].kind;
+                answered += k == IT_TEXT || k == IT_THOUGHT || k == IT_TOOL || k == IT_PLAN || k == IT_PERMISSION;
+                users += k == IT_USER;
+            }
+            fprintf(stderr, "selftest: stopearly sent=%d answered=%d status=%d\n", users, answered, t->status);
+            clear_env("YCODE_SELFTEST_STOPEARLY");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_LATESTOP") && yc_now() - S.step_t > 1.5) {
+            /* G2: a stop with no turn running does not stop the next one. A mock-codex thread of its own (deleted after:
+             * the scenarios after this one go on with the newest thread), a first turn so its session is up and idle */
+            static int phase, n0, answered;
+            static int64_t th;
+            static double at;
+            ui_thread *w = th > 0 ? model_thread(th) : NULL;
+            if (!t && phase < 2) break;
+            if (phase == 0) {
+                M.select_next_new = t->project;
+                ui_cmd(CMD_NEW_THREAD, t->project, 0, "mock-codex", "a first one", 0, 0);
+                th = -t->id;
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) { if (STILL_WAITING((!t || t->id == -th), at, 10)) break; th = t->id; at = yc_now(); phase = 2; break; }
+            if (!w) break;
+            if (phase == 2) { if (STILL_WAITING((ui_thread_busy(w) || w->turns < 1), at, 20)) break; ui_cmd(CMD_CANCEL, 0, w->id, NULL, NULL, 0, 0); at = yc_now(); phase = 3; break; }
+            if (phase == 3) {   /* the stop came with nothing running; now a message long enough to be interrupted */
+                if (yc_now() - at < 0.5) break;
+                n0 = w->nitems;
+                ui_cmd(CMD_PROMPT, 0, w->id, "steady, after a late stop", NULL, 0, 0);
+                at = yc_now(); phase = 4; break;
+            }
+            if (phase == 4) { if (STILL_WAITING(!ui_thread_busy(w), at, 10)) break; at = yc_now(); phase = 5; break; }
+            if (STILL_WAITING(ui_thread_busy(w), at, 20)) break;
+            for (int i = n0; i < w->nitems; i++) answered += w->items[i].kind == IT_TEXT;
+            fprintf(stderr, "selftest: latestop agent=%s answered=%d\n", w->agent ? w->agent : "-", answered > 0);
+            ui_cmd(CMD_DELETE_THREAD, 0, w->id, NULL, NULL, 0, 0);
+            clear_env("YCODE_SELFTEST_LATESTOP");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_PARKFULL") && yc_now() - S.step_t > 1.5) {   /* A3: the park area full of unsaved documents loses none */
+            static int phase, i, kept, tag;   /* tag: names of this run's own (a backup left by another run must not pass it) */
+            static double at;
+            char name[48], want[48];
+            if (!t) break;
+            if (phase == 0) {   /* four files, a park area of two: each one opened pushes an unsaved one out */
+                tag = (int)((long long)(yc_now() * 1000) % 1000000);
+                for (int k = 0; k < 4; k++) {
+                    char *path = yc_printf("%s/park%d-%d.txt", getenv("YCODE_SELFTEST"), k, tag);
+                    FILE *f = fopen(path, "w");
+                    if (f) { fprintf(f, "park %d\n", k); fclose(f); }
+                    free(path);
+                }
+                ui_editor_test_park_max(2);
+                i = 0; phase = 1; break;
+            }
+            if (phase == 1 || phase == 3) {
+                snprintf(name, sizeof name, "park%d-%d.txt", i, tag);
+                ui_tab_open_file(t->root, name, false);
+                at = yc_now(); phase++; break;
+            }
+            if (phase == 2) {   /* opened: typed into, not saved */
+                snprintf(want, sizeof want, "park %d\n", i);
+                if (STILL_WAITING(!ui_editor_contains(want), at, 8)) break;
+                ui_editor_test_insert(0, " edited");
+                if (++i < 4) { phase = 1; break; }
+                i = 0; phase = 3; break;
+            }
+            if (phase == 4) {   /* each one opened again: its edit there (parked, or restored from its backup) */
+                snprintf(want, sizeof want, "park %d edited", i);
+                if (STILL_WAITING(!ui_editor_contains(want), at, 8)) break;
+                kept += ui_editor_contains(want);
+                if (++i < 4) { phase = 3; break; }
+            }
+            fprintf(stderr, "selftest: parkfull kept=%d of 4 pushed_out=%d\n", kept, ui_editor_test_park_max(32) > 0);
+            clear_env("YCODE_SELFTEST_PARKFULL");
             S.step_t = yc_now() - 1.6;
             break;
         }
@@ -1889,7 +2251,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 0) { ui_editor_test_caret(1, 0); phase = 1; break; }
             if (phase == 1) { rows0 = ui_editor_rows(); ui_editor_test_fold_moving(true); at = yc_now(); phase = 2; break; }
             if (phase == 2) { if (yc_now() - at < 0.06) break; moving = ui_editor_test_fold_motion(); rows_mid = ui_editor_rows(); shot("fold-moving"); phase = 3; break; }
-            if (phase == 3) { if (ui_editor_test_fold_motion() && yc_now() - at < 3) break; rows1 = ui_editor_rows(); phase = 4; break; }
+            if (phase == 3) { if (STILL_WAITING(ui_editor_test_fold_motion(), at, 3)) break; rows1 = ui_editor_rows(); phase = 4; break; }
             fprintf(stderr, "selftest: foldmotion moving=%d mid_unfolded=%d folded=%d\n", moving, rows_mid == rows0, rows1 < rows0);
             clear_env("YCODE_SELFTEST_FOLDMOTION");
             S.step_t = yc_now() - 1.6;
@@ -1928,7 +2290,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 1) { ui_files_expand(cur->root, "src"); phase = 2; S.step_t = yc_now() - 0.5; break; }
             if (phase == 2) { before = ui_files_test_open(); nthreads = M.nthreads; ui_create_thread(cur->project, false); phase = 3; break; }
             if (phase == 3) {
-                if (M.nthreads <= nthreads && yc_now() - S.step_t < 8) break;
+                if (STILL_WAITING(M.nthreads <= nthreads, S.step_t, 8)) break;
                 int64_t other = 0;
                 for (int i = 0; i < M.nthreads; i++) if (M.threads[i]->id != first && M.threads[i]->project == cur->project) other = M.threads[i]->id;
                 if (other) { ui_select_thread(other); ui_tab_open_thread(other); }
@@ -1968,7 +2330,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             bool running = false;
             for (int i = 0; i < M.nthreads; i++) running |= M.threads[i]->title && strstr(M.threads[i]->title, "steady background") && ui_thread_busy(M.threads[i]);
-            if (!running && yc_now() - at < 10) break;
+            if (STILL_WAITING(!running, at, 10)) break;
             fprintf(stderr, "selftest: bgstart running=%d link=%d\n", running, yc_link_state());
             clear_env("YCODE_SELFTEST_BGSTART");
             S.step_t = yc_now() - 1.6;
@@ -1980,7 +2342,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             ui_thread *w = NULL;
             for (int i = 0; i < M.nthreads; i++) if (M.threads[i]->title && strstr(M.threads[i]->title, "steady background")) w = M.threads[i];
             bool done = w && w->turns >= 1 && !ui_thread_busy(w);
-            if (!done && yc_now() - at < 10) break;
+            if (STILL_WAITING(!done, at, 10)) break;
             fprintf(stderr, "selftest: bgcheck done=%d told=%d\n", done, ui_pref(PREF_BG_TOLD));
             if (w) ui_cmd(CMD_DELETE_THREAD, 0, w->id, NULL, NULL, 0, 0);
             clear_env("YCODE_SELFTEST_BGCHECK");
@@ -2009,13 +2371,13 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             if (phase == 1) {   /* it shows the link down, then back */
                 if (yc_link_state() != YC_LINK_UP) down = 1;
-                if ((!down || M.link_back_at < killed) && yc_now() - at < 15) break;
+                if (STILL_WAITING((!down || M.link_back_at < killed), at, 15)) break;
                 nthreads = M.nthreads;
                 if (t) ui_create_thread(t->project, false);   /* a command to the new core */
                 at = yc_now(); phase = 2; break;
             }
             if (phase == 2) {
-                if (M.nthreads <= nthreads && yc_now() - at < 10) break;
+                if (STILL_WAITING(M.nthreads <= nthreads, at, 10)) break;
                 works = M.nthreads > nthreads;
                 phase = 9; break;
             }
@@ -2045,7 +2407,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             if (phase == 2) {
                 before = strstr(term_test_tail(root, slot), "attach-before") != NULL;
-                if (!before && yc_now() - at < 8) break;
+                if (STILL_WAITING(!before, at, 8)) break;
                 yc_msg *d = yc_msg_new(CMD_TERM_DETACH); d->thread = root; d->i3 = slot; yc_core_send(d);   /* as a window gone */
                 const char *cmd = "echo attach-$((40+2))-during\r";   /* the shell prints attach-42-during: not the echoed command line */
                 yc_msg *m = yc_msg_new(CMD_TERM_INPUT); m->thread = root; m->i3 = slot; m->s1 = yc_strdup(cmd); m->i1 = (int)strlen(cmd);
@@ -2060,7 +2422,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             if (phase == 4) {
                 const char *tail = term_test_tail(root, slot), *a1 = strstr(tail, "attach-42-during");
-                if (!a1 && yc_now() - at < 8) break;
+                if (STILL_WAITING(!a1, at, 8)) break;
                 once = a1 && !strstr(a1 + 1, "attach-42-during");   /* sent once: what it had is not sent again */
                 phase = 5; break;
             }
@@ -2101,13 +2463,13 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             if (phase == 3) {
                 fed_before = term_fed(root, ui_term_active_slot(root));
-                if (fed_before == 0 && yc_now() - at < 8) break;
+                if (STILL_WAITING(fed_before == 0, at, 8)) break;
                 nthreads = M.nthreads;
                 ui_create_thread(cur ? cur->project : 0, false);
                 at = yc_now(); phase = 4; break;
             }
             if (phase == 4) {
-                if (M.nthreads <= nthreads && yc_now() - at < 8) break;
+                if (STILL_WAITING(M.nthreads <= nthreads, at, 8)) break;
                 int64_t other = 0;
                 for (int i = 0; i < M.nthreads; i++) if (M.threads[i]->id != first && M.threads[i]->root == root) other = M.threads[i]->id;
                 if (other) { ui_select_thread(other); ui_tab_open_thread(other); }
@@ -2146,7 +2508,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 1) { ui_create_thread(cur ? cur->project : 0, true); at = yc_now(); phase = 2; break; }
             if (phase == 2) {
                 for (int i = 0; i < M.nthreads && !wt; i++) if (M.threads[i]->root && M.threads[i]->root != main_root) { wt = M.threads[i]->id; wt_root = M.threads[i]->root; }
-                if (!wt && yc_now() - at < 15) break;
+                if (STILL_WAITING(!wt, at, 15)) break;
                 if (wt) ui_select_thread(wt);
                 phase = 3; S.step_t = yc_now() - 0.8; break;
             }
@@ -2230,7 +2592,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 2) {   /* its first message made it, and went as a prompt */
                 ui_thread *nt = model_thread(M.selected);
                 bool done = M.nthreads == n0 + 1 && nt && nt->id != first && nt->turn_count >= 1;
-                if (!done && yc_now() - at < 15) break;
+                if (STILL_WAITING(!done, at, 15)) break;
                 created = M.nthreads == n0 + 1 && nt && nt->id != first;
                 prompted = nt && nt->turn_count >= 1;
                 bool draft_tab = false;
@@ -2316,7 +2678,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 3; break;
             }
             if (phase == 3) {
-                if (M.selected == first && yc_now() - at < 10) break;
+                if (STILL_WAITING(M.selected == first, at, 10)) break;
                 other = M.selected != first ? M.selected : 0;
                 ui_tab_open_file(root0, "README.md", false);   /* from the other thread: the same tab */
                 phase = 4; S.step_t = yc_now() - 1.0; break;
@@ -2327,7 +2689,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 5; break;
             }
             if (phase == 5) {
-                if (other && model_thread(other) && yc_now() - at < 10) break;
+                if (STILL_WAITING(other && model_thread(other), at, 10)) break;
                 kept = !model_thread(other) && readmes == 1;
                 phase = 6;
             }
@@ -2351,7 +2713,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 1; break;
             }
             if (phase == 1) {
-                if ((!t || t->id == was) && yc_now() - at < 10) break;
+                if (STILL_WAITING((!t || t->id == was), at, 10)) break;
                 th = t ? t->id : 0;
                 if (th) { yc_msg *m = yc_msg_new(CMD_PROMPT); m->thread = th; m->s1 = yc_strdup("write the file"); yc_core_send(m); }
                 at = yc_now(); phase = 2; break;
@@ -2359,7 +2721,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 2 || phase == 6) {   /* allow the write; the turn ends, its checkpoint compared with the one before */
                 if (w && w->ask_seq) { ui_ask_option o[UI_ASK_OPTIONS]; if (ui_ask_options(w, o, UI_ASK_OPTIONS) && o[0].role == UI_ASK_ALLOW) ui_ask_answer(w, o[0].id); }
                 bool done = w && !ui_thread_busy(w) && w->review.turn > (phase == 6 ? turn1 : 0);
-                if (!done && yc_now() - at < 20) break;
+                if (STILL_WAITING(!done, at, 20)) break;
                 if (phase == 6) { again = done; phase = 7; break; }
                 set = w && w->review.turn > 0;
                 files = w && w->review.files >= 1 && w->review.added >= 1;
@@ -2392,7 +2754,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             if (phase == 52) { ui_git_test_review_click(0); at = yc_now(); phase = 53; break; }   /* Accept */
             if (phase == 53) {
-                if (w && w->review.turn && yc_now() - at < 5) break;
+                if (STILL_WAITING(w && w->review.turn, at, 5)) break;
                 cleared = w && !w->review.turn;
                 if (th) { yc_msg *m = yc_msg_new(CMD_PROMPT); m->thread = th; m->s1 = yc_strdup("write it again"); yc_core_send(m); }
                 at = yc_now(); phase = 6; break;
@@ -2435,7 +2797,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             if (phase == 4) {
                 fed_before = term_fed(root, ui_term_active_slot(root));
-                if (fed_before == 0 && yc_now() - at < 8) break;
+                if (STILL_WAITING(fed_before == 0, at, 8)) break;
                 fed = fed_before > 0;
                 quiet_bar = !ui_chrome_test_status_file();   /* the terminal in front: no file's line or encoding */
                 shot("c-terminal");
@@ -2456,7 +2818,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 7) {   /* the files a drawer beside the editor, not over it */
                 static double wait0;
                 if (!wait0) wait0 = yc_now();
-                if (!ui_threadpage_test_drawer_open() && yc_now() - wait0 < 4) { cui_request_wakeup(ui, 1.0f / 60); break; }   /* its opening's frames */
+                if (STILL_WAITING(!ui_threadpage_test_drawer_open(), wait0, 4)) { cui_request_wakeup(ui, 1.0f / 60); break; }   /* its opening's frames */
                 drawer = strchr(drew, 'd') && readme_shown;
                 shot("c-drawer");
                 phase = 71; break;   /* the shot at this frame's end: closing it on the next */
@@ -2477,7 +2839,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             if (phase == 9) {   /* the panel slides shut: frames until it is gone (a hidden window draws only when asked) */
                 hidden = !ui_term_shown() && !M.term_open && !strchr(drew, 'P') && !ui_chrome_test_status_file();
-                if (!hidden && yc_now() - at < 3) { cui_request_wakeup(ui, 1.0f / 60); break; }
+                if (STILL_WAITING(!hidden, at, 3)) { cui_request_wakeup(ui, 1.0f / 60); break; }
             }
             fprintf(stderr, "selftest: termc shown=%d fed=%d kept=%d quiet_bar=%d tab_back=%d drawer=%d bottom=%d hidden=%d\n",
                     shown, fed, kept, quiet_bar, tab_back, drawer, bottom, hidden);
@@ -2524,7 +2886,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 7; S.step_t = yc_now() - 1.0; break;
             }
             if (phase == 7) {
-                if (M.selected == first && yc_now() - at < 10) break;
+                if (STILL_WAITING(M.selected == first, at, 10)) break;
                 other = M.selected;
                 same_kept = act_readme && M.panel_open && other != first;
                 for (int i = 0; i < M.nthreads && !wt; i++) if (M.threads[i]->root && M.threads[i]->root != root0 && M.threads[i]->project == t->project) { wt = M.threads[i]->id; wt_root = M.threads[i]->root; }
@@ -2533,7 +2895,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             if (phase == 8) {
                 ui_thread *cur = model_thread(M.selected);
-                if ((!cur || cur->root == root0) && yc_now() - at < 15) break;
+                if (STILL_WAITING((!cur || cur->root == root0), at, 15)) break;
                 wt_root = cur ? cur->root : 0;
                 bool foreign = false;   /* a tab of the project's own folder among the worktree's */
                 for (int i = 0; i < M.ntabs; i++) { ui_thread *o = model_thread(M.tabs[i].thread); foreign |= o && o->root != wt_root; }
@@ -2582,13 +2944,13 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 1; break;
             }
             if (phase == 1) {
-                if ((!t || t->id == -th) && yc_now() - at < 10) break;
+                if (STILL_WAITING((!t || t->id == -th), at, 10)) break;
                 th = t ? t->id : 0;
                 if (th) { yc_msg *m = yc_msg_new(CMD_PROMPT); m->thread = th; m->s1 = yc_strdup("tools, then write the file"); yc_core_send(m); }
                 at = yc_now(); phase = 2; break;
             }
             if (phase == 2 || phase == 5) {   /* the request: the card takes the composer's place */
-                if ((!w || !w->ask_seq) && yc_now() - at < 15) break;
+                if (STILL_WAITING((!w || !w->ask_seq), at, 15)) break;
                 frames0 = ui_chat_test_card_frames();
                 at = yc_now(); phase++; S.step_t = yc_now() - 1.2; break;
             }
@@ -2601,7 +2963,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             if (phase == 31) { cui_input_key(ui, CUI_KEY_ESCAPE, true, 0); cui_input_key(ui, CUI_KEY_ESCAPE, false, 0); at = yc_now(); phase = 4; break; }
             if (phase == 4) {   /* rejected: the turn ends, then the second prompt */
-                if (w && (w->pending || ui_thread_busy(w)) && yc_now() - at < 15) break;
+                if (STILL_WAITING(w && (w->pending || ui_thread_busy(w)), at, 15)) break;
                 esc = ui_chat_test_asks_answered() == 1;
                 for (int i = 0; w && i < w->nitems; i++) rejected |= w->items[i].kind == IT_PERMISSION && w->items[i].output && !strcmp(w->items[i].output, "Reject");
                 if (th) { yc_msg *m = yc_msg_new(CMD_PROMPT); m->thread = th; m->s1 = yc_strdup("tools again"); yc_core_send(m); }
@@ -2609,7 +2971,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             if (phase == 6) { cui_input_key(ui, CUI_KEY_ENTER, true, 0); cui_input_key(ui, CUI_KEY_ENTER, false, 0); at = yc_now(); phase = 7; break; }
             if (phase == 7) {
-                if (w && (w->pending || ui_thread_busy(w)) && yc_now() - at < 15) break;
+                if (STILL_WAITING(w && (w->pending || ui_thread_busy(w)), at, 15)) break;
                 enter = ui_chat_test_asks_answered() == 2;
                 int n = 0;
                 for (int i = 0; w && i < w->nitems; i++) n += w->items[i].kind == IT_PERMISSION && w->items[i].output && !strcmp(w->items[i].output, "Allow once");
@@ -2658,7 +3020,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 1; break;
             }
             if (phase == 1) {   /* the new one selected: a message, so the agent starts and reports its options */
-                if ((!t || t->id == -th) && yc_now() - at < 10) break;
+                if (STILL_WAITING((!t || t->id == -th), at, 10)) break;
                 th = t ? t->id : 0;
                 if (th) { yc_msg *m = yc_msg_new(CMD_PROMPT); m->thread = th; m->s1 = yc_strdup("config"); yc_core_send(m); }
                 at = yc_now(); phase = 2; break;
@@ -2670,7 +3032,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                         yc_core_send(m);
                         w->items[i].resolved = 1;
                     }
-                if ((!w || w->nconfigs < 4 || ui_thread_busy(w)) && yc_now() - at < 20) break;
+                if (STILL_WAITING((!w || w->nconfigs < 4 || ui_thread_busy(w)), at, 20)) break;
                 int found = 0;
                 for (int c = 0; w && c < w->nconfigs; c++)
                     found += w->configs[c].category && (!strcmp(w->configs[c].category, "model") || !strcmp(w->configs[c].category, "thought_level") ||
@@ -2695,7 +3057,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     if (cf->category && !strcmp(cf->category, "thought_level")) lv = cf->current && !strcmp(cf->current, "medium");
                     if (cf->category && !strcmp(cf->category, "_speed")) sp = cf->current && !strcmp(cf->current, "fast");
                 }
-                if ((!lv || !sp) && yc_now() - at < 10) break;
+                if (STILL_WAITING((!lv || !sp), at, 10)) break;
                 level_set = lv; fast_set = sp;
                 S.step_t = yc_now() - 1.0; phase = 5; break;
             }
@@ -2721,19 +3083,19 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 1; break;
             }
             if (phase == 1) {
-                if ((!t || t->id == -th) && yc_now() - at < 10) break;
+                if (STILL_WAITING((!t || t->id == -th), at, 10)) break;
                 th = t ? t->id : 0;
                 at = yc_now(); phase = 2; break;
             }
             if (phase == 2) {   /* the turn over, the shell still running: one task, the thread not idle in the list */
-                if ((!w || ui_thread_busy(w) || !w->nbg) && yc_now() - at < 10) break;
+                if (STILL_WAITING((!w || ui_thread_busy(w) || !w->nbg), at, 10)) break;
                 listed = w && w->nbg == 1 && w->bg && strstr(w->bg, "wait a little");
                 running_mark = w && !ui_thread_busy(w) && w->nbg > 0;
                 shot("background");
                 at = yc_now(); phase = 3; break;
             }
             if (phase == 3) {   /* it ended: none */
-                if (w && w->nbg && yc_now() - at < 10) break;
+                if (STILL_WAITING(w && w->nbg, at, 10)) break;
                 gone = w && !w->nbg;
                 phase = 4; break;
             }
@@ -2757,12 +3119,12 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 1; break;
             }
             if (phase == 1) {
-                if ((!t || t->id == -th) && yc_now() - at < 10) break;
+                if (STILL_WAITING((!t || t->id == -th), at, 10)) break;
                 th = t ? t->id : 0;
                 at = yc_now(); phase = 2; break;
             }
             if (phase == 2) {   /* its turn done: the Agent row and nothing of the sub-agent's own as rows */
-                if ((!w || w->turn_count < 1 || ui_thread_busy(w) || !w->nitems || !w->items[w->nitems - 1].loaded) && yc_now() - at < 15) break;
+                if (STILL_WAITING((!w || w->turn_count < 1 || ui_thread_busy(w) || !w->nitems || !w->items[w->nitems - 1].loaded), at, 15)) break;
                 int tools = 0;
                 const ui_item *agent = NULL;
                 for (int i = 0; w && i < w->nitems; i++)
@@ -2782,7 +3144,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 3) {   /* open: its row; then to its card, far above the long answer */
                 int rows, in_view, open;
                 ui_chat_test_agents(&rows, &in_view, &open);
-                if (rows < 1 && yc_now() - at < 5) break;
+                if (STILL_WAITING(rows < 1, at, 5)) break;
                 tray_rows = rows;
                 shot("agents-tray");
                 ui_chat_reveal(w, card_seq);
@@ -2791,7 +3153,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 4) {
                 int rows, in_view, open;
                 ui_chat_test_agents(&rows, &in_view, &open);
-                if ((!in_view || !open) && yc_now() - at < 5) break;
+                if (STILL_WAITING((!in_view || !open), at, 5)) break;
                 revealed = in_view && open;
                 shot("agent-card");
                 ui_thread *x = model_sub_thread(w->id, card_seq);
@@ -2812,7 +3174,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 conversation = x && task && words && outs == 2 && x->status == TH_IDLE && ui_chat_test_sub_items() > 0;
                 static double ok_at;   /* its fade in over before the shot */
                 if (conversation && !ok_at) ok_at = yc_now();
-                if ((!conversation || yc_now() - ok_at < 0.4) && yc_now() - at < 5) break;
+                if (STILL_WAITING((!conversation || yc_now() - ok_at < 0.4), at, 5)) break;
                 shot("subagent-conversation");
                 phase = 6; break;
             }
@@ -2837,7 +3199,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             ui_thread *d = model_draft(project, false);
             if (phase == 1) {   /* the agent's options came (RK_AGENTOPTS): chosen in the draft */
-                if ((!d || d->nconfigs < 4) && yc_now() - at < 10) break;
+                if (STILL_WAITING((!d || d->nconfigs < 4), at, 10)) break;
                 offered = d && d->nconfigs >= 4;
                 shot("draft-options");
                 phase = 11; break;
@@ -2864,7 +3226,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 if (cf->id && !strcmp(cf->id, "thought_level")) lv = cf->current && !strcmp(cf->current, "medium");
                 if (cf->id && !strcmp(cf->id, "model")) md = cf->current && !strcmp(cf->current, "mock-large");
             }
-            if ((!lv || !md || ui_thread_busy(w)) && yc_now() - at < 20) break;
+            if (STILL_WAITING((!lv || !md || ui_thread_busy(w)), at, 20)) break;
             level = lv; model = md;
             for (int c = 0; w && c < w->nconfigs; c++)   /* what the session took (a run against a real agent reads these) */
                 fprintf(stderr, "selftest: draftopts option %s = %s\n", w->configs[c].id ? w->configs[c].id : "-", w->configs[c].current ? w->configs[c].current : "-");
@@ -2887,13 +3249,13 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 1; break;
             }
             if (phase == 1) {
-                if ((!t || t->id == -th) && yc_now() - at < 10) break;
+                if (STILL_WAITING((!t || t->id == -th), at, 10)) break;
                 th = t ? t->id : 0;
                 at = yc_now(); phase = 2; break;
             }
             if (phase == 2) {   /* the turn over: one reply, whole; a row each sub-agent, its step under it, done */
                 bool loaded = w && w->nitems && w->items[w->nitems - 1].loaded;
-                if ((!w || w->turn_count < 1 || ui_thread_busy(w) || !loaded) && yc_now() - at < 15) break;
+                if (STILL_WAITING((!w || w->turn_count < 1 || ui_thread_busy(w) || !loaded), at, 15)) break;
                 int texts = 0, agents = 0, others = 0, good = 0;
                 for (int i = 0; w && i < w->nitems; i++) {
                     const ui_item *it = &w->items[i];
@@ -2926,7 +3288,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 sub_ok = x && task && words && cmd;
                 static double ok_at;
                 if (sub_ok && !ok_at) ok_at = yc_now();
-                if ((!sub_ok || yc_now() - ok_at < 0.4) && yc_now() - at < 5) break;
+                if (STILL_WAITING((!sub_ok || yc_now() - ok_at < 0.4), at, 5)) break;
                 shot("codex-subagent-conversation");
                 phase = 4; break;
             }
@@ -2963,12 +3325,12 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 1; break;
             }
             if (phase == 1) {
-                if ((!t || t->id == -th) && yc_now() - at < 10) break;
+                if (STILL_WAITING((!t || t->id == -th), at, 10)) break;
                 th = t ? t->id : 0;
                 at = yc_now(); phase = 2; break;
             }
             if (phase == 2) {
-                if ((!w || ui_thread_busy(w) || w->turns < 1) && yc_now() - at < 120) break;
+                if (STILL_WAITING((!w || ui_thread_busy(w) || w->turns < 1), at, 120)) break;
                 for (int i = 0; w && i < w->nitems; i++)
                     fprintf(stderr, "  real item kind=%d st=%d [%.120s] [%.80s] out=[%.400s]\n", w->items[i].kind, w->items[i].status, w->items[i].title ? w->items[i].title : "",
                             w->items[i].text.p ? w->items[i].text.p : "", w->items[i].output ? w->items[i].output : "");
@@ -3004,7 +3366,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 1; break;
             }
             if (phase == 1) {
-                if ((!t || t->id == -th) && yc_now() - at < 10) break;
+                if (STILL_WAITING((!t || t->id == -th), at, 10)) break;
                 th = t ? t->id : 0;
                 at = yc_now(); phase = 2; break;
             }
@@ -3012,7 +3374,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 const char *reply = NULL;
                 for (int i = w ? w->nitems - 1 : -1; i >= 0 && !reply; i--)
                     if (w->items[i].kind == IT_TEXT && w->items[i].loaded && w->items[i].text.p && strstr(w->items[i].text.p, "mcp:")) reply = w->items[i].text.p;
-                if (!reply && yc_now() - at < 60) break;
+                if (STILL_WAITING(!reply, at, 60)) break;
                 snprintf(said, sizeof said, "%s", reply ? reply : "");
                 used = strstr(said, "unauth=401 tools=4 listed=1") && !strstr(said, "child=0") && strstr(said, "waited=1 read=1");
                 shot("mcp");
@@ -3022,6 +3384,54 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             for (int k = M.nthreads - 1; k >= 0; k--)   /* the parent and the child it started */
                 if (M.threads[k]->id == th || (M.threads[k]->title && strstr(M.threads[k]->title, "child task"))) ui_cmd(CMD_DELETE_THREAD, 0, M.threads[k]->id, NULL, NULL, 0, 0);
             clear_env("YCODE_SELFTEST_MCP");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_SWITCHBACK") && yc_now() - S.step_t > 1.5) {
+            /* G20/G21: a mock-claude thread switched to another agent and back with no message between: the next message
+             * goes as it is (no handoff), to its own session, and its turns can still be rewound */
+            static int phase, chosen, plain, revert;
+            static int64_t th;
+            static double at;
+            ui_thread *w = th > 0 ? model_thread(th) : NULL;
+            char path[1100], got[4096] = "";
+            snprintf(path, sizeof path, "%s/mock-claude-prompt.txt", getenv("YCODE_DATA_DIR"));
+            FILE *pf = fopen(path, "rb");
+            if (pf) { size_t n = fread(got, 1, sizeof got - 1, pf); got[n] = 0; fclose(pf); }
+            if (!t && phase < 2) break;
+            if (phase == 0) {
+                M.select_next_new = t->project;
+                ui_cmd(CMD_NEW_THREAD, t->project, 0, "mock-claude", "before the switch", 0, 0);
+                th = -t->id;
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) { if (STILL_WAITING((!t || t->id == -th), at, 10)) break; th = t->id; at = yc_now(); phase = 2; break; }
+            if (!w) break;
+            if (phase == 2) {
+                if (STILL_WAITING((ui_thread_busy(w) || w->turns < 1), at, 15)) break;
+                ui_cmd(CMD_SET_AGENT, 0, w->id, "mock", NULL, 0, 0);
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {
+                if (STILL_WAITING(!agent_will_be(w, "mock"), at, 10)) break;
+                chosen = w->agent && !strcmp(w->agent, "mock-claude");   /* not switched yet */
+                ui_cmd(CMD_SET_AGENT, 0, w->id, "mock-claude", NULL, 0, 0);   /* and back */
+                at = yc_now(); phase = 4; break;
+            }
+            if (phase == 4) {
+                if (STILL_WAITING(w->agent_next != NULL, at, 10)) break;
+                ui_cmd(CMD_PROMPT, 0, w->id, "after switching back", NULL, 0, 0);
+                at = yc_now(); phase = 5; break;
+            }
+            if (phase == 5) {
+                if (STILL_WAITING((!strstr(got, "after switching back") || ui_thread_busy(w)), at, 15)) break;
+                plain = !strcmp(got, "after switching back");
+                revert = w->can_revert;
+                phase = 6;
+            }
+            fprintf(stderr, "selftest: switchback chosen=%d plain=%d revert=%d\n", chosen, plain, revert);
+            if (th > 0) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 0, 0);
+            clear_env("YCODE_SELFTEST_SWITCHBACK");
             S.step_t = yc_now() - 1.0;
             break;
         }
@@ -3049,33 +3459,34 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 1; break;
             }
             if (phase == 1) {
-                if ((!t || t->id == -th) && yc_now() - at < 10) break;
+                if (STILL_WAITING((!t || t->id == -th), at, 10)) break;
                 th = t ? t->id : 0;
                 at = yc_now(); phase = 2; break;
             }
             if (phase == 2) {
-                if ((!w || ui_thread_busy(w) || w->turns < 1) && yc_now() - at < 15) break;
+                if (STILL_WAITING((!w || ui_thread_busy(w) || w->turns < 1), at, 15)) break;
                 ui_cmd(CMD_SET_AGENT, 0, w->id, "mock-claude", NULL, 0, 0);
                 at = yc_now(); phase = 3; break;
             }
-            if (phase == 3) {
-                bool noted = false;
-                for (int i = 0; i < w->nitems; i++) noted |= w->items[i].kind == IT_INFO && w->items[i].loaded;
-                if ((!w->agent || strcmp(w->agent, "mock-claude") || !noted) && yc_now() - at < 10) break;
-                switched = w->agent && !strcmp(w->agent, "mock-claude") && noted && !w->can_revert;
+            if (phase == 3) {   /* G20: chosen, not done: the next message is the new agent's */
+                if (STILL_WAITING(!agent_will_be(w, "mock-claude"), at, 10)) break;
+                if (yc_now() - at < 0.5) break;
                 shot("switch-agent");
                 ui_cmd(CMD_PROMPT, 0, w->id, "the follow-up", NULL, 0, 0);
                 at = yc_now(); phase = 4; break;
             }
             if (phase == 4) {
-                if ((!strstr(got, "the follow-up") || ui_thread_busy(w)) && yc_now() - at < 15) break;
+                if (STILL_WAITING((!strstr(got, "the follow-up") || ui_thread_busy(w)), at, 15)) break;
+                bool noted = false;
+                for (int i = 0; i < w->nitems; i++) noted |= w->items[i].kind == IT_INFO && w->items[i].loaded;
+                switched = w->agent && !strcmp(w->agent, "mock-claude") && !w->agent_next && noted && !w->can_revert;
                 handed = strstr(got, "<conversation>") && strstr(got, "the first question") && strstr(got, "Mock agent") && strstr(got, "the follow-up");
                 if (!handed) fprintf(stderr, "selftest: switch got [%.300s]\n", got);
                 ui_cmd(CMD_PROMPT, 0, w->id, "a third one", NULL, 0, 0);
                 at = yc_now(); phase = 5; break;
             }
             if (phase == 5) {   /* only the first message after the switch carries it */
-                if ((!strstr(got, "a third one") || ui_thread_busy(w)) && yc_now() - at < 15) break;
+                if (STILL_WAITING((!strstr(got, "a third one") || ui_thread_busy(w)), at, 15)) break;
                 plain = !strcmp(got, "a third one");
                 phase = 6; break;
             }
@@ -3096,59 +3507,59 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             #define AUTH_IS(s, st) ((s) && (s)->state == (st))
             if (phase == 0) { ui_settings_open(SET_PAGE_ACCOUNTS); at = yc_now(); phase = 1; break; }
             if (phase == 1) {   /* the page asks each its state */
-                if (!(AUTH_IS(la, YC_AUTH_OUT) && AUTH_IS(lc, YC_AUTH_OUT)) && yc_now() - at < 15) break;
+                if (STILL_WAITING(!(AUTH_IS(la, YC_AUTH_OUT) && AUTH_IS(lc, YC_AUTH_OUT)), at, 15)) break;
                 c_out = AUTH_IS(la, YC_AUTH_OUT);
                 ui_agent_auth("la", 1, "claudeai", NULL);
                 at = yc_now(); phase = 2; break;
             }
             if (phase == 2) {
-                if (!(AUTH_IS(la, YC_AUTH_WAITING) && la->url && la->needs_code) && yc_now() - at < 15) break;
+                if (STILL_WAITING(!(AUTH_IS(la, YC_AUTH_WAITING) && la->url && la->needs_code), at, 15)) break;
                 c_wait = AUTH_IS(la, YC_AUTH_WAITING) && la->url && strstr(la->url, "example.test") && la->needs_code;
                 at = yc_now(); phase = 3; break;
             }
             if (phase == 3) { if (yc_now() - at < 0.5) break; shot("login-claude-waiting"); phase = 4; break; }
             if (phase == 4) { ui_agent_auth("la", 2, "good-code", NULL); at = yc_now(); phase = 5; break; }
             if (phase == 5) {
-                if (!AUTH_IS(la, YC_AUTH_IN) && yc_now() - at < 15) break;
+                if (STILL_WAITING(!AUTH_IS(la, YC_AUTH_IN), at, 15)) break;
                 c_in = AUTH_IS(la, YC_AUTH_IN) && la->email && !strcmp(la->email, "mock@example.com") && la->plan && !strcmp(la->plan, "max");
                 at = yc_now(); phase = 6; break;
             }
             if (phase == 6) { if (yc_now() - at < 0.5) break; shot("login-claude-in"); ui_agent_auth("la", 4, NULL, NULL); at = yc_now(); phase = 7; break; }
             if (phase == 7) {
-                if (!AUTH_IS(la, YC_AUTH_OUT) && yc_now() - at < 15) break;
+                if (STILL_WAITING(!AUTH_IS(la, YC_AUTH_OUT), at, 15)) break;
                 c_bye = AUTH_IS(la, YC_AUTH_OUT);
                 ui_agent_auth("lc", 1, "chatgpt", NULL);
                 at = yc_now(); phase = 8; break;
             }
             if (phase == 8) {
-                if (!AUTH_IS(lc, YC_AUTH_IN) && yc_now() - at < 15) break;
+                if (STILL_WAITING(!AUTH_IS(lc, YC_AUTH_IN), at, 15)) break;
                 x_in = AUTH_IS(lc, YC_AUTH_IN) && lc->email && !strcmp(lc->email, "mock@example.com") && lc->plan && !strcmp(lc->plan, "plus");
                 ui_agent_auth("lc", 4, NULL, NULL);
                 at = yc_now(); phase = 9; break;
             }
             if (phase == 9) {
-                if (!AUTH_IS(lc, YC_AUTH_OUT) && yc_now() - at < 15) break;
+                if (STILL_WAITING(!AUTH_IS(lc, YC_AUTH_OUT), at, 15)) break;
                 ui_agent_auth("lc", 1, "chatgptDeviceCode", NULL);
                 at = yc_now(); phase = 10; break;
             }
             if (phase == 10) {   /* the code to enter, shown while it waits */
-                if (!(AUTH_IS(lc, YC_AUTH_WAITING) && lc->user_code) && !AUTH_IS(lc, YC_AUTH_IN) && yc_now() - at < 15) break;
+                if (STILL_WAITING(!(AUTH_IS(lc, YC_AUTH_WAITING) && lc->user_code) && !AUTH_IS(lc, YC_AUTH_IN), at, 15)) break;
                 x_dev = lc && lc->user_code && !strcmp(lc->user_code, "ABCD-1234");
                 if (x_dev) shot("login-codex-device");
                 at = yc_now(); phase = 11; break;
             }
             if (phase == 11) {
-                if (!AUTH_IS(lc, YC_AUTH_IN) && yc_now() - at < 15) break;
+                if (STILL_WAITING(!AUTH_IS(lc, YC_AUTH_IN), at, 15)) break;
                 ui_agent_auth("lc", 4, NULL, NULL);
                 at = yc_now(); phase = 12; break;
             }
             if (phase == 12) {
-                if (!AUTH_IS(lc, YC_AUTH_OUT) && yc_now() - at < 15) break;
+                if (STILL_WAITING(!AUTH_IS(lc, YC_AUTH_OUT), at, 15)) break;
                 ui_agent_auth("lc", 1, "apiKey", "sk-test");
                 at = yc_now(); phase = 13; break;
             }
             if (phase == 13) {
-                if (!AUTH_IS(lc, YC_AUTH_IN) && yc_now() - at < 15) break;
+                if (STILL_WAITING(!AUTH_IS(lc, YC_AUTH_IN), at, 15)) break;
                 x_key = AUTH_IS(lc, YC_AUTH_IN) && lc->method && !strcmp(lc->method, "apiKey");
                 /* an account added from the dialog logs in at once: its login under way, its page's link there */
                 char folder[1100];
@@ -3160,7 +3571,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 const ui_agent *z = NULL;
                 for (int i = 0; i < M.nagents; i++) if (M.agents[i].name && !strcmp(M.agents[i].name, "Login Z")) z = &M.agents[i];
                 ui_auth *za = z ? model_auth(z->id, false) : NULL;
-                if (!(AUTH_IS(za, YC_AUTH_WAITING) && za->url) && yc_now() - at < 15) break;
+                if (STILL_WAITING(!(AUTH_IS(za, YC_AUTH_WAITING) && za->url), at, 15)) break;
                 added = AUTH_IS(za, YC_AUTH_WAITING) && za->url != NULL;
                 if (z) { ui_agent_auth(z->id, 3, NULL, NULL); ui_cmd(CMD_AGENT_ACCOUNT, 0, 0, z->id, NULL, 0, 0); }   /* cancelled, removed */
                 ui_agent_auth("lm", 1, "chatgpt", NULL);   /* a Codex sign-in whose page cannot reach codex: its address pasted */
@@ -3169,12 +3580,12 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 15 || phase == 16 || phase == 17) {
                 ui_auth *lm = model_auth("lm", false);
                 if (phase == 15) {
-                    if (!(AUTH_IS(lm, YC_AUTH_WAITING) && lm->url) && yc_now() - at < 15) break;
+                    if (STILL_WAITING(!(AUTH_IS(lm, YC_AUTH_WAITING) && lm->url), at, 15)) break;
                     ui_agent_auth("lm", 2, "https://example.test/not-this-computer?code=x", NULL);   /* not this computer's: refused */
                     at = yc_now(); phase = 16; break;
                 }
                 if (phase == 16) {
-                    if (!(lm && lm->error) && yc_now() - at < 10) break;
+                    if (STILL_WAITING(!(lm && lm->error), at, 10)) break;
                     refused = AUTH_IS(lm, YC_AUTH_WAITING) && lm->error != NULL;
                     shot("login-codex-callback");
                     const char *p = lm && lm->url ? strstr(lm->url, "localhost%3A") : NULL;
@@ -3183,7 +3594,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     ui_agent_auth("lm", 2, cb, NULL);
                     at = yc_now(); phase = 17; break;
                 }
-                if (!AUTH_IS(lm, YC_AUTH_IN) && yc_now() - at < 15) break;
+                if (STILL_WAITING(!AUTH_IS(lm, YC_AUTH_IN), at, 15)) break;
                 pasted = AUTH_IS(lm, YC_AUTH_IN) && lm->email && !strcmp(lm->email, "manual@example.com");
                 if (!pasted) fprintf(stderr, "selftest: logins pasted: state=%d email=%s\n", lm ? lm->state : -1, lm && lm->email ? lm->email : "-");
                 ui_settings_test_close();
@@ -3232,7 +3643,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 1; break;
             }
             if (phase == 1) {
-                if (ui_provider_test_waiting() && yc_now() - at < 20) break;
+                if (STILL_WAITING(ui_provider_test_waiting(), at, 20)) break;
                 static int pic;   /* 0 the list just in, 1 waiting, 2 taken */
                 if (pic == 0) { pic = 1; at = yc_now(); break; }
                 if (pic == 1) { if (yc_now() - at < 0.8) break; shot("providers-fetched"); ui_provider_test_presets(); at = yc_now(); pic = 2; break; }   /* taken as the frame ends */
@@ -3245,7 +3656,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 2; break;
             }
             if (phase == 2) {
-                if ((!fa || fa->nmodels != 2) && yc_now() - at < 10) break;
+                if (STILL_WAITING((!fa || fa->nmodels != 2), at, 10)) break;
                 char ap[1100], *json = NULL;
                 snprintf(ap, sizeof ap, "%s/agents.json", data);
                 size_t n = 0;
@@ -3263,12 +3674,12 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 3; break;
             }
             if (phase == 3) {
-                if ((!t || t->id == -th) && yc_now() - at < 10) break;
+                if (STILL_WAITING((!t || t->id == -th), at, 10)) break;
                 th = t ? t->id : 0;
                 at = yc_now(); phase = 4; break;
             }
             if (phase == 4) {
-                if ((!w || ui_thread_busy(w) || w->turns < 1 || !strstr(starts, " url=")) && yc_now() - at < 20) break;
+                if (STILL_WAITING((!w || ui_thread_busy(w) || w->turns < 1 || !strstr(starts, " url=")), at, 20)) break;
                 char want[300];
                 snprintf(want, sizeof want, " url=%s key=1 haiku=fake-pro", url);
                 ran = strstr(starts, want) && strstr(starts, " model=fake-pro ");
@@ -3279,7 +3690,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 5; break;
             }
             if (phase == 5) {
-                if ((!fa || fa->nmodels != 3) && yc_now() - at < 10) break;
+                if (STILL_WAITING((!fa || fa->nmodels != 3), at, 10)) break;
                 char ap[1100];
                 snprintf(ap, sizeof ap, "%s/agents.json", data);
                 size_t n = 0;
@@ -3291,7 +3702,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 6; break;
             }
             if (phase == 6) {
-                if (ui_provider_test_waiting() && yc_now() - at < 20) break;
+                if (STILL_WAITING(ui_provider_test_waiting(), at, 20)) break;
                 refused = ui_provider_test_rows() == 0 && strstr(ui_provider_test_status(), "401");
                 if (!refused) fprintf(stderr, "selftest: providers refused: [%s]\n", ui_provider_test_status());
                 char curl[200];
@@ -3301,13 +3712,13 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 7; break;
             }
             if (phase == 7) {
-                if (ui_provider_test_waiting() && yc_now() - at < 20) break;
+                if (STILL_WAITING(ui_provider_test_waiting(), at, 20)) break;
                 ui_provider_test_tick(1);
                 ui_provider_test_save();
                 at = yc_now(); phase = 8; break;
             }
             if (phase == 8) {
-                if (!fc && yc_now() - at < 10) break;
+                if (STILL_WAITING(!fc, at, 10)) break;
                 if (fc) snprintf(id2, sizeof id2, "%s", fc->id);
                 M.select_next_new = t->project;
                 ui_cmd(CMD_NEW_THREAD, t->project, 0, id2, "hello codex provider", 0, 0);
@@ -3315,12 +3726,12 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 9; break;
             }
             if (phase == 9) {
-                if ((!t || t->id == -th2) && yc_now() - at < 10) break;
+                if (STILL_WAITING((!t || t->id == -th2), at, 10)) break;
                 th2 = t ? t->id : 0;
                 at = yc_now(); phase = 10; break;
             }
             if (phase == 10) {
-                if ((!w2 || ui_thread_busy(w2) || w2->turns < 1) && yc_now() - at < 20) break;
+                if (STILL_WAITING((!w2 || ui_thread_busy(w2) || w2->turns < 1), at, 20)) break;
                 char cp[1100], *cs = NULL, want[300];
                 snprintf(cp, sizeof cp, "%s/mock-codex-starts", data);
                 size_t n = 0;
@@ -3405,26 +3816,26 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 1; break;
             }
             if (phase == 1) {
-                if ((!t || t->id == -th) && yc_now() - at < 10) break;
+                if (STILL_WAITING((!t || t->id == -th), at, 10)) break;
                 th = t ? t->id : 0;
                 at = yc_now(); phase = 2; break;
             }
             if (phase == 2) {
-                if (!(TURN_DONE(w) && w->turns >= 1) && yc_now() - at < 20) break;
+                if (STILL_WAITING(!(TURN_DONE(w) && w->turns >= 1), at, 20)) break;
                 snprintf(first, sizeof first, "%s", sess);
                 host = strstr(last, " host=0") != NULL;   /* a Claude Code session's variables (this test may run in one) not passed on */
                 ui_cmd(CMD_SET_AGENT, 0, w->id, "pb", NULL, 0, 0);
                 at = yc_now(); phase = 3; break;
             }
             if (phase == 3) {
-                if ((!w->agent || strcmp(w->agent, "pb")) && yc_now() - at < 10) break;
+                if (STILL_WAITING(!agent_will_be(w, "pb"), at, 10)) break;
                 msg = "second on b";
                 starts_at = starts;
                 ui_cmd(CMD_PROMPT, 0, w->id, msg, NULL, 0, 0);
                 at = yc_now(); phase = 4; break;
             }
             if (phase == 4) {
-                if (!TURN_DONE(w) && yc_now() - at < 20) break;
+                if (STILL_WAITING(!TURN_DONE(w), at, 20)) break;
                 snprintf(want, sizeof want, "%s/cb", work ? work : "");
                 same = !strcmp(sess, first) && resumed && !strcmp(home, want) && !strcmp(got, "second on b");
                 if (!same) fprintf(stderr, "selftest: profiles same: [%s] [%.200s]\n", last, got);
@@ -3433,14 +3844,14 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 5; break;
             }
             if (phase == 5) {
-                if ((!w->agent || strcmp(w->agent, "pc")) && yc_now() - at < 10) break;
+                if (STILL_WAITING(!agent_will_be(w, "pc"), at, 10)) break;
                 msg = "third on c";
                 starts_at = starts;
                 ui_cmd(CMD_PROMPT, 0, w->id, msg, NULL, 0, 0);
                 at = yc_now(); phase = 6; break;
             }
             if (phase == 6) {
-                if (!TURN_DONE(w) && yc_now() - at < 20) break;
+                if (STILL_WAITING(!TURN_DONE(w), at, 20)) break;
                 snprintf(want, sizeof want, "%s/cc", work ? work : "");
                 full = strcmp(sess, first) && !resumed && !strcmp(home, want) && strstr(last, " token=1") && strstr(got, "<conversation>")
                        && strstr(got, "first on a") && strstr(got, "second on b") && !w->can_revert;
@@ -3449,14 +3860,14 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 7; break;
             }
             if (phase == 7) {
-                if ((!w->agent || strcmp(w->agent, "pa")) && yc_now() - at < 10) break;
+                if (STILL_WAITING(!agent_will_be(w, "pa"), at, 10)) break;
                 msg = "fourth on a";
                 starts_at = starts;
                 ui_cmd(CMD_PROMPT, 0, w->id, msg, NULL, 0, 0);
                 at = yc_now(); phase = 8; break;
             }
             if (phase == 8) {
-                if (!TURN_DONE(w) && yc_now() - at < 20) break;
+                if (STILL_WAITING(!TURN_DONE(w), at, 20)) break;
                 snprintf(want, sizeof want, "%s/ca", work ? work : "");
                 back = !strcmp(sess, first) && resumed && !strcmp(home, want) && strstr(got, "You are back") && strstr(got, "third on c")
                        && !strstr(got, "first on a") && !strstr(got, "second on b");
@@ -3465,14 +3876,14 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 9; break;
             }
             if (phase == 9) {
-                if ((!w->agent || strcmp(w->agent, "pc")) && yc_now() - at < 10) break;
+                if (STILL_WAITING(!agent_will_be(w, "pc"), at, 10)) break;
                 msg = "fifth on c";
                 starts_at = starts;
                 ui_cmd(CMD_PROMPT, 0, w->id, msg, NULL, 0, 0);
                 at = yc_now(); phase = 10; break;
             }
             if (phase == 10) {
-                if (!TURN_DONE(w) && yc_now() - at < 20) break;
+                if (STILL_WAITING(!TURN_DONE(w), at, 20)) break;
                 model = resumed && strcmp(sess, first) && !strcmp(mdl, "mock-y") && strstr(got, "You are back") && strstr(got, "fourth on a")
                         && profile_model_is(w, "mock-y");   /* the thread's model option: the profile's own list, that one in effect */
                 if (!model) fprintf(stderr, "selftest: profiles model: [%s] [%.300s]\n", last, got);
@@ -3501,7 +3912,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 17) {
                 const ui_agent *e = NULL;
                 for (int i = 0; i < M.nagents; i++) if (M.agents[i].name && !strcmp(M.agents[i].name, "Profile E")) e = &M.agents[i];
-                if (!e && yc_now() - at < 10) break;
+                if (STILL_WAITING(!e, at, 10)) break;
                 char link[700], sh[700], real[1200] = "";
                 snprintf(link, sizeof link, "%s/ce/projects", work ? work : "");
                 snprintf(sh, sizeof sh, "%s/shared", work ? work : "");
@@ -3519,7 +3930,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 18) {
                 bool there = false;
                 for (int i = 0; i < M.nagents; i++) there |= M.agents[i].name && !strcmp(M.agents[i].name, "Profile E");
-                if (there && yc_now() - at < 10) break;
+                if (STILL_WAITING(there, at, 10)) break;
                 removed = !there;
                 phase = 19; break;
             }
@@ -3585,7 +3996,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             static uint64_t epoch0;
             if (phase == 0) { before = M.ntabs; epoch0 = ui_res_epoch(); yc_link_end_core(); at = yc_now(); phase = 1; break; }
             if (phase == 1) {
-                if (ui_res_epoch() == epoch0 && yc_now() - at < 20) break;   /* reconnected: a new core's epoch */
+                if (STILL_WAITING(ui_res_epoch() == epoch0, at, 20)) break;   /* reconnected: a new core's epoch */
                 at = yc_now(); phase = 2; break;
             }
             if (phase == 2) { if (yc_now() - at < 1.5) break; after = M.ntabs; }
@@ -3647,19 +4058,19 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             const ui_agent *g = model_agent("goose"), *k = NULL;
             for (int i = 0; i < M.nagents; i++) if (M.agents[i].name && !strcmp(M.agents[i].name, "Kimi Test")) k = &M.agents[i];
             if (phase == 2) {
-                if (!(g && g->disabled) && yc_now() - at < 10) break;
+                if (STILL_WAITING(!(g && g->disabled), at, 10)) break;
                 off = g && g->disabled && !g->available;
                 shot("agents-off");
                 ui_agent_test_switch("goose"); at = yc_now(); phase = 3; break;
             }
             if (phase == 3) {
-                if (g && g->disabled && yc_now() - at < 10) break;
+                if (STILL_WAITING(g && g->disabled, at, 10)) break;
                 on = g && !g->disabled && !g->user;   /* its defaults: the override gone */
                 ui_agent_test_new("Kimi Test", "kimi-test-cli", "acp --yolo");
                 at = yc_now(); phase = 4; break;
             }
             if (phase == 4) {
-                if (!k && yc_now() - at < 10) break;
+                if (STILL_WAITING(!k, at, 10)) break;
                 added = k && !k->builtin && k->user && k->args_text && !strcmp(k->args_text, "acp --yolo") && !k->available;
                 if (k) {   /* a key in its variables: the window gets a hint, saving the hint back keeps the key */
                     char id[96]; snprintf(id, sizeof id, "%s", k->id);
@@ -3670,7 +4081,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 5; break;
             }
             if (phase == 5) {
-                if (!(k && k->env_text && strstr(k->env_text, "KIMI_MODEL=k2")) && yc_now() - at < 10) break;
+                if (STILL_WAITING(!(k && k->env_text && strstr(k->env_text, "KIMI_MODEL=k2")), at, 10)) break;
                 if (k) { ui_agent_test_edit(k->id); }
                 at = yc_now(); phase = 6; break;
             }
@@ -3683,7 +4094,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 7; break;
             }
             if (phase == 7) {
-                if (!(k && k->disabled) && yc_now() - at < 10) break;
+                if (STILL_WAITING(!(k && k->disabled), at, 10)) break;
                 char path[1024]; snprintf(path, sizeof path, "%s/agents.json", getenv("YCODE_DATA_DIR"));
                 FILE *f = fopen(path, "rb");
                 char buf[16384] = { 0 };
@@ -3693,7 +4104,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 8; break;
             }
             if (phase == 8) {
-                if (k && yc_now() - at < 10) break;
+                if (STILL_WAITING(k, at, 10)) break;
                 removed = !k;
                 ui_settings_test_close();
                 at = yc_now(); phase = 9; break;
@@ -3743,7 +4154,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 1; break;
             }
             if (phase == 1) {
-                if (ui_import_test(false) < 2 && yc_now() - at < 10) break;
+                if (STILL_WAITING(ui_import_test(false) < 2, at, 10)) break;
                 listed = ui_import_test(false);
                 shot("import-list");
                 phase = 2; break;
@@ -3752,7 +4163,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 3) {
                 ui_thread *found = NULL;
                 for (int i = 0; i < M.nthreads; i++) if (M.threads[i]->title && !strcmp(M.threads[i]->title, "Imported build fix")) found = M.threads[i];
-                if ((!found || found->nitems < 4) && yc_now() - at < 10) break;
+                if (STILL_WAITING((!found || found->nitems < 4), at, 10)) break;
                 made = found && found->nitems == 4 && found->turns == 1 && !strcmp(found->agent, "claude-code");
                 if (found) th = found->id;
                 if (!made && found) fprintf(stderr, "selftest: import n=%d turns=%d agent=%s\n", found->nitems, found->turns, found->agent);
@@ -3761,7 +4172,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             if (phase == 4) {   /* listed again, marked as imported */
                 ui_import_test(false);
-                if (!marked && yc_now() - at < 10) { marked = ui_import_marked("claude-imp-1") == th && th; if (!marked) break; }
+                if (STILL_WAITING(!marked, at, 10)) { marked = ui_import_marked("claude-imp-1") == th && th; if (!marked) break; }
                 phase = 9; break;
             }
             fprintf(stderr, "selftest: import listed=%d made=%d marked=%d\n", listed, made, marked);
@@ -3791,19 +4202,19 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 1; break;
             }
             if (phase == 1) {
-                if ((!t || t->id == -th) && yc_now() - at < 10) break;
+                if (STILL_WAITING((!t || t->id == -th), at, 10)) break;
                 th = t ? t->id : 0;
                 at = yc_now(); phase = 2; break;
             }
             if (phase == 2) {
-                if ((!w || ui_thread_busy(w) || w->turns < 1) && yc_now() - at < 15) break;
+                if (STILL_WAITING((!w || ui_thread_busy(w) || w->turns < 1), at, 15)) break;
                 ui_cmd(CMD_PROMPT, 0, w->id, "second message", NULL, 0, 0);
                 at = yc_now(); phase = 3; break;
             }
             if (phase == 3) {
                 int loaded = 0;
                 for (int i = 0; i < w->nitems; i++) loaded += w->items[i].kind == IT_USER && w->items[i].loaded;
-                if ((loaded < 2 || ui_thread_busy(w) || w->turns < 2) && yc_now() - at < 15) break;
+                if (STILL_WAITING((loaded < 2 || ui_thread_busy(w) || w->turns < 2), at, 15)) break;
                 w->draft[0] = 0;
                 ui_composer_test_history(w, -1); int a1 = !strcmp(w->draft, "second message");
                 ui_composer_test_history(w, -1); int a2 = !strcmp(w->draft, "first message");
@@ -3836,7 +4247,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 4; break;
             }
             if (phase == 4) {
-                if (w->nattach <= had && yc_now() - at < 10) break;
+                if (STILL_WAITING(w->nattach <= had, at, 10)) break;
                 const char *p = w->nattach > had ? w->attach[w->nattach - 1] : "";
                 FILE *f = fopen(p, "rb");
                 long size = -1;
@@ -3882,7 +4293,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 1; break;
             }
             if (phase == 1) {
-                if ((!t || t->id == -th) && yc_now() - at < 10) break;
+                if (STILL_WAITING((!t || t->id == -th), at, 10)) break;
                 th = t ? t->id : 0;
                 at = yc_now(); phase = 2; break;
             }
@@ -3892,7 +4303,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             while (f && fgets(line, sizeof line, f)) { lines++; res = strstr(line, " resume") != NULL; }
             if (f) fclose(f);
             if (phase == 2) {   /* its turn over, then idle past the hibernation time */
-                if ((!w || ui_thread_busy(w) || w->turns < 1) && yc_now() - at < 15) break;
+                if (STILL_WAITING((!w || ui_thread_busy(w) || w->turns < 1), at, 15)) break;
                 at = yc_now(); phase = 3; break;
             }
             if (phase == 3) {
@@ -3902,7 +4313,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 4; break;
             }
             if (phase == 4) {
-                if ((w->turns < 2 || ui_thread_busy(w)) && yc_now() - at < 15) break;
+                if (STILL_WAITING((w->turns < 2 || ui_thread_busy(w)), at, 15)) break;
                 starts_after = lines; resumed = res; turns = w->turns;
                 phase = 5; break;
             }
@@ -3936,19 +4347,19 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 1; break;
             }
             if (phase == 1) {
-                if ((!t || t->id == -th) && yc_now() - at < 10) break;
+                if (STILL_WAITING((!t || t->id == -th), at, 10)) break;
                 th = t ? t->id : 0;
                 at = yc_now(); phase = 2; break;
             }
             if (phase == 2) {   /* its first turn over: a second one */
-                if ((!w || ui_thread_busy(w) || w->turns < 1) && yc_now() - at < 15) break;
+                if (STILL_WAITING((!w || ui_thread_busy(w) || w->turns < 1), at, 15)) break;
                 ui_cmd(CMD_PROMPT, 0, w->id, "write it once more", NULL, 0, 0);
                 FILE *g = fopen(out, "ab");   /* the files after turn 2: what "keep the files" keeps */
                 if (g) { fputs("written in turn 2\n", g); fclose(g); }
                 at = yc_now(); phase = 3; break;
             }
             if (phase == 3) {
-                if ((users < 2 || ui_thread_busy(w) || w->turns < 2) && yc_now() - at < 15) break;
+                if (STILL_WAITING((users < 2 || ui_thread_busy(w) || w->turns < 2), at, 15)) break;
                 FILE *f = fopen(out, "rb");
                 if (f) { fseek(f, 0, SEEK_END); size_before = ftell(f); fclose(f); }
                 w->draft[0] = 0;
@@ -3956,7 +4367,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 4; break;
             }
             if (phase == 4) {
-                if ((users > 1 || w->turns != 1) && yc_now() - at < 10) break;
+                if (STILL_WAITING((users > 1 || w->turns != 1), at, 10)) break;
                 back = users == 1 && w->turns == 1;
                 if (!back) fprintf(stderr, "selftest: editfrom users=%d turns=%d\n", users, w->turns);
                 in_composer = !strcmp(w->draft, "write it once more");
@@ -3989,12 +4400,12 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 1; break;
             }
             if (phase == 1) {
-                if (M.ndiff < 1 && yc_now() - at < 10) break;
+                if (STILL_WAITING(M.ndiff < 1, at, 10)) break;
                 ui_git_test_write_message(root);
                 at = yc_now(); phase = 2; break;
             }
             if (phase == 2) {
-                if (M.git_writing && yc_now() - at < 20) break;
+                if (STILL_WAITING(M.git_writing, at, 20)) break;
                 written = !strncmp(M.commit_msg, "Add a greeting line", 19) && strstr(M.commit_msg, "The mock agent wrote it.");
                 snprintf(hook, sizeof hook, "%s/.git/hooks/pre-commit", getenv("YCODE_SELFTEST"));   /* a hook that says no */
                 FILE *f = fopen(hook, "w");
@@ -4006,7 +4417,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 3; break;
             }
             if (phase == 3) {
-                if ((!M.git_fail || !strstr(M.git_fail, "hook says no")) && yc_now() - at < 15) break;
+                if (STILL_WAITING((!M.git_fail || !strstr(M.git_fail, "hook says no")), at, 15)) break;
                 failed = M.git_fail && strstr(M.git_fail, "hook says no") && M.git_fail_root == root;
                 remove(hook);
                 phase = 4; break;
@@ -4034,7 +4445,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 1; break;
             }
             if (phase == 1) {
-                if ((!ta->pinned || !tb->archived) && yc_now() - at < 5) break;
+                if (STILL_WAITING((!ta->pinned || !tb->archived), at, 5)) break;
                 pinned = ta->pinned;
                 archived = tb->archived;
                 shot("thread-marks");
@@ -4042,18 +4453,18 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 2; break;
             }
             if (phase == 2) {
-                if (tb->archived && yc_now() - at < 5) break;
+                if (STILL_WAITING(tb->archived, at, 5)) break;
                 undone = !tb->archived;
                 ui_thread_list_test_mark(b, YC_MARK_SNOOZE, (int64_t)time(NULL) + 2);
                 at = yc_now(); phase = 3; break;
             }
             if (phase == 3) {
-                if (!tb->snooze_until && yc_now() - at < 5) break;
+                if (STILL_WAITING(!tb->snooze_until, at, 5)) break;
                 snoozed = tb->snooze_until > 0;
                 at = yc_now(); phase = 4; break;
             }
             if (phase == 4) {   /* its time passed: the core puts it back */
-                if (tb->snooze_until && yc_now() - at < 6) break;
+                if (STILL_WAITING(tb->snooze_until, at, 6)) break;
                 back = !tb->snooze_until;
                 char q[8];
                 snprintf(q, sizeof q, "%.4s", ta->title ? ta->title : "");
@@ -4097,23 +4508,23 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 1; break;
             }
             if (phase == 1) {
-                if ((!t || t->id == -th) && yc_now() - at < 10) break;
+                if (STILL_WAITING((!t || t->id == -th), at, 10)) break;
                 th = t ? t->id : 0;
                 at = yc_now(); phase = 2; break;
             }
             if (phase == 2) {   /* its turn wrote a file: that turn's changes in the diff tab */
-                if ((!w || ui_thread_busy(w) || w->turns < 1) && yc_now() - at < 15) break;
+                if (STILL_WAITING((!w || ui_thread_busy(w) || w->turns < 1), at, 15)) break;
                 ui_show_changes(w, 1);
                 ui_tab_open_diff(w->id, w->root);
                 at = yc_now(); phase = 3; break;
             }
             if (phase == 3) {   /* the file's diff shown (a change selected): a note on it */
-                if ((M.ndiff < 1 || M.diff_selected < 0 || yc_now() - at < 1.0) && yc_now() - at < 10) break;
+                if (STILL_WAITING((M.ndiff < 1 || M.diff_selected < 0 || yc_now() - at < 1.0), at, 10)) break;
                 ui_notes_test_add("Use a constant for this greeting.");
                 at = yc_now(); phase = 4; break;
             }
             if (phase == 4) {
-                if (!ui_notes_count(w->id, w->root) && yc_now() - at < 3) break;
+                if (STILL_WAITING(!ui_notes_count(w->id, w->root), at, 3)) break;
                 noted = ui_notes_count(w->id, w->root) == 1;
                 phase = 41; break;
             }
@@ -4124,7 +4535,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 for (int i = 0; w && i < w->nitems; i++)
                     got |= w->items[i].kind == IT_USER && w->items[i].text.p && strstr(w->items[i].text.p, "mock-output.txt:") &&
                            strstr(w->items[i].text.p, "Use a constant for this greeting.");
-                if (!got && yc_now() - at < 10) break;
+                if (STILL_WAITING(!got, at, 10)) break;
                 sent = got;
                 cleared = !ui_notes_count(w->id, w->root);
                 phase = 6; break;
@@ -4150,14 +4561,14 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 1; break;
             }
             if (phase == 1) {
-                if ((!t || t->id == -th) && yc_now() - at < 10) break;
+                if (STILL_WAITING((!t || t->id == -th), at, 10)) break;
                 th = t ? t->id : 0;
                 at = yc_now(); phase = 2; break;
             }
             if (phase == 2) {   /* its write waits: a notification with the buttons; allowed from it */
                 int k = -1;
                 for (int i = 0; i < nnotes; i++) if (!strncmp(notes[i].id, "ask-", 4)) k = i;
-                if (k < 0 && yc_now() - at < 10) break;
+                if (STILL_WAITING(k < 0, at, 10)) break;
                 asked = k >= 0 && notes[k].ask;
                 if (k >= 0) ui_notify_test_answer(notes[k].id, YC_NOTIFY_ALLOW);
                 at = yc_now(); phase = 3; break;
@@ -4167,7 +4578,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 for (int i = 0; i < nnotes; i++) if (!strncmp(notes[i].id, "end-", 4)) k = i;
                 bool allowed = false;
                 for (int i = 0; w && i < w->nitems; i++) allowed |= w->items[i].kind == IT_PERMISSION && w->items[i].resolved == 1;
-                if ((k < 0 || !allowed) && yc_now() - at < 15) break;
+                if (STILL_WAITING((k < 0 || !allowed), at, 15)) break;
                 answered = allowed;
                 ended = k >= 0 && strstr(notes[k].title, "done") != NULL;
                 phase = 4; break;
@@ -4199,13 +4610,13 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 1; break;
             }
             if (phase == 1) {
-                if ((!t || t->id == -th[k]) && yc_now() - at < 10) break;
+                if (STILL_WAITING((!t || t->id == -th[k]), at, 10)) break;
                 th[k] = t ? t->id : 0;
                 at = yc_now(); phase = 2; break;
             }
             if (phase == 2) {   /* the status bar: the account's windows */
                 const char *want = k ? "5h 42% \xc2\xb7 week 81%" : "5h 34% \xc2\xb7 week 77%";
-                if ((!idle || strcmp(ui_status_test_limits(), want)) && yc_now() - at < 10) break;
+                if (STILL_WAITING((!idle || strcmp(ui_status_test_limits(), want)), at, 10)) break;
                 shown[k] = !strcmp(ui_status_test_limits(), want);
                 if (!shown[k]) fprintf(stderr, "selftest: limits said %s\n", ui_status_test_limits());
                 ui_cmd(CMD_PROMPT, 0, w->id, "limit please", NULL, 0, 0);
@@ -4213,7 +4624,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             if (phase == 3) {   /* the limit: the error says when it goes on */
                 bool mark = err && err->input && strstr(err->input, "\"continue_at\":") && !strstr(err->input, "\"continue_at\":0");
-                if ((!mark || !idle) && yc_now() - at < 10) break;
+                if (STILL_WAITING((!mark || !idle), at, 10)) break;
                 marked[k] = mark;
                 shot(k ? "limit-codex" : "limit-claude");
                 if (k) ui_cmd(CMD_NO_AUTO_CONTINUE, 0, w->id, NULL, NULL, 0, 0);   /* Codex: called off */
@@ -4221,7 +4632,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             if (phase == 4) {
                 if (k == 0) {   /* reset (2 s, no margin here): its message again, answered this time */
-                    if ((users < 3 || !idle) && yc_now() - at < 12) break;
+                    if (STILL_WAITING((users < 3 || !idle), at, 12)) break;
                     went_on = users == 3 && w->items[w->nitems - 1].kind != IT_ERROR;
                     k = 1; phase = 0; break;
                 }
@@ -4256,18 +4667,18 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 1; break;
             }
             if (phase == 1) {
-                if ((!t || t->id == -th) && yc_now() - at < 10) break;
+                if (STILL_WAITING((!t || t->id == -th), at, 10)) break;
                 th = t ? t->id : 0;
                 at = yc_now(); phase = 2; break;
             }
             if (phase == 2) {   /* running: two more, queued */
-                if ((!w || !ui_thread_busy(w)) && yc_now() - at < 10) break;
+                if (STILL_WAITING((!w || !ui_thread_busy(w)), at, 10)) break;
                 ui_cmd(CMD_PROMPT, 0, w->id, "second", NULL, 0, 0);
                 ui_cmd(CMD_PROMPT, 0, w->id, "third", NULL, 1, 0);   /* asked to steer: the ACP agent cannot, so queued */
                 at = yc_now(); phase = 3; break;
             }
             if (phase == 3) {
-                if (w->nqueue < 2 && yc_now() - at < 5) break;
+                if (STILL_WAITING(w->nqueue < 2, at, 5)) break;
                 queued = w->nqueue == 2 && !strcmp(w->queue[0].text, "second") && !strcmp(w->queue[1].text, "third");
                 phase = 4; break;
             }
@@ -4278,35 +4689,35 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 5; break;
             }
             if (phase == 5) {   /* the first turn over: "second" goes by itself */
-                if (w->nqueue == 2 && yc_now() - at < 5) break;
+                if (STILL_WAITING(w->nqueue == 2, at, 5)) break;
                 removed = w->nqueue == 1;
                 at = yc_now(); phase = 6; break;
             }
             if (phase == 6) {
-                if ((users < 2 || ui_thread_busy(w) || w->nqueue) && yc_now() - at < 20) break;
+                if (STILL_WAITING((users < 2 || ui_thread_busy(w) || w->nqueue), at, 20)) break;
                 autosent = users == 2 && !w->nqueue;
                 ui_cmd(CMD_PROMPT, 0, w->id, "steady three", NULL, 0, 0);
                 at = yc_now(); phase = 7; break;
             }
             if (phase == 7) {   /* running: one queued, then stopped: it stays, held */
-                if (!ui_thread_busy(w) && yc_now() - at < 10) break;
+                if (STILL_WAITING(!ui_thread_busy(w), at, 10)) break;
                 ui_cmd(CMD_PROMPT, 0, w->id, "fourth", NULL, 0, 0);
                 at = yc_now(); phase = 8; break;
             }
             if (phase == 8) {
-                if (!w->nqueue && yc_now() - at < 5) break;
+                if (STILL_WAITING(!w->nqueue, at, 5)) break;
                 ui_cmd(CMD_CANCEL, 0, w->id, NULL, NULL, 0, 0);
                 at = yc_now(); phase = 9; break;
             }
             if (phase == 9) {
-                if ((ui_thread_busy(w) || !w->queue_held) && yc_now() - at < 10) break;
+                if (STILL_WAITING((ui_thread_busy(w) || !w->queue_held), at, 10)) break;
                 held = !ui_thread_busy(w) && w->queue_held && w->nqueue == 1;
                 shot("queue-held");
                 ui_cmd(CMD_QUEUE, 0, w->id, NULL, NULL, YC_QUEUE_RESUME, 0);
                 at = yc_now(); phase = 10; break;
             }
             if (phase == 10) {
-                if ((users < 4 || w->nqueue || ui_thread_busy(w)) && yc_now() - at < 20) break;
+                if (STILL_WAITING((users < 4 || w->nqueue || ui_thread_busy(w)), at, 20)) break;
                 resumed = users == 4 && !w->nqueue && !w->queue_held;
                 phase = 11; break;
             }
@@ -4329,12 +4740,12 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 1; break;
             }
             if (phase == 1) {
-                if ((!t || t->id == -th[k]) && yc_now() - at < 10) break;
+                if (STILL_WAITING((!t || t->id == -th[k]), at, 10)) break;
                 th[k] = t ? t->id : 0;
                 at = yc_now(); phase = 2; break;
             }
             if (phase == 2) {   /* its turn under way: the message into it */
-                if ((!w || w->status != TH_RUNNING || yc_now() - at < 0.8) && yc_now() - at < 10) break;
+                if (STILL_WAITING((!w || w->status != TH_RUNNING || yc_now() - at < 0.8), at, 10)) break;
                 ui_cmd(CMD_PROMPT, 0, w->id, "BANANA", NULL, 1, 0);
                 at = yc_now(); phase = 3; break;
             }
@@ -4348,7 +4759,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     reply |= it->kind == IT_TEXT && it->text.p && strstr(it->text.p, "first / BANANA");
                 }
                 bool done = w && !ui_thread_busy(w) && row && reply;
-                if (!done && yc_now() - at < 10) break;
+                if (STILL_WAITING(!done, at, 10)) break;
                 steered[k] = done && users == 1 && !w->nqueue;
                 shot(k ? "steer-codex" : "steer-claude");
                 if (k == 0) { k = 1; phase = 0; break; }
@@ -4379,23 +4790,23 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 1; break;
             }
             if (phase == 1) {
-                if ((!t || t->id == -th) && yc_now() - at < 10) break;
+                if (STILL_WAITING((!t || t->id == -th), at, 10)) break;
                 th = t ? t->id : 0;
                 at = yc_now(); phase = 2; break;
             }
             if (phase == 2) {
-                if ((!w || w->status != TH_RUNNING || yc_now() - at < 0.5) && yc_now() - at < 10) break;
+                if (STILL_WAITING((!w || w->status != TH_RUNNING || yc_now() - at < 0.5), at, 10)) break;
                 ui_cmd(CMD_CANCEL, 0, w->id, NULL, NULL, 0, 0);
                 at = yc_now(); phase = 3; break;
             }
             if (phase == 3) {   /* YCODE_STOP_GRACE (1 s here): unresponsive, the force stop offered */
-                if (!w->unresponsive && yc_now() - at < 8) break;
+                if (STILL_WAITING(!w->unresponsive, at, 8)) break;
                 unresp = w->unresponsive && ui_thread_busy(w);
                 at = yc_now(); phase = 4; break;
             }
             if (phase == 4) { shot("force-stop"); ui_cmd(CMD_FORCE_STOP, 0, w->id, NULL, NULL, 0, 0); at = yc_now(); phase = 5; break; }
             if (phase == 5) {
-                if (ui_thread_busy(w) && yc_now() - at < 8) break;
+                if (STILL_WAITING(ui_thread_busy(w), at, 8)) break;
                 stopped = !ui_thread_busy(w) && !w->unresponsive;
                 ui_cmd(CMD_PROMPT, 0, w->id, "hello again", NULL, 0, 0);   /* the agent again, on the same session */
                 at = yc_now(); phase = 6; break;
@@ -4407,7 +4818,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     users += w->items[i].kind == IT_USER;
                     if (users == 2 && w->items[i].kind == IT_TEXT) replied = true;
                 }
-                if ((!replied || ui_thread_busy(w)) && yc_now() - at < 15) break;
+                if (STILL_WAITING((!replied || ui_thread_busy(w)), at, 15)) break;
                 again = replied && !ui_thread_busy(w);
                 phase = 7; break;
             }
@@ -4431,7 +4842,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 1; break;
             }
             if (phase == 1) {
-                if ((!t || t->id == -th) && yc_now() - at < 10) break;
+                if (STILL_WAITING((!t || t->id == -th), at, 10)) break;
                 th = t ? t->id : 0;
                 at = yc_now(); phase = 2; break;
             }
@@ -4442,7 +4853,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                         yc_core_send(m);
                         w->items[i].resolved = 1;
                     }
-                if ((!w || !w->cmds_live || w->ncmds < 3 || ui_thread_busy(w)) && yc_now() - at < 15) break;
+                if (STILL_WAITING((!w || !w->cmds_live || w->ncmds < 3 || ui_thread_busy(w)), at, 15)) break;
                 listed = w && w->ncmds == 3 && model_command(w, "review", 6) && !strcmp(model_command(w, "plan", 4)->description, "Write a plan first");
                 if (w) snprintf(w->draft, sizeof w->draft, "/");
                 phase = 3; break;
@@ -4464,14 +4875,14 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 7; break;
             }
             if (phase == 7) {
-                if ((!w->title || strcmp(w->title, "Renamed by a command")) && yc_now() - at < 5) break;
+                if (STILL_WAITING((!w->title || strcmp(w->title, "Renamed by a command")), at, 5)) break;
                 renamed = w->title && !strcmp(w->title, "Renamed by a command") && !w->draft[0];
                 ui_new_thread(project, false);   /* a draft of the agent: its list kept from the session (RK_AGENTOPTS "cmds:") */
                 at = yc_now(); phase = 8; break;
             }
             if (phase == 8) {
                 ui_thread *d = model_draft(project, false);
-                if ((!d || d->ncmds < 3) && yc_now() - at < 5) break;
+                if (STILL_WAITING((!d || d->ncmds < 3), at, 5)) break;
                 cached = d && d->ncmds == 3;
                 phase = 9; break;
             }
@@ -4495,13 +4906,13 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 1; break;
             }
             if (phase == 1) {
-                if ((!t || t->id == -th[k]) && yc_now() - at < 10) break;
+                if (STILL_WAITING((!t || t->id == -th[k]), at, 10)) break;
                 th[k] = t ? t->id : 0;
                 at = yc_now(); phase = 2; break;
             }
             bool idle = w && !ui_thread_busy(w) && w->nitems && w->items[w->nitems - 1].loaded;
             if (phase == 2) {   /* its first turn over: a local command (Claude) or a skill (Codex) */
-                if (!idle && yc_now() - at < 10) break;
+                if (STILL_WAITING(!idle, at, 10)) break;
                 yc_msg *m = yc_msg_new(CMD_PROMPT); m->thread = w->id; m->s1 = yc_strdup(k ? "/mock-skill do it" : "/context"); yc_core_send(m);
                 at = yc_now(); phase = 3; break;
             }
@@ -4510,7 +4921,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 for (int i = 0; w && i < w->nitems; i++)
                     if (w->items[i].kind == IT_TEXT && w->items[i].text.p &&
                         strstr(w->items[i].text.p, k ? "Used the skill mock-skill: do it" : "Context Usage")) said = true;
-                if ((!said || !idle) && yc_now() - at < 10) break;
+                if (STILL_WAITING((!said || !idle), at, 10)) break;
                 if (k) skill = said; else local = said;
                 ui_compact(w);
                 at = yc_now(); phase = 4; break;
@@ -4520,7 +4931,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 for (int i = 0; w && i < w->nitems; i++) if (w->items[i].kind == IT_COMPACT) c = &w->items[i];
                 bool ok = c && c->status == CUI_TASK_DONE && c->text.p &&
                           !strcmp(c->text.p, k ? "manual\t2000\t500" : "manual\t43357\t9782");
-                if ((!ok || !idle) && yc_now() - at < 10) break;
+                if (STILL_WAITING((!ok || !idle), at, 10)) break;
                 if (k) codex_line = ok; else claude_line = ok;
                 shot(k ? "compact-codex" : "compact-claude");
                 if (c && !ok) fprintf(stderr, "selftest: compact line %s status=%d\n", c->text.p ? c->text.p : "-", c->status);
@@ -4550,7 +4961,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             if (phase == 1) {
                 for (int i = 0; !th && i < M.nthreads; i++) if (M.threads[i]->id > n0) th = M.threads[i]->id;
-                if ((!w || w->nconfigs < 4) && yc_now() - at < 10) break;
+                if (STILL_WAITING((!w || w->nconfigs < 4), at, 10)) break;
                 offered = w && w->nconfigs >= 4 && !w->configs_live;
                 shot("old-options");
                 ui_composer_test_open_models("");   /* the models: a search field, a list that scrolls */
@@ -4577,7 +4988,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             bool md = false;
             for (int c = 0; w && c < w->nconfigs; c++)
                 if (w->configs[c].id && !strcmp(w->configs[c].id, "mode")) md = w->configs_live && w->configs[c].current && !strcmp(w->configs[c].current, "auto");
-            if ((!md || ui_thread_busy(w)) && yc_now() - at < 20) break;
+            if (STILL_WAITING((!md || ui_thread_busy(w)), at, 20)) break;
             mode_set = md;
             if (phase == 3) { shot("old-options-set"); phase = 4; break; }   /* the header's state and context with it */
             fprintf(stderr, "selftest: oldopts usage=%d offered=%d mode=%d\n", usage, offered, mode_set);
@@ -4607,7 +5018,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 1; break;
             }
             if (phase == 1) {   /* the core's answer: the path, attached to this composer */
-                if ((!w || !w->nattach) && yc_now() - at < 10) break;
+                if (STILL_WAITING((!w || !w->nattach), at, 10)) break;
                 attached = w && w->nattach == 1 && strstr(w->attach[0], "/attachments/") && strstr(w->attach[0], ".png");
                 if (attached) snprintf(path, sizeof path, "%s", w->attach[0]);
                 thumbed = attached && ui_thumb(path) != 0;   /* its chip shows it */
@@ -4624,7 +5035,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 bool found = false;
                 for (int i = w ? w->nitems - 1 : -1; i >= 0 && !found; i--)
                     if (w->items[i].kind == IT_USER && w->items[i].input && strstr(w->items[i].input, path)) found = true;
-                if (!found && yc_now() - at < 10) break;
+                if (STILL_WAITING(!found, at, 10)) break;
                 sent = found && w->nattach == 0;
                 phase = 3; break;
             }
@@ -4634,7 +5045,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     yc_core_send(m);
                     w->items[i].resolved = 1;
                 }
-            if (w && ui_thread_busy(w) && yc_now() - at < 20) break;
+            if (STILL_WAITING(w && ui_thread_busy(w), at, 20)) break;
             fprintf(stderr, "selftest: paste kept=%d attached=%d sent=%d thumb=%d\n", kept, attached, sent, thumbed);
             clear_env("YCODE_SELFTEST_PASTE");
             S.step_t = yc_now() - 1.0;
@@ -4654,13 +5065,13 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             if (phase == 1) {
                 for (int i = 0; i < M.nthreads && !wt; i++) if (M.threads[i]->root && M.threads[i]->root != root0 && M.threads[i]->item_count == 0) wt = M.threads[i]->id;
-                if (!wt && yc_now() - at < 15) break;
+                if (STILL_WAITING(!wt, at, 15)) break;
                 ui_select_thread(first);   /* back home: the request comes from elsewhere */
                 if (wt) { yc_msg *m = yc_msg_new(CMD_PROMPT); m->thread = wt; m->s1 = yc_strdup("write the file"); yc_core_send(m); }
                 at = yc_now(); phase = 2; break;
             }
             if (phase == 2) {   /* the request, in the thread's summary */
-                if ((!w || !w->ask_seq) && yc_now() - at < 15) break;
+                if (STILL_WAITING((!w || !w->ask_seq), at, 15)) break;
                 asked = w && w->ask_seq > 0 && w->pending == 1 && w->ask_title != NULL;
                 ui_thread_list_test_hover(wt);
                 phase = 3; S.step_t = yc_now() - 1.2; break;
@@ -4668,13 +5079,13 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 3) { shot("threads-ask"); phase = 4; break; }
             if (phase == 4) { ui_thread_list_test_hover(0); ui_thread_list_test_answer(wt); at = yc_now(); phase = 5; break; }
             if (phase == 5) {
-                if (w && w->pending && yc_now() - at < 10) break;
+                if (STILL_WAITING(w && w->pending, at, 10)) break;
                 settled = w && !w->pending && !w->ask_seq && ui_thread_list_test_answered() == 1;
                 same_thread = M.selected == first;
                 same_root = ui_session_root() == root0;
                 at = yc_now(); phase = 6; break;
             }
-            if (phase == 6 && w && ui_thread_busy(w) && yc_now() - at < 10) break;   /* its turn goes on to its end */
+            if (STILL_WAITING(phase == 6 && w && ui_thread_busy(w), at, 10)) break;   /* its turn goes on to its end */
             fprintf(stderr, "selftest: askrow asked=%d settled=%d same_thread=%d same_root=%d\n", asked, settled, same_thread, same_root);
             clear_env("YCODE_SELFTEST_ASKROW");
             S.step_t = yc_now() - 1.0;
@@ -4697,7 +5108,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             if (phase == 1) {   /* every entry in, and a moment for the pages */
                 const ui_res *r = ui_res_peek(ui_rkey(RK_ITEMS, lt->id));
-                if ((!r || r->state != RS_READY || lt->nitems < lt->item_count || yc_now() - t0 < 1.0) && yc_now() - t0 < 10) break;
+                if (STILL_WAITING((!r || r->state != RS_READY || lt->nitems < lt->item_count || yc_now() - t0 < 1.0), t0, 10)) break;
                 ui_chat_test_view(&seq, &ay, &built, &loaded, &estimated);
                 cui_scroll_info si = ui_chat_test_scroll_info();
                 bool end = si.y + si.view_h >= si.content_h - 1;
@@ -4745,7 +5156,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             for (int i = 0; tool < 0 && i < lt->nitems; i++) if (lt->items[i].loaded && lt->items[i].kind == IT_TOOL && lt->items[i].out_full) tool = i;
             size_t n = 0;
             const char *whole = tool >= 0 ? model_tool_output(lt, &lt->items[tool], &n) : NULL;
-            if (!whole && yc_now() - t0 < 5) break;
+            if (STILL_WAITING(!whole, t0, 5)) break;
             fprintf(stderr, "selftest: long toolout cut=%zu whole=%zu want=%u\n", tool >= 0 && lt->items[tool].output ? strlen(lt->items[tool].output) : 0, n,
                     tool >= 0 ? lt->items[tool].out_full : 0);
             clear_env("YCODE_SELFTEST_LONG");
@@ -4804,7 +5215,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             const ui_gitstatus *gs = model_git_status(t->root, YC_PRIO_VISIBLE);
             char readme = model_git_letter(gs, "README.md"), fresh = model_git_letter(gs, "src/fresh.txt");
             bool letters = readme == 'M' && fresh == 'U';
-            if (!(one && two && tree && letters) && yc_now() - t0 < 6) break;
+            if (STILL_WAITING(!(one && two && tree && letters), t0, 6)) break;
             fprintf(stderr, "selftest: watch other_pane=%d focused=%d tree=%d letters=%c%c seconds=%.1f\n", one, two, tree, readme ? readme : '-', fresh ? fresh : '-', yc_now() - t0);
             shot("watch");
             if (b >= 0) ui_tab_close(b);   /* its pane empties and goes: the next run starts with one pane, as it found it */
@@ -5115,14 +5526,14 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             ui_tab *tab = ui_tab_active();
             bool there = tab && tab->kind == TAB_FILE && tab->path && !strcmp(tab->path, "src/defs.c") && ui_editor_selection_is("count");
             if (S.frames == 7) {
-                if (!there && yc_now() - S.step_t < 8) break;
+                if (STILL_WAITING(!there, S.step_t, 8)) break;
                 fprintf(stderr, "selftest: gotodef opened=%s selected=%d\n", tab && tab->path ? tab->path : "-", ui_editor_selection_is("count"));
                 ui_nav_find(ui, true);   /* from the definition: its usages, the call in use.c */
                 S.frames = 8;
                 S.step_t = yc_now();
                 break;
             }
-            if (ui_nav_running() && yc_now() - S.step_t < 8) break;
+            if (STILL_WAITING(ui_nav_running(), S.step_t, 8)) break;
             ui_nav_hit h;
             bool use = false;
             for (int i = 0; i < ui_nav_count(); i++) if (ui_nav_hit_at(i, &h) && !strcmp(h.path, "src/use.c")) use = true;
@@ -5137,7 +5548,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (S.frames == 0) {
                 int n = 0;
                 ui_editor_symbols(&n);
-                if (!n && yc_now() - S.step_t < 5) break;
+                if (STILL_WAITING(!n, S.step_t, 5)) break;
                 ui_picker_open(ui);
                 ui_picker_test_query(getenv("YCODE_SELFTEST_GOTOSYM"));
                 S.frames = 5;
@@ -5156,7 +5567,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             M.outline_open = true;
             int n = 0;
             const yc_symbol *s = ui_editor_symbols(&n);
-            if (!n && yc_now() - S.step_t < 5) break;
+            if (STILL_WAITING(!n, S.step_t, 5)) break;
             if (S.frames == 0) { shot("09-outline"); S.frames = 4; break; }
             if (S.shot_pending) break;
             fprintf(stderr, "selftest: outline symbols=%d first=%s\n", n, n ? s[0].name : "-");

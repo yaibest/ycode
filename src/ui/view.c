@@ -62,9 +62,6 @@ static void attention(cui_ctx *ui) {
  * person is not looking at (the window in the background, or another thread shown). A request alone in its
  * thread, with an allow and a reject, gets those as the notification's buttons; answered there, it is answered
  * here as the card would. Ids: "ask-<thread>-<seq>", "end-<thread>". */
-#define NOTE_THREADS 256   /* threads followed; past them, a new one is not notified about */
-static struct { int64_t id; int status, ask; } NT[NOTE_THREADS];
-static int nnt;
 static void (*notify_sink)(const char *id, const char *title, const char *body, bool ask);   /* self test: posts go here */
 static struct { char id[64]; int action; } test_answer;
 
@@ -101,19 +98,16 @@ static void notifications(cui_ctx *ui) {
     ui_thread *shown = ui_shown_thread();
     for (int i = 0; i < M.nthreads; i++) {
         ui_thread *t = M.threads[i];
-        int k = 0;
-        while (k < nnt && NT[k].id != t->id) k++;
-        if (k == nnt) {   /* first seen: what it is doing now is not news */
-            if (nnt == NOTE_THREADS) continue;
-            NT[nnt].id = t->id;
-            NT[nnt].status = t->status;
-            NT[nnt++].ask = t->ask_seq;
+        if (!t->note_seen) {   /* first seen: what it is doing now is not news (B4: kept on the thread, no table) */
+            t->note_seen = true;
+            t->note_status = t->status;
+            t->note_ask = t->ask_seq;
             continue;
         }
         bool looking = !away && t == shown;
         char id[64], title[256];
         const char *name = t->title ? t->title : TR(common_thread);
-        if (t->ask_seq && t->ask_seq != NT[k].ask && on && !looking) {   /* a request waiting */
+        if (t->ask_seq && t->ask_seq != t->note_ask && on && !looking) {   /* a request waiting */
             ui_ask_option o[UI_ASK_OPTIONS];
             int n = ui_ask_options(t, o, UI_ASK_OPTIONS), allow = 0, reject = 0;
             for (int j = 0; j < n; j++) { allow += o[j].role == UI_ASK_ALLOW; reject += o[j].role == UI_ASK_REJECT; }
@@ -123,11 +117,11 @@ static void notifications(cui_ctx *ui) {
             TRF(title, sizeof title, notify_ask, TS("title", name));
             post(id, title, body, t->pending == 1 && allow && reject);   /* the buttons only when it is the one request */
         }
-        if (NT[k].ask && NT[k].ask != t->ask_seq && !notify_sink) {   /* answered (here or there): its notification goes */
-            snprintf(id, sizeof id, "ask-%lld-%d", (long long)t->id, NT[k].ask);
+        if (t->note_ask && t->note_ask != t->ask_seq && !notify_sink) {   /* answered (here or there): its notification goes */
+            snprintf(id, sizeof id, "ask-%lld-%d", (long long)t->id, t->note_ask);
             yc_notify_remove(id);
         }
-        bool was = NT[k].status == TH_RUNNING || NT[k].status == TH_STARTING, now = t->status == TH_RUNNING || t->status == TH_STARTING;
+        bool was = t->note_status == TH_RUNNING || t->note_status == TH_STARTING, now = t->status == TH_RUNNING || t->status == TH_STARTING;
         if (was && !now && on && !looking && (t->status == TH_IDLE || t->status == TH_ERROR)) {   /* a turn's end */
             const ui_project *p = model_project(t->project);
             snprintf(id, sizeof id, "end-%lld", (long long)t->id);
@@ -135,8 +129,8 @@ static void notifications(cui_ctx *ui) {
             else TRF(title, sizeof title, notify_done, TS("title", name));
             post(id, title, p && p->name ? p->name : "", false);
         }
-        NT[k].status = t->status;
-        NT[k].ask = t->ask_seq;
+        t->note_status = t->status;
+        t->note_ask = t->ask_seq;
     }
 }
 
@@ -318,6 +312,7 @@ void view_frame(cui_ctx *ui) {
     ui_reveal_frame(ui);
     ui_dialogs(ui);
     ui_import_dialog(ui);
+    ui_delete_dialog(ui);
     ui_settings_window(ui);
     toasts(ui);
     link_banner(ui);

@@ -8,6 +8,8 @@
 #include <uv.h>
 #ifdef _WIN32
 #include <direct.h>
+#else
+#include <unistd.h>   /* rmdir */
 #endif
 
 char *yc_strdup(const char *s) { return s ? yc_strndup(s, strlen(s)) : NULL; }
@@ -103,6 +105,85 @@ bool yc_mkdirs(const char *path) {
     return _mkdir(tmp) == 0 || errno == EEXIST;
 #else
     return mkdir(tmp, 0755) == 0 || errno == EEXIST;
+#endif
+}
+
+/* A6: written whole or not at all. A link is followed (the file it names changes, the link stays); the temporary
+ * file is beside the real one (a rename never crosses a disk), synced before it takes the file's place, with the
+ * file's permission bits (0644 for a new one) */
+bool yc_write_atomic(const char *path, const char *data, size_t n) {
+    uv_fs_t req;
+    char *real = NULL;
+    if (uv_fs_realpath(NULL, &req, path, NULL) == 0 && req.ptr) real = yc_strdup(req.ptr);
+    uv_fs_req_cleanup(&req);
+    const char *target = real ? real : path;   /* not there yet: as named */
+    int mode = 0644;
+    if (uv_fs_stat(NULL, &req, target, NULL) == 0) mode = (int)(req.statbuf.st_mode & 07777);
+    uv_fs_req_cleanup(&req);
+    unsigned char r[4] = { 0 };
+    uv_random(NULL, NULL, r, sizeof r, 0, NULL);
+    char *tmp = yc_printf("%s.ycode-%02x%02x%02x%02x", target, r[0], r[1], r[2], r[3]);
+    bool ok = false;
+    int fd = uv_fs_open(NULL, &req, tmp, UV_FS_O_WRONLY | UV_FS_O_CREAT | UV_FS_O_EXCL, 0600, NULL);
+    uv_fs_req_cleanup(&req);
+    if (fd >= 0) {
+        ok = true;
+        for (size_t at = 0; ok && at < n;) {
+            size_t chunk = n - at > (1u << 30) ? (1u << 30) : n - at;
+            uv_buf_t b = uv_buf_init((char *)data + at, (unsigned)chunk);
+            int w = uv_fs_write(NULL, &req, fd, &b, 1, -1, NULL);
+            uv_fs_req_cleanup(&req);
+            if (w <= 0) ok = false; else at += (size_t)w;
+        }
+        if (ok) { ok = uv_fs_fsync(NULL, &req, fd, NULL) == 0; uv_fs_req_cleanup(&req); }
+        if (uv_fs_close(NULL, &req, fd, NULL) != 0) ok = false;
+        uv_fs_req_cleanup(&req);
+        if (ok) { uv_fs_chmod(NULL, &req, tmp, mode, NULL); uv_fs_req_cleanup(&req); }
+        if (ok) { ok = uv_fs_rename(NULL, &req, tmp, target, NULL) == 0; uv_fs_req_cleanup(&req); }
+        if (!ok) { uv_fs_unlink(NULL, &req, tmp, NULL); uv_fs_req_cleanup(&req); }
+    }
+    free(tmp);
+    free(real);
+    return ok;
+}
+
+char *yc_expand_vars(const char *raw, const char *(*get)(const char *name, void *u), void *u, char **missing) {
+    if (missing) *missing = NULL;
+    yc_buf b = { 0 };
+    for (const char *s = raw ? raw : ""; *s;) {
+        const char *open = strstr(s, "${"), *close = open ? strchr(open + 2, '}') : NULL;
+        if (!open || !close) { yc_buf_puts(&b, s); break; }   /* "${" with no "}": as it is */
+        yc_buf_append(&b, s, (size_t)(open - s));
+        char name[128];
+        snprintf(name, sizeof name, "%.*s", (int)(close - open - 2 < 127 ? close - open - 2 : 127), open + 2);
+        const char *v = name[0] ? get(name, u) : NULL;
+        if (!v) { if (missing) *missing = yc_strdup(name); yc_buf_free(&b); return NULL; }
+        yc_buf_puts(&b, v);
+        s = close + 1;
+    }
+    return b.len ? yc_buf_take(&b) : yc_strdup("");
+}
+
+bool yc_rmdir_empty(const char *path) {
+#ifdef _WIN32
+    return _rmdir(path) == 0;
+#else
+    return rmdir(path) == 0;
+#endif
+}
+
+/* ~/ycode/worktrees (docs/design/worktree/model-create.md: no spaces, where the user sees it, not in a folder macOS
+ * guards); YCODE_WORKTREES_DIR in tests */
+char *yc_worktrees_dir(void) {
+    const char *over = getenv("YCODE_WORKTREES_DIR");
+    if (over && *over) return yc_strdup(over);
+    char home[4096];
+    size_t n = sizeof home;
+    if (uv_os_homedir(home, &n) != 0) snprintf(home, sizeof home, ".");
+#if defined(_WIN32)
+    return yc_printf("%s\\ycode\\worktrees", home);
+#else
+    return yc_printf("%s/ycode/worktrees", home);
 #endif
 }
 

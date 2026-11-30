@@ -4,6 +4,7 @@
 #include "core/core_internal.h"
 #include "core/fs/watch.h"
 #include "core/sched.h"
+#include "core/git/gitops.h"   /* YC_ERR_TRANSIENT */
 #include "os/env.h"
 #include "os/proc.h"
 #include <stdlib.h>
@@ -14,7 +15,8 @@
  * in, that and .git (HEAD, the index), or anything in the root (git status) */
 enum { WATCH_NONE, WATCH_DIR, WATCH_PARENT, WATCH_PARENT_GIT, WATCH_ROOT };
 
-#define SLOW_RECHECK_MS 10000   /* without a recursive watch (Linux): a root's git state looked at again this often */
+#define SLOW_RECHECK_MS 10000
+#define RETRY_MAX_S 30          /* A5: a passing failure computed again after 1, 2, 4 .. this many seconds, while subscribed */   /* without a recursive watch (Linux): a root's git state looked at again this often */
 
 /* what a key's id is: a root; a thread, whose folder (and checkpoint refs) the data is of; a thread, whose items it is of */
 enum { ID_ROOT, ID_THREAD_FOLDER, ID_THREAD, ID_NONE };   /* ID_NONE: not of a folder (the agent catalog) */
@@ -56,6 +58,7 @@ static const provider PROVIDERS[] = {
     { RK_IMPORTS, YC_LANE_BULK, false, yc_res_imports, NULL, WATCH_NONE, ID_NONE, 0 },   /* the home folder's session files, read */
     { RK_IMAGE, YC_LANE_IO, false, yc_res_image, NULL, WATCH_PARENT, ID_ROOT, 0 },   /* a picture of a Markdown file, decoded */
     { RK_PERMS, YC_LANE_IO, false, yc_res_perms, NULL, WATCH_NONE, ID_NONE, 0 },   /* no prompt: whose they are, Full Disk Access */
+    { RK_WTSUMMARY, YC_LANE_GIT, true, yc_res_wtsummary, NULL, WATCH_NONE, ID_THREAD_FOLDER, 0 },   /* the delete dialog's */
 };
 
 /* how a key's id names its folder: ID_THREAD_FOLDER's (a thread's changes) with turn 0 are the working
@@ -63,7 +66,7 @@ static const provider PROVIDERS[] = {
  * thread's: its turn running) */
 static int id_kind(const provider *p, yc_rkey key) {
     if (!p) return ID_ROOT;
-    if (p->id == ID_THREAD_FOLDER && key.n == 0 && key.kind != RK_AGENTCHG) return ID_ROOT;
+    if (p->id == ID_THREAD_FOLDER && key.n == 0 && key.kind != RK_AGENTCHG && key.kind != RK_WTSUMMARY) return ID_ROOT;
     return p->id;
 }
 
@@ -85,12 +88,15 @@ typedef struct entry {
     bool quiet;             /* computed again for a watch's event: nothing is sent when it did not change */
     bool watching;          /* holds a watch.c ref */
     bool done;              /* a streamed kind: its last computation finished (ver is whole) */
+    bool failed;            /* the last computation failed (RES_ERROR sent): the next good one answers every subscriber */
+    int fails;              /* passing failures in a row (A5): the next try waits 2^(fails-1) s, at most RETRY_MAX_S */
     double last_used, last_run, due;   /* due: a computation put off for min_ms (yc_now), 0 none */
     struct entry *next;
 } entry;
 
 static entry *entries;
 static int nentries;
+static unsigned long retries;   /* computations tried again after a passing failure (yc_res_retries) */
 static uint64_t epoch;
 static uv_timer_t tick, slow;   /* computations put off; the slow recheck (Linux) */
 static bool timers_on;
@@ -162,9 +168,11 @@ static entry *find_or_add(yc_rkey key) {
     return e;
 }
 
-/* to those clients (a bit each; 0: the client whose command or task this is, proto/route.h) */
-static void send_res(uint32_t to, yc_rkey key, int op, uint64_t ver, char *blob, size_t n) {
+/* to those clients (a bit each; 0: the client whose command or task this is, proto/route.h); seq 1 on a RES_ERROR:
+ * it is tried again (the data held is old, not gone) */
+static void send_res_seq(uint32_t to, yc_rkey key, int op, uint64_t ver, char *blob, size_t n, int seq) {
     yc_msg *m = yc_msg_new(EV_RES);
+    m->seq = seq;
     m->to = to;
     yc_msg_set_key(m, key);
     m->i3 = op;
@@ -174,21 +182,46 @@ static void send_res(uint32_t to, yc_rkey key, int op, uint64_t ver, char *blob,
     yc_emit(m);
 }
 
+static void send_res(uint32_t to, yc_rkey key, int op, uint64_t ver, char *blob, size_t n) { send_res_seq(to, key, op, ver, blob, n, 0); }
+
+static void arm_tick(void);
+
+unsigned long yc_res_retries(void) { return retries; }
+
+/* a passing failure (A5): computed again after a while, for as long as someone subscribes */
+static void retry_later(entry *e) {
+    if (!e->clients) return;
+    e->fails++;
+    retries++;
+    int s = e->fails > 5 ? RETRY_MAX_S : 1 << (e->fails - 1);
+    e->due = yc_now() + (s < RETRY_MAX_S ? s : RETRY_MAX_S);
+    arm_tick();
+}
+
 /* the data is in: RES_SAME when it is what the subscriber holds, else the data (a new version when it
  * changed; the same version again for a subscriber that does not hold it, its copy dropped) */
 /* Each subscriber on its own (research/ycode-core拆分设计.html 6.1): one that holds this version gets RES_SAME if it
  * waits for an answer (else nothing), the others the data, in one message to all of them (encoded once). */
-static void publish(entry *e, char *blob, size_t n, char *err) {
+/* hash: the blob's (hash_of), 0 not yet (computed here: in-memory data, small) */
+static void publish(entry *e, char *blob, size_t n, char *err, uint64_t hash) {
     bool quiet = e->quiet;
     e->quiet = false;
     uint32_t owed = e->owed & e->clients;
     if (err || !blob) {
         free(blob);
+        if (!err) err = yc_strdup(YC_T("core-res-failed"));
+        bool passing = err[0] == YC_ERR_TRANSIENT[0];   /* a timeout, a stop, a lock: tried again (A5) */
+        if (passing) memmove(err, err + 1, strlen(err));
         e->owed = 0;
-        send_res(e->clients, e->key, RES_ERROR, e->ver, err ? err : yc_strdup(YC_T("core-res-failed")), err ? strlen(err) : strlen(YC_T("core-res-failed")));
+        bool told = e->failed;
+        e->failed = true;
+        if (passing) retry_later(e); else e->fails = 0;
+        if (passing && told) { free(err); return; }   /* said already: tried again quietly */
+        send_res_seq(e->clients, e->key, RES_ERROR, e->ver, err, strlen(err), passing);
         return;
     }
-    uint64_t h = hash_of(blob, n);
+    if (e->failed) { e->failed = false; e->fails = 0; owed = e->clients; quiet = false; }   /* the error held goes on every subscriber */
+    uint64_t h = hash ? hash : hash_of(blob, n);   /* a pool job's came with it (C6: up to 16 MB, not on the loop) */
     if (quiet && !owed && e->ver && h == e->hash) { free(blob); return; }   /* a change nearby that did not touch it */
     if (!e->ver || h != e->hash) { e->hash = h; e->ver++; }
     e->owed = 0;
@@ -218,6 +251,7 @@ typedef struct {
     char *root, *extra;
     char *blob, *err;
     size_t n;
+    uint64_t hash;          /* the blob's, worked out on the pool (C6) */
     yc_res_stream s;        /* a streamed kind's */
 } job;
 
@@ -257,6 +291,7 @@ static void job_work(void *u) {
         return;
     }
     j->blob = j->p->compute(j->root, j->key, j->extra, &j->n, &j->err);
+    if (j->blob) j->hash = hash_of(j->blob, j->n);
 }
 
 static void compute(entry *e);
@@ -270,8 +305,11 @@ static void job_done(void *u, bool ran) {
             if (j->s.sent) { e->ver = j->s.ver; for (int c = 0; c < YC_CLIENTS; c++) if (j->s.to & (1u << c)) e->has[c] = e->ver; }
             e->done = ran && j->s.finished;   /* its last batch went out: whole, cancelled after or not */
             if (!e->done) e->dirty = true;
-        } else if (ran && e->clients) { publish(e, j->blob, j->n, j->err); j->blob = j->err = NULL; }
-        else e->dirty = true;   /* nobody wanted it any more, or it was dropped: computed again when someone does */
+        } else if (ran && e->clients) { publish(e, j->blob, j->n, j->err, j->hash); j->blob = j->err = NULL; }
+        else {   /* nobody wanted it any more, or the scheduler dropped it: computed again when someone does */
+            e->dirty = true;
+            if (!ran && e->clients && !e->again) retry_later(e);   /* dropped while wanted: a passing failure too */
+        }
         if (e->again && e->clients) { e->again = false; e->quiet = true; compute(e); }   /* asked meanwhile: no reply owed now */
     }
     job_free(j);
@@ -285,10 +323,14 @@ static char *task_key(yc_rkey k) {
 static char *extra_of(const entry *e) {
     yc_thread *t = yc_thread_get(e->key.id);
     if (!t) return NULL;
-    long long id = (long long)t->id;
     if (e->key.kind == RK_AGENTCHG)
-        return (t->status == TH_RUNNING || t->status == TH_STARTING) && t->turn > 0 ? yc_printf("refs/ycode/checkpoints/%lld/%d", id, t->turn - 1) : NULL;
-    if (e->key.n > 0) return yc_printf("refs/ycode/checkpoints/%lld/%d\trefs/ycode/checkpoints/%lld/%d", id, e->key.n - 1, id, e->key.n);
+        return (t->status == TH_RUNNING || t->status == TH_STARTING) && t->turn > 0 ? yc_checkpoint_ref(t, t->turn - 1) : NULL;
+    if (e->key.n > 0) {
+        char *a = yc_checkpoint_ref(t, e->key.n - 1), *b = yc_checkpoint_ref(t, e->key.n);
+        char *both = yc_printf("%s\t%s", a, b);
+        free(a); free(b);
+        return both;
+    }
     return NULL;
 }
 
@@ -338,7 +380,7 @@ static void compute(entry *e) {
         size_t n = 0;
         char *err = NULL;
         char *blob = p->now(e->key, &n, &err);
-        if (blob || err) { publish(e, blob, n, err); return; }
+        if (blob || err) { publish(e, blob, n, err, 0); return; }
         if (!p->compute) { e->dirty = true; return; }   /* not there yet: invalidated when it is */
     }
     const char *folder = folder_of(e, p);
@@ -349,7 +391,7 @@ static void compute(entry *e) {
     j->key.path = yc_strdup(e->key.path);
     j->p = p;
     j->root = yc_strdup(folder);
-    j->extra = id_kind(p, e->key) == ID_THREAD_FOLDER ? extra_of(e) : e->key.kind == RK_AGENTS ? yc_agents_snapshot() : e->key.kind == RK_IMPORTS ? yc_import_known_sessions()
+    j->extra = e->key.kind == RK_WTSUMMARY ? yc_wt_summary_extra(e->key.id) : id_kind(p, e->key) == ID_THREAD_FOLDER ? extra_of(e) : e->key.kind == RK_AGENTS ? yc_agents_snapshot() : e->key.kind == RK_IMPORTS ? yc_import_known_sessions()
              : e->key.kind == RK_BACKUP ? yc_backup_old_ids(folder) : NULL;   /* a backup: its folder's threads, for their old ones */
     j->s.to = e->clients;   /* a streamed kind: its batches to the subscribers of now */
     j->s.ver = e->ver + 1;

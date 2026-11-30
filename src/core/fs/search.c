@@ -11,6 +11,7 @@
 #include "core/core_internal.h"
 #include "core/res.h"
 #include "core/sched.h"
+#include "core/git/gitops.h"
 #include "os/proc.h"
 #include "text/regex.h"
 #include "syntax/definition.h"
@@ -28,11 +29,18 @@
 
 /* the folder's files, one a line: git's list (tracked and untracked), with the ignored ones too
  * for YC_SEARCH_IGNORED */
-static char *list_files(const char *root, int flags) {
+/* NULL and *err: git failed (A4: said so, not "no hits"); NULL alone: not a repository */
+static char *list_files(const char *root, int flags, char **err) {
     char *list = NULL;
     char *ls[] = { "git", "ls-files", "--cached", "--others", "--exclude-standard", NULL };
     if (flags & YC_SEARCH_IGNORED) ls[4] = NULL;   /* --others without the exclusions: ignored files too */
-    yc_run(root, ls, NULL, &list, LIST_MAX);
+    *err = NULL;
+    int rc = yc_run(root, ls, NULL, &list, LIST_MAX);
+    if (rc != 0 || !list) {
+        free(list);
+        *err = rc ? yc_git_failure(root, rc) : yc_strdup(YC_T("core-git-too-much"));
+        return NULL;
+    }
     return list;
 }
 
@@ -162,7 +170,15 @@ void yc_res_search(const char *root, yc_rkey key, yc_res_stream *s) {
         if (sscanf(nav, "%1[du]\t%127[^\t]\t%63s", nav_mode, nav_name, lang_id) == 3) nav_origin = yc_syn_find(lang_id);
         if (!nav_origin) nav_mode[0] = 0;
     }
-    char *list = pat && !yc_res_stream_stopped(s) ? list_files(root, flags) : NULL;
+    char *list_err = NULL;
+    char *list = pat && !yc_res_stream_stopped(s) ? list_files(root, flags, &list_err) : NULL;
+    if (list_err) {   /* A4: git failed: the search says so ("\terror\t<reason>"), not that nothing matched */
+        const char *why = list_err[0] == YC_ERR_TRANSIENT[0] ? list_err + 1 : list_err;
+        yc_buf_puts(&c.out, "\terror\t");
+        for (const char *q = why; *q; q++) yc_buf_append(&c.out, *q == '\n' ? " " : q, 1);
+        yc_buf_puts(&c.out, "\n");
+        free(list_err);
+    }
     char *buf = NULL;
     for (char *path = list; path && *path && c.total < SEARCH_HITS_MAX && !c.stopped;) {
         char *nl = strchr(path, '\n');
@@ -217,7 +233,12 @@ static void replace_work(void *u) {
     replace_job *j = u;
     yc_search_pat *pat = yc_search_pat_new(j->query, j->flags & ~YC_SEARCH_NAV);
     char *list = NULL;
-    if (pat) list = list_files(j->root, j->flags);
+    char *list_err = NULL;
+    if (pat) list = list_files(j->root, j->flags, &list_err);
+    if (list_err) {   /* said as it is (the passing marker is the resources' only) */
+        if (list_err[0] == YC_ERR_TRANSIENT[0]) memmove(list_err, list_err + 1, strlen(list_err));
+        j->err = list_err;
+    }
     char *buf = NULL;
     for (char *path = list; path && *path;) {
         char *nl = strchr(path, '\n');
@@ -236,17 +257,8 @@ static void replace_work(void *u) {
             size_t out_n = 0;
             char *out = f && !memchr(buf, 0, n < 8000 ? n : 8000) ? yc_search_replace_buffer(pat, buf, n, j->repl, &out_n, &count) : NULL;
             if (out) {
-                char *tmp = yc_printf("%s.ycode-replace", full);
-                FILE *o = fopen(tmp, "wb");
-                bool ok = o && fwrite(out, 1, out_n, o) == out_n;
-                if (o) ok = fclose(o) == 0 && ok;
-                uv_fs_t req;
-                if (ok) { uv_fs_chmod(NULL, &req, tmp, (int)(st.st_mode & 07777), NULL); uv_fs_req_cleanup(&req); }
-                if (ok && uv_fs_rename(NULL, &req, tmp, full, NULL) == 0) { j->count += count; j->files++; }
-                else { remove(tmp); if (!j->err) j->err = yc_t("core-write-failed", path, NULL);
- }
-                if (ok) uv_fs_req_cleanup(&req);
-                free(tmp);
+                if (yc_write_atomic(full, out, out_n)) { j->count += count; j->files++; }   /* A6 */
+                else if (!j->err) j->err = yc_t("core-write-failed", path, NULL);
                 free(out);
             }
         }

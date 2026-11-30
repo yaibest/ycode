@@ -29,6 +29,13 @@ int64_t yc_rpc_request(yc_rpc *r, const char *method, yyjson_mut_doc *doc, yyjso
     return ++r->next_id;
 }
 
+int64_t yc_rpc_request_by(yc_rpc *r, const char *method, yyjson_mut_doc *doc, yyjson_mut_val *params, double seconds) {
+    (void)seconds;
+    return yc_rpc_request(r, method, doc, params);
+}
+
+void yc_rpc_expect(yc_rpc *r, const char *what, double seconds) { (void)r; (void)what; (void)seconds; }
+
 void yc_rpc_notify(yc_rpc *r, const char *method, yyjson_mut_doc *doc, yyjson_mut_val *params) { (void)r; (void)method; (void)params; yyjson_mut_doc_free(doc); }
 void yc_rpc_respond(yc_rpc *r, const char *id_json, yyjson_mut_doc *doc, yyjson_mut_val *result) { (void)r; (void)id_json; (void)result; yyjson_mut_doc_free(doc); }
 void yc_rpc_respond_error(yc_rpc *r, const char *id_json, int code, const char *message) { (void)r; (void)id_json; (void)code; (void)message; }

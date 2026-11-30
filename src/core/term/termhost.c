@@ -315,7 +315,8 @@ void yc_term_run_configs(int64_t root) {
 
 void yc_term_input(int64_t root, int slot, const char *data, size_t len) {
     term_host *h = host_of(root, false);
-    if (h && slot_ok(slot) && h->pty[slot]) yc_pty_write(h->pty[slot], data, len);
+    if (h && slot_ok(slot) && h->pty[slot] && !yc_pty_write(h->pty[slot], data, len))
+        yc_toast(YC_T("core-term-input-dropped"), 2);   /* the program is not reading: more than YC_PTY_INPUT_MAX waits */
 }
 
 void yc_term_resize(int64_t root, int slot, int cols, int rows) {

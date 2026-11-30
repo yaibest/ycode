@@ -323,8 +323,9 @@ static void commit_card(cui_ctx *ui, int64_t root) {
                 if (cbutton(ui, "commit-push", TR(git_commit_push), false, can)) commit(root, true);
                 cui_box(ui, .width = CUI_FILL) {}
                 if (M.git_busy) kit_spinner(ui, 14);
+                if (M.git_busy && M.git_net && kit_link(ui, "git-cancel", TR(git_cancel))) ui_cmd(CMD_GIT_CANCEL, 0, root, NULL, NULL, 0, 0);   /* C5 */
                 kit_dropdown(ui, "git-more", .icon = CUI_ICON_CHEVRON_DOWN, .tip = TR(common_more)) {
-                    if (kit_menu_item(ui, TR(git_push))) { M.git_busy = true; ui_cmd(CMD_GIT_PUSH, 0, root, NULL, NULL, 0, 0); }
+                    if (kit_menu_item(ui, TR(git_push))) { M.git_busy = M.git_net = true; ui_cmd(CMD_GIT_PUSH, 0, root, NULL, NULL, 0, 0); }
                     if (kit_menu_item(ui, TR(git_open_pr))) { M.git_busy = true; ui_cmd(CMD_GIT_PR, 0, root, NULL, NULL, 0, 0); }
                     if (kit_menu_item(ui, TR(git_tick_all))) for (int i = 0; i < M.ndiff; i++) set_skip(M.diff_files[i].path, is_other_repo(M.diff_files[i].path));
                     if (kit_menu_item(ui, TR(git_untick_all))) for (int i = 0; i < M.ndiff; i++) set_skip(M.diff_files[i].path, true);
@@ -846,6 +847,7 @@ bool ui_git_test_stage(int i, bool staged) {
 
 static bool diff_last_split;   /* self test: the diff tab showed both sides, with changes */
 bool ui_git_test_diff_split(void) { return diff_last_split; }
+void ui_git_test_reset(void) { diff_last_split = false; }
 
 /* Over a turn's changes while that turn waits for review (research/ycode-界面形态.html 4.6): what it
  * changed, and Accept (looked at: it waits no more), Undo this turn (back to before it: only when the

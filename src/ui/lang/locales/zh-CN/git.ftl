@@ -50,3 +50,4 @@ git-open-pr = 创建 PR…
 git-fix-with-agent = 交给 agent 修
 git-fix-prompt = 提交失败了，输出在下面。请修好导致失败的问题，但不要自己提交，也不要绕过钩子。
 git-dismiss = 关闭
+git-cancel = 取消
