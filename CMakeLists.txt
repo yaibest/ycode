@@ -74,7 +74,7 @@ set(YC_CORE
     src/core/mcp/http.c src/core/mcp/mcp.c
     src/core/agent/drv_acp.c src/core/agent/drv_claude.c src/core/agent/drv_codex.c
     src/core/git/gitops.c src/core/git/gitrepos.c src/core/git/jobs.c src/core/git/worktree.c src/core/git/wtname.c
-    src/core/fs/files.c src/core/fs/watch.c src/core/fs/backup.c src/core/fs/attach.c src/core/fs/search.c src/core/fs/format.c src/core/fs/formatters.c src/core/fs/perms.c
+    src/core/fs/files.c src/core/fs/watch.c src/core/fs/backup.c src/core/fs/attach.c src/core/fs/search.c src/core/fs/format.c src/core/fs/formatters.c src/core/fs/checkers.c src/core/fs/perms.c
     src/core/term/termhost.c src/core/term/runconfig.c)
 # ui: the client, on the UI thread
 set(YC_UI

@@ -1,0 +1,5 @@
+/x/a.js:4
+  foo(
+     ^
+
+SyntaxError: Unexpected end of input

@@ -49,6 +49,8 @@ static const row_def ROWS[] = {
     { SET_PAGE_EDITOR, TR_settings_group_display, TR_settings_sticky_scroll, TR_settings_sticky_scroll_desc, PREF_STICKY, CTL_SWITCH },
     { SET_PAGE_EDITOR, TR_settings_group_display, TR_settings_selection_spaces, TR_settings_selection_spaces_desc, PREF_SELECTION_SPACES, CTL_SWITCH },
     { SET_PAGE_EDITOR, TR_settings_group_display, TR_settings_smooth_caret, -1, PREF_CARET, CTL_SELECT },
+    { SET_PAGE_EDITOR, TR_settings_group_problems, TR_settings_problems, TR_settings_problems_desc, PREF_PROBLEMS, CTL_SWITCH },
+    { SET_PAGE_EDITOR, TR_settings_group_problems, TR_settings_problem_tools, TR_settings_problem_tools_desc, PREF_PROBLEM_TOOLS, CTL_SWITCH },
     { SET_PAGE_FILES, TR_settings_group_opening, TR_settings_preview_tabs, TR_settings_preview_tabs_desc, PREF_PREVIEW_TABS, CTL_SWITCH },
     { SET_PAGE_TERMINAL, TR_settings_group_font, TR_settings_terminal_font, TR_settings_terminal_font_desc, PREF_TERM_FONT, CTL_FONT },
     { SET_PAGE_TERMINAL, TR_settings_group_font, TR_settings_terminal_size, -1, PREF_TERM_SIZE, CTL_STEPPER },

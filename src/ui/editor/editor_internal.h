@@ -142,6 +142,9 @@ typedef struct ed_doc {
     bool syms_done;
     yc_problem *probs;                 /* lint step 1: its problems (syntax/lint.c) with its blocks, by line; NULL none */
     int nprobs;
+    const yc_problem *sp;              /* the ones shown this frame (ed_pick_problems): the file's on disk (RK_PROBLEMS, a checker's
+                                        * too) while it has no unsaved edits, else its own; not owned */
+    int nsp;
     ed_fd_state fd;                    /* its find bar (FD) */
     struct fold_motion {               /* a block folding or unfolding (Winc's fold animation, 160 ms) */
         bool on, folding;
@@ -179,7 +182,9 @@ typedef struct { uint64_t uid; unsigned long ver; bool has_blocks, has_syms; yc_
                  yc_problem *probs; int nprobs; } ed_an_result;   /* probs: with the blocks */
 #define ED_PROBLEMS 256   /* problems kept a document (lint); past them the rest not shown */
 int ed_lint(const char *text, size_t n, const yc_language *lang, const char *path, yc_problem **out);
-const char *ed_problem_text(const yc_problem *pr);   /* editor.c: what it says */   /* analysis.c: sorted by line */
+const char *ed_problem_text(const yc_problem *pr);   /* editor.c: what it says */
+void ed_pick_problems(void);   /* fold.c: D.sp, D.nsp for this frame */
+bool ed_fix_problems(void);    /* edmenu.c: the problems into the composer of the folder's thread (not sent) */   /* analysis.c: sorted by line */
 /* text is taken (freed by the analysis); false: no thread (it was freed: work it out inline) */
 bool ed_an_submit(uint64_t uid, unsigned long ver, char *text, size_t n, const yc_language *lang, const yc_language *sym_lang,
                   bool blocks, bool syms, const char *path);

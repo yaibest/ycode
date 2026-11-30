@@ -862,6 +862,38 @@ static void *marks_decode(const ui_res *r) {
     return mk;
 }
 
+/* RK_PROBLEMS: "line \t col \t len \t level \t rule \t source \t text" a line (core/fs/checkers.c) */
+static void *problems_decode(const ui_res *r) {
+    ui_problems *ps = calloc(1, sizeof *ps);
+    if (!ps) abort();
+    int cap = 0;
+    for (const char *line = r->blob; line && *line;) {
+        const char *nl = strchr(line, '\n');
+        size_t n = nl ? (size_t)(nl - line) : strlen(line);
+        char row[512];
+        snprintf(row, sizeof row, "%.*s", (int)(n < sizeof row - 1 ? n : sizeof row - 1), line);
+        char *f[7] = { 0 };
+        int k = 0;
+        for (char *q = row; k < 7 && q;) { f[k++] = q; char *tab = k < 7 ? strchr(q, '\t') : NULL; if (tab) { *tab = 0; q = tab + 1; } else q = NULL; }
+        if (k == 7 && ps->n < 256) {
+            if (ps->n == cap) { cap = cap ? cap * 2 : 16; ps->p = realloc(ps->p, sizeof *ps->p * (size_t)cap); if (!ps->p) abort(); }
+            yc_problem *pr = &ps->p[ps->n++];
+            memset(pr, 0, sizeof *pr);
+            pr->line = (uint32_t)strtoul(f[0], NULL, 10);
+            pr->col = (uint32_t)strtoul(f[1], NULL, 10);
+            pr->len = (uint32_t)strtoul(f[2], NULL, 10);
+            pr->level = (uint8_t)atoi(f[3]);
+            pr->rule = (uint8_t)atoi(f[4]);
+            snprintf(pr->source, sizeof pr->source, "%s", f[5]);
+            snprintf(pr->arg, sizeof pr->arg, "%s", f[6]);
+        }
+        line = nl ? nl + 1 : NULL;
+    }
+    return ps;
+}
+
+static void problems_free(void *data) { ui_problems *ps = data; if (ps) free(ps->p); free(ps); }
+
 static void marks_free(void *data) {
     ui_marks *mk = data;
     free(mk->m);
@@ -1361,6 +1393,7 @@ const ui_paths *model_file_index(int64_t root, int prio, uint64_t *ver) {
 
 void model_res_kinds(void) {
     ui_res_kind_set(RK_MARKS, &(ui_res_kind){ .decode = marks_decode, .free_data = marks_free });
+    ui_res_kind_set(RK_PROBLEMS, &(ui_res_kind){ .decode = problems_decode, .free_data = problems_free });
     ui_res_kind_set(RK_DIR, &(ui_res_kind){ .decode = dir_decode, .free_data = dir_free });
     ui_res_kind_set(RK_ITEMS, &(ui_res_kind){ .changed = items_changed, .dropped = items_dropped });
     ui_res_kind_set(RK_PAGE, &(ui_res_kind){ .decode = page_decode, .free_data = page_free, .changed = page_changed });

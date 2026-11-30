@@ -64,3 +64,56 @@ void ask_agent(void) {
     else ui_tab_open_thread(t->id);
     free(code);
 }
+
+/* lint step 2, "Fix the problems": the file's errors and warnings as a message in the composer of the thread on its
+ * folder (as ask_agent finds it), each "path:line: what  `the line`"; not sent: the person reads it first */
+#define FIX_MAX 20   /* problems in the message; past them "and N more" */
+bool ed_fix_problems(void) {
+    int n = 0;
+    for (int k = 0; k < D.nsp; k++) n += D.sp[k].level <= YC_PROB_WARNING;
+    if (!D.text || !n) return false;
+    ui_thread *t = M.selected > 0 ? model_thread(M.selected) : NULL;
+    if (t && t->root != D.root) t = NULL;
+    for (int i = 0; i < M.nthreads && !t; i++) if (M.threads[i]->root == D.root) t = M.threads[i];
+    ui_project *pr = model_root_project(D.root);
+    bool draft = !t && pr && pr->root == D.root;
+    if (draft) t = model_draft(pr->id, true);
+    if (!t) {
+        yc_replace(&M.toast_text, TRS(editor_ask_no_thread, TS("keys", ui_keys(UI_K_NEW_THREAD))));
+        M.toast_tone = 0;
+        return false;
+    }
+    yc_buf b = { 0 };
+    char *head = yc_printf("%s%s\n", ui_draft(t)[0] ? "\n\n" : "", TRS(editor_fix_head, TS("path", D.path ? D.path : "")));
+    yc_buf_puts(&b, head);
+    free(head);
+    int shown = 0;
+    for (int k = 0; k < D.nsp && shown < FIX_MAX; k++) {
+        const yc_problem *p = &D.sp[k];
+        if (p->level > YC_PROB_WARNING) continue;
+        char code[200] = "";
+        if (p->line < yc_text_lines(D.text)) {
+            size_t ls = yc_text_line_start(D.text, p->line), le = yc_text_line_end(D.text, p->line);
+            size_t len = le - ls < sizeof code - 1 ? le - ls : sizeof code - 1;
+            char *c = yc_text_dup(D.text, ls, len);
+            size_t i = 0;
+            while (c[i] == ' ' || c[i] == '\t') i++;
+            snprintf(code, sizeof code, "%s", c + i);
+            free(c);
+        }
+        char *row = yc_printf("- %s:%u: %s%s%s%s\n", D.path ? D.path : "", p->line + 1, ed_problem_text(p), code[0] ? "  `" : "", code, code[0] ? "`" : "");
+        yc_buf_puts(&b, row);
+        free(row);
+        shown++;
+    }
+    if (n > shown) { char *more = yc_printf("%s\n", TRS(editor_fix_more, TN("n", n - shown))); yc_buf_puts(&b, more); free(more); }
+    size_t used = strlen(ui_draft(t));
+    bool fits = used + b.len < UI_DRAFT_CAP;
+    if (fits) memcpy(ui_draft(t) + used, b.p, b.len + 1);
+    yc_buf_free(&b);
+    if (!fits) { yc_replace(&M.toast_text, TR(editor_ask_too_long)); M.toast_tone = 2; return false; }
+    if (draft) ui_new_thread(pr->id, false);
+    else ui_tab_open_thread(t->id);
+    t->want_focus = true;
+    return true;
+}

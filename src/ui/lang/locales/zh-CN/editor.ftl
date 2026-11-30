@@ -27,3 +27,6 @@ editor-problem-bracket = “{ $b }”没有配对的括号
 editor-problem-unclosed = 字符串或注释从这里开始，一直没有结束
 editor-problem-conflict = 文件里留着合并冲突
 editor-problem-json = 这里的 JSON 无法解析：{ $msg }
+editor-problem-tool = { $tool }：{ $msg }
+editor-fix-head = 修复 { $path } 里的这些问题：
+editor-fix-more = （还有 { $n } 个）

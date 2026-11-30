@@ -242,6 +242,22 @@ static void rank_bookmarks(void) {
     if (P.sel >= P.nhits) P.sel = P.nhits ? P.nhits - 1 : 0;
 }
 
+/* "!...": the open file's problems (lint step 2), errors and warnings first, by a fuzzy match of what they say */
+static void rank_problems(void) {
+    const yc_problem *pr;
+    int n = ui_editor_problems(&pr);
+    char needle[256];
+    size_t nq = yc_fuzzy_normalize(P.query + 1, needle, sizeof needle);
+    P.nhits = 0;
+    for (int pass = 0; pass < 2; pass++)
+        for (int i = 0; i < n && P.nhits < PICKER_ROWS; i++) {
+            if ((pass == 0) != (pr[i].level <= YC_PROB_WARNING)) continue;
+            if (nq && yc_fuzzy_score(needle, nq, ui_editor_problem_text(&pr[i]), NULL) < 0) continue;
+            P.hits[P.nhits++] = i;
+        }
+    if (P.sel >= P.nhits) P.sel = P.nhits ? P.nhits - 1 : 0;
+}
+
 /* "@...": the open file's symbols, by a fuzzy match of their names; in file order with no name */
 static void rank_symbols(void) {
     int n = 0;
@@ -418,6 +434,15 @@ static void choose(int64_t root, int i) {
             M.files.goto_len = (int)strlen(y->name);
             ui_editor_focus_next();
         }
+    } else if (P.query[0] == '!') {   /* to a problem */
+        const yc_problem *pr;
+        int n = ui_editor_problems(&pr);
+        if (i >= 0 && i < P.nhits && P.hits[i] < n) {
+            M.files.goto_line = (int)pr[P.hits[i]].line + 1;
+            M.files.goto_at = (int)pr[P.hits[i]].col;
+            M.files.goto_len = (int)pr[P.hits[i]].len;
+            ui_editor_focus_next();
+        }
     } else if (P.query[0] == '*') {   /* to a bookmark's line */
         const size_t *lines;
         int n = ui_editor_bookmarks(&lines);
@@ -570,14 +595,15 @@ void ui_picker(cui_ctx *ui, float width) {
     bool command_mode = P.query[0] == '>';
     int64_t root = model_current_root();   /* the folder's files: the selected thread's, else the project's */
     if (!root && !command_mode) { P.open = false; return; }
-    bool line_mode = P.query[0] == ':', symbol_mode = P.query[0] == '@', mark_mode = P.query[0] == '*';
-    bool file_mode = !command_mode && !line_mode && !symbol_mode && !mark_mode;
+    bool line_mode = P.query[0] == ':', symbol_mode = P.query[0] == '@', mark_mode = P.query[0] == '*', problem_mode = P.query[0] == '!';
+    bool file_mode = !command_mode && !line_mode && !symbol_mode && !mark_mode && !problem_mode;
     IX = file_mode ? model_file_index(root, YC_PRIO_VISIBLE, &IX_ver) : NULL;   /* only while it lists files */
     if (!IX) IX_ver = 0;
     if (P.open) {   /* (Escape below may close it this frame) */
         if (command_mode) rank_commands();
         else if (symbol_mode) rank_symbols();
         else if (mark_mode) rank_bookmarks();
+        else if (problem_mode) rank_problems();
         else if (!line_mode) { if (!rank(false)) cui_request_wakeup(ui, 0); }   /* U9: more of the index next frame */
         else P.nhits = 0;
         /* Escape: it fades out from this frame on; returning here left one frame with no card at all
@@ -601,6 +627,7 @@ void ui_picker(cui_ctx *ui, float width) {
     if (command_mode) TRF(bp.count, sizeof bp.count, picker_commands, TN("n", P.nhits));
     else if (symbol_mode) TRF(bp.count, sizeof bp.count, picker_symbols, TN("n", P.nhits));
     else if (mark_mode) TRF(bp.count, sizeof bp.count, picker_bookmarks, TN("n", P.nhits));
+    else if (problem_mode) TRF(bp.count, sizeof bp.count, picker_problems, TN("n", P.nhits));
     else if (!line_mode && P.query[0]) {
         char shown[24];
         snprintf(shown, sizeof shown, "%d%s", P.nhits, P.nhits == PICKER_ROWS ? "+" : "");
@@ -655,6 +682,25 @@ void ui_picker(cui_ctx *ui, float width) {
                     if (!P.nhits)
                         cui_row(ui, .width = CUI_FILL, .height = CUI_PX(PICKER_ROW), .pad_left = PICKER_TEXT_X - 6, .align = CUI_ALIGN_CENTER) {
                             kit_text(ui, ns ? TR(picker_no_symbol) : TR(picker_no_symbols), .tone = KIT_TONE_DIM, .nowrap = true);
+                        }
+                }
+                if (problem_mode) {   /* a problem: what it says, its line at the right */
+                    const yc_problem *pr;
+                    int np = ui_editor_problems(&pr);
+                    for (int i = 0; i < P.nhits && P.hits[i] < np; i++) {
+                        command_paint cp;
+                        memset(&cp, 0, sizeof cp);
+                        snprintf(cp.name, sizeof cp.name, "%s", ui_editor_problem_text(&pr[P.hits[i]]));
+                        TRF(cp.keys, sizeof cp.keys, picker_line, TN("line", pr[P.hits[i]].line + 1));
+                        cp.selected = i == P.sel;
+                        char id[24];
+                        snprintf(id, sizeof id, "pprob-%d", i);
+                        cp.hovered = ui_hovering(ui, id);
+                        if (ui_painted(ui, id, CUI_FILL, CUI_PX(PICKER_ROW), paint_command_row, &cp, sizeof cp).clicked && P.open) chosen = i;
+                    }
+                    if (!P.nhits)
+                        cui_row(ui, .width = CUI_FILL, .height = CUI_PX(PICKER_ROW), .pad_left = 8, .align = CUI_ALIGN_CENTER) {
+                            kit_text(ui, TR(picker_no_problems), .tone = KIT_TONE_DIM, .nowrap = true);
                         }
                 }
                 if (mark_mode) {   /* a bookmark: its line's text, the line number at the right */
@@ -728,6 +774,7 @@ void ui_picker(cui_ctx *ui, float width) {
 }
 
 /* self test: the query typed, then Enter */
+int ui_picker_test_hits(void) { return P.nhits; }   /* self test: the rows it lists */
 void ui_picker_test_query(const char *q) { snprintf(P.query, sizeof P.query, "%s", q); P.sel = 0; }
 void ui_picker_test_enter(void) {
     int64_t root = model_current_root();
@@ -735,6 +782,7 @@ void ui_picker_test_enter(void) {
     if (P.query[0] == '>') rank_commands();
     else if (P.query[0] == '@') rank_symbols();   /* as the picker ranks what it shows */
     else if (P.query[0] == '*') rank_bookmarks();
+    else if (P.query[0] == '!') rank_problems();
     else if (P.query[0] != ':') rank(true);
     choose(root, P.sel);
 }

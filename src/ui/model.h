@@ -4,6 +4,7 @@
 
 #include "proto/msg.h"
 #include "proto/items.h"   /* yc_review */
+#include "syntax/lint.h"   /* yc_problem */
 #include "base/util.h"
 #include <cui/cui.h>
 #include <stdbool.h>
@@ -149,6 +150,7 @@ typedef struct { cui_line_mark *m; int n; } ui_marks;
 /* RK_BRANCHES decoded (model.c): l local, r remote, t tag */
 struct ui_branch { char kind; char *name; bool current; };
 typedef struct { struct ui_branch *b; int n; } ui_branches;
+typedef struct { yc_problem *p; int n; } ui_problems;   /* RK_PROBLEMS decoded (lint step 2) */
 
 typedef struct {
     char *id, *name, *detail;

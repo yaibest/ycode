@@ -27,3 +27,9 @@ editor-problem-bracket = “{ $b }” does not pair with another bracket
 editor-problem-unclosed = A string or comment starts here and is never closed
 editor-problem-conflict = A merge conflict is left in the file
 editor-problem-json = JSON does not parse here: { $msg }
+editor-problem-tool = { $tool }: { $msg }
+editor-fix-head = Fix these problems in { $path }:
+editor-fix-more = { $n ->
+    [one] (and one more)
+   *[other] (and { $n } more)
+}

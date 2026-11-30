@@ -873,6 +873,47 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.6;
             break;
         }
+        if (getenv("YCODE_SELFTEST_LINTTOOLS") && yc_now() - S.step_t > 1.5) {
+            /* lint step 2: a saved Python file with a syntax error (not a language of ycode's own bracket rule): the installed
+             * checker's error (ruff or python3, RK_PROBLEMS), in the list ("!"), and "Fix the problems" into the composer */
+            static int phase, errors, listed, fixed;
+            static char source[32];
+            static double at;
+            ui_doc_status d;
+            bool shown = ui_editor_status(&d);
+            if (phase == 0) { at = yc_now(); phase = 1; break; }
+            if (phase == 1) {
+                if (STILL_WAITING((!shown || d.errors < 1), at, 20)) break;
+                errors = d.errors;
+                const yc_problem *pr;
+                int n = ui_editor_problems(&pr);
+                for (int i = 0; i < n; i++) if (pr[i].source[0]) snprintf(source, sizeof source, "%s", pr[i].source);
+                ui_picker_open(ui);
+                ui_picker_test_query("!");
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {
+                if (yc_now() - at < 0.6) break;
+                listed = ui_picker_test_hits();
+                shot("lint-tools");
+                phase = 3; break;
+            }
+            if (phase == 3) {
+                if (S.shot_pending) break;
+                ui_picker_test_close(ui);
+                fixed = ui_editor_test_fix();
+                phase = 4; break;
+            }
+            ui_thread *w = model_thread(M.selected);
+            ui_project *pp = !w && M.draft_project ? model_project(M.draft_project) : NULL;
+            ui_thread *d2 = w ? w : pp ? model_draft(pp->id, false) : NULL;
+            bool in_composer = d2 && strstr(ui_draft_text(d2), "bad.py:1:");
+            fprintf(stderr, "selftest: linttools errors=%d source=%s listed=%d fixed=%d in_composer=%d\n", errors, source, listed > 0, fixed, in_composer);
+            if (d2) ui_draft(d2)[0] = 0;
+            clear_env("YCODE_SELFTEST_LINTTOOLS");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_LINT") && yc_now() - S.step_t > 1.5) {
             /* lint step 1: the open file (src/bad.c, a "(" never closed on its line 3) has one error: the status bar's
              * count, F8 to it, the wavy line (shot lint) */
@@ -939,6 +980,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 phase = 5; break;
             }
             if (S.shot_pending) break;
+            for (int i = M.ntabs - 1; i >= 0; i--)   /* the split undone: the next scenarios see one pane */
+                if (M.tabs[i].kind == TAB_FILE && M.tabs[i].path && !strcmp(M.tabs[i].path, "src/main.c")) ui_tab_close(i);
             clear_env("YCODE_SELFTEST_FINDPANES");
             S.step_t = yc_now() - 1.0;
             break;

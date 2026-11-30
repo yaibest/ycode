@@ -40,6 +40,7 @@
  *     backup.c        the editor's unsaved text kept in the data dir
  *     attach.c        pictures pasted into the composer, kept in the data dir
  *     search.c        search across the folder, RK_SEARCH streamed from the pool (matching: text/searchmatch.c); replace all
+ *     checkers.c      a file's problems on disk: ycode's checks and an installed checker (RK_PROBLEMS, lint step 2)
  *     format.c        formatting a document with its language's installed formatter (formatters.c: which, by extension)
  *     perms.c         the system's permissions for what the core's programs touch (RK_PERMS; os/perms.h): whose they are, Full Disk Access
  *   term/             shells

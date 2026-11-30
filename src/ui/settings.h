@@ -37,6 +37,8 @@ enum {
     PREF_TERM_FONT,         /* terminal.fontFamily: the terminal's; none the editor's */
     PREF_STARTED_AT_ONCE,   /* agents.startedAtOnce: threads started by agents that work at once (G46; the core reads it) */
     PREF_WT_START,          /* git.worktreeStart: head, remote (a new worktree's start when the project has none remembered) */
+    PREF_PROBLEMS,          /* editor.problems: the editor shows the file's problems (lint) */
+    PREF_PROBLEM_TOOLS,     /* editor.problemTools: the installed checkers too (the core reads it, core/fs/checkers.c) */
     PREF_COUNT
 };
 

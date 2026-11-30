@@ -22,6 +22,11 @@ picker-bookmarks = { $n ->
     [one] { $n } bookmark
    *[other] { $n } bookmarks
 }
+picker-problems = { $n ->
+    [one] { $n } problem
+   *[other] { $n } problems
+}
+picker-no-problems = No problems in this file
 picker-go-to-line = Go to line { $line }
 picker-line = Line { $line }
 picker-nav-line = line { $line }

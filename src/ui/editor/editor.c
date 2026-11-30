@@ -785,22 +785,22 @@ bool ui_editor_input(cui_ctx *ui, const cui_input_event *e) {   /* to the editor
 
 /* the next (dir 1) or previous error or warning from the caret's line, around the end; the caret to it */
 static void problem_step(int dir) {
-    if (!D.text || !D.nprobs) return;
+    if (!D.text || !D.nsp) return;
     size_t cl = yc_text_line_of(D.text, D.caret), cc = D.caret - yc_text_line_start(D.text, cl);
     int pick = -1;
     for (int pass = 0; pass < 2 && pick < 0; pass++)
-        for (int k = 0; k < D.nprobs && pick < 0; k++) {
-            int i = dir > 0 ? k : D.nprobs - 1 - k;
-            const yc_problem *pr = &D.probs[i];
+        for (int k = 0; k < D.nsp && pick < 0; k++) {
+            int i = dir > 0 ? k : D.nsp - 1 - k;
+            const yc_problem *pr = &D.sp[i];
             if (pr->level > YC_PROB_WARNING) continue;
             bool after = pr->line > cl || (pr->line == cl && pr->col > cc), before = pr->line < cl || (pr->line == cl && pr->col < cc);
             if (pass == 1 || (dir > 0 ? after : before)) pick = i;   /* the second pass: around the end */
         }
     if (pick < 0) return;
-    size_t at = yc_text_line_start(D.text, D.probs[pick].line) + D.probs[pick].col;
+    size_t at = yc_text_line_start(D.text, D.sp[pick].line) + D.sp[pick].col;
     if (at > yc_text_len(D.text)) at = yc_text_len(D.text);
     D.anchor = D.caret = at;
-    unfold_around(D.probs[pick].line);
+    unfold_around(D.sp[pick].line);
     D.reveal = true;
 }
 
@@ -812,6 +812,7 @@ const char *ed_problem_text(const yc_problem *pr) {
     case YC_RULE_CONFLICT: return TR(editor_problem_conflict);
     case YC_RULE_JSON: return TRS(editor_problem_json, TS("msg", pr->arg));
     case YC_RULE_TODO: return pr->arg;
+    case YC_RULE_TOOL: return TRS(editor_problem_tool, TS("tool", pr->source), TS("msg", pr->arg));   /* its words as they are */
     }
     return "";
 }
@@ -1371,6 +1372,7 @@ static void editor_frame(cui_ctx *ui) {
         D.sx -= dx * lh * 2;
     }
     refresh_blocks();
+    ed_pick_problems();
     if (M.files.goto_line > 0 && !frame_idle) {
         unfold_around((size_t)(M.files.goto_line - 1));
         D.sy = (double)row_of((size_t)(M.files.goto_line - 1)) * lh - D.area.h / 3;
@@ -1581,12 +1583,12 @@ static void editor_frame(cui_ctx *ui) {
             }
         dl->np = 0;   /* lint: the problems of this line (sorted by line: a binary search for its first) */
         dl->pdot = -1;
-        if (D.nprobs) {
-            int lo = 0, hi = D.nprobs;
-            while (lo < hi) { int mid = (lo + hi) / 2; if (D.probs[mid].line < ln) lo = mid + 1; else hi = mid; }
+        if (D.nsp) {
+            int lo = 0, hi = D.nsp;
+            while (lo < hi) { int mid = (lo + hi) / 2; if (D.sp[mid].line < ln) lo = mid + 1; else hi = mid; }
             size_t ls = yc_text_line_start(D.text, ln), le = yc_text_line_end(D.text, ln);
-            for (int k = lo; k < D.nprobs && D.probs[k].line == ln; k++) {
-                const yc_problem *pr = &D.probs[k];
+            for (int k = lo; k < D.nsp && D.sp[k].line == ln; k++) {
+                const yc_problem *pr = &D.sp[k];
                 if (pr->level > YC_PROB_WARNING) continue;   /* hints and TODOs: the list's, not drawn */
                 if (dl->pdot < 0 || pr->level < dl->pdot) dl->pdot = pr->level;
                 if (dl->np == 4) continue;
@@ -1703,7 +1705,9 @@ static void editor_frame(cui_ctx *ui) {
             if (kit_menu_item(ui, TR(editor_bookmarks), .keys = UI_K_BOOKMARKS)) ui_picker_open_query(ui, "*");
             kit_menu_separator(ui);
             if (kit_menu_item(ui, TR(cmd_format), .keys = UI_K_FORMAT, .disabled = !editable)) format_doc();
-            kit_menu_item(ui, TR(editor_fix), .disabled = true);   /* no diagnostics yet */
+            bool any = false;   /* lint step 2: the problems shown, into the composer */
+            for (int k = 0; k < D.nsp && !any; k++) any = D.sp[k].level <= YC_PROB_WARNING;
+            if (kit_menu_item(ui, TR(editor_fix), .disabled = !any)) ed_fix_problems();
             kit_menu_separator(ui);
             if (kit_menu_item(ui, TR(cmd_cut), .keys = UI_K_CUT, .disabled = !editable)) copy_selection(true);
             if (kit_menu_item(ui, TR(cmd_copy), .keys = UI_K_COPY)) copy_selection(false);
@@ -1720,11 +1724,11 @@ static void editor_frame(cui_ctx *ui) {
     if (r.hovered) cui_set_cursor(ui, over_bar || over_hbar || over_control(ui, r.rect) ? CUI_CURSOR_ARROW : CUI_CURSOR_TEXT);
     D.area = r.rect;
     pointer(ui, r, over_bar || over_hbar || D.hbar_drag);
-    if (r.hovered && D.nprobs && !D.selecting) {   /* lint: the problem under the pointer, in a tooltip */
+    if (r.hovered && D.nsp && !D.selecting) {   /* lint: the problem under the pointer, in a tooltip */
         size_t at = at_point(ui, cui_mouse_pos(ui));
         size_t ln = yc_text_line_of(D.text, at), col = at - yc_text_line_start(D.text, ln);
-        for (int k = 0; k < D.nprobs; k++) {
-            const yc_problem *pr = &D.probs[k];
+        for (int k = 0; k < D.nsp; k++) {
+            const yc_problem *pr = &D.sp[k];
             if (pr->line != ln || pr->level > YC_PROB_WARNING) continue;
             size_t end = pr->len ? pr->col + pr->len : (size_t)-1;
             if (col + 1 < pr->col || col > end) continue;
@@ -1799,7 +1803,7 @@ bool ui_editor_status(ui_doc_status *s) {
     s->selected = D.caret > D.anchor ? D.caret - D.anchor : D.anchor - D.caret;
     s->read_only = D.read_only || D.locked;
     s->can_lock = !D.read_only;   /* read only by its own state (too large): no switch */
-    for (int k = 0; k < D.nprobs; k++) { s->errors += D.probs[k].level == YC_PROB_ERROR; s->warnings += D.probs[k].level == YC_PROB_WARNING; }
+    for (int k = 0; k < D.nsp; k++) { s->errors += D.sp[k].level == YC_PROB_ERROR; s->warnings += D.sp[k].level == YC_PROB_WARNING; }
     /* the line ending and the indent: worked out when the file opens (as Winc does), not on each key */
     static const yc_text *seen_text;
     static bool crlf;
@@ -2003,7 +2007,10 @@ bool ui_editor_has_text(const char *s) {
 /* for the self test: find, replace every match, report how many were found and remain */
 /* self test: the find bar open on a query, its filter on or off */
 long ui_editor_find_runs(void) { return ed_find_runs; }
-void ui_editor_test_next_problem(void) { problem_step(1); }   /* self test: F8 */   /* self test (U12): searches run */
+int ui_editor_problems(const yc_problem **out) { *out = D.text ? D.sp : NULL; return D.text ? D.nsp : 0; }   /* the open file's, as shown */
+const char *ui_editor_problem_text(const yc_problem *pr) { return ed_problem_text(pr); }
+void ui_editor_test_next_problem(void) { problem_step(1); }   /* self test: F8 */
+bool ui_editor_test_fix(void) { return ed_fix_problems(); }   /* self test: the menu's "Fix the problems" */   /* self test (U12): searches run */
 
 void ui_editor_test_filter(const char *q, bool only) {
     find_open(false);

@@ -51,3 +51,12 @@
 ## 编辑器里的问题（lint 第 1 步，2026-11-30）
 
 问题和折叠块一起算（`fold.c` 的 `ed_an_want`：64 KB 以下当场算，更大的在分析线程上，`analysis.c` 的 `ed_lint` 按行排序，每个文档最多 `ED_PROBLEMS` 256 条），存在 `ed_doc.probs`。构建可见行时按行二分找到这一行的问题（错误和警告；提示和 TODO 只进以后的列表），画在 `paint_editor` 里：问题范围下面一条波浪线（错误色、警告色），行号栏左边一个点（这一行最重的级别）；长度为 0 的（“没结束”）从列开始到行尾，在行尾时一个字宽。悬停时 tooltip 说是什么问题（`ed_problem_text`：括号、没结束、冲突用界面的话，JSON 解析器的原话照原样）。F8 / ⇧F8 跳到下一个 / 上一个（`keys.c` 的 `UI_K_NEXT_PROBLEM`、`UI_K_PREV_PROBLEM`，到头绕回），状态栏有问题时多一项“✕ 2 ⚠ 1”。自测 LINT。设置里的开关和问题列表在第 2 步。
+
+## 磁盘上的问题和本机的检查工具（lint 第 2 步，2026-11-30）
+
+- **`RK_PROBLEMS`**（root、路径；BULK 车道，`WATCH_PARENT` 文件变了就重算；`core/fs/checkers.c`）：读文件（2 MB 以内、不是二进制），先跑 ycode 自己的检查，再找这个扩展名第一个装了的检查工具（登录 shell 的 PATH 里）：Python 是 `ruff check --output-format=concise`，没有就 `python3 -I -c`（只 `ast.parse`，不运行文件）；JavaScript 是 `node --check`；Shell 是 `shellcheck -f gcc`，没有就 `bash -n`；Go 是 `gofmt -e -l`。都只解析、不执行项目的代码、不读项目的配置（ruff 的配置是纯数据），所以不需要信任确认；每个 10 秒截止，输出最多 256 KB。工具在某行报了错误时，ycode 自己在同一行的错误不再列出。输出的解析器是纯函数（`yc_checker_parse`：类似 gcc 的 `路径:行:列: 级别: 文字`，Windows 的 `C:` 不会被当成行号；`node --check` 的 “路径:行” 加 “SyntaxError: …”；`bash -n` 的 “: line N: …”；ruff 的语法错误不带 “error:”，按开头的 `SyntaxError` 或 0.15 的 `invalid-syntax:` 认成错误），`fuzz_checkers`。设置 `editor.problemTools` 在 loop 上读好，经资源的 extra 交给线程池（设置不是线程安全的）。
+- **编辑器显示哪一份**（`fold.c` 的 `ed_pick_problems`）：文档和磁盘一致时显示 `RK_PROBLEMS`（含工具的），有未保存改动时只显示自己算的；悬停时工具的问题写成“工具名：原话”。设置 `editor.problems`（编辑器页“问题”组）关掉就都不显示。
+- **问题列表**：快速打开以 `!` 开头列出当前文件的问题，错误和警告在前，可以按文字过滤，选中跳到那一行那一列。
+- **修复问题**：右键菜单的“修复问题”有问题时可用，把“修复 path 里的这些问题：”加每条“- path:行: 文字  `那一行代码`”（最多 20 条，再多写还有几个）追加到这个文件夹的会话的输入框（和“问 agent”找会话的方式一样，没有会话就用草稿），**不发送**。
+- 自测 LINTTOOLS（保存过的、语法错误的 Python 文件：ruff 或 python3 的错误、`!` 列表、修复进输入框）。FINDPANES 结束时关掉分出去的窗格，免得后面的场景状态栏读到别的窗格。
+- 没做：状态栏的计数点开问题列表（现在用 `!`）。

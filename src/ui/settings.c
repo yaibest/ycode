@@ -43,6 +43,8 @@ static ui_pref_def defs[PREF_COUNT] = {   /* const but for init: the self tests'
     [PREF_CODE_FONT] = { "editor.fontFamily", PREF_FONT, 0, 0, 1, NULL },
     [PREF_TERM_FONT] = { "terminal.fontFamily", PREF_FONT, 0, 0, 1, NULL },
     [PREF_WT_START] = { "git.worktreeStart", PREF_CHOICE, 0, 0, 1, wt_starts },
+    [PREF_PROBLEMS] = { "editor.problems", PREF_SWITCH, 1, 0, 1, NULL },
+    [PREF_PROBLEM_TOOLS] = { "editor.problemTools", PREF_SWITCH, 1, 0, 1, NULL },   /* the core reads it */
 };
 
 static struct {

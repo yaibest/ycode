@@ -271,6 +271,8 @@ enum {
                           (1: ycode made it and no other thread uses it), "changed \t N" (uncommitted files: in the snapshot),
                           "ahead \t M" (commits past where it started: the branch stays), "ignored \t K \t bytes" (not in the snapshot:
                           gone with it), then up to 5 of those paths */
+    RK_PROBLEMS,       /* id a root, path a file: its problems on disk (core/fs/checkers.c: ycode's checks and an installed checker),
+                          a line each: "line \t col \t len \t level \t rule \t source \t text" (syntax/lint.h's; 0-based), by line */
     RK_KINDS
 };
 enum { RES_SNAP = 1, RES_DELTA, RES_SAME, RES_ERROR, RES_GONE };

@@ -252,7 +252,7 @@ int ui_search_test_hits(int *files, bool *running);   /* self test: the hits so 
 /* ---- quick open (picker.c, fuzzy.c) ---- */
 
 void ui_picker_open(cui_ctx *ui);                /* ⌘P */
-void ui_picker_open_query(cui_ctx *ui, const char *q);   /* open with a query: ">" commands, "@" symbols, "*" bookmarks */
+void ui_picker_open_query(cui_ctx *ui, const char *q);   /* open with a query: ">" commands, "@" symbols, "*" bookmarks, "!" problems */
 bool ui_picker_shown(void);
 void ui_picker_note_opened(const char *path);
 bool ui_branch_card_open(cui_ctx *ui);
@@ -267,6 +267,7 @@ int ui_picker_test_index(void);   /* self test: the file index's size */
 bool ui_picker_test_has_keys(void);   /* a file opened: quick open lists it first */
 void ui_picker(cui_ctx *ui, float width);        /* the card, in the main card's top layer */
 void ui_picker_test_query(const char *q);
+int ui_picker_test_hits(void);
 void ui_picker_test_enter(void);   /* a line icon on a hover fill; true when clicked */
 bool ui_hovering(cui_ctx *ui, const char *id);           /* the pointer is over what ui_painted drew under id last frame */
 cui_canvas_result ui_painted(cui_ctx *ui, const char *id, cui_size w, cui_size h, cui_paint_fn paint, const void *data, size_t size);
@@ -515,7 +516,10 @@ void ui_editor_test_format(void);
 bool ui_editor_test_drew(cui_ctx *ui, const char *path, char *first, size_t cap);   /* self test: that file drawn this frame or the last, its first line then */
 #define YC_EDITOR_SLOTS 4   /* the editor's panes (editor_internal.h YC_EDITORS) */
 long ui_editor_find_runs(void);
-void ui_editor_test_next_problem(void);   /* self test: F8 (lint) */   /* self test: the find bar's searches run so far (U12) */
+int ui_editor_problems(const yc_problem **out);   /* the open file's problems as shown (lint), by line */
+const char *ui_editor_problem_text(const yc_problem *pr);
+void ui_editor_test_next_problem(void);   /* self test: F8 (lint) */
+bool ui_editor_test_fix(void);            /* self test: "Fix the problems" */   /* self test: the find bar's searches run so far (U12) */
 void ui_editor_test_filter(const char *q, bool only);
 bool ui_editor_test_menu_open(cui_ctx *ui);
 

@@ -10,13 +10,13 @@
 #include <stdint.h>
 
 enum { YC_PROB_ERROR = 0, YC_PROB_WARNING, YC_PROB_HINT, YC_PROB_INFO };
-enum { YC_RULE_BRACKET = 1, YC_RULE_UNCLOSED, YC_RULE_CONFLICT, YC_RULE_JSON, YC_RULE_TODO };
+enum { YC_RULE_BRACKET = 1, YC_RULE_UNCLOSED, YC_RULE_CONFLICT, YC_RULE_JSON, YC_RULE_TODO, YC_RULE_TOOL };   /* TOOL: a checker's, its words in arg */
 
 #define YC_LINT_MAX_BYTES (2u << 20)   /* larger texts: not checked (0 problems) */
 
 /* a problem: 0-based line, byte column and length in that line; arg: the rule's detail (the bracket, a TODO's text,
  * the parser's message), NUL ended */
-typedef struct { uint32_t line, col, len; uint8_t level, rule; char arg[64]; } yc_problem;
+typedef struct { uint32_t line, col, len; uint8_t level, rule; char arg[160]; char source[16]; } yc_problem;   /* source: a tool's name, "" ycode */
 
 /* the problems of text (n bytes) in lang (NULL: only the rules for any text), name its file's name (JSON with
  * comments: tsconfig.json, *.jsonc, run.json), at most cap into out; returns how many */
