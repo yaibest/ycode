@@ -48,7 +48,11 @@
  *     providerview.c  the Agent page's providers and the dialog that adds or changes one (its models fetched, ticked)
  *     permsview.c the settings' Permissions page: what the system lets ycode reach (RK_PERMS), how to give the rest
  *   editor/       the editor
- *     editor.c    text, caret, selection, undo, find and replace, saving, disk changes
+ *     editor.c    text, caret, selection, undo, saving, the frame (S1: split, editor_internal.h shares the document type)
+ *     find.c      the find bar and its matches, replace
+ *     fold.c      the file's blocks, folds and their motion, rows
+ *     park.c      documents opened (a large one on a thread of its own), parked, closed, backed up; disk changes
+ *     edmenu.c    the context menu's actions
  *     docsync.c   a file changing on disk: one undoable step, merged with unsaved edits
  *     nav.c       go to definition, find usages
  *     mdpreview.c the Markdown preview: the text 880 at most, centered; its outline (dashes, a list on hover, pinned)

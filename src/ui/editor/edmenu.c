@@ -1,0 +1,66 @@
+/* The editor's context menu actions (editor_internal.h): paste, copy a reference, bookmarks, format, ask the
+ * agent about the selection. Split from editor.c (S1). */
+#include "ui/editor/editor_internal.h"
+
+void paste(cui_ctx *ui) {
+    if (D.read_only) return;
+    const char *clip = cui_get_clipboard_text(ui);
+    if (clip && *clip) { ed_action act = { 0, false, false, false, clip, strlen(clip) }; apply_all(ui, &act, YC_EDIT_OTHER); }
+}
+
+/* "path:line", or "path:first-last" over a selection's lines (Winc's copy reference) */
+void copy_reference(void) {
+    if (!D.text || !D.path) return;
+    size_t a = sel_from(), b = sel_to();
+    size_t l0 = yc_text_line_of(D.text, a) + 1, l1 = yc_text_line_of(D.text, b > a ? b - 1 : b) + 1;
+    char ref[1100];
+    if (l0 == l1) snprintf(ref, sizeof ref, "%s:%zu", D.path, l0);
+    else snprintf(ref, sizeof ref, "%s:%zu-%zu", D.path, l0, l1);
+    cui_set_clipboard_text(D.ui, ref);
+}
+
+bool line_bookmarked(void) { return D.text && D.bm && yc_bookmarks_has(D.bm, yc_text_line_of(D.text, D.caret)); }
+void toggle_bookmark(void) { if (D.text && D.bm) yc_bookmarks_toggle(D.bm, yc_text_line_of(D.text, D.caret)); }
+
+/* the document through its language's formatter (core/fs/format.c): one edit when the answer comes,
+ * dropped when the text was edited meanwhile */
+void format_doc(void) {
+    static int counter;
+    if (!D.text || !D.path || D.format_seq) return;
+    if (D.read_only) { yc_replace(&M.toast_text, TR(editor_read_only)); M.toast_tone = 0; return; }
+    size_t n = yc_text_len(D.text);
+    char *s = yc_text_dup(D.text, 0, n);
+    D.format_seq = ++counter;
+    D.format_ver = yc_history_version(D.hist);
+    ui_cmd(CMD_FORMAT, 0, D.root, D.path, s, 0, D.format_seq);
+    free(s);
+}
+
+void ask_agent(void) {
+    ui_thread *t = M.selected > 0 ? model_thread(M.selected) : NULL;
+    if (t && t->root != D.root) t = NULL;
+    for (int i = 0; i < M.nthreads && !t; i++) if (M.threads[i]->root == D.root) t = M.threads[i];   /* newest first */
+    ui_project *pr = model_root_project(D.root);
+    bool draft = !t && pr && pr->root == D.root;   /* no thread on the project's folder: its draft, which becomes one */
+    if (draft) t = model_draft(pr->id, true);
+    if (!t) {
+        yc_replace(&M.toast_text, TRS(editor_ask_no_thread, TS("keys", ui_keys(UI_K_NEW_THREAD))));
+        M.toast_tone = 0;
+        return;
+    }
+    size_t a = sel_from(), b = sel_to();
+    size_t l0 = yc_text_line_of(D.text, a) + 1, l1 = yc_text_line_of(D.text, b > a ? b - 1 : b) + 1;
+    char *code = yc_text_dup(D.text, a, b - a);
+    char head[512];
+    if (l0 == l1) snprintf(head, sizeof head, "%s```%s:%zu\n", ui_draft(t)[0] ? "\n\n" : "", D.path ? D.path : "", l0);
+    else snprintf(head, sizeof head, "%s```%s:%zu-%zu\n", ui_draft(t)[0] ? "\n\n" : "", D.path ? D.path : "", l0, l1);
+    size_t used = strlen(ui_draft(t)), cap = UI_DRAFT_CAP;
+    int w = snprintf(ui_draft(t) + used, cap - used, "%s%s%s```\n", head, code, code[0] && code[strlen(code) - 1] == '\n' ? "" : "\n");
+    if (w < 0 || (size_t)w >= cap - used) {   /* too long for the composer: nothing half added */
+        ui_draft(t)[used] = 0;
+        yc_replace(&M.toast_text, TR(editor_ask_too_long));
+        M.toast_tone = 2;
+    } else if (draft) ui_new_thread(pr->id, false);
+    else ui_tab_open_thread(t->id);
+    free(code);
+}

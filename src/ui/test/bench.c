@@ -75,6 +75,8 @@ static void report_p95(const char *name) {
     fprintf(stderr, "bench: %s %.2f ms (p50 %.2f, max %.2f, %d frames)\n", name, p95 * 1000, B.times[B.n / 2] * 1000, B.times[B.n - 1] * 1000, B.n);
 }
 
+extern double ui_editor_blocks_max;
+
 static double resident_mb(void) {
 #ifdef __APPLE__
     task_vm_info_data_t info;
@@ -108,6 +110,7 @@ bool ui_bench_step(cui_ctx *ui) {
         ui_editor_test_type(ui, "x");
         if (B.n < BENCH_FRAMES) return false;
         report_p95("type");
+        fprintf(stderr, "bench: type-blocks %.2f ms (the longest scan for folding blocks)\n", ui_editor_blocks_max * 1000);
         for (int i = 0; i < BENCH_FRAMES + 2; i++) ui_editor_test_undo_one();   /* the file as it was: nothing is saved */
     } else if (!strcmp(what, "thread")) {
         static ui_thread *t;
