@@ -389,7 +389,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             /* the view shown first: showing it the first time lists the folder afresh, which would close what was opened before */
             if (!S.frames) { M.sidebar_view = VIEW_FILES; S.frames = 10; S.step_t = yc_now(); break; }
             if (S.frames == 10) { if (yc_now() - S.step_t < 0.5) break; ui_files_expand(t->root, folder); S.frames = 1; S.step_t = yc_now(); break; }
-            if (S.frames == 1) { if (yc_now() - S.step_t < 1.5) break; ui_files_test_scroll(ui, 300); S.frames = 2; S.step_t = yc_now(); break; }
+            if (S.frames == 1) { if (yc_now() - S.step_t < 1.5) break; ui_files_test_scroll(ui, getenv("YCODE_SELFTEST_STICKY_Y") ? (float)atof(getenv("YCODE_SELFTEST_STICKY_Y")) : 300); S.frames = 2; S.step_t = yc_now(); break; }
             if (S.frames == 2) { if (yc_now() - S.step_t < 1.0) break; shot("08-sticky"); S.frames = 3; break; }
             if (S.shot_pending) break;
             static float hx, hy;

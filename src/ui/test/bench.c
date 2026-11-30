@@ -34,6 +34,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
+#include <uv.h>
 #ifdef __APPLE__
 #include <mach/mach.h>
 #endif
@@ -272,6 +274,7 @@ bool ui_bench_step(cui_ctx *ui) {
         if (B.phase == 0) { B.t0 = now; B.phase = 1; }
         if (now - B.t0 < 2.0) return false;   /* idle a moment first */
         fprintf(stderr, "bench: memory %.1f MB\n", resident_mb());
+        if (getenv("YCODE_BENCH_HOLD")) { fprintf(stderr, "bench: holding pid %d\n", (int)getpid()); uv_sleep((unsigned)atoi(getenv("YCODE_BENCH_HOLD")) * 1000); }   /* K10: looked at from outside (footprint) */
     } else if (!strcmp(what, "open")) {   /* from the tab opening (selftest.c) to the editor having its lines */
         if (!ui_editor_shows()) return false;
         fprintf(stderr, "bench: open %.0f ms\n", (now - opening_started) * 1000);
