@@ -23,7 +23,9 @@
 #include <stdbool.h>
 #include <uv.h>
 
-enum { YC_LANE_IO, YC_LANE_GIT, YC_LANE_BULK, YC_LANE_NET, YC_LANES };
+/* DB (C8): the conversation's reads of the database (a thread's items, its index, a page, a tool's output), apart from
+ * IO, so a folder on a stuck network disk does not hold the conversation up */
+enum { YC_LANE_IO, YC_LANE_GIT, YC_LANE_BULK, YC_LANE_NET, YC_LANE_DB, YC_LANES };
 enum { YC_TASK_KEEP = 1 };
 
 #define YC_SCHED_QUEUE_MAX 256   /* tasks waiting in one lane; past it, the oldest droppable background one goes */

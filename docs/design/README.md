@@ -1,4 +1,4 @@
-# ycode 设计：稳固、性能、agent 核心、工作树、静态分析、bot
+# ycode 设计：稳固、性能、agent 核心、工作树、静态分析、bot、远程
 
 2026-11-30 · 基于 `master` `71a616c` · 计划见 [`../plans/README.md`](../plans/README.md)
 
@@ -13,6 +13,7 @@
 | `ycode-agent核心调研.html` | 11-30 | G1–G62 共 41 条（编号不连续） |
 | `ycode-bot方案.html` | 11-30 | bot 的数据、触发、渠道、安全 |
 | `ycode-worktree方案.html` | 11-29 | 工作树的六步（问题清单的 B2、C1、F2、A11 指向它） |
+| `ycode-远程设计.html` | 11-30 | 远程的三条路、认证、libnpf 之上的传输、平台（第四版；libnpf 的验证记录在它的 8.4） |
 
 报告是当时的调研记录，不再更新。**两边不一致时以这里为准**；这里的条目做完后，实现说明写进 `docs/` 对应的文件（CLAUDE.md 的 docs 索引），并把条目从这里划掉。
 
@@ -43,7 +44,10 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | `yc_theme_parse` 接上，做成自定义主题 | 11-30 | [`product/custom-themes.md`](product/custom-themes.md) |
 | 外部触发的运行不放宽权限 | 11-30 | 同上 |
 | 已有基准的路径不再继续压 | 11-29 | [`performance/benchmarks-budgets.md`](performance/benchmarks-budgets.md) |
-| 明确不做或推后 | 此前 | WebView、远程和移动端、事件日志 / projection、预测下一条消息、统一的权限分级 |
+| 远程的设计：SSH、直连、经平台中转；直连和中转用 libnpf；主机上 libnpf 放辅助进程；压缩用 zstd | 11-30 | [`remote/remote.md`](remote/remote.md)、[`remote/transport.md`](remote/transport.md) |
+| 远程的平台服务端用 Go，单独的仓库，开源、可以自己部署；不指望 libnpf 作者的平台 | 11-30 | [`remote/platform.md`](remote/platform.md) |
+| **远程先不实现**：只存设计，不排期 | 11-30 | [`../plans/08-remote.md`](../plans/08-remote.md) |
+| 明确不做或推后 | 此前 | WebView、移动端、事件日志 / projection、预测下一条消息、统一的权限分级（远程：设计已存，先不实现，见上） |
 
 ## 怎么读条目
 
@@ -84,6 +88,9 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | | [`product/custom-themes.md`](product/custom-themes.md) | S6 自定义主题 |
 | | [`product/platform.md`](product/platform.md) | L1–L7 平台 |
 | | [`product/docs-structure.md`](product/docs-structure.md) | D1–D5 文档，S2、S5、S6 结构 |
+| 远程 | [`remote/remote.md`](remote/remote.md) | 场景、结构、身份和认证、主机的辅助进程、SSH、客户端、远程时行为不同的、威胁模型（设计已存，**先不实现**） |
+| | [`remote/transport.md`](remote/transport.md) | libnpf 之上：通道、跨通道的顺序、远程终端、紧凑编码、压缩、慢客户端、会话层、上限、指标 |
+| | [`remote/platform.md`](remote/platform.md) | Go 平台：范围、和 ycode 的约定、计费策略、隐私、自部署、两个仓库一起测 |
 
 ## 领域之间的依赖
 
@@ -97,6 +104,8 @@ C5（NET 车道、可取消）──► bot 第 3 步（POLL 车道、渠道宿�
 T6（大仓库基准）──► U、K 组的先后
 U12 + S1（文档分析线程）──► lint 的后台计算
 lint 的冲突标记规则 ──► F7（冲突解决）、工作树“更新到基线”
+第 2 批（clients.c 稳定）──► 远程第 0 步
+托盘和常驻（第 6 批第 2 步）──► 远程主机的常驻和登录时启动
 ```
 
 ## 所有设计都要守的
@@ -106,7 +115,7 @@ lint 的冲突标记规则 ──► F7（冲突解决）、工作树“更新�
 - 新的显示数据做成资源（`RK_*`），不加“请求 + 回复 + loading”。
 - core 的耗时工作经 `core/sched.c` 的车道；loop 上不 `yc_run`、不读写文件。
 - 每个队列、表、缓存有上限，旁边写明到上限时怎么办，并带计数。
-- 解析外部输入的新代码都有 fuzz target（本组新增：`fuzz_lint`、`fuzz_checkers`、`fuzz_wtinclude`、`fuzz_cron`、`fuzz_telegram`、`fuzz_feishu`、`fuzz_pbwire`、`fuzz_ghnotify`、`fuzz_theme`）。
+- 解析外部输入的新代码都有 fuzz target（本组新增：`fuzz_lint`、`fuzz_checkers`、`fuzz_wtinclude`、`fuzz_cron`、`fuzz_telegram`、`fuzz_feishu`、`fuzz_pbwire`、`fuzz_ghnotify`、`fuzz_theme`；远程：`fuzz_bridge_banner`、`fuzz_zc`，紧凑编码并进 `fuzz_wire`，libnpf 自带的 fuzz 目标接进 `tools/fuzz.sh`）。
 - core 不发英文；界面不写英文字面量。
 - 浮层和列表：不超出窗口、长列表虚拟化、在小窗口和多数据下截图看。
 - 每完成一个plan，记得将plan/plan文件标记为完成

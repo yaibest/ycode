@@ -7,8 +7,8 @@
 #include <string.h>
 
 /* how many a lane runs at once; together fewer than the pool's threads (POOL_THREADS) */
-static const int CAP[YC_LANES] = { 2, 2, 1, 3 };   /* IO, GIT, BULK, NET (C5: a push stuck does not hold the rest of NET) */
-#define POOL_THREADS "10"
+static const int CAP[YC_LANES] = { 2, 2, 1, 3, 2 };   /* IO, GIT, BULK, NET (C5: a push stuck does not hold the rest of NET), DB (C8) */
+#define POOL_THREADS "12"
 #define KEEP_PER_SERIAL 64   /* B12: tasks that must not be dropped, waiting for one serial key (a repository, a file); past it the next is refused */   /* more than the lanes take together */
 
 typedef struct task {

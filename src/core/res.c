@@ -40,9 +40,9 @@ static const provider PROVIDERS[] = {
     { RK_BRANCHES, YC_LANE_GIT, true, yc_res_branches, NULL, WATCH_NONE, ID_ROOT, 0 },
     { RK_REPOS, YC_LANE_GIT, true, yc_res_repos, NULL, WATCH_NONE, ID_ROOT, 0 },
     { RK_RUNCONFIGS, YC_LANE_IO, false, yc_res_runconfigs, NULL, WATCH_NONE, ID_ROOT, 0 },
-    { RK_ITEMS, YC_LANE_IO, false, NULL, NULL, WATCH_NONE, ID_THREAD, 0 },   /* the thread's own: state.c sends its index and changes */
-    { RK_PAGE, YC_LANE_IO, false, yc_res_page, yc_res_page_now, WATCH_NONE, ID_THREAD, 0 },
-    { RK_TOOLOUT, YC_LANE_IO, false, yc_res_toolout, yc_res_toolout_now, WATCH_NONE, ID_THREAD, 0 },
+    { RK_ITEMS, YC_LANE_DB, false, NULL, NULL, WATCH_NONE, ID_THREAD, 0 },   /* the thread's own: state.c sends its index and changes */
+    { RK_PAGE, YC_LANE_DB, false, yc_res_page, yc_res_page_now, WATCH_NONE, ID_THREAD, 0 },
+    { RK_TOOLOUT, YC_LANE_DB, false, yc_res_toolout, yc_res_toolout_now, WATCH_NONE, ID_THREAD, 0 },
     { RK_DIR, YC_LANE_IO, false, yc_res_dir, NULL, WATCH_DIR, ID_ROOT, 0 },
     { RK_FILE, YC_LANE_IO, false, yc_res_file, NULL, WATCH_PARENT, ID_ROOT, 0 },
     { RK_BACKUP, YC_LANE_IO, false, yc_res_backup, NULL, WATCH_NONE, ID_ROOT, 0 },   /* a folder's document's (backup.c) */

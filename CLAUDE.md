@@ -16,7 +16,7 @@
 - 界面上不使用 “Claude Code” 作为本产品的名字；不出现 Winc 的名字、图标和主题名。
 - **术语沿用 t3code 的 glossary**：Environment / Project / Thread / Turn / Session / Checkpoint / Runtime mode / Interaction mode。界面中文里 Thread 叫“会话”，代码里叫 thread。
 - 参考与借鉴：`sources/t3code` 只参考设计，不复用代码，不对接它的私有 RPC；设计编排、provider、checkpoint 之前先读 `sources/t3code/docs/internals/` 里对应的文档。`sources/Winc`（Apache-2.0）可以借鉴，也可以翻译成 C，每处都要致谢：翻译的文件开头写 `/* Translated from Winc (https://github.com/DEEIX-AI/Winc), crates/<路径>, Apache-2.0. */`，只借常量或片段的在旁边注明，并更新根目录的 `NOTICE`。
-- 阶段：照 Winc 逐像素复刻的阶段已结束，界面改动不再要求和 Winc 一致，也不再跑像素比对。远程模式（含 TLS 选型）推迟，但新代码要“远程就绪”（见约束里的 R1–R8）。Windows 还没有实际运行过，Linux 只跑过一个自测场景；不上 Mac App Store（不能开 App Sandbox）。
+- 阶段：照 Winc 逐像素复刻的阶段已结束，界面改动不再要求和 Winc 一致，也不再跑像素比对。远程模式已设计，**先不实现**（2026-11-30 定；`docs/design/remote/`，计划第 8 批，不排期）：SSH、直连、经平台中转，直连和中转用 libnpf；平台服务端用 Go，在单独的仓库，这里的语言规则只管本仓库。新代码仍要“远程就绪”（见约束里的 R1–R8）。Windows 还没有实际运行过，Linux 只跑过一个自测场景；不上 Mac App Store（不能开 App Sandbox）。
 
 ## 语言与依赖
 
@@ -56,7 +56,7 @@
 - 一个子目录只放一个领域的代码。一个文件超过 2000 行左右时按职责拆开。
 - 生成的文件不手改，改源头后重新生成：`syntax/lang_table.c`、`ui/look/filekinds_table.c`、`ui/look/brandicons_table.c`、`ui/lang/tr_table.c`、`ui/lang/tr_ids.h`（生成脚本见 `docs/structure.md`）。
 - `third_party/cui`：UI 库，vendored 在这里并直接改源码（不用补丁序列）。**修改前先读并遵守 `third_party/cui/CLAUDE.md`**；每加一项改动同步更新 `third_party/cui/README.ycode.md`。
-- `research/`（进版本管理；只有 `winc-ref/`、`syntax-compare/` 这类大的参考图和生成物不进）：设计和调研报告，本地 HTML。整理后的设计在 `docs/design/`，分批的计划在 `docs/plans/`，两者和报告不一致时以 `docs/design/` 为准。动到对应领域前先读：总体设计 `ycode-ade-设计.html`；异步资源、调度、流控、远程就绪 `ycode-异步资源设计.html`；core 拆成独立进程 `ycode-core拆分设计.html`；界面形态（A、C 布局）`ycode-界面形态.html`；root 和会话草稿 `ycode-root与会话草稿设计.html`；对话页和 agent 能力 `ycode-对话页优化设计.html`；多账号多供应商 `ycode-多账号与多供应商设计.html`；竞品差距和补齐顺序 `ycode-竞品差距与借鉴.html`；问题清单 `ycode-问题清单与方案.html`。
+- `research/`（进版本管理；只有 `winc-ref/`、`syntax-compare/` 这类大的参考图和生成物不进）：设计和调研报告，本地 HTML。整理后的设计在 `docs/design/`，分批的计划在 `docs/plans/`，两者和报告不一致时以 `docs/design/` 为准。动到对应领域前先读：总体设计 `ycode-ade-设计.html`；异步资源、调度、流控、远程就绪 `ycode-异步资源设计.html`；core 拆成独立进程 `ycode-core拆分设计.html`；界面形态（A、C 布局）`ycode-界面形态.html`；root 和会话草稿 `ycode-root与会话草稿设计.html`；对话页和 agent 能力 `ycode-对话页优化设计.html`；多账号多供应商 `ycode-多账号与多供应商设计.html`；竞品差距和补齐顺序 `ycode-竞品差距与借鉴.html`；问题清单 `ycode-问题清单与方案.html`；远程（SSH、libnpf、平台）`ycode-远程设计.html`。
 - 根目录只放构建入口和文档。构建输出在 `build*/`，本地草稿在 `tmp/`，两者都不进版本管理。
 
 ## 架构不变量

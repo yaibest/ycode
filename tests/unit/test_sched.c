@@ -87,6 +87,14 @@ void test_sched(void) {
     uv_run(&loop, UV_RUN_DEFAULT);
     CHECK(io[3].ended < slow.ended - 0.3);
 
+    /* C8: IO stuck on both its places (a folder on a dead network disk) does not hold up the conversation's reads (DB) */
+    reset();
+    job stuck[2] = { { 's', 600 }, { 't', 600 } }, db[3];
+    for (int i = 0; i < 2; i++) add(&stuck[i], YC_LANE_IO, YC_PRIO_VISIBLE, 0, NULL, NULL);
+    for (int i = 0; i < 3; i++) { db[i] = (job){ (char)('a' + i), 20 }; add(&db[i], YC_LANE_DB, YC_PRIO_VISIBLE, 0, NULL, NULL); }
+    uv_run(&loop, UV_RUN_DEFAULT);
+    CHECK(db[2].ended < stuck[0].ended - 0.3 && db[2].ended < stuck[1].ended - 0.3);
+
     /* priority: behind a running task, a visible one goes before the background one queued earlier */
     reset();
     job block = { 'x', 100 }, back = { 'b', 1 }, vis = { 'v', 1 };

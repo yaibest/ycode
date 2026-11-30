@@ -1227,7 +1227,7 @@ void yc_thread_load(yc_thread *t) {
     j->thread = t->id;
     char key[48];
     snprintf(key, sizeof key, "items:%lld", (long long)t->id);
-    yc_sched(&(yc_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .key = key }, load_work, load_done, j);
+    yc_sched(&(yc_task_opts){ .lane = YC_LANE_DB, .prio = YC_PRIO_VISIBLE, .key = key }, load_work, load_done, j);
 }
 
 /* the last resort (yc_item_new on a thread not read): on the loop, at once */
@@ -1404,7 +1404,7 @@ void yc_items_sub(int64_t thread, uint64_t have, int client) {
     j->thread = t->id;
     char key[48];
     snprintf(key, sizeof key, "index:%lld", (long long)t->id);
-    yc_sched(&(yc_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .key = key }, index_work, index_done, j);
+    yc_sched(&(yc_task_opts){ .lane = YC_LANE_DB, .prio = YC_PRIO_VISIBLE, .key = key }, index_work, index_done, j);
 }
 
 void yc_items_unsub(int64_t thread, int client) {
