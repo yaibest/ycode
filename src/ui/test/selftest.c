@@ -1420,6 +1420,75 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.0;
             break;
         }
+        if (getenv("YCODE_SELFTEST_THEMES") && yc_now() - S.step_t > 1.5) {
+            /* S6: <data>/themes with a good theme ("ocean", accent #FF00AA), a broken one and 20 more: the good one chosen for the
+             * dark look shows its accent; the broken one listed with its reason; the file's accent changed: the window's too,
+             * no restart; the file deleted: the built-in theme again (shot themes, the settings' Appearance page) */
+            static int phase, chosen, bad, live, back;
+            static double at;
+            char *dir = yc_printf("%s/themes", getenv("YCODE_DATA_DIR"));
+            char *good = yc_printf("%s/ocean.json", dir);
+            uint32_t acc = yc_argb(ui_pal()->accent) & 0xFFFFFF;
+            if (phase == 0) {
+                yc_mkdirs(dir);
+                FILE *f = fopen(good, "w");
+                if (f) { fputs("{\"id\":\"ocean\",\"name\":\"Ocean\",\"dark\":true,\"base\":\"night\",\"accent\":\"#FF00AA\"}", f); fclose(f); }
+                char *b = yc_printf("%s/broken.json", dir);
+                f = fopen(b, "w");
+                if (f) { fputs("{ not json", f); fclose(f); }
+                free(b);
+                for (int k = 1; k <= 20; k++) {
+                    char *x = yc_printf("%s/t%02d.json", dir, k);
+                    f = fopen(x, "w");
+                    if (f) { fprintf(f, "{\"id\":\"t%02d\",\"name\":\"Theme %d\",\"dark\":%s}", k, k, k % 2 ? "true" : "false"); fclose(f); }
+                    free(x);
+                }
+                ui_set_theme_mode(ui, 1);
+                at = yc_now(); phase = 1;
+            } else if (phase == 1) {   /* loaded: chosen */
+                const char *n, *w;
+                if (!STILL_WAITING(!yc_theme_find("ocean") || ui_themes_bad(-1, &n, &w) < 1, at, 15)) {
+                    ui_themes_bad(0, &n, &w);
+                    bad = !strcmp(n, "broken.json") && w[0];
+                    ui_pref_set_theme(true, "ocean");
+                    at = yc_now(); phase = 2;
+                }
+            } else if (phase == 2) {
+                if (!STILL_WAITING(acc != 0xFF00AA, at, 10)) {
+                    chosen = 1;
+                    ui_settings_open(SET_PAGE_APPEARANCE);
+                    at = yc_now(); phase = 3;
+                }
+            } else if (phase == 3) {
+                if (yc_now() - at > 0.8) { shot("themes"); phase = 4; }
+            } else if (phase == 4) {
+                if (!S.shot_pending) {
+                    ui_settings_test_close();
+                    FILE *f = fopen(good, "w");   /* saved again: another accent */
+                    if (f) { fputs("{\"id\":\"ocean\",\"name\":\"Ocean\",\"dark\":true,\"base\":\"night\",\"accent\":\"#00FF00\"}", f); fclose(f); }
+                    at = yc_now(); phase = 5;
+                }
+            } else if (phase == 5) {
+                if (!STILL_WAITING(acc != 0x00FF00, at, 10)) {
+                    live = 1;
+                    remove(good);
+                    at = yc_now(); phase = 6;
+                }
+            } else if (phase == 6) {
+                if (!STILL_WAITING(acc == 0x00FF00 || acc == 0xFF00AA, at, 10)) {
+                    back = yc_theme_find("ocean") == NULL;
+                    ui_pref_set_theme(true, "");
+                    ui_set_theme_mode(ui, 0);
+                    phase = 7;
+                }
+            } else {
+                fprintf(stderr, "selftest: themes chosen=%d bad=%d live=%d back=%d\n", chosen, bad, live, back);
+                clear_env("YCODE_SELFTEST_THEMES");
+                S.step_t = yc_now() - 1.0;
+            }
+            free(dir); free(good);
+            break;
+        }
         if (getenv("YCODE_SELFTEST_SEARCHWORDS") && yc_now() - S.step_t > 1.5) {
             /* F3: words only in an old conversation's text (not its title: "two sentence summary" is past the 60 characters of
              * the base thread's first message): found by the thread list's search, opened at that item; then ⌘F there */

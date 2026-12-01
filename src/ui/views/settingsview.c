@@ -27,7 +27,7 @@
 #define BODY_PAD 20.0f          /* SETTINGS_PAD */
 #define GROUP_GAP 16.0f         /* SETTINGS_GROUP_GAP */
 
-enum { CTL_SWITCH, CTL_STEPPER, CTL_SEGMENTED, CTL_SELECT, CTL_FONT, CTL_LOGIN };   /* CTL_LOGIN: the system's (os/autostart.h), no PREF */
+enum { CTL_SWITCH, CTL_STEPPER, CTL_SEGMENTED, CTL_SELECT, CTL_FONT, CTL_LOGIN, CTL_THEME_LIGHT, CTL_THEME_DARK, CTL_THEME_FILES };   /* CTL_LOGIN: the system's (os/autostart.h), no PREF */
 
 typedef struct {
     int page, section;          /* SET_PAGE_*, the section's title (TR_*) */
@@ -46,6 +46,9 @@ static const row_def ROWS[] = {
     { SET_PAGE_AGENTS, TR_settings_group_agent_tools, TR_settings_agent_tools, TR_settings_agent_tools_desc, PREF_AGENT_TOOLS, CTL_SWITCH },
     { SET_PAGE_AGENTS, TR_settings_group_agent_tools, TR_settings_started_at_once, TR_settings_started_at_once_desc, PREF_STARTED_AT_ONCE, CTL_STEPPER },
     { SET_PAGE_APPEARANCE, TR_settings_group_theme, TR_settings_theme, -1, PREF_THEME, CTL_SEGMENTED },
+    { SET_PAGE_APPEARANCE, TR_settings_group_theme, TR_settings_look_light, TR_settings_look_light_desc, -1, CTL_THEME_LIGHT },
+    { SET_PAGE_APPEARANCE, TR_settings_group_theme, TR_settings_look_dark, TR_settings_look_dark_desc, -1, CTL_THEME_DARK },
+    { SET_PAGE_APPEARANCE, TR_settings_group_theme, TR_settings_look_files, TR_settings_look_files_desc, -1, CTL_THEME_FILES },
     { SET_PAGE_APPEARANCE, TR_settings_group_layout, TR_settings_layout, TR_settings_layout_desc, PREF_LAYOUT, CTL_SEGMENTED },
     { SET_PAGE_APPEARANCE, TR_settings_group_interface, TR_settings_animations, TR_settings_animations_desc, PREF_ANIMATIONS, CTL_SWITCH },
     { SET_PAGE_EDITOR, TR_settings_group_font, TR_settings_editor_font, TR_settings_editor_font_desc, PREF_CODE_FONT, CTL_FONT },
@@ -308,9 +311,66 @@ static void login_row(cui_ctx *ui, const row_def *r) {
     kit_setting_end(ui);
 }
 
+/* S6: a look's theme, from the built-in one and the files' of that look (look/userthemes.c); one chosen that is gone
+ * says so and stays chosen (its file back, it back) */
+static const char *theme_label(const yc_theme_tokens *t) {
+    if (!strcmp(t->id, "night")) return TR(settings_look_builtin_dark);
+    if (!strcmp(t->id, "day")) return TR(settings_look_builtin_light);
+    return t->name[0] ? t->name : t->id;
+}
+
+static void theme_row(cui_ctx *ui, const row_def *r, bool dark) {
+    const char *chosen = ui_pref_theme(dark);
+    const yc_theme_tokens *cur = chosen[0] ? yc_theme_find(chosen) : NULL;
+    bool gone = chosen[0] && (!cur || cur->dark != dark);
+    char desc[300];
+    if (gone) TRF(desc, sizeof desc, settings_look_gone, TS("id", chosen));
+    kit_setting_begin_ex(ui, dark ? "set-theme-dark" : "set-theme-light", yc_tr(r->label),
+                         &(kit_setting_opts){ .description = gone ? desc : yc_tr(r->desc), .reset = chosen[0] != 0 });
+    const char *shown = cur && cur->dark == dark ? theme_label(cur) : theme_label(yc_theme_default(dark));
+    cui_box(ui, .width = CUI_PX(220)) {
+        kit_select_field(ui, "theme", shown) {
+            for (int i = 0; i < yc_theme_count(); i++) {
+                const yc_theme_tokens *t = yc_theme_at(i);
+                if (t->dark != dark) continue;
+                cui_push_id_int(ui, i);
+                bool is_default = t == yc_theme_default(dark);
+                bool on = cur ? t == cur : is_default;
+                if (kit_menu_item(ui, theme_label(t), .checked = on)) ui_pref_set_theme(dark, is_default ? "" : t->id);
+                cui_pop_id(ui);
+            }
+        }
+    }
+    if (kit_setting_end(ui)) ui_pref_set_theme(dark, "");
+}
+
+static void theme_files_row(cui_ctx *ui, const row_def *r) {
+    kit_setting_begin_ex(ui, "set-theme-files", yc_tr(r->label), &(kit_setting_opts){ .description = yc_tr(r->desc) });
+    cui_row(ui, .gap = 12, .align = CUI_ALIGN_CENTER) {
+        if (kit_link(ui, "themes-open", TR(settings_look_open))) ui_cmd(CMD_THEMES_REVEAL, 0, 0, NULL, NULL, 0, 0);
+        if (kit_link(ui, "themes-new", TR(settings_look_new))) ui_cmd(CMD_THEME_NEW, 0, 0, NULL, NULL, 0, 0);
+    }
+    kit_setting_end(ui);
+    const char *name, *why;
+    int nbad = ui_themes_bad(-1, &name, &why);
+    for (int i = 0; i < nbad; i++) {   /* the files that did not load, as the parser said (an outside file's own words) */
+        ui_themes_bad(i, &name, &why);
+        cui_push_id_int(ui, i);
+        cui_box(ui, .width = CUI_FILL, .pad_x = 16, .pad_y = 2) {
+            char line[400];
+            snprintf(line, sizeof line, "%s: %s", name, why);
+            kit_text(ui, line, .small = true, .tone = KIT_TONE_WARNING, .fill = true);
+        }
+        cui_pop_id(ui);
+    }
+    if (ui_themes_more()) cui_box(ui, .width = CUI_FILL, .pad_x = 16, .pad_y = 2) { kit_text(ui, TRS(settings_look_more, TN("n", ui_themes_more())), .small = true, .tone = KIT_TONE_DIM, .fill = true); }
+}
+
 static void build_row(cui_ctx *ui, int i) {
     const row_def *r = &ROWS[i];
     if (r->control == CTL_LOGIN) { login_row(ui, r); return; }
+    if (r->control == CTL_THEME_LIGHT || r->control == CTL_THEME_DARK) { theme_row(ui, r, r->control == CTL_THEME_DARK); V.rows_built++; return; }
+    if (r->control == CTL_THEME_FILES) { theme_files_row(ui, r); V.rows_built++; return; }
     const ui_pref_def *d = ui_pref_info(r->pref);
     char id[32];
     snprintf(id, sizeof id, "set-%s", d->key);

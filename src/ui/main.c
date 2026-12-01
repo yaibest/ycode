@@ -139,6 +139,7 @@ int main(int argc, char **argv) {
         drain(ui);
         ui_res_frame_begin();
         ui_res_use(ui_rkey(RK_AGENTS, 0), YC_PRIO_BACKGROUND);   /* the catalog: the whole window uses it */
+        ui_themes_frame(ui);   /* S6: the user's themes, the ones chosen applied */
         if (!restore) selftest_frame(ui, app);   /* the restart is measured alone, the steps would change the window */
         if (open_settings) { ui_settings_open(-1); open_settings = false; }
         if (open_thread && model_thread(open_thread)) { ui_select_thread(open_thread); open_thread = 0; }

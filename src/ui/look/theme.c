@@ -319,3 +319,6 @@ bool yc_theme_parse(const char *json, size_t len, yc_theme_tokens *out, char *er
     *out = t;
     return true;
 }
+
+/* S6: the themes added from files forgotten (the folder read again): the built-in ones stay */
+void yc_theme_clear_added(void) { yc__nadded = 0; }

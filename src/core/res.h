@@ -61,6 +61,7 @@ YC_RES_COMPUTE(yc_res_bgout);        /* core/state.c (F5) */
 YC_RES_COMPUTE(yc_res_log);          /* core/git/history.c (F7) */
 YC_RES_COMPUTE(yc_res_commit);
 YC_RES_COMPUTE(yc_res_conflicts);
+YC_RES_COMPUTE(yc_res_themes);       /* core/fs/themes.c (S6) */
 YC_RES_COMPUTE(yc_res_gitstatus);    /* core/fs/files.c */
 YC_RES_COMPUTE(yc_res_agentchg);     /* core/fs/files.c */
 YC_RES_COMPUTE(yc_res_fileindex);    /* core/fs/files.c */

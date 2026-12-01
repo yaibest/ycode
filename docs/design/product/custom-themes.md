@@ -1,4 +1,4 @@
-# 自定义主题（S6）
+# 自定义主题（S6，已做 12-01，见 docs/ui.md；第一帧带主题内容没做）
 
 [设计总览](../README.md) · 计划：[第 7 批](../../plans/07-features-platform.md)线 A
 

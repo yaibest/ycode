@@ -43,6 +43,7 @@
  *     files.c         the files panel and @ mentions: file operations; RK_FILE, RK_BACKUP, RK_DIR, RK_MARKS, RK_FILEINDEX
  *     watch.c         folder watches (FSEvents, ReadDirectoryChangesW, inotify): changes compute those resources again
  *     backup.c        the editor's unsaved text kept in the data dir
+ *     themes.c        the user's theme files (RK_THEMES, watched), a sample written (S6)
  *     attach.c        pictures pasted into the composer, kept in the data dir
  *     search.c        search across the folder, RK_SEARCH streamed from the pool (matching: text/searchmatch.c); replace all
  *     checkers.c      a file's problems on disk: ycode's checks and an installed checker (RK_PROBLEMS, lint step 2)
@@ -243,6 +244,10 @@ void yc_auto_delete(int64_t id);                /* CMD_AUTOMATION_DELETE */
 void yc_auto_run_now(int64_t id);               /* CMD_AUTOMATION_RUN */
 int64_t yc_bot_now(void);                       /* the bots' clock (YCODE_NOW_OFFSET moves it on, for the self tests) */
 void yc_conflict_take_cmd(int64_t root, const char *rel, int which, int how);   /* git/history.c (F7): CMD_CONFLICT_TAKE */
+void yc_themes_start(void);                      /* fs/themes.c (S6): the folder made and watched */
+void yc_themes_stop(void);
+void yc_theme_new(void);                         /* CMD_THEME_NEW */
+void yc_themes_reveal(void);                     /* CMD_THEMES_REVEAL */
 char *yc_attach_shrink(const char *path);   /* fs/attach.c (F12, the pool): a picture too large shrunk to a PNG beside the pasted ones; NULL as it is */
 char *yc_bg_output_path(int64_t thread, const char *task);   /* state.c, F5: a background task's output file, NULL none */
 bool yc_bg_stoppable(yc_thread *t, const char *task);

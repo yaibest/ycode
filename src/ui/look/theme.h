@@ -66,6 +66,7 @@ const yc_theme_tokens *yc_theme_at(int i);
 const yc_theme_tokens *yc_theme_find(const char *id);   /* NULL when unknown */
 const yc_theme_tokens *yc_theme_default(bool dark);
 bool yc_theme_add(const yc_theme_tokens *t);            /* replaces one with the same id; false when full */
+void yc_theme_clear_added(void);                        /* S6: the added ones forgotten, the built-in ones kept */
 
 /* A theme file: {"id", "name", "dark", "base", "frame": "#RRGGBB", ...,
  * "gutter": [2], "git": [4] or {"modified",...}, "syntax": [9] or

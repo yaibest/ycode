@@ -1042,6 +1042,7 @@ static void cmd_quit(void) {
     yc_term_close_all();
     yc_mcp_stop();
     yc_files_shutdown();
+    yc_themes_stop();   /* S6: its watch, so the loop can end */
     yc_sched_shutdown();   /* what waits goes (but saves, commits, checkpoints); running commands stop */
     if (ENV.apart && !ENV.up) {   /* quitting before the shell answered: wait for it, then let its handle go */
         uv_thread_join(&ENV.thread);
@@ -1087,6 +1088,8 @@ static void handle(yc_msg *m) {
     case CMD_AUTOMATION_RUN: yc_auto_run_now((int64_t)m->ver); break;
     case CMD_CONFLICT_TAKE: yc_conflict_take_cmd((int64_t)m->ver, m->s1, m->i1, m->seq); break;   /* F7 */
     case CMD_EXPORT_THREAD: if (t) export_thread(t, m->s1); break;   /* F9 */
+    case CMD_THEME_NEW: yc_theme_new(); break;   /* S6 */
+    case CMD_THEMES_REVEAL: yc_themes_reveal(); break;
     case CMD_BG_STOP: if (t && t->drv && t->driver->bg_stop && yc_bg_stoppable(t, m->s1)) t->driver->bg_stop(t, m->s1); break;   /* F5 */
     case CMD_NEW_THREAD: {   /* blob: the worktree's options (JSON, worktree.c), when it has one */
         char *opts = m->blob && m->nblob && m->nblob < 4096 ? yc_strndup(m->blob, m->nblob) : NULL;
@@ -1371,6 +1374,7 @@ static void core_main(void *arg) {
     yc_store_load(&(yc_store_load_cb){ load_project, load_thread }, NULL);
     yc_bots_load();
     yc_autos_load();
+    yc_themes_start();   /* S6: <data>/themes made and watched */
     yc_wt_startup();   /* worktrees the last run left half made: rolled back */
     for (yc_thread *t = CORE.threads, *n; t; t = n) { n = t->next; if (!t->parent) yc_prune_children(t->id); }   /* B9 */
     yc_attach_sweep();

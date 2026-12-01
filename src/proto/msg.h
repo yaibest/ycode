@@ -187,6 +187,8 @@ enum {
     CMD_CONFLICT_TAKE,     /* ver a root, s1 a file in it, i1 the conflict's index, seq YC_TAKE_* (text/conflict.h): resolved in the
                               file; none left, `git add` (F7) */
     CMD_EXPORT_THREAD,     /* thread, s1 an absolute path: its conversation written there as Markdown (F9); a toast says how it went */
+    CMD_THEME_NEW,         /* S6: a sample theme file written in <data>/themes, the folder shown */
+    CMD_THEMES_REVEAL,     /* S6: <data>/themes shown in the file manager */
     CMD_BG_STOP,           /* thread, s1 a background task's id (EV_SUMMARY's lines; one marked stoppable): stopped by its agent (F5) */
     /* new kinds go at the end (both enums): a core and a client of different builds number them the same (YC_PROTO_VERSION) */
 };
@@ -299,6 +301,7 @@ enum {
     RK_BGOUT,          /* id a thread, path a background task's id: the end of its output file (YC_BGOUT_TAIL bytes), as its agent
                           named it (F5; Claude Code's background shells) */
     RK_LOG, RK_COMMIT, RK_CONFLICTS,   /* F7, below */
+    RK_THEMES,         /* S6: <data>/themes' files, "name \t length \n bytes" each (length -1: too large, no bytes); "more \t N \n" past 30 */
     RK_KINDS
 };
 #define YC_BGOUT_TAIL (64u << 10)

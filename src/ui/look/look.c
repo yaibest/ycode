@@ -89,7 +89,7 @@ static void builder(cui_theme *t, cui_theme_mode mode, cui_accent accent, void *
 void ui_look_install(cui_ctx *ui) { cui_set_theme_builder(ui, builder, NULL); }
 
 void ui_look_choose(cui_ctx *ui, const char *dark_id, const char *light_id) {
-    const yc_theme_tokens *d = yc_theme_find(dark_id), *l = yc_theme_find(light_id);
+    const yc_theme_tokens *d = dark_id ? yc_theme_find(dark_id) : NULL, *l = light_id ? yc_theme_find(light_id) : NULL;
     L.dark = d && d->dark ? d : NULL;
     L.light = l && !l->dark ? l : NULL;
     cui_set_theme_builder(ui, builder, NULL);

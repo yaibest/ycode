@@ -199,6 +199,22 @@ static int read_value(const ui_pref_def *d, yyjson_val *v) {
 
 bool ui_settings_loaded(void) { return S.loaded; }
 
+/* S6: the theme chosen for each look ("ui.themeLight", "ui.themeDark": a theme's id, "" the built-in one) */
+static char theme_id[2][64];
+const char *ui_pref_theme(bool dark) { return theme_id[dark]; }
+void ui_pref_set_theme(bool dark, const char *id) {
+    snprintf(theme_id[dark], sizeof theme_id[dark], "%s", id ? id : "");
+    char json[96];
+    yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *v = yyjson_mut_strcpy(d, theme_id[dark]);
+    yyjson_mut_doc_set_root(d, v);
+    char *w = yyjson_mut_write(d, 0, NULL);
+    snprintf(json, sizeof json, "%s", w ? w : "\"\"");
+    free(w);
+    yyjson_mut_doc_free(d);
+    ui_pref_set_json(dark ? "ui.themeDark" : "ui.themeLight", theme_id[dark][0] ? json : NULL);
+}
+
 /* a setting that is not in the table (F4's "keys.bindings": an object), its JSON as it is; "{}" or NULL back to none */
 void ui_pref_set_json(const char *key, const char *json) {
     init();
@@ -215,6 +231,10 @@ void ui_settings_received(const char *json, int seq) {
         yyjson_val *v = yyjson_is_obj(root) ? yyjson_obj_get(root, defs[i].key) : NULL;
         if (defs[i].kind == PREF_FONT) read_font(i, v);
         else S.value[i] = read_value(&defs[i], v);
+    }
+    for (int dk = 0; dk < 2; dk++) {   /* S6: the themes chosen */
+        const char *id = yyjson_is_obj(root) ? yyjson_get_str(yyjson_obj_get(root, dk ? "ui.themeDark" : "ui.themeLight")) : NULL;
+        snprintf(theme_id[dk], sizeof theme_id[dk], "%s", id ? id : "");
     }
     yyjson_val *kb = yyjson_is_obj(root) ? yyjson_obj_get(root, "keys.bindings") : NULL;   /* F4: the person's shortcuts */
     size_t kn = 0;
