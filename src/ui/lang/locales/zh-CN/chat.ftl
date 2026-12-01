@@ -145,3 +145,4 @@ chat-driven-open = 打开它
 chat-take-over = 接管
 chat-sent-out = 派出 { $n } 个
 chat-sent-running = { $n } 个在跑
+chat-send-direct = 直接交给它

@@ -44,6 +44,7 @@ static const row_def ROWS[] = {
     { SET_PAGE_GENERAL, TR_settings_group_startup, TR_settings_login, TR_settings_login_desc, -1, CTL_LOGIN },
     { SET_PAGE_GENERAL, TR_settings_group_chat, TR_settings_density, TR_settings_density_desc, PREF_TOOL_DENSITY, CTL_SEGMENTED },
     { SET_PAGE_AGENTS, TR_settings_group_agent_tools, TR_settings_agent_tools, TR_settings_agent_tools_desc, PREF_AGENT_TOOLS, CTL_SWITCH },
+    { SET_PAGE_AGENTS, TR_settings_group_agent_tools, TR_settings_named_no_ask, TR_settings_named_no_ask_desc, PREF_NAMED_NO_ASK, CTL_SWITCH },
     { SET_PAGE_AGENTS, TR_settings_group_agent_tools, TR_settings_started_at_once, TR_settings_started_at_once_desc, PREF_STARTED_AT_ONCE, CTL_STEPPER },
     { SET_PAGE_APPEARANCE, TR_settings_group_theme, TR_settings_theme, -1, PREF_THEME, CTL_SEGMENTED },
     { SET_PAGE_APPEARANCE, TR_settings_group_theme, TR_settings_look_light, TR_settings_look_light_desc, -1, CTL_THEME_LIGHT },

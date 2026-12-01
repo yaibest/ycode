@@ -163,6 +163,9 @@ typedef struct yc_thread {
 #define YC_MENTIONS_MAX 4                  /* J10: roles named in a message; past it plain text */
     char named[YC_MENTIONS_MAX][40];       /* J10, J13: the roles (or agents) the person named in their last message */
     int nnamed;
+    unsigned named_used;                   /* J11: the named ones already allowed a start this turn (a bit each) */
+    unsigned named_started;                /* J12: the named ones started this turn (start_thread with their role) */
+    char *named_text;                      /* J12: the person's message that named them (the task when sent directly) */
     char *named_note;                      /* J10: appended to the next message the agent gets (taken by cmd_prompt) */
     char *refs_ns;                         /* B1: its checkpoint refs' install id ("refs/ycode/<it>/checkpoints/<thread>"); NULL: an
                                             * older thread's "refs/ycode/checkpoints/<thread>" */
@@ -436,7 +439,11 @@ void yc_queue_turn_ended(yc_thread *t, bool ok);   /* core.c: the next queued me
 void yc_driven_send(yc_thread *t, const char *text, bool steer);   /* J16: a turn from the thread that drives it */
 void yc_driven_stop(yc_thread *t);                /* J16: its turn stopped by the thread that drives it */
 bool yc_driven_may_send(const yc_thread *t);      /* J17: under DRIVEN_TURNS_MAX */
-bool yc_thread_named(const yc_thread *t, const char *who);   /* J10: the person named it in their last message */
+bool yc_thread_named(const yc_thread *t, const char *who);
+bool yc_permission_named(yc_thread *t, yc_item *it);
+void yc_thread_named_started(yc_thread *t, const char *who);   /* J12: start_thread with a named role */
+void yc_named_turn_ended(yc_thread *t);          /* J12: the named not sent: said, with "send it directly" */
+bool yc_acp_takes_mcp(const yc_thread *t);       /* drv_acp.c (J12) */   /* J11: answered here (a named role's start); true when it was */   /* J10: the person named it in their last message */
 void yc_queue_report(yc_thread *t, const char *text);   /* core.c, G41: a report for the thread into its queue, merged, started when idle */
 enum { YC_END_DONE = 0, YC_END_ERROR, YC_END_STOPPED };
 /* A sub-agent's own conversation: a thread under the parent's row (tool_id), made the first time (its title,

@@ -117,6 +117,10 @@ def use_ycode_tools(go=False):   # what an agent does with them: a child thread 
     if go == "named":   # batch 8 J10, J14: the person named a role: it is started with it (the task in the person's words)
         m2 = re.search(r"\(role ([A-Za-z0-9-]+):", NAMED[0]) if NAMED else None
         roster = "(role " in str(init)
+        if m2:   # J11: asked first as Claude Code asks (can_use_tool): ycode answers it by the person's setting (its answer not waited for here)
+            send({"type": "control_request", "request_id": "perm-start", "request": {"subtype": "can_use_tool", "tool_name": "mcp__ycode__start_thread",
+                  "input": {"task": "implement it as the person asked", "role": m2.group(1)}}})
+            time.sleep(0.5)
         got = call("start_thread", {"task": "implement it as the person asked", "role": m2.group(1)}) if m2 else ""
         mm = re.search(r"Started thread (\d+)", got)
         return "dispatch: named=%d roster=%d child=%d" % (bool(m2), roster, int(mm.group(1)) if mm else 0)

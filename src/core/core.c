@@ -399,6 +399,8 @@ static void cmd_cancel(yc_thread *t);
  * told of them with it */
 static void named_set(yc_thread *t, const char *lines) {
     t->nnamed = 0;
+    t->named_used = 0;
+    t->named_started = 0;
     free(t->named_note);
     t->named_note = NULL;
     for (const char *p = lines; p && *p && t->nnamed < YC_MENTIONS_MAX;) {
@@ -416,6 +418,54 @@ static void named_set(yc_thread *t, const char *lines) {
         for (int i = 0; i < t->nnamed; i++) ids[i] = t->named[i];
         t->named_note = yc_role_named_note(ids, t->nnamed);
     }
+}
+
+void yc_thread_named_started(yc_thread *t, const char *who) {
+    for (int i = 0; t && who && i < t->nnamed; i++) if (!strcmp(t->named[i], who)) t->named_started |= 1u << i;
+}
+
+static const char *named_name(const char *id) {   /* a role's or an agent's name */
+    const char *r = yc_role_name(id);
+    const yc_agent *a = r ? NULL : yc_agent_find(id);
+    return r ? r : a && a->name ? a->name : id;
+}
+
+/* J12: a named role's thread started by ycode itself with the person's words (nobody drives it: the person's own,
+ * shown as from t; not reported) */
+static void direct_dispatch(yc_thread *t, const char *who, const char *text) {
+    const char *agent = yc_role_agent(who);
+    bool role = agent != NULL;
+    if (!agent) agent = who;
+    if (!yc_agent_find(agent) || !text || !*text) return;
+    char *choices = role ? yc_printf("{\"role\":\"%s\"}", who) : NULL;
+    yc_thread *c = yc_new_thread(t->project, agent, role ? yc_role_worktree(who) : true, text, t->id, choices, NULL);
+    free(choices);
+    if (!c) return;
+    c->report_quiet = true;
+    yc_emit_thread(c);   /* (its origin, set after it was first sent) */
+    char *note = yc_t("core-named-sent-direct", named_name(who), NULL);
+    yc_add_note(t, IT_INFO, note);
+    free(note);
+}
+
+/* J12: what the main agent cannot do (dispatch): ycode's tools off, it is itself sent out, an ACP agent without MCP */
+static bool can_dispatch(const yc_thread *t) {
+    return yc_setting_bool("agents.ycodeTools", true) && !t->driven && !t->origin && yc_acp_takes_mcp(t);
+}
+
+void yc_named_turn_ended(yc_thread *t) {
+    for (int i = 0; i < t->nnamed; i++) {
+        if (t->named_started & (1u << i)) continue;
+        yc_item *n = yc_item_new(t, IT_INFO);   /* "not sent to X", its link sends it (CMD_DIRECT) */
+        char *text = yc_t("core-named-not-sent", named_name(t->named[i]), NULL);
+        yc_buf_puts(&n->text, text);
+        free(text);
+        n->title = yc_printf("direct:%s", t->named[i]);
+        n->output = yc_strdup(t->named_text ? t->named_text : "");
+        yc_item_emit(t, n);
+        yc_item_save(t, n);
+    }
+    t->nnamed = 0;   /* (said once: the next message names its own) */
 }
 
 bool yc_thread_named(const yc_thread *t, const char *who) {
@@ -599,7 +649,7 @@ static yc_thread *cmd_new_thread(int64_t project_id, const char *agent, bool wor
     t->driver = yc_agent_find(aid)->driver;
     if (choices && *choices == '{' && strlen(choices) < 4096) t->want_config = role ? yc_role_want(role, choices) : yc_strdup(choices);   /* the draft's choices */
     if (role) { t->role = role; yc_store_set_role(t->id, role); }
-    if (named_first) { named_set(t, named_first); free(named_first); }
+    if (named_first) { named_set(t, named_first); free(named_first); if (t->nnamed) yc_replace(&t->named_text, prompt); }
     t->refs_ns = yc_strdup(yc_install_id());
     yc_store_set_refs_ns(t->id, t->refs_ns);
     char *existing = NULL;   /* step 4: a worktree there already (the draft picked it): the thread runs in it, ycode makes nothing */
@@ -1239,11 +1289,20 @@ static void handle(yc_msg *m) {
         if (t && !t->parent) {
             person_spoke(t);
             named_set(t, m->s3);   /* J10: s3 the roles named, a line each */
+            yc_replace(&t->named_text, t->nnamed ? m->s1 : NULL);
+            if (t->nnamed && !can_dispatch(t)) {   /* J12: the agent cannot send them work: ycode does, with the person's words */
+                for (int i = 0; i < t->nnamed; i++) direct_dispatch(t, t->named[i], m->s1);
+                t->nnamed = 0;
+                free(t->named_note);
+                t->named_note = NULL;
+                break;
+            }
             cmd_message(t, m->s1, m->s2, m->i1 == 1);
         }
         break;
     case CMD_QUEUE: if (t && t->driven) { yc_toast(YC_T("core-thread-driven"), 0); break; } if (t) cmd_queue(t, m->i1, m->seq, m->s1); break;
     case CMD_TAKEOVER: if (t) take_over(t); break;   /* J18 */
+    case CMD_DIRECT: if (t && m->s1) direct_dispatch(t, m->s1, m->s2); break;   /* J12: "send it to X directly" */
     case CMD_FORCE_STOP: if (t) cmd_force_stop(t); break;
     case CMD_NO_AUTO_CONTINUE: if (t && t->limit_until) limit_done(t); break;
     case CMD_IMPORT_THREAD: yc_import_thread(m->s1, m->s2, m->s3, m->s4); break;
@@ -1658,4 +1717,33 @@ int yc_core_serve(void) {
     free(endpoint); free(tpath); free(ppath); free(lock); free(run); free(dir);
     core_main(NULL);
     return 0;
+}
+
+/* J11: in a turn where the person named roles, the agent's start_thread for one of them is answered here (allowed),
+ * once per role named; the setting agents.namedNoAsk (on). ycode answering by the person's setting, not a mode of
+ * the agent's (shown as answered). Seen by the request's input: a JSON object with "task" and a "role" named (Claude
+ * gives the tool's input; Codex's MCP elicitation does not: asked as before) */
+bool yc_permission_named(yc_thread *t, yc_item *it) {
+    if (!t->nnamed || !yc_setting_bool("agents.namedNoAsk", true) || !it->text.p) return false;
+    const char *json = strchr(it->text.p, '{');
+    yyjson_doc *d = json ? yyjson_read(json, strlen(json), 0) : NULL;
+    yyjson_val *o = yyjson_doc_get_root(d);
+    const char *role = yyjson_get_str(yyjson_obj_get(o, "role"));
+    bool task = yyjson_is_str(yyjson_obj_get(o, "task"));
+    int k = -1;
+    for (int i = 0; role && task && i < t->nnamed; i++) if (!strcmp(t->named[i], role) && !(t->named_used & (1u << i))) k = i;
+    yyjson_doc_free(d);
+    if (k < 0) return false;
+    yyjson_doc *od = it->input ? yyjson_read(it->input, strlen(it->input), 0) : NULL;   /* its "allow once" */
+    const char *allow = NULL;
+    size_t i, n;
+    yyjson_val *x;
+    yyjson_arr_foreach(yyjson_doc_get_root(od), i, n, x) if (!allow && yc_jstr(x, "kind") && !strcmp(yc_jstr(x, "kind"), "allow_once")) allow = yc_jstr(x, "optionId");
+    char *opt = allow ? yc_strdup(allow) : NULL;
+    yyjson_doc_free(od);
+    if (!opt) return false;
+    t->named_used |= 1u << k;
+    cmd_permission(t, it->seq, opt);
+    free(opt);
+    return true;
 }

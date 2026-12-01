@@ -40,6 +40,7 @@ static ui_pref_def defs[PREF_COUNT] = {   /* const but for init: the self tests'
     [PREF_NOTIFY_FAILED] = { "chat.notifyFailed", PREF_SWITCH, 1, 0, 1, NULL },
     [PREF_NOTIFY_WAITING] = { "chat.notifyWaiting", PREF_SWITCH, 1, 0, 1, NULL },
     [PREF_AGENT_TOOLS] = { "agents.ycodeTools", PREF_SWITCH, 1, 0, 1, NULL },   /* the core reads it when it starts an agent */
+    [PREF_NAMED_NO_ASK] = { "agents.namedNoAsk", PREF_SWITCH, 1, 0, 1, NULL },   /* the core reads it (J11) */
     [PREF_STARTED_AT_ONCE] = { "agents.startedAtOnce", PREF_NUMBER, 6, 1, 32, NULL },   /* the core reads it (G46) */
     [PREF_BG_TOLD] = { "app.backgroundTold", PREF_SWITCH, 0, 0, 1, NULL },
     [PREF_TOOL_DENSITY] = { "chat.toolCalls", PREF_CHOICE, 0, 0, 2, densities },

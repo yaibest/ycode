@@ -1227,8 +1227,12 @@ static void compact_item(cui_ctx *ui, const ui_item *it) {
 
 /* a note; a switch's (G26) can show what was sent to the new agent: the handoff whole, in a box that scrolls */
 #define SENT_MAX_H 320.0f
-static void info_item(cui_ctx *ui, ui_item *it, const char *text) {
+static void info_item(cui_ctx *ui, ui_thread *t, ui_item *it, const char *text) {
     kit_text(ui, yc_tr_core_rot(text), .small = true, .tone = KIT_TONE_DIM, .fill = true);
+    if (it->title && !strncmp(it->title, "direct:", 7)) {   /* J12: a named role the agent did not send it to */
+        if (kit_link(ui, "direct", TR(chat_send_direct))) ui_cmd(CMD_DIRECT, 0, t->id, it->title + 7, it->output, 0, 0);
+        return;
+    }
     if (!it->input || !*it->input) return;
     if (kit_link(ui, "sent", it->open ? TR(chat_handoff_hide) : TR(chat_handoff_show))) it->open = !it->open;
     if (!it->open) return;
@@ -1307,7 +1311,7 @@ static void render_item(cui_ctx *ui, ui_thread *t, ui_item *it, bool last, bool 
         kit_alert(ui, TR(chat_error), yc_tr_core_rot(text), KIT_TONE_ERROR);   /* the core's notes come as ids */
         limit_line(ui, t, it);
         break;
-    case IT_INFO: info_item(ui, it, text); break;
+    case IT_INFO: info_item(ui, t, it, text); break;
 
     }
     if (turn_ended > 0) turn_end(ui, turn_ended);

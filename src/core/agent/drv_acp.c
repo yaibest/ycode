@@ -415,3 +415,9 @@ static int drv_rollback(yc_thread *t, int keep) { (void)t; (void)keep; return YC
 const yc_driver YC_DRIVER_ACP = {
     "acp", drv_prompt, drv_cancel, drv_answer, drv_set_config, drv_shutdown, drv_can_rollback, drv_rollback,
 };
+
+/* J12: whether this thread's ACP agent takes ycode's MCP service over HTTP (F6); not known before its session: yes */
+bool yc_acp_takes_mcp(const yc_thread *t) {
+    const acp_sess *s = t && t->driver && !strcmp(t->driver->id, "acp") ? t->drv : NULL;
+    return !s || s->phase < PH_SESSION || s->mcp_http;
+}

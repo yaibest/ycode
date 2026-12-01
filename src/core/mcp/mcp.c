@@ -548,6 +548,7 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
         free(choices);
         if (!t) { send_tool(c, id, "The thread could not be made.", true); return; }
         t->driven = caller->id;   /* J15: sent out: the caller drives it */
+        yc_thread_named_started(caller, role ? role : agent);   /* J12: one the person named: done as asked */
         yc_store_set_driven(t->id, t->driven);
         yc_emit_thread(t);
         yc_emit_summary(caller);

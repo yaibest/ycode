@@ -1618,13 +1618,13 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         if (getenv("YCODE_SELFTEST_DISPATCH") && yc_now() - S.step_t > 1.5) {
             /* batch 8 step 3 (J10, J13, J14): a role (Coder, on mock Codex) named in a mock Claude thread's first message: the
              * agent is told whom (the note), has the roster, starts the role's thread; its report comes back */
-            static int phase, named, roster, as_role, reported;
+            static int phase, named, roster, as_role, reported, no_ask, not_sent, direct, fallback;
             static double at;
-            static int64_t parent, child, first;
+            static int64_t parent, child, first, home;
             static char role_id[40];
             if (phase == 0) {
                 if (!t) break;
-                first = t->id;
+                first = home = t->id;
                 ui_role_test_save("Coder", "mock-codex", "You write the code.");
                 at = yc_now(); phase = 1; break;
             }
@@ -1666,11 +1666,71 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 if (STILL_WAITING(!got, at, 30)) break;
                 as_role = c && c->role && !strcmp(c->role, role_id) && c->agent && !strcmp(c->agent, "mock-codex") && c->driven == parent;
                 reported = got;
-                phase = 4; break;
+                int asks = 0, open = 0;   /* J11: its start_thread asked, answered by ycode (the setting), not left for the person */
+                for (int i = 0; p && i < p->nitems; i++) if (p->items[i].kind == IT_PERMISSION) { asks++; open += !p->items[i].resolved; }
+                no_ask = asks == 1 && !open && p && !p->pending;
+                M.select_next_new = p ? p->project : 0;   /* J12: named in a new mock ACP thread (it does not send work on) */
+                yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
+                m->project = p ? p->project : 0;
+                m->s1 = yc_strdup("mock");
+                m->s2 = yc_strdup("quick @Coder go");
+                char *nm = ui_named_in(m->s2);
+                m->s4 = yc_printf("{\"named\":\"%s\"}", nm ? nm : "");
+                free(nm);
+                yc_core_send(m);
+                at = yc_now(); phase = 31; break;
             }
-            fprintf(stderr, "selftest: dispatch named=%d roster=%d as_role=%d reported=%d\n", named, roster, as_role, reported);
+            if (phase == 31) {   /* (its thread made, selected) */
+                ui_thread *n = model_thread(M.selected);
+                if (STILL_WAITING(!n || n->id == first || n->id == parent || n->id == child, at, 10)) break;
+                if (n) first = n->id;
+                at = yc_now(); phase = 4; break;
+            }
+            static int before;
+            if (phase == 4) {   /* its turn over: "not sent to Coder", its link sends it directly */
+                ui_thread *f = model_thread(first);
+                const ui_item *note = NULL;
+                for (int i = 0; f && i < f->nitems && !note; i++) if (f->items[i].kind == IT_INFO && f->items[i].title && !strncmp(f->items[i].title, "direct:", 7)) note = &f->items[i];
+                if (STILL_WAITING(!note, at, 20)) break;
+                not_sent = note != NULL;
+                before = 0;
+                for (int i = 0; i < M.nthreads; i++) before += M.threads[i]->role && !strcmp(M.threads[i]->role, role_id) && M.threads[i]->origin == first;
+                if (note) ui_cmd(CMD_DIRECT, 0, first, note->title + 7, note->output, 0, 0);
+                at = yc_now(); phase = 5; break;
+            }
+            if (phase == 5) {
+                int now_n = 0;
+                const ui_thread *d = NULL;
+                for (int i = 0; i < M.nthreads; i++)
+                    if (M.threads[i]->role && !strcmp(M.threads[i]->role, role_id) && M.threads[i]->origin == first) { now_n++; d = M.threads[i]; }
+                if (STILL_WAITING(now_n <= before, at, 20)) break;
+                direct = now_n == before + 1 && d && !d->driven;   /* the person's own: nobody drives it */
+                ui_pref_set(PREF_AGENT_TOOLS, 0);   /* J12: the agent cannot send work on: ycode does, the agent not asked */
+                ui_thread *f = model_thread(first);
+                before = 0;
+                for (int i = 0; i < M.nthreads; i++) before += M.threads[i]->role && !strcmp(M.threads[i]->role, role_id) && M.threads[i]->origin == first;
+                before = before * 1000 + (f ? f->turn_count : 0);
+                yc_msg *m = yc_msg_new(CMD_PROMPT);
+                m->thread = first;
+                m->s1 = yc_strdup("@Coder do it yourself now");
+                m->s3 = ui_named_in(m->s1);
+                yc_core_send(m);
+                at = yc_now(); phase = 6; break;
+            }
+            if (phase == 6) {
+                int now_n = 0;
+                for (int i = 0; i < M.nthreads; i++) now_n += M.threads[i]->role && !strcmp(M.threads[i]->role, role_id) && M.threads[i]->origin == first;
+                ui_thread *f = model_thread(first);
+                if (STILL_WAITING(now_n <= before / 1000, at, 20)) break;
+                if (yc_now() - at < 1.0) break;
+                fallback = now_n == before / 1000 + 1 && f && f->turn_count == before % 1000;   /* (no turn of the agent's) */
+                ui_pref_set(PREF_AGENT_TOOLS, 1);
+                phase = 7; break;
+            }
+            fprintf(stderr, "selftest: dispatch named=%d roster=%d as_role=%d reported=%d no_ask=%d not_sent=%d direct=%d fallback=%d\n", named, roster, as_role,
+                    reported, no_ask, not_sent, direct, fallback);
             clear_env("YCODE_SELFTEST_DISPATCH");
-            if (first) ui_select_thread(first);
+            if (home) ui_select_thread(home);
             S.step_t = yc_now() - 1.0;
             break;
         }

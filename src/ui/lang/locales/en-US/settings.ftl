@@ -322,3 +322,5 @@ role-callable = Others may hand it work
 role-dispatch = It may hand work to others
 role-save = Save
 composer-roles = Roles
+settings-named-no-ask = Let the agent hand work to the roles you name
+settings-named-no-ask-desc = When you name a role in a message (@Name), ycode answers the agent's request to start a thread as that role for you, once a role a turn. Other requests ask you as before.

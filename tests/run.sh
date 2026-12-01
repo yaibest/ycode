@@ -1630,7 +1630,7 @@ else echo "FAIL  editor: rename in block, word completion"; grep "selftest: rena
 # started (mock Claude dispatches to a role on mock Codex), its report back
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_DISPATCH=1 "$BIN" 2>&1)
-if grep -q "selftest: dispatch named=1 roster=1 as_role=1 reported=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+if grep -q "selftest: dispatch named=1 roster=1 as_role=1 reported=1 no_ask=1 not_sent=1 direct=1 fallback=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    dispatch: a named role started by the main agent, its report back"
 else echo "FAIL  dispatch"; grep "selftest: dispatch\|Sanitizer\|gave up" <<<"$out" | head -4; fail=1; fi
 # batch 8 step 2 (J15-J19): a thread driven by the one that started it: no row, the person's message refused, its waiting

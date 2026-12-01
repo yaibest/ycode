@@ -319,6 +319,7 @@ void yc_thread_free(yc_thread *t) {
     free(t->agent_next);
     free(t->role);
     free(t->named_note);
+    free(t->named_text);
     free(t->agent_next_model);
     free(t->wt_base);
     free(t->review_list);
@@ -767,6 +768,8 @@ yc_item *yc_ev_permission(yc_thread *t, const char *title, const char *detail, c
     yc_item_save(t, it);
     t->pending++;
     yc_emit_summary(t);   /* the sidebar's "waiting for you", without the items */
+    int seq = it->seq;
+    if (yc_permission_named(t, it)) return yc_item_get(t, seq);   /* J11: a named role's start, answered by the setting */
     return it;
 }
 
@@ -991,6 +994,7 @@ void yc_agent_gone(yc_thread *t) {
 
 void yc_ev_turn_ended(yc_thread *t, const char *stop, const char *error) {
     t->text_seq = t->thought_seq = t->plan_seq = -1;
+    if (t->nnamed) yc_named_turn_ended(t);   /* J12: a named role it did not send work to: said */
     yc_autos_turn_ended(t, stop, error);   /* an automation's run: done or failed */
     if (t->handoff_sent) {   /* the turn that carried a handoff: done with it once it went through (else the next one carries it) */
         t->handoff_sent = false;

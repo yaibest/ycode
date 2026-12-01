@@ -196,3 +196,4 @@ chat-driven-open = Open it
 chat-take-over = Take over
 chat-sent-out = { $n } sent out
 chat-sent-running = { $n } running
+chat-send-direct = Send it to them directly

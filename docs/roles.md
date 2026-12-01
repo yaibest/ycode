@@ -41,8 +41,10 @@
 - **`start_thread` 的 `role`**（J14）：角色 id 或 agent id；用角色的 agent 和起始选项（`choices` 里加 `"role"`，`cmd_new_thread` 照第 1 步处理，模式取发起者上限和角色上限里更严的），没给 `worktree` 时用角色的默认值；任务末尾附“这个任务来自会话 N，需要背景就 read_thread”。**两个开关**（`yc_role_may_call`）：停用的、agent 不在的、没点名又不能被派活的、发起者的角色不能派活而这一个没被点名的，都拒绝并写明下一步（G51）。
 - 自测 DISPATCH：存一个跑在 mock Codex 上的角色“Coder”，在 mock Claude 的会话里第一条消息点名它：mock 看到说明和名册（“(role ”），用 `role` 调 `start_thread`；子会话以 Coder 的身份跑在 mock Codex 上、由主会话驱动，报告回来。
 
+- **点名的这一轮免批准**（J11）：`yc_ev_permission` 建好请求后问 `yc_permission_named`：这一轮人点了名、设置 `agents.namedNoAsk` 开（设置的 Agent 页，默认开）、请求的输入是带 `task` 和被点名的 `role` 的 JSON（Claude 的 `can_use_tool` 给工具的输入），每个被点名的角色一次，就用它的“允许一次”直接答掉（ycode 按人的设置代答，答过的请求照样留在对话里）。Codex 的 MCP elicitation 只有一句话，看不出参数，照旧问人。
+- **兜底**（J12）：派不了（`agents.ycodeTools` 关着、主会话自己是被派出来的或由 agent 启动的、ACP 的 agent 不接 HTTP 的 MCP）时，带点名的消息不交给主 agent，由 ycode 用人的原话给每个被点名的开一个子会话（`direct_dispatch`：用角色，`origin` 是主会话，**不设 `driven`**、不报告，人自己的会话），主会话里一条说明。主 agent 这一轮结束了还没派给某个被点名的（`start_thread` 带它的 role 时记下）：加一条说明“agent 没有把这件事交给 X”，下面的“直接交给它”（`CMD_DIRECT`）照上面开子会话，**不自动派**。
+- 自测 DISPATCH 也断言了这两样：mock Claude 先发一个 `can_use_tool`（`mcp__ycode__start_thread`），由 ycode 答掉、不留给人；在 mock ACP 的会话里点名（它不派）后出现说明、点了以后子会话出现且没人驱动；关掉 `agents.ycodeTools` 再点名，ycode 直接开子会话、主 agent 没有新的一轮。
+
 ### 还没做（第 3 步里的）
 
-- J11：点名的这一轮里派给被点名角色的那一次免批准（`agents.namedNoAsk`）。
-- J12：派不了时（ACP 没接上 MCP、`agents.ycodeTools` 关着、主会话自己是派出来的）ycode 直接用原话开子会话，输入框上先说明；主 agent 没照做时对话里提示并给“直接派给 X”。
-- 用户条目里把点名画成小块、附上的说明可以展开看。
+- 用户条目里把点名画成小块、附给 agent 的说明可以展开看；输入框在“派不了”时先说明“这次由 ycode 直接派给 X”。

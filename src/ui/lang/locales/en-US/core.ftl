@@ -188,3 +188,5 @@ core-role-name-taken = Another role has that name.
 core-role-mode-ceiling = This role may not be allowed that much: its mode stays as it is.
 core-thread-driven = This thread is driven by the one that started it: say it there, or take it over.
 core-driven-cap = A thread this one sent out has run 10 turns in a row on its messages: it waits for you before more.
+core-named-sent-direct = Sent to { $a } directly: a thread of its own, with your words as its task.
+core-named-not-sent = The agent did not hand this to { $a }.

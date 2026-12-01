@@ -34,6 +34,7 @@ enum {
     PREF_NOTIFY_FAILED,     /* chat.notifyFailed: when its turn fails */
     PREF_NOTIFY_WAITING,    /* chat.notifyWaiting: when it waits for your answer */
     PREF_AGENT_TOOLS,       /* agents.ycodeTools: the agents ycode runs get its MCP tools (list, read, start, wait threads) */
+    PREF_NAMED_NO_ASK,      /* agents.namedNoAsk: a named role's start answered by ycode (J11; the core reads it) */
     PREF_TOOL_DENSITY,      /* chat.toolCalls: all, failed (finished ones that worked hidden), none (only what runs; thoughts too) */
     PREF_BG_TOLD,           /* app.backgroundTold: the note that the core works on with the windows closed was shown (not in the window) */
     PREF_CODE_FONT,         /* editor.fontFamily: the editor's (and the code's) font; none the system's code font */

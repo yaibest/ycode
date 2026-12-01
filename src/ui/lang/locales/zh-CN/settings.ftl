@@ -316,3 +316,5 @@ role-callable = 别人可以把活派给它
 role-dispatch = 它可以把活派给别人
 role-save = 保存
 composer-roles = 角色
+settings-named-no-ask = 让 agent 把活派给你点名的角色
+settings-named-no-ask-desc = 你在消息里点名一个角色（@名字）时，agent 以这个角色开会话的请求由 ycode 替你批准，每轮每个角色一次。别的请求照旧问你。
