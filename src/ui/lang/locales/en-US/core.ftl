@@ -209,3 +209,7 @@ core-mcp-too-many = There are 64 MCP servers already.
 core-mcp-name-taken = There is an MCP server of that name already.
 core-mcp-import-failed = That server could not be imported.
 core-skill-off-full = 256 skills are turned off already.
+core-mcp-testing = testing
+core-mcp-test-ok = connected, { $a } tools
+core-mcp-test-failed = could not connect
+core-mcp-test-no-answer = it did not answer

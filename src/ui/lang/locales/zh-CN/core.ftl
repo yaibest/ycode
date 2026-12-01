@@ -208,3 +208,7 @@ core-mcp-too-many = 已经有 64 个 MCP 服务器了。
 core-mcp-name-taken = 已经有同名的 MCP 服务器了。
 core-mcp-import-failed = 没能导入这个服务器。
 core-skill-off-full = 已经停用了 256 个技能。
+core-mcp-testing = 正在测试
+core-mcp-test-ok = 连上了，{ $a } 个工具
+core-mcp-test-failed = 连不上
+core-mcp-test-no-answer = 它没有回应

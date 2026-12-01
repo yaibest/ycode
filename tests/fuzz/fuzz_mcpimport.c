@@ -1,6 +1,6 @@
 /* MCP servers' JSON (core/mcp/mcplib.c, batch 8 step 5): any bytes as ycode's mcp.json, as Claude's .claude.json
  * (its servers and a project's), as one server: what parses keeps the rules, the library written and read back is the
- * same. */
+ * same; the connection test's answers (JSON or server-sent events) and its session header. */
 #include "core/mcp/mcplib.h"
 #include <stdint.h>
 #include <stdlib.h>
@@ -32,6 +32,12 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     yc_mcp_server one;
     const char *why = NULL;
     if (yc_mcp_server_parse((const char *)data, size, &one, &why)) { check(&one); yc_mcp_server_free(&one); }
+    char err[64], sid[32];   /* the connection test's answers: as JSON or events, the session header */
+    int tools = 0;
+    int r = yc_mcp_http_reply((const char *)data, size, 1, &tools, err, sizeof err);
+    if (r < -1 || r > 1 || (r != 1 && tools != -1) || strlen(err) >= sizeof err) abort();
+    if (yc_mcp_session_header((const char *)data, size, sid, sizeof sid))
+        for (const char *c = sid; *c; c++) if ((unsigned char)*c < 0x21 || (unsigned char)*c > 0x7e) abort();
     yc_mcp_lib_clear(a);
     yc_mcp_lib_clear(b);
     free(a);

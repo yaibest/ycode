@@ -367,6 +367,7 @@ mcp-args = Arguments
 mcp-env = Variables (one NAME=value a line)
 mcp-claude-own = Claude Code's own
 mcp-import = Import into ycode
+mcp-test = Test connection
 mcp-repo = This repository's (.mcp.json, read by the CLI)
 mcp-in-ycode = In ycode too: Claude loads its own
 mcp-from-claude = from Claude Code: not given to it again

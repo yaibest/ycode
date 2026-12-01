@@ -1834,7 +1834,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             /* batch 8 step 5 (J40, J41, J46): in a fake home with Claude's own server (tests/run.sh), the MCP page lists it;
              * a server added (a ${HOME} variable) and Claude's imported: mcp.json 0600, the window never gets the value;
              * a mock Claude session gets both, the variable expanded (shot mcp-page) */
-            static int phase, own, added, imported, masked, given, codex, only;
+            static int phase, own, added, imported, masked, given, codex, only, tested = -1;
             static double at;
             static int64_t th;
             int claude = 0, lib = ui_mcp_test(&claude);
@@ -1936,9 +1936,33 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 if (STILL_WAITING(!reply, at, 40)) break;
                 only = reply && strstr(reply, "mcp servers: echo(expanded) node_repl(off) pencil(off)") != NULL;
                 if (!only && reply) fprintf(stderr, "selftest: mcplib only reply %s\n", reply);
-                phase = 9; break;
+                const char *py = getenv("YCODE_TEST_MCP_CMD"), *script = getenv("YCODE_TEST_MCP_ARG");
+                if (!py || !script) { phase = 9; break; }
+                ui_mcp_test_add_args("mockmcp", py, script);   /* "Test connection": ycode connects to it (tests/mock_mcp.py, two tools) */
+                at = yc_now(); phase = 81; break;
             }
-            fprintf(stderr, "selftest: mcplib own=%d added=%d masked=%d imported=%d given=%d codex=%d only=%d\n", own, added, masked, imported, given, codex, only);
+            if (phase == 81) {
+                if (STILL_WAITING(lib < 3, at, 10)) break;
+                ui_settings_open(SET_PAGE_MCP);
+                yc_msg *m = yc_msg_new(CMD_MCP);
+                m->i1 = YC_MCP_TEST;
+                m->s1 = yc_strdup("mockmcp");
+                yc_core_send(m);
+                at = yc_now(); phase = 82; break;
+            }
+            if (phase == 82) {
+                const char *st = ui_mcp_test_seen("mockmcp");
+                bool done = st && (strstr(st, "core-mcp-test-ok") || strstr(st, "core-mcp-test-failed"));
+                if (STILL_WAITING(!done, at, 25)) break;
+                tested = st && strstr(st, "core-mcp-test-ok") && strstr(st, "\x1f" "2");
+                if (!tested) fprintf(stderr, "selftest: mcplib test status=%s\n", st ? st : "-");
+                if (yc_now() - at < 0.4) break;
+                shot("mcp-test");
+                phase = 83; break;
+            }
+            if (phase == 83) { if (S.shot_pending) break; ui_settings_test_close(); phase = 9; break; }
+            fprintf(stderr, "selftest: mcplib own=%d added=%d masked=%d imported=%d given=%d codex=%d only=%d tested=%d\n", own, added, masked, imported, given,
+                    codex, only, tested);
             clear_env("YCODE_SELFTEST_MCPLIB");
             S.step_t = yc_now() - 1.0;
             break;

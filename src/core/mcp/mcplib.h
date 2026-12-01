@@ -44,4 +44,12 @@ bool yc_mcp_server_parse(const char *json, size_t n, yc_mcp_server *out, const c
  * into out (the shape: {"type": "stdio"|"http"|"sse", "command", "args", "env", "url", "headers"}); how many */
 int yc_mcp_import_claude(const char *json, size_t n, const char *project, yc_mcp_server *out, int cap);
 
+/* The connection test (mcptest.c): an HTTP server's answer, JSON or server-sent events whose "data:" lines hold it.
+ * The response to request id: 1 a result (*tools its tools' count when it has a "tools" array, else -1), 0 an error
+ * (its message into err, cut to errcap), -1 none in it. Any bytes. */
+#define YC_MCP_REPLY_MAX (1u << 20)   /* an answer read at most; past it cut (none found then) */
+int yc_mcp_http_reply(const char *body, size_t n, long long id, int *tools, char *err, size_t errcap);
+/* its Mcp-Session-Id header in a header block (any case), into out; false none or too long */
+bool yc_mcp_session_header(const char *headers, size_t n, char *out, size_t cap);
+
 #endif

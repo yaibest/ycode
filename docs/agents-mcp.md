@@ -40,6 +40,8 @@
 - **设置 → MCP**（`ui/views/mcpview.c`）：库的每一项可开关、编辑、删除，“添加服务器…”对话框（stdio 或 http）；Claude 自己配的可以导入；仓库的只列出来。
 - **自测 MCPLIB**（假 HOME，带一份 `.claude.json`）：页面列出 Claude 的那一个；加一个带 `${HOME}` 的，`mcp.json` 是 0600、窗口拿到的资源里没有值；导入 Claude 的；mock Claude 会话拿到 echo 且变量已展开，没有重复拿到导入的 fs（截图 `mcp-page`）。
 
-**还没做**：按会话停用 CLI 自带的服务器（Claude 不能用 `mcp_toggle`：它会写盘，见设计末尾的实测）；OAuth；“测试连接”。
+**测试连接**（12-02，`core/mcp/mcptest.c`）：MCP 页上库里每个服务器一个“测试连接”（`CMD_MCP` 的 `YC_MCP_TEST`）。ycode 自己当一次 MCP 客户端：stdio 的照会话拿到的样子起它（`${VAR}` 展开、Windows 上 npm 的 `.cmd` 照样读），`initialize` → `notifications/initialized` → `tools/list`，每个回答 20 s 内，然后结束它；HTTP 的在 NET 车道用 curl 发同样三条（服务器的头从 0600 的文件读进去 `-H @file`，令牌不进命令行；`Mcp-Session-Id` 带上），回答是 JSON 或 SSE，由 `mcplib.c` 的 `yc_mcp_http_reply` / `yc_mcp_session_header` 读（纯函数，`fuzz_mcpimport` 里，单元测试 `test_mcplib`）。结果当作线程 0 的“seen”状态进 `RK_MCP`（消息 id，窗口翻译）：行上写“连上了，N 个工具”或连不上和原因。自测 MCPLIB 对着 `tests/mock_mcp.py`（两个工具）断言 `tested`（截图 `mcp-test`）。
+
+**还没做**：按会话停用 CLI 自带的服务器（Claude 不能用 `mcp_toggle`：它会写盘，见设计末尾的实测）；OAuth；HTTP 的测试只在单元测试里测了解析，没有对着真服务器跑过。
 - **状态（J42，12-01）**：会话里看到的服务器状态由驱动报 `yc_ev_mcp_status`：Claude 取 `system/init` 的 `mcp_servers[]`（`{name, status}`），Codex 取 `mcpServer/startupStatus/updated`（`starting` / `ready` / `failed`，带 `error`）。core 记每个服务器**最近一次**看到的状态、哪个线程、什么时候（最多 64 个，满了替换最旧的），经 `RK_MCP` 的 `seen` 给 MCP 页，行上写“ready 5m”。状态一阵一阵来，`RK_MCP` 最多每 300 ms 重算一次。没有按线程的 `RK_MCPSTATUS`：页面只要“最近一次”，设计里的按线程资源先不做。`ui_ago` 现在是共用的（`views/threadlist.c`）。
 - **Codex（12-01 补上）**：库里的服务器放进 `thread/start` / `thread/resume` 的 `config.mcp_servers`（经 stdin；http 的请求头用 `http_headers`），只对这个线程生效，不写回 `config.toml`（实测见 `docs/design/roles/mcp.md` 末尾）。自测 MCPLIB 也让 mock Codex 列出它拿到的两个。

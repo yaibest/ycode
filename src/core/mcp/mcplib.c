@@ -178,3 +178,77 @@ int yc_mcp_import_claude(const char *json, size_t n, const char *project, yc_mcp
     yyjson_doc_free(d);
     return k;
 }
+
+/* ---- the connection test's answers (HTTP) ---- */
+
+static int reply_of(yyjson_val *o, long long id, int *tools, char *err, size_t errcap) {
+    if (!yyjson_is_obj(o)) return -1;
+    yyjson_val *v = yyjson_obj_get(o, "id");
+    if (!yyjson_is_int(v) || yyjson_get_sint(v) != id) return -1;
+    yyjson_val *res = yyjson_obj_get(o, "result"), *e = yyjson_obj_get(o, "error");
+    if (yyjson_is_obj(res)) {
+        yyjson_val *t = yyjson_obj_get(res, "tools");
+        *tools = yyjson_is_arr(t) ? (int)yyjson_arr_size(t) : -1;
+        return 1;
+    }
+    const char *m = yyjson_get_str(yyjson_obj_get(e, "message"));
+    if (errcap) {
+        snprintf(err, errcap, "%s", m ? m : "error");
+        for (char *c = err; *c; c++) if ((unsigned char)*c < 0x20) *c = ' ';
+    }
+    return 0;
+}
+
+int yc_mcp_http_reply(const char *body, size_t n, long long id, int *tools, char *err, size_t errcap) {
+    *tools = -1;
+    if (errcap) err[0] = 0;
+    if (!body || !n) return -1;
+    if (n > YC_MCP_REPLY_MAX) n = YC_MCP_REPLY_MAX;
+    yyjson_doc *d = yyjson_read(body, n, 0);   /* a JSON answer (an object, or a batch) */
+    if (d) {
+        yyjson_val *root = yyjson_doc_get_root(d), *x;
+        int r = -1;
+        if (yyjson_is_arr(root)) { size_t i, max; yyjson_arr_foreach(root, i, max, x) if (r < 0) r = reply_of(x, id, tools, err, errcap); }
+        else r = reply_of(root, id, tools, err, errcap);
+        yyjson_doc_free(d);
+        return r;
+    }
+    for (const char *p = body, *end = body + n; p < end;) {   /* server-sent events: each "data:" line's JSON */
+        const char *nl = memchr(p, '\n', (size_t)(end - p)), *le = nl ? nl : end;
+        if (le - p > 5 && !memcmp(p, "data:", 5)) {
+            const char *j = p + 5;
+            while (j < le && *j == ' ') j++;
+            size_t jn = (size_t)(le - j);
+            while (jn && (j[jn - 1] == '\r' || j[jn - 1] == ' ')) jn--;
+            yyjson_doc *e = jn ? yyjson_read(j, jn, 0) : NULL;
+            int r = e ? reply_of(yyjson_doc_get_root(e), id, tools, err, errcap) : -1;
+            yyjson_doc_free(e);
+            if (r >= 0) return r;
+        }
+        p = nl ? nl + 1 : end;
+    }
+    return -1;
+}
+
+bool yc_mcp_session_header(const char *headers, size_t n, char *out, size_t cap) {
+    static const char want[] = "mcp-session-id:";
+    if (cap) out[0] = 0;
+    for (const char *p = headers, *end = headers ? headers + n : NULL; p && p < end;) {
+        const char *nl = memchr(p, '\n', (size_t)(end - p)), *le = nl ? nl : end;
+        size_t k = 0;
+        while (k < sizeof want - 1 && p + k < le && (p[k] | 0x20) == want[k]) k++;   /* (':' and '-' unchanged by | 0x20) */
+        if (k == sizeof want - 1) {
+            const char *v = p + k;
+            while (v < le && (*v == ' ' || *v == '\t')) v++;
+            size_t vn = (size_t)(le - v);
+            while (vn && (v[vn - 1] == '\r' || v[vn - 1] == ' ')) vn--;
+            if (!vn || vn >= cap) return false;
+            for (size_t i = 0; i < vn; i++) if ((unsigned char)v[i] < 0x21 || (unsigned char)v[i] > 0x7e) return false;   /* visible ASCII only */
+            memcpy(out, v, vn);
+            out[vn] = 0;
+            return true;
+        }
+        p = nl ? nl + 1 : end;
+    }
+    return false;
+}

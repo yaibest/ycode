@@ -361,6 +361,7 @@ mcp-args = 参数
 mcp-env = 环境变量（一行一个 NAME=value）
 mcp-claude-own = Claude Code 自己配的
 mcp-import = 导入到 ycode
+mcp-test = 测试连接
 mcp-repo = 这个仓库的（.mcp.json，由 CLI 自己读）
 mcp-in-ycode = ycode 里也有：Claude 会自己加载这一份
 mcp-from-claude = 来自 Claude Code：不再重复交给它

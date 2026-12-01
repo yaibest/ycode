@@ -31,4 +31,23 @@ void test_mcplib(void) {
     yc_mcp_lib_clear(back);
     free(l);
     free(back);
+
+    /* the connection test's answers: JSON (an object, a batch), events, an error, another id, garbage; the session header */
+    int tools = 0;
+    char err[64];
+    const char *js = "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"tools\":[{},{},{}]}}";
+    CHECK(yc_mcp_http_reply(js, strlen(js), 2, &tools, err, sizeof err) == 1 && tools == 3);
+    CHECK(yc_mcp_http_reply(js, strlen(js), 1, &tools, err, sizeof err) == -1 && tools == -1);
+    const char *init = "[{\"id\":7,\"result\":{\"serverInfo\":{}}}]";
+    CHECK(yc_mcp_http_reply(init, strlen(init), 7, &tools, err, sizeof err) == 1 && tools == -1);
+    const char *sse = "event: message\r\ndata: {\"id\":5,\"result\":{\"tools\":[{}]}}\r\n\r\n";
+    CHECK(yc_mcp_http_reply(sse, strlen(sse), 5, &tools, err, sizeof err) == 1 && tools == 1);
+    const char *bad = "{\"id\":1,\"error\":{\"message\":\"no\\nway\"}}";
+    CHECK(yc_mcp_http_reply(bad, strlen(bad), 1, &tools, err, sizeof err) == 0 && !strcmp(err, "no way"));
+    CHECK(yc_mcp_http_reply("<html>", 6, 1, &tools, err, sizeof err) == -1);
+    char sid[40];
+    const char *hd = "HTTP/1.1 200 OK\r\ncontent-type: x\r\nMCP-Session-Id:  s-42 \r\n\r\n";
+    CHECK(yc_mcp_session_header(hd, strlen(hd), sid, sizeof sid) && !strcmp(sid, "s-42"));
+    CHECK(!yc_mcp_session_header("X: 1\r\n", 6, sid, sizeof sid) && !sid[0]);
+    CHECK(!yc_mcp_session_header("mcp-session-id: a b\r\n", 21, sid, sizeof sid));   /* (a space inside: not one) */
 }

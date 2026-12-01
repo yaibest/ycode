@@ -23,12 +23,13 @@
 #define MASK "\xe2\x80\xa2\xe2\x80\xa2\xe2\x80\xa2"   /* "•••": a value the window does not get */
 
 static yc_mcp_lib *L;
+void yc_mcp_test(const yc_mcp_server *srv);   /* mcptest.c */
 
 /* J42: the last status each server was seen with, from the sessions (Claude's system/init, Codex's
  * mcpServer/startupStatus/updated): at most SEEN_MAX, the oldest replaced; RK_MCP again at most every SEEN_WAIT ms */
 #define SEEN_MAX 64
 #define SEEN_WAIT 300
-typedef struct { char name[64], status[24], error[160]; int64_t thread, at; } seen_t;
+typedef struct { char name[64], status[64], error[200]; int64_t thread, at; } seen_t;   /* thread 0: ycode's own test (mcptest.c) */
 static seen_t seen[SEEN_MAX];
 static int nseen;
 static uv_timer_t seen_timer;
@@ -41,7 +42,11 @@ void yc_mcp_lib_stop(void) {   /* at shutdown */
 }
 
 void yc_ev_mcp_status(yc_thread *t, const char *name, const char *status, const char *error) {
-    if (!t || !name || !*name || !status || !strcmp(name, "ycode") || strlen(name) >= sizeof seen[0].name) return;
+    if (t) yc_mcp_seen_set(name, status, error, t->id);
+}
+
+void yc_mcp_seen_set(const char *name, const char *status, const char *error, int64_t thread) {
+    if (!name || !*name || !status || !strcmp(name, "ycode") || strlen(name) >= sizeof seen[0].name) return;
     int at = -1, oldest = 0;
     for (int i = 0; i < nseen; i++) {
         if (!strcmp(seen[i].name, name)) { at = i; break; }
@@ -52,7 +57,7 @@ void yc_ev_mcp_status(yc_thread *t, const char *name, const char *status, const 
     snprintf(seen[at].status, sizeof seen[at].status, "%s", status);
     snprintf(seen[at].error, sizeof seen[at].error, "%s", error ? error : "");
     for (char *c = seen[at].error; *c; c++) if (*c == '\t' || *c == '\n' || *c == '\r') *c = ' ';
-    seen[at].thread = t->id;
+    seen[at].thread = thread;
     seen[at].at = (int64_t)time(NULL);
     if (!seen_timer_on) { uv_timer_init(&CORE.loop, &seen_timer); uv_unref((uv_handle_t *)&seen_timer); seen_timer_on = true; }
     if (!seen_due) { seen_due = true; uv_timer_start(&seen_timer, seen_fire, SEEN_WAIT, 0); }
@@ -200,6 +205,8 @@ void yc_mcp_command(int op, const char *s1, const char *s2, const char *s3, int 
     } else if (op == YC_MCP_ENABLE && s1) {
         yc_mcp_server *s = find(s1);
         if (s) { s->enabled = i2 != 0; save(); }
+    } else if (op == YC_MCP_TEST && s1) {
+        yc_mcp_test(find(s1));
     } else if (op == YC_MCP_IMPORT && s1 && s2) {
         import_job *j = calloc(1, sizeof *j);
         if (!j) abort();

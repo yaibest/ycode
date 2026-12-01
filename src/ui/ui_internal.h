@@ -689,6 +689,7 @@ void ui_mcp_dialog(cui_ctx *ui);                 /* "add a server" / editing one
 int ui_mcp_test(int *claude);                    /* self test: library servers, Claude's own */
 const char *ui_mcp_test_seen(const char *name);  /* J42: its last status seen, NULL none */
 void ui_mcp_test_add(const char *name, const char *command, const char *env);
+void ui_mcp_test_add_args(const char *name, const char *command, const char *args);   /* self test: a stdio server with arguments */
 bool ui_skill_test_staged(char *name, size_t cap);   /* self test: one waits for its confirmation */
 void ui_skill_test_add(const char *source, bool project);
 void ui_skill_test_add_for(const char *source, bool project, const char *role);   /* J33: role NULL everyone */

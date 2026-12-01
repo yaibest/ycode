@@ -43,7 +43,7 @@ static void seen_of(const char *name, char *out, size_t cap) {   /* J42: " · re
     if (!st || k + 4 >= cap) return;
     char when[32];
     ui_ago(yyjson_get_sint(yyjson_obj_get(x, "at")), time(NULL), when, sizeof when);
-    snprintf(out + k, cap - k, " \xc2\xb7 %s %s%s%s", st, when, err ? " \xc2\xb7 " : "", err ? err : "");
+    snprintf(out + k, cap - k, " \xc2\xb7 %s %s%s%s", yc_tr_core_rot(st), when, err ? " \xc2\xb7 " : "", err ? yc_tr_core_rot(err) : "");   /* (a test's: message ids) */
 }
 
 static void what_of(yyjson_val *o, char *out, size_t cap) {   /* "stdio · python3 -m x" / "http · https://…" */
@@ -157,6 +157,12 @@ static void library_rows(cui_ctx *ui, yyjson_val *arr) {
         cui_push_id_int(ui, (int)i);
         kit_setting_begin_ex(ui, "srv", name ? name : "?", &(kit_setting_opts){ .description = what });
         cui_row(ui, .gap = 12, .align = CUI_ALIGN_CENTER) {
+            if (kit_link(ui, "test", TR(mcp_test))) {   /* ycode connects to it once (mcptest.c): the outcome in the row's line */
+                yc_msg *m = yc_msg_new(CMD_MCP);
+                m->i1 = YC_MCP_TEST;
+                m->s1 = yc_strdup(name);
+                yc_core_send(m);
+            }
             if (kit_link(ui, "edit", TR(role_edit))) edit_open(o);
             if (kit_link(ui, "delete", TR(role_delete))) {
                 yc_msg *m = yc_msg_new(CMD_MCP);
@@ -234,6 +240,14 @@ void ui_mcp_page(cui_ctx *ui) {
 /* self test */
 int ui_mcp_test(int *claude) { *claude = MP.nclaude; return MP.nlib; }
 const char *ui_mcp_test_seen(const char *name) { return MP.doc ? yyjson_get_str(yyjson_obj_get(yyjson_obj_get(yyjson_obj_get(yyjson_doc_get_root(MP.doc), "seen"), name), "status")) : NULL; }
+void ui_mcp_test_add_args(const char *name, const char *command, const char *args) {
+    memset(&ED, 0, sizeof ED);
+    snprintf(ED.name, sizeof ED.name, "%s", name);
+    snprintf(ED.command, sizeof ED.command, "%s", command);
+    snprintf(ED.args, sizeof ED.args, "%s", args);
+    edit_save();
+}
+
 void ui_mcp_test_add(const char *name, const char *command, const char *env) {
     memset(&ED, 0, sizeof ED);
     snprintf(ED.name, sizeof ED.name, "%s", name);
