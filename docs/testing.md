@@ -70,3 +70,16 @@
   - 其余 42 项：terminal flood (queue_peak_kb= slowest_frame_ms=)、browse a project without a thread、files changed by someone else、terminal Kitty image、many scripts in chat and terminal、system fonts per character、context menu、sidebar width dragged、a cut row shown whole、file content as a resource、search and file index as resources、search: include, exclude, drop a hit、git: commit the ticked files, discard (committed: README.md src/main.c  main_back=1)、tree: new file with folders in its name、quick open motion、branch card (HEAD made-here)、sidebar: hide and show buttons、terminal panel: tabs, height、terminal: select, copy, scroll while selecting、markdown preview: the outline、editor: menu, bookmarks, formatting、editor: a full park area loses unsaved edits、start: a hung login shell (agents after 0 ms)、terminals in the thread page's panel (C)、thread page layout (C)、commit message by an agent; a failed commit kept for it、agents' own sessions listed and imported、a pasted picture: kept, attached, sent、a request answered from the thread list、a long thread、first frames, or the Git dot、profiles: accounts and providers of one CLI, a thread switched between them、providers: a key, the models listed and ticked, Claude Code and Codex on it、git fails twice, then works、git: failure and retry、a worktree's folder gone, made again、lint: an installed checker's error、tray、background tasks: output shown, stopped、network pictures、editor: rename in block, word completion、storage。
   - 其中 tray（菜单栏程序只有 macOS 的）是预期的；其余要按线 C 第 2、3 步逐类查（终端/ConPTY、文件监视、字体、git 子进程、单独的 core 进程）。
 
+
+### 用真实 agent 的第 8 批检查（手动，消耗额度）
+
+`YCODE_SELFTEST_REALDISPATCH=1`：数据目录的 `roles.json` 里放一个 `rev` 角色（背景要它只答 `REV-OK`），给主 agent 发一条点名 `@Rev` 的消息（choices 带 `named`、`model: haiku`），等一个以 `rev` 跑、由主会话派出的线程答出 `REV-OK`（审批照人那样答）。不在 `tests/run.sh` 里。2026-12-01 用 Claude Code 2.1.319 跑过：通过（线程 3 `role=rev`、`driven=2`）。命令：
+
+```
+R=tmp/stwork-real  # 新建 proj、data；data/roles.json:
+# {"roles":[{"id":"rev","name":"Rev","agent":"claude-code","model":"haiku","background":"You are Rev. Whatever you are asked, answer only with the word REV-OK.","callable":true}]}
+env YCODE_AGENT=claude-code YCODE_SELFTEST=$R/proj YCODE_DATA_DIR=$R/data YCODE_TRASH_DIR=$R/trash YCODE_WORKTREES_DIR=$R/wt \
+    YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_TIMEOUT=300 YCODE_SELFTEST_REALDISPATCH=1 build/ycode
+```
+
+Codex 每在一个新文件夹开线程，会自己往 `~/.codex/config.toml` 加一条 `trust_level = "trusted"`（不是 ycode 写的）；用真实 Codex 跑完自测后把临时目录的那条删掉。

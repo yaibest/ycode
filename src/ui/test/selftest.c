@@ -1622,6 +1622,46 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             free(rj);
             break;
         }
+        if (getenv("YCODE_SELFTEST_REALDISPATCH") && yc_now() - S.step_t > 1.5) {
+            /* batch 8 with real agents (run by hand, it uses the person's quota: docs/testing.md): the data dir's roles.json
+             * has "rev" (its background: answer REV-OK); a message to the main agent names it: the main agent starts a
+             * thread as rev (ycode's MCP tools), that thread answers REV-OK. Asks are answered as the person would. */
+            static int phase, child, said;
+            static double at;
+            static int answered[16][2];
+            for (int k = 0; k < M.nthreads; k++) {
+                ui_thread *x = M.threads[k];
+                bool done = false;
+                for (int a = 0; a < 16; a++) done |= answered[a][0] == (int)x->id && answered[a][1] == x->ask_seq;
+                if (!x->ask_seq || !x->ask_options || done) continue;
+                yc_msg *m = yc_msg_new(CMD_PERMISSION); m->thread = x->id; m->seq = x->ask_seq; m->s1 = pick_allow(x->ask_options);
+                yc_core_send(m);
+                for (int a = 0; a < 16; a++) if (!answered[a][0]) { answered[a][0] = (int)x->id; answered[a][1] = x->ask_seq; break; }
+            }
+            if (phase == 0) {
+                if (!t) break;
+                yc_msg *nm = yc_msg_new(CMD_NEW_THREAD);
+                nm->project = t->project;
+                nm->s1 = yc_strdup(getenv("YCODE_AGENT"));
+                nm->s2 = yc_strdup("@Rev Please ask Rev to say hello. Do not do it yourself.");
+                nm->s4 = yc_strdup("{\"named\":\"rev\",\"model\":\"haiku\"}");
+                yc_core_send(nm);
+                at = yc_now(); phase = 1; break;
+            }
+            const ui_thread *kid = NULL;
+            for (int k = 0; k < M.nthreads && !kid; k++) if (M.threads[k]->role && !strcmp(M.threads[k]->role, "rev")) kid = M.threads[k];
+            ui_thread *w = kid ? model_thread(kid->id) : NULL;
+            bool ok = false;
+            for (int i = 0; w && i < w->nitems && !ok; i++) ok = w->items[i].kind == IT_TEXT && w->items[i].loaded && w->items[i].text.p && strstr(w->items[i].text.p, "REV-OK");
+            if (kid && M.selected != kid->id) ui_select_thread(kid->id);   /* (its items: loaded for the selected one) */
+            if (STILL_WAITING(!ok, at, 240)) break;
+            child = kid != NULL;
+            said = ok;
+            fprintf(stderr, "selftest: realdispatch child=%d said=%d\n", child, said);
+            clear_env("YCODE_SELFTEST_REALDISPATCH");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_SKILLOFF") && yc_now() - S.step_t > 1.5) {
             /* batch 8 J32, J33 (tests/run.sh: a fake home, roles rev (mock Claude) and rev2 (mock Codex) allowing only "own"):
              * pdf turned off on the Skills page; a skill added for rev only (its folder, Claude's plugin folder made);
