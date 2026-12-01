@@ -141,7 +141,9 @@ static bool test_rm_tree(const char *path, int depth) {   /* a folder the test m
     }
     uv_fs_req_cleanup(&req);
     uv_fs_t r;
-    ok = uv_fs_rmdir(NULL, &r, path, NULL) == 0 && ok;
+    int rc = uv_fs_rmdir(NULL, &r, path, NULL);
+    if (rc < 0 && !depth) fprintf(stderr, "selftest: rmdir %s: %s\n", path, uv_strerror(rc));   /* (busy: a program's current folder) */
+    ok = rc == 0 && ok;
     uv_fs_req_cleanup(&r);
     return ok;
 }
@@ -547,11 +549,22 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         uint64_t fed8 = term_fed(t->root, ui_term_active_slot(t->root));
         if (fed8 != seen || !quiet) { seen = fed8; quiet = yc_now(); }
         bool ready = yc_now() - S.step_t > 2.5 && fed8 > 0 && yc_now() - quiet > 0.5;
+        static double typed_at;   /* the line, then its Return 0.3 s later: PowerShell's line editor lost a Return that came
+                                   * in the same read as a long line (the line stayed typed, never run) */
+        if (typed_at) {
+            if (yc_now() - typed_at < 0.3) break;
+            yc_msg *m = yc_msg_new(CMD_TERM_INPUT); m->thread = t->root; m->s1 = yc_strdup("\r"); m->i1 = 1; yc_core_send(m);
+            typed_at = 0;
+            next(9);
+            break;
+        }
         if (ready || yc_now() - S.step_t > 20) {
             const char *cmd = getenv("YCODE_SELFTEST_TERM_CMD") ? getenv("YCODE_SELFTEST_TERM_CMD")
                 : "printf '\\033[1;32mhello\\033[0m from \\033[38;5;208mycode\\033[0m\\n'; ls -la | head -5\r";
-            yc_msg *m = yc_msg_new(CMD_TERM_INPUT); m->thread = t->root; m->s1 = yc_strdup(cmd); m->i1 = (int)strlen(cmd); yc_core_send(m);
-            next(9);
+            int n = (int)strlen(cmd);
+            while (n && (cmd[n - 1] == '\r' || cmd[n - 1] == '\n')) n--;
+            yc_msg *m = yc_msg_new(CMD_TERM_INPUT); m->thread = t->root; m->s1 = yc_strndup(cmd, (size_t)n); m->i1 = n; yc_core_send(m);
+            typed_at = yc_now();
         }
         break;
     }
@@ -561,6 +574,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             uint64_t want = strtoull(getenv("YCODE_SELFTEST_TERM_FLOOD"), NULL, 10), fed = term_fed(t->root, ui_term_active_slot(t->root));
             if (!flood_t0) { flood_t0 = yc_now(); ui_frame_slowest(true); }
             if (STILL_WAITING(fed < want, flood_t0, 90)) break;
+            if (fed < want) term_test_dump(t->root, ui_term_active_slot(t->root), "flood");
             yc_queue_stats ev;
             yc_core_queue_stats(&ev, NULL);
             fprintf(stderr, "selftest: flood fed=%d bytes=%llu seconds=%.1f slowest_frame_ms=%.1f queue_peak_kb=%zu\n", fed >= want,
@@ -1834,7 +1848,11 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 size_t n = 0;
                 char *j = yc_read_file(path, 1 << 16, &n);
                 uv_fs_t st;
+#ifndef _WIN32
                 bool mode = uv_fs_stat(NULL, &st, path, NULL) == 0 && (st.statbuf.st_mode & 0777) == 0600;
+#else   /* (no mode bits there: the profile's ACL) */
+                bool mode = uv_fs_stat(NULL, &st, path, NULL) == 0;
+#endif
                 uv_fs_req_cleanup(&st);
                 added = j && strstr(j, "${HOME}") && mode;
                 free(j);
@@ -3984,7 +4002,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     char *cmd = yc_printf("rm -rf '%s'", dir);
                     if (system(cmd) != 0) fprintf(stderr, "selftest: could not remove %s\n", dir);
                     free(cmd);
-#else   /* (no rm there) */
+#else   /* (no rm there; run.sh skips this there: a folder a running agent is in cannot go) */
                     if (!test_rm_tree(dir, 0)) fprintf(stderr, "selftest: could not remove %s\n", dir);
 #endif
                     ui_cmd(CMD_PROMPT, 0, w->id, "after the folder went", NULL, 0, 0);
@@ -5794,7 +5812,11 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 size_t n = 0;
                 json = yc_read_file(ap, 1 << 20, &n);
                 uv_fs_t st;
+#ifndef _WIN32
                 bool priv = uv_fs_stat(NULL, &st, ap, NULL) == 0 && (st.statbuf.st_mode & 0077) == 0;
+#else   /* (no mode bits there: the data folder is in the profile, whose ACL is the person's own) */
+                bool priv = uv_fs_stat(NULL, &st, ap, NULL) == 0;
+#endif
                 uv_fs_req_cleanup(&st);
                 saved = fa && fa->nmodels == 2 && json && strstr(json, "\"test-key\"") && fa->key_hint && !strstr(fa->key_hint, "test") && priv;
                 if (!saved) fprintf(stderr, "selftest: providers saved: agent=%d private=%d hint=%s\n", fa != NULL, priv, fa && fa->key_hint ? fa->key_hint : "-");

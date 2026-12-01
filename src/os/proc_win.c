@@ -20,7 +20,7 @@ static int run(const char *cwd, char **argv, char **extra_env, char **out, size_
     if (yc_cancel_is_set(lim.cancel)) return YC_RUN_CANCELLED;
     char *exe = yc_env_which(argv[0]);
     if (!exe) return YC_RUN_FAILED;
-    char **sh_argv = NULL, *sh_script = NULL;   /* a test's stand-in script (YCODE_TEST_BIN: tests/fake_git.sh as "git"): through Git for Windows' sh */
+    char **sh_argv = NULL, **argv_in = argv, *sh_script = NULL;   /* a test's stand-in script (YCODE_TEST_BIN: tests/fake_git.sh as "git"): through Git for Windows' sh */
     const char *tb = getenv("YCODE_TEST_BIN");
     if (tb && *tb && !strncmp(exe, tb, strlen(tb))) {
         FILE *f = fopen(exe, "rb");
@@ -81,6 +81,7 @@ static int run(const char *cwd, char **argv, char **extra_env, char **out, size_
     CloseHandle(nul);
     if (in != nul) CloseHandle(in);
     DeleteProcThreadAttributeList(attrs);
+    argv = argv_in;   /* (the caller's own again: the stop note below names its command) */
     free(attrs); free(cmd); free(wexe); free(wcwd); free(env); free(exe); free(sh_script); free(sh_argv);
     if (!ok) { CloseHandle(rd); if (job) CloseHandle(job); return YC_RUN_FAILED; }
     if (job) AssignProcessToJobObject(job, pi.hProcess);
@@ -128,7 +129,9 @@ static int run(const char *cwd, char **argv, char **extra_env, char **out, size_
     if (out && !over && out_len) *out_len = b.len;
     if (out) *out = over ? (yc_buf_free(&b), NULL) : yc_buf_take(&b);
     else yc_buf_free(&b);
-    return stopped ? stopped : (int)code;
+    /* past 255 it did not exit, it ended: a crash's NTSTATUS (0xC0000005...) or MSYS's signal << 8 (a sh killed: 2304);
+     * YC_RUN_FAILED, as a signal is on POSIX (proc.h) */
+    return stopped ? stopped : code > 255 ? YC_RUN_FAILED : (int)code;
 }
 
 int yc_run(const char *cwd, char **argv, char **extra_env, char **out, size_t max_out) {

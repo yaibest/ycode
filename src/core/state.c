@@ -1513,7 +1513,7 @@ char *yc_bg_output_path(int64_t thread, const char *task) {
         if (n > tn && !strncmp(line, task, tn) && line[tn] == '\t') {
             const char *f = line;
             for (int k = 0; k < 4 && f; k++) { f = memchr(f, '\t', (size_t)(line + n - f)); if (f) f++; }
-            return f && f < line + n && *f == '/' ? yc_strndup(f, (size_t)(line + n - f)) : NULL;
+            return f && f < line + n && yc_path_absolute(f) ? yc_strndup(f, (size_t)(line + n - f)) : NULL;   /* (C:\... on Windows) */
         }
         line = end ? end + 1 : NULL;
     }

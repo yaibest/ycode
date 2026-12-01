@@ -1396,9 +1396,11 @@ if [ -n "$th" ] && [ "$trash" -ge 1 ] && [ "$ck" = 0 ] && [ -z "$(git -C "$WORK/
 then echo "ok    worktree: deleted with its thread (snapshot kept; folder, branch, checkpoints gone)"
 else echo "FAIL  worktree: delete (thread=$th trash=$trash checkpoints=$ck branch=$br)"; grep "wtdelete\|gave up" <<<"$LAST"; keep_out $LINENO; fail=1; fi
 # WTRESTORE: its folder deleted by hand: the next message finds it gone; made again with the turn's file, then sent
-run "a worktree's folder gone, made again" YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_WTRESTORE=1
-grep -q "selftest: wtrestore missing=1 back=1 file_back=1 answered=1" <<<"$LAST" && echo "ok    worktree: a folder gone, made again" \
-  || { echo "FAIL  worktree: restore"; grep "wtrestore\|gave up" <<<"$LAST"; fail=1; }
+if [ -n "$WINDOWS" ]; then echo "skip  worktree: a folder gone by hand (Windows: not while the ACP agent, which never hibernates, runs in it)"; else
+    run "a worktree's folder gone, made again" YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_WTRESTORE=1
+    grep -q "selftest: wtrestore missing=1 back=1 file_back=1 answered=1" <<<"$LAST" && echo "ok    worktree: a folder gone, made again" \
+      || { echo "FAIL  worktree: restore"; grep "wtrestore\|gave up" <<<"$LAST"; fail=1; }
+fi
 # WTCRASH: the core ends right after removing it (YCODE_WT_DIE_AT); the next start deletes on (prune, branch)
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_WTDELETE=1 YCODE_WT_DIE_AT=2 "$BIN" 2>&1)

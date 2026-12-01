@@ -744,6 +744,10 @@ static void del_next(del_job *j) {
 }
 
 static void del_start(const yc_wt_row *r, const char *repo, int from) {
+    /* its threads' idle agents ended first, as hibernation ends them (yc_config_keep; the next message starts them again):
+     * one still running in the folder keeps it on Windows (a program's current folder cannot be removed there) */
+    for (yc_thread *t = CORE.threads; t; t = t->next)
+        if (t->wt_id == r->id && t->drv && t->status == TH_IDLE) { yc_config_keep(t); t->driver->shutdown(t); t->idle_since = 0; }
     del_job *j = calloc(1, sizeof *j);
     if (!j) abort();
     j->wt = r->id;

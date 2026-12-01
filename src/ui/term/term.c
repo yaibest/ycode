@@ -445,6 +445,30 @@ bool term_test_find(int64_t root, int slot, const char *needle, int *col, int *r
     return false;
 }
 
+void term_test_dump(int64_t root, int slot, const char *tag) {   /* its rows in view, not empty, to stderr (ASCII, ? otherwise) */
+    ui_term *x = term_get(root, slot, false);
+    if (!x || ghostty_render_state_get(x->rs, GHOSTTY_RENDER_STATE_DATA_ROW_ITERATOR, &x->it) != GHOSTTY_SUCCESS) return;
+    char line[512];
+    for (int r = 0; ghostty_render_state_row_iterator_next(x->it); r++) {
+        int n = 0;
+        if (ghostty_render_state_row_get(x->it, GHOSTTY_RENDER_STATE_ROW_DATA_CELLS, &x->cells) != GHOSTTY_SUCCESS) continue;
+        while (ghostty_render_state_row_cells_next(x->cells) && n < (int)sizeof line - 1) {
+            uint32_t glen = 0, cp = ' ';
+            ghostty_render_state_row_cells_get(x->cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_LEN, &glen);
+            if (glen) {
+                uint32_t cps[8];
+                GhosttyCodepointBuffer gb = { .ptr = cps, .cap = 8 };
+                ghostty_render_state_row_cells_get(x->cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_BUF, &gb);
+                cp = gb.len ? cps[0] : ' ';
+            }
+            line[n++] = cp < 0x80 ? (char)cp : '?';
+        }
+        while (n && line[n - 1] == ' ') n--;
+        line[n] = 0;
+        if (n) fprintf(stderr, "selftest: %s row %d: %s\n", tag, r, line);
+    }
+}
+
 bool term_test_cell_point(int64_t root, int slot, float col, int row, float *px, float *py) {
     ui_term *x = term_get(root, slot, false);
     if (!x || x->rect.w <= 0) return false;
