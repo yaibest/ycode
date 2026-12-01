@@ -6612,7 +6612,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 4; break;
             }
             if (phase == 4) {
-                if (STILL_WAITING(!ui_notes_count(w->id, w->root), at, 3)) break;
+                if (STILL_WAITING(!ui_notes_count(w->id, w->root), at, 10)) break;   /* (the diff's text first: a socket's core is slower on Windows) */
                 noted = ui_notes_count(w->id, w->root) == 1;
                 phase = 41; break;
             }

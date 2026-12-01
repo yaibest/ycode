@@ -253,7 +253,11 @@ static char **message_writer(void) {
     const char *test = getenv("YCODE_TEXT_CMD");
     char **argv = calloc(12, sizeof(char *));
     if (!argv) abort();
+#ifdef _WIN32   /* (the tests' stand-in: Git for Windows' sh, found on the PATH) */
+    if (test && *test) { argv[0] = yc_strdup("sh"); argv[1] = yc_strdup("-c"); argv[2] = yc_strdup(test); return argv; }
+#else
     if (test && *test) { argv[0] = yc_strdup("/bin/sh"); argv[1] = yc_strdup("-c"); argv[2] = yc_strdup(test); return argv; }
+#endif
     free(argv);
     const yc_agent *claude = yc_agent_find("claude-code"), *codex = yc_agent_find("codex-cli");
     char **base = claude ? yc_agent_argv(claude, NULL) : NULL;

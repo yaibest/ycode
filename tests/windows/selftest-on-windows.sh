@@ -5,6 +5,9 @@ BIN=$ROOT/build/Debug/ycode.exe
 PY=C:/Users/visionx/miniconda3/python.exe
 WORK=${WORK:-/c/Users/visionx/stwork}
 WWORK=$(cygpath -m "$WORK")
+# the test repositories as on the Mac: Git for Windows turns core.autocrlf on, and the files the tests write with LF would
+# all show as changed (README.md beside mock-output.txt): every git the tests run, ycode's too, without it
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.autocrlf GIT_CONFIG_VALUE_0=false
 export YCODE_WORKTREES_DIR="$WWORK/worktrees"
 if [ "${1:-}" = --fresh ] || [ ! -d "$WORK/data" ]; then
   [ "${1:-}" = --fresh ] && shift

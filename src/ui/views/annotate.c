@@ -187,7 +187,7 @@ void ui_notes_test_add(const char *text) { snprintf(test_add.text, sizeof test_a
 
 /* The diff toolbar's "Note": a card under it to write the note on the selected change; Cmd+Enter saves. */
 void ui_notes_button(cui_ctx *ui, int64_t thread, int64_t root, const ui_diff_file *f, const ui_diff_text *x, int change, bool any) {
-    if (test_add.want) { test_add.want = false; add_note(ui, thread, root, f, x, change, test_add.text); }
+    if (test_add.want && add_note(ui, thread, root, f, x, change, test_add.text)) test_add.want = false;   /* (self test: until the view has the change's rows) */
     if (kit_icon_button(ui, CUI_ICON_MESSAGE_SQUARE, any ? TR(notes_add_tip) : TR(notes_pick_tip)) && any) {
         draft[0] = 0;
         cui_popover_open(ui, "note-card");
