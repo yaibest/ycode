@@ -48,6 +48,7 @@ def limits(primary):
         "secondary": {"usedPercent": 81, "windowDurationMins": 10080, "resetsAt": int(time.time()) + 86400}}})
 
 MCP = {}   # the MCP servers thread/start gave (batch 8 step 5)
+SKILLS_CFG, ROOTS = [], []   # the skills it turned off, its extra roots (J32, J33)
 
 def turn(text, tid=None):
     tid = tid or "turn-" + uuid.uuid4().hex[:6]
@@ -125,6 +126,11 @@ def turn(text, tid=None):
         BG["bgc-1"] = (tid, cmd)
         delta(MAIN, tid, m, "Started it.")
         item(MAIN, tid, {"type": "agentMessage", "id": m, "text": "Started it."}, True)
+    elif "list skill settings" in text:   # batch 8 J32, J33: config.skills.config, skills/extraRoots/set
+        off = sorted(os.path.basename(os.path.dirname(c["path"])) for c in SKILLS_CFG if c.get("enabled") is False)
+        said = "skills off: %s roots: %s" % (",".join(off) or "-", ",".join(os.path.basename(os.path.dirname(r)) for r in ROOTS) or "-")
+        delta(MAIN, tid, m, said)
+        item(MAIN, tid, {"type": "agentMessage", "id": m, "text": said}, True)
     elif "list mcp servers" in text:   # batch 8 step 5: thread/start's config.mcp_servers, variables expanded or not
         parts = []
         for name in sorted(MCP):
@@ -160,11 +166,15 @@ for line in sys.stdin:
         send({"id": rid, "result": {"userAgent": "mock-codex"}})
     elif method in ("thread/start", "thread/resume"):
         MCP.clear(); MCP.update(((msg.get("params") or {}).get("config") or {}).get("mcp_servers") or {})
+        SKILLS_CFG[:] = (((msg.get("params") or {}).get("config") or {}).get("skills") or {}).get("config") or []
         if os.environ.get("YCODE_DATA_DIR"):   # the model it was asked to use (a provider's)
             with open(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-codex-starts"), "a") as f:
                 f.write("model=" + str((msg.get("params") or {}).get("model")) + "\n")
         send({"id": rid, "result": {"thread": {"id": MAIN}, "model": (msg.get("params") or {}).get("model") or "mock-codex", "reasoningEffort": "low",
                                     "approvalPolicy": "never", "sandbox": {"type": "workspaceWrite"}}})
+    elif method == "skills/extraRoots/set":
+        ROOTS[:] = (msg.get("params") or {}).get("extraRoots") or []
+        send({"id": rid, "result": {}})
     elif method == "account/read":   # its login in a file of CODEX_HOME's (else the data dir's)
         st = os.path.join(os.environ.get("CODEX_HOME") or os.environ.get("YCODE_DATA_DIR") or ".", "mock-codex-auth.json")
         acc = json.load(open(st)) if os.path.exists(st) else None

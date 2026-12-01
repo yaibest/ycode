@@ -43,6 +43,9 @@ char *yc_skills_dirs(const char *root) {
         line = yc_printf("%s/.agents/skills\tcodex-cli,opencode\tproject\n%s/.claude/skills\tclaude-code\tproject\n", root, root);
         yc_buf_puts(&b, line); free(line);
     }
+    char *offs = yc_skills_off_joined();   /* J32: the names turned off (the loop's) */
+    if (*offs) { line = yc_printf("#off\t%s\t-\n", offs); yc_buf_puts(&b, line); free(line); }
+    free(offs);
     if (CORE.data_dir) {   /* ycode's record of what it installed: read by the worker (no file on the loop) */
         line = yc_printf("#record\t%s/skills.json\t-\n", CORE.data_dir);
         yc_buf_puts(&b, line); free(line);
@@ -71,16 +74,18 @@ char *yc_res_skills(const char *root, yc_rkey key, const char *extra, size_t *n,
     if (!rows) abort();
     int nrows = 0, more = 0, ndirs = 0, ninstalled = 0;
     char installed_names[64][96];
+    char offs[6000] = "";   /* J32: "\x1fa\x1fb\x1f" */
     for (const char *ln = extra; ln && *ln && ndirs < DIRS_MAX; ndirs++) {
         const char *end = strchr(ln, '\n');
         size_t len = end ? (size_t)(end - ln) : strlen(ln);
-        char lineb[1400];
+        char lineb[6000];   /* (the #off line: names joined) */
         snprintf(lineb, sizeof lineb, "%.*s", (int)len, ln);
         ln = end ? end + 1 : ln + len;
         char *t1 = strchr(lineb, '\t'), *t2 = t1 ? strchr(t1 + 1, '\t') : NULL;
         if (!t1 || !t2) continue;
         *t1 = *t2 = 0;
         const char *dir = lineb, *readers = t1 + 1, *kind = t2 + 1;
+        if (!strcmp(dir, "#off")) { snprintf(offs, sizeof offs, "\x1f%s\x1f", readers); continue; }
         if (!strcmp(dir, "#record")) {   /* the names in skills.json: their rows can be removed */
             size_t rn = 0;
             char *rec = yc_read_file(readers, 1 << 20, &rn);
@@ -148,6 +153,9 @@ char *yc_res_skills(const char *root, yc_rkey key, const char *extra, size_t *n,
         if (rows[i].link) yyjson_mut_obj_add_strcpy(d, x, "target", rows[i].target);
         if (rows[i].no_model) yyjson_mut_obj_add_bool(d, x, "no_model", true);
         for (int k = 0; k < ninstalled; k++) if (!strcmp(installed_names[k], rows[i].name)) yyjson_mut_obj_add_bool(d, x, "ours", true);
+        char key[100];
+        snprintf(key, sizeof key, "\x1f%s\x1f", rows[i].name);
+        if (offs[0] && strstr(offs, key)) yyjson_mut_obj_add_bool(d, x, "off", true);
     }
     yyjson_mut_obj_add_int(d, o, "more", more);
     char *s = yyjson_mut_write(d, 0, n);

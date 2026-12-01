@@ -1622,6 +1622,78 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             free(rj);
             break;
         }
+        if (getenv("YCODE_SELFTEST_SKILLOFF") && yc_now() - S.step_t > 1.5) {
+            /* batch 8 J32, J33 (tests/run.sh: a fake home, roles rev (mock Claude) and rev2 (mock Codex) allowing only "own"):
+             * pdf turned off on the Skills page; a skill added for rev only (its folder, Claude's plugin folder made);
+             * rev's session: --settings turns pdf off, --plugin-dir has the new one; rev2's: config.skills.config pdf */
+            static int phase, off, own_dir, claude, codex;
+            static double at;
+            static int64_t th;
+            if (phase == 0) { ui_settings_open(SET_PAGE_SKILLS); at = yc_now(); phase = 1; break; }
+            if (phase == 1) {
+                if (STILL_WAITING(ui_skills_test() < 2, at, 10)) break;
+                ui_skill_test_enable("pdf", false);
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {
+                if (STILL_WAITING(!ui_skill_test_off("pdf"), at, 10)) break;
+                off = 1;
+                if (yc_now() - at < 0.5) break;
+                shot("skills-off");
+                phase = 3; break;
+            }
+            char nm[96] = "";
+            if (phase == 3) {
+                if (S.shot_pending) break;
+                char *src = yc_printf("%s/../srcskill", getenv("HOME"));
+                ui_skill_test_add_for(src, false, "rev");
+                free(src);
+                at = yc_now(); phase = 4; break;
+            }
+            if (phase == 4) {
+                if (STILL_WAITING(!ui_skill_test_staged(nm, sizeof nm), at, 15)) break;
+                ui_skill_test_confirm(true);
+                at = yc_now(); phase = 5; break;
+            }
+            if (phase == 5) {
+                char *pj = yc_printf("%s/roles/rev/plugin/.claude-plugin/plugin.json", getenv("YCODE_DATA_DIR")),
+                     *sk = yc_printf("%s/roles/rev/skills/newone/SKILL.md", getenv("YCODE_DATA_DIR"));
+                bool there = yc_file_exists(pj) && yc_file_exists(sk);
+                free(pj); free(sk);
+                if (STILL_WAITING(!there, at, 15)) break;
+                own_dir = there;
+                if (!t) break;
+                ui_settings_test_close();
+                M.select_next_new = t->project;
+                th = t->id;
+                { yc_msg *nm = yc_msg_new(CMD_NEW_THREAD); nm->project = t->project; nm->s1 = yc_strdup("mock-claude"); nm->s2 = yc_strdup("list skill settings"); nm->s4 = yc_strdup("{\"role\":\"rev\"}"); yc_core_send(nm); }   /* (a role: in the choices) */
+                at = yc_now(); phase = 6; break;
+            }
+            if (phase == 6 || phase == 7) {
+                ui_thread *w = t && t->id != th ? model_thread(t->id) : NULL;
+                const char *reply = NULL;
+                for (int i = w ? w->nitems - 1 : -1; i >= 0 && !reply; i--)
+                    if (w->items[i].kind == IT_TEXT && w->items[i].loaded && w->items[i].text.p && strstr(w->items[i].text.p, "skills off:")) reply = w->items[i].text.p;
+                if (STILL_WAITING(!reply, at, 40)) break;
+                if (phase == 6) {
+                    claude = reply && strstr(reply, "skills off: pdf plugin: newone") != NULL;
+                    if (!claude && reply) fprintf(stderr, "selftest: skilloff claude reply %s\n", reply);
+                    th = t ? t->id : 0;
+                    if (!t) break;
+                    M.select_next_new = t->project;
+                    { yc_msg *nm = yc_msg_new(CMD_NEW_THREAD); nm->project = t->project; nm->s1 = yc_strdup("mock-codex"); nm->s2 = yc_strdup("list skill settings"); nm->s4 = yc_strdup("{\"role\":\"rev2\"}"); yc_core_send(nm); }   /* (a role: in the choices) */
+                    at = yc_now(); phase = 7; break;
+                }
+                codex = reply && strstr(reply, "skills off: pdf") && !strstr(reply, "own");
+                if (!codex && reply) fprintf(stderr, "selftest: skilloff codex reply %s\n", reply);
+                ui_skill_test_enable("pdf", true);
+                phase = 8; break;
+            }
+            fprintf(stderr, "selftest: skilloff off=%d own_dir=%d claude=%d codex=%d\n", off, own_dir, claude, codex);
+            clear_env("YCODE_SELFTEST_SKILLOFF");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_MCPLIB") && yc_now() - S.step_t > 1.5) {
             /* batch 8 step 5 (J40, J41, J46): in a fake home with Claude's own server (tests/run.sh), the MCP page lists it;
              * a server added (a ${HOME} variable) and Claude's imported: mcp.json 0600, the window never gets the value;

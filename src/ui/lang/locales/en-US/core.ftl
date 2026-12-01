@@ -208,3 +208,4 @@ core-mcp-bad-value = An MCP server ({ $a }) has a value that is too long or not 
 core-mcp-too-many = There are 64 MCP servers already.
 core-mcp-name-taken = There is an MCP server of that name already.
 core-mcp-import-failed = That server could not be imported.
+core-skill-off-full = 256 skills are turned off already.

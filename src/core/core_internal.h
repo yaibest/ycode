@@ -28,6 +28,7 @@
  *     skillmd.c       a SKILL.md's frontmatter (pure: fuzz_skillmd)
  *     (mcp/) mcplib.c ycode's MCP library and Claude's own servers parsed (pure: fuzz_mcpimport); mcpstate.c the library's state,
  *                     RK_MCP, CMD_MCP, what a session gets
+ *     skillsoff.c     J32, J33: skills turned off (skills-off.json), the catalog, a role's own; what a session gets
  *     skillinstall.c  J31: skills staged (cloned, copied), confirmed, installed with links, removed; skills.json
  *     import.c        Claude Code's and Codex's own session files read into items (no I/O; fuzz_import)
  *     import_scan.c   finding those files (RK_IMPORTS) and making a thread of one (CMD_IMPORT_THREAD)
@@ -281,7 +282,21 @@ char *yc_roles_roster(int max);
 char *yc_skills_dirs(const char *root);
 char *yc_role_for_bot(const char *name, const char *agent, const char *persona);   /* step 6: a bot's role made, its id */
 const char *yc_bot_role(int64_t project);        /* bot.c: the role of the bot whose folder that is, NULL none */
-void yc_skill_command(int op, const char *s1, int i2, int64_t root);   /* agent/skillinstall.c: CMD_SKILL (J31) */
+void yc_skill_command(int op, const char *s1, const char *role, int i2, int64_t root);   /* role: STAGE into its own folder */
+/* agent/skillsoff.c (J32, J33) */
+void yc_skills_off_load(void);
+void yc_skills_catalog_refresh(void);
+void yc_skill_enable(const char *name, bool on);
+bool yc_skill_is_off(const char *name);
+char *yc_skills_off_joined(void);
+char *yc_skills_claude_settings(const yc_thread *t);
+char *yc_skills_claude_plugin(const yc_thread *t);
+bool yc_skills_codex(const yc_thread *t, void *doc, void *cfg, char **extra_root);
+int yc_skills_catalog_size(void);
+bool yc_role_skills_listed(const yc_thread *t);   /* roles.c */
+bool yc_role_skill_allowed(const yc_thread *t, const char *name);
+const char *yc_role_id_of(const yc_thread *t);
+bool yc_role_exists(const char *id);
 void yc_skills_sweep(void);                      /* at start: .ycode-tmp-* left */
 /* mcp/mcpstate.c (batch 8 step 5) */
 void yc_mcp_lib_load(void);
@@ -289,7 +304,7 @@ void yc_mcp_command(int op, const char *s1, const char *s2, const char *s3, int 
 char *yc_mcp_extra(const char *root);
 char *yc_mcp_lib_claude_config(const yc_thread *t);   /* Claude: its library servers' --mcp-config file, NULL none */
 void yc_mcp_lib_acp(const yc_thread *t, void *doc, void *servers, bool http);   /* ACP: added to session/new's mcpServers */
-bool yc_mcp_lib_codex(const yc_thread *t, void *doc, void *params);   /* Codex: thread/start's config.mcp_servers */
+bool yc_mcp_lib_codex(const yc_thread *t, void *doc, void *cfg);   /* Codex: the thread's config's mcp_servers */
 bool yc_role_mcp_allowed(const yc_thread *t, const char *server);   /* roles.c, J44 */
 bool yc_role_mcp_only(const yc_thread *t);          /* agent/skills.c: the folders to scan and who reads each, on the loop */
 bool yc_role_worktree(const char *role_id);                  /* the roster, a line each (for the agents, English); malloc'd */

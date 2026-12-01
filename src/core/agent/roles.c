@@ -340,3 +340,14 @@ bool yc_role_mcp_allowed(const yc_thread *t, const char *server) {
 }
 
 bool yc_role_mcp_only(const yc_thread *t) { const yc_role *r = yc_role_of_thread(t); return r && r->mcp_only; }
+
+/* J33: a role's skills whitelist (empty: every skill); its id when it has a folder of its own skills to look in */
+bool yc_role_skills_listed(const yc_thread *t) { const yc_role *r = yc_role_of_thread(t); return r && r->nskills > 0; }
+bool yc_role_skill_allowed(const yc_thread *t, const char *name) {
+    const yc_role *r = yc_role_of_thread(t);
+    if (!r || !r->nskills) return true;
+    for (int i = 0; i < r->nskills; i++) if (!strcmp(r->skills[i], name)) return true;
+    return false;
+}
+const char *yc_role_id_of(const yc_thread *t) { const yc_role *r = yc_role_of_thread(t); return r ? r->id : NULL; }
+bool yc_role_exists(const char *id) { return yc_role_find(id) != NULL; }

@@ -366,3 +366,5 @@ mcp-import = Import into ycode
 mcp-repo = This repository's (.mcp.json, read by the CLI)
 mcp-in-ycode = In ycode too: Claude loads its own
 mcp-from-claude = from Claude Code: not given to it again
+skills-add-for = For
+skills-add-everyone = Every agent

@@ -207,3 +207,4 @@ core-mcp-bad-value = 有个 MCP 服务器（{ $a }）的某个值太长或不是
 core-mcp-too-many = 已经有 64 个 MCP 服务器了。
 core-mcp-name-taken = 已经有同名的 MCP 服务器了。
 core-mcp-import-failed = 没能导入这个服务器。
+core-skill-off-full = 已经停用了 256 个技能。

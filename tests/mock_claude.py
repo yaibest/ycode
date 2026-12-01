@@ -220,6 +220,15 @@ def turn(text):
         r = use_ycode_tools(go=True)
         if "slowly" in text: time.sleep(2)
         say(r)
+    elif "list skill settings" in text:   # batch 8 J32, J33: --settings' skillOverrides, --plugin-dir's skills
+        off, plug = [], []
+        for i, a in enumerate(sys.argv):
+            if a == "--settings" and i + 1 < len(sys.argv): off = sorted(k for k, v in json.loads(sys.argv[i + 1]).get("skillOverrides", {}).items() if v == "off")
+            if a == "--plugin-dir" and i + 1 < len(sys.argv):
+                d = sys.argv[i + 1]
+                ok = os.path.exists(os.path.join(d, ".claude-plugin", "plugin.json"))
+                plug = sorted(os.listdir(os.path.join(d, "skills"))) if ok and os.path.isdir(os.path.join(d, "skills")) else ["bad"]
+        say("skills off: %s plugin: %s" % (",".join(off) or "-", ",".join(plug) or "-"))
     elif "list mcp servers" in text:   # batch 8 step 5: the library's servers given, their variables expanded or not
         srv = mcp_servers()
         parts = []

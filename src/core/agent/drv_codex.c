@@ -266,7 +266,22 @@ static void open_thread(yc_thread *t) {
     if (s->model) yyjson_mut_obj_add_strcpy(d, p, "model", s->model);
     const char *bg = yc_role_background(t);   /* batch 8 J2: a role's background, again on a resume (it may have changed) */
     if (bg) yyjson_mut_obj_add_strcpy(d, p, "developerInstructions", bg);
-    yc_mcp_lib_codex(t, d, p);   /* batch 8 J41: ycode's MCP library (its role's whitelist), this thread only */
+    /* batch 8: the thread's own config (checked with 0.172: this thread only, config.toml untouched): ycode's MCP library
+     * (J41, its role's whitelist), the skills off (J32, J33); a role's own skills folder as an extra root (one
+     * app-server a session: only this one's) */
+    yyjson_mut_val *cfg = yyjson_mut_obj(d);
+    char *extra_root = NULL;
+    bool any = yc_mcp_lib_codex(t, d, cfg);
+    any = yc_skills_codex(t, d, cfg, &extra_root) || any;
+    if (any) yyjson_mut_obj_add_val(d, p, "config", cfg);
+    if (extra_root) {
+        yyjson_mut_doc *rd = yyjson_mut_doc_new(NULL);
+        yyjson_mut_val *rp = yyjson_mut_obj(rd), *roots = yyjson_mut_arr(rd);
+        yyjson_mut_arr_add_strcpy(rd, roots, extra_root);
+        yyjson_mut_obj_add_val(rd, rp, "extraRoots", roots);
+        yc_rpc_request(s->rpc, "skills/extraRoots/set", rd, rp);   /* (before thread/start: the app-server takes them in order) */
+        free(extra_root);
+    }
     s->phase = PH_THREAD;
     s->thread_req = yc_rpc_request_by(s->rpc, t->session ? "thread/resume" : "thread/start", d, p, 60);   /* G5 */
 }

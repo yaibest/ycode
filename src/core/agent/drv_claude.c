@@ -749,7 +749,7 @@ static bool start(yc_thread *t, const char *resume_at, bool fork) {
     char *err = NULL;
     char **base = a ? yc_agent_argv(a, &err) : NULL;
     if (!base) { yc_ev_turn_ended(t, NULL, err ? err : YC_T("core-unknown-agent")); free(err); return false; }
-    char *argv[32];   /* base 8, fixed 6, resume 3, choices 3, MCP 2, role 2, library 3, NULL */
+    char *argv[36];   /* base 8, fixed 6, resume 3, choices 3, MCP 2, role 2, library 3, skills 4, NULL */
     int n = 0;
     for (int i = 0; base[i] && n < 8; i++) argv[n++] = base[i];
     argv[n++] = "--output-format=stream-json";
@@ -780,6 +780,11 @@ static bool start(yc_thread *t, const char *resume_at, bool fork) {
     char *lib_mcp = yc_mcp_lib_claude_config(t);   /* batch 8 J41: ycode's MCP library (its role's whitelist), a file of its own */
     if (lib_mcp) { argv[n++] = "--mcp-config"; argv[n++] = lib_mcp; }
     if (yc_role_mcp_only(t)) argv[n++] = "--strict-mcp-config";   /* J44: only those (and ycode's own) */
+    /* J32, J33: the skills off for this session (this session's settings only: no file of Claude's written), and the
+     * role's own skills as a plugin folder (checked with 2.1.319) */
+    char *sk_settings = yc_skills_claude_settings(t), *sk_plugin = yc_skills_claude_plugin(t);
+    if (sk_settings) { argv[n++] = "--settings"; argv[n++] = sk_settings; }
+    if (sk_plugin) { argv[n++] = "--plugin-dir"; argv[n++] = sk_plugin; }
     argv[n] = NULL;
     char *extra[] = { "CLAUDE_CODE_ENTRYPOINT=ycode", "CLAUDE_CODE_SDK_READS_SESSION_STATE=1", mcp ? "MCP_TOOL_TIMEOUT=3700000" : NULL, NULL };
     char **env = yc_agent_env(a, extra, &err);   /* a profile's home and variables; NULL: one it uses is not set (err) */
@@ -794,6 +799,8 @@ static bool start(yc_thread *t, const char *resume_at, bool fork) {
     free(mcp);
     free(role_bg);
     free(lib_mcp);
+    free(sk_settings);
+    free(sk_plugin);
     s->resumed = resume != NULL;
     s->mode = want_mode;      /* shown as chosen until the session reports its own */
     s->model = want_model;

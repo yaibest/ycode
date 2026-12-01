@@ -59,6 +59,12 @@
 - 自测 SKILLS 用假的 HOME（`tests/run.sh` 建 `$WORK/home`：总目录里一个、Claude 的目录里一个指向它的链接、Codex 自己的一个）：列出 2 个（截图 `skills`）。**本批之后的技能自测都这样，不碰真的 home。**
 
 - **装和删**（J31，`core/agent/skillinstall.c`，`CMD_SKILL`）：技能页的“添加技能…”：git 地址（`git clone --depth 1`，NET 车道，120 秒，`GIT_TERMINAL_PROMPT=0`）或本机文件夹（复制，不跟随链接、跳过 `.git`，最多 2000 个文件 / 64 MB），先放进目标目录下的 `.ycode-tmp-<n>`（全局：`~/.agents/skills`；只给项目：`<项目>/.agents/skills`，会写进仓库，开关上写明）。读它的 `SKILL.md` 定名字（不能带路径字符），列出文件（最多 300 个，脚本：可执行或常见脚本扩展名，标出来），`EV_SKILL_STAGED` 回给发起的窗口，弹确认：去哪、`SKILL.md`、脚本先列、其余计数。“安装”才改名到 `<目标>/<名字>`（已有同名：拒绝），全局的给每个 Claude 档案的 `skills/` 建指向它的链接（Windows 是 junction）：那里已有不是链接的同名文件夹（冲突）或指向别处的链接，都不动，提示出来。记在 `<数据目录>/skills.json`（路径、来源、建过的链接；先写临时文件再改名，和 skills.json 的写入在同一个串行键上）。“取消”删掉暂存的。**删除**只对 `skills.json` 里有的：删它建的、仍是链接的链接，文件夹进废纸篓；不是 ycode 装的只有“显示”。启动时清掉总目录里残留的 `.ycode-tmp-*`。`RK_SKILLS` 的行带 `ours`（worker 读 `skills.json`，不在 loop 上读）。
+- **停用和角色自己的技能**（J32、J33，`core/agent/skillsoff.c`，2026-12-01）：技能页每行一个开关，停用的名字记在 `<数据目录>/skills-off.json`（最多 256 个，到上限拒绝并提示；IO 车道写，先写临时文件再改名），对之后的每个会话生效。IO 车道上扫一份目录（每个技能的名字和文件夹，最多 1024 项；启动时、登录环境就绪时、装和删之后各扫一次，同时只跑一个，期间又有变化就结束后补扫）。角色设了 `skills` 白名单时，目录里不在名单上的也停用（项目里的技能不在这份目录里，白名单管不到它们）。“添加技能…”多了“给谁用”：选一个角色就装进 `<数据目录>/roles/<id>/skills/`，不进总目录、不给 Claude 建链接；扫描时给这样的角色建一个 Claude 插件目录 `roles/<id>/plugin`（`.claude-plugin/plugin.json`，`skills` 是指向 `../skills` 的链接）。启动会话时：
+  - Claude：`--settings '{"skillOverrides":{"<名字>":"off"}}'`，有角色自己的技能再加 `--plugin-dir`（技能名变成 `ycode-role:<名字>`）。都只对这次会话有效，不写 Claude 的文件。
+  - Codex：`thread/start` 的 `config.skills.config = [{path: <SKILL.md>, enabled: false}]`（和 MCP 库合在同一个 `config` 里），角色自己的技能在 `thread/start` 之前发 `skills/extraRoots/set`（每个会话一个 app-server，只影响它）。
+  - ACP：还没做（设计是在第一条消息里列出来）。
+  - 2026-12-01 用 Claude Code 2.1.319、codex 0.172.0 实测过：`--settings` 停用后 `initialize` 列出的命令少了这两个；`--plugin-dir` 列出 `ycode-role:zzprobe`；Codex 带 `skills.config` 的线程答“没有这个技能”，不带的答“有”；`~/.claude/settings.json` 和 `~/.codex/config.toml` 前后不变。
+  - 自测 SKILLOFF（假 HOME，两个只允许 `own` 的角色）：停用 pdf（截图 `skills-off`），给 rev 装一个它自己的技能（文件夹和插件目录都在），mock Claude 拿到的 `--settings` 停用 pdf、`--plugin-dir` 里有 newone，mock Codex 的 `skills.config` 停用 pdf、没有停用 own。
 - 自测 SKILLS 也断言了：在假的 HOME 里从一个本机文件夹（带一个可执行脚本）添加，确认框里有它（截图 `skills-confirm`）、装好后列出 3 个且 Claude 的目录里有链接、删除后回到 2 个且链接没了。
 
 ### 还没做（第 4 步里的）

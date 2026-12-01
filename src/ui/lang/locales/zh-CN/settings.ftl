@@ -360,3 +360,5 @@ mcp-import = 导入到 ycode
 mcp-repo = 这个仓库的（.mcp.json，由 CLI 自己读）
 mcp-in-ycode = ycode 里也有：Claude 会自己加载这一份
 mcp-from-claude = 来自 Claude Code：不再重复交给它
+skills-add-for = 给谁用
+skills-add-everyone = 所有 agent

@@ -682,6 +682,9 @@ int ui_mcp_test(int *claude);                    /* self test: library servers, 
 void ui_mcp_test_add(const char *name, const char *command, const char *env);
 bool ui_skill_test_staged(char *name, size_t cap);   /* self test: one waits for its confirmation */
 void ui_skill_test_add(const char *source, bool project);
+void ui_skill_test_add_for(const char *source, bool project, const char *role);   /* J33: role NULL everyone */
+void ui_skill_test_enable(const char *name, bool on);   /* J32 */
+bool ui_skill_test_off(const char *name);
 void ui_skill_test_confirm(bool install);
 int ui_skills_test(void);
 void ui_role_dialog(cui_ctx *ui);

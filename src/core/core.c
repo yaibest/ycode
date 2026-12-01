@@ -1306,7 +1306,10 @@ static void handle(yc_msg *m) {
     case CMD_QUEUE: if (t && t->driven) { yc_toast(YC_T("core-thread-driven"), 0); break; } if (t) cmd_queue(t, m->i1, m->seq, m->s1); break;
     case CMD_TAKEOVER: if (t) take_over(t); break;   /* J18 */
     case CMD_DIRECT: if (t && m->s1) direct_dispatch(t, m->s1, m->s2); break;   /* J12: "send it to X directly" */
-    case CMD_SKILL: yc_skill_command(m->i1, m->s1, m->i2, (int64_t)m->ver); break;   /* J31 */
+    case CMD_SKILL:   /* J31; J32 turned on or off */
+        if (m->i1 == YC_SKILL_ENABLE) yc_skill_enable(m->s1, m->i2 != 0);
+        else yc_skill_command(m->i1, m->s1, m->s2, m->i2, (int64_t)m->ver);
+        break;
     case CMD_MCP: yc_mcp_command(m->i1, m->s1, m->s2, m->s3, m->i2, m->blob, m->nblob); break;   /* step 5 */
     case CMD_FORCE_STOP: if (t) cmd_force_stop(t); break;
     case CMD_NO_AUTO_CONTINUE: if (t && t->limit_until) limit_done(t); break;
@@ -1435,6 +1438,7 @@ static void env_arrived(void) {
     ENV.up = true;
     yc_res_invalidate((yc_rkey){ RK_AGENTS, 0, 0, NULL });   /* which agents are installed: PATH */
     yc_res_env_ready();
+    yc_skills_catalog_refresh();
     for (yc_msg *m = ENV.held, *n; m; m = n) {   /* what waited, in order */
         n = m->next;
         if (!CORE.quitting) yc_core_handle(m);
@@ -1579,6 +1583,8 @@ static void core_main(void *arg) {
     yc_agents_load();
     yc_roles_load();   /* batch 8 */
     yc_skills_sweep();   /* J31: what an install left half done */
+    yc_skills_off_load();   /* J32 */
+    yc_skills_catalog_refresh();   /* J32, J33 (again when the login shell's HOME is known) */
     yc_mcp_lib_load();   /* step 5: ycode's MCP library */
     char *db = yc_printf("%s/state.sqlite", CORE.data_dir);
     if (!yc_store_open(db)) yc_toast(YC_T("core-db-failed"), 2);

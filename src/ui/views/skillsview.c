@@ -14,7 +14,7 @@
 #define SKILLS_SHOWN 512   /* YC_SKILLS_MAX */
 #define SKILL_ROW 46.0f
 
-typedef struct { char name[96], desc[300], path[300], full[1024], agents[160]; bool link, ours; } skill_row;
+typedef struct { char name[96], desc[300], path[300], full[1024], agents[160]; bool link, ours, off; } skill_row;
 
 static struct {
     uint64_t ver;
@@ -58,6 +58,7 @@ static void decode(const ui_res *r) {
         x->ours = yyjson_is_true(yyjson_obj_get(o, "ours"));
         snprintf(x->agents, sizeof x->agents, "%s", (s = yyjson_get_str(yyjson_obj_get(o, "agents"))) ? s : "");
         x->link = yyjson_is_true(yyjson_obj_get(o, "link"));
+        x->off = yyjson_is_true(yyjson_obj_get(o, "off"));   /* J32 */
     }
     SK.more = (int)yyjson_get_int(yyjson_obj_get(root, "more"));
     yyjson_doc_free(d);
@@ -116,6 +117,7 @@ static void skill_line(cui_ctx *ui, const skill_row *x) {
             m->s1 = yc_strdup(x->name);
             yc_core_send(m);
         }
+        if (kit_switch(ui, "on", !x->off)) ui_skill_test_enable(x->name, x->off);   /* J32: for every session from now on */
     }
 }
 
@@ -123,6 +125,7 @@ static void skill_line(cui_ctx *ui, const skill_row *x) {
 #define STAGED_FILES 300
 static struct {
     bool add_open, focus, project;
+    int role;                          /* J33: 0 everyone, else the roles' index + 1 (its own folder) */
     char source[1024];
     bool staged;                       /* one waits for its confirmation */
     char tmp[1024], name[96], where[1024], *md;
@@ -152,14 +155,25 @@ void ui_skill_dialogs(cui_ctx *ui) {
         kit_dialog(ui, TR(skills_add_title), &AD.add_open, .width = 520, .description = TR(skills_add_desc)) {
             int f = kit_input(ui, "skill-source", AD.source, sizeof AD.source, .framed = true, .autofocus = AD.focus, .placeholder = TR(skills_add_hint));
             AD.focus = false;
-            cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
+            const ui_role *roles;
+            int nr = ui_roles(&roles);
+            if (AD.role > nr) AD.role = 0;
+            if (!AD.role) cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
                 if (kit_switch(ui, "skill-project", AD.project)) AD.project = !AD.project;
                 kit_text(ui, TR(skills_add_project), .fill = true);
+            }
+            if (nr) cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {   /* J33: only a role's */
+                kit_text(ui, TR(skills_add_for), .fill = true);
+                const char *labels[33];
+                int k = 0;
+                labels[k++] = TR(skills_add_everyone);
+                for (int i = 0; i < nr && k < 33; i++) labels[k++] = roles[i].name;
+                kit_select(ui, "skill-role", labels, k, &AD.role, 200);
             }
             kit_dialog_footer(ui) {
                 if (kit_button(ui, "Cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) AD.add_open = false;
                 if ((kit_button(ui, "Fetch", TR(skills_add_fetch), KIT_BUTTON_PRIMARY, AD.source[0] != 0) || (f & CUI_SUBMITTED)) && AD.source[0]) {
-                    ui_skill_test_add(AD.source, AD.project);
+                    ui_skill_test_add_for(AD.source, !AD.role && AD.project, AD.role && AD.role <= nr ? roles[AD.role - 1].id : NULL);
                     AD.add_open = false;
                 }
             }
@@ -203,10 +217,20 @@ void ui_skill_dialogs(cui_ctx *ui) {
 }
 
 /* self test */
-void ui_skill_test_add(const char *source, bool project) {
+void ui_skill_test_add(const char *source, bool project) { ui_skill_test_add_for(source, project, NULL); }
+void ui_skill_test_enable(const char *name, bool on) {
+    yc_msg *m = yc_msg_new(CMD_SKILL);
+    m->i1 = YC_SKILL_ENABLE;
+    m->s1 = yc_strdup(name);
+    m->i2 = on;
+    yc_core_send(m);
+}
+bool ui_skill_test_off(const char *name) { for (int i = 0; i < SK.n; i++) if (!strcmp(SK.rows[i].name, name)) return SK.rows[i].off; return false; }
+void ui_skill_test_add_for(const char *source, bool project, const char *role) {
     yc_msg *m = yc_msg_new(CMD_SKILL);
     m->i1 = YC_SKILL_STAGE;
     m->s1 = yc_strdup(source);
+    m->s2 = role ? yc_strdup(role) : NULL;
     m->i2 = project;
     m->ver = (uint64_t)model_current_root();
     yc_core_send(m);

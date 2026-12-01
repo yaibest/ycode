@@ -282,19 +282,22 @@ static void done_after(void *u, bool ran) {
     if (!ran) yc_toast(YC_T("core-skill-copy-failed"), 2);
     else if (j->err) yc_toast(j->err, 2);
     yc_res_invalidate_kind(RK_SKILLS);   /* (every folder's list: the window may be on a worktree's) */
+    yc_skills_catalog_refresh();          /* J32, J33 */
     job_free(j);
 }
 
 static void discard_work(void *u) { skill_job *j = u; if (j->tmp && strstr(j->tmp, "/.ycode-tmp-")) rmtree(j->tmp, 0); }
 
-void yc_skill_command(int op, const char *s1, int i2, int64_t root) {
+void yc_skill_command(int op, const char *s1, const char *role, int i2, int64_t root) {
     skill_job *j = calloc(1, sizeof *j);
     if (!j) abort();
     const char *home = home_dir();
     if (op == YC_SKILL_STAGE && s1 && *s1) {
         const char *folder = i2 ? yc_root_path(root) : NULL;
         j->project = i2 != 0;
-        j->dest = folder ? yc_printf("%s/.agents/skills", folder) : home ? yc_printf("%s/.agents/skills", home) : NULL;
+        bool role_ok = role && *role && strlen(role) < 40 && !strchr(role, '/') && !strstr(role, "..") && yc_role_exists(role);
+        j->dest = role_ok && CORE.data_dir ? yc_printf("%s/roles/%s/skills", CORE.data_dir, role)   /* J33: that role's only */
+                : folder ? yc_printf("%s/.agents/skills", folder) : home ? yc_printf("%s/.agents/skills", home) : NULL;
         j->source = yc_strdup(s1);
         if (!j->dest) { job_free(j); return; }
         yc_sched(&(yc_task_opts){ .lane = is_url(s1) ? YC_LANE_NET : YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .seconds = SKILL_CLONE_SECONDS + 10 }, stage_work, stage_after, j);
