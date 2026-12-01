@@ -1618,7 +1618,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         if (getenv("YCODE_SELFTEST_ROLES") && yc_now() - S.step_t > 1.5) {
             /* batch 8 step 1: a role saved (on the mock agent, a marked background); a thread started as it runs as it, and
              * the mock got the background before its first message (ACP: no system prompt); the Roles page (shot roles) */
-            static int phase, saved, runs_as, got_bg;
+            static int phase, saved, runs_as, got_bg, capped, labelled;
             static double at;
             static char role_id[40];
             static int64_t first;   /* (t is the selected thread: the new one once it is chosen) */
@@ -1653,12 +1653,34 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 got_bg = got && strstr(got, "ROLE-BG-MARK-42") && strstr(got, "[ycode role: Reviewer]") && strstr(got, "quick review this");
                 free(got);
                 free(path);
+                ui_cmd(CMD_SET_CONFIG, 0, w->id, "mode", "auto", 0, 0);   /* above its role's ceiling ("ask"): refused */
+                at = yc_now(); phase = 20; break;
+            }
+            if (phase == 20) {
+                if (yc_now() - at < 1.0) break;
+                const char *mode = NULL;
+                for (int c = 0; w && c < w->nconfigs; c++) if (w->configs[c].id && !strcmp(w->configs[c].id, "mode")) mode = w->configs[c].current;
+                capped = mode && !strcmp(mode, "ask");
+                ui_cmd(CMD_SET_AGENT, 0, w->id, "mock", NULL, 0, 0);   /* the plain agent next (J5: two speakers) */
+                ui_cmd(CMD_PROMPT, 0, w->id, "quick and now you", NULL, 0, 0);
+                at = yc_now(); phase = 21; break;
+            }
+            if (phase == 21) {
+                bool done = w && w->turn_count >= 2 && !ui_thread_busy(w) && w->speakers >= 2;
+                if (STILL_WAITING(!done, at, 20)) break;
+                labelled = w && w->speakers >= 2 && !w->role;
+                if (yc_now() - at < 0.6) break;
+                shot("roles-chat");
+                phase = 22; break;
+            }
+            if (phase == 22) {
+                if (S.shot_pending) break;
                 ui_settings_open(SET_PAGE_ROLES);
                 at = yc_now(); phase = 3; break;
             }
             if (phase == 3) { if (yc_now() - at < 0.8) break; shot("roles"); phase = 4; break; }
             if (phase == 4) { if (S.shot_pending) break; ui_settings_test_close(); phase = 5; break; }
-            fprintf(stderr, "selftest: roles saved=%d runs_as=%d got_bg=%d\n", saved, runs_as, got_bg);
+            fprintf(stderr, "selftest: roles saved=%d runs_as=%d got_bg=%d capped=%d labelled=%d\n", saved, runs_as, got_bg, capped, labelled);
             clear_env("YCODE_SELFTEST_ROLES");
             if (first) ui_select_thread(first);
             S.step_t = yc_now() - 1.0;

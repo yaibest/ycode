@@ -643,6 +643,7 @@ static void switch_agent(yc_thread *t, const yc_agent *a, const char *role) {
     if (t->status == TH_RUNNING || t->status == TH_STARTING || t->parent) { yc_toast(YC_T("core-agent-busy"), 0); return; }
     const yc_agent *was = yc_agent_find(t->agent);
     char *from_owned = role_key(was, t->role), *to_owned = role_key(a, role);
+    const char *was_role_name = yc_role_name(t->role);   /* (the role's record outlives the switch: roles.c's) */
     const char *from_key = from_owned, *to_key = to_owned;
     if (t->drv) t->driver->shutdown(t);
     int last = t->next_seq - 1;   /* the item it saw last */
@@ -673,7 +674,8 @@ static void switch_agent(yc_thread *t, const yc_agent *a, const char *role) {
     yc_replace(&t->agent, a->id);
     t->driver = a->driver;
     yc_store_set_parked(t->id, t->handoff_from, t->parked);
-    char *note = yc_t(note_id, was ? was->name : "?", a->name);
+    const char *was_name = was_role_name ? was_role_name : was ? was->name : "?", *to_name = yc_role_name(t->role);
+    char *note = yc_t(note_id, was_name, to_name ? to_name : a->name);   /* (a role's name when it is one) */
     yc_add_note(t, IT_INFO, note);
     free(note);
     yc_save_thread(t);
@@ -884,6 +886,7 @@ static void cmd_prompt(yc_thread *t, const char *text, const char *files_json) {
     yc_buf_puts(&u->text, text);
     if (p->files.n) u->input = yc_strdup(files_json);   /* shown as chips under the message */
     if (prompt_is_report) u->title = yc_strdup("report");   /* G41: from ycode, not the person */
+    else u->title = t->role ? yc_printf("role:%s", t->role) : yc_printf("agent:%s", t->agent);   /* batch 8 J5: who this turn was asked of */
     yc_item_emit(t, u);
     yc_item_save(t, u);
     if (!strcmp(t->title, YC_T("core-new-thread")) || !strcmp(t->title, "New thread")) {   /* (the English one: threads made before the ids) */
@@ -1164,6 +1167,7 @@ static void handle(yc_msg *m) {
     case CMD_CANCEL: if (t) cmd_cancel(t); break;
     case CMD_PERMISSION: if (t) cmd_permission(t, m->seq, m->s1); break;
     case CMD_SET_CONFIG:
+        if (t && !yc_role_mode_allowed(t, m->s1, m->s2)) { yc_toast(YC_T("core-role-mode-ceiling"), 2); yc_emit_thread(t); break; }   /* batch 8 J1 */
         if (t && t->drv) t->driver->set_config(t, m->s1, m->s2);
         else if (t) yc_want_put(t, m->s1, m->s2);   /* no session yet: its start takes it (an old thread shows its agent's last options) */
         break;

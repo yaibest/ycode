@@ -200,9 +200,26 @@ char *yc_role_want(const char *role_id, const char *draft_json) {
         struct { const char *key, *val; } give[] = { { "model", r->model }, { "thought_level", r->effort }, { "speed", r->speed } };
         for (size_t i = 0; i < sizeof give / sizeof give[0]; i++)
             if (give[i].val && *give[i].val && !yyjson_mut_obj_get(o, give[i].key)) yyjson_mut_obj_add_strcpy(d, o, give[i].key, give[i].val);
+        int cap = r->mode ? yc_mode_rank(r->mode) : -1;   /* a draft's mode above the ceiling: the ceiling */
+        yyjson_mut_val *mv = yyjson_mut_obj_get(o, "mode");
+        if (cap >= 0 && mv && yc_mode_rank(yyjson_mut_get_str(mv)) > cap) { yyjson_mut_obj_remove_key(o, "mode"); yyjson_mut_obj_add_strcpy(d, o, "mode", r->mode); }
     }
     char *s = yyjson_mut_write(d, 0, NULL);
     yyjson_mut_doc_free(d);
     yyjson_doc_free(dd);
     return s;
+}
+
+/* J1: a role's mode is the most its sessions may be allowed. An option whose id names a mode, set to one ranked above
+ * the role's (yc_mode_rank): refused. Names not known on either side: let through (nothing to compare) */
+bool yc_role_mode_allowed(const yc_thread *t, const char *option, const char *value) {
+    const yc_role *r = yc_role_of_thread(t);
+    if (!r || !r->mode || !*r->mode || !option || !strstr(option, "mode")) return true;
+    int cap = yc_mode_rank(r->mode), want = yc_mode_rank(value);
+    return cap < 0 || want < 0 || want <= cap;
+}
+
+const char *yc_role_name(const char *role_id) {
+    const yc_role *r = yc_role_find(role_id);
+    return r ? r->name : NULL;
 }

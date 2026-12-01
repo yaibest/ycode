@@ -80,7 +80,7 @@ static token *token_of(const char *auth) {
 
 /* the permission modes the agents name, strictest first (0 plans only, 1 asks for every change, 2 edits without
  * asking, 3 runs anything); -1 a name not known (never chosen for a thread started by another) */
-static int mode_rank(const char *v) {
+int yc_mode_rank(const char *v) {
     static const struct { const char *name; int rank; } R[] = {
         { "plan", 0 }, { "read-only", 0 },
         { "default", 1 }, { "untrusted", 1 }, { "ask", 1 },
@@ -116,10 +116,10 @@ static char *child_choices(yc_thread *caller, const char *agent, const char *ask
         if (v) snprintf(cap, sizeof cap, "%s", v);
         yyjson_doc_free(d);
     }
-    int top = cap[0] && mode_rank(cap) >= 0 ? mode_rank(cap) : 1;   /* not known: asking for every change */
-    if (asked && mode_rank(asked) > top) { *err = "That permission mode is wider than this thread's own: a started thread may not have more."; return NULL; }
-    if (asked && mode_rank(asked) < 0) { *err = "No such permission mode."; return NULL; }
-    int limit = asked ? mode_rank(asked) : top;
+    int top = cap[0] && yc_mode_rank(cap) >= 0 ? yc_mode_rank(cap) : 1;   /* not known: asking for every change */
+    if (asked && yc_mode_rank(asked) > top) { *err = "That permission mode is wider than this thread's own: a started thread may not have more."; return NULL; }
+    if (asked && yc_mode_rank(asked) < 0) { *err = "No such permission mode."; return NULL; }
+    int limit = asked ? yc_mode_rank(asked) : top;
     /* the agent's own modes (as it last reported them): the widest one within the limit */
     const char *opts = yc_agent_opts_of(agent);
     yyjson_doc *d = opts ? yyjson_read(opts, strlen(opts), 0) : NULL;
@@ -132,7 +132,7 @@ static char *child_choices(yc_thread *caller, const char *agent, const char *ask
         if (!cat || strcmp(cat, "mode")) continue;
         yyjson_arr_foreach(yyjson_obj_get(o, "options"), j, k, c) {
             const char *v = yc_jstr(c, "value");
-            int r = mode_rank(v);
+            int r = yc_mode_rank(v);
             if (r >= 0 && r <= limit && r > best_rank) { best = v; best_rank = r; }
         }
     }

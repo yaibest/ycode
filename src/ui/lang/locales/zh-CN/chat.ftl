@@ -138,3 +138,5 @@ chat-background-no-output = 还没有输出。
 chat-worktree-setup-failed = 工作树建好了，但 setup 命令失败了。消息先等着。
 chat-worktree-setup-again = 再运行一次 setup
 chat-worktree-setup-skip = 不管它，继续
+chat-answered-by = 由 { $name } 回答
+chat-its-agent = 它的 agent

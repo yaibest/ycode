@@ -259,6 +259,9 @@ char *yc_role_preamble(const yc_thread *t, const char *prompt);   /* ACP: the fi
 const char *yc_role_background(const yc_thread *t);  /* Codex: developerInstructions, NULL none */
 char *yc_role_want(const char *role_id, const char *draft_json);   /* a role's starting choices under the draft's */
 const char *yc_role_agent(const char *role_id);  /* the agent a role runs on, NULL none */
+const char *yc_role_name(const char *role_id);   /* NULL none (or deleted) */
+bool yc_role_mode_allowed(const yc_thread *t, const char *option, const char *value);   /* its role's ceiling (J1) */
+int yc_mode_rank(const char *v);                 /* mcp.c: a permission mode's rank, 0 plans .. 3 anything; -1 not known */
 void yc_storage_tick(void);                      /* each second: the auto clean, hourly */
 bool yc_wt_delete_row(int64_t id);               /* worktree.c: a worktree by its row (the storage page) */
 bool yc_wt_restore_row(int64_t id);   /* git/history.c (F7): CMD_CONFLICT_TAKE */

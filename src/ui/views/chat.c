@@ -1229,6 +1229,24 @@ static void info_item(cui_ctx *ui, ui_item *it, const char *text) {
     }
 }
 
+/* batch 8 J5: how many speakers its turns had (the agent's own, each role), recounted only when its items change */
+static int speakers_of(ui_thread *t) {
+    if (t->speakers_at == t->nitems) return t->speakers;
+    const char *seen[8];
+    int n = 0;
+    for (int i = 0; i < t->nitems && n < 8; i++) {
+        const ui_item *it = &t->items[i];
+        if (it->kind != IT_USER || !it->loaded || (it->title && !strcmp(it->title, "report"))) continue;
+        const char *who = it->title && (!strncmp(it->title, "role:", 5) || !strncmp(it->title, "agent:", 6)) ? it->title : "";
+        bool known = false;
+        for (int k = 0; k < n && !known; k++) known = !strcmp(seen[k], who);
+        if (!known) seen[n++] = who;
+    }
+    t->speakers = n;
+    t->speakers_at = t->nitems;
+    return n;
+}
+
 static void render_item(cui_ctx *ui, ui_thread *t, ui_item *it, bool last, bool running, int turn, bool current_turn, int turn_ended) {
     cui_push_id_int(ui, it->seq);
     const char *text = it->text.p ? it->text.p : "";
@@ -1239,6 +1257,13 @@ static void render_item(cui_ctx *ui, ui_thread *t, ui_item *it, bool last, bool 
             cui_row(ui, .width = CUI_FILL, .justify = CUI_JUSTIFY_END) { kit_text(ui, TR(chat_report_from), .small = true, .tone = KIT_TONE_DIM); }
         user_message(ui, text);
         if (it->input) attachment_chips(ui, it->input);
+        if (speakers_of(t) > 1) {   /* J5: several have spoken here: who answers this one */
+            const ui_role *r = it->title && !strncmp(it->title, "role:", 5) ? ui_role_find(it->title) : NULL;
+            const ui_agent *a = r ? model_agent(r->agent) : it->title && !strncmp(it->title, "agent:", 6) ? model_agent(it->title + 6) : NULL;
+            char who[160];
+            TRF(who, sizeof who, chat_answered_by, TS("name", r ? r->name : a && a->name ? a->name : TR(chat_its_agent)));
+            kit_chip(ui, "answered-by", .label = who, .brand = a ? a->id : t->agent, .inert = true);
+        }
         break;
     case IT_TEXT: {   /* Winc's markdown preview, 13; its code blocks the editor's (codeblock.c), plain while they stream */
         bool streaming = running && last;

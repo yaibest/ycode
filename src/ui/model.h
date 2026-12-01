@@ -67,6 +67,7 @@ typedef struct {
     /* EV_SUMMARY: known without its items (they are here only while a view uses them: RK_ITEMS) */
     int pending;                  /* permission requests waiting */
     int item_count, turn_count;
+    int speakers, speakers_at;    /* batch 8 J5: who asked its turns (the agent, its roles) among the loaded items; counted at nitems */
     int ask_seq;                  /* the oldest request waiting (its item), 0 none; its title, options (ACP JSON), detail's start */
     char *ask_title, *ask_options, *ask_detail;
     yc_review review;             /* the last turn's changes not accepted yet (turn 0 none): "待验收" */

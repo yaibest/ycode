@@ -184,3 +184,4 @@ core-role-background-long = 有个角色（{ $a }）的背景超过了 16 KB。
 core-role-skill-long = 有个角色（{ $a }）的“擅长”超过了 200 字。
 core-role-too-many = 已经有 64 个角色了。
 core-role-name-taken = 已经有角色叫这个名字了。
+core-role-mode-ceiling = 这个角色不能放开到这个程度：模式保持不变。

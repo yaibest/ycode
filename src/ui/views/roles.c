@@ -272,6 +272,7 @@ void ui_role_test_save(const char *name, const char *agent, const char *backgrou
     memset(&DL, 0, sizeof DL);
     snprintf(DL.name, sizeof DL.name, "%s", name);
     snprintf(DL.bg, sizeof DL.bg, "%s", background);
+    snprintf(DL.mode, sizeof DL.mode, "ask");   /* (its ceiling: the mock's "auto" is above it) */
     DL.enabled = DL.worktree = DL.callable = true;
     dialog_save(agent);
 }

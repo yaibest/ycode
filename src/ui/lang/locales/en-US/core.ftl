@@ -185,3 +185,4 @@ core-role-background-long = A role's ({ $a }) background is longer than 16 KB.
 core-role-skill-long = A role's ({ $a }) "good at" is longer than 200 characters.
 core-role-too-many = There are 64 roles already.
 core-role-name-taken = Another role has that name.
+core-role-mode-ceiling = This role may not be allowed that much: its mode stays as it is.

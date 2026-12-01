@@ -1629,7 +1629,7 @@ else echo "FAIL  editor: rename in block, word completion"; grep "selftest: rena
 # batch 8 step 1: a role saved, a thread started as it runs as it, the mock agent got its background (shot roles)
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_ROLES=1 "$BIN" 2>&1)
-if grep -q "selftest: roles saved=1 runs_as=1 got_bg=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+if grep -q "selftest: roles saved=1 runs_as=1 got_bg=1 capped=1 labelled=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    roles: saved, a thread runs as one, its background sent"
 else echo "FAIL  roles"; grep "selftest: roles\|Sanitizer\|gave up" <<<"$out" | head -4; fail=1; fi
 # worktree step 6: the Storage page: a worktree and a stray folder listed (shot storage); deleted, then restored
