@@ -29,7 +29,7 @@
 | 3 调度（大部分已做 12-01：点名、名册、`list_roles`、`role` 参数和两个开关；J11、J12 没做，见 docs/roles.md） | `start_thread` 加 `role`、按令牌生成的名册和 `list_roles`、两个开关、`@` 列表里的角色组和 `CMD_PROMPT` 的点名字段、附给主 agent 的说明、点名的这一轮免批准、兜底（派不了、没照做） | 第 1、2 步 | [调度](../design/roles/dispatch.md) J10–J14、J20 |
 | — | 第 3 步做完，“角色加调度”就完整了，可以停在这里用一段时间 | | |
 | 4 技能（已做 12-01：看、装和删、按会话停用、按角色限定和角色自己的技能（Claude、Codex）；ACP 的角色技能也做了；agent 自己报的技能、监视文件夹、git pull 更新没做） | 技能 × agent 的表（`RK_SKILLS`，以及 `fuzz_skillmd`）→ 从 git 地址或文件夹装、信任确认、链接 → 按会话停用 → 按角色限定、只给某个角色用的技能；自测用假的 `HOME` | 第 1 步（只有按角色限定要用到） | [技能](../design/roles/skills.md) |
-| 5 MCP（部分已做 12-01：来源和重复检测、库、Claude 和 ACP 的注入、按角色限定、导入；Codex 注入、状态、停用、OAuth 要先用真实 CLI 验证） | 三种来源和重复检测 → ycode 的库和按会话注入（这里一起做 F6）→ 状态 → 停用 → 按角色限定 → 导入（`fuzz_mcpimport`）→ OAuth | 第 1 步（只有按角色限定要用到） | [MCP](../design/roles/mcp.md) |
+| 5 MCP（已做 12-01：来源和重复检测、库、Claude / Codex / ACP 的注入、状态、按角色限定、导入，都用真实 CLI 核过；没做：按会话停用 CLI 自己的服务器（设计没定界面；Claude 只能走 `--strict-mcp-config` 加重给）、OAuth、“测试连接”） | 三种来源和重复检测 → ycode 的库和按会话注入（这里一起做 F6）→ 状态 → 停用 → 按角色限定 → 导入（`fuzz_mcpimport`）→ OAuth | 第 1 步（只有按角色限定要用到） | [MCP](../design/roles/mcp.md) |
 | 6 bot 引用角色（已做 12-01：新 bot 建自己的角色，人设是背景；旧 bot 照旧用 SOUL.md） | `bots` 表的 agent、model、mode 换成 `role_id`；不再有单独的 `SOUL.md`，人设就是角色的背景 | 第 1 步；第 6 批的 bot 做到哪一步，就改到哪一步 | [角色](../design/roles/roles.md) J7 |
 
 第 4、5 步和第 1–3 步之间没有硬依赖，可以先做。没有估工作量。

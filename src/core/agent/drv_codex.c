@@ -23,6 +23,8 @@ typedef struct {
     yc_rpc *rpc;
     int phase;
     int64_t init_id, thread_req, turn_req, models_req, revert_req;
+    int64_t own_req;          /* J44: mcpServerStatus/list asked before the thread opens (a role with only its own servers) */
+    char *own_off;            /* the CLI's own servers turned off for this thread, \x1f between */
     char *pending;            /* prompt waiting for the thread */
     yc_files *pending_files;
     char *turn_id;            /* the running turn */
@@ -273,6 +275,19 @@ static void open_thread(yc_thread *t) {
     char *extra_root = NULL;
     bool any = yc_mcp_lib_codex(t, d, cfg);
     any = yc_skills_codex(t, d, cfg, &extra_root) || any;
+    if (s->own_off && *s->own_off) {   /* J44: the CLI's own servers the role does not have: off in this thread (checked with 0.172) */
+        yyjson_mut_val *ms = yyjson_mut_obj_get(cfg, "mcp_servers");
+        if (!ms) { ms = yyjson_mut_obj(d); yyjson_mut_obj_add_val(d, cfg, "mcp_servers", ms); }
+        for (const char *q = s->own_off; *q;) {
+            size_t k = strcspn(q, "\x1f");
+            yyjson_mut_val *o = yyjson_mut_obj(d);
+            yyjson_mut_obj_add_bool(d, o, "enabled", false);
+            yyjson_mut_obj_add(ms, yyjson_mut_strncpy(d, q, k), o);
+            q += k;
+            if (*q) q++;
+        }
+        any = true;
+    }
     if (any) yyjson_mut_obj_add_val(d, p, "config", cfg);
     if (extra_root) {
         yyjson_mut_doc *rd = yyjson_mut_doc_new(NULL);
@@ -768,7 +783,27 @@ static void on_response(yc_thread *t, int64_t id, yyjson_val *msg) {
         s->init_id = 0;
         if (error) { yc_ev_turn_ended(t, NULL, emsg ? emsg : "codex app-server refused to initialize."); yc_rpc_kill(s->rpc); return; }
         yc_rpc_notify(s->rpc, "initialized", yyjson_mut_doc_new(NULL), NULL);
+        if (yc_role_mcp_only(t)) {   /* J44: its own servers' names first (the global ones: mcpServerStatus/list) */
+            yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+            s->own_req = yc_rpc_request_by(s->rpc, "mcpServerStatus/list", d, yyjson_mut_obj(d), 15);
+            return;
+        }
         open_thread(t);
+    } else if (id == s->own_req) {
+        s->own_req = 0;
+        yc_buf b = { 0 };
+        yyjson_val *x;
+        size_t i, n;
+        yyjson_arr_foreach(yyjson_obj_get(result, "data"), i, n, x) {
+            const char *name = yc_jstr(x, "name");
+            if (!name || !*name || strchr(name, '\x1f') || !strcmp(name, "ycode") || yc_role_mcp_listed(t, name) || i >= 64) continue;
+            if (b.len) yc_buf_puts(&b, "\x1f");
+            yc_buf_puts(&b, name);
+        }
+        free(s->own_off);
+        s->own_off = b.len ? yc_buf_take(&b) : NULL;
+        yc_buf_free(&b);
+        open_thread(t);   /* (an error: none turned off, the thread opens all the same) */
     } else if (id == s->thread_req) {
         s->thread_req = 0;
         if (error) {
@@ -889,7 +924,7 @@ static void on_message(yc_rpc *r, yyjson_val *msg, void *u) {
 
 static void free_sess(cx_sess *s) {
     free(s->pending);
-    yc_files_free(s->pending_files); free(s->turn_id); free(s->mode); free(s->model); free(s->effort); free(s->tier); free(s->effort_now); free(s->tier_now); free(s->models_json);
+    yc_files_free(s->pending_files); free(s->turn_id); free(s->mode); free(s->model); free(s->effort); free(s->tier); free(s->effort_now); free(s->tier_now); free(s->models_json); free(s->own_off);
     for (int i = 0; i < s->nrun; i++) { free(s->run[i].id); free(s->run[i].what); }
     for (int i = 0; i < s->nsubs; i++) { free(s->subs[i].thread); free(s->subs[i].row); }
     free(s->skills_json);

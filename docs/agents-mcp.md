@@ -36,7 +36,7 @@
 - **`RK_MCP:<root>`**：库（变量和请求头**只有名字，没有值**）、每个 Claude 档案的 `.claude.json` 里的 `mcpServers` 和当前项目的 `projects[路径].mcpServers`（几个档案共用一个文件时只读一次）、仓库的 `.mcp.json`（只显示）。在 IO 车道读文件；库由 loop 经 `extra` 交给它。改动后 `yc_res_invalidate_kind(RK_MCP)`。
 - **重复检测（J40）**：Claude 自己配的某一项和库里的同名、同命令同参数或同地址时，页面上不再给“导入”，写“ycode 里也有”。从 Claude 导入的那一项记 `from_claude`，**不再交给 Claude 的会话**（它自己会加载），其他 agent 照常给。
 - **注入（J41）**：Claude 另加一个 `--mcp-config <数据目录>/mcp/lib-<线程>.json`（0600，`${变量}` 用登录 shell 的环境展开）；ACP 加进 `session/new` 的 `mcpServers`（http 的只给声明了 `mcpCapabilities.http` 的）。这个文件和角色背景的文件一样在启动时于 loop 上写（很小）；以后启动挪到线程池时一起挪。
-- **按角色限定（J44）**：角色的 `mcp` 是白名单（空：全部）；`mcp_only` 时 Claude 加 `--strict-mcp-config`。ycode 自己的服务不受影响。
+- **按角色限定（J44）**：角色的 `mcp` 是白名单（空：全部）；`mcp_only` 时 Claude 加 `--strict-mcp-config`；Codex 在 `initialize` 之后先问 `mcpServerStatus/list`（它自己配的全局服务器），不在名单上的在这个线程的 `config.mcp_servers.<名字>.enabled = false`（问失败就照常开线程）；ACP 本来就只拿到 ycode 给的。ycode 自己的服务不受影响。
 - **设置 → MCP**（`ui/views/mcpview.c`）：库的每一项可开关、编辑、删除，“添加服务器…”对话框（stdio 或 http）；Claude 自己配的可以导入；仓库的只列出来。
 - **自测 MCPLIB**（假 HOME，带一份 `.claude.json`）：页面列出 Claude 的那一个；加一个带 `${HOME}` 的，`mcp.json` 是 0600、窗口拿到的资源里没有值；导入 Claude 的；mock Claude 会话拿到 echo 且变量已展开，没有重复拿到导入的 fs（截图 `mcp-page`）。
 

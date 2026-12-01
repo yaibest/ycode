@@ -309,7 +309,8 @@ void yc_mcp_lib_acp(const yc_thread *t, void *doc, void *servers, bool http);   
 bool yc_mcp_lib_codex(const yc_thread *t, void *doc, void *cfg);
 void yc_ev_mcp_status(yc_thread *t, const char *name, const char *status, const char *error);   /* J42: a server's, as a session saw it */   /* Codex: the thread's config's mcp_servers */
 bool yc_role_mcp_allowed(const yc_thread *t, const char *server);   /* roles.c, J44 */
-bool yc_role_mcp_only(const yc_thread *t);          /* agent/skills.c: the folders to scan and who reads each, on the loop */
+bool yc_role_mcp_only(const yc_thread *t);
+bool yc_role_mcp_listed(const yc_thread *t, const char *server);   /* J44: named in the role's list */          /* agent/skills.c: the folders to scan and who reads each, on the loop */
 bool yc_role_worktree(const char *role_id);                  /* the roster, a line each (for the agents, English); malloc'd */
 char *yc_role_named_note(const char *const *ids, int n);   /* J10: what the main agent is told of the roles named */
 bool yc_role_mode_allowed(const yc_thread *t, const char *option, const char *value);   /* its role's ceiling (J1) */

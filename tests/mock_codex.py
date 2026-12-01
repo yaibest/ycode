@@ -134,6 +134,7 @@ def turn(text, tid=None):
     elif "list mcp servers" in text:   # batch 8 step 5: thread/start's config.mcp_servers, variables expanded or not
         parts = []
         for name in sorted(MCP):
+            if MCP[name].get("enabled") is False: parts.append(name + "(off)"); continue
             env = MCP[name].get("env", {})
             parts.append("%s(%s)" % (name, "expanded" if env and all("${" not in v for v in env.values()) else "raw" if env else "noenv"))
         said = "mcp servers: " + " ".join(parts)
@@ -174,6 +175,8 @@ for line in sys.stdin:
                                     "approvalPolicy": "never", "sandbox": {"type": "workspaceWrite"}}})
         for name in MCP:   # J42: each server given started, as codex 0.172 reports it
             note("mcpServer/startupStatus/updated", {"threadId": MAIN, "name": name, "environmentId": None, "status": "ready", "error": None, "failureReason": None})
+    elif method == "mcpServerStatus/list":   # J44: its own servers (the global ones), as codex 0.172 lists them
+        send({"id": rid, "result": {"data": [{"name": "node_repl"}, {"name": "pencil"}], "nextCursor": None}})
     elif method == "skills/extraRoots/set":
         ROOTS[:] = (msg.get("params") or {}).get("extraRoots") or []
         send({"id": rid, "result": {}})

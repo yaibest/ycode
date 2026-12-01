@@ -1654,10 +1654,13 @@ else echo "FAIL  skills off"; grep "selftest: skilloff\|Sanitizer\|gave up" <<<"
 # batch 8 step 5 (J40, J41, J46): a fake home with Claude's own MCP server; ycode's library added to and imported into,
 # its file 0600, the window given no values, a mock Claude session given both (shot mcp-page)
 printf '{"mcpServers":{"fs":{"type":"stdio","command":"npx","args":["-y","fs"],"env":{"K":"v"}}}}' > "$FH/.claude.json"
+[ -f "$WORK/data/roles.json" ] && cp "$WORK/data/roles.json" "$WORK/roles.json.keep"
+printf '{"roles":[{"id":"mo","name":"Mo","agent":"mock-codex","mcp":["echo"],"mcp_only":true}]}' > "$WORK/data/roles.json"   # J44
 out=$(env HOME="$FH" YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_MCPLIB=1 "$BIN" 2>&1)
-rm -f "$FH/.claude.json" "$WORK/data/mcp.json"
-if grep -q "selftest: mcplib own=1 added=1 masked=1 imported=1 given=1 codex=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+rm -f "$FH/.claude.json" "$WORK/data/mcp.json" "$WORK/data/roles.json"
+[ -f "$WORK/roles.json.keep" ] && mv "$WORK/roles.json.keep" "$WORK/data/roles.json"
+if grep -q "selftest: mcplib own=1 added=1 masked=1 imported=1 given=1 codex=1 only=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    mcp library: Claude's own listed, added, imported, given to a session with values expanded"
 else echo "FAIL  mcp library"; grep "selftest: mcplib\|Sanitizer\|gave up" <<<"$out" | head -4; fail=1; fi
 # batch 8 step 3 (J10, J13, J14): a role named in a message: the main agent told whom, the roster, the role's thread

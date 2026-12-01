@@ -354,3 +354,8 @@ bool yc_role_skill_allowed(const yc_thread *t, const char *name) {
 }
 const char *yc_role_id_of(const yc_thread *t) { const yc_role *r = yc_role_of_thread(t); return r ? r->id : NULL; }
 bool yc_role_exists(const char *id) { return yc_role_find(id) != NULL; }
+bool yc_role_mcp_listed(const yc_thread *t, const char *server) {   /* J44: named in its list (empty: none) */
+    const yc_role *r = yc_role_of_thread(t);
+    for (int i = 0; r && i < r->nmcp; i++) if (!strcmp(r->mcp[i], server)) return true;
+    return false;
+}

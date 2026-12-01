@@ -1753,7 +1753,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             /* batch 8 step 5 (J40, J41, J46): in a fake home with Claude's own server (tests/run.sh), the MCP page lists it;
              * a server added (a ${HOME} variable) and Claude's imported: mcp.json 0600, the window never gets the value;
              * a mock Claude session gets both, the variable expanded (shot mcp-page) */
-            static int phase, own, added, imported, masked, given, codex;
+            static int phase, own, added, imported, masked, given, codex, only;
             static double at;
             static int64_t th;
             int claude = 0, lib = ui_mcp_test(&claude);
@@ -1831,9 +1831,24 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 if (yc_now() - at < 0.5) break;
                 shot("mcp-status");
                 ui_settings_test_close();
-                phase = 8; break;
+                if (!t) break;
+                th = t->id;
+                M.select_next_new = t->project;   /* J44: role mo (only echo): Codex's own servers off in its thread */
+                { yc_msg *nm = yc_msg_new(CMD_NEW_THREAD); nm->project = t->project; nm->s1 = yc_strdup("mock-codex"); nm->s2 = yc_strdup("list mcp servers"); nm->s4 = yc_strdup("{\"role\":\"mo\"}"); yc_core_send(nm); }
+                at = yc_now(); phase = 8; break;
             }
-            fprintf(stderr, "selftest: mcplib own=%d added=%d masked=%d imported=%d given=%d codex=%d\n", own, added, masked, imported, given, codex);
+            if (phase == 8) {
+                if (S.shot_pending) break;
+                ui_thread *w = t && t->id != th ? model_thread(t->id) : NULL;
+                const char *reply = NULL;
+                for (int i = w ? w->nitems - 1 : -1; i >= 0 && !reply; i--)
+                    if (w->items[i].kind == IT_TEXT && w->items[i].loaded && w->items[i].text.p && strstr(w->items[i].text.p, "mcp servers:")) reply = w->items[i].text.p;
+                if (STILL_WAITING(!reply, at, 40)) break;
+                only = reply && strstr(reply, "mcp servers: echo(expanded) node_repl(off) pencil(off)") != NULL;
+                if (!only && reply) fprintf(stderr, "selftest: mcplib only reply %s\n", reply);
+                phase = 9; break;
+            }
+            fprintf(stderr, "selftest: mcplib own=%d added=%d masked=%d imported=%d given=%d codex=%d only=%d\n", own, added, masked, imported, given, codex, only);
             clear_env("YCODE_SELFTEST_MCPLIB");
             S.step_t = yc_now() - 1.0;
             break;
