@@ -78,7 +78,7 @@
 | 3 创建的选项（已做 11-30，分支前缀的设置和界面上的选择在第 4 步） | 起点和获取；带上未提交的改动；`.worktreeinclude` 和写时复制；分支名从第一条消息来 | WTBASE、WTCARRY、WTINCLUDE；`fuzz_wtinclude` |
 | 4 界面（大部分已做 11-30，余下的见 docs/search-git-terminal.md） | 上表除存储页外的全部；在已有工作树上开会话；外部工作树；状态按可见行算并缓存 | WTPICK、WTLIST（30 个工作树时 git 进程数有上限，对计数断言）；小窗口截图 |
 | 5 拿回结果（已做 11-30，余下的见 docs/search-git-terminal.md） | 应用到项目目录；更新到基线；冲突预判；A11 | WTAPPLY、WTUPDATE、REVERTSHARED |
-| 6 setup 和存储（setup 已做 12-01，见 docs/search-git-terminal.md；存储页、自动清理没做） | `run.json` 的 `worktree.setup`；存储页；自动清理规则 | WTSETUP、STORAGE；`fuzz_runconfig` 的语料加新字段 |
+| 6 setup 和存储（已做 12-01，见 docs/search-git-terminal.md） | `run.json` 的 `worktree.setup`；存储页；自动清理规则 | WTSETUP、STORAGE；`fuzz_runconfig` 的语料加新字段 |
 
 每一步之后跑 `tools/fuzz.sh replay`；第 3 步跑 `tools/fuzz.sh 60`。
 

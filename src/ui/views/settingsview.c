@@ -65,6 +65,7 @@ static const row_def ROWS[] = {
     { SET_PAGE_TERMINAL, TR_settings_group_layout, TR_settings_term_place, TR_settings_term_place_desc, PREF_TERM_PLACE, CTL_SEGMENTED },
     { SET_PAGE_GIT, TR_settings_group_diff, TR_settings_diff_inline, TR_settings_diff_inline_desc, PREF_DIFF_INLINE, CTL_SWITCH },
     { SET_PAGE_GIT, TR_settings_group_worktrees, TR_settings_wt_start, TR_settings_wt_start_desc, PREF_WT_START, CTL_SEGMENTED },
+    { SET_PAGE_GIT, TR_settings_group_worktrees, TR_settings_wt_clean, TR_settings_wt_clean_desc, PREF_WT_CLEAN_DAYS, CTL_STEPPER },
 };
 #define NROWS ((int)(sizeof ROWS / sizeof ROWS[0]))
 
@@ -77,6 +78,7 @@ static const struct { int title; const char *icon; } PAGES[SET_PAGES] = {
     [SET_PAGE_ACCOUNTS] = { TR_settings_page_accounts, CUI_ICON_KEY_ROUND },
     [SET_PAGE_TERMINAL] = { TR_settings_page_terminal, CUI_ICON_SQUARE_TERMINAL },
     [SET_PAGE_GIT] = { TR_settings_page_git, CUI_ICON_GIT_BRANCH },
+    [SET_PAGE_STORAGE] = { TR_settings_page_storage, CUI_ICON_DATABASE },
     [SET_PAGE_PERMISSIONS] = { TR_settings_page_permissions, CUI_ICON_SHIELD },
     [SET_PAGE_KEYS] = { TR_settings_page_keys, CUI_ICON_KEYBOARD },
     [SET_PAGE_ABOUT] = { TR_settings_page_about, CUI_ICON_INFO },
@@ -869,6 +871,7 @@ void ui_settings_window(cui_ctx *ui) {
                             else if (V.page == SET_PAGE_ACCOUNTS) accounts_page(ui);
                             else if (V.page == SET_PAGE_PERMISSIONS) ui_permissions_page(ui);
                             else if (V.page == SET_PAGE_KEYS) keys_page(ui, NULL);
+                            else if (V.page == SET_PAGE_STORAGE) ui_storage_page(ui);
                             else if (V.page == SET_PAGE_ABOUT) about_page(ui);
                         }
                     }

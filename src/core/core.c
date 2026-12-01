@@ -1107,6 +1107,7 @@ static void handle(yc_msg *m) {
     case CMD_EXPORT_THREAD: if (t) export_thread(t, m->s1); break;   /* F9 */
     case CMD_THEME_NEW: yc_theme_new(); break;   /* S6 */
     case CMD_THEMES_REVEAL: yc_themes_reveal(); break;
+    case CMD_STORAGE: yc_storage_command(m->i1, (int64_t)m->ver, m->s1, m->seq); break;   /* worktree step 6 */
     case CMD_BG_STOP: if (t && t->drv && t->driver->bg_stop && yc_bg_stoppable(t, m->s1)) t->driver->bg_stop(t, m->s1); break;   /* F5 */
     case CMD_NEW_THREAD: {   /* blob: the worktree's options (JSON, worktree.c), when it has one */
         char *opts = m->blob && m->nblob && m->nblob < 4096 ? yc_strndup(m->blob, m->nblob) : NULL;
@@ -1300,7 +1301,7 @@ static void check_linger(void) {
 
 static void client_gone(void) { SERVE.idle_since = 0; check_linger(); }
 
-static void on_flush(uv_timer_t *h) { (void)h; yc_flush_all(); check_stops(); check_limits(); check_snoozes(); check_hibernation(); yc_autos_tick(); check_linger(); }
+static void on_flush(uv_timer_t *h) { (void)h; yc_flush_all(); check_stops(); check_limits(); check_snoozes(); check_hibernation(); yc_autos_tick(); yc_storage_tick(); check_linger(); }
 
 /* ---- startup: load the database and show it ---- */
 

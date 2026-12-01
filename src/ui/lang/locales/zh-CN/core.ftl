@@ -174,3 +174,4 @@ core-image-fetch-failed = 图片取不下来。
 core-run-bad-worktree = .ycode/run.json 里的 "worktree" 应该是一个对象，带 "setup"（一条命令）和 "wait"（true 或 false）。
 core-worktree-setup-done = 工作树的 setup 已运行：{ $a }
 core-worktree-setup-failed-on = 工作树的 setup 失败了（agent 照常开始）：{ $a }
+core-worktree-busy = 有会话正在那个工作树里工作，没有删除。

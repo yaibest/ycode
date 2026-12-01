@@ -664,6 +664,10 @@ void ui_thread_list(cui_ctx *ui);                       /* threadlist.c: the lis
 void ui_themes_frame(cui_ctx *ui);                       /* look/userthemes.c (S6): the user's themes, each frame */
 int ui_themes_bad(int i, const char **name, const char **why);   /* the files not loaded: their count; i < count fills name, why */
 int ui_themes_more(void);                                /* the files left out past the limit */
+void ui_storage_page(cui_ctx *ui);                       /* storageview.c: the settings' Storage page (worktree step 6) */
+int ui_storage_test(int *loose);
+int64_t ui_storage_test_id(const char *path);
+int64_t ui_storage_test_id_state(const char *path, int *state);                         /* self test: the worktree rows built, the loose folders listed */
 void ui_files_test_csv(int *rows, int *cols);           /* files.c (F14), self test: the table's rows and columns as last built */
 void ui_export_thread(ui_thread *t);                    /* actions.c (F9): its conversation as Markdown, to a file chosen */
 void ui_new_bot(void);                                  /* bots.c: the dialog that makes one */

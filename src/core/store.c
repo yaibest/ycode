@@ -890,3 +890,70 @@ void yc_store_delete_checkpoints_after(int64_t thread, int turn) {
     sqlite3_bind_int64(st, 1, thread); sqlite3_bind_int(st, 2, turn);
     step_done(st);
 }
+
+/* worktree step 6: the storage page's rows (RK_STORAGE, any thread: a read-only connection), JSON: each registered
+ * worktree with its project (removed or not), state, "keep", its snapshot's when deleted, its threads' latest activity */
+char *yc_store_storage_json(size_t *n) {
+    if (!db_path) return NULL;
+    sqlite3 *rd = NULL;
+    if (sqlite3_open_v2(db_path, &rd, SQLITE_OPEN_READONLY, NULL) != SQLITE_OK) { sqlite3_close(rd); return NULL; }
+    sqlite3_busy_timeout(rd, 2000);
+    sqlite3_stmt *st = NULL;
+    bool ok = sqlite3_prepare_v2(rd, "SELECT w.id, w.path, w.branch, w.state, w.keep, w.trash_ref IS NOT NULL, w.removed, w.managed, p.name, p.deleted,"
+                                     " (SELECT MAX(updated) FROM threads t WHERE t.worktree_id = w.id AND t.deleted = 0), w.created, w.project_id"
+                                     " FROM worktrees w LEFT JOIN projects p ON p.id = w.project_id ORDER BY p.name, w.id DESC LIMIT 500", -1, &st, NULL) == SQLITE_OK;
+    yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *arr = yyjson_mut_arr(d);
+    yyjson_mut_doc_set_root(d, arr);
+    while (ok && sqlite3_step(st) == SQLITE_ROW) {
+        yyjson_mut_val *o = yyjson_mut_arr_add_obj(d, arr);
+        yyjson_mut_obj_add_int(d, o, "id", sqlite3_column_int64(st, 0));
+        yyjson_mut_obj_add_strcpy(d, o, "path", col(st, 1) ? col(st, 1) : "");
+        yyjson_mut_obj_add_strcpy(d, o, "branch", col(st, 2) ? col(st, 2) : "");
+        yyjson_mut_obj_add_int(d, o, "state", sqlite3_column_int(st, 3));
+        yyjson_mut_obj_add_bool(d, o, "keep", sqlite3_column_int(st, 4) != 0);
+        yyjson_mut_obj_add_bool(d, o, "snapshot", sqlite3_column_int(st, 5) != 0);
+        yyjson_mut_obj_add_int(d, o, "removed", sqlite3_column_int64(st, 6));
+        yyjson_mut_obj_add_bool(d, o, "managed", sqlite3_column_int(st, 7) != 0);
+        yyjson_mut_obj_add_strcpy(d, o, "project", col(st, 8) ? col(st, 8) : "");
+        yyjson_mut_obj_add_bool(d, o, "project_gone", sqlite3_column_type(st, 8) == SQLITE_NULL || sqlite3_column_int(st, 9) != 0);
+        int64_t act = sqlite3_column_int64(st, 10);
+        yyjson_mut_obj_add_int(d, o, "active", act ? act : sqlite3_column_int64(st, 11));
+        yyjson_mut_obj_add_int(d, o, "project_id", sqlite3_column_int64(st, 12));
+    }
+    if (st) sqlite3_finalize(st);
+    sqlite3_close(rd);
+    char *json = ok ? yyjson_mut_write(d, 0, n) : NULL;
+    yyjson_mut_doc_free(d);
+    return json;
+}
+
+void yc_store_wt_set_keep(int64_t id, bool keep) {
+    sqlite3_stmt *st = prep("UPDATE worktrees SET keep = ? WHERE id = ?");
+    sqlite3_bind_int(st, 1, keep); sqlite3_bind_int64(st, 2, id);
+    step_done(st);
+}
+
+/* the auto clean's candidates: ready, made by ycode, not kept, of a project there, idle since before `before` */
+int yc_store_wt_idle(int64_t before, int64_t *ids, int max) {
+    sqlite3_stmt *st = prep("SELECT w.id FROM worktrees w JOIN projects p ON p.id = w.project_id AND p.deleted = 0"
+                            " WHERE w.state = ? AND w.managed = 1 AND w.keep = 0"
+                            " AND COALESCE((SELECT MAX(updated) FROM threads t WHERE t.worktree_id = w.id AND t.deleted = 0), w.created) < ? ORDER BY w.id");
+    int n = 0;
+    if (!st) return 0;
+    sqlite3_bind_int(st, 1, YC_WT_READY);
+    sqlite3_bind_int64(st, 2, before);
+    while (n < max && sqlite3_step(st) == SQLITE_ROW) ids[n++] = sqlite3_column_int64(st, 0);
+    sqlite3_finalize(st);
+    return n;
+}
+
+char *yc_store_wt_trash_ref(int64_t id) {   /* a deleted worktree's snapshot ref, NULL none */
+    sqlite3_stmt *st = prep("SELECT trash_ref FROM worktrees WHERE id = ?");
+    char *r = NULL;
+    if (!st) return NULL;
+    sqlite3_bind_int64(st, 1, id);
+    if (sqlite3_step(st) == SQLITE_ROW && col(st, 0)) r = yc_strdup(col(st, 0));
+    sqlite3_finalize(st);
+    return r;
+}

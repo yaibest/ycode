@@ -5,6 +5,7 @@
  * Never quietly run in the project's folder instead. Location: yc_worktrees_dir()/<repo>-<hash>/t<thread>, branch
  * ycode/t<thread>: never reused (Claude Code keeps sessions by folder). */
 #include "core/core_internal.h"
+#include "core/res.h"
 #include "os/env.h"
 #include "core/git/gitops.h"
 #include "core/sched.h"
@@ -1013,4 +1014,74 @@ static void expire_trash(void) {
         j->id = ids[i]; j->ref = refs[i]; j->repo = repos[i];
         yc_sched(&(yc_task_opts){ .lane = YC_LANE_GIT, .prio = YC_PRIO_BACKGROUND, .flags = YC_TASK_KEEP, .serial = j->repo }, trash_work, trash_after, j);
     }
+}
+
+/* ---- the storage page (step 6): a worktree by its row ---- */
+
+/* deleted (its snapshot kept, as a thread's delete does): none of its threads may be working there */
+bool yc_wt_delete_row(int64_t id) {
+    yc_wt_row r;
+    if (!yc_store_wt_get(id, &r)) return false;
+    yc_project *p = yc_project_get(r.project);
+    bool busy = false;
+    for (yc_thread *t = CORE.threads; t; t = t->next)
+        busy |= t->wt_id == id && (t->status == TH_RUNNING || t->status == TH_STARTING || t->wt_state == YC_WT_PREPARING);
+    bool ok = p && r.managed && r.state == YC_WT_READY && !busy;
+    if (ok) del_start(&r, p->path, 0);
+    yc_wt_row_free(&r);
+    return ok;
+}
+
+/* restored from its snapshot (deleted in the last WT_TRASH_DAYS): its branch checked out again (or made at the snapshot),
+ * the snapshot's files put back */
+typedef struct { int64_t id; char *repo, *path, *branch, *ref, *err; } restore_job;
+
+static void restore_work(void *u) {
+    restore_job *j = u;
+    char *parent = yc_strdup(j->path);
+    char *slash = strrchr(parent, '/');
+    if (slash) { *slash = 0; yc_mkdirs(parent); }
+    free(parent);
+    char *out = NULL;
+    char *prune[] = { "git", "worktree", "prune", NULL };
+    yc_run(j->repo, prune, NULL, NULL, 0);
+    char *full = yc_printf("refs/heads/%s", j->branch);
+    bool have = j->branch && *j->branch && yc_git_ref_exists(j->repo, full);
+    free(full);
+    int rc;
+    if (have) { char *add[] = { "git", "-c", "checkout.workers=0", "worktree", "add", j->path, j->branch, NULL }; rc = yc_run_merged(j->repo, add, &out, 64u << 10); }
+    else { char *add[] = { "git", "-c", "checkout.workers=0", "worktree", "add", "--no-track", "-b", j->branch, j->path, j->ref, NULL }; rc = yc_run_merged(j->repo, add, &out, 64u << 10); }
+    if (rc != 0) { j->err = out && *out ? yc_strdup(out) : yc_strdup(YC_T("core-worktree-recreate-failed")); free(out); return; }
+    free(out);
+    char *e = yc_git_restore(j->path, j->ref);   /* what was not committed when it was deleted */
+    free(e);
+}
+
+static void restore_after(void *u, bool ran) {
+    restore_job *j = u;
+    if (ran && !j->err) {
+        yc_store_wt_set(j->id, YC_WT_READY, 0, NULL, NULL);
+        for (yc_thread *t = CORE.threads; t; t = t->next) if (t->wt_id == j->id) { set_state(t, YC_WT_READY, NULL); yc_emit_thread(t); }
+    } else if (j->err) yc_toast(j->err, 2);
+    yc_res_invalidate((yc_rkey){ RK_STORAGE, 0, 0, NULL });
+    free(j->repo); free(j->path); free(j->branch); free(j->ref); free(j->err);
+    free(j);
+}
+
+bool yc_wt_restore_row(int64_t id) {
+    yc_wt_row r;
+    if (!yc_store_wt_get(id, &r)) return false;
+    yc_project *p = yc_project_get(r.project);
+    char *ref = yc_store_wt_trash_ref(id);
+    bool ok = p && r.state == YC_WT_DELETED && ref && r.branch;
+    if (ok) {
+        restore_job *j = calloc(1, sizeof *j);
+        if (!j) abort();
+        j->id = id; j->repo = yc_strdup(p->path); j->path = yc_strdup(r.path); j->branch = yc_strdup(r.branch); j->ref = ref; ref = NULL;
+        yc_sched(&(yc_task_opts){ .lane = YC_LANE_GIT, .prio = YC_PRIO_VISIBLE, .flags = YC_TASK_KEEP, .serial = j->repo, .seconds = WT_ADD_SECONDS },
+                 restore_work, restore_after, j);
+    }
+    free(ref);
+    yc_wt_row_free(&r);
+    return ok;
 }

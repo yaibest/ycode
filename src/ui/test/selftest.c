@@ -1615,6 +1615,77 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             free(rj);
             break;
         }
+        if (getenv("YCODE_SELFTEST_STORAGE") && yc_now() - S.step_t > 1.5) {
+            /* worktree step 6: the Storage page lists a worktree ycode made and a folder under the root it does not know (shot
+             * storage); the worktree deleted (its snapshot), then restored from it */
+            static int phase, listed, deleted, restored;
+            static double at;
+            static int64_t wt_thread;
+            if (phase == 0) {
+                if (!t) break;
+                M.select_next_new = t->project;
+                yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
+                m->project = t->project;
+                m->s1 = yc_strdup("mock");
+                m->s2 = yc_strdup("quick work in a worktree");
+                m->i1 = 1;
+                m->blob = yc_strdup("{}");
+                m->nblob = 2;
+                yc_core_send(m);
+                char *loose = yc_printf("%s/stray-%d/left", getenv("YCODE_WORKTREES_DIR"), (int)((long long)(yc_now() * 1000) % 100000));
+                yc_mkdirs(loose);
+                free(loose);
+                at = yc_now(); phase = 1; break;
+            }
+            ui_thread *w = wt_thread ? model_thread(wt_thread) : model_thread(M.selected);
+            if (phase == 1) {
+                if (STILL_WAITING(!w || !w->worktree || w->wt_state != YC_WT_READY || ui_thread_busy(w), at, 30)) break;
+                wt_thread = w->id;
+                ui_settings_open(SET_PAGE_STORAGE);
+                at = yc_now(); phase = 2; break;
+            }
+            int loose = -1, rows = ui_storage_test(&loose);
+            if (phase == 2) {
+                if (STILL_WAITING(rows < 1 || loose < 1, at, 15)) break;
+                listed = 1;
+                if (yc_now() - at < 0.8) break;
+                shot("storage");
+                phase = 3; break;
+            }
+            if (phase == 3) {
+                if (S.shot_pending) break;
+                yc_msg *m = yc_msg_new(CMD_STORAGE);
+                m->i1 = YC_STORE_DELETE;
+                m->ver = (uint64_t)ui_storage_test_id(w->worktree);
+                yc_core_send(m);
+                at = yc_now(); phase = 4; break;
+            }
+            if (phase == 4) {   /* its folder gone, its row deleted (with a snapshot) */
+                int st = -1;
+                if (w && w->worktree) { ui_res_refresh((yc_rkey){ RK_STORAGE, 0, 0, NULL }); ui_storage_test_id_state(w->worktree, &st); }
+                bool gone = w && w->worktree && !yc_file_exists(w->worktree) && st == YC_WT_DELETED;
+                if (STILL_WAITING(!gone, at, 20)) break;
+                deleted = 1;
+                yc_msg *m = yc_msg_new(CMD_STORAGE);
+                m->i1 = YC_STORE_RESTORE;
+                m->ver = (uint64_t)ui_storage_test_id(w->worktree);
+                yc_core_send(m);
+                at = yc_now(); phase = 5; break;
+            }
+            if (phase == 5) {
+                int st = -1;
+                if (w && w->worktree) { ui_res_refresh((yc_rkey){ RK_STORAGE, 0, 0, NULL }); ui_storage_test_id_state(w->worktree, &st); }
+                bool back = w && w->worktree && yc_file_exists(w->worktree) && st == YC_WT_READY;
+                if (STILL_WAITING(!back, at, 20)) break;
+                restored = 1;
+                ui_settings_test_close();
+                phase = 6; break;
+            }
+            fprintf(stderr, "selftest: storage listed=%d deleted=%d restored=%d\n", listed, deleted, restored);
+            clear_env("YCODE_SELFTEST_STORAGE");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_SEARCHWORDS") && yc_now() - S.step_t > 1.5) {
             /* F3: words only in an old conversation's text (not its title: "two sentence summary" is past the 60 characters of
              * the base thread's first message): found by the thread list's search, opened at that item; then ⌘F there */

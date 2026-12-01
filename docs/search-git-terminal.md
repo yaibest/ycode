@@ -50,3 +50,9 @@
 - core 在 `worktree add`（和带上改动、复制 `.worktreeinclude`）之后，在新工作树里用 `$SHELL -c` 跑它，截止时间是这个任务的 10 分钟，环境变量 `YCODE_PROJECT_ROOT`、`YCODE_WORKTREE_PATH`、`YCODE_WORKTREE_BRANCH`、`YCODE_THREAD_ID`、`YCODE_WORKTREE_SLOT`（这个项目里有工作树的会话数加一，近似“最小空闲序号”，用来错开端口）。输出合并，留最后 4 KB。设计里说在终端标签里跑，这里是子进程，输出显示在卡片上。
 - 成功：对话里加一条“setup 已运行”，消息交给 agent。失败且 `wait`：工作树保留，状态 `YC_WT_SETUP_FAILED`，消息等着；对话里的卡片显示输出的末尾（高度跟内容走，最多 140，滚到末尾）和“再运行一次 setup”（`YC_WT_SETUP_AGAIN`：只跑 setup）、“不管它，继续”（`YC_WT_SETUP_SKIP`）。失败而 `wait` 为 false：记一条说明，照常开始。
 - 自测 WTSETUP（截图 `wt-setup-failed`）；`fuzz_runconfig` 的语料加了 `worktree` 字段。存储页和自动清理还没做。
+
+## 存储页和自动清理（工作树第 6 步的其余，2026-12-01）
+
+- 设置里新的“存储”页（`views/storageview.c`）：按项目列出 ycode 建的每个工作树（已移除的项目单独一组）：分支、路径（`~` 和中间省略）、状态、最近一次在里面工作的时间、占用的空间（`RK_DIRSIZE`，BULK 车道逐个文件累加，最多 50 万项，超过写“≥”；只为构建出来的行要，最多列 100 个），操作“保留”（自动清理不动它）、“显示”、“删除”（和删会话时一样拍快照，30 天内可以“恢复”）；30 天内删除的显示“恢复”（`git worktree add` 回原路径：分支还在就检出它，不在就从快照建，再把快照里的文件放回去）。工作树根目录下 ycode 不认识的文件夹（`<根>/<仓库>/<文件夹>` 两层里没登记的）另列一组，可以“显示”“移到废纸篓”（只认根目录下的路径）。数据是 `RK_STORAGE`（IO 车道：数据库只读连接里的登记表加上扫描根目录），每次打开页面重新要一次；操作走 `CMD_STORAGE`（`YC_STORE_KEEP` / `_DELETE` / `_RESTORE` / `_TRASH`）。
+- 自动清理：设置“Git > 工作树 > 多少天后清理工作树”（`git.worktreeCleanDays`，默认 0 = 关）。core 每小时看一次（`YCODE_WT_CLEAN_EVERY` 可改）：就绪、ycode 建的、没勾保留、项目还在、最近活动早于 N 天的（`yc_store_wt_idle`），再在 GIT 车道确认没有未提交的改动（`git status --porcelain` 为空）且分支已合并进它的起点（`merge-base --is-ancestor`），然后照“删除”的步骤删掉（有快照，可以恢复）；有会话正在里面运行的不删。
+- 自测 STORAGE（截图 `storage`）：工作树和一个陌生文件夹列出来，删掉（行变成已删除、文件夹不在）再恢复（回到就绪、文件夹回来）。单元测试：自动清理的候选不含“保留”的、存储的 JSON 带着保留标记。

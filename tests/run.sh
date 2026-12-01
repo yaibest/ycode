@@ -1614,4 +1614,10 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: wtsetup asked=1 ran=1 failed_card=1 went=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    worktree setup: asked, run before the agent; a failure's card"
 else echo "FAIL  worktree setup"; grep "selftest: wtsetup\|Sanitizer\|gave up" <<<"$out" | head -4; fail=1; fi
+# worktree step 6: the Storage page: a worktree and a stray folder listed (shot storage); deleted, then restored
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_STORAGE=1 "$BIN" 2>&1)
+if grep -q "selftest: storage listed=1 deleted=1 restored=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    storage: worktrees and stray folders listed, deleted, restored"
+else echo "FAIL  storage"; grep "selftest: storage\|Sanitizer\|gave up" <<<"$out" | head -4; fail=1; fi
 

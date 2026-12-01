@@ -120,6 +120,10 @@ void yc_store_wt_set_branch(int64_t id, const char *branch);   /* schema 16: the
 char *yc_store_wt_opts(int64_t id);   /* false none; free with yc_wt_row_free */
 void yc_wt_row_free(yc_wt_row *r);
 void yc_store_wt_trash(int64_t id, const char *ref);
+char *yc_store_storage_json(size_t *n);           /* RK_STORAGE's rows (any thread), JSON; NULL on error */
+void yc_store_wt_set_keep(int64_t id, bool keep);
+char *yc_store_wt_trash_ref(int64_t id);
+int yc_store_wt_idle(int64_t before, int64_t *ids, int max);   /* the auto clean's candidates (ids) */
 /* deleted ones whose snapshot is older than before (Unix s): ids, refs and their repositories (malloc'd), at most max */
 int yc_store_wt_expired(int64_t before, int64_t *ids, char **refs, char **paths, int max);   /* the snapshot taken before it was deleted */
 int yc_store_wt_in_state(int state, int64_t *ids, int max);   /* the rows in that state (at most max) */

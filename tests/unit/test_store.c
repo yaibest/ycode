@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #ifndef _WIN32
 #include <unistd.h>
 #endif
@@ -122,6 +123,21 @@ void test_store(void) {
     fts_n = 0;
     CHECK(yc_store_search("wo", 0, 10, fts_hit, NULL) && fts_n == 0);
     CHECK(yc_store_search("say \"quoted\" OR x", 0, 10, fts_hit, NULL));   /* quotes and words of FTS's own: a phrase still */
+    {   /* worktree step 6: the auto clean's candidates: ready, made by ycode, not kept, idle before the time asked */
+        int64_t idle = yc_store_wt_add(1, "/w/idle", "ycode/idle", YC_WT_READY);
+        int64_t kept = yc_store_wt_add(1, "/w/kept", "ycode/kept", YC_WT_READY);
+        yc_store_wt_set_keep(kept, true);
+        int64_t got[16];
+        int k = yc_store_wt_idle((int64_t)time(NULL) + 10, got, 16);
+        bool has_idle = false, has_kept = false;
+        for (int i = 0; i < k; i++) { has_idle |= got[i] == idle; has_kept |= got[i] == kept; }
+        CHECK(has_idle && !has_kept);
+        CHECK(yc_store_wt_idle(0, got, 16) == 0);   /* none idle since before 1970 */
+        size_t jn = 0;
+        char *json = yc_store_storage_json(&jn);
+        CHECK(json && strstr(json, "/w/idle") && strstr(json, "\"keep\":true"));
+        free(json);
+    }
     yc_store_close();
     /* opened again: nothing to migrate, nothing lost */
     CHECK(yc_store_open(path));

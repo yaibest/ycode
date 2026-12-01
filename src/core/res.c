@@ -67,7 +67,9 @@ static const provider PROVIDERS[] = {
     { RK_COMMIT, YC_LANE_GIT, true, yc_res_commit, NULL, WATCH_NONE, ID_ROOT, 0 },
     { RK_CONFLICTS, YC_LANE_IO, false, yc_res_conflicts, NULL, WATCH_PARENT, ID_ROOT, 0 },
     { RK_THEMES, YC_LANE_IO, false, yc_res_themes, NULL, WATCH_NONE, ID_NONE, 0 },
-    { RK_NETIMAGE, YC_LANE_NET, false, yc_res_netimage, NULL, WATCH_NONE, ID_NONE, 0 },   /* F10 (fs/files.c) */   /* S6 (fs/themes.c: its own watch) */   /* a bot's automations and runs (bot/auto.c) */
+    { RK_NETIMAGE, YC_LANE_NET, false, yc_res_netimage, NULL, WATCH_NONE, ID_NONE, 0 },   /* F10 (fs/files.c) */
+    { RK_STORAGE, YC_LANE_IO, false, yc_res_storage, NULL, WATCH_NONE, ID_NONE, 0 },      /* worktree step 6 (git/storage.c) */
+    { RK_DIRSIZE, YC_LANE_BULK, false, yc_res_dirsize, NULL, WATCH_NONE, ID_NONE, 0 },   /* S6 (fs/themes.c: its own watch) */   /* a bot's automations and runs (bot/auto.c) */
 };
 
 /* how a key's id names its folder: ID_THREAD_FOLDER's (a thread's changes) with turn 0 are the working

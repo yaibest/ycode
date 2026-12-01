@@ -40,6 +40,7 @@ enum {
     PREF_TERM_FONT,         /* terminal.fontFamily: the terminal's; none the editor's */
     PREF_STARTED_AT_ONCE,   /* agents.startedAtOnce: threads started by agents that work at once (G46; the core reads it) */
     PREF_WT_START,          /* git.worktreeStart: head, remote (a new worktree's start when the project has none remembered) */
+    PREF_WT_CLEAN_DAYS,     /* git.worktreeCleanDays: merged, clean worktrees idle this many days deleted (0 off; the core reads it) */
     PREF_PROBLEMS,          /* editor.problems: the editor shows the file's problems (lint) */
     PREF_PROBLEM_TOOLS,     /* editor.problemTools: the installed checkers too (the core reads it, core/fs/checkers.c) */
     PREF_COUNT
@@ -77,7 +78,7 @@ void ui_settings_open(int page);         /* -1: the page shown last */
 void ui_settings_window(cui_ctx *ui);    /* each frame, over the window */
 bool ui_settings_shown(void);
 enum { SET_PAGE_GENERAL, SET_PAGE_APPEARANCE, SET_PAGE_EDITOR, SET_PAGE_FILES, SET_PAGE_AGENTS, SET_PAGE_ACCOUNTS, SET_PAGE_TERMINAL,
-       SET_PAGE_GIT, SET_PAGE_PERMISSIONS, SET_PAGE_KEYS, SET_PAGE_ABOUT, SET_PAGES };
+       SET_PAGE_GIT, SET_PAGE_STORAGE, SET_PAGE_PERMISSIONS, SET_PAGE_KEYS, SET_PAGE_ABOUT, SET_PAGES };
 int ui_settings_test_rows(void);         /* self test: setting rows built last frame */
 void ui_settings_test_search(const char *q);
 void ui_settings_test_close(void);

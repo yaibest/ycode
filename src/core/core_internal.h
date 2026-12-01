@@ -34,6 +34,7 @@
  *     gitrepos.c      the repositories inside a folder, a repository's worktrees (the Git view)
  *     worktree.c      a thread's own worktree made on the pool (registered, cancellable, rolled back on failure); a thread's branch
  *     wtname.c        a worktree's branch named from the first message (pure)
+ *     storage.c       the storage page's worktrees and loose folders, sizes, keep/delete/restore, the auto clean
  *     history.c       the recent commits, a commit's patch, a file's conflicts and resolving one (F7)
  *   bot/              bots (docs/design/bot/bot.md)
  *     bot.c           a bot's record and folder (a project of its own): made, deleted, its AGENTS.md before each turn
@@ -244,7 +245,11 @@ void yc_auto_set(int64_t id, const char *json); /* CMD_AUTOMATION_SET */
 void yc_auto_delete(int64_t id);                /* CMD_AUTOMATION_DELETE */
 void yc_auto_run_now(int64_t id);               /* CMD_AUTOMATION_RUN */
 int64_t yc_bot_now(void);                       /* the bots' clock (YCODE_NOW_OFFSET moves it on, for the self tests) */
-void yc_conflict_take_cmd(int64_t root, const char *rel, int which, int how);   /* git/history.c (F7): CMD_CONFLICT_TAKE */
+void yc_conflict_take_cmd(int64_t root, const char *rel, int which, int how);
+void yc_storage_command(int op, int64_t id, const char *path, int value);   /* git/storage.c: CMD_STORAGE */
+void yc_storage_tick(void);                      /* each second: the auto clean, hourly */
+bool yc_wt_delete_row(int64_t id);               /* worktree.c: a worktree by its row (the storage page) */
+bool yc_wt_restore_row(int64_t id);   /* git/history.c (F7): CMD_CONFLICT_TAKE */
 void yc_themes_start(void);                      /* fs/themes.c (S6): the folder made and watched */
 void yc_themes_stop(void);
 void yc_theme_new(void);                         /* CMD_THEME_NEW */
