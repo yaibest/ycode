@@ -212,3 +212,7 @@ core-mcp-testing = 正在测试
 core-mcp-test-ok = 连上了，{ $a } 个工具
 core-mcp-test-failed = 连不上
 core-mcp-test-no-answer = 它没有回应
+core-skill-not-git = 它不是从 git 装的，没有地方可以更新。
+core-skill-up-to-date = 已经是最新的。
+core-skill-diff-cut = （其余的改动没有列出）
+core-skill-local-changes = 它的文件在这里改过：没有更新，免得把改动冲掉。

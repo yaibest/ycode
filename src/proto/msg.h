@@ -87,7 +87,8 @@ enum {
                           automation's time (Unix minutes; 0 none, or paused), i3 bits: 1 a run of it going, 2 an automation of it on */
     EV_BOT_GONE,       /* ver the bot's id: deleted (its project goes by EV_PROJECT_GONE) */
     EV_SKILL_STAGED,   /* batch 8 J31: s1 the staged folder, s2 its name, s3 its SKILL.md (8 KB), s4 where it goes, i1 1 the
-                          project's; blob its files "path \t 1 a script" a line each: to confirm (CMD_SKILL INSTALL / DISCARD) */
+                          project's; blob its files "path \t 1 a script" a line each: to confirm (CMD_SKILL INSTALL / DISCARD). i2 1: an
+                          update (s1 its name, s3 its diff, blob the files it changes): to confirm (UPDATE_APPLY) */
     EV_KINDS           /* not a kind: the count, for proto/route.c's table */
 };
 
@@ -207,7 +208,7 @@ enum {
 /* an automation's run (RK_BOT's status, bot_runs.status): going; done; its turn failed or was stopped; missed (past its
  * grace); skipped (its check said not 0); unknown (going when the core went: not run again); limited (its bot's hour) */
 enum { YC_MCP_SET = 1, YC_MCP_DELETE, YC_MCP_ENABLE, YC_MCP_IMPORT, YC_MCP_TEST };   /* CMD_MCP's ops (TEST: s1 a library server's name) */
-enum { YC_SKILL_STAGE = 1, YC_SKILL_INSTALL, YC_SKILL_DISCARD, YC_SKILL_REMOVE, YC_SKILL_ENABLE };   /* CMD_SKILL's ops (STAGE s2: a role's own; ENABLE s1 a name, i2 on) */   /* CMD_SKILL's ops */
+enum { YC_SKILL_STAGE = 1, YC_SKILL_INSTALL, YC_SKILL_DISCARD, YC_SKILL_REMOVE, YC_SKILL_ENABLE, YC_SKILL_UPDATE, YC_SKILL_UPDATE_APPLY };   /* CMD_SKILL's ops (STAGE s2: a role's own; ENABLE s1 a name, i2 on) */   /* CMD_SKILL's ops */
 enum { YC_ROLE_SET = 1, YC_ROLE_DELETE, YC_ROLE_AGENT };   /* CMD_ROLE's ops */
 enum { YC_STORE_KEEP = 1, YC_STORE_DELETE, YC_STORE_RESTORE, YC_STORE_TRASH };   /* CMD_STORAGE's ops */
 enum { YC_BOTRUN_RUNNING, YC_BOTRUN_DONE, YC_BOTRUN_FAILED, YC_BOTRUN_MISSED, YC_BOTRUN_SKIPPED, YC_BOTRUN_UNKNOWN, YC_BOTRUN_LIMITED };

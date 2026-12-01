@@ -8,6 +8,9 @@
  *                     left; a link elsewhere: left, said); recorded in <data dir>/skills.json
  *   CMD_SKILL DISCARD s1 the staged folder: removed
  *   CMD_SKILL REMOVE  s1 a name ycode installed: its links (those it made) and its folder to the trash
+ *   CMD_SKILL UPDATE  s1 a name ycode installed from git: fetched (--depth 1, the NET lane); newer: its diff (at most
+ *                     SKILL_DIFF_MAX) and the files it changes (scripts marked) as EV_SKILL_STAGED with i2 1, to confirm
+ *   CMD_SKILL UPDATE_APPLY s1 the name: its folder moved to what was fetched (local changes: refused, said)
  * At start the shared folder's .ycode-tmp-* left from before go. */
 #include "core/core_internal.h"
 #include "core/agent/skills.h"
@@ -29,6 +32,7 @@
 #define SKILL_COPY_BYTES (64u << 20)
 #define SKILL_LIST_MAX 300            /* files listed for the confirmation; past it "more" */
 #define SKILL_CLONE_SECONDS 120.0
+#define SKILL_DIFF_MAX (64u << 10)    /* an update's diff shown at most; past it cut (said) */
 
 static const char *home_dir(void) { const char *h = yc_env_get("HOME"); return h ? h : getenv("HOME"); }
 
@@ -68,6 +72,7 @@ typedef struct {
     char **claude_dirs;   /* the Claude profiles' skills folders (INSTALL, the shared folder only) */
     int nclaude;
     bool project;
+    bool same;            /* UPDATE: nothing newer upstream */
 } skill_job;
 
 static void job_free(skill_job *j) {
@@ -77,7 +82,7 @@ static void job_free(skill_job *j) {
     free(j);
 }
 
-static bool is_url(const char *s) { return !strncmp(s, "https://", 8) || !strncmp(s, "http://", 7) || !strncmp(s, "git@", 4) || !strncmp(s, "ssh://", 6); }
+static bool is_url(const char *s) { return !strncmp(s, "https://", 8) || !strncmp(s, "http://", 7) || !strncmp(s, "git@", 4) || !strncmp(s, "ssh://", 6) || !strncmp(s, "file://", 7); }   /* (file://: a repository here) */
 
 static bool copy_tree(const char *from, const char *to, int *files, uint64_t *bytes, int depth) {
     if (depth > 16) return false;
@@ -292,6 +297,104 @@ static void done_after(void *u, bool ran) {
     job_free(j);
 }
 
+/* ---- updates (J31: git pull, its diff confirmed first) ---- */
+static char *installed_path(const char *name) {   /* where ycode put it (skills.json), NULL not ours */
+    yyjson_mut_doc *md = record_read();
+    const char *p = yyjson_mut_get_str(yyjson_mut_obj_get(yyjson_mut_obj_get(yyjson_mut_doc_get_root(md), name), "path"));
+    char *r = p ? yc_strdup(p) : NULL;
+    yyjson_mut_doc_free(md);
+    return r;
+}
+
+static int git_in(const char *dir, char **argv, char **out, size_t cap) {
+    char *env[] = { "GIT_TERMINAL_PROMPT=0", NULL };
+    yc_run_limits was = yc_run_limit(SKILL_CLONE_SECONDS, NULL);
+    int rc = yc_run(dir, argv, env, out, cap);
+    yc_run_limit_restore(was);
+    return rc;
+}
+
+static void update_check_work(void *u) {
+    skill_job *j = u;
+    j->tmp = installed_path(j->name);
+    if (!j->tmp) { j->err = yc_strdup(YC_T("core-skill-not-ours")); return; }
+    char *gd[] = { "git", "rev-parse", "--git-dir", NULL }, *o = NULL;
+    if (git_in(j->tmp, gd, &o, 4096) != 0) { free(o); j->err = yc_strdup(YC_T("core-skill-not-git")); return; }
+    free(o);
+    char *fetch[] = { "git", "fetch", "--depth", "1", "--quiet", "origin", NULL };
+    o = NULL;
+    if (git_in(j->tmp, fetch, &o, 8192) != 0) { j->err = o && *o ? o : yc_strdup(YC_T("core-skill-clone-failed")); if (j->err != o) free(o); return; }
+    free(o);
+    char *heads[] = { "git", "rev-parse", "HEAD", "FETCH_HEAD", NULL };
+    o = NULL;
+    git_in(j->tmp, heads, &o, 4096);
+    const char *nl = o ? strchr(o, '\n') : NULL;
+    j->same = o && nl && !strncmp(o, nl + 1, (size_t)(nl - o));
+    free(o);
+    if (j->same) return;
+    char *diff[] = { "git", "diff", "--no-color", "HEAD", "FETCH_HEAD", NULL };
+    o = NULL;
+    git_in(j->tmp, diff, &o, SKILL_DIFF_MAX + 1);
+    if (o && strlen(o) > SKILL_DIFF_MAX) { o[SKILL_DIFF_MAX] = 0; char *c = yc_printf("%s\n%s", o, YC_T("core-skill-diff-cut")); free(o); o = c; }
+    j->md = o ? o : yc_strdup("");
+    char *names[] = { "git", "diff", "--name-only", "HEAD", "FETCH_HEAD", NULL };
+    o = NULL;
+    git_in(j->tmp, names, &o, 1u << 20);
+    yc_buf b = { 0 };
+    int k = 0;
+    for (const char *p = o; p && *p && k < SKILL_LIST_MAX; k++) {   /* "path \t 1" a script (by its kind: its mode not known before it lands) */
+        size_t n = strcspn(p, "\n");
+        const char *dot = NULL;
+        for (size_t i = 0; i < n; i++) if (p[i] == '.') dot = p + i; else if (p[i] == '/') dot = NULL;
+        static const char *const SCRIPTS[] = { ".sh", ".bash", ".zsh", ".py", ".js", ".mjs", ".ts", ".rb", ".pl", ".ps1", ".bat", ".cmd", ".exe", NULL };
+        bool script = false;
+        for (int q = 0; dot && SCRIPTS[q] && !script; q++) script = (size_t)(p + n - dot) == strlen(SCRIPTS[q]) && !strncasecmp(dot, SCRIPTS[q], strlen(SCRIPTS[q]));
+        char *line = yc_printf("%.*s\t%d\n", (int)n, p, script);
+        yc_buf_puts(&b, line);
+        free(line);
+        p += n;
+        if (*p) p++;
+    }
+    free(o);
+    j->files = b.len ? yc_buf_take(&b) : yc_strdup("");
+    yc_buf_free(&b);
+}
+
+static void update_check_after(void *u, bool ran) {
+    skill_job *j = u;
+    if (!ran || j->err) yc_toast(j->err ? j->err : YC_T("core-skill-clone-failed"), 2);
+    else if (j->same) yc_toast(YC_T("core-skill-up-to-date"), 0);
+    else {
+        yc_msg *m = yc_msg_new(EV_SKILL_STAGED);
+        m->s1 = yc_strdup(j->name);
+        m->s2 = yc_strdup(j->name);
+        m->s3 = j->md;
+        j->md = NULL;
+        m->s4 = yc_strdup(j->tmp);
+        m->blob = j->files;
+        m->nblob = strlen(j->files);
+        j->files = NULL;
+        m->i2 = 1;   /* an update: its diff in s3 */
+        yc_emit(m);
+    }
+    job_free(j);
+}
+
+static void update_apply_work(void *u) {
+    skill_job *j = u;
+    j->tmp = installed_path(j->name);
+    if (!j->tmp) { j->err = yc_strdup(YC_T("core-skill-not-ours")); return; }
+    char *st[] = { "git", "status", "--porcelain", NULL }, *o = NULL;
+    git_in(j->tmp, st, &o, 4096);
+    bool dirty = o && *o;
+    free(o);
+    if (dirty) { j->err = yc_strdup(YC_T("core-skill-local-changes")); return; }   /* (its files edited by hand: not thrown away) */
+    char *reset[] = { "git", "reset", "--hard", "--quiet", "FETCH_HEAD", NULL };
+    o = NULL;
+    if (git_in(j->tmp, reset, &o, 8192) != 0) j->err = o && *o ? o : yc_strdup(YC_T("core-skill-clone-failed"));
+    if (j->err != o) free(o);
+}
+
 static void discard_work(void *u) { skill_job *j = u; if (j->tmp && strstr(j->tmp, "/.ycode-tmp-")) rmtree(j->tmp, 0); }
 
 void yc_skill_command(int op, const char *s1, const char *role, int i2, int64_t root) {
@@ -341,6 +444,12 @@ void yc_skill_command(int op, const char *s1, const char *role, int i2, int64_t 
     if (op == YC_SKILL_DISCARD && s1) {
         j->tmp = yc_strdup(s1);
         yc_sched(&(yc_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YC_TASK_KEEP }, discard_work, done_after, j);
+        return;
+    }
+    if ((op == YC_SKILL_UPDATE || op == YC_SKILL_UPDATE_APPLY) && s1 && *s1 && !strchr(s1, '/')) {
+        j->name = yc_strdup(s1);
+        if (op == YC_SKILL_UPDATE) yc_sched(&(yc_task_opts){ .lane = YC_LANE_NET, .prio = YC_PRIO_VISIBLE, .seconds = SKILL_CLONE_SECONDS * 4 }, update_check_work, update_check_after, j);
+        else yc_sched(&(yc_task_opts){ .lane = YC_LANE_NET, .prio = YC_PRIO_VISIBLE, .flags = YC_TASK_KEEP, .seconds = SKILL_CLONE_SECONDS }, update_apply_work, done_after, j);
         return;
     }
     if (op == YC_SKILL_REMOVE && s1 && *s1) {

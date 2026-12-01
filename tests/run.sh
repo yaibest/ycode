@@ -1696,6 +1696,22 @@ out=$(env HOME="$FH" YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR
 if grep -q "selftest: skills listed=2 staged=1 installed=1 linked=1 removed=1 watched=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    skills: listed from the shared folder and the agents' own, once each"
 else echo "FAIL  skills"; grep "selftest: skills\|Sanitizer\|gave up" <<<"$out" | head -4; printf '%s\n' "$out" > "$ROOT/tmp/logs/skills-out.txt"; keep_out $LINENO; fail=1; fi
+# J31: a skill installed from git (a repository here, file://), its repository given a commit; "update" offers the diff
+# (the new line in it), applied: the installed file has it (shot skill-update). A home of its own
+FH2="$WORK/home2"; rm -rf "$FH2" "$WORK/gitskill"; mkdir -p "$FH2/.agents/skills" "$WORK/gitskill"
+printf -- '---\nname: gitskill\ndescription: From git\n---\nversion one\n' > "$WORK/gitskill/SKILL.md"
+git -C "$WORK/gitskill" init -q && git -C "$WORK/gitskill" add . && git -C "$WORK/gitskill" -c user.email=t@t -c user.name=t commit -qm one
+gs_path=$WORK/gitskill; [ -n "$WINDOWS" ] && gs_path=/$(cygpath -m "$WORK/gitskill")
+out=$(env HOME="$FH2" YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_TEST_SKILL_URL="file://$gs_path" YCODE_SELFTEST_SKILLUPDATE=install "$BIN" 2>&1)
+printf -- '---\nname: gitskill\ndescription: From git\n---\nversion two\n' > "$WORK/gitskill/SKILL.md"
+git -C "$WORK/gitskill" -c user.email=t@t -c user.name=t commit -qam two
+out2=$(env HOME="$FH2" YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_SKILLUPDATE=update "$BIN" 2>&1)
+if grep -q "selftest: skillupdate installed=1" <<<"$out" && grep -q "selftest: skillupdate offered=1 applied=1" <<<"$out2" \
+   && grep -q "selftest: passed" <<<"$out" && grep -q "selftest: passed" <<<"$out2" && ! grep -q Sanitizer <<<"$out$out2"
+then echo "ok    skills: updated from git, its diff confirmed first"
+else echo "FAIL  skills update"; grep "selftest: skillupdate\|Sanitizer\|gave up" <<<"$out$out2" | head -4; keep_out $LINENO; fail=1; fi
 # batch 8 J32, J33: in the same fake home, roles that allow only "own": a skill turned off, one added for a role only;
 # mock Claude and mock Codex sessions of those roles report what they were given (shot skills-off)
 [ -f "$WORK/data/roles.json" ] && cp "$WORK/data/roles.json" "$WORK/roles.json.keep"

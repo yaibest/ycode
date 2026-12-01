@@ -111,6 +111,12 @@ static void skill_line(cui_ctx *ui, const skill_row *x) {
         }
         if (x->link) kit_text(ui, TR(skills_link), .small = true, .tone = KIT_TONE_DIM);
         if (x->full[0] && kit_link(ui, "show", TR(storage_show))) ui_cmd(CMD_REVEAL, 0, 0, x->full, NULL, 0, 0);
+        if (x->ours && kit_link(ui, "update", TR(skills_update))) {   /* git pull, its diff shown first (a folder copied in: refused, said) */
+            yc_msg *m = yc_msg_new(CMD_SKILL);
+            m->i1 = YC_SKILL_UPDATE;
+            m->s1 = yc_strdup(x->name);
+            yc_core_send(m);
+        }
         if (x->ours && kit_link(ui, "remove", TR(skills_remove))) {   /* only ycode's own (and its links) */
             yc_msg *m = yc_msg_new(CMD_SKILL);
             m->i1 = YC_SKILL_REMOVE;
@@ -128,6 +134,7 @@ static struct {
     int role;                          /* J33: 0 everyone, else the roles' index + 1 (its own folder) */
     char source[1024];
     bool staged;                       /* one waits for its confirmation */
+    bool update;                       /* it is an update: md its diff, files the ones it changes */
     char tmp[1024], name[96], where[1024], *md;
     char *files;                       /* "path \t 1" lines */
 } AD;
@@ -135,6 +142,7 @@ static struct {
 void ui_skill_staged(const yc_msg *m) {
     free(AD.md); free(AD.files);
     AD.staged = true;
+    AD.update = m->i2 == 1;
     snprintf(AD.tmp, sizeof AD.tmp, "%s", m->s1 ? m->s1 : "");
     snprintf(AD.name, sizeof AD.name, "%s", m->s2 ? m->s2 : "");
     snprintf(AD.where, sizeof AD.where, "%s", m->s4 ? m->s4 : "");
@@ -143,8 +151,9 @@ void ui_skill_staged(const yc_msg *m) {
 }
 
 static void confirm(bool install) {
+    if (AD.update && !install) { AD.staged = false; return; }   /* (an update not wanted: nothing to take back) */
     yc_msg *m = yc_msg_new(CMD_SKILL);
-    m->i1 = install ? YC_SKILL_INSTALL : YC_SKILL_DISCARD;
+    m->i1 = AD.update ? YC_SKILL_UPDATE_APPLY : install ? YC_SKILL_INSTALL : YC_SKILL_DISCARD;
     m->s1 = yc_strdup(AD.tmp);
     yc_core_send(m);
     AD.staged = false;
@@ -182,16 +191,18 @@ void ui_skill_dialogs(cui_ctx *ui) {
     if (!AD.staged) return;
     bool open = true;
     char title[160];
-    TRF(title, sizeof title, skills_confirm_title, TS("name", AD.name));
-    kit_dialog(ui, title, &open, .width = 620, .description = TR(skills_confirm_desc)) {
+    if (AD.update) TRF(title, sizeof title, skills_update_title, TS("name", AD.name));
+    else TRF(title, sizeof title, skills_confirm_title, TS("name", AD.name));
+    kit_dialog(ui, title, &open, .width = 620, .description = AD.update ? TR(skills_update_desc) : TR(skills_confirm_desc)) {
         char where[1200];
-        TRF(where, sizeof where, skills_confirm_where, TS("path", AD.where));
+        if (AD.update) TRF(where, sizeof where, skills_update_where, TS("path", AD.where));
+        else TRF(where, sizeof where, skills_confirm_where, TS("path", AD.where));
         kit_text(ui, where, .small = true, .tone = KIT_TONE_MUTED, .fill = true);
-        kit_text(ui, "SKILL.md", .small = true, .tone = KIT_TONE_DIM);
+        kit_text(ui, AD.update ? TR(skills_update_diff) : "SKILL.md", .small = true, .tone = KIT_TONE_DIM);
         cui_scroll_info si = cui_scroll_get(ui, "skill-md");
         float h = si.content_h > 0 && si.content_h < 220 ? si.content_h : 220;
         cui_scroll(ui, .id = "skill-md", .width = CUI_FILL, .height = CUI_PX(h)) { kit_text(ui, AD.md, .small = true, .mono = true, .fill = true); }
-        kit_text(ui, TR(skills_confirm_files), .small = true, .tone = KIT_TONE_DIM);
+        kit_text(ui, AD.update ? TR(skills_update_files) : TR(skills_confirm_files), .small = true, .tone = KIT_TONE_DIM);
         int scripts = 0, k = 0;
         for (const char *p = AD.files; p && *p && k < STAGED_FILES; k++) {   /* the scripts first: they are what an agent may run */
             const char *e = strchr(p, '\n');
@@ -210,7 +221,7 @@ void ui_skill_dialogs(cui_ctx *ui) {
         if (others > 0) kit_text(ui, TRS(skills_confirm_others, TN("n", others)), .small = true, .tone = KIT_TONE_DIM);
         kit_dialog_footer(ui) {
             if (kit_button(ui, "Cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) confirm(false);
-            if (kit_button(ui, "Install", TR(skills_install), KIT_BUTTON_PRIMARY, true)) confirm(true);
+            if (kit_button(ui, "Install", AD.update ? TR(skills_update_apply) : TR(skills_install), KIT_BUTTON_PRIMARY, true)) confirm(true);
         }
     }
     if (!open && AD.staged) confirm(false);   /* (closed: not installed) */
@@ -235,6 +246,7 @@ void ui_skill_test_add_for(const char *source, bool project, const char *role) {
     m->ver = (uint64_t)model_current_root();
     yc_core_send(m);
 }
+const char *ui_skill_test_update_diff(void) { return AD.staged && AD.update ? AD.md : NULL; }   /* self test: an update offered, its diff */
 bool ui_skill_test_staged(char *name, size_t cap) { if (AD.staged) snprintf(name, cap, "%s", AD.name); return AD.staged; }
 void ui_skill_test_confirm(bool install) { if (AD.staged) confirm(install); }
 

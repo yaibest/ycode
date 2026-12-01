@@ -693,6 +693,7 @@ const char *ui_mcp_test_seen(const char *name);  /* J42: its last status seen, N
 void ui_mcp_test_add(const char *name, const char *command, const char *env);
 void ui_mcp_test_add_args(const char *name, const char *command, const char *args);   /* self test: a stdio server with arguments */
 bool ui_skill_test_staged(char *name, size_t cap);   /* self test: one waits for its confirmation */
+const char *ui_skill_test_update_diff(void);   /* self test: the update offered (its diff), NULL none */
 void ui_skill_test_add(const char *source, bool project);
 void ui_skill_test_add_for(const char *source, bool project, const char *role);   /* J33: role NULL everyone */
 void ui_skill_test_enable(const char *name, bool on);   /* J32 */

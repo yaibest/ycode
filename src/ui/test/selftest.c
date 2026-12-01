@@ -3698,6 +3698,56 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.6;
             break;
         }
+        if (getenv("YCODE_SELFTEST_SKILLUPDATE") && yc_now() - S.step_t > 1.5) {
+            /* J31: a skill installed from git (a file:// repository here, tests/run.sh), its repository given a commit between
+             * the two runs; "update": the diff offered (it has the new line), applied: the installed file has it */
+            static int phase, installed, offered, applied;
+            static double at;
+            bool update = !strcmp(getenv("YCODE_SELFTEST_SKILLUPDATE"), "update");
+            char *file = yc_printf("%s/.agents/skills/gitskill/SKILL.md", getenv("HOME"));
+            if (phase == 0) {
+                ui_settings_open(SET_PAGE_SKILLS);
+                if (update) { yc_msg *m = yc_msg_new(CMD_SKILL); m->i1 = YC_SKILL_UPDATE; m->s1 = yc_strdup("gitskill"); yc_core_send(m); }
+                else ui_skill_test_add(getenv("YCODE_TEST_SKILL_URL"), false);
+                at = yc_now(); phase = 1; free(file); break;
+            }
+            char nm[96] = "";
+            if (phase == 1 && !update) {
+                if (STILL_WAITING(!ui_skill_test_staged(nm, sizeof nm), at, 30)) { free(file); break; }
+                ui_skill_test_confirm(true);
+                at = yc_now(); phase = 2; free(file); break;
+            }
+            if (phase == 1) {
+                const char *diff = ui_skill_test_update_diff();
+                if (STILL_WAITING(!diff, at, 30)) { free(file); break; }
+                offered = diff && strstr(diff, "+version two") != NULL;
+                if (yc_now() - at < 0.5) { free(file); break; }
+                shot("skill-update");
+                phase = 3; free(file); break;
+            }
+            if (phase == 2) {
+                if (STILL_WAITING(!yc_file_exists(file), at, 15)) { free(file); break; }
+                installed = yc_file_exists(file);
+                phase = 9; free(file); break;
+            }
+            if (phase == 3) { if (S.shot_pending) { free(file); break; } ui_skill_test_confirm(true); at = yc_now(); phase = 4; free(file); break; }
+            if (phase == 4) {
+                size_t n = 0;
+                char *text = yc_read_file(file, 1 << 16, &n);
+                bool has = text && strstr(text, "version two");
+                free(text);
+                if (STILL_WAITING(!has, at, 30)) { free(file); break; }
+                applied = has;
+                phase = 9; free(file); break;
+            }
+            free(file);
+            ui_settings_test_close();
+            if (update) fprintf(stderr, "selftest: skillupdate offered=%d applied=%d\n", offered, applied);
+            else fprintf(stderr, "selftest: skillupdate installed=%d\n", installed);
+            clear_env("YCODE_SELFTEST_SKILLUPDATE");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_DIALOG") && yc_now() - S.step_t > 1.5) {   /* a confirmation dialog's look (shot dialog) */
             static int phase;
             ui_project *pr = model_current_project();

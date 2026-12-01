@@ -213,3 +213,7 @@ core-mcp-testing = testing
 core-mcp-test-ok = connected, { $a } tools
 core-mcp-test-failed = could not connect
 core-mcp-test-no-answer = it did not answer
+core-skill-not-git = It was not installed from git: nothing to update from.
+core-skill-up-to-date = It is up to date.
+core-skill-diff-cut = (the rest of the changes left out)
+core-skill-local-changes = Its files were changed here: not updated, so the changes are not lost.
