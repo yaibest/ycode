@@ -58,7 +58,10 @@
 - 设置的“技能”页（`views/skillsview.c`）：说明、搜索框和按 agent 过滤在列表上面（不在滚动区里），列表 `cui_virtual_list`（每行 46，最高 520），一行：名字、说明和路径（`~` 缩写、中间省略）、看得到它的 agent 的标志（只画标志，文字留给说明）、“链接”。
 - 自测 SKILLS 用假的 HOME（`tests/run.sh` 建 `$WORK/home`：总目录里一个、Claude 的目录里一个指向它的链接、Codex 自己的一个）：列出 2 个（截图 `skills`）。**本批之后的技能自测都这样，不碰真的 home。**
 
+- **装和删**（J31，`core/agent/skillinstall.c`，`CMD_SKILL`）：技能页的“添加技能…”：git 地址（`git clone --depth 1`，NET 车道，120 秒，`GIT_TERMINAL_PROMPT=0`）或本机文件夹（复制，不跟随链接、跳过 `.git`，最多 2000 个文件 / 64 MB），先放进目标目录下的 `.ycode-tmp-<n>`（全局：`~/.agents/skills`；只给项目：`<项目>/.agents/skills`，会写进仓库，开关上写明）。读它的 `SKILL.md` 定名字（不能带路径字符），列出文件（最多 300 个，脚本：可执行或常见脚本扩展名，标出来），`EV_SKILL_STAGED` 回给发起的窗口，弹确认：去哪、`SKILL.md`、脚本先列、其余计数。“安装”才改名到 `<目标>/<名字>`（已有同名：拒绝），全局的给每个 Claude 档案的 `skills/` 建指向它的链接（Windows 是 junction）：那里已有不是链接的同名文件夹（冲突）或指向别处的链接，都不动，提示出来。记在 `<数据目录>/skills.json`（路径、来源、建过的链接；先写临时文件再改名，和 skills.json 的写入在同一个串行键上）。“取消”删掉暂存的。**删除**只对 `skills.json` 里有的：删它建的、仍是链接的链接，文件夹进废纸篓；不是 ycode 装的只有“显示”。启动时清掉总目录里残留的 `.ycode-tmp-*`。`RK_SKILLS` 的行带 `ours`（worker 读 `skills.json`，不在 loop 上读）。
+- 自测 SKILLS 也断言了：在假的 HOME 里从一个本机文件夹（带一个可执行脚本）添加，确认框里有它（截图 `skills-confirm`）、装好后列出 3 个且 Claude 的目录里有链接、删除后回到 2 个且链接没了。
+
 ### 还没做（第 4 步里的）
 
-- 正在跑的 agent 自己报的技能（Codex 的 `skills/list`、Claude 的命令列表）合进这张表；有订阅时监视这几个目录。
-- J31 装和删（git 地址 / 本机文件夹、信任确认、`.ycode-tmp-*` 再改名、给 Claude 按档案建链接、冲突、`skills.json`）；J32 按会话停用（Claude 的 `skillOverrides`、Codex 的 `skills.config`，都要先在真实 CLI 上核对键名）；J33 按角色限定和只给某个角色的技能。
+- 正在跑的 agent 自己报的技能合进表；有订阅时监视目录；更新（`git pull`，先看 diff 再确认）；指向别处的链接问要不要换。
+- J32 按会话停用、J33 按角色限定：要先在真实的 Claude（`--settings` 里的 `skillOverrides`、`--plugin-dir`）和 Codex（`thread/start` 的 `config` 里的 `skills.config`、`skills/extraRoots/set`）上核对，会用额度。

@@ -4,6 +4,7 @@
  * filter above the list (outside its scroll), the list built only where it is seen (cui_virtual_list). */
 #include "ui/ui_internal.h"
 #include "ui/res.h"
+#include "proto/link.h"
 #include "base/util.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -13,7 +14,7 @@
 #define SKILLS_SHOWN 512   /* YC_SKILLS_MAX */
 #define SKILL_ROW 46.0f
 
-typedef struct { char name[96], desc[300], path[300], agents[160]; bool link; } skill_row;
+typedef struct { char name[96], desc[300], path[300], full[1024], agents[160]; bool link, ours; } skill_row;
 
 static struct {
     uint64_t ver;
@@ -53,6 +54,8 @@ static void decode(const ui_res *r) {
         snprintf(x->name, sizeof x->name, "%s", (s = yyjson_get_str(yyjson_obj_get(o, "name"))) ? s : "");
         snprintf(x->desc, sizeof x->desc, "%s", (s = yyjson_get_str(yyjson_obj_get(o, "description"))) ? s : "");
         home_short((s = yyjson_get_str(yyjson_obj_get(o, "path"))) ? s : "", x->path, sizeof x->path);
+        snprintf(x->full, sizeof x->full, "%s", s ? s : "");
+        x->ours = yyjson_is_true(yyjson_obj_get(o, "ours"));
         snprintf(x->agents, sizeof x->agents, "%s", (s = yyjson_get_str(yyjson_obj_get(o, "agents"))) ? s : "");
         x->link = yyjson_is_true(yyjson_obj_get(o, "link"));
     }
@@ -87,6 +90,8 @@ static void filter(void) {   /* the rows the search and the filter keep, again o
     }
 }
 
+static void add_button(cui_ctx *ui);
+
 static void skill_line(cui_ctx *ui, const skill_row *x) {
     cui_row(ui, .width = CUI_FILL, .height = CUI_PX(SKILL_ROW), .gap = 10, .align = CUI_ALIGN_CENTER, .pad_x = 8) {
         cui_column(ui, .width = CUI_FILL, .gap = 2) {
@@ -104,8 +109,110 @@ static void skill_line(cui_ctx *ui, const skill_row *x) {
             cui_pop_id(ui);
         }
         if (x->link) kit_text(ui, TR(skills_link), .small = true, .tone = KIT_TONE_DIM);
+        if (x->full[0] && kit_link(ui, "show", TR(storage_show))) ui_cmd(CMD_REVEAL, 0, 0, x->full, NULL, 0, 0);
+        if (x->ours && kit_link(ui, "remove", TR(skills_remove))) {   /* only ycode's own (and its links) */
+            yc_msg *m = yc_msg_new(CMD_SKILL);
+            m->i1 = YC_SKILL_REMOVE;
+            m->s1 = yc_strdup(x->name);
+            yc_core_send(m);
+        }
     }
 }
+
+/* ---- J31: adding one (its source, where), its confirmation (its SKILL.md, its files: scripts marked, where it goes) ---- */
+#define STAGED_FILES 300
+static struct {
+    bool add_open, focus, project;
+    char source[1024];
+    bool staged;                       /* one waits for its confirmation */
+    char tmp[1024], name[96], where[1024], *md;
+    char *files;                       /* "path \t 1" lines */
+} AD;
+
+void ui_skill_staged(const yc_msg *m) {
+    free(AD.md); free(AD.files);
+    AD.staged = true;
+    snprintf(AD.tmp, sizeof AD.tmp, "%s", m->s1 ? m->s1 : "");
+    snprintf(AD.name, sizeof AD.name, "%s", m->s2 ? m->s2 : "");
+    snprintf(AD.where, sizeof AD.where, "%s", m->s4 ? m->s4 : "");
+    AD.md = yc_strdup(m->s3 ? m->s3 : "");
+    AD.files = m->blob ? yc_strndup(m->blob, m->nblob) : yc_strdup("");
+}
+
+static void confirm(bool install) {
+    yc_msg *m = yc_msg_new(CMD_SKILL);
+    m->i1 = install ? YC_SKILL_INSTALL : YC_SKILL_DISCARD;
+    m->s1 = yc_strdup(AD.tmp);
+    yc_core_send(m);
+    AD.staged = false;
+}
+
+void ui_skill_dialogs(cui_ctx *ui) {
+    if (AD.add_open) {
+        kit_dialog(ui, TR(skills_add_title), &AD.add_open, .width = 520, .description = TR(skills_add_desc)) {
+            int f = kit_input(ui, "skill-source", AD.source, sizeof AD.source, .framed = true, .autofocus = AD.focus, .placeholder = TR(skills_add_hint));
+            AD.focus = false;
+            cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
+                if (kit_switch(ui, "skill-project", AD.project)) AD.project = !AD.project;
+                kit_text(ui, TR(skills_add_project), .fill = true);
+            }
+            kit_dialog_footer(ui) {
+                if (kit_button(ui, "Cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) AD.add_open = false;
+                if ((kit_button(ui, "Fetch", TR(skills_add_fetch), KIT_BUTTON_PRIMARY, AD.source[0] != 0) || (f & CUI_SUBMITTED)) && AD.source[0]) {
+                    ui_skill_test_add(AD.source, AD.project);
+                    AD.add_open = false;
+                }
+            }
+        }
+    }
+    if (!AD.staged) return;
+    bool open = true;
+    char title[160];
+    TRF(title, sizeof title, skills_confirm_title, TS("name", AD.name));
+    kit_dialog(ui, title, &open, .width = 620, .description = TR(skills_confirm_desc)) {
+        char where[1200];
+        TRF(where, sizeof where, skills_confirm_where, TS("path", AD.where));
+        kit_text(ui, where, .small = true, .tone = KIT_TONE_MUTED, .fill = true);
+        kit_text(ui, "SKILL.md", .small = true, .tone = KIT_TONE_DIM);
+        cui_scroll_info si = cui_scroll_get(ui, "skill-md");
+        float h = si.content_h > 0 && si.content_h < 220 ? si.content_h : 220;
+        cui_scroll(ui, .id = "skill-md", .width = CUI_FILL, .height = CUI_PX(h)) { kit_text(ui, AD.md, .small = true, .mono = true, .fill = true); }
+        kit_text(ui, TR(skills_confirm_files), .small = true, .tone = KIT_TONE_DIM);
+        int scripts = 0, k = 0;
+        for (const char *p = AD.files; p && *p && k < STAGED_FILES; k++) {   /* the scripts first: they are what an agent may run */
+            const char *e = strchr(p, '\n');
+            size_t n = e ? (size_t)(e - p) : strlen(p);
+            if (n > 2 && p[n - 1] == '1') {   /* a script: marked */
+                char nm[340];
+                snprintf(nm, sizeof nm, "%s  %.*s", TR(skills_script), (int)(n - 2 < 300 ? n - 2 : 300), p);
+                cui_push_id_int(ui, k);
+                kit_text(ui, nm, .small = true, .mono = true, .tone = KIT_TONE_WARNING);
+                cui_pop_id(ui);
+                scripts++;
+            }
+            p = e ? e + 1 : p + n;
+        }
+        int others = k - scripts;
+        if (others > 0) kit_text(ui, TRS(skills_confirm_others, TN("n", others)), .small = true, .tone = KIT_TONE_DIM);
+        kit_dialog_footer(ui) {
+            if (kit_button(ui, "Cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) confirm(false);
+            if (kit_button(ui, "Install", TR(skills_install), KIT_BUTTON_PRIMARY, true)) confirm(true);
+        }
+    }
+    if (!open && AD.staged) confirm(false);   /* (closed: not installed) */
+}
+
+/* self test */
+void ui_skill_test_add(const char *source, bool project) {
+    yc_msg *m = yc_msg_new(CMD_SKILL);
+    m->i1 = YC_SKILL_STAGE;
+    m->s1 = yc_strdup(source);
+    m->i2 = project;
+    m->ver = (uint64_t)model_current_root();
+    yc_core_send(m);
+}
+bool ui_skill_test_staged(char *name, size_t cap) { if (AD.staged) snprintf(name, cap, "%s", AD.name); return AD.staged; }
+void ui_skill_test_confirm(bool install) { if (AD.staged) confirm(install); }
 
 void ui_skills_page(cui_ctx *ui) {
     int64_t root = model_current_root();
@@ -130,6 +237,8 @@ void ui_skills_page(cui_ctx *ui) {
         }
     }
     cui_gap(ui, 8);
+    add_button(ui);
+    cui_gap(ui, 8);
     if (!r->blob) { kit_skeleton(ui, "skills-wait", 6, SKILL_ROW, 0, KIT_AT_ONCE(cui_time(ui))); return; }
     filter();
     if (!SK.nshown) { kit_text(ui, SK.n ? TR(skills_none_match) : TR(skills_none), .tone = KIT_TONE_DIM, .fill = true); return; }
@@ -145,5 +254,7 @@ void ui_skills_page(cui_ctx *ui) {
     }
     if (SK.more) kit_text(ui, TRS(skills_more, TN("n", SK.more)), .small = true, .tone = KIT_TONE_DIM);
 }
+
+static void add_button(cui_ctx *ui) { if (kit_button(ui, "skill-add", TR(skills_add), KIT_BUTTON_NEUTRAL, true)) { AD.add_open = AD.focus = true; AD.source[0] = 0; } }
 
 int ui_skills_test(void) { return SK.n; }   /* self test: the skills listed */

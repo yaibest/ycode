@@ -1632,9 +1632,11 @@ FH="$WORK/home"; rm -rf "$FH"; mkdir -p "$FH/.agents/skills/pdf" "$FH/.claude/sk
 printf -- '---\nname: pdf\ndescription: Read and write PDF files\n---\n' > "$FH/.agents/skills/pdf/SKILL.md"
 ln -s "$FH/.agents/skills/pdf" "$FH/.claude/skills/pdf"
 printf -- '---\nname: own\ndescription: Only for Codex\n---\n' > "$FH/.codex/skills/own/SKILL.md"
+rm -rf "$WORK/srcskill"; mkdir -p "$WORK/srcskill"; printf -- '---\nname: newone\ndescription: Added from a folder\n---\n' > "$WORK/srcskill/SKILL.md"
+printf '#!/bin/sh\necho hi\n' > "$WORK/srcskill/run.sh"; chmod +x "$WORK/srcskill/run.sh"
 out=$(env HOME="$FH" YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_SKILLS=1 "$BIN" 2>&1)
-if grep -q "selftest: skills listed=2" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+if grep -q "selftest: skills listed=2 staged=1 installed=1 linked=1 removed=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    skills: listed from the shared folder and the agents' own, once each"
 else echo "FAIL  skills"; grep "selftest: skills\|Sanitizer\|gave up" <<<"$out" | head -4; fail=1; fi
 # batch 8 step 3 (J10, J13, J14): a role named in a message: the main agent told whom, the roster, the role's thread

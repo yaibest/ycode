@@ -1727,6 +1727,7 @@ void model_apply(yc_msg *m) {
         yyjson_doc_free(d);
         break;
     }
+    case EV_SKILL_STAGED: ui_skill_staged(m); break;   /* J31: to confirm (views/skillsview.c) */
     case EV_PROVIDER_MODELS:   /* the provider dialog's request answered (settingsview.c) */
         M.provider_models.seq = m->seq;
         M.provider_models.ok = m->i1 != 0;

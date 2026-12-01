@@ -86,6 +86,8 @@ enum {
                           (0 while the folder is made), s1 its name, s2 its agent, s3 its folder, i1 1 paused, i2 its soonest
                           automation's time (Unix minutes; 0 none, or paused), i3 bits: 1 a run of it going, 2 an automation of it on */
     EV_BOT_GONE,       /* ver the bot's id: deleted (its project goes by EV_PROJECT_GONE) */
+    EV_SKILL_STAGED,   /* batch 8 J31: s1 the staged folder, s2 its name, s3 its SKILL.md (8 KB), s4 where it goes, i1 1 the
+                          project's; blob its files "path \t 1 a script" a line each: to confirm (CMD_SKILL INSTALL / DISCARD) */
     EV_KINDS           /* not a kind: the count, for proto/route.c's table */
 };
 
@@ -189,6 +191,8 @@ enum {
     CMD_EXPORT_THREAD,     /* thread, s1 an absolute path: its conversation written there as Markdown (F9); a toast says how it went */
     CMD_THEME_NEW,         /* S6: a sample theme file written in <data>/themes, the folder shown */
     CMD_THEMES_REVEAL,     /* S6: <data>/themes shown in the file manager */
+    CMD_SKILL,             /* batch 8 step 4 (J31): i1 YC_SKILL_*: STAGE s1 a git URL or a folder, i2 1 the project's (ver its root);
+                              INSTALL / DISCARD s1 the staged folder; REMOVE s1 a name ycode installed */
     CMD_DIRECT,            /* batch 8 J12: thread, s1 a role's (or agent's) id, s2 the task: its thread started by ycode itself */
     CMD_TAKEOVER,          /* batch 8 J18: thread, a thread sent out taken by the person: its composer back, its driver told */
     CMD_ROLE,              /* batch 8: i1 YC_ROLE_*: SET blob a role's JSON object; DELETE s1 its id; AGENT s1 an agent, s2 its
@@ -200,6 +204,7 @@ enum {
 
 /* an automation's run (RK_BOT's status, bot_runs.status): going; done; its turn failed or was stopped; missed (past its
  * grace); skipped (its check said not 0); unknown (going when the core went: not run again); limited (its bot's hour) */
+enum { YC_SKILL_STAGE = 1, YC_SKILL_INSTALL, YC_SKILL_DISCARD, YC_SKILL_REMOVE };   /* CMD_SKILL's ops */
 enum { YC_ROLE_SET = 1, YC_ROLE_DELETE, YC_ROLE_AGENT };   /* CMD_ROLE's ops */
 enum { YC_STORE_KEEP = 1, YC_STORE_DELETE, YC_STORE_RESTORE, YC_STORE_TRASH };   /* CMD_STORAGE's ops */
 enum { YC_BOTRUN_RUNNING, YC_BOTRUN_DONE, YC_BOTRUN_FAILED, YC_BOTRUN_MISSED, YC_BOTRUN_SKIPPED, YC_BOTRUN_UNKNOWN, YC_BOTRUN_LIMITED };

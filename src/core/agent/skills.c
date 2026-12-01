@@ -43,12 +43,16 @@ char *yc_skills_dirs(const char *root) {
         line = yc_printf("%s/.agents/skills\tcodex-cli,opencode\tproject\n%s/.claude/skills\tclaude-code\tproject\n", root, root);
         yc_buf_puts(&b, line); free(line);
     }
+    if (CORE.data_dir) {   /* ycode's record of what it installed: read by the worker (no file on the loop) */
+        line = yc_printf("#record\t%s/skills.json\t-\n", CORE.data_dir);
+        yc_buf_puts(&b, line); free(line);
+    }
     char *s = b.len ? yc_buf_take(&b) : yc_strdup("");
     yc_buf_free(&b);
     return s;
 }
 
-typedef struct { char name[96], desc[600], path[1024], target[1024]; char dirs[512], agents[256]; bool link, no_model; } row;
+typedef struct { char name[96], desc[600], path[1024], target[1024]; char dirs[512], agents[256]; bool link, no_model, ours; } row;
 
 static void join(char *list, size_t cap, const char *add) {   /* "a,b" + "b,c" -> "a,b,c" */
     char copy[256];
@@ -65,7 +69,8 @@ char *yc_res_skills(const char *root, yc_rkey key, const char *extra, size_t *n,
     (void)root; (void)key; (void)err;
     row *rows = calloc(YC_SKILLS_MAX, sizeof *rows);
     if (!rows) abort();
-    int nrows = 0, more = 0, ndirs = 0;
+    int nrows = 0, more = 0, ndirs = 0, ninstalled = 0;
+    char installed_names[64][96];
     for (const char *ln = extra; ln && *ln && ndirs < DIRS_MAX; ndirs++) {
         const char *end = strchr(ln, '\n');
         size_t len = end ? (size_t)(end - ln) : strlen(ln);
@@ -76,6 +81,17 @@ char *yc_res_skills(const char *root, yc_rkey key, const char *extra, size_t *n,
         if (!t1 || !t2) continue;
         *t1 = *t2 = 0;
         const char *dir = lineb, *readers = t1 + 1, *kind = t2 + 1;
+        if (!strcmp(dir, "#record")) {   /* the names in skills.json: their rows can be removed */
+            size_t rn = 0;
+            char *rec = yc_read_file(readers, 1 << 20, &rn);
+            yyjson_doc *rd = rec ? yyjson_read(rec, rn, 0) : NULL;
+            yyjson_val *k, *v;
+            size_t ri, rmax;
+            if (yyjson_is_obj(yyjson_doc_get_root(rd))) yyjson_obj_foreach(yyjson_doc_get_root(rd), ri, rmax, k, v) if (ninstalled < 64) snprintf(installed_names[ninstalled++], 96, "%s", yyjson_get_str(k));
+            yyjson_doc_free(rd);
+            free(rec);
+            continue;
+        }
         uv_fs_t req;
         if (uv_fs_scandir(NULL, &req, dir, 0, NULL) < 0) { uv_fs_req_cleanup(&req); continue; }
         uv_dirent_t e;
@@ -131,6 +147,7 @@ char *yc_res_skills(const char *root, yc_rkey key, const char *extra, size_t *n,
         yyjson_mut_obj_add_bool(d, x, "link", rows[i].link);
         if (rows[i].link) yyjson_mut_obj_add_strcpy(d, x, "target", rows[i].target);
         if (rows[i].no_model) yyjson_mut_obj_add_bool(d, x, "no_model", true);
+        for (int k = 0; k < ninstalled; k++) if (!strcmp(installed_names[k], rows[i].name)) yyjson_mut_obj_add_bool(d, x, "ours", true);
     }
     yyjson_mut_obj_add_int(d, o, "more", more);
     char *s = yyjson_mut_write(d, 0, n);

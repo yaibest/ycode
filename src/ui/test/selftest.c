@@ -1618,7 +1618,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         if (getenv("YCODE_SELFTEST_SKILLS") && yc_now() - S.step_t > 1.5) {
             /* batch 8 step 4 (J30): in a fake home (tests/run.sh), the Skills page lists the shared folder's skill once with
              * Claude's link to it, and Codex's own (shot skills) */
-            static int phase, listed;
+            static int phase, listed, staged, installed, linked, removed;
             static double at;
             if (phase == 0) { ui_settings_open(SET_PAGE_SKILLS); at = yc_now(); phase = 1; break; }
             if (phase == 1) {
@@ -1628,8 +1628,45 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 shot("skills");
                 phase = 2; break;
             }
-            if (phase == 2) { if (S.shot_pending) break; ui_settings_test_close(); phase = 3; break; }
-            fprintf(stderr, "selftest: skills listed=%d\n", listed);
+            if (phase == 2) {   /* J31: a folder added: its confirmation (its script marked) */
+                if (S.shot_pending) break;
+                char *src = yc_printf("%s/../srcskill", getenv("HOME"));
+                ui_skill_test_add(src, false);
+                free(src);
+                at = yc_now(); phase = 3; break;
+            }
+            char nm[96] = "";
+            if (phase == 3) {
+                if (STILL_WAITING(!ui_skill_test_staged(nm, sizeof nm), at, 15)) break;
+                staged = !strcmp(nm, "newone");
+                if (yc_now() - at < 0.6) break;
+                shot("skills-confirm");
+                phase = 4; break;
+            }
+            if (phase == 4) { if (S.shot_pending) break; ui_skill_test_confirm(true); at = yc_now(); phase = 5; break; }
+            if (phase == 5) {   /* installed: listed, and linked for Claude */
+                if (STILL_WAITING(ui_skills_test() < 3, at, 15)) break;
+                installed = ui_skills_test() == 3;
+                char *ln = yc_printf("%s/.claude/skills/newone", getenv("HOME"));
+                uv_fs_t lr;
+                linked = uv_fs_lstat(NULL, &lr, ln, NULL) == 0 && (lr.statbuf.st_mode & 0170000) == 0120000;
+                uv_fs_req_cleanup(&lr);
+                free(ln);
+                yc_msg *m = yc_msg_new(CMD_SKILL);
+                m->i1 = YC_SKILL_REMOVE;
+                m->s1 = yc_strdup("newone");
+                yc_core_send(m);
+                at = yc_now(); phase = 6; break;
+            }
+            if (phase == 6) {
+                if (STILL_WAITING(ui_skills_test() != 2, at, 15)) break;
+                char *ln = yc_printf("%s/.claude/skills/newone", getenv("HOME"));
+                removed = ui_skills_test() == 2 && !yc_file_exists(ln);
+                free(ln);
+                ui_settings_test_close();
+                phase = 7; break;
+            }
+            fprintf(stderr, "selftest: skills listed=%d staged=%d installed=%d linked=%d removed=%d\n", listed, staged, installed, linked, removed);
             clear_env("YCODE_SELFTEST_SKILLS");
             S.step_t = yc_now() - 1.0;
             break;

@@ -674,6 +674,11 @@ char *ui_named_in(const char *text);           /* composer.c, J10: the roles and
 const ui_role *ui_role_find(const char *id);   /* "role:<id>" or its id; NULL none (or deleted) */
 void ui_roles_page(cui_ctx *ui);
 void ui_skills_page(cui_ctx *ui);                /* views/skillsview.c (batch 8 step 4) */
+void ui_skill_staged(const yc_msg *m);           /* EV_SKILL_STAGED: its confirmation */
+void ui_skill_dialogs(cui_ctx *ui);              /* "add a skill", its confirmation */
+bool ui_skill_test_staged(char *name, size_t cap);   /* self test: one waits for its confirmation */
+void ui_skill_test_add(const char *source, bool project);
+void ui_skill_test_confirm(bool install);
 int ui_skills_test(void);
 void ui_role_dialog(cui_ctx *ui);
 void ui_role_test_save(const char *name, const char *agent, const char *background);
