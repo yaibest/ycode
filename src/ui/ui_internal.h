@@ -637,7 +637,8 @@ void ui_thread_list_test_mark(int64_t thread, int what, int64_t value);   /* sel
 void ui_thread_list_test_undo(void);
 void ui_thread_list_test_search(const char *q);
 int ui_thread_list_test_found(void);
-const char *ui_status_test_limits(void);                    /* the status bar's usage limits as last built */
+const char *ui_status_test_limits(void);
+bool ui_status_test_limits_high(void);                    /* the status bar's usage limits as last built */
 void ui_composer_test_follow_up(ui_thread *t, bool steer);  /* self test: the draft sent while the agent works */
 void ui_chat_test_agents(int *rows, int *in_view, int *open); /* last frame: the list's sub-agent rows, the card gone to on screen, cards open */
 const char *ui_chat_test_phrase(const ui_item *it);       /* a tool row's words as it shows them */

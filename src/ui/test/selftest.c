@@ -5682,7 +5682,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 2) {   /* the status bar: the account's windows */
                 const char *want = k ? "5h 42% \xc2\xb7 week 81%" : "5h 34% \xc2\xb7 week 77%";
                 if (STILL_WAITING((!idle || strcmp(ui_status_test_limits(), want)), at, 10)) break;
-                shown[k] = !strcmp(ui_status_test_limits(), want);
+                shown[k] = !strcmp(ui_status_test_limits(), want) && ui_status_test_limits_high() == (k == 1);   /* F11: 81% warns, 77% not */
                 if (!shown[k]) fprintf(stderr, "selftest: limits said %s\n", ui_status_test_limits());
                 ui_cmd(CMD_PROMPT, 0, w->id, "limit please", NULL, 0, 0);
                 at = yc_now(); phase = 3; break;

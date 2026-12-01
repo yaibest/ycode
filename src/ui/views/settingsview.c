@@ -39,6 +39,8 @@ static const row_def ROWS[] = {
     { SET_PAGE_GENERAL, TR_settings_group_language, TR_settings_language, -1, PREF_LANGUAGE, CTL_SELECT },
     { SET_PAGE_GENERAL, TR_settings_group_chat, TR_settings_followup, TR_settings_followup_desc, PREF_FOLLOWUP, CTL_SEGMENTED },
     { SET_PAGE_GENERAL, TR_settings_group_chat, TR_settings_notify, TR_settings_notify_desc, PREF_NOTIFY, CTL_SWITCH },
+    { SET_PAGE_GENERAL, TR_settings_group_chat, TR_settings_notify_failed, TR_settings_notify_failed_desc, PREF_NOTIFY_FAILED, CTL_SWITCH },
+    { SET_PAGE_GENERAL, TR_settings_group_chat, TR_settings_notify_waiting, TR_settings_notify_waiting_desc, PREF_NOTIFY_WAITING, CTL_SWITCH },
     { SET_PAGE_GENERAL, TR_settings_group_startup, TR_settings_login, TR_settings_login_desc, -1, CTL_LOGIN },
     { SET_PAGE_GENERAL, TR_settings_group_chat, TR_settings_density, TR_settings_density_desc, PREF_TOOL_DENSITY, CTL_SEGMENTED },
     { SET_PAGE_AGENTS, TR_settings_group_agent_tools, TR_settings_agent_tools, TR_settings_agent_tools_desc, PREF_AGENT_TOOLS, CTL_SWITCH },

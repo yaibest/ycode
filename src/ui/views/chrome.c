@@ -431,6 +431,10 @@ static void main_top_bar(cui_ctx *ui) {
 /* "5h 34% · week 77%": the agent's usage limits (msg.h), "" when it said none */
 static char limits_said[96];   /* self test */
 const char *ui_status_test_limits(void) { return limits_said; }
+static bool limits_high;      /* the last made text has one at LIMIT_WARN or more (F11) */
+bool ui_status_test_limits_high(void) { return limits_high; }
+
+#define LIMIT_WARN 80   /* F11: a usage limit at this many percent or more: the item in the warning's color */
 
 static void limits_text(const char *agent, char *out, size_t cap) {
     char key[96];
@@ -451,6 +455,7 @@ static void limits_text(const char *agent, char *out, size_t cap) {
     made_locale = yc_tr_locale();
     snprintf(made_key, sizeof made_key, "%s", key);
     out[0] = 0;
+    limits_high = false;
     yyjson_doc *d = r && r->state == RS_READY && r->blob ? yyjson_read(r->blob, r->n, 0) : NULL;
     size_t i, n, at = 0;
     yyjson_val *w;
@@ -458,6 +463,7 @@ static void limits_text(const char *agent, char *out, size_t cap) {
         const char *name = yyjson_get_str(yyjson_obj_get(w, "name"));
         int used = (int)yyjson_get_int(yyjson_obj_get(w, "used"));
         if (!name || at >= cap) continue;
+        limits_high |= used >= LIMIT_WARN;
         char part[48];
         if (!strcmp(name, "5h")) TRF(part, sizeof part, status_limit_5h, TN("n", used));
         else if (!strcmp(name, "week")) TRF(part, sizeof part, status_limit_week, TN("n", used));
@@ -484,6 +490,7 @@ typedef struct {
     bool terminal, terminal_on;   /* the terminal's switch (a thread to open it in), and whether it shows */
     int running_item;             /* the item that counts running agents, -1 none: a click lists them */
     int branch_item;              /* the branch, -1 none: drawn with its icon and a chevron, a click opens the branch card */
+    int warn_item;                /* F11: the usage limits at LIMIT_WARN or more, -1 none: in the warning's color */
     bool branch_open;
     int hover;            /* SB_* under the pointer */
 } status_paint;
@@ -569,7 +576,7 @@ static void paint_status(cui_ctx *ui, cui_rect bar, void *user) {
             if (s->hover == SB_RUNNING) cui_draw_rect(ui, rp, CUI_CORNERS(UI_RADIUS_ROW), ui_c(p->hover));
             sb_hits[SB_RUNNING] = rp;
         }
-        yc_color ic = hot && s->hover == SB_RUNNING ? p->text : p->text_muted;
+        yc_color ic = hot && s->hover == SB_RUNNING ? p->text : i == s->warn_item ? p->warning : p->text_muted;
         cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ right + w - cw, ty }, ui_c(yc_alpha(ic, ic.a * s->fade[i])), s->items[i], -1);
         right -= STATUS_GAP;
     }
@@ -595,7 +602,7 @@ static void status_bar(cui_ctx *ui) {
     status_file = false;
     status_paint s;
     memset(&s, 0, sizeof s);
-    s.running_item = s.branch_item = -1;
+    s.running_item = s.branch_item = s.warn_item = -1;
     s.branch_open = ui_branch_card_open(ui);
     ui_tab *tab = ui_tab_active();
     /* what the status bar tells of is what shows: C's page is its thread, and a file or a diff only
@@ -654,7 +661,7 @@ static void status_bar(cui_ctx *ui) {
         if (t->size > 0 && s.nitems < STATUS_ITEMS) TRF(s.items[s.nitems++], sizeof s.items[0], status_context, TN("n", (long long)t->used * 100 / t->size));
         if (t->agent && s.nitems < STATUS_ITEMS) {   /* its account's usage limits, as the agent last said (RK_AGENTOPTS "limits:") */
             limits_text(t->agent, s.items[s.nitems], sizeof s.items[0]);
-            if (s.items[s.nitems][0]) s.nitems++;
+            if (s.items[s.nitems][0]) { if (limits_high) s.warn_item = s.nitems; s.nitems++; }
         }
         if (ui_thread_busy(t) && t->started > 0 && s.nitems < STATUS_ITEMS) {
             int secs = (int)(yc_now() - t->started);   /* started is on yc_now's clock (model.c) */

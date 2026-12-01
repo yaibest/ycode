@@ -90,7 +90,9 @@ static void notifications(cui_ctx *ui) {
     int action;
     while (yc_notify_take(aid, sizeof aid, &action)) notify_answer(aid, action);
     if (test_answer.id[0]) { notify_answer(test_answer.id, test_answer.action); test_answer.id[0] = 0; }
-    bool on = ui_pref(PREF_NOTIFY), away = !cui_window_focused(ui) || notify_sink;   /* self test: as if looking elsewhere */
+    /* F11: three switches: a turn finished, one failed, a request waiting */
+    bool on_done = ui_pref(PREF_NOTIFY), on_failed = ui_pref(PREF_NOTIFY_FAILED), on_wait = ui_pref(PREF_NOTIFY_WAITING);
+    bool away = !cui_window_focused(ui) || notify_sink;   /* self test: as if looking elsewhere */
     ui_thread *shown = ui_shown_thread();
     for (int i = 0; i < M.nthreads; i++) {
         ui_thread *t = M.threads[i];
@@ -103,7 +105,7 @@ static void notifications(cui_ctx *ui) {
         bool looking = !away && t == shown;
         char id[64], title[256];
         const char *name = t->title ? t->title : TR(common_thread);
-        if (t->ask_seq && t->ask_seq != t->note_ask && on && !looking) {   /* a request waiting */
+        if (t->ask_seq && t->ask_seq != t->note_ask && on_wait && !looking) {   /* a request waiting */
             ui_ask_option o[UI_ASK_OPTIONS];
             int n = ui_ask_options(t, o, UI_ASK_OPTIONS), allow = 0, reject = 0;
             for (int j = 0; j < n; j++) { allow += o[j].role == UI_ASK_ALLOW; reject += o[j].role == UI_ASK_REJECT; }
@@ -118,7 +120,7 @@ static void notifications(cui_ctx *ui) {
             yc_notify_remove(id);
         }
         bool was = t->note_status == TH_RUNNING || t->note_status == TH_STARTING, now = t->status == TH_RUNNING || t->status == TH_STARTING;
-        if (was && !now && on && !looking && (t->status == TH_IDLE || t->status == TH_ERROR)) {   /* a turn's end */
+        if (was && !now && !looking && ((t->status == TH_IDLE && on_done) || (t->status == TH_ERROR && on_failed))) {   /* a turn's end */
             const ui_project *p = model_project(t->project);
             snprintf(id, sizeof id, "end-%lld", (long long)t->id);
             if (t->status == TH_ERROR) TRF(title, sizeof title, notify_failed, TS("title", name));

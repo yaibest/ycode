@@ -29,7 +29,9 @@ enum {
     PREF_TERM_SIZE,         /* terminal.fontSize: 9..24 */
     PREF_TERM_PLACE,        /* terminal.placeThreadPage: panel, bottom (C: a tab of the panel, or a drawer under the content as A has) */
     PREF_FOLLOWUP,          /* chat.followUp: queue, steer (a message sent while the agent works; Cmd+Enter the other) */
-    PREF_NOTIFY,            /* chat.notifications: a system notification when an agent ends, fails or waits for you */
+    PREF_NOTIFY,            /* chat.notifications: a system notification when an agent ends (F11: the others below) */
+    PREF_NOTIFY_FAILED,     /* chat.notifyFailed: when its turn fails */
+    PREF_NOTIFY_WAITING,    /* chat.notifyWaiting: when it waits for your answer */
     PREF_AGENT_TOOLS,       /* agents.ycodeTools: the agents ycode runs get its MCP tools (list, read, start, wait threads) */
     PREF_TOOL_DENSITY,      /* chat.toolCalls: all, failed (finished ones that worked hidden), none (only what runs; thoughts too) */
     PREF_BG_TOLD,           /* app.backgroundTold: the note that the core works on with the windows closed was shown (not in the window) */
