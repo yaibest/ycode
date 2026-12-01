@@ -63,6 +63,7 @@ static struct { int seq; int64_t thread, project; } pastes[PASTES];
 static int npastes, paste_seq;
 
 static void paste_png(ui_thread *t, unsigned char *png, size_t n);
+static void paste_raw(ui_thread *t, unsigned char *raw, size_t n, int format);
 
 static void paste(ui_thread *t) {
     char *files = cui_app_clipboard_files(NULL);
@@ -76,22 +77,33 @@ static void paste(ui_thread *t) {
         return;
     }
     size_t n = 0;
-    unsigned char *png = cui_app_clipboard_image(NULL, YC_ATTACH_MAX, &n);   /* NULL: none, or over the ceiling */
-    if (png) paste_png(t, png, n);
+    int format = 0;   /* U19: read here (the clipboard is the UI thread's), made PNG on the paste's thread */
+    unsigned char *raw = cui_app_clipboard_image_raw(NULL, YC_ATTACH_MAX, &n, &format);   /* NULL: none, or over the ceiling */
+    if (raw) paste_raw(t, raw, n, format);
 }
+
+static void paste_png(ui_thread *t, unsigned char *png, size_t n) { paste_raw(t, png, n, CUI_CLIP_PNG); }
 
 /* self test: a picture pasted as from the clipboard (png: malloc'd, handed over) */
 void ui_composer_test_paste_png(ui_thread *t, unsigned char *png, size_t n) { paste_png(t, png, n); }
+void ui_composer_test_paste_raw(ui_thread *t, unsigned char *raw, size_t n, int format) { paste_raw(t, raw, n, format); }
 
-static cui_ctx *paste_ui;   /* the composer's, for the thumbnail (set each frame it is built) */
-
-static void paste_png(ui_thread *t, unsigned char *png, size_t n) {
-    if (paste_ui) ui_thumb_paste(paste_ui, paste_seq + 1, png, n);   /* before the bytes are handed over */
+static void paste_raw(ui_thread *t, unsigned char *raw, size_t n, int format) {
     if (npastes == PASTES) { memmove(&pastes[0], &pastes[1], sizeof pastes[0] * (PASTES - 1)); npastes--; }
     pastes[npastes].seq = ++paste_seq;
     pastes[npastes].thread = t->id;
     pastes[npastes++].project = t->project;
-    ui_cmd_blob(CMD_ATTACH_IMAGE, t->project, t->id, paste_seq, (char *)png, n);   /* handed over: the message frees it */
+    /* the thumbnail and the bytes to the core when it is PNG (ui_paste_drain, look/thumbs.c) */
+    if (!ui_paste_submit(paste_seq, t->id, t->project, raw, n, format)) ui_paste_failed(paste_seq);
+}
+
+/* a paste that could not be made PNG (or too many at once): no longer waited for, said */
+void ui_paste_failed(int seq) {
+    int k = 0;
+    while (k < npastes && pastes[k].seq != seq) k++;
+    if (k < npastes) { memmove(&pastes[k], &pastes[k + 1], sizeof pastes[0] * (size_t)(npastes - k - 1)); npastes--; }
+    yc_replace(&M.toast_text, TR(composer_paste_failed));
+    M.toast_tone = 2;
 }
 
 /* Text pasted from YC_PASTE_ATTACH long: out of the message (where it went, in part: the draft is 16 KB) and to
@@ -1173,7 +1185,6 @@ void ui_composer(cui_ctx *ui, ui_thread *t) {
     take_dropped_files(ui, t);
     cached_commands(t);
     paste_check(ui, t);
-    paste_ui = ui;
     const char *names[32];
     cui_texture thumbs[32];
     int nn = t->nattach < 32 ? t->nattach : 32, removed = -1;

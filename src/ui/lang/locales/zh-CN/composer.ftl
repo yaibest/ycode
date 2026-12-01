@@ -15,3 +15,4 @@ composer-wt-update = 更新到基线
 composer-wt-resolve = 把冲突交给 agent
 composer-wt-abort = 撤回合并
 composer-wt-resolve-prompt = 把基线分支合并进这个工作树时产生了冲突。请解决它们（git diff --name-only --diff-filter=U 列出这些文件），确认还能构建，然后提交这次合并。
+composer-paste-failed = 没能粘贴剪贴板里的图片。

@@ -21,3 +21,4 @@ composer-wt-update = Update to its base
 composer-wt-resolve = Hand the conflicts to the agent
 composer-wt-abort = Take the merge back
 composer-wt-resolve-prompt = Merging the base branch into this worktree left conflicts. Resolve them (git diff --name-only --diff-filter=U lists the files), check that it still builds, then commit the merge.
+composer-paste-failed = The picture on the clipboard could not be pasted.

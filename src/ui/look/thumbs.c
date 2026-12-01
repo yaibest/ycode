@@ -3,13 +3,20 @@
  * (media/image.c, written for untrusted input), cropped to a square from the middle and box-filtered
  * to THUMB_SIDE pixels, so the texture is small whatever the screenshot was. Kept by path once the core
  * says where the picture went; at most THUMBS, the least recently used destroyed past them.
- * Decoding is on the UI thread at the paste (a big screenshot takes tens of ms): the same exception
- * as reading the clipboard there (CLAUDE.md). */
+ * U19: the clipboard is read on the UI thread (it belongs to it) as it is (PNG, a TIFF, a bitmap); making it PNG
+ * and the thumbnail's decoding run on a thread of the paste's own (PT below), which never touches CUI's context
+ * (cui_clipboard_image_png touches no window); the UI thread takes its results each frame (ui_paste_drain), makes
+ * the texture and sends the PNG to the core. The queue and the results are the only shared state, under PT.lock;
+ * nothing is called or allocated while it is held. */
 #include "ui/ui_internal.h"
 #include "media/image.h"
+#include "os/wake.h"
+#include <cui/cui_app.h>
+#include "proto/link.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <uv.h>
 
 #define THUMB_SIDE 64   /* pixels: drawn at 24 points, sharp at 2x */
 #define THUMBS 32       /* kept; past them the least recently used goes */
@@ -49,22 +56,6 @@ static thumb *slot(cui_ctx *ui) {
     return best;
 }
 
-/* a pasted picture, before the core has named its file: kept under the paste's seq */
-void ui_thumb_paste(cui_ctx *ui, int seq, const unsigned char *png, size_t n) {
-    yc_png_alloc a = { alloc_px, release_px, NULL };
-    uint32_t w = 0, h = 0;
-    uint8_t *px = NULL;
-    size_t len = 0;
-    if (!yc_decode_png(png, n, &a, &w, &h, &px, &len)) return;   /* not a PNG we take: the file icon stays */
-    uint8_t thumb_px[THUMB_SIDE * THUMB_SIDE * 4];   /* (not "small": a Windows SDK macro) */
-    scale(px, w, h, thumb_px, THUMB_SIDE);
-    free(px);
-    thumb *t = slot(ui);
-    t->seq = seq;
-    t->tex = cui_image_create(ui, THUMB_SIDE, THUMB_SIDE, thumb_px);
-    t->used = ++clock_;
-}
-
 /* the core's answer: the paste's thumbnail now goes by the file's path */
 void ui_thumb_named(int seq, const char *path) {
     for (int i = 0; i < THUMBS; i++)
@@ -78,3 +69,107 @@ cui_texture ui_thumb(const char *path) {
         if (T[i].tex && T[i].path[0] && !strcmp(T[i].path, path)) { T[i].used = ++clock_; return T[i].tex; }
     return 0;
 }
+
+/* ---- U19: the paste's work off the UI thread ---- */
+#define PASTE_JOBS 8   /* pastes being made PNG at once; past them the newest is refused (said) */
+
+typedef struct {
+    int seq, format;
+    int64_t thread, project;
+    unsigned char *raw, *png;     /* raw: the clipboard's bytes (handed over); png: the result */
+    size_t nraw, npng;
+    uint8_t px[THUMB_SIDE * THUMB_SIDE * 4];
+    bool has_px, done;
+} paste_job;
+
+static struct {
+    uv_mutex_t lock;   /* PT.lock: guards jobs, n, quit (the worker and the UI thread) */
+    uv_cond_t wake;
+    uv_thread_t th;
+    bool up, quit;
+    paste_job *jobs[PASTE_JOBS];
+    int n;
+    long made;         /* pastes made PNG off the UI thread (the self tests read it) */
+} PT;
+
+static void paste_work(paste_job *j) {   /* (the worker's: no CUI context) */
+    j->png = j->format == CUI_CLIP_PNG ? j->raw : cui_clipboard_image_png(j->format, j->raw, j->nraw, YC_ATTACH_MAX, &j->npng);
+    if (j->format == CUI_CLIP_PNG) { j->npng = j->nraw; j->raw = NULL; }
+    free(j->raw);
+    j->raw = NULL;
+    if (!j->png) return;
+    yc_png_alloc a = { alloc_px, release_px, NULL };
+    uint32_t w = 0, h = 0;
+    uint8_t *px = NULL;
+    size_t len = 0;
+    if (yc_decode_png(j->png, j->npng, &a, &w, &h, &px, &len)) { scale(px, w, h, j->px, THUMB_SIDE); j->has_px = true; }
+    free(px);
+}
+
+static void paste_main(void *u) {
+    (void)u;
+    for (;;) {
+        uv_mutex_lock(&PT.lock);
+        paste_job *j = NULL;
+        while (!PT.quit) {
+            for (int i = 0; i < PT.n && !j; i++) if (!PT.jobs[i]->done && PT.jobs[i]->raw) j = PT.jobs[i];
+            if (j) break;
+            uv_cond_wait(&PT.wake, &PT.lock);
+        }
+        if (PT.quit) { uv_mutex_unlock(&PT.lock); return; }
+        uv_mutex_unlock(&PT.lock);
+        paste_work(j);   /* (the job stays in the list: only this thread touches it until done; the thread runs as long as the window) */
+        uv_mutex_lock(&PT.lock);
+        j->done = true;
+        PT.made++;
+        uv_mutex_unlock(&PT.lock);
+        yc_wake_ui();
+    }
+}
+
+/* the clipboard's bytes (handed over) to be made PNG and a thumbnail; false: too many on their way (raw freed) */
+bool ui_paste_submit(int seq, int64_t thread, int64_t project, unsigned char *raw, size_t n, int format) {
+    if (!PT.up) {
+        uv_mutex_init(&PT.lock);
+        uv_cond_init(&PT.wake);
+        PT.up = uv_thread_create(&PT.th, paste_main, NULL) == 0;
+        if (!PT.up) { uv_mutex_destroy(&PT.lock); uv_cond_destroy(&PT.wake); free(raw); return false; }
+    }
+    paste_job *j = calloc(1, sizeof *j);
+    if (!j) abort();
+    j->seq = seq; j->format = format; j->thread = thread; j->project = project; j->raw = raw; j->nraw = n;
+    uv_mutex_lock(&PT.lock);
+    bool room = PT.n < PASTE_JOBS;
+    if (room) PT.jobs[PT.n++] = j;
+    uv_cond_signal(&PT.wake);
+    uv_mutex_unlock(&PT.lock);
+    if (!room) { free(raw); free(j); }
+    return room;
+}
+
+/* each frame, on the UI thread: the pastes made PNG: their thumbnails, their bytes to the core */
+void ui_paste_drain(cui_ctx *ui) {
+    if (!PT.up) return;
+    paste_job *ready[PASTE_JOBS];
+    int nr = 0;
+    uv_mutex_lock(&PT.lock);
+    for (int i = 0; i < PT.n;) {
+        if (PT.jobs[i]->done) { ready[nr++] = PT.jobs[i]; PT.jobs[i] = PT.jobs[--PT.n]; }
+        else i++;
+    }
+    uv_mutex_unlock(&PT.lock);
+    for (int i = 0; i < nr; i++) {
+        paste_job *j = ready[i];
+        if (j->has_px) {
+            thumb *t = slot(ui);
+            t->seq = j->seq;
+            t->tex = cui_image_create(ui, THUMB_SIDE, THUMB_SIDE, j->px);
+            t->used = ++clock_;
+        }
+        if (j->png) ui_cmd_blob(CMD_ATTACH_IMAGE, j->project, j->thread, j->seq, (char *)j->png, j->npng);   /* handed over */
+        else ui_paste_failed(j->seq);
+        free(j);
+    }
+}
+
+long ui_paste_made(void) { if (!PT.up) return 0; uv_mutex_lock(&PT.lock); long n = PT.made; uv_mutex_unlock(&PT.lock); return n; }

@@ -313,6 +313,7 @@ void view_frame(cui_ctx *ui) {
     ui_role_dialog(ui);   /* batch 8 */
     ui_skill_dialogs(ui);   /* J31 */
     ui_mcp_dialog(ui);      /* step 5 */
+    ui_paste_drain(ui);     /* U19: pastes made PNG on their thread (whether or not a composer is on screen) */
     ui_bot_automations_dialog(ui);
     ui_conflicts_dialog(ui);
     ui_setup_dialog(ui);

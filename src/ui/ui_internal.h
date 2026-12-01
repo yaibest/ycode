@@ -351,7 +351,10 @@ void ui_revert_test_close(void);           /* YC_REVERT_NATIVE, YC_REVERT_FRESH 
 void ui_composer_attach_json(ui_thread *t, const char *files_json);
 void ui_composer_test_history(ui_thread *t, int dir);
 #define FOLD_HIDDEN_TEST 3                                    /* chat.c's FOLD_HIDDEN, for the self test */
-void ui_thumb_paste(cui_ctx *ui, int seq, const unsigned char *png, size_t n);   /* thumbs.c: a pasted picture's thumbnail */
+bool ui_paste_submit(int seq, int64_t thread, int64_t project, unsigned char *raw, size_t n, int format);   /* U19: off the UI thread */
+void ui_paste_drain(cui_ctx *ui);                            /* each frame: the pastes done */
+long ui_paste_made(void);                                    /* (self test) */
+void ui_paste_failed(int seq);                               /* composer.c */
 void ui_thumb_named(int seq, const char *path);              /* the paste's file named by the core */
 cui_texture ui_thumb(const char *path);                      /* an attached file's thumbnail, 0 none */
 void ui_composer_test_stash(ui_thread *t, bool put);       /* self test: Cmd+S, or the newest stash brought back */
@@ -650,6 +653,7 @@ const char *ui_composer_test_model_label(void);
 void ui_composer_test_open_models(const char *query);   /* the model menu opened with query typed; NULL closes it */
 int ui_composer_test_slash(void);                           /* rows of the "/" list last frame */
 void ui_composer_test_paste_png(ui_thread *t, unsigned char *png, size_t n);
+void ui_composer_test_paste_raw(ui_thread *t, unsigned char *raw, size_t n, int format);   /* U19: CUI_CLIP_* bytes */
 void ui_composer_test_send(ui_thread *t);                                        /* as the send button */   /* a picture as pasted (png handed over) */            /* composer.c: "model · level" as last built */
 void ui_composer_test_pick(ui_thread *t, const char *category, int k);   /* a config choice made as the composer would */                       /* the empty thread's line as last drawn */
 void ui_composer_test_pick_other(ui_thread *t, const char *agent, const char *model);   /* another agent's model, as its menu item */

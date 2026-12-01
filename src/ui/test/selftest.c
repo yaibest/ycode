@@ -1809,7 +1809,12 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 free(j);
                 free(path);
                 const ui_res *r = ui_res_use((yc_rkey){ RK_MCP, model_current_root(), 0, NULL }, YC_PRIO_VISIBLE);
-                masked = r->blob && !memmem(r->blob, r->n, "${HOME}", 7) && memmem(r->blob, r->n, "TOKEN", 5);
+                masked = false;   /* (memmem is not everywhere) */
+                if (r->blob) {
+                    char *copy = yc_strndup(r->blob, r->n);
+                    masked = !strstr(copy, "${HOME}") && strstr(copy, "TOKEN");
+                    free(copy);
+                }
                 yc_msg *m = yc_msg_new(CMD_MCP);
                 m->i1 = YC_MCP_IMPORT;
                 m->s1 = yc_strdup("fs");
@@ -7092,14 +7097,30 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 0) {
                 if (!t) break;
                 th = t->id;
+#ifndef __APPLE__
                 static const unsigned char dot[] = {   /* a 1 x 1 PNG */
                     0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
                     0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4, 0x89, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0xf8, 0xcf, 0xc0, 0xf0,
                     0x1f, 0x00, 0x05, 0x00, 0x01, 0xff, 0x89, 0x99, 0x3d, 0x1d, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82 };
+#endif
+#ifdef __APPLE__   /* U19: a TIFF (what a screenshot puts there), made PNG off the UI thread */
+                static const unsigned char tiff[] = {   /* a 1 x 1 baseline RGB TIFF */
+                    0x49, 0x49, 0x2a, 0x00, 0x08, 0x00, 0x00, 0x00, 0x09, 0x00, 0x00, 0x01, 0x03, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x01,
+                    0x03, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x02, 0x01, 0x03, 0x00, 0x01, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00, 0x03, 0x01,
+                    0x03, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x06, 0x01, 0x03, 0x00, 0x01, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x11, 0x01,
+                    0x04, 0x00, 0x01, 0x00, 0x00, 0x00, 0x7a, 0x00, 0x00, 0x00, 0x15, 0x01, 0x03, 0x00, 0x01, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00, 0x16, 0x01,
+                    0x03, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x17, 0x01, 0x04, 0x00, 0x01, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00,
+                    0x00, 0x00, 0xff, 0x00, 0x00 };
+                unsigned char *raw = malloc(sizeof tiff);
+                memcpy(raw, tiff, sizeof tiff);
+                dot_n = -1;   /* (its PNG's size: any, a PNG) */
+                ui_composer_test_paste_raw(t, raw, sizeof tiff, CUI_CLIP_TIFF);
+#else
                 unsigned char *png = malloc(sizeof dot);
                 memcpy(png, dot, sizeof dot);
                 dot_n = (long)sizeof dot;
                 ui_composer_test_paste_png(t, png, sizeof dot);
+#endif
                 at = yc_now(); phase = 1; break;
             }
             if (phase == 1) {   /* the core's answer: the path, attached to this composer */
@@ -7108,7 +7129,13 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 if (attached) snprintf(path, sizeof path, "%s", w->attach[0]);
                 thumbed = attached && ui_thumb(path) != 0;   /* its chip shows it */
                 FILE *f = attached ? fopen(path, "rb") : NULL;   /* the test looks at the data folder (not the UI's way) */
-                if (f) { fseek(f, 0, SEEK_END); kept = ftell(f) == dot_n; fclose(f); }
+                if (f) {
+                    unsigned char sig[8] = { 0 };
+                    bool png_sig = fread(sig, 1, 8, f) == 8 && !memcmp(sig, "\x89PNG\r\n\x1a\n", 8);
+                    fseek(f, 0, SEEK_END);
+                    kept = png_sig && (dot_n < 0 || ftell(f) == dot_n) && ui_paste_made() >= 1;   /* (made on the paste's thread) */
+                    fclose(f);
+                }
                 shot("paste-attached");
                 phase = 11; break;
             }
