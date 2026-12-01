@@ -5,7 +5,7 @@
 cd "$(dirname "$0")/.."
 Z=$(ls -d tools/zig-*-0.17.*/zig | head -1)
 INC=(-Isrc -Ithird_party/libuv/include -Ithird_party/yyjson/src -Ithird_party/sqlite -Ithird_party/cui/include -Ithird_party/libghostty-vt/include
-     -Ithird_party/wuffs  -DGHOSTTY_STATIC)
+     -Ithird_party/wuffs -Ithird_party/cui/third_party -DGHOSTTY_STATIC)
 COMMON=()
 while IFS= read -r f; do
     case $f in src/os/*_posix.c|src/os/*_win.c|src/os/*_mac.c|src/os/*_x11.c|src/os/*_fc.c|src/os/*_other.c|src/os/win32.c) ;; *) COMMON+=("$f") ;; esac
