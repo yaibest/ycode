@@ -417,3 +417,32 @@ void yc_mcp_lib_acp(const yc_thread *t, void *doc, void *servers, bool http) {
         yyjson_mut_arr_append(arr, o);
     }
 }
+
+/* Codex: thread/start's (and thread/resume's) config.mcp_servers, the library's (checked with codex 0.172 on
+ * 2026-12-01: started for that thread only, config.toml untouched); over stdin, so the values are written as they are */
+bool yc_mcp_lib_codex(const yc_thread *t, void *doc, void *params) {
+    yyjson_mut_doc *d = doc;
+    const yc_mcp_server *g[YC_MCP_INJECT_MAX];
+    int k = given(t, g, false);
+    if (!k) return false;
+    yyjson_mut_val *cfg = yyjson_mut_obj(d), *servers = yyjson_mut_obj(d);
+    for (int i = 0; i < k; i++) {
+        yyjson_mut_val *o = yyjson_mut_obj(d);
+        if (g[i]->transport == YC_MCP_HTTP) {
+            char *u = expand(g[i]->url);
+            yyjson_mut_obj_add_strcpy(d, o, "url", u);
+            free(u);
+            if (g[i]->nheaders) put_map_expanded(d, o, "http_headers", g[i]->headers, g[i]->nheaders, ": ");
+        } else {
+            yyjson_mut_obj_add_strcpy(d, o, "command", g[i]->command);
+            yyjson_mut_val *a = yyjson_mut_arr(d);
+            for (int x = 0; x < g[i]->nargs; x++) { char *v = expand(g[i]->args[x]); yyjson_mut_arr_add_strcpy(d, a, v); free(v); }
+            yyjson_mut_obj_add_val(d, o, "args", a);
+            if (g[i]->nenv) put_map_expanded(d, o, "env", g[i]->env, g[i]->nenv, "=");
+        }
+        yyjson_mut_obj_add(servers, yyjson_mut_strcpy(d, g[i]->name), o);
+    }
+    yyjson_mut_obj_add_val(d, cfg, "mcp_servers", servers);
+    yyjson_mut_obj_add_val(d, (yyjson_mut_val *)params, "config", cfg);
+    return true;
+}

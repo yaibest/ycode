@@ -41,3 +41,4 @@
 - **自测 MCPLIB**（假 HOME，带一份 `.claude.json`）：页面列出 Claude 的那一个；加一个带 `${HOME}` 的，`mcp.json` 是 0600、窗口拿到的资源里没有值；导入 Claude 的；mock Claude 会话拿到 echo 且变量已展开，没有重复拿到导入的 fs（截图 `mcp-page`）。
 
 **还没做**（都要先用真实 CLI 验证，见计划）：Codex 的按线程注入（`thread/start` 的 `config.mcp_servers`）和对 CLI 自带服务器的停用；Claude 的 `mcp_status` / `mcp_toggle`；`RK_MCPSTATUS`；OAuth；“测试连接”。
+- **Codex（12-01 补上）**：库里的服务器放进 `thread/start` / `thread/resume` 的 `config.mcp_servers`（经 stdin；http 的请求头用 `http_headers`），只对这个线程生效，不写回 `config.toml`（实测见 `docs/design/roles/mcp.md` 末尾）。自测 MCPLIB 也让 mock Codex 列出它拿到的两个。

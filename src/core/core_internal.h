@@ -289,6 +289,7 @@ void yc_mcp_command(int op, const char *s1, const char *s2, const char *s3, int 
 char *yc_mcp_extra(const char *root);
 char *yc_mcp_lib_claude_config(const yc_thread *t);   /* Claude: its library servers' --mcp-config file, NULL none */
 void yc_mcp_lib_acp(const yc_thread *t, void *doc, void *servers, bool http);   /* ACP: added to session/new's mcpServers */
+bool yc_mcp_lib_codex(const yc_thread *t, void *doc, void *params);   /* Codex: thread/start's config.mcp_servers */
 bool yc_role_mcp_allowed(const yc_thread *t, const char *server);   /* roles.c, J44 */
 bool yc_role_mcp_only(const yc_thread *t);          /* agent/skills.c: the folders to scan and who reads each, on the loop */
 bool yc_role_worktree(const char *role_id);                  /* the roster, a line each (for the agents, English); malloc'd */

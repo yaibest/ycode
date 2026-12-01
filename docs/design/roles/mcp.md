@@ -84,3 +84,10 @@
 | 每个线程的状态项 | 64 项 | 多出来的不列 |
 
 不做：MCP 市场；按项目的 ycode 库（第一版只有全局的一份，加上角色的白名单）；MCP Apps 的渲染（t3code、Cindy 都有，ycode 不做 WebView）。
+
+## 实测（2026-12-01，Claude Code 2.1.319、codex-cli 0.172.0）
+
+- **Claude**：第二个 `--mcp-config` 生效，服务器的 `env` 传到了进程里；`--append-system-prompt-file` 的背景生效。`mcp_status` 的答复是 `response.mcpServers[]`，每项 `{name, status, config, transport, scope, source}`，`source` 是 `user` / `project` / `dynamic`（`--mcp-config` 给的）/ `claudeai`；刚启动时是 `pending`，`system/init` 里的 `mcp_servers[]` 有 `connected` 这类状态。
+- **Claude 的 `mcp_toggle {serverName, enabled}` 会写盘**：它把名字写进 `~/.claude.json` 里这个项目的 `disabledMcpServers`，以后的会话也停用。**所以 J43 不用它做按会话停用。** 按会话停用 Claude 自己的服务器改成：加 `--strict-mcp-config`，再把没停用的那几个连同 ycode 的一起写进 ycode 的 `--mcp-config` 文件。要永久停用才用 `mcp_toggle`，并且在界面上写明“以后的会话也停用”。
+- **Codex**：`thread/start` 的 `config.mcp_servers.<名字>` 只对这个线程启动（`mcpServer/startupStatus/updated` 带 `threadId`），`config.toml` 前后不变；同一处写 `<名字>.enabled = false` 停用它自己配的，这个线程里就不启动。`developerInstructions` 的背景生效。调用工具前 Codex 发 `mcpServer/elicitation/request`（`_meta.codex_approval_kind = "mcp_tool_call"`），ycode 已经按审批处理。
+- `mcpServerStatus/list` 只列全局配的服务器，不列按线程给的；按线程的状态要从 `startupStatus/updated` 收集。

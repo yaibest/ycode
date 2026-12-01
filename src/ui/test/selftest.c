@@ -1626,7 +1626,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             /* batch 8 step 5 (J40, J41, J46): in a fake home with Claude's own server (tests/run.sh), the MCP page lists it;
              * a server added (a ${HOME} variable) and Claude's imported: mcp.json 0600, the window never gets the value;
              * a mock Claude session gets both, the variable expanded (shot mcp-page) */
-            static int phase, own, added, imported, masked, given;
+            static int phase, own, added, imported, masked, given, codex;
             static double at;
             static int64_t th;
             int claude = 0, lib = ui_mcp_test(&claude);
@@ -1680,9 +1680,23 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 if (STILL_WAITING(!reply, at, 40)) break;
                 given = reply && strstr(reply, "echo(expanded)") && !strstr(reply, "fs(") && !strstr(reply, "strict");   /* (fs: Claude's own, not twice) */
                 if (!given && reply) fprintf(stderr, "selftest: mcplib reply %s\n", reply);
-                phase = 6; break;
+                th = t ? t->id : 0;
+                if (!t) break;
+                M.select_next_new = t->project;
+                ui_cmd(CMD_NEW_THREAD, t->project, 0, "mock-codex", "list mcp servers", 0, 0);   /* Codex: both (fs is not its own) */
+                at = yc_now(); phase = 6; break;
             }
-            fprintf(stderr, "selftest: mcplib own=%d added=%d masked=%d imported=%d given=%d\n", own, added, masked, imported, given);
+            if (phase == 6) {
+                ui_thread *w = t && t->id != th ? model_thread(t->id) : NULL;
+                const char *reply = NULL;
+                for (int i = w ? w->nitems - 1 : -1; i >= 0 && !reply; i--)
+                    if (w->items[i].kind == IT_TEXT && w->items[i].loaded && w->items[i].text.p && strstr(w->items[i].text.p, "mcp servers:")) reply = w->items[i].text.p;
+                if (STILL_WAITING(!reply, at, 40)) break;
+                codex = reply && strstr(reply, "echo(expanded)") && strstr(reply, "fs(expanded)");
+                if (!codex && reply) fprintf(stderr, "selftest: mcplib codex reply %s\n", reply);
+                phase = 7; break;
+            }
+            fprintf(stderr, "selftest: mcplib own=%d added=%d masked=%d imported=%d given=%d codex=%d\n", own, added, masked, imported, given, codex);
             clear_env("YCODE_SELFTEST_MCPLIB");
             S.step_t = yc_now() - 1.0;
             break;

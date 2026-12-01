@@ -47,6 +47,8 @@ def limits(primary):
         "primary": {"usedPercent": primary, "windowDurationMins": 300, "resetsAt": int(time.time()) + (2 if primary >= 100 else 3600)},
         "secondary": {"usedPercent": 81, "windowDurationMins": 10080, "resetsAt": int(time.time()) + 86400}}})
 
+MCP = {}   # the MCP servers thread/start gave (batch 8 step 5)
+
 def turn(text, tid=None):
     tid = tid or "turn-" + uuid.uuid4().hex[:6]
     if "limit" in text and not LIMITED:   # the usage limit hit, reset in 2 s: the turn fails with usageLimitExceeded
@@ -123,6 +125,14 @@ def turn(text, tid=None):
         BG["bgc-1"] = (tid, cmd)
         delta(MAIN, tid, m, "Started it.")
         item(MAIN, tid, {"type": "agentMessage", "id": m, "text": "Started it."}, True)
+    elif "list mcp servers" in text:   # batch 8 step 5: thread/start's config.mcp_servers, variables expanded or not
+        parts = []
+        for name in sorted(MCP):
+            env = MCP[name].get("env", {})
+            parts.append("%s(%s)" % (name, "expanded" if env and all("${" not in v for v in env.values()) else "raw" if env else "noenv"))
+        said = "mcp servers: " + " ".join(parts)
+        delta(MAIN, tid, m, said)
+        item(MAIN, tid, {"type": "agentMessage", "id": m, "text": said}, True)
     elif text.startswith("skill:"):   # a skill sent as its own input: said back
         _, name, rest = text.split(":", 2)
         said = "Used the skill %s: %s" % (name, rest)
@@ -149,6 +159,7 @@ for line in sys.stdin:
     if method == "initialize":
         send({"id": rid, "result": {"userAgent": "mock-codex"}})
     elif method in ("thread/start", "thread/resume"):
+        MCP.clear(); MCP.update(((msg.get("params") or {}).get("config") or {}).get("mcp_servers") or {})
         if os.environ.get("YCODE_DATA_DIR"):   # the model it was asked to use (a provider's)
             with open(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-codex-starts"), "a") as f:
                 f.write("model=" + str((msg.get("params") or {}).get("model")) + "\n")

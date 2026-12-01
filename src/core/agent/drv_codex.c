@@ -266,6 +266,7 @@ static void open_thread(yc_thread *t) {
     if (s->model) yyjson_mut_obj_add_strcpy(d, p, "model", s->model);
     const char *bg = yc_role_background(t);   /* batch 8 J2: a role's background, again on a resume (it may have changed) */
     if (bg) yyjson_mut_obj_add_strcpy(d, p, "developerInstructions", bg);
+    yc_mcp_lib_codex(t, d, p);   /* batch 8 J41: ycode's MCP library (its role's whitelist), this thread only */
     s->phase = PH_THREAD;
     s->thread_req = yc_rpc_request_by(s->rpc, t->session ? "thread/resume" : "thread/start", d, p, 60);   /* G5 */
 }
