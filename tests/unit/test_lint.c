@@ -16,7 +16,63 @@ static int lint_of(const char *text, const char *name, yc_problem *p, int cap) {
 
 static int has(const yc_problem *p, int n, int rule) { for (int i = 0; i < n; i++) if (p[i].rule == rule) return i; return -1; }
 
-static long files_seen, errors_seen, sources_cap = -1;   /* sources_cap: files of sources/ still to look at (-1 all) */
+static int hints_of(const char *text, const char *name, yc_problem *p, int cap) {
+    return yc_lint_ex(text, strlen(text), yc_syn_detect(name), name, p, cap, YC_LINT_HINTS);
+}
+
+static void step4(void) {   /* lint step 4: the configuration files' rules, a name twice, the hints */
+    yc_problem p[16];
+    int n, i;
+    n = lint_of("{\"a\": 1, \"b\": {\"a\": 2}, \"a\": 3}\n", "x.json", p, 16);
+    i = has(p, n, YC_RULE_DUP_KEY);
+    CHECK(n == 1 && i == 0 && p[0].level == YC_PROB_WARNING && !strcmp(p[0].arg, "a") && p[0].col == 24);
+    CHECK(lint_of("[{\"a\": 1}, {\"a\": 2}]\n", "x.json", p, 16) == 0);   /* in two objects: fine */
+    n = lint_of("[a]\nx = 1\ny = [\n  \"x = 2\",\n]\n[b]\nx = 2\n[a]\nz = 1\n", "c.toml", p, 16);
+    CHECK(n == 1 && p[0].rule == YC_RULE_DUP_TABLE && p[0].line == 7);
+    n = lint_of("name = \"a\"\ns = \"\"\"\nname = b\n\"\"\"\n name = \"c\"\n[[bin]]\nk = 1\n[[bin]]\nk = 2\n", "c.toml", p, 16);
+    CHECK(n == 1 && p[0].rule == YC_RULE_DUP_KEY && p[0].line == 4);
+    n = lint_of("a: 1\nb:\n  c: 1\n  d: |\n    c: 2\n  c: 3\nlist:\n  - k: 1\n    j: 2\n  - k: 2\n", "c.yaml", p, 16);
+    CHECK(n == 1 && p[0].rule == YC_RULE_DUP_KEY && p[0].line == 5 && p[0].col == 2);
+    CHECK(lint_of("a: 1\n---\na: 2\n", "c.yaml", p, 16) == 0);   /* two documents */
+    CHECK(lint_of("{{- if .x }}\na: 1\n{{- else }}\na: 2\n{{- end }}\n", "t.yaml", p, 16) == 0);   /* a template's branches */
+    n = lint_of("a:\n\tb: 1\n", "c.yaml", p, 16);
+    CHECK(n == 1 && p[0].rule == YC_RULE_YAML_TAB && p[0].level == YC_PROB_ERROR && p[0].line == 1);
+    CHECK(lint_of("s: |\n  \tindented text\nt: \"a\n\tb\"\n", "c.yaml", p, 16) == 0);   /* tabs in scalars */
+    n = lint_of("package x\n\nfunc a() {}\n\nfunc b() {}\n\nfunc a() {}\n", "x.go", p, 16);
+    CHECK(n == 1 && p[0].rule == YC_RULE_DUP_DEF && p[0].line == 6 && !strcmp(p[0].arg, "a"));
+    CHECK(lint_of("package x\nfunc init() {}\nfunc init() {}\n", "x.go", p, 16) == 0);
+    CHECK(lint_of("int f(void);\nint f(void) { return 1; }\n", "x.c", p, 16) == 0);   /* a prototype */
+    CHECK(lint_of("#ifdef A\nint f(void) { return 1; }\n#else\nint f(void) { return 2; }\n#endif\n", "x.c", p, 16) == 0);
+    CHECK(lint_of("if x:\n    def f(): pass\nelse:\n    def f(): pass\n", "x.py", p, 16) == 0);
+    CHECK(lint_of("class A:\n    @property\n    def x(self): return 1\n    @x.setter\n    def x(self, v): pass\n", "x.py", p, 16) == 0);
+    CHECK(lint_of("#[cfg(unix)]\nfn f() {}\n#[cfg(windows)]\nfn f() {}\n", "x.rs", p, 16) == 0);
+    /* hints: only asked for */
+    const char *c = "int f(int x) {\n    return x;\n    x++;\n}\n";
+    CHECK(lint_of(c, "x.c", p, 16) == 0);
+    n = hints_of(c, "x.c", p, 16);
+    CHECK(n == 1 && p[0].rule == YC_RULE_UNREACHABLE && p[0].level == YC_PROB_HINT && p[0].line == 2);
+    CHECK(hints_of("int f(int x) {\n    switch (x) {\n    case 1:\n        return 1;\n    default:\n        return 2;\n    }\n}\n", "x.c", p, 16) == 0);
+    CHECK(hints_of("def f(x):\n    if x:\n        return 1\n    return 2\n", "x.py", p, 16) == 0);
+    CHECK(hints_of("function f() {\n  return g();\n  function g() { return 1; }\n}\n", "x.js", p, 16) == 0);
+    n = hints_of("def f():\n    unused = 1\n    used = 2\n    return used\n", "x.py", p, 16);
+    CHECK(n == 1 && p[0].rule == YC_RULE_UNUSED && !strcmp(p[0].arg, "unused") && p[0].line == 1 && p[0].col == 4);
+    CHECK(hints_of("def f():\n    name = 1\n    return f\"{name}\"\n", "x.py", p, 16) == 0);   /* in an f-string */
+    CHECK(hints_of("def f():\n    _x = 1\n    y = 2\n    return locals()\n", "x.py", p, 16) == 0);
+    n = hints_of("fn f() -> i32 {\n    let mut a = 1;\n    let b = 2;\n    b\n}\n", "x.rs", p, 16);
+    CHECK(n == 1 && !strcmp(p[0].arg, "a"));
+    CHECK(hints_of("x = 1\ny = 2\n", "x.py", p, 16) == 0);   /* module level: not judged */
+    CHECK(lint_of("export function r(p: string): B\nexport function r(p: string, e: E): string\nexport function r(\n  p: string,\n): B {\n  return p\n}\n", "x.ts", p, 16) == 0);
+    CHECK(hints_of("const n = (p: string): S => ({ k: p })\nconst u = (...a: string[]): (() => P) => {\n  const plan = { a }\n  return () => plan\n}\n", "x.ts", p, 16) == 0);
+    CHECK(hints_of("fn t() {\n    let text = \"\\\nstruct A {\n}\n\";\n    g(text);\n}\n", "x.rs", p, 16) == 0);   /* a string in the first column */
+    CHECK(lint_of("class A {\n  static m(r: R): M {\n    return r;\n  }\n  m(r: R): M {\n    return A.m(r);\n  }\n}\n", "x.ts", p, 16) == 0);
+    CHECK(hints_of("const f = (v: string): string => v;\n\nconst R = S.Struct({\n  m: 1,\n});\n", "x.ts", p, 16) == 0);
+    CHECK(lint_of("function r(a: A): Promise<{ b: B }>;\nfunction r(a: A, o: O): { b: B };\nfunction r(a: A, o?: O) {\n  return a;\n}\n", "x.ts", p, 16) == 0);
+    CHECK(hints_of("def f():\n    run(a,\n        text=True,\n    )\n", "x.py", p, 16) == 0);   /* an argument, not a local */
+    CHECK(hints_of("fn f(p: P) {\n    let P::A {\n        x,\n    } = p;\n    g(x);\n}\n", "x.rs", p, 16) == 0);
+    CHECK(lint_of("export function f(\n  a: string,\n): A;\nexport function f(\n  a: number,\n): B;\nexport function f(a: any) {\n  return a;\n}\n", "x.ts", p, 16) == 0);
+}
+
+static long files_seen, errors_seen, warnings_seen, hints_seen, sources_cap = -1;   /* sources_cap: files of sources/ still to look at (-1 all) */
 
 static void gate_file(const char *path) {
     const yc_language *l = yc_syn_detect(path);
@@ -26,8 +82,17 @@ static void gate_file(const char *path) {
     char *text = yc_read_file(path, YC_LINT_MAX_BYTES, &n);
     if (!text) return;
     yc_problem p[16];
-    int k = yc_lint(text, n, l, path, p, 16);
+    bool hints = getenv("YCODE_LINT_HINTS") != NULL;   /* (to look at the hints on known code: printed, not judged) */
+    int k = yc_lint_ex(text, n, l, path, p, 16, hints ? YC_LINT_HINTS : 0);
     files_seen++;
+    for (int i = 0; i < k; i++)
+        if ((p[i].level == YC_PROB_WARNING && p[i].rule != YC_RULE_TOOL) || p[i].level == YC_PROB_HINT) {
+            bool own = strstr(path, "/src/") && !strstr(path, "/sources/") && !strstr(path, "third_party");
+            if (p[i].level == YC_PROB_WARNING && own) warnings_seen++;   /* ycode's own code: no warning either */
+            else hints_seen++;
+            if (getenv("YCODE_LINT_GATE") || hints || (own && p[i].level == YC_PROB_WARNING))
+                fprintf(stderr, "  lint %s: %s:%u:%u rule %d [%s] (%s)\n", p[i].level == YC_PROB_HINT ? "hint" : "warning", path, p[i].line + 1, p[i].col + 1, p[i].rule, p[i].arg, l->id);
+        }
     for (int i = 0; i < k; i++)
         if (p[i].level == YC_PROB_ERROR) {
             if (errors_seen < 40 || getenv("YCODE_LINT_GATE")) fprintf(stderr, "  lint gate: %s:%u:%u rule %d [%s] (%s)\n", path, p[i].line + 1, p[i].col + 1, p[i].rule, p[i].arg, l->id);
@@ -52,6 +117,7 @@ static void gate_dir(const char *dir, int depth) {
 }
 
 void test_lint(void) {
+    step4();
     yc_problem p[16];
     int n;
     n = lint_of("int main(void) {\n  return (1 + 2;\n}\n", "a.c", p, 16);
@@ -110,6 +176,6 @@ void test_lint(void) {
     sources_cap = getenv("YCODE_LINT_GATE") && !strcmp(getenv("YCODE_LINT_GATE"), "all") ? -1 : 1500;
     const char *others[] = { "t3code", "cindy", "orca", "libnpf" };
     for (int i = 0; i < 4; i++) { snprintf(dir, sizeof dir, "%s/sources/%s", YCODE_SOURCE_DIR, others[i]); gate_dir(dir, 0); }
-    fprintf(stderr, "  lint gate: %ld files, %ld errors\n", files_seen, errors_seen);
-    CHECK(files_seen > 500 && errors_seen == 0);
+    fprintf(stderr, "  lint gate: %ld files, %ld errors, %ld warnings in ycode's code, %ld other warnings and hints\n", files_seen, errors_seen, warnings_seen, hints_seen);
+    CHECK(files_seen > 500 && errors_seen == 0 && warnings_seen == 0);
 }

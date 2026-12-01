@@ -184,8 +184,8 @@ char *yc_res_problems(const char *root, yc_rkey key, const char *extra, size_t *
     int k = 0;
     if (text && !memchr(text, 0, len < 8000 ? len : 8000)) {   /* text, not a binary file */
         const yc_language *lang = yc_syn_detect(rel);
-        int own = yc_lint(text, len, lang, rel, p, CHK_PROBLEMS);
-        bool tools = !extra || strcmp(extra, "0");   /* the setting editor.problemTools, read on the loop (res.c) */
+        bool tools = !extra || extra[0] != '0', hints = extra && extra[0] && extra[1] == '1';   /* editor.problemTools, .problemHints, read on the loop (res.c) */
+        int own = yc_lint_ex(text, len, lang, rel, p, CHK_PROBLEMS, hints ? YC_LINT_HINTS : 0);
         for (size_t c = 0; tools && c < sizeof CHECKERS / sizeof CHECKERS[0]; c++) {
             if (!has_ext(CHECKERS[c].exts, rel)) continue;
             char *exe = yc_env_which(CHECKERS[c].name);

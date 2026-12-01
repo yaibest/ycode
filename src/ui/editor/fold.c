@@ -84,7 +84,9 @@ void ed_an_want(bool syms) {
     if (!D.uid) D.uid = ++uid_next;
     unsigned long v = D.hist ? yc_history_version(D.hist) : 0;
     if (v != D.seen_ver) { D.seen_ver = v; D.edit_at = t0; }
-    bool blocks_due = !(D.blk_text == (const void *)D.text && D.blk_version == v);
+    unsigned lint = ui_pref(PREF_PROBLEM_HINTS) ? YC_LINT_HINTS : 0;
+    bool blocks_due = !(D.blk_text == (const void *)D.text && D.blk_version == v && D.blk_lint == lint);
+    if (blocks_due) D.blk_lint = lint;
     bool syms_due = syms && !(D.syms_done && D.syms_text == (const void *)D.text && D.syms_ver == v);
     if (!blocks_due && !syms_due) return;
     size_t n = yc_text_len(D.text);
@@ -98,7 +100,7 @@ void ed_an_want(bool syms) {
         if (D.an_pending == v) return;   /* its job is out */
         if (!first && t0 - D.edit_at < AN_SETTLE) { cui_request_wakeup(D.ui, (float)(AN_SETTLE - (t0 - D.edit_at)) + 0.01f); return; }
         char *all = yc_text_dup(D.text, 0, n);
-        bool sent = ed_an_submit(D.uid, v, all, n, D.lang, sl, want_blocks, want_syms, D.path);
+        bool sent = ed_an_submit(D.uid, v, all, n, D.lang, sl, want_blocks, want_syms, D.path, lint);
         if (sent) {
             D.an_pending = v;
             double took = yc_now() - t0;
@@ -112,7 +114,7 @@ void ed_an_want(bool syms) {
         int nb = yc_fold_ranges(all, n, D.lang, 4, &blk);
         set_blocks(blk, nb, v);
         yc_problem *pr = NULL;
-        int np = ed_lint(all, n, D.lang, D.path, &pr);
+        int np = ed_lint(all, n, D.lang, D.path, lint, &pr);
         set_probs(pr, np);
     }
     if (want_syms) { yc_symbol *s = NULL; int ns = yc_symbols(all, n, sl, &s); set_syms(s, ns, v); }

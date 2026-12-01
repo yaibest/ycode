@@ -1,0 +1,8 @@
+‚package x
+func a() {}
+func a() {}
+func f() int {
+	x := 1
+	return 2
+	y()
+}

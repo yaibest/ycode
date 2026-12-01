@@ -28,6 +28,12 @@ editor-problem-unclosed = A string or comment starts here and is never closed
 editor-problem-conflict = A merge conflict is left in the file
 editor-problem-json = JSON does not parse here: { $msg }
 editor-problem-tool = { $tool }: { $msg }
+editor-problem-dup-key = “{ $key }” is here already: the later one wins.
+editor-problem-dup-table = The table [{ $table }] is defined twice.
+editor-problem-yaml-tab = A tab in the indentation: YAML indents with spaces only.
+editor-problem-dup-def = “{ $name }” is defined twice here.
+editor-problem-unreachable = Never runs: it comes after { $kw }.
+editor-problem-unused = “{ $name }” is never used.
 editor-fix-head = Fix these problems in { $path }:
 editor-fix-more = { $n ->
     [one] (and one more)

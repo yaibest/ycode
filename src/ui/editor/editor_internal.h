@@ -115,6 +115,7 @@ typedef struct ed_doc {
     int nblk;
     const void *blk_text;
     unsigned long blk_version;
+    unsigned blk_lint;            /* the lint flags its problems were worked out with (the hints setting changed: again) */
     struct sticky_hit sticky_hit[5];   /* the pinned rows last frame, outermost first; y from the canvas top */
     int nsticky_hit;
     struct chip_hit chip_hit[64];      /* the folded chips drawn last frame */
@@ -181,13 +182,13 @@ typedef struct { int key; bool shift, alt, cmd; const char *text; size_t n; } ed
 typedef struct { uint64_t uid; unsigned long ver; bool has_blocks, has_syms; yc_fold *blk; int nblk; yc_symbol *syms; int nsyms;
                  yc_problem *probs; int nprobs; } ed_an_result;   /* probs: with the blocks */
 #define ED_PROBLEMS 256   /* problems kept a document (lint); past them the rest not shown */
-int ed_lint(const char *text, size_t n, const yc_language *lang, const char *path, yc_problem **out);
+int ed_lint(const char *text, size_t n, const yc_language *lang, const char *path, unsigned flags, yc_problem **out);
 const char *ed_problem_text(const yc_problem *pr);   /* editor.c: what it says */
 void ed_pick_problems(void);   /* fold.c: D.sp, D.nsp for this frame */
 bool ed_fix_problems(void);    /* edmenu.c: the problems into the composer of the folder's thread (not sent) */   /* analysis.c: sorted by line */
 /* text is taken (freed by the analysis); false: no thread (it was freed: work it out inline) */
 bool ed_an_submit(uint64_t uid, unsigned long ver, char *text, size_t n, const yc_language *lang, const yc_language *sym_lang,
-                  bool blocks, bool syms, const char *path);
+                  bool blocks, bool syms, const char *path, unsigned lint_flags);
 bool ed_an_take(ed_an_result *out);   /* a finished result, the UI thread's to keep or free */
 void ed_an_result_free(ed_an_result *r);
 long ed_an_runs(void);

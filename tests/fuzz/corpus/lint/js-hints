@@ -1,0 +1,6 @@
+Šfunction f() {
+  const a = 1;
+  return 2;
+  function g() {}
+}
+function f() {}

@@ -404,7 +404,7 @@ static void compute(entry *e) {
     j->key.path = yc_strdup(e->key.path);
     j->p = p;
     j->root = yc_strdup(folder);
-    j->extra = e->key.kind == RK_PROBLEMS ? yc_strdup(yc_setting_bool("editor.problemTools", true) ? "1" : "0")   /* (the settings are the loop's) */
+    j->extra = e->key.kind == RK_PROBLEMS ? yc_printf("%d%d", yc_setting_bool("editor.problemTools", true), yc_setting_bool("editor.problemHints", false))   /* (the settings are the loop's) */
              : e->key.kind == RK_WTSUMMARY ? yc_wt_summary_extra(e->key.id) : id_kind(p, e->key) == ID_THREAD_FOLDER ? extra_of(e) : e->key.kind == RK_AGENTS ? yc_agents_snapshot() : e->key.kind == RK_IMPORTS ? yc_import_known_sessions()
              : e->key.kind == RK_BACKUP ? yc_backup_old_ids(folder)
              : e->key.kind == RK_BGOUT ? yc_bg_output_path(e->key.id, e->key.path) : NULL;   /* a backup: its folder's threads, for their old ones */

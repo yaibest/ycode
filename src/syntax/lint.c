@@ -3,7 +3,7 @@
  * C's preprocessor: each branch of #if / #elif / #else starts from the stack as it was at #if; branches that end with
  * different stacks make the rule give up on the file (an #ifdef that opens a brace twice is fine C). A line longer
  * than the lexer reads (YC_SYN_MAX_LINE_CHARS) makes the bracket and open-at-the-end rules give up too. */
-#include "syntax/lint.h"
+#include "syntax/lint_internal.h"
 #include "yyjson.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -25,12 +25,10 @@ bool yc_lint_reliable(const yc_language *lang) {
     return false;
 }
 
-typedef struct {
-    yc_problem *out;
-    int cap, n;
-} sink;
+typedef yc_lint_sink sink;
+#define add yc_lint_add
 
-static void add(sink *s, uint32_t line, uint32_t col, uint32_t len, int level, int rule, const char *arg, size_t alen) {
+void yc_lint_add(sink *s, uint32_t line, uint32_t col, uint32_t len, int level, int rule, const char *arg, size_t alen) {
     if (s->n >= s->cap) return;
     yc_problem *p = &s->out[s->n++];
     memset(p, 0, sizeof *p);
@@ -249,7 +247,45 @@ static void todo_rule(const char *text, size_t n, const yc_language *lang, sink 
     free(toks);
 }
 
+unsigned char *yc_lint_classes(const char *text, size_t n, const yc_language *lang) {
+    unsigned char *cls = calloc(n + 1, 1);
+    uint32_t *chars = malloc(sizeof *chars * (YC_SYN_MAX_LINE_CHARS + 2)), *offs = malloc(sizeof *offs * (YC_SYN_MAX_LINE_CHARS + 3));
+    yc_token *toks = malloc(sizeof *toks * TOKS_MAX);
+    if (!cls || !chars || !offs || !toks) abort();
+    yc_line_state st = { 0, 0, 0 };
+    for (size_t at = 0; at < n;) {
+        const char *ls = text + at;
+        const char *nl = memchr(ls, '\n', n - at);
+        size_t len = nl ? (size_t)(nl - ls) : n - at;
+        size_t nc = yc_syn_decode(ls, len, chars, offs, YC_SYN_MAX_LINE_CHARS + 1);
+        if (nc > YC_SYN_MAX_LINE_CHARS) memset(cls + at, YC_LC_COMMENT, len);   /* past what the lexer reads: not judged */
+        else {
+            size_t ntok = 0;
+            st = yc_syn_line(lang, chars, nc, st, toks, TOKS_MAX, &ntok);
+            for (size_t k = 0; k < ntok; k++) {
+                int c = toks[k].kind == YC_TOK_COMMENT ? YC_LC_COMMENT : toks[k].kind == YC_TOK_STRING || toks[k].kind == YC_TOK_ESCAPE ? YC_LC_STRING : -1;
+                if (c < 0 || toks[k].end > nc) continue;
+                size_t b0 = offs[toks[k].start], b1 = offs[toks[k].end];
+                if (b1 > len) b1 = len;
+                for (size_t b = b0; b < b1; b++) if (cls[at + b] != YC_LC_COMMENT) cls[at + b] = (unsigned char)c;
+            }
+        }
+        if (!nl) break;
+        at += len + 1;
+    }
+    free(chars);
+    free(offs);
+    free(toks);
+    return cls;
+}
+
+static bool has_conflict(const sink *s) { for (int i = 0; i < s->n; i++) if (s->out[i].rule == YC_RULE_CONFLICT) return true; return false; }
+
 int yc_lint(const char *text, size_t n, const yc_language *lang, const char *name, yc_problem *out, int cap) {
+    return yc_lint_ex(text, n, lang, name, out, cap, 0);
+}
+
+int yc_lint_ex(const char *text, size_t n, const yc_language *lang, const char *name, yc_problem *out, int cap, unsigned flags) {
     if (!text || n > YC_LINT_MAX_BYTES || cap <= 0) return 0;
     sink s = { out, cap, 0 };
     conflict_rule(text, n, &s);
@@ -259,6 +295,10 @@ int yc_lint(const char *text, size_t n, const yc_language *lang, const char *nam
                  (nl >= 6 && !strcmp(name + nl - 6, ".jsonc")));
     if (json && n) json_rule(text, n, name, &s);
     else if (yc_lint_reliable(lang) && !s.n) code_rules(text, n, lang, &s);   /* a merge left in: its brackets do not tell */
+    if (lang && !has_conflict(&s)) {   /* (a merge left in: the file is two files at once) */
+        yc_lint_config_rules(text, n, lang, &s);
+        yc_lint_code_rules(text, n, lang, flags, &s);
+    }
     if (lang) todo_rule(text, n, lang, &s);
     return s.n;
 }

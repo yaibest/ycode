@@ -813,6 +813,12 @@ const char *ed_problem_text(const yc_problem *pr) {
     case YC_RULE_JSON: return TRS(editor_problem_json, TS("msg", pr->arg));
     case YC_RULE_TODO: return pr->arg;
     case YC_RULE_TOOL: return TRS(editor_problem_tool, TS("tool", pr->source), TS("msg", pr->arg));   /* its words as they are */
+    case YC_RULE_DUP_KEY: return TRS(editor_problem_dup_key, TS("key", pr->arg));
+    case YC_RULE_DUP_TABLE: return TRS(editor_problem_dup_table, TS("table", pr->arg));
+    case YC_RULE_YAML_TAB: return TR(editor_problem_yaml_tab);
+    case YC_RULE_DUP_DEF: return TRS(editor_problem_dup_def, TS("name", pr->arg));
+    case YC_RULE_UNREACHABLE: return TRS(editor_problem_unreachable, TS("kw", pr->arg));
+    case YC_RULE_UNUSED: return TRS(editor_problem_unused, TS("name", pr->arg));
     }
     return "";
 }
@@ -1102,7 +1108,12 @@ static void paint_editor(cui_ctx *ui, cui_rect r, void *user) {
             for (int k = 0; k < 3; k++) cui_draw_rect(ui, (cui_rect){ chip.x + 6 + (float)k * 4, dy, 2, 2 }, CUI_CORNERS(1), ui_c(p->text_muted));
             if (D.nchip_hit < 64) D.chip_hit[D.nchip_hit++] = (struct chip_hit){ chip, line };
         }
-        for (int k = 0; k < dl->np; k++) {   /* lint: a wavy line under the problem, its level's color */
+        for (int k = 0; k < dl->np; k++) {   /* lint: a wavy line under the problem, its level's color; a hint dotted, dim */
+            if (dl->plevel[k] == YC_PROB_HINT) {
+                float hy = y + e->lh - 2, x0 = tx + dl->px0[k], x1 = tx + fmaxf(dl->px1[k], dl->px0[k] + 4);
+                for (float hx = x0; hx < x1; hx += 4) cui_draw_rect(ui, (cui_rect){ hx, hy, 2, 1 }, CUI_CORNERS(0), ui_c(p->text_dim));
+                continue;
+            }
             cui_color wc = ui_c(dl->plevel[k] == YC_PROB_ERROR ? p->error : p->warning);
             float wy = y + e->lh - 3, x0 = tx + dl->px0[k], x1 = tx + fmaxf(dl->px1[k], dl->px0[k] + 4);
             for (float wx = x0; wx < x1; wx += 2) {
@@ -1597,8 +1608,8 @@ static void editor_frame(cui_ctx *ui) {
             size_t ls = yc_text_line_start(D.text, ln), le = yc_text_line_end(D.text, ln);
             for (int k = lo; k < D.nsp && D.sp[k].line == ln; k++) {
                 const yc_problem *pr = &D.sp[k];
-                if (pr->level > YC_PROB_WARNING) continue;   /* hints and TODOs: the list's, not drawn */
-                if (dl->pdot < 0 || pr->level < dl->pdot) dl->pdot = pr->level;
+                if (pr->level > YC_PROB_HINT) continue;   /* TODOs: the list's, not drawn */
+                if (pr->level <= YC_PROB_WARNING && (dl->pdot < 0 || pr->level < dl->pdot)) dl->pdot = pr->level;   /* (a hint: no dot) */
                 if (dl->np == 4) continue;
                 size_t a = ls + pr->col < le ? ls + pr->col : le, b = pr->len ? (a + pr->len < le ? a + pr->len : le) : le;
                 dl->px0[dl->np] = x_in_line(ui, ln, a);
@@ -1737,7 +1748,7 @@ static void editor_frame(cui_ctx *ui) {
         size_t ln = yc_text_line_of(D.text, at), col = at - yc_text_line_start(D.text, ln);
         for (int k = 0; k < D.nsp; k++) {
             const yc_problem *pr = &D.sp[k];
-            if (pr->line != ln || pr->level > YC_PROB_WARNING) continue;
+            if (pr->line != ln || pr->level > YC_PROB_HINT) continue;
             size_t end = pr->len ? pr->col + pr->len : (size_t)-1;
             if (col + 1 < pr->col || col > end) continue;
             kit_tooltip_rect(ui, ed_problem_text(pr), UI_K_NONE, r.rect);

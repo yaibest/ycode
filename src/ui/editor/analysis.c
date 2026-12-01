@@ -21,6 +21,7 @@ typedef struct {
     const yc_language *lang, *sym_lang;
     bool blocks, syms;
     char *path;   /* its file's name (JSON with comments), lint's */
+    unsigned lint_flags;   /* YC_LINT_*: the settings as the UI thread read them */
 } an_job;
 
 static struct {
@@ -42,10 +43,10 @@ static int prob_cmp(const void *a, const void *b) {
     return x->line != y->line ? (x->line < y->line ? -1 : 1) : (x->col < y->col ? -1 : x->col > y->col);
 }
 
-int ed_lint(const char *text, size_t n, const yc_language *lang, const char *path, yc_problem **out) {
+int ed_lint(const char *text, size_t n, const yc_language *lang, const char *path, unsigned flags, yc_problem **out) {
     yc_problem *p = malloc(sizeof *p * ED_PROBLEMS);
     if (!p) abort();   /* small: fatal when it fails */
-    int k = yc_lint(text, n, lang, path, p, ED_PROBLEMS);
+    int k = yc_lint_ex(text, n, lang, path, p, ED_PROBLEMS, flags);
     if (!k) { free(p); *out = NULL; return 0; }
     qsort(p, (size_t)k, sizeof *p, prob_cmp);
     *out = p;
@@ -69,7 +70,7 @@ static void an_main(void *arg) {
         if (j.blocks) {
             r.has_blocks = true;
             r.nblk = yc_fold_ranges(j.text, j.n, j.lang, 4, &r.blk);
-            r.nprobs = ed_lint(j.text, j.n, j.lang, j.path, &r.probs);
+            r.nprobs = ed_lint(j.text, j.n, j.lang, j.path, j.lint_flags, &r.probs);
         }
         if (j.syms) { r.has_syms = true; r.nsyms = yc_symbols(j.text, j.n, j.sym_lang, &r.syms); }
         free(j.text);
@@ -97,7 +98,7 @@ static void an_start(void) {
 }
 
 bool ed_an_submit(uint64_t uid, unsigned long ver, char *text, size_t n, const yc_language *lang, const yc_language *sym_lang,
-                  bool blocks, bool syms, const char *path) {
+                  bool blocks, bool syms, const char *path, unsigned lint_flags) {
     an_start();
     if (!AN.up) { free(text); return false; }   /* (path is the caller's) */
     char *gone = NULL, *gone_path = NULL, *mine = path ? yc_strdup(path) : NULL;   /* (copied before the lock) */
@@ -116,7 +117,7 @@ bool ed_an_submit(uint64_t uid, unsigned long ver, char *text, size_t n, const y
         at = --AN.nqueue;
         AN.nqueue++;
     } else at = AN.nqueue++;
-    AN.queue[at] = (an_job){ uid, ver, text, n, lang, sym_lang, blocks, syms, mine };
+    AN.queue[at] = (an_job){ uid, ver, text, n, lang, sym_lang, blocks, syms, mine, lint_flags };
     uv_cond_signal(&AN.wake);
     uv_mutex_unlock(&AN.lock);
     free(gone);
