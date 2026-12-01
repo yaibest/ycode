@@ -9,6 +9,14 @@ COPYFILE_DISABLE=1 tar czf "$OUT" --exclude='./build' --exclude='./build-*' --ex
     --exclude='./.git' --exclude='./research' --exclude='./.codegraph' --exclude='./.worktrees' --exclude='./tools/ghostty' --exclude='./tools/zig-*' .
 scp -q "$OUT" 102windev:yc.tgz
 ssh 102windev "tar xzf yc.tgz -C ycode"
+# tar keeps the Mac's times: a file changed after the last build there but older than its object (built from the copy
+# before) would not be compiled again (MSBuild compares times). The files changed since the last push are touched there.
+STAMP="$ROOT/tmp/.win-pushed"
+if [ -f "$STAMP" ]; then
+    CHANGED=$(find src tests third_party packaging tools CMakeLists.txt -type f -newer "$STAMP" 2>/dev/null | grep -v '/\._' | tr '\n' ' ')
+    [ -n "$CHANGED" ] && ssh 102windev "\"C:\\Program Files\\Git\\usr\\bin\\bash.exe\" -lc \"cd ~/ycode && touch $CHANGED\""
+fi
+mkdir -p "$ROOT/tmp" && touch "$STAMP"
 # research/ stays here, but for the long-thread check's history builder
 ssh 102windev "mkdir ycode\\research\\bench\\history 2>nul & exit 0"; scp -q research/bench/history/*.py 102windev:ycode/research/bench/history/
 [ "${1:-}" = --no-build ] || ssh 102windev "cd ycode && cmake --build build --config Debug -j 8" | grep -E " error |error C|LNK" || true
