@@ -7,6 +7,8 @@ for about 20 seconds so cancellation can be tested. If the permission is
 allowed, the agent really writes mock-output.txt in its working directory.
 """
 import json, os, re, sys, threading, time, uuid
+for _s in (sys.stdin, sys.stdout, sys.stderr):   # Windows: the console code page (936) otherwise, and a prompt in Korean ends the mock
+    _s.reconfigure(encoding="utf-8")
 
 out_lock = threading.Lock()
 pending = {}          # request id -> threading.Event + result slot
@@ -164,7 +166,7 @@ for line in sys.stdin:
         text = " ".join(b.get("text", "") for b in p.get("prompt", []))
         if os.environ.get("YCODE_DATA_DIR"):   # what it got and in which session, for the self tests (G28)
             s0 = sessions.get(p.get("sessionId"), {})
-            with open(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-acp-prompt.txt"), "w") as f:
+            with open(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-acp-prompt.txt"), "w", encoding="utf-8") as f:
                 f.write(("new " if s0.get("new") else "resumed ") + str(p.get("sessionId")) + "\n" + text)
         threading.Thread(target=run_prompt, args=(rid, p["sessionId"], text), daemon=True).start()
     elif m == "session/cancel":

@@ -6,6 +6,8 @@ as captured on 2026-11-27 (research/ycode-对话页优化设计.html 11).
 A message with "subagent" in it: an Agent tool call whose sub-agent reads a file and runs a command
 (its messages carry parent_tool_use_id), then hands its report back. Any other message: a short answer."""
 import json, sys, threading, time, uuid
+for _s in (sys.stdin, sys.stdout, sys.stderr):   # Windows: the console code page (936) otherwise, and a prompt in Korean ends the mock
+    _s.reconfigure(encoding="utf-8")
 
 SESSION = "mock-claude-" + uuid.uuid4().hex[:8]
 import os
@@ -280,5 +282,5 @@ for line in sys.stdin:
             sys.stderr.write("No conversation found with session ID: %s\n" % SESSION)
             sys.exit(1)
         if os.environ.get("YCODE_DATA_DIR"):   # the prompt as it came, for the agent-switch test
-            with open(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-claude-prompt.txt"), "w") as f: f.write(text)
+            with open(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-claude-prompt.txt"), "w", encoding="utf-8") as f: f.write(text)
         turn(text)

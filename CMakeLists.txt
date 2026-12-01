@@ -126,7 +126,7 @@ endif()
 
 add_executable(ycode ${YCODE_CORE_SOURCES} ${YCODE_UI_SOURCES} ${YCODE_PLATFORM_SOURCES})
 if(WIN32)
-    target_sources(ycode PRIVATE packaging/windows/ycode.rc)   # the executable's icon
+    target_sources(ycode PRIVATE packaging/windows/ycode.rc packaging/windows/ycode.manifest)   # its icon; UTF-8 as its code page
 endif()
 set_target_properties(ycode PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
 target_include_directories(ycode PRIVATE src third_party/wuffs third_party/cui/third_party)   # (stb_image_write: media/pngwrite.c)
@@ -152,6 +152,9 @@ if(APPLE)
     set_source_files_properties(src/os/tray_mac.m PROPERTIES COMPILE_FLAGS "-fobjc-arc")   # its menus built again and again: ARC frees them
 endif()
 add_executable(ycode-tray ${YC_TRAY})
+if(WIN32)
+    target_sources(ycode-tray PRIVATE packaging/windows/ycode.manifest)
+endif()
 set_target_properties(ycode-tray PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
 target_include_directories(ycode-tray PRIVATE src)
 target_link_libraries(ycode-tray PRIVATE uv_a yyjson)

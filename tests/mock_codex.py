@@ -9,6 +9,8 @@ first is announced the older way (collabAgentToolCall spawnAgent, with its promp
 0.16x does (subAgentActivity started / completed with agentThreadId and agentPath, no prompt; captured
 2026-11-27). Any other message: a short answer."""
 import json, sys, threading, time, uuid
+for _s in (sys.stdin, sys.stdout, sys.stderr):   # Windows: the console code page (936) otherwise, and a prompt in Korean ends the mock
+    _s.reconfigure(encoding="utf-8")
 
 LOCK = threading.Lock()
 BG = {}       # F5: commands left running: item id -> (turn, item)

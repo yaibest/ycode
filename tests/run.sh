@@ -12,8 +12,9 @@ fail=0
 export YCODE_SELFTEST_TIMEOUT=180   # a scenario that waits forever fails in 3 minutes, saying at which step
 export YCODE_WORKTREES_DIR="$WORK/worktrees"   # new worktrees here, not in ~/ycode/worktrees
 
-keep_out() {   # keep_out <line>: a failed check's whole output, in tmp/logs/fail-<line>.txt
-    printf '%s\n' "${out:-}" "${out2:-}" > "$ROOT/tmp/logs/fail-$1.txt" 2>/dev/null || true
+keep_out() {   # keep_out <line>: a failed check's whole output, in tmp/logs/fail-<group>-<line>.txt (the line in its group's file)
+    local gn=${g:-top}; gn=${gn##*/}; gn=${gn%.sh}
+    printf '%s\n' "${out:-}" "${out2:-}" > "$ROOT/tmp/logs/fail-$gn-$1.txt" 2>/dev/null || true
 }
 fresh() {   # a git repository and a data dir that knows the mock agent
     rm -rf "$WORK/proj" "$WORK/data" "$WORK/trash" && mkdir -p "$WORK/proj/src" "$WORK/data" "$WORK/shots" "$WORK/trash"

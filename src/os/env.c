@@ -16,6 +16,9 @@
 #include <sys/wait.h>
 #include <unistd.h>
 extern char **environ;
+#else
+#include <windows.h>
+#include "os/win32.h"
 #endif
 
 #define ENV_OUT_MAX (1u << 20)   /* A10: the login shell's output read at most (env is a few KB); past it the start's environment */
@@ -176,9 +179,16 @@ void yc_env_init(void) {
     const char *term = getenv("TERM");
     if (!(term && *term) && !capture_login_env()) common_path();
 #else
-    /* Windows GUI apps inherit the user environment from the shell (Explorer). */
-    extern char **_environ;
-    for (char **e = _environ; e && *e; e++) env_set(*e);
+    /* Windows GUI apps inherit the user environment from the shell (Explorer). Read wide and kept as UTF-8: the CRT's
+     * _environ is in the ANSI code page (936 here), where a value outside it is not UTF-8 and libuv's spawn refuses
+     * the whole block (EINVAL: every agent failed to start once one variable held Korean text). */
+    wchar_t *we = GetEnvironmentStringsW();
+    for (const wchar_t *p = we; p && *p; p += wcslen(p) + 1) {
+        char *kv = yc_utf8(p);
+        if (kv) env_set(kv);   /* ("=C:=C:\\…": a drive's folder, no name; env_set skips it) */
+        free(kv);
+    }
+    if (we) FreeEnvironmentStringsW(we);
 #endif
     if (!g_env) { g_env = calloc(1, sizeof(char *)); }
     yc_env_prepare();

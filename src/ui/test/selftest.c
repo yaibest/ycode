@@ -6225,6 +6225,10 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     fprintf(f, "{\"type\":\"session_meta\",\"payload\":{\"id\":\"codex-imp-1\",\"cwd\":\"%s\"}}\n", proj);
                     fprintf(f, "{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"older codex session\"}]}}\n");
                     fclose(f);
+                    uv_fs_t ut;   /* a minute older: both written in the same second, the list's order would be a toss-up */
+                    double old = (double)time(NULL) - 60;
+                    uv_fs_utime(NULL, &ut, path, old, old, NULL);
+                    uv_fs_req_cleanup(&ut);
                 }
                 snprintf(dir, sizeof dir, "%s/.claude/projects/-proj", home);
                 yc_mkdirs(dir);
