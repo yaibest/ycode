@@ -2,6 +2,7 @@
  * then the agent and its config options (mode, model, ...) as pickers.
  * The agent can change until the first message. */
 #include "ui/ui_internal.h"
+#include "base/util.h"   /* (strncasecmp under MSVC) */
 #include "text/fuzzy.h"
 #include "ui/res.h"
 #include "proto/link.h"

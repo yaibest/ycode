@@ -4,6 +4,8 @@
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 BIN=${1:-$ROOT/build/ycode}
+PY=${YCODE_TEST_PYTHON:-python3}   # Windows: python3 is the Store's stub there (docs/testing.md)
+ROOTW=$ROOT; command -v cygpath >/dev/null 2>&1 && ROOTW=$(cygpath -m "$ROOT")   # (paths a native program reads)
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/ycode-tests.XXXXXX")
 fail=0
 export YCODE_SELFTEST_TIMEOUT=180   # a scenario that waits forever fails in 3 minutes, saying at which step
@@ -14,7 +16,7 @@ fresh() {   # a git repository and a data dir that knows the mock agent
     (cd "$WORK/proj" && printf '# demo\n' > README.md && printf 'int main(void) { return 0; }\n' > src/main.c &&
         git init -q && git add . && git -c user.email=t@t -c user.name=t commit -qm init)
     git -C "$WORK/proj" config user.email t@t && git -C "$WORK/proj" config user.name t
-    printf '[{"id":"mock","name":"Mock agent","command":"python3","args":["-I","%s/tests/mock_acp.py"]},{"id":"mock-claude","name":"Mock Claude","command":"python3","args":["-I","%s/tests/mock_claude.py"],"driver":"claude"},{"id":"mock-codex","name":"Mock Codex","command":"python3","args":["-I","%s/tests/mock_codex.py"],"driver":"codex"}]' "$ROOT" "$ROOT" "$ROOT" > "$WORK/data/agents.json"
+    printf '[{"id":"mock","name":"Mock agent","command":"'"$PY"'","args":["-I","%s/tests/mock_acp.py"]},{"id":"mock-claude","name":"Mock Claude","command":"'"$PY"'","args":["-I","%s/tests/mock_claude.py"],"driver":"claude"},{"id":"mock-codex","name":"Mock Codex","command":"'"$PY"'","args":["-I","%s/tests/mock_codex.py"],"driver":"codex"}]' "$ROOTW" "$ROOTW" "$ROOTW" > "$WORK/data/agents.json"
 }
 
 run() {     # run <name> [VAR=value ...]
@@ -33,9 +35,9 @@ if [ -z "$bad" ]; then echo "ok    views use the kit, not CUI's widgets"
 else echo "FAIL  views call CUI widgets (use the kit)"; head -5 <<<"$bad"; fail=1; fi
 # the layers of src/ include only the layers below them, and the UI does not open the project's files
 # the interface's text: tr_table.c and tr_ids.h as the .ftl files make them (tools/gen-i18n.py)
-if python3 -I "$ROOT/tools/gen-brand-icons.py" --check; then echo "ok    agent marks table up to date"
+if "$PY" -I "$ROOT/tools/gen-brand-icons.py" --check; then echo "ok    agent marks table up to date"
 else echo "FAIL  agent marks table (run tools/gen-brand-icons.py)"; fail=1; fi
-if python3 -I "$ROOT/tools/gen-i18n.py" --check; then echo "ok    interface text tables up to date"
+if "$PY" -I "$ROOT/tools/gen-i18n.py" --check; then echo "ok    interface text tables up to date"
 else echo "FAIL  interface text tables (run tools/gen-i18n.py)"; fail=1; fi
 # T2: every self-test option (YCODE_SELFTEST_<NAME> in selftest.c) is run here, by its whole name or as sock's <scenario>;
 # the ones only for looking by hand are listed with why
@@ -180,7 +182,7 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
       YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_SETTINGS=1 "$BIN" 2>&1)
 out2=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_SETTINGS=1 "$BIN" 2>&1)
-if grep -q "selftest: settings stored=13 rows=7 found=4 sticky=0 lang=en-US shown=1" <<<"$out" && grep -q "selftest: settings stored=15 " <<<"$out2" \
+if grep -q "selftest: settings stored=13 rows=9 found=4 sticky=0 lang=en-US shown=1" <<<"$out" && grep -q "selftest: settings stored=15 " <<<"$out2" \
    && grep -q "selftest: passed" <<<"$out$out2" && ! grep -q Sanitizer <<<"$out$out2"
 then echo "ok    settings window"
 else echo "FAIL  settings window"; grep "selftest: settings\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out$out2" | head -5; fail=1; fi
@@ -409,12 +411,12 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: search hits=[1-9]" <<<"$out" && grep -q "selftest: search opened=.* selected=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" \
    && ! grep -q Sanitizer <<<"$out"; then echo "ok    search across the folder"
 else echo "FAIL  search across the folder"; grep "selftest: search\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
-python3 -I "$ROOT/tests/kitty_png.py" "$WORK/kitty.sh"
+"$PY" -I "$ROOT/tests/kitty_png.py" "$WORK/kitty.sh"
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_TERM=1 YCODE_SELFTEST_TERM_CMD="sh $WORK/kitty.sh"$'\r' "$BIN" 2>&1)
 if grep -q "selftest: terminal images=1" <<<"$out" && grep -q "selftest: passed" <<<"$out"; then echo "ok    terminal Kitty image"
 else echo "FAIL  terminal Kitty image"; grep "selftest\|Sanitizer" <<<"$out" | head -5; fail=1; fi
-python3 -I -c "import sys; open(sys.argv[1], 'w').write(''.join('line %d of a large file\n' % (i + 1) for i in range(200000)))" "$WORK/proj/big.log"
+"$PY" -I -c "import sys; open(sys.argv[1], 'w').write(''.join('line %d of a large file\n' % (i + 1) for i in range(200000)))" "$WORK/proj/big.log"
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=big.log YCODE_SELFTEST_FILE_LINE=150000 "$BIN" 2>&1)
 first=$(sed -n 's/.*selftest: preview kind=3 lines=200000 shown=[1-9][0-9]* spans=[0-9]* first=line \([0-9]*\) .*/\1/p' <<<"$out")
@@ -423,7 +425,7 @@ else echo "FAIL  large file, read by line"; grep "selftest\|Sanitizer" <<<"$out"
 #@ group 25
 fresh
 run "a base for this group"
-python3 -I -c "import sys; open(sys.argv[1], 'w').write(''.join('line %d of a large file\n' % (i + 1) for i in range(200000)))" "$WORK/proj/big.log"
+"$PY" -I -c "import sys; open(sys.argv[1], 'w').write(''.join('line %d of a large file\n' % (i + 1) for i in range(200000)))" "$WORK/proj/big.log"
 # written over in place while open: the editor's copy is its own, and it opens the new text
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=big.log YCODE_SELFTEST_FILE_LINE=150000 YCODE_SELFTEST_REWRITE=1 "$BIN" 2>&1)
@@ -818,7 +820,7 @@ if grep -q "selftest: history ms=[0-9]* fast=1" <<<"$out" && grep -q "selftest: 
 then echo "ok    start: threads and the open file show without waiting for the login shell, git's marks after"
 else echo "FAIL  start: threads wait for the shell"; grep "selftest: history\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; fail=1; fi
 # back to an editor tab: the file is drawn on its first frame, scrolled where it was (no empty frame while it is read)
-python3 -I -c "import sys; open(sys.argv[1], 'w').write(''.join('int v%d = %d;\n' % (i, i) for i in range(300)))" "$WORK/proj/src/long.c"
+"$PY" -I -c "import sys; open(sys.argv[1], 'w').write(''.join('int v%d = %d;\n' % (i, i) for i in range(300)))" "$WORK/proj/src/long.c"
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FOCUS=1 YCODE_SELFTEST_FILE=src/long.c YCODE_SELFTEST_TABSWITCH=1 "$BIN" 2>&1)
 rm -f "$WORK/proj/src/long.c"
@@ -1118,7 +1120,7 @@ else echo "FAIL  a request answered from the thread list"; grep "selftest: askro
 #@ group 8
 fresh
 run "a thread to make long"              YCODE_SELFTEST_FILE=README.md
-python3 -I "$ROOT/research/bench/history/inflate.py" "$WORK/data/state.sqlite" 1 3000
+"$PY" -I "$ROOT/research/bench/history/inflate.py" "$WORK/data/state.sqlite" 1 3000
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_LONG=1 "$BIN" 2>&1)
 if grep -Eq "selftest: long open items=3000 built=([0-9]+) loaded=\1 at_end=1" <<<"$out" && grep -Eq "selftest: long middle built=([0-9]+) loaded=\1 " <<<"$out" &&
@@ -1222,7 +1224,7 @@ kill -0 "$old_pid" 2>/dev/null && { echo "FAIL  socket: the old busy core did no
 fresh
 rm -rf "$WORK/profiles" && mkdir -p "$WORK/profiles/shared" "$WORK/profiles/cc/projects" "$WORK/profiles/ca" "$WORK/profiles/cb"
 ln -s "$WORK/profiles/shared" "$WORK/profiles/ca/projects" && ln -s "$WORK/profiles/shared" "$WORK/profiles/cb/projects"
-python3 -I - "$WORK/data/agents.json" "$WORK/profiles" <<'PY'
+"$PY" -I - "$WORK/data/agents.json" "$WORK/profiles" <<'PY'
 import json, sys
 path, w = sys.argv[1], sys.argv[2]
 agents = json.load(open(path))
@@ -1245,7 +1247,7 @@ else echo "FAIL  profiles: accounts and providers of one CLI, a thread switched 
 #@ group 12
 fresh
 run "base for the providers"
-python3 -I "$ROOT/tests/mock_api.py" "$WORK/api-port" & api_pid=$!
+"$PY" -I "$ROOT/tests/mock_api.py" "$WORK/api-port" & api_pid=$!
 for i in $(seq 1 50); do [ -s "$WORK/api-port" ] && break; sleep 0.1; done
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_PROVIDERS=1 YCODE_TEST_API_PORT="$(cat "$WORK/api-port")" YCODE_TEST_KEY=test-key "$BIN" 2>&1)
@@ -1288,7 +1290,7 @@ ls "$WORK/data"/curl-*.cfg >/dev/null 2>&1 && { echo "FAIL  providers: a curl co
 #@ group 16
 fresh
 mkdir -p "$WORK/la" "$WORK/lc" "$WORK/lm" && touch "$WORK/lm/manual"   # lm: its sign-in finishes only by the address pasted
-python3 -I - "$WORK/data/agents.json" "$WORK" <<'PY'
+"$PY" -I - "$WORK/data/agents.json" "$WORK" <<'PY'
 import json, sys
 path, w = sys.argv[1], sys.argv[2]
 agents = json.load(open(path))
@@ -1367,17 +1369,17 @@ if [ "$after" -lt "$left" ]   # its branch (nothing of its own) deleted by the s
 then echo "ok    worktree: a delete cut short by a crash finishes at the next start"
 else echo "FAIL  worktree: crash while deleting (branches $left, then $after)"; fail=1; fi
 # C4: quitting while a push hangs 30 s (fake git): the process is out within 3 s of asking
-s0=$(python3 -c 'import time;print(time.time())')
+s0=$("$PY" -c 'import time;print(time.time())')
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_QUITPUSH=1 YCODE_TEST_BIN="$WORK/bin" YCODE_REAL_GIT="$(command -v git)" YCODE_FAKE_GIT_SLOW=30 "$BIN" 2>&1 \
-      | python3 -c 'import sys,time
+      | "$PY" -c 'import sys,time
 t=None
 for l in sys.stdin:
     sys.stdout.write(l)
     if "quitpush asked" in l: t=time.time()
 print("quitpush took=%.1f" % (time.time()-t if t else 99))')
 took=$(sed -n 's/^quitpush took=\([0-9.]*\)/\1/p' <<<"$out")
-if grep -q "selftest: passed" <<<"$out" && python3 -c "import sys; sys.exit(0 if float('$took') < 3 else 1)"
+if grep -q "selftest: passed" <<<"$out" && "$PY" -c "import sys; sys.exit(0 if float('$took') < 3 else 1)"
 then echo "ok    quit: out in ${took} s with a push hanging"
 else echo "FAIL  quit with a push hanging (took $took s)"; fail=1; fi
 # C5: a push hanging (fake git) cancelled from the Git view: answered within 3 s, its git gone
@@ -1614,6 +1616,14 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: wtsetup asked=1 ran=1 failed_card=1 went=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    worktree setup: asked, run before the agent; a failure's card"
 else echo "FAIL  worktree setup"; grep "selftest: wtsetup\|Sanitizer\|gave up" <<<"$out" | head -4; fail=1; fi
+# lint step 5: F2 renames a local at its 3 uses in its function; word completion's ghost, Tab takes it (shot rename)
+printf 'def area(width, height):\n    size = width * height\n    total = size + 1\n    return size * total\n' > "$WORK/proj/src/ren.py"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=src/ren.py YCODE_SELFTEST_FOCUS=1 YCODE_SELFTEST_RENAME=1 "$BIN" 2>&1)
+rm -f "$WORK/proj/src/ren.py"
+if grep -q "selftest: rename picked=3 renamed=1 ghost=1 took=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    editor: F2 renames a local in its block; a word completed with Tab"
+else echo "FAIL  editor: rename in block, word completion"; grep "selftest: rename\|Sanitizer\|gave up" <<<"$out" | head -4; printf '%s\n' "$out" > "$ROOT/tmp/logs/rename-out.txt"; fail=1; fi
 # worktree step 6: the Storage page: a worktree and a stray folder listed (shot storage); deleted, then restored
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_STORAGE=1 "$BIN" 2>&1)

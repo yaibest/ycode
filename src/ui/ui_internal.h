@@ -56,6 +56,7 @@
  *     fold.c      the file's blocks, folds and their motion, rows
  *     park.c      documents opened (a large one on a thread of its own), parked, closed, backed up; disk changes
  *     edmenu.c    the context menu's actions
+ *     complete.c  word completion (Tab), F2 rename in the block (lint step 5)
  *     docsync.c   a file changing on disk: one undoable step, merged with unsaved edits
  *     nav.c       go to definition, find usages
  *     mdpreview.c the Markdown preview: the text 880 at most, centered; its outline (dashes, a list on hover, pinned)
@@ -538,7 +539,7 @@ enum { UI_K_NONE = 0, UI_K_NEW_THREAD, UI_K_GO_TO_FILE, UI_K_COMMANDS, UI_K_FIND
        UI_K_THREADS, UI_K_VIEW_FILES, UI_K_VIEW_SEARCH, UI_K_VIEW_GIT, UI_K_CHANGES, UI_K_FILES_BESIDE, UI_K_COMMIT,
        UI_K_SAVE, UI_K_FIND, UI_K_REPLACE, UI_K_COMMENT, UI_K_FOLD, UI_K_UNFOLD, UI_K_DEFINITION, UI_K_USAGES,
        UI_K_SELECT_NEXT, UI_K_BOOKMARK, UI_K_BOOKMARKS, UI_K_FORMAT, UI_K_CUT, UI_K_COPY, UI_K_PASTE, UI_K_COPY_REFERENCE,
-       UI_K_UNDO, UI_K_REDO, UI_K_SELECT_ALL, UI_K_SETTINGS, UI_K_BACK, UI_K_FORWARD, UI_K_NEXT_PROBLEM, UI_K_PREV_PROBLEM, UI_K_COUNT };
+       UI_K_UNDO, UI_K_REDO, UI_K_SELECT_ALL, UI_K_SETTINGS, UI_K_BACK, UI_K_FORWARD, UI_K_NEXT_PROBLEM, UI_K_PREV_PROBLEM, UI_K_RENAME, UI_K_COUNT };
 const char *ui_keys(int k);                      /* "⇧⌘P" (macOS) or "Ctrl+Shift+P"; NULL for none (UI_K_NONE) */
 const char *ui_tip(const char *label, int k);    /* "label  keys", for a tooltip */
 const char *ui_key_name(int k);                  /* what the shortcut does, in the current language; NULL none */
@@ -666,6 +667,11 @@ int ui_themes_bad(int i, const char **name, const char **why);   /* the files no
 int ui_themes_more(void);                                /* the files left out past the limit */
 void ui_storage_page(cui_ctx *ui);                       /* storageview.c: the settings' Storage page (worktree step 6) */
 int ui_storage_test(int *loose);
+int ui_editor_test_rename(void);                         /* editor/complete.c: F2, the uses selected */
+void ui_editor_test_one_caret(void);
+bool ui_editor_test_editable(void);                      /* the front editor is src/ren.py's, with its history */
+const char *ui_editor_test_ghost(void);                  /* word completion's ghost this frame */
+bool ui_editor_test_tab(cui_ctx *ui);                    /* Tab taking it */
 int64_t ui_storage_test_id(const char *path);
 int64_t ui_storage_test_id_state(const char *path, int *state);                         /* self test: the worktree rows built, the loose folders listed */
 void ui_files_test_csv(int *rows, int *cols);           /* files.c (F14), self test: the table's rows and columns as last built */

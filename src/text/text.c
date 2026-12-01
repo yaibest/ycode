@@ -178,7 +178,7 @@ static size_t after_break(const yc_text *t, size_t k) {
         size_t ll = x->l ? x->l->sum_len : 0;
         if (k <= x->nl) {
             const char *p = x->p;
-            for (size_t i = 0; i < k; i++) p = memchr(p, '\n', (size_t)(x->p + x->len - p)) + 1;
+            for (size_t i = 0; i < k; i++) p = (const char *)memchr(p, '\n', (size_t)(x->p + x->len - p)) + 1;
             return base + ll + (size_t)(p - x->p);
         }
         k -= x->nl;

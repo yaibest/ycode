@@ -34,6 +34,8 @@ editor-problem-yaml-tab = A tab in the indentation: YAML indents with spaces onl
 editor-problem-dup-def = “{ $name }” is defined twice here.
 editor-problem-unreachable = Never runs: it comes after { $kw }.
 editor-problem-unused = “{ $name }” is never used.
+editor-problem-missing-file = Nothing at { $path }.
+editor-problem-missing-anchor = No heading for { $anchor }.
 editor-fix-head = Fix these problems in { $path }:
 editor-fix-more = { $n ->
     [one] (and one more)

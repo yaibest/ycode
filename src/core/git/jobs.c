@@ -6,6 +6,7 @@
  * request replaces one still waiting; what changes a repository is kept and
  * runs in order with the others on that repository (its serial key). */
 #include "core/core_internal.h"
+#include "core/fs/checkers.h"
 #include "syntax/lint.h"
 #include "syntax/syntax.h"
 #include "core/git/gitops.h"
@@ -448,7 +449,7 @@ void yc_job_checkpoint(yc_thread *t, int turn, void (*done)(int64_t thread, void
 #define LINT_SECONDS 20.0
 #define LINT_CAP 64
 
-typedef struct { int files, added, removed, problems, linted; double t0; yc_buf list; } turn_count;
+typedef struct { int files, added, removed, problems, linted; double t0; yc_buf list; const char *root; } turn_count;
 
 static void line_of(const char *text, uint32_t line, const char **s, size_t *n) {   /* a line's text, its leading blanks off */
     const char *p = text;
@@ -469,6 +470,10 @@ static void turn_problems(turn_count *c, const char *path, const char *old_text,
     yc_problem *now = malloc(sizeof *now * LINT_CAP), *was = malloc(sizeof *was * LINT_CAP);
     if (!now || !was) abort();   /* small: fatal when it fails */
     int k = yc_lint(new_text, nn, lang, path, now, LINT_CAP), w = on <= YC_LINT_MAX_BYTES ? yc_lint(old_text, on, lang, path, was, LINT_CAP) : 0;
+    if (c->root) {   /* lint step 5: references to files that are not there (the old text's against the same disk: only new ones count) */
+        k += yc_check_refs(c->root, path, new_text, nn, lang, now + k, LINT_CAP - k);
+        if (on <= YC_LINT_MAX_BYTES) w += yc_check_refs(c->root, path, old_text, on, lang, was + w, LINT_CAP - w);
+    }
     for (int i = 0; i < k; i++) {
         if (now[i].level > YC_PROB_WARNING) continue;   /* TODOs are not the turn's problems */
         const char *ls;
@@ -516,6 +521,7 @@ static void turn_end_work(job *j) {
     char *before = checkpoint_ref(j, j->turn - 1);
     turn_count c = { 0 };
     c.t0 = yc_now();
+    c.root = j->path;
     if (yc_git_ref_exists(j->path, before)) {
         char *e = yc_git_changes_between(j->path, before, j->a, count_turn_file, &c);
         free(e);   /* not counted: nothing waits for review */

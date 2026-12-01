@@ -18,6 +18,7 @@
 #include <stdio.h>
 #include <sys/stat.h>
 #include <uv.h>
+#undef small   /* (Windows: uv.h brings windows.h, whose rpcndr.h defines small; kit's .small option needs the word) */
 #include <stdlib.h>
 #include <string.h>
 
@@ -62,6 +63,10 @@ typedef struct {
     unsigned long last_version;
     const yc_text *last_text;
 } ed_fd_state;
+
+/* the words of a document, for word completion (complete.c): sorted, each with its count */
+typedef struct { char *blob; uint32_t *off, *count; int n; } ed_words;
+#define ED_WANT_WORDS 0x100u   /* in the analysis's lint flags: the words too (the setting editor.wordComplete) */
 
 typedef struct ed_doc {
     int64_t root;
@@ -116,6 +121,9 @@ typedef struct ed_doc {
     const void *blk_text;
     unsigned long blk_version;
     unsigned blk_lint;            /* the lint flags its problems were worked out with (the hints setting changed: again) */
+    ed_words words;               /* with the blocks, when word completion is on */
+    char ghost[128];              /* word completion: the rest of the word shown after the caret this frame, "" none */
+    size_t ghost_off;             /* Esc put it away with the caret here (+1), 0 none */
     struct sticky_hit sticky_hit[5];   /* the pinned rows last frame, outermost first; y from the canvas top */
     int nsticky_hit;
     struct chip_hit chip_hit[64];      /* the folded chips drawn last frame */
@@ -180,11 +188,17 @@ typedef struct { int key; bool shift, alt, cmd; const char *text; size_t n; } ed
 #define AN_INLINE (64u << 10)   /* texts this small: worked out at once on the UI thread (about a tenth of a ms) */
 #define AN_SETTLE 0.3           /* a larger one: after its text has not changed for this long (the old result shown meanwhile) */
 typedef struct { uint64_t uid; unsigned long ver; bool has_blocks, has_syms; yc_fold *blk; int nblk; yc_symbol *syms; int nsyms;
-                 yc_problem *probs; int nprobs; } ed_an_result;   /* probs: with the blocks */
+                 yc_problem *probs; int nprobs; ed_words words; } ed_an_result;   /* probs, words: with the blocks */
 #define ED_PROBLEMS 256   /* problems kept a document (lint); past them the rest not shown */
 int ed_lint(const char *text, size_t n, const yc_language *lang, const char *path, unsigned flags, yc_problem **out);
 const char *ed_problem_text(const yc_problem *pr);   /* editor.c: what it says */
 void ed_pick_problems(void);   /* fold.c: D.sp, D.nsp for this frame */
+void ed_words_build(const char *text, size_t n, ed_words *w);   /* complete.c (any thread) */
+void ed_words_free(ed_words *w);
+const char *ed_words_best(const ed_words *w, const char *prefix, size_t pn);
+void ed_complete_frame(void);                  /* D.ghost for this frame */
+bool ed_complete_key(cui_ctx *ui, int key);    /* Tab takes the ghost, Esc puts it away */
+int ed_rename_in_block(void);                  /* F2: the uses of the name at the caret in its block, selected; how many */
 bool ed_fix_problems(void);    /* edmenu.c: the problems into the composer of the folder's thread (not sent) */   /* analysis.c: sorted by line */
 /* text is taken (freed by the analysis); false: no thread (it was freed: work it out inline) */
 bool ed_an_submit(uint64_t uid, unsigned long ver, char *text, size_t n, const yc_language *lang, const yc_language *sym_lang,

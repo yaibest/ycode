@@ -2,8 +2,19 @@
 #ifndef YC_UNIT_H
 #define YC_UNIT_H
 #include <stdio.h>
+#include <time.h>
+#ifdef _MSC_VER   /* POSIX's time calls under MSVC's names */
+#define timegm _mkgmtime
+static struct tm *unit_gmtime_r(const time_t *t, struct tm *out) { return gmtime_s(out, t) ? NULL : out; }
+#define gmtime_r unit_gmtime_r
+#endif
 
 extern int unit_checks, unit_failures;
+
+/* a fresh folder under the temporary directory, "<tmp>/<prefix>-XXXXXX" made (main.c); NULL when it fails. And one
+ * removed with what is in it */
+char *unit_tmpdir(char *buf, size_t cap, const char *prefix);
+void unit_rmtree(const char *dir);
 #define CHECK(cond) do { unit_checks++; if (!(cond)) { unit_failures++; printf("  FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); } } while (0)
 
 void test_regex(void);

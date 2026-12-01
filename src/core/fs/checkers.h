@@ -13,6 +13,9 @@ enum { YC_CHK_GCC = 0, YC_CHK_NODE, YC_CHK_BASHN };   /* how a checker's output 
 #define YC_CHK_OUT_MAX (256u << 10)                  /* its output read; past it, the rest left */
 
 /* the problems a checker's output (n bytes) names, at most cap; source its name */
+/* lint step 5: the relative references of a file (root/rel, its text) looked for on disk: missing files, missing
+ * anchors in other Markdown files; at most cap into out; returns how many. Reads files: a worker's */
+int yc_check_refs(const char *root, const char *rel, const char *text, size_t len, const yc_language *lang, yc_problem *out, int cap);
 int yc_checker_parse(int kind, const char *out, size_t n, const char *source, yc_problem *p, int cap);
 
 #endif

@@ -124,8 +124,11 @@ static bool surely_twice(const src *x, const yc_symbol *a, const yc_symbol *b, c
             if (*q == '@' || !strncmp(q, "#[", 2) || !strncmp(q, "#if", 3) || !strncmp(q, "#el", 3)) return false;   /* decorated; cfg; a branch */
         }
     }
+    code_of(x, b->line, true, buf, cap);
+    int ind_b = indent_of(buf);
     code_of(x, a->line, true, buf, cap);
     int ind = indent_of(buf);
+    if (ind != ind_b) return false;   /* (an object literal's method beside a function: not one scope) */
     for (int l = a->line + 1; l < b->line; l++) {
         size_t n = code_of(x, l, true, buf, cap);
         if (!n) continue;
@@ -151,6 +154,7 @@ static void dup_defs(const src *x, const yc_language *lang, yc_lint_sink *s) {
         yc_symbol *y = &sy[i];
         if (!y->name || !*y->name || !strcmp(y->name, "_") || y->kind == YC_SYM_VARIABLE || y->kind == YC_SYM_HEADING || y->kind == YC_SYM_SECTION || y->kind == YC_SYM_MODULE) continue;
         if (!strcmp(x->id, "go") && !strcmp(y->name, "init")) continue;   /* Go: init may be many */
+        if (y->kind == YC_SYM_TYPE && (!strcmp(x->id, "typescript") || !strcmp(x->id, "javascript"))) continue;   /* declaration merging */
         if (!strcmp(x->id, "c") && (y->col > 0 && y->line < x->nlines && (x->t[x->start[y->line]] == ' ' || x->t[x->start[y->line]] == '\t')))
             continue;   /* C: only the top level defines (inside a function: a macro's block, cui_row(...) { }) */
         v[nv++] = y;

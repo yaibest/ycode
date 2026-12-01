@@ -37,4 +37,9 @@ double yc_now(void);                            /* seconds, wall clock */
 char *yc_base64(const unsigned char *data, size_t len);
 const char *yc_image_mime(const char *path);    /* "image/png" ... or NULL when not an image */
 
+#ifdef _MSC_VER   /* POSIX's names MSVC spells otherwise */
+#define strncasecmp _strnicmp
+#define strcasecmp _stricmp
+#endif
+
 #endif

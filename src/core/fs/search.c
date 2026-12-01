@@ -19,6 +19,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#ifndef S_ISREG   /* (MSVC) */
+#define S_ISREG(m) (((m) & S_IFMT) == S_IFREG)
+#endif
 #include <uv.h>
 
 #define SEARCH_FILE_MAX (4u << 20)

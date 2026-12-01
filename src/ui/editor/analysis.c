@@ -36,7 +36,7 @@ static struct {
     long runs;         /* jobs worked out (the self tests and the bench read it) */
 } AN;
 
-static void result_free(ed_an_result *r) { free(r->blk); free(r->probs); yc_symbols_free(r->syms, r->nsyms); memset(r, 0, sizeof *r); }
+static void result_free(ed_an_result *r) { free(r->blk); free(r->probs); yc_symbols_free(r->syms, r->nsyms); ed_words_free(&r->words); memset(r, 0, sizeof *r); }
 
 static int prob_cmp(const void *a, const void *b) {
     const yc_problem *x = a, *y = b;
@@ -71,6 +71,7 @@ static void an_main(void *arg) {
             r.has_blocks = true;
             r.nblk = yc_fold_ranges(j.text, j.n, j.lang, 4, &r.blk);
             r.nprobs = ed_lint(j.text, j.n, j.lang, j.path, j.lint_flags, &r.probs);
+            if (j.lint_flags & ED_WANT_WORDS) ed_words_build(j.text, j.n, &r.words);
         }
         if (j.syms) { r.has_syms = true; r.nsyms = yc_symbols(j.text, j.n, j.sym_lang, &r.syms); }
         free(j.text);

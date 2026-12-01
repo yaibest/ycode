@@ -507,8 +507,8 @@ static char *image_blob(uint8_t *bytes, size_t got, int want, size_t *n, char **
     free(bytes);
     if (!ok) { *err = yc_strdup(YC_T("core-image-too-large")); return NULL; }   /* broken, or past the decoder's limits */
     uint32_t side = want < 64 ? 64 : want > 2048 ? 2048 : (uint32_t)want, sw = w, sh = h;   /* B8: at most 16.7 MB of pixels */
-    uint8_t *small = yc_image_shrink(px, w, h, side, &sw, &sh);
-    if (small) { free(px); px = small; } else { sw = w; sh = h; }
+    uint8_t *shrunk = yc_image_shrink(px, w, h, side, &sw, &sh);
+    if (shrunk) { free(px); px = shrunk; } else { sw = w; sh = h; }
     char head[96];
     int hn = snprintf(head, sizeof head, "%u\t%u\t%u\t%u\n", sw, sh, w, h);
     size_t pn = (size_t)sw * sh * 4;

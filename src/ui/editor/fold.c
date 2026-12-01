@@ -39,6 +39,12 @@ static void set_probs(yc_problem *p, int n) {   /* with the blocks: the same ver
     D.nprobs = n;
 }
 
+static void set_words(ed_words *w) {   /* taken */
+    ed_words_free(&D.words);
+    D.words = *w;
+    memset(w, 0, sizeof *w);
+}
+
 static void set_syms(yc_symbol *syms, int n, unsigned long v) {
     yc_symbols_free(D.syms, D.nsyms);
     D.syms = syms;
@@ -65,7 +71,7 @@ void ed_an_collect(void) {
         ed_doc *was = ed;
         ed = d;
         D.an_pending = 0;
-        if (r.has_blocks) { set_blocks(r.blk, r.nblk, r.ver); r.blk = NULL; r.nblk = 0; set_probs(r.probs, r.nprobs); r.probs = NULL; r.nprobs = 0; }
+        if (r.has_blocks) { set_blocks(r.blk, r.nblk, r.ver); r.blk = NULL; r.nblk = 0; set_probs(r.probs, r.nprobs); r.probs = NULL; r.nprobs = 0; set_words(&r.words); }
         if (r.has_syms) { set_syms(r.syms, r.nsyms, r.ver); r.syms = NULL; r.nsyms = 0; }
         ed = was;
         ed_an_result_free(&r);
@@ -84,7 +90,7 @@ void ed_an_want(bool syms) {
     if (!D.uid) D.uid = ++uid_next;
     unsigned long v = D.hist ? yc_history_version(D.hist) : 0;
     if (v != D.seen_ver) { D.seen_ver = v; D.edit_at = t0; }
-    unsigned lint = ui_pref(PREF_PROBLEM_HINTS) ? YC_LINT_HINTS : 0;
+    unsigned lint = (ui_pref(PREF_PROBLEM_HINTS) ? YC_LINT_HINTS : 0) | (ui_pref(PREF_WORD_COMPLETE) ? ED_WANT_WORDS : 0);
     bool blocks_due = !(D.blk_text == (const void *)D.text && D.blk_version == v && D.blk_lint == lint);
     if (blocks_due) D.blk_lint = lint;
     bool syms_due = syms && !(D.syms_done && D.syms_text == (const void *)D.text && D.syms_ver == v);
@@ -116,6 +122,9 @@ void ed_an_want(bool syms) {
         yc_problem *pr = NULL;
         int np = ed_lint(all, n, D.lang, D.path, lint, &pr);
         set_probs(pr, np);
+        ed_words w = { 0 };
+        if (lint & ED_WANT_WORDS) ed_words_build(all, n, &w);
+        set_words(&w);
     }
     if (want_syms) { yc_symbol *s = NULL; int ns = yc_symbols(all, n, sl, &s); set_syms(s, ns, v); }
     free(all);

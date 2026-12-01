@@ -13,6 +13,7 @@ cmd-close-tab = Close the tab
 cmd-back = Go back
 cmd-forward = Go forward
 cmd-next-problem = Next problem
+cmd-rename = Rename in this block
 cmd-prev-problem = Previous problem
 cmd-threads = Show or hide the threads
 cmd-layout-ide = Layout: IDE

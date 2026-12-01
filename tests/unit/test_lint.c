@@ -3,6 +3,8 @@
  * bracket rule trusts; the rule is not made laxer. */
 #include "unit.h"
 #include "syntax/lint.h"
+#include "core/fs/checkers.h"
+#include <stdio.h>
 #include "syntax/syntax.h"
 #include "base/util.h"
 #include <stdio.h>
@@ -18,6 +20,96 @@ static int has(const yc_problem *p, int n, int rule) { for (int i = 0; i < n; i+
 
 static int hints_of(const char *text, const char *name, yc_problem *p, int cap) {
     return yc_lint_ex(text, strlen(text), yc_syn_detect(name), name, p, cap, YC_LINT_HINTS);
+}
+
+static void put_file(const char *dir, const char *name, const char *text) {
+    char *p = yc_printf("%s/%s", dir, name);
+    char *slash = strrchr(p, '/');
+    *slash = 0;
+    yc_mkdirs(p);
+    *slash = '/';
+    FILE *f = fopen(p, "wb");
+    if (f) { fputs(text, f); fclose(f); }
+    free(p);
+}
+
+static void step5(void) {   /* lint step 5: references by relative paths; anchors */
+    yc_problem p[16];
+    yc_lint_ref r[16];
+    int n;
+    n = yc_lint_refs("#include \"./a.h\"\n#include \"b.h\"\n#include <c.h>\n// #include \"./no.h\"\n", 66, yc_syn_detect("x.c"), r, 16);
+    CHECK(n == 1 && r[0].kind == YC_REF_FILE && !strcmp(r[0].target, "./a.h") && r[0].col == 10);
+    const char *js = "import a from './a'\nimport { b } from \"../b.js\"\nconst c = require('./c')\nconst d = await import('./d')\nimport e from 'e'\nconst s = './not-an-import'\n";
+    n = yc_lint_refs(js, strlen(js), yc_syn_detect("x.ts"), r, 16);
+    CHECK(n == 4 && r[0].kind == YC_REF_MODULE && !strcmp(r[1].target, "../b.js") && !strcmp(r[3].target, "./d"));
+    n = yc_lint_refs("from .mod import x\nfrom ..pkg.sub import y\nfrom . import z\nimport os\n", 64, yc_syn_detect("x.py"), r, 16);
+    CHECK(n == 2 && r[0].kind == YC_REF_PYMOD && !strcmp(r[0].target, ".mod") && !strcmp(r[1].target, "..pkg.sub"));
+    const char *md = "# Title\nSee [b](docs/b.md#part-two), ![i](img.png \"t\"), [w](https://x.y/z), [h](#title), [g](#gone).\n```\n[c](nope.md)\n```\n[ref]: ./r.md\n";
+    n = yc_lint_refs(md, strlen(md), yc_syn_detect("x.md"), r, 16);
+    CHECK(n == 5 && !strcmp(r[0].target, "docs/b.md#part-two") && !strcmp(r[1].target, "img.png") && !strcmp(r[4].target, "./r.md"));
+    n = lint_of(md, "x.md", p, 16);
+    CHECK(n == 1 && p[0].rule == YC_RULE_MISSING_ANCHOR && !strcmp(p[0].arg, "#gone"));
+    CHECK(yc_md_has_anchor("## Part Two: the *end*\n## Part Two: the *end*\n", 46, "part-two-the-end-1"));
+    CHECK(yc_md_has_anchor("## 第一步：准备\n", strlen("## 第一步：准备\n"), "第一步准备"));
+    CHECK(yc_md_has_anchor("Setext\n======\n<a id=\"here\"></a>\n", 32, "here") && yc_md_has_anchor("Setext\n======\n", 14, "setext"));
+    CHECK(!yc_md_has_anchor("# One\n", 6, "two"));
+    n = lint_of("# A\r\n\r\n## B\r\n[x](#b) [y](#c)\r\n", "w.md", p, 16);   /* CRLF lines */
+    CHECK(n == 1 && !strcmp(p[0].arg, "#c") && p[0].line == 3);
+    /* the core's look on disk */
+    char dir[1024];
+    if (!unit_tmpdir(dir, sizeof dir, "ycode-refs")) { CHECK(false); return; }
+    put_file(dir, "src/a.h", "");
+    put_file(dir, "src/a.ts", "");
+    put_file(dir, "src/lib/index.ts", "");
+    put_file(dir, "pkg/__init__.py", "");
+    put_file(dir, "pkg/mod.py", "");
+    put_file(dir, "docs/b.md", "# B\n## Part two\n");
+    const char *c_text = "#include \"./a.h\"\n#include \"./missing.h\"\n";
+    n = yc_check_refs(dir, "src/x.c", c_text, strlen(c_text), yc_syn_detect("x.c"), p, 16);
+    CHECK(n == 1 && p[0].rule == YC_RULE_MISSING_FILE && p[0].line == 1 && !strcmp(p[0].arg, "./missing.h"));
+    const char *ts = "import a from './a.js'\nimport l from './lib'\nimport m from './nope'\n";
+    n = yc_check_refs(dir, "src/x.ts", ts, strlen(ts), yc_syn_detect("x.ts"), p, 16);
+    CHECK(n == 1 && p[0].line == 2);
+    const char *py = "from .mod import x\nfrom .gone import y\n";
+    n = yc_check_refs(dir, "pkg/x.py", py, strlen(py), yc_syn_detect("x.py"), p, 16);
+    CHECK(n == 1 && p[0].line == 1);
+    const char *mdd = "[ok](docs/b.md#part-two) [bad](docs/b.md#part-three) [no](docs/c.md) [web](http://x/y.md)\n";
+    n = yc_check_refs(dir, "README.md", mdd, strlen(mdd), yc_syn_detect("README.md"), p, 16);
+    CHECK(n == 2 && p[0].rule == YC_RULE_MISSING_ANCHOR && !strcmp(p[0].arg, "#part-three") && p[1].rule == YC_RULE_MISSING_FILE);
+    unit_rmtree(dir);
+}
+
+static long doc_refs_bad;
+static void doc_refs_dir(const char *root, const char *rel, int depth) {   /* ycode's docs: no link to nowhere */
+    if (depth > 6) return;
+    char *dir = yc_printf("%s/%s", root, rel);
+    uv_fs_t req;
+    if (uv_fs_scandir(NULL, &req, dir, 0, NULL) >= 0) {
+        uv_dirent_t e;
+        while (uv_fs_scandir_next(&req, &e) != UV_EOF) {
+            char *r = yc_printf("%s/%s", rel, e.name);
+            size_t nl = strlen(e.name);
+            if (e.type == UV_DIRENT_DIR) doc_refs_dir(root, r, depth + 1);
+            else if (nl > 3 && !strcmp(e.name + nl - 3, ".md")) {
+                char *path = yc_printf("%s/%s", root, r);
+                size_t n = 0;
+                char *text = yc_read_file(path, YC_LINT_MAX_BYTES, &n);
+                yc_problem p[32];
+                int k = text ? yc_lint(text, n, yc_syn_detect(r), r, p, 32) : 0;
+                if (text) k += yc_check_refs(root, r, text, n, yc_syn_detect(r), p + k, 32 - k);
+                for (int i = 0; i < k; i++)
+                    if (p[i].rule == YC_RULE_MISSING_FILE || p[i].rule == YC_RULE_MISSING_ANCHOR) {
+                        fprintf(stderr, "  lint docs: %s:%u [%s]\n", r, p[i].line + 1, p[i].arg);
+                        doc_refs_bad++;
+                    }
+                free(text);
+                free(path);
+            }
+            free(r);
+        }
+    }
+    uv_fs_req_cleanup(&req);
+    free(dir);
 }
 
 static void step4(void) {   /* lint step 4: the configuration files' rules, a name twice, the hints */
@@ -61,6 +153,8 @@ static void step4(void) {   /* lint step 4: the configuration files' rules, a na
     n = hints_of("fn f() -> i32 {\n    let mut a = 1;\n    let b = 2;\n    b\n}\n", "x.rs", p, 16);
     CHECK(n == 1 && !strcmp(p[0].arg, "a"));
     CHECK(hints_of("x = 1\ny = 2\n", "x.py", p, 16) == 0);   /* module level: not judged */
+    CHECK(lint_of("export class S {\n  a = 1\n}\nexport interface S extends D {}\n", "x.ts", p, 16) == 0);   /* merging */
+    CHECK(lint_of("function r(c: string): void {\n  h(c)\n}\nexport const t = {\n  r(c: string): void {\n    r(c)\n  },\n}\n", "x.ts", p, 16) == 0);
     CHECK(lint_of("export function r(p: string): B\nexport function r(p: string, e: E): string\nexport function r(\n  p: string,\n): B {\n  return p\n}\n", "x.ts", p, 16) == 0);
     CHECK(hints_of("const n = (p: string): S => ({ k: p })\nconst u = (...a: string[]): (() => P) => {\n  const plan = { a }\n  return () => plan\n}\n", "x.ts", p, 16) == 0);
     CHECK(hints_of("fn t() {\n    let text = \"\\\nstruct A {\n}\n\";\n    g(text);\n}\n", "x.rs", p, 16) == 0);   /* a string in the first column */
@@ -118,6 +212,10 @@ static void gate_dir(const char *dir, int depth) {
 
 void test_lint(void) {
     step4();
+    step5();
+    doc_refs_dir(YCODE_SOURCE_DIR, "docs", 0);
+    fprintf(stderr, "  lint docs: %ld links to nowhere\n", doc_refs_bad);
+    CHECK(doc_refs_bad == 0);
     yc_problem p[16];
     int n;
     n = lint_of("int main(void) {\n  return (1 + 2;\n}\n", "a.c", p, 16);
@@ -177,5 +275,7 @@ void test_lint(void) {
     const char *others[] = { "t3code", "cindy", "orca", "libnpf" };
     for (int i = 0; i < 4; i++) { snprintf(dir, sizeof dir, "%s/sources/%s", YCODE_SOURCE_DIR, others[i]); gate_dir(dir, 0); }
     fprintf(stderr, "  lint gate: %ld files, %ld errors, %ld warnings in ycode's code, %ld other warnings and hints\n", files_seen, errors_seen, warnings_seen, hints_seen);
-    CHECK(files_seen > 500 && errors_seen == 0 && warnings_seen == 0);
+    char winc[1024];   /* (without sources/, as on a machine the tree was copied to: ycode's own files only) */
+    snprintf(winc, sizeof winc, "%s/sources/Winc", YCODE_SOURCE_DIR);
+    CHECK(files_seen > (yc_file_exists(winc) ? 500 : 250) && errors_seen == 0 && warnings_seen == 0);
 }

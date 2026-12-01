@@ -47,6 +47,7 @@
  *     themes.c        the user's theme files (RK_THEMES, watched), a sample written (S6)
  *     attach.c        pictures pasted into the composer, kept in the data dir
  *     search.c        search across the folder, RK_SEARCH streamed from the pool (matching: text/searchmatch.c); replace all
+ *     refs.c          lint step 5: a file's relative references looked for on disk (includes, imports, links, anchors)
  *     checkers.c      a file's problems on disk: ycode's checks and an installed checker (RK_PROBLEMS, lint step 2)
  *     format.c        formatting a document with its language's installed formatter (formatters.c: which, by extension)
  *     perms.c         the system's permissions for what the core's programs touch (RK_PERMS; os/perms.h): whose they are, Full Disk Access

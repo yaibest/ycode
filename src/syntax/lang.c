@@ -9,6 +9,9 @@
 #include <ctype.h>
 #include <stdio.h>
 #include <string.h>
+#ifdef _MSC_VER
+#define strtok_r strtok_s   /* (the same, under MSVC's name) */
+#endif
 
 extern const yc_language *const YC_SYN_LANGUAGES[];
 extern const int YC_SYN_LANGUAGE_COUNT;

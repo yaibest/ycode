@@ -27,7 +27,9 @@ case "$PLAT" in
   macos-x64) TARGET=x86_64-macos ;;
   linux-x64) TARGET=x86_64-linux-gnu ;;
   linux-arm64) TARGET=aarch64-linux-gnu ;;
-  windows-x64) TARGET=x86_64-windows-gnu ;;
+  windows-x64) TARGET=x86_64-windows-msvc ;;   # MSVC's ABI: a -gnu build calls MinGW's ___chkstk_ms and its compiler_rt
+                                                 # object is one MSVC's linker rejects (LNK1143). Needs the Windows SDK's
+                                                 # headers: run it on Windows (Git Bash, Zig for Windows in ZIG=), see docs/platform.md
   *) echo "unknown platform $PLAT"; exit 1 ;;
 esac
 (cd "$SRC" && rm -rf zig-out && "$ZIG" build -Demit-lib-vt -Doptimize=ReleaseFast -Dsimd=false -Dtarget="$TARGET")

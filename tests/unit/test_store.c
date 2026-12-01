@@ -40,8 +40,9 @@ static int64_t fts_thread;
 static void fts_hit(void *u, int64_t thread, int seq, const char *text) { (void)u; (void)text; fts_n++; fts_seq = seq; fts_thread = thread; }
 
 void test_store(void) {
-    char path[256];
-    snprintf(path, sizeof path, "/tmp/ycode-unit-store-%d.db", (int)((long long)(yc_now() * 1000) % 1000000));
+    char path[1100], dir[1024];
+    if (!unit_tmpdir(dir, sizeof dir, "ycode-unit-store")) { CHECK(false); return; }
+    snprintf(path, sizeof path, "%s/state.db", dir);
     remove(path);
     /* a database at schema 10: what 11 adds taken away, two threads in one worktree, one in another, one in none */
     CHECK(yc_store_open(path));
@@ -145,7 +146,8 @@ void test_store(void) {
     yc_wt_row_free(&r);
     yc_store_close();
     remove(path);
-    char side[300];
+    char side[1200];
     snprintf(side, sizeof side, "%s-wal", path); remove(side);
     snprintf(side, sizeof side, "%s-shm", path); remove(side);
+    unit_rmtree(dir);
 }

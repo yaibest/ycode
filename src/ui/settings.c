@@ -49,6 +49,7 @@ static ui_pref_def defs[PREF_COUNT] = {   /* const but for init: the self tests'
     [PREF_WT_CLEAN_DAYS] = { "git.worktreeCleanDays", PREF_NUMBER, 0, 0, 365, NULL },   /* the core reads it (storage.c) */
     [PREF_PROBLEMS] = { "editor.problems", PREF_SWITCH, 1, 0, 1, NULL },
     [PREF_PROBLEM_TOOLS] = { "editor.problemTools", PREF_SWITCH, 1, 0, 1, NULL },   /* the core reads it */
+    [PREF_WORD_COMPLETE] = { "editor.wordComplete", PREF_SWITCH, 0, 0, 1, NULL },
     [PREF_PROBLEM_HINTS] = { "editor.problemHints", PREF_SWITCH, 0, 0, 1, NULL },   /* the core reads it too */
 };
 

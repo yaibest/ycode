@@ -8,6 +8,9 @@
 #include "ui/look/brandicons.h"
 #include "ui/ui_internal.h"
 #include <math.h>
+#ifndef M_SQRT1_2
+#define M_SQRT1_2 0.70710678118654752440   /* (MSVC defines it only with _USE_MATH_DEFINES) */
+#endif
 #include <stdlib.h>
 #include <string.h>
 

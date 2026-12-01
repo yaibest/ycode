@@ -10,8 +10,8 @@
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     if (!size) return 0;
     static const char *const names[] = { "a.c", "a.rs", "a.go", "a.json", "a.lua", "a.swift", "a.txt", "a.py",
-                                         "a.toml", "a.yaml", "a.js", "a.ts" };
-    const char *name = names[(data[0] & 0x7f) % 12];
+                                         "a.toml", "a.yaml", "a.js", "a.ts", "a.md" };
+    const char *name = names[(data[0] & 0x7f) % 13];
     unsigned flags = data[0] & 0x80 ? YC_LINT_HINTS : 0;
     const char *text = (const char *)data + 1;
     size_t n = size - 1;
@@ -24,5 +24,14 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
         if (p[i].line > lines) abort();
         if (!memchr(p[i].arg, 0, sizeof p[i].arg)) abort();
     }
+    yc_lint_ref r[16];   /* step 5: the references, each on a line, its target ended */
+    int nr = yc_lint_refs(text, n, yc_syn_detect(name), r, 16);
+    if (nr < 0 || nr > 16) abort();
+    for (int i = 0; i < nr; i++) if (r[i].line > lines || !memchr(r[i].target, 0, sizeof r[i].target)) abort();
+    char anchor[32];
+    size_t an = n < sizeof anchor - 1 ? n : sizeof anchor - 1;
+    memcpy(anchor, text, an);
+    anchor[an] = 0;
+    (void)yc_md_has_anchor(text, n, anchor);
     return 0;
 }

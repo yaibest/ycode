@@ -35,7 +35,7 @@
 
 | 序 | 内容 |
 |---|---|
-| 1 | Windows 起步：探明 102windev 上的工具链 → 构建 → `ycode_unit` |
+| 1 | Windows 起步：探明 102windev 上的工具链 → 构建 → `ycode_unit`（已做 12-01：MSVC 构建、`ycode_unit` 全过，见 docs/platform.md） |
 | 2 | L4、L5、C2 的 Windows 部分（agent 起得来、终端不卡） |
 | 3 | 自测在 102windev 上跑起来（ssh 会话里建不了窗口时换计划任务或桌面会话），按结果修 |
 | 4 | `os/wss_win.c`（WinHTTP，飞书用；[设计](../design/bot/channel-interface.md)），跑一遍 `os/wss` 的一致性用例。L6 加 Windows 的托盘和登录时启动（[设计](../design/product/tray-resident.md)；要第 6 批第 2 步先在 macOS 做完） |

@@ -1620,9 +1620,10 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
              * storage); the worktree deleted (its snapshot), then restored from it */
             static int phase, listed, deleted, restored;
             static double at;
-            static int64_t wt_thread;
+            static int64_t wt_thread, main_thread;
             if (phase == 0) {
                 if (!t) break;
+                main_thread = t->id;   /* (selected again at the end: later steps work in the project's folder) */
                 M.select_next_new = t->project;
                 yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
                 m->project = t->project;
@@ -1679,6 +1680,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 if (STILL_WAITING(!back, at, 20)) break;
                 restored = 1;
                 ui_settings_test_close();
+                if (main_thread) ui_select_thread(main_thread);
                 phase = 6; break;
             }
             fprintf(stderr, "selftest: storage listed=%d deleted=%d restored=%d\n", listed, deleted, restored);
@@ -1792,6 +1794,62 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (S.shot_pending) break;
             fprintf(stderr, "selftest: lint errors=%d at_line=%d\n", errors, line);
             clear_env("YCODE_SELFTEST_LINT");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_RENAME") && yc_now() - S.step_t > 1.5) {
+            /* lint step 5: in src/ren.py, F2 on "size" selects its 3 uses in the function, typing renames them all; then
+             * word completion (the setting on): "to" at a line's end shows "tal" (total), Tab takes it (shot rename) */
+            static int phase, picked, renamed, ghost_ok, took;
+            static double at;
+            if (phase == 0) {   /* its tab in front, from the project's own folder (earlier steps may have left a worktree
+                                 * thread selected, or the changes on top) */
+                if (!t) break;
+                ui_project *pr = model_project(t->project);
+                ui_tab_open_file(pr ? pr->root : t->root, "src/ren.py", false);
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if (yc_now() - at < 1.0) break;
+                for (int i = 0; i < M.ntabs; i++)
+                    if (M.tabs[i].kind == TAB_FILE && M.tabs[i].path && !strcmp(M.tabs[i].path, "src/ren.py") && M.active_tab != i) ui_tab_activate(i);
+                if (STILL_WAITING(!ui_editor_test_editable(), at, 10)) break;
+                if (!ui_editor_test_editable()) { phase = 4; break; }   /* (gave up: nothing typed anywhere) */
+                ui_editor_test_caret(1, 5);
+                picked = ui_editor_test_rename();
+                ui_editor_test_type(ui, "sz");
+                size_t n = 0;
+                char *text = ui_editor_text(&n);
+                int sz = 0;
+                for (char *q = text; (q = strstr(q, "sz")); q += 2) sz++;
+                renamed = sz == 3 && !strstr(text, "size");
+                free(text);
+                ui_pref_set(PREF_WORD_COMPLETE, 1);
+                ui_editor_test_one_caret();
+                ui_editor_test_caret(3, 21);   /* the last line's end */
+                ui_editor_test_type(ui, "\n    to");
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {
+                if (STILL_WAITING(strcmp(ui_editor_test_ghost(), "tal"), at, 5)) break;
+                ghost_ok = 1;
+                if (yc_now() - at < 0.5) break;
+                shot("rename");
+                phase = 3; break;
+            }
+            if (phase == 3) {
+                if (S.shot_pending) break;
+                took = ui_editor_test_tab(ui);
+                size_t n = 0;
+                char *text = ui_editor_text(&n);
+                took = took && strstr(text, "\n    total\n") != NULL;
+                free(text);
+                ui_pref_set(PREF_WORD_COMPLETE, 0);
+                ui_editor_run(ED_SAVE);   /* (no backup left for the next run) */
+                phase = 4; break;
+            }
+            fprintf(stderr, "selftest: rename picked=%d renamed=%d ghost=%d took=%d\n", picked, renamed, ghost_ok, took);
+            clear_env("YCODE_SELFTEST_RENAME");
             S.step_t = yc_now() - 1.0;
             break;
         }

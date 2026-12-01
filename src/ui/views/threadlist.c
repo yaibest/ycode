@@ -11,6 +11,7 @@
  * A's sidebar shows it in the threads panel at its foot (sidebar.c), the current project's only (the
  * others' come with their project); C's left column has every project's. */
 #include "ui/ui_internal.h"
+#include "base/util.h"   /* (strncasecmp under MSVC) */
 #include "ui/res.h"
 #include <stdio.h>
 #include <stdlib.h>

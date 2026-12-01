@@ -1,0 +1,10 @@
+# Title
+## Part *two*
+See [b](docs/b.md#x), ![i](<a b.png>), [h](#title), [g](#gone)
+```
+[c](nope.md)
+```
+[ref]: ./r.md
+<a id="here"></a>
+Setext
+===

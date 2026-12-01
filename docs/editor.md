@@ -75,6 +75,14 @@
 - `symbols.c`、`scopes.c` 从 UI 的列表挪进了 core 的列表（`YC_SYNTAX_CORE`），core 的 `RK_PROBLEMS` 和一轮结束后的检查也跑这些规则；一轮结束后的检查不带提示。
 - 门槛（`test_lint`）：错误级仍然零误报（加了 YAML 的 tab），**ycode 自己代码上的第 4 步警告也必须为零**；`YCODE_LINT_HINTS=1` 时把已知代码上的提示打印出来看（不判）。`fuzz_lint` 的首字节多了 TOML、YAML、JS、TS 和“带提示”位。
 
+## 相对引用、Markdown 链接、块内重命名和词补全（lint 第 5 步，2026-12-01）
+
+- `syntax/lint_refs.c`（纯）：`yc_lint_refs` 找出文件按相对路径指向的东西：C 系的 `#include "./x"`、`"../x"`（普通的 `"x.h"` 靠 `-I` 找，不知道，不查）；JS/TS 的 `from`、`import(`、`require(` 后面以 `./`、`../` 开头的字符串；Python 的 `from .mod import`（`from . import x` 不查：x 可能是名字）；Markdown 的 `[文字](路径)`、`![图](路径)`、`[id]: 路径`（代码块和代码段里的不算，带协议的、绝对路径不算）。同一文件里的 `#锚点` 在 `yc_lint` 里直接判：没有对应的标题（ATX、setext）或 `id=`/`name=` →“没有对应的标题”（警告）。锚点宽松比较：只留 ASCII 字母数字（小写）和非 ASCII 字节，去掉常见的中文标点，`%xx` 先解码，`-1`、`-2` 结尾的当作重复标题。
+- `core/fs/refs.c`（`yc_check_refs`，只在工作线程上）：在磁盘上找：include 原样；import 试扩展名（`.ts .tsx .d.ts .js .jsx .mjs .cjs .mts .cts .json .vue .svelte`）、`/index.*`、TypeScript ESM 的 `./x.js` → `x.ts`，去掉 `?raw` 这类后缀；Python 按点往上走，试 `.py`、`.pyi`、`/__init__.py`、目录（命名空间包）；Markdown 链接去掉 `#` 和 `?`、`%xx` 解码后看文件在不在，在而且是 `.md` 又带锚点时读它（每个文件最多读 20 个）看有没有那个标题。找不到 →“X 不存在”（警告）。`RK_PROBLEMS` 和一轮结束后的检查都跑它；一轮结束后的检查对旧文本也跑一遍，只报这一轮新弄坏的。
+- **块内重命名**（F2，`UI_K_RENAME`，`editor/complete.c`）：光标下的名字在包住它的最内层代码块里的每一处用法（`yc_usage_occurrences` + `yc_usages`）都选中成多光标，接着打字就一起改。顶层的名字不做（别的文件可能用它）。
+- **词补全**（设置“编辑器 > 显示 > 补全单词”，`editor.wordComplete`，默认关）：光标在行尾、前面是 2 个字符以上的词时，本文件里以它开头、更长的词里出现次数最多的那个，剩下的部分以暗色画在光标后；Tab 接受，Esc 收起（光标动了再出现）。词表随分析一起算（`ED_WANT_WORDS`，大文件在分析线程上），每个文档最多 2 万个不同的词。只在行尾显示，不盖住后面的字。
+- 测试：`test_lint` 的 step5（找引用、锚点、CRLF、在临时目录里的磁盘查找），**ycode 自己 `docs/` 里的相对链接和锚点必须全部找得到**（353 条）；`fuzz_lint` 加了 Markdown 和 `yc_lint_refs`、`yc_md_has_anchor`（跑出过一次空的末行越界，已修）；自测 RENAME（截图 `rename`）。
+
 ## CSV 和 TSV 显示成表格（F14，2026-12-01）
 
 - `.csv`、`.tsv` 和 Markdown 一样有“源码 / 分屏 / 预览”三种模式，预览是表格：`src/text/csv.c`（纯函数，`test_csv`、`fuzz_csv`）按 RFC 4180 的常见写法找出每一行的起点（引号里的分隔符、换行、`""`）、取一格（去掉引号）。第一行是表头，固定在上面；其余行用 `cui_virtual_list` 只构建看得见的（行高 26）；列宽按前 200 行量出来，限制在 48–320，最多显示 48 列、每格前 64 字节；表比视图宽时自己横向滚动。行在 UI 线程上建索引（最多 20 万行，超过的说明“只显示前 N 行”），所以只对 2 MB 以内的文件做表格，更大的提示看源码。自测 CSVTABLE（500 行、带引号里有逗号和换行的一格，截图 `csv`）。

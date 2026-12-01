@@ -13,6 +13,7 @@ cmd-close-tab = 关闭标签
 cmd-back = 后退
 cmd-forward = 前进
 cmd-next-problem = 下一个问题
+cmd-rename = 在这个代码块里重命名
 cmd-prev-problem = 上一个问题
 cmd-threads = 显示或隐藏会话
 cmd-layout-ide = 布局：IDE

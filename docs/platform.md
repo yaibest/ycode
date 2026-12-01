@@ -18,3 +18,15 @@
 - **macOS 分发**：Developer ID 签名 + hardened runtime + notarytool 公证 + staple。不能开 App Sandbox（要启动用户安装的 CLI），所以不上 Mac App Store。
 
 - **Linux 上的 `yc_run` 用 fork + exec**（A2，2026-11-30）：glibc 2.29 之前和 musl 没有 `posix_spawn_file_actions_addchdir_np`，打包镜像是 2.28，原来 `cwd` 被悄悄忽略。macOS 仍用 `posix_spawn`（`POSIX_SPAWN_CLOEXEC_DEFAULT`）；别的平台 fork 后在子进程里只调 async-signal-safe 的 `setpgid`、`open`、`dup2`、`close`、`chdir`、`execve`，进不了目录就以 127 退出（调用方当作失败）；父进程也 `setpgid` 一次。管道两端都设 `FD_CLOEXEC`。`tools/package-linux.sh` 构建后先在镜像里跑 `ycode_unit`（T7），失败就不打包。
+
+## Windows 实机：MSVC 构建（第 7 批线 C 第 1 步，2026-12-01）
+
+在 `ssh 102windev`（Windows，VS 2022 Build Tools 的 MSVC 14.44 + Windows SDK 10.0.26100，CMake 4.4，git，Python）上用 `cmake -S . -B build -G "Visual Studio 17 2022" -A x64` 和 `cmake --build build --config Debug` 构建；`ycode_unit` 全部通过（2445 项：比 macOS 少的是只在 POSIX 上跑的 PTY 等）。源码拷过去的方法：在 Mac 上 `tar czf`（排除 `build*`、`tmp`、`sources`、`.git`、`research`，**不要用 `*/build*` 这种排除**，会漏掉 `ghostty/vt/build_info.h`），`scp` 后在那边 `tar xzf`。经 ssh 跑的是 cmd：一行里用 `&` 串起来的 `if exist`、`mkdir`、`copy` 不可靠，一条命令一个 ssh。
+
+MSVC 才暴露、Zig 的交叉检查（`tools/check-cross.sh`）查不出来的：
+
+- **源码按系统代码页读**（中文 Windows 是 GBK），UTF-8 的字符串字面量会“常量中有换行符”：CMake 里对 MSVC 加了 `/utf-8`。
+- **`small` 是 Windows SDK 的宏**（`rpcndr.h`：`#define small char`），`uv.h` 会带进 `windows.h`：变量不叫 `small`；kit 的 `.small` 选项在 `editor_internal.h` 里 `#undef small`。
+- POSIX 的名字：`strtok_r`（`strtok_s`）、`strncasecmp`（`base/util.h` 里映射到 `_strnicmp`）、`S_ISREG`、`getpid`、`gmtime_r`/`timegm`（单元测试，`unit.h`）、`mkdtemp`/`rmdir`/`unistd.h`（单元测试改用 `unit_tmpdir`、`unit_rmtree`、`yc_mkdirs`）、`M_SQRT1_2`；`void *` 的指针运算。
+- **libghostty-vt 必须是 `x86_64-windows-msvc` 的**：原来 vendored 的 `-gnu` 版里，Zig 的 `compiler_rt.obj` 让 MSVC 的链接器报 LNK1143（“没有 COMDAT 节的符号”），拿掉它又缺 MinGW 的 `___chkstk_ms`（只能用汇编补，不做）。`-msvc` 目标要 Windows SDK 的头文件，所以**只能在 Windows 上编**：Zig 0.17.1 的 Windows 版和 `tools/ghostty`（不带 `.git`、`.zig-cache`；依赖在 `zig-pkg/` 里，不用联网）拷到 102windev 的 `C:\Users\visionx\ztools`，在那里 `zig build -Demit-lib-vt -Doptimize=ReleaseFast -Dsimd=false -Dtarget=x86_64-windows-msvc`，把 `zig-out/lib/ghostty-vt*.lib` 拷回 `third_party/libghostty-vt/lib/windows-x64/`。它还要 `ntdll`（Zig 的标准库直接调 `NtCreateFile`、`RtlWaitOnAddress`），CMake 里挂在 `ghostty_vt` 这个导入目标上。102windev 自己下载 ziglang.org 的文件会卡住，Zig 是在 Mac 上下载后拷过去的。
+

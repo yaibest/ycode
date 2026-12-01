@@ -297,6 +297,7 @@ int yc_lint_ex(const char *text, size_t n, const yc_language *lang, const char *
     else if (yc_lint_reliable(lang) && !s.n) code_rules(text, n, lang, &s);   /* a merge left in: its brackets do not tell */
     if (lang && !has_conflict(&s)) {   /* (a merge left in: the file is two files at once) */
         yc_lint_config_rules(text, n, lang, &s);
+        yc_lint_md_anchors(text, n, lang, &s);
         yc_lint_code_rules(text, n, lang, flags, &s);
     }
     if (lang) todo_rule(text, n, lang, &s);

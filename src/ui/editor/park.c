@@ -39,6 +39,7 @@ void close_doc(void) {
     free(D.blk);
     free(D.probs);
     yc_symbols_free(D.syms, D.nsyms);
+    ed_words_free(&D.words);
     yc_text_free(D.text);
     yc_history_free(D.hist);
     yc_highlighter_free(D.hl);

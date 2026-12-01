@@ -1,5 +1,8 @@
 cmake_minimum_required(VERSION 3.16)
 project(ycode VERSION 0.2.0 LANGUAGES C)
+if(MSVC)
+    add_compile_options(/utf-8)   # sources are UTF-8; without it MSVC reads them in the system's code page (GBK here)
+endif()
 if(APPLE)
     enable_language(OBJC)
 endif()
@@ -40,7 +43,7 @@ set(YC_PROTO src/proto/msg.c src/proto/wire.c src/proto/items.c src/proto/route.
 # text, syntax: pure libraries (no threads, no files), used from any thread; the core needs some too
 set(YC_TEXT_CORE src/text/rx.c src/text/regex.c src/text/searchmatch.c src/text/linediff.c src/text/ignorepat.c src/text/cron.c src/text/conflict.c src/text/csv.c)
 set(YC_TEXT_UI src/text/text.c src/text/history.c src/text/indent.c src/text/bookmarks.c src/text/fuzzy.c)
-set(YC_SYNTAX_CORE src/syntax/lang_table.c src/syntax/lang.c src/syntax/lexer.c src/syntax/definition.c src/syntax/lint.c src/syntax/lint_config.c src/syntax/lint_code.c src/syntax/symbols.c src/syntax/scopes.c)
+set(YC_SYNTAX_CORE src/syntax/lang_table.c src/syntax/lang.c src/syntax/lexer.c src/syntax/definition.c src/syntax/lint.c src/syntax/lint_config.c src/syntax/lint_code.c src/syntax/lint_refs.c src/syntax/symbols.c src/syntax/scopes.c)
 set(YC_SYNTAX_UI src/syntax/highlighter.c)
 # diagram: Mermaid's diagrams parsed and laid out into scenes, a pure library the UI draws from
 set(YC_DIAGRAM src/diagram/mindmap.c src/diagram/scene.c src/diagram/dparse.c src/diagram/layered.c src/diagram/mermaid.c
@@ -75,7 +78,7 @@ set(YC_CORE
     src/core/agent/drv_acp.c src/core/agent/drv_claude.c src/core/agent/drv_codex.c
     src/core/git/gitops.c src/core/git/gitrepos.c src/core/git/jobs.c src/core/git/worktree.c src/core/git/wtname.c src/core/git/history.c src/core/git/storage.c
     src/core/bot/bot.c src/core/bot/botfiles.c src/core/bot/auto.c
-    src/core/fs/files.c src/core/fs/watch.c src/core/fs/backup.c src/core/fs/themes.c src/core/fs/attach.c src/core/fs/search.c src/core/fs/format.c src/core/fs/formatters.c src/core/fs/checkers.c src/core/fs/perms.c
+    src/core/fs/files.c src/core/fs/watch.c src/core/fs/backup.c src/core/fs/themes.c src/core/fs/attach.c src/core/fs/search.c src/core/fs/format.c src/core/fs/formatters.c src/core/fs/checkers.c src/core/fs/refs.c src/core/fs/perms.c
     src/core/term/termhost.c src/core/term/runconfig.c)
 # ui: the client, on the UI thread
 set(YC_UI
@@ -89,7 +92,7 @@ set(YC_UI
     src/ui/views/chrome.c src/ui/views/sidebar.c src/ui/views/threadlist.c src/ui/views/bots.c src/ui/views/history.c src/ui/views/storageview.c src/ui/look/userthemes.c src/ui/views/threadpage.c src/ui/views/tabs.c src/ui/views/panes.c src/ui/views/chat.c
     src/ui/views/codeblock.c src/ui/views/composer.c src/ui/views/files.c src/ui/views/gitview.c src/ui/views/annotate.c src/ui/views/importview.c
     src/ui/views/branches.c src/ui/views/searchview.c src/ui/views/picker.c src/ui/views/settingsview.c src/ui/views/providerview.c src/ui/views/permsview.c src/ui/views/diagram.c
-    src/ui/editor/editor.c src/ui/editor/find.c src/ui/editor/fold.c src/ui/editor/park.c src/ui/editor/edmenu.c src/ui/editor/analysis.c src/ui/editor/docsync.c src/ui/editor/nav.c src/ui/editor/mdpreview.c
+    src/ui/editor/editor.c src/ui/editor/find.c src/ui/editor/fold.c src/ui/editor/park.c src/ui/editor/edmenu.c src/ui/editor/analysis.c src/ui/editor/complete.c src/ui/editor/docsync.c src/ui/editor/nav.c src/ui/editor/mdpreview.c
     src/ui/term/term.c src/ui/term/termpanel.c
     src/ui/test/selftest.c src/ui/test/bench.c)
 
@@ -117,6 +120,9 @@ set_target_properties(ghostty_vt PROPERTIES
     IMPORTED_LOCATION ${CMAKE_CURRENT_SOURCE_DIR}/third_party/libghostty-vt/lib/${YCODE_GHOSTTY_PLAT}/${YCODE_GHOSTTY_LIB}
     INTERFACE_INCLUDE_DIRECTORIES ${CMAKE_CURRENT_SOURCE_DIR}/third_party/libghostty-vt/include
     INTERFACE_COMPILE_DEFINITIONS GHOSTTY_STATIC)
+if(WIN32)
+    set_property(TARGET ghostty_vt PROPERTY INTERFACE_LINK_LIBRARIES ntdll)   # Zig's std on Windows calls ntdll (NtCreateFile, RtlWaitOnAddress...)
+endif()
 
 add_executable(ycode ${YCODE_CORE_SOURCES} ${YCODE_UI_SOURCES} ${YCODE_PLATFORM_SOURCES})
 if(WIN32)
@@ -209,7 +215,7 @@ else()
 endif()
 add_executable(ycode_unit ${YCODE_UNIT_TESTS}
                ${YC_BASE} ${YC_PROTO} ${YC_TEXT_CORE} ${YC_TEXT_UI} ${YC_SYNTAX_CORE} ${YC_SYNTAX_UI} ${YC_MEDIA} ${YC_DIAGRAM}
-               src/core/store.c src/core/fs/formatters.c src/core/term/runconfig.c src/core/agent/import.c src/core/agent/handoff.c src/core/git/wtname.c src/core/bot/botfiles.c src/core/agent/modellist.c $<$<NOT:$<BOOL:${WIN32}>>:src/os/autostart_posix.c> src/os/sysfont_lang.c src/ui/editor/docsync.c src/ui/res.c
+               src/core/store.c src/core/fs/formatters.c src/core/fs/refs.c src/core/term/runconfig.c src/core/agent/import.c src/core/agent/handoff.c src/core/git/wtname.c src/core/bot/botfiles.c src/core/agent/modellist.c $<$<NOT:$<BOOL:${WIN32}>>:src/os/autostart_posix.c> src/os/sysfont_lang.c src/ui/editor/docsync.c src/ui/res.c
                src/ui/lang/tr.c src/ui/lang/tr_table.c
                ${YC_UNIT_OS}
                src/ui/look/fontface.c src/ui/look/theme.c src/ui/look/stroke.c src/ui/look/icons.c src/ui/look/fileicons.c src/ui/look/brandfill.c src/ui/look/brandicons_table.c

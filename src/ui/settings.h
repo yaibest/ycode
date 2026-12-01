@@ -43,6 +43,7 @@ enum {
     PREF_WT_CLEAN_DAYS,     /* git.worktreeCleanDays: merged, clean worktrees idle this many days deleted (0 off; the core reads it) */
     PREF_PROBLEMS,          /* editor.problems: the editor shows the file's problems (lint) */
     PREF_PROBLEM_TOOLS,     /* editor.problemTools: the installed checkers too (the core reads it, core/fs/checkers.c) */
+    PREF_WORD_COMPLETE,     /* editor.wordComplete: this file's words offered at the caret, Tab takes one; off */
     PREF_PROBLEM_HINTS,     /* editor.problemHints: the hint level checks (code after return, a local never used); off */
     PREF_COUNT
 };

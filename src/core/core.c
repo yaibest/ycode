@@ -725,8 +725,8 @@ static void encode_work(void *u) {
     p->files.b64 = calloc((size_t)p->files.n + 1, sizeof(char *));
     if (!p->files.b64) abort();
     for (int i = 0; i < p->files.n; i++) {
-        char *small = yc_image_mime(p->files.paths[i]) ? yc_attach_shrink(p->files.paths[i]) : NULL;   /* F12: one too large, smaller */
-        if (small) { free(p->files.paths[i]); p->files.paths[i] = small; }
+        char *shrunk = yc_image_mime(p->files.paths[i]) ? yc_attach_shrink(p->files.paths[i]) : NULL;   /* F12: one too large, smaller */
+        if (shrunk) { free(p->files.paths[i]); p->files.paths[i] = shrunk; }
         p->files.b64[i] = yc_image_base64(p->files.paths[i]);
     }
 }

@@ -819,6 +819,8 @@ const char *ed_problem_text(const yc_problem *pr) {
     case YC_RULE_DUP_DEF: return TRS(editor_problem_dup_def, TS("name", pr->arg));
     case YC_RULE_UNREACHABLE: return TRS(editor_problem_unreachable, TS("kw", pr->arg));
     case YC_RULE_UNUSED: return TRS(editor_problem_unused, TS("name", pr->arg));
+    case YC_RULE_MISSING_FILE: return TRS(editor_problem_missing_file, TS("path", pr->arg));
+    case YC_RULE_MISSING_ANCHOR: return TRS(editor_problem_missing_anchor, TS("anchor", pr->arg));
     }
     return "";
 }
@@ -842,9 +844,10 @@ static bool editor_input(cui_ctx *ui, const cui_input_event *e) {
     /* the editor's commands, by the binding in force (keys.c, F4): a key rebound away is not one of them any more */
     static const int ED_KEYS[] = { UI_K_SELECT_NEXT, UI_K_FOLD, UI_K_UNFOLD, UI_K_SELECT_ALL, UI_K_COPY_REFERENCE, UI_K_COPY, UI_K_CUT,
                                    UI_K_PASTE, UI_K_BOOKMARK, UI_K_BOOKMARKS, UI_K_UNDO, UI_K_REDO, UI_K_SAVE, UI_K_FORMAT, UI_K_REPLACE,
-                                   UI_K_FIND, UI_K_DEFINITION, UI_K_USAGES, UI_K_NEXT_PROBLEM, UI_K_PREV_PROBLEM, UI_K_COMMENT };
+                                   UI_K_FIND, UI_K_DEFINITION, UI_K_USAGES, UI_K_NEXT_PROBLEM, UI_K_PREV_PROBLEM, UI_K_COMMENT, UI_K_RENAME };
     switch (ui_key_match(e->mods, e->key, ED_KEYS, (int)(sizeof ED_KEYS / sizeof ED_KEYS[0]))) {
     case UI_K_SELECT_NEXT: add_next_occurrence(); return true;
+    case UI_K_RENAME: ed_rename_in_block(); return true;
     case UI_K_FOLD: fold_caret(true); return true;
     case UI_K_UNFOLD: fold_caret(false); return true;
     case UI_K_SELECT_ALL: D.anchor = 0; D.caret = yc_text_len(D.text); return true;
@@ -883,8 +886,9 @@ static bool editor_input(cui_ctx *ui, const cui_input_event *e) {
     }
     case CUI_KEY_BACKSPACE: case CUI_KEY_DELETE: apply_all(ui, &act, YC_EDIT_DELETING); break;
     case CUI_KEY_ENTER: if (cmd) return false; apply_all(ui, &act, YC_EDIT_OTHER); break;
-    case CUI_KEY_TAB: if (cmd) return false; act.text = "    "; act.n = 4; act.key = 0; apply_all(ui, &act, YC_EDIT_TYPING); break;
+    case CUI_KEY_TAB: if (cmd) return false; if (!shift && ed_complete_key(ui, CUI_KEY_TAB)) break; act.text = "    "; act.n = 4; act.key = 0; apply_all(ui, &act, YC_EDIT_TYPING); break;
     case CUI_KEY_ESCAPE:
+        if (ed_complete_key(ui, CUI_KEY_ESCAPE)) break;   /* the completion put away */
         if (D.nex) { D.nex = 0; break; }   /* one caret again */
         if (has_selection()) move_to(D.caret, false); else return false;
         break;
@@ -940,6 +944,7 @@ typedef struct {
     float caret_x;
     float caret_px, caret_py;      /* where the primary caret is drawn, from the canvas's corner (it may be sliding) */
     char preedit[256];
+    char ghost[128];               /* word completion's rest of the word after the caret, dim */
     bool gutter_hover;             /* the pointer over the gutter: the fold arrows show */
     drawn_line *sticky;            /* the blocks' first lines pinned at the top (Winc's sticky scroll), outermost first */
     int sticky_line[5];
@@ -1132,6 +1137,8 @@ static void paint_editor(cui_ctx *ui, cui_rect r, void *user) {
                 cui_draw_rect(ui, (cui_rect){ cx, y + e->lh - 2, pw, 1 }, CUI_CORNERS(0), ui_c(p->text_muted));
                 cx += pw;
             }
+            if (e->ghost[0])   /* word completion: the rest of the word, dim (Tab takes it) */
+                cui_draw_text(ui, CUI_FONT_MONO, e->size, (cui_vec2){ cx, ui_line_top(ui, CUI_FONT_MONO, e->size, y, e->lh) }, ui_c(p->text_dim), e->ghost, -1);
             if (e->show_caret && e->preedit[0]) cui_draw_rect(ui, (cui_rect){ cx, y + 1, 2, e->lh - 2 }, CUI_CORNERS(0), ui_c(p->caret));
         }
         cui_pop_clip(ui);
@@ -1392,6 +1399,7 @@ static void editor_frame(cui_ctx *ui) {
     }
     refresh_blocks();
     ed_pick_problems();
+    ed_complete_frame();
     if (M.files.goto_line > 0 && !frame_idle) {
         unfold_around((size_t)(M.files.goto_line - 1));
         D.sy = (double)row_of((size_t)(M.files.goto_line - 1)) * lh - D.area.h / 3;
@@ -1542,6 +1550,7 @@ static void editor_frame(cui_ctx *ui) {
         cui_request_wakeup(ui, (float)(BLINK - fmod(now - D.blink_t, BLINK)));
         int pc = 0;
         snprintf(e.preedit, sizeof e.preedit, "%s", cui_preedit_text(ui, &pc));
+        snprintf(e.ghost, sizeof e.ghost, "%s", e.preedit[0] ? "" : D.ghost);
         float cy = D.area.y + (float)((double)row_of(caret_line) * lh - D.sy);
         cui_set_text_input_rect(ui, (cui_rect){ D.area.x + gutter + UI_TEXT_PAD + e.caret_x - (float)D.sx, cy, 2, lh });
     }

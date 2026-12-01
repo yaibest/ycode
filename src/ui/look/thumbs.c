@@ -56,12 +56,12 @@ void ui_thumb_paste(cui_ctx *ui, int seq, const unsigned char *png, size_t n) {
     uint8_t *px = NULL;
     size_t len = 0;
     if (!yc_decode_png(png, n, &a, &w, &h, &px, &len)) return;   /* not a PNG we take: the file icon stays */
-    uint8_t small[THUMB_SIDE * THUMB_SIDE * 4];
-    scale(px, w, h, small, THUMB_SIDE);
+    uint8_t thumb_px[THUMB_SIDE * THUMB_SIDE * 4];   /* (not "small": a Windows SDK macro) */
+    scale(px, w, h, thumb_px, THUMB_SIDE);
     free(px);
     thumb *t = slot(ui);
     t->seq = seq;
-    t->tex = cui_image_create(ui, THUMB_SIDE, THUMB_SIDE, small);
+    t->tex = cui_image_create(ui, THUMB_SIDE, THUMB_SIDE, thumb_px);
     t->used = ++clock_;
 }
 

@@ -18,6 +18,7 @@ enum { YC_LC_CODE = 0, YC_LC_STRING, YC_LC_COMMENT };
 unsigned char *yc_lint_classes(const char *text, size_t n, const yc_language *lang);
 
 void yc_lint_config_rules(const char *text, size_t n, const yc_language *lang, yc_lint_sink *s);   /* lint_config.c (step 4) */
+void yc_lint_md_anchors(const char *text, size_t n, const yc_language *lang, yc_lint_sink *s);   /* lint_refs.c (step 5) */
 void yc_lint_code_rules(const char *text, size_t n, const yc_language *lang, unsigned flags, yc_lint_sink *s);   /* lint_code.c */
 
 #endif

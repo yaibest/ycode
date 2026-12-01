@@ -144,10 +144,10 @@ char *yc_attach_shrink(const char *path) {
     free(data);
     if (!big && w <= YC_SEND_SIDE && h <= YC_SEND_SIDE) { free(rgba); return NULL; }
     uint32_t ow = w, oh = h;
-    uint8_t *small = yc_image_shrink(rgba, w, h, YC_SEND_SIDE, &ow, &oh);
+    uint8_t *shrunk = yc_image_shrink(rgba, w, h, YC_SEND_SIDE, &ow, &oh);   /* (not "small": a macro of the Windows SDK) */
     size_t pn = 0;
-    uint8_t *png = yc_png_encode(small ? small : rgba, ow, oh, &pn);
-    free(small);
+    uint8_t *png = yc_png_encode(shrunk ? shrunk : rgba, ow, oh, &pn);
+    free(shrunk);
     free(rgba);
     if (!png) return NULL;
     char *dir = yc_printf("%s/attach", CORE.data_dir), *out = yc_printf("%s/shrunk-%016llx.png", dir, (unsigned long long)hash);

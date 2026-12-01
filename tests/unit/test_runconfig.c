@@ -7,8 +7,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
+#ifdef _WIN32
+#include <direct.h>
+#define rmdir _rmdir
+#else
 #include <unistd.h>
+#endif
+#include <sys/stat.h>
 
 static void put(const char *dir, const char *name, const char *text) {
     char *p = yc_printf("%s/%s", dir, name);
@@ -24,8 +29,8 @@ static void gone(const char *dir, const char *name) {
 }
 
 void test_runconfig(void) {
-    char dir[] = "/tmp/ycode-run-XXXXXX";
-    if (!mkdtemp(dir)) { CHECK(false); return; }
+    char dir[1024];
+    if (!unit_tmpdir(dir, sizeof dir, "ycode-run")) { CHECK(false); return; }
     put(dir, "package.json", "{ \"scripts\": { \"lint\": \"x\", \"weird name\": \"x\", \"dev\": \"x\", \"build\": \"x\", \"-bad\": \"x\" } }");
     put(dir, "pnpm-lock.yaml", "");
     put(dir, "Makefile", "VAR := 1\n.PHONY: all\nall: build\nbuild:\n\tcc x.c\ntest: build\n");
@@ -44,7 +49,7 @@ void test_runconfig(void) {
 
     /* the file wins: args quoted for the shell, cwd and env kept; bad entries reported */
     char *ydir = yc_printf("%s/.ycode", dir);
-    mkdir(ydir, 0700);
+    yc_mkdirs(ydir);
     put(dir, ".ycode/run.json",
         "{\n  // comments allowed\n  \"configurations\": [\n"
         "    { \"name\": \"serve\", \"command\": \"python3 -m http.server\", \"args\": [\"8000\", \"it's\"], \"cwd\": \"web\", \"env\": { \"A\": \"1\", \"B\": \"two\" } },\n"
@@ -52,7 +57,11 @@ void test_runconfig(void) {
         "    { \"command\": \"no name\" },\n  ],\n  \"other\": 1\n}\n");
     lines = yc_run_configs(dir, &detected, &problems);
     CHECK(!detected);
+#ifdef _WIN32   /* (cmd's quoting there) */
+    CHECK(!strcmp(lines, "serve\tpython3 -m http.server \"8000\" \"it's\"\tweb\tA=1\x1f" "B=two\n"));
+#else
     CHECK(!strcmp(lines, "serve\tpython3 -m http.server '8000' 'it'\\''s'\tweb\tA=1\x1f" "B=two\n"));
+#endif
     CHECK(problems && strstr(problems, YC_T("core-run-duplicate") "\x1f" "serve") && strstr(problems, YC_T("core-run-incomplete") "\x1f" "3") &&
           strstr(problems, YC_T("core-run-unknown-key") "\x1f" "other"));
 
