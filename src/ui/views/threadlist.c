@@ -224,40 +224,26 @@ static void faded_text(cui_ctx *ui, float x, float right, cui_rect line, float s
     cui_push_clip(ui, (cui_rect){ x, line.y, room, line.h });
     cui_draw_text(ui, CUI_FONT_BODY, size, (cui_vec2){ x, ui_text_top(ui, CUI_FONT_BODY, size, line.y, line.h) }, ui_c(color), s, -1);
     cui_pop_clip(ui);
-    if (tw > room)
-        for (int k = 0; k < (int)NAME_FADE; k++)
-            cui_draw_rect(ui, (cui_rect){ right - NAME_FADE + (float)k, line.y + 1, 1, line.h - 2 }, CUI_CORNERS(0),
-                          ui_c(yc_alpha(under, under.a * ((float)k + 1) / NAME_FADE)));
+    if (tw > room) kit_paint_fade_edge(ui, line, right, NAME_FADE, under);
 }
 
-/* the title of a running thread: muted, a lighter band sweeping across it (the chat's tool rows, chat.c), faded at
- * its end as faded_text when it does not fit */
-#define SHIMMER_PERIOD 1.6   /* seconds a sweep takes */
-#define SHIMMER_SLICES 8
+/* the title of a running thread: muted, a lighter band sweeping across it (kit_paint_sweep, as the chat's tool rows),
+ * faded at its end as faded_text when it does not fit */
+typedef struct { float x, ty, size; const char *s; } title_paint;
+static void draw_title(cui_ctx *ui, cui_color c, void *u) {
+    const title_paint *t = u;
+    cui_draw_text(ui, CUI_FONT_BODY, t->size, (cui_vec2){ t->x, t->ty }, c, t->s, -1);
+}
 
 static void shimmer_text(cui_ctx *ui, float x, float right, cui_rect line, float size, double now, yc_color under, const char *s) {
-    const yc_palette *p = ui_pal();
     float room = right - x;
     if (room <= 0 || !s) return;
-    float tw = cui_measure_text(ui, CUI_FONT_BODY, size, s, -1).width, ty = ui_text_top(ui, CUI_FONT_BODY, size, line.y, line.h);
-    cui_color base = ui_c(p->text_muted), hi = ui_c(p->text);
+    float tw = cui_measure_text(ui, CUI_FONT_BODY, size, s, -1).width;
+    title_paint t = { x, ui_text_top(ui, CUI_FONT_BODY, size, line.y, line.h), size, s };
     cui_push_clip(ui, (cui_rect){ x, line.y, room, line.h });
-    cui_draw_text(ui, CUI_FONT_BODY, size, (cui_vec2){ x, ty }, base, s, -1);
-    float span = tw < room ? tw : room, band = size * 3.2f;
-    double f = fmod(now, SHIMMER_PERIOD) / SHIMMER_PERIOD;
-    float at = x - band + (span + 2 * band) * (float)f, slice = band / SHIMMER_SLICES;
-    for (int k = 0; k < SHIMMER_SLICES; k++) {
-        float sx = at - band / 2 + (float)k * slice;
-        if (sx + slice < x || sx > x + span) continue;
-        cui_push_clip(ui, (cui_rect){ sx, line.y, slice, line.h });
-        cui_draw_text(ui, CUI_FONT_BODY, size, (cui_vec2){ x, ty }, cui_mix(base, hi, sinf(3.14159265f * ((float)k + 0.5f) / SHIMMER_SLICES)), s, -1);
-        cui_pop_clip(ui);
-    }
+    kit_paint_sweep(ui, line, x, tw < room ? tw : room, size, now, draw_title, &t);
     cui_pop_clip(ui);
-    if (tw > room)
-        for (int k = 0; k < (int)NAME_FADE; k++)
-            cui_draw_rect(ui, (cui_rect){ right - NAME_FADE + (float)k, line.y + 1, 1, line.h - 2 }, CUI_CORNERS(0),
-                          ui_c(yc_alpha(under, under.a * ((float)k + 1) / NAME_FADE)));
+    if (tw > room) kit_paint_fade_edge(ui, line, right, NAME_FADE, under);
 }
 
 /* ---- rows ---- */

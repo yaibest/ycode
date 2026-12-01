@@ -290,3 +290,27 @@ void kit_image_view(cui_ctx *ui, const char *id, cui_texture tex, int w, int h, 
 }
 
 void kit_json_view(cui_ctx *ui, const char *id, const char *text) { cui_json_view(ui, id, text); }
+
+#define SWEEP_PERIOD 1.6   /* seconds a sweep takes (CUI's shimmer text: 0.6 a second) */
+#define SWEEP_SLICES 8
+
+void kit_paint_sweep(cui_ctx *ui, cui_rect line, float x, float span, float size, double now, void (*draw)(cui_ctx *ui, cui_color c, void *u), void *u) {
+    const yc_palette *p = ui_pal();
+    cui_color base = ui_c(p->text_muted), hi = ui_c(p->text);
+    draw(ui, base, u);
+    float band = size * 3.2f;
+    double f = fmod(now, SWEEP_PERIOD) / SWEEP_PERIOD;
+    float at = x - band + (span + 2 * band) * (float)f, slice = band / SWEEP_SLICES;
+    for (int k = 0; k < SWEEP_SLICES; k++) {
+        float sx = at - band / 2 + (float)k * slice;
+        if (sx + slice < x || sx > x + span) continue;
+        cui_push_clip(ui, (cui_rect){ sx, line.y, slice, line.h });
+        draw(ui, cui_mix(base, hi, sinf(3.14159265f * ((float)k + 0.5f) / SWEEP_SLICES)), u);
+        cui_pop_clip(ui);
+    }
+}
+
+void kit_paint_fade_edge(cui_ctx *ui, cui_rect line, float right, float width, yc_color under) {
+    for (int k = 0; k < (int)width; k++)
+        cui_draw_rect(ui, (cui_rect){ right - width + (float)k, line.y + 1, 1, line.h - 2 }, CUI_CORNERS(0), ui_c(yc_alpha(under, under.a * ((float)k + 1) / width)));
+}

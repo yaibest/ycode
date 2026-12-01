@@ -152,14 +152,14 @@ typedef struct {
     bool hovered, chevron, shimmer;
 } item_row_paint;
 
-#define SHIMMER_PERIOD 1.6   /* seconds a sweep takes (CUI's shimmer text: 0.6 a second) */
-#define SHIMMER_SLICES 8
-
 static void row_text(cui_ctx *ui, const item_row_paint *w, float x, float ty, cui_color verb_c, cui_color arg_c) {
     cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, (cui_vec2){ x, ty }, verb_c, w->verb, -1);
     if (w->verb[0]) x += cui_measure_text(ui, CUI_FONT_BODY, UI_FONT, w->verb, -1).width + 6;
     if (w->arg[0]) cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, (cui_vec2){ x, ty }, arg_c, w->arg, -1);
 }
+
+typedef struct { const item_row_paint *w; float x, ty; } row_sweep;
+static void draw_row_sweep(cui_ctx *ui, cui_color c, void *u) { const row_sweep *s = u; row_text(ui, s->w, s->x, s->ty, c, c); }
 
 static void paint_item_row(cui_ctx *ui, cui_rect r, void *user) {
     const item_row_paint *w = user;
@@ -188,22 +188,12 @@ static void paint_item_row(cui_ctx *ui, cui_rect r, void *user) {
     cui_rect clip = { x, r.y, right - x, r.h };
     cui_push_clip(ui, clip);
     if (!w->shimmer) row_text(ui, w, x, ty, ui_c(w->mark == 4 ? p->text_dim : p->text), ui_c(p->text_muted));
-    else {   /* running: muted, a lighter band sweeping across it (drawn again in slices under the band) */
-        cui_color base = ui_c(p->text_muted), hi = ui_c(p->text);
-        row_text(ui, w, x, ty, base, base);
+    else {   /* running: muted, a lighter band sweeping across it (kit_paint_sweep) */
         float vw = w->verb[0] ? cui_measure_text(ui, CUI_FONT_BODY, UI_FONT, w->verb, -1).width + 6 : 0;
-        float span = vw + cui_measure_text(ui, CUI_FONT_BODY, UI_FONT, w->arg, -1).width, band = UI_FONT * 3.2f;
+        float span = vw + cui_measure_text(ui, CUI_FONT_BODY, UI_FONT, w->arg, -1).width;
         if (span > clip.w) span = clip.w;
-        double f = fmod(w->now, SHIMMER_PERIOD) / SHIMMER_PERIOD;
-        float at = x - band + (span + 2 * band) * (float)f, slice = band / SHIMMER_SLICES;
-        for (int k = 0; k < SHIMMER_SLICES; k++) {
-            float sx = at - band / 2 + (float)k * slice;
-            if (sx + slice < x || sx > x + span) continue;
-            cui_color c = cui_mix(base, hi, sinf(3.14159265f * ((float)k + 0.5f) / SHIMMER_SLICES));
-            cui_push_clip(ui, (cui_rect){ sx, r.y, slice, r.h });
-            row_text(ui, w, x, ty, c, c);
-            cui_pop_clip(ui);
-        }
+        row_sweep rs = { w, x, ty };
+        kit_paint_sweep(ui, r, x, span, UI_FONT, w->now, draw_row_sweep, &rs);
     }
     cui_pop_clip(ui);
 }

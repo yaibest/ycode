@@ -113,3 +113,13 @@ long yc_fuzzy_score(const char *needle_utf8, size_t nbytes, const char *path, si
     (void)pos;
     return best;
 }
+
+/* the cap best (score, item) pairs, best first, kept by insertion (a tie keeps the one added first): one sorted array
+ * of scores beside the caller's items; past cap a score no better than the last is dropped */
+void yc_topk_add(long *best, int *items, int *n, int cap, long score, int item) {
+    if (cap <= 0 || (*n == cap && score <= best[cap - 1])) return;
+    int at = *n < cap ? (*n)++ : cap - 1;
+    while (at > 0 && score > best[at - 1]) { best[at] = best[at - 1]; items[at] = items[at - 1]; at--; }
+    best[at] = score;
+    items[at] = item;
+}

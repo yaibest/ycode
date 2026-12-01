@@ -207,6 +207,11 @@ void kit_spinner(cui_ctx *ui, float size);
 void kit_alert(cui_ctx *ui, const char *title, const char *description, int tone);   /* a boxed message (description NULL none); tone KIT_TONE_WARNING, _ERROR (with its mark) or another (neutral) */
 void kit_menu_label(cui_ctx *ui, const char *text);        /* a small heading among a menu's items */
 void kit_shimmer(cui_ctx *ui, const char *text);           /* the interface's text with a light passing over it (work going on) */
+/* paint helpers (S2: the thread list's and the chat's running rows): a lighter band sweeping over text drawn from x,
+ * span wide in line: draw(ui, color, u) paints the text in a color, called again for each slice under a clip; and a
+ * fade into `under` over the last width px before right (text that does not fit) */
+void kit_paint_sweep(cui_ctx *ui, cui_rect line, float x, float span, float size, double now, void (*draw)(cui_ctx *ui, cui_color c, void *u), void *u);
+void kit_paint_fade_edge(cui_ctx *ui, cui_rect line, float right, float width, yc_color under);
 void kit_badge(cui_ctx *ui, const char *text, const char *icon);   /* a small label with a CUI icon */
 /* a centered message where a view has nothing to show; with an action, true when it was clicked */
 bool kit_empty(cui_ctx *ui, const char *title, const char *icon, const char *description, const char *action);

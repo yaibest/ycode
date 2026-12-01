@@ -186,10 +186,7 @@ static void rank_commands(void) {
         long s = nq ? yc_fuzzy_score(needle, nq, yc_tr(commands[i].name), NULL) : -i;
         if (nq && s < 0) continue;
         if (P.nhits == PICKER_ROWS && s <= best[PICKER_ROWS - 1]) continue;
-        int at = P.nhits < PICKER_ROWS ? P.nhits++ : PICKER_ROWS - 1;
-        while (at > 0 && s > best[at - 1]) { best[at] = best[at - 1]; P.hits[at] = P.hits[at - 1]; at--; }
-        best[at] = s;
-        P.hits[at] = i;
+        yc_topk_add(best, P.hits, &P.nhits, PICKER_ROWS, s, i);
     }
     if (P.sel >= P.nhits) P.sel = P.nhits ? P.nhits - 1 : 0;
 }
@@ -246,10 +243,7 @@ static void rank_bookmarks(void) {
         ui_editor_line_text(lines[i], text, sizeof text);
         long sc = yc_fuzzy_score(needle, nq, text, NULL);
         if (sc < 0 || (P.nhits == PICKER_ROWS && sc <= best[PICKER_ROWS - 1])) continue;
-        int at = P.nhits < PICKER_ROWS ? P.nhits++ : PICKER_ROWS - 1;
-        while (at > 0 && sc > best[at - 1]) { best[at] = best[at - 1]; P.hits[at] = P.hits[at - 1]; at--; }
-        best[at] = sc;
-        P.hits[at] = i;
+        yc_topk_add(best, P.hits, &P.nhits, PICKER_ROWS, sc, i);
     }
     if (P.sel >= P.nhits) P.sel = P.nhits ? P.nhits - 1 : 0;
 }
@@ -282,10 +276,7 @@ static void rank_symbols(void) {
         if (!nq) { if (P.nhits == PICKER_ROWS) break; P.hits[P.nhits++] = i; continue; }
         long sc = yc_fuzzy_score(needle, nq, s[i].name, NULL);
         if (sc < 0 || (P.nhits == PICKER_ROWS && sc <= best[PICKER_ROWS - 1])) continue;
-        int at = P.nhits < PICKER_ROWS ? P.nhits++ : PICKER_ROWS - 1;
-        while (at > 0 && sc > best[at - 1]) { best[at] = best[at - 1]; P.hits[at] = P.hits[at - 1]; at--; }
-        best[at] = sc;
-        P.hits[at] = i;
+        yc_topk_add(best, P.hits, &P.nhits, PICKER_ROWS, sc, i);
     }
     if (P.sel >= P.nhits) P.sel = P.nhits ? P.nhits - 1 : 0;
 }
@@ -353,11 +344,7 @@ static bool rank(bool whole) {
         }
         if (sliced && (i & 255) == 0 && i > P.scan_at && yc_now() > until) break;   /* the rest next frame */
         long s = yc_fuzzy_score(needle, nq, IX->p[i], NULL);
-        if (s < 0 || (P.nhits == PICKER_ROWS && s <= best[PICKER_ROWS - 1])) continue;
-        int at = P.nhits < PICKER_ROWS ? P.nhits++ : PICKER_ROWS - 1;   /* the last place, then up while better */
-        while (at > 0 && s > best[at - 1]) { best[at] = best[at - 1]; P.hits[at] = P.hits[at - 1]; at--; }
-        best[at] = s;
-        P.hits[at] = i;
+        if (s >= 0) yc_topk_add(best, P.hits, &P.nhits, PICKER_ROWS, s, i);
     }
     P.scan_at = nq && i < index_n() ? i : -1;
     if (P.sel >= P.nhits) P.sel = P.nhits ? P.nhits - 1 : 0;

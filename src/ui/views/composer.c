@@ -192,10 +192,7 @@ static void mention_rank(const ui_paths *ix, const char *q) {
         long s = nq ? yc_fuzzy_score(needle, nq, ix->p[i], NULL) : -(long)strlen(ix->p[i]);   /* no query: the shortest paths */
         if (nq && s < 0) continue;
         if (MN.n == MENTION_MAX && s <= best[MENTION_MAX - 1]) continue;
-        int at = MN.n < MENTION_MAX ? MN.n++ : MENTION_MAX - 1;
-        while (at > 0 && s > best[at - 1]) { best[at] = best[at - 1]; MN.hits[at] = MN.hits[at - 1]; at--; }
-        best[at] = s;
-        MN.hits[at] = i;
+        yc_topk_add(best, MN.hits, &MN.n, MENTION_MAX, s, i);
     }
     ranked_count = MN.n;
 }
