@@ -126,6 +126,9 @@ def use_ycode_tools(go=False):   # what an agent does with them: a child thread 
         return "dispatch: named=%d roster=%d child=%d" % (bool(m2), roster, int(mm.group(1)) if mm else 0)
     if go: return "mcp: started=%d" % child
     if go is None:   # batch 8 J15-J17 ("drive it"): the child sent more (it waits on a permission: queued), a thread it does not drive refused
+        tu = "toolu_st_" + uuid.uuid4().hex[:6]   # the call as Claude Code shows it: a tool use, its result (J19's card from it)
+        assistant([{"type": "tool_use", "id": tu, "name": "mcp__ycode__start_thread", "input": {"task": "child task: write the file", "agent": "mock"}}])
+        tool_result(tu, started)
         sent = call("send_to_thread", {"thread_id": child, "message": "quick more, please"}) if child else ""
         mine = re.search(r"(\d+)\t[^\n]*\(this thread\)", call("list_threads", {}))
         refused = call("send_to_thread", {"thread_id": int(mine.group(1)), "message": "x"}) if mine else ""

@@ -197,3 +197,9 @@ chat-take-over = Take over
 chat-sent-out = { $n } sent out
 chat-sent-running = { $n } running
 chat-send-direct = Send it to them directly
+chat-sent-card = Sent out
+chat-sent-waiting = waiting for you
+chat-sent-turns = { $n ->
+    [one] 1 turn
+   *[other] { $n } turns
+}

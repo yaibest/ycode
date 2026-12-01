@@ -288,8 +288,43 @@ const char *ui_chat_test_phrase(const ui_item *it) {
 
 static void agent_card(cui_ctx *ui, ui_thread *t, ui_item *it);
 
+/* J19: a start_thread that sent a thread out: the thread's id from its answer ("Started thread N"), 0 none */
+static int64_t started_child(const ui_item *it) {
+    const char *p = it->output ? strstr(it->output, "Started thread ") : NULL;
+    return p ? strtoll(p + 15, NULL, 10) : 0;
+}
+
+static int sent_cards;   /* self test */
+int ui_chat_test_sent_cards(void) { return sent_cards; }
+
+/* J19: its card: "Sent out · <its title>", how it is (running, waiting for you, its turns), the row opens it beside
+ * the conversation (the side panel, read only; its requests answerable there) */
+static void sent_card(cui_ctx *ui, ui_thread *t, ui_item *it, int64_t id) {
+    ui_thread *x = model_thread(id);
+    item_row_paint rp;
+    memset(&rp, 0, sizeof rp);
+    snprintf(rp.verb, sizeof rp.verb, "%s", TR(chat_sent_card));
+    snprintf(rp.arg, sizeof rp.arg, "%s", x && x->title ? x->title : "");
+    bool running = x && ui_thread_busy(x);
+    if (x && x->pending) snprintf(rp.meta, sizeof rp.meta, "%s", TR(chat_sent_waiting));
+    else if (x) TRF(rp.meta, sizeof rp.meta, chat_sent_turns, TN("n", x->turn_count));
+    rp.mark = !x ? 2 : x->pending ? 5 : running ? 1 : x->status == TH_ERROR ? 3 : 2;
+    rp.icon = TK_AGENT;
+    rp.shimmer = running;
+    rp.now = cui_time(ui);
+    rp.chevron = x != NULL;
+    rp.angle = t->sub_view == id ? 1.5707963f : 0;
+    rp.hovered = ui_hovering(ui, "row");
+    if (running) cui_request_wakeup(ui, 1.0f / 30);
+    if (ui_painted(ui, "row", CUI_FILL, CUI_PX(UI_TREE_ROW), paint_item_row, &rp, sizeof rp).clicked && x) t->sub_view = t->sub_view == id ? 0 : id;
+    sent_cards++;
+    (void)it;
+}
+
 static void tool_item(cui_ctx *ui, ui_thread *t, ui_item *it) {
     if (tool_kind_of(it) == TK_AGENT) { agent_card(ui, t, it); return; }
+    int64_t sent = started_child(it);
+    if (sent) { sent_card(ui, t, it, sent); return; }
     int64_t key = item_key(t, it);
     double now = cui_time(ui);
     bool open = item_open(key, false);
@@ -1095,13 +1130,13 @@ static void quote_bar(cui_ctx *ui, ui_thread *t, const char *sel) {
 }
 
 /* J15, J18: a thread sent out: no composer. Who drives it, "say it there", to it, and "take over" (its own again) */
-static void driven_bar(cui_ctx *ui, ui_thread *t) {
+static void driven_bar(cui_ctx *ui, ui_thread *t, bool beside) {   /* beside: in its driver's side panel (no "open it") */
     ui_thread *by = model_thread(t->driven);
     char line[300];
     TRF(line, sizeof line, chat_driven_by, TS("name", by && by->title ? by->title : "?"));
     cui_row(ui, .width = CUI_FILL, .gap = 10, .align = CUI_ALIGN_CENTER, .pad_x = 12, .pad_y = 8, .radius = 8, .bg = ui_c(ui_pal()->hover)) {
         kit_text(ui, line, .tone = KIT_TONE_MUTED, .fill = true);
-        if (by && kit_button(ui, "to-driver", TR(chat_driven_open), KIT_BUTTON_GHOST, true)) ui_select_thread(by->id);
+        if (by && !beside && kit_button(ui, "to-driver", TR(chat_driven_open), KIT_BUTTON_GHOST, true)) ui_select_thread(by->id);
         if (kit_button(ui, "take-over", TR(chat_take_over), KIT_BUTTON_NEUTRAL, true)) ui_cmd(CMD_TAKEOVER, 0, t->id, NULL, NULL, 0, 0);
     }
 }
@@ -1818,6 +1853,8 @@ static void sub_panel(cui_ctx *ui, ui_thread *parent, ui_thread *x) {
                 }
             }
         }
+        if (x->driven)   /* J19: no composer: who drives it, take over (its requests answered in the conversation above) */
+            cui_row(ui, .width = CUI_FILL, .pad_x = 16, .pad_bottom = 12) { driven_bar(ui, x, true); }
     }
     cui_pop_id(ui);
 }
@@ -1889,7 +1926,7 @@ void ui_conversation_of(cui_ctx *ui, ui_thread *t, bool focused) {
                         if (self->unresponsive && ui_thread_busy(self)) unresponsive_bar(ui, self);
                         if (self->nbg || self->nagents) activity_bar(ui, self);
                         if (self->id > 0 && self->ask_seq) ask_card(ui, self, focused);   /* the composer (its draft kept) comes back once it is answered */
-                        else if (self->driven) driven_bar(ui, self);   /* J15: sent out, driven: no composer */
+                        else if (self->driven) driven_bar(ui, self, false);   /* J15: sent out, driven: no composer */
                         else ui_composer(ui, self);
                     }
                 }

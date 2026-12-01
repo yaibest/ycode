@@ -1738,7 +1738,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             /* batch 8 step 2 (J15-J19): a mock Claude thread drives a child (start_thread, send_to_thread; a thread it does not
              * drive refused); the child has no row and refuses the person's message, its waiting bubbles up to the driver;
              * taken over, the driver is told (shot driven: the child's bar in place of the composer) */
-            static int phase, tools_ok, unlisted, refused, bubbled, taken, told;
+            static int phase, tools_ok, unlisted, refused, bubbled, taken, told, carded, paneled;
             static double at;
             static int64_t parent, child, first;
             if (phase == 0) {
@@ -1763,6 +1763,26 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     child = strtoll(strstr(line, "child=") + 6, NULL, 10);
                     tools_ok = strstr(line, "sent=1 refused=1 marked=1") != NULL;
                 }
+                at = yc_now(); phase = 15; break;
+            }
+            if (phase == 15) {   /* J19: the driver's conversation: its card; opened, the child beside it */
+                if (yc_now() - at < 1.0) break;
+                carded = ui_chat_test_sent_cards() > 0;
+                ui_thread *pp = model_thread(parent);
+                if (pp) pp->sub_view = child;
+                at = yc_now(); phase = 16; break;
+            }
+            if (phase == 16) {
+                if (yc_now() - at < 1.2) break;
+                ui_thread *pp = model_thread(parent);
+                paneled = pp && pp->sub_view == child;
+                shot("driven-panel");
+                phase = 17; break;
+            }
+            if (phase == 17) {
+                if (S.shot_pending) break;
+                ui_thread *pp = model_thread(parent);
+                if (pp) pp->sub_view = 0;
                 at = yc_now(); phase = 2; break;
             }
             ui_thread *c = child ? model_thread(child) : NULL, *p = parent ? model_thread(parent) : NULL;
@@ -1797,7 +1817,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 told = heard;
                 phase = 6; break;
             }
-            fprintf(stderr, "selftest: driven tools=%d unlisted=%d bubbled=%d refused=%d taken=%d told=%d\n", tools_ok, unlisted, bubbled, refused, taken, told);
+            fprintf(stderr, "selftest: driven tools=%d unlisted=%d bubbled=%d refused=%d taken=%d told=%d carded=%d paneled=%d\n", tools_ok, unlisted, bubbled,
+                    refused, taken, told, carded, paneled);
             clear_env("YCODE_SELFTEST_DRIVEN");
             if (first) ui_select_thread(first);
             S.step_t = yc_now() - 1.0;
