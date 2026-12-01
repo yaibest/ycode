@@ -55,3 +55,4 @@ cmd-quit-all = 完全退出（结束在后台工作的 agent）
 cmd-end-core = 结束后台进程（它没有响应时）
 cmd-new-bot = 新建 bot
 cmd-bot-automations = bot 的自动化
+cmd-export = 把对话导出为 Markdown

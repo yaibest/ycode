@@ -607,3 +607,17 @@ void ui_review_fix(ui_thread *t) {
     ui_select_thread(t->id);
     t->want_focus = true;
 }
+
+/* F9: the conversation as Markdown, where the save dialog says (the core writes it, its items read first if they are
+ * not in memory); the file's name from its title */
+void ui_export_thread(ui_thread *t) {
+    if (!t || t->id <= 0) return;
+    char name[96];
+    snprintf(name, sizeof name, "%.80s", t->title && *t->title ? t->title : "conversation");
+    for (char *c = name; *c; c++) if (*c == '/' || *c == '\\' || *c == ':' || *c == '*' || *c == '?' || *c == '"' || *c == '<' || *c == '>' || *c == '|') *c = '-';
+    char def[112], path[4096];
+    snprintf(def, sizeof def, "%s.md", name);
+    if (!cui_app_file_dialog(NULL, &(cui_file_dialog_opts){ .kind = CUI_FILE_SAVE, .title = TR(cmd_export), .filter_name = "Markdown",
+                                                             .filter = "md", .default_name = def }, path, sizeof path)) return;
+    ui_cmd(CMD_EXPORT_THREAD, 0, t->id, path, NULL, 0, 0);
+}

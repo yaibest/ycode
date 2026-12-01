@@ -1566,4 +1566,10 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_GH/proj" YCODE_DATA_DIR="$WORK_
 if grep -q "selftest: githist listed=1 patch=1 found=1 merged=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    git: recent commits and a patch; a conflict resolved and staged"
 else echo "FAIL  git: history and conflicts"; grep "selftest: githist\|Sanitizer\|ERROR\|gave up" <<<"$out" | head -4; fail=1; fi
+# F9: a conversation exported as Markdown
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_EXPORT=1 "$BIN" 2>&1)
+if grep -q "selftest: export ok=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    a conversation exported as Markdown"
+else echo "FAIL  export"; grep "selftest: export\|Sanitizer\|gave up" <<<"$out" | head -3; fail=1; fi
 

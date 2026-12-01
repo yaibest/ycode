@@ -55,3 +55,4 @@ cmd-quit-all = Quit completely (end the agents working in the background)
 cmd-end-core = End the background process (it does not answer)
 cmd-new-bot = New bot
 cmd-bot-automations = Bot automations
+cmd-export = Export the conversation as Markdown

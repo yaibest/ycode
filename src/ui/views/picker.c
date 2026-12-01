@@ -79,6 +79,7 @@ static void c_new_thread(cui_ctx *ui) { (void)ui; ui_project *p = model_current_
 static void c_new_worktree(cui_ctx *ui) { (void)ui; ui_project *p = model_current_project(); if (p) ui_new_thread(p->id, true); }
 static void c_add_project(cui_ctx *ui) { (void)ui; ui_add_project(); }
 static void c_new_bot(cui_ctx *ui) { (void)ui; ui_new_bot(); }
+static void c_export(cui_ctx *ui) { (void)ui; ui_export_thread(model_thread(M.selected)); }
 static void c_bot_automations(cui_ctx *ui) {   /* the current project's bot, else the first bot */
     (void)ui;
     const ui_project *p = model_current_project();
@@ -132,6 +133,7 @@ static const struct { int name; int keys; void (*run)(cui_ctx *); } commands[] =
     { TR_cmd_new_worktree, UI_K_NONE, c_new_worktree },
     { TR_cmd_add_project, UI_K_NONE, c_add_project },
     { TR_cmd_new_bot, UI_K_NONE, c_new_bot },
+    { TR_cmd_export, UI_K_NONE, c_export },
     { TR_cmd_bot_automations, UI_K_NONE, c_bot_automations },
     { TR_cmd_import_sessions, UI_K_NONE, c_import },
     { TR_cmd_quit_all, UI_K_NONE, c_quit_all },

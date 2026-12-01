@@ -44,6 +44,31 @@ static char *folder_path(const char *path) {
     return p;
 }
 
+/* F9: a conversation as Markdown, written on the pool (a temporary file renamed over it) */
+typedef struct { char *path, *text, *err; } export_job;
+
+static void export_work(void *u) {
+    export_job *j = u;
+    if (!yc_write_atomic(j->path, j->text, strlen(j->text))) j->err = yc_t("core-write-failed", j->path, NULL);
+}
+
+static void export_after(void *u, bool ran) {
+    export_job *j = u;
+    if (ran && !j->err) { char *ok = yc_t("core-exported", j->path, NULL); yc_toast(ok, 1); free(ok); }
+    else if (ran) yc_toast(j->err, 2);
+    free(j->path); free(j->text); free(j->err);
+    free(j);
+}
+
+static void export_thread(yc_thread *t, const char *path) {
+    if (!path || !(path[0] == '/' || (path[0] && path[1] == ':'))) return;   /* an absolute path (the save dialog's) */
+    export_job *j = calloc(1, sizeof *j);
+    if (!j) abort();
+    j->path = yc_strdup(path);
+    j->text = yc_thread_markdown(t->title, t->agent, t->items, t->nitems);
+    yc_sched(&(yc_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YC_TASK_KEEP }, export_work, export_after, j);
+}
+
 /* a folder made a project, named (NULL: by its folder); NULL when it is one already */
 yc_project *yc_add_project_named(const char *raw, const char *name) {
     if (!raw || !*raw) return NULL;
@@ -1043,7 +1068,7 @@ static void handle(yc_msg *m) {
      * terminals) name its root (msg.h), whose folder is yc_root_path's */
     yc_thread *t = m->thread > 0 ? yc_thread_get(m->thread) : NULL;
     const char *folder = m->thread > 0 ? yc_root_path(m->thread) : NULL;
-    if (t && !t->loaded && (m->kind == CMD_PROMPT || m->kind == CMD_REVERT || m->kind == CMD_SET_AGENT)) { yc_thread_defer(t, m); return; }   /* they need its items */
+    if (t && !t->loaded && (m->kind == CMD_PROMPT || m->kind == CMD_REVERT || m->kind == CMD_SET_AGENT || m->kind == CMD_EXPORT_THREAD)) { yc_thread_defer(t, m); return; }   /* they need its items */
     switch (m->kind) {
     case CMD_ADD_PROJECT: cmd_add_project(m->s1); break;
     case CMD_REMOVE_PROJECT:
@@ -1057,6 +1082,7 @@ static void handle(yc_msg *m) {
     case CMD_AUTOMATION_DELETE: yc_auto_delete((int64_t)m->ver); break;
     case CMD_AUTOMATION_RUN: yc_auto_run_now((int64_t)m->ver); break;
     case CMD_CONFLICT_TAKE: yc_conflict_take_cmd((int64_t)m->ver, m->s1, m->i1, m->seq); break;   /* F7 */
+    case CMD_EXPORT_THREAD: if (t) export_thread(t, m->s1); break;   /* F9 */
     case CMD_BG_STOP: if (t && t->drv && t->driver->bg_stop && yc_bg_stoppable(t, m->s1)) t->driver->bg_stop(t, m->s1); break;   /* F5 */
     case CMD_NEW_THREAD: {   /* blob: the worktree's options (JSON, worktree.c), when it has one */
         char *opts = m->blob && m->nblob && m->nblob < 4096 ? yc_strndup(m->blob, m->nblob) : NULL;

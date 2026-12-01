@@ -288,3 +288,54 @@ char *yc_handoff_item(const yc_item *it, size_t offset) {
     yc_buf_free(&all);
     return r;
 }
+
+/* F9: a conversation as Markdown, whole (no budget): its title, then each message, answer and tool call in order; the
+ * thinking left out. Text that holds a fence's backticks gets a longer one (yc_fence_len). malloc'd */
+static void fenced(yc_buf *b, const char *text, const char *info) {
+    size_t n = text ? strlen(text) : 0;
+    int k = yc_fence_len(text ? text : "", n, '`', 3);
+    char fence[64];
+    memset(fence, '`', (size_t)(k < 60 ? k : 60));
+    fence[k < 60 ? k : 60] = 0;
+    yc_buf_puts(b, fence);
+    if (info) yc_buf_puts(b, info);
+    yc_buf_puts(b, "\n");
+    if (n) { yc_buf_append(b, text, n); if (text[n - 1] != '\n') yc_buf_puts(b, "\n"); }
+    yc_buf_puts(b, fence);
+    yc_buf_puts(b, "\n\n");
+}
+
+char *yc_thread_markdown(const char *title, const char *agent, const yc_item *items, int n) {
+    yc_buf b = { 0 };
+    char *head = yc_printf("# %s\n\n_%s_\n\n", title && *title ? title : "Conversation", agent ? agent : "");
+    yc_buf_puts(&b, head);
+    free(head);
+    for (int i = 0; i < n; i++) {
+        const yc_item *it = &items[i];
+        const char *text = it->text.p ? it->text.p : "";
+        switch (it->kind) {
+        case IT_USER: case IT_STEER:
+            yc_buf_puts(&b, "## You\n\n");
+            yc_buf_puts(&b, text);
+            yc_buf_puts(&b, "\n\n");
+            break;
+        case IT_TEXT:
+            yc_buf_puts(&b, "## Agent\n\n");
+            yc_buf_puts(&b, text);
+            yc_buf_puts(&b, "\n\n");
+            break;
+        case IT_TOOL: {
+            char *line = yc_printf("**Tool:** %s\n\n", it->title && *it->title ? it->title : "tool");
+            yc_buf_puts(&b, line);
+            free(line);
+            if (it->output && *it->output) fenced(&b, it->output, "text");
+            break;
+        }
+        case IT_ERROR: case IT_INFO:
+            if (*text && text[0] != '\x01') { yc_buf_puts(&b, "> "); yc_buf_puts(&b, text); yc_buf_puts(&b, "\n\n"); }
+            break;
+        default: break;   /* thinking, plans, permissions, compaction: left out */
+        }
+    }
+    return yc_buf_take(&b);
+}

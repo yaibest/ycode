@@ -660,6 +660,7 @@ int ui_threadpage_test_squeezed(void);   /* self test: frames with the panel hal
 bool ui_threadpage_test_drawer_open(void);             /* self test: the drawer fully open last frame */   /* self test: "p" page, "P" panel, "M" panel over the page */
 void ui_main_panes(cui_ctx *ui);                        /* view.c: the panes and their tabs' content */
 void ui_thread_list(cui_ctx *ui);                       /* threadlist.c: the list, filling its box */
+void ui_export_thread(ui_thread *t);                    /* actions.c (F9): its conversation as Markdown, to a file chosen */
 void ui_new_bot(void);                                  /* bots.c: the dialog that makes one */
 void ui_bot_dialog(cui_ctx *ui);
 const ui_bot *model_bot(int64_t id);

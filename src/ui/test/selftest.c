@@ -1308,6 +1308,29 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.0;
             break;
         }
+        if (getenv("YCODE_SELFTEST_EXPORT") && yc_now() - S.step_t > 1.5) {
+            /* F9: the conversation exported (as the save dialog would say where): the file has its message and answer */
+            static int phase, ok;
+            static double at;
+            static char path[1024];
+            if (phase == 0) {
+                if (!t) break;
+                snprintf(path, sizeof path, "%s/export.md", getenv("YCODE_DATA_DIR"));
+                remove(path);
+                ui_cmd(CMD_EXPORT_THREAD, 0, t->id, path, NULL, 0, 0);
+                at = yc_now(); phase = 1; break;
+            }
+            size_t n = 0;
+            char *text = yc_read_file(path, 1 << 20, &n);
+            bool good = text && strstr(text, "## You") && strstr(text, "## Agent") && strstr(text, "**Tool:**");
+            free(text);
+            if (STILL_WAITING(!good, at, 10)) break;
+            ok = 1;
+            fprintf(stderr, "selftest: export ok=%d\n", ok);
+            clear_env("YCODE_SELFTEST_EXPORT");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_SEARCHWORDS") && yc_now() - S.step_t > 1.5) {
             /* F3: words only in an old conversation's text (not its title: "two sentence summary" is past the 60 characters of
              * the base thread's first message): found by the thread list's search, opened at that item; then ⌘F there */

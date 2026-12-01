@@ -186,6 +186,7 @@ enum {
     CMD_AUTOMATION_RUN,    /* ver the automation: run now */
     CMD_CONFLICT_TAKE,     /* ver a root, s1 a file in it, i1 the conflict's index, seq YC_TAKE_* (text/conflict.h): resolved in the
                               file; none left, `git add` (F7) */
+    CMD_EXPORT_THREAD,     /* thread, s1 an absolute path: its conversation written there as Markdown (F9); a toast says how it went */
     CMD_BG_STOP,           /* thread, s1 a background task's id (EV_SUMMARY's lines; one marked stoppable): stopped by its agent (F5) */
     /* new kinds go at the end (both enums): a core and a client of different builds number them the same (YC_PROTO_VERSION) */
 };
