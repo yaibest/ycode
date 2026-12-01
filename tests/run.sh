@@ -41,7 +41,7 @@ if "$PY" -I "$ROOT/tools/gen-i18n.py" --check; then echo "ok    interface text t
 else echo "FAIL  interface text tables (run tools/gen-i18n.py)"; fail=1; fi
 # T2: every self-test option (YCODE_SELFTEST_<NAME> in selftest.c) is run here, by its whole name or as sock's <scenario>;
 # the ones only for looking by hand are listed with why
-manual="PIXEL SNAPONLY STARTFRAMES MCP_REAL STICKY_Y"   # STICKY_Y: the tree scrolled that far for STICKY's shot (a long list looked at by hand); MCP_REAL: a real agent, costs a turn; PIXEL: tests/pixel (Winc's shots); SNAPONLY: a copied data folder's restore, looked at; STARTFRAMES: the first frames' shots
+manual="PIXEL SNAPONLY STARTFRAMES MCP_REAL STICKY_Y REALDISPATCH"   # REALDISPATCH: real agents dispatch a named role, costs turns (docs/testing.md); STICKY_Y: the tree scrolled that far for STICKY's shot (a long list looked at by hand); MCP_REAL: a real agent, costs a turn; PIXEL: tests/pixel (Winc's shots); SNAPONLY: a copied data folder's restore, looked at; STARTFRAMES: the first frames' shots
 unrun=""
 for n in $(grep -oE 'YCODE_SELFTEST_[A-Z0-9_]+' "$ROOT/src/ui/test/selftest.c" | sort -u | sed 's/^YCODE_SELFTEST_//'); do
     grep -qE "^[^#]*YCODE_SELFTEST_$n\b|^sock \"[^\"]*\" $n " "$0" || [[ " $manual " == *" $n "* ]] || unrun="$unrun $n"
@@ -1642,12 +1642,13 @@ else echo "FAIL  skills"; grep "selftest: skills\|Sanitizer\|gave up" <<<"$out" 
 # batch 8 J32, J33: in the same fake home, roles that allow only "own": a skill turned off, one added for a role only;
 # mock Claude and mock Codex sessions of those roles report what they were given (shot skills-off)
 [ -f "$WORK/data/roles.json" ] && cp "$WORK/data/roles.json" "$WORK/roles.json.keep"
-printf '{"roles":[{"id":"rev","name":"Rev","agent":"mock-claude","skills":["own"]},{"id":"rev2","name":"Rev2","agent":"mock-codex","skills":["own"]}]}' > "$WORK/data/roles.json"
+printf '{"roles":[{"id":"rev","name":"Rev","agent":"mock-claude","skills":["own"]},{"id":"rev2","name":"Rev2","agent":"mock-codex","skills":["own"]},{"id":"rev3","name":"Rev3","agent":"mock"}]}' > "$WORK/data/roles.json"
+mkdir -p "$WORK/data/roles/rev3/skills/acpone"; printf -- '---\nname: acpone\ndescription: For an ACP role\n---\n' > "$WORK/data/roles/rev3/skills/acpone/SKILL.md"
 out=$(env HOME="$FH" YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_SKILLOFF=1 "$BIN" 2>&1)
 rm -rf "$WORK/data/roles" "$WORK/data/skills-off.json" "$WORK/data/roles.json"
 [ -f "$WORK/roles.json.keep" ] && mv "$WORK/roles.json.keep" "$WORK/data/roles.json"
-if grep -q "selftest: skilloff off=1 own_dir=1 claude=1 codex=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+if grep -q "selftest: skilloff off=1 own_dir=1 claude=1 codex=1 acp=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    skills off: per session for Claude and Codex, a role's whitelist and its own skills"
 else echo "FAIL  skills off"; grep "selftest: skilloff\|Sanitizer\|gave up" <<<"$out" | head -4; fail=1; fi
 # batch 8 step 5 (J40, J41, J46): a fake home with Claude's own MCP server; ycode's library added to and imported into,

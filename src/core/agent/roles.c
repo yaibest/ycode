@@ -185,8 +185,11 @@ const char *yc_role_agent(const char *role_id) {
 /* ACP: the background as the first message's opening ("[ycode role]" ... ), NULL none */
 char *yc_role_preamble(const yc_thread *t, const char *prompt) {
     const yc_role *r = yc_role_of_thread(t);
-    if (!r || !r->background || !*r->background) return NULL;
-    return yc_printf("[ycode role: %s]\n%s\n[/ycode role]\n\n%s", r->name, r->background, prompt ? prompt : "");
+    const char *skills = yc_skills_role_list(t);   /* J33: its own skills, which this agent cannot be given otherwise */
+    bool bg = r && r->background && *r->background;
+    if (!r || (!bg && !skills)) return NULL;
+    return yc_printf("[ycode role: %s]\n%s%s%s%s[/ycode role]\n\n%s", r->name, bg ? r->background : "", bg ? "\n" : "",
+                     skills ? "Skills of yours (read a skill's file before you use it):\n" : "", skills ? skills : "", prompt ? prompt : "");
 }
 
 /* the starting choices a role gives a new session, as want_config's JSON merged over the draft's own (the draft's

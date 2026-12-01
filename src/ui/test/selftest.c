@@ -1666,7 +1666,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             /* batch 8 J32, J33 (tests/run.sh: a fake home, roles rev (mock Claude) and rev2 (mock Codex) allowing only "own"):
              * pdf turned off on the Skills page; a skill added for rev only (its folder, Claude's plugin folder made);
              * rev's session: --settings turns pdf off, --plugin-dir has the new one; rev2's: config.skills.config pdf */
-            static int phase, off, own_dir, claude, codex;
+            static int phase, off, own_dir, claude, codex, acp;
             static double at;
             static int64_t th;
             if (phase == 0) { ui_settings_open(SET_PAGE_SKILLS); at = yc_now(); phase = 1; break; }
@@ -1727,9 +1727,24 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 codex = reply && strstr(reply, "skills off: pdf") && !strstr(reply, "own");
                 if (!codex && reply) fprintf(stderr, "selftest: skilloff codex reply %s\n", reply);
                 ui_skill_test_enable("pdf", true);
-                phase = 8; break;
+                if (!t) break;
+                M.select_next_new = t->project;   /* ACP (J33): rev3's own skill listed in its first message */
+                { yc_msg *nm = yc_msg_new(CMD_NEW_THREAD); nm->project = t->project; nm->s1 = yc_strdup("mock"); nm->s2 = yc_strdup("hello acp role"); nm->s4 = yc_strdup("{\"role\":\"rev3\"}"); yc_core_send(nm); }
+                at = yc_now(); phase = 8; break;
             }
-            fprintf(stderr, "selftest: skilloff off=%d own_dir=%d claude=%d codex=%d\n", off, own_dir, claude, codex);
+            if (phase == 8) {
+                char *path = yc_printf("%s/mock-acp-prompt.txt", getenv("YCODE_DATA_DIR"));
+                size_t n = 0;
+                char *got = yc_read_file(path, 1 << 16, &n);
+                free(path);
+                bool there = got && strstr(got, "hello acp role") && strstr(got, "Skills of yours") && strstr(got, "acpone");
+                bool seen = got && strstr(got, "hello acp role");
+                free(got);
+                if (STILL_WAITING(!seen, at, 20)) break;
+                acp = there;
+                phase = 9; break;
+            }
+            fprintf(stderr, "selftest: skilloff off=%d own_dir=%d claude=%d codex=%d acp=%d\n", off, own_dir, claude, codex, acp);
             clear_env("YCODE_SELFTEST_SKILLOFF");
             S.step_t = yc_now() - 1.0;
             break;

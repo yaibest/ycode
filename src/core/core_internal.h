@@ -293,6 +293,7 @@ char *yc_skills_claude_settings(const yc_thread *t);
 char *yc_skills_claude_plugin(const yc_thread *t);
 bool yc_skills_codex(const yc_thread *t, void *doc, void *cfg, char **extra_root);
 int yc_skills_catalog_size(void);
+const char *yc_skills_role_list(const yc_thread *t);   /* ACP: its role's own skills, lines; NULL none */
 bool yc_role_skills_listed(const yc_thread *t);   /* roles.c */
 bool yc_role_skill_allowed(const yc_thread *t, const char *name);
 const char *yc_role_id_of(const yc_thread *t);

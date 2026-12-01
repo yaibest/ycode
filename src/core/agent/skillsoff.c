@@ -32,7 +32,9 @@ static int noff;
 static entry *cat;
 static int ncat;
 static char role_dirs[ROLE_DIRS_MAX][40];
+static char *role_list[ROLE_DIRS_MAX];   /* ACP (J33): "- name: description (read <SKILL.md>)" lines, ROLE_LIST_MAX each */
 static int nrole_dirs;
+#define ROLE_LIST_MAX 32
 static bool scanning, again;
 
 bool yc_skill_is_off(const char *name) {
@@ -116,7 +118,37 @@ typedef struct {
     char *roles_dir;                 /* <data dir>/roles */
     entry *got; int ngot;
     char roles[ROLE_DIRS_MAX][40]; int nroles;
+    char *lists[ROLE_DIRS_MAX];
 } scan_job;
+
+static char *list_of(const char *skills_dir) {   /* a role's skills, for an agent that reads them itself (ACP) */
+    yc_buf b = { 0 };
+    uv_fs_t req;
+    int k = 0;
+    if (uv_fs_scandir(NULL, &req, skills_dir, 0, NULL) >= 0) {
+        uv_dirent_t e;
+        while (uv_fs_scandir_next(&req, &e) != UV_EOF && k < ROLE_LIST_MAX) {
+            if (e.name[0] == '.') continue;
+            char *md = yc_printf("%s/%s/SKILL.md", skills_dir, e.name);
+            size_t ml = 0;
+            char *text = yc_read_file(md, YC_SKILLMD_READ, &ml);
+            if (text) {
+                yc_skill_meta m;
+                yc_skillmd_parse(text, ml, &m);
+                char *line = yc_printf("- %s: %s (read %s)\n", m.name[0] ? m.name : e.name, m.description, md);
+                yc_buf_puts(&b, line);
+                free(line);
+                free(text);
+                k++;
+            }
+            free(md);
+        }
+    }
+    uv_fs_req_cleanup(&req);
+    char *s = b.len ? yc_buf_take(&b) : NULL;
+    yc_buf_free(&b);
+    return s;
+}
 
 static void scan_dir(scan_job *j, const char *dir) {
     uv_fs_t req;
@@ -175,7 +207,7 @@ static void scan_work(void *u) {
             uv_fs_t sr;
             bool has = uv_fs_scandir(NULL, &sr, sd, 0, NULL) > 0;
             uv_fs_req_cleanup(&sr);
-            if (has) { make_plugin(rd); snprintf(j->roles[j->nroles++], sizeof j->roles[0], "%s", e.name); }
+            if (has) { make_plugin(rd); j->lists[j->nroles] = list_of(sd); snprintf(j->roles[j->nroles++], sizeof j->roles[0], "%s", e.name); }
             free(rd); free(sd);
         }
     }
@@ -189,8 +221,11 @@ static void scan_after(void *u, bool ran) {
         free(cat);
         cat = j->got; ncat = j->ngot; j->got = NULL;
         memcpy(role_dirs, j->roles, sizeof role_dirs);
+        for (int i = 0; i < nrole_dirs; i++) { free(role_list[i]); role_list[i] = NULL; }
         nrole_dirs = j->nroles;
+        for (int i = 0; i < nrole_dirs; i++) { role_list[i] = j->lists[i]; j->lists[i] = NULL; }
     }
+    for (int i = 0; i < j->nroles; i++) free(j->lists[i]);
     if (j->got) { for (int i = 0; i < j->ngot; i++) free(j->got[i].dir); free(j->got); }
     for (int i = 0; i < j->ndirs; i++) free(j->dirs[i]);
     free(j->dirs); free(j->roles_dir); free(j);
@@ -277,3 +312,10 @@ bool yc_skills_codex(const yc_thread *t, void *doc, void *cfg, char **extra_root
 }
 
 int yc_skills_catalog_size(void) { return ncat; }   /* (self test, metrics) */
+
+/* ACP (J33): the role's own skills, for its first message (NULL none): it reads them with its own tools */
+const char *yc_skills_role_list(const yc_thread *t) {
+    const char *id = yc_role_id_of(t);
+    for (int i = 0; id && i < nrole_dirs; i++) if (!strcmp(role_dirs[i], id)) return role_list[i];
+    return NULL;
+}
