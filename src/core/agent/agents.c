@@ -667,3 +667,5 @@ char *yc_agent_config_models(const yc_agent *a, const char *config_json) {
     free(mo);
     return json;
 }
+
+const yc_agent *yc_agent_nth(int i) { return i >= 0 && i < g_count ? &g_agents[i] : NULL; }   /* (batch 8: the roster) */

@@ -318,6 +318,7 @@ void yc_thread_free(yc_thread *t) {
     free(t->refs_ns);
     free(t->agent_next);
     free(t->role);
+    free(t->named_note);
     free(t->agent_next_model);
     free(t->wt_base);
     free(t->review_list);

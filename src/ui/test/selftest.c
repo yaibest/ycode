@@ -1615,6 +1615,65 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             free(rj);
             break;
         }
+        if (getenv("YCODE_SELFTEST_DISPATCH") && yc_now() - S.step_t > 1.5) {
+            /* batch 8 step 3 (J10, J13, J14): a role (Coder, on mock Codex) named in a mock Claude thread's first message: the
+             * agent is told whom (the note), has the roster, starts the role's thread; its report comes back */
+            static int phase, named, roster, as_role, reported;
+            static double at;
+            static int64_t parent, child, first;
+            static char role_id[40];
+            if (phase == 0) {
+                if (!t) break;
+                first = t->id;
+                ui_role_test_save("Coder", "mock-codex", "You write the code.");
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                const ui_role *rs;
+                int n = ui_roles(&rs);
+                for (int i = 0; i < n; i++) if (!strcmp(rs[i].name, "Coder")) snprintf(role_id, sizeof role_id, "%s", rs[i].id);
+                if (STILL_WAITING(!role_id[0], at, 10)) break;
+                M.select_next_new = t->project;
+                yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
+                m->project = t->project;
+                m->s1 = yc_strdup("mock-claude");
+                m->s2 = yc_strdup("@Coder please implement the export");
+                char *nm = ui_named_in("@Coder please implement the export");   /* as the composer finds it */
+                m->s4 = yc_printf("{\"named\":\"%s\"}", nm ? nm : "");
+                free(nm);
+                yc_core_send(m);
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {
+                ui_thread *p = model_thread(M.selected);
+                const char *line = NULL;
+                for (int i = 0; p && p->id != first && i < p->nitems && !line; i++)
+                    if (p->items[i].kind == IT_TEXT && p->items[i].text.p && strstr(p->items[i].text.p, "dispatch: named=")) line = p->items[i].text.p;
+                if (STILL_WAITING(!line, at, 30)) break;
+                if (line) {
+                    parent = p->id;
+                    named = strstr(line, "named=1") != NULL;
+                    roster = strstr(line, "roster=1") != NULL;
+                    child = strtoll(strstr(line, "child=") + 6, NULL, 10);
+                }
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {   /* the child as the role; its report back in the parent (and answered) */
+                ui_thread *c = child ? model_thread(child) : NULL, *p = model_thread(parent);
+                bool got = false;
+                for (int i = 0; p && i < p->nitems; i++)
+                    if (p->items[i].kind == IT_TEXT && p->items[i].text.p && strstr(p->items[i].text.p, "Got the report")) got = true;
+                if (STILL_WAITING(!got, at, 30)) break;
+                as_role = c && c->role && !strcmp(c->role, role_id) && c->agent && !strcmp(c->agent, "mock-codex") && c->driven == parent;
+                reported = got;
+                phase = 4; break;
+            }
+            fprintf(stderr, "selftest: dispatch named=%d roster=%d as_role=%d reported=%d\n", named, roster, as_role, reported);
+            clear_env("YCODE_SELFTEST_DISPATCH");
+            if (first) ui_select_thread(first);
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_DRIVEN") && yc_now() - S.step_t > 1.5) {
             /* batch 8 step 2 (J15-J19): a mock Claude thread drives a child (start_thread, send_to_thread; a thread it does not
              * drive refused); the child has no row and refuses the person's message, its waiting bubbles up to the driver;
@@ -1700,8 +1759,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 1) {
                 const ui_role *rs;
                 int n = ui_roles(&rs);
-                if (STILL_WAITING(n < 1, at, 10)) break;
-                if (n >= 1) { snprintf(role_id, sizeof role_id, "%s", rs[0].id); saved = 1; }
+                for (int i = 0; i < n; i++) if (!strcmp(rs[i].name, "Reviewer")) { snprintf(role_id, sizeof role_id, "%s", rs[i].id); saved = 1; }   /* (others may be there: an earlier step's) */
+                if (STILL_WAITING(!saved, at, 10)) break;
                 M.select_next_new = t->project;
                 yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
                 m->project = t->project;
@@ -4822,7 +4881,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     if (w->items[i].kind == IT_TEXT && w->items[i].loaded && w->items[i].text.p && strstr(w->items[i].text.p, "mcp:")) reply = w->items[i].text.p;
                 if (STILL_WAITING(!reply, at, 60)) break;
                 snprintf(said, sizeof said, "%s", reply ? reply : "");
-                used = strstr(said, "unauth=401 tools=6 listed=1") && !strstr(said, "child=0") && strstr(said, "waited=1 read=1");
+                used = strstr(said, "unauth=401 tools=7 listed=1") && !strstr(said, "child=0") && strstr(said, "waited=1 read=1");
                 shot("mcp");
                 phase = 3; break;
             }

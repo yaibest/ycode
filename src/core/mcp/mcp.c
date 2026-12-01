@@ -108,6 +108,20 @@ static bool current_of(const char *json, char *out, size_t cap) {
 
 /* the mode for a thread of `agent` started by `caller`, asked (NULL: none) or not: *err a refusal; the result malloc'd
  * ({"mode": value}, the new thread's choices) or NULL to leave it as its agent starts (nothing known of it) */
+/* a JSON object's text with key set to a string (json NULL: a new object) */
+static char *yc_json_with(const char *json, const char *key, const char *value) {
+    yyjson_doc *d = json ? yyjson_read(json, strlen(json), 0) : NULL;
+    yyjson_mut_doc *md = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *o = yyjson_is_obj(yyjson_doc_get_root(d)) ? yyjson_val_mut_copy(md, yyjson_doc_get_root(d)) : yyjson_mut_obj(md);
+    yyjson_mut_doc_set_root(md, o);
+    yyjson_mut_obj_remove_key(o, key);
+    yyjson_mut_obj_add_strcpy(md, o, key, value);
+    char *s = yyjson_mut_write(md, 0, NULL);
+    yyjson_mut_doc_free(md);
+    yyjson_doc_free(d);
+    return s;
+}
+
 static char *child_choices(yc_thread *caller, const char *agent, const char *asked, const char **err) {
     *err = NULL;
     char cap[64] = "";
@@ -256,6 +270,9 @@ static const char TOOLS[] =
     "send_to_thread and stop_thread; questions it ends a turn with come to you in its report.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{"
     "\"task\":{\"type\":\"string\",\"description\":\"What to do: the new thread's first message, complete on its own.\"},"
     "\"agent\":{\"type\":\"string\",\"description\":\"An agent id (claude-code, codex-cli, ...); default: this thread's.\"},"
+    "\"role\":{\"type\":\"string\",\"description\":\"A role's id (or an agent's): who does it, with its agent, model and background. "
+    "The roster is in this server's instructions; list_roles has it whole. When several are named and the order matters, wait "
+    "for the first's report before you start the next.\"},"
     "\"worktree\":{\"type\":\"boolean\",\"description\":\"In a new git worktree (default true).\"},"
     "\"mode\":{\"type\":\"string\",\"description\":\"Its permission mode (as the agent names it); default and at most: this thread's own.\"},"
     "\"notify\":{\"type\":\"boolean\",\"description\":\"Report its turns' ends to you as messages (default true).\"}},\"required\":[\"task\"]}},"
@@ -269,6 +286,8 @@ static const char TOOLS[] =
     "turn ends. At most 10 turns in a row without the person speaking here: then ask the person first.\",\"inputSchema\":{"
     "\"type\":\"object\",\"properties\":{\"thread_id\":{\"type\":\"integer\"},\"message\":{\"type\":\"string\"},"
     "\"steer\":{\"type\":\"boolean\"}},\"required\":[\"thread_id\",\"message\"]}},"
+    "{\"name\":\"list_roles\",\"description\":\"The roles and agents work may be handed to (start_thread's role), with what each runs on and is good at.\","
+    "\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
     "{\"name\":\"stop_thread\",\"description\":\"Stop the current turn of a thread you started. Its report says you stopped it.\","
     "\"inputSchema\":{\"type\":\"object\",\"properties\":{\"thread_id\":{\"type\":\"integer\"}},\"required\":[\"thread_id\"]}}"
     "]}";
@@ -479,10 +498,28 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
         }
         return;
     }
+    if (!strcmp(name, "list_roles")) {   /* J13: the whole roster, as it is now */
+        char *roster = yc_roles_roster(1000);
+        char *text = yc_printf("Roles and agents work may be handed to (start_thread's role):\n%s", roster);
+        send_tool(c, id, text, false);
+        free(text);
+        free(roster);
+        return;
+    }
     if (!strcmp(name, "start_thread")) {
         const char *task = yyjson_get_str(yyjson_obj_get(args, "task")), *agent = yyjson_get_str(yyjson_obj_get(args, "agent"));
+        const char *role = yyjson_get_str(yyjson_obj_get(args, "role"));   /* J14: a role's id, or an agent's (its implicit role) */
+        if (role && !*role) role = NULL;
+        if (role || agent) {   /* J13: who may be called (the person's naming always may) */
+            const char *who = role ? role : agent;
+            const char *no = yc_role_may_call(caller, who, yc_thread_named(caller, who));
+            if (no) { send_tool(c, id, no, true); return; }
+        }
+        const char *role_agent = role ? yc_role_agent(role) : NULL;
+        if (role && !role_agent && yc_agent_find(role)) { agent = role; role = NULL; }   /* an agent's id: its implicit role */
+        else if (role_agent) agent = role_agent;
         yyjson_val *wt = yyjson_obj_get(args, "worktree");
-        bool worktree = !yyjson_is_bool(wt) || yyjson_get_bool(wt);
+        bool worktree = yyjson_is_bool(wt) ? yyjson_get_bool(wt) : role ? yc_role_worktree(role) : true;
         if (!task || !*task) { send_tool(c, id, "A task is needed.", true); return; }
         if (me->origin) { send_tool(c, id, "A thread started by another one cannot start threads.", true); return; }
         if (started_by(me->id) >= MCP_STARTS) { send_tool(c, id, "This thread has started as many threads as it may.", true); return; }
@@ -491,7 +528,8 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
         char *choices = child_choices(caller, agent ? agent : caller->agent, yyjson_get_str(yyjson_obj_get(args, "mode")), &refusal);
         if (refusal) { send_tool(c, id, refusal, true); free(choices); return; }
         /* G43: in a worktree, the result is to be on its branch */
-        char *full = worktree ? yc_printf("%s\n\n(When you are done, commit your changes to this worktree's branch.)", task) : yc_strdup(task);
+        char *full = yc_printf("%s\n\n(This task comes from thread %lld: read_thread it for more background.%s)", task, (long long)caller->id,
+                               worktree ? " When you are done, commit your changes to this worktree's branch." : "");
         /* its start: the HEAD of the folder the caller works in (its worktree, if it has one), without its changes */
         yyjson_mut_doc *od = yyjson_mut_doc_new(NULL);
         yyjson_mut_val *oo = yyjson_mut_obj(od);
@@ -499,6 +537,11 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
         yyjson_mut_doc_set_root(od, oo);
         char *wt_opts = yyjson_mut_write(od, 0, NULL);
         yyjson_mut_doc_free(od);
+        if (role) {   /* J14: the role's own choices under the caller's cap (cmd_new_thread: yc_role_want lowers to its ceiling) */
+            char *with = yc_json_with(choices, "role", role);
+            free(choices);
+            choices = with;
+        }
         yc_thread *t = yc_new_thread(caller->project, agent ? agent : caller->agent, worktree, full, caller->id, choices, wt_opts);
         free(wt_opts);
         free(full);
@@ -564,10 +607,19 @@ static void handle(conn *c, const yc_http_req *r) {
     else if (!method) send_error(c, id, -32600, "invalid request");
     else if (!strcmp(method, "initialize")) {
         const char *v = yyjson_get_str(yyjson_obj_get(yyjson_obj_get(o, "params"), "protocolVersion"));
+        /* J13: the roster in the instructions, made for this thread (when its session starts: no push afterwards) */
+        char *roster = yc_roles_roster(16);
+        yyjson_mut_doc *rd = yyjson_mut_doc_new(NULL);
+        char *ins = yc_printf("ycode runs this agent; these tools reach the other threads of the project. Who work may be handed to "
+                              "(start_thread's role):\n%s", roster);
+        char *ins_json = yyjson_mut_val_write(yyjson_mut_strcpy(rd, ins), 0, NULL);   /* (quoted, escaped) */
+        yyjson_mut_doc_free(rd);
         char *res = yc_printf("{\"protocolVersion\":\"%s\",\"capabilities\":{\"tools\":{\"listChanged\":false}},"
-                              "\"serverInfo\":{\"name\":\"ycode\",\"version\":\"1\"},"
-                              "\"instructions\":\"ycode runs this agent; these tools reach the other threads of the project.\"}",
-                              v && strlen(v) < 32 && !strchr(v, '"') && !strchr(v, '\\') ? v : "2025-06-18");
+                              "\"serverInfo\":{\"name\":\"ycode\",\"version\":\"1\"},\"instructions\":%s}",
+                              v && strlen(v) < 32 && !strchr(v, '"') && !strchr(v, '\\') ? v : "2025-06-18", ins_json ? ins_json : "\"\"");
+        free(roster);
+        free(ins);
+        free(ins_json);
         send_result(c, id, res);
         free(res);
     } else if (!strcmp(method, "ping")) send_result(c, id, "{}");

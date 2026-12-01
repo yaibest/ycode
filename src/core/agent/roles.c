@@ -11,6 +11,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifndef _MSC_VER
+#include <strings.h>
+#endif
 #include <sys/stat.h>
 #include <yyjson.h>
 
@@ -222,4 +225,84 @@ bool yc_role_mode_allowed(const yc_thread *t, const char *option, const char *va
 const char *yc_role_name(const char *role_id) {
     const yc_role *r = yc_role_find(role_id);
     return r ? r->name : NULL;
+}
+
+/* ---- J13: the roster, who may be called ---- */
+static const char *mode_text(const char *mode) { return mode && *mode ? mode : "its thread's own"; }
+
+static bool agent_callable(const char *agent) {
+    const yc_role_words *w = yc_role_agent_words(agent);
+    return !w || w->callable;
+}
+
+const char *yc_role_may_call(const yc_thread *caller, const char *who, bool named) {
+    const yc_role *r = yc_role_find(who);
+    if (r) {
+        if (!r->enabled) return "That role is switched off: do the work yourself, or ask the person.";
+        if (!r->agent || !yc_agent_find(r->agent)) return "That role's agent is not here: do the work yourself, or ask the person.";
+        if (!named && !r->callable) return "Unless the person names it, do not hand work to that role: do it yourself, or ask the person.";
+    } else {
+        const yc_agent *a = yc_agent_find(who);
+        if (!a || a->disabled) return "No such role or agent: call list_roles for the ones there are.";
+        if (!named && !agent_callable(who)) return "Unless the person names it, do not hand work to that agent: do it yourself, or ask the person.";
+    }
+    const yc_role *me = yc_role_of_thread(caller);   /* a role that may not dispatch: only what the person named */
+    if (me && !me->dispatch && !named) return "This thread's role does not hand work to others unless the person names whom: do it yourself.";
+    return NULL;
+}
+
+static int line_cmp(const void *a, const void *b) { return strcasecmp(*(char *const *)a, *(char *const *)b); }
+
+char *yc_roles_roster(int max) {
+    char *lines[YC_ROLES_MAX + 64];
+    int n = 0;
+    for (int i = 0; R && i < R->n && n < YC_ROLES_MAX; i++) {
+        const yc_role *r = &R->r[i];
+        if (!r->enabled || !r->callable || !r->agent || !yc_agent_find(r->agent)) continue;
+        lines[n++] = yc_printf("%s (role %s) - %s%s%s%s%s - %s - mode at most %s", r->name, r->id, r->agent, r->model ? ", " : "", r->model ? r->model : "",
+                               r->effort ? ", " : "", r->effort ? r->effort : "", r->skill ? r->skill : "(no description)", mode_text(r->mode));
+    }
+    for (int i = 0; n < YC_ROLES_MAX + 64; i++) {
+        const yc_agent *a = yc_agent_nth(i);
+        if (!a) break;
+        if (a->disabled || !agent_callable(a->id)) continue;
+        const yc_role_words *w = yc_role_agent_words(a->id);
+        lines[n++] = yc_printf("%s (agent %s) - %s - %s", a->name ? a->name : a->id, a->id, a->detail ? a->detail : "", w && w->skill ? w->skill : "(no description)");
+    }
+    qsort(lines, (size_t)n, sizeof *lines, line_cmp);
+    yc_buf b = { 0 };
+    for (int i = 0; i < n; i++) {
+        if (i < max) { yc_buf_puts(&b, lines[i]); yc_buf_puts(&b, "\n"); }
+        free(lines[i]);
+    }
+    if (n > max) { char *more = yc_printf("... and %d more: list_roles has them all.\n", n - max); yc_buf_puts(&b, more); free(more); }
+    char *s = b.len ? yc_buf_take(&b) : yc_strdup("(no roles or agents that may be called)\n");
+    yc_buf_free(&b);
+    return s;
+}
+
+/* J10: appended to the message the main agent gets when the person named roles */
+char *yc_role_named_note(const char *const *ids, int n) {
+    yc_buf b = { 0 };
+    yc_buf_puts(&b, "\n\n[ycode: the person named ");
+    for (int i = 0; i < n; i++) {
+        const yc_role *r = yc_role_find(ids[i]);
+        const yc_agent *a = r ? yc_agent_find(r->agent) : yc_agent_find(ids[i]);
+        char *one = r ? yc_printf("%s%s (role %s: %s%s%s; good at: %s; mode at most %s)", i ? ", " : "", r->name, r->id, r->agent ? r->agent : "?",
+                                  r->model ? ", " : "", r->model ? r->model : "", r->skill ? r->skill : "-", mode_text(r->mode))
+                      : yc_printf("%s%s (agent %s)", i ? ", " : "", a && a->name ? a->name : ids[i], ids[i]);
+        yc_buf_puts(&b, one);
+        free(one);
+    }
+    yc_buf_puts(&b, ". They want the named to do this, not you: write a task that can be read on its own, call start_thread with role set to "
+                    "each one (one after the other when the order matters: wait for the first's report), then end this turn; the reports "
+                    "come back to you by themselves.]");
+    char *s = yc_buf_take(&b);
+    yc_buf_free(&b);
+    return s;
+}
+
+bool yc_role_worktree(const char *role_id) {   /* J14: its own worktree when sent work (default true) */
+    const yc_role *r = yc_role_find(role_id);
+    return !r || r->worktree;
 }

@@ -160,6 +160,10 @@ typedef struct yc_thread {
     char *role;                            /* batch 8: the role it runs as (roles.c), NULL the agent's own */
     int64_t driven;                        /* J15: the thread that drives it (sent out by start_thread): no prompt of the person's */
     int driven_turns;                      /* J17: turns that thread sent it since the person last spoke there (in memory) */
+#define YC_MENTIONS_MAX 4                  /* J10: roles named in a message; past it plain text */
+    char named[YC_MENTIONS_MAX][40];       /* J10, J13: the roles (or agents) the person named in their last message */
+    int nnamed;
+    char *named_note;                      /* J10: appended to the next message the agent gets (taken by cmd_prompt) */
     char *refs_ns;                         /* B1: its checkpoint refs' install id ("refs/ycode/<it>/checkpoints/<thread>"); NULL: an
                                             * older thread's "refs/ycode/checkpoints/<thread>" */
     int wt_state;                          /* its worktree's YC_WT_* (worktree.c), YC_WT_NONE: none (the project's folder) */
@@ -262,6 +266,12 @@ const char *yc_role_background(const yc_thread *t);  /* Codex: developerInstruct
 char *yc_role_want(const char *role_id, const char *draft_json);   /* a role's starting choices under the draft's */
 const char *yc_role_agent(const char *role_id);  /* the agent a role runs on, NULL none */
 const char *yc_role_name(const char *role_id);   /* NULL none (or deleted) */
+/* J13, J14: who may be sent work. "role" a role's id or an agent's (its implicit role); named: the person named it
+ * this turn. NULL may: else why not, with the next step (for the agent) */
+const char *yc_role_may_call(const yc_thread *caller, const char *who, bool named);
+char *yc_roles_roster(int max);
+bool yc_role_worktree(const char *role_id);                  /* the roster, a line each (for the agents, English); malloc'd */
+char *yc_role_named_note(const char *const *ids, int n);   /* J10: what the main agent is told of the roles named */
 bool yc_role_mode_allowed(const yc_thread *t, const char *option, const char *value);   /* its role's ceiling (J1) */
 int yc_mode_rank(const char *v);                 /* mcp.c: a permission mode's rank, 0 plans .. 3 anything; -1 not known */
 void yc_storage_tick(void);                      /* each second: the auto clean, hourly */
@@ -416,6 +426,7 @@ typedef struct {
 } yc_agent;
 
 void yc_agents_load(void);                     /* built ins, then <data dir>/agents.json */
+const yc_agent *yc_agent_nth(int i);           /* the catalog's i-th, NULL past its end */
 const yc_agent *yc_agent_find(const char *id);
 void yc_ev_tool_tokens(yc_thread *t, const char *tool_id, int tokens);
 void yc_ev_steer_failed(yc_thread *t, const char *text);
@@ -425,6 +436,7 @@ void yc_queue_turn_ended(yc_thread *t, bool ok);   /* core.c: the next queued me
 void yc_driven_send(yc_thread *t, const char *text, bool steer);   /* J16: a turn from the thread that drives it */
 void yc_driven_stop(yc_thread *t);                /* J16: its turn stopped by the thread that drives it */
 bool yc_driven_may_send(const yc_thread *t);      /* J17: under DRIVEN_TURNS_MAX */
+bool yc_thread_named(const yc_thread *t, const char *who);   /* J10: the person named it in their last message */
 void yc_queue_report(yc_thread *t, const char *text);   /* core.c, G41: a report for the thread into its queue, merged, started when idle */
 enum { YC_END_DONE = 0, YC_END_ERROR, YC_END_STOPPED };
 /* A sub-agent's own conversation: a thread under the parent's row (tool_id), made the first time (its title,

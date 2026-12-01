@@ -276,10 +276,12 @@ void model_draft_configs(ui_thread *d, const char *json) {
 }
 
 char *model_draft_choices(const ui_thread *d) {
-    if (!d->nconfigs && !d->role) return NULL;
+    if (!d->nconfigs && !d->role && !strchr(ui_draft((ui_thread *)d), '@')) return NULL;
     yyjson_mut_doc *doc = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *o = yyjson_mut_obj(doc);
     if (d->role) yyjson_mut_obj_add_strcpy(doc, o, "role", d->role);   /* batch 8: the draft's executor a role */
+    char *named = d->is_draft ? ui_named_in(ui_draft((ui_thread *)d)) : NULL;   /* J10: the roles its first message names */
+    if (named) { yyjson_mut_obj_add_strcpy(doc, o, "named", named); free(named); }
     for (int i = 0; i < d->nconfigs; i++)
         if (d->configs[i].id && d->configs[i].current) yyjson_mut_obj_add_strcpy(doc, o, d->configs[i].id, d->configs[i].current);
     yyjson_mut_doc_set_root(doc, o);

@@ -669,6 +669,7 @@ int ui_themes_more(void);                                /* the files left out p
 /* views/roles.c (batch 8): RK_ROLES decoded, the settings' Roles page, the role's dialog */
 typedef struct { char id[33], name[65], agent[129]; bool enabled; } ui_role;
 int ui_roles(const ui_role **out);
+char *ui_named_in(const char *text);           /* composer.c, J10: the roles and agents "@Name" in it, ids a line each; NULL none */
 const ui_role *ui_role_find(const char *id);   /* "role:<id>" or its id; NULL none (or deleted) */
 void ui_roles_page(cui_ctx *ui);
 void ui_role_dialog(cui_ctx *ui);

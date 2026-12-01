@@ -26,7 +26,7 @@
 |---|---|---|---|
 | 1 角色本体（大部分已做 12-01，剩下的见 docs/roles.md） | 数据（`roles.json`，以及 `fuzz_roles`）、`RK_ROLES` 和 `CMD_ROLE`、设置的“角色”页和 Agent 页的“擅长”、背景注入三个驱动、续接身份带上角色（schema 加 `role`）、草稿的“执行者”选择块和切换菜单、多角色时回复上标出是谁 | G7（已做） | [角色](../design/roles/roles.md) J1–J6、J8 |
 | 2 派出去的会话（core 和基本界面已做 12-01；卡片和侧栏面板没做，见 docs/roles.md） | `driven` 列和 core 的拦截、`send_to_thread` 和 `stop_thread`、来回的上限、“等你”冒泡、接管、侧栏面板和主会话里的卡片、会话列表里的计数 | G40–G46（已做） | [调度](../design/roles/dispatch.md) J15–J19、J21 |
-| 3 调度 | `start_thread` 加 `role`、按令牌生成的名册和 `list_roles`、两个开关、`@` 列表里的角色组和 `CMD_PROMPT` 的点名字段、附给主 agent 的说明、点名的这一轮免批准、兜底（派不了、没照做） | 第 1、2 步 | [调度](../design/roles/dispatch.md) J10–J14、J20 |
+| 3 调度（大部分已做 12-01：点名、名册、`list_roles`、`role` 参数和两个开关；J11、J12 没做，见 docs/roles.md） | `start_thread` 加 `role`、按令牌生成的名册和 `list_roles`、两个开关、`@` 列表里的角色组和 `CMD_PROMPT` 的点名字段、附给主 agent 的说明、点名的这一轮免批准、兜底（派不了、没照做） | 第 1、2 步 | [调度](../design/roles/dispatch.md) J10–J14、J20 |
 | — | 第 3 步做完，“角色加调度”就完整了，可以停在这里用一段时间 | | |
 | 4 技能 | 技能 × agent 的表（`RK_SKILLS`，以及 `fuzz_skillmd`）→ 从 git 地址或文件夹装、信任确认、链接 → 按会话停用 → 按角色限定、只给某个角色用的技能；自测用假的 `HOME` | 第 1 步（只有按角色限定要用到） | [技能](../design/roles/skills.md) |
 | 5 MCP | 三种来源和重复检测 → ycode 的库和按会话注入（这里一起做 F6）→ 状态 → 停用 → 按角色限定 → 导入（`fuzz_mcpimport`）→ OAuth | 第 1 步（只有按角色限定要用到） | [MCP](../design/roles/mcp.md) |

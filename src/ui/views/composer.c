@@ -171,7 +171,55 @@ static bool float_list(cui_ctx *ui, const char *id, bool shown) {
 
 /* the @ list: the folder's files ranked as quick open ranks them (text/fuzzy.c), ↑ ↓ to pick, Return to take it,
  * Esc to put the list away until the query changes */
-static struct { int64_t thread; int hits[MENTION_MAX], n, hl; char query[128], dismissed[160]; bool moved; } MN;
+static struct { int64_t thread; int hits[MENTION_MAX], n, hl; char query[128], dismissed[160]; bool moved;
+                char who_id[6][48], who_name[6][80], who_agent[6][64]; int nwho; } MN;   /* who: J10's roles and agents first */
+
+#define MENTION_WHO 6   /* roles and agents listed before the files */
+
+/* J10: the roles (enabled, their agent here) and agents whose name starts with the query, before the files */
+static void mention_who(const char *q) {
+    MN.nwho = 0;
+    size_t nq = strlen(q);
+    const ui_role *roles;
+    int n = ui_roles(&roles);
+    for (int i = 0; i < n && MN.nwho < MENTION_WHO; i++) {
+        const ui_agent *a = model_agent(roles[i].agent);
+        if (!roles[i].enabled || !a || !a->available || strncasecmp(roles[i].name, q, nq)) continue;
+        snprintf(MN.who_id[MN.nwho], sizeof MN.who_id[0], "%s", roles[i].id);
+        snprintf(MN.who_name[MN.nwho], sizeof MN.who_name[0], "%s", roles[i].name);
+        snprintf(MN.who_agent[MN.nwho++], sizeof MN.who_agent[0], "%s", a->id);
+    }
+    for (int i = 0; i < M.nagents && MN.nwho < MENTION_WHO && nq; i++) {   /* (agents only once something is typed: files first otherwise) */
+        const ui_agent *a = &M.agents[i];
+        if (!a->available || !a->name || strncasecmp(a->name, q, nq)) continue;
+        snprintf(MN.who_id[MN.nwho], sizeof MN.who_id[0], "%s", a->id);
+        snprintf(MN.who_name[MN.nwho], sizeof MN.who_name[0], "%s", a->name);
+        snprintf(MN.who_agent[MN.nwho++], sizeof MN.who_agent[0], "%s", a->id);
+    }
+}
+
+/* J10: the roles and agents named in the text ("@Name" whole, as listed), ids a line each; NULL none */
+char *ui_named_in(const char *text) {
+    yc_buf b = { 0 };
+    int k = 0;
+    const ui_role *roles;
+    int n = ui_roles(&roles);
+    for (int pass = 0; pass < 2; pass++)
+        for (int i = 0; i < (pass ? M.nagents : n) && k < 4; i++) {
+            const char *name = pass ? M.agents[i].name : roles[i].name, *id = pass ? M.agents[i].id : roles[i].id;
+            if (!name || !*name || (!pass && !roles[i].enabled)) continue;
+            size_t nl = strlen(name);
+            for (const char *p = text; (p = strchr(p, '@')); p++)
+                if (!strncasecmp(p + 1, name, nl) && (!p[1 + nl] || strchr(" \t\n,.;:!?)", p[1 + nl]))) {
+                    if (k++) yc_buf_puts(&b, "\n");
+                    yc_buf_puts(&b, id);
+                    break;
+                }
+        }
+    char *s = b.len ? yc_buf_take(&b) : NULL;
+    yc_buf_free(&b);
+    return s;
+}
 
 static void mention_rank(const ui_paths *ix, const char *q) {
     /* U4: ranked once for a query and an index (its decoded copy: a new version is a new one), not every frame */
@@ -217,20 +265,27 @@ static void mention_menu(cui_ctx *ui, ui_thread *t) {
     const ui_paths *ix = model_file_index(t->root, YC_PRIO_VISIBLE, NULL);   /* the folder's files, while @ is typed */
     if (MN.thread != t->id || strcmp(MN.query, q)) { MN.thread = t->id; MN.hl = 0; snprintf(MN.query, sizeof MN.query, "%s", q); }
     mention_rank(ix, q);
+    mention_who(q);
     mention_index = ix;
     mention_at = at;
-    if (MN.n) {
-        if (cui_key_pressed(ui, CUI_KEY_DOWN)) MN.hl = (MN.hl + 1) % MN.n;
-        if (cui_key_pressed(ui, CUI_KEY_UP)) MN.hl = (MN.hl + MN.n - 1) % MN.n;
-        if (cui_key_pressed(ui, CUI_KEY_ESCAPE)) { snprintf(MN.dismissed, sizeof MN.dismissed, "%s", ui_draft(t)); MN.n = 0; }
-        if (MN.hl >= MN.n) MN.hl = MN.n - 1;
+    int all = MN.nwho + MN.n;   /* (hl over both: the roles and agents, then the files) */
+    if (all) {
+        if (cui_key_pressed(ui, CUI_KEY_DOWN)) MN.hl = (MN.hl + 1) % all;
+        if (cui_key_pressed(ui, CUI_KEY_UP)) MN.hl = (MN.hl + all - 1) % all;
+        if (cui_key_pressed(ui, CUI_KEY_ESCAPE)) { snprintf(MN.dismissed, sizeof MN.dismissed, "%s", ui_draft(t)); MN.n = MN.nwho = 0; all = 0; }
+        if (MN.hl >= all) MN.hl = all ? all - 1 : 0;
     }
-    if (float_list(ui, "mention-list", MN.n > 0)) {
+    if (float_list(ui, "mention-list", all > 0)) {
+        for (int k = 0; k < MN.nwho; k++) {
+            cui_push_id_int(ui, 900 + k);
+            if (kit_menu_item(ui, MN.who_name[k], .brand = MN.who_agent[k], .checked = false, .shortcut = TR(composer_roles))) mention_take(t, at, MN.who_name[k]);
+            cui_pop_id(ui);
+        }
         for (int k = 0; k < MN.n; k++) {
             const char *path = ix->p[MN.hits[k]];
             cui_push_id_int(ui, k);
             bool took = false;
-            cui_box(ui, .width = CUI_FILL, .height = CUI_PX(FLOAT_ROW), .pad_x = 2, .align = CUI_ALIGN_CENTER) { took = ui_file_row(ui, path, q, k == MN.hl); }
+            cui_box(ui, .width = CUI_FILL, .height = CUI_PX(FLOAT_ROW), .pad_x = 2, .align = CUI_ALIGN_CENTER) { took = ui_file_row(ui, path, q, k + MN.nwho == MN.hl); }
             if (took) mention_take(t, at, path);
             cui_pop_id(ui);
         }
@@ -241,9 +296,22 @@ static void mention_menu(cui_ctx *ui, ui_thread *t) {
 
 /* Return while the @ list is up: the picked file in the draft (not sent) */
 static bool mention_accept(ui_thread *t) {
-    if (!MN.n || !mention_index || MN.hl < 0 || MN.hl >= MN.n || MN.hits[MN.hl] >= mention_index->n) return false;
-    mention_take(t, mention_at, mention_index->p[MN.hits[MN.hl]]);
+    if (MN.hl >= 0 && MN.hl < MN.nwho) { mention_take(t, mention_at, MN.who_name[MN.hl]); MN.nwho = 0; return true; }   /* J10 */
+    int f = MN.hl - MN.nwho;
+    if (!MN.n || !mention_index || f < 0 || f >= MN.n || MN.hits[f] >= mention_index->n) return false;
+    mention_take(t, mention_at, mention_index->p[MN.hits[f]]);
     return true;
+}
+
+/* CMD_PROMPT with J10's names (s3: the roles named, a line each) */
+static void prompt_cmd(ui_thread *t, const char *text, const char *files, bool steer) {
+    yc_msg *m = yc_msg_new(CMD_PROMPT);
+    m->thread = t->id;
+    m->s1 = yc_strdup(text);
+    m->s2 = files ? yc_strdup(files) : NULL;
+    m->s3 = ui_named_in(text);
+    m->i1 = steer ? 1 : 0;
+    yc_core_send(m);
 }
 
 /* ---- pickers: in the composer's bottom row, compact chips (kit_chip) opening their menus ---- */
@@ -1064,7 +1132,7 @@ static void follow_up(ui_thread *t, bool other) {
     if (link_down()) return;
     char *files = attachments_json(t);
     bool want_steer = (ui_pref(PREF_FOLLOWUP) == 1) != other;
-    ui_cmd(CMD_PROMPT, 0, t->id, ui_draft(t), files, want_steer ? 1 : 0, 0);
+    prompt_cmd(t, ui_draft(t), files, want_steer);
     free(files);
     ui_draft(t)[0] = 0;
     while (t->nattach) detach(t, 0);
@@ -1082,7 +1150,7 @@ static void send(ui_thread *t) {
         free(files);
         return;
     }
-    ui_cmd(CMD_PROMPT, 0, t->id, ui_draft(t), files, 0, 0);
+    prompt_cmd(t, ui_draft(t), files, false);
     free(files);
     ui_draft(t)[0] = 0;
     while (t->nattach) detach(t, 0);

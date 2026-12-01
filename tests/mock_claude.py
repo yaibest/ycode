@@ -79,6 +79,8 @@ def tool_result(tool_id, text, parent=None):
     send({"type": "user", "parent_tool_use_id": parent,
           "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": tool_id, "content": text}]}})
 
+NAMED = []   # the last message that named roles (J10)
+
 def mcp_config():   # ycode's MCP service as drv_claude passes it: --mcp-config <file>
     for i, a in enumerate(sys.argv):
         if a == "--mcp-config" and i + 1 < len(sys.argv):
@@ -112,6 +114,12 @@ def use_ycode_tools(go=False):   # what an agent does with them: a child thread 
     import re
     m = re.search(r"Started thread (\d+)", started)
     child = int(m.group(1)) if m else 0
+    if go == "named":   # batch 8 J10, J14: the person named a role: it is started with it (the task in the person's words)
+        m2 = re.search(r"\(role ([A-Za-z0-9-]+):", NAMED[0]) if NAMED else None
+        roster = "(role " in str(init)
+        got = call("start_thread", {"task": "implement it as the person asked", "role": m2.group(1)}) if m2 else ""
+        mm = re.search(r"Started thread (\d+)", got)
+        return "dispatch: named=%d roster=%d child=%d" % (bool(m2), roster, int(mm.group(1)) if mm else 0)
     if go: return "mcp: started=%d" % child
     if go is None:   # batch 8 J15-J17 ("drive it"): the child sent more (it waits on a permission: queued), a thread it does not drive refused
         sent = call("send_to_thread", {"thread_id": child, "message": "quick more, please"}) if child else ""
@@ -205,6 +213,9 @@ def turn(text):
         say(use_ycode_tools())
     elif "drive it" in text:   # batch 8: a child driven (send_to_thread)
         say(use_ycode_tools(go=None))
+    elif "[ycode: the person named" in text:   # batch 8 J10: a role named: dispatched to it
+        NAMED[:] = [text]
+        say(use_ycode_tools(go="named"))
     else:
         say("Done.")
     send({"type": "result", "subtype": "success", "is_error": False, "session_id": SESSION, "total_cost_usd": 0.0,

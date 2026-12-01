@@ -395,6 +395,34 @@ static void cmd_queue(yc_thread *t, int op, int id, const char *text) {
 static void cmd_message(yc_thread *t, const char *text, const char *files_json, bool want_steer);
 static void cmd_cancel(yc_thread *t);
 
+/* J10: the roles the person named in this message (ids, a line each; at most YC_MENTIONS_MAX), and what the agent is
+ * told of them with it */
+static void named_set(yc_thread *t, const char *lines) {
+    t->nnamed = 0;
+    free(t->named_note);
+    t->named_note = NULL;
+    for (const char *p = lines; p && *p && t->nnamed < YC_MENTIONS_MAX;) {
+        size_t n = strcspn(p, "\n");
+        if (n && n < sizeof t->named[0]) {
+            char id[40];
+            snprintf(id, sizeof id, "%.*s", (int)n, p);
+            if (yc_role_name(id) || yc_agent_find(id)) snprintf(t->named[t->nnamed++], sizeof t->named[0], "%s", id);
+        }
+        p += n;
+        if (*p) p++;
+    }
+    if (t->nnamed) {
+        const char *ids[YC_MENTIONS_MAX];
+        for (int i = 0; i < t->nnamed; i++) ids[i] = t->named[i];
+        t->named_note = yc_role_named_note(ids, t->nnamed);
+    }
+}
+
+bool yc_thread_named(const yc_thread *t, const char *who) {
+    for (int i = 0; t && who && i < t->nnamed; i++) if (!strcmp(t->named[i], who)) return true;
+    return false;
+}
+
 /* the person spoke in t: the threads it drives may be sent more again (J17) */
 static void person_spoke(yc_thread *t) {
     for (yc_thread *x = CORE.threads; x; x = x->next) if (x->driven == t->id) x->driven_turns = 0;
@@ -554,11 +582,12 @@ static yc_thread *cmd_new_thread(int64_t project_id, const char *agent, bool wor
     if (bot_agent && yc_agent_find(bot_agent)) { agent = bot_agent; worktree = false; wt_opts = NULL; }
     /* batch 8: the draft's executor a role ("role": its id in the choices): its agent, its starting choices under the
      * draft's own */
-    char *role = NULL;
+    char *role = NULL, *named_first = NULL;
     if (choices && *choices == '{') {
         yyjson_doc *cd = yyjson_read(choices, strlen(choices), 0);
         const char *r = yyjson_get_str(yyjson_obj_get(yyjson_doc_get_root(cd), "role"));
         if (r && yc_role_agent(r) && yc_agent_find(yc_role_agent(r))) { role = yc_strdup(r); agent = yc_role_agent(r); }
+        named_first = yc_strdup(yyjson_get_str(yyjson_obj_get(yyjson_doc_get_root(cd), "named")));   /* J10: its first message's */
         yyjson_doc_free(cd);
     }
     const char *aid = agent && yc_agent_find(agent) ? agent : default_agent();
@@ -570,6 +599,7 @@ static yc_thread *cmd_new_thread(int64_t project_id, const char *agent, bool wor
     t->driver = yc_agent_find(aid)->driver;
     if (choices && *choices == '{' && strlen(choices) < 4096) t->want_config = role ? yc_role_want(role, choices) : yc_strdup(choices);   /* the draft's choices */
     if (role) { t->role = role; yc_store_set_role(t->id, role); }
+    if (named_first) { named_set(t, named_first); free(named_first); }
     t->refs_ns = yc_strdup(yc_install_id());
     yc_store_set_refs_ns(t->id, t->refs_ns);
     char *existing = NULL;   /* step 4: a worktree there already (the draft picked it): the thread runs in it, ycode makes nothing */
@@ -914,6 +944,13 @@ static void cmd_prompt(yc_thread *t, const char *text, const char *files_json) {
         }
         t->handoff_sent = true;   /* the turn's end clears it (state.c): one that fails, the next message carries it again */
     } else p->text = yc_strdup(text);
+    if (t->named_note) {   /* J10: what the agent is told of the roles named (not in the person's own message shown) */
+        char *with = yc_printf("%s%s", p->text, t->named_note);
+        free(p->text);
+        p->text = with;
+        free(t->named_note);
+        t->named_note = NULL;
+    }
     yyjson_doc *fd = files_json ? yyjson_read(files_json, strlen(files_json), 0) : NULL;
     yyjson_val *arr = yyjson_doc_get_root(fd);
     size_t i, n;
@@ -1199,7 +1236,11 @@ static void handle(yc_msg *m) {
     case CMD_SET_AGENT: if (t && !yc_bot_of_project(t->project)) cmd_set_agent(t, m->s1, m->s2); break;   /* a bot's threads: its agent */
     case CMD_PROMPT:   /* a sub-agent's is the agent's to write; J15: one sent out takes its turns from its driver only */
         if (t && t->driven) { yc_toast(YC_T("core-thread-driven"), 0); break; }
-        if (t && !t->parent) { person_spoke(t); cmd_message(t, m->s1, m->s2, m->i1 == 1); }
+        if (t && !t->parent) {
+            person_spoke(t);
+            named_set(t, m->s3);   /* J10: s3 the roles named, a line each */
+            cmd_message(t, m->s1, m->s2, m->i1 == 1);
+        }
         break;
     case CMD_QUEUE: if (t && t->driven) { yc_toast(YC_T("core-thread-driven"), 0); break; } if (t) cmd_queue(t, m->i1, m->seq, m->s1); break;
     case CMD_TAKEOVER: if (t) take_over(t); break;   /* J18 */
