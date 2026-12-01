@@ -1,5 +1,5 @@
-/* os/tray.h where there is no tray yet (Windows comes in batch 7; Linux has no common one): none. */
-#ifndef __APPLE__
+/* os/tray.h where there is no tray (Linux has no common one): none. */
+#if !defined(__APPLE__) && !defined(_WIN32)
 #include "os/tray.h"
 #include <stddef.h>
 

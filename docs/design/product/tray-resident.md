@@ -118,7 +118,7 @@ macOS 用模板图像（跟随深浅色）；Windows 用彩色的那张。
 | 平台 | 托盘 | 备注 |
 |---|---|---|
 | macOS | `NSStatusItem` 加 `NSMenu`（`tray_macos.m`） | 先做 |
-| Windows | `Shell_NotifyIcon` 加弹出菜单（`tray_win.c`） | 和通知的气泡（L6）是同一个图标，一起做。实机在 `102windev` 上验证 |
+| Windows | `Shell_NotifyIcon` 加弹出菜单（`tray_win.c`） | 已做托盘（12-02，`docs/bots.md`）；通知的气泡没做（通知由窗口进程发，图标在托盘进程里）。102windev 经 ssh 的会话没有桌面，图标和菜单还没在屏幕上看过 |
 | Linux | 推后 | 没有统一的托盘（StatusNotifierItem 要 D-Bus）。Linux 上先不提供登录时启动和托盘；有常驻的 bot 时在窗口的状态栏里说明“关掉窗口后 bot 仍在运行”，并给“完全退出” |
 
 ## 上限和健壮性

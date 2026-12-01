@@ -566,13 +566,15 @@ if grep -q "selftest: termselect drag=1 word=1 copied=1 cleared=1 autoscroll=1 w
 then echo "ok    terminal: select, copy, scroll while selecting"
 else echo "FAIL  terminal: select, copy, scroll while selecting"; grep "selftest: termselect\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # the Markdown preview: the outline opens on the pointer resting on its dashes, and pins beside the text
-printf '# One\n\ntext\n\n## Two\n\nmore\n\n## Three\n\nend\n' > "$WORK/proj/doc.md"
-out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
-      YCODE_SELFTEST_FILE=doc.md YCODE_SELFTEST_MDTOC=1 "$BIN" 2>&1)
-rm -f "$WORK/proj/doc.md"
-if grep -q "selftest: mdtoc headings=3 opened=1 pinned=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
-then echo "ok    markdown preview: the outline"
-else echo "FAIL  markdown preview: the outline"; grep "selftest: mdtoc\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+if [ -n "${YCODE_TEST_NARROW_SCREEN:-}" ]; then echo "skip  markdown preview: the outline (the screen is narrower than the window: no room for it)"; else
+    printf '# One\n\ntext\n\n## Two\n\nmore\n\n## Three\n\nend\n' > "$WORK/proj/doc.md"
+    out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+          YCODE_SELFTEST_FILE=doc.md YCODE_SELFTEST_MDTOC=1 "$BIN" 2>&1)
+    rm -f "$WORK/proj/doc.md"
+    if grep -q "selftest: mdtoc headings=3 opened=1 pinned=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+    then echo "ok    markdown preview: the outline"
+    else echo "FAIL  markdown preview: the outline"; grep "selftest: mdtoc\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+fi
 #@ group 5
 fresh
 run "a base for this group"
@@ -702,6 +704,10 @@ run "a base for this group"
 mkdir -p "$WORK/proj/node_modules/.bin"
 printf '#!/bin/sh\nprintf "// formatted\\n"\ncat\n' > "$WORK/proj/node_modules/.bin/prettier"
 chmod +x "$WORK/proj/node_modules/.bin/prettier"
+if [ -n "$WINDOWS" ]; then   # there npm's .cmd shim and a script for node (L4: read, run without cmd.exe)
+    printf '@ECHO off\r\n"%%dp0%%\\prettier.js" %%*\r\n' > "$WORK/proj/node_modules/.bin/prettier.cmd"
+    printf 'process.stdout.write("// formatted\\n"); process.stdin.pipe(process.stdout);\n' > "$WORK/proj/node_modules/.bin/prettier.js"
+fi
 printf 'const a = 1;\nconst b = 2;\n\nfunction c() {\n  return a + b;\n}\n' > "$WORK/proj/src/a.ts"
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FOCUS=1 YCODE_SELFTEST_FILE=src/a.ts YCODE_SELFTEST_EDITMENU=1 "$BIN" 2>&1)

@@ -37,18 +37,23 @@ static void format_work(void *u) {
     char *dir = yc_strdup(abs);
     char *slash = strrchr(dir, '/');
     if (slash) *slash = 0;
-    char *exe = NULL;
+    char *exe = NULL;    /* the formatter's name, as its arguments are chosen by (yc_format_argv) */
+    char **head = NULL;  /* what runs it (os/env.h yc_env_command: node and the script of an npm .cmd on Windows) */
     const char *name = NULL;
-    for (int i = 0; !exe && yc_format_nth(j->rel, i); i++) {
+    for (int i = 0; !head && yc_format_nth(j->rel, i); i++) {
         const char *f = yc_format_nth(j->rel, i);
         if (!name) name = f;
         if (!strcmp(f, "prettier")) {   /* the project's own first */
+#ifdef _WIN32
+            char *local = yc_printf("%s/node_modules/.bin/prettier.cmd", j->root);   /* (npm's shim there) */
+#else
             char *local = yc_printf("%s/node_modules/.bin/prettier", j->root);
-            FILE *pf = fopen(local, "rb");
-            if (pf) { fclose(pf); exe = local; break; }
+#endif
+            if (yc_file_exists(local)) head = yc_env_command(local);
             free(local);
         }
-        exe = yc_env_which(f);
+        if (!head) head = yc_env_command(f);
+        if (head) exe = yc_strdup(f);
     }
     if (!name) { j->err = yc_strdup(YC_T("core-no-formatter")); goto out; }
     if (!exe) { j->err = yc_t("core-no-formatter-installed", name, NULL); goto out; }
@@ -59,10 +64,13 @@ static void format_work(void *u) {
     bool wrote = fwrite(j->text, 1, n, f) == n;
     fclose(f);
     if (wrote) {
-        char *argv[10];
-        int argc = yc_format_argv(abs, exe, argv, 10);
+        char *fa[10], *argv[12];
+        int argc = yc_format_argv(abs, exe, fa, 10), n = 0;
+        for (int k = 0; head[k] && n < 2; k++) argv[n++] = head[k];
+        for (int k = 1; k < argc; k++) argv[n++] = fa[k];
+        argv[n] = NULL;
         int rc = yc_run_stdin(dir, argv, in, &j->out, 64u << 20);
-        for (int k = 1; k < argc; k++) free(argv[k]);
+        for (int k = 1; k < argc; k++) free(fa[k]);
         const char *base = strrchr(exe, '/');
         if (rc != 0 || !j->out) {
             free(j->out);
@@ -74,6 +82,7 @@ static void format_work(void *u) {
     remove(in);
     free(in);
 out:
+    yc_env_free_list(head);
     free(exe);
     free(abs);
     free(dir);

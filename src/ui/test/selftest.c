@@ -4162,7 +4162,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 tag = (int)((long long)(yc_now() * 1000) % 1000000);
                 for (int k = 0; k < 4; k++) {
                     char *path = yc_printf("%s/park%d-%d.txt", getenv("YCODE_SELFTEST"), k, tag);
-                    FILE *f = fopen(path, "w");
+                    FILE *f = fopen(path, "wb");   /* (binary: Windows' text mode would write CRLF) */
                     if (f) { fprintf(f, "park %d\n", k); fclose(f); }
                     free(path);
                 }
@@ -4176,6 +4176,12 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             if (phase == 2) {   /* opened: typed into, not saved */
                 snprintf(want, sizeof want, "park %d\n", i);
+                if (yc_now() - at > 19 && !ui_editor_contains(want)) {
+                    char first[64];
+                    ui_editor_first_line(first, sizeof first);
+                    ui_tab *at_tab = ui_tab_active();
+                    fprintf(stderr, "selftest: parkfull open i=%d first=[%s] tab=%s\n", i, first, at_tab && at_tab->path ? at_tab->path : "-");
+                }
                 if (STILL_WAITING(!ui_editor_contains(want), at, 20)) break;   /* (under the suite's load a file comes back slowly) */
                 ui_editor_test_insert(0, " edited");
                 if (++i < 4) { phase = 1; break; }

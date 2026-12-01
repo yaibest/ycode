@@ -1,7 +1,7 @@
 /* A menu bar item (macOS NSStatusItem) with its menu, for the tray (ui/tray/tray.c; docs/design/product/tray-resident.md).
  * It knows nothing of bots or threads: an icon, a menu described by plain rows, which row was clicked. The main thread
- * only; yc_tray_wake is the one call from any thread. tray_mac.m; tray_other.c (none yet: Windows in batch 7, Linux
- * not planned). */
+ * only; yc_tray_wake is the one call from any thread. tray_mac.m; tray_win.c (the notification area); tray_other.c
+ * (none: Linux not planned). */
 #ifndef YC_TRAY_H
 #define YC_TRAY_H
 #include <stdbool.h>

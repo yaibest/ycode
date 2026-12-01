@@ -207,8 +207,18 @@ const char *yc_env_get(const char *name) {
     return NULL;
 }
 
+#ifdef _WIN32
+static bool batch_file(const char *p) {   /* .cmd, .bat: run only through cmd.exe, never given out (BatBadBut) */
+    size_t n = p ? strlen(p) : 0;
+    return n > 4 && (!_stricmp(p + n - 4, ".cmd") || !_stricmp(p + n - 4, ".bat"));
+}
+#endif
+
 char *yc_env_which(const char *cmd) {
     if (!cmd || !*cmd) return NULL;
+#ifdef _WIN32
+    if (batch_file(cmd)) return NULL;   /* (yc_env_command reads an npm one instead) */
+#endif
     if (strchr(cmd, '/') || strchr(cmd, '\\')) return yc_file_exists(cmd) ? yc_strdup(cmd) : NULL;
     const char *first = getenv("YCODE_TEST_BIN");   /* tests: their stand-ins (tests/fake_git.sh) before the PATH's */
     if (first && *first) {

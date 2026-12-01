@@ -334,7 +334,11 @@ int main(int argc, char **argv) {
     free(self);
     settings(NULL);   /* the system's language until the core says */
     test_file = getenv("YCODE_TRAY_TEST") && *getenv("YCODE_TRAY_TEST") ? getenv("YCODE_TRAY_TEST") : NULL;
+#ifdef _WIN32   /* (no template images there: the colored one, on a light or a dark taskbar) */
+    if (!test_file && !yc_tray_init(yc_tray_color, 36, 36, false, clicked)) {
+#else
     if (!test_file && !yc_tray_init(yc_tray_template, 36, 36, true, clicked)) {
+#endif
         fprintf(stderr, "ycode-tray: no tray on this system\n");
         return 1;
     }
