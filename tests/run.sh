@@ -978,7 +978,7 @@ else echo "FAIL  a sub-agent: one row, its steps under it"; grep "selftest: suba
 # turn's end; the context the main thread's; the turn's working time on its message. Shot codex-subagents
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_CODEXSUB=1 "$BIN" 2>&1)
-if grep -q "selftest: codexsub one_text=1 rows=1 usage=1 worked=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+if grep -q "selftest: codexsub one_text=1 rows=1 usage=1 worked=1" <<<"$out" && grep -Eq "selftest: codexsub children=2 .*listed=2" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    Codex's sub-agents: on their rows, the reply whole"
 else echo "FAIL  Codex's sub-agents: on their rows, the reply whole"; grep "selftest: codexsub\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 #@ group 7

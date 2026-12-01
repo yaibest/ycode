@@ -1939,11 +1939,11 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 const char *py = getenv("YCODE_TEST_MCP_CMD"), *script = getenv("YCODE_TEST_MCP_ARG");
                 if (!py || !script) { phase = 9; break; }
                 ui_mcp_test_add_args("mockmcp", py, script);   /* "Test connection": ycode connects to it (tests/mock_mcp.py, two tools) */
+                ui_settings_open(SET_PAGE_MCP);   /* (the page's count comes while it is open) */
                 at = yc_now(); phase = 81; break;
             }
             if (phase == 81) {
                 if (STILL_WAITING(lib < 3, at, 10)) break;
-                ui_settings_open(SET_PAGE_MCP);
                 yc_msg *m = yc_msg_new(CMD_MCP);
                 m->i1 = YC_MCP_TEST;
                 m->s1 = yc_strdup("mockmcp");
@@ -5341,7 +5341,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             break;
         }
         if (getenv("YCODE_SELFTEST_CODEXSUB") && yc_now() - S.step_t > 1.5) {   /* Codex's sub-agents (tests/mock_codex.py): theirs on their rows */
-            static int phase, one_text, rows_ok, usage_ok, worked, children, sub_ok;
+            static int phase, one_text, rows_ok, usage_ok, worked, children, sub_ok, listed;
             static int64_t th;
             static double at;
             static char said[256];
@@ -5391,6 +5391,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     cmd |= it->kind == IT_TOOL && it->output && strstr(it->output, "# demo");
                 }
                 sub_ok = x && task && words && cmd;
+                listed = ui_chat_test_sub_list();   /* J19: both above the panel */
                 static double ok_at;
                 if (sub_ok && !ok_at) ok_at = yc_now();
                 if (STILL_WAITING((!sub_ok || yc_now() - ok_at < 0.4), at, 5)) break;
@@ -5398,7 +5399,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 phase = 4; break;
             }
             fprintf(stderr, "selftest: codexsub one_text=%d rows=%d usage=%d worked=%d said=%s\n", one_text, rows_ok, usage_ok, worked, said);
-            fprintf(stderr, "selftest: codexsub children=%d conversation=%d\n", children, sub_ok);
+            fprintf(stderr, "selftest: codexsub children=%d conversation=%d listed=%d\n", children, sub_ok, listed);
             if (th) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 0, 0);   /* the scenarios after this one are the mock's */
             clear_env("YCODE_SELFTEST_CODEXSUB");
             S.step_t = yc_now() - 1.0;
