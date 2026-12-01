@@ -4298,7 +4298,12 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 const char *tail = term_test_tail(root, slot), *a1 = strstr(tail, "attach-42-during");
                 if (!a1 && yc_now() - at > 7.5 && getenv("YCODE_SELFTEST_TERMDUMP")) fprintf(stderr, "selftest: term dump [%s]\n", tail);
                 if (STILL_WAITING(!a1, at, 8)) break;
-                once = a1 && !strstr(a1 + 1, "attach-42-during");   /* sent once: what it had is not sent again */
+                /* sent once: what it had is not sent again. Counted from the last cursor-home: Windows' ConPTY repaints the
+                 * whole screen from there when the console is resized (as attaching does), new bytes the screen shows once */
+                const char *from = tail;
+                for (const char *h = tail; (h = strstr(h, "\x1b[H")); h++) from = h;
+                const char *b1 = strstr(from, "attach-42-during");
+                once = a1 && b1 && !strstr(b1 + 1, "attach-42-during");
                 if (!once && getenv("YCODE_SELFTEST_TERMDUMP")) fprintf(stderr, "selftest: term dump [%s]\n", tail);
                 phase = 5; break;
             }
