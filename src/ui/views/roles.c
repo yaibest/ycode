@@ -182,6 +182,67 @@ static void dialog_save(const char *agent_id) {
 
 static void field_label(cui_ctx *ui, int tr) { kit_text(ui, yc_tr(tr), .small = true, .tone = KIT_TONE_MUTED); }
 
+/* J1: the model, the effort and the mode chosen from what a session of its agent reported last (RK_AGENTOPTS), a
+ * typed field while it has reported none. Decoded again when the agent or the resource's version changes. */
+#define OPT_CHOICES 64   /* each field's choices kept; past it the rest are left out (the field is still typed into then) */
+enum { OPT_MODEL, OPT_EFFORT, OPT_MODE, OPT_KINDS };
+static struct {
+    char agent[129];
+    uint64_t ver;
+    int n[OPT_KINDS];
+    bool more[OPT_KINDS];
+    char value[OPT_KINDS][OPT_CHOICES][96], name[OPT_KINDS][OPT_CHOICES][96];
+} OP;
+
+static void opt_add(int k, yyjson_val *x) {
+    const char *v = yyjson_get_str(yyjson_obj_get(x, "value")), *nm = yyjson_get_str(yyjson_obj_get(x, "name"));
+    if (!v) return;
+    if (OP.n[k] == OPT_CHOICES) { OP.more[k] = true; return; }
+    snprintf(OP.value[k][OP.n[k]], sizeof OP.value[0][0], "%s", v);
+    snprintf(OP.name[k][OP.n[k]], sizeof OP.name[0][0], "%s", nm ? nm : v);
+    OP.n[k]++;
+}
+
+static void opts_for(const char *agent) {
+    const ui_res *r = agent && *agent ? ui_res_use((yc_rkey){ RK_AGENTOPTS, 0, 0, agent }, YC_PRIO_VISIBLE) : NULL;
+    uint64_t ver = r && r->state == RS_READY ? r->ver : 0;
+    if (!strcmp(OP.agent, agent ? agent : "") && OP.ver == ver) return;
+    memset(&OP, 0, sizeof OP);
+    snprintf(OP.agent, sizeof OP.agent, "%s", agent ? agent : "");
+    OP.ver = ver;
+    yyjson_doc *d = ver && r->blob ? yyjson_read(r->blob, r->n, 0) : NULL;
+    size_t i, n, j, m, q, qn;
+    yyjson_val *o, *x, *y;
+    yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, o) {
+        const char *cat = yyjson_get_str(yyjson_obj_get(o, "category"));
+        int k = !cat ? -1 : !strcmp(cat, "model") ? OPT_MODEL : !strcmp(cat, "thought_level") ? OPT_EFFORT : !strcmp(cat, "mode") ? OPT_MODE : -1;
+        if (k < 0 || OP.n[k]) continue;
+        yyjson_arr_foreach(yyjson_obj_get(o, "options"), j, m, x) {   /* flat, or grouped as [{name, options: [...]}] */
+            yyjson_val *sub = yyjson_obj_get(x, "options");
+            if (yyjson_is_arr(sub)) yyjson_arr_foreach(sub, q, qn, y) opt_add(k, y);
+            else opt_add(k, x);
+        }
+    }
+    yyjson_doc_free(d);
+}
+
+/* a field: a menu of the agent's choices and its default, or typed */
+static void opt_field(cui_ctx *ui, const char *id, int label, int k, char *buf, size_t cap, const char *hint) {
+    field_label(ui, label);
+    if (!OP.n[k] || OP.more[k]) { kit_input(ui, id, buf, cap, .framed = true, .placeholder = hint); return; }
+    const char *shown = TR(role_default_hint);
+    for (int i = 0; i < OP.n[k] && buf[0]; i++) if (!strcmp(OP.value[k][i], buf)) shown = OP.name[k][i];
+    if (buf[0] && shown == TR(role_default_hint)) shown = buf;   /* one it has not reported (now, or ever): as written */
+    kit_select_field(ui, id, shown) {
+        if (kit_menu_item(ui, TR(role_default_hint), .checked = !buf[0])) buf[0] = 0;
+        for (int i = 0; i < OP.n[k]; i++) {
+            cui_push_id_int(ui, i);
+            if (kit_menu_item(ui, OP.name[k][i], .checked = !strcmp(OP.value[k][i], buf))) snprintf(buf, cap, "%s", OP.value[k][i]);
+            cui_pop_id(ui);
+        }
+    }
+}
+
 void ui_role_dialog(cui_ctx *ui) {
     if (!DL.open) return;
     const char *labels[AGENT_CHOICES], *ids[AGENT_CHOICES];
@@ -230,9 +291,10 @@ void ui_role_dialog(cui_ctx *ui) {
             }
         }
         cui_row(ui, .width = CUI_FILL, .gap = 10) {
-            cui_column(ui, .width = CUI_FILL, .gap = 4) { field_label(ui, TR_role_model); kit_input(ui, "role-model", DL.model, sizeof DL.model, .framed = true, .placeholder = TR(role_default_hint)); }
-            cui_column(ui, .width = CUI_FILL, .gap = 4) { field_label(ui, TR_role_effort); kit_input(ui, "role-effort", DL.effort, sizeof DL.effort, .framed = true, .placeholder = TR(role_default_hint)); }
-            cui_column(ui, .width = CUI_FILL, .gap = 4) { field_label(ui, TR_role_mode); kit_input(ui, "role-mode", DL.mode, sizeof DL.mode, .framed = true, .placeholder = TR(role_mode_hint)); }
+            opts_for(n ? ids[DL.agent] : NULL);
+            cui_column(ui, .width = CUI_FILL, .gap = 4) { opt_field(ui, "role-model", TR_role_model, OPT_MODEL, DL.model, sizeof DL.model, TR(role_default_hint)); }
+            cui_column(ui, .width = CUI_FILL, .gap = 4) { opt_field(ui, "role-effort", TR_role_effort, OPT_EFFORT, DL.effort, sizeof DL.effort, TR(role_default_hint)); }
+            cui_column(ui, .width = CUI_FILL, .gap = 4) { opt_field(ui, "role-mode", TR_role_mode, OPT_MODE, DL.mode, sizeof DL.mode, TR(role_mode_hint)); }
         }
         field_label(ui, TR_role_background);
         kit_textarea(ui, "role-bg", DL.bg, sizeof DL.bg, .framed = true, .height = 140, .placeholder = TR(role_background_hint));
@@ -343,3 +405,4 @@ void ui_role_test_save(const char *name, const char *agent, const char *backgrou
 }
 void ui_role_test_open(const char *id) { dialog_open(id); }
 void ui_role_test_close(void) { DL.open = false; }
+int ui_role_test_choices(void) { return OP.n[OPT_MODEL]; }

@@ -2211,7 +2211,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         if (getenv("YCODE_SELFTEST_ROLES") && yc_now() - S.step_t > 1.5) {
             /* batch 8 step 1: a role saved (on the mock agent, a marked background); a thread started as it runs as it, and
              * the mock got the background before its first message (ACP: no system prompt); the Roles page (shot roles) */
-            static int phase, saved, runs_as, got_bg, capped, labelled, colored, avatar;
+            static int phase, saved, runs_as, got_bg, capped, labelled, colored, avatar, picked;
             static double at;
             static char role_id[40];
             static int64_t first;   /* (t is the selected thread: the new one once it is chosen) */
@@ -2276,10 +2276,14 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             if (phase == 3) { if (yc_now() - at < 0.8) break; shot("roles"); phase = 4; break; }
             if (phase == 4) { if (S.shot_pending) break; ui_settings_test_close(); ui_role_test_open(role_id); at = yc_now(); phase = 41; break; }
-            if (phase == 41) { if (yc_now() - at < 0.8) break; shot("role-dialog"); phase = 42; break; }   /* its avatar row */
+            if (phase == 41) {   /* its avatar row; the model, effort, mode from what the mock reported (menus) */
+                if (yc_now() - at < 0.8) break;
+                picked = ui_role_test_choices() > 0;
+                shot("role-dialog"); phase = 42; break;
+            }
             if (phase == 42) { if (S.shot_pending) break; ui_role_test_close(); phase = 5; break; }
-            fprintf(stderr, "selftest: roles saved=%d runs_as=%d got_bg=%d capped=%d labelled=%d colored=%d avatar=%d\n", saved, runs_as, got_bg, capped,
-                    labelled, colored, avatar);
+            fprintf(stderr, "selftest: roles saved=%d runs_as=%d got_bg=%d capped=%d labelled=%d colored=%d avatar=%d picked=%d\n", saved, runs_as, got_bg,
+                    capped, labelled, colored, avatar, picked);
             clear_env("YCODE_SELFTEST_ROLES");
             if (first) ui_select_thread(first);
             S.step_t = yc_now() - 1.0;

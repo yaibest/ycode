@@ -699,7 +699,8 @@ void ui_role_dialog(cui_ctx *ui);
 void ui_role_test_save(const char *name, const char *agent, const char *background);
 void ui_role_test_open(const char *id);
 void ui_role_test_close(void);
-int ui_role_test_avatars(bool reset);   /* self test: role avatars drawn since the last reset */
+int ui_role_test_avatars(bool reset);
+int ui_role_test_choices(void);   /* self test: the open role dialog's model choices (its agent's reported ones; 0 typed) */   /* self test: role avatars drawn since the last reset */
 void ui_storage_page(cui_ctx *ui);                       /* storageview.c: the settings' Storage page (worktree step 6) */
 int ui_storage_test(int *loose);
 int ui_editor_test_rename(void);                         /* editor/complete.c: F2, the uses selected */
