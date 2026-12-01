@@ -7312,7 +7312,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 FILE *f = fopen(p4, "ab"); if (f) { fputs("changed outside\n", f); fclose(f); }   /* tracked: its letter becomes M */
                 free(p4);
                 f = fopen(tmp, "wb"); if (f) { fputs("tab 1 changed\n", f); fclose(f); }
-                rename(tmp, p1);
+                yc_rename(tmp, p1);
                 f = fopen(p2, "wb"); if (f) { fputs("tab 2 changed\n", f); fclose(f); }
                 f = fopen(p3, "wb"); if (f) { fputs("new\n", f); fclose(f); }
                 free(p1); free(tmp); free(p2); free(p3);

@@ -74,7 +74,7 @@ static void save_work(void *u) {
     FILE *f = fopen(tmp, "wb");
     j->ok = f && fwrite(j->text, 1, j->n, f) == j->n;
     if (f) j->ok = fclose(f) == 0 && j->ok;
-    if (!j->ok || rename(tmp, j->path) != 0) { j->ok = false; remove(tmp); }
+    if (!j->ok || !yc_rename(tmp, j->path)) { j->ok = false; remove(tmp); }
     free(tmp);
 }
 

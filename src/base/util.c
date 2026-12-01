@@ -112,6 +112,13 @@ bool yc_mkdirs(const char *path) {
 /* A6: written whole or not at all. A link is followed (the file it names changes, the link stays); the temporary
  * file is beside the real one (a rename never crosses a disk), synced before it takes the file's place, with the
  * file's permission bits (0644 for a new one) */
+bool yc_rename(const char *from, const char *to) {   /* libuv's: MoveFileExW(MOVEFILE_REPLACE_EXISTING) on Windows */
+    uv_fs_t req;
+    bool ok = uv_fs_rename(NULL, &req, from, to, NULL) == 0;
+    uv_fs_req_cleanup(&req);
+    return ok;
+}
+
 bool yc_write_atomic(const char *path, const char *data, size_t n) {
     uv_fs_t req;
     char *real = NULL;

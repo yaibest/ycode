@@ -21,7 +21,7 @@
 
 ## Windows 实机：MSVC 构建（第 7 批线 C 第 1 步，2026-12-01）
 
-在 `ssh 102windev`（Windows，VS 2022 Build Tools 的 MSVC 14.44 + Windows SDK 10.0.26100，CMake 4.4，git，Python）上用 `cmake -S . -B build -G "Visual Studio 17 2022" -A x64` 和 `cmake --build build --config Debug` 构建；`ycode_unit` 全部通过（2445 项：比 macOS 少的是只在 POSIX 上跑的 PTY 等）。源码拷过去的方法：在 Mac 上 `tar czf`（排除 `build*`、`tmp`、`sources`、`.git`、`research`，**不要用 `*/build*` 这种排除**，会漏掉 `ghostty/vt/build_info.h`），`scp` 后在那边 `tar xzf`。经 ssh 跑的是 cmd：一行里用 `&` 串起来的 `if exist`、`mkdir`、`copy` 不可靠，一条命令一个 ssh。
+在 `ssh 102windev`（Windows，VS 2022 Build Tools 的 MSVC 14.44 + Windows SDK 10.0.26100，CMake 4.4，git，Python）上用 `cmake -S . -B build -G "Visual Studio 17 2022" -A x64` 和 `cmake --build build --config Debug` 构建；`ycode_unit` 全部通过（2445 项：比 macOS 少的是只在 POSIX 上跑的 PTY 等）。源码拷过去用 `tests/windows/push.sh`（在 Mac 上打包、`scp`、在那边解开并构建）：排除 `build*`、`tmp`、`sources`、`.git`、`research`、`.worktrees`、`tools/ghostty`、`tools/zig-*`（**不要用 `*/build*` 这种排除**，会漏掉 `ghostty/vt/build_info.h`），并且 **`COPYFILE_DISABLE=1`**：macOS 的 tar 会带上 `._*` 的 AppleDouble 文件，单元测试的 glob 会把 `._main.c` 当源码（2026-12-01 踩过：3039 个，删掉后要重新 `cmake -S . -B build`）。经 ssh 跑的是 cmd：一行里用 `&` 串起来的 `if exist`、`mkdir`、`copy` 不可靠，一条命令一个 ssh。
 
 MSVC 才暴露、Zig 的交叉检查（`tools/check-cross.sh`）查不出来的：
 

@@ -39,6 +39,10 @@ if "$PY" -I "$ROOT/tools/gen-brand-icons.py" --check; then echo "ok    agent mar
 else echo "FAIL  agent marks table (run tools/gen-brand-icons.py)"; fail=1; fi
 if "$PY" -I "$ROOT/tools/gen-i18n.py" --check; then echo "ok    interface text tables up to date"
 else echo "FAIL  interface text tables (run tools/gen-i18n.py)"; fail=1; fi
+# rename() does not replace a file on Windows: yc_rename (base/util.c, libuv's) instead; only POSIX-only files may use it
+bad=$(grep -rnE '(^|[^_a-zA-Z])rename\(' "$ROOT/src" | grep -v '_posix\.c:\|yc_rename\|uv_fs_rename' || true)
+if [ -z "$bad" ]; then echo "ok    no rename() that would not replace a file on Windows"
+else echo "FAIL  rename() used (yc_rename replaces on Windows too)"; head -5 <<<"$bad"; fail=1; fi
 # T2: every self-test option (YCODE_SELFTEST_<NAME> in selftest.c) is run here, by its whole name or as sock's <scenario>;
 # the ones only for looking by hand are listed with why
 manual="PIXEL SNAPONLY STARTFRAMES MCP_REAL STICKY_Y REALDISPATCH"   # REALDISPATCH: real agents dispatch a named role, costs turns (docs/testing.md); STICKY_Y: the tree scrolled that far for STICKY's shot (a long list looked at by hand); MCP_REAL: a real agent, costs a turn; PIXEL: tests/pixel (Winc's shots); SNAPONLY: a copied data folder's restore, looked at; STARTFRAMES: the first frames' shots
@@ -51,6 +55,11 @@ else echo "FAIL  self-test options never run by tests/run.sh:$unrun"; fail=1; fi
 deps=$("$ROOT/tools/check-deps.sh")
 if [ -z "$deps" ]; then echo "ok    layers: core and ui meet only in proto/"
 else echo "FAIL  layers (tools/check-deps.sh)"; head -5 <<<"$deps"; fail=1; fi
+# a core's pid (from its run/core.pid) alive, ended: under Git for Windows' bash kill only knows bash's own children
+pid_alive() { if [ -n "${MSYSTEM:-}" ]; then [ -n "$1" ] && tasklist //FI "PID eq $1" 2>/dev/null | grep -q " $1 "; else kill -0 "$1" 2>/dev/null; fi; }
+pid_kill() { if [ -n "${MSYSTEM:-}" ]; then taskkill //F //PID "$1" >/dev/null 2>&1; else kill "$1" 2>/dev/null; fi; }
+TRUE_EXE=/usr/bin/true; [ -n "${MSYSTEM:-}" ] && TRUE_EXE=$(cygpath -m "$(command -v true).exe" 2>/dev/null || command -v true)   # (native programs start it)
+
 sock() {   # sock <name> <scenario> <its result line, a grep -E pattern> [VAR=value ...]
     local name=$1 sc=$2 want=$3; shift 3
     local out
@@ -1181,14 +1190,14 @@ then echo "ok    socket: two windows, state to both, results to the one that ask
 else echo "FAIL  socket: two windows"; grep "selftest: peer\|Sanitizer\|timeout" "$WORK/peer.out" | head -3; fail=1; fi
 # one core per data folder: a second one exits 3 (the lock); a window whose core cannot start runs it in process
 ( env YCODE_DATA_DIR="$WORK/data" YCODE_CORE_LINGER=20 "$BIN" --core > /dev/null 2>&1 ) &
-for i in $(seq 1 50); do [ -s "$WORK/data/run/core.pid" ] && [ "$(cat "$WORK/data/run/core.pid")" -gt 0 ] 2>/dev/null && kill -0 "$(cat "$WORK/data/run/core.pid")" 2>/dev/null && break; sleep 0.1; done
+for i in $(seq 1 50); do [ -s "$WORK/data/run/core.pid" ] && [ "$(cat "$WORK/data/run/core.pid")" -gt 0 ] 2>/dev/null && pid_alive "$(cat "$WORK/data/run/core.pid")" && break; sleep 0.1; done
 env YCODE_DATA_DIR="$WORK/data" "$BIN" --core > /dev/null 2>&1; second=$?
-kill "$(cat "$WORK/data/run/core.pid")" 2>/dev/null; wait
+pid_kill "$(cat "$WORK/data/run/core.pid")"; wait
 [ "$second" = 3 ] && echo "ok    socket: one core per data folder" || { echo "FAIL  socket: a second core ran ($second)"; fail=1; }
 run "socket: no core, in process instead" YCODE_LINK=socket YCODE_CORE_EXE=/nonexistent/ycode
 grep -q "the core runs in this one" <<<"$LAST" && echo "ok    socket: the fallback said so" || { echo "FAIL  socket: no fallback"; fail=1; }
 # a core that starts but never answers (it exits at once here; a real one could hang starting): in process after 2 s
-run "socket: a core that never answers, in process instead" YCODE_LINK=socket YCODE_CORE_EXE=/usr/bin/true
+run "socket: a core that never answers, in process instead" YCODE_LINK=socket YCODE_CORE_EXE="$TRUE_EXE"
 grep -q "the core process did not answer" <<<"$LAST" && echo "ok    socket: the late fallback said so" || { echo "FAIL  socket: no late fallback"; fail=1; }
 # the core works on with the window closed: a turn started, the window goes, the core stays (it is busy); the next
 # window finds the turn done and says so once; "Quit completely" ends the core too
@@ -1197,7 +1206,7 @@ fresh
 run "socket: base for the background" YCODE_LINK=socket YCODE_CORE_LINGER=0
 sock "a turn left running" BGSTART "selftest: bgstart running=1 link=1" YCODE_CORE_LINGER=30
 bg_pid=$(cat "$WORK/data/run/core.pid" 2>/dev/null)
-kill -0 "$bg_pid" 2>/dev/null && echo "ok    socket: the core stayed for the turn" || { echo "FAIL  socket: the core went with the window"; fail=1; }
+pid_alive "$bg_pid" && echo "ok    socket: the core stayed for the turn" || { echo "FAIL  socket: the core went with the window"; fail=1; }
 sleep 3
 sock "the turn done meanwhile" BGCHECK "selftest: bgcheck done=1 told=1" YCODE_CORE_LINGER=30
 # (it closes the window at once: no "passed" line after it)
@@ -1205,26 +1214,28 @@ out=$(env YCODE_LINK=socket YCODE_CORE_LINGER=30 YCODE_AGENT=mock YCODE_SELFTEST
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_QUITALL=1 "$BIN" 2>&1)
 grep -q "selftest: quitall link=1" <<<"$out" && ! grep -q Sanitizer <<<"$out" && echo "ok    socket: quit completely" || { echo "FAIL  socket: quit completely"; fail=1; }
 sleep 1
-kill -0 "$bg_pid" 2>/dev/null && { echo "FAIL  socket: quit completely left the core"; kill "$bg_pid"; fail=1; } || echo "ok    socket: quit completely ended the core"
+pid_alive "$bg_pid" && { echo "FAIL  socket: quit completely left the core"; pid_kill "$bg_pid"; fail=1; } || echo "ok    socket: quit completely ended the core"
 # the core killed under a window: the window shows it, a new core comes, it works
 sock "the core killed and back" COREDIE "selftest: coredie down=1 back=1 works=1"
 # the core killed, and the window's next one ends at once (it lost the lock to a core still ending, as a retiring
 # one does): the window starts another, and is back
 printf '#!/bin/bash\nn=$(cat "%s/corewrap.n" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "%s/corewrap.n"\n[ $n = 2 ] && exit 3\nexec "%s" "$@"\n' "$WORK" "$WORK" "$BIN" > "$WORK/corewrap.sh"
 chmod +x "$WORK/corewrap.sh"; rm -f "$WORK/corewrap.n"
+if [ -z "${MSYSTEM:-}" ]; then   # (a bash script as the core: Windows starts only programs)
 sock "a core that loses the lock, started again" COREDIE "selftest: coredie down=1 back=1 works=1" YCODE_CORE_EXE="$WORK/corewrap.sh"
 [ "$(cat "$WORK/corewrap.n" 2>/dev/null)" -ge 3 ] 2>/dev/null && echo "ok    socket: started again after a lost lock" || { echo "FAIL  socket: not started again ($(cat "$WORK/corewrap.n" 2>/dev/null))"; fail=1; }
+fi
 # a core of an older build (YCODE_BUILD_ID stands for it) retires when a window of this build comes: at once when idle,
 # after its turn when busy; the window goes on with a new core
 sock "an old idle core" QUEUE "selftest: queue queued=1" YCODE_BUILD_ID=old YCODE_CORE_LINGER=60
 old_pid=$(cat "$WORK/data/run/core.pid" 2>/dev/null)
 sock "a new window, the old core retired" MARKS "selftest: marks pinned=1"
-kill -0 "$old_pid" 2>/dev/null && { echo "FAIL  socket: the old core did not retire"; kill "$old_pid"; fail=1; } || echo "ok    socket: the old idle core retired"
+pid_alive "$old_pid" && { echo "FAIL  socket: the old core did not retire"; pid_kill "$old_pid"; fail=1; } || echo "ok    socket: the old idle core retired"
 sock "an old busy core" BGSTART "selftest: bgstart running=1" YCODE_BUILD_ID=old YCODE_CORE_LINGER=60
 old_pid=$(cat "$WORK/data/run/core.pid" 2>/dev/null)
 sock "a new window, after the old core's turn" BGCHECK "selftest: bgcheck done=1"
 sleep 2
-kill -0 "$old_pid" 2>/dev/null && { echo "FAIL  socket: the old busy core did not retire"; kill "$old_pid"; fail=1; } || echo "ok    socket: the old busy core retired after its turn"
+pid_alive "$old_pid" && { echo "FAIL  socket: the old busy core did not retire"; pid_kill "$old_pid"; fail=1; } || echo "ok    socket: the old busy core retired after its turn"
 # profiles of one CLI (research/ycode-多账号与多供应商设计.html 6), in a data dir of their own: pa and pb keep their
 # sessions in one folder (their projects linked to it), pc in its own with a variable from the shell and models of
 # its own, pd lacks its variable. Switched pa -> pb (the session goes on), -> pc (all handed over), -> pa (its session,

@@ -68,7 +68,7 @@ static void save_work(void *u) {
         j->ok = fwrite(j->text, 1, j->n, f) == j->n;
         j->ok = fclose(f) == 0 && j->ok;
     }
-    if (!j->ok || rename(tmp, j->path) != 0) { j->ok = false; remove(tmp); }
+    if (!j->ok || !yc_rename(tmp, j->path)) { j->ok = false; remove(tmp); }
     free(tmp);
 }
 
@@ -167,7 +167,7 @@ char *yc_role_background_file(const yc_thread *t) {
         ok = fwrite(r->background, 1, len, f) == len;
         ok = fclose(f) == 0 && ok;
     }
-    if (!ok || rename(tmp, path) != 0) { remove(tmp); free(tmp); free(path); return NULL; }
+    if (!ok || !yc_rename(tmp, path)) { remove(tmp); free(tmp); free(path); return NULL; }
     free(tmp);
     return path;
 }

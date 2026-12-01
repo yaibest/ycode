@@ -1400,7 +1400,7 @@ static bool write_private(const char *path, const char *text) {
         ok = fputs(text, f) >= 0;
         ok = fclose(f) == 0 && ok;
     }
-    ok = ok && rename(tmp, path) == 0;
+    ok = ok && yc_rename(tmp, path);
     if (!ok) remove(tmp);
     free(tmp);
     return ok;

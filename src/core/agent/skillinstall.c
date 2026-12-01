@@ -56,7 +56,7 @@ static bool record_write(yyjson_mut_doc *md) {   /* (a worker's: a temporary fil
     FILE *f = s ? fopen(tmp, "wb") : NULL;
     bool ok = f && fwrite(s, 1, n, f) == n;
     if (f) ok = fclose(f) == 0 && ok;
-    ok = ok && rename(tmp, p) == 0;
+    ok = ok && yc_rename(tmp, p);
     if (!ok) remove(tmp);
     free(s); free(tmp); free(p);
     return ok;
@@ -221,7 +221,7 @@ static void install_work(void *u) {
     char *final = yc_printf("%s/%s", dest_dir, j->name);
     free(dest_dir);
     if (yc_file_exists(final)) { j->err = yc_t("core-skill-exists", final, NULL); free(final); return; }
-    if (rename(j->tmp, final) != 0) { j->err = yc_strdup(YC_T("core-skill-copy-failed")); free(final); return; }
+    if (!yc_rename(j->tmp, final)) { j->err = yc_strdup(YC_T("core-skill-copy-failed")); free(final); return; }
     yyjson_mut_doc *md = record_read();
     yyjson_mut_val *root = yyjson_mut_doc_get_root(md), *rec = yyjson_mut_obj(md), *links = yyjson_mut_arr(md);
     yyjson_mut_obj_add_strcpy(md, rec, "path", final);

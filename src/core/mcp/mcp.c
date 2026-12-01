@@ -184,7 +184,7 @@ char *yc_mcp_claude_config(int64_t thread) {
                      port, tok) > 0;
         ok = fclose(f) == 0 && ok;
     }
-    if (!ok || rename(tmp, path) != 0) { remove(tmp); free(tmp); free(path); return NULL; }
+    if (!ok || !yc_rename(tmp, path)) { remove(tmp); free(tmp); free(path); return NULL; }
     free(tmp);
     return path;
 }
