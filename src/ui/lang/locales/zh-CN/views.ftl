@@ -80,3 +80,5 @@ tabs-too-many = 打开的标签太多：请关掉一些再打开。
 drafts-too-many = 未发送的新会话草稿太多：请先发送或关掉一些。
 threads-in-conversations = 对话里的内容
 threads-bots = Bots
+notes-sent-tag = 已发送
+notes-resolved = 已解决

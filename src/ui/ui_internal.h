@@ -445,7 +445,12 @@ void ui_git_view(cui_ctx *ui);                   /* the sidebar's Git view (gitv
 void ui_notes_button(cui_ctx *ui, int64_t thread, int64_t root, const ui_diff_file *f, const ui_diff_text *x, int change, bool any);
 void ui_notes_bar(cui_ctx *ui, int64_t thread, int64_t root);
 int ui_notes_count(int64_t thread, int64_t root);
-int ui_notes_go_change(void);                    /* a note clicked: its change for the diff to select, -1 none */
+int ui_notes_go_change(void);
+int ui_notes_inline(int64_t thread, int64_t root, const char *path, cui_diff_note *out, int cap);   /* F8: for the diff view */
+void ui_notes_save(void *doc, void *obj);       /* F8: into the session's JSON (yyjson_mut_doc, its object) */
+void ui_notes_load(void *val);                  /* and back (a yyjson_val array) */
+void ui_notes_test(int64_t thread, int64_t root, int *total, int *sent, int *resolvable_n);   /* self test */
+void ui_notes_test_resolve(int64_t thread, int64_t root);                    /* a note clicked: its change for the diff to select, -1 none */
 void ui_notes_test_add(const char *text);        /* self test: a note on the selected change */
 void ui_notes_test_send(void);                   /* self test: as "Send to the agent" */
 void ui_git_open_file(int i);                     /* changed file i, in the diff tab */

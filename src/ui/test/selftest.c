@@ -5569,9 +5569,18 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     got |= w->items[i].kind == IT_USER && w->items[i].text.p && strstr(w->items[i].text.p, "mock-output.txt:") &&
                            strstr(w->items[i].text.p, "Use a constant for this greeting.");
                 if (STILL_WAITING(!got, at, 10)) break;
-                sent = got;
+                int total, nsent, res;
+                ui_notes_test(w->id, w->root, &total, &nsent, &res);
+                sent = got && total == 1 && nsent == 1;   /* F8: kept, marked sent */
+                at = yc_now(); phase = 6; break;
+            }
+            if (phase == 6) {   /* F8: the turn on it ended: resolvable, then resolved (gone) */
+                int total, nsent, res;
+                ui_notes_test(w->id, w->root, &total, &nsent, &res);
+                if (STILL_WAITING(res < 1, at, 15)) break;
+                ui_notes_test_resolve(w->id, w->root);
                 cleared = !ui_notes_count(w->id, w->root);
-                phase = 6; break;
+                phase = 7; break;
             }
             fprintf(stderr, "selftest: notes noted=%d sent=%d cleared=%d\n", noted, sent, cleared);
             if (th) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 0, 0);

@@ -1017,12 +1017,15 @@ void ui_diff_tab(cui_ctx *ui) {
         x = model_diff_text(f, YC_PRIO_VISIBLE);
         if (!x) return;
     }
+    static cui_diff_note inl[64];   /* F8: the notes on this file, under their lines */
+    int ninl = ui_notes_inline(note_thread, root, f->path, inl, 64);
     cui_box(ui, .width = CUI_FILL, .height = CUI_FILL) {
         last = cui_diff_view(ui, "diff", x->old_text ? x->old_text : "", x->new_text ? x->new_text : "", .language = ui_lang_for(f->path),
                              .old_title = f->status == 'A' ? TR(git_new_file) : M.diff_turn ? TR(git_before_turn) : "HEAD",
                              .new_title = f->status == 'D' ? TR(git_deleted) : M.diff_turn ? TR(git_after_turn) : TR(git_working_tree),
                              .height = -1, .mode = inline_mode ? CUI_DIFF_INLINE : CUI_DIFF_SPLIT, .current = &current,
-                             .old_spans = x->spans[0], .old_span_count = x->nspans[0], .new_spans = x->spans[1], .new_span_count = x->nspans[1]);
+                             .old_spans = x->spans[0], .old_span_count = x->nspans[0], .new_spans = x->spans[1], .new_span_count = x->nspans[1],
+                             .notes = inl, .note_count = ninl);
     }
 }
 

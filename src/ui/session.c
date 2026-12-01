@@ -137,6 +137,7 @@ static char *state_json(void) {
         yyjson_mut_arr_append(where, o);
     }
     yyjson_mut_obj_add_val(d, root, "where", where);
+    ui_notes_save(d, root);   /* F8: the diff notes */
     char *ok = ui_term_approvals();   /* the run configurations agreed to */
     if (ok && *ok) yyjson_mut_obj_add_strcpy(d, root, "run_approved", ok);
     free(ok);
@@ -433,6 +434,7 @@ void ui_session_restore(const char *json) {
     if ((v = yyjson_obj_get(root, "page_width")) && yyjson_is_num(v)) M.page_width = (float)yyjson_get_num(v);
     if ((v = yyjson_obj_get(root, "drawer_width")) && yyjson_is_num(v)) M.drawer_width = (float)yyjson_get_num(v);
     ui_term_approvals_load(yyjson_get_str(yyjson_obj_get(root, "run_approved")));
+    ui_notes_load(yyjson_obj_get(root, "notes"));   /* F8 */
     int64_t project = yyjson_get_sint(yyjson_obj_get(root, "project"));
     const char *live = yyjson_get_str(yyjson_obj_get(root, "root_path"));
     if (!live && project > 0 && model_project(project)) live = model_project(project)->path;   /* version 2 */
