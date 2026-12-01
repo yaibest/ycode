@@ -164,6 +164,8 @@ enum {
     TR_chat_its_agent,
     TR_chat_limit_cancel,
     TR_chat_limit_continue,
+    TR_chat_named_hide,
+    TR_chat_named_show,
     TR_chat_not_allowed,
     TR_chat_plan,
     TR_chat_plan_count,

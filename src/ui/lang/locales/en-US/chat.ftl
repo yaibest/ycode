@@ -171,6 +171,8 @@ composer-switch-undo = Undo
 composer-switch-keep = stays
 chat-handoff-show = Show what was sent
 chat-handoff-hide = Hide what was sent
+chat-named-show = What the agent was told
+chat-named-hide = Hide what the agent was told
 chat-handoff-whole = The whole conversation went with it.
 chat-handoff-omitted = { $n ->
     [one] One earlier item was left out; the agent can read it with read_thread.

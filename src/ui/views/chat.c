@@ -1280,6 +1280,36 @@ static void info_item(cui_ctx *ui, ui_thread *t, ui_item *it, const char *text) 
     }
 }
 
+/* J10: the roles (or agents) the message named, as chips; what the agent was told of them behind a link (the user
+ * item's output: ids a line each, \x1f, the note) */
+static void named_chips(cui_ctx *ui, ui_item *it) {
+    const char *sep = strchr(it->output, '\x1f');
+    cui_row(ui, .width = CUI_FILL, .justify = CUI_JUSTIFY_END, .gap = 6, .wrap = true) {
+        int k = 0;
+        for (const char *p = it->output; p < sep && k < 8; k++) {
+            size_t n = strcspn(p, "\n\x1f");
+            char id[64];
+            snprintf(id, sizeof id, "%.*s", (int)(n < sizeof id ? n : sizeof id - 1), p);
+            const ui_role *r = ui_role_find(id);
+            const ui_agent *a = r ? model_agent(r->agent) : model_agent(id);
+            char label[96];
+            snprintf(label, sizeof label, "@%s", r ? r->name : a && a->name ? a->name : id);
+            cui_push_id_int(ui, k);
+            kit_chip(ui, "named", .label = label, .brand = r ? r->agent : id, .inert = true);
+            cui_pop_id(ui);
+            p += n;
+            if (*p == '\n') p++;
+        }
+        if (kit_link(ui, "named-note", it->open ? TR(chat_named_hide) : TR(chat_named_show))) it->open = !it->open;
+    }
+    if (!it->open) return;
+    cui_scroll_info si = cui_scroll_get(ui, "named-text");
+    float h = si.content_h > 0 && si.content_h < SENT_MAX_H ? si.content_h : SENT_MAX_H;
+    cui_scroll(ui, .id = "named-text", .width = CUI_FILL, .height = CUI_PX(h)) {
+        cui_selectable(ui, "named-sel") { kit_text(ui, sep + 1, .small = true, .mono = true, .fill = true); }
+    }
+}
+
 /* batch 8 J5: how many speakers its turns had (the agent's own, each role), recounted only when its items change */
 static int speakers_of(ui_thread *t) {
     if (t->speakers_at == t->nitems) return t->speakers;
@@ -1308,6 +1338,7 @@ static void render_item(cui_ctx *ui, ui_thread *t, ui_item *it, bool last, bool 
             cui_row(ui, .width = CUI_FILL, .justify = CUI_JUSTIFY_END) { kit_text(ui, TR(chat_report_from), .small = true, .tone = KIT_TONE_DIM); }
         user_message(ui, text);
         if (it->input) attachment_chips(ui, it->input);
+        if (it->output && strchr(it->output, '\x1f')) named_chips(ui, it);
         if (speakers_of(t) > 1) {   /* J5: several have spoken here: who answers this one */
             const ui_role *r = it->title && !strncmp(it->title, "role:", 5) ? ui_role_find(it->title) : NULL;
             const ui_agent *a = r ? model_agent(r->agent) : it->title && !strncmp(it->title, "agent:", 6) ? model_agent(it->title + 6) : NULL;

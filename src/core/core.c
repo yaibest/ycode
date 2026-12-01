@@ -997,10 +997,17 @@ static void cmd_prompt(yc_thread *t, const char *text, const char *files_json) {
         }
         t->handoff_sent = true;   /* the turn's end clears it (state.c): one that fails, the next message carries it again */
     } else p->text = yc_strdup(text);
+    char *named_shown = NULL;   /* J10: the user item's output: the ids named, a line each, \x1f, what the agent was told */
     if (t->named_note) {   /* J10: what the agent is told of the roles named (not in the person's own message shown) */
         char *with = yc_printf("%s%s", p->text, t->named_note);
         free(p->text);
         p->text = with;
+        yc_buf nb = { 0 };
+        for (int i = 0; i < t->nnamed; i++) { yc_buf_puts(&nb, t->named[i]); yc_buf_puts(&nb, "\n"); }
+        yc_buf_puts(&nb, "\x1f");
+        yc_buf_puts(&nb, t->named_note);
+        named_shown = yc_buf_take(&nb);
+        yc_buf_free(&nb);
         free(t->named_note);
         t->named_note = NULL;
     }
@@ -1014,6 +1021,7 @@ static void cmd_prompt(yc_thread *t, const char *text, const char *files_json) {
     yc_item *u = yc_item_new(t, IT_USER);
     yc_buf_puts(&u->text, text);
     if (p->files.n) u->input = yc_strdup(files_json);   /* shown as chips under the message */
+    u->output = named_shown;   /* (J10: the named ones as chips, what the agent was told behind a link) */
     if (prompt_is_report) u->title = yc_strdup("report");   /* G41: from ycode, not the person */
     else u->title = t->role ? yc_printf("role:%s", t->role) : yc_printf("agent:%s", t->agent);   /* batch 8 J5: who this turn was asked of */
     yc_item_emit(t, u);
