@@ -310,6 +310,7 @@ enum {
     RK_BGOUT,          /* id a thread, path a background task's id: the end of its output file (YC_BGOUT_TAIL bytes), as its agent
                           named it (F5; Claude Code's background shells) */
     RK_LOG, RK_COMMIT, RK_CONFLICTS,   /* F7, below */
+    RK_SKILLS,         /* batch 8 step 4: id the root (0 none): {skills: [{name, description, path, dirs, agents, link, target}], more} */
     RK_ROLES,          /* batch 8: roles.json's shape {roles: [...], agents: {id: {skill, callable}}} (core/agent/roles.c) */
     RK_STORAGE,        /* worktree step 6: JSON {worktrees: [...], loose: [paths], root} (core/git/storage.c) */
     RK_DIRSIZE,        /* path a folder under the worktrees' root: "bytes \t files \t cut" */

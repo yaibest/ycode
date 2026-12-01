@@ -673,6 +673,8 @@ int ui_roles(const ui_role **out);
 char *ui_named_in(const char *text);           /* composer.c, J10: the roles and agents "@Name" in it, ids a line each; NULL none */
 const ui_role *ui_role_find(const char *id);   /* "role:<id>" or its id; NULL none (or deleted) */
 void ui_roles_page(cui_ctx *ui);
+void ui_skills_page(cui_ctx *ui);                /* views/skillsview.c (batch 8 step 4) */
+int ui_skills_test(void);
 void ui_role_dialog(cui_ctx *ui);
 void ui_role_test_save(const char *name, const char *agent, const char *background);
 void ui_role_test_open(const char *id);

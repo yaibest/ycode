@@ -1615,6 +1615,25 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             free(rj);
             break;
         }
+        if (getenv("YCODE_SELFTEST_SKILLS") && yc_now() - S.step_t > 1.5) {
+            /* batch 8 step 4 (J30): in a fake home (tests/run.sh), the Skills page lists the shared folder's skill once with
+             * Claude's link to it, and Codex's own (shot skills) */
+            static int phase, listed;
+            static double at;
+            if (phase == 0) { ui_settings_open(SET_PAGE_SKILLS); at = yc_now(); phase = 1; break; }
+            if (phase == 1) {
+                if (STILL_WAITING(ui_skills_test() < 2, at, 10)) break;
+                listed = ui_skills_test();
+                if (yc_now() - at < 0.8) break;
+                shot("skills");
+                phase = 2; break;
+            }
+            if (phase == 2) { if (S.shot_pending) break; ui_settings_test_close(); phase = 3; break; }
+            fprintf(stderr, "selftest: skills listed=%d\n", listed);
+            clear_env("YCODE_SELFTEST_SKILLS");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_DISPATCH") && yc_now() - S.step_t > 1.5) {
             /* batch 8 step 3 (J10, J13, J14): a role (Coder, on mock Codex) named in a mock Claude thread's first message: the
              * agent is told whom (the note), has the roster, starts the role's thread; its report comes back */

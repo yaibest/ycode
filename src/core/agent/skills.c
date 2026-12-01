@@ -1,0 +1,140 @@
+/* RK_SKILLS (batch 8 step 4, J30): the skills on disk and who sees them. The folders and their readers come from the
+ * loop (yc_skills_dirs: the agent catalog is the loop's), the scan runs on the IO lane: each folder's sub-folders with
+ * a SKILL.md (its first 8 KB parsed), each one a link or not (and where to). A skill seen in several folders is one
+ * row, its readers joined. At most YC_SKILLS_MAX rows ("more" counts the rest). JSON:
+ *   {"skills": [{"name", "description", "path", "dirs": [..], "agents": [..], "link", "target", "no_model"}], "more": N} */
+#include "core/core_internal.h"
+#include "core/agent/skills.h"
+#include "core/res.h"
+#include "base/util.h"
+#include "os/env.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <uv.h>
+#include <yyjson.h>
+
+#define DIRS_MAX 32
+
+/* "folder \t reader \t kind" lines (kind: shared, agent, project), on the loop */
+char *yc_skills_dirs(const char *root) {
+    yc_buf b = { 0 };
+    const char *home = yc_env_get("HOME");
+    if (!home) home = getenv("HOME");
+    char *line;
+    if (home) {   /* the shared folder: Codex, OpenCode read it themselves (J30) */
+        line = yc_printf("%s/.agents/skills\tcodex-cli,opencode\tshared\n", home);
+        yc_buf_puts(&b, line); free(line);
+        line = yc_printf("%s/.config/opencode/skills\topencode\tagent\n", home);
+        yc_buf_puts(&b, line); free(line);
+    }
+    for (int i = 0; ; i++) {   /* each Claude or Codex profile's own folder */
+        const yc_agent *a = yc_agent_nth(i);
+        if (!a) break;
+        if (a->disabled || (a->driver != &YC_DRIVER_CLAUDE && a->driver != &YC_DRIVER_CODEX)) continue;
+        bool claude = a->driver == &YC_DRIVER_CLAUDE;
+        char *dir = a->home ? yc_strdup(a->home) : home ? yc_printf("%s/%s", home, claude ? ".claude" : ".codex") : NULL;
+        if (!dir) continue;
+        line = yc_printf("%s/skills\t%s\tagent\n", dir, a->id);
+        yc_buf_puts(&b, line); free(line);
+        free(dir);
+    }
+    if (root && *root) {
+        line = yc_printf("%s/.agents/skills\tcodex-cli,opencode\tproject\n%s/.claude/skills\tclaude-code\tproject\n", root, root);
+        yc_buf_puts(&b, line); free(line);
+    }
+    char *s = b.len ? yc_buf_take(&b) : yc_strdup("");
+    yc_buf_free(&b);
+    return s;
+}
+
+typedef struct { char name[96], desc[600], path[1024], target[1024]; char dirs[512], agents[256]; bool link, no_model; } row;
+
+static void join(char *list, size_t cap, const char *add) {   /* "a,b" + "b,c" -> "a,b,c" */
+    char copy[256];
+    snprintf(copy, sizeof copy, "%s", add);
+    for (char *tok = strtok(copy, ","); tok; tok = strtok(NULL, ",")) {
+        bool have = false;
+        size_t tl = strlen(tok);
+        for (const char *p = list; (p = strstr(p, tok)); p += tl) if ((p == list || p[-1] == ',') && (p[tl] == ',' || !p[tl])) { have = true; break; }
+        if (!have) { size_t n = strlen(list); snprintf(list + n, cap - n, "%s%s", n ? "," : "", tok); }
+    }
+}
+
+char *yc_res_skills(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
+    (void)root; (void)key; (void)err;
+    row *rows = calloc(YC_SKILLS_MAX, sizeof *rows);
+    if (!rows) abort();
+    int nrows = 0, more = 0, ndirs = 0;
+    for (const char *ln = extra; ln && *ln && ndirs < DIRS_MAX; ndirs++) {
+        const char *end = strchr(ln, '\n');
+        size_t len = end ? (size_t)(end - ln) : strlen(ln);
+        char lineb[1400];
+        snprintf(lineb, sizeof lineb, "%.*s", (int)len, ln);
+        ln = end ? end + 1 : ln + len;
+        char *t1 = strchr(lineb, '\t'), *t2 = t1 ? strchr(t1 + 1, '\t') : NULL;
+        if (!t1 || !t2) continue;
+        *t1 = *t2 = 0;
+        const char *dir = lineb, *readers = t1 + 1, *kind = t2 + 1;
+        uv_fs_t req;
+        if (uv_fs_scandir(NULL, &req, dir, 0, NULL) < 0) { uv_fs_req_cleanup(&req); continue; }
+        uv_dirent_t e;
+        while (uv_fs_scandir_next(&req, &e) != UV_EOF) {
+            if (e.name[0] == '.') continue;   /* (.system, ycode's own temporary ones) */
+            char *path = yc_printf("%s/%s", dir, e.name), *md = yc_printf("%s/SKILL.md", path);
+            size_t ml = 0;
+            char *text = yc_read_file(md, YC_SKILLMD_READ, &ml);
+            if (text) {
+                yc_skill_meta m;
+                yc_skillmd_parse(text, ml, &m);
+                const char *name = m.name[0] ? m.name : e.name;
+                int at = -1;
+                for (int i = 0; i < nrows && at < 0; i++) if (!strcmp(rows[i].name, name)) at = i;
+                if (at < 0 && nrows == YC_SKILLS_MAX) more++;
+                else {
+                    if (at < 0) {
+                        at = nrows++;
+                        snprintf(rows[at].name, sizeof rows[at].name, "%s", name);
+                        snprintf(rows[at].desc, sizeof rows[at].desc, "%s", m.description);
+                        snprintf(rows[at].path, sizeof rows[at].path, "%s", path);
+                        rows[at].no_model = m.no_model;
+                    }
+                    uv_fs_t lr;   /* a link (Claude's into the shared folder): where to */
+                    if (uv_fs_readlink(NULL, &lr, path, NULL) == 0 && lr.ptr) {
+                        rows[at].link = true;
+                        snprintf(rows[at].target, sizeof rows[at].target, "%s", (const char *)lr.ptr);
+                    }
+                    uv_fs_req_cleanup(&lr);
+                    char dk[1100];
+                    snprintf(dk, sizeof dk, "%s", kind);
+                    join(rows[at].dirs, sizeof rows[at].dirs, dk);
+                    join(rows[at].agents, sizeof rows[at].agents, readers);
+                }
+                free(text);
+            }
+            free(md);
+            free(path);
+        }
+        uv_fs_req_cleanup(&req);
+    }
+    yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *o = yyjson_mut_obj(d), *arr = yyjson_mut_arr(d);
+    yyjson_mut_doc_set_root(d, o);
+    yyjson_mut_obj_add_val(d, o, "skills", arr);
+    for (int i = 0; i < nrows; i++) {
+        yyjson_mut_val *x = yyjson_mut_arr_add_obj(d, arr);
+        yyjson_mut_obj_add_strcpy(d, x, "name", rows[i].name);
+        yyjson_mut_obj_add_strcpy(d, x, "description", rows[i].desc);
+        yyjson_mut_obj_add_strcpy(d, x, "path", rows[i].path);
+        yyjson_mut_obj_add_strcpy(d, x, "dirs", rows[i].dirs);
+        yyjson_mut_obj_add_strcpy(d, x, "agents", rows[i].agents);
+        yyjson_mut_obj_add_bool(d, x, "link", rows[i].link);
+        if (rows[i].link) yyjson_mut_obj_add_strcpy(d, x, "target", rows[i].target);
+        if (rows[i].no_model) yyjson_mut_obj_add_bool(d, x, "no_model", true);
+    }
+    yyjson_mut_obj_add_int(d, o, "more", more);
+    char *s = yyjson_mut_write(d, 0, n);
+    yyjson_mut_doc_free(d);
+    free(rows);
+    return s ? s : yc_strdup("{}");
+}

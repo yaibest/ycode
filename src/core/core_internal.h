@@ -24,6 +24,8 @@
  *     handoff.c       a thread's conversation as text for the agent it is switched to
  *     roles.c         batch 8: roles (roles.json, RK_ROLES, CMD_ROLE), what a session gets of its role
  *     roles_json.c    roles.json parsed and written (pure: fuzz_roles)
+ *     skills.c        batch 8 step 4: RK_SKILLS, the skills on disk and who sees them
+ *     skillmd.c       a SKILL.md's frontmatter (pure: fuzz_skillmd)
  *     import.c        Claude Code's and Codex's own session files read into items (no I/O; fuzz_import)
  *     import_scan.c   finding those files (RK_IMPORTS) and making a thread of one (CMD_IMPORT_THREAD)
  *   clients.c         the clients and where each event goes (proto/route.h): in process, one
@@ -273,6 +275,7 @@ const char *yc_role_name(const char *role_id);   /* NULL none (or deleted) */
  * this turn. NULL may: else why not, with the next step (for the agent) */
 const char *yc_role_may_call(const yc_thread *caller, const char *who, bool named);
 char *yc_roles_roster(int max);
+char *yc_skills_dirs(const char *root);          /* agent/skills.c: the folders to scan and who reads each, on the loop */
 bool yc_role_worktree(const char *role_id);                  /* the roster, a line each (for the agents, English); malloc'd */
 char *yc_role_named_note(const char *const *ids, int n);   /* J10: what the main agent is told of the roles named */
 bool yc_role_mode_allowed(const yc_thread *t, const char *option, const char *value);   /* its role's ceiling (J1) */

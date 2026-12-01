@@ -50,3 +50,15 @@
 ### 还没做（第 3 步里的）
 
 - 用户条目里把点名画成小块、附给 agent 的说明可以展开看；输入框在“派不了”时先说明“这次由 ycode 直接派给 X”。
+
+## 第 4 步：技能（第一段：看，2026-12-01）
+
+- `core/agent/skillmd.c`：`SKILL.md` 的 frontmatter（只看开头 8 KB）：第一行 `---` 到下一个 `---`，宽松地读 `name`、`description`（一行、带不带引号，或 `|` / `>` 折叠块拼成一行）、`disable-model-invocation`、`user-invocable`；值太长就截（不截在字符中间），控制字节换成空格；带 BOM、CRLF 都行。纯函数，`fuzz_skillmd`（跑出过一次折叠块里的控制字节，已修）。单元测试 `test_skills`。
+- `RK_SKILLS`（按 root，IO 车道，`core/agent/skills.c`）：要扫的目录和谁读它们由 loop 算好作为 extra 传进去（`yc_skills_dirs`：agent 目录是 loop 的）：总目录 `~/.agents/skills`（Codex、OpenCode 自己读）、`~/.config/opencode/skills`、每个 Claude / Codex 档案的 `<home>/skills`（默认 `~/.claude/skills`、`~/.codex/skills`）、项目的 `.agents/skills` 和 `.claude/skills`。每个带 `SKILL.md` 的子目录一个技能；同名的合成一行，看得到它的 agent 合起来；记下是不是链接、指向哪里。`.` 开头的跳过（`.system`、以后 ycode 的临时目录）。最多 512 个，多的计数。HOME 取 core 捕获的登录环境的。
+- 设置的“技能”页（`views/skillsview.c`）：说明、搜索框和按 agent 过滤在列表上面（不在滚动区里），列表 `cui_virtual_list`（每行 46，最高 520），一行：名字、说明和路径（`~` 缩写、中间省略）、看得到它的 agent 的标志（只画标志，文字留给说明）、“链接”。
+- 自测 SKILLS 用假的 HOME（`tests/run.sh` 建 `$WORK/home`：总目录里一个、Claude 的目录里一个指向它的链接、Codex 自己的一个）：列出 2 个（截图 `skills`）。**本批之后的技能自测都这样，不碰真的 home。**
+
+### 还没做（第 4 步里的）
+
+- 正在跑的 agent 自己报的技能（Codex 的 `skills/list`、Claude 的命令列表）合进这张表；有订阅时监视这几个目录。
+- J31 装和删（git 地址 / 本机文件夹、信任确认、`.ycode-tmp-*` 再改名、给 Claude 按档案建链接、冲突、`skills.json`）；J32 按会话停用（Claude 的 `skillOverrides`、Codex 的 `skills.config`，都要先在真实 CLI 上核对键名）；J33 按角色限定和只给某个角色的技能。
