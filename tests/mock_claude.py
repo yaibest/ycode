@@ -113,6 +113,12 @@ def use_ycode_tools(go=False):   # what an agent does with them: a child thread 
     m = re.search(r"Started thread (\d+)", started)
     child = int(m.group(1)) if m else 0
     if go: return "mcp: started=%d" % child
+    if go is None:   # batch 8 J15-J17 ("drive it"): the child sent more (it waits on a permission: queued), a thread it does not drive refused
+        sent = call("send_to_thread", {"thread_id": child, "message": "quick more, please"}) if child else ""
+        mine = re.search(r"(\d+)\t[^\n]*\(this thread\)", call("list_threads", {}))
+        refused = call("send_to_thread", {"thread_id": int(mine.group(1)), "message": "x"}) if mine else ""
+        driven = "(you drive it)" in call("list_threads", {})
+        return "drive: child=%d sent=%d refused=%d marked=%d" % (child, "Sent to thread" in sent, "not a thread you drive" in refused, driven)
     waited = ""
     for _ in range(20):   # G42: a wait comes back while the child waits for the person; waited again, as the answer says
         waited = call("wait_thread", {"thread_id": child, "timeout_seconds": 45}) if child else ""
@@ -197,6 +203,8 @@ def turn(text):
         say(r)
     elif "use ycode tools" in text:   # ycode's MCP service, for real over HTTP
         say(use_ycode_tools())
+    elif "drive it" in text:   # batch 8: a child driven (send_to_thread)
+        say(use_ycode_tools(go=None))
     else:
         say("Done.")
     send({"type": "result", "subtype": "success", "is_error": False, "session_id": SESSION, "total_cost_usd": 0.0,

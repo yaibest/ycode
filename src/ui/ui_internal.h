@@ -638,6 +638,7 @@ void ui_thread_list_test_mark(int64_t thread, int what, int64_t value);   /* sel
 void ui_thread_list_test_undo(void);
 void ui_thread_list_test_search(const char *q);
 int ui_thread_list_test_found(void);
+bool ui_thread_list_test_listed(const ui_thread *t);
 const char *ui_status_test_limits(void);
 bool ui_status_test_limits_high(void);                    /* the status bar's usage limits as last built */
 void ui_composer_test_follow_up(ui_thread *t, bool steer);  /* self test: the draft sent while the agent works */

@@ -10,6 +10,7 @@
  *   wait_thread    held until that thread's turn ends (no polling: the agents' one lesson), or a timeout
  * The person still sees every thread, and an agent's MCP calls ask for permission as its other tools do. */
 #include "core/core_internal.h"
+#include "core/store.h"
 #include "core/mcp/http.h"
 #include "core/mcp/mcp.h"
 #include <stdio.h>
@@ -251,7 +252,8 @@ static const char TOOLS[] =
     "{\"name\":\"start_thread\",\"description\":\"Start a new thread in this project that works on a task with a coding agent, by default in a "
     "git worktree of its own so its changes stay apart. Returns its id. When its turn ends, a report of it comes to you as a "
     "message (unless notify is false), so there is no need to wait or poll: go on with other work, or end your turn. "
-    "A thread started this way cannot start threads itself.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{"
+    "A thread started this way cannot start threads itself, and the person does not write in it: you drive it, with "
+    "send_to_thread and stop_thread; questions it ends a turn with come to you in its report.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{"
     "\"task\":{\"type\":\"string\",\"description\":\"What to do: the new thread's first message, complete on its own.\"},"
     "\"agent\":{\"type\":\"string\",\"description\":\"An agent id (claude-code, codex-cli, ...); default: this thread's.\"},"
     "\"worktree\":{\"type\":\"boolean\",\"description\":\"In a new git worktree (default true).\"},"
@@ -260,7 +262,15 @@ static const char TOOLS[] =
     "{\"name\":\"wait_thread\",\"description\":\"Wait a short while for a thread's current turn to end, then return how it ended, "
     "where it worked and its last reply. Returns at once when it is not working or waits for the person. Threads you started "
     "report to you when they end anyway.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"thread_id\":{\"type\":\"integer\"},"
-    "\"timeout_seconds\":{\"type\":\"integer\",\"description\":\"At most 45; default 30.\"}},\"required\":[\"thread_id\"]}}"
+    "\"timeout_seconds\":{\"type\":\"integer\",\"description\":\"At most 45; default 30.\"}},\"required\":[\"thread_id\"]}},"
+    "{\"name\":\"send_to_thread\",\"description\":\"Send another message to a thread you started (and drive: the person does not "
+    "write in it). Queued: it starts when that thread is idle, after its current turn otherwise; steer: true puts it into the "
+    "running turn where the agent can take that (else it is queued, and the answer says so). Its report comes to you when the "
+    "turn ends. At most 10 turns in a row without the person speaking here: then ask the person first.\",\"inputSchema\":{"
+    "\"type\":\"object\",\"properties\":{\"thread_id\":{\"type\":\"integer\"},\"message\":{\"type\":\"string\"},"
+    "\"steer\":{\"type\":\"boolean\"}},\"required\":[\"thread_id\",\"message\"]}},"
+    "{\"name\":\"stop_thread\",\"description\":\"Stop the current turn of a thread you started. Its report says you stopped it.\","
+    "\"inputSchema\":{\"type\":\"object\",\"properties\":{\"thread_id\":{\"type\":\"integer\"}},\"required\":[\"thread_id\"]}}"
     "]}";
 
 static const char *status_name(const yc_thread *t) {
@@ -429,7 +439,7 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
         for (yc_thread *t = CORE.threads; t; t = t->next) {
             if (t->parent || t->project != caller->project) continue;
             char *line = yc_printf("%lld\t%s\t%s\t%s%s\n", (long long)t->id, t->title ? t->title : "", t->agent ? t->agent : "?", status_name(t),
-                                   t->id == caller->id ? "\t(this thread)" : "");
+                                   t->id == caller->id ? "\t(this thread)" : t->driven == caller->id ? "\t(you drive it)" : "");
             yc_buf_puts(&b, line);
             free(line);
         }
@@ -494,11 +504,43 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
         free(full);
         free(choices);
         if (!t) { send_tool(c, id, "The thread could not be made.", true); return; }
+        t->driven = caller->id;   /* J15: sent out: the caller drives it */
+        yc_store_set_driven(t->id, t->driven);
+        yc_emit_thread(t);
+        yc_emit_summary(caller);
         yyjson_val *nf = yyjson_obj_get(args, "notify");
         t->report_quiet = yyjson_is_bool(nf) && !yyjson_get_bool(nf);
         yc_mcp_token(t->id);
         if (t->wt_state == YC_WT_PREPARING) { hold(c, 3, t->id, 660, id); return; }   /* answered when its worktree is made (or not) */
         char *text = started_text(t);
+        send_tool(c, id, text, false);
+        free(text);
+        return;
+    }
+    if (!strcmp(name, "send_to_thread") || !strcmp(name, "stop_thread")) {   /* J16: only the threads it drives */
+        yc_thread *t = visible(me, tid);
+        if (!t || t->driven != caller->id) { send_tool(c, id, "That is not a thread you drive (start it with start_thread; one the person took over is theirs).", true); return; }
+        if (!strcmp(name, "stop_thread")) {
+            yc_driven_stop(t);
+            char *text = yc_printf("Thread %lld is being stopped; its report comes to you.", (long long)t->id);
+            send_tool(c, id, text, false);
+            free(text);
+            return;
+        }
+        const char *msg = yyjson_get_str(yyjson_obj_get(args, "message"));
+        if (!msg || !*msg) { send_tool(c, id, "A message is needed.", true); return; }
+        if (!yc_driven_may_send(t)) {   /* J17: the person is asked first */
+            yc_add_note(caller, IT_INFO, YC_T("core-driven-cap"));
+            send_tool(c, id, "It has run 10 turns in a row on your messages: ask the person before you go on.", true);
+            return;
+        }
+        bool steer = yyjson_is_true(yyjson_obj_get(args, "steer"));
+        bool busy = t->status == TH_RUNNING || t->status == TH_STARTING;
+        bool can_steer = steer && busy && t->driver && strcmp(t->driver->id, "acp");
+        t->report_quiet = false;
+        yc_driven_send(t, msg, steer);
+        char *text = yc_printf("Sent to thread %lld%s. Its report comes to you when the turn ends.", (long long)t->id,
+                               !busy ? "; it starts now" : can_steer ? " into its running turn" : steer ? "; this agent cannot be steered, so it is queued after the running turn" : "; queued after its running turn");
         send_tool(c, id, text, false);
         free(text);
         return;

@@ -185,3 +185,5 @@ core-role-skill-long = 有个角色（{ $a }）的“擅长”超过了 200 字�
 core-role-too-many = 已经有 64 个角色了。
 core-role-name-taken = 已经有角色叫这个名字了。
 core-role-mode-ceiling = 这个角色不能放开到这个程度：模式保持不变。
+core-thread-driven = 这个会话由启动它的会话驱动：有话请对那边说，或者接管它。
+core-driven-cap = 这个会话派出去的会话已经按它的指令连续跑了 10 轮：再派之前等你说话。

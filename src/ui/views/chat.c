@@ -1034,13 +1034,13 @@ static void queued_messages(cui_ctx *ui, ui_thread *t) {
             cui_column(ui, .width = CUI_FILL, .align = CUI_ALIGN_END, .gap = 3) {
                 cui_row(ui, .gap = 10, .align = CUI_ALIGN_CENTER) {
                     kit_text(ui, TR(chat_queued), .small = true, .tone = KIT_TONE_DIM);
-                    if (kit_link(ui, "q-edit", TR(chat_queue_edit))) {   /* back into the composer (when it is empty), out of the queue */
+                    if (!t->driven && kit_link(ui, "q-edit", TR(chat_queue_edit))) {   /* (J15: a driven thread's queue is its driver's) */   /* back into the composer (when it is empty), out of the queue */
                         if (!ui_draft(t)[0]) snprintf(ui_draft(t), UI_DRAFT_CAP, "%s", q->text);
                         t->want_focus = true;
                         ui_cmd(CMD_QUEUE, 0, t->id, NULL, NULL, YC_QUEUE_REMOVE, q->id);
                     }
-                    if (kit_link(ui, "q-remove", TR(chat_queue_remove))) ui_cmd(CMD_QUEUE, 0, t->id, NULL, NULL, YC_QUEUE_REMOVE, q->id);
-                    if (kit_link(ui, "q-now", TR(chat_queue_send_now))) ui_cmd(CMD_QUEUE, 0, t->id, NULL, NULL, YC_QUEUE_SEND_NOW, q->id);
+                    if (!t->driven && kit_link(ui, "q-remove", TR(chat_queue_remove))) ui_cmd(CMD_QUEUE, 0, t->id, NULL, NULL, YC_QUEUE_REMOVE, q->id);
+                    if (!t->driven && kit_link(ui, "q-now", TR(chat_queue_send_now))) ui_cmd(CMD_QUEUE, 0, t->id, NULL, NULL, YC_QUEUE_SEND_NOW, q->id);
                 }
                 cui_box(ui, .radius = 8, .pad_x = 12, .pad_y = 8, .border = 1, .border_color = ui_c(p->border), .max_width = UI_CONTENT_WIDTH * 0.8f) {
                     kit_text(ui, q->text, .tone = KIT_TONE_MUTED);
@@ -1091,6 +1091,18 @@ static void quote_bar(cui_ctx *ui, ui_thread *t, const char *sel) {
     if (!quote_text[0]) return;
     cui_row(ui, .width = CUI_FILL, .justify = CUI_JUSTIFY_END) {
         if (kit_button(ui, "quote", TR(chat_quote), KIT_BUTTON_NEUTRAL, true)) { quote_into(t, quote_text); quote_text[0] = 0; quote_down = false; }
+    }
+}
+
+/* J15, J18: a thread sent out: no composer. Who drives it, "say it there", to it, and "take over" (its own again) */
+static void driven_bar(cui_ctx *ui, ui_thread *t) {
+    ui_thread *by = model_thread(t->driven);
+    char line[300];
+    TRF(line, sizeof line, chat_driven_by, TS("name", by && by->title ? by->title : "?"));
+    cui_row(ui, .width = CUI_FILL, .gap = 10, .align = CUI_ALIGN_CENTER, .pad_x = 12, .pad_y = 8, .radius = 8, .bg = ui_c(ui_pal()->hover)) {
+        kit_text(ui, line, .tone = KIT_TONE_MUTED, .fill = true);
+        if (by && kit_button(ui, "to-driver", TR(chat_driven_open), KIT_BUTTON_GHOST, true)) ui_select_thread(by->id);
+        if (kit_button(ui, "take-over", TR(chat_take_over), KIT_BUTTON_NEUTRAL, true)) ui_cmd(CMD_TAKEOVER, 0, t->id, NULL, NULL, 0, 0);
     }
 }
 
@@ -1873,6 +1885,7 @@ void ui_conversation_of(cui_ctx *ui, ui_thread *t, bool focused) {
                         if (self->unresponsive && ui_thread_busy(self)) unresponsive_bar(ui, self);
                         if (self->nbg || self->nagents) activity_bar(ui, self);
                         if (self->id > 0 && self->ask_seq) ask_card(ui, self, focused);   /* the composer (its draft kept) comes back once it is answered */
+                        else if (self->driven) driven_bar(ui, self);   /* J15: sent out, driven: no composer */
                         else ui_composer(ui, self);
                     }
                 }

@@ -112,7 +112,11 @@ void yc_emit_thread(yc_thread *t) {
     m->ver = (uint64_t)(t->parent > 0 ? t->parent : 0);
     m->seq = t->parent_seq;
     m->base = (uint64_t)(t->origin > 0 ? t->origin : 0);   /* G44: the thread that started it */
-    if (t->role) { m->blob = yc_strdup(t->role); m->nblob = strlen(t->role); }   /* batch 8: the role it runs as */
+    /* batch 8: blob "role \x1f driver": the role it runs as ("" none), the thread that drives it (J15; none: nothing after) */
+    if (t->role || t->driven) {
+        m->blob = t->driven ? yc_printf("%s\x1f%lld", t->role ? t->role : "", (long long)t->driven) : yc_strdup(t->role);
+        m->nblob = strlen(m->blob);
+    }
     yc_emit(m);
 }
 
@@ -197,6 +201,16 @@ void yc_emit_summary(yc_thread *t) {
     char *blob = summary_tasks(t);   /* its background tasks and this turn's sub-agents */
     if (blob) { m->blob = blob; m->nblob = strlen(blob); }
     if (t->review.turn) m->s4 = yc_review_text(t);   /* the turn waiting for review, its new problems listed */
+    {   /* J18, J19: the threads it drives: waiting for the person (bits 0-15), running (16-31), all (32-47) */
+        uint64_t waiting = 0, running = 0, all = 0;
+        for (yc_thread *x = CORE.threads; x; x = x->next) {
+            if (x->driven != t->id) continue;
+            all++;
+            waiting += x->pending > 0;
+            running += x->status == TH_RUNNING || x->status == TH_STARTING;
+        }
+        m->base = (waiting & 0xffff) | ((running & 0xffff) << 16) | ((all & 0xffff) << 32);
+    }
     if (ask) {
         m->seq = ask->seq;
         m->s1 = yc_strdup(ask->title);
@@ -206,6 +220,8 @@ void yc_emit_summary(yc_thread *t) {
         if (n) m->s3 = yc_strndup(ask->text.p, n);
     }
     yc_emit(m);
+    yc_thread *driver = t->driven ? yc_thread_get(t->driven) : NULL;   /* (its counts change with it; drivers drive no further) */
+    if (driver && !driver->driven) yc_emit_summary(driver);
 }
 
 void yc_set_review(yc_thread *t, const yc_review *r) { yc_set_review_list(t, r, NULL); }

@@ -158,6 +158,8 @@ typedef struct yc_thread {
     char mcp_tok[33];                      /* its token for ycode's MCP service (mcp.c), "" none yet */
     char *agent_next, *agent_next_model;   /* G20: the agent (and model) chosen for the next message, switched to when it is sent */
     char *role;                            /* batch 8: the role it runs as (roles.c), NULL the agent's own */
+    int64_t driven;                        /* J15: the thread that drives it (sent out by start_thread): no prompt of the person's */
+    int driven_turns;                      /* J17: turns that thread sent it since the person last spoke there (in memory) */
     char *refs_ns;                         /* B1: its checkpoint refs' install id ("refs/ycode/<it>/checkpoints/<thread>"); NULL: an
                                             * older thread's "refs/ycode/checkpoints/<thread>" */
     int wt_state;                          /* its worktree's YC_WT_* (worktree.c), YC_WT_NONE: none (the project's folder) */
@@ -420,6 +422,9 @@ void yc_ev_steer_failed(yc_thread *t, const char *text);
 void yc_ev_limits(yc_thread *t, const char *limits_json);   /* the agent's usage limits (msg.h), kept for it */
 void yc_ev_limit_hit(yc_thread *t, int64_t resets);        /* the turn ending now hit a limit that resets then */   /* a steer the agent refused (its turn had ended): queued first */
 void yc_queue_turn_ended(yc_thread *t, bool ok);   /* core.c: the next queued message after a turn that ended well, else held */
+void yc_driven_send(yc_thread *t, const char *text, bool steer);   /* J16: a turn from the thread that drives it */
+void yc_driven_stop(yc_thread *t);                /* J16: its turn stopped by the thread that drives it */
+bool yc_driven_may_send(const yc_thread *t);      /* J17: under DRIVEN_TURNS_MAX */
 void yc_queue_report(yc_thread *t, const char *text);   /* core.c, G41: a report for the thread into its queue, merged, started when idle */
 enum { YC_END_DONE = 0, YC_END_ERROR, YC_END_STOPPED };
 /* A sub-agent's own conversation: a thread under the parent's row (tool_id), made the first time (its title,

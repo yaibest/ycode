@@ -41,10 +41,11 @@ void ui_thread_list_test_answer(int64_t thread) { test_answer = thread; }
 void ui_thread_list_test_hover(int64_t thread) { test_hover = thread; }
 int ui_thread_list_test_answered(void) { return answered; }
 
-static bool waiting(const ui_thread *t) { return t->pending > 0; }   /* the core's count (EV_SUMMARY) */
+static bool waiting(const ui_thread *t) { return t->pending > 0 || t->sent_waiting > 0; }   /* the core's counts (EV_SUMMARY; J18: one it drives waits too) */
 
 /* in the list: C every project's; A the current project's */
 static bool listed(const ui_thread *t) {
+    if (t->driven) return false;   /* J19: a thread sent out has no row: its driver's row counts it */
     if (ui_layout_thread()) return true;
     ui_project *cur = model_current_project();
     return !cur || t->project == cur->id;
@@ -250,7 +251,7 @@ static void shimmer_text(cui_ctx *ui, float x, float right, cui_rect line, float
 /* ---- rows ---- */
 
 typedef struct {
-    char title[256], when[16], ask[256], initials[8], plus[16], minus[16];
+    char title[256], when[48], ask[256], initials[8], plus[16], minus[16];
     int mark;                /* 0 none, 2 waiting, 3 error, 4 worktree */
     bool running;            /* its title shimmers (its mark stays the agent's) */
     double now;
@@ -404,6 +405,8 @@ static void thread_row(cui_ctx *ui, ui_thread *t, int group, time_t now) {
     memset(&rp, 0, sizeof rp);
     snprintf(rp.title, sizeof rp.title, "%s", t->title ? t->title : TR(common_thread));
     ago(t->updated, now, rp.when, sizeof rp.when);
+    if (t->sent_running) TRF(rp.when, sizeof rp.when, chat_sent_running, TN("n", t->sent_running));   /* J19: what it sent out */
+    else if (t->sent_all) TRF(rp.when, sizeof rp.when, chat_sent_out, TN("n", t->sent_all));
     snprintf(rp.agent, sizeof rp.agent, "%s", t->agent ? t->agent : "");
     rp.running = !waiting(t) && (ui_thread_busy(t) || t->nbg || t->agents_running || (test_running && t->id == test_running));   /* background tasks: still running */
     rp.mark = waiting(t) ? 2 : rp.running ? 0 : t->status == TH_ERROR ? 3 : t->worktree ? 4 : 0;
@@ -538,7 +541,7 @@ static bool shown_in_group(const ui_project *pr, int rank, const ui_thread *t) {
 static void project_group(cui_ctx *ui, ui_project *pr, time_t now) {
     int count = 0, rows = 0, apart = 0;
     for (int i = 0; i < M.nthreads; i++) {
-        if (M.threads[i]->project != pr->id) continue;
+        if (M.threads[i]->project != pr->id || M.threads[i]->driven) continue;
         if (set_apart(M.threads[i])) apart++;
         else rows += shown_in_group(pr, count++, M.threads[i]);
     }
@@ -551,7 +554,7 @@ static void project_group(cui_ctx *ui, ui_project *pr, time_t now) {
         int rank = 0;
         for (int i = 0; i < M.nthreads; i++) {   /* newest first */
             ui_thread *t = M.threads[i];
-            if (t->project != pr->id || set_apart(t)) continue;
+            if (t->project != pr->id || set_apart(t) || t->driven) continue;
             if (shown_in_group(pr, rank++, t)) thread_row(ui, t, 1, now);
         }
         if (more || empty) {
@@ -732,3 +735,4 @@ void ui_thread_list(cui_ctx *ui) {
     hot_head = next_head;   /* a frame with none hovered clears it */
     memset(&next_head, 0, sizeof next_head);
 }
+bool ui_thread_list_test_listed(const ui_thread *t) { return listed(t); }   /* self test (J19) */

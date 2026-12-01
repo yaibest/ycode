@@ -1508,8 +1508,15 @@ void model_apply(yc_msg *m) {
         yc_replace(&t->agent, m->s2);
         yc_replace(&t->branch, m->s3);
         yc_replace(&t->worktree, m->s4);
-        free(t->role);
-        t->role = m->blob && m->nblob ? yc_strndup(m->blob, m->nblob) : NULL;
+        free(t->role);   /* blob "role \x1f driver" (the driver part only when it has one) */
+        t->role = NULL;
+        t->driven = 0;
+        if (m->blob && m->nblob) {
+            const char *us = memchr(m->blob, 0x1f, m->nblob);
+            size_t rl = us ? (size_t)(us - m->blob) : m->nblob;
+            if (rl) t->role = yc_strndup(m->blob, rl);
+            if (us) t->driven = strtoll(us + 1, NULL, 10);
+        }
         t->updated = (int64_t)m->i2 * 60;
         t->root = m->i3;
         /* its status as the core has it: a new core after one that died mid-turn sends it idle, and no EV_STATUS */
@@ -1551,6 +1558,9 @@ void model_apply(yc_msg *m) {
         t->pending = m->i1;
         t->item_count = m->i2;
         t->turn_count = m->i3;
+        t->sent_waiting = (int)(m->base & 0xffff);
+        t->sent_running = (int)((m->base >> 16) & 0xffff);
+        t->sent_all = (int)((m->base >> 32) & 0xffff);
         t->started = m->ver ? (double)m->ver / 1000.0 : 0;
         t->ask_seq = m->seq;   /* the oldest request waiting: answered from the thread list */
         yc_replace(&t->ask_title, m->s1);

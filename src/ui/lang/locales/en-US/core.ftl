@@ -186,3 +186,5 @@ core-role-skill-long = A role's ({ $a }) "good at" is longer than 200 characters
 core-role-too-many = There are 64 roles already.
 core-role-name-taken = Another role has that name.
 core-role-mode-ceiling = This role may not be allowed that much: its mode stays as it is.
+core-thread-driven = This thread is driven by the one that started it: say it there, or take it over.
+core-driven-cap = A thread this one sent out has run 10 turns in a row on its messages: it waits for you before more.

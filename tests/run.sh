@@ -1626,6 +1626,13 @@ rm -f "$WORK/proj/src/ren.py"
 if grep -q "selftest: rename picked=3 renamed=1 ghost=1 took=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    editor: F2 renames a local in its block; a word completed with Tab"
 else echo "FAIL  editor: rename in block, word completion"; grep "selftest: rename\|Sanitizer\|gave up" <<<"$out" | head -4; printf '%s\n' "$out" > "$ROOT/tmp/logs/rename-out.txt"; fail=1; fi
+# batch 8 step 2 (J15-J19): a thread driven by the one that started it: no row, the person's message refused, its waiting
+# bubbles up, taken over and the driver told; send_to_thread and a refusal (mock_claude "drive it"; shot driven)
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_DRIVEN=1 "$BIN" 2>&1)
+if grep -q "selftest: driven tools=1 unlisted=1 bubbled=1 refused=1 taken=1 told=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    driven threads: no row, the person refused, waiting bubbles up, taken over"
+else echo "FAIL  driven threads"; grep "selftest: driven\|Sanitizer\|gave up" <<<"$out" | head -4; fail=1; fi
 # batch 8 step 1: a role saved, a thread started as it runs as it, the mock agent got its background (shot roles)
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_ROLES=1 "$BIN" 2>&1)

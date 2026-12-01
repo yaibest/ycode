@@ -33,7 +33,7 @@
 - `tests/run.sh` 的场景分成组（`#@ group <号> [serial]`，在文件末尾的 `#@@ groups` 之后），每组从 `fresh` 开始、有自己的临时数据目录（`WORK`），`JOBS`（默认 6；8 组时要算时间的检查会因为负载偶尔失败）组同时跑；标了 `serial` 的组（30 MB 终端洪水，量帧时间）在别的组都跑完后单独跑。输出按组的顺序打印。`ONLY=3,6 tests/run.sh` 只跑那几组（不能叫 GROUPS：bash 自己有这个变量）。前面的检查（单元测试、kit、i18n、层、选项登记）照旧先串行跑。
 - 原来一个数据目录里接连跑的长段在四处切开（编辑器、光标动画、Markdown 分屏、慢 shell、草稿选项），每段开头补一次 `fresh` 和一次基础运行。组内的场景仍然按顺序共用数据目录，新场景加在哪一组就依赖那一组前面留下的状态。
 - 2026-11-30 本机：串行约 2 小时（同时还有构建在跑），并行 12.5 分钟，220 项。
-- **受负载影响、单独重跑能过的**（2026-11-30 记）：“review notes on a diff, sent as one message”（第 7 组，全量里失败过一次）；“socket: queued messages”（第 9 组，同时跑 fuzz 回放和别的组时连着失败三次，`held=0` 而没有超时，之后单独跑连过三次）。遇到时先单独重跑那一组再下结论。
+- **受负载影响、单独重跑能过的**（2026-11-30 记）：“review notes on a diff, sent as one message”（第 7 组，全量里失败过一次）；“socket: queued messages”（第 9 组，同时跑 fuzz 回放和别的组时连着失败三次，`held=0` 而没有超时，之后单独跑连过三次）。进程内的 “queued messages: sent after the turn, held after a stop” 也一样（2026-12-01：单独跑三次里一两次 `held=0`，在 3c14fbb 上也是，不是那之后的改动带来的：停止和“排队的保持”之间有竞争，待查）。遇到时先单独重跑那一组再下结论。
 - **`make check`**（T4，2026-11-30）：`tools/check.sh`，一分钟内：构建、单元测试、层的检查、生成的表、fuzz 种子回放、Windows 和 Linux 的交叉语法检查（`check-cross.sh` 8 个文件同时，约 11 秒）。`make hooks` 把 `tools/hooks/pre-push` 装进 `.git/hooks`，推送前先跑它（`YCODE_NO_CHECK=1 git push` 跳过）。自测不在里面，全量照旧用 `tests/run.sh`。
 
 ## 大仓库和大文档的基准（T6、K11，2026-11-30）

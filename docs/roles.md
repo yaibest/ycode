@@ -19,3 +19,17 @@
 
 - 会话列表里用角色的头像；头像和颜色的选择；模型 / 强度从 agent 报告过的选项里选（现在是输入框）和“不可用”的标记。
 - 真实 agent 上验证：Claude 的 `--append-system-prompt-file`（帮助里它只出现在 `--bare` 的说明中）和续接时的行为、Codex 续接时换 `developerInstructions`。要用额度，先问用户。
+
+## 第 2 步：派出去的会话（core 和基本的界面，2026-12-01）
+
+- **driven**：schema 22 给 threads 加 `driven`（驱动它的会话）。`start_thread` 建的会话 `driven` = 发起者；这以前就有的 agent 启动的会话保持普通会话（只有 `origin`，不改它们）。`EV_THREAD` 的 blob 变成 `role \x1f driver`（没有 driver 时只有角色），UI 的 `ui_thread.driven`。
+- **core 来拦**（J15）：发给有 `driven` 的会话的 `CMD_PROMPT`、`CMD_QUEUE` 一律拒绝并提示（`core-thread-driven`）；批准权限、停止照常。UI 上这类会话的输入框换成一条“由 X 调度：有话请对它说”，带“打开它”和“接管”，排队的消息不给编辑、移除、立即发送。
+- **两个新工具**（J16，`mcp.c`）：`send_to_thread(thread_id, message, steer)`（经 `cmd_message`：空闲马上开始，在跑就排队或插话；ACP 插不了话时排队并在答复里说明）、`stop_thread(thread_id)`（同停止）；只对自己驱动的会话，别的拒绝。`list_threads` 里标“(you drive it)”。`start_thread` 的说明里写明它由你驱动。
+- **来回的上限**（J17）：每个派出的会话记 `driven_turns`（内存里），`send_to_thread` 一次加一；到 10 次拒绝，主会话里加一条说明（`core-driven-cap`）；人在主会话里发消息时它驱动的会话全部清零。
+- **接管**（J18）：`CMD_TAKEOVER` 清掉 `driven`、不再报告（`report_quiet`），主 agent 收到最后一条报告“The person took over thread N…”。
+- **“等你”冒泡和会话列表**（J18、J19）：`EV_SUMMARY` 的 `base` 带上它驱动的会话里在等人的（0–15 位）、在跑的（16–31）、全部（32–47），子会话的摘要变了就再发一次主会话的。会话列表里派出去的会话不占行（`listed()`），主会话那一行的时间换成“N 个在跑”或“派出 N 个”，子会话等人时主会话那一行也算“等你”；侧栏的计数不重复算。
+- 自测 DRIVEN（截图 `driven`）：mock Claude 的“drive it”：`start_thread` 一个（它的任务要批准，所以在等人）、`send_to_thread` 再派一轮（排队）、对不是自己驱动的会话被拒、`list_threads` 里有标记；子会话不占行、人发的消息被拒、主会话的“等你”计数、接管后主 agent 收到报告。
+
+### 还没做（第 2 步里的）
+
+- 主会话里 `start_thread` 那一行画成卡片（状态、轮数、用时、token），展开看最近几步和报告；侧栏面板列出这个会话派出去的（带停止按钮）和选中那个的完整对话；活动条列出派出去的会话。现在要看子会话只能从主会话打开、或从“打开它”回去。

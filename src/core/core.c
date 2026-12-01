@@ -389,6 +389,45 @@ static void cmd_queue(yc_thread *t, int op, int id, const char *text) {
 }
 
 /* CMD_PROMPT: while a turn runs, steered into it (asked, and the agent can) or queued; else a turn of its own */
+/* ---- J15–J18: the threads a thread sends out and drives ---- */
+#define DRIVEN_TURNS_MAX 10   /* turns it may send one without the person speaking in it meanwhile; past it refused */
+
+static void cmd_message(yc_thread *t, const char *text, const char *files_json, bool want_steer);
+static void cmd_cancel(yc_thread *t);
+
+/* the person spoke in t: the threads it drives may be sent more again (J17) */
+static void person_spoke(yc_thread *t) {
+    for (yc_thread *x = CORE.threads; x; x = x->next) if (x->driven == t->id) x->driven_turns = 0;
+}
+
+/* J16: false when it may not be sent more (the cap: the driver told, the thread is not touched) */
+void yc_driven_send(yc_thread *t, const char *text, bool want_steer) {
+    t->driven_turns++;
+    cmd_message(t, text, NULL, want_steer);
+}
+
+void yc_driven_stop(yc_thread *t) { cmd_cancel(t); }
+
+bool yc_driven_may_send(const yc_thread *t) { return t->driven_turns < DRIVEN_TURNS_MAX; }
+
+/* J18: the person takes it: its own again, its driver told once (its last report) and not reported to after */
+static void take_over(yc_thread *t) {
+    if (!t->driven) return;
+    yc_thread *was = yc_thread_get(t->driven);
+    t->driven = 0;
+    t->driven_turns = 0;
+    t->report_quiet = true;
+    yc_store_set_driven(t->id, 0);
+    if (was) {
+        char *text = yc_printf("The person took over thread %lld (\"%s\"): it does not report to you any more, and send_to_thread "
+                               "will not reach it.", (long long)t->id, t->title ? t->title : "");
+        yc_queue_report(was, text);
+        free(text);
+        yc_emit_summary(was);
+    }
+    yc_emit_thread(t);
+}
+
 static void cmd_message(yc_thread *t, const char *text, const char *files_json, bool want_steer) {
     if (!text || !*text) return;
     if (turn_runs(t)) {
@@ -1158,8 +1197,12 @@ static void handle(yc_msg *m) {
     }
     case CMD_DELETE_THREAD: if (t) { if (m->i1 == 1) yc_wt_delete(t); yc_thread_delete(t); } break;   /* its worktree first: it needs the thread */
     case CMD_SET_AGENT: if (t && !yc_bot_of_project(t->project)) cmd_set_agent(t, m->s1, m->s2); break;   /* a bot's threads: its agent */
-    case CMD_PROMPT: if (t && !t->parent) cmd_message(t, m->s1, m->s2, m->i1 == 1); break;   /* a sub-agent's is the agent's to write */
-    case CMD_QUEUE: if (t) cmd_queue(t, m->i1, m->seq, m->s1); break;
+    case CMD_PROMPT:   /* a sub-agent's is the agent's to write; J15: one sent out takes its turns from its driver only */
+        if (t && t->driven) { yc_toast(YC_T("core-thread-driven"), 0); break; }
+        if (t && !t->parent) { person_spoke(t); cmd_message(t, m->s1, m->s2, m->i1 == 1); }
+        break;
+    case CMD_QUEUE: if (t && t->driven) { yc_toast(YC_T("core-thread-driven"), 0); break; } if (t) cmd_queue(t, m->i1, m->seq, m->s1); break;
+    case CMD_TAKEOVER: if (t) take_over(t); break;   /* J18 */
     case CMD_FORCE_STOP: if (t) cmd_force_stop(t); break;
     case CMD_NO_AUTO_CONTINUE: if (t && t->limit_until) limit_done(t); break;
     case CMD_IMPORT_THREAD: yc_import_thread(m->s1, m->s2, m->s3, m->s4); break;
@@ -1399,7 +1442,8 @@ static void load_thread(void *u, const yc_thread_row *r) {
     t->resume_at = yc_strdup(r->resume_at);
     t->limit_until = r->limit_until;
     t->limit_item = r->limit_item;
-    if (r->role && *r->role) t->role = yc_strdup(r->role);   /* (a role deleted since: its id kept, "a deleted role") */
+    if (r->role && *r->role) t->role = yc_strdup(r->role);
+    t->driven = r->driven;   /* (a role deleted since: its id kept, "a deleted role") */
     if (r->agent_next && *r->agent_next) {   /* "agent \t model" */
         const char *tab = strchr(r->agent_next, '\t');
         t->agent_next = tab ? yc_strndup(r->agent_next, (size_t)(tab - r->agent_next)) : yc_strdup(r->agent_next);

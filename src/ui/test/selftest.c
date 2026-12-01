@@ -1615,6 +1615,75 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             free(rj);
             break;
         }
+        if (getenv("YCODE_SELFTEST_DRIVEN") && yc_now() - S.step_t > 1.5) {
+            /* batch 8 step 2 (J15-J19): a mock Claude thread drives a child (start_thread, send_to_thread; a thread it does not
+             * drive refused); the child has no row and refuses the person's message, its waiting bubbles up to the driver;
+             * taken over, the driver is told (shot driven: the child's bar in place of the composer) */
+            static int phase, tools_ok, unlisted, refused, bubbled, taken, told;
+            static double at;
+            static int64_t parent, child, first;
+            if (phase == 0) {
+                if (!t) break;
+                first = t->id;
+                M.select_next_new = t->project;
+                yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
+                m->project = t->project;
+                m->s1 = yc_strdup("mock-claude");
+                m->s2 = yc_strdup("drive it");
+                yc_core_send(m);
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {   /* the driver's answer: the mock's line */
+                ui_thread *p = model_thread(M.selected);
+                const char *line = NULL;
+                for (int i = 0; p && p->id != first && i < p->nitems && !line; i++)
+                    if (p->items[i].kind == IT_TEXT && p->items[i].text.p && strstr(p->items[i].text.p, "drive: child=")) line = p->items[i].text.p;
+                if (STILL_WAITING(!line, at, 30)) break;
+                if (line) {
+                    parent = p->id;
+                    child = strtoll(strstr(line, "child=") + 6, NULL, 10);
+                    tools_ok = strstr(line, "sent=1 refused=1 marked=1") != NULL;
+                }
+                at = yc_now(); phase = 2; break;
+            }
+            ui_thread *c = child ? model_thread(child) : NULL, *p = parent ? model_thread(parent) : NULL;
+            if (phase == 2) {   /* its row folded into the driver's; its waiting (a permission) counted there */
+                if (STILL_WAITING(!c || !c->driven || !p || p->sent_waiting < 1, at, 20)) break;
+                unlisted = c && c->driven == parent && !ui_thread_list_test_listed(c);
+                bubbled = p && p->sent_waiting >= 1 && p->sent_all == 1;
+                ui_cmd(CMD_PROMPT, 0, child, "hello from the person", NULL, 0, 0);   /* refused by the core */
+                ui_select_thread(child);
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {
+                if (yc_now() - at < 1.5) break;
+                bool there = false;
+                for (int i = 0; c && i < c->nitems; i++) if (c->items[i].text.p && strstr(c->items[i].text.p, "hello from the person")) there = true;
+                for (int i = 0; c && i < c->nqueue; i++) if (c->queue[i].text && strstr(c->queue[i].text, "hello from the person")) there = true;
+                refused = c && !there;
+                shot("driven");
+                phase = 4; break;
+            }
+            if (phase == 4) {
+                if (S.shot_pending) break;
+                ui_cmd(CMD_TAKEOVER, 0, child, NULL, NULL, 0, 0);
+                at = yc_now(); phase = 5; break;
+            }
+            if (phase == 5) {   /* its own again; the driver told (a report) */
+                bool mine = c && !c->driven;
+                bool heard = false;
+                for (int i = 0; p && i < p->nitems; i++) if (p->items[i].kind == IT_USER && p->items[i].text.p && strstr(p->items[i].text.p, "took over")) heard = true;
+                if (STILL_WAITING(!mine || !heard, at, 20)) break;
+                taken = mine;
+                told = heard;
+                phase = 6; break;
+            }
+            fprintf(stderr, "selftest: driven tools=%d unlisted=%d bubbled=%d refused=%d taken=%d told=%d\n", tools_ok, unlisted, bubbled, refused, taken, told);
+            clear_env("YCODE_SELFTEST_DRIVEN");
+            if (first) ui_select_thread(first);
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_ROLES") && yc_now() - S.step_t > 1.5) {
             /* batch 8 step 1: a role saved (on the mock agent, a marked background); a thread started as it runs as it, and
              * the mock got the background before its first message (ACP: no system prompt); the Roles page (shot roles) */
@@ -4753,7 +4822,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     if (w->items[i].kind == IT_TEXT && w->items[i].loaded && w->items[i].text.p && strstr(w->items[i].text.p, "mcp:")) reply = w->items[i].text.p;
                 if (STILL_WAITING(!reply, at, 60)) break;
                 snprintf(said, sizeof said, "%s", reply ? reply : "");
-                used = strstr(said, "unauth=401 tools=4 listed=1") && !strstr(said, "child=0") && strstr(said, "waited=1 read=1");
+                used = strstr(said, "unauth=401 tools=6 listed=1") && !strstr(said, "child=0") && strstr(said, "waited=1 read=1");
                 shot("mcp");
                 phase = 3; break;
             }
