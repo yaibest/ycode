@@ -74,3 +74,10 @@ void test_wtname(void) {
     yc_wt_branch_name("Supercalifragilisticexpialidocious word", 5, b, sizeof b);   /* a first word past 24: none */
     CHECK(!strcmp(b, "ycode/t5"));
 }
+
+/* base/util.c: yc_path_absolute, as the drivers take a path an agent names (Claude's background output file on Windows) */
+void test_path_absolute(void) {
+    CHECK(yc_path_absolute("/tmp/x") && yc_path_absolute("C:/Users/x") && yc_path_absolute("c:\\Users\\x") && yc_path_absolute("\\\\srv\\share"));
+    CHECK(!yc_path_absolute("") && !yc_path_absolute(NULL) && !yc_path_absolute("rel/x") && !yc_path_absolute("C:") && !yc_path_absolute("C:x")
+          && !yc_path_absolute("1:/x"));
+}

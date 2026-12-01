@@ -8,6 +8,7 @@
 #include "base/util.h"
 #include "os/win32.h"
 #include <stdbool.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -19,6 +20,26 @@ static int run(const char *cwd, char **argv, char **extra_env, char **out, size_
     if (yc_cancel_is_set(lim.cancel)) return YC_RUN_CANCELLED;
     char *exe = yc_env_which(argv[0]);
     if (!exe) return YC_RUN_FAILED;
+    char **sh_argv = NULL, *sh_script = NULL;   /* a test's stand-in script (YCODE_TEST_BIN: tests/fake_git.sh as "git"): through Git for Windows' sh */
+    const char *tb = getenv("YCODE_TEST_BIN");
+    if (tb && *tb && !strncmp(exe, tb, strlen(tb))) {
+        FILE *f = fopen(exe, "rb");
+        char head[2] = { 0 };
+        bool script = f && fread(head, 1, 2, f) == 2 && head[0] == '#' && head[1] == '!';
+        if (f) fclose(f);
+        char *sh = script ? yc_env_which("sh") : NULL;
+        if (sh) {
+            int n = 0;
+            while (argv[n]) n++;
+            sh_argv = calloc((size_t)n + 2, sizeof(char *));
+            if (!sh_argv) abort();
+            sh_argv[0] = argv[0];   /* (its name: replaced by exe below, as for any command) */
+            sh_argv[1] = sh_script = exe;
+            for (int i = 1; i <= n; i++) sh_argv[i + 1] = argv[i];
+            argv = sh_argv;
+            exe = sh;
+        }
+    }
     SECURITY_ATTRIBUTES sa = { sizeof sa, NULL, TRUE };
     HANDLE rd = NULL, wr = NULL, nul = CreateFileW(L"NUL", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0, NULL);
     HANDLE in = nul;
@@ -26,9 +47,9 @@ static int run(const char *cwd, char **argv, char **extra_env, char **out, size_
         wchar_t *wp = yc_wide(in_path);
         in = CreateFileW(wp, GENERIC_READ, FILE_SHARE_READ, &sa, OPEN_EXISTING, 0, NULL);
         free(wp);
-        if (in == INVALID_HANDLE_VALUE) { CloseHandle(nul); free(exe); return YC_RUN_FAILED; }
+        if (in == INVALID_HANDLE_VALUE) { CloseHandle(nul); free(exe); free(sh_script); free(sh_argv); return YC_RUN_FAILED; }
     }
-    if (!CreatePipe(&rd, &wr, &sa, 0)) { if (in != nul) CloseHandle(in); free(exe); return YC_RUN_FAILED; }
+    if (!CreatePipe(&rd, &wr, &sa, 0)) { if (in != nul) CloseHandle(in); free(exe); free(sh_script); free(sh_argv); return YC_RUN_FAILED; }
     SetHandleInformation(rd, HANDLE_FLAG_INHERIT, 0);
     /* only these three handles reach the child */
     HANDLE inherit[3] = { nul, wr, in };
@@ -60,7 +81,7 @@ static int run(const char *cwd, char **argv, char **extra_env, char **out, size_
     CloseHandle(nul);
     if (in != nul) CloseHandle(in);
     DeleteProcThreadAttributeList(attrs);
-    free(attrs); free(cmd); free(wexe); free(wcwd); free(env); free(exe);
+    free(attrs); free(cmd); free(wexe); free(wcwd); free(env); free(exe); free(sh_script); free(sh_argv);
     if (!ok) { CloseHandle(rd); if (job) CloseHandle(job); return YC_RUN_FAILED; }
     if (job) AssignProcessToJobObject(job, pi.hProcess);
     ResumeThread(pi.hThread);

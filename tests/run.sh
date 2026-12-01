@@ -6,6 +6,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 BIN=${1:-$ROOT/build/ycode}
 PY=${YCODE_TEST_PYTHON:-python3}   # Windows: python3 is the Store's stub there (docs/testing.md)
 ROOTW=$ROOT; command -v cygpath >/dev/null 2>&1 && ROOTW=$(cygpath -m "$ROOT")   # (paths a native program reads)
+WINDOWS=; command -v cygpath >/dev/null 2>&1 && WINDOWS=1   # Git for Windows' bash (tests/windows/run-on-windows.sh)
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/ycode-tests.XXXXXX")
 mkdir -p "$ROOT/tmp/logs"   # (a failing check leaves its whole output there)
 fail=0
@@ -63,6 +64,9 @@ else echo "FAIL  layers (tools/check-deps.sh)"; head -5 <<<"$deps"; keep_out $LI
 # a core's pid (from its run/core.pid) alive, ended: under Git for Windows' bash kill only knows bash's own children
 pid_alive() { if [ -n "${MSYSTEM:-}" ]; then [ -n "$1" ] && tasklist //FI "PID eq $1" 2>/dev/null | grep -q " $1 "; else kill -0 "$1" 2>/dev/null; fi; }
 pid_kill() { if [ -n "${MSYSTEM:-}" ]; then taskkill //F //PID "$1" >/dev/null 2>&1; else kill "$1" 2>/dev/null; fi; }
+link_dir() {   # link_dir <folder> <link>: a symlink; on Windows a junction (MSYS' ln -s copies the folder)
+    if [ -n "$WINDOWS" ]; then cmd //c mklink //J "$(cygpath -w "$2")" "$(cygpath -w "$1")" >/dev/null; else ln -s "$1" "$2"; fi
+}
 TRUE_EXE=/usr/bin/true; [ -n "${MSYSTEM:-}" ] && TRUE_EXE=$(cygpath -m /usr/bin/true.exe)   # (native programs start it; "command -v true" is the builtin)
 
 sock() {   # sock <name> <scenario> <its result line, a grep -E pattern> [VAR=value ...]
@@ -135,7 +139,7 @@ run "a base for this group"
 # is behind (CMD_TERM_ACK's credit), so the queue to the UI and the frames stay small
 flood_cmd="yes 0123456789abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuv | head -c 30000000"
 # Windows: the terminal's shell is PowerShell; ConPTY sends each line as 68 + CRLF bytes: 43 x 10,000 lines, 30.1 MB
-command -v cygpath >/dev/null 2>&1 && \
+[ -n "$WINDOWS" ] && \
     flood_cmd='$s=("0123456789abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuv"+"`n")*10000; 1..43|%{[Console]::Out.Write($s)}'
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_TERM=1 YCODE_SELFTEST_TERM_FLOOD=30000000 YCODE_SELFTEST_TERM_CMD="$flood_cmd"$'\r' "$BIN" 2>&1)
@@ -428,11 +432,13 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: search hits=[1-9]" <<<"$out" && grep -q "selftest: search opened=.* selected=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" \
    && ! grep -q Sanitizer <<<"$out"; then echo "ok    search across the folder"
 else echo "FAIL  search across the folder"; grep "selftest: search\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
-"$PY" -I "$ROOT/tests/kitty_png.py" "$WORK/kitty.sh"
-out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
-      YCODE_SELFTEST_TERM=1 YCODE_SELFTEST_TERM_CMD="sh $WORK/kitty.sh"$'\r' "$BIN" 2>&1)
-if grep -q "selftest: terminal images=1" <<<"$out" && grep -q "selftest: passed" <<<"$out"; then echo "ok    terminal Kitty image"
-else echo "FAIL  terminal Kitty image"; grep "selftest\|Sanitizer" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+if [ -n "$WINDOWS" ]; then echo "skip  terminal Kitty image (Windows: no image comes through ConPTY)"; else
+    "$PY" -I "$ROOT/tests/kitty_png.py" "$WORK/kitty.sh"
+    out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+          YCODE_SELFTEST_TERM=1 YCODE_SELFTEST_TERM_CMD="sh $WORK/kitty.sh"$'\r' "$BIN" 2>&1)
+    if grep -q "selftest: terminal images=1" <<<"$out" && grep -q "selftest: passed" <<<"$out"; then echo "ok    terminal Kitty image"
+    else echo "FAIL  terminal Kitty image"; grep "selftest\|Sanitizer" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+fi
 "$PY" -I -c "import sys; open(sys.argv[1], 'w').write(''.join('line %d of a large file\n' % (i + 1) for i in range(200000)))" "$WORK/proj/big.log"
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=big.log YCODE_SELFTEST_FILE_LINE=150000 "$BIN" 2>&1)
@@ -846,13 +852,15 @@ then echo "ok    tabs: back to a file at once, where it was"
 else echo "FAIL  tabs: switching back"; grep "selftest: tabswitch\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # a login shell that never answers (its profile waits): given up on after the timeout (800 ms here, 5 s for
 # real), the agents still listed, the app never stuck behind it
-printf '#!/bin/sh\nsleep 30\n' > "$WORK/hung-shell"; chmod +x "$WORK/hung-shell"
-out=$(env -u TERM SHELL="$WORK/hung-shell" YCODE_ENV_TIMEOUT=800 YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" \
-      YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_ENVTIMEOUT=1 "$BIN" 2>&1)
-ms=$(LC_ALL=C sed -n 's/^selftest: envtimeout agents_ms=\([0-9]*\)$/\1/p' <<<"$out" | head -1)
-if [ -n "$ms" ] && [ "$ms" -lt 2500 ] && grep -q "did not answer in 800 ms" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
-then echo "ok    start: a login shell that hangs is given up on"
-else echo "FAIL  start: a hung login shell (agents after ${ms:-?} ms)"; grep "selftest: envtimeout\|did not answer\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+if [ -n "$WINDOWS" ]; then echo "skip  start: a hung login shell (Windows captures no login shell)"; else
+    printf '#!/bin/sh\nsleep 30\n' > "$WORK/hung-shell"; chmod +x "$WORK/hung-shell"
+    out=$(env -u TERM SHELL="$WORK/hung-shell" YCODE_ENV_TIMEOUT=800 YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" \
+          YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_ENVTIMEOUT=1 "$BIN" 2>&1)
+    ms=$(LC_ALL=C sed -n 's/^selftest: envtimeout agents_ms=\([0-9]*\)$/\1/p' <<<"$out" | head -1)
+    if [ -n "$ms" ] && [ "$ms" -lt 2500 ] && grep -q "did not answer in 800 ms" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+    then echo "ok    start: a login shell that hangs is given up on"
+    else echo "FAIL  start: a hung login shell (agents after ${ms:-?} ms)"; grep "selftest: envtimeout\|did not answer\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+fi
 # another thread of the same project: the files tree keeps its open folders (it used to be listed afresh, and flashed)
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_SWITCHTREE=1 "$BIN" 2>&1)
@@ -903,20 +911,24 @@ else echo "FAIL  a turn's changes wait for review"; grep "selftest: review\|Sani
 # items while they are in front, kept when another thread of the folder is the page; a click on the file's tab
 # brings the editor back; the files a drawer beside it; the terminals at the bottom when set so; ⌘J hides
 # them (ends back in A). Shots c-terminal, c-drawer, c-term-bottom
-out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
-      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_TERMC=1 "$BIN" 2>&1)
-if grep -q "selftest: termc shown=1 fed=1 kept=1 quiet_bar=1 tab_back=1 drawer=1 bottom=1 hidden=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
-then echo "ok    terminals in the thread page's panel (C)"
-else echo "FAIL  terminals in the thread page's panel (C)"; grep "selftest: termc\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+if [ -n "${YCODE_TEST_NARROW_SCREEN:-}" ]; then echo "skip  terminals in the thread page's panel (C): the screen is narrower than the window"; else
+    out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+          YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_TERMC=1 "$BIN" 2>&1)
+    if grep -q "selftest: termc shown=1 fed=1 kept=1 quiet_bar=1 tab_back=1 drawer=1 bottom=1 hidden=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+    then echo "ok    terminals in the thread page's panel (C)"
+    else echo "FAIL  terminals in the thread page's panel (C)"; grep "selftest: termc\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+fi
 # C, the thread page (PREF_LAYOUT; ends back in A): the page alone, the panel's launcher, a file in the panel
 # with the page's thread kept; another thread of the folder changes only the page; a worktree's thread brings
 # its own tabs, its panel kept for it (back and forward); maximized and back (frames on the way both ways); A again with the tabs and the thread's tab.
 # Shots c-page, c-launcher, c-file, c-other-root, c-max
-out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
-      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_LAYOUTC=1 "$BIN" 2>&1)
-if grep -q "selftest: layoutc page=1 launcher=1 file=1 same_kept=1 swapped=1 back=1 fwd=1 max=1 a_kept=1" <<<"$out" && grep -Eq "selftest: layoutc max_frames grow=[1-9][0-9]* shrink=[1-9]" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
-then echo "ok    thread page layout (C)"
-else echo "FAIL  thread page layout (C)"; grep "gave up\|selftest: layoutc\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+if [ -n "${YCODE_TEST_NARROW_SCREEN:-}" ]; then echo "skip  thread page layout (C): the screen is narrower than the window (its panel maximized)"; else
+    out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+          YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_LAYOUTC=1 "$BIN" 2>&1)
+    if grep -q "selftest: layoutc page=1 launcher=1 file=1 same_kept=1 swapped=1 back=1 fwd=1 max=1 a_kept=1" <<<"$out" && grep -Eq "selftest: layoutc max_frames grow=[1-9][0-9]* shrink=[1-9]" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+    then echo "ok    thread page layout (C)"
+    else echo "FAIL  thread page layout (C)"; grep "gave up\|selftest: layoutc\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+fi
 # a request in the composer's place: Esc rejects it, Return allows it once (two prompts with "tools": five tool
 # calls and the write before the request); each turn's run of six tools is one row, opened and closed again.
 # Shots ask-card, tools-folded, tools-open
@@ -1251,7 +1263,7 @@ pid_alive "$old_pid" && { echo "FAIL  socket: the old busy core did not retire";
 #@ group 11
 fresh
 rm -rf "$WORK/profiles" && mkdir -p "$WORK/profiles/shared" "$WORK/profiles/cc/projects" "$WORK/profiles/ca" "$WORK/profiles/cb"
-ln -s "$WORK/profiles/shared" "$WORK/profiles/ca/projects" && ln -s "$WORK/profiles/shared" "$WORK/profiles/cb/projects"
+link_dir "$WORK/profiles/shared" "$WORK/profiles/ca/projects" && link_dir "$WORK/profiles/shared" "$WORK/profiles/cb/projects"
 "$PY" -I - "$WORK/data/agents.json" "$WORK/profiles" <<'PY'
 import json, sys
 path, w = sys.argv[1], sys.argv[2]
@@ -1516,7 +1528,7 @@ printf 'def f(:\n    return 1\n' > "$WORK/proj/src/bad.py"
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=src/bad.py YCODE_SELFTEST_LINTTOOLS=1 "$BIN" 2>&1)
 rm -f "$WORK/proj/src/bad.py"
-if grep -Eq "selftest: linttools errors=[1-9][0-9]* source=(ruff|python3) listed=1 fixed=1 in_composer=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+if grep -Eq "selftest: linttools errors=[1-9][0-9]* source=(ruff|python3|python) listed=1 fixed=1 in_composer=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    lint: an installed checker's error, listed, handed to the composer"
 else echo "FAIL  lint: an installed checker's error"; grep "selftest: linttools\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # lint step 3: a turn writes a C file with a bracket never closed: its review has 1 new problem (shot lint-turn), and
@@ -1568,6 +1580,7 @@ then echo "ok    tray: started for a bot, its menu follows, quitting asks first"
 else echo "FAIL  tray"; grep "selftest: tray\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -6; keep_out $LINENO; fail=1; fi
 # (its bot's schedule keeps that core resident, with no window, by design: ended here, or it stays for good)
 for p in $(lsof -t "$WORK_TR/data/run/core.lock" 2>/dev/null); do kill "$p" 2>/dev/null; done
+[ -f "$WORK_TR/data/run/core.pid" ] && pid_kill "$(cat "$WORK_TR/data/run/core.pid")"   # (Windows: no lsof)
 # F4: a shortcut rebound (the old keys nothing, the new ones act, shown so), a conflict said and cleared; kept over a restart
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_KEYS=1 "$BIN" 2>&1)

@@ -632,12 +632,18 @@ char *yc_res_netimage(const char *root, yc_rkey key, const char *extra, size_t *
     char maxf[32];
     snprintf(maxf, sizeof maxf, "%u", NETIMAGE_MAX);
     const char *curl = getenv("YCODE_CURL_CMD") && *getenv("YCODE_CURL_CMD") ? getenv("YCODE_CURL_CMD") : "curl";   /* (tests: a fake) */
-    char *argv[] = { (char *)curl, "-sS", "-f", "-L", "--max-redirs", "3", "--proto", "=https", "--proto-redir", "=https", "--max-time", "30",
+    char *argv[] = { "sh", (char *)curl, "-sS", "-f", "-L", "--max-redirs", "3", "--proto", "=https", "--proto-redir", "=https", "--max-time", "30",
                      "--max-filesize", maxf, "--", (char *)url, NULL };
+    size_t cl = strlen(curl);
+    bool script = cl > 3 && !strcmp(curl + cl - 3, ".sh");
+#ifndef _WIN32
+    script = false;   /* (its own #! line) */
+#endif
+    char **args = script ? argv : argv + 1;   /* Windows: the tests' fake through Git for Windows' sh (a .sh does not start there) */
     char *out = NULL;
     size_t len = 0;
     bool cut = false;
-    int rc = yc_run_bytes_head(NULL, argv, &out, &len, NETIMAGE_MAX + 1, &cut);
+    int rc = yc_run_bytes_head(NULL, args, &out, &len, NETIMAGE_MAX + 1, &cut);
     if (rc != 0 || !out || cut || len > NETIMAGE_MAX) { free(out); *err = yc_strdup(YC_T("core-image-fetch-failed")); return NULL; }
     return image_blob((uint8_t *)out, len, key.n, n, err);
 }

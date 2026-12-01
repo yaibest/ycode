@@ -125,6 +125,28 @@ static void note_sink(const char *id, const char *title, const char *body, bool 
     notes[nnotes++].ask = ask;
 }
 
+#ifdef _WIN32
+static bool test_rm_tree(const char *path, int depth) {   /* a folder the test made, removed (rm -rf elsewhere) */
+    uv_fs_t req;
+    bool ok = true;
+    if (depth < 32 && uv_fs_scandir(NULL, &req, path, 0, NULL) >= 0) {
+        uv_dirent_t e;
+        while (uv_fs_scandir_next(&req, &e) != UV_EOF) {
+            char *p = yc_printf("%s/%s", path, e.name);
+            uv_fs_t r;
+            if (e.type == UV_DIRENT_DIR) ok = test_rm_tree(p, depth + 1) && ok;
+            else { uv_fs_chmod(NULL, &r, p, 0666, NULL); uv_fs_req_cleanup(&r); ok = uv_fs_unlink(NULL, &r, p, NULL) == 0 && ok; uv_fs_req_cleanup(&r); }
+            free(p);
+        }
+    }
+    uv_fs_req_cleanup(&req);
+    uv_fs_t r;
+    ok = uv_fs_rmdir(NULL, &r, path, NULL) == 0 && ok;
+    uv_fs_req_cleanup(&r);
+    return ok;
+}
+#endif
+
 static void shot(const char *name) { S.shot_pending = true; snprintf(S.shot_name, sizeof S.shot_name, "%s", name); }
 
 static void finish(int code) {
@@ -517,14 +539,22 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             finish(errors ? 1 : 0);
         }
         break;
-    case 8:
-        if (yc_now() - S.step_t > 2.5) {
+    case 8: {
+        /* typed once the shell has drawn its prompt and gone quiet for 0.5 s (20 s at most): PowerShell drops what is
+         * typed before its prompt, and under the suite's load it starts later than any fixed wait */
+        static uint64_t seen;
+        static double quiet;
+        uint64_t fed8 = term_fed(t->root, ui_term_active_slot(t->root));
+        if (fed8 != seen || !quiet) { seen = fed8; quiet = yc_now(); }
+        bool ready = yc_now() - S.step_t > 2.5 && fed8 > 0 && yc_now() - quiet > 0.5;
+        if (ready || yc_now() - S.step_t > 20) {
             const char *cmd = getenv("YCODE_SELFTEST_TERM_CMD") ? getenv("YCODE_SELFTEST_TERM_CMD")
                 : "printf '\\033[1;32mhello\\033[0m from \\033[38;5;208mycode\\033[0m\\n'; ls -la | head -5\r";
             yc_msg *m = yc_msg_new(CMD_TERM_INPUT); m->thread = t->root; m->s1 = yc_strdup(cmd); m->i1 = (int)strlen(cmd); yc_core_send(m);
             next(9);
         }
         break;
+    }
     case 9:
         if (getenv("YCODE_SELFTEST_TERM_FLOOD")) {   /* a program prints a lot: all of it arrives, the queue and the frames stay small */
             static double flood_t0;
@@ -2993,7 +3023,11 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
 #define TS_NEXT(n) do { phase = (n); S.step_t = yc_now() - 1.5; } while (0)   /* on the next frame */
             if (phase == 0) { M.term_open = true; phase = 1; S.step_t = yc_now() + 1.0; break; }   /* the shell starts */
             if (phase == 1) {
+#ifdef _WIN32   /* (PowerShell: '' inside quotes is a quote) */
+                const char *cmd = "clear; Write-Output ('al'+'pha be'+'ta gam'+'ma')\r";
+#else
                 const char *cmd = "clear; printf 'al''pha be''ta gam''ma\\n'\r";   /* the output, not the command line, says it whole */
+#endif
                 yc_msg *m = yc_msg_new(CMD_TERM_INPUT); m->thread = tt; m->i3 = slot; m->s1 = yc_strdup(cmd); m->i1 = (int)strlen(cmd);
                 yc_core_send(m);
                 phase = 2;
@@ -3950,6 +3984,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     char *cmd = yc_printf("rm -rf '%s'", dir);
                     if (system(cmd) != 0) fprintf(stderr, "selftest: could not remove %s\n", dir);
                     free(cmd);
+#else   /* (no rm there) */
+                    if (!test_rm_tree(dir, 0)) fprintf(stderr, "selftest: could not remove %s\n", dir);
 #endif
                     ui_cmd(CMD_PROMPT, 0, w->id, "after the folder went", NULL, 0, 0);
                     at = yc_now(); phase = 3; break;
@@ -4713,9 +4749,12 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 phase = 1; S.step_t = yc_now() - 1.0; break;
             }
             if (phase == 1) { ui_tab_open_file(troot(first), "README.md", false); phase = 2; S.step_t = yc_now() - 1.0; break; }
-            if (phase == 2) { ui_toggle_terminal(t->root); phase = 3; S.step_t = yc_now() - 0.5; break; }
+            if (phase == 2) { ui_toggle_terminal(t->root); phase = 3; at = yc_now(); S.step_t = yc_now() - 0.5; break; }
             if (phase == 3) {
                 shown = M.panel_open && M.panel_term && ui_term_shown() && strchr(drew, 'P') != NULL;
+                if (STILL_WAITING(!shown, at, 8)) break;   /* (its shell started: PowerShell takes a while) */
+                if (!shown) fprintf(stderr, "selftest: termc drew=[%s] open=%d term=%d term_shown=%d width=%.0f\n", drew, M.panel_open, M.panel_term,
+                                    ui_term_shown(), cui_viewport_size(ui).x);
                 const char *cmd = "echo termc-marker\r";
                 yc_msg *m = yc_msg_new(CMD_TERM_INPUT); m->thread = root; m->i3 = ui_term_active_slot(root); m->s1 = yc_strdup(cmd); m->i1 = (int)strlen(cmd);
                 yc_core_send(m);
@@ -4802,7 +4841,11 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             if (phase == 2) { page = !strcmp(drew, "p") && M.selected == first; shot("c-page"); phase = 3; break; }
             if (phase == 3) { ui_panel_toggle(); phase = 4; S.step_t = yc_now() - 1.0; break; }
-            if (phase == 4) { launch = launcher_shown && strchr(drew, 'P') && strchr(drew, 'p'); shot("c-launcher"); phase = 5; break; }
+            if (phase == 4) {
+                launch = launcher_shown && strchr(drew, 'P') && strchr(drew, 'p');
+                if (!launch) fprintf(stderr, "selftest: layoutc drew=[%s] launcher=%d width=%.0f\n", drew, launcher_shown, cui_viewport_size(ui).x);
+                shot("c-launcher"); phase = 5; break;
+            }
             if (phase == 5) { ui_tab_open_file(troot(first), "README.md", false); phase = 6; S.step_t = yc_now() - 1.0; break; }
             if (phase == 6) {
                 file = act_readme && !launcher_shown && M.panel_open && M.selected == first;

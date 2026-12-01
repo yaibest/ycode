@@ -28,6 +28,9 @@ typedef struct { const char *exts, *name, *args[6]; int kind; } checker;
 static const checker CHECKERS[] = {
     { " py pyi ", "ruff", { "check", "--output-format=concise", "--no-cache", "--quiet", "%s" }, YC_CHK_GCC },
     { " py pyi ", "python3", { "-I", "-c", PY_AST, "%s" }, YC_CHK_GCC },
+#ifdef _WIN32
+    { " py pyi ", "python", { "-I", "-c", PY_AST, "%s" }, YC_CHK_GCC },   /* (its usual name there) */
+#endif
     { " js mjs cjs ", "node", { "--check", "%s" }, YC_CHK_NODE },
     { " sh bash ", "shellcheck", { "-f", "gcc", "%s" }, YC_CHK_GCC },
     { " sh bash ", "bash", { "-n", "%s" }, YC_CHK_BASHN },
@@ -190,6 +193,11 @@ char *yc_res_problems(const char *root, yc_rkey key, const char *extra, size_t *
         for (size_t c = 0; tools && c < sizeof CHECKERS / sizeof CHECKERS[0]; c++) {
             if (!has_ext(CHECKERS[c].exts, rel)) continue;
             char *exe = yc_env_which(CHECKERS[c].name);
+#ifdef _WIN32
+            /* the Store's stand-ins (App Execution Aliases in WindowsApps) for a Python that is not installed: run, they
+             * offer the Store and check nothing */
+            if (exe && !strncmp(CHECKERS[c].name, "python", 6) && strstr(exe, "WindowsApps")) { free(exe); exe = NULL; }
+#endif
             if (!exe) continue;
             free(exe);
             char *argv[8] = { (char *)CHECKERS[c].name };

@@ -56,7 +56,7 @@ static void note_bg_output(cl_sess *s, const char *out) {
     b += 28;
     size_t an = strcspn(a, ". \n"), bn = strcspn(b, "\n");
     while (bn && (b[bn - 1] == ' ' || b[bn - 1] == '.' || b[bn - 1] == '\r')) bn--;
-    if (!an || an >= sizeof s->bg_out[0].id || !bn || bn > 1024 || b[0] != '/') return;   /* an absolute path */
+    if (!an || an >= sizeof s->bg_out[0].id || !bn || bn > 1024 || !yc_path_absolute(b)) return;   /* an absolute path (C:\… on Windows) */
     int k = s->nbg_out++ % YC_BG_TASKS;
     snprintf(s->bg_out[k].id, sizeof s->bg_out[k].id, "%.*s", (int)an, a);
     free(s->bg_out[k].path);

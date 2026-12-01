@@ -25,6 +25,7 @@ bool yc_path_resolve(const char *dir, const char *src, size_t n, char *out, size
 bool yc_file_exists(const char *path);
 char *yc_read_file(const char *path, size_t max, size_t *len);   /* NULL on error or when larger than max */
 bool yc_mkdirs(const char *path);
+bool yc_path_absolute(const char *p);   /* "/…", or Windows' "C:/…", "C:\…", "\\server\…" */
 bool yc_rename(const char *from, const char *to);   /* replacing what is at to (Windows' rename() does not) */
 bool yc_write_atomic(const char *path, const char *data, size_t n);   /* A6: temporary file beside it, fsync, rename; links kept */
 bool yc_rmdir_empty(const char *path);

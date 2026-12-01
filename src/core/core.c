@@ -61,7 +61,7 @@ static void export_after(void *u, bool ran) {
 }
 
 static void export_thread(yc_thread *t, const char *path) {
-    if (!path || !(path[0] == '/' || (path[0] && path[1] == ':'))) return;   /* an absolute path (the save dialog's) */
+    if (!yc_path_absolute(path)) return;   /* an absolute path (the save dialog's) */
     export_job *j = calloc(1, sizeof *j);
     if (!j) abort();
     j->path = yc_strdup(path);
@@ -659,7 +659,7 @@ static yc_thread *cmd_new_thread(int64_t project_id, const char *agent, bool wor
     if (!worktree && wt_opts) {
         yyjson_doc *od = yyjson_read(wt_opts, strlen(wt_opts), 0);
         const char *e = yyjson_get_str(yyjson_obj_get(yyjson_doc_get_root(od), "existing"));
-        if (e && (*e == '/' || (e[0] && e[1] == ':'))) existing = yc_strdup(e);   /* an absolute path (git's list) */
+        if (yc_path_absolute(e)) existing = yc_strdup(e);   /* an absolute path (git's list) */
         yyjson_doc_free(od);
     }
     if (existing) t->worktree = existing;   /* (saved with the thread below) */

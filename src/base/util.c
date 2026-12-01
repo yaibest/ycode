@@ -112,6 +112,12 @@ bool yc_mkdirs(const char *path) {
 /* A6: written whole or not at all. A link is followed (the file it names changes, the link stays); the temporary
  * file is beside the real one (a rename never crosses a disk), synced before it takes the file's place, with the
  * file's permission bits (0644 for a new one) */
+bool yc_path_absolute(const char *p) {
+    if (!p || !*p) return false;
+    if (p[0] == '/' || p[0] == '\\') return true;
+    return ((p[0] >= 'A' && p[0] <= 'Z') || (p[0] >= 'a' && p[0] <= 'z')) && p[1] == ':' && (p[2] == '/' || p[2] == '\\');
+}
+
 bool yc_rename(const char *from, const char *to) {   /* libuv's: MoveFileExW(MOVEFILE_REPLACE_EXISTING) on Windows */
     uv_fs_t req;
     bool ok = uv_fs_rename(NULL, &req, from, to, NULL) == 0;
