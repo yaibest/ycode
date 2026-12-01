@@ -189,6 +189,8 @@ enum {
     CMD_EXPORT_THREAD,     /* thread, s1 an absolute path: its conversation written there as Markdown (F9); a toast says how it went */
     CMD_THEME_NEW,         /* S6: a sample theme file written in <data>/themes, the folder shown */
     CMD_THEMES_REVEAL,     /* S6: <data>/themes shown in the file manager */
+    CMD_ROLE,              /* batch 8: i1 YC_ROLE_*: SET blob a role's JSON object; DELETE s1 its id; AGENT s1 an agent, s2 its
+                              "good at", i2 may be called */
     CMD_STORAGE,           /* worktree step 6: i1 YC_STORE_*, ver a worktree's row, s1 a loose folder's path (TRASH), seq KEEP's value */
     CMD_BG_STOP,           /* thread, s1 a background task's id (EV_SUMMARY's lines; one marked stoppable): stopped by its agent (F5) */
     /* new kinds go at the end (both enums): a core and a client of different builds number them the same (YC_PROTO_VERSION) */
@@ -196,6 +198,7 @@ enum {
 
 /* an automation's run (RK_BOT's status, bot_runs.status): going; done; its turn failed or was stopped; missed (past its
  * grace); skipped (its check said not 0); unknown (going when the core went: not run again); limited (its bot's hour) */
+enum { YC_ROLE_SET = 1, YC_ROLE_DELETE, YC_ROLE_AGENT };   /* CMD_ROLE's ops */
 enum { YC_STORE_KEEP = 1, YC_STORE_DELETE, YC_STORE_RESTORE, YC_STORE_TRASH };   /* CMD_STORAGE's ops */
 enum { YC_BOTRUN_RUNNING, YC_BOTRUN_DONE, YC_BOTRUN_FAILED, YC_BOTRUN_MISSED, YC_BOTRUN_SKIPPED, YC_BOTRUN_UNKNOWN, YC_BOTRUN_LIMITED };
 
@@ -305,6 +308,7 @@ enum {
     RK_BGOUT,          /* id a thread, path a background task's id: the end of its output file (YC_BGOUT_TAIL bytes), as its agent
                           named it (F5; Claude Code's background shells) */
     RK_LOG, RK_COMMIT, RK_CONFLICTS,   /* F7, below */
+    RK_ROLES,          /* batch 8: roles.json's shape {roles: [...], agents: {id: {skill, callable}}} (core/agent/roles.c) */
     RK_STORAGE,        /* worktree step 6: JSON {worktrees: [...], loose: [paths], root} (core/git/storage.c) */
     RK_DIRSIZE,        /* path a folder under the worktrees' root: "bytes \t files \t cut" */
     RK_NETIMAGE,       /* F10: path an https URL, n the longest side wanted: as RK_IMAGE (fetched by curl, 10 MB) */

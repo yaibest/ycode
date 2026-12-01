@@ -39,6 +39,7 @@ void test_search_spec(void);
 void test_proc(void);
 void test_pty(void);
 void test_store(void);
+void test_roles(void);
 void test_bot(void);
 void test_cron(void);
 void test_autostart(void);

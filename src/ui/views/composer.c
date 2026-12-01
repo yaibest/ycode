@@ -262,12 +262,37 @@ static bool chip_menu(cui_ctx *ui, const char *id, const kit_chip_opts *o, float
 static bool test_agent_menu;   /* self test: the agent menu (a started thread's "hand it to") opened */
 void ui_composer_test_agent_menu(void) { test_agent_menu = true; }
 
+/* batch 8: the roles whose agent is here, under the agents (pick: draft its executor; started, "role:<id>" next) */
+static int role_items(cui_ctx *ui, ui_thread *t, bool draft) {
+    const ui_role *roles;
+    int n = ui_roles(&roles), shown = 0;
+    for (int i = 0; i < n; i++) {
+        const ui_agent *a = model_agent(roles[i].agent);
+        if (!roles[i].enabled || !a || !a->available) continue;
+        if (!shown++) kit_menu_label(ui, TR(composer_roles));
+        cui_push_id_int(ui, 5000 + i);
+        bool on = t->role && !strcmp(t->role, roles[i].id);
+        if (kit_menu_item(ui, roles[i].name, .brand = a->id, .checked = draft && on, .shortcut = a->name)) {
+            if (draft) { yc_replace(&t->role, roles[i].id); yc_replace(&t->agent, a->id); }
+            else {
+                char who[48];
+                snprintf(who, sizeof who, "role:%s", roles[i].id);
+                ui_cmd(CMD_SET_AGENT, 0, t->id, who, NULL, 0, 0);
+            }
+        }
+        cui_pop_id(ui);
+    }
+    return shown;
+}
+
 /* the agent: its mark and name in one chip; a thread keeps its agent, so there it is only shown */
 static void agent_picker(cui_ctx *ui, ui_thread *t) {
     bool started = t->turn_count > 0;   /* the core's count: its items may not be here yet */
     for (int i = 0; i < t->nitems && !started; i++) started = t->items[i].kind == IT_USER;
     const ui_agent *cur = t->agent ? model_agent(t->agent) : NULL;
     const char *label = cur ? cur->name : TR(common_no_agent);
+    const ui_role *as = t->role ? ui_role_find(t->role) : NULL;   /* batch 8: running as a role: its name */
+    if (as && cur) label = as->name;
     const ui_res *catalog = ui_res_peek(ui_rkey(RK_AGENTS, 0));
     if (!cur && (!catalog || catalog->state == RS_IDLE || catalog->state == RS_LOADING)) {   /* the catalog not here yet: a placeholder, not "No agent" */
         static double since;
@@ -278,23 +303,28 @@ static void agent_picker(cui_ctx *ui, ui_thread *t) {
     const ui_project *bot_home = model_project(t->project);
     if (cur && bot_home && bot_home->bot) { kit_chip(ui, "agent-shown", .label = label, .brand = t->agent, .inert = true); return; }   /* a bot's: its own agent */
     if (started) {   /* it has talked: another agent takes it over (the conversation handed to it, core/agent/handoff.c) */
-        const ui_agent *next = t->agent_next ? model_agent(t->agent_next) : NULL;   /* G20: chosen, from the next message on */
-        if (next) { label = next->name; }
+        const ui_role *next_role = t->agent_next ? ui_role_find(t->agent_next) : NULL;   /* ("role:<id>") */
+        const ui_agent *next = t->agent_next ? model_agent(next_role ? next_role->agent : t->agent_next) : NULL;   /* G20: chosen, from the next message on */
+        if (next) { label = next_role ? next_role->name : next->name; }
         bool busy = ui_thread_busy(t) || t->parent;
         if (busy && !next) { kit_chip(ui, "agent-shown", .label = label, .brand = t->agent, .inert = true); return; }
         if (test_agent_menu) { cui_popover_open(ui, "agent-switch-menu"); test_agent_menu = false; }
-        if (chip_menu(ui, "agent-switch", &(kit_chip_opts){ .label = label, .brand = next ? t->agent_next : t->agent, .chevron = true, .tip = TR(composer_switch_tip) }, 260, NULL)) {
+        if (chip_menu(ui, "agent-switch", &(kit_chip_opts){ .label = label, .brand = next ? next->id : t->agent, .chevron = true, .tip = TR(composer_switch_tip) }, 260, NULL)) {
             kit_menu_label(ui, TR(composer_switch_to));
             int shown = 0;
-            if (next && cur && kit_menu_item(ui, cur->name, .brand = cur->id, .shortcut = TR(composer_switch_keep)))   /* undone: its own agent goes on */
-                ui_cmd(CMD_SET_AGENT, 0, t->id, cur->id, NULL, 0, 0);
+            if (next && cur && kit_menu_item(ui, as ? as->name : cur->name, .brand = cur->id, .shortcut = TR(composer_switch_keep))) {   /* undone: its own agent goes on */
+                char who[48];
+                if (as) snprintf(who, sizeof who, "role:%s", as->id);
+                ui_cmd(CMD_SET_AGENT, 0, t->id, as ? who : cur->id, NULL, 0, 0);
+            }
             for (int i = 0; i < M.nagents; i++) {
-                if (!M.agents[i].available || cur == &M.agents[i] || next == &M.agents[i]) continue;
+                if (!M.agents[i].available || (cur == &M.agents[i] && !as) || (next == &M.agents[i] && !next_role)) continue;
                 shown++;
                 cui_push_id_int(ui, i);
                 if (kit_menu_item(ui, M.agents[i].name, .brand = M.agents[i].id, .shortcut = M.agents[i].detail)) ui_cmd(CMD_SET_AGENT, 0, t->id, M.agents[i].id, NULL, 0, 0);
                 cui_pop_id(ui);
             }
+            shown += role_items(ui, t, false);
             if (!shown) kit_menu_item(ui, TR(composer_no_agent_found), .disabled = true);
             kit_menu_end(ui);
         }
@@ -308,13 +338,14 @@ static void agent_picker(cui_ctx *ui, ui_thread *t) {
             if (!M.agents[i].available) continue;
             shown++;
             cui_push_id_int(ui, i);
-            if (kit_menu_item(ui, M.agents[i].name, .brand = M.agents[i].id, .checked = cur == &M.agents[i], .shortcut = M.agents[i].detail))
+            if (kit_menu_item(ui, M.agents[i].name, .brand = M.agents[i].id, .checked = cur == &M.agents[i] && !as, .shortcut = M.agents[i].detail))
             {
-                if (t->is_draft) yc_replace(&t->agent, M.agents[i].id);   /* a draft's: the thread is made with it */
+                if (t->is_draft) { yc_replace(&t->agent, M.agents[i].id); free(t->role); t->role = NULL; }   /* a draft's: the thread is made with it */
                 else ui_cmd(CMD_SET_AGENT, 0, t->id, M.agents[i].id, NULL, 0, 0);
             }
             cui_pop_id(ui);
         }
+        shown += role_items(ui, t, t->is_draft);
         if (!shown) kit_menu_item(ui, TR(composer_no_agent_found), .disabled = true);
         kit_menu_end(ui);
     }

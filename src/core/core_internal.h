@@ -22,6 +22,8 @@
  *     drv_claude.c    driver: Claude Code stream-json control protocol
  *     drv_codex.c     driver: codex app-server
  *     handoff.c       a thread's conversation as text for the agent it is switched to
+ *     roles.c         batch 8: roles (roles.json, RK_ROLES, CMD_ROLE), what a session gets of its role
+ *     roles_json.c    roles.json parsed and written (pure: fuzz_roles)
  *     import.c        Claude Code's and Codex's own session files read into items (no I/O; fuzz_import)
  *     import_scan.c   finding those files (RK_IMPORTS) and making a thread of one (CMD_IMPORT_THREAD)
  *   clients.c         the clients and where each event goes (proto/route.h): in process, one
@@ -155,6 +157,7 @@ typedef struct yc_thread {
     int last_end;                          /* G43: how its last turn ended: YC_END_* (mcp.c's reports) */
     char mcp_tok[33];                      /* its token for ycode's MCP service (mcp.c), "" none yet */
     char *agent_next, *agent_next_model;   /* G20: the agent (and model) chosen for the next message, switched to when it is sent */
+    char *role;                            /* batch 8: the role it runs as (roles.c), NULL the agent's own */
     char *refs_ns;                         /* B1: its checkpoint refs' install id ("refs/ycode/<it>/checkpoints/<thread>"); NULL: an
                                             * older thread's "refs/ycode/checkpoints/<thread>" */
     int wt_state;                          /* its worktree's YC_WT_* (worktree.c), YC_WT_NONE: none (the project's folder) */
@@ -248,6 +251,14 @@ void yc_auto_run_now(int64_t id);               /* CMD_AUTOMATION_RUN */
 int64_t yc_bot_now(void);                       /* the bots' clock (YCODE_NOW_OFFSET moves it on, for the self tests) */
 void yc_conflict_take_cmd(int64_t root, const char *rel, int which, int how);
 void yc_storage_command(int op, int64_t id, const char *path, int value);   /* git/storage.c: CMD_STORAGE */
+/* agent/roles.c (batch 8, docs/design/roles/roles.md) */
+void yc_roles_load(void);                        /* at start: roles.json */
+void yc_role_command(int op, const char *s1, const char *s2, int i2, const char *blob, size_t nblob);   /* CMD_ROLE */
+char *yc_role_background_file(const yc_thread *t);   /* Claude: its role's background as a file, NULL none */
+char *yc_role_preamble(const yc_thread *t, const char *prompt);   /* ACP: the first message with the background before it */
+const char *yc_role_background(const yc_thread *t);  /* Codex: developerInstructions, NULL none */
+char *yc_role_want(const char *role_id, const char *draft_json);   /* a role's starting choices under the draft's */
+const char *yc_role_agent(const char *role_id);  /* the agent a role runs on, NULL none */
 void yc_storage_tick(void);                      /* each second: the auto clean, hourly */
 bool yc_wt_delete_row(int64_t id);               /* worktree.c: a worktree by its row (the storage page) */
 bool yc_wt_restore_row(int64_t id);   /* git/history.c (F7): CMD_CONFLICT_TAKE */

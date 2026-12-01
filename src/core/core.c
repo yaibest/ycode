@@ -513,6 +513,15 @@ static yc_thread *cmd_new_thread(int64_t project_id, const char *agent, bool wor
     if (!p) return NULL;
     const char *bot_agent = yc_bot_agent(p->id);   /* a bot's folder: its threads run its agent, in its folder */
     if (bot_agent && yc_agent_find(bot_agent)) { agent = bot_agent; worktree = false; wt_opts = NULL; }
+    /* batch 8: the draft's executor a role ("role": its id in the choices): its agent, its starting choices under the
+     * draft's own */
+    char *role = NULL;
+    if (choices && *choices == '{') {
+        yyjson_doc *cd = yyjson_read(choices, strlen(choices), 0);
+        const char *r = yyjson_get_str(yyjson_obj_get(yyjson_doc_get_root(cd), "role"));
+        if (r && yc_role_agent(r) && yc_agent_find(yc_role_agent(r))) { role = yc_strdup(r); agent = yc_role_agent(r); }
+        yyjson_doc_free(cd);
+    }
     const char *aid = agent && yc_agent_find(agent) ? agent : default_agent();
     int64_t id = yc_store_add_thread(p->id, YC_T("core-new-thread"), aid);
     yc_thread *t = yc_thread_alloc(id, p->id);
@@ -520,7 +529,8 @@ static yc_thread *cmd_new_thread(int64_t project_id, const char *agent, bool wor
     t->title = yc_strdup(YC_T("core-new-thread"));
     t->agent = yc_strdup(aid);
     t->driver = yc_agent_find(aid)->driver;
-    if (choices && *choices == '{' && strlen(choices) < 4096) t->want_config = yc_strdup(choices);   /* the draft's choices */
+    if (choices && *choices == '{' && strlen(choices) < 4096) t->want_config = role ? yc_role_want(role, choices) : yc_strdup(choices);   /* the draft's choices */
+    if (role) { t->role = role; yc_store_set_role(t->id, role); }
     t->refs_ns = yc_strdup(yc_install_id());
     yc_store_set_refs_ns(t->id, t->refs_ns);
     char *existing = NULL;   /* step 4: a worktree there already (the draft picked it): the thread runs in it, ycode makes nothing */
@@ -615,10 +625,25 @@ static char *parked_session(yc_thread *t, const char *key, int *seq) {
     return s;
 }
 
-static void switch_agent(yc_thread *t, const yc_agent *a) {
+/* batch 8 J3: a continuation with its role ("#role"; none: as before, so sessions parked then still match): two roles
+ * of one profile are two sessions, their backgrounds kept apart */
+static char *role_key(const yc_agent *a, const char *role) {
+    if (!a) return NULL;
+    return role && *role ? yc_printf("%s#%s", yc_agent_continuation(a), role) : yc_strdup(yc_agent_continuation(a));
+}
+
+/* "role:<id>" as an agent: the role's agent, *role its id; else the agent, *role NULL */
+static const yc_agent *agent_or_role(const char *who, const char **role) {
+    *role = NULL;
+    if (who && !strncmp(who, "role:", 5)) { *role = who + 5; return yc_agent_find(yc_role_agent(who + 5)); }
+    return yc_agent_find(who);
+}
+
+static void switch_agent(yc_thread *t, const yc_agent *a, const char *role) {
     if (t->status == TH_RUNNING || t->status == TH_STARTING || t->parent) { yc_toast(YC_T("core-agent-busy"), 0); return; }
     const yc_agent *was = yc_agent_find(t->agent);
-    const char *from_key = was ? yc_agent_continuation(was) : NULL, *to_key = yc_agent_continuation(a);
+    char *from_owned = role_key(was, t->role), *to_owned = role_key(a, role);
+    const char *from_key = from_owned, *to_key = to_owned;
     if (t->drv) t->driver->shutdown(t);
     int last = t->next_seq - 1;   /* the item it saw last */
     bool same = from_key && !strcmp(from_key, to_key) && t->session;
@@ -641,6 +666,9 @@ static void switch_agent(yc_thread *t, const yc_agent *a) {
     }
     free(t->want_config); t->want_config = NULL;
     if (t->id > 0) yc_store_set_want(t->id, NULL);   /* the old agent's choices do not go to the new one */
+    yc_replace(&t->role, role && *role ? role : NULL);
+    if (t->id > 0) yc_store_set_role(t->id, t->role);
+    if (t->role) { char *w = yc_role_want(t->role, NULL); if (w && strcmp(w, "{}")) { t->want_config = w; w = NULL; } free(w); }
     free(t->config_json); t->config_json = NULL;   /* the old agent's options: the new one reports its own */
     yc_replace(&t->agent, a->id);
     t->driver = a->driver;
@@ -651,6 +679,8 @@ static void switch_agent(yc_thread *t, const yc_agent *a) {
     yc_save_thread(t);
     yc_emit_thread(t);
     yc_emit_checkpoints(t);   /* nothing before a handoff can be rewound natively */
+    free(from_owned);
+    free(to_owned);
 }
 
 /* model: one of that agent's models picked with it (the model menu's other profiles), set when its session starts */
@@ -675,30 +705,37 @@ static void agent_next_set(yc_thread *t, const char *agent, const char *model) {
 /* the switch chosen, done now that a message goes (G20): nothing ended before it was needed */
 static void agent_next_apply(yc_thread *t) {
     if (!t->agent_next) return;
-    const yc_agent *a = yc_agent_find(t->agent_next);
+    const char *role = NULL;
+    char *next = yc_strdup(t->agent_next);
+    const yc_agent *a = agent_or_role(next, &role);
     char *model = t->agent_next_model && *t->agent_next_model ? yc_strdup(t->agent_next_model) : NULL;
+    bool other_role = (role ? 1 : 0) != (t->role ? 1 : 0) || (role && t->role && strcmp(role, t->role));
     agent_next_set(t, NULL, NULL);
-    if (a && strcmp(t->agent, a->id)) switch_agent(t, a);
+    if (a && (strcmp(t->agent, a->id) || other_role)) switch_agent(t, a, role);
+    free(next);
     if (model) yc_want_put(t, "model", model);
     free(model);
 }
 
 static void cmd_set_agent(yc_thread *t, const char *agent, const char *model) {
-    const yc_agent *a = yc_agent_find(agent);
+    const char *role = NULL;   /* batch 8: "role:<id>", the role's agent with it */
+    const yc_agent *a = agent_or_role(agent, &role);
     if (!a) return;
+    bool same_role = (role ? 1 : 0) == (t->role ? 1 : 0) && (!role || !strcmp(role, t->role));
     if (t->session || t->drv || t->turn) {   /* it has talked: the next message's (G20), its own again: none */
         if (t->parent) return;
-        if (t->agent && !strcmp(t->agent, agent)) { agent_next_set(t, NULL, NULL); if (model && *model) yc_want_put(t, "model", model); }
+        if (t->agent && !strcmp(t->agent, a->id) && same_role) { agent_next_set(t, NULL, NULL); if (model && *model) yc_want_put(t, "model", model); }
         else agent_next_set(t, agent, model);
         return;
     }
-    if (!t->agent || strcmp(t->agent, agent)) {
-        {
-            yc_replace(&t->agent, agent);
-            t->driver = a->driver;
-            yc_save_thread(t);
-            yc_emit_thread(t);
-        }
+    if (!t->agent || strcmp(t->agent, a->id) || !same_role) {
+        yc_replace(&t->agent, a->id);
+        t->driver = a->driver;
+        yc_replace(&t->role, role);
+        if (t->id > 0) yc_store_set_role(t->id, t->role);
+        if (role) { char *w = yc_role_want(role, t->want_config); free(t->want_config); t->want_config = w; }
+        yc_save_thread(t);
+        yc_emit_thread(t);
     }
     if (model && *model) yc_want_put(t, "model", model);
 }
@@ -1107,6 +1144,7 @@ static void handle(yc_msg *m) {
     case CMD_EXPORT_THREAD: if (t) export_thread(t, m->s1); break;   /* F9 */
     case CMD_THEME_NEW: yc_theme_new(); break;   /* S6 */
     case CMD_THEMES_REVEAL: yc_themes_reveal(); break;
+    case CMD_ROLE: yc_role_command(m->i1, m->s1, m->s2, m->i2, m->blob, m->nblob); break;   /* batch 8 */
     case CMD_STORAGE: yc_storage_command(m->i1, (int64_t)m->ver, m->s1, m->seq); break;   /* worktree step 6 */
     case CMD_BG_STOP: if (t && t->drv && t->driver->bg_stop && yc_bg_stoppable(t, m->s1)) t->driver->bg_stop(t, m->s1); break;   /* F5 */
     case CMD_NEW_THREAD: {   /* blob: the worktree's options (JSON, worktree.c), when it has one */
@@ -1357,6 +1395,7 @@ static void load_thread(void *u, const yc_thread_row *r) {
     t->resume_at = yc_strdup(r->resume_at);
     t->limit_until = r->limit_until;
     t->limit_item = r->limit_item;
+    if (r->role && *r->role) t->role = yc_strdup(r->role);   /* (a role deleted since: its id kept, "a deleted role") */
     if (r->agent_next && *r->agent_next) {   /* "agent \t model" */
         const char *tab = strchr(r->agent_next, '\t');
         t->agent_next = tab ? yc_strndup(r->agent_next, (size_t)(tab - r->agent_next)) : yc_strdup(r->agent_next);
@@ -1385,6 +1424,7 @@ static void core_main(void *arg) {
     yc_mkdirs(CORE.data_dir);
     yc_install_id();   /* read (or made) now, before the loop runs: the refs of new threads are under it */
     yc_agents_load();
+    yc_roles_load();   /* batch 8 */
     char *db = yc_printf("%s/state.sqlite", CORE.data_dir);
     if (!yc_store_open(db)) yc_toast(YC_T("core-db-failed"), 2);
     yc_agent_opts_load();

@@ -257,7 +257,13 @@ static void migrate(void) {
         "ALTER TABLE projects ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0",
         "PRAGMA user_version = 20",
     };
-    if (user_version() < 20) migrate_to(20, to20, sizeof to20 / sizeof to20[0]);
+    if (user_version() < 20 && !migrate_to(20, to20, sizeof to20 / sizeof to20[0])) return;
+    /* 21 (batch 8): the role a thread runs as (docs/design/roles/roles.md J3), NULL none: the agent's own */
+    static const char *const to21[] = {
+        "ALTER TABLE threads ADD COLUMN role TEXT",
+        "PRAGMA user_version = 21",
+    };
+    if (user_version() < 21) migrate_to(21, to21, sizeof to21 / sizeof to21[0]);
 }
 
 /* C7: a deleted thread's items, YC_PURGE_ROWS at a time (a small write on the loop), then the thread itself (its
@@ -522,7 +528,7 @@ void yc_store_load(const yc_store_load_cb *cb, void *u) {
     while (st && sqlite3_step(st) == SQLITE_ROW) cb->project(u, sqlite3_column_int64(st, 0), col(st, 1), col(st, 2));
     sqlite3_finalize(st);
     st = prep("SELECT id, project_id, title, agent_id, session_id, branch, worktree, updated, turns, items, last_seq, review, usage, parent, parent_seq, queue, pinned, archived, snooze_until, handoff, handoff_from, parked, want_config, worktree_id, refs_ns, agent_next, origin, resume_at, limit_until, limit_item, (SELECT base_oid FROM worktrees WHERE worktrees.id = threads.worktree_id),"
-              " (SELECT state FROM worktrees WHERE worktrees.id = threads.worktree_id) FROM threads WHERE deleted = 0"
+              " (SELECT state FROM worktrees WHERE worktrees.id = threads.worktree_id), role FROM threads WHERE deleted = 0"
               " ORDER BY updated DESC, id DESC");
     while (st && sqlite3_step(st) == SQLITE_ROW) {
         yc_thread_row r = { sqlite3_column_int64(st, 0), sqlite3_column_int64(st, 1), sqlite3_column_int64(st, 7), col(st, 2), col(st, 3),
@@ -530,7 +536,7 @@ void yc_store_load(const yc_store_load_cb *cb, void *u) {
                             col(st, 11), col(st, 12), sqlite3_column_int64(st, 13), sqlite3_column_int(st, 14), col(st, 15), sqlite3_column_int(st, 16) != 0,
                             sqlite3_column_int(st, 17) != 0, sqlite3_column_int64(st, 18), sqlite3_column_int(st, 19), sqlite3_column_int(st, 20),
                             col(st, 21), col(st, 22), sqlite3_column_int64(st, 23), sqlite3_column_int(st, 31), col(st, 24), col(st, 30), col(st, 25),
-                            sqlite3_column_int64(st, 26), col(st, 27), sqlite3_column_int64(st, 28), sqlite3_column_int(st, 29) };
+                            sqlite3_column_int64(st, 26), col(st, 27), sqlite3_column_int64(st, 28), sqlite3_column_int(st, 29), col(st, 32) };
         cb->thread(u, &r);
     }
     sqlite3_finalize(st);
@@ -799,6 +805,12 @@ void yc_store_set_origin(int64_t thread, int64_t origin) {
 void yc_store_set_agent_next(int64_t thread, const char *v) {
     sqlite3_stmt *st = prep_kept("UPDATE threads SET agent_next = ? WHERE id = ?");
     bind_text(st, 1, v); sqlite3_bind_int64(st, 2, thread);
+    step_kept(st);
+}
+
+void yc_store_set_role(int64_t thread, const char *role) {
+    sqlite3_stmt *st = prep_kept("UPDATE threads SET role = ? WHERE id = ?");
+    bind_text(st, 1, role); sqlite3_bind_int64(st, 2, thread);
     step_kept(st);
 }
 

@@ -68,7 +68,8 @@ static const provider PROVIDERS[] = {
     { RK_CONFLICTS, YC_LANE_IO, false, yc_res_conflicts, NULL, WATCH_PARENT, ID_ROOT, 0 },
     { RK_THEMES, YC_LANE_IO, false, yc_res_themes, NULL, WATCH_NONE, ID_NONE, 0 },
     { RK_NETIMAGE, YC_LANE_NET, false, yc_res_netimage, NULL, WATCH_NONE, ID_NONE, 0 },   /* F10 (fs/files.c) */
-    { RK_STORAGE, YC_LANE_IO, false, yc_res_storage, NULL, WATCH_NONE, ID_NONE, 0 },      /* worktree step 6 (git/storage.c) */
+    { RK_STORAGE, YC_LANE_IO, false, yc_res_storage, NULL, WATCH_NONE, ID_NONE, 0 },
+    { RK_ROLES, YC_LANE_IO, false, NULL, yc_res_roles_now, WATCH_NONE, ID_NONE, 0 },        /* batch 8: in memory (agent/roles.c) */      /* worktree step 6 (git/storage.c) */
     { RK_DIRSIZE, YC_LANE_BULK, false, yc_res_dirsize, NULL, WATCH_NONE, ID_NONE, 0 },   /* S6 (fs/themes.c: its own watch) */   /* a bot's automations and runs (bot/auto.c) */
 };
 

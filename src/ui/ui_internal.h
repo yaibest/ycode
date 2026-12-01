@@ -665,6 +665,15 @@ void ui_thread_list(cui_ctx *ui);                       /* threadlist.c: the lis
 void ui_themes_frame(cui_ctx *ui);                       /* look/userthemes.c (S6): the user's themes, each frame */
 int ui_themes_bad(int i, const char **name, const char **why);   /* the files not loaded: their count; i < count fills name, why */
 int ui_themes_more(void);                                /* the files left out past the limit */
+/* views/roles.c (batch 8): RK_ROLES decoded, the settings' Roles page, the role's dialog */
+typedef struct { char id[33], name[65], agent[129]; bool enabled; } ui_role;
+int ui_roles(const ui_role **out);
+const ui_role *ui_role_find(const char *id);   /* "role:<id>" or its id; NULL none (or deleted) */
+void ui_roles_page(cui_ctx *ui);
+void ui_role_dialog(cui_ctx *ui);
+void ui_role_test_save(const char *name, const char *agent, const char *background);
+void ui_role_test_open(const char *id);
+void ui_role_test_close(void);
 void ui_storage_page(cui_ctx *ui);                       /* storageview.c: the settings' Storage page (worktree step 6) */
 int ui_storage_test(int *loose);
 int ui_editor_test_rename(void);                         /* editor/complete.c: F2, the uses selected */

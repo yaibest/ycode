@@ -39,6 +39,7 @@ typedef struct {
     const char *resume_at;        /* schema 15 (G8): a rewound session's point, the usage limit it goes on after */
     int64_t limit_until;
     int limit_item;
+    const char *role;             /* the role it runs as (schema 21, batch 8), NULL none */
 } yc_thread_row;
 
 /* a worktree ycode registered (schema 11; docs/design/worktree/model-create.md). state: YC_WT_* (proto/msg.h) */
@@ -130,6 +131,7 @@ int yc_store_wt_in_state(int state, int64_t *ids, int max);   /* the rows in tha
 void yc_store_set_thread_wt(int64_t thread, int64_t wt);
 void yc_store_set_refs_ns(int64_t thread, const char *ns);
 void yc_store_set_agent_next(int64_t thread, const char *v);
+void yc_store_set_role(int64_t thread, const char *role);   /* schema 21: the role it runs as, NULL none */
 void yc_store_set_origin(int64_t thread, int64_t origin);
 void yc_store_set_resume(int64_t thread, const char *resume_at, int64_t limit_until, int limit_item);   /* NULL: none */
 void yc_store_set_marks(int64_t thread, bool pinned, bool archived, int64_t snooze_until);

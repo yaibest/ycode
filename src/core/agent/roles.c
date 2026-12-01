@@ -1,0 +1,208 @@
+/* Roles (batch 8 step 1, docs/design/roles/roles.md): the core's state. roles.json read at start (a hand-broken one
+ * keeps the last good roles and says so), written on the IO lane (a temporary file, renamed), RK_ROLES from memory,
+ * CMD_ROLE (save one, delete one, an agent's own words). A role is a reference: a change takes effect when a session
+ * next starts. What a session gets of its role: yc_role_of_thread, the background's file for Claude
+ * (yc_role_background_file), the starting choices (yc_role_want). */
+#include "core/core_internal.h"
+#include "core/agent/roles.h"
+#include "core/res.h"
+#include "core/sched.h"
+#include "base/util.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <yyjson.h>
+
+static yc_roles *R;          /* the roles in force (the loop's) */
+static unsigned long saves;  /* each save's number: an older one finishing after a newer is not the file's */
+
+static yc_roles *roles(void) {
+    if (!R && !(R = calloc(1, sizeof *R))) abort();   /* small: fatal when it fails */
+    return R;
+}
+
+void yc_roles_load(void) {
+    char *path = yc_printf("%s/roles.json", CORE.data_dir);
+    size_t len = 0;
+    char *json = yc_read_file(path, YC_ROLE_BG_MAX * (YC_ROLES_MAX + 4), &len);   /* (at start, before the loop runs) */
+    free(path);
+    if (!json) return;   /* none yet */
+    yc_roles *fresh = calloc(1, sizeof *fresh);
+    if (!fresh) abort();
+    char *problems = NULL;
+    if (yc_roles_parse(json, len, fresh, &problems)) { yc_roles_clear(roles()); *R = *fresh; }
+    else yc_toast(YC_T("core-roles-unreadable"), 2);
+    if (problems) { yc_toast(problems, 2); free(problems); }
+    free(fresh);
+    free(json);
+}
+
+const yc_role *yc_role_find(const char *id) {
+    if (!id || !R) return NULL;
+    if (!strncmp(id, "role:", 5)) id += 5;
+    for (int i = 0; i < R->n; i++) if (!strcmp(R->r[i].id, id)) return &R->r[i];
+    return NULL;
+}
+
+const yc_role_words *yc_role_agent_words(const char *agent) {
+    for (int i = 0; agent && R && i < R->nagents; i++) if (!strcmp(R->agents[i].id, agent)) return &R->agents[i];
+    return NULL;
+}
+
+/* ---- the file, written off the loop ---- */
+typedef struct { char *path, *text; size_t n; unsigned long no; bool ok; } save_job;
+
+static void save_work(void *u) {
+    save_job *j = u;
+    char *tmp = yc_printf("%s.tmp", j->path);
+    FILE *f = fopen(tmp, "wb");
+    j->ok = f != NULL;
+    if (f) {
+#ifndef _WIN32
+        chmod(tmp, 0600);
+#endif
+        j->ok = fwrite(j->text, 1, j->n, f) == j->n;
+        j->ok = fclose(f) == 0 && j->ok;
+    }
+    if (!j->ok || rename(tmp, j->path) != 0) { j->ok = false; remove(tmp); }
+    free(tmp);
+}
+
+static void save_after(void *u, bool ran) {
+    save_job *j = u;
+    if (!ran || !j->ok) yc_toast(YC_T("core-roles-save-failed"), 2);
+    free(j->path); free(j->text);
+    free(j);
+}
+
+static void save(void) {
+    save_job *j = calloc(1, sizeof *j);
+    if (!j) abort();
+    j->path = yc_printf("%s/roles.json", CORE.data_dir);
+    j->text = yc_roles_write(roles(), &j->n);
+    j->no = ++saves;
+    if (!j->text) { free(j->path); free(j); return; }
+    /* (one key: the saves go in order, each the whole file) */
+    yc_sched(&(yc_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YC_TASK_KEEP, .serial = "roles.json" }, save_work, save_after, j);
+    yc_res_invalidate((yc_rkey){ RK_ROLES, 0, 0, NULL });
+}
+
+/* CMD_ROLE: i1 YC_ROLE_SET (blob a role's JSON object: added, or the one of its id replaced), YC_ROLE_DELETE (s1 its
+ * id), YC_ROLE_AGENT (s1 the agent, s2 its "good at", i2 may be called) */
+void yc_role_command(int op, const char *s1, const char *s2, int i2, const char *blob, size_t nblob) {
+    yc_roles *rs = roles();
+    if (op == YC_ROLE_SET && blob) {
+        char *wrapped = yc_printf("{\"roles\":[%.*s]}", (int)nblob, blob);
+        yc_roles one;
+        char *problems = NULL;
+        bool ok = yc_roles_parse(wrapped, strlen(wrapped), &one, &problems);
+        free(wrapped);
+        if (!ok || one.n != 1) { yc_toast(problems ? problems : YC_T("core-role-bad"), 2); free(problems); yc_roles_clear(&one); return; }
+        free(problems);
+        int at = -1;
+        for (int i = 0; i < rs->n; i++) if (!strcmp(rs->r[i].id, one.r[0].id)) at = i;
+        for (int i = 0; i < rs->n; i++)   /* names are @'s words: one each */
+            if (i != at && !strcasecmp(rs->r[i].name, one.r[0].name)) { yc_toast(YC_T("core-role-name-taken"), 2); yc_roles_clear(&one); return; }
+        if (at < 0 && rs->n == YC_ROLES_MAX) { yc_toast(YC_T("core-role-too-many"), 2); yc_roles_clear(&one); return; }
+        if (at >= 0) yc_role_free(&rs->r[at]);
+        else at = rs->n++;
+        rs->r[at] = one.r[0];
+        one.n = 0;
+        yc_roles_clear(&one);
+        save();
+    } else if (op == YC_ROLE_DELETE && s1) {
+        for (int i = 0; i < rs->n; i++)
+            if (!strcmp(rs->r[i].id, s1)) {   /* (threads that ran as it keep its id: "a deleted role") */
+                yc_role_free(&rs->r[i]);
+                memmove(&rs->r[i], &rs->r[i + 1], sizeof rs->r[0] * (size_t)(rs->n - i - 1));
+                rs->n--;
+                memset(&rs->r[rs->n], 0, sizeof rs->r[0]);
+                save();
+                break;
+            }
+    } else if (op == YC_ROLE_AGENT && s1 && *s1) {
+        yc_role_words *a = (yc_role_words *)yc_role_agent_words(s1);
+        if (!a) {
+            if (rs->nagents == YC_ROLE_AGENTS_MAX) return;
+            a = &rs->agents[rs->nagents++];
+            a->id = yc_strdup(s1);
+        }
+        free(a->skill);
+        a->skill = s2 && *s2 && strlen(s2) <= YC_ROLE_SKILL_MAX ? yc_strdup(s2) : NULL;
+        a->callable = i2 != 0;
+        save();
+    }
+}
+
+/* RK_ROLES (from memory): {roles: [...], agents: {...}}, the file's shape */
+char *yc_res_roles_now(yc_rkey key, size_t *n, char **err) {
+    (void)key; (void)err;
+    char *s = yc_roles_write(roles(), n);
+    return s ? s : yc_strdup("{}");
+}
+
+/* ---- what a session gets ---- */
+const yc_role *yc_role_of_thread(const yc_thread *t) { return t && t->role ? yc_role_find(t->role) : NULL; }
+
+/* Claude: its background as a file (0600) for --append-system-prompt-file, NULL none (written here: at most
+ * YC_ROLE_BG_MAX, as the MCP config file beside it) */
+char *yc_role_background_file(const yc_thread *t) {
+    const yc_role *r = yc_role_of_thread(t);
+    if (!r || !r->background || !*r->background || !CORE.data_dir) return NULL;
+    char *dir = yc_printf("%s/run", CORE.data_dir);
+    yc_mkdirs(dir);
+    char *path = yc_printf("%s/role-%lld.md", dir, (long long)t->id), *tmp = yc_printf("%s.tmp", path);
+    free(dir);
+    FILE *f = fopen(tmp, "wb");
+    bool ok = f != NULL;
+    if (f) {
+#ifndef _WIN32
+        chmod(tmp, 0600);
+#endif
+        size_t len = strlen(r->background);
+        ok = fwrite(r->background, 1, len, f) == len;
+        ok = fclose(f) == 0 && ok;
+    }
+    if (!ok || rename(tmp, path) != 0) { remove(tmp); free(tmp); free(path); return NULL; }
+    free(tmp);
+    return path;
+}
+
+const char *yc_role_background(const yc_thread *t) {
+    const yc_role *r = yc_role_of_thread(t);
+    return r && r->background && *r->background ? r->background : NULL;
+}
+
+const char *yc_role_agent(const char *role_id) {
+    const yc_role *r = yc_role_find(role_id);
+    return r && r->agent && *r->agent ? r->agent : NULL;
+}
+
+/* ACP: the background as the first message's opening ("[ycode role]" ... ), NULL none */
+char *yc_role_preamble(const yc_thread *t, const char *prompt) {
+    const yc_role *r = yc_role_of_thread(t);
+    if (!r || !r->background || !*r->background) return NULL;
+    return yc_printf("[ycode role: %s]\n%s\n[/ycode role]\n\n%s", r->name, r->background, prompt ? prompt : "");
+}
+
+/* the starting choices a role gives a new session, as want_config's JSON merged over the draft's own (the draft's
+ * win: changed for this session only) */
+char *yc_role_want(const char *role_id, const char *draft_json) {
+    const yc_role *r = yc_role_find(role_id);
+    yyjson_doc *dd = draft_json ? yyjson_read(draft_json, strlen(draft_json), 0) : NULL;
+    yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *o = yyjson_doc_get_root(dd) && yyjson_is_obj(yyjson_doc_get_root(dd)) ? yyjson_val_mut_copy(d, yyjson_doc_get_root(dd)) : yyjson_mut_obj(d);
+    yyjson_mut_doc_set_root(d, o);
+    yyjson_mut_obj_remove_key(o, "role");   /* (the draft's executor: the thread's own field) */
+    if (r) {
+        /* (its mode is a ceiling, not a start: yc_role_mode_allowed) */
+        struct { const char *key, *val; } give[] = { { "model", r->model }, { "thought_level", r->effort }, { "speed", r->speed } };
+        for (size_t i = 0; i < sizeof give / sizeof give[0]; i++)
+            if (give[i].val && *give[i].val && !yyjson_mut_obj_get(o, give[i].key)) yyjson_mut_obj_add_strcpy(d, o, give[i].key, give[i].val);
+    }
+    char *s = yyjson_mut_write(d, 0, NULL);
+    yyjson_mut_doc_free(d);
+    yyjson_doc_free(dd);
+    return s;
+}

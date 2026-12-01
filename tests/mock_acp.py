@@ -46,6 +46,7 @@ sessions = {}
 
 def run_prompt(rid, sid, text):
     cwd = sessions.get(sid, {}).get("cwd", ".")
+    text = re.sub(r"(?s)^\[ycode role: [^\]]*\].*?\[/ycode role\]\n\n", "", text)   # a role's background (batch 8): what it is asked comes after
     if re.search(r"\bhang\b", text):   # (a word: "change" is not it) a stop it never takes: only killing it ends the turn (ycode's force stop)
         update(sid, {"sessionUpdate": "agent_message_chunk", "messageId": "h", "content": {"type": "text", "text": "Working on it"}})
         while True: time.sleep(1)

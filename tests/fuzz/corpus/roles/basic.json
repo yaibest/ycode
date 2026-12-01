@@ -1,0 +1,1 @@
+{"roles":[{"id":"rev","name":"Reviewer","agent":"claude-code","background":"You review.","skill":"reviews","skills":["a"],"mcp":["m"],"callable":true,"dispatch":false},{"id":"bad id","name":"x"},{"id":"n","name":"a/b"}],"agents":{"codex-cli":{"skill":"fast","callable":false}}}

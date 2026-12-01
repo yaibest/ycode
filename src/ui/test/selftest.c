@@ -1615,6 +1615,55 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             free(rj);
             break;
         }
+        if (getenv("YCODE_SELFTEST_ROLES") && yc_now() - S.step_t > 1.5) {
+            /* batch 8 step 1: a role saved (on the mock agent, a marked background); a thread started as it runs as it, and
+             * the mock got the background before its first message (ACP: no system prompt); the Roles page (shot roles) */
+            static int phase, saved, runs_as, got_bg;
+            static double at;
+            static char role_id[40];
+            static int64_t first;   /* (t is the selected thread: the new one once it is chosen) */
+            if (phase == 0) {
+                if (!t) break;
+                first = t->id;
+                ui_role_test_save("Reviewer", "mock", "ROLE-BG-MARK-42: you review code.");
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                const ui_role *rs;
+                int n = ui_roles(&rs);
+                if (STILL_WAITING(n < 1, at, 10)) break;
+                if (n >= 1) { snprintf(role_id, sizeof role_id, "%s", rs[0].id); saved = 1; }
+                M.select_next_new = t->project;
+                yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
+                m->project = t->project;
+                m->s1 = yc_strdup("mock");
+                m->s2 = yc_strdup("quick review this");
+                m->s4 = yc_printf("{\"role\":\"%s\"}", role_id);
+                yc_core_send(m);
+                at = yc_now(); phase = 2; break;
+            }
+            ui_thread *w = model_thread(M.selected);
+            if (phase == 2) {
+                bool done = w && w->id != first && w->turn_count > 0 && !ui_thread_busy(w);
+                if (STILL_WAITING(!done, at, 20)) break;
+                runs_as = w && w->role && !strcmp(w->role, role_id);
+                char *path = yc_printf("%s/mock-acp-prompt.txt", getenv("YCODE_DATA_DIR"));
+                size_t n = 0;
+                char *got = yc_read_file(path, 1 << 16, &n);
+                got_bg = got && strstr(got, "ROLE-BG-MARK-42") && strstr(got, "[ycode role: Reviewer]") && strstr(got, "quick review this");
+                free(got);
+                free(path);
+                ui_settings_open(SET_PAGE_ROLES);
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) { if (yc_now() - at < 0.8) break; shot("roles"); phase = 4; break; }
+            if (phase == 4) { if (S.shot_pending) break; ui_settings_test_close(); phase = 5; break; }
+            fprintf(stderr, "selftest: roles saved=%d runs_as=%d got_bg=%d\n", saved, runs_as, got_bg);
+            clear_env("YCODE_SELFTEST_ROLES");
+            if (first) ui_select_thread(first);
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_STORAGE") && yc_now() - S.step_t > 1.5) {
             /* worktree step 6: the Storage page lists a worktree ycode made and a folder under the root it does not know (shot
              * storage); the worktree deleted (its snapshot), then restored from it */

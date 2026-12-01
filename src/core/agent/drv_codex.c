@@ -264,6 +264,8 @@ static void open_thread(yc_thread *t) {
     /* the model chosen (a draft's, a provider's): the thread opens on it, else on the user's codex default, which a
      * provider's API may not have (the answer's model would then be taken for the one to use) */
     if (s->model) yyjson_mut_obj_add_strcpy(d, p, "model", s->model);
+    const char *bg = yc_role_background(t);   /* batch 8 J2: a role's background, again on a resume (it may have changed) */
+    if (bg) yyjson_mut_obj_add_strcpy(d, p, "developerInstructions", bg);
     s->phase = PH_THREAD;
     s->thread_req = yc_rpc_request_by(s->rpc, t->session ? "thread/resume" : "thread/start", d, p, 60);   /* G5 */
 }

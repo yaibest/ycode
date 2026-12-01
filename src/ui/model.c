@@ -276,9 +276,10 @@ void model_draft_configs(ui_thread *d, const char *json) {
 }
 
 char *model_draft_choices(const ui_thread *d) {
-    if (!d->nconfigs) return NULL;
+    if (!d->nconfigs && !d->role) return NULL;
     yyjson_mut_doc *doc = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *o = yyjson_mut_obj(doc);
+    if (d->role) yyjson_mut_obj_add_strcpy(doc, o, "role", d->role);   /* batch 8: the draft's executor a role */
     for (int i = 0; i < d->nconfigs; i++)
         if (d->configs[i].id && d->configs[i].current) yyjson_mut_obj_add_strcpy(doc, o, d->configs[i].id, d->configs[i].current);
     yyjson_mut_doc_set_root(doc, o);
@@ -465,7 +466,7 @@ static void free_thread(ui_thread *t) {
     free_configs(t);
     for (int i = 0; i < t->nattach; i++) free(t->attach[i]);
     free(t->attach);
-    free(t->title); free(t->agent); free(t->branch); free(t->worktree); free(t->cost); free(t->wt_error); free(t->agent_next);
+    free(t->title); free(t->agent); free(t->branch); free(t->worktree); free(t->cost); free(t->wt_error); free(t->agent_next); free(t->role);
     free(t->ask_title); free(t->ask_options); free(t->ask_detail); free(t->opts_agent); free(t->want_model); free(t->bg); free_agents(t); free_commands(t); free(t->cmds_agent); free_queue(t);
     free(t);
 }
@@ -1507,6 +1508,8 @@ void model_apply(yc_msg *m) {
         yc_replace(&t->agent, m->s2);
         yc_replace(&t->branch, m->s3);
         yc_replace(&t->worktree, m->s4);
+        free(t->role);
+        t->role = m->blob && m->nblob ? yc_strndup(m->blob, m->nblob) : NULL;
         t->updated = (int64_t)m->i2 * 60;
         t->root = m->i3;
         /* its status as the core has it: a new core after one that died mid-turn sends it idle, and no EV_STATUS */

@@ -749,7 +749,7 @@ static bool start(yc_thread *t, const char *resume_at, bool fork) {
     char *err = NULL;
     char **base = a ? yc_agent_argv(a, &err) : NULL;
     if (!base) { yc_ev_turn_ended(t, NULL, err ? err : YC_T("core-unknown-agent")); free(err); return false; }
-    char *argv[24];
+    char *argv[28];   /* base 8, fixed 6, resume 3, choices 3, MCP 2, role 2, NULL */
     int n = 0;
     for (int i = 0; base[i] && n < 8; i++) argv[n++] = base[i];
     argv[n++] = "--output-format=stream-json";
@@ -773,6 +773,10 @@ static bool start(yc_thread *t, const char *resume_at, bool fork) {
     /* ycode's tools (core/mcp/mcp.c): a config file of its own token; the wait may be long (MCP_TOOL_TIMEOUT, ms) */
     char *mcp = yc_setting_bool("agents.ycodeTools", true) ? yc_mcp_claude_config(t->id) : NULL;
     if (mcp) { argv[n++] = "--mcp-config"; argv[n++] = mcp; }
+    /* batch 8 J2: a role's background, from a file (0600; not on the command line: long, and seen in the process
+     * list), rebuilt on each start: a resumed session gets the background as it is now */
+    char *role_bg = yc_role_background_file(t);
+    if (role_bg) { argv[n++] = "--append-system-prompt-file"; argv[n++] = role_bg; }
     argv[n] = NULL;
     char *extra[] = { "CLAUDE_CODE_ENTRYPOINT=ycode", "CLAUDE_CODE_SDK_READS_SESSION_STATE=1", mcp ? "MCP_TOOL_TIMEOUT=3700000" : NULL, NULL };
     char **env = yc_agent_env(a, extra, &err);   /* a profile's home and variables; NULL: one it uses is not set (err) */
@@ -785,6 +789,7 @@ static bool start(yc_thread *t, const char *resume_at, bool fork) {
     free(at);
     free(a_mode); free(a_model); free(a_effort);
     free(mcp);
+    free(role_bg);
     s->resumed = resume != NULL;
     s->mode = want_mode;      /* shown as chosen until the session reports its own */
     s->model = want_model;

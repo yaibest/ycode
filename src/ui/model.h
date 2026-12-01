@@ -97,6 +97,7 @@ typedef struct {
     bool unresponsive;            /* it did not stop when asked (EV_STATUS i2): it can be stopped by force */
     bool pinned, archived;        /* the list's (EV_MARKS) */
     char *agent_next;             /* G20 (EV_AGENT_NEXT): the agent its next message goes to, chosen, NULL none */
+    char *role;                   /* batch 8: the role it runs as (EV_THREAD's blob; a draft's: chosen), NULL the agent's own */
     bool note_seen;               /* notifications (view.c): looked at once, then what it was doing then */
     int note_status, note_ask;
     int wt_state;                 /* its worktree's YC_WT_* (EV_WORKTREE): being made, or could not be (wt_error why) */

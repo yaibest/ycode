@@ -112,6 +112,7 @@ void yc_emit_thread(yc_thread *t) {
     m->ver = (uint64_t)(t->parent > 0 ? t->parent : 0);
     m->seq = t->parent_seq;
     m->base = (uint64_t)(t->origin > 0 ? t->origin : 0);   /* G44: the thread that started it */
+    if (t->role) { m->blob = yc_strdup(t->role); m->nblob = strlen(t->role); }   /* batch 8: the role it runs as */
     yc_emit(m);
 }
 
@@ -300,6 +301,7 @@ void yc_thread_free(yc_thread *t) {
         if (append_waiting[i] == t->id) { append_waiting[i] = append_waiting[--nappend_waiting]; break; }
     free(t->refs_ns);
     free(t->agent_next);
+    free(t->role);
     free(t->agent_next_model);
     free(t->wt_base);
     free(t->review_list);

@@ -21,6 +21,7 @@ typedef struct {
     char *auth;             /* G6: the ways it says one logs in (initialize's authMethods' names), NULL none */
     yc_files *pending_files;
     bool can_load, can_resume, replaying, images, mcp_http;   /* mcp_http: it takes HTTP MCP servers (F6) */
+    bool fresh;            /* batch 8: a new session (session/new): its first message carries the role's background */
 } acp_sess;
 
 static acp_sess *sess(yc_thread *t) { return t->drv; }
@@ -147,7 +148,11 @@ static void send_prompt(yc_thread *t, const char *text, const yc_files *files) {
     yyjson_mut_val *arr = yyjson_mut_arr(d);
     yyjson_mut_val *blk = yyjson_mut_obj(d);
     yyjson_mut_obj_add_str(d, blk, "type", "text");
-    yyjson_mut_obj_add_strcpy(d, blk, "text", text);
+    /* ACP has no system prompt: a role's background goes before a new session's first message (J2) */
+    char *with_role = s->fresh ? yc_role_preamble(t, text) : NULL;
+    s->fresh = false;
+    yyjson_mut_obj_add_strcpy(d, blk, "text", with_role ? with_role : text);
+    free(with_role);
     yyjson_mut_arr_append(arr, blk);
     add_files(s, d, arr, files);
     yyjson_mut_obj_add_val(d, p, "prompt", arr);
@@ -182,6 +187,7 @@ static void open_session(yc_thread *t) {
     if (t->session && s->can_resume) method = "session/resume";
     else if (t->session && s->can_load) { method = "session/load"; s->replaying = true; }   /* history is already ours */
     if (strcmp(method, "session/new")) yyjson_mut_obj_add_strcpy(d, p, "sessionId", t->session);
+    s->fresh = !strcmp(method, "session/new");
     s->phase = PH_SESSION;
     s->session_req = yc_rpc_request_by(s->rpc, method, d, p, 60);   /* G5: a session that never opens ends the agent */
 }

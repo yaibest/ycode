@@ -24,7 +24,7 @@
 
 | 步 | 内容 | 前置 | 设计 |
 |---|---|---|---|
-| 1 角色本体 | 数据（`roles.json`，以及 `fuzz_roles`）、`RK_ROLES` 和 `CMD_ROLE`、设置的“角色”页和 Agent 页的“擅长”、背景注入三个驱动、续接身份带上角色（schema 加 `role`）、草稿的“执行者”选择块和切换菜单、多角色时回复上标出是谁 | G7（已做） | [角色](../design/roles/roles.md) J1–J6、J8 |
+| 1 角色本体（大部分已做 12-01，剩下的见 docs/roles.md） | 数据（`roles.json`，以及 `fuzz_roles`）、`RK_ROLES` 和 `CMD_ROLE`、设置的“角色”页和 Agent 页的“擅长”、背景注入三个驱动、续接身份带上角色（schema 加 `role`）、草稿的“执行者”选择块和切换菜单、多角色时回复上标出是谁 | G7（已做） | [角色](../design/roles/roles.md) J1–J6、J8 |
 | 2 派出去的会话 | `driven` 列和 core 的拦截、`send_to_thread` 和 `stop_thread`、来回的上限、“等你”冒泡、接管、侧栏面板和主会话里的卡片、会话列表里的计数 | G40–G46（已做） | [调度](../design/roles/dispatch.md) J15–J19、J21 |
 | 3 调度 | `start_thread` 加 `role`、按令牌生成的名册和 `list_roles`、两个开关、`@` 列表里的角色组和 `CMD_PROMPT` 的点名字段、附给主 agent 的说明、点名的这一轮免批准、兜底（派不了、没照做） | 第 1、2 步 | [调度](../design/roles/dispatch.md) J10–J14、J20 |
 | — | 第 3 步做完，“角色加调度”就完整了，可以停在这里用一段时间 | | |
