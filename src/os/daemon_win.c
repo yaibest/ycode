@@ -1,6 +1,6 @@
 /* os/daemon.h on Windows: the core started detached and out of our job (libuv's job allows breakaway; the
  * agents keep their own kill-on-close jobs, made inside the core), a named pipe per data folder, LockFileEx.
- * Only cross-checked so far (CLAUDE.md: Windows has not been run). */
+ * Run on 102windev (docs/testing.md, Windows). */
 #ifdef _WIN32
 #include <uv.h>   /* before windows.h (winsock2) */
 #include "os/daemon.h"
@@ -50,18 +50,38 @@ bool yc_spawn_detached(const char *exe, const char *arg, const char *data_dir, c
     wchar_t *wlog = yc_wide(log ? log : "NUL");
     HANDLE out = CreateFileW(wlog, FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
     HANDLE in = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0, NULL);
-    STARTUPINFOW si;
+    /* only these two handles go to the core (PROC_THREAD_ATTRIBUTE_HANDLE_LIST): inheriting all of them would hand it
+     * the window's own inheritable ones, its stdout pipe among them, and a resident core (a bot's schedule) would then
+     * hold that pipe open for good: whoever reads the window's output (a test's $(...)) never sees its end */
+    HANDLE list[2];
+    DWORD nl = 0;
+    if (in != INVALID_HANDLE_VALUE) list[nl++] = in;
+    if (out != INVALID_HANDLE_VALUE) list[nl++] = out;
+    STARTUPINFOEXW si;
     memset(&si, 0, sizeof si);
-    si.cb = sizeof si;
-    si.dwFlags = STARTF_USESTDHANDLES;
-    si.hStdInput = in;
-    si.hStdOutput = si.hStdError = out;
+    si.StartupInfo.cb = sizeof si;
+    si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+    si.StartupInfo.hStdInput = in;
+    si.StartupInfo.hStdOutput = si.StartupInfo.hStdError = out;
+    SIZE_T asz = 0;
+    InitializeProcThreadAttributeList(NULL, 1, 0, &asz);
+    char *abuf = asz ? malloc(asz) : NULL;
+    if (asz && !abuf) abort();
+    BOOL inherit = FALSE;   /* nothing to inherit when neither opened */
+    if (abuf && nl && InitializeProcThreadAttributeList((LPPROC_THREAD_ATTRIBUTE_LIST)abuf, 1, 0, &asz)) {
+        si.lpAttributeList = (LPPROC_THREAD_ATTRIBUTE_LIST)abuf;
+        if (UpdateProcThreadAttribute(si.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, list, nl * sizeof(HANDLE), NULL, NULL))
+            inherit = TRUE;
+    }
     PROCESS_INFORMATION pi;
     memset(&pi, 0, sizeof pi);
-    DWORD flags = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB | CREATE_UNICODE_ENVIRONMENT;
-    BOOL ok = CreateProcessW(wexe, cmd, NULL, NULL, TRUE, flags, envb, NULL, &si, &pi);
+    DWORD flags = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB | CREATE_UNICODE_ENVIRONMENT
+                | (si.lpAttributeList ? EXTENDED_STARTUPINFO_PRESENT : 0);
+    BOOL ok = CreateProcessW(wexe, cmd, NULL, NULL, inherit, flags, envb, NULL, &si.StartupInfo, &pi);
     if (!ok && GetLastError() == ERROR_ACCESS_DENIED)   /* a job that allows no breakaway: started inside it then */
-        ok = CreateProcessW(wexe, cmd, NULL, NULL, TRUE, flags & ~(DWORD)CREATE_BREAKAWAY_FROM_JOB, envb, NULL, &si, &pi);
+        ok = CreateProcessW(wexe, cmd, NULL, NULL, inherit, flags & ~(DWORD)CREATE_BREAKAWAY_FROM_JOB, envb, NULL, &si.StartupInfo, &pi);
+    if (si.lpAttributeList) DeleteProcThreadAttributeList(si.lpAttributeList);
+    free(abuf);
     if (!ok && err) *err = yc_printf("CreateProcess failed (%lu)", (unsigned long)GetLastError());
     if (ok) { CloseHandle(pi.hThread); CloseHandle(pi.hProcess); }
     if (out != INVALID_HANDLE_VALUE) CloseHandle(out);

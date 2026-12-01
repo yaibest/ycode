@@ -533,7 +533,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (STILL_WAITING(fed < want, flood_t0, 90)) break;
             yc_queue_stats ev;
             yc_core_queue_stats(&ev, NULL);
-            fprintf(stderr, "selftest: flood fed=%d seconds=%.1f slowest_frame_ms=%.1f queue_peak_kb=%zu\n", fed >= want, yc_now() - flood_t0,
+            fprintf(stderr, "selftest: flood fed=%d bytes=%llu seconds=%.1f slowest_frame_ms=%.1f queue_peak_kb=%zu\n", fed >= want,
+                    (unsigned long long)fed, yc_now() - flood_t0,
                     ui_frame_slowest(false) * 1000, ev.peak_bytes / 1024);
             clear_env("YCODE_SELFTEST_TERM_FLOOD");
             clear_env("YCODE_SELFTEST_TERM");

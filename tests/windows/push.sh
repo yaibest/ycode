@@ -9,4 +9,6 @@ COPYFILE_DISABLE=1 tar czf "$OUT" --exclude='./build' --exclude='./build-*' --ex
     --exclude='./.git' --exclude='./research' --exclude='./.codegraph' --exclude='./.worktrees' --exclude='./tools/ghostty' --exclude='./tools/zig-*' .
 scp -q "$OUT" 102windev:yc.tgz
 ssh 102windev "tar xzf yc.tgz -C ycode"
+# research/ stays here, but for the long-thread check's history builder
+ssh 102windev "mkdir ycode\\research\\bench\\history 2>nul & exit 0"; scp -q research/bench/history/*.py 102windev:ycode/research/bench/history/
 [ "${1:-}" = --no-build ] || ssh 102windev "cd ycode && cmake --build build --config Debug -j 8" | grep -E " error |error C|LNK" || true

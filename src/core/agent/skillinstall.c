@@ -256,6 +256,12 @@ static void install_work(void *u) {
     free(final);
 }
 
+static void unlink_link(const char *at) {   /* a link to a folder: Windows' remove() refuses one, libuv's unlink does not */
+    uv_fs_t r;
+    if (uv_fs_unlink(NULL, &r, at, NULL) < 0) { uv_fs_req_cleanup(&r); uv_fs_rmdir(NULL, &r, at, NULL); }
+    uv_fs_req_cleanup(&r);
+}
+
 static void remove_work(void *u) {
     skill_job *j = u;
     yyjson_mut_doc *md = record_read();
@@ -266,7 +272,7 @@ static void remove_work(void *u) {
     yyjson_mut_arr_foreach(yyjson_mut_obj_get(rec, "links"), i, n, lk) {   /* only the links it made, still links */
         const char *at = yyjson_mut_get_str(lk);
         uv_fs_t lr;
-        if (at && uv_fs_lstat(NULL, &lr, at, NULL) == 0 && (lr.statbuf.st_mode & 0170000) == 0120000) remove(at);
+        if (at && uv_fs_lstat(NULL, &lr, at, NULL) == 0 && (lr.statbuf.st_mode & 0170000) == 0120000) unlink_link(at);
         uv_fs_req_cleanup(&lr);
     }
     const char *path = yyjson_mut_get_str(yyjson_mut_obj_get(rec, "path"));
