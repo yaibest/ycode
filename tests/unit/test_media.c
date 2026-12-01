@@ -19,6 +19,17 @@ static bool resolves(const char *dir, const char *src, const char *want) {
 void test_media(void) {
     printf("media: PNG and JPEG decoded, scaled down; links resolved\n");
     yc_png_alloc a = { px_alloc, px_release, NULL };
+    {   /* F12: encoded as PNG and decoded back the same; a large one shrunk first */
+        uint32_t w = 300, h = 200, bw = 0, bh = 0;
+        uint8_t *px = malloc((size_t)w * h * 4);
+        for (uint32_t i = 0; i < w * h; i++) { px[i * 4] = (uint8_t)i; px[i * 4 + 1] = (uint8_t)(i >> 3); px[i * 4 + 2] = 7; px[i * 4 + 3] = 255; }
+        size_t n = 0, bn = 0;
+        uint8_t *png = yc_png_encode(px, w, h, &n), *back = NULL;
+        CHECK(png && n > 8 && yc_decode_png(png, n, &a, &bw, &bh, &back, &bn) && bw == w && bh == h && back && !memcmp(back, px, (size_t)w * h * 4));
+        free(png); free(back);
+        CHECK(!yc_png_encode(px, 0, h, &n) && !yc_png_encode(NULL, w, h, &n));
+        free(px);
+    }
     char *path = yc_printf("%s/tests/unit/data/images/t.png", YCODE_SOURCE_DIR);
     size_t n = 0;
     char *png = yc_read_file(path, 1 << 20, &n);

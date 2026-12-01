@@ -1572,4 +1572,10 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: export ok=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    a conversation exported as Markdown"
 else echo "FAIL  export"; grep "selftest: export\|Sanitizer\|gave up" <<<"$out" | head -3; fail=1; fi
+# F12: a picture too large goes to the agent shrunk (a PNG of at most 1568 a side)
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_IMGSHRINK=1 "$BIN" 2>&1)
+if grep -q "selftest: imgshrink shrunk=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    a picture too large is shrunk before it is sent"
+else echo "FAIL  picture shrinking"; grep "selftest: imgshrink\|Sanitizer\|gave up" <<<"$out" | head -3; fail=1; fi
 

@@ -4,6 +4,7 @@
 #include "ui/term/term.h"
 #include "ui/res.h"
 #include "os/proc.h"
+#include "media/image.h"
 #include "ui/ui_internal.h"
 #include "os/notify.h"
 #include "os/perms.h"
@@ -1328,6 +1329,61 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             ok = 1;
             fprintf(stderr, "selftest: export ok=%d\n", ok);
             clear_env("YCODE_SELFTEST_EXPORT");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_IMGSHRINK") && yc_now() - S.step_t > 1.5) {
+            /* F12: a 3000 x 2000 picture attached to a message goes to the agent shrunk: a PNG of at most 1568 a side, beside
+             * the pasted pictures */
+            static int phase, shrunk;
+            static double at;
+            static char out[1024];
+            if (phase == 0) {
+                if (!t) break;
+                uint32_t w = 3000, h = 2000;
+                uint8_t *px = calloc((size_t)w * h, 4);
+                for (size_t i = 0; px && i < (size_t)w * h; i++) { px[i * 4] = (uint8_t)(i % 251); px[i * 4 + 3] = 255; }
+                size_t n = 0;
+                uint8_t *png = px ? yc_png_encode(px, w, h, &n) : NULL;
+                char *path = yc_printf("%s/big.png", getenv("YCODE_DATA_DIR"));
+                FILE *f = fopen(path, "wb");
+                if (f && png) { fwrite(png, 1, n, f); }
+                if (f) fclose(f);
+                free(png); free(px);
+                char *files = yc_printf("[\"%s\"]", path);
+                M.select_next_new = t->project;
+                yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
+                m->project = t->project;
+                m->s1 = yc_strdup("mock-claude");
+                m->s2 = yc_strdup("look at this picture");
+                m->s3 = files;
+                yc_core_send(m);
+                free(path);
+                at = yc_now(); phase = 1; break;
+            }
+            char *dir = yc_printf("%s/attach", getenv("YCODE_DATA_DIR"));
+            uv_fs_t req;
+            bool found = false;
+            if (uv_fs_scandir(NULL, &req, dir, 0, NULL) >= 0) {
+                uv_dirent_t e;
+                while (uv_fs_scandir_next(&req, &e) != UV_EOF)
+                    if (!strncmp(e.name, "shrunk-", 7)) { snprintf(out, sizeof out, "%s/%s", dir, e.name); found = true; }
+            }
+            uv_fs_req_cleanup(&req);
+            free(dir);
+            if (STILL_WAITING(!found, at, 15)) break;
+            size_t n = 0;
+            char *data = yc_read_file(out, 16 << 20, &n);
+            uint32_t w = 0, h = 0;
+            if (data && n > 24 && !memcmp(data + 12, "IHDR", 4)) {
+                const uint8_t *d = (const uint8_t *)data;
+                w = (uint32_t)d[16] << 24 | (uint32_t)d[17] << 16 | (uint32_t)d[18] << 8 | d[19];
+                h = (uint32_t)d[20] << 24 | (uint32_t)d[21] << 16 | (uint32_t)d[22] << 8 | d[23];
+            }
+            free(data);
+            shrunk = w == 1568 && h > 1000 && h <= 1568;
+            fprintf(stderr, "selftest: imgshrink shrunk=%d (%ux%u)\n", shrunk, w, h);
+            clear_env("YCODE_SELFTEST_IMGSHRINK");
             S.step_t = yc_now() - 1.0;
             break;
         }

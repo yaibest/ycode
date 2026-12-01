@@ -27,4 +27,7 @@ bool yc_image_known(const uint8_t *data, size_t len);   /* a PNG or a JPEG by it
  * in *ow, *oh; NULL when it is that small already */
 uint8_t *yc_image_shrink(const uint8_t *rgba, uint32_t w, uint32_t h, uint32_t max_side, uint32_t *ow, uint32_t *oh);
 
+/* pngwrite.c (F12): RGBA8 (w x h, no padding) as PNG bytes, malloc'd, *len their count; NULL on failure */
+uint8_t *yc_png_encode(const uint8_t *rgba, uint32_t w, uint32_t h, size_t *len);
+
 #endif

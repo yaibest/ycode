@@ -47,7 +47,7 @@ set(YC_DIAGRAM src/diagram/mindmap.c src/diagram/scene.c src/diagram/dparse.c sr
     src/diagram/flowchart.c src/diagram/sequence.c src/diagram/class.c src/diagram/state.c src/diagram/er.c src/diagram/gantt.c
     src/diagram/pie.c src/diagram/journey.c src/diagram/timeline.c src/diagram/gitgraph.c)
 # media: decoding pictures (Wuffs, inside libghostty-vt.a), a pure library the core and the UI both use
-set(YC_MEDIA src/media/image.c)
+set(YC_MEDIA src/media/image.c src/media/pngwrite.c)
 # os: all that differs per platform. The core's: commands, PTYs, the login shell's environment,
 # the trash. The UI's: waking its thread, the system's fonts, mapped files.
 set(YC_OS_CORE src/os/env.c src/os/proc.c)   # (daemon_*.c: both the core and the UI's link use it; perms_*.c: the core's probes, the UI's signature)
@@ -123,7 +123,7 @@ if(WIN32)
     target_sources(ycode PRIVATE packaging/windows/ycode.rc)   # the executable's icon
 endif()
 set_target_properties(ycode PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
-target_include_directories(ycode PRIVATE src third_party/wuffs)
+target_include_directories(ycode PRIVATE src third_party/wuffs third_party/cui/third_party)   # (stb_image_write: media/pngwrite.c)
 target_compile_definitions(ycode PRIVATE YCODE_VERSION_TEXT="${PROJECT_VERSION}")
 target_link_libraries(ycode PRIVATE cui::cui uv_a yyjson ycode_sqlite ghostty_vt)
 # ycode-tray (docs/design/product/tray-resident.md): the menu bar item, a small program of its own: base, proto, os, the

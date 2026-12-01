@@ -29,3 +29,8 @@
 ## 导出对话（F9，2026-12-01）
 
 - 命令面板“把对话导出为 Markdown”：系统的保存对话框（默认文件名取标题，去掉路径字符），`CMD_EXPORT_THREAD`（会话、绝对路径）；条目不在内存时先读入（`yc_thread_defer`），`yc_thread_markdown`（`handoff.c`）整篇拼成 Markdown：标题、agent、每条“你”和“Agent”的话、工具调用的标题和输出（围栏比输出里最长的反引号串多一个），思考、计划、权限、压缩不写；IO 车道先写临时文件再改名，提示里说写到了哪里。工具输出是内存里的（超过 5 KB 的只留头尾）。自测 EXPORT。
+
+## 发送前缩小过大的图片（F12，2026-12-01）
+
+- 消息里的图片在发出前（`encode_work`，IO 车道）检查：长边超过 1568 像素或文件超过 3.75 MB（Anthropic 的接口超过 8000 像素或 5 MB 就拒收，超过 1568 会自己缩）的，解码、按比例缩到长边 1568、用 `media/pngwrite.c`（stb_image_write，公有领域，CUI 带的那份，函数在这里是 static）编成 PNG，写到粘贴图片的目录（`<数据目录>/attach/shrunk-<原文件哈希>.png`，和粘贴的一起 30 天后清掉），消息里的路径换成它；三个驱动照常按路径和扩展名发（Codex 发路径，Claude 和 ACP 发 base64）。对话里显示的还是原来的附件。单元测试：PNG 编码后解码回来一样。自测 IMGSHRINK：3000×2000 的图发出去的是 1568×1045 的 PNG。
+- 这一项里 Claude 子 agent 的流式文字、fast 模式、Codex 的 plan 模式和 `/review` 跟着各 CLI 的协议走，这次没做。

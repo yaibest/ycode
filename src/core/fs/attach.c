@@ -5,6 +5,7 @@
  * (the drivers send pictures by path). They are kept YC_ATTACH_DAYS after they were written and
  * removed at start (yc_attach_sweep): an old thread's chips may then name a file that is gone. */
 #include "core/core_internal.h"
+#include "media/image.h"
 #include "core/sched.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -117,4 +118,42 @@ void yc_attach_sweep(void) {
     if (!j) abort();
     j->dir = yc_printf("%s/attachments", CORE.data_dir);
     yc_sched(&(yc_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_BACKGROUND, .key = "attach-sweep" }, sweep_work, sweep_done, j);
+}
+
+/* F12: a picture too large for an agent (its longer side past YC_SEND_SIDE, or its file past YC_SEND_BYTES: Anthropic's
+ * API refuses one over 8000 pixels or 5 MB and shrinks one over 1568 itself) shrunk to YC_SEND_SIDE and written again as
+ * PNG beside the pasted ones (swept with them); its path, malloc'd; NULL when it goes as it is (or cannot be read). The pool */
+#define YC_SEND_SIDE 1568
+#define YC_SEND_BYTES (3750u << 10)
+
+static uint8_t *dec_alloc(void *u, size_t len) { (void)u; return malloc(len); }
+static void dec_release(void *u, uint8_t *p, size_t len) { (void)u; (void)len; free(p); }
+
+char *yc_attach_shrink(const char *path) {
+    if (!CORE.data_dir || !path) return NULL;
+    size_t n = 0;
+    char *data = yc_read_file(path, YC_IMAGE_MAX, &n);
+    if (!data) return NULL;
+    uint32_t w = 0, h = 0;
+    uint8_t *rgba = NULL;
+    size_t rn = 0;
+    yc_png_alloc a = { dec_alloc, dec_release, NULL };
+    bool big = n > YC_SEND_BYTES;
+    if (!yc_decode_image((const uint8_t *)data, n, &a, &w, &h, &rgba, &rn)) { free(data); return NULL; }
+    uint64_t hash = fnv_bytes(data, n);
+    free(data);
+    if (!big && w <= YC_SEND_SIDE && h <= YC_SEND_SIDE) { free(rgba); return NULL; }
+    uint32_t ow = w, oh = h;
+    uint8_t *small = yc_image_shrink(rgba, w, h, YC_SEND_SIDE, &ow, &oh);
+    size_t pn = 0;
+    uint8_t *png = yc_png_encode(small ? small : rgba, ow, oh, &pn);
+    free(small);
+    free(rgba);
+    if (!png) return NULL;
+    char *dir = yc_printf("%s/attach", CORE.data_dir), *out = yc_printf("%s/shrunk-%016llx.png", dir, (unsigned long long)hash);
+    bool ok = yc_mkdirs(dir) && (yc_file_exists(out) || yc_write_atomic(out, (const char *)png, pn));
+    free(dir);
+    free(png);
+    if (!ok) { free(out); return NULL; }
+    return out;
 }
