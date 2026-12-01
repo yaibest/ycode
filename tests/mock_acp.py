@@ -50,6 +50,12 @@ def run_prompt(rid, sid, text):
     if re.search(r"\bhang\b", text):   # (a word: "change" is not it) a stop it never takes: only killing it ends the turn (ycode's force stop)
         update(sid, {"sessionUpdate": "agent_message_chunk", "messageId": "h", "content": {"type": "text", "text": "Working on it"}})
         while True: time.sleep(1)
+    if "many tool calls" in text:   # C7: 1200 tool calls at once (written a step at a time, the rest at shutdown)
+        for k in range(1200):
+            rc = "many_%d" % k
+            update(sid, {"sessionUpdate": "tool_call", "toolCallId": rc, "title": "read: f%d" % k, "kind": "read", "status": "completed"})
+        update(sid, {"sessionUpdate": "agent_message_chunk", "messageId": uuid.uuid4().hex, "content": {"type": "text", "text": "Read them all."}})
+        send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}}); return
     if "ycode tools" in text:   # F6: the MCP servers ycode gave it: tools/list from each (HTTP), their names as the answer
         import urllib.request
         names = []

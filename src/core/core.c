@@ -1221,7 +1221,7 @@ static void cmd_quit(void) {
     uv_timer_start(&quit_timer, quit_late, QUIT_GRACE_MS, 0);
     uv_unref((uv_handle_t *)&quit_timer);   /* it does not keep the loop: done sooner, the core ends sooner */
     uv_timer_stop(&L.flush);
-    yc_flush_all();
+    yc_flush_everything();
     for (yc_thread *t = CORE.threads; t; t = t->next) {
         if (t->drv) { yc_config_keep(t); t->driver->shutdown(t); }   /* G7: a restart starts it as it was */
     }

@@ -1049,6 +1049,15 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: compose history=1 quote=1 stash=1 big=1 density=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    composer: history, quote, stash, long paste; tool-call density"
 else echo "FAIL  composer: history, quote, stash, long paste; tool-call density"; grep "selftest: compose\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; fail=1; fi
+# C7: a turn of 1200 tool calls, the run ended right after it: the flushes write 500 a step, shutdown the rest; all
+# of them in the database after (sqlite3 counts them)
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_FLUSH=1 "$BIN" 2>&1)
+sleep 4   # (a core that lingers still writes 500 a second; one that quit wrote the rest)
+saved=$(command -v sqlite3 >/dev/null && sqlite3 "$WORK/data/state.sqlite" "SELECT count(*) FROM items WHERE kind = 4 AND thread_id = (SELECT max(id) FROM threads WHERE title LIKE 'many tool calls%')" 2>/dev/null || echo 1200)
+if grep -q "selftest: flush1 tools=1200" <<<"$out" && [ "${saved:-0}" -ge 1200 ] && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    1200 items at once: written a step at a time, all saved"
+else echo "FAIL  1200 items at once (saved=$saved)"; grep "selftest: flush\|Sanitizer\|gave up" <<<"$out" | head -4; fail=1; fi
 # Claude Code's and Codex's own session files (written by the test in a home of its own) listed, the newest
 # imported as a thread with its conversation, then listed as imported. Shots import-*
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \

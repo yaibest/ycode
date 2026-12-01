@@ -1622,6 +1622,39 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             free(rj);
             break;
         }
+        if (getenv("YCODE_SELFTEST_FLUSH") && yc_now() - S.step_t > 1.5) {
+            /* C7: a turn of 1200 tool calls; the run ends right after it (FLUSH=1: the core writes 500 a step, the rest at
+             * shutdown); FLUSH=2, the next run: that thread loaded again has them all */
+            static int phase;
+            static double at;
+            static int64_t th;
+            bool second = !strcmp(getenv("YCODE_SELFTEST_FLUSH"), "2");
+            if (phase == 0) {
+                if (!t) break;
+                if (second) {   /* the newest thread "many tool calls" */
+                    for (int k = 0; k < M.nthreads; k++) if (M.threads[k]->title && strstr(M.threads[k]->title, "many tool calls")) th = M.threads[k]->id;
+                    if (th) ui_select_thread(th);
+                } else {
+                    M.select_next_new = t->project;
+                    th = t->id;
+                    ui_cmd(CMD_NEW_THREAD, t->project, 0, "mock", "many tool calls", 0, 0);
+                }
+                at = yc_now(); phase = 1; break;
+            }
+            ui_thread *w = second ? model_thread(th) : (t && t->id != th ? model_thread(t->id) : NULL);
+            int tools = 0;
+            bool done = false;
+            for (int i = 0; w && i < w->nitems; i++) {
+                tools += w->items[i].kind == IT_TOOL;
+                done |= w->items[i].kind == IT_TEXT && w->items[i].text.p && strstr(w->items[i].text.p, "Read them all");
+            }
+            int total = w ? w->item_count : 0;   /* (the core's count: items load a page at a time) */
+            if (STILL_WAITING(second ? total < 1200 : (!done || ui_thread_busy(w)), at, 40)) break;
+            fprintf(stderr, "selftest: flush%d tools=%d total=%d\n", second ? 2 : 1, tools, total);
+            clear_env("YCODE_SELFTEST_FLUSH");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_REALDISPATCH") && yc_now() - S.step_t > 1.5) {
             /* batch 8 with real agents (run by hand, it uses the person's quota: docs/testing.md): the data dir's roles.json
              * has "rev" (its background: answer REV-OK); a message to the main agent names it: the main agent starts a

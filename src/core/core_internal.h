@@ -345,7 +345,8 @@ void yc_set_status(yc_thread *t, int status);
 void yc_save_thread(yc_thread *t);
 yc_thread *yc_thread_alloc(int64_t id, int64_t project);
 void yc_thread_free(yc_thread *t);             /* shuts the driver and the shell down first */
-void yc_flush_all(void);                       /* writes dirty items */
+void yc_flush_all(void);                       /* writes dirty items (at most 500 a call, C7) */
+void yc_flush_everything(void);                /* all of them (shutdown) */
 void yc_thread_truncate(yc_thread *t, int keep); /* drops items from index keep on (memory only) */
 
 yc_item *yc_item_get(yc_thread *t, int seq);

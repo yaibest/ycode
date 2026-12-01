@@ -431,26 +431,36 @@ void yc_add_note(yc_thread *t, int kind, const char *text) {
 }
 
 /* every second, and when a turn ends: only from each thread's first dirty item on (most changes are
- * at the end, a turn streaming), and no transaction at all when nothing changed */
-void yc_flush_all(void) {
+ * at the end, a turn streaming), and no transaction at all when nothing changed. At most cap items a call (0: all):
+ * an import's thousands (C7) go over a few seconds, not in one long write on the loop; the rest stay dirty */
+#define FLUSH_STEP 500
+static void flush_some(int cap) {
     bool any = false;
     for (yc_thread *t = CORE.threads; t && !any; t = t->next) any = t->dirty_from >= 0 || t->counts_dirty;
-    if (any) {
-        yc_store_begin();
-        for (yc_thread *t = CORE.threads; t; t = t->next) {
-            if (t->dirty_from >= 0) {
-                for (int i = t->dirty_from; i < t->nitems; i++)
-                    if (t->items[i].dirty) yc_item_save(t, &t->items[i]);
-                t->dirty_from = -1;
-            }
-            if (t->counts_dirty) { yc_store_update_counts(t->id, t->turn, t->total_items, t->last_seq); t->counts_dirty = false; }
+    if (!any) return;
+    int saved = 0;
+    yc_store_begin();
+    for (yc_thread *t = CORE.threads; t; t = t->next) {
+        if (t->dirty_from >= 0) {
+            int i = t->dirty_from;
+            for (; i < t->nitems && (!cap || saved < cap); i++)
+                if (t->items[i].dirty) { yc_item_save(t, &t->items[i]); saved++; }
+            while (i < t->nitems && !t->items[i].dirty) i++;
+            t->dirty_from = i < t->nitems ? i : -1;   /* (past the cap: from here next time) */
         }
-        yc_store_commit();
+        if (t->counts_dirty) { yc_store_update_counts(t->id, t->turn, t->total_items, t->last_seq); t->counts_dirty = false; }
     }
+    yc_store_commit();
+}
+
+void yc_flush_everything(void) { flush_some(0); }   /* at shutdown */
+
+void yc_flush_all(void) {
+    flush_some(FLUSH_STEP);
     /* the items of threads nobody looks at go from memory a while after (all written now) */
     double now = yc_now();
     for (yc_thread *t = CORE.threads; t; t = t->next)
-        if (t->loaded && t->id > 0 && t->nitems && !t->items_watched && !t->drv && !t->deferred && t->unwatched_since > 0 &&
+        if (t->loaded && t->id > 0 && t->nitems && !t->items_watched && !t->drv && !t->deferred && t->unwatched_since > 0 && t->dirty_from < 0 &&
             now - t->unwatched_since > YC_UNLOAD_SECONDS && (t->status == TH_IDLE || t->status == TH_ERROR)) {
             for (int i = 0; i < t->nitems; i++) item_free(&t->items[i]);
             free(t->items);
