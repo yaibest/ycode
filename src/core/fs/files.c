@@ -478,6 +478,8 @@ char *yc_res_dir(const char *root, yc_rkey key, const char *extra, size_t *n, ch
 static uint8_t *px_alloc(void *u, size_t n) { (void)u; return malloc(n); }
 static void px_release(void *u, uint8_t *p, size_t n) { (void)u; (void)n; free(p); }
 
+static char *image_blob(uint8_t *bytes, size_t got, int want, size_t *n, char **err);
+
 char *yc_res_image(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
     (void)extra;
     const char *rel = key.path ? key.path : "";
@@ -491,6 +493,11 @@ char *yc_res_image(const char *root, yc_rkey key, const char *extra, size_t *n, 
     size_t got = fread(bytes, 1, IMAGE_FILE_MAX + 1, f);
     fclose(f);
     if (got > IMAGE_FILE_MAX) { free(bytes); *err = yc_strdup(YC_T("core-image-too-large")); return NULL; }
+    return image_blob(bytes, got, key.n, n, err);
+}
+
+/* a picture's bytes (taken) decoded and shrunk to the side wanted: RK_IMAGE's and RK_NETIMAGE's blob */
+static char *image_blob(uint8_t *bytes, size_t got, int want, size_t *n, char **err) {
     if (!yc_image_known(bytes, got)) { free(bytes); *err = yc_strdup(YC_T("core-image-unsupported")); return NULL; }
     yc_png_alloc a = { px_alloc, px_release, NULL };
     uint32_t w = 0, h = 0;
@@ -499,7 +506,7 @@ char *yc_res_image(const char *root, yc_rkey key, const char *extra, size_t *n, 
     bool ok = yc_decode_image(bytes, got, &a, &w, &h, &px, &len);
     free(bytes);
     if (!ok) { *err = yc_strdup(YC_T("core-image-too-large")); return NULL; }   /* broken, or past the decoder's limits */
-    uint32_t side = key.n < 64 ? 64 : key.n > 2048 ? 2048 : (uint32_t)key.n, sw = w, sh = h;   /* B8: at most 16.7 MB of pixels */
+    uint32_t side = want < 64 ? 64 : want > 2048 ? 2048 : (uint32_t)want, sw = w, sh = h;   /* B8: at most 16.7 MB of pixels */
     uint8_t *small = yc_image_shrink(px, w, h, side, &sw, &sh);
     if (small) { free(px); px = small; } else { sw = w; sh = h; }
     char head[96];
@@ -612,4 +619,25 @@ char *yc_res_marks(const char *root, yc_rkey key, const char *extra, size_t *n, 
     free(head);
     *n = b.len;
     return b.len ? yc_buf_take(&b) : yc_strdup("");
+}
+
+/* F10: RK_NETIMAGE, path an https URL: fetched by curl on the NET lane (https only, redirects too; 10 MB, 30 s), then as
+ * RK_IMAGE. The UI asks only when the setting allows pictures from the network (off by default: a document opened
+ * sends no request by itself) */
+#define NETIMAGE_MAX (10u << 20)
+char *yc_res_netimage(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
+    (void)root; (void)extra;
+    const char *url = key.path ? key.path : "";
+    if (strncmp(url, "https://", 8) || strlen(url) > 2048 || strpbrk(url, " \n\r\t\"")) { *err = yc_strdup(YC_T("core-image-unsupported")); return NULL; }
+    char maxf[32];
+    snprintf(maxf, sizeof maxf, "%u", NETIMAGE_MAX);
+    const char *curl = getenv("YCODE_CURL_CMD") && *getenv("YCODE_CURL_CMD") ? getenv("YCODE_CURL_CMD") : "curl";   /* (tests: a fake) */
+    char *argv[] = { (char *)curl, "-sS", "-f", "-L", "--max-redirs", "3", "--proto", "=https", "--proto-redir", "=https", "--max-time", "30",
+                     "--max-filesize", maxf, "--", (char *)url, NULL };
+    char *out = NULL;
+    size_t len = 0;
+    bool cut = false;
+    int rc = yc_run_bytes_head(NULL, argv, &out, &len, NETIMAGE_MAX + 1, &cut);
+    if (rc != 0 || !out || cut || len > NETIMAGE_MAX) { free(out); *err = yc_strdup(YC_T("core-image-fetch-failed")); return NULL; }
+    return image_blob((uint8_t *)out, len, key.n, n, err);
 }

@@ -171,3 +171,4 @@ core-auto-bad-schedule = The schedule is not five fields of cron (minute hour da
 core-auto-bad-check = The check command is too long.
 core-conflict-gone = That conflict is not in the file any more.
 core-exported = The conversation was saved to { $a }.
+core-image-fetch-failed = The picture could not be fetched.

@@ -268,3 +268,5 @@ settings-look-new = New theme
 settings-look-more = { $n } more files were not loaded (at most 30).
 themes-too-large = the file is larger than 64 KB
 themes-full = there are too many themes
+settings-net-images = Pictures from the network
+settings-net-images-desc = Markdown previews fetch https pictures. Off: they show their text, and opening a document sends no request

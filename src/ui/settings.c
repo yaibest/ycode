@@ -31,6 +31,7 @@ static ui_pref_def defs[PREF_COUNT] = {   /* const but for init: the self tests'
     [PREF_STICKY] = { "editor.stickyScroll", PREF_SWITCH, 1, 0, 1, NULL },
     [PREF_SELECTION_SPACES] = { "editor.selectionWhitespace", PREF_SWITCH, 1, 0, 1, NULL },
     [PREF_PREVIEW_TABS] = { "files.previewTabs", PREF_SWITCH, 1, 0, 1, NULL },
+    [PREF_NET_IMAGES] = { "files.networkImages", PREF_SWITCH, 0, 0, 1, NULL },
     [PREF_DIFF_INLINE] = { "git.diffInline", PREF_SWITCH, 0, 0, 1, NULL },
     [PREF_TERM_SIZE] = { "terminal.fontSize", PREF_NUMBER, 13, 9, 24, NULL },
     [PREF_TERM_PLACE] = { "terminal.placeThreadPage", PREF_CHOICE, 0, 0, 1, term_places },

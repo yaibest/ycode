@@ -1592,4 +1592,11 @@ if grep -q "selftest: themes chosen=1 bad=1 live=1 back=1" <<<"$out" && grep -q 
 then echo "ok    themes: chosen, broken one said, live, fallen back"
 else echo "FAIL  themes"; grep "selftest: themes\|Sanitizer\|gave up" <<<"$out" | head -4; fail=1; fi
 rm -rf "$WORK/data/themes"
+# F10: a Markdown file's https picture: its text while the setting is off, the picture when on (a fake curl, no network)
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_CURL_CMD="$ROOT/tests/fake_curl.sh" YCODE_FAKE_PNG="$ROOT/tests/unit/data/images/t.png" \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_NETIMAGE=1 "$BIN" 2>&1)
+if grep -q "selftest: netimage off=1 shown=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    Markdown's pictures from the network: off by default, shown when on"
+else echo "FAIL  network pictures"; grep "selftest: netimage\|Sanitizer\|gave up" <<<"$out" | head -3; fail=1; fi
 

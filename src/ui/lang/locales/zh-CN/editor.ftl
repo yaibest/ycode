@@ -30,3 +30,4 @@ editor-problem-json = 这里的 JSON 无法解析：{ $msg }
 editor-problem-tool = { $tool }：{ $msg }
 editor-fix-head = 修复 { $path } 里的这些问题：
 editor-fix-more = （还有 { $n } 个）
+md-net-images-off = 设置里关闭了网络图片

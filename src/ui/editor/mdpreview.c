@@ -430,8 +430,16 @@ static int pic_side(cui_ctx *ui, float w) {   /* pixels wanted, in a few sizes s
 static bool md_picture(cui_ctx *ui, void *user, const char *src, int slen, const char *alt, int alen, float max_w) {
     const pic_ctx *c = user;
     char rel[1024];
-    if (!c->root || !yc_path_resolve(c->dir, src, (size_t)slen, rel, sizeof rel)) return false;
-    ui_picture pic = ui_picture_use(ui, c->root, rel, pic_side(ui, max_w), YC_PRIO_VISIBLE);
+    bool net = slen > 8 && !strncmp(src, "https://", 8) && slen < (int)sizeof rel;   /* F10: from the network, when allowed */
+    if (net && !ui_pref(PREF_NET_IMAGES)) {   /* off (the default): its alt text, and why */
+        char line[700];
+        snprintf(line, sizeof line, "%.*s  (%s)", alen > 0 ? alen : slen, alen > 0 ? alt : src, TR(md_net_images_off));
+        kit_text(ui, line, .small = true, .tone = KIT_TONE_DIM, .fill = true);
+        return true;
+    }
+    if (net) snprintf(rel, sizeof rel, "%.*s", slen, src);
+    else if (!c->root || !yc_path_resolve(c->dir, src, (size_t)slen, rel, sizeof rel)) return false;
+    ui_picture pic = ui_picture_use(ui, net ? 0 : c->root, rel, pic_side(ui, max_w), YC_PRIO_VISIBLE);
     cui_push_id(ui, rel);
     if (pic.state == UI_PIC_READY) {
         float w = pic.w > 0 ? (float)pic.w : max_w, h = pic.h > 0 ? (float)pic.h : w, dw = w < max_w ? w : max_w;

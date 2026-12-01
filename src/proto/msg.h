@@ -301,6 +301,7 @@ enum {
     RK_BGOUT,          /* id a thread, path a background task's id: the end of its output file (YC_BGOUT_TAIL bytes), as its agent
                           named it (F5; Claude Code's background shells) */
     RK_LOG, RK_COMMIT, RK_CONFLICTS,   /* F7, below */
+    RK_NETIMAGE,       /* F10: path an https URL, n the longest side wanted: as RK_IMAGE (fetched by curl, 10 MB) */
     RK_THEMES,         /* S6: <data>/themes' files, "name \t length \n bytes" each (length -1: too large, no bytes); "more \t N \n" past 30 */
     RK_KINDS
 };

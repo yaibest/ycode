@@ -262,3 +262,5 @@ settings-look-new = 新建主题
 settings-look-more = 还有 { $n } 个文件没有加载（最多 30 个）。
 themes-too-large = 文件超过 64 KB
 themes-full = 主题太多了
+settings-net-images = 网络图片
+settings-net-images-desc = Markdown 预览会取 https 的图片。关闭时显示它的文字，打开文档不会自己发请求

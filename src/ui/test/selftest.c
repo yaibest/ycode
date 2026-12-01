@@ -1489,6 +1489,42 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             free(dir); free(good);
             break;
         }
+        if (getenv("YCODE_SELFTEST_NETIMAGE") && yc_now() - S.step_t > 1.5) {
+            /* F10 (YCODE_CURL_CMD: tests/fake_curl.sh): a Markdown file's https picture shows its text while the setting is off
+             * (no picture asked), the picture once it is on */
+            static int phase, off_text, shown;
+            static double at;
+            if (phase == 0) {
+                if (!t) break;
+                char *path = yc_printf("%s/net.md", getenv("YCODE_SELFTEST"));
+                FILE *f = fopen(path, "w");
+                if (f) { fputs("# Net\n\n![the logo](https://example.test/logo.png)\n", f); fclose(f); }
+                free(path);
+                ui_pref_set(PREF_NET_IMAGES, 0);
+                ui_tab_open_file(t->root, "net.md", false);
+                at = yc_now(); phase = 1; break;
+            }
+            ui_tab *tab = ui_tab_active();
+            if (tab && tab->kind == TAB_FILE && tab->path && !strcmp(tab->path, "net.md")) tab->mode = FILE_MODE_PREVIEW;
+            if (phase == 1) {   /* off: no picture */
+                if (yc_now() - at < 1.5) break;
+                off_text = ui_markdown_test_pictures() == 0;
+                ui_pref_set(PREF_NET_IMAGES, 1);
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {
+                if (STILL_WAITING(ui_markdown_test_pictures() < 1, at, 15)) break;
+                shown = 1;
+                shot("net-image");
+                phase = 3; break;
+            }
+            if (S.shot_pending) break;
+            ui_pref_set(PREF_NET_IMAGES, 0);
+            fprintf(stderr, "selftest: netimage off=%d shown=%d\n", off_text, shown);
+            clear_env("YCODE_SELFTEST_NETIMAGE");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_SEARCHWORDS") && yc_now() - S.step_t > 1.5) {
             /* F3: words only in an old conversation's text (not its title: "two sentence summary" is past the 60 characters of
              * the base thread's first message): found by the thread list's search, opened at that item; then ⌘F there */

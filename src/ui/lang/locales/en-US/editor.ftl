@@ -33,3 +33,4 @@ editor-fix-more = { $n ->
     [one] (and one more)
    *[other] (and { $n } more)
 }
+md-net-images-off = pictures from the network are off in the settings
