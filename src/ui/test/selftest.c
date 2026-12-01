@@ -2211,7 +2211,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         if (getenv("YCODE_SELFTEST_ROLES") && yc_now() - S.step_t > 1.5) {
             /* batch 8 step 1: a role saved (on the mock agent, a marked background); a thread started as it runs as it, and
              * the mock got the background before its first message (ACP: no system prompt); the Roles page (shot roles) */
-            static int phase, saved, runs_as, got_bg, capped, labelled;
+            static int phase, saved, runs_as, got_bg, capped, labelled, colored, avatar;
             static double at;
             static char role_id[40];
             static int64_t first;   /* (t is the selected thread: the new one once it is chosen) */
@@ -2224,8 +2224,10 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 1) {
                 const ui_role *rs;
                 int n = ui_roles(&rs);
-                for (int i = 0; i < n; i++) if (!strcmp(rs[i].name, "Reviewer")) { snprintf(role_id, sizeof role_id, "%s", rs[i].id); saved = 1; }   /* (others may be there: an earlier step's) */
+                for (int i = 0; i < n; i++)
+                    if (!strcmp(rs[i].name, "Reviewer")) { snprintf(role_id, sizeof role_id, "%s", rs[i].id); saved = 1; colored = rs[i].color == 3; }   /* (others may be there: an earlier step's) */
                 if (STILL_WAITING(!saved, at, 10)) break;
+                ui_role_test_avatars(true);
                 M.select_next_new = t->project;
                 yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
                 m->project = t->project;
@@ -2240,6 +2242,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 bool done = w && w->id != first && w->turn_count > 0 && !ui_thread_busy(w);
                 if (STILL_WAITING(!done, at, 20)) break;
                 runs_as = w && w->role && !strcmp(w->role, role_id);
+                avatar = ui_role_test_avatars(false) > 0;   /* J1: its row in the list shows the role's avatar */
                 char *path = yc_printf("%s/mock-acp-prompt.txt", getenv("YCODE_DATA_DIR"));
                 size_t n = 0;
                 char *got = yc_read_file(path, 1 << 16, &n);
@@ -2272,8 +2275,11 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 3; break;
             }
             if (phase == 3) { if (yc_now() - at < 0.8) break; shot("roles"); phase = 4; break; }
-            if (phase == 4) { if (S.shot_pending) break; ui_settings_test_close(); phase = 5; break; }
-            fprintf(stderr, "selftest: roles saved=%d runs_as=%d got_bg=%d capped=%d labelled=%d\n", saved, runs_as, got_bg, capped, labelled);
+            if (phase == 4) { if (S.shot_pending) break; ui_settings_test_close(); ui_role_test_open(role_id); at = yc_now(); phase = 41; break; }
+            if (phase == 41) { if (yc_now() - at < 0.8) break; shot("role-dialog"); phase = 42; break; }   /* its avatar row */
+            if (phase == 42) { if (S.shot_pending) break; ui_role_test_close(); phase = 5; break; }
+            fprintf(stderr, "selftest: roles saved=%d runs_as=%d got_bg=%d capped=%d labelled=%d colored=%d avatar=%d\n", saved, runs_as, got_bg, capped,
+                    labelled, colored, avatar);
             clear_env("YCODE_SELFTEST_ROLES");
             if (first) ui_select_thread(first);
             S.step_t = yc_now() - 1.0;

@@ -39,6 +39,9 @@ static void decode(const ui_res *r) {
         snprintf(x->id, sizeof x->id, "%s", yyjson_get_str(yyjson_obj_get(o, "id")) ? yyjson_get_str(yyjson_obj_get(o, "id")) : "");
         snprintf(x->name, sizeof x->name, "%s", yyjson_get_str(yyjson_obj_get(o, "name")) ? yyjson_get_str(yyjson_obj_get(o, "name")) : "");
         snprintf(x->agent, sizeof x->agent, "%s", yyjson_get_str(yyjson_obj_get(o, "agent")) ? yyjson_get_str(yyjson_obj_get(o, "agent")) : "");
+        snprintf(x->icon, sizeof x->icon, "%s", yyjson_get_str(yyjson_obj_get(o, "icon")) ? yyjson_get_str(yyjson_obj_get(o, "icon")) : "");
+        x->color = (int)yyjson_get_int(yyjson_obj_get(o, "color"));
+        if (x->color < 0 || x->color > YC_BADGE_COLORS) x->color = 0;
         x->enabled = !yyjson_is_false(yyjson_obj_get(o, "enabled"));
     }
     yyjson_val *ag = yyjson_obj_get(root, "agents"), *k, *v;
@@ -68,13 +71,45 @@ const ui_role *ui_role_find(const char *id) {
     return NULL;
 }
 
+static int avatar_color(const char *id, int color) {   /* 0..YC_BADGE_COLORS-1 */
+    if (color > 0) return (color - 1) % YC_BADGE_COLORS;
+    unsigned h = 2166136261u;
+    for (const char *c = id; c && *c; c++) h = (h ^ (unsigned char)*c) * 16777619u;
+    return (int)(h % YC_BADGE_COLORS);
+}
+
+static int avatars_drawn;   /* self test */
+int ui_role_test_avatars(bool reset) { int n = avatars_drawn; if (reset) avatars_drawn = 0; return n; }
+
+void ui_role_avatar(cui_ctx *ui, const ui_role *r, float cx, float cy, float d) {
+    avatars_drawn++;
+    const yc_badge *b = &ui_pal()->badges[avatar_color(r->id, r->color)];
+    cui_draw_circle(ui, (cui_vec2){ cx, cy }, d / 2, ui_c(b->bg));
+    const char *brand = r->icon[0] ? model_agent_brand(r->icon) : NULL;
+    float s = d * 0.7f;
+    if (brand && ui_icon_brand(ui, brand, cx - s / 2, cy - s / 2, s, ui_c(b->fg))) return;
+    char first[8] = "?";   /* its name's first character (a whole UTF-8 sequence), a Latin letter in capitals */
+    const unsigned char *p = (const unsigned char *)r->name;
+    if (*p) {
+        int len = *p < 0x80 ? 1 : *p < 0xE0 ? 2 : *p < 0xF0 ? 3 : 4, k = 0;
+        for (; k < len && p[k]; k++) first[k] = (char)p[k];
+        first[k] = 0;
+        if (first[0] >= 'a' && first[0] <= 'z') first[0] = (char)(first[0] - 32);
+    }
+    float fs = d * 0.6f;
+    cui_text_metrics m = cui_measure_text(ui, CUI_FONT_MEDIUM, fs, first, -1);
+    cui_draw_text(ui, CUI_FONT_MEDIUM, fs, (cui_vec2){ cx - m.width / 2, cy - m.height / 2 }, ui_c(b->fg), first, -1);
+}
+
+static void paint_avatar_preview(cui_ctx *ui, cui_rect r, void *user) { ui_role_avatar(ui, user, r.x + r.w / 2, r.y + r.h / 2, r.w - 2); }
+
 /* ---- the dialog ---- */
 static struct {
     bool open, focus, editing;
     char id[33], name[65], model[200], effort[64], speed[64], mode[64], skill[600];
     char bg[BG_CAP];
-    int agent;
-    bool enabled, worktree, callable, dispatch;
+    int agent, color;
+    bool enabled, worktree, callable, dispatch, mark;   /* mark: its agent's mark as its avatar */
     uint64_t asked;   /* the role's full text asked for (editing): RK_ROLES's version it came from */
 } DL;
 
@@ -100,6 +135,9 @@ static void dialog_open(const char *id) {
         DL.worktree = !yyjson_is_false(yyjson_obj_get(o, "worktree"));
         DL.callable = !yyjson_is_false(yyjson_obj_get(o, "callable"));
         DL.dispatch = yyjson_is_true(yyjson_obj_get(o, "dispatch"));
+        DL.color = (int)yyjson_get_int(yyjson_obj_get(o, "color"));
+        if (DL.color < 0 || DL.color > YC_BADGE_COLORS) DL.color = 0;
+        DL.mark = yyjson_get_str(yyjson_obj_get(o, "icon")) != NULL;
     }
     yyjson_doc_free(d);
 }
@@ -130,6 +168,8 @@ static void dialog_save(const char *agent_id) {
     yyjson_mut_obj_add_bool(d, o, "worktree", DL.worktree);
     yyjson_mut_obj_add_bool(d, o, "callable", DL.callable);
     yyjson_mut_obj_add_bool(d, o, "dispatch", DL.dispatch);
+    if (DL.color > 0) yyjson_mut_obj_add_int(d, o, "color", DL.color);
+    if (DL.mark && agent_id) yyjson_mut_obj_add_str(d, o, "icon", agent_id);
     size_t n = 0;
     char *json = yyjson_mut_write(d, 0, &n);
     yyjson_mut_doc_free(d);
@@ -157,6 +197,30 @@ void ui_role_dialog(cui_ctx *ui) {
         field_label(ui, TR_role_name);
         int f = kit_input(ui, "role-name", DL.name, sizeof DL.name, .framed = true, .autofocus = DL.focus, .placeholder = TR(role_name_hint));
         DL.focus = false;
+        field_label(ui, TR_role_avatar);   /* (J1: its mark or first character, on a badge color) */
+        cui_row(ui, .width = CUI_FILL, .gap = 10, .align = CUI_ALIGN_CENTER) {
+            ui_role preview = { .color = DL.color };
+            snprintf(preview.id, sizeof preview.id, "%s", DL.id[0] ? DL.id : DL.name);
+            snprintf(preview.name, sizeof preview.name, "%s", DL.name);
+            if (DL.mark && n) snprintf(preview.icon, sizeof preview.icon, "%s", ids[DL.agent]);
+            cui_canvas(ui, "role-avatar", CUI_PX(24), CUI_PX(24), paint_avatar_preview, &preview, sizeof preview);
+            char cur[48], item[48];
+            if (DL.color) TRF(cur, sizeof cur, role_color_n, TN("n", DL.color));
+            else snprintf(cur, sizeof cur, "%s", TR(role_color_auto));
+            cui_column(ui, .width = CUI_PX(200)) {
+                kit_select_field(ui, "role-color", cur) {
+                    if (kit_menu_item(ui, TR(role_color_auto), .checked = DL.color == 0)) DL.color = 0;
+                    for (int c = 1; c <= YC_BADGE_COLORS; c++) {
+                        cui_push_id_int(ui, c);
+                        TRF(item, sizeof item, role_color_n, TN("n", c));
+                        if (kit_menu_item(ui, item, .badge = c, .checked = DL.color == c)) DL.color = c;
+                        cui_pop_id(ui);
+                    }
+                }
+            }
+            if (kit_switch(ui, "role-mark", DL.mark)) DL.mark = !DL.mark;
+            kit_text(ui, TR(role_use_mark), .fill = true);
+        }
         field_label(ui, TR_role_agent);
         if (n) kit_select_field(ui, "role-agent", labels[DL.agent]) {
             for (int i = 0; i < n; i++) {
@@ -273,6 +337,7 @@ void ui_role_test_save(const char *name, const char *agent, const char *backgrou
     snprintf(DL.name, sizeof DL.name, "%s", name);
     snprintf(DL.bg, sizeof DL.bg, "%s", background);
     snprintf(DL.mode, sizeof DL.mode, "ask");   /* (its ceiling: the mock's "auto" is above it) */
+    DL.color = 3;   /* (its avatar's color, read back) */
     DL.enabled = DL.worktree = DL.callable = true;
     dialog_save(agent);
 }

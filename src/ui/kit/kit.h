@@ -182,6 +182,7 @@ typedef struct kit_menu_item_opts {
     const char *shortcut;        /* a text at the right instead (an agent's detail, a count) */
     bool checked, disabled, danger;
     const char *brand;           /* an agent's id: its mark (a profile's base's) in the icon's place, a terminal icon when it has none */
+    int badge;                   /* 1..YC_BADGE_COLORS: a swatch of that badge color in the icon's place (a role's color) */
 } kit_menu_item_opts;
 bool kit_menu_item_ex(cui_ctx *ui, const char *label, const kit_menu_item_opts *o);
 #define kit_menu_item(ui, label, ...) kit_menu_item_ex((ui), (label), &(kit_menu_item_opts){ ._ = 0, __VA_ARGS__ })

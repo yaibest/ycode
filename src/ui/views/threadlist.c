@@ -256,6 +256,7 @@ typedef struct {
     bool running;            /* its title shimmers (its mark stays the agent's) */
     double now;
     char agent[48];          /* its agent's id: mark 0 is its mark (look/brandicons.h), else the thread icon */
+    ui_role role;            /* J1: its role's avatar in the mark's place (id "" none) */
     int color;               /* the project's badge (a waiting row) */
     bool selected, hovered, chip, review, two_lines, dim;
     bool review_problems;   /* lint step 3: the turn brought problems: the pill in the warning color */
@@ -263,7 +264,7 @@ typedef struct {
     float ask_right;         /* hovered: where the answers start (last frame's), the request fading before it */
 } row_paint;
 
-static void paint_mark(cui_ctx *ui, int mark, const char *agent, float mx, cui_rect line, float turn) {
+static void paint_mark(cui_ctx *ui, int mark, const char *agent, const ui_role *role, float mx, cui_rect line, float turn) {
     const yc_palette *p = ui_pal();
     float cy = line.y + line.h / 2;
     switch (mark) {
@@ -274,7 +275,8 @@ static void paint_mark(cui_ctx *ui, int mark, const char *agent, float mx, cui_r
         break;
     }
     case 4: ui_icon_git(ui, mx, cy, 0.86f, ui_c(p->text_muted)); break;
-    default:   /* the thread's agent's mark, else a thread's */
+    default:   /* its role's avatar, else the thread's agent's mark, else a thread's */
+        if (role && role->id[0]) { ui_role_avatar(ui, role, mx, cy, 14); break; }
         if (!ui_icon_brand(ui, model_agent_brand(agent), mx - 6.5f, cy - 6.5f, 13, ui_c(p->text_dim))) ui_icon_sessions(ui, mx, cy, 0.86f, ui_c(p->text_dim));
         break;
     }
@@ -286,7 +288,7 @@ static void paint_row(cui_ctx *ui, cui_rect row, void *user) {
     kit_row_band(ui, row, r->selected, false, r->hovered);   /* the list never has the keys */
     yc_color under = r->selected || r->hovered ? kit_item_color(r->selected, false, r->hovered) : p->sidebar_bg;
     cui_rect line = { row.x, row.y + (r->two_lines ? 2 : 0), row.w, UI_TREE_ROW - (r->two_lines ? 2 : 0) };
-    paint_mark(ui, r->mark, r->agent, row.x + 22 + KIT_CHILD_INDENT, line, r->turn);   /* a level in from its group's header */
+    paint_mark(ui, r->mark, r->agent, &r->role, row.x + 22 + KIT_CHILD_INDENT, line, r->turn);   /* a level in from its group's header */
     float lx = row.x + 38 + KIT_CHILD_INDENT, right = row.x + row.w - 16;
     if (r->two_lines) {   /* the project's badge at the right; the request under the title */
         small_badge(ui, right - 14, line.y + line.h / 2, r->color, r->initials);
@@ -408,6 +410,8 @@ static void thread_row(cui_ctx *ui, ui_thread *t, int group, time_t now) {
     if (t->sent_running) TRF(rp.when, sizeof rp.when, chat_sent_running, TN("n", t->sent_running));   /* J19: what it sent out */
     else if (t->sent_all) TRF(rp.when, sizeof rp.when, chat_sent_out, TN("n", t->sent_all));
     snprintf(rp.agent, sizeof rp.agent, "%s", t->agent ? t->agent : "");
+    const ui_role *role = t->role ? ui_role_find(t->role) : NULL;
+    if (role) rp.role = *role;
     rp.running = !waiting(t) && (ui_thread_busy(t) || t->nbg || t->agents_running || (test_running && t->id == test_running));   /* background tasks: still running */
     rp.mark = waiting(t) ? 2 : rp.running ? 0 : t->status == TH_ERROR ? 3 : t->worktree ? 4 : 0;
     rp.now = cui_time(ui);

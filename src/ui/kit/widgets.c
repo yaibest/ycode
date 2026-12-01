@@ -63,8 +63,16 @@ static void paint_menu_mark(cui_ctx *ui, cui_rect r, void *user) {
     ui_icon_brand(ui, m->brand, r.x + 1, r.y + 1, r.w - 2, ui_c(ui_pal()->text_muted));
 }
 
+static void paint_menu_badge(cui_ctx *ui, cui_rect r, void *user) {
+    int c = *(const int *)user;
+    cui_draw_circle(ui, (cui_vec2){ r.x + r.w / 2, r.y + r.h / 2 }, r.w / 2 - 1, ui_c(ui_pal()->badges[(c - 1) % YC_BADGE_COLORS].bg));
+}
+
 bool kit_menu_item_ex(cui_ctx *ui, const char *label, const kit_menu_item_opts *o) {
     const char *keys = o->shortcut ? o->shortcut : ui_keys(o->keys);
+    if (o->badge > 0)
+        return cui_menu_item(ui, label, .icon_paint = paint_menu_badge, .icon_user = &o->badge, .icon_user_size = sizeof o->badge, .shortcut = keys,
+                             .checked = o->checked, .disabled = o->disabled, .danger = o->danger);
     const char *brand = o->brand ? model_agent_brand(o->brand) : NULL;   /* a profile: its base's mark */
     if (o->brand && !(brand && yc_brand_for(brand)))   /* no mark of its own (OMP, one you added) */
         return cui_menu_item(ui, label, .icon = CUI_ICON_TERMINAL, .shortcut = keys, .checked = o->checked, .disabled = o->disabled, .danger = o->danger);
