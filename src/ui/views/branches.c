@@ -47,7 +47,7 @@ static bool matches(const char *name) {
 }
 
 /* an action row: its icon, its name (Winc's picker actions) */
-enum { ACT_PULL, ACT_PUSH, ACT_FETCH, ACT_NEW_BRANCH, ACT_NEW_WORKTREE, ACT_CREATE };
+enum { ACT_PULL, ACT_PUSH, ACT_FETCH, ACT_NEW_BRANCH, ACT_NEW_WORKTREE, ACT_CREATE, ACT_HISTORY };
 typedef struct { int act; char label[160]; bool hovered; } action_paint;
 
 static void paint_action(cui_ctx *ui, cui_rect r, void *user) {
@@ -72,6 +72,11 @@ static void paint_action(cui_ctx *ui, cui_rect r, void *user) {
     case ACT_FETCH: ui_icon_refresh(ui, cx, cy, 0, c); break;
     case ACT_NEW_BRANCH: case ACT_CREATE: ui_icon_plus(ui, cx, cy, 9, c); break;
     case ACT_NEW_WORKTREE: ui_icon_git(ui, cx, cy, 0.8f, c); break;
+    case ACT_HISTORY: {   /* a clock */
+        yc_stroke s[3] = { { YC_STROKE_CIRCLE, { cx, cy, 5.5f, 0, 0 } }, { YC_STROKE_LINE, { cx, cy - 3, cx, cy, 0 } }, { YC_STROKE_LINE, { cx, cy, cx + 2.5f, cy + 1.5f, 0 } } };
+        ui_stroke(ui, s, 3, YC_STROKE_W, c);
+        break;
+    }
     }
     cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, (cui_vec2){ r.x + 30, ui_text_top(ui, CUI_FONT_BODY, UI_FONT, r.y, r.h) }, ui_c(p->text), a->label, -1);
 }
@@ -174,6 +179,7 @@ void ui_branch_card(cui_ctx *ui, int64_t root, cui_rect anchor, bool clicked) {
         if (action(ui, "new-branch", ACT_NEW_BRANCH, TR(branch_new))) { BC.focus = true; }
         if (action(ui, "new-worktree", ACT_NEW_WORKTREE, TR(branch_new_worktree))
 ) { ui_project *pr = model_root_project(root); if (pr) ui_new_thread(pr->id, true); close_card(ui); }
+        if (action(ui, "history", ACT_HISTORY, TR(branch_history))) { ui_history_open(root); close_card(ui); }   /* F7 */
     }
     kit_separator(ui);
     if (res->state == RS_LOADING && !list)   /* placeholder rows until the branches come, from 150 ms on */

@@ -168,3 +168,4 @@ core-auto-bad-name = 自动化要有名字，一行，最多 80 个字符。
 core-auto-bad-prompt = 自动化要写上让它做什么，最多 16 KB。
 core-auto-bad-schedule = 定时不是 cron 的五段（分 时 日 月 星期）。
 core-auto-bad-check = 检查命令太长。
+core-conflict-gone = 文件里已经没有这处冲突了。

@@ -209,6 +209,7 @@ static void group_rows(cui_ctx *ui, int64_t root, int group, const char *title, 
             if (r.on_action == 1) ui_tab_open_file(root, f->path, false);
             else if (r.on_action == 2) ui_ask_discard(root, f->path, untracked(f));
             else if (group >= 0 && over(box, mouse)) set_skip(f->path, !skipped(f->path));
+            else if (f->status == 'U') { ui_git_open_file(i); ui_conflicts_open(root, f->path); }   /* F7: its conflicts, resolved here */
             else ui_git_open_file(i);
         }
         if (r.hovered) {   /* a name and folder that do not fit show whole */

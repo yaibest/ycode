@@ -62,7 +62,10 @@ static const provider PROVIDERS[] = {
     { RK_PROBLEMS, YC_LANE_BULK, true, yc_res_problems, NULL, WATCH_PARENT, ID_ROOT, 0 },   /* lint step 2: a file's, with a checker */
     { RK_THREADSEARCH, YC_LANE_DB, false, yc_res_threadsearch, NULL, WATCH_NONE, ID_NONE, 0 },   /* F3: the conversations' words (FTS5) */
     { RK_BOT, YC_LANE_DB, false, yc_res_bot, NULL, WATCH_NONE, ID_NONE, 0 },
-    { RK_BGOUT, YC_LANE_IO, false, yc_res_bgout, NULL, WATCH_NONE, ID_NONE, 0 },   /* F5: a background task's output, its end */   /* a bot's automations and runs (bot/auto.c) */
+    { RK_BGOUT, YC_LANE_IO, false, yc_res_bgout, NULL, WATCH_NONE, ID_NONE, 0 },   /* F5: a background task's output, its end */
+    { RK_LOG, YC_LANE_GIT, true, yc_res_log, NULL, WATCH_ROOT, ID_ROOT, 1000 },   /* F7 (git/history.c) */
+    { RK_COMMIT, YC_LANE_GIT, true, yc_res_commit, NULL, WATCH_NONE, ID_ROOT, 0 },
+    { RK_CONFLICTS, YC_LANE_IO, false, yc_res_conflicts, NULL, WATCH_PARENT, ID_ROOT, 0 },   /* a bot's automations and runs (bot/auto.c) */
 };
 
 /* how a key's id names its folder: ID_THREAD_FOLDER's (a thread's changes) with turn 0 are the working

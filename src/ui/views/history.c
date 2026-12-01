@@ -1,0 +1,218 @@
+/* F7 in the window: a file's merge conflicts resolved one by one (ours, theirs, both: the core changes the file and,
+ * none left, stages it), or handed to the agent on that folder; and the repository's recent commits, one's patch.
+ * The data are resources (RK_CONFLICTS, RK_LOG, RK_COMMIT: core/git/history.c). Both are dialogs: their content in
+ * their scroll area, their buttons below it. A patch's lines are built only in view (cui_virtual_list). */
+#include "ui/ui_internal.h"
+#include "ui/res.h"
+#include "proto/link.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <yyjson.h>
+
+#define CONFLICT_ROWS 6        /* a side shown: its first lines, the rest "…" */
+#define LOG_ROWS 50
+#define PATCH_LINES 40000      /* a patch's lines indexed (its 512 KB at most); past it not shown */
+#define PATCH_ROW 18.0f
+
+/* ---- conflicts ---- */
+static struct { bool open; int64_t root; char path[1024]; int built; } C;
+
+void ui_conflicts_open(int64_t root, const char *path) {
+    C.open = true;
+    C.root = root;
+    snprintf(C.path, sizeof C.path, "%s", path ? path : "");
+}
+
+static void side(cui_ctx *ui, const char *title, const char *text) {
+    char shown[1024];
+    size_t at = 0;
+    int lines = 0;
+    const char *s = text ? text : "";
+    while (*s && lines < CONFLICT_ROWS && at + 2 < sizeof shown) {
+        if (*s == '\n') lines++;
+        if (lines < CONFLICT_ROWS) shown[at++] = *s;
+        s++;
+    }
+    shown[at] = 0;
+    bool more = *s != 0;
+    cui_column(ui, .width = CUI_FILL, .gap = 2) {
+        kit_text(ui, title, .small = true, .tone = KIT_TONE_MUTED);
+        kit_text(ui, at ? shown : TR(conflict_empty_side), .small = true, .mono = true, .fill = true, .tone = at ? KIT_TONE_TEXT : KIT_TONE_DIM);
+        if (more) kit_text(ui, "\xe2\x80\xa6", .small = true, .tone = KIT_TONE_DIM);
+    }
+}
+
+void ui_conflicts_dialog(cui_ctx *ui) {
+    if (!C.open) return;
+    const ui_res *r = ui_res_use((yc_rkey){ RK_CONFLICTS, C.root, 0, C.path }, YC_PRIO_VISIBLE);
+    yyjson_doc *d = r->blob ? yyjson_read(r->blob, r->n, 0) : NULL;
+    yyjson_val *arr = yyjson_doc_get_root(d);
+    char title[1200];
+    TRF(title, sizeof title, conflict_title, TS("file", C.path));
+    C.built = 0;
+    kit_dialog(ui, title, &C.open, .width = 620, .description = TR(conflict_desc)) {
+        size_t i, n;
+        yyjson_val *b;
+        if (!r->blob) kit_skeleton(ui, "conflicts-wait", 2, 60, 0, KIT_AT_ONCE(cui_time(ui)));
+        else if (!yyjson_arr_size(arr)) kit_text(ui, TR(conflict_none_left), .tone = KIT_TONE_ADDED, .fill = true);
+        yyjson_arr_foreach(arr, i, n, b) {
+            cui_push_id_int(ui, (int)i);
+            int line = (int)yyjson_get_int(yyjson_obj_get(b, "line"));
+            cui_column(ui, .width = CUI_FILL, .gap = 6, .pad_bottom = 10) {
+                kit_text(ui, TRS(conflict_at_line, TN("line", line + 1)), .medium = true);
+                cui_row(ui, .width = CUI_FILL, .gap = 12) {   /* (narrow: each side wraps in its half) */
+                    side(ui, TR(conflict_ours), yyjson_get_str(yyjson_obj_get(b, "ours")));
+                    side(ui, TR(conflict_theirs), yyjson_get_str(yyjson_obj_get(b, "theirs")));
+                }
+                cui_row(ui, .gap = 8) {
+                    int how = -1;
+                    if (kit_button(ui, "ours", TR(conflict_take_ours), KIT_BUTTON_NEUTRAL, true)) how = 0;
+                    if (kit_button(ui, "theirs", TR(conflict_take_theirs), KIT_BUTTON_NEUTRAL, true)) how = 1;
+                    if (kit_button(ui, "both", TR(conflict_take_both), KIT_BUTTON_NEUTRAL, true)) how = 2;
+                    if (how >= 0) {
+                        yc_msg *m = yc_msg_new(CMD_CONFLICT_TAKE);
+                        m->ver = (uint64_t)C.root;
+                        m->s1 = yc_strdup(C.path);
+                        m->i1 = (int)i;   /* (the first one: after each, the list comes again) */
+                        m->seq = how;
+                        yc_core_send(m);
+                    }
+                }
+            }
+            kit_separator(ui);
+            cui_pop_id(ui);
+            C.built++;
+        }
+        kit_dialog_footer(ui) {
+            ui_thread *t = ui_thread_on_root(C.root);
+            if (t && yyjson_arr_size(arr) && kit_button(ui, "agent", TR(conflict_to_agent), KIT_BUTTON_NEUTRAL, !ui_thread_busy(t))) {
+                char msg[1400];
+                TRF(msg, sizeof msg, conflict_agent_message, TS("file", C.path));
+                ui_cmd(CMD_PROMPT, 0, t->id, msg, NULL, 0, 0);
+                ui_select_thread(t->id);
+                C.open = false;
+            }
+            if (kit_button(ui, "close", TR(conflict_close), KIT_BUTTON_PRIMARY, true)) C.open = false;
+        }
+    }
+    yyjson_doc_free(d);
+}
+
+int ui_conflicts_test_built(void) { return C.built; }
+
+/* ---- the recent commits, one's patch ---- */
+typedef struct { char oid[48], shortid[16], author[64], subject[200]; int64_t at; } commit_row;
+static struct {
+    bool open;
+    int64_t root;
+    uint64_t ver;
+    commit_row rows[LOG_ROWS];
+    int n;
+    char shown[48];             /* the commit whose patch is shown, "" the list */
+    uint64_t patch_ver;
+    const char *patch;          /* the resource's text (held by the registry while used) */
+    int lines[PATCH_LINES + 1]; /* each line's start */
+    int nlines;
+} H;
+
+void ui_history_open(int64_t root) {   /* (0: closed) */
+    memset(&H, 0, sizeof H);
+    H.open = root != 0;
+    H.root = root;
+}
+
+static void decode_log(const ui_res *r) {
+    if (!r->blob || r->ver == H.ver) return;
+    H.ver = r->ver;
+    H.n = 0;
+    for (const char *line = r->blob; *line && H.n < LOG_ROWS;) {
+        const char *end = strchr(line, '\n');
+        size_t len = end ? (size_t)(end - line) : strlen(line);
+        const char *f[5] = { line };
+        int k = 1;
+        for (const char *p = line; p < line + len && k < 5; p++) if (*p == '\t') f[k++] = p + 1;
+        if (k == 5) {
+            commit_row *c = &H.rows[H.n++];
+            snprintf(c->oid, sizeof c->oid, "%.*s", (int)(f[1] - f[0] - 1), f[0]);
+            snprintf(c->shortid, sizeof c->shortid, "%.*s", (int)(f[2] - f[1] - 1), f[1]);
+            snprintf(c->author, sizeof c->author, "%.*s", (int)(f[3] - f[2] - 1), f[2]);
+            c->at = atoll(f[3]);
+            snprintf(c->subject, sizeof c->subject, "%.*s", (int)(line + len - f[4]), f[4]);
+        }
+        line = end ? end + 1 : line + len;
+    }
+}
+
+static void index_patch(const ui_res *r) {
+    if (!r->blob || r->ver == H.patch_ver) return;
+    H.patch_ver = r->ver;
+    H.patch = r->blob;
+    H.nlines = 0;
+    const char *s = r->blob;
+    H.lines[H.nlines++] = 0;
+    for (size_t i = 0; i < r->n && H.nlines < PATCH_LINES; i++) if (s[i] == '\n' && i + 1 < r->n) H.lines[H.nlines++] = (int)i + 1;
+    H.lines[H.nlines] = (int)r->n;
+}
+
+static void patch_line(cui_ctx *ui, int k) {
+    const char *s = H.patch + H.lines[k];
+    int len = H.lines[k + 1] - H.lines[k];
+    if (len > 0 && s[len - 1] == '\n') len--;
+    char text[400];
+    snprintf(text, sizeof text, "%.*s", len < 399 ? len : 399, s);
+    int tone = s[0] == '+' && strncmp(s, "+++", 3) ? KIT_TONE_ADDED : s[0] == '-' && strncmp(s, "---", 3) ? KIT_TONE_DELETED
+             : !strncmp(s, "@@", 2) ? KIT_TONE_ACCENT : !strncmp(s, "diff ", 5) || !strncmp(s, "commit ", 7) ? KIT_TONE_TEXT : KIT_TONE_MUTED;
+    cui_box(ui, .width = CUI_FILL, .height = CUI_PX(PATCH_ROW)) { kit_text(ui, text, .small = true, .mono = true, .nowrap = true, .tone = tone); }
+}
+
+void ui_history_dialog(cui_ctx *ui) {
+    if (!H.open) return;
+    const ui_res *log = ui_res_use((yc_rkey){ RK_LOG, H.root, 0, NULL }, YC_PRIO_VISIBLE);
+    decode_log(log);
+    const char *title = TR(history_title);
+    char ctitle[120];
+    if (H.shown[0]) { char s10[11]; snprintf(s10, sizeof s10, "%s", H.shown); TRF(ctitle, sizeof ctitle, history_commit_title, TS("id", s10)); title = ctitle; }
+    kit_dialog(ui, title, &H.open, .width = 760) {
+        if (H.shown[0]) {
+            const ui_res *p = ui_res_use((yc_rkey){ RK_COMMIT, H.root, 0, H.shown }, YC_PRIO_VISIBLE);
+            index_patch(p);
+            if (!p->blob) kit_skeleton(ui, "patch-wait", 6, PATCH_ROW, 0, KIT_AT_ONCE(cui_time(ui)));
+            int first = 0, last = 0;
+            if (!p->blob) H.nlines = 0;
+            float h = (float)H.nlines * PATCH_ROW < 460 ? (float)H.nlines * PATCH_ROW : 460;
+            cui_virtual_list(ui, "patch", H.nlines, PATCH_ROW, CUI_PX(h), &first, &last) {
+                for (int k = first; k < last; k++) patch_line(ui, k);
+            }
+        } else {
+            if (!log->blob) kit_skeleton(ui, "log-wait", 6, 34, 0, KIT_AT_ONCE(cui_time(ui)));
+            else if (!H.n) kit_text(ui, TR(history_none), .tone = KIT_TONE_DIM, .fill = true);
+            for (int i = 0; i < H.n; i++) {
+                commit_row *c = &H.rows[i];
+                cui_push_id_int(ui, i);
+                char when[32], meta[160];
+                struct tm tm;
+                yc_localtime(c->at, &tm);
+                strftime(when, sizeof when, "%Y-%m-%d %H:%M", &tm);
+                snprintf(meta, sizeof meta, "%s \xc2\xb7 %s \xc2\xb7 %s", c->shortid, c->author, when);
+                cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER, .pad_y = 2) {
+                    cui_column(ui, .width = CUI_FILL, .gap = 1) {
+                        kit_text(ui, c->subject, .nowrap = true, .fill = true);
+                        kit_text(ui, meta, .small = true, .tone = KIT_TONE_DIM, .nowrap = true, .fill = true);
+                    }
+                    if (kit_link(ui, "show", TR(history_show))) snprintf(H.shown, sizeof H.shown, "%s", c->oid);
+                }
+                cui_pop_id(ui);
+            }
+        }
+        kit_dialog_footer(ui) {
+            if (H.shown[0] && kit_button(ui, "back", TR(history_back), KIT_BUTTON_GHOST, true)) H.shown[0] = 0;
+            if (kit_button(ui, "close", TR(conflict_close), KIT_BUTTON_PRIMARY, true)) H.open = false;
+        }
+    }
+}
+
+/* self test */
+int ui_history_test(int *patch_lines) { *patch_lines = H.shown[0] ? H.nlines : 0; return H.n; }
+void ui_history_test_show(int i) { if (i >= 0 && i < H.n) snprintf(H.shown, sizeof H.shown, "%s", H.rows[i].oid); }

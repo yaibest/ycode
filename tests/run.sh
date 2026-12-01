@@ -1557,4 +1557,13 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: bgtasks shown=1 listed=1 stopped=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    background tasks: output shown, stopped"
 else echo "FAIL  background tasks: output shown, stopped"; grep "selftest: bgtasks\|Sanitizer\|ERROR\|gave up" <<<"$out" | head -4; fail=1; fi
+# F7: the recent commits and one's patch; a merge conflict resolved (both sides kept, staged) (shots history, conflicts)
+WORK_GH="$WORK/githist"; rm -rf "$WORK_GH"; mkdir -p "$WORK_GH/data"; cp -R "$WORK/proj" "$WORK_GH/proj"; cp "$WORK/data/agents.json" "$WORK_GH/data/"
+(cd "$WORK_GH/proj" && git checkout -q -b other && printf '# demo\nfrom other\n' > README.md && git commit -qam other &&
+    git checkout -q - && printf '# demo\nfrom main\n' > README.md && git commit -qam main && git merge -q other >/dev/null 2>&1) || true
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_GH/proj" YCODE_DATA_DIR="$WORK_GH/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_GITHIST=1 "$BIN" 2>&1)
+if grep -q "selftest: githist listed=1 patch=1 found=1 merged=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    git: recent commits and a patch; a conflict resolved and staged"
+else echo "FAIL  git: history and conflicts"; grep "selftest: githist\|Sanitizer\|ERROR\|gave up" <<<"$out" | head -4; fail=1; fi
 

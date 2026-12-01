@@ -31,6 +31,7 @@
  *     sidebar.c   the sidebar: the project button, then the view (files, search, git), the threads panel at its foot
  *     threadpage.c  C's thread page: the conversation in the middle, the root's panel beside it (tabs, views, launcher)
  *     importview.c  "Import sessions": Claude Code's and Codex's own sessions (RK_IMPORTS), made threads
+ *     history.c     a file's merge conflicts resolved; the recent commits and one's patch (F7)
  *     bots.c        bots: the dialog that makes one, its draft opened once its folder is there; its automations; the tray started
  *   tray/tray.c     ycode-tray, a program of its own (base, proto, os, lang, the socket link; no CUI): the menu bar item
  *     threadlist.c  the thread list: waiting ones pinned (answered in place), then each project's newest
@@ -665,6 +666,13 @@ void ui_bot_automations_dialog(cui_ctx *ui);
 bool ui_bot_test_automations(int64_t bot, int *n, int *runs, int *last_status);
 int ui_bot_test_runs(const char *name, int status);
 void ui_bot_test_edit(void);
+void ui_conflicts_open(int64_t root, const char *path);   /* history.c (F7): a file's conflicts, resolved one by one */
+void ui_conflicts_dialog(cui_ctx *ui);
+int ui_conflicts_test_built(void);
+void ui_history_open(int64_t root);                     /* the recent commits, one's patch */
+void ui_history_dialog(cui_ctx *ui);
+int ui_history_test(int *patch_lines);
+void ui_history_test_show(int i);
 char *ui_tray_exe(void);                                /* bots.c: ycode-tray beside this program, malloc'd */
 void ui_tray_ensure(bool now);                          /* started when it should be there (once; now: again) */   /* self test: opened, what it shows */
 void ui_thread_list_counts(int *waiting, int *running, int *review);  /* what waits for you, runs, waits for review (the panel's header) */

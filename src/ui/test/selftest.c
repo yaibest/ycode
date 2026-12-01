@@ -1239,6 +1239,75 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.0;
             break;
         }
+        if (getenv("YCODE_SELFTEST_GITHIST") && yc_now() - S.step_t > 1.5) {
+            /* F7 (a repository left mid-merge by run.sh: README.md in conflict): the recent commits listed and one's patch
+             * shown (shot history); the conflict listed, both sides kept: the file has both, no markers, and is staged */
+            static int phase, listed, patch, found, merged;
+            static double at;
+            static int64_t root;
+            if (phase == 0) {
+                if (!t) break;
+                root = t->root;
+                ui_history_open(root);
+                at = yc_now(); phase = 1; break;
+            }
+            int lines = 0;
+            if (phase == 1) {
+                if (STILL_WAITING(ui_history_test(&lines) < 2, at, 15)) break;   /* init, main */
+                listed = 1;
+                ui_history_test_show(0);
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {
+                ui_history_test(&lines);
+                if (STILL_WAITING(lines < 5, at, 15)) break;
+                patch = 1;
+                shot("history");
+                phase = 3; break;
+            }
+            if (phase == 3) {
+                if (S.shot_pending) break;
+                ui_history_open(0);
+                ui_conflicts_open(root, "README.md");
+                at = yc_now(); phase = 4; break;
+            }
+            if (phase == 4) {
+                if (STILL_WAITING(ui_conflicts_test_built() < 1, at, 15)) break;
+                found = ui_conflicts_test_built() == 1;
+                shot("conflicts");
+                phase = 5; break;
+            }
+            if (phase == 5) {
+                if (S.shot_pending) break;
+                yc_msg *m = yc_msg_new(CMD_CONFLICT_TAKE);
+                m->ver = (uint64_t)root;
+                m->s1 = yc_strdup("README.md");
+                m->i1 = 0;
+                m->seq = 2;
+                yc_core_send(m);
+                at = yc_now(); phase = 6; break;
+            }
+            if (phase == 6) {
+                char *path = yc_printf("%s/README.md", getenv("YCODE_SELFTEST"));
+                size_t n = 0;
+                char *text = yc_read_file(path, 1 << 16, &n);
+                free(path);
+                bool both = text && strstr(text, "from main") && strstr(text, "from other") && !strstr(text, "<<<<<<<");
+                free(text);
+                char *argv[] = { "git", "diff", "--name-only", "--diff-filter=U", NULL };
+                char *out = NULL;
+                yc_run(getenv("YCODE_SELFTEST"), argv, NULL, &out, 4096);
+                bool staged = out && !*out;
+                free(out);
+                if (STILL_WAITING(!(both && staged), at, 15)) break;
+                merged = 1;
+                phase = 7; break;
+            }
+            fprintf(stderr, "selftest: githist listed=%d patch=%d found=%d merged=%d\n", listed, patch, found, merged);
+            clear_env("YCODE_SELFTEST_GITHIST");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_SEARCHWORDS") && yc_now() - S.step_t > 1.5) {
             /* F3: words only in an old conversation's text (not its title: "two sentence summary" is past the 60 characters of
              * the base thread's first message): found by the thread list's search, opened at that item; then ⌘F there */

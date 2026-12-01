@@ -1,0 +1,149 @@
+/* F7: a repository's recent history and a file's merge conflicts.
+ *   RK_LOG      id a root: its last YC_LOG_MAX commits, a line each "oid \t short \t author \t time (Unix s) \t subject"
+ *   RK_COMMIT   id a root, path an oid: `git show` of it (its message, the files' stat, the patch), cut at YC_COMMIT_MAX
+ *   RK_CONFLICTS id a root, path a file: its conflicts (text/conflict.c), JSON [{line, ours, theirs}], each side cut
+ *   CMD_CONFLICT_TAKE: one block resolved (ours, theirs, both) in the file, written whole (a temporary file renamed over
+ *               it); once none is left, `git add` of it. On the GIT lane, one at a time for a folder. */
+#include "core/core_internal.h"
+#include "core/res.h"
+#include "core/sched.h"
+#include "core/git/gitops.h"
+#include "base/util.h"
+#include "os/proc.h"
+#include "text/conflict.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <yyjson.h>
+
+#define YC_LOG_MAX 50
+#define YC_COMMIT_MAX (512u << 10)    /* a commit's show past it: cut, "…" said at its end */
+#define YC_CONFLICT_SIDE (4u << 10)   /* a side's text shown: its start */
+#define YC_CONFLICT_FILE (8u << 20)   /* a larger file: not looked at for conflicts */
+
+static bool oid_ok(const char *s) {
+    size_t n = s ? strlen(s) : 0;
+    if (n < 4 || n > 64) return false;
+    for (size_t i = 0; i < n; i++) if (!((s[i] >= '0' && s[i] <= '9') || (s[i] >= 'a' && s[i] <= 'f'))) return false;
+    return true;
+}
+
+static bool rel_ok(const char *p) {   /* relative, no "..", no leading "-" (git would read an option) */
+    return p && *p && *p != '/' && *p != '-' && !strstr(p, "..") && !strchr(p, '\n');
+}
+
+char *yc_res_log(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
+    (void)key; (void)extra;
+    char count[16];
+    snprintf(count, sizeof count, "-%d", YC_LOG_MAX);
+    char *argv[] = { "git", "log", count, "--no-color", "--format=%H%x09%h%x09%an%x09%at%x09%s", NULL };
+    char *out = NULL;
+    int rc = yc_run(root, argv, NULL, &out, 1 << 20);
+    if (rc == 128) { free(out); *n = 0; return yc_strdup(""); }   /* not a repository, or no commit yet: none */
+    if (rc != 0 || !out) { free(out); *err = rc ? yc_git_failure(root, rc) : yc_strdup(YC_T("core-git-too-much")); return NULL; }
+    *n = strlen(out);
+    return out;
+}
+
+char *yc_res_commit(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
+    (void)extra;
+    if (!oid_ok(key.path)) { *err = yc_strdup(YC_T("core-load-failed")); return NULL; }
+    char *argv[] = { "git", "show", "--no-color", "--stat", "--patch", "--format=fuller", (char *)key.path, "--", NULL };
+    char *out = NULL;
+    bool cut = false;
+    size_t len = 0;
+    int rc = yc_run_bytes_head(root, argv, &out, &len, YC_COMMIT_MAX, &cut);
+    if (rc != 0 && !cut) { free(out); *err = yc_git_failure(root, rc); return NULL; }
+    if (cut && out) {   /* at a line's end, then a mark */
+        while (len && out[len - 1] != '\n') len--;
+        char *more = realloc(out, len + 8);
+        if (!more) { free(out); *err = yc_strdup(YC_T("core-load-failed")); return NULL; }
+        out = more;
+        memcpy(out + len, "\xe2\x80\xa6\n", 4);
+        len += 4;
+        out[len] = 0;
+    }
+    for (size_t i = 0; out && i < len; i++) if (!out[i]) out[i] = ' ';   /* (a binary's NUL: shown as text) */
+    *n = len;
+    return out ? out : yc_strdup("");
+}
+
+char *yc_res_conflicts(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
+    (void)extra; (void)err;
+    yc_buf out = { 0 };
+    yc_buf_puts(&out, "[]");
+    if (!rel_ok(key.path)) { *n = out.len; return yc_buf_take(&out); }
+    char *path = yc_printf("%s/%s", root, key.path);
+    size_t len = 0;
+    char *text = yc_read_file(path, YC_CONFLICT_FILE, &len);
+    free(path);
+    if (!text) { *n = out.len; return yc_buf_take(&out); }
+    yc_conflict *c = malloc(sizeof *c * YC_CONFLICTS_MAX);
+    if (!c) abort();
+    int k = yc_conflicts(text, len, c, YC_CONFLICTS_MAX);
+    yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *arr = yyjson_mut_arr(d);
+    yyjson_mut_doc_set_root(d, arr);
+    for (int i = 0; i < k; i++) {
+        yyjson_mut_val *o = yyjson_mut_arr_add_obj(d, arr);
+        yyjson_mut_obj_add_int(d, o, "line", c[i].line);
+        size_t on = c[i].ours_end - c[i].ours, tn = c[i].theirs_end - c[i].theirs;
+        yyjson_mut_obj_add_strncpy(d, o, "ours", text + c[i].ours, on > YC_CONFLICT_SIDE ? YC_CONFLICT_SIDE : on);
+        yyjson_mut_obj_add_strncpy(d, o, "theirs", text + c[i].theirs, tn > YC_CONFLICT_SIDE ? YC_CONFLICT_SIDE : tn);
+    }
+    char *json = yyjson_mut_write(d, YYJSON_WRITE_ALLOW_INVALID_UNICODE, n);
+    yyjson_mut_doc_free(d);
+    free(c);
+    free(text);
+    yc_buf_free(&out);
+    return json ? json : yc_strdup("[]");
+}
+
+/* ---- one block resolved ---- */
+typedef struct { int64_t root; char *folder, *rel, *err; int which, how; bool staged; } take_job;
+
+static void take_work(void *u) {
+    take_job *j = u;
+    char *path = yc_printf("%s/%s", j->folder, j->rel);
+    size_t len = 0, m = 0;
+    char *text = yc_read_file(path, YC_CONFLICT_FILE, &len);
+    char *r = text ? yc_conflict_take(text, len, j->which, j->how, &m) : NULL;
+    if (!r) j->err = yc_strdup(YC_T("core-conflict-gone"));
+    else if (!yc_write_atomic(path, r, m)) j->err = yc_t("core-write-failed", path, NULL);
+    else {
+        yc_conflict c[1];
+        if (yc_conflicts(r, m, c, 1) == 0) {   /* none left: marked resolved */
+            char *argv[] = { "git", "add", "--", j->rel, NULL };
+            char *out = NULL;
+            int rc = yc_run(j->folder, argv, NULL, &out, 4096);
+            if (rc) j->err = yc_git_failure(j->folder, rc);
+            else j->staged = true;
+            free(out);
+        }
+    }
+    free(r);
+    free(text);
+    free(path);
+}
+
+static void take_after(void *u, bool ran) {
+    take_job *j = u;
+    if (ran && j->err) yc_toast(j->err, 2);
+    yc_res_invalidate((yc_rkey){ RK_CONFLICTS, j->root, 0, j->rel });
+    if (j->staged) yc_res_invalidate_root(RK_GITSTATUS, j->root);
+    free(j->folder); free(j->rel); free(j->err);
+    free(j);
+}
+
+void yc_conflict_take_cmd(int64_t root, const char *rel, int which, int how) {
+    const char *folder = yc_root_path(root);
+    if (!folder || !rel_ok(rel)) return;
+    take_job *j = calloc(1, sizeof *j);
+    if (!j) abort();
+    j->root = root;
+    j->folder = yc_strdup(folder);
+    j->rel = yc_strdup(rel);
+    j->which = which;
+    j->how = how;
+    yc_sched(&(yc_task_opts){ .lane = YC_LANE_GIT, .prio = YC_PRIO_VISIBLE, .flags = YC_TASK_KEEP, .serial = folder }, take_work, take_after, j);
+}

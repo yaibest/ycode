@@ -31,6 +31,7 @@ void test_store(void);
 void test_bot(void);
 void test_cron(void);
 void test_autostart(void);
+void test_conflict(void);
 void test_proc_speed(void);
 void test_wire(void);
 void test_import(void);

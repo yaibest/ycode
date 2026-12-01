@@ -184,6 +184,8 @@ enum {
                               enabled, precheck (a shell command; not 0 skips the run)}; a bad one refused with a toast */
     CMD_AUTOMATION_DELETE, /* ver the automation (its runs with it) */
     CMD_AUTOMATION_RUN,    /* ver the automation: run now */
+    CMD_CONFLICT_TAKE,     /* ver a root, s1 a file in it, i1 the conflict's index, seq YC_TAKE_* (text/conflict.h): resolved in the
+                              file; none left, `git add` (F7) */
     CMD_BG_STOP,           /* thread, s1 a background task's id (EV_SUMMARY's lines; one marked stoppable): stopped by its agent (F5) */
     /* new kinds go at the end (both enums): a core and a client of different builds number them the same (YC_PROTO_VERSION) */
 };
@@ -295,9 +297,13 @@ enum {
                           last_at}], runs: [{id, automation, name, thread, due, started, ended, status (YC_RUN_*), note}]} (newest 50) */
     RK_BGOUT,          /* id a thread, path a background task's id: the end of its output file (YC_BGOUT_TAIL bytes), as its agent
                           named it (F5; Claude Code's background shells) */
+    RK_LOG, RK_COMMIT, RK_CONFLICTS,   /* F7, below */
     RK_KINDS
 };
 #define YC_BGOUT_TAIL (64u << 10)
+/* F7 (core/git/history.c): RK_LOG id a root: "oid \t short \t author \t time \t subject" a line (the last 50); RK_COMMIT id a
+ * root, path an oid: git show of it (stat and patch, cut at 512 KB); RK_CONFLICTS id a root, path a file: JSON
+ * [{line, ours, theirs}] */
 enum { RES_SNAP = 1, RES_DELTA, RES_SAME, RES_ERROR, RES_GONE };
 /* how soon it is wanted: on screen, likely next, open but not seen (the core's lanes order by it too) */
 enum { YC_PRIO_VISIBLE = 0, YC_PRIO_PREFETCH, YC_PRIO_BACKGROUND };

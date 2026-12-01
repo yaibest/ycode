@@ -34,6 +34,7 @@
  *     gitrepos.c      the repositories inside a folder, a repository's worktrees (the Git view)
  *     worktree.c      a thread's own worktree made on the pool (registered, cancellable, rolled back on failure); a thread's branch
  *     wtname.c        a worktree's branch named from the first message (pure)
+ *     history.c       the recent commits, a commit's patch, a file's conflicts and resolving one (F7)
  *   bot/              bots (docs/design/bot/bot.md)
  *     bot.c           a bot's record and folder (a project of its own): made, deleted, its AGENTS.md before each turn
  *     botfiles.c      a bot's name checked, its AGENTS.md's text, when a schedule runs (pure)
@@ -241,6 +242,7 @@ void yc_auto_set(int64_t id, const char *json); /* CMD_AUTOMATION_SET */
 void yc_auto_delete(int64_t id);                /* CMD_AUTOMATION_DELETE */
 void yc_auto_run_now(int64_t id);               /* CMD_AUTOMATION_RUN */
 int64_t yc_bot_now(void);                       /* the bots' clock (YCODE_NOW_OFFSET moves it on, for the self tests) */
+void yc_conflict_take_cmd(int64_t root, const char *rel, int which, int how);   /* git/history.c (F7): CMD_CONFLICT_TAKE */
 char *yc_bg_output_path(int64_t thread, const char *task);   /* state.c, F5: a background task's output file, NULL none */
 bool yc_bg_stoppable(yc_thread *t, const char *task);
 bool yc_bot_name_ok(const char *name);          /* botfiles.c: letters, digits, spaces, hyphens, CJK; 1-40 characters */
