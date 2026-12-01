@@ -1547,6 +1547,74 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.0;
             break;
         }
+        if (getenv("YCODE_SELFTEST_WTSETUP") && yc_now() - S.step_t > 1.5) {
+            /* worktree step 6 (run.json: "worktree": {"setup": ...}): a new worktree's draft asks first; agreed, the setup runs
+             * in it (it wrote its branch) before the agent; then a setup that fails: the card (shot wt-setup-failed), "go on
+             * without it": the agent runs */
+            static int phase, asked, ran, failed_card, went;
+            static double at;
+            static int64_t th;
+            char *rj = yc_printf("%s/.ycode/run.json", getenv("YCODE_SELFTEST"));
+            if (phase == 0 || phase == 4) {
+                if (!t) { free(rj); break; }
+                char *dir = yc_printf("%s/.ycode", getenv("YCODE_SELFTEST"));
+                yc_mkdirs(dir);
+                free(dir);
+                FILE *f = fopen(rj, "w");
+                if (f) { fputs(phase == 0 ? "{\"worktree\": {\"setup\": \"printf %s \\\"$YCODE_WORKTREE_BRANCH\\\" > setup-ran.txt\"}}"
+                                          : "{\"worktree\": {\"setup\": \"echo broken setup; exit 3\"}}", f); fclose(f); }
+                ui_new_thread(t->project, true);
+                at = yc_now(); phase++;
+            } else if (phase == 1 || phase == 5) {   /* the draft: sent; asked */
+                ui_project *pp = model_project(M.draft_project);
+                ui_thread *d = pp ? model_draft(pp->id, false) : NULL;
+                char cmd[200];
+                bool w, ag;
+                if (!STILL_WAITING(!d || !ui_term_setup(pp->root, cmd, sizeof cmd, &w, &ag) || (phase == 5 && !strstr(cmd, "broken")), at, 15)) {
+                    d->draft_worktree = true;
+                    snprintf(ui_draft(d), UI_DRAFT_CAP, phase == 1 ? "set up then work" : "set up badly then work");
+                    M.select_next_new = pp->id;
+                    ui_send_draft(d, NULL);
+                    if (phase == 1) asked = ui_setup_test_asked();
+                    ui_setup_test_agree();
+                    th = 0;
+                    at = yc_now(); phase++;
+                }
+            } else if (phase == 2) {   /* made, its setup ran, the agent after it */
+                ui_thread *w = model_thread(M.selected);
+                if (w) th = w->id;
+                allow_all(w);
+                if (!STILL_WAITING(!w || !w->worktree || w->turns < 1 || ui_thread_busy(w), at, 30)) {
+                    char *ranf = yc_printf("%s/setup-ran.txt", w->worktree);
+                    size_t n = 0;
+                    char *txt = yc_read_file(ranf, 256, &n);
+                    ran = txt && w->branch && !strcmp(txt, w->branch);
+                    free(txt); free(ranf);
+                    phase = 4;
+                }
+            } else if (phase == 6) {   /* its setup failed: the card */
+                ui_thread *w = model_thread(M.selected);
+                if (!STILL_WAITING(!w || w->wt_state != YC_WT_SETUP_FAILED, at, 30)) {
+                    failed_card = w->wt_error && strstr(w->wt_error, "broken setup");
+                    shot("wt-setup-failed");
+                    phase = 7;
+                }
+            } else if (phase == 7) {
+                if (!S.shot_pending) { ui_cmd(CMD_WORKTREE, 0, M.selected, NULL, NULL, YC_WT_SETUP_SKIP, 0); at = yc_now(); phase = 8; }
+            } else if (phase == 8) {
+                ui_thread *w = model_thread(M.selected);
+                allow_all(w);
+                if (!STILL_WAITING(!w || w->turns < 1 || ui_thread_busy(w), at, 30)) { went = w->wt_state == YC_WT_READY; phase = 9; }
+            } else {
+                remove(rj);
+                fprintf(stderr, "selftest: wtsetup asked=%d ran=%d failed_card=%d went=%d\n", asked, ran, failed_card, went);
+                clear_env("YCODE_SELFTEST_WTSETUP");
+                S.step_t = yc_now() - 1.0;
+            }
+            (void)th;
+            free(rj);
+            break;
+        }
         if (getenv("YCODE_SELFTEST_SEARCHWORDS") && yc_now() - S.step_t > 1.5) {
             /* F3: words only in an old conversation's text (not its title: "two sentence summary" is past the 60 characters of
              * the base thread's first message): found by the thread list's search, opened at that item; then ⌘F there */

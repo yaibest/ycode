@@ -186,3 +186,6 @@ chat-find-close = Close
 chat-background-output = Show its output
 chat-background-stop = Stop it
 chat-background-no-output = No output yet.
+chat-worktree-setup-failed = The worktree is made, but its setup command failed. The message waits.
+chat-worktree-setup-again = Run the setup again
+chat-worktree-setup-skip = Go on without it

@@ -204,11 +204,13 @@ enum { YC_QUEUE_REMOVE = 0, YC_QUEUE_EDIT, YC_QUEUE_SEND_NOW, YC_QUEUE_RESUME };
 enum { YC_MARK_PIN = 0, YC_MARK_ARCHIVE, YC_MARK_SNOOZE };   /* CMD_THREAD_MARK */
 /* a worktree's state (EV_WORKTREE, the worktrees table): being made, there, could not be made (or was cancelled), its
  * folder gone, being deleted, deleted */
-enum { YC_WT_NONE = 0, YC_WT_PREPARING, YC_WT_READY, YC_WT_FAILED, YC_WT_MISSING, YC_WT_DELETING, YC_WT_DELETED };
+enum { YC_WT_NONE = 0, YC_WT_PREPARING, YC_WT_READY, YC_WT_FAILED, YC_WT_MISSING, YC_WT_DELETING, YC_WT_DELETED,
+       YC_WT_SETUP_FAILED /* step 6: made, its setup failed (wait): the message waits; its error the output's end */ };
 /* CMD_WORKTREE's i1 (RECREATE: its folder went, made again). Step 5: APPLY its work into the project's folder as
  * uncommitted changes (seq 1: its own uncommitted changes too), UPDATE it to its base (a merge), MERGE_ABORT that
  * merge left with conflicts. EV_WORKTREE i2: 1 a merge with conflicts in it */
-enum { YC_WT_RETRY = 1, YC_WT_IN_PROJECT = 2, YC_WT_RECREATE = 3, YC_WT_APPLY = 4, YC_WT_UPDATE = 5, YC_WT_MERGE_ABORT = 6 };
+enum { YC_WT_RETRY = 1, YC_WT_IN_PROJECT = 2, YC_WT_RECREATE = 3, YC_WT_APPLY = 4, YC_WT_UPDATE = 5, YC_WT_MERGE_ABORT = 6,
+       YC_WT_SETUP_AGAIN = 7, YC_WT_SETUP_SKIP = 8 /* step 6: its setup run again; or the message goes without it */ };
 #define YC_QUEUE 16            /* messages a thread queues; past it, refused with a toast */
 #define YC_STOP_GRACE 15.0     /* seconds a stop may take before the thread is called unresponsive (YCODE_STOP_GRACE in tests) */
 /* An agent's usage limits as it last said (RK_AGENTOPTS "limits:<agent>", kept across runs): JSON [{name, used, resets}],

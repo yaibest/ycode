@@ -287,6 +287,17 @@ static void parse(const char *text, yc_buf *out, yc_buf *problems) {
     char msg[160];
     while ((k = yyjson_obj_iter_next(&it))) {
         yyjson_val *v = yyjson_obj_iter_get_val(k);
+        if (!strcmp(yyjson_get_str(k), "worktree")) {   /* worktree step 6: {"setup": a command, "wait": true} for a new worktree */
+            const char *setup = yyjson_get_str(yyjson_obj_get(v, "setup"));
+            yyjson_val *wait = yyjson_obj_get(v, "wait");
+            if (!yyjson_is_obj(v) || (yyjson_obj_get(v, "setup") && !setup) || (wait && !yyjson_is_bool(wait))) { problem(problems, YC_T("core-run-bad-worktree")); continue; }
+            if (setup && *setup && strlen(setup) < 1000 && !strpbrk(setup, "\n\r\t")) {   /* a line of its own, its name \x01setup, cwd its wait */
+                yc_buf_puts(out, "\x01setup\t");
+                yc_buf_puts(out, setup);
+                yc_buf_puts(out, wait && !yyjson_get_bool(wait) ? "\t0\t\n" : "\t1\t\n");
+            }
+            continue;
+        }
         if (strcmp(yyjson_get_str(k), "configurations")) { snprintf(msg, sizeof msg, YC_T("core-run-unknown-key") "\x1f%s", yyjson_get_str(k)); problem(problems, msg); continue; }
         if (!yyjson_is_arr(v)) { problem(problems, YC_T("core-run-not-list")); continue; }
         size_t i, max;

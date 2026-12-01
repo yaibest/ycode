@@ -805,7 +805,7 @@ static void cmd_prompt(yc_thread *t, const char *text, const char *files_json) {
         return;
     }
     agent_next_apply(t);   /* G20: a switch chosen happens now */
-    if (t->wt_state == YC_WT_FAILED || ((t->wt_state == YC_WT_PREPARING || t->wt_state == YC_WT_MISSING) && t->wt_wait)) { yc_toast(YC_T("core-worktree-not-ready"), 0); return; }
+    if (t->wt_state == YC_WT_FAILED || ((t->wt_state == YC_WT_PREPARING || t->wt_state == YC_WT_MISSING || t->wt_state == YC_WT_SETUP_FAILED) && t->wt_wait)) { yc_toast(YC_T("core-worktree-not-ready"), 0); return; }
     pending_prompt *p = calloc(1, sizeof *p);
     /* the first message since its agent was switched: the conversation so far goes with it (the item shows the message) */
     if (t->handoff_from >= 0) {
@@ -1131,7 +1131,8 @@ static void handle(yc_msg *m) {
     case CMD_RENAME_THREAD: if (t) yc_ev_title(t, m->s1); break;
     case CMD_REVERT: if (t) cmd_revert(t, m->i1, (m->seq & 1) != 0, (m->seq & 2) != 0); break;   /* seq: 1 keep the files, 2 in a new session */
     case CMD_WORKTREE:
-        if (t && m->i1 >= YC_WT_APPLY) yc_wt_back(t, m->i1, m->seq == 1);   /* step 5 */
+        if (t && (m->i1 == YC_WT_SETUP_AGAIN || m->i1 == YC_WT_SETUP_SKIP)) yc_wt_command(t, m->i1);   /* step 6 */
+        else if (t && m->i1 >= YC_WT_APPLY) yc_wt_back(t, m->i1, m->seq == 1);   /* step 5 */
         else if (t) yc_wt_command(t, m->i1);
         break;
     case CMD_REVEAL: if (m->s1 && *m->s1) yc_reveal_later(m->s1); break;

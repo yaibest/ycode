@@ -312,6 +312,7 @@ void view_frame(cui_ctx *ui) {
     ui_bot_dialog(ui);
     ui_bot_automations_dialog(ui);
     ui_conflicts_dialog(ui);
+    ui_setup_dialog(ui);
     ui_history_dialog(ui);
     ui_import_dialog(ui);
     ui_delete_dialog(ui);

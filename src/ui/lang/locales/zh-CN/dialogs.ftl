@@ -90,3 +90,7 @@ bot-auto-grace = 错过的在几小时内补上
 bot-auto-check = 先检查（可选）
 bot-auto-check-hint = 在 bot 文件夹里运行的 shell 命令；不是 0 就跳过这次
 bot-auto-save = 保存
+dialog-setup-title = 在新工作树里运行这个项目的 setup？
+dialog-setup-desc = 它的 .ycode/run.json 要求每个新工作树在 agent 开始前运行这条命令。命令来自仓库：信任它才运行。你的回答会记住，直到命令改变。
+dialog-setup-run = 运行
+dialog-setup-skip = 不运行，直接创建

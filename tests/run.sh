@@ -1607,4 +1607,11 @@ rm -f "$WORK/proj/pic.png"
 if grep -q "selftest: imgpreview shown=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    a picture's preview decoded by the core"
 else echo "FAIL  picture preview"; grep "selftest: imgpreview\|Sanitizer\|gave up" <<<"$out" | head -3; fail=1; fi
+# worktree step 6: run.json's setup asked for, run in the new worktree before the agent; a failing one's card, gone on
+# without it (shot wt-setup-failed)
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_WTSETUP=1 "$BIN" 2>&1)
+if grep -q "selftest: wtsetup asked=1 ran=1 failed_card=1 went=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    worktree setup: asked, run before the agent; a failure's card"
+else echo "FAIL  worktree setup"; grep "selftest: wtsetup\|Sanitizer\|gave up" <<<"$out" | head -4; fail=1; fi
 

@@ -172,3 +172,6 @@ core-auto-bad-check = The check command is too long.
 core-conflict-gone = That conflict is not in the file any more.
 core-exported = The conversation was saved to { $a }.
 core-image-fetch-failed = The picture could not be fetched.
+core-run-bad-worktree = "worktree" in .ycode/run.json should be an object with "setup" (a command) and "wait" (true or false).
+core-worktree-setup-done = The worktree's setup ran: { $a }
+core-worktree-setup-failed-on = The worktree's setup failed (the agent starts anyway): { $a }

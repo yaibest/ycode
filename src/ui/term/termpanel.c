@@ -282,7 +282,7 @@ static void parse_runs(panel_state *s, const ui_res *res) {
         snprintf(row, sizeof row, "%.*s", (int)n, p);
         char *f[4] = { row, NULL, NULL, NULL };
         for (int k = 1; k < 4; k++) { char *tab = f[k - 1] ? strchr(f[k - 1], '\t') : NULL; if (tab) { *tab = 0; f[k] = tab + 1; } }
-        if (f[1] && f[1][0]) {
+        if (f[1] && f[1][0] && f[0][0] != '\x01') {   /* (\x01setup: the worktree's, not a configuration) */
             run_config *r = &s->runs[s->nruns++];
             snprintf(r->name, sizeof r->name, "%s", f[0]);
             snprintf(r->command, sizeof r->command, "%s", f[1]);
@@ -607,4 +607,35 @@ void ui_term_reclaim(void) {
         term_forget(panels[i].root, -1);
         panels[i] = panels[--npanels];
     }
+}
+
+/* worktree step 6: the folder's run.json "worktree.setup" (RK_RUNCONFIGS' \x01setup line): true with it in cmd, its wait,
+ * and whether the person agreed to it already (approved by the same hash as a configuration: the folder, the command) */
+bool ui_term_setup(int64_t root, char *cmd, size_t cap, bool *wait, bool *agreed) {
+    const ui_res *res = ui_res_use(ui_rkey(RK_RUNCONFIGS, root), YC_PRIO_PREFETCH);
+    const char *at = res->blob ? strstr(res->blob, "\x01setup\t") : NULL;   /* (after "\n" or the problems' \x1e) */
+    if (!at) return false;
+    at += 7;
+    const char *tab = strchr(at, '\t'), *nl = strchr(at, '\n');
+    if (!tab || (nl && tab > nl)) return false;
+    snprintf(cmd, cap, "%.*s", (int)(tab - at), at);
+    *wait = tab[1] != '0';
+    run_config r;
+    memset(&r, 0, sizeof r);
+    snprintf(r.command, sizeof r.command, "%s", cmd);
+    snprintf(r.cwd, sizeof r.cwd, "worktree-setup");
+    char key[17];
+    approval_key(root, &r, key);
+    *agreed = is_approved(key);
+    return true;
+}
+
+void ui_term_setup_agree(int64_t root, const char *cmd) {
+    run_config r;
+    memset(&r, 0, sizeof r);
+    snprintf(r.command, sizeof r.command, "%s", cmd);
+    snprintf(r.cwd, sizeof r.cwd, "worktree-setup");
+    char key[17];
+    approval_key(root, &r, key);
+    approve(key);
 }

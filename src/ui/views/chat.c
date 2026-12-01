@@ -1114,6 +1114,25 @@ static void unresponsive_bar(cui_ctx *ui, ui_thread *t) {
 /* its worktree being made (the first message waits for it): cancel; or it could not be: why, try again, or run in
  * the project's folder instead (never done without asking, docs/design/worktree/model-create.md) */
 static void worktree_bar(cui_ctx *ui, ui_thread *t) {
+    if (t->wt_state == YC_WT_SETUP_FAILED) {   /* step 6: made, its setup failed: its output's end, again or go on without */
+        const yc_palette *sp = ui_pal();
+        cui_column(ui, .width = CUI_FILL, .gap = 6, .pad_x = 12, .pad_y = 8, .radius = 8, .bg = ui_c(yc_alpha(sp->error, 0.08f))) {
+            kit_text(ui, TR(chat_worktree_setup_failed), .tone = KIT_TONE_ERROR, .fill = true);
+            if (t->wt_error && *t->wt_error) {
+                cui_scroll_info si = cui_scroll_get(ui, "setup-out");
+                float h = si.content_h <= 0 ? 20 : si.content_h < 140 ? si.content_h : 140;   /* as high as its text, at most 140 */
+                cui_scroll(ui, .id = "setup-out", .width = CUI_FILL, .height = CUI_PX(h)) {
+                    cui_selectable(ui, "setup-sel") { kit_text(ui, t->wt_error, .small = true, .mono = true, .tone = KIT_TONE_MUTED, .fill = true); }
+                }
+                if (si.content_h > h) cui_scroll_jump(ui, "setup-out", si.content_h - h);   /* its end: where it failed */
+            }
+            cui_row(ui, .width = CUI_FILL, .gap = 8, .justify = CUI_JUSTIFY_END) {
+                if (kit_button(ui, "wt-setup-skip", TR(chat_worktree_setup_skip), KIT_BUTTON_GHOST, true)) ui_cmd(CMD_WORKTREE, 0, t->id, NULL, NULL, YC_WT_SETUP_SKIP, 0);
+                if (kit_button(ui, "wt-setup-again", TR(chat_worktree_setup_again), KIT_BUTTON_NEUTRAL, true)) ui_cmd(CMD_WORKTREE, 0, t->id, NULL, NULL, YC_WT_SETUP_AGAIN, 0);
+            }
+        }
+        return;
+    }
     bool failed = t->wt_state == YC_WT_FAILED || t->wt_state == YC_WT_MISSING;
     bool missing = t->wt_state == YC_WT_MISSING;   /* its folder went: made again, never by itself (a queued message) */
     const yc_palette *p = ui_pal();
@@ -1835,7 +1854,7 @@ void ui_conversation_of(cui_ctx *ui, ui_thread *t, bool focused) {
                 cui_row(ui, .width = CUI_FILL, .justify = CUI_JUSTIFY_CENTER, .pad_x = 24, .pad_bottom = 16, .pad_top = 4) {
                     cui_column(ui, .width = CUI_FILL, .max_width = UI_CONTENT_WIDTH, .gap = 8) {
                         if (body == self && !self->ask_seq) quote_bar(ui, self, cui_selectable_text(ui, "chat-text"));
-                        if (self->wt_state == YC_WT_PREPARING || self->wt_state == YC_WT_FAILED || self->wt_state == YC_WT_MISSING) worktree_bar(ui, self);
+                        if (self->wt_state == YC_WT_PREPARING || self->wt_state == YC_WT_FAILED || self->wt_state == YC_WT_MISSING || self->wt_state == YC_WT_SETUP_FAILED) worktree_bar(ui, self);
                         if (self->unresponsive && ui_thread_busy(self)) unresponsive_bar(ui, self);
                         if (self->nbg || self->nagents) activity_bar(ui, self);
                         if (self->id > 0 && self->ask_seq) ask_card(ui, self, focused);   /* the composer (its draft kept) comes back once it is answered */

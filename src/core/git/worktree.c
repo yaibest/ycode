@@ -5,6 +5,7 @@
  * Never quietly run in the project's folder instead. Location: yc_worktrees_dir()/<repo>-<hash>/t<thread>, branch
  * ycode/t<thread>: never reused (Claude Code keeps sessions by folder). */
 #include "core/core_internal.h"
+#include "os/env.h"
 #include "core/git/gitops.h"
 #include "core/sched.h"
 #include "core/store.h"
@@ -43,11 +44,15 @@ typedef struct {
     int base;
     char *base_name, *from, *carry_ref, *carry_index, *note, *copied;
     bool ok, carry;
+    char *setup, *setup_out, *project_root;   /* step 6: run.json's worktree.setup (agreed to in the window), its output's end */
+    bool setup_wait, setup_failed;
+    int slot;
 } wt_job;
 
 static void job_free(wt_job *j) {
     free(j->repo); free(j->path); free(j->branch); free(j->oid); free(j->ref); free(j->err);
     free(j->base_name); free(j->from); free(j->carry_ref); free(j->carry_index); free(j->note); free(j->copied);
+    free(j->setup); free(j->setup_out); free(j->project_root);
     free(j);
 }
 
@@ -60,7 +65,31 @@ static void read_opts(wt_job *j, const char *opts) {
     if (j->base == BASE_BRANCH) j->base_name = yc_strdup(ref);
     j->carry = yyjson_get_bool(yyjson_obj_get(o, "carry"));
     if (from && *from) j->from = yc_strdup(from);
+    const char *setup = yyjson_get_str(yyjson_obj_get(o, "setup"));
+    yyjson_val *wait = yyjson_obj_get(o, "wait");
+    if (setup && *setup && strlen(setup) < 1000) { j->setup = yc_strdup(setup); j->setup_wait = !yyjson_is_bool(wait) || yyjson_get_bool(wait); }
     yyjson_doc_free(d);
+}
+
+#define SETUP_OUT_KEEP 4096   /* the setup's output kept for the card: its end */
+
+/* step 6 (the pool): run.json's setup in the new worktree, through the shell, with what it may want to know; false failed
+ * (its output's end in setup_out). The task's deadline is each command's (10 minutes) */
+static bool run_setup(wt_job *j) {
+    const char *sh = yc_env_get("SHELL");
+    char *argv[] = { (char *)(sh && *sh ? sh : "/bin/sh"), "-c", j->setup, NULL };
+    char *e1 = yc_printf("YCODE_PROJECT_ROOT=%s", j->project_root ? j->project_root : j->repo), *e2 = yc_printf("YCODE_WORKTREE_PATH=%s", j->path),
+         *e3 = yc_printf("YCODE_WORKTREE_BRANCH=%s", j->branch), *e4 = yc_printf("YCODE_THREAD_ID=%lld", (long long)j->thread),
+         *e5 = yc_printf("YCODE_WORKTREE_SLOT=%d", j->slot);
+    char *env[] = { e1, e2, e3, e4, e5, NULL };
+    char *out = NULL;
+    int rc = yc_run(j->path, argv, env, &out, 1 << 20);
+    size_t n = out ? strlen(out) : 0;
+    free(j->setup_out);
+    j->setup_out = yc_strdup(out && n > SETUP_OUT_KEEP ? out + n - SETUP_OUT_KEEP : out ? out : "");
+    free(out);
+    free(e1); free(e2); free(e3); free(e4); free(e5);
+    return rc == 0;
 }
 
 
@@ -225,6 +254,7 @@ static void create_work(void *u) {
     if (j->carry) { char *del[] = { "git", "update-ref", "-d", j->carry_ref, NULL }; yc_run(j->repo, del, NULL, NULL, 0); }   /* used or not: gone */
     if (!j->err) copy_included(j, src);
     j->ok = !j->err;
+    if (j->ok && j->setup) j->setup_failed = !run_setup(j);   /* step 6: kept either way; a failure the card's */
 }
 
 static void create_after(void *u, bool ran) {
@@ -239,6 +269,14 @@ static void create_after(void *u, bool ran) {
         }
         if (j->note) yc_add_note(t, IT_INFO, j->note);       /* not fetched: the start is as old as it says */
         if (j->copied) yc_add_note(t, IT_INFO, j->copied);   /* .worktreeinclude: what was copied, what not */
+        if (j->setup_failed && j->setup_wait) {   /* step 6: made, but its setup failed: the message waits for the person */
+            set_state(t, YC_WT_SETUP_FAILED, j->setup_out);
+            yc_emit_thread(t);
+            yc_wt_settled(t, false);
+            job_free(j);
+            return;
+        }
+        if (j->setup) { char *n = yc_t(j->setup_failed ? "core-worktree-setup-failed-on" : "core-worktree-setup-done", j->setup, NULL); yc_add_note(t, IT_INFO, n); free(n); }
         set_state(t, YC_WT_READY, NULL);
         yc_emit_thread(t);   /* its folder is there now: the files, the terminal */
         yc_wt_settled(t, true);
@@ -259,6 +297,9 @@ static void start(yc_thread *t, yc_project *p, const char *opts, const char *mes
     j->path = yc_printf("%s/t%lld", parent, (long long)t->id);
     free(parent);
     read_opts(j, opts);
+    j->project_root = yc_strdup(p->path);
+    for (yc_thread *o = CORE.threads; o; o = o->next) if (o != t && o->project == t->project && o->wt_id && o->wt_state != YC_WT_DELETED) j->slot++;
+    j->slot++;   /* (a number for this one among the project's worktrees: ports apart) */
     if (t->branch && !strncmp(t->branch, "ycode", 5)) j->branch = yc_strdup(t->branch);   /* a retry: its name as before */
     else {
         char name[96];
@@ -461,7 +502,38 @@ void yc_wt_back(yc_thread *t, int what, bool with_changes) {
              back_work, back_after, j);
 }
 
+/* step 6: the setup again (its worktree there), on the GIT lane */
+static void setup_work(void *u) { wt_job *j = u; j->setup_failed = !run_setup(j); }
+static void setup_after(void *u, bool ran) {
+    wt_job *j = u;
+    yc_thread *t = yc_thread_get(j->thread);
+    if (t && (t->wt_state == YC_WT_SETUP_FAILED || t->wt_state == YC_WT_PREPARING)) {
+        if (ran && !j->setup_failed) { set_state(t, YC_WT_READY, NULL); yc_wt_settled(t, true); }
+        else set_state(t, YC_WT_SETUP_FAILED, j->setup_out ? j->setup_out : t->wt_error);
+    }
+    job_free(j);
+}
+
 void yc_wt_command(yc_thread *t, int what) {
+    if (t->wt_state == YC_WT_SETUP_FAILED && what == YC_WT_SETUP_SKIP) { set_state(t, YC_WT_READY, NULL); yc_wt_settled(t, true); return; }
+    if (t->wt_state == YC_WT_SETUP_FAILED && what == YC_WT_SETUP_AGAIN) {
+        yc_project *p = yc_project_get(t->project);
+        char *opts = t->wt_id ? yc_store_wt_opts(t->wt_id) : NULL;
+        wt_job *j = calloc(1, sizeof *j);
+        if (!j) abort();
+        j->thread = t->id;
+        read_opts(j, opts);
+        free(opts);
+        if (!j->setup || !p || !t->worktree) { job_free(j); return; }
+        j->repo = yc_strdup(p->path);
+        j->project_root = yc_strdup(p->path);
+        j->path = yc_strdup(t->worktree);
+        j->branch = yc_strdup(t->branch ? t->branch : "");
+        j->slot = 1;
+        set_state(t, YC_WT_PREPARING, NULL);
+        yc_sched(&(yc_task_opts){ .lane = YC_LANE_GIT, .prio = YC_PRIO_VISIBLE, .flags = YC_TASK_KEEP, .seconds = WT_ADD_SECONDS }, setup_work, setup_after, j);
+        return;
+    }
     if (what == YC_WT_RECREATE && t->wt_state == YC_WT_MISSING) { recreate(t); return; }
     if (t->wt_state != YC_WT_FAILED && t->wt_state != YC_WT_MISSING) return;
     if (what == YC_WT_RETRY && t->wt_state == YC_WT_FAILED) {   /* as it was asked (schema 16) */

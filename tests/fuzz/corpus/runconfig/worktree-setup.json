@@ -1,0 +1,1 @@
+{"configurations":[{"name":"a","command":"make"}],"worktree":{"setup":"pnpm install","wait":false}}

@@ -135,3 +135,6 @@ chat-find-close = 关闭
 chat-background-output = 查看输出
 chat-background-stop = 停止它
 chat-background-no-output = 还没有输出。
+chat-worktree-setup-failed = 工作树建好了，但 setup 命令失败了。消息先等着。
+chat-worktree-setup-again = 再运行一次 setup
+chat-worktree-setup-skip = 不管它，继续

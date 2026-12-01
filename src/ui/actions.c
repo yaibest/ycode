@@ -143,6 +143,7 @@ void ui_new_thread(int64_t project, bool worktree) {
     if (bot && bot->agent) yc_replace(&d->agent, bot->agent);   /* a bot's folder: its agent, in its folder (the core holds to it too) */
     if (!d->agent) yc_replace(&d->agent, default_agent());
     d->draft_worktree = !bot && (worktree || (p && p->where_new));   /* the project's last choice (worktree step 4) */
+    if (p) ui_res_refresh(ui_rkey(RK_RUNCONFIGS, p->root));   /* step 6: its run.json's setup as it is now, by the time it is sent */
     if (p && d->draft_worktree) {   /* its start: the project's last, else the setting's */
         bool remembered = p->where_new || p->where_base;
         d->draft_wt_base = remembered ? p->where_base : ui_pref(PREF_WT_START) == 1 ? YC_WT_BASE_REMOTE : YC_WT_BASE_HEAD;
@@ -163,7 +164,7 @@ void ui_new_thread_in(int64_t project, const char *worktree_path) {
 }
 
 /* the draft's worktree options (the core's, CMD_NEW_THREAD's blob): NULL the defaults */
-static char *draft_wt_opts(const ui_thread *d) {
+static char *draft_wt_opts(const ui_thread *d, const char *setup, bool setup_wait) {
     if (!d->draft_worktree && !d->draft_wt_at) return NULL;
     yyjson_mut_doc *doc = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *o = yyjson_mut_obj(doc);
@@ -172,6 +173,7 @@ static char *draft_wt_opts(const ui_thread *d) {
     yyjson_mut_obj_add_str(doc, o, "base", d->draft_wt_base == YC_WT_BASE_REMOTE ? "remote" : d->draft_wt_base == YC_WT_BASE_BRANCH ? "branch" : "head");
     if (d->draft_wt_base == YC_WT_BASE_BRANCH) yyjson_mut_obj_add_strcpy(doc, o, "ref", d->draft_wt_ref);
     if (d->draft_wt_carry) yyjson_mut_obj_add_bool(doc, o, "carry", true);
+    if (setup && *setup) { yyjson_mut_obj_add_strcpy(doc, o, "setup", setup); yyjson_mut_obj_add_bool(doc, o, "wait", setup_wait); }   /* step 6, agreed to */
     }
     yyjson_mut_doc_set_root(doc, o);
     char *s = yyjson_mut_write(doc, 0, NULL);
@@ -207,8 +209,53 @@ void ui_compact(ui_thread *t) {
     t->at_bottom = true;
 }
 
+/* worktree step 6: a project whose run.json has a "worktree.setup": asked once (as a run configuration is) before the
+ * worktree is made; agreed, the command goes in the worktree's options, the core runs it in the new folder */
+static struct { bool open; int64_t project; char cmd[1000]; bool wait; char *files; } SETUP;
+static void send_draft_with(ui_thread *d, const char *files_json, const char *setup, bool setup_wait);
+
 void ui_send_draft(ui_thread *d, const char *files_json) {
     if (!d || !d->is_draft || !ui_draft_has(d)) return;
+    char cmd[1000];
+    bool wait = true, agreed = false;
+    const ui_project *p = model_project(d->project);
+    if (d->draft_worktree && !d->draft_wt_at && p && ui_term_setup(p->root, cmd, sizeof cmd, &wait, &agreed)) {
+        if (agreed) { send_draft_with(d, files_json, cmd, wait); return; }
+        SETUP.open = true;
+        SETUP.project = d->project;
+        snprintf(SETUP.cmd, sizeof SETUP.cmd, "%s", cmd);
+        SETUP.wait = wait;
+        yc_replace(&SETUP.files, files_json);
+        return;
+    }
+    send_draft_with(d, files_json, NULL, false);
+}
+
+void ui_setup_dialog(cui_ctx *ui) {
+    kit_dialog(ui, TR(dialog_setup_title), &SETUP.open, .width = 520, .description = TR(dialog_setup_desc)) {
+        kit_text(ui, SETUP.cmd, .small = true, .mono = true, .fill = true);
+        kit_dialog_footer(ui) {
+            ui_thread *d = model_draft(SETUP.project, false);
+            const ui_project *p = model_project(SETUP.project);
+            if (kit_button(ui, "setup-skip", TR(dialog_setup_skip), KIT_BUTTON_GHOST, true)) { SETUP.open = false; if (d) send_draft_with(d, SETUP.files, NULL, false); }
+            if (kit_button(ui, "setup-run", TR(dialog_setup_run), KIT_BUTTON_PRIMARY, true)) {
+                SETUP.open = false;
+                if (p) ui_term_setup_agree(p->root, SETUP.cmd);
+                if (d) send_draft_with(d, SETUP.files, SETUP.cmd, SETUP.wait);
+            }
+        }
+    }
+}
+void ui_setup_test_agree(void) {   /* self test: as "Run it" */
+    ui_thread *d = model_draft(SETUP.project, false);
+    const ui_project *p = model_project(SETUP.project);
+    SETUP.open = false;
+    if (p) ui_term_setup_agree(p->root, SETUP.cmd);
+    if (d) send_draft_with(d, SETUP.files, SETUP.cmd, SETUP.wait);
+}
+bool ui_setup_test_asked(void) { return SETUP.open; }
+
+static void send_draft_with(ui_thread *d, const char *files_json, const char *setup, bool setup_wait) {
     int64_t project = d->project;
     yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
     m->project = project;
@@ -217,7 +264,7 @@ void ui_send_draft(ui_thread *d, const char *files_json) {
     m->s2 = yc_strdup(ui_draft(d));
     m->s3 = files_json ? yc_strdup(files_json) : NULL;
     m->s4 = model_draft_choices(d);   /* its mode, model and level, from the first turn */
-    char *opts = draft_wt_opts(d);   /* worktree step 3, 4: its start, changes carried, or one there already */
+    char *opts = draft_wt_opts(d, setup, setup_wait);   /* worktree step 3, 4, 6: its start, changes carried, one there already, its setup */
     if (opts) { m->blob = opts; m->nblob = strlen(opts); }
     yc_core_send(m);
     M.select_next_new = project;   /* selected as it comes (model.c) */

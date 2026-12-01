@@ -96,3 +96,7 @@ bot-auto-grace = Catch up a missed one within (hours)
 bot-auto-check = Check first (optional)
 bot-auto-check-hint = A shell command in the bot's folder; not 0 skips the run
 bot-auto-save = Save
+dialog-setup-title = Run this project's setup in the new worktree?
+dialog-setup-desc = Its .ycode/run.json asks for this command to run in each new worktree before the agent starts. It comes from the repository: run it only if you trust it. Your answer is kept until the command changes.
+dialog-setup-run = Run it
+dialog-setup-skip = Create without it

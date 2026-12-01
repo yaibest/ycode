@@ -42,3 +42,11 @@
 - **冲突**：`src/text/conflict.c`（纯函数，`test_conflict`、`fuzz_conflict`）找出 `<<<<<<<` / `=======` / `>>>>>>>` 块（diff3 的 `|||||||` 基线不算进任何一边；块里又出现 `<<<<<<<` 的不算完整的块），解决一块就是用“我的 / 对方的 / 两边都留（我的在前）”替换整块，别的字节不动。资源 `RK_CONFLICTS`（root、文件；IO 车道，文件 8 MB 以内，每边最多 4 KB）列出每块的行号和两边；`CMD_CONFLICT_TAKE` 在 GIT 车道（按文件夹串行，KEEP）读文件、解决、先写临时文件再改名，一块都不剩时 `git add` 标成已解决。Git 视图里冲突文件（U）的行点了打开 diff 的同时打开“X 的冲突”对话框：每块两边各显示前 6 行，三个按钮；底部是“让 agent 解决”（给这个文件夹上的会话发一条固定的话）和“关闭”。
 - **最近的提交**：分支卡片的“历史…”打开对话框：`RK_LOG`（`git log -50`，GIT 车道，仓库变了重算）的每一条（标题、短 id、作者、时间），“查看”看那次提交：`RK_COMMIT`（`git show --stat --patch`，512 KB 截断并注明，oid 只认十六进制）按行着色（加、删、`@@`），只构建看得见的行（`cui_virtual_list`），高度跟内容走、最多 460。
 - 自测 GITHIST（run.sh 在一份复制的仓库里做出一次真实的合并冲突）：提交列出、补丁显示（截图 `history`），冲突列出（截图 `conflicts`），“两边都留”后文件里两边都在、没有标记、已暂存。
+
+## 工作树的 setup（工作树第 6 步的一部分，2026-12-01）
+
+- `.ycode/run.json` 可以写 `"worktree": {"setup": "pnpm install --frozen-lockfile", "wait": true}`（`wait` 默认 true）。core 的解析把它作为一行名字是 `\x01setup` 的特殊配置放进 `RK_RUNCONFIGS`（终端面板的运行配置里不显示），写错了在问题里报。
+- 在新工作树里发草稿时（`ui_send_draft`）：项目有 setup 且这条命令没同意过 → 先问（“在新工作树里运行这个项目的 setup？”，命令原样显示，“运行 / 不运行，直接创建”），同意按“文件夹 + 命令”的哈希记住（和运行配置同一张表，随会话状态保存），命令改了再问。同意了命令放进工作树的选项（`setup`、`wait`），**确认发生在动 git 之前**。打开草稿时刷新一次 `RK_RUNCONFIGS`，发的时候用的是 run.json 当前的内容。agent 经 MCP 开的工作树不跑 setup（core 不知道用户的同意）。
+- core 在 `worktree add`（和带上改动、复制 `.worktreeinclude`）之后，在新工作树里用 `$SHELL -c` 跑它，截止时间是这个任务的 10 分钟，环境变量 `YCODE_PROJECT_ROOT`、`YCODE_WORKTREE_PATH`、`YCODE_WORKTREE_BRANCH`、`YCODE_THREAD_ID`、`YCODE_WORKTREE_SLOT`（这个项目里有工作树的会话数加一，近似“最小空闲序号”，用来错开端口）。输出合并，留最后 4 KB。设计里说在终端标签里跑，这里是子进程，输出显示在卡片上。
+- 成功：对话里加一条“setup 已运行”，消息交给 agent。失败且 `wait`：工作树保留，状态 `YC_WT_SETUP_FAILED`，消息等着；对话里的卡片显示输出的末尾（高度跟内容走，最多 140，滚到末尾）和“再运行一次 setup”（`YC_WT_SETUP_AGAIN`：只跑 setup）、“不管它，继续”（`YC_WT_SETUP_SKIP`）。失败而 `wait` 为 false：记一条说明，照常开始。
+- 自测 WTSETUP（截图 `wt-setup-failed`）；`fuzz_runconfig` 的语料加了 `worktree` 字段。存储页和自动清理还没做。

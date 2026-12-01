@@ -677,6 +677,11 @@ void ui_bot_automations_dialog(cui_ctx *ui);
 bool ui_bot_test_automations(int64_t bot, int *n, int *runs, int *last_status);
 int ui_bot_test_runs(const char *name, int status);
 void ui_bot_test_edit(void);
+bool ui_term_setup(int64_t root, char *cmd, size_t cap, bool *wait, bool *agreed);   /* termpanel.c: run.json's worktree.setup */
+void ui_term_setup_agree(int64_t root, const char *cmd);
+void ui_setup_dialog(cui_ctx *ui);                       /* actions.c: asked before a new worktree runs it */
+void ui_setup_test_agree(void);
+bool ui_setup_test_asked(void);
 void ui_conflicts_open(int64_t root, const char *path);   /* history.c (F7): a file's conflicts, resolved one by one */
 void ui_conflicts_dialog(cui_ctx *ui);
 int ui_conflicts_test_built(void);
