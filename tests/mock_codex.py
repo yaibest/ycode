@@ -172,6 +172,8 @@ for line in sys.stdin:
                 f.write("model=" + str((msg.get("params") or {}).get("model")) + "\n")
         send({"id": rid, "result": {"thread": {"id": MAIN}, "model": (msg.get("params") or {}).get("model") or "mock-codex", "reasoningEffort": "low",
                                     "approvalPolicy": "never", "sandbox": {"type": "workspaceWrite"}}})
+        for name in MCP:   # J42: each server given started, as codex 0.172 reports it
+            note("mcpServer/startupStatus/updated", {"threadId": MAIN, "name": name, "environmentId": None, "status": "ready", "error": None, "failureReason": None})
     elif method == "skills/extraRoots/set":
         ROOTS[:] = (msg.get("params") or {}).get("extraRoots") or []
         send({"id": rid, "result": {}})

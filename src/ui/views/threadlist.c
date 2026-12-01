@@ -192,7 +192,7 @@ void ui_thread_list_counts(int *wait, int *running, int *review) {
     }
 }
 
-static void ago(int64_t then, time_t now, char *out, size_t cap) {
+void ui_ago(int64_t then, int64_t now, char *out, size_t cap) {   /* "now", "5m", "2h"... (shared: ui_internal.h) */
     long d = (long)(now - then);
     if (then <= 0) out[0] = 0;
     else if (d < 60) snprintf(out, cap, "%s", TR(sidebar_ago_now));
@@ -404,7 +404,7 @@ static void thread_row(cui_ctx *ui, ui_thread *t, int group, time_t now) {
     row_paint rp;
     memset(&rp, 0, sizeof rp);
     snprintf(rp.title, sizeof rp.title, "%s", t->title ? t->title : TR(common_thread));
-    ago(t->updated, now, rp.when, sizeof rp.when);
+    ui_ago(t->updated, now, rp.when, sizeof rp.when);
     if (t->sent_running) TRF(rp.when, sizeof rp.when, chat_sent_running, TN("n", t->sent_running));   /* J19: what it sent out */
     else if (t->sent_all) TRF(rp.when, sizeof rp.when, chat_sent_out, TN("n", t->sent_all));
     snprintf(rp.agent, sizeof rp.agent, "%s", t->agent ? t->agent : "");

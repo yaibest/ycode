@@ -15,12 +15,48 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
+#include <uv.h>
 #include <yyjson.h>
 
 #define MCP_CLAUDE_READ (16u << 20)   /* .claude.json read for its servers: past it said so, not read */
 #define MASK "\xe2\x80\xa2\xe2\x80\xa2\xe2\x80\xa2"   /* "•••": a value the window does not get */
 
 static yc_mcp_lib *L;
+
+/* J42: the last status each server was seen with, from the sessions (Claude's system/init, Codex's
+ * mcpServer/startupStatus/updated): at most SEEN_MAX, the oldest replaced; RK_MCP again at most every SEEN_WAIT ms */
+#define SEEN_MAX 64
+#define SEEN_WAIT 300
+typedef struct { char name[64], status[24], error[160]; int64_t thread, at; } seen_t;
+static seen_t seen[SEEN_MAX];
+static int nseen;
+static uv_timer_t seen_timer;
+static bool seen_timer_on, seen_due;
+
+static void seen_fire(uv_timer_t *h) { (void)h; seen_due = false; yc_res_invalidate_kind(RK_MCP); }
+
+void yc_mcp_lib_stop(void) {   /* at shutdown */
+    if (seen_timer_on && !uv_is_closing((uv_handle_t *)&seen_timer)) uv_close((uv_handle_t *)&seen_timer, NULL);
+}
+
+void yc_ev_mcp_status(yc_thread *t, const char *name, const char *status, const char *error) {
+    if (!t || !name || !*name || !status || !strcmp(name, "ycode") || strlen(name) >= sizeof seen[0].name) return;
+    int at = -1, oldest = 0;
+    for (int i = 0; i < nseen; i++) {
+        if (!strcmp(seen[i].name, name)) { at = i; break; }
+        if (seen[i].at < seen[oldest].at) oldest = i;
+    }
+    if (at < 0) at = nseen < SEEN_MAX ? nseen++ : oldest;
+    snprintf(seen[at].name, sizeof seen[at].name, "%s", name);
+    snprintf(seen[at].status, sizeof seen[at].status, "%s", status);
+    snprintf(seen[at].error, sizeof seen[at].error, "%s", error ? error : "");
+    for (char *c = seen[at].error; *c; c++) if (*c == '\t' || *c == '\n' || *c == '\r') *c = ' ';
+    seen[at].thread = t->id;
+    seen[at].at = (int64_t)time(NULL);
+    if (!seen_timer_on) { uv_timer_init(&CORE.loop, &seen_timer); uv_unref((uv_handle_t *)&seen_timer); seen_timer_on = true; }
+    if (!seen_due) { seen_due = true; uv_timer_start(&seen_timer, seen_fire, SEEN_WAIT, 0); }
+}
 
 static yc_mcp_lib *lib(void) {
     if (!L && !(L = calloc(1, sizeof *L))) abort();
@@ -231,6 +267,11 @@ char *yc_mcp_extra(const char *root) {
         free(file);
     }
     if (root && *root) { char *line = yc_printf("repo\t%s/.mcp.json\t-\nproject\t%s\t-\n", root, root); yc_buf_puts(&b, line); free(line); }
+    for (int i = 0; i < nseen; i++) {   /* J42 */
+        char *line = yc_printf("seen\t%s\t%s\t%lld\t%lld\t%s\n", seen[i].name, seen[i].status, (long long)seen[i].thread, (long long)seen[i].at, seen[i].error);
+        yc_buf_puts(&b, line);
+        free(line);
+    }
     char *s = yc_buf_take(&b);
     yc_buf_free(&b);
     return s;
@@ -301,6 +342,27 @@ char *yc_res_mcp(const char *root, yc_rkey key, const char *extra, size_t *n, ch
     free(all);
     yyjson_mut_obj_add_val(d, o, "claude", claude);
     yyjson_mut_obj_add_val(d, o, "repo", repo);
+    yyjson_mut_val *sv = yyjson_mut_obj(d);   /* J42: {name: {status, thread, at, error}}, the last seen */
+    for (const char *p = nl ? nl + 1 : NULL; p && *p;) {
+        size_t len = strcspn(p, "\n");
+        if (!strncmp(p, "seen\t", 5) && len < 400) {
+            char line[400];
+            snprintf(line, sizeof line, "%.*s", (int)(len - 5), p + 5);   /* (after "seen\t", to the line's end) */
+            char *f[5] = { line, NULL, NULL, NULL, NULL };
+            for (int k = 1; k < 5; k++) { f[k] = f[k - 1] ? strchr(f[k - 1], '\t') : NULL; if (f[k]) *f[k]++ = 0; }
+            if (f[1] && f[3]) {
+                yyjson_mut_val *x = yyjson_mut_obj(d);
+                yyjson_mut_obj_add_strcpy(d, x, "status", f[1]);
+                yyjson_mut_obj_add_int(d, x, "thread", strtoll(f[2] ? f[2] : "0", NULL, 10));
+                yyjson_mut_obj_add_int(d, x, "at", strtoll(f[3], NULL, 10));
+                if (f[4] && *f[4]) yyjson_mut_obj_add_strcpy(d, x, "error", f[4]);
+                yyjson_mut_obj_add(sv, yyjson_mut_strcpy(d, f[0]), x);
+            }
+        }
+        p += len;
+        if (*p) p++;
+    }
+    yyjson_mut_obj_add_val(d, o, "seen", sv);
     if (project) yyjson_mut_obj_add_strcpy(d, o, "project", project);
     char *s = yyjson_mut_write(d, 0, n);
     yyjson_mut_doc_free(d);

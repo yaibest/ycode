@@ -300,11 +300,13 @@ bool yc_role_exists(const char *id);
 void yc_skills_sweep(void);                      /* at start: .ycode-tmp-* left */
 /* mcp/mcpstate.c (batch 8 step 5) */
 void yc_mcp_lib_load(void);
+void yc_mcp_lib_stop(void);
 void yc_mcp_command(int op, const char *s1, const char *s2, const char *s3, int i2, const char *blob, size_t nblob);
 char *yc_mcp_extra(const char *root);
 char *yc_mcp_lib_claude_config(const yc_thread *t);   /* Claude: its library servers' --mcp-config file, NULL none */
 void yc_mcp_lib_acp(const yc_thread *t, void *doc, void *servers, bool http);   /* ACP: added to session/new's mcpServers */
-bool yc_mcp_lib_codex(const yc_thread *t, void *doc, void *cfg);   /* Codex: the thread's config's mcp_servers */
+bool yc_mcp_lib_codex(const yc_thread *t, void *doc, void *cfg);
+void yc_ev_mcp_status(yc_thread *t, const char *name, const char *status, const char *error);   /* J42: a server's, as a session saw it */   /* Codex: the thread's config's mcp_servers */
 bool yc_role_mcp_allowed(const yc_thread *t, const char *server);   /* roles.c, J44 */
 bool yc_role_mcp_only(const yc_thread *t);          /* agent/skills.c: the folders to scan and who reads each, on the loop */
 bool yc_role_worktree(const char *role_id);                  /* the roster, a line each (for the agents, English); malloc'd */

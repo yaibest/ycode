@@ -1806,7 +1806,17 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 if (STILL_WAITING(!reply, at, 40)) break;
                 codex = reply && strstr(reply, "echo(expanded)") && strstr(reply, "fs(expanded)");
                 if (!codex && reply) fprintf(stderr, "selftest: mcplib codex reply %s\n", reply);
-                phase = 7; break;
+                ui_settings_open(SET_PAGE_MCP);   /* J42: the status a session saw, on the page */
+                at = yc_now(); phase = 7; break;
+            }
+            if (phase == 7) {
+                const char *st = ui_mcp_test_seen("echo");
+                if (STILL_WAITING(!st || strcmp(st, "ready"), at, 10)) break;
+                codex = codex && st && !strcmp(st, "ready");
+                if (yc_now() - at < 0.5) break;
+                shot("mcp-status");
+                ui_settings_test_close();
+                phase = 8; break;
             }
             fprintf(stderr, "selftest: mcplib own=%d added=%d masked=%d imported=%d given=%d codex=%d\n", own, added, masked, imported, given, codex);
             clear_env("YCODE_SELFTEST_MCPLIB");

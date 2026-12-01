@@ -102,15 +102,6 @@ int ui_import_test(bool go) {
     return V.n;
 }
 
-static void ago(int64_t then, char *out, size_t cap) {
-    long d = (long)(time(NULL) - then);
-    if (then <= 0) out[0] = 0;
-    else if (d < 60) snprintf(out, cap, "%s", TR(sidebar_ago_now));
-    else if (d < 3600) TRF(out, cap, sidebar_ago_minutes, TN("n", d / 60));
-    else if (d < 86400) TRF(out, cap, sidebar_ago_hours, TN("n", d / 3600));
-    else if (d < 7 * 86400) TRF(out, cap, sidebar_ago_days, TN("n", d / 86400));
-    else TRF(out, cap, sidebar_ago_weeks, TN("n", d / (7 * 86400)));
-}
 
 #define IMPORT_ROW_H 52.0f     /* a row: its title and its folder and age */
 #define IMPORT_ROWS_MAX 4096   /* rows matched for the list (the core lists 200) */
@@ -123,7 +114,7 @@ static void row(cui_ctx *ui, const import_row *r, int i) {
         cui_column(ui, .width = CUI_FILL, .gap = 2) {
             kit_text(ui, r->title[0] ? r->title : r->session, .medium = true, .nowrap = true, .fill = true);
             char when[48], meta[1200];
-            ago(r->mtime, when, sizeof when);
+            ui_ago(r->mtime, time(NULL), when, sizeof when);
             snprintf(meta, sizeof meta, "%s  ·  %s", r->folder, when);
             kit_text(ui, meta, .small = true, .tone = KIT_TONE_MUTED, .nowrap = true, .fill = true);
         }

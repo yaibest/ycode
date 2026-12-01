@@ -1227,6 +1227,7 @@ static void cmd_quit(void) {
     }
     yc_term_close_all();
     yc_mcp_stop();
+    yc_mcp_lib_stop();
     yc_files_shutdown();
     yc_themes_stop();   /* S6: its watch, so the loop can end */
     yc_sched_shutdown();   /* what waits goes (but saves, commits, checkpoints); running commands stop */

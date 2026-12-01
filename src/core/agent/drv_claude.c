@@ -584,6 +584,9 @@ static void on_system(yc_thread *t, yyjson_val *msg) {
         yc_files_free(s->first_files);
         s->first_files = NULL;
         yc_ev_session(t, yc_jstr(msg, "session_id"));
+        yyjson_val *sv;   /* J42: its MCP servers' status ([{name, status}], checked with 2.1.319) */
+        size_t si, smax;
+        yyjson_arr_foreach(yyjson_obj_get(msg, "mcp_servers"), si, smax, sv) yc_ev_mcp_status(t, yc_jstr(sv, "name"), yc_jstr(sv, "status"), NULL);
         if (yc_jstr(msg, "model")) yc_replace(&s->model, yc_jstr(msg, "model"));
         if (yc_jstr(msg, "permissionMode")) yc_replace(&s->mode, yc_jstr(msg, "permissionMode"));
         if (!s->have_commands) {   /* its slash commands' names, until the list with descriptions comes */

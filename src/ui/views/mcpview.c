@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <yyjson.h>
 
 #define MASK "\xe2\x80\xa2\xe2\x80\xa2\xe2\x80\xa2"
@@ -33,6 +34,16 @@ static void decode(const ui_res *r) {
     MP.nlib = (int)yyjson_arr_size(yyjson_obj_get(root, "library"));
     MP.nclaude = (int)yyjson_arr_size(yyjson_obj_get(root, "claude"));
     MP.nrepo = (int)yyjson_arr_size(yyjson_obj_get(root, "repo"));
+}
+
+static void seen_of(const char *name, char *out, size_t cap) {   /* J42: " · ready 5m" as a session saw it last */
+    yyjson_val *x = yyjson_obj_get(yyjson_obj_get(yyjson_doc_get_root(MP.doc), "seen"), name ? name : "");
+    const char *st = yyjson_get_str(yyjson_obj_get(x, "status")), *err = yyjson_get_str(yyjson_obj_get(x, "error"));
+    size_t k = strlen(out);
+    if (!st || k + 4 >= cap) return;
+    char when[32];
+    ui_ago(yyjson_get_sint(yyjson_obj_get(x, "at")), time(NULL), when, sizeof when);
+    snprintf(out + k, cap - k, " \xc2\xb7 %s %s%s%s", st, when, err ? " \xc2\xb7 " : "", err ? err : "");
 }
 
 static void what_of(yyjson_val *o, char *out, size_t cap) {   /* "stdio · python3 -m x" / "http · https://…" */
@@ -141,6 +152,7 @@ static void library_rows(cui_ctx *ui, yyjson_val *arr) {
         char what[800];
         what_of(o, what, sizeof what);
         if (yyjson_is_true(yyjson_obj_get(o, "from_claude"))) { size_t k = strlen(what); snprintf(what + k, sizeof what - k, " \xc2\xb7 %s", TR(mcp_from_claude)); }
+        seen_of(name, what, sizeof what);
         bool on = !yyjson_is_false(yyjson_obj_get(o, "enabled"));
         cui_push_id_int(ui, (int)i);
         kit_setting_begin_ex(ui, "srv", name ? name : "?", &(kit_setting_opts){ .description = what });
@@ -170,8 +182,9 @@ static void others_rows(cui_ctx *ui, yyjson_val *arr, bool importable, const cha
     size_t i, n;
     yyjson_arr_foreach(arr, i, n, o) {
         const char *name = yyjson_get_str(yyjson_obj_get(o, "name"));
-        char what[700];
+        char what[800];
         what_of(o, what, sizeof what);
+        seen_of(name, what, sizeof what);
         cui_push_id_int(ui, 2000 + (int)i);
         kit_setting_begin_ex(ui, "own", name ? name : "?", &(kit_setting_opts){ .description = what });
         if (importable && yyjson_is_true(yyjson_obj_get(o, "in_ycode"))) kit_text(ui, TR(mcp_in_ycode), .small = true, .tone = KIT_TONE_DIM);
@@ -220,6 +233,7 @@ void ui_mcp_page(cui_ctx *ui) {
 
 /* self test */
 int ui_mcp_test(int *claude) { *claude = MP.nclaude; return MP.nlib; }
+const char *ui_mcp_test_seen(const char *name) { return MP.doc ? yyjson_get_str(yyjson_obj_get(yyjson_obj_get(yyjson_obj_get(yyjson_doc_get_root(MP.doc), "seen"), name), "status")) : NULL; }
 void ui_mcp_test_add(const char *name, const char *command, const char *env) {
     memset(&ED, 0, sizeof ED);
     snprintf(ED.name, sizeof ED.name, "%s", name);
