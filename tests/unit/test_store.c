@@ -12,13 +12,14 @@
 #include <unistd.h>
 #endif
 
-typedef struct { int n; int64_t wt[8]; int state[8]; char want[8][64]; } seen;
+typedef struct { int n; int64_t wt[8], id[8]; int state[8]; char want[8][64]; } seen;
 
 static void on_project(void *u, int64_t id, const char *name, const char *path) { (void)u; (void)id; (void)name; (void)path; }
 static void on_thread(void *u, const yc_thread_row *r) {
     seen *s = u;
     if (s->n == 8) return;
     s->wt[s->n] = r->worktree_id;
+    s->id[s->n] = r->id;
     s->state[s->n] = r->worktree_state;
     snprintf(s->want[s->n], sizeof s->want[0], "%s", r->want_config ? r->want_config : "");
     s->n++;
@@ -44,7 +45,7 @@ void test_store(void) {
     /* a database at schema 10: what 11 adds taken away, two threads in one worktree, one in another, one in none */
     CHECK(yc_store_open(path));
     yc_store_close();
-    raw(path, "DROP TRIGGER items_fts_ai; DROP TRIGGER items_fts_ad; DROP TRIGGER items_fts_au; DROP TABLE items_fts; DROP TABLE worktrees; ALTER TABLE threads DROP COLUMN worktree_id; ALTER TABLE threads DROP COLUMN refs_ns; ALTER TABLE threads DROP COLUMN agent_next; ALTER TABLE threads DROP COLUMN origin;"
+    raw(path, "DROP TRIGGER items_fts_ai; DROP TRIGGER items_fts_ad; DROP TRIGGER items_fts_au; DROP TABLE items_fts; DROP TABLE worktrees; ALTER TABLE threads DROP COLUMN deleted; ALTER TABLE projects DROP COLUMN deleted; ALTER TABLE threads DROP COLUMN worktree_id; ALTER TABLE threads DROP COLUMN refs_ns; ALTER TABLE threads DROP COLUMN agent_next; ALTER TABLE threads DROP COLUMN origin;"
               "ALTER TABLE threads DROP COLUMN resume_at; ALTER TABLE threads DROP COLUMN limit_until; ALTER TABLE threads DROP COLUMN limit_item; PRAGMA user_version = 10;"
               "INSERT INTO projects(id, name, path) VALUES(1, 'p', '/p');"
               "INSERT INTO threads(id, project_id, title, branch, worktree, created) VALUES(1, 1, 'a', 'ycode/thread-1', '/w/one', 1),"
@@ -85,6 +86,18 @@ void test_store(void) {
     yc_store_delete_thread(a);
     int64_t b = yc_store_add_thread(1, "y", "mock");
     CHECK(a > 4 && b == a + 1);
+    {   /* C7: a deleted thread's items go a step at a time; it is not loaded meanwhile, and gone at the end */
+        for (int i = 0; i < 1200; i++) { yc_item_row ir = { b, i + 1, 2, 0, 0, "x", NULL, NULL, NULL, false }; yc_store_put_item(&ir); }
+        yc_store_delete_thread(b);
+        int steps = 0;
+        while (yc_store_purge_step() && steps < 100) steps++;
+        CHECK(steps >= 3 && steps < 100);   /* 1200 items: three steps of 500, then the thread */
+        seen s2 = { 0 };
+        yc_store_load(&(yc_store_load_cb){ on_project, on_thread }, &s2);
+        bool there = false;
+        for (int i = 0; i < s2.n; i++) there |= s2.id[i] == b;
+        CHECK(!there);
+    }
     /* F3: the search. The old items once backfilled (not before), any script; a new one at once; one written over: its new
      * words, not its old; a query under 3 characters finds nothing; a tool's text is not searched */
     fts_n = 0;

@@ -249,7 +249,31 @@ static void migrate(void) {
         "CREATE INDEX IF NOT EXISTS bot_runs_bot ON bot_runs(bot_id, id)",
         "PRAGMA user_version = 19",
     };
-    if (user_version() < 19) migrate_to(19, to19, sizeof to19 / sizeof to19[0]);
+    if (user_version() < 19 && !migrate_to(19, to19, sizeof to19 / sizeof to19[0])) return;
+    /* 20 (C7): a thread or project deleted is marked so at once (gone from the list) and its rows removed a few at a time
+     * (yc_store_purge_step), the rest at the next start */
+    static const char *const to20[] = {
+        "ALTER TABLE threads ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE projects ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0",
+        "PRAGMA user_version = 20",
+    };
+    if (user_version() < 20) migrate_to(20, to20, sizeof to20 / sizeof to20[0]);
+}
+
+/* C7: a deleted thread's items, YC_PURGE_ROWS at a time (a small write on the loop), then the thread itself (its
+ * checkpoints' rows with it), then a deleted project with no threads left; false when nothing is left to remove */
+#define YC_PURGE_ROWS 500
+bool yc_store_purge_step(void) {
+    sqlite3_stmt *st = prep("DELETE FROM items WHERE rowid IN (SELECT i.rowid FROM items i JOIN threads t ON t.id = i.thread_id WHERE t.deleted = 1 LIMIT ?)");
+    sqlite3_bind_int(st, 1, YC_PURGE_ROWS);
+    step_done(st);
+    if (sqlite3_changes(db) > 0) return true;
+    st = prep("DELETE FROM threads WHERE id IN (SELECT id FROM threads WHERE deleted = 1 LIMIT 50)");
+    step_done(st);
+    if (sqlite3_changes(db) > 0) return true;
+    st = prep("DELETE FROM projects WHERE deleted = 1 AND NOT EXISTS (SELECT 1 FROM threads WHERE threads.project_id = projects.id)");
+    step_done(st);
+    return sqlite3_changes(db) > 0;
 }
 
 /* ---- automations and runs (schema 19, core/bot/auto.c) ---- */
@@ -450,7 +474,7 @@ bool yc_store_search(const char *query, int64_t thread, int limit, void (*hit)(v
     const char *sql = thread
         ? "SELECT i.thread_id, i.seq, i.text FROM items_fts f JOIN items i ON i.rowid = f.rowid WHERE items_fts MATCH ? AND i.thread_id = ?"
           " ORDER BY i.seq LIMIT ?"
-        : "SELECT i.thread_id, i.seq, i.text FROM items_fts f JOIN items i ON i.rowid = f.rowid JOIN threads t ON t.id = i.thread_id"
+        : "SELECT i.thread_id, i.seq, i.text FROM items_fts f JOIN items i ON i.rowid = f.rowid JOIN threads t ON t.id = i.thread_id AND t.deleted = 0"
           " WHERE items_fts MATCH ? AND COALESCE(t.parent, 0) = 0 AND ? = 0 ORDER BY f.rank LIMIT ?";
     sqlite3_stmt *st = NULL;
     bool ok = sqlite3_prepare_v2(rd, sql, -1, &st, NULL) == SQLITE_OK;
@@ -494,11 +518,11 @@ void yc_store_begin(void) { exec("BEGIN"); }
 void yc_store_commit(void) { exec("COMMIT"); }
 
 void yc_store_load(const yc_store_load_cb *cb, void *u) {
-    sqlite3_stmt *st = prep("SELECT id, name, path FROM projects ORDER BY id");
+    sqlite3_stmt *st = prep("SELECT id, name, path FROM projects WHERE deleted = 0 ORDER BY id");
     while (st && sqlite3_step(st) == SQLITE_ROW) cb->project(u, sqlite3_column_int64(st, 0), col(st, 1), col(st, 2));
     sqlite3_finalize(st);
     st = prep("SELECT id, project_id, title, agent_id, session_id, branch, worktree, updated, turns, items, last_seq, review, usage, parent, parent_seq, queue, pinned, archived, snooze_until, handoff, handoff_from, parked, want_config, worktree_id, refs_ns, agent_next, origin, resume_at, limit_until, limit_item, (SELECT base_oid FROM worktrees WHERE worktrees.id = threads.worktree_id),"
-              " (SELECT state FROM worktrees WHERE worktrees.id = threads.worktree_id) FROM threads"
+              " (SELECT state FROM worktrees WHERE worktrees.id = threads.worktree_id) FROM threads WHERE deleted = 0"
               " ORDER BY updated DESC, id DESC");
     while (st && sqlite3_step(st) == SQLITE_ROW) {
         yc_thread_row r = { sqlite3_column_int64(st, 0), sqlite3_column_int64(st, 1), sqlite3_column_int64(st, 7), col(st, 2), col(st, 3),
@@ -594,8 +618,8 @@ int64_t yc_store_add_project(const char *name, const char *path) {
     return sqlite3_last_insert_rowid(db);
 }
 
-void yc_store_delete_project(int64_t id) {
-    sqlite3_stmt *st = prep("DELETE FROM projects WHERE id = ?");
+void yc_store_delete_project(int64_t id) {   /* C7: marked; removed by the purge once its threads are */
+    sqlite3_stmt *st = prep("UPDATE projects SET deleted = 1 WHERE id = ?");
     sqlite3_bind_int64(st, 1, id);
     step_done(st);
 }
@@ -642,7 +666,7 @@ void yc_store_set_review(int64_t thread, const char *review) {
 }
 
 void yc_store_delete_thread(int64_t id) {
-    sqlite3_stmt *st = prep("DELETE FROM threads WHERE id = ? OR parent = ?");   /* its sub-agents' with it */
+    sqlite3_stmt *st = prep("UPDATE threads SET deleted = 1 WHERE id = ? OR parent = ?");   /* its sub-agents' with it; C7: its rows later */
     sqlite3_bind_int64(st, 1, id);
     sqlite3_bind_int64(st, 2, id);
     step_done(st);

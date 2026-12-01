@@ -211,6 +211,7 @@ void yc_settings_free(void);
 yc_project *yc_project_get(int64_t id);
 yc_project *yc_add_project_named(const char *path, const char *name);   /* core.c: NULL name its folder's; NULL when one already */
 void yc_remove_project(int64_t id);             /* its threads with it */
+void yc_purge_kick(void);                        /* core.c (C7): deleted rows removed a step at a time from now */
 
 /* bots (bot/bot.c), the loop's */
 void yc_bots_load(void);                        /* at start, after the projects */

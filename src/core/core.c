@@ -156,6 +156,7 @@ void yc_thread_delete(yc_thread *t) {
     yc_project *p = yc_project_get(t->project);
     if (p) yc_job_drop_refs(t, p->path);   /* B1: its checkpoints go with it (the refs are the repository's, worktrees share them) */
     yc_store_delete_thread(t->id);
+    yc_purge_kick();   /* C7: its rows a step at a time */
     delete_thread(t);
     yc_term_reclaim();
 }
@@ -173,6 +174,7 @@ void yc_remove_project(int64_t id) {
             break;
         }
     yc_store_delete_project(id);
+    yc_purge_kick();
     yc_msg *g = yc_msg_new(EV_PROJECT_GONE);
     g->project = id;
     yc_emit(g);
@@ -990,6 +992,21 @@ static uv_timer_t fts_timer;
 static void fts_tick(uv_timer_t *h) {
     if (CORE.quitting || !yc_store_fts_backfill()) { uv_timer_stop(h); uv_close((uv_handle_t *)h, NULL); }
 }
+/* C7: deleted threads' and projects' rows, a step each PURGE_TICK_MS while some are left (at start: what the last run
+ * left), never all at once on the loop */
+#define PURGE_TICK_MS 100
+static uv_timer_t purge_timer;
+static bool purge_on, purge_inited;
+static void purge_tick(uv_timer_t *h) {
+    if (CORE.quitting || !yc_store_purge_step()) { uv_timer_stop(h); purge_on = false; }
+}
+void yc_purge_kick(void) {
+    if (purge_on || CORE.quitting) return;
+    if (!purge_inited) { uv_timer_init(&CORE.loop, &purge_timer); uv_unref((uv_handle_t *)&purge_timer); purge_inited = true; }
+    purge_on = true;
+    uv_timer_start(&purge_timer, purge_tick, PURGE_TICK_MS, PURGE_TICK_MS);
+}
+
 static void fts_backfill_start(void) {
     uv_timer_init(&CORE.loop, &fts_timer);
     uv_unref((uv_handle_t *)&fts_timer);   /* it never keeps the loop */
@@ -1381,6 +1398,7 @@ static void core_main(void *arg) {
     yc_provider_sweep();
     yc_settings_load();
     fts_backfill_start();   /* F3: the conversations of before the search, indexed a few at a time */
+    yc_purge_kick();        /* C7: what the last run left deleted */
     if (!ENV.apart) env_arrived();   /* a client's first view is sent when it says hello (yc_greet) */
     uv_run(&CORE.loop, UV_RUN_DEFAULT);   /* commands that need the environment wait for it there (on_env_ready) */
     uv_run(&CORE.loop, UV_RUN_DEFAULT);   /* agents and shells finish exiting */

@@ -97,6 +97,7 @@ char *yc_store_bot_json(int64_t bot, size_t *n);       /* RK_BOT, any thread: {a
 
 int64_t yc_store_add_project(const char *name, const char *path);
 void yc_store_delete_project(int64_t id);
+bool yc_store_purge_step(void);   /* C7: deleted threads' rows removed a step at a time; false when none is left */
 int64_t yc_store_add_thread(int64_t project, const char *title, const char *agent);
 void yc_store_update_thread(int64_t id, const char *title, const char *agent, const char *session,
                             const char *branch, const char *worktree);
