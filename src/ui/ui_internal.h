@@ -626,6 +626,7 @@ bool ui_chrome_test_status_file(void);         /* chrome.c, self test: the statu
 bool ui_git_test_review(bool *revert_shown);   /* the review bar was built last frame; with Undo this turn */
 void ui_git_test_review_click(int which);      /* 0 Accept, 1 Undo, 2 Continue, as a click next frame */
 void ui_palette_open(cui_ctx *ui);   /* picker.c: ⇧⌘P, the picker on its commands */
+void ui_menubar_frame(cui_ctx *ui);   /* picker.c: the commands as macOS menus (L7), a pick run; each frame */
 unsigned ui_chat_test_card_frames(void);                 /* chat.c, self test: frames the request card was built in */
 int ui_chat_test_asks_answered(void);                    /* requests answered from the card */
 const char *ui_chat_test_group(int *built);             /* the last tool run's row as built; runs built last frame */

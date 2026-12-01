@@ -57,3 +57,10 @@ cmd-end-core = End the background process (it does not answer)
 cmd-new-bot = New bot
 cmd-bot-automations = Bot automations
 cmd-export = Export the conversation as Markdown
+
+# the macOS menu bar (L7): ycode's menus, between its application menu and Window
+menu-file = File
+menu-edit = Edit
+menu-view = View
+menu-go = Go
+menu-thread = Thread

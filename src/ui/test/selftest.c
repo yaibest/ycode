@@ -9,6 +9,7 @@
 #include "os/notify.h"
 #include "os/perms.h"
 #include "os/daemon.h"
+#include "os/menubar.h"
 #include "proto/link.h"
 #include <cui/cui_render.h>
 #include <uv.h>
@@ -3600,6 +3601,29 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 2) { cui_input_key(ui, CUI_KEY_ESCAPE, true, 0); phase = 3; break; }
             fprintf(stderr, "selftest: projmenu shot\n");
             clear_env("YCODE_SELFTEST_PROJMENU");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_MENUBAR") && yc_now() - S.step_t > 1.5) {   /* L7: the commands as macOS menus; one picked runs */
+            static int phase, menus = -1, picked, ran;
+            static char titles[160];
+            static double at;
+            if (phase == 0) {
+                menus = yc_menubar_test(titles, sizeof titles);
+                if (menus < 0) { phase = 9; break; }   /* (no menu bar here) */
+                if (ui_picker_shown()) break;
+                picked = yc_menubar_test_pick(yc_tr(TR_menu_go), yc_tr(TR_cmd_go_to_file));
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if (STILL_WAITING(!ui_picker_shown(), at, 5)) break;
+                ran = ui_picker_shown();
+                shot("menubar");
+                phase = 9; break;
+            }
+            if (S.shot_pending) break;
+            fprintf(stderr, "selftest: menubar menus=%d titles=%s picked=%d ran=%d\n", menus, titles, picked, ran);
+            clear_env("YCODE_SELFTEST_MENUBAR");
             S.step_t = yc_now() - 1.6;
             break;
         }

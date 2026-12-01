@@ -780,6 +780,14 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: dialog shot" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    a dialog"
 else echo "FAIL  a dialog"; grep "selftest: dialog\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+# L7: the commands as macOS menus (File, Edit, View, Go, Thread), one picked from the menu runs (Go to file opens the
+# picker); shot menubar. No system menu bar elsewhere: skipped
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_LANG=en-US YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_MENUBAR=1 "$BIN" 2>&1)
+if grep -q "selftest: menubar menus=-1" <<<"$out"; then echo "skip  menu bar (no system menu bar here)"
+elif grep -q "selftest: menubar menus=5 titles=File|Edit|View|Go|Thread picked=1 ran=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    menu bar: the commands in menus, one picked runs"
+else echo "FAIL  menu bar"; grep "selftest: menubar\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # the Git view with other repositories inside the folder (one with changes, one without) and a second
 # worktree: this repository's changes under its row, the others after, the worktrees above the card;
 # untracked files start unticked and the nested repositories are never among this one's files (shot git-repos)

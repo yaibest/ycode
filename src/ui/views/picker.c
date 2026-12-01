@@ -13,6 +13,8 @@
  * files opened last first, the first marked "Recently opened". The card grows
  * in from 95% and fades in over 220 ms, and fades out over 150 ms
  * (animation.rs dialog_curve, DIALOG_IN and DIALOG_OUT). */
+#include "os/menubar.h"
+#include "os/wake.h"
 #include "ui/ui_internal.h"
 #include "proto/link.h"
 #include "text/fuzzy.h"
@@ -127,52 +129,54 @@ static void c_caret_snappy(cui_ctx *ui) { (void)ui; ui_pref_set(PREF_CARET, 1); 
 static void c_caret_gliding(cui_ctx *ui) { (void)ui; ui_pref_set(PREF_CARET, 2); }
 static void c_agents(cui_ctx *ui) { (void)ui; ui_cmd(CMD_REFRESH_AGENTS, 0, 0, NULL, NULL, 0, 0); }
 
-static const struct { int name; int keys; void (*run)(cui_ctx *); } commands[] = {   /* keys: the shortcut table's (keys.c), UI_K_NONE none */
-    { TR_cmd_new_thread, UI_K_NEW_THREAD, c_new_thread },
-    { TR_chat_compact_now, UI_K_NONE, c_compact },
-    { TR_cmd_new_worktree, UI_K_NONE, c_new_worktree },
-    { TR_cmd_add_project, UI_K_NONE, c_add_project },
-    { TR_cmd_new_bot, UI_K_NONE, c_new_bot },
-    { TR_cmd_export, UI_K_NONE, c_export },
-    { TR_cmd_bot_automations, UI_K_NONE, c_bot_automations },
-    { TR_cmd_import_sessions, UI_K_NONE, c_import },
-    { TR_cmd_quit_all, UI_K_NONE, c_quit_all },
-    { TR_cmd_end_core, UI_K_NONE, c_end_core },
-    { TR_cmd_go_to_file, UI_K_GO_TO_FILE, c_go_to_file },
-    { TR_cmd_find_in_files, UI_K_FIND_IN_FILES, c_find_in_files },
-    { TR_cmd_sidebar, UI_K_NONE, c_sidebar },
-    { TR_cmd_terminal, UI_K_TERMINAL, c_terminal },
-    { TR_cmd_split, UI_K_SPLIT, c_split },
-    { TR_cmd_close_tab, UI_K_CLOSE_TAB, c_close_tab },
-    { TR_cmd_back, UI_K_BACK, c_back },
-    { TR_cmd_forward, UI_K_FORWARD, c_forward },
-    { TR_cmd_threads, UI_K_THREADS, c_threads },
-    { TR_cmd_layout_ide, UI_K_NONE, c_layout_ide },
-    { TR_cmd_layout_thread, UI_K_NONE, c_layout_thread },
-    { TR_cmd_view_files, UI_K_VIEW_FILES, c_view_files },
-    { TR_cmd_view_search, UI_K_VIEW_SEARCH, c_view_search },
-    { TR_cmd_view_git, UI_K_VIEW_GIT, c_view_git },
-    { TR_cmd_save, UI_K_SAVE, c_save },
-    { TR_cmd_find, UI_K_FIND, c_find },
-    { TR_cmd_replace, UI_K_REPLACE, c_replace },
-    { TR_cmd_comment, UI_K_COMMENT, c_comment },
-    { TR_cmd_fold, UI_K_FOLD, c_fold },
-    { TR_cmd_unfold, UI_K_UNFOLD, c_unfold },
-    { TR_cmd_definition, UI_K_DEFINITION, c_definition },
-    { TR_cmd_usages, UI_K_USAGES, c_usages },
-    { TR_cmd_select_next, UI_K_SELECT_NEXT, c_select_next },
-    { TR_cmd_bookmark, UI_K_BOOKMARK, c_bookmark },
-    { TR_cmd_bookmarks, UI_K_BOOKMARKS, c_bookmarks },
-    { TR_cmd_format, UI_K_FORMAT, c_format },
-    { TR_cmd_copy_reference, UI_K_COPY_REFERENCE, c_copy_reference },
-    { TR_cmd_light, UI_K_NONE, c_light },
-    { TR_cmd_dark, UI_K_NONE, c_dark },
-    { TR_cmd_system, UI_K_NONE, c_system },
-    { TR_cmd_caret_off, UI_K_NONE, c_caret_off },
-    { TR_cmd_caret_snappy, UI_K_NONE, c_caret_snappy },
-    { TR_cmd_caret_gliding, UI_K_NONE, c_caret_gliding },
-    { TR_cmd_settings, UI_K_SETTINGS, c_settings },
-    { TR_cmd_agents, UI_K_NONE, c_agents },
+enum { MG_NONE, MG_FILE, MG_EDIT, MG_VIEW, MG_GO, MG_THREAD, MG_COUNT };   /* the macOS menu each is in (L7; ui_menubar_frame) */
+
+static const struct { int name; int keys; void (*run)(cui_ctx *); int group; } commands[] = {   /* keys: the shortcut table's (keys.c), UI_K_NONE none */
+    { TR_cmd_new_thread, UI_K_NEW_THREAD, c_new_thread, MG_FILE },
+    { TR_chat_compact_now, UI_K_NONE, c_compact, MG_THREAD },
+    { TR_cmd_new_worktree, UI_K_NONE, c_new_worktree, MG_FILE },
+    { TR_cmd_add_project, UI_K_NONE, c_add_project, MG_FILE },
+    { TR_cmd_new_bot, UI_K_NONE, c_new_bot, MG_FILE },
+    { TR_cmd_export, UI_K_NONE, c_export, MG_FILE },
+    { TR_cmd_bot_automations, UI_K_NONE, c_bot_automations, MG_THREAD },
+    { TR_cmd_import_sessions, UI_K_NONE, c_import, MG_FILE },
+    { TR_cmd_quit_all, UI_K_NONE, c_quit_all, MG_FILE },
+    { TR_cmd_end_core, UI_K_NONE, c_end_core, MG_FILE },
+    { TR_cmd_go_to_file, UI_K_GO_TO_FILE, c_go_to_file, MG_GO },
+    { TR_cmd_find_in_files, UI_K_FIND_IN_FILES, c_find_in_files, MG_GO },
+    { TR_cmd_sidebar, UI_K_NONE, c_sidebar, MG_VIEW },
+    { TR_cmd_terminal, UI_K_TERMINAL, c_terminal, MG_VIEW },
+    { TR_cmd_split, UI_K_SPLIT, c_split, MG_VIEW },
+    { TR_cmd_close_tab, UI_K_CLOSE_TAB, c_close_tab, MG_FILE },
+    { TR_cmd_back, UI_K_BACK, c_back, MG_GO },
+    { TR_cmd_forward, UI_K_FORWARD, c_forward, MG_GO },
+    { TR_cmd_threads, UI_K_THREADS, c_threads, MG_GO },
+    { TR_cmd_layout_ide, UI_K_NONE, c_layout_ide, MG_VIEW },
+    { TR_cmd_layout_thread, UI_K_NONE, c_layout_thread, MG_VIEW },
+    { TR_cmd_view_files, UI_K_VIEW_FILES, c_view_files, MG_VIEW },
+    { TR_cmd_view_search, UI_K_VIEW_SEARCH, c_view_search, MG_VIEW },
+    { TR_cmd_view_git, UI_K_VIEW_GIT, c_view_git, MG_VIEW },
+    { TR_cmd_save, UI_K_SAVE, c_save, MG_FILE },
+    { TR_cmd_find, UI_K_FIND, c_find, MG_EDIT },
+    { TR_cmd_replace, UI_K_REPLACE, c_replace, MG_EDIT },
+    { TR_cmd_comment, UI_K_COMMENT, c_comment, MG_EDIT },
+    { TR_cmd_fold, UI_K_FOLD, c_fold, MG_EDIT },
+    { TR_cmd_unfold, UI_K_UNFOLD, c_unfold, MG_EDIT },
+    { TR_cmd_definition, UI_K_DEFINITION, c_definition, MG_GO },
+    { TR_cmd_usages, UI_K_USAGES, c_usages, MG_GO },
+    { TR_cmd_select_next, UI_K_SELECT_NEXT, c_select_next, MG_EDIT },
+    { TR_cmd_bookmark, UI_K_BOOKMARK, c_bookmark, MG_EDIT },
+    { TR_cmd_bookmarks, UI_K_BOOKMARKS, c_bookmarks, MG_GO },
+    { TR_cmd_format, UI_K_FORMAT, c_format, MG_EDIT },
+    { TR_cmd_copy_reference, UI_K_COPY_REFERENCE, c_copy_reference, MG_EDIT },
+    { TR_cmd_light, UI_K_NONE, c_light, MG_VIEW },
+    { TR_cmd_dark, UI_K_NONE, c_dark, MG_VIEW },
+    { TR_cmd_system, UI_K_NONE, c_system, MG_VIEW },
+    { TR_cmd_caret_off, UI_K_NONE, c_caret_off, MG_VIEW },
+    { TR_cmd_caret_snappy, UI_K_NONE, c_caret_snappy, MG_VIEW },
+    { TR_cmd_caret_gliding, UI_K_NONE, c_caret_gliding, MG_VIEW },
+    { TR_cmd_settings, UI_K_SETTINGS, c_settings, MG_FILE },
+    { TR_cmd_agents, UI_K_NONE, c_agents, MG_THREAD },
 };
 #define NCOMMANDS ((int)(sizeof commands / sizeof commands[0]))
 
@@ -189,6 +193,35 @@ static void rank_commands(void) {
         yc_topk_add(best, P.hits, &P.nhits, PICKER_ROWS, s, i);
     }
     if (P.sel >= P.nhits) P.sel = P.nhits ? P.nhits - 1 : 0;
+}
+
+/* L7: the commands as macOS menus (os/menubar.h), built again only when the language or a shortcut changed (a hash
+ * of what they show; 47 short strings a frame). A pick runs its command on the next frame, here with the frame's ui. */
+static int menu_pending = -1;
+static void menu_picked(int id) { menu_pending = id - 1; yc_wake_ui(); }
+
+void ui_menubar_frame(cui_ctx *ui) {
+    if (menu_pending >= 0 && menu_pending < NCOMMANDS) { int i = menu_pending; menu_pending = -1; commands[i].run(ui); }
+    static const int heads[MG_COUNT] = { 0, TR_menu_file, TR_menu_edit, TR_menu_view, TR_menu_go, TR_menu_thread };
+    static unsigned was;
+    static bool built;
+    unsigned h = 2166136261u ^ (unsigned)yc_tr_locale();
+    for (int i = 0; i < NCOMMANDS; i++) {
+        const char *k = ui_keys(commands[i].keys);
+        for (const char *c = k ? k : ""; *c; c++) h = (h ^ (unsigned char)*c) * 16777619u;
+        h = (h ^ (unsigned)i) * 16777619u;
+    }
+    if (built && h == was) return;
+    built = true;
+    was = h;
+    yc_menubar_item items[NCOMMANDS + MG_COUNT];
+    int n = 0;
+    for (int g = MG_FILE; g < MG_COUNT; g++) {
+        items[n++] = (yc_menubar_item){ .label = yc_tr(heads[g]), .menu = true };
+        for (int i = 0; i < NCOMMANDS; i++)
+            if (commands[i].group == g) items[n++] = (yc_menubar_item){ .label = yc_tr(commands[i].name), .keys = ui_keys(commands[i].keys), .id = i + 1 };
+    }
+    yc_menubar_set(items, n, menu_picked);
 }
 
 typedef struct { char name[96], keys[32]; bool selected, hovered; } command_paint;
