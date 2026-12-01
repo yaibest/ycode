@@ -280,6 +280,7 @@ const char *yc_role_name(const char *role_id);   /* NULL none (or deleted) */
 const char *yc_role_may_call(const yc_thread *caller, const char *who, bool named);
 char *yc_roles_roster(int max);
 char *yc_skills_dirs(const char *root);
+void yc_skills_watch(bool on);   /* res.c: RK_SKILLS subscribed (counted): its folders watched while so */
 char *yc_role_for_bot(const char *name, const char *agent, const char *persona);   /* step 6: a bot's role made, its id */
 const char *yc_bot_role(int64_t project);        /* bot.c: the role of the bot whose folder that is, NULL none */
 void yc_skill_command(int op, const char *s1, const char *role, int i2, int64_t root);   /* role: STAGE into its own folder */

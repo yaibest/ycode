@@ -80,6 +80,10 @@
 - **失败的输出**：每个失败的检查把整段输出写进 `tmp/logs/fail-<组>-<行>.txt`（组文件里的行号），在 Windows 上取回来看：`scp '102windev:ycode/tmp/logs/fail-*' …`。单组：`ONLY=8 bash ~/ycode/tests/windows/run-on-windows.sh`。
 
 
+### 偶发的失败（macOS）
+
+- 组 24 的 “driven threads”：接管后主会话收不到 “took over” 的报告（`told=0`，等了 20 s），2026-12-02 出现过一次，重跑就过；之前和之后的几次都过。没查清。
+
 ### 用真实 agent 的第 8 批检查（手动，消耗额度）
 
 `YCODE_SELFTEST_REALDISPATCH=1`：数据目录的 `roles.json` 里放一个 `rev` 角色（背景要它只答 `REV-OK`），给主 agent 发一条点名 `@Rev` 的消息（choices 带 `named`、`model: haiku`），等一个以 `rev` 跑、由主会话派出的线程答出 `REV-OK`（审批照人那样答）。不在 `tests/run.sh` 里。2026-12-01 用 Claude Code 2.1.319 跑过：通过（线程 3 `role=rev`、`driven=2`）。命令：

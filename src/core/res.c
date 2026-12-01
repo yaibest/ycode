@@ -13,7 +13,7 @@
 
 /* what of the root a key needs to hear of (watch.c): nothing, a folder's entries, the folder a file is
  * in, that and .git (HEAD, the index), or anything in the root (git status) */
-enum { WATCH_NONE, WATCH_DIR, WATCH_PARENT, WATCH_PARENT_GIT, WATCH_ROOT };
+enum { WATCH_NONE, WATCH_DIR, WATCH_PARENT, WATCH_PARENT_GIT, WATCH_ROOT, WATCH_SKILLS };   /* SKILLS: agent/skills.c's own (folders outside any root) */
 
 #define SLOW_RECHECK_MS 10000
 #define RETRY_MAX_S 30          /* A5: a passing failure computed again after 1, 2, 4 .. this many seconds, while subscribed */   /* without a recursive watch (Linux): a root's git state looked at again this often */
@@ -70,7 +70,7 @@ static const provider PROVIDERS[] = {
     { RK_NETIMAGE, YC_LANE_NET, false, yc_res_netimage, NULL, WATCH_NONE, ID_NONE, 0 },   /* F10 (fs/files.c) */
     { RK_STORAGE, YC_LANE_IO, false, yc_res_storage, NULL, WATCH_NONE, ID_NONE, 0 },
     { RK_ROLES, YC_LANE_IO, false, NULL, yc_res_roles_now, WATCH_NONE, ID_NONE, 0 },
-    { RK_SKILLS, YC_LANE_IO, false, yc_res_skills, NULL, WATCH_NONE, ID_ROOT, 0 },        /* batch 8 step 4 (agent/skills.c) */
+    { RK_SKILLS, YC_LANE_IO, false, yc_res_skills, NULL, WATCH_SKILLS, ID_ROOT, 0 },        /* batch 8 step 4 (agent/skills.c) */
     { RK_MCP, YC_LANE_IO, false, yc_res_mcp, NULL, WATCH_NONE, ID_ROOT, 0 },              /* batch 8 step 5 (mcp/mcpstate.c) */        /* batch 8: in memory (agent/roles.c) */      /* worktree step 6 (git/storage.c) */
     { RK_DIRSIZE, YC_LANE_BULK, false, yc_res_dirsize, NULL, WATCH_NONE, ID_NONE, 0 },   /* S6 (fs/themes.c: its own watch) */   /* a bot's automations and runs (bot/auto.c) */
 };
@@ -440,7 +440,9 @@ static void slow_fired(uv_timer_t *t);
 
 static void watch(entry *e, bool on) {
     const provider *p = provider_of(e->key.kind);
-    if (!p || p->watch == WATCH_NONE || e->watching == on || !e->root) return;
+    if (!p || p->watch == WATCH_NONE || e->watching == on) return;
+    if (p->watch == WATCH_SKILLS) { e->watching = on; yc_skills_watch(on); return; }   /* (the home's folders: a root or not) */
+    if (!e->root) return;
     e->watching = on;
     char *dir = watch_dir(e, p);
     if (on) yc_watch_ref(e->root, dir); else yc_watch_unref(e->root, dir);

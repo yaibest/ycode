@@ -71,7 +71,8 @@
 
 ### 还没做（第 4 步里的）
 
-- 正在跑的 agent 自己报的技能合进表；有订阅时监视目录；更新（`git pull`，先看 diff 再确认）；指向别处的链接问要不要换。
+- **监视技能文件夹**（12-02）：`RK_SKILLS` 有订阅时（`res.c` 的 `WATCH_SKILLS`，计数），`skills.c` 用 `uv_fs_event` 盯着每个存在的技能文件夹（家目录下，不在任何 root 里，所以不走 root 的监视），有变化 300 ms 后重读；最后一个订阅走了就关掉（每个监视单独分配，关完释放，再订阅不会碰到还在关的）。自测 SKILLS 手建一个技能文件夹，等它出现在列表里（`watched`）。
+- 正在跑的 agent 自己报的技能合进表；更新（`git pull`，先看 diff 再确认）；指向别处的链接问要不要换。
 - J32 按会话停用、J33 按角色限定：要先在真实的 Claude（`--settings` 里的 `skillOverrides`、`--plugin-dir`）和 Codex（`thread/start` 的 `config` 里的 `skills.config`、`skills/extraRoots/set`）上核对，会用额度。
 
 ## 第 6 步：bot 引用角色（2026-12-01）

@@ -15,6 +15,49 @@
 #include <yyjson.h>
 
 #define DIRS_MAX 32
+#define SKILLS_WATCH_MS 300   /* a change's events gathered this long, then the list read again */
+
+/* the step-4 watch: while RK_SKILLS has a subscriber (res.c's WATCH_SKILLS, counted), each skill folder that exists is
+ * watched (uv_fs_event: a skill added or removed is its folder changing); the folders as they were at the first */
+static uv_fs_event_t *watchers[DIRS_MAX];   /* each its own block, freed when closed (a new watch never reuses one closing) */
+static int nwatchers, watch_refs;
+static uv_timer_t settle;
+static bool settle_on;
+
+static void settled(uv_timer_t *t) { (void)t; yc_res_invalidate_kind(RK_SKILLS); }
+static void changed(uv_fs_event_t *h, const char *name, int events, int status) {
+    (void)h; (void)name; (void)events; (void)status;
+    if (!settle_on) { uv_timer_init(&CORE.loop, &settle); uv_unref((uv_handle_t *)&settle); settle_on = true; }
+    uv_timer_start(&settle, settled, SKILLS_WATCH_MS, 0);
+}
+
+static void watcher_closed(uv_handle_t *h) { free(h); }
+
+void yc_skills_watch(bool on) {
+    if (on ? watch_refs++ > 0 : --watch_refs > 0) return;
+    if (watch_refs < 0) watch_refs = 0;
+    if (!on) {
+        for (int i = 0; i < nwatchers; i++) uv_close((uv_handle_t *)watchers[i], watcher_closed);
+        nwatchers = 0;
+        return;
+    }
+    char *dirs = yc_skills_dirs(NULL);
+    for (const char *p = dirs; p && *p && nwatchers < DIRS_MAX;) {
+        size_t n = strcspn(p, "\t\n");
+        char *dir = yc_strndup(p, n);
+        if (yc_file_exists(dir)) {
+            uv_fs_event_t *w = malloc(sizeof *w);
+            if (!w) abort();
+            uv_fs_event_init(&CORE.loop, w);
+            if (uv_fs_event_start(w, changed, dir, 0) == 0) { uv_unref((uv_handle_t *)w); watchers[nwatchers++] = w; }
+            else uv_close((uv_handle_t *)w, watcher_closed);
+        }
+        free(dir);
+        p = strchr(p, '\n');
+        if (p) p++;
+    }
+    free(dirs);
+}
 
 /* "folder \t reader \t kind" lines (kind: shared, agent, project), on the loop */
 char *yc_skills_dirs(const char *root) {

@@ -1970,7 +1970,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         if (getenv("YCODE_SELFTEST_SKILLS") && yc_now() - S.step_t > 1.5) {
             /* batch 8 step 4 (J30): in a fake home (tests/run.sh), the Skills page lists the shared folder's skill once with
              * Claude's link to it, and Codex's own (shot skills) */
-            static int phase, listed, staged, installed, linked, removed;
+            static int phase, listed, staged, installed, linked, removed, watched;
             static double at;
             if (phase == 0) { ui_settings_open(SET_PAGE_SKILLS); at = yc_now(); phase = 1; break; }
             if (phase == 1) {
@@ -2015,10 +2015,30 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 char *ln = yc_printf("%s/.claude/skills/newone", getenv("HOME"));
                 removed = ui_skills_test() == 2 && !yc_file_exists(ln);
                 free(ln);
+                char *dir = yc_printf("%s/.claude/skills/byhand", getenv("HOME"));   /* step 4's watch: a skill made by hand shows by itself */
+                yc_mkdirs(dir);
+                char *md = yc_printf("%s/SKILL.md", dir);
+                FILE *f = fopen(md, "wb");
+                if (f) { fputs("---\nname: byhand\ndescription: made by hand\n---\nbody\n", f); fclose(f); }
+                free(md);
+                free(dir);
+                at = yc_now(); phase = 61; break;
+            }
+            if (phase == 61) {
+                if (STILL_WAITING(ui_skills_test() != 3, at, 10)) break;
+                watched = ui_skills_test() == 3;
+                char *md = yc_printf("%s/.claude/skills/byhand/SKILL.md", getenv("HOME")), *dir = yc_printf("%s/.claude/skills/byhand", getenv("HOME"));
+                remove(md);   /* (gone again: the checks after this one count the skills) */
+                uv_fs_t rq;
+                uv_fs_rmdir(NULL, &rq, dir, NULL);
+                uv_fs_req_cleanup(&rq);
+                free(md);
+                free(dir);
                 ui_settings_test_close();
                 phase = 7; break;
             }
-            fprintf(stderr, "selftest: skills listed=%d staged=%d installed=%d linked=%d removed=%d\n", listed, staged, installed, linked, removed);
+            fprintf(stderr, "selftest: skills listed=%d staged=%d installed=%d linked=%d removed=%d watched=%d\n", listed, staged, installed, linked, removed,
+                    watched);
             clear_env("YCODE_SELFTEST_SKILLS");
             S.step_t = yc_now() - 1.0;
             break;
