@@ -676,6 +676,10 @@ void ui_roles_page(cui_ctx *ui);
 void ui_skills_page(cui_ctx *ui);                /* views/skillsview.c (batch 8 step 4) */
 void ui_skill_staged(const yc_msg *m);           /* EV_SKILL_STAGED: its confirmation */
 void ui_skill_dialogs(cui_ctx *ui);              /* "add a skill", its confirmation */
+void ui_mcp_page(cui_ctx *ui);                   /* views/mcpview.c (batch 8 step 5) */
+void ui_mcp_dialog(cui_ctx *ui);                 /* "add a server" / editing one */
+int ui_mcp_test(int *claude);                    /* self test: library servers, Claude's own */
+void ui_mcp_test_add(const char *name, const char *command, const char *env);
 bool ui_skill_test_staged(char *name, size_t cap);   /* self test: one waits for its confirmation */
 void ui_skill_test_add(const char *source, bool project);
 void ui_skill_test_confirm(bool install);

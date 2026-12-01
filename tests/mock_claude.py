@@ -81,11 +81,15 @@ def tool_result(tool_id, text, parent=None):
 
 NAMED = []   # the last message that named roles (J10)
 
-def mcp_config():   # ycode's MCP service as drv_claude passes it: --mcp-config <file>
+def mcp_servers():   # every --mcp-config file's servers (ycode's own, its library's: batch 8 step 5)
+    out = {}
     for i, a in enumerate(sys.argv):
         if a == "--mcp-config" and i + 1 < len(sys.argv):
-            with open(sys.argv[i + 1]) as f: return json.load(f)["mcpServers"]["ycode"]
-    return None
+            with open(sys.argv[i + 1]) as f: out.update(json.load(f).get("mcpServers", {}))
+    return out
+
+def mcp_config():   # ycode's MCP service as drv_claude passes it: --mcp-config <file>
+    return mcp_servers().get("ycode")
 
 def use_ycode_tools(go=False):   # what an agent does with them: a child thread on a task, waited for, read (as a real one would over MCP)
     # go: started and not waited for (G41: its report comes as a message)
@@ -216,6 +220,14 @@ def turn(text):
         r = use_ycode_tools(go=True)
         if "slowly" in text: time.sleep(2)
         say(r)
+    elif "list mcp servers" in text:   # batch 8 step 5: the library's servers given, their variables expanded or not
+        srv = mcp_servers()
+        parts = []
+        for name in sorted(srv):
+            if name == "ycode": continue
+            env = srv[name].get("env", {})
+            parts.append("%s(%s)" % (name, "expanded" if env and all("${" not in v for v in env.values()) else "raw" if env else "noenv"))
+        say("mcp servers: " + " ".join(parts) + (" strict" if "--strict-mcp-config" in sys.argv else ""))
     elif "use ycode tools" in text:   # ycode's MCP service, for real over HTTP
         say(use_ycode_tools())
     elif "drive it" in text:   # batch 8: a child driven (send_to_thread)

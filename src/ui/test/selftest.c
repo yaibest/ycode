@@ -1622,6 +1622,71 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             free(rj);
             break;
         }
+        if (getenv("YCODE_SELFTEST_MCPLIB") && yc_now() - S.step_t > 1.5) {
+            /* batch 8 step 5 (J40, J41, J46): in a fake home with Claude's own server (tests/run.sh), the MCP page lists it;
+             * a server added (a ${HOME} variable) and Claude's imported: mcp.json 0600, the window never gets the value;
+             * a mock Claude session gets both, the variable expanded (shot mcp-page) */
+            static int phase, own, added, imported, masked, given;
+            static double at;
+            static int64_t th;
+            int claude = 0, lib = ui_mcp_test(&claude);
+            if (phase == 0) { ui_settings_open(SET_PAGE_MCP); at = yc_now(); phase = 1; break; }
+            if (phase == 1) {
+                if (STILL_WAITING(claude < 1, at, 10)) break;
+                own = claude == 1 && lib == 0;
+                ui_mcp_test_add("echo", "python3", "TOKEN=${HOME}\n");
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {
+                if (STILL_WAITING(lib < 1, at, 10)) break;
+                char *path = yc_printf("%s/mcp.json", getenv("YCODE_DATA_DIR"));
+                size_t n = 0;
+                char *j = yc_read_file(path, 1 << 16, &n);
+                uv_fs_t st;
+                bool mode = uv_fs_stat(NULL, &st, path, NULL) == 0 && (st.statbuf.st_mode & 0777) == 0600;
+                uv_fs_req_cleanup(&st);
+                added = j && strstr(j, "${HOME}") && mode;
+                free(j);
+                free(path);
+                const ui_res *r = ui_res_use((yc_rkey){ RK_MCP, model_current_root(), 0, NULL }, YC_PRIO_VISIBLE);
+                masked = r->blob && !memmem(r->blob, r->n, "${HOME}", 7) && memmem(r->blob, r->n, "TOKEN", 5);
+                yc_msg *m = yc_msg_new(CMD_MCP);
+                m->i1 = YC_MCP_IMPORT;
+                m->s1 = yc_strdup("fs");
+                m->s2 = yc_printf("%s/.claude.json", getenv("HOME"));
+                yc_core_send(m);
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {
+                if (STILL_WAITING(lib < 2, at, 10)) break;
+                imported = lib == 2;
+                if (yc_now() - at < 0.6) break;
+                shot("mcp-page");
+                phase = 4; break;
+            }
+            if (phase == 4) {
+                if (S.shot_pending || !t) break;
+                ui_settings_test_close();
+                M.select_next_new = t->project;
+                ui_cmd(CMD_NEW_THREAD, t->project, 0, "mock-claude", "list mcp servers", 0, 0);
+                th = t->id;
+                at = yc_now(); phase = 5; break;
+            }
+            if (phase == 5) {
+                ui_thread *w = t && t->id != th ? model_thread(t->id) : NULL;
+                const char *reply = NULL;
+                for (int i = w ? w->nitems - 1 : -1; i >= 0 && !reply; i--)
+                    if (w->items[i].kind == IT_TEXT && w->items[i].loaded && w->items[i].text.p && strstr(w->items[i].text.p, "mcp servers:")) reply = w->items[i].text.p;
+                if (STILL_WAITING(!reply, at, 40)) break;
+                given = reply && strstr(reply, "echo(expanded)") && !strstr(reply, "fs(") && !strstr(reply, "strict");   /* (fs: Claude's own, not twice) */
+                if (!given && reply) fprintf(stderr, "selftest: mcplib reply %s\n", reply);
+                phase = 6; break;
+            }
+            fprintf(stderr, "selftest: mcplib own=%d added=%d masked=%d imported=%d given=%d\n", own, added, masked, imported, given);
+            clear_env("YCODE_SELFTEST_MCPLIB");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_SKILLS") && yc_now() - S.step_t > 1.5) {
             /* batch 8 step 4 (J30): in a fake home (tests/run.sh), the Skills page lists the shared folder's skill once with
              * Claude's link to it, and Codex's own (shot skills) */

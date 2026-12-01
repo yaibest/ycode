@@ -182,6 +182,7 @@ static void open_session(yc_thread *t) {
         free(url);
         free(auth);
     }
+    yc_mcp_lib_acp(t, d, servers, s->mcp_http);   /* batch 8 J41: ycode's library (its role's whitelist) */
     yyjson_mut_obj_add_val(d, p, "mcpServers", servers);
     const char *method = "session/new";
     if (t->session && s->can_resume) method = "session/resume";

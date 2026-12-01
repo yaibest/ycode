@@ -1,0 +1,229 @@
+/* The settings' MCP page (batch 8 step 5, docs/design/roles/mcp.md J40, J46): ycode's own servers (on or off, edit,
+ * delete, "add a server"), the ones Claude Code configured itself (each importable into ycode's), the repository's
+ * .mcp.json (shown only: the CLI reads it). RK_MCP for the folder the window is on, decoded again only when its version
+ * changes; the values of variables and headers never come here (masked: "•••" keeps them when a server is saved). */
+#include "ui/ui_internal.h"
+#include "ui/res.h"
+#include "proto/link.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <yyjson.h>
+
+#define MASK "\xe2\x80\xa2\xe2\x80\xa2\xe2\x80\xa2"
+
+static struct {
+    uint64_t ver;
+    int64_t root;
+    yyjson_doc *doc;
+    int nlib, nclaude, nrepo;
+} MP;
+
+static struct {
+    bool open, focus, http, editing;
+    char name[64], command[512], url[512], args[1024], env[2048], headers[2048];
+} ED;
+
+static void decode(const ui_res *r) {
+    if (!r->blob || r->ver == MP.ver) return;
+    MP.ver = r->ver;
+    yyjson_doc_free(MP.doc);
+    MP.doc = yyjson_read(r->blob, r->n, 0);
+    yyjson_val *root = yyjson_doc_get_root(MP.doc);
+    MP.nlib = (int)yyjson_arr_size(yyjson_obj_get(root, "library"));
+    MP.nclaude = (int)yyjson_arr_size(yyjson_obj_get(root, "claude"));
+    MP.nrepo = (int)yyjson_arr_size(yyjson_obj_get(root, "repo"));
+}
+
+static void what_of(yyjson_val *o, char *out, size_t cap) {   /* "stdio · python3 -m x" / "http · https://…" */
+    const char *t = yyjson_get_str(yyjson_obj_get(o, "transport")), *c = yyjson_get_str(yyjson_obj_get(o, "command")), *u = yyjson_get_str(yyjson_obj_get(o, "url"));
+    size_t k = (size_t)snprintf(out, cap, "%s \xc2\xb7 %s", t ? t : "?", c ? c : u ? u : "");
+    yyjson_val *a, *x;
+    size_t i, n;
+    a = yyjson_obj_get(o, "args");
+    yyjson_arr_foreach(a, i, n, x) if (k + 2 < cap) k += (size_t)snprintf(out + k, cap - k, " %s", yyjson_get_str(x) ? yyjson_get_str(x) : "");
+}
+
+static void edit_open(yyjson_val *o) {
+    memset(&ED, 0, sizeof ED);
+    ED.open = ED.focus = true;
+    if (!o) return;
+    ED.editing = true;
+    const char *s;
+    snprintf(ED.name, sizeof ED.name, "%s", (s = yyjson_get_str(yyjson_obj_get(o, "name"))) ? s : "");
+    snprintf(ED.command, sizeof ED.command, "%s", (s = yyjson_get_str(yyjson_obj_get(o, "command"))) ? s : "");
+    snprintf(ED.url, sizeof ED.url, "%s", (s = yyjson_get_str(yyjson_obj_get(o, "url"))) ? s : "");
+    ED.http = (s = yyjson_get_str(yyjson_obj_get(o, "transport"))) && !strcmp(s, "http");
+    yyjson_val *x;
+    size_t i, n, k = 0;
+    yyjson_arr_foreach(yyjson_obj_get(o, "args"), i, n, x) k += (size_t)snprintf(ED.args + k, sizeof ED.args - k, "%s%s", k ? " " : "", yyjson_get_str(x) ? yyjson_get_str(x) : "");
+    k = 0;   /* the names, their values masked: kept unless typed again */
+    yyjson_arr_foreach(yyjson_obj_get(o, "env"), i, n, x) k += (size_t)snprintf(ED.env + k, sizeof ED.env - k, "%s=" MASK "\n", yyjson_get_str(x) ? yyjson_get_str(x) : "");
+    k = 0;
+    yyjson_arr_foreach(yyjson_obj_get(o, "headers"), i, n, x) k += (size_t)snprintf(ED.headers + k, sizeof ED.headers - k, "%s: " MASK "\n", yyjson_get_str(x) ? yyjson_get_str(x) : "");
+}
+
+static void lines_into(yyjson_mut_doc *d, yyjson_mut_val *o, const char *key, const char *text, const char *sep) {
+    yyjson_mut_val *m = yyjson_mut_obj(d);
+    size_t sl = strlen(sep);
+    for (const char *p = text; *p;) {
+        size_t n = strcspn(p, "\n");
+        char line[1200];
+        snprintf(line, sizeof line, "%.*s", (int)n, p);
+        char *at = strstr(line, sep);
+        if (at && at > line) { *at = 0; yyjson_mut_obj_add(m, yyjson_mut_strcpy(d, line), yyjson_mut_strcpy(d, at + sl)); }
+        p += n;
+        if (*p) p++;
+    }
+    yyjson_mut_obj_add_val(d, o, key, m);
+}
+
+static void edit_save(void) {
+    yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *o = yyjson_mut_obj(d), *a = yyjson_mut_arr(d);
+    yyjson_mut_doc_set_root(d, o);
+    yyjson_mut_obj_add_str(d, o, "name", ED.name);
+    yyjson_mut_obj_add_str(d, o, "transport", ED.http ? "http" : "stdio");
+    if (ED.http) yyjson_mut_obj_add_str(d, o, "url", ED.url);
+    else yyjson_mut_obj_add_str(d, o, "command", ED.command);
+    char copy[1024];
+    snprintf(copy, sizeof copy, "%s", ED.args);
+    for (char *tok = strtok(copy, " "); tok; tok = strtok(NULL, " ")) yyjson_mut_arr_add_strcpy(d, a, tok);
+    yyjson_mut_obj_add_val(d, o, "args", a);
+    lines_into(d, o, "env", ED.env, "=");
+    lines_into(d, o, "headers", ED.headers, ": ");
+    size_t n = 0;
+    char *json = yyjson_mut_write(d, 0, &n);
+    yyjson_mut_doc_free(d);
+    yc_msg *m = yc_msg_new(CMD_MCP);
+    m->i1 = YC_MCP_SET;
+    m->blob = json;
+    m->nblob = n;
+    yc_core_send(m);
+}
+
+void ui_mcp_dialog(cui_ctx *ui) {
+    if (!ED.open) return;
+    kit_dialog(ui, ED.editing ? TR(mcp_edit_title) : TR(mcp_add_title), &ED.open, .width = 560, .description = TR(mcp_add_desc)) {
+        kit_text(ui, TR(mcp_name), .small = true, .tone = KIT_TONE_MUTED);
+        int f = kit_input(ui, "mcp-name", ED.name, sizeof ED.name, .framed = true, .autofocus = ED.focus, .disabled = ED.editing, .placeholder = "github");
+        ED.focus = false;
+        cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
+            if (kit_switch(ui, "mcp-http", ED.http)) ED.http = !ED.http;
+            kit_text(ui, TR(mcp_http), .fill = true);
+        }
+        if (ED.http) {
+            kit_text(ui, TR(mcp_url), .small = true, .tone = KIT_TONE_MUTED);
+            kit_input(ui, "mcp-url", ED.url, sizeof ED.url, .framed = true, .placeholder = "https://…/mcp");
+            kit_text(ui, TR(mcp_headers), .small = true, .tone = KIT_TONE_MUTED);
+            kit_textarea(ui, "mcp-headers", ED.headers, sizeof ED.headers, .framed = true, .height = 70, .placeholder = "Authorization: Bearer ${GITHUB_TOKEN}");
+        } else {
+            kit_text(ui, TR(mcp_command), .small = true, .tone = KIT_TONE_MUTED);
+            kit_input(ui, "mcp-command", ED.command, sizeof ED.command, .framed = true, .placeholder = "npx");
+            kit_text(ui, TR(mcp_args), .small = true, .tone = KIT_TONE_MUTED);
+            kit_input(ui, "mcp-args", ED.args, sizeof ED.args, .framed = true, .placeholder = "-y @modelcontextprotocol/server-filesystem .");
+            kit_text(ui, TR(mcp_env), .small = true, .tone = KIT_TONE_MUTED);
+            kit_textarea(ui, "mcp-env", ED.env, sizeof ED.env, .framed = true, .height = 70, .placeholder = "TOKEN=${MY_TOKEN}");
+        }
+        kit_dialog_footer(ui) {
+            if (kit_button(ui, "Cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) ED.open = false;
+            bool can = ED.name[0] && (ED.http ? ED.url[0] != 0 : ED.command[0] != 0);
+            if ((kit_button(ui, "Save", TR(role_save), KIT_BUTTON_PRIMARY, can) || (f & CUI_SUBMITTED)) && can) { edit_save(); ED.open = false; }
+        }
+    }
+}
+
+static void library_rows(cui_ctx *ui, yyjson_val *arr) {
+    yyjson_val *o;
+    size_t i, n;
+    yyjson_arr_foreach(arr, i, n, o) {
+        const char *name = yyjson_get_str(yyjson_obj_get(o, "name"));
+        char what[800];
+        what_of(o, what, sizeof what);
+        if (yyjson_is_true(yyjson_obj_get(o, "from_claude"))) { size_t k = strlen(what); snprintf(what + k, sizeof what - k, " \xc2\xb7 %s", TR(mcp_from_claude)); }
+        bool on = !yyjson_is_false(yyjson_obj_get(o, "enabled"));
+        cui_push_id_int(ui, (int)i);
+        kit_setting_begin_ex(ui, "srv", name ? name : "?", &(kit_setting_opts){ .description = what });
+        cui_row(ui, .gap = 12, .align = CUI_ALIGN_CENTER) {
+            if (kit_link(ui, "edit", TR(role_edit))) edit_open(o);
+            if (kit_link(ui, "delete", TR(role_delete))) {
+                yc_msg *m = yc_msg_new(CMD_MCP);
+                m->i1 = YC_MCP_DELETE;
+                m->s1 = yc_strdup(name);
+                yc_core_send(m);
+            }
+            if (kit_switch(ui, "on", on)) {
+                yc_msg *m = yc_msg_new(CMD_MCP);
+                m->i1 = YC_MCP_ENABLE;
+                m->s1 = yc_strdup(name);
+                m->i2 = !on;
+                yc_core_send(m);
+            }
+        }
+        kit_setting_end(ui);
+        cui_pop_id(ui);
+    }
+}
+
+static void others_rows(cui_ctx *ui, yyjson_val *arr, bool importable, const char *project) {
+    yyjson_val *o;
+    size_t i, n;
+    yyjson_arr_foreach(arr, i, n, o) {
+        const char *name = yyjson_get_str(yyjson_obj_get(o, "name"));
+        char what[700];
+        what_of(o, what, sizeof what);
+        cui_push_id_int(ui, 2000 + (int)i);
+        kit_setting_begin_ex(ui, "own", name ? name : "?", &(kit_setting_opts){ .description = what });
+        if (importable && yyjson_is_true(yyjson_obj_get(o, "in_ycode"))) kit_text(ui, TR(mcp_in_ycode), .small = true, .tone = KIT_TONE_DIM);
+        else if (importable && kit_link(ui, "import", TR(mcp_import))) {
+            yc_msg *m = yc_msg_new(CMD_MCP);
+            m->i1 = YC_MCP_IMPORT;
+            m->s1 = yc_strdup(name);
+            m->s2 = yc_strdup(yyjson_get_str(yyjson_obj_get(o, "file")));
+            m->s3 = project ? yc_strdup(project) : NULL;
+            yc_core_send(m);
+        }
+        kit_setting_end(ui);
+        cui_pop_id(ui);
+    }
+}
+
+void ui_mcp_page(cui_ctx *ui) {
+    int64_t root = model_current_root();
+    if (root != MP.root) { MP.root = root; MP.ver = 0; }
+    const ui_res *r = ui_res_use((yc_rkey){ RK_MCP, root, 0, NULL }, YC_PRIO_VISIBLE);
+    decode(r);
+    kit_text(ui, TR(mcp_page_desc), .small = true, .tone = KIT_TONE_DIM, .fill = true);
+    cui_gap(ui, 8);
+    if (!r->blob || !MP.doc) { kit_skeleton(ui, "mcp-wait", 4, 48, 0, KIT_AT_ONCE(cui_time(ui))); return; }
+    yyjson_val *root_v = yyjson_doc_get_root(MP.doc);
+    const char *project = yyjson_get_str(yyjson_obj_get(root_v, "project"));
+    kit_section_begin(ui, TR(mcp_library));
+    if (!MP.nlib) kit_text(ui, TR(mcp_none), .tone = KIT_TONE_DIM, .fill = true);
+    library_rows(ui, yyjson_obj_get(root_v, "library"));
+    kit_section_end(ui);
+    cui_gap(ui, 8);
+    if (kit_button(ui, "mcp-add", TR(mcp_add), KIT_BUTTON_NEUTRAL, true)) edit_open(NULL);
+    if (MP.nclaude) {
+        cui_gap(ui, 16);
+        kit_section_begin(ui, TR(mcp_claude_own));
+        others_rows(ui, yyjson_obj_get(root_v, "claude"), true, project);
+        kit_section_end(ui);
+    }
+    if (MP.nrepo) {
+        cui_gap(ui, 16);
+        kit_section_begin(ui, TR(mcp_repo));
+        others_rows(ui, yyjson_obj_get(root_v, "repo"), false, NULL);
+        kit_section_end(ui);
+    }
+}
+
+/* self test */
+int ui_mcp_test(int *claude) { *claude = MP.nclaude; return MP.nlib; }
+void ui_mcp_test_add(const char *name, const char *command, const char *env) {
+    memset(&ED, 0, sizeof ED);
+    snprintf(ED.name, sizeof ED.name, "%s", name);
+    snprintf(ED.command, sizeof ED.command, "%s", command);
+    snprintf(ED.env, sizeof ED.env, "%s", env);
+    edit_save();
+}

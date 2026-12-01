@@ -1,0 +1,180 @@
+/* mcplib.h: ycode's MCP library and Claude's own servers, read and written. Values longer than YC_MCP_VALUE_MAX,
+ * embedded NULs, names that are not a key's: refused, not cut. */
+#include "core/mcp/mcplib.h"
+#include "base/util.h"
+#include "proto/msg.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <yyjson.h>
+
+bool yc_mcp_name_ok(const char *name) {
+    size_t n = name ? strlen(name) : 0;
+    if (!n || n > YC_MCP_NAME_MAX) return false;
+    for (size_t i = 0; i < n; i++) {
+        char c = name[i];
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_')) return false;
+    }
+    return true;
+}
+
+void yc_mcp_server_free(yc_mcp_server *s) {
+    free(s->command); free(s->url);
+    for (int i = 0; i < s->nargs; i++) free(s->args[i]);
+    for (int i = 0; i < s->nenv; i++) free(s->env[i]);
+    for (int i = 0; i < s->nheaders; i++) free(s->headers[i]);
+    memset(s, 0, sizeof *s);
+}
+
+void yc_mcp_lib_clear(yc_mcp_lib *l) {
+    for (int i = 0; i < l->n; i++) yc_mcp_server_free(&l->s[i]);
+    l->n = 0;
+}
+
+static bool str_ok(yyjson_val *v) {
+    return yyjson_is_str(v) && yyjson_get_len(v) <= YC_MCP_VALUE_MAX && !memchr(yyjson_get_str(v), 0, yyjson_get_len(v));
+}
+
+/* a server from an object of either shape (ycode's, Claude's): false and *why when it breaks a rule */
+static bool server_of(yyjson_val *o, const char *name, yc_mcp_server *s, const char **why) {
+    memset(s, 0, sizeof *s);
+    if (!yc_mcp_name_ok(name)) { *why = "core-mcp-bad-name"; return false; }
+    snprintf(s->name, sizeof s->name, "%s", name);
+    const char *type = yyjson_get_str(yyjson_obj_get(o, "transport"));
+    if (!type) type = yyjson_get_str(yyjson_obj_get(o, "type"));
+    yyjson_val *cmd = yyjson_obj_get(o, "command"), *url = yyjson_obj_get(o, "url");
+    s->transport = (type && (!strcmp(type, "http") || !strcmp(type, "sse") || !strcmp(type, "streamable-http"))) || (!cmd && url) ? YC_MCP_HTTP : YC_MCP_STDIO;
+    if (s->transport == YC_MCP_STDIO) {
+        if (!str_ok(cmd) || !yyjson_get_len(cmd)) { *why = "core-mcp-no-command"; yc_mcp_server_free(s); return false; }
+        s->command = yc_strdup(yyjson_get_str(cmd));
+    } else {
+        if (!str_ok(url) || strncmp(yyjson_get_str(url), "http", 4)) { *why = "core-mcp-no-url"; yc_mcp_server_free(s); return false; }
+        s->url = yc_strdup(yyjson_get_str(url));
+    }
+    yyjson_val *a = yyjson_obj_get(o, "args"), *v, *k;
+    size_t i, max;
+    yyjson_arr_foreach(a, i, max, v) {
+        if (s->nargs == YC_MCP_ITEMS) break;
+        if (!str_ok(v)) { *why = "core-mcp-bad-value"; yc_mcp_server_free(s); return false; }
+        s->args[s->nargs++] = yc_strdup(yyjson_get_str(v));
+    }
+    struct { const char *key; char **into; int *n; const char *sep; } maps[] = {
+        { "env", s->env, &s->nenv, "=" }, { "headers", s->headers, &s->nheaders, ": " } };
+    for (int m = 0; m < 2; m++) {
+        yyjson_val *obj = yyjson_obj_get(o, maps[m].key);
+        if (!yyjson_is_obj(obj)) continue;
+        yyjson_obj_foreach(obj, i, max, k, v) {
+            if (*maps[m].n == YC_MCP_ITEMS) break;
+            const char *kn = yyjson_get_str(k);
+            if (!kn || !*kn || strchr(kn, '=') || strchr(kn, ':') || !str_ok(v) || strlen(kn) > 128) { *why = "core-mcp-bad-value"; yc_mcp_server_free(s); return false; }
+            maps[m].into[(*maps[m].n)++] = yc_printf("%s%s%s", kn, maps[m].sep, yyjson_get_str(v));
+        }
+    }
+    yyjson_val *en = yyjson_obj_get(o, "enabled");
+    s->enabled = !yyjson_is_bool(en) || yyjson_get_bool(en);
+    s->from_claude = yyjson_is_true(yyjson_obj_get(o, "from_claude"));
+    return true;
+}
+
+bool yc_mcp_server_parse(const char *json, size_t n, yc_mcp_server *out, const char **why) {
+    yyjson_doc *d = yyjson_read(json, n, 0);
+    yyjson_val *o = yyjson_doc_get_root(d);
+    bool ok = yyjson_is_obj(o) && server_of(o, yyjson_get_str(yyjson_obj_get(o, "name")), out, why);
+    if (!yyjson_is_obj(o)) { *why = "core-mcp-bad-value"; memset(out, 0, sizeof *out); }
+    yyjson_doc_free(d);
+    return ok;
+}
+
+bool yc_mcp_lib_parse(const char *json, size_t n, yc_mcp_lib *out, char **problems) {
+    memset(out, 0, sizeof *out);
+    if (problems) *problems = NULL;
+    yyjson_read_flag f = YYJSON_READ_ALLOW_COMMENTS | YYJSON_READ_ALLOW_TRAILING_COMMAS;
+    yyjson_doc *d = n ? yyjson_read_opts((char *)json, n, f, NULL, NULL) : NULL;
+    if (n && !d) return false;
+    yyjson_val *root = yyjson_doc_get_root(d);
+    if (d && !yyjson_is_obj(root)) { yyjson_doc_free(d); return false; }
+    yc_buf why = { 0 };
+    yyjson_val *o;
+    size_t i, max;
+    yyjson_arr_foreach(yyjson_obj_get(root, "servers"), i, max, o) {
+        if (!yyjson_is_obj(o)) continue;
+        if (out->n == YC_MCP_LIB_MAX) { yc_buf_puts(&why, YC_T("core-mcp-too-many")); yc_buf_puts(&why, "\n"); break; }
+        const char *bad = NULL, *name = yyjson_get_str(yyjson_obj_get(o, "name"));
+        yc_mcp_server s;
+        if (!server_of(o, name, &s, &bad)) {
+            char *line = yc_t(bad, name && strlen(name) < 80 ? name : "?", NULL);
+            yc_buf_puts(&why, line);
+            yc_buf_puts(&why, "\n");
+            free(line);
+            continue;
+        }
+        bool dup = false;
+        for (int k = 0; k < out->n && !dup; k++) dup = !strcmp(out->s[k].name, s.name);
+        if (dup) { yc_mcp_server_free(&s); continue; }
+        out->s[out->n++] = s;
+    }
+    yyjson_doc_free(d);
+    if (problems && why.len) *problems = yc_buf_take(&why);
+    yc_buf_free(&why);
+    return true;
+}
+
+static void put_map(yyjson_mut_doc *d, yyjson_mut_val *o, const char *key, char *const *items, int n, const char *sep) {
+    yyjson_mut_val *m = yyjson_mut_obj(d);
+    size_t sl = strlen(sep);
+    for (int i = 0; i < n; i++) {
+        const char *at = strstr(items[i], sep);
+        if (!at) continue;
+        yyjson_mut_obj_add(m, yyjson_mut_strncpy(d, items[i], (size_t)(at - items[i])), yyjson_mut_strcpy(d, at + sl));
+    }
+    yyjson_mut_obj_add_val(d, o, key, m);
+}
+
+char *yc_mcp_lib_write(const yc_mcp_lib *l, size_t *n) {
+    yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *root = yyjson_mut_obj(d), *arr = yyjson_mut_arr(d);
+    yyjson_mut_doc_set_root(d, root);
+    yyjson_mut_obj_add_val(d, root, "servers", arr);
+    for (int i = 0; i < l->n; i++) {
+        const yc_mcp_server *s = &l->s[i];
+        yyjson_mut_val *o = yyjson_mut_arr_add_obj(d, arr);
+        yyjson_mut_obj_add_strcpy(d, o, "name", s->name);
+        yyjson_mut_obj_add_str(d, o, "transport", s->transport == YC_MCP_HTTP ? "http" : "stdio");
+        if (s->command) yyjson_mut_obj_add_strcpy(d, o, "command", s->command);
+        if (s->url) yyjson_mut_obj_add_strcpy(d, o, "url", s->url);
+        yyjson_mut_val *a = yyjson_mut_arr(d);
+        for (int k = 0; k < s->nargs; k++) yyjson_mut_arr_add_strcpy(d, a, s->args[k]);
+        yyjson_mut_obj_add_val(d, o, "args", a);
+        put_map(d, o, "env", s->env, s->nenv, "=");
+        put_map(d, o, "headers", s->headers, s->nheaders, ": ");
+        yyjson_mut_obj_add_bool(d, o, "enabled", s->enabled);
+        if (s->from_claude) yyjson_mut_obj_add_bool(d, o, "from_claude", true);
+    }
+    char *out = yyjson_mut_write(d, YYJSON_WRITE_PRETTY, n);
+    yyjson_mut_doc_free(d);
+    return out;
+}
+
+static int servers_of(yyjson_val *obj, yc_mcp_server *out, int at, int cap) {
+    yyjson_val *k, *v;
+    size_t i, max;
+    if (!yyjson_is_obj(obj)) return at;
+    yyjson_obj_foreach(obj, i, max, k, v) {
+        if (at == cap) break;
+        const char *why = NULL;
+        if (yyjson_is_obj(v) && server_of(v, yyjson_get_str(k), &out[at], &why)) at++;
+    }
+    return at;
+}
+
+int yc_mcp_import_claude(const char *json, size_t n, const char *project, yc_mcp_server *out, int cap) {
+    yyjson_doc *d = yyjson_read(json, n, 0);
+    yyjson_val *root = yyjson_doc_get_root(d);
+    int k = 0;
+    if (yyjson_is_obj(root)) {
+        k = servers_of(yyjson_obj_get(root, "mcpServers"), out, 0, cap);
+        if (project) k = servers_of(yyjson_obj_get(yyjson_obj_get(yyjson_obj_get(root, "projects"), project), "mcpServers"), out, k, cap);
+    }
+    yyjson_doc_free(d);
+    return k;
+}

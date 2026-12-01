@@ -1,0 +1,40 @@
+/* MCP servers' JSON (core/mcp/mcplib.c, batch 8 step 5): any bytes as ycode's mcp.json, as Claude's .claude.json
+ * (its servers and a project's), as one server: what parses keeps the rules, the library written and read back is the
+ * same. */
+#include "core/mcp/mcplib.h"
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+
+static void check(const yc_mcp_server *s) {
+    if (!yc_mcp_name_ok(s->name)) abort();
+    if (s->transport == YC_MCP_STDIO ? !s->command : !s->url) abort();
+    if (s->nargs > YC_MCP_ITEMS || s->nenv > YC_MCP_ITEMS || s->nheaders > YC_MCP_ITEMS) abort();
+}
+
+int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
+    yc_mcp_lib *a = calloc(1, sizeof *a), *b = calloc(1, sizeof *b);
+    if (!a || !b) abort();
+    char *problems = NULL;
+    if (yc_mcp_lib_parse((const char *)data, size, a, &problems)) {
+        for (int i = 0; i < a->n; i++) check(&a->s[i]);
+        size_t n = 0;
+        char *out = yc_mcp_lib_write(a, &n);
+        if (!out || !yc_mcp_lib_parse(out, n, b, NULL) || b->n != a->n) abort();
+        for (int i = 0; i < a->n; i++) if (strcmp(a->s[i].name, b->s[i].name) || a->s[i].nenv != b->s[i].nenv) abort();
+        free(out);
+    }
+    free(problems);
+    yc_mcp_server got[8];
+    int k = yc_mcp_import_claude((const char *)data, size, "/p", got, 8);
+    if (k < 0 || k > 8) abort();
+    for (int i = 0; i < k; i++) { check(&got[i]); yc_mcp_server_free(&got[i]); }
+    yc_mcp_server one;
+    const char *why = NULL;
+    if (yc_mcp_server_parse((const char *)data, size, &one, &why)) { check(&one); yc_mcp_server_free(&one); }
+    yc_mcp_lib_clear(a);
+    yc_mcp_lib_clear(b);
+    free(a);
+    free(b);
+    return 0;
+}

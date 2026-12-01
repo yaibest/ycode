@@ -191,6 +191,8 @@ enum {
     CMD_EXPORT_THREAD,     /* thread, s1 an absolute path: its conversation written there as Markdown (F9); a toast says how it went */
     CMD_THEME_NEW,         /* S6: a sample theme file written in <data>/themes, the folder shown */
     CMD_THEMES_REVEAL,     /* S6: <data>/themes shown in the file manager */
+    CMD_MCP,               /* batch 8 step 5: i1 YC_MCP_*: SET blob a server's JSON (a value "•••": kept); DELETE / ENABLE s1 its
+                              name, i2 on; IMPORT s1 a server of Claude's own, s2 its file, s3 its project (NULL the top) */
     CMD_SKILL,             /* batch 8 step 4 (J31): i1 YC_SKILL_*: STAGE s1 a git URL or a folder, i2 1 the project's (ver its root);
                               INSTALL / DISCARD s1 the staged folder; REMOVE s1 a name ycode installed */
     CMD_DIRECT,            /* batch 8 J12: thread, s1 a role's (or agent's) id, s2 the task: its thread started by ycode itself */
@@ -204,6 +206,7 @@ enum {
 
 /* an automation's run (RK_BOT's status, bot_runs.status): going; done; its turn failed or was stopped; missed (past its
  * grace); skipped (its check said not 0); unknown (going when the core went: not run again); limited (its bot's hour) */
+enum { YC_MCP_SET = 1, YC_MCP_DELETE, YC_MCP_ENABLE, YC_MCP_IMPORT };   /* CMD_MCP's ops */
 enum { YC_SKILL_STAGE = 1, YC_SKILL_INSTALL, YC_SKILL_DISCARD, YC_SKILL_REMOVE };   /* CMD_SKILL's ops */
 enum { YC_ROLE_SET = 1, YC_ROLE_DELETE, YC_ROLE_AGENT };   /* CMD_ROLE's ops */
 enum { YC_STORE_KEEP = 1, YC_STORE_DELETE, YC_STORE_RESTORE, YC_STORE_TRASH };   /* CMD_STORAGE's ops */
@@ -315,6 +318,7 @@ enum {
     RK_BGOUT,          /* id a thread, path a background task's id: the end of its output file (YC_BGOUT_TAIL bytes), as its agent
                           named it (F5; Claude Code's background shells) */
     RK_LOG, RK_COMMIT, RK_CONFLICTS,   /* F7, below */
+    RK_MCP,            /* batch 8 step 5: id the root: {library: [...] (values masked), claude: [...], repo: [...], project} */
     RK_SKILLS,         /* batch 8 step 4: id the root (0 none): {skills: [{name, description, path, dirs, agents, link, target}], more} */
     RK_ROLES,          /* batch 8: roles.json's shape {roles: [...], agents: {id: {skill, callable}}} (core/agent/roles.c) */
     RK_STORAGE,        /* worktree step 6: JSON {worktrees: [...], loose: [paths], root} (core/git/storage.c) */

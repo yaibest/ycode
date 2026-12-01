@@ -26,3 +26,18 @@
 
 - `drv_acp.c` 在 `session/new`（以及 resume、load）的 `mcpServers` 里放 ycode 的服务：`{type: "http", name: "ycode", url: "http://127.0.0.1:<端口>/mcp", headers: [{name: "Authorization", value: "Bearer <这个会话的令牌>"}]}`。只给在 `initialize` 里声明了 `agentCapabilities.mcpCapabilities.http` 的 agent，没声明的照旧发空数组；设置 `agents.ycodeTools` 关掉时也不发。
 - mock ACP agent 声明了 HTTP，消息里有 “ycode tools” 时对给它的每个服务发 `initialize` 和 `tools/list`，把工具名当回答。自测 ACPMCP：回答里有 `read_thread`。
+
+## ycode 的 MCP 库（第 8 批第 5 步，2026-12-01）
+
+设计在 `docs/design/roles/mcp.md`（J40–J47）。这里是已经做了的部分。
+
+- **库**：`<数据目录>/mcp.json`（0600，先写临时文件再改名，在 IO 车道、`serial = "mcp.json"` 上写）。解析在 `core/mcp/mcplib.c`（纯函数，`fuzz_mcpimport`，`test_mcplib`），状态和命令在 `core/mcp/mcpstate.c`。上限：64 个服务器（`YC_MCP_LIB_MAX`，再加拒绝）、每个会话 32 个（`YC_MCP_INJECT_MAX`，多的不给）、每个服务器的参数 / 变量 / 请求头各 16 项、一个值 8 KB（超过拒绝保存）。名字只能是字母、数字、`-`、`_`。手改坏了的 `mcp.json`：启动时保留空库并提示，不覆盖（下次保存才写）；单个坏的服务器跳过并在提示里写明。
+- **`CMD_MCP`**：`YC_MCP_SET`（blob 是一个服务器的 JSON；值是 `•••` 的保留原来的）、`DELETE`、`ENABLE`、`IMPORT`（Claude 自己配的某一个：在 IO 车道读它的 `.claude.json`，最多 16 MB）。
+- **`RK_MCP:<root>`**：库（变量和请求头**只有名字，没有值**）、每个 Claude 档案的 `.claude.json` 里的 `mcpServers` 和当前项目的 `projects[路径].mcpServers`（几个档案共用一个文件时只读一次）、仓库的 `.mcp.json`（只显示）。在 IO 车道读文件；库由 loop 经 `extra` 交给它。改动后 `yc_res_invalidate_kind(RK_MCP)`。
+- **重复检测（J40）**：Claude 自己配的某一项和库里的同名、同命令同参数或同地址时，页面上不再给“导入”，写“ycode 里也有”。从 Claude 导入的那一项记 `from_claude`，**不再交给 Claude 的会话**（它自己会加载），其他 agent 照常给。
+- **注入（J41）**：Claude 另加一个 `--mcp-config <数据目录>/mcp/lib-<线程>.json`（0600，`${变量}` 用登录 shell 的环境展开）；ACP 加进 `session/new` 的 `mcpServers`（http 的只给声明了 `mcpCapabilities.http` 的）。这个文件和角色背景的文件一样在启动时于 loop 上写（很小）；以后启动挪到线程池时一起挪。
+- **按角色限定（J44）**：角色的 `mcp` 是白名单（空：全部）；`mcp_only` 时 Claude 加 `--strict-mcp-config`。ycode 自己的服务不受影响。
+- **设置 → MCP**（`ui/views/mcpview.c`）：库的每一项可开关、编辑、删除，“添加服务器…”对话框（stdio 或 http）；Claude 自己配的可以导入；仓库的只列出来。
+- **自测 MCPLIB**（假 HOME，带一份 `.claude.json`）：页面列出 Claude 的那一个；加一个带 `${HOME}` 的，`mcp.json` 是 0600、窗口拿到的资源里没有值；导入 Claude 的；mock Claude 会话拿到 echo 且变量已展开，没有重复拿到导入的 fs（截图 `mcp-page`）。
+
+**还没做**（都要先用真实 CLI 验证，见计划）：Codex 的按线程注入（`thread/start` 的 `config.mcp_servers`）和对 CLI 自带服务器的停用；Claude 的 `mcp_status` / `mcp_toggle`；`RK_MCPSTATUS`；OAuth；“测试连接”。

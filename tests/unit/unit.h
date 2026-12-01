@@ -41,6 +41,7 @@ void test_pty(void);
 void test_store(void);
 void test_roles(void);
 void test_skills(void);
+void test_mcplib(void);
 void test_bot(void);
 void test_cron(void);
 void test_autostart(void);

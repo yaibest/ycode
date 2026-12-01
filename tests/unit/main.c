@@ -40,6 +40,7 @@ int main(void) {
     test_store();
     test_roles();
     test_skills();
+    test_mcplib();
     test_bot();
     test_cron();
     test_autostart();

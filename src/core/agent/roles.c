@@ -330,3 +330,13 @@ char *yc_role_for_bot(const char *name, const char *agent, const char *persona) 
     save();
     return yc_strdup(r.id);
 }
+
+/* J44: a role's MCP whitelist: the library's servers its sessions get (empty: all); mcp_only: none of the CLI's own */
+bool yc_role_mcp_allowed(const yc_thread *t, const char *server) {
+    const yc_role *r = yc_role_of_thread(t);
+    if (!r || !r->nmcp) return true;
+    for (int i = 0; i < r->nmcp; i++) if (!strcmp(r->mcp[i], server)) return true;
+    return false;
+}
+
+bool yc_role_mcp_only(const yc_thread *t) { const yc_role *r = yc_role_of_thread(t); return r && r->mcp_only; }

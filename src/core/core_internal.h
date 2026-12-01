@@ -26,6 +26,8 @@
  *     roles_json.c    roles.json parsed and written (pure: fuzz_roles)
  *     skills.c        batch 8 step 4: RK_SKILLS, the skills on disk and who sees them
  *     skillmd.c       a SKILL.md's frontmatter (pure: fuzz_skillmd)
+ *     (mcp/) mcplib.c ycode's MCP library and Claude's own servers parsed (pure: fuzz_mcpimport); mcpstate.c the library's state,
+ *                     RK_MCP, CMD_MCP, what a session gets
  *     skillinstall.c  J31: skills staged (cloned, copied), confirmed, installed with links, removed; skills.json
  *     import.c        Claude Code's and Codex's own session files read into items (no I/O; fuzz_import)
  *     import_scan.c   finding those files (RK_IMPORTS) and making a thread of one (CMD_IMPORT_THREAD)
@@ -280,7 +282,15 @@ char *yc_skills_dirs(const char *root);
 char *yc_role_for_bot(const char *name, const char *agent, const char *persona);   /* step 6: a bot's role made, its id */
 const char *yc_bot_role(int64_t project);        /* bot.c: the role of the bot whose folder that is, NULL none */
 void yc_skill_command(int op, const char *s1, int i2, int64_t root);   /* agent/skillinstall.c: CMD_SKILL (J31) */
-void yc_skills_sweep(void);                      /* at start: .ycode-tmp-* left */          /* agent/skills.c: the folders to scan and who reads each, on the loop */
+void yc_skills_sweep(void);                      /* at start: .ycode-tmp-* left */
+/* mcp/mcpstate.c (batch 8 step 5) */
+void yc_mcp_lib_load(void);
+void yc_mcp_command(int op, const char *s1, const char *s2, const char *s3, int i2, const char *blob, size_t nblob);
+char *yc_mcp_extra(const char *root);
+char *yc_mcp_lib_claude_config(const yc_thread *t);   /* Claude: its library servers' --mcp-config file, NULL none */
+void yc_mcp_lib_acp(const yc_thread *t, void *doc, void *servers, bool http);   /* ACP: added to session/new's mcpServers */
+bool yc_role_mcp_allowed(const yc_thread *t, const char *server);   /* roles.c, J44 */
+bool yc_role_mcp_only(const yc_thread *t);          /* agent/skills.c: the folders to scan and who reads each, on the loop */
 bool yc_role_worktree(const char *role_id);                  /* the roster, a line each (for the agents, English); malloc'd */
 char *yc_role_named_note(const char *const *ids, int n);   /* J10: what the main agent is told of the roles named */
 bool yc_role_mode_allowed(const yc_thread *t, const char *option, const char *value);   /* its role's ceiling (J1) */

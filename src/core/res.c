@@ -70,7 +70,8 @@ static const provider PROVIDERS[] = {
     { RK_NETIMAGE, YC_LANE_NET, false, yc_res_netimage, NULL, WATCH_NONE, ID_NONE, 0 },   /* F10 (fs/files.c) */
     { RK_STORAGE, YC_LANE_IO, false, yc_res_storage, NULL, WATCH_NONE, ID_NONE, 0 },
     { RK_ROLES, YC_LANE_IO, false, NULL, yc_res_roles_now, WATCH_NONE, ID_NONE, 0 },
-    { RK_SKILLS, YC_LANE_IO, false, yc_res_skills, NULL, WATCH_NONE, ID_ROOT, 0 },        /* batch 8 step 4 (agent/skills.c) */        /* batch 8: in memory (agent/roles.c) */      /* worktree step 6 (git/storage.c) */
+    { RK_SKILLS, YC_LANE_IO, false, yc_res_skills, NULL, WATCH_NONE, ID_ROOT, 0 },        /* batch 8 step 4 (agent/skills.c) */
+    { RK_MCP, YC_LANE_IO, false, yc_res_mcp, NULL, WATCH_NONE, ID_ROOT, 0 },              /* batch 8 step 5 (mcp/mcpstate.c) */        /* batch 8: in memory (agent/roles.c) */      /* worktree step 6 (git/storage.c) */
     { RK_DIRSIZE, YC_LANE_BULK, false, yc_res_dirsize, NULL, WATCH_NONE, ID_NONE, 0 },   /* S6 (fs/themes.c: its own watch) */   /* a bot's automations and runs (bot/auto.c) */
 };
 
@@ -410,6 +411,7 @@ static void compute(entry *e) {
              : e->key.kind == RK_WTSUMMARY ? yc_wt_summary_extra(e->key.id) : id_kind(p, e->key) == ID_THREAD_FOLDER ? extra_of(e) : e->key.kind == RK_AGENTS ? yc_agents_snapshot() : e->key.kind == RK_IMPORTS ? yc_import_known_sessions()
              : e->key.kind == RK_BACKUP ? yc_backup_old_ids(folder)
              : e->key.kind == RK_SKILLS ? yc_skills_dirs(folder)   /* (the agent catalog is the loop's) */
+             : e->key.kind == RK_MCP ? yc_mcp_extra(folder)        /* (the library is the loop's) */
              : e->key.kind == RK_BGOUT ? yc_bg_output_path(e->key.id, e->key.path) : NULL;   /* a backup: its folder's threads, for their old ones */
     j->s.to = e->clients;   /* a streamed kind: its batches to the subscribers of now */
     j->s.ver = e->ver + 1;

@@ -86,6 +86,7 @@ char *yc_res_page_now(yc_rkey key, size_t *n, char **err);
 char *yc_res_agentopts_now(yc_rkey key, size_t *n, char **err);   /* agents.c: from memory */
 char *yc_res_roles_now(yc_rkey key, size_t *n, char **err);       /* agent/roles.c: from memory */
 YC_RES_COMPUTE(yc_res_skills);       /* agent/skills.c (batch 8 step 4) */
+YC_RES_COMPUTE(yc_res_mcp);          /* mcp/mcpstate.c (batch 8 step 5) */
 char *yc_res_toolout_now(yc_rkey key, size_t *n, char **err);
 
 #endif
