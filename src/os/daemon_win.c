@@ -17,12 +17,35 @@ char *yc_self_exe(void) {
     return yc_utf8(buf);
 }
 
+/* this process's own environment with YCODE_DATA_DIR set (not os/env.c's: a window never captures one, so that would
+ * be empty and the core would start with no Path, ComSpec or SystemRoot) */
+static wchar_t *own_env_with(const char *dd) {
+    wchar_t *cur = GetEnvironmentStringsW(), *wdd = yc_wide(dd);
+    size_t n = 0;
+    for (const wchar_t *p = cur; p && *p; p += wcslen(p) + 1) n += wcslen(p) + 1;
+    size_t ndd = wcslen(wdd) + 1;
+    wchar_t *out = malloc(sizeof(wchar_t) * (n + ndd + 1));
+    if (!out) abort();
+    size_t k = 0;
+    for (const wchar_t *p = cur; p && *p; p += wcslen(p) + 1) {
+        size_t l = wcslen(p) + 1;
+        if (!_wcsnicmp(p, L"YCODE_DATA_DIR=", 15)) continue;   /* (replaced below) */
+        memcpy(out + k, p, sizeof(wchar_t) * l);
+        k += l;
+    }
+    memcpy(out + k, wdd, sizeof(wchar_t) * ndd);
+    k += ndd;
+    out[k] = 0;
+    if (cur) FreeEnvironmentStringsW(cur);
+    free(wdd);
+    return out;
+}
+
 bool yc_spawn_detached(const char *exe, const char *arg, const char *data_dir, const char *log, char **err) {
     char *argv[] = { (char *)exe, (char *)arg, NULL };
     wchar_t *cmd = yc_command_line(argv), *wexe = yc_wide(exe);
     char *dd = yc_printf("YCODE_DATA_DIR=%s", data_dir);
-    char *extra[] = { dd, NULL };
-    wchar_t *envb = yc_env_block(extra);
+    wchar_t *envb = own_env_with(dd);
     SECURITY_ATTRIBUTES sa = { sizeof sa, NULL, TRUE };
     wchar_t *wlog = yc_wide(log ? log : "NUL");
     HANDLE out = CreateFileW(wlog, FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);

@@ -4296,8 +4296,10 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             if (phase == 4) {
                 const char *tail = term_test_tail(root, slot), *a1 = strstr(tail, "attach-42-during");
+                if (!a1 && yc_now() - at > 7.5 && getenv("YCODE_SELFTEST_TERMDUMP")) fprintf(stderr, "selftest: term dump [%s]\n", tail);
                 if (STILL_WAITING(!a1, at, 8)) break;
                 once = a1 && !strstr(a1 + 1, "attach-42-during");   /* sent once: what it had is not sent again */
+                if (!once && getenv("YCODE_SELFTEST_TERMDUMP")) fprintf(stderr, "selftest: term dump [%s]\n", tail);
                 phase = 5; break;
             }
             fprintf(stderr, "selftest: termattach before=%d quiet=%d replayed=%d\n", before, during, once);

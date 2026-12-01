@@ -24,12 +24,21 @@ extern char **environ;
 static char **g_env;
 static int g_count;
 
+/* a variable's name (n bytes of a) is b's: not case-sensitive on Windows (the system's own is "Path") */
+static bool name_eq(const char *a, const char *b, size_t n) {
+#ifdef _WIN32
+    return !_strnicmp(a, b, n);
+#else
+    return !strncmp(a, b, n);
+#endif
+}
+
 static void env_set(const char *kv) {
     const char *eq = strchr(kv, '=');
     if (!eq || eq == kv) return;
     size_t nl = (size_t)(eq - kv);
     for (int i = 0; i < g_count; i++)
-        if (!strncmp(g_env[i], kv, nl) && g_env[i][nl] == '=') { free(g_env[i]); g_env[i] = yc_strdup(kv); return; }
+        if (name_eq(g_env[i], kv, nl) && g_env[i][nl] == '=') { free(g_env[i]); g_env[i] = yc_strdup(kv); return; }
     g_env = realloc(g_env, sizeof(char *) * (size_t)(g_count + 2));
     g_env[g_count++] = yc_strdup(kv);
     g_env[g_count] = NULL;
@@ -125,7 +134,7 @@ static bool capture_login_env(void) {
 static void common_path(void) {
     const char *home = getenv("HOME");
     const char *path = NULL;
-    for (int i = 0; i < g_count; i++) if (!strncmp(g_env[i], "PATH=", 5)) path = g_env[i] + 5;
+    for (int i = 0; i < g_count; i++) if (name_eq(g_env[i], "PATH=", 5)) path = g_env[i] + 5;
     yc_buf b = { 0 };
     yc_buf_puts(&b, "PATH=");
     yc_buf_puts(&b, path ? path : "/usr/bin:/bin:/usr/sbin:/sbin");
@@ -183,7 +192,7 @@ char **yc_env_list(void) { return g_env; }
 const char *yc_env_get(const char *name) {
     size_t nl = strlen(name);
     for (int i = 0; i < g_count; i++)
-        if (!strncmp(g_env[i], name, nl) && g_env[i][nl] == '=') return g_env[i] + nl + 1;
+        if (name_eq(g_env[i], name, nl) && g_env[i][nl] == '=') return g_env[i] + nl + 1;
     return NULL;
 }
 
@@ -235,7 +244,7 @@ bool yc_env_dropped(const char *kv, const char *const *drop) { return dropped(kv
 static bool dropped(const char *kv, size_t nl, const char *const *drop) {
     for (int j = 0; drop && drop[j]; j++) {
         size_t dl = strlen(drop[j]);
-        if (dl && drop[j][dl - 1] == '*' ? nl >= dl - 1 && !strncmp(kv, drop[j], dl - 1) : dl == nl && !strncmp(kv, drop[j], nl)) return true;
+        if (dl && drop[j][dl - 1] == '*' ? nl >= dl - 1 && name_eq(kv, drop[j], dl - 1) : dl == nl && name_eq(kv, drop[j], nl)) return true;
     }
     return false;
 }
@@ -249,7 +258,7 @@ char **yc_env_edit(const char *const *drop, char **set) {
     for (int i = 0; i < g_count; i++) {
         size_t nl = strcspn(g_env[i], "=");
         bool replaced = dropped(g_env[i], nl, drop);
-        for (int j = 0; j < ne && !replaced; j++) replaced = !strncmp(set[j], g_env[i], nl) && set[j][nl] == '=';
+        for (int j = 0; j < ne && !replaced; j++) replaced = name_eq(set[j], g_env[i], nl) && set[j][nl] == '=';
         if (!replaced) out[k++] = yc_strdup(g_env[i]);
     }
     for (int j = 0; j < ne; j++) out[k++] = yc_strdup(set[j]);
