@@ -74,6 +74,7 @@ typedef struct {
     int64_t id, project;
     const char *name, *folder, *agent, *model, *mode;   /* folder: its name under <data>/bots; model, mode: NULL the agent's */
     bool paused;
+    const char *role;             /* schema 23 (batch 8 step 6): the role it runs as, NULL an older bot (its SOUL.md) */
 } yc_bot_row;
 int64_t yc_store_add_bot(const char *name, const char *agent);   /* its id; the rest set by yc_store_update_bot */
 void yc_store_update_bot(const yc_bot_row *b);

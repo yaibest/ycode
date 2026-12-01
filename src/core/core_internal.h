@@ -277,6 +277,8 @@ const char *yc_role_name(const char *role_id);   /* NULL none (or deleted) */
 const char *yc_role_may_call(const yc_thread *caller, const char *who, bool named);
 char *yc_roles_roster(int max);
 char *yc_skills_dirs(const char *root);
+char *yc_role_for_bot(const char *name, const char *agent, const char *persona);   /* step 6: a bot's role made, its id */
+const char *yc_bot_role(int64_t project);        /* bot.c: the role of the bot whose folder that is, NULL none */
 void yc_skill_command(int op, const char *s1, int i2, int64_t root);   /* agent/skillinstall.c: CMD_SKILL (J31) */
 void yc_skills_sweep(void);                      /* at start: .ycode-tmp-* left */          /* agent/skills.c: the folders to scan and who reads each, on the loop */
 bool yc_role_worktree(const char *role_id);                  /* the roster, a line each (for the agents, English); malloc'd */
@@ -295,6 +297,7 @@ char *yc_bg_output_path(int64_t thread, const char *task);   /* state.c, F5: a b
 bool yc_bg_stoppable(yc_thread *t, const char *task);
 bool yc_bot_name_ok(const char *name);          /* botfiles.c: letters, digits, spaces, hyphens, CJK; 1-40 characters */
 char *yc_bot_agents_md(const char *name, const char *soul, size_t soul_n, const char *memory, size_t memory_n);
+char *yc_bot_agents_md_ex(const char *name, bool by_role, const char *soul, size_t soul_n, const char *memory, size_t memory_n);
 enum { YC_AUTO_WAIT, YC_AUTO_RUN, YC_AUTO_MISSED };
 struct yc_cron; struct yc_cron_clock;
 /* botfiles.c: what a schedule due at next_at does now: YC_AUTO_RUN (*due the latest time due: within grace), _MISSED

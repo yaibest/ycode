@@ -149,6 +149,7 @@ typedef struct {
 typedef struct {                  /* a bot (EV_BOT), the core's record's copy */
     int64_t id, project;          /* project 0: its folder being made */
     char *name, *agent, *folder;
+    char *role;                   /* batch 8 step 6: its role (persona = its background), NULL an older bot */
     bool paused;
 } ui_bot;
 

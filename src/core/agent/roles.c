@@ -306,3 +306,27 @@ bool yc_role_worktree(const char *role_id) {   /* J14: its own worktree when sen
     const yc_role *r = yc_role_find(role_id);
     return !r || r->worktree;
 }
+
+/* step 6 (J7): a bot's role, made with it: its agent, its persona as the background; its name the bot's ("(bot)" after
+ * it when a role has that name). Its id (malloc'd), NULL when it could not be (full: the bot keeps its SOUL.md) */
+char *yc_role_for_bot(const char *name, const char *agent, const char *persona) {
+    yc_roles *rs = roles();
+    if (rs->n == YC_ROLES_MAX || !agent) return NULL;
+    yc_role r;
+    memset(&r, 0, sizeof r);
+    snprintf(r.id, sizeof r.id, "bot-%x", (unsigned)((unsigned long long)(yc_now() * 1000.0) & 0xffffffu));
+    bool taken = false;
+    for (int i = 0; i < rs->n; i++) taken |= !strcasecmp(rs->r[i].name, name);
+    r.name = taken ? yc_printf("%s (bot)", name) : yc_strdup(name);
+    if (!yc_role_name_ok(r.name)) { yc_role_free(&r); return NULL; }
+    r.agent = yc_strdup(agent);
+    size_t n = persona ? strlen(persona) : 0;
+    if (n > YC_ROLE_BG_MAX) { n = YC_ROLE_BG_MAX; while (n && ((unsigned char)persona[n] & 0xC0) == 0x80) n--; }
+    r.background = n ? yc_strndup(persona, n) : NULL;
+    r.enabled = true;
+    r.worktree = false;   /* (a bot works in its own folder) */
+    r.callable = false;   /* (not handed work by other threads unless named) */
+    rs->r[rs->n++] = r;
+    save();
+    return yc_strdup(r.id);
+}

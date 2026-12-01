@@ -56,6 +56,7 @@ enum {
     TR_bot_create,
     TR_bot_cron_help,
     TR_bot_custom,
+    TR_bot_edit_role,
     TR_bot_every_day,
     TR_bot_every_hour,
     TR_bot_every_week,

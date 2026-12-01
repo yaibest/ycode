@@ -526,6 +526,14 @@ void yc_res_invalidate_root(int kind, int64_t root) {
         }
 }
 
+void yc_res_invalidate_kind(int kind) {   /* every key of a kind (whatever its root: a worktree's too) */
+    for (entry *e = entries; e; e = e->next)
+        if (e->key.kind == kind) {
+            if (e->clients) compute(e);
+            else e->dirty = true;
+        }
+}
+
 void yc_res_env_ready(void) {
     for (entry *e = entries; e; e = e->next) if (e->dirty && e->clients) compute(e);
 }

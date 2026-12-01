@@ -630,6 +630,8 @@ static yc_thread *cmd_new_thread(int64_t project_id, const char *agent, bool wor
     if (!p) return NULL;
     const char *bot_agent = yc_bot_agent(p->id);   /* a bot's folder: its threads run its agent, in its folder */
     if (bot_agent && yc_agent_find(bot_agent)) { agent = bot_agent; worktree = false; wt_opts = NULL; }
+    const char *bot_role = yc_bot_role(p->id);   /* step 6: as its role (its persona the system prompt) */
+    if (bot_role && yc_role_agent(bot_role) && yc_agent_find(yc_role_agent(bot_role))) agent = yc_role_agent(bot_role);
     /* batch 8: the draft's executor a role ("role": its id in the choices): its agent, its starting choices under the
      * draft's own */
     char *role = NULL, *named_first = NULL;
@@ -648,6 +650,7 @@ static yc_thread *cmd_new_thread(int64_t project_id, const char *agent, bool wor
     t->agent = yc_strdup(aid);
     t->driver = yc_agent_find(aid)->driver;
     if (choices && *choices == '{' && strlen(choices) < 4096) t->want_config = role ? yc_role_want(role, choices) : yc_strdup(choices);   /* the draft's choices */
+    if (!role && bot_role && yc_role_name(bot_role)) role = yc_strdup(bot_role);
     if (role) { t->role = role; yc_store_set_role(t->id, role); }
     if (named_first) { named_set(t, named_first); free(named_first); if (t->nnamed) yc_replace(&t->named_text, prompt); }
     t->refs_ns = yc_strdup(yc_install_id());

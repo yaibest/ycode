@@ -65,3 +65,10 @@
 
 - 正在跑的 agent 自己报的技能合进表；有订阅时监视目录；更新（`git pull`，先看 diff 再确认）；指向别处的链接问要不要换。
 - J32 按会话停用、J33 按角色限定：要先在真实的 Claude（`--settings` 里的 `skillOverrides`、`--plugin-dir`）和 Codex（`thread/start` 的 `config` 里的 `skills.config`、`skills/extraRoots/set`）上核对，会用额度。
+
+## 第 6 步：bot 引用角色（2026-12-01）
+
+- schema 23 给 `bots` 加 `role_id`。新建 bot 时同时建一个角色（`yc_role_for_bot`：名字是 bot 的名字，重名时加 “ (bot)”；agent 是选的那个；背景是填的人设；不开工作树、不能被别人自动派活），bot 记下它的 id，**不再写 `SOUL.md`**。bot 文件夹里的会话以这个角色跑（`cmd_new_thread`：agent 取角色的，`t->role` 是它），人设就作为系统提示交给 agent（J2），换了项目也跟着走。`AGENTS.md` 去掉 SOUL.md 那一节，写“你是谁由主人写好，随系统提示给你”（`yc_bot_agents_md_ex` 的 `by_role`）。
+- 以前的 bot（`role_id` 为空）照旧用 `SOUL.md`；角色被删了的也退回这样。`bots` 表里的 `agent`、`model`、`mode` 三列先留着（以前的 bot 要用），没有删列。
+- `EV_BOT` 的 `s4` 是它的角色；bot 的自动化对话框底部多一个“它是谁…”，打开角色的编辑框。
+- 自测 BOT 改成断言：`AGENTS.md` 里没有人设原文而是“随系统提示给你”、没有 `SOUL.md`、bot 有一个叫 Daily 的角色。

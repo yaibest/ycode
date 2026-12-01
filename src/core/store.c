@@ -270,7 +270,13 @@ static void migrate(void) {
         "ALTER TABLE threads ADD COLUMN driven INTEGER NOT NULL DEFAULT 0",
         "PRAGMA user_version = 22",
     };
-    if (user_version() < 22) migrate_to(22, to22, sizeof to22 / sizeof to22[0]);
+    if (user_version() < 22 && !migrate_to(22, to22, sizeof to22 / sizeof to22[0])) return;
+    /* 23 (batch 8 step 6, J7): a bot's role (its agent, choices, persona as background); NULL an older bot, SOUL.md kept */
+    static const char *const to23[] = {
+        "ALTER TABLE bots ADD COLUMN role_id TEXT",
+        "PRAGMA user_version = 23",
+    };
+    if (user_version() < 23) migrate_to(23, to23, sizeof to23 / sizeof to23[0]);
 }
 
 /* C7: a deleted thread's items, YC_PURGE_ROWS at a time (a small write on the loop), then the thread itself (its
@@ -426,9 +432,9 @@ int64_t yc_store_add_bot(const char *name, const char *agent) {
 }
 
 void yc_store_update_bot(const yc_bot_row *b) {
-    sqlite3_stmt *st = prep("UPDATE bots SET name = ?, folder = ?, project_id = ?, agent = ?, model = ?, mode = ?, paused = ? WHERE id = ?");
+    sqlite3_stmt *st = prep("UPDATE bots SET name = ?, folder = ?, project_id = ?, agent = ?, model = ?, mode = ?, paused = ?, role_id = ? WHERE id = ?");
     bind_text(st, 1, b->name); bind_text(st, 2, b->folder); sqlite3_bind_int64(st, 3, b->project); bind_text(st, 4, b->agent);
-    bind_text(st, 5, b->model); bind_text(st, 6, b->mode); sqlite3_bind_int(st, 7, b->paused); sqlite3_bind_int64(st, 8, b->id);
+    bind_text(st, 5, b->model); bind_text(st, 6, b->mode); sqlite3_bind_int(st, 7, b->paused); bind_text(st, 8, b->role); sqlite3_bind_int64(st, 9, b->id);
     step_done(st);
 }
 
@@ -439,10 +445,10 @@ void yc_store_delete_bot(int64_t id) {
 }
 
 void yc_store_load_bots(void (*bot)(void *u, const yc_bot_row *b), void *u) {
-    sqlite3_stmt *st = prep("SELECT id, name, folder, project_id, agent, model, mode, paused FROM bots ORDER BY id");
+    sqlite3_stmt *st = prep("SELECT id, name, folder, project_id, agent, model, mode, paused, role_id FROM bots ORDER BY id");
     while (st && sqlite3_step(st) == SQLITE_ROW) {
         yc_bot_row b = { sqlite3_column_int64(st, 0), sqlite3_column_int64(st, 3), col(st, 1), col(st, 2), col(st, 4), col(st, 5), col(st, 6),
-                         sqlite3_column_int(st, 7) != 0 };
+                         sqlite3_column_int(st, 7) != 0, col(st, 8) };
         bot(u, &b);
     }
     sqlite3_finalize(st);

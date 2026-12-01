@@ -30,7 +30,7 @@
 | — | 第 3 步做完，“角色加调度”就完整了，可以停在这里用一段时间 | | |
 | 4 技能（第一段“看”已做 12-01：`RK_SKILLS`、`fuzz_skillmd`、技能页；装、停用、按角色没做） | 技能 × agent 的表（`RK_SKILLS`，以及 `fuzz_skillmd`）→ 从 git 地址或文件夹装、信任确认、链接 → 按会话停用 → 按角色限定、只给某个角色用的技能；自测用假的 `HOME` | 第 1 步（只有按角色限定要用到） | [技能](../design/roles/skills.md) |
 | 5 MCP | 三种来源和重复检测 → ycode 的库和按会话注入（这里一起做 F6）→ 状态 → 停用 → 按角色限定 → 导入（`fuzz_mcpimport`）→ OAuth | 第 1 步（只有按角色限定要用到） | [MCP](../design/roles/mcp.md) |
-| 6 bot 引用角色 | `bots` 表的 agent、model、mode 换成 `role_id`；不再有单独的 `SOUL.md`，人设就是角色的背景 | 第 1 步；第 6 批的 bot 做到哪一步，就改到哪一步 | [角色](../design/roles/roles.md) J7 |
+| 6 bot 引用角色（已做 12-01：新 bot 建自己的角色，人设是背景；旧 bot 照旧用 SOUL.md） | `bots` 表的 agent、model、mode 换成 `role_id`；不再有单独的 `SOUL.md`，人设就是角色的背景 | 第 1 步；第 6 批的 bot 做到哪一步，就改到哪一步 | [角色](../design/roles/roles.md) J7 |
 
 第 4、5 步和第 1–3 步之间没有硬依赖，可以先做。没有估工作量。
 

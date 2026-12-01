@@ -281,8 +281,7 @@ static void done_after(void *u, bool ran) {
     skill_job *j = u;
     if (!ran) yc_toast(YC_T("core-skill-copy-failed"), 2);
     else if (j->err) yc_toast(j->err, 2);
-    yc_res_invalidate((yc_rkey){ RK_SKILLS, 0, 0, NULL });
-    for (yc_project *p = CORE.projects; p; p = p->next) yc_res_invalidate((yc_rkey){ RK_SKILLS, yc_root_of(p->path), 0, NULL });
+    yc_res_invalidate_kind(RK_SKILLS);   /* (every folder's list: the window may be on a worktree's) */
     job_free(j);
 }
 

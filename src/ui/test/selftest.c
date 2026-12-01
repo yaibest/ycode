@@ -898,6 +898,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             if (phase == 1) {
                 if (STILL_WAITING(!bot || bot->project <= 0 || M.current_project != bot->project, at, 20)) break;
+                if (bot && bot->role && !ui_role_find(bot->role) && yc_now() - at < 25) break;   /* (step 6: the roles as the core has them now) */
                 bp = bot->project;
                 snprintf(dir, sizeof dir, "%s", bot->folder);
                 made = model_project(bp) && model_project(bp)->bot == bot->id;
@@ -909,7 +910,13 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 char *c = yc_read_file(path, 4096, &n);
                 free(path);
                 path = yc_printf("%s/.git", dir);
-                files = a && strstr(a, "# Daily") && strstr(a, "You write the daily report.") && c && !strcmp(c, "@AGENTS.md\n") && yc_file_exists(path);
+                /* step 6: who it is is its role's background (the system prompt), not SOUL.md */
+                const ui_bot *bb = M.nbots ? &M.bots[M.nbots - 1] : NULL;
+                char *soul = yc_printf("%s/SOUL.md", dir);
+                const ui_role *br = bb && bb->role ? ui_role_find(bb->role) : NULL;
+                files = a && strstr(a, "# Daily") && strstr(a, "with your system prompt") && !yc_file_exists(soul) && br && !strncmp(br->name, "Daily", 5) &&
+                        c && !strcmp(c, "@AGENTS.md\n") && yc_file_exists(path);
+                free(soul);
                 free(path); free(a); free(c);
                 path = yc_printf("%s/MEMORY.md", dir);
                 const char *fact = "- the owner wants it short\n";

@@ -377,6 +377,8 @@ void ui_bot_automations_dialog(cui_ctx *ui) {
             }
         }
         kit_dialog_footer(ui) {
+            const ui_bot *ob = model_bot(A.bot);   /* step 6: who it is: its role (persona, agent, model) */
+            if (ob && ob->role && ui_role_find(ob->role) && kit_button(ui, "bot-role", TR(bot_edit_role), KIT_BUTTON_GHOST, true)) { A.open = false; ui_role_test_open(ob->role); }
             if (kit_button(ui, "auto-add", TR(bot_auto_add), KIT_BUTTON_PRIMARY, true)) edit(NULL);
         }
     }
