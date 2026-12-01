@@ -30,3 +30,20 @@ MSVC 才暴露、Zig 的交叉检查（`tools/check-cross.sh`）查不出来的�
 - POSIX 的名字：`strtok_r`（`strtok_s`）、`strncasecmp`（`base/util.h` 里映射到 `_strnicmp`）、`S_ISREG`、`getpid`、`gmtime_r`/`timegm`（单元测试，`unit.h`）、`mkdtemp`/`rmdir`/`unistd.h`（单元测试改用 `unit_tmpdir`、`unit_rmtree`、`yc_mkdirs`）、`M_SQRT1_2`；`void *` 的指针运算。
 - **libghostty-vt 必须是 `x86_64-windows-msvc` 的**：原来 vendored 的 `-gnu` 版里，Zig 的 `compiler_rt.obj` 让 MSVC 的链接器报 LNK1143（“没有 COMDAT 节的符号”），拿掉它又缺 MinGW 的 `___chkstk_ms`（只能用汇编补，不做）。`-msvc` 目标要 Windows SDK 的头文件，所以**只能在 Windows 上编**：Zig 0.17.1 的 Windows 版和 `tools/ghostty`（不带 `.git`、`.zig-cache`；依赖在 `zig-pkg/` 里，不用联网）拷到 102windev 的 `C:\Users\visionx\ztools`，在那里 `zig build -Demit-lib-vt -Doptimize=ReleaseFast -Dsimd=false -Dtarget=x86_64-windows-msvc`，把 `zig-out/lib/ghostty-vt*.lib` 拷回 `third_party/libghostty-vt/lib/windows-x64/`。它还要 `ntdll`（Zig 的标准库直接调 `NtCreateFile`、`RtlWaitOnAddress`），CMake 里挂在 `ghostty_vt` 这个导入目标上。102windev 自己下载 ziglang.org 的文件会卡住，Zig 是在 Mac 上下载后拷过去的。
 
+
+## Windows 实机：跑起来以后踩到的（第 7 批线 C 第 2、3 步，2026-12-02）
+
+全量自测在 102windev 上跑起来以后查出来的，都是 Windows 自己的规矩，写新的平台代码时照着做：
+
+- **`rename()` 不覆盖已有的文件**：写文件一律 `yc_rename`（libuv 的，`MoveFileExW(MOVEFILE_REPLACE_EXISTING)`）；`tests/run.sh` 查有没有直接用 `rename()` 的。
+- **进程的代码页是 UTF-8**：`packaging/windows/ycode.manifest` 给 ycode 和托盘设 `activeCodePage`（Windows 10 1903 起），`getenv`、`_environ`、`fopen`、CRT 的路径都按 UTF-8。没有它时中文 Windows 是 936，变量里有代码页外的字（`YCODE_PROMPT` 里的韩文）就不是 UTF-8，libuv 的 spawn 整块拒绝（EINVAL），之后所有 agent 都起不来。`os/env.c` 无论如何都用 `GetEnvironmentStringsW` 读、转成 UTF-8。
+- **环境变量名不分大小写**（`Path`），`os/env.c` 的比较在 Windows 上不分大小写。
+- **detached 的 core 只继承自己的两个句柄**（`daemon_win.c`：`PROC_THREAD_ATTRIBUTE_HANDLE_LIST`，NUL 的输入和日志）：继承全部时它会拿到窗口的标准输出管道，被 bot 的定时任务留着常驻的 core 就一直占着，读窗口输出的人（测试的 `$(...)`）永远等不到结束。它的环境照窗口自己的（`GetEnvironmentStringsW` 加 `YCODE_DATA_DIR`），不然没有 Path、ComSpec、SystemRoot。
+- **程序的当前目录删不掉**（rmdir 报 busy）：删 worktree 前先结束它的线程里空闲的 agent（`worktree.c` 的 `del_start`，同休眠的做法，下一条消息再起）。ACP 的 agent 不休眠，它在跑时用户也删不掉那个文件夹。
+- **没有信号**：被杀或崩溃的进程只是一个退出码，超过 255 的（崩溃的 NTSTATUS `0xC0000005`…，MSYS 的 sh 被杀是“信号 << 8”，如 2304）在 `proc_win.c` 里当 `YC_RUN_FAILED`，和 POSIX 上被信号结束一样（git 的暂时失败会重试）。
+- **绝对路径不只是 `/` 开头**：`C:\…`、`C:/…`、`\\server\…`，统一用 `yc_path_absolute`（Claude 的后台任务输出文件在 Windows 上是 `C:\…`，原来被当成相对路径丢掉）。
+- **ConPTY 会改写输出**：换行一律变成 CRLF（终端收到的字节比程序写的多），从 `ESC[H` 起整屏重画（窗口大小变了时）；Kitty 的图片（APC 序列）过不来。PowerShell 的行编辑器会丢掉提示符出来之前输入的东西，和长的一行同一次读到的回车也会丢。
+- **终端的 shell 是 PowerShell**（`pty_win.c`：pwsh，没有就 Windows PowerShell，再没有才 cmd），测试里给终端的命令要按 PowerShell 写（`''` 在单引号里是一个引号）。
+- **商店的 Python 占位**：`python3.exe` 在 `WindowsApps` 里常常只是应用商店的别名，没装 Python 时它什么也不检查；lint 的检查器在 Windows 上还试 `python`，跳过 `WindowsApps` 里的。
+- **文件的权限位没有意义**：0600 的 `agents.json`、`mcp.json` 在那里靠的是用户配置文件夹的 ACL（只有本人、SYSTEM、管理员），自测只在 POSIX 上查模式。
+- **Git for Windows 默认 `core.autocrlf=true`**：测试仓库里用 LF 写的文件全都显示为改过；Windows 上的测试脚本给每个 git（ycode 起的也算）设 `GIT_CONFIG_COUNT` 关掉它。用户自己的仓库照用户的设置。

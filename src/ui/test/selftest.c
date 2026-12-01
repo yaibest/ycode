@@ -409,6 +409,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (S.prev_tab >= 0 && S.prev_tab < M.ntabs) ui_tab_activate(S.prev_tab); else ui_tab_open_thread(t->id);
             break;
         }
+        if (getenv("YCODE_SELFTEST_FILE") && !t && yc_now() - S.step_t < 10) break;   /* its thread not loaded yet (under load): waited
+                                                                                        * for, not skipped with the rest of the run */
         if (getenv("YCODE_SELFTEST_FILE") && t) { ui_show_files(t->root); M.sidebar_view = VIEW_FILES; next(11); break; }
         if (getenv("YCODE_SELFTEST_STICKY") && t) {   /* a long folder scrolled: its row stays at the top */
             const char *folder = getenv("YCODE_SELFTEST_STICKY");
@@ -3108,14 +3110,24 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 free(sel);
                 cui_input_key(ui, CUI_KEY_BACKSPACE, true, 0);
                 cui_input_key(ui, CUI_KEY_BACKSPACE, false, 0);
+#ifdef _WIN32
+                const char *cmd = "1..300\r";   /* (PowerShell) */
+#else
                 const char *cmd = "seq 1 300\r";
+#endif
                 yc_msg *m = yc_msg_new(CMD_TERM_INPUT); m->thread = tt; m->i3 = slot; m->s1 = yc_strdup(cmd); m->i1 = (int)strlen(cmd);
                 yc_core_send(m);
                 phase = 14;
                 S.step_t = yc_now() - 0.5;
                 break;
             }
-            if (phase == 14) { term_test_cell_point(tt, slot, 1.5f, rows / 2, &px, &py); cui_input_mouse_move(ui, px, py); TS_NEXT(15); break; }
+            if (phase == 14) {   /* its output in (299: the command line has 300; under load the shell takes a while), 10 s at most */
+                static double t14;
+                int c3, r3;
+                if (!t14) t14 = yc_now();
+                if (!term_test_find(tt, slot, "299", &c3, &r3) && yc_now() - t14 < 10) break;
+                term_test_cell_point(tt, slot, 1.5f, rows / 2, &px, &py); cui_input_mouse_move(ui, px, py); TS_NEXT(15); break;
+            }
             if (phase == 15) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); TS_NEXT(16); break; }
             if (phase == 16) {   /* held above the top: it scrolls up a row at a time */
                 float x0, y0;
@@ -3250,7 +3262,15 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 0) { tab->mode = FILE_MODE_PREVIEW; phase = 1; S.step_t = yc_now() - 0.5; break; }
             if (phase == 1) { shot("md-preview"); phase = 2; break; }
             if (phase == 2) { cui_rect b = ui_markdown_test_bars(); cui_input_mouse_move(ui, b.x + b.w / 2, b.y + 10); phase = 3; S.step_t = yc_now() - 1.0; break; }
-            if (phase == 3) { bool o, pn; int hd; ui_markdown_test_toc(&o, &pn, &hd); opened = o; shot("md-toc-open"); phase = 4; break; }
+            if (phase == 3) {   /* (opened after the hover's delay: up to 4 s, under load) */
+                static double t3;
+                bool o, pn;
+                int hd;
+                if (!t3) t3 = yc_now();
+                ui_markdown_test_toc(&o, &pn, &hd);
+                if (!o && yc_now() - t3 < 4) break;
+                opened = o; shot("md-toc-open"); phase = 4; break;
+            }
             if (phase == 4) { cui_input_mouse_move(ui, 2, 2); ui_markdown_test_pin(true); phase = 5; S.step_t = yc_now() - 0.8; break; }
             if (phase == 5) { shot("md-toc-pinned"); phase = 6; break; }
             bool o, pn;
@@ -3445,7 +3465,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 6) { ui_editor_test_format(); at = yc_now(); phase = 7; break; }   /* the fake formatter adds a line at the top */
             if (phase == 7) {
                 int n = ui_editor_bookmarks(&lines);
-                if (STILL_WAITING(!(n == 2 && lines[0] == 2), at, 8)) break;
+                if (STILL_WAITING(!(n == 2 && lines[0] == 2), at, 20)) break;   /* (the formatter: a process, slow under load) */
                 phase = 8;
                 break;
             }
