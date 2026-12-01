@@ -327,6 +327,7 @@ enum {
     TR_composer_base_from,
     TR_composer_base_head,
     TR_composer_base_remote,
+    TR_composer_direct_named,
     TR_composer_no_agent_found,
     TR_composer_no_models,
     TR_composer_paste_failed,

@@ -656,6 +656,7 @@ int ui_composer_test_slash(void);                           /* rows of the "/" l
 void ui_composer_test_paste_png(ui_thread *t, unsigned char *png, size_t n);
 void ui_composer_test_paste_raw(ui_thread *t, unsigned char *raw, size_t n, int format);   /* U19: CUI_CLIP_* bytes */
 void ui_composer_test_send(ui_thread *t);                                        /* as the send button */   /* a picture as pasted (png handed over) */            /* composer.c: "model · level" as last built */
+bool ui_composer_test_direct_hint(void);   /* self test: "ycode gives this to X directly" shown last frame (J12) */
 void ui_composer_test_pick(ui_thread *t, const char *category, int k);   /* a config choice made as the composer would */                       /* the empty thread's line as last drawn */
 void ui_composer_test_pick_other(ui_thread *t, const char *agent, const char *model);   /* another agent's model, as its menu item */
 void ui_chat_test_toggle_group(int64_t thread);         /* the thread's last run opens or closes as a click would */

@@ -2002,7 +2002,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         if (getenv("YCODE_SELFTEST_DISPATCH") && yc_now() - S.step_t > 1.5) {
             /* batch 8 step 3 (J10, J13, J14): a role (Coder, on mock Codex) named in a mock Claude thread's first message: the
              * agent is told whom (the note), has the roster, starts the role's thread; its report comes back */
-            static int phase, named, roster, as_role, reported, no_ask, not_sent, direct, fallback, chips;
+            static int phase, named, roster, as_role, reported, no_ask, not_sent, direct, fallback, chips, hint;
             static double at;
             static int64_t parent, child, first, home;
             static char role_id[40];
@@ -2080,6 +2080,17 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 for (int i = 0; f && i < f->nitems; i++)   /* J10: the message's named role kept with it (its chips, the note behind a link) */
                     if (f->items[i].kind == IT_USER && f->items[i].output && strchr(f->items[i].output, '\x1f') && strstr(f->items[i].output, role_id)) chips = 1;
                 shot("named-chips");
+                if (f) snprintf(ui_draft(f), 64, "@Coder look");   /* J12: an ACP agent: the line says ycode gives it directly */
+                at = yc_now(); phase = 41; break;
+            }
+            if (phase == 41) {
+                if (S.shot_pending) break;
+                if (STILL_WAITING(!ui_composer_test_direct_hint(), at, 5)) break;
+                hint = ui_composer_test_direct_hint();
+                ui_thread *f = model_thread(first);
+                if (f) ui_draft(f)[0] = 0;
+                const ui_item *note = NULL;
+                for (int i = 0; f && i < f->nitems && !note; i++) if (f->items[i].kind == IT_INFO && f->items[i].title && !strncmp(f->items[i].title, "direct:", 7)) note = &f->items[i];
                 before = 0;
                 for (int i = 0; i < M.nthreads; i++) before += M.threads[i]->role && !strcmp(M.threads[i]->role, role_id) && M.threads[i]->origin == first;
                 if (note) ui_cmd(CMD_DIRECT, 0, first, note->title + 7, note->output, 0, 0);
@@ -2114,8 +2125,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 ui_pref_set(PREF_AGENT_TOOLS, 1);
                 phase = 7; break;
             }
-            fprintf(stderr, "selftest: dispatch named=%d roster=%d as_role=%d reported=%d no_ask=%d not_sent=%d direct=%d fallback=%d chips=%d\n", named, roster,
-                    as_role, reported, no_ask, not_sent, direct, fallback, chips);
+            fprintf(stderr, "selftest: dispatch named=%d roster=%d as_role=%d reported=%d no_ask=%d not_sent=%d direct=%d fallback=%d chips=%d hint=%d\n", named, roster,
+                    as_role, reported, no_ask, not_sent, direct, fallback, chips, hint);
             clear_env("YCODE_SELFTEST_DISPATCH");
             if (home) ui_select_thread(home);
             S.step_t = yc_now() - 1.0;

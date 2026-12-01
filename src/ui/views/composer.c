@@ -1171,8 +1171,12 @@ static void send(ui_thread *t) {
 
 void ui_composer_test_send(ui_thread *t) { send(t); }   /* self test: as the send button */
 
+static bool direct_hint;   /* self test: the J12 line shown last frame */
+bool ui_composer_test_direct_hint(void) { return direct_hint; }
+
 void ui_composer(cui_ctx *ui, ui_thread *t) {
     bool busy = ui_thread_busy(t);
+    direct_hint = false;
     const ui_agent *next = !t->is_draft && t->agent_next ? model_agent(t->agent_next) : NULL;
     if (next) {   /* G20: chosen, not done: the next message is its, and the choice can be taken back */
         char line[200];
@@ -1180,6 +1184,23 @@ void ui_composer(cui_ctx *ui, ui_thread *t) {
         cui_row(ui, .width = CUI_FILL, .gap = 10, .align = CUI_ALIGN_CENTER, .pad_left = 4) {
             kit_text(ui, line, .small = true, .tone = KIT_TONE_MUTED, .fill = true);
             if (kit_link(ui, "agent-next-undo", TR(composer_switch_undo))) ui_cmd(CMD_SET_AGENT, 0, t->id, t->agent, NULL, 0, 0);
+        }
+    }
+    const char *draft = ui_draft(t);
+    const ui_agent *ag = t->agent ? model_agent(t->agent) : NULL;
+    bool cannot_send_on = !ui_pref(PREF_AGENT_TOOLS) || (ag && ag->driver && !strcmp(ag->driver, "acp")) || t->origin;   /* (as core.c's J12) */
+    if (cannot_send_on && strchr(draft, '@')) {   /* J12: named, and its agent cannot send the work on: ycode will, said before it is sent */
+        char *named = ui_named_in(draft);
+        if (named) {
+            char first[64];
+            snprintf(first, sizeof first, "%.*s", (int)strcspn(named, "\n"), named);
+            const ui_role *r = ui_role_find(first);
+            const ui_agent *a = r ? NULL : model_agent(first);
+            char line[200];
+            TRF(line, sizeof line, composer_direct_named, TS("name", r ? r->name : a && a->name ? a->name : first));
+            cui_row(ui, .width = CUI_FILL, .pad_left = 4) { kit_text(ui, line, .small = true, .tone = KIT_TONE_MUTED, .fill = true); }
+            direct_hint = true;
+            free(named);
         }
     }
     take_dropped_files(ui, t);

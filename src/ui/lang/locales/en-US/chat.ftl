@@ -167,6 +167,7 @@ chat-worktree-in-project = Run in the project folder
 chat-worktree-missing = The worktree's folder is gone.
 chat-worktree-recreate = Make it again
 composer-switch-next = { $agent } takes over with your next message.
+composer-direct-named = This agent cannot hand work on: ycode gives this to { $name } directly, as its own thread.
 composer-switch-undo = Undo
 composer-switch-keep = stays
 chat-handoff-show = Show what was sent

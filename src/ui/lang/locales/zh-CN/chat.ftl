@@ -119,6 +119,7 @@ chat-worktree-in-project = 改在项目目录里运行
 chat-worktree-missing = 工作树的文件夹不见了。
 chat-worktree-recreate = 重新创建
 composer-switch-next = 下一条消息起由 { $agent } 接手。
+composer-direct-named = 这个 agent 派不了活：这次由 ycode 直接交给 { $name }，开一个它自己的会话。
 composer-switch-undo = 撤销
 composer-switch-keep = 不换
 chat-handoff-show = 查看发送的内容
