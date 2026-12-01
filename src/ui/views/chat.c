@@ -782,7 +782,9 @@ static void ask_view_of(const ui_thread *t, ask_view *v) {
  * sub-agents and the agent's background tasks. Closed, one line ("2 sub-agents running · 1 background task");
  * open, a row each: a sub-agent's description, the step it is on, its tools, time and tokens, clicked to go
  * to its card; a background task's command or description. The agent stops them; ycode lists them. */
-static int bg_lines_built, agent_rows_built;   /* self test */
+static int bg_lines_built, agent_rows_built, driven_rows_built;   /* self test */
+int ui_chat_test_driven_rows(void) { return driven_rows_built; }
+#define SUB_LIST_ROWS 24   /* J19: a thread's children listed (the panel's list, the activity bar's): MCP_STARTS + YC_SUBAGENTS */
 int ui_chat_test_background(void) { return bg_lines_built; }
 
 void ui_chat_reveal(ui_thread *t, int seq) {   /* the conversation goes to its card, open */
@@ -820,20 +822,35 @@ static void bg_output(cui_ctx *ui, ui_thread *t, const char *id) {
     if (si.content_h > h) cui_scroll_jump(ui, "bg-out", si.content_h - h);   /* its newest lines */
 }
 
+/* J19: the threads t drives (at most cap), their count */
+static int driven_kids(const ui_thread *t, ui_thread **out, int cap) {
+    int n = 0;
+    for (int i = 0; t && t->id > 0 && i < M.nthreads && n < cap; i++) if (M.threads[i]->driven == t->id) out[n++] = M.threads[i];
+    return n;
+}
+
 static void activity_bar(cui_ctx *ui, ui_thread *t) {
     const yc_palette *p = ui_pal();
     double now = cui_time(ui);
     char label[160] = "", part[64];
     size_t at = 0;
+    ui_thread *kids[SUB_LIST_ROWS];
+    int nkids = driven_kids(t, kids, SUB_LIST_ROWS), kids_running = 0;
+    for (int k = 0; k < nkids; k++) kids_running += ui_thread_busy(kids[k]);
     if (t->agents_running) TRF(part, sizeof part, chat_agents_running, TN("n", t->agents_running));
     else if (t->nagents) TRF(part, sizeof part, chat_agents_done, TN("n", t->nagents));
     else part[0] = 0;
     if (part[0]) at += (size_t)snprintf(label + at, sizeof label - at, "%s", part);
+    if (nkids) {   /* J19: the threads it drives */
+        if (kids_running) TRF(part, sizeof part, chat_driven_running, TN("n", nkids), TN("r", kids_running));
+        else TRF(part, sizeof part, chat_driven_count, TN("n", nkids));
+        at += (size_t)snprintf(label + at, sizeof label - at, "%s%s", at ? " \xc2\xb7 " : "", part);
+    }
     if (t->nbg) {
         TRF(part, sizeof part, chat_background, TN("n", t->nbg));
         snprintf(label + at, sizeof label - at, "%s%s", at ? " \xc2\xb7 " : "", part);
     }
-    bool live = t->agents_running || t->nbg;
+    bool live = t->agents_running || t->nbg || kids_running;
     cui_column(ui, .width = CUI_FILL, .bg = ui_c(p->group_bg), .radius = 8, .pad = 2, .border = 1, .border_color = ui_over(p->group_bg, p->border)) {
         item_row_paint hp;
         memset(&hp, 0, sizeof hp);
@@ -845,7 +862,7 @@ static void activity_bar(cui_ctx *ui, ui_thread *t) {
         hp.hovered = ui_hovering(ui, "tray-head");
         if (ui_painted(ui, "tray-head", CUI_FILL, CUI_PX(UI_TREE_ROW + 2), paint_item_row, &hp, sizeof hp).clicked) t->tray_open = !t->tray_open;
         if (live) cui_request_wakeup(ui, 1);   /* the times */
-        agent_rows_built = bg_lines_built = 0;
+        agent_rows_built = bg_lines_built = driven_rows_built = 0;
         if (!t->tray_open) continue;
         for (int k = 0; k < t->nagents; k++) {
             const ui_subagent *a = &t->agents[k];
@@ -874,6 +891,25 @@ static void activity_bar(cui_ctx *ui, ui_thread *t) {
             if (rp.hovered) { cui_set_cursor(ui, CUI_CURSOR_HAND); kit_tooltip(ui, TR(chat_agent_jump), 0); }
             cui_pop_id(ui);
             agent_rows_built++;
+            if (running) cui_request_wakeup(ui, 1.0f / 60);
+        }
+        for (int k = 0; k < nkids; k++) {   /* J19: each thread it drives, a click shows it in the panel */
+            ui_thread *c = kids[k];
+            bool running = ui_thread_busy(c);
+            item_row_paint rp;
+            memset(&rp, 0, sizeof rp);
+            snprintf(rp.verb, sizeof rp.verb, "%s", c->title ? c->title : TR(common_thread));
+            snprintf(rp.arg, sizeof rp.arg, "%s", c->pending ? TR(threads_chip_approval) : running ? TR(chat_sub_running) : TR(chat_sub_idle));
+            rp.icon = TK_AGENT;
+            rp.mark = c->pending ? 1 : running ? 1 : c->status == TH_ERROR ? 3 : 2;
+            rp.shimmer = running;
+            rp.now = now;
+            cui_push_id_int(ui, 100000 + (int)c->id);
+            rp.hovered = ui_hovering(ui, "driven");
+            if (ui_painted(ui, "driven", CUI_FILL, CUI_PX(UI_TREE_ROW), paint_item_row, &rp, sizeof rp).clicked) t->sub_view = c->id;
+            if (rp.hovered) cui_set_cursor(ui, CUI_CURSOR_HAND);
+            cui_pop_id(ui);
+            driven_rows_built++;
             if (running) cui_request_wakeup(ui, 1.0f / 60);
         }
         for (const char *line = t->bg; line && *line;) {   /* the background tasks: "id \t kind \t what \t flags \t output file" */
@@ -1861,7 +1897,6 @@ static void paint_sub_mark(cui_ctx *ui, cui_rect r, void *user) {
  * or more: its avatar or mark, its title, how it is doing and when it last worked, a stop while it runs; a row clicked
  * shows that one below. At most SUB_LIST_ROWS (MCP_STARTS + YC_SUBAGENTS), SUB_LIST_SHOWN rows high, the rest scroll;
  * only the rows in view are built. */
-#define SUB_LIST_ROWS 24
 #define SUB_LIST_SHOWN 5
 typedef struct { char title[160], what[96]; char agent[48]; ui_role role; int status; bool selected, hovered, waiting; } sub_row_paint;
 
@@ -2034,7 +2069,8 @@ void ui_conversation_of(cui_ctx *ui, ui_thread *t, bool focused) {
                         if (body == self && !self->ask_seq) quote_bar(ui, self, cui_selectable_text(ui, "chat-text"));
                         if (self->wt_state == YC_WT_PREPARING || self->wt_state == YC_WT_FAILED || self->wt_state == YC_WT_MISSING || self->wt_state == YC_WT_SETUP_FAILED) worktree_bar(ui, self);
                         if (self->unresponsive && ui_thread_busy(self)) unresponsive_bar(ui, self);
-                        if (self->nbg || self->nagents) activity_bar(ui, self);
+                        ui_thread *any_kid;
+                        if (self->nbg || self->nagents || driven_kids(self, &any_kid, 1)) activity_bar(ui, self);
                         if (self->id > 0 && self->ask_seq) ask_card(ui, self, focused);   /* the composer (its draft kept) comes back once it is answered */
                         else if (self->driven) driven_bar(ui, self, false);   /* J15: sent out, driven: no composer */
                         else ui_composer(ui, self);
