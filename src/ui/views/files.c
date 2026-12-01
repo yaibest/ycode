@@ -13,9 +13,7 @@
 #define TREE_INDENT 14.0f
 
 static struct {
-    cui_texture tex;
-    int w, h;
-    char *path;
+    char *path;                 /* the picture shown (its view's zoom kept while it is) */
     cui_image_view view;
 } IMG;
 
@@ -585,15 +583,21 @@ static bool ends_with(const char *s, const char *suffix) {
     return n >= m && !strcmp(s + n - m, suffix);
 }
 
-static void image_preview(cui_ctx *ui, const char *path) {
-    if (!IMG.path || strcmp(IMG.path, path)) {
-        if (IMG.tex) cui_image_destroy(ui, IMG.tex);
-        IMG.tex = cui_image_load(ui, path, &IMG.w, &IMG.h);
-        yc_replace(&IMG.path, path);
-        memset(&IMG.view, 0, sizeof IMG.view);
+/* U19: decoded by the core (RK_IMAGE, its longer side at most 2048 pixels), not on the UI thread; the texture is the
+ * picture cache's (look/pictures.c). Waiting: a placeholder; it cannot be read: the reason */
+static void image_preview(cui_ctx *ui, int64_t root, const char *rel) {
+    if (!IMG.path || strcmp(IMG.path, rel)) { yc_replace(&IMG.path, rel); memset(&IMG.view, 0, sizeof IMG.view); }
+    ui_picture pic = ui_picture_use(ui, root, rel, 2048, YC_PRIO_VISIBLE);
+    if (pic.state == UI_PIC_LOADING) {
+        kit_skeleton_box(ui, "image-wait", CUI_FILL, CUI_FILL, KIT_SKELETON_CODE, UI_CODE_LINE, KIT_AT_ONCE(pic.since > 0 ? pic.since : cui_time(ui)));
+        return;
     }
-    if (!IMG.tex) { kit_alert(ui, TR(files_image_failed), NULL, KIT_TONE_WARNING); return; }
-    kit_image_view(ui, "image", IMG.tex, IMG.w, IMG.h, &IMG.view);
+    if (pic.state != UI_PIC_READY || !pic.tex) {
+        char buf[256];
+        kit_alert(ui, TR(files_image_failed), pic.error ? yc_tr_core(pic.error, buf, sizeof buf) : NULL, KIT_TONE_WARNING);
+        return;
+    }
+    kit_image_view(ui, "image", pic.tex, pic.w, pic.h, &IMG.view);
 }
 
 static bool is_csv(const char *path) { return path && (ends_with(path, ".csv") || ends_with(path, ".tsv")); }
@@ -750,7 +754,7 @@ static void preview(cui_ctx *ui, int64_t root) {
     cui_box(ui, .width = CUI_FILL, .height = CUI_FILL, .pad = 8) {
         if (fs.error) { kit_alert(ui, fs.error, NULL, KIT_TONE_WARNING); continue; }
         if (fs.loading) { kit_skeleton_box(ui, "preview-wait", CUI_FILL, CUI_FILL, KIT_SKELETON_CODE, UI_CODE_LINE, KIT_AT_ONCE(fs.since > 0 ? fs.since : cui_time(ui))); continue; }
-        if (fs.kind == FILE_IMAGE) { if (fs.body) image_preview(ui, fs.body); continue; }
+        if (fs.kind == FILE_IMAGE) { image_preview(ui, root, F->path); continue; }
         if (fs.kind == FILE_BINARY) { kit_empty(ui, TR(files_binary), CUI_ICON_FILE, TR(files_binary_desc), NULL); continue; }
         if (fs.kind == FILE_LARGE) { ui_editor_view(ui, root); continue; }
         const char *text = shown_text(root, F->path, &fs);

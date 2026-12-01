@@ -56,7 +56,6 @@ R1_EXCEPTIONS=(
     src/ui/tray/tray.c       # the self test's menu file and its click file (YCODE_TRAY_TEST), in the data folder's place
     src/ui/link_socket.c     # the core process's token in the data folder (run/core.token): the link's own, not the project's
     src/ui/editor/park.c     # files over 1 MB, read or mapped by the editor (remote: a range resource, design 18.2)
-    src/ui/views/files.c     # the image preview, decoded from its path (remote: bytes in the file resource)
     src/ui/test/selftest.c   # self tests
     src/ui/test/bench.c      # benchmarks
 )

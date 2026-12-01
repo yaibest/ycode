@@ -1599,4 +1599,12 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: netimage off=1 shown=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    Markdown's pictures from the network: off by default, shown when on"
 else echo "FAIL  network pictures"; grep "selftest: netimage\|Sanitizer\|gave up" <<<"$out" | head -3; fail=1; fi
+# U19: a picture previewed in the files panel, decoded by the core (shot image-preview)
+cp "$ROOT/tests/unit/data/images/t.png" "$WORK/proj/pic.png"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_IMGPREVIEW=1 "$BIN" 2>&1)
+rm -f "$WORK/proj/pic.png"
+if grep -q "selftest: imgpreview shown=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    a picture's preview decoded by the core"
+else echo "FAIL  picture preview"; grep "selftest: imgpreview\|Sanitizer\|gave up" <<<"$out" | head -3; fail=1; fi
 

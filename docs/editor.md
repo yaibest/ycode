@@ -73,3 +73,8 @@
 
 - 设置“文件 > 网络图片”（`files.networkImages`，**默认关**）：关着时 `https://` 的图片显示它的文字和“设置里关闭了网络图片”，不发任何请求；打开后预览经资源 `RK_NETIMAGE`（core 在 NET 车道用 `curl` 取：只认 https，跳转也只能是 https、最多 3 次，10 MB、30 秒，失败显示“图片取不下来”）取回，再和本地图片一样解码、按需要的宽度缩小（`image_blob`，`RK_IMAGE` 共用）。`http://`、`data:` 和别的协议照旧显示文字。`YCODE_CURL_CMD` 换掉 curl（`tests/fake_curl.sh`，测试不上网）。自测 NETIMAGE（截图 `net-image`）。
 - **行内的图片还没做**：要 CUI 的行内排版支持固定尺寸的内联块，单独一项改 CUI，留着。
+
+## 图片预览由 core 解码（U19 的一半，2026-12-01）
+
+- 文件标签和文件面板里的图片预览不再在 UI 线程上 `cui_image_load`，改用图片缓存的 `ui_picture_use`（`RK_IMAGE`，core 在 IO 车道解码、长边最多 2048），等待时出骨架，读不了时显示原因；`check-deps.sh` 里 `views/files.c` 的 R1 例外去掉了。自测 IMGPREVIEW（截图 `image-preview`）。
+- 剪贴板图片的读取和 TIFF 转 PNG 还在 UI 线程（AppKit 的读取必须在主线程，转码可以挪），没做。

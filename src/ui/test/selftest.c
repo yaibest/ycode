@@ -1525,6 +1525,28 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.0;
             break;
         }
+        if (getenv("YCODE_SELFTEST_IMGPREVIEW") && yc_now() - S.step_t > 1.5) {
+            /* U19: a picture in the files panel's preview: decoded by the core (RK_IMAGE), a texture of the picture cache (shot
+             * image-preview) */
+            static int phase, shown;
+            static double at;
+            if (phase == 0) {
+                if (!t) break;
+                ui_tab_open_file(t->root, "pic.png", false);   /* (its tab: the file view's preview) */
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if (STILL_WAITING(ui_markdown_test_pictures() < 1, at, 15)) break;
+                shown = 1;
+                shot("image-preview");
+                phase = 2; break;
+            }
+            if (S.shot_pending) break;
+            fprintf(stderr, "selftest: imgpreview shown=%d\n", shown);
+            clear_env("YCODE_SELFTEST_IMGPREVIEW");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_SEARCHWORDS") && yc_now() - S.step_t > 1.5) {
             /* F3: words only in an old conversation's text (not its title: "two sentence summary" is past the 60 characters of
              * the base thread's first message): found by the thread list's search, opened at that item; then ⌘F there */
