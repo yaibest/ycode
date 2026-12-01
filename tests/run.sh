@@ -1578,4 +1578,10 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: imgshrink shrunk=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    a picture too large is shrunk before it is sent"
 else echo "FAIL  picture shrinking"; grep "selftest: imgshrink\|Sanitizer\|gave up" <<<"$out" | head -3; fail=1; fi
+# F14: a CSV file as a table (shot csv)
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_CSVTABLE=1 "$BIN" 2>&1)
+if grep -q "selftest: csv ok=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    a CSV file as a table"
+else echo "FAIL  CSV table"; grep "selftest: csv\|Sanitizer\|gave up" <<<"$out" | head -3; fail=1; fi
 

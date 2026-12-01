@@ -35,3 +35,6 @@ files-no-symbols = 这个文件中没有符号
 files-open-for-symbols = 打开一个文件以查看它的符号
 files-select-thread = 选择一个会话以查看它的文件夹。
 files-more-not-listed = 还有 { $n } 项没有列出
+files-csv-too-large = 这个文件太大，不能显示成表格。源码视图可以看到全部。
+files-csv-empty = 文件里没有行。
+files-csv-first = 只显示前 { $n } 行。

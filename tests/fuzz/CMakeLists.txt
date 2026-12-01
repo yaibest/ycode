@@ -85,3 +85,4 @@ target_include_directories(fuzz_term PRIVATE ${PROJECT_SOURCE_DIR}/third_party/w
 target_link_libraries(fuzz_term PRIVATE ghostty_vt)
 ycode_fuzz(fuzz_cron fuzz_cron.c)
 ycode_fuzz(fuzz_conflict fuzz_conflict.c)
+ycode_fuzz(fuzz_csv fuzz_csv.c)

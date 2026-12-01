@@ -34,6 +34,7 @@ int main(void) {
     test_cron();
     test_autostart();
     test_conflict();
+    test_csv();
     test_proc_speed();
     test_wire();
     test_linediff();

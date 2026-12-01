@@ -35,3 +35,6 @@ files-no-symbols = No symbols in this file
 files-open-for-symbols = Open a file to see its symbols
 files-select-thread = Select a thread to see its folder.
 files-more-not-listed = { $n } more not listed
+files-csv-too-large = This file is too large to show as a table. Its source shows it whole.
+files-csv-empty = The file has no rows.
+files-csv-first = The first { $n } rows are shown.

@@ -39,7 +39,7 @@ F1（诊断）见 [`editor/lint.md`](../editor/lint.md)，F2（工作树）见 [
 | F11（已做 12-01，用量页没做，见 docs/ui.md） | 额度没有接近上限的警示、没有用量页；通知只有一个总开关 | 状态栏额度超过 80% 用警告色；通知拆成三个开关（完成、出错、等你） | P3 | 小 |
 | F12（图片缩小已做 12-01，其余跟着 CLI，见 docs/chat-review.md） | 对话页文档里列的：Claude 子 agent 的流式文字、Claude fast 模式、Codex 的 plan 模式和 `/review`、发送前缩小过大的图片 | 图片缩小最实在（`media/image.c` 已有按比例缩小，再加 PNG 编码即可，避免 agent 因图片过大拒收）；其余跟着各 CLI 的协议走 | P3 | 中 |
 | F13 | 需要整形的文字（阿拉伯文、希伯来文、泰文、天城文） | **不排期**：等 CUI 的 `CUI_TEXT_SHAPING` 稳定 | P3 | 大 |
-| F14 | PDF / Office / CSV 预览 | CSV 可以做成表格视图（纯 C，虚拟化的行）；PDF、Office 继续“用系统应用打开” | P3 | 中 |
+| F14（CSV 已做 12-01，见 docs/editor.md） | PDF / Office / CSV 预览 | CSV 可以做成表格视图（纯 C，虚拟化的行）；PDF、Office 继续“用系统应用打开” | P3 | 中 |
 
 ## 依赖
 

@@ -1387,6 +1387,39 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.0;
             break;
         }
+        if (getenv("YCODE_SELFTEST_CSVTABLE") && yc_now() - S.step_t > 1.5) {
+            /* F14: a CSV file (500 rows, 6 columns, a quoted cell with a comma and a newline) shown as a table (shot csv) */
+            static int phase, ok;
+            static double at;
+            if (phase == 0) {
+                if (!t) break;
+                char *path = yc_printf("%s/data.csv", getenv("YCODE_SELFTEST"));
+                FILE *f = fopen(path, "w");
+                if (f) {
+                    fputs("id,name,city,score,when,note\n", f);
+                    for (int i = 1; i <= 500; i++) fprintf(f, "%d,Person %d,City %d,%d,2026-12-%02d,%s\n", i, i, i % 37, i * 7 % 100, i % 28 + 1, i == 3 ? "\"a, b\nc\"" : "ok");
+                    fclose(f);
+                }
+                free(path);
+                ui_tab_open_file(t->root, "data.csv", false);
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                ui_tab *tab = ui_tab_active();
+                if (tab && tab->kind == TAB_FILE && tab->path && !strcmp(tab->path, "data.csv")) tab->mode = FILE_MODE_PREVIEW;
+                int rows, cols;
+                ui_files_test_csv(&rows, &cols);
+                if (STILL_WAITING(rows != 501, at, 15)) break;
+                ok = cols == 6;
+                shot("csv");
+                phase = 2; break;
+            }
+            if (S.shot_pending) break;
+            fprintf(stderr, "selftest: csv ok=%d\n", ok);
+            clear_env("YCODE_SELFTEST_CSVTABLE");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_SEARCHWORDS") && yc_now() - S.step_t > 1.5) {
             /* F3: words only in an old conversation's text (not its title: "two sentence summary" is past the 60 characters of
              * the base thread's first message): found by the thread list's search, opened at that item; then ⌘F there */
