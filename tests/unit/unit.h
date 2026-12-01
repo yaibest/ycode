@@ -53,6 +53,7 @@ void test_import(void);
 void test_handoff(void);
 void test_ignorepat(void);
 void test_path_absolute(void);
+void test_cmdshim(void);
 void test_wtname(void);
 void test_lint(void);
 void test_models(void);

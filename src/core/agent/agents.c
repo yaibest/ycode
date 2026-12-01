@@ -448,7 +448,8 @@ char *yc_res_agents(const char *root, yc_rkey key, const char *extra, size_t *n,
     size_t i, cnt;
     yyjson_val *a;
     yyjson_arr_foreach(yyjson_doc_get_root(in), i, cnt, a) {
-        char *exe = yc_env_which(yc_jstr(a, "cmd") ? yc_jstr(a, "cmd") : "");
+        char **found = yc_env_command(yc_jstr(a, "cmd") ? yc_jstr(a, "cmd") : "");   /* (an npm .cmd on Windows too, L4) */
+        char *exe = found ? found[0] : NULL;
         const char *env[YC_AGENT_ENV + 2] = { 0 };
         int ne = 0;
         size_t j, m;
@@ -490,7 +491,7 @@ char *yc_res_agents(const char *root, yc_rkey key, const char *extra, size_t *n,
         free(hint);
         if (yyjson_obj_get(a, "models")) yyjson_mut_obj_add_val(d, o, "models", yyjson_val_mut_copy(d, yyjson_obj_get(a, "models")));
         yyjson_mut_arr_append(arr, o);
-        free(exe);
+        yc_env_free_list(found);
         free(missing);
     }
     yyjson_doc_free(in);
@@ -502,14 +503,16 @@ char *yc_res_agents(const char *root, yc_rkey key, const char *extra, size_t *n,
 }
 
 char **yc_agent_argv(const yc_agent *a, char **err) {
-    char *exe = yc_env_which(a->cmd);
-    if (!exe) {
+    char **head = yc_env_command(a->cmd);   /* the program, or node and the script of an npm .cmd shim (Windows, L4) */
+    if (!head) {
         if (err) *err = yc_printf("%s is not installed (could not find `%s` on PATH).", a->name, a->cmd);
         return NULL;
     }
-    char **argv = calloc(10, sizeof(char *));
-    argv[0] = exe;
-    int n = 1;
+    char **argv = calloc(11, sizeof(char *));
+    if (!argv) abort();
+    int n = 0;
+    for (; head[n]; n++) argv[n] = head[n];
+    free(head);   /* (its strings now argv's) */
     for (int k = 0; k < 8 && a->args[k]; k++) argv[n++] = yc_strdup(a->args[k]);
     return argv;
 }

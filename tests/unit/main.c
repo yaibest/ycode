@@ -53,6 +53,7 @@ int main(void) {
     test_handoff();
     test_ignorepat();
     test_path_absolute();
+    test_cmdshim();
     test_wtname();
     test_lint();
     test_models();

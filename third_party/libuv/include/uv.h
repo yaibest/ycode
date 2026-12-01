@@ -1189,6 +1189,12 @@ struct uv_process_s {
   UV_PROCESS_PRIVATE_FIELDS
 };
 
+#ifdef _WIN32
+/* ycode's change (docs/structure.md): the next uv_spawn with UV_PROCESS_DETACHED (on the thread that calls this)
+ * assigns its process to this job object while it is still suspended, so nothing it starts escapes the job. NULL:
+ * none. Used once, then cleared. */
+UV_EXTERN void uv_win_spawn_job(void* job);
+#endif
 UV_EXTERN int uv_spawn(uv_loop_t* loop,
                        uv_process_t* handle,
                        const uv_process_options_t* options);

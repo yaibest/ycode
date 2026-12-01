@@ -261,7 +261,16 @@ yc_rpc *yc_rpc_spawn(uv_loop_t *loop, char **argv, const char *cwd, char **env, 
     o.stdio = stdio;
     /* its own process group (setsid on POSIX) so the whole tree can be ended */
     o.flags = UV_PROCESS_DETACHED | UV_PROCESS_WINDOWS_HIDE;
+#ifdef _WIN32
+    /* L5: its kill-on-close job given before it runs (libuv starts it suspended; uv.h's uv_win_spawn_job, ycode's
+     * change): what it starts stays in the job, the whole tree ends with it */
+    r->job = yc_kill_job();
+    uv_win_spawn_job(r->job);
+#endif
     int rc = uv_spawn(loop, &r->proc, &o);
+#ifdef _WIN32
+    uv_win_spawn_job(NULL);
+#endif
     if (rc != 0) {
         if (err) *err = yc_t("core-start-failed", argv[0], uv_strerror(rc));
 
@@ -275,12 +284,6 @@ yc_rpc *yc_rpc_spawn(uv_loop_t *loop, char **argv, const char *cwd, char **env, 
         return NULL;
     }
     r->open_handles = 5;
-#ifdef _WIN32
-    r->job = yc_kill_job();
-    HANDLE ph = OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, FALSE, (DWORD)r->proc.pid);
-    if (r->job && ph) AssignProcessToJobObject(r->job, ph);
-    if (ph) CloseHandle(ph);
-#endif
     uv_read_start((uv_stream_t *)&r->out, alloc_cb, on_stdout);
     uv_read_start((uv_stream_t *)&r->err, alloc_cb, on_stderr);
     r->next_live = live;

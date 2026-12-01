@@ -17,6 +17,10 @@ const char *yc_env_get(const char *name);
 /* Resolves a bare command name against the captured PATH; NULL when not found.
  * A path with a separator is returned as is when it exists. Caller frees. */
 char *yc_env_which(const char *cmd);
+/* L4: what runs a command, the first words of its argv (NULL terminated; yc_env_free_list), NULL when not found: the
+ * program yc_env_which finds; on Windows, when there is none, an npm .cmd shim on the PATH read (base/cmdshim.h) and
+ * its target run without cmd.exe: node (the shim's own node.exe, else the PATH's) and the script, or the .exe it names */
+char **yc_env_command(const char *cmd);
 /* The captured environment with `extra` (NAME=value, NULL terminated) added or
  * replacing; free with yc_env_free_list. */
 char **yc_env_with(char **extra);

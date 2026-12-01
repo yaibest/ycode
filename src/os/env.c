@@ -1,6 +1,7 @@
 #include "os/env.h"
 #include <uv.h>
 #include "base/util.h"
+#include "base/cmdshim.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdbool.h>
@@ -245,6 +246,65 @@ char *yc_env_which(const char *cmd) {
         p += n;
         if (*p == sep) p++;
     }
+    return NULL;
+}
+
+#ifdef _WIN32
+static char *which_cmd_shim(const char *cmd) {   /* <cmd>.cmd on the PATH (or cmd itself, a path to one) */
+    size_t cl = strlen(cmd);
+    if (strchr(cmd, '/') || strchr(cmd, '\\'))
+        return cl > 4 && !_stricmp(cmd + cl - 4, ".cmd") && yc_file_exists(cmd) ? yc_strdup(cmd) : NULL;
+    const char *path = yc_env_get("PATH");
+    for (const char *p = path; p && *p;) {
+        const char *q = strchr(p, ';');
+        size_t n = q ? (size_t)(q - p) : strlen(p);
+        if (n) {
+            char *full = yc_printf("%.*s/%s.cmd", (int)n, p, cmd);
+            if (yc_file_exists(full)) return full;
+            free(full);
+        }
+        p += n;
+        if (*p == ';') p++;
+    }
+    return NULL;
+}
+#endif
+
+char **yc_env_command(const char *cmd) {
+    char **out = calloc(3, sizeof(char *));
+    if (!out) abort();
+    if ((out[0] = yc_env_which(cmd))) return out;
+#ifdef _WIN32
+    char *shim = cmd && *cmd ? which_cmd_shim(cmd) : NULL;
+    if (shim) {
+        FILE *f = fopen(shim, "rb");
+        char *text = f ? malloc(YC_SHIM_MAX + 1) : NULL;
+        size_t len = f && text ? fread(text, 1, YC_SHIM_MAX + 1, f) : 0;
+        if (f) fclose(f);
+        char target[1024];
+        bool own = false;
+        int kind = text && len <= YC_SHIM_MAX ? yc_cmdshim_parse(text, len, target, sizeof target, &own) : YC_SHIM_NONE;
+        free(text);
+        const char *slash = strrchr(shim, '/'), *bs = strrchr(shim, '\\');
+        if (bs && (!slash || bs > slash)) slash = bs;
+        char *dir = slash ? yc_strndup(shim, (size_t)(slash - shim)) : yc_strdup(".");
+        char *script = kind ? yc_printf("%s/%s", dir, target) : NULL;
+        if (script && yc_file_exists(script)) {
+            if (kind == YC_SHIM_EXE) { out[0] = script; script = NULL; }
+            else {
+                char *own_node = own ? yc_printf("%s/node.exe", dir) : NULL;
+                if (own_node && !yc_file_exists(own_node)) { free(own_node); own_node = NULL; }
+                out[0] = own_node ? own_node : yc_env_which("node");
+                if (out[0]) { out[1] = script; script = NULL; }
+            }
+        }
+        free(script);
+        free(dir);
+        free(shim);
+        if (out[0]) return out;
+    }
+#endif
+    free(out);
     return NULL;
 }
 

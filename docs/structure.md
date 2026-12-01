@@ -6,7 +6,7 @@
 
 | 用途 | 选择 |
 |---|---|
-| 事件循环、管道、定时器、子进程（POSIX） | libuv（MIT，C11）。Tier 1 平台：Windows 10+（VS2017+）、macOS 11+、Linux（内核 4.18+、glibc 2.28+）。因此 Windows 最低版本为 10 |
+| 事件循环、管道、定时器、子进程（POSIX） | libuv（MIT，C11）。Tier 1 平台：Windows 10+（VS2017+）、macOS 11+、Linux（内核 4.18+、glibc 2.28+）。因此 Windows 最低版本为 10。**本地改动一处**（2026-12-02，L5）：`uv.h` 和 `src/win/process.c` 加了 `uv_win_spawn_job`，下一次 `UV_PROCESS_DETACHED` 的 `uv_spawn` 在进程还挂起时把它放进给定的 Job（agent 启动的东西逃不出 Job）；改动处都标着 “ycode's change”，更新 libuv 时要带上 |
 | PTY | 自己写一层：POSIX 用 `forkpty`/`openpty`；Windows 用 ConPTY（`CreatePseudoConsole`，需要 Win10 1809+），用 `CreateProcessW` 加 `PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE` 启动。libuv 不支持 PTY，`uv_spawn` 也不能挂接伪控制台 |
 | JSON | yyjson（MIT，C89）。逐行的 JSON-RPC 用 `YYJSON_READ_STOP_WHEN_DONE` 解析 |
 | 持久化 | SQLite amalgamation，开启 WAL。数据库固定放在本地用户目录（WAL 不能放在网络文件系统上） |

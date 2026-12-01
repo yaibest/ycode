@@ -896,6 +896,13 @@ void uv__process_endgame(uv_loop_t* loop, uv_process_t* handle) {
 }
 
 
+/* ycode's change: a job for the next detached spawn (uv.h); the loop thread's own (one spawn at a time there) */
+static HANDLE uv__next_spawn_job;
+
+void uv_win_spawn_job(void* job) {
+  uv__next_spawn_job = (HANDLE) job;
+}
+
 int uv_spawn(uv_loop_t* loop,
              uv_process_t* process,
              const uv_process_options_t* options) {
@@ -1164,6 +1171,10 @@ int uv_spawn(uv_loop_t* loop,
       if (err != ERROR_ACCESS_DENIED)
         uv_fatal_error(err, "AssignProcessToJobObject");
     }
+  }
+
+  if (uv__next_spawn_job && (process_flags & CREATE_SUSPENDED)) {   /* ycode's change: before it runs */
+    AssignProcessToJobObject(uv__next_spawn_job, info.hProcess);
   }
 
   if (process_flags & CREATE_SUSPENDED) {
