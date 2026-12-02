@@ -14,7 +14,7 @@
 #define SKILLS_SHOWN 512   /* YC_SKILLS_MAX */
 #define SKILL_ROW 46.0f
 
-typedef struct { char name[96], desc[300], path[300], full[1024], agents[160], reported[160], source[64]; bool link, ours, off; } skill_row;
+typedef struct { char name[96], desc[300], path[300], full[1024], agents[160], reported[160], source[64]; bool link, ours, off, scanned; } skill_row;
 
 static struct {
     uint64_t ver;
@@ -61,6 +61,7 @@ static void decode(const ui_res *r) {
         x->off = yyjson_is_true(yyjson_obj_get(o, "off"));   /* J32 */
         snprintf(x->reported, sizeof x->reported, "%s", (s = yyjson_get_str(yyjson_obj_get(o, "reported"))) ? s : "");   /* J30: who said it has it */
         snprintf(x->source, sizeof x->source, "%s", (s = yyjson_get_str(yyjson_obj_get(o, "source"))) ? s : "");
+        x->scanned = (s = yyjson_get_str(yyjson_obj_get(o, "dirs"))) && *s;   /* found in a folder (not only an agent's report) */
     }
     SK.more = (int)yyjson_get_int(yyjson_obj_get(root, "more"));
     yyjson_doc_free(d);
@@ -336,4 +337,8 @@ void ui_skills_page(cui_ctx *ui) {
 
 static void add_button(cui_ctx *ui) { if (kit_button(ui, "skill-add", TR(skills_add), KIT_BUTTON_NEUTRAL, true)) { AD.add_open = AD.focus = true; AD.source[0] = 0; } }
 
-int ui_skills_test(void) { return SK.n; }   /* self test: the skills listed */
+int ui_skills_test(void) {   /* self test: the skills listed from the folders (an agent's report alone: not counted, J30) */
+    int n = 0;
+    for (int i = 0; i < SK.n; i++) n += SK.rows[i].scanned;
+    return n;
+}
