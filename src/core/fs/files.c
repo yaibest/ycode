@@ -7,6 +7,7 @@
 #include "core/fs/watch.h"
 #include "core/res.h"
 #include "text/linediff.h"
+#include "text/gitpath.h"
 #include "core/sched.h"
 #include "os/proc.h"
 #include "os/trash.h"
@@ -433,7 +434,55 @@ void yc_files_op(int64_t root, int op, const char *rel, const char *to) {
 
 /* ---- resources (core/res.h): a folder's entries, a file's state on disk, its changed lines ---- */
 
-/* RK_DIR: folders first, then files, as the tree shows them (cmp_entries); at most 4096, then "m \t N": N more not listed */
+/* Which of a folder's entries git ignores (the tree greys them): `git check-ignore` on them, in batches of at most
+ * IGNORE_BATCH paths and IGNORE_BATCH_BYTES of arguments. The folder itself goes first: ignored, all it holds is, and no
+ * more is asked. Not a repository, or git failing or past its deadline: none marked (the tree as it was). Tracked
+ * files are not ignored (check-ignore looks at the index). */
+#define IGNORE_BATCH 256
+#define IGNORE_BATCH_BYTES (64u << 10)
+#define IGNORE_OUT_MAX (1u << 20)   /* an answer longer than this: that batch unmarked */
+static void mark_ignored(const char *root, const char *rel, const uv_dirent_t *ents, int k, bool *ign) {
+    char **paths = malloc(sizeof *paths * (size_t)(k + 1));
+    if (!paths) abort();
+    int np = 0;
+    /* "./" before each: a name starting with ':' is not taken as pathspec magic (check-ignore has no
+     * --literal-pathspecs); git prints them back as given */
+    if (*rel) paths[np++] = yc_printf("./%s", rel);
+    for (int i = 0; i < k; i++) paths[np++] = *rel ? yc_printf("./%s/%s", rel, ents[i].name) : yc_printf("./%s", ents[i].name);
+    bool *hit = calloc((size_t)np + 1, sizeof *hit);
+    char **argv = malloc(sizeof *argv * (IGNORE_BATCH + 8));   /* git -c core.quotePath=false check-ignore -- ... NULL */
+    if (!hit || !argv) abort();
+    for (int at = 0; at < np;) {
+        int a = 0;
+        argv[a++] = "git"; argv[a++] = "-c"; argv[a++] = "core.quotePath=false";
+        argv[a++] = "check-ignore"; argv[a++] = "--";
+        int first = at;
+        size_t bytes = 0;
+        while (at < np && at - first < IGNORE_BATCH && (at == first || bytes + strlen(paths[at]) + 1 <= IGNORE_BATCH_BYTES)) {
+            bytes += strlen(paths[at]) + 1;
+            argv[a++] = paths[at++];
+        }
+        argv[a] = NULL;
+        char *out = NULL;
+        size_t n = 0;
+        int rc = yc_run_bytes(root, argv, &out, &n, IGNORE_OUT_MAX);
+        if (rc == 0 && out) yc_git_ignored_parse(out, n, (const char *const *)paths + first, at - first, hit + first);
+        free(out);
+        if (rc != 0 && rc != 1) break;   /* 1: none of them; 128: not a repository; < 0: stopped */
+        if (*rel && hit[0]) {   /* the folder is: everything in it */
+            for (int i = 0; i < k; i++) ign[i] = true;
+            break;
+        }
+    }
+    if (!(*rel && hit[0])) for (int i = 0; i < k; i++) ign[i] = hit[i + (*rel ? 1 : 0)];
+    for (int i = 0; i < np; i++) free(paths[i]);
+    free(paths);
+    free(hit);
+    free(argv);
+}
+
+/* RK_DIR: folders first, then files, as the tree shows them (cmp_entries); at most 4096, then "m \t N": N more not listed.
+ * An entry git ignores has its letter in capitals ("D", "F") */
 char *yc_res_dir(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
     (void)extra;
     const char *rel = key.path ? key.path : "";
@@ -454,12 +503,17 @@ char *yc_res_dir(const char *root, yc_rkey key, const char *extra, size_t *n, ch
             k++;
         }
         qsort(ents, (size_t)k, sizeof ents[0], cmp_entries);
+        bool *ign = calloc((size_t)k + 1, sizeof *ign);
+        if (!ign) abort();
+        if (k) mark_ignored(root, rel, ents, k, ign);
         for (int i = 0; i < k; i++) {
-            yc_buf_puts(&b, ents[i].type == UV_DIRENT_DIR ? "d\t" : "f\t");
+            bool d = ents[i].type == UV_DIRENT_DIR;
+            yc_buf_puts(&b, ign[i] ? (d ? "D\t" : "F\t") : (d ? "d\t" : "f\t"));
             yc_buf_puts(&b, ents[i].name);
             yc_buf_append(&b, "\n", 1);
             free((char *)ents[i].name);
         }
+        free(ign);
         if (more) { char line[32]; snprintf(line, sizeof line, "m\t%d\n", more); yc_buf_puts(&b, line); }
         free(ents);
     }

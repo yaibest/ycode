@@ -139,6 +139,7 @@ void ui_icon_logo(cui_ctx *ui, float x, float y, float size);   /* ycode's own i
 void ui_icon_status_lock(cui_ctx *ui, float cx, float cy, bool open, cui_color c);
 void ui_icon_folder(cui_ctx *ui, float x, float y, bool open, cui_color c);   /* 15 x 12, (x, y) its top left (fileicons.c) */
 void ui_icon_file(cui_ctx *ui, float x, float cy, const char *name, bool dark); /* the mark for the file's kind, in its color */
+void ui_icon_file_faded(cui_ctx *ui, float x, float cy, const char *name, bool dark, float alpha);   /* the same, that much opaque */
 
 /* ---- syntax colors (syncolor.c): the lexer's tokens as CUI spans ---- */
 
@@ -441,6 +442,7 @@ void ui_conversation(cui_ctx *ui);
 /* self test: last frame's scroll anchor (its seq, its top on screen) and how many items were built, had
  * their content, and had no measured height */
 char ui_chat_test_drew(void);
+int ui_files_test_ignored(const char *path);   /* self test: path in the tree ignored by git (1), not (0), not listed yet (-1) */
 int ui_files_test_more(const char *path, int *listed);   /* self test (B6): a folder's count past the limit (-1 not here yet) */
 char ui_files_test_drew(void);   /* self test: the file tab, the same letters */
 bool ui_chrome_test_git_dot(void);   /* self test: the Git view's dot drawn last frame */   /* self test: h held, e empty, s placeholders, c content */

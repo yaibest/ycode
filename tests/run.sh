@@ -522,6 +522,13 @@ if grep -q "selftest: gitui before=[0-9]* after=[0-9]*" <<<"$out" && grep -q "se
    && [[ "$committed" == *README.md* ]] && [ "$main_back" = 0 ] && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    git: commit the ticked files, discard"
 else echo "FAIL  git: commit the ticked files, discard (committed: $committed main_back=$main_back)"; grep "selftest: gitui\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+# the tree greys what git ignores: a folder, a file in it, a file by pattern; a tracked file matching the pattern is
+# not, nor the others; the self test writes them in the folder the tree shows and takes them away (shot tree-ignored)
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_IGNORED=1 "$BIN" 2>&1)
+if grep -q "selftest: ignored out=1 inner=1 log=1 tracked=0 readme=0 src=0" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    tree: what git ignores, greyed"
+else echo "FAIL  tree: what git ignores, greyed"; grep "selftest: ignored\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # the tree's name field: typed with a / in it, the folders are made too
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_NEWFIELD=deep/er/note.md "$BIN" 2>&1)

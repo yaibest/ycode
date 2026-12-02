@@ -422,10 +422,13 @@ static void file_glyph(cui_ctx *ui, float x, float y, kind k, cui_color c) {
 }
 
 /* (x, cy): the slot's left edge and the row's icon center */
-void ui_icon_file(cui_ctx *ui, float x, float cy, const char *name, bool dark) {
+void ui_icon_file(cui_ctx *ui, float x, float cy, const char *name, bool dark) { ui_icon_file_faded(ui, x, cy, name, dark, 1); }
+
+void ui_icon_file_faded(cui_ctx *ui, float x, float cy, const char *name, bool dark, float alpha) {
     kind k = yc_file_kind_of(name);
     uint32_t v = k.color[dark ? 0 : 1];
-    file_glyph(ui, x, cy - 7.5f, k, (cui_color){ (uint8_t)(v >> 16), (uint8_t)(v >> 8), (uint8_t)v, 255 });
+    uint8_t a = (uint8_t)roundf(255 * (alpha < 0 ? 0 : alpha > 1 ? 1 : alpha));
+    file_glyph(ui, x, cy - 7.5f, k, (cui_color){ (uint8_t)(v >> 16), (uint8_t)(v >> 8), (uint8_t)v, a });
 }
 
 /* the outline's symbol marks, in the file marks' slot (Winc's icons/symbols.rs): (x, y) the slot's top left */

@@ -3699,6 +3699,32 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.6;
             break;
         }
+        if (getenv("YCODE_SELFTEST_IGNORED") && yc_now() - S.step_t > 1.5) {   /* the tree greys what git ignores */
+            static int phase;
+            static double since;
+            int64_t cur_root = model_current_root();
+            const char *dir = cur_root ? model_root_path(cur_root) : NULL;
+            if (!dir) break;
+            if (phase == 0) {   /* in the folder the tree shows (a worktree's or the project's): a tracked file the pattern matches */
+                char *cmd = yc_printf("cd '%s' && printf 'k\\n' > kept.log && git add kept.log && git -c user.email=t@t -c user.name=t commit -qm kept && "
+                                      "printf 'out/\\n*.log\\n' > .gitignore && mkdir -p out && printf 'x\\n' > out/x.txt && printf 'a\\n' > a.log", dir);
+                if (system(cmd) != 0) fprintf(stderr, "selftest: ignored setup failed\n");
+                free(cmd);
+                M.sidebar_view = VIEW_FILES; M.sidebar_shown = true; ui_files_refresh(); since = yc_now(); phase = 1; break;
+            }
+            const char *ps[] = { "out", "out/x.txt", "a.log", "kept.log", "README.md", "src" };
+            int v[6], ready = 1;
+            for (int i = 0; i < 6; i++) { v[i] = ui_files_test_ignored(ps[i]); ready &= v[i] >= 0; }
+            if (!ready && yc_now() - since < 10) break;
+            if (phase == 1) { shot("tree-ignored"); phase = 2; break; }
+            fprintf(stderr, "selftest: ignored out=%d inner=%d log=%d tracked=%d readme=%d src=%d\n", v[0], v[1], v[2], v[3], v[4], v[5]);
+            char *cmd = yc_printf("cd '%s' && rm -rf out a.log .gitignore && git rm -q kept.log && git -c user.email=t@t -c user.name=t commit -qm unkept", dir);
+            if (system(cmd) != 0) fprintf(stderr, "selftest: ignored cleanup failed\n");
+            free(cmd);
+            clear_env("YCODE_SELFTEST_IGNORED");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_PICKMOTION") && yc_now() - S.step_t > 1.5) {   /* ⌘P grows in, and fades out once closed */
             static int phase, frames0;
             static float in_scale = 2, in_opacity = 2;

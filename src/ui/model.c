@@ -813,7 +813,7 @@ static void items_dropped(const ui_res *r) {
     if (t) free_items(t);
 }
 
-/* RK_DIR: "d" or "f", tab, the name, a line each */
+/* RK_DIR: "d" or "f" ("D", "F": ignored by git), tab, the name, a line each */
 static void *dir_decode(const ui_res *r) {
     ui_dir *d = calloc(1, sizeof *d);
     if (!d) abort();
@@ -827,10 +827,12 @@ static void *dir_decode(const ui_res *r) {
                 cap = cap ? cap * 2 : 64;
                 d->names = realloc(d->names, sizeof *d->names * (size_t)cap);
                 d->dirs = realloc(d->dirs, sizeof *d->dirs * (size_t)cap);
-                if (!d->names || !d->dirs) abort();
+                d->ignored = realloc(d->ignored, sizeof *d->ignored * (size_t)cap);
+                if (!d->names || !d->dirs || !d->ignored) abort();
             }
             d->names[d->n] = yc_strndup(p + 2, n - 2);
-            d->dirs[d->n] = p[0] == 'd';
+            d->dirs[d->n] = p[0] == 'd' || p[0] == 'D';
+            d->ignored[d->n] = p[0] == 'D' || p[0] == 'F';
             d->n++;
         }
         if (!nl) break;
@@ -844,6 +846,7 @@ static void dir_free(void *data) {
     for (int i = 0; i < d->n; i++) free(d->names[i]);
     free(d->names);
     free(d->dirs);
+    free(d->ignored);
     free(d->path);
     free(d);
 }

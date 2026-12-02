@@ -226,6 +226,7 @@ typedef struct {
     char *path;                   /* folder, relative; "" is the root */
     char **names;
     bool *dirs;
+    bool *ignored;                /* git ignores it: the tree greys it */
     int n;
     int more;                     /* entries past the core's limit, not listed (B6), 0 none */
 } ui_dir;

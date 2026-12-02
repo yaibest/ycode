@@ -46,6 +46,15 @@ bool ui_files_test_has(const char *path) {   /* self test: the tree lists path (
     return false;
 }
 
+int ui_files_test_ignored(const char *path) {   /* self test: the tree has path as ignored by git (1) or not (0); -1 not listed yet */
+    const char *slash = strrchr(path, '/');
+    char parent[512];
+    snprintf(parent, sizeof parent, "%.*s", slash ? (int)(slash - path) : 0, path);
+    const ui_dir *d = find_dir(parent);
+    for (int i = 0; d && i < d->n; i++) if (!strcmp(d->names[i], slash ? slash + 1 : path)) return d->ignored[i];
+    return -1;
+}
+
 int ui_files_test_more(const char *path, int *listed) {   /* self test (B6): a folder's entries listed and those past the limit */
     const ui_dir *d = find_dir(path);
     if (listed) *listed = d ? d->n : 0;
@@ -166,7 +175,10 @@ typedef struct {
     float turn;              /* the chevron: 0 closed, 1 open, between while it turns */
     char git;                /* the git letter, 0 none: a folder shows a dot */
     bool agent;              /* the agent changed it this turn: a spark after the name */
+    bool ignored;            /* git ignores it: its icon faded, its name dim */
 } tree_row_paint;
+
+#define IGNORED_ICON_ALPHA 0.45f
 
 static yc_color git_color(const yc_palette *p, char letter) {
     switch (letter) {
@@ -187,8 +199,11 @@ static void paint_tree_row(cui_ctx *ui, cui_rect row, void *user) {
     float x = indent + (float)r->depth * UI_TREE_INDENT;
     if (r->dir) ui_icon_chevron(ui, x + 4, cy, 6, r->turn * 1.57079633f, ui_c(p->text_dim));
     x += 14;
-    if (r->dir) ui_icon_folder(ui, x, roundf(cy - 6), r->open, ui_c(p->folder));
-    else ui_icon_file(ui, x + 1.5f, cy, r->name, p->dark);
+    if (r->dir) {
+        cui_color fc = ui_c(p->folder);
+        if (r->ignored) fc.a = (uint8_t)roundf(fc.a * IGNORED_ICON_ALPHA);
+        ui_icon_folder(ui, x, roundf(cy - 6), r->open, fc);
+    } else ui_icon_file_faded(ui, x + 1.5f, cy, r->name, p->dark, r->ignored ? IGNORED_ICON_ALPHA : 1);
     float lx = row.x + 48 + (float)r->depth * UI_TREE_INDENT, text_right = row.x + row.w - 12;
     /* Winc's git mark at the right end: a file's letter, a dot on a folder with changes in it */
     if (r->git) {
@@ -200,7 +215,7 @@ static void paint_tree_row(cui_ctx *ui, cui_rect row, void *user) {
         text_right = mx - 6;
     }
     cui_push_clip(ui, (cui_rect){ lx, row.y, text_right - lx > 0 ? text_right - lx : 0, row.h });
-    cui_color name_c = ui_c(r->git ? git_color(p, r->git) : p->text);
+    cui_color name_c = ui_c(r->git ? git_color(p, r->git) : r->ignored ? p->text_dim : p->text);
     cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, (cui_vec2){ lx, ui_text_top(ui, CUI_FONT_BODY, UI_FONT, row.y, row.h) }, name_c, r->name, -1);
     if (r->agent) {   /* ycode's own mark: a four-pointed spark in the accent, after the name */
         float sx = lx + cui_measure_text(ui, CUI_FONT_BODY, UI_FONT, r->name, -1).width + 8, a = 3.5f, b = 1.0f;
@@ -524,6 +539,7 @@ static void tree(cui_ctx *ui, int64_t root, const char *path, int depth) {
         snprintf(r.name, sizeof r.name, "%s", d->names[i]);
         r.depth = depth;
         r.dir = d->dirs[i];
+        r.ignored = d->ignored && d->ignored[i];
         r.open = open;
         float fold = d->dirs[i] ? kit_fold_progress(ui, "fold", open) : 0;   /* opening or closing: 160 ms */
         if (fold > 0 && fold < 1) VT.folding = true;   /* moving: the next frame builds every row */
