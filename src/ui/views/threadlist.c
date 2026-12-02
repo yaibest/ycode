@@ -264,6 +264,9 @@ typedef struct {
     float ask_right;         /* hovered: where the answers start (last frame's), the request fading before it */
 } row_paint;
 
+static float head_icon_x, child_icon_x;   /* self test (T8): the last painted heading's first icon and a thread row's, x */
+void ui_threadlist_test_indent(float *head, float *child) { *head = head_icon_x; *child = child_icon_x; }
+
 static void paint_mark(cui_ctx *ui, int mark, const char *agent, const ui_role *role, float mx, cui_rect line, float turn) {
     const yc_palette *p = ui_pal();
     float cy = line.y + line.h / 2;
@@ -289,6 +292,7 @@ static void paint_row(cui_ctx *ui, cui_rect row, void *user) {
     yc_color under = r->selected || r->hovered ? kit_item_color(r->selected, false, r->hovered) : p->sidebar_bg;
     cui_rect line = { row.x, row.y + (r->two_lines ? 2 : 0), row.w, UI_TREE_ROW - (r->two_lines ? 2 : 0) };
     paint_mark(ui, r->mark, r->agent, &r->role, row.x + 22 + KIT_CHILD_INDENT, line, r->turn);   /* a level in from its group's header */
+    if (!r->two_lines) child_icon_x = row.x + 22 + KIT_CHILD_INDENT;
     float lx = row.x + 38 + KIT_CHILD_INDENT, right = row.x + row.w - 16;
     if (r->two_lines) {   /* the project's badge at the right; the request under the title */
         small_badge(ui, right - 14, line.y + line.h / 2, r->color, r->initials);
@@ -482,6 +486,7 @@ static void paint_project_head(cui_ctx *ui, cui_rect row, void *user) {
     const yc_palette *p = ui_pal();
     kit_row_band(ui, row, g->selected, false, g->hovered);
     float cy = row.y + row.h / 2;
+    head_icon_x = row.x + 18;
     ui_icon_chevron(ui, row.x + 18, cy, 6, g->turn * 1.57079633f, ui_c(p->text_dim));
     small_badge(ui, row.x + 29, cy, g->color, g->initials);
     float right = row.x + row.w - 16 - (g->hovered ? 2 * UI_BUTTON_SMALL : 0);

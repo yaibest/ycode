@@ -1379,6 +1379,14 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.6;
             break;
         }
+        if (getenv("YCODE_SELFTEST_INDENT") && yc_now() - S.step_t > 1.5) {   /* T8: a thread row a level in from its project's heading */
+            float head = 0, child = 0;
+            ui_threadlist_test_indent(&head, &child);
+            fprintf(stderr, "selftest: indent head=%.0f child=%.0f ok=%d\n", head, child, head > 0 && child - head >= KIT_CHILD_INDENT);
+            clear_env("YCODE_SELFTEST_INDENT");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_GITHIST") && yc_now() - S.step_t > 1.5) {
             /* F7 (a repository left mid-merge by run.sh: README.md in conflict): the recent commits listed and one's patch
              * shown (shot history); the conflict listed, both sides kept: the file has both, no markers, and is staged */

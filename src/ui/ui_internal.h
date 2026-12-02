@@ -672,6 +672,7 @@ const char *ui_threadpage_test_drew(bool *launcher_shown);
 int ui_threadpage_test_squeezed(void);   /* self test: frames with the panel half way to or from maximized since the last call */
 bool ui_threadpage_test_drawer_open(void);             /* self test: the drawer fully open last frame */   /* self test: "p" page, "P" panel, "M" panel over the page */
 void ui_main_panes(cui_ctx *ui);                        /* view.c: the panes and their tabs' content */
+void ui_threadlist_test_indent(float *head, float *child);   /* self test (T8): the heading's and a row's first icon, x, as painted */
 void ui_thread_list(cui_ctx *ui);                       /* threadlist.c: the list, filling its box */
 void ui_themes_frame(cui_ctx *ui);                       /* look/userthemes.c (S6): the user's themes, each frame */
 int ui_themes_bad(int i, const char **name, const char **why);   /* the files not loaded: their count; i < count fills name, why */

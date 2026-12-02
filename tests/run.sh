@@ -1635,6 +1635,9 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_ST/proj" YCODE_DATA_DIR="$WORK_
 if grep -q "selftest: gitstash pushed=1 shown=1 popped=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    git: changes stashed, a stash's patch shown, popped"
 else echo "FAIL  git: stash"; grep "selftest: gitstash\|Sanitizer\|ERROR\|gave up" <<<"$out" | head -4; keep_out $LINENO; fail=1; fi
+# T8: a thread row's icon a level (KIT_CHILD_INDENT) in from its project's heading, measured as painted
+run "rows a level in from their heading"  YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_INDENT=1
+grep -q "selftest: indent .*ok=1" <<<"$LAST" && echo "ok    thread rows indented from their heading" || { echo "FAIL  indent"; grep "selftest: indent" <<<"$LAST"; fail=1; }
 # B5, B6: a 65th tab not opened and said so; a folder of 4100 files lists 4096 and says how many more
 mkdir -p "$WORK/proj/many" "$WORK/proj/big"; for i in $(seq -w 0 69); do : > "$WORK/proj/many/f$i.txt"; done
 (cd "$WORK/proj/big" && for i in $(seq 1 4100); do : > "e$i"; done)
