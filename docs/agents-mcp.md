@@ -53,6 +53,6 @@
 - Claude：stream-json 里没有可驱动的登录流程；它报这个 http 服务器的状态带 “auth”（如 `needs-auth`）时，那一行下面写“在终端里运行 claude，在那里用 /mcp 登录”。
 - 自测 MCPLOGIN（假 HOME 的 `config.toml`：local 和带 url 的 remote；mock Codex 回一个地址、1.5 秒后报完成；截图 `mcp-login`，1100×600 看过）。没有对着真的要 OAuth 的服务器跑过（这台机器上没有这样的服务器，Codex 也是 API key 登录）。
 
-**还没做**：HTTP 的测试连接只在单元测试里测了解析，没有对着真服务器跑过。
+**HTTP 的测试连接对着真服务器跑过**（12-02）：用 npx 缓存里官方的 `@modelcontextprotocol/sdk` 1.16.0 在本机起一个 Streamable HTTP 的服务器（两个工具，有会话 `Mcp-Session-Id`），手动场景 REALMCPHTTP（`YCODE_TEST_MCP_URL`）：SSE 回答的和 `enableJsonResponse` 的 JSON 回答的都“连上了，2 个工具”。连不上时原来只说“没有回应”（curl 的错误写在 stderr，没留），现在按 curl 的退出码说清楚：找不到主机（6）、那个地址上没有服务在应答（7）、20 秒内没回应（28）、安全连接没建立（35、51、58、60）；HTTP 状态 400 以上也照实说，401 / 403 是“它要求登录”（读状态行的 `yc_mcp_http_status` 在 `mcplib.c`，单元测试和 `fuzz_mcpimport` 里）。对着关着的端口和一个回 401 的服务器看过截图 `real-mcp-http`。顺带修了：原因交给页面前把控制字符换成空格，把消息 id 的标记也换掉了，页上显示的是 id 本身。
 - **状态（J42，12-01）**：会话里看到的服务器状态由驱动报 `yc_ev_mcp_status`：Claude 取 `system/init` 的 `mcp_servers[]`（`{name, status}`），Codex 取 `mcpServer/startupStatus/updated`（`starting` / `ready` / `failed`，带 `error`）。core 记每个服务器**最近一次**看到的状态、哪个线程、什么时候（最多 64 个，满了替换最旧的），经 `RK_MCP` 的 `seen` 给 MCP 页，行上写“ready 5m”。状态一阵一阵来，`RK_MCP` 最多每 300 ms 重算一次。没有按线程的 `RK_MCPSTATUS`：页面只要“最近一次”，设计里的按线程资源先不做。`ui_ago` 现在是共用的（`views/threadlist.c`）。
 - **Codex（12-01 补上）**：库里的服务器放进 `thread/start` / `thread/resume` 的 `config.mcp_servers`（经 stdin；http 的请求头用 `http_headers`），只对这个线程生效，不写回 `config.toml`（实测见 `docs/design/roles/mcp.md` 末尾）。自测 MCPLIB 也让 mock Codex 列出它拿到的两个。

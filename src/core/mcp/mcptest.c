@@ -144,6 +144,21 @@ static int post(http_test *h, const char *json, const char *session, char **out)
     return rc;
 }
 
+/* why it failed, said plainly: curl's exit code (its message went to stderr, not kept) or the HTTP status */
+static void curl_why(int rc, char *why, size_t cap) {
+    const char *id = rc == 6 ? YC_T("core-mcp-test-no-host") : rc == 7 ? YC_T("core-mcp-test-refused") : rc == 28 ? YC_T("core-mcp-test-timeout")
+                   : (rc == 35 || rc == 51 || rc == 58 || rc == 60) ? YC_T("core-mcp-test-tls") : NULL;
+    if (id && !why[0]) snprintf(why, cap, "%s", id);
+}
+
+static bool http_status_why(const char *out, char *why, size_t cap) {   /* a status of 400 or more said; true then */
+    int code = out ? yc_mcp_http_status(out, strlen(out)) : 0;
+    if (code < 400) return false;
+    if (code == 401 || code == 403) snprintf(why, cap, "%s", YC_T("core-mcp-test-unauthorized"));
+    else { char n[16]; snprintf(n, sizeof n, "%d", code); char *t = yc_t("core-mcp-test-status", n, NULL); snprintf(why, cap, "%s", t); free(t); }
+    return true;
+}
+
 static void http_work(void *u) {
     http_test *h = u;
     char *out = NULL;
@@ -151,12 +166,14 @@ static void http_work(void *u) {
                      "\"clientInfo\":{\"name\":\"ycode\",\"version\":\"0\"}}}", NULL, &out);
     char session[256] = "";
     int tools = -1, got = -1;
-    if (rc == 0 && out) {
+    if (rc == 0 && out && http_status_why(out, h->why, sizeof h->why)) got = -1;
+    else if (rc == 0 && out) {
         const char *body = strstr(out, "\r\n\r\n");
         size_t hn = body ? (size_t)(body - out) : strlen(out);
         yc_mcp_session_header(out, hn, session, sizeof session);
         got = yc_mcp_http_reply(body ? body + 4 : out, strlen(body ? body + 4 : out), 1, &tools, h->why, sizeof h->why);
-    } else if (out) { snprintf(h->why, sizeof h->why, "%s", out); }
+    } else if (out && *out) { snprintf(h->why, sizeof h->why, "%s", out); }
+    if (rc != 0) curl_why(rc, h->why, sizeof h->why);
     free(out);
     out = NULL;
     if (got != 1) return;
@@ -164,7 +181,8 @@ static void http_work(void *u) {
     post(h, "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}", session, &o2);
     free(o2);
     rc = post(h, "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}", session, &out);
-    if (rc == 0 && out) {
+    if (rc == 0 && out && http_status_why(out, h->why, sizeof h->why)) h->ok = false;
+    else if (rc == 0 && out) {
         const char *body = strstr(out, "\r\n\r\n");
         got = yc_mcp_http_reply(body ? body + 4 : out, strlen(body ? body + 4 : out), 2, &tools, h->why, sizeof h->why);
         h->ok = got == 1;
@@ -176,7 +194,7 @@ static void http_work(void *u) {
 static void http_after(void *u, bool ran) {
     http_test *h = u;
     if (ran) {
-        for (char *c = h->why; *c; c++) if ((unsigned char)*c < 0x20) *c = ' ';
+        for (char *c = h->why; *c; c++) if (*c == '\n' || *c == '\r' || *c == '\t') *c = ' ';   /* (the lines it goes into; a message id's mark kept) */
         report(h->name, h->ok, h->tools, h->why);
     }
     remove(h->headers_file);

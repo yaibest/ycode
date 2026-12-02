@@ -1545,6 +1545,57 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.6;
             break;
         }
+        if (getenv("YCODE_SELFTEST_REALMCPHTTP") && yc_now() - S.step_t > 1.5) {
+            /* "test connection" over HTTP against a real MCP server (by hand: YCODE_TEST_MCP_URL, e.g. one made with the
+             * official SDK's Streamable HTTP transport): connected, its tools counted (shot real-mcp-http) */
+            static int phase, ok, tools;
+            static double at;
+            const char *url = getenv("YCODE_TEST_MCP_URL");
+            if (phase == 0) {
+                if (!url) { phase = 9; break; }
+                yc_msg *m = yc_msg_new(CMD_MCP);
+                m->i1 = YC_MCP_SET;
+                char *j = yc_printf("{\"name\":\"realhttp\",\"transport\":\"http\",\"url\":\"%s\",\"enabled\":false}", url);
+                m->blob = j;
+                m->nblob = strlen(j);
+                yc_core_send(m);
+                ui_settings_open(SET_PAGE_MCP);
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if (yc_now() - at < 1.0) break;
+                yc_msg *m = yc_msg_new(CMD_MCP);
+                m->i1 = YC_MCP_TEST;
+                m->s1 = yc_strdup("realhttp");
+                yc_core_send(m);
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {
+                const char *st = ui_mcp_test_seen("realhttp");
+                bool settled = st && !strstr(st, "core-mcp-testing");
+                if (STILL_WAITING(!settled, at, 40)) break;
+                ok = st && strstr(st, "core-mcp-test-ok") != NULL;
+                const char *sep = st ? strchr(st, '\x1f') : NULL;
+                tools = sep ? atoi(sep + 1) : -1;
+                if (!ok) fprintf(stderr, "selftest: realmcphttp status %s\n", st ? st : "-");
+                if (yc_now() - at < 0.5) break;
+                shot("real-mcp-http");
+                phase = 3; break;
+            }
+            if (phase == 3) {
+                if (S.shot_pending) break;
+                yc_msg *m = yc_msg_new(CMD_MCP);   /* (taken out of the library again) */
+                m->i1 = YC_MCP_DELETE;
+                m->s1 = yc_strdup("realhttp");
+                yc_core_send(m);
+                ui_settings_test_close();
+                phase = 9; break;
+            }
+            fprintf(stderr, "selftest: realmcphttp ok=%d tools=%d\n", ok, tools);
+            clear_env("YCODE_SELFTEST_REALMCPHTTP");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_CAPS") && yc_now() - S.step_t > 1.5) {
             /* B5: a 65th tab is not opened and that is said (the toast's text); B6: a folder of 4100 files (tests/run.sh) lists
              * 4096 and says how many more */

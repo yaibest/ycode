@@ -40,6 +40,7 @@ void yc_mcp_lib_clear(yc_mcp_lib *l);
  * server that breaks a rule is left out (its name in *problems, a message id a line) */
 bool yc_mcp_lib_parse(const char *json, size_t n, yc_mcp_lib *out, char **problems);   /* and "own_off": {"claude": [..], "codex": [..]} */
 bool yc_mcp_own_name_ok(const char *name);
+int yc_mcp_http_status(const char *reply, size_t n);   /* the status of "HTTP/x NNN ..." at reply's start (curl -i), 0 none */
 /* J43: the servers Codex's config.toml configures: each "[mcp_servers.<name>]" (or a sub-table of one, a quoted name
  * too) once, in order; at most cap; names that break yc_mcp_own_name_ok left out */
 int yc_mcp_codex_names(const char *toml, size_t n, char (*names)[YC_MCP_NAME_MAX + 1], unsigned char *http, int cap);   /* http[i] 1: its table has a url (NULL: not asked) */   /* a CLI's own server's name as kept: 1..YC_MCP_NAME_MAX bytes, no control characters */

@@ -173,6 +173,16 @@ int yc_mcp_codex_names(const char *toml, size_t n, char (*names)[YC_MCP_NAME_MAX
     return k;
 }
 
+int yc_mcp_http_status(const char *reply, size_t n) {
+    if (!reply || n < 12 || memcmp(reply, "HTTP/", 5)) return 0;
+    size_t i = 5;
+    while (i < n && i < 16 && reply[i] != ' ') i++;
+    if (i + 4 > n || reply[i] != ' ') return 0;
+    int code = 0;
+    for (size_t k = i + 1; k < i + 4; k++) { if (reply[k] < '0' || reply[k] > '9') return 0; code = code * 10 + (reply[k] - '0'); }
+    return code >= 100 ? code : 0;
+}
+
 bool yc_mcp_own_name_ok(const char *name) {
     size_t n = name ? strlen(name) : 0;
     if (!n || n > YC_MCP_NAME_MAX) return false;

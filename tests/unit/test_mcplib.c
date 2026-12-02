@@ -50,6 +50,8 @@ void test_mcplib(void) {
     CHECK(yc_mcp_session_header(hd, strlen(hd), sid, sizeof sid) && !strcmp(sid, "s-42"));
     CHECK(!yc_mcp_session_header("X: 1\r\n", 6, sid, sizeof sid) && !sid[0]);
     CHECK(!yc_mcp_session_header("mcp-session-id: a b\r\n", 21, sid, sizeof sid));   /* (a space inside: not one) */
+    CHECK(yc_mcp_http_status("HTTP/1.1 401 Unauthorized\r\n", 26) == 401 && yc_mcp_http_status("HTTP/2 200 \r\n", 13) == 200);
+    CHECK(yc_mcp_http_status("HTTP/1.1 4x1 no", 15) == 0 && yc_mcp_http_status("event: x", 8) == 0 && yc_mcp_http_status("HTTP/1.1 40", 11) == 0);
     /* J43: Codex's config.toml: its servers' names (a sub-table once, a quoted one, not an array of tables or another table) */
     const char *toml = "model = \"x\"\n[mcp_servers.docs]\ncommand = \"npx\"\n  [mcp_servers.docs.env]\nA = \"1\"\n"
                        "[mcp_servers.\"my server\"]\nurl = \"https://x\"\n[[mcp_servers.arr]]\n[profiles.mcp_servers.no]\n[mcp_servers.last]";

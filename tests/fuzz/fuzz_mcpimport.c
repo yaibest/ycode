@@ -37,6 +37,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     int nn = yc_mcp_codex_names((const char *)data, size, names, http, 8);
     if (nn < 0 || nn > 8) abort();
     for (int i = 0; i < nn; i++) if (!yc_mcp_own_name_ok(names[i]) || http[i] > 1) abort();
+    int st = yc_mcp_http_status((const char *)data, size);   /* its status line */
+    if (st != 0 && (st < 100 || st > 999)) abort();
     char err[64], sid[32];   /* the connection test's answers: as JSON or events, the session header */
     int tools = 0;
     int r = yc_mcp_http_reply((const char *)data, size, 1, &tools, err, sizeof err);
