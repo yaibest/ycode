@@ -58,7 +58,7 @@ void ui_usage_page(cui_ctx *ui) {
     kit_text(ui, TR(usage_about), .small = true, .tone = KIT_TONE_DIM, .fill = true);
     for (int a = 0; a < M.nagents; a++) {
         const ui_agent *ag = &M.agents[a];
-        if (!ag->driver || (strcmp(ag->driver, "claude") && strcmp(ag->driver, "codex")) || ag->disabled) continue;
+        if (!ag->driver || (strcmp(ag->driver, "claude") && strcmp(ag->driver, "codex")) || ag->disabled || !ag->available) continue;   /* (not installed: not listed) */
         char key[96];
         snprintf(key, sizeof key, "limits:%s", ag->id);
         const ui_res *r = ui_res_use((yc_rkey){ RK_AGENTOPTS, 0, 0, key }, YC_PRIO_VISIBLE);

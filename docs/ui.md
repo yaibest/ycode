@@ -44,7 +44,7 @@
 - 状态栏的额度（“5h 34% · week 77%”）里有一项到 80%（`LIMIT_WARN`）或以上时整项用警告色。自测 LIMITS 加了断言：Codex 的 81% 警示、Claude 的 77% 不警示。
 - 通知从一个总开关拆成三个：做完（原来的 `chat.notifications`，保留原键，旧的设置照旧有效）、出错（`chat.notifyFailed`）、等你（`chat.notifyWaiting`），都在“通用 > 对话”，默认开。
 
-- **用量页**（12-02）：设置里新的一页“用量”（`usageview.c`，`SET_PAGE_USAGE`）：每个 Claude、Codex 驱动的 agent（含档案；关掉的不列）一节，节里每个额度窗口一行：名字（5 小时窗口、每周、其他照原名）、“N 小时 M 分钟后重置（14:30）”（超过一天写天数和日期，已过的不写）、右边 160 宽的条和百分比，80% 起用警告色（和状态栏的 `LIMIT_WARN` 一样）。数据就是状态栏用的 `RK_AGENTOPTS` 的 `limits:<agent>`（core 存盘，重启后还在），每次回复更新；还没报过的写“还没有报告”（API key 的没有窗口）；ACP 的 agent 不报额度，不列。没有设计稿，只用 core 已有的数据。自测 USAGE（排在 LIMITS 后面，用它刚报的 mock Claude 和 Codex 的额度，截图 `usage`）。
+- **用量页**（12-02）：设置里新的一页“用量”（`usageview.c`，`SET_PAGE_USAGE`）：每个 Claude、Codex 驱动的 agent（含档案；关掉的、没装的不列）一节，节里每个额度窗口一行：名字（5 小时窗口、每周、其他照原名）、“N 小时 M 分钟后重置（14:30）”（超过一天写天数和日期，已过的不写）、右边 160 宽的条和百分比，80% 起用警告色（和状态栏的 `LIMIT_WARN` 一样）。数据就是状态栏用的 `RK_AGENTOPTS` 的 `limits:<agent>`（core 存盘，重启后还在），每次回复更新；还没报过的写“还没有报告”（API key 的没有窗口）；ACP 的 agent 不报额度，不列。没有设计稿，只用 core 已有的数据。自测 USAGE（排在 LIMITS 后面，用它刚报的 mock Claude 和 Codex 的额度，截图 `usage`）。
 
 ## 自定义主题（S6，2026-12-01）
 
