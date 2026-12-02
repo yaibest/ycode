@@ -113,9 +113,61 @@ bool yc_mcp_lib_parse(const char *json, size_t n, yc_mcp_lib *out, char **proble
         if (dup) { yc_mcp_server_free(&s); continue; }
         out->s[out->n++] = s;
     }
+    static const char *const clis[YC_MCP_CLIS] = { "claude", "codex" };   /* J43 */
+    for (int c = 0; c < YC_MCP_CLIS; c++) {
+        yyjson_arr_foreach(yyjson_obj_get(yyjson_obj_get(root, "own_off"), clis[c]), i, max, o) {
+            const char *nm = yyjson_get_str(o);
+            if (!nm || !yc_mcp_own_name_ok(nm) || out->noff[c] == YC_MCP_OWN_OFF_MAX) continue;
+            bool dup = false;
+            for (int k = 0; k < out->noff[c] && !dup; k++) dup = !strcmp(out->own_off[c][k], nm);
+            if (!dup) snprintf(out->own_off[c][out->noff[c]++], YC_MCP_NAME_MAX + 1, "%s", nm);
+        }
+    }
     yyjson_doc_free(d);
     if (problems && why.len) *problems = yc_buf_take(&why);
     yc_buf_free(&why);
+    return true;
+}
+
+int yc_mcp_codex_names(const char *toml, size_t n, char (*names)[YC_MCP_NAME_MAX + 1], int cap) {
+    int k = 0;
+    static const char key[] = "mcp_servers.";
+    for (size_t i = 0; i < n && k < cap;) {
+        size_t e = i;
+        while (e < n && toml[e] != '\n') e++;
+        size_t a = i;
+        while (a < e && (toml[a] == ' ' || toml[a] == '\t')) a++;
+        if (a < e && toml[a] == '[' && !(a + 1 < e && toml[a + 1] == '[')) {   /* a table's header (not an array of tables) */
+            a++;
+            while (a < e && toml[a] == ' ') a++;
+            if (e - a > sizeof key - 1 && !memcmp(toml + a, key, sizeof key - 1)) {
+                a += sizeof key - 1;
+                char nm[YC_MCP_NAME_MAX + 2];
+                size_t len = 0;
+                bool ok = true;
+                if (a < e && (toml[a] == '"' || toml[a] == '\'')) {   /* a quoted name: to its closing quote */
+                    char q = toml[a++];
+                    while (a < e && toml[a] != q && len <= YC_MCP_NAME_MAX) { if (toml[a] == '\\') { ok = false; break; } nm[len++] = toml[a++]; }
+                    ok = ok && a < e && toml[a] == q;
+                } else {
+                    while (a < e && toml[a] != '.' && toml[a] != ']' && toml[a] != ' ' && len <= YC_MCP_NAME_MAX) nm[len++] = toml[a++];
+                }
+                nm[len < sizeof nm ? len : sizeof nm - 1] = 0;
+                ok = ok && len && len <= YC_MCP_NAME_MAX && memchr(nm, 0, len) == NULL && yc_mcp_own_name_ok(nm);
+                bool dup = false;
+                for (int x = 0; ok && x < k && !dup; x++) dup = !strcmp(names[x], nm);
+                if (ok && !dup) snprintf(names[k++], YC_MCP_NAME_MAX + 1, "%s", nm);
+            }
+        }
+        i = e + 1;
+    }
+    return k;
+}
+
+bool yc_mcp_own_name_ok(const char *name) {
+    size_t n = name ? strlen(name) : 0;
+    if (!n || n > YC_MCP_NAME_MAX) return false;
+    for (size_t i = 0; i < n; i++) if ((unsigned char)name[i] < 0x20 || name[i] == 0x7f) return false;
     return true;
 }
 
@@ -149,6 +201,16 @@ char *yc_mcp_lib_write(const yc_mcp_lib *l, size_t *n) {
         put_map(d, o, "headers", s->headers, s->nheaders, ": ");
         yyjson_mut_obj_add_bool(d, o, "enabled", s->enabled);
         if (s->from_claude) yyjson_mut_obj_add_bool(d, o, "from_claude", true);
+    }
+    if (l->noff[YC_MCP_CLI_CLAUDE] || l->noff[YC_MCP_CLI_CODEX]) {   /* J43 */
+        yyjson_mut_val *off = yyjson_mut_obj(d);
+        static const char *const clis[YC_MCP_CLIS] = { "claude", "codex" };
+        for (int c = 0; c < YC_MCP_CLIS; c++) {
+            yyjson_mut_val *a = yyjson_mut_arr(d);
+            for (int k = 0; k < l->noff[c]; k++) yyjson_mut_arr_add_strcpy(d, a, l->own_off[c][k]);
+            yyjson_mut_obj_add_val(d, off, clis[c], a);
+        }
+        yyjson_mut_obj_add_val(d, root, "own_off", off);
     }
     char *out = yyjson_mut_write(d, YYJSON_WRITE_PRETTY, n);
     yyjson_mut_doc_free(d);

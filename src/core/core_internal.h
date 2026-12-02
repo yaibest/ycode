@@ -313,7 +313,10 @@ void yc_mcp_lib_load(void);
 void yc_mcp_lib_stop(void);
 void yc_mcp_command(int op, const char *s1, const char *s2, const char *s3, int i2, const char *blob, size_t nblob);
 char *yc_mcp_extra(const char *root);
-char *yc_mcp_lib_claude_config(const yc_thread *t);   /* Claude: its library servers' --mcp-config file, NULL none */
+char *yc_mcp_lib_claude_config(const yc_thread *t, bool *strict);   /* Claude: its library servers' --mcp-config file, NULL none; *strict: --strict-mcp-config (J43, J44) */
+bool yc_mcp_own_off(int cli, const char *name);   /* J43: that CLI's own server turned off in ycode's sessions (YC_MCP_CLI_*) */
+bool yc_mcp_own_off_any(int cli);
+void yc_mcp_own_refresh(void);   /* J43: Claude's own servers read again (IO lane) */
 void yc_mcp_lib_acp(const yc_thread *t, void *doc, void *servers, bool http);   /* ACP: added to session/new's mcpServers */
 bool yc_mcp_lib_codex(const yc_thread *t, void *doc, void *cfg);
 void yc_mcp_seen_set(const char *name, const char *status, const char *error, int64_t thread);   /* a server's last status (thread 0: a test) */

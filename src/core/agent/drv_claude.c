@@ -795,9 +795,10 @@ static bool start(yc_thread *t, const char *resume_at, bool fork) {
      * list), rebuilt on each start: a resumed session gets the background as it is now */
     char *role_bg = yc_role_background_file(t);
     if (role_bg) { argv[n++] = "--append-system-prompt-file"; argv[n++] = role_bg; }
-    char *lib_mcp = yc_mcp_lib_claude_config(t);   /* batch 8 J41: ycode's MCP library (its role's whitelist), a file of its own */
+    bool strict = false;
+    char *lib_mcp = yc_mcp_lib_claude_config(t, &strict);   /* batch 8 J41: ycode's MCP library (its role's whitelist), a file of its own */
     if (lib_mcp) { argv[n++] = "--mcp-config"; argv[n++] = lib_mcp; }
-    if (yc_role_mcp_only(t)) argv[n++] = "--strict-mcp-config";   /* J44: only those (and ycode's own) */
+    if (strict) argv[n++] = "--strict-mcp-config";   /* J44: only those (and ycode's own); J43: Claude's own that stay are in the file */
     /* J32, J33: the skills off for this session (this session's settings only: no file of Claude's written), and the
      * role's own skills as a plugin folder (checked with 2.1.319) */
     char *sk_settings = yc_skills_claude_settings(t), *sk_plugin = yc_skills_claude_plugin(t);

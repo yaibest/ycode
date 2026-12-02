@@ -1603,6 +1603,7 @@ static void core_main(void *arg) {
 
     free(db);
     yc_store_load(&(yc_store_load_cb){ load_project, load_thread }, NULL);
+    yc_mcp_own_refresh();   /* J43: Claude's own servers, for sessions that turn some off */
     yc_bots_load();
     yc_autos_load();
     yc_themes_start();   /* S6: <data>/themes made and watched */

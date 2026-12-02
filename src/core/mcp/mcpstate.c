@@ -63,6 +63,8 @@ void yc_mcp_seen_set(const char *name, const char *status, const char *error, in
     if (!seen_due) { seen_due = true; uv_timer_start(&seen_timer, seen_fire, SEEN_WAIT, 0); }
 }
 
+static int cli_of(const char *s);   /* J43, below */
+
 static yc_mcp_lib *lib(void) {
     if (!L && !(L = calloc(1, sizeof *L))) abort();
     return L;
@@ -205,6 +207,19 @@ void yc_mcp_command(int op, const char *s1, const char *s2, const char *s3, int 
     } else if (op == YC_MCP_ENABLE && s1) {
         yc_mcp_server *s = find(s1);
         if (s) { s->enabled = i2 != 0; save(); }
+    } else if (op == YC_MCP_OWN && s1 && s2) {   /* J43 */
+        int c = cli_of(s1);
+        if (c < 0 || !yc_mcp_own_name_ok(s2)) return;
+        bool off = yc_mcp_own_off(c, s2);
+        if (i2 && off) {   /* on again */
+            for (int k = 0; k < L->noff[c]; k++)
+                if (!strcmp(L->own_off[c][k], s2)) { memmove(L->own_off[c][k], L->own_off[c][k + 1], sizeof L->own_off[c][0] * (size_t)(L->noff[c] - k - 1)); L->noff[c]--; break; }
+        } else if (!i2 && !off) {
+            if (L->noff[c] == YC_MCP_OWN_OFF_MAX) { yc_toast(YC_T("core-mcp-too-many"), 2); return; }
+            snprintf(L->own_off[c][L->noff[c]++], YC_MCP_NAME_MAX + 1, "%s", s2);
+        } else return;
+        save();
+        if (c == YC_MCP_CLI_CLAUDE) yc_mcp_own_refresh();
     } else if (op == YC_MCP_TEST && s1) {
         yc_mcp_test(find(s1));
     } else if (op == YC_MCP_IMPORT && s1 && s2) {
@@ -215,6 +230,96 @@ void yc_mcp_command(int op, const char *s1, const char *s2, const char *s3, int 
         j->project = s3 && *s3 ? yc_strdup(s3) : NULL;
         yc_sched(&(yc_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE }, import_work, import_after, j);
     }
+}
+
+/* ---- J43: a CLI's own servers off in ycode's sessions (CMD_MCP YC_MCP_OWN: s1 "claude" or "codex", s2 its name,
+ * i2 1 on). Kept in mcp.json; the CLI's files are not written. Claude: its own servers as its .claude.json has them
+ * (user scope and the project's), read on the IO lane into OWNC (per file and project, at start, after a change and
+ * before Claude sessions); a session with any of them off gets --strict-mcp-config and the rest written into its
+ * library file (the repository's .mcp.json, claude.ai's connectors and plugins' servers are not: said on the page).
+ * Not read yet: that session starts as before. Codex: enabled = false in the thread's config (drv_codex.c) ---- */
+static int cli_of(const char *s) { return s && !strcmp(s, "claude") ? YC_MCP_CLI_CLAUDE : s && !strcmp(s, "codex") ? YC_MCP_CLI_CODEX : -1; }
+
+bool yc_mcp_own_off(int cli, const char *name) {
+    if (cli < 0 || cli >= YC_MCP_CLIS || !name) return false;
+    for (int k = 0; k < lib()->noff[cli]; k++) if (!strcmp(L->own_off[cli][k], name)) return true;
+    return false;
+}
+
+bool yc_mcp_own_off_any(int cli) { return cli >= 0 && cli < YC_MCP_CLIS && lib()->noff[cli] > 0; }
+
+#define OWNC_MAX 33   /* (file, project) pairs read: each Claude file's user scope and the first 32 projects' */
+typedef struct { char *file, *project; yc_mcp_server *s; int n; } own_entry;
+static own_entry OWNC[OWNC_MAX];
+static int nownc;
+static bool own_busy, own_again;
+typedef struct { own_entry e[OWNC_MAX]; int n; } own_job;
+
+static void own_clear(own_entry *e, int n) {
+    for (int i = 0; i < n; i++) {
+        for (int k = 0; k < e[i].n; k++) yc_mcp_server_free(&e[i].s[k]);
+        free(e[i].s); free(e[i].file); free(e[i].project);
+        memset(&e[i], 0, sizeof e[i]);
+    }
+}
+
+static void own_work(void *u) {
+    own_job *j = u;
+    char *text = NULL, *text_of = NULL;
+    size_t tn = 0;
+    for (int i = 0; i < j->n; i++) {
+        own_entry *e = &j->e[i];
+        if (!text_of || strcmp(text_of, e->file)) { free(text); text = yc_read_file(e->file, MCP_CLAUDE_READ, &tn); text_of = e->file; }
+        e->s = calloc(64, sizeof *e->s);
+        if (!e->s) abort();
+        e->n = text ? yc_mcp_import_claude(text, tn, e->project, e->s, 64) : 0;
+    }
+    free(text);
+}
+
+static void own_after(void *u, bool ran) {
+    own_job *j = u;
+    own_busy = false;
+    if (ran) { own_clear(OWNC, nownc); memcpy(OWNC, j->e, sizeof j->e[0] * (size_t)j->n); nownc = j->n; }
+    else own_clear(j->e, j->n);
+    free(j);
+    if (own_again) { own_again = false; yc_mcp_own_refresh(); }
+}
+
+void yc_mcp_own_refresh(void) {
+    if (own_busy) { own_again = true; return; }
+    own_job *j = calloc(1, sizeof *j);
+    if (!j) abort();
+    const char *home = yc_home_dir();
+    for (int i = 0; ; i++) {   /* each Claude profile's .claude.json, once */
+        const yc_agent *a = yc_agent_nth(i);
+        if (!a) break;
+        if (a->disabled || a->driver != &YC_DRIVER_CLAUDE) continue;
+        char *file = a->home ? yc_printf("%s/.claude.json", a->home) : home ? yc_printf("%s/.claude.json", home) : NULL;
+        bool dup = false;
+        for (int k = 0; file && k < j->n && !dup; k++) dup = !strcmp(j->e[k].file, file);
+        if (!file || dup) { free(file); continue; }
+        if (j->n < OWNC_MAX) j->e[j->n++].file = yc_strdup(file);   /* its user scope (a folder not a project) */
+        int np = 0;
+        for (yc_project *p = CORE.projects; p && j->n < OWNC_MAX && np < 32; p = p->next, np++) {
+            j->e[j->n].file = yc_strdup(file);
+            j->e[j->n++].project = yc_strdup(p->path);
+        }
+        free(file);
+    }
+    if (!j->n) { free(j); return; }
+    own_busy = true;
+    yc_sched(&(yc_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_BACKGROUND }, own_work, own_after, j);
+}
+
+static const own_entry *own_for(const char *file, const char *cwd) {   /* the project's entry, else the user scope's */
+    const own_entry *user = NULL;
+    for (int i = 0; i < nownc; i++) {
+        if (strcmp(OWNC[i].file, file)) continue;
+        if (!OWNC[i].project) user = &OWNC[i];
+        else if (cwd && !strcmp(OWNC[i].project, cwd)) return &OWNC[i];
+    }
+    return user;
 }
 
 /* ---- RK_MCP ---- */
@@ -272,6 +377,28 @@ char *yc_mcp_extra(const char *root) {
         free(line);
         free(file);
     }
+    for (int i = 0; ; i++) {   /* J43: each Codex profile's config.toml (default: ~/.codex) */
+        const yc_agent *a = yc_agent_nth(i);
+        if (!a) break;
+        if (a->disabled || a->driver != &YC_DRIVER_CODEX) continue;
+        char *file = a->home ? yc_printf("%s/config.toml", a->home) : home ? yc_printf("%s/.codex/config.toml", home) : NULL;
+        if (!file) continue;
+        char *seen = yc_printf("codex\t%s\t", file);
+        bool dup = false;
+        for (size_t at = 0, sl = strlen(seen); !dup && at + sl <= b.len; at++) dup = !memcmp(b.p + at, seen, sl);
+        free(seen);
+        if (!dup) { char *line = yc_printf("codex\t%s\t%s\n", file, a->id); yc_buf_puts(&b, line); free(line); }
+        free(file);
+    }
+    static const char *const clis[YC_MCP_CLIS] = { "claude", "codex" };
+    for (int c = 0; c < YC_MCP_CLIS; c++) {   /* J43: the names off (the loop's), for the worker */
+        if (!L->noff[c]) continue;
+        yc_buf_puts(&b, "#off\t");
+        yc_buf_puts(&b, clis[c]);
+        yc_buf_puts(&b, "\t");
+        for (int k = 0; k < L->noff[c]; k++) { if (k) yc_buf_puts(&b, "\x1f"); yc_buf_puts(&b, L->own_off[c][k]); }
+        yc_buf_puts(&b, "\n");
+    }
     if (root && *root) { char *line = yc_printf("repo\t%s/.mcp.json\t-\nproject\t%s\t-\n", root, root); yc_buf_puts(&b, line); free(line); }
     for (int i = 0; i < nseen; i++) {   /* J42 */
         char *line = yc_printf("seen\t%s\t%s\t%lld\t%lld\t%s\n", seen[i].name, seen[i].status, (long long)seen[i].thread, (long long)seen[i].at, seen[i].error);
@@ -306,7 +433,19 @@ char *yc_res_mcp(const char *root, yc_rkey key, const char *extra, size_t *n, ch
     (void)root; (void)key; (void)err;
     const char *nl = extra ? strchr(extra, '\n') : NULL;
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
-    yyjson_mut_val *o = yyjson_mut_obj(d), *claude = yyjson_mut_arr(d), *repo = yyjson_mut_arr(d);
+    yyjson_mut_val *o = yyjson_mut_obj(d), *claude = yyjson_mut_arr(d), *repo = yyjson_mut_arr(d), *codex = yyjson_mut_arr(d);
+    char offs[YC_MCP_CLIS][6000];   /* J43: "\x1fa\x1fb\x1f" */
+    offs[0][0] = offs[1][0] = 0;
+    for (const char *p = nl ? nl + 1 : NULL; p && *p;) {
+        size_t len = strcspn(p, "\n");
+        if (!strncmp(p, "#off\t", 5)) {
+            const char *c = p + 5, *t = memchr(c, '\t', len - 5);
+            int ci = t && (size_t)(t - c) == 6 && !strncmp(c, "claude", 6) ? 0 : t && (size_t)(t - c) == 5 && !strncmp(c, "codex", 5) ? 1 : -1;
+            if (ci >= 0) snprintf(offs[ci], sizeof offs[ci], "\x1f%.*s\x1f", (int)(len - (size_t)(t + 1 - p)), t + 1);
+        }
+        p += len;
+        if (*p) p++;
+    }
     yyjson_mut_doc_set_root(d, o);
     yyjson_doc *ld = nl ? yyjson_read(extra, (size_t)(nl - extra), 0) : NULL;
     yyjson_mut_obj_add_val(d, o, "library", ld ? yyjson_val_mut_copy(d, yyjson_doc_get_root(ld)) : yyjson_mut_arr(d));
@@ -331,6 +470,24 @@ char *yc_res_mcp(const char *root, yc_rkey key, const char *extra, size_t *n, ch
         if (!t1 || !t2) continue;
         *t1 = *t2 = 0;
         bool is_claude = !strcmp(line, "claude"), is_repo = !strcmp(line, "repo");
+        if (!strcmp(line, "codex")) {   /* J43: its config.toml's servers, by name */
+            size_t tn = 0;
+            char *toml = yc_read_file(t1 + 1, MCP_CLAUDE_READ, &tn);
+            char (*nm)[YC_MCP_NAME_MAX + 1] = toml ? calloc(64, sizeof *nm) : NULL;
+            int cn = nm ? yc_mcp_codex_names(toml, tn, nm, 64) : 0;
+            for (int i = 0; i < cn; i++) {
+                yyjson_mut_val *x = yyjson_mut_arr_add_obj(d, codex);
+                yyjson_mut_obj_add_strcpy(d, x, "name", nm[i]);
+                yyjson_mut_obj_add_strcpy(d, x, "agent", t2 + 1);
+                yyjson_mut_obj_add_strcpy(d, x, "file", t1 + 1);
+                char key[YC_MCP_NAME_MAX + 3];
+                snprintf(key, sizeof key, "\x1f%s\x1f", nm[i]);
+                if (strstr(offs[1], key)) yyjson_mut_obj_add_bool(d, x, "off", true);
+            }
+            free(nm);
+            free(toml);
+            continue;
+        }
         if (!is_claude && !is_repo) continue;
         size_t fn = 0;
         char *json = yc_read_file(t1 + 1, MCP_CLAUDE_READ, &fn);
@@ -341,12 +498,18 @@ char *yc_res_mcp(const char *root, yc_rkey key, const char *extra, size_t *n, ch
             yyjson_mut_val *last = yyjson_mut_arr_get_last(is_claude ? claude : repo);
             yyjson_mut_obj_add_strcpy(d, last, "file", t1 + 1);
             if (in_library(yyjson_mut_obj_get(o, "library"), &all[i])) yyjson_mut_obj_add_bool(d, last, "in_ycode", true);   /* J40 */
+            if (is_claude) {   /* J43 */
+                char key[YC_MCP_NAME_MAX + 3];
+                snprintf(key, sizeof key, "\x1f%s\x1f", all[i].name);
+                if (strstr(offs[0], key)) yyjson_mut_obj_add_bool(d, last, "off", true);
+            }
             yc_mcp_server_free(&all[i]);
         }
         free(json);
     }
     free(all);
     yyjson_mut_obj_add_val(d, o, "claude", claude);
+    yyjson_mut_obj_add_val(d, o, "codex", codex);
     yyjson_mut_obj_add_val(d, o, "repo", repo);
     yyjson_mut_val *sv = yyjson_mut_obj(d);   /* J42: {name: {status, thread, at, error}}, the last seen */
     for (const char *p = nl ? nl + 1 : NULL; p && *p;) {
@@ -397,15 +560,53 @@ static void put_map_expanded(yyjson_mut_doc *d, yyjson_mut_val *o, const char *k
     yyjson_mut_obj_add_val(d, o, key, m);
 }
 
-/* Claude: a --mcp-config file of this session's library servers (0600, beside ycode's own), NULL none */
-char *yc_mcp_lib_claude_config(const yc_thread *t) {
+/* Claude: a --mcp-config file of this session's library servers (0600, beside ycode's own), NULL none. *strict:
+ * --strict-mcp-config wanted (a role with only its own servers, J44; one of Claude's own turned off, J43): Claude's
+ * own that stay (not off, the role's list has them) written in too, as its .claude.json has them */
+char *yc_mcp_lib_claude_config(const yc_thread *t, bool *strict) {
     const yc_mcp_server *g[YC_MCP_INJECT_MAX];
     int k = given(t, g, true);
-    if (!k || !CORE.data_dir) return NULL;
+    *strict = yc_role_mcp_only(t);
+    const own_entry *own = NULL;
+    if (yc_mcp_own_off_any(YC_MCP_CLI_CLAUDE) || *strict) {
+        const yc_agent *a = t->agent ? yc_agent_find(t->agent) : NULL;
+        const char *home = yc_home_dir();
+        char *file = a && a->home ? yc_printf("%s/.claude.json", a->home) : home ? yc_printf("%s/.claude.json", home) : NULL;
+        own = file ? own_for(file, yc_thread_cwd((yc_thread *)t)) : NULL;   /* (only read) */
+        free(file);
+        if (own) *strict = true;   /* (J43: not read yet: as before, nothing turned off this time) */
+        yc_mcp_own_refresh();   /* (for the next one: the file may have changed) */
+    }
+    if ((!k && !(own && *strict)) || !CORE.data_dir) return NULL;
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *root = yyjson_mut_obj(d), *servers = yyjson_mut_obj(d);
     yyjson_mut_doc_set_root(d, root);
     yyjson_mut_obj_add_val(d, root, "mcpServers", servers);
+    for (int i = 0; own && *strict && i < own->n; i++) {   /* Claude's own that stay: as its file has them (it expands ${VAR} itself) */
+        const yc_mcp_server *s = &own->s[i];
+        if (yc_mcp_own_off(YC_MCP_CLI_CLAUDE, s->name) || (yc_role_mcp_only(t) && !yc_role_mcp_listed(t, s->name))) continue;
+        bool dup = false;
+        for (int x = 0; x < k && !dup; x++) dup = !strcmp(g[x]->name, s->name);
+        if (dup) continue;
+        yyjson_mut_val *o = yyjson_mut_obj(d);
+        if (s->transport == YC_MCP_HTTP) {
+            yyjson_mut_obj_add_str(d, o, "type", "http");
+            yyjson_mut_obj_add_strcpy(d, o, "url", s->url ? s->url : "");
+            yyjson_mut_val *h = yyjson_mut_obj(d);
+            for (int x = 0; x < s->nheaders; x++) { const char *c = strstr(s->headers[x], ": "); if (c) yyjson_mut_obj_add(h, yyjson_mut_strncpy(d, s->headers[x], (size_t)(c - s->headers[x])), yyjson_mut_strcpy(d, c + 2)); }
+            yyjson_mut_obj_add_val(d, o, "headers", h);
+        } else {
+            yyjson_mut_obj_add_str(d, o, "type", "stdio");
+            yyjson_mut_obj_add_strcpy(d, o, "command", s->command ? s->command : "");
+            yyjson_mut_val *a = yyjson_mut_arr(d);
+            for (int x = 0; x < s->nargs; x++) yyjson_mut_arr_add_strcpy(d, a, s->args[x]);
+            yyjson_mut_obj_add_val(d, o, "args", a);
+            yyjson_mut_val *e = yyjson_mut_obj(d);
+            for (int x = 0; x < s->nenv; x++) { const char *c = strchr(s->env[x], '='); if (c) yyjson_mut_obj_add(e, yyjson_mut_strncpy(d, s->env[x], (size_t)(c - s->env[x])), yyjson_mut_strcpy(d, c + 1)); }
+            yyjson_mut_obj_add_val(d, o, "env", e);
+        }
+        yyjson_mut_obj_add(servers, yyjson_mut_strcpy(d, s->name), o);
+    }
     for (int i = 0; i < k; i++) {
         yyjson_mut_val *o = yyjson_mut_obj(d);
         if (g[i]->transport == YC_MCP_HTTP) {

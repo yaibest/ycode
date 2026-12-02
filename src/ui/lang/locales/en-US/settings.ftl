@@ -394,6 +394,12 @@ mcp-headers = Headers (one "Name: value" a line)
 mcp-command = Command
 mcp-args = Arguments
 mcp-env = Variables (one NAME=value a line)
+mcp-claude-off-note = Turning one of Claude Code's servers off: ycode's Claude sessions then get only the ones still on, as listed here. Its connectors from claude.ai, plugins' servers and the repository's .mcp.json are left out of those sessions too. Claude's own files are not changed.
+mcp-in-sessions = In ycode's sessions
+mcp-codex-own = Configured in Codex
+mcp-codex-where = In Codex's config.toml
+mcp-codex-off-note = Off: not started in ycode's Codex sessions. config.toml is not changed.
+mcp-acp-off-note = Other agents (ACP) start their own servers: ycode cannot turn those off.
 mcp-claude-own = Claude Code's own
 mcp-import = Import into ycode
 mcp-test = Test connection

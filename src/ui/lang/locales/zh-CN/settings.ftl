@@ -388,6 +388,12 @@ mcp-headers = 请求头（一行一个 “Name: value”）
 mcp-command = 命令
 mcp-args = 参数
 mcp-env = 环境变量（一行一个 NAME=value）
+mcp-claude-off-note = 关掉 Claude Code 自己的一个服务器后，ycode 里的 Claude 会话只拿到这里还开着的那几个；它从 claude.ai 来的连接器、插件的服务器、仓库的 .mcp.json 在这些会话里也没有。Claude 自己的文件不改。
+mcp-in-sessions = 在 ycode 的会话里
+mcp-codex-own = Codex 自己配的
+mcp-codex-where = 在 Codex 的 config.toml 里
+mcp-codex-off-note = 关掉：ycode 里的 Codex 会话不启动它。config.toml 不改。
+mcp-acp-off-note = 其他 agent（ACP）自己启动它们的服务器，ycode 关不掉。
 mcp-claude-own = Claude Code 自己配的
 mcp-import = 导入到 ycode
 mcp-test = 测试连接

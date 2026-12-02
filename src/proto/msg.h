@@ -210,7 +210,7 @@ enum {
 
 /* an automation's run (RK_BOT's status, bot_runs.status): going; done; its turn failed or was stopped; missed (past its
  * grace); skipped (its check said not 0); unknown (going when the core went: not run again); limited (its bot's hour) */
-enum { YC_MCP_SET = 1, YC_MCP_DELETE, YC_MCP_ENABLE, YC_MCP_IMPORT, YC_MCP_TEST };   /* CMD_MCP's ops (TEST: s1 a library server's name) */
+enum { YC_MCP_SET = 1, YC_MCP_DELETE, YC_MCP_ENABLE, YC_MCP_IMPORT, YC_MCP_TEST, YC_MCP_OWN };   /* OWN (J43): s1 "claude" / "codex", s2 a name of its own, i2 1 on */   /* CMD_MCP's ops (TEST: s1 a library server's name) */
 enum { YC_SKILL_STAGE = 1, YC_SKILL_INSTALL, YC_SKILL_DISCARD, YC_SKILL_REMOVE, YC_SKILL_ENABLE, YC_SKILL_UPDATE, YC_SKILL_UPDATE_APPLY };   /* CMD_SKILL's ops (STAGE s2: a role's own; ENABLE s1 a name, i2 on) */   /* CMD_SKILL's ops */
 enum { YC_ROLE_SET = 1, YC_ROLE_DELETE, YC_ROLE_AGENT };   /* CMD_ROLE's ops */
 enum { YC_STORE_KEEP = 1, YC_STORE_DELETE, YC_STORE_RESTORE, YC_STORE_TRASH };   /* CMD_STORAGE's ops */

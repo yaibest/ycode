@@ -706,6 +706,9 @@ void ui_ago(int64_t then, int64_t now, char *out, size_t cap);   /* views/thread
 void ui_mcp_page(cui_ctx *ui);                   /* views/mcpview.c (batch 8 step 5) */
 void ui_mcp_dialog(cui_ctx *ui);                 /* "add a server" / editing one */
 int ui_mcp_test(int *claude);                    /* self test: library servers, Claude's own */
+int ui_mcp_test_codex(void);   /* self test: Codex's own servers listed (J43) */
+bool ui_mcp_test_own_off(const char *cli, const char *name);
+void ui_mcp_test_own_set(const char *cli, const char *name, bool on);
 const char *ui_mcp_test_seen(const char *name);  /* J42: its last status seen, NULL none */
 void ui_mcp_test_add(const char *name, const char *command, const char *env);
 void ui_mcp_test_add_args(const char *name, const char *command, const char *args);   /* self test: a stdio server with arguments */

@@ -27,7 +27,10 @@ typedef struct {
     bool from_claude;              /* imported from Claude's own (J46): not given to Claude, which loads its own */
 } yc_mcp_server;
 
-typedef struct { yc_mcp_server s[YC_MCP_LIB_MAX]; int n; } yc_mcp_lib;
+/* J43: a CLI's own servers turned off in ycode's sessions (its files not written), by name; YC_MCP_CLI_* */
+enum { YC_MCP_CLI_CLAUDE, YC_MCP_CLI_CODEX, YC_MCP_CLIS };
+#define YC_MCP_OWN_OFF_MAX 64   /* per CLI; past it a new one is refused (said) */
+typedef struct { yc_mcp_server s[YC_MCP_LIB_MAX]; int n; char own_off[YC_MCP_CLIS][YC_MCP_OWN_OFF_MAX][YC_MCP_NAME_MAX + 1]; int noff[YC_MCP_CLIS]; } yc_mcp_lib;
 
 bool yc_mcp_name_ok(const char *name);   /* letters, digits, - and _ (the agents' own rule for a server's key) */
 void yc_mcp_server_free(yc_mcp_server *s);
@@ -35,7 +38,11 @@ void yc_mcp_lib_clear(yc_mcp_lib *l);
 
 /* mcp.json: {"servers": [{name, transport, command, args, env: {}, url, headers: {}, enabled}]}; false: not JSON. A
  * server that breaks a rule is left out (its name in *problems, a message id a line) */
-bool yc_mcp_lib_parse(const char *json, size_t n, yc_mcp_lib *out, char **problems);
+bool yc_mcp_lib_parse(const char *json, size_t n, yc_mcp_lib *out, char **problems);   /* and "own_off": {"claude": [..], "codex": [..]} */
+bool yc_mcp_own_name_ok(const char *name);
+/* J43: the servers Codex's config.toml configures: each "[mcp_servers.<name>]" (or a sub-table of one, a quoted name
+ * too) once, in order; at most cap; names that break yc_mcp_own_name_ok left out */
+int yc_mcp_codex_names(const char *toml, size_t n, char (*names)[YC_MCP_NAME_MAX + 1], int cap);   /* a CLI's own server's name as kept: 1..YC_MCP_NAME_MAX bytes, no control characters */
 char *yc_mcp_lib_write(const yc_mcp_lib *l, size_t *n);
 /* one server from its JSON object's text (CMD_MCP's): false when it breaks a rule (*why a message id) */
 bool yc_mcp_server_parse(const char *json, size_t n, yc_mcp_server *out, const char **why);

@@ -9,6 +9,7 @@
  *   revert: thread/revert { beforeTurnId } */
 #include "core/agent/acp.h"
 #include "core/core_internal.h"
+#include "core/mcp/mcplib.h"   /* YC_MCP_CLI_* (J43) */
 #include "core/mcp/mcp.h"
 #include "os/env.h"
 #include <stdio.h>
@@ -798,7 +799,7 @@ static void on_response(yc_thread *t, int64_t id, yyjson_val *msg) {
         s->init_id = 0;
         if (error) { yc_ev_turn_ended(t, NULL, emsg ? emsg : "codex app-server refused to initialize."); yc_rpc_kill(s->rpc); return; }
         yc_rpc_notify(s->rpc, "initialized", yyjson_mut_doc_new(NULL), NULL);
-        if (yc_role_mcp_only(t)) {   /* J44: its own servers' names first (the global ones: mcpServerStatus/list) */
+        if (yc_role_mcp_only(t) || yc_mcp_own_off_any(YC_MCP_CLI_CODEX)) {   /* J44, J43: its own servers' names first (the global ones: mcpServerStatus/list) */
             yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
             s->own_req = yc_rpc_request_by(s->rpc, "mcpServerStatus/list", d, yyjson_mut_obj(d), 15);
             return;
@@ -811,7 +812,9 @@ static void on_response(yc_thread *t, int64_t id, yyjson_val *msg) {
         size_t i, n;
         yyjson_arr_foreach(yyjson_obj_get(result, "data"), i, n, x) {
             const char *name = yc_jstr(x, "name");
-            if (!name || !*name || strchr(name, '\x1f') || !strcmp(name, "ycode") || yc_role_mcp_listed(t, name) || i >= 64) continue;
+            if (!name || !*name || strchr(name, '\x1f') || !strcmp(name, "ycode") || i >= 64) continue;
+            bool off = (yc_role_mcp_only(t) && !yc_role_mcp_listed(t, name)) || yc_mcp_own_off(YC_MCP_CLI_CODEX, name);   /* J44: not the role's; J43: turned off */
+            if (!off) continue;
             if (b.len) yc_buf_puts(&b, "\x1f");
             yc_buf_puts(&b, name);
         }

@@ -1454,6 +1454,66 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.6;
             break;
         }
+        if (getenv("YCODE_SELFTEST_MCPOFF") && yc_now() - S.step_t > 1.5) {
+            /* J43: a CLI's own servers turned off in ycode's sessions (a fake HOME: Claude's fs and keep, Codex's
+             * node_repl and pencil). The page lists Codex's; fs and pencil turned off there: mock Claude gets keep (strict),
+             * not fs; mock Codex's thread has pencil off, node_repl not; both on again after (shot mcp-off) */
+            static int phase, listed, shown_off, claude_ok, codex_ok;
+            static double at;
+            static int64_t th;
+            if (!t) break;
+            if (phase == 0) { ui_settings_open(SET_PAGE_MCP); at = yc_now(); phase = 1; break; }
+            if (phase == 1) {
+                int cl = 0;
+                ui_mcp_test(&cl);
+                if (STILL_WAITING(cl < 2 || ui_mcp_test_codex() < 2, at, 15)) break;
+                listed = cl >= 2 && ui_mcp_test_codex() >= 2;
+                ui_mcp_test_own_set("claude", "fs", false);
+                ui_mcp_test_own_set("codex", "pencil", false);
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {
+                bool both = ui_mcp_test_own_off("claude", "fs") && ui_mcp_test_own_off("codex", "pencil");
+                if (STILL_WAITING(!both, at, 10)) break;
+                shown_off = both && !ui_mcp_test_own_off("claude", "keep") && !ui_mcp_test_own_off("codex", "node_repl");
+                if (yc_now() - at < 0.8) break;
+                shot("mcp-off");
+                phase = 3; break;
+            }
+            if (phase == 3) {   /* (Claude's servers read again after the change: a moment before the session) */
+                if (S.shot_pending) break;
+                ui_settings_test_close();
+                if (yc_now() - at < 2.5) break;
+                M.select_next_new = t->project;
+                ui_cmd(CMD_NEW_THREAD, t->project, 0, "mock-claude", "list mcp servers", 0, 0);
+                th = t->id;
+                at = yc_now(); phase = 4; break;
+            }
+            if (phase == 4 || phase == 5) {
+                ui_thread *w = t && t->id != th ? model_thread(t->id) : NULL;
+                const char *reply = NULL;
+                for (int i = w ? w->nitems - 1 : -1; i >= 0 && !reply; i--)
+                    if (w->items[i].kind == IT_TEXT && w->items[i].loaded && w->items[i].text.p && strstr(w->items[i].text.p, "mcp servers:")) reply = w->items[i].text.p;
+                if (STILL_WAITING(!reply, at, 40)) break;
+                if (phase == 4) {
+                    claude_ok = reply && strstr(reply, "keep(") && !strstr(reply, "fs(") && strstr(reply, "strict");
+                    if (!claude_ok && reply) fprintf(stderr, "selftest: mcpoff claude reply %s\n", reply);
+                    th = t->id;
+                    M.select_next_new = t->project;
+                    ui_cmd(CMD_NEW_THREAD, t->project, 0, "mock-codex", "list mcp servers", 0, 0);
+                    at = yc_now(); phase = 5; break;
+                }
+                codex_ok = reply && strstr(reply, "pencil(off)") && !strstr(reply, "node_repl(off)");
+                if (!codex_ok && reply) fprintf(stderr, "selftest: mcpoff codex reply %s\n", reply);
+                ui_mcp_test_own_set("claude", "fs", true);
+                ui_mcp_test_own_set("codex", "pencil", true);
+                phase = 9; break;
+            }
+            fprintf(stderr, "selftest: mcpoff listed=%d shown_off=%d claude=%d codex=%d\n", listed, shown_off, claude_ok, codex_ok);
+            clear_env("YCODE_SELFTEST_MCPOFF");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_CAPS") && yc_now() - S.step_t > 1.5) {
             /* B5: a 65th tab is not opened and that is said (the toast's text); B6: a folder of 4100 files (tests/run.sh) lists
              * 4096 and says how many more */

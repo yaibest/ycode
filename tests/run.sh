@@ -1794,6 +1794,18 @@ rm -rf "$WORK/data/roles" "$WORK/data/skills-off.json" "$WORK/data/roles.json"
 if grep -q "selftest: skilloff off=1 own_dir=1 claude=1 codex=1 acp=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    skills off: per session for Claude and Codex, a role's whitelist and its own skills"
 else echo "FAIL  skills off"; grep "selftest: skilloff\|Sanitizer\|gave up" <<<"$out" | head -4; keep_out $LINENO; fail=1; fi
+# J43: a CLI's own servers turned off for ycode's sessions: Claude's fs (strict, keep written in), Codex's pencil
+# (enabled = false in the thread); neither CLI's file changed (shot mcp-off)
+printf '{"mcpServers":{"fs":{"type":"stdio","command":"npx","args":["-y","fs"]},"keep":{"command":"k","args":[]}}}' > "$FH/.claude.json"
+mkdir -p "$FH/.codex"; printf 'model = "x"\n[mcp_servers.node_repl]\ncommand = "n"\n[mcp_servers.pencil]\ncommand = "p"\n' > "$FH/.codex/config.toml"
+cl_before=$(cat "$FH/.claude.json"); cx_before=$(cat "$FH/.codex/config.toml")
+out=$(env HOME="$FH" YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_MCPOFF=1 "$BIN" 2>&1)
+same=0; [ "$cl_before" = "$(cat "$FH/.claude.json")" ] && [ "$cx_before" = "$(cat "$FH/.codex/config.toml")" ] && same=1
+rm -f "$FH/.codex/config.toml"
+if grep -q "selftest: mcpoff listed=1 shown_off=1 claude=1 codex=1" <<<"$out" && [ $same = 1 ] && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    MCP: a CLI's own servers off in ycode's sessions, its files untouched"
+else echo "FAIL  MCP own off (files same=$same)"; grep "selftest: mcpoff\|Sanitizer\|gave up" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # batch 8 step 5 (J40, J41, J46): a fake home with Claude's own MCP server; ycode's library added to and imported into,
 # its file 0600, the window given no values, a mock Claude session given both (shot mcp-page)
 printf '{"mcpServers":{"fs":{"type":"stdio","command":"npx","args":["-y","fs"],"env":{"K":"v"}}}}' > "$FH/.claude.json"

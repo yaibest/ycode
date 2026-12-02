@@ -50,4 +50,23 @@ void test_mcplib(void) {
     CHECK(yc_mcp_session_header(hd, strlen(hd), sid, sizeof sid) && !strcmp(sid, "s-42"));
     CHECK(!yc_mcp_session_header("X: 1\r\n", 6, sid, sizeof sid) && !sid[0]);
     CHECK(!yc_mcp_session_header("mcp-session-id: a b\r\n", 21, sid, sizeof sid));   /* (a space inside: not one) */
+    /* J43: Codex's config.toml: its servers' names (a sub-table once, a quoted one, not an array of tables or another table) */
+    const char *toml = "model = \"x\"\n[mcp_servers.docs]\ncommand = \"npx\"\n  [mcp_servers.docs.env]\nA = \"1\"\n"
+                       "[mcp_servers.\"my server\"]\nurl = \"https://x\"\n[[mcp_servers.arr]]\n[profiles.mcp_servers.no]\n[mcp_servers.last]";
+    char nm[8][YC_MCP_NAME_MAX + 1];
+    int nn = yc_mcp_codex_names(toml, strlen(toml), nm, 8);
+    CHECK(nn == 3 && !strcmp(nm[0], "docs") && !strcmp(nm[1], "my server") && !strcmp(nm[2], "last"));
+    CHECK(yc_mcp_codex_names(toml, strlen(toml), nm, 1) == 1);
+    /* J43: the off names kept in mcp.json, read back; a name with a control character not kept */
+    yc_mcp_lib *ol = calloc(1, sizeof *ol), *ob = calloc(1, sizeof *ob);
+    ol->noff[YC_MCP_CLI_CLAUDE] = 1;
+    snprintf(ol->own_off[YC_MCP_CLI_CLAUDE][0], sizeof ol->own_off[0][0], "fs");
+    size_t on = 0;
+    char *ow = yc_mcp_lib_write(ol, &on);
+    CHECK(ow && yc_mcp_lib_parse(ow, on, ob, NULL) && ob->noff[YC_MCP_CLI_CLAUDE] == 1 && !strcmp(ob->own_off[YC_MCP_CLI_CLAUDE][0], "fs") && ob->noff[YC_MCP_CLI_CODEX] == 0);
+    const char *badoff = "{\"own_off\":{\"codex\":[\"ok\",\"a\\nb\",\"ok\"]}}";
+    CHECK(yc_mcp_lib_parse(badoff, strlen(badoff), ob, NULL) && ob->noff[YC_MCP_CLI_CODEX] == 1);
+    free(ow);
+    yc_mcp_lib_clear(ol); yc_mcp_lib_clear(ob);
+    free(ol); free(ob);
 }

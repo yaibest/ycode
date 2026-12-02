@@ -18,6 +18,7 @@ static struct {
     int64_t root;
     yyjson_doc *doc;
     int nlib, nclaude, nrepo;
+    int ncodex_shown;   /* self test: Codex's own rows built last frame (J43) */
 } MP;
 
 static struct {
@@ -183,6 +184,18 @@ static void library_rows(cui_ctx *ui, yyjson_val *arr) {
     }
 }
 
+static void own_switch(cui_ctx *ui, const char *cli, const char *name, bool off) {   /* J43: in ycode's sessions, or not */
+    if (!name) return;
+    kit_text(ui, TR(mcp_in_sessions), .small = true, .tone = KIT_TONE_DIM, .nowrap = true);   /* (what the switch is: not the import beside it) */
+    if (!kit_switch(ui, "on", !off)) return;
+    yc_msg *m = yc_msg_new(CMD_MCP);
+    m->i1 = YC_MCP_OWN;
+    m->s1 = yc_strdup(cli);
+    m->s2 = yc_strdup(name);
+    m->i2 = off;   /* (off now: on) */
+    yc_core_send(m);
+}
+
 static void others_rows(cui_ctx *ui, yyjson_val *arr, bool importable, const char *project) {
     yyjson_val *o;
     size_t i, n;
@@ -202,12 +215,14 @@ static void others_rows(cui_ctx *ui, yyjson_val *arr, bool importable, const cha
             m->s3 = project ? yc_strdup(project) : NULL;
             yc_core_send(m);
         }
+        if (importable) own_switch(ui, "claude", name, yyjson_is_true(yyjson_obj_get(o, "off")));   /* (Claude's own: the repository's are not) */
         kit_setting_end(ui);
         cui_pop_id(ui);
     }
 }
 
 void ui_mcp_page(cui_ctx *ui) {
+    MP.ncodex_shown = 0;
     int64_t root = model_current_root();
     if (root != MP.root) { MP.root = root; MP.ver = 0; }
     const ui_res *r = ui_res_use((yc_rkey){ RK_MCP, root, 0, NULL }, YC_PRIO_VISIBLE);
@@ -228,7 +243,30 @@ void ui_mcp_page(cui_ctx *ui) {
         kit_section_begin(ui, TR(mcp_claude_own));
         others_rows(ui, yyjson_obj_get(root_v, "claude"), true, project);
         kit_section_end(ui);
+        kit_text(ui, TR(mcp_claude_off_note), .small = true, .tone = KIT_TONE_DIM, .fill = true);   /* J43: what turning one off does */
     }
+    yyjson_val *cx = yyjson_obj_get(root_v, "codex");   /* J43: Codex's own (its config.toml) */
+    if (yyjson_arr_size(cx)) {
+        cui_gap(ui, 16);
+        kit_section_begin(ui, TR(mcp_codex_own));
+        yyjson_val *o;
+        size_t i, n;
+        yyjson_arr_foreach(cx, i, n, o) {
+            const char *name = yyjson_get_str(yyjson_obj_get(o, "name"));
+            char what[800];
+            snprintf(what, sizeof what, "%s", TR(mcp_codex_where));
+            seen_of(name, what, sizeof what);
+            cui_push_id_int(ui, 3000 + (int)i);
+            kit_setting_begin_ex(ui, "codex-own", name ? name : "?", &(kit_setting_opts){ .description = what });
+            own_switch(ui, "codex", name, yyjson_is_true(yyjson_obj_get(o, "off")));
+            kit_setting_end(ui);
+            cui_pop_id(ui);
+            MP.ncodex_shown++;
+        }
+        kit_section_end(ui);
+        kit_text(ui, TR(mcp_codex_off_note), .small = true, .tone = KIT_TONE_DIM, .fill = true);
+    }
+    if (MP.nclaude || yyjson_arr_size(cx)) kit_text(ui, TR(mcp_acp_off_note), .small = true, .tone = KIT_TONE_DIM, .fill = true);
     if (MP.nrepo) {
         cui_gap(ui, 16);
         kit_section_begin(ui, TR(mcp_repo));
@@ -239,6 +277,22 @@ void ui_mcp_page(cui_ctx *ui) {
 
 /* self test */
 int ui_mcp_test(int *claude) { *claude = MP.nclaude; return MP.nlib; }
+int ui_mcp_test_codex(void) { return MP.ncodex_shown; }
+bool ui_mcp_test_own_off(const char *cli, const char *name) {   /* J43: that CLI's own server shown off */
+    yyjson_val *o;
+    size_t i, n;
+    yyjson_arr_foreach(MP.doc ? yyjson_obj_get(yyjson_doc_get_root(MP.doc), cli) : NULL, i, n, o)
+        if (name && yyjson_get_str(yyjson_obj_get(o, "name")) && !strcmp(yyjson_get_str(yyjson_obj_get(o, "name")), name)) return yyjson_is_true(yyjson_obj_get(o, "off"));
+    return false;
+}
+void ui_mcp_test_own_set(const char *cli, const char *name, bool on) {
+    yc_msg *m = yc_msg_new(CMD_MCP);
+    m->i1 = YC_MCP_OWN;
+    m->s1 = yc_strdup(cli);
+    m->s2 = yc_strdup(name);
+    m->i2 = on;
+    yc_core_send(m);
+}
 const char *ui_mcp_test_seen(const char *name) { return MP.doc ? yyjson_get_str(yyjson_obj_get(yyjson_obj_get(yyjson_obj_get(yyjson_doc_get_root(MP.doc), "seen"), name), "status")) : NULL; }
 void ui_mcp_test_add_args(const char *name, const char *command, const char *args) {
     memset(&ED, 0, sizeof ED);
