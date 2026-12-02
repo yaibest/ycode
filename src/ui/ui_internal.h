@@ -672,6 +672,7 @@ void ui_composer_test_send(ui_thread *t);                                       
 int ui_chat_test_driven_rows(void);   /* self test: the activity bar's rows of driven threads built last frame */
 int ui_chat_test_sub_list(void);   /* self test: rows of the panel's children list built last frame (J19) */
 bool ui_chat_test_driven_tokens(void);   /* self test: a child's row showed its tokens */
+bool ui_chat_test_sent_card_meta(void);   /* self test: a dispatch card showed its time or tokens (J19) */
 int ui_chat_test_named_avatars(bool reset);   /* self test: "@" chips drawn with a role's avatar */
 bool ui_composer_test_direct_hint(void);
 bool ui_composer_test_wt_no(void);

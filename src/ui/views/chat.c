@@ -296,8 +296,12 @@ static int64_t started_child(const ui_item *it) {
     return p ? strtoll(p + 15, NULL, 10) : 0;
 }
 
+static void agent_meta(char *out, size_t cap, int secs, int tokens);   /* below: "3:14 · 40k" */
+
 static int sent_cards;   /* self test */
 int ui_chat_test_sent_cards(void) { return sent_cards; }
+static bool sent_card_meta;   /* self test: a card showed its time or tokens */
+bool ui_chat_test_sent_card_meta(void) { return sent_card_meta; }
 
 /* J19: its card: "Sent out · <its title>", how it is (running, waiting for you, its turns), the row opens it beside
  * the conversation (the side panel, read only; its requests answerable there) */
@@ -308,10 +312,16 @@ static void sent_card(cui_ctx *ui, ui_thread *t, ui_item *it, int64_t id) {
     snprintf(rp.verb, sizeof rp.verb, "%s", TR(chat_sent_card));
     snprintf(rp.arg, sizeof rp.arg, "%s", x && x->title ? x->title : "");
     bool running = x && ui_thread_busy(x);
-    if (x && x->pending) snprintf(rp.meta, sizeof rp.meta, "%s", TR(chat_sent_waiting));
-    else if (x) TRF(rp.meta, sizeof rp.meta, chat_sent_turns, TN("n", x->turn_count));
+    char state[64] = "", more[96] = "";   /* J19: how it is, then its time running and its tokens ("3:14 · 40k") */
+    if (x && x->pending) snprintf(state, sizeof state, "%s", TR(chat_sent_waiting));
+    else if (x) TRF(state, sizeof state, chat_sent_turns, TN("n", x->turn_count));
+    if (x) agent_meta(more, sizeof more, running && x->started > 0 ? (int)(yc_now() - x->started) : -1, x->used);
+    snprintf(rp.meta, sizeof rp.meta, "%s%s%s", state, state[0] && more[0] ? " \xc2\xb7 " : "", more);
+    if (x && more[0]) sent_card_meta = true;
     rp.mark = !x ? 2 : x->pending ? 5 : running ? 1 : x->status == TH_ERROR ? 3 : 2;
     rp.icon = TK_AGENT;
+    const ui_role *xr = x && x->role ? ui_role_find(x->role) : NULL;   /* its role's avatar (J1) */
+    if (xr) ui_role_kit_avatar(xr, &rp.av);
     rp.shimmer = running;
     rp.now = cui_time(ui);
     rp.chevron = x != NULL;
@@ -904,7 +914,8 @@ static void activity_bar(cui_ctx *ui, ui_thread *t) {
             memset(&rp, 0, sizeof rp);
             snprintf(rp.verb, sizeof rp.verb, "%s", c->title ? c->title : TR(common_thread));
             snprintf(rp.arg, sizeof rp.arg, "%s", c->pending ? TR(threads_chip_approval) : running ? TR(chat_sub_running) : TR(chat_sub_idle));
-            if (c->used > 0) { tokens_text(rp.meta, sizeof rp.meta, c->used); driven_tokens_shown = true; }   /* its context, as its own header says it */
+            agent_meta(rp.meta, sizeof rp.meta, running && c->started > 0 ? (int)(yc_now() - c->started) : -1, c->used);   /* its time running, its context */
+            if (c->used > 0) driven_tokens_shown = true;
             rp.icon = TK_AGENT;
             const ui_role *crole = c->role ? ui_role_find(c->role) : NULL;
             if (crole) ui_role_kit_avatar(crole, &rp.av);
@@ -1962,9 +1973,12 @@ static void sub_list(cui_ctx *ui, ui_thread *parent) {
                 rp.status = c->status;
                 rp.waiting = c->pending > 0;
                 rp.selected = parent->sub_view == c->id;
-                char ago[32] = "", tok[48] = "";
-                if (c->updated) ui_ago(c->updated, now, ago, sizeof ago);
-                if (c->used > 0) { tokens_text(tok, sizeof tok, c->used); driven_tokens_shown = true; }   /* its context tokens */
+                char ago[32] = "", tok[96] = "";
+                bool busy = ui_thread_busy(c);
+                if (c->updated && !busy) ui_ago(c->updated, now, ago, sizeof ago);   /* (running: its time so far instead) */
+                agent_meta(tok, sizeof tok, busy && c->started > 0 ? (int)(yc_now() - c->started) : -1, c->used);   /* J19: time, tokens */
+                if (c->used > 0) driven_tokens_shown = true;
+                if (busy) cui_request_wakeup(ui, 1);
                 snprintf(rp.what, sizeof rp.what, "%s%s%s%s%s", rp.waiting ? TR(threads_chip_approval) : ui_thread_busy(c) ? TR(chat_sub_running) : TR(chat_sub_idle),
                          tok[0] ? " \xc2\xb7 " : "", tok, ago[0] ? " \xc2\xb7 " : "", ago);
                 cui_canvas_result cr = ui_painted(ui, "row", CUI_FILL, CUI_PX(UI_TREE_ROW), paint_sub_row, &rp, sizeof rp);

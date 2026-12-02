@@ -2814,7 +2814,12 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 if (yc_now() - at < 1.0) break;
                 carded = ui_chat_test_sent_cards() > 0;
                 barred = ui_chat_test_driven_rows() >= 1;
-                tokened = ui_chat_test_driven_tokens();   /* (the mock's usage_update: 1234) */
+                tokened = ui_chat_test_driven_tokens() && ui_chat_test_sent_card_meta();   /* (the rows and the card: its tokens) */
+                shot("driven-card");
+                at = yc_now(); phase = 151; break;
+            }
+            if (phase == 151) {   /* (the card's shot taken: then the panel) */
+                if (S.shot_pending) break;
                 ui_thread *pp = model_thread(parent);
                 if (pp) pp->sub_view = child;
                 at = yc_now(); phase = 16; break;
