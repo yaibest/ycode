@@ -327,6 +327,8 @@ enum {
     RK_STORAGE,        /* worktree step 6: JSON {worktrees: [...], loose: [paths], root} (core/git/storage.c) */
     RK_DIRSIZE,        /* path a folder under the worktrees' root: "bytes \t files \t cut" */
     RK_NETIMAGE,       /* F10: path an https URL, n the longest side wanted: as RK_IMAGE (fetched by curl, 10 MB) */
+    RK_WTCAN,          /* worktree step 3: id a root: "" a worktree can be made from it, else why not (a message id: a linked worktree,
+                          a bare repository, no commit yet, git older than 2.17) */
     RK_STASHES,        /* F7's stash: id a root: "stash@{N} \t time \t message" a line (YC_STASH_MAX at most); RK_COMMIT shows one */
     RK_THEMES,         /* S6: <data>/themes' files, "name \t length \n bytes" each (length -1: too large, no bytes); "more \t N \n" past 30 */
     RK_KINDS

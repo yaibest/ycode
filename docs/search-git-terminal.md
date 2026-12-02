@@ -26,7 +26,8 @@
 - **git 的环境**：启动 git 前去掉 `GIT_DIR`、`GIT_WORK_TREE`、`GIT_INDEX_FILE`、`GIT_CONFIG_COUNT`、`GIT_CONFIG_KEY_*`、`GIT_CONFIG_VALUE_*`、`GIT_CONFIG_PARAMETERS`（`yc_run_env_drop`）；和远程打交道的（fetch、push、pull、ls-remote、clone）再加 `GCM_INTERACTIVE=never`、`SSH_ASKPASS_REQUIRE=never`，用户没设 `GIT_SSH_COMMAND`/`GIT_SSH` 时加 `GIT_SSH_COMMAND=ssh -o BatchMode=yes`。
 - 自测 WTPICK（草稿选新工作树、从分支 side 开始，再在这个工作树里开第二个会话）、WTLIST（30 个工作树，900×700 截图）。
 - **位置和分支前缀**（12-02）：设置的 Git 页“工作树”一节多两行文本（`settingsview.c` 的 `CTL_TEXT`，`ui_pref_text` / `ui_pref_set_text`：键 `worktree.location`、`worktree.branchPrefix`，回车或离开输入框时存，重置回默认）。core 读 `yc_setting_str`：位置在设置载入和每次改动时交给 `base/util.c` 的 `yc_worktrees_dir_set`（要绝对路径，`~` 算家目录；相对路径当没设；有锁，池里的任务也读它；测试的 `YCODE_WORKTREES_DIR` 优先），只影响新建的，以前的留在原处；前缀经 `yc_wt_prefix_ok`（git 认的字符、不以 `-` `/` `.` 开头、没有 `..` `//` `@{`、不以 `.lock` 结尾、最长 40）过一遍，不合格就用默认 `ycode/`；前缀的第一段恰好是一个已有分支名时把 `/` 换成 `-`（原来只对 `ycode`）。单元测试 `test_ignorepat`，自测 WTPREFS（不带 `YCODE_WORKTREES_DIR` 跑）。
-- 没做：状态栏分支项的工作树图标、“仓库是链接工作树 / 裸仓库 / 没有提交时置灰”和 `git --version` 探测、行上的“打开”悬停按钮。
+- **建不了时置灰**（12-02）：资源 `RK_WTCAN`（GIT 车道，`worktree.c` 的 `yc_res_wtcan`）：`git --version` 早于 2.17（问一次）、`rev-parse` 说是裸仓库、本文件夹的 git 目录和公共 git 目录不是同一个（它自己就是一个链接工作树）、`HEAD` 还没有提交、不是仓库，各给一个原因（消息 id），能建是空。草稿的“在哪跑”菜单里“新工作树”就灰掉，下面一行写原因；原来选着的退回项目文件夹。自测 WTCAN（项目本身是 `git worktree add` 出来的，截图 `wt-cannot`）。
+- 没做：状态栏分支项的工作树图标、行上的“打开”悬停按钮。
 
 
 ## 工作树第 5 步：把结果拿回来，A11（2026-11-30）

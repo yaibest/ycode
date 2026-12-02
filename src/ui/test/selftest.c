@@ -1424,6 +1424,31 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.6;
             break;
         }
+        if (getenv("YCODE_SELFTEST_WTCAN") && yc_now() - S.step_t > 1.5) {
+            /* worktree step 3: the project is itself a linked worktree (tests/run.sh): a draft's "new worktree" not offered,
+             * why said in the menu (shot wt-cannot) */
+            static int phase, said;
+            static double at;
+            ui_project *p = t ? model_project(t->project) : NULL;
+            if (phase == 0) {
+                if (!p) break;
+                ui_new_thread(p->id, false);
+                ui_composer_test_where();
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if (STILL_WAITING(!ui_composer_test_wt_no(), at, 15)) break;
+                said = ui_composer_test_wt_no();
+                if (yc_now() - at < 0.8) break;
+                shot("wt-cannot");
+                phase = 2; break;
+            }
+            if (S.shot_pending) break;
+            fprintf(stderr, "selftest: wtcan said=%d\n", said);
+            clear_env("YCODE_SELFTEST_WTCAN");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_GITHIST") && yc_now() - S.step_t > 1.5) {
             /* F7 (a repository left mid-merge by run.sh: README.md in conflict): the recent commits listed and one's patch
              * shown (shot history); the conflict listed, both sides kept: the file has both, no markers, and is staged */

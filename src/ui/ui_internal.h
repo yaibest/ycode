@@ -659,7 +659,8 @@ void ui_composer_test_paste_raw(ui_thread *t, unsigned char *raw, size_t n, int 
 void ui_composer_test_send(ui_thread *t);                                        /* as the send button */   /* a picture as pasted (png handed over) */            /* composer.c: "model · level" as last built */
 int ui_chat_test_driven_rows(void);   /* self test: the activity bar's rows of driven threads built last frame */
 int ui_chat_test_sub_list(void);   /* self test: rows of the panel's children list built last frame (J19) */
-bool ui_composer_test_direct_hint(void);   /* self test: "ycode gives this to X directly" shown last frame (J12) */
+bool ui_composer_test_direct_hint(void);
+bool ui_composer_test_wt_no(void);   /* self test: the draft's folder cannot make a worktree (RK_WTCAN), so said */   /* self test: "ycode gives this to X directly" shown last frame (J12) */
 void ui_composer_test_pick(ui_thread *t, const char *category, int k);   /* a config choice made as the composer would */                       /* the empty thread's line as last drawn */
 void ui_composer_test_pick_other(ui_thread *t, const char *agent, const char *model);   /* another agent's model, as its menu item */
 void ui_chat_test_toggle_group(int64_t thread);         /* the thread's last run opens or closes as a click would */

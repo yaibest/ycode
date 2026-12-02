@@ -1096,3 +1096,43 @@ bool yc_wt_restore_row(int64_t id) {
     yc_wt_row_free(&r);
     return ok;
 }
+
+/* ---- RK_WTCAN (worktree step 3): can a worktree be made from this folder; "" yes, else why not (a message id) ---- */
+static int git_version_ok = -1;   /* 2.17 or later (worktree remove, worktree add --no-track); asked once, the pool's (a race: the same answer) */
+
+char *yc_res_wtcan(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
+    (void)key; (void)extra; (void)err;
+    const char *why = NULL;
+    if (git_version_ok < 0) {
+        char *argv[] = { "git", "--version", NULL }, *out = NULL;
+        int major = 0, minor = 0;
+        if (yc_run(NULL, argv, NULL, &out, 256) == 0 && out) sscanf(out, "git version %d.%d", &major, &minor);
+        free(out);
+        git_version_ok = major > 2 || (major == 2 && minor >= 17);
+    }
+    if (!git_version_ok) why = YC_T("core-wt-old-git");
+    char *out = NULL;
+    char *rp[] = { "git", "rev-parse", "--is-bare-repository", "--absolute-git-dir", "--git-common-dir", NULL };
+    if (!why && yc_run(root, rp, NULL, &out, 4096) == 0 && out) {
+        char bare[16] = "", gd[2048] = "", cd[2048] = "";
+        sscanf(out, "%15s %2047[^\n] %2047[^\n]", bare, gd, cd);
+        char *cd_abs = cd[0] && !yc_path_absolute(cd) ? yc_printf("%s/%s", root, cd) : yc_strdup(cd);
+        uv_fs_t a, b;   /* the same folder, links and ".." undone: the main one; else this is a linked worktree */
+        bool ra = uv_fs_realpath(NULL, &a, gd, NULL) == 0, rb = uv_fs_realpath(NULL, &b, cd_abs, NULL) == 0;
+        bool linked = ra && rb && strcmp(a.ptr, b.ptr);
+        uv_fs_req_cleanup(&a);
+        uv_fs_req_cleanup(&b);
+        free(cd_abs);
+        if (!strcmp(bare, "true")) why = YC_T("core-wt-bare");
+        else if (linked) why = YC_T("core-wt-linked");
+    } else if (!why) why = YC_T("core-wt-not-repo");
+    free(out);
+    if (!why) {
+        char *hv[] = { "git", "rev-parse", "--verify", "--quiet", "HEAD", NULL }, *o = NULL;
+        if (yc_run(root, hv, NULL, &o, 256) != 0) why = YC_T("core-wt-no-commit");
+        free(o);
+    }
+    char *r = yc_strdup(why ? why : "");
+    *n = strlen(r);
+    return r;
+}

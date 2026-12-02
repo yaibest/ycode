@@ -710,6 +710,8 @@ static void remember_where(ui_thread *d) {
 }
 
 static bool test_where_open;   /* self test: the "where" menu opened (shot), ui_composer_test_where */
+static bool wt_no_shown;       /* self test: a new worktree not offered (RK_WTCAN said why) */
+bool ui_composer_test_wt_no(void) { return wt_no_shown; }
 void ui_composer_test_where(void) { test_where_open = true; }
 
 static void where_picker(cui_ctx *ui, ui_thread *t) {
@@ -720,14 +722,20 @@ static void where_picker(cui_ctx *ui, ui_thread *t) {
     int ntrees = model_worktrees(root, trees, WHERE_TREES, YC_PRIO_BACKGROUND);
     const ui_gitstatus *gs = root ? model_git_status(root, YC_PRIO_BACKGROUND) : NULL;
     int changes = gs ? gs->n : 0;
+    const ui_res *can = root ? ui_res_use(ui_rkey(RK_WTCAN, root), YC_PRIO_BACKGROUND) : NULL;   /* step 3: why not, "" it can */
+    char wt_no[200] = "";
+    if (can && can->state == RS_READY && can->blob && can->n) snprintf(wt_no, sizeof wt_no, "%s", yc_tr_core_rot(can->blob));
+    wt_no_shown = wt_no[0] != 0;
+    if (wt_no[0] && t->draft_worktree) { t->draft_worktree = false; remember_where(t); }   /* (chosen before: the folder then) */
     if (test_where_open) { cui_popover_open(ui, "where-menu"); test_where_open = false; }
     if (chip_menu(ui, "where", &(kit_chip_opts){ .label = label, .chevron = true, .tip = TR(composer_where_tip) }, 320, NULL)) {
         if (kit_menu_item(ui, TR(composer_where_folder), .checked = !t->draft_worktree && !t->draft_wt_at)) {
             t->draft_worktree = false; yc_replace(&t->draft_wt_at, NULL); remember_where(t);
         }
-        if (kit_menu_item(ui, TR(composer_where_new), .checked = t->draft_worktree, .icon = NULL)) {
+        if (kit_menu_item(ui, TR(composer_where_new), .checked = t->draft_worktree, .icon = NULL, .disabled = wt_no[0] != 0) && !wt_no[0]) {
             t->draft_worktree = true; yc_replace(&t->draft_wt_at, NULL); remember_where(t);
         }
+        if (wt_no[0]) kit_menu_label(ui, wt_no);
         bool label_shown = false;
         for (int i = 0; i < ntrees; i++) {
             if (trees[i].current) continue;

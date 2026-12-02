@@ -1644,6 +1644,15 @@ out=$(env -u YCODE_WORKTREES_DIR YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YC
 if grep -q "selftest: wtprefs branch_ok=1 where_ok=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    worktree: branch prefix and location from the settings"
 else echo "FAIL  worktree settings"; grep "selftest: wtprefs\|Sanitizer\|ERROR\|gave up" <<<"$out" | head -4; keep_out $LINENO; fail=1; fi
+# worktree step 3: a project that is itself a linked worktree: "new worktree" not offered, why said (shot wt-cannot)
+WORK_LK="$WORK/linked"; rm -rf "$WORK_LK" "$WORK/linked-data"; mkdir -p "$WORK/linked-data"; cp "$WORK/data/agents.json" "$WORK/linked-data/"
+git -C "$WORK/proj" worktree add -q "$WORK_LK" -b linked-test 2>/dev/null
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_LK" YCODE_DATA_DIR="$WORK/linked-data" YCODE_SHOT_DIR="$WORK/shots" \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_WTCAN=1 "$BIN" 2>&1)
+git -C "$WORK/proj" worktree remove --force "$WORK_LK" 2>/dev/null; git -C "$WORK/proj" branch -q -D linked-test 2>/dev/null
+if grep -q "selftest: wtcan said=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    worktree: none offered from a linked worktree, why said"
+else echo "FAIL  worktree: linked"; grep "selftest: wtcan\|Sanitizer\|ERROR\|gave up" <<<"$out" | head -4; keep_out $LINENO; fail=1; fi
 # B5, B6: a 65th tab not opened and said so; a folder of 4100 files lists 4096 and says how many more
 mkdir -p "$WORK/proj/many" "$WORK/proj/big"; for i in $(seq -w 0 69); do : > "$WORK/proj/many/f$i.txt"; done
 (cd "$WORK/proj/big" && for i in $(seq 1 4100); do : > "e$i"; done)
