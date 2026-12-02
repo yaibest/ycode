@@ -209,7 +209,22 @@ bool kit_tool(cui_ctx *ui, const char *id, int kind, bool on, bool enabled, floa
 
 /* ---- chips: the composer's pickers ---- */
 
-typedef struct { char label[120], brand[64]; bool chevron, open, hovered; int join; } chip_paint;
+static int avatars_painted;   /* self test */
+int kit_test_avatars(bool reset) { int n = avatars_painted; if (reset) avatars_painted = 0; return n; }
+
+void kit_paint_avatar(cui_ctx *ui, const kit_avatar *a, float cx, float cy, float d) {
+    avatars_painted++;
+    const yc_badge *b = &ui_pal()->badges[(a->color < 0 ? 0 : a->color) % YC_BADGE_COLORS];
+    cui_draw_circle(ui, (cui_vec2){ cx, cy }, d / 2, ui_c(b->bg));
+    float s = d * 0.7f;
+    if (a->brand[0] && ui_icon_brand(ui, a->brand, cx - s / 2, cy - s / 2, s, ui_c(b->fg))) return;
+    const char *g = a->glyph[0] ? a->glyph : "?";
+    float fs = d * 0.6f;
+    cui_text_metrics m = cui_measure_text(ui, CUI_FONT_MEDIUM, fs, g, -1);
+    cui_draw_text(ui, CUI_FONT_MEDIUM, fs, (cui_vec2){ cx - m.width / 2, cy - m.height / 2 }, ui_c(b->fg), g, -1);
+}
+
+typedef struct { char label[120], brand[64]; bool chevron, open, hovered; int join; kit_avatar av; } chip_paint;
 
 #define CHIP_PAD 6.0f
 #define CHIP_MARK 14.0f
@@ -225,7 +240,8 @@ static void paint_chip(cui_ctx *ui, cui_rect r, void *user) {
     if (c->join == KIT_CHIP_LEFT) cui_draw_rect(ui, (cui_rect){ r.x + r.w - 1, r.y + 6, 1, r.h - 12 }, CUI_CORNERS(0), ui_c(p->border));
     cui_color ink = ui_c(c->open || c->hovered ? p->text : p->text_muted);
     float x = r.x + CHIP_PAD;
-    if (c->brand[0] && ui_icon_brand(ui, c->brand, x, r.y + (r.h - CHIP_MARK) / 2, CHIP_MARK, ink)) x += CHIP_MARK + 5;
+    if (c->av.on) { kit_paint_avatar(ui, &c->av, x + CHIP_MARK / 2, r.y + r.h / 2, CHIP_MARK + 2); x += CHIP_MARK + 5; }
+    else if (c->brand[0] && ui_icon_brand(ui, c->brand, x, r.y + (r.h - CHIP_MARK) / 2, CHIP_MARK, ink)) x += CHIP_MARK + 5;
     cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, (cui_vec2){ x, ui_text_top(ui, CUI_FONT_BODY, UI_FONT, r.y, r.h) }, ink, c->label, -1);
     if (c->chevron) ui_icon_chevron(ui, r.x + r.w - CHIP_PAD - CHIP_CHEVRON / 2, r.y + r.h / 2, 5.0f, 1.57079633f, ink);
 }
@@ -236,11 +252,12 @@ bool kit_chip_ex(cui_ctx *ui, const char *id, const kit_chip_opts *o) {
     snprintf(c.label, sizeof c.label, "%s", o->label ? o->label : "");
     const char *brand = o->brand ? model_agent_brand(o->brand) : NULL;   /* a profile: its base's mark */
     if (brand && yc_brand_for(brand)) snprintf(c.brand, sizeof c.brand, "%s", brand);
+    if (o->avatar && o->avatar->on) c.av = *o->avatar;
     c.chevron = o->chevron;
     c.open = o->open;
     c.join = o->join;
     c.hovered = !o->inert && ui_hovering(ui, id);
-    float w = CHIP_PAD * 2 + cui_measure_text(ui, CUI_FONT_BODY, UI_FONT, c.label, -1).width + (c.brand[0] ? CHIP_MARK + 5 : 0) + (c.chevron ? CHIP_CHEVRON + 3 : 0);
+    float w = CHIP_PAD * 2 + cui_measure_text(ui, CUI_FONT_BODY, UI_FONT, c.label, -1).width + (c.brand[0] || c.av.on ? CHIP_MARK + 5 : 0) + (c.chevron ? CHIP_CHEVRON + 3 : 0);
     bool clicked = ui_painted(ui, id, CUI_PX(ceilf(w)), CUI_PX(UI_BUTTON_SMALL), paint_chip, &c, sizeof c).clicked;
     if (c.hovered) cui_set_cursor(ui, CUI_CURSOR_HAND);
     if (c.hovered && o->tip && !o->open) cui_tooltip(ui, o->tip);

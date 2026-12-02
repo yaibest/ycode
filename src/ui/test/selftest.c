@@ -2722,6 +2722,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 not_sent = note != NULL;
                 for (int i = 0; f && i < f->nitems; i++)   /* J10: the message's named role kept with it (its chips, the note behind a link) */
                     if (f->items[i].kind == IT_USER && f->items[i].output && strchr(f->items[i].output, '\x1f') && strstr(f->items[i].output, role_id)) chips = 1;
+                chips = chips && ui_chat_test_named_avatars(false) > 0;   /* (drawn with the role's avatar, J1) */
                 shot("named-chips");
                 if (f) snprintf(ui_draft(f), 64, "@Coder look");   /* J12: an ACP agent: the line says ycode gives it directly */
                 at = yc_now(); phase = 41; break;

@@ -97,10 +97,16 @@ bool kit_tool(cui_ctx *ui, const char *id, int kind, bool on, bool enabled, floa
  * or open), a small chevron; 24 high, 6 at the sides. join: 1 the left part of a pair, 2 the right one:
  * flush, a thin line between, each part its own button (its own hover, its own menu). */
 enum { KIT_CHIP_ALONE = 0, KIT_CHIP_LEFT, KIT_CHIP_RIGHT };
+/* a role's avatar (batch 8 J1): a circle in a badge color, an agent's mark or a first character on it */
+typedef struct kit_avatar { bool on; int color; char glyph[8]; char brand[64]; } kit_avatar;   /* color 0..YC_BADGE_COLORS-1; brand an agent id's mark ("" glyph) */
+void kit_paint_avatar(cui_ctx *ui, const kit_avatar *a, float cx, float cy, float d);
+int kit_test_avatars(bool reset);   /* self test: avatars painted since the last reset */
+
 typedef struct kit_chip_opts {
     int _;
     const char *label;
     const char *brand;           /* an agent id or a model name for its mark; NULL none */
+    const kit_avatar *avatar;    /* a role's avatar in the mark's place (copied) */
     bool chevron, open;          /* open: its menu is (the pressed look) */
     bool inert;                  /* only shown: no hover, not clicked */
     int join;
@@ -183,6 +189,7 @@ typedef struct kit_menu_item_opts {
     bool checked, disabled, danger;
     const char *brand;           /* an agent's id: its mark (a profile's base's) in the icon's place, a terminal icon when it has none */
     int badge;                   /* 1..YC_BADGE_COLORS: a swatch of that badge color in the icon's place (a role's color) */
+    const kit_avatar *avatar;    /* a role's avatar in the icon's place (copied) */
 } kit_menu_item_opts;
 bool kit_menu_item_ex(cui_ctx *ui, const char *label, const kit_menu_item_opts *o);
 #define kit_menu_item(ui, label, ...) kit_menu_item_ex((ui), (label), &(kit_menu_item_opts){ ._ = 0, __VA_ARGS__ })
@@ -293,7 +300,7 @@ void kit_modal_end(cui_ctx *ui);
 void kit_section_begin(cui_ctx *ui, const char *title);
 void kit_section_end(cui_ctx *ui);
 #define kit_section(ui, title) for (int kit__s = (kit_section_begin((ui), (title)), 1); kit__s; kit__s = 0, kit_section_end(ui))
-typedef struct kit_setting_opts { int _; const char *description; bool reset; float height; } kit_setting_opts;
+typedef struct kit_setting_opts { int _; const char *description; bool reset; float height; const kit_avatar *avatar; } kit_setting_opts;   /* avatar: before the label (a role's row) */
 bool kit_setting_begin_ex(cui_ctx *ui, const char *id, const char *label, const kit_setting_opts *o);
 bool kit_setting_end(cui_ctx *ui);
 

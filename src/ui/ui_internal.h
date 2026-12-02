@@ -672,6 +672,7 @@ void ui_composer_test_send(ui_thread *t);                                       
 int ui_chat_test_driven_rows(void);   /* self test: the activity bar's rows of driven threads built last frame */
 int ui_chat_test_sub_list(void);   /* self test: rows of the panel's children list built last frame (J19) */
 bool ui_chat_test_driven_tokens(void);   /* self test: a child's row showed its tokens */
+int ui_chat_test_named_avatars(bool reset);   /* self test: "@" chips drawn with a role's avatar */
 bool ui_composer_test_direct_hint(void);
 bool ui_composer_test_wt_no(void);
 bool ui_chrome_test_status_wt(void);   /* self test: the status bar's branch shown as a worktree's (step 3) */   /* self test: the draft's folder cannot make a worktree (RK_WTCAN), so said */   /* self test: "ycode gives this to X directly" shown last frame (J12) */
@@ -695,6 +696,7 @@ int ui_themes_more(void);                                /* the files left out p
 /* views/roles.c (batch 8): RK_ROLES decoded, the settings' Roles page, the role's dialog */
 typedef struct { char id[33], name[65], agent[129], icon[33]; int color; bool enabled; } ui_role;   /* icon: an agent id whose mark it shows, "" its name's first character; color 1..YC_BADGE_COLORS, 0 by its id */
 void ui_role_avatar(cui_ctx *ui, const ui_role *r, float cx, float cy, float d);   /* roles.c: its mark or first character on its color, d across */
+void ui_role_kit_avatar(const ui_role *r, kit_avatar *out);   /* roles.c: its avatar for kit's chips, menu items and rows */
 int ui_roles(const ui_role **out);
 char *ui_named_in(const char *text);           /* composer.c, J10: the roles and agents "@Name" in it, ids a line each; NULL none */
 const ui_role *ui_role_find(const char *id);   /* "role:<id>" or its id; NULL none (or deleted) */

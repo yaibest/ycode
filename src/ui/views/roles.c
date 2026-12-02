@@ -81,24 +81,26 @@ static int avatar_color(const char *id, int color) {   /* 0..YC_BADGE_COLORS-1 *
 static int avatars_drawn;   /* self test */
 int ui_role_test_avatars(bool reset) { int n = avatars_drawn; if (reset) avatars_drawn = 0; return n; }
 
-void ui_role_avatar(cui_ctx *ui, const ui_role *r, float cx, float cy, float d) {
-    avatars_drawn++;
-    const yc_badge *b = &ui_pal()->badges[avatar_color(r->id, r->color)];
-    cui_draw_circle(ui, (cui_vec2){ cx, cy }, d / 2, ui_c(b->bg));
+void ui_role_kit_avatar(const ui_role *r, kit_avatar *out) {   /* its avatar as kit draws it (chips, menus, rows) */
+    memset(out, 0, sizeof *out);
+    out->on = true;
+    out->color = avatar_color(r->id, r->color);
     const char *brand = r->icon[0] ? model_agent_brand(r->icon) : NULL;
-    float s = d * 0.7f;
-    if (brand && ui_icon_brand(ui, brand, cx - s / 2, cy - s / 2, s, ui_c(b->fg))) return;
-    char first[8] = "?";   /* its name's first character (a whole UTF-8 sequence), a Latin letter in capitals */
-    const unsigned char *p = (const unsigned char *)r->name;
+    if (brand) snprintf(out->brand, sizeof out->brand, "%s", brand);
+    const unsigned char *p = (const unsigned char *)r->name;   /* its name's first character (a whole UTF-8 sequence), a Latin letter in capitals */
     if (*p) {
         int len = *p < 0x80 ? 1 : *p < 0xE0 ? 2 : *p < 0xF0 ? 3 : 4, k = 0;
-        for (; k < len && p[k]; k++) first[k] = (char)p[k];
-        first[k] = 0;
-        if (first[0] >= 'a' && first[0] <= 'z') first[0] = (char)(first[0] - 32);
+        for (; k < len && p[k] && k < (int)sizeof out->glyph - 1; k++) out->glyph[k] = (char)p[k];
+        out->glyph[k] = 0;
+        if (out->glyph[0] >= 'a' && out->glyph[0] <= 'z') out->glyph[0] = (char)(out->glyph[0] - 32);
     }
-    float fs = d * 0.6f;
-    cui_text_metrics m = cui_measure_text(ui, CUI_FONT_MEDIUM, fs, first, -1);
-    cui_draw_text(ui, CUI_FONT_MEDIUM, fs, (cui_vec2){ cx - m.width / 2, cy - m.height / 2 }, ui_c(b->fg), first, -1);
+}
+
+void ui_role_avatar(cui_ctx *ui, const ui_role *r, float cx, float cy, float d) {
+    avatars_drawn++;
+    kit_avatar a;
+    ui_role_kit_avatar(r, &a);
+    kit_paint_avatar(ui, &a, cx, cy, d);
 }
 
 static void paint_avatar_preview(cui_ctx *ui, cui_rect r, void *user) { ui_role_avatar(ui, user, r.x + r.w / 2, r.y + r.h / 2, r.w - 2); }
@@ -337,7 +339,9 @@ void ui_roles_page(cui_ctx *ui) {
         else if (!a->installed) snprintf(desc, sizeof desc, "%s \xc2\xb7 %s", a->name ? a->name : a->id, TR(role_agent_not_installed));
         else if (!a->available && a->missing) TRF(desc, sizeof desc, role_agent_needs, TS("agent", a->name ? a->name : a->id), TS("var", a->missing));
         else snprintf(desc, sizeof desc, "%s", a->name ? a->name : a->id);
-        kit_setting_begin_ex(ui, "role", r->name, &(kit_setting_opts){ .description = desc });
+        kit_avatar av;   /* J6: each row its avatar */
+        ui_role_kit_avatar(r, &av);
+        kit_setting_begin_ex(ui, "role", r->name, &(kit_setting_opts){ .description = desc, .avatar = &av });
         cui_row(ui, .gap = 12, .align = CUI_ALIGN_CENTER) {
             if (kit_link(ui, "edit", TR(role_edit))) dialog_open(r->id);
             if (kit_link(ui, "delete", TR(role_delete))) {

@@ -68,8 +68,13 @@ static void paint_menu_badge(cui_ctx *ui, cui_rect r, void *user) {
     cui_draw_circle(ui, (cui_vec2){ r.x + r.w / 2, r.y + r.h / 2 }, r.w / 2 - 1, ui_c(ui_pal()->badges[(c - 1) % YC_BADGE_COLORS].bg));
 }
 
+static void paint_menu_avatar(cui_ctx *ui, cui_rect r, void *user) { kit_paint_avatar(ui, user, r.x + r.w / 2, r.y + r.h / 2, r.w); }
+
 bool kit_menu_item_ex(cui_ctx *ui, const char *label, const kit_menu_item_opts *o) {
     const char *keys = o->shortcut ? o->shortcut : ui_keys(o->keys);
+    if (o->avatar && o->avatar->on)
+        return cui_menu_item(ui, label, .icon_paint = paint_menu_avatar, .icon_user = o->avatar, .icon_user_size = sizeof *o->avatar, .shortcut = keys,
+                             .checked = o->checked, .disabled = o->disabled, .danger = o->danger);
     if (o->badge > 0)
         return cui_menu_item(ui, label, .icon_paint = paint_menu_badge, .icon_user = &o->badge, .icon_user_size = sizeof o->badge, .shortcut = keys,
                              .checked = o->checked, .disabled = o->disabled, .danger = o->danger);

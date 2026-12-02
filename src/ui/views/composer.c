@@ -290,7 +290,10 @@ static void mention_menu(cui_ctx *ui, ui_thread *t) {
     if (float_list(ui, "mention-list", all > 0)) {
         for (int k = 0; k < MN.nwho; k++) {
             cui_push_id_int(ui, 900 + k);
-            if (kit_menu_item(ui, MN.who_name[k], .brand = MN.who_agent[k], .checked = false, .shortcut = TR(composer_roles))) mention_take(t, at, MN.who_name[k]);
+            const ui_role *wr = ui_role_find(MN.who_id[k]);   /* a role: its avatar (J1) */
+            kit_avatar av = { 0 };
+            if (wr) ui_role_kit_avatar(wr, &av);
+            if (kit_menu_item(ui, MN.who_name[k], .brand = MN.who_agent[k], .avatar = wr ? &av : NULL, .checked = false, .shortcut = TR(composer_roles))) mention_take(t, at, MN.who_name[k]);
             cui_pop_id(ui);
         }
         for (int k = 0; k < MN.n; k++) {
@@ -352,7 +355,9 @@ static int role_items(cui_ctx *ui, ui_thread *t, bool draft) {
         if (!shown++) kit_menu_label(ui, TR(composer_roles));
         cui_push_id_int(ui, 5000 + i);
         bool on = t->role && !strcmp(t->role, roles[i].id);
-        if (kit_menu_item(ui, roles[i].name, .brand = a->id, .checked = draft && on, .shortcut = a->name)) {
+        kit_avatar av;
+        ui_role_kit_avatar(&roles[i], &av);
+        if (kit_menu_item(ui, roles[i].name, .brand = a->id, .avatar = &av, .checked = draft && on, .shortcut = a->name)) {
             if (draft) { yc_replace(&t->role, roles[i].id); yc_replace(&t->agent, a->id); }
             else {
                 char who[48];

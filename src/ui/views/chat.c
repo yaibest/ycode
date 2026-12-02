@@ -150,6 +150,7 @@ typedef struct {
     float angle;
     double now;             /* the shimmer's clock */
     bool hovered, chevron, shimmer;
+    kit_avatar av;          /* a driven thread's role (J1): its avatar in the icon's place */
 } item_row_paint;
 
 static void row_text(cui_ctx *ui, const item_row_paint *w, float x, float ty, cui_color verb_c, cui_color arg_c) {
@@ -174,7 +175,8 @@ static void paint_item_row(cui_ctx *ui, cui_rect r, void *user) {
     }
     if (w->chevron) ui_icon_chevron(ui, x + 4, cy, 6, w->angle, ui_c(p->text_dim));
     x += 14;
-    if (w->icon >= 0)   /* the kind's icon, in the state's color */
+    if (w->av.on) kit_paint_avatar(ui, &w->av, x + 6, cy, 14);
+    else if (w->icon >= 0)   /* the kind's icon, in the state's color */
         tool_icon(ui, w->icon, x + 6, cy, ui_c(w->mark == 3 ? p->error : w->mark == 5 ? p->warning : p->text_muted));
     else switch (w->mark) {
     case 2: ui_icon_check(ui, x + 6, cy, 10, ui_c(p->text_dim)); break;
@@ -904,6 +906,8 @@ static void activity_bar(cui_ctx *ui, ui_thread *t) {
             snprintf(rp.arg, sizeof rp.arg, "%s", c->pending ? TR(threads_chip_approval) : running ? TR(chat_sub_running) : TR(chat_sub_idle));
             if (c->used > 0) { tokens_text(rp.meta, sizeof rp.meta, c->used); driven_tokens_shown = true; }   /* its context, as its own header says it */
             rp.icon = TK_AGENT;
+            const ui_role *crole = c->role ? ui_role_find(c->role) : NULL;
+            if (crole) ui_role_kit_avatar(crole, &rp.av);
             rp.mark = c->pending ? 1 : running ? 1 : c->status == TH_ERROR ? 3 : 2;
             rp.shimmer = running;
             rp.now = now;
@@ -1321,6 +1325,9 @@ static void info_item(cui_ctx *ui, ui_thread *t, ui_item *it, const char *text) 
 
 /* J10: the roles (or agents) the message named, as chips; what the agent was told of them behind a link (the user
  * item's output: ids a line each, \x1f, the note) */
+static int named_avatars;   /* self test: "@" chips drawn with a role's avatar (J1) */
+int ui_chat_test_named_avatars(bool reset) { int n = named_avatars; if (reset) named_avatars = 0; return n; }
+
 static void named_chips(cui_ctx *ui, ui_item *it) {
     const char *sep = strchr(it->output, '\x1f');
     cui_row(ui, .width = CUI_FILL, .justify = CUI_JUSTIFY_END, .gap = 6, .wrap = true) {
@@ -1334,7 +1341,9 @@ static void named_chips(cui_ctx *ui, ui_item *it) {
             char label[96];
             snprintf(label, sizeof label, "@%s", r ? r->name : a && a->name ? a->name : id);
             cui_push_id_int(ui, k);
-            kit_chip(ui, "named", .label = label, .brand = r ? r->agent : id, .inert = true);
+            kit_avatar av = { 0 };   /* a role: its avatar (J1); an agent: its mark */
+            if (r) { ui_role_kit_avatar(r, &av); named_avatars++; }
+            kit_chip(ui, "named", .label = label, .brand = r ? r->agent : id, .avatar = r ? &av : NULL, .inert = true);
             cui_pop_id(ui);
             p += n;
             if (*p == '\n') p++;
@@ -1383,7 +1392,9 @@ static void render_item(cui_ctx *ui, ui_thread *t, ui_item *it, bool last, bool 
             const ui_agent *a = r ? model_agent(r->agent) : it->title && !strncmp(it->title, "agent:", 6) ? model_agent(it->title + 6) : NULL;
             char who[160];
             TRF(who, sizeof who, chat_answered_by, TS("name", r ? r->name : a && a->name ? a->name : TR(chat_its_agent)));
-            kit_chip(ui, "answered-by", .label = who, .brand = a ? a->id : t->agent, .inert = true);
+            kit_avatar av = { 0 };   /* a role: its avatar (J1, J5) */
+            if (r) ui_role_kit_avatar(r, &av);
+            kit_chip(ui, "answered-by", .label = who, .brand = a ? a->id : t->agent, .avatar = r ? &av : NULL, .inert = true);
         }
         break;
     case IT_TEXT: {   /* Winc's markdown preview, 13; its code blocks the editor's (codeblock.c), plain while they stream */

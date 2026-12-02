@@ -18,7 +18,7 @@
 ### 还没做（第 1 步里的）
 
 - 模型、强度、模式上限从 agent 报告过的选项里选（12-02）：角色对话框按选的 agent 读 `RK_AGENTOPTS`（category `model`、`thought_level`、`mode`，分组的也展开，每项最多 64 个），有就是菜单（第一项“agent 的默认”；存着的值不在列表里时照原样显示），没有报告过或超过 64 个仍是输入框。自测 ROLES 的 `picked`。角色页每行的说明写明它为什么现在跑不了（12-02）：agent 不在、关掉了、没装，或者它要的变量 shell 里没有。
-- **头像**（J1，12-02 补上）：角色的 `icon`（一个 agent 的 id：用它的标志）和 `color`（1–10：主题的 badge 颜色，0：按 id 算一个）进了 `ui_role`；`ui_role_avatar` 画圆底加标志或名字的第一个字（整个 UTF-8 字符，拉丁字母大写）。会话列表里有角色的会话用它代替 agent 的标志（bot 的会话也是）。角色对话框“头像”一行：预览、颜色（`kit_select_field`，菜单项用 kit 新加的 `.badge` 色块）、“用它的 agent 的标志”开关。自测 ROLES 多断言了颜色存回来、列表里画了头像（截图 `role-dialog`）。
+- **头像**（J1，12-02 补上）：角色的 `icon`（一个 agent 的 id：用它的标志）和 `color`（1–10：主题的 badge 颜色，0：按 id 算一个）进了 `ui_role`；`ui_role_avatar` 画圆底加标志或名字的第一个字（整个 UTF-8 字符，拉丁字母大写）。会话列表里有角色的会话用它代替 agent 的标志（bot 的会话也是）。12-02 补齐：画法进了 kit（`kit_avatar`、`kit_paint_avatar`，`ui_role_kit_avatar` 把角色转成它），`kit_chip`、`kit_menu_item`、`kit_setting_begin_ex` 都有 `.avatar`；于是角色页每行前面、输入框“执行者”菜单和 `@` 列表里的角色、消息下的“@名字”小块、多个角色说过话时的“由 X 回答”、活动条里它派出的会话行都画角色的头像（原来是它的 agent 的标志）。自测 DISPATCH 的 `chips` 要求小块画了头像，ROLES 照旧断言列表里的；截图 `roles`、`named-chips`（1100×600）看过。角色对话框“头像”一行：预览、颜色（`kit_select_field`，菜单项用 kit 新加的 `.badge` 色块）、“用它的 agent 的标志”开关。自测 ROLES 多断言了颜色存回来、列表里画了头像（截图 `role-dialog`）。
 - 真实 agent 上验证：Claude 的 `--append-system-prompt-file`（帮助里它只出现在 `--bare` 的说明中）和续接时的行为、Codex 续接时换 `developerInstructions`。要用额度，先问用户。
 
 ## 第 2 步：派出去的会话（core 和基本的界面，2026-12-01）
