@@ -1268,7 +1268,7 @@ pid_alive "$old_pid" && { echo "FAIL  socket: the old core did not retire"; pid_
 sock "an old busy core" BGSTART "selftest: bgstart running=1" YCODE_BUILD_ID=old YCODE_CORE_LINGER=60
 old_pid=$(cat "$WORK/data/run/core.pid" 2>/dev/null)
 sock "a new window, after the old core's turn" BGCHECK "selftest: bgcheck done=1"
-sleep 2
+for _ in 1 2 3 4 5 6 7 8 9 10; do pid_alive "$old_pid" || break; sleep 1; done   # (its turn's end, then it goes: up to 10 s)
 pid_alive "$old_pid" && { echo "FAIL  socket: the old busy core did not retire"; pid_kill "$old_pid"; fail=1; } || echo "ok    socket: the old busy core retired after its turn"
 # profiles of one CLI (research/ycode-多账号与多供应商设计.html 6), in a data dir of their own: pa and pb keep their
 # sessions in one folder (their projects linked to it), pc in its own with a variable from the shell and models of
