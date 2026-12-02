@@ -784,6 +784,8 @@ static void ask_view_of(const ui_thread *t, ask_view *v) {
  * to its card; a background task's command or description. The agent stops them; ycode lists them. */
 static int bg_lines_built, agent_rows_built, driven_rows_built;   /* self test */
 int ui_chat_test_driven_rows(void) { return driven_rows_built; }
+static bool driven_tokens_shown;   /* self test: a child's row (the activity bar's, the panel's list) showed its tokens */
+bool ui_chat_test_driven_tokens(void) { return driven_tokens_shown; }
 #define SUB_LIST_ROWS 24   /* J19: a thread's children listed (the panel's list, the activity bar's): MCP_STARTS + YC_SUBAGENTS */
 int ui_chat_test_background(void) { return bg_lines_built; }
 
@@ -900,6 +902,7 @@ static void activity_bar(cui_ctx *ui, ui_thread *t) {
             memset(&rp, 0, sizeof rp);
             snprintf(rp.verb, sizeof rp.verb, "%s", c->title ? c->title : TR(common_thread));
             snprintf(rp.arg, sizeof rp.arg, "%s", c->pending ? TR(threads_chip_approval) : running ? TR(chat_sub_running) : TR(chat_sub_idle));
+            if (c->used > 0) { tokens_text(rp.meta, sizeof rp.meta, c->used); driven_tokens_shown = true; }   /* its context, as its own header says it */
             rp.icon = TK_AGENT;
             rp.mark = c->pending ? 1 : running ? 1 : c->status == TH_ERROR ? 3 : 2;
             rp.shimmer = running;
@@ -1948,10 +1951,11 @@ static void sub_list(cui_ctx *ui, ui_thread *parent) {
                 rp.status = c->status;
                 rp.waiting = c->pending > 0;
                 rp.selected = parent->sub_view == c->id;
-                char ago[32] = "";
+                char ago[32] = "", tok[48] = "";
                 if (c->updated) ui_ago(c->updated, now, ago, sizeof ago);
-                snprintf(rp.what, sizeof rp.what, "%s%s%s", rp.waiting ? TR(threads_chip_approval) : ui_thread_busy(c) ? TR(chat_sub_running) : TR(chat_sub_idle),
-                         ago[0] ? " \xc2\xb7 " : "", ago);
+                if (c->used > 0) { tokens_text(tok, sizeof tok, c->used); driven_tokens_shown = true; }   /* its context tokens */
+                snprintf(rp.what, sizeof rp.what, "%s%s%s%s%s", rp.waiting ? TR(threads_chip_approval) : ui_thread_busy(c) ? TR(chat_sub_running) : TR(chat_sub_idle),
+                         tok[0] ? " \xc2\xb7 " : "", tok, ago[0] ? " \xc2\xb7 " : "", ago);
                 cui_canvas_result cr = ui_painted(ui, "row", CUI_FILL, CUI_PX(UI_TREE_ROW), paint_sub_row, &rp, sizeof rp);
                 if (cr.clicked) parent->sub_view = c->id;
                 if (ui_thread_busy(c) && kit_icon_button(ui, CUI_ICON_SQUARE, TR(chat_sub_stop))) ui_cmd(CMD_CANCEL, 0, c->id, NULL, NULL, 0, 0);

@@ -671,6 +671,7 @@ void ui_composer_test_paste_raw(ui_thread *t, unsigned char *raw, size_t n, int 
 void ui_composer_test_send(ui_thread *t);                                        /* as the send button */   /* a picture as pasted (png handed over) */            /* composer.c: "model · level" as last built */
 int ui_chat_test_driven_rows(void);   /* self test: the activity bar's rows of driven threads built last frame */
 int ui_chat_test_sub_list(void);   /* self test: rows of the panel's children list built last frame (J19) */
+bool ui_chat_test_driven_tokens(void);   /* self test: a child's row showed its tokens */
 bool ui_composer_test_direct_hint(void);
 bool ui_composer_test_wt_no(void);
 bool ui_chrome_test_status_wt(void);   /* self test: the status bar's branch shown as a worktree's (step 3) */   /* self test: the draft's folder cannot make a worktree (RK_WTCAN), so said */   /* self test: "ycode gives this to X directly" shown last frame (J12) */

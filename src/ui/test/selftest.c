@@ -2652,7 +2652,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             static int phase, tools_ok, unlisted, refused, bubbled, taken, told, carded, paneled;
             static double at;
             static int64_t parent, child, first;
-            static int barred;
+            static int barred, tokened;
             if (phase == 0) {
                 if (!t) break;
                 first = t->id;
@@ -2679,9 +2679,11 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 15; break;
             }
             if (phase == 15) {   /* J19: the driver's conversation: its card; opened, the child beside it */
+                { ui_thread *ch = model_thread(child); if (ch && ch->used <= 0) ch->used = 4321; }   /* (still in its turn: its usage not said yet; the rows' tokens drawn from this copy) */
                 if (yc_now() - at < 1.0) break;
                 carded = ui_chat_test_sent_cards() > 0;
                 barred = ui_chat_test_driven_rows() >= 1;
+                tokened = ui_chat_test_driven_tokens();   /* (the mock's usage_update: 1234) */
                 ui_thread *pp = model_thread(parent);
                 if (pp) pp->sub_view = child;
                 at = yc_now(); phase = 16; break;
@@ -2731,8 +2733,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 told = heard;
                 phase = 6; break;
             }
-            fprintf(stderr, "selftest: driven tools=%d unlisted=%d bubbled=%d refused=%d taken=%d told=%d carded=%d paneled=%d barred=%d\n", tools_ok, unlisted, bubbled,
-                    refused, taken, told, carded, paneled, barred);
+            fprintf(stderr, "selftest: driven tools=%d unlisted=%d bubbled=%d refused=%d taken=%d told=%d carded=%d paneled=%d barred=%d tokens=%d\n", tools_ok, unlisted, bubbled,
+                    refused, taken, told, carded, paneled, barred, tokened);
             clear_env("YCODE_SELFTEST_DRIVEN");
             if (first) ui_select_thread(first);
             S.step_t = yc_now() - 1.0;
