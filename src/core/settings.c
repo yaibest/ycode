@@ -16,6 +16,7 @@
 #define YC_SETTINGS_KEYS 256    /* keys kept: a new one past this is refused */
 
 static yyjson_mut_doc *doc;     /* the object; core thread only */
+static void apply_core_settings(void);
 
 static yyjson_mut_val *root(void) {
     if (!doc) {
@@ -40,6 +41,7 @@ void yc_settings_load(void) {
         free(text);
     }
     root();
+    apply_core_settings();
 }
 
 /* EV_SETTINGS to the clients; seq: the change it answers (0 none) */
@@ -79,6 +81,7 @@ void yc_settings_set(const char *key, const char *value, int seq) {
         yc_store_put_ui("settings", text);
         free(text);
     }
+    apply_core_settings();
     emit(seq);
 }
 
@@ -87,6 +90,24 @@ static yyjson_mut_val *get(const char *key) { return yyjson_mut_obj_get(root(), 
 bool yc_setting_bool(const char *key, bool dflt) {
     yyjson_mut_val *v = get(key);
     return yyjson_mut_is_bool(v) ? yyjson_mut_get_bool(v) : dflt;
+}
+
+bool yc_setting_str(const char *key, char *out, size_t cap) {   /* false: not set (out "") */
+    yyjson_mut_val *v = get(key);
+    if (cap) out[0] = 0;
+    if (!yyjson_mut_is_str(v) || !cap) return false;
+    snprintf(out, cap, "%s", yyjson_mut_get_str(v));
+    return out[0] != 0;
+}
+
+/* worktree step 3: where new worktrees go, from the setting (an absolute path, ~ for the home), else the default */
+static void apply_core_settings(void) {
+    char loc[1024];
+    if (!yc_setting_str("worktree.location", loc, sizeof loc)) { yc_worktrees_dir_set(NULL); return; }
+    const char *home = getenv("HOME");
+    char *full = loc[0] == '~' && home ? yc_printf("%s%s", home, loc + 1) : yc_strdup(loc);
+    yc_worktrees_dir_set(yc_path_absolute(full) ? full : NULL);   /* (a relative one: the default) */
+    free(full);
 }
 
 int yc_setting_int(const char *key, int dflt) {

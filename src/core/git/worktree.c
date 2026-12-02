@@ -230,7 +230,12 @@ static void create_work(void *u) {
         if (j->err) return;
     } else j->oid = yc_git_head_oid(src, &j->ref);
     if (!j->oid) { j->err = yc_strdup(YC_T("core-worktree-no-commit")); return; }
-    if (!strncmp(j->branch, "ycode/", 6) && yc_git_ref_exists(j->repo, "refs/heads/ycode")) j->branch[5] = '-';   /* a branch "ycode" there: "ycode-..." */
+    char *slash = strchr(j->branch, '/');   /* a branch named as the prefix's first part there ("ycode"): "ycode-..." instead */
+    if (slash) {
+        char *head = yc_printf("refs/heads/%.*s", (int)(slash - j->branch), j->branch);
+        if (yc_git_ref_exists(j->repo, head)) *slash = '-';
+        free(head);
+    }
     if (j->carry) {   /* the folder's changes as a checkpoint (its branch and staging area untouched), put in after */
         j->err = yc_git_checkpoint(src, j->carry_ref, j->carry_index, false);
         if (j->err) return;
@@ -304,7 +309,9 @@ static void start(yc_thread *t, yc_project *p, const char *opts, const char *mes
     if (t->branch && !strncmp(t->branch, "ycode", 5)) j->branch = yc_strdup(t->branch);   /* a retry: its name as before */
     else {
         char name[96];
-        yc_wt_branch_name(message, t->id, name, sizeof name);
+        char prefix[64];
+        yc_setting_str("worktree.branchPrefix", prefix, sizeof prefix);   /* (step 3; one git would refuse: the default) */
+        yc_wt_branch_name(prefix, message, t->id, name, sizeof name);
         j->branch = yc_strdup(name);
     }
     if (j->carry) {

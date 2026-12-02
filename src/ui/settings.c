@@ -226,6 +226,23 @@ void ui_pref_set_json(const char *key, const char *json) {
     ui_cmd(CMD_SETTINGS_SET, 0, 0, key, json && strcmp(json, "{}") ? json : NULL, 0, ++S.sent);
 }
 
+static const char *const text_keys[PREF_TEXTS] = { "worktree.location", "worktree.branchPrefix" };
+static char text_val[PREF_TEXTS][1024];
+
+const char *ui_pref_text(int which) { return which >= 0 && which < PREF_TEXTS ? text_val[which] : ""; }
+
+void ui_pref_set_text(int which, const char *value) {
+    if (which < 0 || which >= PREF_TEXTS) return;
+    snprintf(text_val[which], sizeof text_val[which], "%s", value ? value : "");
+    if (!text_val[which][0]) { ui_pref_set_json(text_keys[which], NULL); return; }
+    yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+    yyjson_mut_doc_set_root(d, yyjson_mut_strcpy(d, text_val[which]));
+    char *j = yyjson_mut_write(d, 0, NULL);
+    yyjson_mut_doc_free(d);
+    ui_pref_set_json(text_keys[which], j);
+    free(j);
+}
+
 void ui_settings_received(const char *json, int seq) {
     init();
     /* an answer to a change of ours with a later one still on its way: what we have is newer */
@@ -240,6 +257,10 @@ void ui_settings_received(const char *json, int seq) {
     for (int dk = 0; dk < 2; dk++) {   /* S6: the themes chosen */
         const char *id = yyjson_is_obj(root) ? yyjson_get_str(yyjson_obj_get(root, dk ? "ui.themeDark" : "ui.themeLight")) : NULL;
         snprintf(theme_id[dk], sizeof theme_id[dk], "%s", id ? id : "");
+    }
+    for (int k = 0; k < PREF_TEXTS; k++) {   /* worktree step 3's texts */
+        const char *v = yyjson_is_obj(root) ? yyjson_get_str(yyjson_obj_get(root, text_keys[k])) : NULL;
+        snprintf(text_val[k], sizeof text_val[k], "%s", v ? v : "");
     }
     yyjson_val *kb = yyjson_is_obj(root) ? yyjson_obj_get(root, "keys.bindings") : NULL;   /* F4: the person's shortcuts */
     size_t kn = 0;

@@ -226,6 +226,7 @@ void yc_settings_load(void);                   /* at start, from the database */
 void yc_settings_emit(void);                   /* EV_SETTINGS */
 void yc_settings_set(const char *key, const char *value_json, int seq);   /* CMD_SETTINGS_SET */
 bool yc_setting_bool(const char *key, bool dflt);
+bool yc_setting_str(const char *key, char *out, size_t cap);   /* a string setting; false not set */
 int yc_setting_int(const char *key, int dflt);
 void yc_settings_free(void);
 yc_project *yc_project_get(int64_t id);
@@ -503,7 +504,8 @@ void yc_emit_usage(yc_thread *t);   /* the context as last said (t->usage), when
 void yc_wt_create(yc_thread *t, const char *opts, const char *message);
 void yc_wt_back(yc_thread *t, int what, bool with_changes);
 void yc_git_changed_at(const char *repo);   /* jobs.c: a folder's git resources computed again (it changed) */   /* step 5: YC_WT_APPLY, _UPDATE, _MERGE_ABORT */   /* opts: JSON (worktree.c), NULL the defaults; message: the branch's name from it */
-void yc_wt_branch_name(const char *message, int64_t thread, char *out, size_t cap);   /* ycode/<words>-<thread> */
+void yc_wt_branch_name(const char *prefix, const char *message, int64_t thread, char *out, size_t cap);   /* <prefix (ycode/)><words>-<thread> */
+bool yc_wt_prefix_ok(const char *prefix);   /* worktree step 3: a prefix git takes */
 void yc_wt_cancel(yc_thread *t);        /* a stop while it is made */
 void yc_wt_command(yc_thread *t, int what);   /* CMD_WORKTREE: YC_WT_RETRY, YC_WT_IN_PROJECT */
 void yc_wt_startup(void);

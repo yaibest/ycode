@@ -32,6 +32,7 @@ bool yc_rmdir_empty(const char *path);
 /* raw with each ${NAME} as get(NAME) has it; NULL and *missing (the name, malloc'd) when one is not there (or empty) */
 char *yc_expand_vars(const char *raw, const char *(*get)(const char *name, void *u), void *u, char **missing);   /* removed when it is an empty folder */
 char *yc_worktrees_dir(void);            /* where new worktrees go (malloc'd) */
+void yc_worktrees_dir_set(const char *dir);   /* the setting's (an absolute path, ~ allowed); NULL or "": the default. Any thread */
 struct tm;
 void yc_localtime(int64_t t, struct tm *out);   /* localtime_r (POSIX) or localtime_s (Windows) */
 char *yc_data_dir(void);                        /* ~/Library/Application Support/ycode, ~/.local/share/ycode, %APPDATA%\ycode */

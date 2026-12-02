@@ -25,7 +25,8 @@
 - **Git 视图的工作树组**：行上显示状态（改动数、领先几个、已合并），不是 ycode 建的（不在 `yc_worktrees_dir()` 下）标“外部”；右键：在这个工作树里新建会话、在访达中显示（`CMD_REVEAL`：core 在 IO 车道确认是文件夹后打开）、复制路径；ycode 建的且有会话在用的多一个“和它的会话一起删除…”（会话的删除对话框）。最多 64 行，再多写“还有 N 个”。core 只为前 12 个工作树算状态（每个两个 git 命令），其余的显示 -1（不显示），所以 30 个工作树时 git 命令数有上限（`gitrepos.c` 的 `WT_DETAILS`）；`count_changes` 原来用的 static 数组在两个线程同时跑时会冲突，改成堆上分配。
 - **git 的环境**：启动 git 前去掉 `GIT_DIR`、`GIT_WORK_TREE`、`GIT_INDEX_FILE`、`GIT_CONFIG_COUNT`、`GIT_CONFIG_KEY_*`、`GIT_CONFIG_VALUE_*`、`GIT_CONFIG_PARAMETERS`（`yc_run_env_drop`）；和远程打交道的（fetch、push、pull、ls-remote、clone）再加 `GCM_INTERACTIVE=never`、`SSH_ASKPASS_REQUIRE=never`，用户没设 `GIT_SSH_COMMAND`/`GIT_SSH` 时加 `GIT_SSH_COMMAND=ssh -o BatchMode=yes`。
 - 自测 WTPICK（草稿选新工作树、从分支 side 开始，再在这个工作树里开第二个会话）、WTLIST（30 个工作树，900×700 截图）。
-- 没做：设置里的位置和分支前缀（设置页还没有文本输入控件）、状态栏分支项的工作树图标、“仓库是链接工作树 / 裸仓库 / 没有提交时置灰”和 `git --version` 探测、行上的“打开”悬停按钮。
+- **位置和分支前缀**（12-02）：设置的 Git 页“工作树”一节多两行文本（`settingsview.c` 的 `CTL_TEXT`，`ui_pref_text` / `ui_pref_set_text`：键 `worktree.location`、`worktree.branchPrefix`，回车或离开输入框时存，重置回默认）。core 读 `yc_setting_str`：位置在设置载入和每次改动时交给 `base/util.c` 的 `yc_worktrees_dir_set`（要绝对路径，`~` 算家目录；相对路径当没设；有锁，池里的任务也读它；测试的 `YCODE_WORKTREES_DIR` 优先），只影响新建的，以前的留在原处；前缀经 `yc_wt_prefix_ok`（git 认的字符、不以 `-` `/` `.` 开头、没有 `..` `//` `@{`、不以 `.lock` 结尾、最长 40）过一遍，不合格就用默认 `ycode/`；前缀的第一段恰好是一个已有分支名时把 `/` 换成 `-`（原来只对 `ycode`）。单元测试 `test_ignorepat`，自测 WTPREFS（不带 `YCODE_WORKTREES_DIR` 跑）。
+- 没做：状态栏分支项的工作树图标、“仓库是链接工作树 / 裸仓库 / 没有提交时置灰”和 `git --version` 探测、行上的“打开”悬停按钮。
 
 
 ## 工作树第 5 步：把结果拿回来，A11（2026-11-30）

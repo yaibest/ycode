@@ -188,9 +188,28 @@ bool yc_rmdir_empty(const char *path) {
 
 /* ~/ycode/worktrees (docs/design/worktree/model-create.md: no spaces, where the user sees it, not in a folder macOS
  * guards); YCODE_WORKTREES_DIR in tests */
+static char *wt_setting;     /* worktree.location: under wt_lock (set on the core's loop, read by pool tasks) */
+static uv_mutex_t wt_lock;
+static uv_once_t wt_once = UV_ONCE_INIT;
+static void wt_lock_init(void) { uv_mutex_init(&wt_lock); }
+
+void yc_worktrees_dir_set(const char *dir) {
+    uv_once(&wt_once, wt_lock_init);
+    char *v = dir && *dir ? yc_strdup(dir) : NULL;
+    uv_mutex_lock(&wt_lock);
+    free(wt_setting);
+    wt_setting = v;
+    uv_mutex_unlock(&wt_lock);
+}
+
 char *yc_worktrees_dir(void) {
     const char *over = getenv("YCODE_WORKTREES_DIR");
-    if (over && *over) return yc_strdup(over);
+    if (over && *over) return yc_strdup(over);   /* (tests: before the setting) */
+    uv_once(&wt_once, wt_lock_init);
+    uv_mutex_lock(&wt_lock);
+    char *set = wt_setting ? yc_strdup(wt_setting) : NULL;
+    uv_mutex_unlock(&wt_lock);
+    if (set) return set;
     char home[4096];
     size_t n = sizeof home;
     if (uv_os_homedir(home, &n) != 0) snprintf(home, sizeof home, ".");

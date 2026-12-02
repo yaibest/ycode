@@ -63,16 +63,23 @@ void test_ignorepat(void) {
  * characters of them, lower case, then the thread; other scripts and punctuation left out; none: t<thread> */
 void test_wtname(void) {
     char b[96];
-    yc_wt_branch_name("Fix the login page's redirect loop", 12, b, sizeof b);
+    yc_wt_branch_name(NULL, "Fix the login page's redirect loop", 12, b, sizeof b);
     CHECK(!strcmp(b, "ycode/fix-the-login-page-s-12"));
-    yc_wt_branch_name("修复登录 bug 和 UI", 7, b, sizeof b);
+    yc_wt_branch_name(NULL, "修复登录 bug 和 UI", 7, b, sizeof b);
     CHECK(!strcmp(b, "ycode/bug-ui-7"));
-    yc_wt_branch_name("只有中文", 3, b, sizeof b);
+    yc_wt_branch_name(NULL, "只有中文", 3, b, sizeof b);
     CHECK(!strcmp(b, "ycode/t3"));
-    yc_wt_branch_name(NULL, 4, b, sizeof b);
+    yc_wt_branch_name(NULL, NULL, 4, b, sizeof b);
     CHECK(!strcmp(b, "ycode/t4"));
-    yc_wt_branch_name("Supercalifragilisticexpialidocious word", 5, b, sizeof b);   /* a first word past 24: none */
+    yc_wt_branch_name(NULL, "Supercalifragilisticexpialidocious word", 5, b, sizeof b);   /* a first word past 24: none */
     CHECK(!strcmp(b, "ycode/t5"));
+    yc_wt_branch_name("me/", "fix it", 9, b, sizeof b);   /* worktree step 3: a prefix of one's own */
+    CHECK(!strcmp(b, "me/fix-it-9"));
+    yc_wt_branch_name("../x", "fix it", 9, b, sizeof b);   /* one git refuses: the default */
+    CHECK(!strcmp(b, "ycode/fix-it-9"));
+    CHECK(yc_wt_prefix_ok("") && yc_wt_prefix_ok("ycode/") && yc_wt_prefix_ok("feat/agent-") && yc_wt_prefix_ok("a.b_c/"));
+    CHECK(!yc_wt_prefix_ok("-x") && !yc_wt_prefix_ok("/x") && !yc_wt_prefix_ok(".x") && !yc_wt_prefix_ok("a..b") && !yc_wt_prefix_ok("a//b")
+          && !yc_wt_prefix_ok("a b") && !yc_wt_prefix_ok("a@{") && !yc_wt_prefix_ok("x.lock") && !yc_wt_prefix_ok("0123456789012345678901234567890123456789x"));
 }
 
 /* base/util.c: yc_path_absolute, as the drivers take a path an agent names (Claude's background output file on Windows) */

@@ -27,13 +27,15 @@
 #define BODY_PAD 20.0f          /* SETTINGS_PAD */
 #define GROUP_GAP 16.0f         /* SETTINGS_GROUP_GAP */
 
-enum { CTL_SWITCH, CTL_STEPPER, CTL_SEGMENTED, CTL_SELECT, CTL_FONT, CTL_LOGIN, CTL_THEME_LIGHT, CTL_THEME_DARK, CTL_THEME_FILES };   /* CTL_LOGIN: the system's (os/autostart.h), no PREF */
+enum { CTL_SWITCH, CTL_STEPPER, CTL_SEGMENTED, CTL_SELECT, CTL_FONT, CTL_LOGIN, CTL_THEME_LIGHT, CTL_THEME_DARK, CTL_THEME_FILES, CTL_TEXT };   /* CTL_TEXT: pref is a PREF_TEXT_* */   /* CTL_LOGIN: the system's (os/autostart.h), no PREF */
 
 typedef struct {
     int page, section;          /* SET_PAGE_*, the section's title (TR_*) */
     int label, desc;            /* TR_*; desc -1 none */
     int pref, control;          /* PREF_*, CTL_* */
 } row_def;
+
+static void text_row(cui_ctx *ui, const row_def *r);
 
 static const row_def ROWS[] = {
     { SET_PAGE_GENERAL, TR_settings_group_language, TR_settings_language, -1, PREF_LANGUAGE, CTL_SELECT },
@@ -69,6 +71,8 @@ static const row_def ROWS[] = {
     { SET_PAGE_GIT, TR_settings_group_diff, TR_settings_diff_inline, TR_settings_diff_inline_desc, PREF_DIFF_INLINE, CTL_SWITCH },
     { SET_PAGE_GIT, TR_settings_group_worktrees, TR_settings_wt_start, TR_settings_wt_start_desc, PREF_WT_START, CTL_SEGMENTED },
     { SET_PAGE_GIT, TR_settings_group_worktrees, TR_settings_wt_clean, TR_settings_wt_clean_desc, PREF_WT_CLEAN_DAYS, CTL_STEPPER },
+    { SET_PAGE_GIT, TR_settings_group_worktrees, TR_settings_wt_location, TR_settings_wt_location_desc, PREF_TEXT_WT_LOCATION, CTL_TEXT },
+    { SET_PAGE_GIT, TR_settings_group_worktrees, TR_settings_wt_prefix, TR_settings_wt_prefix_desc, PREF_TEXT_WT_PREFIX, CTL_TEXT },
 };
 #define NROWS ((int)(sizeof ROWS / sizeof ROWS[0]))
 
@@ -380,6 +384,7 @@ static void build_row(cui_ctx *ui, int i) {
     if (r->control == CTL_LOGIN) { login_row(ui, r); return; }
     if (r->control == CTL_THEME_LIGHT || r->control == CTL_THEME_DARK) { theme_row(ui, r, r->control == CTL_THEME_DARK); V.rows_built++; return; }
     if (r->control == CTL_THEME_FILES) { theme_files_row(ui, r); V.rows_built++; return; }
+    if (r->control == CTL_TEXT) { text_row(ui, r); V.rows_built++; return; }
     const ui_pref_def *d = ui_pref_info(r->pref);
     char id[32];
     snprintf(id, sizeof id, "set-%s", d->key);
@@ -410,6 +415,24 @@ static void build_row(cui_ctx *ui, int i) {
     }
     if (kit_setting_end(ui)) ui_pref_reset(r->pref);
     V.rows_built++;
+}
+
+/* a text setting (worktree step 3): typed, kept on Return or when the field is left; its reset back to the default */
+static void text_row(cui_ctx *ui, const row_def *r) {
+    static char buf[PREF_TEXTS][1024];
+    static bool editing[PREF_TEXTS];
+    int k = r->pref;
+    if (!editing[k]) snprintf(buf[k], sizeof buf[k], "%s", ui_pref_text(k));
+    char id[32];
+    snprintf(id, sizeof id, "set-text-%d", k);
+    kit_setting_begin_ex(ui, id, yc_tr(r->label), &(kit_setting_opts){ .description = r->desc >= 0 ? yc_tr(r->desc) : NULL, .reset = ui_pref_text(k)[0] != 0 });
+    cui_column(ui, .width = CUI_PX(260)) {
+        int f = kit_input(ui, "text", buf[k], sizeof buf[k], .framed = true,
+                          .placeholder = k == PREF_TEXT_WT_PREFIX ? "ycode/" : TR(settings_wt_location_default));
+        if (f & CUI_FOCUSED) editing[k] = true;
+        if ((f & CUI_SUBMITTED) || (f & CUI_BLURRED)) { editing[k] = false; if (strcmp(buf[k], ui_pref_text(k))) ui_pref_set_text(k, buf[k]); }
+    }
+    if (kit_setting_end(ui)) { ui_pref_set_text(k, NULL); editing[k] = false; }
 }
 
 /* the table's rows of `page`, a section for each run of one section title */

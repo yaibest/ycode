@@ -1387,6 +1387,43 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.6;
             break;
         }
+        if (getenv("YCODE_SELFTEST_WTPREFS") && yc_now() - S.step_t > 1.5) {
+            /* worktree step 3: the branch prefix and the location set (the settings' text fields); a worktree thread made: its
+             * branch starts with the prefix, its folder is under the location; both back to their defaults after */
+            static int phase, branch_ok, where_ok;
+            static double at;
+            static int64_t th;
+            const char *where = getenv("YCODE_TEST_WT_LOCATION");
+            ui_thread *w = th > 0 ? model_thread(th) : NULL;
+            if (phase == 0) {
+                if (!t || !where) { phase = 9; break; }
+                ui_pref_set_text(PREF_TEXT_WT_PREFIX, "agent/");
+                ui_pref_set_text(PREF_TEXT_WT_LOCATION, where);
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if (yc_now() - at < 0.5) break;
+                M.select_next_new = t->project;
+                ui_cmd(CMD_NEW_THREAD, t->project, 0, "mock", "a prefixed worktree", 1, 0);
+                th = -t->id;
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {
+                if (th < 0 && t && t->id != -th) th = t->id;
+                bool ready = w && w->wt_state == YC_WT_READY && w->branch && w->worktree;
+                if (STILL_WAITING(!ready, at, 30)) break;
+                branch_ok = w && w->branch && !strncmp(w->branch, "agent/", 6);
+                where_ok = w && w->worktree && !strncmp(w->worktree, where, strlen(where));
+                if (!branch_ok || !where_ok) fprintf(stderr, "selftest: wtprefs branch=%s folder=%s\n", w && w->branch ? w->branch : "-", w && w->worktree ? w->worktree : "-");
+                ui_pref_set_text(PREF_TEXT_WT_PREFIX, NULL);
+                ui_pref_set_text(PREF_TEXT_WT_LOCATION, NULL);
+                phase = 9; break;
+            }
+            fprintf(stderr, "selftest: wtprefs branch_ok=%d where_ok=%d\n", branch_ok, where_ok);
+            clear_env("YCODE_SELFTEST_WTPREFS");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_GITHIST") && yc_now() - S.step_t > 1.5) {
             /* F7 (a repository left mid-merge by run.sh: README.md in conflict): the recent commits listed and one's patch
              * shown (shot history); the conflict listed, both sides kept: the file has both, no markers, and is staged */

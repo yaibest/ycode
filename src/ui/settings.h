@@ -68,6 +68,10 @@ void ui_pref_set_json(const char *key, const char *json);   /* one not in the ta
 enum { LAYOUT_IDE = 0, LAYOUT_THREAD };   /* PREF_LAYOUT */
 static inline bool ui_layout_thread(void) { return ui_pref(PREF_LAYOUT) == LAYOUT_THREAD; }
 void ui_pref_reset(int p);               /* back to its default */
+/* text settings (not in the table: their JSON a string): worktree step 3's location and branch prefix */
+enum { PREF_TEXT_WT_LOCATION, PREF_TEXT_WT_PREFIX, PREF_TEXTS };
+const char *ui_pref_text(int which);                       /* "" its default */
+void ui_pref_set_text(int which, const char *value);       /* "" or NULL: back to its default */
 typedef struct { char family[128], path[1024]; int face; } ui_font_pref;
 const ui_font_pref *ui_pref_font(int p);   /* a PREF_FONT's; family "" none chosen */
 void ui_pref_set_font(int p, const char *family, const char *path, int face);   /* family NULL or "": none */
