@@ -21,6 +21,7 @@ git-review-summary = Turn { $turn } changed { $files ->
 git-review-accept = Accept
 git-review-accept-tip = These changes are looked at: the thread waits for review no more
 git-review-undo = Undo this turn
+git-review-apply-tip = Its changes, uncommitted, into the project's own folder
 git-review-undo-tip = Files and conversation back to before this turn
 git-review-continue = Continue
 git-review-continue-tip = Back to the thread, to tell the agent what next

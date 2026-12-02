@@ -727,6 +727,7 @@ enum {
     TR_git_push,
     TR_git_review_accept,
     TR_git_review_accept_tip,
+    TR_git_review_apply_tip,
     TR_git_review_continue,
     TR_git_review_continue_tip,
     TR_git_review_fix,

@@ -23,12 +23,7 @@ typedef struct { found *f; int n, cap; } found_list;
 static const char *home(void) {
     const char *h = getenv("YCODE_IMPORT_HOME");
     if (h && *h) return h;
-#ifdef _WIN32
-    h = getenv("USERPROFILE");
-#else
-    h = getenv("HOME");
-#endif
-    return h;
+    return yc_home_dir();
 }
 
 static void add_found(found_list *l, const char *path, int64_t mtime, int agent) {

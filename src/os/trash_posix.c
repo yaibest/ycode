@@ -4,6 +4,7 @@
  * and exclusively; a file on another disk is refused rather than copied. The
  * file manager shows the folder that holds it (xdg-open). */
 #include "os/trash.h"
+#include "base/util.h"
 #include "os/proc.h"
 #include <errno.h>
 #include <fcntl.h>
@@ -22,7 +23,7 @@ static void mkdirs(const char *path) {
 }
 
 int yc_trash(const char *path, char *err, size_t cap) {
-    const char *data = getenv("XDG_DATA_HOME"), *home = getenv("HOME");
+    const char *data = getenv("XDG_DATA_HOME"), *home = yc_home_dir();
     char trash[4096];
     if (data && *data) snprintf(trash, sizeof trash, "%s/Trash", data);
     else if (home) snprintf(trash, sizeof trash, "%s/.local/share/Trash", home);

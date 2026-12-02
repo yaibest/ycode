@@ -220,12 +220,27 @@ char *yc_worktrees_dir(void) {
 #endif
 }
 
+static char g_home[4096];
+static uv_once_t g_home_once = UV_ONCE_INIT;   /* g_home written once under it, only read after */
+
+static void home_init(void) {
+    const char *h = getenv("HOME");
+    size_t n = h ? strlen(h) : 0;
+    if (n && n < sizeof g_home) { memcpy(g_home, h, n + 1); return; }
+    n = sizeof g_home;
+    if (uv_os_homedir(g_home, &n) != 0) g_home[0] = 0;
+}
+
+const char *yc_home_dir(void) {
+    uv_once(&g_home_once, home_init);
+    return g_home[0] ? g_home : NULL;
+}
+
 char *yc_data_dir(void) {
     const char *over = getenv("YCODE_DATA_DIR");   /* tests and the self test use their own directory */
     if (over && *over) return yc_strdup(over);
-    char home[4096];
-    size_t n = sizeof home;
-    if (uv_os_homedir(home, &n) != 0) snprintf(home, sizeof home, ".");
+    const char *home = yc_home_dir();
+    if (!home) home = ".";
 #if defined(__APPLE__)
     return yc_printf("%s/Library/Application Support/ycode", home);
 #elif defined(_WIN32)

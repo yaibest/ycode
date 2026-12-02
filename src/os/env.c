@@ -136,7 +136,7 @@ static bool capture_login_env(void) {
 
 /* no login shell's environment: the common install folders that exist go after PATH (Winc's fallback) */
 static void common_path(void) {
-    const char *home = getenv("HOME");
+    const char *home = yc_home_dir();
     const char *path = NULL;
     for (int i = 0; i < g_count; i++) if (name_eq(g_env[i], "PATH=", 5)) path = g_env[i] + 5;
     yc_buf b = { 0 };

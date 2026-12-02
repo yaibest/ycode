@@ -1515,7 +1515,7 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_WTAPPLY=1 "$BIN" 2>&1)
 staged=$(git -C "$WORK/proj" diff --cached --name-only)
 git -C "$WORK/proj" reset -q; rm -f "$WORK/proj/mock-output.txt"
-if grep -q "selftest: wtapply done=1" <<<"$out" && [ "$staged" = "mock-output.txt" ] && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+if grep -q "selftest: wtapply done=1 bar=1" <<<"$out" && [ "$staged" = "mock-output.txt" ] && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    worktree: its work applied to the project's folder"
 else echo "FAIL  worktree: applied (staged=[$staged])"; grep "selftest: wtapply\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
@@ -1662,9 +1662,9 @@ fi
 mkdir -p "$WORK/proj/many" "$WORK/proj/big"; for i in $(seq -w 0 69); do : > "$WORK/proj/many/f$i.txt"; done
 (cd "$WORK/proj/big" && for i in $(seq 1 4100); do : > "e$i"; done)
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
-      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_LIMITS=1 "$BIN" 2>&1)
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_CAPS=1 "$BIN" 2>&1)
 rm -rf "$WORK/proj/many" "$WORK/proj/big"
-if grep -q "selftest: limits tabs=64 said=1 listed=4096 more=4" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+if grep -q "selftest: caps tabs=64 said=1 listed=4096 more=4" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    limits: the 65th tab said, a folder past 4096 says how many more"
 else echo "FAIL  limits"; grep "selftest: limits\|Sanitizer\|ERROR\|gave up" <<<"$out" | head -4; keep_out $LINENO; fail=1; fi
 # F9: a conversation exported as Markdown

@@ -124,7 +124,7 @@ static void scan_main(void *arg) {
     (void)arg;
     scan_state s = { 0 };
     char dir[1024];
-    const char *home = getenv("HOME");
+    const char *home = yc_home_dir();
 #if defined(__APPLE__)
     walk(&s, "/System/Library/Fonts", 0);
     walk(&s, "/Library/Fonts", 0);

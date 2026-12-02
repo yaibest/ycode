@@ -104,7 +104,7 @@ bool yc_setting_str(const char *key, char *out, size_t cap) {   /* false: not se
 static void apply_core_settings(void) {
     char loc[1024];
     if (!yc_setting_str("worktree.location", loc, sizeof loc)) { yc_worktrees_dir_set(NULL); return; }
-    const char *home = getenv("HOME");
+    const char *home = yc_home_dir();
     char *full = loc[0] == '~' && home ? yc_printf("%s%s", home, loc + 1) : yc_strdup(loc);
     yc_worktrees_dir_set(yc_path_absolute(full) ? full : NULL);   /* (a relative one: the default) */
     free(full);

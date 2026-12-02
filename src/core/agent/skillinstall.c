@@ -34,7 +34,7 @@
 #define SKILL_CLONE_SECONDS 120.0
 #define SKILL_DIFF_MAX (64u << 10)    /* an update's diff shown at most; past it cut (said) */
 
-static const char *home_dir(void) { const char *h = yc_env_get("HOME"); return h ? h : getenv("HOME"); }
+static const char *home_dir(void) { return yc_home_dir(); }
 
 /* ---- skills.json: what ycode installed {name: {path, source, links: [..]}} ---- */
 static char *record_path(void) { return yc_printf("%s/skills.json", CORE.data_dir); }

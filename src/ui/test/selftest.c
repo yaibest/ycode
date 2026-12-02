@@ -1354,7 +1354,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.6;
             break;
         }
-        if (getenv("YCODE_SELFTEST_LIMITS") && yc_now() - S.step_t > 1.5) {
+        if (getenv("YCODE_SELFTEST_CAPS") && yc_now() - S.step_t > 1.5) {
             /* B5: a 65th tab is not opened and that is said (the toast's text); B6: a folder of 4100 files (tests/run.sh) lists
              * 4096 and says how many more */
             static int phase, tabs, said, listed, more;
@@ -1365,6 +1365,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 tabs = M.ntabs;
                 said = M.toast_text && !strcmp(M.toast_text, TR(tabs_too_many));
                 for (int i = M.ntabs - 1; i >= 0; i--) if (M.tabs[i].kind == TAB_FILE && M.tabs[i].path && !strncmp(M.tabs[i].path, "many/", 5)) ui_tab_close(i);
+                ui_show_files(t->root);   /* (the files panel on this project: another may have been shown) */
                 M.files.open = realloc(M.files.open, sizeof(char *) * (size_t)(M.files.nopen + 1));
                 M.files.open[M.files.nopen++] = yc_strdup("big");
                 at = yc_now(); phase = 1; break;
@@ -1374,8 +1375,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 if (STILL_WAITING(more <= 0, at, 20)) break;
                 phase = 9; break;
             }
-            fprintf(stderr, "selftest: limits tabs=%d said=%d listed=%d more=%d\n", tabs, said, listed, more);
-            clear_env("YCODE_SELFTEST_LIMITS");
+            fprintf(stderr, "selftest: caps tabs=%d said=%d listed=%d more=%d\n", tabs, said, listed, more);
+            clear_env("YCODE_SELFTEST_CAPS");
             S.step_t = yc_now() - 1.6;
             break;
         }
@@ -4088,7 +4089,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             /* worktree step 5. WTAPPLY: a worktree thread's work (the mock's mock-output.txt, uncommitted) applied to the
              * project's folder with its uncommitted changes: the file there, nothing else touched. WTUPDATE: its base
              * moves on (a commit here, base2.txt), the worktree updated to it: base2.txt in the worktree */
-            static int phase, done_ok;
+            static int phase, done_ok, bar_apply;
             static double at;
             static int64_t th;
             bool apply = getenv("YCODE_SELFTEST_WTAPPLY") != NULL;
@@ -4128,8 +4129,20 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     char own[1100];
                     snprintf(own, sizeof own, "%s/mock-output.txt", getenv("YCODE_SELFTEST"));
                     remove(own);
+                    at = yc_now(); phase = 21; break;
                 }
-                ui_composer_test_back(apply ? YC_WT_APPLY : YC_WT_UPDATE);
+                ui_composer_test_back(YC_WT_UPDATE);
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 21) {
+                if (w && w->review.turn > 0 && (M.diff_thread != w->id || M.diff_turn != w->review.turn)) {   /* its turn's diff, as its row's click opens it */
+                    if (ui_layout_thread()) ui_panel_show_changes(w, w->review.turn);
+                    else { ui_show_changes(w, w->review.turn); ui_tab_open_diff(w->id, w->root); }
+                }
+                if (STILL_WAITING(ui_git_test_review_wt() != 1, at, 10)) break;
+                bar_apply = ui_git_test_review_wt() == 1;
+                if (!bar_apply) { ui_tab *a = ui_tab_active(); bool u; fprintf(stderr, "selftest: wtapply review turn=%d diff_turn=%d diff_thread=%lld th=%lld tab=%d bar=%d wtstate=%d\n", w ? w->review.turn : -1, M.diff_turn, (long long)M.diff_thread, (long long)th, a ? a->kind : -1, ui_git_test_review(&u), w ? w->wt_state : -1); }
+                ui_cmd(CMD_WORKTREE, 0, th, NULL, NULL, YC_WT_APPLY, 1);   /* (as the chip's "with uncommitted": the panel may cover the composer) */
                 at = yc_now(); phase = 3; break;
             }
             if (phase == 3) {
@@ -4142,9 +4155,11 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 if (apply) snprintf(path, sizeof path, "%s/mock-output.txt", getenv("YCODE_SELFTEST"));
                 else snprintf(path, sizeof path, "%s/base2.txt", w->worktree);
                 done_ok = noted && yc_file_exists(path);
+                if (!done_ok) for (int i = 0; w && i < w->nitems; i++) if ((w->items[i].kind == IT_INFO || w->items[i].kind == IT_ERROR) && w->items[i].text.p) fprintf(stderr, "selftest: %s note %.160s\n", apply ? "wtapply" : "wtupdate", w->items[i].text.p);
                 phase = 4; break;
             }
-            fprintf(stderr, "selftest: %s done=%d\n", apply ? "wtapply" : "wtupdate", done_ok);
+            if (apply) fprintf(stderr, "selftest: wtapply done=%d bar=%d\n", done_ok, bar_apply);
+            else fprintf(stderr, "selftest: wtupdate done=%d\n", done_ok);
             if (th > 0) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 1, 0);
             clear_env(apply ? "YCODE_SELFTEST_WTAPPLY" : "YCODE_SELFTEST_WTUPDATE");
             S.step_t = yc_now() - 1.0;

@@ -5,6 +5,7 @@
  * with uses Apple's private outline format, and ui/look/fontface.c skips it.
  * Hiragino Sans GB and STHeiti ship in /System/Library/Fonts on every Mac. */
 #include "os/sysfont.h"
+#include "base/util.h"
 #include <CoreText/CoreText.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -131,7 +132,7 @@ static int add_existing(const char *path, yc_sysfont *out, int n, int max) {
 int yc_sysfont_interface(int mono, yc_sysfont *out, int max) {
     int n = 0;
     if (mono) {
-        const char *home = getenv("HOME");
+        const char *home = yc_home_dir();
         char p[1024];
         static const char *const user[] = { "JetBrainsMono-Regular.ttf", "JetBrainsMono[wght].ttf" };
         for (int i = 0; i < 2; i++) {

@@ -255,8 +255,7 @@ char *yc_mcp_extra(const char *root) {
     yc_buf_puts(&b, libj ? libj : "[]");
     yc_buf_puts(&b, "\n");
     free(libj);
-    const char *home = yc_env_get("HOME");
-    if (!home) home = getenv("HOME");
+    const char *home = yc_home_dir();
     for (int i = 0; ; i++) {   /* each Claude profile's .claude.json (default: ~/.claude.json) */
         const yc_agent *a = yc_agent_nth(i);
         if (!a) break;

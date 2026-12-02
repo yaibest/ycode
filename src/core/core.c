@@ -1594,7 +1594,8 @@ static void core_main(void *arg) {
     yc_roles_load();   /* batch 8 */
     yc_skills_sweep();   /* J31: what an install left half done */
     yc_skills_off_load();   /* J32 */
-    yc_skills_catalog_refresh();   /* J32, J33 (again when the login shell's HOME is known) */
+    yc_skills_catalog_refresh();   /* J32, J33 (again when the login shell's environment came: its agents. HOME is
+                                     * yc_home_dir's, never the captured one: that is still being written here) */
     yc_mcp_lib_load();   /* step 5: ycode's MCP library */
     char *db = yc_printf("%s/state.sqlite", CORE.data_dir);
     if (!yc_store_open(db)) yc_toast(YC_T("core-db-failed"), 2);

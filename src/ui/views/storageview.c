@@ -24,7 +24,7 @@ static void storage_cmd(int op, int64_t id, const char *path, int value) {
 }   /* worktrees shown: past it "N more" (the list is bounded at 500 by the core) */
 
 static void home_short(const char *path, char *out, size_t cap) {   /* "~/..." for the home folder, the middle cut past 70 */
-    const char *home = getenv("HOME");
+    const char *home = yc_home_dir();
     size_t hn = home ? strlen(home) : 0;
     char full[1200];
     if (hn && !strncmp(path, home, hn) && path[hn] == '/') snprintf(full, sizeof full, "~%s", path + hn);

@@ -36,6 +36,10 @@ void yc_worktrees_dir_set(const char *dir);   /* the setting's (an absolute path
 struct tm;
 void yc_localtime(int64_t t, struct tm *out);   /* localtime_r (POSIX) or localtime_s (Windows) */
 char *yc_data_dir(void);                        /* ~/Library/Application Support/ycode, ~/.local/share/ycode, %APPDATA%\ycode */
+/* the person's home folder, worked out once (any thread): HOME when set and not empty (the tests' fake home; Git for
+ * Windows' too), else libuv's (the passwd entry; Windows: USERPROFILE, the profile folder). NULL when none. Not the
+ * captured login shell's (yc_env_get): that one is written by its thread until it is ready */
+const char *yc_home_dir(void);
 double yc_now(void);                            /* seconds, wall clock */
 char *yc_base64(const unsigned char *data, size_t len);
 const char *yc_image_mime(const char *path);    /* "image/png" ... or NULL when not an image */

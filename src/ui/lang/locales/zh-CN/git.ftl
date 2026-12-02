@@ -14,6 +14,7 @@ git-review-summary = 第 { $turn } 轮改了 { $files } 个文件
 git-review-accept = 接受
 git-review-accept-tip = 这些改动看过了，会话不再待验收
 git-review-undo = 回退这一轮
+git-review-apply-tip = 把它的改动作为未提交的改动放进项目目录
 git-review-undo-tip = 文件和对话回到这一轮之前
 git-review-continue = 继续
 git-review-continue-tip = 回到会话，告诉 agent 下一步

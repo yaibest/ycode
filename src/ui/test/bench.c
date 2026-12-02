@@ -109,12 +109,16 @@ bool ui_bench_step(cui_ctx *ui) {
         ui_editor_test_scroll(B.step++ * 40 % (ui_editor_lines() > 50 ? ui_editor_lines() - 50 : 1));
         if (B.n < BENCH_FRAMES) return false;
         report_p95("scroll");
-    } else if (!strcmp(what, "type")) {
-        if (B.phase == 0) { ui_editor_test_caret(ui_editor_lines() / 2, 0); B.phase = 1; return false; }
+    } else if (!strcmp(what, "type") || !strcmp(what, "typefind")) {   /* typefind: with the find bar open on a common word (U12) */
+        if (B.phase == 0) {
+            ui_editor_test_caret(ui_editor_lines() / 2, 0);
+            if (!strcmp(what, "typefind")) ui_editor_test_find_open("sqlite3");
+            B.phase = 1; return false;
+        }
         if (B.phase == 1) { B.recording = true; B.phase = 2; }
         ui_editor_test_type(ui, "x");
         if (B.n < BENCH_FRAMES) return false;
-        report_p95("type");
+        report_p95(what);
         fprintf(stderr, "bench: type-blocks %.2f ms (the longest scan for folding blocks)\n", ui_editor_blocks_max * 1000);
         for (int i = 0; i < BENCH_FRAMES + 2; i++) ui_editor_test_undo_one();   /* the file as it was: nothing is saved */
     } else if (!strcmp(what, "thread")) {

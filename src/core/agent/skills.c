@@ -62,8 +62,7 @@ void yc_skills_watch(bool on) {
 /* "folder \t reader \t kind" lines (kind: shared, agent, project), on the loop */
 char *yc_skills_dirs(const char *root) {
     yc_buf b = { 0 };
-    const char *home = yc_env_get("HOME");
-    if (!home) home = getenv("HOME");
+    const char *home = yc_home_dir();
     char *line;
     if (home) {   /* the shared folder: Codex, OpenCode read it themselves (J30) */
         line = yc_printf("%s/.agents/skills\tcodex-cli,opencode\tshared\n", home);

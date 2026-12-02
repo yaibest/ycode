@@ -28,7 +28,7 @@ static struct {
 } SK = { .agent = -1 };
 
 static void home_short(const char *path, char *out, size_t cap) {
-    const char *home = getenv("HOME");
+    const char *home = yc_home_dir();
     size_t hn = home ? strlen(home) : 0;
     char full[1200];
     if (hn && !strncmp(path, home, hn) && path[hn] == '/') snprintf(full, sizeof full, "~%s", path + hn);

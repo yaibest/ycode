@@ -901,8 +901,12 @@ static int review_test_click = -1;
 bool ui_git_test_review(bool *revert_shown) { *revert_shown = review_revert_shown; return review_shown; }
 void ui_git_test_review_click(int which) { review_test_click = which; }
 
+static int review_wt_buttons;   /* self test: the worktree's buttons on the bar last frame (1 apply, 2 the merge's two) */
+int ui_git_test_review_wt(void) { return review_wt_buttons; }
+
 static void review_bar(cui_ctx *ui, ui_thread *t) {
     review_shown = review_revert_shown = false;
+    review_wt_buttons = 0;
     if (!t->review.turn || M.diff_turn != t->review.turn || M.diff_thread != t->id) return;
     const yc_palette *p = ui_pal();
     bool busy = ui_thread_busy(t), revert = !busy && ui_revert_kind(t, t->review.turn - 1);
@@ -926,6 +930,20 @@ static void review_bar(cui_ctx *ui, ui_thread *t) {
             kit_text(ui, np, .small = true, .tone = KIT_TONE_WARNING, .nowrap = true);
             if (t->review_list) kit_tooltip(ui, ui_review_problems_text(t->review_list), UI_K_NONE);
             if (kit_button_ex(ui, "review-fix", TR(git_review_fix), KIT_BUTTON_NEUTRAL, true, TR(git_review_fix_tip)) || click == 3) ui_review_fix(t);
+        }
+        if (t->worktree && t->wt_state == YC_WT_READY) {   /* worktree step 5: its work brought back from here too (the chip's menu has it as well) */
+            bool idle = !busy;
+            if (t->wt_merging) {   /* a merge of its base left conflicts: two buttons in place of "apply" */
+                if (kit_button_ex(ui, "review-resolve", TR(composer_wt_resolve), KIT_BUTTON_NEUTRAL, idle, NULL) || click == 5)
+                    ui_cmd(CMD_PROMPT, 0, t->id, TR(composer_wt_resolve_prompt), NULL, 0, 0);
+                if (kit_button_ex(ui, "review-abort", TR(composer_wt_abort), KIT_BUTTON_GHOST, idle, NULL) || click == 6)
+                    ui_cmd(CMD_WORKTREE, 0, t->id, NULL, NULL, YC_WT_MERGE_ABORT, 0);
+                review_wt_buttons = 2;
+            } else {
+                if (kit_button_ex(ui, "review-apply", TR(composer_wt_apply), KIT_BUTTON_NEUTRAL, idle, TR(git_review_apply_tip)) || click == 4)
+                    ui_cmd(CMD_WORKTREE, 0, t->id, NULL, NULL, YC_WT_APPLY, 0);
+                review_wt_buttons = 1;
+            }
         }
         if (revert && (kit_button_ex(ui, "review-undo", TR(git_review_undo), KIT_BUTTON_GHOST, true, TR(git_review_undo_tip)) || click == 1))
             ui_confirm_revert(t, t->review.turn - 1);

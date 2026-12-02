@@ -4,6 +4,7 @@
  * responsibility_get_pid_responsible_for_pid, weakly linked as responsibility_spawnattrs_setdisclaim is in
  * daemon_posix.c). The signature: Security's view of this executable. */
 #include "os/perms.h"
+#include "base/util.h"
 #include <Security/Security.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -16,7 +17,7 @@
 extern pid_t responsibility_get_pid_responsible_for_pid(pid_t pid) __attribute__((weak_import));
 
 int yc_perm_full_disk(void) {
-    const char *home = getenv("HOME");
+    const char *home = yc_home_dir();
     char p[1024];
     if (!home) return YC_PERM_UNKNOWN;
     snprintf(p, sizeof p, "%s/Library/Application Support/com.apple.TCC/TCC.db", home);

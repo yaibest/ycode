@@ -84,6 +84,7 @@ for w in "${WANT[@]}"; do
     memory) out=$(run YCODE_BENCH=memory YCODE_SELFTEST_FILE=src/lines.txt); check memory "$(value_of memory "$out")" 150 MB ;;
     scroll) out=$(run YCODE_BENCH=scroll YCODE_SELFTEST_FILE=src/sqlite3.c); check scroll "$(value_of scroll "$out")" 2 "ms p95"; sed 's/^bench: /      /' <<<"$out" ;;
     type)   out=$(run YCODE_BENCH=type YCODE_SELFTEST_FILE=src/sqlite3.c); check type "$(value_of type "$out")" 4 "ms p95"; sed 's/^bench: /      /' <<<"$out" ;;
+    typefind) out=$(run YCODE_BENCH=typefind YCODE_SELFTEST_FILE=src/sqlite3.c); check typefind "$(value_of typefind "$out")" 4 "ms p95 (the find bar open)"; sed 's/^bench: /      /' <<<"$out" ;;
     chat)   # a thread of 10,000 items (design 15, step 5), in a copy of the data dir: opened, then scrolled
         rm -rf "$WORK/data-chat" && cp -R "$WORK/data" "$WORK/data-chat"
         python3 -I "$ROOT/research/bench/history/inflate.py" "$WORK/data-chat/state.sqlite" 1 10000

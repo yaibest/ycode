@@ -9,8 +9,8 @@
 #include <unistd.h>
 
 static char *file_path(void) {
-    const char *home = getenv("HOME");
-    if (!home || !*home) return NULL;
+    const char *home = yc_home_dir();
+    if (!home) return NULL;
 #ifdef __APPLE__
     return yc_printf("%s/Library/LaunchAgents/dev.ycode.tray.plist", home);
 #else

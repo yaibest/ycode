@@ -2058,6 +2058,12 @@ void ui_editor_test_find(const char *q, const char *repl, int *found, int *left)
     *left = FD.n;
 }
 
+void ui_editor_test_find_open(const char *q) {   /* bench typefind: the find bar open on q (nothing replaced) */
+    find_open(true);
+    snprintf(FD.query, sizeof FD.query, "%s", q);
+    find_update();
+}
+
 void ui_editor_test_undo(void) { if (D.text) undo(false); }
 
 /* self test: the selection is exactly s */

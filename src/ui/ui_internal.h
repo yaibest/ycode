@@ -496,6 +496,7 @@ void ui_editor_test_edit(int line, const char *text);
 void ui_editor_test_insert(int line, const char *text);   /* self test: typed, not saved */
 int ui_editor_test_park_max(int n);   /* self test: the park area this small (A3); returns how many were pushed out since the last call */
 void ui_editor_test_find(const char *q, const char *repl, int *found, int *left);   /* self test */
+void ui_editor_test_find_open(const char *q);   /* bench: the find bar open on q */
 void ui_editor_test_undo(void);
 bool ui_editor_contains(const char *s);
 bool ui_editor_focused(void);
@@ -628,6 +629,7 @@ void ui_tabs_test_pick(int i);                 /* tabs.c, self test: the tab as 
 bool ui_chrome_test_status_file(void);         /* chrome.c, self test: the status bar had a file's items last frame */
 bool ui_git_test_review(bool *revert_shown);   /* the review bar was built last frame; with Undo this turn */
 void ui_git_test_review_click(int which);      /* 0 Accept, 1 Undo, 2 Continue, as a click next frame */
+int ui_git_test_review_wt(void);   /* self test: the review bar's worktree buttons (1 apply, 2 the merge's) */
 void ui_palette_open(cui_ctx *ui);   /* picker.c: ⇧⌘P, the picker on its commands */
 void ui_menubar_frame(cui_ctx *ui);   /* picker.c: the commands as macOS menus (L7), a pick run; each frame */
 unsigned ui_chat_test_card_frames(void);                 /* chat.c, self test: frames the request card was built in */

@@ -498,7 +498,7 @@ static void login_panel(cui_ctx *ui, const ui_agent *a, ui_auth *s) {
  * spaces to wrap at: whole, it would widen the row past the page) */
 #define PATH_SHOWN 56
 static void short_path(const char *path, char *out, size_t cap) {
-    const char *home = getenv("HOME");
+    const char *home = yc_home_dir();
     size_t hn = home ? strlen(home) : 0;
     char tmp[1024];
     if (hn && !strncmp(path, home, hn) && (path[hn] == '/' || !path[hn])) snprintf(tmp, sizeof tmp, "~%s", path + hn);
