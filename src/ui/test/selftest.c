@@ -1454,6 +1454,60 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.6;
             break;
         }
+        if (getenv("YCODE_SELFTEST_WTDELBRANCH") && yc_now() - S.step_t > 1.5) {
+            /* worktree step 5: a worktree thread whose branch has a commit of its own; deleted with "and its branch": the
+             * branch gone too (only this asks for -D) */
+            static int phase, offered, gone;
+            static double at;
+            static int64_t th;
+            static char branch[128], repo[1024];
+            ui_thread *w = th > 0 ? model_thread(th) : NULL;
+            if (w) allow_all(w);   /* (the mock's requests answered) */
+            if (phase == 0) {
+                if (!t) break;
+                snprintf(repo, sizeof repo, "%s", getenv("YCODE_SELFTEST"));
+                M.select_next_new = t->project;
+                ui_cmd(CMD_NEW_THREAD, t->project, 0, "mock", "a worktree with a commit", 1, 0);
+                th = -t->id;
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if (th < 0 && t && t->id != -th) th = t->id;
+                if (STILL_WAITING(!(w && w->wt_state == YC_WT_READY && w->turn_count >= 1 && !ui_thread_busy(w)), at, 30)) break;
+                if (!w) { phase = 9; break; }
+                snprintf(branch, sizeof branch, "%s", w->branch ? w->branch : "");
+#ifndef _WIN32
+                char *cmd = yc_printf("git -C '%s' add -A && git -C '%s' -c user.email=t@t -c user.name=t commit -qm own", w->worktree, w->worktree);
+                if (system(cmd) != 0) fprintf(stderr, "selftest: wtdelbranch commit failed\n");
+                free(cmd);
+#endif
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) { if (yc_now() - at < 1.0) break; ui_delete_thread(w); at = yc_now(); phase = 3; break; }
+            if (phase == 3) {   /* the dialog: offered (its commit counted), answered with the branch */
+                if (STILL_WAITING(!ui_delete_test_open(), at, 5)) break;
+                offered = 1;
+                ui_delete_test_answer_branch();
+                at = yc_now(); phase = 4; break;
+            }
+            if (phase == 4) {
+                char *ref = yc_printf("%s/.git/refs/heads/%s", repo, branch);
+                bool there = yc_file_exists(ref);
+                free(ref);
+                if (STILL_WAITING(there, at, 20)) break;
+                char *pk = yc_printf("%s/.git/packed-refs", repo);   /* (packed: looked for there too) */
+                size_t n = 0;
+                char *packed = yc_read_file(pk, 1 << 20, &n);
+                gone = !there && !(packed && branch[0] && strstr(packed, branch));
+                free(packed);
+                free(pk);
+                phase = 9; break;
+            }
+            fprintf(stderr, "selftest: wtdelbranch offered=%d gone=%d\n", offered, gone);
+            clear_env("YCODE_SELFTEST_WTDELBRANCH");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_GITHIST") && yc_now() - S.step_t > 1.5) {
             /* F7 (a repository left mid-merge by run.sh: README.md in conflict): the recent commits listed and one's patch
              * shown (shot history); the conflict listed, both sides kept: the file has both, no markers, and is staged */

@@ -332,6 +332,7 @@ void ui_import_dialog(cui_ctx *ui);
 void ui_delete_thread(ui_thread *t);        /* threadlist.c: at once, or (a worktree's thread) after a dialog */
 void ui_delete_dialog(cui_ctx *ui);
 void ui_delete_test_answer(bool with_worktree);   /* self test: the open dialog answered so */
+void ui_delete_test_answer_branch(void);   /* self test: the dialog answered with its worktree and its branch */
 bool ui_delete_test_open(void);
 void ui_import_send(const char *file, const char *agent, const char *folder, const char *session);   /* CMD_IMPORT_THREAD */
 int ui_import_test(bool go);

@@ -1295,7 +1295,7 @@ static void handle(yc_msg *m) {
         free(opts);
         break;
     }
-    case CMD_DELETE_THREAD: if (t) { if (m->i1 == 1) yc_wt_delete(t); yc_thread_delete(t); } break;   /* its worktree first: it needs the thread */
+    case CMD_DELETE_THREAD: if (t) { if (m->i1 == 1 || m->i1 == 2) yc_wt_delete(t, m->i1 == 2); yc_thread_delete(t); } break;   /* its worktree first: it needs the thread */
     case CMD_SET_AGENT: if (t && !yc_bot_of_project(t->project)) cmd_set_agent(t, m->s1, m->s2); break;   /* a bot's threads: its agent */
     case CMD_PROMPT:   /* a sub-agent's is the agent's to write; J15: one sent out takes its turns from its driver only */
         if (t && t->driven) { yc_toast(YC_T("core-thread-driven"), 0); break; }

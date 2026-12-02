@@ -72,6 +72,7 @@ threads-delete-desc = 会话和它的对话会被删除。
 threads-delete-wt = 同时删除它的工作树
 threads-delete-wt-shared = 工作树保留：还有别的会话在用，或者不是 ycode 建的。
 threads-delete-changed = { $n } 个未提交的文件：会存进快照。
+threads-delete-branch = 连分支 { $branch } 一起删：它的 { $n } 个提交会丢掉
 threads-delete-ahead = { $n } 个自己的提交：分支 { $branch } 保留。
 threads-delete-ignored = { $n } 个被忽略的文件（{ $size }）不在快照里，会一起删掉：
 threads-delete-ok = 删除

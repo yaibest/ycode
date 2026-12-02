@@ -101,7 +101,8 @@ enum {
                               s4 the draft's choices of the agent's options, JSON {"model": "opus", ...}, in effect from the first turn:
                               the UI's draft becomes a thread when its first message is sent (no s2: only made) */
     CMD_DELETE_THREAD,     /* thread; i1 1: its worktree too, when ycode made it and no other thread uses it (RK_WTSUMMARY):
-                              snapshotted, removed, its branch deleted only when it has nothing of its own */
+                              snapshotted, removed, its branch deleted only when it has nothing of its own; i1 2: the
+                              branch deleted even so (the dialog's "and its branch", its commits with it) */
     CMD_SET_AGENT,         /* thread, s1 agent id; one that has talked gets it as its next message's (G20: EV_AGENT_NEXT; the
                               switch, core.c's switch_agent, when that message is sent; its own agent again: none); s2 a model of
                               that agent's, set from its next start (the model menu's other agents) */

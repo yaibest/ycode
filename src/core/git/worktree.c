@@ -566,7 +566,7 @@ void yc_wt_command(yc_thread *t, int what) {
     yc_wt_settled(t, true);
 }
 
-static void del_start(const yc_wt_row *r, const char *repo, int from);
+static void del_start(const yc_wt_row *r, const char *repo, int from, bool force_branch);
 static void check_folders(void);
 static void expire_trash(void);
 
@@ -579,7 +579,7 @@ void yc_wt_startup(void) {
         yc_wt_row r;
         if (!yc_store_wt_get(dels[i], &r)) continue;
         yc_project *p = yc_project_get(r.project);
-        if (p) del_start(&r, p->path, r.step + 1);
+        if (p) del_start(&r, p->path, r.step + 1, false);
         yc_wt_row_free(&r);
     }
     check_folders();
@@ -647,6 +647,7 @@ typedef struct {
     char *repo, *path, *branch, *base, *trash, *err, *kept;
     int step;           /* the step to do now */
     bool ok;
+    bool force_branch;  /* "and its branch": its own commits go too (the dialog said so); the only -D */
 } del_job;
 
 static void del_free(del_job *j) {
@@ -702,7 +703,7 @@ static void del_work(void *u) {
                 free(cnt);
                 free(range);
             }
-            if (!own) {   /* compared: one that moved meanwhile is not deleted */
+            if (!own || j->force_branch) {   /* compared: one that moved meanwhile is not deleted */
                 char *del[] = { "git", "update-ref", "-d", ref, tip, NULL };
                 char *o = NULL;
                 yc_run_merged(j->repo, del, &o, 4096);
@@ -750,7 +751,7 @@ static void del_next(del_job *j) {
              del_work, del_after, j);
 }
 
-static void del_start(const yc_wt_row *r, const char *repo, int from) {
+static void del_start(const yc_wt_row *r, const char *repo, int from, bool force_branch) {
     /* its threads' idle agents ended first, as hibernation ends them (yc_config_keep; the next message starts them again):
      * one still running in the folder keeps it on Windows (a program's current folder cannot be removed there) */
     for (yc_thread *t = CORE.threads; t; t = t->next)
@@ -765,6 +766,7 @@ static void del_start(const yc_wt_row *r, const char *repo, int from) {
     j->base = yc_strdup(r->base_oid);
     j->trash = yc_printf("refs/ycode/%s/trash/%lld", yc_install_id(), (long long)r->id);
     j->step = from < DEL_SNAPSHOT ? DEL_SNAPSHOT : from;
+    j->force_branch = force_branch;
     if (from <= DEL_SNAPSHOT) yc_store_wt_set(r->id, YC_WT_DELETING, 0, NULL, NULL);
     del_next(j);
 }
@@ -776,12 +778,12 @@ bool yc_wt_deletable(const yc_thread *t) {
     return true;
 }
 
-void yc_wt_delete(yc_thread *t) {
+void yc_wt_delete(yc_thread *t, bool force_branch) {
     if (!yc_wt_deletable(t)) return;
     yc_project *p = yc_project_get(t->project);
     yc_wt_row r;
     if (!p || !yc_store_wt_get(t->wt_id, &r)) return;
-    if (r.managed) del_start(&r, p->path, 0);
+    if (r.managed) del_start(&r, p->path, 0, force_branch);
     yc_wt_row_free(&r);
 }
 
@@ -1038,7 +1040,7 @@ bool yc_wt_delete_row(int64_t id) {
     for (yc_thread *t = CORE.threads; t; t = t->next)
         busy |= t->wt_id == id && (t->status == TH_RUNNING || t->status == TH_STARTING || t->wt_state == YC_WT_PREPARING);
     bool ok = p && r.managed && r.state == YC_WT_READY && !busy;
-    if (ok) del_start(&r, p->path, 0);
+    if (ok) del_start(&r, p->path, 0, false);
     yc_wt_row_free(&r);
     return ok;
 }

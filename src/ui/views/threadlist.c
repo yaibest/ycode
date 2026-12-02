@@ -107,7 +107,7 @@ static void thread_menu(cui_ctx *ui, ui_thread *t) {
 
 /* ---- deleting a thread with a worktree of its own: what it takes, and whether the worktree goes too ---- */
 
-static struct { bool open, with_wt, stop_kids; int64_t thread; } DEL;   /* stop_kids: G44, the threads it started that work stopped too */
+static struct { bool open, with_wt, with_branch, stop_kids; int64_t thread; } DEL;   /* with_branch: its branch too, its own commits with it */   /* stop_kids: G44, the threads it started that work stopped too */
 static int64_t test_delete_answer = -1;   /* self test: the dialog answered (1 with the worktree, 0 without) */
 
 void ui_delete_thread(ui_thread *t) {
@@ -115,10 +115,12 @@ void ui_delete_thread(ui_thread *t) {
     DEL.open = true;
     DEL.thread = t->id;
     DEL.with_wt = true;
+    DEL.with_branch = false;
     DEL.stop_kids = true;
 }
 
 void ui_delete_test_answer(bool with_worktree) { test_delete_answer = with_worktree; }
+void ui_delete_test_answer_branch(void) { test_delete_answer = 2; }   /* self test: its worktree and its branch */
 bool ui_delete_test_open(void) { return DEL.open; }
 
 void ui_delete_dialog(cui_ctx *ui) {
@@ -146,7 +148,12 @@ void ui_delete_dialog(cui_ctx *ui) {
             if (DEL.with_wt && (changed || ahead || nig)) cui_column(ui, .width = CUI_FILL, .gap = 4, .pad_left = KIT_CHILD_INDENT) {
                 char line[200];
                 if (changed) { TRF(line, sizeof line, threads_delete_changed, TN("n", changed)); kit_text(ui, line, .small = true, .tone = KIT_TONE_MUTED, .fill = true); }
-                if (ahead) { TRF(line, sizeof line, threads_delete_ahead, TN("n", ahead), TS("branch", t->branch ? t->branch : "")); kit_text(ui, line, .small = true, .tone = KIT_TONE_MUTED, .fill = true); }
+                if (ahead) {
+                    TRF(line, sizeof line, threads_delete_ahead, TN("n", ahead), TS("branch", t->branch ? t->branch : ""));
+                    kit_text(ui, line, .small = true, .tone = KIT_TONE_MUTED, .fill = true);
+                    TRF(line, sizeof line, threads_delete_branch, TS("branch", t->branch ? t->branch : ""), TN("n", ahead));   /* the only -D: said plainly */
+                    kit_checkbox(ui, "del-branch", line, &DEL.with_branch);
+                }
                 if (nig) {
                     char size[32];
                     if (bytes >= (1 << 20)) snprintf(size, sizeof size, "%.1f MB", bytes / 1048576.0); else snprintf(size, sizeof size, "%lld KB", (bytes + 1023) / 1024);
@@ -170,10 +177,10 @@ void ui_delete_dialog(cui_ctx *ui) {
         kit_dialog_footer(ui) {
             if (kit_button(ui, "del-cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) DEL.open = false;
             bool go = kit_button(ui, "del-ok", TR(threads_delete_ok), KIT_BUTTON_DANGER, r->blob || r->state == RS_ERROR);
-            if (test_delete_answer >= 0 && r->blob) { go = true; DEL.with_wt = test_delete_answer == 1; test_delete_answer = -1; }
+            if (test_delete_answer >= 0 && r->blob) { go = true; DEL.with_wt = test_delete_answer >= 1; DEL.with_branch = test_delete_answer == 2; test_delete_answer = -1; }
             if (go) {
                 if (DEL.stop_kids) ui_stop_children(t);
-                ui_cmd(CMD_DELETE_THREAD, 0, t->id, NULL, NULL, deletable && DEL.with_wt ? 1 : 0, 0);
+                ui_cmd(CMD_DELETE_THREAD, 0, t->id, NULL, NULL, deletable && DEL.with_wt ? (DEL.with_branch && ahead ? 2 : 1) : 0, 0);
                 DEL.open = false;
             }
         }

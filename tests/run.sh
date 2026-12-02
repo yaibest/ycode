@@ -1653,6 +1653,11 @@ git -C "$WORK/proj" worktree remove --force "$WORK_LK" 2>/dev/null; git -C "$WOR
 if grep -q "selftest: wtcan said=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    worktree: none offered from a linked worktree, why said"
 else echo "FAIL  worktree: linked"; grep "selftest: wtcan\|Sanitizer\|ERROR\|gave up" <<<"$out" | head -4; keep_out $LINENO; fail=1; fi
+# worktree step 5: deleted with "and its branch" when the branch has a commit of its own: the branch gone (the only -D)
+if [ -n "$WINDOWS" ]; then echo "skip  worktree: deleted with its branch (the test commits with sh)"; else
+    run "a worktree deleted with its branch" YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_WTDELBRANCH=1
+    grep -q "selftest: wtdelbranch offered=1 gone=1" <<<"$LAST" && echo "ok    worktree: deleted with its branch when asked" || { echo "FAIL  worktree: delete with branch"; grep "wtdelbranch\|gave up" <<<"$LAST"; fail=1; }
+fi
 # B5, B6: a 65th tab not opened and said so; a folder of 4100 files lists 4096 and says how many more
 mkdir -p "$WORK/proj/many" "$WORK/proj/big"; for i in $(seq -w 0 69); do : > "$WORK/proj/many/f$i.txt"; done
 (cd "$WORK/proj/big" && for i in $(seq 1 4100); do : > "e$i"; done)

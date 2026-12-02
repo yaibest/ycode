@@ -78,6 +78,7 @@ threads-delete-desc = The thread and its conversation are deleted.
 threads-delete-wt = Delete its worktree too
 threads-delete-wt-shared = Its worktree stays: another thread works in it, or ycode did not make it.
 threads-delete-changed = { $n } uncommitted files: kept in a snapshot.
+threads-delete-branch = Delete the branch { $branch } too: its { $n } commits are lost
 threads-delete-ahead = { $n } commits of its own: the branch { $branch } stays.
 threads-delete-ignored = { $n } ignored files ({ $size }) are not in the snapshot and go with it:
 threads-delete-ok = Delete

@@ -1291,6 +1291,7 @@ enum {
     TR_threads_chip_approval,
     TR_threads_chip_review,
     TR_threads_delete_ahead,
+    TR_threads_delete_branch,
     TR_threads_delete_changed,
     TR_threads_delete_desc,
     TR_threads_delete_ignored,
