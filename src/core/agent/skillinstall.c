@@ -5,7 +5,8 @@
  *                     into "<dest>/.ycode-tmp-<n>"; its SKILL.md read, its files listed (scripts marked): EV_SKILL_STAGED
  *   CMD_SKILL INSTALL s1 the staged folder: renamed to <dest>/<name> (one there: refused); the shared folder's also
  *                     linked from each Claude profile's skills folder (a folder there that is not a link: a conflict,
- *                     left; a link elsewhere: left, said); recorded in <data dir>/skills.json
+ *                     left; a link elsewhere: left, said, unless i2 1: the person chose to replace it, asked at the
+ *                     confirmation, whose staged list has a "#link \t at \t target" line each); recorded in skills.json
  *   CMD_SKILL DISCARD s1 the staged folder: removed
  *   CMD_SKILL REMOVE  s1 a name ycode installed: its links (those it made) and its folder to the trash
  *   CMD_SKILL UPDATE  s1 a name ycode installed from git: fetched (--depth 1, the NET lane); newer: its diff (at most
@@ -73,7 +74,23 @@ typedef struct {
     int nclaude;
     bool project;
     bool same;            /* UPDATE: nothing newer upstream */
+    bool replace_links;   /* INSTALL: a same-named link elsewhere in a Claude folder replaced (the person said so) */
 } skill_job;
+
+/* the Claude profiles' skills folders, each once (the loop's: the agent catalog) */
+static void claude_skill_dirs(skill_job *j, const char *home) {
+    j->claude_dirs = calloc(16, sizeof *j->claude_dirs);
+    if (!j->claude_dirs) abort();
+    for (int i = 0; j->nclaude < 16; i++) {
+        const yc_agent *a = yc_agent_nth(i);
+        if (!a) break;
+        if (a->disabled || a->driver != &YC_DRIVER_CLAUDE || (!a->home && !home)) continue;
+        char *dir = a->home ? yc_printf("%s/skills", a->home) : yc_printf("%s/.claude/skills", home);
+        bool dup = false;
+        for (int k = 0; k < j->nclaude && !dup; k++) dup = !strcmp(j->claude_dirs[k], dir);
+        if (dup) free(dir); else j->claude_dirs[j->nclaude++] = dir;
+    }
+}
 
 static void job_free(skill_job *j) {
     free(j->source); free(j->dest); free(j->tmp); free(j->err); free(j->name); free(j->md); free(j->files);
@@ -172,6 +189,18 @@ static void stage_work(void *u) {
     for (const char *c = name; *c; c++) if (*c == '/' || *c == '\\' || (*c == '.' && c == name)) { j->err = yc_strdup(YC_T("core-skill-bad-name")); return; }
     j->name = yc_strdup(name);
     yc_buf b = { 0 };
+    for (int i = 0; i < j->nclaude; i++) {   /* a link of that name in a Claude folder, pointing elsewhere: asked about */
+        char *at = yc_printf("%s/%s", j->claude_dirs[i], j->name), *mine = yc_printf("%s/%s", j->dest, j->name);
+        uv_fs_t lr;
+        if (uv_fs_readlink(NULL, &lr, at, NULL) == 0 && lr.ptr && strcmp((const char *)lr.ptr, mine)) {
+            char *line = yc_printf("#link\t%s\t%s\n", at, (const char *)lr.ptr);
+            yc_buf_puts(&b, line);
+            free(line);
+        }
+        uv_fs_req_cleanup(&lr);
+        free(at);
+        free(mine);
+    }
     int k = 0;
     list_files(j->tmp, NULL, &b, &k, 0);
     j->files = b.len ? yc_buf_take(&b) : yc_strdup("");
@@ -218,6 +247,8 @@ static void stage_after(void *u, bool ran) {
 }
 
 /* ---- install, remove ---- */
+static void unlink_link(const char *at);
+
 static void install_work(void *u) {
     skill_job *j = u;
     char *slash = strrchr(j->tmp, '/');
@@ -239,6 +270,7 @@ static void install_work(void *u) {
         bool exists = uv_fs_lstat(NULL, &lr, at, NULL) == 0;
         bool is_link = exists && (lr.statbuf.st_mode & 0170000) == 0120000;
         uv_fs_req_cleanup(&lr);
+        if (is_link && j->replace_links) { unlink_link(at); exists = is_link = false; }   /* the person chose to */
         if (!exists) {
             uv_fs_t sl;
             if (uv_fs_symlink(NULL, &sl, final, at, UV_FS_SYMLINK_JUNCTION | UV_FS_SYMLINK_DIR, NULL) == 0) yyjson_mut_arr_add_strcpy(md, links, at);
@@ -409,6 +441,7 @@ void yc_skill_command(int op, const char *s1, const char *role, int i2, int64_t 
                 : folder ? yc_printf("%s/.agents/skills", folder) : home ? yc_printf("%s/.agents/skills", home) : NULL;
         j->source = yc_strdup(s1);
         if (!j->dest) { job_free(j); return; }
+        if (!role_ok && !folder) claude_skill_dirs(j, home);   /* the shared folder: Claude's links looked at (asked about) */
         yc_sched(&(yc_task_opts){ .lane = is_url(s1) ? YC_LANE_NET : YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .seconds = SKILL_CLONE_SECONDS + 10 }, stage_work, stage_after, j);
         return;
     }
@@ -425,19 +458,8 @@ void yc_skill_command(int op, const char *s1, const char *role, int i2, int64_t 
         const char *dflt = strrchr(s1, '/') + 1;
         j->name = yc_strdup(text && m.name[0] ? m.name : dflt);
         bool shared = home && !strncmp(s1, home, strlen(home)) && strstr(s1, "/.agents/skills/.ycode-tmp-");
-        if (shared) {   /* each Claude profile's skills folder: linked to it */
-            j->claude_dirs = calloc(16, sizeof *j->claude_dirs);
-            if (!j->claude_dirs) abort();
-            for (int i = 0; j->nclaude < 16; i++) {
-                const yc_agent *a = yc_agent_nth(i);
-                if (!a) break;
-                if (a->disabled || a->driver != &YC_DRIVER_CLAUDE) continue;
-                char *dir = a->home ? yc_printf("%s/skills", a->home) : yc_printf("%s/.claude/skills", home);
-                bool dup = false;
-                for (int k = 0; k < j->nclaude && !dup; k++) dup = !strcmp(j->claude_dirs[k], dir);
-                if (dup) free(dir); else j->claude_dirs[j->nclaude++] = dir;
-            }
-        }
+        if (shared) claude_skill_dirs(j, home);   /* each Claude profile's skills folder: linked to it */
+        j->replace_links = i2 == 1;
         yc_sched(&(yc_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YC_TASK_KEEP, .serial = "skills.json" }, install_work, done_after, j);
         return;
     }

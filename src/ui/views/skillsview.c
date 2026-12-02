@@ -135,6 +135,7 @@ static struct {
     char source[1024];
     bool staged;                       /* one waits for its confirmation */
     bool update;                       /* it is an update: md its diff, files the ones it changes */
+    bool replace_links;                /* the "#link" lines' links (a Claude folder's, pointing elsewhere) replaced: unticked first */
     char tmp[1024], name[96], where[1024], *md;
     char *files;                       /* "path \t 1" lines */
 } AD;
@@ -148,6 +149,7 @@ void ui_skill_staged(const yc_msg *m) {
     snprintf(AD.where, sizeof AD.where, "%s", m->s4 ? m->s4 : "");
     AD.md = yc_strdup(m->s3 ? m->s3 : "");
     AD.files = m->blob ? yc_strndup(m->blob, m->nblob) : yc_strdup("");
+    AD.replace_links = false;
 }
 
 static void confirm(bool install) {
@@ -155,6 +157,7 @@ static void confirm(bool install) {
     yc_msg *m = yc_msg_new(CMD_SKILL);
     m->i1 = AD.update ? YC_SKILL_UPDATE_APPLY : install ? YC_SKILL_INSTALL : YC_SKILL_DISCARD;
     m->s1 = yc_strdup(AD.tmp);
+    m->i2 = install && AD.replace_links;   /* J31: the links elsewhere replaced, as ticked */
     yc_core_send(m);
     AD.staged = false;
 }
@@ -203,10 +206,11 @@ void ui_skill_dialogs(cui_ctx *ui) {
         float h = si.content_h > 0 && si.content_h < 220 ? si.content_h : 220;
         cui_scroll(ui, .id = "skill-md", .width = CUI_FILL, .height = CUI_PX(h)) { kit_text(ui, AD.md, .small = true, .mono = true, .fill = true); }
         kit_text(ui, AD.update ? TR(skills_update_files) : TR(skills_confirm_files), .small = true, .tone = KIT_TONE_DIM);
-        int scripts = 0, k = 0;
+        int scripts = 0, k = 0, links = 0;
         for (const char *p = AD.files; p && *p && k < STAGED_FILES; k++) {   /* the scripts first: they are what an agent may run */
             const char *e = strchr(p, '\n');
             size_t n = e ? (size_t)(e - p) : strlen(p);
+            if (n > 6 && !strncmp(p, "#link\t", 6)) { k--; links++; p = e ? e + 1 : p + n; continue; }   /* (below) */
             if (n > 2 && p[n - 1] == '1') {   /* a script: marked */
                 char nm[340];
                 snprintf(nm, sizeof nm, "%s  %.*s", TR(skills_script), (int)(n - 2 < 300 ? n - 2 : 300), p);
@@ -219,6 +223,21 @@ void ui_skill_dialogs(cui_ctx *ui) {
         }
         int others = k - scripts;
         if (others > 0) kit_text(ui, TRS(skills_confirm_others, TN("n", others)), .small = true, .tone = KIT_TONE_DIM);
+        for (const char *p = AD.files; links && p && *p;) {   /* a same-named link in a Claude folder pointing elsewhere: replace it? */
+            const char *e = strchr(p, '\n');
+            size_t n = e ? (size_t)(e - p) : strlen(p);
+            if (n > 6 && !strncmp(p, "#link\t", 6)) {
+                char line[1200], at[600] = "", to[600] = "";
+                snprintf(line, sizeof line, "%.*s", (int)(n - 6 < sizeof line - 1 ? n - 6 : sizeof line - 1), p + 6);
+                char *tab = strchr(line, '\t');
+                if (tab) { *tab = 0; home_short(line, at, sizeof at); home_short(tab + 1, to, sizeof to); }
+                char txt[1400];
+                TRF(txt, sizeof txt, skills_link_elsewhere, TS("at", at), TS("to", to));
+                kit_text(ui, txt, .small = true, .tone = KIT_TONE_WARNING, .fill = true);
+            }
+            p = e ? e + 1 : p + n;
+        }
+        if (links) kit_checkbox(ui, "replace-links", TR(skills_replace_links), &AD.replace_links);
         kit_dialog_footer(ui) {
             if (kit_button(ui, "Cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) confirm(false);
             if (kit_button(ui, "Install", AD.update ? TR(skills_update_apply) : TR(skills_install), KIT_BUTTON_PRIMARY, true)) confirm(true);
@@ -249,6 +268,12 @@ void ui_skill_test_add_for(const char *source, bool project, const char *role) {
 const char *ui_skill_test_update_diff(void) { return AD.staged && AD.update ? AD.md : NULL; }   /* self test: an update offered, its diff */
 bool ui_skill_test_staged(char *name, size_t cap) { if (AD.staged) snprintf(name, cap, "%s", AD.name); return AD.staged; }
 void ui_skill_test_confirm(bool install) { if (AD.staged) confirm(install); }
+int ui_skill_test_links_asked(void) {   /* self test: the staged one's "#link" lines (links elsewhere asked about) */
+    int n = 0;
+    for (const char *p = AD.staged ? AD.files : NULL; p && (p = strstr(p, "#link\t")); p += 6) n++;
+    return n;
+}
+void ui_skill_test_replace_links(bool on) { AD.replace_links = on; }
 
 void ui_skills_page(cui_ctx *ui) {
     int64_t root = model_current_root();

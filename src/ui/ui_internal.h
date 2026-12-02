@@ -716,6 +716,8 @@ void ui_skill_test_add_for(const char *source, bool project, const char *role); 
 void ui_skill_test_enable(const char *name, bool on);   /* J32 */
 bool ui_skill_test_off(const char *name);
 void ui_skill_test_confirm(bool install);
+int ui_skill_test_links_asked(void);       /* self test: links elsewhere the confirmation asks about */
+void ui_skill_test_replace_links(bool on);  /* self test: its checkbox */
 int ui_skills_test(void);
 void ui_role_dialog(cui_ctx *ui);
 void ui_role_test_save(const char *name, const char *agent, const char *background);

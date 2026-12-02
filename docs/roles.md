@@ -76,7 +76,8 @@
 
 - **监视技能文件夹**（12-02）：`RK_SKILLS` 有订阅时（`res.c` 的 `WATCH_SKILLS`，计数），`skills.c` 用 `uv_fs_event` 盯着每个存在的技能文件夹（家目录下，不在任何 root 里，所以不走 root 的监视），有变化 300 ms 后重读；最后一个订阅走了就关掉（每个监视单独分配，关完释放，再订阅不会碰到还在关的）。自测 SKILLS 手建一个技能文件夹，等它出现在列表里（`watched`）。
 - **更新**（12-02，J31）：ycode 装的技能一行多一个“更新”（`CMD_SKILL` 的 `UPDATE`）：在它的文件夹里 `git fetch --depth 1 origin`（NET 车道，可以取消），比 `HEAD` 和 `FETCH_HEAD`；一样就说“已经是最新的”，不一样就把 diff（最多 64 KB，多了截断并说明）和改动的文件（脚本按扩展名标出）用 `EV_SKILL_STAGED`（`i2` 1）给确认框，标题“更新 X？”；确认后 `UPDATE_APPLY`：先看 `git status`，改过就不动并说明（免得冲掉手改的），干净就 `git reset --hard FETCH_HEAD`。不是从 git 装的（复制来的文件夹）说没有地方可以更新。装的来源多认 `file://`（本机的仓库）。自测 SKILLUPDATE：两次运行，中间给源仓库加一个提交（截图 `skill-update`）。
-- 正在跑的 agent 自己报的技能合进表；指向别处的链接问要不要换。
+- **指向别处的链接问要不要换**（12-02）：装进总目录时，暂存那一步看每个 Claude 档案的技能文件夹里有没有同名、指向别处的链接，有就在暂存的文件列表里加一行 `#link \t 位置 \t 指向`；确认框列出它们（警告色）和一个默认不勾的“换成链接到这个技能”；勾了 `INSTALL` 的 i2 是 1，装的时候先删掉那个链接再建 ycode 的（记进 `skills.json`，删除技能时一起删）。不勾照旧：留着、装完说一句。自测 SKILLS 的 `asked`（run.sh 先放一个指向别处的 newone 链接，勾上后它指向总目录里的）。
+- 正在跑的 agent 自己报的技能合进表：见下一节。
 - J32 按会话停用、J33 按角色限定：要先在真实的 Claude（`--settings` 里的 `skillOverrides`、`--plugin-dir`）和 Codex（`thread/start` 的 `config` 里的 `skills.config`、`skills/extraRoots/set`）上核对，会用额度。
 
 ## 第 6 步：bot 引用角色（2026-12-01）

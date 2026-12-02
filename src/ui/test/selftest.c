@@ -2439,7 +2439,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         if (getenv("YCODE_SELFTEST_SKILLS") && yc_now() - S.step_t > 1.5) {
             /* batch 8 step 4 (J30): in a fake home (tests/run.sh), the Skills page lists the shared folder's skill once with
              * Claude's link to it, and Codex's own (shot skills) */
-            static int phase, listed, staged, installed, linked, removed, watched;
+            static int phase, listed, staged, installed, linked, removed, watched, asked;
             static double at;
             if (phase == 0) { ui_settings_open(SET_PAGE_SKILLS); at = yc_now(); phase = 1; break; }
             if (phase == 1) {
@@ -2460,17 +2460,18 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 3) {
                 if (STILL_WAITING(!ui_skill_test_staged(nm, sizeof nm), at, 15)) break;
                 staged = !strcmp(nm, "newone");
+                asked = ui_skill_test_links_asked();   /* tests/run.sh left a "newone" link in Claude's folder pointing elsewhere */
                 if (yc_now() - at < 0.6) break;
                 shot("skills-confirm");
                 phase = 4; break;
             }
-            if (phase == 4) { if (S.shot_pending) break; ui_skill_test_confirm(true); at = yc_now(); phase = 5; break; }
+            if (phase == 4) { if (S.shot_pending) break; ui_skill_test_replace_links(true); ui_skill_test_confirm(true); at = yc_now(); phase = 5; break; }
             if (phase == 5) {   /* installed: listed, and linked for Claude */
                 if (STILL_WAITING(ui_skills_test() < 3, at, 15)) break;
                 installed = ui_skills_test() == 3;
                 char *ln = yc_printf("%s/.claude/skills/newone", getenv("HOME"));
-                uv_fs_t lr;
-                linked = uv_fs_lstat(NULL, &lr, ln, NULL) == 0 && (lr.statbuf.st_mode & 0170000) == 0120000;
+                uv_fs_t lr;   /* (replaced: now to the shared folder's) */
+                linked = uv_fs_readlink(NULL, &lr, ln, NULL) == 0 && lr.ptr && strstr((const char *)lr.ptr, "/.agents/skills/newone");
                 uv_fs_req_cleanup(&lr);
                 free(ln);
                 yc_msg *m = yc_msg_new(CMD_SKILL);
@@ -2506,8 +2507,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 ui_settings_test_close();
                 phase = 7; break;
             }
-            fprintf(stderr, "selftest: skills listed=%d staged=%d installed=%d linked=%d removed=%d watched=%d\n", listed, staged, installed, linked, removed,
-                    watched);
+            fprintf(stderr, "selftest: skills listed=%d staged=%d installed=%d linked=%d removed=%d watched=%d asked=%d\n", listed, staged, installed, linked, removed,
+                    watched, asked);
             clear_env("YCODE_SELFTEST_SKILLS");
             S.step_t = yc_now() - 1.0;
             break;
