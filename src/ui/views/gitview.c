@@ -603,17 +603,12 @@ static void other_repos(cui_ctx *ui, int64_t root) {
  * the name, "Current" or the branch, at the right the changes, or merged / commits ahead */
 typedef struct { char name[128], branch[96], right[48]; bool current, hovered, external; } tree_paint;
 
-static void icon_worktree(cui_ctx *ui, float cx, float cy, cui_color c) {   /* two linked boxes */
-    cui_draw_rect_border(ui, (cui_rect){ cx - 6, cy - 6, 6.5f, 6.5f }, CUI_CORNERS(1.5f), (cui_color){ 0, 0, 0, 0 }, c, 1.2f);
-    cui_draw_rect_border(ui, (cui_rect){ cx - 0.5f, cy - 0.5f, 6.5f, 6.5f }, CUI_CORNERS(1.5f), (cui_color){ 0, 0, 0, 0 }, c, 1.2f);
-}
-
 static void paint_tree(cui_ctx *ui, cui_rect r, void *user) {
     const tree_paint *w = user;
     const yc_palette *p = ui_pal();
     kit_row_band(ui, r, false, false, w->hovered);
     float cy = r.y + r.h / 2, x = r.x + 30 + KIT_CHILD_INDENT, ty = ui_text_top(ui, CUI_FONT_BODY, UI_FONT, r.y, r.h);   /* a level in from "Worktrees" */
-    icon_worktree(ui, x, cy, ui_c(w->current ? p->accent : p->text_muted));
+    ui_icon_worktree(ui, x, cy, ui_c(w->current ? p->accent : p->text_muted));
     x += 14;
     cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, (cui_vec2){ x, ty }, ui_c(p->text), w->name, -1);
     x += cui_measure_text(ui, CUI_FONT_BODY, UI_FONT, w->name, -1).width + 8;

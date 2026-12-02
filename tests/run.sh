@@ -1641,7 +1641,7 @@ grep -q "selftest: indent .*ok=1" <<<"$LAST" && echo "ok    thread rows indented
 # worktree step 3: the branch prefix and the location from the settings (a run without YCODE_WORKTREES_DIR: the setting counts)
 out=$(env -u YCODE_WORKTREES_DIR YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_TEST_WT_LOCATION="$WORK/wt-set" YCODE_SELFTEST_WTPREFS=1 "$BIN" 2>&1)
-if grep -q "selftest: wtprefs branch_ok=1 where_ok=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+if grep -q "selftest: wtprefs branch_ok=1 where_ok=1 icon=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    worktree: branch prefix and location from the settings"
 else echo "FAIL  worktree settings"; grep "selftest: wtprefs\|Sanitizer\|ERROR\|gave up" <<<"$out" | head -4; keep_out $LINENO; fail=1; fi
 # worktree step 3: a project that is itself a linked worktree: "new worktree" not offered, why said (shot wt-cannot)

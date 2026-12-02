@@ -519,6 +519,11 @@ void ui_icon_discard(cui_ctx *ui, float cx, float cy, cui_color c) {
 /* a branch, small (Winc's branch_small): the git shape at 0.56 */
 void ui_icon_branch(cui_ctx *ui, float cx, float cy, cui_color c) { ui_icon_git(ui, cx, cy, 0.8f, c); }
 
+void ui_icon_worktree(cui_ctx *ui, float cx, float cy, cui_color c) {   /* two linked boxes (the Git view's worktrees, the status bar) */
+    cui_draw_rect_border(ui, (cui_rect){ cx - 6, cy - 6, 6.5f, 6.5f }, CUI_CORNERS(1.5f), (cui_color){ 0, 0, 0, 0 }, c, 1.2f);
+    cui_draw_rect_border(ui, (cui_rect){ cx - 0.5f, cy - 0.5f, 6.5f, 6.5f }, CUI_CORNERS(1.5f), (cui_color){ 0, 0, 0, 0 }, c, 1.2f);
+}
+
 /* a folder's outline, 13 x 11 (the add-folder icon's folder, no plus) */
 void ui_icon_folder_line(cui_ctx *ui, float cx, float cy, cui_color c) {
     float left = cx - 6.5f, top = cy - 5.5f, right = cx + 6.5f, bottom = cy + 5.5f, r = 1.5f, shoulder = top + 2.0f;

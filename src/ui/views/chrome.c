@@ -490,6 +490,7 @@ typedef struct {
     bool terminal, terminal_on;   /* the terminal's switch (a thread to open it in), and whether it shows */
     int running_item;             /* the item that counts running agents, -1 none: a click lists them */
     int branch_item;              /* the branch, -1 none: drawn with its icon and a chevron, a click opens the branch card */
+    bool branch_wt;               /* worktree step 3: the folder is a thread's worktree: the worktree icon instead of the branch's */
     int warn_item;                /* F11: the usage limits at LIMIT_WARN or more, -1 none: in the warning's color */
     bool branch_open;
     int hover;            /* SB_* under the pointer */
@@ -562,7 +563,8 @@ static void paint_status(cui_ctx *ui, cui_rect bar, void *user) {
             if (on) cui_draw_rect(ui, bp, CUI_CORNERS(UI_RADIUS_ROW), ui_c(p->hover));
             yc_color bc = on ? p->text : p->text_muted;
             cui_color c = ui_c(yc_alpha(bc, bc.a * s->fade[i]));
-            ui_icon_branch(ui, right + 5, icy, c);
+            if (s->branch_wt) ui_icon_worktree(ui, right + 5, icy, c);
+            else ui_icon_branch(ui, right + 5, icy, c);
             cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ right + 14, ty }, c, s->items[i], -1);
             ui_icon_chevron(ui, right + 14 + cw + 8, icy, 5, 1.57079633f, ui_c(p->text_dim));
             sb_hits[SB_BRANCH] = bp;
@@ -598,6 +600,9 @@ static void paint_status(cui_ctx *ui, cui_rect bar, void *user) {
 static bool status_file;   /* self test: the file's items were in the bar last frame */
 bool ui_chrome_test_status_file(void) { return status_file; }
 
+static bool status_wt;   /* self test: the status bar's branch drawn as a worktree's last frame */
+bool ui_chrome_test_status_wt(void) { return status_wt; }
+
 static void status_bar(cui_ctx *ui) {
     status_file = false;
     status_paint s;
@@ -617,7 +622,11 @@ static void status_bar(cui_ctx *ui) {
     if (pr) snprintf(s.crumbs[s.ncrumbs++], sizeof s.crumbs[0], "%s", pr->name);
     ui_doc_status d;
     int busy = 0;   /* the design's first item on the right, whatever the tab: the agents running anywhere */
-    for (int i = 0; i < M.nthreads; i++) busy += ui_thread_busy(M.threads[i]);
+    for (int i = 0; i < M.nthreads; i++) {
+        busy += ui_thread_busy(M.threads[i]);
+        if (M.threads[i]->root == sroot && M.threads[i]->worktree) s.branch_wt = true;
+    }
+    status_wt = s.branch_wt;
     if (busy) {
         s.running_item = s.nitems;
         TRF(s.items[s.nitems++], sizeof s.items[0], status_running, TN("n", busy));

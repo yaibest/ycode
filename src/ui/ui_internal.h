@@ -128,6 +128,7 @@ void ui_icon_checkbox(cui_ctx *ui, float cx, float cy, int state, cui_color acce
 void ui_icon_open_file(cui_ctx *ui, float cx, float cy, cui_color c);
 void ui_icon_discard(cui_ctx *ui, float cx, float cy, cui_color c);
 void ui_icon_branch(cui_ctx *ui, float cx, float cy, cui_color c);
+void ui_icon_worktree(cui_ctx *ui, float cx, float cy, cui_color c);   /* two linked boxes */
 void ui_icon_folder_line(cui_ctx *ui, float cx, float cy, cui_color c);
 void ui_icon_history(cui_ctx *ui, float cx, float cy, cui_color c);
 void ui_icon_filter(cui_ctx *ui, float cx, float cy, cui_color c);
@@ -660,7 +661,8 @@ void ui_composer_test_send(ui_thread *t);                                       
 int ui_chat_test_driven_rows(void);   /* self test: the activity bar's rows of driven threads built last frame */
 int ui_chat_test_sub_list(void);   /* self test: rows of the panel's children list built last frame (J19) */
 bool ui_composer_test_direct_hint(void);
-bool ui_composer_test_wt_no(void);   /* self test: the draft's folder cannot make a worktree (RK_WTCAN), so said */   /* self test: "ycode gives this to X directly" shown last frame (J12) */
+bool ui_composer_test_wt_no(void);
+bool ui_chrome_test_status_wt(void);   /* self test: the status bar's branch shown as a worktree's (step 3) */   /* self test: the draft's folder cannot make a worktree (RK_WTCAN), so said */   /* self test: "ycode gives this to X directly" shown last frame (J12) */
 void ui_composer_test_pick(ui_thread *t, const char *category, int k);   /* a config choice made as the composer would */                       /* the empty thread's line as last drawn */
 void ui_composer_test_pick_other(ui_thread *t, const char *agent, const char *model);   /* another agent's model, as its menu item */
 void ui_chat_test_toggle_group(int64_t thread);         /* the thread's last run opens or closes as a click would */

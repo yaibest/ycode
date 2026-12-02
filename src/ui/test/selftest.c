@@ -1390,7 +1390,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         if (getenv("YCODE_SELFTEST_WTPREFS") && yc_now() - S.step_t > 1.5) {
             /* worktree step 3: the branch prefix and the location set (the settings' text fields); a worktree thread made: its
              * branch starts with the prefix, its folder is under the location; both back to their defaults after */
-            static int phase, branch_ok, where_ok;
+            static int phase, branch_ok, where_ok, icon;
             static double at;
             static int64_t th;
             const char *where = getenv("YCODE_TEST_WT_LOCATION");
@@ -1415,11 +1415,16 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 branch_ok = w && w->branch && !strncmp(w->branch, "agent/", 6);
                 where_ok = w && w->worktree && !strncmp(w->worktree, where, strlen(where));
                 if (!branch_ok || !where_ok) fprintf(stderr, "selftest: wtprefs branch=%s folder=%s\n", w && w->branch ? w->branch : "-", w && w->worktree ? w->worktree : "-");
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {   /* the status bar's branch item with the worktree's icon */
+                if (yc_now() - at < 0.5) break;
+                icon = ui_chrome_test_status_wt();
                 ui_pref_set_text(PREF_TEXT_WT_PREFIX, NULL);
                 ui_pref_set_text(PREF_TEXT_WT_LOCATION, NULL);
                 phase = 9; break;
             }
-            fprintf(stderr, "selftest: wtprefs branch_ok=%d where_ok=%d\n", branch_ok, where_ok);
+            fprintf(stderr, "selftest: wtprefs branch_ok=%d where_ok=%d icon=%d\n", branch_ok, where_ok, icon);
             clear_env("YCODE_SELFTEST_WTPREFS");
             S.step_t = yc_now() - 1.6;
             break;
