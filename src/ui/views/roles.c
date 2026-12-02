@@ -331,7 +331,13 @@ void ui_roles_page(cui_ctx *ui) {
         const ui_role *r = &roles[i];
         const ui_agent *a = model_agent(r->agent);
         cui_push_id_int(ui, i);
-        kit_setting_begin_ex(ui, "role", r->name, &(kit_setting_opts){ .description = a ? a->name : TR(role_agent_missing) });
+        char desc[300];   /* its agent, and why it cannot run now (not installed, switched off, a variable it needs) */
+        if (!a) snprintf(desc, sizeof desc, "%s", TR(role_agent_missing));
+        else if (a->disabled) snprintf(desc, sizeof desc, "%s \xc2\xb7 %s", a->name ? a->name : a->id, TR(role_agent_off));
+        else if (!a->installed) snprintf(desc, sizeof desc, "%s \xc2\xb7 %s", a->name ? a->name : a->id, TR(role_agent_not_installed));
+        else if (!a->available && a->missing) TRF(desc, sizeof desc, role_agent_needs, TS("agent", a->name ? a->name : a->id), TS("var", a->missing));
+        else snprintf(desc, sizeof desc, "%s", a->name ? a->name : a->id);
+        kit_setting_begin_ex(ui, "role", r->name, &(kit_setting_opts){ .description = desc });
         cui_row(ui, .gap = 12, .align = CUI_ALIGN_CENTER) {
             if (kit_link(ui, "edit", TR(role_edit))) dialog_open(r->id);
             if (kit_link(ui, "delete", TR(role_delete))) {
