@@ -497,6 +497,8 @@ void ui_editor_test_insert(int line, const char *text);   /* self test: typed, n
 int ui_editor_test_park_max(int n);   /* self test: the park area this small (A3); returns how many were pushed out since the last call */
 void ui_editor_test_find(const char *q, const char *repl, int *found, int *left);   /* self test */
 void ui_editor_test_find_open(const char *q);   /* bench: the find bar open on q */
+void ui_editor_test_find_frame(const char *q);   /* self test: the bar open on q, searched the frame's way */
+int ui_editor_test_find_count(bool *out);        /* self test: its matches (-1: not for this query), *out a search out */
 void ui_editor_test_undo(void);
 bool ui_editor_contains(const char *s);
 bool ui_editor_focused(void);

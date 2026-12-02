@@ -1717,7 +1717,7 @@ static void editor_frame(cui_ctx *ui) {
             if (kit_button(ui, "Keep mine", TR(editor_keep_mine), KIT_BUTTON_GHOST, true)) { yc_replace(&D.base, D.theirs); free(D.theirs); D.theirs = NULL; }
         }
     }
-    if (FD.open) find_update();
+    if (FD.open) { ed_an_collect(); find_update_frame(); }
     cui_canvas_result r;
     cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_FILL) {
         id = cui_make_id(ui, "editor");   /* the canvas's own id: the stack box may scope ids */
@@ -2057,6 +2057,10 @@ void ui_editor_test_find(const char *q, const char *repl, int *found, int *left)
     replace_all();
     *left = FD.n;
 }
+
+/* self test FINDBIG: the bar open on q as typing it would leave it (searched the frame's way); its count, a search out */
+void ui_editor_test_find_frame(const char *q) { FD.open = true; snprintf(FD.query, sizeof FD.query, "%s", q); }
+int ui_editor_test_find_count(bool *out) { *out = FD.pend_gen != 0; return FD.last_text == D.text && !strcmp(FD.last, FD.query) ? FD.n : -1; }
 
 void ui_editor_test_find_open(const char *q) {   /* bench typefind: the find bar open on q (nothing replaced) */
     find_open(true);

@@ -67,6 +67,27 @@ void ed_an_collect(void) {
     while (ed_an_take(&r)) {
         ed_doc *d = doc_of(r.uid);
         unsigned long v = d && d->hist ? yc_history_version(d->hist) : 0;
+        if (r.has_find) {   /* U12: the find bar's matches; for its latest submission only (its text may have moved on since:
+                             * kept, as the old ones were, and searched again once typing stops) */
+            ed_fd_state *f = d ? &d->fd : NULL;
+            if (f && f->pend_gen == r.find_gen && f->pend_text == d->text) {
+                free(f->at); free(f->len); free(f->rows);
+                f->at = r.at; f->len = r.len; f->rows = r.rows;
+                f->n = r.nfind; f->nrows = f->rows_cap = r.nrows;
+                r.at = r.len = r.rows = NULL;
+                f->bad = false;
+                snprintf(f->last, sizeof f->last, "%s", f->pend_q);
+                f->last_flags = f->pend_flags;
+                f->last_version = r.ver;
+                f->last_text = d->text;
+                f->pend_gen = 0;
+                size_t from = d->caret < d->anchor ? d->caret : d->anchor;   /* the current one: the first at or after the caret */
+                f->cur = f->n ? 0 : -1;
+                for (int k = 0; k < f->n; k++) if (f->at[k] >= from) { f->cur = k; break; }
+            }
+            ed_an_result_free(&r);
+            continue;
+        }
         if (!d || r.ver != v) { if (d && d->an_pending == r.ver) d->an_pending = 0; ed_an_result_free(&r); continue; }
         ed_doc *was = ed;
         ed = d;
@@ -80,6 +101,8 @@ void ed_an_collect(void) {
 
 double ui_editor_blocks_max;   /* the longest the UI thread spent on it in a frame (the bench reads it, U12) */
 static uint64_t uid_next;
+
+uint64_t ed_doc_uid(void) { if (!D.uid) D.uid = ++uid_next; return D.uid; }
 
 /* D's blocks (and, asked, its symbols) for its text now: at once for a small text; else a job for the analysis thread
  * once the text has not changed for AN_SETTLE (at once when it has none yet), the last ones shown meanwhile. Blocks only

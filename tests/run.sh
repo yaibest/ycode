@@ -1523,6 +1523,17 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: wtupdate done=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    worktree: updated to its base"
 else echo "FAIL  worktree: updated to its base"; grep "selftest: wtupdate\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+# U12: a find bar's search of a text over 64 KB on the analysis thread: its count back, a match typed counted once
+# typing stops, out on the thread both times (runs=2)
+python3 -c "
+import sys
+open(sys.argv[1], 'w').write(''.join('line %d with a needle in it\\n' % i for i in range(5000)))" "$WORK/proj/big.txt"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=big.txt YCODE_SELFTEST_FINDBIG=1 "$BIN" 2>&1)
+rm -f "$WORK/proj/big.txt"
+if grep -q "selftest: findbig first=5000 after=5001 out=1 runs=2" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    editor: a big text's find on the analysis thread"
+else echo "FAIL  editor: a big text's find"; grep "selftest: findbig\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # U12: two panes showing two files, both find bars open: no search runs again frame after frame (each document its
 # own find state). Shot find-panes
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \

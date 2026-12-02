@@ -119,6 +119,7 @@ bool ui_bench_step(cui_ctx *ui) {
         ui_editor_test_type(ui, "x");
         if (B.n < BENCH_FRAMES) return false;
         report_p95(what);
+        { extern long ed_find_runs; fprintf(stderr, "bench: %s-searches %ld\n", what, ed_find_runs); }
         fprintf(stderr, "bench: type-blocks %.2f ms (the longest scan for folding blocks)\n", ui_editor_blocks_max * 1000);
         for (int i = 0; i < BENCH_FRAMES + 2; i++) ui_editor_test_undo_one();   /* the file as it was: nothing is saved */
     } else if (!strcmp(what, "thread")) {

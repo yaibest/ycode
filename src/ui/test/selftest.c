@@ -1361,16 +1361,22 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             static double at;
             if (!t) break;
             if (phase == 0) {
-                for (int i = 0; i < 70; i++) { char rel[32]; snprintf(rel, sizeof rel, "many/f%02d.txt", i); ui_tab_open_file(t->root, rel, false); }
+                int64_t at_root = model_root_by_path(getenv("YCODE_SELFTEST"));
+                for (int i = 0; i < 70; i++) { char rel[32]; snprintf(rel, sizeof rel, "many/f%02d.txt", i); ui_tab_open_file(at_root ? at_root : t->root, rel, false); }
                 tabs = M.ntabs;
                 said = M.toast_text && !strcmp(M.toast_text, TR(tabs_too_many));
                 for (int i = M.ntabs - 1; i >= 0; i--) if (M.tabs[i].kind == TAB_FILE && M.tabs[i].path && !strncmp(M.tabs[i].path, "many/", 5)) ui_tab_close(i);
-                ui_show_files(t->root);   /* (the files panel on this project: another may have been shown) */
-                M.files.open = realloc(M.files.open, sizeof(char *) * (size_t)(M.files.nopen + 1));
-                M.files.open[M.files.nopen++] = yc_strdup("big");
+                ui_tab_open_file(at_root ? at_root : t->root, "README.md", false);   /* the project's own folder current (t may be in a worktree): the panel follows it */
                 at = yc_now(); phase = 1; break;
             }
             if (phase == 1) {
+                if (yc_now() - at < 0.5) break;
+                ui_show_files(model_current_root());
+                M.files.open = realloc(M.files.open, sizeof(char *) * (size_t)(M.files.nopen + 1));
+                M.files.open[M.files.nopen++] = yc_strdup("big");
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {
                 more = ui_files_test_more("big", &listed);
                 if (STILL_WAITING(more <= 0, at, 20)) break;
                 phase = 9; break;
@@ -2911,6 +2917,39 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             fprintf(stderr, "selftest: rename picked=%d renamed=%d ghost=%d took=%d\n", picked, renamed, ghost_ok, took);
             clear_env("YCODE_SELFTEST_RENAME");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_FINDBIG") && yc_now() - S.step_t > 1.5) {
+            /* U12: big.txt (over 64 KB, 5000 lines with "needle" once each): the bar's search goes to the analysis thread,
+             * its count back (5000); one more typed: counted once typing stops (5001); the UI thread searched neither */
+            static int phase, first, after, wasout;
+            static double at;
+            static long runs0;
+            bool out = false;
+            int n = ui_editor_test_find_count(&out);
+            wasout |= out;
+            if (phase == 0) {
+                if (!ui_editor_shows()) break;
+                runs0 = ui_editor_find_runs();
+                ui_editor_test_find_frame("needle");
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if (STILL_WAITING(out || n < 0, at, 5)) break;
+                first = n;
+                ui_editor_test_caret(0, 0);
+                ui_editor_test_type(ui, "needle ");
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {
+                if (STILL_WAITING(out || n != first + 1, at, 5)) break;
+                after = n;
+                ui_editor_test_undo_one();   /* (nothing saved) */
+                phase = 3; break;
+            }
+            fprintf(stderr, "selftest: findbig first=%d after=%d out=%d runs=%ld\n", first, after, wasout, ui_editor_find_runs() - runs0);
+            clear_env("YCODE_SELFTEST_FINDBIG");
             S.step_t = yc_now() - 1.0;
             break;
         }

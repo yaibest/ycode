@@ -18,6 +18,7 @@ void find_clear(void) {
     FD.cur = -1;
     FD.last[0] = 0;
     FD.last_text = NULL;
+    FD.pend_gen = 0;
 }
 
 
@@ -49,6 +50,7 @@ static bool find_hit(void *user, int line, const char *text, size_t n, size_t co
 void find_update(void) {
     unsigned long v = D.hist ? yc_history_version(D.hist) : 0;
     if (FD.last_text == D.text && FD.last_version == v && FD.last_flags == FD.flags && !strcmp(FD.last, FD.query)) return;
+    FD.pend_gen = 0;   /* searched here: one still out is not wanted */
     free(FD.at);
     free(FD.len);
     FD.at = FD.len = NULL;
@@ -72,6 +74,40 @@ void find_update(void) {
     /* the current one: the first at or after the caret */
     FD.cur = FD.n ? 0 : -1;
     for (int k = 0; k < FD.n; k++) if (FD.at[k] >= (D.caret < D.anchor ? D.caret : D.anchor)) { FD.cur = k; break; }
+}
+
+/* each frame (U12): a large text's search out on the analysis thread: at once for a new query or toggle, FIND_SETTLE
+ * after typing stops for an edit, the matches it had shown meanwhile (the ones past the text's end dropped). Small texts,
+ * and the bar's own actions (next, replace), search here at once (find_update) */
+void find_update_frame(void) {
+    unsigned long v = D.hist ? yc_history_version(D.hist) : 0;
+    bool same_q = FD.last_flags == FD.flags && !strcmp(FD.last, FD.query);
+    if (FD.last_text == D.text && FD.last_version == v && same_q) return;
+    size_t n = D.text ? yc_text_len(D.text) : 0;
+    if (!FD.query[0] || n <= AN_INLINE || n > EDIT_MAX) { FD.pend_gen = 0; find_update(); return; }
+    if (FD.pend_gen && FD.pend_ver == v && FD.pend_text == D.text && FD.pend_flags == FD.flags && !strcmp(FD.pend_q, FD.query)) return;   /* out */
+    double now = yc_now();
+    if (v != FD.edit_ver) { FD.edit_ver = v; FD.edit_at = now; }
+    if (same_q && FD.last_text == D.text && now - FD.edit_at < FIND_SETTLE) {   /* typing: the old matches, the ones still inside */
+        while (FD.n && FD.at[FD.n - 1] + FD.len[FD.n - 1] > n) FD.n--;
+        int lines = yc_text_lines(D.text);
+        while (FD.nrows && FD.rows[FD.nrows - 1] >= (size_t)lines) FD.nrows--;
+        if (FD.cur >= FD.n) FD.cur = FD.n - 1;
+        cui_request_wakeup(D.ui, (float)(FIND_SETTLE - (now - FD.edit_at)) + 0.01f);
+        return;
+    }
+    yc_search_pat *pat = yc_search_pat_new(FD.query, FD.flags);
+    if (!pat) { FD.pend_gen = 0; find_update(); return; }   /* (says it does not parse) */
+    static unsigned long gen_next;
+    unsigned long gen = ++gen_next;
+    char *all = yc_text_dup(D.text, 0, n);
+    if (!ed_an_find(ed_doc_uid(), v, all, n, pat, gen)) { FD.pend_gen = 0; find_update(); return; }   /* no thread: here */
+    ed_find_runs++;
+    FD.pend_gen = gen;
+    FD.pend_ver = v;
+    FD.pend_text = D.text;
+    FD.pend_flags = FD.flags;
+    snprintf(FD.pend_q, sizeof FD.pend_q, "%s", FD.query);
 }
 
 void find_step(int dir) {
@@ -161,7 +197,7 @@ static int find_field(cui_ctx *ui, const char *id, char *buf, size_t cap, const 
 void find_bar(cui_ctx *ui, cui_id editor_id) {
     const yc_palette *p = ui_pal();
     float w = D.area.w - 48 < SEARCH_W ? D.area.w - 48 : SEARCH_W;
-    find_update();
+    find_update_frame();   /* (a large text's: on the analysis thread, U12) */
     bool can_step = FD.n > 0, can_replace = !D.read_only;
     cui_row(ui, .width = CUI_FILL, .justify = CUI_JUSTIFY_END, .pad_top = 8, .pad_right = UI_SCROLLBAR_HIT + 8) {
         cui_column(ui, .width = CUI_PX(w), .bg = ui_c(p->popup_bg), .border = 1, .border_color = ui_over(p->popup_bg, p->popup_border),

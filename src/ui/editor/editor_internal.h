@@ -62,6 +62,12 @@ typedef struct {
     int last_flags;
     unsigned long last_version;
     const yc_text *last_text;
+    /* U12: a large text's search out on the analysis thread (pend_gen 0: none); the matches above shown till it is back */
+    unsigned long pend_gen, pend_ver, edit_ver;
+    const yc_text *pend_text;
+    char pend_q[256];
+    int pend_flags;
+    double edit_at;                /* when its text last changed (a search waits FIND_SETTLE after typing) */
 } ed_fd_state;
 
 /* the words of a document, for word completion (complete.c): sorted, each with its count */
@@ -187,7 +193,8 @@ typedef struct { int key; bool shift, alt, cmd; const char *text; size_t n; } ed
 /* ---- the analysis thread (analysis.c, U12) ---- */
 #define AN_INLINE (64u << 10)   /* texts this small: worked out at once on the UI thread (about a tenth of a ms) */
 #define AN_SETTLE 0.3           /* a larger one: after its text has not changed for this long (the old result shown meanwhile) */
-typedef struct { uint64_t uid; unsigned long ver; bool has_blocks, has_syms; yc_fold *blk; int nblk; yc_symbol *syms; int nsyms;
+typedef struct { uint64_t uid; unsigned long ver; bool has_find; unsigned long find_gen; size_t *at, *len, *rows; int nfind, nrows;
+                 bool has_blocks, has_syms; yc_fold *blk; int nblk; yc_symbol *syms; int nsyms;
                  yc_problem *probs; int nprobs; ed_words words; } ed_an_result;   /* probs, words: with the blocks */
 #define ED_PROBLEMS 256   /* problems kept a document (lint); past them the rest not shown */
 int ed_lint(const char *text, size_t n, const yc_language *lang, const char *path, unsigned flags, yc_problem **out);
@@ -203,6 +210,9 @@ bool ed_fix_problems(void);    /* edmenu.c: the problems into the composer of th
 /* text is taken (freed by the analysis); false: no thread (it was freed: work it out inline) */
 bool ed_an_submit(uint64_t uid, unsigned long ver, char *text, size_t n, const yc_language *lang, const yc_language *sym_lang,
                   bool blocks, bool syms, const char *path, unsigned lint_flags);
+bool ed_an_find(uint64_t uid, unsigned long ver, char *text, size_t n, struct yc_search_pat *pat, unsigned long gen);   /* U12: owns text, pat (freed when false) */
+uint64_t ed_doc_uid(void);            /* fold.c: D's id for the analysis thread (given the first time) */
+#define FIND_SETTLE 0.15              /* a large text's search: this long after its text last changed (at once for a new query) */
 bool ed_an_take(ed_an_result *out);   /* a finished result, the UI thread's to keep or free */
 void ed_an_result_free(ed_an_result *r);
 long ed_an_runs(void);
@@ -220,6 +230,7 @@ extern int parked_dropped;
 
 void find_clear(void);
 void find_update(void);
+void find_update_frame(void);   /* each frame: a large text searched on the analysis thread (U12) */
 void find_step(int dir);
 void find_open(bool replace);
 void close_doc(void);
