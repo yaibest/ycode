@@ -2,7 +2,12 @@
  * loop (yc_skills_dirs: the agent catalog is the loop's), the scan runs on the IO lane: each folder's sub-folders with
  * a SKILL.md (its first 8 KB parsed), each one a link or not (and where to). A skill seen in several folders is one
  * row, its readers joined. At most YC_SKILLS_MAX rows ("more" counts the rest). JSON:
- *   {"skills": [{"name", "description", "path", "dirs": [..], "agents": [..], "link", "target", "no_model"}], "more": N} */
+ *   {"skills": [{"name", "description", "path", "dirs": [..], "agents": [..], "link", "target", "no_model", "reported",
+ *   "source"}], "more": N}
+ * What a running agent reported itself (J30: Codex's skills/list, Claude's commands that are not built in) is merged in:
+ * a row it names gets "reported" (who); one only it knows is a row of its own when its driver says it is a skill
+ * (Codex's always; Claude's from a plugin or claude.ai, not "(user)" / "(project)": those are folders scanned here, or
+ * a command), its "source" said. Kept in memory per agent (REPORTED_AGENTS, REPORTED_BYTES each). */
 #include "core/core_internal.h"
 #include "core/agent/skills.h"
 #include "core/res.h"
@@ -15,6 +20,44 @@
 #include <yyjson.h>
 
 #define DIRS_MAX 32
+#define REPORTED_AGENTS 16      /* agents whose last report is kept; past it the oldest goes */
+#define REPORTED_BYTES 65536    /* one agent's report; past it its last lines are left out */
+#define REPORTED_LINES 256      /* lines of reports read into the table (with the folders' lines: their order) */
+
+static struct { char agent[64]; char *lines; uint64_t at; } REP[REPORTED_AGENTS];
+static uint64_t rep_tick;
+
+/* a field of a report line: no tab, newline or \x1f; at most cap bytes, not in the middle of a character */
+static void rep_field(yc_buf *b, const char *s, size_t cap) {
+    size_t n = s ? strlen(s) : 0;
+    if (n > cap) { n = cap; while (n && ((unsigned char)s[n] & 0xC0) == 0x80) n--; }
+    for (size_t i = 0; i < n; i++) { char c = s[i]; yc_buf_append(b, c == '\t' || c == '\n' || c == '\r' || c == '\x1f' ? " " : &s[i], 1); }
+}
+
+void yc_skill_report_add(yc_buf *b, const char *name, const char *desc, const char *path, const char *source, bool own_row) {
+    if (!name || !*name || b->len > REPORTED_BYTES) return;
+    rep_field(b, name, 95); yc_buf_puts(b, "\x1f");
+    rep_field(b, desc, 300); yc_buf_puts(b, "\x1f");
+    rep_field(b, path, 1000); yc_buf_puts(b, "\x1f");
+    rep_field(b, source, 60); yc_buf_puts(b, "\x1f");
+    yc_buf_puts(b, own_row ? "1\n" : "0\n");
+}
+
+void yc_skills_reported(const char *agent, char *lines) {
+    if (!agent || !*agent || strlen(agent) >= sizeof REP[0].agent) { free(lines); return; }
+    int at = -1, oldest = 0;
+    for (int i = 0; i < REPORTED_AGENTS; i++) {
+        if (!strcmp(REP[i].agent, agent)) { at = i; break; }
+        if (REP[i].at < REP[oldest].at) oldest = i;
+    }
+    if (at < 0) at = oldest;
+    if (REP[at].lines && lines && !strcmp(REP[at].lines, lines) && !strcmp(REP[at].agent, agent)) { free(lines); REP[at].at = ++rep_tick; return; }   /* the same again */
+    free(REP[at].lines);
+    snprintf(REP[at].agent, sizeof REP[at].agent, "%s", agent);
+    REP[at].lines = lines;
+    REP[at].at = ++rep_tick;
+    yc_res_invalidate_kind(RK_SKILLS);
+}
 #define SKILLS_WATCH_MS 300   /* a change's events gathered this long, then the list read again */
 
 /* the step-4 watch: while RK_SKILLS has a subscriber (res.c's WATCH_SKILLS, counted), each skill folder that exists is
@@ -85,6 +128,16 @@ char *yc_skills_dirs(const char *root) {
         line = yc_printf("%s/.agents/skills\tcodex-cli,opencode\tproject\n%s/.claude/skills\tclaude-code\tproject\n", root, root);
         yc_buf_puts(&b, line); free(line);
     }
+    int nrep_lines = 0;
+    for (int i = 0; i < REPORTED_AGENTS; i++) {   /* what running agents reported (the loop's), a line each */
+        for (const char *p = REP[i].lines; p && *p && nrep_lines < REPORTED_LINES; nrep_lines++) {
+            const char *e = strchr(p, '\n');
+            size_t n = e ? (size_t)(e - p) : strlen(p);
+            line = yc_printf("#rep\t%s\t%.*s\n", REP[i].agent, (int)n, p);
+            yc_buf_puts(&b, line); free(line);
+            p = e ? e + 1 : p + n;
+        }
+    }
     char *offs = yc_skills_off_joined();   /* J32: the names turned off (the loop's) */
     if (*offs) { line = yc_printf("#off\t%s\t-\n", offs); yc_buf_puts(&b, line); free(line); }
     free(offs);
@@ -97,7 +150,7 @@ char *yc_skills_dirs(const char *root) {
     return s;
 }
 
-typedef struct { char name[96], desc[600], path[1024], target[1024]; char dirs[512], agents[256]; bool link, no_model, ours; } row;
+typedef struct { char name[96], desc[600], path[1024], target[1024]; char dirs[512], agents[256], reported[256], source[64]; bool link, no_model, ours; } row;
 
 static void join(char *list, size_t cap, const char *add) {   /* "a,b" + "b,c" -> "a,b,c" */
     char copy[256];
@@ -117,7 +170,7 @@ char *yc_res_skills(const char *root, yc_rkey key, const char *extra, size_t *n,
     int nrows = 0, more = 0, ndirs = 0, ninstalled = 0;
     char installed_names[64][96];
     char offs[6000] = "";   /* J32: "\x1fa\x1fb\x1f" */
-    for (const char *ln = extra; ln && *ln && ndirs < DIRS_MAX; ndirs++) {
+    for (const char *ln = extra; ln && *ln && ndirs < DIRS_MAX + REPORTED_LINES + 4; ndirs++) {
         const char *end = strchr(ln, '\n');
         size_t len = end ? (size_t)(end - ln) : strlen(ln);
         char lineb[6000];   /* (the #off line: names joined) */
@@ -128,6 +181,25 @@ char *yc_res_skills(const char *root, yc_rkey key, const char *extra, size_t *n,
         *t1 = *t2 = 0;
         const char *dir = lineb, *readers = t1 + 1, *kind = t2 + 1;
         if (!strcmp(dir, "#off")) { snprintf(offs, sizeof offs, "\x1f%s\x1f", readers); continue; }
+        if (!strcmp(dir, "#rep")) {   /* an agent's own report: name, description, path, source, its own row or not */
+            char *f[5] = { t2 + 1, NULL, NULL, NULL, NULL };   /* (the line buffer: cut in place) */
+            for (int k = 1; k < 5; k++) { f[k] = f[k - 1] ? strchr(f[k - 1], '\x1f') : NULL; if (f[k]) *f[k]++ = 0; }
+            if (!f[4] || !*f[0]) continue;
+            int at = -1;
+            for (int i = 0; i < nrows && at < 0; i++) if (!strcmp(rows[i].name, f[0])) at = i;
+            if (at < 0 && f[4][0] == '1') {
+                if (nrows == YC_SKILLS_MAX) { more++; continue; }
+                at = nrows++;
+                snprintf(rows[at].name, sizeof rows[at].name, "%s", f[0]);
+                snprintf(rows[at].desc, sizeof rows[at].desc, "%s", f[1]);
+                snprintf(rows[at].path, sizeof rows[at].path, "%s", f[2]);
+                snprintf(rows[at].source, sizeof rows[at].source, "%s", f[3]);
+            }
+            if (at < 0) continue;   /* (a command of the user's or the project's: not a skill here) */
+            join(rows[at].reported, sizeof rows[at].reported, readers);
+            join(rows[at].agents, sizeof rows[at].agents, readers);
+            continue;
+        }
         if (!strcmp(dir, "#record")) {   /* the names in skills.json: their rows can be removed */
             size_t rn = 0;
             char *rec = yc_read_file(readers, 1 << 20, &rn);
@@ -194,6 +266,8 @@ char *yc_res_skills(const char *root, yc_rkey key, const char *extra, size_t *n,
         yyjson_mut_obj_add_bool(d, x, "link", rows[i].link);
         if (rows[i].link) yyjson_mut_obj_add_strcpy(d, x, "target", rows[i].target);
         if (rows[i].no_model) yyjson_mut_obj_add_bool(d, x, "no_model", true);
+        if (rows[i].reported[0]) yyjson_mut_obj_add_strcpy(d, x, "reported", rows[i].reported);
+        if (rows[i].source[0]) yyjson_mut_obj_add_strcpy(d, x, "source", rows[i].source);
         for (int k = 0; k < ninstalled; k++) if (!strcmp(installed_names[k], rows[i].name)) yyjson_mut_obj_add_bool(d, x, "ours", true);
         char key[100];
         snprintf(key, sizeof key, "\x1f%s\x1f", rows[i].name);

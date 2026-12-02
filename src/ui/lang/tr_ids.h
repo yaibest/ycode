@@ -1224,6 +1224,8 @@ enum {
     TR_skills_page_desc,
     TR_skills_remove,
     TR_skills_replace_links,
+    TR_skills_reported_by,
+    TR_skills_reported_from,
     TR_skills_script,
     TR_skills_search,
     TR_skills_update,

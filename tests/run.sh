@@ -1759,6 +1759,13 @@ out=$(env HOME="$FH" YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR
 if grep -q "selftest: skills listed=2 staged=1 installed=1 linked=1 removed=1 watched=1 asked=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    skills: listed from the shared folder and the agents' own, once each"
 else echo "FAIL  skills"; grep "selftest: skills\|Sanitizer\|gave up" <<<"$out" | head -4; printf '%s\n' "$out" > "$ROOT/tmp/logs/skills-out.txt"; keep_out $LINENO; fail=1; fi
+# J30: the skills running agents report, merged into the Skills page (mock Claude's commands, mock Codex's skills/list;
+# the fake home of SKILLS). Shot skills-reported
+out=$(env HOME="$FH" YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_SKILLREP=1 "$BIN" 2>&1)
+if grep -q "selftest: skillrep merged=1 synced=1 codex=1 command_left=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    skills: what running agents report merged in"
+else echo "FAIL  skills reported"; grep "selftest: skillrep\|Sanitizer\|gave up" <<<"$out" | head -4; keep_out $LINENO; fail=1; fi
 # J31: a skill installed from git (a repository here, file://), its repository given a commit; "update" offers the diff
 # (the new line in it), applied: the installed file has it (shot skill-update). A home of its own
 FH2="$WORK/home2"; rm -rf "$FH2" "$WORK/gitskill"; mkdir -p "$FH2/.agents/skills" "$WORK/gitskill"

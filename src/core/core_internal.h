@@ -284,6 +284,10 @@ const char *yc_role_name(const char *role_id);   /* NULL none (or deleted) */
 const char *yc_role_may_call(const yc_thread *caller, const char *who, bool named);
 char *yc_roles_roster(int max);
 char *yc_skills_dirs(const char *root);
+/* J30: what a running agent reports itself: lines made with yc_skill_report_add (own_row: a skill not in the folders
+ * gets its own row), taken (NULL: none) and kept as its last report */
+void yc_skill_report_add(yc_buf *b, const char *name, const char *desc, const char *path, const char *source, bool own_row);
+void yc_skills_reported(const char *agent, char *lines);
 void yc_skills_watch(bool on);   /* res.c: RK_SKILLS subscribed (counted): its folders watched while so */
 char *yc_role_for_bot(const char *name, const char *agent, const char *persona);   /* step 6: a bot's role made, its id */
 const char *yc_bot_role(int64_t project);        /* bot.c: the role of the bot whose folder that is, NULL none */

@@ -1416,6 +1416,44 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.6;
             break;
         }
+        if (getenv("YCODE_SELFTEST_SKILLREP") && yc_now() - S.step_t > 1.5) {
+            /* J30: what running agents report merged into the Skills page's table (a fake HOME with pdf, as SKILLS): mock
+             * Claude's pdf (user) marks the folder's row, its synced-skill (claude.ai sync) is a row of its own, its
+             * code-review (user, no folder: a command) is not; mock Codex's mock-skill is a row with its folder */
+            static int phase, merged, synced, codex, left;
+            static double at;
+            if (!t) break;
+            if (phase == 0) {
+                ui_cmd(CMD_NEW_THREAD, t->project, 0, "mock-claude", "hello", 0, 0);
+                ui_cmd(CMD_NEW_THREAD, t->project, 0, "mock-codex", "hello", 0, 0);
+                ui_settings_open(SET_PAGE_SKILLS);
+                at = yc_now(); phase = 1; break;
+            }
+            char rep[160];
+            bool folder = false, f2 = false, f3 = false;
+            bool has_pdf = ui_skill_test_row("pdf", rep, sizeof rep, &folder) && strstr(rep, "mock-claude");
+            char rep2[160], rep3[160];
+            bool has_sync = ui_skill_test_row("synced-skill", rep2, sizeof rep2, &f2) && strstr(rep2, "mock-claude");
+            bool has_cx = ui_skill_test_row("mock-skill", rep3, sizeof rep3, &f3) && strstr(rep3, "mock-codex");
+            if (phase == 1) {
+                if (STILL_WAITING(!(has_pdf && has_sync && has_cx), at, 30)) break;
+                merged = has_pdf && folder;
+                synced = has_sync && !f2;
+                codex = has_cx && f3;
+                char r4[160];
+                bool f4;
+                left = !ui_skill_test_row("code-review", r4, sizeof r4, &f4);
+                if (yc_now() - at < 0.8) break;
+                shot("skills-reported");
+                phase = 2; break;
+            }
+            if (S.shot_pending) break;
+            ui_settings_test_close();
+            fprintf(stderr, "selftest: skillrep merged=%d synced=%d codex=%d command_left=%d\n", merged, synced, codex, left);
+            clear_env("YCODE_SELFTEST_SKILLREP");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_CAPS") && yc_now() - S.step_t > 1.5) {
             /* B5: a 65th tab is not opened and that is said (the toast's text); B6: a folder of 4100 files (tests/run.sh) lists
              * 4096 and says how many more */

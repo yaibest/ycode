@@ -14,7 +14,7 @@
 #define SKILLS_SHOWN 512   /* YC_SKILLS_MAX */
 #define SKILL_ROW 46.0f
 
-typedef struct { char name[96], desc[300], path[300], full[1024], agents[160]; bool link, ours, off; } skill_row;
+typedef struct { char name[96], desc[300], path[300], full[1024], agents[160], reported[160], source[64]; bool link, ours, off; } skill_row;
 
 static struct {
     uint64_t ver;
@@ -59,6 +59,8 @@ static void decode(const ui_res *r) {
         snprintf(x->agents, sizeof x->agents, "%s", (s = yyjson_get_str(yyjson_obj_get(o, "agents"))) ? s : "");
         x->link = yyjson_is_true(yyjson_obj_get(o, "link"));
         x->off = yyjson_is_true(yyjson_obj_get(o, "off"));   /* J32 */
+        snprintf(x->reported, sizeof x->reported, "%s", (s = yyjson_get_str(yyjson_obj_get(o, "reported"))) ? s : "");   /* J30: who said it has it */
+        snprintf(x->source, sizeof x->source, "%s", (s = yyjson_get_str(yyjson_obj_get(o, "source"))) ? s : "");
     }
     SK.more = (int)yyjson_get_int(yyjson_obj_get(root, "more"));
     yyjson_doc_free(d);
@@ -97,8 +99,19 @@ static void skill_line(cui_ctx *ui, const skill_row *x) {
     cui_row(ui, .width = CUI_FILL, .height = CUI_PX(SKILL_ROW), .gap = 10, .align = CUI_ALIGN_CENTER, .pad_x = 8) {
         cui_column(ui, .width = CUI_FILL, .gap = 2) {
             kit_text(ui, x->name, .medium = true, .nowrap = true, .fill = true);
-            char sub[640];
-            snprintf(sub, sizeof sub, "%s%s%s", x->desc, x->desc[0] ? " \xc2\xb7 " : "", x->path);
+            char sub[640], rep[200] = "";
+            if (x->reported[0]) {   /* J30: the agents that said they have it (one only an agent knows: no folder here) */
+                char names[120] = "", copy[160];
+                snprintf(copy, sizeof copy, "%s", x->reported);
+                for (char *tok = strtok(copy, ","); tok; tok = strtok(NULL, ",")) {
+                    const ui_agent *a = model_agent(tok);
+                    size_t k = strlen(names);
+                    snprintf(names + k, sizeof names - k, "%s%s", k ? ", " : "", a && a->name ? a->name : tok);
+                }
+                if (x->source[0]) TRF(rep, sizeof rep, skills_reported_from, TS("who", names), TS("source", x->source));
+                else TRF(rep, sizeof rep, skills_reported_by, TS("who", names));
+            }
+            snprintf(sub, sizeof sub, "%s%s%s%s%s", x->desc, x->desc[0] && (x->path[0] || rep[0]) ? " \xc2\xb7 " : "", x->path, x->path[0] && rep[0] ? " \xc2\xb7 " : "", rep);
             kit_text(ui, sub, .small = true, .tone = KIT_TONE_DIM, .nowrap = true, .fill = true);
         }
         char copy[160];   /* who sees it: their marks */
@@ -254,6 +267,11 @@ void ui_skill_test_enable(const char *name, bool on) {
     m->s1 = yc_strdup(name);
     m->i2 = on;
     yc_core_send(m);
+}
+bool ui_skill_test_row(const char *name, char *reported, size_t cap, bool *folder) {   /* self test: a row of the table, who reported it */
+    for (int i = 0; i < SK.n; i++)
+        if (!strcmp(SK.rows[i].name, name)) { snprintf(reported, cap, "%s", SK.rows[i].reported); *folder = SK.rows[i].full[0] != 0; return true; }
+    return false;
 }
 bool ui_skill_test_off(const char *name) { for (int i = 0; i < SK.n; i++) if (!strcmp(SK.rows[i].name, name)) return SK.rows[i].off; return false; }
 void ui_skill_test_add_for(const char *source, bool project, const char *role) {

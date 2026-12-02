@@ -717,6 +717,7 @@ void ui_skill_test_enable(const char *name, bool on);   /* J32 */
 bool ui_skill_test_off(const char *name);
 void ui_skill_test_confirm(bool install);
 int ui_skill_test_links_asked(void);       /* self test: links elsewhere the confirmation asks about */
+bool ui_skill_test_row(const char *name, char *reported, size_t cap, bool *folder);   /* self test: a row, who reported it, whether it has a folder */
 void ui_skill_test_replace_links(bool on);  /* self test: its checkbox */
 int ui_skills_test(void);
 void ui_role_dialog(cui_ctx *ui);

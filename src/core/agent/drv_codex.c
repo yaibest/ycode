@@ -892,16 +892,24 @@ static void on_response(yc_thread *t, int64_t id, yyjson_val *msg) {
         yc_cmd_add(d, arr, "compact", YC_T("core-cmd-compact"), NULL, "builtin");
         size_t i, n, j, k;
         yyjson_val *g, *x;
+        yc_buf rep = { 0 };   /* J30: its skills, into the Skills page's table */
         yyjson_arr_foreach(yyjson_obj_get(result, "data"), i, n, g) yyjson_arr_foreach(yyjson_obj_get(g, "skills"), j, k, x) {
             if (yyjson_is_false(yyjson_obj_get(x, "enabled")) || !yc_jstr(x, "name")) continue;
             const char *scope = yc_jstr(x, "scope");
             const char *group = yc_jstr(x, "pluginId") ? "plugin" : scope && !strcmp(scope, "user") ? "user" : scope && strcmp(scope, "system") ? "project" : "skill";
+            const char *skp = yc_jstr(x, "path");   /* its SKILL.md: the folder shown */
+            char *folder = skp ? yc_strdup(skp) : NULL, *sl = folder ? strrchr(folder, '/') : NULL;
+            if (sl && !strcmp(sl, "/SKILL.md")) *sl = 0;
+            yc_skill_report_add(&rep, yc_jstr(x, "name"), yc_jstr(x, "description"), folder, yc_jstr(x, "pluginId") ? yc_jstr(x, "pluginId") : scope, true);
+            free(folder);
             yc_cmd_add(d, arr, yc_jstr(x, "name"), yc_jstr(x, "description"), NULL, group);
             yyjson_mut_val *o = yyjson_mut_obj(d);
             yyjson_mut_obj_add_strcpy(d, o, "name", yc_jstr(x, "name"));
             yyjson_mut_obj_add_strcpy(d, o, "path", yc_jstr(x, "path") ? yc_jstr(x, "path") : "");
             yyjson_mut_arr_append(kept, o);
         }
+        if (t->agent) yc_skills_reported(t->agent, rep.len ? yc_buf_take(&rep) : NULL);
+        yc_buf_free(&rep);
         yyjson_mut_doc_set_root(d, kept);
         free(s->skills_json);
         s->skills_json = yyjson_mut_write(d, 0, NULL);

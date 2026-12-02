@@ -266,9 +266,12 @@ for line in sys.stdin:
         sub = req.get("subtype")
         if sub == "initialize":   # its commands as 2.1.319 lists them: the group in the description's last "(...)"
             control_answer(rid, {"models": MODELS, "current_permission_mode": "default", "commands": [
-                {"name": "compact", "description": "Clear conversation history but keep a summary in context", "argumentHint": "<optional custom summarization instructions>"},
-                {"name": "context", "description": "Visualize current context usage", "argumentHint": ""},
-                {"name": "code-review", "description": "Review the changes since a fixed point (user)", "argumentHint": "[base]"}]})
+                {"name": "compact", "description": "Clear conversation history but keep a summary in context", "argumentHint": "<optional custom summarization instructions>", "builtin": True},
+                {"name": "context", "description": "Visualize current context usage", "argumentHint": "", "builtin": True},
+                {"name": "code-review", "description": "Review the changes since a fixed point (user)", "argumentHint": "[base]", "builtin": False},
+                # J30: as 2.1.319 says skills: one in the folders here (user), one only claude.ai has
+                {"name": "pdf", "description": "Read and write PDF files (user)", "argumentHint": "", "builtin": False},
+                {"name": "synced-skill", "description": "A skill kept on claude.ai (claude.ai sync)", "argumentHint": "", "builtin": False}]})
         elif sub == "get_settings":
             control_answer(rid, {"effective": {}, "applied": {"model": "mock-big", "effort": effort}})
         elif sub == "stop_task":   # F5: as Claude Code's own task list stops one

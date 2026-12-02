@@ -550,16 +550,19 @@ static void report_commands(yc_thread *t, yyjson_val *list) {
     if (!yyjson_is_arr(list)) return;
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *arr = yyjson_mut_arr(d);
+    yc_buf rep = { 0 };   /* J30: those not built in, into the Skills page's table */
     size_t i, n;
     yyjson_val *c;
     yyjson_arr_foreach(list, i, n, c) {
         const char *name = yc_jstr(c, "name"), *desc = yc_jstr(c, "description");
+        char src[64] = "";
         char text[YC_CMD_DESC + 64] = "";
         snprintf(text, sizeof text, "%s", desc ? desc : "");
         const char *group = "builtin";
         size_t len = strlen(text);
         char *open = len && text[len - 1] == ')' ? strrchr(text, '(') : NULL;
         if (open) {
+            snprintf(src, sizeof src, "%.*s", (int)(strlen(open) - 2 < sizeof src - 1 ? strlen(open) - 2 : sizeof src - 1), open + 1);   /* "claude.ai sync" */
             if (!strcmp(open, "(user)")) group = "user";
             else if (!strcmp(open, "(project)")) group = "project";
             else if (strstr(open, "plugin")) group = "plugin";
@@ -567,7 +570,18 @@ static void report_commands(yc_thread *t, yyjson_val *list) {
             if (strcmp(group, "other")) { *open = 0; while (open > text && open[-1] == ' ') *--open = 0; }   /* the group says it */
         }
         yc_cmd_add(d, arr, name, text, yc_jstr(c, "argumentHint"), group);
+        yyjson_val *bi = yyjson_obj_get(c, "builtin");   /* (2.1.319 says; an older one: none in brackets is built in) */
+        bool builtin = yyjson_is_bool(bi) ? yyjson_get_bool(bi) : !strcmp(group, "builtin");
+        if (!builtin && name) {   /* user / project: a folder here, or a command (no row of its own) */
+            char clean[YC_CMD_DESC + 64];
+            snprintf(clean, sizeof clean, "%s", text);
+            char *br = src[0] ? strrchr(clean, '(') : NULL;   /* (its source said once, beside it) */
+            if (br && !strcmp(br + 1 + strlen(src), ")") && !strncmp(br + 1, src, strlen(src))) { *br = 0; while (br > clean && br[-1] == ' ') *--br = 0; }
+            yc_skill_report_add(&rep, name, clean, NULL, src, strcmp(group, "user") && strcmp(group, "project"));
+        }
     }
+    if (t->agent) yc_skills_reported(t->agent, rep.len ? yc_buf_take(&rep) : NULL);
+    yc_buf_free(&rep);
     yyjson_mut_doc_set_root(d, arr);
     char *cmds = yyjson_mut_write(d, 0, NULL);
     yyjson_mut_doc_free(d);
