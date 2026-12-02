@@ -47,11 +47,52 @@ typedef struct {
     char *steer_text;
     bool cancel_wanted;       /* a stop asked before the turn had its id: sent once it has */
     int64_t limit_resets;     /* the latest reset among the windows used up (account/rateLimits/updated), 0 none */
+    int64_t limits_req;       /* F11: account/rateLimits/read, asked when the thread opens (the update only comes on a change) */
+    struct { bool on; int mins, used, resets; } win[2];   /* primary, secondary as last known: a sparse update merged in */
     int64_t bg_list_req;      /* F5: thread/backgroundTerminals/list asked to stop bg_stop_item (its processId is in the list) */
     char *bg_stop_item;
 } cx_sess;
 
 static cx_sess *sess(yc_thread *t) { return t->drv; }
+
+/* F11: a RateLimitSnapshot (account/rateLimits/read's whole one, or an update's sparse one: only the windows it has
+ * change) into the account's windows as msg.h's limits; none known (an API key, another provider): nothing said */
+static void limits_take(yc_thread *t, yyjson_val *rl, bool sparse) {
+    cx_sess *s = sess(t);
+    if (!s || !yyjson_is_obj(rl)) return;
+    static const char *const sides[] = { "primary", "secondary" };
+    for (int k = 0; k < 2; k++) {
+        yyjson_val *w = yyjson_obj_get(rl, sides[k]);
+        if (!yyjson_is_obj(w)) { if (!sparse) s->win[k].on = false; continue; }
+        s->win[k].on = true;
+        s->win[k].mins = yc_jcount(yyjson_get_num(yyjson_obj_get(w, "windowDurationMins")));
+        s->win[k].used = yc_jcount(yyjson_get_num(yyjson_obj_get(w, "usedPercent")));
+        s->win[k].resets = yc_jcount(yyjson_get_num(yyjson_obj_get(w, "resetsAt")));
+    }
+    yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *arr = yyjson_mut_arr(d);
+    s->limit_resets = 0;
+    for (int k = 0; k < 2; k++) {
+        if (!s->win[k].on) continue;
+        int mins = s->win[k].mins, used = s->win[k].used, resets = s->win[k].resets;
+        char name[24];
+        if (mins == 10080) snprintf(name, sizeof name, "week");
+        else if (mins >= 1440 && mins % 1440 == 0) snprintf(name, sizeof name, "%dd", mins / 1440);
+        else if (mins >= 60) snprintf(name, sizeof name, "%dh", mins / 60);
+        else snprintf(name, sizeof name, "%s", sides[k]);
+        yyjson_mut_val *o = yyjson_mut_obj(d);
+        yyjson_mut_obj_add_strcpy(d, o, "name", name);
+        yyjson_mut_obj_add_int(d, o, "used", used > 100 ? 100 : used);
+        yyjson_mut_obj_add_int(d, o, "resets", resets);
+        yyjson_mut_arr_append(arr, o);
+        if (used >= 100 && resets > s->limit_resets) s->limit_resets = resets;
+    }
+    yyjson_mut_doc_set_root(d, arr);
+    char *json = yyjson_mut_arr_size(arr) ? yyjson_mut_write(d, 0, NULL) : NULL;
+    yyjson_mut_doc_free(d);
+    yc_ev_limits(t, json);
+    free(json);
+}
 
 /* modes map to codex's approval policy; the sandbox stays workspace-write */
 static const char *MODES[][3] = {
@@ -665,34 +706,8 @@ static void on_notification(yc_thread *t, const char *method, yyjson_val *p) {
     } else if (!strcmp(method, "error")) {
         const char *e = yc_jstr(yyjson_obj_get(p, "error"), "message");
         if (e) yc_add_note(t, IT_INFO, e);
-    } else if (!strcmp(method, "account/rateLimits/updated")) {   /* the account's windows: primary, secondary */
-        yyjson_val *rl = yyjson_obj_get(p, "rateLimits");
-        static const char *const sides[] = { "primary", "secondary" };
-        yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
-        yyjson_mut_val *arr = yyjson_mut_arr(d);
-        s->limit_resets = 0;
-        for (int k = 0; k < 2; k++) {
-            yyjson_val *w = yyjson_obj_get(rl, sides[k]);
-            if (!yyjson_is_obj(w)) continue;
-            int mins = yc_jcount(yyjson_get_num(yyjson_obj_get(w, "windowDurationMins"))), used = yc_jcount(yyjson_get_num(yyjson_obj_get(w, "usedPercent")));
-            int resets = yc_jcount(yyjson_get_num(yyjson_obj_get(w, "resetsAt")));
-            char name[24];
-            if (mins == 10080) snprintf(name, sizeof name, "week");
-            else if (mins >= 1440 && mins % 1440 == 0) snprintf(name, sizeof name, "%dd", mins / 1440);
-            else if (mins >= 60) snprintf(name, sizeof name, "%dh", mins / 60);
-            else snprintf(name, sizeof name, "%s", sides[k]);
-            yyjson_mut_val *o = yyjson_mut_obj(d);
-            yyjson_mut_obj_add_strcpy(d, o, "name", name);
-            yyjson_mut_obj_add_int(d, o, "used", used > 100 ? 100 : used);
-            yyjson_mut_obj_add_int(d, o, "resets", resets);
-            yyjson_mut_arr_append(arr, o);
-            if (used >= 100 && resets > s->limit_resets) s->limit_resets = resets;
-        }
-        yyjson_mut_doc_set_root(d, arr);
-        char *json = yyjson_mut_arr_size(arr) ? yyjson_mut_write(d, 0, NULL) : NULL;   /* none (an API key, another provider): nothing */
-        yyjson_mut_doc_free(d);
-        yc_ev_limits(t, json);
-        free(json);
+    } else if (!strcmp(method, "account/rateLimits/updated")) {   /* the account's windows: primary, secondary (sparse) */
+        limits_take(t, yyjson_obj_get(p, "rateLimits"), true);
     } else if (!strcmp(method, "thread/compacted")) {   /* the older report of it (now the contextCompaction item) */
         yc_ev_compact(t, 1, s->compact_manual ? "manual" : "auto", 0, 0);
     } else if (!strcmp(method, "thread/name/updated")) {
@@ -825,6 +840,8 @@ static void on_response(yc_thread *t, int64_t id, yyjson_val *msg) {
         s->phase = PH_READY;
         yyjson_mut_doc *md = yyjson_mut_doc_new(NULL);   /* params {}: codex refuses a request without them ("missing field `params`") */
         s->models_req = yc_rpc_request(s->rpc, "model/list", md, yyjson_mut_obj(md));
+        yyjson_mut_doc *ld = yyjson_mut_doc_new(NULL);   /* F11: the account's limits now (the update comes only when they change) */
+        s->limits_req = yc_rpc_request(s->rpc, "account/rateLimits/read", ld, yyjson_mut_obj(ld));
         yyjson_mut_doc *sd = yyjson_mut_doc_new(NULL);   /* its skills, the "/" list */
         yyjson_mut_val *sp = yyjson_mut_obj(sd), *cwds = yyjson_mut_arr(sd);
         yyjson_mut_arr_add_strcpy(sd, cwds, yc_thread_cwd(t));
@@ -857,6 +874,9 @@ static void on_response(yc_thread *t, int64_t id, yyjson_val *msg) {
             if (tid && !s->turn_id) { s->turn_id = yc_strdup(tid); yc_ev_resume_point(t, tid); }
         if (s->turn_id && s->cancel_wanted) drv_cancel(t);   /* a stop asked before it had its id */
         }
+    } else if (id == s->limits_req) {   /* an API key or another provider: an error, nothing said */
+        s->limits_req = 0;
+        if (!error) limits_take(t, yyjson_obj_get(result, "rateLimits"), false);
     } else if (id == s->models_req) {
         s->models_req = 0;
         yyjson_val *data = yyjson_obj_get(result, "data");

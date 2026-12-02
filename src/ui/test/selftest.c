@@ -1354,6 +1354,48 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.6;
             break;
         }
+        if (getenv("YCODE_SELFTEST_REALUSAGE") && yc_now() - S.step_t > 1.5) {
+            /* F11 with a real agent (by hand, the person's quota; YCODE_AGENT claude-code or codex-cli, YCODE_TEST_MODEL a
+             * cheap model): one short turn, then the settings' Usage page shows its windows (shot real-usage) */
+            static int phase, done, windows, agents;
+            static double at;
+            static int64_t th, first;
+            ui_thread *w = th > 0 ? model_thread(th) : NULL;
+            if (w) allow_all(w);
+            if (phase == 0) {
+                if (!t) break;
+                first = t->id;
+                M.select_next_new = t->project;
+                yc_msg *nm = yc_msg_new(CMD_NEW_THREAD);
+                nm->project = t->project;
+                nm->s1 = yc_strdup(getenv("YCODE_AGENT"));
+                nm->s2 = yc_strdup("Reply only: ok.");
+                nm->s4 = getenv("YCODE_TEST_MODEL") ? yc_printf("{\"model\":\"%s\"}", getenv("YCODE_TEST_MODEL")) : NULL;
+                yc_core_send(nm);
+                th = -1;
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if (th < 0 && t && t->id != first) th = t->id;
+                if (STILL_WAITING(!(w && w->turn_count >= 1 && !ui_thread_busy(w)), at, 120)) break;
+                done = w && w->turn_count >= 1;
+                ui_settings_open(SET_PAGE_USAGE);
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {
+                ui_usage_test(&agents, &windows);
+                if (STILL_WAITING(windows < 1, at, 20)) break;
+                if (yc_now() - at < 0.8) break;
+                shot("real-usage");
+                phase = 3; break;
+            }
+            if (S.shot_pending) break;
+            ui_settings_test_close();
+            fprintf(stderr, "selftest: realusage done=%d agents=%d windows=%d\n", done, agents, windows);
+            clear_env("YCODE_SELFTEST_REALUSAGE");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_USAGE") && yc_now() - S.step_t > 1.5) {
             /* F11: the settings' Usage page after the mock Claude and Codex reported their limits (tests/run.sh runs it after
              * LIMITS): both agents listed with their windows (shot usage) */

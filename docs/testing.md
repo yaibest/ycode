@@ -96,6 +96,6 @@ env YCODE_AGENT=claude-code YCODE_SELFTEST=$R/proj YCODE_DATA_DIR=$R/data YCODE_
     YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_TIMEOUT=300 YCODE_SELFTEST_REALDISPATCH=1 build/ycode
 ```
 
-`YCODE_SELFTEST_REALBG=1`（F5，Claude Code）：让它用后台 Bash 跑 `sleep 120`，列表里的那一行可停止，经 ycode 停掉后从列表消失。`YCODE_SELFTEST_REALG7=1`（G7，Codex）：`YCODE_TEST_MODEL=gpt-6-luna YCODE_HIBERNATE_SECONDS=3`，模式改成最窄的、休眠、再发一条，模式不变。两个都在 2026-12-02 跑过，通过。
+`YCODE_SELFTEST_REALBG=1`（F5，Claude Code）：让它用后台 Bash 跑 `sleep 120`，列表里的那一行可停止，经 ycode 停掉后从列表消失。`YCODE_SELFTEST_REALG7=1`（G7，Codex）：`YCODE_TEST_MODEL=gpt-6-luna YCODE_HIBERNATE_SECONDS=3`，模式改成最窄的、休眠、再发一条，模式不变。两个都在 2026-12-02 跑过，通过。`YCODE_SELFTEST_REALUSAGE=1`（F11）：`YCODE_AGENT` 是 claude-code 或 codex-cli、`YCODE_TEST_MODEL` 是便宜的模型，回一句“ok”后打开设置的用量页，等它的窗口出来（截图 `real-usage`）。2026-12-02：Claude Code（haiku）显示 5 小时 13%、每周 33% 和重置时间，和状态栏一致；这台机器的 Codex 是 API key 登录，`account/rateLimits/read` 报 “chatgpt authentication required”，页上照实写“还没有报告（API key 没有额度）”。注意新建的数据目录第一次启动会先跑默认的自测流程（也用真实 agent 发一轮），所以先用带 mock 的跑一次再 REUSE。
 
 Codex 每在一个新文件夹开线程，会自己往 `~/.codex/config.toml` 加一条 `trust_level = "trusted"`（不是 ycode 写的）；用真实 Codex 跑完自测后把临时目录的那条删掉。

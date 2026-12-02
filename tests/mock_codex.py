@@ -44,10 +44,14 @@ def item(thread, turn, it, done):
     note("item/completed" if done else "item/started", {"threadId": thread, "turnId": turn, "item": it,
                                                          ("completedAtMs" if done else "startedAtMs"): int(time.time() * 1000)})
 
-def limits(primary):
-    note("account/rateLimits/updated", {"rateLimits": {"limitId": "codex",
-        "primary": {"usedPercent": primary, "windowDurationMins": 300, "resetsAt": int(time.time()) + (2 if primary >= 100 else 3600)},
-        "secondary": {"usedPercent": 81, "windowDurationMins": 10080, "resetsAt": int(time.time()) + 86400}}})
+def snapshot(primary, sparse=False):   # a RateLimitSnapshot; sparse: the primary window only (codex's rolling updates)
+    rl = {"limitId": "codex",
+          "primary": {"usedPercent": primary, "windowDurationMins": 300, "resetsAt": int(time.time()) + (2 if primary >= 100 else 3600)}}
+    if not sparse: rl["secondary"] = {"usedPercent": 81, "windowDurationMins": 10080, "resetsAt": int(time.time()) + 86400}
+    return rl
+
+def limits(primary, sparse=False):
+    note("account/rateLimits/updated", {"rateLimits": snapshot(primary, sparse)})
 
 MCP = {}   # the MCP servers thread/start gave (batch 8 step 5)
 SKILLS_CFG, ROOTS = [], []   # the skills it turned off, its extra roots (J32, J33)
@@ -61,7 +65,7 @@ def turn(text, tid=None):
         note("turn/completed", {"threadId": MAIN, "turn": {"id": tid, "status": "failed",
              "error": {"message": "You've hit your usage limit.", "codexErrorInfo": "usageLimitExceeded"}}})
         return tid
-    limits(42)
+    limits(42, sparse=True)   # the weekly 81% comes from account/rateLimits/read and stays (F11: merged, not replaced)
     if "steady" in text:   # a turn that takes a while, in a thread: turn/steer meanwhile goes into it
         def run():
             note("turn/started", {"threadId": MAIN, "turn": {"id": tid}})
@@ -229,6 +233,8 @@ for line in sys.stdin:
         send({"id": rid, "result": {"status": "canceled"}})
     elif method == "model/list":
         send({"id": rid, "result": {"data": MODELS}})
+    elif method == "account/rateLimits/read":   # F11: the whole snapshot, asked when the thread opens
+        send({"id": rid, "result": {"rateLimits": snapshot(12)}})
     elif method == "turn/steer":   # into the running turn when its id is the one expected, else refused (as codex 0.172)
         p = msg.get("params", {})
         if ACTIVE.get("id") and ACTIVE["id"] == p.get("expectedTurnId"):
