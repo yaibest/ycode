@@ -118,21 +118,33 @@ char *yc_git_worktrees(const char *repo) {
     if (yc_run(repo, argv, NULL, &out, 1 << 20) != 0) { free(out); return NULL; }
     char *here = toplevel(repo);
     yc_buf b = { 0 };
-    char path[1024] = "", branch[256] = "";
+    char path[1024] = "", raw[1024] = "", branch[256] = "";
     bool locked = false;
     int detailed = 0;
     char *ours = yc_worktrees_dir();   /* under it: ycode made it (else "external", no delete) */
+    /* git prints resolved paths; ycode's folder (and its threads' worktrees) as set: one under a symlink (macOS's /var,
+     * /tmp) shown as the threads have it, so it is ours and the UI finds its thread */
+    char *ours_real = NULL;
+    uv_fs_t rq;
+    if (ours && uv_fs_realpath(NULL, &rq, ours, NULL) == 0 && rq.ptr && strcmp((const char *)rq.ptr, ours)) ours_real = yc_strdup(rq.ptr);
+    uv_fs_req_cleanup(&rq);
+    size_t nreal = ours_real ? strlen(ours_real) : 0;
     size_t nours = strlen(ours);
     for (char *line = out; line;) {
         char *nl = strchr(line, '\n');
         if (nl) *nl = 0;
-        if (!strncmp(line, "worktree ", 9)) snprintf(path, sizeof path, "%s", line + 9);
+        if (!strncmp(line, "worktree ", 9)) {
+            const char *p = line + 9;
+            snprintf(raw, sizeof raw, "%s", p);   /* (as git has it: compared with the toplevel, also git's) */
+            if (nreal && !strncmp(p, ours_real, nreal) && p[nreal] == '/') snprintf(path, sizeof path, "%s%s", ours, p + nreal);
+            else snprintf(path, sizeof path, "%s", p);
+        }
         else if (!strncmp(line, "branch refs/heads/", 18)) snprintf(branch, sizeof branch, "%s", line + 18);
         else if (!strncmp(line, "locked", 6)) locked = true;
         bool last = !nl || !nl[1];
         if ((!line[0] || last) && path[0]) {   /* path \t name \t branch \t current \t ahead (-1 unknown) \t changes (-1) \t locked \t ycode's */
             const char *slash = strrchr(path, '/');
-            bool current = here && !strcmp(here, path);
+            bool current = here && !strcmp(here, raw);
             bool detail = current || detailed < WT_DETAILS;
             if (!current && detail) detailed++;
             int ahead = -1;
@@ -157,5 +169,6 @@ char *yc_git_worktrees(const char *repo) {
     free(out);
     free(here);
     free(ours);
+    free(ours_real);
     return b.p ? yc_buf_take(&b) : yc_strdup("");
 }

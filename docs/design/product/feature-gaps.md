@@ -35,8 +35,8 @@ F1（诊断）见 [`editor/lint.md`](../editor/lint.md)，F2（工作树）见 [
 | F7（已做 12-01；stash 12-02 补上，见 docs/search-git-terminal.md） | Git：没有冲突解决界面、log、stash | 冲突：lint 的冲突标记规则已经能定位每一处；diff 标签对冲突文件显示“用我的 / 用对方的 / 都保留”三个按钮（改文本，不调 git），全部解决后 `git add`。再加“交给 agent 解决”。log：分支卡片里最近 50 条提交的列表（资源），点开看那次提交的改动。stash 不急 | P2 | 中 |
 | F8（已做 12-01，见 docs/chat-review.md） | diff 批注只在本次运行内保留，不在行内，没有“已解决” | 批注随会话存档保存（它本来就是 UI 的状态）；在 diff 的对应行下面内联显示；发送给 agent 之后标成已发送，下一轮结束后可以勾“已解决” | P2 | 中 |
 | F9（已做 12-01，见 docs/chat-review.md） | 对话不能导出 | 命令面板“导出会话为 Markdown”：用交接文本的那套拼法（`handoff.c`），不截断，经 core 写到用户选的位置 | P3 | 小 |
-| F10（网络图片已做 12-01，行内图片没做，见 docs/editor.md） | Markdown 里行内图片和网络图片不显示 | 行内图片：CUI 的行内布局要支持固定尺寸的内联块（CUI 的改动，先读 `third_party/cui/CLAUDE.md`）。网络图片：core 在 NET 车道用 `curl` 取，只 https、有大小上限、**默认关**（避免打开文档就对外发请求） | P3 | 中 |
-| F11（已做 12-01，用量页没做，见 docs/ui.md） | 额度没有接近上限的警示、没有用量页；通知只有一个总开关 | 状态栏额度超过 80% 用警告色；通知拆成三个开关（完成、出错、等你） | P3 | 小 |
+| F10（网络图片已做 12-01，行内图片 12-02，见 docs/editor.md） | Markdown 里行内图片和网络图片不显示 | 行内图片：CUI 的行内布局要支持固定尺寸的内联块（CUI 的改动，先读 `third_party/cui/CLAUDE.md`）。网络图片：core 在 NET 车道用 `curl` 取，只 https、有大小上限、**默认关**（避免打开文档就对外发请求） | P3 | 中 |
+| F11（已做 12-01，用量页 12-02，见 docs/ui.md） | 额度没有接近上限的警示、没有用量页；通知只有一个总开关 | 状态栏额度超过 80% 用警告色；通知拆成三个开关（完成、出错、等你） | P3 | 小 |
 | F12（图片缩小已做 12-01，其余跟着 CLI，见 docs/chat-review.md） | 对话页文档里列的：Claude 子 agent 的流式文字、Claude fast 模式、Codex 的 plan 模式和 `/review`、发送前缩小过大的图片 | 图片缩小最实在（`media/image.c` 已有按比例缩小，再加 PNG 编码即可，避免 agent 因图片过大拒收）；其余跟着各 CLI 的协议走 | P3 | 中 |
 | F13 | 需要整形的文字（阿拉伯文、希伯来文、泰文、天城文） | **不排期**：等 CUI 的 `CUI_TEXT_SHAPING` 稳定 | P3 | 大 |
 | F14（CSV 已做 12-01，见 docs/editor.md） | PDF / Office / CSV 预览 | CSV 可以做成表格视图（纯 C，虚拟化的行）；PDF、Office 继续“用系统应用打开” | P3 | 中 |

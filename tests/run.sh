@@ -609,11 +609,11 @@ else echo "FAIL  markdown preview: every kind of Mermaid diagram"; grep "selftes
 mkdir -p "$WORK/proj/docs/img"
 cp "$ROOT/tests/unit/data/images/t.png" "$ROOT/tests/unit/data/images/r16.jpg" "$WORK/proj/docs/img/"
 printf 'GIF89a' > "$WORK/proj/docs/img/x.gif"
-printf '# Pictures\n\n![tiny](img/t.png)\n\n![red](./img/r16.jpg "Red")\n\n![missing](img/none.png)\n\n![gif](img/x.gif)\n\n![web](https://example.com/a.png)\n' > "$WORK/proj/docs/pics.md"
+printf '# Pictures\n\nA red square ![red](img/r16.jpg) in a sentence, a missing one ![nope](img/none.png) as its words.\n\n![tiny](img/t.png)\n\n![red](./img/r16.jpg "Red")\n\n![missing](img/none.png)\n\n![gif](img/x.gif)\n\n![web](https://example.com/a.png)\n' > "$WORK/proj/docs/pics.md"
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=docs/pics.md YCODE_SELFTEST_MDIMAGE=1 "$BIN" 2>&1)
 rm -rf "$WORK/proj/docs"
-if grep -q "selftest: mdimage pictures=2 " <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+if grep -qE "selftest: mdimage pictures=[23] .* inline=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    markdown preview: pictures"
 else echo "FAIL  markdown preview: pictures"; grep "selftest: mdimage\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # split view: the editor scrolled moves the preview to the same line, the preview moved moves the editor
@@ -1043,6 +1043,12 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: limits shown=1,1 marked=1,1 went_on=1 called_off=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    usage limits shown; going on after a limit resets"
 else echo "FAIL  usage limits shown; going on after a limit resets"; grep "selftest: limits\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+# F11: the settings' Usage page: the limits the mock Claude and Codex just reported (kept by the core), a row a window
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_USAGE=1 "$BIN" 2>&1)
+if grep -q "selftest: usage agents=[2-9] windows=[3-9]" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    settings: the usage page lists each agent's limits"
+else echo "FAIL  settings: usage page"; grep "selftest: usage\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # notifications (posted to the self test, the person looking elsewhere): a request with its buttons, answered from
 # the notification as the card would; the turn's end
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
@@ -1664,6 +1670,11 @@ git -C "$WORK/proj" worktree remove --force "$WORK_LK" 2>/dev/null; git -C "$WOR
 if grep -q "selftest: wtcan said=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    worktree: none offered from a linked worktree, why said"
 else echo "FAIL  worktree: linked"; grep "selftest: wtcan\|Sanitizer\|ERROR\|gave up" <<<"$out" | head -4; keep_out $LINENO; fail=1; fi
+# worktree step 4/5: the Git view's worktree row: "Open" on hover selects its thread; its menu updates it to the base
+if [ -n "$WINDOWS" ]; then echo "skip  worktree: the Git view's row (the test commits with sh)"; else
+    run "a worktree row's open and update" YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_WTROW=1
+    grep -q "selftest: wtrow shown=1 opened=1 updated=1" <<<"$LAST" && echo "ok    worktree: the Git view's row opens its thread, updates it" || { echo "FAIL  worktree: Git view row"; grep "wtrow\|gave up" <<<"$LAST"; fail=1; }
+fi
 # worktree step 5: deleted with "and its branch" when the branch has a commit of its own: the branch gone (the only -D)
 if [ -n "$WINDOWS" ]; then echo "skip  worktree: deleted with its branch (the test commits with sh)"; else
     run "a worktree deleted with its branch" YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_WTDELBRANCH=1

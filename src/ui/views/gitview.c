@@ -385,7 +385,7 @@ void ui_git_test_commit(int64_t root, const char *message) { snprintf(M.commit_m
 
 typedef struct { char letter; char path[256]; } other_file;
 typedef struct { char rel[256], branch[96]; int changes, nfiles; other_file files[MAX_OTHER_FILES]; } other_repo;
-typedef struct { char path[512], name[128], branch[96]; bool current, locked, ours; int ahead, changes; } worktree;
+typedef struct { char path[512], name[128], branch[96]; bool current, main, locked, ours; int ahead, changes; } worktree;   /* main: the repository's own (git lists it first); current: the folder shown */
 
 static other_repo others[MAX_OTHER];
 static int nothers;
@@ -453,6 +453,7 @@ static void parse_repos(int64_t root) {
         if (nf >= 8 && f[0][0] == 'W' && ntrees == MAX_TREES) trees_more++;
         else if (nf >= 8 && f[0][0] == 'W') {
             worktree *w = &trees[ntrees++];
+            w->main = ntrees == 1;
             w->ours = nf >= 9 && atoi(f[8]) != 0;
             snprintf(w->path, sizeof w->path, "%s", f[1]);
             snprintf(w->name, sizeof w->name, "%s", f[2]);
@@ -627,23 +628,65 @@ static void paint_tree(cui_ctx *ui, cui_rect r, void *user) {
 
 /* a worktree row's menu: a thread in it, the folder shown or its path copied, and for one ycode made, delete (its
  * thread's delete dialog: the worktree goes with it) */
+static ui_thread *tree_owner(const worktree *w) {   /* the thread ycode made it for (none: the repository's own, another's) */
+    if (w->main) return NULL;
+    for (int i = 0; i < M.nthreads; i++) if (M.threads[i]->worktree && !strcmp(M.threads[i]->worktree, w->path)) return M.threads[i];
+    return NULL;
+}
+
+/* "Open" (the row's hover button): its thread; none, a new one there */
+static void tree_open(const worktree *w) {
+    ui_thread *owner = tree_owner(w);
+    ui_project *proj = model_project(M.current_project);
+    if (owner) ui_select_thread(owner->id);
+    else if (proj) ui_new_thread_in(proj->id, w->main ? NULL : w->path);
+}
+
+static int tree_test_open = -1;   /* self test: this row's "Open" pressed */
+static int tree_test_back = -1, tree_test_back_what;   /* self test: this row's menu asked to bring its work back */
+static bool tree_open_shown;      /* self test: a row's "Open" shown last frame */
+void ui_git_test_tree_open(int row) { tree_test_open = row; }
+void ui_git_test_tree_back(int row, int what) { tree_test_back = row; tree_test_back_what = what; }
+bool ui_git_test_tree_open_shown(void) { return tree_open_shown; }
+static int tree_test_hover = -1;
+void ui_git_test_tree_hover(int row) { tree_test_hover = row; }
+int ui_git_test_tree_row(const char *path) {   /* self test: the row of the worktree at path (-1: not listed) */
+    for (int i = 0; i < ntrees; i++) if (!strcmp(trees[i].path, path)) return i;
+    return -1;
+}
+
 static void tree_menu(cui_ctx *ui, const worktree *w) {
     if (!kit_context_menu_begin(ui, "tree-menu")) return;
     ui_project *proj = model_project(M.current_project);
-    if (kit_menu_item(ui, TR(git_worktree_new_thread)) && proj) ui_new_thread_in(proj->id, w->current ? NULL : w->path);
+    ui_thread *owner = tree_owner(w);
+    if (owner && kit_menu_item(ui, TR(git_worktree_open_thread))) ui_select_thread(owner->id);
+    if (kit_menu_item(ui, TR(git_worktree_new_thread)) && proj) ui_new_thread_in(proj->id, w->main ? NULL : w->path);
+    if (owner && owner->wt_state == YC_WT_READY) {   /* worktree step 5: its work brought back (as its chip's menu, the review bar) */
+        bool idle = !ui_thread_busy(owner);
+        kit_menu_separator(ui);
+        if (owner->wt_merging) {
+            if (kit_menu_item(ui, TR(composer_wt_resolve), .disabled = !idle)) ui_cmd(CMD_PROMPT, 0, owner->id, TR(composer_wt_resolve_prompt), NULL, 0, 0);
+            if (kit_menu_item(ui, TR(composer_wt_abort), .disabled = !idle)) ui_cmd(CMD_WORKTREE, 0, owner->id, NULL, NULL, YC_WT_MERGE_ABORT, 0);
+        } else {
+            if (kit_menu_item(ui, TR(composer_wt_apply), .disabled = !idle)) ui_cmd(CMD_WORKTREE, 0, owner->id, NULL, NULL, YC_WT_APPLY, 0);
+            if (w->changes > 0 && kit_menu_item(ui, TR(composer_wt_apply_all), .disabled = !idle)) ui_cmd(CMD_WORKTREE, 0, owner->id, NULL, NULL, YC_WT_APPLY, 1);
+            if (kit_menu_item(ui, TR(composer_wt_update), .disabled = !idle)) ui_cmd(CMD_WORKTREE, 0, owner->id, NULL, NULL, YC_WT_UPDATE, 0);
+        }
+    }
     kit_menu_separator(ui);
     if (kit_menu_item(ui, TR(files_reveal))) ui_cmd(CMD_REVEAL, 0, 0, w->path, NULL, 0, 0);
     if (kit_menu_item(ui, TR(files_copy_path))) cui_set_clipboard_text(ui, w->path);
-    ui_thread *owner = NULL;
-    for (int i = 0; i < M.nthreads && !owner; i++) if (M.threads[i]->worktree && !strcmp(M.threads[i]->worktree, w->path)) owner = M.threads[i];
-    if (w->ours && !w->current) {
+    if (w->ours && !w->main) {
         kit_menu_separator(ui);
         if (kit_menu_item(ui, TR(git_worktree_delete), .danger = true, .disabled = !owner) && owner) ui_delete_thread(owner);
     }
     kit_menu_end(ui);
 }
 
+static struct { int row; cui_rect r; } tree_hot = { -1 }, tree_hot_next = { -1 };   /* the row hovered while on its button */
+
 static void worktrees(cui_ctx *ui) {
+    tree_open_shown = false;
     if (ntrees < 2) return;   /* only the folder itself: nothing to tell */
     kit_separator(ui);
     char count[16];
@@ -655,22 +698,38 @@ static void worktrees(cui_ctx *ui) {
         const worktree *w = &trees[i];
         tree_paint tp;
         memset(&tp, 0, sizeof tp);
-        snprintf(tp.name, sizeof tp.name, "%s", w->current ? TR(git_main_worktree) : w->name);
+        snprintf(tp.name, sizeof tp.name, "%s", w->main ? TR(git_main_worktree) : w->name);   /* (seen from inside a worktree, that one is current) */
         snprintf(tp.branch, sizeof tp.branch, "%s", w->branch);
         tp.current = w->current;
-        tp.external = !w->current && !w->ours;
+        tp.external = !w->main && !w->ours;
         if (w->changes > 0 || (w->current && w->changes >= 0)) snprintf(tp.right, sizeof tp.right, "%d", w->changes);
         else if (w->ahead == 0 && w->changes == 0) snprintf(tp.right, sizeof tp.right, "%s", TR(git_merged));
         else if (w->ahead > 0) TRF(tp.right, sizeof tp.right, git_ahead, TN("n", w->ahead));
         char id[24];
         snprintf(id, sizeof id, "tree-%d", i);
-        tp.hovered = ui_hovering(ui, id);
-        ui_painted(ui, id, CUI_FILL, CUI_PX(UI_TREE_ROW), paint_tree, &tp, sizeof tp);
-        if (tp.hovered) kit_tooltip(ui, w->path, UI_K_NONE);
+        cui_vec2 m = cui_mouse_pos(ui);   /* hovered: its canvas, or last frame's place (the "Open" button over it takes the hover) */
+        bool on_btn = tree_hot.row == i && m.x >= tree_hot.r.x && m.x < tree_hot.r.x + tree_hot.r.w && m.y >= tree_hot.r.y && m.y < tree_hot.r.y + tree_hot.r.h;
+        tp.hovered = ui_hovering(ui, id) || on_btn || tree_test_open == i || tree_test_hover == i;
+        if (tp.hovered) tp.right[0] = 0;   /* (the button there) */
+        ui_thread *owner = tree_owner(w);
+        if (tree_test_back == i && owner) { ui_cmd(CMD_WORKTREE, 0, owner->id, NULL, NULL, tree_test_back_what, 0); tree_test_back = -1; }
         cui_push_id_int(ui, i);
-        tree_menu(ui, w);
+        cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_PX(UI_TREE_ROW)) {
+            cui_canvas_result r = ui_painted(ui, id, CUI_FILL, CUI_PX(UI_TREE_ROW), paint_tree, &tp, sizeof tp);
+            if (tp.hovered) { tree_hot_next.row = i; tree_hot_next.r = r.rect; }
+            if (tp.hovered && !on_btn) kit_tooltip(ui, w->path, UI_K_NONE);
+            tree_menu(ui, w);
+            if (tp.hovered)
+                cui_row(ui, .width = CUI_FILL, .height = CUI_FILL, .justify = CUI_JUSTIFY_END, .align = CUI_ALIGN_CENTER, .pad_right = 10) {
+                    tree_open_shown = true;
+                    if (kit_button_ex(ui, "tree-open", TR(git_worktree_open), KIT_BUTTON_GHOST, true, owner ? TR(git_worktree_open_thread) : TR(git_worktree_new_thread))
+                        || tree_test_open == i) { tree_test_open = -1; tree_open(w); }
+                }
+        }
         cui_pop_id(ui);
     }
+    tree_hot = tree_hot_next;
+    memset(&tree_hot_next, 0, sizeof tree_hot_next);
     if (trees_more > 0) {   /* past MAX_TREES: said, not drawn */
         char more[64];
         TRF(more, sizeof more, git_worktrees_more, TN("n", trees_more));

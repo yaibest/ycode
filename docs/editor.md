@@ -22,7 +22,7 @@
 
 ## Markdown 预览和图
 
-- Markdown 预览（`mdpreview.c`）：正文最宽 880、居中；左侧大纲指示条，停留 200 ms 展开标题列表（160 ms），点击滚到标题并闪一下，图钉钉在正文左侧。文字取编辑器的当前文本（`ui_editor_live_text`：按 history 版本拼成一块，没保存的修改也在），没有文档时才用文件的副本；分区按版本算一次，不每帧哈希。分栏时和源码同步滚动：锚点是 CUI 报告的顶层块（`cui_markdown_blocks`：块的首字节和上一帧的位置），块之间按行插值；谁被人动了谁带头（预览被滚动后 0.3 s 内带头，连它的滑动一起跟），另一边无动画地跟上，跟上的结果下一帧当作新的基准，不回头带对方（自测 MDSYNC、MDSPLIT）。图片：单独成段的图片（CUI 的 `cui_markdown_opts.image`）按 Markdown 文件所在目录解析路径（`base/util.c` 的 `yc_path_resolve`：%xx、?#、`.`/`..`，出了文件夹、URL、data: 不显示，照旧是替代文字），资源 `RK_IMAGE`（core 在 IO 车道读文件（最多 20 MB）、用 `media/image.c` 解码 PNG/JPEG、按需要的像素缩到 512/1024/2048，发 RGBA），UI 的 `look/pictures.c` 做成纹理后把像素从注册表拿走（`ui_res_take`），最多 64 张、96 MB，按最近使用淘汰；按文件里的像素当点数显示，不超过正文宽；等的时候是骨架，失败显示替代文字和原因（自测 MDIMAGE，`fuzz_image`）。行内的图片和网络图片还不显示。```mermaid 的常用种类都画成图：flowchart / graph、sequenceDiagram、classDiagram、stateDiagram(-v2)、erDiagram、gantt、pie、journey、timeline、gitGraph、mindmap（`diagram/` 解析排版成场景，`views/diagram.c` 画在一张画布上：颜色是角色，取主题的，半透明的底下先垫一层不透明的；按源码缓存 32 个紧凑的场景；比正文宽时缩小到 0.6，再宽就横向滚动），预览和对话的代码块都走它（CUI 的 `cui_code_block_fn` 返回 false 时用 CUI 自己的代码块）；别的种类（quadrantChart、xychart、sankey 等）和解析不出来的照旧显示代码（单元测试 `test_mermaid`，自测 MDMINDMAP 和 `tests/unit/data/mermaid/all.md` 的十一种，`fuzz_mermaid`、`fuzz_mindmap`）。
+- Markdown 预览（`mdpreview.c`）：正文最宽 880、居中；左侧大纲指示条，停留 200 ms 展开标题列表（160 ms），点击滚到标题并闪一下，图钉钉在正文左侧。文字取编辑器的当前文本（`ui_editor_live_text`：按 history 版本拼成一块，没保存的修改也在），没有文档时才用文件的副本；分区按版本算一次，不每帧哈希。分栏时和源码同步滚动：锚点是 CUI 报告的顶层块（`cui_markdown_blocks`：块的首字节和上一帧的位置），块之间按行插值；谁被人动了谁带头（预览被滚动后 0.3 s 内带头，连它的滑动一起跟），另一边无动画地跟上，跟上的结果下一帧当作新的基准，不回头带对方（自测 MDSYNC、MDSPLIT）。图片：单独成段的图片（CUI 的 `cui_markdown_opts.image`）按 Markdown 文件所在目录解析路径（`base/util.c` 的 `yc_path_resolve`：%xx、?#、`.`/`..`，出了文件夹、URL、data: 不显示，照旧是替代文字），资源 `RK_IMAGE`（core 在 IO 车道读文件（最多 20 MB）、用 `media/image.c` 解码 PNG/JPEG、按需要的像素缩到 512/1024/2048，发 RGBA），UI 的 `look/pictures.c` 做成纹理后把像素从注册表拿走（`ui_res_take`），最多 64 张、96 MB，按最近使用淘汰；按文件里的像素当点数显示，不超过正文宽；等的时候是骨架，失败显示替代文字和原因（自测 MDIMAGE，`fuzz_image`）。行内的图片见下面“文字中间的图片”。```mermaid 的常用种类都画成图：flowchart / graph、sequenceDiagram、classDiagram、stateDiagram(-v2)、erDiagram、gantt、pie、journey、timeline、gitGraph、mindmap（`diagram/` 解析排版成场景，`views/diagram.c` 画在一张画布上：颜色是角色，取主题的，半透明的底下先垫一层不透明的；按源码缓存 32 个紧凑的场景；比正文宽时缩小到 0.6，再宽就横向滚动），预览和对话的代码块都走它（CUI 的 `cui_code_block_fn` 返回 false 时用 CUI 自己的代码块）；别的种类（quadrantChart、xychart、sankey 等）和解析不出来的照旧显示代码（单元测试 `test_mermaid`，自测 MDMINDMAP 和 `tests/unit/data/mermaid/all.md` 的十一种，`fuzz_mermaid`、`fuzz_mindmap`）。
 
 ## 语法高亮
 
@@ -95,6 +95,10 @@
 
 - 设置“文件 > 网络图片”（`files.networkImages`，**默认关**）：关着时 `https://` 的图片显示它的文字和“设置里关闭了网络图片”，不发任何请求；打开后预览经资源 `RK_NETIMAGE`（core 在 NET 车道用 `curl` 取：只认 https，跳转也只能是 https、最多 3 次，10 MB、30 秒，失败显示“图片取不下来”）取回，再和本地图片一样解码、按需要的宽度缩小（`image_blob`，`RK_IMAGE` 共用）。`http://`、`data:` 和别的协议照旧显示文字。`YCODE_CURL_CMD` 换掉 curl（`tests/fake_curl.sh`，测试不上网）。自测 NETIMAGE（截图 `net-image`）。
 - **行内的图片还没做**：要 CUI 的行内排版支持固定尺寸的内联块，单独一项改 CUI，留着。
+
+## 文字中间的图片（F10 的另一半，2026-12-02）
+
+段落、标题、列表、表格里夹在文字中间的图片（徽章、句子里的小图标）：`mdpreview.c` 的 `md_inline_picture` 交给 CUI 的 `cui_markdown_opts.inline_image`。路径照单独成段的图片解析（`yc_path_resolve`；网络图片同样受设置的开关管），资源同样是 `RK_IMAGE` / `RK_NETIMAGE`，要 512 像素那一档；解码好之前、失败、开关关着时都显示原来的替代文字（不出骨架：一行里的空位比文字更乱），好了下一帧换成图。CUI 把它缩到行高以内（按比例）、不超过行宽，当作一个词换行。SVG 徽章不是 PNG/JPEG，照旧是文字。自测 MDIMAGE 加了一句带图的话（`inline=1`，截图 `md-pictures`）。
 
 ## 图片预览由 core 解码（U19 的一半，2026-12-01）
 

@@ -381,6 +381,7 @@ size_t ui_pictures_bytes(int *count);         /* self test: the textures' pixels
 /* follow: scrolled with the pane's editor (split view); root and path: the file's, its pictures' folder */
 void ui_markdown_preview(cui_ctx *ui, const char *text, size_t len, uint64_t key, bool follow, int64_t root, const char *path);
 int ui_markdown_test_pictures(void);   /* self test: pictures held as textures */
+int ui_markdown_test_inline_pictures(void);   /* self test: pictures drawn among words last frame (F10) */
 int ui_markdown_test_sync(double *editor_line, float *preview_y, double *line_there);   /* self test: times one side was set from the other */
 void ui_markdown_test_jump(float y);   /* self test: the preview moved to y, not by the sync */
 int ui_markdown_test_toc(bool *open, bool *pinned, int *headings);   /* self test */
@@ -632,6 +633,11 @@ bool ui_chrome_test_status_file(void);         /* chrome.c, self test: the statu
 bool ui_git_test_review(bool *revert_shown);   /* the review bar was built last frame; with Undo this turn */
 void ui_git_test_review_click(int which);      /* 0 Accept, 1 Undo, 2 Continue, as a click next frame */
 int ui_git_test_review_wt(void);   /* self test: the review bar's worktree buttons (1 apply, 2 the merge's) */
+void ui_git_test_tree_open(int row);   /* self test: a worktree row's "Open" pressed */
+void ui_git_test_tree_back(int row, int what);   /* self test: a worktree row's menu: YC_WT_APPLY / _UPDATE */
+bool ui_git_test_tree_open_shown(void);
+void ui_git_test_tree_hover(int row);   /* self test: this row drawn hovered (-1: none) */
+int ui_git_test_tree_row(const char *path);
 void ui_palette_open(cui_ctx *ui);   /* picker.c: ⇧⌘P, the picker on its commands */
 void ui_menubar_frame(cui_ctx *ui);   /* picker.c: the commands as macOS menus (L7), a pick run; each frame */
 unsigned ui_chat_test_card_frames(void);                 /* chat.c, self test: frames the request card was built in */
@@ -717,6 +723,8 @@ void ui_role_test_close(void);
 int ui_role_test_avatars(bool reset);
 int ui_role_test_choices(void);   /* self test: the open role dialog's model choices (its agent's reported ones; 0 typed) */   /* self test: role avatars drawn since the last reset */
 void ui_storage_page(cui_ctx *ui);                       /* storageview.c: the settings' Storage page (worktree step 6) */
+void ui_usage_page(cui_ctx *ui);                         /* usageview.c: the settings' Usage page (F11): each agent's usage limits */
+void ui_usage_test(int *agents, int *windows);           /* self test: agents and windows shown last frame */
 int ui_storage_test(int *loose);
 int ui_editor_test_rename(void);                         /* editor/complete.c: F2, the uses selected */
 void ui_editor_test_one_caret(void);

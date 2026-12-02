@@ -457,6 +457,28 @@ static bool md_picture(cui_ctx *ui, void *user, const char *src, int slen, const
     return true;
 }
 
+/* F10: a picture among words (a badge, an icon in a sentence; cui_markdown_opts.inline_image): resolved as above, drawn
+ * in the line once decoded (CUI fits it to the line); waiting, failed, a URL with network pictures off: its alt text */
+static int inline_shown;   /* self test: pictures given to lines this frame */
+static uint64_t inline_frame;
+static bool md_inline_picture(cui_ctx *ui, void *user, const char *src, int slen, cui_md_picture *out) {
+    const pic_ctx *c = user;
+    char rel[1024];
+    bool net = slen > 8 && !strncmp(src, "https://", 8) && slen < (int)sizeof rel;
+    if (net && !ui_pref(PREF_NET_IMAGES)) return false;
+    if (net) snprintf(rel, sizeof rel, "%.*s", slen, src);
+    else if (!c->root || !yc_path_resolve(c->dir, src, (size_t)slen, rel, sizeof rel)) return false;
+    ui_picture pic = ui_picture_use(ui, net ? 0 : c->root, rel, 512, YC_PRIO_VISIBLE);
+    if (pic.state != UI_PIC_READY || pic.w <= 0 || pic.h <= 0) return false;
+    out->tex = pic.tex;
+    out->w = (float)pic.w;
+    out->h = (float)pic.h;
+    if (inline_frame != cui_frame_count(ui)) { inline_frame = cui_frame_count(ui); inline_shown = 0; }
+    inline_shown++;
+    return true;
+}
+int ui_markdown_test_inline_pictures(void) { return inline_shown; }
+
 int ui_markdown_test_pictures(void) { int n = 0; ui_pictures_bytes(&n); return n; }
 
 void ui_markdown_preview(cui_ctx *ui, const char *text, size_t len, uint64_t key, bool follow, int64_t root, const char *path) {
@@ -521,7 +543,7 @@ void ui_markdown_preview(cui_ctx *ui, const char *text, size_t len, uint64_t key
                             }
                             cui_box(ui, .id = id, .width = CUI_FILL, .pad_bottom = i + 1 < MD.n ? 12 : 0) {
                                 if (s->to > s->from)   /* (0 would mean "to the NUL") */
-                                    cui_markdown(ui, id, text + s->from, .length = (int)(s->to - s->from), .image = md_picture, .image_user = &PC,
+                                    cui_markdown(ui, id, text + s->from, .length = (int)(s->to - s->from), .image = md_picture, .image_user = &PC, .inline_image = md_inline_picture, .inline_image_user = &PC,
                                                  .code_block = md_code, .code_block_user = &PC);
                                 if (follow) {   /* this section's blocks, as laid out last frame: anchors for next frame */
                                     int nb = s->to > s->from ? cui_markdown_blocks(ui, id, blk, 64) : 0;

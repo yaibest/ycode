@@ -88,6 +88,7 @@ static const struct { int title; const char *icon; } PAGES[SET_PAGES] = {
     [SET_PAGE_SKILLS] = { TR_settings_page_skills, CUI_ICON_SPARKLES },
     [SET_PAGE_MCP] = { TR_settings_page_mcp, CUI_ICON_SERVER },
     [SET_PAGE_GIT] = { TR_settings_page_git, CUI_ICON_GIT_BRANCH },
+    [SET_PAGE_USAGE] = { TR_settings_page_usage, CUI_ICON_CHART_BAR },
     [SET_PAGE_STORAGE] = { TR_settings_page_storage, CUI_ICON_DATABASE },
     [SET_PAGE_PERMISSIONS] = { TR_settings_page_permissions, CUI_ICON_SHIELD },
     [SET_PAGE_KEYS] = { TR_settings_page_keys, CUI_ICON_KEYBOARD },
@@ -901,6 +902,7 @@ void ui_settings_window(cui_ctx *ui) {
                             else if (V.page == SET_PAGE_PERMISSIONS) ui_permissions_page(ui);
                             else if (V.page == SET_PAGE_KEYS) keys_page(ui, NULL);
                             else if (V.page == SET_PAGE_STORAGE) ui_storage_page(ui);
+                            else if (V.page == SET_PAGE_USAGE) ui_usage_page(ui);
                             else if (V.page == SET_PAGE_ROLES) ui_roles_page(ui);
                             else if (V.page == SET_PAGE_SKILLS) ui_skills_page(ui);
                             else if (V.page == SET_PAGE_MCP) ui_mcp_page(ui);

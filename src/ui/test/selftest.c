@@ -1354,6 +1354,26 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.6;
             break;
         }
+        if (getenv("YCODE_SELFTEST_USAGE") && yc_now() - S.step_t > 1.5) {
+            /* F11: the settings' Usage page after the mock Claude and Codex reported their limits (tests/run.sh runs it after
+             * LIMITS): both agents listed with their windows (shot usage) */
+            static int phase, agents, windows;
+            static double at;
+            if (phase == 0) { ui_settings_open(SET_PAGE_USAGE); at = yc_now(); phase = 1; break; }
+            if (phase == 1) {
+                ui_usage_test(&agents, &windows);
+                if (STILL_WAITING(windows < 3, at, 10)) break;
+                if (yc_now() - at < 0.8) break;
+                shot("usage");
+                phase = 2; break;
+            }
+            if (S.shot_pending) break;
+            ui_settings_test_close();
+            fprintf(stderr, "selftest: usage agents=%d windows=%d\n", agents, windows);
+            clear_env("YCODE_SELFTEST_USAGE");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_CAPS") && yc_now() - S.step_t > 1.5) {
             /* B5: a 65th tab is not opened and that is said (the toast's text); B6: a folder of 4100 files (tests/run.sh) lists
              * 4096 and says how many more */
@@ -1458,6 +1478,81 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (S.shot_pending) break;
             fprintf(stderr, "selftest: wtcan said=%d\n", said);
             clear_env("YCODE_SELFTEST_WTCAN");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_WTROW") && yc_now() - S.step_t > 1.5) {
+            /* worktree step 4/5: the Git view's worktree row: hovered, "Open" (shot wt-row); pressed, its thread selected; its
+             * menu's "update to the base" after the base moved on: done (the core's note) */
+            static int phase, shown, opened, updated;
+            static double at;
+            static int64_t th, other;
+            ui_thread *w = th > 0 ? model_thread(th) : NULL;
+            if (w) allow_all(w);
+            int row = w && w->worktree ? ui_git_test_tree_row(w->worktree) : -1;
+            if (phase == 0) {
+                if (!t) break;
+                other = t->id;
+                M.select_next_new = t->project;
+                ui_cmd(CMD_NEW_THREAD, t->project, 0, "mock", "a worktree row", 1, 0);
+                th = -t->id;
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if (th < 0 && t && t->id != -th) th = t->id;
+                if (STILL_WAITING(!(w && w->wt_state == YC_WT_READY && w->turn_count >= 1 && !ui_thread_busy(w)), at, 30)) break;
+                M.sidebar_view = VIEW_GIT; M.sidebar_shown = true;
+                ui_load_root_changes(model_current_root());
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {   /* listed: hovered */
+                if (STILL_WAITING(row < 0, at, 20)) break;
+                ui_git_test_tree_hover(row);
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {
+                if (yc_now() - at < 0.6) break;
+                shown = ui_git_test_tree_open_shown();
+                shot("wt-row");
+                phase = 4; break;
+            }
+            if (phase == 4) {   /* another thread selected, then "Open": its thread */
+                if (S.shot_pending) break;
+                ui_git_test_tree_hover(-1);
+                ui_select_thread(other);
+                at = yc_now(); phase = 5; break;
+            }
+            if (phase == 5) {   /* (selecting a thread shows another sidebar view: the Git view again, on the project's folder) */
+                if (yc_now() - at < 0.5) break;
+                if (M.sidebar_view != VIEW_GIT) { M.sidebar_view = VIEW_GIT; ui_load_root_changes(model_current_root()); }
+                if (STILL_WAITING(row < 0, at, 15)) break;
+                ui_git_test_tree_open(row);
+                at = yc_now(); phase = 6; break;
+            }
+            if (phase == 6) {
+                if (STILL_WAITING(M.selected != th, at, 5)) break;
+                opened = M.selected == th;
+#ifndef _WIN32
+                char *cmd = yc_printf("cd '%s' && echo moved > base-%lld.txt && git add base-%lld.txt && git -c user.email=t@t -c user.name=t commit -qm 'base moves on'", getenv("YCODE_SELFTEST"), (long long)th, (long long)th);
+                if (system(cmd) != 0) fprintf(stderr, "selftest: wtrow commit failed\n");
+                free(cmd);
+#endif
+                ui_git_test_tree_back(row, YC_WT_UPDATE);
+                at = yc_now(); phase = 7; break;
+            }
+            if (phase == 7) {
+                bool noted = false;
+                for (int i = 0; w && i < w->nitems; i++)
+                    noted |= w->items[i].kind == IT_INFO && w->items[i].loaded && w->items[i].text.p && strstr(w->items[i].text.p, "core-wt-updated");
+                if (STILL_WAITING(!noted, at, 30)) break;
+                char path[1100];
+                snprintf(path, sizeof path, "%s/base-%lld.txt", w ? w->worktree : "", (long long)th);
+                updated = noted && yc_file_exists(path);
+                phase = 9; break;
+            }
+            fprintf(stderr, "selftest: wtrow shown=%d opened=%d updated=%d\n", shown, opened, updated);
+            if (th > 0) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 1, 0);
+            clear_env("YCODE_SELFTEST_WTROW");
             S.step_t = yc_now() - 1.6;
             break;
         }
@@ -3621,12 +3716,14 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (!tab || tab->kind != TAB_FILE) break;
             if (phase == 0) { tab->mode = FILE_MODE_PREVIEW; at = yc_now(); phase = 1; break; }
             int n = ui_markdown_test_pictures();
-            if (STILL_WAITING(n < 2, at, 8)) { cui_request_wakeup(ui, 0.1f); break; }
+            static int inl;   /* F10: the red square among the words, in its line */
+            if (ui_markdown_test_inline_pictures() > inl) inl = ui_markdown_test_inline_pictures();
+            if (STILL_WAITING(n < 2 || inl < 1, at, 8)) { cui_request_wakeup(ui, 0.1f); break; }
             if (phase == 1) { phase = 2; S.step_t = yc_now() - 1.2; break; }   /* settled, then the shot */
             if (phase == 2) { shot("md-pictures"); phase = 3; S.step_t = yc_now() - 1.0; break; }
             int count = 0;
             size_t bytes = ui_pictures_bytes(&count);
-            fprintf(stderr, "selftest: mdimage pictures=%d bytes=%zu\n", count, bytes);
+            fprintf(stderr, "selftest: mdimage pictures=%d bytes=%zu inline=%d\n", count, bytes, inl);
             tab->mode = FILE_MODE_SOURCE;
             clear_env("YCODE_SELFTEST_MDIMAGE");
             S.step_t = yc_now() - 1.6;
