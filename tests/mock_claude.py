@@ -211,9 +211,11 @@ def turn(text):
         with open(out, "w") as f: f.write("".join("line %d of the background output\n" % k for k in range(1, 41)))
         tool_result(bash, "Command running in background with ID: bg1. Output is being written to: %s" % out)
         say("Started it.")
-        def ended():
-            time.sleep(4.0 if "long" in text else 1.5)
-            send({"type": "system", "subtype": "task_notification", "task_id": "bg1", "tool_use_id": bash, "status": "completed", "summary": "done"})
+        stop = BG_STOPS.setdefault("bg1", threading.Event())
+        stop.clear()
+        def ended():   # F5: ends by itself (1.5 s; "long": 30 s), or at once when stopped (control_request stop_task)
+            stopped = stop.wait(30.0 if "long" in text else 1.5)
+            send({"type": "system", "subtype": "task_notification", "task_id": "bg1", "tool_use_id": bash, "status": "stopped" if stopped else "completed", "summary": "done"})
             send({"type": "system", "subtype": "background_tasks_changed", "tasks": []})
         threading.Thread(target=ended, daemon=True).start()
     elif "A report from ycode" in text:   # G41: a thread it started ended
@@ -252,6 +254,7 @@ def turn(text):
           "usage": {"input_tokens": 1, "output_tokens": 1}})
     return True
 
+BG_STOPS = {}   # F5: a background task's stop, by its id
 for line in sys.stdin:
     try:
         msg = json.loads(line)
@@ -268,6 +271,10 @@ for line in sys.stdin:
                 {"name": "code-review", "description": "Review the changes since a fixed point (user)", "argumentHint": "[base]"}]})
         elif sub == "get_settings":
             control_answer(rid, {"effective": {}, "applied": {"model": "mock-big", "effort": effort}})
+        elif sub == "stop_task":   # F5: as Claude Code's own task list stops one
+            ev = BG_STOPS.get(req.get("task_id"))
+            if ev: ev.set()
+            control_answer(rid, {})
         elif sub == "apply_flag_settings":
             effort = req.get("settings", {}).get("effortLevel", effort)
             control_answer(rid, {})

@@ -30,7 +30,7 @@ F1（诊断）见 [`editor/lint.md`](../editor/lint.md)，F2（工作树）见 [
 |---|---|---|---|---|
 | F3（已做 11-30，见 docs/chat-review.md；页内不逐字高亮） | 对话里不能搜索；会话搜索只匹配标题和项目名 | SQLite 的 FTS5（amalgamation 里有，编译时打开）：items 的文字建一张外部内容的 FTS 表，随条目落盘更新。会话列表的搜索框多一组“内容里的命中”（资源 `RK_THREADSEARCH`，DB 或 IO 车道）；对话页 ⌘F 用同一张表定位到条目，再在页里高亮 | P1 | 中 |
 | F4（已做 12-01，见 docs/ui.md） | 快捷键不能改 | `keys.c` 的表已经是唯一来源：加一层覆盖（设置里存“命令 id → 键”），设置页的只读列表每行加“录制”，冲突时标出两条。**主要工作量**：按键的处理处要统一从表里查（现在是“按键本身仍在起作用的地方处理”） | P2 | 中 |
-| F5（已做 12-01，Claude 只能看输出，见 docs/subagents.md） | 后台任务不能停止、看不到输出 | Codex：打开实验性 API 用 `backgroundTerminals/terminate`。Claude：没有控制请求，先只做“看输出”（任务的 `output_file`，经 core 读成资源），停止等 CLI 提供 | P2 | 中 |
+| F5（已做 12-01；Claude 的停止 12-02 补上：`stop_task`，见 docs/subagents.md） | 后台任务不能停止、看不到输出 | Codex：打开实验性 API 用 `backgroundTerminals/terminate`。Claude：没有控制请求，先只做“看输出”（任务的 `output_file`，经 core 读成资源），停止等 CLI 提供 | P2 | 中 |
 | F6（已做 12-01，见 docs/agents-mcp.md） | ACP agent 没接 ycode 的 MCP 服务（`drv_acp.c:162` 发空数组） | `session/new` 的 `mcpServers` 填 HTTP 的那一项（URL 加带令牌的头）；agent 在 `initialize` 里没声明支持 HTTP 的 MCP 时不填 | P2 | 小 |
 | F7（已做 12-01，stash 没做，见 docs/search-git-terminal.md） | Git：没有冲突解决界面、log、stash | 冲突：lint 的冲突标记规则已经能定位每一处；diff 标签对冲突文件显示“用我的 / 用对方的 / 都保留”三个按钮（改文本，不调 git），全部解决后 `git add`。再加“交给 agent 解决”。log：分支卡片里最近 50 条提交的列表（资源），点开看那次提交的改动。stash 不急 | P2 | 中 |
 | F8（已做 12-01，见 docs/chat-review.md） | diff 批注只在本次运行内保留，不在行内，没有“已解决” | 批注随会话存档保存（它本来就是 UI 的状态）；在 diff 的对应行下面内联显示；发送给 agent 之后标成已发送，下一轮结束后可以勾“已解决” | P2 | 中 |

@@ -68,7 +68,8 @@ static const char *bg_output(cl_sess *s, const char *id) {
     return NULL;
 }
 
-/* the list as the core takes it: "id \t kind \t what \t flags \t output file" (no stop for Claude: flags empty) */
+/* the list as the core takes it: "id \t kind \t what \t flags \t output file"; flags "s": its stop_task control request
+ * (Claude Code 2.1.319 has it, the one its own task list uses) */
 static void emit_bg(yc_thread *t) {
     cl_sess *s = t->drv;
     yc_buf b = { 0 };
@@ -79,7 +80,7 @@ static void emit_bg(yc_thread *t) {
         snprintf(id, sizeof id, "%.*s", (int)strcspn(line, "\t"), line);
         const char *path = bg_output(s, id);
         yc_buf_append(&b, line, n);
-        yc_buf_puts(&b, "\t\t");
+        yc_buf_puts(&b, "\ts\t");
         if (path) yc_buf_puts(&b, path);
         yc_buf_puts(&b, "\n");
         line = end ? end + 1 : NULL;
@@ -919,6 +920,14 @@ static bool drv_steer(yc_thread *t, const char *text, const yc_files *files) {
     return true;
 }
 
+/* F5: a background task stopped (control_request stop_task); its end comes as task_notification and background_tasks_changed */
+static bool drv_bg_stop(yc_thread *t, const char *task) {
+    cl_sess *s = sess(t);
+    if (!s || !s->rpc || !task || !*task) return false;
+    send_control(s, "stop_task", "task_id", task);
+    return true;
+}
+
 const yc_driver YC_DRIVER_CLAUDE = {
-    "claude", drv_prompt, drv_cancel, drv_answer, drv_set_config, drv_shutdown, drv_can_rollback, drv_rollback, drv_steer,
+    "claude", drv_prompt, drv_cancel, drv_answer, drv_set_config, drv_shutdown, drv_can_rollback, drv_rollback, drv_steer, drv_bg_stop,
 };

@@ -1248,7 +1248,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         if (getenv("YCODE_SELFTEST_BGTASKS") && yc_now() - S.step_t > 1.5) {
             /* F5: Claude's background shell shows its output (its file, named in its result); Codex's command left running is
              * stopped from its row (thread/backgroundTerminals: list, terminate) */
-            static int phase, shown, listed, stopped;
+            static int phase, shown, listed, stopped, c_listed, c_stopped;
             static double at;
             static int64_t proj;
             ui_thread *w = model_thread(M.selected);
@@ -1276,6 +1276,17 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 if (yc_now() - seen < 0.8) break;   /* (scrolled to its end) */
                 shown = ui_chat_test_bg_output() > 100;
                 shot("bg-output");
+                phase = 21; break;
+            }
+            if (phase == 21) {   /* Claude's stopped too (its stop_task control request): gone from the list before it would end (30 s) */
+                if (S.shot_pending) break;
+                c_listed = w && w->bg && strstr(w->bg, "\ts\t") != NULL;
+                if (w) ui_cmd(CMD_BG_STOP, 0, w->id, "bg1", NULL, 0, 0);
+                at = yc_now(); phase = 22; break;
+            }
+            if (phase == 22) {
+                if (STILL_WAITING(w && w->bg && strstr(w->bg, "bg1"), at, 8)) break;
+                c_stopped = !(w && w->bg && strstr(w->bg, "bg1"));
                 phase = 3; break;
             }
             if (phase == 4) {   /* Codex's: listed as stoppable, stopped */
@@ -1286,11 +1297,11 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             if (phase == 5) {
                 if (STILL_WAITING(w && w->bg && strstr(w->bg, "bgc-1"), at, 10)) break;
-                stopped = 1;
+                stopped = !(w && w->bg && strstr(w->bg, "bgc-1"));
                 phase = 6; break;
             }
             if (S.shot_pending) break;
-            fprintf(stderr, "selftest: bgtasks shown=%d listed=%d stopped=%d\n", shown, listed, stopped);
+            fprintf(stderr, "selftest: bgtasks shown=%d listed=%d stopped=%d claude_listed=%d claude_stopped=%d\n", shown, listed, stopped, c_listed, c_stopped);
             clear_env("YCODE_SELFTEST_BGTASKS");
             S.step_t = yc_now() - 1.0;
             break;
@@ -1700,6 +1711,58 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (STILL_WAITING(second ? total < 1200 : (!done || ui_thread_busy(w)), at, 40)) break;
             fprintf(stderr, "selftest: flush%d tools=%d total=%d\n", second ? 2 : 1, tools, total);
             clear_env("YCODE_SELFTEST_FLUSH");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_REALBG") && yc_now() - S.step_t > 1.5) {
+            /* F5 with a real Claude Code (by hand, the person's quota: docs/testing.md): asked to leave `sleep 120` running in
+             * the background; its row listed as stoppable, stopped through ycode (stop_task), gone from the list well before
+             * it would end. Asks are answered as the person would. */
+            static int phase, listed, stopped;
+            static double at;
+            static int64_t th, first;
+            ui_thread *w = th > 0 ? model_thread(th) : NULL;
+            if (w && w->ask_seq && w->ask_options) {
+                static int answered_seq;
+                if (answered_seq != w->ask_seq) {
+                    yc_msg *m = yc_msg_new(CMD_PERMISSION); m->thread = w->id; m->seq = w->ask_seq; m->s1 = pick_allow(w->ask_options); yc_core_send(m);
+                    answered_seq = w->ask_seq;
+                }
+            }
+            if (phase == 0) {
+                if (!t) break;
+                first = t->id;
+                M.select_next_new = t->project;
+                yc_msg *nm = yc_msg_new(CMD_NEW_THREAD);
+                nm->project = t->project;
+                nm->s1 = yc_strdup(getenv("YCODE_AGENT"));
+                nm->s2 = yc_strdup("Use the Bash tool with run_in_background set to true to run exactly: sleep 120   Then reply only: started.");
+                nm->s4 = yc_strdup("{\"model\":\"haiku\"}");
+                yc_core_send(nm);
+                th = -1;
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if (th < 0 && t && t->id != first) th = t->id;
+                if (th < 0) { if (STILL_WAITING(true, at, 20)) break; phase = 9; break; }
+                bool has = w && w->bg && *w->bg;
+                if (STILL_WAITING(!has, at, 120)) break;
+                listed = has && strstr(w->bg, "\ts\t") != NULL;
+                if (has) {
+                    char id[64];
+                    snprintf(id, sizeof id, "%.*s", (int)strcspn(w->bg, "\t"), w->bg);
+                    fprintf(stderr, "selftest: realbg task %s\n", id);
+                    ui_cmd(CMD_BG_STOP, 0, w->id, id, NULL, 0, 0);
+                }
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {
+                if (STILL_WAITING(w && w->bg && *w->bg, at, 30)) break;
+                stopped = !(w && w->bg && *w->bg);
+                phase = 9; break;
+            }
+            fprintf(stderr, "selftest: realbg listed=%d stopped=%d\n", listed, stopped);
+            clear_env("YCODE_SELFTEST_REALBG");
             S.step_t = yc_now() - 1.0;
             break;
         }
