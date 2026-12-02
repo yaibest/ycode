@@ -7514,8 +7514,9 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 ui_cmd(CMD_PROMPT, 0, w->id, "steady three", NULL, 0, 0);
                 at = yc_now(); phase = 7; break;
             }
-            if (phase == 7) {   /* running: one queued, then stopped: it stays, held */
-                if (STILL_WAITING(!ui_thread_busy(w), at, 10)) break;
+            if (phase == 7) {   /* running: one queued, then stopped: it stays, held. ("steady three" running, not queued: sent
+                                 * while the core still ended the turn before, it is queued and goes out at that end) */
+                if (STILL_WAITING(!ui_thread_busy(w) || w->nqueue, at, 10)) break;
                 ui_cmd(CMD_PROMPT, 0, w->id, "fourth", NULL, 0, 0);
                 at = yc_now(); phase = 8; break;
             }
@@ -7527,6 +7528,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 9) {
                 if (STILL_WAITING((ui_thread_busy(w) || !w->queue_held), at, 10)) break;
                 held = !ui_thread_busy(w) && w->queue_held && w->nqueue == 1;
+                if (!held) fprintf(stderr, "selftest: queue held: busy=%d queue_held=%d nqueue=%d\n", ui_thread_busy(w), w->queue_held, w->nqueue);
                 shot("queue-held");
                 ui_cmd(CMD_QUEUE, 0, w->id, NULL, NULL, YC_QUEUE_RESUME, 0);
                 at = yc_now(); phase = 10; break;

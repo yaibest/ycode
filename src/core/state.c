@@ -396,6 +396,16 @@ void yc_item_save(yc_thread *t, yc_item *it) {
                       it->out_full != 0 };
     yc_store_put_item(&r);
     it->dirty = false;
+    it->saved_len = it->text.len;
+}
+
+/* K5: a text still streaming in (its thread running, its text or thought the open one) waits to be written till it
+ * stops for STREAM_SETTLE, doubles, or the turn ends (an abnormal exit loses at most the last 2 s of it; the agent's own
+ * session file has it). Written each second before, its whole text each time */
+#define STREAM_SETTLE 2.0
+static bool stream_waits(const yc_thread *t, const yc_item *it, double now) {
+    if (t->status != TH_RUNNING || (it->seq != t->text_seq && it->seq != t->thought_seq)) return false;
+    return now - it->grew_at < STREAM_SETTLE && it->text.len < 2 * it->saved_len;
 }
 
 /* to the UI while it subscribes to the thread's items; the version goes up either way, so a UI that
@@ -439,24 +449,31 @@ static void flush_some(int cap) {
     for (yc_thread *t = CORE.threads; t && !any; t = t->next) any = t->dirty_from >= 0 || t->counts_dirty;
     if (!any) return;
     int saved = 0;
+    double now = yc_now();
     yc_store_begin();
     for (yc_thread *t = CORE.threads; t; t = t->next) {
         if (t->dirty_from >= 0) {
-            int i = t->dirty_from;
-            for (; i < t->nitems && (!cap || saved < cap); i++)
-                if (t->items[i].dirty) { yc_item_save(t, &t->items[i]); saved++; }
+            int i = t->dirty_from, left = -1;   /* left: the first one still dirty (a streaming text waiting, K5) */
+            for (; i < t->nitems && (!cap || saved < cap); i++) {
+                if (!t->items[i].dirty) continue;
+                if (cap && stream_waits(t, &t->items[i], now)) { if (left < 0) left = i; continue; }   /* (at shutdown: all) */
+                yc_item_save(t, &t->items[i]);
+                saved++;
+            }
             while (i < t->nitems && !t->items[i].dirty) i++;
-            t->dirty_from = i < t->nitems ? i : -1;   /* (past the cap: from here next time) */
+            if (left < 0 && i < t->nitems) left = i;   /* (past the cap: from here next time) */
+            t->dirty_from = left;
         }
         if (t->counts_dirty) { yc_store_update_counts(t->id, t->turn, t->total_items, t->last_seq); t->counts_dirty = false; }
     }
     yc_store_commit();
 }
 
-void yc_flush_everything(void) { flush_some(0); }   /* at shutdown */
+void yc_flush_everything(void) { flush_some(0); yc_agent_opts_flush(); }   /* at shutdown */
 
 void yc_flush_all(void) {
     flush_some(FLUSH_STEP);
+    yc_agent_opts_flush();
     /* the items of threads nobody looks at go from memory a while after (all written now) */
     double now = yc_now();
     for (yc_thread *t = CORE.threads; t; t = t->next)
@@ -563,6 +580,7 @@ void yc_ev_text(yc_thread *t, bool thought, const char *msg_id, const char *text
         len += sizeof cut_note - 1;   /* what goes to the window: the part that fit and the note */
     } else yc_buf_append(&it->text, text, len);
     yc_item_dirty(t, it);
+    it->grew_at = yc_now();
     bool counted = it->sizes_key == it->ver + 1 && it->sizes_len + len == it->text.len;   /* K3: up to date before this append */
     t->items_ver++;
     it->ver = t->items_ver;

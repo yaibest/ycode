@@ -848,7 +848,13 @@ static void dir_free(void *data) {
     free(d);
 }
 
-/* RK_MARKS: first \t last \t color, a line each (computed by the core, core/fs/files.c) */
+/* RK_MARKS: first \t last \t color, a line each (computed by the core, core/fs/files.c); sorted by first (U16: the
+ * editor looks a line's up by halves) */
+static int mark_cmp(const void *a, const void *b) {
+    const cui_line_mark *x = a, *y = b;
+    return x->first < y->first ? -1 : x->first > y->first;
+}
+
 static void *marks_decode(const ui_res *r) {
     ui_marks *mk = calloc(1, sizeof *mk);
     if (!mk) abort();
@@ -863,6 +869,7 @@ static void *marks_decode(const ui_res *r) {
         if (!nl) break;
         p = nl + 1;
     }
+    if (mk->n > 1) qsort(mk->m, (size_t)mk->n, sizeof *mk->m, mark_cmp);
     return mk;
 }
 

@@ -1368,7 +1368,9 @@ void ui_editor_view_idle(cui_ctx *ui, const ui_tab *tab) {
 static void editor_frame(cui_ctx *ui) {
     read_line_forget();   /* edits since the last frame moved the lines */
     if (!D.text) return;
-    if (getenv("YCODE_SELFTEST")) {
+    static int selftest = -1;   /* U16: asked once, not each frame */
+    if (selftest < 0) selftest = getenv("YCODE_SELFTEST") != NULL;
+    if (selftest) {
         const char *path = D.path ? D.path : "";
         int at = 0;
         while (at < ndrew && strcmp(drew[at].path, path)) at++;
@@ -1545,7 +1547,9 @@ static void editor_frame(cui_ctx *ui) {
             D.blink_t = now;   /* solid while it moves */
         }
     }
-    e.show_caret = fmod(now - D.blink_t, 2 * BLINK) < BLINK || getenv("YCODE_SELFTEST_PIXEL");   /* pixel shots: no blink phase */
+    static int pixel = -1;   /* (asked once) */
+    if (pixel < 0) pixel = getenv("YCODE_SELFTEST_PIXEL") != NULL;
+    e.show_caret = fmod(now - D.blink_t, 2 * BLINK) < BLINK || pixel;   /* pixel shots: no blink phase */
     if (D.was_focused) {
         cui_request_wakeup(ui, (float)(BLINK - fmod(now - D.blink_t, BLINK)));
         int pc = 0;
@@ -1596,8 +1600,11 @@ static void editor_frame(cui_ctx *ui) {
         dl->folded = fold_at((int)ln) >= 0;
         dl->foldable = dl->folded || find_block((int)ln) >= 0;
         st = next;
-        for (int k = 0; k < marks->n; k++)   /* this pane's file's changed lines */
-            if ((int)ln >= marks->m[k].first && (int)ln <= marks->m[k].last) dl->mark = marks->m[k].color == 3 ? 2 : 1;
+        {   /* this pane's file's changed lines (sorted by first, model.c): the last starting at or before this one (U16) */
+            int lo = 0, hi = marks->n;
+            while (lo < hi) { int mid = (lo + hi) / 2; if (marks->m[mid].first <= (int)ln) lo = mid + 1; else hi = mid; }
+            if (lo > 0 && (int)ln <= marks->m[lo - 1].last) dl->mark = marks->m[lo - 1].color == 3 ? 2 : 1;
+        }
         dl->sel_x1 = -1;
         dl->nm = 0;
         dl->nb = 0;
@@ -1748,7 +1755,9 @@ static void editor_frame(cui_ctx *ui) {
         if (FD.open) find_bar(ui, id);
     }
     if (!frame_idle && (r.pressed || want_focus)) { cui_request_component_focus(ui, id); want_focus = false; D.blink_t = cui_time(ui); }
-    D.focused = cui_focused_id(ui) == id && (cui_window_focused(ui) || getenv("YCODE_SELFTEST_PIXEL") || getenv("YCODE_SELFTEST_FOCUS"));   /* hidden test windows have no focus */
+    static int test_focus = -1;   /* (asked once) */
+    if (test_focus < 0) test_focus = getenv("YCODE_SELFTEST_PIXEL") || getenv("YCODE_SELFTEST_FOCUS");
+    D.focused = cui_focused_id(ui) == id && (cui_window_focused(ui) || test_focus);   /* hidden test windows have no focus */
     if (r.hovered) cui_set_cursor(ui, over_bar || over_hbar || over_control(ui, r.rect) ? CUI_CURSOR_ARROW : CUI_CURSOR_TEXT);
     D.area = r.rect;
     pointer(ui, r, over_bar || over_hbar || D.hbar_drag);
@@ -1822,10 +1831,18 @@ bool ui_editor_status(ui_doc_status *s) {
     memset(s, 0, sizeof *s);
     if (!D.text) return false;
     size_t line = yc_text_line_of(D.text, D.caret), ls = yc_text_line_start(D.text, line);
-    char *head = yc_text_dup(D.text, ls, D.caret - ls);
-    int col = 0;
-    for (const unsigned char *p = (const unsigned char *)head; *p; p++) col += (*p & 0xC0) != 0x80;
-    free(head);
+    static const yc_text *col_text;   /* U16: the column counted again only when the text, its version or the caret moved */
+    static unsigned long col_ver;
+    static size_t col_caret;
+    static int col;
+    unsigned long ver = D.hist ? yc_history_version(D.hist) : 0;
+    if (col_text != D.text || col_ver != ver || col_caret != D.caret) {
+        col_text = D.text; col_ver = ver; col_caret = D.caret;
+        char *head = yc_text_dup(D.text, ls, D.caret - ls);
+        col = 0;
+        for (const unsigned char *p = (const unsigned char *)head; *p; p++) col += (*p & 0xC0) != 0x80;
+        free(head);
+    }
     s->line = (int)line + 1;
     s->col = col + 1;
     s->selected = D.caret > D.anchor ? D.caret - D.anchor : D.anchor - D.caret;

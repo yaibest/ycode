@@ -107,6 +107,8 @@ typedef struct {
     size_t sizes_len;
     uint32_t lines, out_len;
     bool dirty;
+    size_t saved_len;     /* K5: its text's length when last written */
+    double grew_at;       /* when text last came in (yc_ev_text) */
 } yc_item;
 
 typedef struct yc_thread {
@@ -531,6 +533,7 @@ void yc_config_keep(yc_thread *t);   /* G7: an agent going: its options in effec
 char *yc_want_take(yc_thread *t, const char *id);   /* a choice made before the session, taken out of want_config; NULL none */
 void yc_agent_opts_load(void);                      /* agents.c, at start: each agent's options last reported (RK_AGENTOPTS) */
 void yc_agent_opts_put(const char *agent, const char *config_json);
+void yc_agent_opts_flush(void);   /* K6: the options changed since written, into the store (state.c's flush) */
 const char *yc_agent_opts_of(const char *agent);   /* its options as last reported (configOptions JSON), NULL none */   /* what a session reported: kept, RK_AGENTOPTS invalidated */
 void yc_agent_account(bool add, const char *base, const char *name, const char *home);   /* CMD_AGENT_ACCOUNT (accounts.c) */
 void yc_agent_provider_save(const char *entry_json);

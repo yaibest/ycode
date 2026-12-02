@@ -4,6 +4,7 @@
 #include "proto/msg.h"   /* YC_WT_* */
 #include <stdlib.h>
 #include <sqlite3.h>
+#include <assert.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -31,6 +32,12 @@ static void bind_text(sqlite3_stmt *st, int i, const char *s) {
     if (s) sqlite3_bind_text(st, i, s, -1, SQLITE_TRANSIENT); else sqlite3_bind_null(st, i);
 }
 
+/* K5: an item's texts (up to 16 MB) bound without SQLite's copy: they do not change while the statement runs, and the
+ * kept statement's bindings are cleared right after (step_kept) */
+static void bind_text_kept(sqlite3_stmt *st, int i, const char *s) {
+    if (s) sqlite3_bind_text(st, i, s, -1, SQLITE_STATIC); else sqlite3_bind_null(st, i);
+}
+
 static const char *col(sqlite3_stmt *st, int i) { return (const char *)sqlite3_column_text(st, i); }
 
 static void step_done(sqlite3_stmt *st) {
@@ -41,7 +48,7 @@ static void step_done(sqlite3_stmt *st) {
 
 /* The statements written often (an item a second, threads, the window's state): prepared once and
  * kept, by the SQL text's address (each is a literal at one place). */
-#define CACHED_MAX 8
+#define CACHED_MAX 32   /* K7: 23 places keep theirs; full (a debug build asserts): prepared and finalized each time */
 static struct { const char *sql; sqlite3_stmt *st; } cached[CACHED_MAX];
 
 static sqlite3_stmt *prep_kept(const char *sql) {
@@ -51,6 +58,7 @@ static sqlite3_stmt *prep_kept(const char *sql) {
         if (!cached[i].sql && free_at < 0) free_at = i;
     }
     sqlite3_stmt *st = prep(sql);
+    assert(free_at >= 0 && "store.c: CACHED_MAX too small for the statements kept");
     if (st && free_at >= 0) { cached[free_at].sql = sql; cached[free_at].st = st; }
     return st;
 }
@@ -868,7 +876,7 @@ void yc_store_put_item(const yc_item_row *r) {
         sqlite3_stmt *st = prep_kept("UPDATE items SET kind = ?, status = ?, resolved = ?, text = ?, title = ?, input = ?, text_len = ?, lines = ?"
                                      " WHERE thread_id = ? AND seq = ?");
         sqlite3_bind_int(st, 1, r->kind); sqlite3_bind_int(st, 2, r->status); sqlite3_bind_int(st, 3, r->resolved);
-        bind_text(st, 4, r->text); bind_text(st, 5, r->title); bind_text(st, 6, r->input);
+        bind_text_kept(st, 4, r->text); bind_text_kept(st, 5, r->title); bind_text_kept(st, 6, r->input);
         size_t tn = r->text ? strlen(r->text) : 0;
         sqlite3_bind_int64(st, 7, (sqlite3_int64)tn);
         sqlite3_bind_int64(st, 8, (sqlite3_int64)yc_count_lines(r->text, tn));
@@ -880,7 +888,7 @@ void yc_store_put_item(const yc_item_row *r) {
                                  " VALUES(?,?,?,?,?,?,?,?,?,?,?,?)");
     sqlite3_bind_int64(st, 1, r->thread); sqlite3_bind_int(st, 2, r->seq); sqlite3_bind_int(st, 3, r->kind);
     sqlite3_bind_int(st, 4, r->status); sqlite3_bind_int(st, 5, r->resolved);
-    bind_text(st, 6, r->text); bind_text(st, 7, r->title); bind_text(st, 8, r->input); bind_text(st, 9, r->output);
+    bind_text_kept(st, 6, r->text); bind_text_kept(st, 7, r->title); bind_text_kept(st, 8, r->input); bind_text_kept(st, 9, r->output);
     size_t tn = r->text ? strlen(r->text) : 0;
     sqlite3_bind_int64(st, 10, (sqlite3_int64)tn);
     sqlite3_bind_int64(st, 11, (sqlite3_int64)yc_count_lines(r->text, tn));

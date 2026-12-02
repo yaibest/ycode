@@ -65,21 +65,35 @@ static bool untracked(const ui_diff_file *f) { return f->status == '?'; }
  * not shown among this one's files, and never committed into it */
 static bool is_other_repo(const char *path);
 
-/* untracked files seen so far: one seen for the first time starts unticked */
+/* the untracked files of the list last seen: one not among them starts unticked. B11: made again from the list each
+ * time (it only grew: a file committed or deleted stayed in it), so it is never more than the list */
 static char **seen_untracked;
 static int nseen_untracked;
 
 static void untick_new_untracked(void) {
+    static const ui_diff_file *seen_list;   /* the list it was made from: made again only when another one came */
+    static int seen_n = -1;
+    if (M.diff_files == seen_list && M.ndiff == seen_n) return;
+    seen_list = M.diff_files;
+    seen_n = M.ndiff;
+    char **now = NULL;
+    int nnow = 0;
+    for (int i = 0; i < M.ndiff; i++) if (untracked(&M.diff_files[i])) nnow++;
+    if (nnow) now = malloc(sizeof *now * (size_t)nnow);
+    if (nnow && !now) abort();   /* (small: fatal) */
+    nnow = 0;
     for (int i = 0; i < M.ndiff; i++) {
         const ui_diff_file *f = &M.diff_files[i];
         if (!untracked(f)) continue;
-        bool seen = false;
-        for (int k = 0; k < nseen_untracked && !seen; k++) seen = !strcmp(seen_untracked[k], f->path);
-        if (seen) continue;
-        seen_untracked = realloc(seen_untracked, sizeof *seen_untracked * (size_t)(nseen_untracked + 1));
-        seen_untracked[nseen_untracked++] = yc_strdup(f->path);
-        set_skip(f->path, true);
+        int at = -1;
+        for (int k = 0; k < nseen_untracked && at < 0; k++) if (seen_untracked[k] && !strcmp(seen_untracked[k], f->path)) at = k;
+        if (at >= 0) { now[nnow++] = seen_untracked[at]; seen_untracked[at] = NULL; }   /* (moved over) */
+        else { now[nnow++] = yc_strdup(f->path); set_skip(f->path, true); }
     }
+    for (int k = 0; k < nseen_untracked; k++) free(seen_untracked[k]);   /* gone from the list */
+    free(seen_untracked);
+    seen_untracked = now;
+    nseen_untracked = nnow;
 }
 
 /* the ticked files of a group (-1 every file), and how many it has */

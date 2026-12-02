@@ -82,8 +82,11 @@ static void owner_section(cui_ctx *ui) {
         kit_setting_begin_ex(ui, "perms-owner", owner_name(), &(kit_setting_opts){ .description = desc });
         kit_setting_end(ui);
         if (!P.owner[0]) {   /* its own: the signature decides whether they last */
-            char who[256], label[300];
-            int sign = yc_perm_signature(who, sizeof who);
+            static char who[256];   /* U17: read once (it was each frame); the app's own signature does not change while it runs */
+            static int sign = -1;
+            static bool signed_read;
+            char label[300];
+            if (!signed_read) { sign = yc_perm_signature(who, sizeof who); signed_read = true; }
             if (sign == YC_SIGN_DEVID) snprintf(label, sizeof label, "%s", TR(perms_sign_devid));
             else if (sign == YC_SIGN_CERT) TRF(label, sizeof label, perms_sign_cert, TS("who", who));
             else if (sign == YC_SIGN_ADHOC) snprintf(label, sizeof label, "%s", TR(perms_sign_adhoc));

@@ -51,6 +51,19 @@ struct term_ref {
 };
 static size_t ring_total;        /* every ring's cap, for TERM_RING_TOTAL */
 
+/* K8: len bytes at stream offset at, into a ring of cap bytes (offset % cap) / out of it: two memcpys at most */
+static void ring_in(char *ring, size_t cap, uint64_t at, const char *data, size_t len) {
+    size_t i = (size_t)(at % cap), first = len < cap - i ? len : cap - i;
+    memcpy(ring + i, data, first);
+    if (len > first) memcpy(ring, data + first, len - first);
+}
+
+static void ring_out(const char *ring, size_t cap, uint64_t at, char *out, size_t len) {
+    size_t i = (size_t)(at % cap), first = len < cap - i ? len : cap - i;
+    memcpy(out, ring + i, first);
+    if (len > first) memcpy(out + first, ring, len - first);
+}
+
 /* the shell's output from offset r->sent on, len bytes, into the ring (grown first while it may) */
 static void ring_put(term_ref *r, const char *data, size_t len) {
     uint64_t end = r->sent + len;
@@ -60,7 +73,13 @@ static void ring_put(term_ref *r, const char *data, size_t len) {
     if (want > r->cap && ring_total + (want - r->cap) <= TERM_RING_TOTAL) {   /* grown: the bytes in it laid out again */
         char *n = malloc(want);
         if (n) {
-            for (uint64_t o = r->start; o < r->sent; o++) n[o % want] = r->ring[o % r->cap];
+            for (uint64_t o = r->start; o < r->sent;) {   /* in pieces that wrap in neither ring */
+                size_t piece = (size_t)(r->sent - o), a = r->cap - (size_t)(o % r->cap), b = want - (size_t)(o % want);
+                if (piece > a) piece = a;
+                if (piece > b) piece = b;
+                memcpy(n + o % want, r->ring + o % r->cap, piece);
+                o += piece;
+            }
             free(r->ring);
             ring_total += want - r->cap;
             r->ring = n;
@@ -70,7 +89,7 @@ static void ring_put(term_ref *r, const char *data, size_t len) {
     if (!r->cap) { r->start = end; return; }   /* no room for a ring at all: nothing kept */
     uint64_t at = r->sent;
     if (len > r->cap) { data += len - r->cap; at = end - r->cap; len = r->cap; }   /* only its end fits */
-    for (size_t i = 0; i < len; i++) r->ring[(at + i) % r->cap] = data[i];
+    ring_in(r->ring, r->cap, at, data, len);
     if (end - r->start > r->cap) r->start = end - r->cap;
 }
 
@@ -156,7 +175,7 @@ static void attach(term_ref *r, int gen, uint64_t from) {
     char chunk[TERM_REPLAY_CHUNK];
     while (at < r->sent) {
         size_t n = r->sent - at > TERM_REPLAY_CHUNK ? TERM_REPLAY_CHUNK : (size_t)(r->sent - at);
-        for (size_t i = 0; i < n; i++) chunk[i] = r->ring[(at + i) % r->cap];
+        ring_out(r->ring, r->cap, at, chunk, n);
         send_data(r, c, at, chunk, n);
         at += n;
     }

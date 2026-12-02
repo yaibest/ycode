@@ -532,19 +532,32 @@ void yc_argv_free(char **argv) {
 static struct { char *agent, *json; } OPTS[AGENT_OPTS];
 static int nopts;
 
-static void opts_save(void) {
-    yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
-    yyjson_mut_val *o = yyjson_mut_obj(d);
+/* K6: written at the next flush (state.c's, once a second, and at shutdown), not at each change; put together from the
+ * kept JSON (each checked when it came in), not parsed again */
+static bool opts_dirty;
+
+static void opts_save(void) { opts_dirty = true; }
+
+void yc_agent_opts_flush(void) {
+    if (!opts_dirty) return;
+    opts_dirty = false;
+    yc_buf b = { 0 };
+    yc_buf_puts(&b, "{");
     for (int i = 0; i < nopts; i++) {
-        yyjson_doc *v = yyjson_read(OPTS[i].json, strlen(OPTS[i].json), 0);
-        if (v) yyjson_mut_obj_add_val(d, o, OPTS[i].agent, yyjson_val_mut_copy(d, yyjson_doc_get_root(v)));
-        yyjson_doc_free(v);
+        yyjson_mut_doc *kd = yyjson_mut_doc_new(NULL);   /* the agent's id as a JSON string (escaped) */
+        yyjson_mut_doc_set_root(kd, yyjson_mut_str(kd, OPTS[i].agent));
+        char *key = yyjson_mut_write(kd, 0, NULL);
+        yyjson_mut_doc_free(kd);
+        if (!key) continue;
+        if (i) yc_buf_puts(&b, ",");
+        yc_buf_puts(&b, key);
+        yc_buf_puts(&b, ":");
+        yc_buf_puts(&b, OPTS[i].json);
+        free(key);
     }
-    yyjson_mut_doc_set_root(d, o);
-    char *json = yyjson_mut_write(d, 0, NULL);
-    yyjson_mut_doc_free(d);
-    if (json) yc_store_put_ui("agent_options", json);
-    free(json);
+    yc_buf_puts(&b, "}");
+    if (b.p) yc_store_put_ui("agent_options", b.p);
+    free(b.p);
 }
 
 static void opts_set(const char *agent, const char *json) {
@@ -581,6 +594,9 @@ void yc_agent_opts_put(const char *agent, const char *config_json) {
     if (!agent || !config_json || strlen(config_json) > AGENT_OPTS_MAX) return;
     for (int i = 0; i < nopts; i++)
         if (!strcmp(OPTS[i].agent, agent) && !strcmp(OPTS[i].json, config_json)) return;   /* the same again */
+    yyjson_doc *ok = yyjson_read(config_json, strlen(config_json), 0);   /* K6: checked once here (the save puts them together as they are) */
+    if (!ok) return;
+    yyjson_doc_free(ok);
     opts_set(agent, config_json);
     opts_save();
     yc_res_invalidate((yc_rkey){ RK_AGENTOPTS, 0, 0, (char *)agent });

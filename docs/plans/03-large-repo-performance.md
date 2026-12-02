@@ -20,7 +20,7 @@
 | K10 | 内存多出的 19 MB 的来源（体积预算已定为 8 MB，不再是这一批的事） | [benchmarks-budgets](../design/performance/benchmarks-budgets.md)、[testing](../design/stability/testing.md) |
 | C8 | 对话页换到 DB 车道 | [loop-deadlines](../design/stability/loop-deadlines.md) |
 
-有空就做：T5（Release 编译掉自测和测试钩子）、K4–K9、U16、U17、S2（随 U4、U9）、B11（随 U7）。
+有空就做：T5（Release 编译掉自测和测试钩子）、K4–K9、U16、U17、S2（随 U4、U9）、B11（随 U7）。（12-02：K5–K8、U16、U17、B11 已做，S2 12-01 已做；剩 T5、K4、K9）
 
 ## 顺序
 

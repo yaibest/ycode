@@ -13,7 +13,10 @@
 
 #define YC_STDERR_TAIL 4096
 
+#define RPC_READ (64 * 1024)   /* K8: one read's buffer, a connection's own (made at its first read, kept till it closes) */
+
 struct yc_rpc {
+    char *rbuf;                   /* RPC_READ bytes: each read's, both pipes' (a read is used up before the next) */
     uv_loop_t *loop;
     uv_process_t proc;
     uv_pipe_t in, out, err;
@@ -77,6 +80,7 @@ static void on_close(uv_handle_t *h) {
         if (r->job) CloseHandle(r->job);
 #endif
         yc_jsonl_free(&r->lines);
+        free(r->rbuf);
         free(r);
     }
 }
@@ -115,9 +119,11 @@ static void on_exit_cb(uv_process_t *p, int64_t status, int sig) {
 }
 
 static void alloc_cb(uv_handle_t *h, size_t suggested, uv_buf_t *buf) {
-    (void)h;
-    buf->base = malloc(suggested);
-    buf->len = buf->base ? suggested : 0;
+    (void)suggested;
+    yc_rpc *r = h->data;
+    if (!r->rbuf) r->rbuf = malloc(RPC_READ);
+    buf->base = r->rbuf;
+    buf->len = r->rbuf ? RPC_READ : 0;
 }
 
 /* ---- G5: answers owed by a deadline. One timer for every rpc, each second while one owes something: past it, the
@@ -202,7 +208,7 @@ static void on_stdout(uv_stream_t *s, ssize_t nread, const uv_buf_t *buf) {
         r->out_closed = true;
         maybe_finish(r);
     }
-    free(buf->base);
+    /* (buf is the connection's own: kept for the next read) */
 }
 
 static void on_stderr(uv_stream_t *s, ssize_t nread, const uv_buf_t *buf) {
@@ -225,7 +231,7 @@ static void on_stderr(uv_stream_t *s, ssize_t nread, const uv_buf_t *buf) {
         r->err_closed = true;
         maybe_finish(r);
     }
-    free(buf->base);
+    /* (buf is the connection's own: kept for the next read) */
 }
 
 yc_rpc *yc_rpc_spawn(uv_loop_t *loop, char **argv, const char *cwd, char **env, const yc_rpc_handlers *h, void *u, char **err) {
