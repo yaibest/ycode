@@ -45,10 +45,35 @@ char *yc_res_log(const char *root, yc_rkey key, const char *extra, size_t *n, ch
     return out;
 }
 
+static bool stash_ok(const char *s) {   /* "stash@{N}" */
+    if (!s || strncmp(s, "stash@{", 7)) return false;
+    const char *p = s + 7;
+    if (*p < '0' || *p > '9') return false;
+    while (*p >= '0' && *p <= '9') p++;
+    return p[0] == '}' && !p[1] && p - s < 16;
+}
+
+/* F7's stash: "stash@{N} \t time \t message" a line, the newest first, YC_STASH_MAX at most */
+char *yc_res_stashes(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
+    (void)key; (void)extra;
+    char count[16];
+    snprintf(count, sizeof count, "-%d", YC_STASH_MAX);
+    char *argv[] = { "git", "stash", "list", count, "--no-color", "--format=%gd%x09%ct%x09%gs", NULL };
+    char *out = NULL;
+    int rc = yc_run(root, argv, NULL, &out, 256u << 10);
+    if (rc == 128) { free(out); *n = 0; return yc_strdup(""); }   /* not a repository: none */
+    if (rc != 0 || !out) { free(out); *err = rc ? yc_git_failure(root, rc) : yc_strdup(YC_T("core-git-too-much")); return NULL; }
+    *n = strlen(out);
+    return out;
+}
+
 char *yc_res_commit(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
     (void)extra;
-    if (!oid_ok(key.path)) { *err = yc_strdup(YC_T("core-load-failed")); return NULL; }
-    char *argv[] = { "git", "show", "--no-color", "--stat", "--patch", "--format=fuller", (char *)key.path, "--", NULL };
+    bool stash = stash_ok(key.path);
+    if (!stash && !oid_ok(key.path)) { *err = yc_strdup(YC_T("core-load-failed")); return NULL; }
+    char *show[] = { "git", "show", "--no-color", "--stat", "--patch", "--format=fuller", (char *)key.path, "--", NULL };
+    char *stash_show[] = { "git", "stash", "show", "--no-color", "--stat", "--patch", "--include-untracked", (char *)key.path, NULL };
+    char **argv = stash ? stash_show : show;
     char *out = NULL;
     bool cut = false;
     size_t len = 0;
@@ -146,4 +171,50 @@ void yc_conflict_take_cmd(int64_t root, const char *rel, int which, int how) {
     j->which = which;
     j->how = how;
     yc_sched(&(yc_task_opts){ .lane = YC_LANE_GIT, .prio = YC_PRIO_VISIBLE, .flags = YC_TASK_KEEP, .serial = folder }, take_work, take_after, j);
+}
+
+/* ---- F7's stash: pushed, applied, popped, dropped (a modifying job: kept, in order per folder) ---- */
+typedef struct { int64_t root; char *folder, *arg, *err; int op; } stash_job;
+
+static void stash_work(void *u) {
+    stash_job *j = u;
+    char *argv[10];
+    int a = 0;
+    argv[a++] = "git"; argv[a++] = "stash";
+    if (j->op == YC_STASH_PUSH) {
+        argv[a++] = "push"; argv[a++] = "--include-untracked";
+        if (j->arg && *j->arg) { argv[a++] = "-m"; argv[a++] = j->arg; }
+    } else {
+        argv[a++] = j->op == YC_STASH_APPLY ? "apply" : j->op == YC_STASH_POP ? "pop" : "drop";
+        argv[a++] = j->arg;
+    }
+    argv[a] = NULL;
+    char *out = NULL;
+    int rc = yc_run_merged(j->folder, argv, &out, 64u << 10);
+    if (rc != 0) j->err = out && *out ? yc_t("core-git-op-failed", "stash", out) : yc_git_failure(j->folder, rc);
+    else if (j->op == YC_STASH_PUSH && out && strstr(out, "No local changes")) j->err = yc_strdup(YC_T("core-stash-nothing"));
+    free(out);
+}
+
+static void stash_after(void *u, bool ran) {
+    stash_job *j = u;
+    if (ran && j->err) yc_toast(j->err, 2);
+    yc_res_invalidate_root(RK_STASHES, j->root);
+    yc_res_invalidate_root(RK_GITSTATUS, j->root);
+    free(j->folder); free(j->arg); free(j->err);
+    free(j);
+}
+
+void yc_stash_cmd(int64_t root, int op, const char *s1) {
+    const char *folder = yc_root_path(root);
+    if (!folder || op < YC_STASH_PUSH || op > YC_STASH_DROP) return;
+    if (op != YC_STASH_PUSH && !stash_ok(s1)) return;
+    if (op == YC_STASH_PUSH && s1 && (strlen(s1) > 200 || s1[0] == '-')) return;   /* (a message, not an option) */
+    stash_job *j = calloc(1, sizeof *j);
+    if (!j) abort();
+    j->root = root;
+    j->folder = yc_strdup(folder);
+    j->arg = s1 ? yc_strdup(s1) : NULL;
+    j->op = op;
+    yc_sched(&(yc_task_opts){ .lane = YC_LANE_GIT, .prio = YC_PRIO_VISIBLE, .flags = YC_TASK_KEEP, .serial = folder }, stash_work, stash_after, j);
 }

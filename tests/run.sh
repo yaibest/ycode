@@ -51,7 +51,7 @@ if [ -z "$bad" ]; then echo "ok    no rename() that would not replace a file on 
 else echo "FAIL  rename() used (yc_rename replaces on Windows too)"; head -5 <<<"$bad"; keep_out $LINENO; fail=1; fi
 # T2: every self-test option (YCODE_SELFTEST_<NAME> in selftest.c) is run here, by its whole name or as sock's <scenario>;
 # the ones only for looking by hand are listed with why
-manual="PIXEL SNAPONLY STARTFRAMES MCP_REAL STICKY_Y REALDISPATCH REALBG TERMDUMP"   # TERMDUMP: TERMATTACH prints the terminal when it gives up (debugging); REALDISPATCH: real agents dispatch a named role, costs turns (docs/testing.md); STICKY_Y: the tree scrolled that far for STICKY's shot (a long list looked at by hand); MCP_REAL: a real agent, costs a turn; PIXEL: tests/pixel (Winc's shots); SNAPONLY: a copied data folder's restore, looked at; STARTFRAMES: the first frames' shots
+manual="PIXEL SNAPONLY STARTFRAMES MCP_REAL STICKY_Y REALDISPATCH REALBG REALG7 TERMDUMP"   # TERMDUMP: TERMATTACH prints the terminal when it gives up (debugging); REALDISPATCH: real agents dispatch a named role, costs turns (docs/testing.md); STICKY_Y: the tree scrolled that far for STICKY's shot (a long list looked at by hand); MCP_REAL: a real agent, costs a turn; PIXEL: tests/pixel (Winc's shots); SNAPONLY: a copied data folder's restore, looked at; STARTFRAMES: the first frames' shots
 unrun=""
 for n in $(grep -oE 'YCODE_SELFTEST_[A-Z0-9_]+' "$ROOT/src/ui/test/selftest.c" | sort -u | sed 's/^YCODE_SELFTEST_//'); do
     grep -qE "^[^#]*YCODE_SELFTEST_$n\b|^sock \"[^\"]*\" $n " "$0" || [[ " $manual " == *" $n "* ]] || unrun="$unrun $n"
@@ -1627,6 +1627,23 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_GH/proj" YCODE_DATA_DIR="$WORK_
 if grep -q "selftest: githist listed=1 patch=1 found=1 merged=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    git: recent commits and a patch; a conflict resolved and staged"
 else echo "FAIL  git: history and conflicts"; grep "selftest: githist\|Sanitizer\|ERROR\|gave up" <<<"$out" | head -4; keep_out $LINENO; fail=1; fi
+# F7's stash: README.md changed, stashed (back as committed, one stash), its patch shown, popped (the change back) (shot stash)
+WORK_ST="$WORK/gitstash"; rm -rf "$WORK_ST"; mkdir -p "$WORK_ST/data"; cp -R "$WORK/proj" "$WORK_ST/proj"; cp "$WORK/data/agents.json" "$WORK_ST/data/"
+(cd "$WORK_ST/proj" && git checkout -q -- . && git clean -qfd) || true
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_ST/proj" YCODE_DATA_DIR="$WORK_ST/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_GITSTASH=1 "$BIN" 2>&1)
+if grep -q "selftest: gitstash pushed=1 shown=1 popped=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    git: changes stashed, a stash's patch shown, popped"
+else echo "FAIL  git: stash"; grep "selftest: gitstash\|Sanitizer\|ERROR\|gave up" <<<"$out" | head -4; keep_out $LINENO; fail=1; fi
+# B5, B6: a 65th tab not opened and said so; a folder of 4100 files lists 4096 and says how many more
+mkdir -p "$WORK/proj/many" "$WORK/proj/big"; for i in $(seq -w 0 69); do : > "$WORK/proj/many/f$i.txt"; done
+(cd "$WORK/proj/big" && for i in $(seq 1 4100); do : > "e$i"; done)
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_LIMITS=1 "$BIN" 2>&1)
+rm -rf "$WORK/proj/many" "$WORK/proj/big"
+if grep -q "selftest: limits tabs=64 said=1 listed=4096 more=4" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    limits: the 65th tab said, a folder past 4096 says how many more"
+else echo "FAIL  limits"; grep "selftest: limits\|Sanitizer\|ERROR\|gave up" <<<"$out" | head -4; keep_out $LINENO; fail=1; fi
 # F9: a conversation exported as Markdown
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_EXPORT=1 "$BIN" 2>&1)

@@ -1306,6 +1306,79 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.0;
             break;
         }
+        if (getenv("YCODE_SELFTEST_GITSTASH") && yc_now() - S.step_t > 1.5) {
+            /* F7's stash: README.md changed, stashed (the file back as committed, one stash listed), its patch shown (shot
+             * stash), popped (the change back, none listed) */
+            static int phase, pushed, shown, popped;
+            static double at;
+            static int64_t root;
+            char *path = yc_printf("%s/README.md", getenv("YCODE_SELFTEST"));
+            size_t n = 0;
+            char *text = yc_read_file(path, 1 << 16, &n);
+            bool changed = text && strstr(text, "stash me");
+            free(text);
+            if (phase == 0) {
+                if (!t) { free(path); break; }
+                root = t->root;
+                FILE *f = fopen(path, "ab");
+                if (f) { fputs("stash me\n", f); fclose(f); }
+                ui_history_open(root);
+                at = yc_now(); phase = 1; free(path); break;
+            }
+            if (phase == 1) { if (yc_now() - at < 1.0) { free(path); break; } ui_history_test_stash(YC_STASH_PUSH, NULL); at = yc_now(); phase = 2; free(path); break; }
+            if (phase == 2) {
+                if (STILL_WAITING(changed || ui_history_test_stashes() != 1, at, 15)) { free(path); break; }
+                pushed = !changed && ui_history_test_stashes() == 1;
+                ui_history_test_show_ref("stash@{0}");
+                at = yc_now(); phase = 3; free(path); break;
+            }
+            if (phase == 3) {
+                int lines = 0;
+                ui_history_test(&lines);
+                if (STILL_WAITING(lines < 5, at, 10)) { free(path); break; }
+                shown = lines >= 5;
+                if (yc_now() - at < 0.8) { free(path); break; }   /* (the dialog faded in) */
+                shot("stash");
+                phase = 4; free(path); break;
+            }
+            if (phase == 4) { if (S.shot_pending) { free(path); break; } ui_history_test_show_ref(""); ui_history_test_stash(YC_STASH_POP, "stash@{0}"); at = yc_now(); phase = 5; free(path); break; }
+            if (phase == 5) {
+                if (STILL_WAITING(!changed || ui_history_test_stashes() != 0, at, 15)) { free(path); break; }
+                popped = changed && ui_history_test_stashes() == 0;
+                phase = 9; free(path); break;
+            }
+            free(path);
+            ui_history_open(0);
+            fprintf(stderr, "selftest: gitstash pushed=%d shown=%d popped=%d\n", pushed, shown, popped);
+            clear_env("YCODE_SELFTEST_GITSTASH");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_LIMITS") && yc_now() - S.step_t > 1.5) {
+            /* B5: a 65th tab is not opened and that is said (the toast's text); B6: a folder of 4100 files (tests/run.sh) lists
+             * 4096 and says how many more */
+            static int phase, tabs, said, listed, more;
+            static double at;
+            if (!t) break;
+            if (phase == 0) {
+                for (int i = 0; i < 70; i++) { char rel[32]; snprintf(rel, sizeof rel, "many/f%02d.txt", i); ui_tab_open_file(t->root, rel, false); }
+                tabs = M.ntabs;
+                said = M.toast_text && !strcmp(M.toast_text, TR(tabs_too_many));
+                for (int i = M.ntabs - 1; i >= 0; i--) if (M.tabs[i].kind == TAB_FILE && M.tabs[i].path && !strncmp(M.tabs[i].path, "many/", 5)) ui_tab_close(i);
+                M.files.open = realloc(M.files.open, sizeof(char *) * (size_t)(M.files.nopen + 1));
+                M.files.open[M.files.nopen++] = yc_strdup("big");
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                more = ui_files_test_more("big", &listed);
+                if (STILL_WAITING(more <= 0, at, 20)) break;
+                phase = 9; break;
+            }
+            fprintf(stderr, "selftest: limits tabs=%d said=%d listed=%d more=%d\n", tabs, said, listed, more);
+            clear_env("YCODE_SELFTEST_LIMITS");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_GITHIST") && yc_now() - S.step_t > 1.5) {
             /* F7 (a repository left mid-merge by run.sh: README.md in conflict): the recent commits listed and one's patch
              * shown (shot history); the conflict listed, both sides kept: the file has both, no markers, and is staged */
@@ -1763,6 +1836,66 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             fprintf(stderr, "selftest: realbg listed=%d stopped=%d\n", listed, stopped);
             clear_env("YCODE_SELFTEST_REALBG");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_REALG7") && yc_now() - S.step_t > 1.5) {
+            /* G7 with a real Codex (by hand, the person's quota): a thread on a cheap model (YCODE_TEST_MODEL), its permission
+             * mode set to the narrowest it offers, a turn; hibernated (YCODE_HIBERNATE_SECONDS small); the next message starts
+             * it again: its mode is still that one, not wider. Asks are answered as the person would. */
+            static int phase, kept;
+            static double at;
+            static int64_t th, first;
+            static char chosen[64], after[64];
+            ui_thread *w = th > 0 ? model_thread(th) : NULL;
+            if (w && w->ask_seq && w->ask_options) {
+                static int answered_seq;
+                if (answered_seq != w->ask_seq) { yc_msg *m = yc_msg_new(CMD_PERMISSION); m->thread = w->id; m->seq = w->ask_seq; m->s1 = pick_allow(w->ask_options); yc_core_send(m); answered_seq = w->ask_seq; }
+            }
+            const ui_config *mode = NULL;
+            for (int c = 0; w && c < w->nconfigs; c++) if (w->configs[c].category && !strcmp(w->configs[c].category, "mode")) mode = &w->configs[c];
+            if (phase == 0) {
+                if (!t) break;
+                first = t->id;
+                M.select_next_new = t->project;
+                yc_msg *nm = yc_msg_new(CMD_NEW_THREAD);
+                nm->project = t->project;
+                nm->s1 = yc_strdup(getenv("YCODE_AGENT"));
+                nm->s2 = yc_strdup("Reply with only the word: one");
+                nm->s4 = getenv("YCODE_TEST_MODEL") ? yc_printf("{\"model\":\"%s\"}", getenv("YCODE_TEST_MODEL")) : NULL;
+                yc_core_send(nm);
+                th = -1;
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if (th < 0 && t && t->id != first) th = t->id;
+                bool done = w && w->turn_count >= 1 && !ui_thread_busy(w) && mode;
+                if (STILL_WAITING(!done, at, 180)) break;
+                if (!mode) { phase = 9; break; }
+                int pick = 0;   /* the narrowest: read-only, untrusted, ask, plan... else the first offered */
+                static const char *const narrow[] = { "read-only", "readonly", "untrusted", "ask", "plan", NULL };
+                for (int q = 0; narrow[q] && !pick; q++)
+                    for (int k = 0; k < mode->nchoices; k++) if (mode->choices[k].value && strstr(mode->choices[k].value, narrow[q])) { pick = k + 1; break; }
+                int k = pick ? pick - 1 : 0;
+                snprintf(chosen, sizeof chosen, "%s", mode->choices[k].value ? mode->choices[k].value : "");
+                ui_cmd(CMD_SET_CONFIG, 0, w->id, mode->id, chosen, 0, 0);
+                fprintf(stderr, "selftest: realg7 mode was=%s set=%s\n", mode->current ? mode->current : "-", chosen);
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {   /* idle past YCODE_HIBERNATE_SECONDS: its agent ended (G7: its options kept) */
+                if (yc_now() - at < 10) break;
+                ui_cmd(CMD_PROMPT, 0, w->id, "Reply with only the word: two", NULL, 0, 0);
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {
+                bool done = w && w->turn_count >= 2 && !ui_thread_busy(w);
+                if (STILL_WAITING(!done, at, 180)) break;
+                snprintf(after, sizeof after, "%s", mode && mode->current ? mode->current : "-");
+                kept = chosen[0] && !strcmp(after, chosen);
+                phase = 9; break;
+            }
+            fprintf(stderr, "selftest: realg7 chosen=%s after=%s kept=%d\n", chosen, after, kept);
+            clear_env("YCODE_SELFTEST_REALG7");
             S.step_t = yc_now() - 1.0;
             break;
         }

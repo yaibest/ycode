@@ -189,6 +189,8 @@ enum {
     CMD_AUTOMATION_RUN,    /* ver the automation: run now */
     CMD_CONFLICT_TAKE,     /* ver a root, s1 a file in it, i1 the conflict's index, seq YC_TAKE_* (text/conflict.h): resolved in the
                               file; none left, `git add` (F7) */
+    CMD_GIT_STASH,         /* F7's stash: ver a root, i1 YC_STASH_*; PUSH s1 a message (may be NULL; untracked files too), APPLY / POP /
+                              DROP s1 a "stash@{N}" (a toast says how it went; RK_STASHES again) */
     CMD_EXPORT_THREAD,     /* thread, s1 an absolute path: its conversation written there as Markdown (F9); a toast says how it went */
     CMD_THEME_NEW,         /* S6: a sample theme file written in <data>/themes, the folder shown */
     CMD_THEMES_REVEAL,     /* S6: <data>/themes shown in the file manager */
@@ -325,6 +327,7 @@ enum {
     RK_STORAGE,        /* worktree step 6: JSON {worktrees: [...], loose: [paths], root} (core/git/storage.c) */
     RK_DIRSIZE,        /* path a folder under the worktrees' root: "bytes \t files \t cut" */
     RK_NETIMAGE,       /* F10: path an https URL, n the longest side wanted: as RK_IMAGE (fetched by curl, 10 MB) */
+    RK_STASHES,        /* F7's stash: id a root: "stash@{N} \t time \t message" a line (YC_STASH_MAX at most); RK_COMMIT shows one */
     RK_THEMES,         /* S6: <data>/themes' files, "name \t length \n bytes" each (length -1: too large, no bytes); "more \t N \n" past 30 */
     RK_KINDS
 };
@@ -332,6 +335,8 @@ enum {
 /* F7 (core/git/history.c): RK_LOG id a root: "oid \t short \t author \t time \t subject" a line (the last 50); RK_COMMIT id a
  * root, path an oid: git show of it (stat and patch, cut at 512 KB); RK_CONFLICTS id a root, path a file: JSON
  * [{line, ours, theirs}] */
+enum { YC_STASH_PUSH = 1, YC_STASH_APPLY, YC_STASH_POP, YC_STASH_DROP };   /* CMD_GIT_STASH's ops */
+#define YC_STASH_MAX 50
 enum { RES_SNAP = 1, RES_DELTA, RES_SAME, RES_ERROR, RES_GONE };
 /* how soon it is wanted: on screen, likely next, open but not seen (the core's lanes order by it too) */
 enum { YC_PRIO_VISIBLE = 0, YC_PRIO_PREFETCH, YC_PRIO_BACKGROUND };

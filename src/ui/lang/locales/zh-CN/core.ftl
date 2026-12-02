@@ -216,3 +216,4 @@ core-skill-not-git = 它不是从 git 装的，没有地方可以更新。
 core-skill-up-to-date = 已经是最新的。
 core-skill-diff-cut = （其余的改动没有列出）
 core-skill-local-changes = 它的文件在这里改过：没有更新，免得把改动冲掉。
+core-stash-nothing = 没有可以暂存的改动。

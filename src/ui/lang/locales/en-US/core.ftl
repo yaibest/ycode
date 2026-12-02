@@ -217,3 +217,4 @@ core-skill-not-git = It was not installed from git: nothing to update from.
 core-skill-up-to-date = It is up to date.
 core-skill-diff-cut = (the rest of the changes left out)
 core-skill-local-changes = Its files were changed here: not updated, so the changes are not lost.
+core-stash-nothing = There is nothing to stash.

@@ -437,6 +437,7 @@ void ui_conversation(cui_ctx *ui);
 /* self test: last frame's scroll anchor (its seq, its top on screen) and how many items were built, had
  * their content, and had no measured height */
 char ui_chat_test_drew(void);
+int ui_files_test_more(const char *path, int *listed);   /* self test (B6): a folder's count past the limit (-1 not here yet) */
 char ui_files_test_drew(void);   /* self test: the file tab, the same letters */
 bool ui_chrome_test_git_dot(void);   /* self test: the Git view's dot drawn last frame */   /* self test: h held, e empty, s placeholders, c content */
 bool ui_chat_test_view(int *anchor_seq, float *anchor_y, int *built, int *loaded, int *estimated);
@@ -740,6 +741,9 @@ void ui_history_open(int64_t root);                     /* the recent commits, o
 void ui_history_dialog(cui_ctx *ui);
 int ui_history_test(int *patch_lines);
 void ui_history_test_show(int i);
+int ui_history_test_stashes(void);   /* self test: F7's stashes listed last frame */
+void ui_history_test_stash(int op, const char *ref);   /* self test: CMD_GIT_STASH as its buttons send it */
+void ui_history_test_show_ref(const char *ref);   /* self test: a stash's patch shown */
 char *ui_tray_exe(void);                                /* bots.c: ycode-tray beside this program, malloc'd */
 void ui_tray_ensure(bool now);                          /* started when it should be there (once; now: again) */   /* self test: opened, what it shows */
 void ui_thread_list_counts(int *waiting, int *running, int *review);  /* what waits for you, runs, waits for review (the panel's header) */

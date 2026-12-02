@@ -61,6 +61,7 @@ YC_RES_COMPUTE(yc_res_bot);          /* core/bot/auto.c */
 YC_RES_COMPUTE(yc_res_bgout);        /* core/state.c (F5) */
 YC_RES_COMPUTE(yc_res_log);          /* core/git/history.c (F7) */
 YC_RES_COMPUTE(yc_res_commit);
+YC_RES_COMPUTE(yc_res_stashes);      /* (F7's stash) */
 YC_RES_COMPUTE(yc_res_conflicts);
 YC_RES_COMPUTE(yc_res_themes);
 YC_RES_COMPUTE(yc_res_netimage);     /* core/fs/files.c (F10) */

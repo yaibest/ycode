@@ -115,6 +115,8 @@ static struct {
     const char *patch;          /* the resource's text (held by the registry while used) */
     int lines[PATCH_LINES + 1]; /* each line's start */
     int nlines;
+    char drop[24];              /* F7's stash: the one whose Drop was clicked once (a second click drops it) */
+    int stashes;                /* self test: the stashes listed last frame */
 } H;
 
 void ui_history_open(int64_t root) {   /* (0: closed) */
@@ -167,13 +169,65 @@ static void patch_line(cui_ctx *ui, int k) {
     cui_box(ui, .width = CUI_FILL, .height = CUI_PX(PATCH_ROW)) { kit_text(ui, text, .small = true, .mono = true, .nowrap = true, .tone = tone); }
 }
 
+static void stash_cmd(int op, const char *arg) {
+    yc_msg *m = yc_msg_new(CMD_GIT_STASH);
+    m->ver = (uint64_t)H.root;
+    m->i1 = op;
+    m->s1 = arg ? yc_strdup(arg) : NULL;
+    yc_core_send(m);
+}
+
+/* F7's stash: "stash changes", then each stash (its message, ref and time): show its patch, apply, pop, drop (asked again) */
+static void stash_section(cui_ctx *ui) {
+    const ui_res *r = ui_res_use((yc_rkey){ RK_STASHES, H.root, 0, NULL }, YC_PRIO_VISIBLE);
+    H.stashes = 0;
+    cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER, .pad_top = 10) {
+        kit_text(ui, TR(history_stashes), .medium = true, .fill = true);
+        if (kit_button(ui, "stash-push", TR(history_stash_push), KIT_BUTTON_GHOST, true)) stash_cmd(YC_STASH_PUSH, NULL);
+    }
+    if (!r->blob || !r->n) { kit_text(ui, TR(history_stash_none), .small = true, .tone = KIT_TONE_DIM, .fill = true); return; }
+    int k = 0;
+    for (const char *p = r->blob, *end = r->blob + r->n; p < end && k < YC_STASH_MAX; k++) {
+        const char *nl = memchr(p, '\n', (size_t)(end - p)), *le = nl ? nl : end;
+        char line[400];
+        snprintf(line, sizeof line, "%.*s", (int)(le - p < 399 ? le - p : 399), p);
+        p = nl ? nl + 1 : end;
+        char *t1 = strchr(line, '\t'), *t2 = t1 ? strchr(t1 + 1, '\t') : NULL;
+        if (!t1 || !t2) continue;
+        *t1 = *t2 = 0;
+        const char *ref = line, *msg = t2 + 1;
+        char when[32], meta[96];
+        struct tm tm;
+        yc_localtime((int64_t)strtoll(t1 + 1, NULL, 10), &tm);
+        strftime(when, sizeof when, "%Y-%m-%d %H:%M", &tm);
+        snprintf(meta, sizeof meta, "%s \xc2\xb7 %s", ref, when);
+        cui_push_id_int(ui, 5000 + k);
+        cui_row(ui, .width = CUI_FILL, .gap = 10, .align = CUI_ALIGN_CENTER, .pad_y = 2) {
+            cui_column(ui, .width = CUI_FILL, .gap = 1) {
+                kit_text(ui, msg, .nowrap = true, .fill = true);
+                kit_text(ui, meta, .small = true, .tone = KIT_TONE_DIM, .nowrap = true, .fill = true);
+            }
+            if (kit_link(ui, "show", TR(history_show))) snprintf(H.shown, sizeof H.shown, "%s", ref);
+            if (kit_link(ui, "apply", TR(history_stash_apply))) stash_cmd(YC_STASH_APPLY, ref);
+            if (kit_link(ui, "pop", TR(history_stash_pop))) stash_cmd(YC_STASH_POP, ref);
+            bool asked = !strcmp(H.drop, ref);
+            if (kit_link(ui, "drop", asked ? TR(history_stash_drop_sure) : TR(history_stash_drop))) {
+                if (asked) { stash_cmd(YC_STASH_DROP, ref); H.drop[0] = 0; } else snprintf(H.drop, sizeof H.drop, "%s", ref);
+            }
+        }
+        cui_pop_id(ui);
+        H.stashes++;
+    }
+}
+
 void ui_history_dialog(cui_ctx *ui) {
     if (!H.open) return;
     const ui_res *log = ui_res_use((yc_rkey){ RK_LOG, H.root, 0, NULL }, YC_PRIO_VISIBLE);
     decode_log(log);
     const char *title = TR(history_title);
     char ctitle[120];
-    if (H.shown[0]) { char s10[11]; snprintf(s10, sizeof s10, "%s", H.shown); TRF(ctitle, sizeof ctitle, history_commit_title, TS("id", s10)); title = ctitle; }
+    if (H.shown[0] && !strncmp(H.shown, "stash@", 6)) { TRF(ctitle, sizeof ctitle, history_stash_title, TS("id", H.shown)); title = ctitle; }
+    else if (H.shown[0]) { char s10[11]; snprintf(s10, sizeof s10, "%s", H.shown); TRF(ctitle, sizeof ctitle, history_commit_title, TS("id", s10)); title = ctitle; }
     kit_dialog(ui, title, &H.open, .width = 760) {
         if (H.shown[0]) {
             const ui_res *p = ui_res_use((yc_rkey){ RK_COMMIT, H.root, 0, H.shown }, YC_PRIO_VISIBLE);
@@ -205,6 +259,7 @@ void ui_history_dialog(cui_ctx *ui) {
                 }
                 cui_pop_id(ui);
             }
+            stash_section(ui);
         }
         kit_dialog_footer(ui) {
             if (H.shown[0] && kit_button(ui, "back", TR(history_back), KIT_BUTTON_GHOST, true)) H.shown[0] = 0;
@@ -216,3 +271,6 @@ void ui_history_dialog(cui_ctx *ui) {
 /* self test */
 int ui_history_test(int *patch_lines) { *patch_lines = H.shown[0] ? H.nlines : 0; return H.n; }
 void ui_history_test_show(int i) { if (i >= 0 && i < H.n) snprintf(H.shown, sizeof H.shown, "%s", H.rows[i].oid); }
+int ui_history_test_stashes(void) { return H.stashes; }
+void ui_history_test_stash(int op, const char *ref) { stash_cmd(op, ref); }
+void ui_history_test_show_ref(const char *ref) { snprintf(H.shown, sizeof H.shown, "%s", ref); }

@@ -46,6 +46,12 @@ bool ui_files_test_has(const char *path) {   /* self test: the tree lists path (
     return false;
 }
 
+int ui_files_test_more(const char *path, int *listed) {   /* self test (B6): a folder's entries listed and those past the limit */
+    const ui_dir *d = find_dir(path);
+    if (listed) *listed = d ? d->n : 0;
+    return d ? d->more : -1;
+}
+
 bool ui_files_test_listed(void) {   /* self test: the tree's root is listed */
     const ui_res *r = M.files.root ? ui_res_peek(dir_key("")) : NULL;
     return r && r->state == RS_READY;

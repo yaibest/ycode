@@ -1282,6 +1282,7 @@ static void handle(yc_msg *m) {
     case CMD_AUTOMATION_DELETE: yc_auto_delete((int64_t)m->ver); break;
     case CMD_AUTOMATION_RUN: yc_auto_run_now((int64_t)m->ver); break;
     case CMD_CONFLICT_TAKE: yc_conflict_take_cmd((int64_t)m->ver, m->s1, m->i1, m->seq); break;   /* F7 */
+    case CMD_GIT_STASH: yc_stash_cmd((int64_t)m->ver, m->i1, m->s1); break;   /* F7's stash */
     case CMD_EXPORT_THREAD: if (t) export_thread(t, m->s1); break;   /* F9 */
     case CMD_THEME_NEW: yc_theme_new(); break;   /* S6 */
     case CMD_THEMES_REVEAL: yc_themes_reveal(); break;
