@@ -410,6 +410,7 @@ void ui_term_test_maximize(bool on);
 unsigned long ui_term_test_resizes(void);   /* grid resizes so far, every terminal's (they wait for a size to hold) */   /* self test: the active tab closed as its button does */
 float ui_term_test_split_y(cui_ctx *ui, float *height);
 int ui_term_test_squeezed(void);   /* self test: frames drawn half way to or from maximized since the last call */
+float ui_term_test_squeeze_span(void);   /* self test: how far the terminal's top moved on those frames */
 void ui_ask_discard(int64_t root, const char *path, bool untracked);   /* the Git view's Discard, confirmed first */
 void ui_select_thread(int64_t thread);
 void ui_load_changes(ui_thread *t, int turn);    /* asks the core; turn 0 = working tree (the thread's folder's) */
@@ -687,6 +688,7 @@ void ui_panel_show_view(int view);                     /* the panel open on a si
 void ui_panel_show_changes(ui_thread *t, int turn);    /* the panel open on the thread's diff tab (turn 0: every change) */
 const char *ui_threadpage_test_drew(bool *launcher_shown);
 int ui_threadpage_test_squeezed(void);   /* self test: frames with the panel half way to or from maximized since the last call */
+float ui_threadpage_test_squeeze_span(void);   /* self test: how far the panel's left end moved on those frames */
 bool ui_threadpage_test_drawer_open(void);             /* self test: the drawer fully open last frame */   /* self test: "p" page, "P" panel, "M" panel over the page */
 void ui_main_panes(cui_ctx *ui);                        /* view.c: the panes and their tabs' content */
 void ui_threadlist_test_indent(float *head, float *child);   /* self test (T8): the heading's and a row's first icon, x, as painted */

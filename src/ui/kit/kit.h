@@ -47,6 +47,11 @@ void kit_row_band(cui_ctx *ui, cui_rect row, bool selected, bool focused, bool h
 /* a list that opens and closes in 160 ms (Winc's TREE_ANIMATION): ask the progress once a frame,
  * then draw its rows inside begin and end while begin returns true (full_h: their height when open) */
 float kit_fold_progress(cui_ctx *ui, const char *id, bool open);
+/* a large change of layout (a pane maximized and restored): 220 ms on an ease that starts gently
+ * and slows into place, where the fold's spring would jump most of the way in its first frames */
+float kit_ease_progress(cui_ctx *ui, const char *id, bool open);
+/* how opaque the part a growing pane squeezes out is: gone by two thirds of the way */
+float kit_squeeze_opacity(float progress);
 bool kit_fold_begin(cui_ctx *ui, float progress, bool open, float full_h);
 void kit_fold_end(cui_ctx *ui);
 

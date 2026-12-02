@@ -38,6 +38,16 @@ float kit_fold_progress(cui_ctx *ui, const char *id, bool open) {
     return cui_animate_spring(ui, cui_make_id(ui, id), open ? 1.0f : 0.0f, FOLD_TIME, 0);
 }
 
+#define EASE_TIME 0.22f
+float kit_ease_progress(cui_ctx *ui, const char *id, bool open) {
+    return cui_animate_ease(ui, cui_make_id(ui, id), open ? 1.0f : 0.0f, EASE_TIME);
+}
+
+float kit_squeeze_opacity(float progress) {
+    float a = 1.0f - progress * 1.5f;
+    return a < 0.01f ? 0.01f : a > 1 ? 1 : a;   /* (a box's opacity 0 means opaque) */
+}
+
 bool kit_fold_begin(cui_ctx *ui, float progress, bool open, float full_h) {
     if (!open && progress <= 0.002f) return false;
     if (open && progress >= 0.998f) cui_column_begin(ui, &(cui_box){ .width = CUI_FILL });   /* settled: as high as the rows */

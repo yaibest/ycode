@@ -3766,6 +3766,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         }
         if (getenv("YCODE_SELFTEST_TERMTABS") && yc_now() - S.step_t > 1.5) {   /* the terminal panel: a second tab, a drag for its height, a tab closed */
             static int phase, tabs2, step, grow, shrink;
+            static float grow_moved, shrink_moved;
             static float y0, h0, h1, maxed;
             int64_t tt = ui_term_root();
             if (!tt) break;
@@ -3781,14 +3782,16 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 4) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); step = 0; phase = 5; break; }
             if (phase == 5) { step++; cui_input_mouse_move(ui, 400, y0 - 80 * (float)step / 8); if (step >= 8) phase = 6; break; }
             if (phase == 6) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false); phase = 7; break; }
-            if (phase == 7) { ui_term_test_split_y(ui, &h1); ui_term_test_squeezed(); ui_term_test_maximize(true); phase = 9; S.step_t = yc_now() - 1.0; break; }
-            if (phase == 9) { shot("terminal-maximized"); grow = ui_term_test_squeezed(); phase = 12; break; }
+            if (phase == 7) { ui_term_test_split_y(ui, &h1); ui_term_test_squeezed(); ui_term_test_squeeze_span(); ui_term_test_maximize(true); phase = 9; S.step_t = yc_now() - 1.0; break; }
+            if (phase == 9) { shot("terminal-maximized"); grow = ui_term_test_squeezed(); grow_moved = ui_term_test_squeeze_span(); phase = 12; break; }
             if (phase == 12) { maxed = cui_get_rect(ui, cui_make_id(ui, "term-card")).h; ui_term_test_maximize(false); phase = 13; S.step_t = yc_now() - 1.0; break; }
-            if (phase == 13) { shrink = ui_term_test_squeezed(); ui_term_test_close_active(tt); phase = 8; S.step_t = yc_now() - 1.0; break; }
+            if (phase == 13) { shrink = ui_term_test_squeezed(); shrink_moved = ui_term_test_squeeze_span(); ui_term_test_close_active(tt); phase = 8; S.step_t = yc_now() - 1.0; break; }
             fprintf(stderr, "selftest: termtabs two=%d taller=%.0f left=%d running=%d\n", tabs2, h1 - h0, ui_term_test_tabs(tt),
                     term_is_running(tt, ui_term_active_slot(tt)));
             fprintf(stderr, "selftest: termtabs maximized=%d\n", maxed > cui_viewport_size(ui).y - UI_STATUS - UI_MARGIN - 2);   /* the content's whole height */
             fprintf(stderr, "selftest: termtabs max_frames grow=%d shrink=%d\n", grow, shrink);   /* the frames on the way, both ways */
+            /* and the terminal's top moved on them (a card that kept its height pushed it off the window instead) */
+            fprintf(stderr, "selftest: termtabs max_moved grow=%d shrink=%d\n", grow_moved > 100, shrink_moved > 100);
             M.term_open = false;
             M.term_height = 0;
             clear_env("YCODE_SELFTEST_TERMTABS");
@@ -5712,6 +5715,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         }
         if (getenv("YCODE_SELFTEST_LAYOUTC") && yc_now() - S.step_t > 1.5) {   /* C: the page, its panel by root, back to A */
             static int phase, page, launch, file, same_kept, swapped, back, fwd, maxed, a_kept, max_grow, max_shrink;
+            static float max_grow_moved, max_shrink_moved;
             static bool wt_panel;
             static int64_t first, root0, other, wt, wt_root;
             static double at;
@@ -5780,15 +5784,17 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 ui_nav_back();
                 phase = 92; S.step_t = yc_now() - 1.0; break;
             }
-            if (phase == 92) { M.panel_open = true; ui_threadpage_test_squeezed(); M.panel_max = true; phase = 10; S.step_t = yc_now() - 1.0; break; }
-            if (phase == 10) { maxed = !strcmp(drew, "M"); max_grow = ui_threadpage_test_squeezed(); shot("c-max"); phase = 101; break; }
+            if (phase == 92) { M.panel_open = true; ui_threadpage_test_squeezed(); ui_threadpage_test_squeeze_span(); M.panel_max = true; phase = 10; S.step_t = yc_now() - 1.0; break; }
+            if (phase == 10) { maxed = !strcmp(drew, "M"); max_grow = ui_threadpage_test_squeezed(); max_grow_moved = ui_threadpage_test_squeeze_span(); shot("c-max"); phase = 101; break; }
             if (phase == 101) { M.panel_max = false; phase = 102; S.step_t = yc_now() - 1.0; break; }
-            if (phase == 102) { max_shrink = ui_threadpage_test_squeezed(); phase = 11; break; }
+            if (phase == 102) { max_shrink = ui_threadpage_test_squeezed(); max_shrink_moved = ui_threadpage_test_squeeze_span(); phase = 11; break; }
             if (phase == 11) { ui_pref_set(PREF_LAYOUT, LAYOUT_IDE); phase = 12; S.step_t = yc_now() - 1.0; break; }
             if (phase == 12) a_kept = readme && thread_tab && act && act->kind == TAB_THREAD && act->thread == M.selected;
             fprintf(stderr, "selftest: layoutc page=%d launcher=%d file=%d same_kept=%d swapped=%d back=%d fwd=%d max=%d a_kept=%d\n",
                     page, launch, file, same_kept, swapped, back, fwd, maxed, a_kept);
             fprintf(stderr, "selftest: layoutc max_frames grow=%d shrink=%d\n", max_grow, max_shrink);   /* the frames on the way, both ways */
+            /* and the panel's left end moved on them (a page that kept its width pushed the panel off the card instead) */
+            fprintf(stderr, "selftest: layoutc max_moved grow=%d shrink=%d\n", max_grow_moved > 100, max_shrink_moved > 100);
             if (first) ui_select_thread(first);
             clear_env("YCODE_SELFTEST_LAYOUTC");
             S.step_t = yc_now() - 1.0;

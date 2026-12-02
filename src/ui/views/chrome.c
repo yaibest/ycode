@@ -776,6 +776,12 @@ float ui_term_test_split_y(cui_ctx *ui, float *height) {
 
 static int term_squeezed;
 int ui_term_test_squeezed(void) { int n = term_squeezed; term_squeezed = 0; return n; }
+static float term_sq_lo = 1e9f, term_sq_hi = -1e9f;   /* the terminal card's top on the way, as laid out */
+float ui_term_test_squeeze_span(void) {
+    float s = term_sq_hi > term_sq_lo ? term_sq_hi - term_sq_lo : 0;
+    term_sq_lo = 1e9f; term_sq_hi = -1e9f;
+    return s;
+}
 
 /* The gap above the terminal panel: dragged, the panel's height */
 static struct { bool held; float y0, h0; } TSPLIT;
@@ -822,21 +828,29 @@ void ui_window(cui_ctx *ui, void (*sidebar_body)(cui_ctx *), void (*main_body)(c
             (void)open_w;
             int64_t tt = (M.term_open || kt > 0.002f) && !ui_term_in_panel() ? ui_term_root() : 0;   /* C: the panel's tab, unless at the bottom */
             float column_h = cui_viewport_size(ui).y - UI_MARGIN - UI_STATUS;
-            /* maximized, the terminal takes the content's place; maximizing and restoring take 160 ms: the
-             * terminal's card grows to the column's height (its rows follow, as when the gap is dragged), the
-             * content's card above shrinks to nothing, laid out at its own height and clipped, so it does not
-             * reflow on the way */
-            float km = tt ? kit_fold_progress(ui, "terminal-max", M.term_open && ui_term_panel_maximized()) : 0;
+            /* maximized, the terminal takes the content's place; maximizing and restoring take 220 ms on an
+             * ease (kit_ease_progress): the terminal's card grows to the column's height (its rows follow, as
+             * when the gap is dragged), the content's card above shrinks to nothing, laid out at its own height,
+             * clipped and fading out, so it does not reflow on the way */
+            float km = tt ? kit_ease_progress(ui, "terminal-max", M.term_open && ui_term_panel_maximized()) : 0;
             float th_user = tt ? ui_term_panel_height(column_h - UI_GAP) : 0;
             float th = roundf(th_user + (column_h - th_user) * km);
             bool whole = tt && km >= 0.998f;
             bool squeezed = tt && !whole && km > 0.002f;   /* on the way: the content keeps its height inside its shrinking card */
             term_squeezed += squeezed;
+            if (squeezed) {
+                float y = cui_get_rect(ui, cui_make_id(ui, "term-card")).y;
+                term_sq_lo = fminf(term_sq_lo, y); term_sq_hi = fmaxf(term_sq_hi, y);
+            }
             float rest_h = column_h - roundf(UI_GAP * kt) - roundf(th_user * kt);
             cui_column(ui, .width = CUI_PX(main_w), .height = CUI_FILL) {
                 if (!whole)
-                    cui_column(ui, .id = "main-card", .width = CUI_FILL, .height = CUI_FILL, .bg = CUI_COLOR_SURFACE, .radius = UI_RADIUS_CARD, .clip = true) {
-                        if (squeezed) cui_column_begin(ui, &(cui_box){ .width = CUI_FILL, .height = CUI_PX(rest_h) });
+                    /* squeezed, as high as the terminal leaves: a FILL card stays as high as its content (laid
+                     * out at its height at rest), so the terminal grew off the window and jumped up at the end */
+                    cui_column(ui, .id = "main-card", .width = CUI_FILL,
+                               .height = squeezed ? CUI_PX(fmaxf(0, column_h - roundf(UI_GAP * kt * (1 - km)) - roundf(th * kt))) : CUI_FILL,
+                               .bg = CUI_COLOR_SURFACE, .radius = UI_RADIUS_CARD, .clip = true) {
+                        if (squeezed) cui_column_begin(ui, &(cui_box){ .width = CUI_FILL, .height = CUI_PX(rest_h), .opacity = kit_squeeze_opacity(km) });
                         if (!ui_layout_thread()) main_top_bar(ui);   /* C: the page and the panel have their own */
                         else if (!M.sidebar_shown)   /* the toggle and back and forward, as the top bar has them */
                             cui_row(ui, .width = CUI_FILL, .height = CUI_PX(UI_TOP_BAR), .align = CUI_ALIGN_CENTER, .pad_right = 8, .gap = UI_TAB_GAP) {

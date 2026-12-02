@@ -297,6 +297,12 @@ static char drew[8];   /* self test: "p" the page, "P" the panel, "M" maximized 
 const char *ui_threadpage_test_drew(bool *launcher_shown) { *launcher_shown = launched; return drew; }
 static int squeezed_frames;
 int ui_threadpage_test_squeezed(void) { int n = squeezed_frames; squeezed_frames = 0; return n; }
+static float sq_lo = 1e9f, sq_hi = -1e9f;   /* the panel's left end on the way, as laid out */
+float ui_threadpage_test_squeeze_span(void) {
+    float s = sq_hi > sq_lo ? sq_hi - sq_lo : 0;
+    sq_lo = 1e9f; sq_hi = -1e9f;
+    return s;
+}
 
 void ui_threadpage_main(cui_ctx *ui) {
     follow();
@@ -314,12 +320,17 @@ void ui_threadpage_main(cui_ctx *ui) {
     bool open = M.panel_open && M.nprojects;
     float k = kit_fold_progress(ui, "c-panel-fold", open);   /* opening and closing: its width, 160 ms */
     bool panel = k > 0.002f;
-    /* maximizing and restoring take 160 ms: the panel widens to the card (its content follows), the page
-     * shrinks to nothing, laid out at its own width and clipped; a card too narrow covers at once */
-    float kx = kit_fold_progress(ui, "c-panel-max", open && M.panel_max);
+    /* maximizing and restoring take 220 ms on an ease (a spring jumped most of the way in two frames and
+     * read as a hitch): the panel widens to the card (its content follows), the page shrinks to nothing,
+     * laid out at its own width, clipped and fading out; a card too narrow covers at once */
+    float kx = kit_ease_progress(ui, "c-panel-max", open && M.panel_max);
     bool cover = open && (kx >= 0.998f || card_w < PAGE_NARROW);
     bool squeezed = open && !cover && kx > 0.002f;
     squeezed_frames += squeezed;
+    if (squeezed) {
+        float x = cui_get_rect(ui, cui_make_id(ui, "c-panel")).x;
+        sq_lo = fminf(sq_lo, x); sq_hi = fmaxf(sq_hi, x);
+    }
     float page_w = M.page_width > 0 ? M.page_width : PAGE_DEFAULT;
     if (page_w > card_w - PANEL_MIN) page_w = card_w - PANEL_MIN;
     if (page_w < PAGE_MIN) page_w = PAGE_MIN;
@@ -334,9 +345,11 @@ void ui_threadpage_main(cui_ctx *ui) {
                 /* exactly what the panel leaves: a FILL column grew to its content's width (the composer's row of
                  * pickers) past page_w and pushed the panel off the card, maximize and close cut off */
                 float page_box = card_w - (panel ? shown : 0);
-                cui_column(ui, .id = "c-page", .width = panel && !squeezed ? CUI_PX(page_box > 0 ? page_box : 0) : CUI_FILL, .height = CUI_FILL,
+                /* squeezed too: a FILL column stays as wide as its content (the page at its width at rest), so
+                 * the panel grew off the card's right end and jumped into place at the end */
+                cui_column(ui, .id = "c-page", .width = panel ? CUI_PX(page_box > 0 ? page_box : 0) : CUI_FILL, .height = CUI_FILL,
                            .clip = squeezed || panel) {
-                    if (squeezed) cui_column_begin(ui, &(cui_box){ .width = CUI_PX(page_w + 1), .height = CUI_FILL });   /* its width at rest */
+                    if (squeezed) cui_column_begin(ui, &(cui_box){ .width = CUI_PX(page_w + 1), .height = CUI_FILL, .opacity = kit_squeeze_opacity(kx) });   /* its width at rest */
                     ui_conversation_of(ui, t, true);
                     if (squeezed) cui_box_end(ui);
                 }
