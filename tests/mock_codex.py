@@ -233,6 +233,11 @@ for line in sys.stdin:
         send({"id": rid, "result": {"status": "canceled"}})
     elif method == "model/list":
         send({"id": rid, "result": {"data": MODELS}})
+    elif method == "mcpServer/oauth/login":   # J45: a login page to open; the login reported done a moment later (as codex does once the browser's part is done)
+        name = (msg.get("params") or {}).get("name", "")
+        send({"id": rid, "result": {"authorizationUrl": "https://example.com/oauth/authorize?server=" + name, "loginId": "l1"}})
+        time.sleep(1.5)
+        note("mcpServer/oauthLogin/completed", {"name": name, "success": True, "loginId": "l1"})
     elif method == "account/rateLimits/read":   # F11: the whole snapshot, asked when the thread opens
         send({"id": rid, "result": {"rateLimits": snapshot(12)}})
     elif method == "turn/steer":   # into the running turn when its id is the one expected, else refused (as codex 0.172)

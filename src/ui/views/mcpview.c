@@ -10,6 +10,7 @@
 #include <string.h>
 #include <time.h>
 #include <yyjson.h>
+#include <cui/cui_app.h>   /* cui_app_open_url (J45: the login page, when the person asks) */
 
 #define MASK "\xe2\x80\xa2\xe2\x80\xa2\xe2\x80\xa2"
 
@@ -196,6 +197,33 @@ static void own_switch(cui_ctx *ui, const char *cli, const char *name, bool off)
     yc_core_send(m);
 }
 
+/* J45: a Codex server's login, as RK_MCP's "login" says: on its way (its address to open, or to copy), done, failed */
+static int login_rows_shown;   /* self test: a login's state shown last frame (2 the address) */
+static void login_state(cui_ctx *ui, const char *name) {
+    yyjson_val *lg = yyjson_obj_get(yyjson_doc_get_root(MP.doc), "login");
+    const char *who = yyjson_get_str(yyjson_obj_get(lg, "name")), *url = yyjson_get_str(yyjson_obj_get(lg, "url")), *err = yyjson_get_str(yyjson_obj_get(lg, "error"));
+    if (!name || !who || strcmp(who, name)) return;
+    int st = (int)yyjson_get_int(yyjson_obj_get(lg, "state"));
+    cui_row(ui, .width = CUI_FILL, .gap = 10, .align = CUI_ALIGN_CENTER, .pad_x = 12, .pad_bottom = 6) {
+        if (st == YC_MCP_LOGIN_STARTING) { kit_text(ui, TR(mcp_login_starting), .small = true, .tone = KIT_TONE_DIM, .fill = true); login_rows_shown = 1; }
+        else if (st == YC_MCP_LOGIN_WAITING && url) {   /* the person opens it (the window does not) */
+            char line[600];   /* the address itself, cut to the row (the whole one copied) */
+            snprintf(line, sizeof line, "%s %s", TR(mcp_login_open), url);
+            kit_text(ui, line, .small = true, .fill = true, .nowrap = true);
+            if (kit_link(ui, "login-open", TR(mcp_login_open_page))) cui_app_open_url(url);
+            if (kit_link(ui, "login-copy", TR(mcp_login_copy))) cui_set_clipboard_text(ui, url);
+            if (kit_link(ui, "login-cancel", TR(common_cancel))) { yc_msg *m = yc_msg_new(CMD_MCP); m->i1 = YC_MCP_LOGIN_CANCEL; yc_core_send(m); }
+            login_rows_shown = 2;
+        } else if (st == YC_MCP_LOGIN_DONE) { kit_text(ui, TR(mcp_login_done), .small = true, .tone = KIT_TONE_ADDED, .fill = true); login_rows_shown = 3; }
+        else if (st == YC_MCP_LOGIN_FAILED) {
+            char line[400];
+            snprintf(line, sizeof line, "%s%s%s", TR(mcp_login_failed), err ? " " : "", err ? yc_tr_core_rot(err) : "");
+            kit_text(ui, line, .small = true, .tone = KIT_TONE_WARNING, .fill = true);
+            login_rows_shown = 4;
+        }
+    }
+}
+
 static void others_rows(cui_ctx *ui, yyjson_val *arr, bool importable, const char *project) {
     yyjson_val *o;
     size_t i, n;
@@ -217,12 +245,17 @@ static void others_rows(cui_ctx *ui, yyjson_val *arr, bool importable, const cha
         }
         if (importable) own_switch(ui, "claude", name, yyjson_is_true(yyjson_obj_get(o, "off")));   /* (Claude's own: the repository's are not) */
         kit_setting_end(ui);
+        const char *tr = yyjson_get_str(yyjson_obj_get(o, "transport"));   /* J45: one Claude says needs a login: how (its stream-json has no flow) */
+        const char *st = name ? yyjson_get_str(yyjson_obj_get(yyjson_obj_get(yyjson_obj_get(yyjson_doc_get_root(MP.doc), "seen"), name), "status")) : NULL;
+        if (importable && tr && !strcmp(tr, "http") && st && strstr(st, "auth"))
+            cui_row(ui, .width = CUI_FILL, .pad_x = 12, .pad_bottom = 6) { kit_text(ui, TR(mcp_claude_login_hint), .small = true, .tone = KIT_TONE_DIM, .fill = true); }
         cui_pop_id(ui);
     }
 }
 
 void ui_mcp_page(cui_ctx *ui) {
     MP.ncodex_shown = 0;
+    login_rows_shown = 0;
     int64_t root = model_current_root();
     if (root != MP.root) { MP.root = root; MP.ver = 0; }
     const ui_res *r = ui_res_use((yc_rkey){ RK_MCP, root, 0, NULL }, YC_PRIO_VISIBLE);
@@ -258,8 +291,16 @@ void ui_mcp_page(cui_ctx *ui) {
             seen_of(name, what, sizeof what);
             cui_push_id_int(ui, 3000 + (int)i);
             kit_setting_begin_ex(ui, "codex-own", name ? name : "?", &(kit_setting_opts){ .description = what });
+            if (yyjson_is_true(yyjson_obj_get(o, "http")) && kit_link(ui, "login", TR(mcp_login))) {   /* J45: through Codex itself */
+                yc_msg *m = yc_msg_new(CMD_MCP);
+                m->i1 = YC_MCP_LOGIN;
+                m->s1 = yc_strdup(yyjson_get_str(yyjson_obj_get(o, "agent")));
+                m->s2 = yc_strdup(name);
+                yc_core_send(m);
+            }
             own_switch(ui, "codex", name, yyjson_is_true(yyjson_obj_get(o, "off")));
             kit_setting_end(ui);
+            login_state(ui, name);
             cui_pop_id(ui);
             MP.ncodex_shown++;
         }
@@ -278,6 +319,21 @@ void ui_mcp_page(cui_ctx *ui) {
 /* self test */
 int ui_mcp_test(int *claude) { *claude = MP.nclaude; return MP.nlib; }
 int ui_mcp_test_codex(void) { return MP.ncodex_shown; }
+int ui_mcp_test_login(void) { return login_rows_shown; }
+bool ui_mcp_test_http(const char *name) {   /* J45: Codex's own server flagged as http (it may need a login) */
+    yyjson_val *o;
+    size_t i, n;
+    yyjson_arr_foreach(MP.doc ? yyjson_obj_get(yyjson_doc_get_root(MP.doc), "codex") : NULL, i, n, o)
+        if (name && yyjson_get_str(yyjson_obj_get(o, "name")) && !strcmp(yyjson_get_str(yyjson_obj_get(o, "name")), name)) return yyjson_is_true(yyjson_obj_get(o, "http"));
+    return false;
+}   /* J45: 1 starting, 2 the address shown, 3 done, 4 failed */
+void ui_mcp_test_login_start(const char *agent, const char *name) {
+    yc_msg *m = yc_msg_new(CMD_MCP);
+    m->i1 = YC_MCP_LOGIN;
+    m->s1 = yc_strdup(agent);
+    m->s2 = yc_strdup(name);
+    yc_core_send(m);
+}
 bool ui_mcp_test_own_off(const char *cli, const char *name) {   /* J43: that CLI's own server shown off */
     yyjson_val *o;
     size_t i, n;

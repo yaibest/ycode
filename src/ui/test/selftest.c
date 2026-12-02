@@ -1514,6 +1514,37 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.0;
             break;
         }
+        if (getenv("YCODE_SELFTEST_MCPLOGIN") && yc_now() - S.step_t > 1.5) {
+            /* J45: a Codex server's OAuth login through Codex (mock Codex's app-server): Codex's remote (a url) flagged,
+             * "Log in" asks it, the page to open shown (shot mcp-login), then done */
+            static int phase, http, address, done;
+            static double at;
+            if (phase == 0) { ui_settings_open(SET_PAGE_MCP); at = yc_now(); phase = 1; break; }
+            if (phase == 1) {
+                if (STILL_WAITING(ui_mcp_test_codex() < 1, at, 15)) break;
+                http = ui_mcp_test_http("remote") && !ui_mcp_test_http("local");
+                ui_mcp_test_login_start("mock-codex", "remote");
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {
+                if (STILL_WAITING(ui_mcp_test_login() < 2, at, 20)) break;
+                address = ui_mcp_test_login() == 2;
+                if (yc_now() - at < 0.8) break;   /* (the settings faded in) */
+                shot("mcp-login");
+                phase = 3; break;
+            }
+            if (phase == 3) {
+                if (S.shot_pending) break;
+                if (STILL_WAITING(ui_mcp_test_login() != 3, at, 20)) break;
+                done = ui_mcp_test_login() == 3;
+                phase = 4; break;
+            }
+            ui_settings_test_close();
+            fprintf(stderr, "selftest: mcplogin http=%d address=%d done=%d\n", http, address, done);
+            clear_env("YCODE_SELFTEST_MCPLOGIN");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_CAPS") && yc_now() - S.step_t > 1.5) {
             /* B5: a 65th tab is not opened and that is said (the toast's text); B6: a folder of 4100 files (tests/run.sh) lists
              * 4096 and says how many more */

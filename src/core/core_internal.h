@@ -27,7 +27,8 @@
  *     skills.c        batch 8 step 4: RK_SKILLS, the skills on disk and who sees them
  *     skillmd.c       a SKILL.md's frontmatter (pure: fuzz_skillmd)
  *     (mcp/) mcplib.c ycode's MCP library and Claude's own servers parsed (pure: fuzz_mcpimport); mcpstate.c the library's state,
- *                     RK_MCP, CMD_MCP, what a session gets; mcptest.c "test connection" (ycode as an MCP client once)
+ *                     RK_MCP, CMD_MCP, what a session gets; mcptest.c "test connection" (ycode as an MCP client once);
+ *                     mcpoauth.c a Codex server's OAuth login through its app-server (J45)
  *     skillsoff.c     J32, J33: skills turned off (skills-off.json), the catalog, a role's own; what a session gets
  *     skillinstall.c  J31: skills staged (cloned, copied), confirmed, installed with links, removed; skills.json
  *     import.c        Claude Code's and Codex's own session files read into items (no I/O; fuzz_import)
@@ -317,6 +318,10 @@ char *yc_mcp_lib_claude_config(const yc_thread *t, bool *strict);   /* Claude: i
 bool yc_mcp_own_off(int cli, const char *name);   /* J43: that CLI's own server turned off in ycode's sessions (YC_MCP_CLI_*) */
 bool yc_mcp_own_off_any(int cli);
 void yc_mcp_own_refresh(void);   /* J43: Claude's own servers read again (IO lane) */
+void yc_mcp_oauth_start(const char *agent, const char *name);   /* J45 (mcpoauth.c): a Codex server's login, its URL to the page */
+void yc_mcp_oauth_cancel(void);
+void yc_mcp_oauth_stop(void);    /* at shutdown */
+char *yc_mcp_oauth_line(void);   /* RK_MCP's "#login" line, NULL none */
 void yc_mcp_lib_acp(const yc_thread *t, void *doc, void *servers, bool http);   /* ACP: added to session/new's mcpServers */
 bool yc_mcp_lib_codex(const yc_thread *t, void *doc, void *cfg);
 void yc_mcp_seen_set(const char *name, const char *status, const char *error, int64_t thread);   /* a server's last status (thread 0: a test) */

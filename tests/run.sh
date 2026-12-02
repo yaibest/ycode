@@ -1806,6 +1806,14 @@ rm -f "$FH/.codex/config.toml"
 if grep -q "selftest: mcpoff listed=1 shown_off=1 claude=1 codex=1" <<<"$out" && [ $same = 1 ] && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    MCP: a CLI's own servers off in ycode's sessions, its files untouched"
 else echo "FAIL  MCP own off (files same=$same)"; grep "selftest: mcpoff\|Sanitizer\|gave up" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+# J45: a Codex server's OAuth login through Codex itself (mock Codex's app-server): the page to open, then done (shot mcp-login)
+mkdir -p "$FH/.codex"; printf '[mcp_servers.local]\ncommand = "l"\n[mcp_servers.remote]\nurl = "https://x/mcp"\n' > "$FH/.codex/config.toml"
+out=$(env HOME="$FH" YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_MCPLOGIN=1 "$BIN" 2>&1)
+rm -f "$FH/.codex/config.toml"
+if grep -q "selftest: mcplogin http=1 address=1 done=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    MCP: a Codex server's login through Codex, its page to open"
+else echo "FAIL  MCP login"; grep "selftest: mcplogin\|Sanitizer\|gave up" <<<"$out" | head -4; keep_out $LINENO; fail=1; fi
 # batch 8 step 5 (J40, J41, J46): a fake home with Claude's own MCP server; ycode's library added to and imported into,
 # its file 0600, the window given no values, a mock Claude session given both (shot mcp-page)
 printf '{"mcpServers":{"fs":{"type":"stdio","command":"npx","args":["-y","fs"],"env":{"K":"v"}}}}' > "$FH/.claude.json"

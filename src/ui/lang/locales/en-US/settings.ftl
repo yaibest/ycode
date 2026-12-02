@@ -395,6 +395,14 @@ mcp-command = Command
 mcp-args = Arguments
 mcp-env = Variables (one NAME=value a line)
 mcp-claude-off-note = Turning one of Claude Code's servers off: ycode's Claude sessions then get only the ones still on, as listed here. Its connectors from claude.ai, plugins' servers and the repository's .mcp.json are left out of those sessions too. Claude's own files are not changed.
+mcp-login = Log in…
+mcp-login-starting = Asking Codex for the login page…
+mcp-login-open = Open this page in your browser to log in:
+mcp-login-copy = Copy link
+mcp-login-open-page = Open
+mcp-login-done = Logged in. Codex keeps the login itself.
+mcp-login-failed = The login did not work.
+mcp-claude-login-hint = This server needs a login: run claude in a terminal and use /mcp there. ycode does not handle the login itself.
 mcp-in-sessions = In ycode's sessions
 mcp-codex-own = Configured in Codex
 mcp-codex-where = In Codex's config.toml

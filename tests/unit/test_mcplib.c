@@ -54,9 +54,11 @@ void test_mcplib(void) {
     const char *toml = "model = \"x\"\n[mcp_servers.docs]\ncommand = \"npx\"\n  [mcp_servers.docs.env]\nA = \"1\"\n"
                        "[mcp_servers.\"my server\"]\nurl = \"https://x\"\n[[mcp_servers.arr]]\n[profiles.mcp_servers.no]\n[mcp_servers.last]";
     char nm[8][YC_MCP_NAME_MAX + 1];
-    int nn = yc_mcp_codex_names(toml, strlen(toml), nm, 8);
+    unsigned char http[8];
+    int nn = yc_mcp_codex_names(toml, strlen(toml), nm, http, 8);
     CHECK(nn == 3 && !strcmp(nm[0], "docs") && !strcmp(nm[1], "my server") && !strcmp(nm[2], "last"));
-    CHECK(yc_mcp_codex_names(toml, strlen(toml), nm, 1) == 1);
+    CHECK(!http[0] && http[1] && !http[2]);   /* J45: "my server" has a url */
+    CHECK(yc_mcp_codex_names(toml, strlen(toml), nm, NULL, 1) == 1);
     /* J43: the off names kept in mcp.json, read back; a name with a control character not kept */
     yc_mcp_lib *ol = calloc(1, sizeof *ol), *ob = calloc(1, sizeof *ob);
     ol->noff[YC_MCP_CLI_CLAUDE] = 1;

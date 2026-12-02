@@ -129,14 +129,20 @@ bool yc_mcp_lib_parse(const char *json, size_t n, yc_mcp_lib *out, char **proble
     return true;
 }
 
-int yc_mcp_codex_names(const char *toml, size_t n, char (*names)[YC_MCP_NAME_MAX + 1], int cap) {
-    int k = 0;
+int yc_mcp_codex_names(const char *toml, size_t n, char (*names)[YC_MCP_NAME_MAX + 1], unsigned char *http, int cap) {
+    int k = 0, cur = -1;   /* cur: the server whose table the lines are in (-1 another table) */
     static const char key[] = "mcp_servers.";
     for (size_t i = 0; i < n && k < cap;) {
         size_t e = i;
         while (e < n && toml[e] != '\n') e++;
         size_t a = i;
         while (a < e && (toml[a] == ' ' || toml[a] == '\t')) a++;
+        if (a < e && toml[a] == '[') cur = -1;   /* any header ends the table before */
+        else if (cur >= 0 && http && e - a >= 3 && !memcmp(toml + a, "url", 3)) {   /* "url = ..." in a server's own table */
+            size_t q = a + 3;
+            while (q < e && (toml[q] == ' ' || toml[q] == '\t')) q++;
+            if (q < e && toml[q] == '=') http[cur] = 1;
+        }
         if (a < e && toml[a] == '[' && !(a + 1 < e && toml[a + 1] == '[')) {   /* a table's header (not an array of tables) */
             a++;
             while (a < e && toml[a] == ' ') a++;
@@ -149,14 +155,17 @@ int yc_mcp_codex_names(const char *toml, size_t n, char (*names)[YC_MCP_NAME_MAX
                     char q = toml[a++];
                     while (a < e && toml[a] != q && len <= YC_MCP_NAME_MAX) { if (toml[a] == '\\') { ok = false; break; } nm[len++] = toml[a++]; }
                     ok = ok && a < e && toml[a] == q;
+                    if (ok) a++;   /* (past the quote: the header's "]" next) */
                 } else {
                     while (a < e && toml[a] != '.' && toml[a] != ']' && toml[a] != ' ' && len <= YC_MCP_NAME_MAX) nm[len++] = toml[a++];
                 }
                 nm[len < sizeof nm ? len : sizeof nm - 1] = 0;
                 ok = ok && len && len <= YC_MCP_NAME_MAX && memchr(nm, 0, len) == NULL && yc_mcp_own_name_ok(nm);
-                bool dup = false;
-                for (int x = 0; ok && x < k && !dup; x++) dup = !strcmp(names[x], nm);
-                if (ok && !dup) snprintf(names[k++], YC_MCP_NAME_MAX + 1, "%s", nm);
+                int dup = -1;
+                for (int x = 0; ok && x < k && dup < 0; x++) if (!strcmp(names[x], nm)) dup = x;
+                bool own_table = a < e && toml[a] == ']';   /* [mcp_servers.x], not [mcp_servers.x.env] */
+                if (ok && dup < 0) { if (http) http[k] = 0; snprintf(names[k++], YC_MCP_NAME_MAX + 1, "%s", nm); dup = k - 1; }
+                if (ok && own_table) cur = dup;
             }
         }
         i = e + 1;

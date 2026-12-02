@@ -33,9 +33,10 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     const char *why = NULL;
     if (yc_mcp_server_parse((const char *)data, size, &one, &why)) { check(&one); yc_mcp_server_free(&one); }
     char names[8][YC_MCP_NAME_MAX + 1];   /* J43: Codex's config.toml: its servers' names */
-    int nn = yc_mcp_codex_names((const char *)data, size, names, 8);
+    unsigned char http[8];
+    int nn = yc_mcp_codex_names((const char *)data, size, names, http, 8);
     if (nn < 0 || nn > 8) abort();
-    for (int i = 0; i < nn; i++) if (!yc_mcp_own_name_ok(names[i])) abort();
+    for (int i = 0; i < nn; i++) if (!yc_mcp_own_name_ok(names[i]) || http[i] > 1) abort();
     char err[64], sid[32];   /* the connection test's answers: as JSON or events, the session header */
     int tools = 0;
     int r = yc_mcp_http_reply((const char *)data, size, 1, &tools, err, sizeof err);

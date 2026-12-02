@@ -389,6 +389,14 @@ mcp-command = 命令
 mcp-args = 参数
 mcp-env = 环境变量（一行一个 NAME=value）
 mcp-claude-off-note = 关掉 Claude Code 自己的一个服务器后，ycode 里的 Claude 会话只拿到这里还开着的那几个；它从 claude.ai 来的连接器、插件的服务器、仓库的 .mcp.json 在这些会话里也没有。Claude 自己的文件不改。
+mcp-login = 登录…
+mcp-login-starting = 正在向 Codex 要登录页面…
+mcp-login-open = 在浏览器里打开这个页面登录：
+mcp-login-copy = 复制链接
+mcp-login-open-page = 打开
+mcp-login-done = 已登录。登录由 Codex 自己保存。
+mcp-login-failed = 登录没有成功。
+mcp-claude-login-hint = 这个服务器要登录：在终端里运行 claude，在那里用 /mcp 登录。ycode 不经手登录。
 mcp-in-sessions = 在 ycode 的会话里
 mcp-codex-own = Codex 自己配的
 mcp-codex-where = 在 Codex 的 config.toml 里

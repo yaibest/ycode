@@ -48,6 +48,11 @@
 - ACP：做不到，页上一句说明。
 - 自测 MCPOFF（假 HOME：Claude 的 fs、keep，Codex 的 node_repl、pencil；关掉 fs 和 pencil 后 mock Claude 拿到 keep、没有 fs、strict，mock Codex 的线程里 pencil(off)、node_repl 没关；run.sh 比对两个 CLI 的文件前后不变；截图 `mcp-off`，900×700 看过）。单元测试 `test_mcplib`。
 
-**还没做**：OAuth；HTTP 的测试只在单元测试里测了解析，没有对着真服务器跑过。
+**OAuth**（J45，12-02，`core/mcp/mcpoauth.c`）：ycode 不碰也不存凭据，登录由保管凭据的 CLI 自己做。
+- Codex：它自己配的 http 服务器（`config.toml` 那张表里有 `url`，`yc_mcp_codex_names` 的 `http`）一行多一个“登录…”（`CMD_MCP` 的 `YC_MCP_LOGIN`，s1 那个 Codex 档案）：core 在它的环境里临时起一个 `codex app-server`（照 `login.c`），`initialize` 之后 `mcpServer/oauth/login {name, timeoutSecs: 600}`，拿到的 `authorizationUrl` 经 `RK_MCP` 的 `login` 给页面：“在浏览器里打开这个页面登录：地址”，后面“打开 / 复制链接 / 取消”，**窗口不自己打开**；`mcpServer/oauthLogin/completed` 来了就结束那个进程，写“已登录”或原因；10 分钟没完成就结束。同时只有一个登录（新的结束旧的）。
+- Claude：stream-json 里没有可驱动的登录流程；它报这个 http 服务器的状态带 “auth”（如 `needs-auth`）时，那一行下面写“在终端里运行 claude，在那里用 /mcp 登录”。
+- 自测 MCPLOGIN（假 HOME 的 `config.toml`：local 和带 url 的 remote；mock Codex 回一个地址、1.5 秒后报完成；截图 `mcp-login`，1100×600 看过）。没有对着真的要 OAuth 的服务器跑过（这台机器上没有这样的服务器，Codex 也是 API key 登录）。
+
+**还没做**：HTTP 的测试连接只在单元测试里测了解析，没有对着真服务器跑过。
 - **状态（J42，12-01）**：会话里看到的服务器状态由驱动报 `yc_ev_mcp_status`：Claude 取 `system/init` 的 `mcp_servers[]`（`{name, status}`），Codex 取 `mcpServer/startupStatus/updated`（`starting` / `ready` / `failed`，带 `error`）。core 记每个服务器**最近一次**看到的状态、哪个线程、什么时候（最多 64 个，满了替换最旧的），经 `RK_MCP` 的 `seen` 给 MCP 页，行上写“ready 5m”。状态一阵一阵来，`RK_MCP` 最多每 300 ms 重算一次。没有按线程的 `RK_MCPSTATUS`：页面只要“最近一次”，设计里的按线程资源先不做。`ui_ago` 现在是共用的（`views/threadlist.c`）。
 - **Codex（12-01 补上）**：库里的服务器放进 `thread/start` / `thread/resume` 的 `config.mcp_servers`（经 stdin；http 的请求头用 `http_headers`），只对这个线程生效，不写回 `config.toml`（实测见 `docs/design/roles/mcp.md` 末尾）。自测 MCPLIB 也让 mock Codex 列出它拿到的两个。

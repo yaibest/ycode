@@ -42,7 +42,7 @@ bool yc_mcp_lib_parse(const char *json, size_t n, yc_mcp_lib *out, char **proble
 bool yc_mcp_own_name_ok(const char *name);
 /* J43: the servers Codex's config.toml configures: each "[mcp_servers.<name>]" (or a sub-table of one, a quoted name
  * too) once, in order; at most cap; names that break yc_mcp_own_name_ok left out */
-int yc_mcp_codex_names(const char *toml, size_t n, char (*names)[YC_MCP_NAME_MAX + 1], int cap);   /* a CLI's own server's name as kept: 1..YC_MCP_NAME_MAX bytes, no control characters */
+int yc_mcp_codex_names(const char *toml, size_t n, char (*names)[YC_MCP_NAME_MAX + 1], unsigned char *http, int cap);   /* http[i] 1: its table has a url (NULL: not asked) */   /* a CLI's own server's name as kept: 1..YC_MCP_NAME_MAX bytes, no control characters */
 char *yc_mcp_lib_write(const yc_mcp_lib *l, size_t *n);
 /* one server from its JSON object's text (CMD_MCP's): false when it breaks a rule (*why a message id) */
 bool yc_mcp_server_parse(const char *json, size_t n, yc_mcp_server *out, const char **why);

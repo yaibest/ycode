@@ -707,6 +707,9 @@ void ui_mcp_page(cui_ctx *ui);                   /* views/mcpview.c (batch 8 ste
 void ui_mcp_dialog(cui_ctx *ui);                 /* "add a server" / editing one */
 int ui_mcp_test(int *claude);                    /* self test: library servers, Claude's own */
 int ui_mcp_test_codex(void);   /* self test: Codex's own servers listed (J43) */
+int ui_mcp_test_login(void);   /* self test: a login's state shown (J45) */
+bool ui_mcp_test_http(const char *name);
+void ui_mcp_test_login_start(const char *agent, const char *name);
 bool ui_mcp_test_own_off(const char *cli, const char *name);
 void ui_mcp_test_own_set(const char *cli, const char *name, bool on);
 const char *ui_mcp_test_seen(const char *name);  /* J42: its last status seen, NULL none */
