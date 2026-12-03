@@ -3733,6 +3733,161 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.0;
             break;
         }
+        if (getenv("YCODE_SELFTEST_SUGGEST") && yc_now() - S.step_t > 1.5) {
+            /* the completion list (editor/suggest.c), in src/sug/ (tests/run.sh makes it): in a.py "comp" lists the function
+             * compute_total, Tab takes it (shot suggest-words); "from .ut" lists util_a.py, Return puts in "util_a"; in
+             * notes.md a link's "./" lists the folder, the folder pkg/ taken lists its mod.py (shot suggest-path); "#get"
+             * lists the heading "Getting started" as getting-started; Esc puts it away */
+            static int phase, words, took, pymod, pytook, path, deeper, anchor, esc, include, module;
+            static double at;
+            char first[200];
+            if (phase == 0) {
+                if (!t) break;
+                ui_project *pr = model_project(t->project);
+                ui_tab_open_file(pr ? pr->root : t->root, "src/sug/a.py", false);
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if (STILL_WAITING(!ui_editor_test_use("sug/a.py"), at, 10)) break;
+                if (!ui_editor_test_use("sug/a.py")) { phase = 20; break; }
+                ui_editor_test_caret(2, 16);   /* "    return total"'s end */
+                ui_editor_test_type(ui, "\n    comp");
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {
+                ui_editor_test_use("sug/a.py");
+                if (STILL_WAITING(!ui_editor_test_suggest_has("compute_total", NULL), at, 5)) break;
+                words = ui_editor_test_suggest_has("compute_total", NULL);
+                if (yc_now() - at < 0.5) break;
+                shot("suggest-words");
+                phase = 3; break;
+            }
+            if (phase == 3) {
+                if (S.shot_pending) break;
+                ui_editor_test_use("sug/a.py");
+                ui_editor_test_suggest(first, sizeof first);
+                took = !strcmp(first, "compute_total") && ui_editor_test_suggest_key(ui, CUI_KEY_TAB);
+                size_t n = 0;
+                char *text = ui_editor_text(&n);
+                took = took && strstr(text, "\n    compute_total") != NULL;
+                free(text);
+                ui_editor_test_type(ui, "\nfrom .ut");
+                at = yc_now(); phase = 4; break;
+            }
+            if (phase == 4) {
+                ui_editor_test_use("sug/a.py");
+                if (STILL_WAITING(!ui_editor_test_suggest_has("util_a.py", "util_a"), at, 5)) break;
+                pymod = ui_editor_test_suggest_has("util_a.py", "util_a");
+                ui_editor_test_suggest(first, sizeof first);
+                pytook = !strcmp(first, "util_a.py") && ui_editor_test_suggest_key(ui, CUI_KEY_ENTER);
+                size_t n = 0;
+                char *text = ui_editor_text(&n);
+                pytook = pytook && strstr(text, "\nfrom .util_a") != NULL;
+                free(text);
+                ui_editor_run(ED_SAVE);
+                ui_project *pr = model_project(t->project);
+                ui_tab_open_file(pr ? pr->root : t->root, "src/sug/notes.md", false);
+                at = yc_now(); phase = 5; break;
+            }
+            if (phase == 5) {
+                if (STILL_WAITING(!ui_editor_test_use("sug/notes.md"), at, 10)) break;
+                if (!ui_editor_test_use("sug/notes.md")) { phase = 20; break; }
+                ui_editor_test_caret(3, 8);   /* "See [a](" */
+                ui_editor_test_type(ui, "./");
+                at = yc_now(); phase = 6; break;
+            }
+            if (phase == 6) {
+                ui_editor_test_use("sug/notes.md");
+                if (STILL_WAITING(!ui_editor_test_suggest_has("pkg/", "pkg/"), at, 5)) break;
+                path = ui_editor_test_suggest_has("pkg/", "pkg/") && ui_editor_test_suggest_has("util_a.py", NULL);
+                if (yc_now() - at < 0.5) break;
+                shot("suggest-path");
+                phase = 7; break;
+            }
+            if (phase == 7) {
+                if (S.shot_pending) break;
+                ui_editor_test_use("sug/notes.md");
+                int n = ui_editor_test_suggest(first, sizeof first);
+                for (int k = 0; k < n && strcmp(first, "pkg/"); k++) {   /* down to pkg/ (the rows' order is the list's) */
+                    ui_editor_test_suggest_key(ui, CUI_KEY_DOWN);
+                    if (ui_editor_test_suggest_picked(first, sizeof first) && !strcmp(first, "pkg/")) break;
+                }
+                ui_editor_test_suggest_key(ui, CUI_KEY_TAB);
+                at = yc_now(); phase = 8; break;
+            }
+            if (phase == 8) {
+                ui_editor_test_use("sug/notes.md");
+                if (STILL_WAITING(!ui_editor_test_suggest_has("mod.py", "mod.py"), at, 5)) break;
+                deeper = ui_editor_test_suggest_has("mod.py", "mod.py");
+                ui_editor_test_suggest_key(ui, CUI_KEY_ENTER);
+                size_t n = 0;
+                char *text = ui_editor_text(&n);
+                deeper = deeper && strstr(text, "See [a](./pkg/mod.py") != NULL;
+                free(text);
+                ui_editor_test_type(ui, ")\n[b](#get");
+                at = yc_now(); phase = 9; break;
+            }
+            if (phase == 9) {
+                ui_editor_test_use("sug/notes.md");
+                if (STILL_WAITING(!ui_editor_test_suggest_has("Getting started", "getting-started"), at, 5)) break;
+                anchor = ui_editor_test_suggest_has("Getting started", "getting-started");
+                esc = ui_editor_test_suggest_key(ui, CUI_KEY_ESCAPE);
+                at = yc_now(); phase = 10; break;
+            }
+            if (phase == 10) {
+                if (yc_now() - at < 0.3) break;
+                ui_editor_test_use("sug/notes.md");
+                esc = esc && ui_editor_test_suggest(NULL, 0) == 0 && !ui_editor_test_suggest_has("notes.md", NULL);
+                ui_editor_run(ED_SAVE);
+                ui_project *pr = model_project(t->project);
+                ui_tab_open_file(pr ? pr->root : t->root, "src/sug/c/main.c", false);
+                at = yc_now(); phase = 11; break;
+            }
+            /* a bare include by name: c/main.c includes "ui/widget.h" (found at src/sug/c/ui/): "#include "wid" lists
+             * widget.h from the folder's files, put in from that root as "ui/widget.h". A TypeScript file whose imports
+             * end in .js: "./li" lists lib.ts, put in as "lib.js" */
+            if (phase == 11) {
+                if (STILL_WAITING(!ui_editor_test_use("c/main.c"), at, 10)) break;
+                if (!ui_editor_test_use("c/main.c")) { phase = 20; break; }
+                ui_editor_test_caret(1, 0);
+                ui_editor_test_type(ui, "#include \"wid");
+                at = yc_now(); phase = 12; break;
+            }
+            if (phase == 12) {
+                ui_editor_test_use("c/main.c");
+                if (STILL_WAITING(!ui_editor_test_suggest_has("widget.h", "ui/widget.h"), at, 8)) break;
+                include = ui_editor_test_suggest_has("widget.h", "ui/widget.h");
+                ui_editor_test_suggest_key(ui, CUI_KEY_ESCAPE);
+                ui_editor_run(ED_SAVE);
+                ui_project *pr = model_project(t->project);
+                ui_tab_open_file(pr ? pr->root : t->root, "src/sug/web/app.ts", false);
+                at = yc_now(); phase = 13; break;
+            }
+            if (phase == 13) {
+                if (STILL_WAITING(!ui_editor_test_use("web/app.ts"), at, 10)) break;
+                if (!ui_editor_test_use("web/app.ts")) { phase = 20; break; }
+                ui_editor_test_caret(1, 0);
+                ui_editor_test_type(ui, "import { x } from './li");
+                at = yc_now(); phase = 14; break;
+            }
+            if (phase == 14) {
+                ui_editor_test_use("web/app.ts");
+                if (STILL_WAITING(!ui_editor_test_suggest_has("lib.ts", "lib.js"), at, 5)) break;
+                module = ui_editor_test_suggest_has("lib.ts", "lib.js");
+                if (!module) {
+                    int n = ui_editor_test_suggest(first, sizeof first);
+                    fprintf(stderr, "selftest: suggest module rows=%d first=%s\n", n, first);
+                }
+                ui_editor_test_suggest_key(ui, CUI_KEY_ESCAPE);
+                ui_editor_run(ED_SAVE);
+                phase = 20; break;
+            }
+            fprintf(stderr, "selftest: suggest words=%d took=%d pymod=%d pytook=%d path=%d deeper=%d anchor=%d esc=%d include=%d module=%d\n",
+                    words, took, pymod, pytook, path, deeper, anchor, esc, include, module);
+            clear_env("YCODE_SELFTEST_SUGGEST");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_RENAME") && yc_now() - S.step_t > 1.5) {
             /* lint step 5: in src/ren.py, F2 on "size" selects its 3 uses in the function, typing renames them all; then
              * word completion (the setting on): "to" at a line's end shows "tal" (total), Tab takes it (shot rename) */
@@ -3761,6 +3916,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 renamed = sz == 3 && !strstr(text, "size");
                 free(text);
                 ui_pref_set(PREF_WORD_COMPLETE, 1);
+                ui_pref_set(PREF_SUGGEST, 0);   /* (the list, up, would put the ghost away) */
                 ui_editor_test_one_caret();
                 ui_editor_test_caret(3, 21);   /* the last line's end */
                 ui_editor_test_type(ui, "\n    to");
@@ -3781,6 +3937,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 took = took && strstr(text, "\n    total\n") != NULL;
                 free(text);
                 ui_pref_set(PREF_WORD_COMPLETE, 0);
+                ui_pref_set(PREF_SUGGEST, 1);
                 ui_editor_run(ED_SAVE);   /* (no backup left for the next run) */
                 phase = 4; break;
             }

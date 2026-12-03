@@ -58,6 +58,7 @@ void test_path_absolute(void);
 void test_cmdshim(void);
 void test_wtname(void);
 void test_lint(void);
+void test_suggest(void);
 void test_models(void);
 void test_route(void);
 void test_i18n(void);

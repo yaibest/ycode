@@ -888,16 +888,21 @@ static bool editor_input(cui_ctx *ui, const cui_input_event *e) {
         if ((unsigned char)s[0] < 0x20 || s[0] == 0x7F) return true;   /* controls come as keys */
         ed_action act = { 0, false, false, false, s, strlen(s) };
         apply_all(ui, &act, YC_EDIT_TYPING);
+        ed_suggest_typed();   /* the completion list follows typing */
         return true;
     }
     if (e->kind != CUI_INPUT_KEY || !e->down) return false;
+    if (ed_suggest_key(ui, e->key, e->mods)) return true;   /* the completion list's keys, while it shows */
     bool cmd = e->mods & (CUI_MOD_SUPER | CUI_MOD_CTRL), shift = e->mods & CUI_MOD_SHIFT, alt = e->mods & CUI_MOD_ALT;
     ed_action act = { e->key, shift, alt, cmd, NULL, 0 };
     /* the editor's commands, by the binding in force (keys.c, F4): a key rebound away is not one of them any more */
     static const int ED_KEYS[] = { UI_K_SELECT_NEXT, UI_K_FOLD, UI_K_UNFOLD, UI_K_SELECT_ALL, UI_K_COPY_REFERENCE, UI_K_COPY, UI_K_CUT,
                                    UI_K_PASTE, UI_K_BOOKMARK, UI_K_BOOKMARKS, UI_K_UNDO, UI_K_REDO, UI_K_SAVE, UI_K_FORMAT, UI_K_REPLACE,
-                                   UI_K_FIND, UI_K_DEFINITION, UI_K_USAGES, UI_K_NEXT_PROBLEM, UI_K_PREV_PROBLEM, UI_K_COMMENT, UI_K_RENAME };
-    switch (ui_key_match(e->mods, e->key, ED_KEYS, (int)(sizeof ED_KEYS / sizeof ED_KEYS[0]))) {
+                                   UI_K_FIND, UI_K_DEFINITION, UI_K_USAGES, UI_K_NEXT_PROBLEM, UI_K_PREV_PROBLEM, UI_K_COMMENT, UI_K_RENAME, UI_K_SUGGEST };
+    int command = ui_key_match(e->mods, e->key, ED_KEYS, (int)(sizeof ED_KEYS / sizeof ED_KEYS[0]));
+    if (command != UI_K_NONE && command != UI_K_SUGGEST) ed_suggest_cancel();   /* a command closes the completion list */
+    switch (command) {
+    case UI_K_SUGGEST: if (!D.read_only) ed_suggest_manual(); return true;
     case UI_K_SELECT_NEXT: add_next_occurrence(); return true;
     case UI_K_RENAME: ed_rename_in_block(); return true;
     case UI_K_FOLD: fold_caret(true); return true;
@@ -1830,6 +1835,15 @@ static void editor_frame(cui_ctx *ui) {
     }
     if (hover_have) problem_card(ui);
     card_open = cui_popover_is_open(ui, "lint-card");
+    if (!frame_idle) ed_suggest_frame(ui);   /* the completion list (suggest.c) */
+}
+
+/* where the text's byte `at` is drawn, in window coordinates: a caret-wide rectangle on its row (last frame's layout) */
+cui_rect ed_text_rect(cui_ctx *ui, size_t at) {
+    size_t ln = yc_text_line_of(D.text, at);
+    float x = D.area.x + D.gutter + UI_TEXT_PAD - (float)D.sx + x_in_line(ui, ln, at);
+    float y = D.area.y + (float)((double)row_of(ln) * UI_CODE_LINE - D.sy);
+    return (cui_rect){ x, y, 2, UI_CODE_LINE };
 }
 
 bool ui_editor_shows(void) { return D.text != NULL; }
@@ -2039,7 +2053,7 @@ void ui_editor_test_down(cui_ctx *ui) { ed_action a = { CUI_KEY_DOWN, false, fal
 /* self test: carets added below (n), text typed at all; ⌘D times, then text; undo */
 void ui_editor_test_carets_below(cui_ctx *ui, int n) { for (int i = 0; i < n; i++) add_cursor_vertical(ui, 1); }
 void ui_editor_test_select_next(int times) { for (int i = 0; i < times; i++) add_next_occurrence(); }
-void ui_editor_test_type(cui_ctx *ui, const char *s) { ed_action a = { 0, false, false, false, s, strlen(s) }; apply_all(ui, &a, YC_EDIT_TYPING); }
+void ui_editor_test_type(cui_ctx *ui, const char *s) { ed_action a = { 0, false, false, false, s, strlen(s) }; apply_all(ui, &a, YC_EDIT_TYPING); ed_suggest_typed(); }
 void ui_editor_test_undo_one(void) { D.nex = 0; undo(false); }
 int ui_editor_carets(void) { return D.text ? 1 + D.nex : 0; }
 

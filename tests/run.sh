@@ -1810,6 +1810,21 @@ rm -f "$WORK/proj/src/ren.py"
 if grep -q "selftest: rename picked=3 renamed=1 ghost=1 took=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    editor: F2 renames a local in its block; a word completed with Tab"
 else echo "FAIL  editor: rename in block, word completion"; grep "selftest: rename\|Sanitizer\|gave up" <<<"$out" | head -4; printf '%s\n' "$out" > "$ROOT/tmp/logs/rename-out.txt"; keep_out $LINENO; fail=1; fi
+# the completion list: a function's name, a Python relative import, a Markdown link's folder and one in it, a heading's
+# anchor, Esc (shots suggest-words, suggest-path; a small window)
+mkdir -p "$WORK/proj/src/sug/pkg"
+printf 'def compute_total(values):\n    total = 0\n    return total\n' > "$WORK/proj/src/sug/a.py"
+printf 'X = 1\n' > "$WORK/proj/src/sug/util_a.py"; printf 'Y = 2\n' > "$WORK/proj/src/sug/pkg/mod.py"
+printf '# Notes\n\n## Getting started\nSee [a](\n' > "$WORK/proj/src/sug/notes.md"
+mkdir -p "$WORK/proj/src/sug/c/ui" "$WORK/proj/src/sug/web"
+printf '#include "ui/widget.h"\n' > "$WORK/proj/src/sug/c/main.c"; printf '#pragma once\n' > "$WORK/proj/src/sug/c/ui/widget.h"
+printf "import a from './a.js'\n" > "$WORK/proj/src/sug/web/app.ts"; printf 'export const x = 1\n' > "$WORK/proj/src/sug/web/lib.ts"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_WINDOW=900x700 YCODE_SELFTEST_FILE=src/sug/a.py YCODE_SELFTEST_FOCUS=1 YCODE_SELFTEST_SUGGEST=1 "$BIN" 2>&1)
+rm -rf "$WORK/proj/src/sug"
+if grep -q "selftest: suggest words=1 took=1 pymod=1 pytook=1 path=1 deeper=1 anchor=1 esc=1 include=1 module=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    editor: the completion list (names, a relative import, a link's folders, an anchor, an include by name, an ESM import)"
+else echo "FAIL  editor: completion list"; grep "selftest: suggest\|Sanitizer\|gave up" <<<"$out" | head -4; keep_out $LINENO; fail=1; fi
 # batch 8 step 4 (J30): a fake home (the CLIs and ycode look for skills by HOME: never the person's): the shared folder's
 # skill, Claude's link to it, Codex's own; the Skills page lists two, the shared one seen by both (shot skills)
 FH="$WORK/home"; rm -rf "$FH"; mkdir -p "$FH/.agents/skills/pdf" "$FH/.claude/skills" "$FH/.codex/skills/own"

@@ -14,6 +14,7 @@ cmd-back = Go back
 cmd-forward = Go forward
 cmd-next-problem = Next problem
 cmd-rename = Rename in this block
+cmd-suggest = Show suggestions
 cmd-prev-problem = Previous problem
 cmd-threads = Show or hide the threads
 cmd-layout-ide = Layout: IDE

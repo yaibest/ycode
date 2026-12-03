@@ -43,7 +43,7 @@ set(YC_PROTO src/proto/msg.c src/proto/wire.c src/proto/items.c src/proto/route.
 # text, syntax: pure libraries (no threads, no files), used from any thread; the core needs some too
 set(YC_TEXT_CORE src/text/rx.c src/text/regex.c src/text/searchmatch.c src/text/linediff.c src/text/ignorepat.c src/text/cron.c src/text/conflict.c src/text/csv.c src/text/gitpath.c)
 set(YC_TEXT_UI src/text/text.c src/text/history.c src/text/indent.c src/text/bookmarks.c src/text/fuzzy.c)
-set(YC_SYNTAX_CORE src/syntax/lang_table.c src/syntax/lang.c src/syntax/lexer.c src/syntax/definition.c src/syntax/lint.c src/syntax/lint_config.c src/syntax/lint_code.c src/syntax/lint_refs.c src/syntax/symbols.c src/syntax/scopes.c)
+set(YC_SYNTAX_CORE src/syntax/lang_table.c src/syntax/lang.c src/syntax/lexer.c src/syntax/definition.c src/syntax/lint.c src/syntax/lint_config.c src/syntax/lint_code.c src/syntax/lint_refs.c src/syntax/suggest.c src/syntax/symbols.c src/syntax/scopes.c)
 set(YC_SYNTAX_UI src/syntax/highlighter.c)
 # diagram: Mermaid's diagrams parsed and laid out into scenes, a pure library the UI draws from
 set(YC_DIAGRAM src/diagram/mindmap.c src/diagram/scene.c src/diagram/dparse.c src/diagram/layered.c src/diagram/mermaid.c
@@ -92,7 +92,7 @@ set(YC_UI
     src/ui/views/chrome.c src/ui/views/sidebar.c src/ui/views/threadlist.c src/ui/views/bots.c src/ui/views/botmemory.c src/ui/views/botpage.c src/ui/views/history.c src/ui/views/storageview.c src/ui/views/usageview.c src/ui/views/roles.c src/ui/views/skillsview.c src/ui/views/mcpview.c src/ui/look/userthemes.c src/ui/views/threadpage.c src/ui/views/tabs.c src/ui/views/panes.c src/ui/views/chat.c
     src/ui/views/codeblock.c src/ui/views/composer.c src/ui/views/files.c src/ui/views/gitview.c src/ui/views/annotate.c src/ui/views/importview.c
     src/ui/views/branches.c src/ui/views/searchview.c src/ui/views/picker.c src/ui/views/settingsview.c src/ui/views/providerview.c src/ui/views/permsview.c src/ui/views/diagram.c
-    src/ui/editor/editor.c src/ui/editor/find.c src/ui/editor/fold.c src/ui/editor/park.c src/ui/editor/edmenu.c src/ui/editor/analysis.c src/ui/editor/complete.c src/ui/editor/docsync.c src/ui/editor/nav.c src/ui/editor/mdpreview.c
+    src/ui/editor/editor.c src/ui/editor/find.c src/ui/editor/fold.c src/ui/editor/park.c src/ui/editor/edmenu.c src/ui/editor/analysis.c src/ui/editor/complete.c src/ui/editor/suggest.c src/ui/editor/docsync.c src/ui/editor/nav.c src/ui/editor/mdpreview.c
     src/ui/term/term.c src/ui/term/termpanel.c
     src/ui/test/selftest.c src/ui/test/bench.c)
 

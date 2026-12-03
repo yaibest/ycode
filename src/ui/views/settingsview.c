@@ -63,6 +63,7 @@ static const row_def ROWS[] = {
     { SET_PAGE_EDITOR, TR_settings_group_font, TR_settings_editor_size, -1, PREF_CODE_SIZE, CTL_STEPPER },
     { SET_PAGE_EDITOR, TR_settings_group_display, TR_settings_sticky_scroll, TR_settings_sticky_scroll_desc, PREF_STICKY, CTL_SWITCH },
     { SET_PAGE_EDITOR, TR_settings_group_display, TR_settings_selection_spaces, TR_settings_selection_spaces_desc, PREF_SELECTION_SPACES, CTL_SWITCH },
+    { SET_PAGE_EDITOR, TR_settings_group_display, TR_settings_suggest, TR_settings_suggest_desc, PREF_SUGGEST, CTL_SWITCH },
     { SET_PAGE_EDITOR, TR_settings_group_display, TR_settings_word_complete, TR_settings_word_complete_desc, PREF_WORD_COMPLETE, CTL_SWITCH },
     { SET_PAGE_EDITOR, TR_settings_group_display, TR_settings_smooth_caret, -1, PREF_CARET, CTL_SELECT },
     { SET_PAGE_EDITOR, TR_settings_group_problems, TR_settings_problems, TR_settings_problems_desc, PREF_PROBLEMS, CTL_SWITCH },

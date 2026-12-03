@@ -113,7 +113,7 @@ void ed_an_want(bool syms) {
     if (!D.uid) D.uid = ++uid_next;
     unsigned long v = D.hist ? yc_history_version(D.hist) : 0;
     if (v != D.seen_ver) { D.seen_ver = v; D.edit_at = t0; }
-    unsigned lint = (ui_pref(PREF_PROBLEM_HINTS) ? YC_LINT_HINTS : 0) | (ui_pref(PREF_WORD_COMPLETE) ? ED_WANT_WORDS : 0);
+    unsigned lint = (ui_pref(PREF_PROBLEM_HINTS) ? YC_LINT_HINTS : 0) | (ui_pref(PREF_WORD_COMPLETE) || ui_pref(PREF_SUGGEST) ? ED_WANT_WORDS : 0);
     bool blocks_due = !(D.blk_text == (const void *)D.text && D.blk_version == v && D.blk_lint == lint);
     if (blocks_due) D.blk_lint = lint;
     bool syms_due = syms && !(D.syms_done && D.syms_text == (const void *)D.text && D.syms_ver == v);

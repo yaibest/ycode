@@ -206,6 +206,14 @@ const char *ed_words_best(const ed_words *w, const char *prefix, size_t pn);
 void ed_complete_frame(void);                  /* D.ghost for this frame */
 bool ed_complete_key(cui_ctx *ui, int key);    /* Tab takes the ghost, Esc puts it away */
 int ed_rename_in_block(void);                  /* F2: the uses of the name at the caret in its block, selected; how many */
+/* the completion list (suggest.c): after typing; Ctrl+Space; a command closes it; its keys while it shows; each frame */
+void ed_suggest_typed(void);
+void ed_suggest_manual(void);
+void ed_suggest_cancel(void);
+bool ed_suggest_key(cui_ctx *ui, int key, int mods);
+void ed_suggest_frame(cui_ctx *ui);
+bool ed_suggest_shown(void);
+cui_rect ed_text_rect(cui_ctx *ui, size_t at);   /* editor.c: where the byte at is drawn (window coordinates) */
 bool ed_fix_problems(void);    /* edmenu.c: the problems into the composer of the folder's thread (not sent) */   /* analysis.c: sorted by line */
 /* text is taken (freed by the analysis); false: no thread (it was freed: work it out inline) */
 bool ed_an_submit(uint64_t uid, unsigned long ver, char *text, size_t n, const yc_language *lang, const yc_language *sym_lang,

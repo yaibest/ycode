@@ -58,6 +58,7 @@ int main(void) {
     test_cmdshim();
     test_wtname();
     test_lint();
+    test_suggest();
     test_models();
     test_route();
     test_brandfill();

@@ -52,6 +52,7 @@ static ui_pref_def defs[PREF_COUNT] = {   /* const but for init: the self tests'
     [PREF_PROBLEM_TOOLS] = { "editor.problemTools", PREF_SWITCH, 1, 0, 1, NULL },   /* the core reads it */
     [PREF_WORD_COMPLETE] = { "editor.wordComplete", PREF_SWITCH, 0, 0, 1, NULL },
     [PREF_PROBLEM_HINTS] = { "editor.problemHints", PREF_SWITCH, 0, 0, 1, NULL },   /* the core reads it too */
+    [PREF_SUGGEST] = { "editor.suggest", PREF_SWITCH, 1, 0, 1, NULL },
 };
 
 static struct {

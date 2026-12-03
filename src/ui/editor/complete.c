@@ -14,7 +14,7 @@
 #define WORDS_MAX 20000          /* distinct words kept a document; past it the rest not offered */
 #define WORD_MIN 3
 #define WORD_MAXLEN 64
-#define TABLE (1u << 15)         /* the counting table's slots (a power of two, above WORDS_MAX) */
+#define TABLE_MAX (1u << 15)     /* the counting table's slots at most (a power of two, above WORDS_MAX); a small text's fewer */
 #define SCAN_MAX 4000            /* matches of a start looked at for the most frequent */
 
 static bool wordc(unsigned char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == '$' || c >= 0x80; }
@@ -31,7 +31,10 @@ static int word_cmp(const void *a, const void *b) {
 
 void ed_words_build(const char *text, size_t n, ed_words *w) {
     memset(w, 0, sizeof *w);
-    slot *t = calloc(TABLE, sizeof *t);
+    uint32_t table = 1024;   /* a word is 3 bytes and a break at least: n / 4 of them at most, the table under half full */
+    while (table < TABLE_MAX && table < n / 2) table <<= 1;
+    int most = WORDS_MAX < (int)(table / 4 * 3) ? WORDS_MAX : (int)(table / 4 * 3);
+    slot *t = calloc(table, sizeof *t);
     if (!t) abort();   /* small: fatal when it fails */
     int used = 0;
     for (size_t i = 0; i < n;) {
@@ -42,9 +45,9 @@ void ed_words_build(const char *text, size_t n, ed_words *w) {
         if (len < WORD_MIN || len > WORD_MAXLEN) continue;
         uint32_t h = 2166136261u;
         for (size_t k = b; k < i; k++) h = (h ^ (unsigned char)text[k]) * 16777619u;
-        for (uint32_t s = h & (TABLE - 1);; s = (s + 1) & (TABLE - 1)) {
+        for (uint32_t s = h & (table - 1);; s = (s + 1) & (table - 1)) {
             if (!t[s].len) {
-                if (used >= WORDS_MAX) break;
+                if (used >= most) break;
                 t[s] = (slot){ (uint32_t)b, (uint32_t)len, 1, h };
                 used++;
                 break;
@@ -56,7 +59,7 @@ void ed_words_build(const char *text, size_t n, ed_words *w) {
     if (!order) abort();
     int k = 0;
     size_t bytes = 0;
-    for (uint32_t s = 0; s < TABLE; s++) if (t[s].len) { order[k++] = (entry){ text + t[s].off, t[s].len, t[s].count }; bytes += t[s].len + 1; }
+    for (uint32_t s = 0; s < table; s++) if (t[s].len) { order[k++] = (entry){ text + t[s].off, t[s].len, t[s].count }; bytes += t[s].len + 1; }
     qsort(order, (size_t)k, sizeof *order, word_cmp);
     w->blob = malloc(bytes ? bytes : 1);
     w->off = malloc(sizeof *w->off * (size_t)(k ? k : 1));
@@ -101,7 +104,7 @@ void ed_complete_frame(void) {
     D.ghost[0] = 0;
     bool focused = D.focused || getenv("YCODE_SELFTEST_FOCUS");   /* (a hidden test window's editor has no keyboard) */
     if (!ui_pref(PREF_WORD_COMPLETE) || !D.text || !focused || D.read_only || D.nex || D.caret != D.anchor || !D.words.n) return;
-    if (D.ghost_off == D.caret + 1) return;   /* Esc put it away here */
+    if (D.ghost_off == D.caret + 1 || ed_suggest_shown()) return;   /* Esc put it away here; the completion list is up */
     size_t line = yc_text_line_of(D.text, D.caret), le = yc_text_line_end(D.text, line);
     if (D.caret != le) return;   /* (the line's end only: it does not cover text after it) */
     size_t ls = yc_text_line_start(D.text, line), b = D.caret;
@@ -176,6 +179,15 @@ bool ui_editor_test_editable(void) {   /* (split panes: ren.py's editor, whichev
     return false;
 }
 int ui_editor_test_rename(void) { return ed_rename_in_block(); }
+bool ui_editor_test_use(const char *name) {   /* the editor whose path ends with name, whichever pane, made the current one */
+    size_t nl = strlen(name);
+    for (int i = 0; i < YC_EDITORS; i++) {
+        const char *p = eds[i].path;
+        size_t pl = p ? strlen(p) : 0;
+        if (eds[i].text && eds[i].hist && pl >= nl && !strcmp(p + pl - nl, name)) { ed = &eds[i]; return true; }
+    }
+    return false;
+}
 void ui_editor_test_one_caret(void) { D.nex = 0; D.anchor = D.caret; }
 const char *ui_editor_test_ghost(void) { return ui_editor_test_editable() ? D.ghost : ""; }
 bool ui_editor_test_tab(cui_ctx *ui) { return ui_editor_test_editable() && ed_complete_key(ui, CUI_KEY_TAB); }

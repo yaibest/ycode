@@ -30,6 +30,17 @@ editor-problem-level-error = Error
 editor-problem-level-warning = Warning
 editor-problem-level-hint = Hint
 editor-problem-head = { $level } · { $source }
+# the completion list: what a row is, at its right
+editor-suggest-word = word
+editor-suggest-keyword = keyword
+editor-suggest-builtin = built-in
+editor-suggest-function = function
+editor-suggest-method = method
+editor-suggest-type = type
+editor-suggest-module = module
+editor-suggest-variable = name
+editor-suggest-more = { $n } more: type more to narrow it
+editor-suggest-looking = Looking through the folder's files…
 editor-problem-json = JSON does not parse here: { $msg }
 editor-problem-tool = { $tool }: { $msg }
 editor-problem-dup-key = “{ $key }” is here already: the later one wins.
