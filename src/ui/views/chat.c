@@ -843,6 +843,8 @@ static int driven_kids(const ui_thread *t, ui_thread **out, int cap) {
     return n;
 }
 
+#define CHAT_MIN_VIEW 160.0f   /* the conversation's least height under an open tray */
+
 static void activity_bar(cui_ctx *ui, ui_thread *t) {
     const yc_palette *p = ui_pal();
     double now = cui_time(ui);
@@ -878,6 +880,17 @@ static void activity_bar(cui_ctx *ui, ui_thread *t) {
         if (live) cui_request_wakeup(ui, 1);   /* the times */
         agent_rows_built = bg_lines_built = driven_rows_built = 0;
         if (!t->tray_open) continue;
+        /* its rows in a scroll area as tall as they are, at most a third of the pane, and never so tall the conversation gets
+         * under CHAT_MIN_VIEW: its room is the conversation's and its own of last frame (their sum the composer does not
+         * change, so this is no loop) less that */
+        float most = (t->pane_h > 0 ? t->pane_h : 600) / 3;
+        float room = t->view_h > 0 ? t->view_h + cui_scroll_get(ui, "tray-rows").view_h - CHAT_MIN_VIEW : most;
+        if (room < most) most = room;
+        if (most < 2 * UI_TREE_ROW) most = 2 * UI_TREE_ROW;   /* (two rows at least: it says what is there) */
+        float had = cui_scroll_get(ui, "tray-rows").content_h;
+        float est = (float)(t->nagents + nkids + t->nbg) * UI_TREE_ROW;
+        float tall = had > 0 ? had : est;
+        cui_scroll(ui, .id = "tray-rows", .width = CUI_FILL, .height = CUI_PX(tall < most ? tall : most)) {
         for (int k = 0; k < t->nagents; k++) {
             const ui_subagent *a = &t->agents[k];
             bool running = a->ended <= 0;
@@ -966,6 +979,7 @@ static void activity_bar(cui_ctx *ui, ui_thread *t) {
             cui_request_wakeup(ui, 1.0f / 60);
             line = end ? end + 1 : NULL;
         }
+        }   /* (the rows' scroll area) */
     }
 }
 
@@ -1860,8 +1874,13 @@ static void follow(cui_ctx *ui, ui_thread *t) {
     t->view_w = si.view_w;
     t->jumped = false;
     float y = si.y;
-    if (si.user_dy < 0) t->at_bottom = false;   /* the person scrolled up (an anchor or a jump moving the view is not them) */
-    else if (si.content_h <= si.view_h + 4 || si.y + si.view_h >= si.content_h - 48) t->at_bottom = true;
+    /* Following the end: stopped by any move up of the person's (the stick gives way to it the same frame, so one wheel
+     * step or a trackpad's few points take), back when they move down to the very end (where the offset is going, not
+     * where it glides now) or the content fits; "To the latest" and a message sent follow it again too. A band near the
+     * end (it was 48, a wheel step is 44) pulled them back the next frame */
+    if (si.user_dy < 0) t->at_bottom = false;   /* (an anchor or a jump moving the view is not them) */
+    else if (si.content_h <= si.view_h + 4) t->at_bottom = true;
+    else if (si.user_dy > 0 && si.target_y >= si.content_h - si.view_h - 1) t->at_bottom = true;
     /* at the end it stays there (items(): cui_scroll_stick_end), as items stream in and get their heights */
     if (test_scroll.want) {   /* where it lands: within the content (cui_scroll_jump clamps the same way) */
         test_scroll.want = false;
@@ -2079,6 +2098,10 @@ static void items(cui_ctx *ui, ui_thread *t) {
     int turn = 0;
     t->built_lo = -1;
     if (t->at_bottom) cui_scroll_stick_end(ui);
+    /* while a turn runs the content never gets shorter (a run folding into its row, the "Thinking" line going, streamed
+     * markdown laid out again): what shrinks leaves room at the end instead of moving the followed view down and up again;
+     * once it is over the room eases away. Keyed by the thread: another one in this area starts with none */
+    cui_scroll_hold(ui, (cui_id)((uint64_t)t->id * 2654435761u), running);
     double now = cui_time(ui);
     bool waiting = false;
     int worked = 0;   /* the current turn's working time (its message's status: the index has it) */
@@ -2352,7 +2375,9 @@ void ui_conversation_of(cui_ctx *ui, ui_thread *t, bool focused) {
         /* nothing held (the first look, or the hold ran out): placeholders at once, fading in */
         if (items_loading && !t->wait_since) t->wait_since = KIT_AT_ONCE(cui_time(ui));
         if (focused && self == t) chat_find(ui, t);   /* F3: ⌘F, the conversation's own words */
-        float area_w = cui_get_rect(ui, cui_make_id(ui, "chat-area")).w;   /* (last frame's) */
+        cui_rect area = cui_get_rect(ui, cui_make_id(ui, "chat-area"));   /* (last frame's) */
+        float area_w = area.w;
+        self->pane_h = area.h;   /* the composer's and the tray's room are parts of it, not of the conversation they squeeze */
         static float full_w;   /* the area's width as it was with the conversation in it: the panel over it keeps it (else it shrinks) */
         bool over = subv && area_w > 0 && (full_w > 0 ? full_w : area_w) < SUB_SIDE_MIN;
         if (!over && area_w > 0) full_w = area_w;

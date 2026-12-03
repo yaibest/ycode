@@ -369,6 +369,7 @@ long ui_paste_made(void);                                    /* (self test) */
 void ui_paste_failed(int seq);                               /* composer.c */
 void ui_thumb_named(int seq, const char *path);              /* the paste's file named by the core */
 cui_texture ui_thumb(const char *path);                      /* an attached file's thumbnail, 0 none */
+cui_rect ui_composer_test_rect(void);   /* self test: where the composer was last frame */
 void ui_composer_test_chip_point(float *x, float *y);   /* self test: where the first attachment's chip is */
 bool ui_composer_test_preview(const char **path);           /* self test: the attached picture shown (its path) */
 void ui_composer_test_stash(ui_thread *t, bool put);       /* self test: Cmd+S, or the newest stash brought back */

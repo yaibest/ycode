@@ -8309,6 +8309,175 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.0;
             break;
         }
+        if (getenv("YCODE_SELFTEST_TRAYLOOP") && yc_now() - S.step_t > 1.5) {   /* the composer at its tallest, the tray of background tasks opened: nothing flips */
+            static int phase, frames, composer_moves, view_moves;
+            static int64_t th;
+            static double at;
+            static float ch0, vh0;
+            ui_thread *w = th > 0 ? model_thread(th) : NULL;
+            for (int i = 0; w && i < w->nitems; i++)
+                if (w->items[i].kind == IT_PERMISSION && !w->items[i].resolved) {
+                    yc_msg *m = yc_msg_new(CMD_PERMISSION); m->thread = w->id; m->seq = w->items[i].seq; m->s1 = pick_allow(w->items[i].input);
+                    yc_core_send(m);
+                    w->items[i].resolved = 1;
+                }
+            if (w && phase >= 3 && phase < 6) {   /* (a dozen tasks, the core's summary's shape, kept here each frame: the mock runs none) */
+                if (!w->bg || !strstr(w->bg, "fake-")) {
+                    yc_buf b = { 0 };
+                    for (int k = 0; k < 12; k++) { char l[96]; snprintf(l, sizeof l, "fake-%d\tshell\tnpm run watch %d\t\t\n", k, k); yc_buf_puts(&b, l); }
+                    free(w->bg);
+                    w->bg = yc_buf_take(&b);
+                }
+                w->nbg = 12;
+                w->tray_open = true;
+            }
+            if (phase == 0) {
+                if (!t) break;
+                M.select_next_new = t->project;
+                ui_cmd(CMD_NEW_THREAD, t->project, 0, "mock", "first message", 0, 0);
+                th = -t->id;
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) { if (STILL_WAITING((!t || t->id == -th), at, 10)) break; th = t ? t->id : 0; at = yc_now(); phase = 2; break; }
+            if (phase == 2) {   /* its turn over; a draft of many lines: the composer at its tallest */
+                if (STILL_WAITING((!w || ui_thread_busy(w) || w->turns < 1), at, 15)) break;
+                char *d = ui_draft(w);
+                d[0] = 0;
+                for (int k = 0; k < 60; k++) { size_t l = strlen(d); snprintf(d + l, UI_DRAFT_CAP - l, "line %d of a long draft\n", k); }
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) { if (yc_now() - at < 1.0) break; phase = 4; break; }   /* the tray opened (above), settled */
+            cui_rect cr = ui_composer_test_rect();
+            float vh = w ? w->view_h : 0;
+            if (phase == 4) { ch0 = cr.h; vh0 = vh; frames = 0; phase = 5; break; }
+            if (phase == 5) {   /* 60 frames: the composer and the conversation keep their heights */
+                if (fabsf(cr.h - ch0) > 0.5f) composer_moves++;
+                if (fabsf(vh - vh0) > 0.5f) view_moves++;
+                ch0 = cr.h; vh0 = vh;
+                cui_request_redraw(ui);
+                if (++frames < 60) break;
+                shot("tray-loop");
+                fprintf(stderr, "selftest: trayloop composer_moves=%d view_moves=%d roomy=%d composer=%.0f view=%.0f pane=%.0f\n", composer_moves, view_moves, vh >= 150, cr.h, vh, w ? w->pane_h : 0);
+                phase = 6; break;   /* (the shot is taken after this frame: cleared the next) */
+            }
+            if (w) { ui_draft(w)[0] = 0; free(w->bg); w->bg = NULL; w->nbg = 0; w->tray_open = false; }
+            if (th > 0) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 0, 0);
+            clear_env("YCODE_SELFTEST_TRAYLOOP");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_SCROLLHOLD") && yc_now() - S.step_t > 1.5) {   /* a turn with tool calls, followed: the view never moves back down */
+            static int phase, frames, downs;
+            static int64_t th;
+            static double at;
+            static float py, pv, worst;
+            ui_thread *w = th > 0 ? model_thread(th) : NULL;
+            for (int i = 0; w && i < w->nitems; i++)
+                if (w->items[i].kind == IT_PERMISSION && !w->items[i].resolved) {
+                    yc_msg *m = yc_msg_new(CMD_PERMISSION); m->thread = w->id; m->seq = w->items[i].seq; m->s1 = pick_allow(w->items[i].input);
+                    yc_core_send(m);
+                    w->items[i].resolved = 1;
+                }
+            cui_scroll_info si = ui_chat_test_scroll_info();
+            if (phase == 0) {
+                if (!t) break;
+                M.select_next_new = t->project;
+                ui_cmd(CMD_NEW_THREAD, t->project, 0, getenv("YCODE_AGENT") ? getenv("YCODE_AGENT") : "mock", (getenv("YCODE_AGENT") && strcmp(getenv("YCODE_AGENT"), "mock")) ? "Say hi in one short sentence." : "first message", 0, 0);
+                th = -t->id;
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) { if (STILL_WAITING((!t || t->id == -th), at, 10)) break; th = t ? t->id : 0; at = yc_now(); phase = 2; break; }
+            if (phase == 2) {
+                if (STILL_WAITING((!w || ui_thread_busy(w) || w->turns < 1), at, (getenv("YCODE_AGENT") && strcmp(getenv("YCODE_AGENT"), "mock")) ? 120 : 15)) break;
+                ui_cmd(CMD_PROMPT, 0, w->id, (getenv("YCODE_AGENT") && strcmp(getenv("YCODE_AGENT"), "mock")) ? "Think it through first. Then read README.md, then src/main.c, then list the files with ls, one tool call at a time, and after each one say in a sentence what you saw. Finish with a short markdown summary that has a small table and a code block." : "now some tools, paced and steady", NULL, 0, 0);
+                at = yc_now(); py = -1; phase = 3; break;
+            }
+            if (phase == 3) {   /* each frame of the turn: followed at the end, the offset only goes up (the view as tall as before) */
+                if (w && ui_thread_busy(w) && w->at_bottom && si.view_h > 0) {
+                    if (py >= 0 && fabsf(si.view_h - pv) < 0.5f && si.y < py - 0.5f) { downs++; if (py - si.y > worst) worst = py - si.y; }
+                    py = si.y; pv = si.view_h; frames++;
+                }
+                if (STILL_WAITING(!w || w->turns < 2 || ui_thread_busy(w), at, (getenv("YCODE_AGENT") && strcmp(getenv("YCODE_AGENT"), "mock")) ? 240 : 30)) break;
+                at = yc_now(); phase = 4; break;
+            }
+            if (phase == 4) {   /* over: the room eases away, the view at the content's real end */
+                if (yc_now() - at < 1.0) break;
+                fprintf(stderr, "selftest: scrollhold frames=%d downs=%d worst=%.0f end=%d\n", frames, downs, worst, si.y + si.view_h >= si.content_h - 1);
+            }
+            if (th > 0) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 0, 0);
+            clear_env("YCODE_SELFTEST_SCROLLHOLD");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_SCROLLFOLLOW") && yc_now() - S.step_t > 1.5) {   /* while a reply streams: the wheel and a trackpad leave the end at once */
+            static int phase, tick, small, back, held;
+            static int64_t th;
+            static double at;
+            static float y0;
+            ui_thread *w = th > 0 ? model_thread(th) : NULL;
+            for (int i = 0; w && i < w->nitems; i++)
+                if (w->items[i].kind == IT_PERMISSION && !w->items[i].resolved) {
+                    yc_msg *m = yc_msg_new(CMD_PERMISSION); m->thread = w->id; m->seq = w->items[i].seq; m->s1 = pick_allow(w->items[i].input);
+                    yc_core_send(m);
+                    w->items[i].resolved = 1;
+                }
+            cui_scroll_info si = ui_chat_test_scroll_info();
+            float end = si.content_h - si.view_h;
+            if (phase == 0) {
+                if (!t) break;
+                M.select_next_new = t->project;
+                ui_cmd(CMD_NEW_THREAD, t->project, 0, "mock", "first message", 0, 0);
+                th = -t->id;
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) { if (STILL_WAITING((!t || t->id == -th), at, 10)) break; th = t ? t->id : 0; at = yc_now(); phase = 2; break; }
+            if (phase >= 2 && phase <= 3) {   /* two turns done: taller than the view */
+                if (STILL_WAITING((!w || ui_thread_busy(w) || w->turns < phase - 1), at, 15)) break;
+                ui_cmd(CMD_PROMPT, 0, w->id, phase == 2 ? "second message" : "third message slow", NULL, 0, 0);
+                at = yc_now(); phase++; break;
+            }
+            if (phase == 4) {   /* the slow one streaming, followed, the content past the view */
+                bool streaming = w && ui_thread_busy(w) && w->nitems && w->items[w->nitems - 1].kind == IT_TEXT;
+                if (STILL_WAITING(!(streaming && w->at_bottom && end > 200 && si.y >= end - 1), at, 20)) break;
+                cui_input_mouse_move(ui, 600, 300);
+                at = yc_now(); phase = 5; break;
+            }
+            if (phase == 5) { y0 = si.y; cui_input_scroll(ui, 0, 1); at = yc_now(); phase = 6; break; }   /* one wheel step up */
+            if (phase == 6) {   /* it took, and holds while the reply goes on growing */
+                if (yc_now() - at < 0.6) break;
+                tick = !w->at_bottom && si.target_y <= y0 - 40 && si.y < si.content_h - si.view_h - 30;
+                if (!tick) fprintf(stderr, "selftest: scrollfollow tick y0=%.0f y=%.0f ty=%.0f end=%.0f bottom=%d\n", y0, si.y, si.target_y, end, w->at_bottom);
+                held = ui_thread_busy(w);   /* (still streaming: the end moved meanwhile) */
+                w->at_bottom = true;   /* back at the end, as "To the latest" does */
+                at = yc_now(); phase = 7; break;
+            }
+            if (phase == 7) { if (yc_now() - at < 0.4) break; y0 = si.y; phase = 8; break; }
+            if (phase >= 8 && phase < 13) {   /* a trackpad: a tenth of a line a frame; the first already moves it */
+                static int first;
+                if (phase == 10) first = si.target_y < y0 - 1 && !w->at_bottom;   /* (the step of phase 8, laid out by now) */
+                if (phase == 12 && !first) { fprintf(stderr, "selftest: scrollfollow first small step eaten y0=%.0f ty=%.0f\n", y0, si.target_y); small = -1; }
+                cui_input_scroll(ui, 0, 0.1f); phase++; break;
+            }
+            if (phase == 13) {
+                if (yc_now() - at < 0.3) break;
+                small = small >= 0 && !w->at_bottom && si.target_y < si.content_h - si.view_h - 10;
+                if (!small) fprintf(stderr, "selftest: scrollfollow small y0=%.0f y=%.0f ty=%.0f end=%.0f bottom=%d\n", y0, si.y, si.target_y, end, w->at_bottom);
+                cui_input_scroll(ui, 0, -40);   /* down past the end: following again */
+                at = yc_now(); phase = 14; break;
+            }
+            if (phase == 14) {
+                if (yc_now() - at < 0.5) break;
+                back = w->at_bottom;
+                cui_input_mouse_move(ui, 2, 2);
+                phase = 15; break;
+            }
+            if (STILL_WAITING(w && ui_thread_busy(w), at, 30)) break;
+            fprintf(stderr, "selftest: scrollfollow tick=%d small=%d back=%d streaming=%d\n", tick, small, back, held);
+            if (th > 0) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 0, 0);
+            clear_env("YCODE_SELFTEST_SCROLLFOLLOW");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_HIBERNATE") && yc_now() - S.step_t > 1.5) {   /* an idle agent ended (YCODE_HIBERNATE_SECONDS), the next message resumes it */
             static int phase, starts_idle, starts_after, resumed, turns;
             static int64_t th;

@@ -1,7 +1,7 @@
 """A scripted ACP (protocol v1) agent for testing ycode without a model.
 
 Each prompt: a thought, a plan, a tool call that asks for permission, and a
-streamed markdown answer ("rich markdown": every block kind). If the prompt contains "tools", five tool calls (three reads, two
+streamed markdown answer ("rich markdown": every block kind; "paced": tools one at a time between thoughts, as a real agent). If the prompt contains "tools", five tool calls (three reads, two
 commands) come before the write. If the prompt contains "slow", the answer streams
 for about 20 seconds so cancellation can be tested. If the permission is
 allowed, the agent really writes mock-output.txt in its working directory.
@@ -91,9 +91,18 @@ def run_prompt(rid, sid, text):
         for kind, title in (("read", "read: README.md"), ("read", "read: src/main.c"), ("read", "read: mock-output.txt"),
                             ("execute", "run: git status"), ("execute", "run: ls src")):
             rc = "call_" + uuid.uuid4().hex[:8]
+            paced = "paced" in text   # as a real agent: a thought, the call running a moment, done, the next thought (scroll self tests)
+            if paced:   # a thought, then a whole sentence of answer in one chunk (as Claude Code sends a text block), then the call
+                update(sid, {"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": "Next I look at " + title + ". "}})
+                time.sleep(0.25)
+                update(sid, {"sessionUpdate": "agent_message_chunk", "messageId": uuid.uuid4().hex, "content": {"type": "text",
+                             "text": "Now I am going to look at " + title + " to see what it holds, and then I will tell you in a sentence what I found there."}})
+                time.sleep(0.25)
             update(sid, {"sessionUpdate": "tool_call", "toolCallId": rc, "title": title, "kind": kind, "status": "in_progress"})
+            if paced: time.sleep(0.3)
             update(sid, {"sessionUpdate": "tool_call_update", "toolCallId": rc, "status": "completed",
                          "content": [{"type": "content", "content": {"type": "text", "text": "ok"}}]})
+            if paced: time.sleep(0.2)
     tc = "call_" + uuid.uuid4().hex[:8]
     update(sid, {"sessionUpdate": "tool_call", "toolCallId": tc, "title": "write: mock-output.txt", "kind": "edit",
                  "status": "pending", "rawInput": {"path": "mock-output.txt", "content": "hello from the mock agent\n"}})
@@ -123,7 +132,7 @@ def run_prompt(rid, sid, text):
     update(sid, {"sessionUpdate": "plan", "entries": plan})
     answer = ("Done. I %s `mock-output.txt`.\n\n- model: **%s**\n- mode: %s\n\n```c\nint main(void) { return 0; }\n```\n"
               % ("wrote" if allowed else "did **not** write", CONFIG[1]["currentValue"], CONFIG[0]["currentValue"]))
-    if "rich markdown" in text:   # every block kind, for selecting across them (selftest MDSELECT)
+    if "rich markdown" in text or "paced" in text:   # every block kind, for selecting across them (selftest MDSELECT)
         answer = ("## Heading two\n\nA paragraph with `inline code` and a [link](https://example.com).\n\n"
                   "| Name | Value |\n|---|---|\n| alpha | 1 |\n| beta | 2 |\n\n"
                   "> quoted line\n\n1. first item\n2. second item\n\n- [x] done task\n\n"

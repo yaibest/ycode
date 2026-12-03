@@ -1406,6 +1406,16 @@ void cui_scroll_stick_end(cui_ctx *ui) {
         }
 }
 
+void cui_scroll_hold(cui_ctx *ui, cui_id key, bool on) {
+    for (int i = cui__current(ui); i >= 0; i = ui->nodes[i].parent)
+        if (ui->nodes[i].flags & CUI_NF_SCROLL_Y) {
+            cui_scroll_state *st = cui_state(ui, ui->nodes[i].id, sizeof *st);
+            if (st->hold_key != key) { st->hold_key = key; st->hold_h = 0; }
+            st->hold_want = on;
+            return;
+        }
+}
+
 void cui_scroll_anchor(cui_ctx *ui, cui_id anchor) {
     for (int i = cui__current(ui); i >= 0; i = ui->nodes[i].parent)
         if (ui->nodes[i].flags & CUI_NF_SCROLL_Y) {
@@ -1417,7 +1427,7 @@ void cui_scroll_anchor(cui_ctx *ui, cui_id anchor) {
 
 cui_scroll_info cui_scroll_get(cui_ctx *ui, const char *scroll_id) {
     cui_scroll_state *st = cui_state(ui, cui_make_id(ui, scroll_id), sizeof *st);
-    cui_scroll_info r = { st->x, st->y, st->content_w, st->content_h, st->view_w, st->view_h, st->user_dy };
+    cui_scroll_info r = { st->x, st->y, st->content_w, st->content_h, st->view_w, st->view_h, st->user_dy, st->ty };
     return r;
 }
 

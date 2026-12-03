@@ -1293,6 +1293,7 @@ static bool picture_file(const char *path) {
     return false;
 }
 
+cui_rect ui_composer_test_rect(void) { return composer_rect; }   /* self test: the composer last frame */
 void ui_composer_test_chip_point(float *x, float *y) { *x = composer_rect.x + 20; *y = composer_rect.y + 18; }   /* self test: the first chip's thumbnail */
 bool ui_composer_test_preview(const char **path) { if (path) *path = PV.path; return PV.open; }   /* self test */
 
@@ -1435,7 +1436,11 @@ void ui_composer(cui_ctx *ui, ui_thread *t) {
     const char *insert = t->insert;   /* (freed once it is in) */
     /* Winc's input bar (design 6): group_bg, radius 10, no shadow; it grows to 40 % of the pane */
     const yc_palette *p = ui_pal();
-    int max_lines = t->view_h > 0 ? (int)(t->view_h * 0.4f / (UI_FONT * 1.5f)) : 12;
+    /* at most 40 % of the pane (the conversation and all under it), which its own height does not change: of the
+     * conversation's height it was a loop (taller composer, lower view, fewer lines, shorter composer...) that,
+     * whole lines rounding it, flipped between two heights each frame once something under it grew (the tray opened) */
+    float pane = t->pane_h > 0 ? t->pane_h : t->view_h;
+    int max_lines = pane > 0 ? (int)(pane * 0.4f / (UI_FONT * 1.5f)) : 12;
     if (max_lines < 3) max_lines = 3;
     int ev = cui_chat_composer(ui, "composer", ui_draft(t), UI_DRAFT_CAP,
                                .placeholder = busy ? (ui_pref(PREF_FOLLOWUP) == 1 ? TR(composer_working_steer) : TR(composer_working_queue)) : TR(composer_placeholder),
