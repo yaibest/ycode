@@ -292,21 +292,21 @@ static char *mention_query(const char *draft, size_t *at) {
 /* The @ and / lists float over the conversation, right above the composer and as wide as it (a popover by the
  * composer's rect of the last frame); they follow the draft: open while it has a query, closed when not. */
 static cui_rect composer_rect;   /* the composer last frame */
-#define FLOAT_ROW 28.0f          /* a file row with its padding (quick open's: 24 and 2 a side) */
 
 static bool float_list(cui_ctx *ui, const char *id, bool shown) {
     if (!shown || composer_rect.w <= 0) { if (cui_popover_is_open(ui, id)) cui_popover_close(ui, id); return false; }
     if (!cui_popover_is_open(ui, id)) cui_popover_open(ui, id);
     return kit_popover_begin_ex(ui, id, &(kit_popover_opts){ .placement = CUI_PLACE_TOP_START, .width = composer_rect.w, .pad = 6,
-                                                            .gap = 6, .anchor = composer_rect, .keep_open = true });
+                                                            .anchor = composer_rect, .keep_open = true });   /* (no gap: rows flush, as in the tree) */
 }
 
-/* the @ list: the folder's files ranked as quick open ranks them (text/fuzzy.c), ↑ ↓ to pick, Return to take it,
- * Esc to put the list away until the query changes */
+/* the @ list: the roles and agents first (J10), then the folder's files ranked as quick open ranks them (text/fuzzy.c);
+ * rows of the tree's height, flush; ↑ ↓ to pick, Return to take it, Esc to put the list away until the query changes */
+#define MENTION_WHO 16    /* roles and agents listed before the files; past it typing narrows them */
+#define MENTION_ROW UI_TREE_ROW
+#define MENTION_ROWS 10   /* rows the list is high; more scroll */
 static struct { int64_t thread; int hits[MENTION_MAX], n, hl; char query[128], dismissed[160]; bool moved;
-                char who_id[6][48], who_name[6][80], who_agent[6][64]; int nwho; } MN;   /* who: J10's roles and agents first */
-
-#define MENTION_WHO 6   /* roles and agents listed before the files */
+                char who_id[MENTION_WHO][48], who_name[MENTION_WHO][80], who_agent[MENTION_WHO][64]; bool who_role[MENTION_WHO]; int nwho; } MN;
 
 /* J10: the roles (enabled, their agent here) and agents whose name starts with the query, before the files */
 static void mention_who(const char *q) {
@@ -318,13 +318,15 @@ static void mention_who(const char *q) {
         const ui_agent *a = model_agent(roles[i].agent);
         if (!roles[i].enabled || !roles[i].sessions || !a || !a->available || strncasecmp(roles[i].name, q, nq)) continue;
         snprintf(MN.who_id[MN.nwho], sizeof MN.who_id[0], "%s", roles[i].id);
+        MN.who_role[MN.nwho] = true;
         snprintf(MN.who_name[MN.nwho], sizeof MN.who_name[0], "%s", roles[i].name);
         snprintf(MN.who_agent[MN.nwho++], sizeof MN.who_agent[0], "%s", a->id);
     }
-    for (int i = 0; i < M.nagents && MN.nwho < MENTION_WHO && nq; i++) {   /* (agents only once something is typed: files first otherwise) */
+    for (int i = 0; i < M.nagents && MN.nwho < MENTION_WHO; i++) {   /* (a bare "@" lists them too: they are picked here) */
         const ui_agent *a = &M.agents[i];
         if (!a->available || !a->name || strncasecmp(a->name, q, nq)) continue;
         snprintf(MN.who_id[MN.nwho], sizeof MN.who_id[0], "%s", a->id);
+        MN.who_role[MN.nwho] = false;
         snprintf(MN.who_name[MN.nwho], sizeof MN.who_name[0], "%s", a->name);
         snprintf(MN.who_agent[MN.nwho++], sizeof MN.who_agent[0], "%s", a->id);
     }
@@ -385,6 +387,33 @@ static void mention_take(ui_thread *t, size_t at, const char *path) {
     MN.n = 0;
 }
 
+/* a role's or an agent's row, as a file's (picker.c's ui_file_row): its mark where the file's icon is, the name with the
+ * query's letters in the accent, "Bot" or "Agent" dim at the right */
+typedef struct { char name[80], tag[32], brand[64]; size_t marked; kit_avatar av; bool hl, hovered; } who_paint;
+
+static void paint_who(cui_ctx *ui, cui_rect r, void *user) {
+    const who_paint *w = user;
+    const yc_palette *p = ui_pal();
+    kit_item_band(ui, r, w->hl, false, w->hovered);
+    float cy = r.y + r.h / 2, x = r.x + 34, right = r.x + r.w - 10;
+    if (w->av.on) kit_paint_avatar(ui, &w->av, r.x + 15, cy, 16);
+    else if (!w->brand[0] || !ui_icon_brand(ui, w->brand, r.x + 8, roundf(cy - 7), 14, ui_c(p->text_muted))) {
+        kit_avatar fb = { .on = true };   /* no mark of its own: its initial, as a role without an icon */
+        fb.glyph[0] = (char)toupper((unsigned char)w->name[0]);
+        if ((unsigned char)fb.glyph[0] >= 0x80) fb.glyph[0] = '?';
+        kit_paint_avatar(ui, &fb, r.x + 15, cy, 16);
+    }
+    float tw = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, w->tag, -1).width;
+    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ right - tw, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, r.y, r.h) }, ui_c(p->text_dim), w->tag, -1);
+    right -= tw + 12;
+    float ty = ui_text_top(ui, CUI_FONT_BODY, UI_FONT, r.y, r.h);
+    cui_push_clip(ui, (cui_rect){ x, r.y, right > x ? right - x : 0, r.h });
+    float mw = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT, w->name, (int)w->marked).width;
+    if (w->marked) cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, (cui_vec2){ x, ty }, ui_c(p->accent), w->name, (int)w->marked);
+    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, (cui_vec2){ x + mw, ty }, ui_c(p->text), w->name + w->marked, -1);
+    cui_pop_clip(ui);
+}
+
 static const ui_paths *mention_index;   /* this frame's, for Return */
 static size_t mention_at;
 
@@ -402,27 +431,43 @@ static void mention_menu(cui_ctx *ui, ui_thread *t) {
     mention_at = at;
     int all = MN.nwho + MN.n;   /* (hl over both: the roles and agents, then the files) */
     if (all) {
-        if (cui_key_pressed(ui, CUI_KEY_DOWN)) MN.hl = (MN.hl + 1) % all;
-        if (cui_key_pressed(ui, CUI_KEY_UP)) MN.hl = (MN.hl + all - 1) % all;
+        if (cui_key_pressed(ui, CUI_KEY_DOWN)) { MN.hl = (MN.hl + 1) % all; MN.moved = true; }
+        if (cui_key_pressed(ui, CUI_KEY_UP)) { MN.hl = (MN.hl + all - 1) % all; MN.moved = true; }
         if (cui_key_pressed(ui, CUI_KEY_ESCAPE)) { snprintf(MN.dismissed, sizeof MN.dismissed, "%s", ui_draft(t)); MN.n = MN.nwho = 0; all = 0; }
         if (MN.hl >= all) MN.hl = all ? all - 1 : 0;
     }
+    int rows = all < MENTION_ROWS ? all : MENTION_ROWS;
+    if (MN.moved) {   /* the picked one in view */
+        cui_scroll_info si = cui_scroll_get(ui, "mention-scroll");
+        float y = (float)MN.hl * MENTION_ROW;
+        if (y < si.y) cui_scroll_jump(ui, "mention-scroll", y);
+        else if (y + MENTION_ROW > si.y + (float)rows * MENTION_ROW) cui_scroll_jump(ui, "mention-scroll", y + MENTION_ROW - (float)rows * MENTION_ROW);
+        MN.moved = false;
+    }
     if (float_list(ui, "mention-list", all > 0)) {
-        for (int k = 0; k < MN.nwho; k++) {
-            cui_push_id_int(ui, 900 + k);
-            const ui_role *wr = ui_role_find(MN.who_id[k]);   /* a role: its avatar (J1) */
-            kit_avatar av = { 0 };
-            if (wr) ui_role_kit_avatar(wr, &av);
-            if (kit_menu_item(ui, MN.who_name[k], .brand = MN.who_agent[k], .avatar = wr ? &av : NULL, .checked = false, .shortcut = TR(composer_roles))) mention_take(t, at, MN.who_name[k]);
-            cui_pop_id(ui);
-        }
-        for (int k = 0; k < MN.n; k++) {
-            const char *path = ix->p[MN.hits[k]];
-            cui_push_id_int(ui, k);
-            bool took = false;
-            cui_box(ui, .width = CUI_FILL, .height = CUI_PX(FLOAT_ROW), .pad_x = 2, .align = CUI_ALIGN_CENTER) { took = ui_file_row(ui, path, q, k + MN.nwho == MN.hl); }
-            if (took) mention_take(t, at, path);
-            cui_pop_id(ui);
+        cui_scroll(ui, .id = "mention-scroll", .width = CUI_FILL, .height = CUI_PX((float)rows * MENTION_ROW)) {
+            for (int k = 0; k < MN.nwho; k++) {
+                cui_push_id_int(ui, 900 + k);
+                who_paint w;
+                memset(&w, 0, sizeof w);
+                snprintf(w.name, sizeof w.name, "%s", MN.who_name[k]);
+                snprintf(w.tag, sizeof w.tag, "%s", MN.who_role[k] ? TR(composer_roles) : TR(common_agent));
+                w.marked = strlen(q) < strlen(w.name) ? strlen(q) : strlen(w.name);   /* (the query is the name's start) */
+                const ui_role *wr = MN.who_role[k] ? ui_role_find(MN.who_id[k]) : NULL;   /* a role: its avatar (J1) */
+                if (wr) ui_role_kit_avatar(wr, &w.av);
+                const char *brand = model_agent_brand(MN.who_agent[k]);
+                if (brand) snprintf(w.brand, sizeof w.brand, "%s", brand);
+                w.hl = k == MN.hl;
+                w.hovered = ui_hovering(ui, "who-row");
+                if (ui_painted(ui, "who-row", CUI_FILL, CUI_PX(MENTION_ROW), paint_who, &w, sizeof w).clicked) mention_take(t, at, MN.who_name[k]);
+                if (w.hovered) cui_set_cursor(ui, CUI_CURSOR_HAND);
+                cui_pop_id(ui);
+            }
+            for (int k = 0; k < MN.n; k++) {
+                cui_push_id_int(ui, k);
+                if (ui_file_row(ui, ix->p[MN.hits[k]], q, k + MN.nwho == MN.hl)) mention_take(t, at, ix->p[MN.hits[k]]);
+                cui_pop_id(ui);
+            }
         }
         kit_popover_end(ui);
     }
@@ -1379,6 +1424,7 @@ static void send(ui_thread *t) {
 
 void ui_composer_test_send(ui_thread *t) { send(t); }   /* self test: as the send button */
 bool ui_composer_test_mention_accept(ui_thread *t) { return mention_accept(t); }   /* self test: Return taken by the @ list */
+int ui_composer_test_mention_who(void) { return MN.nwho; }   /* self test: roles and agents in the @ list */
 
 static bool direct_hint;   /* self test: the J12 line shown last frame */
 bool ui_composer_test_direct_hint(void) { return direct_hint; }

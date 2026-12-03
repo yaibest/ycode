@@ -332,18 +332,28 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 size_t n = strlen(ui_draft(t));
                 bool picked = !strncmp(ui_draft(t), "Look at @", 9) && n > 10 && ui_draft(t)[n - 1] == ' ' && strcmp(ui_draft(t) + 9, getenv("YCODE_SELFTEST_MENTION"));
                 fprintf(stderr, "selftest: mention picked=%d [%s]\n", picked, ui_draft(t));
-                /* then an agent's name typed (its row up in the list) and the message after it: the list
-                 * closed, Return sends, not the stale row cutting the draft back to "@Name " */
-                const ui_agent *a = model_agent(t->agent);
-                snprintf(ui_draft(t), UI_DRAFT_CAP, "@%.*s", a && a->name ? (int)strcspn(a->name, " ") : 1, a && a->name ? a->name : "x");   /* (its first word: the query ends at a space) */
+                snprintf(ui_draft(t), UI_DRAFT_CAP, "@");   /* a bare @: the roles and agents, then the files */
                 S.frames = 3;
             }
             else if (yc_now() - S.step_t > 3.6 && S.frames == 3) {
+                shot("02-mention-bare");
+                fprintf(stderr, "selftest: mention bare who=%d\n", ui_composer_test_mention_who());
+                S.frames = 6;
+            }
+            else if (yc_now() - S.step_t > 3.8 && S.frames == 6) {
+                /* then an agent's name typed (its row up in the list) and the message after it: the list closes,
+                 * Return sends, not the stale row cutting the draft back to "@Name " */
+                const ui_agent *a = model_agent(t->agent);
+                snprintf(ui_draft(t), UI_DRAFT_CAP, "@%.*s", a && a->name ? (int)strcspn(a->name, " ") : 1, a && a->name ? a->name : "x");   /* (its first word: the query ends at a space) */
+                S.frames = 5;
+            }
+            else if (yc_now() - S.step_t > 4.2 && S.frames == 5) {
+                shot("03-mention-agent");
                 size_t n = strlen(ui_draft(t));
                 snprintf(ui_draft(t) + n, UI_DRAFT_CAP - n, " please have a look");
                 S.frames = 4;
             }
-            else if (yc_now() - S.step_t > 3.9 && S.frames == 4) {
+            else if (yc_now() - S.step_t > 4.5 && S.frames == 4) {
                 char before[256];
                 snprintf(before, sizeof before, "%s", ui_draft(t));
                 bool took = ui_composer_test_mention_accept(t);
