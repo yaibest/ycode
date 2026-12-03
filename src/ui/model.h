@@ -16,6 +16,7 @@ typedef struct {
     int seq, kind, status, resolved;
     yc_buf text;
     char *title, *input, *output;  /* output: a long tool output cut (out_full its whole length; RK_TOOLOUT) */
+    char *detail;                 /* a tool's detail (core/agent/tooldetail.h, JSON): what views/toolview.c draws; NULL none */
     float height;                 /* last measured height, for virtualization; 0 none (then estimated) */
     uint64_t ver;                 /* the core's version of it: a page holding an older one is not used */
     uint32_t text_len, lines;     /* the index's: for a height before it is measured */
@@ -343,6 +344,7 @@ typedef struct {
     int diff_turn;                /* 0: working tree, n: the changes of turn n */
     const ui_diff_file *diff_files;   /* RK_CHANGES of (diff_thread, diff_turn): its copy's (model_changes_point) */
     int ndiff;
+    unsigned diff_gen;                /* one more each time diff_files is another list (its address may be the freed one's) */
     int diff_selected;
     char *diff_keep;              /* the selected file's path: selected again when the list changes */
     bool diff_loading;            /* nothing to show yet */

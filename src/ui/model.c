@@ -444,8 +444,8 @@ static void parse_agents(const char *json) {
 /* an item's content goes; its entry and height stay */
 static void unload_item(ui_item *it) {
     yc_buf_free(&it->text);
-    free(it->title); free(it->input); free(it->output);
-    it->title = it->input = it->output = NULL;
+    free(it->title); free(it->input); free(it->output); free(it->detail);
+    it->title = it->input = it->output = it->detail = NULL;
     it->loaded = false;
 }
 
@@ -766,6 +766,7 @@ static bool page_fill(ui_thread *t, int page, const ui_page *pg) {
         it->title = yc_strdup(p->title);
         it->input = yc_strdup(p->input);
         it->output = yc_strdup(p->output);
+        it->detail = yc_strdup(p->detail);
         it->kind = p->e.kind;
         it->status = p->e.status;
         it->resolved = p->e.resolved;
@@ -1608,6 +1609,7 @@ void model_apply(yc_msg *m) {
         yc_replace(&it->title, m->s2);
         yc_replace(&it->input, m->s3);
         yc_replace(&it->output, m->s4);
+        yc_replace(&it->detail, m->blob && m->nblob ? m->blob : NULL);
         it->out_full = (uint32_t)m->base;
         it->ver = m->ver;
         it->text_len = (uint32_t)it->text.len;

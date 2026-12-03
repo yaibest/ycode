@@ -6726,6 +6726,58 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.0;
             break;
         }
+        if (getenv("YCODE_SELFTEST_TOOLVIEW") && yc_now() - S.step_t > 1.5) {   /* tools drawn from their detail: the card's diff, a command whole */
+            static int phase, ask, cmds, diffs, stored, about, narrow;
+            static int64_t th, was;
+            static double at;
+            ui_thread *w = th ? model_thread(th) : NULL;
+            if (phase == 0) {
+                if (!t) break;
+                was = t->id;
+                ui_create_thread(t->project, false);
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if (STILL_WAITING((!t || t->id == was), at, 10)) break;
+                th = t ? t->id : 0;
+                if (th) { yc_msg *m = yc_msg_new(CMD_PROMPT); m->thread = th; m->s1 = yc_strdup("tools with detail"); yc_core_send(m); }
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {   /* the request: its card shows the write's diff */
+                if (STILL_WAITING((!w || !w->ask_seq), at, 15)) break;
+                phase = 3; S.step_t = yc_now() - 1.2; break;
+            }
+            if (phase == 3) {
+                int c, d;
+                ui_tool_test_counts(&c, &d, &ask);
+                shot("tool-ask");
+                ui_ask_option o[UI_ASK_OPTIONS];
+                if (w && ui_ask_options(w, o, UI_ASK_OPTIONS) && o[0].role == UI_ASK_ALLOW) ui_ask_answer(w, o[0].id);
+                at = yc_now(); phase = 4; break;
+            }
+            if (phase == 4) {   /* done: every tool row opened, the run of them too */
+                if (STILL_WAITING(w && (w->pending || ui_thread_busy(w)), at, 15)) break;
+                for (int i = 0; w && i < w->nitems; i++)
+                    if (w->items[i].kind == IT_TOOL && w->items[i].detail && strstr(w->items[i].detail, "+hello from the mock agent")) stored = 1;
+                ui_chat_test_open_tools(true);
+                ui_chat_test_toggle_group(th);
+                phase = 5; S.step_t = yc_now() - 1.0; break;
+            }
+            if (phase == 5) {
+                int a;
+                ui_tool_test_counts(&cmds, &diffs, &a);
+                about = strstr(ui_chat_test_detail_row(), "Look at ") != NULL;
+                narrow = ui_tool_test_cmd_width() > 0 && ui_tool_test_cmd_width() <= UI_CONTENT_WIDTH;   /* a long word wraps in the block */
+                shot("tool-view");
+                phase = 6; break;
+            }
+            ui_chat_test_open_tools(false);
+            fprintf(stderr, "selftest: toolview ask=%d cmds=%d diffs=%d stored=%d about=%d narrow=%d (%.0f)\n", ask > 0, cmds > 0, diffs > 0, stored, about,
+                    narrow, ui_tool_test_cmd_width());
+            clear_env("YCODE_SELFTEST_TOOLVIEW");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_CONFIG") && yc_now() - S.step_t > 1.5) {   /* the agent's options: model and level one button, the speed a bolt */
             static int phase, listed, label_ok, level_set, fast_set;
             static int64_t th;

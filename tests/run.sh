@@ -959,6 +959,13 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: askcard card=1 esc=1 rejected=1 enter=1 allowed=1 runs=2 open=5 closed=1 label=Read 3 files, edited 1 file, ran 2 commands" <<<"$out" && grep -q "selftest: askcard running=Editing mock-output.txt" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    request card in the composer's place; tool calls folded"
 else echo "FAIL  request card in the composer's place; tool calls folded"; grep "selftest: askcard\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+# a tool's detail (core/agent/tooldetail.c, views/toolview.c): the request card shows the write's diff; opened, the
+# commands show whole and the write its diff, a command's row the agent's words for it. Shots tool-ask, tool-view
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_TOOLVIEW=1 "$BIN" 2>&1)
+if grep -q "selftest: toolview ask=1 cmds=1 diffs=1 stored=1 about=1 narrow=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    tool calls drawn from their detail: a command whole, an edit's diff"
+else echo "FAIL  tool calls drawn from their detail"; grep "selftest: toolview\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # the agent's options (configOptions): the mock reports a thinking level and a speed beside its mode and model;
 # the model and the level a joined pair of chips ("Mock Small | Low"), the speed a bolt; both changed, the agent says so.
 # Shots config-composer, config-set

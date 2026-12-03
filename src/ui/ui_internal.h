@@ -46,6 +46,7 @@
  *     panes.c     the main card's split tree of panes: dividers, drop to split, which tab each pane shows
  *     chat.c      the conversation: header, items (virtualized), turn controls
  *     codeblock.c the conversation's code blocks: the editor's colors on group_bg, copy on hover, long ones folded
+ *     toolview.c  a tool call's detail (core/agent/tooldetail.h) drawn: a command whole, an edit's diffs; the approval card's too
  *     diagram.c   ```mermaid diagrams drawn from diagram/'s scenes, in the preview and the conversation
  *     composer.c  the message box and the agent / mode / model pickers
  *     picker.c    quick open (⌘P), the command palette and go to line (text/fuzzy.c ranks)
@@ -651,6 +652,24 @@ void ui_bench_file_opened(double at);
 /* codeblock.c: a code block in the conversation (fold: lines shown before "Show all", 0 all) */
 void ui_code_view(cui_ctx *ui, const char *id, const char *lang, const char *code, int len, int fold);
 bool ui_markdown_code(cui_ctx *ui, void *user, const char *lang, const char *code, int len, int index);   /* cui_markdown's code_block */
+/* views/toolview.c: a tool's detail (its item's, core/agent/tooldetail.h). The summary's strings point into a parse
+ * kept for the item's version: use them this frame. False: the item has none */
+typedef struct {
+    const char *about, *line;      /* the agent's words for it; the command */
+    bool exit_known, interrupted;
+    int exit;
+    long ms;                       /* -1 not known */
+    int files, diffs, added, removed;
+} ui_tool_summary;
+bool ui_tool_sum(const ui_thread *t, const ui_item *it, ui_tool_summary *s);
+/* its card opened: the command whole, each file's diff (false: nothing to draw from it, draw the raw input). *output_too:
+ * the tool's own output goes under it too (not under an edit's diff, unless it failed) */
+bool ui_tool_body(cui_ctx *ui, const ui_thread *t, const ui_item *it, bool *output_too);
+bool ui_tool_ask_body(cui_ctx *ui, const ui_thread *t, const ui_item *it);   /* the approval card's: the command or the diffs */
+void ui_tool_test_counts(int *cmds, int *diffs, int *asks);                  /* self test: bodies drawn from a detail, so far */
+float ui_tool_test_cmd_width(void);                                          /* self test: the widest command block laid out */
+void ui_chat_test_open_tools(bool on);   /* self test: every tool row open */
+const char *ui_chat_test_detail_row(void);   /* self test: the last row whose words came from its detail */
 /* views/diagram.c: a ```mermaid diagram drawn (false: a kind not drawn, or it does not parse: the block stays code);
  * max_w 0: the width there is */
 bool ui_mermaid_view(cui_ctx *ui, const char *id, const char *code, int len, float max_w);

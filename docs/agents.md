@@ -9,6 +9,17 @@
   - `drv_codex.c`：`codex app-server`，换行分隔的 JSON-RPC，不带 `jsonrpc` 字段。字段名以已安装 codex 的 `codex app-server generate-json-schema` 为准。请求必须带 `params`（没有参数也要 `{}`，否则回 “missing field `params`”：2026-11-27 之前 `model/list` 因此一直失败，模型选择从没出现过）。
   - `drv_acp.c`：通用 ACP v1 客户端，不声明 `fs`、`terminal` 两项客户端能力。
 
+## 工具调用的详情
+
+（2026-12-03，调研和设计见 `research/ycode-工具调用渲染调研.html`）每个工具条目除了 title、kind、input（原始输入）、output（输出文字）之外还有一份 `detail`：统一形状的 JSON（`core/agent/tooldetail.h` 写着字段），对话里的工具行、展开的卡片和审批卡片按它画（`ui/views/toolview.c`），没有的照旧画原始输入。驱动负责翻译，UI 不知道是哪家 agent：
+
+- **Claude**（`drv_claude.c`）：tool_use 时 `yc_detail_claude_use`（Bash 的 command 和 description，Edit/MultiEdit 的 old/new 先算出一个大概的 diff，标 `approx`，Write 的内容当新增）；结果时读 user 消息的 `tool_use_result`（`yc_detail_claude_result`：Edit/Write 的 `structuredPatch` 是真实行号的 diff，覆盖先前的；Bash 只在 `interrupted` 时补一句）。一条消息里有不止一个 tool_result 时不知道它属于谁，不用。
+- **Codex**（`drv_codex.c`）：`commandExecution` 的 command、cwd、exitCode、durationMs；`fileChange` 每个文件的 kind（add/delete/update，带 `move_path` 的是移动）和 diff（去掉文件头）。
+- **ACP**（`drv_acp.c`，通用）：kind 是 execute 时 rawInput 的 command（字符串或数组）和 description；content 里的 `diff`（oldText 为 null 是新文件）用 `text/linediff.c` 算出带 3 行上下文的 unified diff；`_meta.claudeCode.toolName` 当工具名。
+- 合并（`yc_ev_tool_detail` → `yc_detail_merge`）：对象逐键合并，数组和其余值整个替换；没变就不发。存在 `items.detail`（schema 26），随 `EV_ITEM` 的 blob、`RK_PAGE` 的第五个字符串发出。
+- 上限：每个文件的 diff 最多 `YC_DETAIL_DIFF_MAX`（24 KB），超出在行尾截断并记下全长（`cut`，界面提示去这一轮的改动里看）；最多 `YC_DETAIL_FILES`（32）个文件；参与比较的文字超过 1 MB 不算 diff；命令最多 4 KB。`fuzz_tooldetail`；`test_tooldetail`。
+- 还没做：读取、搜索、抓取的详情和画法，MCP 的输入改成键值行，命令输出的实时显示（Codex 的 outputDelta、ACP 的 terminal）。
+
 ## “/”命令和压缩
 
 - “/”命令和压缩（设计文档第 12 节）：驱动把命令列表统一成 `[{name, description, hint, group}]`（`yc_cmd_add`；Claude 取 `initialize` 的 `commands` 和 `commands_changed`，Codex 是内置的 compact 加 `skills/list` 的技能，ACP 是 `available_commands_update`），按 agent 缓存（`RK_AGENTOPTS` 的 `cmds:<agent>`）；输入框开头打 `/` 出列表（`composer.c` 的 `slash_menu`；它和 `@` 的文件列表都是浮在输入框正上方、和输入框一样宽的弹层（`float_list`，按上一帧输入框的矩形定位），`@` 的行用快速打开的那种（`picker.c` 的 `ui_file_row`：文件种类图标、匹配的字母、灰色的文件夹），按快速打开的模糊匹配排序，↑ ↓ 选、↵ 填进输入框、Esc 收起），ycode 自己处理 model / effort / fast / rename / clear（`own_command`），其余照文字发给 agent（Claude 的本地命令答复没有流式片段，驱动在一条 assistant 消息之前没有片段时取它的全文）。Codex 驱动把 `/compact` 换成 `thread/compact/start`、`/技能名` 换成技能输入。压缩是条目种类 `IT_COMPACT`（`yc_ev_compact`），画成一条线（`chat.c` 的 `compact_item`）；手动压缩：上下文条的菜单、命令面板（`ui_compact`，agent 有 `compact` 命令时）。

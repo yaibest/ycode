@@ -12,6 +12,7 @@ typedef struct {
     int seq, kind, status, resolved;
     const char *text, *title, *input, *output;
     bool keep_output;     /* put: the output in the database stays (what is in memory is cut) */
+    const char *detail;   /* a tool's detail, JSON (schema 26) */
 } yc_item_row;
 
 /* a thread's row: its items are not read with it (yc_store_read_items, when it is opened) */

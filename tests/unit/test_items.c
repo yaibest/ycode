@@ -86,15 +86,15 @@ void test_items(void) {
 
     /* a page: two items, the second with no title and a text with a NUL in it */
     yc_buf pg = { 0 };
-    yc_page_put(&pg, &e, "hello", 5, "Read a.c", "{}", "out");
+    yc_page_put(&pg, &e, "hello", 5, "Read a.c", "{}", "out", "{\"v\":1}");
     yc_index_entry e2 = e;
     e2.seq = 78;
-    yc_page_put(&pg, &e2, "a\0b", 3, NULL, NULL, NULL);
+    yc_page_put(&pg, &e2, "a\0b", 3, NULL, NULL, NULL, NULL);
     size_t at = 0;
     yc_page_item it;
     CHECK(yc_page_next(pg.p, pg.len, &at, &it) && it.e.seq == 77 && !strcmp(it.text, "hello") && it.text_n == 5 && !strcmp(it.title, "Read a.c") &&
-          !strcmp(it.input, "{}") && !strcmp(it.output, "out"));
-    CHECK(yc_page_next(pg.p, pg.len, &at, &it) && it.e.seq == 78 && it.text_n == 3 && it.text[2] == 'b' && !it.title && !it.input && !it.output);
+          !strcmp(it.input, "{}") && !strcmp(it.output, "out") && !strcmp(it.detail, "{\"v\":1}"));
+    CHECK(yc_page_next(pg.p, pg.len, &at, &it) && it.e.seq == 78 && it.text_n == 3 && it.text[2] == 'b' && !it.title && !it.input && !it.output && !it.detail);
     CHECK(!yc_page_next(pg.p, pg.len, &at, &it) && at == pg.len);
     /* cut short anywhere: never past the end, and never an item that is not whole */
     int whole = 0;

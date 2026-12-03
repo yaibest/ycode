@@ -51,6 +51,7 @@ int main(void) {
     test_proc_speed();
     test_wire();
     test_linediff();
+    test_tooldetail();
     test_import();
     test_handoff();
     test_ignorepat();

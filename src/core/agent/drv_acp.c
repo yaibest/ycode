@@ -6,6 +6,7 @@
 #include "core/agent/acp.h"
 #include "core/mcp/mcp.h"
 #include "core/core_internal.h"
+#include "core/agent/tooldetail.h"
 #include "os/env.h"
 #include <stdlib.h>
 #include <string.h>
@@ -72,6 +73,9 @@ static void on_update(yc_thread *t, yyjson_val *params) {
             if (!output && raw) output = yc_jwrite(raw);
         }
         yc_ev_tool(t, yc_jstr(u, "toolCallId"), yc_jstr(u, "title"), yc_jstr(u, "kind"), tool_status(yc_jstr(u, "status")), input, output);
+        char *det = yc_detail_acp(u, yc_thread_cwd(t));
+        yc_ev_tool_detail(t, yc_jstr(u, "toolCallId"), det);
+        free(det);
         free(input);
         free(output);
     } else if (!strcmp(kind, "plan")) {

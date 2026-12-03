@@ -172,8 +172,14 @@ void ui_code_view(cui_ctx *ui, const char *id, const char *lang, const char *cod
     if (folded) {
         char more[48];
         TRF(more, sizeof more, code_show_all, TN("n", lines));
-        if (kit_button(ui, "show-all", more,
- KIT_BUTTON_GHOST, true) && nunfolded < MAX_UNFOLDED) unfolded[nunfolded++] = cid;
+        if (kit_button(ui, "show-all", more, KIT_BUTTON_GHOST, true)) {
+            if (nunfolded == MAX_UNFOLDED) memmove(unfolded, unfolded + 1, --nunfolded * sizeof unfolded[0]);   /* full: the oldest folds again */
+            unfolded[nunfolded++] = cid;
+        }
+    } else if (fold > 0 && lines > fold) {   /* opened: and back */
+        if (kit_button(ui, "show-less", TR(code_show_less), KIT_BUTTON_GHOST, true))
+            for (int i = 0; i < nunfolded; i++)
+                if (unfolded[i] == cid) { memmove(unfolded + i, unfolded + i + 1, (size_t)(--nunfolded - i) * sizeof unfolded[0]); break; }
     }
 }
 

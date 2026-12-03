@@ -50,4 +50,5 @@
 - 应用自己画的文字加入选区：`cui_selectable_lines`（画布刚建完后给出它的各行，相对画布左上角，每帧给；文字被复制）、`cui_selectable_bands`（画布的 paint 里取这一帧选区在它上面的条带，画在文字下面）；在这样的画布上按下也开始选择（画布自己的按下和点击照常）。对话里的代码块（`codeblock.c`）用它。有底色的盒子（表格、气泡）里的文字：选区条带由最内层有底色的祖先在底色之上、文字之下画（`cui__paint_under`，包住它原来的 paint），以前被底色盖住。`cui_table_opts.passive`：行不接指针（悬停高亮按位置算），markdown 的表格用它，按在表格里能开始选择（2026-12-03）。
 - 输入框（`cui_chat_composer`）：`atoms`（正文里整块编辑的字符串，转给 `cui_input_opts.atoms`：删除范围扩到整个、光标和选区端点不停在中间，`cui_textedit.c` 的 `cui__atoms_grow` / `cui__atoms_snap`）、`insert`（这一帧在光标处插入，两边补空格，从没编辑过时插到末尾）、`CUI_COMPOSER_CHANGED`（这一帧正文被改了）、`attachment_icons` / `attachment_tips`（每块的图标和悬停提示）、`opened` / `CUI_COMPOSER_OPEN`（点了哪一块）（2026-12-03）。
 - 滚动：`cui_scroll_stick_end` 在用户往上滚（滚轮、拖滚动条，`user_dy < 0`）的那一帧让路；`cui_scroll_info.target_y`（偏移要去的位置）（2026-12-03）。
-- `cui_scroll_hold(ui, key, on)`：在时内容高度只增不减（缩掉的留成末尾的空白），但只保留一会儿：短了超过 1 s（`CUI_HOLD_SECONDS`）即使还开着也收掉；关掉后约 0.1 s 收掉，换 key 立刻清掉；markdown 新视图第一次排版用外面最近一个排过版的盒子的内宽（2026-12-03）。
+- `cui_text_opts.break_anywhere`（kit 的 `kit_text(.anywhere = true)`）：换行的文字里比一行还长的词在行尾断开，最小宽度不再是最长的词（CSS 的 `overflow-wrap: anywhere`），命令、路径、URL 用（2026-12-03）。
+- `cui_scroll_hold(ui, key, on)`：在时内容高度只增不减（缩掉的留成末尾的空白），但只保留一会儿：短了超过 3 s（`CUI_HOLD_SECONDS`）即使还开着也收掉；关掉后约 0.1 s 收掉，换 key 立刻清掉；markdown 新视图第一次排版用外面最近一个排过版的盒子的内宽（2026-12-03）。
