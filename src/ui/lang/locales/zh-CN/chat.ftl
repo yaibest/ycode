@@ -157,3 +157,6 @@ chat-send-direct = 直接交给它
 chat-sent-card = 已派出
 chat-sent-waiting = 等你
 chat-sent-turns = { $n } 轮
+chat-quote-jump = 跳到被引用的回复
+chat-quote-more = 展开
+chat-quote-less = 收起

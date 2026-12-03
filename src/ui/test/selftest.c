@@ -8813,7 +8813,12 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 phase = 11; break;
             }
             if (phase == 11) {   /* sent with a message: the user's item carries it */
-                if (w) { size_t dl = strlen(ui_draft(w)); snprintf(ui_draft(w) + dl, UI_DRAFT_CAP - dl, " what is in the picture"); ui_composer_test_send(w); }
+                if (w) {   /* with a quote of four lines: the sent message shows it as a card, its picture as a thumbnail in the text and a card */
+                    ui_chat_test_quote(w, "first quoted line\nsecond quoted line\nthird quoted line\nfourth quoted line");
+                    size_t dl = strlen(ui_draft(w));
+                    snprintf(ui_draft(w) + dl, UI_DRAFT_CAP - dl, " what is in the picture");
+                    ui_composer_test_send(w);
+                }
                 at = yc_now(); phase = 2; break;
             }
             if (phase == 2) {
@@ -8821,7 +8826,9 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 for (int i = w ? w->nitems - 1 : -1; i >= 0 && !found; i--)
                     if (w->items[i].kind == IT_USER && w->items[i].input && strstr(w->items[i].input, path)) found = true;
                 if (STILL_WAITING(!found, at, 10)) break;
-                sent = found && w->nattach == 0;
+                sent = found && w->nattach == 0 && w->nquotes == 0;
+                if (yc_now() - at < 1.0) break;   /* (its thumbnail decoded, the turn under way) */
+                shot("paste-sent");
                 for (int i = w->nitems - 1; i >= 0; i--)   /* the picture went as {path, label}, the label before it */
                     if (w->items[i].kind == IT_USER && w->items[i].input && strstr(w->items[i].input, path)) { labelled = strstr(w->items[i].input, "\"label\":\"[Image ") != NULL; break; }
                 phase = 3; break;

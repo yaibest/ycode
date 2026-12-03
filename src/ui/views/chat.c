@@ -1022,10 +1022,32 @@ static void ask_card(cui_ctx *ui, ui_thread *t, bool focused) {
 }
 
 /* the files sent with a message */
-/* a sent message's files under it: a picture by its placeholder's name ("Image 1"), a click shows it */
+/* a sent message's files under it: a picture as a card (its thumbnail, decoded by the core: RK_ATTACHIMAGE at
+ * THUMB_SIDE; its placeholder's name under it), a click shows it; another file as a badge */
+#define CARD_SIDE 64.0f
+#define CARD_LABEL 18.0f
+#define CARD_THUMB 160   /* the thumbnail's longer side asked of the core, pixels (sharp at 2x) */
+typedef struct { cui_texture tex; int w, h; bool hovered, loading; char label[48]; } card_paint;
+
+static void paint_card(cui_ctx *ui, cui_rect r, void *user) {
+    const card_paint *c = user;
+    const yc_palette *p = ui_pal();
+    cui_rect img = { r.x, r.y, CARD_SIDE, CARD_SIDE };
+    cui_draw_rect(ui, img, CUI_CORNERS(8), ui_c(p->group_bg));
+    if (c->tex && c->w > 0 && c->h > 0) {   /* cover: the middle square */
+        float a = (float)c->w / (float)c->h;
+        cui_rect uv = a > 1 ? (cui_rect){ (1 - 1 / a) / 2, 0, 1 / a, 1 } : (cui_rect){ 0, (1 - a) / 2, 1, a };
+        cui_draw_image(ui, c->tex, img, uv, CUI_CORNERS(8), (cui_color){ 255, 255, 255, 255 });
+    } else cui_draw_icon(ui, CUI_ICON_IMAGE, img, 18, ui_c(p->text_dim));
+    cui_draw_rect_border(ui, img, CUI_CORNERS(8), (cui_color){ 0, 0, 0, 0 }, ui_c(c->hovered ? p->accent : p->border), c->hovered ? 1.5f : 1);
+    float tw = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, c->label, -1).width;
+    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ r.x + (CARD_SIDE - tw) / 2, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, r.y + CARD_SIDE + 2, CARD_LABEL) },
+                  ui_c(c->hovered ? p->text : p->text_muted), c->label, -1);
+}
+
 static void attachment_chips(cui_ctx *ui, const char *json) {
     yyjson_doc *d = yyjson_read(json, strlen(json), 0);
-    cui_row(ui, .width = CUI_FILL, .justify = CUI_JUSTIFY_END, .gap = 6, .wrap = true) {
+    cui_row(ui, .width = CUI_FILL, .justify = CUI_JUSTIFY_END, .gap = 8, .wrap = true) {
         size_t i, n;
         yyjson_val *x;
         yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, x) {
@@ -1033,12 +1055,18 @@ static void attachment_chips(cui_ctx *ui, const char *json) {
             const char *label = yyjson_is_obj(x) ? yyjson_get_str(yyjson_obj_get(x, "label")) : NULL;
             if (!path) continue;
             if (!label) { kit_badge(ui, yc_basename(path), CUI_ICON_FILE); continue; }
-            char name[64];
+            card_paint c;
+            memset(&c, 0, sizeof c);
             size_t ln = strlen(label);
-            snprintf(name, sizeof name, "%.*s", ln > 2 && label[0] == '[' ? (int)ln - 2 : (int)ln, ln > 2 && label[0] == '[' ? label + 1 : label);
-            cui_push_id_int(ui, (int)i);
-            if (kit_chip(ui, "pic", .label = name, .tip = yc_basename(path))) ui_show_picture(path);
-            cui_pop_id(ui);
+            snprintf(c.label, sizeof c.label, "%.*s", ln > 2 && label[0] == '[' ? (int)ln - 2 : (int)ln, ln > 2 && label[0] == '[' ? label + 1 : label);
+            ui_picture pic = ui_picture_use(ui, 0, path, CARD_THUMB, YC_PRIO_VISIBLE);
+            if (pic.state == UI_PIC_READY) { c.tex = pic.tex; c.w = pic.w; c.h = pic.h; }
+            char id[24];
+            snprintf(id, sizeof id, "pic-%d", (int)i);
+            c.hovered = ui_hovering(ui, id);
+            cui_canvas_result r = ui_painted(ui, id, CUI_PX(CARD_SIDE), CUI_PX(CARD_SIDE + CARD_LABEL), paint_card, &c, sizeof c);
+            if (c.hovered) { cui_set_cursor(ui, CUI_CURSOR_HAND); cui_tooltip(ui, yc_basename(path)); }
+            if (r.clicked) ui_show_picture(path);
         }
     }
     yyjson_doc_free(d);
@@ -1113,48 +1141,160 @@ static size_t quoted_len(const char *text) {
 
 size_t ui_chat_test_quoted_len(const char *text) { return quoted_len(text); }   /* self test */
 
-#define QUOTE_OPEN_MAX 32   /* messages whose quotes are open; past it the oldest closes */
+#define QUOTE_OPEN_MAX 32   /* quotes shown whole; past it the oldest folds */
 static int64_t quote_open[QUOTE_OPEN_MAX];
 static int nquote_open;
+#define QUOTE_PEEK 2        /* a quote's lines shown before "Show all" */
 
-static void user_message(cui_ctx *ui, const ui_thread *t, const ui_item *it, const char *text) {
+/* the reply of a turn (the first item after its message): where a sent quote's "go to it" goes */
+static int turn_reply_seq(const ui_thread *t, int turn) {
+    int n = 0;
+    for (int i = 0; i < t->nitems; i++)
+        if (t->items[i].kind == IT_USER && ++n == turn) return i + 1 < t->nitems ? t->items[i + 1].seq : t->items[i].seq;
+    return 0;
+}
+
+/* one quote of a sent message: a rail, its header (the turn), its first lines (all of them once opened), and a button to the
+ * reply it quotes. q: its text (header line, "> " lines) and len; k: which of the message's */
+static void quote_card(cui_ctx *ui, ui_thread *t, const ui_item *it, const char *q, size_t len, int k) {
     const yc_palette *p = ui_pal();
-    size_t ql = quoted_len(text);
-    cui_row(ui, .width = CUI_FILL, .justify = CUI_JUSTIFY_END) {
-        cui_box(ui, .bg = ui_c(p->group_bg), .radius = 8, .pad = 12, .gap = 8, .max_width = UI_CONTENT_WIDTH * 0.8f) {
-            if (ql) {
-                int64_t key = ((int64_t)t->id << 20) ^ it->seq;
-                int k = 0;
-                while (k < nquote_open && quote_open[k] != key) k++;
-                bool open = k < nquote_open;
-                /* the folded row: the first header and the first quoted words */
-                size_t hn = strcspn(text, "\n");
-                const char *q1 = text + hn + 3;
-                size_t qn = strcspn(q1, "\n");
-                if (qn > 60) { qn = 60; while (qn && ((unsigned char)q1[qn] & 0xC0) == 0x80) qn--; }
-                char row[256];
-                snprintf(row, sizeof row, "%.*s %.*s%s", (int)hn, text, (int)qn, q1, q1[qn] && q1[qn] != '\n' ? "…" : "");
-                if (kit_chip(ui, "quoted", .label = row, .chevron = true, .open = open)) {
-                    if (open) { memmove(&quote_open[k], &quote_open[k + 1], sizeof quote_open[0] * (size_t)(nquote_open - k - 1)); nquote_open--; }
-                    else { if (nquote_open == QUOTE_OPEN_MAX) { memmove(&quote_open[0], &quote_open[1], sizeof quote_open[0] * (QUOTE_OPEN_MAX - 1)); nquote_open--; } quote_open[nquote_open++] = key; }
-                    open = !open;
-                }
-                float fold = kit_fold_progress(ui, "quoted-fold", open);
-                cui_rect was = cui_get_rect(ui, cui_make_id(ui, "quoted-all"));
-                float full = was.h > 0 ? was.h : 20.0f * (float)(1 + ql / 60);
-                if (kit_fold_begin(ui, fold, open, full)) {
-                    char *qt = malloc(ql + 1);
-                    if (qt) {
-                        memcpy(qt, text, ql);
-                        while (ql && (qt[ql - 1] == '\n')) ql--;
-                        qt[ql] = 0;
-                        cui_box(ui, .id = "quoted-all", .width = CUI_FILL) { kit_text(ui, qt, .tone = KIT_TONE_MUTED); }
-                        free(qt);
-                    }
+    size_t hn = strcspn(q, "\n");
+    char head[160];
+    size_t hl = hn;
+    if (hl >= 3 && !memcmp(q + hl - 3, "\xef\xbc\x9a", 3)) hl -= 3;   /* its colon off */
+    else if (hl && q[hl - 1] == ':') hl--;
+    snprintf(head, sizeof head, "%.*s", (int)(hl < sizeof head ? hl : sizeof head - 1), q);
+    int turn = 0;
+    for (const char *c = q; c < q + hn && !turn; c++) if (*c >= '0' && *c <= '9') turn = atoi(c);
+    /* its lines, "> " taken off; the first QUOTE_PEEK unless open */
+    int64_t key = (((int64_t)t->id << 20) ^ it->seq) * 16 + k;
+    int o = 0;
+    while (o < nquote_open && quote_open[o] != key) o++;
+    bool open = o < nquote_open;
+    char *peek = cui_frame_alloc(ui, len + 1), *rest = cui_frame_alloc(ui, len + 1), *w = peek, *v = rest;
+    int lines = 0;
+    for (const char *c = q + hn + 1; c < q + len;) {
+        size_t n = strcspn(c, "\n");
+        if (c + n > q + len) n = (size_t)(q + len - c);
+        if (n >= 2 && !strncmp(c, "> ", 2)) {
+            if (++lines <= QUOTE_PEEK) { if (w > peek) *w++ = '\n'; memcpy(w, c + 2, n - 2); w += n - 2; }
+            else { if (v > rest) *v++ = '\n'; memcpy(v, c + 2, n - 2); v += n - 2; }
+        }
+        c += n + 1;
+    }
+    *w = 0;
+    *v = 0;
+    cui_push_id_int(ui, k);
+    cui_row(ui, .width = CUI_FILL, .gap = 10) {
+        cui_box(ui, .width = CUI_PX(3), .height = CUI_FILL, .radius = 2, .bg = ui_c(yc_alpha(p->accent, 0.55f))) {}
+        cui_column(ui, .width = CUI_FILL, .gap = 2) {
+            cui_row(ui, .width = CUI_FILL, .align = CUI_ALIGN_CENTER, .gap = 6) {
+                kit_text(ui, head, .small = true, .tone = KIT_TONE_DIM, .fill = true);
+                int to = turn ? turn_reply_seq(t, turn) : 0;
+                if (to && kit_icon_button(ui, CUI_ICON_ARROW_UP_RIGHT, TR(chat_quote_jump))) { t->reveal_seq = to; t->reveal_frames = 4; }
+            }
+            kit_text(ui, peek, .tone = KIT_TONE_MUTED, .fill = true);
+            if (lines > QUOTE_PEEK) {   /* the rest, opened and closed in 160 ms */
+                float fold = kit_fold_progress(ui, "rest-fold", open);
+                cui_rect was = cui_get_rect(ui, cui_make_id(ui, "rest"));
+                if (kit_fold_begin(ui, fold, open, was.h > 0 ? was.h : 20.0f * (float)(lines - QUOTE_PEEK))) {
+                    cui_box(ui, .id = "rest", .width = CUI_FILL) { kit_text(ui, rest, .tone = KIT_TONE_MUTED, .fill = true); }
                     kit_fold_end(ui);
                 }
             }
-            kit_text(ui, text + quoted_len(text));
+            if (lines > QUOTE_PEEK && kit_link(ui, "more", open ? TR(chat_quote_less) : TR(chat_quote_more))) {
+                if (open) { memmove(&quote_open[o], &quote_open[o + 1], sizeof quote_open[0] * (size_t)(nquote_open - o - 1)); nquote_open--; }
+                else { if (nquote_open == QUOTE_OPEN_MAX) { memmove(&quote_open[0], &quote_open[1], sizeof quote_open[0] * (QUOTE_OPEN_MAX - 1)); nquote_open--; } quote_open[nquote_open++] = key; }
+            }
+        }
+    }
+    cui_pop_id(ui);
+}
+
+/* A message's text with its pictures' placeholders ("[Image 1]", the files JSON's labels): drawn as markdown, the person's
+ * text escaped (every ASCII mark, a hard break at each line end, leading spaces kept), each placeholder a thumbnail in the
+ * line (cui_markdown's inline_image) and its name in a tint */
+#define TOKENS_MAX 16   /* a message's pictures looked for in its text (ATTACH_MAX) */
+typedef struct { const char *path[TOKENS_MAX]; int n; } msg_pics;
+
+static bool msg_picture(cui_ctx *ui, void *user, const char *src, int slen, cui_md_picture *out) {
+    const msg_pics *mp = user;
+    if (slen < 8 || strncmp(src, "yc-pic:", 7)) return false;
+    int i = atoi(src + 7);
+    if (i < 0 || i >= mp->n) return false;
+    ui_picture pic = ui_picture_use(ui, 0, mp->path[i], CARD_THUMB, YC_PRIO_VISIBLE);
+    if (pic.state != UI_PIC_READY || pic.w <= 0 || pic.h <= 0) return false;
+    float a = (float)pic.w / (float)pic.h;   /* the line's height (cui_markdown fits it), its shape kept, at most 48 wide */
+    out->tex = pic.tex;
+    out->h = 18;
+    out->w = 18 * a;
+    if (out->w > 48) { out->w = 48; out->h = 48 / a; }
+    return true;
+}
+
+static bool user_text_rich(cui_ctx *ui, const char *text, const char *files_json) {
+    if (!files_json || !strstr(files_json, "\"label\"")) return false;
+    const char *label[TOKENS_MAX];
+    msg_pics mp = { .n = 0 };
+    yyjson_doc *d = yyjson_read(files_json, strlen(files_json), 0);
+    size_t i, n;
+    yyjson_val *x;
+    yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, x) {
+        const char *l = yyjson_is_obj(x) ? yyjson_get_str(yyjson_obj_get(x, "label")) : NULL, *pa = yyjson_is_obj(x) ? yyjson_get_str(yyjson_obj_get(x, "path")) : NULL;
+        if (l && pa && *l && mp.n < TOKENS_MAX && strstr(text, l)) { label[mp.n] = cui_frame_strdup(ui, l); mp.path[mp.n++] = cui_frame_strdup(ui, pa); }
+    }
+    yyjson_doc_free(d);
+    if (!mp.n) return false;
+    size_t len = strlen(text);
+    char *md = cui_frame_alloc(ui, len * 3 + (size_t)mp.n * 80 + 1), *w = md;
+    bool line_start = true;
+    for (const char *c = text; *c;) {
+        int hit = -1;
+        for (int k = 0; k < mp.n && hit < 0; k++) if (!strncmp(c, label[k], strlen(label[k]))) hit = k;
+        if (hit >= 0) {   /* the thumbnail, then its name as code (a tint) */
+            size_t ll = strlen(label[hit]);
+            const char *nm = label[hit][0] == '[' && ll > 2 ? label[hit] + 1 : label[hit];
+            int nl = label[hit][0] == '[' && ll > 2 ? (int)ll - 2 : (int)ll;
+            w += snprintf(w, 80, "![\xe2\x96\xa2](yc-pic:%d)`%.*s`", hit, nl > 60 ? 60 : nl, nm);   /* (alt "▢": what shows while it loads) */
+            c += ll;
+            line_start = false;
+            continue;
+        }
+        unsigned char ch = (unsigned char)*c;
+        if (ch == '\n') {
+            if (c[1] == '\n' || c[1] == 0) *w++ = '\n';   /* a blank line (a paragraph's end) or the end: as it is */
+            else { *w++ = '\\'; *w++ = '\n'; }             /* a line's end: a hard break */
+            line_start = true;
+            c++;
+            continue;
+        }
+        if (line_start && ch == ' ') { memcpy(w, "\xc2\xa0", 2); w += 2; c++; continue; }   /* indentation kept, not code */
+        line_start = false;
+        if (ch < 0x80 && ch > ' ' && strchr("\\`*_{}[]()#+-.!|<>~&", ch)) *w++ = '\\';
+        *w++ = *c++;
+    }
+    *w = 0;
+    cui_markdown(ui, "text", md, .size = UI_FONT, .color = ui_c(ui_pal()->text), .fit_content = true, .inline_image = msg_picture, .inline_image_user = &mp);
+    return true;
+}
+
+static void user_message(cui_ctx *ui, ui_thread *t, const ui_item *it, const char *text) {
+    const yc_palette *p = ui_pal();
+    size_t ql = quoted_len(text);
+    cui_row(ui, .width = CUI_FILL, .justify = CUI_JUSTIFY_END) {
+        cui_box(ui, .bg = ui_c(p->group_bg), .radius = 8, .pad = 12, .gap = 10, .max_width = UI_CONTENT_WIDTH * 0.8f) {
+            /* its quotes: each from a header line to the blank line after its "> " lines */
+            int k = 0;
+            for (const char *q = text; q < text + ql && k < 8; k++) {
+                const char *e = q + strcspn(q, "\n");
+                if (*e) e++;
+                while (e < text + ql && !strncmp(e, "> ", 2)) { e += strcspn(e, "\n"); if (*e) e++; }
+                if (e < text + ql && *e == '\n') e++;
+                quote_card(ui, t, it, q, (size_t)(e - q), k);
+                q = e;
+            }
+            const char *rest = text + ql;
+            if (!user_text_rich(ui, rest, it->input)) kit_text(ui, rest);
         }
     }
 }

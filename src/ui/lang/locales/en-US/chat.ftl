@@ -211,3 +211,7 @@ chat-sent-turns = { $n ->
     [one] 1 turn
    *[other] { $n } turns
 }
+# a quote at the top of a sent message (composer.c's quotes): go to the reply it came from, all of it, less
+chat-quote-jump = Go to the reply it quotes
+chat-quote-more = Show all
+chat-quote-less = Show less
