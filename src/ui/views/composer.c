@@ -1463,7 +1463,14 @@ void ui_composer(cui_ctx *ui, ui_thread *t) {
     if ((ev & (CUI_COMPOSER_PREV | CUI_COMPOSER_NEXT)) && !SL.n && !MN.n && history(t, (ev & CUI_COMPOSER_PREV) ? -1 : 1)) cui_request_redraw(ui);
     if ((ev & CUI_COMPOSER_SEND) && ui_draft(t)[0]) {
         if (busy && t->id > 0 && !mention_accept(t) && !slash_accept(t)) follow_up(t, (ev & CUI_COMPOSER_ALT) != 0);
-        else if (!busy || t->id <= 0) send(t);
+        else if (!busy || t->id <= 0) {
+            bool draft = t->is_draft;
+            int64_t project = t->project;
+            send(t);
+            /* a draft sent is freed (model_draft_drop): nothing below may touch t (a paste or a removal in the same
+             * frame wrote into the freed draft) */
+            if (draft && model_draft(project, false) != t) { ui_picture_dialog(ui); return; }
+        }
     }
     if (ev & CUI_COMPOSER_STOP) ui_stop_thread(t);   /* G44: asked when threads it started still work */
     if ((ev & CUI_COMPOSER_REMOVE) && removed >= 0) { if (removed < nq) unquote(t, removed); else remove_attachment(t, removed - nq); }

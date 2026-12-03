@@ -1083,9 +1083,16 @@ void model_changes_point(void) {
     M.ndiff = c ? c->n : 0;
     M.diff_loading = changes_target() && (!r || (!r->data && r->state != RS_ERROR));
     M.diff_error = r && r->state == RS_ERROR ? r->error : NULL;
-    static const ui_diff_file *last;   /* the list the selection was made in: another one finds its file again */
-    if (M.diff_files != last) {
+    /* the list the selection was made in: another one finds its file again. By its version (and the core's epoch) too:
+     * a new list of the same length often gets the freed one's address, and its rows may be others */
+    static const ui_diff_file *last;
+    static uint64_t last_ver, last_epoch;
+    uint64_t ver = r ? r->ver : 0, epoch = ui_res_epoch();
+    if (M.diff_files != last || ver != last_ver || epoch != last_epoch) {
         last = M.diff_files;
+        last_ver = ver;
+        last_epoch = epoch;
+        M.diff_gen++;
         int keep = -1;
         for (int i = 0; M.diff_keep && i < M.ndiff && keep < 0; i++) if (!strcmp(M.diff_files[i].path, M.diff_keep)) keep = i;
         if (keep >= 0) M.diff_selected = keep;
@@ -1101,6 +1108,7 @@ static void changes_changed(const ui_res *r) { if (yc_rkey_eq(r->key, changes_ke
 static void changes_dropped(const ui_res *r) {
     const ui_changes *c = r->data;
     if (c && M.diff_files == c->f) { M.diff_files = NULL; M.ndiff = 0; }
+    if (M.diff_error && M.diff_error == r->error) M.diff_error = NULL;   /* freed with it */
 }
 
 void model_changes_use(int prio) {

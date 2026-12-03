@@ -343,6 +343,7 @@ typedef struct {
     int diff_turn;                /* 0: working tree, n: the changes of turn n */
     const ui_diff_file *diff_files;   /* RK_CHANGES of (diff_thread, diff_turn): its copy's (model_changes_point) */
     int ndiff;
+    unsigned diff_gen;                /* one more each time diff_files is another list (its address may be the freed one's) */
     int diff_selected;
     char *diff_keep;              /* the selected file's path: selected again when the list changes */
     bool diff_loading;            /* nothing to show yet */

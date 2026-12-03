@@ -71,11 +71,12 @@ static char **seen_untracked;
 static int nseen_untracked;
 
 static void untick_new_untracked(void) {
-    static const ui_diff_file *seen_list;   /* the list it was made from: made again only when another one came */
-    static int seen_n = -1;
-    if (M.diff_files == seen_list && M.ndiff == seen_n) return;
-    seen_list = M.diff_files;
-    seen_n = M.ndiff;
+    static unsigned seen_gen;   /* the list it was made from: made again only when another one came (by M.diff_gen, not
+                                 * the address: a new list may get the freed one's) */
+    static bool seen_any;
+    if (seen_any && M.diff_gen == seen_gen) return;
+    seen_any = true;
+    seen_gen = M.diff_gen;
     char **now = NULL;
     int nnow = 0;
     for (int i = 0; i < M.ndiff; i++) if (untracked(&M.diff_files[i])) nnow++;
