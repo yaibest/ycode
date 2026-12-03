@@ -668,6 +668,9 @@ static void on_notification(yc_thread *t, const char *method, yyjson_val *p) {
     if (!strcmp(method, "item/agentMessage/delta")) {
         const char *x = yc_jstr(p, "delta");
         if (x) yc_ev_text(t, false, yc_jstr(p, "itemId"), x, strlen(x));
+    } else if (!strcmp(method, "item/commandExecution/outputDelta")) {   /* a command's output as it prints (its whole one at its end) */
+        const char *x = yc_jstr(p, "delta");
+        if (x) yc_ev_tool_output(t, yc_jstr(p, "itemId"), x, strlen(x));
     } else if (!strcmp(method, "mcpServer/startupStatus/updated")) {   /* J42: starting, ready, failed (checked with 0.172) */
         yc_ev_mcp_status(t, yc_jstr(p, "name"), yc_jstr(p, "status"), yc_jstr(p, "error"));
     } else if (!strcmp(method, "item/reasoning/summaryTextDelta") || !strcmp(method, "item/reasoning/textDelta")) {

@@ -686,6 +686,7 @@ void ui_tool_test_counts(int *cmds, int *diffs, int *asks);                  /* 
 void ui_tool_test_more(int *reads, int *searches, int *fetches, int *inputs); /* self test: and these */
 float ui_tool_test_cmd_width(void);                                          /* self test: the widest command block laid out */
 void ui_chat_test_open_tools(bool on);   /* self test: every tool row open */
+int ui_chat_test_live_tails(void);       /* self test: frames a running command's last lines were drawn in */
 const char *ui_chat_test_detail_row(void);   /* self test: the last row whose words came from its detail */
 /* views/diagram.c: a ```mermaid diagram drawn (false: a kind not drawn, or it does not parse: the block stays code);
  * max_w 0: the width there is */

@@ -345,6 +345,8 @@ static void copy_line(char *out, size_t cap, const char *s) {
 
 /* what a tool's detail adds to its row: a command's own description for its words; at the right, how it ended (cut off,
  * a non-zero exit), how long it took, and what an edit added and removed */
+static int live_tails;   /* self test: a running command's last lines drawn */
+int ui_chat_test_live_tails(void) { return live_tails; }
 static char detail_said[160];   /* self test: the last row that said what its detail's words say */
 const char *ui_chat_test_detail_row(void) { return detail_said; }
 static bool test_tools_open;
@@ -406,6 +408,12 @@ static void tool_item(cui_ctx *ui, ui_thread *t, ui_item *it) {
                     memcpy(md, whole, n);
                     md[n] = 0;
                     cui_markdown(ui, "out-md", md, .size = UI_FONT, .color = ui_c(ui_pal()->text), .code_block = ui_markdown_code);
+                } else if (it->status == CUI_TASK_RUNNING && yc_count_lines(whole, n) > 12) {   /* printing still: its last lines */
+                    size_t at = n, lines = 0;
+                    if (at && whole[at - 1] == '\n') at--;
+                    while (at > 0 && lines < 12) if (whole[--at] == '\n' && ++lines == 12) { at++; break; }
+                    ui_code_view(ui, "out", "text", whole + at, (int)(n - at), 0);
+                    live_tails++;
                 } else ui_code_view(ui, "out", "text", whole, (int)n, 12);
             }
         }

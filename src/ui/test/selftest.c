@@ -6880,21 +6880,53 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.0;
             break;
         }
-        if (getenv("YCODE_SELFTEST_TOOLVIEW") && yc_now() - S.step_t > 1.5) {   /* tools drawn from their detail: the card's diff, a command whole */
-            static int phase, ask, cmds, diffs, stored, about, narrow, reads, fetches, inputs;
-            static int64_t th, was;
+        if (getenv("YCODE_SELFTEST_LIVEOUT") && yc_now() - S.step_t > 1.5) {   /* a Codex command's output as it prints, its last lines */
+            static int phase, changes, tails, whole;
+            static size_t last_len;
+            static int64_t th;
             static double at;
-            ui_thread *w = th ? model_thread(th) : NULL;
+            ui_thread *w = th > 0 ? model_thread(th) : NULL;
+            const ui_item *cmd = NULL;
+            for (int i = 0; w && i < w->nitems; i++)
+                if (w->items[i].kind == IT_TOOL && w->items[i].loaded && w->items[i].title && strstr(w->items[i].title, "make")) cmd = &w->items[i];
             if (phase == 0) {
                 if (!t) break;
-                was = t->id;
-                ui_create_thread(t->project, false);
+                M.select_next_new = t->project;
+                ui_cmd(CMD_NEW_THREAD, t->project, 0, "mock-codex", "stream output", 0, 0);
+                th = -t->id;
+                ui_chat_test_open_tools(true);
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {   /* while it runs: the output grows a few times, the last lines drawn */
+                if (th < 0 && t && t->id != -th) th = t->id;
+                if (cmd && cmd->status == CUI_TASK_RUNNING && cmd->output && strlen(cmd->output) != last_len) { last_len = strlen(cmd->output); changes++; }
+                if (STILL_WAITING(!(w && w->turn_count >= 1 && !ui_thread_busy(w)), at, 20)) break;
+                tails = ui_chat_test_live_tails();
+                whole = cmd && cmd->output && strstr(cmd->output, "step 01 of 30") && strstr(cmd->output, "step 30 of 30");
+                shot("live-out");
+                phase = 2; break;
+            }
+            ui_chat_test_open_tools(false);
+            fprintf(stderr, "selftest: liveout grew=%d tail=%d whole=%d (%d changes)\n", changes >= 3, tails > 0, whole, changes);
+            clear_env("YCODE_SELFTEST_LIVEOUT");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_TOOLVIEW") && yc_now() - S.step_t > 1.5) {   /* tools drawn from their detail: the card's diff, a command whole */
+            static int phase, ask, cmds, diffs, stored, about, narrow, reads, fetches, inputs;
+            static int64_t th;
+            static double at;
+            ui_thread *w = th > 0 ? model_thread(th) : NULL;
+            if (phase == 0) {   /* the ACP mock named (a scenario before may have left another agent the last one used) */
+                if (!t) break;
+                M.select_next_new = t->project;
+                ui_cmd(CMD_NEW_THREAD, t->project, 0, "mock", "tools with detail", 0, 0);
+                th = -t->id;
                 at = yc_now(); phase = 1; break;
             }
             if (phase == 1) {
-                if (STILL_WAITING((!t || t->id == was), at, 10)) break;
+                if (STILL_WAITING((!t || t->id == -th), at, 10)) break;
                 th = t ? t->id : 0;
-                if (th) { yc_msg *m = yc_msg_new(CMD_PROMPT); m->thread = th; m->s1 = yc_strdup("tools with detail"); yc_core_send(m); }
                 at = yc_now(); phase = 2; break;
             }
             if (phase == 2) {   /* the request: its card shows the write's diff */

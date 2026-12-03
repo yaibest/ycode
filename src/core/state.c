@@ -553,10 +553,78 @@ static void appends_at_turn_end(uv_check_t *h) {
     }
 }
 
+/* ---- a running tool's output as it comes (yc_ev_tool_output) ----
+ * Each chunk goes onto the item at once; the window hears of it at most every LIVE_EVERY ms (its EV_ITEM carries the
+ * output's head and tail, yc_out_cut), so a command that prints fast costs a few messages a second. Kept to
+ * LIVE_OUT_MAX bytes: past it the middle goes (LIVE_HEAD from the start, the rest from the end) with a line saying how
+ * much; the agent's whole output at its end replaces it (yc_ev_tool) */
+#define LIVE_OUT_MAX (256u << 10)
+#define LIVE_HEAD (16u << 10)
+#define LIVE_EVERY 100
+#define LIVE_ITEMS 64   /* items whose output waits to be told; one more tells them all at once */
+static struct { int64_t thread; int seq; } live_waiting[LIVE_ITEMS];
+static int nlive;
+static uv_timer_t live_timer;
+static bool live_timer_on, live_ready;   /* ready: the timer was made (yc_appends_init); before it each is told at once */
+long yc_live_sent;   /* the unit test and the self test read it: EV_ITEMs sent for live output */
+
+static void live_flush(uv_timer_t *h) {
+    (void)h;
+    live_timer_on = false;
+    for (int i = 0; i < nlive; i++) {
+        yc_thread *t = yc_thread_get(live_waiting[i].thread);
+        yc_item *it = t ? yc_item_get(t, live_waiting[i].seq) : NULL;
+        if (it) { yc_item_emit(t, it); yc_live_sent++; }
+    }
+    nlive = 0;
+}
+
+void yc_ev_tool_output(yc_thread *t, const char *tool_id, const char *chunk, size_t n) {
+    if (!tool_id || !chunk || !n) return;
+    yc_item *it = NULL;
+    for (int i = t->nitems - 1; i >= 0; i--)
+        if (t->items[i].kind == IT_TOOL && t->items[i].tool_id && !strcmp(t->items[i].tool_id, tool_id)) { it = &t->items[i]; break; }
+    if (!it || it->out_full || (it->status != TS_RUNNING && it->status != TS_PENDING)) return;   /* not here, or over: its whole output came */
+    if (it->live_seen > (uint64_t)1 << 40) return;   /* (a counter that cannot wrap) */
+    size_t have = it->output ? strlen(it->output) : 0;
+    yc_buf b = { 0 };
+    if (have) yc_buf_append(&b, it->output, have);
+    for (size_t i = 0; i < n; i++) { char c = chunk[i] ? chunk[i] : '?'; yc_buf_append(&b, &c, 1); }   /* a C string: no NUL in it */
+    it->live_seen += n;
+    if (b.len > LIVE_OUT_MAX) {   /* the start kept, a line for what is left out, the end */
+        size_t head = LIVE_HEAD, tail = LIVE_OUT_MAX / 2;
+        while (head > 0 && ((unsigned char)b.p[head] & 0xc0) == 0x80) head--;
+        size_t from = b.len - tail;
+        while (from < b.len && ((unsigned char)b.p[from] & 0xc0) == 0x80) from++;
+        char note[96];
+        int nn = snprintf(note, sizeof note, "\n[ycode: %llu bytes of output left out here]\n", (unsigned long long)(it->live_seen - head - (b.len - from)));
+        yc_buf c = { 0 };
+        yc_buf_append(&c, b.p, head);
+        yc_buf_append(&c, note, (size_t)nn);
+        yc_buf_append(&c, b.p + from, b.len - from);
+        yc_buf_free(&b);
+        b = c;
+    }
+    free(it->output);
+    it->output = yc_buf_take(&b);
+    yc_buf_free(&b);
+    t->items_ver++;   /* (not written to the database: the whole output at its end is) */
+    it->ver = t->items_ver;
+    if (!live_ready) { yc_item_emit(t, it); yc_live_sent++; return; }
+    for (int i = 0; i < nlive; i++) if (live_waiting[i].thread == t->id && live_waiting[i].seq == it->seq) return;   /* told soon */
+    if (nlive == LIVE_ITEMS) live_flush(NULL);
+    live_waiting[nlive].thread = t->id;
+    live_waiting[nlive++].seq = it->seq;
+    if (!live_timer_on) { live_timer_on = true; uv_timer_start(&live_timer, live_flush, LIVE_EVERY, 0); }
+}
+
 void yc_appends_init(uv_loop_t *loop) {
     uv_check_init(loop, &append_check);
     uv_check_start(&append_check, appends_at_turn_end);
     uv_unref((uv_handle_t *)&append_check);
+    uv_timer_init(loop, &live_timer);
+    uv_unref((uv_handle_t *)&live_timer);
+    live_ready = true;
 }
 
 void yc_ev_text(yc_thread *t, bool thought, const char *msg_id, const char *text, size_t len) {

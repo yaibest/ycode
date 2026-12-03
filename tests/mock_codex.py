@@ -126,6 +126,19 @@ def turn(text, tid=None):
                 item(MAIN, tid, act, True)
         delta(MAIN, tid, m, "Done.")
         item(MAIN, tid, {"type": "agentMessage", "id": m, "text": "I split it into two lines. Done."}, True)
+    elif "stream output" in text:   # a command printing as it runs: its output as deltas, then whole at its end
+        cmd = {"type": "commandExecution", "id": "so-" + tid, "command": "/bin/zsh -lc 'make'", "cwd": "/w", "commandActions": [], "status": "inProgress"}
+        item(MAIN, tid, cmd, False)
+        lines = []
+        for k in range(30):
+            line = "step %02d of 30\n" % (k + 1)
+            lines.append(line)
+            note("item/commandExecution/outputDelta", {"threadId": MAIN, "turnId": tid, "itemId": cmd["id"], "delta": line})
+            time.sleep(0.1)
+        done = dict(cmd, status="completed", aggregatedOutput="".join(lines), exitCode=0, durationMs=3000)
+        item(MAIN, tid, done, True)
+        delta(MAIN, tid, m, "Built it.")
+        item(MAIN, tid, {"type": "agentMessage", "id": m, "text": "Built it."}, True)
     elif "background" in text:   # F5: a command left running past the turn, until thread/backgroundTerminals/terminate
         cmd = {"type": "commandExecution", "id": "bgc-1", "command": "/bin/zsh -lc 'sleep 600'", "commandActions": [], "status": "inProgress"}
         item(MAIN, tid, cmd, False)

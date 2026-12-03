@@ -108,6 +108,7 @@ typedef struct {
     char *msg_id;         /* the driver's message id of a text or thought item */
     uint64_t ver;         /* the items' version when it last changed (0: as read) */
     uint32_t out_full;    /* a tool's output read cut (proto/items.h): its length in the database, which has it whole; 0 whole here */
+    uint64_t live_seen;   /* a running tool's output bytes come in (yc_ev_tool_output), kept or not */
     /* K3: the index entry's counts, for the item as it was at ver (sizes_key = ver + 1; 0 not worked out) and text.len
      * sizes_len: the snapshot counts only items that changed; an append adds its own newlines */
     uint64_t sizes_key;
@@ -440,6 +441,10 @@ void yc_ev_plan(yc_thread *t, const char *entries_json);   /* [{content, status}
 /* a sub-agent's step under the tool that started it (its tool's title, "Read: a.c"): a line after the kind in
  * the tool's text, at most YC_SUB_LINES of them; past them only counted */
 void yc_ev_tool_note(yc_thread *t, const char *tool_id, const char *line);
+/* a running tool's output as it comes, added to what it has (cut in the middle past 256 KB); the window told at most
+ * every 100 ms. Once it ended, chunks are dropped: its whole output comes with yc_ev_tool */
+void yc_ev_tool_output(yc_thread *t, const char *tool_id, const char *chunk, size_t n);
+extern long yc_live_sent;
 /* a tool's detail (agent/tooldetail.h) merged into what it has: objects key by key, anything else replaced */
 void yc_ev_tool_detail(yc_thread *t, const char *tool_id, const char *detail);
 /* the agent's background tasks now: lines "id \t kind \t what" (kind: shell, agent), NULL none; sent in the summary when
