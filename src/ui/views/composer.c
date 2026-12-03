@@ -355,6 +355,30 @@ char *ui_named_in(const char *text) {
     return s;
 }
 
+/* the roles and agents named in the text ("@Name" whole, as ui_named_in finds them), each as it is written there: the
+ * composer's atoms (one piece to edit, drawn marked); the longest name where two start alike; at most cap */
+#define MENTION_ATOMS 8
+static int mention_atoms(const char *text, char out[][88], int cap) {
+    int k = 0;
+    const ui_role *roles;
+    int nr = ui_roles(&roles);
+    for (const char *p = text; k < cap && (p = strchr(p, '@')); p++) {
+        if (p > text && p[-1] != ' ' && p[-1] != '\n') continue;   /* an e-mail address */
+        size_t best = 0;
+        for (int pass = 0; pass < 2; pass++)
+            for (int i = 0; i < (pass ? M.nagents : nr); i++) {
+                const char *name = pass ? M.agents[i].name : roles[i].name;
+                if (!name || !*name || (!pass && (!roles[i].enabled || !roles[i].sessions))) continue;
+                size_t nl = strlen(name);
+                if (nl > best && nl < 86 && !strncasecmp(p + 1, name, nl) && (!p[1 + nl] || strchr(" \t\n,.;:!?)", p[1 + nl]))) best = nl;
+            }
+        if (!best) continue;
+        snprintf(out[k++], 88, "%.*s", (int)best + 1, p);
+        p += best;
+    }
+    return k;
+}
+
 static void mention_rank(const ui_paths *ix, const char *q) {
     /* U4: ranked once for a query and an index (its decoded copy: a new version is a new one), not every frame */
     static const ui_paths *ranked_ix;
@@ -415,6 +439,7 @@ static void paint_who(cui_ctx *ui, cui_rect r, void *user) {
 }
 
 static const ui_paths *mention_index;   /* this frame's, for Return */
+static cui_rect who_rect1;              /* self test: the second role or agent row last frame */
 static size_t mention_at;
 
 static void mention_menu(cui_ctx *ui, ui_thread *t) {
@@ -459,7 +484,9 @@ static void mention_menu(cui_ctx *ui, ui_thread *t) {
                 if (brand) snprintf(w.brand, sizeof w.brand, "%s", brand);
                 w.hl = k == MN.hl;
                 w.hovered = ui_hovering(ui, "who-row");
-                if (ui_painted(ui, "who-row", CUI_FILL, CUI_PX(MENTION_ROW), paint_who, &w, sizeof w).clicked) mention_take(t, at, MN.who_name[k]);
+                cui_canvas_result wr_ = ui_painted(ui, "who-row", CUI_FILL, CUI_PX(MENTION_ROW), paint_who, &w, sizeof w);
+                if (k == 1) who_rect1 = wr_.rect;   /* (self test: where to click) */
+                if (wr_.clicked) mention_take(t, at, MN.who_name[k]);
                 if (w.hovered) cui_set_cursor(ui, CUI_CURSOR_HAND);
                 cui_pop_id(ui);
             }
@@ -1424,7 +1451,8 @@ static void send(ui_thread *t) {
 
 void ui_composer_test_send(ui_thread *t) { send(t); }   /* self test: as the send button */
 bool ui_composer_test_mention_accept(ui_thread *t) { return mention_accept(t); }   /* self test: Return taken by the @ list */
-int ui_composer_test_mention_who(void) { return MN.nwho; }   /* self test: roles and agents in the @ list */
+int ui_composer_test_mention_who(void) { return MN.nwho; }
+cui_rect ui_composer_test_who_rect(void) { return who_rect1; }   /* self test: roles and agents in the @ list */
 
 static bool direct_hint;   /* self test: the J12 line shown last frame */
 bool ui_composer_test_direct_hint(void) { return direct_hint; }
@@ -1484,9 +1512,12 @@ void ui_composer(cui_ctx *ui, ui_thread *t) {
         icons[nq + i] = NULL; tips[nq + i] = tok ? yc_basename(t->attach[i]) : NULL;
         thumbs[nq + i] = ui_thumb(t->attach[i]);
     }
-    const char *atoms[ATTACH_MAX];
+    const char *atoms[ATTACH_MAX + MENTION_ATOMS];
     int natoms = 0;
     for (int i = 0; i < na; i++) if (t->attach_tok[i]) atoms[natoms++] = t->attach_tok[i];
+    char named[MENTION_ATOMS][88];   /* the "@Name"s in it: one piece each, marked in the accent */
+    int nnamed = strchr(draft, '@') ? mention_atoms(draft, named, MENTION_ATOMS) : 0;
+    for (int i = 0; i < nnamed; i++) atoms[natoms++] = named[i];
     const char *insert = t->insert;   /* (freed once it is in) */
     /* Winc's input bar (design 6): group_bg, radius 10, no shadow; it grows to 40 % of the pane */
     const yc_palette *p = ui_pal();
@@ -1499,7 +1530,7 @@ void ui_composer(cui_ctx *ui, ui_thread *t) {
     int ev = cui_chat_composer(ui, "composer", ui_draft(t), UI_DRAFT_CAP,
                                .placeholder = busy ? (ui_pref(PREF_FOLLOWUP) == 1 ? TR(composer_working_steer) : TR(composer_working_queue)) : TR(composer_placeholder),
                                .busy = busy, .max_lines = max_lines, .attachments = names, .attachment_count = nn, .attachment_images = thumbs, .attachment_icons = icons, .attachment_tips = tips, .removed = &removed, .opened = &opened,
-                               .atoms = atoms, .atom_count = natoms, .insert = insert,
+                               .atoms = atoms, .atom_count = natoms, .atom_color = ui_c(p->accent), .insert = insert,
                                .bg = ui_c(p->group_bg), .border_color = ui_over(p->group_bg, p->border), .radius = 10, .flat = true,
                                .tools = composer_tools, .tools_user = t, .focus = t->want_focus, .button_size = 26, .round_buttons = true, .send_while_busy = t->id > 0,
                                .caret_end = t->caret_end);
@@ -1514,7 +1545,7 @@ void ui_composer(cui_ctx *ui, ui_thread *t) {
         stash_put(t);
         kit_toast(ui, TR(composer_stashed_toast), 1);
     }
-    if ((ev & (CUI_COMPOSER_PREV | CUI_COMPOSER_NEXT)) && !SL.n && !MN.n && history(t, (ev & CUI_COMPOSER_PREV) ? -1 : 1)) cui_request_redraw(ui);
+    if ((ev & (CUI_COMPOSER_PREV | CUI_COMPOSER_NEXT)) && !SL.n && !MN.n && !MN.nwho && history(t, (ev & CUI_COMPOSER_PREV) ? -1 : 1)) cui_request_redraw(ui);
     if ((ev & CUI_COMPOSER_SEND) && ui_draft(t)[0]) {
         if (busy && t->id > 0 && !mention_accept(t) && !slash_accept(t)) follow_up(t, (ev & CUI_COMPOSER_ALT) != 0);
         else if (!busy || t->id <= 0) {
