@@ -58,8 +58,9 @@ static picture *room(cui_ctx *ui, size_t bytes) {
 ui_picture ui_picture_use(cui_ctx *ui, int64_t root, const char *path, int side, int prio) {
     ui_picture out = { 0 };
     bool net = path && !strncmp(path, "https://", 8);   /* F10: a picture from the network (root 0) */
-    if ((!root && !net) || !path || !*path) { out.state = UI_PIC_ERROR; return out; }
-    yc_rkey key = { net ? RK_NETIMAGE : RK_IMAGE, net ? 0 : root, side, path };
+    bool att = !root && !net && path && yc_path_absolute(path);   /* root 0 and a whole path: an attachment's (RK_ATTACHIMAGE) */
+    if ((!root && !net && !att) || !path || !*path) { out.state = UI_PIC_ERROR; return out; }
+    yc_rkey key = { net ? RK_NETIMAGE : att ? RK_ATTACHIMAGE : RK_IMAGE, root, side, path };
     const ui_res *r = ui_res_use(key, prio);
     picture *p = find(root, side, path);
     if (r->blob && r->ver && (!p || p->ver != r->ver)) {   /* a version's pixels: a texture of them */

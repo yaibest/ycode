@@ -1106,6 +1106,13 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: compose history=1 quote=1 stash=1 big=1 density=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    composer: history, quote, stash, long paste; tool-call density"
 else echo "FAIL  composer: history, quote, stash, long paste; tool-call density"; grep "selftest: compose\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+# selecting a reply with every markdown block (mock "rich markdown"): all of it copied, tables and code blocks
+# included; drags that start in a table and in a code block. Shots mdselect*
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_MDSELECT=1 "$BIN" 2>&1)
+if grep -q "selftest: mdselect 12/12" <<<"$out" && grep -q "selftest: mdselect ok=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    selecting markdown: tables, code blocks, drags from inside them"
+else echo "FAIL  selecting markdown: tables, code blocks, drags from inside them"; grep "selftest: mdselect\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # C7: a turn of 1200 tool calls, the run ended right after it: the flushes write 500 a step, shutdown the rest; all
 # of them in the database after (sqlite3 counts them)
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
@@ -1169,7 +1176,7 @@ else echo "FAIL  MCP service: list, start, wait for and read a thread"; grep "se
 # its path attached to the composer, sent with the message. Shot paste-attached
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_PASTE=1 "$BIN" 2>&1)
-if grep -q "selftest: paste kept=1 attached=1 sent=1 thumb=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+if grep -q "selftest: paste kept=1 attached=1 sent=1 thumb=1 preview=1 token=1 label=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    a pasted picture: kept, attached, sent"
 else echo "FAIL  a pasted picture: kept, attached, sent"; grep "selftest: paste\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # a request answered from the thread list's row (a worktree thread's, while the project's folder shows): its
@@ -1219,7 +1226,7 @@ grep -q "no core process" <<<"$LAST" && { echo "FAIL  socket: it ran in process"
 sock "terminal attach" TERMATTACH "selftest: termattach before=1 quiet=1 replayed=1"
 sock "queued messages" QUEUE "selftest: queue queued=1 rows=2 removed=1 auto=1 held=1 resumed=1"
 sock "a core ended under the window: its tabs not doubled" RELINK "selftest: relink same=1 reconnected=1" YCODE_SELFTEST_FILE=README.md
-sock "a pasted picture" PASTE "selftest: paste kept=1 attached=1 sent=1 thumb=1"
+sock "a pasted picture" PASTE "selftest: paste kept=1 attached=1 sent=1 thumb=1 preview=1 token=1 label=1"
 sock "thread marks" MARKS "selftest: marks pinned=1 archived=1 undone=1 snoozed=1 back=1 found=1 none=1"
 sock "review notes" NOTES "selftest: notes noted=1 sent=1 cleared=1"
 [ "$(grep -c ' pid ' "$WORK/data/core.log" 2>/dev/null)" -ge 6 ] && echo "ok    socket: a core process per window" || { echo "FAIL  socket: no core processes started"; fail=1; }

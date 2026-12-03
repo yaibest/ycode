@@ -8,7 +8,7 @@
 
 ## 输入框和历史
 
-- **输入框和历史**（第三批，2026-11-27）：输入框为空（或正是调出的那条）时 ↑ / ↓ 在这个会话的消息里前后翻（CUI 的 `CUI_COMPOSER_PREV` / `_NEXT`、`.caret_end`；只翻正文在内存里的，即视图附近的页）；对话里选中文字时输入框上方出现“引用到输入框”（`chat.c` 的 `quote_bar`，按下按钮会清掉选区，所以先把文字存下来）；⌘S 把草稿暂存（`composer.c` 的 `stash`，按线程或草稿的项目，本次运行内，最多 16 条），底部一行的“暂存 N ▾”拿回来；粘贴 `YC_PASTE_ATTACH`（8 KiB，草稿只有 16 KB）以上的文字不进消息，交给 core 存成数据目录 `attachments/pasted-*.txt` 作为附件（`CMD_ATTACH_IMAGE` 的 i1 为 1）；粘贴的图片在附件块上有缩略图（`look/thumbs.c`：粘贴时用 Wuffs 解码，从中间裁成方形、缩到 64 像素，按路径缓存 32 张，CUI 的 `cui_composer_opts.attachment_images`；拖进来的文件不读，仍是文件图标）；设置“对话里的工具调用”（`PREF_TOOL_DENSITY`：全部 / 失败的 / 不显示，后者连思考也不显示，正在运行的和子 agent 总显示；`chat.c` 的 `gone_by_density`，按索引判断，不用取正文）。
+- **输入框和历史**（第三批，2026-11-27）：输入框为空（或正是调出的那条）时 ↑ / ↓ 在这个会话的消息里前后翻（CUI 的 `CUI_COMPOSER_PREV` / `_NEXT`、`.caret_end`；只翻正文在内存里的，即视图附近的页）；对话里选中文字、松开鼠标后，选区末尾的下方浮出“引用到输入框”（按下后在输入框的附件条里加一个引用块，不再往正文里塞 `>` 行，见下面“引用块”）（`chat.c` 的 `quote_bar`，kit 弹层，锚在 CUI `cui_selectable_where` 给的最后一行上；拖动中不出，选区末尾滚出对话区就收起）。按下按钮时 CUI 会清掉选区（弹层在 selectable 外面），所以文字先存下来，指针在上一帧按钮的矩形里或按着没松时一直保留；以前按钮放在输入框上方，按下那一帧就被清掉，点了没反应。自测 `COMPOSE` 真的拖一段选区再点按钮。对话里能选中的：markdown 的各种块，表格、代码块（`codeblock.c` 的画布经 `cui_selectable_lines` 给出各行，自己画条带）、引用、列表、气泡里的文字；从表格或代码块里开始拖也行。自测 `MDSELECT`：mock 的 “rich markdown” 回复含所有块，从头拖到尾逐项检查复制的文字，再从表格、代码块里各拖一次（坐标按回复底部算，mock 回复改了要跟着改）；⌘S 把草稿暂存（`composer.c` 的 `stash`，按线程或草稿的项目，本次运行内，最多 16 条），底部一行的“暂存 N ▾”拿回来；粘贴 `YC_PASTE_ATTACH`（8 KiB，草稿只有 16 KB）以上的文字不进消息，交给 core 存成数据目录 `attachments/pasted-*.txt` 作为附件（`CMD_ATTACH_IMAGE` 的 i1 为 1）；粘贴的图片在附件块上有缩略图（`look/thumbs.c`：粘贴时用 Wuffs 解码，从中间裁成方形、缩到 64 像素，按路径缓存 32 张，CUI 的 `cui_composer_opts.attachment_images`；拖进来的文件不读，仍是文件图标）；点附件块（不是它的 ×）弹出对话框看图片（CUI 的 `cui_composer_opts.opened` / `CUI_COMPOSER_OPEN`，`composer.c` 的 `picture_dialog`；图片由 core 读、解码，资源 `RK_ATTACHIMAGE`，按附件的绝对路径，和 `RK_IMAGE` 同一个解码，最长边 2048；宽随窗口、最多 1000，高不超过窗口的 62 %，能缩放拖动；只认图片扩展名，别的附件点了不响应；自测 `PASTE` 真的点一次）；设置“对话里的工具调用”（`PREF_TOOL_DENSITY`：全部 / 失败的 / 不显示，后者连思考也不显示，正在运行的和子 agent 总显示；`chat.c` 的 `gone_by_density`，按索引判断，不用取正文）。
 
 ## 全文搜索（F3，2026-11-30）
 
@@ -34,3 +34,10 @@
 
 - 消息里的图片在发出前（`encode_work`，IO 车道）检查：长边超过 1568 像素或文件超过 3.75 MB（Anthropic 的接口超过 8000 像素或 5 MB 就拒收，超过 1568 会自己缩）的，解码、按比例缩到长边 1568、用 `media/pngwrite.c`（stb_image_write，公有领域，CUI 带的那份，函数在这里是 static）编成 PNG，写到粘贴图片的目录（`<数据目录>/attach/shrunk-<原文件哈希>.png`，和粘贴的一起 30 天后清掉），消息里的路径换成它；三个驱动照常按路径和扩展名发（Codex 发路径，Claude 和 ACP 发 base64）。对话里显示的还是原来的附件。单元测试：PNG 编码后解码回来一样。自测 IMGSHRINK：3000×2000 的图发出去的是 1568×1045 的 PNG。
 - 这一项里 Claude 子 agent 的流式文字、fast 模式、Codex 的 plan 模式和 `/review` 跟着各 CLI 的协议走，这次没做。
+
+- **输入框里的图片和引用**（2026-12-03，调研见 `research/ycode-输入框图片与引用调研.html`，照 Claude Code、Codex CLI 的做法）：
+  - **图片占位**：粘贴、拖入、选择的图片得到一个编号，在光标处插入占位 `[图片 N]` / `[Image N]`（`composer-image-token`，按当时的界面语言，存在 `ui_thread.attach_tok` 里，之后切语言也认得）。占位在 CUI 输入框里是一整块（`cui_input_opts.atoms` / `cui_composer_opts.atoms`：退格、删除一次删掉整个，光标跨过它，选区切到它就扩到整个；插入用 `cui_composer_opts.insert`，两边没空格就补）。正文改动（`CUI_COMPOSER_CHANGED`）后占位不见了的图片自动去掉（`drop_untold`）；附件块上点 × 连正文里的占位一起去掉。附件块显示占位的名字（“Image 1”），悬停看文件名。编号在这个线程里本次运行内递增、不复用（`attach_next`，第一次时从已载入的消息里接着数），之前消息里的 [图片 1] 不会和新的混。
+  - **发出**：文件 JSON 里图片是 `{"path", "label"}`（别的文件仍是字符串；`core/state.c` 的 `yc_files_parse` 两种都认，标签最长 64 字节）。三个驱动在每张有标签的图片前加一个文字块写着标签，图片在前、正文在后（Anthropic 视觉文档的建议；没有标签的照旧先正文后图片）：Claude 是 `text` + `image` 块，Codex 是 `text` + `localImage` 输入，ACP 是 `text` + `image`（不支持图片时是 `resource_link`）。mock ACP 把收到的块顺序写进数据目录的 `mock-acp-blocks.txt`，自测 `PASTE` 检查。
+  - **对话里**：用户消息下面的附件块显示同样的名字，点图片的块弹出看图（`ui_show_picture`，对话框每帧只建一次 `ui_picture_dialog`）。
+  - **引用块**：“引用到输入框”在附件条最前面加一块：消息图标 + “第 N 轮：首行……”（`composer-quote-chip`，首行最多 40 字节），悬停看全文（`cui_composer_opts.attachment_tips`），点它回到原文（`reveal_seq`），× 去掉；最多 8 段（`QUOTES_MAX`），每段 4000 字节。来源是选区开头所在的条目：`items()` 每帧记下上一帧建出的条目在屏幕上的位置（`laid_out`，最多 256 条），按选区第一行的位置找。发出时 `ui_composer_outgoing` 把每段写成“引用第 N 轮：”一行加 `> ` 行，空一行，再接正文；⌘S 暂存带着附件、占位和引用一起走。对话里这样开头的用户消息把引用折成一行（第一段的标题和开头几个字），点开展开全部（160 ms，`quoted_len` 只认“冒号结尾的一行 + `> ` 行”）。
+

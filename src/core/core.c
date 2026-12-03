@@ -330,22 +330,9 @@ void yc_queue_turn_ended(yc_thread *t, bool ok) {
     uv_timer_start(&queue_timer, on_queue, 0, 0);
 }
 
-static void files_of(const char *json, yc_files *f) {
-    f->paths = NULL;
-    f->n = 0;
-    yyjson_doc *d = json ? yyjson_read(json, strlen(json), 0) : NULL;
-    yyjson_val *arr = yyjson_doc_get_root(d), *x;
-    size_t i, n;
-    f->paths = calloc(yyjson_arr_size(arr) + 1, sizeof(char *));
-    if (!f->paths) abort();
-    yyjson_arr_foreach(arr, i, n, x) if (yyjson_is_str(x)) f->paths[f->n++] = yc_strdup(yyjson_get_str(x));
-    yyjson_doc_free(d);
-}
+static void files_of(const char *json, yc_files *f) { yc_files_parse(json, f); }
 
-static void files_free(yc_files *f) {
-    for (int i = 0; i < f->n; i++) free(f->paths[i]);
-    free(f->paths);
-}
+static void files_free(yc_files *f) { yc_files_clear(f); }
 
 /* into the running turn: shown as the person's (no turn of its own); false when the agent cannot take it now */
 static bool steer(yc_thread *t, const char *text, const char *files_json) {
@@ -922,9 +909,7 @@ static void cmd_set_agent(yc_thread *t, const char *agent, const char *model) {
 typedef struct { char *text; yc_files files; unsigned gen; int64_t thread; } pending_prompt;   /* gen: t->turn_gen when sent */
 
 static void pending_free(pending_prompt *p) {
-    for (int i = 0; i < p->files.n; i++) { free(p->files.paths[i]); if (p->files.b64) free(p->files.b64[i]); }
-    free(p->files.paths);
-    free(p->files.b64);
+    yc_files_clear(&p->files);
     free(p->text);
     free(p);
 }
@@ -1064,13 +1049,7 @@ static void cmd_prompt(yc_thread *t, const char *text, const char *files_json) {
         free(t->named_note);
         t->named_note = NULL;
     }
-    yyjson_doc *fd = files_json ? yyjson_read(files_json, strlen(files_json), 0) : NULL;
-    yyjson_val *arr = yyjson_doc_get_root(fd);
-    size_t i, n;
-    yyjson_val *x;
-    p->files.paths = calloc(yyjson_arr_size(arr) + 1, sizeof(char *));
-    yyjson_arr_foreach(arr, i, n, x) if (yyjson_is_str(x)) p->files.paths[p->files.n++] = yc_strdup(yyjson_get_str(x));
-    yyjson_doc_free(fd);
+    yc_files_parse(files_json, &p->files);
     yc_item *u = yc_item_new(t, IT_USER);
     yc_buf_puts(&u->text, text);
     if (p->files.n) u->input = yc_strdup(files_json);   /* shown as chips under the message */

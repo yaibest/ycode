@@ -1022,13 +1022,24 @@ static void ask_card(cui_ctx *ui, ui_thread *t, bool focused) {
 }
 
 /* the files sent with a message */
+/* a sent message's files under it: a picture by its placeholder's name ("Image 1"), a click shows it */
 static void attachment_chips(cui_ctx *ui, const char *json) {
     yyjson_doc *d = yyjson_read(json, strlen(json), 0);
     cui_row(ui, .width = CUI_FILL, .justify = CUI_JUSTIFY_END, .gap = 6, .wrap = true) {
         size_t i, n;
         yyjson_val *x;
-        yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, x)
-            if (yyjson_is_str(x)) kit_badge(ui, yc_basename(yyjson_get_str(x)), CUI_ICON_FILE);
+        yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, x) {
+            const char *path = yyjson_is_str(x) ? yyjson_get_str(x) : yyjson_is_obj(x) ? yyjson_get_str(yyjson_obj_get(x, "path")) : NULL;
+            const char *label = yyjson_is_obj(x) ? yyjson_get_str(yyjson_obj_get(x, "label")) : NULL;
+            if (!path) continue;
+            if (!label) { kit_badge(ui, yc_basename(path), CUI_ICON_FILE); continue; }
+            char name[64];
+            size_t ln = strlen(label);
+            snprintf(name, sizeof name, "%.*s", ln > 2 && label[0] == '[' ? (int)ln - 2 : (int)ln, ln > 2 && label[0] == '[' ? label + 1 : label);
+            cui_push_id_int(ui, (int)i);
+            if (kit_chip(ui, "pic", .label = name, .tip = yc_basename(path))) ui_show_picture(path);
+            cui_pop_id(ui);
+        }
     }
     yyjson_doc_free(d);
 }
@@ -1081,11 +1092,69 @@ static void turn_rule(cui_ctx *ui, ui_thread *t, int turn, bool current) {
 }
 
 /* the user's message: the settings page's group (group_bg, radius 8, 12 in), on the right, at most 80 % wide */
-static void user_message(cui_ctx *ui, const char *text) {
+/* A message that starts with quotes (composer.c's: a header line ending in a colon, then "> " lines; a blank line
+ * after each) shows each quote folded to a row: its header and first words; a click opens them all (in 160 ms).
+ * quoted_len: the bytes of those quotes (0 none); *first, *nfirst: the first one's header line */
+static size_t quoted_len(const char *text) {
+    const char *p = text;
+    size_t end = 0;
+    for (;;) {
+        size_t hn = strcspn(p, "\n");
+        bool colon = hn >= 1 && hn < 160 && (p[hn - 1] == ':' || (hn >= 3 && !memcmp(p + hn - 3, "\xef\xbc\x9a", 3)));
+        if (!colon || p[hn] != '\n' || strncmp(p + hn + 1, "> ", 2)) break;
+        const char *q = p + hn + 1;
+        while (!strncmp(q, "> ", 2)) { q += strcspn(q, "\n"); if (*q == '\n') q++; }
+        if (*q == '\n') q++;   /* the blank line after it */
+        end = (size_t)(q - text);
+        p = q;
+    }
+    return end;
+}
+
+size_t ui_chat_test_quoted_len(const char *text) { return quoted_len(text); }   /* self test */
+
+#define QUOTE_OPEN_MAX 32   /* messages whose quotes are open; past it the oldest closes */
+static int64_t quote_open[QUOTE_OPEN_MAX];
+static int nquote_open;
+
+static void user_message(cui_ctx *ui, const ui_thread *t, const ui_item *it, const char *text) {
     const yc_palette *p = ui_pal();
+    size_t ql = quoted_len(text);
     cui_row(ui, .width = CUI_FILL, .justify = CUI_JUSTIFY_END) {
-        cui_box(ui, .bg = ui_c(p->group_bg), .radius = 8, .pad = 12, .max_width = UI_CONTENT_WIDTH * 0.8f) {
-            kit_text(ui, text);
+        cui_box(ui, .bg = ui_c(p->group_bg), .radius = 8, .pad = 12, .gap = 8, .max_width = UI_CONTENT_WIDTH * 0.8f) {
+            if (ql) {
+                int64_t key = ((int64_t)t->id << 20) ^ it->seq;
+                int k = 0;
+                while (k < nquote_open && quote_open[k] != key) k++;
+                bool open = k < nquote_open;
+                /* the folded row: the first header and the first quoted words */
+                size_t hn = strcspn(text, "\n");
+                const char *q1 = text + hn + 3;
+                size_t qn = strcspn(q1, "\n");
+                if (qn > 60) { qn = 60; while (qn && ((unsigned char)q1[qn] & 0xC0) == 0x80) qn--; }
+                char row[256];
+                snprintf(row, sizeof row, "%.*s %.*s%s", (int)hn, text, (int)qn, q1, q1[qn] && q1[qn] != '\n' ? "…" : "");
+                if (kit_chip(ui, "quoted", .label = row, .chevron = true, .open = open)) {
+                    if (open) { memmove(&quote_open[k], &quote_open[k + 1], sizeof quote_open[0] * (size_t)(nquote_open - k - 1)); nquote_open--; }
+                    else { if (nquote_open == QUOTE_OPEN_MAX) { memmove(&quote_open[0], &quote_open[1], sizeof quote_open[0] * (QUOTE_OPEN_MAX - 1)); nquote_open--; } quote_open[nquote_open++] = key; }
+                    open = !open;
+                }
+                float fold = kit_fold_progress(ui, "quoted-fold", open);
+                cui_rect was = cui_get_rect(ui, cui_make_id(ui, "quoted-all"));
+                float full = was.h > 0 ? was.h : 20.0f * (float)(1 + ql / 60);
+                if (kit_fold_begin(ui, fold, open, full)) {
+                    char *qt = malloc(ql + 1);
+                    if (qt) {
+                        memcpy(qt, text, ql);
+                        while (ql && (qt[ql - 1] == '\n')) ql--;
+                        qt[ql] = 0;
+                        cui_box(ui, .id = "quoted-all", .width = CUI_FILL) { kit_text(ui, qt, .tone = KIT_TONE_MUTED); }
+                        free(qt);
+                    }
+                    kit_fold_end(ui);
+                }
+            }
+            kit_text(ui, text + quoted_len(text));
         }
     }
 }
@@ -1142,44 +1211,72 @@ static void queued_messages(cui_ctx *ui, ui_thread *t) {
 }
 
 /* it did not stop when asked: say so, over the composer, with the force stop */
-/* ---- quoting a reply (t3code's "cite in composer"): text selected in the conversation, "Quote" over the
- * composer puts it there as "> " lines. A press on the button clears the selection (CUI clears it on a press
- * elsewhere), so the text is kept here and the button stays until the press is over. */
+/* ---- quoting a reply (t3code's "cite in composer"): text selected in the conversation, a small "Quote"
+ * floats under the selection's end once the drag is over and puts it in the composer as a chip (composer.c's quotes:
+ * the turn it is from and its first words; sent before the message as "> " lines under a header). A press
+ * on the button clears the selection (CUI clears it on a press outside the selectable, and the popover is
+ * outside), so the text is kept here, and the button stays while the pointer is on it or the press goes on. */
 #define QUOTE_MAX 4000   /* the selection quoted, cut there (at a character) */
 static char quote_text[QUOTE_MAX + 1];
 static bool quote_down;   /* the pointer was down last frame with a quote kept */
+static cui_rect quote_at; /* where the selection ended when it was last seen (window coordinates) */
+static cui_selection_where quote_where;   /* the whole of it then: where it starts names its source */
 
-static void quote_into(ui_thread *t, const char *sel) {
-    size_t at = strlen(ui_draft(t)), cap = UI_DRAFT_CAP;
-    if (at && at + 2 < cap) { if (ui_draft(t)[at - 1] != '\n') ui_draft(t)[at++] = '\n'; ui_draft(t)[at++] = '\n'; ui_draft(t)[at] = 0; }
-    for (const char *p = sel; *p && at + 4 < cap;) {
-        size_t n = strcspn(p, "\n");
-        if (at + n + 4 >= cap) n = cap - at - 4;
-        ui_draft(t)[at++] = '>'; ui_draft(t)[at++] = ' ';
-        memcpy(ui_draft(t) + at, p, n);
-        at += n;
-        ui_draft(t)[at++] = '\n';
-        p += n;
-        if (*p == '\n') p++;
-    }
-    if (at + 1 < cap) ui_draft(t)[at++] = '\n';
-    ui_draft(t)[at] = 0;
-    t->want_focus = true;
-    t->caret_end = true;
+/* where the items built last frame were on screen (items() reads them each frame): a quote's source by its place */
+#define SHOWN_MAX 256   /* items kept; past it the rest are not looked at (a source not found: no jump, turn 1) */
+typedef struct { int64_t thread; int seq, turn; float y, h; } shown_item;
+static shown_item laid_out[SHOWN_MAX];
+static int nlaid_out;
+
+static bool item_at(ui_thread *t, float y, int *seq, int *turn) {
+    for (int k = 0; k < nlaid_out; k++)
+        if (laid_out[k].thread == t->id && y >= laid_out[k].y && y < laid_out[k].y + laid_out[k].h + ITEM_GAP) { *seq = laid_out[k].seq; *turn = laid_out[k].turn; return true; }
+    return false;
 }
 
-void ui_chat_test_quote(ui_thread *t, const char *sel) { quote_into(t, sel); }   /* self test: as the button */
+/* the selection quoted: a chip in the composer, its source the item the selection starts in */
+static void quote_into(cui_ctx *ui, ui_thread *t, const char *sel, const cui_selection_where *w, cui_rect view) {
+    int seq = 0, turn = 1;
+    (void)view;
+    if (w) item_at(t, w->first.y + w->first.h * 0.5f, &seq, &turn);
+    ui_composer_add_quote(t, sel, seq, turn);
+}
 
-static void quote_bar(cui_ctx *ui, ui_thread *t, const char *sel) {
+void ui_chat_test_quote(ui_thread *t, const char *sel) { ui_composer_add_quote(t, sel, 0, 1); }   /* self test: as the button */
+
+static cui_rect quote_test_text, quote_btn;   /* last frame's text in view (self test) and the button (w 0: none) */
+const char *ui_chat_test_selection(void) { return quote_text; }   /* self test: the selection as last kept */
+bool ui_chat_test_quote_rects(cui_rect *text, cui_rect *button) { *text = quote_test_text; *button = quote_btn; return quote_btn.w > 0; }
+
+/* view: the conversation's scroll area (window coordinates); the button only while the selection's end is in it */
+static void quote_bar(cui_ctx *ui, ui_thread *t, cui_rect view) {
+    const char *sel = cui_selectable_text(ui, "chat-text");
+    cui_rect tr = cui_get_rect(ui, cui_make_id(ui, "chat-text"));
+    float ty0 = tr.y > view.y ? tr.y : view.y, ty1 = tr.y + tr.h < view.y + view.h ? tr.y + tr.h : view.y + view.h;
+    quote_test_text = (cui_rect){ tr.x, ty0, tr.w, ty1 > ty0 ? ty1 - ty0 : 0 };
+    cui_vec2 m = cui_mouse_pos(ui);
+    bool on_btn = quote_btn.w > 0 && m.x >= quote_btn.x && m.x < quote_btn.x + quote_btn.w && m.y >= quote_btn.y && m.y < quote_btn.y + quote_btn.h;
+    quote_btn.w = 0;
+    cui_selection_where w;
+    bool where = cui_selectable_where(ui, "chat-text", &w);
     if (sel && *sel) {
         size_t n = strlen(sel);
         if (n > QUOTE_MAX) { n = QUOTE_MAX; while (n && ((unsigned char)sel[n] & 0xC0) == 0x80) n--; }
         if (n != strlen(quote_text) || memcmp(quote_text, sel, n)) { memcpy(quote_text, sel, n); quote_text[n] = 0; }
-    } else if (!quote_down) quote_text[0] = 0;
+        if (where) { quote_at = (cui_rect){ w.last.x + w.last.w - 0.5f, w.last.y, 1, w.last.h }; quote_where = w; }
+    } else if (!quote_down && !on_btn) quote_text[0] = 0;   /* the press on the button cleared the selection */
     quote_down = quote_text[0] && cui_mouse_down(ui, CUI_MOUSE_LEFT);
-    if (!quote_text[0]) return;
-    cui_row(ui, .width = CUI_FILL, .justify = CUI_JUSTIFY_END) {
-        if (kit_button(ui, "quote", TR(chat_quote), KIT_BUTTON_NEUTRAL, true)) { quote_into(t, quote_text); quote_text[0] = 0; quote_down = false; }
+    float mid = quote_at.y + quote_at.h * 0.5f;
+    bool show = quote_text[0] && !(where && w.dragging) && mid >= view.y && mid <= view.y + view.h;
+    if (show) cui_popover_open(ui, "quote-pop"); else cui_popover_close(ui, "quote-pop");
+    kit_popover(ui, "quote-pop", .anchor = quote_at, .placement = CUI_PLACE_BOTTOM, .pad = 4, .keep_open = true) {
+        bool hit = kit_button(ui, "quote", TR(chat_quote), KIT_BUTTON_GHOST, true);
+        if (show) quote_btn = cui_last_rect(ui);
+        if (hit && quote_text[0]) {
+            quote_into(ui, t, quote_text, &quote_where, view);
+            quote_text[0] = 0; quote_down = false;
+            cui_popover_close(ui, "quote-pop");
+        }
     }
 }
 
@@ -1395,7 +1492,7 @@ static void render_item(cui_ctx *ui, ui_thread *t, ui_item *it, bool last, bool 
         if (!t->parent) turn_rule(ui, t, turn, current_turn);   /* a sub-agent's conversation: its task, no turns of its own */
         if (it->title && !strcmp(it->title, "report"))   /* G41: a report of the threads it started, from ycode */
             cui_row(ui, .width = CUI_FILL, .justify = CUI_JUSTIFY_END) { kit_text(ui, TR(chat_report_from), .small = true, .tone = KIT_TONE_DIM); }
-        user_message(ui, text);
+        user_message(ui, t, it, text);
         if (it->input) attachment_chips(ui, it->input);
         if (it->output && strchr(it->output, '\x1f')) named_chips(ui, it);
         if (speakers_of(t) > 1) {   /* J5: several have spoken here: who answers this one */
@@ -1776,12 +1873,17 @@ static void items(cui_ctx *ui, ui_thread *t) {
     float anchor_screen = 0;
     unsigned prev = t->chat_frame++;   /* a rect is of the last frame its node was in: only the previous frame's count */
     /* first the heights of what was built last frame, before any position is worked out from them */
+    int turns_before = 0;
+    for (int i = 0; i < t->built_lo && i <= last_i; i++) turns_before += t->items[i].kind == IT_USER;
+    { int keep = 0; for (int k = 0; k < nlaid_out; k++) if (laid_out[k].thread != t->id) laid_out[keep++] = laid_out[k]; nlaid_out = keep; }   /* (other panes' stay) */
     for (int i = t->built_lo; prev && i >= 0 && i <= t->built_hi && i <= last_i; i++) {
         ui_item *it = &t->items[i];
+        turns_before += it->kind == IT_USER;
         if (it->built != prev) continue;
         cui_push_id_int(ui, it->seq);
         cui_rect r = cui_get_rect(ui, cui_make_id(ui, it->loaded ? "item" : "wait"));
         cui_pop_id(ui);
+        if (r.h > 0 && nlaid_out < SHOWN_MAX) { shown_item si = { t->id, it->seq, turns_before > 0 ? turns_before : 1, r.y, r.h }; laid_out[nlaid_out++] = si; }
         if (it->loaded && r.h > 0) it->height = r.h;
         if (anchor < 0 && !t->jumped && r.h > 0 && r.y + r.h > t->view_top) { anchor = i; anchor_screen = r.y; }
     }
@@ -2108,7 +2210,7 @@ void ui_conversation_of(cui_ctx *ui, ui_thread *t, bool focused) {
                 }
                 cui_row(ui, .width = CUI_FILL, .justify = CUI_JUSTIFY_CENTER, .pad_x = 24, .pad_bottom = 16, .pad_top = 4) {
                     cui_column(ui, .width = CUI_FILL, .max_width = UI_CONTENT_WIDTH, .gap = 8) {
-                        if (body == self && !self->ask_seq) quote_bar(ui, self, cui_selectable_text(ui, "chat-text"));
+                        if (body == self && !self->ask_seq) quote_bar(ui, self, cui_get_rect(ui, cui_make_id(ui, "chat")));
                         if (self->wt_state == YC_WT_PREPARING || self->wt_state == YC_WT_FAILED || self->wt_state == YC_WT_MISSING || self->wt_state == YC_WT_SETUP_FAILED) worktree_bar(ui, self);
                         if (self->unresponsive && ui_thread_busy(self)) unresponsive_bar(ui, self);
                         ui_thread *any_kid;
@@ -2116,6 +2218,7 @@ void ui_conversation_of(cui_ctx *ui, ui_thread *t, bool focused) {
                         if (self->id > 0 && self->ask_seq) ask_card(ui, self, focused);   /* the composer (its draft kept) comes back once it is answered */
                         else if (self->driven) driven_bar(ui, self, false);   /* J15: sent out, driven: no composer */
                         else ui_composer(ui, self);
+                        ui_picture_dialog(ui);   /* (a sent message's picture too, when no composer is built) */
                     }
                 }
             }

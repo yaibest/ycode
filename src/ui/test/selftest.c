@@ -7811,9 +7811,73 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 hist = a1 && a2 && a3 && a4 && a5 && a6;
                 if (!hist) fprintf(stderr, "selftest: compose history %d%d%d%d%d%d\n", a1, a2, a3, a4, a5, a6);
                 ui_draft(w)[0] = 0;
-                ui_chat_test_quote(w, "line a\nline b");
-                quoted = !strcmp(ui_draft(w), "> line a\n> line b\n\n");
-                if (!quoted) fprintf(stderr, "selftest: compose quote [%s]\n", ui_draft(w));
+                ui_chat_test_quote(w, "line a\nline b");   /* a chip, sent before the text under a header */
+                snprintf(ui_draft(w), UI_DRAFT_CAP, "why?");
+                char *out = ui_composer_outgoing(w);
+                quoted = w->nquotes == 1 && !ui_draft(w)[4] && !strcmp(out, "Quoting turn 1:\n> line a\n> line b\n\nwhy?");
+                if (!quoted) fprintf(stderr, "selftest: compose quote %d [%s]\n", w->nquotes, out);
+                free(out);
+                ui_composer_sent(w);
+                quoted = quoted && !w->nquotes;
+                /* a sent one folds its quotes (the header and "> " lines, a blank line after each), not text that only looks alike */
+                static const char two[] = "Quoting turn 1:\n> a\n> b\n\n\xe5\xbc\x95\xe7\x94\xa8\xef\xbc\x9a\n> c\n\nwhy?";
+                size_t q1 = ui_chat_test_quoted_len(two), q2 = ui_chat_test_quoted_len("Note:\nnot a quote"), q3 = ui_chat_test_quoted_len("> plain\n");
+                if (q1 != sizeof two - 1 - 4 || q2 || q3) { quoted = 0; fprintf(stderr, "selftest: compose quoted_len %zu %zu %zu\n", q1, q2, q3); }
+                ui_draft(w)[0] = 0;
+                at = yc_now(); phase = 30; break;
+            }
+            if (phase >= 30 && phase < 40) {   /* a real selection: dragged over the reply, the Quote under it, pressed */
+                static float qx0, qx1, qy;
+                cui_rect tx, bt;
+                bool btn = ui_chat_test_quote_rects(&tx, &bt);
+                if (phase == 30) {
+                    if (STILL_WAITING(tx.h < 20, at, 5)) break;
+                    qx0 = tx.x + 4; qx1 = tx.x + tx.w * 0.6f; qy = tx.y + tx.h - 120;   /* the reply's last words ("mode: ask"), not a tool row's button */
+                    cui_input_mouse_move(ui, qx0, qy); phase = 31; break;
+                }
+                if (phase == 31) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); phase = 32; break; }
+                if (phase == 32) { cui_input_mouse_move(ui, qx1, qy + 60); phase = 33; break; }
+                if (phase == 33) {   /* still dragging: no button yet */
+                    static int during;
+                    during = btn;
+                    if (during) fprintf(stderr, "selftest: compose quote shown while dragging\n");
+                    cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false); at = yc_now(); phase = during ? 39 : 34; break;
+                }
+                if (phase == 34) {
+                    if (STILL_WAITING(!btn, at, 3)) break;
+                    if (!btn) { phase = 39; break; }
+                    if (bt.y < qy) fprintf(stderr, "selftest: compose quote button above the selection (%.0f < %.0f)\n", bt.y, qy);
+                    if (bt.y < qy) { phase = 39; break; }
+                    shot("compose-quote");
+                    cui_input_mouse_move(ui, bt.x + bt.w / 2, bt.y + bt.h / 2); phase = 35; break;
+                }
+                if (phase == 35) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); phase = 36; break; }
+                if (phase == 36) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false); at = yc_now(); phase = 37; break; }
+                if (phase == 37) {
+                    if (STILL_WAITING(!w->nquotes, at, 2)) break;
+                    char *out = ui_composer_outgoing(w);
+                    quoted = quoted && w->nquotes == 1 && !strncmp(w->quotes[0].text, "mode: ask", 9) && w->quotes[0].seq > 0 && w->quotes[0].turn == 2
+                             && strstr(out, "Quoting turn 2:\n> mode: ask");
+                    if (!quoted) fprintf(stderr, "selftest: compose quote by the button %d [%s] seq=%d turn=%d\n", w->nquotes, out, w->nquotes ? w->quotes[0].seq : -1, w->nquotes ? w->quotes[0].turn : -1);
+                    free(out);
+                    cui_input_mouse_move(ui, 2, 2);
+                    at = yc_now(); phase = 38; break;
+                }
+                if (phase == 38) {   /* quoted: the button goes, the chip is over the text */
+                    if (yc_now() - at < 0.5) break;
+                    if (btn) { quoted = 0; fprintf(stderr, "selftest: compose quote button stayed\n"); }
+                    shot("compose-quote-chip");   /* (taken after this frame: the chip cleared at 40) */
+                    phase = 40; break;
+                }
+                quoted = 0;   /* 39: failed on the way */
+                if (!btn) fprintf(stderr, "selftest: compose quote: no button after the drag (text %.0f,%.0f %.0fx%.0f)\n", tx.x, tx.y, tx.w, tx.h);
+                cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false);
+                phase = 40; break;
+            }
+            if (phase == 40) {
+                ui_composer_sent(w);
+                ui_draft(w)[0] = 0;
+                snprintf(ui_draft(w), UI_DRAFT_CAP, "Quoting turn 1:\n> line a\n> line b\n\n");
                 char quote[64];
                 snprintf(quote, sizeof quote, "%s", ui_draft(w));
                 ui_composer_test_stash(w, true);
@@ -7859,6 +7923,82 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (w) { ui_draft(w)[0] = 0; while (w->nattach) { free(w->attach[w->nattach - 1]); w->nattach--; } ui_composer_test_stash(w, false); ui_draft(w)[0] = 0; }
             if (th > 0) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 0, 0);
             clear_env("YCODE_SELFTEST_COMPOSE");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_MDSELECT") && yc_now() - S.step_t > 1.5) {   /* a reply with every markdown block, selected from top to bottom */
+            static int phase;
+            static int64_t th;
+            static double at;
+            static float x0, y0, x1, y1;
+            static bool ok_all;
+            ui_thread *w = th > 0 ? model_thread(th) : NULL;
+            for (int i = 0; w && i < w->nitems; i++)
+                if (w->items[i].kind == IT_PERMISSION && !w->items[i].resolved) {
+                    yc_msg *m = yc_msg_new(CMD_PERMISSION); m->thread = w->id; m->seq = w->items[i].seq; m->s1 = pick_allow(w->items[i].input);
+                    yc_core_send(m);
+                    w->items[i].resolved = 1;
+                }
+            if (phase == 0) {
+                if (!t) break;
+                M.select_next_new = t->project;
+                ui_cmd(CMD_NEW_THREAD, t->project, 0, "mock", "rich markdown", 0, 0);
+                th = -t->id;
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) { if (STILL_WAITING((!t || t->id == -th), at, 10)) break; th = t ? t->id : 0; at = yc_now(); phase = 2; break; }
+            if (phase == 2) {
+                cui_rect tx, bt;
+                ui_chat_test_quote_rects(&tx, &bt);
+                if (STILL_WAITING((!w || ui_thread_busy(w) || w->turns < 1 || tx.h < 100), at, 15)) break;
+                if (yc_now() - at < 1.0) break;   /* settled, scrolled to the end */
+                /* from the reply's top line ("Heading two") to its bottom: the reply ends the text in view */
+                x0 = tx.x + 1; y0 = tx.y + 2; x1 = tx.x + tx.w - 2; y1 = tx.y + tx.h - 2;
+                shot("mdselect-before");
+                cui_input_mouse_move(ui, x0, y0); phase = 3; break;
+            }
+            if (phase == 3) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); phase = 4; break; }
+            if (phase >= 4 && phase < 12) { float k = (float)(phase - 3) / 8; cui_input_mouse_move(ui, x0 + (x1 - x0) * k, y0 + (y1 - y0) * k); phase++; break; }
+            if (phase == 12) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false); at = yc_now(); phase = 13; break; }
+            if (phase == 13) {
+                if (yc_now() - at < 0.4) break;
+                shot("mdselect");
+                const char *sel = ui_chat_test_selection();
+                static const char *const want[] = { "Heading two", "inline code", "link", "Name", "alpha", "beta", "quoted line", "first item", "second item", "done task", "int rich", "Last paragraph" };
+                int got = 0, n = (int)(sizeof want / sizeof *want);
+                for (int i = 0; i < n; i++) { if (strstr(sel, want[i])) got++; else fprintf(stderr, "selftest: mdselect missing [%s]\n", want[i]); }
+                fprintf(stderr, "selftest: mdselect %d/%d\n", got, n);
+                if (got < n) fprintf(stderr, "selftest: mdselect text <<%s>>\n", sel);
+                ok_all = got == n;
+                at = yc_now(); phase = 20; break;
+            }
+            /* drags that start inside: a table cell (alpha) to the next row, then in the code block. The mock's
+             * reply is fixed, so its parts are where they are from the text's bottom (the turn's footer) */
+            if (phase >= 20 && phase < 40) {
+                static const float leg[2][4] = { { 12, -338, 200, -300 }, { 40, -130, 180, -130 } };
+                static const char *const want[2][2] = { { "alpha", "beta" }, { "rich", "return" } };
+                cui_rect tx, bt;
+                ui_chat_test_quote_rects(&tx, &bt);
+                int g = (phase - 20) / 10, sub = (phase - 20) % 10;
+                float bot = tx.y + tx.h;
+                if (sub == 0) { cui_input_mouse_move(ui, tx.x + leg[g][0], bot + leg[g][1]); phase++; break; }
+                if (sub == 1) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); phase++; break; }
+                if (sub >= 2 && sub < 6) { float k = (float)(sub - 1) / 4; cui_input_mouse_move(ui, tx.x + leg[g][0] + (leg[g][2] - leg[g][0]) * k, bot + leg[g][1] + (leg[g][3] - leg[g][1]) * k); phase++; break; }
+                if (sub == 6) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false); at = yc_now(); phase++; break; }
+                if (yc_now() - at < 0.3) break;
+                const char *sel = ui_chat_test_selection();
+                bool ok = strstr(sel, want[g][0]) && strstr(sel, want[g][1]) && !strstr(sel, "Last paragraph");
+                if (!ok) fprintf(stderr, "selftest: mdselect drag in %s <<%s>>\n", g ? "code" : "table", sel);
+                if (g == 0) shot("mdselect-table");
+                ok_all = ok_all && ok;
+                phase = g ? 40 : 30; break;
+            }
+            if (phase == 40) {
+                fprintf(stderr, "selftest: mdselect ok=%d\n", ok_all);
+                cui_input_mouse_move(ui, 2, 2);
+            }
+            if (th > 0) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 0, 0);
+            clear_env("YCODE_SELFTEST_MDSELECT");
             S.step_t = yc_now() - 1.0;
             break;
         }
@@ -8594,7 +8734,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             break;
         }
         if (getenv("YCODE_SELFTEST_PASTE") && yc_now() - S.step_t > 1.5) {   /* a pasted picture: kept by the core, attached, sent */
-            static int phase, kept, attached, sent, thumbed;
+            static int phase, kept, attached, sent, thumbed, previewed, tokened, labelled;
             static long dot_n;
             static int64_t th;
             static double at;
@@ -8643,10 +8783,37 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     fclose(f);
                 }
                 shot("paste-attached");
+                phase = 20; break;
+            }
+            if (phase == 29) {
+                if (yc_now() - at < 0.8) break;
+                static float cx0, cy0;
+                ui_composer_test_chip_point(&cx0, &cy0); cui_input_mouse_move(ui, cx0, cy0); phase = 21; break;
+            }
+            if (phase >= 20 && phase < 29) {   /* its chip clicked: the picture in a dialog (the core decodes it), Esc closes it */
+                if (phase == 20) { ui_select_thread(th); at = yc_now(); phase = 19 + 10; break; }   /* (its composer on screen) */
+                if (phase == 21) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); phase++; break; }
+                if (phase == 22) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false); at = yc_now(); phase++; break; }
+                const char *pv = NULL;
+                bool open = ui_composer_test_preview(&pv);
+                if (phase == 23) {
+                    ui_picture pic = open && pv ? ui_picture_use(ui, 0, pv, 2048, YC_PRIO_VISIBLE) : (ui_picture){ 0 };
+                    if (STILL_WAITING((!open || pic.state != UI_PIC_READY), at, 5)) break;
+                    previewed = open && pv && !strcmp(pv, path) && pic.state == UI_PIC_READY;
+                    shot("paste-preview");
+                    cui_input_key(ui, CUI_KEY_ESCAPE, true, 0);
+                    at = yc_now(); phase++; break;
+                }
+                if (phase == 24) { cui_input_key(ui, CUI_KEY_ESCAPE, false, 0); phase++; break; }
+                if (STILL_WAITING(open, at, 2)) break;
+                previewed = previewed && !open;
+                tokened = w && w->nattach == 1 && w->attach_tok[0] && strstr(ui_draft(w), w->attach_tok[0]) && !strncmp(w->attach_tok[0], "[Image ", 7);
+                if (!tokened) fprintf(stderr, "selftest: paste token [%s] [%s]\n", w ? ui_draft(w) : "", w && w->nattach && w->attach_tok[0] ? w->attach_tok[0] : "");
+                cui_input_mouse_move(ui, 2, 2);
                 phase = 11; break;
             }
             if (phase == 11) {   /* sent with a message: the user's item carries it */
-                if (w) { snprintf(ui_draft(w), UI_DRAFT_CAP, "what is in the picture"); ui_composer_test_send(w); }
+                if (w) { size_t dl = strlen(ui_draft(w)); snprintf(ui_draft(w) + dl, UI_DRAFT_CAP - dl, " what is in the picture"); ui_composer_test_send(w); }
                 at = yc_now(); phase = 2; break;
             }
             if (phase == 2) {
@@ -8655,6 +8822,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     if (w->items[i].kind == IT_USER && w->items[i].input && strstr(w->items[i].input, path)) found = true;
                 if (STILL_WAITING(!found, at, 10)) break;
                 sent = found && w->nattach == 0;
+                for (int i = w->nitems - 1; i >= 0; i--)   /* the picture went as {path, label}, the label before it */
+                    if (w->items[i].kind == IT_USER && w->items[i].input && strstr(w->items[i].input, path)) { labelled = strstr(w->items[i].input, "\"label\":\"[Image ") != NULL; break; }
                 phase = 3; break;
             }
             for (int i = 0; w && i < w->nitems; i++)   /* the turn's request, answered so it ends */
@@ -8664,7 +8833,16 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     w->items[i].resolved = 1;
                 }
             if (STILL_WAITING(w && ui_thread_busy(w), at, 20)) break;
-            fprintf(stderr, "selftest: paste kept=%d attached=%d sent=%d thumb=%d\n", kept, attached, sent, thumbed);
+            {
+                char bp[1024];   /* the agent got the label just before the picture (the mock writes the blocks' order) */
+                snprintf(bp, sizeof bp, "%s/mock-acp-blocks.txt", getenv("YCODE_DATA_DIR"));
+                char blocks[512] = { 0 };
+                FILE *bf = fopen(bp, "rb");
+                if (bf) { size_t got = fread(blocks, 1, sizeof blocks - 1, bf); blocks[got] = 0; fclose(bf); }
+                labelled = labelled && (strstr(blocks, "text:[Image 1],resource_link,text") || strstr(blocks, "text:[Image 1],image,text") || (strstr(blocks, "text:[Image ") && strstr(blocks, ",text") > strstr(blocks, "text:[Image ")));
+                if (!labelled) fprintf(stderr, "selftest: paste blocks [%s]\n", blocks);
+            }
+            fprintf(stderr, "selftest: paste kept=%d attached=%d sent=%d thumb=%d preview=%d token=%d label=%d\n", kept, attached, sent, thumbed, previewed, tokened, labelled);
             clear_env("YCODE_SELFTEST_PASTE");
             S.step_t = yc_now() - 1.0;
             break;

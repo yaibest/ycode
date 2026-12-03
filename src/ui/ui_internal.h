@@ -354,6 +354,11 @@ bool ui_test_stop_dialog(bool answer);       /* self test */
 void ui_revert_test_info(int *since, bool *files);   /* self test: the revert dialog's A11 state */
 void ui_revert_test_close(void);           /* YC_REVERT_NATIVE, YC_REVERT_FRESH (a new session, G28), 0 not */
 void ui_composer_attach_json(ui_thread *t, const char *files_json);
+void ui_composer_add_quote(ui_thread *t, const char *text, int seq, int turn);   /* a passage of item seq (turn's) as a chip over the text */
+char *ui_composer_outgoing(ui_thread *t);   /* what its message sends: its quotes (header and "> " lines), then the draft; malloc'd */
+void ui_show_picture(const char *path);     /* an attached picture in a dialog (a chip clicked) */
+void ui_picture_dialog(cui_ctx *ui);       /* that dialog, built once a frame */
+void ui_composer_sent(ui_thread *t);        /* the message went: its files, placeholders and quotes cleared */
 void ui_composer_test_history(ui_thread *t, int dir);
 #define FOLD_HIDDEN_TEST 3                                    /* chat.c's FOLD_HIDDEN, for the self test */
 bool ui_paste_submit(int seq, int64_t thread, int64_t project, unsigned char *raw, size_t n, int format);   /* U19: off the UI thread */
@@ -362,9 +367,14 @@ long ui_paste_made(void);                                    /* (self test) */
 void ui_paste_failed(int seq);                               /* composer.c */
 void ui_thumb_named(int seq, const char *path);              /* the paste's file named by the core */
 cui_texture ui_thumb(const char *path);                      /* an attached file's thumbnail, 0 none */
+void ui_composer_test_chip_point(float *x, float *y);   /* self test: where the first attachment's chip is */
+bool ui_composer_test_preview(const char **path);           /* self test: the attached picture shown (its path) */
 void ui_composer_test_stash(ui_thread *t, bool put);       /* self test: Cmd+S, or the newest stash brought back */
 int ui_composer_stashed(const ui_thread *t);               /* drafts stashed for this composer */
+size_t ui_chat_test_quoted_len(const char *text);   /* self test: the bytes of the quotes a sent message starts with */
 void ui_chat_test_quote(ui_thread *t, const char *sel);     /* self test: the selection quoted into the composer */
+const char *ui_chat_test_selection(void);   /* self test: the conversation's selection (as the Quote keeps it) */
+bool ui_chat_test_quote_rects(cui_rect *text, cui_rect *button);   /* self test: the conversation's text in view; the floating Quote (false: not shown) */
 void ui_composer_test_paste_text(ui_thread *t, const char *text);   /* self test: long text pasted (to a file) */       /* self test: Up (-1) / Down (+1) in the composer */   /* composer.c: files (a JSON array of paths) attached */
 ui_thread *ui_thread_on_root(int64_t root);                 /* who a folder's work goes to: the shown thread on it, else the newest */                               /* the agent compacts its context (when it has /compact) */
 void ui_create_thread(int64_t project, bool worktree);     /* a thread at once, with no message (self tests) */

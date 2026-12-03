@@ -1,7 +1,7 @@
 """A scripted ACP (protocol v1) agent for testing ycode without a model.
 
 Each prompt: a thought, a plan, a tool call that asks for permission, and a
-streamed markdown answer. If the prompt contains "tools", five tool calls (three reads, two
+streamed markdown answer ("rich markdown": every block kind). If the prompt contains "tools", five tool calls (three reads, two
 commands) come before the write. If the prompt contains "slow", the answer streams
 for about 20 seconds so cancellation can be tested. If the permission is
 allowed, the agent really writes mock-output.txt in its working directory.
@@ -123,6 +123,11 @@ def run_prompt(rid, sid, text):
     update(sid, {"sessionUpdate": "plan", "entries": plan})
     answer = ("Done. I %s `mock-output.txt`.\n\n- model: **%s**\n- mode: %s\n\n```c\nint main(void) { return 0; }\n```\n"
               % ("wrote" if allowed else "did **not** write", CONFIG[1]["currentValue"], CONFIG[0]["currentValue"]))
+    if "rich markdown" in text:   # every block kind, for selecting across them (selftest MDSELECT)
+        answer = ("## Heading two\n\nA paragraph with `inline code` and a [link](https://example.com).\n\n"
+                  "| Name | Value |\n|---|---|\n| alpha | 1 |\n| beta | 2 |\n\n"
+                  "> quoted line\n\n1. first item\n2. second item\n\n- [x] done task\n\n"
+                  "```c\nint rich(void) { return 7; }\n```\n\n---\n\nLast paragraph.\n")
     chunks = [answer[i:i + 7] for i in range(0, len(answer), 7)]
     delay = 20.0 / len(chunks) if "slow" in text else 3.0 / len(chunks) if "steady" in text else 0.02
     mid = uuid.uuid4().hex
@@ -168,6 +173,8 @@ for line in sys.stdin:
             s0 = sessions.get(p.get("sessionId"), {})
             with open(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-acp-prompt.txt"), "w", encoding="utf-8") as f:
                 f.write(("new " if s0.get("new") else "resumed ") + str(p.get("sessionId")) + "\n" + text)
+            with open(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-acp-blocks.txt"), "w", encoding="utf-8") as f:   # the blocks' order (pictures' labels)
+                f.write(",".join(b.get("type", "?") + (":" + b.get("text", "")[:16] if b.get("type") == "text" and b.get("text", "").startswith("[") else "") for b in p.get("prompt", [])))
         threading.Thread(target=run_prompt, args=(rid, p["sessionId"], text), daemon=True).start()
     elif m == "session/cancel":
         cancelled.add(p.get("sessionId"))

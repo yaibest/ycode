@@ -550,6 +550,22 @@ char *yc_res_image(const char *root, yc_rkey key, const char *extra, size_t *n, 
     return image_blob(bytes, got, key.n, n, err);
 }
 
+/* RK_ATTACHIMAGE: a picture attached to a message, by its absolute path (the composer's chips: pasted ones in the data folder,
+ * chosen ones anywhere the person picked), read and decoded as RK_IMAGE's */
+char *yc_res_attachimage(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
+    (void)root; (void)extra;
+    const char *path = key.path ? key.path : "";
+    if (!yc_path_absolute(path) || strlen(path) > 4096) { *err = yc_strdup(YC_T("core-outside")); return NULL; }
+    FILE *f = fopen(path, "rb");
+    if (!f) { *err = yc_strdup(YC_T("core-unreadable")); return NULL; }
+    uint8_t *bytes = malloc(IMAGE_FILE_MAX + 1);
+    if (!bytes) { fclose(f); *err = yc_strdup(YC_T("core-image-too-large")); return NULL; }
+    size_t got = fread(bytes, 1, IMAGE_FILE_MAX + 1, f);
+    fclose(f);
+    if (got > IMAGE_FILE_MAX) { free(bytes); *err = yc_strdup(YC_T("core-image-too-large")); return NULL; }
+    return image_blob(bytes, got, key.n, n, err);
+}
+
 /* a picture's bytes (taken) decoded and shrunk to the side wanted: RK_IMAGE's and RK_NETIMAGE's blob */
 static char *image_blob(uint8_t *bytes, size_t got, int want, size_t *n, char **err) {
     if (!yc_image_known(bytes, got)) { free(bytes); *err = yc_strdup(YC_T("core-image-unsupported")); return NULL; }

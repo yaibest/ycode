@@ -16,3 +16,7 @@ composer-wt-resolve = 把冲突交给 agent
 composer-wt-abort = 撤回合并
 composer-wt-resolve-prompt = 把基线分支合并进这个工作树时产生了冲突。请解决它们（git diff --name-only --diff-filter=U 列出这些文件），确认还能构建，然后提交这次合并。
 composer-paste-failed = 没能粘贴剪贴板里的图片。
+composer-image-token = [图片 { $n }]
+composer-quote-header = 引用第 { $n } 轮：
+composer-quote-chip = 第 { $n } 轮：{ $text }
+composer-quotes-full = 一条消息最多带 8 段引用。

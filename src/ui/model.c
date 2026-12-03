@@ -51,7 +51,7 @@ void model_draft_drop(int64_t project) {
 
 bool model_draft_written(int64_t project) {
     ui_thread *d = model_draft(project, false);
-    return d && (ui_draft_has(d) || d->nattach);
+    return d && (ui_draft_has(d) || d->nattach || d->nquotes);
 }
 
 /* S3: thread id -> the thread (the list's and the sub-agents'), open addressing; grows at half full, so it never fills.
@@ -469,8 +469,12 @@ static void free_thread(ui_thread *t) {
     free(t->draft_wt_at);
     free_items(t);
     free_configs(t);
-    for (int i = 0; i < t->nattach; i++) free(t->attach[i]);
+    for (int i = 0; i < t->nattach; i++) { free(t->attach[i]); if (t->attach_tok) free(t->attach_tok[i]); }
     free(t->attach);
+    free(t->attach_tok);
+    free(t->insert);
+    for (int i = 0; i < t->nquotes; i++) free(t->quotes[i].text);
+    free(t->quotes);
     free(t->title); free(t->agent); free(t->branch); free(t->worktree); free(t->cost); free(t->wt_error); free(t->agent_next); free(t->role);
     free(t->ask_title); free(t->ask_options); free(t->ask_detail); free(t->opts_agent); free(t->want_model); free(t->bg); free_agents(t); free_commands(t); free(t->cmds_agent); free_queue(t);
     free(t);

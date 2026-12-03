@@ -349,6 +349,8 @@ enum {
                           (YC_BOTRUN_*, YC_MEMBY_*), thread, added, removed}], newest first, at most 100 (docs/design/bot/page.md) */
     RK_BOT_MEMORY,     /* id a bot (its home): JSON {facts: [{line, text, kind, owner, marked, from}], more, tidy, tidying, pending: [{id, at, label, line, text, kind}],
                           history: [{id, at, by (YC_MEMBY_*), label, thread, added, removed (lines), undone}]} (the newest 50) */
+    RK_ATTACHIMAGE,    /* path a picture attached to a message (absolute: pasted into the data folder, or chosen anywhere), n the longest
+                          side wanted: as RK_IMAGE (the composer's preview of an attachment) */
     RK_KINDS
 };
 #define YC_BGOUT_TAIL (64u << 10)

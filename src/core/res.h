@@ -68,6 +68,7 @@ YC_RES_COMPUTE(yc_res_wtcan);        /* (worktree step 3: can one be made here) 
 YC_RES_COMPUTE(yc_res_conflicts);
 YC_RES_COMPUTE(yc_res_themes);
 YC_RES_COMPUTE(yc_res_netimage);     /* core/fs/files.c (F10) */
+YC_RES_COMPUTE(yc_res_attachimage);  /* core/fs/files.c: an attachment's picture */
 YC_RES_COMPUTE(yc_res_storage);      /* core/git/storage.c (worktree step 6) */
 YC_RES_COMPUTE(yc_res_dirsize);       /* core/fs/themes.c (S6) */
 YC_RES_COMPUTE(yc_res_gitstatus);    /* core/fs/files.c */

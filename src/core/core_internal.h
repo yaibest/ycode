@@ -86,7 +86,9 @@
 typedef struct yc_driver yc_driver;
 
 /* files attached to a prompt */
-typedef struct { char **paths; int n; char **b64; } yc_files;   /* b64: each picture's data, read and encoded on the pool (C3); NULL none */
+typedef struct { char **paths; int n; char **b64; char **labels; } yc_files;   /* b64: each picture's data, read and encoded on the pool (C3); NULL none.
+                                                                               * labels: what the message calls each ("[Image 1]": its placeholder in the
+                                                                               * text), sent just before the picture; NULL, or NULL ones, none */
 const char *yc_files_b64(const yc_files *f, int i);   /* the picture's base64 made before, NULL none (not a picture, too big) */
 #define YC_IMAGE_MAX (10u << 20)   /* larger images are sent as links */
 struct yc_pty;
@@ -691,6 +693,11 @@ int yc_term_hosts(void);                      /* roots with shells now */
 /* ---- attachments ---- */
 
 yc_files *yc_files_copy(const yc_files *f);    /* NULL stays NULL */
+/* a prompt's files JSON into f (its arrays allocated, f's old ones not freed): each element a path, or {"path", "label"} (a
+ * picture's placeholder in the text); NULL or broken JSON: none */
+void yc_files_parse(const char *json, yc_files *f);
+void yc_files_clear(yc_files *f);              /* frees f's arrays (f itself not), as yc_files_parse made them */
+const char *yc_files_label(const yc_files *f, int i);   /* NULL none */
 void yc_files_free(yc_files *f);
 /* the image's bytes as base64, or NULL when it is not an image or too large */
 char *yc_image_base64(const char *path);

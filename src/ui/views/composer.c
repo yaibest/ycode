@@ -19,39 +19,159 @@
 /* ---- attachments ---- */
 
 #define ATTACH_MAX 16   /* a message's files; one more (dropped, picked, pasted) is refused with a note */
+#define QUOTES_MAX 8    /* a message's quotes; one more is refused with a note */
+#define INSERT_MAX 256  /* placeholders waiting to go in at the caret (16 of "[Image 99] "); past it the picture comes without one */
 
-static void attach(ui_thread *t, const char *path) {
+static bool picture_file(const char *path);
+
+/* A picture gets a number and its placeholder ("[Image 3]") in the text, at the caret: one piece there (cui's atoms), so the
+ * message can say which picture it means; the same name goes just before the picture to the agent (the files JSON's
+ * label). Taking the placeholder out of the text takes the picture away, and the chip's x takes the placeholder with it.
+ * Numbers go on in the thread (not reused while it runs), so an earlier message's [Image 1] stays its own. */
+static void attach_tok(ui_thread *t, const char *path, const char *tok) {
     for (int i = 0; i < t->nattach; i++) if (!strcmp(t->attach[i], path)) return;
     if (t->nattach >= ATTACH_MAX) { yc_replace(&M.toast_text, TR(composer_attach_full)); M.toast_tone = 2; return; }
     t->attach = realloc(t->attach, sizeof(char *) * (size_t)(t->nattach + 1));
+    t->attach_tok = realloc(t->attach_tok, sizeof(char *) * (size_t)(t->nattach + 1));
+    if (!t->attach || !t->attach_tok) abort();
+    t->attach_tok[t->nattach] = tok ? yc_strdup(tok) : NULL;
     t->attach[t->nattach++] = yc_strdup(path);
 }
 
+static void attach(ui_thread *t, const char *path) {
+    for (int i = 0; i < t->nattach; i++) if (!strcmp(t->attach[i], path)) return;
+    if (!picture_file(path) || t->nattach >= ATTACH_MAX) { attach_tok(t, path, NULL); return; }
+    if (!t->attach_next)   /* the first in this run: past the numbers its loaded messages used */
+        for (int k = 0; k < t->nitems; k++) {
+            const char *in = t->items[k].kind == IT_USER ? t->items[k].input : NULL;
+            for (const char *l = in ? strstr(in, "\"label\"") : NULL; l; l = strstr(l + 7, "\"label\"")) {
+                const char *dig = l + 7 + strcspn(l + 7, "0123456789\"}");
+                if (*dig >= '0' && *dig <= '9' && atoi(dig) > t->attach_next) t->attach_next = atoi(dig);
+            }
+        }
+    char tok[48];
+    TRF(tok, sizeof tok, composer_image_token, TN("n", ++t->attach_next));
+    size_t have = t->insert ? strlen(t->insert) : 0;
+    if (have + strlen(tok) + 2 > INSERT_MAX) { attach_tok(t, path, NULL); return; }
+    attach_tok(t, path, tok);
+    char *ins = yc_printf("%s%s%s", t->insert ? t->insert : "", have ? " " : "", tok);
+    free(t->insert);
+    t->insert = ins;
+}
+
+/* a message's files back in the composer (edit it again): a picture's label is its placeholder, in the text already */
 void ui_composer_attach_json(ui_thread *t, const char *files_json) {
     yyjson_doc *d = files_json ? yyjson_read(files_json, strlen(files_json), 0) : NULL;
     size_t i, n;
     yyjson_val *x;
-    yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, x) if (yyjson_is_str(x)) attach(t, yyjson_get_str(x));
+    yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, x) {
+        const char *path = yyjson_is_str(x) ? yyjson_get_str(x) : yyjson_is_obj(x) ? yyjson_get_str(yyjson_obj_get(x, "path")) : NULL;
+        const char *label = yyjson_is_obj(x) ? yyjson_get_str(yyjson_obj_get(x, "label")) : NULL;
+        if (!path) continue;
+        if (label && strstr(ui_draft(t), label)) {
+            attach_tok(t, path, label);
+            const char *dig = label + strcspn(label, "0123456789");
+            if (atoi(dig) > t->attach_next) t->attach_next = atoi(dig);
+        } else attach_tok(t, path, NULL);
+    }
     yyjson_doc_free(d);
 }
 
 static void detach(ui_thread *t, int i) {
     if (i < 0 || i >= t->nattach) return;
     free(t->attach[i]);
+    free(t->attach_tok[i]);
     memmove(&t->attach[i], &t->attach[i + 1], sizeof(char *) * (size_t)(t->nattach - i - 1));
+    memmove(&t->attach_tok[i], &t->attach_tok[i + 1], sizeof(char *) * (size_t)(t->nattach - i - 1));
     t->nattach--;
+}
+
+static void detach_all(ui_thread *t) {
+    while (t->nattach) detach(t, 0);
+    free(t->insert);
+    t->insert = NULL;
+}
+
+/* the chip's x: its placeholder out of the text too (and one space beside it) */
+static void remove_attachment(ui_thread *t, int i) {
+    if (i < 0 || i >= t->nattach) return;
+    char *d = ui_draft(t), *at = t->attach_tok[i] ? strstr(d, t->attach_tok[i]) : NULL;
+    if (at) {
+        size_t n = strlen(t->attach_tok[i]);
+        if (at[n] == ' ') n++;
+        else if (at > d && at[-1] == ' ') { at--; n++; }
+        memmove(at, at + n, strlen(at + n) + 1);
+    }
+    detach(t, i);
+}
+
+/* the text edited: a picture whose placeholder is gone is taken away */
+static void drop_untold(ui_thread *t) {
+    for (int i = t->nattach - 1; i >= 0; i--)
+        if (t->attach_tok[i] && !strstr(ui_draft(t), t->attach_tok[i])) detach(t, i);
 }
 
 static char *attachments_json(ui_thread *t) {
     if (!t->nattach) return NULL;
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *arr = yyjson_mut_arr(d);
-    for (int i = 0; i < t->nattach; i++) yyjson_mut_arr_add_strcpy(d, arr, t->attach[i]);
+    for (int i = 0; i < t->nattach; i++) {
+        if (!t->attach_tok[i]) { yyjson_mut_arr_add_strcpy(d, arr, t->attach[i]); continue; }
+        yyjson_mut_val *o = yyjson_mut_obj(d);   /* a picture: its placeholder goes with it */
+        yyjson_mut_obj_add_strcpy(d, o, "path", t->attach[i]);
+        yyjson_mut_obj_add_strcpy(d, o, "label", t->attach_tok[i]);
+        yyjson_mut_arr_append(arr, o);
+    }
     yyjson_mut_doc_set_root(d, arr);
     char *json = yyjson_mut_write(d, 0, NULL);
     yyjson_mut_doc_free(d);
     return json;
 }
+
+/* ---- quotes (t3code's "Cite"): a passage selected in the conversation, a chip over the text (where it is from, its first
+ * words; the whole as its tip, a click goes to it), sent before the message as a header line and "> " lines ---- */
+void ui_composer_add_quote(ui_thread *t, const char *text, int seq, int turn) {
+    if (!text || !*text) return;
+    if (t->nquotes >= QUOTES_MAX) { yc_replace(&M.toast_text, TR(composer_quotes_full)); M.toast_tone = 2; return; }
+    t->quotes = realloc(t->quotes, sizeof *t->quotes * (size_t)(t->nquotes + 1));
+    if (!t->quotes) abort();
+    t->quotes[t->nquotes++] = (ui_quote){ yc_strdup(text), seq, turn };
+    t->want_focus = true;
+}
+
+static void unquote(ui_thread *t, int i) {
+    if (i < 0 || i >= t->nquotes) return;
+    free(t->quotes[i].text);
+    memmove(&t->quotes[i], &t->quotes[i + 1], sizeof *t->quotes * (size_t)(t->nquotes - i - 1));
+    t->nquotes--;
+}
+
+static void unquote_all(ui_thread *t) { while (t->nquotes) unquote(t, 0); }
+
+/* what goes to the agent: each quote (its header, its lines as "> "), a blank line, then the text */
+char *ui_composer_outgoing(ui_thread *t) {
+    if (!t->nquotes) return yc_strdup(ui_draft(t));
+    yc_buf b = { 0 };
+    for (int q = 0; q < t->nquotes; q++) {
+        char head[96];
+        TRF(head, sizeof head, composer_quote_header, TN("n", t->quotes[q].turn));
+        yc_buf_puts(&b, head);
+        yc_buf_puts(&b, "\n");
+        for (const char *p = t->quotes[q].text; *p;) {
+            size_t n = strcspn(p, "\n");
+            yc_buf_puts(&b, "> ");
+            yc_buf_append(&b, p, n);
+            yc_buf_puts(&b, "\n");
+            p += n;
+            if (*p == '\n') p++;
+        }
+        yc_buf_puts(&b, "\n");
+    }
+    yc_buf_puts(&b, ui_draft(t));
+    return yc_buf_take(&b);
+}
+
+void ui_composer_sent(ui_thread *t) { detach_all(t); unquote_all(t); }   /* the draft's message went (actions.c's first message too) */
 
 /* ---- pasted pictures and files (research/ycode-对话页优化设计.html 10) ----
  * Paste in the text (CUI_COMPOSER_PASTE): files copied in a file manager are attached by path, as
@@ -322,7 +442,7 @@ static bool mention_accept(ui_thread *t) {
 static void prompt_cmd(ui_thread *t, const char *text, const char *files, bool steer) {
     yc_msg *m = yc_msg_new(CMD_PROMPT);
     m->thread = t->id;
-    m->s1 = yc_strdup(text);
+    m->s1 = ui_composer_outgoing(t);   /* (text is the draft; its quotes go before it) */
     m->s2 = files ? yc_strdup(files) : NULL;
     m->s3 = ui_named_in(text);
     m->i1 = steer ? 1 : 0;
@@ -1085,30 +1205,50 @@ void ui_composer_test_history(ui_thread *t, int dir) { history(t, dir); }   /* s
  * stash chip lists them, a click brings one back (the draft there goes in its place). Per thread (a draft
  * thread: per project), kept for this run, at most STASHES: past them the oldest goes. */
 #define STASHES 16
-static struct { int64_t thread, project; char *text; } stash[STASHES];
+/* a draft put aside with its files and quotes (moved out of the thread, not copied) */
+typedef struct { int64_t thread, project; char *text; char **attach, **tok; int nattach; ui_quote *quotes; int nquotes; } stash_entry;
+static stash_entry stash[STASHES];
 static int nstash;
 
 static bool stash_mine(int k, const ui_thread *t) { return t->id > 0 ? stash[k].thread == t->id : !stash[k].thread && stash[k].project == t->project; }
 
 int ui_composer_stashed(const ui_thread *t) { int c = 0; for (int k = 0; k < nstash; k++) c += stash_mine(k, t); return c; }
 
+static void stash_free(int k) {
+    free(stash[k].text);
+    for (int i = 0; i < stash[k].nattach; i++) { free(stash[k].attach[i]); free(stash[k].tok[i]); }
+    free(stash[k].attach);
+    free(stash[k].tok);
+    for (int i = 0; i < stash[k].nquotes; i++) free(stash[k].quotes[i].text);
+    free(stash[k].quotes);
+}
+
 static void stash_put(ui_thread *t) {
-    if (blank(ui_draft(t))) return;
-    if (nstash == STASHES) { free(stash[0].text); memmove(&stash[0], &stash[1], sizeof stash[0] * (STASHES - 1)); nstash--; }
+    if (blank(ui_draft(t)) && !t->nquotes && !t->nattach) return;
+    if (nstash == STASHES) { stash_free(0); memmove(&stash[0], &stash[1], sizeof stash[0] * (STASHES - 1)); nstash--; }
     stash[nstash].thread = t->id > 0 ? t->id : 0;
     stash[nstash].project = t->project;
-    stash[nstash++].text = yc_strdup(ui_draft(t));
+    stash[nstash].text = yc_strdup(ui_draft(t));
+    stash[nstash].attach = t->attach; stash[nstash].tok = t->attach_tok; stash[nstash].nattach = t->nattach;
+    stash[nstash].quotes = t->quotes; stash[nstash].nquotes = t->nquotes;
+    nstash++;
+    t->attach = t->attach_tok = NULL; t->nattach = 0;
+    t->quotes = NULL; t->nquotes = 0;
+    free(t->insert);
+    t->insert = NULL;
     ui_draft(t)[0] = 0;
     t->hist_seq = 0;
 }
 
 static void stash_take(ui_thread *t, int k) {
-    char *text = stash[k].text;
+    stash_entry e = stash[k];
     memmove(&stash[k], &stash[k + 1], sizeof stash[0] * (size_t)(nstash - k - 1));
     nstash--;
-    stash_put(t);   /* what was being written takes its place */
-    snprintf(ui_draft(t), UI_DRAFT_CAP, "%s", text);
-    free(text);
+    stash_put(t);   /* what was being written takes its place (the composer is empty after it) */
+    snprintf(ui_draft(t), UI_DRAFT_CAP, "%s", e.text);
+    free(e.text);
+    t->attach = e.attach; t->attach_tok = e.tok; t->nattach = e.nattach;
+    t->quotes = e.quotes; t->nquotes = e.nquotes;
     t->want_focus = true;
     t->caret_end = true;
 }
@@ -1141,6 +1281,53 @@ static void stash_chip(cui_ctx *ui, ui_thread *t) {
     }
 }
 
+/* ---- an attached picture, shown: a click on its chip opens it in a dialog, as large as the window allows (decoded by
+ * the core: RK_ATTACHIMAGE), zoomed and moved as the file view's pictures are ---- */
+static struct { char *path; bool open; cui_image_view view; } PV;
+
+static bool picture_file(const char *path) {
+    const char *dot = strrchr(path, '.');
+    if (!dot) return false;
+    static const char *const ext[] = { ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp" };
+    for (size_t i = 0; i < sizeof ext / sizeof *ext; i++) if (!strcasecmp(dot, ext[i])) return true;
+    return false;
+}
+
+void ui_composer_test_chip_point(float *x, float *y) { *x = composer_rect.x + 20; *y = composer_rect.y + 18; }   /* self test: the first chip's thumbnail */
+bool ui_composer_test_preview(const char **path) { if (path) *path = PV.path; return PV.open; }   /* self test */
+
+void ui_show_picture(const char *path) {   /* a picture attached to a message (the composer's, or one sent) in the dialog */
+    if (!path || !picture_file(path)) return;
+    yc_replace(&PV.path, path);
+    memset(&PV.view, 0, sizeof PV.view);
+    PV.open = true;
+}
+
+/* built once a frame, wherever a conversation is (the chat view calls it) */
+void ui_picture_dialog(cui_ctx *ui) {
+    static double built;
+    if (!PV.path || built == cui_time(ui)) return;
+    built = cui_time(ui);
+    cui_vec2 vp = cui_viewport_size(ui);
+    float w = vp.x - 160 < 1000 ? vp.x - 160 : 1000;
+    if (w < 360) w = 360;
+    kit_dialog(ui, yc_basename(PV.path), &PV.open, .width = w) {
+        ui_picture pic = ui_picture_use(ui, 0, PV.path, 2048, YC_PRIO_VISIBLE);
+        float iw = w - 48, room = vp.y * 0.62f;   /* the dialog's insides; its title and the window's margin above and below */
+        if (pic.state == UI_PIC_LOADING) {
+            kit_skeleton_box(ui, "picture-wait", CUI_PX(iw), CUI_PX(room * 0.6f), KIT_SKELETON_CODE, UI_CODE_LINE, KIT_AT_ONCE(pic.since > 0 ? pic.since : cui_time(ui)));
+        } else if (pic.state != UI_PIC_READY || !pic.tex) {
+            char buf[256];
+            kit_alert(ui, TR(files_image_failed), pic.error ? yc_tr_core(pic.error, buf, sizeof buf) : NULL, KIT_TONE_WARNING);
+        } else {
+            float h = pic.w > 0 ? (float)pic.h * iw / (float)pic.w : room;   /* as tall as it is at the dialog's width, */
+            if (h > room) h = room;                                         /* at most what the window has */
+            if (h < 120) h = 120;
+            cui_box(ui, .width = CUI_FILL, .height = CUI_PX(h)) { kit_image_view(ui, "picture", pic.tex, pic.w, pic.h, &PV.view); }
+        }
+    }
+}
+
 /* ---- the composer ---- */
 
 /* the link to the core is down (a socket core restarting): nothing is sent; the draft stays to send once it is back */
@@ -1160,7 +1347,7 @@ static void follow_up(ui_thread *t, bool other) {
     prompt_cmd(t, ui_draft(t), files, want_steer);
     free(files);
     ui_draft(t)[0] = 0;
-    while (t->nattach) detach(t, 0);
+    ui_composer_sent(t);
     t->at_bottom = true;
 }
 
@@ -1178,7 +1365,7 @@ static void send(ui_thread *t) {
     prompt_cmd(t, ui_draft(t), files, false);
     free(files);
     ui_draft(t)[0] = 0;
-    while (t->nattach) detach(t, 0);
+    ui_composer_sent(t);
     t->at_bottom = true;
 }
 
@@ -1219,21 +1406,47 @@ void ui_composer(cui_ctx *ui, ui_thread *t) {
     take_dropped_files(ui, t);
     cached_commands(t);
     paste_check(ui, t);
-    const char *names[32];
-    cui_texture thumbs[32];
-    int nn = t->nattach < 32 ? t->nattach : 32, removed = -1;
-    for (int i = 0; i < nn; i++) { names[i] = yc_basename(t->attach[i]); thumbs[i] = ui_thumb(t->attach[i]); }
+    /* the chips: the quotes, then the files (a picture named as its placeholder says, "Image 1") */
+    const char *names[QUOTES_MAX + ATTACH_MAX], *icons[QUOTES_MAX + ATTACH_MAX], *tips[QUOTES_MAX + ATTACH_MAX];
+    char labels[QUOTES_MAX + ATTACH_MAX][96];
+    cui_texture thumbs[QUOTES_MAX + ATTACH_MAX];
+    int nq = t->nquotes < QUOTES_MAX ? t->nquotes : QUOTES_MAX, na = t->nattach < ATTACH_MAX ? t->nattach : ATTACH_MAX;
+    int nn = nq + na, removed = -1, opened = -1;
+
+    for (int q = 0; q < nq; q++) {
+        char first[64];
+        const char *src = t->quotes[q].text;
+        size_t n = strcspn(src, "\n");
+        if (n > 40) { n = 40; while (n && ((unsigned char)src[n] & 0xC0) == 0x80) n--; }
+        snprintf(first, sizeof first, "%.*s%s", (int)n, src, src[n] && src[n] != '\n' ? "…" : src[n] ? " …" : "");
+        TRF(labels[q], sizeof labels[q], composer_quote_chip, TN("n", t->quotes[q].turn), TS("text", first));
+        names[q] = labels[q]; icons[q] = CUI_ICON_MESSAGE_SQUARE; tips[q] = src; thumbs[q] = 0;
+    }
+    for (int i = 0; i < na; i++) {
+        const char *tok = t->attach_tok[i];
+        if (tok) { size_t n = strlen(tok); snprintf(labels[nq + i], sizeof labels[nq + i], "%.*s", n > 2 ? (int)n - 2 : (int)n, n > 2 ? tok + 1 : tok); }
+        names[nq + i] = tok ? labels[nq + i] : yc_basename(t->attach[i]);
+        icons[nq + i] = NULL; tips[nq + i] = tok ? yc_basename(t->attach[i]) : NULL;
+        thumbs[nq + i] = ui_thumb(t->attach[i]);
+    }
+    const char *atoms[ATTACH_MAX];
+    int natoms = 0;
+    for (int i = 0; i < na; i++) if (t->attach_tok[i]) atoms[natoms++] = t->attach_tok[i];
+    const char *insert = t->insert;   /* (freed once it is in) */
     /* Winc's input bar (design 6): group_bg, radius 10, no shadow; it grows to 40 % of the pane */
     const yc_palette *p = ui_pal();
     int max_lines = t->view_h > 0 ? (int)(t->view_h * 0.4f / (UI_FONT * 1.5f)) : 12;
     if (max_lines < 3) max_lines = 3;
     int ev = cui_chat_composer(ui, "composer", ui_draft(t), UI_DRAFT_CAP,
                                .placeholder = busy ? (ui_pref(PREF_FOLLOWUP) == 1 ? TR(composer_working_steer) : TR(composer_working_queue)) : TR(composer_placeholder),
-                               .busy = busy, .max_lines = max_lines, .attachments = names, .attachment_count = nn, .attachment_images = thumbs, .removed = &removed,
+                               .busy = busy, .max_lines = max_lines, .attachments = names, .attachment_count = nn, .attachment_images = thumbs, .attachment_icons = icons, .attachment_tips = tips, .removed = &removed, .opened = &opened,
+                               .atoms = atoms, .atom_count = natoms, .insert = insert,
                                .bg = ui_c(p->group_bg), .border_color = ui_over(p->group_bg, p->border), .radius = 10, .flat = true,
                                .tools = composer_tools, .tools_user = t, .focus = t->want_focus, .button_size = 26, .round_buttons = true, .send_while_busy = t->id > 0,
                                .caret_end = t->caret_end);
     composer_rect = cui_last_rect(ui);   /* the lists float right above it (next frame's anchor) */
+    if (insert) { free(t->insert); t->insert = NULL; }
+    if (ev & CUI_COMPOSER_CHANGED) drop_untold(t);
     t->want_focus = false;
     t->caret_end = false;
     mention_menu(ui, t);
@@ -1248,7 +1461,12 @@ void ui_composer(cui_ctx *ui, ui_thread *t) {
         else if (!busy || t->id <= 0) send(t);
     }
     if (ev & CUI_COMPOSER_STOP) ui_stop_thread(t);   /* G44: asked when threads it started still work */
-    if (ev & CUI_COMPOSER_REMOVE) detach(t, removed);
+    if ((ev & CUI_COMPOSER_REMOVE) && removed >= 0) { if (removed < nq) unquote(t, removed); else remove_attachment(t, removed - nq); }
+    if ((ev & CUI_COMPOSER_OPEN) && opened >= 0 && opened < nq) { t->reveal_seq = t->quotes[opened].seq; t->reveal_frames = 4; }   /* to where it is from */
+    else if ((ev & CUI_COMPOSER_OPEN) && opened >= nq && opened < nn && picture_file(t->attach[opened - nq])) {
+        ui_show_picture(t->attach[opened - nq]);
+    }
+    ui_picture_dialog(ui);
     if ((ev & CUI_COMPOSER_PASTE) && paste_big) {   /* the long text out of the draft, into a file */
         memcpy(ui_draft(t), paste_before, UI_DRAFT_CAP);
         const char *clip = cui_get_clipboard_text(ui);

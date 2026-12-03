@@ -124,6 +124,13 @@ static void add_files(acp_sess *s, yyjson_mut_doc *d, yyjson_mut_val *arr, const
     for (int i = 0; files && i < files->n; i++) {
         const char *path = files->paths[i];
         const char *b64 = s->images ? yc_files_b64(files, i) : NULL;   /* made on the pool (C3) */
+        const char *label = yc_files_label(files, i);
+        if (label) {   /* its name in the text, just before it */
+            yyjson_mut_val *lb = yyjson_mut_obj(d);
+            yyjson_mut_obj_add_str(d, lb, "type", "text");
+            yyjson_mut_obj_add_strcpy(d, lb, "text", label);
+            yyjson_mut_arr_append(arr, lb);
+        }
         yyjson_mut_val *blk = yyjson_mut_obj(d);
         if (b64) {
             yyjson_mut_obj_add_str(d, blk, "type", "image");
@@ -153,8 +160,8 @@ static void send_prompt(yc_thread *t, const char *text, const yc_files *files) {
     s->fresh = false;
     yyjson_mut_obj_add_strcpy(d, blk, "text", with_role ? with_role : text);
     free(with_role);
-    yyjson_mut_arr_append(arr, blk);
-    add_files(s, d, arr, files);
+    if (files && files->labels) { add_files(s, d, arr, files); yyjson_mut_arr_append(arr, blk); }   /* named pictures first, then the text */
+    else { yyjson_mut_arr_append(arr, blk); add_files(s, d, arr, files); }
     yyjson_mut_obj_add_val(d, p, "prompt", arr);
     s->prompt_id = yc_rpc_request(s->rpc, "session/prompt", d, p);
     yc_ev_turn_started(t);

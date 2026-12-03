@@ -269,6 +269,13 @@ static void send_turn(yc_thread *t, const char *text, const yc_files *files) {
     yc_buf_puts(&body, text);
     for (int i = 0; files && i < files->n; i++) {
         if (!yc_image_mime(files->paths[i])) { yc_buf_puts(&body, "\nAttached file: "); yc_buf_puts(&body, files->paths[i]); continue; }
+        const char *label = yc_files_label(files, i);
+        if (label) {   /* its name in the text, just before it */
+            yyjson_mut_val *lb = yyjson_mut_obj(d);
+            yyjson_mut_obj_add_str(d, lb, "type", "text");
+            yyjson_mut_obj_add_strcpy(d, lb, "text", label);
+            yyjson_mut_arr_append(input, lb);
+        }
         yyjson_mut_val *img = yyjson_mut_obj(d);
         yyjson_mut_obj_add_str(d, img, "type", "localImage");
         yyjson_mut_obj_add_strcpy(d, img, "path", files->paths[i]);
@@ -277,7 +284,8 @@ static void send_turn(yc_thread *t, const char *text, const yc_files *files) {
     yyjson_mut_val *blk = yyjson_mut_obj(d);
     yyjson_mut_obj_add_str(d, blk, "type", "text");
     yyjson_mut_obj_add_strcpy(d, blk, "text", body.p);
-    yyjson_mut_arr_insert(input, blk, 0);
+    if (files && files->labels) yyjson_mut_arr_append(input, blk);   /* named pictures first, then the text that names them */
+    else yyjson_mut_arr_insert(input, blk, 0);
     yc_buf_free(&body);
     yyjson_mut_obj_add_val(d, p, "input", input);
     yyjson_mut_obj_add_str(d, p, "approvalPolicy", approval_policy(s));
@@ -1148,6 +1156,13 @@ static bool drv_steer(yc_thread *t, const char *text, const yc_files *files) {
     yc_buf_puts(&body, text);
     for (int i = 0; files && i < files->n; i++) {
         if (!yc_image_mime(files->paths[i])) { yc_buf_puts(&body, "\nAttached file: "); yc_buf_puts(&body, files->paths[i]); continue; }
+        const char *label = yc_files_label(files, i);
+        if (label) {   /* its name in the text, just before it */
+            yyjson_mut_val *lb = yyjson_mut_obj(d);
+            yyjson_mut_obj_add_str(d, lb, "type", "text");
+            yyjson_mut_obj_add_strcpy(d, lb, "text", label);
+            yyjson_mut_arr_append(input, lb);
+        }
         yyjson_mut_val *img = yyjson_mut_obj(d);
         yyjson_mut_obj_add_str(d, img, "type", "localImage");
         yyjson_mut_obj_add_strcpy(d, img, "path", files->paths[i]);
@@ -1156,7 +1171,8 @@ static bool drv_steer(yc_thread *t, const char *text, const yc_files *files) {
     yyjson_mut_val *blk = yyjson_mut_obj(d);
     yyjson_mut_obj_add_str(d, blk, "type", "text");
     yyjson_mut_obj_add_strcpy(d, blk, "text", body.p);
-    yyjson_mut_arr_insert(input, blk, 0);
+    if (files && files->labels) yyjson_mut_arr_append(input, blk);   /* named pictures first, then the text that names them */
+    else yyjson_mut_arr_insert(input, blk, 0);
     yc_buf_free(&body);
     yyjson_mut_obj_add_val(d, p, "input", input);
     yc_replace(&s->steer_text, text);

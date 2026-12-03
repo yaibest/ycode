@@ -1121,6 +1121,11 @@ yc_files *yc_files_copy(const yc_files *f) {
     yc_files *c = calloc(1, sizeof *c);
     c->paths = calloc((size_t)f->n + 1, sizeof(char *));
     for (int i = 0; i < f->n; i++) c->paths[c->n++] = yc_strdup(f->paths[i]);
+    if (f->labels) {
+        c->labels = calloc((size_t)f->n + 1, sizeof(char *));
+        if (!c->labels) abort();
+        for (int i = 0; i < f->n; i++) c->labels[i] = f->labels[i] ? yc_strdup(f->labels[i]) : NULL;
+    }
     if (f->b64) {
         c->b64 = calloc((size_t)f->n + 1, sizeof(char *));
         if (!c->b64) abort();
@@ -1131,11 +1136,42 @@ yc_files *yc_files_copy(const yc_files *f) {
 
 const char *yc_files_b64(const yc_files *f, int i) { return f && f->b64 && i >= 0 && i < f->n ? f->b64[i] : NULL; }
 
-void yc_files_free(yc_files *f) {
-    if (!f) return;
-    for (int i = 0; i < f->n; i++) { free(f->paths[i]); if (f->b64) free(f->b64[i]); }
+#define FILES_LABEL_MAX 64   /* a label's bytes: past it the label is left out (a placeholder is "[Image 12]") */
+
+void yc_files_parse(const char *json, yc_files *f) {
+    f->paths = NULL; f->b64 = NULL; f->labels = NULL; f->n = 0;
+    yyjson_doc *d = json ? yyjson_read(json, strlen(json), 0) : NULL;
+    yyjson_val *arr = yyjson_doc_get_root(d), *x;
+    size_t i, n, cap = yyjson_is_arr(arr) ? yyjson_arr_size(arr) : 0;
+    f->paths = calloc(cap + 1, sizeof(char *));
+    if (!f->paths) abort();
+    yyjson_arr_foreach(arr, i, n, x) {
+        const char *path = yyjson_is_str(x) ? yyjson_get_str(x) : yyjson_is_obj(x) ? yc_jstr(x, "path") : NULL;
+        if (!path || !*path) continue;
+        const char *label = yyjson_is_obj(x) ? yc_jstr(x, "label") : NULL;
+        if (label && *label && strlen(label) <= FILES_LABEL_MAX) {
+            if (!f->labels) { f->labels = calloc(cap + 1, sizeof(char *)); if (!f->labels) abort(); }
+            f->labels[f->n] = yc_strdup(label);
+        }
+        f->paths[f->n++] = yc_strdup(path);
+    }
+    yyjson_doc_free(d);
+}
+
+void yc_files_clear(yc_files *f) {
+    for (int i = 0; i < f->n; i++) { free(f->paths[i]); if (f->b64) free(f->b64[i]); if (f->labels) free(f->labels[i]); }
     free(f->paths);
     free(f->b64);
+    free(f->labels);
+    f->paths = f->b64 = f->labels = NULL;
+    f->n = 0;
+}
+
+const char *yc_files_label(const yc_files *f, int i) { return f && f->labels && i >= 0 && i < f->n ? f->labels[i] : NULL; }
+
+void yc_files_free(yc_files *f) {
+    if (!f) return;
+    yc_files_clear(f);
     free(f);
 }
 

@@ -261,7 +261,7 @@ static void send_draft_with(ui_thread *d, const char *files_json, const char *se
     m->project = project;
     m->s1 = yc_strdup(d->agent ? d->agent : default_agent());
     m->i1 = d->draft_worktree;
-    m->s2 = yc_strdup(ui_draft(d));
+    m->s2 = ui_composer_outgoing(d);   /* its quotes before its text */
     m->s3 = files_json ? yc_strdup(files_json) : NULL;
     m->s4 = model_draft_choices(d);   /* its mode, model and level, from the first turn */
     char *opts = draft_wt_opts(d, setup, setup_wait);   /* worktree step 3, 4, 6: its start, changes carried, one there already, its setup */

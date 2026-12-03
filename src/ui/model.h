@@ -52,6 +52,9 @@ typedef struct {
     char *what, *step;                /* its row's title; the step it is on (or did last), "" none */
 } ui_subagent;
 
+/* a passage quoted into the composer (chat.c's Quote): its text, the item it came from and that item's turn */
+typedef struct ui_quote { char *text; int seq; int turn; } ui_quote;
+
 typedef struct {
     int64_t id, project;
     int64_t root;                 /* its folder's root: the key of the folder's resources (shared by threads on it) */
@@ -121,7 +124,12 @@ typedef struct {
     int64_t origin;               /* G44: the thread whose agent started it (MCP start_thread), 0 the person */
     char *draft_buf;       /* S4: the composer's text, UI_DRAFT_CAP bytes when first used (ui_draft); NULL: empty */
     char **attach;                /* files attached to the draft, absolute paths */
+    char **attach_tok;            /* each one's placeholder in the draft ("[Image 1]": a picture's), NULL none; one piece in the text */
     int nattach;
+    int attach_next;              /* the last picture number given in this thread (not reused while it runs) */
+    char *insert;                 /* placeholders to put in at the caret when its composer is next built, NULL none */
+    ui_quote *quotes;             /* passages quoted from the conversation, shown as chips, sent before the text */
+    int nquotes;
     double started;               /* when the current turn started, for the elapsed time */
     int64_t updated;              /* when it last worked (Unix seconds): the session view's "Recent" */
     bool at_bottom;               /* the chat was scrolled to the end last frame */

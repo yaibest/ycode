@@ -143,12 +143,20 @@ static void send_user(cl_sess *s, const char *text, const yc_files *files) {
         yyjson_mut_obj_add_str(d, src, "media_type", yc_image_mime(files->paths[i]));
         yyjson_mut_obj_add_strcpy(d, src, "data", b64);
         yyjson_mut_obj_add_val(d, img, "source", src);
+        const char *label = yc_files_label(files, i);
+        if (label) {   /* its name in the text, just before it (the vision docs' "Image 1:") */
+            yyjson_mut_val *lb = yyjson_mut_obj(d);
+            yyjson_mut_obj_add_str(d, lb, "type", "text");
+            yyjson_mut_obj_add_strcpy(d, lb, "text", label);
+            yyjson_mut_arr_append(blocks, lb);
+        }
         yyjson_mut_arr_append(blocks, img);
     }
     yyjson_mut_val *tb = yyjson_mut_obj(d);
     yyjson_mut_obj_add_str(d, tb, "type", "text");
     yyjson_mut_obj_add_strcpy(d, tb, "text", body.p);
-    yyjson_mut_arr_insert(blocks, tb, 0);
+    if (files && files->labels) yyjson_mut_arr_append(blocks, tb);   /* named pictures first, then the text that names them */
+    else yyjson_mut_arr_insert(blocks, tb, 0);
     yc_buf_free(&body);
     yyjson_mut_obj_add_val(d, msg, "content", blocks);
     yyjson_mut_obj_add_val(d, root, "message", msg);
