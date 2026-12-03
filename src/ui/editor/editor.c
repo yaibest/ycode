@@ -1016,6 +1016,7 @@ typedef struct {
     int sticky_line[5];
     float sticky_y[5];
     int nsticky;
+    ed_doc *doc;                   /* the pane's document, given its folded chips' rectangles (the paint runs after ed moved on) */
 } editor_paint;
 
 static cui_color token_color(const yc_palette *p, int kind) {
@@ -1094,7 +1095,7 @@ static void paint_editor(cui_ctx *ui, cui_rect r, void *user) {
     float tx = r.x + e->gutter + UI_TEXT_PAD - e->sx;
     cui_rect text_clip = { r.x + e->gutter, r.y, r.w - e->gutter, r.h };   /* text scrolled sideways goes under the gutter */
     cui_push_clip(ui, r);
-    D.nchip_hit = 0;
+    e->doc->nchip_hit = 0;   /* (painted at the frame's end: ed may be another pane's by then) */
     bool fm_clipped = false;
     for (int i = 0; i < e->count; i++) {
         const drawn_line *dl = &e->lines[i];
@@ -1170,14 +1171,14 @@ static void paint_editor(cui_ctx *ui, cui_rect r, void *user) {
             x += cui_measure_text(ui, CUI_FONT_MONO, e->size, dl->text + u->start, u->len).width;
         }
         if (dl->folded) {   /* a chip with three dots after the line: click to open */
-            float cx = (float)round(x + D.cw);
+            float cx = (float)round(x + e->cw);
             cui_rect chip = { cx, y + 3, 22, e->lh - 6 };
             cui_vec2 mp = cui_mouse_pos(ui);
             cui_draw_rect(ui, chip, CUI_CORNERS(4), ui_c(p->selected_inactive));
             if (mp.x >= chip.x && mp.x < chip.x + chip.w && mp.y >= chip.y && mp.y < chip.y + chip.h) cui_draw_rect(ui, chip, CUI_CORNERS(4), ui_c(p->hover));
             float dy = (float)round(chip.y + chip.h / 2 - 1);
             for (int k = 0; k < 3; k++) cui_draw_rect(ui, (cui_rect){ chip.x + 6 + (float)k * 4, dy, 2, 2 }, CUI_CORNERS(1), ui_c(p->text_muted));
-            if (D.nchip_hit < 64) D.chip_hit[D.nchip_hit++] = (struct chip_hit){ chip, line };
+            if (e->doc->nchip_hit < 64) e->doc->chip_hit[e->doc->nchip_hit++] = (struct chip_hit){ chip, line };
         }
         if (line == e->link_line)   /* ⌘ over a link: underlined, a click follows it */
             cui_draw_rect(ui, (cui_rect){ tx + e->link_x0, y + e->lh - 3, fmaxf(e->link_x1 - e->link_x0, 2), 1 }, CUI_CORNERS(0), ui_c(p->accent));
@@ -1565,6 +1566,7 @@ static void editor_frame(cui_ctx *ui) {
     e.lh = lh;
     e.gutter_hover = mouse.x >= D.area.x && mouse.x < D.area.x + gutter && mouse.y >= D.area.y && mouse.y < D.area.y + D.area.h;
     e.cw = D.cw;
+    e.doc = ed;
     e.gutter = gutter;
     e.size = size;
     e.sy = D.sy;

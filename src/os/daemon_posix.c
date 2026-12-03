@@ -19,6 +19,7 @@
 #include <unistd.h>
 #ifdef __APPLE__
 #include <mach-o/dyld.h>
+#include <libproc.h>
 /* private, in libsystem since macOS 10.14: the child answers for its own privacy access (TCC), not the app that
  * started it; probed on macOS 26.6 (research/ycode-core拆分设计.html 2.1). Weak: absent, it is skipped */
 extern int responsibility_spawnattrs_setdisclaim(posix_spawnattr_t *attrs, int disclaim) __attribute__((weak_import));
@@ -117,6 +118,27 @@ bool yc_lock_take(const char *path) {
 }
 
 bool yc_pid_alive(int64_t pid) { return pid > 0 && (kill((pid_t)pid, 0) == 0 || errno == EPERM); }
+
+bool yc_pid_runs_self(int64_t pid) {
+    if (pid <= 0) return false;
+    char buf[4096];
+#ifdef __APPLE__
+    int n = proc_pidpath((pid_t)pid, buf, sizeof buf);
+    if (n <= 0) return false;
+    buf[n < (int)sizeof buf ? n : (int)sizeof buf - 1] = 0;
+#else
+    char link[64];
+    snprintf(link, sizeof link, "/proc/%lld/exe", (long long)pid);
+    ssize_t n = readlink(link, buf, sizeof buf - 1);
+    if (n <= 0) return false;
+    buf[n] = 0;
+#endif
+    char *self = yc_self_exe(), *real = realpath(buf, NULL);
+    bool same = self && !strcmp(self, real ? real : buf);
+    free(self);
+    free(real);
+    return same;
+}
 int64_t yc_self_pid(void) { return (int64_t)getpid(); }
 char *yc_core_token(const char *data_dir) {
     char *path = yc_printf("%s/run/core.token", data_dir);

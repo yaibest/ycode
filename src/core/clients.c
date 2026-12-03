@@ -152,7 +152,14 @@ static void on_frame(void *u, yc_msg *m) {
         unsigned diff = 0;   /* compared whole, not stopping at the first difference */
         for (size_t i = 0; ok && token[i]; i++) diff |= (unsigned)(m->s1[i] ^ token[i]);
         uint32_t id = 0;
-        for (uint32_t k = 1; ok && !diff && k <= YC_CLIENTS && !id; k++) if (!by_id[k]) id = k;
+        /* the free id after the last one given, round the ring: a task or a reply still going to a client that went (its
+         * id kept in the task, in a queued message's `to`) does not reach the next one to connect, which took another */
+        static uint32_t last_id;
+        for (uint32_t i = 1; ok && !diff && i <= YC_CLIENTS && !id; i++) {
+            uint32_t k = (last_id + i - 1) % YC_CLIENTS + 1;
+            if (!by_id[k]) id = k;
+        }
+        if (id) last_id = id;
         if (!ok || diff || !id) { yc_msg_free(m); close_conn(c); return; }   /* not ours (or one too many) */
         /* a window of another build (an update): this core ends once it has nothing to do, and the windows come back to a
          * new one (research/ycode-core拆分设计.html 10) -- if it is this core that is out of date (its executable on disk

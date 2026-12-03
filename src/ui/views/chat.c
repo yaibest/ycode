@@ -1080,7 +1080,7 @@ static void attachment_chips(cui_ctx *ui, const char *json) {
             snprintf(id, sizeof id, "pic-%d", (int)i);
             c.hovered = ui_hovering(ui, id);
             cui_canvas_result r = ui_painted(ui, id, CUI_PX(CARD_SIDE), CUI_PX(CARD_SIDE + CARD_LABEL), paint_card, &c, sizeof c);
-            if (c.hovered) { cui_set_cursor(ui, CUI_CURSOR_HAND); cui_tooltip(ui, yc_basename(path)); }
+            if (c.hovered) { cui_set_cursor(ui, CUI_CURSOR_HAND); kit_tooltip(ui, yc_basename(path), 0); }
             if (r.clicked) ui_show_picture(path);
         }
     }

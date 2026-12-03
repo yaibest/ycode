@@ -84,6 +84,29 @@ static void unlink_queued(task *t) {
         if (*pp == t) { *pp = t->next; Q.nqueued[t->lane]--; t->next = NULL; return; }
 }
 
+/* the waiting tasks that match, dropped: all taken out of the queues first, then their afters run. An after may queue
+ * or cancel tasks (yc_sched): a list walk that ran it in the middle could go on to a task it freed */
+enum { DROP_KEY, DROP_TAG, DROP_UNKEPT, DROP_ALL };
+static void drop_where(int how, const char *s) {
+    task *gone = NULL, **tail = &gone;
+    for (int l = 0; l < YC_LANES; l++)
+        for (task *q = Q.queue[l], *n; q; q = n) {
+            n = q->next;
+            bool hit = how == DROP_KEY ? same(q->key, s) : how == DROP_TAG ? same(q->tag, s) : how == DROP_UNKEPT ? !(q->flags & YC_TASK_KEEP) : true;
+            if (!hit) continue;
+            unlink_queued(q);   /* (q->next NULL now) */
+            *tail = q;
+            tail = &q->next;
+        }
+    while (gone) {
+        task *q = gone;
+        gone = q->next;
+        q->next = NULL;
+        Q.st.dropped++;
+        drop(q);
+    }
+}
+
 /* may it start? not while one with its serial key runs, or an older one with it waits */
 static bool startable(const task *t) {
     if (!t->serial) return true;
@@ -191,53 +214,38 @@ void yc_sched(const yc_task_opts *o, void (*work)(void *u), void (*after)(void *
     while (*pp) pp = &(*pp)->next;
     *pp = t;
     Q.nqueued[t->lane]++;
-    if (old) { unlink_queued(old); Q.st.replaced++; drop(old); }
-    if (spill) { unlink_queued(spill); Q.st.dropped++; drop(spill); }
+    /* both out of the queue before either's after runs: an after that queues may drop the other (drop_where) */
+    if (old) unlink_queued(old);
+    if (spill) unlink_queued(spill);
+    if (old) { Q.st.replaced++; drop(old); }
+    if (spill) { Q.st.dropped++; drop(spill); }
     pump();
 }
 
 void yc_sched_cancel_key(const char *key) {
     if (!key) return;
     for (task *r = Q.running; r; r = r->next) if (same(r->key, key)) yc_cancel_set(r->cancel);
-    for (int l = 0; l < YC_LANES; l++)
-        for (task *q = Q.queue[l], *n; q; q = n) {
-            n = q->next;
-            if (same(q->key, key)) { unlink_queued(q); Q.st.dropped++; drop(q); }
-        }
+    drop_where(DROP_KEY, key);
     pump();
 }
 
 void yc_sched_cancel_tag(const char *tag) {
     if (!tag) return;
     for (task *r = Q.running; r; r = r->next) if (same(r->tag, tag)) yc_cancel_set(r->cancel);
-    for (int l = 0; l < YC_LANES; l++)
-        for (task *q = Q.queue[l], *n; q; q = n) {
-            n = q->next;
-            if (same(q->tag, tag)) { unlink_queued(q); Q.st.dropped++; drop(q); }
-        }
+    drop_where(DROP_TAG, tag);
     pump();
 }
 
 void yc_sched_shutdown(void) {
     Q.quitting = true;
     for (task *r = Q.running; r; r = r->next) if (!(r->flags & YC_TASK_KEEP)) yc_cancel_set(r->cancel);
-    for (int l = 0; l < YC_LANES; l++)
-        for (task *q = Q.queue[l], *n; q; q = n) {
-            n = q->next;
-            if (!(q->flags & YC_TASK_KEEP)) { unlink_queued(q); Q.st.dropped++; drop(q); }
-        }
+    drop_where(DROP_UNKEPT, NULL);
 }
 
 /* C4: quitting took too long: what runs is stopped (its commands' process groups killed), what waits goes, KEEP or not */
 void yc_sched_stop_all(void) {
     for (task *r = Q.running; r; r = r->next) yc_cancel_set(r->cancel);
-    for (int l = 0; l < YC_LANES; l++)
-        for (task *q = Q.queue[l], *n; q; q = n) {
-            n = q->next;
-            unlink_queued(q);
-            Q.st.dropped++;
-            drop(q);
-        }
+    drop_where(DROP_ALL, NULL);
 }
 
 void yc_sched_get_stats(yc_sched_stats *out) {

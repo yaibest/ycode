@@ -349,7 +349,7 @@ static int sock_state(void) { return S.state; }
  * starts another (the lock is the dead one's no more) */
 static void sock_end_core(void) {
     int64_t pid = yc_core_pid(S.data_dir);
-    if (pid > 0 && pid != yc_self_pid()) yc_pid_kill(pid);
+    if (pid > 0 && pid != yc_self_pid() && yc_pid_runs_self(pid)) yc_pid_kill(pid);   /* (core.pid may outlive its core: the id another's now) */
 }
 
 const yc_link_impl YC_LINK_SOCKET = { sock_start, sock_settle, sock_stop, sock_send, sock_take, sock_stats, sock_state, sock_end_core };

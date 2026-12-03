@@ -48,6 +48,8 @@ static void add(job *j, int lane, int prio, unsigned flags, const char *key, con
 
 static void cancel_k(uv_timer_t *t) { (void)t; yc_sched_cancel_key("k"); }
 
+static void after_cancels_b(void *u, bool ran) { after(u, ran); yc_sched_cancel_key("b"); }   /* re-enters while A is dropped */
+
 static uint32_t seen_req[2];
 static void after_seen0(void *u, bool ran) { after(u, ran); seen_req[0] = yc_requester; }
 static void after_seen1(void *u, bool ran) { after(u, ran); seen_req[1] = yc_requester; }
@@ -155,6 +157,17 @@ void test_sched(void) {
     bool kept = true;
     for (int i = 1; i < YC_SCHED_QUEUE_MAX + 20; i += 2) kept = kept && many[i].status != 99;
     CHECK(kept && ndone + ndropped == YC_SCHED_QUEUE_MAX + 21);
+
+    /* an after run while a cancel walks the queue cancels the task next to it: both dropped, the walk not led onto the
+     * freed one (it was: the walk kept a pointer to the next task, freed by that after) */
+    reset();
+    job sh = { 's', 50 }, ja = { 'a', 1 }, jb = { 'b', 1 };
+    yc_sched(&(yc_task_opts){ .lane = YC_LANE_BULK, .prio = YC_PRIO_VISIBLE, .serial = "ser" }, work, after, &sh);
+    yc_sched(&(yc_task_opts){ .lane = YC_LANE_BULK, .prio = YC_PRIO_VISIBLE, .serial = "ser", .tag = "t" }, work, after_cancels_b, &ja);
+    yc_sched(&(yc_task_opts){ .lane = YC_LANE_BULK, .prio = YC_PRIO_VISIBLE, .serial = "ser", .key = "b" }, work, after, &jb);
+    yc_sched_cancel_tag("t");
+    uv_run(&loop, UV_RUN_DEFAULT);
+    CHECK(ja.status == 99 && jb.status == 99 && sh.status != 99 && ndropped == 2);
 
     /* shutting down: queued tasks go but the kept ones; a running one's command stops */
     reset();
