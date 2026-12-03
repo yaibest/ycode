@@ -42,7 +42,21 @@ static int nbots;
 static bool paused_all, hello, dirty = true, quitting;
 static int settings_seq;
 static char *exe_dir, *window_exe, *data_dir, *test_file;
-static int64_t menu_threads[GROUP_ROWS];
+/* a waiting thread's row is ID_THREAD + its slot here. A thread keeps its slot over rebuilds, and a slot is given to
+ * another thread only after the ring went round: a menu still open (rebuilt meanwhile, by the ticker or the core) opens
+ * the thread it showed, not the one at that place now */
+#define THREAD_SLOTS 64
+static int64_t menu_threads[THREAD_SLOTS];
+static int next_slot;
+
+static int thread_slot(int64_t id, const bool *taken) {
+    for (int k = 0; k < THREAD_SLOTS; k++) if (menu_threads[k] == id) return k;
+    int k = next_slot;
+    for (int tries = 0; tries < THREAD_SLOTS && taken[k]; tries++) k = (k + 1) % THREAD_SLOTS;   /* (not one in this menu) */
+    next_slot = (k + 1) % THREAD_SLOTS;
+    menu_threads[k] = id;
+    return k;
+}
 static double idle_since;
 
 /* ---- what the core says ---- */
@@ -149,12 +163,14 @@ static void build(void) {
         snprintf(text[n].label, sizeof text[n].label, "● %s", TRS(tray_waiting, TN("n", nw)));
         ROW(.label = text[n].label);
         int shown = 0;
+        bool taken[THREAD_SLOTS] = { false };
         for (int i = 0; i < nth && n < MENU_MAX - 1; i++) {
             if (th[i].waiting <= 0 || th[i].sub || th[i].archived) continue;
             if (shown == GROUP_ROWS) { snprintf(text[n].label, sizeof text[n].label, "%s", TRS(tray_more, TN("n", nw - GROUP_ROWS))); ROW(.label = text[n].label, .id = ID_MORE, .child = true); break; }
             middle_cut(th[i].title, text[n].label, sizeof text[n].label);
-            menu_threads[shown] = th[i].id;
-            ROW(.label = text[n].label, .id = ID_THREAD + shown, .child = true);
+            int k = thread_slot(th[i].id, taken);
+            taken[k] = true;
+            ROW(.label = text[n].label, .id = ID_THREAD + k, .child = true);
             shown++;
         }
     }
@@ -219,7 +235,7 @@ static bool confirm(const char *title, const char *text) {
 
 static void clicked(int id) {
     if (id == ID_OPEN || id == ID_MORE) open_window(NULL);
-    else if (id >= ID_THREAD && id < ID_THREAD + GROUP_ROWS) {
+    else if (id >= ID_THREAD && id < ID_THREAD + THREAD_SLOTS && menu_threads[id - ID_THREAD]) {
         char *arg = yc_printf("--open-thread=%lld", (long long)menu_threads[id - ID_THREAD]);
         open_window(arg);
         free(arg);

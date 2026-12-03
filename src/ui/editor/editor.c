@@ -289,12 +289,15 @@ static long scan_bracket(size_t at, char open, char close, bool forward) {
 
 /* the pair at the caret, smaller first; false none; cached until the caret or the text moves */
 static bool matching_bracket(size_t *a, size_t *b) {
+    static uint64_t seen_uid;   /* with the text: its address may be a closed file's, freed and given to the next one */
     static const yc_text *seen;
     static unsigned long version;
     static size_t at = (size_t)-1, ra, rb;
     static bool found;
     unsigned long v = yc_history_version(D.hist);
-    if (seen == D.text && version == v && at == D.caret) { *a = ra; *b = rb; return found; }
+    uint64_t uid = ed_doc_uid();
+    if (seen_uid == uid && seen == D.text && version == v && at == D.caret) { *a = ra; *b = rb; return found; }
+    seen_uid = uid;
     seen = D.text;
     version = v;
     at = D.caret;
@@ -785,26 +788,28 @@ bool ui_editor_input(cui_ctx *ui, const cui_input_event *e) {   /* to the editor
 
 /* the next (dir 1) or previous error or warning from the caret's line, around the end; the caret to it */
 static void problem_step(int dir) {
-    if (!D.text || !D.nsp) return;
+    int nsp;
+    const yc_problem *sp = ed_problems(&nsp);
+    if (!D.text || !nsp) return;
     size_t cl = yc_text_line_of(D.text, D.caret), cc = D.caret - yc_text_line_start(D.text, cl);
     int pick = -1;
     for (int pass = 0; pass < 2 && pick < 0; pass++)
-        for (int k = 0; k < D.nsp && pick < 0; k++) {
-            int i = dir > 0 ? k : D.nsp - 1 - k;
-            const yc_problem *pr = &D.sp[i];
+        for (int k = 0; k < nsp && pick < 0; k++) {
+            int i = dir > 0 ? k : nsp - 1 - k;
+            const yc_problem *pr = &sp[i];
             if (pr->level > YC_PROB_WARNING) continue;
             bool after = pr->line > cl || (pr->line == cl && pr->col > cc), before = pr->line < cl || (pr->line == cl && pr->col < cc);
             if (pass == 1 || (dir > 0 ? after : before)) pick = i;   /* the second pass: around the end */
         }
     if (pick < 0) return;
-    size_t at = yc_text_line_start(D.text, D.sp[pick].line) + D.sp[pick].col;
+    size_t at = yc_text_line_start(D.text, sp[pick].line) + sp[pick].col;
     if (at > yc_text_len(D.text)) at = yc_text_len(D.text);
     D.anchor = D.caret = at;
-    unfold_around(D.sp[pick].line);
+    unfold_around(sp[pick].line);
     D.reveal = true;
 }
 
-/* the hover card (the problem under the pointer): a copy of it, since the lint may replace D.sp while the card is up,
+/* the hover card (the problem under the pointer): a copy of it, since the lint may replace the problems while the card is up,
  * and the rectangle of its span, which the card is placed under and stays open for while the pointer is on it */
 static yc_problem hover_pr;
 static cui_rect hover_span;
@@ -827,8 +832,10 @@ static cui_rect problem_span(cui_ctx *ui, const yc_problem *pr) {
 
 /* self test: the middle of the first problem's span on screen (last frame's layout); false when none is shown */
 bool ui_editor_test_problem_point(cui_ctx *ui, float *x, float *y) {
-    if (!D.text || !D.nsp || !D.area.w) return false;
-    cui_rect s = problem_span(ui, &D.sp[0]);
+    int nsp;
+    const yc_problem *sp = ed_problems(&nsp);
+    if (!D.text || !nsp || !D.area.w) return false;
+    cui_rect s = problem_span(ui, &sp[0]);
     *x = s.x + s.w / 2; *y = s.y + s.h / 2;
     return true;
 }
@@ -1009,6 +1016,7 @@ typedef struct {
     int sticky_line[5];
     float sticky_y[5];
     int nsticky;
+    ed_doc *doc;                   /* the pane's document, given its folded chips' rectangles (the paint runs after ed moved on) */
 } editor_paint;
 
 static cui_color token_color(const yc_palette *p, int kind) {
@@ -1087,7 +1095,7 @@ static void paint_editor(cui_ctx *ui, cui_rect r, void *user) {
     float tx = r.x + e->gutter + UI_TEXT_PAD - e->sx;
     cui_rect text_clip = { r.x + e->gutter, r.y, r.w - e->gutter, r.h };   /* text scrolled sideways goes under the gutter */
     cui_push_clip(ui, r);
-    D.nchip_hit = 0;
+    e->doc->nchip_hit = 0;   /* (painted at the frame's end: ed may be another pane's by then) */
     bool fm_clipped = false;
     for (int i = 0; i < e->count; i++) {
         const drawn_line *dl = &e->lines[i];
@@ -1163,14 +1171,14 @@ static void paint_editor(cui_ctx *ui, cui_rect r, void *user) {
             x += cui_measure_text(ui, CUI_FONT_MONO, e->size, dl->text + u->start, u->len).width;
         }
         if (dl->folded) {   /* a chip with three dots after the line: click to open */
-            float cx = (float)round(x + D.cw);
+            float cx = (float)round(x + e->cw);
             cui_rect chip = { cx, y + 3, 22, e->lh - 6 };
             cui_vec2 mp = cui_mouse_pos(ui);
             cui_draw_rect(ui, chip, CUI_CORNERS(4), ui_c(p->selected_inactive));
             if (mp.x >= chip.x && mp.x < chip.x + chip.w && mp.y >= chip.y && mp.y < chip.y + chip.h) cui_draw_rect(ui, chip, CUI_CORNERS(4), ui_c(p->hover));
             float dy = (float)round(chip.y + chip.h / 2 - 1);
             for (int k = 0; k < 3; k++) cui_draw_rect(ui, (cui_rect){ chip.x + 6 + (float)k * 4, dy, 2, 2 }, CUI_CORNERS(1), ui_c(p->text_muted));
-            if (D.nchip_hit < 64) D.chip_hit[D.nchip_hit++] = (struct chip_hit){ chip, line };
+            if (e->doc->nchip_hit < 64) e->doc->chip_hit[e->doc->nchip_hit++] = (struct chip_hit){ chip, line };
         }
         if (line == e->link_line)   /* ⌘ over a link: underlined, a click follows it */
             cui_draw_rect(ui, (cui_rect){ tx + e->link_x0, y + e->lh - 3, fmaxf(e->link_x1 - e->link_x0, 2), 1 }, CUI_CORNERS(0), ui_c(p->accent));
@@ -1462,7 +1470,6 @@ static void editor_frame(cui_ctx *ui) {
         D.sx -= dx * lh * 2;
     }
     refresh_blocks();
-    ed_pick_problems();
     ed_complete_frame();
     ed_links_frame();   /* a followed link's #anchor or #L12 for this file */
     if (M.files.goto_line > 0 && !frame_idle) {
@@ -1559,6 +1566,7 @@ static void editor_frame(cui_ctx *ui) {
     e.lh = lh;
     e.gutter_hover = mouse.x >= D.area.x && mouse.x < D.area.x + gutter && mouse.y >= D.area.y && mouse.y < D.area.y + D.area.h;
     e.cw = D.cw;
+    e.doc = ed;
     e.gutter = gutter;
     e.size = size;
     e.sy = D.sy;
@@ -1648,6 +1656,8 @@ static void editor_frame(cui_ctx *ui) {
     const ui_marks *marks = D.map ? NULL : model_marks(D.root, D.path, frame_idle ? YC_PRIO_BACKGROUND : YC_PRIO_VISIBLE);
     static const ui_marks no_marks = { NULL, 0 };
     if (!marks) marks = &no_marks;   /* a mapped file (over EDIT_MAX): too large to be marked */
+    int lnsp;
+    const yc_problem *lsp = ed_problems(&lnsp);   /* for the rows only: the find bar collects the analysis below, which may free it */
     for (int i = 0; i < count; i++) {
         size_t ln = line_of_row(first + i);
         if (ln != prev_ln + (i ? 1 : 0) && total <= HUGE_LINES)   /* after a folded block: the state where this line starts */
@@ -1693,12 +1703,12 @@ static void editor_frame(cui_ctx *ui) {
             }
         dl->np = 0;   /* lint: the problems of this line (sorted by line: a binary search for its first) */
         dl->pdot = -1;
-        if (D.nsp) {
-            int lo = 0, hi = D.nsp;
-            while (lo < hi) { int mid = (lo + hi) / 2; if (D.sp[mid].line < ln) lo = mid + 1; else hi = mid; }
+        if (lnsp) {
+            int lo = 0, hi = lnsp;
+            while (lo < hi) { int mid = (lo + hi) / 2; if (lsp[mid].line < ln) lo = mid + 1; else hi = mid; }
             size_t ls = yc_text_line_start(D.text, ln), le = yc_text_line_end(D.text, ln);
-            for (int k = lo; k < D.nsp && D.sp[k].line == ln; k++) {
-                const yc_problem *pr = &D.sp[k];
+            for (int k = lo; k < lnsp && lsp[k].line == ln; k++) {
+                const yc_problem *pr = &lsp[k];
                 if (pr->level > YC_PROB_HINT) continue;   /* TODOs: the list's, not drawn */
                 if (pr->level <= YC_PROB_WARNING && (dl->pdot < 0 || pr->level < dl->pdot)) dl->pdot = pr->level;   /* (a hint: no dot) */
                 if (dl->np == 4) continue;
@@ -1816,7 +1826,9 @@ static void editor_frame(cui_ctx *ui) {
             kit_menu_separator(ui);
             if (kit_menu_item(ui, TR(cmd_format), .keys = UI_K_FORMAT, .disabled = !editable)) format_doc();
             bool any = false;   /* lint step 2: the problems shown, into the composer */
-            for (int k = 0; k < D.nsp && !any; k++) any = D.sp[k].level <= YC_PROB_WARNING;
+            int nsp;
+            const yc_problem *sp = ed_problems(&nsp);
+            for (int k = 0; k < nsp && !any; k++) any = sp[k].level <= YC_PROB_WARNING;
             if (kit_menu_item(ui, TR(editor_fix), .disabled = !any)) ed_fix_problems();
             kit_menu_separator(ui);
             if (kit_menu_item(ui, TR(cmd_cut), .keys = UI_K_CUT, .disabled = !editable)) copy_selection(true);
@@ -1836,15 +1848,17 @@ static void editor_frame(cui_ctx *ui) {
     if (r.hovered) cui_set_cursor(ui, e.link_line >= 0 ? CUI_CURSOR_HAND : over_bar || over_hbar || over_control(ui, r.rect) ? CUI_CURSOR_ARROW : CUI_CURSOR_TEXT);
     D.area = r.rect;
     pointer(ui, r, over_bar || over_hbar || D.hbar_drag);
-    if (r.hovered && D.nsp && !D.selecting) {   /* lint: the problem under the pointer opens its hover card */
+    int nsp;
+    const yc_problem *sp = ed_problems(&nsp);
+    if (r.hovered && nsp && !D.selecting) {   /* lint: the problem under the pointer opens its hover card */
         size_t at = at_point(ui, cui_mouse_pos(ui));
         size_t ln = yc_text_line_of(D.text, at), col = at - yc_text_line_start(D.text, ln);
-        for (int k = 0; k < D.nsp; k++) {
-            const yc_problem *pr = &D.sp[k];
+        for (int k = 0; k < nsp; k++) {
+            const yc_problem *pr = &sp[k];
             if (pr->line != ln || pr->level > YC_PROB_HINT) continue;
             size_t end = pr->len ? pr->col + pr->len : (size_t)-1;
             if (col + 1 < pr->col || col > end) continue;
-            hover_pr = *pr;   /* a copy: the lint may replace D.sp while the card is up */
+            hover_pr = *pr;   /* a copy: the lint may replace the problems while the card is up */
             hover_span = problem_span(ui, pr);
             hover_have = true;
             cui_popover_open(ui, "lint-card");
@@ -1920,13 +1934,17 @@ bool ui_editor_status(ui_doc_status *s) {
     memset(s, 0, sizeof *s);
     if (!D.text) return false;
     size_t line = yc_text_line_of(D.text, D.caret), ls = yc_text_line_start(D.text, line);
+    /* the caches below are keyed by the document's id with its text: a text's address alone may be a closed file's,
+     * since freed and given to the next one */
+    uint64_t uid = ed_doc_uid();
+    static uint64_t col_uid;
     static const yc_text *col_text;   /* U16: the column counted again only when the text, its version or the caret moved */
     static unsigned long col_ver;
     static size_t col_caret;
     static int col;
     unsigned long ver = D.hist ? yc_history_version(D.hist) : 0;
-    if (col_text != D.text || col_ver != ver || col_caret != D.caret) {
-        col_text = D.text; col_ver = ver; col_caret = D.caret;
+    if (col_uid != uid || col_text != D.text || col_ver != ver || col_caret != D.caret) {
+        col_uid = uid; col_text = D.text; col_ver = ver; col_caret = D.caret;
         char *head = yc_text_dup(D.text, ls, D.caret - ls);
         col = 0;
         for (const unsigned char *p = (const unsigned char *)head; *p; p++) col += (*p & 0xC0) != 0x80;
@@ -1937,14 +1955,17 @@ bool ui_editor_status(ui_doc_status *s) {
     s->selected = D.caret > D.anchor ? D.caret - D.anchor : D.anchor - D.caret;
     s->read_only = D.read_only || D.locked;
     s->can_lock = !D.read_only;   /* read only by its own state (too large): no switch */
-    for (int k = 0; k < D.nsp; k++) { s->errors += D.sp[k].level == YC_PROB_ERROR; s->warnings += D.sp[k].level == YC_PROB_WARNING; }
+    int nsp;   /* fetched here, not a pointer kept from the editor's build: that one may be freed since (see ed_problems) */
+    const yc_problem *sp = ed_problems(&nsp);
+    for (int k = 0; k < nsp; k++) { s->errors += sp[k].level == YC_PROB_ERROR; s->warnings += sp[k].level == YC_PROB_WARNING; }
     /* the line ending and the indent: worked out when the file opens (as Winc does), not on each key */
+    static uint64_t seen_uid;
     static const yc_text *seen_text;
     static bool crlf;
     static int found;
     const yc_language *lang0 = D.path ? yc_syn_detect(D.path) : NULL;
-    if (seen_text != D.text) {
-        seen_text = D.text;
+    if (seen_uid != uid || seen_text != D.text) {
+        seen_uid = uid; seen_text = D.text;
         size_t n = yc_text_lines(D.text), lines = n < 2000 ? n : 2000;
         crlf = false;
         for (size_t i = 0; i < lines && !crlf; i++) {
@@ -2141,7 +2162,7 @@ bool ui_editor_has_text(const char *s) {
 /* for the self test: find, replace every match, report how many were found and remain */
 /* self test: the find bar open on a query, its filter on or off */
 long ui_editor_find_runs(void) { return ed_find_runs; }
-int ui_editor_problems(const yc_problem **out) { *out = D.text ? D.sp : NULL; return D.text ? D.nsp : 0; }   /* the open file's, as shown */
+int ui_editor_problems(const yc_problem **out) { int n; *out = ed_problems(&n); return n; }   /* the open file's, as shown; borrowed (ed_problems) */
 const char *ui_editor_problem_text(const yc_problem *pr) { return ed_problem_text(pr); }
 void ui_editor_test_next_problem(void) { problem_step(1); }   /* self test: F8 */
 bool ui_editor_test_fix(void) { return ed_fix_problems(); }   /* self test: the menu's "Fix the problems" */   /* self test (U12): searches run */

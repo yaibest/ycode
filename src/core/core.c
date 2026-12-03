@@ -172,7 +172,7 @@ void yc_thread_delete(yc_thread *t) {
 void yc_remove_project(int64_t id) {
     for (yc_thread *x = CORE.threads, *nx; x; x = nx) {
         nx = x->next;
-        if (x->project == id) delete_thread(x);
+        if (x->project == id) { delete_thread(x); nx = CORE.threads; }   /* from the start: its sub-agents went with it, nx may be one */
     }
     for (yc_project **pp = &CORE.projects; *pp; pp = &(*pp)->next)
         if ((*pp)->id == id) {
@@ -1645,7 +1645,8 @@ static void core_main(void *arg) {
     yc_autos_load();
     yc_themes_start();   /* S6: <data>/themes made and watched */
     yc_wt_startup();   /* worktrees the last run left half made: rolled back */
-    for (yc_thread *t = CORE.threads, *n; t; t = n) { n = t->next; if (!t->parent) yc_prune_children(t->id); }   /* B9 */
+    /* B9. The next one is read after the pruning: it deletes t's children (never t), and one of them may be next */
+    for (yc_thread *t = CORE.threads; t; t = t->next) if (!t->parent) yc_prune_children(t->id);
     yc_attach_sweep();
     yc_provider_sweep();
     yc_settings_load();

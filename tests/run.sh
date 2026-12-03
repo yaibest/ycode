@@ -1591,12 +1591,13 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: findpanes docs=2 again=0" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    editor: two panes' find bars do not search each other again"
 else echo "FAIL  editor: two panes' find bars"; grep "selftest: findpanes\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
-# lint step 1: a C file with a "(" never closed: one error on the status bar, F8 goes to it (shot lint)
+# lint step 1: a C file with a "(" never closed: one error on the status bar, F8 goes to it (shot lint); the status bar
+# still counts it after the problems are replaced between the editor's build and the bar (a use after free once)
 printf 'int main(void) {\n    int x = 1;\n    return (x + 1;\n}\n' > "$WORK/proj/src/bad.c"
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=src/bad.c YCODE_SELFTEST_LINT=1 "$BIN" 2>&1)
 rm -f "$WORK/proj/src/bad.c"
-if grep -q "selftest: lint errors=1 at_line=4" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+if grep -q "selftest: lint errors=1 at_line=4 after_free=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    lint: a bracket left open, counted and gone to"
 else echo "FAIL  lint: a bracket left open"; grep "selftest: lint\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # lint hover card: the pointer on the problem opens its card (shot lint-card); the pointer off it closes the card

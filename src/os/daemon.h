@@ -29,6 +29,7 @@ char *yc_core_token(const char *data_dir);
 bool yc_pid_alive(int64_t pid);   /* a process with this id runs */
 int64_t yc_core_pid(const char *data_dir);   /* the core process's id from <data>/run/core.pid, 0 none */
 bool yc_pid_kill(int64_t pid);    /* ended at once (SIGKILL, TerminateProcess): a core that does not answer */
+bool yc_pid_runs_self(int64_t pid);   /* that process runs this one's executable (a pid read from a file may be another's since) */
 int64_t yc_self_pid(void);
 
 #endif

@@ -11,6 +11,7 @@
 #include "base/util.h"
 #include "os/win32.h"
 #include <stdbool.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -34,6 +35,7 @@ struct yc_pty {
     size_t in_bytes;
     bool in_stop;                 /* under lock: the writer ends */
     bool eof, exited, closing, finished;
+    bool stuck;                   /* a reader or writer thread did not end in time: p (its lock, its input) is never freed */
     bool paused;                  /* under lock: the reader stops (yc_pty_pause); never while ending, ConPTY must be drained */
     bool command;                 /* a command line run (a run configuration): busy while it runs */
     DWORD status;
@@ -123,6 +125,7 @@ static DWORD WINAPI closer_main(void *arg) {
 
 static void on_closed(uv_handle_t *h) {
     yc_pty *p = h->data;
+    if (p->stuck) return;   /* a thread may still take p->lock, read p->in_head: kept (a leak, said in finish) */
     uv_cond_destroy(&p->input);
     uv_cond_destroy(&p->resume);
     uv_mutex_destroy(&p->lock);
@@ -135,22 +138,30 @@ static void finish(yc_pty *p) {
     if (p->wait) UnregisterWaitEx(p->wait, INVALID_HANDLE_VALUE);
     DWORD code = (DWORD)-1;
     if (p->process) { GetExitCodeProcess(p->process, &code); CloseHandle(p->process); }
-    if (p->reader) { WaitForSingleObject(p->reader, 2000); CloseHandle(p->reader); }
+    bool reader_on = false, writer_on = false;   /* a thread not ended in time: what it uses is not freed under it */
+    if (p->reader) { reader_on = WaitForSingleObject(p->reader, 2000) != WAIT_OBJECT_0; CloseHandle(p->reader); }
     if (p->writer) {   /* told to end; one stuck in WriteFile is cancelled */
         uv_mutex_lock(&p->lock);
         p->in_stop = true;
         uv_cond_signal(&p->input);
         uv_mutex_unlock(&p->lock);
-        if (WaitForSingleObject(p->writer, 200) != WAIT_OBJECT_0) { CancelSynchronousIo(p->writer); WaitForSingleObject(p->writer, 2000); }
+        if (WaitForSingleObject(p->writer, 200) != WAIT_OBJECT_0) { CancelSynchronousIo(p->writer); writer_on = WaitForSingleObject(p->writer, 2000) != WAIT_OBJECT_0; }
         CloseHandle(p->writer);
     }
-    for (chunk *c = p->in_head, *n; c; c = n) { n = c->next; free(c); }
-    p->in_head = p->in_tail = NULL;
-    if (p->out_rd) CloseHandle(p->out_rd);
-    if (p->in_wr) CloseHandle(p->in_wr);
+    p->stuck = reader_on || writer_on;
+    if (p->stuck) fprintf(stderr, "ycode: a terminal's %s thread did not end; its state is kept\n", reader_on ? "reader" : "writer");
+    if (!writer_on) {
+        for (chunk *c = p->in_head, *n; c; c = n) { n = c->next; free(c); }
+        p->in_head = p->in_tail = NULL;
+    }
+    if (p->out_rd && !reader_on) CloseHandle(p->out_rd);   /* (a handle closed under a thread may be the next one's) */
+    if (p->in_wr && !writer_on) CloseHandle(p->in_wr);
     if (p->job) CloseHandle(p->job);
-    for (chunk *c = p->head, *n; c; c = n) { n = c->next; free(c); }
+    uv_mutex_lock(&p->lock);   /* (a reader still on appends to it) */
+    chunk *out = p->head;
     p->head = p->tail = NULL;
+    uv_mutex_unlock(&p->lock);
+    for (chunk *c = out, *n; c; c = n) { n = c->next; free(c); }
     if (p->h.on_exit) p->h.on_exit(p, (int)code, p->u);
     uv_close((uv_handle_t *)&p->async, on_closed);
 }

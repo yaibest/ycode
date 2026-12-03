@@ -143,12 +143,13 @@ static void entry_free(entry *e) {
     free(e);
 }
 
-/* over YC_RES_MAX: the unsubscribed key used longest ago, and not computing, goes */
-static void trim(void) {
+/* over YC_RES_MAX: the unsubscribed key used longest ago, and not computing, goes; never keep, the key being added
+ * (new, it has no clients and last_used 0 yet: it was the one freed, then returned and written, a use after free) */
+static void trim(const entry *keep) {
     while (nentries > YC_RES_MAX) {
         entry **worst = NULL;
         for (entry **pp = &entries; *pp; pp = &(*pp)->next)
-            if (!(*pp)->clients && !(*pp)->busy && (!worst || (*pp)->last_used < (*worst)->last_used)) worst = pp;
+            if (*pp != keep && !(*pp)->clients && !(*pp)->busy && (!worst || (*pp)->last_used < (*worst)->last_used)) worst = pp;
         if (!worst) return;
         entry *e = *worst;
         *worst = e->next;
@@ -183,7 +184,7 @@ static entry *find_or_add(yc_rkey key) {
     e->next = entries;
     entries = e;
     nentries++;
-    trim();
+    trim(e);
     return e;
 }
 

@@ -3709,12 +3709,25 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         }
         if (getenv("YCODE_SELFTEST_LINT") && yc_now() - S.step_t > 1.5) {
             /* lint step 1: the open file (src/bad.c, a "(" never closed on its line 3) has one error: the status bar's
-             * count, F8 to it, the wavy line (shot lint) */
-            static int phase, errors, line;
+             * count, F8 to it, the wavy line (shot lint). Then the problems freed between the editor's build and the
+             * status bar: an edit (its own problems shown from the next frame), another, and the symbols asked for
+             * (their analysis replaces the problems at once, a small text): the status read after that counts the new
+             * ones (the editor once kept a pointer to the old ones, a use after free, 2026-12-03) */
+            static int phase, errors, line, after_free = -1;
             static double at;
             ui_doc_status d;
             bool shown = ui_editor_status(&d);
             if (phase == 0) { at = yc_now(); phase = 1; break; }
+            if (phase == 4) { if (S.shot_pending) break; ui_editor_test_insert(0, " "); phase = 5; break; }   /* unsaved: the document's own problems */
+            if (phase == 5) {
+                ui_editor_test_insert(0, " ");
+                int ns;
+                ui_editor_symbols(&ns);
+                after_free = ui_editor_status(&d) ? d.errors : -1;
+                ui_editor_test_undo();
+                ui_editor_test_undo();
+                phase = 6; break;
+            }
             if (phase == 1) {
                 if (STILL_WAITING((!shown || d.errors < 1), at, 10)) break;
                 errors = d.errors;
@@ -3728,7 +3741,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             if (phase == 3) { if (yc_now() - at < 0.6) break; shot("lint"); phase = 4; break; }
             if (S.shot_pending) break;
-            fprintf(stderr, "selftest: lint errors=%d at_line=%d\n", errors, line);
+            fprintf(stderr, "selftest: lint errors=%d at_line=%d after_free=%d\n", errors, line, after_free);
             clear_env("YCODE_SELFTEST_LINT");
             S.step_t = yc_now() - 1.0;
             break;
