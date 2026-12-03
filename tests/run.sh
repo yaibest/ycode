@@ -1120,6 +1120,13 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: scrollfollow tick=1 small=1 back=1 streaming=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    scrolling up while a reply streams: the first wheel step and a trackpad take"
 else echo "FAIL  scrolling up while a reply streams"; grep "selftest: scrollfollow\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+# a turn as a real agent paces it (a thought, a sentence, a tool call, five times; then a markdown answer), followed: the view
+# never moves back down (cui_scroll_hold keeps what shrinks as room at the end; a new reply wraps at its width at once)
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_SCROLLHOLD=1 "$BIN" 2>&1)
+if grep -Eq "selftest: scrollhold frames=[1-9][0-9]* downs=0 worst=0 end=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    a followed turn never moves back down"
+else echo "FAIL  a followed turn never moves back down"; grep "selftest: scrollhold\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # C7: a turn of 1200 tool calls, the run ended right after it: the flushes write 500 a step, shutdown the rest; all
 # of them in the database after (sqlite3 counts them)
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \

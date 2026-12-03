@@ -2084,6 +2084,10 @@ static void items(cui_ctx *ui, ui_thread *t) {
     int turn = 0;
     t->built_lo = -1;
     if (t->at_bottom) cui_scroll_stick_end(ui);
+    /* while a turn runs the content never gets shorter (a run folding into its row, the "Thinking" line going, streamed
+     * markdown laid out again): what shrinks leaves room at the end instead of moving the followed view down and up again;
+     * once it is over the room eases away. Keyed by the thread: another one in this area starts with none */
+    cui_scroll_hold(ui, (cui_id)((uint64_t)t->id * 2654435761u), running);
     double now = cui_time(ui);
     bool waiting = false;
     int worked = 0;   /* the current turn's working time (its message's status: the index has it) */
