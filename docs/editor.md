@@ -82,7 +82,7 @@
 ## 相对引用、Markdown 链接、块内重命名和词补全（lint 第 5 步，2026-12-01）
 
 - `syntax/lint_refs.c`（纯）：`yc_lint_refs` 找出文件按相对路径指向的东西：C 系的 `#include "./x"`、`"../x"`（普通的 `"x.h"` 靠 `-I` 找，不知道，不查）；JS/TS 的 `from`、`import(`、`require(` 后面以 `./`、`../` 开头的字符串；Python 的 `from .mod import`（`from . import x` 不查：x 可能是名字）；Markdown 的 `[文字](路径)`、`![图](路径)`、`[id]: 路径`（代码块和代码段里的不算，带协议的、绝对路径不算）。同一文件里的 `#锚点` 在 `yc_lint` 里直接判：没有对应的标题（ATX、setext）或 `id=`/`name=` →“没有对应的标题”（警告）。锚点宽松比较：只留 ASCII 字母数字（小写）和非 ASCII 字节，去掉常见的中文标点，`%xx` 先解码，`-1`、`-2` 结尾的当作重复标题。
-- `core/fs/refs.c`（`yc_check_refs`，只在工作线程上）：在磁盘上找：include 原样；import 试扩展名（`.ts .tsx .d.ts .js .jsx .mjs .cjs .mts .cts .json .vue .svelte`）、`/index.*`、TypeScript ESM 的 `./x.js` → `x.ts`，去掉 `?raw` 这类后缀；Python 按点往上走，试 `.py`、`.pyi`、`/__init__.py`、目录（命名空间包）；Markdown 链接去掉 `#` 和 `?`、`%xx` 解码后看文件在不在，在而且是 `.md` 又带锚点时读它（每个文件最多读 20 个）看有没有那个标题。找不到 →“X 不存在”（警告）。`RK_PROBLEMS` 和一轮结束后的检查都跑它；一轮结束后的检查对旧文本也跑一遍，只报这一轮新弄坏的。
+- `core/fs/refs.c`（`yc_check_refs`，只在工作线程上）：在磁盘上找（候选位置来自 `syntax/suggest.c` 的 `yc_ref_candidates`，和编辑器打开链接用的是同一份）：include 原样；import 试扩展名（`.ts .tsx .d.ts .js .jsx .mjs .cjs .mts .cts .json .vue .svelte`）、`/index.*`、TypeScript ESM 的 `./x.js` → `x.ts`，去掉 `?raw` 这类后缀；Python 按点往上走，试 `.py`、`.pyi`、`/__init__.py`、目录（命名空间包）；Markdown 链接去掉 `#` 和 `?`、`%xx` 解码后看文件在不在，在而且是 `.md` 又带锚点时读它（每个文件最多读 20 个）看有没有那个标题。找不到 →“X 不存在”（警告）。`RK_PROBLEMS` 和一轮结束后的检查都跑它；一轮结束后的检查对旧文本也跑一遍，只报这一轮新弄坏的。
 - **块内重命名**（F2，`UI_K_RENAME`，`editor/complete.c`）：光标下的名字在包住它的最内层代码块里的每一处用法（`yc_usage_occurrences` + `yc_usages`）都选中成多光标，接着打字就一起改。顶层的名字不做（别的文件可能用它）。
 - **词补全**（设置“编辑器 > 显示 > 补全单词”，`editor.wordComplete`，默认关）：光标在行尾、前面是 2 个字符以上的词时，本文件里以它开头、更长的词里出现次数最多的那个，剩下的部分以暗色画在光标后；Tab 接受，Esc 收起（光标动了再出现）。词表随分析一起算（`ED_WANT_WORDS`，大文件在分析线程上），每个文档最多 2 万个不同的词。只在行尾显示，不盖住后面的字。
 - 测试：`test_lint` 的 step5（找引用、锚点、CRLF、在临时目录里的磁盘查找），**ycode 自己 `docs/` 里的相对链接和锚点必须全部找得到**（353 条）；`fuzz_lint` 加了 Markdown 和 `yc_lint_refs`、`yc_md_has_anchor`（跑出过一次空的末行越界，已修）；自测 RENAME（截图 `rename`）。
@@ -107,7 +107,15 @@
 - **按键和开合**：上下键、Page Up/Down 移动选中项，Tab 或回车接受，Esc 收起；Esc 收起后，在同一个词里继续打字不会再弹出，开始一个新词才会。列表跟着打字走：光标在没有编辑的情况下移动（点击、方向键）、执行编辑器命令（撤销、粘贴、保存等）、有多个光标、有选区、输入法在组字时，都会收起。列表开着时不画行尾的暗色词补全；两个设置都开着时，以列表为准。点击某一行会接受它，并把键盘焦点还给编辑器。
 - **上限**：最多保留 60 项（`SUG_MAX`），多出来的显示“还有 N 项”；可见 9 行，多了可以滚动；弹层宽 380，放不下时 CUI 会翻到光标上面（`cui_layout.c`）。只在选中项变化（签名变了）时重新排序：签名包括上下文、词表的指针、符号的版本、目录和索引的版本，不是每帧都排。
 - 词表的计数表跟着文本大小缩放（`complete.c`：至少 1024 格，最多 32768 格），小文件不再每次分析都 calloc 512 KB。
-- 测试：单元测试 `test_suggest`（每种上下文、习惯、锚点）；`fuzz_suggest`（种子在 `tests/fuzz/corpus/suggest/`）；自测 SUGGEST（`tests/run.sh` 登记，900×700 窗口）：函数名、Tab 接受；Python 相对导入、回车接受；Markdown 链接列出文件夹，选中 `pkg/` 后接着列出 `mod.py`；锚点；Esc；include 按文件名找到并按学到的根插入；ESM 的 `lib.ts` 插入成 `lib.js`。截图 `suggest-words`、`suggest-path`。
+- 测试（补全列表）：单元测试 `test_suggest`（每种上下文、习惯、锚点）；`fuzz_suggest`（种子在 `tests/fuzz/corpus/suggest/`）；自测 SUGGEST（`tests/run.sh` 登记，900×700 窗口）：函数名、Tab 接受；Python 相对导入、回车接受；Markdown 链接列出文件夹，选中 `pkg/` 后接着列出 `mod.py`；锚点；Esc；include 按文件名找到并按学到的根插入；ESM 的 `lib.ts` 插入成 `lib.js`。截图 `suggest-words`、`suggest-path`。
+
+## 打开链接和路径（2026-12-03）
+
+- **从哪里打开**：编辑器里按住 ⌘（其他平台是 Ctrl）点击，悬停时链接加下划线、指针变成手形；或者光标放在链接上按 F12（`UI_K_DEFINITION`：光标处有链接或路径就打开它，否则照旧找定义）；Markdown 预览里直接点击（`cui_markdown` 返回的 `link`；原来预览里点链接什么也不发生）。对话里 agent 回答中的链接还是一律交给浏览器（`chat.c` 的 `cui_app_open_url`），相对路径打不开；改成 `ui_open_link(ui, t->root, "", YC_PATH_LINK, false, r.link)` 就能打开文件，`path:12` 的处理已经在 `links.c` 里，等 `chat.c` 上另一处正在进行的改动提交后再接上。
+- **找出链接**（`syntax/suggest.c` 的 `yc_link_at`，纯函数，只看一行）：任何地方的 `http://`、`https://`（末尾的标点不算，自己配对的括号算）；Markdown 的 `[文字](目标)`、`![图](目标)`、`[id]: 目标`，点在文字上也算，`<带空格的路径>` 和 `"标题"` 会被处理；C 系的 `#include "..."`（`<...>` 不算）；JS/TS 的 import、require 里以 `./`、`../` 开头的路径（包名不算）；Python 的 `from .pkg.mod`；代码字符串里以 `./`、`../` 开头的路径。在注释里的只认网址。
+- **找文件**（`editor/links.c`）：网址交给系统浏览器（`cui_app_open_url`）。路径用 `yc_link_split` 拆出 `#锚点`、去掉 `?查询`、解码 `%xx`，再用 `yc_ref_candidates` 列出可能的位置。这份候选和 core 的检查（`core/fs/refs.c`，“X 不存在”的警告）是同一份：import 试的扩展名、`/index.*`、TypeScript ESM 里 `./x.js` 对应的 `x.ts`、Python 的点和包，**两边不会不一致**（`refs.c` 已经改成调用它）。哪个候选存在由文件夹的文件索引（`RK_FILEINDEX`）决定，UI 不读项目里的文件（R1）。索引还没到时最多等 3 秒（`LINK_WAIT`，每帧重试）；不是 git 仓库（索引为空）时直接打开第一个候选。裸 include 先按文件所在的文件夹找，再找路径以它结尾的任何文件。Markdown 里以 `/` 开头的链接从 root 开始找。`src/a.c:12`（以及 `:12:5`，agent 回答里常见的写法）本身不是文件时，打开 `src/a.c` 并跳到第 12 行。找不到时弹出提示：“X 是一个文件夹”，或“文件夹里没有 X”（git 忽略的文件也算找不到）。
+- **跳到锚点**：`#标题` 用 `yc_md_anchor_line`（`lint_refs.c`，和“没有对应的标题”这条检查用同一套宽松比较，`-1`、`-2` 后缀表示同名标题里的第几个）找到标题所在的行；GitHub 风格的 `#L12` 表示第 12 行。打开文件后，锚点最多等 5 秒（`ANCHOR_WAIT`），等到这个文件的编辑器或预览出现：编辑器把光标移到那一行，并把那一行滚到视口三分之一处；只开着预览时，预览滚到那一节并闪一下（和目录点击一样）。分栏时由编辑器跳，预览跟着同步滚动。
+- 测试：单元测试 `test_suggest` 的 `links`（网址、Markdown、各种代码里的路径、拆分、拼接、候选、锚点行）；`test_lint` 仍然要求 ycode 自己 `docs/` 里 353 条链接全部找得到（验证 `refs.c` 换用共享候选后没有变化）；`fuzz_suggest` 加了 `yc_link_at`、`yc_link_split`、`yc_path_join`、`yc_ref_candidates`；自测 LINKS（`tests/run.sh` 登记）：⌘ 点击跳到另一个文件的标题行；Markdown 链接打开 TS 文件，里面的 `./lib.js` 打开 `lib.ts`；Python 的 `from .util`；裸 include `"w.h"` 找到 `c/ui/w.h`；不存在的文件给出提示；预览里的 `#tail` 滚到那一节，`b.md#second-part` 打开 `b.md`。截图 `link-heading`、`link-preview`。没有覆盖：真实的鼠标 ⌘ 点击和悬停下划线（自测直接调用跟随函数），以及对话里的链接（还没接上）。
 
 ## CSV 和 TSV 显示成表格（F14，2026-12-01）
 

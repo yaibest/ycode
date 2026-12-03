@@ -3888,6 +3888,128 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.0;
             break;
         }
+        if (getenv("YCODE_SELFTEST_LINKS") && yc_now() - S.step_t > 1.5) {
+            /* following links (editor/links.c), in src/lk/ (tests/run.sh makes it): in docs/a.md ⌘-click on [to b](b.md#second-part)
+             * opens b.md at that heading's line; [code](../web/app.ts) opens it; there, './lib.js' opens lib.ts; py/a.py's
+             * "from .util" opens util.py; c/main.c's bare "w.h" opens c/ui/w.h; [gone](nope.md) is said missing; in the
+             * preview (a.md alone) a clicked "b.md#second-part" opens b.md, and a clicked "#tail" scrolls to that heading */
+            static int phase, heading, code, ts, py, inc, miss, preview, scrolled, f0, m0;
+            static double at;
+            ui_project *pr = t ? model_project(t->project) : NULL;
+            int64_t root = pr ? pr->root : t ? t->root : 0;
+            int f = 0, m = 0;
+            ui_links_test_counts(&f, &m);
+            if (phase == 0) {
+                if (!t) break;
+                ui_links_test_counts(&f0, &m0);
+                ui_tab_open_file(root, "src/lk/docs/a.md", false);
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {   /* a.md: to b.md's "Second part" (line 4) */
+                if (STILL_WAITING(!ui_editor_test_use("lk/docs/a.md"), at, 10)) break;
+                ui_editor_test_use("lk/docs/a.md");
+                ui_editor_test_follow(ui, 2, 3);
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {
+                bool there = ui_editor_test_use("lk/docs/b.md") && ui_editor_caret_line() == 4;
+                if (STILL_WAITING(!there, at, 8)) break;
+                heading = there;
+                if (yc_now() - at < 0.4) break;
+                shot("link-heading");
+                phase = 3; break;
+            }
+            if (phase == 3) {
+                if (S.shot_pending) break;
+                ui_tab_open_file(root, "src/lk/docs/a.md", false);
+                at = yc_now(); phase = 4; break;
+            }
+            if (phase == 4) {   /* [code](../web/app.ts) */
+                if (STILL_WAITING(!ui_editor_test_use("lk/docs/a.md"), at, 8)) break;
+                ui_editor_test_use("lk/docs/a.md");
+                ui_editor_test_follow(ui, 4, 3);
+                at = yc_now(); phase = 5; break;
+            }
+            if (phase == 5) {   /* then './lib.js' in it: lib.ts */
+                if (STILL_WAITING(!ui_editor_test_use("lk/web/app.ts"), at, 8)) break;
+                code = ui_editor_test_use("lk/web/app.ts");
+                if (code) ui_editor_test_follow(ui, 0, 22);
+                at = yc_now(); phase = 6; break;
+            }
+            if (phase == 6) {
+                if (STILL_WAITING(!ui_editor_test_use("lk/web/lib.ts"), at, 8)) break;
+                ts = ui_editor_test_use("lk/web/lib.ts");
+                ui_tab_open_file(root, "src/lk/py/a.py", false);
+                at = yc_now(); phase = 7; break;
+            }
+            if (phase == 7) {   /* from .util */
+                if (STILL_WAITING(!ui_editor_test_use("lk/py/a.py"), at, 8)) break;
+                ui_editor_test_use("lk/py/a.py");
+                ui_editor_test_follow(ui, 0, 7);
+                at = yc_now(); phase = 8; break;
+            }
+            if (phase == 8) {
+                if (STILL_WAITING(!ui_editor_test_use("lk/py/util.py"), at, 8)) break;
+                py = ui_editor_test_use("lk/py/util.py");
+                ui_tab_open_file(root, "src/lk/c/main.c", false);
+                at = yc_now(); phase = 9; break;
+            }
+            if (phase == 9) {   /* #include "w.h": found at c/ui/w.h */
+                if (STILL_WAITING(!ui_editor_test_use("lk/c/main.c"), at, 8)) break;
+                ui_editor_test_use("lk/c/main.c");
+                ui_editor_test_follow(ui, 0, 11);
+                at = yc_now(); phase = 10; break;
+            }
+            if (phase == 10) {
+                if (STILL_WAITING(!ui_editor_test_use("lk/c/ui/w.h"), at, 8)) break;
+                inc = ui_editor_test_use("lk/c/ui/w.h");
+                ui_tab_open_file(root, "src/lk/docs/a.md", false);
+                at = yc_now(); phase = 11; break;
+            }
+            if (phase == 11) {   /* [gone](nope.md): said missing, nothing opened */
+                if (STILL_WAITING(!ui_editor_test_use("lk/docs/a.md"), at, 8)) break;
+                ui_editor_test_use("lk/docs/a.md");
+                ui_editor_test_follow(ui, 5, 3);
+                at = yc_now(); phase = 12; break;
+            }
+            if (phase == 12) {
+                if (STILL_WAITING(m == m0, at, 5)) break;
+                miss = m == m0 + 1 && ui_editor_test_use("lk/docs/a.md");
+                ui_tab *tab = ui_tab_active();
+                if (tab && tab->kind == TAB_FILE) tab->mode = FILE_MODE_PREVIEW;
+                at = yc_now(); phase = 13; break;
+            }
+            if (phase == 13) {   /* the preview alone: a clicked "#tail" scrolls to that heading */
+                if (yc_now() - at < 0.8) break;
+                ui_markdown_test_link("#tail");
+                at = yc_now(); phase = 14; break;
+            }
+            if (phase == 14) {
+                if (STILL_WAITING(ui_markdown_test_flashed() < 0, at, 5)) break;
+                scrolled = ui_markdown_test_flashed() >= 0;
+                if (yc_now() - at < 0.6) break;
+                shot("link-preview");
+                phase = 15; break;
+            }
+            if (phase == 15) {   /* a clicked "b.md#second-part": b.md opened */
+                if (S.shot_pending) break;
+                ui_markdown_test_link("b.md#second-part");
+                at = yc_now(); phase = 16; break;
+            }
+            if (phase == 16) {
+                ui_tab *tab = ui_tab_active();
+                bool there = tab && tab->kind == TAB_FILE && tab->path && strstr(tab->path, "lk/docs/b.md");
+                if (STILL_WAITING(!there, at, 8)) break;
+                preview = there;
+                phase = 20; break;
+            }
+            for (int i = 0; i < M.ntabs; i++) if (M.tabs[i].kind == TAB_FILE) M.tabs[i].mode = FILE_MODE_SOURCE;
+            fprintf(stderr, "selftest: links heading=%d code=%d ts=%d py=%d include=%d missing=%d preview_anchor=%d preview_link=%d followed=%d\n",
+                    heading, code, ts, py, inc, miss, scrolled, preview, f - f0);
+            clear_env("YCODE_SELFTEST_LINKS");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_RENAME") && yc_now() - S.step_t > 1.5) {
             /* lint step 5: in src/ren.py, F2 on "size" selects its 3 uses in the function, typing renames them all; then
              * word completion (the setting on): "to" at a line's end shows "tal" (total), Tab takes it (shot rename) */

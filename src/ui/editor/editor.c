@@ -920,7 +920,7 @@ static bool editor_input(cui_ctx *ui, const cui_input_event *e) {
     case UI_K_FORMAT: format_doc(); return true;
     case UI_K_REPLACE: find_open(true); return true;
     case UI_K_FIND: find_open(false); return true;
-    case UI_K_DEFINITION: ui_nav_find(D.ui, false); return true;
+    case UI_K_DEFINITION: if (!ed_follow_link(ui, D.caret)) ui_nav_find(D.ui, false); return true;   /* a link or a path: opened */
     case UI_K_USAGES: ui_nav_find(D.ui, true); return true;
     case UI_K_NEXT_PROBLEM: problem_step(1); return true;
     case UI_K_PREV_PROBLEM: problem_step(-1); return true;
@@ -1002,6 +1002,8 @@ typedef struct {
     float caret_px, caret_py;      /* where the primary caret is drawn, from the canvas's corner (it may be sliding) */
     char preedit[256];
     char ghost[128];               /* word completion's rest of the word after the caret, dim */
+    int link_line;                 /* ⌘ held over a link: its line, underlined from link_x0 to link_x1 (text x); -1 none */
+    float link_x0, link_x1;
     bool gutter_hover;             /* the pointer over the gutter: the fold arrows show */
     drawn_line *sticky;            /* the blocks' first lines pinned at the top (Winc's sticky scroll), outermost first */
     int sticky_line[5];
@@ -1170,6 +1172,8 @@ static void paint_editor(cui_ctx *ui, cui_rect r, void *user) {
             for (int k = 0; k < 3; k++) cui_draw_rect(ui, (cui_rect){ chip.x + 6 + (float)k * 4, dy, 2, 2 }, CUI_CORNERS(1), ui_c(p->text_muted));
             if (D.nchip_hit < 64) D.chip_hit[D.nchip_hit++] = (struct chip_hit){ chip, line };
         }
+        if (line == e->link_line)   /* ⌘ over a link: underlined, a click follows it */
+            cui_draw_rect(ui, (cui_rect){ tx + e->link_x0, y + e->lh - 3, fmaxf(e->link_x1 - e->link_x0, 2), 1 }, CUI_CORNERS(0), ui_c(p->accent));
         for (int k = 0; k < dl->np; k++) {   /* lint: a wavy line under the problem, its level's color; a hint dotted, dim */
             if (dl->plevel[k] == YC_PROB_HINT) {
                 float hy = y + e->lh - 2, x0 = tx + dl->px0[k], x1 = tx + fmaxf(dl->px1[k], dl->px0[k] + 4);
@@ -1314,6 +1318,7 @@ static void pointer(cui_ctx *ui, cui_canvas_result r, bool over_bar) {
         }
         size_t at = at_point(ui, m);
         bool extend = (cui_key_mods(ui) & CUI_MOD_SHIFT) != 0;
+        if ((cui_key_mods(ui) & CUI_MOD_PRIMARY) && !extend && D.clicks == 1 && ed_follow_link(ui, at)) return;   /* ⌘-click: a link followed */
         if ((cui_key_mods(ui) & CUI_MOD_ALT) && D.clicks == 1 && D.nex < MAX_CURSORS) {   /* ⌥-click: one more caret */
             D.ex[D.nex++] = (struct ed_cursor){ D.anchor, D.caret, D.want_x };
             D.anchor = D.caret = at;
@@ -1459,6 +1464,7 @@ static void editor_frame(cui_ctx *ui) {
     refresh_blocks();
     ed_pick_problems();
     ed_complete_frame();
+    ed_links_frame();   /* a followed link's #anchor or #L12 for this file */
     if (M.files.goto_line > 0 && !frame_idle) {
         unfold_around((size_t)(M.files.goto_line - 1));
         D.sy = (double)row_of((size_t)(M.files.goto_line - 1)) * lh - D.area.h / 3;
@@ -1585,6 +1591,18 @@ static void editor_frame(cui_ctx *ui) {
         e.pulse = 1 - ui_clock_linear(ui, D.pulse);
     }
     e.caret_x = caret_x;
+    e.link_line = -1;
+    if ((cui_key_mods(ui) & CUI_MOD_PRIMARY) && !frame_idle && mouse.x >= D.area.x + gutter && mouse.x < D.area.x + D.area.w &&
+        mouse.y >= D.area.y && mouse.y < D.area.y + D.area.h && !D.selecting) {   /* ⌘ held over a link: underlined (last frame's layout) */
+        size_t at = at_point(ui, mouse), ls = 0;
+        yc_link k;
+        if (ed_link_at(at, &k, &ls)) {
+            size_t ln = yc_text_line_of(D.text, at);
+            e.link_line = (int)ln;
+            e.link_x0 = x_in_line(ui, ln, ls + k.start);
+            e.link_x1 = x_in_line(ui, ln, ls + k.start + k.len);
+        }
+    }
     double now = cui_time(ui);
     {
         bool scrolled = D.sy != D.last_sy;
@@ -1815,7 +1833,7 @@ static void editor_frame(cui_ctx *ui) {
     static int test_focus = -1;   /* (asked once) */
     if (test_focus < 0) test_focus = getenv("YCODE_SELFTEST_PIXEL") || getenv("YCODE_SELFTEST_FOCUS");
     D.focused = cui_focused_id(ui) == id && (cui_window_focused(ui) || test_focus);   /* hidden test windows have no focus */
-    if (r.hovered) cui_set_cursor(ui, over_bar || over_hbar || over_control(ui, r.rect) ? CUI_CURSOR_ARROW : CUI_CURSOR_TEXT);
+    if (r.hovered) cui_set_cursor(ui, e.link_line >= 0 ? CUI_CURSOR_HAND : over_bar || over_hbar || over_control(ui, r.rect) ? CUI_CURSOR_ARROW : CUI_CURSOR_TEXT);
     D.area = r.rect;
     pointer(ui, r, over_bar || over_hbar || D.hbar_drag);
     if (r.hovered && D.nsp && !D.selecting) {   /* lint: the problem under the pointer opens its hover card */

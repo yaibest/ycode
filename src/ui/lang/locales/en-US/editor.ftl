@@ -32,6 +32,9 @@ editor-problem-level-hint = Hint
 editor-problem-head = { $level } · { $source }
 # the completion list: what a row is, at its right
 editor-suggest-word = word
+# a followed link (Cmd+click, F12, the preview) whose file is not among the folder's files
+editor-link-missing = { $path } is not among this folder's files
+editor-link-folder = { $path } is a folder
 editor-suggest-keyword = keyword
 editor-suggest-builtin = built-in
 editor-suggest-function = function

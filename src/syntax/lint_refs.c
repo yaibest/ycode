@@ -195,9 +195,9 @@ static size_t anchor_norm(const char *s, size_t n, char *out, size_t cap) {
     return o;
 }
 
-typedef struct { char *text; size_t len, cap; uint32_t *off; int n; } anchor_list;
+typedef struct { char *text; size_t len, cap; uint32_t *off, *line; int n; } anchor_list;   /* line: each one's, from 0 */
 
-static void anchor_add(anchor_list *a, const char *s, size_t n) {
+static void anchor_add(anchor_list *a, const char *s, size_t n, uint32_t line) {
     if (a->n >= ANCHORS_MAX) return;
     char norm[512];
     size_t k = anchor_norm(s, n, norm, sizeof norm);
@@ -207,6 +207,8 @@ static void anchor_add(anchor_list *a, const char *s, size_t n) {
         if (!a->text) abort();
     }
     if (!a->off && !(a->off = malloc(sizeof *a->off * ANCHORS_MAX))) abort();
+    if (!a->line && !(a->line = malloc(sizeof *a->line * ANCHORS_MAX))) abort();
+    a->line[a->n] = line;
     a->off[a->n++] = (uint32_t)a->len;
     memcpy(a->text + a->len, norm, k + 1);
     a->len += k + 1;
@@ -217,7 +219,8 @@ static void anchors_of(const char *t, size_t n, anchor_list *a) {
     bool fence = false;
     const char *prev = NULL;
     size_t prev_len = 0;
-    for (size_t at = 0; at < n;) {
+    uint32_t line = 0;
+    for (size_t at = 0; at < n; line++) {
         const char *ls = t + at;
         const char *nl = memchr(ls, '\n', n - at);
         size_t full = nl ? (size_t)(nl - ls) : n - at, len = full;
@@ -232,19 +235,19 @@ static void anchors_of(const char *t, size_t n, anchor_list *a) {
                 if (h - i <= 6 && (h == len || ls[h] == ' ')) {
                     size_t e = len;
                     while (e > h && (ls[e - 1] == '#' || ls[e - 1] == ' ')) e--;
-                    anchor_add(a, ls + h, e > h ? e - h : 0);
+                    anchor_add(a, ls + h, e > h ? e - h : 0, line);
                 }
             } else if (prev && prev_len && len - i >= 2 && (ls[i] == '=' || ls[i] == '-')) {   /* a setext heading's underline */
                 size_t j = i;
                 while (j < len && ls[j] == ls[i]) j++;
-                if (j == len) anchor_add(a, prev, prev_len);
+                if (j == len) anchor_add(a, prev, prev_len, line ? line - 1 : 0);
             }
             for (size_t j = 0; j + 4 < len; j++) {   /* id="x", name="x" */
                 size_t w = !strncmp(ls + j, "id=\"", 4) ? 4 : j + 6 < len && !strncmp(ls + j, "name=\"", 6) ? 6 : 0;
                 if (!w || (j && ls[j - 1] != ' ')) continue;
                 size_t b = j + w, e = b;
                 while (e < len && ls[e] != '"') e++;
-                anchor_add(a, ls + b, e - b);
+                anchor_add(a, ls + b, e - b, line);
                 j = e;
             }
         }
@@ -255,19 +258,29 @@ static void anchors_of(const char *t, size_t n, anchor_list *a) {
     }
 }
 
-static bool anchor_in(const anchor_list *a, const char *anchor, size_t n) {
-    if (a->n >= ANCHORS_MAX) return true;   /* (too many to know) */
+/* the anchor's index among a's, -1 none (-2: empty, or too many to know) */
+static int anchor_find(const anchor_list *a, const char *anchor, size_t n) {
     char norm[512];
     size_t k = anchor_norm(anchor, n, norm, sizeof norm);
-    if (!k) return true;
-    for (int i = 0; i < a->n; i++) if (!strcmp(a->text + a->off[i], norm)) return true;
+    if (!k) return -2;
+    for (int i = 0; i < a->n; i++) if (!strcmp(a->text + a->off[i], norm)) return i;
     size_t d = n;   /* a heading's second time: "-1", "-2" (normalized: the digits at its end) */
     while (d && anchor[d - 1] >= '0' && anchor[d - 1] <= '9') d--;
     if (d < n && d && anchor[d - 1] == '-') {
+        int nth = 0;
+        for (size_t i = d; i < n; i++) nth = nth * 10 + (anchor[i] - '0');
         k = anchor_norm(anchor, d - 1, norm, sizeof norm);
-        for (int i = 0; i < a->n; i++) if (!strcmp(a->text + a->off[i], norm)) return true;
+        int seen = 0, first = -1;
+        for (int i = 0; i < a->n; i++)
+            if (!strcmp(a->text + a->off[i], norm)) { if (first < 0) first = i; if (seen++ == nth) return i; }
+        if (first >= 0) return first;
     }
-    return false;
+    return a->n >= ANCHORS_MAX ? -2 : -1;
+}
+
+static bool anchor_in(const anchor_list *a, const char *anchor, size_t n) {
+    if (a->n >= ANCHORS_MAX) return true;   /* (too many to know) */
+    return anchor_find(a, anchor, n) != -1;
 }
 
 bool yc_md_has_anchor(const char *text, size_t n, const char *anchor) {
@@ -276,7 +289,19 @@ bool yc_md_has_anchor(const char *text, size_t n, const char *anchor) {
     bool in = anchor_in(&a, anchor, strlen(anchor));
     free(a.text);
     free(a.off);
+    free(a.line);
     return in;
+}
+
+int yc_md_anchor_line(const char *text, size_t n, const char *anchor) {
+    anchor_list a = { 0 };
+    anchors_of(text, n, &a);
+    int i = anchor_find(&a, anchor, strlen(anchor));
+    int line = i >= 0 ? (int)a.line[i] : -1;
+    free(a.text);
+    free(a.off);
+    free(a.line);
+    return line;
 }
 
 /* the rule within one Markdown file: [x](#anchor) with no such heading here (warning) */
@@ -295,5 +320,6 @@ void yc_lint_md_anchors(const char *text, size_t n, const yc_language *lang, yc_
     }
     free(a.text);
     free(a.off);
+    free(a.line);
     free(refs);
 }

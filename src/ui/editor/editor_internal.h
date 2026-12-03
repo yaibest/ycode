@@ -4,6 +4,7 @@
 #define YC_EDITOR_INTERNAL_H
 
 #include "syntax/lint.h"
+#include "syntax/suggest.h"
 
 #include "text/searchmatch.h"
 #include "os/filemap.h"
@@ -214,6 +215,10 @@ bool ed_suggest_key(cui_ctx *ui, int key, int mods);
 void ed_suggest_frame(cui_ctx *ui);
 bool ed_suggest_shown(void);
 cui_rect ed_text_rect(cui_ctx *ui, size_t at);   /* editor.c: where the byte at is drawn (window coordinates) */
+/* links.c: the link at a byte; Cmd+click and F12 follow it; each frame an anchor waiting for this document */
+bool ed_link_at(size_t at, yc_link *out, size_t *line_start);
+bool ed_follow_link(cui_ctx *ui, size_t at);
+void ed_links_frame(void);
 bool ed_fix_problems(void);    /* edmenu.c: the problems into the composer of the folder's thread (not sent) */   /* analysis.c: sorted by line */
 /* text is taken (freed by the analysis); false: no thread (it was freed: work it out inline) */
 bool ed_an_submit(uint64_t uid, unsigned long ver, char *text, size_t n, const yc_language *lang, const yc_language *sym_lang,

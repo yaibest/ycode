@@ -51,4 +51,26 @@ void yc_suggest_habits_of(const char *text, size_t n, const yc_language *lang, y
  * kept); its length (cut at cap - 1) */
 size_t yc_md_slug(const char *heading, char *out, size_t cap);
 
+/* ---- following a link (the editor's Cmd+click and F12, the Markdown preview's links; ui/editor/links.c) ---- */
+enum { YC_LINK_NONE = 0, YC_LINK_URL, YC_LINK_PATH };
+typedef struct {
+    int kind;                       /* YC_LINK_* */
+    int style;                      /* PATH: YC_PATH_* (how it is looked for: yc_ref_candidates) */
+    bool bare;                      /* PATH: not from ./ or ../ (an include found by -I) */
+    uint32_t start, len;            /* its span in the line (a Markdown link: the whole [text](target)) */
+    char target[YC_SUG_PATH_MAX];   /* as written: an URL, a path (a link's with its #anchor), Python's ".pkg.mod" */
+} yc_link;
+/* the link or path at byte col of line: an URL anywhere (http, https); a Markdown link, image or [id]: line; C's
+ * #include "x"; a script's import './x'; Python's from .pkg; a string starting ./ or ../. false: none there */
+bool yc_link_at(const char *line, size_t n, size_t col, const yc_language *lang, yc_link *out);
+/* a link's target split: its path (the query cut, %xx decoded) and its anchor (after #, "" none) */
+void yc_link_split(const char *target, char *path, size_t pcap, char *anchor, size_t acap);
+/* dir + rel with . and .. taken out (a leading / kept); false past dir's top or the room. "" + "a" is "a" */
+bool yc_path_join(char *out, size_t cap, const char *dir, const char *rel);
+/* where a reference written in a file of folder dir may be, most likely first, the way the core's check looks for it
+ * (core/fs/refs.c uses these): a script's extensions and index files and TypeScript's x.js for x.ts, Python's dots
+ * and packages; anything else just the path. How many (cap at most) */
+#define YC_REF_CANDIDATES 32
+int yc_ref_candidates(int style, const char *dir, const char *target, char (*out)[YC_SUG_PATH_MAX], int cap);
+
 #endif

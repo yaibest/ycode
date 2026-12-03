@@ -11,6 +11,8 @@
  * heading is laid out is known from its box. */
 #include "ui/ui_internal.h"
 #include "ui/lang/tr.h"
+#include "syntax/suggest.h"
+#include "syntax/lint.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -481,6 +483,29 @@ int ui_markdown_test_inline_pictures(void) { return inline_shown; }
 
 int ui_markdown_test_pictures(void) { int n = 0; ui_pictures_bytes(&n); return n; }
 
+/* a link clicked in the preview: followed from its file (editor/links.c); the anchor of one followed to this file, the
+ * preview scrolled to its section (alone: in the split view the editor's caret goes there and the preview follows) */
+static char test_link[512];
+static int scroll_line = -1;   /* a heading's line to scroll to once its section is measured, -1 none */
+void ui_markdown_test_link(const char *href) { snprintf(test_link, sizeof test_link, "%s", href); }
+int ui_markdown_test_flashed(void) { return MD.flash; }
+
+static void link_frame(cui_ctx *ui, const char *text, size_t len, bool follow, int64_t root, const char *path) {
+    char anchor[256];
+    if (!follow && path && ui_link_anchor(root, path, true, anchor, sizeof anchor)) {
+        scroll_line = ui_link_line_anchor(anchor);
+        if (scroll_line < 0) scroll_line = yc_md_anchor_line(text, len, anchor);
+    }
+    if (scroll_line < 0 || !MD.n) return;
+    int pick = 0;   /* the last section starting at or before the line */
+    for (int i = 0; i < MD.n; i++) if (line_of_byte(MD.sec[i].from) <= (double)scroll_line) pick = i;
+    if (MD.h[pick] <= 0) { cui_request_wakeup(ui, 0); return; }   /* not laid out yet: next frame */
+    cui_scroll_to(ui, "md-preview", MD.y[pick] - 8 > 0 ? MD.y[pick] - 8 : 0);
+    MD.flash = pick;
+    MD.flash_clock = ui_clock_start(ui, TOC_FLASH);
+    scroll_line = -1;
+}
+
 void ui_markdown_preview(cui_ctx *ui, const char *text, size_t len, uint64_t key, bool follow, int64_t root, const char *path) {
     if (!text) { text = ""; len = 0; key = 1; }
     PC.root = root;   /* the pictures' folder: the file's */
@@ -515,6 +540,9 @@ void ui_markdown_preview(cui_ctx *ui, const char *text, size_t len, uint64_t key
     }
     if (test_jump >= 0) { cui_scroll_jump(ui, "md-preview", test_jump); test_jump = -1; cui_request_redraw(ui); }   /* seen next frame, as a person's move */
     if (follow) sync_scroll(ui, si, pad);   /* with last frame's anchors */
+    link_frame(ui, text, len, follow, root, path);
+    const char *clicked = NULL;   /* a link clicked in a section this frame */
+    if (test_link[0]) clicked = test_link;
     synced_y = si.y;
     MD.nanc = 0;
     cui_markdown_block blk[64];
@@ -542,9 +570,11 @@ void ui_markdown_preview(cui_ctx *ui, const char *text, size_t len, uint64_t key
                                 continue;
                             }
                             cui_box(ui, .id = id, .width = CUI_FILL, .pad_bottom = i + 1 < MD.n ? 12 : 0) {
-                                if (s->to > s->from)   /* (0 would mean "to the NUL") */
-                                    cui_markdown(ui, id, text + s->from, .length = (int)(s->to - s->from), .image = md_picture, .image_user = &PC, .inline_image = md_inline_picture, .inline_image_user = &PC,
-                                                 .code_block = md_code, .code_block_user = &PC);
+                                if (s->to > s->from) {   /* (0 would mean "to the NUL") */
+                                    cui_markdown_result mr = cui_markdown(ui, id, text + s->from, .length = (int)(s->to - s->from), .image = md_picture, .image_user = &PC,
+                                                                          .inline_image = md_inline_picture, .inline_image_user = &PC, .code_block = md_code, .code_block_user = &PC);
+                                    if (mr.link) clicked = mr.link;
+                                }
                                 if (follow) {   /* this section's blocks, as laid out last frame: anchors for next frame */
                                     int nb = s->to > s->from ? cui_markdown_blocks(ui, id, blk, 64) : 0;
                                     if (!nb) anchor(line_of_byte(s->from), MD.y[i]);
@@ -557,6 +587,12 @@ void ui_markdown_preview(cui_ctx *ui, const char *text, size_t len, uint64_t key
             }
         }
         if (follow && MD.n) anchor((double)MD.nls, MD.y[MD.n - 1] + MD.h[MD.n - 1]);   /* the end: past the last line */
+        if (clicked) {   /* (frame memory, or the test's: followed before it goes) */
+            char href[YC_SUG_PATH_MAX];
+            snprintf(href, sizeof href, "%s", clicked);
+            test_link[0] = 0;
+            ui_open_link(ui, root, path ? path : "", YC_PATH_LINK, false, href);
+        }
         if (has_toc && area.w > 0 && body_left >= TOC_ROOM) toc(ui, area, scroll_r, si, area.x + body_left, body_w, pad, pinned_fits);
     }
     (void)p;

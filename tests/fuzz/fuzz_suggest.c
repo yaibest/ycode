@@ -24,6 +24,18 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     yc_suggest_habits_of(text, n, lang, &h);
     if (h.nincludes < 0 || h.nincludes > YC_SUG_HABIT_INCLUDES) abort();
     for (int i = 0; i < h.nincludes; i++) if (!memchr(h.includes[i], 0, sizeof h.includes[i])) abort();
+    yc_link k;   /* the link at the caret: inside the line, its target ended; split, joined, its candidates ended */
+    if (yc_link_at(text, n, caret, lang, &k)) {
+        if (k.kind < YC_LINK_URL || k.kind > YC_LINK_PATH || k.start > n || k.start + k.len > n || !memchr(k.target, 0, sizeof k.target)) abort();
+        char path[YC_SUG_PATH_MAX], anchor[128], joined[YC_SUG_PATH_MAX];
+        yc_link_split(k.target, path, sizeof path, anchor, sizeof anchor);
+        if (!memchr(path, 0, sizeof path) || !memchr(anchor, 0, sizeof anchor)) abort();
+        if (yc_path_join(joined, sizeof joined, "src/a", path) && !memchr(joined, 0, sizeof joined)) abort();
+        static char cands[YC_REF_CANDIDATES][YC_SUG_PATH_MAX];
+        int nc = yc_ref_candidates(k.style, "src/a", k.target, cands, YC_REF_CANDIDATES);
+        if (nc < 0 || nc > YC_REF_CANDIDATES) abort();
+        for (int i = 0; i < nc; i++) if (!memchr(cands[i], 0, sizeof cands[i])) abort();
+    }
     char head[256], slug[64];
     size_t hn = n < sizeof head - 1 ? n : sizeof head - 1;
     memcpy(head, text, hn);

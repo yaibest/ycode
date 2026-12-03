@@ -39,5 +39,6 @@ enum { YC_REF_FILE = 1, YC_REF_MODULE, YC_REF_PYMOD, YC_REF_LINK };
 typedef struct { uint32_t line, col, len; uint8_t kind; char target[512]; } yc_lint_ref;
 int yc_lint_refs(const char *text, size_t n, const yc_language *lang, yc_lint_ref *out, int cap);
 bool yc_md_has_anchor(const char *text, size_t n, const char *anchor);   /* a heading or id= there (compared loosely) */
+int yc_md_anchor_line(const char *text, size_t n, const char *anchor);   /* its line (from 0, "x-1" the second x), -1 none */
 
 #endif

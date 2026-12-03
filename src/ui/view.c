@@ -308,6 +308,7 @@ void view_frame(cui_ctx *ui) {
     if (ui_layout_thread()) ui_window(ui, ui_threadpage_sidebar, ui_threadpage_main);
     else ui_window(ui, ui_sidebar, main_body);
     ui_reveal_frame(ui);
+    ui_links_frame(ui);   /* a followed link waiting for the folder's file index */
     ui_dialogs(ui);
     ui_bot_dialog(ui);
     ui_role_dialog(ui);   /* batch 8 */

@@ -4,6 +4,7 @@
  * Reads files: RK_PROBLEMS's worker and the turn's check, never the loop. */
 #include "core/fs/checkers.h"
 #include "base/util.h"
+#include "syntax/suggest.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -11,14 +12,15 @@
 #define REFS_MAX 512          /* references of a file looked at */
 #define ANCHOR_FILES 20       /* other Markdown files read for their anchors */
 
-static bool any_of(const char *base, const char *const *suffixes) {
-    for (int i = 0; suffixes[i]; i++) {
-        char *p = yc_printf("%s%s", base, suffixes[i]);
-        bool there = yc_file_exists(p);
-        free(p);
-        if (there) return true;
-    }
-    return false;
+/* one of the places the reference may be (syntax/suggest.c's, as the editor follows it) is there */
+static bool candidate_there(int style, const char *dir, const char *target) {
+    char (*c)[YC_SUG_PATH_MAX] = malloc(sizeof *c * YC_REF_CANDIDATES);
+    if (!c) abort();   /* small: fatal when it fails */
+    int n = yc_ref_candidates(style, dir, target, c, YC_REF_CANDIDATES);
+    bool there = false;
+    for (int i = 0; i < n && !there; i++) there = yc_file_exists(c[i]);
+    free(c);
+    return there;
 }
 
 static int hexval(char c) { return c >= '0' && c <= '9' ? c - '0' : (c | 32) >= 'a' && (c | 32) <= 'f' ? (c | 32) - 'a' + 10 : -1; }
@@ -31,43 +33,6 @@ static void url_decode(char *s) {
         else *o++ = *p;
     }
     *o = 0;
-}
-
-static bool module_there(const char *dir, const char *target) {
-    char spec[512];
-    snprintf(spec, sizeof spec, "%s", target);
-    spec[strcspn(spec, "?#")] = 0;   /* (vite's ?raw) */
-    char *base = yc_printf("%s/%s", dir, spec);
-    static const char *const EXTS[] = { "", ".ts", ".tsx", ".d.ts", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts", ".json", ".vue", ".svelte",
-                                        "/index.ts", "/index.tsx", "/index.js", "/index.jsx", "/index.mjs", "/index.d.ts", NULL };
-    bool there = any_of(base, EXTS);
-    size_t n = strlen(base);   /* ESM in TypeScript: "./x.js" is x.ts */
-    static const struct { const char *js; const char *const ts[3]; } SWAP[] = {
-        { ".js", { ".ts", ".tsx", NULL } }, { ".jsx", { ".tsx", NULL } }, { ".mjs", { ".mts", NULL } }, { ".cjs", { ".cts", NULL } } };
-    for (int i = 0; i < 4 && !there; i++) {
-        size_t el = strlen(SWAP[i].js);
-        if (n > el && !strcmp(base + n - el, SWAP[i].js)) {
-            base[n - el] = 0;
-            there = any_of(base, SWAP[i].ts);
-            base[n - el] = SWAP[i].js[0];
-        }
-    }
-    free(base);
-    return there;
-}
-
-static bool pymod_there(const char *dir, const char *target) {
-    size_t dots = 0;
-    while (target[dots] == '.') dots++;
-    char *base = yc_strdup(dir);
-    for (size_t i = 1; i < dots; i++) { char *s = strrchr(base, '/'); if (s && s != base) *s = 0; }
-    char *path = yc_printf("%s/%s", base, target + dots);
-    for (char *p = path + strlen(base) + 1; *p; p++) if (*p == '.') *p = '/';
-    static const char *const EXTS[] = { ".py", ".pyi", "/__init__.py", "", NULL };   /* ("": a namespace package's folder) */
-    bool there = any_of(path, EXTS);
-    free(base);
-    free(path);
-    return there;
 }
 
 int yc_check_refs(const char *root, const char *rel, const char *text, size_t len, const yc_language *lang, yc_problem *out, int cap) {
@@ -84,8 +49,8 @@ int yc_check_refs(const char *root, const char *rel, const char *text, size_t le
         char target[512];
         snprintf(target, sizeof target, "%s", r->target);
         if (r->kind == YC_REF_FILE) { char *p = yc_printf("%s/%s", dir, target); there = yc_file_exists(p); free(p); }
-        else if (r->kind == YC_REF_MODULE) there = module_there(dir, target);
-        else if (r->kind == YC_REF_PYMOD) there = pymod_there(dir, target);
+        else if (r->kind == YC_REF_MODULE) there = candidate_there(YC_PATH_MODULE, dir, target);
+        else if (r->kind == YC_REF_PYMOD) there = candidate_there(YC_PATH_PYMOD, dir, target);
         else if (r->kind == YC_REF_LINK) {
             if (target[0] == '#') continue;   /* (in this file: yc_lint's) */
             char *hash = strchr(target, '#');

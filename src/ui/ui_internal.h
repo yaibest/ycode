@@ -60,6 +60,7 @@
  *     edmenu.c    the context menu's actions
  *     complete.c  word completion (Tab), F2 rename in the block (lint step 5)
  *     suggest.c   the completion list under the caret: names, keywords, words, paths, anchors (Ctrl+Space)
+ *     links.c     following a link or a path: Cmd+click, F12, the Markdown preview's links
  *     docsync.c   a file changing on disk: one undoable step, merged with unsaved edits
  *     nav.c       go to definition, find usages
  *     mdpreview.c the Markdown preview: the text 880 at most, centered; its outline (dashes, a list on hover, pinned)
@@ -395,6 +396,16 @@ size_t ui_pictures_bytes(int *count);         /* self test: the textures' pixels
  * or the file's copy), 0 when none is known (it is hashed then) */
 /* follow: scrolled with the pane's editor (split view); root and path: the file's, its pictures' folder */
 void ui_markdown_preview(cui_ctx *ui, const char *text, size_t len, uint64_t key, bool follow, int64_t root, const char *path);
+/* editor/links.c: a link followed from a file (from: its path, "" the root): an URL to the browser, a path's file opened
+ * (style: syntax/suggest.h YC_PATH_*, how it is looked for), #anchor and #L12 gone to; once a frame for one waiting */
+void ui_open_link(cui_ctx *ui, int64_t root, const char *from, int style, bool bare, const char *target);
+void ui_links_frame(cui_ctx *ui);
+bool ui_link_anchor(int64_t root, const char *path, bool preview, char *anchor, size_t cap);   /* one waiting for this file */
+int ui_link_line_anchor(const char *anchor);   /* "L12": 11; -1 not one */
+void ui_links_test_counts(int *followed, int *missed);
+bool ui_editor_test_follow(cui_ctx *ui, int line, int col);   /* Cmd+click there: a link followed */
+void ui_markdown_test_link(const char *href);                 /* the preview's next frame as if this link was clicked */
+int ui_markdown_test_flashed(void);                           /* the section scrolled to and flashing, -1 none */
 int ui_markdown_test_pictures(void);   /* self test: pictures held as textures */
 int ui_markdown_test_inline_pictures(void);   /* self test: pictures drawn among words last frame (F10) */
 int ui_markdown_test_sync(double *editor_line, float *preview_y, double *line_there);   /* self test: times one side was set from the other */

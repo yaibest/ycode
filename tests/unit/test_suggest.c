@@ -2,9 +2,12 @@
 #include "unit.h"
 #include "syntax/suggest.h"
 #include "syntax/syntax.h"
+#include "syntax/lint.h"
+#include <stdlib.h>
 #include <string.h>
 
 static yc_suggest_ctx C;
+static void links(void);
 
 /* the context with the caret at the line's end (or at "|", taken out) */
 static int ctx(const char *line, const char *name) {
@@ -80,4 +83,71 @@ void test_suggest(void) {
     yc_md_slug("A_b-C", s, sizeof s);
     CHECK(!strcmp(s, "a_b-c"));
     CHECK(yc_md_slug("abcdef", s, 4) == 3 && !strcmp(s, "abc"));
+    links();
+}
+
+static yc_link K;
+static int link_at(const char *line, size_t col, const char *name) {   /* the link at col: its kind */
+    yc_link_at(line, strlen(line), col, yc_syn_detect(name), &K);
+    return K.kind;
+}
+
+static void links(void) {
+    /* URLs anywhere; the end's punctuation left out, a ( of its own kept */
+    CHECK(link_at("see https://example.com/a.", 8, "a.c") == YC_LINK_URL && !strcmp(K.target, "https://example.com/a") && K.start == 4);
+    CHECK(link_at("x (https://en.wikipedia.org/wiki/C_(language)) y", 10, "a.txt") == YC_LINK_URL &&
+          !strcmp(K.target, "https://en.wikipedia.org/wiki/C_(language)"));
+    CHECK(link_at("see https://example.com", 2, "a.c") == YC_LINK_NONE);
+    /* Markdown */
+    const char *md = "Read [the guide](docs/guide.md#setup \"Guide\") and ![pic](img/a.png).";
+    CHECK(link_at(md, 7, "a.md") == YC_LINK_PATH && K.style == YC_PATH_LINK && !strcmp(K.target, "docs/guide.md#setup") && K.start == 5);
+    CHECK(link_at(md, 55, "a.md") == YC_LINK_PATH && !strcmp(K.target, "img/a.png"));
+    CHECK(link_at(md, 1, "a.md") == YC_LINK_NONE);
+    CHECK(link_at("[x](<my file.md>)", 2, "a.md") == YC_LINK_PATH && !strcmp(K.target, "my file.md"));
+    CHECK(link_at("[x](https://a.b/c)", 2, "a.md") == YC_LINK_URL && !strcmp(K.target, "https://a.b/c"));
+    CHECK(link_at("[x](#top)", 1, "a.md") == YC_LINK_PATH && !strcmp(K.target, "#top"));
+    CHECK(link_at("[id]: ./notes/a.md", 10, "a.md") == YC_LINK_PATH && !strcmp(K.target, "./notes/a.md"));
+    CHECK(link_at("[[nested] x](a.md)", 3, "a.md") == YC_LINK_PATH && !strcmp(K.target, "a.md"));
+    /* code */
+    CHECK(link_at("#include \"ui/x.h\"", 12, "a.c") == YC_LINK_PATH && K.style == YC_PATH_INCLUDE && K.bare && !strcmp(K.target, "ui/x.h"));
+    CHECK(link_at("#include <stdio.h>", 12, "a.c") == YC_LINK_NONE);
+    CHECK(link_at("import { a } from './lib.js'", 22, "a.ts") == YC_LINK_PATH && K.style == YC_PATH_MODULE && !strcmp(K.target, "./lib.js"));
+    CHECK(link_at("import a from 'react'", 16, "a.ts") == YC_LINK_NONE);
+    CHECK(link_at("from ..pkg.mod import x", 8, "a.py") == YC_LINK_PATH && K.style == YC_PATH_PYMOD && !strcmp(K.target, "..pkg.mod"));
+    CHECK(link_at("open('./data/a.csv')", 9, "a.py") == YC_LINK_PATH && K.style == YC_PATH_PLAIN && !strcmp(K.target, "./data/a.csv"));
+    CHECK(link_at("x = 'plain' // './no.c'", 7, "a.js") == YC_LINK_NONE);
+    CHECK(link_at("y(); // './no.c'", 10, "a.c") == YC_LINK_NONE);
+    /* split */
+    char path[256], anchor[64];
+    yc_link_split("docs/my%20guide.md?raw#Set-up", path, sizeof path, anchor, sizeof anchor);
+    CHECK(!strcmp(path, "docs/my guide.md") && !strcmp(anchor, "Set-up"));
+    yc_link_split("#top", path, sizeof path, anchor, sizeof anchor);
+    CHECK(!path[0] && !strcmp(anchor, "top"));
+    /* join */
+    char j[256];
+    CHECK(yc_path_join(j, sizeof j, "src/ui", "../base/./x.h") && !strcmp(j, "src/base/x.h"));
+    CHECK(yc_path_join(j, sizeof j, "", "a/b") && !strcmp(j, "a/b"));
+    CHECK(yc_path_join(j, sizeof j, "src", "/docs/a.md") && !strcmp(j, "/docs/a.md"));   /* (a link from the root: its caller drops the /) */
+    CHECK(!yc_path_join(j, sizeof j, "src", "../../x"));
+    CHECK(yc_path_join(j, sizeof j, "/home/u/p/src", "../x.c") && !strcmp(j, "/home/u/p/x.c"));
+    /* candidates */
+    char (*c)[YC_SUG_PATH_MAX] = malloc(sizeof *c * YC_REF_CANDIDATES);
+    int n = yc_ref_candidates(YC_PATH_MODULE, "web", "./lib.js", c, YC_REF_CANDIDATES);
+    bool ts = false;
+    for (int i = 0; i < n; i++) ts |= !strcmp(c[i], "web/lib.ts");
+    CHECK(n > 10 && !strcmp(c[0], "web/lib.js") && ts);
+    n = yc_ref_candidates(YC_PATH_PYMOD, "src/app", "..pkg.mod", c, YC_REF_CANDIDATES);
+    CHECK(n == 4 && !strcmp(c[0], "src/pkg/mod.py") && !strcmp(c[2], "src/pkg/mod/__init__.py"));
+    n = yc_ref_candidates(YC_PATH_PYMOD, "src", ".util", c, YC_REF_CANDIDATES);
+    CHECK(n == 4 && !strcmp(c[0], "src/util.py"));
+    n = yc_ref_candidates(YC_PATH_LINK, "docs", "../README.md", c, YC_REF_CANDIDATES);
+    CHECK(n == 1 && !strcmp(c[0], "README.md"));
+    CHECK(yc_ref_candidates(YC_PATH_LINK, "", "../x", c, YC_REF_CANDIDATES) == 0);
+    free(c);
+    /* a heading's line, by its anchor */
+    const char *doc = "# Title\n\nText\n## Set up\nx\n## Set up\n\nOther\n-----\n";
+    CHECK(yc_md_anchor_line(doc, strlen(doc), "set-up") == 3);
+    CHECK(yc_md_anchor_line(doc, strlen(doc), "set-up-1") == 5);
+    CHECK(yc_md_anchor_line(doc, strlen(doc), "other") == 7);
+    CHECK(yc_md_anchor_line(doc, strlen(doc), "none") == -1);
 }

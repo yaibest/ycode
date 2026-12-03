@@ -203,7 +203,7 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
       YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_SETTINGS=1 "$BIN" 2>&1)
 out2=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_SETTINGS=1 "$BIN" 2>&1)
-if grep -q "selftest: settings stored=13 rows=11 found=4 sticky=0 lang=en-US shown=1" <<<"$out" && grep -q "selftest: settings stored=15 " <<<"$out2" \
+if grep -q "selftest: settings stored=13 rows=12 found=4 sticky=0 lang=en-US shown=1" <<<"$out" && grep -q "selftest: settings stored=15 " <<<"$out2" \
    && grep -q "selftest: passed" <<<"$out$out2" && ! grep -q Sanitizer <<<"$out$out2"
 then echo "ok    settings window"
 else echo "FAIL  settings window"; grep "selftest: settings\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out$out2" | head -5; keep_out $LINENO; fail=1; fi
@@ -1825,6 +1825,21 @@ rm -rf "$WORK/proj/src/sug"
 if grep -q "selftest: suggest words=1 took=1 pymod=1 pytook=1 path=1 deeper=1 anchor=1 esc=1 include=1 module=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    editor: the completion list (names, a relative import, a link's folders, an anchor, an include by name, an ESM import)"
 else echo "FAIL  editor: completion list"; grep "selftest: suggest\|Sanitizer\|gave up" <<<"$out" | head -4; keep_out $LINENO; fail=1; fi
+# following links: ⌘-click on a Markdown link to another file's heading, to a script; an import, a Python relative import, a
+# bare include; a missing one said; the preview's links (an anchor scrolled to, a file opened) (shots link-heading, link-preview)
+mkdir -p "$WORK/proj/src/lk/docs" "$WORK/proj/src/lk/web" "$WORK/proj/src/lk/py" "$WORK/proj/src/lk/c/ui"
+{ printf '# A\n\n[to b](b.md#second-part)\n[top](#a)\n[code](../web/app.ts)\n[gone](nope.md)\n\n'
+  for i in $(seq 1 80); do printf 'Line %s of the text.\n\n' "$i"; done; printf '## Tail\n\nThe end.\n'; } > "$WORK/proj/src/lk/docs/a.md"
+printf '# B\n\nintro\n\n## Second part\nhere\n' > "$WORK/proj/src/lk/docs/b.md"
+printf "import { x } from './lib.js'\n" > "$WORK/proj/src/lk/web/app.ts"; printf 'export const x = 1\n' > "$WORK/proj/src/lk/web/lib.ts"
+printf 'from .util import X\n' > "$WORK/proj/src/lk/py/a.py"; printf 'X = 1\n' > "$WORK/proj/src/lk/py/util.py"
+printf '#include "w.h"\n' > "$WORK/proj/src/lk/c/main.c"; printf '#pragma once\n' > "$WORK/proj/src/lk/c/ui/w.h"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_FOCUS=1 YCODE_SELFTEST_LINKS=1 "$BIN" 2>&1)
+rm -rf "$WORK/proj/src/lk"
+if grep -q "selftest: links heading=1 code=1 ts=1 py=1 include=1 missing=1 preview_anchor=1 preview_link=1 followed=7" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    editor: links followed (a heading in another file, imports, an include, the preview's)"
+else echo "FAIL  editor: following links"; grep "selftest: links\|Sanitizer\|gave up" <<<"$out" | head -4; keep_out $LINENO; fail=1; fi
 # batch 8 step 4 (J30): a fake home (the CLIs and ycode look for skills by HOME: never the person's): the shared folder's
 # skill, Claude's link to it, Codex's own; the Skills page lists two, the shared one seen by both (shot skills)
 FH="$WORK/home"; rm -rf "$FH"; mkdir -p "$FH/.agents/skills/pdf" "$FH/.claude/skills" "$FH/.codex/skills/own"

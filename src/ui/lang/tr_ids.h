@@ -733,6 +733,8 @@ enum {
     TR_editor_format_stale,
     TR_editor_formatted_already,
     TR_editor_keep_mine,
+    TR_editor_link_folder,
+    TR_editor_link_missing,
     TR_editor_next,
     TR_editor_not_regex,
     TR_editor_only_matches,

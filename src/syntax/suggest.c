@@ -7,6 +7,7 @@
  *   any code       a string starting ./ or ../ -> a path (PLAIN); in a string or a comment -> a word (only words)
  *   anywhere else  the word before the caret (starting with a digit: nothing) */
 #include "syntax/suggest.h"
+#include <stdio.h>
 #include <string.h>
 
 #define LINE_MAX_SCAN 4096   /* a caret further into its line than this: nothing offered (a minified file) */
@@ -291,4 +292,256 @@ size_t yc_md_slug(const char *heading, char *out, size_t cap) {
     }
     out[k] = 0;
     return k;
+}
+
+/* ---- following a link ---- */
+static bool url_char(char c) { return (unsigned char)c > 0x20 && !strchr("\"'<>`[]{}|\\^", c); }
+
+/* an URL around col: http:// or https:// to the first space or quote; a ) only when it closes one of its own (, and
+ * . , ; : ! ? at its end left out */
+static bool url_at(const char *line, size_t n, size_t col, yc_link *out) {
+    for (size_t i = 0; i + 7 < n; i++) {
+        size_t k = has_at(line, n, i, "https://") ? 8 : has_at(line, n, i, "http://") ? 7 : 0;
+        if (!k || (i && wordc((unsigned char)line[i - 1]))) continue;
+        size_t e = i + k;
+        int open = 0;
+        while (e < n && url_char(line[e])) {
+            if (line[e] == '(') open++;
+            else if (line[e] == ')') { if (!open) break; open--; }
+            e++;
+        }
+        while (e > i + k && strchr(".,;:!?", line[e - 1])) e--;
+        if (col >= i && col < e && e - i < YC_SUG_PATH_MAX) {
+            out->kind = YC_LINK_URL;
+            out->start = (uint32_t)i;
+            out->len = (uint32_t)(e - i);
+            memcpy(out->target, line + i, e - i);
+            out->target[e - i] = 0;
+            return true;
+        }
+        i = e;
+    }
+    return false;
+}
+
+/* a Markdown link's target (s, n): <...> or up to a title; an URL or a path */
+static bool put_target(const char *s, size_t n, yc_link *out) {
+    while (n && space(*s)) { s++; n--; }
+    while (n && space(s[n - 1])) n--;
+    if (n >= 2 && s[0] == '<' && s[n - 1] == '>') { s++; n -= 2; }   /* [x](<a b.md>) */
+    else {
+        size_t sp = 0;   /* [x](a.md "title") */
+        while (sp < n && !space(s[sp])) sp++;
+        n = sp;
+    }
+    if (!n || n >= YC_SUG_PATH_MAX) return false;
+    for (size_t i = 0; i < n; i++) if ((unsigned char)s[i] < 0x20) return false;
+    memcpy(out->target, s, n);
+    out->target[n] = 0;
+    bool url = false;
+    for (size_t i = 0; i + 2 < n && !url; i++) url = s[i] == ':' && s[i + 1] == '/' && s[i + 2] == '/';
+    out->kind = url || has_at(s, n, 0, "mailto:") ? YC_LINK_URL : YC_LINK_PATH;
+    out->style = YC_PATH_LINK;
+    return true;
+}
+
+static bool md_link_at(const char *line, size_t n, size_t col, yc_link *out) {
+    for (size_t i = 0; i + 1 < n; i++) {   /* [text](target): the [ before each "](" */
+        if (line[i] != ']' || line[i + 1] != '(') continue;
+        size_t e = i + 2, depth = 0;
+        while (e < n && (line[e] != ')' || depth)) { if (line[e] == '(') depth++; else if (line[e] == ')') depth--; e++; }
+        if (e >= n) return false;
+        size_t b = i;
+        int nest = 0;
+        bool opened = false;
+        while (b > 0) { b--; if (line[b] == ']') nest++; else if (line[b] == '[') { if (!nest) { opened = true; break; } nest--; } }
+        if (!opened) { i = e; continue; }
+        if (b > 0 && line[b - 1] == '!') b--;
+        if (col >= b && col <= e) {
+            if (!put_target(line + i + 2, e - i - 2, out)) return false;
+            out->start = (uint32_t)b;
+            out->len = (uint32_t)(e + 1 - b);
+            return true;
+        }
+        i = e;
+    }
+    size_t i = 0;   /* [id]: target */
+    while (i < n && i < 3 && line[i] == ' ') i++;
+    if (i < n && line[i] == '[') {
+        size_t k = i + 1;
+        while (k < n && line[k] != ']') k++;
+        if (k > i + 1 && k + 1 < n && line[k + 1] == ':' && col >= i && put_target(line + k + 2, n - k - 2, out)) {
+            out->start = (uint32_t)i;
+            out->len = (uint32_t)(n - i);
+            return true;
+        }
+    }
+    return false;
+}
+
+/* the string of a code line around col: its quote's byte and its end (the closing quote, or n); false: none, or col
+ * in a comment */
+static bool code_string_at(const char *line, size_t n, size_t col, const yc_language *lang, size_t *qs, size_t *qe) {
+    char q = 0;
+    size_t s = 0;
+    for (size_t i = 0; lang && i < n; i++) {
+        char c = line[i];
+        if (q) {
+            if (c == '\\') { i++; continue; }
+            if (c == q) { if (col > s && col <= i) { *qs = s; *qe = i; return true; } q = 0; }
+            continue;
+        }
+        if (i > col) return false;
+        bool lc = false;
+        for (const char *const *p = lang->line_comments; p && *p && !lc; p++) lc = has_at(line, n, i, *p);
+        if (lc) return false;
+        const yc_comment_pair *bc = NULL;
+        for (const yc_comment_pair *p = lang->block_comments; p && p->open && !bc; p++) if (has_at(line, n, i, p->open)) bc = p;
+        if (bc) {
+            size_t k = i + strlen(bc->open);
+            while (k < n && !has_at(line, n, k, bc->close)) k++;
+            size_t end = k < n ? k + strlen(bc->close) : n;
+            if (col >= i && col < end) return false;
+            i = end - 1;
+            continue;
+        }
+        if ((c == '"' && lang->double_quote_string) || (c == '\'' && lang->single_quote_string) || (c == '`' && lang->backtick_string)) { q = c; s = i; }
+    }
+    if (q && col > s) { *qs = s; *qe = n; return true; }
+    return false;
+}
+
+bool yc_link_at(const char *line, size_t n, size_t col, const yc_language *lang, yc_link *out) {
+    memset(out, 0, sizeof *out);
+    if (n > LINE_MAX_SCAN || col > n) return false;
+    if (url_at(line, n, col, out)) return true;
+    memset(out, 0, sizeof *out);
+    if (lang && (lang->markdown || lang_is(lang, "markdown"))) { if (md_link_at(line, n, col, out)) return true; memset(out, 0, sizeof *out); return false; }
+    size_t i = 0;   /* Python's from .pkg.mod */
+    while (i < n && space(line[i])) i++;
+    if (lang_is(lang, "python") && has_at(line, n, i, "from") && i + 4 < n && space(line[i + 4])) {
+        size_t m = i + 4;
+        while (m < n && space(line[m])) m++;
+        size_t e = m;
+        while (e < n && (wordc((unsigned char)line[e]) || line[e] == '.')) e++;
+        if (m < n && line[m] == '.' && col >= m && col <= e && e - m < YC_SUG_PATH_MAX) {
+            out->kind = YC_LINK_PATH;
+            out->style = YC_PATH_PYMOD;
+            out->start = (uint32_t)m;
+            out->len = (uint32_t)(e - m);
+            memcpy(out->target, line + m, e - m);
+            out->target[e - m] = 0;
+            return true;
+        }
+    }
+    size_t qs, qe;
+    if (!code_string_at(line, n, col, lang, &qs, &qe)) return false;
+    const char *s = line + qs + 1;
+    size_t sn = qe - qs - 1;
+    if (!sn || sn >= YC_SUG_PATH_MAX) return false;
+    for (size_t k = 0; k < sn; k++) if ((unsigned char)s[k] < 0x20) return false;
+    int style = -1;
+    size_t after;
+    if (c_like(lang) && c_directive(line, n, &after) && after == qs) style = YC_PATH_INCLUDE;
+    else if (js_like(lang) && line[qs] != '`' && js_import(line, qs)) { if (!rel_start(s, sn)) return false; style = YC_PATH_MODULE; }
+    else if (rel_start(s, sn)) style = YC_PATH_PLAIN;
+    if (style < 0) return false;
+    out->kind = YC_LINK_PATH;
+    out->style = style;
+    out->bare = !rel_start(s, sn) && s[0] != '/';
+    out->start = (uint32_t)qs;
+    out->len = (uint32_t)(qe < n ? qe - qs + 1 : qe - qs);
+    memcpy(out->target, s, sn);
+    out->target[sn] = 0;
+    return true;
+}
+
+static int hexval(char c) { return c >= '0' && c <= '9' ? c - '0' : (c | 32) >= 'a' && (c | 32) <= 'f' ? (c | 32) - 'a' + 10 : -1; }
+
+void yc_link_split(const char *target, char *path, size_t pcap, char *anchor, size_t acap) {
+    const char *hash = strchr(target, '#');
+    size_t pn = hash ? (size_t)(hash - target) : strlen(target), k = 0;
+    if (acap) snprintf(anchor, acap, "%s", hash ? hash + 1 : "");
+    for (size_t i = 0; i < pn && target[i] != '?' && k + 1 < pcap; i++) {
+        int hi, lo;
+        if (target[i] == '%' && i + 2 < pn && (hi = hexval(target[i + 1])) >= 0 && (lo = hexval(target[i + 2])) >= 0) { path[k++] = (char)(hi * 16 + lo); i += 2; }
+        else path[k++] = target[i];
+    }
+    if (pcap) path[k] = 0;
+}
+
+bool yc_path_join(char *out, size_t cap, const char *dir, const char *rel) {
+    char buf[1100];
+    if (rel[0] == '/') dir = "";
+    bool abs = rel[0] == '/' || dir[0] == '/';
+    int n = snprintf(buf, sizeof buf, "%s/%s", dir, rel);
+    if (n < 0 || (size_t)n >= sizeof buf || cap < 2) return false;
+    size_t k = 0;
+    if (abs) out[k++] = '/';
+    size_t top = k;
+    out[k] = 0;
+    for (char *seg = buf; seg;) {
+        char *slash = strchr(seg, '/');
+        if (slash) *slash = 0;
+        if (!strcmp(seg, "..")) {
+            if (k == top) return false;
+            while (k > top && out[k - 1] != '/') k--;
+            if (k > top) k--;
+            out[k] = 0;
+        } else if (seg[0] && strcmp(seg, ".")) {
+            size_t sl = strlen(seg);
+            if (k + sl + 2 > cap) return false;
+            if (k > top) out[k++] = '/';
+            memcpy(out + k, seg, sl + 1);
+            k += sl;
+        }
+        seg = slash ? slash + 1 : NULL;
+    }
+    return true;
+}
+
+static int cand_add(char (*out)[YC_SUG_PATH_MAX], int k, int cap, const char *base, const char *suffix) {
+    if (k >= cap || strlen(base) + strlen(suffix) >= YC_SUG_PATH_MAX) return k;
+    snprintf(out[k], YC_SUG_PATH_MAX, "%s%s", base, suffix);
+    return k + 1;
+}
+
+int yc_ref_candidates(int style, const char *dir, const char *target, char (*out)[YC_SUG_PATH_MAX], int cap) {
+    char base[YC_SUG_PATH_MAX];
+    int k = 0;
+    if (style == YC_PATH_PYMOD) {   /* ".pkg.mod": a dot the file's folder, each more one up; the rest's dots folders */
+        size_t dots = 0;
+        while (target[dots] == '.') dots++;
+        char rel[YC_SUG_PATH_MAX * 2];
+        size_t rn = 0;
+        for (size_t d = 1; d < dots && rn + 4 < sizeof rel; d++) { memcpy(rel + rn, "../", 3); rn += 3; }
+        for (const char *p = target + dots; *p && rn + 1 < sizeof rel; p++) rel[rn++] = *p == '.' ? '/' : *p;
+        rel[rn] = 0;
+        if (!yc_path_join(base, sizeof base, dir, rel)) return 0;
+        static const char *const PY[] = { ".py", ".pyi", "/__init__.py", "", NULL };   /* ("": a namespace package's folder) */
+        for (int i = 0; PY[i]; i++) k = cand_add(out, k, cap, base, PY[i]);
+        return k;
+    }
+    if (style == YC_PATH_MODULE) {
+        char spec[YC_SUG_PATH_MAX];
+        snprintf(spec, sizeof spec, "%s", target);
+        spec[strcspn(spec, "?#")] = 0;   /* (vite's ?raw) */
+        if (!yc_path_join(base, sizeof base, dir, spec)) return 0;
+        static const char *const EXTS[] = { "", ".ts", ".tsx", ".d.ts", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts", ".json", ".vue", ".svelte",
+                                            "/index.ts", "/index.tsx", "/index.js", "/index.jsx", "/index.mjs", "/index.d.ts", NULL };
+        for (int i = 0; EXTS[i]; i++) k = cand_add(out, k, cap, base, EXTS[i]);
+        static const struct { const char *js; const char *const ts[3]; } SWAP[] = {   /* ESM in TypeScript: "./x.js" is x.ts */
+            { ".js", { ".ts", ".tsx", NULL } }, { ".jsx", { ".tsx", NULL } }, { ".mjs", { ".mts", NULL } }, { ".cjs", { ".cts", NULL } } };
+        size_t n = strlen(base);
+        for (int i = 0; i < 4; i++) {
+            size_t el = strlen(SWAP[i].js);
+            if (n <= el || strcmp(base + n - el, SWAP[i].js)) continue;
+            base[n - el] = 0;
+            for (int j = 0; SWAP[i].ts[j]; j++) k = cand_add(out, k, cap, base, SWAP[i].ts[j]);
+            base[n - el] = SWAP[i].js[0];
+        }
+        return k;
+    }
+    if (!yc_path_join(base, sizeof base, dir, target)) return 0;
+    return cand_add(out, k, cap, base, "");
 }
