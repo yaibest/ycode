@@ -4,6 +4,7 @@
  * The conversation's tool rows and the approval card draw with these; an item without a detail is drawn as
  * before (views/chat.c). A detail is parsed once per version of its item (a few kept, oldest out). */
 #include "ui/ui_internal.h"
+#include <cui/cui_app.h>
 #include <yyjson.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -12,33 +13,38 @@
 #define YC_DETAIL_FILES_SHOWN 32   /* files drawn in a card: all a detail has (it keeps 32) */
 #define PARSED 24   /* details kept parsed: more than a screen of tool rows; past it the oldest goes */
 
-static struct { int64_t thread; int seq; uint64_t ver; yyjson_doc *doc; unsigned used; } parsed[PARSED];
+typedef struct { int64_t thread; int seq; uint64_t ver; yyjson_doc *doc; unsigned used; } parse_slot;
+static parse_slot details[PARSED], inputs[PARSED];   /* an item's detail; an opened one's input (its arguments as rows) */
 static unsigned parse_clock;
 
-static yyjson_val *detail_of(const ui_thread *t, const ui_item *it) {
-    if (!it || !it->loaded || !it->detail) return NULL;
+/* text (an item's detail or input) parsed, kept for the item's version: its root object, NULL when it is not one */
+static yyjson_val *parsed_of(parse_slot *slots, const ui_thread *t, const ui_item *it, const char *text) {
+    if (!it || !it->loaded || !text || !*text) return NULL;
     int free_slot = 0;
     for (int i = 0; i < PARSED; i++) {
-        if (parsed[i].doc && parsed[i].thread == t->id && parsed[i].seq == it->seq) {
-            if (parsed[i].ver == it->ver) { parsed[i].used = ++parse_clock; return yyjson_doc_get_root(parsed[i].doc); }
+        if (slots[i].doc && slots[i].thread == t->id && slots[i].seq == it->seq) {
+            if (slots[i].ver == it->ver) { slots[i].used = ++parse_clock; yyjson_val *r = yyjson_doc_get_root(slots[i].doc); return yyjson_is_obj(r) ? r : NULL; }
             free_slot = i;   /* an older version: this slot */
             break;
         }
-        if (parsed[i].used < parsed[free_slot].used) free_slot = i;
+        if (slots[i].used < slots[free_slot].used) free_slot = i;
     }
-    yyjson_doc_free(parsed[free_slot].doc);
-    parsed[free_slot].doc = yyjson_read(it->detail, strlen(it->detail), 0);
-    parsed[free_slot].thread = t->id;
-    parsed[free_slot].seq = it->seq;
-    parsed[free_slot].ver = it->ver;
-    parsed[free_slot].used = ++parse_clock;
-    yyjson_val *r = yyjson_doc_get_root(parsed[free_slot].doc);
+    yyjson_doc_free(slots[free_slot].doc);
+    slots[free_slot].doc = yyjson_read(text, strlen(text), 0);
+    slots[free_slot].thread = t->id;
+    slots[free_slot].seq = it->seq;
+    slots[free_slot].ver = it->ver;
+    slots[free_slot].used = ++parse_clock;
+    yyjson_val *r = yyjson_doc_get_root(slots[free_slot].doc);
     return yyjson_is_obj(r) ? r : NULL;
 }
 
+static yyjson_val *detail_of(const ui_thread *t, const ui_item *it) { return it ? parsed_of(details, t, it, it->detail) : NULL; }
+
 static const char *str(yyjson_val *o, const char *key) { return yyjson_get_str(yyjson_obj_get(o, key)); }
 
-static int drew_cmds, drew_diffs, drew_asks;   /* self test */
+static int drew_cmds, drew_diffs, drew_asks, drew_reads, drew_searches, drew_fetches, drew_inputs;   /* self test */
+void ui_tool_test_more(int *reads, int *searches, int *fetches, int *ins) { *reads = drew_reads; *searches = drew_searches; *fetches = drew_fetches; *ins = drew_inputs; }
 static float cmd_width;                        /* self test: the widest command block last laid out */
 float ui_tool_test_cmd_width(void) { return cmd_width; }
 void ui_tool_test_counts(int *cmds, int *diffs, int *asks) { *cmds = drew_cmds; *diffs = drew_diffs; *asks = drew_asks; }
@@ -55,6 +61,17 @@ bool ui_tool_sum(const ui_thread *t, const ui_item *it, ui_tool_summary *s) {
     if (yyjson_is_num(ex)) { s->exit_known = true; s->exit = (int)yyjson_get_num(ex); }
     s->ms = yyjson_is_num(ms) ? (long)yyjson_get_num(ms) : -1;
     s->interrupted = yyjson_get_bool(yyjson_obj_get(cmd, "interrupted"));
+    yyjson_val *rd = yyjson_obj_get(d, "read"), *se = yyjson_obj_get(d, "search"), *fe = yyjson_obj_get(d, "fetch");
+    s->read_path = str(rd, "path");
+    s->read_from = (long)yyjson_get_num(yyjson_obj_get(rd, "from"));
+    s->read_lines = (long)yyjson_get_num(yyjson_obj_get(rd, "lines"));
+    s->read_total = (long)yyjson_get_num(yyjson_obj_get(rd, "total"));
+    s->pattern = str(se, "pattern");
+    s->search_in = str(se, "in");
+    s->found = yyjson_is_num(yyjson_obj_get(se, "files")) ? (long)yyjson_get_num(yyjson_obj_get(se, "files")) : -1;
+    s->url = str(fe, "url");
+    s->query = str(fe, "query");
+    s->code = (int)yyjson_get_num(yyjson_obj_get(fe, "code"));
     size_t i, n;
     yyjson_val *f;
     yyjson_arr_foreach(yyjson_obj_get(d, "files"), i, n, f) {
@@ -124,13 +141,148 @@ static bool file_diffs(cui_ctx *ui, yyjson_val *d, int fold, size_t most) {
     return shown > 0;
 }
 
+/* a path inside the thread's folder opened in a tab, at a line (1 based; 0 its top); one outside it is not a link */
+static void open_at(const char *path, long line) {
+    if (!path || path[0] == '/' || path[0] == '~') return;
+    ui_files *F = &M.files;
+    free(F->reveal_path);
+    F->reveal_path = yc_strdup(path);
+    F->reveal_line = line > 0 ? (int)line : 1;
+    F->reveal_at = F->reveal_len = 0;
+    ui_tab_open_file(model_current_root(), path, true);
+}
+
+/* a path as a link when it opens (relative), else as text */
+static void path_link(cui_ctx *ui, const char *id, const char *label, const char *path, long line) {
+    if (path && path[0] != '/' && path[0] != '~') { if (kit_link(ui, id, label)) open_at(path, line); }
+    else kit_text(ui, label, .small = true, .mono = true, .anywhere = true, .fill = true);
+}
+
+/* items whose read content was asked for (a read's content is not shown until then) */
+#define REVEALED 32
+static struct { int64_t thread; int seq; } revealed[REVEALED];
+static int nrevealed;
+static bool is_revealed(const ui_thread *t, const ui_item *it) {
+    for (int i = 0; i < nrevealed; i++) if (revealed[i].thread == t->id && revealed[i].seq == it->seq) return true;
+    return false;
+}
+
+/* a read: its file and lines, a link to them; its content only when asked for */
+static bool read_body(cui_ctx *ui, const ui_thread *t, const ui_item *it, yyjson_val *rd, bool *output_too) {
+    const char *path = str(rd, "path");
+    if (!path) return false;
+    long from = (long)yyjson_get_num(yyjson_obj_get(rd, "from")), lines = (long)yyjson_get_num(yyjson_obj_get(rd, "lines"));
+    char label[1200];
+    if (from > 0 && lines > 0) snprintf(label, sizeof label, "%s:%ld\xe2\x80\x93%ld", path, from, from + lines - 1);
+    else if (from > 0) snprintf(label, sizeof label, "%s:%ld", path, from);
+    else snprintf(label, sizeof label, "%s", path);
+    bool shown = is_revealed(t, it);
+    cui_row(ui, .width = CUI_FILL, .gap = 12, .align = CUI_ALIGN_CENTER) {
+        path_link(ui, "open", label, path, from);
+        if (!shown && it->output && *it->output && kit_link(ui, "content", TR(chat_read_show))) {
+            if (nrevealed == REVEALED) memmove(revealed, revealed + 1, sizeof revealed[0] * --nrevealed);
+            revealed[nrevealed].thread = t->id;
+            revealed[nrevealed++].seq = it->seq;
+        }
+    }
+    *output_too = shown || it->status == CUI_TASK_FAILED;
+    drew_reads++;
+    return true;
+}
+
+/* a search: what for and where; the files found, each a link; the rest counted */
+static bool search_body(cui_ctx *ui, yyjson_val *se, bool *output_too) {
+    yyjson_val *hits = yyjson_obj_get(se, "hits");
+    size_t n = yyjson_arr_size(hits);
+    if (!n) return false;
+    size_t i, m;
+    yyjson_val *h;
+    cui_column(ui, .width = CUI_FILL, .gap = 2) {
+        yyjson_arr_foreach(hits, i, m, h) {
+            const char *path = str(h, "path");
+            long line = (long)yyjson_get_num(yyjson_obj_get(h, "line"));
+            char label[1100], id[24];
+            if (line > 0) snprintf(label, sizeof label, "%s:%ld", path ? path : "", line);
+            else snprintf(label, sizeof label, "%s", path ? path : "");
+            snprintf(id, sizeof id, "hit-%d", (int)i);
+            path_link(ui, id, label, path, line);
+        }
+        long found = (long)yyjson_get_num(yyjson_obj_get(se, "files"));
+        if (found > (long)n) {
+            char more[64];
+            TRF(more, sizeof more, chat_files_more, TN("n", (int)(found - (long)n)));
+            kit_text(ui, more, .small = true, .tone = KIT_TONE_DIM);
+        }
+    }
+    *output_too = false;   /* its output is the same list */
+    drew_searches++;
+    return true;
+}
+
+/* a fetch: its url, a link out; a web search's results, each a link out */
+static bool fetch_body(cui_ctx *ui, yyjson_val *fe) {
+    const char *url = str(fe, "url");
+    yyjson_val *rs = yyjson_obj_get(fe, "results");
+    if (!url && !yyjson_arr_size(rs)) return false;
+    cui_column(ui, .width = CUI_FILL, .gap = 2) {
+        if (url && kit_link(ui, "url", url)) cui_app_open_url(url);
+        size_t i, n;
+        yyjson_val *r;
+        yyjson_arr_foreach(rs, i, n, r) {
+            char id[24];
+            snprintf(id, sizeof id, "result-%d", (int)i);
+            const char *title = str(r, "title"), *u = str(r, "url");
+            if (kit_link(ui, id, title ? title : u ? u : "") && u) cui_app_open_url(u);
+        }
+    }
+    drew_fetches++;
+    return true;
+}
+
+bool ui_tool_input(cui_ctx *ui, const ui_thread *t, const ui_item *it) {
+    yyjson_val *in = parsed_of(inputs, t, it, it->input);
+    if (!in || !yyjson_obj_size(in)) return false;
+    const yc_palette *p = ui_pal();
+    cui_column(ui, .width = CUI_FILL, .pad_x = 12, .pad_y = 9, .radius = 8, .gap = 4, .bg = ui_c(p->group_bg)) {
+        size_t i, n;
+        yyjson_val *k, *v;
+        yyjson_obj_foreach(in, i, n, k, v) {
+            if (i == 40) break;   /* an object of hundreds of keys: the first forty */
+            char *val = yyjson_is_str(v) ? NULL : yyjson_val_write(v, 0, NULL);
+            const char *shown = yyjson_is_str(v) ? yyjson_get_str(v) : val ? val : "";
+            size_t len = strlen(shown);
+            char *cut = NULL;
+            if (len > 600) {   /* a long value: its start */
+                size_t c = 600;
+                while (c > 0 && ((unsigned char)shown[c] & 0xc0) == 0x80) c--;
+                cut = yc_printf("%.*s\xe2\x80\xa6", (int)c, shown);
+            }
+            cui_push_id_int(ui, (int)i);
+            cui_row(ui, .width = CUI_FILL, .gap = 10) {
+                cui_box(ui, .width = CUI_PX(120)) { kit_text(ui, yyjson_get_str(k), .small = true, .mono = true, .tone = KIT_TONE_MUTED, .nowrap = true); }
+                kit_text(ui, cut ? cut : shown, .small = true, .mono = true, .fill = true, .anywhere = true);
+            }
+            cui_pop_id(ui);
+            free(cut);
+            free(val);
+        }
+    }
+    drew_inputs++;
+    return true;
+}
+
 bool ui_tool_body(cui_ctx *ui, const ui_thread *t, const ui_item *it, bool *output_too) {
     *output_too = true;
     yyjson_val *d = detail_of(t, it);
     if (!d) return false;
     bool drew = false;
+    yyjson_val *rd = yyjson_obj_get(d, "read"), *se = yyjson_obj_get(d, "search"), *fe = yyjson_obj_get(d, "fetch");
     const char *line = str(yyjson_obj_get(d, "cmd"), "line");
     if (line && *line) { command_block(ui, line); drew = true; drew_cmds++; }
+    bool out = true;   /* each part may say the output is not wanted under it */
+    if (rd && read_body(ui, t, it, rd, &out)) { drew = true; *output_too = out; }
+    if (se && search_body(ui, se, &out)) { drew = true; *output_too = out; }
+    if (fe && fetch_body(ui, fe)) drew = true;
     if (file_diffs(ui, d, 12, YC_DETAIL_FILES_SHOWN)) {
         drew = true;
         drew_diffs++;

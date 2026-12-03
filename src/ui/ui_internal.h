@@ -660,13 +660,22 @@ typedef struct {
     int exit;
     long ms;                       /* -1 not known */
     int files, diffs, added, removed;
+    const char *read_path;         /* a read: its file, from its first line (1 based; 0 not said), lines of total (0 not said) */
+    long read_from, read_lines, read_total;
+    const char *pattern, *search_in; /* a search: what for, where; found its files (-1 not said) */
+    long found;
+    const char *url, *query;       /* a fetch: its url or a web search's query, its status (0 not said) */
+    int code;
 } ui_tool_summary;
 bool ui_tool_sum(const ui_thread *t, const ui_item *it, ui_tool_summary *s);
 /* its card opened: the command whole, each file's diff (false: nothing to draw from it, draw the raw input). *output_too:
  * the tool's own output goes under it too (not under an edit's diff, unless it failed) */
 bool ui_tool_body(cui_ctx *ui, const ui_thread *t, const ui_item *it, bool *output_too);
 bool ui_tool_ask_body(cui_ctx *ui, const ui_thread *t, const ui_item *it);   /* the approval card's: the command or the diffs */
+/* a tool's input as rows of name and value (an MCP tool's arguments), when it is a JSON object; false otherwise */
+bool ui_tool_input(cui_ctx *ui, const ui_thread *t, const ui_item *it);
 void ui_tool_test_counts(int *cmds, int *diffs, int *asks);                  /* self test: bodies drawn from a detail, so far */
+void ui_tool_test_more(int *reads, int *searches, int *fetches, int *inputs); /* self test: and these */
 float ui_tool_test_cmd_width(void);                                          /* self test: the widest command block laid out */
 void ui_chat_test_open_tools(bool on);   /* self test: every tool row open */
 const char *ui_chat_test_detail_row(void);   /* self test: the last row whose words came from its detail */

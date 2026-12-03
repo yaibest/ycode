@@ -649,6 +649,9 @@ static void on_item(yc_thread *t, yyjson_val *item, bool done) {
         char *title = yc_printf("Search: %s", yc_jstr(item, "query") ? yc_jstr(item, "query") : "");
         yc_ev_tool(t, id, title, "fetch", done ? TS_DONE : TS_RUNNING, NULL, NULL);
         free(title);
+        char *det = yc_detail_codex(item, yc_thread_cwd(t));
+        yc_ev_tool_detail(t, id, det);
+        free(det);
     } else if (!strcmp(type, "agentMessage") && done) {
         /* when no deltas came for this message, take its whole text */
         bool seen = false;

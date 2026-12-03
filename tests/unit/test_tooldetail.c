@@ -2,6 +2,8 @@
  * conversation draws, and a result merges into what was asked for. */
 #include "unit.h"
 #include "core/agent/tooldetail.h"
+#include "base/util.h"
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -93,6 +95,57 @@ void test_tooldetail(void) {
     d = made(yc_detail_claude_use("Write", root(in), "/w"));
     CHECK(d && strlen(path_str(d, "/files/0/diff")) <= YC_DETAIL_DIFF_MAX && path_int(d, "/files/0/cut") > (int64_t)big && path_int(d, "/files/0/add") == (int64_t)((big + 39) / 40));   /* the last line has no line break */
     yyjson_doc_free(d); yyjson_doc_free(in); free(ws); yyjson_mut_doc_free(w); free(text);
+
+    /* reads: Claude's asked for and its result; Codex's from its parse of the command; ACP's from its location */
+    in = parse("{\"file_path\":\"/w/src/a.c\",\"offset\":120,\"limit\":40}");
+    d = made(yc_detail_claude_use("Read", root(in), "/w"));
+    CHECK(d && !strcmp(path_str(d, "/read/path"), "src/a.c") && path_int(d, "/read/from") == 120 && path_int(d, "/read/lines") == 40);
+    yyjson_doc_free(d); yyjson_doc_free(in);
+    in = parse("{\"type\":\"text\",\"file\":{\"filePath\":\"/w/src/a.c\",\"content\":\"x\",\"startLine\":120,\"numLines\":40,\"totalLines\":900}}");
+    d = made(yc_detail_claude_result(root(in), "/w"));
+    CHECK(d && path_int(d, "/read/total") == 900 && path_int(d, "/read/from") == 120 && !yyjson_ptr_get(root(d), "/read/content"));
+    yyjson_doc_free(d); yyjson_doc_free(in);
+    in = parse("{\"type\":\"commandExecution\",\"command\":\"sed -n 1,5p a.c\",\"commandActions\":[{\"type\":\"read\",\"path\":\"/w/a.c\",\"name\":\"a.c\"}]}");
+    d = made(yc_detail_codex(root(in), "/w"));
+    CHECK(d && !strcmp(path_str(d, "/read/path"), "a.c") && !strcmp(path_str(d, "/cmd/line"), "sed -n 1,5p a.c"));
+    yyjson_doc_free(d); yyjson_doc_free(in);
+    in = parse("{\"kind\":\"read\",\"locations\":[{\"path\":\"/w/b.c\",\"line\":7}]}");
+    d = made(yc_detail_acp(root(in), "/w"));
+    CHECK(d && !strcmp(path_str(d, "/read/path"), "b.c") && path_int(d, "/read/from") == 7);
+    yyjson_doc_free(d); yyjson_doc_free(in);
+
+    /* searches: what was looked for, where, and the files found (listed up to the limit, all counted) */
+    in = parse("{\"pattern\":\"TODO\",\"path\":\"/w/src\",\"glob\":\"*.c\"}");
+    d = made(yc_detail_claude_use("Grep", root(in), "/w"));
+    CHECK(d && !strcmp(path_str(d, "/search/pattern"), "TODO") && !strcmp(path_str(d, "/search/in"), "src") && !strcmp(path_str(d, "/search/glob"), "*.c"));
+    yyjson_doc_free(d); yyjson_doc_free(in);
+    yc_buf many = { 0 };
+    yc_buf_puts(&many, "{\"numFiles\":80,\"filenames\":[");
+    for (int i = 0; i < 80; i++) { char f[48]; snprintf(f, sizeof f, "%s\"/w/f%d.c\"", i ? "," : "", i); yc_buf_puts(&many, f); }
+    yc_buf_puts(&many, "]}");
+    in = parse(many.p);
+    d = made(yc_detail_claude_result(root(in), "/w"));
+    CHECK(d && path_int(d, "/search/files") == 80 && yyjson_arr_size(yyjson_ptr_get(root(d), "/search/hits")) == YC_DETAIL_HITS &&
+          !strcmp(path_str(d, "/search/hits/0/path"), "f0.c"));
+    yyjson_doc_free(d); yyjson_doc_free(in); yc_buf_free(&many);
+    in = parse("{\"kind\":\"search\",\"rawInput\":{\"query\":\"main\",\"cwd\":\"/w/src\"}}");
+    d = made(yc_detail_acp(root(in), "/w"));
+    CHECK(d && !strcmp(path_str(d, "/search/pattern"), "main") && !strcmp(path_str(d, "/search/in"), "src"));
+    yyjson_doc_free(d); yyjson_doc_free(in);
+
+    /* fetches: the url and its status; a web search's results wherever they sit in the answer */
+    in = parse("{\"bytes\":10,\"code\":404,\"codeText\":\"Not Found\",\"result\":\"x\",\"url\":\"https://e.x/a\"}");
+    d = made(yc_detail_claude_result(root(in), "/w"));
+    CHECK(d && path_int(d, "/fetch/code") == 404);
+    yyjson_doc_free(d); yyjson_doc_free(in);
+    in = parse("{\"query\":\"yyjson\",\"results\":[{\"tool_use_id\":\"t\",\"content\":[{\"title\":\"yyjson\",\"url\":\"https://g.h/y\"}]},\"text\"]}");
+    d = made(yc_detail_claude_result(root(in), "/w"));
+    CHECK(d && !strcmp(path_str(d, "/fetch/query"), "yyjson") && !strcmp(path_str(d, "/fetch/results/0/url"), "https://g.h/y"));
+    yyjson_doc_free(d); yyjson_doc_free(in);
+    in = parse("{\"type\":\"webSearch\",\"query\":\"libuv\"}");
+    d = made(yc_detail_codex(root(in), "/w"));
+    CHECK(d && !strcmp(path_str(d, "/fetch/query"), "libuv"));
+    yyjson_doc_free(d); yyjson_doc_free(in);
 
     /* merging: objects key by key, arrays replaced, a bad side left out */
     char *m = yc_detail_merge("{\"v\":1,\"cmd\":{\"line\":\"x\"},\"files\":[1,2]}", "{\"cmd\":{\"exit\":0},\"files\":[3]}");

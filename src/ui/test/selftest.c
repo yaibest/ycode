@@ -6727,7 +6727,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             break;
         }
         if (getenv("YCODE_SELFTEST_TOOLVIEW") && yc_now() - S.step_t > 1.5) {   /* tools drawn from their detail: the card's diff, a command whole */
-            static int phase, ask, cmds, diffs, stored, about, narrow;
+            static int phase, ask, cmds, diffs, stored, about, narrow, reads, fetches, inputs;
             static int64_t th, was;
             static double at;
             ui_thread *w = th ? model_thread(th) : NULL;
@@ -6764,8 +6764,9 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 phase = 5; S.step_t = yc_now() - 1.0; break;
             }
             if (phase == 5) {
-                int a;
+                int a, se;
                 ui_tool_test_counts(&cmds, &diffs, &a);
+                ui_tool_test_more(&reads, &se, &fetches, &inputs);
                 about = strstr(ui_chat_test_detail_row(), "Look at ") != NULL;
                 narrow = ui_tool_test_cmd_width() > 0 && ui_tool_test_cmd_width() <= UI_CONTENT_WIDTH;   /* a long word wraps in the block */
                 shot("tool-view");
@@ -6774,6 +6775,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             ui_chat_test_open_tools(false);
             fprintf(stderr, "selftest: toolview ask=%d cmds=%d diffs=%d stored=%d about=%d narrow=%d (%.0f)\n", ask > 0, cmds > 0, diffs > 0, stored, about,
                     narrow, ui_tool_test_cmd_width());
+            fprintf(stderr, "selftest: toolview reads=%d fetches=%d inputs=%d\n", reads > 0, fetches > 0, inputs > 0);
             clear_env("YCODE_SELFTEST_TOOLVIEW");
             S.step_t = yc_now() - 1.0;
             break;

@@ -12,7 +12,12 @@
  *                  "add": 3, "del": 1,
  *                  "diff": "@@ -10,2 +10,2 @@\n a\n-b\n+c\n",   unified hunks, no file headers
  *                  "approx": true,     its line numbers are not the file's (an edit asked for, before its result)
- *                  "cut": 123456 } ] } the diff's whole length when only its start is kept (YC_DETAIL_DIFF_MAX)
+ *                  "cut": 123456 } ],  the diff's whole length when only its start is kept (YC_DETAIL_DIFF_MAX)
+ *     "read": { "path": "src/a.c", "from": 120, "lines": 40, "total": 900 },   from: the first line read (1 based)
+ *     "search": { "pattern": "TODO", "in": "src", "glob": "*.c", "files": 3,   files: how many it found
+ *                 "hits": [ { "path": "src/a.c", "line": 12 } ] },              the first YC_DETAIL_HITS of them
+ *     "fetch": { "url": "https://…", "query": "…", "code": 200,
+ *                "results": [ { "title": "…", "url": "…" } ] } }               a web search's, the first YC_DETAIL_HITS
  *
  * Pure (no I/O, no core state, any thread): the drivers call these; tests/fuzz/fuzz_tooldetail.c feeds them any
  * bytes. Every function returns malloc'd JSON, or NULL when there is nothing to say. */
@@ -27,6 +32,7 @@
 #define YC_DETAIL_FILES 32               /* files listed; past them left out (the turn's changes have them all) */
 #define YC_DETAIL_TEXT_MAX (1u << 20)    /* texts compared for a diff (ACP's old and new, an Edit's strings); longer: no diff */
 #define YC_DETAIL_LINE_MAX 4096          /* a command line kept; longer: cut */
+#define YC_DETAIL_HITS 50                /* a search's found files, a web search's results listed; past them only counted */
 
 /* Claude Code: a tool_use (name, input) as it is asked for; its tool_use_result once it ran (any tool: told by
  * its fields). cwd: the thread's folder, paths inside it made relative. */

@@ -333,6 +333,8 @@ static void sent_card(cui_ctx *ui, ui_thread *t, ui_item *it, int64_t id) {
     (void)it;
 }
 
+#define TOOL_MD_MAX 4096   /* a tool's output drawn as markdown up to this long (and 40 lines); longer, as code that folds */
+
 /* s, at most cap - 1 bytes of it, not cutting a character, its first line only */
 static void copy_line(char *out, size_t cap, const char *s) {
     size_t n = strcspn(s, "\n");
@@ -361,6 +363,10 @@ static void detail_row(const ui_thread *t, const ui_item *it, item_row_paint *rp
     else if (s.exit_known && s.exit != 0) TRF(how, sizeof how, chat_tool_exit, TN("n", s.exit));
     if (s.ms >= 1000) snprintf(took, sizeof took, "%.1fs", s.ms / 1000.0);
     if (s.files && (s.added || s.removed)) snprintf(counts, sizeof counts, "+%d \xe2\x88\x92%d", s.added, s.removed);
+    else if (s.read_path && s.read_from > 0 && s.read_lines > 0 && !(s.read_from <= 1 && s.read_total > 0 && s.read_lines >= s.read_total))
+        TRF(counts, sizeof counts, chat_read_lines, TN("from", (int)s.read_from), TN("to", (int)(s.read_from + s.read_lines - 1)));   /* part of it */
+    else if (s.found >= 0) TRF(counts, sizeof counts, chat_search_found, TN("n", (int)s.found));
+    else if (s.code >= 400) snprintf(counts, sizeof counts, "%d", s.code);   /* a fetch that failed */
     snprintf(rp->meta, sizeof rp->meta, "%s%s%s%s%s", how, how[0] && took[0] ? " \xc2\xb7 " : "", took, (how[0] || took[0]) && counts[0] ? " \xc2\xb7 " : "", counts);
 }
 
@@ -388,12 +394,19 @@ static void tool_item(cui_ctx *ui, ui_thread *t, ui_item *it) {
             bool output_too = true;   /* its detail drawn (a command whole, an edit's diffs), else its raw input */
             if (steps) ui_code_view(ui, "steps", "text", steps, (int)(it->text.p + it->text.len - steps), 12);   /* a sub-agent's, then its report */
             else if (ui_tool_body(ui, t, it, &output_too)) {}
+            else if (ui_tool_input(ui, t, it)) {}   /* its arguments as rows (an MCP tool's) */
             else if (it->input && *it->input) ui_code_view(ui, "in", "json", it->input, (int)strlen(it->input), 12);
             if (output_too && it->output && *it->output) {   /* a long one came cut: whole once it is in (RK_TOOLOUT), cut meanwhile */
                 size_t n = 0;
                 const char *whole = model_tool_output(t, it, &n);
                 if (!whole) { whole = it->output; n = strlen(it->output); }
-                ui_code_view(ui, "out", "text", whole, (int)n, 12);
+                /* an MCP tool's (or any other's) words: as the agent's are, while short; JSON and long ones as code */
+                if (tool_kind_of(it) == TK_OTHER && n <= TOOL_MD_MAX && n && whole[0] != '{' && whole[0] != '[' && yc_count_lines(whole, n) < 40) {
+                    char *md = cui_frame_alloc(ui, n + 1);
+                    memcpy(md, whole, n);
+                    md[n] = 0;
+                    cui_markdown(ui, "out-md", md, .size = UI_FONT, .color = ui_c(ui_pal()->text), .code_block = ui_markdown_code);
+                } else ui_code_view(ui, "out", "text", whole, (int)n, 12);
             }
         }
 }

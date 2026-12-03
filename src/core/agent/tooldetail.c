@@ -157,10 +157,44 @@ static void add_str(det *x, yyjson_mut_val *o, const char *key, const char *v, s
     yyjson_mut_obj_add_strncpy(x->doc, o, key, v, n);
 }
 
-static yyjson_mut_val *cmd_obj(det *x) {
-    yyjson_mut_val *c = yyjson_mut_obj_get(x->root, "cmd");
-    if (!c) { c = yyjson_mut_obj(x->doc); yyjson_mut_obj_add_val(x->doc, x->root, "cmd", c); }
+static yyjson_mut_val *sub_obj(det *x, const char *key) {
+    yyjson_mut_val *c = yyjson_mut_obj_get(x->root, key);
+    if (!c) { c = yyjson_mut_obj(x->doc); yyjson_mut_obj_add_val(x->doc, x->root, key, c); }
     return c;
+}
+static yyjson_mut_val *cmd_obj(det *x) { return sub_obj(x, "cmd"); }
+
+static void add_num(det *x, yyjson_mut_val *o, const char *key, yyjson_val *v) {
+    if (yyjson_is_num(v) && yyjson_get_num(v) >= 0 && yyjson_get_num(v) < 1e12) yyjson_mut_obj_add_int(x->doc, o, key, (int64_t)yyjson_get_num(v));
+}
+
+/* a found file into search.hits (its path made relative), up to YC_DETAIL_HITS */
+static void add_hit(det *x, const char *cwd, const char *path, int line) {
+    if (!path || !*path) return;
+    yyjson_mut_val *s = sub_obj(x, "search"), *hits = yyjson_mut_obj_get(s, "hits");
+    if (!hits) { hits = yyjson_mut_arr(x->doc); yyjson_mut_obj_add_val(x->doc, s, "hits", hits); }
+    if (yyjson_mut_arr_size(hits) >= YC_DETAIL_HITS) return;
+    yyjson_mut_val *h = yyjson_mut_arr_add_obj(x->doc, hits);
+    add_str(x, h, "path", rel(cwd, path), 1024);
+    if (line > 0) yyjson_mut_obj_add_int(x->doc, h, "line", line);
+}
+
+/* a web search's result (any object with a title and a url) into fetch.results */
+static void add_results(det *x, yyjson_val *v, int depth) {
+    if (depth > 4) return;
+    if (yyjson_is_obj(v) && str(v, "url") && str(v, "title")) {
+        yyjson_mut_val *f = sub_obj(x, "fetch"), *rs = yyjson_mut_obj_get(f, "results");
+        if (!rs) { rs = yyjson_mut_arr(x->doc); yyjson_mut_obj_add_val(x->doc, f, "results", rs); }
+        if (yyjson_mut_arr_size(rs) >= YC_DETAIL_HITS) return;
+        yyjson_mut_val *r = yyjson_mut_arr_add_obj(x->doc, rs);
+        add_str(x, r, "title", str(v, "title"), 300);
+        add_str(x, r, "url", str(v, "url"), 2048);
+        return;
+    }
+    size_t i, n;
+    yyjson_val *k, *e;
+    if (yyjson_is_arr(v)) yyjson_arr_foreach(v, i, n, e) add_results(x, e, depth + 1);
+    else if (yyjson_is_obj(v)) yyjson_obj_foreach(v, i, n, k, e) add_results(x, e, depth + 1);
 }
 
 /* a file into "files": its diff, its counts */
@@ -211,6 +245,21 @@ char *yc_detail_claude_use(const char *name, yyjson_val *input, const char *cwd)
         edit_file(&x, cwd, str(input, "file_path"), "write", NULL, str(input, "content"), false);
     } else if (!strcmp(name, "Agent") || !strcmp(name, "Task")) {
         add_str(&x, x.root, "about", str(input, "description"), 300);
+    } else if (!strcmp(name, "Read") || !strcmp(name, "NotebookRead")) {
+        yyjson_mut_val *r = sub_obj(&x, "read");
+        const char *path = str(input, "file_path") ? str(input, "file_path") : str(input, "notebook_path");
+        add_str(&x, r, "path", rel(cwd, path), 1024);
+        add_num(&x, r, "from", yyjson_obj_get(input, "offset"));
+        add_num(&x, r, "lines", yyjson_obj_get(input, "limit"));
+    } else if (!strcmp(name, "Grep") || !strcmp(name, "Glob")) {
+        yyjson_mut_val *s = sub_obj(&x, "search");
+        add_str(&x, s, "pattern", str(input, "pattern"), 1024);
+        add_str(&x, s, "in", rel(cwd, str(input, "path")), 1024);
+        add_str(&x, s, "glob", str(input, "glob"), 300);
+    } else if (!strcmp(name, "WebFetch")) {
+        add_str(&x, sub_obj(&x, "fetch"), "url", str(input, "url"), 2048);
+    } else if (!strcmp(name, "WebSearch")) {
+        add_str(&x, sub_obj(&x, "fetch"), "query", str(input, "query"), 1024);
     }
     return det_done(&x);
 }
@@ -240,6 +289,43 @@ char *yc_detail_claude_result(yyjson_val *r, const char *cwd) {
             }
         }
         add_file(&x, cwd, path, create ? "add" : "update", NULL, &d, false);
+        return det_done(&x);
+    }
+    yyjson_val *file = yyjson_obj_get(r, "file");
+    if (yyjson_is_obj(file) && str(file, "filePath")) {   /* Read: where it started, how much of how much */
+        det x;
+        det_init(&x, NULL);
+        yyjson_mut_val *rd = sub_obj(&x, "read");
+        add_str(&x, rd, "path", rel(cwd, str(file, "filePath")), 1024);
+        add_num(&x, rd, "from", yyjson_obj_get(file, "startLine"));
+        add_num(&x, rd, "lines", yyjson_obj_get(file, "numLines"));
+        add_num(&x, rd, "total", yyjson_obj_get(file, "totalLines"));
+        return det_done(&x);
+    }
+    yyjson_val *names = yyjson_obj_get(r, "filenames");
+    if (yyjson_is_arr(names)) {   /* Grep, Glob: the files found */
+        det x;
+        det_init(&x, NULL);
+        yyjson_val *nf = yyjson_obj_get(r, "numFiles");
+        yyjson_mut_val *s = sub_obj(&x, "search");
+        if (yyjson_is_num(nf)) add_num(&x, s, "files", nf);
+        else yyjson_mut_obj_add_int(x.doc, s, "files", (int64_t)yyjson_arr_size(names));
+        size_t i, n;
+        yyjson_val *f;
+        yyjson_arr_foreach(names, i, n, f) add_hit(&x, cwd, yyjson_get_str(f), 0);
+        return det_done(&x);
+    }
+    if (yyjson_is_num(yyjson_obj_get(r, "code")) && str(r, "url")) {   /* WebFetch */
+        det x;
+        det_init(&x, NULL);
+        add_num(&x, sub_obj(&x, "fetch"), "code", yyjson_obj_get(r, "code"));
+        return det_done(&x);
+    }
+    if (str(r, "query") && yyjson_obj_get(r, "results")) {   /* WebSearch */
+        det x;
+        det_init(&x, NULL);
+        add_str(&x, sub_obj(&x, "fetch"), "query", str(r, "query"), 1024);
+        add_results(&x, yyjson_obj_get(r, "results"), 0);
         return det_done(&x);
     }
     yyjson_val *interrupted = yyjson_obj_get(r, "interrupted");
@@ -278,6 +364,25 @@ char *yc_detail_codex(yyjson_val *item, const char *cwd) {
         yyjson_val *ex = yyjson_obj_get(item, "exitCode"), *ms = yyjson_obj_get(item, "durationMs");
         if (yyjson_is_int(ex)) yyjson_mut_obj_add_int(x.doc, c, "exit", yyjson_get_int(ex));
         if (yyjson_is_num(ms) && yyjson_get_num(ms) >= 0) yyjson_mut_obj_add_int(x.doc, c, "ms", (int64_t)yyjson_get_num(ms));
+        size_t i, n;   /* what it does, as Codex parsed it: the first file it reads, what it searches for */
+        yyjson_val *a;
+        yyjson_arr_foreach(yyjson_obj_get(item, "commandActions"), i, n, a) {
+            const char *t = str(a, "type");
+            if (!t) continue;
+            if (!strcmp(t, "read") && str(a, "path") && !yyjson_mut_obj_get(x.root, "read"))
+                add_str(&x, sub_obj(&x, "read"), "path", rel(cwd, str(a, "path")), 1024);
+            else if ((!strcmp(t, "search") || !strcmp(t, "listFiles")) && !yyjson_mut_obj_get(x.root, "search")) {
+                yyjson_mut_val *s = sub_obj(&x, "search");
+                add_str(&x, s, "pattern", str(a, "query"), 1024);
+                add_str(&x, s, "in", rel(cwd, str(a, "path")), 1024);
+            }
+        }
+        return det_done(&x);
+    }
+    if (!strcmp(type, "webSearch")) {
+        det_init(&x, type);
+        add_str(&x, sub_obj(&x, "fetch"), "query", str(item, "query"), 1024);
+        add_results(&x, yyjson_obj_get(item, "results"), 0);
         return det_done(&x);
     }
     if (!strcmp(type, "fileChange")) {
@@ -336,8 +441,31 @@ char *yc_detail_acp(yyjson_val *u, const char *cwd) {
         edit_file(&x, cwd, str(c, "path"), !a ? "add" : "update", a, b, false);
         any = true;
     }
+    yyjson_val *loc = yyjson_arr_get_first(yyjson_obj_get(u, "locations"));
+    if (kind && !strcmp(kind, "read") && (str(loc, "path") || str(raw, "path") || str(raw, "file_path"))) {   /* the file, from its line */
+        yyjson_mut_val *r = sub_obj(&x, "read");
+        add_str(&x, r, "path", rel(cwd, str(loc, "path") ? str(loc, "path") : str(raw, "path") ? str(raw, "path") : str(raw, "file_path")), 1024);
+        add_num(&x, r, "from", yyjson_obj_get(loc, "line"));
+        any = true;
+    }
+    if (kind && !strcmp(kind, "search") && yyjson_is_obj(raw)) {   /* the names agents give it */
+        const char *pat = str(raw, "pattern") ? str(raw, "pattern") : str(raw, "query") ? str(raw, "query") : str(raw, "regex");
+        const char *in = str(raw, "path") ? str(raw, "path") : str(raw, "cwd");
+        if (pat || in) {
+            yyjson_mut_val *s = sub_obj(&x, "search");
+            add_str(&x, s, "pattern", pat, 1024);
+            add_str(&x, s, "in", rel(cwd, in), 1024);
+            add_str(&x, s, "glob", str(raw, "glob"), 300);
+            any = true;
+        }
+    }
+    if (kind && !strcmp(kind, "fetch") && yyjson_is_obj(raw) && (str(raw, "url") || str(raw, "query"))) {
+        yyjson_mut_val *f = sub_obj(&x, "fetch");
+        add_str(&x, f, "url", str(raw, "url"), 2048);
+        add_str(&x, f, "query", str(raw, "query"), 1024);
+        any = true;
+    }
     if (kind && (!strcmp(kind, "delete") || !strcmp(kind, "move")) && !x.files) {   /* no diff: the path it works on */
-        yyjson_val *loc = yyjson_arr_get_first(yyjson_obj_get(u, "locations"));
         diff_out d = { { 0 }, 0, 0, 0, false };
         if (str(loc, "path")) { add_file(&x, cwd, str(loc, "path"), kind, NULL, &d, false); any = true; }
     }
