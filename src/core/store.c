@@ -1188,6 +1188,24 @@ char *yc_store_storage_json(size_t *n) {
     return json;
 }
 
+char *yc_store_project_paths(int max) {
+    if (!db_path) return NULL;
+    sqlite3 *rd = NULL;
+    if (sqlite3_open_v2(db_path, &rd, SQLITE_OPEN_READONLY, NULL) != SQLITE_OK) { sqlite3_close(rd); return NULL; }
+    sqlite3_busy_timeout(rd, 2000);
+    sqlite3_stmt *st = NULL;
+    bool ok = sqlite3_prepare_v2(rd, "SELECT path FROM projects WHERE deleted = 0 ORDER BY id LIMIT ?", -1, &st, NULL) == SQLITE_OK;
+    yc_buf b = { 0 };
+    if (ok) sqlite3_bind_int(st, 1, max);
+    while (ok && sqlite3_step(st) == SQLITE_ROW) {
+        const char *p = col(st, 0);
+        if (p && *p && !strchr(p, '\n')) { yc_buf_puts(&b, p); yc_buf_puts(&b, "\n"); }
+    }
+    if (st) sqlite3_finalize(st);
+    sqlite3_close(rd);
+    return ok ? (b.p ? yc_buf_take(&b) : yc_strdup("")) : (free(b.p), NULL);
+}
+
 void yc_store_wt_set_keep(int64_t id, bool keep) {
     sqlite3_stmt *st = prep("UPDATE worktrees SET keep = ? WHERE id = ?");
     sqlite3_bind_int(st, 1, keep); sqlite3_bind_int64(st, 2, id);

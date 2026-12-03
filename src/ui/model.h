@@ -357,6 +357,7 @@ typedef struct {
     bool outline_open;            /* the outline under the files tree */
     int sidebar_view;             /* VIEW_* */
     bool threads_open;            /* the threads panel at the sidebar's foot (A) */
+    bool bots_panel_closed;          /* A: the bots' panel above the threads' folded (docs/design/bot/page.md) */
     int64_t draft_project;        /* the draft shown with no thread selected (C's page, A's draft tab), 0 none */
     /* C (PREF_LAYOUT thread page): the panel beside the page, its state the root's (session.c) */
     bool panel_open, panel_view;  /* open; showing the sidebar's view (M.sidebar_view) rather than its tabs */

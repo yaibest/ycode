@@ -86,3 +86,12 @@
 - **侧栏**（`threadlist.c`）：“Bots”一组每个有家的 bot 一行（`bot_row`，高 `UI_TREE_ROW + 4`）：头像（角色的，没取到时名字首字）、名字（暂停时变暗，放不下时淡出）、在跑时头像右下一个点、“等你”（`waiting + mem_pending`）是右边一个琥珀色的数字；正在看的会话在这个家里时行是选中的；点了 `ui_bot_page_open`（有主对话打开它，否则打开家的草稿）。家里的会话不再在侧栏展开。
 - **草稿**：`model_draft_choices` 在草稿是某个家的、而这个 bot 还没有主对话时加 `"bot_home": true`（P1 的约定），所以 bot 页上发出的第一条消息就成了主对话；有主对话以后家里的草稿是旁支（“新话题”）。
 - 自测 BOTPAGE（两次运行，`YCODE_WINDOW` 1100×600 和 900×700）：侧栏画了 bot 的行；`ui_bot_page_open` 后画的是 bot 页（会话加面板），草稿的选择里有 `bot_home`；发出后成了主对话；12 个旁支后“对话”标签（截图 `bot-page`）；`runs_in` 为 1 的自动化跑完后“动态”里有它（`bot-page-activity`）；记忆、自动化、设置三个标签都画了（`bot-page-settings`）；“新的主对话？”（`bot-page-new`）；切到 A 后有焦点的窗格也是 bot 页（`bot-page-a`）；第二次在 900×700 打开时只画会话，点开面板后盖住会话（`bot-page-narrow`）。
+
+### 侧栏的 Bots 区、新建一律带家、数据目录（2026-12-03）
+
+- **位置**（12-03 用户：和会话分开、突出）：C 里在侧栏最上面、“会话”标题之上，自己的标题“Bots”和 ＋，最多 6 行再滚动（`threadpage.c` 的 `ui_threadpage_sidebar`）；A 里是侧栏底部会话面板上面的一个同样的折叠面板（`sidebar.c` 的 `bots_panel`，标题画法和会话面板共用，收起时也写着几项等你，最多 5 行再滚动，`M.bots_panel_closed`；会话面板算高度时扣掉它）。列表本身是 `threadlist.c` 的 `ui_bots_list`，标题归调用方。
+- **Bots 区一直在**（照 Orca 的 `SidebarBotsSection`）：标题右边一直有 ＋（“新建 bot…”）；一个 bot 都没有时是一张卡片（“你的 AI 队友”、一句说明、“新建 bot”按钮）；有的话每个 bot 一行：有家的照 P2；**没有家的也列出来**（`homeless_row`：暗色、右边“未启用”），点了问“启用 X？”（`ui_bot_page_ask_home`，确认框在 `ui_bot_page_dialogs`），确认后发 `CMD_BOT_CREATE`（s4 它的 id），家建好时（`ui_bot_arrived` → `ui_bot_page_arrived`）打开它的 bot 页。
+- **新建的 bot 一律带家**（照 Orca：那里没有不带家的 bot）：core 的 `YC_ROLE_SET` 加的是新 id 时，存好后马上 `yc_bot_create(…, id)` 给它建家（设置里“添加 bot…”、“复制成 bot”都走这条）；“新建 bot…”本来就建家。以前的、没有家的 bot 不动，在侧栏里显示“未启用”。“新建 bot…”建好后直接打开它的 bot 页（`ui_bot_page_open`）。
+- **数据目录改成 `~/.ycode`**（12-03，`base/util.c` 的 `yc_data_dir`，三个平台一样，Windows 是 `%USERPROFILE%\.ycode`；`YCODE_DATA_DIR` 照旧优先）。还是开发版本，不做兼容：原来的目录（macOS `~/Library/Application Support/ycode`、Windows `%APPDATA%\ycode`、Linux `~/.local/share/ycode`）不再读、也不自动搬，要留的数据手动移过去。Windows 安装包卸载时可选删 `%USERPROFILE%\.ycode`。
+- 自测 BOTPAGE 加了 `card`（没有 bot 时画了卡片，截图 `bots-card`）、`homeless`（拆掉家后它还在、暗着）、`reopened`（点了、“启用”后打开的是它的 bot 页，截图 `bot-start`）。
+- **动画**（12-03，CLAUDE.md 的新规则“开合和切换一律有动画”）：bot 页的面板开合用 `kit_fold_progress`（`bp-panel`，160 ms）：面板按完整宽度排版、边长边露出，宽窗口里对话跟着变窄，窄窗口里被盖住的对话按原宽度排版、同时淡出（`kit_squeeze_opacity`）；面板的标签切换，分段的选中块本来就滑动，下面的内容按各自的 `kit_ease_progress`（`bp-tab-N`）淡入。自测 BOTPAGE 的第二次运行在点开面板后数“在路上”的帧（`ui_bot_page_test_moving`，至少 3 帧）。

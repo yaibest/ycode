@@ -1268,7 +1268,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
              * automation's run in Activity (shot bot-page-activity); every tab drawn (shot bot-page-settings); "a new
              * main conversation?" (shot bot-page-new); A shows it too (shot bot-page-a). The second run (=2, 900x700):
              * the panel covers the conversation (shot bot-page-narrow) */
-            static int phase, row, drafted, main_made, listed, activity, tabs, asked, in_a, covered;
+            static int phase, row, drafted, main_made, listed, activity, tabs, asked, in_a, covered, card, homeless, reopened;
             static double at;
             static int64_t bid, bp;
             bool second = !strcmp(getenv("YCODE_SELFTEST_BOTPAGE"), "2");
@@ -1278,6 +1278,15 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 0) {
                 ui_pref_set(PREF_LAYOUT, LAYOUT_THREAD);
                 if (second) { at = yc_now(); phase = 50; break; }
+                ui_thread_list_test_bot_card();
+                at = yc_now(); phase = 100;
+            } else if (phase == 100) {   /* no bot yet: the Bots section's card */
+                if (yc_now() - at < 0.6) break;
+                card = ui_thread_list_test_bot_card() > 0;
+                shot("bots-card");
+                phase = 101;
+            } else if (phase == 101) {
+                if (S.shot_pending) break;
                 ui_bot_test_create("Pager", "mock", "You answer briefly.");
                 at = yc_now(); phase = 1;
             } else if (phase == 1) {
@@ -1375,24 +1384,60 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 in_a = ui_bot_page_test_drew() == 'p';
                 shot("bot-page-a");
                 phase = 16;
+            } else if (phase == 16) {   /* its home taken down: still listed, dim; picked, "start it?", its home made, its page */
+                if (S.shot_pending) break;
+                ui_pref_set(PREF_LAYOUT, LAYOUT_THREAD);
+                yc_msg *m = yc_msg_new(CMD_BOT_DELETE);
+                m->ver = (uint64_t)bid;
+                yc_core_send(m);
+                at = yc_now(); phase = 17;
+            } else if (phase == 17) {
+                if (!STILL_WAITING(M.nbots > 0, at, 15)) { ui_thread_list_test_bot_rows(); at = yc_now(); phase = 18; }
+            } else if (phase == 18) {
+                if (yc_now() - at < 0.6) break;
+                const ui_role *rs;
+                int n = ui_roles(&rs);
+                const char *rid = NULL;
+                for (int i = 0; i < n; i++) if (!strcmp(rs[i].name, "Pager")) rid = rs[i].id;
+                homeless = rid && ui_thread_list_test_bot_rows() > 0;
+                if (rid) ui_bot_page_ask_home(rid);
+                at = yc_now(); phase = 190;
+            } else if (phase == 190) {   /* the sidebar's dim row and "start it?" */
+                if (yc_now() - at < 0.6) break;
+                shot("bot-start");
+                phase = 191;
+            } else if (phase == 191) {
+                if (S.shot_pending) break;
+                at = yc_now() - 1; phase = 19;
+            } else if (phase == 19) {
+                if (yc_now() - at < 0.4) break;
+                if (!ui_bot_page_test_home_asked()) { phase = 21; break; }
+                ui_bot_page_test_make_home();
+                at = yc_now(); phase = 20;
+            } else if (phase == 20) {
+                const ui_bot *nb = M.nbots ? &M.bots[M.nbots - 1] : NULL;
+                ui_thread *sh = ui_shown_thread();
+                bool done = nb && nb->project > 0 && sh && sh->project == nb->project;
+                if (!STILL_WAITING(!done, at, 20)) { reopened = 1; phase = 21; }
             } else if (phase == 50) {   /* the second run, narrow: the panel covers the conversation */
                 if (!STILL_WAITING(!bot || bot->project <= 0, at, 15)) { bid = bot->id; bp = bot->project; ui_bot_page_open(bid); at = yc_now(); phase = 51; }
             } else if (phase == 51) {   /* opened narrow: the conversation; its panel asked for covers it */
                 if (yc_now() - at < 1.0) break;
                 covered = ui_bot_page_test_drew() == 'o';
+                ui_bot_page_test_moving();
                 ui_bot_page_toggle();
                 at = yc_now(); phase = 52;
             } else if (phase == 52) {
                 if (yc_now() - at < 0.8) break;
-                covered = covered && ui_bot_page_test_drew() == 'c';
+                covered = covered && ui_bot_page_test_drew() == 'c' && ui_bot_page_test_moving() >= 3;   /* (it slid in: frames on the way) */
                 shot("bot-page-narrow");
                 phase = 53;
             } else {
                 if (S.shot_pending) break;
                 ui_pref_set(PREF_LAYOUT, LAYOUT_IDE);
                 if (second) fprintf(stderr, "selftest: botpage covered=%d\n", covered);
-                else fprintf(stderr, "selftest: botpage row=%d drafted=%d main=%d listed=%d activity=%d tabs=%d asked=%d in_a=%d\n", row, drafted, main_made, listed,
-                             activity, tabs, asked, in_a);
+                else fprintf(stderr, "selftest: botpage row=%d drafted=%d main=%d listed=%d activity=%d tabs=%d asked=%d in_a=%d card=%d homeless=%d reopened=%d\n",
+                             row, drafted, main_made, listed, activity, tabs, asked, in_a, card, homeless, reopened);
                 clear_env("YCODE_SELFTEST_BOTPAGE");
                 S.step_t = yc_now() - 1.0;
             }

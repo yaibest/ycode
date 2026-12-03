@@ -4,7 +4,7 @@
 ; uninstaller removes what it installed and nothing else, wherever the folder is.
 ;
 ; Per user, no administrator: %LOCALAPPDATA%\Programs\ycode, a Start menu shortcut, an entry in Settings > Apps
-; (HKCU). The data directory (%APPDATA%\ycode: threads, settings, backups) is kept on uninstall unless asked.
+; (HKCU). The data directory (%USERPROFILE%\.ycode: threads, settings, backups) is kept on uninstall unless asked.
 ; A running ycode is closed first: the core (ycode.exe --core) keeps running after its last window, and Windows
 ; does not let a running executable be replaced.
 
@@ -75,8 +75,8 @@ LangString SecApp ${LANG_ENGLISH} "ycode"
 LangString SecApp ${LANG_SIMPCHINESE} "ycode"
 LangString SecDesktop ${LANG_ENGLISH} "Desktop shortcut"
 LangString SecDesktop ${LANG_SIMPCHINESE} "桌面快捷方式"
-LangString SecData ${LANG_ENGLISH} "Also delete threads and settings (%APPDATA%\ycode)"
-LangString SecData ${LANG_SIMPCHINESE} "同时删除会话和设置（%APPDATA%\ycode）"
+LangString SecData ${LANG_ENGLISH} "Also delete threads and settings (%USERPROFILE%\.ycode)"
+LangString SecData ${LANG_SIMPCHINESE} "同时删除会话和设置（%USERPROFILE%\.ycode）"
 
 !ifdef SIGN
   ; tools/package-windows.ps1 passes /DSIGN="<signtool command line>" when it signs; the uninstaller written into
@@ -164,5 +164,5 @@ Section "un.$(SecApp)" UnSecMain
 SectionEnd
 
 Section /o "un.$(SecData)" UnSecData
-  RMDir /r "$APPDATA\ycode"
+  RMDir /r "$PROFILE\.ycode"
 SectionEnd

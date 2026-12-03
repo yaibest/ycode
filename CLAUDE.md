@@ -30,7 +30,7 @@
 | 事件循环、管道、定时器、子进程 | libuv。Windows 最低 10，macOS 11+，Linux glibc 2.28+ |
 | PTY | 自己写：POSIX `forkpty`，Windows ConPTY |
 | JSON | yyjson |
-| 持久化 | SQLite amalgamation，WAL，数据库只放本地用户目录 |
+| 持久化 | SQLite amalgamation，WAL，数据库只放本地用户目录；数据目录一律是 `~/.ycode`（2026-12-03 起，三个平台一样；`YCODE_DATA_DIR` 可以改） |
 | 语法高亮 | `src/syntax/`：Winc 的 winc-syntax 翻译成的 C，和 Winc 原版做差分测试，必须零差异。不用 tree-sitter |
 | 终端 VT 解析 | libghostty-vt（必须 `-Dsimd=false`，否则引入 C++） |
 | 图片解码 | `libghostty-vt.a` 里的 Wuffs，三个平台同一套；不用系统解码器 |
@@ -145,6 +145,7 @@
 - **界面上不写英文字面量**：文案在 `src/ui/lang/locales/<语言>/*.ftl`（en-US 是源语言），代码里用 `TR` / `TRF` / `TRS`；改了 `.ftl` 就用 `tools/gen-i18n.py` 重新生成。
 - **数据没到时不出空白帧，也不用转圈或 “Loading…”**：有旧内容就先保留 150 ms，超过才出骨架（`kit_skeleton`）；原来就是空的从第一帧出骨架；内容到了淡入。新的“第一眼看得到、要等数据”的地方都这样做。
 - 对话框用 `kit_dialog`；浮层、列表、宽度的要求见上面的“可视区域与尺寸”。
+- **开合和切换一律有动画**（2026-12-03 用户要求）：面板、抽屉、侧栏的栏、折叠区的打开和关闭用 `kit_fold_progress`（160 ms，按完整尺寸排版、边长边露出）；最大化和还原用 `kit_ease_progress`（220 ms）；被挤走或被盖住的部分同时淡出（`kit_squeeze_opacity`）；标签和分段的切换，选中的块滑过去（`kit_segmented`），下面换掉的内容淡入。不允许瞬间出现或消失。细节和例子见 `docs/ui.md` 的“动画”。
 - 带展开项的列表，子行比组标题缩进一级（`KIT_CHILD_INDENT`）。
 - 快捷键的显示一律从 `keys.c` 的表取（`ui_keys`、`ui_tip`）。
 - 新设置：`settings.h` 加 `PREF_*`、`settings.c` 的表和 `ROWS` 各加一行、`.ftl` 里加名字和说明，读值用 `ui_pref`。

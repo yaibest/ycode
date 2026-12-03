@@ -121,7 +121,7 @@ char *yc_git_worktrees(const char *repo) {
     char path[1024] = "", raw[1024] = "", branch[256] = "";
     bool locked = false;
     int detailed = 0;
-    char *ours = yc_worktrees_dir();   /* under it: ycode made it (else "external", no delete) */
+    char *ours = yc_worktree_parent(repo);   /* under it (or another project's .worktrees): ycode made it (else "external", no delete) */
     /* git prints resolved paths; ycode's folder (and its threads' worktrees) as set: one under a symlink (macOS's /var,
      * /tmp) shown as the threads have it, so it is ours and the UI finds its thread */
     char *ours_real = NULL;
@@ -156,7 +156,7 @@ char *yc_git_worktrees(const char *repo) {
                 if (yc_run(repo, rv, NULL, &c, 64) == 0 && c) ahead = atoi(c);
                 free(c);
             }
-            bool mine = !strncmp(path, ours, nours) && path[nours] == '/';
+            bool mine = (!strncmp(path, ours, nours) && path[nours] == '/') || yc_worktree_ours(path);
             char *row = yc_printf("W\t%s\t%s\t%s\t%d\t%d\t%d\t%d\t%d\n", path, slash ? slash + 1 : path, branch, current, ahead,
                                   detail ? count_changes(path) : -1, locked, mine);
             yc_buf_puts(&b, row);

@@ -2,8 +2,9 @@
  * then made by a GIT task, one repository at a time, while the thread already shows (its first message waiting).
  * A failure, a timeout, a cancel or a crash all end the one way back: the rollback (yc_git_worktree_rollback) on a
  * task of its own, then the thread says why, with "try again" and "run in the project's folder" (CMD_WORKTREE).
- * Never quietly run in the project's folder instead. Location: yc_worktrees_dir()/<repo>-<hash>/t<thread>, branch
- * ycode/t<thread>: never reused (Claude Code keeps sessions by folder). */
+ * Never quietly run in the project's folder instead. Location: yc_worktree_parent(project)/t<thread> (by default
+ * <project>/.worktrees, kept out of git by .git/info/exclude), branch ycode/t<thread>: never reused (Claude Code keeps
+ * sessions by folder). */
 #include "core/core_internal.h"
 #include "core/res.h"
 #include "os/env.h"
@@ -111,14 +112,36 @@ static void set_state(yc_thread *t, int state, const char *err) {
     yc_emit_worktree(t);
 }
 
-/* <repo>-<6 hex of its path's hash>: two repositories of one name stay apart */
-static char *repo_dir(const char *repo) {
-    unsigned h = 2166136261u;
-    for (const char *p = repo; *p; p++) { h ^= (unsigned char)*p; h *= 16777619u; }
-    char *base = yc_worktrees_dir();
-    char *d = yc_printf("%s/%s-%06x", base, yc_basename(repo), h & 0xffffffu);
-    free(base);
-    return d;
+/* the default place (<project>/.worktrees) kept out of git: ".worktrees/" in the repository's info/exclude (the shared
+ * one, so every worktree has it), not in its .gitignore; once (said there: left as it is) */
+#define EXCLUDE_MAX (1 << 20)   /* a larger info/exclude: left alone (the folder then shows as untracked) */
+static void exclude_worktrees(const char *repo) {
+    char *argv[] = { "git", "rev-parse", "--git-common-dir", NULL };
+    char *dir = NULL;
+    if (yc_run(repo, argv, NULL, &dir, 4096) != 0 || !dir || !*dir) { free(dir); return; }
+    dir[strcspn(dir, "\r\n")] = 0;
+    if (!yc_path_absolute(dir)) { char *a = yc_printf("%s/%s", repo, dir); free(dir); dir = a; }   /* (relative to repo) */
+    char *info = yc_printf("%s/info", dir), *path = yc_printf("%s/info/exclude", dir);
+    size_t n = 0;
+    char *text = yc_read_file(path, EXCLUDE_MAX, &n);
+    bool have = false;
+    for (char *l = text; l && *l; ) {
+        size_t len = strcspn(l, "\r\n");
+        if ((len == 11 && !strncmp(l, YC_WORKTREES_SUBDIR "/", 11)) || (len == 12 && !strncmp(l, "/" YC_WORKTREES_SUBDIR "/", 12))) have = true;
+        l += len;
+        while (*l == '\r' || *l == '\n') l++;
+    }
+    if (!have && (text || !yc_file_exists(path))) {   /* (unreadable or too large: left alone) */
+        yc_mkdirs(info);
+        bool nl = n && text[n - 1] != '\n';
+        char *out = yc_printf("%.*s%s# ycode's worktrees\n" YC_WORKTREES_SUBDIR "/\n", (int)n, text ? text : "", nl ? "\n" : "");
+        yc_write_atomic(path, out, strlen(out));
+        free(out);
+    }
+    free(text);
+    free(path);
+    free(info);
+    free(dir);
 }
 
 /* ---- rolling back ---- */
@@ -240,9 +263,12 @@ static void create_work(void *u) {
         j->err = yc_git_checkpoint(src, j->carry_ref, j->carry_index, false);
         if (j->err) return;
     }
-    char *parent = repo_dir(j->repo);
+    char *parent = yc_worktree_parent(j->repo);
     yc_mkdirs(parent);
     free(parent);
+    char *root = yc_worktrees_dir();
+    if (!root) exclude_worktrees(j->repo);   /* (the default: inside the project) */
+    free(root);
     const char *slow = getenv("YCODE_WT_SLOW");   /* tests: a slow checkout (a command, so a cancel stops it as it stops git) */
     if (slow && *slow) {
         char *sleep_argv[] = { "sleep", (char *)slow, NULL };
@@ -299,7 +325,7 @@ static void start(yc_thread *t, yc_project *p, const char *opts, const char *mes
     if (!j) abort();
     j->thread = t->id;
     j->repo = yc_strdup(p->path);
-    char *parent = repo_dir(p->path);
+    char *parent = yc_worktree_parent(p->path);
     j->path = yc_printf("%s/t%lld", parent, (long long)t->id);
     free(parent);
     read_opts(j, opts);

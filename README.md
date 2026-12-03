@@ -32,7 +32,7 @@ Packages (what goes in them: `packaging/packaging.cmake`):
 
 Linux runs (the packages install and pass a self-test on Debian 12 and Fedora 41, arm64). Windows compiles (`tools/check-cross.sh` checks it with Zig) but has not been run yet.
 
-Data lives in `~/Library/Application Support/ycode` (macOS) or `~/.local/share/ycode`; set `YCODE_DATA_DIR` to use another directory.
+Data lives in `~/.ycode` on every platform; set `YCODE_DATA_DIR` to use another directory. New git worktrees go in the project's `.worktrees` folder (kept out of git by `.git/info/exclude`) unless a worktrees folder is set in the settings.
 
 Characters the built-in fonts lack come from your system's fonts, looked up per character as they turn up (CoreText, the Windows font folder, fontconfig). Chinese is set up at start, chosen by your language (Simplified, Traditional or Hong Kong): PingFang, Hiragino Sans GB or STHeiti on macOS, Microsoft YaHei or JhengHei on Windows, whatever fontconfig ranks first for Chinese on Linux (Noto Sans CJK or WenQuanYi when fontconfig is missing). To pick one yourself, set `YCODE_CJK_FONT=<font file>` and optionally `YCODE_CJK_FACE=<PostScript name or index>` for a face in a `.ttc`.
 

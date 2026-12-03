@@ -780,12 +780,23 @@ void ui_bot_page(cui_ctx *ui, ui_thread *t, const ui_bot *b);
 void ui_bot_page_header(cui_ctx *ui, ui_thread *t, const ui_bot *b);
 bool ui_bot_page_panel_open(void);
 void ui_bot_page_toggle(void);
-void ui_bot_page_dialogs(cui_ctx *ui);                   /* "start a new main conversation?" */
+void ui_bot_page_dialogs(cui_ctx *ui);                   /* "start a new main conversation?", "give it a home?" */
+void ui_bot_page_ask_home(const char *role_id);          /* a bot with no home picked in the sidebar */
+void ui_bot_page_arrived(const ui_bot *b);               /* bots.c's EV_BOT: a home asked for, its page opened */
+bool ui_bot_page_test_home_asked(void);
+void ui_bot_page_test_make_home(void);
 int ui_bot_page_test_tab(int set);                       /* self test: the panel's tab drawn last (set >= 0: that one next) */
 void ui_bot_page_test_new_main(int64_t bot);
 char ui_bot_page_test_drew(void);
+int ui_bot_page_test_moving(void);                       /* frames its panel was on its way since asked */
 const char *ui_bot_run_status_text(int status);
-int ui_thread_list_test_bot_rows(void);                  /* threadlist.c, self test: bot rows drawn since asked */          /* bots.c: an automation run's status in words */
+int ui_thread_list_test_bot_rows(void);
+int ui_thread_list_test_bot_card(void);
+int ui_bots_count(void);                                 /* threadlist.c: the sidebar's bots (with a home or not yet) */
+int ui_bots_waiting(void);                               /* what waits for the owner across them */
+float ui_bots_height(int most_rows);                     /* the list's height: its rows (at most most_rows) or the card */
+void ui_bots_list(cui_ctx *ui, float h);                 /* the rows (or the card), scrolled past h; the header is the caller's */
+void ui_bots_new(void);                  /* threadlist.c, self test: the Bots section's card drawn since asked */                  /* threadlist.c, self test: bot rows drawn since asked */          /* bots.c: an automation run's status in words */
 void ui_bot_memory_dialog(cui_ctx *ui);
 void ui_bot_memory_panel(cui_ctx *ui, int64_t bot);     /* the bot page's "Memory" */
 bool ui_bot_memory_test(int64_t bot, int *facts, int *pending, int *history);   /* self test */

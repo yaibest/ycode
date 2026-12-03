@@ -72,7 +72,16 @@ static void follow(void) {
 
 /* ---- the sidebar: the threads ---- */
 
+#define BOTS_ROWS_C 6   /* the bots above the threads: at most this many rows, then they scroll */
+
 void ui_threadpage_sidebar(cui_ctx *ui) {
+    /* the bots first, a section of their own above the threads (docs/design/bot/page.md: apart from the threads) */
+    cui_row(ui, .width = CUI_FILL, .height = CUI_PX(UI_SIDEBAR_HEADER), .align = CUI_ALIGN_CENTER, .pad_left = 18, .pad_right = 8, .gap = UI_BUTTON_GAP) {
+        kit_text(ui, TR(threads_bots), .medium = true, .fill = true, .nowrap = true);
+        if (ui_icon_button(ui, "new-bot", ICON_PLUS, UI_BUTTON_SMALL, TR(bot_new_title))) ui_bots_new();
+    }
+    ui_bots_list(ui, ui_bots_height(BOTS_ROWS_C));
+    cui_gap(ui, 6);
     cui_row(ui, .width = CUI_FILL, .height = CUI_PX(UI_SIDEBAR_HEADER), .align = CUI_ALIGN_CENTER, .pad_left = 18, .pad_right = 8, .gap = UI_BUTTON_GAP) {
         kit_text(ui, TR(threads_title), .medium = true, .fill = true, .nowrap = true);
         if (ui_icon_button(ui, "add-project", ICON_ADD_FOLDER, UI_BUTTON_SMALL, TR(sidebar_add_project))) ui_add_project();

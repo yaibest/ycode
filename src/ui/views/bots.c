@@ -37,10 +37,10 @@ const ui_bot *ui_bot_of_role(const char *role) {
 
 /* model.c: a bot as the core says; one made from here and now there opens its draft */
 void ui_bot_arrived(const ui_bot *b) {
+    ui_bot_page_arrived(b);   /* (its home asked for from the sidebar: its page) */
     if (!B.waiting[0] || strcmp(B.waiting, b->name) || b->project <= 0 || !model_project(b->project)) return;
     B.waiting[0] = 0;
-    M.current_project = b->project;
-    ui_new_thread(b->project, false);
+    ui_bot_page_open(b->id);   /* made from here: its page, on its draft */
 }
 
 void ui_bot_dialog(cui_ctx *ui) {

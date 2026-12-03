@@ -140,6 +140,7 @@ char *yc_store_wt_opts(int64_t id);   /* false none; free with yc_wt_row_free */
 void yc_wt_row_free(yc_wt_row *r);
 void yc_store_wt_trash(int64_t id, const char *ref);
 char *yc_store_storage_json(size_t *n);           /* RK_STORAGE's rows (any thread), JSON; NULL on error */
+char *yc_store_project_paths(int max);            /* the projects' folders, one a line, `max` at most (any thread); NULL on error */
 void yc_store_wt_set_keep(int64_t id, bool keep);
 char *yc_store_wt_trash_ref(int64_t id);
 int yc_store_wt_idle(int64_t before, int64_t *ids, int max);   /* the auto clean's candidates (ids) */

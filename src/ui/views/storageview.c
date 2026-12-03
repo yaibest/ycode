@@ -67,8 +67,10 @@ void ui_storage_page(cui_ctx *ui) {
     yyjson_doc *d = yyjson_read(r->blob, r->n, 0);
     yyjson_val *root = yyjson_doc_get_root(d), *wts = yyjson_obj_get(root, "worktrees"), *loose = yyjson_obj_get(root, "loose");
     char where[1200], line[1600];
-    home_short(yyjson_get_str(yyjson_obj_get(root, "root")) ? yyjson_get_str(yyjson_obj_get(root, "root")) : "", where, sizeof where);
-    kit_text(ui, TRS(storage_root, TS("path", where)), .small = true, .tone = KIT_TONE_DIM, .fill = true);
+    const char *wt_root = yyjson_get_str(yyjson_obj_get(root, "root"));
+    home_short(wt_root ? wt_root : "", where, sizeof where);
+    if (wt_root && *wt_root) kit_text(ui, TRS(storage_root, TS("path", where)), .small = true, .tone = KIT_TONE_DIM, .fill = true);
+    else kit_text(ui, TR(storage_root_projects), .small = true, .tone = KIT_TONE_DIM, .fill = true);   /* (the default) */
     cui_gap(ui, 8);
     const char *section = NULL;
     bool open = false;

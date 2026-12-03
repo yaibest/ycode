@@ -186,8 +186,9 @@ bool yc_rmdir_empty(const char *path) {
 #endif
 }
 
-/* ~/ycode/worktrees (docs/design/worktree/model-create.md: no spaces, where the user sees it, not in a folder macOS
- * guards); YCODE_WORKTREES_DIR in tests */
+/* Worktrees go in the project: <project>/.worktrees/t<thread> (2026-12-03: one place per project, deleted with it,
+ * not spread over the home folder; .worktrees/ is put in the repository's .git/info/exclude). The setting
+ * worktree.location (or YCODE_WORKTREES_DIR in tests) sets one root for all instead: <root>/<repo>-<hash>/t<thread> */
 static char *wt_setting;     /* worktree.location: under wt_lock (set on the core's loop, read by pool tasks) */
 static uv_mutex_t wt_lock;
 static uv_once_t wt_once = UV_ONCE_INIT;
@@ -209,15 +210,30 @@ char *yc_worktrees_dir(void) {
     uv_mutex_lock(&wt_lock);
     char *set = wt_setting ? yc_strdup(wt_setting) : NULL;
     uv_mutex_unlock(&wt_lock);
-    if (set) return set;
-    char home[4096];
-    size_t n = sizeof home;
-    if (uv_os_homedir(home, &n) != 0) snprintf(home, sizeof home, ".");
-#if defined(_WIN32)
-    return yc_printf("%s\\ycode\\worktrees", home);
-#else
-    return yc_printf("%s/ycode/worktrees", home);
-#endif
+    return set;
+}
+
+char *yc_worktree_parent(const char *repo) {
+    char *root = yc_worktrees_dir();
+    if (!root) return yc_printf("%s/" YC_WORKTREES_SUBDIR, repo);
+    unsigned h = 2166136261u;   /* <repo>-<6 hex of its path's hash>: two repositories of one name stay apart */
+    for (const char *p = repo; *p; p++) { h ^= (unsigned char)*p; h *= 16777619u; }
+    char *d = yc_printf("%s/%s-%06x", root, yc_basename(repo), h & 0xffffffu);
+    free(root);
+    return d;
+}
+
+bool yc_worktree_ours(const char *path) {
+    if (!path || strstr(path, "..")) return false;
+    char *root = yc_worktrees_dir();
+    size_t n = root ? strlen(root) : 0;
+    bool ok = root && !strncmp(path, root, n) && (path[n] == '/' || path[n] == '\\');
+    free(root);
+    if (ok) return true;
+    const char *last = NULL, *prev = NULL;   /* the last two separators: <x>/.worktrees/<name> */
+    for (const char *p = path; *p; p++) if (*p == '/' || *p == '\\') { prev = last; last = p; }
+    size_t sl = strlen(YC_WORKTREES_SUBDIR);
+    return prev && last && last[1] && (size_t)(last - prev - 1) == sl && !strncmp(prev + 1, YC_WORKTREES_SUBDIR, sl);
 }
 
 static char g_home[4096];
@@ -236,19 +252,15 @@ const char *yc_home_dir(void) {
     return g_home[0] ? g_home : NULL;
 }
 
+/* The data directory: ~/.ycode on every platform (2026-12-03, as other developer tools keep theirs) */
 char *yc_data_dir(void) {
     const char *over = getenv("YCODE_DATA_DIR");   /* tests and the self test use their own directory */
     if (over && *over) return yc_strdup(over);
     const char *home = yc_home_dir();
-    if (!home) home = ".";
-#if defined(__APPLE__)
-    return yc_printf("%s/Library/Application Support/ycode", home);
-#elif defined(_WIN32)
-    const char *app = getenv("APPDATA");
-    return app ? yc_printf("%s\\ycode", app) : yc_printf("%s\\ycode", home);
+#ifdef _WIN32
+    return yc_printf("%s\\.ycode", home ? home : ".");
 #else
-    const char *x = getenv("XDG_DATA_HOME");
-    return x && *x ? yc_printf("%s/ycode", x) : yc_printf("%s/.local/share/ycode", home);
+    return yc_printf("%s/.ycode", home ? home : ".");
 #endif
 }
 

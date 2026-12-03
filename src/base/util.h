@@ -31,11 +31,14 @@ bool yc_write_atomic(const char *path, const char *data, size_t n);   /* A6: tem
 bool yc_rmdir_empty(const char *path);
 /* raw with each ${NAME} as get(NAME) has it; NULL and *missing (the name, malloc'd) when one is not there (or empty) */
 char *yc_expand_vars(const char *raw, const char *(*get)(const char *name, void *u), void *u, char **missing);   /* removed when it is an empty folder */
-char *yc_worktrees_dir(void);            /* where new worktrees go (malloc'd) */
+#define YC_WORKTREES_SUBDIR ".worktrees"   /* the default: <project>/.worktrees/t<thread> (2026-12-03) */
+char *yc_worktrees_dir(void);            /* the one root set for all projects (setting, YCODE_WORKTREES_DIR; malloc'd), NULL: the default */
+char *yc_worktree_parent(const char *repo);   /* the folder that holds repo's new worktrees (malloc'd) */
+bool yc_worktree_ours(const char *path);      /* where ycode puts worktrees: under the set root, or <x>/.worktrees/<name> */
 void yc_worktrees_dir_set(const char *dir);   /* the setting's (an absolute path, ~ allowed); NULL or "": the default. Any thread */
 struct tm;
 void yc_localtime(int64_t t, struct tm *out);   /* localtime_r (POSIX) or localtime_s (Windows) */
-char *yc_data_dir(void);                        /* ~/Library/Application Support/ycode, ~/.local/share/ycode, %APPDATA%\ycode */
+char *yc_data_dir(void);                        /* ~/.ycode on every platform (YCODE_DATA_DIR over it) */
 /* the person's home folder, worked out once (any thread): HOME when set and not empty (the tests' fake home; Git for
  * Windows' too), else libuv's (the passwd entry; Windows: USERPROFILE, the profile folder). NULL when none. Not the
  * captured login shell's (yc_env_get): that one is written by its thread until it is ready */

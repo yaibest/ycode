@@ -7,6 +7,7 @@
 #include "ui/ui_internal.h"
 #include "ui/res.h"
 #include "proto/link.h"
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -28,6 +29,8 @@ static struct {
     int64_t last_bot;        /* the bot whose page was drawn last: another one (or the same come back to) is fresh */
     int tab;
     int64_t ask_new;         /* "start a new main conversation?" asked for this bot, 0 none */
+    char ask_home[33];       /* "give it a home?" asked for this bot (its role's id) from the sidebar, "" none */
+    char wait_home[33];      /* its home asked for: its page opened when it is there */
 } BP;
 
 static const ui_bot *drawing;   /* the bot whose page draws its conversation now (chat.c's header names it) */
@@ -263,7 +266,15 @@ static void panel(cui_ctx *ui, const ui_bot *b) {
     drawn_tab = BP.tab;
     float h = cui_get_rect(ui, cui_make_id(ui, "bp-body")).h;
     if (h <= 0) h = cui_viewport_size(ui).y - UI_TOP_BAR * 2 - UI_STATUS;
-    cui_column(ui, .id = "bp-body", .width = CUI_FILL, .height = CUI_FILL, .clip = true) {
+    /* a tab switched to fades in (the segments above slide): each its own ease, the shown one's opacity */
+    float seen = 1;
+    for (int i = 0; i < BOT_TABS; i++) {
+        char id[16];
+        snprintf(id, sizeof id, "bp-tab-%d", i);
+        float k = kit_ease_progress(ui, id, BP.tab == i);
+        if (i == BP.tab) seen = k;
+    }
+    cui_column(ui, .id = "bp-body", .width = CUI_FILL, .height = CUI_FILL, .clip = true, .opacity = 0.35f + 0.65f * seen) {
         if (BP.tab == TAB_CHATS) chats_tab(ui, b, h);
         else if (BP.tab == TAB_ACTIVITY) activity_tab(ui, b, h);
         else cui_scroll(ui, .id = "bp-scroll", .width = CUI_FILL, .height = CUI_FILL) {
@@ -297,9 +308,52 @@ static void ask_new(cui_ctx *ui) {   /* "start a new main conversation?" */
     if (!open) BP.ask_new = 0;
 }
 
-void ui_bot_page_dialogs(cui_ctx *ui) { if (BP.ask_new) ask_new(ui); }
+/* a bot with no home yet, picked in the sidebar: "give it a home?" (its own conversations, memory, automations) */
+void ui_bot_page_ask_home(const char *role_id) { snprintf(BP.ask_home, sizeof BP.ask_home, "%s", role_id ? role_id : ""); }
+
+void ui_bot_page_arrived(const ui_bot *b) {
+    if (!BP.wait_home[0] || !b->role || strcmp(b->role, BP.wait_home) || b->project <= 0 || !model_project(b->project)) return;
+    BP.wait_home[0] = 0;
+    ui_bot_page_open(b->id);
+}
+
+static void ask_home(cui_ctx *ui) {
+    const ui_role *r = ui_role_find(BP.ask_home);
+    if (!r || ui_bot_of_role(r->id)) { BP.ask_home[0] = 0; return; }
+    bool open = true;
+    char title[160];
+    TRF(title, sizeof title, botpage_home_title, TS("name", r->name));
+    kit_dialog(ui, title, &open, .width = 460, .description = TR(botpage_home_desc)) {
+        kit_dialog_footer(ui) {
+            if (kit_button(ui, "Cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) open = false;
+            if (kit_button(ui, "Make", TR(botpage_start), KIT_BUTTON_PRIMARY, true)) {
+                yc_msg *m = yc_msg_new(CMD_BOT_CREATE);
+                m->s4 = yc_strdup(r->id);
+                yc_core_send(m);
+                snprintf(BP.wait_home, sizeof BP.wait_home, "%s", r->id);
+                open = false;
+            }
+        }
+    }
+    if (!open) BP.ask_home[0] = 0;
+}
+
+void ui_bot_page_dialogs(cui_ctx *ui) {
+    if (BP.ask_new) ask_new(ui);
+    if (BP.ask_home[0]) ask_home(ui);
+}
+bool ui_bot_page_test_home_asked(void) { return BP.ask_home[0] != 0; }
+void ui_bot_page_test_make_home(void) {   /* self test: as if "Make its home" were clicked */
+    yc_msg *m = yc_msg_new(CMD_BOT_CREATE);
+    m->s4 = yc_strdup(BP.ask_home);
+    yc_core_send(m);
+    snprintf(BP.wait_home, sizeof BP.wait_home, "%s", BP.ask_home);
+    BP.ask_home[0] = 0;
+}
 void ui_bot_page_test_new_main(int64_t bot) { BP.ask_new = bot; }
 
+static int moving_frames;   /* self test: frames the panel was on its way (opening or closing) */
+int ui_bot_page_test_moving(void) { int n = moving_frames; moving_frames = 0; return n; }
 static char page_drew;   /* self test: 'p' the conversation and the panel beside it, 'c' the panel covering, 'o' the conversation only */
 char ui_bot_page_test_drew(void) { return page_drew; }
 
@@ -314,18 +368,31 @@ void ui_bot_page(cui_ctx *ui, ui_thread *t, const ui_bot *b) {
     if (BP.last_bot != b->id || frame > drawn_frame + 1) { BP.fresh = true; BP.last_bot = b->id; }
     drawn_frame = frame;
     if (BP.fresh) { BP.fresh = false; BP.shut = w < BOT_NARROW; }   /* narrow: the conversation first, the panel on asking */
-    bool open = !BP.shut, cover = open && w < BOT_NARROW;
+    bool open = !BP.shut, narrow = w < BOT_NARROW, cover = open && narrow;
     BP.covering = cover;
     page_drew = cover ? 'c' : open ? 'p' : 'o';
+    /* opening and closing: 160 ms, as C's panel (CLAUDE.md: every open, close and switch is animated): the panel laid
+     * out at its full width and revealed as it grows; covering, the conversation under it fades out as it comes */
+    float k = kit_fold_progress(ui, "bp-panel", open);
+    float full = narrow ? w : BOT_PANEL_W + 1, shown = roundf(full * k);
+    bool panel_drawn = k > 0.002f, conv_drawn = !(narrow && k >= 0.998f);
+    if (k > 0.002f && k < 0.998f) moving_frames++;
     cui_row(ui, .id = "bot-page", .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_STRETCH) {
-        if (!cover) {
-            cui_column(ui, .width = open ? CUI_PX(w - BOT_PANEL_W - 1 > 0 ? w - BOT_PANEL_W - 1 : 0) : CUI_FILL, .height = CUI_FILL, .clip = true) {
+        if (conv_drawn) {
+            float cw = w - shown > 0 ? w - shown : 0;
+            cui_column(ui, .width = panel_drawn ? CUI_PX(cw) : CUI_FILL, .height = CUI_FILL, .clip = true) {
+                /* (narrow: laid out at the window's width, squeezed and fading; wide: the conversation follows) */
+                if (narrow && panel_drawn) cui_column_begin(ui, &(cui_box){ .width = CUI_PX(w), .height = CUI_FILL, .opacity = kit_squeeze_opacity(k) });
                 drawing = b;
                 ui_conversation_of(ui, t, true);
                 drawing = NULL;
+                if (narrow && panel_drawn) cui_box_end(ui);
             }
-            if (open) cui_box(ui, .width = CUI_PX(1), .height = CUI_FILL, .bg = ui_c(ui_pal()->separator)) {}
         }
-        if (open) cui_column(ui, .width = cover ? CUI_FILL : CUI_PX(BOT_PANEL_W), .height = CUI_FILL, .clip = true) { panel(ui, b); }
+        if (panel_drawn)
+            cui_row(ui, .width = CUI_PX(shown), .height = CUI_FILL, .align = CUI_ALIGN_STRETCH, .clip = true) {
+                if (!narrow) cui_box(ui, .width = CUI_PX(1), .height = CUI_FILL, .bg = ui_c(ui_pal()->separator)) {}
+                cui_column(ui, .width = CUI_PX(narrow ? w : BOT_PANEL_W), .height = CUI_FILL) { panel(ui, b); }
+            }
     }
 }

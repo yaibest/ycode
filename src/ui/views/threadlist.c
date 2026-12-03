@@ -550,7 +550,7 @@ static void paint_more(cui_ctx *ui, cui_rect row, void *user) {
 }
 
 /* a bot's row (docs/design/bot/page.md P2): its avatar, its name, what waits for the owner; it opens the bot page */
-typedef struct { kit_avatar av; char name[80], badge[16]; bool selected, hovered, running, paused; } bot_paint;
+typedef struct { kit_avatar av; char name[80], badge[16], note[48]; bool selected, hovered, running, paused; } bot_paint;
 
 static void paint_bot(cui_ctx *ui, cui_rect row, void *user) {
     const bot_paint *r = user;
@@ -568,11 +568,18 @@ static void paint_bot(cui_ctx *ui, cui_rect row, void *user) {
         cui_draw_rect(ui, pill, CUI_CORNERS(8), ui_c(p->warning));
         cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ pill.x + 5, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, pill.y, pill.h) }, ui_c(p->editor_bg), r->badge, -1);
         right = pill.x - 6;
+    } else if (r->note[0]) {   /* (no home yet: "Not started") */
+        float nw = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, r->note, -1).width;
+        cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ right - nw, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, row.y, row.h) }, ui_c(p->text_dim), r->note, -1);
+        right -= nw + 8;
     }
     faded_text(ui, row.x + 46, right, line, UI_FONT, r->paused ? p->text_dim : p->text, under, r->name);
 }
 
-static int bot_rows_drawn;   /* self test */
+#define BOT_ROW_H (UI_TREE_ROW + 4)   /* a bot's row */
+#define BOTS_CARD_H 120.0f            /* the card with no bot yet */
+static int bot_rows_drawn, bot_card_drawn;   /* self test */
+int ui_thread_list_test_bot_card(void) { int n = bot_card_drawn; bot_card_drawn = 0; return n; }
 int ui_thread_list_test_bot_rows(void) { int n = bot_rows_drawn; bot_rows_drawn = 0; return n; }
 
 static void bot_row(cui_ctx *ui, const ui_bot *b) {
@@ -591,8 +598,72 @@ static void bot_row(cui_ctx *ui, const ui_bot *b) {
     for (int i = 0; i < M.nthreads && !bp.running; i++) bp.running = M.threads[i]->project == b->project && ui_thread_busy(M.threads[i]);
     bp.paused = b->paused;
     bp.hovered = ui_hovering(ui, "bot-row");
-    if (ui_painted(ui, "bot-row", CUI_FILL, CUI_PX(UI_TREE_ROW + 4), paint_bot, &bp, sizeof bp).clicked) ui_bot_page_open(b->id);
+    if (ui_painted(ui, "bot-row", CUI_FILL, CUI_PX(BOT_ROW_H), paint_bot, &bp, sizeof bp).clicked) ui_bot_page_open(b->id);
     cui_pop_id(ui);
+}
+
+/* a bot with no home yet (only its definition): dim, "Not started" at the right; it asks to make its home */
+static void homeless_row(cui_ctx *ui, const ui_role *r) {
+    bot_rows_drawn++;
+    cui_push_id(ui, r->id);
+    bot_paint bp;
+    memset(&bp, 0, sizeof bp);
+    ui_role_kit_avatar(r, &bp.av);
+    snprintf(bp.name, sizeof bp.name, "%s", r->name);
+    snprintf(bp.note, sizeof bp.note, "%s", TR(threads_bot_not_started));
+    bp.paused = true;   /* (dim) */
+    bp.hovered = ui_hovering(ui, "bot-row");
+    if (ui_painted(ui, "bot-row", CUI_FILL, CUI_PX(BOT_ROW_H), paint_bot, &bp, sizeof bp).clicked) ui_bot_page_ask_home(r->id);
+    cui_pop_id(ui);
+}
+
+/* docs/design/bot/page.md, as Orca's sidebar: a Bots section always there, its + making one; a row per bot (those with
+ * no home yet dim, picked: "give it a home?"); with none, a card saying what a bot is and a button */
+int ui_bots_count(void) {   /* the bots the section lists: with a home, or not yet */
+    const ui_role *roles;
+    int nr = ui_roles(&roles), n = 0;
+    for (int bi = 0; bi < M.nbots; bi++) n += M.bots[bi].project > 0 && model_project(M.bots[bi].project);
+    for (int i = 0; i < nr; i++) n += roles[i].enabled && !ui_bot_of_role(roles[i].id);
+    return n;
+}
+
+int ui_bots_waiting(void) {   /* what waits for the owner across them (a closed panel's header says it) */
+    int n = 0;
+    for (int bi = 0; bi < M.nbots; bi++) n += M.bots[bi].waiting + M.bots[bi].mem_pending;
+    return n;
+}
+
+float ui_bots_height(int most_rows) {   /* what the list asks for: its rows (at most most_rows, then it scrolls), or the card */
+    int n = ui_bots_count();
+    if (!n) return BOTS_CARD_H;
+    return (float)(n < most_rows ? n : most_rows) * BOT_ROW_H + 4;
+}
+
+void ui_bots_new(void) { ui_new_bot(); }
+
+/* docs/design/bot/page.md, as Orca's sidebar: a row per bot (those with no home yet dim, picked: "start it?"); with
+ * none, a card saying what a bot is and a button. Its header is the caller's (C: above the threads; A: a panel), and
+ * so is its height (h): past it, it scrolls */
+void ui_bots_list(cui_ctx *ui, float h) {
+    const ui_role *roles;
+    int nr = ui_roles(&roles);
+    if (!ui_bots_count()) {   /* none yet: what a bot is, and the way to make one */
+        bot_card_drawn++;
+        cui_box(ui, .width = CUI_FILL, .pad_x = 12, .pad_y = 4) {
+            cui_column(ui, .width = CUI_FILL, .pad = 12, .gap = 8, .radius = 10, .bg = ui_c(ui_pal()->group_bg), .border = 1, .border_color = ui_c(ui_pal()->separator)) {
+                kit_text(ui, TR(threads_bots_card_title), .medium = true, .fill = true);
+                kit_text(ui, TR(threads_bots_card_desc), .small = true, .tone = KIT_TONE_DIM, .fill = true);
+                if (kit_button(ui, "bot-card-new", TR(bot_new_title), KIT_BUTTON_PRIMARY, true)) ui_new_bot();
+            }
+        }
+        return;
+    }
+    cui_scroll(ui, .id = "bots-list", .width = CUI_FILL, .height = CUI_PX(h)) {
+        for (int bi = 0; bi < M.nbots; bi++)
+            if (M.bots[bi].project > 0 && model_project(M.bots[bi].project)) bot_row(ui, &M.bots[bi]);
+        for (int i = 0; i < nr; i++)
+            if (roles[i].enabled && !ui_bot_of_role(roles[i].id)) homeless_row(ui, &roles[i]);
+    }
 }
 
 /* the rows of a project's group: its newest THREADS_SHOWN, the selected one, the rest when shown all */
@@ -769,23 +840,9 @@ void ui_thread_list(cui_ctx *ui) {
         }
         side_group(ui, "pinned", TR(threads_pinned), &pinned_closed, is_pinned, now);
         ui_project *cur = model_current_project();
-        int nbot = 0;
         for (int pi = 0; pi < M.nprojects; pi++) {
-            if (M.projects[pi].bot) { nbot++; continue; }   /* bots' folders: apart, below */
+            if (M.projects[pi].bot) continue;   /* bots' homes: their rows below (bots_section) */
             if (ui_layout_thread() || !cur || &M.projects[pi] == cur) project_group(ui, &M.projects[pi], now);
-        }
-        if (nbot) {   /* bots (docs/design/bot/page.md): a row each, opening its page */
-            static bool bots_closed;
-            char n[16];
-            snprintf(n, sizeof n, "%d", nbot);
-            float fold;
-            if (kit_group(ui, "bots", !bots_closed, &fold, .title = TR(threads_bots), .count = n, .box = KIT_NO_BOX, .chevron_x = 18) == KIT_HIT_ROW)
-                bots_closed = !bots_closed;
-            if (kit_fold_begin(ui, fold, !bots_closed, (float)nbot * (UI_TREE_ROW + 4))) {   /* a row each: its page (its threads are there) */
-                for (int bi = 0; bi < M.nbots; bi++)
-                    if (M.bots[bi].project > 0 && model_project(M.bots[bi].project)) bot_row(ui, &M.bots[bi]);
-                kit_fold_end(ui);
-            }
         }
         side_group(ui, "snoozed", TR(threads_snoozed), &snoozed_closed, is_snoozed, now);
         side_group(ui, "archived", TR(threads_archived), &archived_closed, is_archived, now);

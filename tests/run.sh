@@ -11,7 +11,7 @@ WORK=$(mktemp -d "${TMPDIR:-/tmp}/ycode-tests.XXXXXX")
 mkdir -p "$ROOT/tmp/logs"   # (a failing check leaves its whole output there)
 fail=0
 export YCODE_SELFTEST_TIMEOUT=180   # a scenario that waits forever fails in 3 minutes, saying at which step
-export YCODE_WORKTREES_DIR="$WORK/worktrees"   # new worktrees here, not in ~/ycode/worktrees
+export YCODE_WORKTREES_DIR="$WORK/worktrees"   # new worktrees here (a set root), not in the project's .worktrees
 
 keep_out() {   # keep_out <line>: a failed check's whole output, in tmp/logs/fail-<group>-<line>.txt (the line in its group's file)
     local gn=${g:-top}; gn=${gn##*/}; gn=${gn%.sh}
@@ -1637,7 +1637,7 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_BP/proj" YCODE_DATA_DIR="$WORK_
       YCODE_WINDOW=1100x600 YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_BOTPAGE=1 "$BIN" 2>&1)
 out2=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_BP/proj" YCODE_DATA_DIR="$WORK_BP/data" YCODE_TRASH_DIR="$WORK_BP/trash" YCODE_SHOT_DIR="$WORK/shots" \
       YCODE_WINDOW=900x700 YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_BOTPAGE=2 "$BIN" 2>&1)
-if grep -q "selftest: botpage row=1 drafted=1 main=1 listed=1 activity=1 tabs=3 asked=1 in_a=1" <<<"$out" && grep -q "selftest: botpage covered=1" <<<"$out2" \
+if grep -q "selftest: botpage row=1 drafted=1 main=1 listed=1 activity=1 tabs=3 asked=1 in_a=1 card=1 homeless=1 reopened=1" <<<"$out" && grep -q "selftest: botpage covered=1" <<<"$out2" \
    && grep -q "selftest: passed" <<<"$out" && grep -q "selftest: passed" <<<"$out2" && ! grep -q Sanitizer <<<"$out$out2"
 then echo "ok    bot page: opened from its row, its main conversation, chats, activity, tabs, A, narrow"
 else echo "FAIL  bot page"; grep "selftest: botpage\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out$out2" | head -6; keep_out $LINENO; fail=1; fi
@@ -1905,3 +1905,13 @@ if grep -q "selftest: storage listed=1 deleted=1 restored=1" <<<"$out" && grep -
 then echo "ok    storage: worktrees and stray folders listed, deleted, restored"
 else echo "FAIL  storage"; grep "selftest: storage\|Sanitizer\|gave up" <<<"$out" | head -4; keep_out $LINENO; fail=1; fi
 
+#@ group 25
+# the default place of worktrees (no root set): <project>/.worktrees/t<thread>, ".worktrees/" in .git/info/exclude so
+# the project's git status stays clean
+fresh
+out=$(env -u YCODE_WORKTREES_DIR YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" \
+      YCODE_SELFTEST_WORKTREE=1 "$BIN" 2>&1)
+if grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out" && [ -d "$WORK/proj/.worktrees/t1" ] &&
+   grep -qx '.worktrees/' "$WORK/proj/.git/info/exclude" && [ -z "$(git -C "$WORK/proj" status --porcelain)" ]
+then echo "ok    worktrees in the project's .worktrees, kept out of git"
+else echo "FAIL  worktrees in the project's .worktrees"; grep "selftest\|Sanitizer" <<<"$out" | tail -3; keep_out $LINENO; fail=1; fi

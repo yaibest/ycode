@@ -70,6 +70,7 @@ static void note(root *r, const char *rel) {
     size_t n = rel ? strlen(rel) : 0;
     if (rel && (!strcmp(rel, ".git") || !strncmp(rel, ".git/", 5)) && (n <= 5 || !git_path_counts(rel))) return;
     if (rel && n > 11 && !strcmp(rel + n - 11, ".ycode-save")) return;   /* our own save, renamed over the file right after */
+    if (rel && !strncmp(rel, YC_WORKTREES_SUBDIR, 10) && (!rel[10] || rel[10] == '/')) return;   /* the threads' worktrees: their own roots */
     if (!r->npending && !r->everything) uv_timer_start(&r->timer, flush, WATCH_DELAY_MS, 0);
     if (r->everything) return;
     if (!rel) { r->everything = true; return; }

@@ -108,6 +108,7 @@ void yc_role_command(int op, const char *s1, const char *s2, int i2, const char 
         for (int i = 0; i < rs->n; i++)   /* names are @'s words: one each */
             if (i != at && !strcasecmp(rs->r[i].name, one.r[0].name)) { yc_toast(YC_T("core-role-name-taken"), 2); yc_roles_clear(&one); return; }
         if (at < 0 && rs->n == YC_ROLES_MAX) { yc_toast(YC_T("core-role-too-many"), 2); yc_roles_clear(&one); return; }
+        bool fresh = at < 0;
         if (at >= 0) yc_role_free(&rs->r[at]);
         else at = rs->n++;
         rs->r[at] = one.r[0];
@@ -115,6 +116,7 @@ void yc_role_command(int op, const char *s1, const char *s2, int i2, const char 
         yc_roles_clear(&one);
         save();
         yc_bot_role_changed(rs->r[at].id);   /* J7: its home's name follows */
+        if (fresh) yc_bot_create(NULL, NULL, NULL, rs->r[at].id);   /* (12-03: a new bot has its home at once, as Orca's do) */
     } else if (op == YC_ROLE_DELETE && s1) {
         yc_bot_role_gone(s1);   /* J7: a bot with a home: the home goes first (the window asked) */
         for (int i = 0; i < rs->n; i++)

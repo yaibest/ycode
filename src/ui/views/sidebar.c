@@ -137,8 +137,9 @@ static void context_bar(cui_ctx *ui) {
 #define THREADS_GAP 2.0f
 #define THREADS_HEADER (1.0f + THREADS_GAP + UI_TREE_ROW + THREADS_GAP)
 #define THREADS_MIN (3 * UI_TREE_ROW)
+#define BOTS_ROWS_A 5   /* the bots' panel above (A): rows shown, then its list scrolls */
 
-typedef struct { bool hovered, lit; float turn; int waiting, running, review; } threads_head_paint;
+typedef struct { bool hovered, lit; float turn; int waiting, running, review; const char *name; } threads_head_paint;   /* name: NULL the threads' */
 
 static void paint_threads_head(cui_ctx *ui, cui_rect r, void *user) {
     const threads_head_paint *h = user;
@@ -149,7 +150,7 @@ static void paint_threads_head(cui_ctx *ui, cui_rect r, void *user) {
     float cy = band.y + band.h / 2, ty = ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, band.y, band.h);
     ui_icon_chevron(ui, band.x + 10, cy, 6, h->turn * 1.57079633f, ui_c(p->text_dim));
     float x = band.x + 20;
-    const char *name = TR(threads_title);
+    const char *name = h->name ? h->name : TR(threads_title);
     cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ x, ty }, ui_c(p->text_muted), name, -1);
     x += cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, name, -1).width + 10;
     char n[48];
@@ -180,7 +181,8 @@ float ui_sidebar_test_threads_height(void) { return threads_shown_h; }
 
 static void threads_panel(cui_ctx *ui) {
     /* what the sidebar's column has under its bars: the panel leaves the view 120 */
-    float avail = cui_viewport_size(ui).y - UI_MARGIN - UI_STATUS - UI_TOP_BAR - UI_SIDEBAR_HEADER - THREADS_HEADER;
+    float avail = cui_viewport_size(ui).y - UI_MARGIN - UI_STATUS - UI_TOP_BAR - UI_SIDEBAR_HEADER - THREADS_HEADER
+                - THREADS_HEADER - (M.bots_panel_closed ? 0 : ui_bots_height(BOTS_ROWS_A));   /* (the bots' panel above it) */
     float most = avail - 120, h = M.threads_height > 0 ? M.threads_height : 10 * UI_TREE_ROW + 4;
     if (M.threads_height <= 0 && h > avail / 2) h = avail / 2;   /* first: half, with the view (and its outline) above */
     if (h > most) h = most;
@@ -222,6 +224,29 @@ static void threads_panel(cui_ctx *ui) {
     }
 }
 
+/* the bots' panel above the threads' (docs/design/bot/page.md; A): folds as that one does; its header says what waits */
+static void bots_panel(cui_ctx *ui) {
+    bool open = !M.bots_panel_closed;
+    float fold = kit_fold_progress(ui, "bots-panel-fold", open);
+    threads_head_paint hp;
+    memset(&hp, 0, sizeof hp);
+    hp.name = TR(threads_bots);
+    hp.hovered = ui_hovering(ui, "bots-head");
+    hp.turn = fold;
+    hp.waiting = ui_bots_waiting();
+    cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_PX(THREADS_HEADER)) {
+        if (ui_painted(ui, "bots-head", CUI_FILL, CUI_PX(THREADS_HEADER), paint_threads_head, &hp, sizeof hp).clicked) M.bots_panel_closed = open;
+        cui_row(ui, .width = CUI_FILL, .height = CUI_FILL, .justify = CUI_JUSTIFY_END, .align = CUI_ALIGN_CENTER, .pad_right = 10, .pad_top = 1) {
+            if (ui_icon_button(ui, "new-bot", ICON_PLUS, UI_BUTTON_SMALL, TR(bot_new_title))) { M.bots_panel_closed = false; ui_bots_new(); }
+        }
+    }
+    float h = ui_bots_height(BOTS_ROWS_A);
+    if (kit_fold_begin(ui, fold, open, h)) {
+        cui_box(ui, .width = CUI_FILL, .height = CUI_PX(h)) { ui_bots_list(ui, h); }
+        kit_fold_end(ui);
+    }
+}
+
 void ui_sidebar(cui_ctx *ui) {
     context_bar(ui);
     cui_column(ui, .width = CUI_FILL, .height = CUI_FILL) {
@@ -231,5 +256,6 @@ void ui_sidebar(cui_ctx *ui) {
         default: ui_files_tree(ui); break;
         }
     }
+    bots_panel(ui);
     threads_panel(ui);
 }

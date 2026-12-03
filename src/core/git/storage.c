@@ -1,6 +1,7 @@
 /* Worktree step 6 (docs/design/worktree/delete-restore.md): the storage page's data and actions, and the auto clean.
- *   RK_STORAGE   the registered worktrees (store.c's JSON) and the folders under the worktrees' root that are not
- *                registered (git's own or left by hand: listed, never touched by ycode unless asked)
+ *   RK_STORAGE   the registered worktrees (store.c's JSON) and the folders where ycode puts worktrees (each project's
+ *                .worktrees, or <root>/<repo>-<hash> when a root is set) that are not registered (git's own or left by
+ *                hand: listed, never touched by ycode unless asked)
  *   RK_DIRSIZE   path a folder (a registered worktree's or one under the root): its bytes and files, counted on the
  *                BULK lane (DIRSIZE_ENTRIES at most: past it "at least")
  *   CMD_STORAGE  keep (not auto cleaned), delete (with its snapshot), restore (from it, in its 30 days), trash a loose folder
@@ -26,12 +27,29 @@
 #define CLEAN_EVERY_S 3600
 #define CLEAN_BATCH 16
 
-static bool under_root(const char *path) {   /* under the worktrees' root, no ".." */
-    char *root = yc_worktrees_dir();
-    size_t n = root ? strlen(root) : 0;
-    bool ok = root && path && !strncmp(path, root, n) && path[n] == '/' && !strstr(path, "..");
-    free(root);
-    return ok;
+#define PROJECTS_SCANNED 500    /* projects whose .worktrees is looked in; past it not listed */
+
+static bool under_root(const char *path) { return yc_worktree_ours(path); }   /* where ycode puts worktrees, no ".." */
+
+/* the folders in `parent` (one repository's worktrees) not registered, into loose */
+static void scan_parent(const char *parent, yyjson_doc *rd, yyjson_mut_doc *d, yyjson_mut_val *loose, int *count) {
+    uv_fs_t req;
+    if (uv_fs_scandir(NULL, &req, parent, 0, NULL) < 0) { uv_fs_req_cleanup(&req); return; }
+    uv_dirent_t f;
+    while (uv_fs_scandir_next(&req, &f) != UV_EOF && *count < LOOSE_MAX) {
+        if (f.type != UV_DIRENT_DIR && f.type != UV_DIRENT_UNKNOWN) continue;
+        char *path = yc_printf("%s/%s", parent, f.name);
+        bool known = false;
+        size_t i, max;
+        yyjson_val *w;
+        yyjson_arr_foreach(yyjson_doc_get_root(rd), i, max, w) {
+            const char *p = yyjson_get_str(yyjson_obj_get(w, "path"));
+            if (p && !strcmp(p, path) && yyjson_get_int(yyjson_obj_get(w, "state")) != YC_WT_DELETED) known = true;
+        }
+        if (!known) { yyjson_mut_arr_add_strcpy(d, loose, path); (*count)++; }
+        free(path);
+    }
+    uv_fs_req_cleanup(&req);
 }
 
 /* RK_STORAGE (the IO lane) */
@@ -46,36 +64,33 @@ char *yc_res_storage(const char *root, yc_rkey key, const char *extra, size_t *n
     yyjson_mut_doc_set_root(d, o);
     yyjson_mut_obj_add_val(d, o, "worktrees", yyjson_val_mut_copy(d, yyjson_doc_get_root(rd)));
     yyjson_mut_obj_add_val(d, o, "loose", loose);
-    char *base = yc_worktrees_dir();
+    char *base = yc_worktrees_dir();   /* NULL: each project's .worktrees ("root" empty) */
     yyjson_mut_obj_add_strcpy(d, o, "root", base ? base : "");
-    uv_fs_t req, req2;
     int count = 0;
-    if (base && uv_fs_scandir(NULL, &req, base, 0, NULL) >= 0) {   /* <root>/<repo>-<hash>/<folder> */
-        uv_dirent_t e;
-        while (uv_fs_scandir_next(&req, &e) != UV_EOF && count < LOOSE_MAX) {
-            if (e.type != UV_DIRENT_DIR && e.type != UV_DIRENT_UNKNOWN) continue;
-            char *repo = yc_printf("%s/%s", base, e.name);
-            if (uv_fs_scandir(NULL, &req2, repo, 0, NULL) >= 0) {
-                uv_dirent_t f;
-                while (uv_fs_scandir_next(&req2, &f) != UV_EOF && count < LOOSE_MAX) {
-                    if (f.type != UV_DIRENT_DIR && f.type != UV_DIRENT_UNKNOWN) continue;
-                    char *path = yc_printf("%s/%s", repo, f.name);
-                    bool known = false;
-                    size_t i, max;
-                    yyjson_val *w;
-                    yyjson_arr_foreach(yyjson_doc_get_root(rd), i, max, w) {
-                        const char *p = yyjson_get_str(yyjson_obj_get(w, "path"));
-                        if (p && !strcmp(p, path) && yyjson_get_int(yyjson_obj_get(w, "state")) != YC_WT_DELETED) known = true;
-                    }
-                    if (!known) { yyjson_mut_arr_add_strcpy(d, loose, path); count++; }
-                    free(path);
-                }
+    if (base) {   /* <root>/<repo>-<hash>/<folder> */
+        uv_fs_t req;
+        if (uv_fs_scandir(NULL, &req, base, 0, NULL) >= 0) {
+            uv_dirent_t e;
+            while (uv_fs_scandir_next(&req, &e) != UV_EOF && count < LOOSE_MAX) {
+                if (e.type != UV_DIRENT_DIR && e.type != UV_DIRENT_UNKNOWN) continue;
+                char *repo = yc_printf("%s/%s", base, e.name);
+                scan_parent(repo, rd, d, loose, &count);
+                free(repo);
             }
-            uv_fs_req_cleanup(&req2);
-            free(repo);
         }
+        uv_fs_req_cleanup(&req);
+    } else {   /* <project>/.worktrees/<folder> */
+        char *paths = yc_store_project_paths(PROJECTS_SCANNED);
+        for (char *l = paths; l && *l && count < LOOSE_MAX; ) {
+            char *nl = strchr(l, '\n');
+            if (nl) *nl = 0;
+            char *parent = yc_worktree_parent(l);
+            scan_parent(parent, rd, d, loose, &count);
+            free(parent);
+            l = nl ? nl + 1 : l + strlen(l);
+        }
+        free(paths);
     }
-    if (base) uv_fs_req_cleanup(&req);
     free(base);
     char *out = yyjson_mut_write(d, 0, n);
     yyjson_mut_doc_free(d);
