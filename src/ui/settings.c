@@ -53,6 +53,9 @@ static ui_pref_def defs[PREF_COUNT] = {   /* const but for init: the self tests'
     [PREF_WORD_COMPLETE] = { "editor.wordComplete", PREF_SWITCH, 0, 0, 1, NULL },
     [PREF_PROBLEM_HINTS] = { "editor.problemHints", PREF_SWITCH, 0, 0, 1, NULL },   /* the core reads it too */
     [PREF_SUGGEST] = { "editor.suggest", PREF_SWITCH, 1, 0, 1, NULL },
+    [PREF_AUTO_CLOSE] = { "editor.autoClosePairs", PREF_SWITCH, 1, 0, 1, NULL },
+    [PREF_CONTINUE_COMMENTS] = { "editor.continueComments", PREF_SWITCH, 1, 0, 1, NULL },
+    [PREF_INLINE_BLAME] = { "git.inlineBlame", PREF_SWITCH, 1, 0, 1, NULL },
 };
 
 static struct {

@@ -70,6 +70,7 @@ static const provider PROVIDERS[] = {
     { RK_CONFLICTS, YC_LANE_IO, false, yc_res_conflicts, NULL, WATCH_PARENT, ID_ROOT, 0 },
     { RK_THEMES, YC_LANE_IO, false, yc_res_themes, NULL, WATCH_NONE, ID_NONE, 0 },
     { RK_STASHES, YC_LANE_GIT, true, yc_res_stashes, NULL, WATCH_ROOT, ID_ROOT, 1000 },   /* F7's stash (git/history.c) */
+    { RK_BLAME, YC_LANE_GIT, true, yc_res_blame, NULL, WATCH_PARENT_GIT, ID_ROOT, 1000 },   /* the current line's blame (git/history.c) */
     { RK_WTCAN, YC_LANE_GIT, true, yc_res_wtcan, NULL, WATCH_NONE, ID_ROOT, 0 },   /* worktree step 3 (git/worktree.c) */
     { RK_NETIMAGE, YC_LANE_NET, false, yc_res_netimage, NULL, WATCH_NONE, ID_NONE, 0 },   /* F10 (fs/files.c) */
     { RK_ATTACHIMAGE, YC_LANE_IO, false, yc_res_attachimage, NULL, WATCH_NONE, ID_NONE, 0 },   /* an attachment's picture (fs/files.c) */

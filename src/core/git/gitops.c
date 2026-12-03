@@ -1,6 +1,7 @@
 #include "core/git/gitops.h"
 #include "os/proc.h"
 #include "base/util.h"
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -637,4 +638,89 @@ char *yc_git_ignored(const char *dir, size_t *n, bool *cut) {
     if (yc_run_bytes_head(dir, argv, &out, n, YC_GIT_IGNORED_MAX, cut) != 0) { free(out); *n = 0; return NULL; }
     if (*cut) while (*n && out[*n - 1]) (*n)--;   /* the name cut in two left out */
     return out;
+}
+
+/* ---- git blame --porcelain (RK_BLAME) ----
+ * Each line of the file comes as a header "oid orig final [count]", its commit's fields the first time the commit is
+ * seen ("author X", "author-time N", "summary S", ...), then the line itself after a tab. Out: the commits, then the
+ * runs of lines of one commit. A table of oids (open addressing) finds a commit seen before. */
+typedef struct { char oid[41]; long long time; char author[128], summary[256]; } blame_commit;
+
+static bool hex40(const char *s, size_t n) {
+    if (n < 40) return false;
+    for (int i = 0; i < 40; i++) if (!((s[i] >= '0' && s[i] <= '9') || (s[i] >= 'a' && s[i] <= 'f'))) return false;
+    return n == 40 || s[40] == ' ';
+}
+
+static long long num_at(const char *p, const char *e) {   /* a number in [p, e): bounded (out need not end in NUL) */
+    long long v = 0;
+    while (p < e && *p == ' ') p++;
+    for (; p < e && *p >= '0' && *p <= '9' && v < (1LL << 50); p++) v = v * 10 + (*p - '0');
+    return v;
+}
+
+static void blame_field(char *dst, size_t cap, const char *s, size_t n) {   /* tabs and controls as spaces: one field of a line */
+    size_t k = 0;
+    for (size_t i = 0; i < n && k + 1 < cap; i++) dst[k++] = (unsigned char)s[i] < 0x20 ? ' ' : s[i];
+    dst[k] = 0;
+}
+
+int yc_git_parse_blame(const char *out, size_t n, yc_buf *b) {
+    enum { SLOTS = 8192 };   /* above YC_BLAME_COMMITS, a power of two */
+    blame_commit *c = calloc(YC_BLAME_COMMITS, sizeof *c);
+    int *slot = malloc(sizeof *slot * SLOTS);
+    if (!c || !slot) abort();   /* small: fatal when it fails */
+    for (int i = 0; i < SLOTS; i++) slot[i] = -1;
+    yc_buf runs = { 0 };
+    int nc = 0, cur = -1, lines = 0;
+    long run_first = -1, run_count = 0;
+    int run_commit = -1;
+    long last_final = -2;
+    for (size_t at = 0; at < n;) {
+        const char *ls = out + at, *nl = memchr(ls, '\n', n - at);
+        size_t len = nl ? (size_t)(nl - ls) : n - at;
+        at += len + 1;
+        if (hex40(ls, len)) {   /* a line's header */
+            long fin = -1;
+            const char *p = ls + 41, *e = ls + len;
+            while (p < e && *p != ' ') p++;   /* (orig) */
+            if (p < e) fin = (long)num_at(p + 1, e) - 1;   /* final, from 1 */
+            uint32_t h = 2166136261u;
+            for (int i = 0; i < 40; i++) h = (h ^ (unsigned char)ls[i]) * 16777619u;
+            cur = -1;
+            for (uint32_t s = h & (SLOTS - 1);; s = (s + 1) & (SLOTS - 1)) {
+                if (slot[s] < 0) {
+                    if (nc < YC_BLAME_COMMITS) { memcpy(c[nc].oid, ls, 40); c[nc].oid[40] = 0; slot[s] = nc; cur = nc++; }
+                    break;
+                }
+                if (!memcmp(c[slot[s]].oid, ls, 40)) { cur = slot[s]; break; }
+            }
+            if (fin < 0 || fin >= YC_BLAME_LINES || cur < 0) continue;
+            lines++;
+            if (cur == run_commit && fin == last_final + 1) run_count++;
+            else {
+                if (run_commit >= 0) { char r[64]; snprintf(r, sizeof r, "r\t%ld\t%ld\t%d\n", run_first, run_count, run_commit); yc_buf_puts(&runs, r); }
+                run_first = fin;
+                run_count = 1;
+                run_commit = cur;
+            }
+            last_final = fin;
+            continue;
+        }
+        if (cur < 0 || !len || ls[0] == '\t') continue;   /* the line itself */
+        if (len > 7 && !memcmp(ls, "author ", 7)) blame_field(c[cur].author, sizeof c[cur].author, ls + 7, len - 7);
+        else if (len > 12 && !memcmp(ls, "author-time ", 12)) c[cur].time = num_at(ls + 12, ls + len);
+        else if (len > 8 && !memcmp(ls, "summary ", 8)) blame_field(c[cur].summary, sizeof c[cur].summary, ls + 8, len - 8);
+    }
+    if (run_commit >= 0) { char r[64]; snprintf(r, sizeof r, "r\t%ld\t%ld\t%d\n", run_first, run_count, run_commit); yc_buf_puts(&runs, r); }
+    for (int i = 0; i < nc; i++) {
+        char *line = yc_printf("c\t%s\t%lld\t%s\t%s\n", c[i].oid, c[i].time, c[i].author, c[i].summary);
+        yc_buf_puts(b, line);
+        free(line);
+    }
+    if (runs.len) yc_buf_append(b, runs.p, runs.len);
+    yc_buf_free(&runs);
+    free(c);
+    free(slot);
+    return lines;
 }

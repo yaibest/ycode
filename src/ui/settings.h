@@ -47,6 +47,9 @@ enum {
     PREF_WORD_COMPLETE,     /* editor.wordComplete: this file's words offered at the caret, Tab takes one; off */
     PREF_PROBLEM_HINTS,     /* editor.problemHints: the hint level checks (code after return, a local never used); off */
     PREF_SUGGEST,           /* editor.suggest: the completion list while typing (names, keywords, words, paths); on */
+    PREF_AUTO_CLOSE,        /* editor.autoClosePairs: a bracket or quote typed puts its closer after the caret; on */
+    PREF_CONTINUE_COMMENTS, /* editor.continueComments: Return in a line comment starts the next line with it; on */
+    PREF_INLINE_BLAME,      /* git.inlineBlame: after the caret's line, who changed it last (git blame); on */
     PREF_COUNT
 };
 

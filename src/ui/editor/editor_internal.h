@@ -219,6 +219,18 @@ cui_rect ed_text_rect(cui_ctx *ui, size_t at);   /* editor.c: where the byte at 
 bool ed_link_at(size_t at, yc_link *out, size_t *line_start);
 bool ed_follow_link(cui_ctx *ui, size_t at);
 void ed_links_frame(void);
+/* typing.c: a typed text (a bracket's pair), Return, Backspace in an empty pair, Tab over lines, ⇧⌥A, the indent unit */
+void ed_type_text(const char *s, size_t n, int kind);
+void ed_newline(void);
+bool ed_delete_pair(void);
+bool ed_indent_lines(bool out);
+void ed_block_comment(void);
+void ed_indent_unit(char *out, size_t cap);
+void ed_selected_lines(size_t *first, size_t *last);   /* editor.c */
+void ed_edit_keep(size_t at, size_t del, const char *s, size_t n);   /* an edit in the open history step, the carets kept */
+/* blame.c: the caret line's blame text ("author, when · summary"), false none; its card while the pointer is on it */
+bool ed_blame_text(size_t ln, char *out, size_t cap);
+void ed_blame_card(cui_ctx *ui, cui_rect r, bool hovered);
 bool ed_fix_problems(void);    /* edmenu.c: the problems into the composer of the folder's thread (not sent) */   /* analysis.c: sorted by line */
 /* text is taken (freed by the analysis); false: no thread (it was freed: work it out inline) */
 bool ed_an_submit(uint64_t uid, unsigned long ver, char *text, size_t n, const yc_language *lang, const yc_language *sym_lang,

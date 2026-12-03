@@ -390,6 +390,10 @@ unsigned long model_seen(int kind);   /* events of this kind applied so far (sel
 void model_res_kinds(void);               /* what the read model does with resources' data (ui/res.h), once at start */
 /* a file's changed lines (RK_MARKS), used this frame at prio: never NULL, empty until they come */
 const ui_marks *model_marks(int64_t root, const char *path, int prio);
+/* who changed each line of a file last, as on disk (RK_BLAME): its commits, a commit index a line (-1 none) */
+typedef struct { const char *oid, *author, *summary; int64_t time; bool uncommitted; } ui_blame_commit;
+typedef struct { ui_blame_commit *c; int nc; int32_t *line; int nlines; } ui_blame;
+const ui_blame *model_blame(int64_t root, const char *path, int prio);   /* NULL until in */
 /* The chat shows items lo..hi of t this frame: their pages are used (fetched, filled in), and the content
  * of items far from them goes (their entries and heights stay). */
 void model_items_window(ui_thread *t, int lo, int hi, int prio);

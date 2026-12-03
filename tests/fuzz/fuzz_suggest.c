@@ -2,6 +2,7 @@
  * caret anywhere in it (the second byte), then as a whole file for its habits and as a heading for its anchor. The
  * context's strings ended, its start not past the caret. */
 #include "syntax/suggest.h"
+#include "syntax/editing.h"
 #include "syntax/syntax.h"
 #include <stdint.h>
 #include <stdlib.h>
@@ -36,6 +37,18 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
         if (nc < 0 || nc > YC_REF_CANDIDATES) abort();
         for (int i = 0; i < nc; i++) if (!memchr(cands[i], 0, sizeof cands[i])) abort();
     }
+    /* typing (syntax/editing.c): a pair for each bracket and quote, Return's plan: within its room, its marker in the line */
+    static const char typed[] = "()[]{}\"'`";
+    for (int i = 0; typed[i]; i++) {
+        char close = 0;
+        int what = yc_pair_typed(typed[i], text, n, caret, lang, &close);
+        if (what < YC_PAIR_PLAIN || what > YC_PAIR_OVER || (what == YC_PAIR_OPEN && !close)) abort();
+    }
+    (void)yc_pair_empty(text, n, caret, lang);
+    yc_enter e;
+    yc_enter_plan(text, n, caret, lang, data[1] & 1, &e);
+    if (!memchr(e.prefix, 0, sizeof e.prefix) || !memchr(e.close, 0, sizeof e.close)) abort();
+    if (e.end && (e.end_from > n || e.end_from + e.end_len > n)) abort();
     char head[256], slug[64];
     size_t hn = n < sizeof head - 1 ? n : sizeof head - 1;
     memcpy(head, text, hn);

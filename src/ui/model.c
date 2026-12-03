@@ -921,6 +921,53 @@ static void marks_free(void *data) {
     free(mk);
 }
 
+#define YC_BLAME_LINES_UI 200000   /* (the core's YC_BLAME_LINES) */
+
+/* RK_BLAME (core/git/history.c): "c" commit lines, then "r" runs; the blob cut in place (its tabs and newlines NULs) */
+static void *blame_decode(const ui_res *r) {
+    ui_blame *b = calloc(1, sizeof *b);
+    if (!b) abort();
+    int cap = 0;
+    char *p = (char *)r->blob;
+    while (p && *p) {
+        char *nl = strchr(p, '\n');
+        if (nl) *nl = 0;
+        char *f[5] = { p };
+        int k = 1;
+        for (char *q = p; *q && k < 5; q++) if (*q == '\t') { *q = 0; f[k++] = q + 1; }
+        if (p[0] == 'c' && !p[1] && k == 5) {
+            if (b->nc == cap) { cap = cap ? cap * 2 : 64; b->c = realloc(b->c, sizeof *b->c * (size_t)cap); if (!b->c) abort(); }
+            ui_blame_commit *c = &b->c[b->nc++];
+            c->oid = f[1];
+            c->time = strtoll(f[2], NULL, 10);
+            c->author = f[3];
+            c->summary = f[4];
+            c->uncommitted = strspn(f[1], "0") == strlen(f[1]);   /* git's oid of zeros: not committed yet */
+        } else if (p[0] == 'r' && !p[1] && k >= 4) {
+            long first = strtol(f[1], NULL, 10), count = strtol(f[2], NULL, 10), ci = strtol(f[3], NULL, 10);
+            if (first >= 0 && count > 0 && first + count <= YC_BLAME_LINES_UI && ci >= 0 && ci < b->nc) {
+                if (first + count > b->nlines) {
+                    int was = b->nlines;
+                    b->nlines = (int)(first + count);
+                    b->line = realloc(b->line, sizeof *b->line * (size_t)b->nlines);
+                    if (!b->line) abort();
+                    for (int i = was; i < b->nlines; i++) b->line[i] = -1;
+                }
+                for (long i = first; i < first + count; i++) b->line[i] = (int32_t)ci;
+            }
+        }
+        p = nl ? nl + 1 : NULL;
+    }
+    return b;
+}
+
+static void blame_free(void *data) { ui_blame *b = data; if (b) { free(b->c); free(b->line); } free(b); }
+
+const ui_blame *model_blame(int64_t root, const char *path, int prio) {
+    if (!root || !path) return NULL;
+    return ui_res_use((yc_rkey){ RK_BLAME, root, 0, path }, prio)->data;
+}
+
 const ui_marks *model_marks(int64_t root, const char *path, int prio) {
     static const ui_marks none = { NULL, 0 };
     if (!root || !path) return &none;
@@ -1414,6 +1461,7 @@ const ui_paths *model_file_index(int64_t root, int prio, uint64_t *ver) {
 
 void model_res_kinds(void) {
     ui_res_kind_set(RK_MARKS, &(ui_res_kind){ .decode = marks_decode, .free_data = marks_free });
+    ui_res_kind_set(RK_BLAME, &(ui_res_kind){ .decode = blame_decode, .free_data = blame_free });
     ui_res_kind_set(RK_PROBLEMS, &(ui_res_kind){ .decode = problems_decode, .free_data = problems_free });
     ui_res_kind_set(RK_DIR, &(ui_res_kind){ .decode = dir_decode, .free_data = dir_free });
     ui_res_kind_set(RK_ITEMS, &(ui_res_kind){ .changed = items_changed, .dropped = items_dropped });

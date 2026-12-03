@@ -88,5 +88,12 @@ typedef struct { char status; const char *path; char change; } yc_git_entry;
 int yc_git_parse_status(const char *out, size_t n, yc_git_entry *e, int max);
 /* git diff --name-status -z --no-renames */
 int yc_git_parse_name_status(const char *out, size_t n, yc_git_entry *e, int max);
+/* git blame --porcelain, into b as RK_BLAME's text (proto/msg.h): its commits, then its runs of lines. Bounded by n: cut
+ * short or malformed, read as far as it goes. YC_BLAME_COMMITS commits, YC_BLAME_LINES lines at most (past them: not
+ * listed, those lines with no blame). Returns the lines listed */
+#define YC_BLAME_COMMITS 4096
+#define YC_BLAME_LINES 200000
+#include "base/util.h"
+int yc_git_parse_blame(const char *out, size_t n, yc_buf *b);
 
 #endif

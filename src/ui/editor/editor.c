@@ -372,6 +372,8 @@ static void selected_lines(size_t *first, size_t *last) {
     *last = yc_text_line_of(D.text, sel_to());
     if (*last > *first && sel_to() == yc_text_line_start(D.text, *last)) (*last)--;
 }
+void ed_selected_lines(size_t *first, size_t *last) { selected_lines(first, last); }   /* (typing.c) */
+void ed_edit_keep(size_t at, size_t del, const char *s, size_t n) { edit_keep(at, del, s, n); }
 
 static void toggle_comment(void) {
     if (D.read_only || D.locked) return;
@@ -436,21 +438,12 @@ static void toggle_comment(void) {
     D.reveal = true;
 }
 
-/* a line break that keeps the line's indent */
-static void newline(void) {
-    size_t line = yc_text_line_of(D.text, sel_from()), s = yc_text_line_start(D.text, line);
-    char buf[256] = "\n";
-    size_t n = 1;
-    for (size_t i = s; i < sel_from() && n < sizeof buf - 1; i++) {
-        int b = yc_text_byte(D.text, i);
-        if (b != ' ' && b != '\t') break;
-        buf[n++] = (char)b;
-    }
-    insert(buf, n, YC_EDIT_OTHER);
-}
+/* a line break that keeps the line's indent, and more (typing.c: a pair split, a comment or a list continued) */
+static void newline(void) { ed_newline(); }
 
 static void delete_back(bool word) {
     if (has_selection()) { insert("", 0, YC_EDIT_DELETING); return; }
+    if (!word && ed_delete_pair()) return;   /* "(|)": both */
     size_t to = D.caret, from = word ? word_left(to) : prev_cp(to);
     if (from < to) { D.anchor = from; insert("", 0, YC_EDIT_DELETING); }
 }
@@ -609,7 +602,7 @@ static void apply_one(cui_ctx *ui, const ed_action *a) {
     float page = D.area.h > 0 ? D.area.h : 600;
     int page_lines = (int)(page / UI_CODE_LINE) - 1;
     bool shift = a->shift, alt = a->alt, cmd = a->cmd;
-    if (!a->key) { insert(a->text, a->n, YC_EDIT_TYPING); return; }
+    if (!a->key) { ed_type_text(a->text, a->n, YC_EDIT_TYPING); return; }   /* (a bracket or quote: its pair, typing.c) */
     switch (a->key) {
     case CUI_KEY_LEFT:
         if (has_selection() && !shift && !cmd && !alt) { move_to(sel_from(), false); break; }
@@ -685,7 +678,7 @@ static void merge_cursors(void) {
  * (kind; -1: no edit, a movement) */
 void apply_all(cui_ctx *ui, const ed_action *a, int kind) {
     if (!D.nex) {
-        if (kind >= 0 && !a->key) { insert(a->text, a->n, kind); return; }
+        if (kind >= 0 && !a->key) { ed_type_text(a->text, a->n, kind); return; }
         apply_one(ui, a);
         return;
     }
@@ -898,7 +891,8 @@ static bool editor_input(cui_ctx *ui, const cui_input_event *e) {
     /* the editor's commands, by the binding in force (keys.c, F4): a key rebound away is not one of them any more */
     static const int ED_KEYS[] = { UI_K_SELECT_NEXT, UI_K_FOLD, UI_K_UNFOLD, UI_K_SELECT_ALL, UI_K_COPY_REFERENCE, UI_K_COPY, UI_K_CUT,
                                    UI_K_PASTE, UI_K_BOOKMARK, UI_K_BOOKMARKS, UI_K_UNDO, UI_K_REDO, UI_K_SAVE, UI_K_FORMAT, UI_K_REPLACE,
-                                   UI_K_FIND, UI_K_DEFINITION, UI_K_USAGES, UI_K_NEXT_PROBLEM, UI_K_PREV_PROBLEM, UI_K_COMMENT, UI_K_RENAME, UI_K_SUGGEST };
+                                   UI_K_FIND, UI_K_DEFINITION, UI_K_USAGES, UI_K_NEXT_PROBLEM, UI_K_PREV_PROBLEM, UI_K_COMMENT, UI_K_RENAME, UI_K_SUGGEST,
+                                   UI_K_BLOCK_COMMENT };
     int command = ui_key_match(e->mods, e->key, ED_KEYS, (int)(sizeof ED_KEYS / sizeof ED_KEYS[0]));
     if (command != UI_K_NONE && command != UI_K_SUGGEST) ed_suggest_cancel();   /* a command closes the completion list */
     switch (command) {
@@ -925,6 +919,7 @@ static bool editor_input(cui_ctx *ui, const cui_input_event *e) {
     case UI_K_NEXT_PROBLEM: problem_step(1); return true;
     case UI_K_PREV_PROBLEM: problem_step(-1); return true;
     case UI_K_COMMENT: toggle_comment(); return true;
+    case UI_K_BLOCK_COMMENT: ed_block_comment(); return true;
     default: break;
     }
     switch (e->key) {
@@ -943,7 +938,16 @@ static bool editor_input(cui_ctx *ui, const cui_input_event *e) {
     }
     case CUI_KEY_BACKSPACE: case CUI_KEY_DELETE: apply_all(ui, &act, YC_EDIT_DELETING); break;
     case CUI_KEY_ENTER: if (cmd) return false; apply_all(ui, &act, YC_EDIT_OTHER); break;
-    case CUI_KEY_TAB: if (cmd) return false; if (!shift && ed_complete_key(ui, CUI_KEY_TAB)) break; act.text = "    "; act.n = 4; act.key = 0; apply_all(ui, &act, YC_EDIT_TYPING); break;
+    case CUI_KEY_TAB: {
+        if (cmd) return false;
+        if (!shift && ed_complete_key(ui, CUI_KEY_TAB)) break;
+        if (ed_indent_lines(shift) || shift) break;   /* over lines: indented; Shift: outdented */
+        char unit[16];   /* the file's indent unit (typing.c), not always four spaces */
+        ed_indent_unit(unit, sizeof unit);
+        act.text = unit; act.n = strlen(unit); act.key = 0;
+        apply_all(ui, &act, YC_EDIT_TYPING);
+        break;
+    }
     case CUI_KEY_ESCAPE:
         if (ed_complete_key(ui, CUI_KEY_ESCAPE)) break;   /* the completion put away */
         if (D.nex) { D.nex = 0; break; }   /* one caret again */
@@ -1002,6 +1006,8 @@ typedef struct {
     float caret_px, caret_py;      /* where the primary caret is drawn, from the canvas's corner (it may be sliding) */
     char preedit[256];
     char ghost[128];               /* word completion's rest of the word after the caret, dim */
+    char blame[160];               /* the caret line's blame (blame.c), dim after its text from blame_x (text x); "" none */
+    float blame_x;
     int link_line;                 /* ⌘ held over a link: its line, underlined from link_x0 to link_x1 (text x); -1 none */
     float link_x0, link_x1;
     bool gutter_hover;             /* the pointer over the gutter: the fold arrows show */
@@ -1200,6 +1206,9 @@ static void paint_editor(cui_ctx *ui, cui_rect r, void *user) {
             }
             if (e->ghost[0])   /* word completion: the rest of the word, dim (Tab takes it) */
                 cui_draw_text(ui, CUI_FONT_MONO, e->size, (cui_vec2){ cx, ui_line_top(ui, CUI_FONT_MONO, e->size, y, e->lh) }, ui_c(p->text_dim), e->ghost, -1);
+            else if (e->blame[0])   /* who changed the line last (blame.c), dim, after its text */
+                cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ tx + e->blame_x, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, y, e->lh) },
+                              ui_c(p->text_dim), e->blame, -1);
             if (e->show_caret && e->preedit[0]) cui_draw_rect(ui, (cui_rect){ cx, y + 1, 2, e->lh - 2 }, CUI_CORNERS(0), ui_c(p->caret));
         }
         cui_pop_clip(ui);
@@ -1634,6 +1643,10 @@ static void editor_frame(cui_ctx *ui) {
         cui_set_text_input_rect(ui, (cui_rect){ D.area.x + gutter + UI_TEXT_PAD + e.caret_x - (float)D.sx, cy, 2, lh });
     }
 
+    if (D.was_focused && !frame_idle && !e.ghost[0] && !e.preedit[0] && !has_selection() && !D.nex &&
+        ed_blame_text(caret_line, e.blame, sizeof e.blame))   /* the caret line's blame, a few cells after its text */
+        e.blame_x = x_in_line(ui, caret_line, line_end_at(caret_line)) + 4 * D.cw;
+
     yc_line_state st = { 0, 0, 0 };
     size_t first_line = line_of_row(first);
     if (total > HUGE_LINES) st = yc_highlighter_state_near(D.hl, read_line, D.text, first_line, LOOKBACK);
@@ -1826,6 +1839,8 @@ static void editor_frame(cui_ctx *ui) {
             kit_menu_separator(ui);
             if (kit_menu_item(ui, TR(editor_ask), .disabled = !has_selection())) ask_agent();
             if (kit_menu_item(ui, TR(cmd_comment), .keys = UI_K_COMMENT, .disabled = !editable)) toggle_comment();
+            bool blocks = D.lang && D.lang->block_comments && D.lang->block_comments[0].open;
+            if (kit_menu_item(ui, TR(cmd_block_comment), .keys = UI_K_BLOCK_COMMENT, .disabled = !editable || !blocks)) ed_block_comment();
         }
         if (FD.open) find_bar(ui, id);
     }
@@ -1854,6 +1869,13 @@ static void editor_frame(cui_ctx *ui) {
     if (hover_have) problem_card(ui);
     card_open = cui_popover_is_open(ui, "lint-card");
     if (!frame_idle) ed_suggest_frame(ui);   /* the completion list (suggest.c) */
+    if (e.blame[0]) {   /* its card while the pointer is on it */
+        float w = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, e.blame, -1).width;
+        cui_rect br = { D.area.x + gutter + UI_TEXT_PAD - (float)D.sx + e.blame_x, D.area.y + (float)((double)row_of(caret_line) * lh - D.sy), w, lh };
+        cui_vec2 m = cui_mouse_pos(ui);
+        bool on = r.hovered && m.x >= br.x && m.x < br.x + br.w && m.y >= br.y && m.y < br.y + br.h && br.x < D.area.x + D.area.w;
+        ed_blame_card(ui, br, on);
+    }
 }
 
 /* where the text's byte `at` is drawn, in window coordinates: a caret-wide rectangle on its row (last frame's layout) */
@@ -2071,6 +2093,35 @@ void ui_editor_test_down(cui_ctx *ui) { ed_action a = { CUI_KEY_DOWN, false, fal
 /* self test: carets added below (n), text typed at all; ⌘D times, then text; undo */
 void ui_editor_test_carets_below(cui_ctx *ui, int n) { for (int i = 0; i < n; i++) add_cursor_vertical(ui, 1); }
 void ui_editor_test_select_next(int times) { for (int i = 0; i < times; i++) add_next_occurrence(); }
+bool ui_editor_test_key(cui_ctx *ui, int key, int mods) {   /* a key as the window gives it (the editor's handling, its focus taken) */
+    if (!D.text) return false;
+    bool was = D.focused;
+    D.focused = true;
+    cui_input_event ev;
+    memset(&ev, 0, sizeof ev);
+    ev.kind = CUI_INPUT_KEY;
+    ev.key = (cui_key)key;
+    ev.mods = mods;
+    ev.down = true;
+    bool used = editor_input(ui, &ev);
+    D.focused = was;
+    return used;
+}
+bool ui_editor_test_char(cui_ctx *ui, const char *s) {   /* typed text as the window gives it, a character at a time */
+    if (!D.text) return false;
+    bool was = D.focused;
+    D.focused = true;
+    for (const char *p = s; *p; p++) {
+        char one[2] = { *p, 0 };
+        cui_input_event ev;
+        memset(&ev, 0, sizeof ev);
+        ev.kind = CUI_INPUT_TEXT;
+        ev.text = one;
+        editor_input(ui, &ev);
+    }
+    D.focused = was;
+    return true;
+}
 void ui_editor_test_type(cui_ctx *ui, const char *s) { ed_action a = { 0, false, false, false, s, strlen(s) }; apply_all(ui, &a, YC_EDIT_TYPING); ed_suggest_typed(); }
 void ui_editor_test_undo_one(void) { D.nex = 0; undo(false); }
 int ui_editor_carets(void) { return D.text ? 1 + D.nex : 0; }

@@ -162,7 +162,7 @@ void yc_git_changed_at(const char *repo) { git_changed(repo); }
 
 static void git_changed(const char *repo) {
     int64_t root = yc_root_of(repo);
-    int kinds[] = { RK_GITSTATUS, RK_CHANGES, RK_DIFFFILE, RK_MARKS, RK_REPOS };
+    int kinds[] = { RK_GITSTATUS, RK_CHANGES, RK_DIFFFILE, RK_MARKS, RK_REPOS, RK_BLAME };
     for (size_t i = 0; i < sizeof kinds / sizeof kinds[0]; i++) yc_res_invalidate_root(kinds[i], root);
 }
 

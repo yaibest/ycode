@@ -33,6 +33,30 @@ editor-problem-head = { $level } · { $source }
 # the completion list: what a row is, at its right
 editor-suggest-word = word
 # a followed link (Cmd+click, F12, the preview) whose file is not among the folder's files
+# the caret line's blame: "author, when · summary", and its card
+editor-blame-line = { $author }, { $when } · { $summary }
+editor-blame-now = just now
+editor-blame-minutes = { $n ->
+    [one] a minute ago
+   *[other] { $n } minutes ago
+}
+editor-blame-hours = { $n ->
+    [one] an hour ago
+   *[other] { $n } hours ago
+}
+editor-blame-days = { $n ->
+    [one] yesterday
+   *[other] { $n } days ago
+}
+editor-blame-months = { $n ->
+    [one] a month ago
+   *[other] { $n } months ago
+}
+editor-blame-years = { $n ->
+    [one] a year ago
+   *[other] { $n } years ago
+}
+editor-blame-show = Show this commit
 editor-link-missing = { $path } is not among this folder's files
 editor-link-folder = { $path } is a folder
 editor-suggest-keyword = keyword

@@ -61,6 +61,8 @@
  *     complete.c  word completion (Tab), F2 rename in the block (lint step 5)
  *     suggest.c   the completion list under the caret: names, keywords, words, paths, anchors (Ctrl+Space)
  *     links.c     following a link or a path: Cmd+click, F12, the Markdown preview's links
+ *     typing.c    typing: bracket and quote pairs, Return's indent and continued comments and lists, Tab, block comments
+ *     blame.c     the caret line's blame (git.inlineBlame): who changed it last, its card
  *     docsync.c   a file changing on disk: one undoable step, merged with unsaved edits
  *     nav.c       go to definition, find usages
  *     mdpreview.c the Markdown preview: the text 880 at most, centered; its outline (dashes, a list on hover, pinned)
@@ -583,7 +585,7 @@ enum { UI_K_NONE = 0, UI_K_NEW_THREAD, UI_K_GO_TO_FILE, UI_K_COMMANDS, UI_K_FIND
        UI_K_SAVE, UI_K_FIND, UI_K_REPLACE, UI_K_COMMENT, UI_K_FOLD, UI_K_UNFOLD, UI_K_DEFINITION, UI_K_USAGES,
        UI_K_SELECT_NEXT, UI_K_BOOKMARK, UI_K_BOOKMARKS, UI_K_FORMAT, UI_K_CUT, UI_K_COPY, UI_K_PASTE, UI_K_COPY_REFERENCE,
        UI_K_UNDO, UI_K_REDO, UI_K_SELECT_ALL, UI_K_SETTINGS, UI_K_BACK, UI_K_FORWARD, UI_K_NEXT_PROBLEM, UI_K_PREV_PROBLEM, UI_K_RENAME,
-       UI_K_SUGGEST, UI_K_COUNT };
+       UI_K_SUGGEST, UI_K_BLOCK_COMMENT, UI_K_COUNT };
 const char *ui_keys(int k);                      /* "⇧⌘P" (macOS) or "Ctrl+Shift+P"; NULL for none (UI_K_NONE) */
 const char *ui_tip(const char *label, int k);    /* "label  keys", for a tooltip */
 const char *ui_key_name(int k);                  /* what the shortcut does, in the current language; NULL none */
@@ -788,6 +790,8 @@ int ui_editor_test_suggest(char *first, size_t cap);     /* editor/suggest.c: th
 bool ui_editor_test_suggest_has(const char *label, const char *insert);   /* a row with that label (and insertion, NULL any) */
 bool ui_editor_test_suggest_picked(char *label, size_t cap);   /* the row the arrows are on */
 bool ui_editor_test_suggest_key(cui_ctx *ui, int key);   /* a key to it (up, down, Tab, Return, Esc): used */
+bool ui_editor_test_key(cui_ctx *ui, int key, int mods);   /* editor.c: a key through the editor's handling */
+bool ui_editor_test_char(cui_ctx *ui, const char *s);       /* typed text, a character at a time (pairs, as a person types) */
 bool ui_editor_test_use(const char *name);               /* the editor whose path ends with name made the current one */
 int64_t ui_storage_test_id(const char *path);
 int64_t ui_storage_test_id_state(const char *path, int *state);                         /* self test: the worktree rows built, the loose folders listed */
@@ -850,6 +854,8 @@ void ui_conflicts_open(int64_t root, const char *path);   /* history.c (F7): a f
 void ui_conflicts_dialog(cui_ctx *ui);
 int ui_conflicts_test_built(void);
 void ui_history_open(int64_t root);                     /* the recent commits, one's patch */
+void ui_history_show(int64_t root, const char *oid);    /* the history open on one commit's patch (the editor's blame card) */
+const char *ui_editor_test_blame(void);                 /* editor/blame.c: the caret line's blame summary last frame, "" none */
 void ui_history_dialog(cui_ctx *ui);
 int ui_history_test(int *patch_lines);
 void ui_history_test_show(int i);

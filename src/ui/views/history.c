@@ -274,3 +274,4 @@ void ui_history_test_show(int i) { if (i >= 0 && i < H.n) snprintf(H.shown, size
 int ui_history_test_stashes(void) { return H.stashes; }
 void ui_history_test_stash(int op, const char *ref) { stash_cmd(op, ref); }
 void ui_history_test_show_ref(const char *ref) { snprintf(H.shown, sizeof H.shown, "%s", ref); }
+void ui_history_show(int64_t root, const char *oid) { ui_history_open(root); if (oid) snprintf(H.shown, sizeof H.shown, "%s", oid); }

@@ -203,7 +203,7 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
       YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_SETTINGS=1 "$BIN" 2>&1)
 out2=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_SETTINGS=1 "$BIN" 2>&1)
-if grep -q "selftest: settings stored=13 rows=12 found=4 sticky=0 lang=en-US shown=1" <<<"$out" && grep -q "selftest: settings stored=15 " <<<"$out2" \
+if grep -q "selftest: settings stored=13 rows=15 found=4 sticky=0 lang=en-US shown=1" <<<"$out" && grep -q "selftest: settings stored=15 " <<<"$out2" \
    && grep -q "selftest: passed" <<<"$out$out2" && ! grep -q Sanitizer <<<"$out$out2"
 then echo "ok    settings window"
 else echo "FAIL  settings window"; grep "selftest: settings\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out$out2" | head -5; keep_out $LINENO; fail=1; fi
@@ -1861,6 +1861,21 @@ rm -rf "$WORK/proj/src/lk"
 if grep -q "selftest: links heading=1 code=1 ts=1 py=1 include=1 missing=1 preview_anchor=1 preview_link=1 followed=7" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    editor: links followed (a heading in another file, imports, an include, the preview's)"
 else echo "FAIL  editor: following links"; grep "selftest: links\|Sanitizer\|gave up" <<<"$out" | head -4; keep_out $LINENO; fail=1; fi
+# typing: bracket and quote pairs, Backspace in a pair, Return splitting "{}", a comment continued and ended, Shift+Tab, ⇧⌥A,
+# a Markdown list continued and ended (shot editing); the caret line's blame, kept through a line put in above (shot blame).
+# The blamed file is committed for it, the commit taken back after (the index and the other files as they were)
+mkdir -p "$WORK/proj/src/ed" "$WORK/proj/src/bl"
+printf 'x\n' > "$WORK/proj/src/ed/t.c"; printf -- '- one\n' > "$WORK/proj/src/ed/n.md"
+printf 'int a;\nint b;\nint c;\n' > "$WORK/proj/src/bl/a.c"
+git -C "$WORK/proj" add src/bl && git -C "$WORK/proj" -c user.name=Ann -c user.email=ann@example.com commit -q -m "add lines" -- src/bl
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_FOCUS=1 YCODE_SELFTEST_EDITING=1 YCODE_SELFTEST_BLAME=1 "$BIN" 2>&1)
+git -C "$WORK/proj" reset -q --soft HEAD~1 && git -C "$WORK/proj" reset -q -- src/bl
+rm -rf "$WORK/proj/src/ed" "$WORK/proj/src/bl"
+if grep -q "selftest: editing pairs=1 delpair=1 split=1 cont=1 ended=1 outdent=1 block=1 list=1 listend=1" <<<"$out" && \
+   grep -q "selftest: blame shown=1 mapped=1 new_line=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    editor: typing (pairs, Return, comments, lists, Tab, ⇧⌥A); the caret line's blame"
+else echo "FAIL  editor: typing, blame"; grep "selftest: editing\|selftest: blame\|Sanitizer\|gave up" <<<"$out" | head -4; keep_out $LINENO; fail=1; fi
 # batch 8 step 4 (J30): a fake home (the CLIs and ycode look for skills by HOME: never the person's): the shared folder's
 # skill, Claude's link to it, Codex's own; the Skills page lists two, the shared one seen by both (shot skills)
 FH="$WORK/home"; rm -rf "$FH"; mkdir -p "$FH/.agents/skills/pdf" "$FH/.claude/skills" "$FH/.codex/skills/own"

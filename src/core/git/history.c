@@ -14,6 +14,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <yyjson.h>
 
 #define YC_LOG_MAX 50
@@ -65,6 +66,36 @@ char *yc_res_stashes(const char *root, yc_rkey key, const char *extra, size_t *n
     if (rc != 0 || !out) { free(out); *err = rc ? yc_git_failure(root, rc) : yc_strdup(YC_T("core-git-too-much")); return NULL; }
     *n = strlen(out);
     return out;
+}
+
+#ifndef S_ISREG   /* (MSVC) */
+#define S_ISREG(m) (((m) & S_IFMT) == S_IFREG)
+#endif
+#define BLAME_FILE_MAX (4u << 20)   /* larger files: no blame (git's porcelain repeats a header a line: several times the file) */
+#define BLAME_OUT_MAX (64u << 20)   /* its output at most; more: none */
+
+/* RK_BLAME: git blame of the file as it is on disk, parsed (gitops.c); "" when git cannot (not tracked, not a repository,
+ * too large): the editor then shows no blame, with no message (it is a hint, not something asked for) */
+char *yc_res_blame(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
+    (void)extra; (void)err;
+    const char *rel = key.path;
+    *n = 0;
+    if (!rel_ok(rel)) return yc_strdup("");
+    char *path = yc_printf("%s/%s", root, rel);
+    struct stat st;
+    bool small = stat(path, &st) == 0 && S_ISREG(st.st_mode) && (uint64_t)st.st_size <= BLAME_FILE_MAX;
+    free(path);
+    if (!small) return yc_strdup("");
+    char *argv[] = { "git", "blame", "--porcelain", "--no-textconv", "--", (char *)rel, NULL };
+    char *out = NULL;
+    size_t len = 0;
+    int rc = yc_run_bytes(root, argv, &out, &len, BLAME_OUT_MAX);
+    if (rc != 0 || !out) { free(out); return yc_strdup(""); }
+    yc_buf b = { 0 };
+    yc_git_parse_blame(out, len, &b);
+    free(out);
+    *n = b.len;
+    return b.len ? yc_buf_take(&b) : yc_strdup("");
 }
 
 char *yc_res_commit(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {

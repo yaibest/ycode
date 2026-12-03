@@ -351,6 +351,10 @@ enum {
                           history: [{id, at, by (YC_MEMBY_*), label, thread, added, removed (lines), undone}]} (the newest 50) */
     RK_ATTACHIMAGE,    /* path a picture attached to a message (absolute: pasted into the data folder, or chosen anywhere), n the longest
                           side wanted: as RK_IMAGE (the composer's preview of an attachment) */
+    RK_BLAME,          /* id a root, path a file: who changed each line last (git blame of the file on disk; core/git/history.c):
+                          "c \t oid \t time (Unix s) \t author \t summary" a commit each (an oid of zeros: not committed),
+                          then "r \t first line (from 0) \t count \t commit (its c line's index)" a run each; "" none (not
+                          tracked, not a repository, too large) */
     RK_KINDS
 };
 #define YC_BGOUT_TAIL (64u << 10)

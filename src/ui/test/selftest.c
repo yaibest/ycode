@@ -4010,6 +4010,121 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.0;
             break;
         }
+        if (getenv("YCODE_SELFTEST_EDITING") && yc_now() - S.step_t > 1.5) {
+            /* typing (editor/typing.c), keys as the window gives them, in src/ed/ (tests/run.sh makes it): in t.c "(" opens a
+             * pair, ")" goes over its closer; Backspace in "()" takes both; " {" then Return splits the pair over three
+             * lines; a line comment continued, an empty one ended; Shift+Tab outdents; ⇧⌥A comments the line; in n.md a
+             * list item continued, an empty one ended */
+            static int phase, pairs, delpair, split, cont, ended, outdent, block, list, listend;
+            static double at;
+            ui_project *pr = t ? model_project(t->project) : NULL;
+            int64_t root = pr ? pr->root : t ? t->root : 0;
+            size_t n = 0;
+            if (phase == 0) { if (!t) break; ui_tab_open_file(root, "src/ed/t.c", false); at = yc_now(); phase = 1; break; }
+            if (phase == 1) {
+                if (STILL_WAITING(!ui_editor_test_use("ed/t.c"), at, 10)) break;
+                if (!ui_editor_test_use("ed/t.c")) { phase = 20; break; }
+                char *s;
+                ui_editor_test_caret(0, 1);
+                ui_editor_test_char(ui, "()a");
+                s = ui_editor_text(&n); pairs = !strcmp(s, "x()a\n"); free(s);
+                ui_editor_test_caret(0, 2);
+                ui_editor_test_key(ui, CUI_KEY_BACKSPACE, 0);
+                s = ui_editor_text(&n); delpair = !strcmp(s, "xa\n"); free(s);
+                ui_editor_test_caret(0, 2);
+                ui_editor_test_char(ui, " {");
+                ui_editor_test_key(ui, CUI_KEY_ENTER, 0);
+                s = ui_editor_text(&n); split = !strcmp(s, "xa {\n    \n}\n"); free(s);
+                ui_editor_test_char(ui, "// note");
+                ui_editor_test_key(ui, CUI_KEY_ENTER, 0);
+                s = ui_editor_text(&n); cont = !strcmp(s, "xa {\n    // note\n    // \n}\n"); free(s);
+                ui_editor_test_key(ui, CUI_KEY_ENTER, 0);
+                s = ui_editor_text(&n); ended = !strcmp(s, "xa {\n    // note\n    \n}\n"); free(s);
+                ui_editor_test_key(ui, CUI_KEY_TAB, CUI_MOD_SHIFT);
+                s = ui_editor_text(&n); outdent = !strcmp(s, "xa {\n    // note\n\n}\n"); free(s);
+                ui_editor_test_caret(0, 0);
+                ui_editor_test_key(ui, CUI_KEY_A, CUI_MOD_SHIFT | CUI_MOD_ALT);
+                s = ui_editor_text(&n); block = !strncmp(s, "/* xa { */\n", 11); free(s);
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {
+                if (yc_now() - at < 0.4) break;
+                shot("editing");
+                phase = 3; break;
+            }
+            if (phase == 3) {
+                if (S.shot_pending) break;
+                ui_editor_test_use("ed/t.c");
+                ui_editor_run(ED_SAVE);
+                ui_tab_open_file(root, "src/ed/n.md", false);
+                at = yc_now(); phase = 4; break;
+            }
+            if (phase == 4) {
+                if (STILL_WAITING(!ui_editor_test_use("ed/n.md"), at, 10)) break;
+                ui_editor_test_use("ed/n.md");
+                char *s;
+                ui_editor_test_caret(0, 5);
+                ui_editor_test_key(ui, CUI_KEY_ENTER, 0);
+                s = ui_editor_text(&n); list = !strcmp(s, "- one\n- \n"); free(s);
+                ui_editor_test_key(ui, CUI_KEY_ENTER, 0);
+                s = ui_editor_text(&n); listend = !strcmp(s, "- one\n\n"); free(s);
+                ui_editor_run(ED_SAVE);
+                phase = 20; break;
+            }
+            fprintf(stderr, "selftest: editing pairs=%d delpair=%d split=%d cont=%d ended=%d outdent=%d block=%d list=%d listend=%d\n", pairs,
+                    delpair, split, cont, ended, outdent, block, list, listend);
+            clear_env("YCODE_SELFTEST_EDITING");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_BLAME") && yc_now() - S.step_t > 1.5) {
+            /* the caret line's blame (editor/blame.c): src/bl/a.c committed as "add lines" (tests/run.sh): its line 1 shows
+             * it (shot blame); a line put in above (not saved): the same line, now line 2, still shows it, the new line none */
+            static int phase, shown, mapped, fresh_line;
+            static double at;
+            ui_project *pr = t ? model_project(t->project) : NULL;
+            int64_t root = pr ? pr->root : t ? t->root : 0;
+            if (phase == 0) { if (!t) break; ui_tab_open_file(root, "src/bl/a.c", false); at = yc_now(); phase = 1; break; }
+            if (phase == 1) {
+                if (STILL_WAITING(!ui_editor_test_use("bl/a.c"), at, 10)) break;
+                ui_editor_test_use("bl/a.c");
+                ui_editor_test_caret(1, 0);
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {
+                ui_editor_test_use("bl/a.c");
+                if (STILL_WAITING(strcmp(ui_editor_test_blame(), "add lines"), at, 10)) break;
+                shown = !strcmp(ui_editor_test_blame(), "add lines");
+                if (yc_now() - at < 0.4) break;
+                shot("blame");
+                phase = 3; break;
+            }
+            if (phase == 3) {
+                if (S.shot_pending) break;
+                ui_editor_test_use("bl/a.c");
+                ui_editor_test_caret(0, 0);
+                ui_editor_test_type(ui, "\n");   /* a new line 0; the caret on the old line 0, now 1 */
+                at = yc_now(); phase = 4; break;
+            }
+            if (phase == 4) {
+                ui_editor_test_use("bl/a.c");
+                if (STILL_WAITING(strcmp(ui_editor_test_blame(), "add lines"), at, 5)) break;
+                mapped = !strcmp(ui_editor_test_blame(), "add lines") && ui_editor_caret_line() == 1;
+                ui_editor_test_caret(0, 0);
+                at = yc_now(); phase = 5; break;
+            }
+            if (phase == 5) {
+                if (yc_now() - at < 0.3) break;
+                ui_editor_test_use("bl/a.c");
+                fresh_line = !ui_editor_test_blame()[0];
+                ui_editor_test_undo_one();
+                phase = 20; break;
+            }
+            fprintf(stderr, "selftest: blame shown=%d mapped=%d new_line=%d\n", shown, mapped, fresh_line);
+            clear_env("YCODE_SELFTEST_BLAME");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_RENAME") && yc_now() - S.step_t > 1.5) {
             /* lint step 5: in src/ren.py, F2 on "size" selects its 3 uses in the function, typing renames them all; then
              * word completion (the setting on): "to" at a line's end shows "tal" (total), Tab takes it (shot rename) */

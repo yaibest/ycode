@@ -51,7 +51,8 @@ static const struct { int mods; cui_key key; const char *id; int scope; } defaul
     [UI_K_SETTINGS] = { K_CMD, CUI_KEY_COMMA, "settings", SCOPE_VIEW },
     [UI_K_NEXT_PROBLEM] = { 0, CUI_KEY_F8, "nextProblem", SCOPE_EDITOR },
     [UI_K_RENAME] = { 0, CUI_KEY_F2, "renameInBlock", SCOPE_EDITOR },
-    [UI_K_SUGGEST] = { K_CTRL, CUI_KEY_SPACE, "suggest", SCOPE_EDITOR },   /* (VS Code's, on macOS too) */
+    [UI_K_SUGGEST] = { K_CTRL, CUI_KEY_SPACE, "suggest", SCOPE_EDITOR },
+    [UI_K_BLOCK_COMMENT] = { K_SHIFT | K_ALT, CUI_KEY_A, "blockComment", SCOPE_EDITOR },   /* (VS Code's) */   /* (VS Code's, on macOS too) */
     [UI_K_PREV_PROBLEM] = { K_SHIFT, CUI_KEY_F8, "previousProblem", SCOPE_EDITOR },
 #ifdef __APPLE__   /* Xcode's and VS Code's */
     [UI_K_BACK] = { K_CTRL, CUI_KEY_MINUS, "back", SCOPE_VIEW },
@@ -233,7 +234,7 @@ static const int names[UI_K_COUNT] = {
     [UI_K_BOOKMARK] = TR_cmd_bookmark, [UI_K_BOOKMARKS] = TR_cmd_bookmarks, [UI_K_FORMAT] = TR_cmd_format, [UI_K_CUT] = TR_cmd_cut,
     [UI_K_COPY] = TR_cmd_copy, [UI_K_PASTE] = TR_cmd_paste, [UI_K_COPY_REFERENCE] = TR_cmd_copy_reference, [UI_K_UNDO] = TR_cmd_undo,
     [UI_K_REDO] = TR_cmd_redo, [UI_K_SELECT_ALL] = TR_cmd_select_all, [UI_K_SETTINGS] = TR_cmd_settings,
-    [UI_K_BACK] = TR_cmd_back, [UI_K_FORWARD] = TR_cmd_forward, [UI_K_NEXT_PROBLEM] = TR_cmd_next_problem, [UI_K_RENAME] = TR_cmd_rename, [UI_K_SUGGEST] = TR_cmd_suggest,
+    [UI_K_BACK] = TR_cmd_back, [UI_K_FORWARD] = TR_cmd_forward, [UI_K_NEXT_PROBLEM] = TR_cmd_next_problem, [UI_K_RENAME] = TR_cmd_rename, [UI_K_SUGGEST] = TR_cmd_suggest, [UI_K_BLOCK_COMMENT] = TR_cmd_block_comment,
     [UI_K_PREV_PROBLEM] = TR_cmd_prev_problem,
 };
 
