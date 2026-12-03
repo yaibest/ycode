@@ -1017,7 +1017,8 @@ static void ask_card(cui_ctx *ui, ui_thread *t, bool focused) {
             cui_box(ui, .width = CUI_FILL, .pad_x = 10, .pad_y = 7, .radius = 6, .bg = ui_over(p->popup_bg, p->hover)) {
                 kit_text(ui, v.object, .small = true, .mono = true, .tone = KIT_TONE_MUTED, .fill = true);
             }
-        cui_row(ui, .width = CUI_FILL, .gap = 8, .justify = CUI_JUSTIFY_END, .align = CUI_ALIGN_CENTER) {
+        /* an agent's own words for its answers can be long: on a narrow card they go onto a second line */
+        cui_row(ui, .width = CUI_FILL, .gap = 8, .justify = CUI_JUSTIFY_END, .align = CUI_ALIGN_CENTER, .wrap = true) {
             if (reject >= 0 && wbutton_keys(ui, "ask-reject", o[reject].name, "Esc", false)) chosen = o[reject].id;
             if (allow >= 0 && wbutton_keys(ui, "ask-allow", o[allow].name, "\xe2\x86\xb5", true)) chosen = o[allow].id;
             if (n > (allow >= 0) + (reject >= 0))
@@ -2100,8 +2101,13 @@ static void items(cui_ctx *ui, ui_thread *t) {
     if (t->at_bottom) cui_scroll_stick_end(ui);
     /* while a turn runs the content never gets shorter (a run folding into its row, the "Thinking" line going, streamed
      * markdown laid out again): what shrinks leaves room at the end instead of moving the followed view down and up again;
-     * once it is over the room eases away. Keyed by the thread: another one in this area starts with none */
-    cui_scroll_hold(ui, (cui_id)((uint64_t)t->id * 2654435761u), running);
+     * once it is over the room eases away. Keyed by the thread: another one in this area starts with none. Only while it
+     * follows the end, and not just after a click: a row the person folds is meant to shrink (kept, it left a screen of
+     * empty room below until the turn ended); CUI lets the room go anyway after a second (a conversation that opened
+     * taller, by estimates, than it settles) */
+    static double clicked_at = -1;
+    if (cui_mouse_clicked(ui, CUI_MOUSE_LEFT)) clicked_at = cui_time(ui);
+    cui_scroll_hold(ui, (cui_id)((uint64_t)t->id * 2654435761u), running && t->at_bottom && (clicked_at < 0 || cui_time(ui) - clicked_at > 0.5));
     double now = cui_time(ui);
     bool waiting = false;
     int worked = 0;   /* the current turn's working time (its message's status: the index has it) */
