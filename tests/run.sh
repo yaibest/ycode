@@ -1620,6 +1620,27 @@ if grep -q "selftest: botmem homed=1 tools=1 restored=1 owner=1 kept_out=1 marke
    && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    bot memory: lines put back, others' rules wait for the owner, marked, taken, undone"
 else echo "FAIL  bot memory"; grep "selftest: botmem\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -6; keep_out $LINENO; fail=1; fi
+# the bot page's data (docs/design/bot/page.md P1): its draft's first message makes its main conversation, another is a side
+# one; a new main conversation (the old kept); an automation run in the main conversation; the activity; waiting counted
+WORK_BH="$WORK/bothome"; rm -rf "$WORK_BH"; mkdir -p "$WORK_BH/data" "$WORK_BH/trash"; cp -R "$WORK/proj" "$WORK_BH/proj"; cp "$WORK/data/agents.json" "$WORK_BH/data/"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_BH/proj" YCODE_DATA_DIR="$WORK_BH/data" YCODE_TRASH_DIR="$WORK_BH/trash" YCODE_SHOT_DIR="$WORK/shots" \
+      YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_BOTHOME=1 "$BIN" 2>&1)
+if grep -q "selftest: bothome homed=1 side=1 renewed=1 kept_old=1 into_home=1 run_done=1 activity=1 waiting=1" <<<"$out" \
+   && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    bot home: its main conversation made, renewed; an automation run in it; activity; waiting counted"
+else echo "FAIL  bot home"; grep "selftest: bothome\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -6; keep_out $LINENO; fail=1; fi
+# the bot page (docs/design/bot/page.md P2-P4): the sidebar's row opens it (C); its draft makes the main conversation; a
+# dozen side ones in Chats (shot bot-page); a run in Activity (bot-page-activity); every tab (bot-page-settings); "new main
+# conversation?" (bot-page-new); A too (bot-page-a); 900x700: opened on the conversation, its panel covering (bot-page-narrow)
+WORK_BP="$WORK/botpage"; rm -rf "$WORK_BP"; mkdir -p "$WORK_BP/data" "$WORK_BP/trash"; cp -R "$WORK/proj" "$WORK_BP/proj"; cp "$WORK/data/agents.json" "$WORK_BP/data/"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_BP/proj" YCODE_DATA_DIR="$WORK_BP/data" YCODE_TRASH_DIR="$WORK_BP/trash" YCODE_SHOT_DIR="$WORK/shots" \
+      YCODE_WINDOW=1100x600 YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_BOTPAGE=1 "$BIN" 2>&1)
+out2=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_BP/proj" YCODE_DATA_DIR="$WORK_BP/data" YCODE_TRASH_DIR="$WORK_BP/trash" YCODE_SHOT_DIR="$WORK/shots" \
+      YCODE_WINDOW=900x700 YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_BOTPAGE=2 "$BIN" 2>&1)
+if grep -q "selftest: botpage row=1 drafted=1 main=1 listed=1 activity=1 tabs=3 asked=1 in_a=1" <<<"$out" && grep -q "selftest: botpage covered=1" <<<"$out2" \
+   && grep -q "selftest: passed" <<<"$out" && grep -q "selftest: passed" <<<"$out2" && ! grep -q Sanitizer <<<"$out$out2"
+then echo "ok    bot page: opened from its row, its main conversation, chats, activity, tabs, A, narrow"
+else echo "FAIL  bot page"; grep "selftest: botpage\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out$out2" | head -6; keep_out $LINENO; fail=1; fi
 # bot step 2: automations on time, caught up once within the grace, missed past it, skipped by their check; one left
 # running at quit is "unknown" at the next start and nothing runs again (shot bot-automations)
 WORK_BC="$WORK/botcron"; rm -rf "$WORK_BC"; mkdir -p "$WORK_BC/data" "$WORK_BC/trash"; cp -R "$WORK/proj" "$WORK_BC/proj"; cp "$WORK/data/agents.json" "$WORK_BC/data/"

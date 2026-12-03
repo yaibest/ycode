@@ -61,3 +61,28 @@
 - 不是主人的轮次改普通条目（Fact、Lesson）照改（标来源），设计里没写清；主人的类型才拦。
 - “等你确认”还没计入会话列表和托盘的“等你”，只在 bot 对话框的“记忆…”上写条数。
 - 运行中的会话中途收到记忆的变化：照设计不做。
+
+## 第 2c 步：bot 页（设计 [`design/bot/page.md`](design/bot/page.md)）
+
+### P1 数据和 core（2026-12-03）
+
+- **主对话**：schema 25 给 `bots` 加 `home_thread`。`EV_BOT` 的 `thread` 是它（指着的会话没了或不在家里时发 0），UI 的 `ui_bot.home_thread`。家里的草稿发出时 `CMD_NEW_THREAD` 的选择带 `"bot_home": true`：`cmd_new_thread` 建好会话后（发第一条消息之前）调 `yc_bot_home_claim`，这个家还没有主对话就记下它，否则它就是旁支对话。
+- **换新的**：`CMD_BOT_HOME_NEW`（`yc_bot_home_new`）：主对话在跑时拒绝（`core-bot-home-busy`）；否则清掉指针，旧的记为 `carry_from`（只在内存里），下一个主对话建好时把旧的排着的消息搬过去（`yc_thread_take_queue`，搬完旧的那边空了；超过 `YC_QUEUE` 的丢掉）。旧会话不关，照旧在家里。
+- **自动化跑进主对话**：schema 25 给 `automations` 加 `runs_in`（0 每次新会话，1 主对话），`CMD_AUTOMATION_SET` 的 JSON 和 `RK_BOT` 都带它。跑在主对话时，消息经 `yc_bot_send` 进主对话（在跑就排队，`turn_from` 是 AUTO）；没有主对话时开一个新会话并记成主对话。运行记录在“这个会话的一轮结束、而且这一轮是自动化发起的”时才算结束（`yc_autos_turn_ended` 加了 `turn_from == YC_FROM_AUTO`），主人在主对话里说的话不会被当成自动化的结果。排队的消息落盘时只存文字和文件，重启后排着的自动化消息算主人的（以后要的话在 `queue` 列里加 `from`）。
+- **动态**：`RK_BOT_ACTIVITY`（DB 车道，只读连接，extra 是家的项目 id）：`bot_runs`、`bot_memory_history`、家里会话派出去的子会话（`threads.origin` 在家里），一条 SQL 的 `UNION ALL` 按时间倒序，最多 100 条：`at`、`kind`（0 运行、1 记忆改动、2 派出去的活）、`title`、`status`、`thread`、记忆改动加减的行数。运行有变化（`auto.c` 的 `changed`）、记忆写了历史、家里的会话 `start_thread`（`yc_new_thread` 的 origin 在家里）时失效。设计里写的“合并排序的纯函数”换成了这条 SQL。
+- **等你**：`EV_BOT` 的 i3 第 16–23 位是家里在等你批准的会话数（第 8–15 位仍是记忆等你确认的），UI 的 `ui_bot.waiting`。家里会话的摘要一变（`yc_emit_summary` → `yc_bot_summary_changed`）就重发这个 bot 的 `EV_BOT`。
+- 自测 BOTHOME：草稿的第一条消息成了主对话；另一个会话是旁支；换新的（旧的第一轮还在跑时按钮被拒，测试等它跑完再要）后下一个草稿成了新的主对话、旧的还在；`runs_in` 为 1 的自动化跑进了主对话（家里没有多出会话，运行记录“完成”）；动态里有这次运行；家里一个会话等批准时 `waiting` 是 1。
+
+### P2–P4 页面、面板、自测（2026-12-03）
+
+- **入口**（`views/chat.c`）：`ui_conversation_of` 画一个有焦点的会话时，会话在某个 bot 的家里（`ui_bot_page_bot`：会话或草稿的项目是有家的 bot 的）就画 bot 页（`views/botpage.c` 的 `ui_bot_page`），bot 页再用 `ui_bot_page_drawing` 标着自己去画会话本身。所以 C 的会话页和 A 的有焦点窗格都自动是 bot 页，不另加标签类型（设计里写的 A 的 `TAB_BOT` 没做：A 里就是这个会话的标签）。C 的会话页在 bot 页上不开它自己的面板（`threadpage.c`：`open` 里加 `!ui_bot_page_bot(t)`）。
+- **标题栏**（`chat.c` 的 `header`）：bot 页上换成 bot 的头像、名字、“主对话 / 旁支对话 / 新话题”（旁支时“回到主对话”）、“已暂停”或“下一次 18:00”（`EV_BOT` 的 i2，UI 的 `ui_bot.next_min`）、“N 项等你”（点了打开面板，只有记忆在等时到“记忆”标签），然后是会话自己的状态和上下文，最后是 bot 面板的开关。不放文件、变更、终端（同一入口只出现一次，bot 页没有这些）。
+- **宽度**：bot 页从主卡片的宽度算（`threadpage.c` 新的 `ui_main_width`：C 用 `c-card` 上一帧的宽度，否则窗口宽减侧栏），不从自己上一帧量的宽度算（第一帧按窗口宽估，FILL 的行会长到子项要的宽度，估大了就一直错，面板被挤出右边；窗格比卡片窄时取窗格的）。面板宽 340（设计写的 380 在 1100 宽的窗口里放不下：卡片约 790），会话至少 440，窄于 781 时打开的面板盖住会话；**来到 bot 页时（换了一个 bot，或者从别处回来）窄到会盖住的，面板先收起**，人先看到对话，点开关才盖上；盖住时在面板里点了一个会话或一条动态，面板收起、显示那个会话（不然选中了也看不见，它的条目也不会加载：自测 BOTMEM 在 900×700 下就因此读不到答复）。
+- **面板**：顶上 `kit_segmented_in`（kit 新加：有宽度上限，放不下时几段平分宽度、标签在各自段里裁掉）切换五个标签和一个关闭按钮。
+  - 对话：“新话题”（家的草稿）、“新的主对话”（主对话在跑时不可点；`ui_bot_page_dialogs` 里先确认，确认后发 `CMD_BOT_HOME_NEW` 并打开草稿）在列表上面；列表 `cui_virtual_list`（行高 40，高度跟内容走、不超过面板剩下的），主对话置顶写“主对话”，其余按最近活动，派出去的子会话（`driven` 或 `origin` 是它）缩进一级放在它下面；每行在跑一个点、等你一个琥珀色的点、右边“5m”。最多列 512 个，多的写“还有 N 个更早的没列出”。
+  - 动态：`RK_BOT_ACTIVITY` 版本变了才重新解析，虚拟列表：运行（状态的词，`ui_bot_run_status_text`）/ 记忆（加减行数）/ 派出 · 标题，右边时间；点运行或派出打开那个会话，点记忆切到“记忆”标签。没数据时骨架，空时一句说明。
+  - 记忆、自动化、设置：三个对话框的内容拆成函数（`memory_body`、`autos_body`、`role_fields`），对话框和面板共用：面板版 `ui_bot_memory_panel`、`ui_bot_automations_panel`、`ui_role_panel`，放在面板的滚动区里；按钮在对话框里进底部（`kit_dialog_footer`），在面板里是右对齐的一行（kit 新加的 `kit_actions`）。同一份状态：对话框正为另一个 bot 开着时面板里只写一句“关掉对话框再在这里编辑”。设置在面板里时模型、强度、上限上下排，“用它的 agent 的标志”单独一行；家那一节在面板里不显示“打开”“自动化…”“记忆…”（就在这页上），加了“显示它的文件夹”（`CMD_REVEAL`；设计写的“进入现在的项目视图”换成了在文件管理器里显示：家的会话现在总是 bot 页）。“拆掉它的家”的确认挪到了对话框外面（`unhome_confirm`），面板里也能用。
+  - 自动化的表单多了“跑在：每次新会话 / 主对话”（`kit_segmented`，存 `runs_in`）；对话框里打开开关时也把 `runs_in` 一起发回去。
+- **侧栏**（`threadlist.c`）：“Bots”一组每个有家的 bot 一行（`bot_row`，高 `UI_TREE_ROW + 4`）：头像（角色的，没取到时名字首字）、名字（暂停时变暗，放不下时淡出）、在跑时头像右下一个点、“等你”（`waiting + mem_pending`）是右边一个琥珀色的数字；正在看的会话在这个家里时行是选中的；点了 `ui_bot_page_open`（有主对话打开它，否则打开家的草稿）。家里的会话不再在侧栏展开。
+- **草稿**：`model_draft_choices` 在草稿是某个家的、而这个 bot 还没有主对话时加 `"bot_home": true`（P1 的约定），所以 bot 页上发出的第一条消息就成了主对话；有主对话以后家里的草稿是旁支（“新话题”）。
+- 自测 BOTPAGE（两次运行，`YCODE_WINDOW` 1100×600 和 900×700）：侧栏画了 bot 的行；`ui_bot_page_open` 后画的是 bot 页（会话加面板），草稿的选择里有 `bot_home`；发出后成了主对话；12 个旁支后“对话”标签（截图 `bot-page`）；`runs_in` 为 1 的自动化跑完后“动态”里有它（`bot-page-activity`）；记忆、自动化、设置三个标签都画了（`bot-page-settings`）；“新的主对话？”（`bot-page-new`）；切到 A 后有焦点的窗格也是 bot 页（`bot-page-a`）；第二次在 900×700 打开时只画会话，点开面板后盖住会话（`bot-page-narrow`）。

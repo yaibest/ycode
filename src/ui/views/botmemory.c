@@ -180,6 +180,72 @@ static void lines_shown(cui_ctx *ui, const char *lines, const char *sign, int to
     }
 }
 
+/* its body: in its dialog or in the bot page's panel (docs/design/bot/page.md P3) */
+static void memory_body(cui_ctx *ui, const ui_res *r) {
+    if (!r->blob) { kit_skeleton(ui, "botmem-wait", 5, FACT_ROW, 0, KIT_AT_ONCE(cui_time(ui))); }
+    else {
+        if (BM.np) {
+            char head[80];
+            TRF(head, sizeof head, botmem_pending_n, TN("n", BM.np));
+            kit_text(ui, head, .small = true, .tone = KIT_TONE_WARNING);
+            for (int i = 0; i < BM.np; i++) {
+                pend_row *p = &BM.p[i];
+                cui_push_id_int(ui, (int)p->id);
+                cui_row(ui, .width = CUI_FILL, .gap = 10, .align = CUI_ALIGN_CENTER) {
+                    cui_box(ui, .width = CUI_PX(56)) { kit_text(ui, kind_text(p->kind), .small = true, .tone = KIT_TONE_ACCENT, .nowrap = true); }
+                    cui_column(ui, .width = CUI_FILL, .gap = 2) {
+                        kit_text(ui, p->text[0] ? p->text : p->line, .fill = true);
+                        if (p->label[0]) { char from[160]; TRF(from, sizeof from, botmem_from, TS("from", p->label)); kit_text(ui, from, .small = true, .tone = KIT_TONE_DIM, .nowrap = true); }
+                    }
+                    if (kit_link(ui, "take", TR(botmem_take))) send(YC_MEMCMD_ACCEPT, p->id, NULL, NULL);
+                    if (kit_link(ui, "drop", TR(botmem_drop))) send(YC_MEMCMD_DROP, p->id, NULL, NULL);
+                }
+                cui_pop_id(ui);
+            }
+            kit_separator(ui);
+        }
+        char head[80];
+        TRF(head, sizeof head, botmem_facts_n, TN("n", BM.nf));
+        kit_text(ui, head, .small = true, .tone = KIT_TONE_MUTED);
+        if (!BM.nf) kit_text(ui, TR(botmem_none), .small = true, .tone = KIT_TONE_DIM, .fill = true);
+        else {
+            float h = (float)BM.nf * FACT_ROW;
+            if (h > FACTS_HIGH) h = FACTS_HIGH;
+            int first = 0, last = 0;
+            cui_virtual_list(ui, "botmem-facts", BM.nf, FACT_ROW, CUI_PX(h), &first, &last) {
+                for (int k = first; k < last; k++) { cui_push_id_int(ui, BM.order[k]); fact_line(ui, BM.order[k]); cui_pop_id(ui); }
+            }
+        }
+        if (BM.more) kit_text(ui, TR(botmem_more), .small = true, .tone = KIT_TONE_WARNING, .fill = true);
+        cui_row(ui, .width = CUI_FILL, .gap = 10, .align = CUI_ALIGN_CENTER) {   /* M4: tidied up each night, or now */
+            if (kit_switch(ui, "botmem-tidy", BM.tidy)) { BM.tidy = !BM.tidy; send(YC_MEMCMD_TIDY_AUTO, BM.tidy, NULL, NULL); }
+            kit_text(ui, TR(botmem_tidy_nightly), .fill = true);
+            if (BM.tidying) kit_text(ui, TR(botmem_tidying), .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
+            else if (BM.nf && kit_link(ui, "tidy-now", TR(botmem_tidy_now))) { BM.tidying = true; send(YC_MEMCMD_TIDY, 0, NULL, NULL); }
+        }
+        if (BM.nh) {
+            kit_separator(ui);
+            kit_text(ui, TR(botmem_history), .small = true, .tone = KIT_TONE_MUTED);
+            for (int i = 0; i < BM.nh; i++) {
+                hist_row *hr = &BM.h[i];
+                cui_push_id_int(ui, (int)hr->id);
+                cui_row(ui, .width = CUI_FILL, .gap = 10, .align = CUI_ALIGN_CENTER) {
+                    char at[32], what[200];
+                    when(hr->at, at, sizeof at);
+                    kit_text(ui, at, .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
+                    snprintf(what, sizeof what, "%s%s%s", by_text(hr), hr->label[0] ? " \xc2\xb7 " : "", hr->label);
+                    kit_text(ui, what, .small = true, .nowrap = true, .fill = true);
+                    if (hr->undone) kit_text(ui, TR(botmem_undone), .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
+                    else if (kit_link(ui, "undo", TR(botmem_undo))) send(YC_MEMCMD_UNDO, hr->id, NULL, NULL);
+                }
+                lines_shown(ui, hr->added, "+", KIT_TONE_ADDED, 3);
+                lines_shown(ui, hr->removed, "\xe2\x88\x92", KIT_TONE_DELETED, 3);
+                cui_pop_id(ui);
+            }
+        }
+    }
+}
+
 void ui_bot_memory_dialog(cui_ctx *ui) {
     if (!BM.open) return;
     const ui_res *r = ui_res_use((yc_rkey){ RK_BOT_MEMORY, BM.bot, 0, NULL }, YC_PRIO_VISIBLE);
@@ -189,72 +255,20 @@ void ui_bot_memory_dialog(cui_ctx *ui) {
     char title[160];
     TRF(title, sizeof title, botmem_title, TS("name", b->name ? b->name : ""));
     kit_dialog(ui, title, &BM.open, .width = 640, .description = TR(botmem_desc)) {
-        if (!r->blob) { kit_skeleton(ui, "botmem-wait", 5, FACT_ROW, 0, KIT_AT_ONCE(cui_time(ui))); }
-        else {
-            if (BM.np) {
-                char head[80];
-                TRF(head, sizeof head, botmem_pending_n, TN("n", BM.np));
-                kit_text(ui, head, .small = true, .tone = KIT_TONE_WARNING);
-                for (int i = 0; i < BM.np; i++) {
-                    pend_row *p = &BM.p[i];
-                    cui_push_id_int(ui, (int)p->id);
-                    cui_row(ui, .width = CUI_FILL, .gap = 10, .align = CUI_ALIGN_CENTER) {
-                        cui_box(ui, .width = CUI_PX(56)) { kit_text(ui, kind_text(p->kind), .small = true, .tone = KIT_TONE_ACCENT, .nowrap = true); }
-                        cui_column(ui, .width = CUI_FILL, .gap = 2) {
-                            kit_text(ui, p->text[0] ? p->text : p->line, .fill = true);
-                            if (p->label[0]) { char from[160]; TRF(from, sizeof from, botmem_from, TS("from", p->label)); kit_text(ui, from, .small = true, .tone = KIT_TONE_DIM, .nowrap = true); }
-                        }
-                        if (kit_link(ui, "take", TR(botmem_take))) send(YC_MEMCMD_ACCEPT, p->id, NULL, NULL);
-                        if (kit_link(ui, "drop", TR(botmem_drop))) send(YC_MEMCMD_DROP, p->id, NULL, NULL);
-                    }
-                    cui_pop_id(ui);
-                }
-                kit_separator(ui);
-            }
-            char head[80];
-            TRF(head, sizeof head, botmem_facts_n, TN("n", BM.nf));
-            kit_text(ui, head, .small = true, .tone = KIT_TONE_MUTED);
-            if (!BM.nf) kit_text(ui, TR(botmem_none), .small = true, .tone = KIT_TONE_DIM, .fill = true);
-            else {
-                float h = (float)BM.nf * FACT_ROW;
-                if (h > FACTS_HIGH) h = FACTS_HIGH;
-                int first = 0, last = 0;
-                cui_virtual_list(ui, "botmem-facts", BM.nf, FACT_ROW, CUI_PX(h), &first, &last) {
-                    for (int k = first; k < last; k++) { cui_push_id_int(ui, BM.order[k]); fact_line(ui, BM.order[k]); cui_pop_id(ui); }
-                }
-            }
-            if (BM.more) kit_text(ui, TR(botmem_more), .small = true, .tone = KIT_TONE_WARNING, .fill = true);
-            cui_row(ui, .width = CUI_FILL, .gap = 10, .align = CUI_ALIGN_CENTER) {   /* M4: tidied up each night, or now */
-                if (kit_switch(ui, "botmem-tidy", BM.tidy)) { BM.tidy = !BM.tidy; send(YC_MEMCMD_TIDY_AUTO, BM.tidy, NULL, NULL); }
-                kit_text(ui, TR(botmem_tidy_nightly), .fill = true);
-                if (BM.tidying) kit_text(ui, TR(botmem_tidying), .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
-                else if (BM.nf && kit_link(ui, "tidy-now", TR(botmem_tidy_now))) { BM.tidying = true; send(YC_MEMCMD_TIDY, 0, NULL, NULL); }
-            }
-            if (BM.nh) {
-                kit_separator(ui);
-                kit_text(ui, TR(botmem_history), .small = true, .tone = KIT_TONE_MUTED);
-                for (int i = 0; i < BM.nh; i++) {
-                    hist_row *hr = &BM.h[i];
-                    cui_push_id_int(ui, (int)hr->id);
-                    cui_row(ui, .width = CUI_FILL, .gap = 10, .align = CUI_ALIGN_CENTER) {
-                        char at[32], what[200];
-                        when(hr->at, at, sizeof at);
-                        kit_text(ui, at, .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
-                        snprintf(what, sizeof what, "%s%s%s", by_text(hr), hr->label[0] ? " \xc2\xb7 " : "", hr->label);
-                        kit_text(ui, what, .small = true, .nowrap = true, .fill = true);
-                        if (hr->undone) kit_text(ui, TR(botmem_undone), .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
-                        else if (kit_link(ui, "undo", TR(botmem_undo))) send(YC_MEMCMD_UNDO, hr->id, NULL, NULL);
-                    }
-                    lines_shown(ui, hr->added, "+", KIT_TONE_ADDED, 3);
-                    lines_shown(ui, hr->removed, "\xe2\x88\x92", KIT_TONE_DELETED, 3);
-                    cui_pop_id(ui);
-                }
-            }
-        }
+        memory_body(ui, r);
         kit_dialog_footer(ui) {
             if (kit_button(ui, "Close", TR(botmem_close), KIT_BUTTON_PRIMARY, true)) BM.open = false;
         }
     }
+}
+
+void ui_bot_memory_panel(cui_ctx *ui, int64_t bot) {   /* the bot page's "Memory" */
+    if (BM.open && BM.bot != bot) { kit_text(ui, TR(bot_autos_elsewhere), .small = true, .tone = KIT_TONE_DIM, .fill = true); return; }
+    if (BM.bot != bot) { clear(); memset(&BM, 0, sizeof BM); BM.bot = bot; BM.editing = -1; }
+    const ui_res *r = ui_res_use((yc_rkey){ RK_BOT_MEMORY, bot, 0, NULL }, YC_PRIO_VISIBLE);
+    decode(r);
+    kit_text(ui, TR(botmem_desc), .small = true, .tone = KIT_TONE_DIM, .fill = true);
+    memory_body(ui, r);
 }
 
 /* self test: what the dialog has of that bot's memory (opened when it is not); false until it came */

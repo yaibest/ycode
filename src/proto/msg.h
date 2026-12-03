@@ -84,7 +84,9 @@ enum {
                           s2 its model (NULL: its default) */
     EV_BOT,            /* a bot (core/bot/bot.c, docs/design/bot/bot.md), to every client: ver its id, project its folder's project
                           (0 while the folder is made), s1 its name, s2 its agent, s3 its folder, i1 1 paused, i2 its soonest
-                          automation's time (Unix minutes; 0 none, or paused), i3 bits: 1 a run of it going, 2 an automation of it on */
+                          automation's time (Unix minutes; 0 none, or paused), i3 bits: 1 a run of it going, 2 an automation of it on,
+                          8-15 memory lines waiting for the owner, 16-23 its home's threads waiting for the owner; thread its main
+                          conversation (0 none; docs/design/bot/page.md), s4 the bot (role) whose home it is */
     EV_BOT_GONE,       /* ver the bot's id: deleted (its project goes by EV_PROJECT_GONE) */
     EV_SKILL_STAGED,   /* batch 8 J31: s1 the staged folder, s2 its name, s3 its SKILL.md (8 KB), s4 where it goes, i1 1 the
                           project's; blob its files "path \t 1 a script" a line each: to confirm (CMD_SKILL INSTALL / DISCARD). i2 1: an
@@ -99,7 +101,8 @@ enum {
     CMD_REMOVE_PROJECT,    /* project */
     CMD_NEW_THREAD,        /* project, s1 agent id, i1 use worktree, s2 its first message, s3 that message's files (as CMD_PROMPT's s2),
                               s4 the draft's choices of the agent's options, JSON {"model": "opus", ...}, in effect from the first turn:
-                              the UI's draft becomes a thread when its first message is sent (no s2: only made) */
+                              the UI's draft becomes a thread when its first message is sent (no s2: only made); "bot_home": true in
+                              them, in a bot's home without a main conversation: it becomes that (docs/design/bot/page.md P1) */
     CMD_DELETE_THREAD,     /* thread; i1 1: its worktree too, when ycode made it and no other thread uses it (RK_WTSUMMARY):
                               snapshotted, removed, its branch deleted only when it has nothing of its own; i1 2: the
                               branch deleted even so (the dialog's "and its branch", its commits with it) */
@@ -185,6 +188,8 @@ enum {
                               project); or s4 a bot's (role's) id: a home made for that one (J7) */
     CMD_BOT_DELETE,        /* ver the bot: its record and project go, its folder to the trash */
     CMD_BOT_PAUSE,         /* ver the bot, i1 1 paused: its triggers off (what falls due meanwhile is caught up or missed after) */
+    CMD_BOT_HOME_NEW,      /* ver the bot: its main conversation set aside (kept, in its list); the next one its draft makes is the new one,
+                              and the old one's queued messages go to it. Refused while the old one works */
     CMD_BOT_MEMORY,        /* ver the bot (its home), i1 YC_MEMCMD_*: ACCEPT / DROP i2 a pending line's id; EDIT s1 a fact's line, s2 its new
                               line ("" takes it out); FORGET s1 a fact's line; UNDO i2 a history row's id (docs/design/bot/memory.md M3);
                               TIDY a tidy-up now; TIDY_AUTO i2 1 one each night (M4) */
@@ -340,6 +345,8 @@ enum {
                           a bare repository, no commit yet, git older than 2.17) */
     RK_STASHES,        /* F7's stash: id a root: "stash@{N} \t time \t message" a line (YC_STASH_MAX at most); RK_COMMIT shows one */
     RK_THEMES,         /* S6: <data>/themes' files, "name \t length \n bytes" each (length -1: too large, no bytes); "more \t N \n" past 30 */
+    RK_BOT_ACTIVITY,   /* id a bot (its home): JSON [{at, kind (0 an automation's run, 1 a memory change, 2 work sent out), title, status
+                          (YC_BOTRUN_*, YC_MEMBY_*), thread, added, removed}], newest first, at most 100 (docs/design/bot/page.md) */
     RK_BOT_MEMORY,     /* id a bot (its home): JSON {facts: [{line, text, kind, owner, marked, from}], more, tidy, tidying, pending: [{id, at, label, line, text, kind}],
                           history: [{id, at, by (YC_MEMBY_*), label, thread, added, removed (lines), undone}]} (the newest 50) */
     RK_KINDS

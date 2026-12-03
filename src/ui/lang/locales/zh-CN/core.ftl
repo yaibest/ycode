@@ -165,6 +165,7 @@ core-bot-not-made = bot 的家建不成：{ $a }
 core-bot-has-home = 这个 bot 已经有家了。
 core-bot-gone = 这个 bot 已经不在了。
 core-bot-not-moved = 有个以前的 bot 没能迁过来（已经有 64 个 bot 了）：它照旧用 SOUL.md。
+core-bot-home-busy = bot 的主对话正在运行：等这一轮结束再换新的。
 core-memory-pending-full = 有个 bot 已经有 50 行记忆等你确认：最旧的一行丢掉了。
 core-memory-not-kept = bot 的 MEMORY.md 现在改不了（太大，或者一直在变）。请再试一次。
 core-memory-forget-failed = 这一行是规则、偏好或决定：只有你能拿掉它。

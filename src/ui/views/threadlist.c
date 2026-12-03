@@ -549,6 +549,52 @@ static void paint_more(cui_ctx *ui, cui_rect row, void *user) {
                   ui_c(mp->hovered ? p->text_muted : p->text_dim), mp->label, -1);
 }
 
+/* a bot's row (docs/design/bot/page.md P2): its avatar, its name, what waits for the owner; it opens the bot page */
+typedef struct { kit_avatar av; char name[80], badge[16]; bool selected, hovered, running, paused; } bot_paint;
+
+static void paint_bot(cui_ctx *ui, cui_rect row, void *user) {
+    const bot_paint *r = user;
+    const yc_palette *p = ui_pal();
+    kit_row_band(ui, row, r->selected, false, r->hovered);
+    yc_color under = r->selected || r->hovered ? kit_item_color(r->selected, false, r->hovered) : p->sidebar_bg;
+    cui_rect line = { row.x, row.y, row.w, row.h };
+    float cx = row.x + 30, cy = row.y + row.h / 2;
+    kit_paint_avatar(ui, &r->av, cx, cy, 18);
+    if (r->running) cui_draw_circle(ui, (cui_vec2){ cx + 7, cy + 7 }, 3, ui_c(p->accent));
+    float right = row.x + row.w - 14;
+    if (r->badge[0]) {   /* waiting for the owner: a pill at the right */
+        cui_text_metrics m = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, r->badge, -1);
+        cui_rect pill = { right - m.width - 10, cy - 8, m.width + 10, 16 };
+        cui_draw_rect(ui, pill, CUI_CORNERS(8), ui_c(p->warning));
+        cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ pill.x + 5, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, pill.y, pill.h) }, ui_c(p->editor_bg), r->badge, -1);
+        right = pill.x - 6;
+    }
+    faded_text(ui, row.x + 46, right, line, UI_FONT, r->paused ? p->text_dim : p->text, under, r->name);
+}
+
+static int bot_rows_drawn;   /* self test */
+int ui_thread_list_test_bot_rows(void) { int n = bot_rows_drawn; bot_rows_drawn = 0; return n; }
+
+static void bot_row(cui_ctx *ui, const ui_bot *b) {
+    bot_rows_drawn++;
+    cui_push_id_int(ui, (int)b->id);
+    bot_paint bp;
+    memset(&bp, 0, sizeof bp);
+    const ui_role *r = b->role ? ui_role_find(b->role) : NULL;
+    if (r) ui_role_kit_avatar(r, &bp.av);
+    else { ui_role tmp; memset(&tmp, 0, sizeof tmp); snprintf(tmp.id, sizeof tmp.id, "%lld", (long long)b->id); snprintf(tmp.name, sizeof tmp.name, "%s", b->name ? b->name : "?"); ui_role_kit_avatar(&tmp, &bp.av); }
+    snprintf(bp.name, sizeof bp.name, "%s", b->name ? b->name : "");
+    int wait = b->waiting + b->mem_pending;
+    if (wait) snprintf(bp.badge, sizeof bp.badge, "%d", wait);
+    ui_thread *shown = ui_shown_thread();
+    bp.selected = shown && shown->project == b->project;
+    for (int i = 0; i < M.nthreads && !bp.running; i++) bp.running = M.threads[i]->project == b->project && ui_thread_busy(M.threads[i]);
+    bp.paused = b->paused;
+    bp.hovered = ui_hovering(ui, "bot-row");
+    if (ui_painted(ui, "bot-row", CUI_FILL, CUI_PX(UI_TREE_ROW + 4), paint_bot, &bp, sizeof bp).clicked) ui_bot_page_open(b->id);
+    cui_pop_id(ui);
+}
+
 /* the rows of a project's group: its newest THREADS_SHOWN, the selected one, the rest when shown all */
 static bool shown_in_group(const ui_project *pr, int rank, const ui_thread *t) {
     return pr->show_all || rank < THREADS_SHOWN || M.selected == t->id;
@@ -728,16 +774,16 @@ void ui_thread_list(cui_ctx *ui) {
             if (M.projects[pi].bot) { nbot++; continue; }   /* bots' folders: apart, below */
             if (ui_layout_thread() || !cur || &M.projects[pi] == cur) project_group(ui, &M.projects[pi], now);
         }
-        if (nbot) {   /* bots (docs/design/bot/bot.md): each its folder's threads; a new one in it is asking it */
+        if (nbot) {   /* bots (docs/design/bot/page.md): a row each, opening its page */
             static bool bots_closed;
             char n[16];
             snprintf(n, sizeof n, "%d", nbot);
             float fold;
             if (kit_group(ui, "bots", !bots_closed, &fold, .title = TR(threads_bots), .count = n, .box = KIT_NO_BOX, .chevron_x = 18) == KIT_HIT_ROW)
                 bots_closed = !bots_closed;
-            if (kit_fold_begin(ui, fold, !bots_closed, (float)nbot * UI_TREE_ROW * 2)) {
-                for (int pi = 0; pi < M.nprojects; pi++)
-                    if (M.projects[pi].bot && (ui_layout_thread() || !cur || &M.projects[pi] == cur || cur->bot)) project_group(ui, &M.projects[pi], now);
+            if (kit_fold_begin(ui, fold, !bots_closed, (float)nbot * (UI_TREE_ROW + 4))) {   /* a row each: its page (its threads are there) */
+                for (int bi = 0; bi < M.nbots; bi++)
+                    if (M.bots[bi].project > 0 && model_project(M.bots[bi].project)) bot_row(ui, &M.bots[bi]);
                 kit_fold_end(ui);
             }
         }

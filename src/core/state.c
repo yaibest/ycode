@@ -186,6 +186,7 @@ static char *summary_tasks(yc_thread *t) {
 }
 
 void yc_emit_summary(yc_thread *t) {
+    yc_bot_summary_changed(t);   /* (a bot's home: its "waiting for you" again) */
     yc_msg *m = yc_msg_new(EV_SUMMARY);
     m->thread = t->id;
     m->i1 = t->pending;

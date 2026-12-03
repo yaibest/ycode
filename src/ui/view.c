@@ -318,6 +318,7 @@ void view_frame(cui_ctx *ui) {
     ui_menubar_frame(ui);   /* L7: the macOS menus kept up with the language and the shortcuts; a pick run */
     ui_bot_automations_dialog(ui);
     ui_bot_memory_dialog(ui);
+    ui_bot_page_dialogs(ui);
     ui_conflicts_dialog(ui);
     ui_setup_dialog(ui);
     ui_history_dialog(ui);

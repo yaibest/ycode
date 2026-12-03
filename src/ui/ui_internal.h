@@ -34,6 +34,7 @@
  *     history.c     a file's merge conflicts resolved; the recent commits and one's patch (F7)
  *     bots.c        bots: the dialog that makes one, its draft opened once its folder is there; its automations; the tray started
  *     botmemory.c   a bot's memory: the lines waiting for the owner, the facts (edited, forgotten), the changes (undone)
+ *     botpage.c     the bot page: its conversation beside its panel (chats, activity, memory, automations, settings)
  *   tray/tray.c     ycode-tray, a program of its own (base, proto, os, lang, the socket link; no CUI): the menu bar item
  *     threadlist.c  the thread list: waiting ones pinned (answered in place), then each project's newest
  *     files.c     the files panel: the folder tree and a preview
@@ -740,6 +741,7 @@ int ui_skills_test(void);
 void ui_role_dialog(cui_ctx *ui);
 void ui_role_test_save(const char *name, const char *agent, const char *background);
 void ui_role_open(const char *id);              /* roles.c: the bot's dialog */
+void ui_role_panel(cui_ctx *ui, const char *role_id);   /* roles.c: the bot page's "Settings" */
 void ui_role_test_open(const char *id);
 void ui_role_test_bottom(void);
 void ui_role_test_resave(const char *id, const char *name, bool sessions);
@@ -769,12 +771,29 @@ void ui_bot_test_close(void);
 void ui_bot_test_close_autos(void);
 void ui_bot_automations(int64_t bot);                   /* bots.c: its automations' dialog */
 void ui_bot_memory(int64_t bot);                        /* botmemory.c: its memory's dialog */
+/* botpage.c (docs/design/bot/page.md) */
+float ui_main_width(cui_ctx *ui);                       /* threadpage.c: the main card's width (not what grew past it) */
+const ui_bot *ui_bot_page_bot(const ui_thread *t);       /* the bot whose home t (or its draft) is in, NULL none */
+const ui_bot *ui_bot_page_drawing(void);                 /* the bot whose page draws its conversation now (chat.c's header) */
+void ui_bot_page_open(int64_t bot);                      /* its main conversation (or its draft) shown, the panel open */
+void ui_bot_page(cui_ctx *ui, ui_thread *t, const ui_bot *b);
+void ui_bot_page_header(cui_ctx *ui, ui_thread *t, const ui_bot *b);
+bool ui_bot_page_panel_open(void);
+void ui_bot_page_toggle(void);
+void ui_bot_page_dialogs(cui_ctx *ui);                   /* "start a new main conversation?" */
+int ui_bot_page_test_tab(int set);                       /* self test: the panel's tab drawn last (set >= 0: that one next) */
+void ui_bot_page_test_new_main(int64_t bot);
+char ui_bot_page_test_drew(void);
+const char *ui_bot_run_status_text(int status);
+int ui_thread_list_test_bot_rows(void);                  /* threadlist.c, self test: bot rows drawn since asked */          /* bots.c: an automation run's status in words */
 void ui_bot_memory_dialog(cui_ctx *ui);
+void ui_bot_memory_panel(cui_ctx *ui, int64_t bot);     /* the bot page's "Memory" */
 bool ui_bot_memory_test(int64_t bot, int *facts, int *pending, int *history);   /* self test */
 int64_t ui_bot_memory_test_row(int which, int i);       /* 0 a pending line's id, 1 a change's */
 void ui_bot_memory_test_send(int op, int64_t row, const char *s1, const char *s2);
 void ui_bot_memory_test_close(void);
 void ui_bot_automations_dialog(cui_ctx *ui);
+void ui_bot_automations_panel(cui_ctx *ui, int64_t bot);   /* the bot page's "Automations" */
 bool ui_bot_test_automations(int64_t bot, int *n, int *runs, int *last_status);
 int ui_bot_test_runs(const char *name, int status);
 void ui_bot_test_edit(void);

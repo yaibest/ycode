@@ -304,6 +304,14 @@ float ui_threadpage_test_squeeze_span(void) {
     return s;
 }
 
+float ui_main_width(cui_ctx *ui) {   /* the main card's width: C's as laid out last frame, else from the window less the sidebar */
+    float vw = cui_viewport_size(ui).x;
+    float side = M.sidebar_shown ? (M.sidebar_width > 0 ? M.sidebar_width : UI_PANEL_WIDTH) : 0;
+    float w = vw - side - UI_MARGIN - UI_GAP / 2;
+    cui_rect laid = ui_layout_thread() ? cui_get_rect(ui, cui_make_id(ui, "c-card")) : (cui_rect){ 0 };
+    return laid.w > 0 && laid.w < w + 1 ? laid.w : w;
+}
+
 void ui_threadpage_main(cui_ctx *ui) {
     follow();
     launched = false;
@@ -317,7 +325,7 @@ void ui_threadpage_main(cui_ctx *ui) {
     if (laid.w > 0) card_w = laid.w;
     test_card = laid;
     ui_thread *t = ui_shown_thread();   /* the selected thread, else the current project's draft */
-    bool open = M.panel_open && M.nprojects;
+    bool open = M.panel_open && M.nprojects && !ui_bot_page_bot(t);   /* (the bot page has its own panel) */
     float k = kit_fold_progress(ui, "c-panel-fold", open);   /* opening and closing: its width, 160 ms */
     bool panel = k > 0.002f;
     /* maximizing and restoring take 220 ms on an ease (a spring jumped most of the way in two frames and

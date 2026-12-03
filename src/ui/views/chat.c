@@ -1544,6 +1544,17 @@ static void header_context(cui_ctx *ui, ui_thread *t) {
 /* a pane's own top: the title, the thread's state and context; in C the ways into the panel beside it
  * (the A layout has the sidebar's views and the bottom terminal for those) */
 static void header(cui_ctx *ui, ui_thread *t) {
+    const ui_bot *pb = ui_bot_page_drawing();
+    if (pb) {   /* the bot page: the bot, which conversation; its panel's toggle (no files, changes or terminal: not here) */
+        cui_row(ui, .width = CUI_FILL, .height = CUI_PX(UI_TOP_BAR), .pad_left = 14, .pad_right = 8, .gap = 8, .align = CUI_ALIGN_CENTER) {
+            if (ui_layout_thread()) ui_drag_area(ui, "drag-page", CUI_PX(1));
+            ui_bot_page_header(ui, t, pb);
+            if (t && !t->is_draft) { header_status(ui, t); header_context(ui, t); }
+            if (ui_icon_toggle(ui, "h-bot-panel", ui_bot_page_panel_open() ? ICON_PANEL_OPEN : ICON_PANEL, UI_BUTTON, TR(panel_toggle), ui_bot_page_panel_open()))
+                ui_bot_page_toggle();
+        }
+        return;
+    }
     cui_row(ui, .width = CUI_FILL, .height = CUI_PX(UI_TOP_BAR), .pad_left = 18, .pad_right = 8, .gap = UI_TAB_GAP, .align = CUI_ALIGN_CENTER) {
         const char *title = !t ? "ycode" : t->is_draft ? TR(draft_title) : t->title ? t->title : TR(common_thread);
         if (ui_layout_thread())   /* C: the page's bar is in the title bar's band: its title over a part that moves the window */
@@ -2041,6 +2052,8 @@ void ui_chat_test_reset(void) { drew_kind = 0; }
 void ui_conversation_of(cui_ctx *ui, ui_thread *t, bool focused) {
     static int64_t shown;      /* the thread whose conversation the focused view drew last */
     static double switched;    /* when another one was asked for, 0 none */
+    const ui_bot *page_bot = focused && !ui_bot_page_drawing() ? ui_bot_page_bot(t) : NULL;
+    if (page_bot) { ui_bot_page(ui, t, page_bot); return; }   /* a bot's home: its page (docs/design/bot/page.md) */
     cui_column(ui, .width = CUI_FILL, .height = CUI_FILL) {
         header(ui, t);
         kit_separator(ui);

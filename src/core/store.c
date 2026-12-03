@@ -296,7 +296,14 @@ static void migrate(void) {
         "ALTER TABLE bots ADD COLUMN tidy_fails INTEGER NOT NULL DEFAULT 0",   /* in a row; at 3 the switch goes off */
         "PRAGMA user_version = 24",
     };
-    if (user_version() < 24) migrate_to(24, to24, sizeof to24 / sizeof to24[0]);
+    if (user_version() < 24 && !migrate_to(24, to24, sizeof to24 / sizeof to24[0])) return;
+    /* the bot page (docs/design/bot/page.md P1): a home's main conversation; an automation run in it */
+    static const char *const to25[] = {
+        "ALTER TABLE bots ADD COLUMN home_thread INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE automations ADD COLUMN runs_in INTEGER NOT NULL DEFAULT 0",
+        "PRAGMA user_version = 25",
+    };
+    if (user_version() < 25) migrate_to(25, to25, sizeof to25 / sizeof to25[0]);
 }
 
 /* C7: a deleted thread's items, YC_PURGE_ROWS at a time (a small write on the loop), then the thread itself (its
@@ -318,11 +325,12 @@ bool yc_store_purge_step(void) {
 /* ---- automations and runs (schema 19, core/bot/auto.c) ---- */
 int64_t yc_store_auto_save(const yc_auto_row *a) {
     sqlite3_stmt *st = a->id
-        ? prep("UPDATE automations SET bot_id = ?, name = ?, prompt = ?, schedule = ?, grace_min = ?, enabled = ?, next_at = ?, precheck = ? WHERE id = ?")
-        : prep("INSERT INTO automations(bot_id, name, prompt, schedule, grace_min, enabled, next_at, precheck, created) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)");
+        ? prep("UPDATE automations SET bot_id = ?, name = ?, prompt = ?, schedule = ?, grace_min = ?, enabled = ?, next_at = ?, precheck = ?, runs_in = ? WHERE id = ?")
+        : prep("INSERT INTO automations(bot_id, name, prompt, schedule, grace_min, enabled, next_at, precheck, runs_in, created) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
     sqlite3_bind_int64(st, 1, a->bot); bind_text(st, 2, a->name); bind_text(st, 3, a->prompt); bind_text(st, 4, a->schedule);
     sqlite3_bind_int(st, 5, a->grace_min); sqlite3_bind_int(st, 6, a->enabled); sqlite3_bind_int64(st, 7, a->next_at); bind_text(st, 8, a->precheck);
-    sqlite3_bind_int64(st, 9, a->id ? a->id : (int64_t)time(NULL));
+    sqlite3_bind_int(st, 9, a->runs_in);
+    sqlite3_bind_int64(st, 10, a->id ? a->id : (int64_t)time(NULL));
     step_done(st);
     return a->id ? a->id : sqlite3_last_insert_rowid(db);
 }
@@ -346,10 +354,10 @@ void yc_store_bot_forget(int64_t bot) {   /* a deleted bot's automations and run
 }
 
 void yc_store_load_autos(void (*row)(void *u, const yc_auto_row *a), void *u) {
-    sqlite3_stmt *st = prep("SELECT id, bot_id, name, prompt, schedule, grace_min, enabled, next_at, precheck FROM automations ORDER BY id");
+    sqlite3_stmt *st = prep("SELECT id, bot_id, name, prompt, schedule, grace_min, enabled, next_at, precheck, runs_in FROM automations ORDER BY id");
     while (st && sqlite3_step(st) == SQLITE_ROW) {
         yc_auto_row a = { sqlite3_column_int64(st, 0), sqlite3_column_int64(st, 1), col(st, 2), col(st, 3), col(st, 4), col(st, 8),
-                          sqlite3_column_int(st, 5), sqlite3_column_int(st, 6) != 0, sqlite3_column_int64(st, 7) };
+                          sqlite3_column_int(st, 5), sqlite3_column_int(st, 6) != 0, sqlite3_column_int64(st, 7), sqlite3_column_int(st, 9) };
         row(u, &a);
     }
     sqlite3_finalize(st);
@@ -397,7 +405,7 @@ char *yc_store_bot_json(int64_t bot, size_t *n) {
     yyjson_mut_obj_add_val(d, root, "automations", autos);
     yyjson_mut_obj_add_val(d, root, "runs", runs);
     sqlite3_stmt *st = NULL;
-    bool ok = sqlite3_prepare_v2(rd, "SELECT a.id, a.name, a.prompt, a.schedule, a.grace_min, a.enabled, a.next_at, a.precheck,"
+    bool ok = sqlite3_prepare_v2(rd, "SELECT a.id, a.name, a.prompt, a.schedule, a.grace_min, a.enabled, a.next_at, a.precheck, a.runs_in,"
                                      " (SELECT status FROM bot_runs r WHERE r.automation_id = a.id ORDER BY r.id DESC LIMIT 1),"
                                      " (SELECT started FROM bot_runs r WHERE r.automation_id = a.id ORDER BY r.id DESC LIMIT 1)"
                                      " FROM automations a WHERE a.bot_id = ? ORDER BY a.id", -1, &st, NULL) == SQLITE_OK;
@@ -413,8 +421,9 @@ char *yc_store_bot_json(int64_t bot, size_t *n) {
             yyjson_mut_obj_add_bool(d, o, "enabled", sqlite3_column_int(st, 5) != 0);
             yyjson_mut_obj_add_int(d, o, "next", sqlite3_column_int64(st, 6));
             yyjson_mut_obj_add_strcpy(d, o, "precheck", col(st, 7) ? col(st, 7) : "");
-            yyjson_mut_obj_add_int(d, o, "last_status", sqlite3_column_type(st, 8) == SQLITE_NULL ? -1 : sqlite3_column_int(st, 8));
-            yyjson_mut_obj_add_int(d, o, "last_at", sqlite3_column_int64(st, 9));
+            yyjson_mut_obj_add_int(d, o, "runs_in", sqlite3_column_int(st, 8));
+            yyjson_mut_obj_add_int(d, o, "last_status", sqlite3_column_type(st, 9) == SQLITE_NULL ? -1 : sqlite3_column_int(st, 9));
+            yyjson_mut_obj_add_int(d, o, "last_at", sqlite3_column_int64(st, 10));
         }
         sqlite3_finalize(st);
     }
@@ -452,9 +461,10 @@ int64_t yc_store_add_bot(const char *name, const char *agent) {
 }
 
 void yc_store_update_bot(const yc_bot_row *b) {
-    sqlite3_stmt *st = prep("UPDATE bots SET name = ?, folder = ?, project_id = ?, agent = ?, model = ?, mode = ?, paused = ?, role_id = ? WHERE id = ?");
+    sqlite3_stmt *st = prep("UPDATE bots SET name = ?, folder = ?, project_id = ?, agent = ?, model = ?, mode = ?, paused = ?, role_id = ?, home_thread = ? WHERE id = ?");
     bind_text(st, 1, b->name); bind_text(st, 2, b->folder); sqlite3_bind_int64(st, 3, b->project); bind_text(st, 4, b->agent);
-    bind_text(st, 5, b->model); bind_text(st, 6, b->mode); sqlite3_bind_int(st, 7, b->paused); bind_text(st, 8, b->role); sqlite3_bind_int64(st, 9, b->id);
+    bind_text(st, 5, b->model); bind_text(st, 6, b->mode); sqlite3_bind_int(st, 7, b->paused); bind_text(st, 8, b->role); sqlite3_bind_int64(st, 9, b->home_thread);
+    sqlite3_bind_int64(st, 10, b->id);
     step_done(st);
 }
 
@@ -465,13 +475,61 @@ void yc_store_delete_bot(int64_t id) {
 }
 
 void yc_store_load_bots(void (*bot)(void *u, const yc_bot_row *b), void *u) {
-    sqlite3_stmt *st = prep("SELECT id, name, folder, project_id, agent, model, mode, paused, role_id FROM bots ORDER BY id");
+    sqlite3_stmt *st = prep("SELECT id, name, folder, project_id, agent, model, mode, paused, role_id, home_thread FROM bots ORDER BY id");
     while (st && sqlite3_step(st) == SQLITE_ROW) {
         yc_bot_row b = { sqlite3_column_int64(st, 0), sqlite3_column_int64(st, 3), col(st, 1), col(st, 2), col(st, 4), col(st, 5), col(st, 6),
-                         sqlite3_column_int(st, 7) != 0, col(st, 8) };
+                         sqlite3_column_int(st, 7) != 0, col(st, 8), sqlite3_column_int64(st, 9) };
         bot(u, &b);
     }
     sqlite3_finalize(st);
+}
+
+/* RK_BOT_ACTIVITY (the pool, a read-only connection; docs/design/bot/page.md P1): a home's automation runs, memory changes
+ * and the threads its threads sent out, newest first, at most `most`: [{at, kind, title, status, thread, added, removed}].
+ * kind 0 a run (status YC_BOTRUN_*), 1 a memory change (status its YC_MEMBY_*), 2 work sent out (status 1 working… as
+ * the thread list knows it: here 0) */
+char *yc_store_bot_activity_json(int64_t bot, int64_t project, int most, size_t *n) {
+    if (!db_path) return NULL;
+    sqlite3 *rd = NULL;
+    if (sqlite3_open_v2(db_path, &rd, SQLITE_OPEN_READONLY, NULL) != SQLITE_OK) { sqlite3_close(rd); return NULL; }
+    sqlite3_busy_timeout(rd, 2000);
+    yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *arr = yyjson_mut_arr(d);
+    yyjson_mut_doc_set_root(d, arr);
+    sqlite3_stmt *st = NULL;
+    bool ok = sqlite3_prepare_v2(rd,
+        "SELECT * FROM ("
+        " SELECT COALESCE(NULLIF(r.started, 0), r.due) AS at, 0 AS kind, a.name AS title, r.status AS status, r.thread_id AS thread, NULL AS added, NULL AS removed"
+        "  FROM bot_runs r LEFT JOIN automations a ON a.id = r.automation_id WHERE r.bot_id = ?1"
+        " UNION ALL"
+        " SELECT h.at, 1, h.label, h.by, h.thread_id, h.added, h.removed FROM bot_memory_history h WHERE h.bot_id = ?1"
+        " UNION ALL"
+        " SELECT c.created, 2, c.title, 0, c.id, NULL, NULL FROM threads c WHERE c.origin IN (SELECT id FROM threads WHERE project_id = ?2)"
+        "  AND c.deleted = 0"
+        ") ORDER BY at DESC LIMIT ?3", -1, &st, NULL) == SQLITE_OK;
+    if (ok) {
+        sqlite3_bind_int64(st, 1, bot);
+        sqlite3_bind_int64(st, 2, project);
+        sqlite3_bind_int(st, 3, most);
+        while (sqlite3_step(st) == SQLITE_ROW) {
+            yyjson_mut_val *o = yyjson_mut_arr_add_obj(d, arr);
+            yyjson_mut_obj_add_int(d, o, "at", sqlite3_column_int64(st, 0));
+            yyjson_mut_obj_add_int(d, o, "kind", sqlite3_column_int(st, 1));
+            yyjson_mut_obj_add_strcpy(d, o, "title", col(st, 2) ? col(st, 2) : "");
+            yyjson_mut_obj_add_int(d, o, "status", sqlite3_column_int(st, 3));
+            yyjson_mut_obj_add_int(d, o, "thread", sqlite3_column_int64(st, 4));
+            int added = 0, removed = 0;   /* (a memory change: its lines counted) */
+            for (const char *p = col(st, 5); p && *p; p++) added += *p == '\n';
+            for (const char *p = col(st, 6); p && *p; p++) removed += *p == '\n';
+            yyjson_mut_obj_add_int(d, o, "added", added);
+            yyjson_mut_obj_add_int(d, o, "removed", removed);
+        }
+        sqlite3_finalize(st);
+    }
+    sqlite3_close(rd);
+    char *out = ok ? yyjson_mut_write(d, 0, n) : NULL;
+    yyjson_mut_doc_free(d);
+    return out;
 }
 
 /* ---- a bot's memory (schema 24, bot/memory.c): small writes on the loop ---- */

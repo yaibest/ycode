@@ -35,6 +35,7 @@ typedef struct yc_auto {
     int64_t id, bot, next_at;
     char *name, *prompt, *schedule, *precheck;
     int grace_min;
+    int runs_in;            /* 0 a new thread each time, 1 the bot's main conversation (docs/design/bot/page.md) */
     bool enabled, checking;
     yc_cron cron;
     struct yc_auto *next;
@@ -57,13 +58,14 @@ int64_t yc_bot_now(void) {   /* YCODE_NOW_OFFSET (seconds): the self tests' cloc
 
 static void changed(int64_t bot) {
     yc_res_invalidate((yc_rkey){ RK_BOT, bot, 0, NULL });
+    yc_bot_activity_changed(bot);   /* (its runs are in the bot page's activity) */
     yc_bot_changed(bot);   /* its EV_BOT: the next time, whether one runs */
 }
 
 static void auto_free(yc_auto *a) { free(a->name); free(a->prompt); free(a->schedule); free(a->precheck); free(a); }
 
 static void save(yc_auto *a) {
-    yc_auto_row r = { a->id, a->bot, a->name, a->prompt, a->schedule, a->precheck, a->grace_min, a->enabled, a->next_at };
+    yc_auto_row r = { a->id, a->bot, a->name, a->prompt, a->schedule, a->precheck, a->grace_min, a->enabled, a->next_at, a->runs_in };
     a->id = yc_store_auto_save(&r);
 }
 
@@ -73,7 +75,7 @@ static void on_row(void *u, const yc_auto_row *r) {
     if (!a) abort();
     a->id = r->id; a->bot = r->bot; a->next_at = r->next_at;
     a->name = yc_strdup(r->name); a->prompt = yc_strdup(r->prompt); a->schedule = yc_strdup(r->schedule); a->precheck = yc_strdup(r->precheck);
-    a->grace_min = r->grace_min; a->enabled = r->enabled;
+    a->grace_min = r->grace_min; a->enabled = r->enabled; a->runs_in = r->runs_in;
     if (!a->schedule || !yc_cron_parse(a->schedule, strlen(a->schedule), &a->cron)) a->enabled = false;
     a->next = autos;
     autos = a;
@@ -155,7 +157,12 @@ static void start(yc_auto *a, int64_t due) {
     char late[64] = "";
     if (now - due >= 120) snprintf(late, sizeof late, " · caught up, %lld min late", (long long)((now - due) / 60));
     char *text = yc_printf("[ycode event: schedule · %s · %s%s]\n\n%s", a->name, when, late, a->prompt);
-    yc_thread *t = yc_bot_new_thread(project, a->name, text);
+    yc_thread *t = a->runs_in == 1 ? yc_bot_home_thread(a->bot) : NULL;
+    if (t) yc_bot_send(t, text, YC_FROM_AUTO);   /* its main conversation: in it, queued while it works */
+    else {
+        t = yc_bot_new_thread(project, a->name, text);
+        if (t && a->runs_in == 1) yc_bot_home_claim(t);   /* (none yet: this one is it) */
+    }
     free(text);
     int64_t run = yc_store_run_add(a->id, a->bot, t ? t->id : 0, due, t ? YC_BOTRUN_RUNNING : YC_BOTRUN_FAILED, t ? NULL : "no thread");
     if (t) { active[nactive].run = run; active[nactive].thread = t->id; active[nactive].bot = a->bot; nactive++; }
@@ -211,7 +218,7 @@ static void fire(yc_auto *a, int64_t due) {
 void yc_autos_turn_ended(yc_thread *t, const char *stop, const char *error) {
     if (CORE.quitting) return;   /* cut off by the core going: left "running", made "unknown" at the next start (not run again) */
     for (int i = 0; i < nactive; i++) {
-        if (active[i].thread != t->id) continue;
+        if (active[i].thread != t->id || t->turn_from != YC_FROM_AUTO) continue;   /* (a main conversation's: the owner's turns are not the run) */
         bool ok = !error && !(stop && !strcmp(stop, "cancelled"));
         yc_store_run_set(active[i].run, t->id, ok ? YC_BOTRUN_DONE : YC_BOTRUN_FAILED, error ? error : stop && !ok ? stop : NULL);
         int64_t bot = active[i].bot;
@@ -253,13 +260,13 @@ void yc_autos_tick(void) {
 }
 
 /* ---- the window's commands ---- */
-/* CMD_AUTOMATION_SET: id 0 a new one; json {bot, name, prompt, schedule, grace, enabled, precheck} */
+/* CMD_AUTOMATION_SET: id 0 a new one; json {bot, name, prompt, schedule, grace, enabled, precheck, runs_in (0 new threads, 1 the main conversation)} */
 void yc_auto_set(int64_t id, const char *json) {
     yyjson_doc *d = json ? yyjson_read(json, strlen(json), 0) : NULL;
     yyjson_val *o = yyjson_doc_get_root(d);
     const char *name = yc_jstr(o, "name"), *prompt = yc_jstr(o, "prompt"), *schedule = yc_jstr(o, "schedule"), *precheck = yc_jstr(o, "precheck");
     int64_t bot = yyjson_get_sint(yyjson_obj_get(o, "bot"));
-    yyjson_val *g = yyjson_obj_get(o, "grace"), *en = yyjson_obj_get(o, "enabled"), *tn = yyjson_obj_get(o, "test_next_in");
+    yyjson_val *g = yyjson_obj_get(o, "grace"), *en = yyjson_obj_get(o, "enabled"), *tn = yyjson_obj_get(o, "test_next_in"), *ri = yyjson_obj_get(o, "runs_in");
     yc_auto *a = id ? auto_get(id) : NULL;
     yc_cron c;
     int n = 0;
@@ -288,6 +295,7 @@ void yc_auto_set(int64_t id, const char *json) {
     yc_replace(&a->precheck, precheck && *precheck ? precheck : NULL);
     a->cron = c;
     if (yyjson_is_int(g)) { int64_t v = yyjson_get_sint(g); a->grace_min = v < 0 ? 0 : v > 10080 ? 10080 : (int)v; }
+    if (yyjson_is_int(ri)) a->runs_in = yyjson_get_sint(ri) == 1 ? 1 : 0;
     if (yyjson_is_bool(en)) { bool was = a->enabled; a->enabled = yyjson_get_bool(en); when_changed |= a->enabled && !was; }
     if (when_changed) a->next_at = yc_cron_next(&a->cron, yc_bot_now(), &CLOCK);   /* from now: what was due before is not caught up */
     if (tn && yyjson_is_int(tn) && getenv("YCODE_SELFTEST")) a->next_at = yc_bot_now() + yyjson_get_sint(tn);   /* self tests: due when they say */

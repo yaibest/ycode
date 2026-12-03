@@ -52,6 +52,7 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | 技能的总目录是 `~/.agents/skills`；bot = 角色 + 文件夹、记忆、触发、渠道，人设走系统提示 | 11-30 | [`roles/skills.md`](roles/skills.md)、[`roles/roles.md`](roles/roles.md) J7 |
 | 只有 bot 一种东西（角色并进来）：被调用时是纯角色，不带记忆；在自己的家里才有记忆和触发；家按需建 | 12-02 | [`roles/roles.md`](roles/roles.md) J7 |
 | bot 的记忆照 Orca 做成受保护的记录；“主人的话”按这一轮是谁发起的判断；外人写的规则进“等你确认” | 12-02 | [`bot/memory.md`](bot/memory.md) |
+| bot 有自己的页面：一个主对话（可换新，旧的保留）加旁支对话；侧栏头像行，旁边面板分标签；@ bot 仍不带家 | 12-03 | [`bot/page.md`](bot/page.md) |
 | 明确不做或推后 | 此前 | WebView、移动端、事件日志 / projection、预测下一条消息、统一的权限分级 |
 
 ## 怎么读条目
@@ -87,6 +88,7 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | bot | [`bot/bot.md`](bot/bot.md) | 身份、事件、一次运行 |
 | | [`bot/channel-interface.md`](bot/channel-interface.md) | 渠道的通用接口、适配器、宿主、传输（含 WebSocket 客户端的选型）、插件化 |
 | | [`bot/memory.md`](bot/memory.md) | 记忆：受保护的记录、历史和撤销、等你确认、整理 |
+| | [`bot/page.md`](bot/page.md) | bot 页：主对话、旁支对话、动态、记忆、自动化、设置；侧栏的 bot 行 |
 | | [`bot/feishu.md`](bot/feishu.md) | 飞书长连接 |
 | | [`bot/channels-security.md`](bot/channels-security.md) | 渠道一览、安全、界面、待定的 |
 | 产品 | [`product/feature-gaps.md`](product/feature-gaps.md) | F3–F14 其余功能缺口 |

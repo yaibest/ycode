@@ -263,7 +263,15 @@ yc_thread *yc_bot_new_thread(int64_t project, const char *title, const char *pro
 yc_thread *yc_bot_new_thread_as(int64_t project, const char *title, const char *prompt, int from);   /* the same, from (YC_FROM_*) */
 void yc_memory_tick(void);                      /* bot/memory.c: auto.c's tick (a tidy-up due at night) */
 /* a bot's memory (bot/memory.c, docs/design/bot/memory.md), the loop's */
-int64_t yc_bot_nth(int i);                      /* bot.c: the i-th bot's id, 0 past the last */
+int64_t yc_bot_nth(int i);
+yc_thread *yc_bot_home_thread(int64_t bot);     /* bot.c, the bot page: its main conversation, NULL none */
+void yc_bot_home_claim(yc_thread *t);           /* a thread its draft made with "bot_home": its main conversation, when there is none */
+void yc_bot_home_new(int64_t bot);              /* CMD_BOT_HOME_NEW */
+void yc_bot_summary_changed(const yc_thread *t);   /* state.c: a thread's summary sent; a home's: its bot's EV_BOT again */
+void yc_bot_activity_changed(int64_t bot);      /* RK_BOT_ACTIVITY computed again */
+char *yc_bot_activity_extra(int64_t bot);       /* RK_BOT_ACTIVITY's: its home's project id */
+void yc_bot_send(yc_thread *t, const char *text, int from);   /* core.c: a message into a thread from (YC_FROM_*): queued when it works */
+void yc_thread_take_queue(yc_thread *to, yc_thread *from);    /* core.c: from's queued messages moved after to's */                      /* bot.c: the i-th bot's id, 0 past the last */
 void yc_memory_load(void);                       /* at start, after the bots: a turn cut off reconciled */
 void yc_memory_before_turn(yc_thread *t, int64_t bot);   /* a turn in its home about to start */
 void yc_memory_turn_ended(yc_thread *t);         /* state.c: any thread's; a home's reconciled */

@@ -131,12 +131,17 @@ static void paint_segmented(cui_ctx *ui, cui_rect r, void *user) {
         bool sel = i == s->index, hov = i == s->hovered;
         if (hov && !sel) cui_draw_rect(ui, seg, CUI_CORNERS(UI_RADIUS_ROW), ui_over(track_c, p->hover));
         float w = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, s->labels[i], -1).width;
-        cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ roundf(seg.x + (seg.w - w) / 2), ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, seg.y, seg.h) },
+        bool cut = w > seg.w - 8;   /* (kit_segmented_in, narrower than its labels: each clipped to its segment) */
+        if (cut) cui_push_clip(ui, (cui_rect){ seg.x + 4, seg.y, seg.w - 8, seg.h });
+        cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ roundf(cut ? seg.x + 4 : seg.x + (seg.w - w) / 2), ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, seg.y, seg.h) },
                       ui_c(sel || hov ? p->text : p->text_muted), s->labels[i], -1);
+        if (cut) cui_pop_clip(ui);
     }
 }
 
-bool kit_segmented(cui_ctx *ui, const char *id, const char *const *labels, int n, int *index) {
+bool kit_segmented(cui_ctx *ui, const char *id, const char *const *labels, int n, int *index) { return kit_segmented_in(ui, id, labels, n, index, 0); }
+
+bool kit_segmented_in(cui_ctx *ui, const char *id, const char *const *labels, int n, int *index, float most) {
     segmented_paint s;
     memset(&s, 0, sizeof s);
     s.n = n > SEG_MAX ? SEG_MAX : n;
@@ -150,6 +155,11 @@ bool kit_segmented(cui_ctx *ui, const char *id, const char *const *labels, int n
     }
     s.seg_w = roundf(widest + 2 * SEGMENT_PAD);
     float total = (float)s.n * s.seg_w + (float)(s.n - 1) * SEGMENT_GAP + 4;
+    if (most > 0 && total > most && s.n > 0) {   /* the segments share what there is (their labels clipped) */
+        s.seg_w = floorf((most - 4 - (float)(s.n - 1) * SEGMENT_GAP) / (float)s.n);
+        if (s.seg_w < 16) s.seg_w = 16;
+        total = (float)s.n * s.seg_w + (float)(s.n - 1) * SEGMENT_GAP + 4;
+    }
     char aid[96];
     snprintf(aid, sizeof aid, "%s-slide", id);
     s.slot_x = cui_animate_spring(ui, cui_make_id(ui, aid), (float)(s.index < 0 ? 0 : s.index) * (s.seg_w + SEGMENT_GAP), 0.16f, 0);

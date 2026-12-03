@@ -1177,6 +1177,227 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             free(mem);
             break;
         }
+        if (getenv("YCODE_SELFTEST_BOTHOME") && yc_now() - S.step_t > 1.5) {
+            /* the bot page's data (docs/design/bot/page.md P1): its draft's first message makes its main conversation; another
+             * thread there is a side one; a new main conversation asked for, the next draft is it (the old one kept); an
+             * automation run "in the main conversation" goes there; the activity lists the run; a thread of its home asking
+             * counts as waiting for the owner */
+            static int phase, homed, side, renewed, kept_old, into_home, run_done, activity, waiting;
+            static double at;
+            static int64_t bid, bp, h1, h2, auto_id;
+            const ui_bot *bot = M.nbots ? &M.bots[M.nbots - 1] : NULL;
+            int in_home = 0;
+            for (int i = 0; i < M.nthreads; i++) if (bp && M.threads[i]->project == bp) in_home++;
+            #define NEW_IN_HOME(text, home) do { yc_msg *m_ = yc_msg_new(CMD_NEW_THREAD); m_->project = bp; m_->s1 = yc_strdup("mock"); \
+                m_->s2 = yc_strdup(text); if (home) m_->s4 = yc_strdup("{\"bot_home\":true}"); yc_core_send(m_); } while (0)
+            if (phase == 0) { ui_bot_test_create("Homey", "mock", "You answer briefly."); at = yc_now(); phase = 1; }
+            else if (phase == 1) {
+                if (!STILL_WAITING(!bot || bot->project <= 0 || !model_project(bot->project), at, 20)) {
+                    bid = bot->id; bp = bot->project;
+                    NEW_IN_HOME("quick hello", true);
+                    at = yc_now(); phase = 2;
+                }
+            } else if (phase == 2) {
+                if (!STILL_WAITING(!bot->home_thread, at, 15)) {
+                    h1 = bot->home_thread; homed = model_thread(h1) != NULL;
+                    NEW_IN_HOME("quick on the side", false);
+                    at = yc_now(); phase = 3;
+                }
+            } else if (phase == 3) {
+                if (!STILL_WAITING(in_home < 2, at, 15)) {
+                    side = bot->home_thread == h1;
+                    yc_msg *m = yc_msg_new(CMD_BOT_HOME_NEW);
+                    m->ver = (uint64_t)bid;
+                    yc_core_send(m);
+                    at = yc_now(); phase = 4;
+                }
+            } else if (phase == 4) {   /* (its first turn may still run: asked again until it is set aside) */
+                ui_thread *w = model_thread(h1);
+                if (bot->home_thread && w && !ui_thread_busy(w) && yc_now() - at > 1.0) { yc_msg *m = yc_msg_new(CMD_BOT_HOME_NEW); m->ver = (uint64_t)bid; yc_core_send(m); at = yc_now() - 0.5; }
+                if (!STILL_WAITING(bot->home_thread != 0, at, 15)) { NEW_IN_HOME("quick again", true); at = yc_now(); phase = 5; }
+            } else if (phase == 5) {
+                if (!STILL_WAITING(!bot->home_thread || bot->home_thread == h1, at, 15)) {
+                    h2 = bot->home_thread; renewed = h2 != h1; kept_old = model_thread(h1) != NULL;
+                    char *j = yc_printf("{\"bot\":%lld,\"name\":\"Into home\",\"schedule\":\"0 3 * * *\",\"prompt\":\"quick from the automation\",\"runs_in\":1}", (long long)bid);
+                    yc_msg *m = yc_msg_new(CMD_AUTOMATION_SET);
+                    m->s1 = j;
+                    yc_core_send(m);
+                    ui_bot_automations(bid);
+                    at = yc_now(); phase = 6;
+                }
+            } else if (phase == 6) {
+                int na = 0, nr = 0, last = 0;
+                ui_bot_test_automations(bid, &na, &nr, &last);
+                ui_thread *w = model_thread(h2);
+                if (!STILL_WAITING(na < 1 || !ui_bot_test_auto_id(0) || !w || ui_thread_busy(w), at, 15)) {
+                    auto_id = ui_bot_test_auto_id(0);
+                    yc_msg *m = yc_msg_new(CMD_AUTOMATION_RUN);
+                    m->ver = (uint64_t)auto_id;
+                    yc_core_send(m);
+                    at = yc_now(); phase = 7;
+                }
+            } else if (phase == 7) {
+                int na = 0, nr = 0, last = 0;
+                ui_bot_test_automations(bid, &na, &nr, &last);
+                ui_thread *w = model_thread(h2);
+                bool done = w && w->turns >= 2 && !ui_thread_busy(w) && ui_bot_test_runs("Into home", YC_BOTRUN_DONE) >= 1;
+                if (!STILL_WAITING(!done, at, 20)) {
+                    into_home = in_home == 3;   /* (no thread of its own: in the main conversation) */
+                    run_done = 1;
+                    ui_bot_test_close_autos();
+                    at = yc_now(); phase = 8;
+                }
+            } else if (phase == 8) {
+                const ui_res *r = ui_res_use((yc_rkey){ RK_BOT_ACTIVITY, bid, 0, NULL }, YC_PRIO_VISIBLE);
+                bool got = r->blob && strstr(r->blob, "\"kind\":0") && strstr(r->blob, "Into home");
+                if (!STILL_WAITING(!got, at, 10)) { activity = 1; NEW_IN_HOME("write it", false); at = yc_now(); phase = 9; }
+            } else if (phase == 9) {   /* a thread of its home asks: counted as waiting for the owner */
+                if (!STILL_WAITING(bot->waiting < 1, at, 20)) { waiting = 1; phase = 10; }
+            } else {
+                fprintf(stderr, "selftest: bothome homed=%d side=%d renewed=%d kept_old=%d into_home=%d run_done=%d activity=%d waiting=%d\n",
+                        homed, side, renewed, kept_old, into_home, run_done, activity, waiting);
+                clear_env("YCODE_SELFTEST_BOTHOME");
+                S.step_t = yc_now() - 1.0;
+            }
+            #undef NEW_IN_HOME
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_BOTPAGE") && yc_now() - S.step_t > 1.5) {
+            /* the bot page (docs/design/bot/page.md P2-P4), C: the sidebar's row opens it; its draft (bot_home in its
+             * choices) makes the main conversation; a dozen side conversations listed in Chats (shot bot-page); an
+             * automation's run in Activity (shot bot-page-activity); every tab drawn (shot bot-page-settings); "a new
+             * main conversation?" (shot bot-page-new); A shows it too (shot bot-page-a). The second run (=2, 900x700):
+             * the panel covers the conversation (shot bot-page-narrow) */
+            static int phase, row, drafted, main_made, listed, activity, tabs, asked, in_a, covered;
+            static double at;
+            static int64_t bid, bp;
+            bool second = !strcmp(getenv("YCODE_SELFTEST_BOTPAGE"), "2");
+            const ui_bot *bot = M.nbots ? &M.bots[M.nbots - 1] : NULL;
+            int in_home = 0;
+            for (int i = 0; i < M.nthreads; i++) if (bp && M.threads[i]->project == bp) in_home++;
+            if (phase == 0) {
+                ui_pref_set(PREF_LAYOUT, LAYOUT_THREAD);
+                if (second) { at = yc_now(); phase = 50; break; }
+                ui_bot_test_create("Pager", "mock", "You answer briefly.");
+                at = yc_now(); phase = 1;
+            } else if (phase == 1) {
+                if (!STILL_WAITING(!bot || bot->project <= 0 || !model_project(bot->project), at, 20)) {
+                    bid = bot->id; bp = bot->project;
+                    ui_thread_list_test_bot_rows();
+                    ui_bot_page_open(bid);
+                    at = yc_now(); phase = 2;
+                }
+            } else if (phase == 2) {   /* its page, on its draft: the draft's choices say it makes the main conversation */
+                if (yc_now() - at < 0.6) break;
+                row = ui_thread_list_test_bot_rows() > 0;
+                ui_thread *d = model_draft(bp, true);
+                char *ch = d ? model_draft_choices(d) : NULL;
+                drafted = ch && strstr(ch, "\"bot_home\":true") && ui_bot_page_test_drew() == 'p';
+                yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
+                m->project = bp;
+                m->s1 = yc_strdup("mock");
+                m->s2 = yc_strdup("quick hello there");
+                m->s4 = ch;
+                yc_core_send(m);
+                at = yc_now(); phase = 3;
+            } else if (phase == 3) {
+                if (!STILL_WAITING(!bot->home_thread, at, 15)) {
+                    main_made = 1;
+                    for (int k = 0; k < 12; k++) {   /* side conversations: enough to scroll */
+                        yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
+                        m->project = bp;
+                        m->s1 = yc_strdup("mock");
+                        m->s2 = yc_printf("quick side topic number %d about a long subject that will not fit the row", k + 1);
+                        yc_core_send(m);
+                    }
+                    at = yc_now(); phase = 4;
+                }
+            } else if (phase == 4) {
+                bool idle = true;
+                for (int i = 0; i < M.nthreads; i++) if (M.threads[i]->project == bp && ui_thread_busy(M.threads[i])) idle = false;
+                if (!STILL_WAITING(in_home < 13 || !idle, at, 40)) {
+                    ui_select_thread(bot->home_thread);
+                    ui_bot_page_test_tab(0);
+                    at = yc_now(); phase = 5;
+                }
+            } else if (phase == 5) {
+                if (yc_now() - at < 0.8) break;
+                listed = ui_bot_page_test_tab(-1) == 0 && ui_bot_page_test_drew() == 'p';
+                shot("bot-page");
+                char *j = yc_printf("{\"bot\":%lld,\"name\":\"Morning\",\"schedule\":\"0 3 * * *\",\"prompt\":\"quick morning note\",\"runs_in\":1}", (long long)bid);
+                yc_msg *m = yc_msg_new(CMD_AUTOMATION_SET);
+                m->s1 = j;
+                yc_core_send(m);
+                phase = 6; at = yc_now();
+            } else if (phase == 6) {
+                if (S.shot_pending) break;
+                ui_bot_page_test_tab(3);   /* Automations: its row there (the panel's own state) */
+                at = yc_now(); phase = 7;
+            } else if (phase == 7) {
+                int na = 0, nr = 0, last = 0;
+                if (yc_now() - at < 0.8) break;
+                ui_bot_test_automations(bid, &na, &nr, &last);
+                if (!STILL_WAITING(na < 1 || !ui_bot_test_auto_id(0), at, 10)) {
+                    ui_bot_test_close_autos();
+                    yc_msg *m = yc_msg_new(CMD_AUTOMATION_RUN);
+                    m->ver = (uint64_t)ui_bot_test_auto_id(0);
+                    yc_core_send(m);
+                    ui_bot_page_test_tab(1);
+                    at = yc_now(); phase = 8;
+                }
+            } else if (phase == 8) {   /* its run in Activity */
+                const ui_res *r = ui_res_use((yc_rkey){ RK_BOT_ACTIVITY, bid, 0, NULL }, YC_PRIO_VISIBLE);
+                bool got = r->blob && strstr(r->blob, "Morning") && strstr(r->blob, "\"status\":1");
+                if (!STILL_WAITING(!got, at, 20)) { if (yc_now() - at < 0.6) break; activity = ui_bot_page_test_tab(-1) == 1; shot("bot-page-activity"); phase = 9; at = yc_now(); }
+            } else if (phase >= 9 && phase <= 11) {   /* Memory, Automations, Settings drawn */
+                if (S.shot_pending || yc_now() - at < 0.5) break;
+                int want = phase - 7;
+                if (ui_bot_page_test_tab(-1) == want) { tabs++; if (want == 4) shot("bot-page-settings"); phase++; at = yc_now(); if (phase <= 11) ui_bot_page_test_tab(phase - 7); }
+                else ui_bot_page_test_tab(want);
+            } else if (phase == 12) {
+                if (S.shot_pending) break;
+                ui_bot_page_test_new_main(bid);
+                at = yc_now(); phase = 13;
+            } else if (phase == 13) {
+                if (yc_now() - at < 0.6) break;
+                asked = 1;
+                shot("bot-page-new");
+                phase = 14;
+            } else if (phase == 14) {
+                if (S.shot_pending) break;
+                ui_bot_page_test_new_main(0);
+                ui_bot_page_test_tab(0);
+                ui_pref_set(PREF_LAYOUT, LAYOUT_IDE);   /* A: the focused pane shows it too */
+                ui_bot_page_open(bid);
+                at = yc_now(); phase = 15;
+            } else if (phase == 15) {
+                if (yc_now() - at < 1.0) break;
+                in_a = ui_bot_page_test_drew() == 'p';
+                shot("bot-page-a");
+                phase = 16;
+            } else if (phase == 50) {   /* the second run, narrow: the panel covers the conversation */
+                if (!STILL_WAITING(!bot || bot->project <= 0, at, 15)) { bid = bot->id; bp = bot->project; ui_bot_page_open(bid); at = yc_now(); phase = 51; }
+            } else if (phase == 51) {   /* opened narrow: the conversation; its panel asked for covers it */
+                if (yc_now() - at < 1.0) break;
+                covered = ui_bot_page_test_drew() == 'o';
+                ui_bot_page_toggle();
+                at = yc_now(); phase = 52;
+            } else if (phase == 52) {
+                if (yc_now() - at < 0.8) break;
+                covered = covered && ui_bot_page_test_drew() == 'c';
+                shot("bot-page-narrow");
+                phase = 53;
+            } else {
+                if (S.shot_pending) break;
+                ui_pref_set(PREF_LAYOUT, LAYOUT_IDE);
+                if (second) fprintf(stderr, "selftest: botpage covered=%d\n", covered);
+                else fprintf(stderr, "selftest: botpage row=%d drafted=%d main=%d listed=%d activity=%d tabs=%d asked=%d in_a=%d\n", row, drafted, main_made, listed,
+                             activity, tabs, asked, in_a);
+                clear_env("YCODE_SELFTEST_BOTPAGE");
+                S.step_t = yc_now() - 1.0;
+            }
+            break;
+        }
         if (getenv("YCODE_SELFTEST_BOTCRON") && yc_now() - S.step_t > 1.5) {
             /* bot step 2 (YCODE_BOT_TICK=1): an automation due runs on time; one due an hour ago, within its grace, is caught
              * up once; one past its grace is missed; one whose check says 1 is skipped; one left running at quit (=2: the

@@ -143,6 +143,7 @@ bot 是身份，自动化是“什么时候、让谁、做什么”，两者分�
 | 1 本地的 bot（已做 11-30，见 docs/bots.md；模型、模式的设置未做） | 记录和文件夹、bot 项目、`AGENTS.md` 的生成、创建界面、手动“问它” | 自测 BOT（建、问、记忆文件被改、重启后还在）；名字校验的单元测试 |
 | 2 自动化和常驻（已做 12-01，见 docs/bots.md；Windows 托盘在第 7 批，首次定时时的登录提示未做） | `cron.c`、定时、错过的策略、运行记录、前置检查；core 常驻、登录时启动、托盘菜单（macOS 先） | `test_cron`、`fuzz_cron`；自测 BOTCRON（用 `YCODE_NOW` 之类拨快时间：按时触发、错过补一次、超出宽限记错过、重启不重复）；自测 TRAY |
 | 2b 记忆（12-02 定，已做 12-02，见 docs/bots.md） | 受保护的记录、历史和撤销、等你确认（[`memory.md`](memory.md) M1–M3），排在渠道之前 | 自测 BOTMEM；`test_memlines`、`fuzz_memlines` |
+| 2c bot 页（12-03 定，已做 12-03，见 docs/bots.md） | 主对话、旁支对话、动态、面板的五个标签（[`page.md`](page.md)） | 自测 BOTPAGE |
 | 3 事件、渠道接口、Telegram | `bot_events`、去重、过期、限速、合并成一轮、`reply` 工具、发件箱、待答请求走渠道；**渠道接口和宿主**（[`channel-interface.md`](channel-interface.md)）、POLL 车道；Telegram 适配器 | 适配器的回放测试、宿主的上限测试；`tests/mock_telegram.py`；自测 BOTTG；`fuzz_telegram` |
 | 4 飞书 | `os/wss`（macOS 用 Network.framework，Windows 用 WinHTTP）、`pbwire.c`、飞书适配器：长连接、心跳、回执、收发、卡片按钮（[`feishu.md`](feishu.md)） | `tests/mock_feishu.py`；自测 BOTFS；`fuzz_feishu`、`fuzz_pbwire`；真实应用手动跑一遍 |
 | 5 去项目里干活（12-02 改：走第 8 批的调度） | 调度的 `start_thread` 加 `project` 参数、家里的 `projects`、完成时唤醒 bot；子会话是纯角色 | 自测 BOTWORK |

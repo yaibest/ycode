@@ -75,6 +75,7 @@ typedef struct {
     const char *name, *folder, *agent, *model, *mode;   /* folder: its name under <data>/bots; model, mode: NULL the agent's */
     bool paused;
     const char *role;             /* schema 23 (batch 8 step 6): the role it runs as, NULL an older bot (its SOUL.md) */
+    int64_t home_thread;          /* schema 25 (the bot page): its main conversation, 0 none */
 } yc_bot_row;
 int64_t yc_store_add_bot(const char *name, const char *agent);   /* its id; the rest set by yc_store_update_bot */
 void yc_store_update_bot(const yc_bot_row *b);
@@ -91,7 +92,8 @@ void yc_store_mem_forget_bot(int64_t bot);
 void yc_store_bot_tidy(int64_t bot, bool *on, char *day, size_t cap, int *fails);   /* M4: its switch, the day last, failures in a row */
 void yc_store_bot_tidy_set(int64_t bot, bool on, const char *day, int fails);
 char *yc_store_mem_tidied(int64_t bot, int64_t since);   /* the lines tidy-ups took out since (NULL none) */
-char *yc_store_mem_json(int64_t bot, size_t *n);   /* the pool: {"pending": [...], "history": [...]} */
+char *yc_store_mem_json(int64_t bot, size_t *n);
+char *yc_store_bot_activity_json(int64_t bot, int64_t project, int most, size_t *n);   /* RK_BOT_ACTIVITY, the pool */   /* the pool: {"pending": [...], "history": [...]} */
 
 /* automations and their runs (schema 19, core/bot/auto.c) */
 typedef struct {
@@ -100,6 +102,7 @@ typedef struct {
     int grace_min;
     bool enabled;
     int64_t next_at;                                   /* seconds, 0 not worked out yet */
+    int runs_in;                                       /* schema 25: 0 a new thread each time, 1 the bot's main conversation */
 } yc_auto_row;
 int64_t yc_store_auto_save(const yc_auto_row *a);      /* id 0: added; its id */
 void yc_store_auto_delete(int64_t id);                 /* its runs too */

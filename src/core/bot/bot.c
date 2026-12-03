@@ -13,6 +13,7 @@
 #include "core/agent/roles.h"
 #include "core/sched.h"
 #include "core/store.h"
+#include "core/res.h"
 #include "base/util.h"
 #include "os/proc.h"
 #include "os/trash.h"
@@ -29,6 +30,8 @@ typedef struct yc_bot {
     char *role;              /* the bot whose home this is (roles.c); NULL only while an older bot is moved over, or
                                 when the roles were full then (it keeps its SOUL.md) */
     bool paused;
+    int64_t home_thread;     /* the bot page (docs/design/bot/page.md): its main conversation, 0 none (or deleted since) */
+    int64_t carry_from;      /* the one set aside by CMD_BOT_HOME_NEW: its queued messages go to the next (the loop's, not saved) */
     struct yc_bot *next;
 } yc_bot;
 
@@ -60,7 +63,7 @@ const char *yc_bot_agent(int64_t project) { yc_bot *b = bot_of_project(project);
 const char *yc_bot_role(int64_t project) { yc_bot *b = bot_of_project(project); return b ? b->role : NULL; }
 
 static void save(const yc_bot *b) {
-    yc_bot_row r = { b->id, b->project, b->name, b->folder, b->agent, b->model, b->mode, b->paused, b->role };
+    yc_bot_row r = { b->id, b->project, b->name, b->folder, b->agent, b->model, b->mode, b->paused, b->role, b->home_thread };
     yc_store_update_bot(&r);
 }
 
@@ -75,9 +78,11 @@ static void yc_emit_bot(const yc_bot *b) {
     m->i1 = b->paused;
     int64_t next = yc_autos_next(b->id);
     m->i2 = next > 0 ? (int)(next / 60) : 0;       /* its soonest automation, in minutes (the tray's "next 18:00") */
-    int pend = yc_memory_pending(b->id);
-    m->i3 = (yc_autos_running(b->id) ? 1 : 0) | (yc_autos_has(b->id) ? 2 : 0) | ((pend > 255 ? 255 : pend) << 8);   /* 1 a run going, 2 an automation on;
-                                                                                                                     8-15 memory lines waiting for the owner */
+    int pend = yc_memory_pending(b->id), wait = 0;   /* waiting for the owner: memory lines; its home's threads that ask */
+    for (yc_thread *t = CORE.threads; t && b->project > 0; t = t->next) if (t->project == b->project && t->pending) wait++;
+    m->i3 = (yc_autos_running(b->id) ? 1 : 0) | (yc_autos_has(b->id) ? 2 : 0) | ((pend > 255 ? 255 : pend) << 8) | ((wait > 255 ? 255 : wait) << 16);
+    yc_thread *home = b->home_thread ? yc_thread_get(b->home_thread) : NULL;
+    m->thread = home && home->project == b->project ? home->id : 0;
     yc_emit(m);
 }
 
@@ -92,6 +97,52 @@ void yc_bot_pause(int64_t id, bool paused) {   /* CMD_BOT_PAUSE: its triggers of
 }
 
 void yc_bots_emit(void) { for (yc_bot *b = bots; b; b = b->next) yc_emit_bot(b); }
+
+/* ---- the bot page (docs/design/bot/page.md P1): its main conversation ---- */
+yc_thread *yc_bot_home_thread(int64_t id) {
+    yc_bot *b = bot_get(id);
+    yc_thread *t = b && b->home_thread ? yc_thread_get(b->home_thread) : NULL;
+    return t && t->project == b->project ? t : NULL;
+}
+
+void yc_bot_home_claim(yc_thread *t) {
+    yc_bot *b = t ? bot_of_project(t->project) : NULL;
+    if (!b || yc_bot_home_thread(b->id)) return;   /* (one there already: this one is a side conversation) */
+    b->home_thread = t->id;
+    save(b);
+    yc_thread *was = b->carry_from ? yc_thread_get(b->carry_from) : NULL;
+    if (was) yc_thread_take_queue(t, was);   /* what the old one had queued goes on in the new one */
+    b->carry_from = 0;
+    yc_emit_bot(b);
+}
+
+void yc_bot_home_new(int64_t id) {
+    yc_bot *b = bot_get(id);
+    yc_thread *home = b ? yc_bot_home_thread(id) : NULL;
+    if (!home) return;
+    if (home->status == TH_RUNNING || home->status == TH_STARTING) { yc_toast(YC_T("core-bot-home-busy"), 1); return; }
+    b->carry_from = home->id;
+    b->home_thread = 0;
+    save(b);
+    yc_emit_bot(b);
+}
+
+void yc_bot_summary_changed(const yc_thread *t) {   /* (its "waiting for you" counts the home's threads that ask) */
+    yc_bot *b = t ? bot_of_project(t->project) : NULL;
+    if (b) yc_emit_bot(b);
+}
+
+void yc_bot_activity_changed(int64_t bot) { yc_res_invalidate((yc_rkey){ RK_BOT_ACTIVITY, bot, 0, NULL }); }
+
+char *yc_bot_activity_extra(int64_t id) { return yc_printf("%lld", (long long)yc_bot_project(id)); }
+
+#define BOT_ACTIVITY_SHOWN 100
+YC_RES_COMPUTE(yc_res_bot_activity) {   /* the DB lane */
+    (void)root;
+    char *json = yc_store_bot_activity_json(key.id, extra ? atoll(extra) : 0, BOT_ACTIVITY_SHOWN, n);
+    if (!json) { *err = yc_strdup(YC_T("core-load-failed")); return NULL; }
+    return json;
+}
 
 int64_t yc_bot_nth(int i) {   /* the i-th bot's id, 0 past the last */
     for (yc_bot *b = bots; b; b = b->next) if (!i--) return b->id;
@@ -111,6 +162,7 @@ static void on_row(void *u, const yc_bot_row *r) {
     b->mode = yc_strdup(r->mode);
     b->role = yc_strdup(r->role);
     b->paused = r->paused;
+    b->home_thread = r->home_thread;
     yc_bot **pp = &bots;
     while (*pp) pp = &(*pp)->next;
     *pp = b;

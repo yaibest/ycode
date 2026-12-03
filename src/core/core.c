@@ -670,6 +670,12 @@ static yc_thread *cmd_new_thread(int64_t project_id, const char *agent, bool wor
     if (choices && *choices == '{' && strlen(choices) < 4096) t->want_config = role ? yc_role_want(role, choices) : yc_strdup(choices);   /* the draft's choices */
     if (!role && bot_role && yc_role_name(bot_role)) role = yc_strdup(bot_role);
     if (role) { t->role = role; yc_store_set_role(t->id, role); }
+    bool bot_home = false;   /* the bot page's draft: its main conversation when it has none */
+    if (choices && *choices == '{') {
+        yyjson_doc *cd = yyjson_read(choices, strlen(choices), 0);
+        bot_home = yyjson_is_true(yyjson_obj_get(yyjson_doc_get_root(cd), "bot_home"));
+        yyjson_doc_free(cd);
+    }
     if (named_first) { named_set(t, named_first); free(named_first); if (t->nnamed) yc_replace(&t->named_text, prompt); }
     t->refs_ns = yc_strdup(yc_install_id());
     yc_store_set_refs_ns(t->id, t->refs_ns);
@@ -689,8 +695,29 @@ static yc_thread *cmd_new_thread(int64_t project_id, const char *agent, bool wor
     if (t->wt_state) yc_emit_worktree(t);
     else yc_thread_branch_later(t);
     yc_emit_checkpoints(t);
+    if (bot_home) yc_bot_home_claim(t);   /* (before its message: a queue carried over goes after it) */
     if (prompt && *prompt) cmd_prompt(t, prompt, files_json);
     return t;
+}
+
+void yc_bot_send(yc_thread *t, const char *text, int from) {   /* an automation's message into a bot's main conversation */
+    msg_from = from;
+    cmd_message(t, text, NULL, false);
+    msg_from = YC_FROM_OWNER;
+}
+
+void yc_thread_take_queue(yc_thread *to, yc_thread *from) {
+    for (int i = 0; i < from->nqueue && to->nqueue < YC_QUEUE; i++) {
+        to->queue[to->nqueue] = from->queue[i];
+        to->queue[to->nqueue].id = ++to->queue_ids;
+        to->nqueue++;
+        from->queue[i].text = from->queue[i].files = NULL;
+    }
+    for (int i = 0; i < from->nqueue; i++) { free(from->queue[i].text); free(from->queue[i].files); }   /* (past YC_QUEUE: dropped) */
+    from->nqueue = 0;
+    queue_emit(from);
+    queue_emit(to);
+    if (!turn_runs(to) && to->nqueue && !to->queue_held) { to->queue_due = true; uv_timer_start(&queue_timer, on_queue, 0, 0); }
 }
 
 /* an automation's run (bot/auto.c): a thread in the bot's folder, titled after it, its prompt sent */
@@ -719,6 +746,8 @@ yc_thread *yc_new_thread(int64_t project, const char *agent, bool worktree, cons
     if (!t) return NULL;
     t->origin = origin;
     yc_store_set_origin(t->id, origin);
+    yc_thread *o = origin > 0 ? yc_thread_get(origin) : NULL;   /* sent out from a bot's home: in its page's activity */
+    if (o && yc_bot_of_project(o->project)) yc_bot_activity_changed(yc_bot_of_project(o->project));
     msg_from = YC_FROM_AGENT;   /* (an agent's start_thread: not the person's words) */
     if (prompt && *prompt) cmd_prompt(t, prompt, NULL);
     msg_from = YC_FROM_OWNER;
@@ -1304,6 +1333,7 @@ static void handle(yc_msg *m) {
     case CMD_BOT_CREATE: yc_bot_create(m->s1, m->s2, m->s3, m->s4); break;
     case CMD_BOT_DELETE: yc_bot_delete((int64_t)m->ver); break;
     case CMD_BOT_PAUSE: yc_bot_pause((int64_t)m->ver, m->i1 != 0); break;
+    case CMD_BOT_HOME_NEW: yc_bot_home_new((int64_t)m->ver); break;
     case CMD_BOT_MEMORY: yc_memory_command((int64_t)m->ver, m->i1, (int64_t)m->i2, m->s1, m->s2); break;
     case CMD_AUTOMATION_SET: yc_auto_set((int64_t)m->ver, m->s1); break;
     case CMD_AUTOMATION_DELETE: yc_auto_delete((int64_t)m->ver); break;

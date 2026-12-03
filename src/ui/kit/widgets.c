@@ -131,6 +131,12 @@ void kit_dialog_footer_begin(cui_ctx *ui) {
 }
 void kit_dialog_footer_end(cui_ctx *ui) { cui_dialog_footer_end(ui); }
 
+void kit_actions_begin(cui_ctx *ui, bool dialog) {
+    if (dialog) kit_dialog_footer_begin(ui);
+    else cui_row_begin(ui, &(cui_box){ .width = CUI_FILL, .gap = 8, .justify = CUI_JUSTIFY_END, .align = CUI_ALIGN_CENTER, .pad_top = 8 });
+}
+void kit_actions_end(cui_ctx *ui, bool dialog) { if (dialog) kit_dialog_footer_end(ui); else cui_box_end(ui); }
+
 /* ---- small parts ---- */
 
 void kit_tooltip(cui_ctx *ui, const char *text, int keys) { cui_tooltip(ui, ui_tip(text, keys)); }

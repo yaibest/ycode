@@ -315,7 +315,7 @@ static void mem_after(void *u, bool ran) {
         if (dropped) yc_toast(YC_T("core-memory-pending-full"), 1);
         count_again(j->bot);
     }
-    if (home) { yc_res_invalidate((yc_rkey){ RK_BOT_MEMORY, j->bot, 0, NULL }); yc_bot_changed(j->bot); }
+    if (home) { yc_res_invalidate((yc_rkey){ RK_BOT_MEMORY, j->bot, 0, NULL }); yc_bot_activity_changed(j->bot); yc_bot_changed(j->bot); }
     if (j->failed && !j->tool && j->op != OP_BEGIN) yc_toast(YC_T("core-memory-not-kept"), 1);
     if (j->tool) {
         const char *text = !ran || j->failed ? "MEMORY.md could not be changed now: try again later."

@@ -209,6 +209,10 @@ void kit_dialog_footer_begin(cui_ctx *ui);
 void kit_dialog_footer_end(cui_ctx *ui);
 #define kit_dialog(ui, title, open, ...) for (int kit__g = kit_dialog_begin_ex((ui), (title), (open), &(kit_dialog_opts){ ._ = 0, __VA_ARGS__ }); kit__g; kit__g = 0, kit_dialog_end(ui))
 #define kit_dialog_footer(ui) for (int kit__f = (kit_dialog_footer_begin(ui), 1); kit__f; kit__f = 0, kit_dialog_footer_end(ui))
+/* a body drawn in a dialog or in a panel (the bot page): its buttons in the dialog's footer, or a row at the right */
+void kit_actions_begin(cui_ctx *ui, bool dialog);
+void kit_actions_end(cui_ctx *ui, bool dialog);
+#define kit_actions(ui, dialog) for (int kit__a = (kit_actions_begin((ui), (dialog)), 1); kit__a; kit__a = 0, kit_actions_end((ui), (dialog)))
 
 /* a tooltip on the part before it (keys: UI_K_*, 0 none); one over a rectangle (a part in a canvas) */
 void kit_tooltip(cui_ctx *ui, const char *text, int keys);
@@ -283,6 +287,8 @@ bool kit_stepper(cui_ctx *ui, const char *id, int *value, int min, int max, int 
 /* a segmented control, 28 high: a track, the chosen segment raised (sliding to a new one), all as wide
  * as the widest label; true when it changed *index */
 bool kit_segmented(cui_ctx *ui, const char *id, const char *const *labels, int n, int *index);
+/* the same, at most `most` wide (0 no limit): past it the segments share the width, their labels clipped */
+bool kit_segmented_in(cui_ctx *ui, const char *id, const char *const *labels, int n, int *index, float most);
 /* the value chosen, right-aligned, with up-down arrows; a click opens its choices in a menu (ticked);
  * width 0: 150. True when it changed *index */
 bool kit_select(cui_ctx *ui, const char *id, const char *const *labels, int n, int *index, float width);

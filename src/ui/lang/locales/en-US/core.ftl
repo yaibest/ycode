@@ -166,6 +166,7 @@ core-bot-not-made = The bot's home could not be made: { $a }
 core-bot-has-home = That bot has a home already.
 core-bot-gone = That bot is not there any more.
 core-bot-not-moved = An older bot could not be moved over (there are 64 bots already): it keeps its SOUL.md.
+core-bot-home-busy = The bot's main conversation is working: start a new one once its turn ends.
 core-memory-pending-full = A bot has 50 memory lines waiting for you: the oldest was dropped.
 core-memory-not-kept = A bot's MEMORY.md could not be changed now (it is too large, or it kept changing). Try again.
 core-memory-forget-failed = That line is a rule, a preference or a decision: only you can take it out.

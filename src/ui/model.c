@@ -276,9 +276,12 @@ void model_draft_configs(ui_thread *d, const char *json) {
 }
 
 char *model_draft_choices(const ui_thread *d) {
-    if (!d->nconfigs && !d->role && !strchr(ui_draft((ui_thread *)d), '@')) return NULL;
+    const ui_bot *hb = d->is_draft ? ui_bot_page_bot(d) : NULL;
+    bool bot_home = hb && !hb->home_thread;   /* docs/design/bot/page.md: a bot's draft with no main conversation makes it */
+    if (!d->nconfigs && !d->role && !bot_home && !strchr(ui_draft((ui_thread *)d), '@')) return NULL;
     yyjson_mut_doc *doc = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *o = yyjson_mut_obj(doc);
+    if (bot_home) yyjson_mut_obj_add_bool(doc, o, "bot_home", true);
     if (d->role) yyjson_mut_obj_add_strcpy(doc, o, "role", d->role);   /* batch 8: the draft's executor a role */
     char *named = d->is_draft ? ui_named_in(ui_draft((ui_thread *)d)) : NULL;   /* J10: the roles its first message names */
     if (named) { yyjson_mut_obj_add_strcpy(doc, o, "named", named); free(named); }
@@ -1458,6 +1461,9 @@ void model_apply(yc_msg *m) {
         yc_replace(&b->role, m->s4);
         b->paused = m->i1 != 0;
         b->mem_pending = (m->i3 >> 8) & 0xff;
+        b->waiting = (m->i3 >> 16) & 0xff;
+        b->home_thread = m->thread;
+        b->next_min = m->i2;
         ui_project *bp = model_project(b->project);
         if (bp) bp->bot = b->id;   /* (its EV_PROJECT came first, before the bot knew it) */
         ui_bot_arrived(b);

@@ -221,6 +221,8 @@ static void home_short(const char *path, char *out, size_t cap) {   /* "~/..." f
 
 static void send_bot(int type, int64_t bot) { yc_msg *m = yc_msg_new(type); m->ver = (uint64_t)bot; yc_core_send(m); }
 
+static bool in_panel;   /* drawn in the bot page's panel (not the dialog): no "Open" (it is open) */
+
 /* J7: its home, made when first wanted: its folder, its threads, its memory and automations */
 static void home_section(cui_ctx *ui) {
     kit_separator(ui);
@@ -240,18 +242,17 @@ static void home_section(cui_ctx *ui) {
     home_short(hb->folder ? hb->folder : "", where, sizeof where);
     kit_text(ui, where, .small = true, .tone = KIT_TONE_DIM, .nowrap = true, .fill = true);
     cui_row(ui, .width = CUI_FILL, .gap = 12, .align = CUI_ALIGN_CENTER) {
-        if (kit_link(ui, "home-open", TR(role_home_open))) {   /* there: its project, a draft (asking it) */
-            int64_t project = hb->project;
-            DL.open = false;
-            ui_settings_close();
-            M.current_project = project;
-            ui_new_thread(project, false);
-        }
-        if (kit_link(ui, "home-autos", TR(role_home_autos))) { int64_t id = hb->id; DL.open = false; ui_settings_close(); ui_bot_automations(id); }
+        if (!in_panel && kit_link(ui, "home-open", TR(role_home_open))) { int64_t id = hb->id; DL.open = false; ui_settings_close(); ui_bot_page_open(id); }   /* its page */
+        if (!in_panel && kit_link(ui, "home-autos", TR(role_home_autos))) { int64_t id = hb->id; DL.open = false; ui_settings_close(); ui_bot_automations(id); }
         char mem[80];   /* its memory (docs/design/bot/memory.md M3): the lines waiting for the owner counted */
         if (hb->mem_pending) TRF(mem, sizeof mem, role_home_memory_n, TN("n", hb->mem_pending));
         else snprintf(mem, sizeof mem, "%s", TR(role_home_memory));
-        if (kit_link(ui, "home-memory", mem)) { int64_t id = hb->id; DL.open = false; ui_settings_close(); ui_bot_memory(id); }
+        if (!in_panel && kit_link(ui, "home-memory", mem)) { int64_t id = hb->id; DL.open = false; ui_settings_close(); ui_bot_memory(id); }
+        if (kit_link(ui, "home-reveal", TR(role_home_reveal))) {   /* its files, Git: the folder in the file manager */
+            yc_msg *m = yc_msg_new(CMD_REVEAL);
+            m->s1 = yc_strdup(hb->folder ? hb->folder : "");
+            yc_core_send(m);
+        }
         if (kit_link(ui, "home-down", TR(role_home_down))) DL.unhome_ask = true;
     }
 }
@@ -319,82 +320,73 @@ static void opt_field(cui_ctx *ui, const char *id, int label, int k, char *buf, 
     }
 }
 
-void ui_role_dialog(cui_ctx *ui) {
-    if (!DL.open) return;
-    const char *labels[AGENT_CHOICES], *ids[AGENT_CHOICES];
-    int n = 0;
-    for (int i = 0; i < M.nagents && n < AGENT_CHOICES; i++) {
-        const ui_agent *a = &M.agents[i];
-        if (a->disabled) continue;
-        labels[n] = a->name ? a->name : a->id;
-        ids[n++] = a->id;
-    }
-    if (DL.agent >= n) DL.agent = 0;
-    kit_dialog(ui, DL.editing ? TR(role_edit_title) : TR(role_new_title), &DL.open, .width = 560, .description = TR(role_new_desc)) {
-        field_label(ui, TR_role_name);
-        int f = kit_input(ui, "role-name", DL.name, sizeof DL.name, .framed = true, .autofocus = DL.focus, .placeholder = TR(role_name_hint));
-        DL.focus = false;
-        field_label(ui, TR_role_avatar);   /* (J1: its mark or first character, on a badge color) */
-        cui_row(ui, .width = CUI_FILL, .gap = 10, .align = CUI_ALIGN_CENTER) {
-            ui_role preview = { .color = DL.color };
-            snprintf(preview.id, sizeof preview.id, "%s", DL.id[0] ? DL.id : DL.name);
-            snprintf(preview.name, sizeof preview.name, "%s", DL.name);
-            if (DL.mark && n) snprintf(preview.icon, sizeof preview.icon, "%s", ids[DL.agent]);
-            cui_canvas(ui, "role-avatar", CUI_PX(24), CUI_PX(24), paint_avatar_preview, &preview, sizeof preview);
-            char cur[48], item[48];
-            if (DL.color) TRF(cur, sizeof cur, role_color_n, TN("n", DL.color));
-            else snprintf(cur, sizeof cur, "%s", TR(role_color_auto));
-            cui_column(ui, .width = CUI_PX(200)) {
-                kit_select_field(ui, "role-color", cur) {
-                    if (kit_menu_item(ui, TR(role_color_auto), .checked = DL.color == 0)) DL.color = 0;
-                    for (int c = 1; c <= YC_BADGE_COLORS; c++) {
-                        cui_push_id_int(ui, c);
-                        TRF(item, sizeof item, role_color_n, TN("n", c));
-                        if (kit_menu_item(ui, item, .badge = c, .checked = DL.color == c)) DL.color = c;
-                        cui_pop_id(ui);
-                    }
+/* the bot's fields, its home's section (editing): in its dialog or in the bot page's panel; the name's field's events */
+static int role_fields(cui_ctx *ui, const char *const *labels, const char *const *ids, int n) {
+    field_label(ui, TR_role_name);
+    int f = kit_input(ui, "role-name", DL.name, sizeof DL.name, .framed = true, .autofocus = DL.focus, .placeholder = TR(role_name_hint));
+    DL.focus = false;
+    field_label(ui, TR_role_avatar);   /* (J1: its mark or first character, on a badge color) */
+    cui_row(ui, .width = CUI_FILL, .gap = 10, .align = CUI_ALIGN_CENTER) {
+        ui_role preview = { .color = DL.color };
+        snprintf(preview.id, sizeof preview.id, "%s", DL.id[0] ? DL.id : DL.name);
+        snprintf(preview.name, sizeof preview.name, "%s", DL.name);
+        if (DL.mark && n) snprintf(preview.icon, sizeof preview.icon, "%s", ids[DL.agent]);
+        cui_canvas(ui, "role-avatar", CUI_PX(24), CUI_PX(24), paint_avatar_preview, &preview, sizeof preview);
+        char cur[48], item[48];
+        if (DL.color) TRF(cur, sizeof cur, role_color_n, TN("n", DL.color));
+        else snprintf(cur, sizeof cur, "%s", TR(role_color_auto));
+        cui_column(ui, .width = CUI_PX(200)) {
+            kit_select_field(ui, "role-color", cur) {
+                if (kit_menu_item(ui, TR(role_color_auto), .checked = DL.color == 0)) DL.color = 0;
+                for (int c = 1; c <= YC_BADGE_COLORS; c++) {
+                    cui_push_id_int(ui, c);
+                    TRF(item, sizeof item, role_color_n, TN("n", c));
+                    if (kit_menu_item(ui, item, .badge = c, .checked = DL.color == c)) DL.color = c;
+                    cui_pop_id(ui);
                 }
             }
+        }
+        if (!in_panel) {
             if (kit_switch(ui, "role-mark", DL.mark)) DL.mark = !DL.mark;
             kit_text(ui, TR(role_use_mark), .fill = true);
         }
-        field_label(ui, TR_role_agent);
-        if (n) kit_select_field(ui, "role-agent", labels[DL.agent]) {
-            for (int i = 0; i < n; i++) {
-                cui_push_id_int(ui, i);
-                if (kit_menu_item(ui, labels[i], .brand = ids[i], .checked = i == DL.agent)) DL.agent = i;
-                cui_pop_id(ui);
-            }
-        }
-        cui_row(ui, .width = CUI_FILL, .gap = 10) {
-            opts_for(n ? ids[DL.agent] : NULL);
-            cui_column(ui, .width = CUI_FILL, .gap = 4) { opt_field(ui, "role-model", TR_role_model, OPT_MODEL, DL.model, sizeof DL.model, TR(role_default_hint)); }
-            cui_column(ui, .width = CUI_FILL, .gap = 4) { opt_field(ui, "role-effort", TR_role_effort, OPT_EFFORT, DL.effort, sizeof DL.effort, TR(role_default_hint)); }
-            cui_column(ui, .width = CUI_FILL, .gap = 4) { opt_field(ui, "role-mode", TR_role_mode, OPT_MODE, DL.mode, sizeof DL.mode, TR(role_mode_hint)); }
-        }
-        field_label(ui, TR_role_background);
-        kit_textarea(ui, "role-bg", DL.bg, sizeof DL.bg, .framed = true, .height = 140, .placeholder = TR(role_background_hint));
-        field_label(ui, TR_role_skill);
-        kit_input(ui, "role-skill", DL.skill, sizeof DL.skill, .framed = true, .placeholder = TR(role_skill_hint));
-        struct { int label; bool *v; const char *id; } sw[] = { { TR_role_enabled, &DL.enabled, "role-on" }, { TR_role_sessions, &DL.sessions, "role-sessions" },
-                                                                 { TR_role_worktree, &DL.worktree, "role-wt" },
-                                                                 { TR_role_callable, &DL.callable, "role-callable" }, { TR_role_dispatch, &DL.dispatch, "role-dispatch" } };
-        for (size_t i = 0; i < sizeof sw / sizeof sw[0]; i++)
-            cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
-                if (kit_switch(ui, sw[i].id, *sw[i].v)) *sw[i].v = !*sw[i].v;
-                kit_text(ui, yc_tr(sw[i].label), .fill = true);
-            }
-        if (DL.editing) home_section(ui);
-        if (DL.test_bottom) { cui_scroll_jump(ui, "kit-dialog-body", 1e7f); DL.test_bottom = false; }   /* (self test: its home in the shot) */
-        kit_dialog_footer(ui) {
-            if (kit_button(ui, "Cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) DL.open = false;
-            bool can = DL.name[0] && n && !strpbrk(DL.name, "/.\\:@\"");
-            if ((kit_button(ui, "Save", TR(role_save), KIT_BUTTON_PRIMARY, can) || (f & CUI_SUBMITTED)) && can) {
-                dialog_save(ids[DL.agent]);
-                DL.open = false;
-            }
+    }
+    if (in_panel) cui_row(ui, .width = CUI_FILL, .gap = 10, .align = CUI_ALIGN_CENTER) {   /* (the panel is narrow: a row of its own) */
+        if (kit_switch(ui, "role-mark", DL.mark)) DL.mark = !DL.mark;
+        kit_text(ui, TR(role_use_mark), .fill = true);
+    }
+    field_label(ui, TR_role_agent);
+    if (n) kit_select_field(ui, "role-agent", labels[DL.agent]) {
+        for (int i = 0; i < n; i++) {
+            cui_push_id_int(ui, i);
+            if (kit_menu_item(ui, labels[i], .brand = ids[i], .checked = i == DL.agent)) DL.agent = i;
+            cui_pop_id(ui);
         }
     }
+    /* the model, the effort, the most allowed: side by side; in the narrow panel one under another */
+    for (int lay = (in_panel ? cui_column_begin(ui, &(cui_box){ .width = CUI_FILL, .gap = 8 }) : cui_row_begin(ui, &(cui_box){ .width = CUI_FILL, .gap = 10 }), 1); lay; lay = 0, cui_box_end(ui)) {
+        opts_for(n ? ids[DL.agent] : NULL);
+        cui_column(ui, .width = CUI_FILL, .gap = 4) { opt_field(ui, "role-model", TR_role_model, OPT_MODEL, DL.model, sizeof DL.model, TR(role_default_hint)); }
+        cui_column(ui, .width = CUI_FILL, .gap = 4) { opt_field(ui, "role-effort", TR_role_effort, OPT_EFFORT, DL.effort, sizeof DL.effort, TR(role_default_hint)); }
+        cui_column(ui, .width = CUI_FILL, .gap = 4) { opt_field(ui, "role-mode", TR_role_mode, OPT_MODE, DL.mode, sizeof DL.mode, TR(role_mode_hint)); }
+    }
+    field_label(ui, TR_role_background);
+    kit_textarea(ui, "role-bg", DL.bg, sizeof DL.bg, .framed = true, .height = 140, .placeholder = TR(role_background_hint));
+    field_label(ui, TR_role_skill);
+    kit_input(ui, "role-skill", DL.skill, sizeof DL.skill, .framed = true, .placeholder = TR(role_skill_hint));
+    struct { int label; bool *v; const char *id; } sw[] = { { TR_role_enabled, &DL.enabled, "role-on" }, { TR_role_sessions, &DL.sessions, "role-sessions" },
+                                                             { TR_role_worktree, &DL.worktree, "role-wt" },
+                                                             { TR_role_callable, &DL.callable, "role-callable" }, { TR_role_dispatch, &DL.dispatch, "role-dispatch" } };
+    for (size_t i = 0; i < sizeof sw / sizeof sw[0]; i++)
+        cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
+            if (kit_switch(ui, sw[i].id, *sw[i].v)) *sw[i].v = !*sw[i].v;
+            kit_text(ui, yc_tr(sw[i].label), .fill = true);
+        }
+    if (DL.editing) home_section(ui);
+    return f;
+}
+
+static void unhome_confirm(cui_ctx *ui) {   /* "take its home down?" (asked from the dialog or the bot page's panel) */
     const ui_bot *hb = DL.unhome_ask ? ui_bot_of_role(DL.id) : NULL;
     if (DL.unhome_ask && !hb) DL.unhome_ask = false;
     if (DL.unhome_ask) {
@@ -406,6 +398,54 @@ void ui_role_dialog(cui_ctx *ui) {
                 if (kit_button(ui, "Down", TR(role_home_down), KIT_BUTTON_DANGER, true)) { send_bot(CMD_BOT_DELETE, hb->id); DL.unhome_ask = false; }
             }
         }
+    }
+}
+
+void ui_role_dialog(cui_ctx *ui) {
+    if (!DL.open) { unhome_confirm(ui); return; }
+    const char *labels[AGENT_CHOICES], *ids[AGENT_CHOICES];
+    int n = 0;
+    for (int i = 0; i < M.nagents && n < AGENT_CHOICES; i++) {
+        const ui_agent *a = &M.agents[i];
+        if (a->disabled) continue;
+        labels[n] = a->name ? a->name : a->id;
+        ids[n++] = a->id;
+    }
+    if (DL.agent >= n) DL.agent = 0;
+    kit_dialog(ui, DL.editing ? TR(role_edit_title) : TR(role_new_title), &DL.open, .width = 560, .description = TR(role_new_desc)) {
+        int f = role_fields(ui, labels, ids, n);
+        if (DL.test_bottom) { cui_scroll_jump(ui, "kit-dialog-body", 1e7f); DL.test_bottom = false; }   /* (self test: its home in the shot) */
+        kit_dialog_footer(ui) {
+            if (kit_button(ui, "Cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) DL.open = false;
+            bool can = DL.name[0] && n && !strpbrk(DL.name, "/.\\:@\"");
+            if ((kit_button(ui, "Save", TR(role_save), KIT_BUTTON_PRIMARY, can) || (f & CUI_SUBMITTED)) && can) {
+                dialog_save(ids[DL.agent]);
+                DL.open = false;
+            }
+        }
+    }
+    unhome_confirm(ui);
+}
+
+/* the bot page's "Settings" (docs/design/bot/page.md P3): the bot's fields and its home, a row to save them */
+void ui_role_panel(cui_ctx *ui, const char *role_id) {
+    if (DL.open && strcmp(DL.id, role_id)) { kit_text(ui, TR(bot_autos_elsewhere), .small = true, .tone = KIT_TONE_DIM, .fill = true); return; }
+    if (!DL.editing || strcmp(DL.id, role_id)) { dialog_open(role_id); DL.open = false; DL.focus = false; }
+    const char *labels[AGENT_CHOICES], *ids[AGENT_CHOICES];
+    int n = 0;
+    for (int i = 0; i < M.nagents && n < AGENT_CHOICES; i++) {
+        const ui_agent *a = &M.agents[i];
+        if (a->disabled) continue;
+        labels[n] = a->name ? a->name : a->id;
+        ids[n++] = a->id;
+    }
+    if (DL.agent >= n) DL.agent = 0;
+    in_panel = true;
+    int f = role_fields(ui, labels, ids, n);
+    in_panel = false;
+    bool can = DL.name[0] && n && !strpbrk(DL.name, "/.\\:@\"");
+    kit_actions(ui, false) {
+        if ((kit_button(ui, "Save", TR(role_save), KIT_BUTTON_PRIMARY, can) || (f & CUI_SUBMITTED)) && can) dialog_save(ids[DL.agent]);
     }
 }
 
