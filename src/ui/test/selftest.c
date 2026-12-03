@@ -44,7 +44,7 @@ static void clear_env(const char *name) {
 #endif
 }
 
-static struct { int step; double t0, step_t; bool shot_pending, git_shown; int prev_view, prev_tab; char shot_name[64]; int frames; } S = { -1 };   /* git_shown: back to the thread after 04-changes */
+static struct { int step; double t0, step_t; bool shot_pending, git_shown; int prev_view, prev_tab; char shot_name[64]; int frames, items; } S = { -1 };   /* git_shown: back to the thread after 04-changes */
 
 bool selftest_enabled(void) { const char *p = getenv("YCODE_SELFTEST"); return p && *p; }
 
@@ -338,26 +338,60 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             else if (yc_now() - S.step_t > 3.6 && S.frames == 3) {
                 shot("02-mention-bare");
                 fprintf(stderr, "selftest: mention bare who=%d\n", ui_composer_test_mention_who());
+                t->want_focus = true;
+                S.frames = 7;
+            }
+            else if (yc_now() - S.step_t > 3.8 && S.frames == 7) {   /* a real Return on the list: the first row taken, nothing sent */
+                S.items = t->nitems;
+                cui_input_key(ui, CUI_KEY_ENTER, true, 0);
+                cui_input_key(ui, CUI_KEY_ENTER, false, 0);
+                S.frames = 8;
+            }
+            else if (yc_now() - S.step_t > 4.2 && S.frames == 8) {
+                size_t n = strlen(ui_draft(t));
+                fprintf(stderr, "selftest: mention return-takes=%d items=%d->%d [%s]\n", n > 2 && ui_draft(t)[0] == '@' && ui_draft(t)[n - 1] == ' ' && t->nitems == S.items, S.items, t->nitems, ui_draft(t));
+                snprintf(ui_draft(t), UI_DRAFT_CAP, "@");
+                S.frames = 9;
+            }
+            else if (yc_now() - S.step_t > 4.6 && S.frames == 9) {   /* a click on the second row: taken, nothing sent */
+                cui_rect r = ui_composer_test_who_rect();
+                cui_input_mouse_move(ui, r.x + r.w / 3, r.y + r.h / 2);
+                S.frames = 12;
+            }
+            else if (yc_now() - S.step_t > 4.7 && S.frames == 12) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); S.frames = 10; }
+            else if (yc_now() - S.step_t > 4.8 && S.frames == 10) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false); S.frames = 11; }
+            else if (yc_now() - S.step_t > 5.0 && S.frames == 11) {
+                size_t n = strlen(ui_draft(t));
+                fprintf(stderr, "selftest: mention click-takes=%d items=%d->%d [%s]\n", n > 2 && ui_draft(t)[0] == '@' && ui_draft(t)[n - 1] == ' ' && t->nitems == S.items, S.items, t->nitems, ui_draft(t));
+                cui_input_mouse_move(ui, 2, 2);
                 S.frames = 6;
             }
-            else if (yc_now() - S.step_t > 3.8 && S.frames == 6) {
+            else if (yc_now() - S.step_t > 5.2 && S.frames == 6) {
                 /* then an agent's name typed (its row up in the list) and the message after it: the list closes,
                  * Return sends, not the stale row cutting the draft back to "@Name " */
                 const ui_agent *a = model_agent(t->agent);
                 snprintf(ui_draft(t), UI_DRAFT_CAP, "@%.*s", a && a->name ? (int)strcspn(a->name, " ") : 1, a && a->name ? a->name : "x");   /* (its first word: the query ends at a space) */
                 S.frames = 5;
             }
-            else if (yc_now() - S.step_t > 4.2 && S.frames == 5) {
+            else if (yc_now() - S.step_t > 5.6 && S.frames == 5) {
                 shot("03-mention-agent");
                 size_t n = strlen(ui_draft(t));
                 snprintf(ui_draft(t) + n, UI_DRAFT_CAP - n, " please have a look");
                 S.frames = 4;
             }
-            else if (yc_now() - S.step_t > 4.5 && S.frames == 4) {
+            else if (yc_now() - S.step_t > 5.9 && S.frames == 4) {
                 char before[256];
                 snprintf(before, sizeof before, "%s", ui_draft(t));
                 bool took = ui_composer_test_mention_accept(t);
                 fprintf(stderr, "selftest: mention stale-who sends=%d [%s]\n", !took && !strcmp(before, ui_draft(t)), ui_draft(t));
+                snprintf(ui_draft(t), UI_DRAFT_CAP, "@Mock Claude writes it, @mock codex reviews it");   /* two named: both marked */
+                S.frames = 13;
+            }
+            else if (yc_now() - S.step_t > 6.4 && S.frames == 13) {
+                shot("04-mention-marked");
+                S.frames = 14;
+            }
+            else if (yc_now() - S.step_t > 6.8 && S.frames == 14) {
                 clear_env("YCODE_SELFTEST_MENTION"); ui_draft(t)[0] = 0; S.frames = 0; S.step_t = yc_now();
             }
             break;
