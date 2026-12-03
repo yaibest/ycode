@@ -3679,6 +3679,34 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.0;
             break;
         }
+        if (getenv("YCODE_SELFTEST_LINTCARD") && yc_now() - S.step_t > 1.5) {
+            /* the lint hover card (shot lint-card): the pointer on the first problem's span opens its card; the pointer
+             * off both the span and the card closes it a moment later */
+            static int phase;
+            static double at;
+            if (phase == 0) {
+                float x, y;
+                if (!ui_editor_test_problem_point(ui, &x, &y)) break;
+                cui_input_mouse_move(ui, x, y);
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if (yc_now() - at < 0.6) break;
+                shot("lint-card");
+                phase = 2; break;
+            }
+            if (phase == 2) {
+                if (S.shot_pending) break;
+                fprintf(stderr, "selftest: lintcard open=%d\n", ui_editor_test_card_open(ui));                cui_input_mouse_move(ui, 2, 2);   /* away from the span and the card */
+                at = yc_now(); phase = 3; break;
+            }
+            if (yc_now() - at < 0.8) break;
+            fprintf(stderr, "selftest: lintcard closed=%d\n", !ui_editor_test_card_open(ui));
+            phase = 0;
+            clear_env("YCODE_SELFTEST_LINTCARD");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_LINT") && yc_now() - S.step_t > 1.5) {
             /* lint step 1: the open file (src/bad.c, a "(" never closed on its line 3) has one error: the status bar's
              * count, F8 to it, the wavy line (shot lint) */

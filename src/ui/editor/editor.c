@@ -804,6 +804,58 @@ static void problem_step(int dir) {
     D.reveal = true;
 }
 
+/* the hover card (the problem under the pointer): a copy of it, since the lint may replace D.sp while the card is up,
+ * and the rectangle of its span, which the card is placed under and stays open for while the pointer is on it */
+static yc_problem hover_pr;
+static cui_rect hover_span;
+static bool hover_have;
+static bool card_open;   /* the card was open at the end of the editor's last build (self test) */
+
+/* the screen rectangle of a problem's span: its row, its columns (at least 4 px; a "never closed" one to the line's end) */
+static cui_rect problem_span(cui_ctx *ui, const yc_problem *pr) {
+    size_t ln = pr->line, ls = yc_text_line_start(D.text, ln), le = yc_text_line_end(D.text, ln);
+    size_t a = ls + pr->col < le ? ls + pr->col : le;
+    size_t b = pr->len ? ls + pr->col + pr->len : le;
+    if (b > le) b = le;
+    if (b < a) b = a;
+    float x0 = D.area.x + D.gutter + UI_TEXT_PAD - D.sx + x_in_line(ui, ln, a);
+    float x1 = D.area.x + D.gutter + UI_TEXT_PAD - D.sx + x_in_line(ui, ln, b);
+    if (x1 < x0 + 4) x1 = x0 + 4;
+    float y0 = D.area.y + (float)((double)row_of(ln) * UI_CODE_LINE - D.sy);
+    return (cui_rect){ x0, y0, x1 - x0, UI_CODE_LINE };
+}
+
+/* self test: the middle of the first problem's span on screen (last frame's layout); false when none is shown */
+bool ui_editor_test_problem_point(cui_ctx *ui, float *x, float *y) {
+    if (!D.text || !D.nsp || !D.area.w) return false;
+    cui_rect s = problem_span(ui, &D.sp[0]);
+    *x = s.x + s.w / 2; *y = s.y + s.h / 2;
+    return true;
+}
+bool ui_editor_test_card_open(cui_ctx *ui) { (void)ui; return card_open; }   /* as the editor's build last saw it (ids hash the scope they are asked in) */
+/* the card: its level and tool in a head, the words selectable, a copy button with the words and the tool's name */
+static void problem_card(cui_ctx *ui) {
+    const yc_problem *pr = &hover_pr;
+    const yc_palette *p = ui_pal();
+    const char *level = pr->level == YC_PROB_ERROR ? TR(editor_problem_level_error)
+                      : pr->level == YC_PROB_WARNING ? TR(editor_problem_level_warning) : TR(editor_problem_level_hint);
+    int tone = pr->level == YC_PROB_ERROR ? KIT_TONE_ERROR : pr->level == YC_PROB_WARNING ? KIT_TONE_WARNING : KIT_TONE_MUTED;
+    cui_color border = pr->level == YC_PROB_ERROR ? ui_c(p->error) : pr->level == YC_PROB_WARNING ? ui_c(p->warning) : (cui_color){ 0, 0, 0, 0 };
+    const char *msg = ed_problem_text(pr);
+    char copy[384];   /* the words with the tool's name, cut at the end when long (the card shows them whole) */
+    if (pr->source[0]) snprintf(copy, sizeof copy, "%s: %s", pr->source, msg);
+    else snprintf(copy, sizeof copy, "%s", msg);
+    kit_popover(ui, "lint-card", .placement = CUI_PLACE_BOTTOM_START, .width = 340, .pad = 12, .gap = 8, .max_height = 260,
+                .anchor = hover_span, .hover = true, .border = border) {
+        cui_row(ui, .width = CUI_FILL, .align = CUI_ALIGN_CENTER, .justify = CUI_JUSTIFY_BETWEEN, .gap = 8) {
+            kit_text(ui, pr->source[0] ? TRS(editor_problem_head, TS("level", level), TS("source", pr->source)) : level,
+                     .small = true, .tone = tone);
+            kit_copy_button(ui, "lint-copy", copy);
+        }
+        cui_selectable(ui, "lint-text") { kit_text(ui, msg, .fill = true); }
+    }
+}
+
 /* what a problem says (the interface's words; a tool's or the parser's message as it is) */
 const char *ed_problem_text(const yc_problem *pr) {
     switch (pr->rule) {
@@ -1761,7 +1813,7 @@ static void editor_frame(cui_ctx *ui) {
     if (r.hovered) cui_set_cursor(ui, over_bar || over_hbar || over_control(ui, r.rect) ? CUI_CURSOR_ARROW : CUI_CURSOR_TEXT);
     D.area = r.rect;
     pointer(ui, r, over_bar || over_hbar || D.hbar_drag);
-    if (r.hovered && D.nsp && !D.selecting) {   /* lint: the problem under the pointer, in a tooltip */
+    if (r.hovered && D.nsp && !D.selecting) {   /* lint: the problem under the pointer opens its hover card */
         size_t at = at_point(ui, cui_mouse_pos(ui));
         size_t ln = yc_text_line_of(D.text, at), col = at - yc_text_line_start(D.text, ln);
         for (int k = 0; k < D.nsp; k++) {
@@ -1769,21 +1821,15 @@ static void editor_frame(cui_ctx *ui) {
             if (pr->line != ln || pr->level > YC_PROB_HINT) continue;
             size_t end = pr->len ? pr->col + pr->len : (size_t)-1;
             if (col + 1 < pr->col || col > end) continue;
-            /* anchored on the problem's own span (its row, its columns): the tooltip sits above the squiggle,
-             * not above the whole editor (that put it over the tab bar) */
-            size_t ls = yc_text_line_start(D.text, ln), le = yc_text_line_end(D.text, ln);
-            size_t a = ls + pr->col < le ? ls + pr->col : le;
-            size_t b = pr->len ? ls + pr->col + pr->len : le;
-            if (b > le) b = le;
-            if (b < a) b = a;
-            float x0 = D.area.x + D.gutter + UI_TEXT_PAD - D.sx + x_in_line(ui, ln, a);
-            float x1 = D.area.x + D.gutter + UI_TEXT_PAD - D.sx + x_in_line(ui, ln, b);
-            if (x1 < x0 + 4) x1 = x0 + 4;
-            float y0 = D.area.y + (float)((double)row_of(ln) * UI_CODE_LINE - D.sy);
-            kit_tooltip_rect(ui, ed_problem_text(pr), UI_K_NONE, (cui_rect){ x0, y0, x1 - x0, UI_CODE_LINE });
+            hover_pr = *pr;   /* a copy: the lint may replace D.sp while the card is up */
+            hover_span = problem_span(ui, pr);
+            hover_have = true;
+            cui_popover_open(ui, "lint-card");
             break;
         }
     }
+    if (hover_have) problem_card(ui);
+    card_open = cui_popover_is_open(ui, "lint-card");
 }
 
 bool ui_editor_shows(void) { return D.text != NULL; }

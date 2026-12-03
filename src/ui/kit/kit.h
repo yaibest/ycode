@@ -136,6 +136,8 @@ typedef struct kit_popover_opts {
     float max_height;            /* how high it may grow as its content does; 0: 420 */
     cui_rect anchor;             /* w > 0: placed by this rectangle (window coordinates) */
     bool keep_open;              /* stays open when the keyboard or the window's focus goes elsewhere */
+    bool hover;                  /* a hover card on `anchor`: open while the pointer is on it or on the card (CUI cui_popover_opts.hover) */
+    cui_color border;            /* a.a 0: the usual border; else this color (a problem's level) */
 } kit_popover_opts;
 bool kit_popover_begin_ex(cui_ctx *ui, const char *id, const kit_popover_opts *o);
 void kit_popover_end(cui_ctx *ui);
@@ -272,6 +274,7 @@ void kit_list_card_end(cui_ctx *ui);
 #define kit_list_card(ui) for (int kit__lc = (kit_list_card_begin(ui), 1); kit__lc; kit__lc = 0, kit_list_card_end(ui))
 bool kit_list_item(cui_ctx *ui, const char *label, const char *icon, const char *group);
 bool kit_copy_action(cui_ctx *ui, const char *id, const char *text);   /* a reply's copy button; true when it copied */
+bool kit_copy_button(cui_ctx *ui, const char *id, const char *text);   /* a plain copy button (an icon, a check when copied); true when it copied */
 /* a picture to zoom and pan on a checkerboard, filling its box; JSON as a tree that folds */
 void kit_image_view(cui_ctx *ui, const char *id, cui_texture tex, int w, int h, cui_image_view *view);
 void kit_picture(cui_ctx *ui, cui_texture tex, float w, float h, float radius);   /* a picture drawn at w x h points */

@@ -288,7 +288,7 @@ bool kit_popover_begin_ex(cui_ctx *ui, const char *id, const kit_popover_opts *o
     if (o->anchor.w > 0) cui_popover_anchor(ui, id, o->anchor);
     if (o->keep_open) cui_popover_keep_open(ui, id, true);   /* the default (close on blur) is CUI's */
     return cui_popover_begin(ui, id, &(cui_popover_opts){ .placement = o->placement, .width = o->width, .pad = o->pad > 0 ? o->pad : 6, .gap = o->gap > 0 ? o->gap : 0.01f /* flush: CUI reads 0 as its default 10 */,
-                                                           .max_height = o->max_height });
+                                                           .max_height = o->max_height, .hover = o->hover, .border = o->border });
 }
 
 void kit_popover_end(cui_ctx *ui) { cui_popover_end(ui); }

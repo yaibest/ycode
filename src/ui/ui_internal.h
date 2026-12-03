@@ -557,6 +557,8 @@ long ui_editor_find_runs(void);
 int ui_editor_problems(const yc_problem **out);   /* the open file's problems as shown (lint), by line */
 const char *ui_editor_problem_text(const yc_problem *pr);
 void ui_editor_test_next_problem(void);   /* self test: F8 (lint) */
+bool ui_editor_test_problem_point(cui_ctx *ui, float *x, float *y);   /* self test: the middle of the first problem's span on screen */
+bool ui_editor_test_card_open(cui_ctx *ui);                           /* self test: the problem's hover card is open */
 bool ui_editor_test_fix(void);            /* self test: "Fix the problems" */   /* self test: the find bar's searches run so far (U12) */
 void ui_editor_test_filter(const char *q, bool only);
 bool ui_editor_test_menu_open(cui_ctx *ui);

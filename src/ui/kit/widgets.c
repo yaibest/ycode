@@ -296,6 +296,8 @@ bool kit_list_item(cui_ctx *ui, const char *label, const char *icon, const char 
     return cui_nav_item(ui, label, .icon = icon, .group = group);
 }
 
+bool kit_copy_button(cui_ctx *ui, const char *id, const char *text) { return cui_copy_button(ui, id, text); }
+
 bool kit_copy_action(cui_ctx *ui, const char *id, const char *text) {
     return (cui_response_actions(ui, id, .copy_text = text, .no_regenerate = true, .no_share = true) & CUI_RESPONSE_COPY) != 0;
 }
