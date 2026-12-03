@@ -44,6 +44,7 @@ void test_skills(void);
 void test_mcplib(void);
 void test_bot(void);
 void test_cron(void);
+void test_memlines(void);
 void test_autostart(void);
 void test_conflict(void);
 void test_gitpath(void);

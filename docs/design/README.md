@@ -50,6 +50,8 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | 角色、调度、技能和 MCP 管理单独一批（第 8 批，在第 7 批之后；12-01 取消“先不实现”） | 11-30、12-01 | [`roles/`](roles/)、[`../plans/08-roles.md`](../plans/08-roles.md) |
 | 消息里 `@角色` 由主 agent 调度；派出去的会话没有输入框，人只能批准、停止、接管；每个角色两个开关 | 11-30 | [`roles/dispatch.md`](roles/dispatch.md) |
 | 技能的总目录是 `~/.agents/skills`；bot = 角色 + 文件夹、记忆、触发、渠道，人设走系统提示 | 11-30 | [`roles/skills.md`](roles/skills.md)、[`roles/roles.md`](roles/roles.md) J7 |
+| 只有 bot 一种东西（角色并进来）：被调用时是纯角色，不带记忆；在自己的家里才有记忆和触发；家按需建 | 12-02 | [`roles/roles.md`](roles/roles.md) J7 |
+| bot 的记忆照 Orca 做成受保护的记录；“主人的话”按这一轮是谁发起的判断；外人写的规则进“等你确认” | 12-02 | [`bot/memory.md`](bot/memory.md) |
 | 明确不做或推后 | 此前 | WebView、移动端、事件日志 / projection、预测下一条消息、统一的权限分级 |
 
 ## 怎么读条目
@@ -84,6 +86,7 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | | [`editor/lint.md`](editor/lint.md) | F1 轻量静态分析 |
 | bot | [`bot/bot.md`](bot/bot.md) | 身份、事件、一次运行 |
 | | [`bot/channel-interface.md`](bot/channel-interface.md) | 渠道的通用接口、适配器、宿主、传输（含 WebSocket 客户端的选型）、插件化 |
+| | [`bot/memory.md`](bot/memory.md) | 记忆：受保护的记录、历史和撤销、等你确认、整理 |
 | | [`bot/feishu.md`](bot/feishu.md) | 飞书长连接 |
 | | [`bot/channels-security.md`](bot/channels-security.md) | 渠道一览、安全、界面、待定的 |
 | 产品 | [`product/feature-gaps.md`](product/feature-gaps.md) | F3–F14 其余功能缺口 |
@@ -115,7 +118,8 @@ lint 的冲突标记规则 ──► F7（冲突解决）、工作树“更新�
 第 2 批（clients.c 稳定）──► 远程第 0 步
 托盘和常驻（第 6 批第 2 步）──► 远程主机的常驻和登录时启动
 G40–G46（多 agent，已做）──► 第 8 批的派出去的会话和调度；F6 ──► ACP 当主 agent 时能调度
-第 6 批 bot 的数据 ──► 第 8 批第 6 步（bot 引用角色，改 bot 的表）
+第 6 批 bot 的数据 ──► 第 8 批第 6 步（bot 引用角色，改 bot 的表）──► 第 7 步（bot 和角色合一，J7）
+第 8 批的调度 ──► 第 6 批第 5 步（bot 去项目里干活）
 ```
 
 ## 所有设计都要守的

@@ -30,6 +30,11 @@ const ui_bot *model_bot(int64_t id) {
     return NULL;
 }
 
+const ui_bot *ui_bot_of_role(const char *role) {
+    for (int i = 0; role && *role && i < M.nbots; i++) if (M.bots[i].role && !strcmp(M.bots[i].role, role)) return &M.bots[i];
+    return NULL;
+}
+
 /* model.c: a bot as the core says; one made from here and now there opens its draft */
 void ui_bot_arrived(const ui_bot *b) {
     if (!B.waiting[0] || strcmp(B.waiting, b->name) || b->project <= 0 || !model_project(b->project)) return;
@@ -378,13 +383,16 @@ void ui_bot_automations_dialog(cui_ctx *ui) {
         }
         kit_dialog_footer(ui) {
             const ui_bot *ob = model_bot(A.bot);   /* step 6: who it is: its role (persona, agent, model) */
-            if (ob && ob->role && ui_role_find(ob->role) && kit_button(ui, "bot-role", TR(bot_edit_role), KIT_BUTTON_GHOST, true)) { A.open = false; ui_role_test_open(ob->role); }
+            if (ob && ob->role && ui_role_find(ob->role) && kit_button(ui, "bot-role", TR(bot_edit_role), KIT_BUTTON_GHOST, true)) { A.open = false; ui_role_open(ob->role); }
+            if (ob && kit_button(ui, "bot-memory", TR(role_home_memory), KIT_BUTTON_GHOST, true)) { int64_t id = ob->id; A.open = false; ui_bot_memory(id); }
             if (kit_button(ui, "auto-add", TR(bot_auto_add), KIT_BUTTON_PRIMARY, true)) edit(NULL);
         }
     }
 }
 
 void ui_bot_test_edit(void) { edit(NULL); }
+void ui_bot_test_close_autos(void) { A.open = false; }
+int64_t ui_bot_test_auto_id(int i) { return i >= 0 && i < A.na ? A.a[i].id : 0; }   /* self test */
 
 /* self test: the runs of the automation named so, of a status (-1 any) */
 int ui_bot_test_runs(const char *name, int status) {

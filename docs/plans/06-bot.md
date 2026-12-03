@@ -14,6 +14,7 @@
 |---|---|---|---|
 | 1 本地的 bot | 记录、文件夹、bot 项目、`AGENTS.md` 生成、创建界面、手动问它 | G7 | [bot](../design/bot/bot.md) |
 | 2 自动化和常驻 | `cron.c`、定时、错过的策略、运行记录；core 常驻；**登录时启动；托盘菜单（macOS）** | 第 1 步 | [bot](../design/bot/bot.md)、[托盘和常驻](../design/product/tray-resident.md) |
+| 2b 记忆（12-02 定，已做 12-02，见 docs/bots.md；“等你确认”计入“等你”没做） | 受保护的记录：行的类型、轮后放回和标来源、主人的改动、历史；`remember` / `forget`、等你确认；对话框里的记忆、撤销（M1–M3；整理 M4 以后） | 第 2 步 | [记忆](../design/bot/memory.md) |
 | — | 用一段时间，再往下 | | |
 | 3 事件、渠道接口、Telegram | `bot_events`、去重、发件箱、`reply` 工具、待答请求走渠道；**渠道接口和宿主**；POLL 车道；Telegram 适配器 | 第 2 步、C5 | [bot](../design/bot/bot.md)、[渠道接口](../design/bot/channel-interface.md)、[安全](../design/bot/channels-security.md) |
 | 4 飞书 | `os/wss`（macOS 用 Network.framework，之后 Windows 用 WinHTTP）；protobuf 最小编解码；飞书适配器：长连接、收发、卡片按钮 | 第 3 步 | [飞书](../design/bot/feishu.md)、[渠道接口](../design/bot/channel-interface.md) |

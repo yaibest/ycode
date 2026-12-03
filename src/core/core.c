@@ -86,6 +86,14 @@ yc_project *yc_add_project_named(const char *raw, const char *name) {
     return p;
 }
 
+void yc_project_rename(int64_t id, const char *name) {   /* J7: a bot's home, named after it */
+    yc_project *p = yc_project_get(id);
+    if (!p || !name || !*name || (p->name && !strcmp(p->name, name))) return;
+    yc_replace(&p->name, name);
+    yc_store_rename_project(id, name);
+    yc_emit_project(p);
+}
+
 static void cmd_add_project(const char *raw) { yc_add_project_named(raw, NULL); }
 
 static void unlink_thread(yc_thread *t) {
@@ -222,6 +230,7 @@ static void queue_emit(yc_thread *t) {
     yyjson_mut_doc_free(d);
 }
 
+static int msg_from;            /* YC_FROM_*: who the message cmd_message or cmd_prompt takes now is from (the person's by default) */
 static bool queue_add(yc_thread *t, const char *text, const char *files, bool front) {
     if (t->nqueue == YC_QUEUE) { yc_toast(YC_T("core-queue-full"), 0); return false; }
     int k = front ? 0 : t->nqueue;
@@ -230,6 +239,7 @@ static bool queue_add(yc_thread *t, const char *text, const char *files, bool fr
     t->queue[k].text = yc_strdup(text);
     t->queue[k].files = files && *files && strcmp(files, "[]") ? yc_strdup(files) : NULL;
     t->queue[k].reports = 0;
+    t->queue[k].from = msg_from;
     t->nqueue++;
     queue_emit(t);
     return true;
@@ -257,12 +267,15 @@ static void queue_start(yc_thread *t) {
     if (!t->nqueue || turn_runs(t)) return;
     char *text = t->queue[0].text, *files = t->queue[0].files;
     bool report = t->queue[0].reports > 0;
+    int from = t->queue[0].from;
     t->queue[0].text = t->queue[0].files = NULL;
     queue_drop(t, 0);
     queue_emit(t);
     prompt_is_report = report;
+    msg_from = report ? YC_FROM_AGENT : from;
     cmd_prompt(t, text, files);
     prompt_is_report = false;
+    msg_from = YC_FROM_OWNER;
     free(text);
     free(files);
 }
@@ -481,7 +494,9 @@ static void person_spoke(yc_thread *t) {
 /* J16: false when it may not be sent more (the cap: the driver told, the thread is not touched) */
 void yc_driven_send(yc_thread *t, const char *text, bool want_steer) {
     t->driven_turns++;
+    msg_from = YC_FROM_AGENT;
     cmd_message(t, text, NULL, want_steer);
+    msg_from = YC_FROM_OWNER;
 }
 
 void yc_driven_stop(yc_thread *t) { cmd_cancel(t); }
@@ -548,7 +563,9 @@ static void check_limits(void) {
         char *again = !output && last_user >= 0 ? yc_strdup(t->items[last_user].text.p) : NULL;
         char *files = !output && last_user >= 0 ? yc_strdup(t->items[last_user].input) : NULL;
         limit_done(t);
+        msg_from = t->turn_from;   /* (going on: the turn's own) */
         if (latest) cmd_message(t, again ? again : "Continue where you left off.", files, false);
+        msg_from = YC_FROM_OWNER;
         free(again);
         free(files);
     }
@@ -638,7 +655,8 @@ static yc_thread *cmd_new_thread(int64_t project_id, const char *agent, bool wor
     if (choices && *choices == '{') {
         yyjson_doc *cd = yyjson_read(choices, strlen(choices), 0);
         const char *r = yyjson_get_str(yyjson_obj_get(yyjson_doc_get_root(cd), "role"));
-        if (r && yc_role_agent(r) && yc_agent_find(yc_role_agent(r))) { role = yc_strdup(r); agent = yc_role_agent(r); }
+        bool here = r && (yc_role_sessions(r) || (bot_role && !strcmp(bot_role, r)));   /* J7: one only for its home, only there */
+        if (here && yc_role_agent(r) && yc_agent_find(yc_role_agent(r))) { role = yc_strdup(r); agent = yc_role_agent(r); }
         named_first = yc_strdup(yyjson_get_str(yyjson_obj_get(yyjson_doc_get_root(cd), "named")));   /* J10: its first message's */
         yyjson_doc_free(cd);
     }
@@ -676,11 +694,15 @@ static yc_thread *cmd_new_thread(int64_t project_id, const char *agent, bool wor
 }
 
 /* an automation's run (bot/auto.c): a thread in the bot's folder, titled after it, its prompt sent */
-yc_thread *yc_bot_new_thread(int64_t project, const char *title, const char *prompt) {
+yc_thread *yc_bot_new_thread(int64_t project, const char *title, const char *prompt) { return yc_bot_new_thread_as(project, title, prompt, YC_FROM_AUTO); }
+
+yc_thread *yc_bot_new_thread_as(int64_t project, const char *title, const char *prompt, int from) {
     yc_thread *t = cmd_new_thread(project, NULL, false, NULL, NULL, NULL, NULL, NULL);
     if (!t) return NULL;
     if (title && *title) yc_ev_title(t, title);
+    msg_from = from;
     cmd_message(t, prompt, NULL, false);
+    msg_from = YC_FROM_OWNER;
     return t;
 }
 
@@ -697,7 +719,9 @@ yc_thread *yc_new_thread(int64_t project, const char *agent, bool worktree, cons
     if (!t) return NULL;
     t->origin = origin;
     yc_store_set_origin(t->id, origin);
+    msg_from = YC_FROM_AGENT;   /* (an agent's start_thread: not the person's words) */
     if (prompt && *prompt) cmd_prompt(t, prompt, NULL);
+    msg_from = YC_FROM_OWNER;
     return t;
 }
 
@@ -1034,6 +1058,7 @@ static void cmd_prompt(yc_thread *t, const char *text, const char *files_json) {
     }
     t->text_seq = t->thought_seq = t->plan_seq = -1;
     t->turn++;
+    t->turn_from = prompt_is_report ? YC_FROM_AGENT : msg_from;
     t->counts_dirty = true;
     yc_set_status(t, TH_STARTING);
     if (t->wt_state == YC_WT_PREPARING) { t->wt_wait = p; return; }   /* its folder is being made: sent when it is there (yc_wt_settled) */
@@ -1276,9 +1301,10 @@ static void handle(yc_msg *m) {
         if (yc_bot_of_project(m->project)) yc_bot_delete(yc_bot_of_project(m->project));   /* a bot's: the bot goes with it */
         else yc_remove_project(m->project);
         break;
-    case CMD_BOT_CREATE: yc_bot_create(m->s1, m->s2, m->s3); break;
+    case CMD_BOT_CREATE: yc_bot_create(m->s1, m->s2, m->s3, m->s4); break;
     case CMD_BOT_DELETE: yc_bot_delete((int64_t)m->ver); break;
     case CMD_BOT_PAUSE: yc_bot_pause((int64_t)m->ver, m->i1 != 0); break;
+    case CMD_BOT_MEMORY: yc_memory_command((int64_t)m->ver, m->i1, (int64_t)m->i2, m->s1, m->s2); break;
     case CMD_AUTOMATION_SET: yc_auto_set((int64_t)m->ver, m->s1); break;
     case CMD_AUTOMATION_DELETE: yc_auto_delete((int64_t)m->ver); break;
     case CMD_AUTOMATION_RUN: yc_auto_run_now((int64_t)m->ver); break;
@@ -1606,6 +1632,7 @@ static void core_main(void *arg) {
     yc_store_load(&(yc_store_load_cb){ load_project, load_thread }, NULL);
     yc_mcp_own_refresh();   /* J43: Claude's own servers, for sessions that turn some off */
     yc_bots_load();
+    yc_memory_load();
     yc_autos_load();
     yc_themes_start();   /* S6: <data>/themes made and watched */
     yc_wt_startup();   /* worktrees the last run left half made: rolled back */

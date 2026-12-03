@@ -151,6 +151,7 @@ typedef struct {                  /* a bot (EV_BOT), the core's record's copy */
     char *name, *agent, *folder;
     char *role;                   /* batch 8 step 6: its role (persona = its background), NULL an older bot */
     bool paused;
+    int mem_pending;              /* memory lines waiting for the owner (EV_BOT's i3 bits 8-15) */
 } ui_bot;
 
 enum { YC_WT_BASE_HEAD = 0, YC_WT_BASE_BRANCH, YC_WT_BASE_REMOTE };   /* a new worktree's start (the core's opts "base") */

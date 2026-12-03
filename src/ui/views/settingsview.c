@@ -112,7 +112,8 @@ void ui_settings_open(int page) {
 bool ui_settings_shown(void) { return V.open; }
 int ui_settings_test_rows(void) { return V.rows_built; }
 void ui_settings_test_search(const char *q) { snprintf(V.query, sizeof V.query, "%s", q ? q : ""); }
-void ui_settings_test_close(void) { V.open = false; }
+void ui_settings_close(void) { V.open = false; }
+void ui_settings_test_close(void) { ui_settings_close(); }
 
 /* ---- the choices' labels, in the current language ---- */
 

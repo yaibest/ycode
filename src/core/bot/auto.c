@@ -231,6 +231,7 @@ void yc_autos_tick(void) {
     if (last && now - last > 3 * tick + 60) { wait_until = now + YC_AUTO_WAKE_WAIT; fprintf(stderr, "ycode core: woke after %lld s: automations wait 2 min\n", (long long)(now - last)); }
     last = now;
     if (now < wait_until) return;
+    yc_memory_tick();
     for (int i = 0; i < nactive;) {   /* a run whose thread was deleted meanwhile */
         if (!yc_thread_get(active[i].thread)) { yc_store_run_set(active[i].run, active[i].thread, YC_BOTRUN_FAILED, "deleted"); int64_t b = active[i].bot; active[i] = active[--nactive]; changed(b); }
         else i++;

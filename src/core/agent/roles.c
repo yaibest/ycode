@@ -114,7 +114,9 @@ void yc_role_command(int op, const char *s1, const char *s2, int i2, const char 
         one.n = 0;
         yc_roles_clear(&one);
         save();
+        yc_bot_role_changed(rs->r[at].id);   /* J7: its home's name follows */
     } else if (op == YC_ROLE_DELETE && s1) {
+        yc_bot_role_gone(s1);   /* J7: a bot with a home: the home goes first (the window asked) */
         for (int i = 0; i < rs->n; i++)
             if (!strcmp(rs->r[i].id, s1)) {   /* (threads that ran as it keep its id: "a deleted role") */
                 yc_role_free(&rs->r[i]);
@@ -242,6 +244,7 @@ const char *yc_role_may_call(const yc_thread *caller, const char *who, bool name
     const yc_role *r = yc_role_find(who);
     if (r) {
         if (!r->enabled) return "That role is switched off: do the work yourself, or ask the person.";
+        if (!r->sessions) return "That bot works only in its own home: do the work yourself, or ask the person.";
         if (!r->agent || !yc_agent_find(r->agent)) return "That role's agent is not here: do the work yourself, or ask the person.";
         if (!named && !r->callable) return "Unless the person names it, do not hand work to that role: do it yourself, or ask the person.";
     } else {
@@ -261,7 +264,7 @@ char *yc_roles_roster(int max) {
     int n = 0;
     for (int i = 0; R && i < R->n && n < YC_ROLES_MAX; i++) {
         const yc_role *r = &R->r[i];
-        if (!r->enabled || !r->callable || !r->agent || !yc_agent_find(r->agent)) continue;
+        if (!r->enabled || !r->sessions || !r->callable || !r->agent || !yc_agent_find(r->agent)) continue;
         lines[n++] = yc_printf("%s (role %s) - %s%s%s%s%s - %s - mode at most %s", r->name, r->id, r->agent, r->model ? ", " : "", r->model ? r->model : "",
                                r->effort ? ", " : "", r->effort ? r->effort : "", r->skill ? r->skill : "(no description)", mode_text(r->mode));
     }
@@ -310,29 +313,47 @@ bool yc_role_worktree(const char *role_id) {   /* J14: its own worktree when sen
     return !r || r->worktree;
 }
 
-/* step 6 (J7): a bot's role, made with it: its agent, its persona as the background; its name the bot's ("(bot)" after
- * it when a role has that name). Its id (malloc'd), NULL when it could not be (full: the bot keeps its SOUL.md) */
-char *yc_role_for_bot(const char *name, const char *agent, const char *persona) {
+/* J7: the bot made from "New bot…": its definition, its agent, its persona as the background. NULL when it could not
+ * be: full, or its name a bot's already (taken: suffixed " (bot)" when asked, for the older bots moved over). Its id
+ * (malloc'd) */
+char *yc_role_for_bot(const char *name, const char *agent, const char *persona, bool suffix_if_taken) {
     yc_roles *rs = roles();
     if (rs->n == YC_ROLES_MAX || !agent) return NULL;
     yc_role r;
     memset(&r, 0, sizeof r);
     snprintf(r.id, sizeof r.id, "bot-%x", (unsigned)((unsigned long long)(yc_now() * 1000.0) & 0xffffffu));
-    bool taken = false;
-    for (int i = 0; i < rs->n; i++) taken |= !strcasecmp(rs->r[i].name, name);
+    for (int k = 0; yc_role_find(r.id) && k < 16; k++) snprintf(r.id, sizeof r.id, "bot-%x-%d", (unsigned)((unsigned long long)(yc_now() * 1000.0) & 0xffffu), k);
+    bool taken = yc_role_named(name) != NULL;
+    if (taken && !suffix_if_taken) return NULL;
     r.name = taken ? yc_printf("%s (bot)", name) : yc_strdup(name);
-    if (!yc_role_name_ok(r.name)) { yc_role_free(&r); return NULL; }
+    if (!yc_role_name_ok(r.name) || (taken && yc_role_named(r.name))) { yc_role_free(&r); return NULL; }
     r.agent = yc_strdup(agent);
     size_t n = persona ? strlen(persona) : 0;
     if (n > YC_ROLE_BG_MAX) { n = YC_ROLE_BG_MAX; while (n && ((unsigned char)persona[n] & 0xC0) == 0x80) n--; }
     r.background = n ? yc_strndup(persona, n) : NULL;
-    r.enabled = true;
-    r.worktree = false;   /* (a bot works in its own folder) */
-    r.callable = false;   /* (not handed work by other threads unless named) */
+    r.enabled = r.sessions = r.worktree = true;
+    r.callable = false;   /* (made to stay home: other threads hand it work only when the person names it) */
     rs->r[rs->n++] = r;
     save();
     return yc_strdup(r.id);
 }
+
+const yc_role *yc_role_named(const char *name) {   /* names are @'s words: one each, case aside */
+    for (int i = 0; name && R && i < R->n; i++) if (!strcasecmp(R->r[i].name, name)) return &R->r[i];
+    return NULL;
+}
+
+/* J7, moving the older bots over: its name set (the " (bot)" its role was made with taken off) */
+void yc_role_rename(const char *id, const char *name) {
+    yc_role *r = (yc_role *)yc_role_find(id);
+    if (!r || !yc_role_name_ok(name) || !strcmp(r->name, name)) return;
+    const yc_role *other = yc_role_named(name);
+    if (other && other != r) return;
+    yc_replace(&r->name, name);
+    save();
+}
+
+bool yc_role_sessions(const char *id) { const yc_role *r = yc_role_find(id); return !r || r->sessions; }
 
 /* J44: a role's MCP whitelist: the library's servers its sessions get (empty: all); mcp_only: none of the CLI's own */
 bool yc_role_mcp_allowed(const yc_thread *t, const char *server) {

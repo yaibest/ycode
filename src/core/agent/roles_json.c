@@ -1,7 +1,7 @@
 /* Roles (batch 8 step 1, docs/design/roles/roles.md J1): roles.json read and written. Pure: text in, records out
  * (fuzz_roles); the file itself is roles.c's. The file:
  *   { "roles": [ { "id", "name", "icon", "color", "enabled", "agent", "model", "effort", "speed", "mode",
- *                  "background", "skill", "skills": [...], "mcp": [...], "mcp_only", "worktree", "callable",
+ *                  "background", "skill", "skills": [...], "mcp": [...], "mcp_only", "worktree", "callable", "sessions",
  *                  "dispatch" } ],
  *     "agents": { "<agent id>": { "skill": "...", "callable": true } } }     the implicit roles' (agent:<id>) words
  * A role that breaks a rule (its id, its name, too long a background) is left out and named in *problems; past
@@ -101,6 +101,7 @@ static bool role_of(yyjson_val *o, yc_role *r, const char **why) {
     r->worktree = bool_or(o, "worktree", true);
     r->callable = bool_or(o, "callable", true);
     r->dispatch = bool_or(o, "dispatch", false);
+    r->sessions = bool_or(o, "sessions", true);
     return true;
 }
 
@@ -181,6 +182,7 @@ char *yc_roles_write(const yc_roles *rs, size_t *n) {
         yyjson_mut_obj_add_bool(d, o, "worktree", r->worktree);
         yyjson_mut_obj_add_bool(d, o, "callable", r->callable);
         yyjson_mut_obj_add_bool(d, o, "dispatch", r->dispatch);
+        if (!r->sessions) yyjson_mut_obj_add_bool(d, o, "sessions", false);
     }
     yyjson_mut_obj_add_val(d, root, "agents", ag);
     for (int i = 0; i < rs->nagents; i++) {

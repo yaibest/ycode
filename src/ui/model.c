@@ -1457,6 +1457,7 @@ void model_apply(yc_msg *m) {
         yc_replace(&b->folder, m->s3);
         yc_replace(&b->role, m->s4);
         b->paused = m->i1 != 0;
+        b->mem_pending = (m->i3 >> 8) & 0xff;
         ui_project *bp = model_project(b->project);
         if (bp) bp->bot = b->id;   /* (its EV_PROJECT came first, before the bot knew it) */
         ui_bot_arrived(b);

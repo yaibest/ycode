@@ -48,6 +48,8 @@
  *   bot/              bots (docs/design/bot/bot.md)
  *     bot.c           a bot's record and folder (a project of its own): made, deleted, its AGENTS.md before each turn
  *     botfiles.c      a bot's name checked, its AGENTS.md's text, when a schedule runs (pure)
+ *     memlines.c      MEMORY.md as lines: kinds, the owner's, a turn's end reconciled, the edits (pure: fuzz_memlines)
+ *     memory.c        a bot's memory kept: the record, its history and pending lines, the tools, RK_BOT_MEMORY
  *     auto.c          its automations: schedules looked at, caught up or missed, runs recorded (RK_BOT)
  *   fs/               the thread's folder
  *     files.c         the files panel and @ mentions: file operations; RK_FILE, RK_BACKUP, RK_DIR, RK_MARKS, RK_FILEINDEX
@@ -154,7 +156,7 @@ typedef struct yc_thread {
     int parent_seq;
     /* messages for after the running turn (CMD_PROMPT while it runs): kept in its row (schema 6), held after a
      * stopped or failed turn and after a restart */
-    struct { int id; char *text, *files; int reports; } queue[YC_QUEUE];   /* reports: G41's merged into it (0 the person's) */
+    struct { int id; char *text, *files; int reports, from; } queue[YC_QUEUE];   /* reports: G41's merged into it (0 the person's); from: YC_FROM_* */
     int nqueue, queue_ids;
     bool queue_held, queue_due;
     double cancel_at;                      /* when a stop was asked (yc_now), 0 none; unresponsive past YC_STOP_GRACE */
@@ -167,6 +169,7 @@ typedef struct yc_thread {
     char mcp_tok[33];                      /* its token for ycode's MCP service (mcp.c), "" none yet */
     char *agent_next, *agent_next_model;   /* G20: the agent (and model) chosen for the next message, switched to when it is sent */
     char *role;                            /* batch 8: the role it runs as (roles.c), NULL the agent's own */
+    int turn_from;                         /* YC_FROM_*: who started its current (or last) turn (bot memory M1) */
     int64_t driven;                        /* J15: the thread that drives it (sent out by start_thread): no prompt of the person's */
     int driven_turns;                      /* J17: turns that thread sent it since the person last spoke there (in memory) */
 #define YC_MENTIONS_MAX 4                  /* J10: roles named in a message; past it plain text */
@@ -237,11 +240,14 @@ yc_project *yc_add_project_named(const char *path, const char *name);   /* core.
 void yc_remove_project(int64_t id);             /* its threads with it */
 void yc_purge_kick(void);                        /* core.c (C7): deleted rows removed a step at a time from now */
 
+/* who started a turn (docs/design/bot/memory.md: a bot's memory takes the owner's words from the owner's turns only) */
+enum { YC_FROM_OWNER, YC_FROM_AUTO, YC_FROM_AGENT, YC_FROM_CHANNEL, YC_FROM_TIDY };
 /* bots (bot/bot.c), the loop's */
 void yc_bots_load(void);                        /* at start, after the projects */
 void yc_bots_emit(void);                        /* EV_BOT each (a client's first view) */
 void yc_bots_free(void);
-void yc_bot_create(const char *name, const char *agent, const char *persona);   /* CMD_BOT_CREATE */
+void yc_bot_create(const char *name, const char *agent, const char *persona, const char *role);   /* CMD_BOT_CREATE (role: a home for that one) */
+void yc_project_rename(int64_t id, const char *name);   /* core.c: its name, saved and sent */
 void yc_bot_delete(int64_t id);                 /* CMD_BOT_DELETE (and removing its project) */
 int64_t yc_bot_of_project(int64_t project);     /* the bot whose folder it is, 0 none */
 const char *yc_bot_agent(int64_t project);      /* that bot's agent, NULL none */
@@ -254,6 +260,19 @@ char *yc_bot_folder(int64_t id);                /* malloc'd, NULL none */
 void yc_bot_changed(int64_t id);                /* its EV_BOT again (auto.c: its next time, a run) */
 void yc_bot_pause(int64_t id, bool paused);     /* CMD_BOT_PAUSE */
 yc_thread *yc_bot_new_thread(int64_t project, const char *title, const char *prompt);   /* core.c: a thread titled so, sent prompt */
+yc_thread *yc_bot_new_thread_as(int64_t project, const char *title, const char *prompt, int from);   /* the same, from (YC_FROM_*) */
+void yc_memory_tick(void);                      /* bot/memory.c: auto.c's tick (a tidy-up due at night) */
+/* a bot's memory (bot/memory.c, docs/design/bot/memory.md), the loop's */
+int64_t yc_bot_nth(int i);                      /* bot.c: the i-th bot's id, 0 past the last */
+void yc_memory_load(void);                       /* at start, after the bots: a turn cut off reconciled */
+void yc_memory_before_turn(yc_thread *t, int64_t bot);   /* a turn in its home about to start */
+void yc_memory_turn_ended(yc_thread *t);         /* state.c: any thread's; a home's reconciled */
+bool yc_memory_tool(yc_thread *t, const char *name, const char *text, const char *kind, const char *scope, char **now);   /* mcp.c */
+void yc_memory_command(int64_t bot, int op, int64_t row, const char *s1, const char *s2);   /* CMD_BOT_MEMORY */
+void yc_memory_forget_bot(int64_t bot);          /* its home taken down */
+int yc_memory_pending(int64_t bot);              /* lines waiting for the owner */
+char *yc_memory_extra(int64_t bot);              /* RK_BOT_MEMORY's: its home's folder */
+void yc_mcp_memory_done(int64_t thread, const char *text, bool error);   /* mcp.c: a memory tool's answer */
 /* automations (bot/auto.c), the loop's */
 void yc_autos_load(void);                       /* at start, after the bots: runs left going marked unknown */
 void yc_autos_free(void);
@@ -290,8 +309,12 @@ char *yc_skills_dirs(const char *root);
 void yc_skill_report_add(yc_buf *b, const char *name, const char *desc, const char *path, const char *source, bool own_row);
 void yc_skills_reported(const char *agent, char *lines);
 void yc_skills_watch(bool on);   /* res.c: RK_SKILLS subscribed (counted): its folders watched while so */
-char *yc_role_for_bot(const char *name, const char *agent, const char *persona);   /* step 6: a bot's role made, its id */
+char *yc_role_for_bot(const char *name, const char *agent, const char *persona, bool suffix_if_taken);   /* J7: "New bot…"'s definition, its id */
+void yc_role_rename(const char *id, const char *name);   /* J7: an older bot moved over */
+bool yc_role_sessions(const char *id);           /* J7: used in other threads (true: none such) */
 const char *yc_bot_role(int64_t project);        /* bot.c: the role of the bot whose folder that is, NULL none */
+void yc_bot_role_changed(const char *role);      /* bot.c, J7: its home's name follows the bot's */
+void yc_bot_role_gone(const char *role);         /* bot.c, J7: the bot deleted: its home goes */
 void yc_skill_command(int op, const char *s1, const char *role, int i2, int64_t root);   /* role: STAGE into its own folder */
 /* agent/skillsoff.c (J32, J33) */
 void yc_skills_off_load(void);

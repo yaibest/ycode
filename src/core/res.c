@@ -62,6 +62,7 @@ static const provider PROVIDERS[] = {
     { RK_PROBLEMS, YC_LANE_BULK, true, yc_res_problems, NULL, WATCH_PARENT, ID_ROOT, 0 },   /* lint step 2: a file's, with a checker */
     { RK_THREADSEARCH, YC_LANE_DB, false, yc_res_threadsearch, NULL, WATCH_NONE, ID_NONE, 0 },   /* F3: the conversations' words (FTS5) */
     { RK_BOT, YC_LANE_DB, false, yc_res_bot, NULL, WATCH_NONE, ID_NONE, 0 },
+    { RK_BOT_MEMORY, YC_LANE_IO, false, yc_res_bot_memory, NULL, WATCH_NONE, ID_NONE, 0 },   /* bot/memory.c: extra its home's folder */
     { RK_BGOUT, YC_LANE_IO, false, yc_res_bgout, NULL, WATCH_NONE, ID_NONE, 0 },   /* F5: a background task's output, its end */
     { RK_LOG, YC_LANE_GIT, true, yc_res_log, NULL, WATCH_ROOT, ID_ROOT, 1000 },   /* F7 (git/history.c) */
     { RK_COMMIT, YC_LANE_GIT, true, yc_res_commit, NULL, WATCH_NONE, ID_ROOT, 0 },
@@ -412,6 +413,7 @@ static void compute(entry *e) {
     j->extra = e->key.kind == RK_PROBLEMS ? yc_printf("%d%d", yc_setting_bool("editor.problemTools", true), yc_setting_bool("editor.problemHints", false))   /* (the settings are the loop's) */
              : e->key.kind == RK_WTSUMMARY ? yc_wt_summary_extra(e->key.id) : id_kind(p, e->key) == ID_THREAD_FOLDER ? extra_of(e) : e->key.kind == RK_AGENTS ? yc_agents_snapshot() : e->key.kind == RK_IMPORTS ? yc_import_known_sessions()
              : e->key.kind == RK_BACKUP ? yc_backup_old_ids(folder)
+             : e->key.kind == RK_BOT_MEMORY ? yc_memory_extra(e->key.id)
              : e->key.kind == RK_SKILLS ? yc_skills_dirs(folder)   /* (the agent catalog is the loop's) */
              : e->key.kind == RK_MCP ? yc_mcp_extra(folder)        /* (the library is the loop's) */
              : e->key.kind == RK_BGOUT ? yc_bg_output_path(e->key.id, e->key.path) : NULL;   /* a backup: its folder's threads, for their old ones */

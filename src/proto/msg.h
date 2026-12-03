@@ -181,9 +181,13 @@ enum {
     CMD_WORKTREE,          /* thread whose worktree could not be made: i1 1 try again, 2 run in the project's folder instead
                               (its waiting message goes then); a stop (CMD_CANCEL) while it is made cancels it */
     CMD_REVEAL,            /* s1 a folder (a worktree no thread uses: it has no root), shown in the file manager */
-    CMD_BOT_CREATE,        /* s1 its name (yc_bot_name_ok), s2 its agent, s3 who it is (SOUL.md's text): made with its folder and project */
+    CMD_BOT_CREATE,        /* s1 its name (yc_bot_name_ok), s2 its agent, s3 who it is (its background): a bot made with its home (folder,
+                              project); or s4 a bot's (role's) id: a home made for that one (J7) */
     CMD_BOT_DELETE,        /* ver the bot: its record and project go, its folder to the trash */
     CMD_BOT_PAUSE,         /* ver the bot, i1 1 paused: its triggers off (what falls due meanwhile is caught up or missed after) */
+    CMD_BOT_MEMORY,        /* ver the bot (its home), i1 YC_MEMCMD_*: ACCEPT / DROP i2 a pending line's id; EDIT s1 a fact's line, s2 its new
+                              line ("" takes it out); FORGET s1 a fact's line; UNDO i2 a history row's id (docs/design/bot/memory.md M3);
+                              TIDY a tidy-up now; TIDY_AUTO i2 1 one each night (M4) */
     CMD_AUTOMATION_SET,    /* ver the automation (0 a new one), s1 JSON {bot, name, prompt, schedule (5 fields of cron), grace (minutes),
                               enabled, precheck (a shell command; not 0 skips the run)}; a bad one refused with a toast */
     CMD_AUTOMATION_DELETE, /* ver the automation (its runs with it) */
@@ -215,6 +219,9 @@ enum { YC_MCP_LOGIN_NONE = 0, YC_MCP_LOGIN_STARTING, YC_MCP_LOGIN_WAITING, YC_MC
 enum { YC_SKILL_STAGE = 1, YC_SKILL_INSTALL, YC_SKILL_DISCARD, YC_SKILL_REMOVE, YC_SKILL_ENABLE, YC_SKILL_UPDATE, YC_SKILL_UPDATE_APPLY };   /* CMD_SKILL's ops (STAGE s2: a role's own; ENABLE s1 a name, i2 on) */   /* CMD_SKILL's ops */
 enum { YC_ROLE_SET = 1, YC_ROLE_DELETE, YC_ROLE_AGENT };   /* CMD_ROLE's ops */
 enum { YC_STORE_KEEP = 1, YC_STORE_DELETE, YC_STORE_RESTORE, YC_STORE_TRASH };   /* CMD_STORAGE's ops */
+/* a bot's memory (core/bot/memory.c): who changed it (a history row's "by"); the window's edits (CMD_BOT_MEMORY) */
+enum { YC_MEMBY_OWNER, YC_MEMBY_BOT, YC_MEMBY_AUTO, YC_MEMBY_AGENT, YC_MEMBY_UNDO, YC_MEMBY_TIDY, YC_MEMBY_CHANNEL, YC_MEMBY_INTERRUPTED };
+enum { YC_MEMCMD_ACCEPT, YC_MEMCMD_DROP, YC_MEMCMD_EDIT, YC_MEMCMD_FORGET, YC_MEMCMD_UNDO, YC_MEMCMD_TIDY, YC_MEMCMD_TIDY_AUTO };   /* TIDY: now; TIDY_AUTO i2 1 each night */
 enum { YC_BOTRUN_RUNNING, YC_BOTRUN_DONE, YC_BOTRUN_FAILED, YC_BOTRUN_MISSED, YC_BOTRUN_SKIPPED, YC_BOTRUN_UNKNOWN, YC_BOTRUN_LIMITED };
 
 /* CMD_QUEUE's ops. CMD_PROMPT while a turn runs queues the message, or (i1 1) steers it into the turn when
@@ -333,6 +340,8 @@ enum {
                           a bare repository, no commit yet, git older than 2.17) */
     RK_STASHES,        /* F7's stash: id a root: "stash@{N} \t time \t message" a line (YC_STASH_MAX at most); RK_COMMIT shows one */
     RK_THEMES,         /* S6: <data>/themes' files, "name \t length \n bytes" each (length -1: too large, no bytes); "more \t N \n" past 30 */
+    RK_BOT_MEMORY,     /* id a bot (its home): JSON {facts: [{line, text, kind, owner, marked, from}], more, tidy, tidying, pending: [{id, at, label, line, text, kind}],
+                          history: [{id, at, by (YC_MEMBY_*), label, thread, added, removed (lines), undone}]} (the newest 50) */
     RK_KINDS
 };
 #define YC_BGOUT_TAIL (64u << 10)

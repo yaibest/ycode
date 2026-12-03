@@ -29,6 +29,7 @@ typedef struct {
     char *skills[YC_ROLE_LIST_MAX], *mcp[YC_ROLE_LIST_MAX];   /* empty: inherited */
     int nskills, nmcp;
     bool mcp_only, worktree, callable, dispatch;
+    bool sessions;                 /* J7 (12-02): used in other threads (executor, @, sent work); off: only in its own home */
 } yc_role;
 
 typedef struct { char *id, *skill; bool callable; } yc_role_words;   /* an implicit role's words */
@@ -48,5 +49,6 @@ bool yc_role_id_ok(const char *id);
 bool yc_role_name_ok(const char *name);
 void yc_role_free(yc_role *r);
 void yc_roles_clear(yc_roles *rs);
+const yc_role *yc_role_named(const char *name);   /* roles.c: the one of that name (case aside), NULL none */
 
 #endif

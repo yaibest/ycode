@@ -43,6 +43,7 @@ int main(void) {
     test_mcplib();
     test_bot();
     test_cron();
+    test_memlines();
     test_autostart();
     test_conflict();
     test_gitpath();

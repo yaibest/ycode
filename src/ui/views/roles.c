@@ -1,8 +1,10 @@
-/* Roles in the window (batch 8 step 1, docs/design/roles/roles.md J4, J6): RK_ROLES decoded again only when its
- * version changes (ui_roles), the settings' Roles page (each role a row: on or off, its agent, edit, delete; "Add a
- * role…"), the role's dialog (name, agent, model, effort, speed, the most it may be allowed, background, good at,
- * worktree, may be called, may call others), and each agent's own words as an implicit role (good at, may be called).
- * Changes go as CMD_ROLE; the core owns the roles and roles.json. */
+/* Bots in the window (batch 8, docs/design/roles/roles.md J4, J6, J7). Since 12-02 a role and a bot are one thing,
+ * called a bot on screen ("role" in the code): RK_ROLES decoded again only when its version changes (ui_roles), the
+ * settings' Bots page (each a row: on or off, its agent, edit, delete; "Add a bot…"), the bot's dialog (name, agent,
+ * model, effort, speed, the most it may be allowed, background, good at, worktree, used in other threads, may be
+ * called, may call others; its home: made when wanted, opened, its automations, taken down), and each agent's own
+ * words as an implicit role (good at, may be called; "copy as a bot"). Changes go as CMD_ROLE (the home's as
+ * CMD_BOT_*); the core owns the bots, roles.json and the homes. */
 #include "ui/ui_internal.h"
 #include "ui/res.h"
 #include "proto/link.h"
@@ -43,6 +45,7 @@ static void decode(const ui_res *r) {
         x->color = (int)yyjson_get_int(yyjson_obj_get(o, "color"));
         if (x->color < 0 || x->color > YC_BADGE_COLORS) x->color = 0;
         x->enabled = !yyjson_is_false(yyjson_obj_get(o, "enabled"));
+        x->sessions = !yyjson_is_false(yyjson_obj_get(o, "sessions"));
     }
     yyjson_val *ag = yyjson_obj_get(root, "agents"), *k, *v;
     yyjson_obj_foreach(ag, i, n, k, v) {
@@ -111,14 +114,20 @@ static struct {
     char id[33], name[65], model[200], effort[64], speed[64], mode[64], skill[600];
     char bg[BG_CAP];
     int agent, color;
-    bool enabled, worktree, callable, dispatch, mark;   /* mark: its agent's mark as its avatar */
-    uint64_t asked;   /* the role's full text asked for (editing): RK_ROLES's version it came from */
+    bool enabled, sessions, worktree, callable, dispatch, mark;   /* mark: its agent's mark as its avatar */
+    char *raw;        /* editing: the bot's JSON as the core has it, saved back with the dialog's fields over it (its
+                         skills, MCP and what this build does not know of kept) */
+    bool unhome_ask;  /* "take its home down?" asked */
+    bool test_bottom; /* self test: its body scrolled to the end */
 } DL;
 
+static struct { bool open; char id[33], name[65]; } DEL;   /* "delete it?" asked: a bot with a home */
+
 static void dialog_open(const char *id) {
+    free(DL.raw);
     memset(&DL, 0, sizeof DL);
     DL.open = DL.focus = true;
-    DL.enabled = DL.worktree = DL.callable = true;
+    DL.enabled = DL.sessions = DL.worktree = DL.callable = true;
     if (!id) return;
     DL.editing = true;   /* the fields from the role as the core has it */
     const ui_res *r = ui_res_use((yc_rkey){ RK_ROLES, 0, 0, NULL }, YC_PRIO_VISIBLE);
@@ -134,6 +143,8 @@ static void dialog_open(const char *id) {
         const char *ag = yyjson_get_str(yyjson_obj_get(o, "agent"));
         for (int k = 0, shown = 0; ag && k < M.nagents; k++) { if (M.agents[k].disabled) continue; if (!strcmp(M.agents[k].id, ag)) DL.agent = shown; shown++; }
         DL.enabled = !yyjson_is_false(yyjson_obj_get(o, "enabled"));
+        DL.sessions = !yyjson_is_false(yyjson_obj_get(o, "sessions"));
+        DL.raw = yyjson_val_write(o, 0, NULL);
         DL.worktree = !yyjson_is_false(yyjson_obj_get(o, "worktree"));
         DL.callable = !yyjson_is_false(yyjson_obj_get(o, "callable"));
         DL.dispatch = yyjson_is_true(yyjson_obj_get(o, "dispatch"));
@@ -156,22 +167,37 @@ static void make_id(const char *name, char *out, size_t cap) {   /* "Code review
     snprintf(out + k, cap - k, "%s%x", k ? "-" : "role-", (unsigned)((unsigned long long)(yc_now() * 1000.0) & 0xffffu));
 }
 
+static void put_str(yyjson_mut_doc *d, yyjson_mut_val *o, const char *k, const char *v) {   /* "": none */
+    yyjson_mut_obj_remove_key(o, k);
+    if (v && *v) yyjson_mut_obj_add_strcpy(d, o, k, v);
+}
+
+static void put_bool(yyjson_mut_doc *d, yyjson_mut_val *o, const char *k, bool v) {
+    yyjson_mut_obj_remove_key(o, k);
+    yyjson_mut_obj_add_bool(d, o, k, v);
+}
+
 static void dialog_save(const char *agent_id) {
     if (!DL.id[0]) make_id(DL.name, DL.id, sizeof DL.id);
+    yyjson_doc *rd = DL.raw ? yyjson_read(DL.raw, strlen(DL.raw), 0) : NULL;
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
-    yyjson_mut_val *o = yyjson_mut_obj(d);
+    yyjson_val *ro = yyjson_doc_get_root(rd);
+    yyjson_mut_val *o = yyjson_is_obj(ro) ? yyjson_val_mut_copy(d, ro) : yyjson_mut_obj(d);
+    yyjson_doc_free(rd);
     yyjson_mut_doc_set_root(d, o);
-    yyjson_mut_obj_add_str(d, o, "id", DL.id);
-    yyjson_mut_obj_add_str(d, o, "name", DL.name);
-    yyjson_mut_obj_add_bool(d, o, "enabled", DL.enabled);
-    if (agent_id) yyjson_mut_obj_add_str(d, o, "agent", agent_id);
+    put_str(d, o, "id", DL.id);
+    put_str(d, o, "name", DL.name);
+    put_bool(d, o, "enabled", DL.enabled);
+    if (agent_id) put_str(d, o, "agent", agent_id);
     struct { const char *k, *v; } s[] = { { "model", DL.model }, { "effort", DL.effort }, { "speed", DL.speed }, { "mode", DL.mode }, { "background", DL.bg }, { "skill", DL.skill } };
-    for (size_t i = 0; i < sizeof s / sizeof s[0]; i++) if (s[i].v[0]) yyjson_mut_obj_add_str(d, o, s[i].k, s[i].v);
-    yyjson_mut_obj_add_bool(d, o, "worktree", DL.worktree);
-    yyjson_mut_obj_add_bool(d, o, "callable", DL.callable);
-    yyjson_mut_obj_add_bool(d, o, "dispatch", DL.dispatch);
+    for (size_t i = 0; i < sizeof s / sizeof s[0]; i++) put_str(d, o, s[i].k, s[i].v);
+    put_bool(d, o, "worktree", DL.worktree);
+    put_bool(d, o, "callable", DL.callable);
+    put_bool(d, o, "dispatch", DL.dispatch);
+    put_bool(d, o, "sessions", DL.sessions);
+    yyjson_mut_obj_remove_key(o, "color");
     if (DL.color > 0) yyjson_mut_obj_add_int(d, o, "color", DL.color);
-    if (DL.mark && agent_id) yyjson_mut_obj_add_str(d, o, "icon", agent_id);
+    put_str(d, o, "icon", DL.mark ? agent_id : NULL);
     size_t n = 0;
     char *json = yyjson_mut_write(d, 0, &n);
     yyjson_mut_doc_free(d);
@@ -180,6 +206,54 @@ static void dialog_save(const char *agent_id) {
     m->blob = json;
     m->nblob = n;
     yc_core_send(m);
+}
+
+static void home_short(const char *path, char *out, size_t cap) {   /* "~/..." for the home folder, the middle cut past 60 */
+    const char *home = yc_home_dir();
+    size_t hn = home ? strlen(home) : 0;
+    char full[1200];
+    if (hn && !strncmp(path, home, hn) && path[hn] == '/') snprintf(full, sizeof full, "~%s", path + hn);
+    else snprintf(full, sizeof full, "%s", path);
+    size_t n = strlen(full);
+    if (n <= 60) { snprintf(out, cap, "%s", full); return; }
+    snprintf(out, cap, "%.24s\xe2\x80\xa6%s", full, full + n - 32);
+}
+
+static void send_bot(int type, int64_t bot) { yc_msg *m = yc_msg_new(type); m->ver = (uint64_t)bot; yc_core_send(m); }
+
+/* J7: its home, made when first wanted: its folder, its threads, its memory and automations */
+static void home_section(cui_ctx *ui) {
+    kit_separator(ui);
+    kit_text(ui, TR(role_home), .small = true, .tone = KIT_TONE_MUTED);
+    const ui_bot *hb = ui_bot_of_role(DL.id);
+    if (!hb) {
+        kit_text(ui, TR(role_home_none), .small = true, .tone = KIT_TONE_DIM, .fill = true);
+        if (kit_button(ui, "role-home-make", TR(role_home_make), KIT_BUTTON_NEUTRAL, true)) {
+            yc_msg *m = yc_msg_new(CMD_BOT_CREATE);
+            m->s4 = yc_strdup(DL.id);
+            yc_core_send(m);
+        }
+        return;
+    }
+    if (hb->project <= 0) { kit_text(ui, TR(role_home_making), .small = true, .tone = KIT_TONE_DIM, .fill = true); return; }
+    char where[200];
+    home_short(hb->folder ? hb->folder : "", where, sizeof where);
+    kit_text(ui, where, .small = true, .tone = KIT_TONE_DIM, .nowrap = true, .fill = true);
+    cui_row(ui, .width = CUI_FILL, .gap = 12, .align = CUI_ALIGN_CENTER) {
+        if (kit_link(ui, "home-open", TR(role_home_open))) {   /* there: its project, a draft (asking it) */
+            int64_t project = hb->project;
+            DL.open = false;
+            ui_settings_close();
+            M.current_project = project;
+            ui_new_thread(project, false);
+        }
+        if (kit_link(ui, "home-autos", TR(role_home_autos))) { int64_t id = hb->id; DL.open = false; ui_settings_close(); ui_bot_automations(id); }
+        char mem[80];   /* its memory (docs/design/bot/memory.md M3): the lines waiting for the owner counted */
+        if (hb->mem_pending) TRF(mem, sizeof mem, role_home_memory_n, TN("n", hb->mem_pending));
+        else snprintf(mem, sizeof mem, "%s", TR(role_home_memory));
+        if (kit_link(ui, "home-memory", mem)) { int64_t id = hb->id; DL.open = false; ui_settings_close(); ui_bot_memory(id); }
+        if (kit_link(ui, "home-down", TR(role_home_down))) DL.unhome_ask = true;
+    }
 }
 
 static void field_label(cui_ctx *ui, int tr) { kit_text(ui, yc_tr(tr), .small = true, .tone = KIT_TONE_MUTED); }
@@ -302,13 +376,16 @@ void ui_role_dialog(cui_ctx *ui) {
         kit_textarea(ui, "role-bg", DL.bg, sizeof DL.bg, .framed = true, .height = 140, .placeholder = TR(role_background_hint));
         field_label(ui, TR_role_skill);
         kit_input(ui, "role-skill", DL.skill, sizeof DL.skill, .framed = true, .placeholder = TR(role_skill_hint));
-        struct { int label; bool *v; const char *id; } sw[] = { { TR_role_enabled, &DL.enabled, "role-on" }, { TR_role_worktree, &DL.worktree, "role-wt" },
+        struct { int label; bool *v; const char *id; } sw[] = { { TR_role_enabled, &DL.enabled, "role-on" }, { TR_role_sessions, &DL.sessions, "role-sessions" },
+                                                                 { TR_role_worktree, &DL.worktree, "role-wt" },
                                                                  { TR_role_callable, &DL.callable, "role-callable" }, { TR_role_dispatch, &DL.dispatch, "role-dispatch" } };
         for (size_t i = 0; i < sizeof sw / sizeof sw[0]; i++)
             cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
                 if (kit_switch(ui, sw[i].id, *sw[i].v)) *sw[i].v = !*sw[i].v;
                 kit_text(ui, yc_tr(sw[i].label), .fill = true);
             }
+        if (DL.editing) home_section(ui);
+        if (DL.test_bottom) { cui_scroll_jump(ui, "kit-dialog-body", 1e7f); DL.test_bottom = false; }   /* (self test: its home in the shot) */
         kit_dialog_footer(ui) {
             if (kit_button(ui, "Cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) DL.open = false;
             bool can = DL.name[0] && n && !strpbrk(DL.name, "/.\\:@\"");
@@ -316,6 +393,37 @@ void ui_role_dialog(cui_ctx *ui) {
                 dialog_save(ids[DL.agent]);
                 DL.open = false;
             }
+        }
+    }
+    const ui_bot *hb = DL.unhome_ask ? ui_bot_of_role(DL.id) : NULL;
+    if (DL.unhome_ask && !hb) DL.unhome_ask = false;
+    if (DL.unhome_ask) {
+        char title[160];
+        TRF(title, sizeof title, role_home_down_title, TS("name", DL.name));
+        kit_dialog(ui, title, &DL.unhome_ask, .width = 460, .description = TR(role_home_down_desc)) {
+            kit_dialog_footer(ui) {
+                if (kit_button(ui, "Cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) DL.unhome_ask = false;
+                if (kit_button(ui, "Down", TR(role_home_down), KIT_BUTTON_DANGER, true)) { send_bot(CMD_BOT_DELETE, hb->id); DL.unhome_ask = false; }
+            }
+        }
+    }
+}
+
+static void delete_role(const char *id) {
+    yc_msg *m = yc_msg_new(CMD_ROLE);
+    m->i1 = YC_ROLE_DELETE;
+    m->s1 = yc_strdup(id);
+    yc_core_send(m);
+}
+
+void ui_role_delete_dialog(cui_ctx *ui) {   /* a bot with a home: asked first (its home goes with it) */
+    if (!DEL.open) return;
+    char title[160];
+    TRF(title, sizeof title, role_delete_title, TS("name", DEL.name));
+    kit_dialog(ui, title, &DEL.open, .width = 460, .description = TR(role_delete_home_desc)) {
+        kit_dialog_footer(ui) {
+            if (kit_button(ui, "Cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) DEL.open = false;
+            if (kit_button(ui, "Delete", TR(role_delete), KIT_BUTTON_DANGER, true)) { delete_role(DEL.id); DEL.open = false; }
         }
     }
 }
@@ -339,16 +447,16 @@ void ui_roles_page(cui_ctx *ui) {
         else if (!a->installed) snprintf(desc, sizeof desc, "%s \xc2\xb7 %s", a->name ? a->name : a->id, TR(role_agent_not_installed));
         else if (!a->available && a->missing) TRF(desc, sizeof desc, role_agent_needs, TS("agent", a->name ? a->name : a->id), TS("var", a->missing));
         else snprintf(desc, sizeof desc, "%s", a->name ? a->name : a->id);
+        if (ui_bot_of_role(r->id)) { size_t dl = strlen(desc); snprintf(desc + dl, sizeof desc - dl, " \xc2\xb7 %s", TR(role_has_home)); }
+        if (!r->sessions) { size_t dl = strlen(desc); snprintf(desc + dl, sizeof desc - dl, " \xc2\xb7 %s", TR(role_home_only)); }
         kit_avatar av;   /* J6: each row its avatar */
         ui_role_kit_avatar(r, &av);
         kit_setting_begin_ex(ui, "role", r->name, &(kit_setting_opts){ .description = desc, .avatar = &av });
         cui_row(ui, .gap = 12, .align = CUI_ALIGN_CENTER) {
             if (kit_link(ui, "edit", TR(role_edit))) dialog_open(r->id);
             if (kit_link(ui, "delete", TR(role_delete))) {
-                yc_msg *m = yc_msg_new(CMD_ROLE);
-                m->i1 = YC_ROLE_DELETE;
-                m->s1 = yc_strdup(r->id);
-                yc_core_send(m);
+                if (!ui_bot_of_role(r->id)) delete_role(r->id);
+                else { DEL.open = true; snprintf(DEL.id, sizeof DEL.id, "%s", r->id); snprintf(DEL.name, sizeof DEL.name, "%s", r->name); }
             }
         }
         kit_setting_end(ui);
@@ -377,6 +485,11 @@ void ui_roles_page(cui_ctx *ui) {
         cui_push_id_int(ui, 1000 + i);
         kit_setting_begin_ex(ui, "agent", a->name ? a->name : a->id, &(kit_setting_opts){ .description = a->detail });
         cui_row(ui, .gap = 10, .align = CUI_ALIGN_CENTER) {
+            if (kit_link(ui, "copy", TR(role_copy_agent))) {   /* J7: an agent has no home of its own: a bot on it does */
+                dialog_open(NULL);
+                for (int k = 0, shown = 0; k < M.nagents; k++) { if (M.agents[k].disabled) continue; if (k == i) DL.agent = shown; shown++; }
+                snprintf(DL.skill, sizeof DL.skill, "%s", agent_words[i]);
+            }
             cui_box(ui, .width = CUI_PX(220)) {
                 int ev = kit_input(ui, "skill", agent_words[i], sizeof agent_words[i], .framed = true, .placeholder = TR(role_skill_hint));
                 if (ev & (CUI_SUBMITTED | CUI_BLURRED)) {
@@ -405,7 +518,9 @@ void ui_roles_page(cui_ctx *ui) {
 
 /* self test */
 void ui_role_test_save(const char *name, const char *agent, const char *background) {
+    free(DL.raw);
     memset(&DL, 0, sizeof DL);
+    DL.sessions = true;
     snprintf(DL.name, sizeof DL.name, "%s", name);
     snprintf(DL.bg, sizeof DL.bg, "%s", background);
     snprintf(DL.mode, sizeof DL.mode, "ask");   /* (its ceiling: the mock's "auto" is above it) */
@@ -413,6 +528,19 @@ void ui_role_test_save(const char *name, const char *agent, const char *backgrou
     DL.enabled = DL.worktree = DL.callable = true;
     dialog_save(agent);
 }
+void ui_role_open(const char *id) { dialog_open(id); }
 void ui_role_test_open(const char *id) { dialog_open(id); }
+void ui_role_test_bottom(void) { DL.test_bottom = true; }
+void ui_role_test_resave(const char *id, const char *name, bool sessions) {   /* as if edited in its dialog: renamed, used elsewhere or not */
+    dialog_open(id);
+    yyjson_doc *d = DL.raw ? yyjson_read(DL.raw, strlen(DL.raw), 0) : NULL;
+    char agent[129];
+    snprintf(agent, sizeof agent, "%s", yyjson_get_str(yyjson_obj_get(yyjson_doc_get_root(d), "agent")) ? yyjson_get_str(yyjson_obj_get(yyjson_doc_get_root(d), "agent")) : "");
+    yyjson_doc_free(d);
+    snprintf(DL.name, sizeof DL.name, "%s", name);
+    DL.sessions = sessions;
+    dialog_save(agent[0] ? agent : NULL);
+    DL.open = false;
+}
 void ui_role_test_close(void) { DL.open = false; }
 int ui_role_test_choices(void) { return OP.n[OPT_MODEL]; }

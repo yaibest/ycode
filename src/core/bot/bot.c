@@ -1,11 +1,16 @@
-/* Bots, step 1 (docs/design/bot/bot.md): an identity with its own folder, which is a project of its own.
+/* Bots' homes (docs/design/bot/bot.md; docs/design/roles/roles.md J7). Since 12-02 a bot is one thing: its definition
+ * (persona, agent, model, ceiling, skills, MCP) is a role in roles.json (roles.c); called from another thread it is only
+ * that. A record here is its home, made when first wanted: a folder of its own, which is a project of its own, its
+ * memory, its automations (auto.c). One home a bot, its name the bot's.
  *
  * Made by a person only (CMD_BOT_CREATE: the window's; no MCP tool makes or changes one). Its folder,
  * <data>/bots/bot-<id>/, is a git repository (checkpoints work; its owner sees in the Git view what each turn changed of
- * it): SOUL.md (who it is, the owner's), MEMORY.md (its own), memory/ and skills/, CLAUDE.md ("@AGENTS.md") and AGENTS.md,
- * which ycode writes again before each of its turns (botfiles.c) and git ignores. Asking it is a thread in its project;
- * its threads run its agent. The records are the loop's; the folder is made and written on the pool. */
+ * it): MEMORY.md (its own), memory/ and skills/, CLAUDE.md ("@AGENTS.md") and AGENTS.md, which ycode writes again
+ * before each of its turns (botfiles.c) and git ignores. Asking it is a thread in its project; its threads run as it.
+ * The bots from before (a SOUL.md, no role) are moved over at start: SOUL.md read as the background. The records are
+ * the loop's; the folder is made and written on the pool. */
 #include "core/core_internal.h"
+#include "core/agent/roles.h"
 #include "core/sched.h"
 #include "core/store.h"
 #include "base/util.h"
@@ -16,13 +21,13 @@
 #include <string.h>
 
 #define SOUL_READ_MAX (1u << 20)    /* SOUL.md, MEMORY.md read for AGENTS.md: larger ones as if empty (botfiles.c cuts) */
-#define PERSONA_MAX (16u << 10)     /* CMD_BOT_CREATE's text: past it, cut */
 #define BOTS_MAX 64                 /* past it: refused, said so */
 
 typedef struct yc_bot {
     int64_t id, project;
     char *name, *folder, *agent, *model, *mode;
-    char *role;              /* step 6: the role it runs as (persona = its background); NULL an older bot (SOUL.md) */
+    char *role;              /* the bot whose home this is (roles.c); NULL only while an older bot is moved over, or
+                                when the roles were full then (it keeps its SOUL.md) */
     bool paused;
     struct yc_bot *next;
 } yc_bot;
@@ -50,7 +55,8 @@ int64_t yc_bot_of_project(int64_t project) { yc_bot *b = bot_of_project(project)
 int64_t yc_bot_project(int64_t id) { yc_bot *b = bot_get(id); return b ? b->project : 0; }
 bool yc_bot_paused(int64_t id) { yc_bot *b = bot_get(id); return !b || b->paused; }
 char *yc_bot_folder(int64_t id) { yc_bot *b = bot_get(id); return b ? bot_path(b) : NULL; }
-const char *yc_bot_agent(int64_t project) { yc_bot *b = bot_of_project(project); return b ? b->agent : NULL; }
+static const char *agent_of(const yc_bot *b) { const char *a = b->role ? yc_role_agent(b->role) : NULL; return a ? a : b->agent; }
+const char *yc_bot_agent(int64_t project) { yc_bot *b = bot_of_project(project); return b ? agent_of(b) : NULL; }
 const char *yc_bot_role(int64_t project) { yc_bot *b = bot_of_project(project); return b ? b->role : NULL; }
 
 static void save(const yc_bot *b) {
@@ -63,13 +69,15 @@ static void yc_emit_bot(const yc_bot *b) {
     m->ver = (uint64_t)b->id;
     m->project = b->project;
     m->s1 = yc_strdup(b->name);
-    m->s2 = yc_strdup(b->agent);
+    m->s2 = yc_strdup(agent_of(b));
     m->s3 = bot_path(b);
     m->s4 = yc_strdup(b->role);   /* step 6: its role (to edit it) */
     m->i1 = b->paused;
     int64_t next = yc_autos_next(b->id);
     m->i2 = next > 0 ? (int)(next / 60) : 0;       /* its soonest automation, in minutes (the tray's "next 18:00") */
-    m->i3 = (yc_autos_running(b->id) ? 1 : 0) | (yc_autos_has(b->id) ? 2 : 0);   /* 1 a run going, 2 an automation on */
+    int pend = yc_memory_pending(b->id);
+    m->i3 = (yc_autos_running(b->id) ? 1 : 0) | (yc_autos_has(b->id) ? 2 : 0) | ((pend > 255 ? 255 : pend) << 8);   /* 1 a run going, 2 an automation on;
+                                                                                                                     8-15 memory lines waiting for the owner */
     yc_emit(m);
 }
 
@@ -84,6 +92,11 @@ void yc_bot_pause(int64_t id, bool paused) {   /* CMD_BOT_PAUSE: its triggers of
 }
 
 void yc_bots_emit(void) { for (yc_bot *b = bots; b; b = b->next) yc_emit_bot(b); }
+
+int64_t yc_bot_nth(int i) {   /* the i-th bot's id, 0 past the last */
+    for (yc_bot *b = bots; b; b = b->next) if (!i--) return b->id;
+    return 0;
+}
 
 static void on_row(void *u, const yc_bot_row *r) {
     (void)u;
@@ -103,7 +116,56 @@ static void on_row(void *u, const yc_bot_row *r) {
     *pp = b;
 }
 
-/* at start, after the projects: a bot whose folder was never made (quit while it was) has no project and goes */
+static void follow_name(yc_bot *b) {   /* the home is named after its bot */
+    const char *name = b->role ? yc_role_name(b->role) : NULL;
+    if (!name || !strcmp(name, b->name)) return;
+    yc_replace(&b->name, name);
+    save(b);
+    if (b->project > 0) yc_project_rename(b->project, name);
+}
+
+/* J7, an older bot moved over: its SOUL.md read on the pool, then its role made (the background SOUL.md's text) */
+typedef struct { int64_t id; char *path; char *soul; } move_job;
+
+static char *read_text(const char *dir, const char *name, size_t *n);
+
+static void move_work(void *u) {
+    move_job *j = u;
+    size_t n = 0;
+    j->soul = read_text(j->path, "SOUL.md", &n);
+    if (j->soul && (memchr(j->soul, 0, n) || n > YC_ROLE_BG_MAX)) {   /* (NULs out; past the most a background holds: cut) */
+        size_t k = 0;
+        for (size_t i = 0; i < n && k < YC_ROLE_BG_MAX; i++) if (j->soul[i]) j->soul[k++] = j->soul[i];
+        while (k && ((unsigned char)j->soul[k] & 0xC0) == 0x80) k--;
+        j->soul[k] = 0;
+    }
+}
+
+static void move_after(void *u, bool ran) {
+    move_job *j = u;
+    yc_bot *b = bot_get(j->id);
+    if (b && ran && !b->role) {
+        b->role = yc_role_for_bot(b->name, b->agent, j->soul, true);
+        if (b->role) { save(b); follow_name(b); yc_emit_bot(b); }
+        else yc_toast(YC_T("core-bot-not-moved"), 2);   /* (the roles full: it keeps its SOUL.md) */
+    }
+    free(j->path); free(j->soul);
+    free(j);
+}
+
+static void move_over(yc_bot *b) {
+    move_job *j = calloc(1, sizeof *j);
+    if (!j) abort();
+    j->id = b->id;
+    j->path = bot_path(b);
+    char *key = yc_printf("bot:%lld", (long long)b->id);
+    yc_sched(&(yc_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_BACKGROUND, .flags = YC_TASK_KEEP, .serial = key }, move_work, move_after, j);
+    free(key);
+}
+
+/* at start, after the projects and the roles: a bot whose folder was never made (quit while it was) has no project and
+ * goes; the older ones are moved over (J7): a role for one with none (or whose role is gone from roles.json), the
+ * " (bot)" its role was made with taken off, the home named after its bot */
 void yc_bots_load(void) {
     yc_store_load_bots(on_row, NULL);
     for (yc_bot **pp = &bots; *pp;) {
@@ -113,6 +175,24 @@ void yc_bots_load(void) {
         *pp = b->next;
         bot_free(b);
     }
+    for (yc_bot *b = bots; b; b = b->next) {
+        if (b->role && !yc_role_name(b->role)) { free(b->role); b->role = NULL; save(b); }
+        if (!b->role) { move_over(b); continue; }
+        char *suffixed = yc_printf("%s (bot)", b->name);
+        if (!strcmp(yc_role_name(b->role), suffixed)) yc_role_rename(b->role, b->name);   /* (another of that name: kept) */
+        free(suffixed);
+        follow_name(b);
+    }
+}
+
+void yc_bot_role_changed(const char *role) {
+    for (yc_bot *b = bots; b && role; b = b->next)
+        if (b->role && !strcmp(b->role, role)) { follow_name(b); yc_emit_bot(b); }
+}
+
+void yc_bot_role_gone(const char *role) {
+    for (yc_bot *b = bots; b && role; b = b->next)
+        if (b->role && !strcmp(b->role, role)) { yc_bot_delete(b->id); return; }
 }
 
 /* ---- made: the folder and its files, git init and a first commit (the pool), then its project (the loop) ---- */
@@ -173,23 +253,35 @@ static void make_after(void *u, bool ran) {
     free(j);
 }
 
-void yc_bot_create(const char *name, const char *agent, const char *persona) {
-    if (!yc_bot_name_ok(name)) { yc_toast(YC_T("core-bot-bad-name"), 2); return; }
+/* CMD_BOT_CREATE: a new bot with its home ("New bot…": name, agent, persona), or (role) a home for a bot there already */
+void yc_bot_create(const char *name, const char *agent, const char *persona, const char *role) {
     int n = 0;
     for (yc_bot *b = bots; b; b = b->next) {
-        if (!strcmp(b->name, name)) { yc_toast(YC_T("core-bot-name-taken"), 2); return; }
+        if (role && b->role && !strcmp(b->role, role)) { yc_toast(YC_T("core-bot-has-home"), 2); return; }
         n++;
     }
     if (n >= BOTS_MAX) { yc_toast(YC_T("core-bot-too-many"), 2); return; }
-    const char *aid = agent && yc_agent_find(agent) ? agent : NULL;
-    if (!aid) { yc_toast(YC_T("core-bot-no-agent"), 2); return; }
+    char *rid = NULL;
+    if (role) {   /* J7: its name and agent its own */
+        name = yc_role_name(role);
+        if (!name) { yc_toast(YC_T("core-bot-gone"), 2); return; }
+        agent = yc_role_agent(role);
+        if (!agent || !yc_agent_find(agent)) { yc_toast(YC_T("core-bot-no-agent"), 2); return; }
+        rid = yc_strdup(role);
+    } else {
+        if (!yc_bot_name_ok(name)) { yc_toast(YC_T("core-bot-bad-name"), 2); return; }
+        if (yc_role_named(name)) { yc_toast(YC_T("core-bot-name-taken"), 2); return; }   /* (a bot's name is @'s word) */
+        if (!agent || !yc_agent_find(agent)) { yc_toast(YC_T("core-bot-no-agent"), 2); return; }
+        rid = yc_role_for_bot(name, agent, persona, false);
+        if (!rid) { yc_toast(YC_T("core-role-too-many"), 2); return; }
+    }
     yc_bot *b = calloc(1, sizeof *b);
     if (!b) abort();
-    b->id = yc_store_add_bot(name, aid);
+    b->id = yc_store_add_bot(name, agent);
     b->name = yc_strdup(name);
-    b->agent = yc_strdup(aid);
+    b->agent = yc_strdup(agent);   /* (the column kept for the older builds; the bot's own is its role's) */
     b->folder = yc_printf("bot-%lld", (long long)b->id);
-    b->role = yc_role_for_bot(name, aid, persona);   /* step 6 (J7): its persona is its role's background (the system prompt) */
+    b->role = rid;
     save(b);
     yc_bot **pp = &bots;
     while (*pp) pp = &(*pp)->next;
@@ -200,10 +292,8 @@ void yc_bot_create(const char *name, const char *agent, const char *persona) {
     j->id = b->id;
     j->path = bot_path(b);
     j->name = yc_strdup(name);
-    size_t pn = persona ? strlen(persona) : 0;
-    if (pn > PERSONA_MAX) { pn = PERSONA_MAX; while (pn > 0 && ((unsigned char)persona[pn] & 0xC0) == 0x80) pn--; }
-    j->soul = yc_strndup(persona ? persona : "", pn);
-    j->by_role = b->role != NULL;   /* (its persona is the role's: no SOUL.md) */
+    j->soul = yc_strdup("");
+    j->by_role = true;   /* (who it is: its role's background, the system prompt; no SOUL.md) */
     char *key = yc_printf("bot:%lld", (long long)b->id);
     yc_sched(&(yc_task_opts){ .lane = YC_LANE_GIT, .prio = YC_PRIO_VISIBLE, .flags = YC_TASK_KEEP, .serial = key }, make_work, make_after, j);
     free(key);
@@ -232,6 +322,7 @@ void yc_bot_delete(int64_t id) {
         if (*pp == b) { *pp = b->next; break; }
     yc_store_delete_bot(b->id);
     yc_autos_forget_bot(b->id);
+    yc_memory_forget_bot(b->id);
     if (b->project > 0) yc_remove_project(b->project);
     yc_msg *g = yc_msg_new(EV_BOT_GONE);
     g->ver = (uint64_t)b->id;
@@ -291,6 +382,7 @@ bool yc_bot_before_turn(yc_thread *t, void (*go)(int64_t thread, void *u), void 
     j->by_role = b->role != NULL && yc_role_name(b->role) != NULL;   /* (its role deleted since: as an older bot) */
     j->go = go;
     j->u = u;
+    yc_memory_before_turn(t, b->id);   /* (first, on the same key: the owner's changes taken, then AGENTS.md written) */
     char *key = yc_printf("bot:%lld", (long long)b->id);
     yc_sched(&(yc_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YC_TASK_KEEP, .serial = key }, prep_work, prep_after, j);
     free(key);

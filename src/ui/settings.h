@@ -82,6 +82,7 @@ void ui_settings_frame(cui_ctx *ui);     /* each frame before the window: applie
 
 /* the settings window (views/settingsview.c) */
 void ui_settings_open(int page);         /* -1: the page shown last */
+void ui_settings_close(void);
 void ui_settings_window(cui_ctx *ui);    /* each frame, over the window */
 bool ui_settings_shown(void);
 enum { SET_PAGE_GENERAL, SET_PAGE_APPEARANCE, SET_PAGE_EDITOR, SET_PAGE_FILES, SET_PAGE_AGENTS, SET_PAGE_ACCOUNTS, SET_PAGE_TERMINAL,

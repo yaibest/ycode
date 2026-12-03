@@ -284,7 +284,19 @@ static void migrate(void) {
         "ALTER TABLE bots ADD COLUMN role_id TEXT",
         "PRAGMA user_version = 23",
     };
-    if (user_version() < 23) migrate_to(23, to23, sizeof to23 / sizeof to23[0]);
+    if (user_version() < 23 && !migrate_to(23, to23, sizeof to23 / sizeof to23[0])) return;
+    /* bot memory (docs/design/bot/memory.md M1, M2): each change to a home's MEMORY.md, the lines kept for the owner */
+    static const char *const to24[] = {
+        ("CREATE TABLE IF NOT EXISTS bot_memory_history(id INTEGER PRIMARY KEY, bot_id INTEGER NOT NULL, at INTEGER NOT NULL, by INTEGER NOT NULL,"
+         " label TEXT, thread_id INTEGER, added TEXT, removed TEXT, undone INTEGER NOT NULL DEFAULT 0)"),
+        "CREATE INDEX IF NOT EXISTS bot_memory_history_bot ON bot_memory_history(bot_id, id)",
+        "CREATE TABLE IF NOT EXISTS bot_memory_pending(id INTEGER PRIMARY KEY, bot_id INTEGER NOT NULL, at INTEGER NOT NULL, label TEXT, line TEXT NOT NULL)",
+        "ALTER TABLE bots ADD COLUMN tidy INTEGER NOT NULL DEFAULT 0",          /* M4: tidied up each night */
+        "ALTER TABLE bots ADD COLUMN tidy_day TEXT",                           /* the day it last was */
+        "ALTER TABLE bots ADD COLUMN tidy_fails INTEGER NOT NULL DEFAULT 0",   /* in a row; at 3 the switch goes off */
+        "PRAGMA user_version = 24",
+    };
+    if (user_version() < 24) migrate_to(24, to24, sizeof to24 / sizeof to24[0]);
 }
 
 /* C7: a deleted thread's items, YC_PURGE_ROWS at a time (a small write on the loop), then the thread itself (its
@@ -460,6 +472,151 @@ void yc_store_load_bots(void (*bot)(void *u, const yc_bot_row *b), void *u) {
         bot(u, &b);
     }
     sqlite3_finalize(st);
+}
+
+/* ---- a bot's memory (schema 24, bot/memory.c): small writes on the loop ---- */
+void yc_store_mem_history_add(int64_t bot, int by, const char *label, int64_t thread, const char *added, const char *removed, int keep) {
+    sqlite3_stmt *st = prep("INSERT INTO bot_memory_history(bot_id, at, by, label, thread_id, added, removed) VALUES(?, ?, ?, ?, ?, ?, ?)");
+    sqlite3_bind_int64(st, 1, bot); sqlite3_bind_int64(st, 2, (int64_t)time(NULL)); sqlite3_bind_int(st, 3, by); bind_text(st, 4, label);
+    sqlite3_bind_int64(st, 5, thread); bind_text(st, 6, added); bind_text(st, 7, removed);
+    step_done(st);
+    st = prep("DELETE FROM bot_memory_history WHERE bot_id = ? AND id <= (SELECT id FROM bot_memory_history WHERE bot_id = ? ORDER BY id DESC LIMIT 1 OFFSET ?)");
+    sqlite3_bind_int64(st, 1, bot); sqlite3_bind_int64(st, 2, bot); sqlite3_bind_int(st, 3, keep);
+    step_done(st);   /* (past `keep`: the oldest go) */
+}
+
+int yc_store_mem_pending_add(int64_t bot, const char *label, const char *line, int keep) {
+    sqlite3_stmt *st = prep("INSERT INTO bot_memory_pending(bot_id, at, label, line) VALUES(?, ?, ?, ?)");
+    sqlite3_bind_int64(st, 1, bot); sqlite3_bind_int64(st, 2, (int64_t)time(NULL)); bind_text(st, 3, label); bind_text(st, 4, line);
+    step_done(st);
+    st = prep("DELETE FROM bot_memory_pending WHERE bot_id = ? AND id <= (SELECT id FROM bot_memory_pending WHERE bot_id = ? ORDER BY id DESC LIMIT 1 OFFSET ?)");
+    sqlite3_bind_int64(st, 1, bot); sqlite3_bind_int64(st, 2, bot); sqlite3_bind_int(st, 3, keep);
+    step_done(st);
+    return sqlite3_changes(db);   /* the oldest dropped to stay within `keep` */
+}
+
+char *yc_store_mem_pending_take(int64_t id, int64_t bot) {   /* its line, the row gone; NULL none */
+    sqlite3_stmt *st = prep("SELECT line FROM bot_memory_pending WHERE id = ? AND bot_id = ?");
+    sqlite3_bind_int64(st, 1, id); sqlite3_bind_int64(st, 2, bot);
+    char *line = st && sqlite3_step(st) == SQLITE_ROW ? yc_strdup(col(st, 0)) : NULL;
+    sqlite3_finalize(st);
+    st = prep("DELETE FROM bot_memory_pending WHERE id = ? AND bot_id = ?");
+    sqlite3_bind_int64(st, 1, id); sqlite3_bind_int64(st, 2, bot);
+    step_done(st);
+    return line;
+}
+
+int yc_store_mem_pending_count(int64_t bot) {
+    sqlite3_stmt *st = prep("SELECT COUNT(*) FROM bot_memory_pending WHERE bot_id = ?");
+    sqlite3_bind_int64(st, 1, bot);
+    int n = st && sqlite3_step(st) == SQLITE_ROW ? sqlite3_column_int(st, 0) : 0;
+    sqlite3_finalize(st);
+    return n;
+}
+
+/* a change undone: its lines, and every line changed by a later one of the bot's (those stay as they are); false none */
+bool yc_store_mem_undo_info(int64_t id, int64_t bot, char **added, char **removed, char **later) {
+    *added = *removed = *later = NULL;
+    sqlite3_stmt *st = prep("SELECT added, removed FROM bot_memory_history WHERE id = ? AND bot_id = ? AND undone = 0");
+    sqlite3_bind_int64(st, 1, id); sqlite3_bind_int64(st, 2, bot);
+    bool ok = st && sqlite3_step(st) == SQLITE_ROW;
+    if (ok) { *added = yc_strdup(col(st, 0) ? col(st, 0) : ""); *removed = yc_strdup(col(st, 1) ? col(st, 1) : ""); }
+    sqlite3_finalize(st);
+    if (!ok) return false;
+    yc_buf b = { 0 };
+    st = prep("SELECT added, removed FROM bot_memory_history WHERE bot_id = ? AND id > ?");
+    sqlite3_bind_int64(st, 1, bot); sqlite3_bind_int64(st, 2, id);
+    while (st && sqlite3_step(st) == SQLITE_ROW) { yc_buf_puts(&b, col(st, 0) ? col(st, 0) : ""); yc_buf_puts(&b, col(st, 1) ? col(st, 1) : ""); }
+    sqlite3_finalize(st);
+    *later = b.len ? yc_buf_take(&b) : yc_strdup("");
+    yc_buf_free(&b);
+    st = prep("UPDATE bot_memory_history SET undone = 1 WHERE id = ?");
+    sqlite3_bind_int64(st, 1, id);
+    step_done(st);
+    return true;
+}
+
+void yc_store_bot_tidy(int64_t bot, bool *on, char *day, size_t cap, int *fails) {
+    sqlite3_stmt *st = prep("SELECT tidy, tidy_day, tidy_fails FROM bots WHERE id = ?");
+    sqlite3_bind_int64(st, 1, bot);
+    *on = false; *fails = 0; if (cap) day[0] = 0;
+    if (st && sqlite3_step(st) == SQLITE_ROW) { *on = sqlite3_column_int(st, 0) != 0; snprintf(day, cap, "%s", col(st, 1) ? col(st, 1) : ""); *fails = sqlite3_column_int(st, 2); }
+    sqlite3_finalize(st);
+}
+
+void yc_store_bot_tidy_set(int64_t bot, bool on, const char *day, int fails) {
+    sqlite3_stmt *st = prep("UPDATE bots SET tidy = ?, tidy_day = ?, tidy_fails = ? WHERE id = ?");
+    sqlite3_bind_int(st, 1, on); bind_text(st, 2, day); sqlite3_bind_int(st, 3, fails); sqlite3_bind_int64(st, 4, bot);
+    step_done(st);
+}
+
+char *yc_store_mem_tidied(int64_t bot, int64_t since) {   /* the lines tidy-ups took out since then, a line each */
+    sqlite3_stmt *st = prep("SELECT removed FROM bot_memory_history WHERE bot_id = ? AND by = ? AND undone = 0 AND at >= ?");
+    sqlite3_bind_int64(st, 1, bot); sqlite3_bind_int(st, 2, YC_MEMBY_TIDY); sqlite3_bind_int64(st, 3, since);
+    yc_buf b = { 0 };
+    while (st && sqlite3_step(st) == SQLITE_ROW) yc_buf_puts(&b, col(st, 0) ? col(st, 0) : "");
+    sqlite3_finalize(st);
+    char *s = b.len ? yc_buf_take(&b) : NULL;
+    yc_buf_free(&b);
+    return s;
+}
+
+void yc_store_mem_forget_bot(int64_t bot) {   /* a home taken down: its memory's rows with it */
+    sqlite3_stmt *st = prep("DELETE FROM bot_memory_history WHERE bot_id = ?");
+    sqlite3_bind_int64(st, 1, bot);
+    step_done(st);
+    st = prep("DELETE FROM bot_memory_pending WHERE bot_id = ?");
+    sqlite3_bind_int64(st, 1, bot);
+    step_done(st);
+}
+
+/* RK_BOT_MEMORY (the pool, a read-only connection): its pending lines and newest `shown` changes as JSON members */
+#define YC_MEM_HISTORY_SHOWN 50
+char *yc_store_mem_json(int64_t bot, size_t *n) {
+    if (!db_path) return NULL;
+    sqlite3 *rd = NULL;
+    if (sqlite3_open_v2(db_path, &rd, SQLITE_OPEN_READONLY, NULL) != SQLITE_OK) { sqlite3_close(rd); return NULL; }
+    sqlite3_busy_timeout(rd, 2000);
+    yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *root = yyjson_mut_obj(d), *pend = yyjson_mut_arr(d), *hist = yyjson_mut_arr(d);
+    yyjson_mut_doc_set_root(d, root);
+    yyjson_mut_obj_add_val(d, root, "pending", pend);
+    yyjson_mut_obj_add_val(d, root, "history", hist);
+    sqlite3_stmt *st = NULL;
+    bool ok = sqlite3_prepare_v2(rd, "SELECT id, at, label, line FROM bot_memory_pending WHERE bot_id = ? ORDER BY id", -1, &st, NULL) == SQLITE_OK;
+    if (ok) {
+        sqlite3_bind_int64(st, 1, bot);
+        while (sqlite3_step(st) == SQLITE_ROW) {
+            yyjson_mut_val *o = yyjson_mut_arr_add_obj(d, pend);
+            yyjson_mut_obj_add_int(d, o, "id", sqlite3_column_int64(st, 0));
+            yyjson_mut_obj_add_int(d, o, "at", sqlite3_column_int64(st, 1));
+            yyjson_mut_obj_add_strcpy(d, o, "label", col(st, 2) ? col(st, 2) : "");
+            yyjson_mut_obj_add_strcpy(d, o, "line", col(st, 3) ? col(st, 3) : "");
+        }
+        sqlite3_finalize(st);
+    }
+    ok = ok && sqlite3_prepare_v2(rd, "SELECT id, at, by, label, thread_id, added, removed, undone FROM bot_memory_history WHERE bot_id = ? ORDER BY id DESC LIMIT ?",
+                                  -1, &st, NULL) == SQLITE_OK;
+    if (ok) {
+        sqlite3_bind_int64(st, 1, bot);
+        sqlite3_bind_int(st, 2, YC_MEM_HISTORY_SHOWN);
+        while (sqlite3_step(st) == SQLITE_ROW) {
+            yyjson_mut_val *o = yyjson_mut_arr_add_obj(d, hist);
+            yyjson_mut_obj_add_int(d, o, "id", sqlite3_column_int64(st, 0));
+            yyjson_mut_obj_add_int(d, o, "at", sqlite3_column_int64(st, 1));
+            yyjson_mut_obj_add_int(d, o, "by", sqlite3_column_int(st, 2));
+            yyjson_mut_obj_add_strcpy(d, o, "label", col(st, 3) ? col(st, 3) : "");
+            yyjson_mut_obj_add_int(d, o, "thread", sqlite3_column_int64(st, 4));
+            yyjson_mut_obj_add_strcpy(d, o, "added", col(st, 5) ? col(st, 5) : "");
+            yyjson_mut_obj_add_strcpy(d, o, "removed", col(st, 6) ? col(st, 6) : "");
+            yyjson_mut_obj_add_bool(d, o, "undone", sqlite3_column_int(st, 7) != 0);
+        }
+        sqlite3_finalize(st);
+    }
+    sqlite3_close(rd);
+    char *out = ok ? yyjson_mut_write(d, 0, n) : NULL;
+    yyjson_mut_doc_free(d);
+    return out;
 }
 
 /* F3: the next FTS_CHUNK items of before the search existed, into it; false when none are left. On the loop: a small write */
@@ -643,6 +800,12 @@ int64_t yc_store_add_project(const char *name, const char *path) {
     bind_text(st, 1, name); bind_text(st, 2, path); sqlite3_bind_int64(st, 3, (sqlite3_int64)time(NULL));
     step_done(st);
     return sqlite3_last_insert_rowid(db);
+}
+
+void yc_store_rename_project(int64_t id, const char *name) {
+    sqlite3_stmt *st = prep("UPDATE projects SET name = ? WHERE id = ?");
+    bind_text(st, 1, name); sqlite3_bind_int64(st, 2, id);
+    step_done(st);
 }
 
 void yc_store_delete_project(int64_t id) {   /* C7: marked; removed by the purge once its threads are */

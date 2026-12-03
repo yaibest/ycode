@@ -81,6 +81,18 @@ void yc_store_update_bot(const yc_bot_row *b);
 void yc_store_delete_bot(int64_t id);
 void yc_store_load_bots(void (*bot)(void *u, const yc_bot_row *b), void *u);
 
+/* a bot's memory (schema 24, core/bot/memory.c) */
+void yc_store_mem_history_add(int64_t bot, int by, const char *label, int64_t thread, const char *added, const char *removed, int keep);
+int yc_store_mem_pending_add(int64_t bot, const char *label, const char *line, int keep);   /* the oldest dropped past keep */
+char *yc_store_mem_pending_take(int64_t id, int64_t bot);
+int yc_store_mem_pending_count(int64_t bot);
+bool yc_store_mem_undo_info(int64_t id, int64_t bot, char **added, char **removed, char **later);   /* marks it undone */
+void yc_store_mem_forget_bot(int64_t bot);
+void yc_store_bot_tidy(int64_t bot, bool *on, char *day, size_t cap, int *fails);   /* M4: its switch, the day last, failures in a row */
+void yc_store_bot_tidy_set(int64_t bot, bool on, const char *day, int fails);
+char *yc_store_mem_tidied(int64_t bot, int64_t since);   /* the lines tidy-ups took out since (NULL none) */
+char *yc_store_mem_json(int64_t bot, size_t *n);   /* the pool: {"pending": [...], "history": [...]} */
+
 /* automations and their runs (schema 19, core/bot/auto.c) */
 typedef struct {
     int64_t id, bot;
@@ -100,6 +112,7 @@ char *yc_store_bot_json(int64_t bot, size_t *n);       /* RK_BOT, any thread: {a
 
 int64_t yc_store_add_project(const char *name, const char *path);
 void yc_store_delete_project(int64_t id);
+void yc_store_rename_project(int64_t id, const char *name);
 bool yc_store_purge_step(void);   /* C7: deleted threads' rows removed a step at a time; false when none is left */
 int64_t yc_store_add_thread(int64_t project, const char *title, const char *agent);
 void yc_store_update_thread(int64_t id, const char *title, const char *agent, const char *session,

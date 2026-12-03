@@ -25,6 +25,7 @@
 #define MCP_STARTS 8          /* threads one thread may start (G40: counted from threads.origin, a restart gives no more) */
 #define MCP_WAIT_DEFAULT 30   /* wait_thread's timeout, seconds, unless asked (at most MCP_WAIT_MAX). G42: short; a thread's end */
 #define MCP_WAIT_MAX 45       /* wakes the one that started it (G41), so it does not wait its turn away */
+#define MCP_MEMORY_SECONDS 30   /* a memory tool's answer (its file written on the IO lane) waits at most this long */
 #define REPORT_REPLY (8u << 10)   /* G43: a report's reply, cut there (read_thread has it whole) */
 #define MCP_READ_MAX (64u << 10)   /* read_thread's text, its newest part kept */
 
@@ -292,6 +293,24 @@ static const char TOOLS[] =
     "\"inputSchema\":{\"type\":\"object\",\"properties\":{\"thread_id\":{\"type\":\"integer\"}},\"required\":[\"thread_id\"]}}"
     "]}";
 
+/* a bot's home only (docs/design/bot/memory.md M2): its memory's two tools, after the others */
+static const char MEM_TOOLS[] =
+    ",{\"name\":\"remember\",\"description\":\"Add one line to your MEMORY.md: ycode writes it with today's date (and, in a turn your "
+    "owner did not start, where it came from). kind: Rule, Prefers, Decided (your owner's: in a turn they did not start, kept for them "
+    "to confirm), Lesson, Fact (the default). Use it rather than editing MEMORY.md.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{"
+    "\"text\":{\"type\":\"string\",\"description\":\"The fact, on one line.\"},\"kind\":{\"type\":\"string\"},"
+    "\"scope\":{\"type\":\"string\",\"description\":\"What it is about (a project's name), optional.\"}},\"required\":[\"text\"]}},"
+    "{\"name\":\"forget\",\"description\":\"Take one line out of your MEMORY.md (lines taken out any other way are put back when your "
+    "turn ends). Your owner's lines (rules, preferences, decisions) only in a turn they started.\",\"inputSchema\":{\"type\":\"object\","
+    "\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"The line, or enough of its words to tell it.\"}},\"required\":[\"text\"]}}";
+
+static void send_tools(conn *c, const char *id, const yc_thread *me) {
+    if (!me || me->worktree || !yc_bot_of_project(me->project)) { send_result(c, id, TOOLS); return; }
+    char *all = yc_printf("%.*s%s]}", (int)(sizeof TOOLS - 1 - 2), TOOLS, MEM_TOOLS);   /* (TOOLS ends "]}") */
+    send_result(c, id, all);
+    free(all);
+}
+
 static const char *status_name(const yc_thread *t) {
     switch (t->status) {
     case TH_RUNNING: case TH_STARTING: return "working";
@@ -433,6 +452,18 @@ static bool drain(conn *c) {
     return true;
 }
 
+void yc_mcp_memory_done(int64_t thread, const char *text, bool error) {
+    for (conn *c = conns; c; c = c->next)
+        if (c->held == 4 && c->held_thread == thread) {
+            send_tool(c, c->held_id, text, error);
+            c->held = 0;
+            free(c->held_id);
+            c->held_id = NULL;
+            drain(c);
+            return;
+        }
+}
+
 void yc_mcp_worktree_settled(yc_thread *t, bool ready) {
     (void)ready;
     for (conn *c = conns; c; c = c->next)
@@ -496,6 +527,14 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
             if (t->loaded) answer_wait(c, t, false);
             else yc_thread_load(t);
         }
+        return;
+    }
+    if (!strcmp(name, "remember") || !strcmp(name, "forget")) {   /* a bot's memory: answered when its file is written */
+        char *now = NULL;
+        if (yc_memory_tool(caller, name, yyjson_get_str(yyjson_obj_get(args, "text")), yyjson_get_str(yyjson_obj_get(args, "kind")),
+                           yyjson_get_str(yyjson_obj_get(args, "scope")), &now)) hold(c, 4, caller->id, MCP_MEMORY_SECONDS, id);
+        else send_tool(c, id, now ? now : "?", true);
+        free(now);
         return;
     }
     if (!strcmp(name, "list_roles")) {   /* J13: the whole roster, as it is now */
@@ -624,7 +663,7 @@ static void handle(conn *c, const yc_http_req *r) {
         send_result(c, id, res);
         free(res);
     } else if (!strcmp(method, "ping")) send_result(c, id, "{}");
-    else if (!strcmp(method, "tools/list")) send_result(c, id, TOOLS);
+    else if (!strcmp(method, "tools/list")) send_tools(c, id, me);
     else if (!strcmp(method, "tools/call")) call_tool(c, me, id, yyjson_obj_get(o, "params"));
     else send_error(c, id, -32601, "method not found");
     free(id);

@@ -33,6 +33,7 @@
  *     importview.c  "Import sessions": Claude Code's and Codex's own sessions (RK_IMPORTS), made threads
  *     history.c     a file's merge conflicts resolved; the recent commits and one's patch (F7)
  *     bots.c        bots: the dialog that makes one, its draft opened once its folder is there; its automations; the tray started
+ *     botmemory.c   a bot's memory: the lines waiting for the owner, the facts (edited, forgotten), the changes (undone)
  *   tray/tray.c     ycode-tray, a program of its own (base, proto, os, lang, the socket link; no CUI): the menu bar item
  *     threadlist.c  the thread list: waiting ones pinned (answered in place), then each project's newest
  *     files.c     the files panel: the folder tree and a preview
@@ -699,13 +700,14 @@ void ui_themes_frame(cui_ctx *ui);                       /* look/userthemes.c (S
 int ui_themes_bad(int i, const char **name, const char **why);   /* the files not loaded: their count; i < count fills name, why */
 int ui_themes_more(void);                                /* the files left out past the limit */
 /* views/roles.c (batch 8): RK_ROLES decoded, the settings' Roles page, the role's dialog */
-typedef struct { char id[33], name[65], agent[129], icon[33]; int color; bool enabled; } ui_role;   /* icon: an agent id whose mark it shows, "" its name's first character; color 1..YC_BADGE_COLORS, 0 by its id */
+typedef struct { char id[33], name[65], agent[129], icon[33]; int color; bool enabled, sessions; } ui_role;   /* sessions (J7): used in other threads */   /* icon: an agent id whose mark it shows, "" its name's first character; color 1..YC_BADGE_COLORS, 0 by its id */
 void ui_role_avatar(cui_ctx *ui, const ui_role *r, float cx, float cy, float d);   /* roles.c: its mark or first character on its color, d across */
 void ui_role_kit_avatar(const ui_role *r, kit_avatar *out);   /* roles.c: its avatar for kit's chips, menu items and rows */
 int ui_roles(const ui_role **out);
 char *ui_named_in(const char *text);           /* composer.c, J10: the roles and agents "@Name" in it, ids a line each; NULL none */
 const ui_role *ui_role_find(const char *id);   /* "role:<id>" or its id; NULL none (or deleted) */
 void ui_roles_page(cui_ctx *ui);
+void ui_role_delete_dialog(cui_ctx *ui);        /* roles.c, J7: a bot with a home, asked before it is deleted */
 void ui_skills_page(cui_ctx *ui);                /* views/skillsview.c (batch 8 step 4) */
 void ui_skill_staged(const yc_msg *m);           /* EV_SKILL_STAGED: its confirmation */
 void ui_skill_dialogs(cui_ctx *ui);              /* "add a skill", its confirmation */
@@ -735,7 +737,10 @@ void ui_skill_test_replace_links(bool on);  /* self test: its checkbox */
 int ui_skills_test(void);
 void ui_role_dialog(cui_ctx *ui);
 void ui_role_test_save(const char *name, const char *agent, const char *background);
+void ui_role_open(const char *id);              /* roles.c: the bot's dialog */
 void ui_role_test_open(const char *id);
+void ui_role_test_bottom(void);
+void ui_role_test_resave(const char *id, const char *name, bool sessions);
 void ui_role_test_close(void);
 int ui_role_test_avatars(bool reset);
 int ui_role_test_choices(void);   /* self test: the open role dialog's model choices (its agent's reported ones; 0 typed) */   /* self test: role avatars drawn since the last reset */
@@ -755,14 +760,23 @@ void ui_export_thread(ui_thread *t);                    /* actions.c (F9): its c
 void ui_new_bot(void);                                  /* bots.c: the dialog that makes one */
 void ui_bot_dialog(cui_ctx *ui);
 const ui_bot *model_bot(int64_t id);
+const ui_bot *ui_bot_of_role(const char *role);   /* bots.c, J7: the home of that bot (role id), NULL none */
 void ui_bot_arrived(const ui_bot *b);                   /* model.c's EV_BOT: one made from here, its draft opened */
 void ui_bot_test_create(const char *name, const char *agent, const char *soul);   /* self test */
 void ui_bot_test_close(void);
+void ui_bot_test_close_autos(void);
 void ui_bot_automations(int64_t bot);                   /* bots.c: its automations' dialog */
+void ui_bot_memory(int64_t bot);                        /* botmemory.c: its memory's dialog */
+void ui_bot_memory_dialog(cui_ctx *ui);
+bool ui_bot_memory_test(int64_t bot, int *facts, int *pending, int *history);   /* self test */
+int64_t ui_bot_memory_test_row(int which, int i);       /* 0 a pending line's id, 1 a change's */
+void ui_bot_memory_test_send(int op, int64_t row, const char *s1, const char *s2);
+void ui_bot_memory_test_close(void);
 void ui_bot_automations_dialog(cui_ctx *ui);
 bool ui_bot_test_automations(int64_t bot, int *n, int *runs, int *last_status);
 int ui_bot_test_runs(const char *name, int status);
 void ui_bot_test_edit(void);
+int64_t ui_bot_test_auto_id(int i);
 bool ui_term_setup(int64_t root, char *cmd, size_t cap, bool *wait, bool *agreed);   /* termpanel.c: run.json's worktree.setup */
 void ui_term_setup_agree(int64_t root, const char *cmd);
 void ui_setup_dialog(cui_ctx *ui);                       /* actions.c: asked before a new worktree runs it */

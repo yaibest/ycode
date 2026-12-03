@@ -58,6 +58,7 @@ YC_RES_COMPUTE(yc_res_marks);        /* core/fs/files.c */
 YC_RES_COMPUTE(yc_res_problems);     /* core/fs/checkers.c */
 YC_RES_COMPUTE(yc_res_threadsearch); /* core/state.c (F3) */
 YC_RES_COMPUTE(yc_res_bot);          /* core/bot/auto.c */
+YC_RES_COMPUTE(yc_res_bot_memory);   /* core/bot/memory.c */
 YC_RES_COMPUTE(yc_res_bgout);        /* core/state.c (F5) */
 YC_RES_COMPUTE(yc_res_log);          /* core/git/history.c (F7) */
 YC_RES_COMPUTE(yc_res_commit);

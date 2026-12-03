@@ -196,7 +196,7 @@ static void mention_who(const char *q) {
     int n = ui_roles(&roles);
     for (int i = 0; i < n && MN.nwho < MENTION_WHO; i++) {
         const ui_agent *a = model_agent(roles[i].agent);
-        if (!roles[i].enabled || !a || !a->available || strncasecmp(roles[i].name, q, nq)) continue;
+        if (!roles[i].enabled || !roles[i].sessions || !a || !a->available || strncasecmp(roles[i].name, q, nq)) continue;
         snprintf(MN.who_id[MN.nwho], sizeof MN.who_id[0], "%s", roles[i].id);
         snprintf(MN.who_name[MN.nwho], sizeof MN.who_name[0], "%s", roles[i].name);
         snprintf(MN.who_agent[MN.nwho++], sizeof MN.who_agent[0], "%s", a->id);
@@ -219,7 +219,7 @@ char *ui_named_in(const char *text) {
     for (int pass = 0; pass < 2; pass++)
         for (int i = 0; i < (pass ? M.nagents : n) && k < 4; i++) {
             const char *name = pass ? M.agents[i].name : roles[i].name, *id = pass ? M.agents[i].id : roles[i].id;
-            if (!name || !*name || (!pass && !roles[i].enabled)) continue;
+            if (!name || !*name || (!pass && (!roles[i].enabled || !roles[i].sessions))) continue;
             size_t nl = strlen(name);
             for (const char *p = text; (p = strchr(p, '@')); p++)
                 if (!strncasecmp(p + 1, name, nl) && (!p[1 + nl] || strchr(" \t\n,.;:!?)", p[1 + nl]))) {
@@ -351,7 +351,7 @@ static int role_items(cui_ctx *ui, ui_thread *t, bool draft) {
     int n = ui_roles(&roles), shown = 0;
     for (int i = 0; i < n; i++) {
         const ui_agent *a = model_agent(roles[i].agent);
-        if (!roles[i].enabled || !a || !a->available) continue;
+        if (!roles[i].enabled || !roles[i].sessions || !a || !a->available) continue;   /* (J7: one only for its home, not here) */
         if (!shown++) kit_menu_label(ui, TR(composer_roles));
         cui_push_id_int(ui, 5000 + i);
         bool on = t->role && !strcmp(t->role, roles[i].id);

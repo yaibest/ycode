@@ -1024,6 +1024,7 @@ void yc_ev_turn_ended(yc_thread *t, const char *stop, const char *error) {
     t->text_seq = t->thought_seq = t->plan_seq = -1;
     if (t->nnamed) yc_named_turn_ended(t);   /* J12: a named role it did not send work to: said */
     yc_autos_turn_ended(t, stop, error);   /* an automation's run: done or failed */
+    yc_memory_turn_ended(t);   /* a bot's home: its MEMORY.md against its record */
     if (t->handoff_sent) {   /* the turn that carried a handoff: done with it once it went through (else the next one carries it) */
         t->handoff_sent = false;
         if (!error && t->id > 0) { t->handoff_from = -1; yc_store_set_parked(t->id, -1, t->parked); }

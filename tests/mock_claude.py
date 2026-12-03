@@ -93,6 +93,33 @@ def mcp_servers():   # every --mcp-config file's servers (ycode's own, its libra
 def mcp_config():   # ycode's MCP service as drv_claude passes it: --mcp-config <file>
     return mcp_servers().get("ycode")
 
+def memory_ops(text):   # bot memory (docs/design/bot/memory.md): MEMORY.md written, ycode's memory tools called, in order
+    import urllib.request
+    ops = json.loads(text.split("memory ops:", 1)[1].strip().splitlines()[0])
+    cfg = mcp_config()
+    def call(name, args):
+        if not cfg: return "mcp: none"
+        body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args}}).encode()
+        headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
+        headers.update(cfg.get("headers", {}))
+        req = urllib.request.Request(cfg["url"], data=body, headers=headers, method="POST")
+        with urllib.request.urlopen(req, timeout=60) as r: res = json.loads(r.read() or b"{}")
+        return res.get("result", {}).get("content", [{}])[0].get("text", "")
+    out = []
+    if cfg:
+        body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}).encode()
+        headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
+        headers.update(cfg.get("headers", {}))
+        with urllib.request.urlopen(urllib.request.Request(cfg["url"], data=body, headers=headers, method="POST"), timeout=60) as r:
+            names = [t.get("name") for t in json.loads(r.read() or b"{}").get("result", {}).get("tools", [])]
+        out.append("tools=" + ",".join(n for n in names if n in ("remember", "forget")))
+    for op in ops:
+        if "write" in op:
+            with open("MEMORY.md", "w") as f: f.write(op["write"])
+            out.append("wrote")
+        else: out.append(op["tool"] + ": " + call(op["tool"], op.get("args", {})))
+    return "memory: " + " | ".join(out)
+
 def use_ycode_tools(go=False):   # what an agent does with them: a child thread on a task, waited for, read (as a real one would over MCP)
     # go: started and not waited for (G41: its report comes as a message)
     import urllib.request, urllib.error
@@ -241,6 +268,12 @@ def turn(text):
             env = srv[name].get("env", {})
             parts.append("%s(%s)" % (name, "expanded" if env and all("${" not in v for v in env.values()) else "raw" if env else "noenv"))
         say("mcp servers: " + " ".join(parts) + (" strict" if "--strict-mcp-config" in sys.argv else ""))
+    elif "[ycode: tidy your memory]" in text:   # M4: the lines with "fact" in them (not the owner's) merged into one
+        import re
+        nums = [int(m.group(1)) for m in re.finditer(r"^(\d+)\. .*fact", text, re.M)]
+        say(json.dumps({"drop": nums, "add": ["Fact: merged fact"]}))
+    elif "memory ops:" in text:
+        say(memory_ops(text))
     elif "use ycode tools" in text:   # ycode's MCP service, for real over HTTP
         say(use_ycode_tools())
     elif "drive it" in text:   # batch 8: a child driven (send_to_thread)

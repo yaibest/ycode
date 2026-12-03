@@ -8,6 +8,8 @@
 
 bot = **一个常驻的身份**（自己的文件夹、人设、记忆）+ **能被外部事件叫起来**（定时、聊天里 @ 它、GitHub 事件、webhook）+ **把答复送回事件来的地方**。
 
+> **12-02 改**：bot 和第 8 批的“角色”合成一个东西（[`../roles/roles.md`](../roles/roles.md) J7）。bot 的定义（人设、agent、模型、模式上限、技能、MCP）就是角色的字段，放在 `roles.json`；本文讲的文件夹、记忆、自动化、渠道合起来叫它的**家**，按需建。bot 在别的会话里被调用时是纯角色，不带记忆。下文里 `bots` 表、`SOUL.md`、第 5 步的说法以 J7 为准。
+
 “身份”和“运行”ycode 的现有机制几乎都能直接承载。难的只有一件：**外部事件怎么到达一台不对外监听的桌面机器**。Orca 的答案是自己的云；ycode 没有云，也不为此建一个。
 
 分三层，每层单独有用：
@@ -18,7 +20,7 @@ bot = **一个常驻的身份**（自己的文件夹、人设、记忆）+ **能
 | 2 用“拉”接外部 | Telegram（长轮询）、GitHub（用已有的 `gh` 轮询通知） | 只要 `curl` 和 `gh` 子进程 |
 | 3 长连接的渠道 | **飞书**（已定：WebSocket 长连接），以后 Slack | 一个 wss 客户端（`os/wss`：macOS、Windows 用系统的），见 [`channel-interface.md`](channel-interface.md) |
 
-**和 Orca 不同的取舍**：Orca 的 bot 默认 full-access。ycode 里外部触发的运行**默认不放宽权限**，要批准的请求经原来的渠道发给主人。
+**和 Orca 不同的取舍**：Orca 的 bot 默认 full-access（bot 没设模式时沿用应用的 `nativeChatPermissionMode`，默认值是 `'full-access'`，`src/shared/settings/default-global-settings.ts`；12-02 核过）。ycode 里外部触发的运行**默认不放宽权限**，要批准的请求经原来的渠道发给主人。
 
 ## 已有的和缺的
 
@@ -53,6 +55,8 @@ bot_outbox(id, event_id, channel, body, tries, next_try)
 
 bot 是身份，自动化是“什么时候、让谁、做什么”，两者分开。
 
+> **12-02 又改**：下面这段（11-30）被 [`../roles/roles.md`](../roles/roles.md) J7 取代。`bots` 表变成“家”的记录（`role_id` 唯一），`agent`、`model`、`mode` 删掉，`projects` 留着给“去项目里干活”用。
+>
 > **和第 8 批的关系**（11-30 定，见 [`../roles/roles.md`](../roles/roles.md) J7）：bot = 角色 + 文件夹、记忆、触发、渠道。`bots` 的 `agent`、`model`、`mode` 换成 `role_id`；不再有单独的 `SOUL.md`，人设就是角色的背景，**走系统提示**，这样 bot 去别的项目里干活（第 5 步）时人设也跟着；这取代上面“文件夹和人设”那一行的“不改系统提示”。第 8 批在本批之后：bot 先照这里做，第 8 批第 6 步再改成这个样子。
 
 ## 文件夹 `<数据目录>/bots/<folder>/`
@@ -121,7 +125,7 @@ bot 是身份，自动化是“什么时候、让谁、做什么”，两者分�
 - **待答的请求**：把标题、详情、选项发到来源。**只有主人的回答算数**（成员不能替主人批准）；回答变成 `CMD_PERMISSION`。主人的桌面照常有通知和卡片，先答的生效。10 分钟没人答就拒绝这一个请求并告诉来源。
 - **停止**：主人在渠道里发 `/stop` 等于 `CMD_CANCEL`。
 - **模型**：用 bot 记录里的，不沿用主人上次在别处选的。
-- **去项目里干活**：bot 的文件夹不是代码仓库。要它改某个项目，用多 agent 那套：`start_thread` 加一个 `project` 参数，只能是 `bots.projects` 里列出的，默认开工作树，完成时唤醒 bot（G41），bot 再把结果答复出去。
+- **去项目里干活**：bot 的文件夹不是代码仓库。要它改某个项目，用调度（第 8 批，[`../roles/dispatch.md`](../roles/dispatch.md)）：`start_thread` 加一个 `project` 参数，只能是家里 `projects` 列出的，默认开工作树，完成时唤醒 bot（G41），bot 再把结果答复出去。派出去的子会话按被派的 bot 的配置跑，是纯角色，不带派活的 bot 的记忆（[`../roles/roles.md`](../roles/roles.md) J7）。
 
 ## 依赖
 
@@ -138,9 +142,10 @@ bot 是身份，自动化是“什么时候、让谁、做什么”，两者分�
 |---|---|---|
 | 1 本地的 bot（已做 11-30，见 docs/bots.md；模型、模式的设置未做） | 记录和文件夹、bot 项目、`AGENTS.md` 的生成、创建界面、手动“问它” | 自测 BOT（建、问、记忆文件被改、重启后还在）；名字校验的单元测试 |
 | 2 自动化和常驻（已做 12-01，见 docs/bots.md；Windows 托盘在第 7 批，首次定时时的登录提示未做） | `cron.c`、定时、错过的策略、运行记录、前置检查；core 常驻、登录时启动、托盘菜单（macOS 先） | `test_cron`、`fuzz_cron`；自测 BOTCRON（用 `YCODE_NOW` 之类拨快时间：按时触发、错过补一次、超出宽限记错过、重启不重复）；自测 TRAY |
+| 2b 记忆（12-02 定，已做 12-02，见 docs/bots.md） | 受保护的记录、历史和撤销、等你确认（[`memory.md`](memory.md) M1–M3），排在渠道之前 | 自测 BOTMEM；`test_memlines`、`fuzz_memlines` |
 | 3 事件、渠道接口、Telegram | `bot_events`、去重、过期、限速、合并成一轮、`reply` 工具、发件箱、待答请求走渠道；**渠道接口和宿主**（[`channel-interface.md`](channel-interface.md)）、POLL 车道；Telegram 适配器 | 适配器的回放测试、宿主的上限测试；`tests/mock_telegram.py`；自测 BOTTG；`fuzz_telegram` |
 | 4 飞书 | `os/wss`（macOS 用 Network.framework，Windows 用 WinHTTP）、`pbwire.c`、飞书适配器：长连接、心跳、回执、收发、卡片按钮（[`feishu.md`](feishu.md)） | `tests/mock_feishu.py`；自测 BOTFS；`fuzz_feishu`、`fuzz_pbwire`；真实应用手动跑一遍 |
-| 5 去项目里干活 | `start_thread` 的 `project` 参数、`bots.projects`、完成时唤醒 bot | 自测 BOTWORK |
+| 5 去项目里干活（12-02 改：走第 8 批的调度） | 调度的 `start_thread` 加 `project` 参数、家里的 `projects`、完成时唤醒 bot；子会话是纯角色 | 自测 BOTWORK |
 | 6 GitHub | 通知轮询、条件、评论答复 | 假的 `gh`（`YCODE_GH_CMD`）；`fuzz_ghnotify` |
 | 7 以后 | 模板；从别的 bot 产品导入；每个 bot 自己的 MCP 清单；Slack（Socket Mode）；收件箱协议；渠道适配器做成外部进程的插件；bot 之间发消息 | |
 

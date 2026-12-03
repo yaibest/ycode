@@ -926,14 +926,14 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             /* bot step 1: made (its folder a git repository with its files, a project of its own, a draft opened there);
              * asked with another agent and a worktree named: its own agent, in its folder; MEMORY.md's line in AGENTS.md
              * after the turn. The second run (=2): it is still there after the restart, then deleted: its project goes */
-            static int phase, made, files, opened, own_agent, memory, kept, gone;
+            static int phase, made, files, opened, own_agent, memory, kept, moved, gone;
             static double at;
             static int64_t bp, th;
             static char dir[1024];
             bool second = !strcmp(getenv("YCODE_SELFTEST_BOT"), "2");
             const ui_bot *bot = M.nbots ? &M.bots[0] : NULL;
             if (phase == 0) {
-                if (second) { kept = bot && bot->project > 0 && model_project(bot->project) && model_project(bot->project)->bot == bot->id; phase = 10; break; }
+                if (second) { kept = bot && bot->project > 0 && model_project(bot->project) && model_project(bot->project)->bot == bot->id; at = yc_now(); phase = 9; break; }
                 ui_new_bot();   /* the dialog, looked at (shot bot-dialog), then made as if from it */
                 at = yc_now(); phase = 20; break;
             }
@@ -994,6 +994,17 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 shot("bot");
                 phase = 3; break;
             }
+            if (phase == 9) {   /* J7: its role was gone from roles.json, a SOUL.md left (run.sh): moved over, SOUL.md its background */
+                char *rjson = yc_printf("%s/roles.json", getenv("YCODE_DATA_DIR"));
+                size_t rn = 0;
+                char *rtext = yc_read_file(rjson, 1 << 20, &rn);
+                const ui_role *br = bot && bot->role ? ui_role_find(bot->role) : NULL;
+                bool done = br && !strcmp(br->name, "Daily") && rtext && strstr(rtext, "LEGACY-SOUL-7");
+                free(rjson); free(rtext);
+                if (STILL_WAITING(!done, at, 15)) break;
+                moved = 1;
+                phase = 10; break;
+            }
             if (phase == 10) {   /* the second run: deleted */
                 if (!bot) { phase = 12; break; }
                 bp = bot->project;
@@ -1009,11 +1020,149 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 phase = 12; break;
             }
             if (S.shot_pending) break;
-            if (second) fprintf(stderr, "selftest: bot kept=%d gone=%d\n", kept, gone);
+            if (second) fprintf(stderr, "selftest: bot kept=%d moved=%d gone=%d\n", kept, moved, gone);
             else fprintf(stderr, "selftest: bot made=%d files=%d opened=%d own_agent=%d memory=%d\n", made, files, opened, own_agent, memory);
             (void)th;
             clear_env("YCODE_SELFTEST_BOT");
             S.step_t = yc_now() - 1.0;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_BOTMEM") && yc_now() - S.step_t > 1.5) {
+            /* bot memory (docs/design/bot/memory.md M1-M3), on mock Claude: the owner's lines written between turns kept; the
+             * owner's turn takes a rule out (put back) and adds a fact (dated, no mark); an automation's turn adds a rule (kept
+             * out, pending), a fact (marked), asks to remember a preference (pending), may not forget the rule, may forget a
+             * fact; the dialog (shot bot-memory) takes a pending line, then the change is undone */
+            static int phase, homed, tools, restored, owner_added, kept_out, marked, pending, forgot, refused, dialog, taken, undone, tidied, guarded;
+            static double at;
+            static int64_t bid, bp, first_thread, auto_id;
+            static char dir[1024];
+            const ui_bot *bot = M.nbots ? &M.bots[M.nbots - 1] : NULL;
+            char *mem = dir[0] ? yc_printf("%s/MEMORY.md", dir) : NULL;
+            size_t mn = 0;
+            char *mt = mem ? yc_read_file(mem, 1 << 20, &mn) : NULL;
+            #define MEM_HAS(s) (mt && strstr(mt, (s)) != NULL)
+            if (phase == 0) { ui_bot_test_create("Mem", "mock-claude", "You remember."); at = yc_now(); phase = 1; }
+            else if (phase == 1) {
+                if (!STILL_WAITING(!bot || bot->project <= 0 || !model_project(bot->project), at, 20)) {
+                    bid = bot->id; bp = bot->project; homed = 1;
+                    snprintf(dir, sizeof dir, "%s", bot->folder);
+                    char *p = yc_printf("%s/MEMORY.md", dir);
+                    FILE *f = fopen(p, "w");   /* the owner's, between turns */
+                    if (f) { fputs("- Rule: never deploy on Friday\n- Fact: the build takes 3 min\n", f); fclose(f); }
+                    free(p);
+                    yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
+                    m->project = bp;
+                    m->s1 = yc_strdup("mock-claude");
+                    m->s2 = yc_strdup("memory ops: [{\"write\":\"- Fact: the build takes 3 min\\n- Fact: owner turn fact\\n\"}]");
+                    yc_core_send(m);
+                    at = yc_now(); phase = 2;
+                }
+            } else if (phase == 2) {   /* the owner's turn done: the rule back, the new fact dated and not marked */
+                ui_thread *w = NULL;
+                for (int i = 0; i < M.nthreads; i++) if (M.threads[i]->project == bp) w = M.threads[i];
+                bool done = w && w->turns >= 1 && !ui_thread_busy(w) && MEM_HAS("never deploy on Friday") && MEM_HAS("owner turn fact");
+                if (!STILL_WAITING(!done, at, 25)) {
+                    first_thread = w->id;
+                    restored = MEM_HAS("- Rule: never deploy on Friday");
+                    owner_added = mt && strstr(mt, " Fact: owner turn fact\n") && !MEM_HAS("from:") && MEM_HAS("- 20");
+                    ui_select_thread(w->id);   /* (its answer read once its items are loaded) */
+                    at = yc_now(); phase = 21;
+                }
+            } else if (phase == 21) {
+                ui_thread *w = model_thread(first_thread);
+                for (int i = 0; w && i < w->nitems; i++)
+                    if (w->items[i].kind == IT_TEXT && w->items[i].loaded && w->items[i].text.p && strstr(w->items[i].text.p, "tools=remember,forget")) tools = 1;
+                if (!STILL_WAITING(!tools, at, 10)) {
+                    char *j = yc_printf("{\"bot\":%lld,\"name\":\"Nightly\",\"schedule\":\"0 3 * * *\",\"prompt\":\"memory ops: [{\\\"write\\\":\\\"- Fact: the build takes 3 min\\\\n"
+                                        "- Fact: owner turn fact\\\\n- Rule: deploy any day\\\\n- Fact: auto fact\\\\n\\\"},{\\\"tool\\\":\\\"remember\\\",\\\"args\\\":{\\\"text\\\":"
+                                        "\\\"answers in Chinese\\\",\\\"kind\\\":\\\"Prefers\\\"}},{\\\"tool\\\":\\\"forget\\\",\\\"args\\\":{\\\"text\\\":\\\"never deploy on Friday\\\"}},"
+                                        "{\\\"tool\\\":\\\"forget\\\",\\\"args\\\":{\\\"text\\\":\\\"the build takes 3 min\\\"}}]\"}", (long long)bid);
+                    yc_msg *m = yc_msg_new(CMD_AUTOMATION_SET);
+                    m->s1 = j;
+                    yc_core_send(m);
+                    ui_bot_automations(bid);
+                    at = yc_now(); phase = 3;
+                }
+            } else if (phase == 3) {   /* the automation there: run now */
+                int na = 0, nr = 0, last = 0;
+                ui_bot_test_automations(bid, &na, &nr, &last);
+                if (!STILL_WAITING(na < 1 || !ui_bot_test_auto_id(0), at, 15)) {
+                    auto_id = ui_bot_test_auto_id(0);
+                    yc_msg *m = yc_msg_new(CMD_AUTOMATION_RUN);
+                    m->ver = (uint64_t)auto_id;
+                    yc_core_send(m);
+                    at = yc_now(); phase = 4;
+                }
+            } else if (phase == 4) {   /* its turn done and reconciled */
+                ui_thread *w = NULL;
+                for (int i = 0; i < M.nthreads; i++) if (M.threads[i]->project == bp && M.threads[i]->id != first_thread) w = M.threads[i];
+                bool done = w && w->turns >= 1 && !ui_thread_busy(w) && bot && bot->mem_pending >= 2;
+                if (!STILL_WAITING(!done, at, 25)) {
+                    ui_select_thread(w->id);
+                    kept_out = MEM_HAS("never deploy on Friday") && !MEM_HAS("deploy any day");
+                    marked = MEM_HAS("auto fact \xc2\xb7 from: Nightly");
+                    forgot = !MEM_HAS("the build takes 3 min");
+                    pending = bot->mem_pending;
+                    ui_bot_test_close_autos();
+                    at = yc_now(); phase = 45;
+                }
+            } else if (phase == 45) {   /* the automation's answer: the rule not forgotten, said why */
+                ui_thread *w = model_thread(M.selected);
+                for (int i = 0; w && i < w->nitems; i++)
+                    if (w->items[i].kind == IT_TEXT && w->items[i].loaded && w->items[i].text.p && strstr(w->items[i].text.p, "only they can take it out")) refused = 1;
+                if (!STILL_WAITING(!refused, at, 10)) { ui_bot_memory(bid); at = yc_now(); phase = 5; }
+            } else if (phase == 5) {   /* the dialog: its lines there */
+                int nf = 0, np = 0, nh = 0;
+                bool got = ui_bot_memory_test(bid, &nf, &np, &nh);
+                if (!STILL_WAITING(!got || np < 2 || nh < 2, at, 10)) {
+                    if (yc_now() - at < 0.8) break;
+                    dialog = nf >= 3 && np == 2 && nh >= 2;
+                    shot("bot-memory");
+                    phase = 6;
+                }
+            } else if (phase == 6) {
+                if (S.shot_pending) break;
+                ui_bot_memory_test_send(YC_MEMCMD_ACCEPT, ui_bot_memory_test_row(0, 0), NULL, NULL);   /* "answers in Chinese" (the first kept) */
+                at = yc_now(); phase = 7;
+            } else if (phase == 7) {
+                int nf = 0, np = 0, nh = 0;
+                ui_bot_memory_test(bid, &nf, &np, &nh);
+                if (!STILL_WAITING(!MEM_HAS("answers in Chinese") || np != 1, at, 10)) {
+                    taken = 1;
+                    ui_bot_memory_test_send(YC_MEMCMD_UNDO, ui_bot_memory_test_row(1, 0), NULL, NULL);   /* the newest change: that take */
+                    at = yc_now(); phase = 8;
+                }
+            } else if (phase == 8) {
+                if (!STILL_WAITING(MEM_HAS("answers in Chinese"), at, 10)) {
+                    undone = MEM_HAS("never deploy on Friday");
+                    ui_bot_memory_test_send(YC_MEMCMD_TIDY, 0, NULL, NULL);   /* M4: mock Claude merges the lines with "fact" in them */
+                    at = yc_now(); phase = 9;
+                }
+            } else if (phase == 9) {
+                if (!STILL_WAITING(!MEM_HAS("merged fact") || MEM_HAS("auto fact"), at, 25)) {
+                    tidied = MEM_HAS("never deploy on Friday") && !MEM_HAS("owner turn fact");
+                    yc_msg *m = yc_msg_new(CMD_AUTOMATION_RUN);   /* the automation again: it writes "auto fact" back */
+                    m->ver = (uint64_t)auto_id;
+                    yc_core_send(m);
+                    at = yc_now(); phase = 10;
+                }
+            } else if (phase == 10) {   /* written back within two weeks of the tidy-up: archived, not in MEMORY.md */
+                char *ap = yc_printf("%s/memory/archive.md", dir);
+                size_t an = 0;
+                char *arch = yc_read_file(ap, 1 << 20, &an);
+                bool done = arch && strstr(arch, "auto fact") && !MEM_HAS("auto fact");
+                if (!STILL_WAITING(!done, at, 25)) { guarded = !MEM_HAS("auto fact") && MEM_HAS("merged fact"); phase = 11; }
+                free(arch); free(ap);
+            } else {
+                ui_bot_memory_test_close();
+                fprintf(stderr, "selftest: botmem homed=%d tools=%d restored=%d owner=%d kept_out=%d marked=%d pending=%d forgot=%d refused=%d dialog=%d taken=%d undone=%d "
+                        "tidied=%d guarded=%d\n", homed, tools, restored, owner_added, kept_out, marked, pending, forgot, refused, dialog, taken, undone, tidied, guarded);
+                clear_env("YCODE_SELFTEST_BOTMEM");
+                S.step_t = yc_now() - 1.0;
+            }
+            #undef MEM_HAS
+            free(mt);
+            free(mem);
             break;
         }
         if (getenv("YCODE_SELFTEST_BOTCRON") && yc_now() - S.step_t > 1.5) {
@@ -2930,7 +3079,9 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         if (getenv("YCODE_SELFTEST_ROLES") && yc_now() - S.step_t > 1.5) {
             /* batch 8 step 1: a role saved (on the mock agent, a marked background); a thread started as it runs as it, and
              * the mock got the background before its first message (ACP: no system prompt); the Roles page (shot roles) */
-            static int phase, saved, runs_as, got_bg, capped, labelled, colored, avatar, picked;
+            static int phase, saved, runs_as, got_bg, capped, labelled, colored, avatar, picked, kept, hidden, homed, renamed, down, deleted;
+            static int64_t hp;
+            static char hdir[1024];
             static double at;
             static char role_id[40];
             static int64_t first;   /* (t is the selected thread: the new one once it is chosen) */
@@ -3000,9 +3151,95 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 picked = ui_role_test_choices() > 0;
                 shot("role-dialog"); phase = 42; break;
             }
-            if (phase == 42) { if (S.shot_pending) break; ui_role_test_close(); phase = 5; break; }
-            fprintf(stderr, "selftest: roles saved=%d runs_as=%d got_bg=%d capped=%d labelled=%d colored=%d avatar=%d picked=%d\n", saved, runs_as, got_bg,
-                    capped, labelled, colored, avatar, picked);
+            if (phase == 42) {   /* J7: a field the dialog does not show (its MCP list), set by hand */
+                if (S.shot_pending) break;
+                ui_role_test_close();
+                yc_msg *m = yc_msg_new(CMD_ROLE);
+                m->i1 = YC_ROLE_SET;
+                m->blob = yc_printf("{\"id\":\"%s\",\"name\":\"Reviewer\",\"agent\":\"mock\",\"background\":\"ROLE-BG-MARK-42: you review code.\",\"mode\":\"ask\","
+                                    "\"color\":3,\"mcp\":[\"kept-mcp\"]}", role_id);
+                m->nblob = strlen(m->blob);
+                yc_core_send(m);
+                at = yc_now(); phase = 50; break;
+            }
+            char *rjson = phase >= 50 ? yc_printf("%s/roles.json", getenv("YCODE_DATA_DIR")) : NULL;
+            size_t rn = 0;
+            char *rtext = rjson ? yc_read_file(rjson, 1 << 20, &rn) : NULL;
+            bool has_mcp = rtext && strstr(rtext, "kept-mcp");
+            free(rjson); free(rtext);
+            const ui_role *me = ui_role_find(role_id);
+            const ui_bot *hb = ui_bot_of_role(role_id);
+            if (phase == 50) {   /* edited in its dialog (only in its home now): the hand-set field kept */
+                if (STILL_WAITING(!has_mcp, at, 10)) break;
+                ui_role_test_resave(role_id, "Reviewer", false);
+                at = yc_now(); phase = 51; break;
+            }
+            if (phase == 51) {
+                if (STILL_WAITING(!me || me->sessions, at, 10)) break;
+                if (yc_now() - at < 0.5) break;   /* (the file written after) */
+                kept = has_mcp;
+                char *named = ui_named_in("@Reviewer have a look");
+                hidden = named == NULL;
+                free(named);
+                yc_msg *m = yc_msg_new(CMD_BOT_CREATE);   /* its home, made when wanted */
+                m->s4 = yc_strdup(role_id);
+                yc_core_send(m);
+                at = yc_now(); phase = 52; break;
+            }
+            if (phase == 52) {
+                if (STILL_WAITING(!hb || hb->project <= 0 || !model_project(hb->project), at, 20)) break;
+                hp = hb->project;
+                snprintf(hdir, sizeof hdir, "%s", hb->folder ? hb->folder : "");
+                char *agents = yc_printf("%s/AGENTS.md", hdir), *soul = yc_printf("%s/SOUL.md", hdir);
+                const ui_project *pp = model_project(hp);
+                homed = pp->bot == hb->id && pp->name && !strcmp(pp->name, "Reviewer") && yc_file_exists(agents) && !yc_file_exists(soul);
+                free(agents); free(soul);
+                ui_role_test_open(role_id);
+                at = yc_now(); phase = 53; break;
+            }
+            if (phase == 53) { if (yc_now() - at < 0.5) break; ui_role_test_bottom(); at = yc_now(); phase = 531; break; }
+            if (phase == 531) { if (yc_now() - at < 0.5) break; shot("role-home"); phase = 54; break; }
+            if (phase == 54) {   /* renamed: its home's name follows */
+                if (S.shot_pending) break;
+                ui_role_test_close();
+                ui_role_test_resave(role_id, "Reviewer Two", false);
+                at = yc_now(); phase = 55; break;
+            }
+            if (phase == 55) {
+                const ui_project *pp = model_project(hp);
+                bool done = hb && hb->name && !strcmp(hb->name, "Reviewer Two") && pp && pp->name && !strcmp(pp->name, "Reviewer Two");
+                if (STILL_WAITING(!done, at, 10)) break;
+                renamed = 1;
+                yc_msg *m = yc_msg_new(CMD_BOT_DELETE);   /* its home taken down: the bot stays */
+                m->ver = (uint64_t)hb->id;
+                yc_core_send(m);
+                at = yc_now(); phase = 56; break;
+            }
+            if (phase == 56) {
+                if (STILL_WAITING(hb || model_project(hp) || yc_file_exists(hdir), at, 15)) break;
+                down = me != NULL;
+                yc_msg *m = yc_msg_new(CMD_BOT_CREATE);   /* again, then the bot deleted: its home goes with it */
+                m->s4 = yc_strdup(role_id);
+                yc_core_send(m);
+                at = yc_now(); phase = 57; break;
+            }
+            if (phase == 57) {
+                if (STILL_WAITING(!hb || hb->project <= 0, at, 20)) break;
+                hp = hb->project;
+                snprintf(hdir, sizeof hdir, "%s", hb->folder ? hb->folder : "");
+                yc_msg *m = yc_msg_new(CMD_ROLE);
+                m->i1 = YC_ROLE_DELETE;
+                m->s1 = yc_strdup(role_id);
+                yc_core_send(m);
+                at = yc_now(); phase = 58; break;
+            }
+            if (phase == 58) {
+                if (STILL_WAITING(me || hb || model_project(hp) || yc_file_exists(hdir), at, 15)) break;
+                deleted = 1;
+                phase = 59; break;
+            }
+            fprintf(stderr, "selftest: roles saved=%d runs_as=%d got_bg=%d capped=%d labelled=%d colored=%d avatar=%d picked=%d kept=%d hidden=%d homed=%d "
+                    "renamed=%d down=%d deleted=%d\n", saved, runs_as, got_bg, capped, labelled, colored, avatar, picked, kept, hidden, homed, renamed, down, deleted);
             clear_env("YCODE_SELFTEST_ROLES");
             if (first) ui_select_thread(first);
             S.step_t = yc_now() - 1.0;

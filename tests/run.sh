@@ -1592,12 +1592,33 @@ WORK_BOT="$WORK/bot"; rm -rf "$WORK_BOT"; mkdir -p "$WORK_BOT/data" "$WORK_BOT/t
 cp "$WORK/data/agents.json" "$WORK_BOT/data/"   # (its own data: a bot project does not show in the others' lists)
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_BOT/proj" YCODE_DATA_DIR="$WORK_BOT/data" YCODE_TRASH_DIR="$WORK_BOT/trash" YCODE_SHOT_DIR="$WORK/shots" \
       YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_BOT=1 "$BIN" 2>&1)
+# (J7: as a bot from before: its role gone from roles.json, a SOUL.md in its folder; the second run moves it over)
+"$PY" -I - "$WORK_BOT/data" <<'PYEOF'
+import json, os, sys
+d = sys.argv[1]
+p = os.path.join(d, "roles.json")
+r = json.load(open(p))
+r["roles"] = [x for x in r.get("roles", []) if x.get("name") != "Daily"]
+json.dump(r, open(p, "w"))
+for f in os.listdir(os.path.join(d, "bots")):
+    open(os.path.join(d, "bots", f, "SOUL.md"), "w").write("LEGACY-SOUL-7: you write the daily report.\n")
+PYEOF
 out2=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_BOT/proj" YCODE_DATA_DIR="$WORK_BOT/data" YCODE_TRASH_DIR="$WORK_BOT/trash" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_BOT=2 "$BIN" 2>&1)
-if grep -q "selftest: bot made=1 files=1 opened=1 own_agent=1 memory=1" <<<"$out" && grep -q "selftest: bot kept=1 gone=1" <<<"$out2" \
+if grep -q "selftest: bot made=1 files=1 opened=1 own_agent=1 memory=1" <<<"$out" && grep -q "selftest: bot kept=1 moved=1 gone=1" <<<"$out2" \
    && grep -q "selftest: passed" <<<"$out" && grep -q "selftest: passed" <<<"$out2" && ! grep -q Sanitizer <<<"$out$out2"
 then echo "ok    bot: made with its folder, asked in it with its own agent, kept over a restart, deleted"
 else echo "FAIL  bot"; grep "selftest: bot\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out$out2" | head -6; keep_out $LINENO; fail=1; fi
+# bot memory (docs/design/bot/memory.md M1-M3, mock Claude): lines taken out put back, the owner's turn adds plainly, an
+# automation's rules and preferences wait for the owner, its facts marked, its forget of a rule refused; the dialog takes
+# one, the change undone (shot bot-memory, 900x700); M4: tidied up (the owner's kept), a line it took out written back is archived
+WORK_BM="$WORK/botmem"; rm -rf "$WORK_BM"; mkdir -p "$WORK_BM/data" "$WORK_BM/trash"; cp -R "$WORK/proj" "$WORK_BM/proj"; cp "$WORK/data/agents.json" "$WORK_BM/data/"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_BM/proj" YCODE_DATA_DIR="$WORK_BM/data" YCODE_TRASH_DIR="$WORK_BM/trash" YCODE_SHOT_DIR="$WORK/shots" \
+      YCODE_WINDOW=900x700 YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_BOTMEM=1 "$BIN" 2>&1)
+if grep -q "selftest: botmem homed=1 tools=1 restored=1 owner=1 kept_out=1 marked=1 pending=2 forgot=1 refused=1 dialog=1 taken=1 undone=1 tidied=1 guarded=1" <<<"$out" \
+   && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    bot memory: lines put back, others' rules wait for the owner, marked, taken, undone"
+else echo "FAIL  bot memory"; grep "selftest: botmem\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -6; keep_out $LINENO; fail=1; fi
 # bot step 2: automations on time, caught up once within the grace, missed past it, skipped by their check; one left
 # running at quit is "unknown" at the next start and nothing runs again (shot bot-automations)
 WORK_BC="$WORK/botcron"; rm -rf "$WORK_BC"; mkdir -p "$WORK_BC/data" "$WORK_BC/trash"; cp -R "$WORK/proj" "$WORK_BC/proj"; cp "$WORK/data/agents.json" "$WORK_BC/data/"
@@ -1847,10 +1868,12 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: driven tools=1 unlisted=1 bubbled=1 refused=1 taken=1 told=1 carded=1 paneled=1 barred=1 tokens=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    driven threads: no row, the person refused, waiting bubbles up, taken over"
 else echo "FAIL  driven threads"; grep "selftest: driven\|Sanitizer\|gave up" <<<"$out" | head -4; keep_out $LINENO; fail=1; fi
-# batch 8 step 1: a role saved, a thread started as it runs as it, the mock agent got its background (shot roles)
+# batch 8 step 1: a role saved, a thread started as it runs as it, the mock agent got its background (shot roles); J7: a
+# hand-set field kept over the dialog, only in its home (not @'d), a home made for it (shot role-home), renamed (the home
+# follows), the home taken down (the bot stays), made again and the bot deleted (the home goes)
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_ROLES=1 "$BIN" 2>&1)
-if grep -q "selftest: roles saved=1 runs_as=1 got_bg=1 capped=1 labelled=1 colored=1 avatar=1 picked=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+if grep -q "selftest: roles saved=1 runs_as=1 got_bg=1 capped=1 labelled=1 colored=1 avatar=1 picked=1 kept=1 hidden=1 homed=1 renamed=1 down=1 deleted=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    roles: saved, a thread runs as one, its background sent"
 else echo "FAIL  roles"; grep "selftest: roles\|Sanitizer\|gave up" <<<"$out" | head -4; keep_out $LINENO; fail=1; fi
 # worktree step 6: the Storage page: a worktree and a stray folder listed (shot storage); deleted, then restored
