@@ -1860,8 +1860,13 @@ static void follow(cui_ctx *ui, ui_thread *t) {
     t->view_w = si.view_w;
     t->jumped = false;
     float y = si.y;
-    if (si.user_dy < 0) t->at_bottom = false;   /* the person scrolled up (an anchor or a jump moving the view is not them) */
-    else if (si.content_h <= si.view_h + 4 || si.y + si.view_h >= si.content_h - 48) t->at_bottom = true;
+    /* Following the end: stopped by any move up of the person's (the stick gives way to it the same frame, so one wheel
+     * step or a trackpad's few points take), back when they move down to the very end (where the offset is going, not
+     * where it glides now) or the content fits; "To the latest" and a message sent follow it again too. A band near the
+     * end (it was 48, a wheel step is 44) pulled them back the next frame */
+    if (si.user_dy < 0) t->at_bottom = false;   /* (an anchor or a jump moving the view is not them) */
+    else if (si.content_h <= si.view_h + 4) t->at_bottom = true;
+    else if (si.user_dy > 0 && si.target_y >= si.content_h - si.view_h - 1) t->at_bottom = true;
     /* at the end it stays there (items(): cui_scroll_stick_end), as items stream in and get their heights */
     if (test_scroll.want) {   /* where it lands: within the content (cui_scroll_jump clamps the same way) */
         test_scroll.want = false;

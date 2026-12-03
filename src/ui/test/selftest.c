@@ -8030,6 +8030,75 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.0;
             break;
         }
+        if (getenv("YCODE_SELFTEST_SCROLLFOLLOW") && yc_now() - S.step_t > 1.5) {   /* while a reply streams: the wheel and a trackpad leave the end at once */
+            static int phase, tick, small, back, held;
+            static int64_t th;
+            static double at;
+            static float y0;
+            ui_thread *w = th > 0 ? model_thread(th) : NULL;
+            for (int i = 0; w && i < w->nitems; i++)
+                if (w->items[i].kind == IT_PERMISSION && !w->items[i].resolved) {
+                    yc_msg *m = yc_msg_new(CMD_PERMISSION); m->thread = w->id; m->seq = w->items[i].seq; m->s1 = pick_allow(w->items[i].input);
+                    yc_core_send(m);
+                    w->items[i].resolved = 1;
+                }
+            cui_scroll_info si = ui_chat_test_scroll_info();
+            float end = si.content_h - si.view_h;
+            if (phase == 0) {
+                if (!t) break;
+                M.select_next_new = t->project;
+                ui_cmd(CMD_NEW_THREAD, t->project, 0, "mock", "first message", 0, 0);
+                th = -t->id;
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) { if (STILL_WAITING((!t || t->id == -th), at, 10)) break; th = t ? t->id : 0; at = yc_now(); phase = 2; break; }
+            if (phase >= 2 && phase <= 3) {   /* two turns done: taller than the view */
+                if (STILL_WAITING((!w || ui_thread_busy(w) || w->turns < phase - 1), at, 15)) break;
+                ui_cmd(CMD_PROMPT, 0, w->id, phase == 2 ? "second message" : "third message slow", NULL, 0, 0);
+                at = yc_now(); phase++; break;
+            }
+            if (phase == 4) {   /* the slow one streaming, followed, the content past the view */
+                bool streaming = w && ui_thread_busy(w) && w->nitems && w->items[w->nitems - 1].kind == IT_TEXT;
+                if (STILL_WAITING(!(streaming && w->at_bottom && end > 200 && si.y >= end - 1), at, 20)) break;
+                cui_input_mouse_move(ui, 600, 300);
+                at = yc_now(); phase = 5; break;
+            }
+            if (phase == 5) { y0 = si.y; cui_input_scroll(ui, 0, 1); at = yc_now(); phase = 6; break; }   /* one wheel step up */
+            if (phase == 6) {   /* it took, and holds while the reply goes on growing */
+                if (yc_now() - at < 0.6) break;
+                tick = !w->at_bottom && si.target_y <= y0 - 40 && si.y < si.content_h - si.view_h - 30;
+                if (!tick) fprintf(stderr, "selftest: scrollfollow tick y0=%.0f y=%.0f ty=%.0f end=%.0f bottom=%d\n", y0, si.y, si.target_y, end, w->at_bottom);
+                held = ui_thread_busy(w);   /* (still streaming: the end moved meanwhile) */
+                w->at_bottom = true;   /* back at the end, as "To the latest" does */
+                at = yc_now(); phase = 7; break;
+            }
+            if (phase == 7) { if (yc_now() - at < 0.4) break; y0 = si.y; phase = 8; break; }
+            if (phase >= 8 && phase < 13) {   /* a trackpad: a tenth of a line a frame; the first already moves it */
+                static int first;
+                if (phase == 10) first = si.target_y < y0 - 1 && !w->at_bottom;   /* (the step of phase 8, laid out by now) */
+                if (phase == 12 && !first) { fprintf(stderr, "selftest: scrollfollow first small step eaten y0=%.0f ty=%.0f\n", y0, si.target_y); small = -1; }
+                cui_input_scroll(ui, 0, 0.1f); phase++; break;
+            }
+            if (phase == 13) {
+                if (yc_now() - at < 0.3) break;
+                small = small >= 0 && !w->at_bottom && si.target_y < si.content_h - si.view_h - 10;
+                if (!small) fprintf(stderr, "selftest: scrollfollow small y0=%.0f y=%.0f ty=%.0f end=%.0f bottom=%d\n", y0, si.y, si.target_y, end, w->at_bottom);
+                cui_input_scroll(ui, 0, -40);   /* down past the end: following again */
+                at = yc_now(); phase = 14; break;
+            }
+            if (phase == 14) {
+                if (yc_now() - at < 0.5) break;
+                back = w->at_bottom;
+                cui_input_mouse_move(ui, 2, 2);
+                phase = 15; break;
+            }
+            if (STILL_WAITING(w && ui_thread_busy(w), at, 30)) break;
+            fprintf(stderr, "selftest: scrollfollow tick=%d small=%d back=%d streaming=%d\n", tick, small, back, held);
+            if (th > 0) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 0, 0);
+            clear_env("YCODE_SELFTEST_SCROLLFOLLOW");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_HIBERNATE") && yc_now() - S.step_t > 1.5) {   /* an idle agent ended (YCODE_HIBERNATE_SECONDS), the next message resumes it */
             static int phase, starts_idle, starts_after, resumed, turns;
             static int64_t th;

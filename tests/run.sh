@@ -1113,6 +1113,13 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: mdselect 12/12" <<<"$out" && grep -q "selftest: mdselect ok=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    selecting markdown: tables, code blocks, drags from inside them"
 else echo "FAIL  selecting markdown: tables, code blocks, drags from inside them"; grep "selftest: mdselect\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+# while a reply streams and the view follows it: one wheel step up, and a trackpad's tenth of a line, leave the end at once
+# (the stick gives way the same frame) and stay; down to the end follows again
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_SCROLLFOLLOW=1 "$BIN" 2>&1)
+if grep -q "selftest: scrollfollow tick=1 small=1 back=1 streaming=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    scrolling up while a reply streams: the first wheel step and a trackpad take"
+else echo "FAIL  scrolling up while a reply streams"; grep "selftest: scrollfollow\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # C7: a turn of 1200 tool calls, the run ended right after it: the flushes write 500 a step, shutdown the rest; all
 # of them in the database after (sqlite3 counts them)
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
