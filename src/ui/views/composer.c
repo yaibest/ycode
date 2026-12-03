@@ -393,7 +393,7 @@ static void mention_menu(cui_ctx *ui, ui_thread *t) {
     char *q = mention_query(ui_draft(t), &at);
     bool on = q && strcmp(MN.dismissed, ui_draft(t));
     mention_index = NULL;
-    if (!on) { MN.n = 0; float_list(ui, "mention-list", false); free(q); return; }
+    if (!on) { MN.n = MN.nwho = 0; float_list(ui, "mention-list", false); free(q); return; }   /* (both: a stale who took Return) */
     const ui_paths *ix = model_file_index(t->root, YC_PRIO_VISIBLE, NULL);   /* the folder's files, while @ is typed */
     if (MN.thread != t->id || strcmp(MN.query, q)) { MN.thread = t->id; MN.hl = 0; snprintf(MN.query, sizeof MN.query, "%s", q); }
     mention_rank(ix, q);
@@ -431,6 +431,13 @@ static void mention_menu(cui_ctx *ui, ui_thread *t) {
 
 /* Return while the @ list is up: the picked file in the draft (not sent) */
 static bool mention_accept(ui_thread *t) {
+    /* only while an "@query" still ends the draft where the list was made for: the list closed (a space typed after
+     * "@Name"), what it held is stale and Return sends; taking it cut the message back to "@Name " */
+    size_t at = 0;
+    char *q = mention_query(ui_draft(t), &at);
+    bool typing = q != NULL;
+    free(q);
+    if (!typing || at != mention_at) { MN.n = MN.nwho = 0; return false; }
     if (MN.hl >= 0 && MN.hl < MN.nwho) { mention_take(t, mention_at, MN.who_name[MN.hl]); MN.nwho = 0; return true; }   /* J10 */
     int f = MN.hl - MN.nwho;
     if (!MN.n || !mention_index || f < 0 || f >= MN.n || MN.hits[f] >= mention_index->n) return false;
@@ -1371,6 +1378,7 @@ static void send(ui_thread *t) {
 }
 
 void ui_composer_test_send(ui_thread *t) { send(t); }   /* self test: as the send button */
+bool ui_composer_test_mention_accept(ui_thread *t) { return mention_accept(t); }   /* self test: Return taken by the @ list */
 
 static bool direct_hint;   /* self test: the J12 line shown last frame */
 bool ui_composer_test_direct_hint(void) { return direct_hint; }

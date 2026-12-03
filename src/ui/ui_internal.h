@@ -702,6 +702,7 @@ void ui_composer_test_open_models(const char *query);   /* the model menu opened
 int ui_composer_test_slash(void);                           /* rows of the "/" list last frame */
 void ui_composer_test_paste_png(ui_thread *t, unsigned char *png, size_t n);
 void ui_composer_test_paste_raw(ui_thread *t, unsigned char *raw, size_t n, int format);   /* U19: CUI_CLIP_* bytes */
+bool ui_composer_test_mention_accept(ui_thread *t);   /* composer.c, self test: Return taken by the @ list */
 void ui_composer_test_send(ui_thread *t);                                        /* as the send button */   /* a picture as pasted (png handed over) */            /* composer.c: "model · level" as last built */
 int ui_chat_test_driven_rows(void);   /* self test: the activity bar's rows of driven threads built last frame */
 int ui_chat_test_sub_list(void);   /* self test: rows of the panel's children list built last frame (J19) */
