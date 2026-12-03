@@ -54,7 +54,7 @@
 
 ## 编辑器里的问题（lint 第 1 步，2026-11-30）
 
-问题和折叠块一起算（`fold.c` 的 `ed_an_want`：64 KB 以下当场算，更大的在分析线程上，`analysis.c` 的 `ed_lint` 按行排序，每个文档最多 `ED_PROBLEMS` 256 条），存在 `ed_doc.probs`。构建可见行时按行二分找到这一行的问题（错误和警告；提示和 TODO 只进以后的列表），画在 `paint_editor` 里：问题范围下面一条波浪线（错误色、警告色），行号栏左边一个点（这一行最重的级别）；长度为 0 的（“没结束”）从列开始到行尾，在行尾时一个字宽。悬停时 tooltip 说是什么问题（`ed_problem_text`：括号、没结束、冲突用界面的话，JSON 解析器的原话照原样）。F8 / ⇧F8 跳到下一个 / 上一个（`keys.c` 的 `UI_K_NEXT_PROBLEM`、`UI_K_PREV_PROBLEM`，到头绕回），状态栏有问题时多一项“✕ 2 ⚠ 1”。自测 LINT。设置里的开关和问题列表在第 2 步。
+问题和折叠块一起算（`fold.c` 的 `ed_an_want`：64 KB 以下当场算，更大的在分析线程上，`analysis.c` 的 `ed_lint` 按行排序，每个文档最多 `ED_PROBLEMS` 256 条），存在 `ed_doc.probs`。构建可见行时按行二分找到这一行的问题（错误和警告；提示和 TODO 只进以后的列表），画在 `paint_editor` 里：问题范围下面一条波浪线（错误色、警告色），行号栏左边一个点（这一行最重的级别）；长度为 0 的（“没结束”）从列开始到行尾，在行尾时一个字宽。悬停时 tooltip 说是什么问题（`ed_problem_text`：括号、没结束、冲突用界面的话，JSON 解析器的原话照原样）；tooltip 锚在这个问题的那一段文字上（这一行、这几列，`paint_editor` 同一套坐标），不锚在整个编辑器上（以前会飘到标签栏上面）。tooltip 的颜色跟主题走（CUI 的 `cui__tooltip_render` 用主题的 FOREGROUND / BACKGROUND，见 `third_party/cui/README.ycode.md`）。F8 / ⇧F8 跳到下一个 / 上一个（`keys.c` 的 `UI_K_NEXT_PROBLEM`、`UI_K_PREV_PROBLEM`，到头绕回），状态栏有问题时多一项“✕ 2 ⚠ 1”。自测 LINT。设置里的开关和问题列表在第 2 步。
 
 ## 磁盘上的问题和本机的检查工具（lint 第 2 步，2026-11-30）
 

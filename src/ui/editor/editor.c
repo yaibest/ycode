@@ -1769,7 +1769,18 @@ static void editor_frame(cui_ctx *ui) {
             if (pr->line != ln || pr->level > YC_PROB_HINT) continue;
             size_t end = pr->len ? pr->col + pr->len : (size_t)-1;
             if (col + 1 < pr->col || col > end) continue;
-            kit_tooltip_rect(ui, ed_problem_text(pr), UI_K_NONE, r.rect);
+            /* anchored on the problem's own span (its row, its columns): the tooltip sits above the squiggle,
+             * not above the whole editor (that put it over the tab bar) */
+            size_t ls = yc_text_line_start(D.text, ln), le = yc_text_line_end(D.text, ln);
+            size_t a = ls + pr->col < le ? ls + pr->col : le;
+            size_t b = pr->len ? ls + pr->col + pr->len : le;
+            if (b > le) b = le;
+            if (b < a) b = a;
+            float x0 = D.area.x + D.gutter + UI_TEXT_PAD - D.sx + x_in_line(ui, ln, a);
+            float x1 = D.area.x + D.gutter + UI_TEXT_PAD - D.sx + x_in_line(ui, ln, b);
+            if (x1 < x0 + 4) x1 = x0 + 4;
+            float y0 = D.area.y + (float)((double)row_of(ln) * UI_CODE_LINE - D.sy);
+            kit_tooltip_rect(ui, ed_problem_text(pr), UI_K_NONE, (cui_rect){ x0, y0, x1 - x0, UI_CODE_LINE });
             break;
         }
     }
