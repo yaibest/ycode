@@ -860,11 +860,27 @@ void yc_store_update_counts(int64_t thread, int turns, int items, int last_seq) 
     step_kept(st);
 }
 
+/* A project's id is never used again either: a job or a reply still holding a removed one's id (the purge took its row,
+ * and SQLite would give the last row's id again) must not find a new project under it. The highest one given is kept
+ * in ui_state ("project-id-high"), as threads' are */
 int64_t yc_store_add_project(const char *name, const char *path) {
-    sqlite3_stmt *st = prep("INSERT INTO projects(name, path, created) VALUES(?, ?, ?)");
-    bind_text(st, 1, name); bind_text(st, 2, path); sqlite3_bind_int64(st, 3, (sqlite3_int64)time(NULL));
-    step_done(st);
-    return sqlite3_last_insert_rowid(db);
+    int64_t high = 0;
+    char *h = yc_store_get_ui("project-id-high");
+    if (h) { high = atoll(h); free(h); }
+    sqlite3_stmt *mx = prep("SELECT COALESCE(MAX(id), 0) FROM projects");
+    if (mx && sqlite3_step(mx) == SQLITE_ROW && sqlite3_column_int64(mx, 0) > high) high = sqlite3_column_int64(mx, 0);
+    sqlite3_finalize(mx);
+    sqlite3_stmt *st = prep("INSERT INTO projects(id, name, path, created) VALUES(?, ?, ?, ?)");
+    sqlite3_bind_int64(st, 1, high + 1);
+    bind_text(st, 2, name); bind_text(st, 3, path); sqlite3_bind_int64(st, 4, (sqlite3_int64)time(NULL));
+    int rc = st ? sqlite3_step(st) : SQLITE_ERROR;
+    if (rc != SQLITE_DONE) fprintf(stderr, "ycode: sqlite step: %s\n", sqlite3_errmsg(db));
+    if (st) sqlite3_finalize(st);
+    if (rc != SQLITE_DONE) return sqlite3_last_insert_rowid(db);   /* (as before: not one more given) */
+    char v[24];
+    snprintf(v, sizeof v, "%lld", (long long)(high + 1));
+    yc_store_put_ui("project-id-high", v);
+    return high + 1;
 }
 
 void yc_store_rename_project(int64_t id, const char *name) {

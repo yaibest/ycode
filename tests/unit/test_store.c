@@ -100,6 +100,14 @@ void test_store(void) {
         for (int i = 0; i < s2.n; i++) there |= s2.id[i] == b;
         CHECK(!there);
     }
+    {   /* a project's id is never given again either: the last one removed (the purge takes its row) leaves its id behind */
+        int64_t p1 = yc_store_add_project("gone", "/tmp/ycode-unit-gone-project");
+        yc_store_delete_project(p1);
+        int steps = 0;
+        while (yc_store_purge_step() && steps < 100) steps++;
+        int64_t p2 = yc_store_add_project("next", "/tmp/ycode-unit-next-project");
+        CHECK(p1 > 0 && p2 == p1 + 1);
+    }
     /* F3: the search. The old items once backfilled (not before), any script; a new one at once; one written over: its new
      * words, not its old; a query under 3 characters finds nothing; a tool's text is not searched */
     fts_n = 0;
