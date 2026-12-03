@@ -375,6 +375,7 @@ size_t ui_chat_test_quoted_len(const char *text);   /* self test: the bytes of t
 void ui_chat_test_quote(ui_thread *t, const char *sel);     /* self test: the selection quoted into the composer */
 const char *ui_chat_test_selection(void);   /* self test: the conversation's selection (as the Quote keeps it) */
 bool ui_chat_test_quote_rects(cui_rect *text, cui_rect *button);   /* self test: the conversation's text in view; the floating Quote (false: not shown) */
+bool ui_chat_test_to_end(cui_rect *r);   /* self test: the "to the latest" button over a conversation scrolled up was shown last frame, and where */
 void ui_composer_test_paste_text(ui_thread *t, const char *text);   /* self test: long text pasted (to a file) */       /* self test: Up (-1) / Down (+1) in the composer */   /* composer.c: files (a JSON array of paths) attached */
 ui_thread *ui_thread_on_root(int64_t root);                 /* who a folder's work goes to: the shown thread on it, else the newest */                               /* the agent compacts its context (when it has /compact) */
 void ui_create_thread(int64_t project, bool worktree);     /* a thread at once, with no message (self tests) */

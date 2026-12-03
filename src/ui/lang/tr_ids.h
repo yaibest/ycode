@@ -266,6 +266,7 @@ enum {
     TR_chat_terminal,
     TR_chat_thinking,
     TR_chat_thought,
+    TR_chat_to_end,
     TR_chat_tool,
     TR_chat_tool_agent_done,
     TR_chat_tool_agent_now,

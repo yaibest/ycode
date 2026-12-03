@@ -160,3 +160,4 @@ chat-sent-turns = { $n } 轮
 chat-quote-jump = 跳到被引用的回复
 chat-quote-more = 展开
 chat-quote-less = 收起
+chat-to-end = 回到最新

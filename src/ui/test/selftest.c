@@ -8979,6 +8979,26 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 fprintf(stderr, "selftest: long anchor forgot=%d same=%d/%d moved=%.1f shift=%.0f\n", forgot, same, frames, moved, shift < 0 ? -shift : shift);
                 shot("long-anchored");
                 t0 = yc_now();
+                phase = 20;
+                break;
+            }
+            if (phase >= 20 && phase < 30) {   /* scrolled up: the round button to the end shows; pressed, the view is at the end, it goes */
+                static int shown, back;
+                static cui_rect br;
+                if (phase == 20) {
+                    if (STILL_WAITING(!ui_chat_test_to_end(&br), t0, 3)) break;
+                    shown = 1;
+                    cui_input_mouse_move(ui, br.x + br.w / 2, br.y + br.h / 2);
+                    phase = 21; break;
+                }
+                if (phase == 21) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); phase = 22; break; }
+                if (phase == 22) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false); cui_input_mouse_move(ui, 2, 2); t0 = yc_now(); phase = 23; break; }
+                cui_scroll_info si = ui_chat_test_scroll_info();
+                bool end = lt->at_bottom && si.y + si.view_h >= si.content_h - 1 && !ui_chat_test_to_end(NULL);
+                if (STILL_WAITING(!end, t0, 3)) break;
+                back = end;
+                fprintf(stderr, "selftest: long to_end shown=%d back=%d\n", shown, back);
+                t0 = yc_now();
                 phase = 4;
                 break;
             }

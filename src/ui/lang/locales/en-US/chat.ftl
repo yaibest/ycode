@@ -215,3 +215,5 @@ chat-sent-turns = { $n ->
 chat-quote-jump = Go to the reply it quotes
 chat-quote-more = Show all
 chat-quote-less = Show less
+# the round button over a conversation scrolled up: back to its end
+chat-to-end = To the latest

@@ -1962,6 +1962,28 @@ static void chat_find(cui_ctx *ui, ui_thread *t) {
     kit_separator(ui);
 }
 
+/* scrolled up from the end: a round button over the conversation's bottom, fading in and out (160 ms), back to the end.
+ * Its layer takes no pointer of its own (a box, not a part): the wheel and the text under it are the conversation's */
+static bool to_end_shown;   /* self test: built last frame, mostly in; where */
+static cui_rect to_end_rect;
+bool ui_chat_test_to_end(cui_rect *r) { if (r) *r = to_end_rect; return to_end_shown; }
+
+static void to_end_button(cui_ctx *ui, ui_thread *t) {
+    bool want = !t->at_bottom && t->nitems > 0;
+    float k = kit_fold_progress(ui, "to-end", want);
+    to_end_shown = k > 0.5f && want;
+    if (k <= 0.01f) return;
+    const yc_palette *p = ui_pal();
+    cui_column(ui, .width = CUI_FILL, .height = CUI_FILL, .justify = CUI_JUSTIFY_END, .align = CUI_ALIGN_CENTER, .pad_bottom = 14 + 10 * (1 - k)) {
+        cui_box(ui, .radius = 16, .bg = ui_c(p->popup_bg), .border = 1, .border_color = ui_c(p->popup_border), .elevation = CUI_ELEVATION_FLOATING,
+                .opacity = k, .pad = 2) {
+            bool hit = kit_icon_button(ui, CUI_ICON_ARROW_DOWN, TR(chat_to_end));
+            to_end_rect = cui_last_rect(ui);
+            if (hit && want) { t->at_bottom = true; cui_request_redraw(ui); }
+        }
+    }
+}
+
 /* Going to an item (a sub-agent's card from the list over the composer): its run and itself opened and it
  * tinted (the first frame), the view put a little above it; done again for a few frames, as the items
  * between get their real heights. */
@@ -2337,16 +2359,19 @@ void ui_conversation_of(cui_ctx *ui, ui_thread *t, bool focused) {
         cui_row(ui, .id = "chat-area", .width = CUI_FILL, .height = CUI_FILL) {
             if (!over) cui_column(ui, .width = CUI_FILL, .height = CUI_FILL) {
                 follow(ui, t);
-                cui_scroll(ui, .id = "chat", .width = CUI_FILL, .height = CUI_FILL) {
-                    cui_row(ui, .width = CUI_FILL, .justify = CUI_JUSTIFY_CENTER, .pad_x = 24, .pad_y = 24) {
-                        cui_column(ui, .width = CUI_FILL, .max_width = UI_CONTENT_WIDTH) {
-                            if (items_loading) kit_skeleton(ui, "chat-loading", 6, 22, 0, t->wait_since);   /* from 150 ms on; the items' go on from it */
-                            else if (!t->nitems && !ui_thread_busy(t))
-                                idle_line(ui, t, t->view_h > 260 ? t->view_h - 48 - 60 : 200);   /* the middle of the page, a little above */
-                            cui_selectable(ui, "chat-text", .gap = ITEM_GAP) { items(ui, t); }   /* drag to select, Cmd C to copy */
-                            if (body == self) queued_messages(ui, t);
+                cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_FILL) {   /* the conversation, and over it the way to its end */
+                    cui_scroll(ui, .id = "chat", .width = CUI_FILL, .height = CUI_FILL) {
+                        cui_row(ui, .width = CUI_FILL, .justify = CUI_JUSTIFY_CENTER, .pad_x = 24, .pad_y = 24) {
+                            cui_column(ui, .width = CUI_FILL, .max_width = UI_CONTENT_WIDTH) {
+                                if (items_loading) kit_skeleton(ui, "chat-loading", 6, 22, 0, t->wait_since);   /* from 150 ms on; the items' go on from it */
+                                else if (!t->nitems && !ui_thread_busy(t))
+                                    idle_line(ui, t, t->view_h > 260 ? t->view_h - 48 - 60 : 200);   /* the middle of the page, a little above */
+                                cui_selectable(ui, "chat-text", .gap = ITEM_GAP) { items(ui, t); }   /* drag to select, Cmd C to copy */
+                                if (body == self) queued_messages(ui, t);
+                            }
                         }
                     }
+                    to_end_button(ui, t);
                 }
                 cui_row(ui, .width = CUI_FILL, .justify = CUI_JUSTIFY_CENTER, .pad_x = 24, .pad_bottom = 16, .pad_top = 4) {
                     cui_column(ui, .width = CUI_FILL, .max_width = UI_CONTENT_WIDTH, .gap = 8) {
