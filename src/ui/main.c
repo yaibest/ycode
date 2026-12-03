@@ -131,6 +131,7 @@ int main(int argc, char **argv) {
         if (first && timing) fprintf(stderr, "bench: start-wait %.0f ms\n", (frame_t0 - t_ready) * 1000);   /* the first frame's events */
         cui_ctx *ui = cui_app_ui(app);
         ui_editor_frame_begin();   /* the keys of this frame went to last frame's editors already */
+        term_frame_begin();        /* last frame painted: the terminals closed while building it go */
         model_frame();
         ui_settings_frame(ui);
         ui_fonts_frame(ui);

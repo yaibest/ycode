@@ -16,7 +16,7 @@
 - 界面上不使用 “Claude Code” 作为本产品的名字；不出现 Winc 的名字、图标和主题名。
 - **术语沿用 t3code 的 glossary**：Environment / Project / Thread / Turn / Session / Checkpoint / Runtime mode / Interaction mode。界面中文里 Thread 叫“会话”，代码里叫 thread。
 - 参考与借鉴：`sources/t3code` 只参考设计，不复用代码，不对接它的私有 RPC；设计编排、provider、checkpoint 之前先读 `sources/t3code/docs/internals/` 里对应的文档。`sources/Winc`（Apache-2.0）可以借鉴，也可以翻译成 C，每处都要致谢：翻译的文件开头写 `/* Translated from Winc (https://github.com/DEEIX-AI/Winc), crates/<路径>, Apache-2.0. */`，只借常量或片段的在旁边注明，并更新根目录的 `NOTICE`。
-- 阶段：照 Winc 逐像素复刻的阶段已结束，界面改动不再要求和 Winc 一致，也不再跑像素比对。远程模式已设计，**先不实现**（2026-11-30 定；`docs/design/remote/`，计划第 8 批，不排期）：SSH、直连、经平台中转，直连和中转用 libnpf；平台服务端用 Go，在单独的仓库，这里的语言规则只管本仓库。新代码仍要“远程就绪”（见约束里的 R1–R8）。Windows 还没有实际运行过，Linux 只跑过一个自测场景；不上 Mac App Store（不能开 App Sandbox）。
+- 阶段：照 Winc 逐像素复刻的阶段已结束，界面改动不再要求和 Winc 一致，也不再跑像素比对。远程模式已设计，放在最后做（2026-12-01 定；`docs/design/remote/`，计划第 9 批，在第 8 批角色之后）：SSH、直连、经平台中转，直连和中转用 libnpf；平台服务端用 Go，在单独的仓库，这里的语言规则只管本仓库。新代码仍要“远程就绪”（见约束里的 R1–R8）。Windows 还没有实际运行过，Linux 只跑过一个自测场景；不上 Mac App Store（不能开 App Sandbox）。
 
 ## 语言与依赖
 

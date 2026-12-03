@@ -61,6 +61,9 @@ typedef struct ui_term {
 
 static ui_term *g_terms;
 static ui_term *g_focused;     /* the terminal whose canvas had keyboard focus last frame */
+/* closed this frame, off g_terms already: freed when the next frame starts (term_frame_begin), since a canvas built
+ * earlier this frame still paints with it at the frame's end. At most YC_TERMS a root a frame; emptied every frame. */
+static ui_term *g_dead;
 static int g_last_mods;
 static cui_ctx *g_ui;
 
@@ -190,9 +193,18 @@ void term_exited(int64_t root, int slot, int gen, int status) {
 void term_forget(int64_t root, int slot) {
     for (ui_term **pp = &g_terms; *pp;) {
         ui_term *x = *pp;
-        if (x->root == root && (slot < 0 || x->slot == slot)) { *pp = x->next; term_free(x); }
-        else pp = &x->next;
+        if (x->root == root && (slot < 0 || x->slot == slot)) {
+            *pp = x->next;
+            if (g_focused == x) g_focused = NULL;
+            x->next = g_dead;
+            g_dead = x;
+        } else pp = &x->next;
     }
+}
+
+/* before the frame is built: last frame's closed terminals, painted for the last time, go */
+void term_frame_begin(void) {
+    while (g_dead) { ui_term *x = g_dead; g_dead = x->next; term_free(x); }
 }
 
 /* a tab closed: its shell ends, its terminal goes */

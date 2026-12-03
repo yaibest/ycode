@@ -203,7 +203,7 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
       YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_SETTINGS=1 "$BIN" 2>&1)
 out2=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_SETTINGS=1 "$BIN" 2>&1)
-if grep -q "selftest: settings stored=13 rows=9 found=4 sticky=0 lang=en-US shown=1" <<<"$out" && grep -q "selftest: settings stored=15 " <<<"$out2" \
+if grep -q "selftest: settings stored=13 rows=11 found=4 sticky=0 lang=en-US shown=1" <<<"$out" && grep -q "selftest: settings stored=15 " <<<"$out2" \
    && grep -q "selftest: passed" <<<"$out$out2" && ! grep -q Sanitizer <<<"$out$out2"
 then echo "ok    settings window"
 else echo "FAIL  settings window"; grep "selftest: settings\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out$out2" | head -5; keep_out $LINENO; fail=1; fi
@@ -218,12 +218,13 @@ if grep -Eq "selftest: fonts families=[1-9][0-9]* mono=[1-9][0-9]* code=1 term=1
    && grep -q "selftest: fonts restart family=.* ok=1" <<<"$out2" && grep -q "selftest: passed" <<<"$out$out2" && ! grep -q "Sanitizer\|share id" <<<"$out$out2"
 then echo "ok    settings: editor and terminal fonts"
 else echo "FAIL  settings: editor and terminal fonts"; grep "selftest: fonts\|share id\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out$out2" | head -5; keep_out $LINENO; fail=1; fi
-# the settings' Permissions page: whose permissions they are, Full Disk Access read (no prompt of the system's)
+# the settings' Permissions page: whose permissions they are, Full Disk Access read (no prompt of the system's); scrolled to
+# its rows (at the bottom of General), the body no wider than its view (wide=0: a Chinese description once pushed it)
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" \
       YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_PERMS=1 "$BIN" 2>&1)
 want="shown=1 full_known=1"
 [ "$(uname)" = Darwin ] || want="shown=1 full_known=0"   # elsewhere: nothing to ask for (the page says so)
-if grep -q "selftest: perms $want" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q "Sanitizer\|share id" <<<"$out"
+if grep -q "selftest: perms $want" <<<"$out" && grep -q "selftest: perms .* wide=0" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q "Sanitizer\|share id" <<<"$out"
 then echo "ok    settings: permissions"
 else echo "FAIL  settings: permissions"; grep "selftest: perms\|share id\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # the editor's "Ask the agent about this": the selection with its path and line goes into the thread's composer
@@ -737,8 +738,8 @@ printf '{ "configurations": [ { "name": "check", "command": "printf \\"run-ok\\\
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_TERMRUN=1 "$BIN" 2>&1)
 rm -rf "$WORK/proj/.ycode"
-if grep -q "selftest: termrun runs=1 split=2 asked=1 status=3 again_asked=0" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
-then echo "ok    terminal: split, and a run configuration confirmed once"
+if grep -q "selftest: termrun runs=1 split=2 unsplit=1 asked=1 status=3 again_asked=0" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    terminal: split, a pane closed, and a run configuration confirmed once"
 else echo "FAIL  terminal: split and run"; grep "selftest: termrun\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # search results: a file's hits close over 160 ms, the file under it sliding up, not jumping
 printf 'int a(void) { return 1; }\nint b(void) { return 2; }\nint c(void) { return 3; }\n' > "$WORK/proj/src/abc.c"

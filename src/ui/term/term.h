@@ -18,6 +18,7 @@ const char *term_test_tail(int64_t root, int slot);   /* the last bytes fed (the
 void term_exited(int64_t root, int slot, int gen, int status);
 void term_forget(int64_t root, int slot);                 /* -1: every one (the folder is gone) */
 void term_close(int64_t root, int slot);                /* a tab closed: its shell ends */
+void term_frame_begin(void);                            /* frees the terminals closed last frame (their canvases painted) */
 void term_view(cui_ctx *ui, int64_t root, int slot, float height);   /* the terminal itself, `height` high */
 bool term_is_running(int64_t root, int slot);
 bool term_has_exited(int64_t root, int slot);

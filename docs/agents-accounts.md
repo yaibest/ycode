@@ -12,7 +12,7 @@
 
 ## 续接身份和换档案
 
-- **续接身份**（`yc_agent_continuation`）是驱动加 CLI 存会话的目录的真实路径；同会话换档案（`core.c` 的 `switch_agent`）：身份相同就带着原会话 id 重启（不交接、能回退），回到停泊过的身份就续接它的会话、只交接离开期间的条目（`handoff_from`），否则全量交接；离开的会话存在 threads 行的 `parked`（schema 9，最多 8 个）；交接在带着它的那一轮无错结束后才清掉。模型菜单在当前 agent 的模型之后列出其他 agent 的（`composer.c` 的 `other_of`，菜单开着时订阅它们的 `RK_AGENTOPTS`），选一个就是 `CMD_SET_AGENT` 带模型（s2）。设置的“账号与供应商”页（`SET_PAGE_ACCOUNTS`，`views/providerview.c` 的 `ui_accounts_page`：每个供应商一张卡片，Claude Code、Codex 的订阅各一张（CLI 自己的登录和加的账号），API 按 `provider`（保存时记下的预设名）、否则按 URL 认出的预设、否则按主机名分组，卡片头的 ＋ 在这个供应商下再加一个）有“添加账号”（`CMD_AGENT_ACCOUNT`，`core/agent/accounts.c`：写 `agents.json`、建目录、把会话目录链接到来源 agent 的，换账号不用交接）。自测 PROFILES（`run.sh` 里单独的数据目录）。
+- **续接身份**（`yc_agent_continuation`）是驱动加 CLI 存会话的目录的真实路径；同会话换档案（`core.c` 的 `switch_agent`）：身份相同就带着原会话 id 重启（不交接、能回退），回到停泊过的身份就续接它的会话、只交接离开期间的条目（`handoff_from`），否则全量交接；离开的会话存在 threads 行的 `parked`（schema 9，最多 8 个）；交接在带着它的那一轮无错结束后才清掉。模型菜单在当前 agent 的模型之后列出其他 agent 的（`composer.c` 的 `other_of`，菜单开着时订阅它们的 `RK_AGENTOPTS`），选一个就是 `CMD_SET_AGENT` 带模型（s2）。设置的 Agent › 账号与供应商（`SET_PAGE_ACCOUNTS`，`views/providerview.c` 的 `ui_accounts_page`：每个供应商一张卡片，Claude Code、Codex 的订阅各一张（CLI 自己的登录和加的账号），API 按 `provider`（保存时记下的预设名）、否则按 URL 认出的预设、否则按主机名分组，卡片头的 ＋ 在这个供应商下再加一个）有“添加账号”（`CMD_AGENT_ACCOUNT`，`core/agent/accounts.c`：写 `agents.json`、建目录、把会话目录链接到来源 agent 的，换账号不用交接）。自测 PROFILES（`run.sh` 里单独的数据目录）。
 
 ## 供应商
 

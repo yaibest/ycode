@@ -266,7 +266,7 @@ void ui_mcp_page(cui_ctx *ui) {
     yyjson_val *root_v = yyjson_doc_get_root(MP.doc);
     const char *project = yyjson_get_str(yyjson_obj_get(root_v, "project"));
     kit_section_begin(ui, TR(mcp_library));
-    if (!MP.nlib) kit_text(ui, TR(mcp_none), .tone = KIT_TONE_DIM, .fill = true);
+    if (!MP.nlib) kit_setting_empty(ui, TR(mcp_none));
     library_rows(ui, yyjson_obj_get(root_v, "library"));
     kit_section_end(ui);
     cui_gap(ui, 8);

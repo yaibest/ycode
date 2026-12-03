@@ -700,7 +700,17 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 6) { shot("settings-keys"); ui_pref_set(PREF_LANGUAGE, 0); ui_settings_test_search("font"); phase = 7; break; }
             if (phase == 7) { phase = 8; break; }
             if (phase == 8) { found = ui_settings_test_rows(); shot("settings-search"); ui_settings_test_search(""); ui_settings_open(SET_PAGE_ABOUT); phase = 9; break; }
-            if (phase == 9) { shot("settings-about"); phase = 10; break; }   /* the app's icon over its name */
+            if (phase == 9) { shot("settings-about"); ui_settings_open(SET_PAGE_USAGE); phase = 10; break; }   /* the app's icon over its name */
+            /* the merged pages: a tab of Agents, Skills & MCP (ycode's own tools first), Git with its worktrees, a page found by name */
+            /* (each shot a step of its own: a shot is taken after the step's frame, so not with the next page opened) */
+            if (phase == 10) { shot("settings-agents-usage"); phase = 11; break; }
+            if (phase == 11) { if (S.shot_pending) break; ui_settings_open(SET_PAGE_MCP); phase = 12; break; }
+            if (phase == 12) { shot("settings-mcp-tab"); phase = 13; break; }
+            if (phase == 13) { if (S.shot_pending) break; ui_settings_open(SET_PAGE_STORAGE); phase = 14; break; }
+            if (phase == 14) { shot("settings-git"); phase = 15; break; }
+            if (phase == 15) { if (S.shot_pending) break; ui_settings_test_search("usage"); phase = 16; break; }
+            if (phase == 16) { shot("settings-search-page"); phase = 17; break; }
+            if (phase == 17) { if (S.shot_pending) break; ui_settings_test_search(""); phase = 18; break; }
             fprintf(stderr, "selftest: settings stored=%d rows=%d found=%d sticky=%d lang=%s shown=%d\n", stored, rows, found, ui_pref(PREF_STICKY),
                     yc_tr_tag(yc_tr_locale()), ui_settings_shown());
             ui_pref_set(PREF_STICKY, 1);
@@ -793,8 +803,10 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             bool have = ui_permissions_test_state(&full, owner, sizeof owner);
             if (phase == 0) { ui_settings_open(SET_PAGE_PERMISSIONS); since = yc_now(); phase = 1; break; }
             if (STILL_WAITING(!have, since, 10)) break;
-            if (phase == 1) { shot("settings-permissions"); phase = 2; S.step_t = yc_now() - 1.0; break; }   /* the card shown; closed next step */
-            fprintf(stderr, "selftest: perms shown=%d full_known=%d owner=%s\n", have, full == YC_PERM_GRANTED || full == YC_PERM_DENIED, owner[0] ? owner : "-");
+            static float wide = -1;
+            if (phase == 1) { if (yc_now() - since < 0.8) break; ui_settings_test_scroll(100000); phase = 2; break; }   /* (the card settled; its rows at the bottom of General) */
+            if (phase == 2) { wide = ui_settings_test_overflow(); shot("settings-permissions"); phase = 3; S.step_t = yc_now() - 1.0; break; }   /* closed next step */
+            fprintf(stderr, "selftest: perms shown=%d full_known=%d owner=%s wide=%.0f\n", have, full == YC_PERM_GRANTED || full == YC_PERM_DENIED, owner[0] ? owner : "-", wide);
             ui_settings_test_close();
             clear_env("YCODE_SELFTEST_PERMS");
             S.step_t = yc_now() - 1.6;
@@ -4520,7 +4532,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             break;
         }
         if (getenv("YCODE_SELFTEST_TERMRUN") && yc_now() - S.step_t > 1.5) {   /* split; a run configuration, confirmed once */
-            static int phase, runs, split, status = -1;
+            static int phase, runs, split, unsplit, status = -1;
             static bool asked, again;
             static double at;
             int64_t tt = ui_term_root();
@@ -4528,7 +4540,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 0) { M.term_open = true; at = yc_now(); phase = 1; break; }
             if (phase == 1) { runs = ui_term_test_runs(th); if (STILL_WAITING(runs <= 0, at, 8)) break; phase = 2; break; }
             if (phase == 2) { split = ui_term_test_split(th); phase = 3; S.step_t = yc_now() - 1.0; break; }
-            if (phase == 3) { shot("term-split"); phase = 4; break; }
+            if (phase == 3) { shot("term-split"); ui_term_test_close_pane(); phase = 31; break; }   /* closed while its canvas is built: painted, then freed */
+            if (phase == 31) { unsplit = ui_term_test_panes(th); phase = 4; break; }
             if (phase == 4) { asked = ui_term_test_run(th, "check"); ui_term_test_approve(); at = yc_now(); phase = 5; break; }
             if (phase == 5) {
                 int slot = ui_term_test_run_tab(th, "check");
@@ -4540,7 +4553,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             if (phase == 6) { shot("term-run"); phase = 61; break; }
             if (phase == 61) { again = ui_term_test_run(th, "check"); phase = 7; break; }   /* after the shot is taken */
-            fprintf(stderr, "selftest: termrun runs=%d split=%d asked=%d status=%d again_asked=%d\n", runs, split, asked, status, again);
+            fprintf(stderr, "selftest: termrun runs=%d split=%d unsplit=%d asked=%d status=%d again_asked=%d\n", runs, split, unsplit, asked, status, again);
             M.term_open = false;
             clear_env("YCODE_SELFTEST_TERMRUN");
             S.step_t = yc_now() - 1.6;

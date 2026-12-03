@@ -283,7 +283,8 @@ static bool reset_clicked;
 
 static void paint_setting_avatar(cui_ctx *ui, cui_rect r, void *user) { kit_paint_avatar(ui, user, r.x + r.w / 2, r.y + r.h / 2, r.w - 2); }
 
-bool kit_setting_begin_ex(cui_ctx *ui, const char *id, const char *label, const kit_setting_opts *o) {
+/* the rule between a section's rows, before every one but the first */
+static void section_rule(cui_ctx *ui) {
     if (SEC.rows++ > 0) {   /* an id each, counted over the frame: rules of one id in a page (CUI's warning) */
         static uint64_t frame;
         static int rules;
@@ -292,6 +293,26 @@ bool kit_setting_begin_ex(cui_ctx *ui, const char *id, const char *label, const 
         cui_canvas(ui, "kit-rule", CUI_FILL, CUI_PX(1), paint_rule, NULL, 0);
         cui_pop_id(ui);
     }
+}
+
+/* a section with nothing in it yet: one row as tall as a setting's, the sentence where a label would be (wrapping, muted) */
+void kit_setting_empty(cui_ctx *ui, const char *text) {
+    section_rule(ui);
+    cui_row(ui, .width = CUI_FILL, .min_height = ROW_H, .align = CUI_ALIGN_CENTER, .pad_left = INSET, .pad_right = INSET, .pad_top = 10, .pad_bottom = 10) {
+        kit_text(ui, text, .tone = KIT_TONE_MUTED, .fill = true);
+    }
+}
+
+/* a sentence about the section's rows, inside its box: padded as a row is, small and dim */
+void kit_section_note(cui_ctx *ui, const char *text) {
+    section_rule(ui);
+    cui_row(ui, .width = CUI_FILL, .pad_left = INSET, .pad_right = INSET, .pad_top = 10, .pad_bottom = 10) {
+        kit_text(ui, text, .small = true, .tone = KIT_TONE_DIM, .fill = true);
+    }
+}
+
+bool kit_setting_begin_ex(cui_ctx *ui, const char *id, const char *label, const kit_setting_opts *o) {
+    section_rule(ui);
     bool tall = o->description && *o->description;
     cui_push_id(ui, id);
     cui_row_begin(ui, &(cui_box){ .width = CUI_FILL, .height = o->height > 0 ? CUI_PX(o->height) : tall ? CUI_FIT : CUI_PX(ROW_H), .align = CUI_ALIGN_CENTER,

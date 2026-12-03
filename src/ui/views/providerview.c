@@ -608,11 +608,7 @@ void ui_accounts_page(cui_ctx *ui) {
         while (k < ncards && strcmp(names[k], nm)) k++;
         if (k == ncards && ncards < CARDS) snprintf(names[ncards++], sizeof names[0], "%s", nm);
     }
-    if (!ncards) kit_section(ui, NULL) {   /* a sentence, wrapped (a setting's label stays on one line) */
-        cui_column(ui, .width = CUI_FILL, .pad_left = 14, .pad_right = 14, .pad_top = 12, .pad_bottom = 12) {
-            kit_text(ui, TR(settings_providers_none), .fill = true);
-        }
-    }
+    if (!ncards) kit_section(ui, NULL) { kit_setting_empty(ui, TR(settings_providers_none)); }
     for (int k = 0; k < ncards; k++) {
         cui_push_id_int(ui, 100 + k);
         const ui_agent *first = NULL;

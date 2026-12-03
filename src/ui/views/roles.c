@@ -436,7 +436,7 @@ void ui_roles_page(cui_ctx *ui) {
     const ui_role *roles;
     int n = ui_roles(&roles);
     kit_section_begin(ui, TR(role_page_roles));
-    if (!n) kit_text(ui, TR(role_none), .tone = KIT_TONE_DIM, .fill = true);
+    if (!n) kit_setting_empty(ui, TR(role_none));
     for (int i = 0; i < n; i++) {
         const ui_role *r = &roles[i];
         const ui_agent *a = model_agent(r->agent);
@@ -468,8 +468,7 @@ void ui_roles_page(cui_ctx *ui) {
     cui_gap(ui, 16);
     /* each agent an implicit role: what it is good at, for the roster; whether it may be called */
     kit_section_begin(ui, TR(role_page_agents));
-    kit_text(ui, TR(role_agent_desc), .small = true, .tone = KIT_TONE_DIM, .fill = true);
-    cui_gap(ui, 4);
+    kit_section_note(ui, TR(role_agent_desc));
     if (agent_words_ver != RL.ver) {   /* the core's words, again when they change */
         agent_words_ver = RL.ver;
         for (int i = 0; i < M.nagents && i < AGENT_CHOICES; i++) {

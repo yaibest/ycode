@@ -6,8 +6,13 @@
  *
  * Most rows come from one table (ROWS): which page and section, the name and its description, the
  * setting (settings.h) and its control. The search field lists the rows whose name or description
- * has the query, grouped by page. A page that is more than rows (agents, shortcuts, about) builds
- * itself after its table rows; new pages add an entry to PAGES and either. */
+ * has the query, grouped by page, and the pages and tabs whose name has it. A page that is more than
+ * rows (agents, shortcuts, about) builds itself after its table rows; new pages add an entry to PAGES
+ * and either.
+ *
+ * The left column lists NAV, not PAGES: an entry shows one or more of the pages (SET_PAGE_*, the ids
+ * ui_settings_open takes), one after another (Editor and Files) or as tabs over the body, outside
+ * its scroll (Agents: CLIs, Accounts, Usage, Roles). */
 #include "ui/ui_internal.h"
 #include "os/autostart.h"
 #include <stdio.h>
@@ -43,11 +48,11 @@ static const row_def ROWS[] = {
     { SET_PAGE_GENERAL, TR_settings_group_chat, TR_settings_notify, TR_settings_notify_desc, PREF_NOTIFY, CTL_SWITCH },
     { SET_PAGE_GENERAL, TR_settings_group_chat, TR_settings_notify_failed, TR_settings_notify_failed_desc, PREF_NOTIFY_FAILED, CTL_SWITCH },
     { SET_PAGE_GENERAL, TR_settings_group_chat, TR_settings_notify_waiting, TR_settings_notify_waiting_desc, PREF_NOTIFY_WAITING, CTL_SWITCH },
-    { SET_PAGE_GENERAL, TR_settings_group_startup, TR_settings_login, TR_settings_login_desc, -1, CTL_LOGIN },
     { SET_PAGE_GENERAL, TR_settings_group_chat, TR_settings_density, TR_settings_density_desc, PREF_TOOL_DENSITY, CTL_SEGMENTED },
-    { SET_PAGE_AGENTS, TR_settings_group_agent_tools, TR_settings_agent_tools, TR_settings_agent_tools_desc, PREF_AGENT_TOOLS, CTL_SWITCH },
-    { SET_PAGE_AGENTS, TR_settings_group_agent_tools, TR_settings_named_no_ask, TR_settings_named_no_ask_desc, PREF_NAMED_NO_ASK, CTL_SWITCH },
-    { SET_PAGE_AGENTS, TR_settings_group_agent_tools, TR_settings_started_at_once, TR_settings_started_at_once_desc, PREF_STARTED_AT_ONCE, CTL_STEPPER },
+    { SET_PAGE_GENERAL, TR_settings_group_startup, TR_settings_login, TR_settings_login_desc, -1, CTL_LOGIN },
+    { SET_PAGE_MCP, TR_settings_group_agent_tools, TR_settings_agent_tools, TR_settings_agent_tools_desc, PREF_AGENT_TOOLS, CTL_SWITCH },
+    { SET_PAGE_MCP, TR_settings_group_agent_tools, TR_settings_named_no_ask, TR_settings_named_no_ask_desc, PREF_NAMED_NO_ASK, CTL_SWITCH },
+    { SET_PAGE_MCP, TR_settings_group_agent_tools, TR_settings_started_at_once, TR_settings_started_at_once_desc, PREF_STARTED_AT_ONCE, CTL_STEPPER },
     { SET_PAGE_APPEARANCE, TR_settings_group_theme, TR_settings_theme, -1, PREF_THEME, CTL_SEGMENTED },
     { SET_PAGE_APPEARANCE, TR_settings_group_theme, TR_settings_look_light, TR_settings_look_light_desc, -1, CTL_THEME_LIGHT },
     { SET_PAGE_APPEARANCE, TR_settings_group_theme, TR_settings_look_dark, TR_settings_look_dark_desc, -1, CTL_THEME_DARK },
@@ -95,22 +100,61 @@ static const struct { int title; const char *icon; } PAGES[SET_PAGES] = {
     [SET_PAGE_ABOUT] = { TR_settings_page_about, CUI_ICON_INFO },
 };
 
+/* the left column: each entry its pages (-1 ends), as tabs or one after another; `tab` the page a tab names
+ * (TR_*: the Agents page's own tab says "CLIs", not "Agents" again) */
+#define NAV_MAX_PAGES 4
+static const struct { int title; const char *icon; bool tabs; int pages[NAV_MAX_PAGES]; } NAV[] = {
+    { TR_settings_page_general, CUI_ICON_SLIDERS_HORIZONTAL, false, { SET_PAGE_GENERAL, SET_PAGE_PERMISSIONS, -1 } },
+    { TR_settings_page_appearance, CUI_ICON_PALETTE, false, { SET_PAGE_APPEARANCE, -1 } },
+    { TR_settings_page_editor, CUI_ICON_CODE, false, { SET_PAGE_EDITOR, SET_PAGE_FILES, -1 } },
+    { TR_settings_page_agents, CUI_ICON_SPARKLES, true, { SET_PAGE_AGENTS, SET_PAGE_ACCOUNTS, SET_PAGE_USAGE, SET_PAGE_ROLES } },
+    { TR_settings_page_terminal, CUI_ICON_SQUARE_TERMINAL, false, { SET_PAGE_TERMINAL, -1 } },
+    { TR_settings_page_skills_mcp, CUI_ICON_LAYERS, true, { SET_PAGE_SKILLS, SET_PAGE_MCP, -1 } },
+    { TR_settings_page_git, CUI_ICON_GIT_BRANCH, false, { SET_PAGE_GIT, SET_PAGE_STORAGE, -1 } },
+    { TR_settings_page_keys, CUI_ICON_KEYBOARD, false, { SET_PAGE_KEYS, -1 } },
+    { TR_settings_page_about, CUI_ICON_INFO, false, { SET_PAGE_ABOUT, -1 } },
+};
+#define NNAV ((int)(sizeof NAV / sizeof NAV[0]))
+
+static int nav_pages(int n) {
+    int k = 0;
+    while (k < NAV_MAX_PAGES && NAV[n].pages[k] >= 0) k++;
+    return k;
+}
+
+/* the entry that shows `page` (each page in exactly one) */
+static int nav_of(int page) {
+    for (int n = 0; n < NNAV; n++)
+        for (int k = 0; k < nav_pages(n); k++) if (NAV[n].pages[k] == page) return n;
+    return 0;
+}
+
+static int tab_title(int page) { return page == SET_PAGE_AGENTS ? TR_settings_tab_clis : PAGES[page].title; }
+
 static struct {
     bool open;
-    int page;
+    int page;                   /* SET_PAGE_*: the tab shown, or the entry's first page */
+    int tab[(int)(sizeof NAV / sizeof NAV[0])];   /* each tabbed entry's tab last shown (a page) */
     char query[128];
     bool focus_search;          /* the search field takes the keyboard next frame */
     int rows_built;             /* self test */
+    float jump, overflow;       /* self test: the body to scroll to (<0 none), its content wider than its view by */
 } V;
 
 void ui_settings_open(int page) {
-    if (page >= 0 && page < SET_PAGES) V.page = page;
+    if (page >= 0 && page < SET_PAGES) {
+        int n = nav_of(page);
+        V.page = NAV[n].tabs ? page : NAV[n].pages[0];
+        if (NAV[n].tabs) V.tab[n] = page;
+    }
     if (!V.open) { V.query[0] = 0; V.focus_search = true; }
     V.open = true;
 }
 
 bool ui_settings_shown(void) { return V.open; }
 int ui_settings_test_rows(void) { return V.rows_built; }
+void ui_settings_test_scroll(float y) { V.jump = y; }
+float ui_settings_test_overflow(void) { return V.overflow; }
 void ui_settings_test_search(const char *q) { snprintf(V.query, sizeof V.query, "%s", q ? q : ""); }
 void ui_settings_close(void) { V.open = false; }
 void ui_settings_test_close(void) { ui_settings_close(); }
@@ -845,18 +889,46 @@ static bool has_query(const char *text, const char *q) {
 static bool row_matches(int i, const char *q) {
     const row_def *r = &ROWS[i];
     return has_query(yc_tr(r->label), q) || (r->desc >= 0 && has_query(yc_tr(r->desc), q)) || has_query(yc_tr(r->section), q) ||
-           has_query(yc_tr(PAGES[r->page].title), q);
+           has_query(yc_tr(PAGES[r->page].title), q) || has_query(yc_tr(NAV[nav_of(r->page)].title), q);
+}
+
+/* "Agents › Usage": the entry's name, and the tab's or the page's when it is another */
+static void page_path(int page, char *out, size_t cap) {
+    int n = nav_of(page), title = NAV[n].tabs ? tab_title(page) : PAGES[page].title;
+    if (title == NAV[n].title) snprintf(out, cap, "%s", yc_tr(title));
+    else snprintf(out, cap, "%s \xe2\x80\xba %s", yc_tr(NAV[n].title), yc_tr(title));
+}
+
+/* the pages and tabs whose name has the query, each with a link to it (most of what is on them is not rows of the
+ * table: a merged page's name is how it is found) */
+static bool page_results(cui_ctx *ui, const char *q) {
+    bool open = false;
+    for (int page = 0; page < SET_PAGES; page++) {
+        int n = nav_of(page);
+        if (!has_query(yc_tr(PAGES[page].title), q) && !has_query(yc_tr(tab_title(page)), q) && !has_query(yc_tr(NAV[n].title), q)) continue;
+        if (!open) { kit_section_begin(ui, TR(settings_search_pages)); open = true; }
+        char path[160];
+        page_path(page, path, sizeof path);
+        cui_push_id_int(ui, page);
+        kit_setting_begin_ex(ui, "page-hit", path, &(kit_setting_opts){ 0 });
+        if (kit_link(ui, "go", TR(settings_search_go))) { ui_settings_open(page); V.query[0] = 0; }
+        kit_setting_end(ui);
+        cui_pop_id(ui);
+    }
+    if (open) { kit_section_end(ui); cui_gap(ui, GROUP_GAP); }
+    return open;
 }
 
 static void search_results(cui_ctx *ui, const char *q) {
-    bool any = false;
-    for (int page = 0; page < SET_PAGES; page++) {
+    bool any = page_results(ui, q);
+    for (int n = 0; n < NNAV; n++) {
         bool open = false;
-        for (int i = 0; i < NROWS; i++) {
-            if (ROWS[i].page != page || !row_matches(i, q)) continue;
-            if (!open) { kit_section_begin(ui, yc_tr(PAGES[page].title)); open = true; }
-            build_row(ui, i);
-        }
+        for (int k = 0; k < nav_pages(n); k++)
+            for (int i = 0; i < NROWS; i++) {
+                if (ROWS[i].page != NAV[n].pages[k] || !row_matches(i, q)) continue;
+                if (!open) { kit_section_begin(ui, yc_tr(NAV[n].title)); open = true; }
+                build_row(ui, i);
+            }
         if (open) { kit_section_end(ui); cui_gap(ui, GROUP_GAP); any = true; }
     }
     int before = V.rows_built;
@@ -867,15 +939,48 @@ static void search_results(cui_ctx *ui, const char *q) {
 
 /* ---- the card ---- */
 
+static void page_body(cui_ctx *ui, int page) {
+    table_rows(ui, page);
+    if (page == SET_PAGE_AGENTS) agents_page(ui);
+    else if (page == SET_PAGE_ACCOUNTS) accounts_page(ui);
+    else if (page == SET_PAGE_PERMISSIONS) ui_permissions_page(ui);
+    else if (page == SET_PAGE_KEYS) keys_page(ui, NULL);
+    else if (page == SET_PAGE_STORAGE) ui_storage_page(ui);
+    else if (page == SET_PAGE_USAGE) ui_usage_page(ui);
+    else if (page == SET_PAGE_ROLES) ui_roles_page(ui);
+    else if (page == SET_PAGE_SKILLS) ui_skills_page(ui);
+    else if (page == SET_PAGE_MCP) ui_mcp_page(ui);
+    else if (page == SET_PAGE_ABOUT) about_page(ui);
+}
+
+/* a tabbed entry's tabs, under the breadcrumb and outside the body's scroll (always seen) */
+static void tabs(cui_ctx *ui, int n) {
+    const char *labels[NAV_MAX_PAGES];
+    int np = nav_pages(n), at = 0;
+    for (int k = 0; k < np; k++) {
+        labels[k] = yc_tr(tab_title(NAV[n].pages[k]));
+        if (NAV[n].pages[k] == V.page) at = k;
+    }
+    cui_row(ui, .width = CUI_FILL, .pad_left = BODY_PAD, .pad_right = BODY_PAD, .pad_bottom = 12) {
+        cui_push_id_int(ui, n);
+        if (kit_segmented(ui, "settings-tabs", labels, np, &at)) { V.page = NAV[n].pages[at]; V.tab[n] = V.page; }
+        cui_pop_id(ui);
+    }
+}
+
 static void nav(cui_ctx *ui, bool searching) {
     cui_row(ui, .width = CUI_FILL, .height = CUI_PX(HEADER_H), .align = CUI_ALIGN_CENTER) {
         bool focused = false;
         kit_search_field(ui, "settings-search", V.query, sizeof V.query, TR(settings_search_placeholder), V.focus_search, &focused);
         V.focus_search = false;
     }
-    for (int i = 0; i < SET_PAGES; i++) {
-        cui_push_id_int(ui, i);
-        if (kit_nav_item(ui, "page", yc_tr(PAGES[i].title), PAGES[i].icon, i == V.page && !searching)) { V.page = i; V.query[0] = 0; }
+    int cur = nav_of(V.page);
+    for (int n = 0; n < NNAV; n++) {
+        cui_push_id_int(ui, n);
+        if (kit_nav_item(ui, "page", yc_tr(NAV[n].title), NAV[n].icon, n == cur && !searching)) {
+            if (n != cur) V.page = NAV[n].tabs && V.tab[n] ? V.tab[n] : NAV[n].pages[0];
+            V.query[0] = 0;
+        }
         cui_pop_id(ui);
         cui_gap(ui, 4);
     }
@@ -890,25 +995,21 @@ void ui_settings_window(cui_ctx *ui) {
             kit_side_panel(ui, NAV_W) { nav(ui, searching); }
             cui_column(ui, .width = CUI_FILL, .height = CUI_FILL) {
                 cui_row(ui, .width = CUI_FILL, .height = CUI_PX(HEADER_H), .align = CUI_ALIGN_CENTER, .pad_left = BODY_PAD, .pad_right = 12) {
-                    kit_breadcrumb(ui, TR(settings_title), searching ? TR(settings_search_results) : yc_tr(PAGES[V.page].title));
+                    char path[160];
+                    page_path(V.page, path, sizeof path);
+                    kit_breadcrumb(ui, TR(settings_title), searching ? TR(settings_search_results) : path);
                     if (kit_tool(ui, "settings-close", KIT_TOOL_CLOSE, false, true, 0, TR(settings_close), UI_BUTTON, UI_BUTTON)) V.open = false;
                 }
+                int n = nav_of(V.page);
+                if (!searching && NAV[n].tabs) tabs(ui, n);
+                if (V.jump > 0) { cui_scroll_jump(ui, "settings-body", V.jump); V.jump = 0; }
+                cui_scroll_info si = cui_scroll_get(ui, "settings-body");
+                V.overflow = si.content_w > si.view_w + 0.5f ? si.content_w - si.view_w : 0;
                 cui_scroll(ui, .id = "settings-body", .width = CUI_FILL, .height = CUI_FILL) {
                     cui_column(ui, .width = CUI_FILL, .pad_left = BODY_PAD, .pad_right = BODY_PAD, .pad_bottom = 24) {
                         if (searching) search_results(ui, q);
-                        else {
-                            table_rows(ui, V.page);
-                            if (V.page == SET_PAGE_AGENTS) agents_page(ui);
-                            else if (V.page == SET_PAGE_ACCOUNTS) accounts_page(ui);
-                            else if (V.page == SET_PAGE_PERMISSIONS) ui_permissions_page(ui);
-                            else if (V.page == SET_PAGE_KEYS) keys_page(ui, NULL);
-                            else if (V.page == SET_PAGE_STORAGE) ui_storage_page(ui);
-                            else if (V.page == SET_PAGE_USAGE) ui_usage_page(ui);
-                            else if (V.page == SET_PAGE_ROLES) ui_roles_page(ui);
-                            else if (V.page == SET_PAGE_SKILLS) ui_skills_page(ui);
-                            else if (V.page == SET_PAGE_MCP) ui_mcp_page(ui);
-                            else if (V.page == SET_PAGE_ABOUT) about_page(ui);
-                        }
+                        else if (NAV[n].tabs) page_body(ui, V.page);
+                        else for (int k = 0; k < nav_pages(n); k++) page_body(ui, NAV[n].pages[k]);
                     }
                 }
             }

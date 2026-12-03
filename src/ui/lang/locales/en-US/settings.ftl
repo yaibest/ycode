@@ -20,6 +20,12 @@ settings-page-terminal = Terminal
 settings-page-git = Git
 settings-page-keys = Shortcuts
 settings-page-about = About
+settings-page-skills-mcp = Skills & MCP
+# the Agents page's first tab: the CLIs ycode knows and the ACP agents added
+settings-tab-clis = CLIs
+# search: the pages and tabs whose name has the query
+settings-search-pages = Pages
+settings-search-go = Open
 
 ## Groups
 
@@ -283,7 +289,9 @@ usage-window-other = { $name } window
 usage-resets-days = Resets in { $d } d { $h } h ({ $at })
 usage-resets-hours = Resets in { $h } h { $m } min ({ $at })
 usage-resets-minutes = Resets in { $m } min ({ $at })
-usage-none-yet = Not reported yet. It shows up after this agent's next reply (API keys have no limits to report).
+usage-group-waiting = Not reported yet
+usage-waiting = After its next reply
+usage-waiting-note = An agent on an API key has no usage limits to report.
 usage-no-agents = No Claude or Codex agent set up: other agents do not report usage limits.
 settings-wt-clean = Clean up worktrees after (days)
 settings-wt-location = Where worktrees go

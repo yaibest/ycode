@@ -20,6 +20,10 @@ settings-page-terminal = 终端
 settings-page-git = Git
 settings-page-keys = 快捷键
 settings-page-about = 关于
+settings-page-skills-mcp = 技能与 MCP
+settings-tab-clis = CLI
+settings-search-pages = 页面
+settings-search-go = 打开
 
 ## 组
 
@@ -277,7 +281,9 @@ usage-window-other = { $name } 窗口
 usage-resets-days = { $d } 天 { $h } 小时后重置（{ $at }）
 usage-resets-hours = { $h } 小时 { $m } 分钟后重置（{ $at }）
 usage-resets-minutes = { $m } 分钟后重置（{ $at }）
-usage-none-yet = 还没有报告。这个 agent 下一次回复后就会显示（用 API key 的没有额度可报）。
+usage-group-waiting = 还没有报告
+usage-waiting = 下一次回复后显示
+usage-waiting-note = 用 API key 的 agent 没有额度可报。
 usage-no-agents = 没有设置 Claude 或 Codex 的 agent：其他 agent 不报告额度。
 settings-wt-clean = 多少天后清理工作树
 settings-wt-location = 工作树放在哪

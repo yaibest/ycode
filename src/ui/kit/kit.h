@@ -308,6 +308,10 @@ void kit_section_end(cui_ctx *ui);
 typedef struct kit_setting_opts { int _; const char *description; bool reset; float height; const kit_avatar *avatar; } kit_setting_opts;   /* avatar: before the label (a role's row) */
 bool kit_setting_begin_ex(cui_ctx *ui, const char *id, const char *label, const kit_setting_opts *o);
 bool kit_setting_end(cui_ctx *ui);
+/* inside a section, never a bare kit_text (it would touch the box's edges): a section with no rows says so in
+ * kit_setting_empty (a row's height, muted); a sentence about its rows is kit_section_note (padded as a row, dim) */
+void kit_setting_empty(cui_ctx *ui, const char *text);
+void kit_section_note(cui_ctx *ui, const char *text);
 
 /* a row of a page list (the settings window's left column): a CUI icon (CUI_ICON_*, NULL none) and
  * the name, 32 high; the current page filled, a hovered one lighter; true when clicked */

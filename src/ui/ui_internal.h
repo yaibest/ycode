@@ -408,6 +408,8 @@ int ui_term_test_add(int64_t root);             /* self test */
 int ui_term_test_tabs(int64_t root);
 void ui_term_test_close_active(int64_t root);
 void ui_term_test_click_close(void);
+void ui_term_test_close_pane(void);   /* self test: the last pane closed by its bar's ×, its canvas already built that frame */
+int ui_term_test_panes(int64_t root);   /* panes in the tab in front */
 void ui_term_test_maximize(bool on);
 unsigned long ui_term_test_resizes(void);   /* grid resizes so far, every terminal's (they wait for a size to hold) */   /* self test: the active tab closed as its button does */
 float ui_term_test_split_y(cui_ctx *ui, float *height);

@@ -63,6 +63,7 @@ static panel_state panels[MAX_PANELS];
 static int npanels;
 static bool maximized;
 static bool test_close;   /* self test: close the active tab the way its button does, in the header */
+static bool test_close_pane;   /* self test: close the last pane the way its bar's × does, after every pane is built */
 
 /* the run configuration waiting for the user's yes */
 static struct { bool open; int64_t root; run_config run; char key[17]; } ASK;
@@ -513,6 +514,7 @@ static void panes(cui_ctx *ui, panel_state *s, float height) {
             cui_pop_id(ui);
         }
     }
+    if (test_close_pane) { close = tab->npanes - 1; test_close_pane = false; }
     if (close >= 0) close_pane(s, s->active, close);
 }
 
@@ -597,6 +599,8 @@ int ui_term_test_run_tab(int64_t root, const char *name) {   /* the slot of a co
     return at >= 0 ? s->tabs[at].panes[0] : -1;
 }
 void ui_term_test_click_close(void) { test_close = true; }
+void ui_term_test_close_pane(void) { test_close_pane = true; }
+int ui_term_test_panes(int64_t root) { panel_state *s = panel_of(root, false); return s && s->n ? s->tabs[s->active].npanes : 0; }
 void ui_term_test_maximize(bool on) { maximized = on; }
 void ui_term_test_close_active(int64_t root) { panel_state *s = panel_of(root, false); if (s && s->n) close_tab(s, s->active); }
 /* the folders no project or thread is on any more: their panels and emulators go (the core ends their
