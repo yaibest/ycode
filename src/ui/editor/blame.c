@@ -13,7 +13,8 @@
 #define BLAME_HUNKS 4096        /* a changed document with more changed blocks than this: not mapped */
 #define BLAME_TEXT 160          /* bytes of the line's text */
 
-static struct { const void *text; unsigned long ver; int32_t *map; int n; bool ok; } MAP;   /* document line -> disk line */
+/* document line -> disk line, for the text (and the document's id: a closed file's text address may be the next one's) */
+static struct { const void *text; uint64_t uid; unsigned long ver; int32_t *map; int n; bool ok; } MAP;
 
 /* the disk's line of the document's line ln; -1 changed since, or not known */
 static int disk_line(size_t ln) {
@@ -21,9 +22,10 @@ static int disk_line(size_t ln) {
     size_t lines = yc_text_lines(D.text);
     if (!D.base || lines > BLAME_MAP_LINES) return -1;
     unsigned long v = yc_history_version(D.hist);
-    if (MAP.text != (const void *)D.text || MAP.ver != v) {
+    if (MAP.text != (const void *)D.text || MAP.uid != ed_doc_uid() || MAP.ver != v) {
         if (yc_now() - D.edit_at < BLAME_SETTLE) { cui_request_wakeup(D.ui, (float)BLAME_SETTLE); return -1; }   /* (edit_at is yc_now's, fold.c) */
         MAP.text = D.text;
+        MAP.uid = ed_doc_uid();
         MAP.ver = v;
         MAP.ok = false;
         size_t n = 0;
