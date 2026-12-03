@@ -134,6 +134,7 @@ typedef struct {
     int64_t updated;              /* when it last worked (Unix seconds): the session view's "Recent" */
     bool at_bottom;               /* the chat was scrolled to the end last frame */
     float scroll_off, view_h, view_w;   /* how far the chat is scrolled (where it jumps to, this frame), its visible size */
+    float pane_h;                 /* last frame: the conversation and all under it (composer, bars): what their sizes are a part of */
     bool jumped;                  /* this frame's scroll_off is a jump's: no anchor */
     float view_top;               /* last frame: the chat's top on screen (its scroll anchor is the first item below it) */
     unsigned chat_frame;          /* frames of its chat built */

@@ -1127,6 +1127,13 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -Eq "selftest: scrollhold frames=[1-9][0-9]* downs=0 worst=0 end=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    a followed turn never moves back down"
 else echo "FAIL  a followed turn never moves back down"; grep "selftest: scrollhold\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+# the composer at its tallest and the tray of background tasks opened: neither flips between two heights each frame (the
+# composer's room was a part of the conversation's height, which its own height changes), the conversation keeps 160
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_TRAYLOOP=1 "$BIN" 2>&1)
+if grep -q "selftest: trayloop composer_moves=0 view_moves=0 roomy=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    a tall composer and an open tray hold still"
+else echo "FAIL  a tall composer and an open tray hold still"; grep "selftest: trayloop\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # C7: a turn of 1200 tool calls, the run ended right after it: the flushes write 500 a step, shutdown the rest; all
 # of them in the database after (sqlite3 counts them)
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
