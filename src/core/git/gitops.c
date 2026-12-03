@@ -298,7 +298,7 @@ char *yc_git_stage_text(const char *repo, const char *path, const char *text, co
     char *err = NULL;
     if (ok) {
         char *hash[] = { "git", "hash-object", "-w", "--no-filters", "--", tmp, NULL };
-        if (yc_run(repo, hash, NULL, &out, 1 << 10) != 0 || !out) err = yc_strdup("git hash-object failed");
+        if (yc_run(repo, hash, NULL, &out, 1 << 10) != 0 || !out) err = yc_t("core-git-step-failed", "hash-object", NULL);
     } else err = yc_t("core-write-failed", tmp, NULL);
     remove(tmp);
     free(tmp);
@@ -451,22 +451,22 @@ char *yc_git_checkpoint(const char *repo, const char *ref, const char *index_pat
     char *rt_empty[] = { "git", "read-tree", "--empty", NULL };
     char **rt = !has_head ? rt_empty : keep && yc_file_exists(index_path) ? rt_keep : rt_head;
     if (yc_run(repo, rt, env, NULL, 0) != 0) {
-        if (rt != rt_keep) { err = yc_strdup("git read-tree failed"); goto done; }
+        if (rt != rt_keep) { err = yc_t("core-git-step-failed", "read-tree", NULL); goto done; }
         remove(index_path);   /* the kept one unreadable (another git's version, broken): from nothing, as before */
-        if (yc_run(repo, rt_head, env, NULL, 0) != 0) { err = yc_strdup("git read-tree failed"); goto done; }
+        if (yc_run(repo, rt_head, env, NULL, 0) != 0) { err = yc_t("core-git-step-failed", "read-tree", NULL); goto done; }
     }
     char *add[] = { "git", "add", "-A", "--", ".", NULL };
-    if (yc_run(repo, add, env, NULL, 0) != 0) { err = yc_strdup("git add failed"); goto done; }
+    if (yc_run(repo, add, env, NULL, 0) != 0) { err = yc_t("core-git-step-failed", "add", NULL); goto done; }
     char *wt[] = { "git", "write-tree", NULL };
-    if (yc_run(repo, wt, env, &out, 4096) != 0 || !out) { err = yc_strdup("git write-tree failed"); goto done; }
+    if (yc_run(repo, wt, env, &out, 4096) != 0 || !out) { err = yc_t("core-git-step-failed", "write-tree", NULL); goto done; }
     char *tree = trim_line(out);
     char *ct_head[] = { "git", "commit-tree", tree, "-p", "HEAD", "-m", "ycode checkpoint", NULL };
     char *ct_root[] = { "git", "commit-tree", tree, "-m", "ycode checkpoint", NULL };
     char *commit = NULL;
-    if (yc_run(repo, has_head ? ct_head : ct_root, env, &commit, 4096) != 0 || !commit) { free(commit); err = yc_strdup("git commit-tree failed"); goto done; }
+    if (yc_run(repo, has_head ? ct_head : ct_root, env, &commit, 4096) != 0 || !commit) { free(commit); err = yc_t("core-git-step-failed", "commit-tree", NULL); goto done; }
     trim_line(commit);
     char *ur[] = { "git", "update-ref", (char *)ref, commit, NULL };
-    if (yc_run(repo, ur, env, NULL, 0) != 0) err = yc_strdup("git update-ref failed");
+    if (yc_run(repo, ur, env, NULL, 0) != 0) err = yc_t("core-git-step-failed", "update-ref", NULL);
     free(commit);
 done:
     free(out);
@@ -479,7 +479,7 @@ char *yc_git_changes_between(const char *repo, const char *a, const char *b, yc_
     char *argv[] = { "git", "diff", "--name-status", "-z", "--no-renames", (char *)a, (char *)b, NULL };
     char *out = NULL;
     size_t n = 0;
-    if (yc_run_bytes(repo, argv, &out, &n, 8u << 20) != 0 || !out) { free(out); return yc_strdup("git diff failed"); }
+    if (yc_run_bytes(repo, argv, &out, &n, 8u << 20) != 0 || !out) { free(out); return yc_t("core-git-step-failed", "diff", NULL); }
     yc_git_entry *e = malloc(sizeof *e * YC_DIFF_MAX_FILES);
     int count = yc_git_parse_name_status(out, n, e, YC_DIFF_MAX_FILES);
     for (int i = 0; i < count; i++) {

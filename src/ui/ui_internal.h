@@ -26,6 +26,7 @@
  *     syncolor.c  syntax colors: the lexer's tokens as CUI spans
  *     thumbs.c    thumbnails of pasted pictures for the composer's chips (Wuffs, cropped and scaled small)
  *     pictures.c  pictures of a folder (a Markdown file's) as textures, from RK_IMAGE's pixels, within a budget
+ *     userthemes.c  the user's own themes (RK_THEMES): parsed, added to the registry, the broken ones kept with why
  *   views/        the parts of the window
  *     chrome.c    the window's frame (Winc's): the cards, top bars, view switch, status bar
  *     sidebar.c   the sidebar: the project button, then the view (files, search, git), the threads panel at its foot
@@ -35,7 +36,7 @@
  *     bots.c        bots: the dialog that makes one, its draft opened once its folder is there; its automations; the tray started
  *     botmemory.c   a bot's memory: the lines waiting for the owner, the facts (edited, forgotten), the changes (undone)
  *     botpage.c     the bot page: its conversation beside its panel (chats, activity, memory, automations, settings)
- *   tray/tray.c     ycode-tray, a program of its own (base, proto, os, lang, the socket link; no CUI): the menu bar item
+ *     roles.c     bots (a role in the code): RK_ROLES, the settings' Bots page, a bot's dialog
  *     threadlist.c  the thread list: waiting ones pinned (answered in place), then each project's newest
  *     files.c     the files panel: the folder tree and a preview
  *     searchview.c  the sidebar's search across the folder (core/fs/search.c)
@@ -53,6 +54,10 @@
  *     settingsview.c  the settings window (⌘,): pages at the left, their groups of settings at the right (Winc's)
  *     providerview.c  the Agent page's providers and the dialog that adds or changes one (its models fetched, ticked)
  *     permsview.c the settings' Permissions page: what the system lets ycode reach (RK_PERMS), how to give the rest
+ *     mcpview.c   the settings' MCP page: ycode's servers, Claude Code's own (importable), the repository's .mcp.json (RK_MCP)
+ *     skillsview.c  the settings' Skills page: every skill on disk, who sees it, a link or not (RK_SKILLS)
+ *     storageview.c the settings' Storage page: the worktrees ycode made, their size, kept, deleted, restored
+ *     usageview.c the settings' Usage page: each Claude or Codex agent's usage limits as it last said them
  *   editor/       the editor
  *     editor.c    text, caret, selection, undo, saving, the frame (S1: split, editor_internal.h shares the document type)
  *     find.c      the find bar and its matches, replace
@@ -67,10 +72,11 @@
  *     docsync.c   a file changing on disk: one undoable step, merged with unsaved edits
  *     nav.c       go to definition, find usages
  *     mdpreview.c the Markdown preview: the text 880 at most, centered; its outline (dashes, a list on hover, pinned)
+ *     analysis.c  the editor's own thread: a large document's blocks, symbols and find matches from a snapshot (no CUI)
  *   term/         terminals
- *     term.c      the terminal emulators (libghostty-vt), drawn cell by cell
- *     png.c       PNG decoding for the terminal's Kitty images (Wuffs)
+ *     term.c      the terminal emulators (libghostty-vt), drawn cell by cell; Kitty images' PNG by media/image.c
  *     termpanel.c the terminal panel across the window: a root's terminals (shared by its threads), a tab each, maximize, hide
+ *   tray/tray.c   ycode-tray, a program of its own (base, proto, os, lang, the socket link; no CUI): the menu bar item
  *   test/         selftest.c (YCODE_SELFTEST*), bench.c (YCODE_BENCH)
  *
  * Every part reads the read model (M) and acts only through actions.c. ui/ never includes

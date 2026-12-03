@@ -62,7 +62,7 @@ static void account_work(void *u) {
     size_t len = 0;
     char *json = yc_read_file(j->path, AGENTS_JSON_MAX, &len);
     yyjson_doc *d = json ? yyjson_read(json, len, 0) : NULL;
-    if (json && !yyjson_is_arr(yyjson_doc_get_root(d))) { j->err = yc_strdup("agents.json is not a list: fix it by hand first."); goto out; }
+    if (json && !yyjson_is_arr(yyjson_doc_get_root(d))) { j->err = yc_strdup(YC_T("core-agents-json-not-list")); goto out; }
     yyjson_mut_doc *md = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *arr = yyjson_mut_arr(md);
     size_t i, n;
