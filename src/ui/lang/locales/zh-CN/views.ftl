@@ -3,6 +3,7 @@
 start-add-project = 添加项目文件夹
 tabs-more = 还有 { $n } 个
 code-show-all = 显示全部 { $n } 行
+code-show-less = 收起
 composer-search-models = 搜索模型
 composer-no-models = 没有匹配的模型
 composer-no-agent-found = PATH 中没有找到 Agent

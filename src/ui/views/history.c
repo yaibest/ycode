@@ -111,8 +111,9 @@ static struct {
     commit_row rows[LOG_ROWS];
     int n;
     char shown[48];             /* the commit whose patch is shown, "" the list */
-    uint64_t patch_ver;
-    const char *patch;          /* the resource's text (held by the registry while used) */
+    uint64_t patch_ver, patch_epoch;
+    char patch_of[48];          /* the commit the lines were indexed for (each commit's versions start at 1) */
+    const char *patch;          /* the resource's text, set again each frame from the one used (a kept one may be freed) */
     int lines[PATCH_LINES + 1]; /* each line's start */
     int nlines;
     char drop[24];              /* F7's stash: the one whose Drop was clicked once (a second click drops it) */
@@ -148,9 +149,12 @@ static void decode_log(const ui_res *r) {
 }
 
 static void index_patch(const ui_res *r) {
-    if (!r->blob || r->ver == H.patch_ver) return;
+    if (!r->blob) return;
+    H.patch = r->blob;   /* this frame's: the lines' offsets are into it */
+    if (r->ver == H.patch_ver && ui_res_epoch() == H.patch_epoch && !strcmp(H.patch_of, H.shown)) return;
     H.patch_ver = r->ver;
-    H.patch = r->blob;
+    H.patch_epoch = ui_res_epoch();
+    snprintf(H.patch_of, sizeof H.patch_of, "%s", H.shown);
     H.nlines = 0;
     const char *s = r->blob;
     H.lines[H.nlines++] = 0;

@@ -69,8 +69,9 @@ void ask_agent(void) {
  * folder (as ask_agent finds it), each "path:line: what  `the line`"; not sent: the person reads it first */
 #define FIX_MAX 20   /* problems in the message; past them "and N more" */
 bool ed_fix_problems(void) {
-    int n = 0;
-    for (int k = 0; k < D.nsp; k++) n += D.sp[k].level <= YC_PROB_WARNING;
+    int n = 0, nsp;
+    const yc_problem *sp = ed_problems(&nsp);
+    for (int k = 0; k < nsp; k++) n += sp[k].level <= YC_PROB_WARNING;
     if (!D.text || !n) return false;
     ui_thread *t = M.selected > 0 ? model_thread(M.selected) : NULL;
     if (t && t->root != D.root) t = NULL;
@@ -88,8 +89,8 @@ bool ed_fix_problems(void) {
     yc_buf_puts(&b, head);
     free(head);
     int shown = 0;
-    for (int k = 0; k < D.nsp && shown < FIX_MAX; k++) {
-        const yc_problem *p = &D.sp[k];
+    for (int k = 0; k < nsp && shown < FIX_MAX; k++) {
+        const yc_problem *p = &sp[k];
         if (p->level > YC_PROB_WARNING) continue;
         char code[200] = "";
         if (p->line < yc_text_lines(D.text)) {

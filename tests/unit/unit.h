@@ -18,6 +18,7 @@ void unit_rmtree(const char *dir);
 #define CHECK(cond) do { unit_checks++; if (!(cond)) { unit_failures++; printf("  FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); } } while (0)
 
 void test_regex(void);
+void test_tooldetail(void);
 void test_fonts(void);
 void test_theme(void);
 void test_icons(void);

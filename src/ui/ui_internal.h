@@ -46,6 +46,7 @@
  *     panes.c     the main card's split tree of panes: dividers, drop to split, which tab each pane shows
  *     chat.c      the conversation: header, items (virtualized), turn controls
  *     codeblock.c the conversation's code blocks: the editor's colors on group_bg, copy on hover, long ones folded
+ *     toolview.c  a tool call's detail (core/agent/tooldetail.h) drawn: a command whole, an edit's diffs; the approval card's too
  *     diagram.c   ```mermaid diagrams drawn from diagram/'s scenes, in the preview and the conversation
  *     composer.c  the message box and the agent / mode / model pickers
  *     picker.c    quick open (⌘P), the command palette and go to line (text/fuzzy.c ranks)
@@ -653,6 +654,33 @@ void ui_bench_file_opened(double at);
 /* codeblock.c: a code block in the conversation (fold: lines shown before "Show all", 0 all) */
 void ui_code_view(cui_ctx *ui, const char *id, const char *lang, const char *code, int len, int fold);
 bool ui_markdown_code(cui_ctx *ui, void *user, const char *lang, const char *code, int len, int index);   /* cui_markdown's code_block */
+/* views/toolview.c: a tool's detail (its item's, core/agent/tooldetail.h). The summary's strings point into a parse
+ * kept for the item's version: use them this frame. False: the item has none */
+typedef struct {
+    const char *about, *line;      /* the agent's words for it; the command */
+    bool exit_known, interrupted;
+    int exit;
+    long ms;                       /* -1 not known */
+    int files, diffs, added, removed;
+    const char *read_path;         /* a read: its file, from its first line (1 based; 0 not said), lines of total (0 not said) */
+    long read_from, read_lines, read_total;
+    const char *pattern, *search_in; /* a search: what for, where; found its files (-1 not said) */
+    long found;
+    const char *url, *query;       /* a fetch: its url or a web search's query, its status (0 not said) */
+    int code;
+} ui_tool_summary;
+bool ui_tool_sum(const ui_thread *t, const ui_item *it, ui_tool_summary *s);
+/* its card opened: the command whole, each file's diff (false: nothing to draw from it, draw the raw input). *output_too:
+ * the tool's own output goes under it too (not under an edit's diff, unless it failed) */
+bool ui_tool_body(cui_ctx *ui, const ui_thread *t, const ui_item *it, bool *output_too);
+bool ui_tool_ask_body(cui_ctx *ui, const ui_thread *t, const ui_item *it);   /* the approval card's: the command or the diffs */
+/* a tool's input as rows of name and value (an MCP tool's arguments), when it is a JSON object; false otherwise */
+bool ui_tool_input(cui_ctx *ui, const ui_thread *t, const ui_item *it);
+void ui_tool_test_counts(int *cmds, int *diffs, int *asks);                  /* self test: bodies drawn from a detail, so far */
+void ui_tool_test_more(int *reads, int *searches, int *fetches, int *inputs); /* self test: and these */
+float ui_tool_test_cmd_width(void);                                          /* self test: the widest command block laid out */
+void ui_chat_test_open_tools(bool on);   /* self test: every tool row open */
+const char *ui_chat_test_detail_row(void);   /* self test: the last row whose words came from its detail */
 /* views/diagram.c: a ```mermaid diagram drawn (false: a kind not drawn, or it does not parse: the block stays code);
  * max_w 0: the width there is */
 bool ui_mermaid_view(cui_ctx *ui, const char *id, const char *code, int len, float max_w);
@@ -704,6 +732,8 @@ void ui_composer_test_open_models(const char *query);   /* the model menu opened
 int ui_composer_test_slash(void);                           /* rows of the "/" list last frame */
 void ui_composer_test_paste_png(ui_thread *t, unsigned char *png, size_t n);
 void ui_composer_test_paste_raw(ui_thread *t, unsigned char *raw, size_t n, int format);   /* U19: CUI_CLIP_* bytes */
+int ui_composer_test_mention_who(void);              /* composer.c, self test: roles and agents in the @ list */
+bool ui_composer_test_mention_accept(ui_thread *t);   /* composer.c, self test: Return taken by the @ list */
 void ui_composer_test_send(ui_thread *t);                                        /* as the send button */   /* a picture as pasted (png handed over) */            /* composer.c: "model · level" as last built */
 int ui_chat_test_driven_rows(void);   /* self test: the activity bar's rows of driven threads built last frame */
 int ui_chat_test_sub_list(void);   /* self test: rows of the panel's children list built last frame (J19) */

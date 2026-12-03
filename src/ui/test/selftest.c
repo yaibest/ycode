@@ -328,10 +328,36 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (!S.frames) snprintf(ui_draft(t), UI_DRAFT_CAP, "Look at @%s", getenv("YCODE_SELFTEST_MENTION"));
             if (yc_now() - S.step_t > 2.5 && !S.frames) { shot("01-mention"); S.frames = 1; }
             else if (yc_now() - S.step_t > 2.8 && S.frames == 1) { ui_composer_test_send(t); S.frames = 2; }
-            if (yc_now() - S.step_t > 3.2) {
+            if (yc_now() - S.step_t > 3.2 && S.frames == 2) {
                 size_t n = strlen(ui_draft(t));
                 bool picked = !strncmp(ui_draft(t), "Look at @", 9) && n > 10 && ui_draft(t)[n - 1] == ' ' && strcmp(ui_draft(t) + 9, getenv("YCODE_SELFTEST_MENTION"));
                 fprintf(stderr, "selftest: mention picked=%d [%s]\n", picked, ui_draft(t));
+                snprintf(ui_draft(t), UI_DRAFT_CAP, "@");   /* a bare @: the roles and agents, then the files */
+                S.frames = 3;
+            }
+            else if (yc_now() - S.step_t > 3.6 && S.frames == 3) {
+                shot("02-mention-bare");
+                fprintf(stderr, "selftest: mention bare who=%d\n", ui_composer_test_mention_who());
+                S.frames = 6;
+            }
+            else if (yc_now() - S.step_t > 3.8 && S.frames == 6) {
+                /* then an agent's name typed (its row up in the list) and the message after it: the list closes,
+                 * Return sends, not the stale row cutting the draft back to "@Name " */
+                const ui_agent *a = model_agent(t->agent);
+                snprintf(ui_draft(t), UI_DRAFT_CAP, "@%.*s", a && a->name ? (int)strcspn(a->name, " ") : 1, a && a->name ? a->name : "x");   /* (its first word: the query ends at a space) */
+                S.frames = 5;
+            }
+            else if (yc_now() - S.step_t > 4.2 && S.frames == 5) {
+                shot("03-mention-agent");
+                size_t n = strlen(ui_draft(t));
+                snprintf(ui_draft(t) + n, UI_DRAFT_CAP - n, " please have a look");
+                S.frames = 4;
+            }
+            else if (yc_now() - S.step_t > 4.5 && S.frames == 4) {
+                char before[256];
+                snprintf(before, sizeof before, "%s", ui_draft(t));
+                bool took = ui_composer_test_mention_accept(t);
+                fprintf(stderr, "selftest: mention stale-who sends=%d [%s]\n", !took && !strcmp(before, ui_draft(t)), ui_draft(t));
                 clear_env("YCODE_SELFTEST_MENTION"); ui_draft(t)[0] = 0; S.frames = 0; S.step_t = yc_now();
             }
             break;
@@ -3709,12 +3735,25 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         }
         if (getenv("YCODE_SELFTEST_LINT") && yc_now() - S.step_t > 1.5) {
             /* lint step 1: the open file (src/bad.c, a "(" never closed on its line 3) has one error: the status bar's
-             * count, F8 to it, the wavy line (shot lint) */
-            static int phase, errors, line;
+             * count, F8 to it, the wavy line (shot lint). Then the problems freed between the editor's build and the
+             * status bar: an edit (its own problems shown from the next frame), another, and the symbols asked for
+             * (their analysis replaces the problems at once, a small text): the status read after that counts the new
+             * ones (the editor once kept a pointer to the old ones, a use after free, 2026-12-03) */
+            static int phase, errors, line, after_free = -1;
             static double at;
             ui_doc_status d;
             bool shown = ui_editor_status(&d);
             if (phase == 0) { at = yc_now(); phase = 1; break; }
+            if (phase == 4) { if (S.shot_pending) break; ui_editor_test_insert(0, " "); phase = 5; break; }   /* unsaved: the document's own problems */
+            if (phase == 5) {
+                ui_editor_test_insert(0, " ");
+                int ns;
+                ui_editor_symbols(&ns);
+                after_free = ui_editor_status(&d) ? d.errors : -1;
+                ui_editor_test_undo();
+                ui_editor_test_undo();
+                phase = 6; break;
+            }
             if (phase == 1) {
                 if (STILL_WAITING((!shown || d.errors < 1), at, 10)) break;
                 errors = d.errors;
@@ -3728,7 +3767,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             if (phase == 3) { if (yc_now() - at < 0.6) break; shot("lint"); phase = 4; break; }
             if (S.shot_pending) break;
-            fprintf(stderr, "selftest: lint errors=%d at_line=%d\n", errors, line);
+            fprintf(stderr, "selftest: lint errors=%d at_line=%d after_free=%d\n", errors, line, after_free);
             clear_env("YCODE_SELFTEST_LINT");
             S.step_t = yc_now() - 1.0;
             break;
@@ -6838,6 +6877,60 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     card, esc, rejected, enter, allowed, folded, opened_n, closed_again, label);
             fprintf(stderr, "selftest: askcard running=%s\n", running);
             clear_env("YCODE_SELFTEST_ASKCARD");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_TOOLVIEW") && yc_now() - S.step_t > 1.5) {   /* tools drawn from their detail: the card's diff, a command whole */
+            static int phase, ask, cmds, diffs, stored, about, narrow, reads, fetches, inputs;
+            static int64_t th, was;
+            static double at;
+            ui_thread *w = th ? model_thread(th) : NULL;
+            if (phase == 0) {
+                if (!t) break;
+                was = t->id;
+                ui_create_thread(t->project, false);
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if (STILL_WAITING((!t || t->id == was), at, 10)) break;
+                th = t ? t->id : 0;
+                if (th) { yc_msg *m = yc_msg_new(CMD_PROMPT); m->thread = th; m->s1 = yc_strdup("tools with detail"); yc_core_send(m); }
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {   /* the request: its card shows the write's diff */
+                if (STILL_WAITING((!w || !w->ask_seq), at, 15)) break;
+                phase = 3; S.step_t = yc_now() - 1.2; break;
+            }
+            if (phase == 3) {
+                int c, d;
+                ui_tool_test_counts(&c, &d, &ask);
+                shot("tool-ask");
+                ui_ask_option o[UI_ASK_OPTIONS];
+                if (w && ui_ask_options(w, o, UI_ASK_OPTIONS) && o[0].role == UI_ASK_ALLOW) ui_ask_answer(w, o[0].id);
+                at = yc_now(); phase = 4; break;
+            }
+            if (phase == 4) {   /* done: every tool row opened, the run of them too */
+                if (STILL_WAITING(w && (w->pending || ui_thread_busy(w)), at, 15)) break;
+                for (int i = 0; w && i < w->nitems; i++)
+                    if (w->items[i].kind == IT_TOOL && w->items[i].detail && strstr(w->items[i].detail, "+hello from the mock agent")) stored = 1;
+                ui_chat_test_open_tools(true);
+                ui_chat_test_toggle_group(th);
+                phase = 5; S.step_t = yc_now() - 1.0; break;
+            }
+            if (phase == 5) {
+                int a, se;
+                ui_tool_test_counts(&cmds, &diffs, &a);
+                ui_tool_test_more(&reads, &se, &fetches, &inputs);
+                about = strstr(ui_chat_test_detail_row(), "Look at ") != NULL;
+                narrow = ui_tool_test_cmd_width() > 0 && ui_tool_test_cmd_width() <= UI_CONTENT_WIDTH;   /* a long word wraps in the block */
+                shot("tool-view");
+                phase = 6; break;
+            }
+            ui_chat_test_open_tools(false);
+            fprintf(stderr, "selftest: toolview ask=%d cmds=%d diffs=%d stored=%d about=%d narrow=%d (%.0f)\n", ask > 0, cmds > 0, diffs > 0, stored, about,
+                    narrow, ui_tool_test_cmd_width());
+            fprintf(stderr, "selftest: toolview reads=%d fetches=%d inputs=%d\n", reads > 0, fetches > 0, inputs > 0);
+            clear_env("YCODE_SELFTEST_TOOLVIEW");
             S.step_t = yc_now() - 1.0;
             break;
         }

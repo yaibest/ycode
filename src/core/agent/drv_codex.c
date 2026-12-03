@@ -9,6 +9,7 @@
  *   revert: thread/revert { beforeTurnId } */
 #include "core/agent/acp.h"
 #include "core/core_internal.h"
+#include "core/agent/tooldetail.h"
 #include "core/mcp/mcplib.h"   /* YC_MCP_CLI_* (J43) */
 #include "core/mcp/mcp.h"
 #include "os/env.h"
@@ -561,6 +562,9 @@ static void on_item(yc_thread *t, yyjson_val *item, bool done) {
         const char *out = yc_jstr(item, "aggregatedOutput");
         char *input = yc_jwrite(item);
         yc_ev_tool(t, id, title, kind, st, done ? NULL : input, out);
+        char *det = yc_detail_codex(item, yc_thread_cwd(t));
+        yc_ev_tool_detail(t, id, det);
+        free(det);
         if (t->drv) track_command(t, id, title, st == TS_RUNNING);   /* a sub-agent's conversation (no session): not the thread's background */
         free(title);
         free(input);
@@ -577,6 +581,9 @@ static void on_item(yc_thread *t, yyjson_val *item, bool done) {
         }
         char *title = yc_printf("Edit: %s", names.p ? names.p : "files");
         yc_ev_tool(t, id, title, "edit", st, NULL, diffs.p);
+        char *det = yc_detail_codex(item, yc_thread_cwd(t));
+        yc_ev_tool_detail(t, id, det);
+        free(det);
         free(title);
         yc_buf_free(&names);
         yc_buf_free(&diffs);
@@ -642,6 +649,9 @@ static void on_item(yc_thread *t, yyjson_val *item, bool done) {
         char *title = yc_printf("Search: %s", yc_jstr(item, "query") ? yc_jstr(item, "query") : "");
         yc_ev_tool(t, id, title, "fetch", done ? TS_DONE : TS_RUNNING, NULL, NULL);
         free(title);
+        char *det = yc_detail_codex(item, yc_thread_cwd(t));
+        yc_ev_tool_detail(t, id, det);
+        free(det);
     } else if (!strcmp(type, "agentMessage") && done) {
         /* when no deltas came for this message, take its whole text */
         bool seen = false;

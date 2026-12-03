@@ -115,7 +115,7 @@ static void menu_show(int x, int y) {
         for (char *c = text; *c; c++) if (*c == '&') *c = '+';   /* (& would underline the next letter) */
         wchar_t *w = yc_wide(text);
         UINT flags = MF_STRING | (rows[i].checked ? MF_CHECKED : 0) | (!rows[i].id || rows[i].disabled ? MF_GRAYED : 0);
-        AppendMenuW(m, flags, (UINT_PTR)(i + 1), w ? w : L"");
+        AppendMenuW(m, flags, (UINT_PTR)rows[i].id, w ? w : L"");   /* the row's own id: the rows may be rebuilt while the menu is up (its loop dispatches the wake) */
         free(w);
         free(text);
     }
@@ -123,7 +123,7 @@ static void menu_show(int x, int y) {
     int got = (int)TrackPopupMenuEx(m, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN | TPM_RIGHTALIGN, x, y, win, NULL);
     PostMessageW(win, WM_NULL, 0, 0);
     DestroyMenu(m);
-    if (got >= 1 && got <= nrows && rows[got - 1].id && on_click) on_click(rows[got - 1].id);
+    if (got > 0 && on_click) on_click(got);
 }
 
 static LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {

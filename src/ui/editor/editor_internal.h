@@ -158,9 +158,6 @@ typedef struct ed_doc {
     bool syms_done;
     yc_problem *probs;                 /* lint step 1: its problems (syntax/lint.c) with its blocks, by line; NULL none */
     int nprobs;
-    const yc_problem *sp;              /* the ones shown this frame (ed_pick_problems): the file's on disk (RK_PROBLEMS, a checker's
-                                        * too) while it has no unsaved edits, else its own; not owned */
-    int nsp;
     ed_fd_state fd;                    /* its find bar (FD) */
     struct fold_motion {               /* a block folding or unfolding (Winc's fold animation, 160 ms) */
         bool on, folding;
@@ -200,7 +197,9 @@ typedef struct { uint64_t uid; unsigned long ver; bool has_find; unsigned long f
 #define ED_PROBLEMS 256   /* problems kept a document (lint); past them the rest not shown */
 int ed_lint(const char *text, size_t n, const yc_language *lang, const char *path, unsigned flags, yc_problem **out);
 const char *ed_problem_text(const yc_problem *pr);   /* editor.c: what it says */
-void ed_pick_problems(void);   /* fold.c: D.sp, D.nsp for this frame */
+/* fold.c: D's problems as shown, by line; borrowed: fetched again at each use, never kept in a variable that lives
+ * past an ed_an_collect (it frees D.probs) or the end of the frame (a drain frees RK_PROBLEMS' old version) */
+const yc_problem *ed_problems(int *n);
 void ed_words_build(const char *text, size_t n, ed_words *w);   /* complete.c (any thread) */
 void ed_words_free(ed_words *w);
 const char *ed_words_best(const ed_words *w, const char *prefix, size_t pn);

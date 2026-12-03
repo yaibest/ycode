@@ -990,6 +990,61 @@ static void test_scroll_stick_gives_way(void) {
     cui_destroy(ui);
 }
 
+/* a wrapping text with break_anywhere: a word longer than the column breaks in it, and the box around it stays as
+ * wide as the column (its minimum is a few characters, not the word) */
+typedef struct { bool anywhere; cui_id box; } anywhere_ctx;   /* anywhere: the option, on */
+static void build_anywhere(cui_ctx *ui, void *u) {
+    anywhere_ctx *c = u;
+    cui_scroll(ui, .id = "page", .width = CUI_PX(200), .height = CUI_PX(300)) {   /* as a chat's opened tool row */
+        cui_column(ui, .id = "col", .width = CUI_FILL, .pad_left = 26) {
+            cui_box(ui, .id = "box", .width = CUI_FILL, .pad = 4) {
+                cui_text(ui, "$ echo xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", .width = CUI_FILL,
+                         .break_anywhere = c->anywhere);
+            }
+            c->box = cui_make_id(ui, "box");
+        }
+    }
+}
+static void test_text_break_anywhere(void) {
+    printf("text: break_anywhere keeps a long word inside its column\n");
+    cui_ctx *ui = new_ctx();
+    anywhere_ctx c = { true, 0 };
+    run(ui, build_anywhere, &c, 2);
+    cui_rect r = rect_of(ui, c.box);
+    CHECK(r.x + r.w <= 200.5f);
+    CHECK(r.h > 40);   /* on several lines */
+    cui_destroy(ui);
+}
+
+/* cui_scroll_hold keeps room for content that shrinks for a moment (a reply's rows refolding), but not
+ * for long: a conversation that opened taller than it settles while its turn runs shows no empty room */
+static void build_hold(cui_ctx *ui, void *u) {
+    stick_ctx *c = u;
+    cui_scroll(ui, .id = "chat", .width = CUI_PX(300), .height = CUI_PX(200)) {
+        cui_scroll_hold(ui, 7, true);
+        for (int i = 0; i < c->rows; i++) { cui_push_id_int(ui, i); cui_box(ui, .width = CUI_FILL, .height = CUI_PX(30)) {} cui_pop_id(ui); }
+    }
+    c->si = cui_scroll_get(ui, "chat");
+}
+static void test_scroll_hold_moment(void) {
+    printf("scroll: a hold keeps room for a moment, not for good\n");
+    cui_ctx *ui = new_ctx();
+    stick_ctx c = { 30, false, { 0 } };
+    run(ui, build_hold, &c, 3);
+    CHECK(fabsf(c.si.content_h - 900) < 1);
+    c.rows = 10;
+    run(ui, build_hold, &c, 6);   /* a tenth of a second: still held */
+    CHECK(fabsf(c.si.content_h - 900) < 1);
+    c.rows = 30;   /* back: nothing moved */
+    run(ui, build_hold, &c, 2);
+    CHECK(fabsf(c.si.content_h - 900) < 1);
+    c.rows = 10;   /* gone for good: the room goes after the moment, though still held */
+    run(ui, build_hold, &c, 220);   /* past CUI_HOLD_SECONDS */
+    CHECK(c.si.content_h < 301);
+    if (c.si.content_h >= 301) printf("    content_h %.1f\n", c.si.content_h);
+    cui_destroy(ui);
+}
+
 /* a markdown view that is new in a column laid out before wraps at the column's width in its first layout
  * (it was set at a guessed width, then wrapped again a frame later: a chat's new reply jumped) */
 typedef struct { bool md; cui_id id; } md_first_ctx;
@@ -10815,6 +10870,8 @@ int main(void) {
     test_textarea_and_clear();
     test_input_atoms();
     test_scroll_stick_gives_way();
+    test_scroll_hold_moment();
+    test_text_break_anywhere();
     test_markdown_first_width();
     test_textarea_ime_caret();
     test_nested_textarea_wheel();

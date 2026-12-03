@@ -78,6 +78,16 @@ chat-tools-agent = delegated { $n ->
 }
 chat-tool-other-now = Calling
 chat-tool-other-done = Called
+chat-file-added = new file
+chat-file-deleted = deleted
+chat-file-moved = moved
+chat-files-more = { $n } more files
+chat-read-show = Show what was read
+chat-read-lines = lines { $from }–{ $to }
+chat-search-found = { $n } found
+chat-diff-cut = Only the start is shown ({ $kb } KB in all): open the turn's changes for the rest.
+chat-tool-exit = exit { $n }
+chat-tool-interrupted = interrupted
 # the empty thread's line; the project's name is marked in it
 chat-idle-ask = What should we build in { $project }?
 chat-asks-more = { $n } more waiting

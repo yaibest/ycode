@@ -45,13 +45,24 @@ static void scale(const uint8_t *rgba, uint32_t w, uint32_t h, uint8_t *out, int
         }
 }
 
+/* the textures put out of their slots, destroyed on the next drain: the frame that drew one may still be rendered
+ * (CUI destroys at once, and the renderer's handle may be given to the next texture made) */
+static cui_texture dying[THUMBS];
+static int ndying;
+
+static void destroy_dying(cui_ctx *ui) {
+    for (int i = 0; i < ndying; i++) cui_image_destroy(ui, dying[i]);
+    ndying = 0;
+}
+
 static thumb *slot(cui_ctx *ui) {
     thumb *best = &T[0];
     for (int i = 0; i < THUMBS; i++) {
         if (!T[i].tex) return &T[i];
         if (T[i].used < best->used) best = &T[i];
     }
-    cui_image_destroy(ui, best->tex);
+    if (ndying == THUMBS) destroy_dying(ui);   /* (more than THUMBS in one drain: never, PASTE_JOBS is less) */
+    dying[ndying++] = best->tex;
     memset(best, 0, sizeof *best);
     return best;
 }
@@ -149,6 +160,7 @@ bool ui_paste_submit(int seq, int64_t thread, int64_t project, unsigned char *ra
 
 /* each frame, on the UI thread: the pastes made PNG: their thumbnails, their bytes to the core */
 void ui_paste_drain(cui_ctx *ui) {
+    destroy_dying(ui);   /* last drain's: not drawn since */
     if (!PT.up) return;
     paste_job *ready[PASTE_JOBS];
     int nr = 0;

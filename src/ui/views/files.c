@@ -1133,8 +1133,11 @@ void ui_file_view(cui_ctx *ui) {
             cui_column(ui, .width = CUI_FILL, .height = CUI_FILL) { ui_editor_view(ui, root); }
             cui_box(ui, .width = CUI_PX(1), .height = CUI_FILL, .bg = ui_c(ui_pal()->separator)) {}
             cui_column(ui, .width = CUI_FILL, .height = CUI_FILL) {
-                if (is_csv(tab->path)) csv_preview(ui, root, tab->path);
-                else markdown_preview(ui, root, tab->path, true);   /* scrolled with the source */
+                tab = ui_tab_active();   /* again: a link followed in the editor opens a tab, and M.tabs may move (realloc) */
+                if (tab && tab->root == root && tab->path) {
+                    if (is_csv(tab->path)) csv_preview(ui, root, tab->path);
+                    else markdown_preview(ui, root, tab->path, true);   /* scrolled with the source */
+                }
             }
         }
         return;

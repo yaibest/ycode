@@ -3,6 +3,7 @@
 start-add-project = Add a project folder
 tabs-more = { $n } more
 code-show-all = Show all { $n } lines
+code-show-less = Show less
 composer-search-models = Search models
 composer-no-models = No matching models
 composer-no-agent-found = No agent found on PATH

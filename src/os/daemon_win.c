@@ -140,6 +140,18 @@ int64_t yc_core_pid(const char *data_dir) {
     return (int64_t)pid;
 }
 
+bool yc_pid_runs_self(int64_t pid) {
+    if (pid <= 0) return false;
+    HANDLE p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, (DWORD)pid);
+    if (!p) return false;
+    wchar_t buf[32768], own[32768];
+    DWORD n = 32768;
+    BOOL ok = QueryFullProcessImageNameW(p, 0, buf, &n);
+    CloseHandle(p);
+    DWORD m = GetModuleFileNameW(NULL, own, 32768);
+    return ok && m && m < 32768 && _wcsicmp(buf, own) == 0;
+}
+
 bool yc_pid_kill(int64_t pid) {
     HANDLE p = OpenProcess(PROCESS_TERMINATE, FALSE, (DWORD)pid);
     if (!p) return false;

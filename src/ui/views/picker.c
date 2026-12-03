@@ -392,13 +392,14 @@ static void pick_band(cui_ctx *ui, cui_rect r, bool selected, bool hovered) {
 typedef struct {
     char name[256], dir[512];
     unsigned char marked[256];   /* the name's bytes the query matched (1), drawn in the accent */
-    bool selected, hovered, recent_tag, folder;
+    bool selected, hovered, recent_tag, folder, soft;   /* soft: the @ list's, picked without the focused accent */
 } row_paint;
 
 static void paint_row(cui_ctx *ui, cui_rect r, void *user) {
     const row_paint *w = user;
     const yc_palette *p = ui_pal();
-    pick_band(ui, r, w->selected, w->hovered);
+    if (w->soft) kit_item_band(ui, r, w->selected, false, w->hovered);
+    else pick_band(ui, r, w->selected, w->hovered);
     float cy = r.y + r.h / 2, x = r.x - 6 + PICKER_ICON_X, ty = ui_text_top(ui, CUI_FONT_BODY, UI_FONT, r.y, r.h);
     if (w->folder) ui_icon_folder(ui, x, roundf(cy - 6), false, ui_c(p->folder));   /* a folder (the @ list's), as the file tree draws it */
     else ui_icon_file(ui, x, cy, w->name, p->dark);
@@ -612,6 +613,7 @@ bool ui_file_row(cui_ctx *ui, const char *path, const char *query, bool selected
     if (name > bare) snprintf(w.dir, sizeof w.dir, "%.*s", (int)(name - bare - 1), bare);
     mark_name_q(query ? query : "", bare, name, w.marked, sizeof w.marked);
     w.selected = selected;
+    w.soft = true;
     w.hovered = ui_hovering(ui, "file-row");
     cui_canvas_result r = ui_painted(ui, "file-row", CUI_FILL, CUI_PX(PICKER_ROW), paint_row, &w, sizeof w);
     if (w.hovered) cui_set_cursor(ui, CUI_CURSOR_HAND);

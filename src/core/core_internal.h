@@ -32,6 +32,7 @@
  *     skillsoff.c     J32, J33: skills turned off (skills-off.json), the catalog, a role's own; what a session gets
  *     skillinstall.c  J31: skills staged (cloned, copied), confirmed, installed with links, removed; skills.json
  *     import.c        Claude Code's and Codex's own session files read into items (no I/O; fuzz_import)
+ *     tooldetail.c    a tool call's detail from each agent's own fields: a command, an edit's diffs (no I/O; fuzz_tooldetail)
  *     import_scan.c   finding those files (RK_IMPORTS) and making a thread of one (CMD_IMPORT_THREAD)
  *   clients.c         the clients and where each event goes (proto/route.h): in process, one
  *   mcp/              ycode's MCP service for the agents it runs
@@ -101,6 +102,7 @@ typedef struct {
     int seq, kind, status, resolved;
     yc_buf text;
     char *title, *input, *output;
+    char *detail;         /* a tool's detail (agent/tooldetail.h): what its row and card draw, JSON; NULL none */
     char *tool_id;        /* the driver's id for a tool call */
     char *token;          /* a pending permission's reply handle, driver specific */
     char *msg_id;         /* the driver's message id of a text or thought item */
@@ -438,6 +440,8 @@ void yc_ev_plan(yc_thread *t, const char *entries_json);   /* [{content, status}
 /* a sub-agent's step under the tool that started it (its tool's title, "Read: a.c"): a line after the kind in
  * the tool's text, at most YC_SUB_LINES of them; past them only counted */
 void yc_ev_tool_note(yc_thread *t, const char *tool_id, const char *line);
+/* a tool's detail (agent/tooldetail.h) merged into what it has: objects key by key, anything else replaced */
+void yc_ev_tool_detail(yc_thread *t, const char *tool_id, const char *detail);
 /* the agent's background tasks now: lines "id \t kind \t what" (kind: shell, agent), NULL none; sent in the summary when
  * they change. A thread with some is not idle to the sidebar though its turn ended */
 void yc_ev_background(yc_thread *t, const char *lines);

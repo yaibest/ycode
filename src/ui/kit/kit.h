@@ -152,6 +152,7 @@ typedef struct kit_text_opts {
     int tone;
     bool small, mono, medium;    /* 12; the code font; the medium weight (a title) */
     bool fill, nowrap, center;   /* as wide as its row (wrapping in it); one line; centered */
+    bool anywhere;               /* a long word (a command, a path) breaks at the edge instead of widening what holds it */
 } kit_text_opts;
 void kit_text_ex(cui_ctx *ui, const char *text, const kit_text_opts *o);
 #define kit_text(ui, text, ...) kit_text_ex((ui), (text), &(kit_text_opts){ ._ = 0, __VA_ARGS__ })

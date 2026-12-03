@@ -459,6 +459,8 @@ else echo "FAIL  large file written over while open"; grep "selftest: rewrite\|S
 rm -f "$WORK/proj/big.log"
 run "@ mentions"                         YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_MENTION=mai
 grep -q "selftest: mention picked=1" <<<"$LAST" || { echo "FAIL  @ mentions: Return takes the match"; fail=1; }
+grep -q "selftest: mention bare who=[1-9]" <<<"$LAST" || { echo "FAIL  @ mentions: a bare @ lists the agents"; fail=1; }
+grep -q "selftest: mention stale-who sends=1" <<<"$LAST" || { echo "FAIL  @ mentions: Return after \"@Name text\" sends, not the closed list's row"; fail=1; }
 run "many scripts in chat and terminal"   YCODE_SELFTEST_REUSE=1 YCODE_PROMPT="中文 한국어 日本語かな Ελληνικά Русский ไทย ✓ → ∑ ⌘" \
     YCODE_SELFTEST_TERM=1 YCODE_SELFTEST_TERM_CMD="printf '中文终端 한글 Ελληνικά Русский ┌─┐ ✓\\n'"$'\r'
 w=$(LC_ALL=C sed -n 's/.*selftest: chinese font=[^ -][^ ]* medium=[^ ]* width=\([0-9]*\) mono_width=\([0-9]*\).*/\1 \2/p' <<<"$LAST")
@@ -959,6 +961,14 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: askcard card=1 esc=1 rejected=1 enter=1 allowed=1 runs=2 open=5 closed=1 label=Read 3 files, edited 1 file, ran 2 commands" <<<"$out" && grep -q "selftest: askcard running=Editing mock-output.txt" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    request card in the composer's place; tool calls folded"
 else echo "FAIL  request card in the composer's place; tool calls folded"; grep "selftest: askcard\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+# a tool's detail (core/agent/tooldetail.c, views/toolview.c): the request card shows the write's diff; opened, the
+# commands show whole and the write its diff, a command's row the agent's words for it; a read its file and line, a
+# fetch its url, another tool its arguments as rows. Shots tool-ask, tool-view
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_TOOLVIEW=1 "$BIN" 2>&1)
+if grep -q "selftest: toolview ask=1 cmds=1 diffs=1 stored=1 about=1 narrow=1" <<<"$out" && grep -q "selftest: toolview reads=1 fetches=1 inputs=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    tool calls drawn from their detail: a command whole, an edit's diff"
+else echo "FAIL  tool calls drawn from their detail"; grep "selftest: toolview\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # the agent's options (configOptions): the mock reports a thinking level and a speed beside its mode and model;
 # the model and the level a joined pair of chips ("Mock Small | Low"), the speed a bolt; both changed, the agent says so.
 # Shots config-composer, config-set
@@ -1583,12 +1593,13 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: findpanes docs=2 again=0" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    editor: two panes' find bars do not search each other again"
 else echo "FAIL  editor: two panes' find bars"; grep "selftest: findpanes\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
-# lint step 1: a C file with a "(" never closed: one error on the status bar, F8 goes to it (shot lint)
+# lint step 1: a C file with a "(" never closed: one error on the status bar, F8 goes to it (shot lint); the status bar
+# still counts it after the problems are replaced between the editor's build and the bar (a use after free once)
 printf 'int main(void) {\n    int x = 1;\n    return (x + 1;\n}\n' > "$WORK/proj/src/bad.c"
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=src/bad.c YCODE_SELFTEST_LINT=1 "$BIN" 2>&1)
 rm -f "$WORK/proj/src/bad.c"
-if grep -q "selftest: lint errors=1 at_line=4" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+if grep -q "selftest: lint errors=1 at_line=4 after_free=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    lint: a bracket left open, counted and gone to"
 else echo "FAIL  lint: a bracket left open"; grep "selftest: lint\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # lint hover card: the pointer on the problem opens its card (shot lint-card); the pointer off it closes the card

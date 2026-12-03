@@ -62,10 +62,11 @@ static struct {
     uint64_t inc_ix;
     const void *inc_text;
     cui_rect panel;              /* the rows' rectangle last frame (a press on it keeps the list while the editor loses the keyboard) */
+    uint64_t uid, hab_uid, inc_uid;   /* the document's id with each text above: a closed file's text address may be the next one's */
 } S;
 
-static bool same_doc(void) { return S.doc == ed && S.text == (const void *)D.text; }
-static void reset(void) { memset(&S, 0, sizeof S); S.doc = ed; S.text = D.text; }
+static bool same_doc(void) { return S.doc == ed && S.text == (const void *)D.text && S.uid == ed_doc_uid(); }
+static void reset(void) { memset(&S, 0, sizeof S); S.doc = ed; S.text = D.text; S.uid = ed_doc_uid(); }
 bool ed_suggest_shown(void) { return S.shown && same_doc(); }
 
 static void hide(cui_ctx *ui) {
@@ -205,8 +206,9 @@ static void rel_from(const char *from, const char *to, char *out, size_t cap) {
 
 static void habits(void) {
     unsigned long v = D.hist ? yc_history_version(D.hist) : 0;
-    if (S.hab_text == (const void *)D.text && S.hab_ver == v) return;
+    if (S.hab_text == (const void *)D.text && S.hab_uid == ed_doc_uid() && S.hab_ver == v) return;
     S.hab_text = D.text;
+    S.hab_uid = ed_doc_uid();
     S.hab_ver = v;
     size_t end = yc_text_line_start(D.text, YC_SUG_HABIT_LINES);
     char *t = yc_text_dup(D.text, 0, end);
@@ -217,8 +219,9 @@ static void habits(void) {
 /* the includes' root: where the file's own bare includes are found in the folder ("src/" for "ui/x.h" at src/ui/x.h),
  * the most common; once an index version */
 static void include_root(const ui_paths *ix, uint64_t ver) {
-    if (S.inc_text == (const void *)D.text && S.inc_ix == ver) return;
+    if (S.inc_text == (const void *)D.text && S.inc_uid == ed_doc_uid() && S.inc_ix == ver) return;
     S.inc_text = D.text;
+    S.inc_uid = ed_doc_uid();
     S.inc_ix = ver;
     S.inc_root[0] = 0;
     habits();
@@ -413,9 +416,13 @@ static void build(cui_ctx *ui, const yc_suggest_ctx *x, size_t start) {
     }
     int ns = 0;
     const yc_symbol *sy = x->kind == YC_SUG_ANCHOR || x->kind == YC_SUG_WORD ? ui_editor_symbols(&ns) : NULL;
-    snprintf(sig, sizeof sig, "%p|%p|%d|%d|%zu|%s|%s|%d|%d|%p|%lu|%p|%llu|%llu|%p", (void *)ed, (const void *)D.text, x->kind, x->style, start, x->dir, x->prefix,
-             x->in_string, x->in_comment, (const void *)D.words.blob, D.syms_ver, (const void *)sy, (unsigned long long)dver,
-             (unsigned long long)iver, (const void *)ix);
+    /* addresses alone may be freed ones given again (the rows point into the folder's listing: kept while the index is
+     * scored over frames): with the document's id, the words' version (set with the blocks) and the core's epoch (a new
+     * core's versions start again) */
+    snprintf(sig, sizeof sig, "%p|%p|%llu|%d|%d|%zu|%s|%s|%d|%d|%p|%lu|%lu|%p|%llu|%llu|%p|%llu", (void *)ed, (const void *)D.text,
+             (unsigned long long)ed_doc_uid(), x->kind, x->style, start, x->dir, x->prefix, x->in_string, x->in_comment,
+             (const void *)D.words.blob, D.blk_version, D.syms_ver, (const void *)sy, (unsigned long long)dver,
+             (unsigned long long)iver, (const void *)ix, (unsigned long long)ui_res_epoch());
     if (strcmp(sig, S.sig)) {
         snprintf(S.sig, sizeof S.sig, "%s", sig);
         S.nc = S.more = 0;

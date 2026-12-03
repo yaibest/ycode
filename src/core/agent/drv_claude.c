@@ -17,6 +17,7 @@
  * stdin lines: user messages, control_request, control_response. */
 #include "core/agent/acp.h"
 #include "core/core_internal.h"
+#include "core/agent/tooldetail.h"
 #include "core/agent/import.h"
 #include "core/mcp/mcp.h"
 #include "os/env.h"
@@ -345,6 +346,9 @@ static void on_assistant(yc_thread *t, yyjson_val *msg) {
             if (x) {
                 char *in = yc_jwrite(yyjson_obj_get(b, "input"));
                 yc_ev_tool(x, yc_jstr(b, "id"), step, tool_kind(name), TS_RUNNING, in, NULL);
+                char *det = yc_detail_claude_use(name, yyjson_obj_get(b, "input"), yc_thread_cwd(t));
+                yc_ev_tool_detail(x, yc_jstr(b, "id"), det);
+                free(det);
                 free(in);
             }
             free(step);
@@ -370,6 +374,9 @@ static void on_assistant(yc_thread *t, yyjson_val *msg) {
         char *title = tool_title(t, name, input);
         char *in = yc_jwrite(input);
         yc_ev_tool(t, yc_jstr(b, "id"), title, tool_kind(name), TS_RUNNING, in, NULL);
+        char *det = yc_detail_claude_use(name, input, yc_thread_cwd(t));
+        yc_ev_tool_detail(t, yc_jstr(b, "id"), det);
+        free(det);
         if (!strcmp(tool_kind(name), "agent"))   /* its sub-agent's own conversation, its prompt the first message */
             yc_sub_thread(t, yc_jstr(b, "id"), yc_jstr(input, "description"), yc_jstr(input, "prompt"));
         free(title);
@@ -377,11 +384,29 @@ static void on_assistant(yc_thread *t, yyjson_val *msg) {
     }
 }
 
+/* what a message's one tool result was, in the CLI's own fields (tool_use_result: an Edit's patch, a command cut off):
+ * into that tool's detail. A message with more results than one does not say whose it is: none */
+static void result_detail(yc_thread *t, yc_thread *into, yyjson_val *msg, yyjson_val *content) {
+    yyjson_val *r = yyjson_obj_get(msg, "tool_use_result");
+    if (!r) r = yyjson_obj_get(msg, "toolUseResult");
+    if (!into || !yyjson_is_obj(r)) return;
+    const char *tid = NULL;
+    int results = 0;
+    size_t i, n;
+    yyjson_val *b;
+    yyjson_arr_foreach(content, i, n, b) if (yc_jstr(b, "type") && !strcmp(yc_jstr(b, "type"), "tool_result")) { results++; tid = yc_jstr(b, "tool_use_id"); }
+    if (results != 1) return;
+    char *det = yc_detail_claude_result(r, yc_thread_cwd(t));
+    yc_ev_tool_detail(into, tid, det);
+    free(det);
+}
+
 static void on_user(yc_thread *t, yyjson_val *msg) {
     yyjson_val *parent = yyjson_obj_get(msg, "parent_tool_use_id");
     yyjson_val *content = yyjson_obj_get(yyjson_obj_get(msg, "message"), "content");
     size_t i, n;
     yyjson_val *b;
+    result_detail(t, parent && !yyjson_is_null(parent) ? yc_sub_thread_of(t, yyjson_get_str(parent)) : t, msg, content);
     if (parent && !yyjson_is_null(parent)) {   /* a sub-agent's tool results: into its own conversation */
         yc_thread *x = yc_sub_thread_of(t, yyjson_get_str(parent));
         yyjson_arr_foreach(content, i, n, b) {

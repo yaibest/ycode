@@ -303,7 +303,13 @@ static void migrate(void) {
         "ALTER TABLE automations ADD COLUMN runs_in INTEGER NOT NULL DEFAULT 0",
         "PRAGMA user_version = 25",
     };
-    if (user_version() < 25) migrate_to(25, to25, sizeof to25 / sizeof to25[0]);
+    if (user_version() < 25 && !migrate_to(25, to25, sizeof to25 / sizeof to25[0])) return;
+    /* a tool's detail (core/agent/tooldetail.h): what its row and card draw, beside its raw input and output */
+    static const char *const to26[] = {
+        "ALTER TABLE items ADD COLUMN detail TEXT",
+        "PRAGMA user_version = 26",
+    };
+    if (user_version() < 26) migrate_to(26, to26, sizeof to26 / sizeof to26[0]);
 }
 
 /* C7: a deleted thread's items, YC_PURGE_ROWS at a time (a small write on the loop), then the thread itself (its
@@ -788,7 +794,7 @@ bool yc_store_read_items_at(int64_t thread, int offset, int limit, void (*item)(
     if (sqlite3_open_v2(db_path, &rd, SQLITE_OPEN_READONLY, NULL) != SQLITE_OK) { sqlite3_close(rd); return false; }
     sqlite3_busy_timeout(rd, 2000);
     sqlite3_stmt *st = NULL;
-    if (sqlite3_prepare_v2(rd, "SELECT thread_id, seq, kind, status, resolved, text, title, input, output FROM items WHERE thread_id = ? ORDER BY seq"
+    if (sqlite3_prepare_v2(rd, "SELECT thread_id, seq, kind, status, resolved, text, title, input, output, detail FROM items WHERE thread_id = ? ORDER BY seq"
                                " LIMIT ? OFFSET ?", -1, &st, NULL) != SQLITE_OK) { sqlite3_close(rd); return false; }
     sqlite3_bind_int64(st, 1, thread);
     sqlite3_bind_int(st, 2, limit);
@@ -796,6 +802,7 @@ bool yc_store_read_items_at(int64_t thread, int offset, int limit, void (*item)(
     while (sqlite3_step(st) == SQLITE_ROW) {
         yc_item_row r = { sqlite3_column_int64(st, 0), sqlite3_column_int(st, 1), sqlite3_column_int(st, 2), sqlite3_column_int(st, 3),
                           sqlite3_column_int(st, 4), col(st, 5), col(st, 6), col(st, 7), col(st, 8) };
+        r.detail = col(st, 9);
         item(u, &r);
     }
     sqlite3_finalize(st);
@@ -1094,19 +1101,20 @@ void yc_store_set_parent(int64_t thread, int64_t parent, int parent_seq) {
 
 void yc_store_put_item(const yc_item_row *r) {
     if (r->keep_output) {   /* read cut: the row is there, and its output is left as it is */
-        sqlite3_stmt *st = prep_kept("UPDATE items SET kind = ?, status = ?, resolved = ?, text = ?, title = ?, input = ?, text_len = ?, lines = ?"
-                                     " WHERE thread_id = ? AND seq = ?");
+        sqlite3_stmt *st = prep_kept("UPDATE items SET kind = ?, status = ?, resolved = ?, text = ?, title = ?, input = ?, text_len = ?, lines = ?,"
+                                     " detail = ? WHERE thread_id = ? AND seq = ?");
         sqlite3_bind_int(st, 1, r->kind); sqlite3_bind_int(st, 2, r->status); sqlite3_bind_int(st, 3, r->resolved);
         bind_text_kept(st, 4, r->text); bind_text_kept(st, 5, r->title); bind_text_kept(st, 6, r->input);
         size_t tn = r->text ? strlen(r->text) : 0;
         sqlite3_bind_int64(st, 7, (sqlite3_int64)tn);
         sqlite3_bind_int64(st, 8, (sqlite3_int64)yc_count_lines(r->text, tn));
-        sqlite3_bind_int64(st, 9, r->thread); sqlite3_bind_int(st, 10, r->seq);
+        bind_text_kept(st, 9, r->detail);
+        sqlite3_bind_int64(st, 10, r->thread); sqlite3_bind_int(st, 11, r->seq);
         step_kept(st);
         return;
     }
-    sqlite3_stmt *st = prep_kept("INSERT OR REPLACE INTO items(thread_id, seq, kind, status, resolved, text, title, input, output, text_len, lines, out_len)"
-                                 " VALUES(?,?,?,?,?,?,?,?,?,?,?,?)");
+    sqlite3_stmt *st = prep_kept("INSERT OR REPLACE INTO items(thread_id, seq, kind, status, resolved, text, title, input, output, text_len, lines, out_len,"
+                                 " detail) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)");
     sqlite3_bind_int64(st, 1, r->thread); sqlite3_bind_int(st, 2, r->seq); sqlite3_bind_int(st, 3, r->kind);
     sqlite3_bind_int(st, 4, r->status); sqlite3_bind_int(st, 5, r->resolved);
     bind_text_kept(st, 6, r->text); bind_text_kept(st, 7, r->title); bind_text_kept(st, 8, r->input); bind_text_kept(st, 9, r->output);
@@ -1114,6 +1122,7 @@ void yc_store_put_item(const yc_item_row *r) {
     sqlite3_bind_int64(st, 10, (sqlite3_int64)tn);
     sqlite3_bind_int64(st, 11, (sqlite3_int64)yc_count_lines(r->text, tn));
     sqlite3_bind_int64(st, 12, r->output ? (sqlite3_int64)strlen(r->output) : 0);
+    bind_text_kept(st, 13, r->detail);
     step_kept(st);
 }
 

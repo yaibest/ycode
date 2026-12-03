@@ -98,14 +98,33 @@ def run_prompt(rid, sid, text):
                 update(sid, {"sessionUpdate": "agent_message_chunk", "messageId": uuid.uuid4().hex, "content": {"type": "text",
                              "text": "Now I am going to look at " + title + " to see what it holds, and then I will tell you in a sentence what I found there."}})
                 time.sleep(0.25)
-            update(sid, {"sessionUpdate": "tool_call", "toolCallId": rc, "title": title, "kind": kind, "status": "in_progress"})
+            call = {"sessionUpdate": "tool_call", "toolCallId": rc, "title": title, "kind": kind, "status": "in_progress"}
+            if "detail" in text and kind == "execute":   # a command with the agent's words for it (the tool view, selftest TOOLVIEW)
+                call["rawInput"] = {"command": title[5:] + " && echo " + "x" * 160, "description": "Look at " + title[5:]}
+            if "detail" in text and kind == "read":   # a read: its file and line
+                call["locations"] = [{"path": os.path.join(cwd, title[6:]), "line": 3}]
+            update(sid, call)
             if paced: time.sleep(0.3)
             update(sid, {"sessionUpdate": "tool_call_update", "toolCallId": rc, "status": "completed",
                          "content": [{"type": "content", "content": {"type": "text", "text": "ok"}}]})
             if paced: time.sleep(0.2)
+    if "detail" in text:   # a fetch, and another agent's tool with arguments (an MCP tool's): its words as markdown
+        for call in ({"title": "fetch: example", "kind": "fetch", "rawInput": {"url": "https://example.com/docs"}, "out": "Example Domain"},
+                     {"title": "docs: lookup", "kind": "other", "rawInput": {"query": "yyjson read", "limit": 5, "flags": ["a", "b"]},
+                      "out": "**Found** 2 entries:\n\n- yyjson_read\n- yyjson_read_opts"}):
+            rc = "call_" + uuid.uuid4().hex[:8]
+            update(sid, {"sessionUpdate": "tool_call", "toolCallId": rc, "title": call["title"], "kind": call["kind"], "status": "in_progress",
+                         "rawInput": call["rawInput"]})
+            update(sid, {"sessionUpdate": "tool_call_update", "toolCallId": rc, "status": "completed",
+                         "content": [{"type": "content", "content": {"type": "text", "text": call["out"]}}]})
     tc = "call_" + uuid.uuid4().hex[:8]
-    update(sid, {"sessionUpdate": "tool_call", "toolCallId": tc, "title": "write: mock-output.txt", "kind": "edit",
-                 "status": "pending", "rawInput": {"path": "mock-output.txt", "content": "hello from the mock agent\n"}})
+    write = {"sessionUpdate": "tool_call", "toolCallId": tc, "title": "write: mock-output.txt", "kind": "edit",
+             "status": "pending", "rawInput": {"path": "mock-output.txt", "content": "hello from the mock agent\n"}}
+    if "detail" in text:   # the write as a diff of the file's text before and after
+        path = os.path.join(cwd, "mock-output.txt")
+        old = open(path).read() if os.path.exists(path) else None
+        write["content"] = [{"type": "diff", "path": path, "oldText": old, "newText": (old or "") + "hello from the mock agent\n"}]
+    update(sid, write)
     if CONFIG[0]["currentValue"] == "auto":
         allowed = True
     else:

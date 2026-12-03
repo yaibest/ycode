@@ -298,13 +298,18 @@ void folds_edited(size_t l0, size_t l1, long delta) {
 }
 
 /* lint step 2: the problems shown: the file's as the core checked it on disk (a checker's with ycode's) while the
- * document is as on disk, else the document's own (ycode's checks of its text now) */
-void ed_pick_problems(void) {
-    D.sp = D.probs;
-    D.nsp = D.nprobs;
-    if (!ui_pref(PREF_PROBLEMS)) { D.sp = NULL; D.nsp = 0; return; }   /* the setting: none shown */
-    if (!D.text || !D.path || D.map || dirty()) return;
-    const ui_res *r = ui_res_use((yc_rkey){ RK_PROBLEMS, D.root, 0, D.path }, YC_PRIO_VISIBLE);
-    const ui_problems *ps = r ? r->data : NULL;
-    if (ps && r->state == RS_READY) { D.sp = ps->p; D.nsp = ps->n; }
+ * document is as on disk, else the document's own (ycode's checks of its text now).
+ * Not cached in D: either source is freed under a kept pointer, D.probs by the next analysis result (ed_an_collect,
+ * which any pane's build or the symbols run) and RK_PROBLEMS' data by its next version; a copy kept in D from the
+ * editor's build was read by the status bar after that (a use after free, 2026-12-03) */
+const yc_problem *ed_problems(int *n) {
+    *n = 0;
+    if (!D.text || !ui_pref(PREF_PROBLEMS)) return NULL;   /* the setting: none shown */
+    if (D.path && !D.map && !dirty()) {
+        const ui_res *r = ui_res_use((yc_rkey){ RK_PROBLEMS, D.root, 0, D.path }, YC_PRIO_VISIBLE);
+        const ui_problems *ps = r ? r->data : NULL;
+        if (ps && r->state == RS_READY) { *n = ps->n; return ps->p; }
+    }
+    *n = D.nprobs;
+    return D.probs;
 }

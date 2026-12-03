@@ -32,7 +32,7 @@ typedef struct {
 /* a page's item: the entry, then its strings (NULL: none), pointing into the page's data */
 typedef struct {
     yc_index_entry e;
-    const char *text, *title, *input, *output;
+    const char *text, *title, *input, *output, *detail;   /* detail: a tool's (core/agent/tooldetail.h), JSON */
     uint32_t text_n;
 } yc_page_item;
 
@@ -46,7 +46,8 @@ bool yc_index_get(const char *data, size_t n, int i, yc_index_entry *e);
 static inline int yc_index_count(size_t n) { return (int)(n / YC_INDEX_ENTRY); }
 
 /* an item into a page; the strings may be NULL, and text has text_n bytes */
-void yc_page_put(yc_buf *b, const yc_index_entry *e, const char *text, size_t text_n, const char *title, const char *input, const char *output);
+void yc_page_put(yc_buf *b, const yc_index_entry *e, const char *text, size_t text_n, const char *title, const char *input, const char *output,
+                 const char *detail);
 /* the next item of a page from *at (an offset into its n bytes); false at its end or where it is
  * not well formed */
 bool yc_page_next(const char *data, size_t n, size_t *at, yc_page_item *it);

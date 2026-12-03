@@ -2,6 +2,7 @@
  * SQLite and mirrored to the UI as EV_* messages. Drivers report what the
  * agent does through the yc_ev_* functions; they never touch items directly. */
 #include "core/core_internal.h"
+#include "core/agent/tooldetail.h"
 #include "proto/route.h"
 #include "core/mcp/mcp.h"
 #include "core/res.h"
@@ -273,7 +274,7 @@ yc_thread *yc_thread_alloc(int64_t id, int64_t project) {
 
 static void item_free(yc_item *it) {
     yc_buf_free(&it->text);
-    free(it->title); free(it->input); free(it->output);
+    free(it->title); free(it->input); free(it->output); free(it->detail);
     free(it->tool_id); free(it->token); free(it->msg_id);
 }
 
@@ -394,7 +395,7 @@ void yc_item_dirty(yc_thread *t, yc_item *it) {
 
 void yc_item_save(yc_thread *t, yc_item *it) {
     yc_item_row r = { t->id, it->seq, it->kind, it->status, it->resolved, it->text.p ? it->text.p : "", it->title, it->input, it->output,
-                      it->out_full != 0 };
+                      it->out_full != 0, it->detail };
     yc_store_put_item(&r);
     it->dirty = false;
     it->saved_len = it->text.len;
@@ -431,6 +432,7 @@ void yc_item_emit(yc_thread *t, yc_item *it) {
     size_t full = 0;
     m->s4 = item_output(it, &full);
     m->base = full;
+    if (it->detail) { m->blob = yc_strdup(it->detail); m->nblob = strlen(it->detail); }   /* a tool's detail (s1..s4 are taken) */
     yc_emit(m);
 }
 
@@ -754,6 +756,20 @@ void yc_ev_tool(yc_thread *t, const char *tool_id, const char *title, const char
             it->out_full = (uint32_t)(n > 0xffffffffu ? 0xffffffffu : n);
         }
     }
+}
+
+void yc_ev_tool_detail(yc_thread *t, const char *tool_id, const char *detail) {
+    if (!tool_id || !detail) return;
+    yc_item *it = NULL;
+    for (int i = t->nitems - 1; i >= 0; i--)
+        if (t->items[i].kind == IT_TOOL && t->items[i].tool_id && !strcmp(t->items[i].tool_id, tool_id)) { it = &t->items[i]; break; }
+    if (!it) return;   /* its tool not reported (yet) */
+    char *merged = yc_detail_merge(it->detail, detail);
+    if (!merged) return;
+    if (it->detail && !strcmp(it->detail, merged)) { free(merged); return; }
+    free(it->detail);
+    it->detail = merged;
+    yc_item_emit(t, it);
 }
 
 void yc_ev_tool_note(yc_thread *t, const char *tool_id, const char *line) {
@@ -1237,6 +1253,7 @@ static void load_row(void *u, const yc_item_row *r) {
     yc_buf_puts(&it->text, r->text ? r->text : "");
     it->title = yc_strdup(r->title);
     it->input = yc_strdup(r->input);
+    it->detail = yc_strdup(r->detail);
     /* a long tool output stays in the database: here its head and tail (RK_TOOLOUT reads it whole) */
     size_t n = r->output && r->kind == IT_TOOL ? strlen(r->output) : 0;
     char *cut = n ? yc_out_cut(r->output, n) : NULL;
@@ -1387,7 +1404,7 @@ char *yc_res_page_now(yc_rkey key, size_t *n, char **err) {
         yc_index_entry e = item_entry(it);
         size_t full;
         char *out = item_output(it, &full);
-        yc_page_put(&b, &e, it->text.p ? it->text.p : "", it->text.len, it->title, it->input, out);
+        yc_page_put(&b, &e, it->text.p ? it->text.p : "", it->text.len, it->title, it->input, out, it->detail);
         free(out);
     }
     *n = b.len;
@@ -1473,7 +1490,7 @@ static void page_row(void *u, const yc_item_row *r) {
     char *cut = n ? yc_out_cut(output, n) : NULL;
     size_t tn = r->text ? strlen(r->text) : 0;
     yc_index_entry e = { r->seq, r->kind, status, resolved, 0, (uint32_t)tn, yc_count_lines(r->text, tn), cut ? (uint32_t)n : 0 };
-    yc_page_put(&j->b, &e, r->text ? r->text : "", tn, r->title, r->input, cut ? cut : output);
+    yc_page_put(&j->b, &e, r->text ? r->text : "", tn, r->title, r->input, cut ? cut : output, r->detail);
     free(cut);
 }
 

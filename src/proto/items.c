@@ -81,25 +81,28 @@ static void put_str(yc_buf *b, const char *s, size_t n) {
     yc_buf_append(b, "", 1);   /* the NUL: the reader's pointer is a C string */
 }
 
-void yc_page_put(yc_buf *b, const yc_index_entry *e, const char *text, size_t text_n, const char *title, const char *input, const char *output) {
+#define PAGE_STRS 5   /* an item's strings in a page: text, title, input, output, detail */
+
+void yc_page_put(yc_buf *b, const yc_index_entry *e, const char *text, size_t text_n, const char *title, const char *input, const char *output,
+                 const char *detail) {
     yc_index_put(b, e);
-    size_t ln[4] = { text_n, title ? strlen(title) : 0, input ? strlen(input) : 0, output ? strlen(output) : 0 };
-    const char *s[4] = { text, title, input, output };
-    for (int i = 0; i < 4; i++) put32(b, s[i] ? (uint32_t)ln[i] : NONE);
-    for (int i = 0; i < 4; i++) put_str(b, s[i], ln[i]);
+    size_t ln[PAGE_STRS] = { text_n, title ? strlen(title) : 0, input ? strlen(input) : 0, output ? strlen(output) : 0, detail ? strlen(detail) : 0 };
+    const char *s[PAGE_STRS] = { text, title, input, output, detail };
+    for (int i = 0; i < PAGE_STRS; i++) put32(b, s[i] ? (uint32_t)ln[i] : NONE);
+    for (int i = 0; i < PAGE_STRS; i++) put_str(b, s[i], ln[i]);
 }
 
 bool yc_page_next(const char *data, size_t n, size_t *at, yc_page_item *it) {
     size_t p = *at;
-    if (!data || p > n || n - p < YC_INDEX_ENTRY + 16) return false;
+    if (!data || p > n || n - p < YC_INDEX_ENTRY + 4 * PAGE_STRS) return false;
     memset(it, 0, sizeof *it);
     entry_at(data + p, &it->e);
     p += YC_INDEX_ENTRY;
-    uint32_t ln[4];
-    for (int i = 0; i < 4; i++) ln[i] = get32(data + p + (size_t)i * 4);
-    p += 16;
-    const char **s[4] = { &it->text, &it->title, &it->input, &it->output };
-    for (int i = 0; i < 4; i++) {
+    uint32_t ln[PAGE_STRS];
+    for (int i = 0; i < PAGE_STRS; i++) ln[i] = get32(data + p + (size_t)i * 4);
+    p += 4 * PAGE_STRS;
+    const char **s[PAGE_STRS] = { &it->text, &it->title, &it->input, &it->output, &it->detail };
+    for (int i = 0; i < PAGE_STRS; i++) {
         if (ln[i] == NONE) continue;
         if (n - p < (size_t)ln[i] + 1 || data[p + ln[i]] != 0) return false;   /* past the end, or not ended */
         *s[i] = data + p;
