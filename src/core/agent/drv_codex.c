@@ -115,7 +115,7 @@ static void emit_config(yc_thread *t) {
     yyjson_mut_val *arr = yyjson_mut_arr(d);
     yyjson_mut_val *mo = yyjson_mut_obj(d);
     yyjson_mut_obj_add_str(d, mo, "id", "mode");
-    yyjson_mut_obj_add_str(d, mo, "name", "Approvals");
+    yyjson_mut_obj_add_str(d, mo, "name", YC_T("core-approvals"));
     yyjson_mut_obj_add_str(d, mo, "category", "mode");
     yyjson_mut_obj_add_str(d, mo, "type", "select");
     yyjson_mut_obj_add_strcpy(d, mo, "currentValue", s->mode ? s->mode : "on-request");
@@ -133,7 +133,7 @@ static void emit_config(yc_thread *t) {
     if (yyjson_arr_size(ml)) {
         yyjson_mut_val *m = yyjson_mut_obj(d);
         yyjson_mut_obj_add_str(d, m, "id", "model");
-        yyjson_mut_obj_add_str(d, m, "name", "Model");
+        yyjson_mut_obj_add_str(d, m, "name", YC_T("core-model"));
         yyjson_mut_obj_add_str(d, m, "category", "model");
         yyjson_mut_obj_add_str(d, m, "type", "select");
         yyjson_mut_val *opts = yyjson_mut_arr(d);
@@ -988,7 +988,10 @@ static void on_agent_exit(yc_rpc *r, int64_t status, const char *tail, void *u) 
     yc_agent_gone(t);   /* G9: its background tasks, sub-agents, rows and requests settled */
     free_sess(s);
     if (CORE.quitting || (t->status != TH_RUNNING && t->status != TH_STARTING)) return;
-    char *e = yc_printf("codex app-server exited (status %lld).%s%s", (long long)status, tail && *tail ? "\n\n" : "", tail ? tail : "");
+    char code[24], *more = tail && *tail ? yc_printf("\n\n%s", tail) : NULL;
+    snprintf(code, sizeof code, "%lld", (long long)status);
+    char *e = yc_t("core-agent-exited", code, more ? more : "");
+    free(more);
     yc_ev_turn_ended(t, NULL, e);
     free(e);
 }

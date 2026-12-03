@@ -16,7 +16,7 @@
 - 界面上不使用 “Claude Code” 作为本产品的名字；不出现 Winc 的名字、图标和主题名。
 - **术语沿用 t3code 的 glossary**：Environment / Project / Thread / Turn / Session / Checkpoint / Runtime mode / Interaction mode。界面中文里 Thread 叫“会话”，代码里叫 thread。
 - 参考与借鉴：`sources/t3code` 只参考设计，不复用代码，不对接它的私有 RPC；设计编排、provider、checkpoint 之前先读 `sources/t3code/docs/internals/` 里对应的文档。`sources/Winc`（Apache-2.0）可以借鉴，也可以翻译成 C，每处都要致谢：翻译的文件开头写 `/* Translated from Winc (https://github.com/DEEIX-AI/Winc), crates/<路径>, Apache-2.0. */`，只借常量或片段的在旁边注明，并更新根目录的 `NOTICE`。
-- 阶段：照 Winc 逐像素复刻的阶段已结束，界面改动不再要求和 Winc 一致，也不再跑像素比对。远程模式已设计，放在最后做（2026-12-01 定；`docs/design/remote/`，计划第 9 批，在第 8 批角色之后）：SSH、直连、经平台中转，直连和中转用 libnpf；平台服务端用 Go，在单独的仓库，这里的语言规则只管本仓库。新代码仍要“远程就绪”（见约束里的 R1–R8）。Windows 还没有实际运行过，Linux 只跑过一个自测场景；不上 Mac App Store（不能开 App Sandbox）。
+- 阶段：照 Winc 逐像素复刻的阶段已结束，界面改动不再要求和 Winc 一致，也不再跑像素比对。远程模式已设计，放在最后做（2026-12-01 定；`docs/design/remote/`，计划第 9 批，在第 8 批角色之后）：SSH、直连、经平台中转，直连和中转用 libnpf；平台服务端用 Go，在单独的仓库，这里的语言规则只管本仓库。新代码仍要“远程就绪”（见约束里的 R1–R8）。Windows 在 102windev 上跑过全量自测（2026-12-02：258 通过 / 1 失败 / 6 跳过，见 `docs/testing.md`），Linux 只跑过一个自测场景；不上 Mac App Store（不能开 App Sandbox）。
 
 ## 语言与依赖
 
@@ -99,7 +99,7 @@
 - 缓存有字节预算和淘汰策略（LRU），大小在指标里看得到。
 
 **不阻塞、能取消、有截止时间**
-- core 的 loop 上不读写文件、不等子进程、不跑耗时的 SQL（小的 SQLite 写入除外）；UI 线程不做磁盘 I/O（映射字体文件除外：启动时一次，之后遇到新文字时按需映射；图片预览现在还在 UI 线程上解码，属于待改的例外）。
+- core 的 loop 上不读写文件、不等子进程、不跑耗时的 SQL（小的 SQLite 写入除外）；UI 线程不做磁盘 I/O（映射字体文件除外：启动时一次，之后遇到新文字时按需映射；图片预览已改由 core 的 `RK_IMAGE` 读取和解码）。
 - 每个子进程和线程池任务都有截止时间和取消路径：git 读操作 30 s，网络操作 120 s 且可以手动取消。取消或超时时杀掉整个进程组，卡住的任务不能永久占住线程。
 - 线程池按车道限制并发（IO、GIT、BULK、NET），一条车道卡住不能挡住其他车道。同一个键同时最多一个任务在跑，期间又有变化就在结束后补跑一次。修改类任务不能丢，同一仓库的按提交顺序执行。
 - 后台只读的 git 命令加 `GIT_OPTIONAL_LOCKS=0`（不和 agent 抢 `index.lock`），所有 git 命令加 `GIT_TERMINAL_PROMPT=0`。

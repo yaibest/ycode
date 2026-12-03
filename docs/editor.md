@@ -133,4 +133,4 @@
 ## 图片预览由 core 解码（U19 的一半，2026-12-01）
 
 - 文件标签和文件面板里的图片预览不再在 UI 线程上 `cui_image_load`，改用图片缓存的 `ui_picture_use`（`RK_IMAGE`，core 在 IO 车道解码、长边最多 2048），等待时出骨架，读不了时显示原因；`check-deps.sh` 里 `views/files.c` 的 R1 例外去掉了。自测 IMGPREVIEW（截图 `image-preview`）。
-- 剪贴板图片的读取和 TIFF 转 PNG 还在 UI 线程（AppKit 的读取必须在主线程，转码可以挪），没做。
+- 剪贴板图片的读取还在 UI 线程（AppKit 的读取必须在主线程）；转成 PNG 和缩略图的解码已挪到粘贴自己的线程（U19，`look/thumbs.c` 的 `PT`）。

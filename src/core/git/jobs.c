@@ -404,8 +404,8 @@ void yc_job_stage(int64_t project, const char *repo, const char *path, const cha
 static void emit_checkpoints(yc_thread *t);
 
 static void checkpoint_work(job *j) {
-    if (!yc_file_exists(j->path)) { j->kind = -1; j->err = yc_strdup("the folder is not there"); return; }   /* a worktree's that went */
-    if (!yc_git_is_repo(j->path)) { j->err = yc_strdup("not a git repository"); return; }
+    if (!yc_file_exists(j->path)) { j->kind = -1; j->err = yc_strdup(YC_T("core-folder-gone")); return; }   /* a worktree's that went */
+    if (!yc_git_is_repo(j->path)) { j->err = yc_strdup(YC_T("core-wt-not-repo")); return; }
     char *ref = checkpoint_ref(j, j->turn);
     /* K2: the folder's long-lived index (by its path's hash): git hashes only what changed since the last one */
     unsigned h = 2166136261u;
