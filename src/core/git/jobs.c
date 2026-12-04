@@ -32,7 +32,6 @@ struct job {
     char **argv;                   /* a commit message's writer, worked out on the loop (the agent catalog is the loop's) */
     void (*done)(int64_t thread, void *u);
     void *u;
-    int problems;                  /* a turn's end: the problems it brought (lint step 3), its list in message */
 };
 
 static void run_work(void *u) { job *j = u; j->work(j); }
@@ -40,8 +39,12 @@ static void run_work(void *u) { job *j = u; j->work(j); }
 /* ran false: replaced by a newer request before it started; its after does not run */
 static void git_work(job *j);
 
+static void turn_end_work(job *j);
+static void lint_free_u(void *u);
+
 static void run_after(void *u, bool ran) {
     job *j = u;
+    if (!ran && j->work == turn_end_work) { lint_free_u(j->u); j->u = NULL; }   /* (stopped at quitting: what it kept to check) */
     if (ran && j->after) j->after(j);
     if (!ran && j->work == git_work) {   /* dropped before it ran (CMD_GIT_CANCEL, quitting): the window waits for its answer */
         yc_msg *m = yc_msg_new(EV_GIT_DONE);
@@ -453,7 +456,20 @@ void yc_job_checkpoint(yc_thread *t, int turn, void (*done)(int64_t thread, void
 #define LINT_SECONDS 20.0
 #define LINT_CAP 64
 
-typedef struct { int files, added, removed, problems, linted; double t0; yc_buf list; const char *root; } turn_count;
+/* V4: the files of a turn kept from its counts (GITW) for its checks (BULK), so the repository's next checkpoint does not
+ * wait for them: LINT_FILES at most, LINT_BYTES of text together (past it the rest is not checked) */
+#define LINT_BYTES (16u << 20)
+typedef struct { char *path, *old_text, *new_text; } lint_file;
+typedef struct {
+    lint_file f[LINT_FILES];
+    int n;
+    size_t bytes;
+    int64_t thread;
+    int turn, files, added, removed, problems;
+    char *root, *list;
+} lint_job;
+
+typedef struct { int files, added, removed, problems, linted; double t0; yc_buf list; const char *root; lint_job *keep; } turn_count;
 
 static void line_of(const char *text, uint32_t line, const char **s, size_t *n) {   /* a line's text, its leading blanks off */
     const char *p = text;
@@ -509,7 +525,14 @@ static void count_turn_file(void *u, const char *path, char status, const char *
     turn_count *c = u;
     c->files++;
     if (!strcmp(old_text, "(binary file)") || !strcmp(new_text, "(binary file)")) return;
-    if (status != 'D') turn_problems(c, path, old_text, new_text);
+    if (status != 'D' && c->keep && c->keep->n < LINT_FILES) {   /* checked later, on BULK (lint_work) */
+        size_t on = strlen(old_text), nn = strlen(new_text);
+        lint_job *lj = c->keep;
+        if (nn <= YC_LINT_MAX_BYTES && lj->bytes + on + nn <= LINT_BYTES) {
+            lj->f[lj->n++] = (lint_file){ yc_strdup(path), yc_strdup(old_text), yc_strdup(new_text) };
+            lj->bytes += on + nn;
+        }
+    }
     yc_hunk *h = malloc(sizeof *h * COUNT_HUNKS);
     if (!h) abort();
     int k = yc_line_diff(old_text, strlen(old_text), new_text, strlen(new_text), true, h, COUNT_HUNKS);
@@ -526,6 +549,9 @@ static void turn_end_work(job *j) {
     turn_count c = { 0 };
     c.t0 = yc_now();
     c.root = j->path;
+    c.keep = calloc(1, sizeof *c.keep);
+    if (!c.keep) abort();
+    j->u = c.keep;   /* turn_end_after's */
     if (yc_git_ref_exists(j->path, before)) {
         char *e = yc_git_changes_between(j->path, before, j->a, count_turn_file, &c);
         free(e);   /* not counted: nothing waits for review */
@@ -533,19 +559,56 @@ static void turn_end_work(job *j) {
     free(before);
     j->flags = c.files;
     j->seq = c.added;
-    j->kind = c.removed;
-    j->problems = c.problems;
-    free(j->message);
-    j->message = c.list.len ? yc_buf_take(&c.list) : NULL;
+    j->kind = c.removed;   /* (its problems: lint_work's, on BULK) */
+}
+
+static void lint_free(lint_job *lj) {
+    if (!lj) return;
+    for (int i = 0; i < lj->n; i++) { free(lj->f[i].path); free(lj->f[i].old_text); free(lj->f[i].new_text); }
+    free(lj->root);
+    free(lj->list);
+    free(lj);
+}
+
+static void lint_free_u(void *u) { lint_free(u); }
+
+/* a turn that changed files waits for review, unless another one started meanwhile */
+static void set_review(int64_t thread, int turn, int files, int added, int removed, int problems, const char *list) {
+    yc_thread *t = yc_thread_get(thread);
+    if (t && files > 0 && t->turn == turn && t->status != TH_RUNNING && t->status != TH_STARTING)
+        yc_set_review_list(t, &(yc_review){ turn, files, added, removed, problems }, list);
+}
+
+static void lint_work(void *u) {
+    lint_job *lj = u;
+    turn_count c = { 0 };
+    c.t0 = yc_now();
+    c.root = lj->root;
+    for (int i = 0; i < lj->n; i++) turn_problems(&c, lj->f[i].path, lj->f[i].old_text, lj->f[i].new_text);
+    lj->problems = c.problems;
+    lj->list = c.list.len ? yc_buf_take(&c.list) : NULL;
     yc_buf_free(&c.list);
+}
+
+static void lint_after(void *u, bool ran) {   /* not run (quitting): the review without its problems */
+    lint_job *lj = u;
+    set_review(lj->thread, lj->turn, lj->files, lj->added, lj->removed, ran ? lj->problems : 0, ran ? lj->list : NULL);
+    lint_free(lj);
 }
 
 static void turn_end_after(job *j) {
     checkpoint_after(j);
-    yc_thread *t = yc_thread_get(j->thread);
-    /* a turn that changed files waits for review, unless another one started meanwhile */
-    if (t && !j->err && j->flags > 0 && t->turn == j->turn && t->status != TH_RUNNING && t->status != TH_STARTING)
-        yc_set_review_list(t, &(yc_review){ j->turn, j->flags, j->seq, j->kind, j->problems }, j->message);
+    lint_job *lj = j->u;
+    j->u = NULL;
+    if (j->err || j->flags <= 0 || !lj) { lint_free(lj); return; }
+    if (!lj->n) { set_review(j->thread, j->turn, j->flags, j->seq, j->kind, 0, NULL); lint_free(lj); return; }
+    lj->thread = j->thread;
+    lj->turn = j->turn;
+    lj->files = j->flags;
+    lj->added = j->seq;
+    lj->removed = j->kind;
+    lj->root = yc_strdup(j->path);
+    yc_sched(&(yc_task_opts){ .lane = YC_LANE_BULK, .prio = YC_PRIO_BACKGROUND, .seconds = LINT_SECONDS + 5 }, lint_work, lint_after, lj);
 }
 
 void yc_job_turn_end(yc_thread *t, int turn) {

@@ -192,6 +192,26 @@ void test_sched(void) {
     CHECK(after_st.wait[YC_LANE_BULK].max >= 0.05 && after_st.run[YC_LANE_BULK].max >= 0.05);
     CHECK(after_st.wait[YC_LANE_GIT].count == before.wait[YC_LANE_GIT].count && !strcmp(YC_LANE_NAMES[YC_LANE_BULK], "bulk"));
 
+    /* V4: git that changes a repository (KEEP) runs on GITW, not on the GIT lane the views' reads wait on */
+    reset();
+    yc_sched_get_stats(&before);
+    job kw = { 'k', 1 }, rd = { 'r', 1 };
+    add(&kw, YC_LANE_GIT, YC_PRIO_VISIBLE, YC_TASK_KEEP, NULL, "repo");
+    add(&rd, YC_LANE_GIT, YC_PRIO_VISIBLE, 0, NULL, NULL);
+    uv_run(&loop, UV_RUN_DEFAULT);
+    yc_sched_get_stats(&after_st);
+    CHECK(after_st.run[YC_LANE_GITW].count == before.run[YC_LANE_GITW].count + 1 && after_st.run[YC_LANE_GIT].count == before.run[YC_LANE_GIT].count + 1);
+    /* V4: what is not looked at takes at most CAP - 1 of a lane's places: three background reads on GIT (2) run one at a
+     * time, and a visible one asked after them starts at once, beside the first */
+    reset();
+    job b1 = { '1', 80 }, b2 = { '2', 80 }, b3 = { '3', 80 }, vjob = { 'v', 10 };
+    add(&b1, YC_LANE_GIT, YC_PRIO_BACKGROUND, 0, NULL, NULL);
+    add(&b2, YC_LANE_GIT, YC_PRIO_BACKGROUND, 0, NULL, NULL);
+    add(&b3, YC_LANE_GIT, YC_PRIO_BACKGROUND, 0, NULL, NULL);
+    add(&vjob, YC_LANE_GIT, YC_PRIO_VISIBLE, 0, NULL, NULL);
+    uv_run(&loop, UV_RUN_DEFAULT);
+    CHECK((!strcmp(order, "1v23") || !strcmp(order, "v123")) && most_running == 2);   /* (1 and v start together: either first) */
+
     /* shutting down: queued tasks go but the kept ones; a running one's command stops */
     reset();
     job r0 = { 'r', 0, 0, 0, true }, d0 = { 'd', 1 }, s0 = { 's', 1 };

@@ -71,7 +71,7 @@
 - 根文件夹安静时就要 200 ms（一次 `check-ignore` 带 501 个名字）：V5 提前到和 V4 一起。
 - 对话页在争用下也只要 10 ms：长会话的骨架就是 V1 的缺陷；V9、V10 不急。
 
-### V4 车道按隔离分 · P1 · 中 · 已核
+### V4 车道按隔离分 · P1 · 中 · 已做（12-04）
 
 **现在**：GIT 车道 2 个位置（`sched.c` 的 `CAP`）。上面跑的有：界面正在看的读取；监视触发的重算（每个 `WATCH_ROOT` 键每秒最多一次，每个 worktree 一套）；每个 turn 前后两次 checkpoint（`git add -A` 扫整个工作树）；turn 结束的统计加 lint（`jobs.c` 的 `yc_job_turn_end`，lint 是 CPU 活，最长 `LINT_SECONDS` 20 s）。优先级只决定排队顺序，不留位置，几个 agent 同时在跑时两个位置几乎一直被占。
 
@@ -84,7 +84,9 @@
 
 **验收**：`contention` 里“打开 Git 视图到出数据”的 p95 降下来（目标在 V3 定）；`test_sched` 加“后台任务占不满车道”。
 
-### V5 文件夹列表节流 · P1 · 小 · 已核
+**已做（12-04）**：`YC_LANE_GITW`（2 个位置，池 14 个线程），`yc_sched` 把请求 GIT 的 KEEP 任务放到 GITW（不用逐处改）；车道最后一个位置只给可见优先级；资源层把监视触发的重算降成 `YC_PRIO_PREFETCH`；turn 统计只留下文件的前后文本，lint 交给 BULK 上的另一个任务（`jobs.c` 的 `lint_work`），查完才设待验收；`RK_CHANGES` 的 `min_ms` 3 s。`test_sched` 加了 GITW 和“后台占不满”两项。`contention` 前后（p95）：GIT 车道最长排队 3.3–13 s → 0.67 s；有负载时 git 状态 261 → 120 ms，文件索引 136–320 → 111 ms，分支 108–313 → 93 ms。没变的：工作区改动 p50 约 714 ms（是它自己的计算，不是排队，见 V8），根文件夹约 200 ms（重新取的那一次仍要 `check-ignore`，见 V5）。
+
+### V5 文件夹列表节流 · P1 · 小 · 节流已做（12-04）
 
 **现在**：`RK_DIR`（`files.c` 的 `yc_res_dir`）每列一次都跑一次 `git check-ignore`（`mark_ignored`，分批），走 IO 车道；`WATCH_DIR` 的 `min_ms` 是 0，agent 连续写文件时展开的文件夹反复重新列出，每次都起 git。
 
@@ -151,6 +153,14 @@
 **做法**：捕获到的环境存进数据目录（`env.cache`，0600，只存变量名和值，不进日志）；启动时有缓存就先用它，`yc_env_ready` 立即为真，后台照常重新捕获，结果不同就替换并让 `needs_env` 的资源重算。缓存超过 7 天或 shell 路径变了就不用。
 
 **验收**：自测“挂住的登录 shell”照过；第二次启动时 git 资源不等环境（追踪里看订阅到数据的时间）。
+
+### V13 一个 turn 的 checkpoint 不拍两次 · P1 · 中 · 实测（12-04）
+
+**现在**：turn N 结束时 `yc_job_turn_end` 拍 ref N（“之后”），下一条消息发出前 `yc_job_checkpoint(t, t->turn - 1)` 又拍 ref N（“之前”），两次在同一个仓库上串行。追踪（`contention`，5 万文件）：一轮刚结束就发下一条消息时，消息的 checkpoint 先排在 turn 统计后面 2–3 s，自己再跑约 1.6 s，agent 要 4–5 s 后才开始；而两份快照的内容通常一样（中间没人改文件）。另外两次 `contention` 里各有一个 turn 统计跑了 25–27 s，另两次没有，原因没查清（猜是新仓库第一次建 checkpoint 的长期 index，未核实）。
+
+**做法**：消息的 checkpoint 发现同一线程的 turn 统计还在排队或在跑时，等它拍完，再看它之后这个工作区有没有变化（监视事件，或者便宜的 `git status` 比较），没变就直接用 ref N，不再拍；变了才重拍。turn 统计本身拆开：先拍 checkpoint（挡着消息的只有这一部分），再把计数排成另一个任务。
+
+**验收**：`contention` 记“发消息到 agent 开始”的时间（现在约 4–5 s），目标在拍一次 checkpoint 的时间以内；checkpoint 的内容不变（同一工作区下 tree 的 oid 相同）。
 
 ### V12 core 键表的查找 · P3 · 小 · 已核
 

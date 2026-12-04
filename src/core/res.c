@@ -43,13 +43,13 @@ static const provider PROVIDERS[] = {
     { RK_ITEMS, YC_LANE_DB, false, NULL, NULL, WATCH_NONE, ID_THREAD, 0 },   /* the thread's own: state.c sends its index and changes */
     { RK_PAGE, YC_LANE_DB, false, yc_res_page, yc_res_page_now, WATCH_NONE, ID_THREAD, 0 },
     { RK_TOOLOUT, YC_LANE_DB, false, yc_res_toolout, yc_res_toolout_now, WATCH_NONE, ID_THREAD, 0 },
-    { RK_DIR, YC_LANE_IO, false, yc_res_dir, NULL, WATCH_DIR, ID_ROOT, 0 },
+    { RK_DIR, YC_LANE_IO, false, yc_res_dir, NULL, WATCH_DIR, ID_ROOT, 500 },   /* V5: an agent writing in it: listed (and git asked) twice a second at most */
     { RK_FILE, YC_LANE_IO, false, yc_res_file, NULL, WATCH_PARENT, ID_ROOT, 0 },
     { RK_BACKUP, YC_LANE_IO, false, yc_res_backup, NULL, WATCH_NONE, ID_ROOT, 0 },   /* a folder's document's (backup.c) */
     { RK_MARKS, YC_LANE_GIT, true, yc_res_marks, NULL, WATCH_PARENT_GIT, ID_ROOT, 0 },
     { RK_GITSTATUS, YC_LANE_GIT, true, yc_res_gitstatus, NULL, WATCH_ROOT, ID_ROOT, 1000 },
     { RK_AGENTCHG, YC_LANE_GIT, true, yc_res_agentchg, NULL, WATCH_ROOT, ID_THREAD_FOLDER, 1000 },
-    { RK_CHANGES, YC_LANE_GIT, true, yc_res_changes, NULL, WATCH_ROOT, ID_THREAD_FOLDER, 1000 },
+    { RK_CHANGES, YC_LANE_GIT, true, yc_res_changes, NULL, WATCH_ROOT, ID_THREAD_FOLDER, 3000 },   /* V4: exact +/- of every changed file (660 ms on 50,000 files) */
     { RK_DIFFFILE, YC_LANE_GIT, true, yc_res_difffile, NULL, WATCH_PARENT_GIT, ID_THREAD_FOLDER, 0 },
     /* git's list: on GIT, not BULK, so a long search does not hold quick open up; files come and go often */
     { RK_FILEINDEX, YC_LANE_GIT, true, yc_res_fileindex, NULL, WATCH_ROOT, ID_ROOT, 2000 },
@@ -448,7 +448,9 @@ static void compute(entry *e) {
     e->last_run = now;
     char *key = task_key(e->key);
     char *serial = e->key.kind == RK_BACKUP ? yc_backup_serial(folder, e->key.path) : NULL;   /* after a save of it asked before */
-    yc_sched(&(yc_task_opts){ .lane = p->lane, .prio = e->prio, .key = key, .serial = serial }, job_work, job_done, j);
+    /* V4: computed again for a change nearby (quiet), with its old copy on screen: not as urgent as a view with nothing */
+    int prio = e->quiet && e->prio == YC_PRIO_VISIBLE ? YC_PRIO_PREFETCH : e->prio;
+    yc_sched(&(yc_task_opts){ .lane = p->lane, .prio = prio, .key = key, .serial = serial }, job_work, job_done, j);
     free(serial);
     free(key);
 }

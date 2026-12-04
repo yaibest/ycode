@@ -7,8 +7,8 @@
 #include <string.h>
 
 /* how many a lane runs at once; together fewer than the pool's threads (POOL_THREADS) */
-static const int CAP[YC_LANES] = { 2, 2, 1, 3, 2 };   /* IO, GIT, BULK, NET (C5: a push stuck does not hold the rest of NET), DB (C8) */
-#define POOL_THREADS "12"
+static const int CAP[YC_LANES] = { 2, 2, 1, 3, 2, 2 };   /* IO, GIT, BULK, NET (C5: a push stuck does not hold the rest of NET), DB (C8), GITW (V4) */
+#define POOL_THREADS "14"
 #define KEEP_PER_SERIAL 64   /* B12: tasks that must not be dropped, waiting for one serial key (a repository, a file); past it the next is refused */   /* more than the lanes take together */
 
 typedef struct task {
@@ -63,7 +63,7 @@ static struct {
 
 static bool same(const char *a, const char *b) { return a && b && !strcmp(a, b); }
 
-const char *const YC_LANE_NAMES[YC_LANES] = { "io", "git", "bulk", "net", "db" };
+const char *const YC_LANE_NAMES[YC_LANES] = { "io", "git", "bulk", "net", "db", "gitw" };
 
 /* V3: a task that waited or ran long, said with YCODE_TRACE_RES (the loop's: its own count) */
 #define TRACE_WAIT 0.1
@@ -173,15 +173,18 @@ static void start(task *t) {
     uv_queue_work(Q.loop, &t->w, on_work, on_after);
 }
 
-/* each lane with room: its best startable task (priority, a level better each second waited, then age) */
+/* each lane with room: its best startable task (priority, a level better each second waited, then age). V4: the last
+ * place of a lane with more than one is a visible task's: what is not looked at (a refresh, a background count) takes
+ * at most CAP - 1, so a view that waits with nothing to show is never queued behind them */
 static void pump(void) {
     double now = yc_now();
     for (int l = 0; l < YC_LANES; l++) {
         while (Q.nrunning[l] < CAP[l]) {
             task *best = NULL;
             double best_rank = 0;
+            bool last = CAP[l] > 1 && Q.nrunning[l] == CAP[l] - 1;
             for (task *t = Q.queue[l]; t; t = t->next) {
-                if (!startable(t)) continue;
+                if (!startable(t) || (last && t->prio != YC_PRIO_VISIBLE)) continue;
                 double rank = t->prio - (now - t->queued_at);
                 if (!best || rank < best_rank || (rank == best_rank && t->seq < best->seq)) { best = t; best_rank = rank; }
             }
@@ -205,6 +208,7 @@ void yc_sched(const yc_task_opts *o, void (*work)(void *u), void (*after)(void *
     task *t = calloc(1, sizeof *t);
     if (!t) abort();
     t->lane = o->lane >= 0 && o->lane < YC_LANES ? o->lane : YC_LANE_IO;
+    if (t->lane == YC_LANE_GIT && (o->flags & YC_TASK_KEEP)) t->lane = YC_LANE_GITW;   /* V4: what changes a repository */
     t->prio = o->prio;
     t->flags = o->flags;
     t->key = yc_strdup(o->key);
