@@ -746,6 +746,7 @@ bool ui_thread_list_test_listed(const ui_thread *t);
 int ui_chat_test_sent_cards(void);
 const char *ui_status_test_limits(void);
 bool ui_status_test_limits_high(void);                    /* the status bar's usage limits as last built */
+bool ui_composer_test_command(ui_thread *t, const char *text);   /* self test: one of ycode's own commands typed and sent */
 void ui_composer_test_follow_up(ui_thread *t, bool steer);  /* self test: the draft sent while the agent works */
 void ui_chat_test_agents(int *rows, int *in_view, int *open); /* last frame: the list's sub-agent rows, the card gone to on screen, cards open */
 const char *ui_chat_test_phrase(const ui_item *it);       /* a tool row's words as it shows them */
@@ -871,6 +872,7 @@ void ui_bot_page(cui_ctx *ui, ui_thread *t, const ui_bot *b);
 void ui_bot_page_header(cui_ctx *ui, ui_thread *t, const ui_bot *b);
 bool ui_bot_page_panel_open(void);
 void ui_bot_page_toggle(void);
+bool ui_bot_page_clear(ui_thread *t);                    /* "/clear" in a bot's main conversation: a new one; false not one */
 void ui_bot_page_dialogs(cui_ctx *ui);                   /* "start a new main conversation?", "give it a home?" */
 void ui_bot_page_ask_home(const char *role_id);          /* a bot with no home picked in the sidebar */
 void ui_bot_page_arrived(const ui_bot *b);               /* bots.c's EV_BOT: a home asked for, its page opened */

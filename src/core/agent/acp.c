@@ -278,7 +278,12 @@ yc_rpc *yc_rpc_spawn(uv_loop_t *loop, char **argv, const char *cwd, char **env, 
     uv_win_spawn_job(NULL);
 #endif
     if (rc != 0) {
-        if (err) *err = yc_t("core-start-failed", argv[0], uv_strerror(rc));
+        /* a folder gone (a bot's home whose data folder moved) fails as ENOENT too: said as the folder, not the
+         * program. One stat, on the failure only */
+        uv_fs_t st;
+        bool no_cwd = rc == UV_ENOENT && cwd && *cwd && uv_fs_stat(NULL, &st, cwd, NULL) != 0;
+        if (rc == UV_ENOENT && cwd && *cwd) uv_fs_req_cleanup(&st);
+        if (err) *err = no_cwd ? yc_t("core-cwd-missing", cwd, NULL) : yc_t("core-start-failed", argv[0], uv_strerror(rc));
 
         /* the process handle must still be closed */
         r->open_handles = 5;

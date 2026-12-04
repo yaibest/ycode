@@ -1085,8 +1085,10 @@ static bool own_offered(ui_thread *t, int k) {
     }
 }
 
-static const char *own_description(int k) {
+static const char *own_description(const ui_thread *t, int k) {
     static const int ids[OWN_COUNT] = { TR_cmd_own_model, TR_cmd_own_effort, TR_cmd_own_fast, TR_cmd_own_rename, TR_cmd_own_clear };
+    const ui_bot *b = k == OWN_CLEAR && !t->is_draft ? ui_bot_page_bot(t) : NULL;
+    if (b && b->home_thread == t->id) return yc_tr(TR_cmd_own_clear_bot);   /* a bot's main conversation: a new one */
     return yc_tr(ids[k]);
 }
 
@@ -1127,7 +1129,7 @@ static void slash_collect(ui_thread *t, const char *q) {
         slash_entry e;
         if (i < OWN_COUNT) {
             if (!own_offered(t, i)) continue;
-            e = (slash_entry){ OWN_NAMES[i], own_description(i), i == OWN_RENAME ? "<name>" : "", UI_CMD_YCODE };
+            e = (slash_entry){ OWN_NAMES[i], own_description(t, i), i == OWN_RENAME ? "<name>" : "", UI_CMD_YCODE };
         } else {
             const ui_command *c = &t->cmds[i - OWN_COUNT];
             bool own = false;   /* ycode does it: the agent's of that name not listed */
@@ -1243,7 +1245,7 @@ static bool own_command(ui_thread *t) {
     case OWN_EFFORT: open_level = true; break;
     case OWN_FAST: if (speed && speed->nchoices >= 2) pick(t, speed, speed->selected > 0 ? 0 : 1); break;
     case OWN_RENAME: if (!*args) return false; ui_cmd(CMD_RENAME_THREAD, 0, t->id, args, NULL, 0, 0); break;
-    case OWN_CLEAR: if (!t->is_draft) ui_new_thread(t->project, false); break;
+    case OWN_CLEAR: if (!t->is_draft && !ui_bot_page_clear(t)) ui_new_thread(t->project, false); break;
     }
     ui_draft(t)[0] = 0;
     return true;
@@ -1434,6 +1436,11 @@ static void follow_up(ui_thread *t, bool other) {
     ui_draft(t)[0] = 0;
     ui_composer_sent(t);
     t->at_bottom = true;
+}
+
+bool ui_composer_test_command(ui_thread *t, const char *text) {   /* self test: text typed and sent, one of ycode's own */
+    snprintf(ui_draft(t), UI_DRAFT_CAP, "%s", text);
+    return own_command(t);
 }
 
 void ui_composer_test_follow_up(ui_thread *t, bool steer) { follow_up(t, (ui_pref(PREF_FOLLOWUP) == 1) != steer); }   /* self test */

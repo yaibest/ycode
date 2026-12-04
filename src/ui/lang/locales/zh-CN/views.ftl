@@ -20,6 +20,7 @@ cmd-own-effort = 选择思考强度
 cmd-own-fast = 开关更快的速度
 cmd-own-rename = 重命名这个会话
 cmd-own-clear = 新建会话
+cmd-own-clear-bot = 新的主对话（保留人设和记忆）
 cmd-group-ycode = ycode
 cmd-group-builtin = 内置
 cmd-group-project = 项目

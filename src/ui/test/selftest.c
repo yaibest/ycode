@@ -1269,9 +1269,9 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
              * thread there is a side one; a new main conversation asked for, the next draft is it (the old one kept); an
              * automation run "in the main conversation" goes there; the activity lists the run; a thread of its home asking
              * counts as waiting for the owner */
-            static int phase, homed, side, renewed, kept_old, into_home, run_done, activity, waiting;
+            static int phase, homed, side, renewed, kept_old, into_home, run_done, activity, waiting, cleared;
             static double at;
-            static int64_t bid, bp, h1, h2, auto_id;
+            static int64_t bid, bp, h1, h2, h3, auto_id;
             const ui_bot *bot = M.nbots ? &M.bots[M.nbots - 1] : NULL;
             int in_home = 0;
             for (int i = 0; i < M.nthreads; i++) if (bp && M.threads[i]->project == bp) in_home++;
@@ -1340,9 +1340,27 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 if (!STILL_WAITING(!got, at, 10)) { activity = 1; NEW_IN_HOME("write it", false); at = yc_now(); phase = 9; }
             } else if (phase == 9) {   /* a thread of its home asks: counted as waiting for the owner */
                 if (!STILL_WAITING(bot->waiting < 1, at, 20)) { waiting = 1; phase = 10; }
+            } else if (phase == 10) {   /* "/clear" typed in the main conversation: a new one (no "are you sure?") */
+                ui_thread *w = model_thread(h2);
+                if (!STILL_WAITING(!w || ui_thread_busy(w), at, 20)) {
+                    bool own = ui_composer_test_command(w, "/clear");
+                    cleared = own && M.draft_project == bp && !M.selected;   /* (its draft shown) */
+                    at = yc_now(); phase = 11;
+                }
+            } else if (phase == 11) {
+                if (!STILL_WAITING(bot->home_thread != 0, at, 15)) {
+                    NEW_IN_HOME("quick after clear", true);
+                    at = yc_now(); phase = 12;
+                }
+            } else if (phase == 12) {
+                if (!STILL_WAITING(!bot->home_thread, at, 15)) {
+                    h3 = bot->home_thread;
+                    cleared = cleared && h3 != h2 && model_thread(h2) != NULL;
+                    phase = 13;
+                }
             } else {
-                fprintf(stderr, "selftest: bothome homed=%d side=%d renewed=%d kept_old=%d into_home=%d run_done=%d activity=%d waiting=%d\n",
-                        homed, side, renewed, kept_old, into_home, run_done, activity, waiting);
+                fprintf(stderr, "selftest: bothome homed=%d side=%d renewed=%d kept_old=%d into_home=%d run_done=%d activity=%d waiting=%d cleared=%d\n",
+                        homed, side, renewed, kept_old, into_home, run_done, activity, waiting, cleared);
                 clear_env("YCODE_SELFTEST_BOTHOME");
                 S.step_t = yc_now() - 1.0;
             }

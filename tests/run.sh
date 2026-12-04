@@ -1721,7 +1721,7 @@ else echo "FAIL  bot memory"; grep "selftest: botmem\|Sanitizer\|ERROR\|timeout 
 WORK_BH="$WORK/bothome"; rm -rf "$WORK_BH"; mkdir -p "$WORK_BH/data" "$WORK_BH/trash"; cp -R "$WORK/proj" "$WORK_BH/proj"; cp "$WORK/data/agents.json" "$WORK_BH/data/"
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_BH/proj" YCODE_DATA_DIR="$WORK_BH/data" YCODE_TRASH_DIR="$WORK_BH/trash" YCODE_SHOT_DIR="$WORK/shots" \
       YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_BOTHOME=1 "$BIN" 2>&1)
-if grep -q "selftest: bothome homed=1 side=1 renewed=1 kept_old=1 into_home=1 run_done=1 activity=1 waiting=1" <<<"$out" \
+if grep -q "selftest: bothome homed=1 side=1 renewed=1 kept_old=1 into_home=1 run_done=1 activity=1 waiting=1 cleared=1" <<<"$out" \
    && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    bot home: its main conversation made, renewed; an automation run in it; activity; waiting counted"
 else echo "FAIL  bot home"; grep "selftest: bothome\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -6; keep_out $LINENO; fail=1; fi

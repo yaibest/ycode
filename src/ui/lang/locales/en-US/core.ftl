@@ -27,6 +27,7 @@ core-shell-limit = Too many folders have terminals open. Close the terminals of 
 core-run-unknown-key = Unknown key "{ $a }" in .ycode/run.json.
 core-run-duplicate = Two configurations are named "{ $a }".
 core-start-failed = Could not start { $a }: { $b }
+core-cwd-missing = Could not start the agent: its folder { $a } is not there
 core-agent-init-refused = The agent refused to initialize.
 core-session-reopen-failed = The agent could not reopen the previous session; a new one was started and given the conversation so far.
 core-session-failed = The agent could not start a session.

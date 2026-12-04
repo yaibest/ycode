@@ -287,6 +287,28 @@ static void panel(cui_ctx *ui, const ui_bot *b) {
     }
 }
 
+static void ask_home_new(const ui_bot *b) {
+    yc_msg *m = yc_msg_new(CMD_BOT_HOME_NEW);
+    m->ver = (uint64_t)b->id;
+    yc_core_send(m);
+}
+
+static void new_main(const ui_bot *b) {
+    ask_home_new(b);
+    ui_new_thread(b->project, false);   /* its draft: the next main conversation once its pointer is cleared */
+}
+
+/* "/clear" typed in a bot's main conversation: a new main one, asked for in so many words so no "are you sure?" (the
+ * button's). Running: asked all the same, the core refusing it says why (core-bot-home-busy), and it stays on this one.
+ * False: t is not a main conversation */
+bool ui_bot_page_clear(ui_thread *t) {
+    const ui_bot *b = ui_bot_page_bot(t);
+    if (!b || t->is_draft || b->home_thread != t->id) return false;
+    if (t->status == TH_RUNNING || t->status == TH_STARTING) ask_home_new(b);
+    else new_main(b);
+    return true;
+}
+
 static void ask_new(cui_ctx *ui) {   /* "start a new main conversation?" */
     const ui_bot *b = BP.ask_new ? model_bot(BP.ask_new) : NULL;
     if (!b) { BP.ask_new = 0; return; }
@@ -297,10 +319,7 @@ static void ask_new(cui_ctx *ui) {   /* "start a new main conversation?" */
         kit_dialog_footer(ui) {
             if (kit_button(ui, "Cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) open = false;
             if (kit_button(ui, "New", TR(botpage_new_main), KIT_BUTTON_PRIMARY, true)) {
-                yc_msg *m = yc_msg_new(CMD_BOT_HOME_NEW);
-                m->ver = (uint64_t)b->id;
-                yc_core_send(m);
-                ui_new_thread(b->project, false);   /* its draft: the next main conversation once its pointer is cleared */
+                new_main(b);
                 open = false;
             }
         }

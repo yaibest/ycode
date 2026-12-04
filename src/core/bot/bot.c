@@ -216,13 +216,20 @@ static void move_over(yc_bot *b) {
 }
 
 /* at start, after the projects and the roles: a bot whose folder was never made (quit while it was) has no project and
- * goes; the older ones are moved over (J7): a role for one with none (or whose role is gone from roles.json), the
+ * goes, the others' projects put on <data>/bots/<folder> (the path saved may be an older data folder's); the older ones
+ * are moved over (J7): a role for one with none (or whose role is gone from roles.json), the
  * " (bot)" its role was made with taken off, the home named after its bot */
 void yc_bots_load(void) {
     yc_store_load_bots(on_row, NULL);
     for (yc_bot **pp = &bots; *pp;) {
         yc_bot *b = *pp;
-        if (b->project > 0 && yc_project_get(b->project)) { pp = &b->next; continue; }
+        if (b->project > 0 && yc_project_get(b->project)) {
+            char *home = bot_path(b);   /* its folder is <data>/bots/<folder>: the data folder moved (12-03), it follows */
+            yc_project_move(b->project, home);
+            free(home);
+            pp = &b->next;
+            continue;
+        }
         yc_store_delete_bot(b->id);
         *pp = b->next;
         bot_free(b);

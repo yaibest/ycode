@@ -26,6 +26,7 @@ core-shell-limit = 打开终端的文件夹太多了，请先关闭其他项目�
 core-run-unknown-key = .ycode/run.json 中有未知的键 "{ $a }"。
 core-run-duplicate = 有两个配置都叫 "{ $a }"。
 core-start-failed = 无法启动 { $a }：{ $b }
+core-cwd-missing = 无法启动 agent：工作目录 { $a } 不存在
 core-agent-init-refused = Agent 拒绝初始化。
 core-session-reopen-failed = Agent 无法重新打开上次的会话，已开始一个新会话，并把之前的对话交给了它。
 core-session-failed = Agent 无法开始会话。

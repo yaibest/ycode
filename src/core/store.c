@@ -889,6 +889,13 @@ void yc_store_rename_project(int64_t id, const char *name) {
     step_done(st);
 }
 
+bool yc_store_move_project(int64_t id, const char *path) {
+    sqlite3_stmt *st = prep("UPDATE OR IGNORE projects SET path = ? WHERE id = ?");
+    bind_text(st, 1, path); sqlite3_bind_int64(st, 2, id);
+    step_done(st);
+    return sqlite3_changes(db) > 0;
+}
+
 void yc_store_delete_project(int64_t id) {   /* C7: marked; removed by the purge once its threads are */
     sqlite3_stmt *st = prep("UPDATE projects SET deleted = 1 WHERE id = ?");
     sqlite3_bind_int64(st, 1, id);

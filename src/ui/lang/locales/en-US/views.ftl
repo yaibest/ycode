@@ -20,6 +20,7 @@ cmd-own-effort = Pick the thinking level
 cmd-own-fast = Switch the faster speed on or off
 cmd-own-rename = Rename this thread
 cmd-own-clear = Start a new thread
+cmd-own-clear-bot = New main conversation (it keeps who it is and its memory)
 cmd-group-ycode = ycode
 cmd-group-builtin = Built in
 cmd-group-project = Project

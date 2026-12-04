@@ -96,6 +96,14 @@ void yc_project_rename(int64_t id, const char *name) {   /* J7: a bot's home, na
     yc_emit_project(p);
 }
 
+void yc_project_move(int64_t id, const char *path) {
+    yc_project *p = yc_project_get(id);
+    if (!p || !path || !*path || (p->path && !strcmp(p->path, path))) return;
+    if (!yc_store_move_project(id, path)) return;   /* (a project on that folder already: left as it was) */
+    yc_replace(&p->path, path);
+    yc_emit_project(p);
+}
+
 static void cmd_add_project(const char *raw) { yc_add_project_named(raw, NULL); }
 
 static void unlink_thread(yc_thread *t) {

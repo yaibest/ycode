@@ -255,6 +255,7 @@ void yc_bots_emit(void);                        /* EV_BOT each (a client's first
 void yc_bots_free(void);
 void yc_bot_create(const char *name, const char *agent, const char *persona, const char *role);   /* CMD_BOT_CREATE (role: a home for that one) */
 void yc_project_rename(int64_t id, const char *name);   /* core.c: its name, saved and sent */
+void yc_project_move(int64_t id, const char *path);     /* core.c: its folder (a bot's home after the data folder moved), saved and sent */
 void yc_bot_delete(int64_t id);                 /* CMD_BOT_DELETE (and removing its project) */
 int64_t yc_bot_of_project(int64_t project);     /* the bot whose folder it is, 0 none */
 const char *yc_bot_agent(int64_t project);      /* that bot's agent, NULL none */
