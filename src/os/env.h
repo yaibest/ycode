@@ -12,6 +12,13 @@ void yc_env_prepare(void);                   /* before yc_env_init runs on a thr
 void yc_env_init(void);                      /* blocking (the login shell): on a thread of its own, once */
 /* The environment is there: nothing may read it before (it is being written). Any thread. */
 bool yc_env_ready(void);
+/* V11: the environment kept on disk (base/envfile.h): loaded before yc_env_init, so commands need not wait for the
+ * shell (true: it stands and is the environment now, ready); yc_env_init's then replaces it, and yc_env_changed says
+ * whether it differed. Saved after yc_env_init (on its thread), when it is the shell's own (0600: it holds tokens).
+ * Not on Windows (its environment is inherited at once). */
+bool yc_env_load_cache(const char *path);
+bool yc_env_save_cache(const char *path);
+bool yc_env_changed(void);
 char **yc_env_list(void);                    /* NAME=value, NULL terminated, owned by env.c */
 const char *yc_env_get(const char *name);
 /* Resolves a bare command name against the captured PATH; NULL when not found.

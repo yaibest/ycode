@@ -1,0 +1,53 @@
+/* The login shell's environment on disk (envfile.h). */
+#include "base/envfile.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define MAGIC "ycode-env 1"
+
+void yc_envfile_write(yc_buf *b, const char *shell, long long now, char *const *list) {
+    char t[32];
+    snprintf(t, sizeof t, "%lld", now);
+    yc_buf_append(b, MAGIC, sizeof MAGIC);   /* (with its NUL) */
+    yc_buf_append(b, shell ? shell : "", (shell ? strlen(shell) : 0) + (shell ? 1 : 0));
+    if (!shell) yc_buf_append(b, "", 1);
+    yc_buf_append(b, t, strlen(t) + 1);
+    for (int i = 0; list && list[i]; i++) {
+        const char *eq = strchr(list[i], '=');
+        if (!eq || eq == list[i]) continue;
+        yc_buf_append(b, list[i], strlen(list[i]) + 1);
+    }
+}
+
+/* the NUL ended field at buf[*at], or NULL when it runs past n; *at moves past it */
+static const char *field(const char *buf, size_t n, size_t *at) {
+    if (*at >= n) return NULL;
+    const char *p = buf + *at, *z = memchr(p, 0, n - *at);
+    if (!z) return NULL;
+    *at = (size_t)(z - buf) + 1;
+    return p;
+}
+
+int yc_envfile_read(const char *buf, size_t n, const char *shell, long long now, long long max_age,
+                    void (*each)(void *u, const char *kv), void *u) {
+    if (!buf || n > YC_ENVFILE_MAX) return -1;
+    size_t at = 0;
+    const char *magic = field(buf, n, &at), *sh = field(buf, n, &at), *when = field(buf, n, &at);
+    if (!magic || !sh || !when || strcmp(magic, MAGIC) || strcmp(sh, shell ? shell : "")) return -1;
+    char *end = NULL;
+    long long t = strtoll(when, &end, 10);
+    if (!*when || !end || *end || t > now || now - t > max_age) return -1;
+    /* every entry checked before any is given: a damaged file gives none */
+    size_t first = at;
+    int count = 0;
+    while (at < n) {
+        const char *kv = field(buf, n, &at);
+        if (!kv) return -1;   /* cut short */
+        const char *eq = strchr(kv, '=');
+        if (!eq || eq == kv || ++count > YC_ENVFILE_ENTRIES) return -1;
+    }
+    at = first;
+    for (const char *kv; (kv = field(buf, n, &at));) each(u, kv);
+    return count;
+}

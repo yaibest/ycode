@@ -9937,6 +9937,90 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.0;
             break;
         }
+        if (getenv("YCODE_SELFTEST_KEPT") && yc_now() - S.step_t > 1.5) {
+            /* V6: the core keeps a key's last result. The root's listing asked for, its copy dropped, asked again: answered
+             * from what the core kept, not computed again. Dropped again, a file made in the root meanwhile (watched while it
+             * lingers): the kept listing at once, shown as refreshing, then the new one with the file, computed once */
+            static int phase;
+            static double at, asked;
+            static unsigned long c0, k0, olds0;
+            static int fresh_took, fresh_computed, fresh_kept, stale_shown, stale_updated, stale_computed;
+            ui_thread *t = model_thread(M.selected);
+            if (!t) break;
+            yc_rkey dir = { RK_DIR, t->root, 0, "kept-dir" }, stk = { RK_STATS, 0, 0, NULL };   /* (a folder no view lists: the tree's root would be asked again at once) */
+            unsigned long computed_now = 0, kept_now = 0;
+            bool stats = false;
+            if (phase == 1 || phase == 4 || phase == 7) {   /* the core's counts, asked afresh */
+                const ui_res *st = ui_res_use(stk, YC_PRIO_VISIBLE);
+                const char *kl = st->state == RS_READY && st->blob ? strstr(st->blob, "kept\t") : NULL;
+                if (kl && sscanf(kl, "kept\t%*u\t%lu\t%*u\t%lu", &kept_now, &computed_now) == 2) stats = true;
+                if (STILL_WAITING(!stats, at, 5)) break;
+                ui_res_forget(stk);
+            }
+            if (phase == 0) {   /* the listing in */
+                static bool made;
+#ifndef _WIN32
+                if (!made) { char *cmd = yc_printf("mkdir -p '%s/kept-dir' && printf 'a\\n' > '%s/kept-dir/a.txt'", getenv("YCODE_SELFTEST"), getenv("YCODE_SELFTEST")); if (system(cmd) != 0) fprintf(stderr, "selftest: kept setup failed\n"); free(cmd); }
+#endif
+                made = true;
+                (void)made;   /* (Windows: no setup, the listing as it is) */
+                const ui_res *r = ui_res_use(dir, YC_PRIO_VISIBLE);
+                if (STILL_WAITING(r->state != RS_READY, S.step_t, 10)) break;
+                ui_res_forget(stk);
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) { c0 = computed_now; k0 = kept_now; ui_res_forget(dir); at = yc_now(); phase = 2; break; }
+            if (phase == 2) {   /* asked again, a moment later: from what is kept */
+                if (yc_now() - at < 0.5) break;
+                ui_res_use(dir, YC_PRIO_VISIBLE);
+                asked = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {
+                const ui_res *r = ui_res_use(dir, YC_PRIO_VISIBLE);
+                if (STILL_WAITING(r->state != RS_READY, asked, 5)) break;
+                fresh_took = (int)((yc_now() - asked) * 1000);
+                at = yc_now(); phase = 4; break;
+            }
+            if (phase == 4) {
+                fresh_computed = (int)(computed_now - c0);
+                fresh_kept = (int)(kept_now - k0);
+                c0 = computed_now;
+                ui_res_forget(dir);
+#ifndef _WIN32
+                char *cmd = yc_printf("printf 'k\\n' > '%s/kept-dir/kept-new.txt'", getenv("YCODE_SELFTEST"));
+                if (system(cmd) != 0) fprintf(stderr, "selftest: kept write failed\n");
+                free(cmd);
+#endif
+                at = yc_now(); phase = 5; break;
+            }
+            if (phase == 5) {   /* the change seen while it lingers; asked again */
+                if (yc_now() - at < 1.0) break;
+                ui_res_stats rs;
+                ui_res_get_stats(&rs);
+                olds0 = rs.olds;
+                ui_res_use(dir, YC_PRIO_VISIBLE);
+                asked = yc_now(); phase = 6; break;
+            }
+            if (phase == 6) {
+                const ui_res *r = ui_res_use(dir, YC_PRIO_VISIBLE);
+                bool in = r->state == RS_READY && !r->refreshing && r->blob && strstr(r->blob, "kept-new.txt");
+                if (STILL_WAITING(!in, asked, 10)) break;
+                stale_updated = in;
+                ui_res_stats rs;
+                ui_res_get_stats(&rs);
+                stale_shown = (int)(rs.olds - olds0);   /* the kept, old listing came first (maybe in the same frame as the new) */
+                at = yc_now(); phase = 7; break;
+            }
+            if (phase == 7) stale_computed = (int)(computed_now - c0);
+            fprintf(stderr, "selftest: kept fresh_computed=%d fresh_kept=%d fresh_ms=%d stale_shown=%d updated=%d stale_computed=%d\n",
+                    fresh_computed, fresh_kept, fresh_took, stale_shown, stale_updated, stale_computed);
+#ifndef _WIN32
+            { char *cmd = yc_printf("rm -rf '%s/kept-dir'", getenv("YCODE_SELFTEST")); if (system(cmd) != 0) fprintf(stderr, "selftest: kept cleanup failed\n"); free(cmd); }
+#endif
+            clear_env("YCODE_SELFTEST_KEPT");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_LONG") && yc_now() - S.step_t > 1.5) {   /* a long thread: opened, in the middle, anchored */
             static int phase, seq0, frames, same, forgot;
             static double t0;

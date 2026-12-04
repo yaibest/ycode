@@ -48,6 +48,7 @@ int main(void) {
     test_conflict();
     test_gitpath();
     test_checkpoint();
+    test_envfile();
     test_csv();
     test_proc_speed();
     test_wire();

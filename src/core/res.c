@@ -113,11 +113,16 @@ typedef struct entry {
     int fails;              /* passing failures in a row (A5): the next try waits 2^(fails-1) s, at most RETRY_MAX_S */
     double last_used, last_run, due;   /* due: a computation put off for min_ms (yc_now), 0 none */
     double asked_at;        /* V3: when a subscriber began to wait for an answer (owed), 0 none waits */
+    char *kept;             /* V6: the last result published (version ver), kept_n bytes; NULL none */
+    size_t kept_n;
+    double linger_until;    /* V6: let go of, still watched until then (yc_now); 0 not lingering */
     struct entry *next;
 } entry;
 
 static entry *entries;
 static int nentries;
+static size_t kept_bytes;            /* V6: every entry's kept_n together, at most YC_RES_KEEP_BYTES */
+static unsigned long computed, kept_answers, kept_dropped;   /* V6: computations started; answers from a kept result; kept ones let go for room */
 static yc_hist first_answer;   /* V3: a subscription (new, or fresh) to its answer: data, the same, or an error */
 #define TRACE_FIRST 0.2
 static int trace = -1, trace_left = YC_TRACE_LINES;
@@ -155,10 +160,57 @@ static entry *find(yc_rkey key) {
     return NULL;
 }
 
+static void unkeep(entry *e) {
+    kept_bytes -= e->kept_n;
+    free(e->kept);
+    e->kept = NULL;
+    e->kept_n = 0;
+}
+
 static void entry_free(entry *e) {
+    unkeep(e);
     free((char *)e->key.path);
     free(e);
 }
+
+/* may a kind's results be kept? not a streamed one (its batches), an in-memory one (computed on the loop at once anyway),
+ * a backup (read once and forgotten) */
+static bool keepable(const provider *p) { return p && !p->stream && !p->now && p->kind != RK_BACKUP; }
+
+/* V6: copy (malloc'd, on the pool or the loop) of what is published, for keeping: NULL when it is not to be kept */
+static char *keep_copy(const provider *p, const char *blob, size_t n) {
+    if (!keepable(p) || !blob || n > YC_RES_KEEP_ONE) return NULL;
+    char *c = malloc(n ? n : 1);
+    if (!c) return NULL;   /* (large: not kept, nothing lost) */
+    if (n) memcpy(c, blob, n);
+    return c;
+}
+
+/* past YC_RES_KEEP_BYTES: the kept results used longest ago go, those of keys nobody subscribes to first */
+static void keep_trim(void) {
+    while (kept_bytes > YC_RES_KEEP_BYTES) {
+        entry *worst = NULL;
+        for (entry *e = entries; e; e = e->next) {
+            if (!e->kept) continue;
+            bool better = !worst || (!e->clients && worst->clients) || ((!e->clients) == (!worst->clients) && e->last_used < worst->last_used);
+            if (better) worst = e;
+        }
+        if (!worst) return;
+        unkeep(worst);
+        kept_dropped++;
+    }
+}
+
+static void keep(entry *e, char *copy, size_t n) {
+    if (!copy) { unkeep(e); return; }   /* (a result that is not kept: an older one must not stand for it) */
+    unkeep(e);
+    e->kept = copy;
+    e->kept_n = n;
+    kept_bytes += n;
+    keep_trim();
+}
+
+static void watch(entry *e, bool on);
 
 /* over YC_RES_MAX: the unsubscribed key used longest ago, and not computing, goes; never keep, the key being added
  * (new, it has no clients and last_used 0 yet: it was the one freed, then returned and written, a use after free) */
@@ -170,6 +222,7 @@ static void trim(const entry *keep) {
         if (!worst) return;
         entry *e = *worst;
         *worst = e->next;
+        if (e->watching) watch(e, false);   /* (a lingering one, V6) */
         entry_free(e);
         nentries--;
     }
@@ -240,12 +293,13 @@ static void retry_later(entry *e) {
 /* Each subscriber on its own (research/ycode-core拆分设计.html 6.1): one that holds this version gets RES_SAME if it
  * waits for an answer (else nothing), the others the data, in one message to all of them (encoded once). */
 /* hash: the blob's (hash_of), 0 not yet (computed here: in-memory data, small) */
-static void publish(entry *e, char *blob, size_t n, char *err, uint64_t hash) {
+static void publish(entry *e, char *blob, size_t n, char *err, uint64_t hash, char *copy) {
     bool quiet = e->quiet;
     e->quiet = false;
     uint32_t owed = e->owed & e->clients;
     if (err || !blob) {
         free(blob);
+        free(copy);
         if (!err) err = yc_strdup(YC_T("core-res-failed"));
         bool passing = err[0] == YC_ERR_TRANSIENT[0];   /* a timeout, a stop, a lock: tried again (A5) */
         if (passing) memmove(err, err + 1, strlen(err));
@@ -260,8 +314,9 @@ static void publish(entry *e, char *blob, size_t n, char *err, uint64_t hash) {
     }
     if (e->failed) { e->failed = false; e->fails = 0; owed = e->clients; quiet = false; }   /* the error held goes on every subscriber */
     uint64_t h = hash ? hash : hash_of(blob, n);   /* a pool job's came with it (C6: up to 16 MB, not on the loop) */
-    if (quiet && !owed && e->ver && h == e->hash) { free(blob); return; }   /* a change nearby that did not touch it */
-    if (!e->ver || h != e->hash) { e->hash = h; e->ver++; }
+    if (quiet && !owed && e->ver && h == e->hash) { free(blob); if (!e->kept) keep(e, copy, n); else free(copy); return; }   /* a change nearby that did not touch it */
+    if (!e->ver || h != e->hash || !e->kept) { if (!e->ver || h != e->hash) { e->hash = h; e->ver++; } keep(e, copy, n); }
+    else free(copy);   /* the same as kept */
     e->owed = 0;
     uint32_t same = 0, snap = 0;
     for (int c = 0; c < YC_CLIENTS; c++) {
@@ -291,6 +346,7 @@ typedef struct {
     char *blob, *err;
     size_t n;
     uint64_t hash;          /* the blob's, worked out on the pool (C6) */
+    char *copy;             /* V6: the blob's copy to keep, made on the pool (NULL: not kept) */
     yc_res_stream s;        /* a streamed kind's */
 } job;
 
@@ -300,6 +356,7 @@ static void job_free(job *j) {
     free(j->extra);
     free(j->blob);
     free(j->err);
+    free(j->copy);
     free(j);
 }
 
@@ -330,7 +387,7 @@ static void job_work(void *u) {
         return;
     }
     j->blob = j->p->compute(j->root, j->key, j->extra, &j->n, &j->err);
-    if (j->blob) j->hash = hash_of(j->blob, j->n);
+    if (j->blob) { j->hash = hash_of(j->blob, j->n); j->copy = keep_copy(j->p, j->blob, j->n); }
 }
 
 static void compute(entry *e);
@@ -345,7 +402,7 @@ static void job_done(void *u, bool ran) {
             if (j->s.sent) answered(e, "streamed");   /* (its first batch came earlier: counted when it ended) */
             e->done = ran && j->s.finished;   /* its last batch went out: whole, cancelled after or not */
             if (!e->done) e->dirty = true;
-        } else if (ran && e->clients) { publish(e, j->blob, j->n, j->err, j->hash); j->blob = j->err = NULL; }
+        } else if (ran && e->clients) { publish(e, j->blob, j->n, j->err, j->hash, j->copy); j->blob = j->err = j->copy = NULL; }
         else {   /* nobody wanted it any more, or the scheduler dropped it: computed again when someone does */
             e->dirty = true;
             if (!ran && e->clients && !e->again) retry_later(e);   /* dropped while wanted: a passing failure too */
@@ -422,7 +479,7 @@ static void compute(entry *e) {
         size_t n = 0;
         char *err = NULL;
         char *blob = p->now(e->key, &n, &err);
-        if (blob || err) { publish(e, blob, n, err, 0); return; }
+        if (blob || err) { publish(e, blob, n, err, 0, NULL); return; }
         if (!p->compute) { e->dirty = true; return; }   /* not there yet: invalidated when it is */
     }
     const char *folder = folder_of(e, p);
@@ -446,6 +503,7 @@ static void compute(entry *e) {
     e->done = false;
     e->busy = true;
     e->last_run = now;
+    computed++;
     char *key = task_key(e->key);
     char *serial = e->key.kind == RK_BACKUP ? yc_backup_serial(folder, e->key.path) : NULL;   /* after a save of it asked before */
     /* V4: computed again for a change nearby (quiet), with its old copy on screen: not as urgent as a view with nothing */
@@ -514,10 +572,55 @@ void yc_res_sub(int client, yc_rkey key, int prio, uint64_t have, bool fresh) {
     if (p->stream && !fresh && e->done && have && have == e->ver && !e->busy) { e->owed &= ~bit; answered(e, "same"); send_res(bit, key, RES_SAME, have, NULL, 0); return; }
     e->quiet = false;   /* the subscriber waits for an answer */
     e->due = 0;
+    bool lingered = e->linger_until > 0;   /* let go of, but watched since: a change would have marked it dirty */
+    e->linger_until = 0;
     watch(e, true);
     if (key.kind == RK_ITEMS) { e->asked_at = 0; yc_items_sub(key.id, have, client); return; }   /* (state.c answers it: the UI times it) */
-    /* while unwatched it may have changed: computed again whatever the client has (RES_SAME if it did not change) */
+    /* V6: a kept result. It stands, without computing, when nothing can have changed it unseen: watched all along (still
+     * subscribed by another, or lingering), not dirty, not failed, a kind that has a watch (a branch list, a log: changed
+     * by git outside ycode unseen), and on Linux only the kinds whose own folder is watched (no recursive watch there) */
+    if (e->kept && e->ver && !fresh) {
+        bool watched = was || lingered || (e->clients & ~bit);
+        bool trusted = watched && !e->dirty && !e->failed && !e->busy && p->watch != WATCH_NONE && p->watch != WATCH_SKILLS &&
+                       (yc_watch_recursive() || p->watch == WATCH_DIR || p->watch == WATCH_PARENT);
+        if (have != e->ver) {   /* the client has none of it (or an older one): what is kept, at once */
+            char *copy = malloc(e->kept_n ? e->kept_n : 1);
+            if (!copy) abort();
+            if (e->kept_n) memcpy(copy, e->kept, e->kept_n);
+            send_res_seq(bit, key, RES_SNAP, e->ver, copy, e->kept_n, trusted ? 0 : 2);   /* seq 2: old, computed again now */
+            e->has[client - 1] = e->ver;
+            kept_answers++;
+        }
+        if (trusted) { e->owed &= ~bit; answered(e, have == e->ver ? "same (kept)" : "kept"); if (have == e->ver) send_res(bit, key, RES_SAME, e->ver, NULL, 0); return; }
+        answered(e, "kept, old");
+    }
+    /* unwatched meanwhile, or not to be trusted: computed again whatever the client has (RES_SAME if it did not change) */
     compute(e);
+}
+
+/* V6: keys let go of past their YC_RES_LINGER: not watched any more, so what they keep may go stale unseen */
+static uv_timer_t linger_timer;
+static bool linger_on;
+
+static void linger_fired(uv_timer_t *t) {
+    (void)t;
+    double now = yc_now();
+    bool more = false;
+    for (entry *e = entries; e; e = e->next) {
+        if (!e->linger_until) continue;
+        if (e->clients) { e->linger_until = 0; continue; }
+        if (now < e->linger_until) { more = true; continue; }
+        e->linger_until = 0;
+        watch(e, false);
+        e->dirty = true;
+    }
+    if (!more) uv_timer_stop(&linger_timer);
+}
+
+static void linger(entry *e) {
+    e->linger_until = yc_now() + YC_RES_LINGER;
+    if (!linger_on) { uv_timer_init(&CORE.loop, &linger_timer); uv_unref((uv_handle_t *)&linger_timer); linger_on = true; }
+    if (!uv_is_active((uv_handle_t *)&linger_timer)) uv_timer_start(&linger_timer, linger_fired, 5000, 5000);
 }
 
 void yc_res_unsub(int client, yc_rkey key) {
@@ -528,7 +631,14 @@ void yc_res_unsub(int client, yc_rkey key) {
     e->has[client - 1] = 0;
     e->last_used = yc_now();
     if (key.kind == RK_ITEMS) yc_items_unsub(key.id, client);
-    if (!e->clients) { watch(e, false); e->dirty = true; e->due = 0; e->asked_at = 0; }   /* unwatched from now on: computed again when used again */
+    /* V6: nobody subscribes: watched a while yet (a change marks it dirty), its kept result standing till then; past it
+     * unwatched and dirty, computed again when used again. A key that keeps nothing is let go of at once, as before */
+    if (!e->clients) {
+        e->due = 0;
+        e->asked_at = 0;
+        if (e->kept && keepable(provider_of(key.kind)) && !e->dirty && !e->failed) linger(e);
+        else { watch(e, false); e->dirty = true; }
+    }
     if (!e->clients && e->busy) {   /* nobody wants it: a computation still waiting goes */
         char *k = task_key(key);
         yc_sched_cancel_key(k);
@@ -574,6 +684,15 @@ void yc_res_env_ready(void) {
     for (entry *e = entries; e; e = e->next) if (e->dirty && e->clients) compute(e);
 }
 
+void yc_res_env_changed(void) {   /* V11: the kinds that run programs, computed again (what they kept stands no more) */
+    for (entry *e = entries; e; e = e->next) {
+        const provider *p = provider_of(e->key.kind);
+        if (!p || !p->needs_env) continue;
+        if (e->clients) compute(e);
+        else e->dirty = true;
+    }
+}
+
 /* does a change of path touch the key? a listing: its folder's entries (or the folder itself); a file:
  * itself, or a folder above it (moved, removed); the root's git state: anything */
 static bool touches(const entry *e, const provider *p, const char *path) {
@@ -616,8 +735,8 @@ char *yc_res_stats_now(yc_rkey key, size_t *n, char **err) {
                  yc_hist_ms(&st.wait[l], 0.5), yc_hist_ms(&st.wait[l], 0.95), st.wait[l].max * 1000, yc_hist_ms(&st.run[l], 0.5), yc_hist_ms(&st.run[l], 0.95), st.run[l].max * 1000);
         yc_buf_puts(&b, line);
     }
-    snprintf(line, sizeof line, "first\t%u\t%.0f\t%.0f\t%.0f\nkeys\t%d\n", first_answer.count, yc_hist_ms(&first_answer, 0.5), yc_hist_ms(&first_answer, 0.95),
-             first_answer.max * 1000, nentries);
+    snprintf(line, sizeof line, "first\t%u\t%.0f\t%.0f\t%.0f\nkeys\t%d\nkept\t%zu\t%lu\t%lu\t%lu\n", first_answer.count, yc_hist_ms(&first_answer, 0.5),
+             yc_hist_ms(&first_answer, 0.95), first_answer.max * 1000, nentries, kept_bytes, kept_answers, kept_dropped, computed);
     yc_buf_puts(&b, line);
     *n = b.len;
     return yc_buf_take(&b);

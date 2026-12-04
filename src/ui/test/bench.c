@@ -30,7 +30,7 @@
  *   busy       YCODE_BENCH_AGENTS (0..8) new threads whose mock agents stream (a chunk every 30 ms each), and meanwhile
  *              the files view's src folder opened and closed every 12 frames: each frame's build, the time between
  *              frames (what is seen), the events a frame applied
- *   contention (V3) data asked for afresh (its copy dropped, so the core computes it): git status, the working tree's
+ *   contention (V3) data asked for afresh (its copy dropped, and RES_FRESH: the core computes it, not its kept one): git status, the working tree's
  *              changes, two folders, the file index, the branches, pages of the longest thread; first with nothing else
  *              going on, then while the selected thread's agent runs turn after turn (its checkpoints, its counts) and a
  *              file is written every 250 ms. Each probe's p50, p95 and longest, then the core's lanes (RK_STATS)
@@ -216,6 +216,7 @@ static bool ct_step(cui_ctx *ui, double now) {
     CT.key = ct_key(CT.probe, root, lt, CT.round);
     ui_res_forget(CT.key);   /* no copy: the core computes it (as when one comes back to a view after the cache let it go) */
     ui_res_use(CT.key, YC_PRIO_VISIBLE);
+    ui_res_refresh(CT.key);   /* computed afresh: not answered from what the core keeps (V6), the computing is what is measured */
     CT.asked = now;
     CT.asking = true;
     return false;

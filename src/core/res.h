@@ -23,6 +23,11 @@
 #include <stddef.h>
 
 #define YC_RES_MAX 4096   /* keys remembered; past it, the longest unused unsubscribed one goes */
+/* V6 (docs/design/performance/resource-layer.md): each key's last result kept, so a view come back to gets it at once
+ * (RES_SAME, or the data) and is computed again only when it may have changed */
+#define YC_RES_KEEP_BYTES (64u << 20)   /* all kept together; past it the least recently used goes (its key computed afresh next time) */
+#define YC_RES_KEEP_ONE (4u << 20)      /* a result larger than this is not kept */
+#define YC_RES_LINGER 30.0              /* seconds a key let go of stays watched: a change meanwhile marks it, none means its kept result stands */
 
 void yc_res_init(void);
 void yc_res_sub(int client, yc_rkey key, int prio, uint64_t have, bool fresh);   /* CMD_SUB */
@@ -32,6 +37,7 @@ void yc_res_invalidate(yc_rkey key);
 void yc_res_invalidate_root(int kind, int64_t root);   /* kind's key on that root (RK_NONE: every kind's) */
 void yc_res_invalidate_kind(int kind);                 /* every key of the kind, on any root */
 void yc_res_env_ready(void);   /* the login shell's environment came: what waited for it is computed */
+void yc_res_env_changed(void);   /* V11: the environment replaced by a different one: what runs programs computed again */
 uint64_t yc_res_epoch(void);
 char *yc_res_stats_now(yc_rkey key, size_t *n, char **err);   /* RK_STATS (V3) */
 unsigned long yc_res_retries(void);   /* computations tried again after a passing failure (A5), so far */   /* this core's: versions start again with another one (EV_HELLO) */

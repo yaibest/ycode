@@ -2,6 +2,8 @@
 #include <uv.h>
 #include "base/util.h"
 #include "base/cmdshim.h"
+#include "base/envfile.h"
+#include <time.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdbool.h>
@@ -25,8 +27,18 @@ extern char **environ;
 #define ENV_OUT_MAX (1u << 20)   /* A10: the login shell's output read at most (env is a few KB); past it the start's environment */
 #define ENV_EXIT_MS 5000          /* A10: its exit waited for this long after its output closed */
 
+/* the environment being made (yc_env_init's thread, or yc_env_load_cache before it starts): published whole when done */
 static char **g_env;
 static int g_count;
+
+/* V11: what everyone reads, published whole (publish) and never freed: a reader may hold its strings, and the cached one
+ * is replaced by the shell's once (a few KB a run). Read and swapped under ready_lock */
+typedef struct { char **list; int count; } env_snap;
+static env_snap *g_pub;
+static bool g_changed;    /* the last publish differed from what was there */
+#ifndef _WIN32
+static bool g_captured;   /* the shell's own (or the terminal's): worth keeping on disk; not the fallback's */
+#endif
 
 /* a variable's name (n bytes of a) is b's: not case-sensitive on Windows (the system's own is "Path") */
 static bool name_eq(const char *a, const char *b, size_t n) {
@@ -163,6 +175,39 @@ static void common_path(void) {
 static uv_mutex_t ready_lock;
 static bool ready_inited, ready;
 
+static env_snap *cur(void) {
+    if (!ready_inited) return NULL;
+    uv_mutex_lock(&ready_lock);
+    env_snap *s = g_pub;
+    uv_mutex_unlock(&ready_lock);
+    return s;
+}
+
+static bool same_env(const env_snap *a, const env_snap *b) {
+    if (!a || !b || a->count != b->count) return false;
+    for (int i = 0; i < a->count; i++) {   /* (as made: the same order when nothing changed) */
+        bool found = false;
+        for (int j = 0; j < b->count && !found; j++) found = !strcmp(a->list[i], b->list[j]);
+        if (!found) return false;
+    }
+    return true;
+}
+
+/* what was made becomes what is read */
+static void publish(void) {
+    env_snap *s = malloc(sizeof *s);
+    if (!s) abort();
+    s->list = g_env ? g_env : calloc(1, sizeof(char *));
+    if (!s->list) abort();
+    s->count = g_count;
+    g_env = NULL;
+    g_count = 0;
+    uv_mutex_lock(&ready_lock);
+    g_changed = g_pub && !same_env(g_pub, s);
+    g_pub = s;   /* (the one before stays: see env_snap) */
+    ready = true;
+    uv_mutex_unlock(&ready_lock);
+}
 void yc_env_prepare(void) { if (!ready_inited) { uv_mutex_init(&ready_lock); ready_inited = true; } }
 
 bool yc_env_ready(void) {
@@ -174,11 +219,15 @@ bool yc_env_ready(void) {
 }
 
 void yc_env_init(void) {
+    yc_env_prepare();
 #ifndef _WIN32
     for (char **e = environ; e && *e; e++) env_set(*e);
     /* started from a terminal (TERM set): what it inherited is the shell's environment already (Winc's rule) */
     const char *term = getenv("TERM");
-    if (!(term && *term) && !capture_login_env()) common_path();
+    bool captured = term && *term;
+    if (!captured) captured = capture_login_env();
+    if (!captured) common_path();
+    g_captured = captured;
 #else
     /* Windows GUI apps inherit the user environment from the shell (Explorer). Read wide and kept as UTF-8: the CRT's
      * _environ is in the ANSI code page (936 here), where a value outside it is not UTF-8 and libuv's spawn refuses
@@ -191,19 +240,75 @@ void yc_env_init(void) {
     }
     if (we) FreeEnvironmentStringsW(we);
 #endif
-    if (!g_env) { g_env = calloc(1, sizeof(char *)); }
-    yc_env_prepare();
-    uv_mutex_lock(&ready_lock);
-    ready = true;
-    uv_mutex_unlock(&ready_lock);
+    publish();
 }
 
-char **yc_env_list(void) { return g_env; }
+bool yc_env_changed(void) {
+    if (!ready_inited) return false;
+    uv_mutex_lock(&ready_lock);
+    bool c = g_changed;
+    uv_mutex_unlock(&ready_lock);
+    return c;
+}
+
+#ifndef _WIN32
+static const char *login_shell(void) {
+    const char *shell = getenv("SHELL");
+    return shell && *shell ? shell : "/bin/zsh";
+}
+
+static void cache_take(void *u, const char *kv) { (void)u; env_set(kv); }
+#endif
+
+bool yc_env_load_cache(const char *path) {
+#ifdef _WIN32
+    (void)path;
+    return false;   /* the user's environment is inherited there (yc_env_init): nothing to wait for */
+#else
+    yc_env_prepare();
+    if (!path || cur()) return false;
+    size_t n = 0;
+    char *buf = yc_read_file(path, YC_ENVFILE_MAX, &n);
+    if (!buf) return false;
+    int k = yc_envfile_read(buf, n, login_shell(), (long long)time(NULL), YC_ENVFILE_MAX_AGE, cache_take, NULL);
+    free(buf);
+    if (k <= 0) {   /* (what cache_take set: none when it does not stand) */
+        for (int i = 0; i < g_count; i++) free(g_env[i]);
+        free(g_env);
+        g_env = NULL;
+        g_count = 0;
+        return false;
+    }
+    publish();
+    return true;
+#endif
+}
+
+bool yc_env_save_cache(const char *path) {
+#ifdef _WIN32
+    (void)path;
+    return false;
+#else
+    env_snap *s = cur();
+    if (!path || !s || !g_captured) return false;   /* the fallback's (the shell did not answer) is not kept */
+    yc_buf b = { 0 };
+    yc_envfile_write(&b, login_shell(), (long long)time(NULL), s->list);
+    /* made 0600 first: yc_write_atomic keeps an existing file's mode (it holds what the shell exports: tokens too) */
+    int fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0600);
+    if (fd >= 0) close(fd);
+    bool ok = b.len <= YC_ENVFILE_MAX && yc_write_atomic(path, b.p ? b.p : "", b.len);
+    yc_buf_free(&b);
+    return ok;
+#endif
+}
+
+char **yc_env_list(void) { env_snap *s = cur(); return s ? s->list : NULL; }
 
 const char *yc_env_get(const char *name) {
+    env_snap *s = cur();
     size_t nl = strlen(name);
-    for (int i = 0; i < g_count; i++)
-        if (name_eq(g_env[i], name, nl) && g_env[i][nl] == '=') return g_env[i] + nl + 1;
+    for (int i = 0; s && i < s->count; i++)
+        if (name_eq(s->list[i], name, nl) && s->list[i][nl] == '=') return s->list[i] + nl + 1;
     return NULL;
 }
 
@@ -332,14 +437,17 @@ static bool dropped(const char *kv, size_t nl, const char *const *drop) {
 char **yc_env_edit(const char *const *drop, char **set) {
     int ne = 0;
     while (set && set[ne]) ne++;
-    char **out = calloc((size_t)(g_count + ne + 1), sizeof(char *));
+    env_snap *s = cur();
+    int count = s ? s->count : 0;
+    char **list = s ? s->list : NULL;
+    char **out = calloc((size_t)(count + ne + 1), sizeof(char *));
     if (!out) abort();
     int k = 0;
-    for (int i = 0; i < g_count; i++) {
-        size_t nl = strcspn(g_env[i], "=");
-        bool replaced = dropped(g_env[i], nl, drop);
-        for (int j = 0; j < ne && !replaced; j++) replaced = name_eq(set[j], g_env[i], nl) && set[j][nl] == '=';
-        if (!replaced) out[k++] = yc_strdup(g_env[i]);
+    for (int i = 0; i < count; i++) {
+        size_t nl = strcspn(list[i], "=");
+        bool replaced = dropped(list[i], nl, drop);
+        for (int j = 0; j < ne && !replaced; j++) replaced = name_eq(set[j], list[i], nl) && set[j][nl] == '=';
+        if (!replaced) out[k++] = yc_strdup(list[i]);
     }
     for (int j = 0; j < ne; j++) out[k++] = yc_strdup(set[j]);
     return out;

@@ -887,6 +887,22 @@ if [ -n "$WINDOWS" ]; then echo "skip  start: a hung login shell (Windows captur
     then echo "ok    start: a login shell that hangs is given up on"
     else echo "FAIL  start: a hung login shell (agents after ${ms:-?} ms)"; grep "selftest: envtimeout\|did not answer\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 fi
+# V11: the login shell's environment kept on disk: a shell that takes 3 s, started twice in a data folder of its own;
+# the first start waits for it, the second has its agents at once (the kept environment), the shell asked meanwhile
+if [ -n "$WINDOWS" ]; then echo "skip  start: the environment kept (Windows captures no login shell)"; else
+    printf '#!/bin/sh\nsleep 3\nexec /bin/sh "$@"\n' > "$WORK/slow-shell"; chmod +x "$WORK/slow-shell"
+    rm -rf "$WORK/data-env" && mkdir -p "$WORK/data-env" && cp "$WORK/data/agents.json" "$WORK/data-env/"
+    envms=""
+    for n in 1 2; do
+        out=$(env -u TERM -u YCODE_NO_ENV_CACHE SHELL="$WORK/slow-shell" YCODE_ENV_TIMEOUT=10000 YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data-env" \
+              YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_ENVTIMEOUT=1 "$BIN" 2>&1)
+        envms="$envms $(LC_ALL=C sed -n 's/^selftest: envtimeout agents_ms=\([0-9]*\)$/\1/p' <<<"$out" | head -1)"
+    done
+    read -r first second <<<"$envms"
+    if [ -n "$second" ] && [ "${first:-0}" -ge 2500 ] && [ "$second" -lt 1500 ] && [ "$(stat -f %Lp "$WORK/data-env/env.cache" 2>/dev/null || stat -c %a "$WORK/data-env/env.cache")" = 600 ] && ! grep -q Sanitizer <<<"$out"
+    then echo "ok    start: the environment kept on disk (agents after $first ms, then $second ms)"
+    else echo "FAIL  start: the environment kept (agents after ${first:-?} ms, then ${second:-?} ms)"; grep "selftest: envtimeout\|Sanitizer\|ERROR" <<<"$out" | head -3; ls -l "$WORK/data-env/env.cache" 2>&1; keep_out $LINENO; fail=1; fi
+fi
 # another thread of the same project: the files tree keeps its open folders (it used to be listed afresh, and flashed)
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_SWITCHTREE=1 "$BIN" 2>&1)
@@ -1260,6 +1276,10 @@ if grep -Eq "selftest: long open items=3000 built=([0-9]+) loaded=\1 at_end=1" <
    grep -Eq "selftest: long resync top=1 built=([0-9]+) loaded=\1 resyncs=[1-9]" <<<"$out" && grep -Eq "selftest: long stats db_tasks=[1-9][0-9]* answers=[1-9][0-9]* ui_first=[1-9]" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    a long thread: pages, scroll anchoring, a tool's whole output, the button to its end, an index out of step, the core's measures"
 else echo "FAIL  a long thread"; grep "selftest: long\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -6; keep_out $LINENO; fail=1; fi
+# V6: the core's kept result: a key come back to answered from it, not computed again; changed while let go of (still
+# watched), the kept one at once as old, then the new one
+run "kept results" YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_KEPT=1
+grep -Eq "selftest: kept fresh_computed=0 fresh_kept=1 fresh_ms=[0-9]+ stale_shown=1 updated=1 stale_computed=[1-9]" <<<"$LAST" && echo "ok    the core's kept results: answered at once, old ones shown while computed again" || { echo "FAIL  the core's kept results"; grep "selftest: kept\|gave up" <<<"$LAST"; fail=1; }
 # what shows while data comes (h the last document or conversation held, s placeholders, c content; e an
 # empty frame, which must not happen): a file never opened, then another thread never opened. And the Git
 # view's dot shows the folder's changes though the Git view was never opened (RK_GITSTATUS, not the view's list)

@@ -93,7 +93,7 @@ void ui_res_reconnected(bool new_epoch);  /* the link back, or a new core: all i
 uint64_t ui_res_epoch(void);              /* the core's, from EV_HELLO; 0 before */
 
 typedef struct { int keys, keys_peak, subscribed; size_t cached_bytes; unsigned long subs, unsubs, snaps, sames, deltas, resyncs, takes, reconnects; double decode_max;
-                 yc_hist first, refresh; } ui_res_stats;   /* decode_max: the longest decode on the UI thread (s). V3: data asked for to its answer, with
+                 yc_hist first, refresh; unsigned long olds; } ui_res_stats;   /* olds: the core's kept results come old (V6) */   /* decode_max: the longest decode on the UI thread (s). V3: data asked for to its answer, with
                                                             * nothing shown meanwhile (first: placeholders) or the old copy shown (refresh) */
 void ui_res_get_stats(ui_res_stats *out);
 /* where commands go: main.c gives yc_core_send, tests their own (the time comes with ui_res_frame_end) */
