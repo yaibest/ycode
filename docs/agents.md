@@ -35,7 +35,7 @@
 
 ## 标题栏的状态和上下文用量
 
-- 对话页的标题栏（A、C 都有）在标题后面显示运行状态（`header_status`：运行中带计时、启动中、等你答复、出错、后台任务、空闲）和上下文条（`header_context`：占用比例，悬停显示 token 数和费用）；上下文用量由 core 存在 threads 行的 `usage` 列（schema 4，`yc_ev_usage` 改了才写），启动时随线程发出，老会话也有。A 的标题栏不再有终端 / 文件 / 变更按钮（侧栏和底部终端已有）。Codex 的上下文用量取 `last.totalTokens`（缓存的输入本来就算在输入里，2026-11-27 之前多加了一遍）。Claude 的分子是最后一条 assistant 消息的 `input_tokens + cache_read_input_tokens + cache_creation_input_tokens`，分母（12-04 起）取 `result` 的 `modelUsage` 里本会话模型的 `contextWindow`（2.1.319 有；键是模型名，init 的模型名后面带 `[1m]` 之类也认；没有这个模型就取报告里最大的，后台的 Haiku 也在里面），记在会话上；CLI 没报告过时才用 200,000（以前一律写死 200,000，Opus 5.5 这样的大窗口被算成占用很高）。费用 core 只传金额（“1.40 USD”），说明文字由界面的 `chat-context-cost` 给（以前 core 发英文 “USD this session”）。界面上的 token 数（上下文条的悬停、压缩那一行、子 agent 行）统一用 `chat.c` 的 `count_text`：K / M / B，不到这个单位的 100 时带一位小数（去掉 “.0”），舍入到 1000 的进到下一个单位（999,500 → 1M）。
+- 对话页的标题栏（A、C 都有）在标题后面显示运行状态（`header_status`：运行中带计时、启动中、等你答复、出错、后台任务、空闲）和上下文条（`header_context`：占用比例，悬停显示 token 数和费用）；上下文用量由 core 存在 threads 行的 `usage` 列（schema 4，`yc_ev_usage` 改了才写），启动时随线程发出，老会话也有。A 的标题栏不再有终端 / 文件 / 变更按钮（侧栏和底部终端已有）。Codex 的上下文用量取 `last.totalTokens`（缓存的输入本来就算在输入里，2026-11-27 之前多加了一遍）。Claude 的分子是最后一条 assistant 消息的 `input_tokens + cache_read_input_tokens + cache_creation_input_tokens`，分母（12-04 起）取 `result` 的 `modelUsage` 里本会话模型的 `contextWindow`（2.1.319 有；键是模型名，init 的模型名后面带 `[1m]` 之类也认；没有这个模型就取报告里最大的，后台的 Haiku 也在里面），记在会话上；CLI 没报告过时先问 models.dev（供应商档案的模型，`yc_meta_window`），都没有才用 200,000（以前一律写死 200,000，Opus 5.5 这样的大窗口被算成占用很高）；Codex 的 272000 同理（`docs/agents-accounts.md` 的“模型的思考等级和上限”）。费用 core 只传金额（“1.40 USD”），说明文字由界面的 `chat-context-cost` 给（以前 core 发英文 “USD this session”）。界面上的 token 数（上下文条的悬停、压缩那一行、子 agent 行）统一用 `chat.c` 的 `count_text`：K / M / B，不到这个单位的 100 时带一位小数（去掉 “.0”），舍入到 1000 的进到下一个单位（999,500 → 1M）。
 
 ## 边界
 

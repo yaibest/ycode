@@ -476,7 +476,8 @@ static void on_result(yc_thread *t, yyjson_val *msg) {
     if (window > 0) s->window = window;
     double cost = yyjson_get_num(yyjson_obj_get(msg, "total_cost_usd"));
     char *ctext = cost > 0 ? yc_printf("%.2f USD", cost) : NULL;   /* (the words around it are the window's) */
-    if (used > 0) yc_ev_usage(t, used, s->window > 0 ? s->window : CL_WINDOW_GUESS, ctext);
+    int window_now = s->window > 0 ? s->window : yc_meta_window(yc_agent_find(t->agent), s->model);   /* a model it does not know: models.dev's */
+    if (used > 0) yc_ev_usage(t, used, window_now > 0 ? window_now : CL_WINDOW_GUESS, ctext);
     free(ctext);
     const char *subtype = yc_jstr(msg, "subtype");
     bool is_error = yyjson_get_bool(yyjson_obj_get(msg, "is_error"));

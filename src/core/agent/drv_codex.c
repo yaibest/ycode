@@ -709,6 +709,7 @@ static void on_notification(yc_thread *t, const char *method, yyjson_val *p) {
         int used = yc_jcount(yyjson_get_num(yyjson_obj_get(last, "totalTokens")));
         if (used <= 0) used = yc_jcount(yyjson_get_num(yyjson_obj_get(last, "inputTokens")));
         int size = yc_jcount(yyjson_get_num(yyjson_obj_get(u, "modelContextWindow")));
+        if (size <= 0) size = yc_meta_window(yc_agent_find(t->agent), s->model);   /* a model it does not know: models.dev's */
         if (used > 0) { yc_ev_usage(t, used, size > 0 ? size : 272000, NULL); s->used = used; }
     } else if (!strcmp(method, "turn/completed")) {
         yyjson_val *turn = yyjson_obj_get(p, "turn");
@@ -1003,6 +1004,11 @@ static void on_agent_exit(yc_rpc *r, int64_t status, const char *tail, void *u) 
     snprintf(code, sizeof code, "%lld", (long long)status);
     char *e = yc_t("core-agent-exited", code, more ? more : "");
     free(more);
+    if (tail && strstr(tail, "wire_api = \"chat\"")) {   /* codex 0.172 refuses it before anything starts: say what to change */
+        char *with = yc_printf("%s\n\n%s", YC_T("core-codex-wire-chat"), e);
+        free(e);
+        e = with;
+    }
     yc_ev_turn_ended(t, NULL, e);
     free(e);
 }

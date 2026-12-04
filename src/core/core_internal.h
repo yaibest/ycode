@@ -80,6 +80,7 @@
 #include "proto/msg.h"
 #include "proto/items.h"   /* yc_review */
 #include "base/util.h"
+#include "core/agent/modelmeta.h"   /* models.dev's table (modelmeta.c, modelmeta_state.c) */
 #include <stdbool.h>
 #include <stdint.h>
 #include <uv.h>
@@ -625,6 +626,24 @@ char *yc_agent_default_model(const yc_agent *a);   /* a provider's first model (
 char *yc_agent_start_model(const yc_agent *a, const char *config_json);   /* a provider's model to start on (malloc'd), NULL none */
 int yc_agent_codex_args(const yc_agent *a, char **out, int max);   /* a provider's -c options for Codex (malloc'd each) */
 char *yc_agent_models_option(const yc_agent *a, const char *current);   /* its models as a configOption (JSON), NULL none */
+/* modelmeta.c / modelmeta_state.c: what a provider's models can do, from models.dev (https://models.dev/api.json),
+ * cached under <data dir>/cache. The lookups are pure (modelmeta.h); the table in use is counted and touched on the
+ * loop only. */
+char *yc_meta_thought_option(const yc_meta *m, const yc_meta_provider *p, const char *model_id, const char *current);   /* its levels as a configOption, NULL none */
+const char *yc_meta_levels_why(const yc_meta *m, const yc_meta_provider *p, const char *model_id);   /* why it has no levels, NULL none to say */
+yc_meta *yc_meta_agent(const yc_agent *a, const yc_meta_provider **provider);   /* a profile's table and provider, counted; NULL nothing */
+int yc_meta_window(const yc_agent *a, const char *model);   /* a profile's model's context window, 0 not told */
+yc_meta *yc_meta_ref(void);          /* the table in use, counted */
+void yc_meta_unref(yc_meta *m);
+void yc_meta_stats_get(yc_meta_stats *out);
+void yc_meta_start(void);            /* at start: the cache, and a fetch when there is none or it is a week old */
+void yc_meta_refresh(void);          /* fetch it now */
+yc_meta *yc_meta_ref(void);          /* the table in use, counted */
+void yc_meta_unref(yc_meta *m);
+void yc_meta_stats_get(yc_meta_stats *out);
+void yc_meta_start(void);            /* at start: the cache, and a fetch when there is none or it is a week old */
+void yc_meta_refresh(void);          /* fetch it now */
+
 char *yc_agent_config_models(const yc_agent *a, const char *config_json);   /* a report with its models in, NULL as is */
 const char *yc_agent_continuation(const yc_agent *a);   /* sessions of agents with the same one continue in each other */
 void yc_argv_free(char **argv);

@@ -221,6 +221,7 @@ void yc_agent_provider_save(const char *entry_json) {
     yyjson_doc_free(d);
     if (!j->id || !j->entry) { account_after(j, false); return; }
     yc_sched(&(yc_task_opts){ .lane = YC_LANE_IO, .flags = YC_TASK_KEEP, .serial = "agents.json" }, account_work, account_after, j);
+    yc_meta_refresh();   /* a provider was added or changed: models.dev's table may be a week old */
 }
 
 /* CMD_AGENT_ACCOUNT's agent (i1 3): {id (a built-in's, a custom one's, none: new), name, command, args [], env {}, enabled}.

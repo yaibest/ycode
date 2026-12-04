@@ -58,6 +58,11 @@ core-effort-high = 高
 core-effort-xhigh = 超高
 core-effort-max = 最高
 core-effort-ultra = 极致
+core-meta-unknown-model = models.dev 不认识这个模型，ycode 不提供思考等级。
+core-meta-toggle = 这个模型只能开关思考，没有等级可选。
+core-meta-budget = 这个模型用的是思考 token 预算，ycode 没有等级可给。
+core-meta-no-reasoning = 这个模型不思考，没有等级。
+core-codex-wire-chat = 这个档案让 Codex 用 Chat Completions 协议（wire_api = "chat"），Codex 0.172 起已不再支持。请在设置里把它的协议改成 Responses，或改用 Claude Code 跑这个供应商。
 core-speed = 速度
 core-speed-standard = 标准
 core-mode-ask = 询问
