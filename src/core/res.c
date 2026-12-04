@@ -684,6 +684,15 @@ void yc_res_env_ready(void) {
     for (entry *e = entries; e; e = e->next) if (e->dirty && e->clients) compute(e);
 }
 
+void yc_res_env_changed(void) {   /* V11: the kinds that run programs, computed again (what they kept stands no more) */
+    for (entry *e = entries; e; e = e->next) {
+        const provider *p = provider_of(e->key.kind);
+        if (!p || !p->needs_env) continue;
+        if (e->clients) compute(e);
+        else e->dirty = true;
+    }
+}
+
 /* does a change of path touch the key? a listing: its folder's entries (or the folder itself); a file:
  * itself, or a folder above it (moved, removed); the root's git state: anything */
 static bool touches(const entry *e, const provider *p, const char *path) {

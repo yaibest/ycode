@@ -50,6 +50,7 @@ void test_autostart(void);
 void test_conflict(void);
 void test_gitpath(void);
 void test_checkpoint(void);
+void test_envfile(void);
 void test_csv(void);
 void test_proc_speed(void);
 void test_wire(void);

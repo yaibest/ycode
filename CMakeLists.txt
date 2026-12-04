@@ -37,7 +37,7 @@ target_compile_definitions(ycode_sqlite PRIVATE SQLITE_THREADSAFE=1 SQLITE_DEFAU
 # A layer includes only the layers below it: tools/check-deps.sh checks that (tests/run.sh runs it).
 
 # base: owned strings, buffers, paths, the data directory
-set(YC_BASE src/base/util.c src/base/cmdshim.c src/base/hist.c)
+set(YC_BASE src/base/util.c src/base/cmdshim.c src/base/hist.c src/base/envfile.c)
 # proto: the messages between the core and the UI, their queues, the client's link to a core
 set(YC_PROTO src/proto/msg.c src/proto/wire.c src/proto/items.c src/proto/route.c)
 # text, syntax: pure libraries (no threads, no files), used from any thread; the core needs some too

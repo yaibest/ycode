@@ -887,6 +887,22 @@ if [ -n "$WINDOWS" ]; then echo "skip  start: a hung login shell (Windows captur
     then echo "ok    start: a login shell that hangs is given up on"
     else echo "FAIL  start: a hung login shell (agents after ${ms:-?} ms)"; grep "selftest: envtimeout\|did not answer\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 fi
+# V11: the login shell's environment kept on disk: a shell that takes 3 s, started twice in a data folder of its own;
+# the first start waits for it, the second has its agents at once (the kept environment), the shell asked meanwhile
+if [ -n "$WINDOWS" ]; then echo "skip  start: the environment kept (Windows captures no login shell)"; else
+    printf '#!/bin/sh\nsleep 3\nexec /bin/sh "$@"\n' > "$WORK/slow-shell"; chmod +x "$WORK/slow-shell"
+    rm -rf "$WORK/data-env" && mkdir -p "$WORK/data-env" && cp "$WORK/data/agents.json" "$WORK/data-env/"
+    envms=""
+    for n in 1 2; do
+        out=$(env -u TERM -u YCODE_NO_ENV_CACHE SHELL="$WORK/slow-shell" YCODE_ENV_TIMEOUT=10000 YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data-env" \
+              YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_ENVTIMEOUT=1 "$BIN" 2>&1)
+        envms="$envms $(LC_ALL=C sed -n 's/^selftest: envtimeout agents_ms=\([0-9]*\)$/\1/p' <<<"$out" | head -1)"
+    done
+    read -r first second <<<"$envms"
+    if [ -n "$second" ] && [ "${first:-0}" -ge 2500 ] && [ "$second" -lt 1500 ] && [ "$(stat -f %Lp "$WORK/data-env/env.cache" 2>/dev/null || stat -c %a "$WORK/data-env/env.cache")" = 600 ] && ! grep -q Sanitizer <<<"$out"
+    then echo "ok    start: the environment kept on disk (agents after $first ms, then $second ms)"
+    else echo "FAIL  start: the environment kept (agents after ${first:-?} ms, then ${second:-?} ms)"; grep "selftest: envtimeout\|Sanitizer\|ERROR" <<<"$out" | head -3; ls -l "$WORK/data-env/env.cache" 2>&1; keep_out $LINENO; fail=1; fi
+fi
 # another thread of the same project: the files tree keeps its open folders (it used to be listed afresh, and flashed)
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_SWITCHTREE=1 "$BIN" 2>&1)

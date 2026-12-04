@@ -9963,6 +9963,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 if (!made) { char *cmd = yc_printf("mkdir -p '%s/kept-dir' && printf 'a\\n' > '%s/kept-dir/a.txt'", getenv("YCODE_SELFTEST"), getenv("YCODE_SELFTEST")); if (system(cmd) != 0) fprintf(stderr, "selftest: kept setup failed\n"); free(cmd); }
 #endif
                 made = true;
+                (void)made;   /* (Windows: no setup, the listing as it is) */
                 const ui_res *r = ui_res_use(dir, YC_PRIO_VISIBLE);
                 if (STILL_WAITING(r->state != RS_READY, S.step_t, 10)) break;
                 ui_res_forget(stk);

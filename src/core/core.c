@@ -1286,6 +1286,9 @@ static struct {
     uv_thread_t thread;
     uv_async_t ready;
     bool apart, up;
+    bool cached;   /* V11: the one kept on disk was there: up at once, the shell's replaces it when it answers */
+    bool joined;   /* the shell's thread is done and joined, its handle let go */
+    char *cache;   /* <data>/env.cache */
     yc_msg *held, *held_tail;
     int nheld;   /* commands held (at most ENV_HELD_MAX) */
 } ENV;
@@ -1313,8 +1316,9 @@ static void cmd_quit(void) {
     yc_files_shutdown();
     yc_themes_stop();   /* S6: its watch, so the loop can end */
     yc_sched_shutdown();   /* what waits goes (but saves, commits, checkpoints); running commands stop */
-    if (ENV.apart && !ENV.up) {   /* quitting before the shell answered: wait for it, then let its handle go */
+    if (ENV.apart && !ENV.joined) {   /* quitting before the shell answered: wait for it, then let its handle go */
         uv_thread_join(&ENV.thread);
+        ENV.joined = true;
         ENV.up = true;
         uv_close((uv_handle_t *)&ENV.ready, NULL);
         for (yc_msg *m = ENV.held, *n; m; m = n) { n = m->next; yc_msg_free(m); }
@@ -1517,6 +1521,7 @@ static void on_async(uv_async_t *a) {
 static void env_thread(void *arg) {
     (void)arg;
     yc_env_init();
+    yc_env_save_cache(ENV.cache);   /* V11: on this thread, not the loop's (a file written); the next start uses it */
     uv_async_send(&ENV.ready);
 }
 
@@ -1534,12 +1539,22 @@ static void env_arrived(void) {
     ENV.nheld = 0;
 }
 
+/* V11: the shell answered after the kept environment was used: what depends on it again, when it differs (an agent
+ * installed since, PATH changed) */
+static void env_changed(void) {
+    yc_res_invalidate((yc_rkey){ RK_AGENTS, 0, 0, NULL });
+    yc_res_env_changed();
+    yc_skills_catalog_refresh();
+}
+
 static void on_env_ready(uv_async_t *a) {
     (void)a;
-    if (ENV.up) return;
+    if (ENV.joined) return;
     uv_thread_join(&ENV.thread);
+    ENV.joined = true;
     uv_close((uv_handle_t *)&ENV.ready, NULL);
-    env_arrived();
+    if (!ENV.up) env_arrived();
+    else if (yc_env_changed()) env_changed();
 }
 
 /* ---- a core of its own process (research/ycode-core拆分设计.html 8): it stays while it has work, and for
@@ -1660,11 +1675,14 @@ static void core_main(void *arg) {
     yc_sched_set_loop_thread();   /* the loop runs here (in process its handles were made on the UI's thread) */
     yc_run_forbid_here();   /* the loop never waits on a command: they go on the pool (a debug build asserts) */
     yc_env_prepare();
-    uv_async_init(&CORE.loop, &ENV.ready, on_env_ready);
-    ENV.apart = uv_thread_create(&ENV.thread, env_thread, NULL) == 0;
-    if (!ENV.apart) { yc_env_init(); uv_close((uv_handle_t *)&ENV.ready, NULL); }
     CORE.data_dir = yc_data_dir();
     yc_mkdirs(CORE.data_dir);
+    /* V11: the environment of the last run first (no wait of 1-5 s for the shell), the shell asked as always meanwhile */
+    ENV.cache = yc_printf("%s/env.cache", CORE.data_dir);
+    ENV.cached = !getenv("YCODE_NO_ENV_CACHE") && yc_env_load_cache(ENV.cache);
+    uv_async_init(&CORE.loop, &ENV.ready, on_env_ready);
+    ENV.apart = uv_thread_create(&ENV.thread, env_thread, NULL) == 0;
+    if (!ENV.apart) { yc_env_init(); yc_env_save_cache(ENV.cache); ENV.joined = true; uv_close((uv_handle_t *)&ENV.ready, NULL); }
     yc_install_id();   /* read (or made) now, before the loop runs: the refs of new threads are under it */
     yc_agents_load();
     yc_roles_load();   /* batch 8 */
@@ -1692,9 +1710,11 @@ static void core_main(void *arg) {
     yc_settings_load();
     fts_backfill_start();   /* F3: the conversations of before the search, indexed a few at a time */
     yc_purge_kick();        /* C7: what the last run left deleted */
-    if (!ENV.apart) env_arrived();   /* a client's first view is sent when it says hello (yc_greet) */
+    if (!ENV.apart || ENV.cached) env_arrived();   /* a client's first view is sent when it says hello (yc_greet) */
     uv_run(&CORE.loop, UV_RUN_DEFAULT);   /* commands that need the environment wait for it there (on_env_ready) */
     uv_run(&CORE.loop, UV_RUN_DEFAULT);   /* agents and shells finish exiting */
+    free(ENV.cache);   /* (its thread joined: at quitting, or when it answered) */
+    ENV.cache = NULL;
     yc_store_close();
     yc_settings_free();
     yc_autos_free();

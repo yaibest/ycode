@@ -24,7 +24,7 @@
 
 | 层 | 目录 | 内容 | 可以依赖 |
 |---|---|---|---|
-| 基础 | `src/base/` | 字符串、`yc_buf`、路径、数据目录（`util.c`）；耗时直方图和慢路径追踪（`hist.c`） | 只有 libc |
+| 基础 | `src/base/` | 字符串、`yc_buf`、路径、数据目录（`util.c`）；耗时直方图和慢路径追踪（`hist.c`）；存盘的登录 shell 环境的格式（`envfile.c`） | 只有 libc |
 | 纯库 | `src/text/` | 编辑中文档的文本（piece tree，可挂一个编辑监听）、撤销事务、缩进识别、书签、模糊匹配（`fuzzy.c`）；搜索匹配（`searchmatch.c`：字面量或正则逐行匹配，以及 Include/Exclude 的 glob）；gitignore 语法的模式（`ignorepat.c`，工作树的 `.worktreeinclude`）；git 打印的路径（`gitpath.c`：带引号的解开，`check-ignore` 的输出对回问的路径，文件树置灰用）；带捕获组、不回溯的正则引擎 `rx.c`（Pike VM，Rust regex 语法的子集：命名组、惰性量词、`{m,n}`、`\b`、`(?i)`、类相减），大纲、转到定义和搜索的命中位置都用它；老的 `regex.c` 只判断是否匹配。不碰线程，不读文件 | base |
 | 纯库 | `src/syntax/` | 语法词法（翻译自 Winc，见上表）、符号、作用域、转到定义、文件内检查、补全列表的上下文（`suggest.c`） | base、text |
 | 纯库 | `src/diagram/` | Mermaid 图：每种解析并排版成一个场景（`scene.c`：框（各种形状）、线（端点标记、虚线、平滑或 Bezier）、文字、扇形，按角色给颜色，池子有上限、超了就截断）。`mermaid.c` 认种类、分派；`dparse.c` 是共用的行和文字处理（注释、front matter、引号、`<br>`、`#quot;`）；`layered.c` 是分层图布局（Sugiyama：断环、分级、长边加点、按重心扫减少交叉、子图成员在每级相邻且其他框不进它的范围、坐标松弛、TB/BT/LR/RL、边在框的轮廓处出入并在同一侧分开），流程图、类图、状态图、ER 图用它；各种类一个文件：`flowchart.c`、`sequence.c`、`class.c`、`state.c`、`er.c`、`gantt.c`、`pie.c`、`journey.c`、`timeline.c`、`gitgraph.c`，思维导图是 `mindmap.c`（自己的左右整齐树）。文字尺寸由调用方量（`yc_dmeasure`），画法在 `ui/views/diagram.c` | base |
