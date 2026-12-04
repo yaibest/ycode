@@ -5,15 +5,18 @@
 #   tests/bench.sh            all of them
 #   tests/bench.sh scroll     some of them: start restore memory scroll type chat open size maxterm maxpanel
 #   T6 (recorded, no budget yet; not in the default set): tree mention quickopen difftab gitlist threads mdpreview
-#   type-src checkpoint wtcreate contention. The 50,000 file repository they use is made once (about 20 s)
+#   type-src checkpoint wtcreate contention busy. The 50,000 file repository they use is made once (about 20 s)
 # The 1 GB file is made once in the bench's work folder (about 5 s) and removed after.
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 B="$ROOT/build-bench"
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/ycode-bench.XXXXXX")
 trap 'rm -rf "$WORK"' EXIT
-cmake -S "$ROOT" -B "$B" -DCMAKE_BUILD_TYPE=Release >/dev/null && cmake --build "$B" -j8 --target ycode >/dev/null || { echo "build failed"; exit 1; }
-BIN="$B/ycode"
+if [ -n "${YCODE_BENCH_BIN:-}" ]; then BIN=$YCODE_BENCH_BIN   # another build measured as it is (a Debug one: what a developer runs); not built here
+else
+    cmake -S "$ROOT" -B "$B" -DCMAKE_BUILD_TYPE=Release >/dev/null && cmake --build "$B" -j8 --target ycode >/dev/null || { echo "build failed"; exit 1; }
+    BIN="$B/ycode"
+fi
 WANT=("$@")
 [ ${#WANT[@]} -eq 0 ] && WANT=(start restore memory scroll type chat open size maxterm maxpanel)
 over=0
@@ -116,6 +119,12 @@ with open(sys.argv[1], 'w') as f:
         out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/bigrepo" YCODE_DATA_DIR="$WORK/data-big" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
               YCODE_WORKTREES_DIR="$WORK/worktrees" YCODE_SELFTEST_TIMEOUT=300 YCODE_BENCH=$w YCODE_SELFTEST_FILE=README.md "$BIN" 2>&1 | grep "^bench: ")
         record "$w" "$out" ;;
+    busy)   # frames while 0, 2, 4 agents stream (a chunk every 30 ms each), the files view's folder opened and closed (recorded)
+        for n in 0 2 4; do
+            rm -rf "$WORK/data-busy" && cp -R "$WORK/data" "$WORK/data-busy"
+            out=$(run YCODE_DATA_DIR="$WORK/data-busy" YCODE_SELFTEST_TIMEOUT=120 YCODE_BENCH=busy YCODE_BENCH_AGENTS=$n YCODE_SELFTEST_FILE=src/tab1.c)
+            record "busy-$n" "$(sed "s/^bench: busy/bench: busy$n/" <<<"$out")"
+        done ;;
     contention)   # V3: data asked for afresh, quiet then while an agent works turn after turn in the 50,000 file repository, with
         # a thread of 3,000 items for its pages (recorded; docs/design/performance/resource-layer.md). YCODE_TRACE_RES=1 for the slow ones
         bigrepo

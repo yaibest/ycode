@@ -27,6 +27,9 @@
  *   mdpreview  the open Markdown file in preview, scrolled: frames
  *   checkpoint a message sent: from it to the agent's turn running (its "before" checkpoint in between)
  *   wtcreate   a thread with a worktree: from it asked for to its worktree ready
+ *   busy       YCODE_BENCH_AGENTS (0..8) new threads whose mock agents stream (a chunk every 30 ms each), and meanwhile
+ *              the files view's src folder opened and closed every 12 frames: each frame's build, the time between
+ *              frames (what is seen), the events a frame applied
  *   contention (V3) data asked for afresh (its copy dropped, so the core computes it): git status, the working tree's
  *              changes, two folders, the file index, the branches, pages of the longest thread; first with nothing else
  *              going on, then while the selected thread's agent runs turn after turn (its checkpoints, its counts) and a
@@ -218,6 +221,53 @@ static bool ct_step(cui_ctx *ui, double now) {
     return false;
 }
 
+/* ---- busy: frames while agents stream ---- */
+
+static bool busy_step(cui_ctx *ui, double now) {
+    static int phase, want, made, frames;
+    static double t0, last, gaps[BENCH_FRAMES];
+    static int ngaps;
+    static int64_t ids[8];
+    ui_thread *t = model_thread(M.selected);
+    if (!t) return false;
+    cui_request_wakeup(ui, 0);   /* frames as fast as they come: the build is what is measured, not an idle window */
+    for (int i = 0; i < M.nthreads; i++) {   /* the agents' requests allowed (the mock asks before it writes) */
+        ui_thread *w = M.threads[i];
+        static int answered[64];
+        if (w->ask_seq && w->ask_options && answered[i % 64] != w->ask_seq) {
+            answered[i % 64] = w->ask_seq;
+            yc_msg *m = yc_msg_new(CMD_PERMISSION); m->thread = w->id; m->seq = w->ask_seq; m->s1 = selftest_pick_allow(w->ask_options); yc_core_send(m);
+        }
+    }
+    if (phase == 0) {
+        want = getenv("YCODE_BENCH_AGENTS") ? atoi(getenv("YCODE_BENCH_AGENTS")) : 0;
+        if (want > 8) want = 8;
+        M.sidebar_view = VIEW_FILES; M.sidebar_shown = true;
+        for (int i = 0; i < want; i++) ui_cmd(CMD_NEW_THREAD, t->project, 0, "mock", "bench busy: stream", 0, 0);
+        t0 = now; phase = 1; return false;
+    }
+    if (phase == 1) {   /* the agents streaming: their threads running */
+        int running = 0;
+        for (int i = 0; i < M.nthreads; i++) running += M.threads[i]->status == TH_RUNNING;
+        if (running < want && now - t0 < 20) return false;
+        made = running;
+        (void)ids;
+        t0 = now; phase = 2; return false;
+    }
+    if (phase == 2) { if (now - t0 < 2.0) return false; B.recording = true; phase = 3; last = 0; }   /* their text flowing */
+    if (last > 0 && ngaps < BENCH_FRAMES) gaps[ngaps++] = now - last;
+    last = now;
+    if (frames++ % 12 == 0) ui_files_test_toggle(t->root, "src");
+    if (B.n < BENCH_FRAMES) return false;
+    B.recording = false;
+    report_p95("busy");
+    qsort(gaps, (size_t)ngaps, sizeof gaps[0], cmp_double);
+    if (ngaps) fprintf(stderr, "bench: busy-gap %.1f ms p95 (p50 %.1f, max %.1f; %d agents streaming)\n", gaps[(int)(ngaps * 0.95)] * 1000,
+                       gaps[ngaps / 2] * 1000, gaps[ngaps - 1] * 1000, made);
+    fprintf(stderr, "bench: busy-drained %zu events at most in a frame\n", ui_drain_most());
+    return true;
+}
+
 /* one step of the bench in YCODE_BENCH; true once it has reported */
 bool ui_bench_step(cui_ctx *ui) {
     const char *what = getenv("YCODE_BENCH");
@@ -402,6 +452,8 @@ bool ui_bench_step(cui_ctx *ui) {
             if (!t || t->id == before || t->wt_state != YC_WT_READY) { if (now - B.t0 < 120) return false; }
         }
         fprintf(stderr, "bench: %s %.0f ms\n", what, (now - B.t0) * 1000);
+    } else if (!strcmp(what, "busy")) {
+        if (!busy_step(ui, now)) return false;
     } else if (!strcmp(what, "contention")) {
         if (B.phase == 0) {
             if (!ct_step(ui, now)) return false;

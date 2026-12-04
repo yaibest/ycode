@@ -82,6 +82,15 @@ core 的车道（`RK_STATS`）：GIT 车道排队 p95 512 ms，第一次最长 1
 
 **第 2 步之后**（12-04，V4、V5 的节流，两次）：GIT 车道最长排队 0.67 s（之前 3.3–13 s）；有负载时 git 状态 p50 / p95 96 / 120 ms，文件索引 72 / 111，分支 36 / 93，子文件夹 50 / 82，页 2 / 9；没变的：工作区改动 714 / 778（自己的计算），根文件夹 224 / 270（重新取时的 `check-ignore`）。排队挪到了 GITW：turn 统计每个 1.85–3.2 s（checkpoint 1.6–3 s、diff 0.13–0.7 s），下一条消息的 checkpoint 在它后面等 1.8–3.2 s（V13）。
 
+## 卡顿：会话多、agent 在跑、Debug 构建（2026-12-04）
+
+用户反馈“会话、项目一多，文件树展开、打开文件、diff、git 都变卡”。查的结果：
+
+- `tests/bench.sh busy`（只记录）：选中的项目里新开 0、2、4 个会话，mock 的 “stream” 每 30 ms 一块地流式输出，同时文件树的 `src` 每 12 帧展开或收起一次，记 300 帧。Release：每帧构建 p95 0.12 / 0.27 / 0.29 ms，帧间隔一直是 17.8–17.9 ms（60 Hz），一帧最多应用 18 个事件。流式的会话多了并不让帧变慢。
+- **Debug + ASan 构建慢约 5 倍**：`tree`（3300 行）p95 1.26 → 6.21 ms，`threads`（500 个会话）0.96 → 4.52 ms，这还只是构建，不含绘制；运行中的用户进程（`./build/ycode`，ASan）的采样里绘制（`cui__paint_node`）比构建还多，运行中的行有扫光动画（`kit_paint_sweep`），agent 在跑时窗口一直 60 fps 重绘。所以 ASan 构建下窗口内容一多，一帧就接近 16.7 ms，看起来就“卡”。日常使用用 Release（`tools/package-macos.sh` 出的 `build-release/ycode.app`），ASan 构建留给测试。
+- `YCODE_BENCH_BIN=<路径>` 让 `bench.sh` 量一个现成的构建（不构建、不改它的配置），比如 `YCODE_BENCH_BIN=$PWD/build/ycode tests/bench.sh busy tree`。
+- 用户的数据（8 个项目、40 个会话、4500 条）在 Release 的基准规模之内；Release 下还卡的话，在操作时对 UI 进程 `sample <pid> 10` 看热点。
+
 ## 内存基准的 19 MB（K10，2026-11-30）
 
 `memory` 基准在同一个提交上来回跳两种值：约 124 MB 和约 143 MB，第一个提交（35aa14f）和现在（c8cf772）都一样，所以不是哪次改动加的。`YCODE_BENCH_HOLD=<秒>` 让基准量完后停住，用 `footprint -p <pid>` 看分类（脚本在 `tmp/k10/foot.sh`，不进版本管理）：差别全在 **IOSurface**（36 MB 对 55 MB），malloc（17–19 MB）、显卡自己的 50 MB、映射的文件都一样。多出来的正好是两块窗口大小的面（900×700 点、2 倍缩放：1800×1400×4 字节 ≈ 9.6 MB 一块），是系统的 drawable 池有时多留的缓冲，属于固定开销，不压。预算 150 MB 按高的那种算；以后要看随数据增长的部分，看 `footprint` 里的 MALLOC 各项，不看总数。
@@ -107,7 +116,10 @@ core 的车道（`RK_STATS`）：GIT 车道排队 p95 512 ms，第一次最长 1
 
 ### 偶发的失败（macOS）
 
+
 - 组 24 的 “driven threads”：接管后主会话收不到 “took over” 的报告（`told=0`，等了 20 s），2026-12-02 出现过一次，重跑就过；之前和之后的几次都过。没查清。
+- **组 24 的 “a worktree row's open and update”（WTROW）一直失败**（2026-12-04 记，不是偶发）：在组里跑时 Git 视图一直列不出新工作树那一行（`gave up waiting for row < 0`，`wtrow shown=0 opened=0 updated=0`），单独跑（新的项目和数据目录）能过。`fe69ea5`（资源层第 10 批之前）、`7c5f186`、`502023d` 上用 `ONLY=24` 都一样，所以是组里前面的场景留下的状态造成的，和第 10 批无关。没查清。
+- 2026-12-04 的全量（`502023d`）另有 5 项失败：“request card in the composer's place”、socket 的 “a core that loses the lock, started again” 和 “not started again (1)”、“skills off”、“MCP own off”；`ONLY=10,24,26` 单独重跑都过（负载）。
 
 ### 用真实 agent 的第 8 批检查（手动，消耗额度）
 
