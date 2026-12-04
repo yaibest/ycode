@@ -47,6 +47,12 @@ typedef struct {
     struct { char id[48]; char *path; } bg_out[YC_BG_TASKS];   /* F5: a background shell's output file, from its tool result */
     int nbg_out;                  /* (a ring: the oldest replaced past YC_BG_TASKS) */
     char *bg_base;                /* the last list, "id \t kind \t what" a line: sent again with the paths as they come */
+    /* a mode or model switch sent (set_permission_mode, set_model) and not answered yet: the value before it, put back
+     * when the CLI refuses (the menu shows what is in effect, not what was asked). A ring of CFG_PENDING: past it the
+     * oldest is dropped, and a refusal of that one is only told, not undone */
+#define CFG_PENDING 4
+    struct { int req; char cid; char *prev; } pend[CFG_PENDING];   /* cid 'm' mode, 'o' model, 0 a free slot */
+    int npend;
 } cl_sess;
 
 /* F5: "Command running in background with ID: <id>. Output is being written to: <path>" (Claude Code's Bash result): kept */
@@ -96,11 +102,13 @@ static void report_commands(yc_thread *t, yyjson_val *list);
 
 /* ---- writing ---- */
 
-static void send_control(cl_sess *s, const char *subtype, const char *key, const char *value) {
+/* its request number ("yc_<n>"), for matching the answer */
+static int send_control(cl_sess *s, const char *subtype, const char *key, const char *value) {
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *root = yyjson_mut_obj(d);
     char id[32];
-    snprintf(id, sizeof id, "yc_%d", ++s->next_req);
+    int reqn = ++s->next_req;
+    snprintf(id, sizeof id, "yc_%d", reqn);
     yyjson_mut_obj_add_str(d, root, "type", "control_request");
     yyjson_mut_obj_add_strcpy(d, root, "request_id", id);
     yyjson_mut_val *req = yyjson_mut_obj(d);
@@ -109,6 +117,7 @@ static void send_control(cl_sess *s, const char *subtype, const char *key, const
     yyjson_mut_obj_add_val(d, root, "request", req);
     yyjson_mut_doc_set_root(d, root);
     yc_rpc_send(s->rpc, d);
+    return reqn;
 }
 
 static void send_control_response(cl_sess *s, const char *request_id, yyjson_mut_doc *d, yyjson_mut_val *response, const char *error) {
@@ -446,19 +455,34 @@ static void on_result(yc_thread *t, yyjson_val *msg) {
     free(ctext);
     const char *subtype = yc_jstr(msg, "subtype");
     bool is_error = yyjson_get_bool(yyjson_obj_get(msg, "is_error"));
-    if ((is_error || (subtype && !strncmp(subtype, "error", 5))) && s->limited_until) yc_ev_limit_hit(t, s->limited_until);   /* it goes on at the reset */
-    if (subtype && !strcmp(subtype, "error_during_execution") && t->status == TH_RUNNING && !is_error) {
+    bool failed = is_error || (subtype && !strncmp(subtype, "error", 5));
+    bool during = subtype && !strcmp(subtype, "error_during_execution");
+    if (failed && s->limited_until) yc_ev_limit_hit(t, s->limited_until);   /* it goes on at the reset */
+    /* a turn the user stopped: 2.1.319 ends it as error_during_execution with is_error true and a line of its own in
+     * errors ("prompt_check: …" stopped early, "[ede_diagnostic] …" stopped in a tool): stopped, not failed */
+    if (during && (t->cancel_at > 0 || (t->status == TH_RUNNING && !is_error))) {
         yc_ev_turn_ended(t, "cancelled", NULL);
-    } else if (is_error || (subtype && strncmp(subtype, "error", 5) == 0)) {
-        yc_buf e = { 0 };
+    } else if (failed) {
+        yc_buf e = { 0 }, diag = { 0 };   /* the reason; the CLI's own diagnostics, for its developers, kept apart */
         const char *r = yc_jstr(msg, "result");
         if (r) yc_buf_puts(&e, r);
         size_t i, n;
         yyjson_val *x;
-        yyjson_arr_foreach(yyjson_obj_get(msg, "errors"), i, n, x)
-            if (yyjson_is_str(x)) { if (e.len) yc_buf_puts(&e, "\n"); yc_buf_puts(&e, yyjson_get_str(x)); }
-        if (subtype && !strcmp(subtype, "error_during_execution") && !e.len) yc_ev_turn_ended(t, "cancelled", NULL);
-        else { char *et = yc_buf_take(&e); yc_ev_turn_ended(t, NULL, *et ? et : subtype); free(et); }
+        yyjson_arr_foreach(yyjson_obj_get(msg, "errors"), i, n, x) {
+            const char *line = yyjson_get_str(x);
+            if (!line) continue;
+            yc_buf *to = !strncmp(line, "[ede_diagnostic]", 16) || !strncmp(line, "prompt_check:", 13) ? &diag : &e;
+            if (to->len) yc_buf_puts(to, "\n");
+            yc_buf_puts(to, line);
+        }
+        if (during && !e.len && !diag.len) yc_ev_turn_ended(t, "cancelled", NULL);
+        else if (!e.len && diag.len) {   /* no reason but the diagnostics: said as such, they under it */
+            char *why = yc_t("core-turn-ended-no-reason", diag.p, NULL);
+            yc_ev_turn_ended(t, NULL, why);
+            free(why);
+        } else { char *et = yc_buf_take(&e); yc_ev_turn_ended(t, NULL, *et ? et : subtype); free(et); }
+        yc_buf_free(&e);
+        yc_buf_free(&diag);
     } else {
         yc_ev_turn_ended(t, "end_turn", NULL);
     }
@@ -559,11 +583,26 @@ static void on_control_response(yc_thread *t, yyjson_val *msg) {
     yyjson_val *r = yyjson_obj_get(msg, "response");
     const char *subtype = yc_jstr(r, "subtype");
     yyjson_val *payload = yyjson_obj_get(r, "response");
+    /* the answer to a mode or model switch: taken off the list; refused, the value before put back */
+    const char *rid = yc_jstr(r, "request_id");
+    long rn = rid && !strncmp(rid, "yc_", 3) ? strtol(rid + 3, NULL, 10) : 0;   /* saturates: an id past int matches none */
+    int req = rn > 0 && rn <= s->next_req ? (int)rn : 0, k = 0;
+    while (k < CFG_PENDING && !(s->pend[k].cid && s->pend[k].req == req)) k++;
+    char cid = k < CFG_PENDING ? s->pend[k].cid : 0, *prev = k < CFG_PENDING ? s->pend[k].prev : NULL;
+    if (cid) { s->pend[k].cid = 0; s->pend[k].prev = NULL; }
     if (subtype && !strcmp(subtype, "error")) {
         const char *e = yc_jstr(r, "error");
-        if (e && !strstr(e, "nsupported")) yc_toast(e, 2);
+        if (cid) {   /* in the conversation, where it was asked; the CLI's words as they are */
+            yc_replace(cid == 'm' ? &s->mode : &s->model, prev);
+            emit_config(t);
+            char *note = yc_t(cid == 'm' ? "core-mode-refused" : "core-model-refused", e ? e : "", NULL);
+            yc_add_note(t, IT_INFO, note);
+            free(note);
+        } else if (e && !strstr(e, "nsupported")) yc_toast(e, 2);
+        free(prev);
         return;
     }
+    free(prev);
     report_commands(t, yyjson_obj_get(payload, "commands"));   /* the initialize answer: its commands, described */
     yyjson_val *models = yyjson_obj_get(payload, "models");
     if (yyjson_is_arr(models)) {
@@ -762,6 +801,7 @@ static void free_sess(cl_sess *s) {
     free(s->model); free(s->mode); free(s->effort); free(s->models_json);
     for (int k = 0; k < YC_BG_TASKS; k++) free(s->bg_out[k].path);
     free(s->bg_base);
+    for (int k = 0; k < CFG_PENDING; k++) free(s->pend[k].prev);
     for (int k = 0; k < s->nagents; k++) free(s->agents[k]); free(s->last_assistant_uuid); free(s->resume_at);
     yc_files_free(s->first_files);
     free(s);
@@ -803,7 +843,7 @@ static bool start(yc_thread *t, const char *resume_at, bool fork) {
     char *err = NULL;
     char **base = a ? yc_agent_argv(a, &err) : NULL;
     if (!base) { yc_ev_turn_ended(t, NULL, err ? err : YC_T("core-unknown-agent")); free(err); return false; }
-    char *argv[36];   /* base 8, fixed 6, resume 3, choices 3, MCP 2, role 2, library 3, skills 4, NULL */
+    char *argv[36];   /* base 8, fixed 7, resume 3, choices 3, MCP 2, role 2, library 3, skills 4, NULL */
     int n = 0;
     for (int i = 0; base[i] && n < 8; i++) argv[n++] = base[i];
     argv[n++] = "--output-format=stream-json";
@@ -812,6 +852,9 @@ static bool start(yc_thread *t, const char *resume_at, bool fork) {
     argv[n++] = "--include-partial-messages";
     argv[n++] = "--permission-prompt-tool=stdio";
     argv[n++] = "--setting-sources=user,project,local";
+    /* full access is in the modes offered: without this the CLI refuses a switch to it once started (checked 2.1.319).
+     * It only allows the switch; the session starts in the mode asked. A policy that turns it off still refuses it */
+    argv[n++] = "--allow-dangerously-skip-permissions";
     char *resume = NULL, *at = NULL;
     if (t->session) { resume = yc_printf("--resume=%s", t->session); argv[n++] = resume; }
     if (t->session && resume_at) { at = yc_printf("--resume-session-at=%s", resume_at); argv[n++] = at; }
@@ -930,8 +973,16 @@ static void drv_answer(yc_thread *t, yc_item *it, const char *option) {
 static void drv_set_config(yc_thread *t, const char *cid, const char *value) {
     cl_sess *s = sess(t);
     if (!s) return;
-    if (!strcmp(cid, "mode")) { send_control(s, "set_permission_mode", "mode", value); yc_replace(&s->mode, value); }
-    else if (!strcmp(cid, "model")) { send_control(s, "set_model", "model", value); yc_replace(&s->model, value); }
+    if (!strcmp(cid, "mode") || !strcmp(cid, "model")) {   /* shown at once; put back if the CLI refuses (on_control_response) */
+        bool mode = !strcmp(cid, "mode");
+        char **cur = mode ? &s->mode : &s->model;
+        int k = s->npend++ % CFG_PENDING;
+        free(s->pend[k].prev);
+        s->pend[k].prev = *cur ? yc_strdup(*cur) : NULL;
+        s->pend[k].cid = mode ? 'm' : 'o';
+        s->pend[k].req = send_control(s, mode ? "set_permission_mode" : "set_model", cid, value);
+        yc_replace(cur, value);
+    }
     else if (!strcmp(cid, "thought_level")) { send_flag(s, "effortLevel", value); yc_replace(&s->effort, value); }   /* in effect at once (checked 2.1.319) */
     emit_config(t);
 }

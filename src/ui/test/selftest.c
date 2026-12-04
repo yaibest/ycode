@@ -9191,6 +9191,64 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.0;
             break;
         }
+        if (getenv("YCODE_SELFTEST_CLSTOP") && yc_now() - S.step_t > 1.5) {   /* Claude Code: a stop is not an error; a refused switch put back */
+            static int phase, stopped, bypass, refused;
+            static int64_t th;
+            static double at;
+            ui_thread *w = th > 0 ? model_thread(th) : NULL;
+            const ui_config *mode = NULL, *model = NULL;
+            for (int c = 0; w && c < w->nconfigs; c++) {
+                if (w->configs[c].id && !strcmp(w->configs[c].id, "mode")) mode = &w->configs[c];
+                if (w->configs[c].id && !strcmp(w->configs[c].id, "model")) model = &w->configs[c];
+            }
+            int errors = 0, refused_notes = 0;
+            for (int i = 0; w && i < w->nitems; i++) {
+                errors += w->items[i].kind == IT_ERROR;
+                refused_notes += w->items[i].kind == IT_INFO && w->items[i].text.p && strstr(w->items[i].text.p, "core-model-refused");
+            }
+            if (phase == 0) {
+                if (!t) break;
+                M.select_next_new = t->project;
+                ui_cmd(CMD_NEW_THREAD, t->project, 0, "mock-claude", "steady please", 0, 0);
+                th = -t->id;
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if (STILL_WAITING((!t || t->id == -th), at, 10)) break;
+                th = t ? t->id : 0;
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {   /* in its tool: stopped (mock_claude ends it as 2.1.319 does: is_error, an [ede_diagnostic] line) */
+                if (STILL_WAITING((!w || w->status != TH_RUNNING || yc_now() - at < 0.8), at, 10)) break;
+                ui_cmd(CMD_CANCEL, 0, w->id, NULL, NULL, 0, 0);
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {
+                if (STILL_WAITING(ui_thread_busy(w), at, 10)) break;
+                stopped = !ui_thread_busy(w) && w->status != TH_ERROR && !errors;
+                shot("clstop");
+                ui_cmd(CMD_SET_CONFIG, 0, w->id, "mode", "bypassPermissions", 0, 0);   /* full access, the session running */
+                at = yc_now(); phase = 4; break;
+            }
+            if (phase == 4) {   /* taken: started with --allow-dangerously-skip-permissions */
+                if (yc_now() - at < 1.0) break;
+                bypass = mode && mode->current && !strcmp(mode->current, "bypassPermissions") && !errors;
+                ui_cmd(CMD_SET_CONFIG, 0, w->id, "model", "mock-refused", 0, 0);   /* one mock_claude refuses */
+                at = yc_now(); phase = 5; break;
+            }
+            if (phase == 5) {   /* refused: the model before back in the menu, the reason in the conversation */
+                bool back = model && model->current && strcmp(model->current, "mock-refused");
+                if (STILL_WAITING(!(back && refused_notes), at, 5)) break;
+                refused = back && refused_notes == 1;
+                shot("clstop-refused");
+                phase = 6; break;
+            }
+            fprintf(stderr, "selftest: clstop stopped=%d bypass=%d refused=%d\n", stopped, bypass, refused);
+            if (th > 0) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 0, 0);
+            clear_env("YCODE_SELFTEST_CLSTOP");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_FORCESTOP") && yc_now() - S.step_t > 1.5) {   /* a stop the agent never takes: unresponsive, stopped by force */
             static int phase, unresp, stopped, again;
             static int64_t th;

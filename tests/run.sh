@@ -1046,6 +1046,14 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: steer claude=1 codex=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    steering into a running turn (Claude, Codex)"
 else echo "FAIL  steering into a running turn (Claude, Codex)"; grep "selftest: steer\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+# Claude Code stopped in a tool (mock_claude ends it as 2.1.319: error_during_execution, is_error, an [ede_diagnostic]
+# line): stopped, no error item; full access taken while the session runs (--allow-dangerously-skip-permissions); a
+# model switch the CLI refuses: the one before back in the menu, the reason a note. Shots clstop, clstop-refused
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_CLSTOP=1 "$BIN" 2>&1)
+if grep -q "selftest: clstop stopped=1 bypass=1 refused=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    Claude Code: a stop, full access, a refused switch"
+else echo "FAIL  Claude Code: a stop, full access, a refused switch"; grep "selftest: clstop\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # a stop the agent never takes (mock_acp "hang"): unresponsive past YCODE_STOP_GRACE (1 s here), stopped by force,
 # the next message on the same session. Shot force-stop
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
