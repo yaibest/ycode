@@ -1689,6 +1689,7 @@ static void core_main(void *arg) {
     for (yc_thread *t = CORE.threads; t; t = t->next) if (!t->parent) yc_prune_children(t->id);
     yc_attach_sweep();
     yc_provider_sweep();
+    yc_meta_start();   /* models.dev's table from the cache (and a fetch when there is none or it is a week old) */
     yc_settings_load();
     fts_backfill_start();   /* F3: the conversations of before the search, indexed a few at a time */
     yc_purge_kick();        /* C7: what the last run left deleted */

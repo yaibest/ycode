@@ -618,6 +618,28 @@ char *yc_res_agentopts_now(yc_rkey key, size_t *n, char **err) {
 
 /* ---- a profile's models (research/ycode-多账号与多供应商设计.html 2) ---- */
 
+/* A provider profile's thinking levels for a model, as a configOption from models.dev (malloc'd JSON); NULL when the
+ * profile is not one ycode can place there, or models.dev has no levels for the model. The agent's own report is
+ * what ycode shows when it has one: this is for a model the agent does not know (docs/agents-accounts.md). */
+static char *meta_thought(const yc_agent *a, const char *model) {
+    const yc_meta_provider *p = NULL;
+    yc_meta *m = yc_meta_agent(a, &p);
+    if (!m) return NULL;
+    char *json = model && *model ? yc_meta_thought_option(m, p, model, NULL) : NULL;
+    yc_meta_unref(m);
+    return json;
+}
+
+/* a JSON option into an array of a document being built */
+static void append_option(yyjson_mut_doc *d, yyjson_mut_val *arr, char *json) {
+    yyjson_doc *jd = json ? yyjson_read(json, strlen(json), 0) : NULL;
+    if (jd) {
+        yyjson_mut_arr_append(arr, yyjson_val_mut_copy(d, yyjson_doc_get_root(jd)));
+        yyjson_doc_free(jd);
+    }
+    free(json);
+}
+
 /* its models as a configOption, current (or the first) in effect: for a draft of it before any session reported */
 char *yc_agent_models_option(const yc_agent *a, const char *current) {
     yyjson_doc *md = a && a->models ? yyjson_read(a->models, strlen(a->models), 0) : NULL;
@@ -644,9 +666,11 @@ char *yc_agent_models_option(const yc_agent *a, const char *current) {
         yyjson_mut_obj_add_strcpy(d, o, "name", current);
         yyjson_mut_arr_append(opts, o);
     }
-    yyjson_mut_obj_add_strcpy(d, m, "currentValue", current && *current ? current : yc_jstr(yyjson_arr_get_first(ml), "value"));
+    const char *in_effect = current && *current ? current : yc_jstr(yyjson_arr_get_first(ml), "value");
+    yyjson_mut_obj_add_strcpy(d, m, "currentValue", in_effect ? in_effect : "");
     yyjson_mut_obj_add_val(d, m, "options", opts);
     yyjson_mut_arr_append(arr, m);
+    append_option(d, arr, meta_thought(a, in_effect));   /* a provider's: its levels, before any session reported */
     yyjson_mut_doc_set_root(d, arr);
     char *json = yyjson_mut_write(d, 0, NULL);
     yyjson_mut_doc_free(d);
@@ -667,17 +691,43 @@ char *yc_agent_config_models(const yc_agent *a, const char *config_json) {
     yyjson_arr_foreach(root, i, n, o)
         if (yc_jstr(o, "category") && !strcmp(yc_jstr(o, "category"), "model")) current = yc_jstr(o, "currentValue");
     if (current && !strcmp(current, "default")) current = NULL;   /* the agent's own default: the first of ours */
+    /* The model in effect, and whether the agent's own list has it. A third party's model is not in Codex's or
+     * Claude Code's list (codex 0.172 lists OpenAI's eleven whatever the provider), so the thinking levels and the
+     * speeds it reported belong to another model: they are left out, and models.dev's levels take their place. */
+    yyjson_doc *pd = yyjson_read(a->models, strlen(a->models), 0);
+    const char *in_effect = current && *current ? current : yc_jstr(yyjson_arr_get_first(yyjson_doc_get_root(pd)), "value");
+    bool agent_knows = false;
+    size_t j, k;
+    yyjson_val *x, *y;
+    yyjson_arr_foreach(root, i, n, o) {
+        if (!yc_jstr(o, "category") || strcmp(yc_jstr(o, "category"), "model")) continue;
+        yyjson_val *list = yyjson_obj_get(o, "options");
+        if (!yyjson_is_arr(list)) continue;
+        yyjson_arr_foreach(list, j, k, x) {   /* flat, or grouped as [{name, options: [...]}] */
+            yyjson_val *group = yyjson_obj_get(x, "options");
+            if (yyjson_is_arr(group)) {
+                size_t q, qn;
+                yyjson_arr_foreach(group, q, qn, y) agent_knows |= yc_jstr(y, "value") && in_effect && !strcmp(yc_jstr(y, "value"), in_effect);
+            } else agent_knows |= yc_jstr(x, "value") && in_effect && !strcmp(yc_jstr(x, "value"), in_effect);
+        }
+    }
     char *mo = yc_agent_models_option(a, current);
     yyjson_doc *md = mo ? yyjson_read(mo, strlen(mo), 0) : NULL;
     yyjson_mut_doc *out = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *arr = yyjson_mut_arr(out);
     bool put = false;
     yyjson_arr_foreach(root, i, n, o) {
-        bool model = yc_jstr(o, "category") && !strcmp(yc_jstr(o, "category"), "model");
+        const char *cat = yc_jstr(o, "category");
+        bool model = cat && !strcmp(cat, "model");
         if (model && !put) { yyjson_mut_arr_append(arr, yyjson_val_mut_copy(out, yyjson_arr_get_first(yyjson_doc_get_root(md)))); put = true; }
-        else if (!model) yyjson_mut_arr_append(arr, yyjson_val_mut_copy(out, o));
+        else if (!model) {
+            if (!agent_knows && cat && (!strcmp(cat, "thought_level") || !strcmp(cat, "_speed"))) continue;
+            yyjson_mut_arr_append(arr, yyjson_val_mut_copy(out, o));
+        }
     }
     if (!put && md) yyjson_mut_arr_append(arr, yyjson_val_mut_copy(out, yyjson_arr_get_first(yyjson_doc_get_root(md))));
+    if (!agent_knows) append_option(out, arr, meta_thought(a, in_effect));
+    yyjson_doc_free(pd);
     yyjson_mut_doc_set_root(out, arr);
     char *json = yyjson_mut_write(out, 0, NULL);
     yyjson_mut_doc_free(out);

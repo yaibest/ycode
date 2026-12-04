@@ -63,6 +63,7 @@ int main(void) {
     test_suggest();
     test_editing();
     test_models();
+    test_modelmeta();
     test_route();
     test_brandfill();
     test_items();

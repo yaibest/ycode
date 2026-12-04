@@ -59,6 +59,11 @@ core-effort-high = High
 core-effort-xhigh = Extra high
 core-effort-max = Max
 core-effort-ultra = Ultra
+core-meta-unknown-model = models.dev does not know this model, so ycode offers no thinking levels for it.
+core-meta-toggle = This model switches thinking on and off; it has no levels to choose from.
+core-meta-budget = This model takes a thinking token budget; ycode has no levels to offer for it.
+core-meta-no-reasoning = This model does not think, so it has no levels.
+core-codex-wire-chat = This profile asks Codex for the Chat Completions wire (wire_api = "chat"), which Codex no longer supports (0.172 and later). Change the profile's wire to Responses in Settings, or run this provider with Claude Code.
 core-speed = Speed
 core-speed-standard = Standard
 core-mode-ask = Ask
