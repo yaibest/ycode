@@ -998,7 +998,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             /* bot step 1: made (its folder a git repository with its files, a project of its own, a draft opened there);
              * asked with another agent and a worktree named: its own agent, in its folder; MEMORY.md's line in AGENTS.md
              * after the turn. The second run (=2): it is still there after the restart, then deleted: its project goes */
-            static int phase, made, files, opened, own_agent, memory, kept, moved, gone;
+            static int phase, made, files, opened, own_agent, memory, kept, moved, gone, follows;
             static double at;
             static int64_t bp, th;
             static char dir[1024];
@@ -1064,7 +1064,29 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 memory = a && strstr(a, "the owner wants it short") != NULL;
                 free(path); free(a);
                 shot("bot");
-                phase = 3; break;
+                /* the bot's agent changed (its definition saved with another): the thread that has talked follows it
+                 * from its next message, and its chip shows that one (the core's EV_AGENT_NEXT) */
+                const ui_bot *b3 = M.nbots ? &M.bots[M.nbots - 1] : NULL;
+                if (b3 && b3->role) {
+                    char *json = yc_printf("{\"id\":\"%s\",\"name\":\"Daily\",\"agent\":\"mock-claude\",\"background\":\"You write the daily report.\","
+                                           "\"worktree\":false,\"callable\":false,\"sessions\":false}", b3->role);
+                    yc_msg *m = yc_msg_new(CMD_ROLE);
+                    m->i1 = YC_ROLE_SET;
+                    m->nblob = strlen(json);
+                    m->blob = json;
+                    yc_core_send(m);
+                }
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {   /* (follows: the next message's agent is the bot's new one) */
+                ui_thread *w = th ? model_thread(th) : NULL;
+                const ui_bot *b3 = M.nbots ? &M.bots[M.nbots - 1] : NULL;
+                char want[64];
+                snprintf(want, sizeof want, "role:%s", b3 && b3->role ? b3->role : "");
+                bool done = w && w->agent_next && !strcmp(w->agent_next, want) && b3 && b3->agent && !strcmp(b3->agent, "mock-claude");
+                if (STILL_WAITING(!done, at, 10)) break;
+                follows = done;
+                phase = 4; break;
             }
             if (phase == 9) {   /* J7: its role was gone from roles.json, a SOUL.md left (run.sh): moved over, SOUL.md its background */
                 char *rjson = yc_printf("%s/roles.json", getenv("YCODE_DATA_DIR"));
@@ -1093,7 +1115,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             if (S.shot_pending) break;
             if (second) fprintf(stderr, "selftest: bot kept=%d moved=%d gone=%d\n", kept, moved, gone);
-            else fprintf(stderr, "selftest: bot made=%d files=%d opened=%d own_agent=%d memory=%d\n", made, files, opened, own_agent, memory);
+            else fprintf(stderr, "selftest: bot made=%d files=%d opened=%d own_agent=%d memory=%d follows=%d\n", made, files, opened, own_agent, memory, follows);
             (void)th;
             clear_env("YCODE_SELFTEST_BOT");
             S.step_t = yc_now() - 1.0;

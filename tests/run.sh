@@ -1680,9 +1680,9 @@ for f in os.listdir(os.path.join(d, "bots")):
 PYEOF
 out2=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_BOT/proj" YCODE_DATA_DIR="$WORK_BOT/data" YCODE_TRASH_DIR="$WORK_BOT/trash" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_BOT=2 "$BIN" 2>&1)
-if grep -q "selftest: bot made=1 files=1 opened=1 own_agent=1 memory=1" <<<"$out" && grep -q "selftest: bot kept=1 moved=1 gone=1" <<<"$out2" \
+if grep -q "selftest: bot made=1 files=1 opened=1 own_agent=1 memory=1 follows=1" <<<"$out" && grep -q "selftest: bot kept=1 moved=1 gone=1" <<<"$out2" \
    && grep -q "selftest: passed" <<<"$out" && grep -q "selftest: passed" <<<"$out2" && ! grep -q Sanitizer <<<"$out$out2"
-then echo "ok    bot: made with its folder, asked in it with its own agent, kept over a restart, deleted"
+then echo "ok    bot: made with its folder, asked in it with its own agent (its threads follow a new one), kept over a restart, deleted"
 else echo "FAIL  bot"; grep "selftest: bot\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out$out2" | head -6; keep_out $LINENO; fail=1; fi
 # bot memory (docs/design/bot/memory.md M1-M3, mock Claude): lines taken out put back, the owner's turn adds plainly, an
 # automation's rules and preferences wait for the owner, its facts marked, its forget of a rule refused; the dialog takes

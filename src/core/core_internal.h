@@ -326,6 +326,7 @@ char *yc_role_for_bot(const char *name, const char *agent, const char *persona, 
 void yc_role_rename(const char *id, const char *name);   /* J7: an older bot moved over */
 bool yc_role_sessions(const char *id);           /* J7: used in other threads (true: none such) */
 const char *yc_bot_role(int64_t project);        /* bot.c: the role of the bot whose folder that is, NULL none */
+void yc_bot_threads_follow(int64_t project, const char *role);   /* core.c: its home's threads take the bot's agent */
 void yc_bot_role_changed(const char *role);      /* bot.c, J7: its home's name follows the bot's */
 void yc_bot_role_gone(const char *role);         /* bot.c, J7: the bot deleted: its home goes */
 void yc_skill_command(int op, const char *s1, const char *role, int i2, int64_t root);   /* role: STAGE into its own folder */

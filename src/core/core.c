@@ -904,6 +904,25 @@ static void cmd_set_agent(yc_thread *t, const char *agent, const char *model) {
     if (model && *model) yc_want_put(t, "model", model);
 }
 
+/* a bot's agent changed (its role's): the threads of its home follow it, as CMD_SET_AGENT would (which the window
+ * cannot send for them): one that has not talked at once, one that has from its next message (G20). Another role's
+ * thread there (J7: a role that works in other threads) keeps its own; a thread not loaded only has its choice
+ * kept (its items are not read for it) */
+void yc_bot_threads_follow(int64_t project, const char *role) {
+    const yc_agent *a = role ? yc_agent_find(yc_role_agent(role)) : NULL;
+    if (!a) return;
+    char *who = yc_printf("role:%s", role);
+    for (yc_thread *t = CORE.threads; t; t = t->next) {
+        if (t->project != project || t->parent || (t->role && strcmp(t->role, role))) continue;
+        bool same = t->agent && !strcmp(t->agent, a->id) && t->role;
+        if (same && !t->agent_next) continue;
+        if (t->loaded) cmd_set_agent(t, who, NULL);
+        else if (same) agent_next_set(t, NULL, NULL);
+        else if (!t->agent_next || strcmp(t->agent_next, who)) agent_next_set(t, who, NULL);
+    }
+    free(who);
+}
+
 /* ---- prompts ---- */
 
 typedef struct { char *text; yc_files files; unsigned gen; int64_t thread; } pending_prompt;   /* gen: t->turn_gen when sent */
