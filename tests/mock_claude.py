@@ -57,6 +57,7 @@ effort = "medium"
 
 LOCK = threading.Lock()   # the background branch writes from a thread of its own
 ACTIVE = threading.Event()   # a "steady" turn runs (in a thread): a user message now is steered into it
+INTERRUPT = threading.Event()   # control_request interrupt: the steady turn ends as 2.1.319 ends a stopped one
 STEERS = []
 LIMITED = []   # "limit" was refused once: the next time it goes through
 
@@ -192,7 +193,13 @@ def turn(text):
         def run():
             bash = "toolu_s_" + uuid.uuid4().hex[:6]
             assistant([{"type": "tool_use", "id": bash, "name": "Bash", "input": {"command": "sleep 2"}}])
-            time.sleep(2.5)
+            INTERRUPT.clear()
+            if INTERRUPT.wait(2.5):   # stopped in its tool: is_error, and only the CLI's diagnostic as the reason (captured 2.1.319)
+                tool_result(bash, "[Request interrupted by user for tool use]")
+                send({"type": "result", "subtype": "error_during_execution", "is_error": True, "session_id": SESSION,
+                      "errors": ["[ede_diagnostic] result_type=user last_content_type=n/a stop_reason=tool_use"], "total_cost_usd": 0.0})
+                ACTIVE.clear()
+                return
             tool_result(bash, "")
             say("first" + "".join(" / " + s for s in STEERS))
             del STEERS[:]
@@ -314,6 +321,15 @@ for line in sys.stdin:
         elif sub == "apply_flag_settings":
             effort = req.get("settings", {}).get("effortLevel", effort)
             control_answer(rid, {})
+        elif sub == "interrupt":
+            INTERRUPT.set()
+            control_answer(rid, {})
+        elif (sub == "set_permission_mode" and req.get("mode") == "bypassPermissions" and "--allow-dangerously-skip-permissions" not in sys.argv
+              and "--dangerously-skip-permissions" not in sys.argv):   # as 2.1.319 refuses it
+            send({"type": "control_response", "response": {"subtype": "error", "request_id": rid,
+                  "error": "Cannot set permission mode to bypassPermissions because the session was not launched with --dangerously-skip-permissions"}})
+        elif sub == "set_model" and req.get("model") == "mock-refused":   # a switch the CLI refuses: the model before stays
+            send({"type": "control_response", "response": {"subtype": "error", "request_id": rid, "error": "Model mock-refused is not available"}})
         else:
             control_answer(rid, {})
     elif kind == "user":

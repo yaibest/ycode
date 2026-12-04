@@ -1,0 +1,8 @@
+{"type": "system", "subtype": "init", "session_id": "S", "model": "opus", "permissionMode": "default", "slash_commands": [], "tools": ["Bash"]}
+{"type": "control_response", "response": {"subtype": "error", "request_id": "yc_1", "error": "Cannot set permission mode to bypassPermissions because the session was not launched with --dangerously-skip-permissions"}}
+{"type": "control_response", "response": {"subtype": "error", "request_id": "yc_99999999999999999999", "error": "x"}}
+{"type": "control_response", "response": {"subtype": "success", "request_id": "yc_", "response": {}}}
+{"type": "assistant", "uuid": "u1", "message": {"id": "msg1", "content": [{"type": "tool_use", "id": "tu1", "name": "Bash", "input": {"command": "sleep 9"}}]}}
+--
+{"type": "result", "subtype": "error_during_execution", "is_error": true, "errors": ["[ede_diagnostic] result_type=user last_content_type=n/a stop_reason=tool_use", "prompt_check: the turn was stopped before its prompt was checked"]}
+{"type": "result", "subtype": "error_during_execution", "is_error": true, "errors": ["[ede_diagnostic] result_type=user", "real reason", 7, null]}
