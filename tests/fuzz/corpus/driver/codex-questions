@@ -1,0 +1,1 @@
+{"id":9000,"method":"item/tool/requestUserInput","params":{"threadId":"t","turnId":"u","itemId":"i","questions":[{"id":"place","header":"P","question":"Where?","isOther":true,"isSecret":false,"options":[{"label":"S","description":"y"}]},{"id":"tok","header":"T","question":"Token","isSecret":true,"options":null}]}}

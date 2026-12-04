@@ -12,6 +12,10 @@
   - `drv_codex.c`：`codex app-server`，换行分隔的 JSON-RPC，不带 `jsonrpc` 字段。字段名以已安装 codex 的 `codex app-server generate-json-schema` 为准。请求必须带 `params`（没有参数也要 `{}`，否则回 “missing field `params`”：2026-11-27 之前 `model/list` 因此一直失败，模型选择从没出现过）。
   - `drv_acp.c`：通用 ACP v1 客户端，不声明 `fs`、`terminal` 两项客户端能力。
 
+## agent 向人提问
+
+（2026-12-04）agent 问人问题（Claude 的 `AskUserQuestion`、Codex 的 `item/tool/requestUserInput`）不再当成普通审批：驱动把问题交给 `yc_ev_question`（`core/state.c`），它规整成统一的表单（`proto/msg.h` 的 `YC_QUESTIONS_KEY`：每个问题 id、header、question、multi、other、secret、options[label, description]；最多 `YC_QUESTIONS` 个问题、每个 `YC_QUESTION_OPTIONS` 个选项，文字逐项截断），放在一个权限条目的 detail 里；摘要（`EV_SUMMARY` s3）对表单整份发送（`YC_ASK_QUESTIONS`，放不下先去掉描述，再去掉后面的问题），不像别的请求只发开头。条目的选项只给会话列表的行用：只有一个单选问题时是它的各个选项（`answer:<label>`），另外总有“不回答”（`YC_QUESTION_SKIP`，即 `deny`）。界面答复 `answers:{问题 id: [选中的 label 或自己写的字]}`，`yc_question_answers` 把两种写法都解析成同一个对象；驱动各自翻成自己的格式：Claude 是 `updatedInput.answers`（问题原文 → 答案，多个用 “, ” 连起来，和 Claude Code 自己的一样；Claude Code 总接受自己写的答案，所以 `other` 默认开），Codex 是 `{answers: {id: {answers: [...]}}}`（不回答或停止时为空；token 以 `q` 开头区分）。对话里答过的条目写“已回答 · 答案”，`secret` 的问题（Codex 的 `isSecret`）答案只给 agent，条目里记成 “••••”，不进数据库。ACP 没有标准的提问，ACP agent 发来的仍是普通审批。自测 `QUESTION`（`=1` mock-claude，`=2` mock-codex）。
+
 ## 工具调用的详情
 
 （2026-12-03，调研和设计见 `research/ycode-工具调用渲染调研.html`）每个工具条目除了 title、kind、input（原始输入）、output（输出文字）之外还有一份 `detail`：统一形状的 JSON（`core/agent/tooldetail.h` 写着字段），对话里的工具行、展开的卡片和审批卡片按它画（`ui/views/toolview.c`），没有的照旧画原始输入。驱动负责翻译，UI 不知道是哪家 agent：

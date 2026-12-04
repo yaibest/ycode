@@ -56,7 +56,7 @@ CLAUDE.md：“能力如实声明”。现在只有“回退”有标志。
 - 休眠按“能续接”位判断，不再按驱动类型写死（`core.c:337`）。
 - 各自要修的：
   - ACP：老式的 `modes` / `session/set_mode` 不处理；只有一个 `config_req` 位，连着改两项第一项被忽略。
-  - Claude：`AskUserQuestion` 只答第一个问题，没有多选和自由输入 → 画成完整的表单；上下文大小写死 200000；`set_config` 先改显示、出错不回滚 → 等答复。
+  - Claude：`AskUserQuestion` 只答第一个问题，没有多选和自由输入 → 画成完整的表单（已做 12-04，Codex 的 `request_user_input` 一起，见 `docs/agents.md` 的“agent 向人提问”）；上下文大小写死 200000；`set_config` 先改显示、出错不回滚 → 等答复。
   - Codex：表单请求按默认值自动填（布尔一律 true）→ 交给用户；沙箱固定 workspace-write；没有实时的命令输出。
 
 ## 查过没问题的

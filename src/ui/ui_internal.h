@@ -48,6 +48,7 @@
  *     chat.c      the conversation: header, items (virtualized), turn controls
  *     codeblock.c the conversation's code blocks: the editor's colors on group_bg, copy on hover, long ones folded
  *     toolview.c  a tool call's detail (core/agent/tooldetail.h) drawn: a command whole, an edit's diffs; the approval card's too
+ *     question.c  the agent's questions (AskUserQuestion, request_user_input) as a form in the composer's place
  *     diagram.c   ```mermaid diagrams drawn from diagram/'s scenes, in the preview and the conversation
  *     composer.c  the message box and the agent / mode / model pickers
  *     picker.c    quick open (⌘P), the command palette and go to line (text/fuzzy.c ranks)
@@ -463,10 +464,22 @@ void ui_term_show(bool on);
 /* the request a thread waits on (EV_SUMMARY's copy of it): its options, allow once first (role
  * UI_ASK_ALLOW), a reject second (UI_ASK_REJECT) when there is one, the rest after; and answering it */
 enum { UI_ASK_ALLOW, UI_ASK_REJECT, UI_ASK_OTHER };
-typedef struct { char id[64], name[96]; int role; } ui_ask_option;
+typedef struct { char id[192], name[176]; int role; } ui_ask_option;   /* (id: "answer:" and a question's label, 160 bytes at most) */
 #define UI_ASK_OPTIONS 8
 int ui_ask_options(const ui_thread *t, ui_ask_option *out, int cap);
-void ui_ask_answer(ui_thread *t, const char *option);                   /* ⌘0: the threads panel */
+void ui_ask_answer(ui_thread *t, const char *option);
+bool ui_ask_is_form(const ui_thread *t);   /* the request asks questions (proto/msg.h YC_QUESTIONS_KEY): a form, not options */
+/* views/question.c: the request's questions as a form in the composer's place (chosen, typed, answered from the keys) */
+void ui_question_card(cui_ctx *ui, ui_thread *t, bool focused);
+int ui_question_test_answered(void);                     /* self test: forms answered */
+const char *ui_question_test_last(void);                 /* self test: the last answer sent ("answers:{...}") */
+int ui_question_test_at(cui_rect *card);                 /* self test: the question the card shows (-1 none), the card's rect */
+void ui_question_test_type(const ui_thread *t, const char *text);   /* self test: one's own answer to the question shown */
+/* chat.c's, shared with the question card: a button with the key that does the same; when a card first showed (its fade);
+ * the most a request card's body may be before it scrolls */
+bool ui_chat_button(cui_ctx *ui, const char *id, const char *label, const char *keys, bool primary);
+double ui_chat_first_shown(int64_t key, double now);
+float ui_ask_body_most(const ui_thread *t);                   /* ⌘0: the threads panel */
 void ui_toggle_terminal(int64_t root);
 void ui_confirm_remove_project(int64_t project);
 void ui_confirm_revert(ui_thread *t, int turn);   /* back to just after `turn` */

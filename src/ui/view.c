@@ -110,7 +110,8 @@ static void notifications(cui_ctx *ui) {
             int n = ui_ask_options(t, o, UI_ASK_OPTIONS), allow = 0, reject = 0;
             for (int j = 0; j < n; j++) { allow += o[j].role == UI_ASK_ALLOW; reject += o[j].role == UI_ASK_REJECT; }
             char body[512];
-            snprintf(body, sizeof body, "%s%s%s", t->ask_title ? yc_tr_core_rot(t->ask_title) : "", t->ask_detail ? "\n" : "", t->ask_detail ? t->ask_detail : "");
+            const char *detail = ui_ask_is_form(t) ? NULL : t->ask_detail;   /* questions: the first one's text (the title) */
+            snprintf(body, sizeof body, "%s%s%s", t->ask_title ? yc_tr_core_rot(t->ask_title) : "", detail ? "\n" : "", detail ? detail : "");
             snprintf(id, sizeof id, "ask-%lld-%d", (long long)t->id, t->ask_seq);
             TRF(title, sizeof title, notify_ask, TS("title", name));
             post(id, title, body, t->pending == 1 && allow && reject);   /* the buttons only when it is the one request */

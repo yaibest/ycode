@@ -965,6 +965,11 @@ static void on_message(yc_rpc *r, yyjson_val *msg, void *u) {
         if (strstr(method, "requestApproval") && (strstr(method, "commandExecution") || strstr(method, "fileChange")))
             on_approval(t, id_json, method, yyjson_obj_get(msg, "params"));
         else if (!strcmp(method, "mcpServer/elicitation/request")) on_elicitation(t, id_json, yyjson_obj_get(msg, "params"));
+        else if (!strcmp(method, "item/tool/requestUserInput")) {   /* its questions (plan mode): the form; the token "q" and the id */
+            char *token = yc_printf("q%s", id_json);
+            yc_ev_question(t, yyjson_obj_get(yyjson_obj_get(msg, "params"), "questions"), false, token);
+            free(token);
+        }
         else yc_rpc_respond_error(r, id_json, -32601, "Not supported by this client");
         free(id_json);
     } else if (method) {
@@ -1117,6 +1122,23 @@ static void drv_answer(yc_thread *t, yc_item *it, const char *option) {
         if (accept) yyjson_mut_obj_add_val(d, res, "content", form_content(d, sep ? sep + 1 : NULL));
         yc_rpc_respond(s->rpc, id_json, d, res);
         free(id_json);
+        return;
+    }
+    if (it->token[0] == 'q') {   /* questions: {answers: {id: {answers: [...]}}}; skipped or stopped, none */
+        yyjson_mut_val *all = yyjson_mut_obj(d);
+        yyjson_doc *ad = yc_question_answers(it, option);
+        size_t i, n, j, m;
+        yyjson_val *k, *v, *x;
+        if (ad) yyjson_obj_foreach(yyjson_doc_get_root(ad), i, n, k, v) {   /* (none: obj_foreach must not see NULL) */
+            yyjson_mut_val *one = yyjson_mut_obj(d), *list = yyjson_mut_arr(d);
+            if (yyjson_is_str(v)) yyjson_mut_arr_add_strcpy(d, list, yyjson_get_str(v));
+            yyjson_arr_foreach(v, j, m, x) if (yyjson_is_str(x)) yyjson_mut_arr_add_strcpy(d, list, yyjson_get_str(x));
+            yyjson_mut_obj_add_val(d, one, "answers", list);
+            yyjson_mut_obj_add(all, yyjson_mut_strcpy(d, yyjson_get_str(k)), one);
+        }
+        yyjson_doc_free(ad);
+        yyjson_mut_obj_add_val(d, res, "answers", all);
+        yc_rpc_respond(s->rpc, it->token + 1, d, res);
         return;
     }
     yyjson_mut_obj_add_strcpy(d, res, "decision", option ? option : "cancel");

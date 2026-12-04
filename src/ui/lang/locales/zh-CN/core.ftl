@@ -4,6 +4,7 @@ core-res-failed = 无法获取。
 core-no-resource = 没有这个资源。
 core-permission = Agent 请求权限
 core-question = Agent 有一个问题
+core-question-skip = 不回答
 core-stopped = 已停止。
 core-turn-ended = 这一轮结束了：{ $a }
 core-turn-ended-no-reason = 这一轮意外结束，agent 没有给出原因。它的诊断信息：{ $a }

@@ -367,6 +367,11 @@ void ui_ask_answer(ui_thread *t, const char *option) {
     if (t->ask_seq) ui_cmd(CMD_PERMISSION, 0, t->id, option, NULL, 0, t->ask_seq);
 }
 
+bool ui_ask_is_form(const ui_thread *t) {
+    static const char head[] = "{\"" YC_QUESTIONS_KEY "\"";
+    return t->ask_detail && !strncmp(t->ask_detail, head, sizeof head - 1);
+}
+
 /* the threads panel at the sidebar's foot: shown (with the sidebar), or put away */
 void ui_toggle_threads(void) {
     if (M.sidebar_shown && M.threads_open) M.threads_open = false;

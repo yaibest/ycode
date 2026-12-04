@@ -262,6 +262,18 @@ enum { YC_WT_RETRY = 1, YC_WT_IN_PROJECT = 2, YC_WT_RECREATE = 3, YC_WT_APPLY = 
 #define YC_BG_WHAT 160      /* a background task's description, cut there */
 #define YC_SUBAGENTS 16     /* EV_SUMMARY's sub-agents of a turn; past them, not listed (their rows are still there) */
 #define YC_ASK_DETAIL 400   /* EV_SUMMARY s3: the rest of a long command is cut (the thread has it whole) */
+/* A request that asks questions (Claude's AskUserQuestion, Codex's request_user_input): its detail is
+ *   {"ycode.questions":[{"id","header","question","multi":bool,"other":bool,"secret":bool,"options":[{"label","description"}]}]}
+ * (core/state.c yc_ev_question), the same for every driver; the UI draws it as a form (ui/views/question.c). Its answer is
+ * the option "answers:" and a JSON object, each question's id to its answers (strings: the labels chosen, or what was typed),
+ * or "answer:" and one label (the first question's, from the thread list's row), or YC_QUESTION_SKIP */
+#define YC_QUESTIONS_KEY "ycode.questions"
+#define YC_QUESTIONS 8            /* questions in one request; the rest dropped */
+#define YC_QUESTION_OPTIONS 16    /* a question's options; the rest dropped */
+#define YC_ASK_QUESTIONS 32768    /* EV_SUMMARY s3 of a request with questions: the form whole (descriptions dropped, then the last
+                                   * questions, to fit; each text is cut first: question 1000 bytes, label 160, description 400) */
+#define YC_QUESTION_SKIP "deny"   /* the option that answers none of them (the agent is told the person declined) */
+#define YC_ANSWER_TEXT 4096       /* a typed answer, bytes */
 
 /* item kinds */
 /* item kinds (IT_STEER: a message steered into a running turn, shown as the user's but no turn of its own);

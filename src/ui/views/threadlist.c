@@ -462,7 +462,8 @@ static void thread_row(cui_ctx *ui, ui_thread *t, int group, time_t now) {
         }
         if (r.hovered && two && (t->ask_title || t->ask_detail)) {   /* the whole request */
             char tip[YC_ASK_DETAIL + 300];
-            snprintf(tip, sizeof tip, "%s%s%s", t->ask_title ? yc_tr_core_rot(t->ask_title) : "", t->ask_detail ? "\n" : "", t->ask_detail ? t->ask_detail : "");
+            const char *detail = ui_ask_is_form(t) ? NULL : t->ask_detail;   /* questions: the first one's text (the title) */
+            snprintf(tip, sizeof tip, "%s%s%s", t->ask_title ? yc_tr_core_rot(t->ask_title) : "", detail ? "\n" : "", detail ? detail : "");
             kit_tooltip(ui, tip, UI_K_NONE);
         }
         kit_context_menu(ui, "thread-menu") { thread_menu(ui, t); }

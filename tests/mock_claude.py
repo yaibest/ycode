@@ -61,6 +61,7 @@ ACTIVE = threading.Event()   # a "steady" turn runs (in a thread): a user messag
 INTERRUPT = threading.Event()   # control_request interrupt: the steady turn ends as 2.1.319 ends a stopped one
 STEERS = []
 LIMITED = []   # "limit" was refused once: the next time it goes through
+ANSWERS = {}   # a control request of ours (can_use_tool): its response, by request id, and its event
 
 def send(obj):
     with LOCK:
@@ -228,6 +229,38 @@ def turn(text):
         ACTIVE.set()
         threading.Thread(target=run, daemon=True).start()
         return False
+    if "questions" in text:   # AskUserQuestion as Claude Code asks it (can_use_tool): two questions, one answer and any;
+        # "long questions": long descriptions (the card scrolls). Its answers come back as the reply
+        long = "long questions" in text
+        qs = [{"question": "Where should the key file go?", "header": "Place", "multiSelect": False, "options": [
+                  {"label": "Engine secrets file (Recommended)", "description": "A YAML file the engine reads at start." + (" More words about it." * 40 if long else "")},
+                  {"label": "Environment variable", "description": "Set it before the engine starts."},
+                  {"label": "Keychain", "description": "The system keychain holds it."}]},
+              {"question": "Which checks should run?", "header": "Checks", "multiSelect": True, "options": [
+                  {"label": "Unit tests", "description": "Fast, run on every change."},
+                  {"label": "Fuzz", "description": "Slow, run nightly."},
+                  {"label": "Lint", "description": "Style and simple bugs."}]}]
+        def run():
+            tu, rid = "toolu_q_" + uuid.uuid4().hex[:6], "q-" + uuid.uuid4().hex[:6]
+            assistant([{"type": "tool_use", "id": tu, "name": "AskUserQuestion", "input": {"questions": qs}}])
+            ev = ANSWERS[rid] = [threading.Event(), None]
+            send({"type": "control_request", "request_id": rid, "request": {"subtype": "can_use_tool", "tool_name": "AskUserQuestion",
+                  "input": {"questions": qs}, "tool_use_id": tu}})
+            ev[0].wait(120)
+            res = ev[1] or {}
+            if res.get("behavior") == "allow":
+                got = res.get("updatedInput", {}).get("answers", {})
+                tool_result(tu, "User has answered your questions.")
+                say("answers: " + json.dumps(got, sort_keys=True))
+            else:
+                tool_result(tu, "The user declined to answer.")
+                say("answers: declined")
+            send({"type": "result", "subtype": "success", "is_error": False, "session_id": SESSION, "total_cost_usd": 0.0,
+                  "usage": {"input_tokens": 1, "output_tokens": 1}})
+            ACTIVE.clear()
+        ACTIVE.set()
+        threading.Thread(target=run, daemon=True).start()
+        return False
     if text.startswith("/context"):   # a local command: its answer whole, nothing streamed (as 2.1.319)
         assistant([{"type": "text", "text": "## Context Usage\n\n**Tokens:** 25.3k / 200k (13%)"}])
     elif text.startswith("/compact"):   # status compacting, then its boundary (captured 2026-11-27)
@@ -355,6 +388,10 @@ for line in sys.stdin:
             send({"type": "control_response", "response": {"subtype": "error", "request_id": rid, "error": "Model mock-refused is not available"}})
         else:
             control_answer(rid, {})
+    elif kind == "control_response":   # the answer to one of ours (a question)
+        r = msg.get("response", {})
+        ev = ANSWERS.get(r.get("request_id"))
+        if ev: ev[1] = r.get("response"); ev[0].set()
     elif kind == "user":
         content = msg.get("message", {}).get("content", [])
         text = " ".join(b.get("text", "") for b in content if isinstance(b, dict))
