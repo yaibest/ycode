@@ -163,7 +163,7 @@
 - **测什么、什么时候全量**：小任务只测改到的内容：`ycode_unit`（或其中相关的那几项）加上受影响的那一两个自测场景，单独跑（`env ... YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_<名字>=1 build/ycode`，数据目录照 `tests/run.sh` 的 `fresh` 带 mock agent）。**全量 `tests/run.sh` 只在一批较多的改动做完、或改动较大时跑**（core 的消息处理、协议、会话格式、`model.c` / `chrome.c` / 自测的步骤机制这类共用代码），全量要十几二十分钟。汇报时写明跑了哪些、全量留到什么时候。
 - 新功能给 `src/ui/test/selftest.c` 加一个场景并在 `tests/run.sh` 里登记；不需要 UI 的部分写进 `tests/unit/`。改到界面要看自测截图（`YCODE_SHOT_DIR`），浮层和列表还要在小窗口、多数据下看。
 - **测试不碰用户的东西**：`YCODE_DATA_DIR`、`YCODE_TRASH_DIR` 指向临时目录；手动跑自测用带 mock agent 的数据目录，否则会用上真实 agent、消耗额度。
-- 改到真实 agent 驱动时用 `YCODE_AGENT=claude-code` / `codex-cli` / `omp` 跑一次自测（每次都消耗用户的额度）。
+- 改到真实 agent 驱动时，直接用真实 agent 跑一次自测验证，不用先问（`YCODE_AGENT=claude-code` / `codex-cli` / `omp`；2026-12-04 用户要求）。**一律用成本最低的模型、最低的思考层级**（Claude 用 haiku，Codex 和 omp 用目录里最便宜的模型；思考层级取它列出的最低一档），在线程选项里指定（`CMD_NEW_THREAD` 的 s4，如 `{"model":"haiku","thought_level":"low"}`；ACP 用 agent 自己的选项 id，omp 是 `"thinking":"off"`；自测里用 `selftest.c` 的 `real_options`），不用默认模型。
 - 改到 core 或解析外部输入的代码后跑 `tools/fuzz.sh replay`；改到解析外部输入的代码后再跑 `tools/fuzz.sh 60`，崩溃输入放进 `tests/fuzz/corpus/<target>/`。
 - 改到热路径或数据通路后跑 `tests/bench.sh` 的相关项，超预算就是回归。
 - 改到 Windows 或 Linux 代码后跑 `tools/check-cross.sh`（这里没有那两种机器，只做交叉语法检查）。

@@ -682,6 +682,7 @@ static void on_notification(yc_thread *t, const char *method, yyjson_val *p) {
         on_item(t, yyjson_obj_get(p, "item"), true);
     } else if (!strcmp(method, "turn/started")) {
         const char *tid = yc_jstr(yyjson_obj_get(p, "turn"), "id");
+        yc_ev_turn_unasked(t);   /* G11: none of ours running: one the app-server began itself (nothing when ours runs) */
         if (tid) { yc_replace(&s->turn_id, tid); yc_ev_resume_point(t, tid); }
         if (s->turn_id && s->cancel_wanted) drv_cancel(t);
     } else if (!strcmp(method, "turn/plan/updated")) {
@@ -719,6 +720,9 @@ static void on_notification(yc_thread *t, const char *method, yyjson_val *p) {
         s->compact_manual = false;
         s->cancel_wanted = false;
         report_background(t);   /* what still runs goes on in the background */
+        for (int k = 0; k < s->nsubs; k++)   /* its sub-agents still working: their rows go on past the turn */
+            if (!s->subs[k].done) yc_ev_tool_runs_on(t, s->subs[k].row);
+        if (t->status != TH_RUNNING && t->status != TH_STARTING) return;   /* G11: no turn running, none ends */
         if (st && !strcmp(st, "interrupted")) yc_ev_turn_ended(t, "cancelled", NULL);
         else if (st && !strcmp(st, "failed")) {
             const char *e = yc_jstr(yyjson_obj_get(turn, "error"), "message");

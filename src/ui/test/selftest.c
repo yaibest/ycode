@@ -105,6 +105,16 @@ static bool has_text(const ui_thread *w) {
  * each place, and finish() reports the run as failed. A step then carries on, so the rest still prints. */
 #define STILL_WAITING(not_yet, since, secs) ((not_yet) && still_waiting_((since), (secs), __LINE__, #not_yet))
 static int gave_up;   /* how many waits timed out: any one fails the run */
+/* a real agent's thread options (by hand, the person's quota): YCODE_TEST_MODEL, else none (the agent's own); the thinking
+ * YCODE_TEST_EFFORT, else "low" (CLAUDE.md: the cheapest model, the lowest thinking) */
+static char *real_options(void) {
+    const char *model = getenv("YCODE_TEST_MODEL"), *effort = getenv("YCODE_TEST_EFFORT"), *agent = getenv("YCODE_AGENT");
+    bool omp = agent && strstr(agent, "omp");   /* ACP: the agent's own option id; omp's lowest is "off" (omp --help) */
+    const char *id = omp ? "thinking" : "thought_level";
+    if (!effort) effort = omp ? "off" : "low";
+    if (model) return yc_printf("{\"model\":\"%s\",\"%s\":\"%s\"}", model, id, effort);
+    return yc_printf("{\"%s\":\"%s\"}", id, effort);
+}
 static bool still_waiting_(double since, double secs, int line, const char *what) {
     if (yc_now() - since < secs) return true;
     static int told[32];   /* the lines already reported: a wait in a step that runs again says it once */
@@ -1973,7 +1983,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 nm->project = t->project;
                 nm->s1 = yc_strdup(getenv("YCODE_AGENT"));
                 nm->s2 = yc_strdup("Reply only: ok.");
-                nm->s4 = getenv("YCODE_TEST_MODEL") ? yc_printf("{\"model\":\"%s\"}", getenv("YCODE_TEST_MODEL")) : NULL;
+                nm->s4 = real_options();   /* the cheapest model, the lowest thinking (CLAUDE.md) */
                 yc_core_send(nm);
                 th = -1;
                 at = yc_now(); phase = 1; break;
@@ -2843,6 +2853,65 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.0;
             break;
         }
+        if (getenv("YCODE_SELFTEST_REALBGAGENT") && yc_now() - S.step_t > 1.5) {
+            /* G11 with a real agent (by hand: docs/testing.md; YCODE_AGENT claude-code or codex-cli, YCODE_TEST_MODEL and
+             * YCODE_TEST_EFFORT its cheapest): a sub-agent left in the background; the row running past the turn, then its end
+             * and the turn the agent begins by itself. Asks are answered as the person would */
+            static int phase, ran_on, unasked, done, first_turns;
+            static double at;
+            static int64_t th, first;
+            ui_thread *w = th > 0 ? model_thread(th) : NULL;
+            if (w && w->ask_seq && w->ask_options) {
+                static int answered_seq;
+                if (answered_seq != w->ask_seq) {
+                    yc_msg *m = yc_msg_new(CMD_PERMISSION); m->thread = w->id; m->seq = w->ask_seq; m->s1 = pick_allow(w->ask_options); yc_core_send(m);
+                    answered_seq = w->ask_seq;
+                }
+            }
+            const ui_item *agent = NULL;
+            for (int i = 0; w && i < w->nitems; i++)
+                if (w->items[i].kind == IT_TOOL && w->items[i].text.p && !strncmp(w->items[i].text.p, "agent", 5)) agent = &w->items[i];
+            if (phase == 0) {
+                if (!t) break;
+                first = t->id;
+                M.select_next_new = t->project;
+                yc_msg *nm = yc_msg_new(CMD_NEW_THREAD);
+                nm->project = t->project;
+                nm->s1 = yc_strdup(getenv("YCODE_AGENT"));
+                bool codex = getenv("YCODE_AGENT") && strstr(getenv("YCODE_AGENT"), "codex");
+                nm->s2 = yc_strdup(codex
+                    ? "Spawn exactly one sub-agent (spawn_agent) whose task is: run the shell command `sleep 25`, then reply only: slept. "
+                      "Do not wait for it. Right after spawning it, end your turn replying only: started. When it finishes, reply only: finished."
+                    : "Use the Agent tool exactly once with run_in_background set to true, subagent_type general-purpose, and the prompt: "
+                      "Run the Bash command `sleep 25`, then reply only: slept. Do not wait for it. Right after launching it, end your turn "
+                      "replying only: started. When it finishes, reply only: finished.");
+                if (!getenv("YCODE_TEST_MODEL")) setenv("YCODE_TEST_MODEL", codex ? "gpt-6-luna" : "haiku", 1);
+                nm->s4 = real_options();
+                yc_core_send(nm);
+                th = -1;
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {   /* its first turn over: the sub-agent's row still running */
+                if (th < 0 && t && t->id != first && t->id > 0) th = t->id;
+                if (STILL_WAITING(!(w && w->turn_count >= 1 && !ui_thread_busy(w) && agent), at, 180)) break;
+                ran_on = agent && agent->status == CUI_TASK_RUNNING && w->agents_running > 0;
+                first_turns = w ? w->turn_count : 0;
+                fprintf(stderr, "selftest: realbgagent after the turn: row=%d running=%d\n", agent ? agent->status : -1, w ? w->agents_running : -1);
+                shot("real-bgagent-after-turn");
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {   /* the sub-agent ends; the agent goes on by itself (no message of ours) */
+                if (ui_thread_busy(w)) unasked = 1;
+                if (STILL_WAITING(!(w && agent && agent->status != CUI_TASK_RUNNING && (unasked ? !ui_thread_busy(w) : yc_now() - at > 60)), at, 240)) break;
+                done = agent && agent->status == CUI_TASK_DONE && w->agents_running == 0 && w->turn_count == first_turns;
+                shot("real-bgagent-done");
+                phase = 9; break;
+            }
+            fprintf(stderr, "selftest: realbgagent %s ran_on=%d unasked=%d done=%d\n", getenv("YCODE_AGENT"), ran_on, unasked, done);
+            clear_env("YCODE_SELFTEST_REALBGAGENT");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_REALBG") && yc_now() - S.step_t > 1.5) {
             /* F5 with a real Claude Code (by hand, the person's quota: docs/testing.md): asked to leave `sleep 120` running in
              * the background; its row listed as stoppable, stopped through ycode (stop_task), gone from the list well before
@@ -2866,7 +2935,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 nm->project = t->project;
                 nm->s1 = yc_strdup(getenv("YCODE_AGENT"));
                 nm->s2 = yc_strdup("Use the Bash tool with run_in_background set to true to run exactly: sleep 120   Then reply only: started.");
-                nm->s4 = yc_strdup("{\"model\":\"haiku\"}");
+                nm->s4 = yc_strdup("{\"model\":\"haiku\",\"thought_level\":\"low\"}");
                 yc_core_send(nm);
                 th = -1;
                 at = yc_now(); phase = 1; break;
@@ -2918,7 +2987,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 nm->project = t->project;
                 nm->s1 = yc_strdup(getenv("YCODE_AGENT"));
                 nm->s2 = yc_strdup("Reply with only the word: one");
-                nm->s4 = getenv("YCODE_TEST_MODEL") ? yc_printf("{\"model\":\"%s\"}", getenv("YCODE_TEST_MODEL")) : NULL;
+                nm->s4 = real_options();   /* the cheapest model, the lowest thinking (CLAUDE.md) */
                 yc_core_send(nm);
                 th = -1;
                 at = yc_now(); phase = 1; break;
@@ -7504,6 +7573,58 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (th) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 0, 0);
             clear_env("YCODE_SELFTEST_SUBAGENT");
             S.step_t = yc_now() - 1.0;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_BGAGENT") && yc_now() - S.step_t > 1.5) {   /* G11: a sub-agent left in the background, then a
+                                                                                  * turn the agent begins itself; Claude's and Codex's */
+            static int round, phase, ran_on, listed, unasked, done, secs, said;
+            static int64_t th, project;
+            static double at;
+            static const char *const who[] = { "mock-claude", "mock-codex" };
+            ui_thread *w = th > 0 ? model_thread(th) : NULL;
+            const ui_item *agent = NULL;
+            for (int i = 0; w && i < w->nitems; i++)
+                if (w->items[i].kind == IT_TOOL && w->items[i].text.p && !strncmp(w->items[i].text.p, "agent", 5)) agent = &w->items[i];
+            if (phase == 0) {   /* (the second round: the first one's thread gone, none selected) */
+                if (!project && t) project = t->project;
+                if (!project) break;
+                M.select_next_new = project;
+                ui_cmd(CMD_NEW_THREAD, project, 0, who[round], "bgagent: write the docs", 0, 0);
+                th = t ? -t->id : 0;
+                ran_on = listed = unasked = done = said = 0; secs = -1;
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if (STILL_WAITING((!t || t->id <= 0 || t->id == -th), at, 10)) break;
+                th = t ? t->id : 0;
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {   /* its turn over, its sub-agent still working: the row running, listed as running */
+                if (STILL_WAITING((!w || w->turn_count < 1 || ui_thread_busy(w) || !agent), at, 10)) break;
+                ran_on = agent->status == CUI_TASK_RUNNING;
+                listed = w->agents_running == 1;
+                shot(round ? "bgagent-codex-after-turn" : "bgagent-after-turn");
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {   /* it ended; the agent went on by itself: running while it speaks, then done */
+                if (ui_thread_busy(w)) unasked = 1;
+                bool spoke = false;
+                for (int i = 0; w && i < w->nitems; i++)
+                    if (w->items[i].kind == IT_TEXT && w->items[i].text.p && strstr(w->items[i].text.p, "The sub-agent finished.")) spoke = true;
+                if (STILL_WAITING((!w || !spoke || ui_thread_busy(w) || !agent || agent->status == CUI_TASK_RUNNING), at, 15)) break;
+                done = agent->status == CUI_TASK_DONE && w->agents_running == 0;
+                int tok = -1;
+                if (sscanf(agent->text.p, "agent\t%d\t%d", &secs, &tok) < 1) secs = -1;
+                said = spoke;
+                shot(round ? "bgagent-codex-done" : "bgagent-done");
+                phase = 4; break;
+            }
+            fprintf(stderr, "selftest: bgagent %s ran_on=%d listed=%d unasked=%d done=%d said=%d secs_ok=%d\n", who[round] + 5, ran_on, listed,
+                    unasked, done, said, secs >= 2);   /* its time its own (2.5 s), not up to the turn's end */
+            if (th > 0) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 0, 0);
+            th = 0; phase = 0;
+            S.step_t = yc_now() - 1.0;
+            if (++round == 2) clear_env("YCODE_SELFTEST_BGAGENT");
             break;
         }
         if (getenv("YCODE_SELFTEST_DRAFTOPTS") && yc_now() - S.step_t > 1.5) {   /* a draft's options: its agent's last ones, chosen, in effect at once */

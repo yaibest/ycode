@@ -119,6 +119,8 @@ typedef struct {
     bool dirty;
     size_t saved_len;     /* K5: its text's length when last written */
     double grew_at;       /* when text last came in (yc_ev_text) */
+    bool runs_on;         /* a tool that goes on past its turn (a sub-agent in the background, yc_ev_tool_runs_on): the turn's
+                           * end leaves it running; its own end, or its agent's process going, settles it. Not kept */
 } yc_item;
 
 typedef struct yc_thread {
@@ -151,6 +153,8 @@ typedef struct yc_thread {
     bool counts_dirty;
     int pending;                           /* permission requests not answered */
     int64_t turn_started_ms;               /* the current turn's start (Unix ms), 0 none */
+    bool turn_unasked;                     /* G11: the turn running is one the agent began itself (yc_ev_turn_unasked): no
+                                            * message of the person's, so the last one's time is not its */
     yc_review review;                      /* the last turn's changes, not looked at yet (turn 0 none): kept in its row */
     char *review_list;                     /* the new problems it brought (lint step 3; yc_review_list's lines), NULL none */
     char *usage;                           /* the context as the agent last said, "used size\tcost" (EV_USAGE): kept in its row */
@@ -433,6 +437,7 @@ void yc_add_note(yc_thread *t, int kind, const char *text);   /* IT_INFO / IT_ER
 
 void yc_ev_session(yc_thread *t, const char *session_id);
 void yc_agent_gone(yc_thread *t);
+void yc_agent_stop(yc_thread *t);   /* its agent ended on purpose (driver->shutdown) and what it left running settled (yc_agent_gone) */
 void yc_appends_init(uv_loop_t *loop);   /* state.c: K1, the streamed text's appends sent at each loop turn's end */
 void yc_appends_flush(yc_thread *t);     /* t's waiting append sent now (before another event of its items) */
 void yc_save_resume(yc_thread *t);
@@ -449,6 +454,9 @@ void yc_ev_plan(yc_thread *t, const char *entries_json);   /* [{content, status}
 /* a sub-agent's step under the tool that started it (its tool's title, "Read: a.c"): a line after the kind in
  * the tool's text, at most YC_SUB_LINES of them; past them only counted */
 void yc_ev_tool_note(yc_thread *t, const char *tool_id, const char *line);
+/* the running tool goes on past the turn (a sub-agent the agent left running in the background): its row stays
+ * running when the turn ends, until the driver reports its end or the agent's process goes (yc_agent_gone) */
+void yc_ev_tool_runs_on(yc_thread *t, const char *tool_id);
 /* a running tool's output as it comes, added to what it has (cut in the middle past 256 KB); the window told at most
  * every 100 ms. Once it ended, chunks are dropped: its whole output comes with yc_ev_tool */
 void yc_ev_tool_output(yc_thread *t, const char *tool_id, const char *chunk, size_t n);
@@ -480,6 +488,9 @@ void yc_cmd_add(yyjson_mut_doc *d, yyjson_mut_val *arr, const char *name, const 
 void yc_ev_compact(yc_thread *t, int state, const char *trigger, int before, int after);
 void yc_ev_title(yc_thread *t, const char *title);
 void yc_ev_turn_started(yc_thread *t);
+/* G11: a turn the agent began by itself (after a background task's end, a message it took after its turn's end):
+ * running, no message of the person's; its end is yc_ev_turn_ended as any. Nothing when one runs already */
+void yc_ev_turn_unasked(yc_thread *t);
 /* stop: "end_turn", "cancelled", "max_tokens", ...; error: shown as an error item (the turn failed) */
 void yc_ev_turn_ended(yc_thread *t, const char *stop, const char *error);
 void yc_ev_ready(yc_thread *t);                /* session open, nothing to send: back to idle */

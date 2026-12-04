@@ -42,7 +42,7 @@ core 为每个会话记“当前生效的设置”（`config_json` 里各项的�
 | G8（已做 11-30） | 回退的状态只在内存里：Claude 的 `resume_at` 不落盘，回退后重启 core，agent 又记得被回退掉的几轮。Codex 的 `drv_rollback` 在 `thread/revert` 答复之前就返回成功。`limit_until` 也不落盘，重启后“到点自动继续”不再发生 | `resume_at`、`limit_until`、`limit_item` 进 threads 行。Codex 的回退等答复：成功才截断条目和恢复文件，失败就什么都不动（并退到通用回退，G28） | P1 |
 | G9（已做 11-30） | 进程意外退出留下的状态：子 agent 的线程一直是“运行中”；空闲时退出，运行中的子 agent 行和待答请求不清，`busy()` 因此让 core 一直不退 | 机制 4 | P1 |
 | G10 | 父轮次结束时把还在后台跑的子 agent 标成“跳过”（`state.c:801–807`） | 结算时跳过驱动标了“后台”的行 | P2 |
-| G11 | Claude：`result` 不和发起它的那条消息对应。CLI 自己开一轮时输出出现在一个“空闲”的会话里，没有停止按钮；这时用户发的消息会被第一个 `result` 提前结束。依赖 CLI 的实际行为，没有复现 | 驱动里认“agent 自己发起的一轮”：空闲时收到 assistant 输出就置为运行中（一个不带用户消息的轮次），它的 `result` 只结束它自己。**先给 mock 加这种情形再改** | P1 |
+| G11（已做 12-04） | Claude：`result` 不和发起它的那条消息对应。CLI 自己开一轮时输出出现在一个“空闲”的会话里，没有停止按钮；这时用户发的消息会被第一个 `result` 提前结束。另：后台子 agent 在主轮结束时被当成“没收尾的工具”标成完成（Claude、Codex 都是） | 三个驱动：空闲时收到主 agent 的输出（Claude 的 assistant / stream_event，Codex 主线程的 `turn/started`）就开一轮“agent 自己发起的”（`yc_ev_turn_unasked`），它的结束只结束它；没有轮次时到的 `result` / `turn/completed` 不结束任何轮。后台子 agent 的行由驱动标 `yc_ev_tool_runs_on`，主轮结束时不收尾。ACP 协议里没有自己开的一轮；轮结束后还报的工具同样标成继续。mock 两种都有，自测 BGAGENT | P1 |
 | G12（已做 11-30） | 退出要等两条管道都读到结尾才上报（`acp.c:47–59`）：一个活下来的子孙进程拿着 stdout，崩溃就永远报不出来 | 进程退出后给管道 2 秒，到时关闭并上报 | P1 |
 | G13 | 上限不起作用或悄悄丢：`drv_claude.c:574` 的 `listed++ == YC_BG_TASKS` 只跳过第 33 个，之后的照加；`agents[16]`、`CX_SUBS 16`、`YC_SUBAGENTS 16` 满了以后的子 agent 被提前标完成或不显示 | `>=`；满了的显示“还有 N 个”，不标成完成 | P2 |
 | G14 | 各驱动的能力差异没有告诉界面（见下） | 能力位 | P2 |

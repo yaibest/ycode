@@ -288,6 +288,32 @@ def turn(text):
         send({"type": "system", "subtype": "task_notification", "task_id": "t1", "tool_use_id": agent, "status": "completed",
               "summary": "README is a title; src has main.c", "usage": {"total_tokens": 100, "tool_uses": 2, "duration_ms": 900}})
         say("The sub-agent looked around." + ("".join("\n\nLine %d of a long answer: the card above scrolls out of view." % k for k in range(60)) if "long" in text else ""))
+    elif "bgagent" in text:   # G11: a sub-agent left in the background: the turn ends first; 2.5 s later it ends, and the
+        # CLI goes on by itself (2.1.319, research/ycode-对话页优化设计.html 11: system init, its reply, a result; no user message)
+        agent = "toolu_bga_" + uuid.uuid4().hex[:6]
+        assistant([{"type": "tool_use", "id": agent, "name": "Agent", "input": {"description": "write the docs", "prompt": "Write the docs.",
+                    "subagent_type": "general-purpose", "run_in_background": True}}])
+        send({"type": "system", "subtype": "task_started", "task_id": "bga1", "tool_use_id": agent, "description": "write the docs",
+              "task_type": "local_agent", "is_backgrounded": True, "spawn_depth": 1})
+        tool_result(agent, "Async agent launched successfully.")
+        say("It runs in the background.")
+        def later():
+            time.sleep(2.5)
+            rd = "toolu_r_" + uuid.uuid4().hex[:6]
+            assistant([{"type": "tool_use", "id": rd, "name": "Read", "input": {"file_path": "README.md"}}], parent=agent)
+            tool_result(rd, "# demo", parent=agent)
+            send({"type": "system", "subtype": "task_notification", "task_id": "bga1", "tool_use_id": agent, "status": "completed",
+                  "summary": "The docs are written.", "usage": {"total_tokens": 120, "tool_uses": 1, "duration_ms": 2500}})
+            send({"type": "system", "subtype": "init", "session_id": SESSION, "model": "mock-big"})
+            send({"type": "stream_event", "parent_tool_use_id": None,
+                  "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "The sub-agent "}}})
+            time.sleep(1.0)   # (long enough for the window to see it running)
+            send({"type": "stream_event", "parent_tool_use_id": None,
+                  "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "finished."}}})
+            assistant([{"type": "text", "text": "The sub-agent finished."}])
+            send({"type": "result", "subtype": "success", "is_error": False, "session_id": SESSION, "total_cost_usd": 0.0,
+                  "usage": {"input_tokens": 1, "output_tokens": 1}})
+        threading.Thread(target=later, daemon=True).start()
     elif "background" in text:   # a shell left running past the turn: listed until it ends, 1.5 s later
         bash = "toolu_b_" + uuid.uuid4().hex[:6]
         assistant([{"type": "tool_use", "id": bash, "name": "Bash", "input": {"command": "sleep 2", "description": "wait a little", "run_in_background": True}}])

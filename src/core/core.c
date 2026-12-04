@@ -817,7 +817,7 @@ static void switch_agent(yc_thread *t, const yc_agent *a, const char *role) {
     char *from_owned = role_key(was, t->role), *to_owned = role_key(a, role);
     const char *was_role_name = yc_role_name(t->role);   /* (the role's record outlives the switch: roles.c's) */
     const char *from_key = from_owned, *to_key = to_owned;
-    if (t->drv) t->driver->shutdown(t);
+    if (t->drv) yc_agent_stop(t);   /* (its background sub-agents go with it: their rows settled) */
     int last = t->next_seq - 1;   /* the item it saw last */
     bool same = from_key && !strcmp(from_key, to_key) && t->session;
     if (!same && t->session && from_key) park(t, from_key, t->agent, t->session, last);
@@ -1181,6 +1181,7 @@ static void cmd_revert(yc_thread *t, int turn, bool keep_files, bool fresh) {
     int r = t->driver->rollback(t, turn);
     if (r == YC_ROLLBACK_FAILED) { yc_toast(YC_T("core-rewind-fell-back"), 1); revert_fresh(t, turn, keep_files); return; }
     if (r == YC_ROLLBACK_ASKED) { t->revert_turn = turn; t->revert_keep = keep_files; return; }   /* yc_rollback_answered */
+    if (!t->drv) yc_agent_gone(t);   /* its agent ended to rewind (Claude): what it left running in the background settled */
     revert_apply(t, turn, keep_files);
 }
 
@@ -1228,7 +1229,7 @@ void yc_emit_checkpoints(yc_thread *t) {
  * the next message starts a new session carrying the conversation as it is then (handoff.c, worded as a restart);
  * the turns up to `turn` are not rewound natively after (handoff_turn). The files as for a rewind */
 static void revert_fresh(yc_thread *t, int turn, bool keep_files) {
-    if (t->drv) t->driver->shutdown(t);
+    if (t->drv) yc_agent_stop(t);
     free(t->session);
     t->session = NULL;
     free(t->resume_at);

@@ -1822,6 +1822,9 @@ static void header_status(cui_ctx *ui, ui_thread *t) {
     }
     else if (t->status == TH_ERROR) { snprintf(s.label, sizeof s.label, "%s", t->parent ? TR(chat_agent_failed) : TR(chat_status_error)); s.tone = KIT_TONE_ERROR; }
     else if (t->parent) snprintf(s.label, sizeof s.label, "%s", TR(chat_agent_finished));   /* a sub-agent's conversation: it is over */
+    else if (t->agents_running > 0) {   /* its turn over, sub-agents still working in the background (G11): not idle */
+        TRF(s.label, sizeof s.label, chat_agents_running, TN("n", t->agents_running)); s.tone = KIT_TONE_ACCENT; s.pulse = true;
+    }
     else if (t->nbg > 0) { TRF(s.label, sizeof s.label, chat_background, TN("n", t->nbg)); s.tone = KIT_TONE_ACCENT; }
     else snprintf(s.label, sizeof s.label, "%s", TR(chat_status_idle));
     if (s.pulse) cui_request_wakeup(ui, 0.05f);

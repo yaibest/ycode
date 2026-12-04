@@ -1027,6 +1027,14 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: subagent one_row=1 steps=1 said=Delegated look around · 2 tools" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    a sub-agent: one row, its steps under it"
 else echo "FAIL  a sub-agent: one row, its steps under it"; grep "selftest: subagent\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+# G11: a sub-agent left in the background (mock_claude, mock_codex "bgagent"): running past the turn's end, then the agent
+# goes on by itself: the thread running while it speaks, the row done with its own time. Shots bgagent-*
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_BGAGENT=1 "$BIN" 2>&1)
+if grep -q "selftest: bgagent claude ran_on=1 listed=1 unasked=1 done=1 said=1 secs_ok=1" <<<"$out" \
+   && grep -q "selftest: bgagent codex ran_on=1 listed=1 unasked=1 done=1 said=1 secs_ok=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    a sub-agent in the background: running past the turn, then a turn the agent began"
+else echo "FAIL  a sub-agent in the background: running past the turn, then a turn the agent began"; grep "selftest: bgagent\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # Codex's sub-agents (tests/mock_codex.py: two spawned, their text and tool calls interleaved with the main reply,
 # told apart by threadId): the reply one item, whole; a row each sub-agent with its step and report, done at its
 # turn's end; the context the main thread's; the turn's working time on its message. Shot codex-subagents

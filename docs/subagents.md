@@ -4,7 +4,7 @@
 
 ## 子 agent 的一行
 
-- 子 agent（设计文档第 8 节，做法比原设计轻：不建子条目）：Claude 的 `Agent`（旧名 `Task`）工具、Codex 的 `collabAgentToolCall`（只有 spawnAgent 占一行）是种类 `agent` 的一行“已委派：描述 · N 次工具”；子 agent 自己的工具调用（Claude 带 `parent_tool_use_id` 的消息，2.1.319 不开 `--forward-subagent-text` 也会转发）由 `yc_ev_tool_note` 记成父条目 text 里种类之后的一行一个（最多 `YC_SUB_LINES` 行），展开时先列出这些步骤再是它交回的报告；子 agent 在后台跑时工具结果会先回来（只说它启动了），驱动按 `task_started` / `task_notification` 让这一行保持运行中直到结束。
+- 子 agent（设计文档第 8 节，做法比原设计轻：不建子条目）：Claude 的 `Agent`（旧名 `Task`）工具、Codex 的 `collabAgentToolCall`（只有 spawnAgent 占一行）是种类 `agent` 的一行“已委派：描述 · N 次工具”；子 agent 自己的工具调用（Claude 带 `parent_tool_use_id` 的消息，2.1.319 不开 `--forward-subagent-text` 也会转发）由 `yc_ev_tool_note` 记成父条目 text 里种类之后的一行一个（最多 `YC_SUB_LINES` 行），展开时先列出这些步骤再是它交回的报告；子 agent 在后台跑时工具结果会先回来（只说它启动了），驱动按 `task_started` / `task_notification` 让这一行保持运行中直到结束。主 agent 的这一轮先结束时，这一行也不收尾（`yc_ev_tool_runs_on`，见 `agents-session.md` 的 G11）。
 
 ## Codex 的子 agent
 

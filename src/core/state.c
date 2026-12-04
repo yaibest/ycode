@@ -813,6 +813,7 @@ void yc_ev_tool(yc_thread *t, const char *tool_id, const char *title, const char
     if (title) yc_replace(&it->title, title);
     if (kind && !it->text.len) yc_buf_puts(&it->text, kind);   /* the tool kind rides in text */
     if (status >= 0) it->status = status;
+    if (it->status != TS_RUNNING && it->status != TS_PENDING) it->runs_on = false;   /* ended: nothing goes on */
     if (input) yc_replace(&it->input, input);
     if (output) { yc_replace(&it->output, output); it->out_full = 0; }   /* whole again */
     bool listed = kind_is(&it->text, "agent") && sub_track(t, it);
@@ -830,6 +831,15 @@ void yc_ev_tool(yc_thread *t, const char *tool_id, const char *title, const char
             it->out_full = (uint32_t)(n > 0xffffffffu ? 0xffffffffu : n);
         }
     }
+}
+
+void yc_ev_tool_runs_on(yc_thread *t, const char *tool_id) {
+    for (int i = t->nitems - 1; i >= 0 && tool_id; i--)
+        if (t->items[i].kind == IT_TOOL && t->items[i].tool_id && !strcmp(t->items[i].tool_id, tool_id)) {
+            yc_item *it = &t->items[i];
+            if (it->status == TS_RUNNING || it->status == TS_PENDING) it->runs_on = true;
+            return;
+        }
 }
 
 void yc_ev_tool_detail(yc_thread *t, const char *tool_id, const char *detail) {
@@ -1195,6 +1205,17 @@ void yc_ev_title(yc_thread *t, const char *title) {
 
 void yc_ev_turn_started(yc_thread *t) { yc_set_status(t, TH_RUNNING); }
 
+void yc_ev_turn_unasked(yc_thread *t) {
+    if (t->status == TH_RUNNING || t->status == TH_STARTING) return;
+    t->turn_unasked = true;
+    yc_set_status(t, TH_RUNNING);
+}
+
+void yc_agent_stop(yc_thread *t) {
+    if (t->driver && t->drv) t->driver->shutdown(t);
+    yc_agent_gone(t);
+}
+
 static yc_item *turn_user_item(yc_thread *t, int turn);
 
 /* G9: the agent's process is gone, in a turn or not (each driver's exit calls this): what it left open is settled, so
@@ -1210,6 +1231,7 @@ void yc_agent_gone(yc_thread *t) {
         yc_item *it = &t->items[i];
         if (it->kind == IT_TOOL && (it->status == TS_PENDING || it->status == TS_RUNNING)) {
             it->status = TS_FAILED;
+            it->runs_on = false;
             if (kind_is(&it->text, "agent")) sub_track(t, it);
             yc_item_emit(t, it);
             yc_item_dirty(t, it);
@@ -1238,7 +1260,8 @@ void yc_ev_turn_ended(yc_thread *t, const char *stop, const char *error) {
         t->handoff_sent = false;
         if (!error && t->id > 0) { t->handoff_from = -1; yc_store_set_parked(t->id, -1, t->parked); }
     }
-    yc_item *u = t->turn_started_ms > 0 ? turn_user_item(t, t->turn) : NULL;
+    yc_item *u = t->turn_started_ms > 0 && !t->turn_unasked ? turn_user_item(t, t->turn) : NULL;   /* (one it began: not that message's time) */
+    t->turn_unasked = false;
     if (u) {   /* how long it worked, on its message: the turn's rule shows it */
         int64_t secs = (now_ms() - t->turn_started_ms + 500) / 1000;
         u->status = secs < 1 ? 1 : secs > 0x7fffffff ? 0x7fffffff : (int)secs;
@@ -1248,7 +1271,9 @@ void yc_ev_turn_ended(yc_thread *t, const char *stop, const char *error) {
     for (int i = 0; i < t->nitems; i++) {
         yc_item *it = &t->items[i];
         if (it->kind == IT_TOOL && (it->status == TS_PENDING || it->status == TS_RUNNING)) {
+            if (it->runs_on && t->drv) continue;   /* it goes on in the background (a sub-agent): its own end says how it went */
             it->status = error ? TS_FAILED : TS_SKIPPED;
+            it->runs_on = false;
             if (kind_is(&it->text, "agent")) sub_track(t, it);   /* its end and time; the summary below lists it */
             yc_item_emit(t, it);
         }

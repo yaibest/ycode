@@ -146,6 +146,29 @@ def turn(text, tid=None):
                 item(MAIN, tid, act, True)
         delta(MAIN, tid, m, "Done.")
         item(MAIN, tid, {"type": "agentMessage", "id": m, "text": "I split it into two lines. Done."}, True)
+    elif "bgagent" in text:   # G11: a sub-agent still working when the main turn ends; 2.5 s later it ends, and the
+        # app-server begins a turn of the main thread by itself (turn/started with no turn/start of ours)
+        sid, sub = "spawn-bg", "th-bgsub-" + uuid.uuid4().hex[:4]
+        spawn = {"type": "collabAgentToolCall", "id": sid, "tool": "spawnAgent", "prompt": "Write the docs",
+                 "senderThreadId": MAIN, "receiverThreadIds": [], "agentsStates": {}, "status": "inProgress"}
+        item(MAIN, tid, spawn, False)
+        item(MAIN, tid, dict(spawn, receiverThreadIds=[sub], agentsStates={sub: {"status": "running"}}, status="completed"), True)
+        delta(MAIN, tid, m, "It runs on.")
+        item(MAIN, tid, {"type": "agentMessage", "id": m, "text": "It runs on."}, True)
+        def later():
+            time.sleep(2.5)
+            st = "t-" + sub
+            note("turn/started", {"threadId": sub, "turn": {"id": st}})
+            item(sub, st, {"type": "agentMessage", "id": "m-" + sub, "text": "The docs are written."}, True)
+            note("turn/completed", {"threadId": sub, "turn": {"id": st, "status": "completed"}})
+            ut, um = "turn-" + uuid.uuid4().hex[:6], "msg-" + uuid.uuid4().hex[:6]
+            note("turn/started", {"threadId": MAIN, "turn": {"id": ut}})
+            delta(MAIN, ut, um, "The sub-agent ")
+            time.sleep(1.0)   # (long enough for the window to see it running)
+            delta(MAIN, ut, um, "finished.")
+            item(MAIN, ut, {"type": "agentMessage", "id": um, "text": "The sub-agent finished."}, True)
+            note("turn/completed", {"threadId": MAIN, "turn": {"id": ut, "status": "completed"}})
+        threading.Thread(target=later, daemon=True).start()
     elif "stream output" in text:   # a command printing as it runs: its output as deltas, then whole at its end
         cmd = {"type": "commandExecution", "id": "so-" + tid, "command": "/bin/zsh -lc 'make'", "cwd": "/w", "commandActions": [], "status": "inProgress"}
         item(MAIN, tid, cmd, False)

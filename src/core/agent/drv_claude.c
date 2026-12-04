@@ -319,8 +319,19 @@ static char *result_text(yyjson_val *content) {
     return b.p ? yc_buf_take(&b) : NULL;
 }
 
+/* G11: the main agent's output with no turn of ours running: a turn the CLI began itself (after a background task
+ * ended it reads the news and goes on; a message written as its turn ended gets a turn of its own). Running until
+ * its result. (A sub-agent's output, parent_tool_use_id set, is not one: it runs in the background, no turn) */
+static void unasked_turn(yc_thread *t) {
+    cl_sess *s = sess(t);
+    if (s->in_turn) return;
+    s->in_turn = true;
+    yc_ev_turn_unasked(t);
+}
+
 static void on_stream_event(yc_thread *t, yyjson_val *msg) {
     if (!yyjson_is_null(yyjson_obj_get(msg, "parent_tool_use_id")) && yyjson_obj_get(msg, "parent_tool_use_id")) return;   /* subagents */
+    unasked_turn(t);
     yyjson_val *ev = yyjson_obj_get(msg, "event");
     const char *type = yc_jstr(ev, "type");
     if (!type || strcmp(type, "content_block_delta")) return;
@@ -365,6 +376,7 @@ static void on_assistant(yc_thread *t, yyjson_val *msg) {
         }
         return;
     }
+    unasked_turn(t);
     const char *uuid = yc_jstr(msg, "uuid");
     if (uuid) yc_replace(&s->last_assistant_uuid, uuid);
     yyjson_val *usage = yyjson_obj_get(yyjson_obj_get(msg, "message"), "usage");
@@ -437,6 +449,7 @@ static void on_user(yc_thread *t, yyjson_val *msg) {
         bool sub = false;   /* its sub-agent goes on: the result is only that it started */
         for (int k = 0; tid && k < sess(t)->nagents; k++) sub |= !strcmp(sess(t)->agents[k], tid);
         yc_ev_tool(t, tid, NULL, NULL, err ? TS_FAILED : sub ? TS_RUNNING : TS_DONE, NULL, out ? out : "");
+        if (sub && !err) yc_ev_tool_runs_on(t, tid);   /* in the background: the turn may end before it does */
         if (out && strstr(out, "Output is being written to: ")) { note_bg_output(sess(t), out); emit_bg(t); }
         if (!sub) yc_sub_thread_end(yc_sub_thread_of(t, tid), err);   /* a sub-agent that ran in the foreground: its result is its end */
         free(out);
@@ -467,6 +480,7 @@ static int result_window(yyjson_val *usage, const char *model) {
 
 static void on_result(yc_thread *t, yyjson_val *msg) {
     cl_sess *s = sess(t);
+    bool ours = s->in_turn || t->status == TH_RUNNING || t->status == TH_STARTING;   /* G11: a result with no turn running ends none */
     s->in_turn = false;
     const char *sid = yc_jstr(msg, "session_id");
     if (sid) yc_ev_session(t, sid);
@@ -479,6 +493,7 @@ static void on_result(yc_thread *t, yyjson_val *msg) {
     int window_now = s->window > 0 ? s->window : yc_meta_window(yc_agent_find(t->agent), s->model);   /* a model it does not know: models.dev's */
     if (used > 0) yc_ev_usage(t, used, window_now > 0 ? window_now : CL_WINDOW_GUESS, ctext);
     free(ctext);
+    if (!ours) return;
     const char *subtype = yc_jstr(msg, "subtype");
     bool is_error = yyjson_get_bool(yyjson_obj_get(msg, "is_error"));
     bool failed = is_error || (subtype && !strncmp(subtype, "error", 5));
@@ -752,6 +767,7 @@ static void on_system(yc_thread *t, yyjson_val *msg) {
         if (!strcmp(sub, "task_started")) {
             if (k == s->nagents && s->nagents < 16) s->agents[s->nagents++] = yc_strdup(tid);
             yc_ev_tool(t, tid, NULL, NULL, TS_RUNNING, NULL, NULL);
+            if (yyjson_get_bool(yyjson_obj_get(msg, "is_backgrounded"))) yc_ev_tool_runs_on(t, tid);   /* (or its result says so, on_user) */
         } else if (k < s->nagents) {   /* done: its row says how it ended */
             free(s->agents[k]);
             s->agents[k] = s->agents[--s->nagents];

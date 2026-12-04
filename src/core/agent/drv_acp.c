@@ -73,6 +73,11 @@ static void on_update(yc_thread *t, yyjson_val *params) {
             if (!output && raw) output = yc_jwrite(raw);
         }
         yc_ev_tool(t, yc_jstr(u, "toolCallId"), yc_jstr(u, "title"), yc_jstr(u, "kind"), tool_status(yc_jstr(u, "status")), input, output);
+        /* G11: ACP has no turn the agent begins itself, but an agent may still report a tool after its prompt's answer
+         * (one it left running): that row goes on past the turns, until its own end */
+        int st = tool_status(yc_jstr(u, "status"));
+        if ((st == TS_RUNNING || st == TS_PENDING) && t->status != TH_RUNNING && t->status != TH_STARTING)
+            yc_ev_tool_runs_on(t, yc_jstr(u, "toolCallId"));
         char *det = yc_detail_acp(u, yc_thread_cwd(t));
         yc_ev_tool_detail(t, yc_jstr(u, "toolCallId"), det);
         free(det);
