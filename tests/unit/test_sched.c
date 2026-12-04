@@ -3,6 +3,7 @@
  * shutting down, a full lane. */
 #include "unit.h"
 #include "base/util.h"
+#include "base/hist.h"
 #include "core/sched.h"
 #include "os/proc.h"
 #include <stdlib.h>
@@ -168,6 +169,28 @@ void test_sched(void) {
     yc_sched_cancel_tag("t");
     uv_run(&loop, UV_RUN_DEFAULT);
     CHECK(ja.status == 99 && jb.status == 99 && sh.status != 99 && ndropped == 2);
+
+    /* V3: durations by powers of two of a millisecond; a quantile is its bucket's top, never above the longest */
+    yc_hist h = { { 0 } };
+    CHECK(yc_hist_ms(&h, 0.95) == 0);
+    for (int i = 0; i < 90; i++) yc_hist_add(&h, 0.0005);   /* under 1 ms */
+    for (int i = 0; i < 10; i++) yc_hist_add(&h, 0.300);    /* 256..512 ms */
+    CHECK(h.count == 100 && h.n[0] == 90 && h.n[9] == 10);
+    CHECK(yc_hist_ms(&h, 0.5) == 1 && yc_hist_ms(&h, 0.95) > 299 && yc_hist_ms(&h, 0.95) < 301);   /* (300, the longest: not 512) */
+    yc_hist_add(&h, 100.0);   /* past the last edge: the last bucket */
+    CHECK(h.n[YC_HIST_BUCKETS - 1] == 1 && yc_hist_ms(&h, 1.0) == 100000);
+    /* each lane counts its tasks' waits and runs: BULK runs one at a time, so the second of two 60 ms tasks waits */
+    reset();
+    yc_sched_stats before, after_st;
+    yc_sched_get_stats(&before);
+    job w1 = { 'w', 60 }, w2 = { 'x', 60 };
+    add(&w1, YC_LANE_BULK, YC_PRIO_VISIBLE, 0, NULL, NULL);
+    add(&w2, YC_LANE_BULK, YC_PRIO_VISIBLE, 0, NULL, NULL);
+    uv_run(&loop, UV_RUN_DEFAULT);
+    yc_sched_get_stats(&after_st);
+    CHECK(after_st.wait[YC_LANE_BULK].count == before.wait[YC_LANE_BULK].count + 2 && after_st.run[YC_LANE_BULK].count == before.run[YC_LANE_BULK].count + 2);
+    CHECK(after_st.wait[YC_LANE_BULK].max >= 0.05 && after_st.run[YC_LANE_BULK].max >= 0.05);
+    CHECK(after_st.wait[YC_LANE_GIT].count == before.wait[YC_LANE_GIT].count && !strcmp(YC_LANE_NAMES[YC_LANE_BULK], "bulk"));
 
     /* shutting down: queued tasks go but the kept ones; a running one's command stops */
     reset();

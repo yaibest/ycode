@@ -60,14 +60,16 @@ void test_res(void) {
     clear_sent();
 
     /* the data: ready, decoded once; an older version late changes nothing */
+    CHECK(r->asked_at > 0);   /* V3: timed from the ask */
     answer(k, RES_SNAP, 2, "l\tmain\t*\n");
     CHECK(r->state == RS_READY && r->ver == 2 && decoded == 1 && changed == 1 && r->data && !strcmp(r->data, "l\tmain\t*\n"));
+    { ui_res_stats s0; ui_res_get_stats(&s0); CHECK(s0.first.count == 1 && s0.refresh.count == 0 && r->asked_at == 0); }   /* nothing was shown: a first look */
     answer(k, RES_SNAP, 1, "old");
     CHECK(r->ver == 2 && decoded == 1);
 
     /* a new priority is told; the same one is not told again */
     frame(10.1, k, YC_PRIO_BACKGROUND, true);
-    CHECK(nsent == 1 && sent[0]->kind == CMD_SUB && sent[0]->i3 == YC_PRIO_BACKGROUND);
+    CHECK(nsent == 1 && sent[0]->kind == CMD_SUB && sent[0]->i3 == YC_PRIO_BACKGROUND && r->asked_at == 0);   /* (a priority asks for nothing) */
     clear_sent();
     frame(10.2, k, YC_PRIO_BACKGROUND, true);
     CHECK(nsent == 0);

@@ -119,6 +119,9 @@ typedef struct {
     bool draft_wt_carry;          /* the folder's uncommitted changes go with it */
     char *draft_wt_at;            /* else: in this worktree that is there already (its path), NULL none */
     int held_lo, held_hi;         /* the items that may have their content here (model_items_window) */
+    int stale_page;               /* a page that did not fit the index, refreshed once at stale_ver: the same again, the
+                                   * index is what is off and is asked for again (model.c use_page); -1 none */
+    uint64_t stale_ver;
     bool can_revert;              /* the agent can rewind its conversation (after handoff_turn) */
     bool can_restart;             /* G28: it can go back in a new session (any agent; not a sub-agent's) */
     int handoff_turn;             /* the last handoff's turn: the turns up to it are not rewound natively; 0 none */

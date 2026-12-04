@@ -1256,8 +1256,9 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_LONG=1 "$BIN" 2>&1)
 if grep -Eq "selftest: long open items=3000 built=([0-9]+) loaded=\1 at_end=1" <<<"$out" && grep -Eq "selftest: long middle built=([0-9]+) loaded=\1 " <<<"$out" &&
    grep -Eq "selftest: long anchor forgot=[1-9][0-9]* same=20/20 moved=0\.[0-9] shift=[1-9]" <<<"$out" &&
-   grep -Eq "selftest: long toolout cut=[0-9]+ whole=([0-9]+) want=\1$" <<<"$out" && grep -q "selftest: long to_end shown=1 back=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
-then echo "ok    a long thread: pages, scroll anchoring, a tool's whole output, the button to its end"
+   grep -Eq "selftest: long toolout cut=[0-9]+ whole=([0-9]+) want=\1$" <<<"$out" && grep -q "selftest: long to_end shown=1 back=1" <<<"$out" &&
+   grep -Eq "selftest: long resync top=1 built=([0-9]+) loaded=\1 resyncs=[1-9]" <<<"$out" && grep -Eq "selftest: long stats db_tasks=[1-9][0-9]* answers=[1-9][0-9]* ui_first=[1-9]" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    a long thread: pages, scroll anchoring, a tool's whole output, the button to its end, an index out of step, the core's measures"
 else echo "FAIL  a long thread"; grep "selftest: long\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -6; keep_out $LINENO; fail=1; fi
 # what shows while data comes (h the last document or conversation held, s placeholders, c content; e an
 # empty frame, which must not happen): a file never opened, then another thread never opened. And the Git

@@ -20,6 +20,7 @@
 #define YC_SCHED_H
 
 #include "proto/msg.h"   /* YC_PRIO_* */
+#include "base/hist.h"
 #include <stdbool.h>
 #include <uv.h>
 
@@ -61,7 +62,9 @@ typedef struct {
     int queued[YC_LANES], running[YC_LANES];
     unsigned long done, dropped, replaced, refused;   /* refused: KEEP tasks past KEEP_PER_SERIAL (B12) */
     double longest_wait;       /* seconds a task waited to start, the most so far */
+    yc_hist wait[YC_LANES], run[YC_LANES];   /* V3: each lane's tasks, queued to started, started to done */
 } yc_sched_stats;
+extern const char *const YC_LANE_NAMES[YC_LANES];   /* "io", "git" ..., for the trace and RK_STATS */
 void yc_sched_get_stats(yc_sched_stats *out);
 
 #endif

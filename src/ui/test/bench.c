@@ -27,10 +27,15 @@
  *   mdpreview  the open Markdown file in preview, scrolled: frames
  *   checkpoint a message sent: from it to the agent's turn running (its "before" checkpoint in between)
  *   wtcreate   a thread with a worktree: from it asked for to its worktree ready
+ *   contention (V3) data asked for afresh (its copy dropped, so the core computes it): git status, the working tree's
+ *              changes, two folders, the file index, the branches, pages of the longest thread; first with nothing else
+ *              going on, then while the selected thread's agent runs turn after turn (its checkpoints, its counts) and a
+ *              file is written every 250 ms. Each probe's p50, p95 and longest, then the core's lanes (RK_STATS)
  * The start (process start to the first frame built) is measured in main.c. */
 #include "ui/res.h"
 #include "proto/link.h"
 #include "ui/ui_internal.h"
+#include "ui/test/selftest.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -97,6 +102,120 @@ static double resident_mb(void) {
     }
 #endif
     return -1;
+}
+
+/* ---- contention (V3) ---- */
+
+#define CT_QUIET 4    /* rounds of every probe with nothing else going on */
+#define CT_ROUNDS 12  /* then under load */
+#define CT_GAP 0.2    /* seconds between one probe's answer and the next probe */
+#define CT_LIMIT 30.0 /* a probe not answered by then counts as this long */
+
+enum { P_STATUS, P_CHANGES, P_DIR, P_SUBDIR, P_INDEX, P_BRANCHES, P_PAGE, P_N };
+static const char *const CT_NAMES[P_N] = { "gitstatus", "changes", "dir", "subdir", "fileindex", "branches", "page" };
+
+static struct {
+    double took[2][P_N][CT_ROUNDS];   /* [quiet, load][probe][round] */
+    int n[2][P_N];
+    int probe, round;
+    bool load, asking;
+    double asked, next_at, last_write;
+    int writes, turns;
+    yc_rkey key;
+    char sub[64];
+} CT;
+
+static yc_rkey ct_key(int probe, int64_t root, const ui_thread *lt, int round) {
+    switch (probe) {
+    case P_STATUS: return ui_rkey(RK_GITSTATUS, root);
+    case P_CHANGES: return (yc_rkey){ RK_CHANGES, root, 0, NULL };
+    case P_DIR: return (yc_rkey){ RK_DIR, root, 0, "" };
+    case P_SUBDIR: snprintf(CT.sub, sizeof CT.sub, "m%d", round * 37 % 500); return (yc_rkey){ RK_DIR, root, 0, CT.sub };   /* (bench.sh's big repository) */
+    case P_INDEX: return ui_rkey(RK_FILEINDEX, root);
+    case P_BRANCHES: return ui_rkey(RK_BRANCHES, root);
+    default: {
+        int pages = lt && lt->item_count > 0 ? (lt->item_count - 1) / YC_PAGE_ITEMS + 1 : 1;
+        return (yc_rkey){ RK_PAGE, lt ? lt->id : 0, (round * 7 + 3) % pages, NULL };
+    }
+    }
+}
+
+static int cmp_ms(const void *a, const void *b) { double x = *(const double *)a, y = *(const double *)b; return x < y ? -1 : x > y; }
+
+static void ct_report(void) {
+    for (int l = 0; l < 2; l++)
+        for (int p = 0; p < P_N; p++) {
+            int n = CT.n[l][p];
+            if (!n) continue;
+            double *v = CT.took[l][p];
+            qsort(v, (size_t)n, sizeof v[0], cmp_ms);
+            fprintf(stderr, "bench: contention-%s-%s %.0f ms p95 (p50 %.0f, max %.0f, %d asks)\n", l ? "load" : "quiet", CT_NAMES[p],
+                    v[(int)(n * 0.95) < n ? (int)(n * 0.95) : n - 1] * 1000, v[n / 2] * 1000, v[n - 1] * 1000, n);
+        }
+    ui_res_stats rs;
+    ui_res_get_stats(&rs);
+    fprintf(stderr, "bench: contention-ui-first %.0f ms p95 (p50 %.0f, max %.0f, %u answers; placeholders meanwhile)\n", yc_hist_ms(&rs.first, 0.95),
+            yc_hist_ms(&rs.first, 0.5), rs.first.max * 1000, rs.first.count);
+    fprintf(stderr, "bench: contention-ui-refresh %.0f ms p95 (p50 %.0f, max %.0f, %u answers; the old copy shown)\n", yc_hist_ms(&rs.refresh, 0.95),
+            yc_hist_ms(&rs.refresh, 0.5), rs.refresh.max * 1000, rs.refresh.count);
+    fprintf(stderr, "bench: contention-load %d turns, %d files written\n", CT.turns, CT.writes);
+}
+
+/* the load: the agent's next turn as soon as one ends (its requests allowed), and a file written every 250 ms */
+static void ct_load(ui_thread *t, double now) {
+    if (t->ask_seq && t->ask_options) {
+        static int answered;
+        if (answered != t->ask_seq) {
+            answered = t->ask_seq;
+            yc_msg *m = yc_msg_new(CMD_PERMISSION); m->thread = t->id; m->seq = t->ask_seq; m->s1 = selftest_pick_allow(t->ask_options); yc_core_send(m);
+        }
+    } else if (!ui_thread_busy(t)) {
+        ui_cmd(CMD_PROMPT, 0, t->id, "bench contention: tools", NULL, 0, 0);
+        CT.turns++;
+    }
+    const char *proj = getenv("YCODE_SELFTEST");
+    if (proj && now - CT.last_write >= 0.25) {   /* (the bench's own project: a test may write it, R1 is the views') */
+        CT.last_write = now;
+        char path[1024];
+        snprintf(path, sizeof path, "%s/bench-load-%d.txt", proj, CT.writes % 20);
+        FILE *f = fopen(path, "w");
+        if (f) { fprintf(f, "write %d\n", CT.writes); fclose(f); }
+        CT.writes++;
+    }
+}
+
+/* one frame: the probe asked for its data, waited for, then the next one; false until all are done */
+static bool ct_step(cui_ctx *ui, double now) {
+    ui_thread *t = model_thread(M.selected), *lt = NULL;
+    if (!t) return false;
+    for (int i = 0; i < M.nthreads; i++) if (!lt || M.threads[i]->item_count > lt->item_count) lt = M.threads[i];
+    int64_t root = t->root;
+    if (CT.load) ct_load(t, now);
+    cui_request_wakeup(ui, 0.02f);
+    if (CT.asking) {
+        const ui_res *r = ui_res_use(CT.key, YC_PRIO_VISIBLE);
+        bool in = r->state == RS_READY || r->state == RS_ERROR;
+        if (!in && now - CT.asked < CT_LIMIT) return false;
+        int l = CT.load;
+        if (CT.n[l][CT.probe] < CT_ROUNDS) CT.took[l][CT.probe][CT.n[l][CT.probe]++] = in ? now - CT.asked : CT_LIMIT;
+        CT.asking = false;
+        ui_res_let_go(CT.key);
+        CT.next_at = now + CT_GAP;
+        if (++CT.probe == P_N) {
+            CT.probe = 0;
+            CT.round++;
+            if (!CT.load && CT.round >= CT_QUIET) { CT.load = true; CT.round = 0; CT.next_at = now + 2.0; }   /* the load going first */
+            else if (CT.load && CT.round >= CT_ROUNDS) return true;
+        }
+        return false;
+    }
+    if (now < CT.next_at) return false;
+    CT.key = ct_key(CT.probe, root, lt, CT.round);
+    ui_res_forget(CT.key);   /* no copy: the core computes it (as when one comes back to a view after the cache let it go) */
+    ui_res_use(CT.key, YC_PRIO_VISIBLE);
+    CT.asked = now;
+    CT.asking = true;
+    return false;
 }
 
 /* one step of the bench in YCODE_BENCH; true once it has reported */
@@ -283,6 +402,26 @@ bool ui_bench_step(cui_ctx *ui) {
             if (!t || t->id == before || t->wt_state != YC_WT_READY) { if (now - B.t0 < 120) return false; }
         }
         fprintf(stderr, "bench: %s %.0f ms\n", what, (now - B.t0) * 1000);
+    } else if (!strcmp(what, "contention")) {
+        if (B.phase == 0) {
+            if (!ct_step(ui, now)) return false;
+            ct_report();
+            B.phase = 1;
+            B.t0 = now;
+        }
+        {   /* the core's lanes, as RK_STATS has them now */
+            static bool asked;
+            yc_rkey k = { RK_STATS, 0, 0, NULL };
+            if (!asked) { ui_res_forget(k); asked = true; }
+            const ui_res *r = ui_res_use(k, YC_PRIO_VISIBLE);
+            if (r->state != RS_READY && now - B.t0 < 10) { cui_request_wakeup(ui, 0.02f); return false; }
+            for (const char *p = r->blob; p && *p;) {
+                const char *nl = strchr(p, '\n');
+                int len = nl ? (int)(nl - p) : (int)strlen(p);
+                fprintf(stderr, "bench: contention-core %.*s\n", len, p);
+                p = nl ? nl + 1 : NULL;
+            }
+        }
     } else if (!strcmp(what, "memory")) {
         if (B.phase == 0) { B.t0 = now; B.phase = 1; }
         if (now - B.t0 < 2.0) return false;   /* idle a moment first */

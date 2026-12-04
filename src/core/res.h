@@ -33,6 +33,7 @@ void yc_res_invalidate_root(int kind, int64_t root);   /* kind's key on that roo
 void yc_res_invalidate_kind(int kind);                 /* every key of the kind, on any root */
 void yc_res_env_ready(void);   /* the login shell's environment came: what waited for it is computed */
 uint64_t yc_res_epoch(void);
+char *yc_res_stats_now(yc_rkey key, size_t *n, char **err);   /* RK_STATS (V3) */
 unsigned long yc_res_retries(void);   /* computations tried again after a passing failure (A5), so far */   /* this core's: versions start again with another one (EV_HELLO) */
 
 /* ---- the kinds' data (each in its domain's file) ---- */

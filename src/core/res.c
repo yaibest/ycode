@@ -78,6 +78,7 @@ static const provider PROVIDERS[] = {
     { RK_ROLES, YC_LANE_IO, false, NULL, yc_res_roles_now, WATCH_NONE, ID_NONE, 0 },
     { RK_SKILLS, YC_LANE_IO, false, yc_res_skills, NULL, WATCH_SKILLS, ID_ROOT, 0 },        /* batch 8 step 4 (agent/skills.c) */
     { RK_MCP, YC_LANE_IO, false, yc_res_mcp, NULL, WATCH_NONE, ID_ROOT, 0 },              /* batch 8 step 5 (mcp/mcpstate.c) */        /* batch 8: in memory (agent/roles.c) */      /* worktree step 6 (git/storage.c) */
+    { RK_STATS, YC_LANE_IO, false, NULL, yc_res_stats_now, WATCH_NONE, ID_NONE, 0 },   /* V3: in memory, as of its subscription */
     { RK_DIRSIZE, YC_LANE_BULK, false, yc_res_dirsize, NULL, WATCH_NONE, ID_NONE, 0 },   /* S6 (fs/themes.c: its own watch) */   /* a bot's automations and runs (bot/auto.c) */
 };
 
@@ -111,11 +112,26 @@ typedef struct entry {
     bool failed;            /* the last computation failed (RES_ERROR sent): the next good one answers every subscriber */
     int fails;              /* passing failures in a row (A5): the next try waits 2^(fails-1) s, at most RETRY_MAX_S */
     double last_used, last_run, due;   /* due: a computation put off for min_ms (yc_now), 0 none */
+    double asked_at;        /* V3: when a subscriber began to wait for an answer (owed), 0 none waits */
     struct entry *next;
 } entry;
 
 static entry *entries;
 static int nentries;
+static yc_hist first_answer;   /* V3: a subscription (new, or fresh) to its answer: data, the same, or an error */
+#define TRACE_FIRST 0.2
+static int trace = -1, trace_left = YC_TRACE_LINES;
+
+/* the subscribers waiting were answered: how long it took, and said when slow (YCODE_TRACE_RES) */
+static void answered(entry *e, const char *how) {
+    if (!e->asked_at) return;
+    double took = yc_now() - e->asked_at;
+    e->asked_at = 0;
+    yc_hist_add(&first_answer, took);
+    if (trace < 0) trace = yc_trace_on();
+    if (trace && took >= TRACE_FIRST)
+        yc_trace_line(&trace_left, "res kind %d id %lld n %d %s: %s after %.0f ms", e->key.kind, (long long)e->key.id, e->key.n, e->key.path ? e->key.path : "", how, took * 1000);
+}
 static unsigned long retries;   /* computations tried again after a passing failure (yc_res_retries) */
 static uint64_t epoch;
 static uv_timer_t tick, slow;   /* computations put off; the slow recheck (Linux) */
@@ -238,6 +254,7 @@ static void publish(entry *e, char *blob, size_t n, char *err, uint64_t hash) {
         e->failed = true;
         if (passing) retry_later(e); else e->fails = 0;
         if (passing && told) { free(err); return; }   /* said already: tried again quietly */
+        answered(e, "error");
         send_res_seq(e->clients, e->key, RES_ERROR, e->ver, err, strlen(err), passing);
         return;
     }
@@ -253,6 +270,7 @@ static void publish(entry *e, char *blob, size_t n, char *err, uint64_t hash) {
         if (e->has[c] == e->ver) { if (owed & bit) same |= bit; }
         else { snap |= bit; e->has[c] = e->ver; }
     }
+    if (same || snap) answered(e, snap ? "data" : "same");
     if (same) send_res(same, e->key, RES_SAME, e->ver, NULL, 0);
     if (snap) send_res(snap, e->key, RES_SNAP, e->ver, blob, n);
     else free(blob);
@@ -324,6 +342,7 @@ static void job_done(void *u, bool ran) {
         e->busy = false;
         if (j->p->stream) {   /* sent already: what it reached */
             if (j->s.sent) { e->ver = j->s.ver; for (int c = 0; c < YC_CLIENTS; c++) if (j->s.to & (1u << c)) e->has[c] = e->ver; }
+            if (j->s.sent) answered(e, "streamed");   /* (its first batch came earlier: counted when it ended) */
             e->done = ran && j->s.finished;   /* its last batch went out: whole, cancelled after or not */
             if (!e->done) e->dirty = true;
         } else if (ran && e->clients) { publish(e, j->blob, j->n, j->err, j->hash); j->blob = j->err = NULL; }
@@ -487,12 +506,13 @@ void yc_res_sub(int client, yc_rkey key, int prio, uint64_t have, bool fresh) {
     if (!e->ver && key.kind != RK_ITEMS) e->ver = have;   /* new here (or forgotten): versions go on above the client's copy */
     if (client <= YC_CLIENTS) e->has[client - 1] = have;
     e->owed |= bit;
+    if (!e->asked_at) e->asked_at = yc_now();
     const provider *p = provider_of(key.kind);
-    if (p->stream && !fresh && e->done && have && have == e->ver && !e->busy) { e->owed &= ~bit; send_res(bit, key, RES_SAME, have, NULL, 0); return; }
+    if (p->stream && !fresh && e->done && have && have == e->ver && !e->busy) { e->owed &= ~bit; answered(e, "same"); send_res(bit, key, RES_SAME, have, NULL, 0); return; }
     e->quiet = false;   /* the subscriber waits for an answer */
     e->due = 0;
     watch(e, true);
-    if (key.kind == RK_ITEMS) { yc_items_sub(key.id, have, client); return; }
+    if (key.kind == RK_ITEMS) { e->asked_at = 0; yc_items_sub(key.id, have, client); return; }   /* (state.c answers it: the UI times it) */
     /* while unwatched it may have changed: computed again whatever the client has (RES_SAME if it did not change) */
     compute(e);
 }
@@ -505,7 +525,7 @@ void yc_res_unsub(int client, yc_rkey key) {
     e->has[client - 1] = 0;
     e->last_used = yc_now();
     if (key.kind == RK_ITEMS) yc_items_unsub(key.id, client);
-    if (!e->clients) { watch(e, false); e->dirty = true; e->due = 0; }   /* unwatched from now on: computed again when used again */
+    if (!e->clients) { watch(e, false); e->dirty = true; e->due = 0; e->asked_at = 0; }   /* unwatched from now on: computed again when used again */
     if (!e->clients && e->busy) {   /* nobody wants it: a computation still waiting goes */
         char *k = task_key(key);
         yc_sched_cancel_key(k);
@@ -579,4 +599,23 @@ void yc_res_paths_changed(int64_t root, const char *const *paths, int n, bool al
         if (!e->busy) e->quiet = true;   /* no reply owed: sent only if it changed */
         compute(e);
     }
+}
+
+/* RK_STATS (V3): the lanes' and the subscriptions' measures as they are now */
+char *yc_res_stats_now(yc_rkey key, size_t *n, char **err) {
+    (void)key; (void)err;
+    yc_sched_stats st;
+    yc_sched_get_stats(&st);
+    yc_buf b = { 0 };
+    char line[256];
+    for (int l = 0; l < YC_LANES; l++) {
+        snprintf(line, sizeof line, "lane\t%s\t%d\t%d\t%u\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\n", YC_LANE_NAMES[l], st.running[l], st.queued[l], st.wait[l].count,
+                 yc_hist_ms(&st.wait[l], 0.5), yc_hist_ms(&st.wait[l], 0.95), st.wait[l].max * 1000, yc_hist_ms(&st.run[l], 0.5), yc_hist_ms(&st.run[l], 0.95), st.run[l].max * 1000);
+        yc_buf_puts(&b, line);
+    }
+    snprintf(line, sizeof line, "first\t%u\t%.0f\t%.0f\t%.0f\nkeys\t%d\n", first_answer.count, yc_hist_ms(&first_answer, 0.5), yc_hist_ms(&first_answer, 0.95),
+             first_answer.max * 1000, nentries);
+    yc_buf_puts(&b, line);
+    *n = b.len;
+    return yc_buf_take(&b);
 }
