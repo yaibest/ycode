@@ -37,6 +37,7 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | WebSocket（TLS）客户端：macOS、Windows 用系统自带的；Linux 用 vendored 的 libwebsockets 加 Mbed TLS（做 Linux 时再引入）。远程模式要做时回头统一 | 11-30 | 同上，“传输”一节 |
 | ycode 不运营云服务；外部事件靠“拉”或用户自己的中转 | 11-30 | [`bot/channels-security.md`](bot/channels-security.md) |
 | core 常驻时支持登录时启动，并且要有托盘菜单 | 11-30 | [`product/tray-resident.md`](product/tray-resident.md) |
+| 桌面应用是常态：点 app 即 core、托盘、窗口；托盘常驻并管理 core 和窗口；托盘与 core 同进程，窗口独立进程；本地单窗口；⌘Q = 完全退出，关窗口只关窗口；Linux 有托盘就上，没有则窗口退出即全退 | 12-04 | [`product/tray-resident.md`](product/tray-resident.md)；[第 11 批](../plans/11-desktop-resident.md) |
 | 不支持 Intel Mac | 11-30 | [`product/platform.md`](product/platform.md) |
 | app 体积预算 8 MB（原 6 MB） | 11-30 | [`performance/benchmarks-budgets.md`](performance/benchmarks-budgets.md) |
 | `research/`、`docs/design/`、`docs/plans/` 进版本管理 | 11-30 | [`product/docs-structure.md`](product/docs-structure.md) |
