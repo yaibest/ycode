@@ -6914,6 +6914,67 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.0;
             break;
         }
+        if (getenv("YCODE_SELFTEST_ASKLONG") && yc_now() - S.step_t > 1.5) {
+            /* a request whose command is long (paths with no break in them, forty lines): in C with the panel beside the
+             * page, then in a window too low for it, the card stays inside the page and the window, its command scrolls
+             * in it (the buttons stay seen) */
+            static const int sizes[][2] = { { 1400, 800 }, { 1400, 600 }, { 1400, 600 }, { 1100, 600 }, { 900, 700 } };   /* the third: the page at its least; the last two: no panel */
+            static int phase, k, inside = 1, scrolls = 1;
+            static int64_t th;
+            static double at;
+            ui_thread *w = th > 0 ? model_thread(th) : NULL;
+            if (phase == 0) {
+                if (!t) break;
+                ui_pref_set(PREF_LAYOUT, LAYOUT_THREAD);
+                M.panel_open = true; M.panel_view = false; M.page_width = 560;
+                int64_t was = t->id;
+                ui_create_thread(t->project, false);
+                th = -was;
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if (STILL_WAITING((!t || t->id == -th), at, 10)) break;
+                th = t ? t->id : 0;
+                if (th) { yc_msg *m = yc_msg_new(CMD_PROMPT); m->thread = th; m->s1 = yc_strdup(getenv("YCODE_SELFTEST_ASKLONG")[0] == '2' ? "long ask unmatched /private" : "long ask /private/tmp/claude-501/-Volumes-WorkSpace-Projects-Idea-ycode--worktrees-t19-Volumes-WorkSpace-Projects-Idea-ycode--worktrees-t19-Volumes-WorkSpace-Projects-Idea-ycode--worktrees-t19/scratchpad/editing_fix.py"); yc_core_send(m); }
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {
+                if (STILL_WAITING((!w || !w->ask_seq), at, 15)) break;
+                k = 0; cui_app_set_size(app, sizes[0][0], sizes[0][1]); at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {
+                if (yc_now() - at < 1.0) break;
+                cui_rect card, area, body, page = ui_threadpage_test_page();
+                ui_chat_test_card_fit(&card, &area, &body);
+                cui_vec2 vp = cui_viewport_size(ui);
+                bool beside = page.w > 0 && page.x + page.w < vp.x - 50;   /* the panel beside the page, not over it */
+                float right = beside ? page.x + page.w : vp.x;
+                bool ok = card.w > 0 && card.x + card.w <= right + 0.5f && area.x + area.w <= right + 0.5f && card.y >= 0 && card.y + card.h <= vp.y + 0.5f
+                          && card.h <= area.h * 0.6f;
+                bool sc = body.h > 0 && body.h < 40 * 14;   /* the command's forty lines did not fit: it scrolls */
+                fprintf(stderr, "selftest: asklong %dx%d page %.0f+%.0f card %.0f,%.0f %.0fx%.0f area %.0fx%.0f body %.0f%s%s\n", sizes[k][0], sizes[k][1],
+                        page.x, page.w, card.x, card.y, card.w, card.h, area.w, area.h, body.h, ok ? "" : " OUT", sc ? "" : " NOSCROLL");
+                if (!ok) inside = 0;
+                if (!sc) scrolls = 0;
+                char name[32];
+                snprintf(name, sizeof name, "ask-long-%d", k);
+                if (k == 0 || k == 2 || k == 4) shot(name);
+                if (++k < (int)(sizeof sizes / sizeof sizes[0])) {
+                    if (k == 2) M.page_width = 440;
+                    if (k == 3) M.panel_open = false;   /* narrower: the panel would cover the page; the page alone */
+                    cui_app_set_size(app, sizes[k][0], sizes[k][1]); at = yc_now(); break;
+                }
+                phase = 4; break;
+            }
+            if (phase == 4) { cui_input_key(ui, CUI_KEY_ESCAPE, true, 0); cui_input_key(ui, CUI_KEY_ESCAPE, false, 0); at = yc_now(); phase = 5; break; }
+            if (phase == 5 && STILL_WAITING(w && (w->pending || ui_thread_busy(w)), at, 15)) break;
+            ui_pref_set(PREF_LAYOUT, LAYOUT_IDE);
+            M.panel_open = false;
+            fprintf(stderr, "selftest: asklong inside=%d scrolls=%d\n", inside, scrolls);
+            clear_env("YCODE_SELFTEST_ASKLONG");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_LIVEOUT") && yc_now() - S.step_t > 1.5) {   /* a Codex command's output as it prints, its last lines */
             static int phase, changes, tails, whole;
             static size_t last_len;

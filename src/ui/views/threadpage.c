@@ -159,6 +159,8 @@ static void launcher(cui_ctx *ui) {
  * are the panel's), then new tab, maximize and close. */
 static cui_rect test_close, test_card;   /* self test: the close button and the card, as last laid out */
 void ui_threadpage_test_fit(cui_rect *close, cui_rect *card) { *close = test_close; *card = test_card; }
+static cui_rect test_page;   /* self test: the page beside the panel, as last laid out */
+cui_rect ui_threadpage_test_page(void) { return test_page; }
 
 #define PANEL_BAR_RIGHT 12   /* the bar's right padding: close clear of the window's rounded corner */
 
@@ -333,6 +335,7 @@ void ui_threadpage_main(cui_ctx *ui) {
     cui_rect laid = cui_get_rect(ui, cui_make_id(ui, "c-card"));
     if (laid.w > 0) card_w = laid.w;
     test_card = laid;
+    test_page = cui_get_rect(ui, cui_make_id(ui, "c-page"));
     ui_thread *t = ui_shown_thread();   /* the selected thread, else the current project's draft */
     bool open = M.panel_open && M.nprojects && !ui_bot_page_bot(t);   /* (the bot page has its own panel) */
     float k = kit_fold_progress(ui, "c-panel-fold", open);   /* opening and closing: its width, 160 ms */

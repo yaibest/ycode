@@ -963,6 +963,16 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: askcard card=1 esc=1 rejected=1 enter=1 allowed=1 runs=2 open=5 closed=1 label=Read 3 files, edited 1 file, ran 2 commands" <<<"$out" && grep -q "selftest: askcard running=Editing mock-output.txt" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    request card in the composer's place; tool calls folded"
 else echo "FAIL  request card in the composer's place; tool calls folded"; grep "selftest: askcard\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+# a request whose command is long (forty lines, paths with no break in them), its tool's row found and not (the card shows
+# the title's command): in C beside the panel, at the page's least, in low windows, the card stays inside the page and
+# the window, at most half the pane, its command scrolling in it. Shots ask-long-0, ask-long-2, ask-long-4
+for v in 1 2; do
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_ASKLONG=$v "$BIN" 2>&1)
+if grep -q "selftest: asklong inside=1 scrolls=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    a long request's card fits, its command scrolls ($v)"
+else echo "FAIL  a long request's card fits ($v)"; grep "selftest: asklong\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -8; keep_out $LINENO; fail=1; fi
+done
 # a Codex command's output as it prints (item/commandExecution/outputDelta, yc_ev_tool_output): the opened row's output
 # grows while it runs, its last lines shown; the whole output at its end. Shot live-out
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
