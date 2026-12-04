@@ -24,7 +24,7 @@
 | 1（已做 12-04） | 追踪、车道直方图、`RK_STATS`、`bench.sh contention`（只记录；数字在 `docs/testing.md`“争用”） | V3 |
 | — | **看过数字（12-04）**：排队几乎全在 GIT 车道（checkpoint、turn 统计、`RK_CHANGES` 的 660 ms 重算）；对话页不受争用影响。第 2 步加上 `RK_CHANGES` 的节流；第 3 步不急，可以排到第 4 步之后 | |
 | 2（已做 12-04） | git 拆成 `GIT`（读）和 `GITW`（写、维护）；lint 移到 BULK；后台最多占 `CAP - 1`；`RK_DIR` 节流；`RK_CHANGES` 自己的 `min_ms` | V4、V5、V8 的一部分 |
-| 2b | 一个 turn 的 checkpoint 不拍两次；turn 统计拆成“拍”和“数” | V13 |
+| 2b | K2 的长期 index 不再每轮重建（`read-tree --reset`，12-04 已做：一次 checkpoint 1.6 s → 约 0.15 s）；“不拍两次”看数字再定 | V13 |
 | 3 | 打开对话一次往返；按滚动方向预取；条目版本存进数据库 | V9、V10、V1（彻底） |
 | 4 | core 留结果、监视多留 30 s、先给旧的后台再算；UI 缓存按种类分预算；core 键表 hash | V6、V7、V12 |
 | 5 | 每个 root 一份 git 快照（先量 `--ignored=matching`） | V8 |

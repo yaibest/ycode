@@ -223,7 +223,7 @@ else()
 endif()
 add_executable(ycode_unit ${YCODE_UNIT_TESTS}
                ${YC_BASE} ${YC_PROTO} ${YC_TEXT_CORE} ${YC_TEXT_UI} ${YC_SYNTAX_CORE} ${YC_SYNTAX_UI} ${YC_MEDIA} ${YC_DIAGRAM}
-               src/core/store.c src/core/fs/formatters.c src/core/fs/refs.c src/core/term/runconfig.c src/core/agent/import.c src/core/agent/tooldetail.c src/core/agent/handoff.c src/core/agent/roles_json.c src/core/agent/skillmd.c src/core/mcp/mcplib.c src/core/git/wtname.c src/core/bot/botfiles.c src/core/bot/memlines.c src/core/agent/modellist.c $<$<NOT:$<BOOL:${WIN32}>>:src/os/autostart_posix.c> src/os/sysfont_lang.c src/ui/editor/docsync.c src/ui/res.c
+               src/core/store.c src/core/git/gitops.c src/core/fs/formatters.c src/core/fs/refs.c src/core/term/runconfig.c src/core/agent/import.c src/core/agent/tooldetail.c src/core/agent/handoff.c src/core/agent/roles_json.c src/core/agent/skillmd.c src/core/mcp/mcplib.c src/core/git/wtname.c src/core/bot/botfiles.c src/core/bot/memlines.c src/core/agent/modellist.c $<$<NOT:$<BOOL:${WIN32}>>:src/os/autostart_posix.c> src/os/sysfont_lang.c src/ui/editor/docsync.c src/ui/res.c
                src/ui/lang/tr.c src/ui/lang/tr_table.c
                ${YC_UNIT_OS}
                src/ui/look/fontface.c src/ui/look/theme.c src/ui/look/stroke.c src/ui/look/icons.c src/ui/look/fileicons.c src/ui/look/brandfill.c src/ui/look/brandicons_table.c

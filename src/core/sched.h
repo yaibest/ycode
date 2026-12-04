@@ -53,6 +53,8 @@ void yc_sched_set_loop_thread(void);   /* the loop runs on this thread (its init
 void yc_sched_init(uv_loop_t *loop);
 /* Queues work(u), then after(u, ran) on the loop (ran false: dropped before it started). */
 void yc_sched(const yc_task_opts *o, void (*work)(void *u), void (*after)(void *u, bool ran), void *u);
+/* The queued tasks with this key go at prio, when it is better than theirs (someone looks now at what was a refresh). */
+void yc_sched_raise(const char *key, int prio);
 /* Stops the tasks with this key: queued ones are dropped, a running one's commands are stopped. */
 void yc_sched_cancel_key(const char *key);
 void yc_sched_cancel_tag(const char *tag);   /* the same, by tag (C5: a root's network git, CMD_GIT_CANCEL) */

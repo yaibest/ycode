@@ -59,6 +59,7 @@ char *yc_git_push(const char *repo);
  * `add -A` hashes only what changed; made from .git/index the first time, again when unreadable.
  * Not kept: a temporary one, removed after. */
 char *yc_git_checkpoint(const char *repo, const char *ref, const char *index_path, bool keep);
+unsigned long yc_git_checkpoint_rebuilds(void);   /* kept indexes made again from nothing, so far (tests) */
 /* One file's old, new and staged texts (NULL: that side has no such file; the staged text only when
  * it is not the old one), working tree against HEAD with a and b NULL, else ref a against ref b. */
 void yc_git_file(const char *repo, const char *a, const char *b, const char *path, char **old_text, char **new_text, char **index_text);

@@ -175,7 +175,9 @@ static void start(task *t) {
 
 /* each lane with room: its best startable task (priority, a level better each second waited, then age). V4: the last
  * place of a lane with more than one is a visible task's: what is not looked at (a refresh, a background count) takes
- * at most CAP - 1, so a view that waits with nothing to show is never queued behind them */
+ * at most CAP - 1, so a view that waits with nothing to show is never queued behind them; once it has waited its
+ * priority's seconds it ranks as a visible one and may take it too (else two visible tasks overlapping without end, an
+ * agent working, would starve it: the Git view's worktree list, 2026-12-04) */
 static void pump(void) {
     double now = yc_now();
     for (int l = 0; l < YC_LANES; l++) {
@@ -184,8 +186,8 @@ static void pump(void) {
             double best_rank = 0;
             bool last = CAP[l] > 1 && Q.nrunning[l] == CAP[l] - 1;
             for (task *t = Q.queue[l]; t; t = t->next) {
-                if (!startable(t) || (last && t->prio != YC_PRIO_VISIBLE)) continue;
                 double rank = t->prio - (now - t->queued_at);
+                if (!startable(t) || (last && rank > YC_PRIO_VISIBLE)) continue;
                 if (!best || rank < best_rank || (rank == best_rank && t->seq < best->seq)) { best = t; best_rank = rank; }
             }
             if (!best) break;
@@ -248,6 +250,15 @@ void yc_sched(const yc_task_opts *o, void (*work)(void *u), void (*after)(void *
     if (old) { Q.st.replaced++; drop(old); }
     if (spill) { Q.st.dropped++; drop(spill); }
     pump();
+}
+
+void yc_sched_raise(const char *key, int prio) {
+    if (!key) return;
+    bool raised = false;
+    for (int l = 0; l < YC_LANES; l++)
+        for (task *q = Q.queue[l]; q; q = q->next)
+            if (same(q->key, key) && prio < q->prio) { q->prio = prio; raised = true; }
+    if (raised) pump();
 }
 
 void yc_sched_cancel_key(const char *key) {

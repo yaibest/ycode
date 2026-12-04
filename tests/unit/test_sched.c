@@ -47,6 +47,11 @@ static void add(job *j, int lane, int prio, unsigned flags, const char *key, con
     yc_sched(&(yc_task_opts){ .lane = lane, .prio = prio, .flags = flags, .key = key, .serial = serial }, work, after, j);
 }
 
+static void add_late(uv_timer_t *t) {   /* a visible GIT task, from the loop a while later */
+    yc_sched(&(yc_task_opts){ .lane = YC_LANE_GIT, .prio = YC_PRIO_VISIBLE }, work, after, t->data);
+    uv_close((uv_handle_t *)t, NULL);
+}
+
 static void cancel_k(uv_timer_t *t) { (void)t; yc_sched_cancel_key("k"); }
 
 static void after_cancels_b(void *u, bool ran) { after(u, ran); yc_sched_cancel_key("b"); }   /* re-enters while A is dropped */
@@ -211,6 +216,31 @@ void test_sched(void) {
     add(&vjob, YC_LANE_GIT, YC_PRIO_VISIBLE, 0, NULL, NULL);
     uv_run(&loop, UV_RUN_DEFAULT);
     CHECK((!strcmp(order, "1v23") || !strcmp(order, "v123")) && most_running == 2);   /* (1 and v start together: either first) */
+    /* ... but not for ever: a background task that has waited its priority's seconds takes the last place too. A visible
+     * task runs 2.6 s; a background one waits beside it; at 2.2 s another visible one comes: the background one, aged
+     * past it, starts first (the old rule kept it out while anything ran: starved under an agent's endless reads) */
+    reset();
+    job longv = { 'a', 2600 }, bg = { 'b', 10 }, comes = { 'c', 10 };
+    add(&longv, YC_LANE_GIT, YC_PRIO_VISIBLE, 0, NULL, NULL);
+    uv_sleep(50);
+    add(&bg, YC_LANE_GIT, YC_PRIO_BACKGROUND, 0, NULL, NULL);
+    uv_timer_t later;
+    uv_timer_init(&loop, &later);
+    later.data = &comes;
+    uv_timer_start(&later, add_late, 2200, 0);
+    uv_run(&loop, UV_RUN_DEFAULT);
+    CHECK(!strcmp(order, "abc"));
+    /* a queued refresh raised to visible when someone looks (yc_sched_raise): it takes the last place at once */
+    reset();
+    job holder = { 'h', 300 }, refresh = { 'r', 10 };
+    add(&holder, YC_LANE_GIT, YC_PRIO_VISIBLE, 0, NULL, NULL);
+    add(&refresh, YC_LANE_GIT, YC_PRIO_PREFETCH, 0, "res:k", NULL);
+    uv_sleep(20);
+    CHECK(!strchr(order, 'r'));   /* kept out of the last place */
+    yc_sched_raise("res:k", YC_PRIO_VISIBLE);
+    uv_sleep(100);
+    CHECK(strchr(order, 'r') != NULL);   /* started beside the long one */
+    uv_run(&loop, UV_RUN_DEFAULT);
 
     /* shutting down: queued tasks go but the kept ones; a running one's command stops */
     reset();

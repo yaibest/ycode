@@ -504,6 +504,7 @@ void yc_res_sub(int client, yc_rkey key, int prio, uint64_t have, bool fresh) {
     e->clients |= bit;
     e->prio = prio;
     e->last_used = yc_now();
+    if (e->busy) { char *k = task_key(key); yc_sched_raise(k, prio); free(k); }   /* its computation waiting: at the new priority */
     if (was && !fresh) return;   /* a new priority only */
     if (!e->ver && key.kind != RK_ITEMS) e->ver = have;   /* new here (or forgotten): versions go on above the client's copy */
     if (client <= YC_CLIENTS) e->has[client - 1] = have;

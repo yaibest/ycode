@@ -1,6 +1,7 @@
 #include "core/git/gitops.h"
 #include "os/proc.h"
 #include "base/util.h"
+#include <uv.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -438,6 +439,28 @@ static bool copy_git_index(const char *repo, const char *to) {
     return ok;
 }
 
+/* kept checkpoint indexes made again from nothing (unreadable): every file hashed again then (2.5 s on 50,000 files).
+ * Shared by the pool's threads (GITW runs two checkpoints at once): under its own lock */
+static unsigned long rebuilds;
+static uv_mutex_t rebuilds_lock;
+static uv_once_t rebuilds_once = UV_ONCE_INIT;
+static void rebuilds_init(void) { uv_mutex_init(&rebuilds_lock); }
+
+static void rebuilt(void) {
+    uv_once(&rebuilds_once, rebuilds_init);
+    uv_mutex_lock(&rebuilds_lock);
+    rebuilds++;
+    uv_mutex_unlock(&rebuilds_lock);
+}
+
+unsigned long yc_git_checkpoint_rebuilds(void) {
+    uv_once(&rebuilds_once, rebuilds_init);
+    uv_mutex_lock(&rebuilds_lock);
+    unsigned long n = rebuilds;
+    uv_mutex_unlock(&rebuilds_lock);
+    return n;
+}
+
 char *yc_git_checkpoint(const char *repo, const char *ref, const char *index_path, bool keep) {
     if (keep && !yc_file_exists(index_path)) copy_git_index(repo, index_path);   /* its stat data from the start */
     char *idx = yc_printf("GIT_INDEX_FILE=%s", index_path);
@@ -447,12 +470,16 @@ char *yc_git_checkpoint(const char *repo, const char *ref, const char *index_pat
     char *out = NULL, *err = NULL;
     bool has_head = yc_git_ref_exists(repo, "HEAD");
     char *rt_head[] = { "git", "read-tree", "HEAD", NULL };
-    char *rt_keep[] = { "git", "read-tree", "-m", "HEAD", NULL };   /* K2: what matches HEAD keeps its stat data */
+    /* K2: the kept index's entries keep their stat data. --reset, not -m: -m refuses ("not uptodate") whenever a file that
+     * differs from HEAD changed again since the last checkpoint, an agent editing one file turn after turn, and the
+     * fallback below then hashed every file again: 1.6 s a checkpoint on 50,000 files instead of 0.15 s (V13, 12-04) */
+    char *rt_keep[] = { "git", "read-tree", "--reset", "HEAD", NULL };
     char *rt_empty[] = { "git", "read-tree", "--empty", NULL };
     char **rt = !has_head ? rt_empty : keep && yc_file_exists(index_path) ? rt_keep : rt_head;
     if (yc_run(repo, rt, env, NULL, 0) != 0) {
         if (rt != rt_keep) { err = yc_t("core-git-step-failed", "read-tree", NULL); goto done; }
         remove(index_path);   /* the kept one unreadable (another git's version, broken): from nothing, as before */
+        rebuilt();
         if (yc_run(repo, rt_head, env, NULL, 0) != 0) { err = yc_t("core-git-step-failed", "read-tree", NULL); goto done; }
     }
     char *add[] = { "git", "add", "-A", "--", ".", NULL };
