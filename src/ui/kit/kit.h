@@ -315,6 +315,7 @@ void kit_modal_end(cui_ctx *ui);
 void kit_section_begin(cui_ctx *ui, const char *title);
 void kit_section_end(cui_ctx *ui);
 #define kit_section(ui, title) for (int kit__s = (kit_section_begin((ui), (title)), 1); kit__s; kit__s = 0, kit_section_end(ui))
+#define KIT_SETTING_INSET 14.0f   /* a setting row's side padding (controls.c's INSET): a line of its own under one lines up */
 typedef struct kit_setting_opts { int _; const char *description; bool reset; float height; const kit_avatar *avatar; } kit_setting_opts;   /* avatar: before the label (a role's row) */
 bool kit_setting_begin_ex(cui_ctx *ui, const char *id, const char *label, const kit_setting_opts *o);
 bool kit_setting_end(cui_ctx *ui);

@@ -423,13 +423,26 @@ static void tool_item(cui_ctx *ui, ui_thread *t, ui_item *it) {
 
 static void duration(char *out, size_t cap, int secs);
 
-/* "12k tokens" */
+/* a token count with its unit: 980, 9.8K, 45.2K, 105K, 1M, 1.5B (one decimal under 100 of the unit, ".0" left
+ * off; a count that rounds up to 1000 of a unit is the next one's) */
+static void count_text(char *out, size_t cap, long long n) {
+    static const char units[] = "KMB";
+    if (n < 0) n = 0;
+    if (n < 1000) { snprintf(out, cap, "%lld", n); return; }
+    double v = (double)n;
+    int u = -1;
+    while (v >= 999.5 && u < 2) { v /= 1000.0; u++; }
+    if (v < 99.95) {
+        snprintf(out, cap, "%.1f%c", v, units[u]);
+        char *dot = strstr(out, ".0");
+        if (dot && dot[2] == units[u]) memmove(dot, dot + 2, strlen(dot + 2) + 1);
+    } else snprintf(out, cap, "%.0f%c", v, units[u]);
+}
+
+/* "12K tokens" */
 static void tokens_text(char *out, size_t cap, int n) {
     char num[24];
-    if (n < 1000) snprintf(num, sizeof num, "%d", n);
-    else if (n < 10000) snprintf(num, sizeof num, "%.1fk", n / 1000.0);
-    else if (n < 1000000) snprintf(num, sizeof num, "%dk", (n + 500) / 1000);
-    else snprintf(num, sizeof num, "%.1fM", n / 1000000.0);
+    count_text(num, sizeof num, n);
     TRF(out, cap, chat_agent_tokens, TS("n", num));
 }
 
@@ -1614,16 +1627,8 @@ static void limit_line(cui_ctx *ui, ui_thread *t, const ui_item *it) {
     }
 }
 
-/* "43k" */
-static void count_text(char *out, size_t cap, int n) {
-    if (n < 1000) snprintf(out, cap, "%d", n);
-    else if (n < 10000) snprintf(out, cap, "%.1fk", n / 1000.0);
-    else if (n < 1000000) snprintf(out, cap, "%dk", (n + 500) / 1000);
-    else snprintf(out, cap, "%.1fM", n / 1000000.0);
-}
-
 /* The agent compacted its context (msg.h IT_COMPACT): a rule like a turn's, "Context compacted · asked for ·
- * 43k → 9.8k tokens" in its middle; while it compacts, the words shimmer. */
+ * 43K → 9.8K tokens" in its middle; while it compacts, the words shimmer. */
 static void compact_item(cui_ctx *ui, const ui_item *it) {
     const yc_palette *p = ui_pal();
     char trigger[16] = "auto";
@@ -1840,16 +1845,6 @@ static void paint_meter(cui_ctx *ui, cui_rect r, void *user) {
     cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ r.x + METER_W + 6, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, r.y, r.h) }, ui_c(p->text_dim), m->pct, -1);
 }
 
-static void thousands(char *out, size_t cap, long long n) {   /* 45213 -> "45,213" */
-    char d[32];
-    int len = snprintf(d, sizeof d, "%lld", n < 0 ? 0 : n), o = 0;
-    for (int i = 0; i < len && o + 2 < (int)cap; i++) {
-        if (i && (len - i) % 3 == 0) out[o++] = ',';
-        out[o++] = d[i];
-    }
-    out[o] = 0;
-}
-
 /* how much of the context window the conversation holds, as the agent last said (kept with the
  * thread); the numbers and the cost in its tip */
 static void header_context(cui_ctx *ui, ui_thread *t) {
@@ -1868,11 +1863,17 @@ static void header_context(cui_ctx *ui, ui_thread *t) {
     if (can_compact && ui_hovering(ui, "h-context")) cui_set_cursor(ui, CUI_CURSOR_HAND);
     if (ui_hovering(ui, "h-context") && !cui_popover_is_open(ui, "ctx-menu")) {
         char used[24], size[24], tip[256];
-        thousands(used, sizeof used, t->used);
-        thousands(size, sizeof size, t->size);
+        count_text(used, sizeof used, t->used);
+        count_text(size, sizeof size, t->size);
         TRF(tip, sizeof tip, chat_context_tip, TS("used", used), TS("size", size), TN("pct", pct));
         size_t n = strlen(tip);
-        if (t->cost && n + 2 < sizeof tip) snprintf(tip + n, sizeof tip - n, "\n%s", t->cost);
+        if (t->cost && *t->cost && n + 2 < sizeof tip) {   /* the agent's amount ("1.40 USD"; a thread from before has " this session" after it) */
+            char amount[64], line[128];
+            const char *old_tail = strstr(t->cost, " this session");
+            snprintf(amount, sizeof amount, "%.*s", (int)(old_tail ? (size_t)(old_tail - t->cost) : strlen(t->cost)), t->cost);
+            TRF(line, sizeof line, chat_context_cost, TS("cost", amount));
+            snprintf(tip + n, sizeof tip - n, "\n%s", line);
+        }
         kit_tooltip(ui, tip, 0);
     }
 }

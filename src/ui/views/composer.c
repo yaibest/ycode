@@ -585,7 +585,12 @@ static void agent_picker(cui_ctx *ui, ui_thread *t) {
         return;
     }
     const ui_project *bot_home = model_project(t->project);
-    if (cur && bot_home && bot_home->bot) { kit_chip(ui, "agent-shown", .label = label, .brand = t->agent, .inert = true); return; }   /* a bot's: its own agent */
+    if (cur && bot_home && bot_home->bot) {   /* a bot's: its own agent; the bot's changed since, the one its next message goes to */
+        const ui_role *next_role = t->agent_next ? ui_role_find(t->agent_next) : NULL;
+        const ui_agent *next = t->agent_next ? model_agent(next_role ? next_role->agent : t->agent_next) : NULL;
+        kit_chip(ui, "agent-shown", .label = next_role ? next_role->name : next ? next->name : label, .brand = next ? next->id : t->agent, .inert = true);
+        return;
+    }
     if (started) {   /* it has talked: another agent takes it over (the conversation handed to it, core/agent/handoff.c) */
         const ui_role *next_role = t->agent_next ? ui_role_find(t->agent_next) : NULL;   /* ("role:<id>") */
         const ui_agent *next = t->agent_next ? model_agent(next_role ? next_role->agent : t->agent_next) : NULL;   /* G20: chosen, from the next message on */

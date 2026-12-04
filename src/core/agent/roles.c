@@ -92,8 +92,9 @@ static void save(void) {
 }
 
 /* CMD_ROLE: i1 YC_ROLE_SET (blob a role's JSON object: added, or the one of its id replaced), YC_ROLE_DELETE (s1 its
- * id), YC_ROLE_AGENT (s1 the agent, s2 its "good at", i2 may be called) */
-void yc_role_command(int op, const char *s1, const char *s2, int i2, const char *blob, size_t nblob) {
+ * id), YC_ROLE_AGENT (s1 the agent, s2 its "good at", i2 may be called, s3 s4 the model and effort it starts with when
+ * sent work: empty its own default) */
+void yc_role_command(int op, const char *s1, const char *s2, const char *s3, const char *s4, int i2, const char *blob, size_t nblob) {
     yc_roles *rs = roles();
     if (op == YC_ROLE_SET && blob) {
         char *wrapped = yc_printf("{\"roles\":[%.*s]}", (int)nblob, blob);
@@ -138,6 +139,10 @@ void yc_role_command(int op, const char *s1, const char *s2, int i2, const char 
         free(a->skill);
         a->skill = s2 && *s2 && strlen(s2) <= YC_ROLE_SKILL_MAX ? yc_strdup(s2) : NULL;
         a->callable = i2 != 0;
+        free(a->model);
+        free(a->effort);
+        a->model = s3 && *s3 && strlen(s3) <= 200 ? yc_strdup(s3) : NULL;
+        a->effort = s4 && *s4 && strlen(s4) <= 64 ? yc_strdup(s4) : NULL;
         save();
     }
 }
@@ -261,21 +266,130 @@ const char *yc_role_may_call(const yc_thread *caller, const char *who, bool name
 
 static int line_cmp(const void *a, const void *b) { return strcasecmp(*(char *const *)a, *(char *const *)b); }
 
-char *yc_roles_roster(int max) {
+/* the values an agent last reported for a category of its options ("model", "thought_level"; a profile's models before
+ * any report), flat or grouped. *known: it reported that category. Each value (with its name when it differs) goes to
+ * list (", " between, at most max, then how many more) when list is given. True when value is one of them */
+#define ROSTER_CHOICES 24   /* the choices list_roles names per agent and category; the rest counted */
+static bool choice_scan(const char *agent, const char *category, const char *value, yc_buf *list, int max, bool *known) {
+    *known = false;
+    const char *opts = yc_agent_opts_of(agent);
+    char *own = opts ? NULL : yc_agent_models_option(yc_agent_find(agent), NULL);
+    if (!opts) opts = own;
+    yyjson_doc *d = opts ? yyjson_read(opts, strlen(opts), 0) : NULL;
+    bool found = false;
+    int listed = 0, more = 0;
+    size_t i, n, j, m, q, qn;
+    yyjson_val *o, *x, *y;
+    yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, o) {
+        const char *cat = yyjson_get_str(yyjson_obj_get(o, "category"));
+        if (!cat || strcmp(cat, category)) continue;
+        *known = true;
+        yyjson_arr_foreach(yyjson_obj_get(o, "options"), j, m, x) {   /* flat, or grouped as [{name, options: [...]}] */
+            yyjson_val *group = yyjson_obj_get(x, "options");
+            qn = yyjson_is_arr(group) ? yyjson_arr_size(group) : 1;
+            for (q = 0; q < qn; q++) {
+                y = yyjson_is_arr(group) ? yyjson_arr_get(group, q) : x;
+                const char *v = yyjson_get_str(yyjson_obj_get(y, "value")), *nm = yyjson_get_str(yyjson_obj_get(y, "name"));
+                if (!v) continue;
+                if (value && !strcmp(v, value)) found = true;
+                if (!list) continue;
+                if (listed >= max) { more++; continue; }
+                if (listed++) yc_buf_puts(list, ", ");
+                yc_buf_puts(list, v);
+                if (nm && strcmp(nm, v)) { yc_buf_puts(list, " ("); yc_buf_puts(list, nm); yc_buf_puts(list, ")"); }
+            }
+        }
+        break;
+    }
+    if (list && more) { char *t = yc_printf(", and %d more", more); yc_buf_puts(list, t); free(t); }
+    yyjson_doc_free(d);
+    free(own);
+    return found;
+}
+
+/* start_thread's model or effort (category "model", "thought_level") for that agent: NULL fine, else why not, for the
+ * agent asking (with the values there are). A model is one it reported, always. An effort only when it reported its
+ * efforts: they are the levels of the model its last session ran on (another model has others, or none), so with
+ * none reported the value goes through and the agent takes it or says why not */
+char *yc_agent_choice_refusal(const char *agent, const char *category, const char *value) {
+    bool known = false;
+    if (!value || !*value || choice_scan(agent, category, value, NULL, 0, &known)) return NULL;
+    const char *what = !strcmp(category, "model") ? "model" : "effort";
+    if (!known && strcmp(what, "model")) return NULL;
+    if (!known) return yc_printf("That agent has not reported its %ss yet: leave %s out (it starts with its default).", what, what);
+    yc_buf b = { 0 };
+    choice_scan(agent, category, NULL, &b, 200, &known);
+    char *text = yc_printf("No such %s for that agent. Its %ss: %s.", what, what, b.len ? b.p : "");
+    yc_buf_free(&b);
+    return text;
+}
+
+/* start_thread's model or effort (key "model" or "thought_level") for a new thread of that role (NULL: the agent
+ * itself): the one asked for, when it may be (one the agent reported; a bot's own, when set, changed only when the
+ * bot lets it), else the person's default for the agent itself (a bot's own come in cmd_new_thread, yc_role_want).
+ * NULL: none to put. *refusal (malloc'd, for the agent asking) when it may not be */
+const char *yc_role_start_choice(const char *role, const char *agent, const char *key, const char *asked, char **refusal) {
+    *refusal = NULL;
+    bool effort = !strcmp(key, "thought_level");
+    const char *word = effort ? "effort" : "model";
+    if (asked && !*asked) asked = NULL;
+    const yc_role *r = role ? yc_role_find(role) : NULL;
+    const char *own = r ? (effort ? r->effort : r->model) : NULL;
+    if (asked && own && *own && !r->model_free && strcmp(asked, own)) {
+        *refusal = yc_printf("That bot's %s is set (%s) and may not be changed: leave %s out.", word, own, word);
+        return NULL;
+    }
+    if (asked) { *refusal = yc_agent_choice_refusal(agent, key, asked); return *refusal ? NULL : asked; }
+    if (r) return NULL;
+    const yc_role_words *w = yc_role_agent_words(agent);
+    return w ? (effort ? w->effort : w->model) : NULL;
+}
+
+/* list_roles's line under a role or agent: the models and efforts it may start with */
+static void roster_choices(yc_buf *b, const char *agent) {
+    static const struct { const char *cat, *label; } kinds[] = { { "model", "models" }, { "thought_level", "efforts" } };
+    for (size_t k = 0; k < sizeof kinds / sizeof kinds[0]; k++) {
+        yc_buf l = { 0 };
+        bool known = false;
+        choice_scan(agent, kinds[k].cat, NULL, &l, ROSTER_CHOICES, &known);
+        if (known && l.len) { yc_buf_puts(b, "\n    "); yc_buf_puts(b, kinds[k].label); yc_buf_puts(b, ": "); yc_buf_puts(b, l.p); }
+        yc_buf_free(&l);
+    }
+}
+
+char *yc_roles_roster(int max) { return yc_roles_roster_ex(max, false); }
+
+/* choices: each one's models and efforts under it (list_roles; the instructions' short roster has none) */
+char *yc_roles_roster_ex(int max, bool choices) {
     char *lines[YC_ROLES_MAX + 64];
     int n = 0;
     for (int i = 0; R && i < R->n && n < YC_ROLES_MAX; i++) {
         const yc_role *r = &R->r[i];
         if (!r->enabled || !r->sessions || !r->callable || !r->agent || !yc_agent_find(r->agent)) continue;
-        lines[n++] = yc_printf("%s (role %s) - %s%s%s%s%s - %s - mode at most %s", r->name, r->id, r->agent, r->model ? ", " : "", r->model ? r->model : "",
-                               r->effort ? ", " : "", r->effort ? r->effort : "", r->skill ? r->skill : "(no description)", mode_text(r->mode));
+        yc_buf l = { 0 };
+        char *head = yc_printf("%s (role %s) - %s%s%s%s%s - %s - mode at most %s%s", r->name, r->id, r->agent, r->model ? ", " : "", r->model ? r->model : "",
+                               r->effort ? ", " : "", r->effort ? r->effort : "", r->skill ? r->skill : "(no description)", mode_text(r->mode),
+                               (r->model || r->effort) && !r->model_free ? " - its model and effort fixed" : "");
+        yc_buf_puts(&l, head);
+        free(head);
+        if (choices && (r->model_free || (!r->model && !r->effort))) roster_choices(&l, r->agent);
+        lines[n++] = yc_buf_take(&l);
+        yc_buf_free(&l);
     }
     for (int i = 0; n < YC_ROLES_MAX + 64; i++) {
         const yc_agent *a = yc_agent_nth(i);
         if (!a) break;
         if (a->disabled || !agent_callable(a->id)) continue;
         const yc_role_words *w = yc_role_agent_words(a->id);
-        lines[n++] = yc_printf("%s (agent %s) - %s - %s", a->name ? a->name : a->id, a->id, a->detail ? a->detail : "", w && w->skill ? w->skill : "(no description)");
+        yc_buf l = { 0 };
+        char *head = yc_printf("%s (agent %s) - %s%s%s%s%s - %s", a->name ? a->name : a->id, a->id, a->detail ? a->detail : "",
+                               w && w->model ? ", " : "", w && w->model ? w->model : "", w && w->effort ? ", " : "", w && w->effort ? w->effort : "",
+                               w && w->skill ? w->skill : "(no description)");
+        yc_buf_puts(&l, head);
+        free(head);
+        if (choices) roster_choices(&l, a->id);
+        lines[n++] = yc_buf_take(&l);
+        yc_buf_free(&l);
     }
     qsort(lines, (size_t)n, sizeof *lines, line_cmp);
     yc_buf b = { 0 };

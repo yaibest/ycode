@@ -830,6 +830,7 @@ void ui_role_test_resave(const char *id, const char *name, bool sessions);
 void ui_role_test_close(void);
 int ui_role_test_avatars(bool reset);
 int ui_role_test_choices(void);   /* self test: the open role dialog's model choices (its agent's reported ones; 0 typed) */   /* self test: role avatars drawn since the last reset */
+const char *ui_role_test_start_label(void);   /* self test: mock Claude's "agent itself" row's model field */
 void ui_storage_page(cui_ctx *ui);                       /* storageview.c: the settings' Storage page (worktree step 6) */
 void ui_usage_page(cui_ctx *ui);                         /* usageview.c: the settings' Usage page (F11): each agent's usage limits */
 void ui_usage_test(int *agents, int *windows);           /* self test: agents and windows shown last frame */

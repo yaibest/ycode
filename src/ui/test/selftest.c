@@ -998,7 +998,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             /* bot step 1: made (its folder a git repository with its files, a project of its own, a draft opened there);
              * asked with another agent and a worktree named: its own agent, in its folder; MEMORY.md's line in AGENTS.md
              * after the turn. The second run (=2): it is still there after the restart, then deleted: its project goes */
-            static int phase, made, files, opened, own_agent, memory, kept, moved, gone;
+            static int phase, made, files, opened, own_agent, memory, kept, moved, gone, follows;
             static double at;
             static int64_t bp, th;
             static char dir[1024];
@@ -1064,7 +1064,29 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 memory = a && strstr(a, "the owner wants it short") != NULL;
                 free(path); free(a);
                 shot("bot");
-                phase = 3; break;
+                /* the bot's agent changed (its definition saved with another): the thread that has talked follows it
+                 * from its next message, and its chip shows that one (the core's EV_AGENT_NEXT) */
+                const ui_bot *b3 = M.nbots ? &M.bots[M.nbots - 1] : NULL;
+                if (b3 && b3->role) {
+                    char *json = yc_printf("{\"id\":\"%s\",\"name\":\"Daily\",\"agent\":\"mock-claude\",\"background\":\"You write the daily report.\","
+                                           "\"worktree\":false,\"callable\":false,\"sessions\":false}", b3->role);
+                    yc_msg *m = yc_msg_new(CMD_ROLE);
+                    m->i1 = YC_ROLE_SET;
+                    m->nblob = strlen(json);
+                    m->blob = json;
+                    yc_core_send(m);
+                }
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {   /* (follows: the next message's agent is the bot's new one) */
+                ui_thread *w = th ? model_thread(th) : NULL;
+                const ui_bot *b3 = M.nbots ? &M.bots[M.nbots - 1] : NULL;
+                char want[64];
+                snprintf(want, sizeof want, "role:%s", b3 && b3->role ? b3->role : "");
+                bool done = w && w->agent_next && !strcmp(w->agent_next, want) && b3 && b3->agent && !strcmp(b3->agent, "mock-claude");
+                if (STILL_WAITING(!done, at, 10)) break;
+                follows = done;
+                phase = 4; break;
             }
             if (phase == 9) {   /* J7: its role was gone from roles.json, a SOUL.md left (run.sh): moved over, SOUL.md its background */
                 char *rjson = yc_printf("%s/roles.json", getenv("YCODE_DATA_DIR"));
@@ -1093,7 +1115,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             if (S.shot_pending) break;
             if (second) fprintf(stderr, "selftest: bot kept=%d moved=%d gone=%d\n", kept, moved, gone);
-            else fprintf(stderr, "selftest: bot made=%d files=%d opened=%d own_agent=%d memory=%d\n", made, files, opened, own_agent, memory);
+            else fprintf(stderr, "selftest: bot made=%d files=%d opened=%d own_agent=%d memory=%d follows=%d\n", made, files, opened, own_agent, memory, follows);
             (void)th;
             clear_env("YCODE_SELFTEST_BOT");
             S.step_t = yc_now() - 1.0;
@@ -3177,6 +3199,68 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             fprintf(stderr, "selftest: skills listed=%d staged=%d installed=%d linked=%d removed=%d watched=%d asked=%d\n", listed, staged, installed, linked, removed,
                     watched, asked);
             clear_env("YCODE_SELFTEST_SKILLS");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_PICKMODEL") && yc_now() - S.step_t > 1.5) {
+            /* start_thread's model and effort: the person's default for mock Claude ("small", set as the settings' "agent
+             * itself" row sends it); mock Claude (pick models) finds the models in list_roles, a wrong model and effort
+             * refused, one started with the model and effort it asked for, one with the default. The children's starts
+             * (mock-claude-starts) carry them. The page looked at (shot agent-models) */
+            static int phase, listed, badmodel, badeffort, asked, dflt, started_asked, started_dflt, labeled;
+            static double at;
+            if (phase == 0) {
+                if (!t) break;
+                yc_msg *m = yc_msg_new(CMD_ROLE);
+                m->i1 = YC_ROLE_AGENT;
+                m->s1 = yc_strdup("mock-claude");
+                m->s2 = yc_strdup("");
+                m->s3 = yc_strdup("small");
+                m->s4 = yc_strdup("");
+                m->i2 = 1;
+                yc_core_send(m);
+                M.select_next_new = t->project;
+                ui_cmd(CMD_NEW_THREAD, t->project, 0, "mock-claude", "hi", 0, 0);   /* (a turn first: its efforts reported by then) */
+                at = yc_now(); phase = 10; break;
+            }
+            if (phase == 10) {
+                if (STILL_WAITING(!t || t->agent == NULL || strcmp(t->agent, "mock-claude") || t->turns < 1 || ui_thread_busy(t), at, 20)) break;
+                yc_msg *m = yc_msg_new(CMD_PROMPT);
+                m->thread = t->id;
+                m->s1 = yc_strdup("pick models");
+                yc_core_send(m);
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                const char *line = NULL;
+                for (int i = 0; t && i < t->nitems && !line; i++)
+                    if (t->items[i].kind == IT_TEXT && t->items[i].text.p && strstr(t->items[i].text.p, "pickmodel:")) line = t->items[i].text.p;
+                if (STILL_WAITING(!line, at, 40)) break;
+                if (line) sscanf(strstr(line, "pickmodel:"), "pickmodel: listed=%d badmodel=%d badeffort=%d asked=%d dflt=%d", &listed, &badmodel, &badeffort, &asked, &dflt);
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {   /* the children started (each with its task): their flags */
+                char *path = yc_printf("%s/mock-claude-starts", getenv("YCODE_DATA_DIR"));
+                size_t n = 0;
+                char *log = yc_read_file(path, 1 << 20, &n);
+                free(path);
+                started_asked = log && strstr(log, "model=default") && strstr(log, "effort=high");
+                started_dflt = log && strstr(log, "model=small");
+                free(log);
+                if (STILL_WAITING(!started_asked || !started_dflt, at, 20)) break;
+                ui_settings_open(SET_PAGE_ROLES);
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {   /* its row says the default chosen (the model's name as the agent reported it) */
+                labeled = strstr(ui_role_test_start_label(), "Small") || strstr(ui_role_test_start_label(), "small");
+                if (STILL_WAITING(!labeled && yc_now() - at < 1.0, at, 10)) break;
+                if (yc_now() - at < 1.0) break;
+                shot("agent-models"); phase = 4; break;
+            }
+            if (S.shot_pending) break;
+            fprintf(stderr, "selftest: pickmodel listed=%d badmodel=%d badeffort=%d asked=%d dflt=%d started_asked=%d started_dflt=%d labeled=%d\n",
+                    listed, badmodel, badeffort, asked, dflt, started_asked, started_dflt, labeled);
+            clear_env("YCODE_SELFTEST_PICKMODEL");
             S.step_t = yc_now() - 1.0;
             break;
         }
@@ -9585,7 +9669,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             break;
         }
         if (getenv("YCODE_SELFTEST_COMPACT") && yc_now() - S.step_t > 1.5) {   /* compaction lines (Claude, Codex), a local command's answer, a Codex skill */
-            static int phase, local, claude_line, codex_line, skill;
+            static int phase, local, claude_line, codex_line, skill, window;
             static int64_t th[2];
             static double at;
             static int k;   /* 0 Claude, 1 Codex */
@@ -9625,12 +9709,13 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                           !strcmp(c->text.p, k ? "manual\t2000\t500" : "manual\t43357\t9782");
                 if (STILL_WAITING((!ok || !idle), at, 10)) break;
                 if (k) codex_line = ok; else claude_line = ok;
+                if (!k) window = w->used == 9782 && w->size == 1000000;   /* the window the result's modelUsage told (the session's model's, not Haiku's) */
                 shot(k ? "compact-codex" : "compact-claude");
                 if (c && !ok) fprintf(stderr, "selftest: compact line %s status=%d\n", c->text.p ? c->text.p : "-", c->status);
                 if (k == 0) { k = 1; phase = 0; break; }
                 phase = 5; break;
             }
-            fprintf(stderr, "selftest: compact local=%d claude=%d codex=%d skill=%d\n", local, claude_line, codex_line, skill);
+            fprintf(stderr, "selftest: compact local=%d claude=%d codex=%d skill=%d window=%d\n", local, claude_line, codex_line, skill, window);
             for (int i = 0; i < 2; i++) if (th[i] > 0) ui_cmd(CMD_DELETE_THREAD, 0, th[i], NULL, NULL, 0, 0);
             clear_env("YCODE_SELFTEST_COMPACT");
             S.step_t = yc_now() - 1.0;

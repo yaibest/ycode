@@ -21,7 +21,13 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
         if (!out || !yc_roles_parse(out, n, b, NULL) || b->n != a->n) abort();
         for (int i = 0; i < a->n; i++)
             if (strcmp(a->r[i].id, b->r[i].id) || strcmp(a->r[i].name, b->r[i].name) ||
-                (a->r[i].background ? !b->r[i].background || strcmp(a->r[i].background, b->r[i].background) : b->r[i].background != NULL))
+                (a->r[i].background ? !b->r[i].background || strcmp(a->r[i].background, b->r[i].background) : b->r[i].background != NULL) ||
+                a->r[i].model_free != b->r[i].model_free)
+                abort();
+        if (b->nagents != a->nagents) abort();
+        for (int i = 0; i < a->nagents; i++)   /* (an agent's starting model and effort kept) */
+            if ((a->agents[i].model ? !b->agents[i].model || strcmp(a->agents[i].model, b->agents[i].model) : b->agents[i].model != NULL) ||
+                (a->agents[i].effort ? !b->agents[i].effort || strcmp(a->agents[i].effort, b->agents[i].effort) : b->agents[i].effort != NULL))
                 abort();
         free(out);
     }

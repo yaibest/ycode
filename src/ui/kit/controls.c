@@ -18,7 +18,7 @@
 #define SEGMENT_GAP 2.0f     /* SEGMENT_SPACING */
 #define ROW_H 40.0f          /* SETTINGS_ROW */
 #define ROW_TALL 54.0f       /* SETTINGS_ROW_TALL: a name and its description */
-#define INSET 14.0f          /* SETTINGS_INSET */
+#define INSET KIT_SETTING_INSET   /* SETTINGS_INSET */
 #define TITLE_H 26.0f        /* SETTINGS_TITLE */
 #define NAV_ROW 32.0f        /* SETTINGS_NAV_ROW */
 

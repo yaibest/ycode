@@ -36,6 +36,7 @@ typedef struct {
     bool fork;                    /* ... in a new session */
     bool in_turn;
     int context;                  /* tokens in the latest prompt the model saw */
+    int window;                   /* its model's context window (the result's modelUsage), 0 not told yet */
     char *agents[16];             /* the Agent tools whose sub-agent runs (task_started .. task_notification): their row stays
                                    * running when the tool's result comes first (a sub-agent run in the background); past 16, not kept */
     int nagents;
@@ -442,6 +443,28 @@ static void on_user(yc_thread *t, yyjson_val *msg) {
     }
 }
 
+#define CL_WINDOW_GUESS 200000   /* the context window until the CLI has told it (an older CLI that does not) */
+#define CL_WINDOW_MAX 100000000  /* (a larger one read is not believed) */
+
+/* the context window from the result's modelUsage ({"<model>": {contextWindow, ...}}, 2.1.319): the session's model's
+ * (its name as init gave it, "[1m]" and the like after it allowed), else the largest told (a background model, Haiku,
+ * is there too, with a smaller one); 0 none */
+static int result_window(yyjson_val *usage, const char *model) {
+    if (!yyjson_is_obj(usage)) return 0;
+    int mine = 0, largest = 0;
+    size_t i, n;
+    yyjson_val *k, *v;
+    yyjson_obj_foreach(usage, i, n, k, v) {
+        double w = yyjson_get_num(yyjson_obj_get(v, "contextWindow"));
+        if (!(w > 0) || w > CL_WINDOW_MAX) continue;
+        const char *name = yyjson_get_str(k);
+        size_t kn = name ? strlen(name) : 0;
+        if (model && kn && !strncmp(model, name, kn) && (model[kn] == 0 || model[kn] == '[')) mine = (int)w;
+        if ((int)w > largest) largest = (int)w;
+    }
+    return mine ? mine : largest;
+}
+
 static void on_result(yc_thread *t, yyjson_val *msg) {
     cl_sess *s = sess(t);
     s->in_turn = false;
@@ -449,9 +472,11 @@ static void on_result(yc_thread *t, yyjson_val *msg) {
     if (sid) yc_ev_session(t, sid);
     if (s->last_assistant_uuid) yc_ev_resume_point(t, s->last_assistant_uuid);
     int used = s->context;
+    int window = result_window(yyjson_obj_get(msg, "modelUsage"), s->model);
+    if (window > 0) s->window = window;
     double cost = yyjson_get_num(yyjson_obj_get(msg, "total_cost_usd"));
-    char *ctext = cost > 0 ? yc_printf("%.2f USD this session", cost) : NULL;
-    if (used > 0) yc_ev_usage(t, used, 200000, ctext);
+    char *ctext = cost > 0 ? yc_printf("%.2f USD", cost) : NULL;   /* (the words around it are the window's) */
+    if (used > 0) yc_ev_usage(t, used, s->window > 0 ? s->window : CL_WINDOW_GUESS, ctext);
     free(ctext);
     const char *subtype = yc_jstr(msg, "subtype");
     bool is_error = yyjson_get_bool(yyjson_obj_get(msg, "is_error"));

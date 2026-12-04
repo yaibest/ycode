@@ -239,7 +239,7 @@ void yc_bots_load(void) {
 
 void yc_bot_role_changed(const char *role) {
     for (yc_bot *b = bots; b && role; b = b->next)
-        if (b->role && !strcmp(b->role, role)) { follow_name(b); yc_emit_bot(b); }
+        if (b->role && !strcmp(b->role, role)) { follow_name(b); yc_emit_bot(b); if (b->project > 0) yc_bot_threads_follow(b->project, role); }
 }
 
 void yc_bot_role_gone(const char *role) {

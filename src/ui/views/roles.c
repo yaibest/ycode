@@ -23,6 +23,7 @@ static struct {
     int n;
     char agent_skill[AGENT_CHOICES][200];   /* the agents' own words, as the core has them */
     bool agent_callable[AGENT_CHOICES];
+    char agent_model[AGENT_CHOICES][200], agent_effort[AGENT_CHOICES][64];   /* its starting ones when sent work, "" its own default */
     char agent_id[AGENT_CHOICES][128];
     int nagents;
 } RL;
@@ -54,6 +55,9 @@ static void decode(const ui_res *r) {
         const char *sk = yyjson_get_str(yyjson_obj_get(v, "skill"));
         snprintf(RL.agent_skill[RL.nagents], sizeof RL.agent_skill[0], "%s", sk ? sk : "");
         RL.agent_callable[RL.nagents] = !yyjson_is_false(yyjson_obj_get(v, "callable"));
+        const char *md = yyjson_get_str(yyjson_obj_get(v, "model")), *ef = yyjson_get_str(yyjson_obj_get(v, "effort"));
+        snprintf(RL.agent_model[RL.nagents], sizeof RL.agent_model[0], "%s", md ? md : "");
+        snprintf(RL.agent_effort[RL.nagents], sizeof RL.agent_effort[0], "%s", ef ? ef : "");
         RL.nagents++;
     }
     yyjson_doc_free(d);
@@ -115,6 +119,7 @@ static struct {
     char bg[BG_CAP];
     int agent, color;
     bool enabled, sessions, worktree, callable, dispatch, mark;   /* mark: its agent's mark as its avatar */
+    bool model_free;  /* its model and effort may be changed by the one sending it work */
     char *raw;        /* editing: the bot's JSON as the core has it, saved back with the dialog's fields over it (its
                          skills, MCP and what this build does not know of kept) */
     bool unhome_ask;  /* "take its home down?" asked */
@@ -148,6 +153,7 @@ static void dialog_open(const char *id) {
         DL.worktree = !yyjson_is_false(yyjson_obj_get(o, "worktree"));
         DL.callable = !yyjson_is_false(yyjson_obj_get(o, "callable"));
         DL.dispatch = yyjson_is_true(yyjson_obj_get(o, "dispatch"));
+        DL.model_free = yyjson_is_true(yyjson_obj_get(o, "model_free"));
         DL.color = (int)yyjson_get_int(yyjson_obj_get(o, "color"));
         if (DL.color < 0 || DL.color > YC_BADGE_COLORS) DL.color = 0;
         DL.mark = yyjson_get_str(yyjson_obj_get(o, "icon")) != NULL;
@@ -194,6 +200,7 @@ static void dialog_save(const char *agent_id) {
     put_bool(d, o, "worktree", DL.worktree);
     put_bool(d, o, "callable", DL.callable);
     put_bool(d, o, "dispatch", DL.dispatch);
+    put_bool(d, o, "model_free", DL.model_free);
     put_bool(d, o, "sessions", DL.sessions);
     yyjson_mut_obj_remove_key(o, "color");
     if (DL.color > 0) yyjson_mut_obj_add_int(d, o, "color", DL.color);
@@ -263,44 +270,57 @@ static void field_label(cui_ctx *ui, int tr) { kit_text(ui, yc_tr(tr), .small = 
  * typed field while it has reported none. Decoded again when the agent or the resource's version changes. */
 #define OPT_CHOICES 64   /* each field's choices kept; past it the rest are left out (the field is still typed into then) */
 enum { OPT_MODEL, OPT_EFFORT, OPT_MODE, OPT_KINDS };
-static struct {
+typedef struct {
     char agent[129];
     uint64_t ver;
     int n[OPT_KINDS];
     bool more[OPT_KINDS];
     char value[OPT_KINDS][OPT_CHOICES][96], name[OPT_KINDS][OPT_CHOICES][96];
-} OP;
+} opt_set;
+static opt_set OP;                         /* the dialog's agent's */
+static opt_set *ROW_OPTS[AGENT_CHOICES];   /* "agent itself" rows' (by M.agents' order), made when first shown */
 
-static void opt_add(int k, yyjson_val *x) {
+static void opt_add(opt_set *os, int k, yyjson_val *x) {
     const char *v = yyjson_get_str(yyjson_obj_get(x, "value")), *nm = yyjson_get_str(yyjson_obj_get(x, "name"));
     if (!v) return;
-    if (OP.n[k] == OPT_CHOICES) { OP.more[k] = true; return; }
-    snprintf(OP.value[k][OP.n[k]], sizeof OP.value[0][0], "%s", v);
-    snprintf(OP.name[k][OP.n[k]], sizeof OP.name[0][0], "%s", nm ? nm : v);
-    OP.n[k]++;
+    if (os->n[k] == OPT_CHOICES) { os->more[k] = true; return; }
+    snprintf(os->value[k][os->n[k]], sizeof os->value[0][0], "%s", v);
+    snprintf(os->name[k][os->n[k]], sizeof os->name[0][0], "%s", nm ? nm : v);
+    os->n[k]++;
 }
 
-static void opts_for(const char *agent) {
+static void opts_into(opt_set *os, const char *agent) {
     const ui_res *r = agent && *agent ? ui_res_use((yc_rkey){ RK_AGENTOPTS, 0, 0, agent }, YC_PRIO_VISIBLE) : NULL;
     uint64_t ver = r && r->state == RS_READY ? r->ver : 0;
-    if (!strcmp(OP.agent, agent ? agent : "") && OP.ver == ver) return;
-    memset(&OP, 0, sizeof OP);
-    snprintf(OP.agent, sizeof OP.agent, "%s", agent ? agent : "");
-    OP.ver = ver;
+    if (!strcmp(os->agent, agent ? agent : "") && os->ver == ver) return;
+    memset(os, 0, sizeof *os);
+    snprintf(os->agent, sizeof os->agent, "%s", agent ? agent : "");
+    os->ver = ver;
     yyjson_doc *d = ver && r->blob ? yyjson_read(r->blob, r->n, 0) : NULL;
     size_t i, n, j, m, q, qn;
     yyjson_val *o, *x, *y;
     yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, o) {
         const char *cat = yyjson_get_str(yyjson_obj_get(o, "category"));
         int k = !cat ? -1 : !strcmp(cat, "model") ? OPT_MODEL : !strcmp(cat, "thought_level") ? OPT_EFFORT : !strcmp(cat, "mode") ? OPT_MODE : -1;
-        if (k < 0 || OP.n[k]) continue;
+        if (k < 0 || os->n[k]) continue;
         yyjson_arr_foreach(yyjson_obj_get(o, "options"), j, m, x) {   /* flat, or grouped as [{name, options: [...]}] */
             yyjson_val *sub = yyjson_obj_get(x, "options");
-            if (yyjson_is_arr(sub)) yyjson_arr_foreach(sub, q, qn, y) opt_add(k, y);
-            else opt_add(k, x);
+            if (yyjson_is_arr(sub)) yyjson_arr_foreach(sub, q, qn, y) opt_add(os, k, y);
+            else opt_add(os, k, x);
         }
     }
     yyjson_doc_free(d);
+}
+
+static void opts_for(const char *agent) { opts_into(&OP, agent); }
+static bool agent_skill_field(cui_ctx *ui, int i);
+static char test_start_label[200];   /* self test: mock Claude's row's field as drawn last */
+static void agent_words_send(const char *agent, const char *skill, bool callable, const char *model, const char *effort);
+static bool agent_start_pick(cui_ctx *ui, int row, const char *agent, char *model, size_t mcap, char *effort, size_t ecap);
+
+static const char *opt_name(const opt_set *os, int k, const char *value) {   /* its name as the agent gave it, else the value */
+    for (int i = 0; i < os->n[k]; i++) if (!strcmp(os->value[k][i], value)) return os->name[k][i];
+    return value;
 }
 
 /* a field: a menu of the agent's choices and its default, or typed */
@@ -376,7 +396,8 @@ static int role_fields(cui_ctx *ui, const char *const *labels, const char *const
     kit_input(ui, "role-skill", DL.skill, sizeof DL.skill, .framed = true, .placeholder = TR(role_skill_hint));
     struct { int label; bool *v; const char *id; } sw[] = { { TR_role_enabled, &DL.enabled, "role-on" }, { TR_role_sessions, &DL.sessions, "role-sessions" },
                                                              { TR_role_worktree, &DL.worktree, "role-wt" },
-                                                             { TR_role_callable, &DL.callable, "role-callable" }, { TR_role_dispatch, &DL.dispatch, "role-dispatch" } };
+                                                             { TR_role_callable, &DL.callable, "role-callable" }, { TR_role_dispatch, &DL.dispatch, "role-dispatch" },
+                                                             { TR_role_model_free, &DL.model_free, "role-model-free" } };
     for (size_t i = 0; i < sizeof sw / sizeof sw[0]; i++)
         cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
             if (kit_switch(ui, sw[i].id, *sw[i].v)) *sw[i].v = !*sw[i].v;
@@ -520,8 +541,14 @@ void ui_roles_page(cui_ctx *ui) {
         const ui_agent *a = &M.agents[i];
         if (a->disabled) continue;
         bool callable = true;
-        for (int k = 0; k < RL.nagents; k++) if (!strcmp(RL.agent_id[k], a->id)) callable = RL.agent_callable[k];
+        int rl = -1;
+        for (int k = 0; k < RL.nagents; k++) if (!strcmp(RL.agent_id[k], a->id)) { callable = RL.agent_callable[k]; rl = k; }
         cui_push_id_int(ui, 1000 + i);
+        /* the model and effort it starts with when sent work (one menu: its models, then its efforts); its roster line */
+        char model[200], effort[64];
+        snprintf(model, sizeof model, "%s", rl >= 0 ? RL.agent_model[rl] : "");
+        snprintf(effort, sizeof effort, "%s", rl >= 0 ? RL.agent_effort[rl] : "");
+        bool changed = false, flip = false;
         kit_setting_begin_ex(ui, "agent", a->name ? a->name : a->id, &(kit_setting_opts){ .description = a->detail });
         cui_row(ui, .gap = 10, .align = CUI_ALIGN_CENTER) {
             if (kit_link(ui, "copy", TR(role_copy_agent))) {   /* J7: an agent has no home of its own: a bot on it does */
@@ -529,30 +556,73 @@ void ui_roles_page(cui_ctx *ui) {
                 for (int k = 0, shown = 0; k < M.nagents; k++) { if (M.agents[k].disabled) continue; if (k == i) DL.agent = shown; shown++; }
                 snprintf(DL.skill, sizeof DL.skill, "%s", agent_words[i]);
             }
-            cui_box(ui, .width = CUI_PX(220)) {
-                int ev = kit_input(ui, "skill", agent_words[i], sizeof agent_words[i], .framed = true, .placeholder = TR(role_skill_hint));
-                if (ev & (CUI_SUBMITTED | CUI_BLURRED)) {
-                    yc_msg *m = yc_msg_new(CMD_ROLE);
-                    m->i1 = YC_ROLE_AGENT;
-                    m->s1 = yc_strdup(a->id);
-                    m->s2 = yc_strdup(agent_words[i]);
-                    m->i2 = callable;
-                    yc_core_send(m);
-                }
-            }
-            if (kit_switch(ui, "callable", callable)) {
-                yc_msg *m = yc_msg_new(CMD_ROLE);
-                m->i1 = YC_ROLE_AGENT;
-                m->s1 = yc_strdup(a->id);
-                m->s2 = yc_strdup(agent_words[i]);
-                m->i2 = !callable;
-                yc_core_send(m);
-            }
+            flip = kit_switch(ui, "callable", callable);
         }
         kit_setting_end(ui);
+        /* the two fields on a line of their own under its name, each half of it (beside the name they crowd it out in a
+         * narrow window) */
+        cui_row(ui, .width = CUI_FILL, .gap = 10, .align = CUI_ALIGN_CENTER, .pad_left = KIT_SETTING_INSET, .pad_right = KIT_SETTING_INSET, .pad_bottom = 10) {
+            cui_box(ui, .width = CUI_FILL) { changed |= agent_start_pick(ui, i, a->id, model, sizeof model, effort, sizeof effort); }
+            cui_box(ui, .width = CUI_FILL) { changed |= agent_skill_field(ui, i); }
+        }
+        if (changed || flip) agent_words_send(a->id, agent_words[i], flip ? !callable : callable, model, effort);
         cui_pop_id(ui);
     }
     kit_section_end(ui);
+}
+
+static bool agent_skill_field(cui_ctx *ui, int i) {   /* what it is good at (the roster's line): sent when left or entered */
+    int ev = kit_input(ui, "skill", agent_words[i], sizeof agent_words[i], .framed = true, .placeholder = TR(role_skill_hint));
+    return (ev & (CUI_SUBMITTED | CUI_BLURRED)) != 0;
+}
+
+/* an agent's own words (YC_ROLE_AGENT): what it is good at, whether it may be called, the model and effort it starts with */
+static void agent_words_send(const char *agent, const char *skill, bool callable, const char *model, const char *effort) {
+    yc_msg *m = yc_msg_new(CMD_ROLE);
+    m->i1 = YC_ROLE_AGENT;
+    m->s1 = yc_strdup(agent);
+    m->s2 = yc_strdup(skill);
+    m->s3 = yc_strdup(model);
+    m->s4 = yc_strdup(effort);
+    m->i2 = callable;
+    yc_core_send(m);
+}
+
+/* the "agent itself" row's starting model and effort: one field ("Opus 5.5 · High", or the agent's default), its menu
+ * the models then the efforts the agent last reported; none reported yet: said so. True when one was picked */
+static bool agent_start_pick(cui_ctx *ui, int row, const char *agent, char *model, size_t mcap, char *effort, size_t ecap) {
+    if (row < 0 || row >= AGENT_CHOICES) return false;
+    if (!ROW_OPTS[row] && !(ROW_OPTS[row] = calloc(1, sizeof *ROW_OPTS[row]))) abort();
+    opt_set *os = ROW_OPTS[row];
+    opts_into(os, agent);
+    char label[200];
+    if (model[0] && effort[0]) snprintf(label, sizeof label, "%s \xc2\xb7 %s", opt_name(os, OPT_MODEL, model), opt_name(os, OPT_EFFORT, effort));
+    else if (model[0] || effort[0]) snprintf(label, sizeof label, "%s", model[0] ? opt_name(os, OPT_MODEL, model) : opt_name(os, OPT_EFFORT, effort));
+    else snprintf(label, sizeof label, "%s", TR(role_default_hint));
+    if (!strcmp(agent, "mock-claude")) snprintf(test_start_label, sizeof test_start_label, "%s", label);   /* self test PICKMODEL */
+    bool picked = false;
+    kit_select_field(ui, "start", label) {
+        static const struct { int k, title; } kinds[] = { { OPT_MODEL, TR_role_model }, { OPT_EFFORT, TR_role_effort } };
+        for (size_t g = 0; g < sizeof kinds / sizeof kinds[0]; g++) {
+            int k = kinds[g].k;
+            char *buf = k == OPT_MODEL ? model : effort;
+            size_t cap = k == OPT_MODEL ? mcap : ecap;
+            cui_push_id_int(ui, (int)g);
+            kit_menu_label(ui, yc_tr(kinds[g].title));
+            if (kit_menu_item(ui, TR(role_default_hint), .checked = !buf[0])) { buf[0] = 0; picked = true; }
+            for (int i = 0; i < os->n[k]; i++) {
+                cui_push_id_int(ui, i);
+                if (kit_menu_item(ui, os->name[k][i], .checked = !strcmp(os->value[k][i], buf))) { snprintf(buf, cap, "%s", os->value[k][i]); picked = true; }
+                cui_pop_id(ui);
+            }
+            bool listed = !buf[0];
+            for (int i = 0; i < os->n[k] && !listed; i++) listed = !strcmp(os->value[k][i], buf);
+            if (!listed) kit_menu_item(ui, buf, .checked = true, .disabled = true);   /* one it has not reported (now): as stored */
+            cui_pop_id(ui);
+        }
+        if (!os->n[OPT_MODEL] && !os->n[OPT_EFFORT]) kit_menu_item(ui, TR(role_agent_no_choices), .disabled = true);
+    }
+    return picked;
 }
 
 /* self test */
@@ -583,3 +653,4 @@ void ui_role_test_resave(const char *id, const char *name, bool sessions) {   /*
 }
 void ui_role_test_close(void) { DL.open = false; }
 int ui_role_test_choices(void) { return OP.n[OPT_MODEL]; }
+const char *ui_role_test_start_label(void) { return test_start_label; }
