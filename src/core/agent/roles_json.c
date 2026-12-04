@@ -69,7 +69,7 @@ void yc_role_free(yc_role *r) {
 
 void yc_roles_clear(yc_roles *rs) {
     for (int i = 0; i < rs->n; i++) yc_role_free(&rs->r[i]);
-    for (int i = 0; i < rs->nagents; i++) { free(rs->agents[i].id); free(rs->agents[i].skill); }
+    for (int i = 0; i < rs->nagents; i++) { free(rs->agents[i].id); free(rs->agents[i].skill); free(rs->agents[i].model); free(rs->agents[i].effort); }
     memset(rs, 0, sizeof *rs);
 }
 
@@ -102,6 +102,7 @@ static bool role_of(yyjson_val *o, yc_role *r, const char **why) {
     r->callable = bool_or(o, "callable", true);
     r->dispatch = bool_or(o, "dispatch", false);
     r->sessions = bool_or(o, "sessions", true);
+    r->model_free = bool_or(o, "model_free", false);
     return true;
 }
 
@@ -144,6 +145,8 @@ bool yc_roles_parse(const char *json, size_t n, yc_roles *out, char **problems) 
         a->id = yc_strdup(id);
         a->skill = str_or(val, "skill", YC_ROLE_SKILL_MAX, NULL);
         a->callable = bool_or(val, "callable", true);
+        a->model = str_or(val, "model", 200, NULL);
+        a->effort = str_or(val, "effort", 64, NULL);
     }
     yyjson_doc_free(d);
     if (problems && why.len) *problems = yc_buf_take(&why);
@@ -183,11 +186,14 @@ char *yc_roles_write(const yc_roles *rs, size_t *n) {
         yyjson_mut_obj_add_bool(d, o, "callable", r->callable);
         yyjson_mut_obj_add_bool(d, o, "dispatch", r->dispatch);
         if (!r->sessions) yyjson_mut_obj_add_bool(d, o, "sessions", false);
+        if (r->model_free) yyjson_mut_obj_add_bool(d, o, "model_free", true);
     }
     yyjson_mut_obj_add_val(d, root, "agents", ag);
     for (int i = 0; i < rs->nagents; i++) {
         yyjson_mut_val *o = yyjson_mut_obj(d);
         put_str(d, o, "skill", rs->agents[i].skill);
+        put_str(d, o, "model", rs->agents[i].model);
+        put_str(d, o, "effort", rs->agents[i].effort);
         yyjson_mut_obj_add_bool(d, o, "callable", rs->agents[i].callable);
         yyjson_mut_obj_add(ag, yyjson_mut_strcpy(d, rs->agents[i].id), o);
     }

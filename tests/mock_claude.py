@@ -40,6 +40,7 @@ if len(sys.argv) > 1 and "auth" in sys.argv[1:3]:   # claude auth status / login
 for a in sys.argv:   # resumed: the session it was given goes on under its id, as Claude Code's does
     if a.startswith("--resume="): SESSION = a[len("--resume="):]
 MODEL_ARG = next((a[len("--model="):] for a in sys.argv if a.startswith("--model=")), "-")
+EFFORT_ARG = next((a[len("--effort="):] for a in sys.argv if a.startswith("--effort=")), "-")
 if os.environ.get("YCODE_DATA_DIR"):   # each start: the hibernation test counts them, the profiles test reads where it ran
     with open(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-claude-starts"), "a") as f:
         f.write(SESSION + (" resume" if any(a.startswith("--resume") for a in sys.argv) else "") +
@@ -47,7 +48,7 @@ if os.environ.get("YCODE_DATA_DIR"):   # each start: the hibernation test counts
                 " token=" + ("1" if os.environ.get("MOCK_TOKEN") else "0") + " host=" + ("1" if os.environ.get("CLAUDECODE") else "0") +
                 " url=" + os.environ.get("ANTHROPIC_BASE_URL", "-") +   # a provider's (its key compared, never written)
                 " key=" + ("1" if os.environ.get("ANTHROPIC_AUTH_TOKEN") and os.environ.get("ANTHROPIC_AUTH_TOKEN") == os.environ.get("YCODE_TEST_KEY") else "0") +
-                " haiku=" + os.environ.get("ANTHROPIC_DEFAULT_HAIKU_MODEL", "-") + "\n")
+                " haiku=" + os.environ.get("ANTHROPIC_DEFAULT_HAIKU_MODEL", "-") + " effort=" + EFFORT_ARG + "\n")
 MODELS = [
     {"value": "default", "resolvedModel": "mock-big", "displayName": "Default", "supportsEffort": True,
      "supportedEffortLevels": ["low", "medium", "high"]},
@@ -120,6 +121,24 @@ def memory_ops(text):   # bot memory (docs/design/bot/memory.md): MEMORY.md writ
             out.append("wrote")
         else: out.append(op["tool"] + ": " + call(op["tool"], op.get("args", {})))
     return "memory: " + " | ".join(out)
+
+def pick_models():   # start_thread's model and effort: the roster names them, a wrong one refused, one asked for, the person's default
+    import urllib.request, re
+    cfg = mcp_config()
+    if not cfg: return "pickmodel: none"
+    def call(name, args):
+        body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args}}).encode()
+        headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
+        headers.update(cfg.get("headers", {}))
+        with urllib.request.urlopen(urllib.request.Request(cfg["url"], data=body, headers=headers, method="POST"), timeout=120) as r:
+            return json.loads(r.read() or b"{}").get("result", {}).get("content", [{}])[0].get("text", "")
+    roster = call("list_roles", {})
+    listed = bool(re.search(r"\(agent mock-claude\)[^\n]*, small - [^\n]*\n    models: default[^\n]*small", roster))
+    bad_model = "No such model" in call("start_thread", {"task": "child: nothing", "agent": "mock-claude", "model": "huge", "worktree": False})
+    bad_effort = "Started thread" not in call("start_thread", {"task": "child: nothing", "agent": "mock-claude", "effort": "extreme", "worktree": False})
+    asked = "Started thread" in call("start_thread", {"task": "child: asked", "agent": "mock-claude", "model": "default", "effort": "high", "worktree": False})
+    dflt = "Started thread" in call("start_thread", {"task": "child: default", "agent": "mock-claude", "worktree": False})
+    return "pickmodel: listed=%d badmodel=%d badeffort=%d asked=%d dflt=%d" % (listed, bad_model, bad_effort, asked, dflt)
 
 def use_ycode_tools(go=False):   # what an agent does with them: a child thread on a task, waited for, read (as a real one would over MCP)
     # go: started and not waited for (G41: its report comes as a message)
@@ -283,6 +302,8 @@ def turn(text):
         say(memory_ops(text))
     elif "use ycode tools" in text:   # ycode's MCP service, for real over HTTP
         say(use_ycode_tools())
+    elif "pick models" in text:   # start_thread's model and effort
+        say(pick_models())
     elif "drive it" in text:   # batch 8: a child driven (send_to_thread)
         say(use_ycode_tools(go=None))
     elif "[ycode: the person named" in text:   # batch 8 J10: a role named: dispatched to it

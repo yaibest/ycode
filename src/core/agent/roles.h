@@ -29,10 +29,12 @@ typedef struct {
     char *skills[YC_ROLE_LIST_MAX], *mcp[YC_ROLE_LIST_MAX];   /* empty: inherited */
     int nskills, nmcp;
     bool mcp_only, worktree, callable, dispatch;
+    bool model_free;               /* its model and effort, when set, may be changed by the one sending it work (start_thread) */
     bool sessions;                 /* J7 (12-02): used in other threads (executor, @, sent work); off: only in its own home */
 } yc_role;
 
-typedef struct { char *id, *skill; bool callable; } yc_role_words;   /* an implicit role's words */
+typedef struct { char *id, *skill, *model, *effort; bool callable; } yc_role_words;   /* an implicit role's words; model, effort: its
+                                                                                       * starting ones when sent work (NULL: its own default) */
 
 typedef struct {
     yc_role r[YC_ROLES_MAX];

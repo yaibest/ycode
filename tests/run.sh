@@ -2002,6 +2002,13 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: dispatch named=1 roster=1 as_role=1 reported=1 no_ask=1 not_sent=1 direct=1 fallback=1 chips=1 hint=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    dispatch: a named role started by the main agent, its report back"
 else echo "FAIL  dispatch"; grep "selftest: dispatch\|Sanitizer\|gave up" <<<"$out" | head -4; keep_out $LINENO; fail=1; fi
+# start_thread's model and effort (mock_claude "pick models"): named in list_roles, a wrong one refused, the asked one and
+# the person's default for the agent ("agent itself" row) reach the children's starts (shot agent-models)
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_PICKMODEL=1 "$BIN" 2>&1)
+if grep -q "selftest: pickmodel listed=1 badmodel=1 badeffort=1 asked=1 dflt=1 started_asked=1 started_dflt=1 labeled=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    start_thread's model and effort: listed, checked, asked for, the agent's default"
+else echo "FAIL  start_thread's model and effort"; grep "selftest: pickmodel\|Sanitizer\|gave up" <<<"$out" | head -4; keep_out $LINENO; fail=1; fi
 # batch 8 step 2 (J15-J19): a thread driven by the one that started it: no row, the person's message refused, its waiting
 # bubbles up, taken over and the driver told; send_to_thread and a refusal (mock_claude "drive it"; shot driven)
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \

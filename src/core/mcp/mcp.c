@@ -276,6 +276,11 @@ static const char TOOLS[] =
     "for the first's report before you start the next.\"},"
     "\"worktree\":{\"type\":\"boolean\",\"description\":\"In a new git worktree (default true).\"},"
     "\"mode\":{\"type\":\"string\",\"description\":\"Its permission mode (as the agent names it); default and at most: this thread's own.\"},"
+    "\"model\":{\"type\":\"string\",\"description\":\"The model it starts with, one list_roles names for that agent. Leave it out "
+    "for the default (the bot's, or the one the person chose for the agent); change it only when the task is clearly simpler "
+    "(a smaller, faster model) or harder than usual.\"},"
+    "\"effort\":{\"type\":\"string\",\"description\":\"Its reasoning effort, one list_roles names for that agent; as model, "
+    "leave it out unless the task asks for another.\"},"
     "\"notify\":{\"type\":\"boolean\",\"description\":\"Report its turns' ends to you as messages (default true).\"}},\"required\":[\"task\"]}},"
     "{\"name\":\"wait_thread\",\"description\":\"Wait a short while for a thread's current turn to end, then return how it ended, "
     "where it worked and its last reply. Returns at once when it is not working or waits for the person. Threads you started "
@@ -538,7 +543,7 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
         return;
     }
     if (!strcmp(name, "list_roles")) {   /* J13: the whole roster, as it is now */
-        char *roster = yc_roles_roster(1000);
+        char *roster = yc_roles_roster_ex(1000, true);
         char *text = yc_printf("Roles and agents work may be handed to (start_thread's role):\n%s", roster);
         send_tool(c, id, text, false);
         free(text);
@@ -566,6 +571,16 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
         const char *refusal = NULL;
         char *choices = child_choices(caller, agent ? agent : caller->agent, yyjson_get_str(yyjson_obj_get(args, "mode")), &refusal);
         if (refusal) { send_tool(c, id, refusal, true); free(choices); return; }
+        /* its model and effort: asked for (one the agent reported; a bot's own, when set, only if it lets them be
+         * changed), else an agent's defaults (the person's, "agent itself" in Settings); a bot's own come in
+         * cmd_new_thread (yc_role_want: under what is asked) */
+        static const struct { const char *arg, *key; } pick[] = { { "model", "model" }, { "effort", "thought_level" } };
+        for (size_t k = 0; k < sizeof pick / sizeof pick[0]; k++) {
+            char *no = NULL;
+            const char *v = yc_role_start_choice(role, agent ? agent : caller->agent, pick[k].key, yyjson_get_str(yyjson_obj_get(args, pick[k].arg)), &no);
+            if (no) { send_tool(c, id, no, true); free(no); free(choices); return; }
+            if (v) { char *with = yc_json_with(choices, pick[k].key, v); free(choices); choices = with; }
+        }
         /* G43: in a worktree, the result is to be on its branch */
         char *full = yc_printf("%s\n\n(This task comes from thread %lld: read_thread it for more background.%s)", task, (long long)caller->id,
                                worktree ? " When you are done, commit your changes to this worktree's branch." : "");

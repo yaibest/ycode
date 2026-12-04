@@ -12,21 +12,23 @@ void test_roles(void) {
         "{ // comments allowed, as in agents.json\n"
         "  \"roles\": [\n"
         "    {\"id\": \"reviewer\", \"name\": \"Code reviewer\", \"agent\": \"claude-code\", \"model\": \"opus\", \"background\": \"You review.\","
-        "     \"skill\": \"careful reviews\", \"skills\": [\"lint\"], \"dispatch\": true},\n"
+        "     \"skill\": \"careful reviews\", \"skills\": [\"lint\"], \"dispatch\": true, \"model_free\": true},\n"
         "    {\"id\": \"bad id\", \"name\": \"x\"},\n"
         "    {\"id\": \"slash\", \"name\": \"a/b\"},\n"
         "    {\"id\": \"reviewer\", \"name\": \"Twice\"},\n"
         "  ],\n"
-        "  \"agents\": {\"codex-cli\": {\"skill\": \"fast edits\", \"callable\": false}}\n"
+        "  \"agents\": {\"codex-cli\": {\"skill\": \"fast edits\", \"callable\": false, \"model\": \"gpt-mini\", \"effort\": \"low\"}}\n"
         "}\n";
     CHECK(yc_roles_parse(json, strlen(json), rs, &problems));
     CHECK(rs->n == 1 && !strcmp(rs->r[0].id, "reviewer") && !strcmp(rs->r[0].name, "Code reviewer") && rs->r[0].enabled);
     CHECK(rs->r[0].callable && rs->r[0].dispatch && rs->r[0].worktree && rs->r[0].nskills == 1);   /* defaults: callable, worktree */
     CHECK(problems && strstr(problems, "core-role-bad-id") && strstr(problems, "core-role-bad-name"));   /* the second "reviewer" quietly */
     CHECK(rs->nagents == 1 && !strcmp(rs->agents[0].id, "codex-cli") && !rs->agents[0].callable);
+    CHECK(rs->r[0].model_free && rs->agents[0].model && !strcmp(rs->agents[0].model, "gpt-mini") && !strcmp(rs->agents[0].effort, "low"));   /* sent work: its start */
     size_t n = 0;
     char *out = yc_roles_write(rs, &n);
     CHECK(out && yc_roles_parse(out, n, back, NULL) && back->n == 1 && !strcmp(back->r[0].background, "You review.") && back->nagents == 1);
+    CHECK(back->r[0].model_free && back->agents[0].model && !strcmp(back->agents[0].model, "gpt-mini") && back->agents[0].effort && !strcmp(back->agents[0].effort, "low"));
     free(out);
     free(problems);
     CHECK(!yc_roles_parse("{not json", 9, back, NULL));   /* the caller keeps the last good ones */

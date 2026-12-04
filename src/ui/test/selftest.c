@@ -3202,6 +3202,68 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.0;
             break;
         }
+        if (getenv("YCODE_SELFTEST_PICKMODEL") && yc_now() - S.step_t > 1.5) {
+            /* start_thread's model and effort: the person's default for mock Claude ("small", set as the settings' "agent
+             * itself" row sends it); mock Claude (pick models) finds the models in list_roles, a wrong model and effort
+             * refused, one started with the model and effort it asked for, one with the default. The children's starts
+             * (mock-claude-starts) carry them. The page looked at (shot agent-models) */
+            static int phase, listed, badmodel, badeffort, asked, dflt, started_asked, started_dflt, labeled;
+            static double at;
+            if (phase == 0) {
+                if (!t) break;
+                yc_msg *m = yc_msg_new(CMD_ROLE);
+                m->i1 = YC_ROLE_AGENT;
+                m->s1 = yc_strdup("mock-claude");
+                m->s2 = yc_strdup("");
+                m->s3 = yc_strdup("small");
+                m->s4 = yc_strdup("");
+                m->i2 = 1;
+                yc_core_send(m);
+                M.select_next_new = t->project;
+                ui_cmd(CMD_NEW_THREAD, t->project, 0, "mock-claude", "hi", 0, 0);   /* (a turn first: its efforts reported by then) */
+                at = yc_now(); phase = 10; break;
+            }
+            if (phase == 10) {
+                if (STILL_WAITING(!t || t->agent == NULL || strcmp(t->agent, "mock-claude") || t->turns < 1 || ui_thread_busy(t), at, 20)) break;
+                yc_msg *m = yc_msg_new(CMD_PROMPT);
+                m->thread = t->id;
+                m->s1 = yc_strdup("pick models");
+                yc_core_send(m);
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                const char *line = NULL;
+                for (int i = 0; t && i < t->nitems && !line; i++)
+                    if (t->items[i].kind == IT_TEXT && t->items[i].text.p && strstr(t->items[i].text.p, "pickmodel:")) line = t->items[i].text.p;
+                if (STILL_WAITING(!line, at, 40)) break;
+                if (line) sscanf(strstr(line, "pickmodel:"), "pickmodel: listed=%d badmodel=%d badeffort=%d asked=%d dflt=%d", &listed, &badmodel, &badeffort, &asked, &dflt);
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {   /* the children started (each with its task): their flags */
+                char *path = yc_printf("%s/mock-claude-starts", getenv("YCODE_DATA_DIR"));
+                size_t n = 0;
+                char *log = yc_read_file(path, 1 << 20, &n);
+                free(path);
+                started_asked = log && strstr(log, "model=default") && strstr(log, "effort=high");
+                started_dflt = log && strstr(log, "model=small");
+                free(log);
+                if (STILL_WAITING(!started_asked || !started_dflt, at, 20)) break;
+                ui_settings_open(SET_PAGE_ROLES);
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {   /* its row says the default chosen (the model's name as the agent reported it) */
+                labeled = strstr(ui_role_test_start_label(), "Small") || strstr(ui_role_test_start_label(), "small");
+                if (STILL_WAITING(!labeled && yc_now() - at < 1.0, at, 10)) break;
+                if (yc_now() - at < 1.0) break;
+                shot("agent-models"); phase = 4; break;
+            }
+            if (S.shot_pending) break;
+            fprintf(stderr, "selftest: pickmodel listed=%d badmodel=%d badeffort=%d asked=%d dflt=%d started_asked=%d started_dflt=%d labeled=%d\n",
+                    listed, badmodel, badeffort, asked, dflt, started_asked, started_dflt, labeled);
+            clear_env("YCODE_SELFTEST_PICKMODEL");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_DISPATCH") && yc_now() - S.step_t > 1.5) {
             /* batch 8 step 3 (J10, J13, J14): a role (Coder, on mock Codex) named in a mock Claude thread's first message: the
              * agent is told whom (the note), has the roster, starts the role's thread; its report comes back */

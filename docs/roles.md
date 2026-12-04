@@ -97,3 +97,15 @@
 - **改了 bot 的 agent，家里已有的会话跟着换**（12-04，用户发现 bot 换成反重力后主会话还显示 Claude Code）：`yc_bot_role_changed` 调 `yc_bot_threads_follow`（`core.c`）：家里角色是这个 bot 的（或没有角色的老会话）、不是子会话的，照 `CMD_SET_AGENT role:<id>` 的规则换：没说过话的立即换，说过话的记成下一条消息换（G20，`agent_next`）；没加载的会话只记下选择，不为它读条目。窗口不能给 bot 的会话发 `CMD_SET_AGENT`，所以输入框的 agent 块（不可点）有 `agent_next` 时显示下一条消息的 agent。别的角色在家里开的会话不动。自测 BOT 的 `follows`。
 - **界面**（`views/roles.c`）：设置里的“角色”页改名“Bot”，下面一节“agent 本身”每行多一个“复制成 bot”（打开新 bot 的对话框，agent 和擅长预先填好）；每行的说明标“有家”、“只在家里”。对话框多了“在别的会话里使用”开关和“家”一节：没有家时一个“给它建家”；建家期间“正在建它的家…”；有家时路径（`~` 缩写、中间省略）、“打开”（关掉设置，选中它的项目、开一个草稿）、“自动化…”、“拆掉它的家”（先确认）。删除一个有家的 bot 先确认。**对话框保存时以它读到的那份 JSON 为底**，只改对话框里有的字段：以前保存会把对话框里没有的 `skills`、`mcp`、`mcp_only` 清掉（12-02 发现的，一并修了）。自动化对话框底部的按钮改叫“编辑 bot…”（`ui_role_open`）。
 - 自测 ROLES 加了 `kept`（手写进去的 `mcp` 在对话框保存后还在）、`hidden`（关掉 `sessions` 后 `@Reviewer` 认不出来）、`homed`（给它建家：项目名是它的名字、有 `AGENTS.md`、没有 `SOUL.md`；截图 `role-home`，对话框滚到底）、`renamed`（改名后家的名字和项目名跟着变）、`down`（拆掉家，bot 还在）、`deleted`（再建家后删 bot，家一起没了）。自测 BOT 第二次运行前 `run.sh` 从 `roles.json` 删掉它的角色、在它文件夹里放一个 `SOUL.md`，第二次运行断言 `moved`：又有了一个叫 Daily 的 bot，背景是 `SOUL.md` 的内容。
+
+## 派活时的模型和强度（12-04）
+
+- **`start_thread` 的 `model`、`effort`**（`mcp.c`，取值由 `roles.c` 的 `yc_role_start_choice` 决定）：可选；放进新会话的起始选项（`model`、`thought_level`），和草稿的选择走同一条路（Claude 是 `--model` / `--effort`）。
+  - 模型必须是目标 agent 报告过的（`yc_agent_opts_of`，档案在报告前用它自己的模型表）；不对就拒绝，回复里列出可选的值；从没报告过也拒绝（“先别填”）。
+  - 强度报告过就校验；没报告过就照原样交给 agent：强度是它上一个会话那个模型的档位，换了模型可能不同或没有（实测 mock 第一轮时 `get_settings` 还没答，强度未知）。
+  - 交给 bot：bot 自己设了模型或强度时，要换成别的，需要 bot 打开“派活的人可以换它的模型和强度”（`roles.json` 的 `model_free`，默认关）；没设的随便填。bot 自己的值仍由 `yc_role_want` 垫在下面（只补没给的）。
+  - 交给 agent 本身：没填时用人在“agent 本身”那一行选的默认（`roles.json` 的 `agents.<id>.model` / `effort`；`YC_ROLE_AGENT` 的 `s3`、`s4`，发的时候四样一起发）。
+- **名册**：短名册（MCP 的 instructions）每行带 bot / agent 的默认模型和强度，bot 设了且不许换的标 “its model and effort fixed”；`list_roles`（`yc_roles_roster_ex(.., true)`）每行下面再列可选的 `models:`、`efforts:`（每类最多 24 个，多的计数）。
+- **界面**：设置“Bot”页“agent 本身”每行的第二行：模型和强度合在一个选择框里（菜单里先列模型、再列强度，第一项“agent 的默认”；没报告过时一行灰字说明），旁边是“擅长”。两样都放在名字下面单独一行（放在名字右边时 900×700 里会把名字挤掉、开关挤出窗口）。每行的选项各自缓存（`ROW_OPTS`，按 agent 和资源版本解码，第一次显示时分配）。bot 对话框多了“派活的人可以换它的模型和强度”开关。
+- 自测 PICKMODEL（mock Claude “pick models”，先说一轮让强度报告出来）：名册里列出模型、错的模型和强度被拒、按要求的模型和强度启动（`mock-claude-starts` 里 `model=default effort=high`）、没填时用“agent 本身”设的默认（`model=small`）、设置页那一行显示它（截图 `agent-models`，900×700 和默认大小都看过）。单元测试 `test_roles`、`fuzz_roles` 覆盖 `model_free` 和 agent 的模型、强度读写一致。
+- DISPATCH 自测原来就时好时坏（12-04 在改动前的 HEAD 上 3 次失败 2 次：`as_role=0 reported=0`，等报告超时），不是这次引入的，还没查。

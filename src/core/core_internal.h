@@ -305,7 +305,7 @@ void yc_stash_cmd(int64_t root, int op, const char *s1);   /* git/history.c: CMD
 void yc_storage_command(int op, int64_t id, const char *path, int value);   /* git/storage.c: CMD_STORAGE */
 /* agent/roles.c (batch 8, docs/design/roles/roles.md) */
 void yc_roles_load(void);                        /* at start: roles.json */
-void yc_role_command(int op, const char *s1, const char *s2, int i2, const char *blob, size_t nblob);   /* CMD_ROLE */
+void yc_role_command(int op, const char *s1, const char *s2, const char *s3, const char *s4, int i2, const char *blob, size_t nblob);   /* CMD_ROLE */
 char *yc_role_background_file(const yc_thread *t);   /* Claude: its role's background as a file, NULL none */
 char *yc_role_preamble(const yc_thread *t, const char *prompt);   /* ACP: the first message with the background before it */
 const char *yc_role_background(const yc_thread *t);  /* Codex: developerInstructions, NULL none */
@@ -316,6 +316,10 @@ const char *yc_role_name(const char *role_id);   /* NULL none (or deleted) */
  * this turn. NULL may: else why not, with the next step (for the agent) */
 const char *yc_role_may_call(const yc_thread *caller, const char *who, bool named);
 char *yc_roles_roster(int max);
+char *yc_roles_roster_ex(int max, bool choices);   /* choices: each one's models and efforts under it (list_roles) */
+/* start_thread's model or effort ("model", "thought_level") for that agent: NULL fine, else why not (malloc'd, for the agent) */
+char *yc_agent_choice_refusal(const char *agent, const char *category, const char *value);
+const char *yc_role_start_choice(const char *role, const char *agent, const char *key, const char *asked, char **refusal);   /* start_thread's model or effort */
 char *yc_skills_dirs(const char *root);
 /* J30: what a running agent reports itself: lines made with yc_skill_report_add (own_row: a skill not in the folders
  * gets its own row), taken (NULL: none) and kept as its last report */
