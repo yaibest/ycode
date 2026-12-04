@@ -4,7 +4,6 @@
 #include "ui/ui_internal.h"
 #include "proto/link.h"
 #include "ui/res.h"
-#include "os/daemon.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -434,34 +433,3 @@ bool ui_bot_test_automations(int64_t bot, int *n, int *runs, int *last_status) {
     return A.ver != 0;
 }
 
-/* ---- the tray (docs/design/product/tray-resident.md): ycode-tray beside this program, started by the window when it
- * should be there and is not (a bot with an automation on, or start at login on); its lock keeps it one. Only with a
- * core of its own process (the in-process core of the tests goes with the window), unless the self test asks. ---- */
-char *ui_tray_exe(void) {
-    char *self = yc_self_exe();
-    if (!self) return NULL;
-    char *slash = strrchr(self, '/');
-#ifdef _WIN32
-    char *bs = strrchr(self, '\\');
-    if (!slash || (bs && bs > slash)) slash = bs;
-    if (slash) *slash = 0;
-    char *t = yc_printf("%s\\ycode-tray.exe", self);
-#else
-    if (slash) *slash = 0;
-    char *t = yc_printf("%s/ycode-tray", self);
-#endif
-    free(self);
-    return t;
-}
-
-void ui_tray_ensure(bool now) {
-    static bool started;
-    if (started && !now) return;
-    if (yc_link_state() == YC_LINK_LOCAL && !getenv("YCODE_TRAY_TEST")) return;
-    char *exe = ui_tray_exe(), *dd = yc_data_dir(), *err = NULL;
-    if (exe && yc_file_exists(exe) && dd) {
-        started = true;
-        if (!yc_spawn_detached(exe, NULL, dd, NULL, &err)) fprintf(stderr, "ycode: the tray not started: %s\n", err ? err : "?");
-    }
-    free(err); free(exe); free(dd);
-}

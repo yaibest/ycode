@@ -40,11 +40,11 @@ while IFS= read -r hit; do
     case $hit in src/ui/*) ;; *) echo "check-deps: $hit: CUI is for src/ui only"; status=1 ;; esac
 done < <(grep -rn '#include <cui/' src)
 
-# the tray (ui/tray/, its own small program ycode-tray): base, proto, os, ui/lang and the socket link; never CUI or the
-# window's code (docs/design/product/tray-resident.md)
+# the tray (ui/tray/, run in the resident process `ycode --core` beside the core: batch 11): base, proto, os and ui/lang;
+# never CUI or the window's code (docs/design/product/tray-resident.md)
 while IFS= read -r hit; do
     case $hit in
-        *'"base/'*|*'"proto/'*|*'"os/'*|*'"ui/lang/'*) ;;
+        *'"base/'*|*'"proto/'*|*'"os/'*|*'"ui/lang/'*|*'"ui/tray/'*) ;;
         *) echo "check-deps: $hit: the tray uses base, proto, os and ui/lang only"; status=1 ;;
     esac
 done < <(grep -rn '#include ["<]' src/ui/tray | grep -v '#include <[a-z]*\.h>\|#include <uv.h>\|#include <yyjson.h>')

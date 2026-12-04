@@ -1,9 +1,12 @@
 #include "proto/link.h"
+#include "os/daemon.h"
+#include "os/tray.h"
 #include "os/wake.h"
 #include "ui/model.h"
 #include "ui/res.h"
 #include "ui/test/selftest.h"
 #include "ui/term/term.h"
+#include "ui/tray/tray.h"
 #include "ui/ui_internal.h"
 #include "ui/view.h"
 #include <cui/cui.h>
@@ -81,21 +84,65 @@ static void prefetch(void) {
     if (ui_res_epoch()) ui_session_prefetch();
 }
 
+static void set_env(const char *name, const char *value) {
+#ifdef _WIN32
+    _putenv_s(name, value);
+#else
+    setenv(name, value, 1);
+#endif
+}
+
+/* Single instance (plan 11 step 4): the window holds <data>/run/window.lock for as long as it runs. A second launch
+ * finds it held: it says hello to the core as "raise" (not greeted, not a window), asks it to bring the window to the
+ * front with what it was started for (CMD_RAISE, EV_RAISE to that window), says goodbye and ends. Only with a core of
+ * its own process; not for the self tests (two windows on one core: tests/run.sh), unless YCODE_SINGLE_INSTANCE. */
+static bool another_window(const char *arg) {
+    char *dir = yc_data_dir(), *run = yc_printf("%s/run", dir), *lock = yc_printf("%s/window.lock", run);
+    yc_mkdirs(run);
+    bool mine = yc_lock_take(lock);
+    free(dir); free(run); free(lock);
+    if (mine) return false;
+    yc_core_start(NULL);
+    if (yc_link_state() != YC_LINK_LOCAL) {
+        yc_msg *h = yc_msg_new(CMD_HELLO);
+        h->i1 = YC_PROTO_VERSION;
+        h->i2 = (int)yc_self_pid();
+        h->s2 = yc_strdup("raise");
+        yc_core_send(h);
+        yc_msg *r = yc_msg_new(CMD_RAISE);
+        r->s1 = arg ? yc_strdup(arg) : NULL;
+        yc_core_send(r);
+        yc_core_send(yc_msg_new(CMD_BYE));
+        fprintf(stderr, "ycode: a window is open for this data folder: brought to the front\n");
+    }
+    yc_core_stop();   /* (the link writes what was sent before it closes) */
+    return true;
+}
+
 int main(int argc, char **argv) {
-    if (argc > 1 && !strcmp(argv[1], "--core")) return yc_core_serve();   /* the core as a process of its own, no window */
+    /* the resident process (plan 11): the core and, where there is a tray, the tray with it on this thread */
+    if (argc > 1 && !strcmp(argv[1], "--core")) return ui_tray_wanted() ? ui_tray_resident() : yc_core_serve();
     double started = yc_now();   /* YCODE_BENCH=start: to the first frame built */
-    /* from the tray (ui/tray/tray.c): a thread to show, or the settings */
-    int64_t open_thread = argc > 1 && !strncmp(argv[1], "--open-thread=", 14) ? atoll(argv[1] + 14) : 0;
-    bool open_settings = argc > 1 && !strcmp(argv[1], "--open-settings");
+    /* from the tray (ui/tray/tray.c), or a second launch's (EV_RAISE): a thread to show, or the settings */
+    const char *arg = argc > 1 ? argv[1] : NULL;
+    int64_t open_thread = arg && !strncmp(arg, "--open-thread=", 14) ? atoll(arg + 14) : 0;
+    bool open_settings = arg && !strcmp(arg, "--open-settings");
     /* the link (research/ycode-core拆分设计.html 3, 5): a core of its own process, which keeps working with the window
-     * closed; in process for the self tests and benchmarks (they count on a core of their own each run); YCODE_LINK
-     * (socket, inproc) decides otherwise */
+     * closed (the resident process with its tray); in process for the self tests and benchmarks (they count on a core
+     * of their own each run) and where there is no tray (Linux until its StatusNotifierItem: the window's core ends with
+     * it, plan 11 step 8); YCODE_LINK (socket, inproc) decides otherwise */
     const char *link = getenv("YCODE_LINK");
     bool test = selftest_enabled() || getenv("YCODE_BENCH");
-    if (link ? !strcmp(link, "socket") : !test) yc_link_use(&YC_LINK_SOCKET);
+    bool sock = link ? !strcmp(link, "socket") : !test && yc_tray_available();
+    /* a self test's core gets no menu bar item (the person's menu bar is not the tests'), but the tray test's */
+    if (test && !getenv("YCODE_TRAY_TEST")) set_env("YCODE_NO_TRAY", "1");
+    if (sock) yc_link_use(&YC_LINK_SOCKET);
+    if (sock && (!test || getenv("YCODE_SINGLE_INSTANCE")) && another_window(arg)) return 0;
     yc_core_start(yc_wake_ui);
     ui_res_hooks(yc_core_send);
     model_res_kinds();
+    extern int ui_res_hello_pid;
+    ui_res_hello_pid = (int)yc_self_pid();
     ui_res_hello();
     prefetch();
     double t_core = yc_now();
@@ -126,7 +173,17 @@ int main(int argc, char **argv) {
     if (timing) fprintf(stderr, "bench: start-core %.0f ms\nbench: start-window %.0f ms\nbench: start-look %.0f ms\nbench: start-fonts %.0f ms\nbench: start-terminal %.0f ms\n",
                         (t_core - started) * 1000, (t_app - t_core) * 1000, (t_look - t_app) * 1000, (t_fonts - t_look) * 1000, (t_ready - t_fonts) * 1000);
     bool first = true;
-    while (cui_app_frame(app)) {
+    for (;;) {
+        if (!cui_app_frame(app)) {
+            /* ⌘Q (the application asked to quit, not its window closed) is a complete quit with a core of its own
+             * process: the background too (plan 11 step 5), asked first while agents work. Closing the window only
+             * closes it: the core and its tray stay */
+            if (cui_app_quit_asked(app) && yc_link_state() != YC_LINK_LOCAL && !M.quit_all && !M.core_bye) {
+                ui_quit_all();
+                if (!M.quit_all) { cui_app_keep_running(app); continue; }   /* the dialog asks */
+            }
+            break;
+        }
         double frame_t0 = yc_now();
         if (first && timing) fprintf(stderr, "bench: start-wait %.0f ms\n", (frame_t0 - t_ready) * 1000);   /* the first frame's events */
         cui_ctx *ui = cui_app_ui(app);
@@ -143,6 +200,14 @@ int main(int argc, char **argv) {
         ui_themes_frame(ui);   /* S6: the user's themes, the ones chosen applied */
         if (!restore) selftest_frame(ui, app);   /* the restart is measured alone, the steps would change the window */
         if (open_settings) { ui_settings_open(-1); open_settings = false; }
+        if (M.raise) {   /* a second launch: this window to the front, what it was started for done here */
+            M.raise = false;
+            cui_app_activate(app);
+            const char *ra = M.raise_args;
+            if (ra && !strncmp(ra, "--open-thread=", 14)) { open_thread = atoll(ra + 14); started = yc_now(); }
+            if (ra && !strcmp(ra, "--open-settings")) open_settings = true;
+            selftest_raised(ra);
+        }
         if (open_thread && model_thread(open_thread)) { ui_select_thread(open_thread); open_thread = 0; }
         else if (open_thread && yc_now() - started > 10) open_thread = 0;   /* (not there: deleted meanwhile) */
         view_frame(ui);
@@ -151,7 +216,7 @@ int main(int argc, char **argv) {
         if (res_due >= 0) cui_request_wakeup(ui, (float)res_due + 0.01f);
         ui_session_frame(ui);
         selftest_after(ui, app);
-        if (M.quit_all) cui_app_quit(app);   /* "Quit completely": the core told after the loop */
+        if (M.quit_all || M.core_bye) cui_app_quit(app);   /* "Quit completely": the core told after the loop; EV_BYE: it is ending */
         ui_bench_frame_done(yc_now() - frame_t0);
         if (yc_now() - frame_t0 > slowest_frame) slowest_frame = yc_now() - frame_t0;
         if (first && timing) fprintf(stderr, "bench: start-frame %.0f ms\nbench: start %.0f ms\n", (yc_now() - frame_t0) * 1000, (yc_now() - started) * 1000);
@@ -161,7 +226,8 @@ int main(int argc, char **argv) {
     pending = pending_tail = NULL;
     ui_session_flush();
     ui_editor_flush_backups();   /* sent before the core stops */
-    if (M.quit_all && yc_link_state() != YC_LINK_LOCAL) yc_core_send(yc_msg_new(CMD_QUIT));   /* its agents and shells end with it */
+    if (yc_link_state() != YC_LINK_LOCAL && !M.core_bye)   /* its agents and shells end with it; else a goodbye: closed, not crashed */
+        yc_core_send(yc_msg_new(M.quit_all ? CMD_QUIT : CMD_BYE));
     cui_app_destroy(app);
     ui_fonts_release();
     yc_core_stop();

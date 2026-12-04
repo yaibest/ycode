@@ -34,7 +34,8 @@
  *     import.c        Claude Code's and Codex's own session files read into items (no I/O; fuzz_import)
  *     tooldetail.c    a tool call's detail from each agent's own fields: a command, an edit's diffs (no I/O; fuzz_tooldetail)
  *     import_scan.c   finding those files (RK_IMPORTS) and making a thread of one (CMD_IMPORT_THREAD)
- *   clients.c         the clients and where each event goes (proto/route.h): in process, one
+ *   clients.c         the clients and where each event goes (proto/route.h): in process, one; a core process's
+ *                     connections, and the tray in the resident process (batch 11); EV_CLIENTS, EV_RAISE, EV_BYE
  *   mcp/              ycode's MCP service for the agents it runs
  *     http.c          just enough HTTP/1.1: requests from a connection's bytes (fuzz_http)
  *     mcp.c           the service on 127.0.0.1: a token per thread, list / read / start / wait threads
@@ -672,8 +673,14 @@ uint32_t yc_clients_connected(void);
 void yc_client_named(uint32_t id, const char *name);   /* at its hello */
 char *yc_window_key(uint32_t id);          /* its window state's key in ui_state (malloc'd) */
 void yc_route_only(uint32_t mask);
-bool yc_clients_listen(uv_loop_t *loop, const char *endpoint, const char *token, void (*gone)(void));   /* a core process */
-int yc_clients_count(void);
+/* a core process; with_inproc: and a client in process (the tray, id 1, batch 11) */
+bool yc_clients_listen(uv_loop_t *loop, const char *endpoint, const char *token, void (*gone)(void), bool with_inproc);
+int yc_clients_count(void);                /* the connections that said hello (the windows; not the tray in process) */
+bool yc_clients_inproc(void);              /* the resident process: the tray is a client for as long as the core runs */
+void yc_clients_tick(void);                /* each second: the windows that do not answer (EV_CLIENTS) */
+void yc_clients_raise(uint32_t from, const char *args);   /* CMD_RAISE */
+void yc_clients_bye(void);                 /* CMD_QUIT from a client: EV_BYE to every client */
+int yc_core_work(void);                    /* core.c: threads working and terminals running a program (0 none) */
 void yc_core_retire(void);                 /* core.c: a client of another build: end once idle */
 double yc_clients_alone_for(void);         /* seconds the core had no client before the latest came, 0 none */
 void yc_clients_stop(void);

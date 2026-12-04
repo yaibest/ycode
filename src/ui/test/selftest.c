@@ -48,6 +48,9 @@ static struct { int step; double t0, step_t; bool shot_pending, git_shown; int p
 
 bool selftest_enabled(void) { const char *p = getenv("YCODE_SELFTEST"); return p && *p; }
 
+static struct { int n; bool settings; } raised;   /* EV_RAISE seen (the self test SINGLE) */
+void selftest_raised(const char *args) { raised.n++; if (args && !strcmp(args, "--open-settings")) raised.settings = true; }
+
 #include <yyjson.h>
 /* the agent's own id for its "allow once" option (else the first option) */
 /* the thread's model option has value in effect, from a list of two (a profile's own: PROFILES) */
@@ -1610,19 +1613,25 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             break;
         }
         if (getenv("YCODE_SELFTEST_TRAY") && yc_now() - S.step_t > 1.5) {
-            /* the tray (socket link, YCODE_TRAY_TEST=<file>): a bot with an automation on starts it (from the window); its
-             * menu lists the bot with its next time, a thread waiting (and the icon's dot), the bot paused; "quit" with a bot
-             * asks first (answered no: it stays). Then the bot deleted and the tray stopped (the core may go) */
-            static int phase, started, listed, waiting, dot, paused, asked, alive;
+            /* the tray (socket link, YCODE_TRAY_TEST=<file>): the window starts the resident process, the core and its tray
+             * in one (plan 11), the tray a client in process beside this window's socket. Its menu says the background is
+             * idle, lists a bot with its next time, a thread waiting (in the background line too, and the icon's dot), the
+             * bot paused; "quit" with a bot asks first (answered no: it stays). Then the bot deleted; the window goes, the
+             * resident process stays (tests/run.sh ends it) */
+            static int phase, started, listed, waiting, dot, paused, asked, alive, idle;
             static double at;
             static int64_t bid;
             const char *file = getenv("YCODE_TRAY_TEST");
             const ui_bot *bot = M.nbots ? &M.bots[0] : NULL;
             size_t n = 0;
             char *menu = file ? yc_read_file(file, 1 << 16, &n) : NULL;
-            if (phase == 0) {
-                ui_bot_test_create("Tray bot", "mock", "You show in the menu bar.");
-                at = yc_now(); phase = 1;
+            if (phase == 0) {   /* there with the core, before any bot */
+                if (!at) at = yc_now();
+                if (!STILL_WAITING(!menu || !strstr(menu, "Background: idle"), at, 20)) {
+                    idle = started = 1;
+                    ui_bot_test_create("Tray bot", "mock", "You show in the menu bar.");
+                    at = yc_now(); phase = 1;
+                }
             } else if (phase == 1) {
                 if (!STILL_WAITING(!bot || bot->project <= 0, at, 20)) {
                     bid = bot->id;
@@ -1634,7 +1643,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 }
             } else if (phase == 2) {   /* started by the window, its menu written */
                 if (!STILL_WAITING(!menu || !strstr(menu, "Tray bot") || !strstr(menu, "next"), at, 20)) {
-                    started = listed = 1;
+                    listed = 1;
                     yc_msg *m = yc_msg_new(CMD_NEW_THREAD);   /* one that asks: waiting */
                     m->project = M.projects[0].bot ? (M.nprojects > 1 ? M.projects[1].id : 0) : M.projects[0].id;
                     m->s1 = yc_strdup("mock");
@@ -1643,7 +1652,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     at = yc_now(); phase = 3;
                 }
             } else if (phase == 3) {
-                if (!STILL_WAITING(!menu || !strstr(menu, "waiting for you") || !strstr(menu, "icon: dot"), at, 20)) {
+                if (!STILL_WAITING(!menu || !strstr(menu, "· 1 waiting for you") || !strstr(menu, "icon: dot"), at, 20)) {
                     waiting = dot = 1;
                     yc_msg *m = yc_msg_new(CMD_BOT_PAUSE);
                     m->ver = (uint64_t)bid;
@@ -1678,19 +1687,84 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     yc_msg *m = yc_msg_new(CMD_BOT_DELETE);
                     m->ver = (uint64_t)bid;
                     yc_core_send(m);
-                    char *stop = yc_printf("%s.stop", file);
-                    FILE *f = fopen(stop, "w");
-                    if (f) fclose(f);
-                    free(stop);
                     for (int i = 0; i < M.nthreads; i++) allow_all(M.threads[i]);
                     phase = 7;
                 }
             } else {
-                fprintf(stderr, "selftest: tray started=%d listed=%d waiting=%d dot=%d paused=%d asked=%d alive=%d\n", started, listed, waiting, dot, paused, asked, alive);
+                fprintf(stderr, "selftest: tray started=%d idle=%d listed=%d waiting=%d dot=%d paused=%d asked=%d alive=%d\n", started, idle, listed, waiting, dot, paused, asked, alive);
                 clear_env("YCODE_SELFTEST_TRAY");
                 S.step_t = yc_now() - 1.0;
             }
             free(menu);
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_TRAYLOST") && yc_now() - S.step_t > 1.5) {
+            /* plan 11 step 6: a turn started in the resident process (socket link, YCODE_TRAY_TEST), then this window killed
+             * as a crash would (no goodbye): tests/run.sh then finds the tray's warning, its row, the notification and the
+             * window opened again once (YCODE_TRAY_TEST logs them) */
+            static int phase;
+            static double at;
+            if (phase == 0) {
+                if (!t) break;
+                ui_cmd(CMD_NEW_THREAD, t->project, 0, "mock-claude", "steady background work", 0, 0);   /* mock_claude: 2.5 s */
+                at = yc_now(); phase = 1; break;
+            }
+            bool running = false;
+            for (int i = 0; i < M.nthreads; i++) running |= M.threads[i]->title && strstr(M.threads[i]->title, "steady background") && ui_thread_busy(M.threads[i]);
+            if (STILL_WAITING(!running, at, 10)) break;
+            fprintf(stderr, "selftest: traylost running=%d link=%d: killed now\n", running, yc_link_state());
+            fflush(stderr);
+            yc_pid_kill(yc_self_pid());   /* (SIGKILL, TerminateProcess: nothing more runs here) */
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_TRAYHANG") && yc_now() - S.step_t > 1.5) {
+            /* plan 11 step 7: this window's thread held (YCODE_CLIENT_STUCK=2, YCODE_LINK_PING_MS=500) while the core sends it
+             * something: the tray says it does not answer, then that it does again */
+            static int phase, stuck, back;
+            static double at;
+            const char *file = getenv("YCODE_TRAY_TEST");
+            char *log = file ? yc_printf("%s.log", file) : NULL;
+            size_t ln = 0;
+            char *l = log ? yc_read_file(log, 1 << 16, &ln) : NULL;
+            free(log);
+            if (phase == 0) {
+                if (!at) at = yc_now();
+                if (!STILL_WAITING(!l || !strstr(l, "windows=1"), at, 20)) {
+                    yc_msg *m = yc_msg_new(CMD_SETTINGS_SET);   /* EV_SETTINGS back: something waiting while held */
+                    m->s1 = yc_strdup("app.backgroundTold");
+                    m->s2 = yc_strdup("true");
+                    yc_core_send(m);
+                    uv_sleep(200);
+                    uv_sleep(4500);   /* held, as a stuck window is */
+                    at = yc_now(); phase = 1;
+                }
+            } else if (phase == 1) {
+                stuck = l && strstr(l, "stuck=1") != NULL;
+                const char *after = l ? strstr(l, "stuck=1") : NULL;
+                back = after && strstr(after, "stuck=0") != NULL;
+                if (!STILL_WAITING(!back, at, 10)) phase = 2;
+            } else {
+                fprintf(stderr, "selftest: trayhang stuck=%d back=%d\n", stuck, back);
+                clear_env("YCODE_SELFTEST_TRAYHANG");
+                S.step_t = yc_now() - 1.0;
+            }
+            free(l);
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_SINGLE") && yc_now() - S.step_t > 1.5) {
+            /* plan 11 step 4 (YCODE_SINGLE_INSTANCE=1): this window holds the data folder's window lock; tests/run.sh starts
+             * another `ycode --open-settings`, which only asks the core to bring this one to the front (EV_RAISE) */
+            static double at;
+            if (!at) {
+                at = yc_now();
+                const char *ready = getenv("YCODE_SELFTEST_SINGLE_READY");
+                FILE *f = ready ? fopen(ready, "w") : NULL;
+                if (f) fclose(f);
+            }
+            if (STILL_WAITING(!raised.n || !ui_settings_shown(), at, 30)) break;
+            fprintf(stderr, "selftest: single raised=%d settings=%d\n", raised.n, raised.settings && ui_settings_shown());
+            clear_env("YCODE_SELFTEST_SINGLE");
+            S.step_t = yc_now() - 1.0;
             break;
         }
         if (getenv("YCODE_SELFTEST_KEYS") && yc_now() - S.step_t > 1.5) {

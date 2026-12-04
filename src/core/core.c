@@ -31,6 +31,8 @@ static struct {
     uv_async_t async;
     uv_timer_t flush;
     yc_queue *in;
+    uv_mutex_t lock;   /* guards closed: a command sent from another thread after the loop let go of async is dropped */
+    bool closed;
 } L;
 
 /* ---- projects and threads ---- */
@@ -1325,6 +1327,9 @@ static void cmd_quit(void) {
         ENV.held = ENV.held_tail = NULL;
         ENV.nheld = 0;
     }
+    if (L.in) uv_mutex_lock(&L.lock);   /* (set up by core_setup; a fuzz target's core has none) */
+    L.closed = true;
+    if (L.in) uv_mutex_unlock(&L.lock);
     uv_close((uv_handle_t *)&L.async, NULL);
     uv_close((uv_handle_t *)&L.flush, NULL);
     uv_close((uv_handle_t *)&queue_timer, NULL);
@@ -1433,6 +1438,7 @@ static void handle(yc_msg *m) {
     case CMD_SUB: yc_res_sub(m->from ? (int)m->from : 1, yc_msg_key(m), m->i3 & RES_PRIO_MASK, m->ver, (m->i3 & RES_FRESH) != 0); break;
     case CMD_UNSUB: yc_res_unsub(m->from ? (int)m->from : 1, yc_msg_key(m)); break;
     case CMD_HELLO: {   /* a client's first command: everything it shows, then EV_HELLO (s2 its name, for its window's state) */
+        if (m->s2 && !strcmp(m->s2, "raise")) break;   /* a second launch that only raises the window: nothing to show it */
         if (m->i1 != YC_PROTO_VERSION) yc_toast(YC_T("core-protocol"), 2);
         yc_client_named(m->from ? m->from : 1, m->s2);
         yc_greet(m->from ? m->from : 1, m->s2);
@@ -1459,7 +1465,8 @@ static void handle(yc_msg *m) {
     case CMD_FORMAT: if (folder && m->s1 && m->s2) yc_format(m->thread, m->seq, m->s1, m->s2); break;
     case CMD_SAVE_FILE: if (folder && m->s2) yc_files_save(m->thread, m->s1, m->s2, (size_t)m->i1); break;
     case CMD_UI_STATE_SAVE: if (m->s1) { char *key = yc_window_key(m->from); yc_store_put_ui(key, m->s1); free(key); } break;   /* its window's */
-    case CMD_QUIT: cmd_quit(); break;
+    case CMD_QUIT: if (m->from && !CORE.quitting) yc_clients_bye(); cmd_quit(); break;   /* a client's: every client goes */
+    case CMD_RAISE: yc_clients_raise(m->from, m->s1); break;
     case CMD_PING: yc_emit(yc_msg_new(EV_PONG)); break;   /* to the client that asked */
     case CMD_SETTINGS_SET: yc_settings_set(m->s1, m->s2, m->seq); break;
     }
@@ -1470,7 +1477,7 @@ static bool needs_env(int kind) {
     switch (kind) {
     case CMD_SAVE_FILE: case CMD_BACKUP_SAVE: case CMD_UI_STATE_SAVE: case CMD_PING:
     case CMD_RENAME_THREAD: case CMD_RUN_CONFIGS: case CMD_TERM_ACK: case CMD_QUIT: case CMD_SETTINGS_SET:
-    case CMD_REVIEWED: case CMD_SUB: case CMD_UNSUB: case CMD_HELLO: case CMD_ATTACH_IMAGE:   /* recorded at once; kinds that need it wait inside res.c */
+    case CMD_REVIEWED: case CMD_SUB: case CMD_UNSUB: case CMD_HELLO: case CMD_ATTACH_IMAGE: case CMD_RAISE:   /* recorded at once; kinds that need it wait inside res.c */
         return false;
     default:
         return true;
@@ -1573,20 +1580,27 @@ void yc_core_retire(void) {
 
 /* work that must not stop when the windows go: a turn, a message waiting its turn, a limit to go on after, a
  * question asked (it waits for its answer, however long), an agent's background task or sub-agent */
-static bool busy(void) {
+int yc_core_work(void) {
+    int n = 0;
     for (yc_thread *t = CORE.threads; t; t = t->next) {
-        if (t->status == TH_RUNNING || t->status == TH_STARTING || t->pending || t->bg || t->limit_until) return true;
-        if (t->nqueue && !t->queue_held) return true;
-        for (int k = 0; k < t->nsubs; k++) if (!t->subs[k].ended_ms) return true;
+        bool w = t->status == TH_RUNNING || t->status == TH_STARTING || t->pending || t->bg || t->limit_until || (t->nqueue && !t->queue_held);
+        for (int k = 0; k < t->nsubs && !w; k++) w = !t->subs[k].ended_ms;
+        n += w;
     }
-    return yc_term_busy() || yc_autos_resident();   /* a bot's schedule that can fire: the core stays (docs/design/product/tray-resident.md) */
+    return n + (yc_term_busy() ? 1 : 0);
+}
+
+static bool busy(void) {
+    /* a bot's schedule that can fire keeps a core with no tray too (headless; docs/design/product/tray-resident.md) */
+    return yc_core_work() > 0 || yc_autos_resident();
 }
 
 static void check_linger(void) {
     if (!SERVE.serving || CORE.quitting) return;
     if (SERVE.retiring && !busy()) { fprintf(stderr, "ycode core: retired (another build's windows came)\n"); cmd_quit(); return; }
     double now = yc_now();
-    if (yc_clients_count() > 0 || busy()) { SERVE.idle_since = 0; return; }
+    /* the tray in process is a client for as long as the core runs: a resident core never lingers out (batch 11) */
+    if (yc_clients_count() > 0 || yc_clients_inproc() || busy()) { SERVE.idle_since = 0; return; }
     if (!SERVE.idle_since) SERVE.idle_since = now;
     if (now - SERVE.idle_since >= SERVE.linger) {
         fprintf(stderr, "ycode core: no client and nothing to do for %.0f s: ending\n", SERVE.linger);
@@ -1596,7 +1610,7 @@ static void check_linger(void) {
 
 static void client_gone(void) { SERVE.idle_since = 0; check_linger(); }
 
-static void on_flush(uv_timer_t *h) { (void)h; yc_flush_all(); check_stops(); check_limits(); check_snoozes(); check_hibernation(); yc_autos_tick(); yc_storage_tick(); check_linger(); }
+static void on_flush(uv_timer_t *h) { (void)h; yc_flush_all(); check_stops(); check_limits(); check_snoozes(); check_hibernation(); yc_autos_tick(); yc_storage_tick(); check_linger(); yc_clients_tick(); }
 
 /* ---- startup: load the database and show it ---- */
 
@@ -1759,9 +1773,10 @@ void yc_greet(uint32_t client, const char *name) {
     yc_route_only(0);
 }
 
-static bool inproc_start(yc_wake_fn wake) {
-    yc_core_wake = wake;
+/* the loop and what runs on it, before its thread (in process) or this one (a core process) runs it */
+static void core_setup(void) {
     L.in = yc_queue_new();
+    uv_mutex_init(&L.lock);
     yc_core_out = yc_queue_new();
     uv_loop_init(&CORE.loop);
     yc_sched_init(&CORE.loop);
@@ -1773,15 +1788,22 @@ static bool inproc_start(yc_wake_fn wake) {
     uv_timer_start(&L.flush, on_flush, 1000, 1000);
     yc_appends_init(&CORE.loop);   /* K1: streamed text as one EV_APPEND a thread a loop turn */
     yc_mcp_start();   /* the agents' tools (core/mcp/mcp.c): a port of this computer only */
+}
+
+static bool inproc_start(yc_wake_fn wake) {
+    yc_core_wake = wake;
+    core_setup();
     uv_thread_create(&L.thread, core_main, NULL);
     return true;
 }
 
 static void inproc_send(yc_msg *cmd) {
-    if (!cmd->from) cmd->from = 1;   /* in process: the one client */
+    if (!cmd->from) cmd->from = 1;   /* in process: the one client (in the resident process: the tray, also 1) */
     if (yc_wire_on()) cmd = yc_wire_roundtrip(cmd);   /* YCODE_WIRE: every message as bytes and back */
-    yc_queue_push(L.in, cmd);
-    uv_async_send(&L.async);
+    uv_mutex_lock(&L.lock);
+    if (L.closed) yc_msg_free(cmd);   /* the core has quit: nobody takes it */
+    else { yc_queue_push(L.in, cmd); uv_async_send(&L.async); }
+    uv_mutex_unlock(&L.lock);
 }
 
 static yc_msg *inproc_take(void) { return yc_queue_take_all(yc_core_out); }
@@ -1802,8 +1824,8 @@ const yc_link_impl YC_LINK_INPROC = { inproc_start, NULL, inproc_stop, inproc_se
 
 /* `ycode --core`: the core as a process of its own (research/ycode-core拆分设计.html 9). The data folder's lock first
  * (another core has it: exit 3, the window connects to that one); then the token and pid files, the endpoint, and the
- * core as in process, on this thread. Returns when it ends (complete quit, or lingering out). */
-int yc_core_serve(void) {
+ * core as in process. 0 ready; else the exit status. with_inproc: the tray is a client in process too (batch 11). */
+static int serve_prepare(bool with_inproc) {
     char *dir = yc_data_dir(), *run = yc_printf("%s/run", dir);
     yc_mkdirs(run);
     char *lock = yc_printf("%s/core.lock", run);
@@ -1823,25 +1845,45 @@ int yc_core_serve(void) {
     signal(SIGPIPE, SIG_IGN);   /* a client gone mid-write: an error from the write, not the end of the core */
     signal(SIGHUP, SIG_IGN);
 #endif
-    L.in = yc_queue_new();
-    yc_core_out = yc_queue_new();   /* unused (no client in process), kept for the code that counts it */
-    uv_loop_init(&CORE.loop);
-    yc_sched_init(&CORE.loop);
-    yc_res_init();
-    yc_wire_on();
-    uv_async_init(&CORE.loop, &L.async, on_async);
-    uv_timer_init(&CORE.loop, &queue_timer);
-    uv_timer_init(&CORE.loop, &L.flush);
-    uv_timer_start(&L.flush, on_flush, 1000, 1000);
-    yc_appends_init(&CORE.loop);   /* K1: streamed text as one EV_APPEND a thread a loop turn */
-    yc_mcp_start();
+    core_setup();   /* (yc_core_out: the tray's events in the resident process; else unused, kept for the code that counts it) */
     char *endpoint = yc_core_endpoint(dir);
-    if (!yc_clients_listen(&CORE.loop, endpoint, tok, client_gone)) { fprintf(stderr, "ycode core: cannot listen on %s\n", endpoint); return 1; }
-    fprintf(stderr, "ycode core: pid %s on %s\n", pid, endpoint);
+    if (!yc_clients_listen(&CORE.loop, endpoint, tok, client_gone, with_inproc)) { fprintf(stderr, "ycode core: cannot listen on %s\n", endpoint); return 1; }
+    fprintf(stderr, "ycode core: pid %s on %s%s\n", pid, endpoint, with_inproc ? " (with the tray)" : "");
     free(endpoint); free(tpath); free(ppath); free(lock); free(run); free(dir);
+    return 0;
+}
+
+/* returns when it ends (complete quit, or lingering out) */
+int yc_core_serve(void) {
+    int rc = serve_prepare(false);
+    if (rc) return rc;
     core_main(NULL);
     return 0;
 }
+
+/* ---- the resident process (batch 11, docs/design/product/tray-resident.md): the core serving on a thread of its own
+ * (its loop as in process), the tray on the main thread a client in process (YC_LINK_RESIDENT). The core ending, for
+ * whatever reason (a complete quit, an update retiring it), is told to the tray as EV_LINK down: it ends too. ---- */
+static int resident_rc;
+
+static void resident_main(void *arg) {
+    core_main(arg);
+    yc_msg *m = yc_msg_new(EV_LINK);
+    m->i1 = YC_LINK_DOWN;
+    if (yc_queue_push(yc_core_out, m) && yc_core_wake) yc_core_wake();
+}
+
+static bool resident_start(yc_wake_fn wake) {
+    yc_core_wake = wake;
+    resident_rc = serve_prepare(true);
+    if (resident_rc) return false;
+    uv_thread_create(&L.thread, resident_main, NULL);
+    return true;
+}
+
+int yc_core_resident_status(void) { return resident_rc; }
+
+const yc_link_impl YC_LINK_RESIDENT = { resident_start, NULL, inproc_stop, inproc_send, inproc_take, inproc_stats, inproc_state, NULL };
 
 /* J11: in a turn where the person named roles, the agent's start_thread for one of them is answered here (allowed),
  * once per role named; the setting agents.namedNoAsk (on). ycode answering by the person's setting, not a mode of

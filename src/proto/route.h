@@ -5,6 +5,7 @@
 #ifndef YC_ROUTE_H
 #define YC_ROUTE_H
 #include "proto/msg.h"
+#include <stdbool.h>
 #include <stdint.h>
 
 #define YC_CLIENTS 16   /* clients at once; one more is refused at its hello (core/clients.c) */
@@ -19,7 +20,9 @@ enum {
     YC_AUD_ONE,         /* the client being greeted: its hello, its window's state */
 };
 
-int yc_audience(int kind);   /* YC_AUD_*; YC_AUD_NONE: not an event kind, or not in the table */
+int yc_audience(int kind);
+/* the tray, a client in the core's own process (batch 11): the kinds its menu shows, all others not sent to it */
+bool yc_audience_tray(int kind);   /* YC_AUD_*; YC_AUD_NONE: not an event kind, or not in the table */
 static inline uint32_t yc_client_bit(uint32_t id) { return id >= 1 && id <= YC_CLIENTS ? 1u << (id - 1) : 0; }
 
 #endif

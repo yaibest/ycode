@@ -48,7 +48,7 @@ static char *content(const char *exe) {
     yc_buf_puts(&b, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
                     "<plist version=\"1.0\">\n<dict>\n\t<key>Label</key>\n\t<string>dev.ycode.tray</string>\n\t<key>ProgramArguments</key>\n\t<array>\n\t\t<string>");
     xml(&b, exe);
-    yc_buf_puts(&b, "</string>\n\t</array>\n\t<key>RunAtLoad</key>\n\t<true/>\n\t<key>ProcessType</key>\n\t<string>Interactive</string>\n");
+    yc_buf_puts(&b, "</string>\n\t\t<string>--core</string>\n\t</array>\n\t<key>RunAtLoad</key>\n\t<true/>\n\t<key>ProcessType</key>\n\t<string>Interactive</string>\n");
     if (dd && *dd) {
         yc_buf_puts(&b, "\t<key>EnvironmentVariables</key>\n\t<dict>\n\t\t<key>YCODE_DATA_DIR</key>\n\t\t<string>");
         xml(&b, dd);
@@ -59,7 +59,7 @@ static char *content(const char *exe) {
     yc_buf_puts(&b, "[Desktop Entry]\nType=Application\nName=ycode\nNoDisplay=true\nX-GNOME-Autostart-enabled=true\nExec=");
     if (dd && *dd) { yc_buf_puts(&b, "env YCODE_DATA_DIR="); desktop_quote(&b, dd); yc_buf_puts(&b, " "); }
     desktop_quote(&b, exe);
-    yc_buf_puts(&b, "\n");
+    yc_buf_puts(&b, " --core\n");
 #endif
     return yc_buf_take(&b);
 }
@@ -86,7 +86,9 @@ bool yc_autostart_get(char **exe) {
         }
 #else
         const char *ex = strstr(all, "\nExec=");
-        const char *end = ex ? strchr(ex + 1, '\n') : NULL, *q = end ? end - 1 : NULL;
+        const char *end = ex ? strchr(ex + 1, '\n') : NULL;
+        if (end && end - ex > 8 && !strncmp(end - 7, " --core", 7)) end -= 7;   /* (its argument) */
+        const char *q = end ? end - 1 : NULL;
         if (q && *q == '"') {
             const char *open = q - 1;
             while (open > ex && !(*open == '"' && open[-1] != '\\')) open--;
@@ -125,7 +127,14 @@ bool yc_autostart_set(bool on, const char *exe) {
 void yc_autostart_follow(const char *exe) {
     char *have = NULL;
     if (!exe || !yc_autostart_get(&have)) return;
-    if (!have || strcmp(have, exe)) yc_autostart_set(true, exe);
+    bool args = false;   /* an entry of before batch 11 (ycode-tray, no argument) is written again too */
+    char *path = file_path();
+    size_t n = 0;
+    char *all = path ? yc_read_file(path, 64 << 10, &n) : NULL;
+    args = all && strstr(all, "--core");
+    free(all);
+    free(path);
+    if (!have || strcmp(have, exe) || !args) yc_autostart_set(true, exe);
     free(have);
 }
 #endif

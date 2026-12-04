@@ -92,6 +92,14 @@ enum {
     EV_SKILL_STAGED,   /* batch 8 J31: s1 the staged folder, s2 its name, s3 its SKILL.md (8 KB), s4 where it goes, i1 1 the
                           project's; blob its files "path \t 1 a script" a line each: to confirm (CMD_SKILL INSTALL / DISCARD). i2 1: an
                           update (s1 its name, s3 its diff, blob the files it changes): to confirm (UPDATE_APPLY) */
+    EV_RAISE,          /* batch 11: a second launch of the app asked (CMD_RAISE) for the window to come to the front, to the windows but
+                          the one that asked: s1 what it was started with ("--open-thread=N", "--open-settings"; NULL nothing) */
+    EV_BYE,            /* batch 11: the core ends for a complete quit a client asked for (CMD_QUIT): every client goes too, and
+                          does not start another core (to every client) */
+    EV_CLIENTS,        /* batch 11, the windows as the tray shows them (core/clients.c): i1 windows connected, i2 1 one went without
+                          saying goodbye (CMD_BYE) while the core was working (cleared when a window comes), i3 1 one does not
+                          answer (its pings late, or its window not taking what it is sent), ver that one's process id, seq the
+                          work going when one went (threads running, waiting, terminals busy) */
     EV_KINDS           /* not a kind: the count, for proto/route.c's table */
 };
 
@@ -154,7 +162,8 @@ enum {
     CMD_SUB,               /* the key (as EV_RES's), i3 YC_PRIO_* | RES_FRESH, ver the version the UI holds (0 none): subscribes, or
                               changes the priority. Answered with EV_RES: RES_SNAP, or RES_SAME when the UI's version is current */
     CMD_UNSUB,             /* the key: the UI does not use it any more */
-    CMD_HELLO,             /* i1 YC_PROTO_VERSION: the first command; EV_HELLO */
+    CMD_HELLO,             /* i1 YC_PROTO_VERSION: the first command; EV_HELLO. s2 the client's name ("local", "tray"; "raise": a
+                              second launch that only asks for CMD_RAISE: not greeted, not a window), i2 its process id */
     CMD_QUIT,
     CMD_SETTINGS_SET,      /* s1 a setting's key, s2 its value as JSON (NULL: back to its default), seq the client's own count;
                               EV_SETTINGS. The core keeps them, it reads only its own keys (core/settings.c) */
@@ -170,7 +179,8 @@ enum {
     CMD_THREAD_MARK,       /* thread, i1 YC_MARK_*, seq its value (pinned, archived: 0 / 1; snooze: until, Unix s, 0 none); EV_MARKS */
     CMD_TERM_DETACH,       /* thread the root, i3: this client stops getting the shell's output (it reads on into its ring; a
                               CMD_TERM_OPEN again attaches it, from the offset it holds) */
-    CMD_PING,              /* a client's link asks the core whether it still answers (ui/link_socket.c, each 5 s); EV_PONG */
+    CMD_PING,              /* a client's link asks the core whether it still answers (ui/link_socket.c, each 5 s); EV_PONG. i1 the
+                              seconds events have waited for its window to take them (0: none waits): a window stuck (core/clients.c) */
     CMD_AGENT_ACCOUNT,     /* i1 1: an account added: s1 the CLI's agent (Claude Code, Codex), s2 its name, s3 its config folder;
                               i1 2: a provider added or changed: s1 its entry, JSON {id (none: a new one), name, base, url, key
                               (none or empty: the one it has), wire, models_url, models}; i1 0: s1 a profile of agents.json
@@ -215,6 +225,8 @@ enum {
                               "good at", i2 may be called */
     CMD_STORAGE,           /* worktree step 6: i1 YC_STORE_*, ver a worktree's row, s1 a loose folder's path (TRASH), seq KEEP's value */
     CMD_BG_STOP,           /* thread, s1 a background task's id (EV_SUMMARY's lines; one marked stoppable): stopped by its agent (F5) */
+    CMD_BYE,               /* batch 11: the window goes (closed, not crashed); its connection ends after it (core/clients.c) */
+    CMD_RAISE,             /* batch 11: s1 as EV_RAISE's: the windows connected are asked to come to the front */
     /* new kinds go at the end (both enums): a core and a client of different builds number them the same (YC_PROTO_VERSION) */
 };
 

@@ -402,9 +402,12 @@ void ui_res_reconnected(bool new_epoch) {
     st.reconnects++;
 }
 
+int ui_res_hello_pid;   /* main.c: this process's id, for the tray's "Restart the window" (core/clients.c) */
+
 void ui_res_hello(void) {
     yc_msg *m = yc_msg_new(CMD_HELLO);
     m->i1 = YC_PROTO_VERSION;
+    m->i2 = ui_res_hello_pid;
     m->s2 = yc_strdup("local");   /* this computer's window: its state is kept as "window" (core/clients.c) */
     if (send_fn) send_fn(m); else yc_msg_free(m);
 }

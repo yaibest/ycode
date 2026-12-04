@@ -56,6 +56,7 @@ static ui_pref_def defs[PREF_COUNT] = {   /* const but for init: the self tests'
     [PREF_AUTO_CLOSE] = { "editor.autoClosePairs", PREF_SWITCH, 1, 0, 1, NULL },
     [PREF_CONTINUE_COMMENTS] = { "editor.continueComments", PREF_SWITCH, 1, 0, 1, NULL },
     [PREF_INLINE_BLAME] = { "git.inlineBlame", PREF_SWITCH, 1, 0, 1, NULL },
+    [PREF_TRAY_ICON] = { "app.trayIcon", PREF_SWITCH, 1, 0, 1, NULL },   /* the tray reads it (EV_SETTINGS) */
 };
 
 static struct {

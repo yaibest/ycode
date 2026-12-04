@@ -1539,7 +1539,6 @@ void model_apply(yc_msg *m) {
         ui_project *bp = model_project(b->project);
         if (bp) bp->bot = b->id;   /* (its EV_PROJECT came first, before the bot knew it) */
         ui_bot_arrived(b);
-        if (m->i3 & 2) ui_tray_ensure(false);   /* an automation on: the core stays, so a tray shows it (tray-resident.md) */
         break;
     }
     case EV_BOT_GONE:
@@ -1800,6 +1799,11 @@ void model_apply(yc_msg *m) {
         break;
     }
     case EV_TERM_EXIT: term_exited(m->thread, m->i3, m->seq, m->i1); break;
+    case EV_RAISE:   /* a second launch of the app: this window to the front, with what it was started for (main.c) */
+        M.raise = true;
+        yc_replace(&M.raise_args, m->s1);
+        break;
+    case EV_BYE: M.core_bye = true; break;   /* a complete quit (another client's): this window goes too (main.c) */
     case EV_LINK:   /* the link to the core went down or came back (ui/link_socket.c) */
         M.link_state = m->i1;
         if (m->i2) { ui_res_reconnected(false); term_reattach_all(); M.link_back_at = yc_now(); }   /* the hello went first */

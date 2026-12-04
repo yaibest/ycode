@@ -18,9 +18,21 @@ int yc_audience(int kind) {
         return YC_AUD_ATTACHED;
     case EV_AGENT_AUTH:
         return YC_AUD_ALL;
-    case EV_HELLO: case EV_UI_STATE: case EV_LINK: case EV_PONG:
+    case EV_BYE: case EV_CLIENTS:
+        return YC_AUD_ALL;
+    case EV_HELLO: case EV_UI_STATE: case EV_LINK: case EV_PONG: case EV_RAISE:
         return YC_AUD_ONE;
     default:
         return YC_AUD_NONE;
+    }
+}
+
+bool yc_audience_tray(int kind) {
+    switch (kind) {
+    case EV_THREAD: case EV_THREAD_GONE: case EV_STATUS: case EV_SUMMARY: case EV_MARKS: case EV_BOT: case EV_BOT_GONE:
+    case EV_SETTINGS: case EV_HELLO: case EV_BYE: case EV_CLIENTS:
+        return true;
+    default:
+        return false;
     }
 }

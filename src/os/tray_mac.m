@@ -64,6 +64,9 @@ void yc_tray_state(int state) {
     }
 }
 
+void yc_tray_show(bool shown) { if (item) item.visible = shown; }
+bool yc_tray_available(void) { return true; }
+
 void yc_tray_menu(const yc_tray_item *rows, int n) {
     @autoreleasepool {
         if (!item) return;

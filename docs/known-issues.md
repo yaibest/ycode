@@ -19,3 +19,11 @@
 | 希伯来文、阿拉伯文、泰文、天城文等需要整形的文字显示不对 | 字形都有了，缺的是 CUI 的整形（bidi、组合符号定位）；`CUI_TEXT_SHAPING` 是实验性的，还没在 ycode 里打开 |
 | PDF、Office 无法预览 | 用“用系统应用打开”兜底 |
 | Windows 只在 102windev 一台机器上跑过（2026-12-02 全量 258 通过 / 1 失败 / 6 跳过，剩下两项偶发，见 `docs/testing.md`）；Linux 只在 arm64 的 Xvfb 里跑过第一个自测场景，另外能在 Docker（AlmaLinux 8）里构建、跑单元测试并打出 x64 和 arm64 的包 | Windows 的偶发项待查；npm 的 `.cmd` 垫片已能解析后直接启动（L4，`base/cmdshim.c`，见 `docs/platform.md`） |
+
+## 桌面常驻（第 11 批，2026-12-04）
+
+- Linux 的托盘（StatusNotifierItem，计划第 8 步）没做：要自己实现 D-Bus 协议的客户端（没有许可证合适的可以 vendored 的库，libdbus 是 AFL/GPL、sd-bus 是 LGPL），这里也没有 Linux 机器能验证。现在 Linux 上 `yc_tray_available` 为假：窗口默认用进程内 core，关窗口即全部退出；`ycode --core` 是纯 core。
+- macOS 上托盘的系统通知只在 app 包里有（`notify_mac.m` 的要求）；开发构建窗口异常退出时只有菜单行和警告图标。
+- “窗口无响应”的判定（事件等了 30 s 没取走）在原生模态框（文件选择框）开着很久时可能误报；没实测过。
+- Windows 的常驻进程（托盘在 core 进程里）只做了交叉语法检查，没在 102windev 上跑过。
+

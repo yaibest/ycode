@@ -50,6 +50,7 @@ enum {
     PREF_AUTO_CLOSE,        /* editor.autoClosePairs: a bracket or quote typed puts its closer after the caret; on */
     PREF_CONTINUE_COMMENTS, /* editor.continueComments: Return in a line comment starts the next line with it; on */
     PREF_INLINE_BLAME,      /* git.inlineBlame: after the caret's line, who changed it last (git blame); on */
+    PREF_TRAY_ICON,         /* app.trayIcon: the resident process's icon in the menu bar; off, the process stays (ui/tray/tray.c reads it) */
     PREF_COUNT
 };
 

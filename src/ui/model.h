@@ -353,6 +353,9 @@ typedef struct {
     bool diff_loading;            /* nothing to show yet */
     const char *diff_error;       /* the copy's reason (not a repository), or NULL */
     bool quit_all;                /* "Quit completely": the window goes and the core with it (main.c) */
+    bool core_bye;                /* EV_BYE: the core ends for a complete quit another client asked for; this window goes too */
+    bool raise;                   /* EV_RAISE: a second launch asked for this window (main.c brings it to the front) */
+    char *raise_args;             /* what that launch was started with (--open-thread=N, --open-settings), NULL none */
     int link_state;               /* the link to the core (proto/link.h YC_LINK_*), from EV_LINK; 0 in process too until told */
     double link_back_at;          /* when it last came back (yc_now) */
     bool git_busy;

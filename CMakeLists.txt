@@ -57,17 +57,17 @@ set(YC_OS_CORE src/os/env.c src/os/proc.c)   # (daemon_*.c: both the core and th
 set(YC_OS_UI src/os/sysfont_lang.c)
 if(WIN32)
     list(APPEND YC_OS_CORE src/os/win32.c src/os/proc_win.c src/os/pty_win.c src/os/trash_win.c src/os/daemon_win.c src/os/perms_other.c src/os/copy_win.c)
-    list(APPEND YC_OS_UI src/os/wake_win.c src/os/sysfont_win.c src/os/filemap_win.c src/os/locale_win.c src/os/notify_other.c src/os/autostart_win.c src/os/menubar_other.c)
+    list(APPEND YC_OS_UI src/os/wake_win.c src/os/sysfont_win.c src/os/filemap_win.c src/os/locale_win.c src/os/notify_other.c src/os/autostart_win.c src/os/menubar_other.c src/os/tray_win.c)
 elseif(APPLE)
     list(APPEND YC_OS_CORE src/os/proc_posix.c src/os/pty_posix.c src/os/trash_mac.m src/os/daemon_posix.c src/os/perms_mac.c src/os/copy_posix.c)
-    list(APPEND YC_OS_UI src/os/wake_mac.m src/os/sysfont_mac.c src/os/filemap_posix.c src/os/locale_mac.c src/os/notify_mac.m src/os/autostart_posix.c src/os/menubar_mac.m)
+    list(APPEND YC_OS_UI src/os/wake_mac.m src/os/sysfont_mac.c src/os/filemap_posix.c src/os/locale_mac.c src/os/notify_mac.m src/os/autostart_posix.c src/os/menubar_mac.m src/os/tray_mac.m)
 else()
     list(APPEND YC_OS_CORE src/os/proc_posix.c src/os/pty_posix.c src/os/trash_posix.c src/os/daemon_posix.c src/os/perms_other.c src/os/copy_posix.c)
     if(CUI_PLATFORM STREQUAL "x11" OR NOT CUI_PLATFORM OR CUI_PLATFORM STREQUAL "auto")
-        list(APPEND YC_OS_UI src/os/wake_x11.c src/os/sysfont_fc.c src/os/filemap_posix.c src/os/locale_posix.c src/os/notify_other.c src/os/autostart_posix.c src/os/menubar_other.c)
+        list(APPEND YC_OS_UI src/os/wake_x11.c src/os/sysfont_fc.c src/os/filemap_posix.c src/os/locale_posix.c src/os/notify_other.c src/os/autostart_posix.c src/os/menubar_other.c src/os/tray_other.c)
         set(YCODE_X11_WAKE ON)
     else()
-        list(APPEND YC_OS_UI src/os/wake_other.c src/os/sysfont_fc.c src/os/filemap_posix.c src/os/locale_posix.c src/os/notify_other.c src/os/autostart_posix.c src/os/menubar_other.c)
+        list(APPEND YC_OS_UI src/os/wake_other.c src/os/sysfont_fc.c src/os/filemap_posix.c src/os/locale_posix.c src/os/notify_other.c src/os/autostart_posix.c src/os/menubar_other.c src/os/tray_other.c)
     endif()
 endif()
 # core: the server side, on the core thread and its pool (never CUI)
@@ -81,6 +81,12 @@ set(YC_CORE
     src/core/fs/files.c src/core/fs/watch.c src/core/fs/backup.c src/core/fs/themes.c src/core/fs/attach.c src/core/fs/search.c src/core/fs/format.c src/core/fs/formatters.c src/core/fs/checkers.c src/core/fs/refs.c src/core/fs/perms.c
     src/core/term/termhost.c src/core/term/runconfig.c)
 # ui: the client, on the UI thread
+# the tray's icon (packaging/icons/tray), 36 x 36 RGBA, as C arrays: the resident process's menu bar item (ui/tray/tray.c)
+foreach(icon template color)
+    file(READ ${CMAKE_CURRENT_SOURCE_DIR}/packaging/icons/tray/${icon}.rgba hex HEX)
+    string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," arr "${hex}")
+    file(WRITE ${CMAKE_BINARY_DIR}/tray_${icon}.c "const unsigned char yc_tray_${icon}[] = {${arr}};\n")
+endforeach()
 set(YC_UI
     src/proto/link.c src/ui/link_socket.c   # the link's dispatch: it names both kinds (the core's in process, the UI's socket), so only the app has it
     src/ui/main.c src/ui/model.c src/ui/res.c src/ui/actions.c src/ui/session.c src/ui/keys.c src/ui/view.c src/ui/settings.c
@@ -94,6 +100,7 @@ set(YC_UI
     src/ui/views/branches.c src/ui/views/searchview.c src/ui/views/picker.c src/ui/views/settingsview.c src/ui/views/providerview.c src/ui/views/permsview.c src/ui/views/diagram.c
     src/ui/editor/editor.c src/ui/editor/find.c src/ui/editor/fold.c src/ui/editor/park.c src/ui/editor/edmenu.c src/ui/editor/analysis.c src/ui/editor/complete.c src/ui/editor/suggest.c src/ui/editor/links.c src/ui/editor/typing.c src/ui/editor/blame.c src/ui/editor/docsync.c src/ui/editor/nav.c src/ui/editor/mdpreview.c
     src/ui/term/term.c src/ui/term/termpanel.c
+    src/ui/tray/tray.c ${CMAKE_BINARY_DIR}/tray_template.c ${CMAKE_BINARY_DIR}/tray_color.c   # the resident process's tray (`ycode --core`)
     src/ui/test/selftest.c src/ui/test/bench.c)
 
 # the core as built (tests/fuzz builds it again with the agent transport replaced), and the rest
@@ -132,49 +139,12 @@ set_target_properties(ycode PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
 target_include_directories(ycode PRIVATE src third_party/wuffs third_party/cui/third_party)   # (stb_image_write: media/pngwrite.c)
 target_compile_definitions(ycode PRIVATE YCODE_VERSION_TEXT="${PROJECT_VERSION}")
 target_link_libraries(ycode PRIVATE cui::cui uv_a yyjson ycode_sqlite ghostty_vt)
-# ycode-tray (docs/design/product/tray-resident.md): the menu bar item, a small program of its own: base, proto, os, the
-# interface's text and the socket link; no CUI. Its icon's pixels made into C arrays here.
-foreach(icon template color)
-    file(READ ${CMAKE_CURRENT_SOURCE_DIR}/packaging/icons/tray/${icon}.rgba hex HEX)
-    string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," arr "${hex}")
-    file(WRITE ${CMAKE_BINARY_DIR}/tray_${icon}.c "const unsigned char yc_tray_${icon}[] = {${arr}};\n")
-endforeach()
-set(YC_TRAY src/ui/tray/tray.c src/ui/link_socket.c src/ui/lang/tr.c src/ui/lang/tr_table.c ${YC_BASE} ${YC_PROTO}
-    ${CMAKE_BINARY_DIR}/tray_template.c ${CMAKE_BINARY_DIR}/tray_color.c)
-if(WIN32)
-    list(APPEND YC_TRAY src/os/win32.c src/os/daemon_win.c src/os/autostart_win.c src/os/tray_win.c src/os/locale_win.c src/os/env.c src/os/proc.c src/os/proc_win.c)
-elseif(APPLE)
-    list(APPEND YC_TRAY src/os/daemon_posix.c src/os/autostart_posix.c src/os/tray_mac.m src/os/locale_mac.c)
-else()
-    list(APPEND YC_TRAY src/os/daemon_posix.c src/os/autostart_posix.c src/os/tray_other.c src/os/locale_posix.c)
-endif()
 if(APPLE)
     set_source_files_properties(src/os/tray_mac.m PROPERTIES COMPILE_FLAGS "-fobjc-arc")   # its menus built again and again: ARC frees them
     set_source_files_properties(src/os/menubar_mac.m PROPERTIES COMPILE_FLAGS "-fobjc-arc")   # (its menus built again too)
 endif()
-add_executable(ycode-tray ${YC_TRAY})
-if(WIN32)
-    target_sources(ycode-tray PRIVATE packaging/windows/ycode.manifest)
-endif()
-set_target_properties(ycode-tray PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
-target_include_directories(ycode-tray PRIVATE src)
-target_link_libraries(ycode-tray PRIVATE uv_a yyjson)
-if(APPLE)
-    target_link_libraries(ycode-tray PRIVATE "-framework Cocoa")
-elseif(WIN32)
-    target_link_libraries(ycode-tray PRIVATE advapi32 user32 gdi32 shell32)
-endif()
 if(WIN32)   # no console window when started from Explorer or at login; main() kept. Output a parent redirects still comes
-    target_link_options(ycode-tray PRIVATE /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup)
     target_link_options(ycode PRIVATE /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup)
-endif()
-if(YCODE_ASAN)
-    target_compile_options(ycode-tray PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
-    target_link_options(ycode-tray PRIVATE -fsanitize=address,undefined)
-endif()
-add_dependencies(ycode ycode-tray)   # (the window starts it: built with it)
-if(APPLE)   # beside the window's program, in the bundle too (Contents/MacOS): ui_tray_exe finds it there
-    add_custom_command(TARGET ycode POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:ycode-tray> $<TARGET_FILE_DIR:ycode>/ycode-tray)
 endif()
 
 if(APPLE)
@@ -187,7 +157,7 @@ elseif(UNIX)
         target_compile_definitions(ycode PRIVATE YCODE_X11_WAKE)
     endif()
 elseif(WIN32)
-    target_link_libraries(ycode PRIVATE shell32)   # trash_win.c: the Recycle Bin, Explorer
+    target_link_libraries(ycode PRIVATE shell32 user32 gdi32 advapi32)   # trash_win.c: the Recycle Bin, Explorer; tray_win.c, autostart_win.c
 endif()
 if(CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
     target_compile_options(ycode PRIVATE -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers)

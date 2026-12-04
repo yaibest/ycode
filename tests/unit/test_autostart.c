@@ -17,15 +17,28 @@ void test_autostart(void) {
     unsetenv("XDG_CONFIG_HOME");
     char *exe = NULL;
     CHECK(!yc_autostart_get(&exe) && !exe);
-    CHECK(yc_autostart_set(true, "/Apps/My Tools & Co/ycode-tray"));
-    CHECK(yc_autostart_get(&exe) && exe && !strcmp(exe, "/Apps/My Tools & Co/ycode-tray"));
+    CHECK(yc_autostart_set(true, "/Apps/My Tools & Co/ycode"));
+    CHECK(yc_autostart_get(&exe) && exe && !strcmp(exe, "/Apps/My Tools & Co/ycode"));
     free(exe);
-    yc_autostart_follow("/Applications/ycode.app/Contents/MacOS/ycode-tray");   /* moved: written for the new place */
-    CHECK(yc_autostart_get(&exe) && exe && !strcmp(exe, "/Applications/ycode.app/Contents/MacOS/ycode-tray"));
+    yc_autostart_follow("/Applications/ycode.app/Contents/MacOS/ycode");   /* moved: written for the new place */
+    CHECK(yc_autostart_get(&exe) && exe && !strcmp(exe, "/Applications/ycode.app/Contents/MacOS/ycode"));
     free(exe);
+    {   /* it starts the resident process: `ycode --core` */
+        char *path = yc_printf("%s/%s", home,
+#ifdef __APPLE__
+                               "Library/LaunchAgents/dev.ycode.tray.plist");
+#else
+                               ".config/autostart/ycode-tray.desktop");
+#endif
+        size_t n = 0;
+        char *all = yc_read_file(path, 1 << 16, &n);
+        CHECK(all && strstr(all, "--core"));
+        free(all);
+        free(path);
+    }
     CHECK(yc_autostart_set(false, NULL) && !yc_autostart_get(NULL));
     CHECK(yc_autostart_set(false, NULL));   /* off again: still fine */
-    yc_autostart_follow("/x/ycode-tray");   /* off: following does not turn it on */
+    yc_autostart_follow("/x/ycode");   /* off: following does not turn it on */
     CHECK(!yc_autostart_get(NULL));
     if (keep) setenv("HOME", keep, 1); else unsetenv("HOME");
     if (keep_xdg) setenv("XDG_CONFIG_HOME", keep_xdg, 1);

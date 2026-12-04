@@ -90,6 +90,8 @@ static HICON icon_for(int state) {
     return make_icon(px, px_w, px_h);
 }
 
+static bool icon_shown = true;   /* the setting "show in the menu bar": off, no icon (the process stays) */
+
 static void icon_add(void) {
     NOTIFYICONDATAW nd;
     memset(&nd, 0, sizeof nd);
@@ -134,7 +136,7 @@ static LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     }
     if (msg == WM_TRAY_WAKE) { if (on_wake) on_wake(); return 0; }
     if (msg == WM_TRAY_STOP) { PostQuitMessage(0); return 0; }
-    if (taskbar_created && msg == taskbar_created) { icon_add(); return 0; }   /* Explorer started again */
+    if (taskbar_created && msg == taskbar_created) { if (icon_shown) icon_add(); return 0; }   /* Explorer started again */
     return DefWindowProcW(h, msg, wp, lp);
 }
 
@@ -178,6 +180,20 @@ void yc_tray_state(int state) {
     if (icon) DestroyIcon(icon);
     icon = next;
 }
+
+void yc_tray_show(bool shown) {
+    if (!win || shown == icon_shown) return;
+    icon_shown = shown;
+    if (shown) { icon_add(); return; }
+    NOTIFYICONDATAW nd;
+    memset(&nd, 0, sizeof nd);
+    nd.cbSize = sizeof nd;
+    nd.hWnd = win;
+    nd.uID = 1;
+    Shell_NotifyIconW(NIM_DELETE, &nd);
+}
+
+bool yc_tray_available(void) { return true; }
 
 void yc_tray_menu(const yc_tray_item *items, int n) {
     for (int i = 0; i < nrows; i++) { free(rows[i].label); free(rows[i].detail); }
