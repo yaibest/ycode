@@ -803,6 +803,11 @@ int ui_chat_test_asks_answered(void) { return asks_answered; }
 
 static unsigned card_frames;   /* self test: frames the card was built in */
 unsigned ui_chat_test_card_frames(void) { return card_frames; }
+static cui_rect card_rect, card_area, card_body;   /* self test: as laid out last frame */
+#define ASK_CARD_SHARE 0.5f    /* the request card's most of the pane (the conversation and all under it): its body scrolls past it */
+#define ASK_CARD_CHROME 100.0f /* the card's parts outside the body: its padding, the kind's row, the buttons and the gaps */
+#define ASK_BODY_MIN 72.0f     /* the body's least, in a pane too low for its share: a few lines of the command */
+void ui_chat_test_card_fit(cui_rect *card, cui_rect *area, cui_rect *body) { *card = card_rect; *area = card_area; *body = card_body; }
 
 /* the request as the card shows it, from the summary's title and detail (EV_SUMMARY) and its tool's row */
 typedef struct {
@@ -1070,15 +1075,23 @@ static void ask_card(cui_ctx *ui, ui_thread *t, bool focused) {
                 kit_text(ui, more, .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
             }
         }
-        ui_tool_summary ts;   /* the reason: the agent's own; else its words for the command */
-        bool summed = v.tool && ui_tool_sum(t, v.tool, &ts);
-        if (v.reason[0]) kit_text(ui, v.reason, .fill = true);
-        else if (summed && ts.about && *ts.about) kit_text(ui, ts.about, .fill = true);
-        if (summed && ui_tool_ask_body(ui, t, v.tool)) {}   /* the command whole, or the diffs to allow */
-        else if (v.object[0])
-            cui_box(ui, .width = CUI_FILL, .pad_x = 10, .pad_y = 7, .radius = 6, .bg = ui_over(p->popup_bg, p->hover)) {
-                kit_text(ui, v.object, .small = true, .mono = true, .tone = KIT_TONE_MUTED, .fill = true, .anywhere = true);
-            }
+        /* the reason and the command (or the diffs) in a scroll area as tall as they are, at most what leaves the card
+         * ASK_CARD_SHARE of the pane: a long command scrolls in it, the kind and the buttons stay seen */
+        float most = (t->pane_h > 0 ? t->pane_h : 600) * ASK_CARD_SHARE - ASK_CARD_CHROME;
+        if (most < ASK_BODY_MIN) most = ASK_BODY_MIN;
+        float had = cui_scroll_get(ui, "ask-body").content_h;
+        cui_scroll(ui, .id = "ask-body", .width = CUI_FILL, .height = CUI_PX(had > 0 && had < most ? had : most), .gap = 10) {
+            ui_tool_summary ts;   /* the reason: the agent's own; else its words for the command */
+            bool summed = v.tool && ui_tool_sum(t, v.tool, &ts);
+            if (v.reason[0]) kit_text(ui, v.reason, .fill = true);
+            else if (summed && ts.about && *ts.about) kit_text(ui, ts.about, .fill = true);
+            if (summed && ui_tool_ask_body(ui, t, v.tool)) {}   /* the command whole, or the diffs to allow */
+            else if (v.object[0])
+                cui_box(ui, .width = CUI_FILL, .pad_x = 10, .pad_y = 7, .radius = 6, .bg = ui_over(p->popup_bg, p->hover)) {
+                    kit_text(ui, v.object, .small = true, .mono = true, .tone = KIT_TONE_MUTED, .fill = true, .anywhere = true);
+                }
+        }
+        card_body = cui_get_rect(ui, cui_make_id(ui, "ask-body"));
         cui_row(ui, .width = CUI_FILL, .gap = 8, .justify = CUI_JUSTIFY_END, .align = CUI_ALIGN_CENTER) {
             if (reject >= 0 && wbutton_keys(ui, "ask-reject", o[reject].name, "Esc", false)) chosen = o[reject].id;
             if (allow >= 0 && wbutton_keys(ui, "ask-allow", o[allow].name, "\xe2\x86\xb5", true)) chosen = o[allow].id;
@@ -1088,6 +1101,7 @@ static void ask_card(cui_ctx *ui, ui_thread *t, bool focused) {
                 }
         }
     }
+    card_rect = cui_get_rect(ui, cui_make_id(ui, "ask-card"));
     cui_pop_id(ui);
     /* the keys, while the keyboard is nobody else's (no field, no editor, no menu has it) */
     if (focused && !chosen && !menu_open && !cui_wants_keyboard(ui)) {
@@ -2448,6 +2462,7 @@ void ui_conversation_of(cui_ctx *ui, ui_thread *t, bool focused) {
         if (focused && self == t) chat_find(ui, t);   /* F3: ⌘F, the conversation's own words */
         cui_rect area = cui_get_rect(ui, cui_make_id(ui, "chat-area"));   /* (last frame's) */
         float area_w = area.w;
+        if (focused) card_area = area;   /* (self test) */
         self->pane_h = area.h;   /* the composer's and the tray's room are parts of it, not of the conversation they squeeze */
         static float full_w;   /* the area's width as it was with the conversation in it: the panel over it keeps it (else it shrinks) */
         bool over = subv && area_w > 0 && (full_w > 0 ? full_w : area_w) < SUB_SIDE_MIN;

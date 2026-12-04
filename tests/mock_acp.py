@@ -124,12 +124,18 @@ def run_prompt(rid, sid, text):
         path = os.path.join(cwd, "mock-output.txt")
         old = open(path).read() if os.path.exists(path) else None
         write["content"] = [{"type": "diff", "path": path, "oldText": old, "newText": (old or "") + "hello from the mock agent\n"}]
+    if "long ask" in text:   # the request is a long command: paths with no break in them, many lines (selftest ASKLONG)
+        long_path = "/private/tmp/claude-501/" + "-Volumes-WorkSpace-Projects-Idea-ycode--worktrees-t19" * 3 + "/scratchpad/editing_fix.py"
+        cmd = "python3 " + long_path + " && cd " + long_path + " && " + " && ".join("sed -i '' 's#src/syntax/suggest.c src/syntax/symbols.c#src/syntax/x%d.c#' CMakeLists.txt" % k for k in range(40))
+        # "unmatched": the request's title is not its tool's (as Claude Code's can be): the card shows the title's command
+        write = {"sessionUpdate": "tool_call", "toolCallId": tc, "title": ("run: " if "unmatched" in text else "Bash: ") + cmd, "kind": "execute",
+                 "status": "pending", "rawInput": {"command": cmd}}
     update(sid, write)
     if CONFIG[0]["currentValue"] == "auto":
         allowed = True
     else:
         res, err = request("session/request_permission", {"sessionId": sid,
-            "toolCall": {"toolCallId": tc, "title": "write: mock-output.txt"},
+            "toolCall": {"toolCallId": tc, "title": "Bash: " + write["title"][5:] if "unmatched" in text else write["title"]},
             "options": [{"optionId": "allow", "name": "Allow once", "kind": "allow_once"},
                         {"optionId": "always", "name": "Always allow", "kind": "allow_always"},
                         {"optionId": "reject", "name": "Reject", "kind": "reject_once"}]})

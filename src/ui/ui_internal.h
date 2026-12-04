@@ -321,8 +321,9 @@ void ui_provider_test_add(const char *value);
 void ui_provider_test_add_dialog(const char *value);
 bool ui_file_row(cui_ctx *ui, const char *path, const char *query, bool selected);   /* picker.c: quick open's row of a file; clicked */
 void ui_composer_test_agent_menu(void);             /* the composer's agent menu opened next frame */
-void ui_thread_list_test_running(int64_t thread);
-void ui_threadpage_test_fit(cui_rect *close, cui_rect *card);   /* C's panel: its close button and the card, last laid out */   /* that thread's row drawn as running (0 none) */
+void ui_thread_list_test_running(int64_t thread);   /* that thread's row drawn as running (0 none) */
+void ui_threadpage_test_fit(cui_rect *close, cui_rect *card);   /* C's panel: its close button and the card, last laid out */
+cui_rect ui_threadpage_test_page(void);   /* C's page beside the panel, last laid out */
 void ui_agent_test_edit(const char *id);            /* the Agents page's settings dialog of that agent (NULL: a new ACP one) */
 void ui_agent_test_new(const char *name, const char *command, const char *args);   /* a custom ACP agent saved */
 void ui_agent_test_switch(const char *id);          /* its switch flipped */   /* the add-a-model dialog open with that id typed */
@@ -712,6 +713,7 @@ int ui_git_test_tree_row(const char *path);
 void ui_palette_open(cui_ctx *ui);   /* picker.c: ⇧⌘P, the picker on its commands */
 void ui_menubar_frame(cui_ctx *ui);   /* picker.c: the commands as macOS menus (L7), a pick run; each frame */
 unsigned ui_chat_test_card_frames(void);                 /* chat.c, self test: frames the request card was built in */
+void ui_chat_test_card_fit(cui_rect *card, cui_rect *area, cui_rect *body);   /* chat.c, self test: the request card, the conversation's area, the card's scrolled body (last laid out) */
 int ui_chat_test_asks_answered(void);                    /* requests answered from the card */
 const char *ui_chat_test_group(int *built);             /* the last tool run's row as built; runs built last frame */
 const char *ui_chat_test_idle(void);
