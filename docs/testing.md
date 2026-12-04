@@ -97,6 +97,26 @@ core 的车道（`RK_STATS`）：GIT 车道排队 p95 512 ms，第一次最长 1
 
 `memory` 基准在同一个提交上来回跳两种值：约 124 MB 和约 143 MB，第一个提交（35aa14f）和现在（c8cf772）都一样，所以不是哪次改动加的。`YCODE_BENCH_HOLD=<秒>` 让基准量完后停住，用 `footprint -p <pid>` 看分类（脚本在 `tmp/k10/foot.sh`，不进版本管理）：差别全在 **IOSurface**（36 MB 对 55 MB），malloc（17–19 MB）、显卡自己的 50 MB、映射的文件都一样。多出来的正好是两块窗口大小的面（900×700 点、2 倍缩放：1800×1400×4 字节 ≈ 9.6 MB 一块），是系统的 drawable 池有时多留的缓冲，属于固定开销，不压。预算 150 MB 按高的那种算；以后要看随数据增长的部分，看 `footprint` 里的 MALLOC 各项，不看总数。
 
+## 常驻进程的内存（2026-12-04，第 11 批）
+
+托盘和 core 常驻要付多少。Release（`build-bench/`），`proc_pid_rusage` 每 0.1 s 采样；RSS 含共享框架页，footprint 是系统计入的私有内存：
+
+| 进程 | RSS | footprint |
+|---|---|---|
+| core 单独（空数据目录） | 12.8 MB | 4.5 MB |
+| core（与真实托盘并存） | 12.6 MB | 4.2 MB |
+| core（socket 模式，4 个 agent 流式 + 真实数据） | 14.7 MB | 5.8 MB |
+| 托盘（`YCODE_TRAY_TEST`，无图标） | 10.1 MB | 2.5 MB |
+| 托盘（真实菜单栏图标） | 45.8 MB | 12.4 MB |
+| 窗口（`busy`，4 个 agent 流式，隐藏窗口） | 中位 97.2、峰值 134.9 MB | 中位 118.8、峰值 196.0 MB |
+
+- core 常驻 4–6 MB footprint，可以默认常驻；600 s 的空闲退出只留给无托盘、无头的场景。
+- 托盘带上 AppKit 菜单栏项后 footprint 12.4 MB（RSS 45.8 MB，几乎全是共享框架页），比 core 大；`tray-resident.md` 里“托盘是几 MB 的小进程”只在无图标的 2.5 MB 上成立。
+- 分开两个进程合计 16.6 MB footprint、58.4 MB RSS。第 11 批把托盘并进 core 进程，省一份基础库、一个进程和一条 IPC；合并后的数字要实现后再量。
+- 窗口从 37 MB（`bench.sh memory`，空闲、开着 10 万行文件）到 119 MB 中位、196 MB 峰值（4 个 agent 流式）：窗口进程不能当常驻进程。
+- 序列化（进程内 + `YCODE_WIRE=1`，只算编解码，不含套接字读写和内核拷贝）：4 agent 流式帧 p95 0.13 → 0.24 ms；1 万条会话打开 38 → 40 ms、滚动 p95 0.43 → 0.81 ms；4 万行终端帧 p95 0.09 → 0.17 ms。走内存只省 0.1–0.4 ms/帧，所以不做“窗口与 core 同进程”。
+- 测量脚本不在版本管理里（`/tmp/yc-proc-measure2.sh`）；macOS 沙箱禁止 `bind` 套接字，要在普通终端跑。
+
 ## 在 Windows 上跑（102windev，2026-12-01，第 7 批线 C）
 
 - 构建见 `docs/platform.md` 的“Windows 实机”。跑测试用 Git for Windows 的 bash：`tests/windows/run-on-windows.sh`（拷到那台机器的 `~` 下）设 `TMPDIR` 为 Windows 写法的路径、`YCODE_TEST_PYTHON` 为 Miniconda 的 `python.exe`（`python3` 在那里是应用商店的占位程序），再调 `tests/run.sh build/Debug/ycode.exe`；单个场景用 `tests/windows/selftest-on-windows.sh`（照 `tmp/st.sh`）。经 ssh 起的窗口是隐藏的，截图正常（`YCODE_SHOT_DIR`），所以**不需要桌面会话或计划任务**。
