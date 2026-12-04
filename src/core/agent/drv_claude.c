@@ -505,38 +505,23 @@ static void on_can_use_tool(yc_thread *t, const char *request_id, yyjson_val *re
     char *token = yyjson_mut_write(tok, 0, NULL);
     yyjson_mut_doc_free(tok);
 
+    if (tool && !strcmp(tool, "AskUserQuestion")) {   /* questions to the person: the form (Claude Code takes typed answers too) */
+        yc_ev_question(t, yyjson_obj_get(input, "questions"), true, token);
+        free(token);
+        return;
+    }
     yyjson_mut_doc *od = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *opts = yyjson_mut_arr(od);
-    char *title = NULL;
-    if (tool && !strcmp(tool, "AskUserQuestion")) {
-        /* a question to the user: its choices become the options (first question only) */
-        yyjson_val *q = yyjson_arr_get_first(yyjson_obj_get(input, "questions"));
-        title = yc_strdup(yc_jstr(q, "question") ? yc_jstr(q, "question") : YC_T("core-question"));
-        size_t i, n;
-        yyjson_val *o;
-        yyjson_arr_foreach(yyjson_obj_get(q, "options"), i, n, o) {
-            const char *label = yc_jstr(o, "label");
-            if (!label) continue;
-            yyjson_mut_val *x = yyjson_mut_obj(od);
-            char *oid = yc_printf("answer:%s", label);
-            yyjson_mut_obj_add_strcpy(od, x, "optionId", oid);
-            yyjson_mut_obj_add_strcpy(od, x, "name", label);
-            yyjson_mut_obj_add_str(od, x, "kind", "allow_once");
-            yyjson_mut_arr_append(opts, x);
-            free(oid);
-        }
-    } else {
-        title = tool_title(t, tool, input);
-        static const char *base[][3] = { { "allow", YC_T("core-allow-once"), "allow_once" }, { "always", YC_T("core-always-allow"), "allow_always" },
-                                              { "deny", YC_T("core-reject"), "reject_once" } };
-        for (int i = 0; i < 3; i++) {
-            if (i == 1 && !yyjson_arr_size(sugg)) continue;   /* "always" needs a rule the agent suggested */
-            yyjson_mut_val *x = yyjson_mut_obj(od);
-            yyjson_mut_obj_add_str(od, x, "optionId", base[i][0]);
-            yyjson_mut_obj_add_str(od, x, "name", base[i][1]);
-            yyjson_mut_obj_add_str(od, x, "kind", base[i][2]);
-            yyjson_mut_arr_append(opts, x);
-        }
+    char *title = tool_title(t, tool, input);
+    static const char *base[][3] = { { "allow", YC_T("core-allow-once"), "allow_once" }, { "always", YC_T("core-always-allow"), "allow_always" },
+                                          { "deny", YC_T("core-reject"), "reject_once" } };
+    for (int i = 0; i < 3; i++) {
+        if (i == 1 && !yyjson_arr_size(sugg)) continue;   /* "always" needs a rule the agent suggested */
+        yyjson_mut_val *x = yyjson_mut_obj(od);
+        yyjson_mut_obj_add_str(od, x, "optionId", base[i][0]);
+        yyjson_mut_obj_add_str(od, x, "name", base[i][1]);
+        yyjson_mut_obj_add_str(od, x, "kind", base[i][2]);
+        yyjson_mut_arr_append(opts, x);
     }
     yyjson_mut_doc_set_root(od, opts);
     char *options = yyjson_mut_write(od, 0, NULL);
@@ -947,16 +932,25 @@ static void drv_answer(yc_thread *t, yc_item *it, const char *option) {
     if (!rid) { yyjson_doc_free(td); return; }
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *res = yyjson_mut_obj(d);
-    bool allow = option && strcmp(option, "deny");
+    bool allow = option && strcmp(option, "deny");   /* (YC_QUESTION_SKIP is "deny": a question not answered) */
     if (allow) {
         yyjson_mut_obj_add_str(d, res, "behavior", "allow");
         yyjson_mut_val *input = yyjson_val_mut_copy(d, yyjson_obj_get(tok, "input"));
-        if (!strncmp(option, "answer:", 7)) {
-            /* AskUserQuestion: the chosen label answers the first question */
-            yyjson_val *q = yyjson_arr_get_first(yyjson_obj_get(yyjson_obj_get(tok, "input"), "questions"));
+        yyjson_doc *ad = yc_question_answers(it, option);
+        if (ad) {   /* AskUserQuestion: each question (its text the id) to its answer, several joined by ", " as Claude Code does */
             yyjson_mut_val *answers = yyjson_mut_obj(d);
-            if (yc_jstr(q, "question")) yyjson_mut_obj_add_strcpy(d, answers, yc_jstr(q, "question"), option + 7);
+            size_t i, n, j, m;
+            yyjson_val *k, *v, *x;
+            yyjson_obj_foreach(yyjson_doc_get_root(ad), i, n, k, v) {
+                yc_buf b = { 0 };
+                if (yyjson_is_str(v)) yc_buf_puts(&b, yyjson_get_str(v));
+                yyjson_arr_foreach(v, j, m, x) if (yyjson_is_str(x)) { if (b.len) yc_buf_puts(&b, ", "); yc_buf_puts(&b, yyjson_get_str(x)); }
+                char *one = yc_buf_take(&b);
+                yyjson_mut_obj_add(answers, yyjson_mut_strcpy(d, yyjson_get_str(k)), yyjson_mut_strcpy(d, one));
+                free(one);
+            }
             yyjson_mut_obj_add_val(d, input, "answers", answers);
+            yyjson_doc_free(ad);
         }
         yyjson_mut_obj_add_val(d, res, "updatedInput", input ? input : yyjson_mut_obj(d));   /* required before CLI 2.1.207 */
         if (!strcmp(option, "always")) yyjson_mut_obj_add_val(d, res, "updatedPermissions", yyjson_val_mut_copy(d, yyjson_obj_get(tok, "suggestions")));

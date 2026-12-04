@@ -454,6 +454,12 @@ void yc_ev_background(yc_thread *t, const char *lines);
 #define YC_SUB_LINES 200
 /* options_json: [{optionId, name, kind}] with ACP kinds (allow_once, allow_always, reject_once, reject_always) */
 yc_item *yc_ev_permission(yc_thread *t, const char *title, const char *detail, const char *options_json, const char *token);
+/* a request that asks questions (proto/msg.h YC_QUESTIONS_KEY): `questions` the agent's array of them, each {id?, header,
+ * question, options: [{label, description}], multiSelect?, isOther?, isSecret?} (Claude's and Codex's shapes); other_default
+ * whether one takes a typed answer when it does not say. A permission item whose detail is the form */
+yc_item *yc_ev_question(yc_thread *t, yyjson_val *questions, bool other_default, const char *token);
+/* its answer as {question id: [answers]} from the option the UI sent ("answers:{...}" or "answer:label"); NULL another */
+yyjson_doc *yc_question_answers(const yc_item *it, const char *option);
 void yc_ev_config(yc_thread *t, const char *config_json);
 void yc_ev_usage(yc_thread *t, int used, int size, const char *cost);
 void yc_ev_commands(yc_thread *t, const char *commands_json);   /* yc_cmd_add's list; kept for the agent (drafts, old threads) */

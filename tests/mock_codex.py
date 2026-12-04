@@ -54,6 +54,7 @@ def limits(primary, sparse=False):
     note("account/rateLimits/updated", {"rateLimits": snapshot(primary, sparse)})
 
 MCP = {}   # the MCP servers thread/start gave (batch 8 step 5)
+ANSWERS = {}   # our requests (request_user_input): its result, by id, and its event
 SKILLS_CFG, ROOTS = [], []   # the skills it turned off, its extra roots (J32, J33)
 
 def turn(text, tid=None):
@@ -66,6 +67,25 @@ def turn(text, tid=None):
              "error": {"message": "You've hit your usage limit.", "codexErrorInfo": "usageLimitExceeded"}}})
         return tid
     limits(42, sparse=True)   # the weekly 81% comes from account/rateLimits/read and stays (F11: merged, not replaced)
+    if "questions" in text:   # request_user_input (plan mode) as codex asks: a choice with one's own allowed, then a secret typed
+        def run():
+            note("turn/started", {"threadId": MAIN, "turn": {"id": tid}})
+            rq = 9000 + len(ANSWERS)
+            ev = ANSWERS[rq] = [threading.Event(), None]
+            send({"id": rq, "method": "item/tool/requestUserInput", "params": {"threadId": MAIN, "turnId": tid, "itemId": "ui-1", "questions": [
+                {"id": "place", "header": "Place", "question": "Where should the key file go?", "isOther": True, "isSecret": False,
+                 "options": [{"label": "Secrets file", "description": "A YAML file."}, {"label": "Environment", "description": "A variable."}]},
+                {"id": "token", "header": "Token", "question": "Paste the token", "isOther": True, "isSecret": True, "options": None}]}})
+            ev[0].wait(120)
+            m = "msg-" + uuid.uuid4().hex[:6]
+            said = "answers: " + json.dumps((ev[1] or {}).get("answers", {}), sort_keys=True)
+            delta(MAIN, tid, m, said)
+            item(MAIN, tid, {"type": "agentMessage", "id": m, "text": said}, True)
+            ACTIVE.clear()
+            note("turn/completed", {"threadId": MAIN, "turn": {"id": tid, "status": "completed"}})
+        ACTIVE["id"] = tid
+        threading.Thread(target=run, daemon=True).start()
+        return tid
     if "steady" in text:   # a turn that takes a while, in a thread: turn/steer meanwhile goes into it
         def run():
             note("turn/started", {"threadId": MAIN, "turn": {"id": tid}})
@@ -181,6 +201,10 @@ for line in sys.stdin:
         continue
     method, rid = msg.get("method"), msg.get("id")
     if rid is None:   # a notification ("initialized")
+        continue
+    if method is None:   # the answer to one of ours (request_user_input)
+        ev = ANSWERS.get(rid)
+        if ev: ev[1] = msg.get("result"); ev[0].set()
         continue
     if method == "initialize":
         send({"id": rid, "result": {"userAgent": "mock-codex"}})

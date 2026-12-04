@@ -80,6 +80,13 @@ static void answer(yc_thread *t) {
         yyjson_doc *d = it->input ? yyjson_read(it->input, strlen(it->input), 0) : NULL;
         const char *opt = yc_jstr(yyjson_arr_get_first(yyjson_doc_get_root(d)), "optionId");
         char *id = yc_strdup(opt ? opt : "allow");
+        if (it->text.len > 3 && !strncmp(it->text.p, "{\"" YC_QUESTIONS_KEY, 4 + 4)) {   /* questions: the form's answer, its first question's */
+            yyjson_doc *fd = yyjson_read(it->text.p, it->text.len, 0);
+            const char *qid = yc_jstr(yyjson_arr_get_first(yyjson_obj_get(yyjson_doc_get_root(fd), YC_QUESTIONS_KEY)), "id");
+            free(id);
+            id = yc_printf("answers:{\"%s\":[\"a\",\"b\"],\"x\":\"y\",\"n\":3}", qid ? qid : "q");
+            yyjson_doc_free(fd);
+        }
         yyjson_doc_free(d);
         command(CMD_PERMISSION, t, it->seq, id, NULL);
         free(id);

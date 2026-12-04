@@ -711,7 +711,7 @@ static void paint_wbutton(cui_ctx *ui, cui_rect r, void *user) {
                       ui_c(b->primary ? yc_alpha(p->text_on_accent, 0.7f) : p->text_dim), b->keys, -1);
 }
 
-static bool wbutton_keys(cui_ctx *ui, const char *id, const char *label, const char *keys, bool primary) {
+bool ui_chat_button(cui_ctx *ui, const char *id, const char *label, const char *keys, bool primary) {
     wbutton_paint b;
     memset(&b, 0, sizeof b);
     snprintf(b.label, sizeof b.label, "%s", label);
@@ -725,6 +725,7 @@ static bool wbutton_keys(cui_ctx *ui, const char *id, const char *label, const c
     return clicked;
 }
 
+#define wbutton_keys ui_chat_button
 static bool wbutton(cui_ctx *ui, const char *id, const char *label, bool primary) { return wbutton_keys(ui, id, label, NULL, primary); }
 
 static void permission_options(cui_ctx *ui, ui_thread *t, ui_item *it) {
@@ -749,7 +750,7 @@ static void permission_options(cui_ctx *ui, ui_thread *t, ui_item *it) {
 static struct { int64_t key; double at; } shown_at[64];
 static int nshown;
 
-static double first_shown(int64_t key, double now) {
+double ui_chat_first_shown(int64_t key, double now) {
     for (int i = 0; i < nshown; i++) if (shown_at[i].key == key) return shown_at[i].at;
     if (nshown == 64) nshown = 0;
     shown_at[nshown].key = key;
@@ -757,14 +758,19 @@ static double first_shown(int64_t key, double now) {
     return now;
 }
 
+#define first_shown ui_chat_first_shown
+
 /* a floating card (popup_bg, popup_border, the shadow, radius 8) while it waits; a row once answered */
 static void permission_item(cui_ctx *ui, ui_thread *t, ui_item *it) {
     const yc_palette *p = ui_pal();
     if (it->resolved) {
         item_row_paint rp;
         memset(&rp, 0, sizeof rp);
-        snprintf(rp.verb, sizeof rp.verb, "%s", it->resolved == 2 ? TR(chat_not_allowed) : TR(chat_allowed));
-        snprintf(rp.arg, sizeof rp.arg, "%s%s%s", it->title ? yc_tr_core_rot(it->title) : "", it->output ? " \xc2\xb7 " : "", it->output ? yc_tr_core_rot(it->output) : "");   /* the option's name: an id from the drivers */
+        bool form = it->text.len > 3 && !strncmp(it->text.p, "{\"" YC_QUESTIONS_KEY "\"", strlen(YC_QUESTIONS_KEY) + 3);   /* questions: answered */
+        snprintf(rp.verb, sizeof rp.verb, "%s", form ? (it->output && strstr(it->output, "core-question-skip") ? TR(chat_question_skipped) : TR(chat_question_answered))
+                                                     : it->resolved == 2 ? TR(chat_not_allowed) : TR(chat_allowed));
+        bool said = it->output && !(form && strstr(it->output, "core-question-skip"));   /* (skipped: the verb says it) */
+        snprintf(rp.arg, sizeof rp.arg, "%s%s%s", it->title ? yc_tr_core_rot(it->title) : "", said ? " \xc2\xb7 " : "", said ? yc_tr_core_rot(it->output) : "");   /* the option's name: an id from the drivers */
         rp.icon = -1;   /* a mark, not a tool's icon */
         rp.mark = it->resolved == 2 ? 3 : 2;
         ui_painted(ui, "row", CUI_FILL, CUI_PX(UI_TREE_ROW), paint_item_row, &rp, sizeof rp);
@@ -807,6 +813,10 @@ static cui_rect card_rect, card_area, card_body;   /* self test: as laid out las
 #define ASK_CARD_SHARE 0.5f    /* the request card's most of the pane (the conversation and all under it): its body scrolls past it */
 #define ASK_CARD_CHROME 100.0f /* the card's parts outside the body: its padding, the kind's row, the buttons and the gaps */
 #define ASK_BODY_MIN 72.0f     /* the body's least, in a pane too low for its share: a few lines of the command */
+float ui_ask_body_most(const ui_thread *t) {
+    float most = (t->pane_h > 0 ? t->pane_h : 600) * ASK_CARD_SHARE - ASK_CARD_CHROME;
+    return most < ASK_BODY_MIN ? ASK_BODY_MIN : most;
+}
 void ui_chat_test_card_fit(cui_rect *card, cui_rect *area, cui_rect *body) { *card = card_rect; *area = card_area; *body = card_body; }
 
 /* the request as the card shows it, from the summary's title and detail (EV_SUMMARY) and its tool's row */
@@ -1077,8 +1087,7 @@ static void ask_card(cui_ctx *ui, ui_thread *t, bool focused) {
         }
         /* the reason and the command (or the diffs) in a scroll area as tall as they are, at most what leaves the card
          * ASK_CARD_SHARE of the pane: a long command scrolls in it, the kind and the buttons stay seen */
-        float most = (t->pane_h > 0 ? t->pane_h : 600) * ASK_CARD_SHARE - ASK_CARD_CHROME;
-        if (most < ASK_BODY_MIN) most = ASK_BODY_MIN;
+        float most = ui_ask_body_most(t);
         float had = cui_scroll_get(ui, "ask-body").content_h;
         cui_scroll(ui, .id = "ask-body", .width = CUI_FILL, .height = CUI_PX(had > 0 && had < most ? had : most), .gap = 10) {
             ui_tool_summary ts;   /* the reason: the agent's own; else its words for the command */
@@ -2491,7 +2500,8 @@ void ui_conversation_of(cui_ctx *ui, ui_thread *t, bool focused) {
                         if (self->unresponsive && ui_thread_busy(self)) unresponsive_bar(ui, self);
                         ui_thread *any_kid;
                         if (self->nbg || self->nagents || driven_kids(self, &any_kid, 1)) activity_bar(ui, self);
-                        if (self->id > 0 && self->ask_seq) ask_card(ui, self, focused);   /* the composer (its draft kept) comes back once it is answered */
+                        if (self->id > 0 && self->ask_seq && ui_ask_is_form(self)) ui_question_card(ui, self, focused);   /* questions: a form */
+                        else if (self->id > 0 && self->ask_seq) ask_card(ui, self, focused);   /* the composer (its draft kept) comes back once it is answered */
                         else if (self->driven) driven_bar(ui, self, false);   /* J15: sent out, driven: no composer */
                         else ui_composer(ui, self);
                         ui_picture_dialog(ui);   /* (a sent message's picture too, when no composer is built) */

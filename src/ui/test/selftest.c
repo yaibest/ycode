@@ -6975,6 +6975,93 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.0;
             break;
         }
+        if (getenv("YCODE_SELFTEST_QUESTION") && yc_now() - S.step_t > 1.5) {
+            /* the agent's questions (mock-claude's AskUserQuestion: one answer, then any) as a form in the composer's place:
+             * "1" chooses the first and goes on, "1" and "3" two of the second, one's own typed beside them, Return answers;
+             * the answers come back as the agent's reply. Then long descriptions: the card stays in the pane, Esc skips */
+            static int phase, form, went_on, back_ok, skipped, fits, hidden;
+            static int64_t th;
+            static double at;
+            static char reply[512], reply2[256];
+            ui_thread *w = th > 0 ? model_thread(th) : NULL;
+            if (phase == 0) {
+                if (!t) break;
+                int64_t was = t->id;
+                ui_create_thread(t->project, false);
+                th = -was;
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if (STILL_WAITING((!t || t->id == -th), at, 10)) break;
+                th = t ? t->id : 0;
+                if (th) { yc_msg *m = yc_msg_new(CMD_PROMPT); m->thread = th; m->s1 = yc_strdup("questions please"); yc_core_send(m); }
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2 || phase == 8) {
+                if (STILL_WAITING((!w || !w->ask_seq || !ui_ask_is_form(w)), at, 15)) break;
+                at = yc_now(); phase++; S.step_t = yc_now() - 1.2; break;
+            }
+            if (phase == 3) {
+                form = ui_question_test_at(NULL) == 0;
+                shot("question-1");
+                phase = 31; break;
+            }
+            bool codex = getenv("YCODE_SELFTEST_QUESTION")[0] == '2';   /* mock-codex: "2" chooses, the second is a secret typed */
+            if (phase == 31) {
+                cui_key k = codex ? CUI_KEY_2 : CUI_KEY_1;
+                cui_input_key(ui, k, true, 0); cui_input_key(ui, k, false, 0);
+                at = yc_now(); phase = 4; break;
+            }
+            if (phase == 4) {   /* a one-answer question: on to the next a moment after */
+                if (yc_now() - at < 0.6) break;
+                went_on = ui_question_test_at(NULL) == 1;
+                if (!codex) {
+                    cui_input_key(ui, CUI_KEY_1, true, 0); cui_input_key(ui, CUI_KEY_1, false, 0);
+                    cui_input_key(ui, CUI_KEY_3, true, 0); cui_input_key(ui, CUI_KEY_3, false, 0);
+                }
+                phase = 41; break;
+            }
+            if (phase == 41) { ui_question_test_type(w, codex ? "s3cret" : "my own"); phase = 5; S.step_t = yc_now() - 1.2; break; }
+            if (phase == 5) { shot(codex ? "question-codex" : "question-2"); phase = 51; break; }
+            if (phase == 51) { cui_input_key(ui, CUI_KEY_ENTER, true, 0); cui_input_key(ui, CUI_KEY_ENTER, false, 0); at = yc_now(); phase = 6; break; }
+            if (phase == 6) {   /* answered: the agent says what it got */
+                if (STILL_WAITING(w && (w->pending || ui_thread_busy(w)), at, 15)) break;
+                for (int i = w ? w->nitems - 1 : -1; i >= 0 && !reply[0]; i--)
+                    if (w->items[i].kind == IT_TEXT && w->items[i].text.len) snprintf(reply, sizeof reply, "%.*s", (int)w->items[i].text.len, w->items[i].text.p);
+                if (codex) {   /* (the long form is Claude's); the secret typed is nowhere in the conversation */
+                    hidden = 1;
+                    for (int i = 0; w && i < w->nitems; i++) if (w->items[i].output && strstr(w->items[i].output, "s3cret")) hidden = 0;
+                    phase = 11; break;
+                }
+                yc_msg *m = yc_msg_new(CMD_PROMPT); m->thread = th; m->s1 = yc_strdup("long questions please"); yc_core_send(m);
+                at = yc_now(); phase = 8; break;
+            }
+            if (phase == 9) {   /* long: the card in the pane, its body scrolling; Next is not taken before an answer */
+                cui_rect card;
+                ui_question_test_at(&card);
+                cui_vec2 vp = cui_viewport_size(ui);
+                fits = card.h > 0 && card.y + card.h <= vp.y + 0.5f && card.h <= (w->pane_h > 0 ? w->pane_h : vp.y) * 0.6f;
+                cui_input_key(ui, CUI_KEY_ENTER, true, 0); cui_input_key(ui, CUI_KEY_ENTER, false, 0);
+                shot("question-long");
+                phase = 91; S.step_t = yc_now() - 1.2; break;
+            }
+            if (phase == 91) {
+                back_ok = ui_question_test_at(NULL) == 0 && w && w->ask_seq;   /* still the first, still waiting */
+                cui_input_key(ui, CUI_KEY_ESCAPE, true, 0); cui_input_key(ui, CUI_KEY_ESCAPE, false, 0);
+                at = yc_now(); phase = 10; break;
+            }
+            if (phase == 10) {
+                if (STILL_WAITING(w && (w->pending || ui_thread_busy(w)), at, 15)) break;
+                for (int i = w ? w->nitems - 1 : -1; i >= 0 && !reply2[0]; i--)
+                    if (w->items[i].kind == IT_TEXT && w->items[i].text.len) snprintf(reply2, sizeof reply2, "%.*s", (int)w->items[i].text.len, w->items[i].text.p);
+                skipped = strstr(reply2, "declined") != NULL;
+            }
+            fprintf(stderr, "selftest: question form=%d went_on=%d fits=%d held=%d skipped=%d hidden=%d\n", form, went_on, fits, back_ok, skipped, hidden);
+            fprintf(stderr, "selftest: question reply=%s\n", reply);
+            clear_env("YCODE_SELFTEST_QUESTION");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_LIVEOUT") && yc_now() - S.step_t > 1.5) {   /* a Codex command's output as it prints, its last lines */
             static int phase, changes, tails, whole;
             static size_t last_len;

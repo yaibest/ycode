@@ -1,0 +1,1 @@
+{"type":"control_request","request_id":"q1","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","tool_use_id":"tu1","input":{"questions":[{"question":"Where?","header":"Place","multiSelect":false,"options":[{"label":"A","description":"d"},{"label":"B"}]},{"question":"Which?","header":"C","multiSelect":true,"options":[{"label":"x"},{"label":"y"}]}]}}}

@@ -217,7 +217,9 @@ void yc_emit_summary(yc_thread *t) {
         m->seq = ask->seq;
         m->s1 = yc_strdup(ask->title);
         m->s2 = yc_strdup(ask->input);
-        size_t n = ask->text.len < YC_ASK_DETAIL ? ask->text.len : YC_ASK_DETAIL;
+        bool form = ask->text.len > 3 && !strncmp(ask->text.p, "{\"" YC_QUESTIONS_KEY "\"", strlen(YC_QUESTIONS_KEY) + 3);   /* questions: whole */
+        size_t most = form ? YC_ASK_QUESTIONS : YC_ASK_DETAIL;
+        size_t n = ask->text.len < most ? ask->text.len : most;
         while (n < ask->text.len && n > 0 && ((unsigned char)ask->text.p[n] & 0xC0) == 0x80) n--;   /* not inside a character */
         if (n) m->s3 = yc_strndup(ask->text.p, n);
     }
@@ -884,6 +886,124 @@ yc_item *yc_ev_permission(yc_thread *t, const char *title, const char *detail, c
     int seq = it->seq;
     if (yc_permission_named(t, it)) return yc_item_get(t, seq);   /* J11: a named role's start, answered by the setting */
     return it;
+}
+
+/* a text cut at most bytes, not inside a character: its length */
+static size_t cut_utf8(const char *s, size_t most) {
+    size_t n = strlen(s);
+    if (n <= most) return n;
+    n = most;
+    while (n > 0 && ((unsigned char)s[n] & 0xC0) == 0x80) n--;
+    return n;
+}
+
+static void add_cut(yyjson_mut_doc *d, yyjson_mut_val *o, const char *key, const char *v, size_t most) {
+    if (v) yyjson_mut_obj_add_strncpy(d, o, key, v, cut_utf8(v, most));
+}
+
+/* the questions as the form takes them (proto/msg.h YC_QUESTIONS_KEY), at most `nq` of them, descriptions or not */
+static char *questions_form(yyjson_val *questions, bool other_default, size_t nq, bool descriptions) {
+    yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *root = yyjson_mut_obj(d), *arr = yyjson_mut_arr(d);
+    size_t i, n, k = 0;
+    yyjson_val *q;
+    yyjson_arr_foreach(questions, i, n, q) {
+        const char *text = yc_jstr(q, "question"), *id = yc_jstr(q, "id");
+        if (!text || k == nq) continue;
+        yyjson_mut_val *x = yyjson_mut_obj(d);
+        add_cut(d, x, "id", id ? id : text, id ? 200 : (size_t)-1);   /* Claude's answers are keyed by the question whole */
+        add_cut(d, x, "header", yc_jstr(q, "header"), 64);
+        add_cut(d, x, "question", text, 1000);
+        yyjson_mut_obj_add_bool(d, x, "multi", yyjson_get_bool(yyjson_obj_get(q, "multiSelect")));
+        yyjson_val *other = yyjson_obj_get(q, "isOther");
+        yyjson_mut_obj_add_bool(d, x, "other", yyjson_is_bool(other) ? yyjson_get_bool(other) : other_default);
+        yyjson_mut_obj_add_bool(d, x, "secret", yyjson_get_bool(yyjson_obj_get(q, "isSecret")));
+        yyjson_mut_val *opts = yyjson_mut_arr(d);
+        size_t j, m, kept = 0;
+        yyjson_val *o;
+        yyjson_arr_foreach(yyjson_obj_get(q, "options"), j, m, o) {
+            const char *label = yc_jstr(o, "label");
+            if (!label || kept == YC_QUESTION_OPTIONS) continue;
+            yyjson_mut_val *ox = yyjson_mut_obj(d);
+            add_cut(d, ox, "label", label, 160);
+            if (descriptions) add_cut(d, ox, "description", yc_jstr(o, "description"), 400);
+            yyjson_mut_arr_append(opts, ox);
+            kept++;
+        }
+        yyjson_mut_obj_add_val(d, x, "options", opts);
+        yyjson_mut_arr_append(arr, x);
+        k++;
+    }
+    yyjson_mut_obj_add_val(d, root, YC_QUESTIONS_KEY, arr);
+    yyjson_mut_doc_set_root(d, root);
+    char *out = k ? yyjson_mut_write(d, 0, NULL) : NULL;
+    yyjson_mut_doc_free(d);
+    return out;
+}
+
+yc_item *yc_ev_question(yc_thread *t, yyjson_val *questions, bool other_default, const char *token) {
+    /* the form whole in the summary: without descriptions when too long, then fewer questions */
+    char *form = NULL;
+    for (size_t nq = YC_QUESTIONS; nq > 0 && !form; nq--)
+        for (int desc = 1; desc >= 0 && !form; desc--) {
+            form = questions_form(questions, other_default, nq, desc);
+            if (form && strlen(form) > YC_ASK_QUESTIONS) { free(form); form = NULL; }
+            if (!form && !yyjson_arr_size(questions)) nq = 1;   /* (none: not worth the loop) */
+        }
+    yyjson_doc *fd = form ? yyjson_read(form, strlen(form), 0) : NULL;
+    yyjson_val *qs = yyjson_obj_get(yyjson_doc_get_root(fd), YC_QUESTIONS_KEY), *first = yyjson_arr_get_first(qs);
+    /* the options the thread list's row answers from: one question with one answer, its labels; skipping it always */
+    yyjson_mut_doc *od = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *opts = yyjson_mut_arr(od);
+    if (yyjson_arr_size(qs) == 1 && !yyjson_get_bool(yyjson_obj_get(first, "multi"))) {
+        size_t i, n;
+        yyjson_val *o;
+        yyjson_arr_foreach(yyjson_obj_get(first, "options"), i, n, o) {
+            yyjson_mut_val *x = yyjson_mut_obj(od);
+            char *oid = yc_printf("answer:%s", yc_jstr(o, "label"));
+            yyjson_mut_obj_add_strcpy(od, x, "optionId", oid);
+            yyjson_mut_obj_add_strcpy(od, x, "name", yc_jstr(o, "label"));
+            yyjson_mut_obj_add_str(od, x, "kind", "allow_once");
+            yyjson_mut_arr_append(opts, x);
+            free(oid);
+        }
+    }
+    yyjson_mut_val *skip = yyjson_mut_obj(od);
+    yyjson_mut_obj_add_str(od, skip, "optionId", YC_QUESTION_SKIP);
+    yyjson_mut_obj_add_str(od, skip, "name", YC_T("core-question-skip"));
+    yyjson_mut_obj_add_str(od, skip, "kind", "reject_once");
+    yyjson_mut_arr_append(opts, skip);
+    yyjson_mut_doc_set_root(od, opts);
+    char *options = yyjson_mut_write(od, 0, NULL);
+    yyjson_mut_doc_free(od);
+    const char *title = yc_jstr(first, "question");
+    yc_item *it = yc_ev_permission(t, title ? title : YC_T("core-question"), form, options, token);
+    yyjson_doc_free(fd);
+    free(options); free(form);
+    return it;
+}
+
+yyjson_doc *yc_question_answers(const yc_item *it, const char *option) {
+    if (!option) return NULL;
+    if (!strncmp(option, "answers:", 8)) {
+        yyjson_doc *d = yyjson_read(option + 8, strlen(option + 8), 0);
+        if (yyjson_is_obj(yyjson_doc_get_root(d))) return d;
+        yyjson_doc_free(d);
+        return NULL;
+    }
+    if (strncmp(option, "answer:", 7)) return NULL;
+    /* one label: the first question's answer */
+    yyjson_doc *fd = it->text.len ? yyjson_read(it->text.p, it->text.len, 0) : NULL;
+    const char *id = yc_jstr(yyjson_arr_get_first(yyjson_obj_get(yyjson_doc_get_root(fd), YC_QUESTIONS_KEY)), "id");
+    yyjson_mut_doc *m = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *root = yyjson_mut_obj(m), *a = yyjson_mut_arr(m);
+    yyjson_mut_arr_add_strcpy(m, a, option + 7);
+    yyjson_mut_obj_add(root, yyjson_mut_strcpy(m, id ? id : it->title ? it->title : ""), a);
+    yyjson_mut_doc_set_root(m, root);
+    yyjson_doc *d = yyjson_mut_doc_imut_copy(m, NULL);
+    yyjson_mut_doc_free(m);
+    yyjson_doc_free(fd);
+    return d;
 }
 
 static void want_save(yc_thread *t) { if (t->id > 0) yc_store_set_want(t->id, t->want_config); }

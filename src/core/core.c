@@ -1090,7 +1090,28 @@ static void cmd_permission(yc_thread *t, int seq, const char *option) {
         const char *oid = yc_jstr(o, "optionId");
         if (option && oid && !strcmp(oid, option) && yc_jstr(o, "name")) name = yc_jstr(o, "name");
     }
-    yc_replace(&it->output, name);
+    yyjson_doc *ad = option && !strncmp(option, "answers:", 8) ? yc_question_answers(it, option) : NULL;
+    if (ad) {   /* questions answered: what was answered, "a · b"; a secret one's not kept (the agent alone has it) */
+        yc_buf b = { 0 };
+        size_t i2, n2, j, m;
+        yyjson_val *k, *v, *x;
+        yyjson_doc *fd = it->text.len ? yyjson_read(it->text.p, it->text.len, 0) : NULL;
+        yyjson_obj_foreach(yyjson_doc_get_root(ad), i2, n2, k, v) {
+            bool secret = false;
+            size_t qi, qn;
+            yyjson_val *q;
+            yyjson_arr_foreach(yyjson_obj_get(yyjson_doc_get_root(fd), YC_QUESTIONS_KEY), qi, qn, q)
+                if (yc_jstr(q, "id") && !strcmp(yc_jstr(q, "id"), yyjson_get_str(k))) secret = yyjson_get_bool(yyjson_obj_get(q, "secret"));
+            if (secret) { if (b.len) yc_buf_puts(&b, " \xc2\xb7 "); yc_buf_puts(&b, "\xe2\x80\xa2\xe2\x80\xa2\xe2\x80\xa2\xe2\x80\xa2"); continue; }
+            if (yyjson_is_str(v)) { if (b.len) yc_buf_puts(&b, " \xc2\xb7 "); yc_buf_puts(&b, yyjson_get_str(v)); }
+            yyjson_arr_foreach(v, j, m, x) if (yyjson_is_str(x)) { if (b.len) yc_buf_puts(&b, " \xc2\xb7 "); yc_buf_puts(&b, yyjson_get_str(x)); }
+        }
+        yyjson_doc_free(fd);
+        char *all = yc_buf_take(&b);
+        yc_replace(&it->output, all);
+        free(all);
+        yyjson_doc_free(ad);
+    } else yc_replace(&it->output, name);
     yyjson_doc_free(d);
     yc_item_emit(t, it);
     yc_item_save(t, it);

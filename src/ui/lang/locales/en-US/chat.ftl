@@ -91,6 +91,17 @@ chat-tool-interrupted = interrupted
 # the empty thread's line; the project's name is marked in it
 chat-idle-ask = What should we build in { $project }?
 chat-asks-more = { $n } more waiting
+chat-question = Question
+chat-question-step = { $n } of { $all }
+chat-question-other = Other: type your own answer
+chat-question-secret = Type your answer (hidden)
+chat-question-many = Choose any
+chat-question-back = Back
+chat-question-next = Next
+chat-question-submit = Answer
+chat-question-skip = Skip
+chat-question-answered = Answered
+chat-question-skipped = Not answered
 chat-turn = Turn { $n }
 chat-turn-changes-tip = What the agent changed in this turn
 chat-back = ↺ Back to here

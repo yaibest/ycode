@@ -5,6 +5,7 @@ core-res-failed = Could not get it.
 core-no-resource = No such resource.
 core-permission = The agent asks for permission
 core-question = The agent has a question
+core-question-skip = Skip
 core-stopped = Stopped.
 core-turn-ended = The turn ended: { $a }
 core-turn-ended-no-reason = The turn ended without a reason given. The agent's diagnostics: { $a }

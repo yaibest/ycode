@@ -5,6 +5,7 @@
 ## 已加入 CUI
 
 - 字形图集在一帧中间变大（`cui__atlas_grow`）时，这一帧里已经发出的文字四边形的纹理坐标还是按旧尺寸算的，整帧文字采样错位，看起来是整个窗口闪一下（打开文件、切 Markdown 预览这类一次来很多新字形或字号的时候；图集每 300 帧会收缩，所以反复出现）。现在变大时把已发出的文字顶点的 uv 按比例缩放（`cui_draw.c` 的 `cui__draw_scale_atlas_uv`），`cui__draw_run` 每个字形取完再读图集尺寸；CUI 测试 `test_atlas_grow_midframe`。图集到 4096 上限、整个重置的那一帧仍会缺字（很少见）。
+- 修复（2026-12-04）：文本以换行结尾时（输入框末尾 Shift+Enter），`cui__edit_lines` 在换行已经产生的空行之外又加了一行，输入区高一行、光标落在下面一行，打一个字才恢复；现在只在折行没有产生那一行时才加（CUI 测试 `test_composer_trailing_newline`）。
 - `cui_popover_opts.hover` / `.border`：悬浮卡（2026-12-03）。锚点（`cui_popover_anchor`）或卡片上有指针就一直开着，离开两者约 0.25 s 后关；按下别处不关，所以卡片里的文字能选、按钮能按。编辑器的问题卡片用它（`editor.c` 的 `problem_card`）。kit 里对应 `kit_popover_opts.hover` / `.border`。
 - `cui_animate_ease`：按固定时长走标准缓动（cubic-bezier 0.4, 0, 0.2, 1）；弹簧在前两帧就走完大半，大块布局变化（最大化）看起来像卡一下再跳过去。kit 里是 `kit_ease_progress`（220 ms）。
 - `cui_scroll_get`：读取滚动位置，用于虚拟化；`.user_dy` 是这一帧滚轮或滚动条造成的移动（区分用户滚动和程序滚动）。

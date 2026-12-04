@@ -2034,3 +2034,26 @@ if grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out" && [ -d
    grep -qx '.worktrees/' "$WORK/proj/.git/info/exclude" && [ -z "$(git -C "$WORK/proj" status --porcelain)" ]
 then echo "ok    worktrees in the project's .worktrees, kept out of git"
 else echo "FAIL  worktrees in the project's .worktrees"; grep "selftest\|Sanitizer" <<<"$out" | tail -3; keep_out $LINENO; fail=1; fi
+#@ group 27
+# the agent's questions as a form in the composer's place (views/question.c): mock-claude's AskUserQuestion (one answer
+# chosen by its key goes on by itself, two of the next and one's own typed, Return answers; then long descriptions in
+# the pane, Esc skips) and mock-codex's request_user_input (a secret typed: the agent has it, the conversation not).
+# Shots question-1, question-2, question-long, question-codex
+fresh
+run "base for the questions (Claude)" YCODE_AGENT=mock-claude
+out=$(env YCODE_AGENT=mock-claude YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_QUESTION=1 "$BIN" 2>&1)
+if grep -q "selftest: question form=1 went_on=1 fits=1 held=1 skipped=1" <<<"$out" \
+   && grep -qF 'selftest: question reply=answers: {"Where should the key file go?": "Engine secrets file (Recommended)", "Which checks should run?": "Unit tests, Lint, my own"}' <<<"$out" \
+   && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    the agent's questions as a form (Claude)"
+else echo "FAIL  the agent's questions as a form (Claude)"; grep "selftest: question\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+fresh
+run "base for the questions (Codex)" YCODE_AGENT=mock-codex
+out=$(env YCODE_AGENT=mock-codex YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_QUESTION=2 "$BIN" 2>&1)
+if grep -q "selftest: question form=1 went_on=1 .* hidden=1" <<<"$out" \
+   && grep -qF 'selftest: question reply=answers: {"place": {"answers": ["Environment"]}, "token": {"answers": ["s3cret"]}}' <<<"$out" \
+   && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    the agent's questions as a form (Codex, a secret)"
+else echo "FAIL  the agent's questions as a form (Codex)"; grep "selftest: question\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
