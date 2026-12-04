@@ -23,3 +23,16 @@ tray-quit-running = { $n ->
 }
 tray-quit-ok = Quit
 tray-cancel = Cancel
+tray-status-idle = Background: idle
+tray-status-running = { $n ->
+    [one] Background: { $n } thread running
+   *[other] Background: { $n } threads running
+}
+tray-status-waiting = { $n } waiting for you
+tray-lost = { $n ->
+    [one] The window quit unexpectedly; { $n } task still runs in the background
+   *[other] The window quit unexpectedly; { $n } tasks still run in the background
+}
+tray-reopen = Reopen ycode
+tray-stuck = The window is not responding
+tray-restart = Restart the window

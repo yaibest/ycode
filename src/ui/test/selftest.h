@@ -8,5 +8,6 @@
 bool selftest_enabled(void);
 void selftest_frame(cui_ctx *ui, cui_app *app);   /* before view_frame */
 void selftest_after(cui_ctx *ui, cui_app *app);   /* after the frame is presented */
+void selftest_raised(const char *args);            /* main.c: EV_RAISE came (a second launch), with its arguments */
 char *selftest_pick_allow(const char *options_json);   /* a permission request's option that allows once (malloc'd) */
 #endif

@@ -1,4 +1,5 @@
-/* os/tray.h where there is no tray (Linux has no common one): none. */
+/* os/tray.h where there is no tray: none. Linux's StatusNotifierItem (GNOME, KDE) is batch 11 step 8; until then the
+ * window there runs the core in its own process and everything ends with it (ui/main.c). */
 #if !defined(__APPLE__) && !defined(_WIN32)
 #include "os/tray.h"
 #include <stddef.h>
@@ -9,6 +10,8 @@ bool yc_tray_init(const unsigned char *rgba, int w, int h, bool template_image, 
 }
 void yc_tray_menu(const yc_tray_item *items, int n) { (void)items; (void)n; }
 void yc_tray_state(int state) { (void)state; }
+void yc_tray_show(bool shown) { (void)shown; }
+bool yc_tray_available(void) { return false; }
 void yc_tray_run(void (*woken)(void)) { (void)woken; }
 void yc_tray_wake(void) {}
 void yc_tray_stop(void) {}

@@ -15,6 +15,7 @@
  * its scroll (Agents: CLIs, Accounts, Usage, Roles). */
 #include "ui/ui_internal.h"
 #include "os/autostart.h"
+#include "os/daemon.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -49,6 +50,7 @@ static const row_def ROWS[] = {
     { SET_PAGE_GENERAL, TR_settings_group_chat, TR_settings_notify_failed, TR_settings_notify_failed_desc, PREF_NOTIFY_FAILED, CTL_SWITCH },
     { SET_PAGE_GENERAL, TR_settings_group_chat, TR_settings_notify_waiting, TR_settings_notify_waiting_desc, PREF_NOTIFY_WAITING, CTL_SWITCH },
     { SET_PAGE_GENERAL, TR_settings_group_chat, TR_settings_density, TR_settings_density_desc, PREF_TOOL_DENSITY, CTL_SEGMENTED },
+    { SET_PAGE_GENERAL, TR_settings_group_startup, TR_settings_tray_icon, TR_settings_tray_icon_desc, PREF_TRAY_ICON, CTL_SWITCH },
     { SET_PAGE_GENERAL, TR_settings_group_startup, TR_settings_login, TR_settings_login_desc, -1, CTL_LOGIN },
     { SET_PAGE_MCP, TR_settings_group_agent_tools, TR_settings_agent_tools, TR_settings_agent_tools_desc, PREF_AGENT_TOOLS, CTL_SWITCH },
     { SET_PAGE_MCP, TR_settings_group_agent_tools, TR_settings_named_no_ask, TR_settings_named_no_ask_desc, PREF_NAMED_NO_ASK, CTL_SWITCH },
@@ -366,10 +368,9 @@ static void login_row(cui_ctx *ui, const row_def *r) {
     seen = f;
     kit_setting_begin_ex(ui, "set-login", yc_tr(r->label), &(kit_setting_opts){ .description = yc_tr(r->desc) });
     if (kit_switch(ui, "switch", on)) {
-        char *tray = ui_tray_exe();
-        if (tray && yc_autostart_set(!on, tray)) on = !on;
-        if (on) ui_tray_ensure(true);
-        free(tray);
+        char *self = yc_self_exe();   /* `ycode --core`: the core and its tray, no window */
+        if (self && yc_autostart_set(!on, self)) on = !on;
+        free(self);
     }
     kit_setting_end(ui);
 }

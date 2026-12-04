@@ -23,8 +23,10 @@
 #define SEND_QUEUE_MAX (32u << 20)  /* bytes written and not yet taken by the core: past it the link is closed */
 #define BACKOFF_MAX 10.0            /* the longest wait between reconnects, seconds */
 #define SPAWN_FAST 3.0              /* seconds after starting a core: connecting is tried each 20 ms */
-#define PING_EVERY 5000             /* ms: a CMD_PING when nothing came for this long */
+#define PING_EVERY 5000             /* ms: a CMD_PING each (with how long events have waited for the window: core/clients.c
+                                     * tells the tray when it does not take them); YCODE_LINK_PING_MS in tests */
 #define LINK_STUCK_AFTER 15.0       /* seconds with nothing from the core although asked: it does not answer */
+#define SHUT_WAIT_MS 500            /* at the window's end: what is written (its goodbye, its state) has this long to go */
 
 static struct {
     uv_thread_t thread;
@@ -32,9 +34,12 @@ static struct {
     uv_async_t wake_tx, quit;
     uv_pipe_t pipe;
     uv_connect_t connect;
-    uv_timer_t retry, ping;
+    uv_timer_t retry, ping, shut_late;
+    uv_shutdown_t shut;
     double last_rx;            /* when a frame last came (uv_hrtime seconds) */
     bool pipe_open, quitting, ever_up, spawned;
+    bool bye;                  /* EV_BYE came: the core ends for a complete quit, so does the window; no reconnect */
+    double pending_since;      /* when the event queue last went from empty to not (transport thread) */
     yc_queue *in, *out;        /* events to the UI; commands to the core */
     yc_wake_fn wake;
     yc_wire_reader rd;
@@ -59,7 +64,10 @@ static struct {
 static double now_s(void) { return (double)uv_hrtime() / 1e9; }
 
 static void push_event(yc_msg *m) {
-    if (yc_queue_push(S.in, m) && S.wake) S.wake();
+    if (yc_queue_push(S.in, m)) {
+        S.pending_since = now_s();
+        if (S.wake) S.wake();
+    }
 }
 
 static void link_event(int state, bool back) {
@@ -147,16 +155,22 @@ static void on_frame(void *u, yc_msg *m) {
     S.last_rx = now_s();
     if (S.state == YC_LINK_STUCK) link_event(YC_LINK_UP, false);   /* it answers again */
     if (m->kind == EV_PONG) { yc_msg_free(m); return; }   /* only the link wanted it */
+    if (m->kind == EV_BYE) S.bye = true;
     push_event(m);
 }
 
-/* each PING_EVERY: nothing came meanwhile, so it is asked; nothing for LINK_STUCK_AFTER: the UI says it does not answer */
+/* each PING_EVERY: the core asked whether it answers (nothing for LINK_STUCK_AFTER: the UI says it does not), and told
+ * how long what it sent has waited for the window to take it (the window stuck: the tray offers to restart it) */
 static void on_ping(uv_timer_t *t) {
     (void)t;
     if (S.state != YC_LINK_UP && S.state != YC_LINK_STUCK) return;
     double quiet = now_s() - S.last_rx;
     if (quiet > LINK_STUCK_AFTER && S.state == YC_LINK_UP) link_event(YC_LINK_STUCK, false);
-    if (quiet * 1000 >= PING_EVERY - 50) write_msg(yc_msg_new(CMD_PING));
+    yc_queue_stats q;
+    yc_queue_get_stats(S.in, &q);
+    yc_msg *p = yc_msg_new(CMD_PING);
+    p->i1 = q.count ? (int)(now_s() - S.pending_since) : 0;
+    write_msg(p);
 }
 
 static void on_alloc(uv_handle_t *h, size_t want, uv_buf_t *b) {
@@ -172,7 +186,7 @@ static void on_pipe_closed(uv_handle_t *h) {
     (void)h;
     S.pipe_open = false;
     yc_wire_reader_free(&S.rd);
-    if (S.quitting) return;
+    if (S.quitting || S.bye) return;   /* (a complete quit: the window goes, no core is started again) */
     if (S.state == YC_LINK_UP) link_event(YC_LINK_DOWN, false);
     S.state = YC_LINK_CONNECTING;
     if (S.spawned_at && now_s() - S.spawned_at < SPAWN_FAST) S.backoff = 0.02;   /* a core just started: tried often until it listens */
@@ -241,17 +255,36 @@ static void connect_now(void) {
     uv_pipe_connect(&S.connect, &S.pipe, S.endpoint, on_connected);
 }
 
+/* the last writes out before the connection closes (closing it at once would drop those still queued: the goodbye
+ * among them, and the core would take the window for crashed); one the core does not take closes after SHUT_WAIT_MS */
+static void on_shut_late(uv_timer_t *t) {
+    if (S.pipe_open && !uv_is_closing((uv_handle_t *)&S.pipe)) uv_close((uv_handle_t *)&S.pipe, on_pipe_closed);
+    uv_close((uv_handle_t *)t, NULL);
+}
+
+static void on_shut(uv_shutdown_t *r, int status) {
+    (void)r; (void)status;
+    if (S.pipe_open && !uv_is_closing((uv_handle_t *)&S.pipe)) uv_close((uv_handle_t *)&S.pipe, on_pipe_closed);
+    if (!uv_is_closing((uv_handle_t *)&S.shut_late)) { uv_timer_stop(&S.shut_late); uv_close((uv_handle_t *)&S.shut_late, NULL); }
+}
+
 static void on_quit(uv_async_t *a) {
     (void)a;
     S.quitting = true;
-    flush_out();   /* the last commands (the session's state, backups) */
+    flush_out();   /* the last commands (the session's state, backups, the goodbye) */
     uv_timer_stop(&S.retry);
     uv_close((uv_handle_t *)&S.retry, NULL);
     uv_timer_stop(&S.ping);
     uv_close((uv_handle_t *)&S.ping, NULL);
     uv_close((uv_handle_t *)&S.wake_tx, NULL);
     uv_close((uv_handle_t *)&S.quit, NULL);
-    if (S.pipe_open && !uv_is_closing((uv_handle_t *)&S.pipe)) uv_close((uv_handle_t *)&S.pipe, on_pipe_closed);   /* after the writes queued */
+    bool connected = S.pipe_open && !uv_is_closing((uv_handle_t *)&S.pipe) && S.state != YC_LINK_CONNECTING && S.state != YC_LINK_DOWN;
+    if (connected && uv_shutdown(&S.shut, (uv_stream_t *)&S.pipe, on_shut) == 0) {
+        uv_timer_start(&S.shut_late, on_shut_late, SHUT_WAIT_MS, 0);
+        return;
+    }
+    uv_close((uv_handle_t *)&S.shut_late, NULL);
+    if (S.pipe_open && !uv_is_closing((uv_handle_t *)&S.pipe)) uv_close((uv_handle_t *)&S.pipe, on_pipe_closed);
 }
 
 static void transport_main(void *arg) {
@@ -280,7 +313,10 @@ static bool sock_start(yc_wake_fn wake) {
     uv_async_init(&S.loop, &S.quit, on_quit);
     uv_timer_init(&S.loop, &S.retry);
     uv_timer_init(&S.loop, &S.ping);
-    uv_timer_start(&S.ping, on_ping, PING_EVERY, PING_EVERY);
+    uv_timer_init(&S.loop, &S.shut_late);
+    const char *pe = getenv("YCODE_LINK_PING_MS");
+    uint64_t every = pe && atoi(pe) > 0 ? (uint64_t)atoi(pe) : PING_EVERY;
+    uv_timer_start(&S.ping, on_ping, every, every);
     uv_thread_create(&S.thread, transport_main, NULL);
     /* up to CONNECT_WAIT for the first connection (a core started now takes some tens of ms) */
     uv_mutex_lock(&S.lock);

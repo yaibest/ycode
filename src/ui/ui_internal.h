@@ -77,7 +77,8 @@
  *   term/         terminals
  *     term.c      the terminal emulators (libghostty-vt), drawn cell by cell; Kitty images' PNG by media/image.c
  *     termpanel.c the terminal panel across the window: a root's terminals (shared by its threads), a tab each, maximize, hide
- *   tray/tray.c   ycode-tray, a program of its own (base, proto, os, lang, the socket link; no CUI): the menu bar item
+ *   tray/tray.c   the resident process's tray (`ycode --core`: the core on a thread, this on the main one; base, proto,
+ *                 os, lang; no CUI): the menu bar item
  *   test/         selftest.c (YCODE_SELFTEST*), bench.c (YCODE_BENCH)
  *
  * Every part reads the read model (M) and acts only through actions.c. ui/ never includes
@@ -916,8 +917,7 @@ void ui_history_test_show(int i);
 int ui_history_test_stashes(void);   /* self test: F7's stashes listed last frame */
 void ui_history_test_stash(int op, const char *ref);   /* self test: CMD_GIT_STASH as its buttons send it */
 void ui_history_test_show_ref(const char *ref);   /* self test: a stash's patch shown */
-char *ui_tray_exe(void);                                /* bots.c: ycode-tray beside this program, malloc'd */
-void ui_tray_ensure(bool now);                          /* started when it should be there (once; now: again) */   /* self test: opened, what it shows */
+
 void ui_thread_list_counts(int *waiting, int *running, int *review);  /* what waits for you, runs, waits for review (the panel's header) */
 void ui_thread_list_test_open(int64_t thread);          /* self test: the thread's row as clicked */
 void ui_thread_list_test_answer(int64_t thread);        /* self test: the thread's row answers allow once */

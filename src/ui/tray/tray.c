@@ -1,22 +1,33 @@
-/* ycode-tray (docs/design/product/tray-resident.md): the menu bar item that shows a core working without a window is
- * there, what it does, and stops it. A small program of its own: base, proto, os, the interface's text (ui/lang) and
- * the socket link (ui/link_socket.c); never CUI, never a window (tools/check-deps.sh). It is one more client of the core:
- * it hears the events every client hears (projects, threads and their summaries, bots, settings), keeps the few fields
- * its menu needs, and builds the menu again when they change. It starts the core when none runs (the link does), and
- * the window (`ycode`, beside it) when asked to open something.
+/* The tray of the resident process (docs/design/product/tray-resident.md, plan 11): `ycode --core` is the core and
+ * this menu bar item together, the tray on the main thread (AppKit's status item needs its event loop), the core on a
+ * thread of its own with its own loop (proto/link.h YC_LINK_RESIDENT), the windows other processes connecting to it.
+ * The item shows that the core is there and what it does, opens the window, and stops everything ("Quit ycode").
  *
- * One per data folder (<data>/run/tray.lock). It goes by itself when no bot has an automation on and start-at-login is
- * off (after TRAY_LINGER seconds of that). YCODE_TRAY_TEST=<file>: no menu bar item; the menu written to the file as
- * text each time it changes, a click read from <file>.click (a row's id or the start of its label), an alert answered by
- * YCODE_TRAY_TEST_CONFIRM (yes/no) and logged to <file>.log, <file>.stop ends it (the self test TRAY). */
+ * Client-side code in the core's process: base, proto, os, the interface's text (ui/lang); never CUI, never core's
+ * headers (tools/check-deps.sh). It is a client in process (id 1): the core sends it only the kinds its menu shows
+ * (proto/route.c yc_audience_tray): threads and their summaries, bots, settings, the windows' state (EV_CLIENTS). It
+ * keeps the few fields its menu needs and builds the menu again when they change. It lives as long as the core: the
+ * core ending (a complete quit, an update retiring it) ends it; its "Quit" quits the core (and the windows, EV_BYE).
+ *
+ * The windows: "Open ycode" starts `ycode` (this program; a window already there comes to the front instead, ui/main.c).
+ * One that went without its goodbye while the core worked: the warning icon, a row saying so with "Reopen", a system
+ * notification, and it is opened again once by itself (not a second time: no crash loop). One that does not answer:
+ * a row with "Restart the window" (it is killed, then started).
+ *
+ * YCODE_TRAY_TEST=<file>: no menu bar item; the menu written to the file as text each time it changes, a click read
+ * from <file>.click (a row's id or the start of its label), an alert answered by YCODE_TRAY_TEST_CONFIRM (yes/no), the
+ * windows it would open, the notifications and the windows' states logged to <file>.log, <file>.stop quits (the self
+ * tests TRAY, TRAYLOST). */
 #include "base/util.h"
 #include "proto/link.h"
 #include "proto/msg.h"
 #include "os/autostart.h"
 #include "os/daemon.h"
 #include "os/locale.h"
+#include "os/notify.h"
 #include "os/tray.h"
 #include "ui/lang/tr.h"
+#include "ui/tray/tray.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -31,17 +42,20 @@ extern const unsigned char yc_tray_template[], yc_tray_color[];   /* packaging/i
 #define GROUP_ROWS 8        /* a group's rows in the menu; past it "N more…" */
 #define MENU_MAX 64
 #define TITLE_CHARS 40      /* a title longer: its middle left out */
-#define TRAY_LINGER 30      /* seconds with nothing to stay for before it goes */
+#define DEAD_WAIT 2.0       /* seconds a window killed by "Restart the window" has to end before another starts */
 
-enum { ID_OPEN = 1, ID_MORE, ID_PAUSE, ID_LOGIN, ID_SETTINGS, ID_QUIT, ID_THREAD = 100 };
+enum { ID_OPEN = 1, ID_MORE, ID_PAUSE, ID_LOGIN, ID_SETTINGS, ID_QUIT, ID_REOPEN, ID_RESTART, ID_THREAD = 100 };
 
 static struct { int64_t id; char title[160]; int waiting, status; bool archived, sub; } th[TRAY_THREADS];
 static int nth;
 static struct { int64_t id; char name[96]; bool paused; int next_min, bits; } bots[TRAY_BOTS];
 static int nbots;
-static bool paused_all, hello, dirty = true, quitting;
+static bool paused_all, hello, dirty = true, quitting, core_gone, icon_shown = true;
 static int settings_seq;
-static char *exe_dir, *window_exe, *data_dir, *test_file;
+static char *window_exe, *data_dir, *test_file;
+static const yc_link_impl *lk = &YC_LINK_RESIDENT;
+/* the windows (EV_CLIENTS): how many, one lost (and the work it left), one stuck (its process) */
+static struct { int n, lost_work; bool lost, stuck, reopened; int64_t stuck_pid; } win;
 /* a waiting thread's row is ID_THREAD + its slot here. A thread keeps its slot over rebuilds, and a slot is given to
  * another thread only after the ring went round: a menu still open (rebuilt meanwhile, by the ticker or the core) opens
  * the thread it showed, not the one at that place now */
@@ -57,7 +71,13 @@ static int thread_slot(int64_t id, const bool *taken) {
     menu_threads[k] = id;
     return k;
 }
-static double idle_since;
+
+static void test_log(const char *fmt, const char *text) {   /* YCODE_TRAY_TEST: what it did, for the self test */
+    char *log = yc_printf("%s.log", test_file);
+    FILE *f = fopen(log, "a");
+    if (f) { fprintf(f, fmt, text ? text : ""); fputc('\n', f); fclose(f); }
+    free(log);
+}
 
 /* ---- what the core says ---- */
 static int thread_at(int64_t id, bool add) {
@@ -86,8 +106,14 @@ static void settings(const char *json) {
     else { char tag[64]; yc_os_language(tag, sizeof tag); locale = yc_tr_match(tag); }
     yc_tr_set_locale(locale < 0 ? YC_TR_EN_US : locale);
     paused_all = yyjson_get_bool(yyjson_obj_get(root, "bots.paused"));
+    yyjson_val *shown = yyjson_obj_get(root, "app.trayIcon");   /* (absent: its default, on) */
+    bool show = !yyjson_is_bool(shown) || yyjson_get_bool(shown);
+    if (show != icon_shown) { icon_shown = show; if (!test_file) yc_tray_show(show); }
     yyjson_doc_free(d);
 }
+
+static void open_window(const char *arg);
+static void window_lost(int work);
 
 static void apply(const yc_msg *m) {
     int i;
@@ -114,6 +140,23 @@ static void apply(const yc_msg *m) {
     case EV_BOT_GONE: if ((i = bot_at((int64_t)m->ver, false)) >= 0) bots[i] = bots[--nbots]; break;
     case EV_SETTINGS: settings(m->s1); break;
     case EV_HELLO: hello = true; break;
+    case EV_CLIENTS: {
+        bool was_lost = win.lost;
+        win.n = m->i1;
+        win.lost = m->i2 != 0;
+        win.lost_work = m->seq;
+        win.stuck = m->i3 != 0;
+        win.stuck_pid = (int64_t)m->ver;
+        if (test_file) {
+            char t[96];
+            snprintf(t, sizeof t, "windows=%d lost=%d stuck=%d", win.n, win.lost, win.stuck);
+            test_log("clients: %s", t);
+        }
+        if (win.lost && !was_lost) window_lost(win.lost_work);
+        break;
+    }
+    case EV_BYE: quitting = true; break;   /* a window quit everything: the core ends now, the tray after it */
+    case EV_LINK: if (m->i1 == YC_LINK_DOWN) core_gone = true; break;   /* the core ended (resident_main) */
     default: return;
     }
     dirty = true;
@@ -157,7 +200,22 @@ static void build(void) {
     int n = 0;
 #define ROW(...) do { if (n < MENU_MAX) { rows[n] = (yc_tray_item){ __VA_ARGS__ }; n++; } } while (0)
     ROW(.label = TR(tray_open), .id = ID_OPEN);
-    int nw = waiting_count();
+    int nw = waiting_count(), nr = running_count();
+    ROW(.separator = true);   /* the core's state, always there: what goes on in the background */
+    if (nr) snprintf(text[n].label, sizeof text[n].label, "%s", TRS(tray_status_running, TN("n", nr)));
+    else snprintf(text[n].label, sizeof text[n].label, "%s", TR(tray_status_idle));
+    if (nw) snprintf(text[n].label + strlen(text[n].label), sizeof text[n].label - strlen(text[n].label), " · %s", TRS(tray_status_waiting, TN("n", nw)));
+    ROW(.label = text[n].label, .disabled = true);
+    if (win.lost) {
+        snprintf(text[n].label, sizeof text[n].label, "⚠ %s", TRS(tray_lost, TN("n", win.lost_work)));
+        ROW(.label = text[n].label, .disabled = true);
+        ROW(.label = TR(tray_reopen), .id = ID_REOPEN, .child = true);
+    }
+    if (win.stuck) {
+        snprintf(text[n].label, sizeof text[n].label, "⚠ %s", TR(tray_stuck));
+        ROW(.label = text[n].label, .disabled = true);
+        ROW(.label = TR(tray_restart), .id = ID_RESTART, .child = true);
+    }
     if (nw) {
         ROW(.separator = true);
         snprintf(text[n].label, sizeof text[n].label, "● %s", TRS(tray_waiting, TN("n", nw)));
@@ -199,10 +257,10 @@ static void build(void) {
     ROW(.separator = true);
     ROW(.label = TR(tray_quit), .id = ID_QUIT);
 #undef ROW
-    int state = nw ? YC_TRAY_DOT : YC_TRAY_PLAIN;
+    int state = win.lost || win.stuck ? YC_TRAY_WARN : nw ? YC_TRAY_DOT : YC_TRAY_PLAIN;
     if (!test_file) { yc_tray_menu(rows, n); yc_tray_state(state); return; }
     yc_buf b = { 0 };   /* the self test's copy: a line a row */
-    char *head = yc_printf("icon: %s\n", state == YC_TRAY_DOT ? "dot" : "plain");
+    char *head = yc_printf("icon: %s%s\n", state == YC_TRAY_WARN ? "warn" : state == YC_TRAY_DOT ? "dot" : "plain", icon_shown ? "" : " (hidden)");
     yc_buf_puts(&b, head);
     free(head);
     for (int i = 0; i < n; i++) {
@@ -217,10 +275,36 @@ static void build(void) {
 }
 
 /* ---- what a click does ---- */
+/* the window started (one already there comes to the front instead: its own single instance, ui/main.c) */
 static void open_window(const char *arg) {
+    if (test_file) { test_log("open: %s", arg ? arg : "-"); return; }
     char *err = NULL;
-    if (!yc_spawn_detached(window_exe, arg, data_dir, NULL, &err)) fprintf(stderr, "ycode-tray: the window not started: %s\n", err ? err : "?");
+    if (!yc_spawn_detached(window_exe, arg, data_dir, NULL, &err)) fprintf(stderr, "ycode tray: the window not started: %s\n", err ? err : "?");
     free(err);
+}
+
+/* a window went without its goodbye while the core worked: said (the menu, the icon, a notification) and opened again,
+ * once (a second time it is only said: a window that crashes as it starts would come back for ever) */
+static void window_lost(int work) {
+    const char *text = TRS(tray_lost, TN("n", work));
+    if (test_file) test_log("notify: %s", text);
+    else {
+        static bool ready, tried;
+        if (!tried) { tried = true; ready = yc_notify_init(TR(tray_reopen), TR(tray_cancel)); }
+        if (ready) yc_notify_post("ycode-window-lost", "ycode", text, false);
+    }
+    if (!win.reopened && !getenv("YCODE_TRAY_NO_REOPEN")) { win.reopened = true; open_window(NULL); }
+}
+
+/* "Restart the window": the one that does not answer killed (when it is this program), then another started */
+static void restart_window(void) {
+    int64_t pid = win.stuck_pid;
+    if (test_file) { char t[32]; snprintf(t, sizeof t, "%lld", (long long)pid); test_log("restart: %s", t); }
+    else if (pid > 0 && pid != yc_self_pid() && yc_pid_runs_self(pid) && yc_pid_kill(pid)) {
+        double until = yc_now() + DEAD_WAIT;   /* (its window lock goes with it: the next one must not find it held) */
+        while (yc_pid_alive(pid) && yc_now() < until) uv_sleep(20);
+    }
+    open_window(NULL);
 }
 
 static bool confirm(const char *title, const char *text) {
@@ -245,8 +329,10 @@ static void clicked(int id) {
         m->s1 = yc_strdup("bots.paused");
         m->s2 = yc_strdup(paused_all ? "false" : "true");
         m->seq = ++settings_seq;
-        YC_LINK_SOCKET.send(m);
-    } else if (id == ID_LOGIN) {
+        lk->send(m);
+    } else if (id == ID_REOPEN) open_window(NULL);
+    else if (id == ID_RESTART) restart_window();
+    else if (id == ID_LOGIN) {
         char *self = yc_self_exe();
         yc_autostart_set(!yc_autostart_get(NULL), self);
         free(self);
@@ -257,7 +343,7 @@ static void clicked(int id) {
         if (nb) snprintf(text, sizeof text, "%s", TRS(tray_quit_bots, TN("n", nb)));
         if (nr) snprintf(text + strlen(text), sizeof text - strlen(text), "%s%s", nb ? " " : "", TRS(tray_quit_running, TN("n", nr)));
         if ((nb || nr) && !confirm(TR(tray_quit_title), text)) return;
-        YC_LINK_SOCKET.send(yc_msg_new(CMD_QUIT));   /* the core stops (its agents with it); the tray after it */
+        lk->send(yc_msg_new(CMD_QUIT));   /* the core stops (its agents and its windows with it); the tray after it */
         quitting = true;
     }
     if (dirty) build(), dirty = false;
@@ -265,7 +351,7 @@ static void clicked(int id) {
 
 /* ---- the loop's turns ---- */
 static void drain(void) {
-    for (yc_msg *m = YC_LINK_SOCKET.take_events(), *n; m; m = n) {
+    for (yc_msg *m = lk->take_events(), *n; m; m = n) {
         n = m->next;
         apply(m);
         yc_msg_free(m);
@@ -273,21 +359,12 @@ static void drain(void) {
     if (dirty && hello) { build(); dirty = false; }
 }
 
-/* nothing to stay for (no bot with an automation on, no start at login) for TRAY_LINGER seconds: true */
-static bool should_go(void) {
-    if (!hello || resident_bots() || yc_autostart_get(NULL) || getenv("YCODE_TRAY_STAY")) { idle_since = 0; return false; }
-    double now = yc_now();
-    if (!idle_since) idle_since = now;
-    double linger = getenv("YCODE_TRAY_LINGER") ? atof(getenv("YCODE_TRAY_LINGER")) : TRAY_LINGER;
-    return now - idle_since >= linger;
-}
-
 static void woken(void) {
     drain();
-    if (quitting || should_go()) { YC_LINK_SOCKET.stop(); yc_tray_stop(); }
+    if (core_gone) yc_tray_stop();   /* (quitting: the core is ending; it says so when it has) */
 }
 
-static void ticker(void *u) {   /* a wake each 15 s: the times in the menu, whether it should go */
+static void ticker(void *u) {   /* a wake each 15 s: the times in the menu */
     (void)u;
     for (;;) { uv_sleep(15000); dirty = true; yc_tray_wake(); }
 }
@@ -295,8 +372,9 @@ static void ticker(void *u) {   /* a wake each 15 s: the times in the menu, whet
 static void test_loop(void) {
     char *click = yc_printf("%s.click", test_file), *stop = yc_printf("%s.stop", test_file);
     double last_build = 0;
-    while (!quitting && !yc_file_exists(stop) && !should_go()) {
+    while (!core_gone) {
         drain();
+        if (yc_file_exists(stop) && !quitting) { remove(stop); lk->send(yc_msg_new(CMD_QUIT)); quitting = true; }
         size_t n = 0;
         char *c = yc_read_file(click, 256, &n);
         if (c) {
@@ -306,6 +384,9 @@ static void test_loop(void) {
                 if (!strncmp(c, "quit", 4)) id = ID_QUIT;
                 else if (!strncmp(c, "pause", 5)) id = ID_PAUSE;
                 else if (!strncmp(c, "login", 5)) id = ID_LOGIN;
+                else if (!strncmp(c, "reopen", 6)) id = ID_REOPEN;
+                else if (!strncmp(c, "restart", 7)) id = ID_RESTART;
+                else if (!strncmp(c, "open", 4)) id = ID_OPEN;
             }
             if (id) clicked(id);
             free(c);
@@ -313,41 +394,19 @@ static void test_loop(void) {
         if (yc_now() - last_build > 2) { dirty = true; last_build = yc_now(); }
         uv_sleep(50);
     }
-    remove(stop);
     free(click);
     free(stop);
 }
 
-int main(int argc, char **argv) {
-    (void)argc; (void)argv;
+bool ui_tray_wanted(void) {
+    if (getenv("YCODE_TRAY_TEST") && *getenv("YCODE_TRAY_TEST")) return true;
+    return yc_tray_available() && !getenv("YCODE_NO_TRAY");
+}
+
+int ui_tray_resident(void) {
     data_dir = getenv("YCODE_DATA_DIR") ? yc_strdup(getenv("YCODE_DATA_DIR")) : yc_data_dir();
-    char *run = yc_printf("%s/run", data_dir), *lock = yc_printf("%s/run/tray.lock", data_dir);
-    yc_mkdirs(run);
-    if (!yc_lock_take(lock)) return 0;   /* one runs for this data folder already */
-    free(run);
-    free(lock);
-    char *self = yc_self_exe();
-    exe_dir = yc_strdup(self ? self : "./ycode-tray");
-    char *slash = strrchr(exe_dir, '/');
-#ifdef _WIN32
-    char *bs = strrchr(exe_dir, '\\');
-    if (!slash || (bs && bs > slash)) slash = bs;
-#endif
-    if (slash) *slash = 0; else exe_dir[0] = 0;
-#ifdef _WIN32
-    window_exe = yc_printf("%s\\ycode.exe", exe_dir);
-#else
-    window_exe = yc_printf("%s/ycode", exe_dir);
-#endif
-    if (!getenv("YCODE_CORE_EXE")) {   /* the link starts the core from this program's path: the window's program it is */
-#ifdef _WIN32
-        _putenv_s("YCODE_CORE_EXE", window_exe);
-#else
-        setenv("YCODE_CORE_EXE", window_exe, 1);
-#endif
-    }
-    if (self) yc_autostart_follow(self);   /* the app moved since it was set: set again for here */
-    free(self);
+    window_exe = yc_self_exe();   /* the window is this program without --core */
+    if (!window_exe) return yc_core_serve();
     settings(NULL);   /* the system's language until the core says */
     test_file = getenv("YCODE_TRAY_TEST") && *getenv("YCODE_TRAY_TEST") ? getenv("YCODE_TRAY_TEST") : NULL;
 #ifdef _WIN32   /* (no template images there: the colored one, on a light or a dark taskbar) */
@@ -355,20 +414,22 @@ int main(int argc, char **argv) {
 #else
     if (!test_file && !yc_tray_init(yc_tray_template, 36, 36, true, clicked)) {
 #endif
-        fprintf(stderr, "ycode-tray: no tray on this system\n");
-        return 1;
+        fprintf(stderr, "ycode core: no tray on this system: the core alone\n");
+        return yc_core_serve();
     }
-    if (!YC_LINK_SOCKET.start(test_file ? NULL : yc_tray_wake)) { fprintf(stderr, "ycode-tray: the core could not be reached\n"); return 1; }
+    if (!lk->start(test_file ? NULL : yc_tray_wake)) return yc_core_resident_status();   /* another core has the data folder: 3 */
+    if (!test_file) yc_autostart_follow(window_exe);   /* the app moved since it was set: set again for here */
     yc_msg *h = yc_msg_new(CMD_HELLO);
     h->i1 = YC_PROTO_VERSION;
+    h->i2 = (int)yc_self_pid();
     h->s2 = yc_strdup("tray");   /* a window's state is not kept for it (core/clients.c) */
-    YC_LINK_SOCKET.send(h);
+    lk->send(h);
     if (test_file) test_loop();
     else {
         uv_thread_t t;
         uv_thread_create(&t, ticker, NULL);
         yc_tray_run(woken);
     }
-    YC_LINK_SOCKET.stop();
+    lk->stop();   /* the core asked to quit (when it has not), its thread waited for */
     return 0;
 }

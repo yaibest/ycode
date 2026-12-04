@@ -21,15 +21,17 @@
 
 所以：常驻 → 必须有托盘；托盘 → 必须常驻；退出 → 必须只有一个意思。
 
-## 现在
+## 现在（第 11 批做完后，2026-12-04）
 
-- core 是独立进程（`ycode --core`），窗口关了还在，没事做 600 秒后退出（`core.c` 的 `busy()` 和 `idle_since`）。
-- 托盘**已经有**（`src/ui/tray/tray.c`，`ycode-tray`，在 bundle 的 `Contents/MacOS` 里），菜单、图标状态、"退出 ycode"都写好了；但它只在两种时候被拉起：某个 bot 开了自动化（`ui/model.c` 的 `EV_BOT`），或设置里打开"登录时启动"（`ui/views/settingsview.c`）。窗口正常启动不拉托盘。
-- 托盘会自己走：`should_go()` 只看"有没有常驻 bot + 有没有登录启动"，30 秒后退出（`TRAY_LINGER`），**不看 core 是不是在跑 turn**。
-- core 分不清窗口是正常关闭还是崩溃：没有告别帧，`clients.c` 的 `close_conn` 只打一行日志。
-- ⌘Q 只断开，core 留下；"完全退出"藏在命令面板里（`docs/core.md`）。
-- 窗口没有单实例：点两次 app 开两个窗口进程，共用同一份窗口状态。
-- 量过的内存（12-04，`docs/testing.md`"常驻进程的内存"）：core 4.5 MB footprint（空数据）、5.8 MB（4 个 agent 流式）；托盘 2.5 MB（无图标）、12.4 MB（真实菜单栏图标）；窗口 37 MB（空闲）到 119 MB 中位、196 MB 峰值。
+- 常驻进程 = `ycode --core` = core + 托盘（macOS、Windows）；窗口拉起它，登录项启动它。托盘在线时 core 不空闲退出。实现见 `docs/core.md` 的“常驻进程”几条、`docs/bots.md` 的托盘一节。
+- 合并后实测 13.7 MB footprint、49.9 MB RSS（分开时合计 16.6 MB、58.4 MB；`docs/testing.md`）。
+- 关窗口只关窗口（告别帧 `CMD_BYE`）；⌘Q 完全退出（有任务先确认）；托盘“退出 ycode”同 ⌘Q。
+- 窗口异常退出（没说再见且 core 在忙）：警告图标、菜单行、“重新打开”、系统通知（只在 app 包里有）、自动重开一次。窗口无响应：菜单行和“重启窗口”。
+- 单实例：第二次启动只把已有窗口提到前面。
+- 设置“在菜单栏显示”（默认开）。
+- **没做**：Linux 的 StatusNotifierItem（第 8 步）；Linux 上窗口用进程内 core，关窗口即全退。
+
+第 11 批之前（留作对照）：托盘是单独的 `ycode-tray`，只在 bot 开了自动化或开了登录时启动时被窗口拉起，30 秒没理由就自己退出；core 分不清窗口正常关闭还是崩溃；⌘Q 只断开；没有单实例。
 
 ## 进程模型
 
@@ -186,9 +188,9 @@ macOS 用模板图像（跟随深浅色）；Windows 用彩色的那张。
 
 ## 没验证的
 
-- 托盘并进 core 进程后的 footprint（分开时合计 16.6 MB；合并后要量，确认没有更差）。
+- ~~托盘并进 core 进程后的 footprint~~：量过，13.7 MB（分开时 16.6 MB）。
 - 托盘进程发系统通知在 macOS 上是否需要 bundle 或授权；不行就只留菜单行。
-- core 按客户端记 ping 超时后，"窗口无响应"的判定会不会误伤（窗口只是忙）。
+- core 按客户端记 ping 超时后，"窗口无响应"的判定会不会误伤（窗口只是忙，或开着原生模态框）。现在的判定：20 s 没有任何帧，或事件等了 30 s 没被窗口取走（ping 里报）。
 - GNOME、KDE 的 StatusNotifierItem 在 Wayland 和无头下的可用性；探测失败必须退回"窗口退出即全退"。
 - `SMAppService` 对没有上架、用开发证书签名的 app 的行为（登录项是否需要用户在系统设置里再批准一次）。
 - Windows 上没有窗口的常驻进程里 `Shell_NotifyIcon` 需要一个隐藏的消息窗口；`os/wake_win.c` 已有类似的做法，没有核对能否共用。

@@ -3,7 +3,13 @@
  * (`ycode --core`, yc_clients_listen) has a connection per client on the data folder's endpoint: the first frame must
  * be CMD_HELLO with the core's token (run/core.token), else the connection is closed; then it is a client (an id, a
  * bit) until it closes. yc_emit hands every event here: its recipients are its `to`, else its kind's audience
- * (proto/route.h), less the clients not connected; an event for nobody is dropped; one for several is encoded once. */
+ * (proto/route.h), less the clients not connected; an event for nobody is dropped; one for several is encoded once.
+ *
+ * The resident process (batch 11, docs/design/product/tray-resident.md) has both: the tray in process, always id 1
+ * (INPROC_ID), getting only the kinds its menu shows (yc_audience_tray) through the in-process queue, and the windows
+ * as connections. The windows as the tray shows them (EV_CLIENTS): one that went without its goodbye (CMD_BYE) while
+ * the core worked, one that does not answer (no frame for CLIENT_SILENT, or its window not taking what waits for it for
+ * CLIENT_STUCK, as its pings say). */
 #include "core/core_internal.h"
 #include "core/sched.h"
 #include "proto/route.h"
@@ -22,6 +28,8 @@ extern void (*yc_core_wake)(void);
 
 static uint32_t connected = 1u;   /* in process: the window's UI, from the start (it may be told of a failure before its hello) */
 static bool listening;            /* a core of its own process: clients are connections */
+#define INPROC_ID 1u              /* a core process's client in process (the tray), when it has one */
+static bool inproc;               /* a core process with a client in process too (yc_clients_listen's with_inproc) */
 static struct { size_t routed, dropped, to_one; } st;
 static uint32_t only;   /* while a client is greeted: everything goes to it alone (yc_route_only) */
 
@@ -62,12 +70,20 @@ static void on_off_loop(uv_async_t *a) {
 #define CLIENT_SEND_MAX (32u << 20)   /* bytes written to a client and not yet taken, before the one being sent: past it the
                                        * client is stuck, closed (B8: one large frame, a picture, is not counted against it) */
 
+#define CLIENT_SILENT 20.0   /* seconds with no frame from a window (its link pings each 5 s): it does not answer */
+#define CLIENT_STUCK 30.0    /* seconds events waited for a window to take them (its pings say): it does not answer.
+                              * YCODE_CLIENT_STUCK sets both in tests */
+
 typedef struct conn {
     uv_pipe_t pipe;
+    uv_shutdown_t shut;
     yc_wire_reader rd;
     uint32_t id;           /* 0 until its hello */
     size_t queued;
-    bool closing;
+    bool closing, bye, raise_only, stuck;   /* said goodbye; a second launch only raising the window; does not answer */
+    int64_t pid;           /* its process (its hello's i2), 0 not said */
+    double last_rx;        /* when a frame last came (yc_now) */
+    int waited;            /* its last ping's i1: seconds its window has not taken what waits */
     struct conn *next;
 } conn;
 
@@ -90,11 +106,77 @@ static void on_closed(uv_handle_t *h) {
     free(c);
 }
 
+/* ---- the windows as the tray shows them (EV_CLIENTS) ---- */
+static struct { int windows; bool lost; int lost_work; bool stuck; int64_t stuck_pid; bool sent; } W;
+
+static void clients_said(void) {
+    int windows = 0;
+    bool stuck = false;
+    int64_t pid = 0;
+    for (conn *c = conns; c; c = c->next) {
+        if (!c->id || c->closing || c->raise_only) continue;
+        windows++;
+        if (c->stuck && !stuck) { stuck = true; pid = c->pid; }
+    }
+    if (W.sent && windows == W.windows && stuck == W.stuck && pid == W.stuck_pid) return;
+    W.windows = windows;
+    W.stuck = stuck;
+    W.stuck_pid = pid;
+    W.sent = true;
+    if (!listening || CORE.quitting) return;
+    yc_msg *m = yc_msg_new(EV_CLIENTS);
+    m->i1 = windows;
+    m->i2 = W.lost;
+    m->i3 = stuck;
+    m->ver = (uint64_t)(stuck ? pid : 0);
+    m->seq = W.lost_work;
+    yc_emit(m);
+}
+
+static void clients_changed(void) { W.sent = false; clients_said(); }
+
+/* each second (core.c's flush): which windows do not answer */
+void yc_clients_tick(void) {
+    if (!listening) return;
+    static double limit;
+    if (!limit) { const char *e = getenv("YCODE_CLIENT_STUCK"); limit = e && atof(e) > 0 ? atof(e) : -1; }
+    double silent = limit > 0 ? limit : CLIENT_SILENT, waited = limit > 0 ? limit : CLIENT_STUCK, now = yc_now();
+    for (conn *c = conns; c; c = c->next) {
+        if (!c->id || c->closing || c->raise_only) continue;
+        bool stuck = now - c->last_rx > silent || c->waited >= waited;
+        if (stuck != c->stuck) fprintf(stderr, "ycode core: client %u %s\n", c->id, stuck ? "does not answer" : "answers again");
+        c->stuck = stuck;
+    }
+    clients_said();
+}
+
+/* CMD_RAISE: the windows but the one that asked come to the front */
+void yc_clients_raise(uint32_t from, const char *args) {
+    uint32_t to = 0;
+    for (conn *c = conns; c; c = c->next) if (c->id && c->id != from && !c->closing && !c->raise_only) to |= yc_client_bit(c->id);
+    if (!to) return;
+    yc_msg *m = yc_msg_new(EV_RAISE);
+    m->s1 = args && *args ? yc_strdup(args) : NULL;
+    m->to = to;
+    yc_emit(m);
+}
+
+/* CMD_QUIT from a client: every client is told to go (and not to start another core) */
+void yc_clients_bye(void) {
+    if (listening) yc_emit(yc_msg_new(EV_BYE));
+}
+
+bool yc_clients_inproc(void) { return inproc; }
+
 static void close_conn(conn *c) {
     if (c->closing) return;
     c->closing = true;
     for (conn **pp = &conns; *pp; pp = &(*pp)->next) if (*pp == c) { *pp = c->next; break; }
-    if (c->id) fprintf(stderr, "ycode core: client %u gone\n", c->id);
+    if (c->id) fprintf(stderr, "ycode core: client %u gone%s\n", c->id, c->bye || c->raise_only || CORE.quitting ? "" : " without a goodbye");
+    if (c->id && !c->bye && !c->raise_only && !CORE.quitting) {   /* crashed or killed: shown when there is work it left */
+        int work = yc_core_work();
+        if (work) { W.lost = true; W.lost_work = work; W.sent = false; }
+    }
     if (c->id) {   /* a client gone: what it held goes with it */
         connected &= ~yc_client_bit(c->id);
         by_id[c->id] = NULL;
@@ -104,6 +186,7 @@ static void close_conn(conn *c) {
     }
     uv_close((uv_handle_t *)&c->pipe, on_closed);
     if (c->id && !yc_clients_count()) alone_since = yc_now();
+    if (c->id) clients_said();
     if (c->id && on_gone) on_gone();
 }
 
@@ -147,6 +230,9 @@ static void deliver(yc_msg *m, uint32_t to) {
 static void on_frame(void *u, yc_msg *m) {
     conn *c = u;
     if (c->closing) { yc_msg_free(m); return; }
+    c->last_rx = yc_now();
+    if (c->id && m->kind == CMD_BYE) { c->bye = true; yc_msg_free(m); return; }   /* (its connection ends next) */
+    if (c->id && m->kind == CMD_PING) c->waited = m->i1;
     if (!c->id) {
         bool ok = m->kind == CMD_HELLO && m->s1 && strlen(m->s1) == strlen(token);
         unsigned diff = 0;   /* compared whole, not stopping at the first difference */
@@ -157,7 +243,7 @@ static void on_frame(void *u, yc_msg *m) {
         static uint32_t last_id;
         for (uint32_t i = 1; ok && !diff && i <= YC_CLIENTS && !id; i++) {
             uint32_t k = (last_id + i - 1) % YC_CLIENTS + 1;
-            if (!by_id[k]) id = k;
+            if (!by_id[k] && !(inproc && k == INPROC_ID)) id = k;   /* (the tray's is kept) */
         }
         if (id) last_id = id;
         if (!ok || diff || !id) { yc_msg_free(m); close_conn(c); return; }   /* not ours (or one too many) */
@@ -173,7 +259,10 @@ static void on_frame(void *u, yc_msg *m) {
         alone_for = alone_since ? yc_now() - alone_since : 0;   /* it worked with no window meanwhile */
         alone_since = 0;
         c->id = id;
+        c->pid = m->i2;
+        c->raise_only = m->s2 && !strcmp(m->s2, "raise");
         by_id[id] = c;
+        if (!c->raise_only) { W.lost = false; W.lost_work = 0; clients_changed(); }   /* a window back: the one lost is not shown any more */
         fprintf(stderr, "ycode core: client %u (%s) connected\n", id, m->s2 ? m->s2 : "?");
         connected |= yc_client_bit(id);
         free(m->s1);   /* the token goes no further */
@@ -197,6 +286,7 @@ static void on_connection(uv_stream_t *srv, int status) {
     if (!c) abort();
     uv_pipe_init(srv->loop, &c->pipe, 0);
     c->pipe.data = c;
+    c->last_rx = yc_now();
     if (uv_accept(srv, (uv_stream_t *)&c->pipe) != 0) { uv_close((uv_handle_t *)&c->pipe, on_closed); return; }
     c->next = conns;
     conns = c;
@@ -205,7 +295,7 @@ static void on_connection(uv_stream_t *srv, int status) {
 
 /* The core as a process of its own: clients on the endpoint, the token they must say. The lock (os/daemon.h) is held,
  * so no other core uses the endpoint: an old socket file is a dead core's and is replaced. */
-bool yc_clients_listen(uv_loop_t *loop, const char *endpoint, const char *tok, void (*gone)(void)) {
+bool yc_clients_listen(uv_loop_t *loop, const char *endpoint, const char *tok, void (*gone)(void), bool with_inproc) {
     snprintf(token, sizeof token, "%s", tok);
     on_gone = gone;
 #ifndef _WIN32
@@ -222,7 +312,8 @@ bool yc_clients_listen(uv_loop_t *loop, const char *endpoint, const char *tok, v
     off_loop = yc_queue_new();
     uv_async_init(loop, &off_loop_async, on_off_loop);
     listening = true;
-    connected = 0;   /* no client until one says hello */
+    inproc = with_inproc;
+    connected = inproc ? yc_client_bit(INPROC_ID) : 0;   /* no client until one says hello (the tray's from the start) */
     return true;
 }
 
@@ -232,8 +323,29 @@ int yc_clients_count(void) {
     return n;
 }
 
+/* at a complete quit the windows are told so (EV_BYE): what was written to them goes before their connections close
+ * (a stuck one is closed with the rest after SHUT_WAIT_MS) */
+#define SHUT_WAIT_MS 1000
+static uv_timer_t shut_timer;
+
+static void on_shut(uv_shutdown_t *r, int status) { (void)status; close_conn(r->data); }
+static void on_shut_late(uv_timer_t *t) { while (conns) close_conn(conns); uv_close((uv_handle_t *)t, NULL); }
+
 void yc_clients_stop(void) {
-    while (conns) close_conn(conns);
+    bool waiting = false;
+    for (conn *c = conns, *n; c; c = n) {
+        n = c->next;
+        if (c->id && c->queued) {
+            c->shut.data = c;
+            if (uv_shutdown(&c->shut, (uv_stream_t *)&c->pipe, on_shut) == 0) { waiting = true; continue; }
+        }
+        close_conn(c);
+    }
+    if (waiting) {
+        uv_timer_init(&CORE.loop, &shut_timer);
+        uv_timer_start(&shut_timer, on_shut_late, SHUT_WAIT_MS, 0);
+        uv_unref((uv_handle_t *)&shut_timer);   /* the shutdowns keep the loop; this only ends a stuck one's */
+    }
     if (listening && !uv_is_closing((uv_handle_t *)&server)) uv_close((uv_handle_t *)&server, NULL);
     if (listening && !uv_is_closing((uv_handle_t *)&off_loop_async)) { on_off_loop(NULL); uv_close((uv_handle_t *)&off_loop_async, NULL); }
 }
@@ -276,6 +388,14 @@ void yc_route(yc_msg *m) {
     if (!to) { st.dropped++; yc_msg_free(m); return; }
     st.routed++;
     if (to != connected) st.to_one++;
+    if (listening && inproc && (to & yc_client_bit(INPROC_ID))) {   /* the tray, in process: the kinds it shows */
+        to &= ~yc_client_bit(INPROC_ID);
+        if (yc_audience_tray(m->kind)) {
+            yc_msg *t = to ? yc_msg_clone(m) : m;
+            if (yc_queue_push(yc_core_out, t) && yc_core_wake) yc_core_wake();
+            if (!to) return;
+        } else if (!to) { yc_msg_free(m); return; }
+    }
     if (listening) { deliver(m, to); return; }
     if (yc_wire_on()) m = yc_wire_roundtrip(m);   /* YCODE_WIRE: every message as bytes and back */
     /* wake the UI only when the queue was empty: it takes everything there at once, so one wake per

@@ -2,7 +2,7 @@
 
 [计划总览](README.md) · 设计：[托盘和常驻](../design/product/tray-resident.md)（第 0 步重写） · 前置：第 6 批第 2 步（托盘、登录时启动）；与第 9 批第 0 步共用 `clients.c`
 
-**状态**：要做（2026-12-04 用户定）。
+**状态**：第 0–7、9、10 步做完（2026-12-04）；第 8 步只做了退路（Linux 没有托盘时窗口用进程内 core、关窗口即全退），StatusNotifierItem 没做（见 `docs/known-issues.md`）。合并进程实测 13.7 MB footprint（不比 16.6 MB 差）。
 
 **已定（用户，12-04）**
 
@@ -50,7 +50,7 @@
 | 5 | 退出语义：关窗口、⌘W 只关窗口；⌘Q = 完全退出（有任务先确认）；窗口退出前发告别帧 | `src/ui/main.c`、`src/ui/actions.c`、`src/ui/views/picker.c`、`src/proto/msg.h` |
 | 6 | 崩溃可见可恢复：core 发现“没说再见”的断开且 `busy()` → 给其它客户端发事件；托盘图标变警告、菜单出“窗口异常退出，后台仍在跑 N 个任务”、系统通知、“重新打开”；自动重开最多一次 | `src/core/clients.c`、`src/proto/msg.h`、`src/proto/route.c`、`src/ui/tray/tray.c`、`src/ui/lang/locales/*/tray.ftl` |
 | 7 | 窗口无响应：core 按客户端记 ping 超时（link 每 5 s 发 `CMD_PING`，core 现在不判）→ 托盘显示“窗口无响应”并给“重启窗口” | `src/core/clients.c`、`src/ui/link_socket.c`、`src/ui/tray/tray.c` |
-| 8 | Linux：`src/os/tray_sni.c`（StatusNotifierItem，D-Bus）；探测不到托盘就退回窗口自带 core，窗口退出即全部退出 | 新文件、`src/os/tray_other.c`、`src/ui/main.c` |
+| 8（只做了退路） | Linux：`src/os/tray_sni.c`（StatusNotifierItem，D-Bus）；探测不到托盘就退回窗口自带 core，窗口退出即全部退出 | 新文件、`src/os/tray_other.c`、`src/ui/main.c` |
 | 9 | 设置项：“通用 > 在菜单栏显示”（默认开；关掉时写明后台仍在运行）；登录时启动仍默认关 | `src/ui/views/settingsview.c`、`src/ui/lang/locales/*/settings.ftl` |
 | 10 | 测试和文档：TRAY 自测扩展、`tests/run.sh` 场景、`docs/core.md`、`docs/ui.md`、`docs/testing.md` | 测试、文档 |
 

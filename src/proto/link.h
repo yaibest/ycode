@@ -28,6 +28,12 @@ typedef struct {
 
 extern const yc_link_impl YC_LINK_INPROC;       /* core/core.c */
 extern const yc_link_impl YC_LINK_SOCKET;       /* ui/link_socket.c */
+/* core/core.c: the resident process's (batch 11): `ycode --core` with the tray. start() takes the data folder's lock and
+ * serves the windows on the core's thread; the caller (the tray, ui/tray/tray.c) is a client in process, id 1. start()
+ * false: not started, yc_core_resident_status() the exit status (3: another core has the data folder). stop() asks the
+ * core to quit (when it has not) and waits for it. EV_LINK YC_LINK_DOWN when the core ended by itself. */
+extern const yc_link_impl YC_LINK_RESIDENT;
+int yc_core_resident_status(void);
 void yc_link_use(const yc_link_impl *impl);     /* before yc_core_start; in process when none is picked */
 const yc_link_impl *yc_link_current(void);
 

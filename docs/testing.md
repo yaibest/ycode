@@ -112,7 +112,8 @@ core 的车道（`RK_STATS`）：GIT 车道排队 p95 512 ms，第一次最长 1
 
 - core 常驻 4–6 MB footprint，可以默认常驻；600 s 的空闲退出只留给无托盘、无头的场景。
 - 托盘带上 AppKit 菜单栏项后 footprint 12.4 MB（RSS 45.8 MB，几乎全是共享框架页），比 core 大；`tray-resident.md` 里“托盘是几 MB 的小进程”只在无图标的 2.5 MB 上成立。
-- 分开两个进程合计 16.6 MB footprint、58.4 MB RSS。第 11 批把托盘并进 core 进程，省一份基础库、一个进程和一条 IPC；合并后的数字要实现后再量。
+- 分开两个进程合计 16.6 MB footprint、58.4 MB RSS。第 11 批把托盘并进 core 进程，省一份基础库、一个进程和一条 IPC。
+- **合并后**（2026-12-04，Release `build-rel/`，空数据目录，启动 4–5 s 后 `vmmap --summary` / `footprint`）：`ycode --core` 带真实菜单栏图标 **13.7 MB footprint、49.9 MB RSS**（比分开时少 2.9 MB、8.5 MB）；无托盘（`YCODE_NO_TRAY=1`）4.4 MB / 12.9 MB；托盘测试模式（`YCODE_TRAY_TEST`，无图标）4.8 MB / 14.5 MB。
 - 窗口从 37 MB（`bench.sh memory`，空闲、开着 10 万行文件）到 119 MB 中位、196 MB 峰值（4 个 agent 流式）：窗口进程不能当常驻进程。
 - 序列化（进程内 + `YCODE_WIRE=1`，只算编解码，不含套接字读写和内核拷贝）：4 agent 流式帧 p95 0.13 → 0.24 ms；1 万条会话打开 38 → 40 ms、滚动 p95 0.43 → 0.81 ms；4 万行终端帧 p95 0.09 → 0.17 ms。走内存只省 0.1–0.4 ms/帧，所以不做“窗口与 core 同进程”。
 - 测量脚本不在版本管理里（`/tmp/yc-proc-measure2.sh`）；macOS 沙箱禁止 `bind` 套接字，要在普通终端跑。
@@ -157,3 +158,11 @@ env YCODE_AGENT=claude-code YCODE_SELFTEST=$R/proj YCODE_DATA_DIR=$R/data YCODE_
 `YCODE_SELFTEST_REALBG=1`（F5，Claude Code）：让它用后台 Bash 跑 `sleep 120`，列表里的那一行可停止，经 ycode 停掉后从列表消失。`YCODE_SELFTEST_REALG7=1`（G7，Codex）：`YCODE_TEST_MODEL=gpt-6-luna YCODE_HIBERNATE_SECONDS=3`，模式改成最窄的、休眠、再发一条，模式不变。两个都在 2026-12-02 跑过，通过。`YCODE_SELFTEST_REALUSAGE=1`（F11）：`YCODE_AGENT` 是 claude-code 或 codex-cli、`YCODE_TEST_MODEL` 是便宜的模型，回一句“ok”后打开设置的用量页，等它的窗口出来（截图 `real-usage`）。2026-12-02：Claude Code（haiku）显示 5 小时 13%、每周 33% 和重置时间，和状态栏一致；这台机器的 Codex 是 API key 登录，`account/rateLimits/read` 报 “chatgpt authentication required”，页上照实写“还没有报告（API key 没有额度）”。注意新建的数据目录第一次启动会先跑默认的自测流程（也用真实 agent 发一轮），所以先用带 mock 的跑一次再 REUSE。同一场景用 `YCODE_AGENT=omp YCODE_TEST_MODEL=gpt-6-luna` 跑过一轮（2026-12-02，改了 ACP 的读缓冲 K8 之后）：经 ACP 回了“ok”，线程记着 `{"model":"gpt-6-luna","thinking":"xhigh"}`（xhigh 是 omp 自己的默认）。`YCODE_SELFTEST_REALMCPHTTP=1`：`YCODE_TEST_MCP_URL` 指向一个真的 MCP HTTP 服务器，库里加一个、测试连接、删掉（截图 `real-mcp-http`）；本机可以用 npx 缓存里官方 SDK 的 Streamable HTTP 传输起一个（2026-12-02：SSE 和 JSON 两种回答都过）。
 
 Codex 每在一个新文件夹开线程，会自己往 `~/.codex/config.toml` 加一条 `trust_level = "trusted"`（不是 ycode 写的）；用真实 Codex 跑完自测后把临时目录的那条删掉。
+
+## 桌面常驻的自测和环境变量（第 11 批，2026-12-04）
+
+- `YCODE_NO_TRAY=1`：`ycode --core` 不带托盘（纯 core，有 `YC_CORE_LINGER` 空闲退出）。`tests/run.sh` 全局导出它，免得测试在菜单栏里放图标、socket 场景的 core 也照旧随窗口退出（`YCODE_CORE_LINGER=0`）；自测和基准的窗口自己也设它（除非有 `YCODE_TRAY_TEST`），它拉起的 core 继承。
+- `YCODE_TRAY_TEST=<文件>`：常驻进程的托盘不建图标，见 `docs/bots.md`；这时它要开的窗口不真的启动，只记 `open: <参数>`。`YCODE_TRAY_NO_REOPEN=1`：窗口异常退出后不自动重开。
+- `YCODE_CLIENT_STUCK=<秒>`：core 判“窗口无响应”的两个阈值（没有帧 20 s、事件等了 30 s）都改成它；`YCODE_LINK_PING_MS`：窗口 ping 的间隔（默认 5000）。
+- `YCODE_SINGLE_INSTANCE=1`：自测里也做单实例（默认自测不做）。
+- 场景（`run.sh` 里 TRAY 后面，组 24）：TRAY（常驻进程的托盘和一个套接字窗口并存）；TRAYLOST（会话在跑时窗口把自己 SIGKILL：菜单出警告和那一行、通知、只自动重开一次；点“重新打开”；再来一个窗口清掉警告并“完全退出”，`core.pid` 的进程不在了）；TRAYHANG（UI 线程卡 4.5 s，托盘先报 `stuck=1` 再报 `stuck=0`）；SINGLE（第一个窗口拿着锁，第二个 `ycode --open-settings` 立刻以 0 退出，第一个收到 `EV_RAISE` 并打开设置）。⌘Q 本身（`cui_app_quit_asked`）没有自测覆盖：隐藏窗口的自测里发不出应用级的退出，走的是同一个 `ui_quit_all`。

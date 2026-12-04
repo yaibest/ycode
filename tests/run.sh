@@ -12,6 +12,7 @@ mkdir -p "$ROOT/tmp/logs"   # (a failing check leaves its whole output there)
 fail=0
 export YCODE_SELFTEST_TIMEOUT=180   # a scenario that waits forever fails in 3 minutes, saying at which step
 export YCODE_WORKTREES_DIR="$WORK/worktrees"   # new worktrees here (a set root), not in the project's .worktrees
+export YCODE_NO_TRAY=1   # cores started here (`ycode --core`) put nothing in the menu bar; the tray tests set YCODE_TRAY_TEST
 
 keep_out() {   # keep_out <line>: a failed check's whole output, in tmp/logs/fail-<group>-<line>.txt (the line in its group's file)
     local gn=${g:-top}; gn=${gn##*/}; gn=${gn%.sh}
@@ -1747,18 +1748,62 @@ if grep -q "selftest: botcron ontime=1 caught=1 missed=1 skipped=1 running=1 onc
    && grep -q "selftest: passed" <<<"$out" && grep -q "selftest: passed" <<<"$out2" && ! grep -q Sanitizer <<<"$out$out2"
 then echo "ok    bot automations: on time, caught up once, missed, skipped; left running is unknown after a restart"
 else echo "FAIL  bot automations"; grep "selftest: botcron\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out$out2" | head -6; keep_out $LINENO; fail=1; fi
-# the tray (bot step 2): started by the window for a bot's automation; its menu: the bot and its next time, a thread
-# waiting with the icon's dot, the bot paused; "quit" asks first while a bot has an automation (answered no)
+# the tray (bot step 2, plan 11): in the resident process the window starts (`ycode --core`: the core and the tray in
+# one); its menu: the background idle, the bot and its next time, a thread waiting with the icon's dot, the bot paused;
+# "quit" asks first while a bot has an automation (answered no)
 WORK_TR="$WORK/tray"; rm -rf "$WORK_TR"; mkdir -p "$WORK_TR/data" "$WORK_TR/trash"; cp -R "$WORK/proj" "$WORK_TR/proj"; cp "$WORK/data/agents.json" "$WORK_TR/data/"
 out=$(env YCODE_LINK=socket YCODE_CORE_LINGER=0 YCODE_AGENT=mock YCODE_SELFTEST="$WORK_TR/proj" YCODE_DATA_DIR="$WORK_TR/data" YCODE_TRASH_DIR="$WORK_TR/trash" \
       YCODE_SHOT_DIR="$WORK/shots" YCODE_TRAY_TEST="$WORK_TR/menu.txt" YCODE_TRAY_TEST_CONFIRM=no YCODE_LANG=en-US \
       YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_TRAY=1 "$BIN" 2>&1)
-if grep -q "selftest: tray started=1 listed=1 waiting=1 dot=1 paused=1 asked=1 alive=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
-then echo "ok    tray: started for a bot, its menu follows, quitting asks first"
+if grep -q "selftest: tray started=1 idle=1 listed=1 waiting=1 dot=1 paused=1 asked=1 alive=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    tray: in the resident process beside a socket window, its menu follows, quitting asks first"
 else echo "FAIL  tray"; grep "selftest: tray\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -6; keep_out $LINENO; fail=1; fi
-# (its bot's schedule keeps that core resident, with no window, by design: ended here, or it stays for good)
+# (the resident process stays with no window, by design: ended here, or it stays for good)
 for p in $(lsof -t "$WORK_TR/data/run/core.lock" 2>/dev/null); do kill "$p" 2>/dev/null; done
 [ -f "$WORK_TR/data/run/core.pid" ] && pid_kill "$(cat "$WORK_TR/data/run/core.pid")"   # (Windows: no lsof)
+# plan 11: the window killed while a turn runs (no goodbye): the tray's warning, its row, a notification, the window
+# opened again once; "Reopen" opens it; a window's complete quit then ends the resident process (core and tray)
+WORK_TL="$WORK/traylost"; rm -rf "$WORK_TL"; mkdir -p "$WORK_TL/data"; cp -R "$WORK/proj" "$WORK_TL/proj"; cp "$WORK/data/agents.json" "$WORK_TL/data/"
+TL_ENV=(YCODE_LINK=socket YCODE_AGENT=mock YCODE_SELFTEST="$WORK_TL/proj" YCODE_DATA_DIR="$WORK_TL/data" YCODE_SHOT_DIR="$WORK/shots"
+        YCODE_TRAY_TEST="$WORK_TL/menu.txt" YCODE_LANG=en-US YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md)
+out=$(env "${TL_ENV[@]}" YCODE_SELFTEST_TRAYLOST=1 "$BIN" 2>&1)
+for _ in $(seq 1 50); do grep -q "warn" "$WORK_TL/menu.txt" 2>/dev/null && break; sleep 0.1; done
+if grep -q "selftest: traylost running=1 link=1" <<<"$out" && grep -q "icon: warn" "$WORK_TL/menu.txt" && grep -q "The window quit unexpectedly" "$WORK_TL/menu.txt" \
+   && grep -q "^notify: The window quit unexpectedly" "$WORK_TL/menu.txt.log" && [ "$(grep -c '^open: -' "$WORK_TL/menu.txt.log")" = 1 ] && ! grep -q Sanitizer <<<"$out"
+then echo "ok    tray: a window killed while working is said, notified, opened again once"
+else echo "FAIL  tray: a window killed"; grep "selftest: traylost\|Sanitizer" <<<"$out" | head -3; cat "$WORK_TL/menu.txt" "$WORK_TL/menu.txt.log" 2>/dev/null | head -20; keep_out $LINENO; fail=1; fi
+echo reopen > "$WORK_TL/menu.txt.click"
+for _ in $(seq 1 50); do [ "$(grep -c '^open: -' "$WORK_TL/menu.txt.log")" = 2 ] && break; sleep 0.1; done
+[ "$(grep -c '^open: -' "$WORK_TL/menu.txt.log")" = 2 ] && echo "ok    tray: \"Reopen\" opens the window" || { echo "FAIL  tray: reopen"; fail=1; }
+tl_pid=$(cat "$WORK_TL/data/run/core.pid" 2>/dev/null)
+sleep 3   # (its turn's end: quitting then asks nothing)
+out=$(env "${TL_ENV[@]}" YCODE_SELFTEST_QUITALL=1 "$BIN" 2>&1)
+for _ in $(seq 1 50); do pid_alive "$tl_pid" || break; sleep 0.1; done
+if grep -q "selftest: quitall link=1" <<<"$out" && grep -q "lost=0" "$WORK_TL/menu.txt.log" && ! pid_alive "$tl_pid" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    tray: a window back clears it; quitting completely ends the core and the tray"
+else echo "FAIL  tray: complete quit from the window"; pid_kill "$tl_pid"; keep_out $LINENO; fail=1; fi
+# plan 11 step 7: a window whose thread is held while the core sends it something: the tray says it does not answer,
+# then that it does again (thresholds shortened)
+WORK_TH="$WORK/trayhang"; rm -rf "$WORK_TH"; mkdir -p "$WORK_TH/data"; cp -R "$WORK/proj" "$WORK_TH/proj"; cp "$WORK/data/agents.json" "$WORK_TH/data/"
+out=$(env YCODE_LINK=socket YCODE_CLIENT_STUCK=2 YCODE_LINK_PING_MS=500 YCODE_AGENT=mock YCODE_SELFTEST="$WORK_TH/proj" YCODE_DATA_DIR="$WORK_TH/data" \
+      YCODE_SHOT_DIR="$WORK/shots" YCODE_TRAY_TEST="$WORK_TH/menu.txt" YCODE_LANG=en-US YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_TRAYHANG=1 "$BIN" 2>&1)
+if grep -q "selftest: trayhang stuck=1 back=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    tray: a window that does not answer is said, and when it answers again"
+else echo "FAIL  tray: a window that does not answer"; grep "selftest: trayhang\|Sanitizer\|gave up" <<<"$out" | head -3; keep_out $LINENO; fail=1; fi
+[ -f "$WORK_TH/data/run/core.pid" ] && pid_kill "$(cat "$WORK_TH/data/run/core.pid")"
+# plan 11 step 4: one window per data folder: a second launch brings it to the front (with what it was started for)
+# and ends at once
+WORK_SI="$WORK/single"; rm -rf "$WORK_SI"; mkdir -p "$WORK_SI/data"; cp -R "$WORK/proj" "$WORK_SI/proj"; cp "$WORK/data/agents.json" "$WORK_SI/data/"
+rm -f "$WORK_SI/ready"
+( env YCODE_LINK=socket YCODE_SINGLE_INSTANCE=1 YCODE_AGENT=mock YCODE_SELFTEST="$WORK_SI/proj" YCODE_DATA_DIR="$WORK_SI/data" YCODE_SHOT_DIR="$WORK/shots" \
+      YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_SINGLE=1 YCODE_SELFTEST_SINGLE_READY="$WORK_SI/ready" "$BIN" > "$WORK_SI/first.out" 2>&1 ) &
+for _ in $(seq 1 150); do [ -f "$WORK_SI/ready" ] && break; sleep 0.2; done
+second=$(env YCODE_LINK=socket YCODE_SINGLE_INSTANCE=1 YCODE_DATA_DIR="$WORK_SI/data" "$BIN" --open-settings 2>&1); second_rc=$?
+wait
+if [ $second_rc = 0 ] && grep -q "brought to the front" <<<"$second" && grep -q "selftest: single raised=1 settings=1" "$WORK_SI/first.out" && grep -q "selftest: passed" "$WORK_SI/first.out"
+then echo "ok    single instance: a second launch brings the window to the front"
+else echo "FAIL  single instance"; grep "selftest: single\|Sanitizer\|gave up" "$WORK_SI/first.out" | head -3; echo "$second" | head -3; fail=1; fi
+[ -f "$WORK_SI/data/run/core.pid" ] && pid_kill "$(cat "$WORK_SI/data/run/core.pid")"
 # F4: a shortcut rebound (the old keys nothing, the new ones act, shown so), a conflict said and cleared; kept over a restart
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_KEYS=1 "$BIN" 2>&1)
