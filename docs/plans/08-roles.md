@@ -35,6 +35,21 @@
 
 第 4、5 步和第 1–3 步之间没有硬依赖，可以先做。没有估工作量。
 
+### 之后：派活链（12-04 设计，先不实现，待排）
+
+设计在 [派活链](../design/roles/chain.md)（J50–J58）。开工时建议的顺序：
+
+| 顺序 | 内容 | 依赖 |
+|---|---|---|
+| 1 | J50 中断记下来、“继续”、重启后的队列；J56 链状态落盘 | 无；先验证三种 CLI 续接“工具调用到一半”的会话时的行为 |
+| 2 | J51 自动模式、J52 没人答时到时拒绝 | 1（重启时没答的审批归 J50） |
+| 3 | J53 人对被调度的会话说话、“还给它” | 无 |
+| 4 | J54 子会话的模型、强度、用量（`threads.spent`、`yc_ev_spent`） | 无 |
+| 5 | J55 跨项目派活（`bots.projects`、`start_thread` 的 `project`、`list_projects`） | 2 最好先有（管家多半无人值守） |
+| 6 | J57 中途回话、J58 报告补 git 和唤醒节流 | 1 |
+
+每步的自测见设计末尾（RESTARTCHAIN、AUTOMODE、DRIVENTALK、CHAININFO、CROSSPROJECT）。
+
 ## 开工时先验证的
 
 - **第 1 步**：Claude 2.1.319 的 `--append-system-prompt-file` 能不能用（它只出现在 `--bare` 的说明里），以及和 `--resume` 一起用时的行为；Codex 0.172 续接时 `developerInstructions` 会不会换成新的。
