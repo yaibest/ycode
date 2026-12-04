@@ -487,6 +487,10 @@ void yc_flush_all(void) {
             t->items = NULL;
             t->nitems = t->cap = 0;
             t->loaded = false;
+            /* the index and the pages come from the database now, whose items' versions are 0: a UI that holds the index
+             * of memory (versions above 0) must not be told RES_SAME, or every page it asks the database for is older
+             * than its entries (model.c page_fill) and never fills in */
+            t->items_ver++;
         }
 }
 

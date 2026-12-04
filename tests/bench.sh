@@ -5,7 +5,7 @@
 #   tests/bench.sh            all of them
 #   tests/bench.sh scroll     some of them: start restore memory scroll type chat open size maxterm maxpanel
 #   T6 (recorded, no budget yet; not in the default set): tree mention quickopen difftab gitlist threads mdpreview
-#   type-src checkpoint wtcreate. The 50,000 file repository they use is made once (about 20 s)
+#   type-src checkpoint wtcreate contention. The 50,000 file repository they use is made once (about 20 s)
 # The 1 GB file is made once in the bench's work folder (about 5 s) and removed after.
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -116,6 +116,15 @@ with open(sys.argv[1], 'w') as f:
         out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/bigrepo" YCODE_DATA_DIR="$WORK/data-big" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
               YCODE_WORKTREES_DIR="$WORK/worktrees" YCODE_SELFTEST_TIMEOUT=300 YCODE_BENCH=$w YCODE_SELFTEST_FILE=README.md "$BIN" 2>&1 | grep "^bench: ")
         record "$w" "$out" ;;
+    contention)   # V3: data asked for afresh, quiet then while an agent works turn after turn in the 50,000 file repository, with
+        # a thread of 3,000 items for its pages (recorded; docs/design/performance/resource-layer.md). YCODE_TRACE_RES=1 for the slow ones
+        bigrepo
+        rm -rf "$WORK/data-cont" && cp -R "$WORK/data-big" "$WORK/data-cont"
+        python3 -I "$ROOT/research/bench/history/inflate.py" "$WORK/data-cont/state.sqlite" 1 3000
+        out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/bigrepo" YCODE_DATA_DIR="$WORK/data-cont" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+              YCODE_SELFTEST_TIMEOUT=600 YCODE_BENCH=contention YCODE_SELFTEST_FILE=README.md "$BIN" 2>&1 | grep "^bench: \|^ycode trace: ")
+        rm -f "$WORK"/bigrepo/bench-load-*.txt
+        record contention "$out" ;;
     difftab)   # one file of 480 KB (under the core's 512 KB a side), a line in ten changed
         python3 -I -c "import sys; open(sys.argv[1], 'w').write(''.join('line %d of a long file for the diff tab, its text\n' % i for i in range(9000)))" "$WORK/proj/diffbig.c"
         git -C "$WORK/proj" add diffbig.c && git -C "$WORK/proj" -c user.email=b@b -c user.name=b commit -qm diffbig

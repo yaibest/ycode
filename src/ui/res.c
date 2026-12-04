@@ -97,6 +97,28 @@ static void slot_del(ui_res *r) {
 
 const ui_res *ui_res_peek(yc_rkey key) { return find(key); }
 
+static int trace = -1, trace_left = YC_TRACE_LINES;
+#define TRACE_FIRST 0.3
+
+/* asks the core for the data (CMD_SUB): its answer is timed from the first ask (V3) */
+static void send_key(int kind, const ui_res *r, int i3, uint64_t ver);
+static void ask(ui_res *r, int i3, uint64_t ver) {
+    if (!r->asked_at) r->asked_at = yc_now();
+    send_key(CMD_SUB, r, i3, ver);
+}
+
+/* the answer is in: counted as a first look (placeholders meanwhile) or a refresh (the old copy shown) */
+static void answered(ui_res *r, bool shown, const char *how) {
+    if (!r->asked_at) return;
+    double took = yc_now() - r->asked_at;
+    r->asked_at = 0;
+    yc_hist_add(shown ? &st.refresh : &st.first, took);
+    if (trace < 0) trace = yc_trace_on();
+    if (trace && took >= TRACE_FIRST)
+        yc_trace_line(&trace_left, "ui kind %d id %lld n %d %s: %s after %.0f ms (%s)", r->key.kind, (long long)r->key.id, r->key.n, r->key.path ? r->key.path : "", how,
+                      took * 1000, shown ? "the old copy shown" : "nothing shown");
+}
+
 static void send_key(int kind, const ui_res *r, int i3, uint64_t ver) {
     yc_msg *m = yc_msg_new(kind);
     yc_msg_set_key(m, r->key);
@@ -152,12 +174,13 @@ void ui_res_refresh(yc_rkey key) {
     ui_res *r = find(key);
     if (!r) return;   /* not known: its first subscription computes it */
     if (!r->subscribed) { r->fresh_next = true; return; }   /* a streamed kind's held version would be taken as current */
-    send_key(CMD_SUB, r, r->sent_prio | RES_FRESH, r->ver);
+    ask(r, r->sent_prio | RES_FRESH, r->ver);
     if (r->state == RS_READY) r->refreshing = true;
 }
 
 static void let_go(ui_res *r, double now) {
     r->subscribed = false;
+    r->asked_at = 0;
     r->let_go_at = now;
     r->refreshing = false;
     if (r->state == RS_LOADING) r->state = RS_IDLE;
@@ -190,7 +213,15 @@ void ui_res_refetch(yc_rkey key) {
     ui_res *r = find(key);
     if (!r) return;
     if (!r->subscribed) { r->refetch_next = true; return; }
-    send_key(CMD_SUB, r, r->sent_prio | RES_FRESH, 0);   /* holding nothing: the core sends what it has */
+    ask(r, r->sent_prio | RES_FRESH, 0);   /* holding nothing: the core sends what it has */
+}
+
+void ui_res_resync(yc_rkey key) {
+    ui_res *r = find(key);
+    if (!r) return;
+    r->ver = 0;   /* (a SNAP of the version held would be taken for one already here) */
+    st.resyncs++;
+    ui_res_refetch(key);
 }
 
 void ui_res_forget(yc_rkey key) {
@@ -242,7 +273,7 @@ double ui_res_frame_end(double now) {
             if (!r->subscribed) {   /* new, or used again: the core is told which version is here */
                 r->subscribed = true;
                 r->sent_prio = r->prio;
-                send_key(CMD_SUB, r, r->prio | (r->fresh_next || r->refetch_next ? RES_FRESH : 0), r->refetch_next ? 0 : r->ver);
+                ask(r, r->prio | (r->fresh_next || r->refetch_next ? RES_FRESH : 0), r->refetch_next ? 0 : r->ver);
                 r->fresh_next = r->refetch_next = false;
                 st.subs++;
                 if (r->state == RS_READY) r->refreshing = true;
@@ -279,6 +310,7 @@ void ui_res_apply(const yc_msg *m) {
     switch (m->i3) {
     case RES_SNAP:
         if (r->ver && (m->ver < r->ver || (m->ver == r->ver && !r->taken))) break;   /* an older one, late; a taken one comes again */
+        answered(r, r->state == RS_READY || r->state == RS_ERROR, "data");
         drop_data(r);
         r->taken = false;
         r->blob = malloc(m->nblob + 1);
@@ -301,7 +333,7 @@ void ui_res_apply(const yc_msg *m) {
         break;
     case RES_DELTA: {   /* more of the version held (a search's next hits) */
         if (!r->blob || r->taken || r->state != RS_READY || m->base != r->ver) {   /* not what it follows: asked again from nothing */
-            if (r->subscribed && m->ver > r->ver) { send_key(CMD_SUB, r, r->sent_prio | RES_FRESH, 0); st.resyncs++; }
+            if (r->subscribed && m->ver > r->ver) { ask(r, r->sent_prio | RES_FRESH, 0); st.resyncs++; }
             break;
         }
         size_t from = r->n;
@@ -324,9 +356,9 @@ void ui_res_apply(const yc_msg *m) {
     }
     case RES_SAME:   /* what is here is current */
         st.sames++;
-        if (r->ver && m->ver == r->ver) { r->state = RS_READY; r->refreshing = false; break; }   /* taken: still that version */
+        if (r->ver && m->ver == r->ver) { answered(r, r->state == RS_READY || r->state == RS_ERROR || r->blob, "same"); r->state = RS_READY; r->refreshing = false; break; }   /* taken: still that version */
         /* not what is here (the copy went meanwhile): asked again from nothing, the core sends the data */
-        if (r->subscribed) send_key(CMD_SUB, r, r->sent_prio | RES_FRESH, 0);
+        if (r->subscribed) ask(r, r->sent_prio | RES_FRESH, 0);
         break;
     case RES_ERROR:
         free((char *)r->error);
@@ -336,11 +368,13 @@ void ui_res_apply(const yc_msg *m) {
             free(raw);
         }
 
+        answered(r, r->state == RS_READY || r->blob, "error");
         r->state = RS_ERROR;   /* what came before stays, shown with the reason */
         r->retrying = m->seq == 1;
         r->refreshing = false;
         break;
     case RES_GONE:   /* its folder or thread went */
+        r->asked_at = 0;
         if (kinds[r->key.kind].dropped) kinds[r->key.kind].dropped(r);
         drop_data(r);
         r->state = RS_IDLE;

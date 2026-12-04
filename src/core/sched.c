@@ -18,7 +18,7 @@ typedef struct task {
     int lane, prio;
     unsigned flags;
     char *key, *serial, *tag;
-    double seconds, queued_at;
+    double seconds, queued_at, started_at;
     yc_cancel *cancel;
     void (*work)(void *u);
     void (*after)(void *u, bool ran);
@@ -63,6 +63,24 @@ static struct {
 
 static bool same(const char *a, const char *b) { return a && b && !strcmp(a, b); }
 
+const char *const YC_LANE_NAMES[YC_LANES] = { "io", "git", "bulk", "net", "db" };
+
+/* V3: a task that waited or ran long, said with YCODE_TRACE_RES (the loop's: its own count) */
+#define TRACE_WAIT 0.1
+#define TRACE_RUN 0.5
+static int trace = -1, trace_left = YC_TRACE_LINES;
+
+static void trace_task(const task *t, const char *what, double waited, double ran) {
+    if (trace < 0) trace = yc_trace_on();
+    if (!trace || (waited < TRACE_WAIT && ran < TRACE_RUN)) return;
+    int queued = 0, running = 0;
+    for (const task *q = Q.queue[t->lane]; q; q = q->next) queued++;
+    for (const task *r = Q.running; r; r = r->next) running += r->lane == t->lane;
+    yc_trace_line(&trace_left, "task %s lane %s prio %d waited %.0f ms ran %.0f ms (lane now %d running, %d waiting) %s%s%s",
+                  what, YC_LANE_NAMES[t->lane], t->prio, waited * 1000, ran * 1000, running, queued,
+                  t->key ? t->key : t->tag ? t->tag : t->serial ? t->serial : "-", t->serial && t->key ? " serial " : "", t->serial && t->key ? t->serial : "");
+}
+
 static void task_free(task *t) {
     yc_cancel_free(t->cancel);
     free(t->key);
@@ -75,6 +93,7 @@ static void task_free(task *t) {
 void yc_sched_set_loop_thread(void) { loop_thread = uv_thread_self(); }
 
 static void drop(task *t) {
+    trace_task(t, "dropped", yc_now() - t->queued_at, 0);
     run_after(t, false);
     task_free(t);
 }
@@ -134,6 +153,9 @@ static void on_after(uv_work_t *w, int status) {
         if (*pp == t) { *pp = t->next; break; }
     Q.nrunning[t->lane]--;
     Q.st.done++;
+    double now = yc_now();
+    yc_hist_add(&Q.st.run[t->lane], now - t->started_at);
+    trace_task(t, "done", t->started_at - t->queued_at, now - t->started_at);
     run_after(t, status != UV_ECANCELED);
     task_free(t);
     pump();
@@ -141,8 +163,10 @@ static void on_after(uv_work_t *w, int status) {
 
 static void start(task *t) {
     unlink_queued(t);
-    double waited = yc_now() - t->queued_at;
+    t->started_at = yc_now();
+    double waited = t->started_at - t->queued_at;
     if (waited > Q.st.longest_wait) Q.st.longest_wait = waited;
+    yc_hist_add(&Q.st.wait[t->lane], waited);
     t->next = Q.running;
     Q.running = t;
     Q.nrunning[t->lane]++;

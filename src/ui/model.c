@@ -789,7 +789,18 @@ static void use_page(ui_thread *t, int p, int prio) {
     bool missing = false;
     for (int i = p * YC_PAGE_ITEMS; i < (p + 1) * YC_PAGE_ITEMS && i < t->nitems && !missing; i++) missing = !t->items[i].loaded;
     const ui_res *r = ui_res_use((yc_rkey){ RK_PAGE, t->id, p, NULL }, prio);
-    if (missing && r->data && page_fill(t, p, r->data) && !r->refreshing) ui_res_refresh(r->key);
+    if (!missing || !r->data || !page_fill(t, p, r->data) || r->refreshing) return;
+    /* the page is older than the index: asked for again once; the same version back (RES_SAME) means the core has
+     * nothing newer and the index is what does not fit: that comes again whole, instead of asking for the page each frame */
+    if (t->stale_page == p && t->stale_ver == r->ver && t->stale_ver) {
+        t->stale_page = -1;
+        t->stale_ver = 0;
+        ui_res_resync(ui_rkey(RK_ITEMS, t->id));
+        return;
+    }
+    t->stale_page = p;
+    t->stale_ver = r->ver;
+    ui_res_refresh(r->key);
 }
 
 void model_items_window(ui_thread *t, int lo, int hi, int prio) {

@@ -53,6 +53,7 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | 只有 bot 一种东西（角色并进来）：被调用时是纯角色，不带记忆；在自己的家里才有记忆和触发；家按需建 | 12-02 | [`roles/roles.md`](roles/roles.md) J7 |
 | bot 的记忆照 Orca 做成受保护的记录；“主人的话”按这一轮是谁发起的判断；外人写的规则进“等你确认” | 12-02 | [`bot/memory.md`](bot/memory.md) |
 | bot 有自己的页面：一个主对话（可换新，旧的保留）加旁支对话；侧栏头像行，旁边面板分标签；@ bot 仍不带家 | 12-03 | [`bot/page.md`](bot/page.md) |
+| 资源层保留骨架，改策略：版本随内容、core 留结果先给旧的、车道按隔离分、每个 root 一份 git 快照（改掉异步资源设计第 7 节“core 只存 hash”和“每个键独立计算”） | 12-04 | [`performance/resource-layer.md`](performance/resource-layer.md) |
 | 明确不做或推后 | 此前 | WebView、移动端、事件日志 / projection、预测下一条消息、统一的权限分级 |
 
 ## 怎么读条目
@@ -77,6 +78,7 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | 性能 | [`performance/benchmarks-budgets.md`](performance/benchmarks-budgets.md) | 今天的数字、要补的基准（T6）、预算（K10、K11） |
 | | [`performance/ui-frame.md`](performance/ui-frame.md) | U1–U19 UI 每帧的工作量，S3、S4 |
 | | [`performance/core-datapath.md`](performance/core-datapath.md) | K1–K9 core 的数据通路 |
+| | [`performance/resource-layer.md`](performance/resource-layer.md) | V1–V12 资源层的第二版：版本、缓存、车道、git 快照、观测（第 10 批） |
 | agent 核心 | [`agent/driver-turn.md`](agent/driver-turn.md) | G1–G15 驱动和轮次 |
 | | [`agent/handoff.md`](agent/handoff.md) | G20–G29 换 agent 和交接、通用回退 |
 | | [`agent/multi-agent.md`](agent/multi-agent.md) | G40–G52 多 agent，G60–G62 空闲回收 |

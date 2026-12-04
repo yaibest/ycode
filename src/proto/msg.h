@@ -355,6 +355,9 @@ enum {
                           "c \t oid \t time (Unix s) \t author \t summary" a commit each (an oid of zeros: not committed),
                           then "r \t first line (from 0) \t count \t commit (its c line's index)" a run each; "" none (not
                           tracked, not a repository, too large) */
+    RK_STATS,          /* V3 (resource-layer.md): the core's measures, computed when subscribed (in memory), a line each:
+                          "lane \t name \t running \t waiting \t tasks \t wait p50 \t p95 \t max \t run p50 \t p95 \t max" (ms),
+                          "first \t answers \t p50 \t p95 \t max" (a subscription to its first answer), "keys \t n" */
     RK_KINDS
 };
 #define YC_BGOUT_TAIL (64u << 10)

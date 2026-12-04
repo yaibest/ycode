@@ -9,6 +9,8 @@
 #ifndef YC_UI_RES_H
 #define YC_UI_RES_H
 
+#include "base/hist.h"
+
 #include "proto/msg.h"
 #include <stdbool.h>
 #include <stddef.h>
@@ -32,6 +34,7 @@ typedef struct ui_res {
     const char *error;      /* RS_ERROR's reason */
     bool retrying;          /* RS_ERROR: a passing one, the core tries again (A5); what is held is old, not gone */
     double loading_since;   /* for kit_skeleton: placeholders after 150 ms */
+    double asked_at;        /* V3: the data asked for (yc_now), its answer not here yet; 0 none */
     /* the registry's */
     int prio, sent_prio;
     bool subscribed;
@@ -73,6 +76,9 @@ void ui_res_let_go(yc_rkey key);
 char *ui_res_take(yc_rkey key, size_t *n);
 /* the data of the version held, sent again (after it was taken, and is needed again) */
 void ui_res_refetch(yc_rkey key);
+/* the copy does not fit what goes with it (a thread's pages and its index): its version forgotten and the data asked
+ * for again from nothing, so even the same version comes again and replaces it; shown on meanwhile */
+void ui_res_resync(yc_rkey key);
 /* let go of it now and drop its copy: data used once (a backup looked at when a file opens). A use
  * later starts afresh. Pointers to it are no good after */
 void ui_res_forget(yc_rkey key);
@@ -86,7 +92,9 @@ void ui_res_hello(void);                  /* the first command to the core */
 void ui_res_reconnected(bool new_epoch);  /* the link back, or a new core: all in use subscribed again (versions dropped with a new core) */
 uint64_t ui_res_epoch(void);              /* the core's, from EV_HELLO; 0 before */
 
-typedef struct { int keys, keys_peak, subscribed; size_t cached_bytes; unsigned long subs, unsubs, snaps, sames, deltas, resyncs, takes, reconnects; double decode_max; } ui_res_stats;   /* decode_max: the longest decode on the UI thread (s) */
+typedef struct { int keys, keys_peak, subscribed; size_t cached_bytes; unsigned long subs, unsubs, snaps, sames, deltas, resyncs, takes, reconnects; double decode_max;
+                 yc_hist first, refresh; } ui_res_stats;   /* decode_max: the longest decode on the UI thread (s). V3: data asked for to its answer, with
+                                                            * nothing shown meanwhile (first: placeholders) or the old copy shown (refresh) */
 void ui_res_get_stats(ui_res_stats *out);
 /* where commands go: main.c gives yc_core_send, tests their own (the time comes with ui_res_frame_end) */
 void ui_res_hooks(void (*send)(yc_msg *m));

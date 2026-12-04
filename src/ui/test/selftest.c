@@ -72,6 +72,8 @@ static char *pick_allow(const char *options_json) {
     return pick ? pick : yc_strdup("allow");
 }
 
+char *selftest_pick_allow(const char *options_json) { return pick_allow(options_json); }
+
 static void next(int step) { S.step = step; S.step_t = yc_now(); }
 
 /* a thread's permission requests allowed (the mock asks before it writes) */
@@ -9925,6 +9927,34 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 back = end;
                 fprintf(stderr, "selftest: long to_end shown=%d back=%d\n", shown, back);
                 t0 = yc_now();
+                phase = 30;
+                break;
+            }
+            /* the index held newer than what the core serves its pages from (a thread the core let go of: the database's
+             * versions are 0): the first page's entries made newer, its copy dropped, scrolled to: the page does not fit,
+             * the index comes again, the page fills in (it used to be asked for again every frame, placeholders forever) */
+            if (phase >= 30 && phase < 40) {
+                static unsigned long resyncs0;
+                if (phase == 30) {
+                    int made = 0;
+                    for (int i = 0; i < YC_PAGE_ITEMS && i < lt->nitems; i++) if (!lt->items[i].loaded) { lt->items[i].ver = 7; made++; }
+                    ui_res_forget((yc_rkey){ RK_PAGE, lt->id, 0, NULL });
+                    ui_res_stats rs;
+                    ui_res_get_stats(&rs);
+                    resyncs0 = rs.resyncs;
+                    ui_chat_test_scroll(0);
+                    if (!made) { fprintf(stderr, "selftest: long resync made=0\n"); phase = 4; break; }
+                    t0 = yc_now();
+                    phase = 31;
+                    break;
+                }
+                ui_chat_test_view(&seq, &ay, &built, &loaded, &estimated);
+                bool top = lt->nitems && lt->items[0].loaded;
+                if (STILL_WAITING(!top || built != loaded, t0, 5)) break;
+                ui_res_stats rs;
+                ui_res_get_stats(&rs);
+                fprintf(stderr, "selftest: long resync top=%d built=%d loaded=%d resyncs=%lu\n", top, built, loaded, rs.resyncs - resyncs0);
+                t0 = yc_now();
                 phase = 4;
                 break;
             }
@@ -9934,8 +9964,23 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             size_t n = 0;
             const char *whole = tool >= 0 ? model_tool_output(lt, &lt->items[tool], &n) : NULL;
             if (STILL_WAITING(!whole, t0, 5)) break;
-            fprintf(stderr, "selftest: long toolout cut=%zu whole=%zu want=%u\n", tool >= 0 && lt->items[tool].output ? strlen(lt->items[tool].output) : 0, n,
-                    tool >= 0 ? lt->items[tool].out_full : 0);
+            static bool told;
+            if (!told) {
+                fprintf(stderr, "selftest: long toolout cut=%zu whole=%zu want=%u\n", tool >= 0 && lt->items[tool].output ? strlen(lt->items[tool].output) : 0, n,
+                        tool >= 0 ? lt->items[tool].out_full : 0);
+                told = true;
+                t0 = yc_now();
+            }
+            /* V3: the core's measures (RK_STATS): the pages came on the DB lane, and the subscriptions' answers were timed */
+            const ui_res *st = ui_res_use((yc_rkey){ RK_STATS, 0, 0, NULL }, YC_PRIO_VISIBLE);
+            if (STILL_WAITING(st->state != RS_READY, t0, 5)) break;
+            unsigned db_tasks = 0, answers = 0;
+            const char *db = st->blob ? strstr(st->blob, "lane\tdb\t") : NULL, *first = st->blob ? strstr(st->blob, "first\t") : NULL;
+            if (db) sscanf(db, "lane\tdb\t%*d\t%*d\t%u", &db_tasks);
+            if (first) sscanf(first, "first\t%u", &answers);
+            ui_res_stats rs;
+            ui_res_get_stats(&rs);
+            fprintf(stderr, "selftest: long stats db_tasks=%u answers=%u ui_first=%u\n", db_tasks, answers, rs.first.count);
             clear_env("YCODE_SELFTEST_LONG");
             S.step_t = yc_now() - 1.6;
             break;
