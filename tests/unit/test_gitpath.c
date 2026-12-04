@@ -23,6 +23,22 @@ void test_gitpath(void) {
     bool none[5] = { 0 };
     CHECK(yc_git_ignored_parse("", 0, paths, 5, none) == 0 && yc_git_ignored_parse("zzz\n", 4, paths, 5, none) == 0);
 
+    /* ls-files --ignored --directory's answer for a folder's entries: listed ones (a file, a folder with '/'), not a path deeper
+     * in an entry; the folder (or one above it) listed: all of it; a last path without its NUL not read */
+    const char *entries[] = { "build", "a.o", "src", "node_modules", NULL, "keep.c" };
+    bool ig[6] = { 0 }, whole = true;
+    static const char ls[] = "build/\0a.o\0src/x.o\0node_modules/\0other/z\0keep.";   /* (sizeof - 1: ends cut) */
+    CHECK(yc_git_ignored_list(ls, sizeof ls - 1, "", entries, 6, ig, &whole) == 3 && !whole);
+    CHECK(ig[0] && ig[1] && !ig[2] && ig[3] && !ig[4] && !ig[5]);
+    bool ig2[6] = { 0 };
+    static const char sub[] = "src/x.o\0src/gen/\0srcx/y\0";
+    const char *in_src[] = { "x.o", "gen", "y" };
+    CHECK(yc_git_ignored_list(sub, sizeof sub - 1, "src", in_src, 3, ig2, &whole) == 2 && !whole && ig2[0] && ig2[1] && !ig2[2]);
+    bool ig3[3] = { 0 };
+    static const char up[] = "out/\0";
+    CHECK(yc_git_ignored_list(up, sizeof up - 1, "out/deep", in_src, 3, ig3, &whole) == 0 && whole);   /* a folder above it */
+    CHECK(yc_git_ignored_list(up, sizeof up - 1, "outer", in_src, 3, ig3, &whole) == 0 && !whole);   /* (only a name's start) */
+
     /* where worktrees go (base/util.c): <project>/.worktrees by default, <root>/<repo>-<hash> when a root is set */
     char *saved = getenv("YCODE_WORKTREES_DIR") ? yc_strdup(getenv("YCODE_WORKTREES_DIR")) : NULL;
     unsetenv("YCODE_WORKTREES_DIR");

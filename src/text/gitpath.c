@@ -1,5 +1,6 @@
 /* git's printed paths read back (gitpath.h) */
 #include "text/gitpath.h"
+#include <stdlib.h>
 #include <string.h>
 
 int yc_git_unquote(const char *s, size_t n, char *out, size_t cap) {
@@ -59,5 +60,48 @@ int yc_git_ignored_parse(const char *out, size_t n, const char *const *paths, in
                 }
         i = end + 1;
     }
+    return found;
+}
+
+/* the entries' order for bsearch: by name (strcmp), the index kept */
+typedef struct { const char *name; int at; } named;
+
+static int by_name(const void *a, const void *b) { return strcmp(((const named *)a)->name, ((const named *)b)->name); }
+
+int yc_git_ignored_list(const char *out, size_t n, const char *rel, const char *const *names, int count, bool *ignored, bool *whole) {
+    *whole = false;
+    if (count < 0) count = 0;
+    named *sorted = malloc(sizeof *sorted * (size_t)(count ? count : 1));
+    if (!sorted) abort();   /* (small: a folder's entries, at most 4096) */
+    int m = 0;
+    for (int i = 0; i < count; i++) if (names[i]) sorted[m++] = (named){ names[i], i };
+    qsort(sorted, (size_t)m, sizeof *sorted, by_name);
+    size_t rn = rel ? strlen(rel) : 0;
+    int found = 0;
+    char name[YC_GITPATH_MAX + 1];
+    for (size_t i = 0; i < n;) {
+        const char *p = out + i, *nul = memchr(p, 0, n - i);
+        if (!nul) break;   /* cut short */
+        size_t len = (size_t)(nul - p);
+        i += len + 1;
+        if (!len) continue;
+        if (rn) {
+            /* the folder itself or one above it ("a/" for rel "a/b"): all of it */
+            if (p[len - 1] == '/' && len - 1 <= rn && !memcmp(p, rel, len - 1) && (len - 1 == rn || rel[len - 1] == '/')) { *whole = true; continue; }
+            if (len <= rn + 1 || memcmp(p, rel, rn) || p[rn] != '/') continue;   /* not in it */
+            p += rn + 1;
+            len -= rn + 1;
+        }
+        size_t k = len && p[len - 1] == '/' ? len - 1 : len;   /* a folder's '/' off */
+        if (!k || memchr(p, '/', k) || k > YC_GITPATH_MAX) continue;   /* deeper in an entry: not the entry */
+        memcpy(name, p, k);
+        name[k] = 0;
+        named key = { name, 0 }, *hit = m ? bsearch(&key, sorted, (size_t)m, sizeof *sorted, by_name) : NULL;
+        if (!hit) continue;
+        while (hit > sorted && !strcmp(hit[-1].name, name)) hit--;   /* every entry of that name */
+        for (; hit < sorted + m && !strcmp(hit->name, name); hit++)
+            if (!ignored[hit->at]) { ignored[hit->at] = true; found++; }
+    }
+    free(sorted);
     return found;
 }

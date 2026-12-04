@@ -56,6 +56,8 @@ int yc_run_bytes(const char *cwd, char **argv, char **out, size_t *out_len, size
 int yc_run_bytes_head(const char *cwd, char **argv, char **out, size_t *out_len, size_t max_out, bool *cut);
 /* yc_run with the file at in_path as stdin (a formatter reading the text to format). */
 int yc_run_stdin(const char *cwd, char **argv, const char *in_path, char **out, size_t max_out);
+/* yc_run_stdin for output with NUL bytes in it (git cat-file --batch): *out_len gets its length. */
+int yc_run_stdin_bytes(const char *cwd, char **argv, const char *in_path, char **out, size_t *out_len, size_t max_out);
 
 /* ---- for proc_posix.c and proc_win.c ---- */
 

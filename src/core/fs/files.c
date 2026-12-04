@@ -441,7 +441,30 @@ void yc_files_op(int64_t root, int op, const char *rel, const char *to) {
 #define IGNORE_BATCH 256
 #define IGNORE_BATCH_BYTES (64u << 10)
 #define IGNORE_OUT_MAX (1u << 20)   /* an answer longer than this: that batch unmarked */
+/* V5: one `git ls-files --others --ignored --directory` for the folder (49 ms on 50,000 files) instead of check-ignore's
+ * batches (155 ms for the 504 entries of its root): true when it answered (even "none"); false: git failed in a way
+ * check-ignore may not (its answer past IGNORE_OUT_MAX), so that is asked */
+static bool mark_ignored_listed(const char *root, const char *rel, const uv_dirent_t *ents, int k, bool *ign) {
+    char *argv[] = { "git", "--literal-pathspecs", "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory", "--", (char *)rel, NULL };
+    if (!*rel) argv[8] = NULL;   /* the root: all of it */
+    char *out = NULL;
+    size_t n = 0;
+    int rc = yc_run_bytes(root, argv, &out, &n, IGNORE_OUT_MAX);
+    if (rc != 0) { free(out); return true; }   /* not a repository, stopped: none marked (as check-ignore's 128) */
+    if (!out) return false;   /* too long an answer */
+    const char **names = malloc(sizeof *names * (size_t)(k + 1));
+    if (!names) abort();
+    for (int i = 0; i < k; i++) names[i] = ents[i].name;
+    bool whole = false;
+    yc_git_ignored_list(out, n, rel, names, k, ign, &whole);
+    if (whole) for (int i = 0; i < k; i++) ign[i] = true;
+    free(names);
+    free(out);
+    return true;
+}
+
 static void mark_ignored(const char *root, const char *rel, const uv_dirent_t *ents, int k, bool *ign) {
+    if (mark_ignored_listed(root, rel, ents, k, ign)) return;
     char **paths = malloc(sizeof *paths * (size_t)(k + 1));
     if (!paths) abort();
     int np = 0;

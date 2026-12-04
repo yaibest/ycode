@@ -86,7 +86,7 @@
 
 **已做（12-04）**：`YC_LANE_GITW`（2 个位置，池 14 个线程），`yc_sched` 把请求 GIT 的 KEEP 任务放到 GITW（不用逐处改）；车道最后一个位置只给可见优先级；资源层把监视触发的重算降成 `YC_PRIO_PREFETCH`；turn 统计只留下文件的前后文本，lint 交给 BULK 上的另一个任务（`jobs.c` 的 `lint_work`），查完才设待验收；`RK_CHANGES` 的 `min_ms` 3 s。`test_sched` 加了 GITW、“后台占不满”、“后台等够了也能用最后一个位置”（第一版只在车道全空时才放后台任务进去，agent 在跑时会饿死它：自测 WTROW 的工作树列表一直不出来，全量和单组重跑都失败；改回旧规则时这一项单元测试失败）、“排队的任务随订阅升优先级”四项。`contention` 前后（p95）：GIT 车道最长排队 3.3–13 s → 0.67 s；有负载时 git 状态 261 → 120 ms，文件索引 136–320 → 111 ms，分支 108–313 → 93 ms。没变的：工作区改动 p50 约 714 ms（是它自己的计算，不是排队，见 V8），根文件夹约 200 ms（重新取的那一次仍要 `check-ignore`，见 V5）。
 
-### V5 文件夹列表节流 · P1 · 小 · 节流已做（12-04）
+### V5 文件夹列表节流 · P1 · 小 · 已做（12-04：节流；忽略标记一次 `ls-files`，根文件夹 216 → 66 ms）
 
 **现在**：`RK_DIR`（`files.c` 的 `yc_res_dir`）每列一次都跑一次 `git check-ignore`（`mark_ignored`，分批），走 IO 车道；`WATCH_DIR` 的 `min_ms` 是 0，agent 连续写文件时展开的文件夹反复重新列出，每次都起 git。
 
@@ -117,7 +117,11 @@
 
 **验收**：`test_res` 加按组淘汰；`bench.sh memory` 不退步。
 
-### V8 每个 root 一份 git 快照 · P1 · 大 · 已核（做法要先量）
+### V8 每个 root 一份 git 快照 · P1 · 大 · 已核；量过以后先做了“少起 git”（12-04）
+
+**12-04 量出来的**：工作区改动慢不在 linediff，而在每个改动的文件一到两次 `git show`（HEAD 的、暂存区的；没跟踪的文件也问一次暂存区）：21 个文件约 43 个 git、每个约 15 ms。改成 `cat-file --batch-check` 拿大小、`cat-file --batch` 一次读出不超过 512 KB 的全部文本（`gitops.c` 的 `show_many`，一轮的 diff 也用它），暂存区只在状态的 X 列说和 HEAD 不同时才读：有负载时 811 / 1522 → 103 / 121 ms（p50 / p95）。和原来逐个读的结果一致（`test_checkpoint` 的 `changes`，只有一处不同：原来按 `strlen` 判断二进制，开头不远就有 NUL 的文件被读成一小段文字、算出错的 +/-，现在按长度判断，算二进制）。文件夹的忽略标记见 V5。这两样做完，下面“每个 root 一份快照”的收益只剩每次变化少起几个 `git status`，等 `contention` 再出现瓶颈时再做。
+
+**原来的做法**：
 
 **现在**：一次文件变化，同一个 root 的 `RK_GITSTATUS`、`RK_CHANGES`（第 0 轮）、`RK_AGENTCHG`、`RK_FILEINDEX`、`RK_LOG`、`RK_STASHES` 各起一次 git，每个 worktree 再来一套；`RK_DIR` 另外每列一次 `check-ignore`。
 

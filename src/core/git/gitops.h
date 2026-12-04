@@ -82,7 +82,7 @@ char *yc_git_ignored(const char *dir, size_t *n, bool *cut);   /* the untracked 
 /* ---- parsing git's -z output ----
  * Bounded by n: an entry whose final NUL is missing (output cut short) is
  * dropped, so every path returned is a NUL terminated string inside out. */
-typedef struct { char status; const char *path; char change; } yc_git_entry;
+typedef struct { char status; const char *path; char change; char index; } yc_git_entry;   /* index: status's X (the staging area against HEAD; ' ' the same), 0 when not from status */
 /* git status --porcelain=v1 -z. status: A (also untracked), M (also renamed), D, ...
  * change: the file tree's letter (Winc's Change): the more prominent of the
  * staged and unstaged side, D < U(ntracked) < A < R < M < ! (conflict) */

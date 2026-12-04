@@ -153,4 +153,8 @@ int yc_run_bytes_head(const char *cwd, char **argv, char **out, size_t *out_len,
 int yc_run_stdin(const char *cwd, char **argv, const char *in_path, char **out, size_t max_out) {
     return run(cwd, argv, NULL, out, NULL, max_out, false, in_path, NULL);
 }
+
+int yc_run_stdin_bytes(const char *cwd, char **argv, const char *in_path, char **out, size_t *out_len, size_t max_out) {
+    return run(cwd, argv, NULL, out, out_len, max_out, false, in_path, NULL);
+}
 #endif

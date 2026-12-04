@@ -94,7 +94,7 @@ int yc_git_parse_status(const char *out, size_t n, yc_git_entry *e, int max) {
         if ((x == 'R' || x == 'C') && !field(out, n, &at)) break;   /* the original name, skipped */
         char status = x == '?' ? 'A' : (x != ' ' ? x : y);
         if (status == 'R') status = 'M';
-        e[count++] = (yc_git_entry){ status, f + 3, change_of(x, y) };
+        e[count++] = (yc_git_entry){ status, f + 3, change_of(x, y), x };
     }
     return count;
 }
@@ -121,6 +121,99 @@ static char *show(const char *repo, const char *rev, const char *path) {
     return text;
 }
 
+/* ---- many files' texts in two gits instead of one a file (V8: the working tree's changes, 43 gits of ~15 ms each on 21
+ * files): `cat-file --batch-check` for their sizes, then `cat-file --batch` for those up to YC_DIFF_MAX_FILE ---- */
+
+#define BATCH_OUT_MAX (64u << 20)   /* the texts of one batch together; past it each file is read on its own (show) */
+
+/* a unique file for a git's stdin: the system's temp folder (gitops has no data folder), this process, this call */
+static char *batch_file(const void *tag) {
+    char dir[1024];
+    size_t n = sizeof dir;
+    if (uv_os_tmpdir(dir, &n) != 0) snprintf(dir, sizeof dir, "/tmp");
+    return yc_printf("%s/ycode-batch-%ld-%p.txt", dir, (long)uv_os_getpid(), tag);
+}
+
+/* the specs' lines ("rev:path"), each to git's stdin; false when one cannot be one (a path with a newline) */
+static bool batch_write(const char *path, char *const *specs, int n) {
+    for (int i = 0; i < n; i++) if (strchr(specs[i], '\n') || strchr(specs[i], '\r')) return false;
+    FILE *f = fopen(path, "wb");
+    if (!f) return false;
+    for (int i = 0; i < n; i++) { fputs(specs[i], f); fputc('\n', f); }
+    return fclose(f) == 0;
+}
+
+/* texts[i]: spec i's text (malloc'd; "(binary file)" for a binary one), NULL when it has none (missing, not a blob, over
+ * YC_DIFF_MAX_FILE): as show() would give them, in two gits */
+static void show_many(const char *repo, char *const *specs, int n, char **texts) {
+    for (int i = 0; i < n; i++) texts[i] = NULL;
+    if (n <= 0) return;
+    char tag = 0;   /* (its address names the file) */
+    char *in = batch_file(&tag);
+    bool *want = calloc((size_t)n, sizeof *want);
+    if (!want) abort();
+    bool batched = false;
+    if (batch_write(in, specs, n)) {
+        /* the sizes first: "<oid> blob <size>" or "<spec> missing" a line each, in order */
+        char *check[] = { "git", "cat-file", "--batch-check", NULL };
+        char *sizes = NULL;
+        size_t sn = 0;
+        int k = 0, wanted = 0;
+        if (yc_run_stdin_bytes(repo, check, in, &sizes, &sn, 4u << 20) == 0 && sizes) {
+            for (char *line = sizes; k < n && line < sizes + sn;) {
+                char *nl = memchr(line, '\n', (size_t)(sizes + sn - line));
+                if (!nl) break;
+                *nl = 0;
+                char type[16] = "";
+                unsigned long long size = 0;
+                if (sscanf(line, "%*s %15s %llu", type, &size) == 2 && !strcmp(type, "blob") && size <= YC_DIFF_MAX_FILE) { want[k] = true; wanted++; }
+                k++;
+                line = nl + 1;
+            }
+        }
+        free(sizes);
+        if (k == n) {
+            batched = true;
+            char **fetch = malloc(sizeof *fetch * (size_t)(wanted ? wanted : 1));
+            if (!fetch) abort();
+            int m = 0;
+            for (int i = 0; i < n; i++) if (want[i]) fetch[m++] = specs[i];
+            char *out = NULL;
+            size_t on = 0;
+            char *cat[] = { "git", "cat-file", "--batch", NULL };
+            if (m && batch_write(in, fetch, m) && yc_run_stdin_bytes(repo, cat, in, &out, &on, BATCH_OUT_MAX) == 0 && out) {
+                size_t at = 0;
+                for (int i = 0; i < n; i++) {
+                    if (!want[i]) continue;
+                    char *nl = memchr(out + at, '\n', on - at);
+                    if (!nl) break;
+                    *nl = 0;
+                    char type[16] = "";
+                    unsigned long long size = 0;
+                    bool blob = sscanf(out + at, "%*s %15s %llu", type, &size) == 2 && !strcmp(type, "blob");
+                    at = (size_t)(nl - out) + 1;
+                    if (!blob) continue;   /* (it changed between the two gits: none) */
+                    if (size > on - at) break;   /* cut short: the rest have none */
+                    texts[i] = yc_strndup(out + at, (size_t)size);
+                    if (looks_binary(out + at, (size_t)size)) { free(texts[i]); texts[i] = yc_strdup("(binary file)"); }
+                    at += (size_t)size + (at + size < on && out[at + size] == '\n');
+                }
+            } else if (m) batched = false;   /* over BATCH_OUT_MAX, or git failed: a file at a time */
+            free(out);
+            free(fetch);
+        }
+    }
+    remove(in);
+    free(in);
+    free(want);
+    if (!batched) for (int i = 0; i < n; i++) {   /* as before: a git a file */
+        const char *colon = strchr(specs[i], ':');
+        char *rev = colon ? yc_strndup(specs[i], (size_t)(colon - specs[i])) : yc_strdup("");
+        texts[i] = show(repo, rev, colon ? colon + 1 : specs[i]);
+        free(rev);
+    }
+}
+
 char *yc_git_changes(const char *repo, yc_git_file_cb cb, void *u) {
     char *argv[] = { "git", "status", "--porcelain=v1", "-z", "--untracked-files=all", NULL };
     char *out = NULL;
@@ -134,9 +227,21 @@ char *yc_git_changes(const char *repo, yc_git_file_cb cb, void *u) {
     }
     yc_git_entry *e = malloc(sizeof *e * YC_DIFF_MAX_FILES);
     int count = yc_git_parse_status(out, n, e, YC_DIFF_MAX_FILES);
+    /* the texts asked of git, all at once: HEAD's (but for a file new to it), the staging area's where it differs from
+     * HEAD (status's X; ' ' the same, '?' untracked: none) */
+    char **specs = malloc(sizeof *specs * (size_t)(2 * count + 1)), **texts = malloc(sizeof *texts * (size_t)(2 * count + 1));
+    int *old_at = malloc(sizeof *old_at * (size_t)(count + 1)), *index_at = malloc(sizeof *index_at * (size_t)(count + 1));
+    if (!specs || !texts || !old_at || !index_at) abort();
+    int ns = 0;
     for (int i = 0; i < count; i++) {
-        bool added = e[i].status == 'A';   /* untracked or newly added: nothing in HEAD */
-        char *old_text = added ? NULL : show(repo, "HEAD", e[i].path);
+        old_at[i] = e[i].status == 'A' ? -1 : ns;   /* untracked or newly added: nothing in HEAD */
+        if (old_at[i] >= 0) specs[ns++] = yc_printf("HEAD:%s", e[i].path);
+        index_at[i] = e[i].index != ' ' && e[i].index != '?' ? ns : -1;
+        if (index_at[i] >= 0) specs[ns++] = yc_printf(":%s", e[i].path);
+    }
+    show_many(repo, specs, ns, texts);
+    for (int i = 0; i < count; i++) {
+        char *old_text = old_at[i] >= 0 ? texts[old_at[i]] : NULL;
         char *new_text = NULL;
         if (e[i].status != 'D') {
             char *full = yc_printf("%s/%s", repo, e[i].path);
@@ -145,14 +250,18 @@ char *yc_git_changes(const char *repo, yc_git_file_cb cb, void *u) {
             if (new_text && looks_binary(new_text, len)) { free(new_text); new_text = yc_strdup("(binary file)"); }
             free(full);
         }
-        char *index_text = show(repo, "", e[i].path);   /* ":path": the staging area's; none for an untracked file */
-        const char *o = old_text ? old_text : "", *x = index_text ? index_text : "";
+        /* the staging area's: when status says it differs from HEAD; else it is HEAD's (none staged) */
+        const char *o = old_text ? old_text : "";
+        const char *x = index_at[i] >= 0 ? (texts[index_at[i]] ? texts[index_at[i]] : "") : o;
         char status = e[i].status == 'A' && e[i].change == 'U' ? '?' : e[i].status;   /* untracked: its own group in the Git view */
         cb(u, e[i].path, status, o, new_text ? new_text : "", strcmp(x, o) ? x : NULL);
-        free(old_text);
         free(new_text);
-        free(index_text);
     }
+    for (int i = 0; i < ns; i++) { free(specs[i]); free(texts[i]); }
+    free(specs);
+    free(texts);
+    free(old_at);
+    free(index_at);
     free(e);
     free(out);
     return NULL;
@@ -509,13 +618,21 @@ char *yc_git_changes_between(const char *repo, const char *a, const char *b, yc_
     if (yc_run_bytes(repo, argv, &out, &n, 8u << 20) != 0 || !out) { free(out); return yc_t("core-git-step-failed", "diff", NULL); }
     yc_git_entry *e = malloc(sizeof *e * YC_DIFF_MAX_FILES);
     int count = yc_git_parse_name_status(out, n, e, YC_DIFF_MAX_FILES);
+    /* both sides of every file, in two gits (show_many) */
+    char **specs = malloc(sizeof *specs * (size_t)(2 * count + 1)), **texts = malloc(sizeof *texts * (size_t)(2 * count + 1));
+    if (!specs || !texts) abort();
     for (int i = 0; i < count; i++) {
-        char *old_text = e[i].status != 'A' ? show(repo, a, e[i].path) : NULL;
-        char *new_text = e[i].status != 'D' ? show(repo, b, e[i].path) : NULL;
-        cb(u, e[i].path, e[i].status, old_text ? old_text : "", new_text ? new_text : "", NULL);
-        free(old_text);
-        free(new_text);
+        specs[2 * i] = yc_printf("%s:%s", a, e[i].path);
+        specs[2 * i + 1] = yc_printf("%s:%s", b, e[i].path);
     }
+    show_many(repo, specs, 2 * count, texts);
+    for (int i = 0; i < count; i++) {
+        const char *old_text = e[i].status != 'A' ? texts[2 * i] : NULL, *new_text = e[i].status != 'D' ? texts[2 * i + 1] : NULL;
+        cb(u, e[i].path, e[i].status, old_text ? old_text : "", new_text ? new_text : "", NULL);
+    }
+    for (int i = 0; i < 2 * count; i++) { free(specs[i]); free(texts[i]); }
+    free(specs);
+    free(texts);
     free(e);
     free(out);
     return NULL;
