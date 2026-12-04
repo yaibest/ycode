@@ -204,6 +204,7 @@ enum {
     TR_chat_compact_tokens,
     TR_chat_compacted,
     TR_chat_compacting,
+    TR_chat_context_cost,
     TR_chat_context_tip,
     TR_chat_diff_cut,
     TR_chat_driven_by,

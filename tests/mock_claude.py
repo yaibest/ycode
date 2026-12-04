@@ -291,7 +291,9 @@ def turn(text):
     else:
         say("Done.")
     send({"type": "result", "subtype": "success", "is_error": False, "session_id": SESSION, "total_cost_usd": 0.0,
-          "usage": {"input_tokens": 1, "output_tokens": 1}})
+          "usage": {"input_tokens": 1, "output_tokens": 1},
+          "modelUsage": {"claude-haiku-mock": {"inputTokens": 1, "outputTokens": 1, "contextWindow": 200000},
+                         (MODEL_ARG if MODEL_ARG != "-" else "mock-big"): {"inputTokens": 1, "outputTokens": 1, "contextWindow": 1000000}}})
     return True
 
 BG_STOPS = {}   # F5: a background task's stop, by its id

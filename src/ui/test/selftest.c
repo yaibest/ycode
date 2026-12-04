@@ -9520,7 +9520,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             break;
         }
         if (getenv("YCODE_SELFTEST_COMPACT") && yc_now() - S.step_t > 1.5) {   /* compaction lines (Claude, Codex), a local command's answer, a Codex skill */
-            static int phase, local, claude_line, codex_line, skill;
+            static int phase, local, claude_line, codex_line, skill, window;
             static int64_t th[2];
             static double at;
             static int k;   /* 0 Claude, 1 Codex */
@@ -9560,12 +9560,13 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                           !strcmp(c->text.p, k ? "manual\t2000\t500" : "manual\t43357\t9782");
                 if (STILL_WAITING((!ok || !idle), at, 10)) break;
                 if (k) codex_line = ok; else claude_line = ok;
+                if (!k) window = w->used == 9782 && w->size == 1000000;   /* the window the result's modelUsage told (the session's model's, not Haiku's) */
                 shot(k ? "compact-codex" : "compact-claude");
                 if (c && !ok) fprintf(stderr, "selftest: compact line %s status=%d\n", c->text.p ? c->text.p : "-", c->status);
                 if (k == 0) { k = 1; phase = 0; break; }
                 phase = 5; break;
             }
-            fprintf(stderr, "selftest: compact local=%d claude=%d codex=%d skill=%d\n", local, claude_line, codex_line, skill);
+            fprintf(stderr, "selftest: compact local=%d claude=%d codex=%d skill=%d window=%d\n", local, claude_line, codex_line, skill, window);
             for (int i = 0; i < 2; i++) if (th[i] > 0) ui_cmd(CMD_DELETE_THREAD, 0, th[i], NULL, NULL, 0, 0);
             clear_env("YCODE_SELFTEST_COMPACT");
             S.step_t = yc_now() - 1.0;

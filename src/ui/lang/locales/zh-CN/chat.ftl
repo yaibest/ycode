@@ -78,6 +78,7 @@ chat-status-running = 运行中
 chat-status-waiting = 等你答复
 chat-status-error = 出错
 chat-context-tip = 上下文：{ $used } / { $size } tokens（{ $pct }%）
+chat-context-cost = 本次会话费用：{ $cost }
 chat-turn-worked = 用时 { $time }
 chat-agents-running = { $n } 个子 agent 运行中
 chat-agents-done = { $n } 个子 agent 已完成

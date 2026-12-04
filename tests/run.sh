@@ -1048,7 +1048,7 @@ else echo "FAIL  / commands: listed, filtered, filled in, ycode's own"; grep "se
 # Codex skill sent as its own input. Shots compact-claude, compact-codex
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_COMPACT=1 "$BIN" 2>&1)
-if grep -q "selftest: compact local=1 claude=1 codex=1 skill=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+if grep -q "selftest: compact local=1 claude=1 codex=1 skill=1 window=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    compaction lines, a local command's answer, a Codex skill"
 else echo "FAIL  compaction lines, a local command's answer, a Codex skill"; grep "selftest: compact\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # messages while a turn runs (mock_acp "steady": 3 s): queued (the ACP agent cannot steer, so a steer is queued too),

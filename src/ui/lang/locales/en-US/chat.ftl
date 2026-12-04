@@ -111,6 +111,7 @@ chat-status-running = Running
 chat-status-waiting = Waiting for you
 chat-status-error = Error
 chat-context-tip = Context: { $used } / { $size } tokens ({ $pct }%)
+chat-context-cost = Cost of this session: { $cost }
 chat-turn-worked = worked { $time }
 chat-agents-running = { $n ->
     [one] { $n } sub-agent running
