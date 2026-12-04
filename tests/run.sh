@@ -1260,6 +1260,10 @@ if grep -Eq "selftest: long open items=3000 built=([0-9]+) loaded=\1 at_end=1" <
    grep -Eq "selftest: long resync top=1 built=([0-9]+) loaded=\1 resyncs=[1-9]" <<<"$out" && grep -Eq "selftest: long stats db_tasks=[1-9][0-9]* answers=[1-9][0-9]* ui_first=[1-9]" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    a long thread: pages, scroll anchoring, a tool's whole output, the button to its end, an index out of step, the core's measures"
 else echo "FAIL  a long thread"; grep "selftest: long\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -6; keep_out $LINENO; fail=1; fi
+# V6: the core's kept result: a key come back to answered from it, not computed again; changed while let go of (still
+# watched), the kept one at once as old, then the new one
+run "kept results" YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_KEPT=1
+grep -Eq "selftest: kept fresh_computed=0 fresh_kept=1 fresh_ms=[0-9]+ stale_shown=1 updated=1 stale_computed=[1-9]" <<<"$LAST" && echo "ok    the core's kept results: answered at once, old ones shown while computed again" || { echo "FAIL  the core's kept results"; grep "selftest: kept\|gave up" <<<"$LAST"; fail=1; }
 # what shows while data comes (h the last document or conversation held, s placeholders, c content; e an
 # empty frame, which must not happen): a file never opened, then another thread never opened. And the Git
 # view's dot shows the folder's changes though the Git view was never opened (RK_GITSTATUS, not the view's list)

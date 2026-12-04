@@ -320,7 +320,9 @@ void ui_res_apply(const yc_msg *m) {
         r->n = m->nblob;
         r->ver = m->ver;
         r->state = RS_READY;
-        r->refreshing = false;
+        r->refreshing = m->seq == 2;   /* V6: the core's kept copy, old: shown while it is computed again */
+        st.olds += m->seq == 2;
+        if (r->refreshing && !r->asked_at) r->asked_at = yc_now();   /* (its new answer timed as a refresh) */
         free((char *)r->error);
         r->error = NULL;
         if (kinds[r->key.kind].decode) {

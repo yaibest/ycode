@@ -23,6 +23,11 @@
 #include <stddef.h>
 
 #define YC_RES_MAX 4096   /* keys remembered; past it, the longest unused unsubscribed one goes */
+/* V6 (docs/design/performance/resource-layer.md): each key's last result kept, so a view come back to gets it at once
+ * (RES_SAME, or the data) and is computed again only when it may have changed */
+#define YC_RES_KEEP_BYTES (64u << 20)   /* all kept together; past it the least recently used goes (its key computed afresh next time) */
+#define YC_RES_KEEP_ONE (4u << 20)      /* a result larger than this is not kept */
+#define YC_RES_LINGER 30.0              /* seconds a key let go of stays watched: a change meanwhile marks it, none means its kept result stands */
 
 void yc_res_init(void);
 void yc_res_sub(int client, yc_rkey key, int prio, uint64_t have, bool fresh);   /* CMD_SUB */

@@ -59,7 +59,8 @@ enum {
     EV_RUN_CONFIGS,    /* thread the root: CMD_RUN_CONFIGS's edit is done, .ycode/run.json is there to open (the list is RK_RUNCONFIGS) */
     EV_FORMATTED,      /* thread the root, seq the CMD_FORMAT's, s1 path, s2 the formatted text (NULL when it failed), s3 why not */
     EV_RES,            /* a resource: the key (i1 RK_*, thread its id, i2 its n, s1 its path), i3 RES_*, ver its version, base the
-                          version a RES_DELTA applies to, blob its data (RES_ERROR: the reason) */
+                          version a RES_DELTA applies to, blob its data (RES_ERROR: the reason); seq 1 on a RES_ERROR: tried again;
+                          seq 2 on a RES_SNAP: the core's kept result, maybe old, being computed again (V6: shown as refreshing) */
     EV_HELLO,          /* i1 YC_PROTO_VERSION, ver the core's epoch (its versions start again with a new one), i2 the client id,
                           i3 the seconds the core ran with no client before this one came (0 none: a window that comes to a core
                           that kept working without one says so, once) */
