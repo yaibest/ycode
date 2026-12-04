@@ -105,6 +105,12 @@ static void thread_menu(cui_ctx *ui, ui_thread *t) {
     if (kit_menu_item(ui, TR(sidebar_delete_thread), .icon = CUI_ICON_TRASH_2, .danger = true)) ui_delete_thread(t);
 }
 
+/* a project header's menu (right click, and its ... button): what the sidebar's project menu does for
+ * the current project, here where every project is (C has no project menu at all) */
+static void project_menu(cui_ctx *ui, ui_project *pr) {
+    if (kit_menu_item(ui, TR(sidebar_remove_project), .icon = CUI_ICON_TRASH_2, .danger = true)) ui_confirm_remove_project(pr->id);
+}
+
 /* ---- deleting a thread with a worktree of its own: what it takes, and whether the worktree goes too ---- */
 
 static struct { bool open, with_wt, with_branch, stop_kids; int64_t thread; } DEL;   /* with_branch: its branch too, its own commits with it */   /* stop_kids: G44, the threads it started that work stopped too */
@@ -497,7 +503,7 @@ static void paint_project_head(cui_ctx *ui, cui_rect row, void *user) {
     head_icon_x = row.x + 18;
     ui_icon_chevron(ui, row.x + 18, cy, 6, g->turn * 1.57079633f, ui_c(p->text_dim));
     small_badge(ui, row.x + 29, cy, g->color, g->initials);
-    float right = row.x + row.w - 16 - (g->hovered ? 2 * UI_BUTTON_SMALL : 0);
+    float right = row.x + row.w - 16 - (g->hovered ? 3 * UI_BUTTON_SMALL : 0);
     if (!g->hovered && g->count[0]) {
         float w = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, g->count, -1).width;
         cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ right - w, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, row.y, row.h) }, ui_c(p->text_dim), g->count, -1);
@@ -520,19 +526,22 @@ static float project_head(cui_ctx *ui, ui_project *pr, int count) {
     float fold = kit_fold_progress(ui, "fold", !pr->collapsed);
     gp.turn = fold;
     cui_vec2 m = cui_mouse_pos(ui);
-    gp.hovered = ui_hovering(ui, "head") || (hot_head.project == pr->id && m.x >= hot_head.r.x && m.x < hot_head.r.x + hot_head.r.w &&
-                                              m.y >= hot_head.r.y && m.y < hot_head.r.y + hot_head.r.h);
+    bool menu_open = cui_popover_is_open(ui, "More-menu");   /* its ... menu open: the buttons stay under it */
+    gp.hovered = menu_open || ui_hovering(ui, "head") || (hot_head.project == pr->id && m.x >= hot_head.r.x && m.x < hot_head.r.x + hot_head.r.w &&
+                                                         m.y >= hot_head.r.y && m.y < hot_head.r.y + hot_head.r.h);
     cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_PX(UI_TREE_ROW)) {
         cui_canvas_result r = ui_painted(ui, "head", CUI_FILL, CUI_PX(UI_TREE_ROW), paint_project_head, &gp, sizeof gp);
         bool on_chevron = r.mouse.x < r.rect.x + 28;   /* the chevron (at 18) folds the group; the rest goes to the project */
         if (r.clicked && on_chevron) pr->collapsed = !pr->collapsed;
         else if (r.clicked || test_open_project == pr->id) { test_open_project = 0; ui_open_project(pr->id); }
+        kit_context_menu(ui, "project-menu") { project_menu(ui, pr); }
         if (gp.hovered) {
             next_head.project = pr->id;
             next_head.r = r.rect;
             cui_row(ui, .width = CUI_FILL, .height = CUI_FILL, .justify = CUI_JUSTIFY_END, .align = CUI_ALIGN_CENTER, .pad_right = 10) {
                 if (ui_icon_button(ui, "new-thread", ICON_NEW_THREAD, UI_BUTTON_SMALL, ui_tip(TR(cmd_new_thread), UI_K_NEW_THREAD))) ui_new_thread(pr->id, false);
                 if (ui_icon_button(ui, "new-worktree", ICON_WORKTREE, UI_BUTTON_SMALL, TR(sidebar_new_worktree))) ui_new_thread(pr->id, true);
+                kit_dropdown(ui, "More", .icon = CUI_ICON_ELLIPSIS, .tip = TR(common_more), .placement = CUI_PLACE_BOTTOM_END, .width = 220) { project_menu(ui, pr); }
             }
         }
     }
