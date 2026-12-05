@@ -1312,6 +1312,13 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: termattach before=1 quiet=1 replayed=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    terminal: detached, read on, attached again from its offset"
 else echo "FAIL  terminal: detached, read on, attached again from its offset"; grep "selftest: termattach\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+# batch 12 J60a: mock Claude starts three children on mock ACP ("report cards"); their reports, merged into one message, drawn
+# as three cards (one body markdown; model, thinking, time; shot report-card); a child's task as a card from it (shot task-card)
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_REPORTCARD=1 "$BIN" 2>&1)
+if grep -q "selftest: reportcard cards=3 merged=1 md=1 head=1 task=1 drawn=1 tdrawn=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    messages between threads as cards: a merged report, markdown, model and time; a task"
+else echo "FAIL  messages between threads as cards"; grep "selftest: reportcard\|Sanitizer\|gave up" <<<"$out" | head -4; keep_out $LINENO; fail=1; fi
 # the same scenarios over a socket: each window starts `ycode --core` (it ends with the window: YCODE_CORE_LINGER=0)
 #@ group 9
 fresh

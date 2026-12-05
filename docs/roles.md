@@ -109,3 +109,21 @@
 - **界面**：设置“Bot”页“agent 本身”每行的第二行：模型和强度合在一个选择框里（菜单里先列模型、再列强度，第一项“agent 的默认”；没报告过时一行灰字说明），旁边是“擅长”。两样都放在名字下面单独一行（放在名字右边时 900×700 里会把名字挤掉、开关挤出窗口）。每行的选项各自缓存（`ROW_OPTS`，按 agent 和资源版本解码，第一次显示时分配）。bot 对话框多了“派活的人可以换它的模型和强度”开关。
 - 自测 PICKMODEL（mock Claude “pick models”，先说一轮让强度报告出来）：名册里列出模型、错的模型和强度被拒、按要求的模型和强度启动（`mock-claude-starts` 里 `model=default effort=high`）、没填时用“agent 本身”设的默认（`model=small`）、设置页那一行显示它（截图 `agent-models`，900×700 和默认大小都看过）。单元测试 `test_roles`、`fuzz_roles` 覆盖 `model_free` 和 agent 的模型、强度读写一致。
 - DISPATCH 自测原来就时好时坏（12-04 在改动前的 HEAD 上 3 次失败 2 次：`as_role=0 reported=0`，等报告超时），不是这次引入的，12-05 查过：复现不出来，等待放宽到 60 秒并在超时时打出诊断，见 `docs/testing.md` 的“偶发的失败”。
+
+## agent 之间的消息按卡片显示（J60a，第 12 批第 2 步，2026-12-05）
+
+- **core 存结构**：一条来自别的会话的消息，在用户条目的 `input` 里放一个卡片数组（JSON，`core.c` 的 `yc_card_json`）：`kind`（`report` 报告、`task` 任务、`more` 追加的指令、`taken` 人接管了）、来自哪个会话（`thread`、`title`、`role`、`agent`）、那边生效的模型和思考（取自 `config_now`，J59）、上下文（`used` / `size`）；报告还有结束方式（`end`：done / error / stopped / waiting）、这一轮用时（`secs`，`state.c` 结束一轮时记在 `last_turn_secs`）、工作树和分支（只在它有自己的工作树时写）、改过的文件数；`ended` 是 core 的时间；`body_at` / `body_len` 是正文（子会话最后一段回复，或任务原文）在条目文字里的位置，截断时 `cut` 是原长。正文不另存一份。
+  - 报告：`mcp.c` 的 `report()` 交出回复在它文字里的位置和文件数，`yc_queue_report(t, text, &card)` 合并时把后来的卡片接在数组后面、`body_at` 加上前面文字的长度。任务：`yc_new_thread` 用发起者做卡片；追加的指令：`yc_driven_send`；人接管：`take_over`。经 `msg_cards`（和 `msg_from` 一样的静态量）进队列条目的 `cards`，出队时 `cmd_prompt` 把它放进用户条目的 `input`（有附件时不放：两者不会同时有）。
+  - 队列存盘时带上 `cards` 和 `reports`（之前重启后报告变成普通消息、不再合并；`notify` 等其余的链状态留给 J56）。
+- **界面**（`views/msgcard.c`，读卡片在 `views/msgcard_data.c`，纯函数，`fuzz_msgcard`）：`chat.c` 画用户条目前先问 `ui_msgcard_item`，有卡片就不画人的气泡。每张卡片：
+  - 头一行（窄时换行，不挤出去）：角色的头像或 agent 的标志和名字（任务、追加的指令写“来自 X”），种类，结束方式（完成绿、出错红、在等你黄），模型 · 思考，用时，上下文（`kit_count_text`）；
+  - 有工作树时一行分支和改过的文件数；
+  - 正文用 `cui_markdown`，折叠时高 200、“展开全部”后最多 560、在自己的滚动区里，高度取上一帧量到的内容高度和上限里较小的那个，`kit_fold_progress` 动画；截断的写“只显示到这里（全文 N），其余在它的会话里”；
+  - 一行操作：展开 / 收起、“查看完整对话”（它驱动的子会话，侧栏面板）或“打开‘X’”（任务卡片：去发起它的会话）。
+  - 所有卡片之后一次“发给 agent 的原文”（条目文字原样，自己的滚动区）。
+  - 读出的卡片按（线程、seq、两段长度、input 的 hash）缓存 16 条，不每帧解析；展开状态最多记 64 个。
+  - **第一帧不能用上限当高度**：正文的滚动区第一帧还没量到内容（`content_h` 是 0），原来取折叠的上限 200。8 张只有一行正文的卡片因此一帧里高出约 1400，停在底部的对话那一帧整个是空白（8 张合并的报告、900×700 里看到的，之后约 1.4 秒才回来）。现在第一帧按正文的行数估（`body_guess`），上限照旧。条目量到之前的估计高度也按卡片算（`ui_msgcard_estimate`，`chat.c` 的 `est_height` 用它），不按发给 agent 的整段文字。截图 `report-card-0/1/2`（手动：`YCODE_TEST_CARDS=8 YCODE_TEST_CARDS_SHOTS=1`）。
+  - 没有卡片的旧报告（`title` 是 `report`）：去掉第一行固定的英文前缀，其余按 Markdown 画在一张卡片里，头上写“来自 ycode 的报告”。
+  - 重做到这一轮（`ui_revert`）时，卡片不当附件放回输入框（`ui_msgcard_is`）。
+- `count_text`、`duration` 挪进 kit（`kit_count_text`、`kit_duration_text`）。
+- 自测 REPORTCARD（第 8 组）：mock Claude “report cards” 开三个 mock ACP 子会话，其中一个回 Markdown（“quick rich markdown”，mock ACP 先等 1 秒），三份报告在它这一轮里到、并成一条：断言 3 张卡片、正文是 Markdown 的那张有用时、每张有模型 / 思考 / 时间 / 完成、子会话里的任务是来自主会话的卡片、都画出来了（截图 `report-card`、`task-card`；1100×600、900×700 也看过）。

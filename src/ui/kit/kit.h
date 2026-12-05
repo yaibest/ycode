@@ -155,6 +155,10 @@ typedef struct kit_text_opts {
     bool anywhere;               /* a long word (a command, a path) breaks at the edge instead of widening what holds it */
 } kit_text_opts;
 void kit_text_ex(cui_ctx *ui, const char *text, const kit_text_opts *o);
+/* a token count with its unit: 980, 9.8K, 105K, 1.5M (CLAUDE.md: every view shows token counts this way) */
+void kit_count_text(char *out, size_t cap, long long n);
+/* a time taken: "45s", "3m 10s" */
+void kit_duration_text(char *out, size_t cap, int secs);
 #define kit_text(ui, text, ...) kit_text_ex((ui), (text), &(kit_text_opts){ ._ = 0, __VA_ARGS__ })
 
 /* menus, all in the menu look (look.c: rows 24, no motion). A menu is a popover opened by its id;

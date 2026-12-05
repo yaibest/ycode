@@ -335,3 +335,25 @@ void kit_paint_fade_edge(cui_ctx *ui, cui_rect line, float right, float width, y
     for (int k = 0; k < (int)width; k++)
         cui_draw_rect(ui, (cui_rect){ right - width + (float)k, line.y + 1, 1, line.h - 2 }, CUI_CORNERS(0), ui_c(yc_alpha(under, under.a * ((float)k + 1) / width)));
 }
+
+/* a token count with its unit (CLAUDE.md: token counts shown so, from this one place): 980, 9.8K, 45.2K, 105K, 1M, 1.5B (one decimal under 100 of the unit, ".0" left
+ * off; a count that rounds up to 1000 of a unit is the next one's) */
+void kit_count_text(char *out, size_t cap, long long n) {
+    static const char units[] = "KMB";
+    if (n < 0) n = 0;
+    if (n < 1000) { snprintf(out, cap, "%lld", n); return; }
+    double v = (double)n;
+    int u = -1;
+    while (v >= 999.5 && u < 2) { v /= 1000.0; u++; }
+    if (v < 99.95) {
+        snprintf(out, cap, "%.1f%c", v, units[u]);
+        char *dot = strstr(out, ".0");
+        if (dot && dot[2] == units[u]) memmove(dot, dot + 2, strlen(dot + 2) + 1);
+    } else snprintf(out, cap, "%.0f%c", v, units[u]);
+}
+
+/* "45s", "3m 10s" (status_elapsed) */
+void kit_duration_text(char *out, size_t cap, int secs) {
+    if (secs >= 60) TRF(out, cap, status_elapsed, TN("m", secs / 60), TN("s", secs % 60));
+    else snprintf(out, cap, "%ds", secs < 0 ? 0 : secs);
+}

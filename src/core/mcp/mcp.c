@@ -345,7 +345,7 @@ static char *last_reply(const yc_thread *t, bool *failed) {
 
 /* G43: what a thread did, for the one that started it: how its turn ended, where it worked, the files it edited this
  * turn, its last reply (cut at REPORT_REPLY; read_thread has it whole) */
-static char *report(yc_thread *t) {
+static char *report(yc_thread *t, yc_card *card) {   /* card: J60, the reply's place in the text and the files counted (NULL none) */
     bool failed = false;
     char *reply = t->loaded ? last_reply(t, &failed) : NULL;
     const char *how = t->pending ? "is waiting for the person (a permission to answer)"
@@ -372,16 +372,19 @@ static char *report(yc_thread *t) {
     if (reply) {
         size_t n = strlen(reply);
         yc_buf_puts(&b, "\n\nIts last reply:\n\n");
+        if (card) { card->body_at = b.len; card->body_len = n > REPORT_REPLY ? 0 : n; card->cut = 0; }
         if (n > REPORT_REPLY) {
             size_t k = REPORT_REPLY;
             while (k && ((unsigned char)reply[k] & 0xC0) == 0x80) k--;
             yc_buf_append(&b, reply, k);
+            if (card) { card->body_len = k; card->cut = n; }
             char *more = yc_printf(" […]\n(cut here: read_thread with thread_id %lld has it whole)", (long long)t->id);
             yc_buf_puts(&b, more);
             free(more);
         } else yc_buf_puts(&b, reply);
     }
     free(reply);
+    if (card) card->files = files;
     char *r = yc_buf_take(&b);
     yc_buf_free(&b);
     return r;
@@ -393,7 +396,7 @@ static void answer_wait(conn *c, yc_thread *t, bool timed_out) {
                                        t->report_quiet ? "Wait again later if you need its result."
                                                        : "It will wake you when it finishes: do not wait again or poll; go on with other "
                                                          "work, and if there is none, end this turn.")
-               : report(t);
+               : report(t, NULL);
     bool failed = t && !timed_out && (t->last_end == YC_END_ERROR);
     send_tool(c, c->held_id, text, !t || failed);
     free(text);
@@ -746,10 +749,14 @@ void yc_mcp_turn_ended(yc_thread *t) {
     if (waited) { on_tick(&tick); return; }
     yc_thread *o = t->origin > 0 && !t->report_quiet ? yc_thread_get(t->origin) : NULL;
     if (!o || !t->loaded) return;
-    char *r = report(t);
-    char *text = yc_printf("[A report from ycode: thread %lld, which you started, ended its turn. It is not a message of the person.]\n%s",
-                           (long long)t->id, r);
-    yc_queue_report(o, text);
+    yc_card card = { .kind = YC_CARD_REPORT, .from = t, .end = t->last_end, .waiting = t->pending > 0, .files = -1 };
+    char *r = report(t, &card);
+    char *head = yc_printf("[A report from ycode: thread %lld, which you started, ended its turn. It is not a message of the person.]\n",
+                           (long long)t->id);
+    char *text = yc_printf("%s%s", head, r);
+    card.body_at += strlen(head);   /* J60: the reply's place in the whole text */
+    yc_queue_report(o, text, &card);
+    free(head);
     free(text);
     free(r);
 }

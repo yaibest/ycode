@@ -230,6 +230,8 @@ static void queue_emit(yc_thread *t) {
         yyjson_mut_obj_add_strcpy(d, o, "text", t->queue[i].text);
         yyjson_mut_obj_add_strcpy(d, k, "text", t->queue[i].text);
         if (t->queue[i].files) { yyjson_mut_obj_add_strcpy(d, o, "files", t->queue[i].files); yyjson_mut_obj_add_strcpy(d, k, "files", t->queue[i].files); }
+        if (t->queue[i].cards) yyjson_mut_obj_add_strcpy(d, k, "cards", t->queue[i].cards);   /* J60: kept with it */
+        if (t->queue[i].reports) yyjson_mut_obj_add_int(d, k, "reports", t->queue[i].reports);
         yyjson_mut_arr_append(arr, o);
         yyjson_mut_arr_append(kept, k);
     }
@@ -247,6 +249,7 @@ static void queue_emit(yc_thread *t) {
 }
 
 static int msg_from;            /* YC_FROM_*: who the message cmd_message or cmd_prompt takes now is from (the person's by default) */
+static const char *msg_cards;   /* J60: its cards (a JSON array) when it comes from another thread, NULL the person's own */
 static bool queue_add(yc_thread *t, const char *text, const char *files, bool front) {
     if (t->nqueue == YC_QUEUE) { yc_toast(YC_T("core-queue-full"), 0); return false; }
     int k = front ? 0 : t->nqueue;
@@ -256,6 +259,7 @@ static bool queue_add(yc_thread *t, const char *text, const char *files, bool fr
     t->queue[k].files = files && *files && strcmp(files, "[]") ? yc_strdup(files) : NULL;
     t->queue[k].reports = 0;
     t->queue[k].from = msg_from;
+    t->queue[k].cards = msg_cards ? yc_strdup(msg_cards) : NULL;
     t->nqueue++;
     queue_emit(t);
     return true;
@@ -269,6 +273,7 @@ static int queue_find(yc_thread *t, int id) {
 static void queue_drop(yc_thread *t, int i) {
     free(t->queue[i].text);
     free(t->queue[i].files);
+    free(t->queue[i].cards);
     memmove(&t->queue[i], &t->queue[i + 1], sizeof t->queue[0] * (size_t)(t->nqueue - i - 1));
     t->nqueue--;
 }
@@ -281,19 +286,22 @@ static bool prompt_is_report;   /* G41: the message cmd_prompt sends now is repo
 
 static void queue_start(yc_thread *t) {
     if (!t->nqueue || turn_runs(t)) return;
-    char *text = t->queue[0].text, *files = t->queue[0].files;
+    char *text = t->queue[0].text, *files = t->queue[0].files, *cards = t->queue[0].cards;
     bool report = t->queue[0].reports > 0;
     int from = t->queue[0].from;
-    t->queue[0].text = t->queue[0].files = NULL;
+    t->queue[0].text = t->queue[0].files = t->queue[0].cards = NULL;
     queue_drop(t, 0);
     queue_emit(t);
     prompt_is_report = report;
     msg_from = report ? YC_FROM_AGENT : from;
+    msg_cards = cards;
     cmd_prompt(t, text, files);
     prompt_is_report = false;
     msg_from = YC_FROM_OWNER;
+    msg_cards = NULL;
     free(text);
     free(files);
+    free(cards);
 }
 
 /* G41: the reports of the threads it started, for the thread that started them. One not sent yet takes the next ones
@@ -303,21 +311,83 @@ static void queue_start(yc_thread *t) {
 #define REPORT_MERGE 8
 #define REPORT_BYTES (32u << 10)
 static void on_queue(uv_timer_t *h);
-void yc_queue_report(yc_thread *t, const char *text) {
+void yc_queue_report(yc_thread *t, const char *text, const yc_card *card) {
     int at = -1;
     for (int i = t->nqueue - 1; i >= 0 && at < 0; i--)
         if (t->queue[i].reports > 0 && t->queue[i].reports < REPORT_MERGE && strlen(t->queue[i].text) + strlen(text) + 2 <= REPORT_BYTES) at = i;
     if (at >= 0) {
+        size_t base = strlen(t->queue[at].text) + 2;   /* J60: its body's place in the merged text */
         char *m = yc_printf("%s\n\n%s", t->queue[at].text, text);
         free(t->queue[at].text);
         t->queue[at].text = m;
         t->queue[at].reports++;
+        char *c = card ? yc_card_json(card, base) : NULL;
+        if (c) {   /* appended to its cards: "[a,b]" + c -> "[a,b,c]" */
+            const char *old = t->queue[at].cards;
+            char *both = old && strlen(old) >= 2 ? yc_printf("%.*s%s%s]", (int)(strlen(old) - 1), old, strlen(old) > 2 ? "," : "", c) : yc_printf("[%s]", c);
+            free(t->queue[at].cards);
+            t->queue[at].cards = both;
+            free(c);
+        }
         queue_emit(t);
     } else {
-        if (!queue_add(t, text, NULL, false)) return;
+        char *c = card ? yc_card_json(card, 0) : NULL, *arr = c ? yc_printf("[%s]", c) : NULL;
+        msg_cards = arr;
+        bool added = queue_add(t, text, NULL, false);
+        msg_cards = NULL;
+        free(arr);
+        free(c);
+        if (!added) return;
         t->queue[t->nqueue - 1].reports = 1;
     }
     if (!turn_runs(t) && !t->queue_held) { t->queue_due = true; uv_timer_start(&queue_timer, on_queue, 0, 0); }
+}
+
+/* J60: a card's JSON object: who it comes from (its thread, role, agent, the model and thinking in effect there), how a report's
+ * turn ended and how long it took, its context, worktree and files, and where its body is in the text */
+static void card_now(yyjson_mut_doc *d, yyjson_mut_val *o, const yc_thread *f, const char *id, const char *key) {
+    yyjson_doc *cd = f->config_now ? yyjson_read(f->config_now, strlen(f->config_now), 0) : NULL;
+    const char *v = yyjson_get_str(yyjson_obj_get(yyjson_doc_get_root(cd), id));
+    if (v) yyjson_mut_obj_add_strcpy(d, o, key, v);
+    yyjson_doc_free(cd);
+}
+
+char *yc_card_json(const yc_card *c, size_t base) {
+    const yc_thread *f = c->from;
+    yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *o = yyjson_mut_obj(d);
+    yyjson_mut_doc_set_root(d, o);
+    yyjson_mut_obj_add_str(d, o, "kind", c->kind);
+    if (f) {
+        yyjson_mut_obj_add_int(d, o, "thread", f->id);
+        if (f->title) yyjson_mut_obj_add_strcpy(d, o, "title", f->title);
+        if (f->role) yyjson_mut_obj_add_strcpy(d, o, "role", f->role);
+        if (f->agent) yyjson_mut_obj_add_strcpy(d, o, "agent", f->agent);
+        card_now(d, o, f, "model", "model");
+        card_now(d, o, f, "thought_level", "effort");
+        int used = 0, size = 0;
+        if (f->usage && sscanf(f->usage, "%d %d", &used, &size) == 2 && used > 0) {
+            yyjson_mut_obj_add_int(d, o, "used", used);
+            yyjson_mut_obj_add_int(d, o, "size", size);
+        }
+    }
+    if (c->end >= 0) {
+        const char *end = c->waiting ? "waiting" : c->end == YC_END_STOPPED ? "stopped" : c->end == YC_END_ERROR ? "error" : "done";
+        yyjson_mut_obj_add_str(d, o, "end", end);
+        if (f && f->last_turn_secs > 0) yyjson_mut_obj_add_int(d, o, "secs", f->last_turn_secs);
+        if (f && f->worktree) {   /* (its branch only when it has a worktree of its own: else the folder's, not news) */
+            yyjson_mut_obj_add_strcpy(d, o, "worktree", f->worktree);
+            if (f->branch) yyjson_mut_obj_add_strcpy(d, o, "branch", f->branch);
+        }
+    }
+    if (c->files >= 0) yyjson_mut_obj_add_int(d, o, "files", c->files);
+    yyjson_mut_obj_add_int(d, o, "ended", (int64_t)time(NULL));   /* R7: the core's time */
+    yyjson_mut_obj_add_uint(d, o, "body_at", (uint64_t)(c->body_at + base));
+    yyjson_mut_obj_add_uint(d, o, "body_len", (uint64_t)c->body_len);
+    if (c->cut) yyjson_mut_obj_add_uint(d, o, "cut", (uint64_t)c->cut);
+    char *s = yyjson_mut_write(d, 0, NULL);
+    yyjson_mut_doc_free(d);
+    return s;
 }
 
 static void on_queue(uv_timer_t *h) {
@@ -497,9 +567,15 @@ static void person_spoke(yc_thread *t) {
 /* J16: false when it may not be sent more (the cap: the driver told, the thread is not touched) */
 void yc_driven_send(yc_thread *t, const char *text, bool want_steer) {
     t->driven_turns++;
+    yc_card c = { .kind = YC_CARD_MORE, .from = yc_thread_get(t->driven), .end = -1, .files = -1, .body_len = strlen(text) };
+    char *one = yc_card_json(&c, 0), *arr = yc_printf("[%s]", one);   /* J60: from the thread that drives it */
     msg_from = YC_FROM_AGENT;
+    msg_cards = arr;
     cmd_message(t, text, NULL, want_steer);
     msg_from = YC_FROM_OWNER;
+    msg_cards = NULL;
+    free(arr);
+    free(one);
 }
 
 void yc_driven_stop(yc_thread *t) { cmd_cancel(t); }
@@ -517,7 +593,8 @@ static void take_over(yc_thread *t) {
     if (was) {
         char *text = yc_printf("The person took over thread %lld (\"%s\"): it does not report to you any more, and send_to_thread "
                                "will not reach it.", (long long)t->id, t->title ? t->title : "");
-        yc_queue_report(was, text);
+        yc_card c = { .kind = YC_CARD_TAKEN, .from = t, .end = -1, .files = -1, .body_len = strlen(text) };
+        yc_queue_report(was, text, &c);
         free(text);
         yc_emit_summary(was);
     }
@@ -752,8 +829,18 @@ yc_thread *yc_new_thread(int64_t project, const char *agent, bool worktree, cons
     yc_thread *o = origin > 0 ? yc_thread_get(origin) : NULL;   /* sent out from a bot's home: in its page's activity */
     if (o && yc_bot_of_project(o->project)) yc_bot_activity_changed(yc_bot_of_project(o->project));
     msg_from = YC_FROM_AGENT;   /* (an agent's start_thread: not the person's words) */
+    char *arr = NULL;
+    if (o && prompt) {   /* J60: the task's card, from the thread that started it */
+        yc_card c = { .kind = YC_CARD_TASK, .from = o, .end = -1, .files = -1, .body_len = strlen(prompt) };
+        char *one = yc_card_json(&c, 0);
+        arr = yc_printf("[%s]", one);
+        free(one);
+    }
+    msg_cards = arr;
     if (prompt && *prompt) cmd_prompt(t, prompt, NULL);
     msg_from = YC_FROM_OWNER;
+    msg_cards = NULL;
+    free(arr);
     return t;
 }
 
@@ -1139,6 +1226,7 @@ static void cmd_prompt(yc_thread *t, const char *text, const char *files_json) {
     yc_item *u = yc_item_new(t, IT_USER);
     yc_buf_puts(&u->text, text);
     if (p->files.n) u->input = yc_strdup(files_json);   /* shown as chips under the message */
+    else if (msg_cards) u->input = yc_strdup(msg_cards);   /* J60: a message from another thread: its cards (msgcard.c draws them) */
     u->output = named_shown;   /* (J10: the named ones as chips, what the agent was told behind a link) */
     if (prompt_is_report) u->title = yc_strdup("report");   /* G41: from ycode, not the person */
     else u->title = t->role ? yc_printf("role:%s", t->role) : yc_printf("agent:%s", t->agent);   /* batch 8 J5: who this turn was asked of */
@@ -1723,6 +1811,8 @@ static void load_thread(void *u, const yc_thread_row *r) {
         t->queue[t->nqueue].id = ++t->queue_ids;
         t->queue[t->nqueue].text = yc_strdup(yc_jstr(q, "text"));
         t->queue[t->nqueue].files = yc_strdup(yc_jstr(q, "files"));
+        t->queue[t->nqueue].cards = yc_strdup(yc_jstr(q, "cards"));   /* J60 */
+        t->queue[t->nqueue].reports = (int)yyjson_get_int(yyjson_obj_get(q, "reports"));
         t->nqueue++;
     }
     yyjson_doc_free(qd);

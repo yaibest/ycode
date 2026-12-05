@@ -46,6 +46,7 @@
  *     tabs.c      the tabs of the main card, and what each shows
  *     panes.c     the main card's split tree of panes: dividers, drop to split, which tab each pane shows
  *     chat.c      the conversation: header, items (virtualized), turn controls
+ *     msgcard.c   J60: a message from another thread (a report, a task) as cards; msgcard_data.c reads them (pure, fuzzed)
  *     codeblock.c the conversation's code blocks: the editor's colors on group_bg, copy on hover, long ones folded
  *     toolview.c  a tool call's detail (core/agent/tooldetail.h) drawn: a command whole, an edit's diffs; the approval card's too
  *     question.c  the agent's questions (AskUserQuestion, request_user_input) as a form in the composer's place
@@ -793,6 +794,12 @@ void ui_role_kit_avatar(const ui_role *r, kit_avatar *out);   /* roles.c: its av
 int ui_roles(const ui_role **out);
 char *ui_named_in(const char *text);           /* composer.c, J10: the roles and agents "@Name" in it, ids a line each; NULL none */
 const ui_role *ui_role_find(const char *id);   /* "role:<id>" or its id; NULL none (or deleted) */
+/* msgcard.c (J60): a message from another thread drawn as cards in place of the bubble; false: it has none (an item of the
+ * person's), drawn as before. ui_msgcard_is: its input is cards, not attached files */
+bool ui_msgcard_item(cui_ctx *ui, ui_thread *t, const ui_item *it);
+bool ui_msgcard_is(const ui_item *it);
+float ui_msgcard_estimate(const ui_item *it, float width);   /* its cards' height before measured; 0 none */
+int ui_msgcard_test_drawn(bool legacy);
 void ui_roles_page(cui_ctx *ui);
 void ui_role_delete_dialog(cui_ctx *ui);        /* roles.c, J7: a bot with a home, asked before it is deleted */
 void ui_skills_page(cui_ctx *ui);                /* views/skillsview.c (batch 8 step 4) */

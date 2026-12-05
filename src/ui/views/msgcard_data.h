@@ -1,0 +1,30 @@
+/* J60 (docs/design/roles/chain.md): the cards of a message one thread sent another, as the core keeps them in the user
+ * item's input ({"kind", "thread", "title", "role", "agent", "model", "effort", "end", "secs", "used", "size", "files",
+ * "worktree", "branch", "ended", "body_at", "body_len", "cut"}). Pure: no CUI, no files; tests/fuzz/fuzz_msgcard.c. The
+ * input is read back from the database, so it is taken as outside input: every string cut to its field (at a whole UTF-8
+ * character), a body outside the text read as none. */
+#ifndef YC_UI_MSGCARD_DATA_H
+#define YC_UI_MSGCARD_DATA_H
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#define YC_CARDS_MAX 8          /* cards in one message (the core merges at most REPORT_MERGE): more are not read */
+#define YC_CARDS_JSON_MAX (64u << 10)   /* a longer input is not read (no cards: drawn as text) */
+
+typedef struct {
+    char kind[12];               /* "report", "task", "more", "taken"; another is kept as it is (drawn as a report) */
+    int64_t thread;              /* the thread it comes from, 0 not said */
+    char title[128], role[48], agent[64], model[64], effort[24];
+    char end[12];                /* a report's: "done", "error", "stopped", "waiting"; "" none */
+    int secs, used, size, files; /* -1 not said */
+    char worktree[256], branch[128];
+    int64_t ended;               /* Unix seconds, 0 not said */
+    size_t body_at, body_len, cut;   /* the body's place in the item's text (len 0: none); cut its whole length, 0 not cut */
+} yc_card_view;
+
+/* the cards in input (n bytes, not NUL-ended necessarily) of an item whose text is text_len bytes; how many (0: none, or
+ * not cards: an attachment list, an object without "kind") */
+int yc_cards_read(const char *input, size_t n, size_t text_len, yc_card_view *out, int cap);
+
+#endif

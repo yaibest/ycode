@@ -491,7 +491,7 @@ void ui_revert(ui_thread *t, int turn, bool keep_files) {
             char *was = yc_strdup(ui_draft(t));
             snprintf(ui_draft(t), UI_DRAFT_CAP, "%s%s%s", was, was[0] ? "\n\n" : "", it->text.p);
             free(was);
-            ui_composer_attach_json(t, it->input);
+            if (!ui_msgcard_is(it)) ui_composer_attach_json(t, it->input);   /* (J60: a message's cards are not its files) */
             t->want_focus = true;
         }
         break;

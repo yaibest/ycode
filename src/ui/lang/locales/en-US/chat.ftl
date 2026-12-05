@@ -239,3 +239,24 @@ chat-quote-more = Show all
 chat-quote-less = Show less
 # the round button over a conversation scrolled up: back to its end
 chat-to-end = To the latest
+# J60: a message from another thread drawn as a card: who sent it and what kind it is
+chat-card-report = Report
+chat-card-task = Task
+chat-card-more = More work
+chat-card-taken = Taken over
+chat-card-from = From “{ $name }”
+chat-card-end-done = Done
+chat-card-end-error = Ended with an error
+chat-card-end-stopped = Stopped
+chat-card-end-waiting = Waiting for you
+chat-card-context = context { $used } of { $size }
+chat-card-files = { $n ->
+    [one] { $n } file changed
+   *[other] { $n } files changed
+}
+chat-card-branch = branch { $name }
+chat-card-more-text = Show all
+chat-card-less-text = Show less
+chat-card-cut = Cut here ({ $size } in all): its conversation has the rest
+chat-card-raw = What the agent was sent
+chat-card-open-from = Open “{ $name }”

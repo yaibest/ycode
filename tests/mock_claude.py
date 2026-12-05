@@ -128,6 +128,26 @@ def memory_ops(text):   # bot memory (docs/design/bot/memory.md): MEMORY.md writ
         else: out.append(op["tool"] + ": " + call(op["tool"], op.get("args", {})))
     return "memory: " + " | ".join(out)
 
+NAMED_TEXT = []
+
+def report_cards():   # J60: three children on mock ACP, one answering in rich markdown; their reports come while this turn runs (merged)
+    import urllib.request, re
+    cfg = mcp_config()
+    if not cfg: return "cards: none"
+    def call(name, args):
+        body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args}}).encode()
+        headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
+        headers.update(cfg.get("headers", {}))
+        with urllib.request.urlopen(urllib.request.Request(cfg["url"], data=body, headers=headers, method="POST"), timeout=120) as r:
+            return json.loads(r.read() or b"{}").get("result", {}).get("content", [{}])[0].get("text", "")
+    started = 0
+    m = re.search(r"report cards (\d+)", NAMED_TEXT[0] if NAMED_TEXT else "")
+    tasks = ["quick rich markdown, please", "quick one", "quick two"] + ["quick %d" % i for i in range(3, int(m.group(1)) if m else 3)]
+    for task in tasks:
+        started += "Started thread" in call("start_thread", {"task": task, "agent": "mock", "worktree": False})
+    time.sleep(4 if len(tasks) <= 3 else 8)   # (their turns end meanwhile: the reports wait in this thread's queue, one message)
+    return "cards: started=%d" % started
+
 def pick_models():   # start_thread's model and effort: the roster names them, a wrong one refused, one asked for, the person's default
     import urllib.request, re
     cfg = mcp_config()
@@ -367,6 +387,9 @@ def turn(text):
         say(memory_ops(text))
     elif "use ycode tools" in text:   # ycode's MCP service, for real over HTTP
         say(use_ycode_tools())
+    elif "report cards" in text:   # J60 ("report cards 8": that many children)
+        NAMED_TEXT[:] = [text]
+        say(report_cards())
     elif "pick models" in text:   # start_thread's model and effort
         say(pick_models())
     elif "drive it" in text:   # batch 8: a child driven (send_to_thread)

@@ -421,28 +421,12 @@ static void tool_item(cui_ctx *ui, ui_thread *t, ui_item *it) {
 
 /* ---- sub-agents (research/ycode-对话页优化设计.html 8): the card in the conversation, the list over the composer ---- */
 
-static void duration(char *out, size_t cap, int secs);
 
-/* a token count with its unit: 980, 9.8K, 45.2K, 105K, 1M, 1.5B (one decimal under 100 of the unit, ".0" left
- * off; a count that rounds up to 1000 of a unit is the next one's) */
-static void count_text(char *out, size_t cap, long long n) {
-    static const char units[] = "KMB";
-    if (n < 0) n = 0;
-    if (n < 1000) { snprintf(out, cap, "%lld", n); return; }
-    double v = (double)n;
-    int u = -1;
-    while (v >= 999.5 && u < 2) { v /= 1000.0; u++; }
-    if (v < 99.95) {
-        snprintf(out, cap, "%.1f%c", v, units[u]);
-        char *dot = strstr(out, ".0");
-        if (dot && dot[2] == units[u]) memmove(dot, dot + 2, strlen(dot + 2) + 1);
-    } else snprintf(out, cap, "%.0f%c", v, units[u]);
-}
 
 /* "12K tokens" */
 static void tokens_text(char *out, size_t cap, int n) {
     char num[24];
-    count_text(num, sizeof num, n);
+    kit_count_text(num, sizeof num, n);
     TRF(out, cap, chat_agent_tokens, TS("n", num));
 }
 
@@ -469,7 +453,7 @@ static void agent_stats(const ui_thread *t, const ui_item *it, int *secs, int *t
 static void agent_meta(char *out, size_t cap, int secs, int tokens) {
     out[0] = 0;
     char a[48] = "", b[48] = "";
-    if (secs >= 0) duration(a, sizeof a, secs);
+    if (secs >= 0) kit_duration_text(a, sizeof a, secs);
     if (tokens > 0) tokens_text(b, sizeof b, tokens);
     snprintf(out, cap, "%s%s%s", a, a[0] && b[0] ? " \xc2\xb7 " : "", b);
 }
@@ -1185,16 +1169,12 @@ static void attachment_chips(cui_ctx *ui, const char *json) {
 }
 
 /* "2m 13s", "45s" */
-static void duration(char *out, size_t cap, int secs) {
-    if (secs >= 60) TRF(out, cap, status_elapsed, TN("m", secs / 60), TN("s", secs % 60));
-    else snprintf(out, cap, "%ds", secs < 0 ? 0 : secs);
-}
 
 /* the end of a turn, under its last item: how long it worked (the core's, on its message), a line after it,
  * left so it reads as the turn's close, not as the next turn's rule */
 static void turn_end(cui_ctx *ui, int secs) {
     char took[48], w[64];
-    duration(took, sizeof took, secs);
+    kit_duration_text(took, sizeof took, secs);
     TRF(w, sizeof w, chat_turn_worked, TS("time", took));
     cui_row(ui, .width = CUI_FILL, .gap = 10, .align = CUI_ALIGN_CENTER, .pad_top = 6) {
         kit_text(ui, w, .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
@@ -1640,8 +1620,8 @@ static void compact_item(cui_ctx *ui, const ui_item *it) {
         char how[64] = "", toks[96] = "", b[24], a[24];
         snprintf(how, sizeof how, "%s", !strcmp(trigger, "manual") ? TR(chat_compact_manual) : TR(chat_compact_auto));
         if (before > 0 && after > 0) {
-            count_text(b, sizeof b, before);
-            count_text(a, sizeof a, after);
+            kit_count_text(b, sizeof b, before);
+            kit_count_text(a, sizeof a, after);
             TRF(toks, sizeof toks, chat_compact_tokens, TS("before", b), TS("after", a));
         }
         snprintf(label, sizeof label, "%s \xc2\xb7 %s%s%s", it->status == CUI_TASK_FAILED ? TR(chat_compact_failed) : TR(chat_compacted), how,
@@ -1734,8 +1714,7 @@ static void render_item(cui_ctx *ui, ui_thread *t, ui_item *it, bool last, bool 
     switch (it->kind) {
     case IT_USER:
         if (!t->parent) turn_rule(ui, t, turn, current_turn);   /* a sub-agent's conversation: its task, no turns of its own */
-        if (it->title && !strcmp(it->title, "report"))   /* G41: a report of the threads it started, from ycode */
-            cui_row(ui, .width = CUI_FILL, .justify = CUI_JUSTIFY_END) { kit_text(ui, TR(chat_report_from), .small = true, .tone = KIT_TONE_DIM); }
+        if (ui_msgcard_item(ui, t, it)) break;   /* J60: from another thread (a report, a task, more work): cards (msgcard.c) */
         user_message(ui, t, it, text);
         if (it->input) attachment_chips(ui, it->input);
         if (it->output && strchr(it->output, '\x1f')) named_chips(ui, it);
@@ -1813,7 +1792,7 @@ static void header_status(cui_ctx *ui, ui_thread *t) {
     else if (t->status == TH_RUNNING) {
         int secs = t->started > 0 ? (int)(yc_now() - t->started) : 0;   /* started is on yc_now's clock (model.c) */
         char when[48] = "";
-        if (secs > 0) duration(when, sizeof when, secs);
+        if (secs > 0) kit_duration_text(when, sizeof when, secs);
         char subs[48] = "";
         if (t->agents_running) TRF(subs, sizeof subs, chat_agents_count, TN("n", t->agents_running));
         snprintf(s.label, sizeof s.label, "%s%s%s%s%s", TR(chat_status_running), when[0] ? " \xc2\xb7 " : "", when, subs[0] ? " \xc2\xb7 " : "", subs);
@@ -1866,8 +1845,8 @@ static void header_context(cui_ctx *ui, ui_thread *t) {
     if (can_compact && ui_hovering(ui, "h-context")) cui_set_cursor(ui, CUI_CURSOR_HAND);
     if (ui_hovering(ui, "h-context") && !cui_popover_is_open(ui, "ctx-menu")) {
         char used[24], size[24], tip[256];
-        count_text(used, sizeof used, t->used);
-        count_text(size, sizeof size, t->size);
+        kit_count_text(used, sizeof used, t->used);
+        kit_count_text(size, sizeof size, t->size);
         TRF(tip, sizeof tip, chat_context_tip, TS("used", used), TS("size", size), TN("pct", pct));
         size_t n = strlen(tip);
         if (t->cost && *t->cost && n + 2 < sizeof tip) {   /* the agent's amount ("1.40 USD"; a thread from before has " this session" after it) */
@@ -1990,7 +1969,11 @@ static float est_height(const ui_item *it, float width) {
     float per_line = w / 7.4f;   /* characters a line at the body size */
     float lines = (float)it->lines + 1 + (float)it->text_len / (per_line > 20 ? per_line : 20);
     switch (it->kind) {
-    case IT_USER: return 36 + 24 + ((float)it->lines + 1 + (float)it->text_len / (per_line * 0.8f > 16 ? per_line * 0.8f : 16)) * 20;
+    case IT_USER: {
+        float cards = it->loaded ? ui_msgcard_estimate(it, w) : 0;   /* J60: cards are drawn folded, not the text the agent got */
+        if (cards > 0) return 36 + cards;
+        return 36 + 24 + ((float)it->lines + 1 + (float)it->text_len / (per_line * 0.8f > 16 ? per_line * 0.8f : 16)) * 20;
+    }
     case IT_TEXT: return lines * 21 + 32;
     case IT_THOUGHT: case IT_TOOL: return UI_TREE_ROW;
     case IT_COMPACT: return 30;

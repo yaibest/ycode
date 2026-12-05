@@ -6,6 +6,7 @@
 #include "os/proc.h"
 #include "media/image.h"
 #include "ui/ui_internal.h"
+#include "ui/views/msgcard_data.h"
 #include "os/notify.h"
 #include "os/perms.h"
 #include "os/daemon.h"
@@ -6550,6 +6551,89 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             fprintf(stderr, "selftest: quitall link=%d\n", yc_link_state());
             ui_quit_all();
             clear_env("YCODE_SELFTEST_QUITALL");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_REPORTCARD") && yc_now() - S.step_t > 1.5) {
+            /* J60a: mock Claude starts three children on mock ACP ("report cards"); their reports come while its turn runs, so
+             * one message with three cards: one body rich markdown, each card with the model and thinking in effect, its time.
+             * Drawn as cards (shot report-card), and in a child its task as a card from the parent (shot task-card) */
+            static int phase, cards, merged, md, head, task, drawn, tdrawn;
+            static int64_t p, home, kid;
+            static double at;
+            if (phase == 0) {
+                if (!t) { phase = 99; break; }
+                home = t->id;
+                M.select_next_new = t->project;
+                yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
+                m->project = t->project;
+                m->s1 = yc_strdup("mock-claude");
+                m->s2 = getenv("YCODE_TEST_CARDS") ? yc_printf("report cards %s", getenv("YCODE_TEST_CARDS")) : yc_strdup("report cards");   /* (by hand: more) */
+                yc_core_send(m);
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                ui_thread *n = model_thread(M.selected);
+                if (STILL_WAITING(!n || n->id == home, at, 10)) break;
+                p = n ? n->id : 0;
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {   /* the reports' message, and the parent's turn on it, done */
+                ui_thread *x = model_thread(p);
+                const ui_item *rep = NULL;
+                for (int i = 0; x && i < x->nitems; i++)
+                    if (x->items[i].kind == IT_USER && x->items[i].loaded && x->items[i].text.p && ui_msgcard_is(&x->items[i])) rep = &x->items[i];
+                if (STILL_WAITING(!(rep && x->turn_count >= 2 && !ui_thread_busy(x)), at, 40)) break;
+                if (rep) {
+                    yc_card_view cv[YC_CARDS_MAX];
+                    int n = yc_cards_read(rep->input, strlen(rep->input), rep->text.len, cv, YC_CARDS_MAX);
+                    cards = n;
+                    merged = n == 3 && rep->title && !strcmp(rep->title, "report");
+                    for (int k = 0; k < n; k++) {
+                        if (cv[k].body_len && !strncmp(rep->text.p + cv[k].body_at, "## Export done", 14)) md = cv[k].secs > 0;
+                        head += !strcmp(cv[k].kind, "report") && cv[k].model[0] && cv[k].effort[0] && cv[k].ended > 0 && !strcmp(cv[k].end, "done");
+                        if (!kid) kid = cv[k].thread;
+                    }
+                    head = head == n;
+                }
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {   /* drawn: the last message's cards on screen (a moment after: the view settled) */
+                if (STILL_WAITING(ui_msgcard_test_drawn(false) < 3, at, 10)) break;
+                if (getenv("YCODE_TEST_CARDS_SHOTS")) {   /* (by hand: what the frames after show) */
+                    static int k;
+                    static double first;
+                    if (!k) first = yc_now();
+                    if (S.shot_pending) break;
+                    if (k < 3 && yc_now() - first >= k * 0.7) { char nm[32]; snprintf(nm, sizeof nm, "report-card-%d", k++); shot(nm); break; }
+                    if (k < 3) break;
+                }
+                drawn = ui_msgcard_test_drawn(false) == (getenv("YCODE_TEST_CARDS") ? atoi(getenv("YCODE_TEST_CARDS")) : 3);
+                shot("report-card");
+                at = yc_now(); phase = 4; break;
+            }
+            if (phase == 4) {   /* a child: its task from the parent, as a card */
+                if (S.shot_pending) break;
+                if (kid) ui_select_thread(kid);
+                at = yc_now(); phase = 5; break;
+            }
+            if (phase == 5) {
+                ui_thread *c = model_thread(kid);
+                const ui_item *first = NULL;
+                for (int i = 0; c && i < c->nitems && !first; i++) if (c->items[i].kind == IT_USER && c->items[i].loaded) first = &c->items[i];
+                if (STILL_WAITING(!first, at, 10)) break;
+                yc_card_view cv;
+                task = first && yc_cards_read(first->input, first->input ? strlen(first->input) : 0, first->text.len, &cv, 1) == 1 &&
+                       !strcmp(cv.kind, "task") && cv.thread == p;
+                if (yc_now() - at < 0.5) break;   /* (drawn a frame or two) */
+                tdrawn = ui_msgcard_test_drawn(false) >= 1;
+                shot("task-card");
+                phase = 6; break;
+            }
+            if (phase == 6) { if (S.shot_pending) break; phase = 99; break; }
+            fprintf(stderr, "selftest: reportcard cards=%d merged=%d md=%d head=%d task=%d drawn=%d tdrawn=%d\n", cards, merged, md, head, task, drawn, tdrawn);
+            clear_env("YCODE_SELFTEST_REPORTCARD");
+            if (home) ui_select_thread(home);
             S.step_t = yc_now() - 1.6;
             break;
         }

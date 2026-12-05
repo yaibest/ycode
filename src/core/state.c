@@ -1344,6 +1344,7 @@ void yc_ev_turn_ended(yc_thread *t, const char *stop, const char *error) {
         }
     }
     t->pending = 0;
+    if (t->turn_started_ms > 0) t->last_turn_secs = (int)((now_ms() - t->turn_started_ms + 500) / 1000);   /* J60: its report's card */
     t->turn_started_ms = 0;
     yc_emit_summary(t);
     if (!error) t->limit_until = 0;   /* a limit said but the turn went well: nothing to go on with */

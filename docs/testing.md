@@ -162,6 +162,8 @@ env YCODE_AGENT=claude-code YCODE_SELFTEST=$R/proj YCODE_DATA_DIR=$R/data YCODE_
 
 `YCODE_SELFTEST_REALKEEP=1`（J59，第 12 批第 1 步；要 `YCODE_LINK=socket`）：真实 agent、最便宜的模型和最低思考（`real_options`），模式改成最窄的，说一轮后杀掉 core，再说一轮，断言模式和模型都没变。新数据目录先用 mock 跑一次再 REUSE。2026-12-05：Claude Code 2.1.319（haiku）`kept=1`；Codex 0.172（gpt-6-luna）模式和模型 `kept=1`，但两轮都被供应商回了 429（没有模型答复，整次自测记 FAILED）。
 
+- `tools/fuzz.sh` 不带目标名时跑的默认列表里没有 `fuzz_roles`、`fuzz_skillmd`（第 8 批加的，12-05 和 `tests/fuzz/CMakeLists.txt` 对过），`replay` 和 `fuzz.sh 60` 一直跑不到它们；12-05 和新的 `fuzz_msgcard` 一起加进去了（种子 replay 无崩溃）。新加 fuzz target 时两处一起改。
+
 - `test_store` 假造的 schema 10 数据库要去掉 11 以后**每一步**加的表和列，否则迁移停在那一步、后面的步骤测不到。12-01 加 `role`（schema 21）时没去掉，此后迁移一直停在 21：stderr 打一行 “could not be brought to 21”，单元测试照样通过。12-05 补齐，并断言迁移完的 `user_version` 等于新建库的版本。以后每加一步 schema，这里同时去掉它加的东西。
 
 Codex 每在一个新文件夹开线程，会自己往 `~/.codex/config.toml` 加一条 `trust_level = "trusted"`（不是 ycode 写的）；用真实 Codex 跑完自测后把临时目录的那条删掉。

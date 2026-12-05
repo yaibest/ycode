@@ -104,7 +104,7 @@
 |---|---|
 | 0 DISPATCH 不稳定 | 完成（12-05）：复现不出来（旧、新代码共 39 次全过，含 `ONLY=24` 三份并行）；等待放宽到 60 秒，超时时打出诊断行；DISPATCH、DRIVEN 各连跑 10 次全过。闸门按下面的“复现不出时”过 |
 | 1 J59 | 完成（12-05）：KEEPOPTS 在旧代码上五项全 0，修后全 1；真实 Claude（haiku）和 Codex（gpt-6-luna）杀掉 core 后续接，模式和模型都没变（Codex 两轮被供应商 429，见 `docs/testing.md`）；顺带修了 `test_store` 空过的迁移测试。和设计不同的四处记在 chain.md J59 的“实现” |
-| 2 J60a | 没开始 |
+| 2 J60a | 完成（12-05）：REPORTCARD 通过，截图在默认、1100×600、900×700 看过（3 张合并的卡片、Markdown 正文折叠和展开）；8 张合并时看出第一帧空白（正文第一帧用了折叠上限当高度），修了，见 `docs/roles.md`；`fuzz_msgcard` 60 秒 1170 万次无崩溃；顺带把漏掉的 `fuzz_roles`、`fuzz_skillmd` 加进 `tools/fuzz.sh` 的默认列表。和设计不同的几处记在 chain.md J60 的“J60a 的实现” |
 | 3 J50、J56 | 没开始 |
 | 4 J54、J60b | 没开始 |
 | 5 J52 → J51 | 没开始 |

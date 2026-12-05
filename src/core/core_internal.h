@@ -172,7 +172,8 @@ typedef struct yc_thread {
     int parent_seq;
     /* messages for after the running turn (CMD_PROMPT while it runs): kept in its row (schema 6), held after a
      * stopped or failed turn and after a restart */
-    struct { int id; char *text, *files; int reports, from; } queue[YC_QUEUE];   /* reports: G41's merged into it (0 the person's); from: YC_FROM_* */
+    struct { int id; char *text, *files; int reports, from; char *cards; } queue[YC_QUEUE];   /* reports: G41's merged into it (0 the person's);
+                                            * from: YC_FROM_*; cards: J60's, a JSON array, one per message from another thread in it */
     int nqueue, queue_ids;
     bool queue_held, queue_due;
     double cancel_at;                      /* when a stop was asked (yc_now), 0 none; unresponsive past YC_STOP_GRACE */
@@ -182,6 +183,7 @@ typedef struct yc_thread {
     bool report_quiet;                     /* G41: start_thread's notify false: its turns' ends not reported to its origin (not kept) */
     bool cap_wait;                         /* G46: its message waits in its queue for an agent to end (agents.startedAtOnce) */
     int last_end;                          /* G43: how its last turn ended: YC_END_* (mcp.c's reports) */
+    int last_turn_secs;                    /* J60: how long its last turn took (s), for its report's card; 0 not known */
     char mcp_tok[33];                      /* its token for ycode's MCP service (mcp.c), "" none yet */
     char *agent_next, *agent_next_model;   /* G20: the agent (and model) chosen for the next message, switched to when it is sent */
     char *agent_next_config;               /* the choices for that agent (JSON {id: value}), its session's start takes them; NULL none */
@@ -576,7 +578,23 @@ bool yc_permission_named(yc_thread *t, yc_item *it);
 void yc_thread_named_started(yc_thread *t, const char *who);   /* J12: start_thread with a named role */
 void yc_named_turn_ended(yc_thread *t);          /* J12: the named not sent: said, with "send it directly" */
 bool yc_acp_takes_mcp(const yc_thread *t);       /* drv_acp.c (J12) */   /* J11: answered here (a named role's start); true when it was */   /* J10: the person named it in their last message */
-void yc_queue_report(yc_thread *t, const char *text);   /* core.c, G41: a report for the thread into its queue, merged, started when idle */
+/* J60: a message one thread sends another (a report, a task, more work), for its card: drawn from these, apart from the text
+ * the agent is sent. from: the thread it comes from; body: the part of the text shown as markdown (byte offset and length in
+ * it), cut the body's whole length when it was cut there (0 not cut) */
+typedef struct {
+    const char *kind;   /* YC_CARD_* */
+    const yc_thread *from;
+    int end;            /* a report's: YC_END_*, -1 none (a task) */
+    bool waiting;       /* a report's: it waits for the person (a permission) */
+    int files;          /* files it edited this turn, -1 not said */
+    size_t body_at, body_len, cut;
+} yc_card;
+#define YC_CARD_REPORT "report"
+#define YC_CARD_TASK "task"
+#define YC_CARD_MORE "more"
+#define YC_CARD_TAKEN "taken"
+char *yc_card_json(const yc_card *c, size_t base);   /* J60: one card, a JSON object; base added to body_at (a merged message) */
+void yc_queue_report(yc_thread *t, const char *text, const yc_card *card);   /* card NULL: none (the text alone) */   /* core.c, G41: a report for the thread into its queue, merged, started when idle */
 enum { YC_END_DONE = 0, YC_END_ERROR, YC_END_STOPPED };
 /* A sub-agent's own conversation: a thread under the parent's row (tool_id), made the first time (its title,
  * its prompt the first message), running; the driver reports its text and tools into it with the yc_ev_*

@@ -86,7 +86,12 @@ def run_prompt(rid, sid, text):
                      "content": {"type": "text", "text": "ycode tools: " + (", ".join(names) if names else "none")}})
         send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}}); return
     if re.search(r"\bquick\b", text):   # an answer alone, no tool and no permission asked (a bot's automation's run)
-        update(sid, {"sessionUpdate": "agent_message_chunk", "messageId": uuid.uuid4().hex, "content": {"type": "text", "text": "Done quickly."}})
+        quick = "Done quickly."
+        if "rich markdown" in text:   # J60: a report's body as markdown (a heading, a list, code, a table), a second of work
+            time.sleep(1.0)
+            quick = ("## Export done\n\n- wrote `export.c`\n- added a test\n\n```c\nint export(void) { return 0; }\n```\n\n"
+                     "| file | lines |\n|---|---|\n| export.c | 42 |\n")
+        update(sid, {"sessionUpdate": "agent_message_chunk", "messageId": uuid.uuid4().hex, "content": {"type": "text", "text": quick}})
         send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}}); return
     update(sid, {"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": "Reading the request. "}})
     time.sleep(0.3)
