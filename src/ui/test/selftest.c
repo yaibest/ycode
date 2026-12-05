@@ -10780,8 +10780,46 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 break;
             }
             if (phase == 5) { clicked_fold = ui_editor_lines() - ui_editor_rows(); phase = 6; held = 0; break; }
-            clicked_open = ui_editor_lines() - ui_editor_rows();
-            fprintf(stderr, "selftest: fold hidden=%d down=%d opened=%d clicked=%d,%d\n", hidden, down, opened, clicked_fold, clicked_open);
+            if (phase == 7) {
+                clicked_open = ui_editor_lines() - ui_editor_rows();
+                /* scrolled to the bottom, folding a visible block keeps sy anchored (no drop); scrolling up ratchets slack down */
+                cui_input_mouse_move(ui, fx + 200, fy + 100);
+                phase = 8;
+                break;
+            }
+            static int bottom_hold, ratchet;
+            static double sy0, sy_up;
+            double sy, sx;
+            float tw, vh, cx;
+            if (!ui_editor_test_view(&sy, &sx, &tw, &vh, &cx)) break;
+            if (phase == 8) { cui_input_scroll(ui, 0, -10000); phase = 9; S.step_t = yc_now() - 1.3; break; }
+            if (phase == 9) {
+                sy0 = sy;
+                ui_editor_test_caret(65, 0);   /* inside def h(self) (lines 63..83), visible while scrolled to the bottom */
+                ui_editor_test_fold_moving(true);
+                phase = 10;
+                S.step_t = yc_now() - 1.1;   /* wait past 160 ms fold motion + extra frames */
+                break;
+            }
+            if (phase == 10) {
+                if (ui_editor_test_fold_motion()) break;
+                bottom_hold = sy0 > 0 && ui_editor_lines() - ui_editor_rows() == 20 && fabs(sy - sy0) < 0.5;
+                shot("fold-bottom");
+                cui_input_scroll(ui, 0, 5);   /* scroll up: slack ratchets down */
+                phase = 11;
+                S.step_t = yc_now() - 1.3;
+                break;
+            }
+            if (phase == 11) {
+                sy_up = sy;
+                cui_input_scroll(ui, 0, -10000);   /* scrolling down stops at sy_up, not re-entering reclaimed slack */
+                phase = 12;
+                S.step_t = yc_now() - 1.3;
+                break;
+            }
+            ratchet = sy_up < sy0 - 1 && fabs(sy - sy_up) < 0.5;
+            fprintf(stderr, "selftest: fold hidden=%d down=%d opened=%d clicked=%d,%d bottom_hold=%d ratchet=%d\n",
+                    hidden, down, opened, clicked_fold, clicked_open, bottom_hold, ratchet);
             clear_env("YCODE_SELFTEST_FOLD");
             S.step_t = yc_now() - 1.6;
             break;

@@ -235,11 +235,23 @@ static bool fold_block(int start) {
     D.fold[at] = (struct ed_fold){ start, D.blk[b].end };
     D.nfold++;
     size_t cl = yc_text_line_of(D.text, D.caret);
-    if (cl > (size_t)start && cl <= (size_t)D.blk[b].end) D.anchor = D.caret = line_end_at((size_t)start);
+    if (cl > (size_t)start && cl <= (size_t)D.blk[b].end) {
+        D.anchor = D.caret = line_end_at((size_t)start);
+        if ((double)row_of((size_t)start) * UI_CODE_LINE < D.sy) D.reveal = true;
+    }
     for (int k = D.nex - 1; k >= 0; k--) {
         size_t l = yc_text_line_of(D.text, D.ex[k].caret);
         if (l > (size_t)start && l <= (size_t)D.blk[b].end) { D.ex[k] = D.ex[--D.nex]; }
     }
+    /* keep the fold header in place when folding near the bottom (temporary room past the last line) */
+    float view_h = D.area.h > 0 ? D.area.h : 600;
+    size_t rows = rows_total();
+    double max_sy = (double)rows * UI_CODE_LINE - view_h;
+    if (max_sy < 0) max_sy = 0;
+    double limit = rows > 0 ? (double)(rows - 1) * UI_CODE_LINE : 0;
+    double keep = D.sy < limit ? D.sy : limit;
+    double need = keep > max_sy ? keep - max_sy : 0;
+    if (need > D.sy_slack) D.sy_slack = need;
     return true;
 }
 
@@ -257,15 +269,17 @@ static void fold_animated(int line, bool fold) {
     if (fold) {
         int b = find_block(line);
         if (b < 0 || fold_at(line) >= 0 || D.nfold >= MAX_FOLDS) return;
-        D.fm = (struct fold_motion){ true, true, line, D.blk[b].end - line, D.ui ? cui_time(D.ui) : 0 };
+        int k = (int)(row_of((size_t)D.blk[b].end) - row_of((size_t)line));
+        D.fm = (struct fold_motion){ true, true, line, k, D.ui ? cui_time(D.ui) : 0 };
+        if (!D.ui || k <= 0) fold_motion_end();
     } else {
         int f = fold_at(line);
         if (f < 0) return;
-        int k = D.fold[f].end - line;
+        int end = D.fold[f].end;
         unfold_index(f);
-        D.fm = (struct fold_motion){ true, false, line, k, D.ui ? cui_time(D.ui) : 0 };
+        int k = (int)(row_of((size_t)end) - row_of((size_t)line));
+        if (D.ui && k > 0) D.fm = (struct fold_motion){ true, false, line, k, cui_time(D.ui) };
     }
-    if (!D.ui) fold_motion_end();
 }
 
 void toggle_fold(int line) { fold_animated(line, fold_at(line) < 0); }

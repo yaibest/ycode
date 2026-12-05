@@ -1000,7 +1000,7 @@ typedef struct {
     drawn_line *lines;
     int first, count, total;
     float lh, cw, gutter, size;
-    double sy;
+    double sy, sy_slack;
     float sx, text_w, max_sx;      /* sideways: the scroll, the text's width in view, how far it goes */
     bool scroll_hover, hscroll_hover, focused, show_caret, has_selection;
     float bar_opacity;
@@ -1254,10 +1254,15 @@ static void paint_editor(cui_ctx *ui, cui_rect r, void *user) {
             cui_pop_clip(ui);
         }
     }
-    double content = (double)e->total * e->lh;   /* the last line ends at the bottom: no scrolling past it */
-    if (content > r.h && e->bar_opacity > 0) {
+    double max_sy = (double)e->total * e->lh - r.h;   /* the last line ends at the bottom (plus any fold slack) */
+    if (max_sy < 0) max_sy = 0;
+    double eff_max = max_sy + e->sy_slack;
+    if (eff_max > 0 && e->bar_opacity > 0) {
+        double content = r.h + eff_max;
         float th = fmaxf(24, (float)(r.h * r.h / content));
-        float ty = r.y + (float)((r.h - th) * (e->sy / (content - r.h)));
+        float frac = (float)(e->sy / eff_max);
+        if (frac > 1) frac = 1;
+        float ty = r.y + (r.h - th) * frac;
         cui_draw_rect(ui, (cui_rect){ r.x + r.w - UI_SCROLLBAR_INSET - UI_SCROLLBAR_THUMB, ty, UI_SCROLLBAR_THUMB, th }, CUI_CORNERS(3),
                       ui_c(yc_alpha(e->scroll_hover ? p->scrollbar_active : p->scrollbar,
                                     (e->scroll_hover ? p->scrollbar_active : p->scrollbar).a * e->bar_opacity)));
@@ -1484,6 +1489,7 @@ static void editor_frame(cui_ctx *ui) {
     if (M.files.goto_line > 0 && !frame_idle) {
         unfold_around((size_t)(M.files.goto_line - 1));
         D.sy = (double)row_of((size_t)(M.files.goto_line - 1)) * lh - D.area.h / 3;
+        D.sy_slack = 0;
         size_t ls = yc_text_line_start(D.text, (size_t)(M.files.goto_line - 1)), le = yc_text_line_end(D.text, (size_t)(M.files.goto_line - 1));
         size_t a = ls + (size_t)M.files.goto_at < le ? ls + (size_t)M.files.goto_at : le;
         size_t b = a + (size_t)M.files.goto_len < le ? a + (size_t)M.files.goto_len : le;
@@ -1491,6 +1497,13 @@ static void editor_frame(cui_ctx *ui) {
         if (b > a) move_to(b, true);
         D.reveal = false;
         M.files.goto_line = M.files.goto_at = M.files.goto_len = 0;
+    }
+    /* a fold moving: advance before clamping scroll so the final frame commits its fold and slack in order */
+    float fm_e = 0;
+    if (D.fm.on) {
+        double g = (cui_time(ui) - D.fm.t0) / FOLD_MOTION;
+        if (g >= 1) fold_motion_end();
+        else { fm_e = 1 - (float)((1 - g) * (1 - g) * (1 - g)); cui_request_wakeup(ui, 0); }
     }
     float view_h = D.area.h > 0 ? D.area.h : 600;
     size_t caret_line = yc_text_line_of(D.text, D.caret);
@@ -1516,8 +1529,16 @@ static void editor_frame(cui_ctx *ui) {
     }
     double max_sy = (double)rows * lh - view_h;   /* the last line at the bottom, not scrolled up past it */
     if (max_sy < 0) max_sy = 0;
-    if (D.sy > max_sy) D.sy = max_sy;
+    if (filtering()) D.sy_slack = 0;
+    double slack_cap = (rows > 0 ? (double)(rows - 1) * lh : 0) - max_sy;   /* never leave the viewport empty */
+    if (slack_cap < 0) slack_cap = 0;
+    if (D.sy_slack > slack_cap) D.sy_slack = slack_cap;
+    double eff_max_sy = max_sy + D.sy_slack;
+    if (D.sy > eff_max_sy) D.sy = eff_max_sy;
     if (D.sy < 0) D.sy = 0;
+    double slack_need = D.sy > max_sy ? D.sy - max_sy : 0;   /* ratchets down as the user scrolls up or unfolds */
+    if (slack_need < D.sy_slack) D.sy_slack = slack_need;
+    eff_max_sy = max_sy + D.sy_slack;
     float max_sx = D.wide - text_w > 0 ? D.wide - text_w : 0;
     if (D.sx > max_sx) D.sx = max_sx;
     if (D.sx < 0) D.sx = 0;
@@ -1527,7 +1548,6 @@ static void editor_frame(cui_ctx *ui) {
                     mouse.y < D.area.y + D.area.h;
     bool over_hbar = max_sx > 0 && !over_bar && mouse.y >= D.area.y + D.area.h - UI_SCROLLBAR_HIT && mouse.y < D.area.y + D.area.h &&
                      mouse.x >= D.area.x + gutter && mouse.x < D.area.x + D.area.w;
-    double content = (double)rows * lh;
     if (cui_mouse_down(ui, CUI_MOUSE_LEFT)) {
         if (!D.hbar_drag && !D.bar_drag && !D.selecting && over_hbar) { D.hbar_drag = true; D.hbar_grab = mouse.x; }
         if (D.hbar_drag) {
@@ -1538,23 +1558,19 @@ static void editor_frame(cui_ctx *ui) {
             if (D.sx > max_sx) D.sx = max_sx;
             if (D.sx < 0) D.sx = 0;
         }
-        if (!D.bar_drag && !D.hbar_drag && !D.selecting && over_bar && content > D.area.h) { D.bar_drag = true; D.bar_grab = mouse.y; }
-        if (D.bar_drag && D.area.h > 0) {
+        if (!D.bar_drag && !D.hbar_drag && !D.selecting && over_bar && eff_max_sy > 0) { D.bar_drag = true; D.bar_grab = mouse.y; }
+        if (D.bar_drag && D.area.h > 0 && eff_max_sy > 0) {
+            double content = D.area.h + eff_max_sy;
             float th = fmaxf(24, (float)(D.area.h * D.area.h / content));
-            D.sy += (mouse.y - D.bar_grab) * (content - D.area.h) / fmax(1, D.area.h - th);
+            D.sy += (mouse.y - D.bar_grab) * eff_max_sy / fmax(1, D.area.h - th);
             D.bar_grab = mouse.y;
-            if (D.sy > max_sy) D.sy = max_sy;
+            if (D.sy > eff_max_sy) D.sy = eff_max_sy;
             if (D.sy < 0) D.sy = 0;
+            slack_need = D.sy > max_sy ? D.sy - max_sy : 0;
+            if (slack_need < D.sy_slack) D.sy_slack = slack_need;
         }
     } else D.bar_drag = D.hbar_drag = false;
 
-    /* a fold moving: how far (eased), and while folding the rows that come up from below */
-    float fm_e = 0;
-    if (D.fm.on) {
-        double g = (cui_time(ui) - D.fm.t0) / FOLD_MOTION;
-        if (g >= 1) { fold_motion_end(); rows = rows_total(); }
-        else { fm_e = 1 - (float)((1 - g) * (1 - g) * (1 - g)); cui_request_wakeup(ui, 0); }
-    }
     int first = (int)(D.sy / lh);
     int count = (int)(view_h / lh) + 2 + (D.fm.on && D.fm.folding ? (D.fm.k < 400 ? D.fm.k : 400) : 0);
     if ((size_t)first + (size_t)count > rows) count = (int)(rows - (size_t)first);
@@ -1579,6 +1595,7 @@ static void editor_frame(cui_ctx *ui) {
     e.gutter = gutter;
     e.size = size;
     e.sy = D.sy;
+    e.sy_slack = D.sy_slack;
     e.sx = (float)D.sx;
     e.text_w = text_w;
     e.max_sx = max_sx;
@@ -1775,6 +1792,7 @@ static void editor_frame(cui_ctx *ui) {
         drawn_line *sticky = cui_frame_alloc(ui, sizeof *sticky * 5);   /* painted at the frame's end, maybe after another pane's */
         e.sticky = sticky;
         for (int n = 0; has_blocks && n < max && D.sy > 0; n++) {
+            if ((size_t)(first + n) >= rows) break;
             int line = (int)line_of_row(first + n), k = 0, pick = -1;
             for (int i = 0; i < nfolds && folds[i].start < line; i++)   /* the enclosing blocks, outermost first */
                 if (folds[i].end >= line) { if (k == n) { pick = i; break; } k++; }
@@ -1883,13 +1901,6 @@ static void editor_frame(cui_ctx *ui) {
     if (hover_have) problem_card(ui);
     card_open = cui_popover_is_open(ui, "lint-card");
     if (!frame_idle) ed_suggest_frame(ui);   /* the completion list (suggest.c) */
-    if (e.blame[0]) {   /* its card while the pointer is on it */
-        float w = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, e.blame, -1).width;
-        cui_rect br = { D.area.x + gutter + UI_TEXT_PAD - (float)D.sx + e.blame_x, D.area.y + (float)((double)row_of(caret_line) * lh - D.sy), w, lh };
-        cui_vec2 m = cui_mouse_pos(ui);
-        bool on = r.hovered && m.x >= br.x && m.x < br.x + br.w && m.y >= br.y && m.y < br.y + br.h && br.x < D.area.x + D.area.w;
-        ed_blame_card(ui, br, on);
-    }
 }
 
 /* where the text's byte `at` is drawn, in window coordinates: a caret-wide rectangle on its row (last frame's layout) */
@@ -2041,7 +2052,7 @@ void ui_editor_test_caret(int line, int col) {
 }
 
 /* self test: the view scrolled so line (from 0) is at the top; the lines pinned last frame, "a,b" */
-void ui_editor_test_scroll(int line) { D.sy = (double)line * UI_CODE_LINE; }
+void ui_editor_test_scroll(int line) { D.sy = (double)line * UI_CODE_LINE; D.sy_slack = 0; }
 /* self test: the caret brought into view on the next frame (as a key would) */
 void ui_editor_test_reveal(void) { D.reveal = true; }
 /* self test: the view, as last built: scrolled down and sideways, the text's width and height in
@@ -2071,6 +2082,7 @@ void ui_editor_scroll_line(double line) {
     size_t last = yc_text_lines(D.text) - 1, l = (size_t)line;
     if (l > last) l = last;
     D.sy = ((double)row_of(l) + (line - (double)(size_t)line)) * UI_CODE_LINE;
+    D.sy_slack = 0;
     D.last_sy = D.sy;   /* not a scroll the caret's slide follows */
 }
 const char *ui_editor_sticky(void) { return sticky_seen; }

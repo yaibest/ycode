@@ -911,7 +911,6 @@ void ui_conflicts_open(int64_t root, const char *path);   /* history.c (F7): a f
 void ui_conflicts_dialog(cui_ctx *ui);
 int ui_conflicts_test_built(void);
 void ui_history_open(int64_t root);                     /* the recent commits, one's patch */
-void ui_history_show(int64_t root, const char *oid);    /* the history open on one commit's patch (the editor's blame card) */
 const char *ui_editor_test_blame(void);                 /* editor/blame.c: the caret line's blame summary last frame, "" none */
 void ui_history_dialog(cui_ctx *ui);
 int ui_history_test(int *patch_lines);

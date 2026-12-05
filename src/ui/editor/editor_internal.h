@@ -102,6 +102,7 @@ typedef struct ed_doc {
     struct ed_fold { int start, end; } fold[MAX_FOLDS];   /* folded blocks, by start; a block inside a folded one stays listed */
     int nfold;
     double sy;
+    double sy_slack;               /* temporary room past the last line after folding near the bottom (ratchets down on scroll) */
     double sx;                     /* scrolled sideways, from the text's left edge */
     float wide;                    /* the widest line seen drawn in this document: how far it scrolls sideways */
     bool locked;                   /* the status bar's lock: the user made it read only */
@@ -227,9 +228,8 @@ void ed_block_comment(void);
 void ed_indent_unit(char *out, size_t cap);
 void ed_selected_lines(size_t *first, size_t *last);   /* editor.c */
 void ed_edit_keep(size_t at, size_t del, const char *s, size_t n);   /* an edit in the open history step, the carets kept */
-/* blame.c: the caret line's blame text ("author, when · summary"), false none; its card while the pointer is on it */
+/* blame.c: the caret line's blame text ("author, when · summary"), false none */
 bool ed_blame_text(size_t ln, char *out, size_t cap);
-void ed_blame_card(cui_ctx *ui, cui_rect r, bool hovered);
 bool ed_fix_problems(void);    /* edmenu.c: the problems into the composer of the folder's thread (not sent) */   /* analysis.c: sorted by line */
 /* text is taken (freed by the analysis); false: no thread (it was freed: work it out inline) */
 bool ed_an_submit(uint64_t uid, unsigned long ver, char *text, size_t n, const yc_language *lang, const yc_language *sym_lang,

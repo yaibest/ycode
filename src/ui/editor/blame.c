@@ -1,9 +1,9 @@
 /* The caret line's blame (the setting git.inlineBlame, on; Winc's "Current Line Blame", crates/winc-app/src/app/git/
- * blame.rs): after the caret's line, dim, who changed it last, when, and the commit's summary; the pointer on it opens a
- * card with the commit (its id copied, the commit shown in the history). The core blames the file on disk (RK_BLAME,
- * on the GIT lane; again on a save or a commit); the UI maps the document's lines to the disk's: one to one while it
- * has no unsaved edits, else by a line diff of the text as last loaded or saved (D.base) against the text now, worked
- * out once its text has rested BLAME_SETTLE (a line changed since: nothing shown). A line not committed yet: nothing. */
+ * blame.rs): after the caret's line, dim, who changed it last, when, and the commit's summary. The core blames the
+ * file on disk (RK_BLAME, on the GIT lane; again on a save or a commit); the UI maps the document's lines to the
+ * disk's: one to one while it has no unsaved edits, else by a line diff of the text as last loaded or saved (D.base)
+ * against the text now, worked out once its text has rested BLAME_SETTLE (a line changed since: nothing shown). A
+ * line not committed yet: nothing. */
 #include "ui/editor/editor_internal.h"
 #include "text/linediff.h"
 #include <time.h>
@@ -76,9 +76,7 @@ static void when(int64_t t, char *out, size_t cap) {
     else TRF(out, cap, editor_blame_years, TN("n", d / (365 * 86400)));
 }
 
-static ui_blame_commit shown;   /* the one drawn this frame (its strings the resource's: held while it is used) */
-static char shown_oid[48], shown_author[128], shown_summary[256];
-static int64_t shown_root;
+static char shown_summary[256];
 static bool shown_now;   /* the last line asked had a blame (self test) */
 
 /* the line's text: "author, when · summary"; false none */
@@ -92,35 +90,8 @@ bool ed_blame_text(size_t ln, char *out, size_t cap) {
     char w[64];
     when(c->time, w, sizeof w);
     TRF(out, cap < BLAME_TEXT ? cap : BLAME_TEXT, editor_blame_line, TS("author", c->author), TS("when", w), TS("summary", c->summary));
-    snprintf(shown_oid, sizeof shown_oid, "%s", c->oid);   /* (copied: the card may outlive this version) */
-    snprintf(shown_author, sizeof shown_author, "%s", c->author);
     snprintf(shown_summary, sizeof shown_summary, "%s", c->summary);
-    shown = (ui_blame_commit){ shown_oid, shown_author, shown_summary, c->time, false };
-    shown_root = D.root;
     return true;
-}
-
-/* the pointer on the line's blame (at r): its card */
-void ed_blame_card(cui_ctx *ui, cui_rect r, bool hovered) {
-    if (hovered && shown.oid) cui_popover_open(ui, "blame-card");
-    if (!cui_popover_is_open(ui, "blame-card") || !shown.oid) return;
-    char date[64] = "";
-    struct tm tm;
-    yc_localtime(shown.time, &tm);
-    strftime(date, sizeof date, "%Y-%m-%d %H:%M", &tm);
-    char head[200];
-    snprintf(head, sizeof head, "%.8s · %s · %s", shown.oid, shown.author, date);
-    kit_popover(ui, "blame-card", .placement = CUI_PLACE_BOTTOM_START, .width = 360, .pad = 12, .gap = 8, .max_height = 240, .anchor = r, .hover = true) {
-        cui_row(ui, .width = CUI_FILL, .align = CUI_ALIGN_CENTER, .justify = CUI_JUSTIFY_BETWEEN, .gap = 8) {
-            kit_text(ui, head, .small = true, .tone = KIT_TONE_MUTED, .nowrap = true);
-            kit_copy_button(ui, "blame-copy", shown.oid);
-        }
-        cui_selectable(ui, "blame-text") { kit_text(ui, shown.summary, .fill = true); }
-        if (kit_button(ui, "blame-show", TR(editor_blame_show), KIT_BUTTON_GHOST, true)) {
-            ui_history_show(shown_root, shown.oid);
-            cui_popover_close(ui, "blame-card");
-        }
-    }
 }
 
 const char *ui_editor_test_blame(void) { return shown_now ? shown_summary : ""; }   /* self test: the summary drawn last frame, "" none */

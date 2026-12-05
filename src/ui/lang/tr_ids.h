@@ -768,7 +768,6 @@ enum {
     TR_editor_blame_minutes,
     TR_editor_blame_months,
     TR_editor_blame_now,
-    TR_editor_blame_show,
     TR_editor_blame_years,
     TR_editor_bookmarks,
     TR_editor_close,

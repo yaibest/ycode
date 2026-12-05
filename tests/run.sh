@@ -335,12 +335,13 @@ rm -f "$WORK/proj/src/slide.txt"
 if grep -q "selftest: slide between=1 rests=1 painted=1 typed=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    editor: caret slide"
 else echo "FAIL  editor: caret slide"; grep "selftest: slide\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
-# folding: the block around the caret folds, the down arrow steps over it, a caret moved inside opens it
-{ echo "class A:"; echo "    def f(self):"; for i in $(seq 1 40); do echo "        x$i = $i"; done; echo "    def g(self):"; echo "        pass"; } > "$WORK/proj/src/fold.py"
+# folding: the block around the caret folds, the down arrow steps over it, a caret moved inside opens it;
+# scrolled to the bottom, folding keeps the fold line anchored (temporary bottom slack, ratcheted down on scroll up)
+{ echo "class A:"; echo "    def f(self):"; for i in $(seq 1 40); do echo "        x$i = $i"; done; echo "    def g(self):"; for i in $(seq 1 20); do echo "        g$i = $i"; done; echo "    def h(self):"; for i in $(seq 1 20); do echo "        h$i = $i"; done; echo "    def tail(self):"; echo "        pass"; } > "$WORK/proj/src/fold.py"
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=src/fold.py YCODE_SELFTEST_FOLD=1 "$BIN" 2>&1)
 rm -f "$WORK/proj/src/fold.py"
-if grep -q "selftest: fold hidden=40 down=42 opened=1 clicked=40,0" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+if grep -q "selftest: fold hidden=40 down=42 opened=1 clicked=40,0 bottom_hold=1 ratchet=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    editor: folding"
 else echo "FAIL  editor: folding"; grep "selftest: fold\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # the editor scrolls no further than its last line at the bottom, and sideways (wheel, caret) on a long line

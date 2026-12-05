@@ -38,7 +38,6 @@ editor-blame-hours = { $n } 小时前
 editor-blame-days = { $n } 天前
 editor-blame-months = { $n } 个月前
 editor-blame-years = { $n } 年前
-editor-blame-show = 查看这次提交
 editor-link-missing = 文件夹里没有 { $path }
 editor-link-folder = { $path } 是一个文件夹
 editor-suggest-keyword = 关键字
