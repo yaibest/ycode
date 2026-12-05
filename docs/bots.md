@@ -97,3 +97,19 @@
 - **数据目录改成 `~/.ycode`**（12-03，`base/util.c` 的 `yc_data_dir`，三个平台一样，Windows 是 `%USERPROFILE%\.ycode`；`YCODE_DATA_DIR` 照旧优先）。还是开发版本，不做兼容：原来的目录（macOS `~/Library/Application Support/ycode`、Windows `%APPDATA%\ycode`、Linux `~/.local/share/ycode`）不再读、也不自动搬，要留的数据手动移过去。手动移过去以后，bot 家的项目在数据库里还存着旧路径：**启动时 `yc_bots_load` 把每个 bot 的项目改到 `<数据目录>/bots/<folder>`**（`yc_project_move`，12-04：否则 agent 在不存在的目录里启动，`uv_spawn` 报 ENOENT，看起来像是找不到程序）。另外 `acp.c` 启动失败且是 ENOENT 时看一次工作目录，不在就报 `core-cwd-missing`（“工作目录 … 不存在”），不再说成程序不存在。Windows 安装包卸载时可选删 `%USERPROFILE%\.ycode`。
 - 自测 BOTPAGE 加了 `card`（没有 bot 时画了卡片，截图 `bots-card`）、`homeless`（拆掉家后它还在、暗着）、`reopened`（点了、“启用”后打开的是它的 bot 页，截图 `bot-start`）。
 - **动画**（12-03，CLAUDE.md 的新规则“开合和切换一律有动画”）：bot 页的面板开合用 `kit_fold_progress`（`bp-panel`，160 ms）：面板按完整宽度排版、边长边露出，宽窗口里对话跟着变窄，窄窗口里被盖住的对话按原宽度排版、同时淡出（`kit_squeeze_opacity`）；面板的标签切换，分段的选中块本来就滑动，下面的内容按各自的 `kit_ease_progress`（`bp-tab-N`）淡入。自测 BOTPAGE 的第二次运行在点开面板后数“在路上”的帧（`ui_bot_page_test_moving`，至少 3 帧）。
+
+## 没人在时：自动模式、一次运行的上限、重启后继续（J51、J50，第 12 批第 5 步，2026-12-05）
+
+- **设置放在哪**：bot 的“家”那一行的 `limits` 列（schema 18 时就留着，一直没用），JSON：`auto`、`still_ask`（最多 32 行，每行 200 字节，多的不收）、`resume`、`turns`、`minutes`、`tokens_k`（0：用设置里的）。窗口用 `CMD_BOT_LIMITS` 存，`EV_BOT` 的 blob 带回；core 存之前按上限收拾一遍（`yc_bot_limits_set`）。自动化自己可以覆盖自动模式：`automations.auto_mode`（schema 30，-1 跟着 bot、0 关、1 开），自动化对话框里一个三段的分段控件。
+- **一次运行的“链”**（`auto.c` 的 `chains`，最多 64 条）：自动化起一次运行时建一条：它的会话和它驱动的会话，一直到这些都停下来（每秒的 tick 看：会话不在跑、队列空或暂停，它驱动的也一样）。运行记录本身照旧在第一轮结束时结束（完成 / 出错），链比它长：报告唤醒主会话的那些轮也算在里面。
+  - **自动模式**：链里的请求（主会话不是人发起的那些轮、它驱动的子会话），bot（或自动化）开了自动模式、链没到上限、不在“仍要问的”里（在标题和请求的文字里找，不分大小写）、有“允许一次”可选的，由 ycode 按“允许一次”答（`yc_permission_auto`，在 J11 的点名代答之后），卡片上写“自动模式代为同意”；链结束时运行记录的备注写代答了几个。问人的问题（没有“允许”可选）不代答，照 J52 到时拒绝。
+  - **上限**：轮数（主会话在链里开的轮）、分钟、千 token（主会话和它启动的会话一共，`yc_spent_with_kids`），bot 自己的优先，0 用设置 `agents.runTurns`（40）、`agents.runMinutes`（120）、`agents.runTokensK`（0 不限）。每秒看一次，**报告要唤醒主会话之前也看一次**（`queue_start` 里的 `yc_autos_wake_ok`）：不然到上限的那一轮已经开始、又派出一个。到了：主会话的队列暂停（不再被报告唤醒），它再 `start_thread` / `send_to_thread` 被拒（写明“结束这一轮，说说做到哪了”），对话和运行记录各一条说明。测试用 `YCODE_RUN_SECS` 把时间上限换成秒。
+  - **自动模式要有 token 上限**：打开时 bot 自己和设置里都没有，就把 bot 的设成 1000K，并在开关下面说一句。
+  - J52 的“没人在”也包括链里被报告唤醒的那些轮（`unattended` 加了 `yc_autos_chain_bot`）。
+- **重启后**（J50 挪来的）：启动时先取上次留着“运行中”的运行（`yc_store_runs_going`），它的会话有没结束的一轮（`turn_open`）时：bot 开了“重启后继续”，这次运行照旧算运行中、重新建链，会话被找到中断后（`interrupted_found`）以自动化的身份发“继续”，运行记录备注“中断后继续”；没开就标成新的状态 `YC_BOTRUN_INTERRUPTED`（“被中断”，黄色）。其余的照旧“不知道结果”。
+- **界面**：bot 对话框“家”一节下面一组“没人在时”：自动模式开关（打开前确认，文案 12-05 给用户看过）、“仍要问的”多行框和它的说明（“方便你拦下常见的写法，挡不住有意绕开的”）、“重启后继续”、三个上限；随对话框的“保存”一起发。设置的“Agent 工具”一组加三个上限。自动模式开着的 bot 在侧栏那一行右边、bot 页标题上写“自动”。
+- **自测**：AUTOMODE（第 8 组）：mock Claude 上的 bot 开了自动模式，它的自动化开的子会话要写文件，被代答、卡片上写着；把 `mock-output` 放进“仍要问的”再跑一次，不代答、到时被拒（截图 `auto-approved`、`bot-unattended`、`auto-confirm`，900×700 看过）。RUNCAP（同一次）：每收到报告就再派一个，轮数上限 3，正好 3 轮 3 个子会话后停下。RESTARTAUTO（第 10 组，socket）：两个 bot 的运行都在等审批时杀掉 core，开了“重启后继续”的接着做完，没开的标“被中断”。测试 bot 要能自己派活：`ui_role_test_dispatch` 打开它的“可以派活给别人”（J13）。
+- 没做：系统通知（到上限时只写在对话和运行记录里；系统通知现在由窗口按“等你”发，core 没有直接发的路）；渠道触发的运行另一个开关（渠道还没有）。
+- **12-05 一并修的两个缺陷**（AUTOMODE 跟在 RUNCAP 后面跑时暴露的）：
+  - bot 的 id 在表空了以后会被重新用上（`INTEGER PRIMARY KEY` 取最大值加一），文件夹 `bot-<id>` 跟着重名；被删的那个 bot 的项目行还在（标了删除、等清理），路径一样，新项目插不进去（`path UNIQUE`），而 `yc_store_add_project` 失败时返回了 `sqlite3_last_insert_rowid()`——**别的项目的 id**：新 bot 的家就成了用户的项目 1，删这个 bot 时把项目 1 连同它的会话一起删了。现在：插入失败返回 0（`yc_add_project_named` 返回 NULL 并提示“这个文件夹的项目还在删除中”），bot 建家时文件夹名跳过任何项目行（包括已删的）用着的路径（`bot-<id>-2` …，`yc_store_project_path_taken`），池里建文件夹时磁盘上已有同名的也换一个。单元测试 `test_store` 断言冲突时返回 0。
+  - 测试里删 bot（还有工作树的存储页、删技能）会把文件夹扔进**用户自己的废纸篓**：`YCODE_TRASH_DIR` 只有文件树的删除看了。现在每个平台的 `yc_trash` 先问 `yc_trash_test`（`os/trash_test.c`）：设了这个变量就移进那个文件夹。

@@ -83,9 +83,13 @@ typedef struct {
     bool paused;
     const char *role;             /* schema 23 (batch 8 step 6): the role it runs as, NULL an older bot (its SOUL.md) */
     int64_t home_thread;          /* schema 25 (the bot page): its main conversation, 0 none */
+    const char *limits;           /* J51: its home's unattended settings, JSON (the column made for them at schema 18), NULL none */
 } yc_bot_row;
 int64_t yc_store_add_bot(const char *name, const char *agent);   /* its id; the rest set by yc_store_update_bot */
 void yc_store_update_bot(const yc_bot_row *b);
+void yc_store_run_note(int64_t run, const char *note);   /* J51: a word on a run (its status kept) */
+typedef struct { int64_t run, thread, bot; } yc_run_ref;
+int yc_store_runs_going(yc_run_ref *out, int cap);       /* J50: the runs left going (before yc_store_runs_unknown) */
 void yc_store_delete_bot(int64_t id);
 void yc_store_load_bots(void (*bot)(void *u, const yc_bot_row *b), void *u);
 
@@ -110,6 +114,7 @@ typedef struct {
     bool enabled;
     int64_t next_at;                                   /* seconds, 0 not worked out yet */
     int runs_in;                                       /* schema 25: 0 a new thread each time, 1 the bot's main conversation */
+    int auto_mode;                                     /* schema 30 (J51): -1 the bot's, 0 off, 1 on */
 } yc_auto_row;
 int64_t yc_store_auto_save(const yc_auto_row *a);      /* id 0: added; its id */
 void yc_store_auto_delete(int64_t id);                 /* its runs too */
@@ -123,6 +128,7 @@ char *yc_store_bot_json(int64_t bot, size_t *n);       /* RK_BOT, any thread: {a
 int64_t yc_store_add_project(const char *name, const char *path);
 void yc_store_delete_project(int64_t id);
 void yc_store_rename_project(int64_t id, const char *name);
+bool yc_store_project_path_taken(const char *path);   /* a project's row (a deleted one too) has this path */
 bool yc_store_move_project(int64_t id, const char *path);   /* its folder; false when another project has that path */
 bool yc_store_purge_step(void);   /* C7: deleted threads' rows removed a step at a time; false when none is left */
 int64_t yc_store_add_thread(int64_t project, const char *title, const char *agent);

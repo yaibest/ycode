@@ -607,6 +607,7 @@ static void bot_row(cui_ctx *ui, const ui_bot *b) {
     bp.selected = shown && shown->project == b->project;
     for (int i = 0; i < M.nthreads && !bp.running; i++) bp.running = M.threads[i]->project == b->project && ui_thread_busy(M.threads[i]);
     bp.paused = b->paused;
+    if (!bp.note[0] && ui_bot_auto(b)) snprintf(bp.note, sizeof bp.note, "%s", TR(bot_auto_badge));   /* J51: its auto mode on */
     bp.hovered = ui_hovering(ui, "bot-row");
     if (ui_painted(ui, "bot-row", CUI_FILL, CUI_PX(BOT_ROW_H), paint_bot, &bp, sizeof bp).clicked) ui_bot_page_open(b->id);
     cui_pop_id(ui);

@@ -123,6 +123,11 @@ static struct {
     char *raw;        /* editing: the bot's JSON as the core has it, saved back with the dialog's fields over it (its
                          skills, MCP and what this build does not know of kept) */
     bool unhome_ask;  /* "take its home down?" asked */
+    /* J51: its home's unattended settings (sent with the dialog's Save, CMD_BOT_LIMITS) */
+    bool un_auto, un_resume, auto_ask;   /* auto_ask: "turn auto mode on?" asked (it goes on only when said yes) */
+    int un_turns, un_minutes, un_tokens_k;
+    char un_ask[32 * 201];               /* the "still ask" lines, one a line (the core keeps 32 of 200 bytes) */
+    bool un_token_set;                   /* a token cap was put in for auto mode (said under the field) */
     bool test_bottom; /* self test: its body scrolled to the end */
 } DL;
 
@@ -159,6 +164,48 @@ static void dialog_open(const char *id) {
         DL.mark = yyjson_get_str(yyjson_obj_get(o, "icon")) != NULL;
     }
     yyjson_doc_free(d);
+    const ui_bot *hb = ui_bot_of_role(id);   /* J51: its home's unattended settings, as the core has them */
+    yyjson_doc *ld = hb && hb->limits ? yyjson_read(hb->limits, strlen(hb->limits), 0) : NULL;
+    yyjson_val *lo = yyjson_doc_get_root(ld);
+    DL.un_auto = yyjson_is_true(yyjson_obj_get(lo, "auto"));
+    DL.un_resume = yyjson_is_true(yyjson_obj_get(lo, "resume"));
+    DL.un_turns = (int)yyjson_get_int(yyjson_obj_get(lo, "turns"));
+    DL.un_minutes = (int)yyjson_get_int(yyjson_obj_get(lo, "minutes"));
+    DL.un_tokens_k = (int)yyjson_get_int(yyjson_obj_get(lo, "tokens_k"));
+    size_t at = 0;
+    yyjson_val *x;
+    yyjson_arr_foreach(yyjson_obj_get(lo, "still_ask"), i, n, x)
+        if (yyjson_is_str(x) && at + yyjson_get_len(x) + 2 < sizeof DL.un_ask) at += (size_t)snprintf(DL.un_ask + at, sizeof DL.un_ask - at, "%s%s", at ? "\n" : "", yyjson_get_str(x));
+    yyjson_doc_free(ld);
+}
+
+/* J51: its home's unattended settings to the core (only when it has a home) */
+static void limits_save(void) {
+    const ui_bot *hb = DL.editing ? ui_bot_of_role(DL.id) : NULL;
+    if (!hb) return;
+    yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *o = yyjson_mut_obj(d), *ask = yyjson_mut_arr(d);
+    yyjson_mut_doc_set_root(d, o);
+    yyjson_mut_obj_add_bool(d, o, "auto", DL.un_auto);
+    for (const char *p = DL.un_ask; *p;) {
+        size_t n = strcspn(p, "\n");
+        while (n && (p[n - 1] == ' ' || p[n - 1] == '\r')) n--;
+        const char *s = p;
+        while (n && *s == ' ') { s++; n--; }
+        if (n) yyjson_mut_arr_add_strncpy(d, ask, s, n);
+        p += strcspn(p, "\n");
+        if (*p) p++;
+    }
+    yyjson_mut_obj_add_val(d, o, "still_ask", ask);
+    yyjson_mut_obj_add_bool(d, o, "resume", DL.un_resume);
+    yyjson_mut_obj_add_int(d, o, "turns", DL.un_turns);
+    yyjson_mut_obj_add_int(d, o, "minutes", DL.un_minutes);
+    yyjson_mut_obj_add_int(d, o, "tokens_k", DL.un_tokens_k);
+    yc_msg *m = yc_msg_new(CMD_BOT_LIMITS);
+    m->ver = (uint64_t)hb->id;
+    m->s1 = yyjson_mut_write(d, 0, NULL);
+    yyjson_mut_doc_free(d);
+    yc_core_send(m);
 }
 
 static void make_id(const char *name, char *out, size_t cap) {   /* "Code reviewer" -> "code-reviewer-<n>" */
@@ -185,6 +232,7 @@ static void put_bool(yyjson_mut_doc *d, yyjson_mut_val *o, const char *k, bool v
 
 static void dialog_save(const char *agent_id) {
     if (!DL.id[0]) make_id(DL.name, DL.id, sizeof DL.id);
+    limits_save();   /* J51 */
     yyjson_doc *rd = DL.raw ? yyjson_read(DL.raw, strlen(DL.raw), 0) : NULL;
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
     yyjson_val *ro = yyjson_doc_get_root(rd);
@@ -228,7 +276,9 @@ static void home_short(const char *path, char *out, size_t cap) {   /* "~/..." f
 
 static void send_bot(int type, int64_t bot) { yc_msg *m = yc_msg_new(type); m->ver = (uint64_t)bot; yc_core_send(m); }
 
+static void field_label(cui_ctx *ui, int tr);
 static bool in_panel;   /* drawn in the bot page's panel (not the dialog): no "Open" (it is open) */
+static bool in_panel_shown;   /* (the panel drew its fields this frame or before: it draws its own "turn auto mode on?") */
 
 /* J7: its home, made when first wanted: its folder, its threads, its memory and automations */
 static void home_section(cui_ctx *ui) {
@@ -261,6 +311,51 @@ static void home_section(cui_ctx *ui) {
             yc_core_send(m);
         }
         if (kit_link(ui, "home-down", TR(role_home_down))) DL.unhome_ask = true;
+    }
+    /* J51, J50: when nobody is there: auto mode (asked first), what it still asks, going on after a restart, the run's caps */
+    kit_text(ui, TR(role_unattended), .small = true, .tone = KIT_TONE_MUTED);
+    cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
+        if (kit_switch(ui, "role-auto", DL.un_auto)) { if (DL.un_auto) DL.un_auto = false; else DL.auto_ask = true; }
+        kit_text(ui, TR(role_auto), .fill = true);
+    }
+    if (DL.un_token_set) {
+        char said[160];
+        TRF(said, sizeof said, role_auto_token_set, TN("n", DL.un_tokens_k));
+        kit_text(ui, said, .small = true, .tone = KIT_TONE_WARNING, .fill = true);
+    }
+    field_label(ui, TR_role_still_ask);
+    kit_textarea(ui, "role-still-ask", DL.un_ask, sizeof DL.un_ask, .framed = true, .placeholder = TR(role_still_ask_hint));
+    kit_text(ui, TR(role_still_ask_note), .small = true, .tone = KIT_TONE_DIM, .fill = true);
+    cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
+        if (kit_switch(ui, "role-resume", DL.un_resume)) DL.un_resume = !DL.un_resume;
+        kit_text(ui, TR(role_resume), .fill = true);
+    }
+    struct { int label; int *v; int max, step; const char *id; } caps[] = {
+        { TR_role_cap_turns, &DL.un_turns, 1000, 5, "role-cap-turns" }, { TR_role_cap_minutes, &DL.un_minutes, 1440, 10, "role-cap-minutes" },
+        { TR_role_cap_tokens, &DL.un_tokens_k, 100000000, 100, "role-cap-tokens" } };
+    for (size_t i = 0; i < sizeof caps / sizeof caps[0]; i++)
+        cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
+            kit_text(ui, yc_tr(caps[i].label), .fill = true);
+            kit_stepper(ui, caps[i].id, caps[i].v, 0, caps[i].max, caps[i].step);
+        }
+    kit_text(ui, TR(role_caps_note), .small = true, .tone = KIT_TONE_DIM, .fill = true);
+}
+
+/* J51: "turn auto mode on?": what it will answer, under which cap; a token cap put in when none is set anywhere */
+static void auto_confirm(cui_ctx *ui) {
+    if (!DL.auto_ask) return;
+    char title[200], desc[900];
+    TRF(title, sizeof title, role_auto_title, TS("name", DL.name));
+    TRF(desc, sizeof desc, role_auto_desc, TS("mode", DL.mode[0] ? DL.mode : TR(role_auto_mode_agent)));
+    kit_dialog(ui, title, &DL.auto_ask, .width = 480, .description = desc) {
+        kit_dialog_footer(ui) {
+            if (kit_button(ui, "auto-cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) DL.auto_ask = false;
+            if (kit_button(ui, "auto-on", TR(role_auto_on), KIT_BUTTON_PRIMARY, true)) {
+                DL.un_auto = true;
+                DL.auto_ask = false;
+                if (!DL.un_tokens_k && !ui_pref(PREF_RUN_TOKENS_K)) { DL.un_tokens_k = 1000; DL.un_token_set = true; }   /* (it needs one: J51) */
+            }
+        }
     }
 }
 
@@ -423,7 +518,7 @@ static void unhome_confirm(cui_ctx *ui) {   /* "take its home down?" (asked from
 }
 
 void ui_role_dialog(cui_ctx *ui) {
-    if (!DL.open) { unhome_confirm(ui); return; }
+    if (!DL.open) { unhome_confirm(ui); if (!in_panel_shown) auto_confirm(ui); return; }
     const char *labels[AGENT_CHOICES], *ids[AGENT_CHOICES];
     int n = 0;
     for (int i = 0; i < M.nagents && n < AGENT_CHOICES; i++) {
@@ -446,6 +541,7 @@ void ui_role_dialog(cui_ctx *ui) {
         }
     }
     unhome_confirm(ui);
+    auto_confirm(ui);
 }
 
 /* the bot page's "Settings" (docs/design/bot/page.md P3): the bot's fields and its home, a row to save them */
@@ -462,8 +558,10 @@ void ui_role_panel(cui_ctx *ui, const char *role_id) {
     }
     if (DL.agent >= n) DL.agent = 0;
     in_panel = true;
+    in_panel_shown = true;
     int f = role_fields(ui, labels, ids, n);
     in_panel = false;
+    auto_confirm(ui);
     bool can = DL.name[0] && n && !strpbrk(DL.name, "/.\\:@\"");
     kit_actions(ui, false) {
         if ((kit_button(ui, "Save", TR(role_save), KIT_BUTTON_PRIMARY, can) || (f & CUI_SUBMITTED)) && can) dialog_save(ids[DL.agent]);
@@ -637,9 +735,23 @@ void ui_role_test_save(const char *name, const char *agent, const char *backgrou
     DL.enabled = DL.worktree = DL.callable = true;
     dialog_save(agent);
 }
+/* self test (J51): a bot may send work out on its own, as its dialog's switch would say; false while the roles are not here */
+bool ui_role_test_dispatch(const char *id) {
+    dialog_open(id);
+    DL.open = false;
+    if (!DL.name[0]) return false;
+    DL.dispatch = true;
+    const char *ids[AGENT_CHOICES];
+    int n = 0;
+    for (int i = 0; i < M.nagents && n < AGENT_CHOICES; i++) if (!M.agents[i].disabled) ids[n++] = M.agents[i].id;
+    if (DL.agent >= n) return false;
+    dialog_save(ids[DL.agent]);
+    return true;
+}
 void ui_role_open(const char *id) { dialog_open(id); }
 void ui_role_test_open(const char *id) { dialog_open(id); }
 void ui_role_test_bottom(void) { DL.test_bottom = true; }
+void ui_role_test_auto_ask(bool on) { DL.auto_ask = on; }   /* self test (J51): "turn auto mode on?" shown */
 void ui_role_test_resave(const char *id, const char *name, bool sessions) {   /* as if edited in its dialog: renamed, used elsewhere or not */
     dialog_open(id);
     yyjson_doc *d = DL.raw ? yyjson_read(DL.raw, strlen(DL.raw), 0) : NULL;
@@ -651,6 +763,6 @@ void ui_role_test_resave(const char *id, const char *name, bool sessions) {   /*
     dialog_save(agent[0] ? agent : NULL);
     DL.open = false;
 }
-void ui_role_test_close(void) { DL.open = false; }
+void ui_role_test_close(void) { DL.open = false; DL.auto_ask = false; }
 int ui_role_test_choices(void) { return OP.n[OPT_MODEL]; }
 const char *ui_role_test_start_label(void) { return test_start_label; }

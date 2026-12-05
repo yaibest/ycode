@@ -82,6 +82,7 @@ void ui_bot_page_header(cui_ctx *ui, ui_thread *t, const ui_bot *b) {
         if (b->home_thread && model_thread(b->home_thread) && kit_link(ui, "bp-back", TR(botpage_back_main))) ui_select_thread(b->home_thread);
     }
     cui_box(ui, .width = CUI_FILL) {}
+    if (ui_bot_auto(b)) kit_text(ui, TR(bot_auto_badge), .small = true, .tone = KIT_TONE_ACCENT, .nowrap = true);   /* J51 */
     if (b->paused) kit_text(ui, TR(botpage_paused), .small = true, .tone = KIT_TONE_WARNING, .nowrap = true);
     else if (b->next_min > 0) {
         char when[32], s[64];

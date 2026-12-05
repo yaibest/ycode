@@ -148,12 +148,14 @@ def report_cards():   # J60: three children on mock ACP, one answering in rich m
     time.sleep(4 if len(tasks) <= 3 else 8)   # (their turns end meanwhile: the reports wait in this thread's queue, one message)
     return "cards: started=%d" % started
 
-def slow_child():   # J50: one child on mock ACP left waiting for an approval (it writes a file first), for the core to be killed under it
+KEEP_DISPATCHING = []   # J51: set by "keep dispatching"
+
+def slow_child(task="child task: write the file"):   # J50: one child on mock ACP left waiting for an approval (it writes a file first)
     import urllib.request
     cfg = mcp_config()
     if not cfg: return "slowchild: none"
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "start_thread",
-                       "arguments": {"task": "child task: write the file", "agent": "mock", "worktree": False}}}).encode()
+                       "arguments": {"task": task, "agent": "mock", "worktree": False}}}).encode()
     headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
     headers.update(cfg.get("headers", {}))
     with urllib.request.urlopen(urllib.request.Request(cfg["url"], data=body, headers=headers, method="POST"), timeout=120) as r:
@@ -267,6 +269,26 @@ def turn(text):
         ACTIVE.set()
         threading.Thread(target=run, daemon=True).start()
         return False
+    if text.lstrip().startswith("child task: write the file"):   # J51: a bot's child (it runs as the bot) asks to write, as Claude Code
+        # asks (can_use_tool). Only the task itself: a report quoting the child's title is not one
+        def run():
+            tu, rid = "toolu_w_" + uuid.uuid4().hex[:6], "w-" + uuid.uuid4().hex[:6]
+            inp = {"file_path": "mock-output.txt", "content": "hi"}
+            assistant([{"type": "tool_use", "id": tu, "name": "Write", "input": inp}])
+            ev = ANSWERS[rid] = [threading.Event(), None]
+            send({"type": "control_request", "request_id": rid, "request": {"subtype": "can_use_tool", "tool_name": "Write",
+                  "input": inp, "tool_use_id": tu}})
+            ev[0].wait(120)
+            res = ev[1] or {}
+            ok = res.get("behavior") == "allow"
+            tool_result(tu, "Wrote mock-output.txt" if ok else "Denied: " + str(res.get("message", "")))
+            say("wrote it" if ok else "did not write: " + str(res.get("message", ""))[:80])
+            send({"type": "result", "subtype": "success", "is_error": False, "session_id": SESSION, "total_cost_usd": 0.0,
+                  "usage": {"input_tokens": 1, "output_tokens": 1}})
+            ACTIVE.clear()
+        ACTIVE.set()
+        threading.Thread(target=run, daemon=True).start()
+        return False
     if "questions" in text:   # AskUserQuestion as Claude Code asks it (can_use_tool): two questions, one answer and any;
         # "long questions": long descriptions (the card scrolls). Its answers come back as the reply
         long = "long questions" in text
@@ -368,8 +390,13 @@ def turn(text):
             send({"type": "system", "subtype": "task_notification", "task_id": "bg1", "tool_use_id": bash, "status": "stopped" if stopped else "completed", "summary": "done"})
             send({"type": "system", "subtype": "background_tasks_changed", "tasks": []})
         threading.Thread(target=ended, daemon=True).start()
+    elif "A report from ycode" in text and KEEP_DISPATCHING:   # J51 (RUNCAP): every report answered with another child
+        say(slow_child(task="quick again"))
     elif "A report from ycode" in text:   # G41: a thread it started ended
         say("Got the report.")
+    elif "keep dispatching" in text:   # J51 (RUNCAP): a child now, and one more for each report after
+        KEEP_DISPATCHING.append(1)
+        say(slow_child(task="quick first"))
     elif "start one and go" in text:   # G41: a thread started, not waited for ("slowly": the turn goes on 2 s after, G46)
         r = use_ycode_tools(go=True)
         if "slowly" in text: time.sleep(2)

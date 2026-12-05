@@ -82,6 +82,7 @@ yc_project *yc_add_project_named(const char *raw, const char *name) {
     p->name = yc_strdup(name ? name : yc_basename(path));
     p->path = path;
     p->id = yc_store_add_project(p->name, p->path);
+    if (p->id <= 0) { yc_toast(YC_T("core-project-still-going"), 0); free(p->name); free(p->path); free(p); return NULL; }   /* (not added: no project, not another's) */
     p->next = CORE.projects;
     CORE.projects = p;
     yc_emit_project(p);
@@ -303,6 +304,7 @@ static bool prompt_is_report;   /* G41: the message cmd_prompt sends now is repo
 
 static void queue_start(yc_thread *t) {
     if (!t->nqueue || turn_runs(t)) return;
+    if (t->queue[0].reports > 0 && !yc_autos_wake_ok(t)) return;   /* J51: its run at a cap: not woken (held, the note says) */
     char *text = t->queue[0].text, *files = t->queue[0].files, *cards = t->queue[0].cards;
     bool report = t->queue[0].reports > 0;
     int from = t->queue[0].from;
@@ -1316,6 +1318,7 @@ static void cmd_prompt(yc_thread *t, const char *text, const char *files_json) {
     t->text_seq = t->thought_seq = t->plan_seq = -1;
     t->turn++;
     if (!t->parent && t->id > 0) { t->turn_open = t->turn; yc_store_set_turn_open(t->id, t->turn); }   /* J50 */
+    yc_autos_turn_began(t);   /* J51 */
     t->turn_spent = YC_SPENT_NONE;   /* J54: what this turn spends, from here */
     t->turn_from = prompt_is_report ? YC_FROM_AGENT : msg_from;
     t->counts_dirty = true;
@@ -1572,6 +1575,7 @@ static void handle(yc_msg *m);
 
 /* A command, as its client's: what it causes goes back to that client (sched.h yc_requester, proto/route.h) */
 /* ---- J50: a turn cut off when the app went: found at start, said, and gone on with ---- */
+static void continue_turn(yc_thread *t);
 
 /* its items are in (stale_fix has made the tool that ran "skipped" and the question asked "expired"): what it was doing, a
  * note with "Continue" (chat.c), its queue held for that; the thread driving it told (a report: it decides). Said once: a
@@ -1608,6 +1612,12 @@ static void interrupted_found(yc_thread *t) {
         yc_queue_report(d, text, &c);
         free(text);
         free(doing);
+    }
+    if (t->resume_auto) {   /* an automation's run its bot goes on with after a restart: continued now, as the automation */
+        t->resume_auto = false;
+        msg_from = YC_FROM_AUTO;
+        continue_turn(t);
+        msg_from = YC_FROM_OWNER;
     }
 }
 
@@ -1667,6 +1677,7 @@ static void handle(yc_msg *m) {
     case CMD_BOT_CREATE: yc_bot_create(m->s1, m->s2, m->s3, m->s4); break;
     case CMD_BOT_DELETE: yc_bot_delete((int64_t)m->ver); break;
     case CMD_BOT_PAUSE: yc_bot_pause((int64_t)m->ver, m->i1 != 0); break;
+    case CMD_BOT_LIMITS: yc_bot_limits_set((int64_t)m->ver, m->s1); break;   /* J51 */
     case CMD_BOT_HOME_NEW: yc_bot_home_new((int64_t)m->ver); break;
     case CMD_BOT_MEMORY: yc_memory_command((int64_t)m->ver, m->i1, (int64_t)m->i2, m->s1, m->s2); break;
     case CMD_AUTOMATION_SET: yc_auto_set((int64_t)m->ver, m->s1); break;
@@ -1928,7 +1939,38 @@ static void client_gone(void) { SERVE.idle_since = 0; check_linger(); }
  * agents.unattendedAsk minutes (YCODE_UNATTENDED_SECS in tests), the agent told why and what to do, the conversation and
  * the run saying so. The person's own threads wait for them as before ---- */
 #define UNATTENDED_SCAN 64   /* the last items looked at for requests (they are the turn's, at its end) */
-static bool unattended(const yc_thread *t) { return t->driven > 0 || t->turn_from == YC_FROM_AUTO || t->turn_from == YC_FROM_CHANNEL; }
+static bool unattended(const yc_thread *t) {
+    return t->driven > 0 || t->turn_from == YC_FROM_AUTO || t->turn_from == YC_FROM_CHANNEL || yc_autos_chain_bot(t, NULL);   /* (J51: a run's turns its reports woke) */
+}
+
+void yc_queue_hold(yc_thread *t) { if (!t->queue_held) { t->queue_held = true; queue_emit(t); } }
+
+/* J51: a request in an unattended run whose bot (or automation) has auto mode on, within its cap: allowed once, by ycode,
+ * said on its card; not one on the bot's "still ask" list, not a question (no "allow" to choose) */
+bool yc_permission_auto(yc_thread *t, yc_item *it) {
+    bool on = false;
+    int64_t bot = yc_autos_chain_bot(t, &on);
+    if (!bot || !on || !it->token) return false;
+    const char *opt = NULL;
+    yyjson_doc *d = it->input ? yyjson_read(it->input, strlen(it->input), 0) : NULL;
+    size_t i, n;
+    yyjson_val *o;
+    yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, o) if (yc_jstr(o, "kind") && !strcmp(yc_jstr(o, "kind"), "allow_once")) { opt = yc_jstr(o, "optionId"); break; }
+    char *option = yc_strdup(opt);
+    yyjson_doc_free(d);
+    if (!option) return false;
+    char *words = yc_printf("%s %.*s", it->title ? it->title : "", (int)(it->text.len < 4096 ? it->text.len : 4096), it->text.p ? it->text.p : "");
+    bool ask = yc_bot_still_ask(bot, words);
+    free(words);
+    if (ask) { free(option); return false; }
+    int seq = it->seq;
+    cmd_permission(t, seq, option);
+    free(option);
+    yc_item *x = yc_item_get(t, seq);
+    if (x) { yc_replace(&x->output, YC_T("core-auto-approved")); yc_item_emit(t, x); yc_item_save(t, x); }
+    yc_autos_approved(t);
+    return true;
+}
 static double unattended_secs(void) {
     const char *e = getenv("YCODE_UNATTENDED_SECS");
     if (e && atof(e) > 0) return atof(e);

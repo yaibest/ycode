@@ -103,7 +103,7 @@ void ui_bot_test_create(const char *name, const char *agent, const char *soul) {
 #define AUTOS_SHOWN 64
 #define RUNS_SHOWN 50
 
-typedef struct { int64_t id, next, last_at; char name[96], schedule[64], precheck[256]; char *prompt; int grace, last_status, runs_in; bool enabled; } auto_row;
+typedef struct { int64_t id, next, last_at; char name[96], schedule[64], precheck[256]; char *prompt; int grace, last_status, runs_in, auto_mode; bool enabled; } auto_row;
 typedef struct { int64_t id, automation, thread, due, started, ended; int status; char name[96], note[160]; } run_row;
 
 static struct {
@@ -120,6 +120,7 @@ static struct {
     char name[96], prompt[4096], cron[64], time[8], check[256];
     int preset, weekday, grace_h;
     int runs_in;   /* 0 a new thread each time, 1 the main conversation (docs/design/bot/page.md) */
+    int auto_seg;  /* J51: 0 its bot's auto mode, 1 on, 2 off */
     bool focus;
 } A;
 
@@ -151,6 +152,8 @@ static void decode(const ui_res *r) {
         a->prompt = yc_strdup(yyjson_get_str(yyjson_obj_get(x, "prompt")));
         a->grace = (int)yyjson_get_sint(yyjson_obj_get(x, "grace"));
         a->runs_in = (int)yyjson_get_sint(yyjson_obj_get(x, "runs_in"));
+        yyjson_val *am = yyjson_obj_get(x, "auto");   /* J51: -1 its bot's, 0 off, 1 on */
+        a->auto_mode = yyjson_is_int(am) ? (int)yyjson_get_sint(am) : -1;
         a->enabled = yyjson_get_bool(yyjson_obj_get(x, "enabled"));
         a->next = yyjson_get_sint(yyjson_obj_get(x, "next"));
         a->last_status = (int)yyjson_get_sint(yyjson_obj_get(x, "last_status"));
@@ -209,6 +212,7 @@ static void edit(const auto_row *a) {
     snprintf(A.check, sizeof A.check, "%s", a ? a->precheck : "");
     A.grace_h = a ? (a->grace + 59) / 60 : 12;
     A.runs_in = a ? a->runs_in : 0;
+    A.auto_seg = !a || a->auto_mode < 0 ? 0 : a->auto_mode ? 1 : 2;
     A.weekday = 1;
     form_from(a ? a->schedule : "0 9 * * 1-5");
 }
@@ -226,6 +230,7 @@ static void save_form(void) {
     yyjson_mut_obj_add_int(d, o, "grace", A.grace_h * 60);
     yyjson_mut_obj_add_strcpy(d, o, "precheck", A.check);
     yyjson_mut_obj_add_int(d, o, "runs_in", A.runs_in);
+    yyjson_mut_obj_add_int(d, o, "auto", A.auto_seg == 0 ? -1 : A.auto_seg == 1 ? 1 : 0);   /* J51 */
     char *json = yyjson_mut_write(d, 0, NULL);
     yyjson_mut_doc_free(d);
     yc_msg *m = yc_msg_new(CMD_AUTOMATION_SET);
@@ -251,13 +256,16 @@ static const char *status_text(int s) {
     case YC_BOTRUN_SKIPPED: return TR(bot_run_skipped);
     case YC_BOTRUN_UNKNOWN: return TR(bot_run_unknown);
     case YC_BOTRUN_LIMITED: return TR(bot_run_limited);
+    case YC_BOTRUN_INTERRUPTED: return TR(bot_run_interrupted);
     default: return "";
     }
 }
 const char *ui_bot_run_status_text(int s) { return status_text(s); }
+/* J51: its auto mode is on (the core writes its settings compact: "auto":true as such) */
+bool ui_bot_auto(const ui_bot *b) { return b && b->limits && strstr(b->limits, "\"auto\":true"); }
 static int status_tone(int s) {
     return s == YC_BOTRUN_DONE ? KIT_TONE_ADDED : s == YC_BOTRUN_FAILED || s == YC_BOTRUN_UNKNOWN ? KIT_TONE_ERROR
-         : s == YC_BOTRUN_MISSED || s == YC_BOTRUN_LIMITED ? KIT_TONE_WARNING : KIT_TONE_MUTED;
+         : s == YC_BOTRUN_MISSED || s == YC_BOTRUN_LIMITED || s == YC_BOTRUN_INTERRUPTED ? KIT_TONE_WARNING : KIT_TONE_MUTED;
 }
 
 static void form(cui_ctx *ui) {
@@ -294,6 +302,9 @@ static void form(cui_ctx *ui) {
     const char *where[2] = { TR(bot_runs_new), TR(bot_runs_home) };   /* where it runs (the bot page's main conversation) */
     kit_text(ui, TR(bot_runs_in), .small = true, .tone = KIT_TONE_MUTED);
     kit_segmented(ui, "auto-runs-in", where, 2, &A.runs_in);
+    const char *modes[3] = { TR(bot_auto_mode_bot), TR(bot_auto_mode_on), TR(bot_auto_mode_off) };   /* J51: its auto mode */
+    kit_text(ui, TR(bot_auto_mode), .small = true, .tone = KIT_TONE_MUTED);
+    kit_segmented(ui, "auto-mode", modes, 3, &A.auto_seg);
     kit_text(ui, TR(bot_auto_check), .small = true, .tone = KIT_TONE_MUTED);
     kit_input(ui, "auto-check", A.check, sizeof A.check, .framed = true, .placeholder = TR(bot_auto_check_hint));
 }

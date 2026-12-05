@@ -229,6 +229,8 @@ enum {
     CMD_RAISE,             /* batch 11: s1 as EV_RAISE's: the windows connected are asked to come to the front */
     CMD_CONTINUE,          /* batch 12 J50: thread, cut off when ycode quit: its session resumed and told to go on */
     CMD_INTERRUPTED,       /* batch 12 J50, the core's own (deferred until its items are in): a thread found cut off at start */
+    CMD_BOT_LIMITS,        /* batch 12 J51: ver the bot, s1 its home's unattended settings, JSON {auto, still_ask [..], resume, turns, minutes,
+                              tokens_k} (0: the setting's); EV_BOT's blob has them back */
     /* new kinds go at the end (both enums): a core and a client of different builds number them the same (YC_PROTO_VERSION) */
 };
 
@@ -242,7 +244,8 @@ enum { YC_STORE_KEEP = 1, YC_STORE_DELETE, YC_STORE_RESTORE, YC_STORE_TRASH };  
 /* a bot's memory (core/bot/memory.c): who changed it (a history row's "by"); the window's edits (CMD_BOT_MEMORY) */
 enum { YC_MEMBY_OWNER, YC_MEMBY_BOT, YC_MEMBY_AUTO, YC_MEMBY_AGENT, YC_MEMBY_UNDO, YC_MEMBY_TIDY, YC_MEMBY_CHANNEL, YC_MEMBY_INTERRUPTED };
 enum { YC_MEMCMD_ACCEPT, YC_MEMCMD_DROP, YC_MEMCMD_EDIT, YC_MEMCMD_FORGET, YC_MEMCMD_UNDO, YC_MEMCMD_TIDY, YC_MEMCMD_TIDY_AUTO };   /* TIDY: now; TIDY_AUTO i2 1 each night */
-enum { YC_BOTRUN_RUNNING, YC_BOTRUN_DONE, YC_BOTRUN_FAILED, YC_BOTRUN_MISSED, YC_BOTRUN_SKIPPED, YC_BOTRUN_UNKNOWN, YC_BOTRUN_LIMITED };
+enum { YC_BOTRUN_RUNNING, YC_BOTRUN_DONE, YC_BOTRUN_FAILED, YC_BOTRUN_MISSED, YC_BOTRUN_SKIPPED, YC_BOTRUN_UNKNOWN, YC_BOTRUN_LIMITED,
+       YC_BOTRUN_INTERRUPTED };   /* J50: cut off when the app went, not gone on with (its bot's "go on after a restart" off) */
 
 /* CMD_QUEUE's ops. CMD_PROMPT while a turn runs queues the message, or (i1 1) steers it into the turn when
  * the agent can (Claude Code, Codex; not a "/" command), queued when it cannot */

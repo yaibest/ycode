@@ -167,3 +167,26 @@ threads-bots-card-desc = A bot has its own conversations, memory and automations
 botpage-home-title = Start { $name }?
 botpage-home-desc = It gets a home: its own conversations, a memory it keeps and automations. You can take the home down later; the bot stays.
 botpage-start = Start
+# J51, J50: a bot's home when nobody is there (its automations' runs)
+role-unattended = When nobody is there
+role-auto = Auto mode: ycode allows the requests in its automations' runs
+role-auto-title = Turn on auto mode for “{ $name }”?
+role-auto-desc = With auto mode on, requests in this bot's automations and the threads they send work to are no longer asked of you within “at most allowed: { $mode }”: ycode allows them for you. The “still ask” list only stops the usual ways of writing things, not ones written to get around it; to be sure, lower “at most allowed”. Runs started from channels do not follow auto mode unless you say so.
+role-auto-mode-agent = the agent's own
+role-auto-on = Turn on
+role-auto-token-set = Auto mode needs a token cap: set to { $n }K tokens a run (change it below).
+role-still-ask = Still ask for (one a line, found in the request's words)
+role-still-ask-hint = git push
+role-still-ask-note = A convenience: it stops these as usually written, not a command written another way. To be sure, lower “at most allowed”.
+role-resume = Go on with a run cut off when ycode quit
+role-cap-turns = Turns a run at most
+role-cap-minutes = Minutes a run at most
+role-cap-tokens = Thousand tokens a run at most
+role-caps-note = 0: the setting's (Settings, Agent tools). Past a cap the run stops: its thread is not woken again and sends out no more work.
+bot-run-interrupted = Cut off
+# J51: an automation's auto mode
+bot-auto-mode = Auto mode
+bot-auto-mode-bot = As the bot
+bot-auto-mode-on = On
+bot-auto-mode-off = Off
+bot-auto-badge = Auto

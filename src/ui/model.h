@@ -171,6 +171,7 @@ typedef struct {                  /* a bot (EV_BOT), the core's record's copy */
     int waiting;                  /* its home's threads waiting for the owner (bits 16-23) */
     int64_t home_thread;          /* its main conversation (EV_BOT's thread), 0 none (docs/design/bot/page.md) */
     int64_t next_min;             /* its soonest automation (EV_BOT's i2, Unix minutes), 0 none */
+    char *limits;                 /* J51: its home's unattended settings (EV_BOT's blob, JSON), NULL none */
 } ui_bot;
 
 enum { YC_WT_BASE_HEAD = 0, YC_WT_BASE_BRANCH, YC_WT_BASE_REMOTE };   /* a new worktree's start (the core's opts "base") */

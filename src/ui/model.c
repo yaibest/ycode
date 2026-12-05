@@ -1532,6 +1532,8 @@ void model_apply(yc_msg *m) {
         yc_replace(&b->folder, m->s3);
         yc_replace(&b->role, m->s4);
         b->paused = m->i1 != 0;
+        free(b->limits);   /* J51 */
+        b->limits = m->blob && m->nblob ? yc_strndup(m->blob, m->nblob) : NULL;
         b->mem_pending = (m->i3 >> 8) & 0xff;
         b->waiting = (m->i3 >> 16) & 0xff;
         b->home_thread = m->thread;

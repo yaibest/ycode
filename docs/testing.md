@@ -169,6 +169,9 @@ env YCODE_AGENT=claude-code YCODE_SELFTEST=$R/proj YCODE_DATA_DIR=$R/data YCODE_
 
 - `tools/fuzz.sh` 不带目标名时跑的默认列表里没有 `fuzz_roles`、`fuzz_skillmd`（第 8 批加的，12-05 和 `tests/fuzz/CMakeLists.txt` 对过），`replay` 和 `fuzz.sh 60` 一直跑不到它们；12-05 和新的 `fuzz_msgcard` 一起加进去了（种子 replay 无崩溃）。新加 fuzz target 时两处一起改。
 
+- **测试会往用户的废纸篓里扔东西**（12-05 发现并修了）：`YCODE_TRASH_DIR` 原来只有文件树的删除看，删 bot、删工作树（存储页）、删技能走的 `yc_trash` 不看，所以每次全量都往 `~/.Trash` 里放几个 `bot-1 …`（Daily、Pager、Tray）、`bot-2 …`（Reviewer）、`newone …`（技能）。现在 `yc_trash` 先看这个变量（`os/trash_test.c`）。已经在废纸篓里的那些没有动（12-05 那天就有七十多个，更早的也有），由用户自己决定要不要清。
+- `tools/check-cross.sh` 的 Windows 部分有两处不是第 12 批引入的错误：`core/agent/catalog.c` 用了 `time` 没有 `<time.h>`（Windows 上未声明），`ui/test/selftest.c` 的 REALBGAGENT 用了 `setenv`（Windows 没有）。记在这里，没有顺手改。
+
 - `test_store` 假造的 schema 10 数据库要去掉 11 以后**每一步**加的表和列，否则迁移停在那一步、后面的步骤测不到。12-01 加 `role`（schema 21）时没去掉，此后迁移一直停在 21：stderr 打一行 “could not be brought to 21”，单元测试照样通过。12-05 补齐，并断言迁移完的 `user_version` 等于新建库的版本。以后每加一步 schema，这里同时去掉它加的东西。
 
 Codex 每在一个新文件夹开线程，会自己往 `~/.codex/config.toml` 加一条 `trust_level = "trusted"`（不是 ycode 写的）；用真实 Codex 跑完自测后把临时目录的那条删掉。

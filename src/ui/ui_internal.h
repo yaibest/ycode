@@ -864,6 +864,9 @@ void ui_new_bot(void);                                  /* bots.c: the dialog th
 void ui_bot_dialog(cui_ctx *ui);
 const ui_bot *model_bot(int64_t id);
 const ui_bot *ui_bot_of_role(const char *role);   /* bots.c, J7: the home of that bot (role id), NULL none */
+bool ui_bot_auto(const ui_bot *b);               /* bots.c, J51: its auto mode is on */
+bool ui_role_test_dispatch(const char *id);      /* roles.c, self test: a bot may send work out on its own */
+void ui_role_test_auto_ask(bool on);             /* roles.c, self test: "turn auto mode on?" shown */
 void ui_bot_arrived(const ui_bot *b);                   /* model.c's EV_BOT: one made from here, its draft opened */
 void ui_bot_test_create(const char *name, const char *agent, const char *soul);   /* self test */
 void ui_bot_test_close(void);

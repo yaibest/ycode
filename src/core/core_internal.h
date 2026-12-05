@@ -197,6 +197,7 @@ typedef struct yc_thread {
     bool interrupted;                      /* J50: found so at start (its note shown), until it goes on: its next message tells
                                             * the agent, its queue waits for that */
     int chain_saved;                       /* J56: the chain's state as last written (chain_save), -1 not yet */
+    bool resume_auto;                      /* J50: an automation's run cut off by a restart, its bot's "go on": continued when found */
     char mcp_tok[33];                      /* its token for ycode's MCP service (mcp.c), "" none yet */
     char *agent_next, *agent_next_model;   /* G20: the agent (and model) chosen for the next message, switched to when it is sent */
     char *agent_next_config;               /* the choices for that agent (JSON {id: value}), its session's start takes them; NULL none */
@@ -293,6 +294,11 @@ bool yc_bot_paused(int64_t id);                 /* true when paused or gone */
 char *yc_bot_folder(int64_t id);                /* malloc'd, NULL none */
 void yc_bot_changed(int64_t id);                /* its EV_BOT again (auto.c: its next time, a run) */
 void yc_bot_pause(int64_t id, bool paused);     /* CMD_BOT_PAUSE */
+void yc_bot_limits_set(int64_t id, const char *json);   /* J51: CMD_BOT_LIMITS */
+bool yc_bot_auto(int64_t id);                   /* J51: its auto mode */
+bool yc_bot_resume(int64_t id);                 /* J50: its runs cut off by a restart go on */
+void yc_bot_caps(int64_t id, int *turns, int *minutes, int *tokens_k);   /* J51: its own caps, 0 the settings' */
+bool yc_bot_still_ask(int64_t id, const char *words);   /* J51: words on its "still ask" list */
 yc_thread *yc_bot_new_thread(int64_t project, const char *title, const char *prompt);   /* core.c: a thread titled so, sent prompt */
 yc_thread *yc_bot_new_thread_as(int64_t project, const char *title, const char *prompt, int from);   /* the same, from (YC_FROM_*) */
 void yc_memory_tick(void);                      /* bot/memory.c: auto.c's tick (a tidy-up due at night) */
@@ -326,6 +332,14 @@ bool yc_autos_has(int64_t bot);                 /* one of it is on */
 void yc_autos_forget_bot(int64_t bot);          /* a deleted bot's */
 void yc_autos_turn_ended(yc_thread *t, const char *stop, const char *error);
 void yc_autos_note(yc_thread *t, const char *note);   /* J52: a word on the run going in t (kept as the run's note when it ends) */
+int64_t yc_autos_chain_bot(const yc_thread *t, bool *auto_on);   /* J51: the bot whose unattended run t is in, 0 none */
+bool yc_autos_chain_capped(const yc_thread *t);   /* J51: its run reached a cap: no more work sent out */
+bool yc_autos_wake_ok(yc_thread *t);              /* J51: a report may wake it for another turn (its run's caps) */
+void yc_autos_turn_began(const yc_thread *t);     /* J51: it began a turn (counted for its run's chain) */
+void yc_autos_approved(const yc_thread *t);       /* J51: a request answered by auto mode, counted for its run */
+void yc_queue_hold(yc_thread *t);                 /* J51: its queue waits (it is not woken by what comes) */
+int64_t yc_spent_with_kids(const yc_thread *t);   /* J51: tokens it and the threads it started spent in all */
+bool yc_permission_auto(yc_thread *t, yc_item *it);   /* J51: answered by its bot's auto mode (allowed once); false asked as before */
 extern const char *yc_answer_reason;   /* J52: set around a driver's answer: why ycode refused it (the agent is told, where it can be) */
 void yc_auto_set(int64_t id, const char *json); /* CMD_AUTOMATION_SET */
 void yc_auto_delete(int64_t id);                /* CMD_AUTOMATION_DELETE */

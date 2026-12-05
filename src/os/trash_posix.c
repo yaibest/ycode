@@ -23,6 +23,8 @@ static void mkdirs(const char *path) {
 }
 
 int yc_trash(const char *path, char *err, size_t cap) {
+    int tr;
+    if (yc_trash_test(path, err, cap, &tr)) return tr;   /* tests: their folder, never the user's trash */
     const char *data = getenv("XDG_DATA_HOME"), *home = yc_home_dir();
     char trash[4096];
     if (data && *data) snprintf(trash, sizeof trash, "%s/Trash", data);

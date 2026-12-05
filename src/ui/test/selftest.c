@@ -122,6 +122,14 @@ static char *real_options(void) {
     if (model) return yc_printf("{\"model\":\"%s\",\"%s\":\"%s\"}", model, id, effort);
     return yc_printf("{\"%s\":\"%s\"}", id, effort);
 }
+/* batch 12's scenarios: a project that is not a bot's home (a thread made in a bot's home runs as the bot, J7), from t's when it
+ * is one */
+static int64_t plain_project(const ui_thread *t) {
+    for (int i = 0; t && i < M.nprojects; i++) if (M.projects[i].id == t->project && !M.projects[i].bot) return t->project;
+    for (int i = 0; i < M.nprojects; i++) if (!M.projects[i].bot) return M.projects[i].id;
+    return t ? t->project : 0;
+}
+
 static bool still_waiting_(double since, double secs, int line, const char *what) {
     if (yc_now() - since < secs) return true;
     static int told[32];   /* the lines already reported: a wait in a step that runs again says it once */
@@ -1589,7 +1597,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         if (getenv("YCODE_SELFTEST_BOTCRON") && yc_now() - S.step_t > 1.5) {
             /* bot step 2 (YCODE_BOT_TICK=1): an automation due runs on time; one due an hour ago, within its grace, is caught
              * up once; one past its grace is missed; one whose check says 1 is skipped; one left running at quit (=2: the
-             * next start) is "unknown" and not run again, and the caught up one not again either (shot bot-automations) */
+             * next start) is said cut off (J50; "unknown" before 12-05) and not run again, and the caught up one not again either
+             * (shot bot-automations) */
             static int phase, ontime, caught, missed, skipped, running, unknown, again, once;
             static double at;
             static int64_t bid;
@@ -1657,7 +1666,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 bool have = ui_bot_test_automations(bid, &na, &nr, &last);
                 if (STILL_WAITING(!have || !ui_bot_test_runs("left", -1), at, 15)) break;
                 if (yc_now() - at < 3) break;   /* (looks after the start: nothing run again) */
-                unknown = ui_bot_test_runs("left", YC_BOTRUN_UNKNOWN) == 1 && ui_bot_test_runs("left", -1) == 1;
+                /* (J50, 12-05: a run whose turn was cut off at quit is said cut off, not "unknown"; its bot does not go on with it) */
+                unknown = ui_bot_test_runs("left", YC_BOTRUN_INTERRUPTED) == 1 && ui_bot_test_runs("left", -1) == 1;
                 again = ui_bot_test_runs("caught", -1) != 1;
                 phase = 5; break;
             }
@@ -6565,9 +6575,9 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 0) {
                 if (!t) { phase = 99; break; }
                 home = t->id;
-                M.select_next_new = t->project;
+                M.select_next_new = plain_project(t);
                 yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
-                m->project = t->project;
+                m->project = plain_project(t);
                 m->s1 = yc_strdup("mock-claude");
                 m->s2 = getenv("YCODE_TEST_CARDS") ? yc_printf("report cards %s", getenv("YCODE_TEST_CARDS")) : yc_strdup("report cards");   /* (by hand: more) */
                 yc_core_send(m);
@@ -6652,6 +6662,128 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.6;
             break;
         }
+        if ((getenv("YCODE_SELFTEST_AUTOMODE") || getenv("YCODE_SELFTEST_RUNCAP")) && yc_now() - S.step_t > 1.5) {
+            /* batch 12 J51 (YCODE_BOT_TICK=1, YCODE_UNATTENDED_SECS=3). AUTOMODE: a bot on mock Claude, auto mode on, its
+             * automation starts a child that asks to write: allowed by ycode, said on its card; "mock-output" put on its "still
+             * ask" list, the next run's child asks again: not allowed, refused in its time (J52). RUNCAP: its agent sends
+             * another child for each report; the run's turns capped at 3: it stops (a note), no child after */
+            bool cap = getenv("YCODE_SELFTEST_RUNCAP") != NULL;
+            static int phase, approved, asked, refused, capped, kids_then, kids_after;
+            static int64_t bid, first_kid, run_thread, home;
+            static double at;
+            const char *bname = cap ? "Capped" : "Auto";
+            const ui_bot *bot = NULL;
+            for (int i = 0; i < M.nbots; i++) if (M.bots[i].name && !strcmp(M.bots[i].name, bname)) bot = &M.bots[i];
+            if (phase == 0) {
+                if (!home && t) home = t->id;
+                ui_bot_test_create(bname, "mock-claude", "You run unattended.");
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {   /* it may send work out on its own (its role's switch) */
+                if (STILL_WAITING(!bot || bot->project <= 0 || !bot->role, at, 20)) break;
+                if (bot && bot->role && !ui_role_test_dispatch(bot->role) && yc_now() - at < 10) break;
+                at = yc_now(); phase = 15; break;
+            }
+            if (phase == 15) {
+                if (yc_now() - at < 1.0) break;   /* (its role saved first: the limits after it) */
+                bid = bot->id;
+                yc_msg *l = yc_msg_new(CMD_BOT_LIMITS);
+                l->ver = (uint64_t)bid;
+                l->s1 = yc_strdup(cap ? "{\"auto\":true,\"turns\":3,\"tokens_k\":1000}" : "{\"auto\":true,\"tokens_k\":1000}");
+                yc_core_send(l);
+                yc_msg *m = yc_msg_new(CMD_AUTOMATION_SET);
+                m->s1 = yc_printf("{\"bot\":%lld,\"name\":\"a1\",\"schedule\":\"0 0 29 2 *\",\"test_next_in\":2,\"grace\":60,\"prompt\":\"%s\"}",
+                                  (long long)bid, cap ? "keep dispatching" : "start slow child");
+                yc_core_send(m);
+                at = yc_now(); phase = 2; break;
+            }
+            /* the threads of its runs: the bot's project's; their children, driven by them */
+            ui_thread *kid = NULL, *runner = NULL;
+            int kids = 0;
+            for (int i = 0; bot && i < M.nthreads; i++) {
+                ui_thread *x = M.threads[i];
+                ui_thread *d = x->driven ? model_thread(x->driven) : NULL;
+                if (d && d->project == bot->project) { kids++; if (!kid || (phase >= 4 && x->id != first_kid)) kid = x; runner = d; }
+            }
+            if (cap) {
+                if (phase == 2) {   /* the run's thread: its cap's note */
+                    if (runner && M.selected != runner->id) ui_select_thread(runner->id);
+                    bool note = false;
+                    for (int i = 0; runner && i < runner->nitems; i++)
+                        if (runner->items[i].kind == IT_INFO && runner->items[i].loaded && runner->items[i].text.p && strstr(runner->items[i].text.p, "core-run-capped-turns")) note = true;
+                    if (STILL_WAITING(!note, at, 60)) break;
+                    capped = note;
+                    run_thread = runner ? runner->id : 0;
+                    kids_then = kids;
+                    at = yc_now(); phase = 3; break;
+                }
+                if (phase == 3) {   /* a while after: no child more */
+                    if (yc_now() - at < 5) break;
+                    kids_after = kids;
+                    phase = 99; break;
+                }
+                fprintf(stderr, "selftest: runcap capped=%d children=%d stopped=%d\n", capped, kids_then, kids_after == kids_then && kids_then > 0 && kids_then <= 4);
+                { ui_thread *r = model_thread(run_thread); fprintf(stderr, "selftest: runcap turns=%d\n", r ? r->turn_count : -1); }
+                clear_env("YCODE_SELFTEST_RUNCAP");
+                (void)run_thread;
+                if (home) ui_select_thread(home);
+                if (bot) { yc_msg *d = yc_msg_new(CMD_BOT_DELETE); d->ver = (uint64_t)bot->id; yc_core_send(d); }   /* (its automation: no core kept resident) */
+                phase = 0;   /* (AUTOMODE next, if asked: from its start) */
+                S.step_t = yc_now() - 1.6;
+                break;
+            }
+            if (phase == 2 || phase == 4) {   /* a child asks to write: allowed by auto mode (2), or not (4: on the list) and refused in time */
+                if (kid && M.selected != kid->id) ui_select_thread(kid->id);
+                bool auto_ok = false, refused_note = false, resolved = false;
+                for (int i = 0; kid && i < kid->nitems; i++) {
+                    const ui_item *it = &kid->items[i];
+                    if (!it->loaded) continue;
+                    if (it->kind == IT_PERMISSION && it->resolved) { resolved = true; if (it->output && strstr(it->output, "core-auto-approved")) auto_ok = true; }
+                    if (it->kind == IT_INFO && it->text.p && strstr(it->text.p, "core-unattended-refused")) refused_note = true;
+                }
+                if (phase == 2) {
+                    if (STILL_WAITING(!auto_ok, at, 40)) break;
+                    if (!auto_ok)   /* (where it stood) */
+                        for (int i = 0; i < M.nthreads; i++) {
+                            ui_thread *x = M.threads[i];
+                            ui_thread *d = x->driven ? model_thread(x->driven) : NULL;
+                            if (!d) continue;
+                            fprintf(stderr, "selftest: automode kid=%lld driver=%lld dproj=%lld bproj=%lld items=%d\n", (long long)x->id, (long long)d->id,
+                                    (long long)d->project, bot ? (long long)bot->project : -1LL, x->nitems);
+                            for (int k = 0; x == kid && k < x->nitems; k++)
+                                if (x->items[k].kind == IT_PERMISSION) fprintf(stderr, "selftest: automode perm loaded=%d resolved=%d output=%s\n", x->items[k].loaded, x->items[k].resolved, x->items[k].output ? x->items[k].output : "-");
+                        }
+                    approved = auto_ok;
+                    first_kid = kid ? kid->id : 0;
+                    shot("auto-approved");
+                    yc_msg *l = yc_msg_new(CMD_BOT_LIMITS);
+                    l->ver = (uint64_t)bid;
+                    l->s1 = yc_strdup("{\"auto\":true,\"still_ask\":[\"mock-output\"],\"tokens_k\":1000}");
+                    yc_core_send(l);
+                    yc_msg *m = yc_msg_new(CMD_AUTOMATION_SET);
+                    m->s1 = yc_printf("{\"bot\":%lld,\"name\":\"a2\",\"schedule\":\"0 0 29 2 *\",\"test_next_in\":2,\"grace\":60,\"prompt\":\"start slow child\"}", (long long)bid);
+                    yc_core_send(m);
+                    at = yc_now(); phase = 3; break;
+                }
+                if (STILL_WAITING(!(kid && kid->id != first_kid && resolved && refused_note), at, 40)) break;
+                asked = kid && kid->id != first_kid && !auto_ok;
+                refused = refused_note;
+                if (bot && bot->role) { ui_role_open(bot->role); ui_role_test_bottom(); }   /* its dialog: the section for when nobody is there */
+                at = yc_now(); phase = 5; break;
+            }
+            if (phase == 3) { if (S.shot_pending) break; at = yc_now(); phase = 4; break; }
+            if (phase == 5) { if (yc_now() - at < 0.6) break; ui_role_test_bottom(); at = yc_now(); phase = 51; break; }   /* (laid out: then to its end) */
+            if (phase == 51) { if (yc_now() - at < 0.6) break; shot("bot-unattended"); phase = 6; break; }
+            if (phase == 6) { if (S.shot_pending) break; ui_role_test_auto_ask(true); at = yc_now(); phase = 7; break; }
+            if (phase == 7) { if (yc_now() - at < 0.5) break; shot("auto-confirm"); phase = 8; break; }
+            if (phase == 8) { if (S.shot_pending) break; ui_role_test_close(); phase = 99; break; }
+            fprintf(stderr, "selftest: automode approved=%d asked=%d refused=%d\n", approved, asked, refused);
+            clear_env("YCODE_SELFTEST_AUTOMODE");
+            if (home) ui_select_thread(home);
+            if (bot) { yc_msg *d = yc_msg_new(CMD_BOT_DELETE); d->ver = (uint64_t)bot->id; yc_core_send(d); }   /* (as RUNCAP's) */
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_UNATTENDED") && yc_now() - S.step_t > 1.5) {
             /* batch 12 J52 (YCODE_UNATTENDED_SECS small): a child mock Claude drives and a thread of the person's own, both
              * waiting for an approval. The child's is refused when its time is up (a note says so), it goes on and ends, its
@@ -6662,9 +6794,9 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 0) {
                 if (!t) { phase = 99; break; }
                 home = t->id;
-                M.select_next_new = t->project;
+                M.select_next_new = plain_project(t);
                 yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
-                m->project = t->project;
+                m->project = plain_project(t);
                 m->s1 = yc_strdup("mock-claude");
                 m->s2 = yc_strdup("start slow child");
                 yc_core_send(m);
@@ -6737,9 +6869,9 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 0) {
                 if (!t) { phase = 99; break; }
                 home = t->id;
-                M.select_next_new = t->project;
+                M.select_next_new = plain_project(t);
                 yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
-                m->project = t->project;
+                m->project = plain_project(t);
                 m->s1 = yc_strdup("mock-claude");
                 m->s2 = yc_strdup("start slow child");
                 yc_core_send(m);
@@ -6849,6 +6981,80 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.6;
             break;
         }
+        if (getenv("YCODE_SELFTEST_RESTARTAUTO") && yc_now() - S.step_t > 1.5) {
+            /* batch 12 J50's automations (socket, YCODE_BOT_TICK=1): two bots on mock ACP, each run left waiting for an
+             * approval, the core killed. "Goes" (go on after a restart): its run goes on and ends done; "Stops": its run is
+             * said cut off, not gone on with */
+            static int phase, went, stopped, goes_done;
+            static int64_t gid, sid, home;
+            static double at, killed;
+            const ui_bot *g = NULL, *s = NULL;
+            for (int i = 0; i < M.nbots; i++) {
+                if (M.bots[i].name && !strcmp(M.bots[i].name, "Goes")) g = &M.bots[i];
+                if (M.bots[i].name && !strcmp(M.bots[i].name, "Stops")) s = &M.bots[i];
+            }
+            if (phase == 0) { home = t ? t->id : 0; ui_bot_test_create("Goes", "mock", "You go on."); ui_bot_test_create("Stops", "mock", "You stop."); at = yc_now(); phase = 1; break; }
+            if (phase == 1) {
+                if (STILL_WAITING(!g || !s || g->project <= 0 || s->project <= 0, at, 20)) break;
+                gid = g->id; sid = s->id;
+                const ui_bot *bs[2] = { g, s };
+                for (int k = 0; k < 2; k++) {
+                    yc_msg *l = yc_msg_new(CMD_BOT_LIMITS);
+                    l->ver = (uint64_t)bs[k]->id;
+                    l->s1 = yc_strdup(k == 0 ? "{\"resume\":true}" : "{\"resume\":false}");
+                    yc_core_send(l);
+                    yc_msg *m = yc_msg_new(CMD_AUTOMATION_SET);
+                    m->s1 = yc_printf("{\"bot\":%lld,\"name\":\"%s\",\"schedule\":\"0 0 29 2 *\",\"test_next_in\":2,\"grace\":60,\"prompt\":\"write it please\"}",
+                                      (long long)bs[k]->id, k == 0 ? "g1" : "s1");
+                    yc_core_send(m);
+                }
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {   /* both runs wait for an approval: the core killed */
+                int waiting = 0;
+                for (int i = 0; i < M.nthreads; i++)
+                    if (M.threads[i]->pending > 0 && ((g && M.threads[i]->project == g->project) || (s && M.threads[i]->project == s->project))) waiting++;
+                if (STILL_WAITING(waiting < 2, at, 30)) break;
+                char *dir = yc_data_dir();
+                int64_t pid = yc_core_pid(dir);
+                free(dir);
+                if (pid <= 0) { phase = 99; break; }
+                yc_pid_kill(pid);
+                killed = yc_now();
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {
+                if (STILL_WAITING(yc_link_state() != YC_LINK_UP || M.link_back_at < killed, at, 15)) break;
+                at = yc_now(); phase = 4; break;
+            }
+            if (phase == 4) {   /* "Stops": its run said cut off */
+                int n, nr, last;
+                ui_bot_test_automations(sid, &n, &nr, &last);
+                if (STILL_WAITING(ui_bot_test_runs("s1", YC_BOTRUN_INTERRUPTED) < 1, at, 20)) break;
+                stopped = ui_bot_test_runs("s1", YC_BOTRUN_INTERRUPTED) == 1;
+                at = yc_now(); phase = 5; break;
+            }
+            if (phase == 5) {   /* "Goes": gone on with (its session resumed, told), its run done */
+                int n, nr, last;
+                ui_bot_test_automations(gid, &n, &nr, &last);
+                if (STILL_WAITING(ui_bot_test_runs("g1", YC_BOTRUN_DONE) < 1, at, 30)) break;
+                goes_done = 1;
+                char path[1100];
+                snprintf(path, sizeof path, "%s/mock-acp-prompt.txt", getenv("YCODE_DATA_DIR"));
+                size_t len = 0;
+                char *got = yc_read_file(path, 1 << 16, &len);
+                went = got && strstr(got, "Continue where you left off") != NULL;
+                free(got);
+                phase = 99; break;
+            }
+            fprintf(stderr, "selftest: restartauto went=%d done=%d stopped=%d\n", went, goes_done, stopped);
+            clear_env("YCODE_SELFTEST_RESTARTAUTO");
+            if (home) ui_select_thread(home);   /* (the next scenario's new threads in the project, not a bot's home) */
+            int64_t gone[2] = { gid, sid };   /* its bots deleted: their automations would keep the core resident (the next scenarios' old cores) */
+            for (int k = 0; k < 2; k++) if (gone[k]) { yc_msg *d = yc_msg_new(CMD_BOT_DELETE); d->ver = (uint64_t)gone[k]; yc_core_send(d); }
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_KEEPOPTS") && yc_now() - S.step_t > 1.5) {
             /* batch 12 J59: the options a session runs with survive the core killed (no agent's exit seen) and, for Claude, a
              * stored session that cannot be reopened after it (G3: started again, new); ACP's first message waits for the
@@ -6862,9 +7068,9 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 if (!t || !data) { phase = 99; break; }
                 home = t->id;
                 snprintf(path, sizeof path, "%s/mock-claude-lost", data); remove(path);
-                M.select_next_new = t->project;
+                M.select_next_new = plain_project(t);
                 yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
-                m->project = t->project;
+                m->project = plain_project(t);
                 m->s1 = yc_strdup("mock-claude");
                 m->s2 = yc_strdup("hello");
                 m->s4 = yc_strdup("{\"mode\":\"plan\",\"model\":\"small\"}");

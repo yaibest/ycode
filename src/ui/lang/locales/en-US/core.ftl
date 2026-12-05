@@ -263,3 +263,12 @@ core-turn-interrupted-tool = This turn was cut off when ycode quit, while runnin
 core-turn-interrupted-ask = This turn was cut off when ycode quit, while waiting for your approval: { $a } (it has expired).
 # J52: a request in a thread nobody is at (driven by another, an automation's), refused after agents.unattendedAsk
 core-unattended-refused = Nobody answered this request within { $a } min, so ycode refused it and told the agent to do it another way or say what it needs.
+# J51: a bot's auto mode; a run's caps; J50: an automation's run cut off by a restart
+core-auto-approved = Allowed by auto mode
+core-run-approved = Auto mode allowed { $a } request(s) in this run.
+core-run-capped-turns = This automation's run reached its limit of turns: it is not woken again, and sends out no more work.
+core-run-capped-time = This automation's run reached its time limit: it is not woken again, and sends out no more work.
+core-run-capped-tokens = This automation's run reached its token limit: it is not woken again, and sends out no more work.
+core-run-resumed = Cut off when ycode quit; gone on with after the restart.
+core-run-interrupted = Cut off when ycode quit; not gone on with (the bot's "go on after a restart" is off).
+core-project-still-going = That folder's project is still being removed. Try again in a moment.

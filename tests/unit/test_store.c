@@ -76,6 +76,10 @@ void test_store(void) {
               " (4, 3, 4, 'edit');");   /* F3: items of before the search: found once backfilled */
     CHECK(yc_store_open(path));
     CHECK(latest > 10 && version_of(path) == latest);   /* every step taken, none stopped at */
+    /* a path another project's row has (a deleted one waiting for the purge too): not added, 0, never that row's id or another's
+     * (12-05: the last insert's id came back, a bot's home became the person's project, deleting the bot deleted it) */
+    CHECK(yc_store_add_project("again", "/p") == 0);
+    CHECK(yc_store_project_path_taken("/p") && !yc_store_project_path_taken("/nowhere"));
     seen s = { 0 };
     yc_store_load(&(yc_store_load_cb){ on_project, on_thread }, &s);
     CHECK(s.n == 4);

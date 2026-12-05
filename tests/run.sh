@@ -12,6 +12,7 @@ mkdir -p "$ROOT/tmp/logs"   # (a failing check leaves its whole output there)
 fail=0
 export YCODE_SELFTEST_TIMEOUT=180   # a scenario that waits forever fails in 3 minutes, saying at which step
 export YCODE_WORKTREES_DIR="$WORK/worktrees"   # new worktrees here (a set root), not in the project's .worktrees
+export YCODE_TRASH_DIR="$WORK/trash"; mkdir -p "$WORK/trash"   # what the tests delete goes here, never the user's trash (os/trash_test.c)
 export YCODE_NO_TRAY=1   # cores started here (`ycode --core`) put nothing in the menu bar; the tray tests set YCODE_TRAY_TEST
 
 keep_out() {   # keep_out <line>: a failed check's whole output, in tmp/logs/fail-<group>-<line>.txt (the line in its group's file)
@@ -1327,6 +1328,14 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: unattended refused=1 noted=1 own_waits=1 reported=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    a request nobody is there to answer: refused in time, the agent goes on; the person's own waits"
 else echo "FAIL  a request nobody is there to answer"; grep "selftest: unattended\|Sanitizer\|gave up" <<<"$out" | head -4; keep_out $LINENO; fail=1; fi
+# batch 12 J51: a bot's auto mode allows its run's child's request (said so); on its "still ask" list it is not, and is refused in
+# time; a run whose agent sends work for each report stops at its cap of turns (shot auto-approved)
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_BOT_TICK=1 YCODE_UNATTENDED_SECS=3 YCODE_TRASH_DIR="$WORK/trash" YCODE_SELFTEST_AUTOMODE=1 YCODE_SELFTEST_RUNCAP=1 "$BIN" 2>&1)
+if grep -q "selftest: automode approved=1 asked=1 refused=1" <<<"$out" && grep -q "selftest: runcap capped=1 children=3 stopped=1" <<<"$out" &&
+   grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    a bot's auto mode: allowed, still asked, a run capped"
+else echo "FAIL  a bot's auto mode"; grep "selftest: automode\|selftest: runcap\|Sanitizer\|gave up" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # the same scenarios over a socket: each window starts `ycode --core` (it ends with the window: YCODE_CORE_LINGER=0)
 #@ group 9
 fresh
@@ -1386,6 +1395,8 @@ sock "the core killed and back" COREDIE "selftest: coredie down=1 back=1 works=1
 # batch 12 J50, J56: a driven child and a thread of the person's own, both waiting for an approval, the core killed: each
 # shows it was cut off (Continue), the driver is told, Continue resumes the session, the child's end is reported (shot interrupted-note)
 sock "turns cut off by a killed core: said, told, gone on with" RESTARTCHAIN "selftest: restartchain noted=1 own_noted=1 expired=1 told=1 resumed=1 reported=1"
+# batch 12 J50 (automations): runs cut off by a killed core: the bot that goes on after a restart goes on (done), the other's is cut off
+sock "automations' runs cut off by a killed core" RESTARTAUTO "selftest: restartauto went=1 done=1 stopped=1" YCODE_BOT_TICK=1 YCODE_TRASH_DIR="$WORK/trash"
 sock "options kept through a killed core and a lost session" KEEPOPTS "selftest: keepopts claude=1 lost=1 codex=1 acp_order=1 acp_model=1"
 # the core killed, and the window's next one ends at once (it lost the lock to a core still ending, as a retiring
 # one does): the window starts another, and is back

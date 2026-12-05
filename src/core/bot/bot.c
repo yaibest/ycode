@@ -23,6 +23,9 @@
 
 #define SOUL_READ_MAX (1u << 20)    /* SOUL.md, MEMORY.md read for AGENTS.md: larger ones as if empty (botfiles.c cuts) */
 #define BOTS_MAX 64                 /* past it: refused, said so */
+#define BOT_STILL_ASK 32            /* J51: "still ask" lines a bot keeps; past it the rest are left out */
+#define BOT_STILL_ASK_LINE 200      /* bytes a line; a longer one is left out */
+#define BOT_LIMITS_MAX 16384        /* its settings' JSON at most (32 lines of 200 and the rest fit) */
 
 typedef struct yc_bot {
     int64_t id, project;
@@ -32,13 +35,14 @@ typedef struct yc_bot {
     bool paused;
     int64_t home_thread;     /* the bot page (docs/design/bot/page.md): its main conversation, 0 none (or deleted since) */
     int64_t carry_from;      /* the one set aside by CMD_BOT_HOME_NEW: its queued messages go to the next (the loop's, not saved) */
+    char *limits;            /* J51: its home's unattended settings, normalized JSON (bots.limits), NULL none (all off) */
     struct yc_bot *next;
 } yc_bot;
 
 static yc_bot *bots;
 
 static void bot_free(yc_bot *b) {
-    free(b->name); free(b->folder); free(b->agent); free(b->model); free(b->mode); free(b->role);
+    free(b->name); free(b->folder); free(b->agent); free(b->model); free(b->mode); free(b->role); free(b->limits);
     free(b);
 }
 
@@ -63,7 +67,7 @@ const char *yc_bot_agent(int64_t project) { yc_bot *b = bot_of_project(project);
 const char *yc_bot_role(int64_t project) { yc_bot *b = bot_of_project(project); return b ? b->role : NULL; }
 
 static void save(const yc_bot *b) {
-    yc_bot_row r = { b->id, b->project, b->name, b->folder, b->agent, b->model, b->mode, b->paused, b->role, b->home_thread };
+    yc_bot_row r = { b->id, b->project, b->name, b->folder, b->agent, b->model, b->mode, b->paused, b->role, b->home_thread, b->limits };
     yc_store_update_bot(&r);
 }
 
@@ -83,6 +87,7 @@ static void yc_emit_bot(const yc_bot *b) {
     m->i3 = (yc_autos_running(b->id) ? 1 : 0) | (yc_autos_has(b->id) ? 2 : 0) | ((pend > 255 ? 255 : pend) << 8) | ((wait > 255 ? 255 : wait) << 16);
     yc_thread *home = b->home_thread ? yc_thread_get(b->home_thread) : NULL;
     m->thread = home && home->project == b->project ? home->id : 0;
+    if (b->limits) { m->blob = yc_strdup(b->limits); m->nblob = strlen(b->limits); }   /* J51: its unattended settings (the dialog's) */
     yc_emit(m);
 }
 
@@ -94,6 +99,66 @@ void yc_bot_pause(int64_t id, bool paused) {   /* CMD_BOT_PAUSE: its triggers of
     b->paused = paused;
     save(b);
     yc_emit_bot(b);
+}
+
+/* ---- J51: a home's unattended settings: {auto, still_ask [<= BOT_STILL_ASK lines], resume, turns, minutes, tokens_k} ---- */
+static yyjson_val *lim(const yc_bot *b, yyjson_doc **d, const char *key) {
+    *d = b && b->limits ? yyjson_read(b->limits, strlen(b->limits), 0) : NULL;
+    return yyjson_obj_get(yyjson_doc_get_root(*d), key);
+}
+static bool lim_bool(int64_t id, const char *key) { yyjson_doc *d; bool v = yyjson_get_bool(lim(bot_get(id), &d, key)); yyjson_doc_free(d); return v; }
+static int lim_int(int64_t id, const char *key) { yyjson_doc *d; int64_t v = yyjson_get_sint(lim(bot_get(id), &d, key)); yyjson_doc_free(d); return (int)v; }
+bool yc_bot_auto(int64_t id) { return lim_bool(id, "auto"); }
+bool yc_bot_resume(int64_t id) { return lim_bool(id, "resume"); }
+/* its caps, 0 none of its own (the settings' then) */
+void yc_bot_caps(int64_t id, int *turns, int *minutes, int *tokens_k) { *turns = lim_int(id, "turns"); *minutes = lim_int(id, "minutes"); *tokens_k = lim_int(id, "tokens_k"); }
+
+/* a request's words (its title and what it asks) on its "still ask" list: a line found in them, case not minded. A
+ * convenience, not a boundary: a command written another way gets past it (the design says so; the dialog too) */
+bool yc_bot_still_ask(int64_t id, const char *words) {
+    yyjson_doc *d;
+    yyjson_val *arr = lim(bot_get(id), &d, "still_ask");
+    size_t i, n;
+    yyjson_val *x;
+    bool hit = false;
+    yyjson_arr_foreach(arr, i, n, x) {
+        const char *s = yyjson_get_str(x);
+        if (!s || !*s || !words) continue;
+        for (const char *p = words; *p && !hit; p++) if (!strncasecmp(p, s, strlen(s))) hit = true;
+        if (hit) break;
+    }
+    yyjson_doc_free(d);
+    return hit;
+}
+
+/* CMD_BOT_LIMITS: kept as said, within their bounds (a line too long, too many lines: left out) */
+void yc_bot_limits_set(int64_t id, const char *json) {
+    yc_bot *b = bot_get(id);
+    yyjson_doc *d = json ? yyjson_read(json, strlen(json), 0) : NULL;
+    yyjson_val *o = yyjson_doc_get_root(d);
+    if (!b || !yyjson_is_obj(o)) { yyjson_doc_free(d); return; }
+    yyjson_mut_doc *m = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *r = yyjson_mut_obj(m), *ask = yyjson_mut_arr(m);
+    yyjson_mut_doc_set_root(m, r);
+    yyjson_mut_obj_add_bool(m, r, "auto", yyjson_get_bool(yyjson_obj_get(o, "auto")));
+    size_t i, n;
+    yyjson_val *x;
+    int k = 0;
+    yyjson_arr_foreach(yyjson_obj_get(o, "still_ask"), i, n, x)
+        if (yyjson_is_str(x) && yyjson_get_len(x) > 0 && yyjson_get_len(x) <= BOT_STILL_ASK_LINE && k < BOT_STILL_ASK && !strpbrk(yyjson_get_str(x), "\n\r"))
+            { yyjson_mut_arr_add_strcpy(m, ask, yyjson_get_str(x)); k++; }
+    yyjson_mut_obj_add_val(m, r, "still_ask", ask);
+    yyjson_mut_obj_add_bool(m, r, "resume", yyjson_get_bool(yyjson_obj_get(o, "resume")));
+    static const struct { const char *key; int max; } caps[] = { { "turns", 1000 }, { "minutes", 1440 }, { "tokens_k", 100000000 } };
+    for (size_t c = 0; c < sizeof caps / sizeof caps[0]; c++) {
+        int64_t v = yyjson_get_sint(yyjson_obj_get(o, caps[c].key));
+        yyjson_mut_obj_add_int(m, r, caps[c].key, v < 0 ? 0 : v > caps[c].max ? caps[c].max : v);
+    }
+    char *s = yyjson_mut_write(m, 0, NULL);
+    yyjson_mut_doc_free(m);
+    yyjson_doc_free(d);
+    if (s && strlen(s) < BOT_LIMITS_MAX) { free(b->limits); b->limits = s; s = NULL; save(b); yc_emit_bot(b); }
+    free(s);
 }
 
 void yc_bots_emit(void) { for (yc_bot *b = bots; b; b = b->next) yc_emit_bot(b); }
@@ -163,6 +228,7 @@ static void on_row(void *u, const yc_bot_row *r) {
     b->role = yc_strdup(r->role);
     b->paused = r->paused;
     b->home_thread = r->home_thread;
+    b->limits = r->limits && strlen(r->limits) < BOT_LIMITS_MAX ? yc_strdup(r->limits) : NULL;   /* J51 */
     yc_bot **pp = &bots;
     while (*pp) pp = &(*pp)->next;
     *pp = b;
@@ -264,8 +330,22 @@ static bool put(const char *dir, const char *name, const char *text, bool keep) 
     return ok;
 }
 
+#define BOT_FOLDER_TRIES 100   /* "bot-<id>", then "-2" ... past it: not made, said so */
+
 static void make_work(void *u) {
     make_job *j = u;
+    /* a folder of that name already there: another (12-05: a bot's id is used again once the table is empty, and the last
+     * one's folder may still be on its way to the trash: its home was made in it, and the project found by its path) */
+    for (int k = 2; yc_file_exists(j->path) && k <= BOT_FOLDER_TRIES; k++) {
+        char *base = yc_strdup(j->path);
+        char *dash = strrchr(base, '/');
+        char *again = k == 2 ? yc_printf("%s-2", base) : NULL;
+        if (k > 2) { char *last = strrchr(dash ? dash : base, '-'); if (last) *last = 0; again = yc_printf("%s-%d", base, k); }
+        free(base);
+        free(j->path);
+        j->path = again;
+    }
+    if (yc_file_exists(j->path)) { j->ok = false; snprintf(j->err, sizeof j->err, "%s", j->path); return; }
     char *memory = yc_printf("%s/memory", j->path), *skills = yc_printf("%s/skills", j->path);
     j->ok = yc_mkdirs(j->path) && yc_mkdirs(memory) && yc_mkdirs(skills);
     free(memory);
@@ -292,11 +372,16 @@ static void make_after(void *u, bool ran) {
     make_job *j = u;
     yc_bot *b = bot_get(j->id);
     if (b && ran && j->ok) {
+        const char *slash = strrchr(j->path, '/');   /* (the folder it was made in: another name when its own was taken) */
+        if (slash && strcmp(slash + 1, b->folder)) yc_replace(&b->folder, slash + 1);
         yc_project *p = yc_add_project_named(j->path, b->name);
-        b->project = p ? p->id : 0;
-        save(b);
-        yc_emit_bot(b);
-    } else if (b) {   /* not made: the record goes, the reason said */
+        if (p) {
+            b->project = p->id;
+            save(b);
+            yc_emit_bot(b);
+        } else { j->ok = false; snprintf(j->err, sizeof j->err, "%s", j->path); }
+    }
+    if (b && !(ran && j->ok)) {   /* not made: the record goes, the reason said */
         char *why = yc_t("core-bot-not-made", j->err[0] ? j->err : "?", NULL);
         yc_toast(why, 2);
         free(why);
@@ -340,6 +425,14 @@ void yc_bot_create(const char *name, const char *agent, const char *persona, con
     b->name = yc_strdup(name);
     b->agent = yc_strdup(agent);   /* (the column kept for the older builds; the bot's own is its role's) */
     b->folder = yc_printf("bot-%lld", (long long)b->id);
+    for (int k = 2; k <= BOT_FOLDER_TRIES; k++) {   /* a path a project's row still has (a deleted bot's, before the purge): another */
+        char *path = bot_path(b);
+        bool taken = yc_store_project_path_taken(path);
+        free(path);
+        if (!taken) break;
+        free(b->folder);
+        b->folder = yc_printf("bot-%lld-%d", (long long)b->id, k);
+    }
     b->role = rid;
     save(b);
     yc_bot **pp = &bots;

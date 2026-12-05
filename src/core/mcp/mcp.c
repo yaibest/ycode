@@ -558,6 +558,11 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
         free(roster);
         return;
     }
+    if ((!strcmp(name, "start_thread") || !strcmp(name, "send_to_thread")) && yc_autos_chain_capped(caller)) {   /* J51: its run's cap */
+        send_tool(c, id, "This automation's run reached its limit (turns, time or tokens), so no more work may be sent out. Do not "
+                         "start or send to threads: end your turn and say where things stand.", true);
+        return;
+    }
     if (!strcmp(name, "start_thread")) {
         const char *task = yyjson_get_str(yyjson_obj_get(args, "task")), *agent = yyjson_get_str(yyjson_obj_get(args, "agent"));
         const char *role = yyjson_get_str(yyjson_obj_get(args, "role"));   /* J14: a role's id, or an agent's (its implicit role) */

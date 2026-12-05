@@ -9,6 +9,8 @@
 #include <shellapi.h>
 
 int yc_trash(const char *path, char *err, size_t cap) {
+    int tr;
+    if (yc_trash_test(path, err, cap, &tr)) return tr;   /* tests: their folder, never the user's trash */
     wchar_t *w = yc_wide(path);
     if (!w) return -1;
     size_t n = wcslen(w);

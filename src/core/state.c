@@ -906,6 +906,7 @@ yc_item *yc_ev_permission(yc_thread *t, const char *title, const char *detail, c
     yc_emit_summary(t);   /* the sidebar's "waiting for you", without the items */
     int seq = it->seq;
     if (yc_permission_named(t, it)) return yc_item_get(t, seq);   /* J11: a named role's start, answered by the setting */
+    if (yc_permission_auto(t, it)) return yc_item_get(t, seq);    /* J51: its bot's auto mode, within its cap */
     return it;
 }
 
@@ -1183,6 +1184,8 @@ static yc_spent kids_spent(const yc_thread *t) {
     return k;
 }
 
+int64_t yc_spent_with_kids(const yc_thread *t) { yc_spent k = kids_spent(t); return yc_spent_tokens(&t->spent) + yc_spent_tokens(&k); }
+
 /* its context (i1 used, i2 size, s1 the agent's words on money), and J54: ver its own tokens in all, base those of the threads it
  * started, s2 / s3 their money ("0.40": USD; NULL not said) */
 void yc_emit_usage(yc_thread *t) {
@@ -1307,6 +1310,7 @@ void yc_ev_turn_unasked(yc_thread *t) {
     yc_set_status(t, TH_RUNNING);
     if (!t->parent && t->id > 0) { t->turn_open = t->turn > 0 ? t->turn : 1; yc_store_set_turn_open(t->id, t->turn_open); }   /* J50 */
     t->turn_spent = YC_SPENT_NONE;   /* J54: from here */
+    yc_autos_turn_began(t);   /* J51 */
 }
 
 void yc_agent_stop(yc_thread *t) {

@@ -7,6 +7,8 @@
 #include <stdlib.h>
 
 int yc_trash(const char *path, char *err, size_t cap) {
+    int tr;
+    if (yc_trash_test(path, err, cap, &tr)) return tr;   /* tests: their folder, never the user's trash */
     @autoreleasepool {
         NSURL *url = [NSURL fileURLWithPath:[NSString stringWithUTF8String:path]];
         NSError *e = nil;
