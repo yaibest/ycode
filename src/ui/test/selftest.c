@@ -3502,7 +3502,13 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 bool got = false;
                 for (int i = 0; p && i < p->nitems; i++)
                     if (p->items[i].kind == IT_TEXT && p->items[i].text.p && strstr(p->items[i].text.p, "Got the report")) got = true;
-                if (STILL_WAITING(!got, at, 30)) break;
+                /* 60 s: a worktree made, mock Codex started, its turn, the report and the parent's turn on it; 30 s ran out
+                 * once in a full run (12-04, not seen again in 26 runs: batch 12 step 0); where it stood, if it does again */
+                if (!got && yc_now() - at > 60)
+                    fprintf(stderr, "selftest: dispatch waiting: child=%lld status=%d wt=%d turns=%d driven=%lld | parent status=%d queue=%d held=%d turns=%d pending=%d\n",
+                            (long long)child, c ? c->status : -1, c ? c->wt_state : -1, c ? c->turn_count : -1, c ? (long long)c->driven : -1LL,
+                            p ? p->status : -1, p ? p->nqueue : -1, p ? (int)p->queue_held : -1, p ? p->turn_count : -1, p ? p->pending : -1);
+                if (STILL_WAITING(!got, at, 60)) break;
                 as_role = c && c->role && !strcmp(c->role, role_id) && c->agent && !strcmp(c->agent, "mock-codex") && c->driven == parent;
                 reported = got;
                 int asks = 0, open = 0;   /* J11: its start_thread asked, answered by ycode (the setting), not left for the person */

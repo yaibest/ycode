@@ -108,4 +108,4 @@
 - **名册**：短名册（MCP 的 instructions）每行带 bot / agent 的默认模型和强度，bot 设了且不许换的标 “its model and effort fixed”；`list_roles`（`yc_roles_roster_ex(.., true)`）每行下面再列可选的 `models:`、`efforts:`（每类最多 24 个，多的计数）。
 - **界面**：设置“Bot”页“agent 本身”每行的第二行：模型和强度合在一个选择框里（菜单里先列模型、再列强度，第一项“agent 的默认”；没报告过时一行灰字说明），旁边是“擅长”。两样都放在名字下面单独一行（放在名字右边时 900×700 里会把名字挤掉、开关挤出窗口）。每行的选项各自缓存（`ROW_OPTS`，按 agent 和资源版本解码，第一次显示时分配）。bot 对话框多了“派活的人可以换它的模型和强度”开关。
 - 自测 PICKMODEL（mock Claude “pick models”，先说一轮让强度报告出来）：名册里列出模型、错的模型和强度被拒、按要求的模型和强度启动（`mock-claude-starts` 里 `model=default effort=high`）、没填时用“agent 本身”设的默认（`model=small`）、设置页那一行显示它（截图 `agent-models`，900×700 和默认大小都看过）。单元测试 `test_roles`、`fuzz_roles` 覆盖 `model_free` 和 agent 的模型、强度读写一致。
-- DISPATCH 自测原来就时好时坏（12-04 在改动前的 HEAD 上 3 次失败 2 次：`as_role=0 reported=0`，等报告超时），不是这次引入的，还没查。
+- DISPATCH 自测原来就时好时坏（12-04 在改动前的 HEAD 上 3 次失败 2 次：`as_role=0 reported=0`，等报告超时），不是这次引入的，12-05 查过：复现不出来，等待放宽到 60 秒并在超时时打出诊断，见 `docs/testing.md` 的“偶发的失败”。

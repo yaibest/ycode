@@ -143,6 +143,8 @@ core 的车道（`RK_STATS`）：GIT 车道排队 p95 512 ms，第一次最长 1
 
 - 组 24 的 “driven threads”：接管后主会话收不到 “took over” 的报告（`told=0`，等了 20 s），2026-12-02 出现过一次，重跑就过；之前和之后的几次都过。没查清。
 - **组 24 的 “a worktree row's open and update”（WTROW）一直失败**（2026-12-04 记，不是偶发）：在组里跑时 Git 视图一直列不出新工作树那一行（`gave up waiting for row < 0`，`wtrow shown=0 opened=0 updated=0`），单独跑（新的项目和数据目录）能过。`fe69ea5`（资源层第 10 批之前）、`7c5f186`、`502023d` 上用 `ONLY=24` 都一样，所以是组里前面的场景留下的状态造成的，和第 10 批无关。没查清。
+- **组 24 的 “dispatch”**（12-04 记“3 次失败 2 次，`as_role=0 reported=0`，等报告超时”）：12-05 第 12 批第 0 步查过，**复现不出来**。G11 之前的 `6baf61e` 和当时的 HEAD 上，单独跑各 10 次、`ONLY=24` 三份同时跑各 3 次，DRIVEN 单独 10 次，共 39 次全过。最可能是全量时负载重（6 组并行加 ASan），30 秒的等报告不够。现在等 60 秒，超时时打一行 `selftest: dispatch waiting: child=… status=… wt=… | parent status=… queue=… held=…`（子会话和主会话各自停在哪），再出现时照这一行查。
+- 同一次查的时候，`ONLY=24` 三份同时跑还见到 “roles”（等 bot 的家建好，15 s）、“tray”（`!seen`，10 s）、“bot” 各失败一次，都是三份并行的重负载下等待超时，单独跑都过。
 - 2026-12-04 的全量（`502023d`）另有 5 项失败：“request card in the composer's place”、socket 的 “a core that loses the lock, started again” 和 “not started again (1)”、“skills off”、“MCP own off”；`ONLY=10,24,26` 单独重跑都过（负载）。
 
 ### 用真实 agent 的第 8 批检查（手动，消耗额度）
