@@ -472,6 +472,11 @@ else echo "FAIL  system Chinese font"; grep "chinese" <<<"$LAST"; keep_out $LINE
 found=$(LC_ALL=C sed -n 's/.*selftest: fonts loaded=[0-9]* found=\([0-9]*\).*/\1/p' <<<"$LAST")
 if [ -n "$found" ] && [ "$found" -ge 2 ]; then echo "ok    system fonts per character ($found loaded)"
 else echo "FAIL  system fonts per character"; grep "fonts loaded" <<<"$LAST"; keep_out $LINENO; fail=1; fi
+# the terminal's cursor on a wide character covers its two cells; an input method's composition is drawn at the cursor
+run "terminal: wide cursor and IME composition"   YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FOCUS=1 YCODE_SELFTEST_TERM=1 YCODE_SELFTEST_TERM_IME=1 \
+    YCODE_SELFTEST_TERM_CMD="clear; printf '中文\\b\\b'; sleep 20"$'\r'
+grep -q "selftest: term ime cursor_cells=2" <<<"$LAST" || { echo "FAIL  terminal: the cursor on a wide character covers two cells"; grep "term ime" <<<"$LAST"; fail=1; }
+grep -q "selftest: term ime preedit_cols=6 cursor_cells=0" <<<"$LAST" || { echo "FAIL  terminal: the composition drawn at the cursor"; grep "term ime" <<<"$LAST"; fail=1; }
 # a right click on a tree row: the menu, drawn whole at once (Winc's sizes, no motion)
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_MENU=1 "$BIN" 2>&1)

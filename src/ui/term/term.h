@@ -33,6 +33,7 @@ bool term_test_find(int64_t root, int slot, const char *needle, int *col, int *r
 bool term_test_cell_point(int64_t root, int slot, float col, int row, float *x, float *y);   /* a cell (col may be fractional) in the window */
 char *term_test_selected(int64_t root, int slot);   /* the selected text (malloc'd), NULL none */
 int term_test_rows(int64_t root, int slot);
+void term_test_drawn(int64_t root, int slot, int *cursor_cells, int *preedit_cols);   /* the cursor's cells (2 on a wide character) and an input method's composition, last painted */
 void term_test_dump(int64_t root, int slot, const char *tag);   /* its rows in view, to stderr */
 int term_exit_status(int64_t root, int slot);           /* the exit status once it ended, else -1 */              /* had the keyboard last frame */                /* focus the terminal on its next frame */
 

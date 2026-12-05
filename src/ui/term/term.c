@@ -54,6 +54,8 @@ typedef struct ui_term {
     GhosttySelectionGestureEvent g_press, g_drag, g_release, g_tick;
     bool selecting;            /* a press in it, not let go yet */
     double next_tick;          /* while dragged past the top or bottom: when to scroll another row */
+    int drawn_cursor_cells;    /* the self test's: cells the cursor covered last paint (2 on a wide character), 0 none */
+    int drawn_preedit_cols;    /* the self test's: columns of the composition drawn last paint, 0 none */
     cui_rect rect;             /* the canvas last frame */
     float cw, ch;              /* its cell last frame */
     struct ui_term *next;
@@ -499,6 +501,12 @@ int term_test_rows(int64_t root, int slot) {
     return x ? x->rows : 0;
 }
 
+void term_test_drawn(int64_t root, int slot, int *cursor_cells, int *preedit_cols) {
+    ui_term *x = term_get(root, slot, false);
+    *cursor_cells = x ? x->drawn_cursor_cells : 0;
+    *preedit_cols = x ? x->drawn_preedit_cols : 0;
+}
+
 /* ---- keyboard ---- */
 
 static GhosttyKey map_key(cui_key k, uint32_t *cp) {
@@ -701,9 +709,61 @@ static term_image *collect_images(cui_ctx *ui, ui_term *x, float cw, float ch, i
 
 /* ---- painting ---- */
 
-typedef struct { ui_term *x; cui_id id; float cw, ch, asc; bool focused; term_image *images; int nimages; float waiting; } term_paint;   /* waiting: the "Starting" line's opacity */
+#define PREEDIT_MAX 256   /* bytes of an input method's composition drawn (CUI keeps 255); longer is cut at a character */
+
+typedef struct {
+    ui_term *x; cui_id id; float cw, ch, asc; bool focused; term_image *images; int nimages; float waiting;   /* waiting: the "Starting" line's opacity */
+    char preedit[PREEDIT_MAX];   /* the input method's text being composed (pinyin...), drawn at the cursor; "" when none */
+    int preedit_len, preedit_caret;
+} term_paint;
 
 static cui_color rgb(GhosttyColorRgb c) { return (cui_color){ c.r, c.g, c.b, 255 }; }
+
+/* one UTF-8 character at s[*i] (n bytes in all), *i past it; a bad byte is U+FFFD and one byte */
+static uint32_t utf8_next(const char *s, int n, int *i) {
+    const unsigned char *u = (const unsigned char *)s + *i;
+    int left = n - *i, len = u[0] < 0x80 ? 1 : (u[0] >> 5) == 6 ? 2 : (u[0] >> 4) == 14 ? 3 : (u[0] >> 3) == 30 ? 4 : 0;
+    if (!len || len > left) { (*i)++; return 0xFFFD; }
+    for (int k = 1; k < len; k++) if ((u[k] & 0xC0) != 0x80) { (*i)++; return 0xFFFD; }
+    uint32_t c = len == 1 ? u[0] : len == 2 ? (u[0] & 0x1Fu) : len == 3 ? (u[0] & 0x0Fu) : (u[0] & 0x07u);
+    for (int k = 1; k < len; k++) c = (c << 6) | (u[k] & 0x3Fu);
+    *i += len;
+    return c;
+}
+
+/* columns the composition takes, as the terminal will lay it out once committed; *caret_cols: up to its caret */
+static int preedit_cols(const char *s, int n, int caret, int *caret_cols) {
+    int cols = 0, i = 0;
+    *caret_cols = -1;
+    while (i < n) {
+        if (i >= caret && *caret_cols < 0) *caret_cols = cols;
+        cols += ghostty_unicode_codepoint_width(utf8_next(s, n, &i));
+    }
+    if (*caret_cols < 0) *caret_cols = cols;
+    return cols;
+}
+
+/* the composition at the cursor: over the cells it will take (moved left when it would pass the right edge),
+ * underlined, each character at its column (a wide one takes two), the input method's caret a bar in it */
+static void paint_preedit(cui_ctx *ui, const term_paint *p, float ox, float y, int col, GhosttyRenderStateColors colors) {
+    int caret_cols, cols = preedit_cols(p->preedit, p->preedit_len, p->preedit_caret, &caret_cols);
+    p->x->drawn_preedit_cols = cols;
+    if (col + cols > p->x->cols) col = p->x->cols - cols > 0 ? p->x->cols - cols : 0;
+    float x0 = ox + (float)col * p->cw;
+    cui_color fg = rgb(colors.foreground);
+    cui_draw_rect(ui, (cui_rect){ x0, y, (float)cols * p->cw + 0.5f, p->ch }, CUI_CORNERS(0), rgb(colors.background));
+    int i = 0, at = col;
+    while (i < p->preedit_len) {
+        int from = i;
+        uint32_t c = utf8_next(p->preedit, p->preedit_len, &i);
+        int w = ghostty_unicode_codepoint_width(c);
+        float cx = ox + (float)(w ? at : (at > col ? at - 1 : at)) * p->cw;   /* a combining mark: on the character before it */
+        cui_draw_text(ui, ui_term_face, TERM_FONT_SIZE, (cui_vec2){ cx, y }, fg, p->preedit + from, i - from);
+        at += w;
+    }
+    cui_draw_rect(ui, (cui_rect){ x0, y + p->ch - 2, (float)cols * p->cw, 1 }, CUI_CORNERS(0), fg);
+    cui_draw_rect(ui, (cui_rect){ x0 + (float)caret_cols * p->cw, y, 2, p->ch }, CUI_CORNERS(0), fg);
+}
 
 static void paint_term(cui_ctx *ui, cui_rect r, void *user) {
     term_paint *p = user;
@@ -722,6 +782,11 @@ static void paint_term(cui_ctx *ui, cui_rect r, void *user) {
     float grid_h = (float)x->rows * p->ch;
     if (grid_h > r.h - TERM_PAD / 2) oy = r.y + r.h - grid_h;
     cui_push_clip(ui, r);
+    GhosttyRenderStateCursor cur = GHOSTTY_INIT_SIZED(GhosttyRenderStateCursor);
+    bool has_cur = ghostty_render_state_get(x->rs, GHOSTTY_RENDER_STATE_DATA_CURSOR, &cur) == GHOSTTY_SUCCESS && cur.viewport_has_value;
+    /* the cell the cursor is on: on the second half of a wide character, the character's first */
+    int cur_col = has_cur ? (int)cur.viewport_x - (cur.wide_tail && cur.viewport_x > 0) : -1, cur_row = has_cur ? (int)cur.viewport_y : -1;
+    int cur_cells = 1;   /* 2 on a wide character (CJK, emoji): the cursor covers both its cells */
     if (ghostty_render_state_get(x->rs, GHOSTTY_RENDER_STATE_DATA_ROW_ITERATOR, &x->it) == GHOSTTY_SUCCESS) {
         int row = 0;
         while (ghostty_render_state_row_iterator_next(x->it)) {
@@ -730,6 +795,13 @@ static void paint_term(cui_ctx *ui, cui_rect r, void *user) {
             int col = 0;
             while (ghostty_render_state_row_cells_next(x->cells)) {
                 float cx = ox + (float)col * p->cw;
+                if (row == cur_row && col == cur_col) {
+                    GhosttyCell cell;
+                    GhosttyCellWide wide = GHOSTTY_CELL_WIDE_NARROW;
+                    if (ghostty_render_state_row_cells_get(x->cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_RAW, &cell) == GHOSTTY_SUCCESS)
+                        ghostty_cell_get(cell, GHOSTTY_CELL_DATA_WIDE, &wide);
+                    if (wide == GHOSTTY_CELL_WIDE_WIDE) cur_cells = 2;
+                }
                 GhosttyColorRgb bg, fg;
                 bool has_bg = ghostty_render_state_row_cells_get(x->cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_BG_COLOR, &bg) == GHOSTTY_SUCCESS;
                 bool has_fg = ghostty_render_state_row_cells_get(x->cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_FG_COLOR, &fg) == GHOSTTY_SUCCESS;
@@ -788,14 +860,17 @@ static void paint_term(cui_ctx *ui, cui_rect r, void *user) {
         const term_image *im = &p->images[i];
         cui_draw_image(ui, im->tex, (cui_rect){ ox + im->r.x, oy + im->r.y, im->r.w, im->r.h }, im->uv, CUI_CORNERS(0), (cui_color){ 255, 255, 255, 255 });
     }
-    GhosttyRenderStateCursor cur = GHOSTTY_INIT_SIZED(GhosttyRenderStateCursor);
-    if (ghostty_render_state_get(x->rs, GHOSTTY_RENDER_STATE_DATA_CURSOR, &cur) == GHOSTTY_SUCCESS && cur.visible && cur.viewport_has_value) {
-        float cx = ox + (float)cur.viewport_x * p->cw, cy = oy + (float)cur.viewport_y * p->ch;
+    x->drawn_cursor_cells = x->drawn_preedit_cols = 0;
+    if (has_cur && p->focused && p->preedit_len)   /* composing: the composition where the text will go, in place of the cursor */
+        paint_preedit(ui, p, ox, oy + (float)cur_row * p->ch, cur_col, colors);
+    else if (has_cur && cur.visible) {
+        float cx = ox + (float)cur_col * p->cw, cy = oy + (float)cur_row * p->ch, cw = p->cw * (float)cur_cells;
         cui_color cc = rgb(colors.foreground);
-        if (!p->focused) cui_draw_rect_border(ui, (cui_rect){ cx, cy, p->cw, p->ch }, CUI_CORNERS(0), (cui_color){ 0, 0, 0, 0 }, cc, 1);
+        x->drawn_cursor_cells = cur_cells;
+        if (!p->focused) cui_draw_rect_border(ui, (cui_rect){ cx, cy, cw, p->ch }, CUI_CORNERS(0), (cui_color){ 0, 0, 0, 0 }, cc, 1);
         else if (cur.visual_style == GHOSTTY_CURSOR_STYLE_BAR) cui_draw_rect(ui, (cui_rect){ cx, cy, 2, p->ch }, CUI_CORNERS(0), cc);
-        else if (cur.visual_style == GHOSTTY_CURSOR_STYLE_UNDERLINE) cui_draw_rect(ui, (cui_rect){ cx, cy + p->ch - 2, p->cw, 2 }, CUI_CORNERS(0), cc);
-        else { cc.a = 170; cui_draw_rect(ui, (cui_rect){ cx, cy, p->cw, p->ch }, CUI_CORNERS(0), cc); }
+        else if (cur.visual_style == GHOSTTY_CURSOR_STYLE_UNDERLINE) cui_draw_rect(ui, (cui_rect){ cx, cy + p->ch - 2, cw, 2 }, CUI_CORNERS(0), cc);
+        else { cc.a = 170; cui_draw_rect(ui, (cui_rect){ cx, cy, cw, p->ch }, CUI_CORNERS(0), cc); }
     }
     if (p->waiting > 0) {   /* started, nothing written yet */
         const yc_palette *pal = ui_pal();
@@ -825,7 +900,17 @@ void term_view(cui_ctx *ui, int64_t root, int slot, float height) {
     }
     selection_input(ui, x, id);
     ghostty_render_state_update(x->rs, x->term);   /* also before it starts (its colors, not black) and after it ends (its output) */
-    term_paint p = { x, id, cw, ch, m.ascent, focused, NULL, 0, 0 };
+    term_paint p = { x, id, cw, ch, m.ascent, focused, NULL, 0, 0, { 0 }, 0, 0 };
+    if (focused && x->started) {   /* an input method composing (pinyin...): drawn at the cursor until committed */
+        int caret = 0;
+        const char *pre = cui_preedit_text(ui, &caret);
+        int n = pre ? (int)strlen(pre) : 0;
+        if (n >= PREEDIT_MAX) { n = PREEDIT_MAX - 1; while (n > 0 && ((unsigned char)pre[n] & 0xC0) == 0x80) n--; }
+        if (n) memcpy(p.preedit, pre, (size_t)n);
+        p.preedit[n] = 0;
+        p.preedit_len = n;
+        p.preedit_caret = caret < 0 ? 0 : caret > n ? n : caret;
+    }
     if (x->started && !x->got_output) {   /* from 150 ms on, fading in */
         double age = cui_time(ui) - x->started_at;
         p.waiting = age < 0.15 ? 0 : age > 0.3 ? 1 : (float)((age - 0.15) / 0.15);
@@ -837,6 +922,18 @@ void term_view(cui_ctx *ui, int64_t root, int slot, float height) {
                                         &(cui_canvas_opts){ .focusable = true, .component_input = true });
     if (r.pressed || x->want_focus) { cui_request_component_focus(ui, id); x->want_focus = false; }   /* on the press: a drag selects in a focused terminal */
     if (r.hovered) cui_set_cursor(ui, CUI_CURSOR_TEXT);
+    if (focused && x->started && r.rect.w > 0) {   /* the input method's candidate window goes under the cursor (each frame: CUI's contract) */
+        GhosttyRenderStateCursor cur = GHOSTTY_INIT_SIZED(GhosttyRenderStateCursor);
+        if (ghostty_render_state_get(x->rs, GHOSTTY_RENDER_STATE_DATA_CURSOR, &cur) == GHOSTTY_SUCCESS && cur.viewport_has_value) {
+            float oy = r.rect.y + TERM_PAD / 2, grid_h = (float)x->rows * ch;   /* as paint_term places the grid */
+            if (grid_h > r.rect.h - TERM_PAD / 2) oy = r.rect.y + r.rect.h - grid_h;
+            int caret_cols = 0;
+            if (p.preedit_len) preedit_cols(p.preedit, p.preedit_len, p.preedit_caret, &caret_cols);
+            float cx = r.rect.x + TERM_PAD + (float)(cur.viewport_x + caret_cols) * cw;
+            if (cx > r.rect.x + r.rect.w - cw) cx = r.rect.x + r.rect.w - cw;
+            cui_set_text_input_rect(ui, (cui_rect){ cx, oy + (float)cur.viewport_y * ch, cw, ch });
+        }
+    }
     x->rect = r.rect;
     x->cw = cw;
     x->ch = ch;

@@ -670,6 +670,27 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             next(6);
             break;
         }
+        if (getenv("YCODE_SELFTEST_TERM_IME")) {   /* the command left the cursor on a wide character; then an input method composes */
+            int slot = ui_term_active_slot(t->root), cells, cols;
+            if (yc_now() - S.step_t < 1.5) break;
+            if (S.frames == 0) {
+                term_test_drawn(t->root, slot, &cells, &cols);
+                fprintf(stderr, "selftest: term ime cursor_cells=%d\n", cells);
+                cui_input_preedit(ui, "中文zh", 6);   /* the caret after 中文: 4 columns in */
+                S.frames = 1;
+            } else if (S.frames++ == 4) {
+                term_test_drawn(t->root, slot, &cells, &cols);
+                fprintf(stderr, "selftest: term ime preedit_cols=%d cursor_cells=%d\n", cols, cells);
+                shot("06-terminal-ime");
+            } else if (S.frames == 10) {   /* the shot is taken at the frame's end: the composition goes after it */
+                cui_input_preedit(ui, NULL, 0);
+                clear_env("YCODE_SELFTEST_TERM_IME");
+                clear_env("YCODE_SELFTEST_TERM");
+                S.frames = 0;
+                next(6);
+            }
+            break;
+        }
         if (yc_now() - S.step_t > 1.5 && !S.frames) {
             /* typed input, through the same entry points the platform backend uses */
             cui_input_text(ui, "echo typed-through-the-hook");
