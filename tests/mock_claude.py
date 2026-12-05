@@ -148,6 +148,18 @@ def report_cards():   # J60: three children on mock ACP, one answering in rich m
     time.sleep(4 if len(tasks) <= 3 else 8)   # (their turns end meanwhile: the reports wait in this thread's queue, one message)
     return "cards: started=%d" % started
 
+def slow_child():   # J50: one child on mock ACP left waiting for an approval (it writes a file first), for the core to be killed under it
+    import urllib.request
+    cfg = mcp_config()
+    if not cfg: return "slowchild: none"
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "start_thread",
+                       "arguments": {"task": "child task: write the file", "agent": "mock", "worktree": False}}}).encode()
+    headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
+    headers.update(cfg.get("headers", {}))
+    with urllib.request.urlopen(urllib.request.Request(cfg["url"], data=body, headers=headers, method="POST"), timeout=120) as r:
+        got = json.loads(r.read() or b"{}").get("result", {}).get("content", [{}])[0].get("text", "")
+    return "slowchild: started=%d" % ("Started thread" in got)
+
 def pick_models():   # start_thread's model and effort: the roster names them, a wrong one refused, one asked for, the person's default
     import urllib.request, re
     cfg = mcp_config()
@@ -387,6 +399,8 @@ def turn(text):
         say(memory_ops(text))
     elif "use ycode tools" in text:   # ycode's MCP service, for real over HTTP
         say(use_ycode_tools())
+    elif "start slow child" in text:   # J50
+        say(slow_child())
     elif "report cards" in text:   # J60 ("report cards 8": that many children)
         NAMED_TEXT[:] = [text]
         say(report_cards())

@@ -1263,6 +1263,7 @@ void yc_ev_turn_unasked(yc_thread *t) {
     if (t->status == TH_RUNNING || t->status == TH_STARTING) return;
     t->turn_unasked = true;
     yc_set_status(t, TH_RUNNING);
+    if (!t->parent && t->id > 0) { t->turn_open = t->turn > 0 ? t->turn : 1; yc_store_set_turn_open(t->id, t->turn_open); }   /* J50 */
 }
 
 void yc_agent_stop(yc_thread *t) {
@@ -1345,6 +1346,7 @@ void yc_ev_turn_ended(yc_thread *t, const char *stop, const char *error) {
     }
     t->pending = 0;
     if (t->turn_started_ms > 0) t->last_turn_secs = (int)((now_ms() - t->turn_started_ms + 500) / 1000);   /* J60: its report's card */
+    if (t->turn_open) { t->turn_open = 0; if (t->id > 0) yc_store_set_turn_open(t->id, 0); }   /* J50: ended (done, failed or stopped) */
     t->turn_started_ms = 0;
     yc_emit_summary(t);
     if (!error) t->limit_until = 0;   /* a limit said but the turn went well: nothing to go on with */

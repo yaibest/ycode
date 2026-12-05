@@ -60,12 +60,30 @@
 
 **开工时先验证**：Claude 续接一个最后是“调用了工具、没有结果”的会话时怎么样（会不会补一个错误结果、会不会报错）；Codex `thread/resume` 一个有未完成轮次的线程，返回的 turn 状态是什么；ACP 的 `session/load` 同样情况。
 
+**开工前的验证（12-05，第 12 批第 3 步）**：三种 CLI 都用真实的跑过。做法：让它跑一个要一分钟的命令（`ping -c 60 127.0.0.1`；Claude 2.1.319 会直接拦下单独的 `sleep 60`），命令在跑时 `kill -9` 整个进程组，再接回会话，发“Continue where you left off. The app was restarted: tools that were running were cut off… just reply RESUMED”。
+
+| CLI | 接回 | 结果 |
+|---|---|---|
+| Claude Code 2.1.319（haiku，low） | `--resume=<id>`，会话最后是没有结果的 `tool_use` | 同一个会话 id，没有报错，CLI 自己处理了那个没结果的调用，答 RESUMED |
+| Codex 0.172（app-server，gpt-6-luna，第二个档案 `~/.codex-yu1`：默认档案的供应商对所有模型都回 429） | `thread/resume` | 被切断的那一轮在 `turns` 里是 `interrupted`，里面只有用户消息、没有那条命令；新的 `turn/start` 正常，答 RESUMED |
+| omp（ACP，`openai-codex/gpt-5.6-luna`，thinking off） | 声明了 `loadSession` 和 `session/resume`，用 `session/resume` | 接回成功，新的 `session/prompt` 以 `end_turn` 结束，答 RESUMED |
+
+所以“继续”= 照常恢复会话、发一条说明，三种都不用退到“重启会话”；接不回时 G3 照旧兜底。Codex 自己会把那一轮标成 `interrupted`，ycode 不靠它（另两种没有），用自己的 `turn_open`。
+
 **12-05 补**：
 
 - **前提是 J59**。不先修，“继续”会用错的模式和模型恢复；如果是被调度的子会话，还会越过 G45 的权限上限。
 - **`turn_open` 的写入时机**：在这一轮的用户条目落盘时写，不等 agent 开始。拍 checkpoint 期间退出也算中断，说明写“还没开始”。agent 自己开的一轮（G11 的 `yc_ev_turn_unasked`）也写。
 - **续不上会话时的口吻**：继续时如果续不上，会走 G3 改成重启会话。`cmd_prompt` 现在按“已换给”和“已回到这里”两种说明选口吻，再加第三种“会话丢失”，前言写“同一个 agent，原来的会话打不开了，在新会话里接着做”。G3 自己（不经过“继续”）也用这个口吻，现在用的是“换了 agent”。
 - **ACP 重启会话时重新给背景**：G3 在 ACP 上走 `open_session`，不经过“第一条消息”那条路。要确认背景（J2）也拼上了，自测里断言。
+
+**J50、J56 的实现（12-05，第 12 批第 3 步）**：实现说明在 `docs/agents-session.md` 的“ycode 退出时被中断的一轮”。和上面不同的地方，以这里为准：
+
+- 不点“继续”、直接发下一条消息（人或主会话的 `send_to_thread`）也算继续：那条消息前面附一段说明（app 重启过、工具被切断、审批过期），只附一次。所以主会话不一定要发 “continue” 这个词。
+- “继续”在对话里是 ycode 的卡片（J60 的种类 `continue`），不是一条普通说明。
+- 记“当时在做什么”不另外查库：读入条目时 `stale_fix` 已把那一轮在跑的工具标“跳过”、审批标“过期”，从这两种里找。
+- 顺带修了窗口在新 core 下留着旧条目的问题（版本从 1 重数，旧的赢了）：被中断时等着的审批原来一直画成能点。
+- **自动化那一部分没做**，排到第 5 步（和自动模式一起改 bot 对话框）。
 
 ## J51 自动模式：由 ycode 代为同意
 

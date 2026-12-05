@@ -1738,8 +1738,14 @@ void model_apply(yc_msg *m) {
         break;
     }
     case EV_RES: ui_res_apply(m); break;
-    case EV_HELLO:
+    case EV_HELLO: {
+        uint64_t was = ui_res_epoch();
         ui_res_apply(m);
+        /* J50: a new core counts its items' versions from 1 again: what this window holds of before keeps its content but
+         * not its version, or the new core's (an approval it found expired, a tool it found cut off) would lose to it */
+        if (was && m->ver != was)
+            for (int i = 0; i < M.nthreads; i++)
+                for (int k = 0; k < M.threads[i]->nitems; k++) M.threads[i]->items[k].ver = 0;
         /* a core that worked on with no window (it ran before this one came): said once, the first time */
         if (m->i3 > 0 && yc_link_state() != YC_LINK_LOCAL && !ui_pref(PREF_BG_TOLD)) {
             yc_replace(&M.toast_text, TR(app_background_note));
@@ -1747,6 +1753,7 @@ void model_apply(yc_msg *m) {
             ui_pref_set(PREF_BG_TOLD, 1);
         }
         break;
+    }
     case EV_CHECKPOINTS: {
         ui_thread *t = model_thread(m->thread);
         if (t) { t->turns = m->i1; t->can_revert = (m->i2 & YC_REVERT_NATIVE) != 0; t->can_restart = (m->i2 & YC_REVERT_FRESH) != 0; t->handoff_turn = m->i3; }

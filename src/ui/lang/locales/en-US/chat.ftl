@@ -260,3 +260,7 @@ chat-card-less-text = Show less
 chat-card-cut = Cut here ({ $size } in all): its conversation has the rest
 chat-card-raw = What the agent was sent
 chat-card-open-from = Open “{ $name }”
+chat-card-continue = Go on after a restart
+chat-card-interrupted = Cut off when ycode quit
+# J50: under the note of a turn cut off when ycode quit
+chat-continue = Continue

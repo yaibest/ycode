@@ -184,6 +184,11 @@ typedef struct yc_thread {
     bool cap_wait;                         /* G46: its message waits in its queue for an agent to end (agents.startedAtOnce) */
     int last_end;                          /* G43: how its last turn ended: YC_END_* (mcp.c's reports) */
     int last_turn_secs;                    /* J60: how long its last turn took (s), for its report's card; 0 not known */
+    int turn_open;                         /* J50: the turn going, kept in its row as it begins and ends: one found at start
+                                            * was cut off when the app went */
+    bool interrupted;                      /* J50: found so at start (its note shown), until it goes on: its next message tells
+                                            * the agent, its queue waits for that */
+    int chain_saved;                       /* J56: the chain's state as last written (chain_save), -1 not yet */
     char mcp_tok[33];                      /* its token for ycode's MCP service (mcp.c), "" none yet */
     char *agent_next, *agent_next_model;   /* G20: the agent (and model) chosen for the next message, switched to when it is sent */
     char *agent_next_config;               /* the choices for that agent (JSON {id: value}), its session's start takes them; NULL none */
@@ -593,6 +598,9 @@ typedef struct {
 #define YC_CARD_TASK "task"
 #define YC_CARD_MORE "more"
 #define YC_CARD_TAKEN "taken"
+#define YC_CARD_CONTINUE "continue"         /* J50: ycode's word to go on after the app went (no thread it is from) */
+#define YC_CARD_INTERRUPTED "interrupted"   /* J50: a thread it drives was cut off when the app went */
+void yc_chain_save(yc_thread *t);   /* J56: the chain's state into its row, when it changed */
 char *yc_card_json(const yc_card *c, size_t base);   /* J60: one card, a JSON object; base added to body_at (a merged message) */
 void yc_queue_report(yc_thread *t, const char *text, const yc_card *card);   /* card NULL: none (the text alone) */   /* core.c, G41: a report for the thread into its queue, merged, started when idle */
 enum { YC_END_DONE = 0, YC_END_ERROR, YC_END_STOPPED };

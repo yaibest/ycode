@@ -1639,6 +1639,10 @@ static void compact_item(cui_ctx *ui, const ui_item *it) {
 #define SENT_MAX_H 320.0f
 static void info_item(cui_ctx *ui, ui_thread *t, ui_item *it, const char *text) {
     kit_text(ui, yc_tr_core_rot(text), .small = true, .tone = KIT_TONE_DIM, .fill = true);
+    if (it->title && !strcmp(it->title, "interrupted")) {   /* J50: cut off when the app went; "Continue" while nothing came after */
+        if (t->nitems && t->items[t->nitems - 1].seq == it->seq && kit_link(ui, "continue", TR(chat_continue))) ui_cmd(CMD_CONTINUE, 0, t->id, NULL, NULL, 0, 0);
+        return;
+    }
     if (it->title && !strncmp(it->title, "direct:", 7)) {   /* J12: a named role the agent did not send it to */
         if (kit_link(ui, "direct", TR(chat_send_direct))) ui_cmd(CMD_DIRECT, 0, t->id, it->title + 7, it->output, 0, 0);
         return;

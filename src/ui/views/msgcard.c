@@ -92,13 +92,16 @@ static void card_who(const yc_card_view *c, char *name, size_t cap, kit_avatar *
     *has_av = false;
     if (r) { snprintf(name, cap, "%s", r->name); ui_role_kit_avatar(r, av); *has_av = true; }
     else if (a && a->name) snprintf(name, cap, "%s", a->name);
-    else snprintf(name, cap, "%s", c->title[0] ? c->title : c->agent);
+    else if (c->title[0] || c->agent[0]) snprintf(name, cap, "%s", c->title[0] ? c->title : c->agent);
+    else snprintf(name, cap, "ycode");   /* (J50's "continue": from ycode itself) */
 }
 
 static const char *kind_label(const yc_card_view *c) {
     if (!strcmp(c->kind, "task")) return TR(chat_card_task);
     if (!strcmp(c->kind, "more")) return TR(chat_card_more);
     if (!strcmp(c->kind, "taken")) return TR(chat_card_taken);
+    if (!strcmp(c->kind, "continue")) return TR(chat_card_continue);
+    if (!strcmp(c->kind, "interrupted")) return TR(chat_card_interrupted);
     return TR(chat_card_report);
 }
 

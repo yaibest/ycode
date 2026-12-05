@@ -227,6 +227,8 @@ enum {
     CMD_BG_STOP,           /* thread, s1 a background task's id (EV_SUMMARY's lines; one marked stoppable): stopped by its agent (F5) */
     CMD_BYE,               /* batch 11: the window goes (closed, not crashed); its connection ends after it (core/clients.c) */
     CMD_RAISE,             /* batch 11: s1 as EV_RAISE's: the windows connected are asked to come to the front */
+    CMD_CONTINUE,          /* batch 12 J50: thread, cut off when ycode quit: its session resumed and told to go on */
+    CMD_INTERRUPTED,       /* batch 12 J50, the core's own (deferred until its items are in): a thread found cut off at start */
     /* new kinds go at the end (both enums): a core and a client of different builds number them the same (YC_PROTO_VERSION) */
 };
 

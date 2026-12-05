@@ -4,7 +4,22 @@
 
 ## 排队和插话
 
-- **运行中的会话**（`research/ycode-竞品差距与借鉴.html` 第 4 节，2026-11-27）：agent 运行时发的消息默认排到这一轮之后（`PREF_FOLLOWUP`，⌘↵ 用另一种；CUI 的 `cui_composer_opts.send_while_busy` 和 `CUI_COMPOSER_ALT`），也可以插进正在进行的这一轮（`CMD_PROMPT` 的 i1 为 1；驱动的 `steer`：Claude 在这一轮进行中再写一条 user 消息，实测会被这一轮读到；Codex 用 `turn/steer`，带 `expectedTurnId`，这一轮已结束时返回错误，`yc_ev_steer_failed` 改为排到队首；ACP 不能，照样排队；“/”命令不插话）。插进去的是条目种类 `IT_STEER`（不算新的一轮）。队列在 core（每线程最多 `YC_QUEUE` 条，存在 threads 行的 `queue` 列），`EV_QUEUE` 发给 UI，对话末尾画成带编辑 / 删除 / 立即发送的气泡；一轮正常结束自动发下一条，停止或出错后暂停（重启后也暂停），按“继续”（`CMD_QUEUE` 的 `YC_QUEUE_RESUME`）。
+- **运行中的会话**（`research/ycode-竞品差距与借鉴.html` 第 4 节，2026-11-27）：agent 运行时发的消息默认排到这一轮之后（`PREF_FOLLOWUP`，⌘↵ 用另一种；CUI 的 `cui_composer_opts.send_while_busy` 和 `CUI_COMPOSER_ALT`），也可以插进正在进行的这一轮（`CMD_PROMPT` 的 i1 为 1；驱动的 `steer`：Claude 在这一轮进行中再写一条 user 消息，实测会被这一轮读到；Codex 用 `turn/steer`，带 `expectedTurnId`，这一轮已结束时返回错误，`yc_ev_steer_failed` 改为排到队首；ACP 不能，照样排队；“/”命令不插话）。插进去的是条目种类 `IT_STEER`（不算新的一轮）。队列在 core（每线程最多 `YC_QUEUE` 条，存在 threads 行的 `queue` 列），`EV_QUEUE` 发给 UI，对话末尾画成带编辑 / 删除 / 立即发送的气泡；一轮正常结束自动发下一条，停止或出错后暂停，按“继续”（`CMD_QUEUE` 的 `YC_QUEUE_RESUME`）。重启后：2026-12-05 起（J50、J56）只在“人停过、出错过”（`threads.queue_held`）或这一轮被中断时还暂停，其余的在环境就绪后照常发（以前一律暂停）。
+
+## ycode 退出时被中断的一轮（J50、J56，第 12 批第 3 步，2026-12-05）
+
+- **记下来**：一轮开始时（`cmd_prompt` 的 `t->turn++`，agent 自己开的一轮在 `yc_ev_turn_unasked`）把轮次号写进 `threads.turn_open`（schema 28），结束时（完成、出错、停止，`yc_ev_turn_ended`）清掉；都是小写入。退出程序时三个驱动都不结束这一轮（`CORE.quitting`），所以正常退出和崩溃一样留着它。只记顶层会话（子 agent 的线程不记）。
+- **启动时**：环境就绪后（`env_arrived` 末尾的 `restart_chain`，一次）对 `turn_open` 不为 0 的会话发内部命令 `CMD_INTERRUPTED`，它要条目，所以先读进来（`yc_thread_defer`；读入时 `stale_fix` 已把当时在跑的工具标成“跳过”、没答的审批标成“过期”）。`interrupted_found`：
+  - 从这一轮的条目里找“跳过”的工具和“过期”的审批，加一条说明（`IT_INFO`，`title` 是 `interrupted`；`core-turn-interrupted` / `-tool` / `-ask`），会话标成 `interrupted`，队列暂停；
+  - 是被调度的（`driven`，没关报告）：给发起它的会话排一条报告（卡片种类 `interrupted`，英文写明当时在做什么、“要它接着做就 `send_to_thread` 它 continue，不要了就 `stop_thread` 或告诉人”），由主会话决定；
+  - 再重启一次时，如果最后一条已经是这条说明，不再加。
+  - 其余的会话：队列里有东西又不该暂停的，环境就绪后照常发；`cap_wait` 的照常等名额。
+- **继续**：说明下面的“继续”（只在它还是最后一条时出现，`chat.c` 的 `info_item`）发 `CMD_CONTINUE`：用平常的路恢复会话，发 `YC_CONTINUE_TEXT`（“Continue where you left off. The app was restarted…”），对话里是一张 ycode 的卡片（种类 `continue`），不是人的话；这一轮结束后队列照常发。人或主会话（`send_to_thread`）不点“继续”而直接发消息也行：那条消息前面会附上 `YC_CONTINUE_NOTICE`（说明 app 重启过、工具被切断、审批过期），只附一次。
+- **链状态落盘**（J56）：`queue_held`、`report_quiet`（`notify: false` 和接管）、`driven_turns`、`cap_wait` 进 threads 行（schema 28），`yc_chain_save` 在它们变的地方（`queue_emit` 的末尾、接管、`send_to_thread`、人说话、等名额）写，值没变不写；启动时读回。
+- **窗口里旧条目的版本**：新的 core 的条目版本从 1 重新数，窗口里先前读过的条目版本更大，新 core 读入时改成“过期”的审批因此一直画成还能点的样子（RESTARTCHAIN 的截图里看到的）。现在 `EV_HELLO` 换了 epoch 时，窗口把手里条目的版本清零（内容留着，不出空白），新的页一来就换上。
+- **真实 CLI 核过**（开工前，见 `docs/design/roles/chain.md` J50）：Claude Code、Codex（app-server）、omp（ACP）被切断在工具调用中间后都能照常接回、继续。
+- **自测 RESTARTCHAIN**（第 10 组，socket）：mock Claude 开一个子会话（mock ACP，等审批），人自己的会话也在等审批，杀掉 core。新 core 上：两个都有中断说明、审批画成已过期、主会话收到“被中断”的卡片；人点“继续”，mock ACP 记着是恢复的会话、收到继续的话；子会话继续后做完，主会话收到它的报告（截图 `interrupted-note`）。
+- **没做（排到第 5 步）**：自动化跑到一半被中断的那次运行（bot 的“重启后继续没做完的运行”开关、运行记录写“中断后继续 / 中断，没有继续”）。它要改 bot 对话框，和第 5 步的“自动模式”放在一起做；在那之前照旧标“不知道结果”。
 
 ## 停止和强制停止
 

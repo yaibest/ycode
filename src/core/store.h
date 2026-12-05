@@ -43,6 +43,10 @@ typedef struct {
     const char *role;             /* the role it runs as (schema 21, batch 8), NULL none */
     int64_t driven;               /* the thread that drives it (schema 22, batch 8 J15), 0 the person's own */
     const char *config_now;       /* the options in effect when its agent last said, JSON {id: value} (schema 27, J59) */
+    int turn_open;                /* the turn going when the app last went, 0 none (schema 28, J50) */
+    bool queue_held, report_quiet;   /* J56: its queue waits for the person; its turns' ends not reported */
+    int driven_turns;             /* J56: turns its driver sent since the person last spoke */
+    bool cap_wait;                /* J56: waits for room among the agents at work (G46) */
 } yc_thread_row;
 
 /* a worktree ycode registered (schema 11; docs/design/worktree/model-create.md). state: YC_WT_* (proto/msg.h) */
@@ -132,6 +136,8 @@ void yc_store_set_handoff(int64_t thread, int turn);
 void yc_store_set_parked(int64_t thread, int handoff_from, const char *parked);   /* the switch's sessions left, the handoff to come */
 void yc_store_set_want(int64_t thread, const char *want_config);   /* NULL: none */
 void yc_store_set_config_now(int64_t thread, const char *config_now);   /* J59; NULL: none */
+void yc_store_set_turn_open(int64_t thread, int turn);   /* J50: 0 none */
+void yc_store_set_chain(int64_t thread, bool held, bool quiet, int driven_turns, bool cap_wait);   /* J56 */
 int64_t yc_store_wt_add(int64_t project, const char *path, const char *branch, int state);   /* its id (a path registered before: reused) */
 void yc_store_wt_set(int64_t id, int state, int step, const char *base_ref, const char *base_oid);   /* NULL: kept */
 bool yc_store_wt_get(int64_t id, yc_wt_row *out);

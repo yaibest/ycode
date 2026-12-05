@@ -85,6 +85,9 @@ def run_prompt(rid, sid, text):
         update(sid, {"sessionUpdate": "agent_message_chunk", "messageId": uuid.uuid4().hex,
                      "content": {"type": "text", "text": "ycode tools: " + (", ".join(names) if names else "none")}})
         send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}}); return
+    if "Continue where you left off" in text or "the app was restarted while you were working" in text:   # J50: on with it, at once
+        update(sid, {"sessionUpdate": "agent_message_chunk", "messageId": uuid.uuid4().hex, "content": {"type": "text", "text": "Went on."}})
+        send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}}); return
     if re.search(r"\bquick\b", text):   # an answer alone, no tool and no permission asked (a bot's automation's run)
         quick = "Done quickly."
         if "rich markdown" in text:   # J60: a report's body as markdown (a heading, a list, code, a table), a second of work

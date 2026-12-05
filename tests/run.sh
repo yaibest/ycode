@@ -1375,6 +1375,9 @@ pid_alive "$bg_pid" && { echo "FAIL  socket: quit completely left the core"; pid
 sock "the core killed and back" COREDIE "selftest: coredie down=1 back=1 works=1"
 # batch 12 J59: the options a session runs with (Claude plan + small, Codex untrusted) kept through the core killed and, for
 # Claude, its stored session lost then (started new, G3); an ACP session's first message after the options it was asked
+# batch 12 J50, J56: a driven child and a thread of the person's own, both waiting for an approval, the core killed: each
+# shows it was cut off (Continue), the driver is told, Continue resumes the session, the child's end is reported (shot interrupted-note)
+sock "turns cut off by a killed core: said, told, gone on with" RESTARTCHAIN "selftest: restartchain noted=1 own_noted=1 expired=1 told=1 resumed=1 reported=1"
 sock "options kept through a killed core and a lost session" KEEPOPTS "selftest: keepopts claude=1 lost=1 codex=1 acp_order=1 acp_model=1"
 # the core killed, and the window's next one ends at once (it lost the lock to a core still ending, as a retiring
 # one does): the window starts another, and is back

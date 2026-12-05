@@ -256,3 +256,6 @@ core-wt-bare = 裸仓库
 core-wt-linked = 本身就是工作树：从主文件夹建
 core-wt-not-repo = 不是 git 仓库
 core-wt-no-commit = 还没有可以开始的提交
+core-turn-interrupted = 这一轮在 ycode 退出时被中断了。
+core-turn-interrupted-tool = 这一轮在 ycode 退出时被中断了，当时在执行 { $a }。
+core-turn-interrupted-ask = 这一轮在 ycode 退出时被中断了，当时在等你批准：{ $a }（已过期）。

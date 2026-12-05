@@ -246,10 +246,26 @@ static void queue_emit(yc_thread *t) {
     m->i1 = t->queue_held;
     yc_emit(m);
     yyjson_mut_doc_free(d);
+    yc_chain_save(t);
+}
+
+/* J56: what the dispatch chain keeps of a thread in memory, into its row when it changed (a small write) */
+void yc_chain_save(yc_thread *t) {
+    if (t->id <= 0) return;
+    int packed = (t->queue_held ? 1 : 0) | (t->report_quiet ? 2 : 0) | (t->cap_wait ? 4 : 0) | (t->driven_turns & 0xffff) << 3;
+    if (packed == t->chain_saved) return;
+    t->chain_saved = packed;
+    yc_store_set_chain(t->id, t->queue_held, t->report_quiet, t->driven_turns, t->cap_wait);
 }
 
 static int msg_from;            /* YC_FROM_*: who the message cmd_message or cmd_prompt takes now is from (the person's by default) */
 static const char *msg_cards;   /* J60: its cards (a JSON array) when it comes from another thread, NULL the person's own */
+static bool continuing;         /* J50: the message cmd_prompt takes now is "continue" itself (no notice put before it) */
+/* J50: what an agent cut off when the app went is told, with "continue" or before the next message (agent-facing: English) */
+#define YC_CONTINUE_NOTICE "[From ycode: the app was restarted while you were working. Tools that were running were cut off, and " \
+                           "approvals asked then have expired; ask again if you still need them.]"
+#define YC_CONTINUE_TEXT "Continue where you left off. The app was restarted: tools that were running were cut off, and approvals " \
+                         "asked then have expired; ask again if you still need them."
 static bool queue_add(yc_thread *t, const char *text, const char *files, bool front) {
     if (t->nqueue == YC_QUEUE) { yc_toast(YC_T("core-queue-full"), 0); return false; }
     int k = front ? 0 : t->nqueue;
@@ -394,7 +410,7 @@ static void on_queue(uv_timer_t *h) {
     (void)h;
     for (yc_thread *t = CORE.threads; t; t = t->next) {
         if (t->queue_due) { t->queue_due = false; if (!t->queue_held) queue_start(t); }
-        else if (t->cap_wait && !turn_runs(t)) { t->cap_wait = false; queue_start(t); }   /* G46: room now, or waits again */
+        else if (t->cap_wait && !turn_runs(t)) { t->cap_wait = false; yc_chain_save(t); queue_start(t); }   /* G46: room now, or waits again */
     }
 }
 
@@ -528,6 +544,7 @@ static void direct_dispatch(yc_thread *t, const char *who, const char *text) {
     free(choices);
     if (!c) return;
     c->report_quiet = true;
+    yc_chain_save(c);
     yc_emit_thread(c);   /* (its origin, set after it was first sent) */
     char *note = yc_t("core-named-sent-direct", named_name(who), NULL);
     yc_add_note(t, IT_INFO, note);
@@ -561,12 +578,13 @@ bool yc_thread_named(const yc_thread *t, const char *who) {
 
 /* the person spoke in t: the threads it drives may be sent more again (J17) */
 static void person_spoke(yc_thread *t) {
-    for (yc_thread *x = CORE.threads; x; x = x->next) if (x->driven == t->id) x->driven_turns = 0;
+    for (yc_thread *x = CORE.threads; x; x = x->next) if (x->driven == t->id && x->driven_turns) { x->driven_turns = 0; yc_chain_save(x); }
 }
 
 /* J16: false when it may not be sent more (the cap: the driver told, the thread is not touched) */
 void yc_driven_send(yc_thread *t, const char *text, bool want_steer) {
     t->driven_turns++;
+    yc_chain_save(t);
     yc_card c = { .kind = YC_CARD_MORE, .from = yc_thread_get(t->driven), .end = -1, .files = -1, .body_len = strlen(text) };
     char *one = yc_card_json(&c, 0), *arr = yc_printf("[%s]", one);   /* J60: from the thread that drives it */
     msg_from = YC_FROM_AGENT;
@@ -589,6 +607,7 @@ static void take_over(yc_thread *t) {
     t->driven = 0;
     t->driven_turns = 0;
     t->report_quiet = true;
+    yc_chain_save(t);
     yc_store_set_driven(t->id, 0);
     if (was) {
         char *text = yc_printf("The person took over thread %lld (\"%s\"): it does not report to you any more, and send_to_thread "
@@ -1173,7 +1192,7 @@ static void cmd_prompt(yc_thread *t, const char *text, const char *files_json) {
     if (t->status == TH_RUNNING || t->status == TH_STARTING) { yc_toast(YC_T("core-agent-busy"), 0); return; }
     int at_once = yc_setting_int("agents.startedAtOnce", STARTED_AT_ONCE);
     if (t->origin > 0 && at_once > 0 && agents_working() >= at_once) {   /* G46: it waits for room, first in its queue */
-        if (queue_add(t, text, files_json, true)) t->cap_wait = true;
+        if (queue_add(t, text, files_json, true)) { t->cap_wait = true; yc_chain_save(t); }
         return;
     }
     agent_next_apply(t);   /* G20: a switch chosen happens now */
@@ -1222,6 +1241,14 @@ static void cmd_prompt(yc_thread *t, const char *text, const char *files_json) {
         free(t->named_note);
         t->named_note = NULL;
     }
+    if (t->interrupted) {   /* J50: the first message after the app went: the agent told what happened first */
+        t->interrupted = false;
+        if (!continuing) {
+            char *with = yc_printf("%s\n\n%s", YC_CONTINUE_NOTICE, p->text);
+            free(p->text);
+            p->text = with;
+        }
+    }
     yc_files_parse(files_json, &p->files);
     yc_item *u = yc_item_new(t, IT_USER);
     yc_buf_puts(&u->text, text);
@@ -1240,6 +1267,7 @@ static void cmd_prompt(yc_thread *t, const char *text, const char *files_json) {
     }
     t->text_seq = t->thought_seq = t->plan_seq = -1;
     t->turn++;
+    if (!t->parent && t->id > 0) { t->turn_open = t->turn; yc_store_set_turn_open(t->id, t->turn); }   /* J50 */
     t->turn_from = prompt_is_report ? YC_FROM_AGENT : msg_from;
     t->counts_dirty = true;
     yc_set_status(t, TH_STARTING);
@@ -1494,6 +1522,79 @@ static void cmd_quit(void) {
 static void handle(yc_msg *m);
 
 /* A command, as its client's: what it causes goes back to that client (sched.h yc_requester, proto/route.h) */
+/* ---- J50: a turn cut off when the app went: found at start, said, and gone on with ---- */
+
+/* its items are in (stale_fix has made the tool that ran "skipped" and the question asked "expired"): what it was doing, a
+ * note with "Continue" (chat.c), its queue held for that; the thread driving it told (a report: it decides). Said once: a
+ * second restart before it went on finds the note already its last item */
+static void interrupted_found(yc_thread *t) {
+    if (!t->turn_open || t->interrupted) return;
+    t->interrupted = true;
+    t->queue_held = true;
+    if (t->nqueue) queue_emit(t); else yc_chain_save(t);
+    const yc_item *last = t->nitems ? &t->items[t->nitems - 1] : NULL;
+    if (last && last->kind == IT_INFO && last->title && !strcmp(last->title, "interrupted")) return;
+    int users = -1;
+    for (int i = 0; i < t->nitems; i++) if (t->items[i].kind == IT_USER) users = i;
+    const char *tool = NULL, *ask = NULL;
+    for (int i = users + 1; i < t->nitems; i++) {
+        const yc_item *it = &t->items[i];
+        if (it->kind == IT_TOOL && it->status == TS_SKIPPED && it->title) tool = it->title;
+        if (it->kind == IT_PERMISSION && it->resolved == 2 && it->title) ask = it->title;
+    }
+    char *note = ask ? yc_t("core-turn-interrupted-ask", ask, NULL) : tool ? yc_t("core-turn-interrupted-tool", tool, NULL) : yc_t("core-turn-interrupted", NULL, NULL);
+    yc_item *n = yc_item_new(t, IT_INFO);
+    n->title = yc_strdup("interrupted");
+    yc_buf_puts(&n->text, note);
+    yc_item_emit(t, n);
+    yc_item_save(t, n);
+    free(note);
+    yc_thread *d = t->driven > 0 && !t->report_quiet ? yc_thread_get(t->driven) : NULL;
+    if (d) {
+        char *doing = ask ? yc_printf(" (it was waiting for an approval: %s)", ask) : tool ? yc_printf(" (it was running: %s)", tool) : yc_strdup("");
+        char *text = yc_printf("[A report from ycode: thread %lld (\"%s\"), which you started, was cut off when ycode quit%s. It is not a "
+                               "message of the person.] To have it go on, send_to_thread it \"continue\"; if it is not needed, stop_thread "
+                               "it, or tell the person.", (long long)t->id, t->title ? t->title : "", doing);
+        yc_card c = { .kind = YC_CARD_INTERRUPTED, .from = t, .end = -1, .files = -1 };
+        yc_queue_report(d, text, &c);
+        free(text);
+        free(doing);
+    }
+}
+
+/* "Continue" (the note's, or the person's): its session resumed as any next message's, told to go on; what waited after */
+static void continue_turn(yc_thread *t) {
+    if (!t->interrupted) return;
+    if (turn_runs(t)) return;
+    yc_card c = { .kind = YC_CARD_CONTINUE, .end = -1, .files = -1, .body_len = strlen(YC_CONTINUE_TEXT) };
+    char *one = yc_card_json(&c, 0), *arr = yc_printf("[%s]", one);
+    msg_cards = arr;
+    continuing = true;
+    cmd_message(t, YC_CONTINUE_TEXT, NULL, false);
+    continuing = false;
+    msg_cards = NULL;
+    free(arr);
+    free(one);
+}
+
+/* once, when the environment is here (agents may start): the turns cut off found (their items read first), and what
+ * waited in the queues of the others goes on (a person's stop or a failure still holds it: J50) */
+static void restart_chain(void) {
+    static bool done;
+    if (done) return;
+    done = true;
+    for (yc_thread *t = CORE.threads; t; t = t->next) {
+        if (t->parent || t->id <= 0) continue;
+        if (t->turn_open) {
+            yc_msg *m = yc_msg_new(CMD_INTERRUPTED);
+            m->thread = t->id;
+            yc_core_handle(m);
+            yc_msg_free(m);
+        } else if (t->nqueue && !t->queue_held) { t->queue_due = true; uv_timer_start(&queue_timer, on_queue, 0, 0); }
+        else if (t->cap_wait) uv_timer_start(&queue_timer, on_queue, 0, 0);
+    }
+}
+
 void yc_core_handle(yc_msg *m) {
     uint32_t was = yc_requester;
     yc_requester = m->from;
@@ -1506,7 +1607,8 @@ static void handle(yc_msg *m) {
      * terminals) name its root (msg.h), whose folder is yc_root_path's */
     yc_thread *t = m->thread > 0 ? yc_thread_get(m->thread) : NULL;
     const char *folder = m->thread > 0 ? yc_root_path(m->thread) : NULL;
-    if (t && !t->loaded && (m->kind == CMD_PROMPT || m->kind == CMD_REVERT || m->kind == CMD_SET_AGENT || m->kind == CMD_EXPORT_THREAD)) { yc_thread_defer(t, m); return; }   /* they need its items */
+    if (t && !t->loaded && (m->kind == CMD_PROMPT || m->kind == CMD_REVERT || m->kind == CMD_SET_AGENT || m->kind == CMD_EXPORT_THREAD ||
+                               m->kind == CMD_CONTINUE || m->kind == CMD_INTERRUPTED)) { yc_thread_defer(t, m); return; }   /* they need its items */
     switch (m->kind) {
     case CMD_ADD_PROJECT: cmd_add_project(m->s1); break;
     case CMD_REMOVE_PROJECT:
@@ -1557,6 +1659,8 @@ static void handle(yc_msg *m) {
     case CMD_QUEUE: if (t && t->driven) { yc_toast(YC_T("core-thread-driven"), 0); break; } if (t) cmd_queue(t, m->i1, m->seq, m->s1); break;
     case CMD_TAKEOVER: if (t) take_over(t); break;   /* J18 */
     case CMD_DIRECT: if (t && m->s1) direct_dispatch(t, m->s1, m->s2); break;   /* J12: "send it to X directly" */
+    case CMD_CONTINUE: if (t) continue_turn(t); break;   /* J50 */
+    case CMD_INTERRUPTED: if (t) interrupted_found(t); break;   /* J50: (deferred at start until its items were in) */
     case CMD_SKILL:   /* J31; J32 turned on or off */
         if (m->i1 == YC_SKILL_ENABLE) yc_skill_enable(m->s1, m->i2 != 0);
         else yc_skill_command(m->i1, m->s1, m->s2, m->i2, (int64_t)m->ver);
@@ -1703,6 +1807,7 @@ static void env_arrived(void) {
     }
     ENV.held = ENV.held_tail = NULL;
     ENV.nheld = 0;
+    restart_chain();
 }
 
 /* V11: the shell answered after the kept environment was used: what depends on it again, when it differs (an agent
@@ -1816,7 +1921,12 @@ static void load_thread(void *u, const yc_thread_row *r) {
         t->nqueue++;
     }
     yyjson_doc_free(qd);
-    t->queue_held = t->nqueue > 0;
+    t->turn_open = r->turn_open;   /* J50: not 0, cut off when the app went (restart_chain) */
+    t->queue_held = t->nqueue > 0 && (r->queue_held || r->turn_open);   /* J50: only when the person stopped it, it failed, or it was cut off */
+    t->report_quiet = r->report_quiet;   /* J56 */
+    t->driven_turns = r->driven_turns;
+    t->cap_wait = r->cap_wait;
+    t->chain_saved = -1;
     t->pinned = r->pinned;
     t->archived = r->archived;
     t->snooze_until = r->snooze_until;

@@ -200,3 +200,6 @@ chat-card-less-text = 收起
 chat-card-cut = 只显示到这里（全文 { $size }），其余在它的会话里
 chat-card-raw = 发给 agent 的原文
 chat-card-open-from = 打开“{ $name }”
+chat-card-continue = 重启后继续
+chat-card-interrupted = ycode 退出时被中断
+chat-continue = 继续

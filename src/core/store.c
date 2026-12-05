@@ -316,7 +316,18 @@ static void migrate(void) {
         "ALTER TABLE threads ADD COLUMN config_now TEXT",
         "PRAGMA user_version = 27",
     };
-    if (user_version() < 27) migrate_to(27, to27, sizeof to27 / sizeof to27[0]);
+    if (user_version() < 27 && !migrate_to(27, to27, sizeof to27 / sizeof to27[0])) return;
+    /* 28 (batch 12 J50, J56): the turn open when the app went (0 none: it ended), and the dispatch chain's state that was
+     * only in memory: its queue held, its reports off, the turns its driver sent, waiting for room */
+    static const char *const to28[] = {
+        "ALTER TABLE threads ADD COLUMN turn_open INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE threads ADD COLUMN queue_held INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE threads ADD COLUMN report_quiet INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE threads ADD COLUMN driven_turns INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE threads ADD COLUMN cap_wait INTEGER NOT NULL DEFAULT 0",
+        "PRAGMA user_version = 28",
+    };
+    if (user_version() < 28) migrate_to(28, to28, sizeof to28 / sizeof to28[0]);
 }
 
 /* C7: a deleted thread's items, YC_PURGE_ROWS at a time (a small write on the loop), then the thread itself (its
@@ -777,7 +788,7 @@ void yc_store_load(const yc_store_load_cb *cb, void *u) {
     while (st && sqlite3_step(st) == SQLITE_ROW) cb->project(u, sqlite3_column_int64(st, 0), col(st, 1), col(st, 2));
     sqlite3_finalize(st);
     st = prep("SELECT id, project_id, title, agent_id, session_id, branch, worktree, updated, turns, items, last_seq, review, usage, parent, parent_seq, queue, pinned, archived, snooze_until, handoff, handoff_from, parked, want_config, worktree_id, refs_ns, agent_next, origin, resume_at, limit_until, limit_item, (SELECT base_oid FROM worktrees WHERE worktrees.id = threads.worktree_id),"
-              " (SELECT state FROM worktrees WHERE worktrees.id = threads.worktree_id), role, driven, config_now FROM threads WHERE deleted = 0"
+              " (SELECT state FROM worktrees WHERE worktrees.id = threads.worktree_id), role, driven, config_now, turn_open, queue_held, report_quiet, driven_turns, cap_wait FROM threads WHERE deleted = 0"
               " ORDER BY updated DESC, id DESC");
     while (st && sqlite3_step(st) == SQLITE_ROW) {
         yc_thread_row r = { sqlite3_column_int64(st, 0), sqlite3_column_int64(st, 1), sqlite3_column_int64(st, 7), col(st, 2), col(st, 3),
@@ -785,7 +796,9 @@ void yc_store_load(const yc_store_load_cb *cb, void *u) {
                             col(st, 11), col(st, 12), sqlite3_column_int64(st, 13), sqlite3_column_int(st, 14), col(st, 15), sqlite3_column_int(st, 16) != 0,
                             sqlite3_column_int(st, 17) != 0, sqlite3_column_int64(st, 18), sqlite3_column_int(st, 19), sqlite3_column_int(st, 20),
                             col(st, 21), col(st, 22), sqlite3_column_int64(st, 23), sqlite3_column_int(st, 31), col(st, 24), col(st, 30), col(st, 25),
-                            sqlite3_column_int64(st, 26), col(st, 27), sqlite3_column_int64(st, 28), sqlite3_column_int(st, 29), col(st, 32), sqlite3_column_int64(st, 33), col(st, 34) };
+                            sqlite3_column_int64(st, 26), col(st, 27), sqlite3_column_int64(st, 28), sqlite3_column_int(st, 29), col(st, 32), sqlite3_column_int64(st, 33), col(st, 34),
+                            sqlite3_column_int(st, 35), sqlite3_column_int(st, 36) != 0, sqlite3_column_int(st, 37) != 0, sqlite3_column_int(st, 38),
+                            sqlite3_column_int(st, 39) != 0 };
         cb->thread(u, &r);
     }
     sqlite3_finalize(st);
@@ -1114,6 +1127,19 @@ void yc_store_set_thread_wt(int64_t thread, int64_t wt) {
 void yc_store_set_want(int64_t thread, const char *want_config) {
     sqlite3_stmt *st = prep_kept("UPDATE threads SET want_config = ? WHERE id = ?");
     bind_text(st, 1, want_config); sqlite3_bind_int64(st, 2, thread);
+    step_kept(st);
+}
+
+void yc_store_set_turn_open(int64_t thread, int turn) {   /* J50: a small write as a turn begins and ends */
+    sqlite3_stmt *st = prep_kept("UPDATE threads SET turn_open = ? WHERE id = ?");
+    sqlite3_bind_int(st, 1, turn); sqlite3_bind_int64(st, 2, thread);
+    step_kept(st);
+}
+
+void yc_store_set_chain(int64_t thread, bool held, bool quiet, int driven_turns, bool cap_wait) {   /* J56 */
+    sqlite3_stmt *st = prep_kept("UPDATE threads SET queue_held = ?, report_quiet = ?, driven_turns = ?, cap_wait = ? WHERE id = ?");
+    sqlite3_bind_int(st, 1, held); sqlite3_bind_int(st, 2, quiet); sqlite3_bind_int(st, 3, driven_turns); sqlite3_bind_int(st, 4, cap_wait);
+    sqlite3_bind_int64(st, 5, thread);
     step_kept(st);
 }
 
