@@ -179,8 +179,9 @@ static void send_user(cl_sess *s, const char *text, const yc_files *files) {
 
 /* ---- config options, in the ACP shape the UI understands ---- */
 
-static void emit_config(yc_thread *t) {
-    cl_sess *s = sess(t);
+/* the options as a session with these choices would report them (mode, model, effort NULL: not chosen; an effort is
+ * shown only when known and the model has levels): a session's, and the catalog's for a draft (catalog.c). malloc'd JSON */
+char *yc_claude_options(const char *models_json, const char *mode, const char *model, const char *effort) {
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *arr = yyjson_mut_arr(d);
     /* modes Claude Code enforces itself */
@@ -191,7 +192,7 @@ static void emit_config(yc_thread *t) {
     yyjson_mut_obj_add_str(d, mo, "name", YC_T("core-mode"));
     yyjson_mut_obj_add_str(d, mo, "category", "mode");
     yyjson_mut_obj_add_str(d, mo, "type", "select");
-    yyjson_mut_obj_add_strcpy(d, mo, "currentValue", s->mode ? s->mode : "default");
+    yyjson_mut_obj_add_strcpy(d, mo, "currentValue", mode ? mode : "default");
     yyjson_mut_val *mopts = yyjson_mut_arr(d);
     for (size_t i = 0; i < sizeof modes / sizeof modes[0]; i++) {
         yyjson_mut_val *o = yyjson_mut_obj(d);
@@ -202,7 +203,7 @@ static void emit_config(yc_thread *t) {
     yyjson_mut_obj_add_val(d, mo, "options", mopts);
     yyjson_mut_arr_append(arr, mo);
     /* models, when initialize listed them */
-    yyjson_doc *md = s->models_json ? yyjson_read(s->models_json, strlen(s->models_json), 0) : NULL;
+    yyjson_doc *md = models_json ? yyjson_read(models_json, strlen(models_json), 0) : NULL;
     yyjson_val *ml = yyjson_doc_get_root(md);
     if (yyjson_arr_size(ml)) {
         yyjson_mut_val *m = yyjson_mut_obj(d);
@@ -212,7 +213,7 @@ static void emit_config(yc_thread *t) {
         yyjson_mut_obj_add_str(d, m, "type", "select");
         /* init names the model resolved ("claude-haiku-5-5"), the list by alias ("haiku"): the entry it
          * resolves to is the current one (an alias of its own before "default") */
-        const char *current = s->model ? s->model : "default";
+        const char *current = model ? model : "default";
         size_t i, n;
         yyjson_val *x;
         bool exact = false;
@@ -253,17 +254,17 @@ static void emit_config(yc_thread *t) {
     size_t i, n;
     yyjson_arr_foreach(ml, i, n, x) {
         const char *v = yc_jstr(x, "value"), *rm = yc_jstr(x, "resolvedModel");
-        const char *want = s->model ? s->model : "default";
+        const char *want = model ? model : "default";
         if ((v && !strcmp(v, want)) || (rm && !strcmp(rm, want))) { cur = x; break; }
     }
     yyjson_val *levels = yyjson_obj_get(cur, "supportedEffortLevels");
-    if (s->effort && yyjson_get_bool(yyjson_obj_get(cur, "supportsEffort")) && yyjson_arr_size(levels)) {
+    if (effort && yyjson_get_bool(yyjson_obj_get(cur, "supportsEffort")) && yyjson_arr_size(levels)) {
         yyjson_mut_val *e = yyjson_mut_obj(d);
         yyjson_mut_obj_add_str(d, e, "id", "thought_level");
         yyjson_mut_obj_add_str(d, e, "name", YC_T("core-thought-level"));
         yyjson_mut_obj_add_str(d, e, "category", "thought_level");
         yyjson_mut_obj_add_str(d, e, "type", "select");
-        yyjson_mut_obj_add_strcpy(d, e, "currentValue", s->effort);
+        yyjson_mut_obj_add_strcpy(d, e, "currentValue", effort);
         yyjson_mut_val *eo = yyjson_mut_arr(d);
         yyjson_arr_foreach(levels, i, n, x) {
             if (!yyjson_is_str(x)) continue;
@@ -280,6 +281,12 @@ static void emit_config(yc_thread *t) {
     yyjson_mut_doc_set_root(d, arr);
     char *json = yyjson_mut_write(d, 0, NULL);
     yyjson_mut_doc_free(d);
+    return json;
+}
+
+static void emit_config(yc_thread *t) {
+    cl_sess *s = sess(t);
+    char *json = yc_claude_options(s->models_json, s->mode, s->model, s->effort);
     yc_ev_config(t, json);
     free(json);
 }
@@ -634,10 +641,12 @@ static void on_control_response(yc_thread *t, yyjson_val *msg) {
     if (yyjson_is_arr(models)) {
         free(s->models_json);
         s->models_json = yyjson_val_write(models, 0, NULL);
+        if (!t->parent) yc_catalog_put(t->agent, s->models_json, NULL, yc_jstr(payload, "claude_code_version"));   /* its catalog, fresh */
         emit_config(t);
         send_control(s, "get_settings", NULL, NULL);   /* the thinking level in effect: not in init */
     }
     const char *effort = yc_jstr(yyjson_obj_get(payload, "applied"), "effort");   /* the get_settings answer */
+    if (effort && !t->parent && !s->effort) yc_catalog_put(t->agent, NULL, effort, NULL);   /* the CLI's own default, none chosen */
     if (effort && (!s->effort || strcmp(effort, s->effort))) { yc_replace(&s->effort, effort); emit_config(t); }
 }
 
@@ -864,6 +873,81 @@ static void on_agent_exit(yc_rpc *r, int64_t status, const char *tail, void *u) 
 }
 
 static const yc_rpc_handlers RPC = { on_message, on_agent_exit };
+
+/* ---- the catalog's probe (catalog.c): the CLI started only to answer initialize (its models, each model's thinking
+ * levels) and get_settings (the level it uses when none is chosen); no message written, so no model is called. None
+ * of the person's settings are read (--setting-sources= ): their SessionStart hook does not run, and no session file
+ * is made (checked with 2.1.319, 2026-12-04; the models are the same with or without them) ---- */
+typedef struct { char *agent; } cl_probe;
+
+static void probe_control(yc_rpc *r, const char *id, const char *subtype) {
+    yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *root = yyjson_mut_obj(d), *req = yyjson_mut_obj(d);
+    yyjson_mut_obj_add_str(d, root, "type", "control_request");
+    yyjson_mut_obj_add_str(d, root, "request_id", id);
+    yyjson_mut_obj_add_str(d, req, "subtype", subtype);
+    yyjson_mut_obj_add_val(d, root, "request", req);
+    yyjson_mut_doc_set_root(d, root);
+    yc_rpc_send(r, d);
+}
+
+static void probe_message(yc_rpc *r, yyjson_val *msg, void *u) {
+    cl_probe *p = u;
+    const char *type = yc_jstr(msg, "type");
+    if (!p || !type || strcmp(type, "control_response")) return;
+    yyjson_val *resp = yyjson_obj_get(msg, "response"), *payload = yyjson_obj_get(resp, "response");
+    const char *rid = yc_jstr(resp, "request_id");
+    if (!rid) return;
+    if (!strcmp(rid, "yc_probe_init")) {
+        yyjson_val *models = yyjson_obj_get(payload, "models");
+        char *json = yyjson_is_arr(models) ? yyjson_val_write(models, 0, NULL) : NULL;
+        if (json) yc_catalog_put(p->agent, json, NULL, yc_jstr(payload, "claude_code_version"));
+        free(json);
+        if (!json) yc_rpc_kill(r);   /* an error, or no models: nothing more to learn */
+    } else if (!strcmp(rid, "yc_probe_set")) {
+        const char *effort = yc_jstr(yyjson_obj_get(payload, "applied"), "effort");
+        if (effort) yc_catalog_put(p->agent, NULL, effort, NULL);
+        yc_rpc_kill(r);   /* done */
+    }
+}
+
+static void probe_exit(yc_rpc *r, int64_t status, const char *tail, void *u) {
+    (void)r; (void)status; (void)tail;
+    cl_probe *p = u;
+    if (p) { free(p->agent); free(p); }
+    yc_catalog_probe_done();
+}
+
+static const yc_rpc_handlers PROBE_RPC = { probe_message, probe_exit, NULL };
+
+bool yc_claude_probe(const yc_agent *a) {
+    char *err = NULL;
+    char **base = a ? yc_agent_argv(a, &err) : NULL;
+    if (!base) { free(err); return false; }
+    char *argv[16];
+    int n = 0;
+    for (int i = 0; base[i] && n < 8; i++) argv[n++] = base[i];
+    argv[n++] = "--output-format=stream-json";
+    argv[n++] = "--input-format=stream-json";
+    argv[n++] = "--verbose";
+    argv[n++] = "--permission-prompt-tool=stdio";
+    argv[n++] = "--setting-sources=";
+    argv[n] = NULL;
+    char *extra[] = { "CLAUDE_CODE_ENTRYPOINT=ycode", "YCODE_PROBE_RUN=1", NULL };
+    char **env = yc_agent_env(a, extra, &err);
+    cl_probe *p = calloc(1, sizeof *p);
+    if (!p) abort();
+    p->agent = yc_strdup(a->id);
+    yc_rpc *r = env ? yc_rpc_spawn(&CORE.loop, argv, yc_home_dir(), env, &PROBE_RPC, p, &err) : NULL;
+    yc_env_free_list(env);
+    yc_argv_free(base);
+    free(err);
+    if (!r) { free(p->agent); free(p); return false; }
+    yc_catalog_probe_started(r);
+    probe_control(r, "yc_probe_init", "initialize");
+    probe_control(r, "yc_probe_set", "get_settings");
+    return true;
+}
 
 static bool start(yc_thread *t, const char *resume_at, bool fork) {
     const yc_agent *a = yc_agent_find(t->agent);

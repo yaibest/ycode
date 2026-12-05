@@ -604,6 +604,7 @@ static bool status_wt;   /* self test: the status bar's branch drawn as a worktr
 bool ui_chrome_test_status_wt(void) { return status_wt; }
 
 static void status_bar(cui_ctx *ui) {
+    ui_res_use((yc_rkey){ RK_AGENTOPTS, 0, 0, "pick:" }, YC_PRIO_BACKGROUND);   /* the person's last agent, there when a draft is made (actions.c) */
     status_file = false;
     status_paint s;
     memset(&s, 0, sizeof s);

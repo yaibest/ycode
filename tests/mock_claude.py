@@ -41,7 +41,11 @@ for a in sys.argv:   # resumed: the session it was given goes on under its id, a
     if a.startswith("--resume="): SESSION = a[len("--resume="):]
 MODEL_ARG = next((a[len("--model="):] for a in sys.argv if a.startswith("--model=")), "-")
 EFFORT_ARG = next((a[len("--effort="):] for a in sys.argv if a.startswith("--effort=")), "-")
-if os.environ.get("YCODE_DATA_DIR"):   # each start: the hibernation test counts them, the profiles test reads where it ran
+if os.environ.get("YCODE_DATA_DIR") and os.environ.get("YCODE_PROBE_RUN"):   # the catalog's probe (catalog.c): counted apart, and
+    # it must not read the person's settings (their hooks would run): --setting-sources= with nothing
+    with open(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-claude-probes"), "a") as f:
+        f.write("probe settings=" + next((a[len("--setting-sources="):] or "none" for a in sys.argv if a.startswith("--setting-sources=")), "-") + "\n")
+elif os.environ.get("YCODE_DATA_DIR"):   # each start: the hibernation test counts them, the profiles test reads where it ran
     with open(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-claude-starts"), "a") as f:
         f.write(SESSION + (" resume" if any(a.startswith("--resume") for a in sys.argv) else "") +
                 " home=" + os.environ.get("CLAUDE_CONFIG_DIR", "-") + " model=" + MODEL_ARG +

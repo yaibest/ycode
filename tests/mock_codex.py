@@ -20,7 +20,9 @@ LIMITED = []
 STOPPED = set()   # turns asked to stop (turn/interrupt): a steady one ends "interrupted", saying nothing
 MAIN = "th-main-" + uuid.uuid4().hex[:6]
 import os
-if os.environ.get("YCODE_DATA_DIR"):   # each start: a provider's options and whether its key came (compared, never written)
+if os.environ.get("YCODE_DATA_DIR") and os.environ.get("YCODE_PROBE_RUN"):   # the catalog's probe (catalog.c): counted apart
+    with open(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-codex-probes"), "a") as f: f.write("probe\n")
+elif os.environ.get("YCODE_DATA_DIR"):   # each start: a provider's options and whether its key came (compared, never written)
     with open(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-codex-starts"), "a") as f:
         f.write(" ".join(a for a in sys.argv[1:] if a.startswith("model_provider")) + " key=" +
                 ("1" if os.environ.get("YCODE_PROVIDER_KEY") and os.environ.get("YCODE_PROVIDER_KEY") == os.environ.get("YCODE_TEST_KEY") else "0") + "\n")
@@ -293,6 +295,8 @@ for line in sys.stdin:
         send({"id": rid, "result": {"status": "canceled"}})
     elif method == "model/list":
         send({"id": rid, "result": {"data": MODELS}})
+    elif method == "config/read":   # its config.toml's defaults (the catalog's probe reads them): none set here
+        send({"id": rid, "result": {"config": {}}})
     elif method == "mcpServer/oauth/login":   # J45: a login page to open; the login reported done a moment later (as codex does once the browser's part is done)
         name = (msg.get("params") or {}).get("name", "")
         send({"id": rid, "result": {"authorizationUrl": "https://example.com/oauth/authorize?server=" + name, "loginId": "l1"}})

@@ -476,7 +476,7 @@ static void free_thread(ui_thread *t) {
     for (int i = 0; i < t->nquotes; i++) free(t->quotes[i].text);
     free(t->quotes);
     free(t->title); free(t->agent); free(t->branch); free(t->worktree); free(t->cost); free(t->wt_error); free(t->agent_next); free(t->role);
-    free(t->ask_title); free(t->ask_options); free(t->ask_detail); free(t->opts_agent); free(t->want_model); free(t->bg); free_agents(t); free_commands(t); free(t->cmds_agent); free_queue(t);
+    free(t->ask_title); free(t->ask_options); free(t->ask_detail); free(t->opts_agent); free(t->opts_path); free(t->want_model); free(t->bg); free_agents(t); free_commands(t); free(t->cmds_agent); free_queue(t);
     free(t);
 }
 
@@ -1706,6 +1706,7 @@ void model_apply(yc_msg *m) {
     case EV_AGENT_NEXT: {
         ui_thread *t = model_thread(m->thread);
         if (t) yc_replace(&t->agent_next, m->s1);
+        if (t && m->s1) t->configs_live = false;   /* the next agent's options shown (composer.c); undone, the core sends its own again */
         break;
     }
     case EV_WORKTREE: {
@@ -1725,7 +1726,10 @@ void model_apply(yc_msg *m) {
     }
     case EV_CONFIG: {
         ui_thread *t = model_thread(m->thread);
-        if (t) { parse_configs(t, m->s1); t->configs_live = true; }
+        if (!t || t->agent_next) break;   /* a switch chosen: the next agent's shown (the core sends these again when it is undone) */
+        parse_configs(t, m->s1);
+        t->configs_live = true;
+        free(t->opts_agent); t->opts_agent = NULL;   /* (shown its agent's worked-out ones again later: from anew) */
         break;
     }
     case EV_USAGE: {

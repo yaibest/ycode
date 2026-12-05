@@ -81,6 +81,7 @@ typedef struct {
     bool caret_end;               /* the composer's caret to the end next frame (text put there) */
     bool is_draft;                /* a draft (model_draft): the UI's, id 0, a thread once its first message is sent */
     char *opts_agent;             /* with no session's options: the agent whose options (RK_AGENTOPTS) its configs are, and their version */
+    char *opts_path;              /* the key's path those came from ("agent \t model") */
     char *want_model;             /* a draft switched with a model of the other agent's (the model menu): picked once its options come */
     bool configs_live;            /* its configs are its session's (EV_CONFIG), not its agent's last ones */
     ui_command *cmds;             /* its agent's commands: its session's (EV_COMMANDS), else the agent's last ones (RK_AGENTOPTS "cmds:") */

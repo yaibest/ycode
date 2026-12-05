@@ -97,7 +97,13 @@ void ui_cmd_blob(int kind, int64_t project, int64_t thread, int seq, char *blob,
 bool ui_thread_busy(const ui_thread *t) { return t && (t->status == TH_RUNNING || t->status == TH_STARTING); }
 
 static const char *default_agent(void) {
-    /* the agent of the newest thread, else the first installed one */
+    /* the person's last new thread's agent (the core's: catalog.c, RK_AGENTOPTS "pick:"), else the newest thread's,
+     * else the first installed one */
+    const ui_res *pick = ui_res_peek((yc_rkey){ RK_AGENTOPTS, 0, 0, "pick:" });
+    if (pick && pick->state == RS_READY && pick->blob) {
+        const ui_agent *a = model_agent(pick->blob);
+        if (a && a->available) return a->id;
+    }
     for (int i = 0; i < M.nthreads; i++) {
         const ui_agent *a = model_agent(M.threads[i]->agent);
         if (a && a->available) return a->id;

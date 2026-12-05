@@ -338,8 +338,10 @@ enum {
                           the hits in batches as they are found, RES_SNAP then RES_DELTAs, each line "path \t line \t col \t len \t at \t text"
                           (core/fs/search.c); the last batch ends with the line "\tdone". A new query is a new key: letting go of
                           the old one stops its search */
-    RK_AGENTOPTS,      /* path an agent's id: the configOptions it reported last (JSON, as EV_CONFIG's), kept across runs: a draft
-                          shows its mode, model and level before any session (agents.c); not there until it has reported once */
+    RK_AGENTOPTS,      /* path "agent" or "agent \t model", id a thread or 0 (a draft): the options worked out for it (JSON, as
+                          EV_CONFIG's) from the agent's catalog (probed or reported), the thread's choices and the person's last
+                          picks (catalog.c): what a draft, an old thread or a switch not made yet shows. "pick:" the person's last
+                          agent; "cmds:<agent>", "limits:<agent>" what its sessions reported (agents.c) */
     RK_IMPORTS,        /* the sessions Claude Code and Codex kept themselves (core/agent/import_scan.c), newest first, a line each:
                           agent \t session \t mtime (Unix s) \t folder \t title \t file \t thread (imported as, 0 not) */
     RK_IMAGE,          /* id a root, n the longest side wanted (pixels), path a picture (PNG, JPEG): "w \t h \t width \t height" (as

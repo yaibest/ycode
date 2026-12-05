@@ -609,6 +609,19 @@ const char *yc_agent_opts_of(const char *agent) {
 
 char *yc_res_agentopts_now(yc_rkey key, size_t *n, char **err) {
     (void)err;
+    if (key.path && !strcmp(key.path, "pick:")) {   /* the person's last agent for a new thread (catalog.c) */
+        char *a = yc_prefs_agent();
+        if (a) *n = strlen(a);
+        return a;
+    }
+    if (key.path && !strchr(key.path, ':')) {   /* "agent" or "agent \t model", id a thread or 0: the options worked out */
+        const char *tab = strchr(key.path, '\t');
+        char *agent = tab ? yc_strndup(key.path, (size_t)(tab - key.path)) : yc_strdup(key.path);
+        const yc_thread *t = key.id > 0 ? yc_thread_get(key.id) : NULL;
+        char *json = yc_catalog_options(agent, tab ? tab + 1 : NULL, t);
+        free(agent);
+        if (json) { *n = strlen(json); return json; }
+    }
     for (int i = 0; key.path && i < nopts; i++)
         if (!strcmp(OPTS[i].agent, key.path)) { *n = strlen(OPTS[i].json); return yc_strdup(OPTS[i].json); }
     char *own = key.path ? yc_agent_models_option(yc_agent_find(key.path), NULL) : NULL;   /* a profile's models, before any report */

@@ -663,15 +663,32 @@ static void pick(ui_thread *t, ui_config *cf, int k) {
     ui_cmd(CMD_SET_CONFIG, 0, t->id, cf->id, cf->choices[k].value, 0, 0);
 }
 
-/* With no session's options (a draft, or a thread whose agent has not run since the start): its agent's,
- * as a session of it reported them last (RK_AGENTOPTS); none until one has. */
+/* With no session's options (a draft, a thread whose agent has not run since the start, or one switching to another
+ * agent with its next message): the agent's options as the core works them out (RK_AGENTOPTS "agent \t model", id
+ * the thread: its catalog, the thread's choices, the person's last picks; catalog.c). The model in the key: another
+ * model picked, its own levels come. */
 static void cached_options(ui_thread *t) {
-    if (!t->agent || (!t->is_draft && t->configs_live)) return;
-    const ui_res *r = ui_res_use((yc_rkey){ RK_AGENTOPTS, 0, 0, t->agent }, YC_PRIO_VISIBLE);
-    bool other = !t->opts_agent || strcmp(t->opts_agent, t->agent);
+    const char *agent = t->agent;
+    bool next = false;
+    if (!t->is_draft && t->agent_next) {   /* G20: the next agent's options, chosen for its start */
+        const ui_role *nr = ui_role_find(t->agent_next);
+        const char *na = nr ? nr->agent : t->agent_next;
+        if (na && *na) { agent = na; next = true; }
+    }
+    if (!agent || (!t->is_draft && t->configs_live && !next)) return;
+    bool other = !t->opts_agent || strcmp(t->opts_agent, agent);
     if (other && t->nconfigs) model_draft_configs(t, "[]");   /* another agent: its own options, not the last one's */
-    if (other) { yc_replace(&t->opts_agent, t->agent); t->opts_ver = 0; }
-    if (r && r->state == RS_READY && r->blob && r->ver != t->opts_ver) { model_draft_configs(t, r->blob); t->opts_ver = r->ver; }
+    if (other) { yc_replace(&t->opts_agent, agent); t->opts_ver = 0; }
+    const ui_config *mc = other ? NULL : config_of(t, "model");
+    char path[256];
+    snprintf(path, sizeof path, "%s%s%s", agent, mc && mc->current ? "\t" : "", mc && mc->current ? mc->current : "");
+    const ui_res *r = ui_res_use((yc_rkey){ RK_AGENTOPTS, t->is_draft ? 0 : t->id, 0, path }, YC_PRIO_VISIBLE);
+    bool other_key = !t->opts_path || strcmp(t->opts_path, path);   /* (another key's version is not this one's) */
+    if (r && r->state == RS_READY && r->blob && (r->ver != t->opts_ver || other_key)) {
+        model_draft_configs(t, r->blob);
+        t->opts_ver = r->ver;
+        yc_replace(&t->opts_path, path);
+    }
     if (t->want_model && t->is_draft && r && r->state == RS_READY) {   /* a model of this agent picked with it: chosen now */
         for (int c = 0; c < t->nconfigs; c++) {
             ui_config *cf = &t->configs[c];

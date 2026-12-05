@@ -105,6 +105,12 @@ static bool has_text(const ui_thread *w) {
  * each place, and finish() reports the run as failed. A step then carries on, so the rest still prints. */
 #define STILL_WAITING(not_yet, since, secs) ((not_yet) && still_waiting_((since), (secs), __LINE__, #not_yet))
 static int gave_up;   /* how many waits timed out: any one fails the run */
+/* a thread's option of a category, with choices; NULL none (the composer's config_of) */
+static const ui_config *ui_test_config(const ui_thread *t, const char *category) {
+    for (int c = 0; t && c < t->nconfigs; c++)
+        if (t->configs[c].category && !strcmp(t->configs[c].category, category) && t->configs[c].nchoices) return &t->configs[c];
+    return NULL;
+}
 /* a real agent's thread options (by hand, the person's quota): YCODE_TEST_MODEL, else none (the agent's own); the thinking
  * YCODE_TEST_EFFORT, else "low" (CLAUDE.md: the cheapest model, the lowest thinking) */
 static char *real_options(void) {
@@ -7676,6 +7682,141 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.0;
             break;
         }
+        if (getenv("YCODE_SELFTEST_REALPROBE") && yc_now() - S.step_t > 1.5) {
+            /* by hand (docs/testing.md), real agents, no turn and no model called: YCODE_PROBE=claude-code,codex-cli; a draft of
+             * each has its models and the thinking levels the probe found (a data dir where neither ran) */
+            static const char *const who[] = { "claude-code", "codex-cli" };
+            static int round, phase, models[2], levels[2];
+            static int64_t project;
+            static double at;
+            if (phase == 0) {
+                if (!t) break;
+                project = t->project;
+                ui_new_thread(project, false);
+                at = yc_now(); phase = 1; break;
+            }
+            ui_thread *d = model_draft(project, false);
+            const ui_config *md = d ? ui_test_config(d, "model") : NULL, *lv = d ? ui_test_config(d, "thought_level") : NULL;
+            if (phase == 1) {
+                if (d) yc_replace(&d->agent, who[round]);
+                if (STILL_WAITING(!(d && d->opts_agent && !strcmp(d->opts_agent, who[round]) && md && md->nchoices > 1 && lv), at, 60)) break;
+                models[round] = md ? md->nchoices : 0;
+                levels[round] = lv ? lv->nchoices : 0;
+                fprintf(stderr, "selftest: realprobe %s model=%s level=%s\n", who[round], md && md->current ? md->current : "-", lv && lv->current ? lv->current : "-");
+                shot(round ? "real-probe-codex" : "real-probe-claude");
+                if (++round < 2) { at = yc_now(); break; }
+                phase = 2; break;
+            }
+            fprintf(stderr, "selftest: realprobe claude models=%d levels=%d codex models=%d levels=%d\n", models[0], levels[0], models[1], levels[1]);
+            clear_env("YCODE_SELFTEST_REALPROBE");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_AGENTPICK") && yc_now() - S.step_t > 1.5) {
+            /* research/ycode-agent选择与能力探测.html: =1 a never used agent's draft has its models and levels (the catalog's
+             * probe, YCODE_PROBE), a model's levels follow it, the person's picks kept, a switch shows the next agent's
+             * options and its start takes them; =2 (a restart after =1) a new draft starts from the picks kept */
+            static int phase, probed, codex_opts, small_none, back, kept_agent, kept_level, next_opts, next_took, restart_agent, restart_level;
+            static int64_t project, th;
+            static double at;
+            bool second = !strcmp(getenv("YCODE_SELFTEST_AGENTPICK"), "2");
+            if (phase == 0) {
+                if (!t) break;
+                project = t->project;
+                ui_new_thread(project, false);
+                at = yc_now(); phase = second ? 20 : 1; break;
+            }
+            ui_thread *d = model_draft(project, false);
+            const ui_config *lv = d ? ui_test_config(d, "thought_level") : NULL, *md = d ? ui_test_config(d, "model") : NULL;
+            if (phase == 1) {   /* mock-codex never ran here: its catalog from the probe */
+                if (d) yc_replace(&d->agent, "mock-codex");
+                if (STILL_WAITING(!(md && lv && md->current && !strcmp(md->current, "mock-codex")), at, 20)) break;
+                codex_opts = md && lv;
+                char path[1024];
+                snprintf(path, sizeof path, "%s/mock-claude-probes", getenv("YCODE_DATA_DIR"));
+                FILE *f = fopen(path, "r");   /* (a test's own data dir) */
+                char line[128] = "";
+                if (f) { if (!fgets(line, sizeof line, f)) line[0] = 0; fclose(f); }
+                snprintf(path, sizeof path, "%s/mock-codex-probes", getenv("YCODE_DATA_DIR"));
+                FILE *g = fopen(path, "r");
+                probed = strstr(line, "settings=none") && g;   /* no settings of the person's read */
+                if (g) fclose(g);
+                yc_replace(&d->agent, "mock-claude");
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {   /* mock-claude: "default" has levels, "small" none */
+                if (STILL_WAITING(!(md && md->current && lv && d->opts_agent && !strcmp(d->opts_agent, "mock-claude")), at, 10)) break;
+                for (int k = 0; k < md->nchoices; k++) if (!strcmp(md->choices[k].value, "small")) ui_composer_test_pick(d, "model", k);
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {
+                if (STILL_WAITING(lv != NULL, at, 10)) break;
+                small_none = !lv;
+                for (int k = 0; md && k < md->nchoices; k++) if (!strcmp(md->choices[k].value, "default")) ui_composer_test_pick(d, "model", k);
+                at = yc_now(); phase = 4; break;
+            }
+            if (phase == 4) {   /* back: its levels again; "high" picked, the draft sent */
+                if (STILL_WAITING(lv == NULL, at, 10)) break;
+                back = lv != NULL;
+                for (int k = 0; lv && k < lv->nchoices; k++) if (!strcmp(lv->choices[k].value, "high")) ui_composer_test_pick(d, "thought_level", k);
+                snprintf(ui_draft(d), UI_DRAFT_CAP, "remember my picks");
+                th = -1;
+                ui_send_draft(d, NULL);
+                at = yc_now(); phase = 5; break;
+            }
+            ui_thread *w = th > 0 ? model_thread(th) : NULL;
+            if (phase == 5) {   /* its turn over (the picks taken), then a new draft */
+                if (th < 0 && M.selected > 0) { ui_thread *x = model_thread(M.selected); if (x && x->agent && !strcmp(x->agent, "mock-claude")) th = x->id; }
+                if (STILL_WAITING(!(w && w->turn_count >= 1 && !ui_thread_busy(w)), at, 20)) break;
+                ui_new_thread(project, false);
+                at = yc_now(); phase = 6; break;
+            }
+            if (phase == 6) {
+                if (STILL_WAITING(!(d && lv && lv->current && !strcmp(lv->current, "high")), at, 10)) break;
+                kept_agent = d && d->agent && !strcmp(d->agent, "mock-claude");
+                kept_level = lv && lv->current && !strcmp(lv->current, "high");
+                ui_select_thread(th);
+                ui_cmd(CMD_SET_AGENT, 0, th, "mock-codex", NULL, 0, 0);   /* it has talked: from its next message */
+                at = yc_now(); phase = 7; break;
+            }
+            const ui_config *wl = w ? ui_test_config(w, "thought_level") : NULL, *wm = w ? ui_test_config(w, "model") : NULL;
+            if (phase == 7) {   /* the next agent's options shown before it starts; its level picked */
+                if (STILL_WAITING(!(w && w->agent_next && wm && wm->current && !strcmp(wm->current, "mock-codex") && wl), at, 10)) break;
+                next_opts = 1;
+                shot("agentpick-switch");
+                for (int k = 0; k < wl->nchoices; k++) if (!strcmp(wl->choices[k].value, "medium")) ui_composer_test_pick(w, "thought_level", k);
+                at = yc_now(); phase = 8; break;
+            }
+            if (phase == 8) {
+                if (STILL_WAITING(!(wl && wl->current && !strcmp(wl->current, "medium")), at, 5)) break;
+                ui_cmd(CMD_PROMPT, 0, th, "go on", NULL, 0, 0);
+                at = yc_now(); phase = 9; break;
+            }
+            if (phase == 9) {   /* switched; its session took the level chosen for it */
+                if (STILL_WAITING(!(w && w->agent && !strcmp(w->agent, "mock-codex") && w->configs_live && wl && wl->current && !strcmp(wl->current, "medium") && !ui_thread_busy(w)), at, 20)) break;
+                next_took = w && w->agent && !strcmp(w->agent, "mock-codex") && wl && wl->current && !strcmp(wl->current, "medium");
+                if (!next_took) fprintf(stderr, "selftest: agentpick switch agent=%s live=%d level=%s next=%s busy=%d turns=%d\n", w && w->agent ? w->agent : "-",
+                                        w ? w->configs_live : -1, wl && wl->current ? wl->current : "-", w && w->agent_next ? w->agent_next : "-", ui_thread_busy(w), w ? w->turn_count : -1);
+                phase = 10; break;
+            }
+            if (phase == 20) {   /* after a restart: the agent last used (the switch's), mock-claude's level for its model */
+                if (STILL_WAITING(!(d && d->agent && md), at, 10)) break;
+                restart_agent = !strcmp(d->agent, "mock-codex");
+                yc_replace(&d->agent, "mock-claude");
+                at = yc_now(); phase = 21; break;
+            }
+            if (phase == 21) {
+                if (STILL_WAITING(!(d && d->opts_agent && !strcmp(d->opts_agent, "mock-claude") && lv && lv->current && !strcmp(lv->current, "high")), at, 10)) break;
+                restart_level = 1;
+                phase = 22; break;
+            }
+            if (second) fprintf(stderr, "selftest: agentpick restart agent=%d level=%d\n", restart_agent, restart_level);
+            else fprintf(stderr, "selftest: agentpick probed=%d codex=%d small_none=%d back=%d kept_agent=%d kept_level=%d next=%d took=%d\n",
+                         probed, codex_opts, small_none, back, kept_agent, kept_level, next_opts, next_took);
+            clear_env("YCODE_SELFTEST_AGENTPICK");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_CODEXSUB") && yc_now() - S.step_t > 1.5) {   /* Codex's sub-agents (tests/mock_codex.py): theirs on their rows */
             static int phase, one_text, rows_ok, usage_ok, worked, children, sub_ok, listed;
             static int64_t th;
@@ -10119,7 +10260,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 if (!t) break;
                 first = t->id; root0 = t->root;
                 M.sidebar_shown = true; M.threads_open = true;
-                ui_create_thread(t->project, true);   /* another folder's thread: a worktree */
+                M.select_next_new = t->project;   /* another folder's thread: a worktree; the mock that asks (not the person's last agent) */
+                ui_cmd(CMD_NEW_THREAD, t->project, 0, "mock", NULL, 1, 0);
                 at = yc_now(); phase = 1; break;
             }
             if (phase == 1) {

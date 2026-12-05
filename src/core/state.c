@@ -311,6 +311,8 @@ void yc_thread_free(yc_thread *t) {
     free(t->config_json);
     free(t->parked);
     free(t->want_config);
+    free(t->agent_next_config);
+    free(t->pref_pending);
     free(t->usage);
     for (int i = 0; i < t->nqueue; i++) { free(t->queue[i].text); free(t->queue[i].files); }
     free(t->bg);
@@ -474,11 +476,12 @@ static void flush_some(int cap) {
     yc_store_commit();
 }
 
-void yc_flush_everything(void) { flush_some(0); yc_agent_opts_flush(); }   /* at shutdown */
+void yc_flush_everything(void) { flush_some(0); yc_agent_opts_flush(); yc_catalog_flush(); }   /* at shutdown */
 
 void yc_flush_all(void) {
     flush_some(FLUSH_STEP);
     yc_agent_opts_flush();
+    yc_catalog_flush();
     /* the items of threads nobody looks at go from memory a while after (all written now) */
     double now = yc_now();
     for (yc_thread *t = CORE.threads; t; t = t->next)
@@ -1096,6 +1099,7 @@ void yc_ev_config(yc_thread *t, const char *config_json) {
     if (own) config_json = own;
     yc_replace(&t->config_json, config_json);
     yc_agent_opts_put(t->agent, config_json);   /* the agent's options, for a draft of it */
+    yc_prefs_confirm(t, config_json);   /* the person's picks it took: kept for their next draft */
     apply_wanted(t, config_json);
     yc_msg *m = yc_msg_new(EV_CONFIG);
     m->thread = t->id;
@@ -1141,6 +1145,7 @@ void yc_want_put(yc_thread *t, const char *id, const char *value) {
     t->want_config = yyjson_mut_write(m, 0, NULL);
     yyjson_mut_doc_free(m);
     want_save(t);
+    yc_res_invalidate_kind(RK_AGENTOPTS);   /* an old thread's options show it */
 }
 
 void yc_ev_commands(yc_thread *t, const char *commands_json) {

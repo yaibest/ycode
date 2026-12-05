@@ -13,6 +13,8 @@
  *   settings.c        the settings window's values: kept, stored, sent to the clients (EV_SETTINGS); the core's own keys
  *   agent/            the agents
  *     agents.c        the agent catalog (built in + agents.json): profiles (accounts, providers), their environment
+ *     catalog.c       each agent's models and levels (from its sessions and from probes with no turn) and the person's
+ *                     last picks: the options a draft, an old thread or a switch not made yet shows (RK_AGENTOPTS)
  *     accounts.c      an account or provider added, changed or removed from the settings window: agents.json
  *     providers.c     a provider's models as its API lists them (curl on the NET lane)
  *     modellist.c     that list's shapes parsed, where a base URL's list is (pure)
@@ -179,6 +181,8 @@ typedef struct yc_thread {
     int last_end;                          /* G43: how its last turn ended: YC_END_* (mcp.c's reports) */
     char mcp_tok[33];                      /* its token for ycode's MCP service (mcp.c), "" none yet */
     char *agent_next, *agent_next_model;   /* G20: the agent (and model) chosen for the next message, switched to when it is sent */
+    char *agent_next_config;               /* the choices for that agent (JSON {id: value}), its session's start takes them; NULL none */
+    char *pref_pending;                    /* the person's picks its agent has not taken yet (catalog.c), JSON {id: value}; not kept */
     char *role;                            /* batch 8: the role it runs as (roles.c), NULL the agent's own */
     int turn_from;                         /* YC_FROM_*: who started its current (or last) turn (bot memory M1) */
     int64_t driven;                        /* J15: the thread that drives it (sent out by start_thread): no prompt of the person's */
@@ -610,6 +614,29 @@ void yc_mcp_worktree_settled(yc_thread *t, bool ready);   /* mcp.c: a start_thre
 void yc_wt_settled(yc_thread *t, bool ready);   /* core.c: the worktree is ready (send the waiting message) or not */
 void yc_config_keep(yc_thread *t);   /* G7: an agent going: its options in effect become its next session's start */
 char *yc_want_take(yc_thread *t, const char *id);   /* a choice made before the session, taken out of want_config; NULL none */
+/* catalog.c (research/ycode-agent选择与能力探测.html 4) */
+void yc_catalog_put(const char *agent, const char *models_json, const char *effort, const char *cli);   /* NULL: kept */
+bool yc_catalog_has(const char *agent);
+void yc_catalog_defaults(const char *agent, const char *model, const char *effort);   /* what it uses when none is chosen (Codex's config) */
+char *yc_catalog_options(const char *agent, const char *model, const yc_thread *t);   /* RK_AGENTOPTS' options, NULL none */
+void yc_catalog_load(void);
+void yc_catalog_flush(void);
+void yc_catalog_probe_stale(bool force);   /* the agents with no catalog, or an old one (all: force) probed, one at a time */
+struct yc_rpc;
+void yc_catalog_probe_started(struct yc_rpc *r);  /* a driver's probe: its process, ended past the deadline */
+void yc_catalog_probe_done(void);          /* a driver's probe ended, however it ended */
+void yc_catalog_shutdown(void);
+extern long yc_catalog_probes, yc_catalog_probe_fails;
+void yc_prefs_set_agent(const char *agent);
+char *yc_prefs_agent(void);                /* the agent of the person's last new thread (malloc'd), NULL none */
+void yc_prefs_new_thread(yc_thread *t, const char *choices);   /* the person's draft sent: its agent and its choices */
+void yc_prefs_pending(yc_thread *t, const char *id, const char *value);   /* the person picked it: kept once taken */
+void yc_prefs_confirm(yc_thread *t, const char *config_json);   /* its agent reported: the picks it took are kept */
+/* drivers: the options a session with these choices reports, malloc'd JSON; the probes (false: not started) */
+char *yc_claude_options(const char *models_json, const char *mode, const char *model, const char *effort);
+char *yc_codex_options(const char *models_json, const char *mode, const char *model, const char *effort, const char *tier);
+bool yc_claude_probe(const yc_agent *a);
+bool yc_codex_probe(const yc_agent *a);
 void yc_agent_opts_load(void);                      /* agents.c, at start: each agent's options last reported (RK_AGENTOPTS) */
 void yc_agent_opts_put(const char *agent, const char *config_json);
 void yc_agent_opts_flush(void);   /* K6: the options changed since written, into the store (state.c's flush) */

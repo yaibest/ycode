@@ -109,8 +109,9 @@ static const char *approval_policy(cx_sess *s) {
     return "on-request";
 }
 
-static void emit_config(yc_thread *t) {
-    cx_sess *s = sess(t);
+/* the options as a session with these choices would report them (NULL: not chosen; the model's defaults then): a
+ * session's, and the catalog's for a draft (catalog.c). malloc'd JSON */
+char *yc_codex_options(const char *models_json, const char *mode, const char *model, const char *effort, const char *tier) {
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *arr = yyjson_mut_arr(d);
     yyjson_mut_val *mo = yyjson_mut_obj(d);
@@ -118,7 +119,7 @@ static void emit_config(yc_thread *t) {
     yyjson_mut_obj_add_str(d, mo, "name", YC_T("core-approvals"));
     yyjson_mut_obj_add_str(d, mo, "category", "mode");
     yyjson_mut_obj_add_str(d, mo, "type", "select");
-    yyjson_mut_obj_add_strcpy(d, mo, "currentValue", s->mode ? s->mode : "on-request");
+    yyjson_mut_obj_add_strcpy(d, mo, "currentValue", mode ? mode : "on-request");
     yyjson_mut_val *mopts = yyjson_mut_arr(d);
     for (size_t i = 0; i < sizeof MODES / sizeof MODES[0]; i++) {
         yyjson_mut_val *o = yyjson_mut_obj(d);
@@ -128,7 +129,7 @@ static void emit_config(yc_thread *t) {
     }
     yyjson_mut_obj_add_val(d, mo, "options", mopts);
     yyjson_mut_arr_append(arr, mo);
-    yyjson_doc *md = s->models_json ? yyjson_read(s->models_json, strlen(s->models_json), 0) : NULL;
+    yyjson_doc *md = models_json ? yyjson_read(models_json, strlen(models_json), 0) : NULL;
     yyjson_val *ml = yyjson_doc_get_root(md);
     if (yyjson_arr_size(ml)) {
         yyjson_mut_val *m = yyjson_mut_obj(d);
@@ -137,7 +138,7 @@ static void emit_config(yc_thread *t) {
         yyjson_mut_obj_add_str(d, m, "category", "model");
         yyjson_mut_obj_add_str(d, m, "type", "select");
         yyjson_mut_val *opts = yyjson_mut_arr(d);
-        const char *current = s->model;
+        const char *current = model;
         size_t i, n;
         yyjson_val *x;
         yyjson_arr_foreach(ml, i, n, x) {
@@ -162,7 +163,7 @@ static void emit_config(yc_thread *t) {
         yyjson_val *efforts = yyjson_obj_get(cm, "supportedReasoningEfforts"), *e;
         size_t k, kn;
         if (yyjson_arr_size(efforts)) {
-            const char *now = s->effort ? s->effort : s->effort_now ? s->effort_now : yc_jstr(cm, "defaultReasoningEffort");
+            const char *now = effort ? effort : yc_jstr(cm, "defaultReasoningEffort");
             yyjson_mut_val *eo = yyjson_mut_obj(d), *el = yyjson_mut_arr(d);
             yyjson_mut_obj_add_str(d, eo, "id", "thought_level");
             yyjson_mut_obj_add_str(d, eo, "name", YC_T("core-thought-level"));
@@ -184,7 +185,7 @@ static void emit_config(yc_thread *t) {
         }
         yyjson_val *tiers = yyjson_obj_get(cm, "serviceTiers");
         if (yyjson_arr_size(tiers)) {   /* standard, then the model's tiers ("Fast": its words, with what it costs) */
-            const char *now = s->tier ? s->tier : s->tier_now ? s->tier_now : yc_jstr(cm, "defaultServiceTier") ? yc_jstr(cm, "defaultServiceTier") : "default";
+            const char *now = tier ? tier : yc_jstr(cm, "defaultServiceTier") ? yc_jstr(cm, "defaultServiceTier") : "default";
             yyjson_mut_val *so = yyjson_mut_obj(d), *sl = yyjson_mut_arr(d), *std = yyjson_mut_obj(d);
             yyjson_mut_obj_add_str(d, so, "id", "_speed");
             yyjson_mut_obj_add_str(d, so, "name", YC_T("core-speed"));
@@ -211,6 +212,12 @@ static void emit_config(yc_thread *t) {
     yyjson_mut_doc_set_root(d, arr);
     char *json = yyjson_mut_write(d, 0, NULL);
     yyjson_mut_doc_free(d);
+    return json;
+}
+
+static void emit_config(yc_thread *t) {
+    cx_sess *s = sess(t);
+    char *json = yc_codex_options(s->models_json, s->mode, s->model, s->effort ? s->effort : s->effort_now, s->tier ? s->tier : s->tier_now);
     yc_ev_config(t, json);
     free(json);
 }
@@ -912,6 +919,7 @@ static void on_response(yc_thread *t, int64_t id, yyjson_val *msg) {
         if (yyjson_is_arr(data)) {
             free(s->models_json);
             s->models_json = yyjson_val_write(data, 0, NULL);
+            if (!t->parent) yc_catalog_put(t->agent, s->models_json, NULL, NULL);   /* its catalog, fresh */
             emit_config(t);
         }
     } else if (id == s->skills_req) {   /* the commands: /compact (ycode asks for it) and the skills */
@@ -1018,6 +1026,84 @@ static void on_agent_exit(yc_rpc *r, int64_t status, const char *tail, void *u) 
 }
 
 static const yc_rpc_handlers RPC = { on_message, on_agent_exit };
+
+/* ---- the catalog's probe (catalog.c): an app-server started only for initialize and model/list (no thread, no turn:
+ * no model is called), as the thread's would start (a provider's -c options), without ycode's MCP tools ---- */
+typedef struct { char *agent, *cli; int64_t init, list, conf; } cx_probe;
+
+static void probe_message(yc_rpc *r, yyjson_val *msg, void *u) {
+    cx_probe *p = u;
+    yyjson_val *idv = yyjson_obj_get(msg, "id");
+    if (!p || !idv || yc_jstr(msg, "method")) return;   /* only the answers */
+    int64_t id = yyjson_get_sint(idv);
+    yyjson_val *result = yyjson_obj_get(msg, "result");
+    if (id == p->init) {
+        if (!result) { yc_rpc_kill(r); return; }
+        const char *ua = yc_jstr(result, "userAgent"), *slash = ua ? strchr(ua, '/') : NULL;   /* "ycode/0.172.0 (Mac OS …)" */
+        if (slash) p->cli = yc_strndup(slash + 1, strcspn(slash + 1, " "));
+        yc_rpc_notify(r, "initialized", yyjson_mut_doc_new(NULL), NULL);
+        yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+        p->list = yc_rpc_request_by(r, "model/list", d, yyjson_mut_obj(d), 30);
+    } else if (id == p->list) {
+        yyjson_val *data = yyjson_obj_get(result, "data");
+        char *json = yyjson_is_arr(data) ? yyjson_val_write(data, 0, NULL) : NULL;
+        if (json) yc_catalog_put(p->agent, json, NULL, p->cli);
+        free(json);
+        yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);   /* the person's own default (config.toml's model, model_reasoning_effort) */
+        p->conf = yc_rpc_request_by(r, "config/read", d, yyjson_mut_obj(d), 15);
+    } else if (id == p->conf) {   /* what a thread with no model chosen starts on, not model/list's isDefault */
+        yyjson_val *c = yyjson_obj_get(result, "config");
+        yc_catalog_defaults(p->agent, yc_jstr(c, "model"), yc_jstr(c, "model_reasoning_effort"));
+        yc_rpc_kill(r);   /* done */
+    }
+}
+
+static void probe_exit(yc_rpc *r, int64_t status, const char *tail, void *u) {
+    (void)r; (void)status; (void)tail;
+    cx_probe *p = u;
+    if (p) { free(p->agent); free(p->cli); free(p); }
+    yc_catalog_probe_done();
+}
+
+static const yc_rpc_handlers PROBE_RPC = { probe_message, probe_exit, NULL };
+
+bool yc_codex_probe(const yc_agent *a) {
+    char *err = NULL;
+    char **argv = a ? yc_agent_argv(a, &err) : NULL;
+    if (!argv) { free(err); return false; }
+    char *pargs[12];
+    int np = yc_agent_codex_args(a, pargs, 12);   /* a provider's API as a model provider of its own: its models */
+    if (np) {
+        int n = 0;
+        while (argv[n]) n++;
+        argv = realloc(argv, sizeof(char *) * (size_t)(n + np + 1));
+        if (!argv) abort();
+        for (int q = 0; q < np; q++) argv[n++] = pargs[q];
+        argv[n] = NULL;
+    }
+    char *extra[] = { "YCODE_PROBE_RUN=1", NULL };
+    char **env = yc_agent_env(a, extra, &err);
+    cx_probe *p = calloc(1, sizeof *p);
+    if (!p) abort();
+    p->agent = yc_strdup(a->id);
+    yc_rpc *r = env ? yc_rpc_spawn(&CORE.loop, argv, yc_home_dir(), env, &PROBE_RPC, p, &err) : NULL;
+    yc_env_free_list(env);
+    yc_argv_free(argv);
+    free(err);
+    if (!r) { free(p->agent); free(p); return false; }
+    yc_rpc_set_bare(r, true);
+    yc_catalog_probe_started(r);
+    yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *prm = yyjson_mut_obj(d), *info = yyjson_mut_obj(d), *caps = yyjson_mut_obj(d);
+    yyjson_mut_obj_add_str(d, info, "name", "ycode");
+    yyjson_mut_obj_add_str(d, info, "title", "ycode");
+    yyjson_mut_obj_add_str(d, info, "version", "0.2.0");
+    yyjson_mut_obj_add_val(d, prm, "clientInfo", info);
+    yyjson_mut_obj_add_bool(d, caps, "experimentalApi", true);
+    yyjson_mut_obj_add_val(d, prm, "capabilities", caps);
+    p->init = yc_rpc_request_by(r, "initialize", d, prm, 30);
+    return true;
+}
 
 static bool start(yc_thread *t) {
     const yc_agent *a = yc_agent_find(t->agent);
