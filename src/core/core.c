@@ -261,6 +261,7 @@ void yc_chain_save(yc_thread *t) {
 static int msg_from;            /* YC_FROM_*: who the message cmd_message or cmd_prompt takes now is from (the person's by default) */
 static const char *msg_cards;   /* J60: its cards (a JSON array) when it comes from another thread, NULL the person's own */
 static bool continuing;         /* J50: the message cmd_prompt takes now is "continue" itself (no notice put before it) */
+const char *yc_answer_reason;   /* J52: why ycode answered a request itself (core_internal.h) */
 /* J50: what an agent cut off when the app went is told, with "continue" or before the next message (agent-facing: English) */
 #define YC_CONTINUE_NOTICE "[From ycode: the app was restarted while you were working. Tools that were running were cut off, and " \
                            "approvals asked then have expired; ask again if you still need them.]"
@@ -1923,7 +1924,60 @@ static void check_linger(void) {
 
 static void client_gone(void) { SERVE.idle_since = 0; check_linger(); }
 
-static void on_flush(uv_timer_t *h) { (void)h; yc_flush_all(); check_stops(); check_limits(); check_snoozes(); check_hibernation(); yc_autos_tick(); yc_storage_tick(); check_linger(); yc_clients_tick(); }
+/* ---- J52: a request nobody is there to answer (a thread another drives, a run an automation started): refused after
+ * agents.unattendedAsk minutes (YCODE_UNATTENDED_SECS in tests), the agent told why and what to do, the conversation and
+ * the run saying so. The person's own threads wait for them as before ---- */
+#define UNATTENDED_SCAN 64   /* the last items looked at for requests (they are the turn's, at its end) */
+static bool unattended(const yc_thread *t) { return t->driven > 0 || t->turn_from == YC_FROM_AUTO || t->turn_from == YC_FROM_CHANNEL; }
+static double unattended_secs(void) {
+    const char *e = getenv("YCODE_UNATTENDED_SECS");
+    if (e && atof(e) > 0) return atof(e);
+    int m = yc_setting_int("agents.unattendedAsk", 30);
+    return (m < 1 ? 1 : m > 1440 ? 1440 : m) * 60.0;
+}
+
+static void refuse_unanswered(yc_thread *t, yc_item *it, double secs) {
+    const char *opt = NULL;   /* its "reject once" (or "reject always"); none: cancelled */
+    yyjson_doc *d = it->input ? yyjson_read(it->input, strlen(it->input), 0) : NULL;
+    size_t i, n;
+    yyjson_val *o;
+    yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, o) {
+        const char *k = yc_jstr(o, "kind");
+        if (k && !strcmp(k, "reject_once")) { opt = yc_jstr(o, "optionId"); break; }
+        if (k && !strcmp(k, "reject_always") && !opt) opt = yc_jstr(o, "optionId");
+    }
+    char *option = yc_strdup(opt);
+    yyjson_doc_free(d);
+    int mins = (int)(secs / 60 + 0.5);
+    char *why = yc_printf("Nobody answered within %d minute%s (nobody is at this thread: it is driven by another, or an automation's). "
+                          "Do it another way that needs no approval, or end your turn and say what you need.", mins < 1 ? 1 : mins, mins == 1 ? "" : "s");
+    yc_answer_reason = why;
+    cmd_permission(t, it->seq, option);
+    yc_answer_reason = NULL;
+    if (strcmp(t->driver->id, "claude") && turn_runs(t)) cmd_message(t, why, NULL, true);   /* (Claude has it in its "deny": the others told after) */
+    char m[16];
+    snprintf(m, sizeof m, "%d", mins < 1 ? 1 : mins);
+    char *note = yc_t("core-unattended-refused", m, NULL);
+    yc_add_note(t, IT_INFO, note);
+    yc_autos_note(t, note);
+    free(note);
+    free(why);
+    free(option);
+}
+
+static void check_unattended(void) {
+    double now = yc_now(), secs = -1;
+    for (yc_thread *t = CORE.threads; t; t = t->next) {
+        if (!t->pending || !t->loaded || !unattended(t)) continue;
+        if (secs < 0) secs = unattended_secs();
+        for (int i = t->nitems - 1; i >= 0 && i >= t->nitems - UNATTENDED_SCAN; i--) {
+            yc_item *it = &t->items[i];
+            if (it->kind == IT_PERMISSION && !it->resolved && it->token && it->asked_at > 0 && now - it->asked_at >= secs) { refuse_unanswered(t, it, secs); break; }
+        }
+    }
+}
+
+static void on_flush(uv_timer_t *h) { (void)h; yc_flush_all(); check_stops(); check_limits(); check_unattended(); check_snoozes(); check_hibernation(); yc_autos_tick(); yc_storage_tick(); check_linger(); yc_clients_tick(); }
 
 /* ---- startup: load the database and show it ---- */
 

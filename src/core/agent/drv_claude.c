@@ -1096,7 +1096,7 @@ static void drv_answer(yc_thread *t, yc_item *it, const char *option) {
         if (!strcmp(option, "always")) yyjson_mut_obj_add_val(d, res, "updatedPermissions", yyjson_val_mut_copy(d, yyjson_obj_get(tok, "suggestions")));
     } else {
         yyjson_mut_obj_add_str(d, res, "behavior", "deny");
-        yyjson_mut_obj_add_str(d, res, "message", option ? "The user rejected this." : "The user cancelled.");
+        yyjson_mut_obj_add_str(d, res, "message", yc_answer_reason ? yc_answer_reason : option ? "The user rejected this." : "The user cancelled.");
         if (!option) yyjson_mut_obj_add_bool(d, res, "interrupt", true);
     }
     if (yc_jstr(tok, "tool_use_id")) yyjson_mut_obj_add_strcpy(d, res, "toolUseID", yc_jstr(tok, "tool_use_id"));

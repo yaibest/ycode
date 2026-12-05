@@ -6652,6 +6652,80 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.6;
             break;
         }
+        if (getenv("YCODE_SELFTEST_UNATTENDED") && yc_now() - S.step_t > 1.5) {
+            /* batch 12 J52 (YCODE_UNATTENDED_SECS small): a child mock Claude drives and a thread of the person's own, both
+             * waiting for an approval. The child's is refused when its time is up (a note says so), it goes on and ends, its
+             * report reaches the driver; the person's own still waits */
+            static int phase, refused, noted, own_waits, reported;
+            static int64_t p, own, kid, home;
+            static double at;
+            if (phase == 0) {
+                if (!t) { phase = 99; break; }
+                home = t->id;
+                M.select_next_new = t->project;
+                yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
+                m->project = t->project;
+                m->s1 = yc_strdup("mock-claude");
+                m->s2 = yc_strdup("start slow child");
+                yc_core_send(m);
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1 || phase == 2) {
+                ui_thread *n = model_thread(M.selected);
+                if (STILL_WAITING(!n || n->id == home || n->id == p, at, 10)) break;
+                if (phase == 1) {
+                    p = n ? n->id : 0;
+                    M.select_next_new = n ? n->project : 0;
+                    yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
+                    m->project = n ? n->project : 0;
+                    m->s1 = yc_strdup("mock");
+                    m->s2 = yc_strdup("write it please");
+                    yc_core_send(m);
+                    at = yc_now(); phase = 2; break;
+                }
+                own = n ? n->id : 0;
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {   /* the child's request refused in time; its note */
+                ui_thread *c = NULL;
+                for (int i = 0; i < M.nthreads; i++) if (M.threads[i]->driven == p && p) c = M.threads[i];
+                kid = c ? c->id : 0;
+                if (kid && M.selected != kid) ui_select_thread(kid);   /* (its items here) */
+                bool note = false, done = false;
+                for (int i = 0; c && i < c->nitems; i++) {
+                    if (c->items[i].kind == IT_INFO && c->items[i].loaded && c->items[i].text.p && strstr(c->items[i].text.p, "core-unattended-refused")) note = true;
+                    if (c->items[i].kind == IT_PERMISSION && c->items[i].loaded && c->items[i].resolved) done = true;
+                }
+                if (STILL_WAITING(!(note && done), at, 30)) break;
+                refused = done;
+                noted = note;
+                ui_thread *o = model_thread(own);
+                own_waits = o && o->pending > 0;   /* (its request was asked about as long ago) */
+                ui_select_thread(p);
+                at = yc_now(); phase = 4; break;
+            }
+            if (phase == 4) {   /* the child went on and ended: its report in the driver */
+                ui_thread *d = model_thread(p);
+                bool rep = false;
+                for (int i = 0; d && i < d->nitems; i++) {
+                    const ui_item *it = &d->items[i];
+                    yc_card_view cv;
+                    if (it->kind == IT_USER && it->loaded && it->input && yc_cards_read(it->input, strlen(it->input), it->text.len, &cv, 1) == 1 &&
+                        !strcmp(cv.kind, "report") && cv.thread == kid) rep = true;
+                }
+                if (STILL_WAITING(!rep, at, 30)) break;
+                reported = rep;
+                ui_thread *o = model_thread(own);   /* the person's own: answered now (refused), its turn left to end */
+                for (int i = 0; o && i < o->nitems; i++)
+                    if (o->items[i].kind == IT_PERMISSION && o->items[i].loaded && !o->items[i].resolved) ui_cmd(CMD_PERMISSION, 0, own, "reject", NULL, 0, o->items[i].seq);
+                phase = 99; break;
+            }
+            fprintf(stderr, "selftest: unattended refused=%d noted=%d own_waits=%d reported=%d\n", refused, noted, own_waits, reported);
+            clear_env("YCODE_SELFTEST_UNATTENDED");
+            if (home) ui_select_thread(home);
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_RESTARTCHAIN") && yc_now() - S.step_t > 1.5) {
             /* batch 12 J50, J56 (socket): a child mock Claude started (driven) and a thread of the person's own, both waiting
              * for an approval, the core killed. On the new core: each has its "cut off" note (Continue); the driver got a card

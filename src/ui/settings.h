@@ -40,6 +40,7 @@ enum {
     PREF_CODE_FONT,         /* editor.fontFamily: the editor's (and the code's) font; none the system's code font */
     PREF_TERM_FONT,         /* terminal.fontFamily: the terminal's; none the editor's */
     PREF_STARTED_AT_ONCE,   /* agents.startedAtOnce: threads started by agents that work at once (G46; the core reads it) */
+    PREF_UNATTENDED_ASK,    /* agents.unattendedAsk: minutes a request waits in a thread nobody is at, then refused (J52; the core) */
     PREF_WT_START,          /* git.worktreeStart: head, remote (a new worktree's start when the project has none remembered) */
     PREF_WT_CLEAN_DAYS,     /* git.worktreeCleanDays: merged, clean worktrees idle this many days deleted (0 off; the core reads it) */
     PREF_PROBLEMS,          /* editor.problems: the editor shows the file's problems (lint) */

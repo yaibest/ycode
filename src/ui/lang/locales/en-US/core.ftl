@@ -261,3 +261,5 @@ core-wt-no-commit = No commit yet to start from
 core-turn-interrupted = This turn was cut off when ycode quit.
 core-turn-interrupted-tool = This turn was cut off when ycode quit, while running { $a }.
 core-turn-interrupted-ask = This turn was cut off when ycode quit, while waiting for your approval: { $a } (it has expired).
+# J52: a request in a thread nobody is at (driven by another, an automation's), refused after agents.unattendedAsk
+core-unattended-refused = Nobody answered this request within { $a } min, so ycode refused it and told the agent to do it another way or say what it needs.

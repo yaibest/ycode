@@ -259,3 +259,4 @@ core-wt-no-commit = 还没有可以开始的提交
 core-turn-interrupted = 这一轮在 ycode 退出时被中断了。
 core-turn-interrupted-tool = 这一轮在 ycode 退出时被中断了，当时在执行 { $a }。
 core-turn-interrupted-ask = 这一轮在 ycode 退出时被中断了，当时在等你批准：{ $a }（已过期）。
+core-unattended-refused = 这个请求 { $a } 分钟内没人回答，ycode 已经拒绝，并告诉 agent 换一种不用批准的做法，或者说明它需要什么。

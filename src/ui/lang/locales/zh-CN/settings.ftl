@@ -158,6 +158,8 @@ settings-agent-tools = 允许 agent 使用其他会话
 settings-agent-tools-desc = ycode 启动的 agent 可以列出和阅读这个项目的会话、为一个任务开新会话（默认在单独的工作树里）并等它做完。每次调用和 agent 的其他工具一样先征得你的同意。agent 下次启动时生效。
 settings-started-at-once = agent 启动的会话同时运行的数量
 settings-started-at-once-desc = 由 agent 启动的会话，同时最多运行这么多个 agent，其余的排队等候。你自己发的消息不受限制。
+settings-unattended-ask = 没人在时请求等几分钟
+settings-unattended-ask-desc = 由别的 agent 驱动的会话、自动化跑的会话里，请求这么多分钟没人回答就拒绝，并告诉 agent 换一种做法或说明它需要什么。你自己的会话照旧等你。
 
 ## 供应商（views/providerview.c）
 

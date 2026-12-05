@@ -33,6 +33,14 @@
 - **自测**：REPORTCARD 的第二行结果 `chaininfo`（计划里叫 CHAININFO）：每张卡片这一轮的 token 等于那个子会话报的、主会话的“派出去一共”等于子会话之和、报告里有“this thread spent 150 tokens”、主会话自己也记了。mock ACP 的快答带 `usage`（150）。
 - **真实 agent**（REALKEEP 末尾打出 `spent`）：Claude Code（haiku）两轮 88K（多是缓存读）、0.09 USD；Codex（gpt-6-luna，`yu1` 档案）两轮 58K、没有钱；omp（gpt-5.6-luna）两轮 115K。
 
+## 没人在时的请求：到时拒绝（J52，第 12 批第 5 步，2026-12-05）
+
+- **哪些会话**：被别的会话驱动的（`driven`），或者这一轮是自动化、渠道起的（`turn_from` 是 `YC_FROM_AUTO` / `YC_FROM_CHANNEL`）。人自己的会话照旧一直等，J12 那种 ycode 直接替人开的会话也算人自己的（它没有 `driven`）。
+- **多久**：设置 `agents.unattendedAsk`（分钟，默认 30，1–1440，设置的“Agent 工具”一组）；测试用 `YCODE_UNATTENDED_SECS`（秒）。请求建出来时记下 `asked_at`（core 的时钟），core 每秒的 tick（`check_unattended`）看这些会话最后 64 条里没答的请求。
+- **到时**：选它的“拒绝一次”（没有就“总是拒绝”，都没有就取消）照常答复（`cmd_permission`），原因告诉 agent：Claude 放在 deny 的 `message` 里（`yc_answer_reason`）；Codex 和 ACP 的拒绝不能带话，在这一轮里插一句（Codex 能插话，ACP 排到这一轮之后）。对话里加一条说明（`core-unattended-refused`），是自动化的运行就记进运行记录的备注（`yc_autos_note`）。
+- **自测 UNATTENDED**（第 8 组，`YCODE_UNATTENDED_SECS=3`）：mock Claude 开的子会话和人自己的会话都在等审批；子会话的到时被拒、有说明、接着做完、主会话收到报告；人自己的那个还在等。
+- 没核：Claude 的拒绝原因只改了 deny 里那句话的内容，没有用真实 Claude 跑（要让真实的子会话卡在审批上）。
+
 ## 停止和强制停止
 
 - 停止请求 `YC_STOP_GRACE`（15 s，测试用 `YCODE_STOP_GRACE`）后线程还在跑就标“无响应”（`EV_STATUS` 的 i2），输入框上方出现“强制停止”（`CMD_FORCE_STOP`：驱动 `shutdown`，杀进程组）；Codex 在这一轮还没有 id 时收到的停止先记下，拿到 id 再发。

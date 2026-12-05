@@ -898,6 +898,7 @@ yc_item *yc_ev_permission(yc_thread *t, const char *title, const char *detail, c
     it->input = yc_strdup(options_json ? options_json : "[]");
     it->token = yc_strdup(token);
     if (detail) yc_buf_puts(&it->text, detail);
+    it->asked_at = yc_now();   /* J52: nobody there to answer it: refused in agents.unattendedAsk */
     close_streams(t);
     yc_item_emit(t, it);
     yc_item_save(t, it);

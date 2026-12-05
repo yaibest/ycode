@@ -1320,6 +1320,13 @@ if grep -q "selftest: reportcard cards=3 merged=1 md=1 head=1 task=1 drawn=1 tdr
    grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    messages between threads as cards: a merged report, markdown, model and time; a task; what they spent (J54)"
 else echo "FAIL  messages between threads as cards"; grep "selftest: reportcard\|selftest: chaininfo\|Sanitizer\|gave up" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+# batch 12 J52: a request in a thread another drives, nobody answering: refused in its time (3 s here), noted, the child goes on and
+# reports; the person's own thread still waits
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_UNATTENDED_SECS=3 YCODE_SELFTEST_UNATTENDED=1 "$BIN" 2>&1)
+if grep -q "selftest: unattended refused=1 noted=1 own_waits=1 reported=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    a request nobody is there to answer: refused in time, the agent goes on; the person's own waits"
+else echo "FAIL  a request nobody is there to answer"; grep "selftest: unattended\|Sanitizer\|gave up" <<<"$out" | head -4; keep_out $LINENO; fail=1; fi
 # the same scenarios over a socket: each window starts `ycode --core` (it ends with the window: YCODE_CORE_LINGER=0)
 #@ group 9
 fresh

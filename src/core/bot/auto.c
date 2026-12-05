@@ -215,6 +215,12 @@ static void fire(yc_auto *a, int64_t due) {
 }
 
 /* state.c: a thread's turn ended: the run it is, done or failed */
+/* J52: a word on the run t is in now (its note; the end keeps it unless it says another) */
+void yc_autos_note(yc_thread *t, const char *note) {
+    for (int i = 0; i < nactive; i++)
+        if (active[i].thread == t->id && t->turn_from == YC_FROM_AUTO) { yc_store_run_set(active[i].run, t->id, YC_BOTRUN_RUNNING, note); changed(active[i].bot); }
+}
+
 void yc_autos_turn_ended(yc_thread *t, const char *stop, const char *error) {
     if (CORE.quitting) return;   /* cut off by the core going: left "running", made "unknown" at the next start (not run again) */
     for (int i = 0; i < nactive; i++) {

@@ -121,6 +121,7 @@ typedef struct {
     bool dirty;
     size_t saved_len;     /* K5: its text's length when last written */
     double grew_at;       /* when text last came in (yc_ev_text) */
+    double asked_at;      /* J52: a permission asked, the core's clock (yc_now); 0 none (or read back: expired anyway) */
     bool runs_on;         /* a tool that goes on past its turn (a sub-agent in the background, yc_ev_tool_runs_on): the turn's
                            * end leaves it running; its own end, or its agent's process going, settles it. Not kept */
 } yc_item;
@@ -324,6 +325,8 @@ bool yc_autos_running(int64_t bot);
 bool yc_autos_has(int64_t bot);                 /* one of it is on */
 void yc_autos_forget_bot(int64_t bot);          /* a deleted bot's */
 void yc_autos_turn_ended(yc_thread *t, const char *stop, const char *error);
+void yc_autos_note(yc_thread *t, const char *note);   /* J52: a word on the run going in t (kept as the run's note when it ends) */
+extern const char *yc_answer_reason;   /* J52: set around a driver's answer: why ycode refused it (the agent is told, where it can be) */
 void yc_auto_set(int64_t id, const char *json); /* CMD_AUTOMATION_SET */
 void yc_auto_delete(int64_t id);                /* CMD_AUTOMATION_DELETE */
 void yc_auto_run_now(int64_t id);               /* CMD_AUTOMATION_RUN */
