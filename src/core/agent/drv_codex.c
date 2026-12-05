@@ -1112,11 +1112,11 @@ static bool start(yc_thread *t) {
     if (!argv) { yc_ev_turn_ended(t, NULL, err ? err : YC_T("core-unknown-agent")); free(err); return false; }
     cx_sess *s = calloc(1, sizeof *s);
     t->drv = s;
-    s->mode = yc_want_take(t, "mode");   /* a draft's choices: thread/start and the first turn/start carry them */
-    s->model = yc_want_take(t, "model");
+    s->mode = yc_want_get(t, "mode");   /* a draft's choices: thread/start and the first turn/start carry them (read: J59) */
+    s->model = yc_want_get(t, "model");
     if (!s->model) s->model = yc_agent_start_model(a, t->config_json);   /* a provider: its own model, not Codex's default */
-    s->effort = yc_want_take(t, "thought_level");
-    s->tier = yc_want_take(t, "_speed");
+    s->effort = yc_want_get(t, "thought_level");
+    s->tier = yc_want_get(t, "_speed");
     /* ycode's tools (core/mcp/mcp.c): its config given as -c, the token in its environment, not in the command line */
     const char *tok = yc_setting_bool("agents.ycodeTools", true) && yc_mcp_port() ? yc_mcp_token(t->id) : NULL;
     char *url = tok ? yc_printf("mcp_servers.ycode.url=\"http://127.0.0.1:%d/mcp\"", yc_mcp_port()) : NULL;

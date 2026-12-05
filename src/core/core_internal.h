@@ -138,8 +138,11 @@ typedef struct yc_thread {
     char *config_json;                     /* ACP-shaped configOptions, the format every driver reports in */
     char *bg;                              /* the agent's background tasks running, "id \t kind \t what" a line each (EV_SUMMARY's
                                             * blob), NULL none; the agent's whole list each time (yc_ev_background) */
-    char *want_config;                     /* choices made before the session (a draft's): JSON {id: value}; taken by the driver
-                                            * at start (yc_want_take) or set once the option is reported (yc_ev_config) */
+    char *want_config;                     /* choices made before the session (a draft's): JSON {id: value}; read by the driver at
+                                            * start (yc_want_get), each one gone once its session reports it in effect or it is
+                                            * set then (yc_ev_config's apply_wanted) */
+    char *config_now;                      /* J59: the options in effect as its agent last reported them, JSON {id: value}, kept
+                                            * in its row: what the next session starts with after a crash or a lost session */
     const yc_driver *driver;
     void *drv;                             /* the driver's session state */
     char *resume_at;                       /* after a rollback: where the driver resumes the conversation on its next start */
@@ -612,7 +615,9 @@ void yc_thread_delete(yc_thread *t);
 void yc_prune_children(int64_t parent);    /* core.c: as CMD_DELETE_THREAD (its row, its sub-agents, EV_THREAD_GONE) */          /* core.c: a waiting message (t->wt_wait) freed */
 void yc_mcp_worktree_settled(yc_thread *t, bool ready);   /* mcp.c: a start_thread held until its worktree is made, answered */
 void yc_wt_settled(yc_thread *t, bool ready);   /* core.c: the worktree is ready (send the waiting message) or not */
-void yc_config_keep(yc_thread *t);   /* G7: an agent going: its options in effect become its next session's start */
+void yc_config_keep(yc_thread *t);   /* G7, J59: its options in effect (config_now) become its next session's start */
+void yc_config_now_clear(yc_thread *t);   /* J59: another agent now: the options the old one had in effect forgotten */
+char *yc_want_get(const yc_thread *t, const char *id);   /* J59: a choice made before the session, left in want_config; NULL none */
 char *yc_want_take(yc_thread *t, const char *id);   /* a choice made before the session, taken out of want_config; NULL none */
 /* catalog.c (research/ycode-agent选择与能力探测.html 4) */
 void yc_catalog_put(const char *agent, const char *models_json, const char *effort, const char *cli);   /* NULL: kept */

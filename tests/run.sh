@@ -52,7 +52,7 @@ if [ -z "$bad" ]; then echo "ok    no rename() that would not replace a file on 
 else echo "FAIL  rename() used (yc_rename replaces on Windows too)"; head -5 <<<"$bad"; keep_out $LINENO; fail=1; fi
 # T2: every self-test option (YCODE_SELFTEST_<NAME> in selftest.c) is run here, by its whole name or as sock's <scenario>;
 # the ones only for looking by hand are listed with why
-manual="PIXEL SNAPONLY STARTFRAMES MCP_REAL STICKY_Y REALDISPATCH REALBG REALBGAGENT REALPROBE REALG7 REALUSAGE REALMCPHTTP TERMDUMP"   # TERMDUMP: TERMATTACH prints the terminal when it gives up (debugging); REALDISPATCH: real agents dispatch a named role, costs turns (docs/testing.md); STICKY_Y: the tree scrolled that far for STICKY's shot (a long list looked at by hand); MCP_REAL: a real agent, costs a turn; PIXEL: tests/pixel (Winc's shots); SNAPONLY: a copied data folder's restore, looked at; STARTFRAMES: the first frames' shots
+manual="PIXEL SNAPONLY STARTFRAMES MCP_REAL STICKY_Y REALDISPATCH REALBG REALBGAGENT REALPROBE REALG7 REALKEEP REALUSAGE REALMCPHTTP TERMDUMP"   # TERMDUMP: TERMATTACH prints the terminal when it gives up (debugging); REALDISPATCH: real agents dispatch a named role, costs turns (docs/testing.md); STICKY_Y: the tree scrolled that far for STICKY's shot (a long list looked at by hand); MCP_REAL: a real agent, costs a turn; PIXEL: tests/pixel (Winc's shots); SNAPONLY: a copied data folder's restore, looked at; STARTFRAMES: the first frames' shots
 unrun=""
 for n in $(grep -oE 'YCODE_SELFTEST_[A-Z0-9_]+' "$ROOT/src/ui/test/selftest.c" | sort -u | sed 's/^YCODE_SELFTEST_//'); do
     grep -qE "^[^#]*YCODE_SELFTEST_$n\b|^sock \"[^\"]*\" $n " "$0" || [[ " $manual " == *" $n "* ]] || unrun="$unrun $n"
@@ -1366,6 +1366,9 @@ sleep 1
 pid_alive "$bg_pid" && { echo "FAIL  socket: quit completely left the core"; pid_kill "$bg_pid"; fail=1; } || echo "ok    socket: quit completely ended the core"
 # the core killed under a window: the window shows it, a new core comes, it works
 sock "the core killed and back" COREDIE "selftest: coredie down=1 back=1 works=1"
+# batch 12 J59: the options a session runs with (Claude plan + small, Codex untrusted) kept through the core killed and, for
+# Claude, its stored session lost then (started new, G3); an ACP session's first message after the options it was asked
+sock "options kept through a killed core and a lost session" KEEPOPTS "selftest: keepopts claude=1 lost=1 codex=1 acp_order=1 acp_model=1"
 # the core killed, and the window's next one ends at once (it lost the lock to a core still ending, as a retiring
 # one does): the window starts another, and is back
 printf '#!/bin/bash\nn=$(cat "%s/corewrap.n" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "%s/corewrap.n"\n[ $n = 2 ] && exit 3\nexec "%s" "$@"\n' "$WORK" "$WORK" "$BIN" > "$WORK/corewrap.sh"

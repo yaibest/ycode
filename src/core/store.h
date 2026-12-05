@@ -42,6 +42,7 @@ typedef struct {
     int limit_item;
     const char *role;             /* the role it runs as (schema 21, batch 8), NULL none */
     int64_t driven;               /* the thread that drives it (schema 22, batch 8 J15), 0 the person's own */
+    const char *config_now;       /* the options in effect when its agent last said, JSON {id: value} (schema 27, J59) */
 } yc_thread_row;
 
 /* a worktree ycode registered (schema 11; docs/design/worktree/model-create.md). state: YC_WT_* (proto/msg.h) */
@@ -130,6 +131,7 @@ void yc_store_set_queue(int64_t thread, const char *queue);   /* NULL: none */
 void yc_store_set_handoff(int64_t thread, int turn);
 void yc_store_set_parked(int64_t thread, int handoff_from, const char *parked);   /* the switch's sessions left, the handoff to come */
 void yc_store_set_want(int64_t thread, const char *want_config);   /* NULL: none */
+void yc_store_set_config_now(int64_t thread, const char *config_now);   /* J59; NULL: none */
 int64_t yc_store_wt_add(int64_t project, const char *path, const char *branch, int state);   /* its id (a path registered before: reused) */
 void yc_store_wt_set(int64_t id, int state, int step, const char *base_ref, const char *base_oid);   /* NULL: kept */
 bool yc_store_wt_get(int64_t id, yc_wt_row *out);

@@ -52,7 +52,8 @@ elif os.environ.get("YCODE_DATA_DIR"):   # each start: the hibernation test coun
                 " token=" + ("1" if os.environ.get("MOCK_TOKEN") else "0") + " host=" + ("1" if os.environ.get("CLAUDECODE") else "0") +
                 " url=" + os.environ.get("ANTHROPIC_BASE_URL", "-") +   # a provider's (its key compared, never written)
                 " key=" + ("1" if os.environ.get("ANTHROPIC_AUTH_TOKEN") and os.environ.get("ANTHROPIC_AUTH_TOKEN") == os.environ.get("YCODE_TEST_KEY") else "0") +
-                " haiku=" + os.environ.get("ANTHROPIC_DEFAULT_HAIKU_MODEL", "-") + " effort=" + EFFORT_ARG + "\n")
+                " haiku=" + os.environ.get("ANTHROPIC_DEFAULT_HAIKU_MODEL", "-") + " effort=" + EFFORT_ARG +
+                " mode=" + next((a[len("--permission-mode="):] for a in sys.argv if a.startswith("--permission-mode=")), "-") + "\n")   # J59
 MODELS = [
     {"value": "default", "resolvedModel": "mock-big", "displayName": "Default", "supportsEffort": True,
      "supportedEffortLevels": ["low", "medium", "high"]},
@@ -202,7 +203,8 @@ def use_ycode_tools(go=False):   # what an agent does with them: a child thread 
         unauth, tools, listed, child, "finished its turn" in waited, "child task" in read)
 
 def turn(text):
-    send({"type": "system", "subtype": "init", "session_id": SESSION, "model": MODEL_ARG if MODEL_ARG != "-" else "mock-big", "permissionMode": "default",
+    send({"type": "system", "subtype": "init", "session_id": SESSION, "model": MODEL_ARG if MODEL_ARG != "-" else "mock-big",
+          "permissionMode": next((a[len("--permission-mode="):] for a in sys.argv if a.startswith("--permission-mode=")), "default"),   # as it runs
           "slash_commands": [], "tools": ["Agent", "Read", "Bash"]})
     send({"type": "rate_limit_event", "rate_limit_info": {"status": "allowed", "resetsAt": int(time.time()) + 3600, "rateLimitType": "five_hour",
           "utilization": 0.34, "unifiedWindows": {"five_hour": {"utilization": 0.34, "resetsAt": int(time.time()) + 3600, "status": "allowed"},

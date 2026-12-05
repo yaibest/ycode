@@ -13,12 +13,19 @@
 
 enum { PH_NONE = 0, PH_INIT, PH_SESSION, PH_READY };
 
+/* J59: option requests at once; one more waits in want_config for the next report (apply_wanted sets it then). Each is
+ * owed an answer in ACP_CFG_SECS (G5: else the agent is ended, its turn with the reason) */
+#define ACP_CFG_INFLIGHT 8
+#define ACP_CFG_SECS 30
+
 typedef struct {
     yc_thread *t;
     yc_rpc *rpc;
     int phase;
-    int64_t init_id, session_req, prompt_id, config_req;
-    char *pending;          /* prompt waiting for the session */
+    int64_t init_id, session_req, prompt_id;
+    int64_t cfg_req[ACP_CFG_INFLIGHT];   /* J59: session/set_config_option requests in flight, one id each (0 a free place) */
+    int ncfg;
+    char *pending;          /* prompt waiting for the session, then for the options asked as it opened (J59) */
     char *auth;             /* G6: the ways it says one logs in (initialize's authMethods' names), NULL none */
     yc_files *pending_files;
     bool can_load, can_resume, replaying, images, mcp_http;   /* mcp_http: it takes HTTP MCP servers (F6) */
@@ -217,6 +224,26 @@ static void take_config(yc_thread *t, yyjson_val *result) {
     free(c);
 }
 
+/* J59: an option request's answer: off the list */
+static bool cfg_answered(acp_sess *s, int64_t id) {
+    for (int i = 0; id && i < ACP_CFG_INFLIGHT; i++)
+        if (s->cfg_req[i] == id) { s->cfg_req[i] = 0; s->ncfg--; return true; }
+    return false;
+}
+
+/* J59: the first message, held while the options asked as the session opened were set: sent now */
+static void send_held(yc_thread *t) {
+    acp_sess *s = sess(t);
+    if (!s || !s->pending || s->phase != PH_READY || s->ncfg) return;
+    char *p = s->pending;
+    yc_files *f = s->pending_files;
+    s->pending = NULL;
+    s->pending_files = NULL;
+    send_prompt(t, p, f);
+    free(p);
+    yc_files_free(f);
+}
+
 static void on_response(yc_thread *t, int64_t id, yyjson_val *msg) {
     acp_sess *s = sess(t);
     yyjson_val *result = yyjson_obj_get(msg, "result");
@@ -266,7 +293,8 @@ static void on_response(yc_thread *t, int64_t id, yyjson_val *msg) {
         yc_ev_session(t, yc_jstr(result, "sessionId"));
         s->phase = PH_READY;   /* before the options: a draft's choices are set as they are reported (yc_ev_config) */
         take_config(t, result);
-        if (s->pending) {
+        if (s->pending && s->ncfg > 0) {}   /* J59: the first message after the options it was asked to set (send_held) */
+        else if (s->pending) {
             char *p = s->pending;
             yc_files *f = s->pending_files;
             s->pending = NULL;
@@ -281,10 +309,10 @@ static void on_response(yc_thread *t, int64_t id, yyjson_val *msg) {
         s->prompt_id = 0;
         if (error) yc_ev_turn_ended(t, NULL, emsg ? emsg : YC_T("core-prompt-failed"));
         else yc_ev_turn_ended(t, yc_jstr(result, "stopReason"), NULL);
-    } else if (id == s->config_req) {
-        s->config_req = 0;
+    } else if (cfg_answered(s, id)) {   /* J59: each its own; refused, said (not asked again: apply_wanted took it) */
         if (error) yc_toast(emsg ? emsg : YC_T("core-setting-rejected"), 2);
         else take_config(t, result);
+        if (!s->ncfg) send_held(t);
     }
 }
 
@@ -413,7 +441,11 @@ static void drv_set_config(yc_thread *t, const char *cid, const char *value) {
     yyjson_mut_obj_add_strcpy(d, p, "sessionId", t->session);
     yyjson_mut_obj_add_strcpy(d, p, "configId", cid);
     yyjson_mut_obj_add_strcpy(d, p, "value", value);
-    s->config_req = yc_rpc_request(s->rpc, "session/set_config_option", d, p);
+    int k = 0;
+    while (k < ACP_CFG_INFLIGHT && s->cfg_req[k]) k++;
+    if (k == ACP_CFG_INFLIGHT) { yyjson_mut_doc_free(d); yc_want_put(t, cid, value); return; }   /* full: set at the next report */
+    s->cfg_req[k] = yc_rpc_request_by(s->rpc, "session/set_config_option", d, p, ACP_CFG_SECS);
+    if (s->cfg_req[k]) s->ncfg++;
 }
 
 static void drv_shutdown(yc_thread *t) {

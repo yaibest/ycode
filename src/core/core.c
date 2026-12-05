@@ -845,6 +845,7 @@ static void switch_agent(yc_thread *t, const yc_agent *a, const char *role) {
     }
     free(t->want_config); t->want_config = NULL;
     if (t->id > 0) yc_store_set_want(t->id, NULL);   /* the old agent's choices do not go to the new one */
+    yc_config_now_clear(t);   /* J59: nor what it had in effect */
     yc_replace(&t->role, role && *role ? role : NULL);
     if (t->id > 0) yc_store_set_role(t->id, t->role);
     if (t->role) { char *w = yc_role_want(t->role, NULL); if (w && strcmp(w, "{}")) { t->want_config = w; w = NULL; } free(w); }
@@ -957,6 +958,7 @@ static void cmd_set_agent(yc_thread *t, const char *agent, const char *model) {
         return;
     }
     if (!t->agent || strcmp(t->agent, a->id) || !same_role) {
+        if (!t->agent || strcmp(t->agent, a->id)) yc_config_now_clear(t);   /* J59: another agent's options */
         yc_replace(&t->agent, a->id);
         t->driver = a->driver;
         yc_replace(&t->role, role);
@@ -1073,6 +1075,7 @@ static void prompt_after_checkpoint(int64_t thread, void *u) {
             yc_set_status(t, TH_IDLE);
             return;
         }
+        if (!t->drv) yc_config_keep(t);   /* J59: an agent to start: what was in effect (a crash saw it not go) */
         if (!CORE.quitting) t->driver->prompt(t, p->text, p->files.n ? &p->files : NULL);
     }
     pending_free(p);
@@ -1748,6 +1751,7 @@ static void load_thread(void *u, const yc_thread_row *r) {
     t->wt_id = r->worktree_id;
     t->wt_state = r->worktree_id ? r->worktree_state : YC_WT_NONE;
     if (r->want_config && *r->want_config == '{' && strlen(r->want_config) < 4096) t->want_config = yc_strdup(r->want_config);
+    if (r->config_now && *r->config_now == '{' && strlen(r->config_now) < 4096) t->config_now = yc_strdup(r->config_now);
     t->loaded = false;
     const yc_agent *a = yc_agent_find(t->agent);
     t->driver = a ? a->driver : &YC_DRIVER_ACP;

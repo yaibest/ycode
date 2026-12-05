@@ -970,8 +970,10 @@ static bool start(yc_thread *t, const char *resume_at, bool fork) {
     if (t->session) { resume = yc_printf("--resume=%s", t->session); argv[n++] = resume; }
     if (t->session && resume_at) { at = yc_printf("--resume-session-at=%s", resume_at); argv[n++] = at; }
     if (t->session && fork) argv[n++] = "--fork-session";
-    /* a draft's choices, from the first turn: as the CLI's own flags (its control requests come after the prompt) */
-    char *want_mode = yc_want_take(t, "mode"), *want_model = yc_want_take(t, "model"), *want_effort = yc_want_take(t, "thought_level");
+    /* a draft's choices, from the first turn: as the CLI's own flags (its control requests come after the prompt). Read, not
+     * taken: each goes from want_config once the session reports it in effect (J59: a CLI that ends before that, a resume
+     * that fails, starts the next one with them all the same) */
+    char *want_mode = yc_want_get(t, "mode"), *want_model = yc_want_get(t, "model"), *want_effort = yc_want_get(t, "thought_level");
     if (!want_model) want_model = yc_agent_start_model(a, t->config_json);   /* a provider: its own model, a resumed session too */
     char *a_mode = want_mode ? yc_printf("--permission-mode=%s", want_mode) : NULL, *a_model = want_model ? yc_printf("--model=%s", want_model) : NULL,
          *a_effort = want_effort ? yc_printf("--effort=%s", want_effort) : NULL;

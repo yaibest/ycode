@@ -26,6 +26,17 @@ static void on_thread(void *u, const yc_thread_row *r) {
     s->n++;
 }
 
+static int version_of(const char *path) {   /* PRAGMA user_version, read apart from the store */
+    sqlite3 *db = NULL;
+    sqlite3_stmt *st = NULL;
+    int v = -1;
+    if (sqlite3_open(path, &db) == SQLITE_OK && sqlite3_prepare_v2(db, "PRAGMA user_version", -1, &st, NULL) == SQLITE_OK && sqlite3_step(st) == SQLITE_ROW)
+        v = sqlite3_column_int(st, 0);
+    sqlite3_finalize(st);
+    sqlite3_close(db);
+    return v;
+}
+
 static void raw(const char *path, const char *sql) {
     sqlite3 *db = NULL;
     char *err = NULL;
@@ -44,11 +55,17 @@ void test_store(void) {
     if (!unit_tmpdir(dir, sizeof dir, "ycode-unit-store")) { CHECK(false); return; }
     snprintf(path, sizeof path, "%s/state.db", dir);
     remove(path);
-    /* a database at schema 10: what 11 adds taken away, two threads in one worktree, one in another, one in none */
+    /* a database at schema 10: what 11 and later add taken away, two threads in one worktree, one in another, one in none.
+     * Every later step must be taken away here, or the migration stops at that step and the ones after go untested
+     * (12-05: role, 21, was left in from 12-01 on: the run stopped at 21, said so on stderr, and passed) */
     CHECK(yc_store_open(path));
     yc_store_close();
+    const int latest = version_of(path);
     raw(path, "DROP TRIGGER items_fts_ai; DROP TRIGGER items_fts_ad; DROP TRIGGER items_fts_au; DROP TABLE items_fts; DROP TABLE worktrees; ALTER TABLE threads DROP COLUMN deleted; ALTER TABLE projects DROP COLUMN deleted; ALTER TABLE threads DROP COLUMN worktree_id; ALTER TABLE threads DROP COLUMN refs_ns; ALTER TABLE threads DROP COLUMN agent_next; ALTER TABLE threads DROP COLUMN origin;"
-              "ALTER TABLE threads DROP COLUMN resume_at; ALTER TABLE threads DROP COLUMN limit_until; ALTER TABLE threads DROP COLUMN limit_item; PRAGMA user_version = 10;"
+              "ALTER TABLE threads DROP COLUMN resume_at; ALTER TABLE threads DROP COLUMN limit_until; ALTER TABLE threads DROP COLUMN limit_item;"
+              "DROP TABLE bots; DROP TABLE automations; DROP TABLE bot_runs; DROP TABLE bot_memory_history; DROP TABLE bot_memory_pending;"   /* 18, 19, 24 */
+              "ALTER TABLE threads DROP COLUMN role; ALTER TABLE threads DROP COLUMN driven; ALTER TABLE items DROP COLUMN detail; ALTER TABLE threads DROP COLUMN config_now;"   /* 21, 22, 26, 27 */
+              "PRAGMA user_version = 10;"
               "INSERT INTO projects(id, name, path) VALUES(1, 'p', '/p');"
               "INSERT INTO threads(id, project_id, title, branch, worktree, created) VALUES(1, 1, 'a', 'ycode/thread-1', '/w/one', 1),"
               " (2, 1, 'b', 'ycode/thread-1', '/w/one', 2), (3, 1, 'c', 'ycode/thread-3', '/w/three', 3), (4, 1, 'd', 'main', NULL, 4);"
@@ -56,6 +73,7 @@ void test_store(void) {
               "INSERT INTO items(thread_id, seq, kind, text) VALUES(4, 1, 1, 'an old message about the worktrees'), (4, 2, 2, '修复登录页面的跳转问题'),"
               " (4, 3, 4, 'edit');");   /* F3: items of before the search: found once backfilled */
     CHECK(yc_store_open(path));
+    CHECK(latest > 10 && version_of(path) == latest);   /* every step taken, none stopped at */
     seen s = { 0 };
     yc_store_load(&(yc_store_load_cb){ on_project, on_thread }, &s);
     CHECK(s.n == 4);

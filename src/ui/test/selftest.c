@@ -2991,6 +2991,76 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.0;
             break;
         }
+        if (getenv("YCODE_SELFTEST_REALKEEP") && yc_now() - S.step_t > 1.5) {
+            /* J59 with a real agent (by hand, the person's quota; YCODE_LINK=socket): a thread on the cheapest model and lowest
+             * thinking, its mode set to the narrowest it offers, a turn; the core killed (no exit of the agent seen); the next
+             * message resumes it: the same mode and model. Asks are answered as the person would. */
+            static int phase, kept;
+            static double at, killed;
+            static int64_t th, first;
+            static char chosen[64], after[64], model_was[96], model_after[96];
+            ui_thread *w = th > 0 ? model_thread(th) : NULL;
+            if (w && w->ask_seq && w->ask_options) {
+                static int answered_seq;
+                if (answered_seq != w->ask_seq) { yc_msg *m = yc_msg_new(CMD_PERMISSION); m->thread = w->id; m->seq = w->ask_seq; m->s1 = pick_allow(w->ask_options); yc_core_send(m); answered_seq = w->ask_seq; }
+            }
+            const ui_config *mode = ui_test_config(w, "mode"), *mo = ui_test_config(w, "model");
+            if (phase == 0) {
+                if (!t) break;
+                first = t->id;
+                M.select_next_new = t->project;
+                yc_msg *nm = yc_msg_new(CMD_NEW_THREAD);
+                nm->project = t->project;
+                nm->s1 = yc_strdup(getenv("YCODE_AGENT"));
+                nm->s2 = yc_strdup("Reply with only the word: one");
+                nm->s4 = real_options();   /* the cheapest model, the lowest thinking (CLAUDE.md) */
+                yc_core_send(nm);
+                th = -1;
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if (th < 0 && t && t->id != first) th = t->id;
+                bool done = w && w->turn_count >= 1 && !ui_thread_busy(w) && mode;
+                if (STILL_WAITING(!done, at, 180)) break;
+                if (!mode) { phase = 9; break; }
+                int pick = 0;   /* the narrowest: read-only, untrusted, ask, plan... else the first offered */
+                static const char *const narrow[] = { "read-only", "readonly", "untrusted", "plan", "ask", NULL };
+                for (int q = 0; narrow[q] && !pick; q++)
+                    for (int k = 0; k < mode->nchoices; k++) if (mode->choices[k].value && strstr(mode->choices[k].value, narrow[q])) { pick = k + 1; break; }
+                int k = pick ? pick - 1 : 0;
+                snprintf(chosen, sizeof chosen, "%s", mode->choices[k].value ? mode->choices[k].value : "");
+                snprintf(model_was, sizeof model_was, "%s", mo && mo->current ? mo->current : "-");
+                ui_cmd(CMD_SET_CONFIG, 0, w->id, mode->id, chosen, 0, 0);
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {   /* set (its report back), then the core killed */
+                if (STILL_WAITING(!(mode && mode->current && !strcmp(mode->current, chosen)), at, 20)) break;
+                char *dir = yc_data_dir();
+                int64_t pid = yc_core_pid(dir);
+                free(dir);
+                if (pid <= 0) { fprintf(stderr, "selftest: realkeep needs YCODE_LINK=socket\n"); phase = 9; break; }
+                yc_pid_kill(pid);
+                killed = yc_now();
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {
+                if (STILL_WAITING(yc_link_state() != YC_LINK_UP || M.link_back_at < killed || !w, at, 20)) break;
+                ui_cmd(CMD_PROMPT, 0, th, "Reply with only the word: two", NULL, 0, 0);
+                at = yc_now(); phase = 4; break;
+            }
+            if (phase == 4) {
+                bool done = w && w->turn_count >= 2 && !ui_thread_busy(w);
+                if (STILL_WAITING(!done, at, 180)) break;
+                snprintf(after, sizeof after, "%s", mode && mode->current ? mode->current : "-");
+                snprintf(model_after, sizeof model_after, "%s", mo && mo->current ? mo->current : "-");
+                kept = chosen[0] && !strcmp(after, chosen) && !strcmp(model_after, model_was);
+                phase = 9; break;
+            }
+            fprintf(stderr, "selftest: realkeep mode=%s after=%s model=%s after=%s kept=%d\n", chosen, after, model_was, model_after, kept);
+            clear_env("YCODE_SELFTEST_REALKEEP");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_REALG7") && yc_now() - S.step_t > 1.5) {
             /* G7 with a real Codex (by hand, the person's quota): a thread on a cheap model (YCODE_TEST_MODEL), its permission
              * mode set to the narrowest it offers, a turn; hibernated (YCODE_HIBERNATE_SECONDS small); the next message starts
@@ -6480,6 +6550,134 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             fprintf(stderr, "selftest: quitall link=%d\n", yc_link_state());
             ui_quit_all();
             clear_env("YCODE_SELFTEST_QUITALL");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_KEEPOPTS") && yc_now() - S.step_t > 1.5) {
+            /* batch 12 J59: the options a session runs with survive the core killed (no agent's exit seen) and, for Claude, a
+             * stored session that cannot be reopened after it (G3: started again, new); ACP's first message waits for the
+             * options asked as its session opened (mock-acp-slowcfg answers them late) */
+            static int phase, claude, lost, codex, acp_order, acp_model, nthreads;
+            static int64_t cl, cx, ac, home;
+            static double at, killed;
+            const char *data = getenv("YCODE_DATA_DIR");
+            char path[1100];
+            if (phase == 0) {
+                if (!t || !data) { phase = 99; break; }
+                home = t->id;
+                snprintf(path, sizeof path, "%s/mock-claude-lost", data); remove(path);
+                M.select_next_new = t->project;
+                yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
+                m->project = t->project;
+                m->s1 = yc_strdup("mock-claude");
+                m->s2 = yc_strdup("hello");
+                m->s4 = yc_strdup("{\"mode\":\"plan\",\"model\":\"small\"}");
+                yc_core_send(m);
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1 || phase == 2) {   /* (each made and selected) */
+                ui_thread *n = model_thread(M.selected);
+                if (STILL_WAITING(!n || n->id == home || n->id == cl, at, 10)) break;
+                if (phase == 1) {
+                    cl = n ? n->id : 0;
+                    M.select_next_new = n ? n->project : 0;
+                    yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
+                    m->project = n ? n->project : 0;
+                    m->s1 = yc_strdup("mock-codex");
+                    m->s2 = yc_strdup("hello");
+                    m->s4 = yc_strdup("{\"mode\":\"untrusted\"}");
+                    yc_core_send(m);
+                    at = yc_now(); phase = 2; break;
+                }
+                cx = n ? n->id : 0;
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {   /* both said a turn: their starts so far forgotten, the core killed */
+                ui_thread *a = model_thread(cl), *b = model_thread(cx);
+                if (STILL_WAITING(!(a && b && a->turn_count >= 1 && b->turn_count >= 1 && !ui_thread_busy(a) && !ui_thread_busy(b)), at, 30)) break;
+                snprintf(path, sizeof path, "%s/mock-claude-starts", data); remove(path);
+                snprintf(path, sizeof path, "%s/mock-codex-starts", data); remove(path);
+                char *dir = yc_data_dir();
+                int64_t pid = yc_core_pid(dir);
+                free(dir);
+                if (pid <= 0) { phase = 99; break; }
+                yc_pid_kill(pid);
+                killed = yc_now();
+                nthreads = M.nthreads;
+                at = yc_now(); phase = 4; break;
+            }
+            if (phase == 4) {   /* a new core: Claude's stored session gone (it ends before its init on --resume), a message to each */
+                if (STILL_WAITING(yc_link_state() != YC_LINK_UP || M.link_back_at < killed || M.nthreads < nthreads, at, 15)) break;
+                snprintf(path, sizeof path, "%s/mock-claude-lost", data);
+                FILE *f = fopen(path, "w");
+                if (f) fclose(f);
+                ui_cmd(CMD_PROMPT, 0, cl, "again", NULL, 0, 0);
+                ui_cmd(CMD_PROMPT, 0, cx, "again", NULL, 0, 0);
+                at = yc_now(); phase = 5; break;
+            }
+            if (phase == 5) {
+                ui_thread *a = model_thread(cl), *b = model_thread(cx);
+                if (STILL_WAITING(!(a && b && a->turn_count >= 2 && b->turn_count >= 2 && !ui_thread_busy(a) && !ui_thread_busy(b)), at, 30)) break;
+                snprintf(path, sizeof path, "%s/mock-claude-lost", data); remove(path);
+                size_t n = 0;
+                snprintf(path, sizeof path, "%s/mock-claude-starts", data);
+                char *log = yc_read_file(path, 1 << 16, &n);
+                int lines = 0, good = 0, resumed_good = 0, fresh_good = 0;   /* the resume that failed, then the new session */
+                for (char *l = log; l && *l;) {
+                    char *e = strchr(l, '\n');
+                    if (e) *e = 0;
+                    bool ok = strstr(l, " model=small") && strstr(l, " mode=plan");
+                    lines++; good += ok;
+                    if (strstr(l, " resume ")) resumed_good += ok; else fresh_good += ok;
+                    l = e ? e + 1 : NULL;
+                }
+                free(log);
+                claude = resumed_good >= 1;
+                lost = lines >= 2 && fresh_good >= 1 && good == lines;
+                snprintf(path, sizeof path, "%s/mock-codex-starts", data);
+                log = yc_read_file(path, 1 << 16, &n);
+                codex = log && strstr(log, "approval=untrusted resume") && !strstr(log, "approval=on-request");
+                free(log);
+                if (!claude || !lost || !codex) fprintf(stderr, "selftest: keepopts starts: claude lines=%d good=%d resumed=%d fresh=%d codex=%d\n", lines, good, resumed_good, fresh_good, codex);
+                snprintf(path, sizeof path, "%s/mock-acp-slowcfg", data);   /* ACP: two options asked, answered late */
+                FILE *f = fopen(path, "w");
+                if (f) fclose(f);
+                snprintf(path, sizeof path, "%s/mock-acp-order.txt", data); remove(path);
+                M.select_next_new = a ? a->project : 0;
+                yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
+                m->project = a ? a->project : 0;
+                m->s1 = yc_strdup("mock");
+                m->s2 = yc_strdup("quick hello");   /* (an answer alone: no permission to wait on) */
+                m->s4 = yc_strdup("{\"model\":\"mock-large\",\"thought_level\":\"medium\"}");
+                yc_core_send(m);
+                at = yc_now(); phase = 6; break;
+            }
+            if (phase == 6) {
+                ui_thread *n = model_thread(M.selected);
+                if (STILL_WAITING(!n || n->id == cl || n->id == cx, at, 10)) break;
+                ac = n ? n->id : 0;
+                at = yc_now(); phase = 7; break;
+            }
+            if (phase == 7) {   /* its turn: the prompt came after both answers; the model it answered with, the one asked */
+                ui_thread *c = model_thread(ac);
+                if (STILL_WAITING(!(c && c->turn_count >= 1 && !ui_thread_busy(c)), at, 30)) break;
+                size_t n = 0;
+                snprintf(path, sizeof path, "%s/mock-acp-order.txt", data);
+                char *log = yc_read_file(path, 1 << 16, &n);
+                const char *pr = log ? strstr(log, "prompt") : NULL;
+                int answered = 0, after = 0;
+                for (const char *q = log; q && (q = strstr(q, "answered ")); q++) { answered++; after += pr && q > pr; }
+                acp_order = pr && answered >= 2 && !after;
+                if (!acp_order) fprintf(stderr, "selftest: keepopts acp order: %s\n", log ? log : "(none)");
+                free(log);
+                const ui_config *mo = ui_test_config(c, "model"), *th = ui_test_config(c, "thought_level");
+                acp_model = mo && mo->current && !strcmp(mo->current, "mock-large") && th && th->current && !strcmp(th->current, "medium");
+                snprintf(path, sizeof path, "%s/mock-acp-slowcfg", data); remove(path);
+                phase = 99; break;
+            }
+            fprintf(stderr, "selftest: keepopts claude=%d lost=%d codex=%d acp_order=%d acp_model=%d\n", claude, lost, codex, acp_order, acp_model);
+            clear_env("YCODE_SELFTEST_KEEPOPTS");
+            if (home) ui_select_thread(home);
             S.step_t = yc_now() - 1.6;
             break;
         }

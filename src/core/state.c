@@ -311,6 +311,7 @@ void yc_thread_free(yc_thread *t) {
     free(t->config_json);
     free(t->parked);
     free(t->want_config);
+    free(t->config_now);
     free(t->agent_next_config);
     free(t->pref_pending);
     free(t->usage);
@@ -1025,19 +1026,20 @@ yyjson_doc *yc_question_answers(const yc_item *it, const char *option) {
 
 static void want_save(yc_thread *t) { if (t->id > 0) yc_store_set_want(t->id, t->want_config); }
 
-/* G7: the agent is going (it exited, slept, was stopped or crashed): what is in effect now becomes what its
- * next session starts with, so a sleep or a restart never brings back a wider permission mode. A choice made
- * meanwhile with no session (want_config has it) stays as made */
+/* G7, J59: what was in effect (config_now, kept in its row as the agent reports it) becomes what its next session starts
+ * with, so a sleep, a crash or a session that cannot be reopened never brings back a wider permission mode or another
+ * model. Called as the agent goes and before an agent starts (a crash saw no going). A choice made meanwhile with no
+ * session (want_config has it) stays as made */
 void yc_config_keep(yc_thread *t) {
-    if (!t->config_json) return;
-    yyjson_doc *d = yyjson_read(t->config_json, strlen(t->config_json), 0);
+    if (!t->config_now) return;
+    yyjson_doc *d = yyjson_read(t->config_now, strlen(t->config_now), 0);
     yyjson_doc *wd = t->want_config ? yyjson_read(t->want_config, strlen(t->want_config), 0) : NULL;
     size_t i, n;
-    yyjson_val *o;
+    yyjson_val *key, *val;
     char *ids[16], *values[16];
     int k = 0;
-    yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, o) {
-        const char *id = yc_jstr(o, "id"), *cur = yc_jstr(o, "currentValue");
+    yyjson_obj_foreach(yyjson_doc_get_root(d), i, n, key, val) {
+        const char *id = yyjson_get_str(key), *cur = yyjson_get_str(val);
         if (!id || !cur || k == 16 || yyjson_obj_get(yyjson_doc_get_root(wd), id)) continue;
         ids[k] = yc_strdup(id);
         values[k++] = yc_strdup(cur);
@@ -1045,6 +1047,16 @@ void yc_config_keep(yc_thread *t) {
     yyjson_doc_free(wd);
     yyjson_doc_free(d);
     for (int q = 0; q < k; q++) { yc_want_put(t, ids[q], values[q]); free(ids[q]); free(values[q]); }
+}
+
+/* the value wanted for an option, still wanted after (a driver's start reads it; it goes once in effect: apply_wanted) */
+char *yc_want_get(const yc_thread *t, const char *id) {
+    if (!t->want_config || !id) return NULL;
+    yyjson_doc *d = yyjson_read(t->want_config, strlen(t->want_config), 0);
+    yyjson_val *v = yyjson_obj_get(yyjson_doc_get_root(d), id);
+    char *value = yyjson_is_str(v) ? yc_strdup(yyjson_get_str(v)) : NULL;
+    yyjson_doc_free(d);
+    return value;
 }
 
 char *yc_want_take(yc_thread *t, const char *id) {
@@ -1063,34 +1075,70 @@ char *yc_want_take(yc_thread *t, const char *id) {
     return value;
 }
 
-/* the choices made before the session, set as their options are reported (one the driver took at start
- * is gone from them; an option this session lacks is kept until the first turn ends) */
+/* the choices made before the session, as their options are reported: one already in effect (the driver started with
+ * it) goes from them; one the session offers is set; an option this session lacks is kept until the first turn ends.
+ * A wanted value leaves want_config only once config_now has it (J59: written before this) */
 static void apply_wanted(yc_thread *t, const char *config_json) {
     if (!t->want_config || !t->drv || !t->driver->set_config) return;
     yyjson_doc *d = yyjson_read(config_json, strlen(config_json), 0);
+    yyjson_doc *wd = yyjson_read(t->want_config, strlen(t->want_config), 0);
     size_t i, n, j, k;
     yyjson_val *o, *c;
     char *ids[16];
+    bool set[16];
     int nids = 0;
     yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, o) {
-        const char *id = yc_jstr(o, "id");
-        if (!id || nids == 16) continue;
-        yyjson_arr_foreach(yyjson_obj_get(o, "options"), j, k, c) {   /* a value it offers */
-            yyjson_val *w = NULL;
-            yyjson_doc *wd = yyjson_read(t->want_config, strlen(t->want_config), 0);
-            w = yyjson_obj_get(yyjson_doc_get_root(wd), id);
-            bool match = yyjson_is_str(w) && yc_jstr(c, "value") && !strcmp(yc_jstr(c, "value"), yyjson_get_str(w));
-            yyjson_doc_free(wd);
-            if (match) { ids[nids++] = yc_strdup(id); break; }
-        }
+        const char *id = yc_jstr(o, "id"), *cur = yc_jstr(o, "currentValue");
+        yyjson_val *w = id ? yyjson_obj_get(yyjson_doc_get_root(wd), id) : NULL;
+        if (!yyjson_is_str(w) || nids == 16) continue;
+        if (cur && !strcmp(cur, yyjson_get_str(w))) { ids[nids] = yc_strdup(id); set[nids++] = false; continue; }   /* in effect */
+        yyjson_arr_foreach(yyjson_obj_get(o, "options"), j, k, c)   /* a value it offers */
+            if (yc_jstr(c, "value") && !strcmp(yc_jstr(c, "value"), yyjson_get_str(w))) { ids[nids] = yc_strdup(id); set[nids++] = true; break; }
     }
+    yyjson_doc_free(wd);
     yyjson_doc_free(d);
     for (int q = 0; q < nids; q++) {   /* set_config reports again: want_config already without it, no loop */
         char *value = yc_want_take(t, ids[q]);
-        if (value) t->driver->set_config(t, ids[q], value);
+        if (value && set[q]) t->driver->set_config(t, ids[q], value);
         free(value);
         free(ids[q]);
     }
+}
+
+#define CONFIG_NOW_MAX 4096   /* J59: config_now's JSON at most; a longer one is not kept (the one before stays) */
+
+/* J59: each option's value in effect, {id: currentValue}, into config_now and its row when it changed */
+static void config_now_put(yc_thread *t, const char *config_json) {
+    yyjson_doc *d = yyjson_read(config_json, strlen(config_json), 0);
+    yyjson_mut_doc *m = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *root = yyjson_mut_obj(m);
+    yyjson_mut_doc_set_root(m, root);
+    size_t i, n;
+    yyjson_val *o;
+    yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, o) {
+        const char *id = yc_jstr(o, "id"), *cur = yc_jstr(o, "currentValue");
+        if (id && cur && yyjson_mut_obj_size(root) < 16)   /* (the key copied too: d goes before the write) */
+            yyjson_mut_obj_add(root, yyjson_mut_strcpy(m, id), yyjson_mut_strcpy(m, cur));
+    }
+    yyjson_doc_free(d);
+    size_t len = 0;
+    char *now = yyjson_mut_obj_size(root) ? yyjson_mut_write(m, 0, &len) : NULL;
+    yyjson_mut_doc_free(m);
+    if (now && len < CONFIG_NOW_MAX && (!t->config_now || strcmp(now, t->config_now))) {
+        free(t->config_now);
+        t->config_now = now;
+        now = NULL;
+        if (t->id > 0) yc_store_set_config_now(t->id, t->config_now);
+    }
+    free(now);
+}
+
+/* J59: the agent changes (switch_agent): what the old one had in effect is not the new one's */
+void yc_config_now_clear(yc_thread *t) {
+    if (!t->config_now) return;
+    free(t->config_now);
+    t->config_now = NULL;
+    if (t->id > 0) yc_store_set_config_now(t->id, NULL);
 }
 
 void yc_ev_config(yc_thread *t, const char *config_json) {
@@ -1098,6 +1146,7 @@ void yc_ev_config(yc_thread *t, const char *config_json) {
     char *own = yc_agent_config_models(yc_agent_find(t->agent), config_json);   /* a profile's models in the agent's place */
     if (own) config_json = own;
     yc_replace(&t->config_json, config_json);
+    config_now_put(t, config_json);   /* before apply_wanted takes from want_config: one of the two always has it */
     yc_agent_opts_put(t->agent, config_json);   /* the agent's options, for a draft of it */
     yc_prefs_confirm(t, config_json);   /* the person's picks it took: kept for their next draft */
     apply_wanted(t, config_json);

@@ -46,6 +46,13 @@ CONFIG = [
 ]
 sessions = {}
 
+def slow_cfg():   # J59: option requests answered late (the data folder has mock-acp-slowcfg)
+    return bool(os.environ.get("YCODE_DATA_DIR")) and os.path.exists(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-acp-slowcfg"))
+
+def order(what):   # J59: what came in which order, while mock-acp-slowcfg is there (mock-acp-order.txt)
+    if slow_cfg():
+        with open(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-acp-order.txt"), "a") as f: f.write(what + "\n")
+
 def run_prompt(rid, sid, text):
     cwd = sessions.get(sid, {}).get("cwd", ".")
     text = re.sub(r"(?s)^\[ycode role: [^\]]*\].*?\[/ycode role\]\n\n", "", text)   # a role's background (batch 8): what it is asked comes after
@@ -202,9 +209,15 @@ for line in sys.stdin:
     elif m == "session/set_config_option":
         for c in CONFIG:
             if c["id"] == p.get("configId"): c["currentValue"] = p.get("value")
-        send({"jsonrpc": "2.0", "id": rid, "result": {"configOptions": CONFIG}})
+        order("set " + str(p.get("configId")))
+        def answer_cfg(rid=rid, cid=p.get("configId")):   # J59: late when asked (mock-acp-slowcfg): the first message must wait for it
+            if slow_cfg(): time.sleep(0.4)
+            order("answered " + str(cid))
+            send({"jsonrpc": "2.0", "id": rid, "result": {"configOptions": CONFIG}})
+        threading.Thread(target=answer_cfg, daemon=True).start() if slow_cfg() else answer_cfg()
     elif m == "session/prompt":
         text = " ".join(b.get("text", "") for b in p.get("prompt", []))
+        order("prompt")
         if os.environ.get("YCODE_DATA_DIR"):   # what it got and in which session, for the self tests (G28)
             s0 = sessions.get(p.get("sessionId"), {})
             with open(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-acp-prompt.txt"), "w", encoding="utf-8") as f:

@@ -238,7 +238,8 @@ for line in sys.stdin:
         SKILLS_CFG[:] = (((msg.get("params") or {}).get("config") or {}).get("skills") or {}).get("config") or []
         if os.environ.get("YCODE_DATA_DIR"):   # the model it was asked to use (a provider's)
             with open(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-codex-starts"), "a") as f:
-                f.write("model=" + str((msg.get("params") or {}).get("model")) + "\n")
+                f.write("model=" + str((msg.get("params") or {}).get("model")) +   # J59: the mode it was given, and a resume
+                        " approval=" + str((msg.get("params") or {}).get("approvalPolicy")) + (" resume" if method == "thread/resume" else "") + "\n")
         send({"id": rid, "result": {"thread": {"id": MAIN}, "model": (msg.get("params") or {}).get("model") or "mock-codex", "reasoningEffort": "low",
                                     "approvalPolicy": "never", "sandbox": {"type": "workspaceWrite"}}})
         for name in MCP:   # J42: each server given started, as codex 0.172 reports it
