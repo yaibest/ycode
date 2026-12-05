@@ -271,6 +271,8 @@ yc_thread *yc_thread_alloc(int64_t id, int64_t project) {
     t->next_seq = 1;
     t->loaded = true;   /* a new thread has all its items: none; one from the database is not */
     t->items_ver = 1;
+    t->spent = t->turn_spent = YC_SPENT_NONE;   /* J54: nothing spent, no money said */
+    t->chain_saved = -1;
     return t;
 }
 
@@ -1169,16 +1171,55 @@ void yc_ev_usage(yc_thread *t, int used, int size, const char *cost) {
     yc_emit_usage(t);
 }
 
+/* J54: what the threads t started spent in all (computed here, not by the window); has_usd when one said its money */
+static yc_spent kids_spent(const yc_thread *t) {
+    yc_spent k = YC_SPENT_NONE;
+    for (const yc_thread *x = CORE.threads; x && t->id > 0; x = x->next) {
+        if (x->origin != t->id) continue;
+        k.in += x->spent.in; k.out += x->spent.out; k.cache_read += x->spent.cache_read; k.cache_write += x->spent.cache_write;
+        if (x->spent.usd >= 0) k.usd = (k.usd < 0 ? 0 : k.usd) + x->spent.usd;
+    }
+    return k;
+}
+
+/* its context (i1 used, i2 size, s1 the agent's words on money), and J54: ver its own tokens in all, base those of the threads it
+ * started, s2 / s3 their money ("0.40": USD; NULL not said) */
 void yc_emit_usage(yc_thread *t) {
     int used = 0, size = 0;
     const char *tab = t->usage ? strchr(t->usage, '\t') : NULL;
-    if (!tab || sscanf(t->usage, "%d %d", &used, &size) != 2 || used <= 0) return;
+    bool ctx = tab && sscanf(t->usage, "%d %d", &used, &size) == 2 && used > 0;
+    yc_spent k = kids_spent(t);
+    if (!ctx && !yc_spent_tokens(&t->spent) && !yc_spent_tokens(&k)) return;
     yc_msg *m = yc_msg_new(EV_USAGE);
     m->thread = t->id;
-    m->i1 = used;
-    m->i2 = size;
-    m->s1 = tab[1] ? yc_strdup(tab + 1) : NULL;
+    m->i1 = ctx ? used : 0;
+    m->i2 = ctx ? size : 0;
+    m->s1 = ctx && tab[1] ? yc_strdup(tab + 1) : NULL;
+    m->ver = (uint64_t)yc_spent_tokens(&t->spent);
+    m->base = (uint64_t)yc_spent_tokens(&k);
+    if (t->spent.usd >= 0) m->s2 = yc_printf("%.2f", t->spent.usd);
+    if (k.usd >= 0) m->s3 = yc_printf("%.2f", k.usd);
     yc_emit(m);
+}
+
+/* J54: a driver's word on what a turn spent: into the turn's and the thread's (kept), the window told, and the thread that
+ * started it (its "handed out in all") */
+void yc_ev_spent(yc_thread *t, const yc_spent *s) {
+    if (!s || (yc_spent_tokens(s) <= 0 && s->usd <= 0)) return;
+    yc_spent *both[2] = { &t->turn_spent, &t->spent };
+    for (int i = 0; i < 2; i++) {
+        both[i]->in += s->in; both[i]->out += s->out; both[i]->cache_read += s->cache_read; both[i]->cache_write += s->cache_write;
+        if (s->usd >= 0) both[i]->usd = (both[i]->usd < 0 ? 0 : both[i]->usd) + s->usd;
+    }
+    if (t->id > 0) {
+        char *row = yc_printf("%lld %lld %lld %lld %.6f", (long long)t->spent.in, (long long)t->spent.out, (long long)t->spent.cache_read,
+                              (long long)t->spent.cache_write, t->spent.usd);
+        yc_store_set_spent(t->id, row);
+        free(row);
+    }
+    yc_emit_usage(t);
+    yc_thread *o = t->origin > 0 ? yc_thread_get(t->origin) : NULL;
+    if (o) yc_emit_usage(o);
 }
 
 void yc_want_put(yc_thread *t, const char *id, const char *value) {
@@ -1264,6 +1305,7 @@ void yc_ev_turn_unasked(yc_thread *t) {
     t->turn_unasked = true;
     yc_set_status(t, TH_RUNNING);
     if (!t->parent && t->id > 0) { t->turn_open = t->turn > 0 ? t->turn : 1; yc_store_set_turn_open(t->id, t->turn_open); }   /* J50 */
+    t->turn_spent = YC_SPENT_NONE;   /* J54: from here */
 }
 
 void yc_agent_stop(yc_thread *t) {

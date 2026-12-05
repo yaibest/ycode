@@ -21,6 +21,8 @@ typedef struct {
     char worktree[256], branch[128];
     int64_t ended;               /* Unix seconds, 0 not said */
     size_t body_at, body_len, cut;   /* the body's place in the item's text (len 0: none); cut its whole length, 0 not cut */
+    int64_t turn_tokens, spent_tokens;   /* J54: a report's turn, and its thread in all; 0 not said */
+    double turn_usd, spent_usd;          /* their money (USD), < 0 not said */
 } yc_card_view;
 
 /* the cards in input (n bytes, not NUL-ended necessarily) of an item whose text is text_len bytes; how many (0: none, or

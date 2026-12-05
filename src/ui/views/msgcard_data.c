@@ -62,6 +62,11 @@ int yc_cards_read(const char *input, size_t n, size_t text_len, yc_card_view *ou
         c->body_at = size_of(o, "body_at");
         c->body_len = size_of(o, "body_len");
         c->cut = size_of(o, "cut");
+        c->turn_tokens = (int64_t)size_of(o, "turn_tokens");   /* J54 */
+        c->spent_tokens = (int64_t)size_of(o, "spent_tokens");
+        yyjson_val *tu = yyjson_obj_get(o, "turn_usd"), *su = yyjson_obj_get(o, "spent_usd");
+        c->turn_usd = yyjson_is_num(tu) && yyjson_get_num(tu) >= 0 && yyjson_get_num(tu) < 1e9 ? yyjson_get_num(tu) : -1;
+        c->spent_usd = yyjson_is_num(su) && yyjson_get_num(su) >= 0 && yyjson_get_num(su) < 1e9 ? yyjson_get_num(su) : -1;
         if (c->body_at > text_len || c->body_len > text_len - c->body_at) c->body_at = c->body_len = 0;   /* not in the text: none */
         if (c->cut && c->cut <= c->body_len) c->cut = 0;
         k++;

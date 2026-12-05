@@ -355,6 +355,8 @@ static char *report(yc_thread *t, yc_card *card) {   /* card: J60, the reply's p
     char *head = yc_printf("Thread %lld (\"%s\", %s) %s.", (long long)t->id, t->title ? t->title : "", t->agent ? t->agent : "?", how);
     yc_buf_puts(&b, head);
     free(head);
+    char *facts = yc_thread_facts(t);   /* J54: model, thinking, context, what it spent, how long */
+    if (facts) { yc_buf_puts(&b, "\n"); yc_buf_puts(&b, facts); yc_buf_puts(&b, "."); free(facts); }
     if (t->worktree) {
         char *w = yc_printf("\nWorktree: %s%s%s%s", t->worktree, t->branch ? " (branch " : "", t->branch ? t->branch : "", t->branch ? ")" : "");
         yc_buf_puts(&b, w);
@@ -496,8 +498,11 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
         yc_buf b = { 0 };
         for (yc_thread *t = CORE.threads; t; t = t->next) {
             if (t->parent || t->project != caller->project) continue;
-            char *line = yc_printf("%lld\t%s\t%s\t%s%s\n", (long long)t->id, t->title ? t->title : "", t->agent ? t->agent : "?", status_name(t),
-                                   t->id == caller->id ? "\t(this thread)" : t->driven == caller->id ? "\t(you drive it)" : "");
+            char *facts = t->origin == caller->id ? yc_thread_facts(t) : NULL;   /* J54: of the ones it started: model, spending */
+            char *line = yc_printf("%lld\t%s\t%s\t%s%s%s%s\n", (long long)t->id, t->title ? t->title : "", t->agent ? t->agent : "?", status_name(t),
+                                   t->id == caller->id ? "\t(this thread)" : t->driven == caller->id ? "\t(you drive it)" : "",
+                                   facts ? "\t" : "", facts ? facts : "");
+            free(facts);
             yc_buf_puts(&b, line);
             free(line);
         }

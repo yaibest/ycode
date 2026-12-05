@@ -307,6 +307,15 @@ static void on_response(yc_thread *t, int64_t id, yyjson_val *msg) {
         }
     } else if (id == s->prompt_id) {
         s->prompt_id = 0;
+        yyjson_val *u = yyjson_obj_get(result, "usage");   /* J54: the prompt's (omp says it; ACP's draft "usage") */
+        if (u) {
+            yc_spent sp = YC_SPENT_NONE;
+            sp.in = (int64_t)yyjson_get_num(yyjson_obj_get(u, "inputTokens"));
+            sp.out = (int64_t)yyjson_get_num(yyjson_obj_get(u, "outputTokens"));
+            sp.cache_read = (int64_t)yyjson_get_num(yyjson_obj_get(u, "cachedReadTokens"));
+            sp.cache_write = (int64_t)yyjson_get_num(yyjson_obj_get(u, "cachedWriteTokens"));
+            if (sp.in >= 0 && sp.out >= 0 && sp.cache_read >= 0 && sp.cache_write >= 0) yc_ev_spent(t, &sp);
+        }
         if (error) yc_ev_turn_ended(t, NULL, emsg ? emsg : YC_T("core-prompt-failed"));
         else yc_ev_turn_ended(t, yc_jstr(result, "stopReason"), NULL);
     } else if (cfg_answered(s, id)) {   /* J59: each its own; refused, said (not asked again: apply_wanted took it) */

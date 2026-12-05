@@ -21,6 +21,18 @@
 - **自测 RESTARTCHAIN**（第 10 组，socket）：mock Claude 开一个子会话（mock ACP，等审批），人自己的会话也在等审批，杀掉 core。新 core 上：两个都有中断说明、审批画成已过期、主会话收到“被中断”的卡片；人点“继续”，mock ACP 记着是恢复的会话、收到继续的话；子会话继续后做完，主会话收到它的报告（截图 `interrupted-note`）。
 - **没做（排到第 5 步）**：自动化跑到一半被中断的那次运行（bot 的“重启后继续没做完的运行”开关、运行记录写“中断后继续 / 中断，没有继续”）。它要改 bot 对话框，和第 5 步的“自动模式”放在一起做；在那之前照旧标“不知道结果”。
 
+## 花了多少（J54、J60b，第 12 批第 4 步，2026-12-05）
+
+- **驱动报一轮的用量**（`yc_ev_spent`，`yc_spent`：输入、输出、缓存读、缓存写、美元，美元 < 0 表示没说）：
+  - Claude：`result` 的 `usage`（这一次的）；钱是 `total_cost_usd` 和上一次的差（它是这个进程的累计，续接后的进程从 0 数，`cost_seen` 跟着进程）。
+  - Codex：每条 `thread/tokenUsage/updated` 的 `last` 是一次请求的，这一轮里加起来（`cachedInputTokens` 算在输入里，拆成缓存读），`turn/completed` 时报；Codex 不说钱。
+  - ACP：`session/prompt` 的答复里的 `usage`（omp 给 `inputTokens`、`outputTokens`、`cachedReadTokens`，输入不含缓存）；钱没取（`usage_update` 的 `cost` 是不是累计没核实）。
+- **core**：加进这一轮的（`turn_spent`，一轮开始时清零）和这个会话一共的（`spent`，threads 行，schema 29，一行文字 “in out 缓存读 缓存写 美元”）；`EV_USAGE` 多带它自己一共的 token（`ver`）、它启动的会话一共的（`base`，core 算好）、两者的钱（`s2`、`s3`）。子会话一轮结束时，发起它的会话的 `EV_USAGE` 也发一次。
+- **给 agent**：报告开头一行（`yc_thread_facts`）：“model …, effort …, context 45K of 272K (17%), this thread spent 1.2M tokens (0.40 USD), the turn took 3m 10s”，没有的省掉；`list_threads` 里它启动的会话每行后面也是这一行。
+- **给人**：标题栏的上下文悬停多两行“这个会话一共”“它派出去的会话一共”；报告卡片头部写这一轮的 token（和钱），会话一共的比这一轮多时再写“一共 N”（J60b）。
+- **自测**：REPORTCARD 的第二行结果 `chaininfo`（计划里叫 CHAININFO）：每张卡片这一轮的 token 等于那个子会话报的、主会话的“派出去一共”等于子会话之和、报告里有“this thread spent 150 tokens”、主会话自己也记了。mock ACP 的快答带 `usage`（150）。
+- **真实 agent**（REALKEEP 末尾打出 `spent`）：Claude Code（haiku）两轮 88K（多是缓存读）、0.09 USD；Codex（gpt-6-luna，`yu1` 档案）两轮 58K、没有钱；omp（gpt-5.6-luna）两轮 115K。
+
 ## 停止和强制停止
 
 - 停止请求 `YC_STOP_GRACE`（15 s，测试用 `YCODE_STOP_GRACE`）后线程还在跑就标“无响应”（`EV_STATUS` 的 i2），输入框上方出现“强制停止”（`CMD_FORCE_STOP`：驱动 `shutdown`，杀进程组）；Codex 在这一轮还没有 id 时收到的停止先记下，拿到 id 再发。

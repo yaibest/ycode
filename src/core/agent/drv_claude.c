@@ -37,6 +37,7 @@ typedef struct {
     bool in_turn;
     int context;                  /* tokens in the latest prompt the model saw */
     int window;                   /* its model's context window (the result's modelUsage), 0 not told yet */
+    double cost_seen;             /* J54: total_cost_usd as this process last said (it counts from 0 in each process) */
     char *agents[16];             /* the Agent tools whose sub-agent runs (task_started .. task_notification): their row stays
                                    * running when the tool's result comes first (a sub-agent run in the background); past 16, not kept */
     int nagents;
@@ -500,6 +501,17 @@ static void on_result(yc_thread *t, yyjson_val *msg) {
     int window_now = s->window > 0 ? s->window : yc_meta_window(yc_agent_find(t->agent), s->model);   /* a model it does not know: models.dev's */
     if (used > 0) yc_ev_usage(t, used, window_now > 0 ? window_now : CL_WINDOW_GUESS, ctext);
     free(ctext);
+    {   /* J54: what this turn spent: its usage (this query's), the money since the last result (the total is the process's) */
+        yyjson_val *u = yyjson_obj_get(msg, "usage");
+        yc_spent sp = YC_SPENT_NONE;
+        sp.in = (int64_t)yyjson_get_num(yyjson_obj_get(u, "input_tokens"));
+        sp.out = (int64_t)yyjson_get_num(yyjson_obj_get(u, "output_tokens"));
+        sp.cache_read = (int64_t)yyjson_get_num(yyjson_obj_get(u, "cache_read_input_tokens"));
+        sp.cache_write = (int64_t)yyjson_get_num(yyjson_obj_get(u, "cache_creation_input_tokens"));
+        if (sp.in < 0 || sp.out < 0 || sp.cache_read < 0 || sp.cache_write < 0) sp = YC_SPENT_NONE;   /* (outside input: nonsense left out) */
+        if (yyjson_is_num(yyjson_obj_get(msg, "total_cost_usd")) && cost >= s->cost_seen) { sp.usd = cost - s->cost_seen; s->cost_seen = cost; }
+        yc_ev_spent(t, &sp);
+    }
     if (!ours) return;
     const char *subtype = yc_jstr(msg, "subtype");
     bool is_error = yyjson_get_bool(yyjson_obj_get(msg, "is_error"));

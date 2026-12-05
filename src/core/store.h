@@ -47,6 +47,7 @@ typedef struct {
     bool queue_held, report_quiet;   /* J56: its queue waits for the person; its turns' ends not reported */
     int driven_turns;             /* J56: turns its driver sent since the person last spoke */
     bool cap_wait;                /* J56: waits for room among the agents at work (G46) */
+    const char *spent;            /* J54: "in out cache_read cache_write usd" its agents spent (schema 29), NULL none */
 } yc_thread_row;
 
 /* a worktree ycode registered (schema 11; docs/design/worktree/model-create.md). state: YC_WT_* (proto/msg.h) */
@@ -137,6 +138,7 @@ void yc_store_set_parked(int64_t thread, int handoff_from, const char *parked); 
 void yc_store_set_want(int64_t thread, const char *want_config);   /* NULL: none */
 void yc_store_set_config_now(int64_t thread, const char *config_now);   /* J59; NULL: none */
 void yc_store_set_turn_open(int64_t thread, int turn);   /* J50: 0 none */
+void yc_store_set_spent(int64_t thread, const char *spent);   /* J54 */
 void yc_store_set_chain(int64_t thread, bool held, bool quiet, int driven_turns, bool cap_wait);   /* J56 */
 int64_t yc_store_wt_add(int64_t project, const char *path, const char *branch, int state);   /* its id (a path registered before: reused) */
 void yc_store_wt_set(int64_t id, int state, int step, const char *base_ref, const char *base_oid);   /* NULL: kept */

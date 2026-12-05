@@ -66,7 +66,7 @@ void test_store(void) {
               "DROP TABLE bots; DROP TABLE automations; DROP TABLE bot_runs; DROP TABLE bot_memory_history; DROP TABLE bot_memory_pending;"   /* 18, 19, 24 */
               "ALTER TABLE threads DROP COLUMN role; ALTER TABLE threads DROP COLUMN driven; ALTER TABLE items DROP COLUMN detail; ALTER TABLE threads DROP COLUMN config_now;"   /* 21, 22, 26, 27 */
               "ALTER TABLE threads DROP COLUMN turn_open; ALTER TABLE threads DROP COLUMN queue_held; ALTER TABLE threads DROP COLUMN report_quiet;"
-              "ALTER TABLE threads DROP COLUMN driven_turns; ALTER TABLE threads DROP COLUMN cap_wait;"   /* 28 */
+              "ALTER TABLE threads DROP COLUMN driven_turns; ALTER TABLE threads DROP COLUMN cap_wait; ALTER TABLE threads DROP COLUMN spent;"   /* 28, 29 */
               "PRAGMA user_version = 10;"
               "INSERT INTO projects(id, name, path) VALUES(1, 'p', '/p');"
               "INSERT INTO threads(id, project_id, title, branch, worktree, created) VALUES(1, 1, 'a', 'ycode/thread-1', '/w/one', 1),"

@@ -45,6 +45,7 @@ CONFIG = [
      "options": [{"value": "default", "name": "Standard"}, {"value": "fast", "name": "Fast", "description": "2x speed, increased usage"}]},
 ]
 sessions = {}
+USAGE = {"inputTokens": 100, "outputTokens": 20, "totalTokens": 150, "cachedReadTokens": 30}   # J54: a prompt's (omp's shape)
 
 def slow_cfg():   # J59: option requests answered late (the data folder has mock-acp-slowcfg)
     return bool(os.environ.get("YCODE_DATA_DIR")) and os.path.exists(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-acp-slowcfg"))
@@ -87,7 +88,7 @@ def run_prompt(rid, sid, text):
         send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}}); return
     if "Continue where you left off" in text or "the app was restarted while you were working" in text:   # J50: on with it, at once
         update(sid, {"sessionUpdate": "agent_message_chunk", "messageId": uuid.uuid4().hex, "content": {"type": "text", "text": "Went on."}})
-        send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}}); return
+        send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn", "usage": USAGE}}); return
     if re.search(r"\bquick\b", text):   # an answer alone, no tool and no permission asked (a bot's automation's run)
         quick = "Done quickly."
         if "rich markdown" in text:   # J60: a report's body as markdown (a heading, a list, code, a table), a second of work
@@ -95,7 +96,7 @@ def run_prompt(rid, sid, text):
             quick = ("## Export done\n\n- wrote `export.c`\n- added a test\n\n```c\nint export(void) { return 0; }\n```\n\n"
                      "| file | lines |\n|---|---|\n| export.c | 42 |\n")
         update(sid, {"sessionUpdate": "agent_message_chunk", "messageId": uuid.uuid4().hex, "content": {"type": "text", "text": quick}})
-        send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}}); return
+        send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn", "usage": USAGE}}); return   # J54: as omp says it
     update(sid, {"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": "Reading the request. "}})
     time.sleep(0.3)
     update(sid, {"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": "I will write a file, then answer."}})

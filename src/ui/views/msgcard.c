@@ -183,6 +183,19 @@ static void card(cui_ctx *ui, ui_thread *t, const ui_item *it, const yc_card_vie
             if (meta[0]) kit_text(ui, meta, .small = true, .tone = KIT_TONE_MUTED, .nowrap = true);
             if (c->secs > 0) { char d[48]; kit_duration_text(d, sizeof d, c->secs); kit_text(ui, d, .small = true, .tone = KIT_TONE_MUTED, .nowrap = true); }
             if (ctx[0]) kit_text(ui, ctx, .small = true, .tone = KIT_TONE_MUTED, .nowrap = true);
+            if (c->turn_tokens > 0) {   /* J54: this turn's tokens (and money), then the thread's in all */
+                char n[24], s[96];
+                kit_count_text(n, sizeof n, c->turn_tokens);
+                if (c->turn_usd >= 0) { char u[32]; snprintf(u, sizeof u, "%.2f USD", c->turn_usd); TRF(s, sizeof s, chat_card_spent_usd, TS("n", n), TS("cost", u)); }
+                else TRF(s, sizeof s, chat_card_spent, TS("n", n));
+                kit_text(ui, s, .small = true, .tone = KIT_TONE_MUTED, .nowrap = true);
+            }
+            if (c->spent_tokens > c->turn_tokens) {
+                char n[24], s[96];
+                kit_count_text(n, sizeof n, c->spent_tokens);
+                TRF(s, sizeof s, chat_card_in_all, TS("n", n));
+                kit_text(ui, s, .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
+            }
         }
         if (c->branch[0] || c->files > 0)
             cui_row(ui, .width = CUI_FILL, .gap = 8, .wrap = true) {

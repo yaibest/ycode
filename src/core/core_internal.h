@@ -125,6 +125,11 @@ typedef struct {
                            * end leaves it running; its own end, or its agent's process going, settles it. Not kept */
 } yc_item;
 
+/* J54: tokens and money an agent spent (a turn's, or a thread's in all); usd < 0 not said */
+typedef struct { int64_t in, out, cache_read, cache_write; double usd; } yc_spent;
+#define YC_SPENT_NONE ((yc_spent){ 0, 0, 0, 0, -1 })
+static inline int64_t yc_spent_tokens(const yc_spent *s) { return s->in + s->out + s->cache_read + s->cache_write; }
+
 typedef struct yc_thread {
     int64_t id, project;
     int64_t updated;                       /* when it was last saved (a turn ended, a title came): Unix seconds */
@@ -184,6 +189,8 @@ typedef struct yc_thread {
     bool cap_wait;                         /* G46: its message waits in its queue for an agent to end (agents.startedAtOnce) */
     int last_end;                          /* G43: how its last turn ended: YC_END_* (mcp.c's reports) */
     int last_turn_secs;                    /* J60: how long its last turn took (s), for its report's card; 0 not known */
+    yc_spent spent;                        /* J54: what its agents spent in all (threads.spent) */
+    yc_spent turn_spent;                   /* J54: what the current (or last) turn spent: from its start */
     int turn_open;                         /* J50: the turn going, kept in its row as it begins and ends: one found at start
                                             * was cut off when the app went */
     bool interrupted;                      /* J50: found so at start (its note shown), until it goes on: its next message tells
@@ -583,6 +590,8 @@ bool yc_permission_named(yc_thread *t, yc_item *it);
 void yc_thread_named_started(yc_thread *t, const char *who);   /* J12: start_thread with a named role */
 void yc_named_turn_ended(yc_thread *t);          /* J12: the named not sent: said, with "send it directly" */
 bool yc_acp_takes_mcp(const yc_thread *t);       /* drv_acp.c (J12) */   /* J11: answered here (a named role's start); true when it was */   /* J10: the person named it in their last message */
+void yc_ev_spent(yc_thread *t, const yc_spent *s);   /* a driver: what a turn (or a part of it) spent, added to the thread's */
+
 /* J60: a message one thread sends another (a report, a task, more work), for its card: drawn from these, apart from the text
  * the agent is sent. from: the thread it comes from; body: the part of the text shown as markdown (byte offset and length in
  * it), cut the body's whole length when it was cut there (0 not cut) */
@@ -601,7 +610,8 @@ typedef struct {
 #define YC_CARD_CONTINUE "continue"         /* J50: ycode's word to go on after the app went (no thread it is from) */
 #define YC_CARD_INTERRUPTED "interrupted"   /* J50: a thread it drives was cut off when the app went */
 void yc_chain_save(yc_thread *t);   /* J56: the chain's state into its row, when it changed */
-char *yc_card_json(const yc_card *c, size_t base);   /* J60: one card, a JSON object; base added to body_at (a merged message) */
+char *yc_card_json(const yc_card *c, size_t base);
+char *yc_thread_facts(const yc_thread *t);   /* J54: its model, thinking, context, spending, last turn's time: a line for an agent */   /* J60: one card, a JSON object; base added to body_at (a merged message) */
 void yc_queue_report(yc_thread *t, const char *text, const yc_card *card);   /* card NULL: none (the text alone) */   /* core.c, G41: a report for the thread into its queue, merged, started when idle */
 enum { YC_END_DONE = 0, YC_END_ERROR, YC_END_STOPPED };
 /* A sub-agent's own conversation: a thread under the parent's row (tool_id), made the first time (its title,

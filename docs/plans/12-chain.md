@@ -106,7 +106,7 @@
 | 1 J59 | 完成（12-05）：KEEPOPTS 在旧代码上五项全 0，修后全 1；真实 Claude（haiku）和 Codex（gpt-6-luna）杀掉 core 后续接，模式和模型都没变（Codex 两轮被供应商 429，见 `docs/testing.md`）；顺带修了 `test_store` 空过的迁移测试。和设计不同的四处记在 chain.md J59 的“实现” |
 | 2 J60a | 完成（12-05）：REPORTCARD 通过，截图在默认、1100×600、900×700 看过（3 张合并的卡片、Markdown 正文折叠和展开）；8 张合并时看出第一帧空白（正文第一帧用了折叠上限当高度），修了，见 `docs/roles.md`；`fuzz_msgcard` 60 秒 1170 万次无崩溃；顺带把漏掉的 `fuzz_roles`、`fuzz_skillmd` 加进 `tools/fuzz.sh` 的默认列表。和设计不同的几处记在 chain.md J60 的“J60a 的实现” |
 | 3 J50、J56 | 完成（12-05）：开工前用真实 Claude Code、Codex、omp 验证过切断后接回都正常（见 chain.md J50）；RESTARTCHAIN 通过（含等审批时被杀）；顺带修了新 core 下窗口留着旧条目（过期的审批画成能点）；自动化的部分挪到第 5 步 |
-| 4 J54、J60b | 没开始 |
+| 4 J54、J60b | 完成（12-05）：REPORTCARD 加了 `chaininfo` 一行（每张卡片这一轮的 token、主会话“派出去一共”是子会话之和、报告里有用量那一行）；真实 Claude、Codex（`yu1` 档案）、omp 都记到了用量 |
 | 5 J52 → J51 | 没开始 |
 | 6 J53 | 没开始 |
 | 7 J57、J58 | 没开始 |

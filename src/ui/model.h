@@ -67,6 +67,8 @@ typedef struct {
     int nconfigs;
     int used, size;
     char *cost;
+    int64_t spent_tokens, kids_tokens;   /* J54 (EV_USAGE): what its agents spent in all; the threads it started, in all */
+    char *spent_usd, *kids_usd;          /* their money ("0.40": USD), NULL not said */
     int turns;                    /* turns with checkpoints */
     /* EV_SUMMARY: known without its items (they are here only while a view uses them: RK_ITEMS) */
     int pending;                  /* permission requests waiting */

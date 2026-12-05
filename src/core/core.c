@@ -368,6 +368,47 @@ static void card_now(yyjson_mut_doc *d, yyjson_mut_val *o, const yc_thread *f, c
     yyjson_doc_free(cd);
 }
 
+/* J54: a token count for an agent to read: 980, 9.8K, 1.2M */
+static void tokens_en(char *out, size_t cap, long long n) {
+    if (n < 1000) snprintf(out, cap, "%lld", n);
+    else if (n < 1000000) snprintf(out, cap, "%.1fK", n / 1000.0);
+    else snprintf(out, cap, "%.1fM", n / 1000000.0);
+}
+
+/* J54: a thread's facts for the agent that drives it, a line (English): its model and thinking, its context, what it spent in
+ * all, how long its last turn took; NULL nothing known */
+char *yc_thread_facts(const yc_thread *t) {
+    yc_buf b = { 0 };
+    yyjson_doc *cd = t->config_now ? yyjson_read(t->config_now, strlen(t->config_now), 0) : NULL;
+    const char *model = yyjson_get_str(yyjson_obj_get(yyjson_doc_get_root(cd), "model"));
+    const char *effort = yyjson_get_str(yyjson_obj_get(yyjson_doc_get_root(cd), "thought_level"));
+    char x[160], a[24], s[24];
+    if (model) { snprintf(x, sizeof x, "model %s", model); yc_buf_puts(&b, x); }
+    if (effort) { snprintf(x, sizeof x, "%seffort %s", b.len ? ", " : "", effort); yc_buf_puts(&b, x); }
+    yyjson_doc_free(cd);
+    int used = 0, size = 0;
+    if (t->usage && sscanf(t->usage, "%d %d", &used, &size) == 2 && used > 0 && size > 0) {
+        tokens_en(a, sizeof a, used); tokens_en(s, sizeof s, size);
+        snprintf(x, sizeof x, "%scontext %s of %s (%d%%)", b.len ? ", " : "", a, s, (int)((long long)used * 100 / size));
+        yc_buf_puts(&b, x);
+    }
+    if (yc_spent_tokens(&t->spent) > 0) {
+        tokens_en(a, sizeof a, yc_spent_tokens(&t->spent));
+        char usd[32] = "";
+        if (t->spent.usd >= 0) snprintf(usd, sizeof usd, " (%.2f USD)", t->spent.usd);
+        snprintf(x, sizeof x, "%sthis thread spent %s tokens%s", b.len ? ", " : "", a, usd);
+        yc_buf_puts(&b, x);
+    }
+    if (t->last_turn_secs > 0) {
+        snprintf(x, sizeof x, "%sthe turn took %dm %ds", b.len ? ", " : "", t->last_turn_secs / 60, t->last_turn_secs % 60);
+        yc_buf_puts(&b, x);
+    }
+    if (!b.len) { yc_buf_free(&b); return NULL; }
+    char *r = yc_buf_take(&b);
+    yc_buf_free(&b);
+    return r;
+}
+
 char *yc_card_json(const yc_card *c, size_t base) {
     const yc_thread *f = c->from;
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
@@ -397,6 +438,12 @@ char *yc_card_json(const yc_card *c, size_t base) {
         }
     }
     if (c->files >= 0) yyjson_mut_obj_add_int(d, o, "files", c->files);
+    if (f && c->end >= 0) {   /* J54: what its turn spent, and the thread in all (tokens; money when the agent said it) */
+        if (yc_spent_tokens(&f->turn_spent) > 0) yyjson_mut_obj_add_int(d, o, "turn_tokens", yc_spent_tokens(&f->turn_spent));
+        if (f->turn_spent.usd >= 0) yyjson_mut_obj_add_real(d, o, "turn_usd", f->turn_spent.usd);
+        if (yc_spent_tokens(&f->spent) > 0) yyjson_mut_obj_add_int(d, o, "spent_tokens", yc_spent_tokens(&f->spent));
+        if (f->spent.usd >= 0) yyjson_mut_obj_add_real(d, o, "spent_usd", f->spent.usd);
+    }
     yyjson_mut_obj_add_int(d, o, "ended", (int64_t)time(NULL));   /* R7: the core's time */
     yyjson_mut_obj_add_uint(d, o, "body_at", (uint64_t)(c->body_at + base));
     yyjson_mut_obj_add_uint(d, o, "body_len", (uint64_t)c->body_len);
@@ -1268,6 +1315,7 @@ static void cmd_prompt(yc_thread *t, const char *text, const char *files_json) {
     t->text_seq = t->thought_seq = t->plan_seq = -1;
     t->turn++;
     if (!t->parent && t->id > 0) { t->turn_open = t->turn; yc_store_set_turn_open(t->id, t->turn); }   /* J50 */
+    t->turn_spent = YC_SPENT_NONE;   /* J54: what this turn spends, from here */
     t->turn_from = prompt_is_report ? YC_FROM_AGENT : msg_from;
     t->counts_dirty = true;
     yc_set_status(t, TH_STARTING);
@@ -1927,6 +1975,13 @@ static void load_thread(void *u, const yc_thread_row *r) {
     t->driven_turns = r->driven_turns;
     t->cap_wait = r->cap_wait;
     t->chain_saved = -1;
+    t->spent = t->turn_spent = YC_SPENT_NONE;   /* J54: its row's "in out cache_read cache_write usd" */
+    if (r->spent) {
+        long long a = 0, b = 0, c = 0, d = 0;
+        double usd = -1;
+        if (sscanf(r->spent, "%lld %lld %lld %lld %lf", &a, &b, &c, &d, &usd) >= 4 && a >= 0 && b >= 0 && c >= 0 && d >= 0)
+            t->spent = (yc_spent){ a, b, c, d, usd };
+    }
     t->pinned = r->pinned;
     t->archived = r->archived;
     t->snooze_until = r->snooze_until;

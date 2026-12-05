@@ -3057,7 +3057,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 kept = chosen[0] && !strcmp(after, chosen) && !strcmp(model_after, model_was);
                 phase = 9; break;
             }
-            fprintf(stderr, "selftest: realkeep mode=%s after=%s model=%s after=%s kept=%d\n", chosen, after, model_was, model_after, kept);
+            fprintf(stderr, "selftest: realkeep mode=%s after=%s model=%s after=%s kept=%d spent=%lld usd=%s\n", chosen, after, model_was, model_after, kept,
+                    w ? (long long)w->spent_tokens : -1LL, w && w->spent_usd ? w->spent_usd : "-");   /* (J54: what the turns spent, as the core added it) */
             clear_env("YCODE_SELFTEST_REALKEEP");
             S.step_t = yc_now() - 1.0;
             break;
@@ -6558,7 +6559,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             /* J60a: mock Claude starts three children on mock ACP ("report cards"); their reports come while its turn runs, so
              * one message with three cards: one body rich markdown, each card with the model and thinking in effect, its time.
              * Drawn as cards (shot report-card), and in a child its task as a card from the parent (shot task-card) */
-            static int phase, cards, merged, md, head, task, drawn, tdrawn;
+            static int phase, cards, merged, md, head, task, drawn, tdrawn, ci_turn, ci_kids, ci_facts, ci_own;
             static int64_t p, home, kid;
             static double at;
             if (phase == 0) {
@@ -6595,6 +6596,19 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                         if (!kid) kid = cv[k].thread;
                     }
                     head = head == n;
+                    /* J54 (CHAININFO): each card's turn as its child spent it; the parent's "handed out" the children's sum (the
+                     * core's); the agent told the facts; the parent's own turns counted */
+                    int64_t sum = 0;
+                    ci_turn = n > 0;
+                    for (int k = 0; k < n; k++) {
+                        const ui_thread *c = model_thread(cv[k].thread);
+                        if (!c || cv[k].turn_tokens <= 0 || cv[k].turn_tokens != c->spent_tokens) ci_turn = 0;
+                    }
+                    for (int i = 0; i < M.nthreads; i++) if (M.threads[i]->driven == p) sum += M.threads[i]->spent_tokens;
+                    ci_kids = x && sum > 0 && x->kids_tokens == sum;
+                    ci_facts = strstr(rep->text.p, "this thread spent 150 tokens") != NULL;
+                    ci_own = x && x->spent_tokens > 0;
+                    if (!ci_turn || !ci_kids) fprintf(stderr, "selftest: chaininfo sum=%lld kids=%lld\n", (long long)sum, x ? (long long)x->kids_tokens : -1LL);
                 }
                 at = yc_now(); phase = 3; break;
             }
@@ -6632,6 +6646,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             if (phase == 6) { if (S.shot_pending) break; phase = 99; break; }
             fprintf(stderr, "selftest: reportcard cards=%d merged=%d md=%d head=%d task=%d drawn=%d tdrawn=%d\n", cards, merged, md, head, task, drawn, tdrawn);
+            fprintf(stderr, "selftest: chaininfo turn=%d kids=%d facts=%d own=%d\n", ci_turn, ci_kids, ci_facts, ci_own);
             clear_env("YCODE_SELFTEST_REPORTCARD");
             if (home) ui_select_thread(home);
             S.step_t = yc_now() - 1.6;

@@ -475,7 +475,7 @@ static void free_thread(ui_thread *t) {
     free(t->insert);
     for (int i = 0; i < t->nquotes; i++) free(t->quotes[i].text);
     free(t->quotes);
-    free(t->title); free(t->agent); free(t->branch); free(t->worktree); free(t->cost); free(t->wt_error); free(t->agent_next); free(t->role);
+    free(t->title); free(t->agent); free(t->branch); free(t->worktree); free(t->cost); free(t->spent_usd); free(t->kids_usd); free(t->wt_error); free(t->agent_next); free(t->role);
     free(t->ask_title); free(t->ask_options); free(t->ask_detail); free(t->opts_agent); free(t->opts_path); free(t->want_model); free(t->bg); free_agents(t); free_commands(t); free(t->cmds_agent); free_queue(t);
     free(t);
 }
@@ -1734,7 +1734,8 @@ void model_apply(yc_msg *m) {
     }
     case EV_USAGE: {
         ui_thread *t = model_thread(m->thread);
-        if (t) { t->used = m->i1; t->size = m->i2; yc_replace(&t->cost, m->s1); }
+        if (t && m->i1 > 0) { t->used = m->i1; t->size = m->i2; yc_replace(&t->cost, m->s1); }   /* (0: only J54's totals came) */
+        if (t) { t->spent_tokens = (int64_t)m->ver; t->kids_tokens = (int64_t)m->base; yc_replace(&t->spent_usd, m->s2); yc_replace(&t->kids_usd, m->s3); }
         break;
     }
     case EV_RES: ui_res_apply(m); break;

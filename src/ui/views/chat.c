@@ -1860,6 +1860,18 @@ static void header_context(cui_ctx *ui, ui_thread *t) {
             TRF(line, sizeof line, chat_context_cost, TS("cost", amount));
             snprintf(tip + n, sizeof tip - n, "\n%s", line);
         }
+        for (int k = 0; k < 2; k++) {   /* J54: what this thread spent in all, and the threads it handed work to (the core's sums) */
+            int64_t tokens = k ? t->kids_tokens : t->spent_tokens;
+            const char *usd = k ? t->kids_usd : t->spent_usd;
+            if (tokens <= 0) continue;
+            char num[24], money[48] = "", line[160];
+            kit_count_text(num, sizeof num, tokens);
+            if (usd) snprintf(money, sizeof money, " \xc2\xb7 %s USD", usd);
+            if (k) TRF(line, sizeof line, chat_context_kids, TS("n", num), TS("cost", money));
+            else TRF(line, sizeof line, chat_context_spent, TS("n", num), TS("cost", money));
+            n = strlen(tip);
+            if (n + 2 < sizeof tip) snprintf(tip + n, sizeof tip - n, "\n%s", line);
+        }
         kit_tooltip(ui, tip, 0);
     }
 }

@@ -162,6 +162,13 @@
 - `list_threads` 每行加模型和“一共”。
 - 以后管家做预算时用“这次派活一共”。
 
+**J54、J60b 的实现（12-05，第 12 批第 4 步）**：实现说明在 `docs/agents-session.md` 的“花了多少”。和上面不同的地方：
+
+- “这次派活一共”不进摘要（`EV_SUMMARY` 的字段都用了），放在 `EV_USAGE` 里，core 算好；
+- Codex 不说钱，ACP 的钱没取，只有 Claude 有钱；
+- `list_threads` 只给它启动的那些会话加这一行，不是每行都加；
+- J60b 里 J58 的 `dirty` / `ahead` 要等 J58（第 7 步）。
+
 ## J55 跨项目派活（以后的全局管家）
 
 [bot](../bot/bot.md)“去项目里干活”早就留了 `bots.projects`，这里定下怎么用。
