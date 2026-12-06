@@ -45,6 +45,14 @@ static void clear_env(const char *name) {
 #endif
 }
 
+static void set_env(const char *name, const char *val) {
+#ifdef _WIN32
+    _putenv_s(name, val);
+#else
+    setenv(name, val, 1);
+#endif
+}
+
 static struct { int step; double t0, step_t; bool shot_pending, git_shown; int prev_view, prev_tab; char shot_name[64]; int frames, items; } S = { -1 };   /* git_shown: back to the thread after 04-changes */
 
 bool selftest_enabled(void) { const char *p = getenv("YCODE_SELFTEST"); return p && *p; }
@@ -2923,7 +2931,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     : "Use the Agent tool exactly once with run_in_background set to true, subagent_type general-purpose, and the prompt: "
                       "Run the Bash command `sleep 25`, then reply only: slept. Do not wait for it. Right after launching it, end your turn "
                       "replying only: started. When it finishes, reply only: finished.");
-                if (!getenv("YCODE_TEST_MODEL")) setenv("YCODE_TEST_MODEL", codex ? "gpt-6-luna" : "haiku", 1);
+                if (!getenv("YCODE_TEST_MODEL")) set_env("YCODE_TEST_MODEL", codex ? "gpt-6-luna" : "haiku");
                 nm->s4 = real_options();
                 yc_core_send(nm);
                 th = -1;

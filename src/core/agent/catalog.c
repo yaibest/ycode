@@ -17,6 +17,7 @@
 #include "core/agent/acp.h"
 #include "core/store.h"
 #include "core/res.h"
+#include <time.h>
 
 #define CAT_AGENTS 32                /* agents with a catalog; past it, the oldest goes */
 #define CAT_MAX (256 * 1024)         /* one agent's models as JSON: a longer list is not kept */

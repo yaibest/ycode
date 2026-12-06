@@ -1,7 +1,7 @@
 # What a package of ycode holds, and the Linux packages (CPack). Included from the root CMakeLists.txt.
 #
 #   macOS:   tools/package-macos.sh [--dmg]   (the .app bundle; hdiutil makes the disk image)
-#   Windows: tools/package-windows.ps1        (cmake --install of the component below, then NSIS: packaging/windows/ycode.nsi)
+#   Windows: tools/package-windows.sh / .ps1  (cmake --install of the component below, then NSIS: packaging/windows/ycode.nsi)
 #   Linux:   tools/package-linux.sh           (cpack: .deb, .rpm, .tar.gz)
 #
 # Only the "ycode" component is installed and packaged: the vendored libraries (CUI, libuv) have install rules of

@@ -15,7 +15,7 @@ APP := $(RELEASE_DIR)/ycode.app
 
 .DEFAULT_GOAL := build
 .PHONY: help configure build dev run unit test check hooks pixel fuzz fuzz-replay cross \
-        release package dmg linux open-release dist clean clean-release distclean
+        release package dmg linux windows win open-release dist clean clean-release distclean
 
 help: ## List the targets
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
@@ -77,6 +77,11 @@ dmg: ## Release app and its disk image build-release/ycode-<version>-macos-<arch
 linux: ## Linux .deb, .rpm, .tar.gz in build-linux-x64 (in Docker when not on Linux; ARCH=arm64 for ARM)
 	tools/package-linux.sh $(if $(ARCH),--arch $(ARCH))
 
+windows: ## Windows NSIS installer and .zip in build-release-win (MinGW-w64 + makensis, or MSVC on Windows)
+	tools/package-windows.sh
+
+win: windows ## Alias for windows
+
 open-release: release ## Build the release app and open it
 	open $(APP)
 
@@ -94,5 +99,5 @@ clean: ## Clean the Debug build's outputs (keeps the CMake cache)
 clean-release: ## Remove build-release
 	rm -rf $(RELEASE_DIR)
 
-distclean: ## Remove every build directory (build, build-release, build-fuzz)
-	rm -rf $(BUILD) $(RELEASE_DIR) build-fuzz
+distclean: ## Remove every build directory (build, build-release, build-release-win, build-fuzz)
+	rm -rf $(BUILD) $(RELEASE_DIR) build-release-win build-fuzz

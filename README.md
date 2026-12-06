@@ -27,7 +27,7 @@ cmake --build build -j8
 Packages (what goes in them: `packaging/packaging.cmake`):
 
 - macOS: `tools/package-macos.sh` builds `build-release/ycode.app`; with `--dmg` (`make dmg`) also `ycode-<version>-macos-arm64.dmg`. Ad hoc signed; set `YCODE_SIGN_ID` and `YCODE_NOTARY_PROFILE` to sign with a Developer ID and notarize.
-- Windows: `tools/package-windows.ps1` (Visual Studio, CMake, NSIS 3.08+) builds `build-release-win/ycode-<version>-windows-x64-setup.exe`, a per-user installer (no administrator), and a `.zip`. `YCODE_SIGN_CERT` signs them with signtool.
+- Windows: `make windows` (`tools/package-windows.sh` on macOS/Linux with MinGW-w64 + NSIS, or `tools/package-windows.ps1` on Windows with Visual Studio, CMake, NSIS 3.08+) builds `build-release-win/ycode-<version>-windows-x64-setup.exe`, a per-user installer (no administrator), and a `.zip`. `YCODE_SIGN_CERT` signs them with signtool on Windows.
 - Linux: `tools/package-linux.sh` (`make linux`) builds `.deb`, `.rpm` and `.tar.gz` in `build-linux-x64/`, in Docker (glibc 2.28) when not run on Linux; `--arch arm64` for ARM.
 
 Linux runs (the packages install and pass a self-test on Debian 12 and Fedora 41, arm64). Windows compiles (`tools/check-cross.sh` checks it with Zig) but has not been run yet.

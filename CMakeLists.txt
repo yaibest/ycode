@@ -129,11 +129,22 @@ set_target_properties(ghostty_vt PROPERTIES
     INTERFACE_COMPILE_DEFINITIONS GHOSTTY_STATIC)
 if(WIN32)
     set_property(TARGET ghostty_vt PROPERTY INTERFACE_LINK_LIBRARIES ntdll)   # Zig's std on Windows calls ntdll (NtCreateFile, RtlWaitOnAddress...)
+    if(MINGW)
+        # ghostty-vt-static.lib is built for x86_64-windows-msvc (__chkstk); MinGW's libgcc provides the same x64 probe as ___chkstk_ms
+        set_property(TARGET ghostty_vt PROPERTY INTERFACE_LINK_OPTIONS "-Wl,-u,___chkstk_ms" "-Wl,--defsym=__chkstk=___chkstk_ms")
+    endif()
 endif()
 
 add_executable(ycode ${YCODE_CORE_SOURCES} ${YCODE_UI_SOURCES} ${YCODE_PLATFORM_SOURCES})
 if(WIN32)
-    target_sources(ycode PRIVATE packaging/windows/ycode.rc packaging/windows/ycode.manifest)   # its icon; UTF-8 as its code page
+    target_sources(ycode PRIVATE packaging/windows/ycode.rc)   # its icon (and on MinGW, ycode.manifest)
+    if(MSVC)
+        target_sources(ycode PRIVATE packaging/windows/ycode.manifest)   # UTF-8 as its code page
+    else()
+        set_source_files_properties(packaging/windows/ycode.rc PROPERTIES
+            COMPILE_DEFINITIONS YCODE_EMBED_MANIFEST
+            OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/packaging/windows/ycode.manifest")
+    endif()
 endif()
 set_target_properties(ycode PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
 target_include_directories(ycode PRIVATE src third_party/wuffs third_party/cui/third_party)   # (stb_image_write: media/pngwrite.c)
@@ -143,8 +154,11 @@ if(APPLE)
     set_source_files_properties(src/os/tray_mac.m PROPERTIES COMPILE_FLAGS "-fobjc-arc")   # its menus built again and again: ARC frees them
     set_source_files_properties(src/os/menubar_mac.m PROPERTIES COMPILE_FLAGS "-fobjc-arc")   # (its menus built again too)
 endif()
-if(WIN32)   # no console window when started from Explorer or at login; main() kept. Output a parent redirects still comes
+if(MSVC)   # no console window when started from Explorer or at login; main() kept. Output a parent redirects still comes
     target_link_options(ycode PRIVATE /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup)
+elseif(MINGW)
+    # no console window (-mwindows is set by cui_app_target); avoid depending on MinGW runtime DLLs (libgcc, libwinpthread)
+    target_link_options(ycode PRIVATE -static-libgcc)
 endif()
 
 if(APPLE)
