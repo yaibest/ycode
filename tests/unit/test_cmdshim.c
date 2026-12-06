@@ -33,13 +33,15 @@ void test_cmdshim(void) {
     CHECK(yc_cmdshim_parse(modern, strlen(modern), t, 8, &own) == YC_SHIM_NONE);            /* does not fit */
     CHECK(yc_cmdshim_parse("\"%dp0%\\x.js\" %", 14, t, sizeof t, &own) == YC_SHIM_NONE);   /* cut */
 #ifdef _WIN32
-    /* os/env.c: a shim found by its path, run without cmd.exe: its own node.exe and the script; a program as itself */
+    /* os/env.c: a shim found by its path, and on PATH even when npm's extensionless `#!/bin/sh` sibling sits beside it */
     char dir[512];
     if (unit_tmpdir(dir, sizeof dir, "ycode-shim")) {
         char *bin = yc_printf("%s/bin", dir), *shim = yc_printf("%s/tool.cmd", dir), *shim2 = yc_printf("%s/native.cmd", dir);
+        char *posix_shim = yc_printf("%s/tool", dir);
         yc_mkdirs(bin);
         char *node = yc_printf("%s/node.exe", dir), *js = yc_printf("%s/bin/tool.js", dir), *exe = yc_printf("%s/bin/native.exe", dir);
         put(node, "MZ"); put(js, "console.log(1)\n"); put(exe, "MZ");
+        put(posix_shim, "#!/bin/sh\nexec node \"$0\"\n");
         put(shim, "@IF EXIST \"%~dp0\\node.exe\" (\r\n  \"%~dp0\\node.exe\"  \"%~dp0\\bin\\tool.js\" %*\r\n)\r\n");
         put(shim2, "@\"%dp0%\\bin\\native.exe\" %*\r\n");
         char **a = yc_env_command(shim), **b = yc_env_command(shim2);
@@ -47,7 +49,25 @@ void test_cmdshim(void) {
         CHECK(b && b[0] && !b[1] && strstr(b[0], "native.exe"));
         yc_env_free_list(a);
         yc_env_free_list(b);
-        free(bin); free(shim); free(shim2); free(node); free(js); free(exe);
+        /* PATH lookup: npm installs both `tool` (POSIX sh script) and `tool.cmd` into %APPDATA%\npm;
+         * yc_env_which must skip the extensionless file so yc_env_command falls through to `tool.cmd`. */
+        const char *old_path = getenv("PATH");
+        char *saved = old_path ? yc_strdup(old_path) : NULL;
+        char *new_path = yc_printf("%s;%s", dir, saved ? saved : "");
+        _putenv_s("PATH", new_path);
+        yc_env_init();
+        char *w_bare = yc_env_which("tool");
+        char *w_exe = yc_env_which("node.exe");
+        char **c = yc_env_command("tool");
+        CHECK(w_bare == NULL);
+        CHECK(w_exe && strstr(w_exe, "node.exe"));
+        CHECK(c && c[0] && c[1] && !c[2] && strstr(c[0], "node.exe") && strstr(c[1], "tool.js"));
+        free(w_bare); free(w_exe);
+        yc_env_free_list(c);
+        _putenv_s("PATH", saved ? saved : "");
+        yc_env_init();
+        free(saved); free(new_path);
+        free(bin); free(shim); free(shim2); free(posix_shim); free(node); free(js); free(exe);
         unit_rmtree(dir);
     }
 #endif

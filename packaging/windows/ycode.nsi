@@ -86,11 +86,12 @@ LangString SecData ${LANG_SIMPCHINESE} "同时删除会话和设置（%USERPROFI
 
 ; ---- closing a running ycode ----
 
-; $0: 1 if a ycode.exe of this user is running (tasklist prints an INFO line without the name when none is)
+; $0: 1 if a ycode.exe of this user is running (tasklist prints an INFO line without the name when none is).
+; Match by bare USERNAME (without USERDOMAIN\): under OpenSSH or workgroup/AzureAD sessions USERDOMAIN can differ from
+; the token domain tasklist reports (e.g. WORKGROUP vs COMPUTERNAME).
 !macro FIND_YCODE
-  ReadEnvStr $R0 USERDOMAIN
   ReadEnvStr $R1 USERNAME
-  nsExec::ExecToStack '"$SYSDIR\cmd.exe" /c ""$SYSDIR\tasklist.exe" /fi "imagename eq ${EXE}" /fi "username eq $R0\$R1" /nh /fo csv | "$SYSDIR\find.exe" /i "${EXE}""'
+  nsExec::ExecToStack '"$SYSDIR\cmd.exe" /c ""$SYSDIR\tasklist.exe" /fi "imagename eq ${EXE}" /fi "username eq $R1" /nh /fo csv | "$SYSDIR\find.exe" /i "${EXE}""'
   Pop $0   ; find's exit code: 0 when it found a line
   Pop $1
   ${If} $0 == 0
@@ -105,7 +106,7 @@ LangString SecData ${LANG_SIMPCHINESE} "同时删除会话和设置（%USERPROFI
   ${If} $0 == 1
     MessageBox MB_OKCANCEL|MB_ICONEXCLAMATION "$(Running)" /SD IDOK IDOK +2
     Abort
-    nsExec::Exec '"$SYSDIR\taskkill.exe" /f /t /im ${EXE} /fi "username eq $R0\$R1"'
+    nsExec::Exec '"$SYSDIR\taskkill.exe" /f /t /im ${EXE} /fi "username eq $R1"'
     Pop $0
     Sleep 800
     !insertmacro FIND_YCODE

@@ -3,9 +3,9 @@
 #define YC_UNIT_H
 #include <stdio.h>
 #include <time.h>
-#ifdef _MSC_VER   /* POSIX's time calls under MSVC's names */
+#ifdef _WIN32   /* POSIX's time calls under the Windows CRT's names */
 #define timegm _mkgmtime
-static struct tm *unit_gmtime_r(const time_t *t, struct tm *out) { return gmtime_s(out, t) ? NULL : out; }
+static inline struct tm *unit_gmtime_r(const time_t *t, struct tm *out) { return gmtime_s(out, t) ? NULL : out; }
 #define gmtime_r unit_gmtime_r
 #endif
 

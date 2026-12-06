@@ -317,6 +317,11 @@ static bool batch_file(const char *p) {   /* .cmd, .bat: run only through cmd.ex
     size_t n = p ? strlen(p) : 0;
     return n > 4 && (!_stricmp(p + n - 4, ".cmd") || !_stricmp(p + n - 4, ".bat"));
 }
+
+static bool exe_file(const char *p) {   /* .exe, .com: what CreateProcessW runs directly */
+    size_t n = p ? strlen(p) : 0;
+    return n > 4 && (!_stricmp(p + n - 4, ".exe") || !_stricmp(p + n - 4, ".com"));
+}
 #endif
 
 char *yc_env_which(const char *cmd) {
@@ -335,19 +340,24 @@ char *yc_env_which(const char *cmd) {
     if (!path) return NULL;
 #ifdef _WIN32
     const char sep = ';';
-    /* PATHEXT is resolved here because libuv does not: .exe first, never .cmd/.bat
-     * (cmd.exe argument escaping is unsafe; see CLAUDE.md, BatBadBut). */
-    static const char *exts[] = { ".exe", ".com", "" };
+    /* PATHEXT is resolved here because libuv does not: .exe / .com only, never .cmd/.bat (BatBadBut) and never an
+     * extensionless file (npm puts a POSIX `#!/bin/sh` shim beside every `.cmd`, e.g. `%APPDATA%\npm\codex`, which
+     * CreateProcessW cannot run and would shadow `codex.cmd`). Only try "" when cmd already ends with .exe or .com. */
+    static const char *const exts_bare[] = { ".exe", ".com" };
+    static const char *const exts_have[] = { "" };
+    const char *const *exts = exe_file(cmd) ? exts_have : exts_bare;
+    size_t nexts = exe_file(cmd) ? 1 : 2;
 #else
     const char sep = ':';
-    static const char *exts[] = { "" };
+    static const char *const exts[] = { "" };
+    size_t nexts = 1;
 #endif
     const char *p = path;
     while (*p) {
         const char *q = strchr(p, sep);
         size_t n = q ? (size_t)(q - p) : strlen(p);
         if (n) {
-            for (size_t k = 0; k < sizeof exts / sizeof exts[0]; k++) {
+            for (size_t k = 0; k < nexts; k++) {
                 char *full = yc_printf("%.*s/%s%s", (int)n, p, cmd, exts[k]);
 #ifndef _WIN32
                 struct stat st;
