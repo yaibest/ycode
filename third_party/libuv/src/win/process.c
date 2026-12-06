@@ -1132,7 +1132,14 @@ int uv_spawn(uv_loop_t* loop,
      * CreateProcess call fail if we're under job control that doesn't allow
      * breakaway.
      */
-    process_flags |= DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP;
+    /* ycode's change: DETACHED_PROCESS conflicts with CREATE_NO_WINDOW and leaves
+     * the child with no console at all, so Windows pops open a visible console
+     * window for any console grandchild (e.g. npm's node.exe spawning codex.exe).
+     * When CREATE_NO_WINDOW is set, keep it so the child gets a hidden console
+     * that its subprocesses inherit. */
+    if (!(process_flags & CREATE_NO_WINDOW))
+      process_flags |= DETACHED_PROCESS;
+    process_flags |= CREATE_NEW_PROCESS_GROUP;
     process_flags |= CREATE_SUSPENDED;
   }
 
