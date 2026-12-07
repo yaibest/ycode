@@ -200,6 +200,9 @@ typedef struct yc_thread {
                                             * the agent, its queue waits for that */
     int chain_saved;                       /* J56: the chain's state as last written (chain_save), -1 not yet */
     bool resume_auto;                      /* J50: an automation's run cut off by a restart, its bot's "go on": continued when found */
+    char *said;                            /* J53: what the person said to it while another drives it, not yet passed on (its next
+                                            * report carries it); at most YC_SAID_MAX */
+    int taken;                             /* J53: the turn the person took it over at (threads.taken), 0 not taken */
     char mcp_tok[33];                      /* its token for ycode's MCP service (mcp.c), "" none yet */
     char *agent_next, *agent_next_model;   /* G20: the agent (and model) chosen for the next message, switched to when it is sent */
     char *agent_next_config;               /* the choices for that agent (JSON {id: value}), its session's start takes them; NULL none */
@@ -633,6 +636,9 @@ typedef struct {
 #define YC_CARD_TAKEN "taken"
 #define YC_CARD_CONTINUE "continue"         /* J50: ycode's word to go on after the app went (no thread it is from) */
 #define YC_CARD_INTERRUPTED "interrupted"   /* J50: a thread it drives was cut off when the app went */
+#define YC_CARD_SAID "said"                 /* J53: what the person said to a thread it drives */
+#define YC_CARD_BACK "back"                 /* J53: a thread the person took over, given back */
+#define YC_SAID_MAX 2048                    /* J53: the person's words passed on at most (cut there, said so) */
 void yc_chain_save(yc_thread *t);   /* J56: the chain's state into its row, when it changed */
 char *yc_card_json(const yc_card *c, size_t base);
 char *yc_thread_facts(const yc_thread *t);   /* J54: its model, thinking, context, spending, last turn's time: a line for an agent */   /* J60: one card, a JSON object; base added to body_at (a merged message) */

@@ -106,7 +106,8 @@ typedef struct {
     bool pinned, archived;        /* the list's (EV_MARKS) */
     char *agent_next;             /* G20 (EV_AGENT_NEXT): the agent its next message goes to, chosen, NULL none */
     char *role;                   /* batch 8: the role it runs as (EV_THREAD's blob; a draft's: chosen), NULL the agent's own */
-    int64_t driven;               /* J15: the thread that drives it (no composer: "take over" instead), 0 none */
+    int64_t driven;               /* J15: the thread that drives it ("take over"; J53: the person may talk to it too), 0 none */
+    int64_t taken_from;           /* J53: taken over by the person from this thread ("give it back"), 0 none */
     int sent_waiting, sent_running, sent_all;   /* J18, J19: the threads it drives (EV_SUMMARY's base) */
     bool note_seen;               /* notifications (view.c): looked at once, then what it was doing then */
     int note_status, note_ask;

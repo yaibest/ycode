@@ -1605,11 +1605,14 @@ void model_apply(yc_msg *m) {
         t->role = NULL;
         t->driven = 0;
         if (m->blob && m->nblob) {
+        t->taken_from = 0;
             const char *us = memchr(m->blob, 0x1f, m->nblob);
             size_t rl = us ? (size_t)(us - m->blob) : m->nblob;
             if (rl) t->role = yc_strndup(m->blob, rl);
             if (us) t->driven = strtoll(us + 1, NULL, 10);
         }
+            const char *us2 = us ? memchr(us + 1, 0x1f, (size_t)(m->blob + m->nblob - us - 1)) : NULL;   /* J53: taken over from */
+            if (us2) t->taken_from = strtoll(us2 + 1, NULL, 10);
         t->updated = (int64_t)m->i2 * 60;
         t->root = m->i3;
         /* its status as the core has it: a new core after one that died mid-turn sends it idle, and no EV_STATUS */

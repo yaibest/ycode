@@ -114,8 +114,9 @@ void yc_emit_thread(yc_thread *t) {
     m->seq = t->parent_seq;
     m->base = (uint64_t)(t->origin > 0 ? t->origin : 0);   /* G44: the thread that started it */
     /* batch 8: blob "role \x1f driver": the role it runs as ("" none), the thread that drives it (J15; none: nothing after) */
-    if (t->role || t->driven) {
-        m->blob = t->driven ? yc_printf("%s\x1f%lld", t->role ? t->role : "", (long long)t->driven) : yc_strdup(t->role);
+    if (t->role || t->driven || t->taken) {   /* J53: "role \x1f driver \x1f the one it can be given back to" when taken over */
+        m->blob = t->taken && t->origin > 0 ? yc_printf("%s\x1f" "0\x1f%lld", t->role ? t->role : "", (long long)t->origin)
+                : t->driven ? yc_printf("%s\x1f%lld", t->role ? t->role : "", (long long)t->driven) : yc_strdup(t->role);
         m->nblob = strlen(m->blob);
     }
     yc_emit(m);
@@ -317,6 +318,7 @@ void yc_thread_free(yc_thread *t) {
     free(t->agent_next_config);
     free(t->pref_pending);
     free(t->usage);
+    free(t->said);
     for (int i = 0; i < t->nqueue; i++) { free(t->queue[i].text); free(t->queue[i].files); }
     free(t->bg);
     free(t->resume_at);

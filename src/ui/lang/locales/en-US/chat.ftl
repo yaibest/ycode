@@ -270,3 +270,9 @@ chat-context-kids = The threads it handed out, in all: { $n } tokens{ $cost }
 chat-card-spent = { $n } tokens
 chat-card-spent-usd = { $n } tokens · { $cost }
 chat-card-in-all = { $n } in all
+# J53: the person may talk to a thread another drives; one taken over may be given back
+chat-driven-by-talk = Driven by “{ $name }”: what you say here, it hears too.
+chat-taken-from = You took this over from “{ $name }”.
+chat-give-back = Give it back
+chat-card-said = The person said
+chat-card-back = Given back

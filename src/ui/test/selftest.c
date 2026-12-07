@@ -3775,7 +3775,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 if (STILL_WAITING(!c || !c->driven || !p || p->sent_waiting < 1, at, 20)) break;
                 unlisted = c && c->driven == parent && !ui_thread_list_test_listed(c);
                 bubbled = p && p->sent_waiting >= 1 && p->sent_all == 1;
-                ui_cmd(CMD_PROMPT, 0, child, "hello from the person", NULL, 0, 0);   /* refused by the core */
+                ui_cmd(CMD_PROMPT, 0, child, "hello from the person", NULL, 0, 0);   /* J53: heard (queued: it waits for a permission) */
                 ui_select_thread(child);
                 at = yc_now(); phase = 3; break;
             }
@@ -3784,7 +3784,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 bool there = false;
                 for (int i = 0; c && i < c->nitems; i++) if (c->items[i].text.p && strstr(c->items[i].text.p, "hello from the person")) there = true;
                 for (int i = 0; c && i < c->nqueue; i++) if (c->queue[i].text && strstr(c->queue[i].text, "hello from the person")) there = true;
-                refused = c && !there;
+                refused = c && there;   /* (J53: "heard"; J15 refused it before 12-08) */
                 shot("driven");
                 phase = 4; break;
             }
@@ -3802,7 +3802,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 told = heard;
                 phase = 6; break;
             }
-            fprintf(stderr, "selftest: driven tools=%d unlisted=%d bubbled=%d refused=%d taken=%d told=%d carded=%d paneled=%d barred=%d tokens=%d\n", tools_ok, unlisted, bubbled,
+            fprintf(stderr, "selftest: driven tools=%d unlisted=%d bubbled=%d heard=%d taken=%d told=%d carded=%d paneled=%d barred=%d tokens=%d\n", tools_ok, unlisted, bubbled,
                     refused, taken, told, carded, paneled, barred, tokened);
             clear_env("YCODE_SELFTEST_DRIVEN");
             if (first) ui_select_thread(first);
@@ -6812,6 +6812,99 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 8) { if (S.shot_pending) break; ui_role_test_close(); phase = 99; break; }
             fprintf(stderr, "selftest: automode approved=%d asked=%d refused=%d\n", approved, asked, refused);
             clear_env("YCODE_SELFTEST_AUTOMODE");
+        if (getenv("YCODE_SELFTEST_DRIVENTALK") && yc_now() - S.step_t > 1.5) {
+            /* batch 12 J53: a child mock Claude drives waits for a permission; the person says something to it (queued there);
+             * allowed, it ends its turn: its driver's next message has "the person said" with its report. Taken over, then given
+             * back: driven again, its driver told ("given back") (shots driven-talk, taken-over) */
+            static int phase, heard, passed, taken, back, restored;
+            static int64_t p, kid, home;
+            static double at;
+            ui_thread *c = kid ? model_thread(kid) : NULL, *d = p ? model_thread(p) : NULL;
+            if (phase == 0) {
+                if (!t) { phase = 99; break; }
+                home = t->id;
+                M.select_next_new = plain_project(t);
+                yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
+                m->project = plain_project(t);
+                m->s1 = yc_strdup("mock-claude");
+                m->s2 = yc_strdup("start slow child");
+                yc_core_send(m);
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                ui_thread *n = model_thread(M.selected);
+                if (STILL_WAITING(!n || n->id == home, at, 10)) break;
+                p = n ? n->id : 0;
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {   /* the child waits for a permission: the person talks to it */
+                ui_thread *k = NULL;
+                for (int i = 0; i < M.nthreads; i++) if (M.threads[i]->driven == p && p) k = M.threads[i];
+                if (STILL_WAITING(!(k && k->pending > 0 && d && !ui_thread_busy(d)), at, 30)) break;
+                kid = k ? k->id : 0;
+                ui_select_thread(kid);
+                ui_cmd(CMD_PROMPT, 0, kid, "quick, from the person: mind the tests", NULL, 0, 0);
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {   /* heard (queued); its composer there under "it hears you too" */
+                bool there = false;
+                for (int i = 0; c && i < c->nqueue; i++) if (c->queue[i].text && strstr(c->queue[i].text, "mind the tests")) there = true;
+                for (int i = 0; c && i < c->nitems; i++) if (c->items[i].kind == IT_USER && c->items[i].text.p && strstr(c->items[i].text.p, "mind the tests")) there = true;
+                if (STILL_WAITING(!there, at, 10)) break;
+                heard = there;
+                shot("driven-talk");
+                at = yc_now(); phase = 4; break;
+            }
+            if (phase == 4) {   /* its permission allowed: its turn ends, its report goes with what the person said */
+                if (S.shot_pending) break;
+                for (int i = 0; c && i < c->nitems; i++)
+                    if (c->items[i].kind == IT_PERMISSION && c->items[i].loaded && !c->items[i].resolved) ui_cmd(CMD_PERMISSION, 0, kid, "allow", NULL, 0, c->items[i].seq);
+                ui_select_thread(p);
+                at = yc_now(); phase = 5; break;
+            }
+            if (phase == 5) {
+                bool said = false, rep = false;
+                for (int i = 0; d && i < d->nitems; i++) {
+                    const ui_item *it = &d->items[i];
+                    yc_card_view cv[YC_CARDS_MAX];
+                    int n = it->kind == IT_USER && it->loaded && it->input ? yc_cards_read(it->input, strlen(it->input), it->text.len, cv, YC_CARDS_MAX) : 0;
+                    for (int k = 0; k < n; k++) {
+                        if (!strcmp(cv[k].kind, "said") && cv[k].body_len && strstr(it->text.p + cv[k].body_at, "mind the tests")) said = true;
+                        if (said && !strcmp(cv[k].kind, "report") && cv[k].thread == kid) rep = true;
+                    }
+                }
+                if (STILL_WAITING(!(said && rep), at, 30)) break;
+                passed = said && rep;
+                ui_cmd(CMD_TAKEOVER, 0, kid, NULL, NULL, 0, 0);
+                ui_select_thread(kid);
+                at = yc_now(); phase = 6; break;
+            }
+            if (phase == 6) {   /* taken: "give it back" there */
+                if (STILL_WAITING(!(c && !c->driven && c->taken_from == p), at, 15)) break;
+                taken = c && c->taken_from == p;
+                shot("taken-over");
+                at = yc_now(); phase = 7; break;
+            }
+            if (phase == 7) { if (S.shot_pending) break; ui_cmd(CMD_HANDBACK, 0, kid, NULL, NULL, 0, 0); at = yc_now(); phase = 8; break; }
+            if (phase == 8) {   /* driven again; its driver told */
+                bool card = false;
+                for (int i = 0; d && i < d->nitems; i++) {
+                    const ui_item *it = &d->items[i];
+                    yc_card_view cv;
+                    if (it->kind == IT_USER && it->loaded && it->input && yc_cards_read(it->input, strlen(it->input), it->text.len, &cv, 1) == 1 &&
+                        !strcmp(cv.kind, "back") && cv.thread == kid) card = true;
+                }
+                if (STILL_WAITING(!(card && c && c->driven == p && !c->taken_from), at, 20)) break;
+                back = card;
+                restored = c && c->driven == p;
+                phase = 99; break;
+            }
+            fprintf(stderr, "selftest: driventalk heard=%d passed=%d taken=%d back=%d restored=%d\n", heard, passed, taken, back, restored);
+            clear_env("YCODE_SELFTEST_DRIVENTALK");
+            if (home) ui_select_thread(home);
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
             if (home) ui_select_thread(home);
             if (bot) { yc_msg *d = yc_msg_new(CMD_BOT_DELETE); d->ver = (uint64_t)bot->id; yc_core_send(d); }   /* (as RUNCAP's) */
             S.step_t = yc_now() - 1.6;

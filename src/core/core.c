@@ -655,12 +655,28 @@ static void take_over(yc_thread *t) {
     if (!t->driven) return;
     yc_thread *was = yc_thread_get(t->driven);
     t->driven = 0;
+/* J53: the person's words to a thread another drives, kept for its driver (passed on with its next report, mcp.c) */
+static void said_add(yc_thread *t, const char *text) {
+    if (!text || !*text) return;
+    size_t had = t->said ? strlen(t->said) : 0;
+    if (had >= YC_SAID_MAX) return;
+    size_t room = YC_SAID_MAX - had - (had ? 2 : 0), n = strlen(text);
+    size_t take = yc_utf8_cut(text, n, room > 8 ? room - 8 : 0);
+    char *both = yc_printf("%s%s%.*s%s", had ? t->said : "", had ? "\n\n" : "", (int)take, text, take < n ? " [\xe2\x80\xa6]" : "");
+    free(t->said);
+    t->said = both;
+}
+
     t->driven_turns = 0;
     t->report_quiet = true;
     yc_chain_save(t);
     yc_store_set_driven(t->id, 0);
     if (was) {
         char *text = yc_printf("The person took over thread %lld (\"%s\"): it does not report to you any more, and send_to_thread "
+    t->taken = t->turn > 0 ? t->turn : 1;   /* J53: from here it is the person's; "give it back" tells its driver what happened */
+    free(t->said);
+    t->said = NULL;
+    yc_store_set_taken(t->id, t->taken);
                                "will not reach it.", (long long)t->id, t->title ? t->title : "");
         yc_card c = { .kind = YC_CARD_TAKEN, .from = t, .end = -1, .files = -1, .body_len = strlen(text) };
         yc_queue_report(was, text, &c);
@@ -674,6 +690,40 @@ static void cmd_message(yc_thread *t, const char *text, const char *files_json, 
     if (!text || !*text) return;
     if (turn_runs(t)) {
         if (want_steer && steer(t, text, files_json)) return;
+/* J53: "give it back": driven again by the thread that started it, which is told what happened while it was the person's
+ * (their messages, its turns, its last reply). Its items are in (the core's deferral) */
+static void hand_back(yc_thread *t) {
+    yc_thread *d = t->taken && t->origin > 0 ? yc_thread_get(t->origin) : NULL;
+    if (!d) return;
+    int said = 0, users = 0;
+    const yc_item *last = NULL;
+    for (int i = 0; i < t->nitems; i++) {
+        const yc_item *it = &t->items[i];
+        if (it->kind == IT_USER && ++users >= t->taken) said++;
+        if (it->kind == IT_TEXT && users >= t->taken) last = it;
+    }
+    int turns = t->turn - t->taken + 1;
+    size_t n = last ? yc_utf8_cut(last->text.p, last->text.len, YC_SAID_MAX) : 0;
+    char *head = yc_printf("[A report from ycode: the person gave thread %lld (\"%s\") back to you. It is not a message of the person.] "
+                           "While it was theirs the person sent it %d message%s and it worked %d turn%s.%s", (long long)t->id,
+                           t->title ? t->title : "", said, said == 1 ? "" : "s", turns < 0 ? 0 : turns, turns == 1 ? "" : "s",
+                           last ? " Its last reply:\n\n" : "");
+    char *text = yc_printf("%s%.*s", head, (int)n, last ? last->text.p : "");
+    yc_card c = { .kind = YC_CARD_BACK, .from = t, .end = -1, .files = -1, .body_at = strlen(head), .body_len = n };
+    t->driven = d->id;
+    t->taken = 0;
+    t->driven_turns = 0;
+    t->report_quiet = false;
+    yc_store_set_taken(t->id, 0);
+    yc_store_set_driven(t->id, d->id);
+    yc_chain_save(t);
+    yc_queue_report(d, text, &c);
+    free(head);
+    free(text);
+    yc_emit_thread(t);
+    yc_emit_summary(d);
+}
+
         queue_add(t, text, files_json, false);
         return;
     }
@@ -1668,7 +1718,7 @@ static void handle(yc_msg *m) {
     yc_thread *t = m->thread > 0 ? yc_thread_get(m->thread) : NULL;
     const char *folder = m->thread > 0 ? yc_root_path(m->thread) : NULL;
     if (t && !t->loaded && (m->kind == CMD_PROMPT || m->kind == CMD_REVERT || m->kind == CMD_SET_AGENT || m->kind == CMD_EXPORT_THREAD ||
-                               m->kind == CMD_CONTINUE || m->kind == CMD_INTERRUPTED)) { yc_thread_defer(t, m); return; }   /* they need its items */
+                               m->kind == CMD_CONTINUE || m->kind == CMD_INTERRUPTED || m->kind == CMD_HANDBACK)) { yc_thread_defer(t, m); return; }   /* they need its items */
     switch (m->kind) {
     case CMD_ADD_PROJECT: cmd_add_project(m->s1); break;
     case CMD_REMOVE_PROJECT:
@@ -1701,8 +1751,9 @@ static void handle(yc_msg *m) {
     }
     case CMD_DELETE_THREAD: if (t) { if (m->i1 == 1 || m->i1 == 2) yc_wt_delete(t, m->i1 == 2); yc_thread_delete(t); } break;   /* its worktree first: it needs the thread */
     case CMD_SET_AGENT: if (t && !yc_bot_of_project(t->project)) cmd_set_agent(t, m->s1, m->s2); break;   /* a bot's threads: its agent */
-    case CMD_PROMPT:   /* a sub-agent's is the agent's to write; J15: one sent out takes its turns from its driver only */
-        if (t && t->driven) { yc_toast(YC_T("core-thread-driven"), 0); break; }
+    case CMD_PROMPT:   /* a sub-agent's is the agent's to write. J53 (was J15's refusal): one another drives hears the person, and
+                        * its driver is told (with its next report) */
+        if (t && t->driven && !t->parent) { said_add(t, m->s1); t->driven_turns = 0; yc_chain_save(t); }
         if (t && !t->parent) {
             person_spoke(t);
             named_set(t, m->s3);   /* J10: s3 the roles named, a line each */
@@ -1717,7 +1768,8 @@ static void handle(yc_msg *m) {
             cmd_message(t, m->s1, m->s2, m->i1 == 1);
         }
         break;
-    case CMD_QUEUE: if (t && t->driven) { yc_toast(YC_T("core-thread-driven"), 0); break; } if (t) cmd_queue(t, m->i1, m->seq, m->s1); break;
+    case CMD_QUEUE: if (t) cmd_queue(t, m->i1, m->seq, m->s1); break;   /* (J53: a driven thread's queue the person's too) */
+    case CMD_HANDBACK: if (t) hand_back(t); break;   /* J53 */
     case CMD_TAKEOVER: if (t) take_over(t); break;   /* J18 */
     case CMD_DIRECT: if (t && m->s1) direct_dispatch(t, m->s1, m->s2); break;   /* J12: "send it to X directly" */
     case CMD_CONTINUE: if (t) continue_turn(t); break;   /* J50 */
@@ -2048,7 +2100,7 @@ static void load_thread(void *u, const yc_thread_row *r) {
     t->agent = yc_strdup(r->agent ? r->agent : "omp");
     t->session = yc_strdup(r->session);
     t->branch = yc_strdup(r->branch);
-    t->worktree = yc_strdup(r->worktree);
+    t->worktree = yc_path_fwd_dup(r->worktree);   /* (Windows: made with "\\" before 2026-12-08) */
     t->turn = r->turns;
     t->total_items = r->items;
     t->last_seq = r->last_seq;
@@ -2081,6 +2133,7 @@ static void load_thread(void *u, const yc_thread_row *r) {
     if (r->spent) {
         long long a = 0, b = 0, c = 0, d = 0;
         double usd = -1;
+    t->taken = r->taken;   /* J53 */
         if (sscanf(r->spent, "%lld %lld %lld %lld %lf", &a, &b, &c, &d, &usd) >= 4 && a >= 0 && b >= 0 && c >= 0 && d >= 0)
             t->spent = (yc_spent){ a, b, c, d, usd };
     }

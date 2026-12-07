@@ -231,6 +231,8 @@ enum {
     CMD_INTERRUPTED,       /* batch 12 J50, the core's own (deferred until its items are in): a thread found cut off at start */
     CMD_BOT_LIMITS,        /* batch 12 J51: ver the bot, s1 its home's unattended settings, JSON {auto, still_ask [..], resume, turns, minutes,
                               tokens_k} (0: the setting's); EV_BOT's blob has them back */
+    CMD_HANDBACK,          /* batch 12 J53: thread, one the person took over: driven again by the thread that started it, which is
+                              told what happened meanwhile */
     /* new kinds go at the end (both enums): a core and a client of different builds number them the same (YC_PROTO_VERSION) */
 };
 

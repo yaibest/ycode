@@ -759,6 +759,17 @@ void yc_mcp_turn_ended(yc_thread *t) {
     if (waited) { on_tick(&tick); return; }
     yc_thread *o = t->origin > 0 && !t->report_quiet ? yc_thread_get(t->origin) : NULL;
     if (!o || !t->loaded) return;
+    if (t->said) {   /* J53: what the person said to it, first (the same message as its report: one wake, not two) */
+        char *sh = yc_printf("[From ycode: the person said this to thread %lld (\"%s\"), which you drive; it has it too. It is not a "
+                             "message to you.]\n\n", (long long)t->id, t->title ? t->title : "");
+        char *st = yc_printf("%s%s", sh, t->said);
+        yc_card sc = { .kind = YC_CARD_SAID, .from = t, .end = -1, .files = -1, .body_at = strlen(sh), .body_len = strlen(t->said) };
+        yc_queue_report(o, st, &sc);
+        free(sh);
+        free(st);
+        free(t->said);
+        t->said = NULL;
+    }
     yc_card card = { .kind = YC_CARD_REPORT, .from = t, .end = t->last_end, .waiting = t->pending > 0, .files = -1 };
     char *r = report(t, &card);
     char *head = yc_printf("[A report from ycode: thread %lld, which you started, ended its turn. It is not a message of the person.]\n",

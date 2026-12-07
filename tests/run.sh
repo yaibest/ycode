@@ -48,7 +48,7 @@ else echo "FAIL  agent marks table (run tools/gen-brand-icons.py)"; keep_out $LI
 if "$PY" -I "$ROOT/tools/gen-i18n.py" --check; then echo "ok    interface text tables up to date"
 else echo "FAIL  interface text tables (run tools/gen-i18n.py)"; keep_out $LINENO; fail=1; fi
 # rename() does not replace a file on Windows: yc_rename (base/util.c, libuv's) instead; only POSIX-only files may use it
-bad=$(grep -rnE '(^|[^_a-zA-Z])rename\(' "$ROOT/src" | grep -v '_posix\.c:\|yc_rename\|uv_fs_rename' || true)
+bad=$(grep -rnE '(^|[^_a-zA-Z>.])rename\(' "$ROOT/src" | grep -v '_posix\.c:\|yc_rename\|uv_fs_rename' || true)
 if [ -z "$bad" ]; then echo "ok    no rename() that would not replace a file on Windows"
 else echo "FAIL  rename() used (yc_rename replaces on Windows too)"; head -5 <<<"$bad"; keep_out $LINENO; fail=1; fi
 # T2: every self-test option (YCODE_SELFTEST_<NAME> in selftest.c) is run here, by its whole name or as sock's <scenario>;
@@ -1354,6 +1354,13 @@ if grep -q "selftest: automode approved=1 asked=1 refused=1" <<<"$out" && grep -
    grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    a bot's auto mode: allowed, still asked, a run capped"
 else echo "FAIL  a bot's auto mode"; grep "selftest: automode\|selftest: runcap\|Sanitizer\|gave up" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+# batch 12 J53: the person talks to a thread another drives (heard; its driver told with its next report); taken over and given
+# back (driven again, its driver told; shots driven-talk, taken-over)
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_DRIVENTALK=1 "$BIN" 2>&1)
+if grep -q "selftest: driventalk heard=1 passed=1 taken=1 back=1 restored=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    talking to a driven thread: heard, its driver told; taken over and given back"
+else echo "FAIL  talking to a driven thread"; grep "selftest: driventalk\|Sanitizer\|gave up" <<<"$out" | head -4; keep_out $LINENO; fail=1; fi
 # the same scenarios over a socket: each window starts `ycode --core` (it ends with the window: YCODE_CORE_LINGER=0)
 #@ group 9
 fresh
@@ -2143,7 +2150,7 @@ else echo "FAIL  start_thread's model and effort"; grep "selftest: pickmodel\|Sa
 # bubbles up, taken over and the driver told; send_to_thread and a refusal (mock_claude "drive it"; shot driven)
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_DRIVEN=1 "$BIN" 2>&1)
-if grep -q "selftest: driven tools=1 unlisted=1 bubbled=1 refused=1 taken=1 told=1 carded=1 paneled=1 barred=1 tokens=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+if grep -q "selftest: driven tools=1 unlisted=1 bubbled=1 heard=1 taken=1 told=1 carded=1 paneled=1 barred=1 tokens=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    driven threads: no row, the person refused, waiting bubbles up, taken over"
 else echo "FAIL  driven threads"; grep "selftest: driven\|Sanitizer\|gave up" <<<"$out" | head -4; keep_out $LINENO; fail=1; fi
 # batch 8 step 1: a role saved, a thread started as it runs as it, the mock agent got its background (shot roles); J7: a

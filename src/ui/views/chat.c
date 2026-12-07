@@ -1424,13 +1424,13 @@ static void queued_messages(cui_ctx *ui, ui_thread *t) {
             cui_column(ui, .width = CUI_FILL, .align = CUI_ALIGN_END, .gap = 3) {
                 cui_row(ui, .gap = 10, .align = CUI_ALIGN_CENTER) {
                     kit_text(ui, TR(chat_queued), .small = true, .tone = KIT_TONE_DIM);
-                    if (!t->driven && kit_link(ui, "q-edit", TR(chat_queue_edit))) {   /* (J15: a driven thread's queue is its driver's) */   /* back into the composer (when it is empty), out of the queue */
+                    if (kit_link(ui, "q-edit", TR(chat_queue_edit))) {   /* (J53: a driven thread's queue the person's too) */   /* back into the composer (when it is empty), out of the queue */
                         if (!ui_draft(t)[0]) yc_snprintf(ui_draft(t), UI_DRAFT_CAP, "%s", q->text);
                         t->want_focus = true;
                         ui_cmd(CMD_QUEUE, 0, t->id, NULL, NULL, YC_QUEUE_REMOVE, q->id);
                     }
-                    if (!t->driven && kit_link(ui, "q-remove", TR(chat_queue_remove))) ui_cmd(CMD_QUEUE, 0, t->id, NULL, NULL, YC_QUEUE_REMOVE, q->id);
-                    if (!t->driven && kit_link(ui, "q-now", TR(chat_queue_send_now))) ui_cmd(CMD_QUEUE, 0, t->id, NULL, NULL, YC_QUEUE_SEND_NOW, q->id);
+                    if (kit_link(ui, "q-remove", TR(chat_queue_remove))) ui_cmd(CMD_QUEUE, 0, t->id, NULL, NULL, YC_QUEUE_REMOVE, q->id);
+                    if (kit_link(ui, "q-now", TR(chat_queue_send_now))) ui_cmd(CMD_QUEUE, 0, t->id, NULL, NULL, YC_QUEUE_SEND_NOW, q->id);
                 }
                 cui_box(ui, .radius = 8, .pad_x = 12, .pad_y = 8, .border = 1, .border_color = ui_c(p->border), .max_width = UI_CONTENT_WIDTH * 0.8f) {
                     kit_text(ui, q->text, .tone = KIT_TONE_MUTED);
@@ -1512,15 +1512,28 @@ static void quote_bar(cui_ctx *ui, ui_thread *t, cui_rect view) {
     }
 }
 
-/* J15, J18: a thread sent out: no composer. Who drives it, "say it there", to it, and "take over" (its own again) */
+/* J15, J18, J53: a thread sent out: who drives it ("it hears what you say too": the composer under it), to it, and "take over"
+ * (its own again); taken over: "give it back" */
 static void driven_bar(cui_ctx *ui, ui_thread *t, bool beside) {   /* beside: in its driver's side panel (no "open it") */
     ui_thread *by = model_thread(t->driven);
     char line[300];
-    TRF(line, sizeof line, chat_driven_by, TS("name", by && by->title ? by->title : "?"));
+    if (beside) TRF(line, sizeof line, chat_driven_by, TS("name", by && by->title ? by->title : "?"));
+    else TRF(line, sizeof line, chat_driven_by_talk, TS("name", by && by->title ? by->title : "?"));
     cui_row(ui, .width = CUI_FILL, .gap = 10, .align = CUI_ALIGN_CENTER, .pad_x = 12, .pad_y = 8, .radius = 8, .bg = ui_c(ui_pal()->hover)) {
         kit_text(ui, line, .tone = KIT_TONE_MUTED, .fill = true);
         if (by && !beside && kit_button(ui, "to-driver", TR(chat_driven_open), KIT_BUTTON_GHOST, true)) ui_select_thread(by->id);
         if (kit_button(ui, "take-over", TR(chat_take_over), KIT_BUTTON_NEUTRAL, true)) ui_cmd(CMD_TAKEOVER, 0, t->id, NULL, NULL, 0, 0);
+    }
+}
+
+static void taken_bar(cui_ctx *ui, ui_thread *t) {   /* J53: taken over: give it back to the thread that drove it */
+    ui_thread *by = model_thread(t->taken_from);
+    if (!by) return;
+    char line[300];
+    TRF(line, sizeof line, chat_taken_from, TS("name", by->title ? by->title : "?"));
+    cui_row(ui, .width = CUI_FILL, .gap = 10, .align = CUI_ALIGN_CENTER, .pad_x = 12, .pad_y = 6, .radius = 8, .bg = ui_c(ui_pal()->hover)) {
+        kit_text(ui, line, .tone = KIT_TONE_MUTED, .fill = true);
+        if (kit_button(ui, "give-back", TR(chat_give_back), KIT_BUTTON_NEUTRAL, true)) ui_cmd(CMD_HANDBACK, 0, t->id, NULL, NULL, 0, 0);
     }
 }
 
@@ -2505,8 +2518,11 @@ void ui_conversation_of(cui_ctx *ui, ui_thread *t, bool focused) {
                         if (self->nbg || self->nagents || driven_kids(self, &any_kid, 1)) activity_bar(ui, self);
                         if (self->id > 0 && self->ask_seq && ui_ask_is_form(self)) ui_question_card(ui, self, focused);   /* questions: a form */
                         else if (self->id > 0 && self->ask_seq) ask_card(ui, self, focused);   /* the composer (its draft kept) comes back once it is answered */
-                        else if (self->driven) driven_bar(ui, self, false);   /* J15: sent out, driven: no composer */
-                        else ui_composer(ui, self);
+                        else {   /* J53: driven, the person may talk to it too (its driver is told); taken over: it may be given back */
+                            if (self->driven) driven_bar(ui, self, false);
+                            else if (self->taken_from) taken_bar(ui, self);
+                            ui_composer(ui, self);
+                        }
                         ui_picture_dialog(ui);   /* (a sent message's picture too, when no composer is built) */
                     }
                 }
