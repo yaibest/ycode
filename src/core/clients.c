@@ -296,7 +296,7 @@ static void on_connection(uv_stream_t *srv, int status) {
 /* The core as a process of its own: clients on the endpoint, the token they must say. The lock (os/daemon.h) is held,
  * so no other core uses the endpoint: an old socket file is a dead core's and is replaced. */
 bool yc_clients_listen(uv_loop_t *loop, const char *endpoint, const char *tok, void (*gone)(void), bool with_inproc) {
-    snprintf(token, sizeof token, "%s", tok);
+    yc_snprintf(token, sizeof token, "%s", tok);
     on_gone = gone;
 #ifndef _WIN32
     remove(endpoint);

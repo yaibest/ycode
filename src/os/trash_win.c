@@ -1,6 +1,7 @@
 /* The Recycle Bin on Windows: the shell's delete with undo allowed, no
  * confirmation or progress window; Explorer shows a file with /select. */
 #include "os/trash.h"
+#include "base/util.h"   /* yc_snprintf */
 #include "os/win32.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -26,7 +27,7 @@ int yc_trash(const char *path, char *err, size_t cap) {
     free(list);
     free(w);
     if (r == 0 && !op.fAnyOperationsAborted) return 0;
-    if (err && cap) snprintf(err, cap, "\x01" "core-trash-failed" "\x1f" "error %d", r);   /* an id as YC_T makes them: os/ is below proto */
+    if (err && cap) yc_snprintf(err, cap, "\x01" "core-trash-failed" "\x1f" "error %d", r);   /* an id as YC_T makes them: os/ is below proto */
     return -1;
 }
 

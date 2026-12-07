@@ -187,7 +187,7 @@ void ui_code_view(cui_ctx *ui, const char *id, const char *lang, const char *cod
 bool ui_markdown_code(cui_ctx *ui, void *user, const char *lang, const char *code, int len, int index) {
     (void)user;
     char id[24];
-    snprintf(id, sizeof id, "code-%d", index);
+    yc_snprintf(id, sizeof id, "code-%d", index);
     if (lang && !strcmp(lang, "mermaid") && ui_mermaid_view(ui, id, code, len, 0)) return true;   /* a diagram: drawn */
     ui_code_view(ui, id, lang, code, len, 0);
     return true;

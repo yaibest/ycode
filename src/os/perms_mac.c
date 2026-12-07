@@ -20,7 +20,7 @@ int yc_perm_full_disk(void) {
     const char *home = yc_home_dir();
     char p[1024];
     if (!home) return YC_PERM_UNKNOWN;
-    snprintf(p, sizeof p, "%s/Library/Application Support/com.apple.TCC/TCC.db", home);
+    yc_snprintf(p, sizeof p, "%s/Library/Application Support/com.apple.TCC/TCC.db", home);
     int fd = open(p, O_RDONLY);
     if (fd >= 0) { close(fd); return YC_PERM_GRANTED; }
     return errno == EPERM || errno == EACCES ? YC_PERM_DENIED : YC_PERM_UNKNOWN;
@@ -37,10 +37,10 @@ bool yc_perm_owner(char *name, size_t cap) {
     if (app) {
         *app = 0;
         char *slash = strrchr(path, '/');
-        snprintf(name, cap, "%s", slash ? slash + 1 : path);
+        yc_snprintf(name, cap, "%s", slash ? slash + 1 : path);
     } else {
         char *slash = strrchr(path, '/');
-        snprintf(name, cap, "%s", slash ? slash + 1 : path);
+        yc_snprintf(name, cap, "%s", slash ? slash + 1 : path);
     }
     return true;
 }

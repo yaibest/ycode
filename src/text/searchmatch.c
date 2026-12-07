@@ -4,6 +4,7 @@
  * and threads, so the unit tests and the fuzzer call it. */
 #include "text/searchmatch.h"
 #include "text/rx.h"
+#include "base/util.h"   /* yc_snprintf */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -26,7 +27,7 @@ yc_search_pat *yc_search_pat_new(const char *query, int flags) {
         size_t cap = strlen(query) + 5;
         char *pat = malloc(cap);
         bool fold = !(flags & YC_SEARCH_CASE) && strncmp(query, "(?i)", 4);   /* (?i) leads, once */
-        snprintf(pat, cap, "%s%s", fold ? "(?i)" : "", query);
+        yc_snprintf(pat, cap, "%s%s", fold ? "(?i)" : "", query);
         p->re = yc_rx_new(pat);
         free(pat);
         if (!p->re) { free(p); return NULL; }

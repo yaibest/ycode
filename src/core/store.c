@@ -654,7 +654,7 @@ void yc_store_bot_tidy(int64_t bot, bool *on, char *day, size_t cap, int *fails)
     sqlite3_stmt *st = prep("SELECT tidy, tidy_day, tidy_fails FROM bots WHERE id = ?");
     sqlite3_bind_int64(st, 1, bot);
     *on = false; *fails = 0; if (cap) day[0] = 0;
-    if (st && sqlite3_step(st) == SQLITE_ROW) { *on = sqlite3_column_int(st, 0) != 0; snprintf(day, cap, "%s", col(st, 1) ? col(st, 1) : ""); *fails = sqlite3_column_int(st, 2); }
+    if (st && sqlite3_step(st) == SQLITE_ROW) { *on = sqlite3_column_int(st, 0) != 0; yc_snprintf(day, cap, "%s", col(st, 1) ? col(st, 1) : ""); *fails = sqlite3_column_int(st, 2); }
     sqlite3_finalize(st);
 }
 
@@ -753,7 +753,7 @@ bool yc_store_fts_backfill(void) {
         if (st) { sqlite3_bind_int64(st, 1, from); sqlite3_bind_int64(st, 2, next); step_done(st); }
     }
     char v[32];
-    snprintf(v, sizeof v, "%lld", next >= last ? last + 1 : next);
+    yc_snprintf(v, sizeof v, "%lld", next >= last ? last + 1 : next);
     yc_store_put_ui("fts-backfill", v);
     return next < last;
 }
@@ -932,7 +932,7 @@ int64_t yc_store_add_project(const char *name, const char *path) {
      * is another project's: a bot's home made so was the person's own project, and deleting the bot deleted it (12-05) */
     if (rc != SQLITE_DONE) return 0;
     char v[24];
-    snprintf(v, sizeof v, "%lld", (long long)(high + 1));
+    yc_snprintf(v, sizeof v, "%lld", (long long)(high + 1));
     yc_store_put_ui("project-id-high", v);
     return high + 1;
 }
@@ -980,7 +980,7 @@ int64_t yc_store_add_thread(int64_t project, const char *title, const char *agen
     sqlite3_bind_int64(st, 5, (sqlite3_int64)time(NULL)); sqlite3_bind_int64(st, 6, (sqlite3_int64)time(NULL));
     step_done(st);
     char v[24];
-    snprintf(v, sizeof v, "%lld", (long long)(high + 1));
+    yc_snprintf(v, sizeof v, "%lld", (long long)(high + 1));
     yc_store_put_ui("thread-id-high", v);
     return high + 1;
 }

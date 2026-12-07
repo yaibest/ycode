@@ -123,7 +123,7 @@ int yc_sysfont_for_char(uint32_t cp, yc_sysfont *out, int max) {
 
 static int add_existing(const char *path, yc_sysfont *out, int n, int max) {
     if (n >= max || access(path, R_OK) != 0) return n;
-    snprintf(out[n].path, sizeof out[n].path, "%s", path);
+    yc_snprintf(out[n].path, sizeof out[n].path, "%s", path);
     out[n].psname[0] = 0;
     out[n].face = 0;
     return n + 1;
@@ -136,8 +136,8 @@ int yc_sysfont_interface(int mono, yc_sysfont *out, int max) {
         char p[1024];
         static const char *const user[] = { "JetBrainsMono-Regular.ttf", "JetBrainsMono[wght].ttf" };
         for (int i = 0; i < 2; i++) {
-            if (home) { snprintf(p, sizeof p, "%s/Library/Fonts/%s", home, user[i]); n = add_existing(p, out, n, max); }
-            snprintf(p, sizeof p, "/Library/Fonts/%s", user[i]);
+            if (home) { yc_snprintf(p, sizeof p, "%s/Library/Fonts/%s", home, user[i]); n = add_existing(p, out, n, max); }
+            yc_snprintf(p, sizeof p, "/Library/Fonts/%s", user[i]);
             n = add_existing(p, out, n, max);
         }
         n = add_existing("/System/Library/Fonts/SFNSMono.ttf", out, n, max);

@@ -85,7 +85,7 @@ static bool action(cui_ctx *ui, const char *id, int act, const char *label) {
     action_paint a;
     memset(&a, 0, sizeof a);
     a.act = act;
-    snprintf(a.label, sizeof a.label, "%s", label);
+    yc_snprintf(a.label, sizeof a.label, "%s", label);
     a.hovered = ui_hovering(ui, id);
     if (a.hovered) cui_set_cursor(ui, CUI_CURSOR_HAND);
     return ui_painted(ui, id, CUI_FILL, CUI_PX(ROW), paint_action, &a, sizeof a).clicked;
@@ -219,8 +219,8 @@ void ui_branch_card(cui_ctx *ui, int64_t root, cui_rect anchor, bool clicked) {
                     int count = 0;
                     for (int q = 0; q < nbranches; q++) count += branches[q].kind == kinds[g] && matches(branches[q].name);
                     char gid[16], n[16];
-                    snprintf(gid, sizeof gid, "bgrp-%d", g);
-                    snprintf(n, sizeof n, "%d", count);
+                    yc_snprintf(gid, sizeof gid, "bgrp-%d", g);
+                    yc_snprintf(n, sizeof n, "%d", count);
                     bool open = !BC.closed[g] || BC.query[0];
                     float fold;
                     if (kit_group(ui, gid, open, &fold, .title = yc_tr(group_names[g]), .count = n, .box = KIT_NO_BOX, .chevron_x = 14, .count_pill = true,
@@ -231,10 +231,10 @@ void ui_branch_card(cui_ctx *ui, int64_t root, cui_rect anchor, bool clicked) {
                 const struct ui_branch *b = &branches[i];
                 branch_paint bp;
                 memset(&bp, 0, sizeof bp);
-                snprintf(bp.name, sizeof bp.name, "%s", b->name);
+                yc_snprintf(bp.name, sizeof bp.name, "%s", b->name);
                 bp.current = b->current;
                 char id[24];
-                snprintf(id, sizeof id, "br-%d", i);
+                yc_snprintf(id, sizeof id, "br-%d", i);
                 bp.hovered = ui_hovering(ui, id);
                 if (bp.hovered) cui_set_cursor(ui, CUI_CURSOR_HAND);
                 if (ui_painted(ui, id, CUI_FILL, CUI_PX(ROW), paint_branch, &bp, sizeof bp).clicked) switch_to(ui, root, b);
@@ -250,8 +250,8 @@ void ui_branch_card(cui_ctx *ui, int64_t root, cui_rect anchor, bool clicked) {
             if (g > 0) kit_separator(ui);   /* a line between the groups (Winc's card) */
             bool open = !BC.closed[g] || BC.query[0];
             char gid[16], n[16];
-            snprintf(gid, sizeof gid, "bgrp-%d", g);
-            snprintf(n, sizeof n, "%d", count);
+            yc_snprintf(gid, sizeof gid, "bgrp-%d", g);
+            yc_snprintf(n, sizeof n, "%d", count);
             float fold;
             if (kit_group(ui, gid, open, &fold, .title = yc_tr(group_names[g]), .count = n, .box = KIT_NO_BOX, .chevron_x = 14, .count_pill = true,
                           .muted_title = true, .height = ROW) == KIT_HIT_ROW)
@@ -263,10 +263,10 @@ void ui_branch_card(cui_ctx *ui, int64_t root, cui_rect anchor, bool clicked) {
                 if (first_match < 0) first_match = i;
                 branch_paint bp;
                 memset(&bp, 0, sizeof bp);
-                snprintf(bp.name, sizeof bp.name, "%s", b->name);
+                yc_snprintf(bp.name, sizeof bp.name, "%s", b->name);
                 bp.current = b->current;
                 char id[24];
-                snprintf(id, sizeof id, "br-%d", i);
+                yc_snprintf(id, sizeof id, "br-%d", i);
                 bp.hovered = ui_hovering(ui, id);
                 if (bp.hovered) cui_set_cursor(ui, CUI_CURSOR_HAND);
                 if (ui_painted(ui, id, CUI_FILL, CUI_PX(ROW), paint_branch, &bp, sizeof bp).clicked) switch_to(ui, root, b);

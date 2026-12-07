@@ -5,6 +5,7 @@
  * text/rx.c (the patterns as written for Rust's regex crate); columns in
  * bytes; the patterns compile once, on the UI thread. */
 #include "syntax/symbols.h"
+#include "base/util.h"   /* yc_snprintf */
 #include "text/rx.h"
 #include <stdbool.h>
 #include <stdio.h>
@@ -216,7 +217,7 @@ static bool long_bracket_left_open(const char *s, size_t n, const char *comment,
                     at = e + k;
                     continue;
                 }
-                snprintf(out, cap, "%s", close);
+                yc_snprintf(out, cap, "%s", close);
                 return true;
             }
         }

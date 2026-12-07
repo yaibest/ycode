@@ -49,6 +49,7 @@ int main(void) {
     test_gitpath();
     test_checkpoint();
     test_envfile();
+    test_utf8cut();
     test_csv();
     test_proc_speed();
     test_wire();

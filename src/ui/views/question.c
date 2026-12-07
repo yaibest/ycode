@@ -137,7 +137,7 @@ static void submit(ui_thread *t, q_form *f) {
     char *option = json ? yc_printf("answers:%s", json) : NULL;
     if (option) {
         ui_ask_answer(t, option);
-        snprintf(last_answer, sizeof last_answer, "%s", option);
+        yc_snprintf(last_answer, sizeof last_answer, "%s", option);
         answered++;
     }
     free(option);
@@ -178,7 +178,7 @@ static void paint_option(cui_ctx *ui, cui_rect r, void *user) {
     kit_item_band(ui, r, o->chosen, true, o->hovered);
     /* its number, the key that chooses it */
     char num[4];
-    snprintf(num, sizeof num, "%d", o->n);
+    yc_snprintf(num, sizeof num, "%d", o->n);
     cui_rect b = { r.x + 8, r.y + 8, 18, 18 };
     cui_draw_rect(ui, b, CUI_CORNERS(4), ui_c(o->chosen ? p->accent_fill : p->hover));
     float w = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, num, -1).width;
@@ -210,7 +210,7 @@ void ui_question_test_type(const ui_thread *t, const char *text) {   /* self tes
     for (int i = 0; i < Q_SLOTS; i++)
         if (forms[i].doc && forms[i].thread == t->id) {
             q_form *f = &forms[i];
-            snprintf(f->other[f->at], sizeof f->other[f->at], "%s", text);
+            yc_snprintf(f->other[f->at], sizeof f->other[f->at], "%s", text);
             if (!f->q[f->at].multi) f->typed[f->at] = !blank(text);
         }
 }
@@ -295,7 +295,7 @@ void ui_question_card(cui_ctx *ui, ui_thread *t, bool focused) {
         else if (cui_key_pressed(ui, CUI_KEY_ENTER)) next = true;
         else for (int o = 0; o < q->nopt && o < 9; o++) if (cui_key_pressed(ui, (cui_key)(CUI_KEY_1 + o))) choose(f, o, now);
     }
-    if (skip) { ui_ask_answer(t, YC_QUESTION_SKIP); snprintf(last_answer, sizeof last_answer, "%s", YC_QUESTION_SKIP); answered++; form_free(f); return; }
+    if (skip) { ui_ask_answer(t, YC_QUESTION_SKIP); yc_snprintf(last_answer, sizeof last_answer, "%s", YC_QUESTION_SKIP); answered++; form_free(f); return; }
     if (back && f->at > 0) go_to(f, f->at - 1, now);
     if (next) {
         if (f->at < f->nq - 1 && has_answer(f, f->at)) go_to(f, f->at + 1, now);

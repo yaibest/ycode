@@ -107,7 +107,7 @@ static void ledger(yc_buf *b, const yc_item *items, int n, int after, size_t cap
     if (nfiles) {
         yc_buf_puts(&l, "- files changed:");
         for (int k = 0; k < nfiles; k++) { yc_buf_puts(&l, k ? "; " : " "); put_cut(&l, files[k], strlen(files[k]), 160); }
-        if (more_files) { char m[48]; snprintf(m, sizeof m, " (and %d more)", more_files); yc_buf_puts(&l, m); }
+        if (more_files) { char m[48]; yc_snprintf(m, sizeof m, " (and %d more)", more_files); yc_buf_puts(&l, m); }
         yc_buf_puts(&l, "\n");
     }
     if (ncmds) {
@@ -176,7 +176,7 @@ static void transcript(yc_buf *out, const yc_item *items, int n, int after, int 
         if (left) { if (!gap) gap_from = items[i].seq; gap_to = items[i].seq; gap++; continue; }
         if (gap && (shown || i == n)) {
             char line[160];
-            snprintf(line, sizeof line, "\n[%d item%s left out here: items %d to %d]\n", gap, gap == 1 ? "" : "s", gap_from, gap_to);
+            yc_snprintf(line, sizeof line, "\n[%d item%s left out here: items %d to %d]\n", gap, gap == 1 ? "" : "s", gap_from, gap_to);
             yc_buf_puts(out, line);
             *omitted += gap;
             gap = 0;
@@ -213,15 +213,15 @@ char *yc_handoff_make(const yc_item *items, int n, yc_handoff_opts *o) {
     char head[1024];
     const char *from = o->from ? o->from : "another agent";
     if (o->restart)
-        snprintf(head, sizeof head, "This conversation was taken back to an earlier point and goes on in a new session. The conversation up to "
+        yc_snprintf(head, sizeof head, "This conversation was taken back to an earlier point and goes on in a new session. The conversation up to "
                  "there is between the %s and %s lines below (the files are as they were then, unless the person kept them); then the "
                  "person's new message, which is what to answer now.", open, close);
     else if (o->after > 0)
-        snprintf(head, sizeof head, "You are back in this conversation. While you were away, another coding agent (%s) went on with it in "
+        yc_snprintf(head, sizeof head, "You are back in this conversation. While you were away, another coding agent (%s) went on with it in "
                  "this same folder: the files are as it left them. What happened since your last turn is between the %s and %s lines "
                  "below; then the person's new message, which is what to answer now.", from, open, close);
     else
-        snprintf(head, sizeof head, "You are taking over this conversation from another coding agent (%s). It worked in this same folder: "
+        yc_snprintf(head, sizeof head, "You are taking over this conversation from another coding agent (%s). It worked in this same folder: "
                  "the files are as it left them. The conversation so far is between the %s and %s lines below; then the person's new "
                  "message, which is what to answer now.", from, open, close);
     yc_buf_puts(&s, head);
@@ -230,9 +230,9 @@ char *yc_handoff_make(const yc_item *items, int n, yc_handoff_opts *o) {
     if (o->omitted) {
         char m[320];
         if (o->thread_id > 0)
-            snprintf(m, sizeof m, " %d earlier item%s were left out to keep this short; fetch them with the read_thread tool (thread_id %lld, "
+            yc_snprintf(m, sizeof m, " %d earlier item%s were left out to keep this short; fetch them with the read_thread tool (thread_id %lld, "
                      "before_item or item) only if the new message needs them.", o->omitted, o->omitted == 1 ? "" : "s", (long long)o->thread_id);
-        else snprintf(m, sizeof m, " %d earlier item%s were left out to keep this short.", o->omitted, o->omitted == 1 ? "" : "s");
+        else yc_snprintf(m, sizeof m, " %d earlier item%s were left out to keep this short.", o->omitted, o->omitted == 1 ? "" : "s");
         yc_buf_puts(&s, m);
     }
     yc_buf_puts(&s, "\n\n");
@@ -271,7 +271,7 @@ char *yc_handoff_item(const yc_item *it, size_t offset) {
     yc_buf all = { 0 };
     static const char *kinds[] = { "", "user", "assistant", "thought", "tool", "plan", "permission", "error", "note", "compaction", "user" };
     char head[96];
-    snprintf(head, sizeof head, "[item %d: %s]\n", it->seq, it->kind > 0 && it->kind <= IT_STEER ? kinds[it->kind] : "?");
+    yc_snprintf(head, sizeof head, "[item %d: %s]\n", it->seq, it->kind > 0 && it->kind <= IT_STEER ? kinds[it->kind] : "?");
     if (it->kind == IT_TOOL) {
         if (it->title) { yc_buf_puts(&all, it->title); yc_buf_puts(&all, "\n"); }
         if (it->input && *it->input) { yc_buf_puts(&all, "input: "); yc_buf_puts(&all, it->input); yc_buf_puts(&all, "\n"); }

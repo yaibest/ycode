@@ -104,8 +104,8 @@ static void fetch_work(void *u) {
         if (models && strcmp(models, "[]")) j->models = models;
         else {
             free(models);
-            char *e = code ? yc_printf("%s: HTTP %d %.*s", j->urls[i], code, (int)(body > 200 ? 200 : body), out)
-                           : yc_printf("%s: %.*s", j->urls[i], 200, out ? out : "no answer");
+            char *e = code ? yc_printf("%s: HTTP %d %.*s", j->urls[i], code, (int)(out ? yc_utf8_cut(out, body, 200) : 0), out ? out : "")
+                           : yc_printf("%s: %.*s", j->urls[i], out ? (int)yc_utf8_cut(out, strlen(out), 200) : 9, out ? out : "no answer");
             free(j->err);
             j->err = e;   /* the last one's reason, if none answers */
             if (code == 401 || code == 403) { free(out); break; }   /* the key: other URLs will not do better */

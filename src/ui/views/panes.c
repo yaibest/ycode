@@ -194,14 +194,14 @@ void ui_panes_prune(void) {
 static void tree_text(int node, char *out, size_t cap) {
     const pane_node *n = &P.n[node];
     size_t l = strlen(out);
-    if (n->kind == NODE_LEAF) { snprintf(out + l, cap - l, "%d", n->leaf); return; }
-    snprintf(out + l, cap - l, "%c%.3f(", n->kind == NODE_ROW ? 'r' : 'c', n->ratio);
+    if (n->kind == NODE_LEAF) { yc_snprintf(out + l, cap - l, "%d", n->leaf); return; }
+    yc_snprintf(out + l, cap - l, "%c%.3f(", n->kind == NODE_ROW ? 'r' : 'c', n->ratio);
     tree_text(n->a, out, cap);
     l = strlen(out);
-    snprintf(out + l, cap - l, ",");
+    yc_snprintf(out + l, cap - l, ",");
     tree_text(n->b, out, cap);
     l = strlen(out);
-    snprintf(out + l, cap - l, ")");
+    yc_snprintf(out + l, cap - l, ")");
 }
 
 /* "0", or "r0.500(0,c0.400(1,2))" */
@@ -269,7 +269,7 @@ static void draw_node(cui_ctx *ui, int node, void (*leaf_fn)(cui_ctx *, int)) {
     pane_node *n = &P.n[node];
     if (n->kind == NODE_LEAF) {
         char id[16];
-        snprintf(id, sizeof id, "pane-%d", n->leaf);
+        yc_snprintf(id, sizeof id, "pane-%d", n->leaf);
         cui_id bid = cui_make_id(ui, id);
         cui_box(ui, .id = id, .width = CUI_FILL, .height = CUI_FILL, .clip = true) {
             cui_push_id_int(ui, n->leaf);
@@ -280,7 +280,7 @@ static void draw_node(cui_ctx *ui, int node, void (*leaf_fn)(cui_ctx *, int)) {
         return;
     }
     char id[16];
-    snprintf(id, sizeof id, "split-%d", node);
+    yc_snprintf(id, sizeof id, "split-%d", node);
     cui_id sid = cui_make_id(ui, id);
     cui_rect whole = cui_get_rect(ui, sid);
     bool row = n->kind == NODE_ROW;
@@ -290,7 +290,7 @@ static void draw_node(cui_ctx *ui, int node, void (*leaf_fn)(cui_ctx *, int)) {
     cui_box(ui, .id = id, .dir = row ? CUI_ROW : CUI_COLUMN, .width = CUI_FILL, .height = CUI_FILL, .clip = true) {
         cui_box(ui, .width = row ? first : CUI_FILL, .height = row ? CUI_FILL : first, .clip = true) { draw_node(ui, n->a, leaf_fn); }
         char did[16];
-        snprintf(did, sizeof did, "divider-%d", node);
+        yc_snprintf(did, sizeof did, "divider-%d", node);
         cui_vec2 m = cui_mouse_pos(ui);
         cui_rect last = cui_get_rect(ui, cui_make_id(ui, did));
         bool close_by = row ? fabsf(m.x - (last.x + 0.5f)) <= DIVIDER_HIT + 0.5f && m.y >= last.y && m.y < last.y + last.h

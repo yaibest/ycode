@@ -34,6 +34,39 @@ char *yc_printf(const char *fmt, ...) {
     return s;
 }
 
+size_t yc_utf8_cut(const char *s, size_t len, size_t max) {
+    if (len <= max) return len;
+    while (max && ((unsigned char)s[max] & 0xC0) == 0x80) max--;   /* s[max] starts the next character */
+    return max;
+}
+
+size_t yc_utf8_ceil(const char *s, size_t len, size_t at) {
+    while (at < len && ((unsigned char)s[at] & 0xC0) == 0x80) at++;
+    return at;
+}
+
+size_t yc_utf8_trim(const char *s, size_t len) {
+    size_t i = len;
+    int k = 0;
+    while (i && k < 3 && ((unsigned char)s[i - 1] & 0xC0) == 0x80) { i--; k++; }
+    if (!i) return len;
+    unsigned char lead = (unsigned char)s[i - 1];
+    int need = lead >= 0xF0 ? 4 : lead >= 0xE0 ? 3 : lead >= 0xC0 ? 2 : 1;
+    return lead >= 0xC0 && need > k + 1 ? i - 1 : len;   /* (other bad bytes are left as they are) */
+}
+
+int yc_snprintf(char *buf, size_t cap, const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    int r = vsnprintf(buf, cap, fmt, ap);
+    va_end(ap);
+    if (!cap || r < 0) return r;
+    size_t len = (size_t)r < cap ? (size_t)r : cap - 1, t = yc_utf8_trim(buf, len);
+    if (t == len) return r;
+    buf[t] = 0;
+    return (size_t)r < cap ? (int)t : r;
+}
+
 void yc_replace(char **dst, const char *src) {
     char *n = yc_strdup(src);
     free(*dst);
@@ -90,7 +123,7 @@ char *yc_read_file(const char *path, size_t max, size_t *len) {
 
 bool yc_mkdirs(const char *path) {
     char tmp[4096];
-    snprintf(tmp, sizeof tmp, "%s", path);
+    yc_snprintf(tmp, sizeof tmp, "%s", path);
     for (char *p = tmp + 1; *p; p++) {
         if (*p == '/' || *p == '\\') {
             char c = *p; *p = 0;
@@ -169,7 +202,7 @@ char *yc_expand_vars(const char *raw, const char *(*get)(const char *name, void 
         if (!open || !close) { yc_buf_puts(&b, s); break; }   /* "${" with no "}": as it is */
         yc_buf_append(&b, s, (size_t)(open - s));
         char name[128];
-        snprintf(name, sizeof name, "%.*s", (int)(close - open - 2 < 127 ? close - open - 2 : 127), open + 2);
+        yc_snprintf(name, sizeof name, "%.*s", (int)(close - open - 2 < 127 ? close - open - 2 : 127), open + 2);
         const char *v = name[0] ? get(name, u) : NULL;
         if (!v) { if (missing) *missing = yc_strdup(name); yc_buf_free(&b); return NULL; }
         yc_buf_puts(&b, v);

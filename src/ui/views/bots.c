@@ -78,7 +78,7 @@ void ui_bot_dialog(cui_ctx *ui) {
                 m->s2 = yc_strdup(ids[B.agent]);
                 m->s3 = yc_strdup(B.soul);
                 yc_core_send(m);
-                snprintf(B.waiting, sizeof B.waiting, "%s", B.name);
+                yc_snprintf(B.waiting, sizeof B.waiting, "%s", B.name);
                 B.open = false;
             }
         }
@@ -94,7 +94,7 @@ void ui_bot_test_create(const char *name, const char *agent, const char *soul) {
     m->s2 = yc_strdup(agent);
     m->s3 = yc_strdup(soul);
     yc_core_send(m);
-    snprintf(B.waiting, sizeof B.waiting, "%s", name);
+    yc_snprintf(B.waiting, sizeof B.waiting, "%s", name);
 }
 
 /* ---- a bot's automations (step 2): its schedules, what each does, its runs; paused or not ----
@@ -146,9 +146,9 @@ static void decode(const ui_res *r) {
         auto_row *a = &A.a[A.na++];
         memset(a, 0, sizeof *a);
         a->id = yyjson_get_sint(yyjson_obj_get(x, "id"));
-        snprintf(a->name, sizeof a->name, "%s", yyjson_get_str(yyjson_obj_get(x, "name")) ? yyjson_get_str(yyjson_obj_get(x, "name")) : "");
-        snprintf(a->schedule, sizeof a->schedule, "%s", yyjson_get_str(yyjson_obj_get(x, "schedule")) ? yyjson_get_str(yyjson_obj_get(x, "schedule")) : "");
-        snprintf(a->precheck, sizeof a->precheck, "%s", yyjson_get_str(yyjson_obj_get(x, "precheck")) ? yyjson_get_str(yyjson_obj_get(x, "precheck")) : "");
+        yc_snprintf(a->name, sizeof a->name, "%s", yyjson_get_str(yyjson_obj_get(x, "name")) ? yyjson_get_str(yyjson_obj_get(x, "name")) : "");
+        yc_snprintf(a->schedule, sizeof a->schedule, "%s", yyjson_get_str(yyjson_obj_get(x, "schedule")) ? yyjson_get_str(yyjson_obj_get(x, "schedule")) : "");
+        yc_snprintf(a->precheck, sizeof a->precheck, "%s", yyjson_get_str(yyjson_obj_get(x, "precheck")) ? yyjson_get_str(yyjson_obj_get(x, "precheck")) : "");
         a->prompt = yc_strdup(yyjson_get_str(yyjson_obj_get(x, "prompt")));
         a->grace = (int)yyjson_get_sint(yyjson_obj_get(x, "grace"));
         a->runs_in = (int)yyjson_get_sint(yyjson_obj_get(x, "runs_in"));
@@ -170,21 +170,21 @@ static void decode(const ui_res *r) {
         r2->started = yyjson_get_sint(yyjson_obj_get(x, "started"));
         r2->ended = yyjson_get_sint(yyjson_obj_get(x, "ended"));
         r2->status = (int)yyjson_get_sint(yyjson_obj_get(x, "status"));
-        snprintf(r2->name, sizeof r2->name, "%s", yyjson_get_str(yyjson_obj_get(x, "name")) ? yyjson_get_str(yyjson_obj_get(x, "name")) : "");
-        snprintf(r2->note, sizeof r2->note, "%s", yyjson_get_str(yyjson_obj_get(x, "note")) ? yyjson_get_str(yyjson_obj_get(x, "note")) : "");
+        yc_snprintf(r2->name, sizeof r2->name, "%s", yyjson_get_str(yyjson_obj_get(x, "name")) ? yyjson_get_str(yyjson_obj_get(x, "name")) : "");
+        yc_snprintf(r2->note, sizeof r2->note, "%s", yyjson_get_str(yyjson_obj_get(x, "note")) ? yyjson_get_str(yyjson_obj_get(x, "note")) : "");
     }
     yyjson_doc_free(d);
 }
 
 /* the form's schedule as cron, from its preset; false when the time is not HH:MM */
 static bool form_cron(char *out, size_t cap) {
-    if (A.preset == PRESET_CUSTOM) { snprintf(out, cap, "%s", A.cron); return A.cron[0] != 0; }
-    if (A.preset == PRESET_HOURLY) { snprintf(out, cap, "0 * * * *"); return true; }
+    if (A.preset == PRESET_CUSTOM) { yc_snprintf(out, cap, "%s", A.cron); return A.cron[0] != 0; }
+    if (A.preset == PRESET_HOURLY) { yc_snprintf(out, cap, "0 * * * *"); return true; }
     int h = -1, m = -1;
     if (sscanf(A.time, "%d:%d", &h, &m) != 2 || h < 0 || h > 23 || m < 0 || m > 59) return false;
-    if (A.preset == PRESET_DAILY) snprintf(out, cap, "%d %d * * *", m, h);
-    else if (A.preset == PRESET_WEEKDAYS) snprintf(out, cap, "%d %d * * 1-5", m, h);
-    else snprintf(out, cap, "%d %d * * %d", m, h, A.weekday);
+    if (A.preset == PRESET_DAILY) yc_snprintf(out, cap, "%d %d * * *", m, h);
+    else if (A.preset == PRESET_WEEKDAYS) yc_snprintf(out, cap, "%d %d * * 1-5", m, h);
+    else yc_snprintf(out, cap, "%d %d * * %d", m, h, A.weekday);
     return true;
 }
 
@@ -193,11 +193,11 @@ static void form_from(const char *cron) {
     int m, h, d;
     char rest[32];
     A.preset = PRESET_CUSTOM;
-    snprintf(A.cron, sizeof A.cron, "%s", cron);
-    snprintf(A.time, sizeof A.time, "09:00");
+    yc_snprintf(A.cron, sizeof A.cron, "%s", cron);
+    yc_snprintf(A.time, sizeof A.time, "09:00");
     if (!strcmp(cron, "0 * * * *")) { A.preset = PRESET_HOURLY; return; }
     if (sscanf(cron, "%d %d * * %31s", &m, &h, rest) == 3 && m >= 0 && m < 60 && h >= 0 && h < 24) {
-        snprintf(A.time, sizeof A.time, "%02d:%02d", h, m);
+        yc_snprintf(A.time, sizeof A.time, "%02d:%02d", h, m);
         if (!strcmp(rest, "*")) A.preset = PRESET_DAILY;
         else if (!strcmp(rest, "1-5")) A.preset = PRESET_WEEKDAYS;
         else if (sscanf(rest, "%d", &d) == 1 && d >= 0 && d <= 6 && strlen(rest) == 1) { A.preset = PRESET_WEEKLY; A.weekday = d; }
@@ -207,9 +207,9 @@ static void form_from(const char *cron) {
 static void edit(const auto_row *a) {
     A.editing = A.focus = true;
     A.edit_id = a ? a->id : 0;
-    snprintf(A.name, sizeof A.name, "%s", a ? a->name : "");
-    snprintf(A.prompt, sizeof A.prompt, "%s", a && a->prompt ? a->prompt : "");
-    snprintf(A.check, sizeof A.check, "%s", a ? a->precheck : "");
+    yc_snprintf(A.name, sizeof A.name, "%s", a ? a->name : "");
+    yc_snprintf(A.prompt, sizeof A.prompt, "%s", a && a->prompt ? a->prompt : "");
+    yc_snprintf(A.check, sizeof A.check, "%s", a ? a->precheck : "");
     A.grace_h = a ? (a->grace + 59) / 60 : 12;
     A.runs_in = a ? a->runs_in : 0;
     A.auto_seg = !a || a->auto_mode < 0 ? 0 : a->auto_mode ? 1 : 2;
@@ -241,7 +241,7 @@ static void save_form(void) {
 }
 
 static void when_text(int64_t t, char *out, size_t cap) {   /* "Mon 18:00" this week, else the date */
-    if (t <= 0) { snprintf(out, cap, "—"); return; }
+    if (t <= 0) { yc_snprintf(out, cap, "—"); return; }
     struct tm tm;
     yc_localtime(t, &tm);
     strftime(out, cap, t - (int64_t)time(NULL) < 6 * 86400 && t > (int64_t)time(NULL) - 6 * 86400 ? "%a %H:%M" : "%Y-%m-%d %H:%M", &tm);

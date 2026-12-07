@@ -1,5 +1,6 @@
 /* HTTP/1.1 requests from bytes (http.h). */
 #include "core/mcp/http.h"
+#include "base/util.h"   /* yc_snprintf */
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -103,7 +104,7 @@ static const char *reason(int status) {
 
 char *yc_http_response(int status, const char *content_type, const char *body, size_t nbody, size_t *len) {
     char head[256];
-    int h = snprintf(head, sizeof head, "HTTP/1.1 %d %s\r\n%s%s%sContent-Length: %zu\r\n%s\r\n", status, reason(status),
+    int h = yc_snprintf(head, sizeof head, "HTTP/1.1 %d %s\r\n%s%s%sContent-Length: %zu\r\n%s\r\n", status, reason(status),
                      content_type ? "Content-Type: " : "", content_type ? content_type : "", content_type ? "\r\n" : "", nbody,
                      status == 405 ? "Allow: POST\r\n" : "");
     char *out = malloc((size_t)h + nbody + 1);

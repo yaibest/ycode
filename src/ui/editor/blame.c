@@ -68,7 +68,7 @@ static const ui_blame_commit *commit_of(size_t ln) {
 /* "3 days ago" */
 static void when(int64_t t, char *out, size_t cap) {
     long d = (long)(time(NULL) - t);
-    if (d < 60) snprintf(out, cap, "%s", TR(editor_blame_now));
+    if (d < 60) yc_snprintf(out, cap, "%s", TR(editor_blame_now));
     else if (d < 3600) TRF(out, cap, editor_blame_minutes, TN("n", d / 60));
     else if (d < 86400) TRF(out, cap, editor_blame_hours, TN("n", d / 3600));
     else if (d < 30 * 86400) TRF(out, cap, editor_blame_days, TN("n", d / 86400));
@@ -90,7 +90,7 @@ bool ed_blame_text(size_t ln, char *out, size_t cap) {
     char w[64];
     when(c->time, w, sizeof w);
     TRF(out, cap < BLAME_TEXT ? cap : BLAME_TEXT, editor_blame_line, TS("author", c->author), TS("when", w), TS("summary", c->summary));
-    snprintf(shown_summary, sizeof shown_summary, "%s", c->summary);
+    yc_snprintf(shown_summary, sizeof shown_summary, "%s", c->summary);
     return true;
 }
 

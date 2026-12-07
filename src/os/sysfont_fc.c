@@ -3,6 +3,7 @@
  * then tries the usual paths of Noto Sans CJK and WenQuanYi when fontconfig
  * is not installed; a font for another character asks for its charset. */
 #include "os/sysfont.h"
+#include "base/util.h"   /* yc_snprintf */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -32,7 +33,7 @@ static int covers(const char *langs, const char *want) {
  * languages of each font. want_lang keeps only fonts that cover it. */
 static int fc_match(const char *pattern, const char *want_lang, yc_sysfont *out, int max) {
     char cmd[256];
-    snprintf(cmd, sizeof cmd, "fc-match -s -f '%%{file}\\t%%{index}\\t%%{postscriptname}\\t%%{lang}\\n' '%s' 2>/dev/null", pattern);
+    yc_snprintf(cmd, sizeof cmd, "fc-match -s -f '%%{file}\\t%%{index}\\t%%{postscriptname}\\t%%{lang}\\n' '%s' 2>/dev/null", pattern);
     FILE *p = popen(cmd, "r");
     if (!p) return 0;
     int n = 0, seen = 0;
@@ -49,8 +50,8 @@ static int fc_match(const char *pattern, const char *want_lang, yc_sysfont *out,
         *index++ = 0; *ps++ = 0; *langs++ = 0;
         if ((want_lang && !covers(langs, want_lang)) || strlen(file) >= sizeof out->path) continue;
         yc_sysfont *f = &out[n++];
-        snprintf(f->path, sizeof f->path, "%s", file);
-        snprintf(f->psname, sizeof f->psname, "%s", ps);
+        yc_snprintf(f->path, sizeof f->path, "%s", file);
+        yc_snprintf(f->psname, sizeof f->psname, "%s", ps);
         f->face = atoi(index);
     }
     pclose(p);
@@ -59,7 +60,7 @@ static int fc_match(const char *pattern, const char *want_lang, yc_sysfont *out,
 
 static int from_fontconfig(int v, int medium, yc_sysfont *out, int max) {
     char pattern[96];
-    snprintf(pattern, sizeof pattern, "sans-serif:lang=%s:weight=%s", LANGS[v], medium ? "medium" : "regular");
+    yc_snprintf(pattern, sizeof pattern, "sans-serif:lang=%s:weight=%s", LANGS[v], medium ? "medium" : "regular");
     return fc_match(pattern, LANGS[v], out, max);
 }
 
@@ -69,9 +70,9 @@ static int from_known_paths(int v, int medium, yc_sysfont *out, int max) {
     int n = 0;
     for (int i = 0; dirs[i] && n < max; i++) {
         yc_sysfont *f = &out[n];
-        snprintf(f->path, sizeof f->path, "%s/NotoSansCJK-%s.ttc", dirs[i], medium ? "Medium" : "Regular");
+        yc_snprintf(f->path, sizeof f->path, "%s/NotoSansCJK-%s.ttc", dirs[i], medium ? "Medium" : "Regular");
         if (access(f->path, R_OK)) continue;
-        snprintf(f->psname, sizeof f->psname, "NotoSansCJK%s-%s", NOTO[v], medium ? "Medium" : "Regular");
+        yc_snprintf(f->psname, sizeof f->psname, "NotoSansCJK%s-%s", NOTO[v], medium ? "Medium" : "Regular");
         f->face = -1;
         n++;
     }
@@ -79,7 +80,7 @@ static int from_known_paths(int v, int medium, yc_sysfont *out, int max) {
     for (int i = 0; wqy[i] && n < max; i++) {
         if (access(wqy[i], R_OK)) continue;
         yc_sysfont *f = &out[n++];
-        snprintf(f->path, sizeof f->path, "%s", wqy[i]);
+        yc_snprintf(f->path, sizeof f->path, "%s", wqy[i]);
         f->psname[0] = 0;
         f->face = 0;
     }
@@ -95,7 +96,7 @@ int yc_sysfont_chinese(int medium, yc_sysfont *out, int max) {
 int yc_sysfont_for_char(uint32_t cp, yc_sysfont *out, int max) {
     /* the fonts that have it come first; ui/look/fonts.c checks each */
     char pattern[64];
-    snprintf(pattern, sizeof pattern, "sans-serif:charset=%x", (unsigned)cp);
+    yc_snprintf(pattern, sizeof pattern, "sans-serif:charset=%x", (unsigned)cp);
     return fc_match(pattern, NULL, out, max);
 }
 

@@ -4,6 +4,7 @@
 #import <Cocoa/Cocoa.h>
 #import <UserNotifications/UserNotifications.h>
 #include "os/notify.h"
+#include "base/util.h"   /* yc_snprintf */
 #include "os/wake.h"
 #include <pthread.h>
 #include <stdio.h>
@@ -18,7 +19,7 @@ static int nanswers;
 static void answered(NSString *ident, int action) {
     pthread_mutex_lock(&lock);
     if (nanswers == YC_NOTIFY_ANSWERS) { memmove(&answers[0], &answers[1], sizeof answers[0] * (YC_NOTIFY_ANSWERS - 1)); nanswers--; }
-    snprintf(answers[nanswers].id, sizeof answers[0].id, "%s", ident.UTF8String ? ident.UTF8String : "");
+    yc_snprintf(answers[nanswers].id, sizeof answers[0].id, "%s", ident.UTF8String ? ident.UTF8String : "");
     answers[nanswers].action = action;
     nanswers++;
     pthread_mutex_unlock(&lock);
@@ -91,7 +92,7 @@ bool yc_notify_take(char *id, size_t cap, int *action) {
     pthread_mutex_lock(&lock);
     bool got = nanswers > 0;
     if (got) {
-        snprintf(id, cap, "%s", answers[0].id);
+        yc_snprintf(id, cap, "%s", answers[0].id);
         *action = answers[0].action;
         memmove(&answers[0], &answers[1], sizeof answers[0] * (size_t)(nanswers - 1));
         nanswers--;

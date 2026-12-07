@@ -388,7 +388,7 @@ static void toggle_comment(void) {
     bool changed = false;
     if (prefix) {
         char trimmed[16];
-        snprintf(trimmed, sizeof trimmed, "%s", prefix);
+        yc_snprintf(trimmed, sizeof trimmed, "%s", prefix);
         for (size_t k = strlen(trimmed); k && trimmed[k - 1] == ' ';) trimmed[--k] = 0;
         bool all = true, any = false;
         size_t column = (size_t)-1;
@@ -428,8 +428,8 @@ static void toggle_comment(void) {
                 edit_keep(start, hn, "", 0);
             } else {
                 char head[16], foot[16];
-                snprintf(head, sizeof head, "%s ", open);
-                snprintf(foot, sizeof foot, " %s", close);
+                yc_snprintf(head, sizeof head, "%s ", open);
+                yc_snprintf(foot, sizeof foot, " %s", close);
                 edit_keep(end, 0, foot, strlen(foot));
                 edit_keep(start, 0, head, strlen(head));
             }
@@ -843,8 +843,8 @@ static void problem_card(cui_ctx *ui) {
     cui_color border = pr->level == YC_PROB_ERROR ? ui_c(p->error) : pr->level == YC_PROB_WARNING ? ui_c(p->warning) : (cui_color){ 0, 0, 0, 0 };
     const char *msg = ed_problem_text(pr);
     char copy[384];   /* the words with the tool's name, cut at the end when long (the card shows them whole) */
-    if (pr->source[0]) snprintf(copy, sizeof copy, "%s: %s", pr->source, msg);
-    else snprintf(copy, sizeof copy, "%s", msg);
+    if (pr->source[0]) yc_snprintf(copy, sizeof copy, "%s: %s", pr->source, msg);
+    else yc_snprintf(copy, sizeof copy, "%s", msg);
     kit_popover(ui, "lint-card", .placement = CUI_PLACE_BOTTOM_START, .width = 340, .pad = 12, .gap = 8, .max_height = 260,
                 .anchor = hover_span, .hover = true, .border = border) {
         cui_row(ui, .width = CUI_FILL, .align = CUI_ALIGN_CENTER, .justify = CUI_JUSTIFY_BETWEEN, .gap = 8) {
@@ -1149,7 +1149,7 @@ static void paint_editor(cui_ctx *ui, cui_rect r, void *user) {
         }
         cui_pop_clip(ui);
         char num[16];
-        snprintf(num, sizeof num, "%d", line + 1);
+        yc_snprintf(num, sizeof num, "%d", line + 1);
         float nw = cui_measure_text(ui, CUI_FONT_MONO, e->size, num, -1).width;
         cui_draw_text(ui, CUI_FONT_MONO, e->size, (cui_vec2){ r.x + e->gutter - UI_GUTTER_PADDING - nw, ui_line_top(ui, CUI_FONT_MONO, e->size, y, e->lh) },
                       ui_c(caret_line ? p->gutter_text_current : p->gutter_text), num, -1);
@@ -1240,7 +1240,7 @@ static void paint_editor(cui_ctx *ui, cui_rect r, void *user) {
             float y = r.y + e->sticky_y[i];
             cui_draw_rect(ui, (cui_rect){ r.x, y, r.w, e->lh }, CUI_CORNERS(0), ui_c(p->editor_bg));
             char num[16];
-            snprintf(num, sizeof num, "%d", e->sticky_line[i] + 1);
+            yc_snprintf(num, sizeof num, "%d", e->sticky_line[i] + 1);
             float nw = cui_measure_text(ui, CUI_FONT_MONO, e->size, num, -1).width;
             cui_draw_text(ui, CUI_FONT_MONO, e->size, (cui_vec2){ r.x + e->gutter - UI_GUTTER_PADDING - nw, ui_line_top(ui, CUI_FONT_MONO, e->size, y, e->lh) },
                           ui_c(p->gutter_text), num, -1);
@@ -1390,7 +1390,7 @@ static int ndrew;
 bool ui_editor_test_drew(cui_ctx *ui, const char *path, char *first, size_t cap) {
     for (int i = 0; i < ndrew; i++)
         if (!strcmp(drew[i].path, path)) {
-            snprintf(first, cap, "%s", drew[i].first);
+            yc_snprintf(first, cap, "%s", drew[i].first);
             return drew[i].frame + 1 >= cui_frame_count(ui);
         }
     if (cap) first[0] = 0;
@@ -1460,7 +1460,7 @@ static void editor_frame(cui_ctx *ui) {
         while (at < ndrew && strcmp(drew[at].path, path)) at++;
         if (at == ndrew) { if (ndrew < YC_EDITORS) ndrew++; else at = 0; }   /* one per pane, at most */
         drew[at].frame = cui_frame_count(ui);
-        snprintf(drew[at].path, sizeof drew[at].path, "%s", path);
+        yc_snprintf(drew[at].path, sizeof drew[at].path, "%s", path);
         ui_editor_first_line(drew[at].first, sizeof drew[at].first);
     }
     backup_tick(cui_time(ui));
@@ -1662,8 +1662,8 @@ static void editor_frame(cui_ctx *ui) {
     if (D.was_focused) {
         cui_request_wakeup(ui, (float)(BLINK - fmod(now - D.blink_t, BLINK)));
         int pc = 0;
-        snprintf(e.preedit, sizeof e.preedit, "%s", cui_preedit_text(ui, &pc));
-        snprintf(e.ghost, sizeof e.ghost, "%s", e.preedit[0] ? "" : D.ghost);
+        yc_snprintf(e.preedit, sizeof e.preedit, "%s", cui_preedit_text(ui, &pc));
+        yc_snprintf(e.ghost, sizeof e.ghost, "%s", e.preedit[0] ? "" : D.ghost);
         float cy = D.area.y + (float)((double)row_of(caret_line) * lh - D.sy);
         cui_set_text_input_rect(ui, (cui_rect){ D.area.x + gutter + UI_TEXT_PAD + e.caret_x - (float)D.sx, cy, 2, lh });
     }
@@ -1821,7 +1821,7 @@ static void editor_frame(cui_ctx *ui) {
         sticky_seen[0] = 0;
         for (int i = 0; i < e.nsticky; i++) {
             size_t l = strlen(sticky_seen);
-            snprintf(sticky_seen + l, sizeof sticky_seen - l, "%s%d", i ? "," : "", e.sticky_line[i]);
+            yc_snprintf(sticky_seen + l, sizeof sticky_seen - l, "%s%d", i ? "," : "", e.sticky_line[i]);
         }
     }
     if (D.theirs) {
@@ -2232,15 +2232,15 @@ bool ui_editor_test_fix(void) { return ed_fix_problems(); }   /* self test: the 
 
 void ui_editor_test_filter(const char *q, bool only) {
     find_open(false);
-    snprintf(FD.query, sizeof FD.query, "%s", q);
+    yc_snprintf(FD.query, sizeof FD.query, "%s", q);
     FD.only = only;
     find_update();
 }
 
 void ui_editor_test_find(const char *q, const char *repl, int *found, int *left) {
     find_open(true);
-    snprintf(FD.query, sizeof FD.query, "%s", q);
-    snprintf(FD.repl, sizeof FD.repl, "%s", repl);
+    yc_snprintf(FD.query, sizeof FD.query, "%s", q);
+    yc_snprintf(FD.repl, sizeof FD.repl, "%s", repl);
     FD.flags = getenv("YCODE_SELFTEST_FIND_REGEX") ? YC_SEARCH_REGEX : 0;   /* the toggles a test sets */
     find_update();
     *found = FD.n;
@@ -2249,12 +2249,12 @@ void ui_editor_test_find(const char *q, const char *repl, int *found, int *left)
 }
 
 /* self test FINDBIG: the bar open on q as typing it would leave it (searched the frame's way); its count, a search out */
-void ui_editor_test_find_frame(const char *q) { FD.open = true; snprintf(FD.query, sizeof FD.query, "%s", q); }
+void ui_editor_test_find_frame(const char *q) { FD.open = true; yc_snprintf(FD.query, sizeof FD.query, "%s", q); }
 int ui_editor_test_find_count(bool *out) { *out = FD.pend_gen != 0; return FD.last_text == D.text && !strcmp(FD.last, FD.query) ? FD.n : -1; }
 
 void ui_editor_test_find_open(const char *q) {   /* bench typefind: the find bar open on q (nothing replaced) */
     find_open(true);
-    snprintf(FD.query, sizeof FD.query, "%s", q);
+    yc_snprintf(FD.query, sizeof FD.query, "%s", q);
     find_update();
 }
 

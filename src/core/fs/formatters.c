@@ -26,7 +26,7 @@ static bool has_ext(const char *list, const char *path) {
     const char *slash = strrchr(path, '/'), *dot = strrchr(path, '.');
     if (!dot || (slash && dot < slash) || !dot[1]) return false;
     char want[24];
-    int n = snprintf(want, sizeof want, " %s ", dot + 1);
+    int n = yc_snprintf(want, sizeof want, " %s ", dot + 1);
     if (n <= 0 || n >= (int)sizeof want) return false;
     for (char *c = want; *c; c++) if (*c >= 'A' && *c <= 'Z') *c = (char)(*c - 'A' + 'a');
     return strstr(list, want) != NULL;

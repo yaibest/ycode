@@ -38,7 +38,7 @@ void ui_ask_discard(int64_t root, const char *path, bool untracked) {
     D.discard_open = true;
     D.discard_root = root;
     D.discard_untracked = untracked;
-    snprintf(D.discard_path, sizeof D.discard_path, "%s", path);
+    yc_snprintf(D.discard_path, sizeof D.discard_path, "%s", path);
 }
 
 void ui_cmd(int kind, int64_t project, int64_t thread, const char *s1, const char *s2, int i1, int seq) {
@@ -124,7 +124,7 @@ void ui_quit_all(void) {
 }
 
 void ui_trust_then_import(const char *folder, const char *file, const char *agent, const char *session) {
-    snprintf(D.trust_path, sizeof D.trust_path, "%s", folder);
+    yc_snprintf(D.trust_path, sizeof D.trust_path, "%s", folder);
     yc_replace(&D.trust_import.file, file);
     yc_replace(&D.trust_import.agent, agent);
     yc_replace(&D.trust_import.session, session);
@@ -134,7 +134,7 @@ void ui_trust_then_import(const char *folder, const char *file, const char *agen
 void ui_add_project(void) {
     char path[4096];
     if (!cui_app_file_dialog(NULL, &(cui_file_dialog_opts){ .kind = CUI_FILE_FOLDER, .title = TR(dialog_add_project) }, path, sizeof path)) return;
-    snprintf(D.trust_path, sizeof D.trust_path, "%s", path);
+    yc_snprintf(D.trust_path, sizeof D.trust_path, "%s", path);
     yc_replace(&D.trust_import.file, NULL);   /* only the folder */
     D.trust_open = true;
 }
@@ -153,7 +153,7 @@ void ui_new_thread(int64_t project, bool worktree) {
     if (p && d->draft_worktree) {   /* its start: the project's last, else the setting's */
         bool remembered = p->where_new || p->where_base;
         d->draft_wt_base = remembered ? p->where_base : ui_pref(PREF_WT_START) == 1 ? YC_WT_BASE_REMOTE : YC_WT_BASE_HEAD;
-        snprintf(d->draft_wt_ref, sizeof d->draft_wt_ref, "%s", remembered ? p->where_ref : "");
+        yc_snprintf(d->draft_wt_ref, sizeof d->draft_wt_ref, "%s", remembered ? p->where_ref : "");
     }
     yc_replace(&d->draft_wt_at, NULL);
     ui_show_draft(project);
@@ -229,7 +229,7 @@ void ui_send_draft(ui_thread *d, const char *files_json) {
         if (agreed) { send_draft_with(d, files_json, cmd, wait); return; }
         SETUP.open = true;
         SETUP.project = d->project;
-        snprintf(SETUP.cmd, sizeof SETUP.cmd, "%s", cmd);
+        yc_snprintf(SETUP.cmd, sizeof SETUP.cmd, "%s", cmd);
         SETUP.wait = wait;
         yc_replace(&SETUP.files, files_json);
         return;
@@ -360,8 +360,8 @@ int ui_ask_options(const ui_thread *t, ui_ask_option *out, int cap) {
             int role = pass == 0 ? (allow ? UI_ASK_ALLOW : -1) : pass == 1 ? (k == 0 && !reject ? UI_ASK_ALLOW : -1)
                      : pass == 2 ? (reject && (k == 0 || out[k - 1].role == UI_ASK_ALLOW) ? UI_ASK_REJECT : -1) : UI_ASK_OTHER;
             if (role < 0) continue;
-            snprintf(out[k].id, sizeof out[k].id, "%s", id);
-            snprintf(out[k].name, sizeof out[k].name, "%s", name ? yc_tr_core_rot(name) : id);
+            yc_snprintf(out[k].id, sizeof out[k].id, "%s", id);
+            yc_snprintf(out[k].name, sizeof out[k].name, "%s", name ? yc_tr_core_rot(name) : id);
             out[k++].role = role;
             if (pass < 3) break;   /* one allow, one reject */
         }
@@ -489,7 +489,7 @@ void ui_revert(ui_thread *t, int turn, bool keep_files) {
         if (it->kind != IT_USER || ++users != turn + 1) continue;
         if (it->loaded && it->text.p) {
             char *was = yc_strdup(ui_draft(t));
-            snprintf(ui_draft(t), UI_DRAFT_CAP, "%s%s%s", was, was[0] ? "\n\n" : "", it->text.p);
+            yc_snprintf(ui_draft(t), UI_DRAFT_CAP, "%s%s%s", was, was[0] ? "\n\n" : "", it->text.p);
             free(was);
             if (!ui_msgcard_is(it)) ui_composer_attach_json(t, it->input);   /* (J60: a message's cards are not its files) */
             t->want_focus = true;
@@ -508,7 +508,7 @@ void ui_confirm_revert(ui_thread *t, int turn) {
 
 void ui_start_rename(ui_thread *t) {
     D.rename_thread = t->id;
-    snprintf(D.rename_buf, sizeof D.rename_buf, "%s", t->title ? t->title : "");
+    yc_snprintf(D.rename_buf, sizeof D.rename_buf, "%s", t->title ? t->title : "");
     D.rename_open = true;
 }
 
@@ -620,7 +620,7 @@ static void review_problem_lines(const char *list, yc_buf *b, bool code) {
         const char *nl = strchr(p, '\n');
         size_t n = nl ? (size_t)(nl - p) : strlen(p);
         char row[512];
-        snprintf(row, sizeof row, "%.*s", (int)(n < sizeof row - 1 ? n : sizeof row - 1), p);
+        yc_snprintf(row, sizeof row, "%.*s", (int)(n < sizeof row - 1 ? n : sizeof row - 1), p);
         char *f[6] = { 0 };
         int k = 0;
         for (char *q = row; k < 6 && q;) { f[k++] = q; char *tab = k < 6 ? strchr(q, '\t') : NULL; if (tab) { *tab = 0; q = tab + 1; } else q = NULL; }
@@ -630,7 +630,7 @@ static void review_problem_lines(const char *list, yc_buf *b, bool code) {
             pr.line = (uint32_t)strtoul(f[1], NULL, 10);
             pr.rule = (uint8_t)atoi(f[2]);
             pr.level = (uint8_t)atoi(f[3]);
-            snprintf(pr.arg, sizeof pr.arg, "%s", f[4]);
+            yc_snprintf(pr.arg, sizeof pr.arg, "%s", f[4]);
             char *line = code && f[5][0] ? yc_printf("- %s:%u: %s  `%s`\n", f[0], pr.line + 1, ui_editor_problem_text(&pr), f[5])
                                          : yc_printf("%s:%u: %s\n", f[0], pr.line + 1, ui_editor_problem_text(&pr));
             yc_buf_puts(b, line);
@@ -671,10 +671,10 @@ void ui_review_fix(ui_thread *t) {
 void ui_export_thread(ui_thread *t) {
     if (!t || t->id <= 0) return;
     char name[96];
-    snprintf(name, sizeof name, "%.80s", t->title && *t->title ? t->title : "conversation");
+    yc_snprintf(name, sizeof name, "%.80s", t->title && *t->title ? t->title : "conversation");
     for (char *c = name; *c; c++) if (*c == '/' || *c == '\\' || *c == ':' || *c == '*' || *c == '?' || *c == '"' || *c == '<' || *c == '>' || *c == '|') *c = '-';
     char def[112], path[4096];
-    snprintf(def, sizeof def, "%s.md", name);
+    yc_snprintf(def, sizeof def, "%s.md", name);
     if (!cui_app_file_dialog(NULL, &(cui_file_dialog_opts){ .kind = CUI_FILE_SAVE, .title = TR(cmd_export), .filter_name = "Markdown",
                                                              .filter = "md", .default_name = def }, path, sizeof path)) return;
     ui_cmd(CMD_EXPORT_THREAD, 0, t->id, path, NULL, 0, 0);

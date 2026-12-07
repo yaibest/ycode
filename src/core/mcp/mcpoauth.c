@@ -133,7 +133,7 @@ void yc_mcp_oauth_stop(void) { end_rpc(); if (OA.timer_made) { uv_close((uv_hand
 char *yc_mcp_oauth_line(void) {
     if (OA.state == YC_MCP_LOGIN_NONE || !OA.name) return NULL;
     char err[300] = "";
-    snprintf(err, sizeof err, "%s", OA.error ? OA.error : "");
+    yc_snprintf(err, sizeof err, "%s", OA.error ? OA.error : "");
     for (char *c = err; *c; c++) if (*c == '\t' || *c == '\n' || *c == '\r') *c = ' ';
     const char *url = OA.url && !strpbrk(OA.url, "\t\n") ? OA.url : "";
     return yc_printf("#login\t%s\t%d\t%s\t%s\n", OA.name, OA.state, url, err);

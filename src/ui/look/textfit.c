@@ -15,7 +15,7 @@ static int utf8_len(unsigned char c) { return c < 0x80 ? 1 : (c & 0xE0) == 0xC0 
 /* text in out (cap bytes) cut to max wide: the start and the end kept, "…" between (middle), or the start and "…" */
 void ui_fit_text(cui_ctx *ui, cui_font font, float size, const char *text, float max, bool middle, char *out, size_t cap) {
     if (!cap) return;
-    if (!*text || cui_measure_text(ui, font, size, text, -1).width <= max) { snprintf(out, cap, "%s", text); return; }
+    if (!*text || cui_measure_text(ui, font, size, text, -1).width <= max) { yc_snprintf(out, cap, "%s", text); return; }
     int at[FIT_MAX + 1];
     float w[FIT_MAX];
     int n = 0, len = (int)strlen(text);
@@ -40,7 +40,7 @@ void ui_fit_text(cui_ctx *ui, cui_font font, float size, const char *text, float
     int head = middle ? keep - keep / 2 : keep, tail = middle ? keep / 2 : 0;
     int hb = at[head], tb = at[n - tail];
     while (hb > 0 && text[hb - 1] == ' ') hb--;   /* no blank before the "…" */
-    snprintf(out, cap, "%.*s\xe2\x80\xa6%s", hb, text, tail ? text + tb : "");
+    yc_snprintf(out, cap, "%.*s\xe2\x80\xa6%s", hb, text, tail ? text + tb : "");
 }
 
 /* the folders of path, without its name */
@@ -62,7 +62,7 @@ static void suffix(const char **start, const int *len, int n, int k, char *out, 
     out[0] = 0;
     size_t used = 0;
     for (int i = n - k < 0 ? 0 : n - k; i < n; i++) {
-        int w = snprintf(out + used, cap - used, "%s%.*s", used ? "/" : "", len[i], start[i]);
+        int w = yc_snprintf(out + used, cap - used, "%s%.*s", used ? "/" : "", len[i], start[i]);
         if (w < 0 || (size_t)w >= cap - used) break;
         used += (size_t)w;
     }

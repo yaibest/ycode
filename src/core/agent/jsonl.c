@@ -9,7 +9,7 @@ static void line(yc_jsonl *j, const char *s, size_t n) {
     yyjson_doc *doc = yyjson_read_opts((char *)s, n, 0, NULL, &e);
     if (!doc) {
         /* s is not NUL terminated: print at most n bytes (found by tests/fuzz/fuzz_jsonl) */
-        fprintf(stderr, "ycode: agent sent a line that is not JSON (%s): %.*s\n", e.msg, (int)(n < 120 ? n : 120), s);
+        fprintf(stderr, "ycode: agent sent a line that is not JSON (%s): %.*s\n", e.msg, (int)yc_utf8_cut(s, n, 120), s);
         return;
     }
     yyjson_val *root = yyjson_doc_get_root(doc);

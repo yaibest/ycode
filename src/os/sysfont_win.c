@@ -2,6 +2,7 @@
  * in the Windows font folder. Microsoft YaHei and JhengHei have no medium
  * weight, so both weights get the regular face. */
 #include "os/sysfont.h"
+#include "base/util.h"   /* yc_snprintf */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <stdio.h>
@@ -33,11 +34,11 @@ int yc_sysfont_chinese(int medium, yc_sysfont *out, int max) {
     for (int l = 0; l < 2 && lists[l]; l++)
         for (int i = 0; lists[l][i].file && n < max; i++) {
             yc_sysfont *f = &out[n];
-            snprintf(f->path, sizeof f->path, "%s\\Fonts\\%s", dir, lists[l][i].file);
+            yc_snprintf(f->path, sizeof f->path, "%s\\Fonts\\%s", dir, lists[l][i].file);
             wchar_t wpath[MAX_PATH * 2];
             if (!MultiByteToWideChar(CP_UTF8, 0, f->path, -1, wpath, MAX_PATH * 2) ||
                 GetFileAttributesW(wpath) == INVALID_FILE_ATTRIBUTES) continue;
-            snprintf(f->psname, sizeof f->psname, "%s", lists[l][i].psname);
+            yc_snprintf(f->psname, sizeof f->psname, "%s", lists[l][i].psname);
             f->face = -1;
             n++;
         }
@@ -78,7 +79,7 @@ int yc_sysfont_for_char(uint32_t cp, yc_sysfont *out, int max) {
     int n = 0;
     for (int i = 0; FOR_CHAR[i] && n < max; i++) {
         yc_sysfont *f = &out[n];
-        snprintf(f->path, sizeof f->path, "%s\\Fonts\\%s", dir, FOR_CHAR[i]);
+        yc_snprintf(f->path, sizeof f->path, "%s\\Fonts\\%s", dir, FOR_CHAR[i]);
         f->psname[0] = 0;
         f->face = 0;
         n++;   /* missing files fail to map, and are skipped there */
@@ -96,7 +97,7 @@ int yc_sysfont_interface(int mono, yc_sysfont *out, int max) {
     if (!len || len >= MAX_PATH || !WideCharToMultiByte(CP_UTF8, 0, wdir, -1, dir, sizeof dir, NULL, NULL)) return 0;
     int n = 0;
     for (const char *const *f = mono ? code : ui; *f && n < max; f++) {
-        snprintf(out[n].path, sizeof out[n].path, "%s\\Fonts\\%s", dir, *f);
+        yc_snprintf(out[n].path, sizeof out[n].path, "%s\\Fonts\\%s", dir, *f);
         wchar_t wpath[MAX_PATH * 2];
         if (!MultiByteToWideChar(CP_UTF8, 0, out[n].path, -1, wpath, MAX_PATH * 2) || GetFileAttributesW(wpath) == INVALID_FILE_ATTRIBUTES) continue;
         out[n].psname[0] = 0;

@@ -120,7 +120,7 @@ static void apply(const yc_msg *m) {
     switch (m->kind) {
     case EV_THREAD:
         if ((i = thread_at(m->thread, true)) < 0) return;
-        snprintf(th[i].title, sizeof th[i].title, "%s", m->s1 ? m->s1 : "");
+        yc_snprintf(th[i].title, sizeof th[i].title, "%s", m->s1 ? m->s1 : "");
         th[i].status = m->i1;
         th[i].sub = m->ver > 0;
         break;
@@ -132,7 +132,7 @@ static void apply(const yc_msg *m) {
     case EV_MARKS: if ((i = thread_at(m->thread, false)) >= 0) th[i].archived = m->i2 != 0; break;
     case EV_BOT:
         if ((i = bot_at((int64_t)m->ver, true)) < 0) return;
-        snprintf(bots[i].name, sizeof bots[i].name, "%s", m->s1 ? m->s1 : "");
+        yc_snprintf(bots[i].name, sizeof bots[i].name, "%s", m->s1 ? m->s1 : "");
         bots[i].paused = m->i1 != 0;
         bots[i].next_min = m->i2;
         bots[i].bits = m->i3;
@@ -149,7 +149,7 @@ static void apply(const yc_msg *m) {
         win.stuck_pid = (int64_t)m->ver;
         if (test_file) {
             char t[96];
-            snprintf(t, sizeof t, "windows=%d lost=%d stuck=%d", win.n, win.lost, win.stuck);
+            yc_snprintf(t, sizeof t, "windows=%d lost=%d stuck=%d", win.n, win.lost, win.stuck);
             test_log("clients: %s", t);
         }
         if (win.lost && !was_lost) window_lost(win.lost_work);
@@ -166,12 +166,12 @@ static void apply(const yc_msg *m) {
 static void middle_cut(const char *s, char *out, size_t cap) {   /* TITLE_CHARS characters at most, the middle as "…" */
     size_t n = strlen(s), chars = 0;
     for (size_t i = 0; i < n; i++) chars += ((unsigned char)s[i] & 0xC0) != 0x80;
-    if (chars <= TITLE_CHARS) { snprintf(out, cap, "%s", s); return; }
+    if (chars <= TITLE_CHARS) { yc_snprintf(out, cap, "%s", s); return; }
     size_t keep = TITLE_CHARS / 2 - 1, head = 0, tail = n, c = 0;
     while (head < n && c < keep) { head++; while (head < n && ((unsigned char)s[head] & 0xC0) == 0x80) head++; c++; }
     c = 0;
     while (tail > head && c < keep) { tail--; while (tail > head && ((unsigned char)s[tail] & 0xC0) == 0x80) tail--; c++; }
-    snprintf(out, cap, "%.*s…%s", (int)head, s, s + tail);
+    yc_snprintf(out, cap, "%.*s…%s", (int)head, s, s + tail);
 }
 
 static int waiting_count(void) {
@@ -202,29 +202,29 @@ static void build(void) {
     ROW(.label = TR(tray_open), .id = ID_OPEN);
     int nw = waiting_count(), nr = running_count();
     ROW(.separator = true);   /* the core's state, always there: what goes on in the background */
-    if (nr) snprintf(text[n].label, sizeof text[n].label, "%s", TRS(tray_status_running, TN("n", nr)));
-    else snprintf(text[n].label, sizeof text[n].label, "%s", TR(tray_status_idle));
-    if (nw) snprintf(text[n].label + strlen(text[n].label), sizeof text[n].label - strlen(text[n].label), " · %s", TRS(tray_status_waiting, TN("n", nw)));
+    if (nr) yc_snprintf(text[n].label, sizeof text[n].label, "%s", TRS(tray_status_running, TN("n", nr)));
+    else yc_snprintf(text[n].label, sizeof text[n].label, "%s", TR(tray_status_idle));
+    if (nw) yc_snprintf(text[n].label + strlen(text[n].label), sizeof text[n].label - strlen(text[n].label), " · %s", TRS(tray_status_waiting, TN("n", nw)));
     ROW(.label = text[n].label, .disabled = true);
     if (win.lost) {
-        snprintf(text[n].label, sizeof text[n].label, "⚠ %s", TRS(tray_lost, TN("n", win.lost_work)));
+        yc_snprintf(text[n].label, sizeof text[n].label, "⚠ %s", TRS(tray_lost, TN("n", win.lost_work)));
         ROW(.label = text[n].label, .disabled = true);
         ROW(.label = TR(tray_reopen), .id = ID_REOPEN, .child = true);
     }
     if (win.stuck) {
-        snprintf(text[n].label, sizeof text[n].label, "⚠ %s", TR(tray_stuck));
+        yc_snprintf(text[n].label, sizeof text[n].label, "⚠ %s", TR(tray_stuck));
         ROW(.label = text[n].label, .disabled = true);
         ROW(.label = TR(tray_restart), .id = ID_RESTART, .child = true);
     }
     if (nw) {
         ROW(.separator = true);
-        snprintf(text[n].label, sizeof text[n].label, "● %s", TRS(tray_waiting, TN("n", nw)));
+        yc_snprintf(text[n].label, sizeof text[n].label, "● %s", TRS(tray_waiting, TN("n", nw)));
         ROW(.label = text[n].label);
         int shown = 0;
         bool taken[THREAD_SLOTS] = { false };
         for (int i = 0; i < nth && n < MENU_MAX - 1; i++) {
             if (th[i].waiting <= 0 || th[i].sub || th[i].archived) continue;
-            if (shown == GROUP_ROWS) { snprintf(text[n].label, sizeof text[n].label, "%s", TRS(tray_more, TN("n", nw - GROUP_ROWS))); ROW(.label = text[n].label, .id = ID_MORE, .child = true); break; }
+            if (shown == GROUP_ROWS) { yc_snprintf(text[n].label, sizeof text[n].label, "%s", TRS(tray_more, TN("n", nw - GROUP_ROWS))); ROW(.label = text[n].label, .id = ID_MORE, .child = true); break; }
             middle_cut(th[i].title, text[n].label, sizeof text[n].label);
             int k = thread_slot(th[i].id, taken);
             taken[k] = true;
@@ -236,16 +236,16 @@ static void build(void) {
         ROW(.separator = true);
         ROW(.label = TR(tray_bots));
         for (int i = 0; i < nbots && i < GROUP_ROWS; i++) {
-            snprintf(text[n].label, sizeof text[n].label, "%s", bots[i].name);
-            if (bots[i].bits & 1) snprintf(text[n].detail, sizeof text[n].detail, "%s", TR(tray_bot_running));
-            else if (bots[i].paused || paused_all) snprintf(text[n].detail, sizeof text[n].detail, "%s", TR(tray_bot_paused));
+            yc_snprintf(text[n].label, sizeof text[n].label, "%s", bots[i].name);
+            if (bots[i].bits & 1) yc_snprintf(text[n].detail, sizeof text[n].detail, "%s", TR(tray_bot_running));
+            else if (bots[i].paused || paused_all) yc_snprintf(text[n].detail, sizeof text[n].detail, "%s", TR(tray_bot_paused));
             else if (bots[i].next_min > 0) {
                 time_t t = (time_t)bots[i].next_min * 60;
                 struct tm tm;
                 yc_localtime((int64_t)t, &tm);
                 char when[32];
                 strftime(when, sizeof when, (int64_t)t - (int64_t)time(NULL) < 20 * 3600 ? "%H:%M" : "%m-%d %H:%M", &tm);
-                snprintf(text[n].detail, sizeof text[n].detail, "%s", TRS(tray_bot_next, TS("time", when)));
+                yc_snprintf(text[n].detail, sizeof text[n].detail, "%s", TRS(tray_bot_next, TS("time", when)));
             } else text[n].detail[0] = 0;
             ROW(.label = text[n].label, .detail = text[n].detail[0] ? text[n].detail : NULL, .child = true);
         }
@@ -299,7 +299,7 @@ static void window_lost(int work) {
 /* "Restart the window": the one that does not answer killed (when it is this program), then another started */
 static void restart_window(void) {
     int64_t pid = win.stuck_pid;
-    if (test_file) { char t[32]; snprintf(t, sizeof t, "%lld", (long long)pid); test_log("restart: %s", t); }
+    if (test_file) { char t[32]; yc_snprintf(t, sizeof t, "%lld", (long long)pid); test_log("restart: %s", t); }
     else if (pid > 0 && pid != yc_self_pid() && yc_pid_runs_self(pid) && yc_pid_kill(pid)) {
         double until = yc_now() + DEAD_WAIT;   /* (its window lock goes with it: the next one must not find it held) */
         while (yc_pid_alive(pid) && yc_now() < until) uv_sleep(20);
@@ -340,8 +340,8 @@ static void clicked(int id) {
     } else if (id == ID_QUIT) {
         int nb = resident_bots(), nr = running_count();
         char text[600] = "";
-        if (nb) snprintf(text, sizeof text, "%s", TRS(tray_quit_bots, TN("n", nb)));
-        if (nr) snprintf(text + strlen(text), sizeof text - strlen(text), "%s%s", nb ? " " : "", TRS(tray_quit_running, TN("n", nr)));
+        if (nb) yc_snprintf(text, sizeof text, "%s", TRS(tray_quit_bots, TN("n", nb)));
+        if (nr) yc_snprintf(text + strlen(text), sizeof text - strlen(text), "%s%s", nb ? " " : "", TRS(tray_quit_running, TN("n", nr)));
         if ((nb || nr) && !confirm(TR(tray_quit_title), text)) return;
         lk->send(yc_msg_new(CMD_QUIT));   /* the core stops (its agents and its windows with it); the tray after it */
         quitting = true;

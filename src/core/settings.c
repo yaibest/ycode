@@ -96,7 +96,7 @@ bool yc_setting_str(const char *key, char *out, size_t cap) {   /* false: not se
     yyjson_mut_val *v = get(key);
     if (cap) out[0] = 0;
     if (!yyjson_mut_is_str(v) || !cap) return false;
-    snprintf(out, cap, "%s", yyjson_mut_get_str(v));
+    yc_snprintf(out, cap, "%s", yyjson_mut_get_str(v));
     return out[0] != 0;
 }
 

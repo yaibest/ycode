@@ -69,7 +69,7 @@ static void project_button(cui_ctx *ui, ui_project *cur) {
     project_paint b;
     memset(&b, 0, sizeof b);
     b.have = cur != NULL;
-    snprintf(b.name, sizeof b.name, "%s", cur ? cur->name : TR(sidebar_no_project));
+    yc_snprintf(b.name, sizeof b.name, "%s", cur ? cur->name : TR(sidebar_no_project));
     if (cur) {
         int n = 0;
         for (const char *s = cur->name; *s && n < 2; s++)

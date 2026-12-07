@@ -9,6 +9,20 @@
 char *yc_strdup(const char *s);                 /* NULL stays NULL */
 char *yc_strndup(const char *s, size_t n);
 char *yc_printf(const char *fmt, ...);
+
+/* UTF-8 safe cutting. Every cut of text by a byte count goes through these, so a character is never split (a split one
+ * is drawn as U+FFFD; 2026-12-07 a thread title cut at 60 bytes). Bare snprintf is not used in src/ (check-deps.sh) */
+#if defined(__GNUC__) || defined(__clang__)
+#define YC_PRINTF_FMT(f, a) __attribute__((format(printf, f, a)))
+#else
+#define YC_PRINTF_FMT(f, a)
+#endif
+size_t yc_utf8_cut(const char *s, size_t len, size_t max);   /* at most max of s's len bytes, ending at a character */
+size_t yc_utf8_ceil(const char *s, size_t len, size_t at);   /* at, or past it to where the next character starts */
+size_t yc_utf8_trim(const char *s, size_t len);   /* len without an unfinished character at the end */
+/* snprintf, and an unfinished character at the end of what was written (the buffer full, or a "%.*s" cut short) taken
+ * off. Returns snprintf's count, or the shorter length when one was taken off and the output fitted (so `w += ` holds) */
+int yc_snprintf(char *buf, size_t cap, const char *fmt, ...) YC_PRINTF_FMT(3, 4);
 void yc_replace(char **dst, const char *src);   /* frees the old string */
 
 typedef struct { char *p; size_t len, cap; } yc_buf;

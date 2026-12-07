@@ -74,4 +74,11 @@ while IFS= read -r hit; do
     status=1
 done < <(grep -rnE 'yc_toast\("' src/core --include='*.c')
 
+# UTF-8: text is never cut inside a character (a split one draws as U+FFFD; 2026-12-07). yc_snprintf takes an
+# unfinished character off the end of what it wrote; a cut followed by more text uses yc_utf8_cut (base/util.h)
+while IFS= read -r hit; do
+    echo "check-deps: $hit: bare snprintf (use yc_snprintf: it does not leave half a UTF-8 character)"
+    status=1
+done < <(grep -rnE '(^|[^_a-z])snprintf\(' src --include='*.c' --include='*.m' --include='*.h' | grep -v '^src/base/util\.[ch]:')
+
 exit $status

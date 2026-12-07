@@ -53,9 +53,9 @@ void yc_mcp_seen_set(const char *name, const char *status, const char *error, in
         if (seen[i].at < seen[oldest].at) oldest = i;
     }
     if (at < 0) at = nseen < SEEN_MAX ? nseen++ : oldest;
-    snprintf(seen[at].name, sizeof seen[at].name, "%s", name);
-    snprintf(seen[at].status, sizeof seen[at].status, "%s", status);
-    snprintf(seen[at].error, sizeof seen[at].error, "%s", error ? error : "");
+    yc_snprintf(seen[at].name, sizeof seen[at].name, "%s", name);
+    yc_snprintf(seen[at].status, sizeof seen[at].status, "%s", status);
+    yc_snprintf(seen[at].error, sizeof seen[at].error, "%s", error ? error : "");
     for (char *c = seen[at].error; *c; c++) if (*c == '\t' || *c == '\n' || *c == '\r') *c = ' ';
     seen[at].thread = thread;
     seen[at].at = (int64_t)time(NULL);
@@ -216,7 +216,7 @@ void yc_mcp_command(int op, const char *s1, const char *s2, const char *s3, int 
                 if (!strcmp(L->own_off[c][k], s2)) { memmove(L->own_off[c][k], L->own_off[c][k + 1], sizeof L->own_off[c][0] * (size_t)(L->noff[c] - k - 1)); L->noff[c]--; break; }
         } else if (!i2 && !off) {
             if (L->noff[c] == YC_MCP_OWN_OFF_MAX) { yc_toast(YC_T("core-mcp-too-many"), 2); return; }
-            snprintf(L->own_off[c][L->noff[c]++], YC_MCP_NAME_MAX + 1, "%s", s2);
+            yc_snprintf(L->own_off[c][L->noff[c]++], YC_MCP_NAME_MAX + 1, "%s", s2);
         } else return;
         save();
         if (c == YC_MCP_CLI_CLAUDE) yc_mcp_own_refresh();
@@ -447,7 +447,7 @@ char *yc_res_mcp(const char *root, yc_rkey key, const char *extra, size_t *n, ch
         if (!strncmp(p, "#off\t", 5)) {
             const char *c = p + 5, *t = memchr(c, '\t', len - 5);
             int ci = t && (size_t)(t - c) == 6 && !strncmp(c, "claude", 6) ? 0 : t && (size_t)(t - c) == 5 && !strncmp(c, "codex", 5) ? 1 : -1;
-            if (ci >= 0) snprintf(offs[ci], sizeof offs[ci], "\x1f%.*s\x1f", (int)(len - (size_t)(t + 1 - p)), t + 1);
+            if (ci >= 0) yc_snprintf(offs[ci], sizeof offs[ci], "\x1f%.*s\x1f", (int)(len - (size_t)(t + 1 - p)), t + 1);
         }
         p += len;
         if (*p) p++;
@@ -460,7 +460,7 @@ char *yc_res_mcp(const char *root, yc_rkey key, const char *extra, size_t *n, ch
     char projbuf[1024] = "";
     for (const char *p = nl ? nl + 1 : NULL; p && *p;) {   /* the project's folder first (Claude's own per project) */
         size_t len = strcspn(p, "\n");
-        if (!strncmp(p, "project\t", 8)) { snprintf(projbuf, sizeof projbuf, "%.*s", (int)(len - 8 > 0 ? len - 8 : 0), p + 8); char *t = strchr(projbuf, '\t'); if (t) *t = 0; project = projbuf; }
+        if (!strncmp(p, "project\t", 8)) { yc_snprintf(projbuf, sizeof projbuf, "%.*s", (int)(len - 8 > 0 ? len - 8 : 0), p + 8); char *t = strchr(projbuf, '\t'); if (t) *t = 0; project = projbuf; }
         p += len;
         if (*p) p++;
     }
@@ -469,7 +469,7 @@ char *yc_res_mcp(const char *root, yc_rkey key, const char *extra, size_t *n, ch
     for (const char *p = nl ? nl + 1 : NULL; p && *p;) {
         size_t len = strcspn(p, "\n");
         char line[1400];
-        snprintf(line, sizeof line, "%.*s", (int)len, p);
+        yc_snprintf(line, sizeof line, "%.*s", (int)len, p);
         p += len;
         if (*p) p++;
         char *t1 = strchr(line, '\t'), *t2 = t1 ? strchr(t1 + 1, '\t') : NULL;
@@ -489,7 +489,7 @@ char *yc_res_mcp(const char *root, yc_rkey key, const char *extra, size_t *n, ch
                 yyjson_mut_obj_add_strcpy(d, x, "agent", t2 + 1);
                 yyjson_mut_obj_add_strcpy(d, x, "file", t1 + 1);
                 char key[YC_MCP_NAME_MAX + 3];
-                snprintf(key, sizeof key, "\x1f%s\x1f", nm[i]);
+                yc_snprintf(key, sizeof key, "\x1f%s\x1f", nm[i]);
                 if (strstr(offs[1], key)) yyjson_mut_obj_add_bool(d, x, "off", true);
             }
             free(nm);
@@ -508,7 +508,7 @@ char *yc_res_mcp(const char *root, yc_rkey key, const char *extra, size_t *n, ch
             if (in_library(yyjson_mut_obj_get(o, "library"), &all[i])) yyjson_mut_obj_add_bool(d, last, "in_ycode", true);   /* J40 */
             if (is_claude) {   /* J43 */
                 char key[YC_MCP_NAME_MAX + 3];
-                snprintf(key, sizeof key, "\x1f%s\x1f", all[i].name);
+                yc_snprintf(key, sizeof key, "\x1f%s\x1f", all[i].name);
                 if (strstr(offs[0], key)) yyjson_mut_obj_add_bool(d, last, "off", true);
             }
             yc_mcp_server_free(&all[i]);
@@ -524,7 +524,7 @@ char *yc_res_mcp(const char *root, yc_rkey key, const char *extra, size_t *n, ch
         size_t len = strcspn(p, "\n");
         if (!strncmp(p, "seen\t", 5) && len < 400) {
             char line[400];
-            snprintf(line, sizeof line, "%.*s", (int)(len - 5), p + 5);   /* (after "seen\t", to the line's end) */
+            yc_snprintf(line, sizeof line, "%.*s", (int)(len - 5), p + 5);   /* (after "seen\t", to the line's end) */
             char *f[5] = { line, NULL, NULL, NULL, NULL };
             for (int k = 1; k < 5; k++) { f[k] = f[k - 1] ? strchr(f[k - 1], '\t') : NULL; if (f[k]) *f[k]++ = 0; }
             if (f[1] && f[3]) {
@@ -544,7 +544,7 @@ char *yc_res_mcp(const char *root, yc_rkey key, const char *extra, size_t *n, ch
         size_t len = strcspn(p, "\n");
         if (!strncmp(p, "#login\t", 7) && len < 2400) {
             char line[2400];
-            snprintf(line, sizeof line, "%.*s", (int)(len - 7), p + 7);
+            yc_snprintf(line, sizeof line, "%.*s", (int)(len - 7), p + 7);
             char *f[4] = { line, NULL, NULL, NULL };
             for (int k = 1; k < 4; k++) { f[k] = f[k - 1] ? strchr(f[k - 1], '\t') : NULL; if (f[k]) *f[k]++ = 0; }
             if (f[1]) {

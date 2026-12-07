@@ -55,7 +55,7 @@ static void paint_switch(cui_ctx *ui, cui_rect r, void *user) {
 
 bool kit_switch(cui_ctx *ui, const char *id, bool on) {
     char aid[96];
-    snprintf(aid, sizeof aid, "%s-slide", id);
+    yc_snprintf(aid, sizeof aid, "%s-slide", id);
     switch_paint s = { cui_animate_spring(ui, cui_make_id(ui, aid), on ? 1.0f : 0.0f, 0.14f, 0), ui_hovering(ui, id) };
     /* the hit area a ring larger than the switch, as Winc's */
     bool clicked = ui_painted(ui, id, CUI_PX(SWITCH_W + 12), CUI_PX(SWITCH_H + 12), paint_switch, &s, sizeof s).clicked;
@@ -86,7 +86,7 @@ static void paint_stepper(cui_ctx *ui, cui_rect r, void *user) {
 bool kit_stepper(cui_ctx *ui, const char *id, int *value, int min, int max, int step) {
     stepper_paint s;
     memset(&s, 0, sizeof s);
-    snprintf(s.value, sizeof s.value, "%d", *value);
+    yc_snprintf(s.value, sizeof s.value, "%d", *value);
     s.at_min = *value <= min;
     s.at_max = *value >= max;
     s.hovered = -1;
@@ -149,7 +149,7 @@ bool kit_segmented_in(cui_ctx *ui, const char *id, const char *const *labels, in
     s.hovered = -1;
     float widest = 0;
     for (int i = 0; i < s.n; i++) {
-        snprintf(s.labels[i], sizeof s.labels[i], "%s", labels[i]);
+        yc_snprintf(s.labels[i], sizeof s.labels[i], "%s", labels[i]);
         float w = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, s.labels[i], -1).width;
         if (w > widest) widest = w;
     }
@@ -161,7 +161,7 @@ bool kit_segmented_in(cui_ctx *ui, const char *id, const char *const *labels, in
         total = (float)s.n * s.seg_w + (float)(s.n - 1) * SEGMENT_GAP + 4;
     }
     char aid[96];
-    snprintf(aid, sizeof aid, "%s-slide", id);
+    yc_snprintf(aid, sizeof aid, "%s-slide", id);
     s.slot_x = cui_animate_spring(ui, cui_make_id(ui, aid), (float)(s.index < 0 ? 0 : s.index) * (s.seg_w + SEGMENT_GAP), 0.16f, 0);
     cui_rect last = cui_get_rect(ui, cui_make_id(ui, id));
     if (ui_hovering(ui, id) && last.w > 0) {
@@ -211,10 +211,10 @@ static void paint_select_field(cui_ctx *ui, cui_rect r, void *user) {
 
 bool kit_select_field_begin(cui_ctx *ui, const char *id, const char *value) {
     char mid[96];
-    snprintf(mid, sizeof mid, "%s-menu", id);
+    yc_snprintf(mid, sizeof mid, "%s-menu", id);
     select_field_paint s;
     memset(&s, 0, sizeof s);
-    snprintf(s.text, sizeof s.text, "%s", value ? value : "");
+    yc_snprintf(s.text, sizeof s.text, "%s", value ? value : "");
     s.hovered = ui_hovering(ui, id);
     s.open = cui_popover_is_open(ui, mid);
     if (ui_painted(ui, id, CUI_FILL, CUI_PX(SELECT_FIELD_H), paint_select_field, &s, sizeof s).clicked) cui_popover_toggle(ui, mid);
@@ -225,10 +225,10 @@ bool kit_select_field_begin(cui_ctx *ui, const char *id, const char *value) {
 
 bool kit_select(cui_ctx *ui, const char *id, const char *const *labels, int n, int *index, float width) {
     char mid[96];
-    snprintf(mid, sizeof mid, "%s-menu", id);
+    yc_snprintf(mid, sizeof mid, "%s-menu", id);
     select_paint s;
     memset(&s, 0, sizeof s);
-    snprintf(s.text, sizeof s.text, "%s", *index >= 0 && *index < n ? labels[*index] : "");
+    yc_snprintf(s.text, sizeof s.text, "%s", *index >= 0 && *index < n ? labels[*index] : "");
     s.hovered = ui_hovering(ui, id);
     s.open = cui_popover_is_open(ui, mid);
     if (ui_painted(ui, id, CUI_PX(width > 0 ? width : 150), CUI_PX(CONTROL_H), paint_select, &s, sizeof s).clicked) cui_popover_toggle(ui, mid);
@@ -368,7 +368,7 @@ static void paint_nav(cui_ctx *ui, cui_rect r, void *user) {
 bool kit_nav_item(cui_ctx *ui, const char *id, const char *label, const char *icon, bool selected) {
     nav_paint n;
     memset(&n, 0, sizeof n);
-    snprintf(n.label, sizeof n.label, "%s", label);
+    yc_snprintf(n.label, sizeof n.label, "%s", label);
     n.icon = icon;
     n.selected = selected;
     n.hovered = ui_hovering(ui, id);
@@ -411,7 +411,7 @@ static void paint_keycap(cui_ctx *ui, cui_rect r, void *user) {
 
 void kit_keycap(cui_ctx *ui, const char *keys) {
     keycap_paint k;
-    snprintf(k.keys, sizeof k.keys, "%s", keys ? keys : "");
+    yc_snprintf(k.keys, sizeof k.keys, "%s", keys ? keys : "");
     float w = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, k.keys, -1).width + 14;
     cui_canvas(ui, "kit-keycap", CUI_PX(w), CUI_PX(24), paint_keycap, &k, sizeof k);
 }
@@ -432,7 +432,7 @@ static void paint_link(cui_ctx *ui, cui_rect r, void *user) {
 bool kit_link(cui_ctx *ui, const char *id, const char *text) {
     link_paint l;
     memset(&l, 0, sizeof l);
-    snprintf(l.text, sizeof l.text, "%s", text ? text : "");
+    yc_snprintf(l.text, sizeof l.text, "%s", text ? text : "");
     l.hovered = ui_hovering(ui, id);
     float w = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT, l.text, -1).width + 16;
     bool clicked = ui_painted(ui, id, CUI_PX(w), CUI_PX(CONTROL_H), paint_link, &l, sizeof l).clicked;
@@ -461,7 +461,7 @@ static void paint_crumb(cui_ctx *ui, cui_rect r, void *user) {
 
 void kit_breadcrumb(cui_ctx *ui, const char *first, const char *second) {
     crumb_paint c;
-    snprintf(c.a, sizeof c.a, "%s", first ? first : "");
-    snprintf(c.b, sizeof c.b, "%s", second ? second : "");
+    yc_snprintf(c.a, sizeof c.a, "%s", first ? first : "");
+    yc_snprintf(c.b, sizeof c.b, "%s", second ? second : "");
     cui_canvas(ui, "kit-crumb", CUI_FILL, CUI_PX(CONTROL_H), paint_crumb, &c, sizeof c);
 }

@@ -194,7 +194,7 @@ static void file_op(file_job *j) {
             char *to = yc_printf("%s/%s", test_trash, slash ? slash + 1 : path);
             r = uv_fs_rename(NULL, &req, path, to, NULL);
             uv_fs_req_cleanup(&req);
-            if (r < 0) snprintf(why, sizeof why, YC_T("core-op-failed") "\x1f%s", uv_strerror(r));
+            if (r < 0) yc_snprintf(why, sizeof why, YC_T("core-op-failed") "\x1f%s", uv_strerror(r));
             free(to);
         } else r = yc_trash(path, why, sizeof why);
         m->s1 = yc_strdup(j->rel);
@@ -537,7 +537,7 @@ char *yc_res_dir(const char *root, yc_rkey key, const char *extra, size_t *n, ch
             free((char *)ents[i].name);
         }
         free(ign);
-        if (more) { char line[32]; snprintf(line, sizeof line, "m\t%d\n", more); yc_buf_puts(&b, line); }
+        if (more) { char line[32]; yc_snprintf(line, sizeof line, "m\t%d\n", more); yc_buf_puts(&b, line); }
         free(ents);
     }
     uv_fs_req_cleanup(&req);
@@ -603,7 +603,7 @@ static char *image_blob(uint8_t *bytes, size_t got, int want, size_t *n, char **
     uint8_t *shrunk = yc_image_shrink(px, w, h, side, &sw, &sh);
     if (shrunk) { free(px); px = shrunk; } else { sw = w; sh = h; }
     char head[96];
-    int hn = snprintf(head, sizeof head, "%u\t%u\t%u\t%u\n", sw, sh, w, h);
+    int hn = yc_snprintf(head, sizeof head, "%u\t%u\t%u\t%u\n", sw, sh, w, h);
     size_t pn = (size_t)sw * sh * 4;
     char *out = malloc((size_t)hn + pn + 1);
     if (!out) abort();
@@ -653,7 +653,7 @@ char *yc_res_file(const char *root, yc_rkey key, const char *extra, size_t *n, c
     }
     free(path);
     char head[128];
-    int hn = snprintf(head, sizeof head, "%d\t%llu\t%lld%09ld\t%llu\n", kind, (unsigned long long)st.st_size, (long long)st.st_mtim.tv_sec,
+    int hn = yc_snprintf(head, sizeof head, "%d\t%llu\t%lld%09ld\t%llu\n", kind, (unsigned long long)st.st_size, (long long)st.st_mtim.tv_sec,
                       (long)st.st_mtim.tv_nsec, (unsigned long long)st.st_ino);
     char *out = malloc((size_t)hn + bn + 1);
     if (!out) abort();
@@ -703,7 +703,7 @@ char *yc_res_marks(const char *root, yc_rkey key, const char *extra, size_t *n, 
         for (int i = 0; i < k; i++) {
             if (!h[i].new_count) continue;   /* a deletion has no new lines to mark */
             char line[64];
-            snprintf(line, sizeof line, "%d\t%d\t%d\n", h[i].new_start, h[i].new_start + h[i].new_count - 1, h[i].old_count ? 0 : 3);
+            yc_snprintf(line, sizeof line, "%d\t%d\t%d\n", h[i].new_start, h[i].new_start + h[i].new_count - 1, h[i].old_count ? 0 : 3);
             yc_buf_puts(&b, line);
         }
         free(h);
@@ -723,7 +723,7 @@ char *yc_res_netimage(const char *root, yc_rkey key, const char *extra, size_t *
     const char *url = key.path ? key.path : "";
     if (strncmp(url, "https://", 8) || strlen(url) > 2048 || strpbrk(url, " \n\r\t\"")) { *err = yc_strdup(YC_T("core-image-unsupported")); return NULL; }
     char maxf[32];
-    snprintf(maxf, sizeof maxf, "%u", NETIMAGE_MAX);
+    yc_snprintf(maxf, sizeof maxf, "%u", NETIMAGE_MAX);
     const char *curl = getenv("YCODE_CURL_CMD") && *getenv("YCODE_CURL_CMD") ? getenv("YCODE_CURL_CMD") : "curl";   /* (tests: a fake) */
     char *argv[] = { "sh", (char *)curl, "-sS", "-f", "-L", "--max-redirs", "3", "--proto", "=https", "--proto-redir", "=https", "--max-time", "30",
                      "--max-filesize", maxf, "--", (char *)url, NULL };

@@ -28,7 +28,7 @@ static void parse_all(const ui_res *r) {
         const char *nl = memchr(p, '\n', (size_t)(end - p));
         if (!nl) break;
         char head[600];
-        snprintf(head, sizeof head, "%.*s", (int)(nl - p), p);
+        yc_snprintf(head, sizeof head, "%.*s", (int)(nl - p), p);
         p = nl + 1;
         char *tab = strchr(head, '\t');
         if (!tab) break;
@@ -36,7 +36,7 @@ static void parse_all(const ui_res *r) {
         long long len = atoll(tab + 1);
         if (!strcmp(head, "more")) { U.more = (int)len; continue; }
         if (len < 0 || len > end - p) {   /* too large (or a blob cut short) */
-            if (U.nbad < BAD_MAX) { snprintf(U.bad[U.nbad].name, sizeof U.bad[0].name, "%s", head); snprintf(U.bad[U.nbad].why, sizeof U.bad[0].why, "%s", TR(themes_too_large)); U.nbad++; }
+            if (U.nbad < BAD_MAX) { yc_snprintf(U.bad[U.nbad].name, sizeof U.bad[0].name, "%s", head); yc_snprintf(U.bad[U.nbad].why, sizeof U.bad[0].why, "%s", TR(themes_too_large)); U.nbad++; }
             if (len > 0) break;
             continue;
         }
@@ -44,7 +44,7 @@ static void parse_all(const ui_res *r) {
         char why[160] = "";
         memset(&t, 0, sizeof t);
         if (!yc_theme_parse(p, (size_t)len, &t, why, sizeof why) || !yc_theme_add(&t)) {
-            if (U.nbad < BAD_MAX) { snprintf(U.bad[U.nbad].name, sizeof U.bad[0].name, "%s", head); snprintf(U.bad[U.nbad].why, sizeof U.bad[0].why, "%s", why[0] ? why : TR(themes_full)); U.nbad++; }
+            if (U.nbad < BAD_MAX) { yc_snprintf(U.bad[U.nbad].name, sizeof U.bad[0].name, "%s", head); yc_snprintf(U.bad[U.nbad].why, sizeof U.bad[0].why, "%s", why[0] ? why : TR(themes_full)); U.nbad++; }
         }
         p += len;
     }
@@ -57,8 +57,8 @@ void ui_themes_frame(cui_ctx *ui) {
     const char *dark = ui_pref_theme(true), *light = ui_pref_theme(false);
     if (files || !U.applied_once || strcmp(U.applied[1], dark) || strcmp(U.applied[0], light)) {
         U.applied_once = true;
-        snprintf(U.applied[1], sizeof U.applied[1], "%s", dark);
-        snprintf(U.applied[0], sizeof U.applied[0], "%s", light);
+        yc_snprintf(U.applied[1], sizeof U.applied[1], "%s", dark);
+        yc_snprintf(U.applied[0], sizeof U.applied[0], "%s", light);
         ui_look_choose(ui, dark[0] ? dark : NULL, light[0] ? light : NULL);
     }
 }

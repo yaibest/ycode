@@ -96,7 +96,7 @@ void yc_autos_turn_began(const yc_thread *t) {
 static void chain_end(int i) {
     if (chains[i].approved > 0) {
         char n[16];
-        snprintf(n, sizeof n, "%d", chains[i].approved);
+        yc_snprintf(n, sizeof n, "%d", chains[i].approved);
         char *note = yc_t("core-run-approved", n, NULL);
         yc_store_run_note(chains[i].run, note);
         free(note);
@@ -281,7 +281,7 @@ static void start(yc_auto *a, int64_t due) {
     local(due, &tm);
     strftime(when, sizeof when, "%Y-%m-%dT%H:%M%z", &tm);
     char late[64] = "";
-    if (now - due >= 120) snprintf(late, sizeof late, " · caught up, %lld min late", (long long)((now - due) / 60));
+    if (now - due >= 120) yc_snprintf(late, sizeof late, " · caught up, %lld min late", (long long)((now - due) / 60));
     char *text = yc_printf("[ycode event: schedule · %s · %s%s]\n\n%s", a->name, when, late, a->prompt);
     yc_thread *t = a->runs_in == 1 ? yc_bot_home_thread(a->bot) : NULL;
     int turn_before = t ? t->turn : 0;   /* J51: the run's message begins a turn now (or later, queued: counted when it does) */
@@ -307,7 +307,7 @@ static void check_work(void *u) {
     char *argv[] = { (char *)(sh && *sh ? sh : "/bin/sh"), "-c", j->cmd, NULL };
     char *out = NULL;
     j->rc = yc_run(j->dir, argv, NULL, &out, 4096);
-    snprintf(j->out, sizeof j->out, "%s", out ? out : "");
+    yc_snprintf(j->out, sizeof j->out, "%s", out ? out : "");
     free(out);
 }
 
@@ -319,7 +319,7 @@ static void check_after(void *u, bool ran) {
         if (ran && j->rc == 0) start(a, j->due);
         else {
             char note[300];
-            snprintf(note, sizeof note, "exit %d%s%.200s", ran ? j->rc : -1, j->out[0] ? ": " : "", j->out);
+            yc_snprintf(note, sizeof note, "exit %d%s%.200s", ran ? j->rc : -1, j->out[0] ? ": " : "", j->out);
             yc_store_run_add(a->id, a->bot, 0, j->due, YC_BOTRUN_SKIPPED, note);
             changed(a->bot);
         }

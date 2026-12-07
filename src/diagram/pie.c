@@ -2,6 +2,7 @@
  * from 12 o'clock in a hue each, their share written in the larger ones, a legend at the right (with the
  * values when showData). Values that are not positive numbers are left out. */
 #include "diagram/kinds.h"
+#include "base/util.h"   /* yc_snprintf */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -73,7 +74,7 @@ bool yc_dg_pie(const char *code, size_t n, yc_dmeasure measure, void *user, yc_d
         a += da;
         if (S[i].v / total < 0.05) continue;
         char buf[16];
-        int k = snprintf(buf, sizeof buf, "%.0f%%", S[i].v / total * 100);
+        int k = yc_snprintf(buf, sizeof buf, "%.0f%%", S[i].v / total * 100);
         float tx = cx + (float)sin(mid) * PIE_R * 0.66f, ty = cy - (float)cos(mid) * PIE_R * 0.66f;
         yc_ds_text(sc, tx - 24, ty - 9, 48, 18, buf, k, YC_DT_BOLD, YC_DA_CENTER, YC_DC_TEXT);
     }
@@ -81,7 +82,7 @@ bool yc_dg_pie(const char *code, size_t n, yc_dmeasure measure, void *user, yc_d
     for (int i = 0; i < ns; i++) {   /* the legend */
         yc_ds_box(sc, YC_DS_RECT, lx, ly + 4, 12, 12, YC_DC_SOLID + i, YC_DC_SOLID + i, NULL, 0, 0, 0);
         char buf[600];
-        int k = show ? snprintf(buf, sizeof buf, "%.*s  [%g]", S[i].ln, t.buf + S[i].label, S[i].v) : snprintf(buf, sizeof buf, "%.*s", S[i].ln, t.buf + S[i].label);
+        int k = show ? yc_snprintf(buf, sizeof buf, "%.*s  [%g]", S[i].ln, t.buf + S[i].label, S[i].v) : yc_snprintf(buf, sizeof buf, "%.*s", S[i].ln, t.buf + S[i].label);
         if (k >= (int)sizeof buf) k = (int)sizeof buf - 1;
         float tw, th;
         measure(user, buf, k, YC_DT_NORMAL, 0, &tw, &th);

@@ -150,7 +150,7 @@ static void wait_check(uv_timer_t *t) {
         for (int i = 0; i < r->nwaits; i++)
             if (r->waits[i].due <= now && !r->exited && !r->killing) {
                 char note[160];
-                snprintf(note, sizeof note, "\nycode: no answer to %s within %.0f s; the agent was ended.\n", r->waits[i].what, r->waits[i].secs);
+                yc_snprintf(note, sizeof note, "\nycode: no answer to %s within %.0f s; the agent was ended.\n", r->waits[i].what, r->waits[i].secs);
                 tail_add(r, note);
                 r->nwaits = 0;
                 yc_rpc_kill(r);
@@ -166,7 +166,7 @@ static void add_wait(yc_rpc *r, int64_t id, const char *what, double secs) {
     r->waits[r->nwaits].id = id;
     r->waits[r->nwaits].secs = secs;
     r->waits[r->nwaits].due = yc_now() + secs;
-    snprintf(r->waits[r->nwaits].what, sizeof r->waits[0].what, "%s", what);
+    yc_snprintf(r->waits[r->nwaits].what, sizeof r->waits[0].what, "%s", what);
     r->nwaits++;
     if (!wait_timer_made) { uv_timer_init(r->loop, &wait_timer); uv_unref((uv_handle_t *)&wait_timer); wait_timer_made = true; }
     if (!uv_is_active((uv_handle_t *)&wait_timer)) uv_timer_start(&wait_timer, wait_check, 1000, 1000);

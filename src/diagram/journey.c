@@ -2,6 +2,7 @@
  * section's band (a hue each), each with a disc on a score track (5 at the top, 1 at the bottom) colored
  * by how it went, the discs joined; the actors under the task. */
 #include "diagram/kinds.h"
+#include "base/util.h"   /* yc_snprintf */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -77,7 +78,7 @@ bool yc_dg_journey(const char *code, size_t n, yc_dmeasure measure, void *user, 
     for (int i = 0; i < nt; i++) {
         int c = T[i].score >= 4 ? YC_DC_PAL + 3 : T[i].score == 3 ? YC_DC_PAL + 2 : YC_DC_CRIT;
         char buf[4];
-        int k = snprintf(buf, sizeof buf, "%d", T[i].score);
+        int k = yc_snprintf(buf, sizeof buf, "%d", T[i].score);
         int b = yc_ds_box(sc, YC_DS_CIRCLE, px[i] - 13, py[i] - 13, 26, 26, c, c, buf, k, YC_DT_BOLD, 0);
         if (b >= 0) sc->item[b].bold_border = 1;
         if (T[i].actors >= 0) yc_ds_text(sc, px[i] - JR_COL / 2 + 8, track + track_h + 20, JR_COL - 16, 18, t.buf + T[i].actors, T[i].an, YC_DT_SMALL, YC_DA_CENTER, YC_DC_TEXT_MUTED);

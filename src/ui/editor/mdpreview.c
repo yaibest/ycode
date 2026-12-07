@@ -114,7 +114,7 @@ static void split(const char *text, size_t len, uint64_t key) {
                 md_section *s = &MD.sec[MD.n++];
                 memset(s, 0, sizeof *s);
                 s->level = level;
-                snprintf(s->title, sizeof s->title, "%.*s", (int)(e - k), line + k);
+                yc_snprintf(s->title, sizeof s->title, "%.*s", (int)(e - k), line + k);
                 s->from = at;
                 s->to = len;
                 if (MD.n > 1) MD.sec[MD.n - 2].to = at;
@@ -420,7 +420,7 @@ static bool md_code(cui_ctx *ui, void *user, const char *lang, const char *code,
     const pic_ctx *c = user;
     if (!lang || strcmp(lang, "mermaid")) return false;
     char id[24];
-    snprintf(id, sizeof id, "diagram-%d", index);
+    yc_snprintf(id, sizeof id, "diagram-%d", index);
     return ui_mermaid_view(ui, id, code, len, c->body_w);
 }
 
@@ -435,11 +435,11 @@ static bool md_picture(cui_ctx *ui, void *user, const char *src, int slen, const
     bool net = slen > 8 && !strncmp(src, "https://", 8) && slen < (int)sizeof rel;   /* F10: from the network, when allowed */
     if (net && !ui_pref(PREF_NET_IMAGES)) {   /* off (the default): its alt text, and why */
         char line[700];
-        snprintf(line, sizeof line, "%.*s  (%s)", alen > 0 ? alen : slen, alen > 0 ? alt : src, TR(md_net_images_off));
+        yc_snprintf(line, sizeof line, "%.*s  (%s)", alen > 0 ? alen : slen, alen > 0 ? alt : src, TR(md_net_images_off));
         kit_text(ui, line, .small = true, .tone = KIT_TONE_DIM, .fill = true);
         return true;
     }
-    if (net) snprintf(rel, sizeof rel, "%.*s", slen, src);
+    if (net) yc_snprintf(rel, sizeof rel, "%.*s", slen, src);
     else if (!c->root || !yc_path_resolve(c->dir, src, (size_t)slen, rel, sizeof rel)) return false;
     ui_picture pic = ui_picture_use(ui, net ? 0 : c->root, rel, pic_side(ui, max_w), YC_PRIO_VISIBLE);
     cui_push_id(ui, rel);
@@ -452,7 +452,7 @@ static bool md_picture(cui_ctx *ui, void *user, const char *src, int slen, const
     } else {
         char buf[256], line[700];
         const char *why = yc_tr_core(pic.error ? pic.error : YC_T("core-unreadable"), buf, sizeof buf);
-        snprintf(line, sizeof line, "%.*s  (%s)", alen > 0 ? alen : (int)strlen(rel), alen > 0 ? alt : rel, why ? why : "");
+        yc_snprintf(line, sizeof line, "%.*s  (%s)", alen > 0 ? alen : (int)strlen(rel), alen > 0 ? alt : rel, why ? why : "");
         kit_text(ui, line, .small = true, .tone = KIT_TONE_DIM, .fill = true);
     }
     cui_pop_id(ui);
@@ -468,7 +468,7 @@ static bool md_inline_picture(cui_ctx *ui, void *user, const char *src, int slen
     char rel[1024];
     bool net = slen > 8 && !strncmp(src, "https://", 8) && slen < (int)sizeof rel;
     if (net && !ui_pref(PREF_NET_IMAGES)) return false;
-    if (net) snprintf(rel, sizeof rel, "%.*s", slen, src);
+    if (net) yc_snprintf(rel, sizeof rel, "%.*s", slen, src);
     else if (!c->root || !yc_path_resolve(c->dir, src, (size_t)slen, rel, sizeof rel)) return false;
     ui_picture pic = ui_picture_use(ui, net ? 0 : c->root, rel, 512, YC_PRIO_VISIBLE);
     if (pic.state != UI_PIC_READY || pic.w <= 0 || pic.h <= 0) return false;
@@ -487,7 +487,7 @@ int ui_markdown_test_pictures(void) { int n = 0; ui_pictures_bytes(&n); return n
  * preview scrolled to its section (alone: in the split view the editor's caret goes there and the preview follows) */
 static char test_link[512];
 static int scroll_line = -1;   /* a heading's line to scroll to once its section is measured, -1 none */
-void ui_markdown_test_link(const char *href) { snprintf(test_link, sizeof test_link, "%s", href); }
+void ui_markdown_test_link(const char *href) { yc_snprintf(test_link, sizeof test_link, "%s", href); }
 int ui_markdown_test_flashed(void) { return MD.flash; }
 
 static void link_frame(cui_ctx *ui, const char *text, size_t len, bool follow, int64_t root, const char *path) {
@@ -512,7 +512,7 @@ void ui_markdown_preview(cui_ctx *ui, const char *text, size_t len, uint64_t key
     PC.dir[0] = 0;
     if (path) {
         const char *slash = strrchr(path, '/');
-        if (slash && (size_t)(slash - path) < sizeof PC.dir) snprintf(PC.dir, sizeof PC.dir, "%.*s", (int)(slash - path), path);
+        if (slash && (size_t)(slash - path) < sizeof PC.dir) yc_snprintf(PC.dir, sizeof PC.dir, "%.*s", (int)(slash - path), path);
     }
     split(text, len, key);
     follow = follow && MD.nls > 0;
@@ -533,7 +533,7 @@ void ui_markdown_preview(cui_ctx *ui, const char *text, size_t len, uint64_t key
     /* each section's top in the content, from last frame's boxes */
     for (int i = 0; i < MD.n; i++) {
         char id[16];
-        snprintf(id, sizeof id, "md-sec-%d", i);
+        yc_snprintf(id, sizeof id, "md-sec-%d", i);
         cui_rect b = cui_get_rect(ui, cui_make_id(ui, id));
         MD.y[i] = b.y - scroll_r.y + si.y;
         MD.h[i] = b.h;
@@ -562,7 +562,7 @@ void ui_markdown_preview(cui_ctx *ui, const char *text, size_t len, uint64_t key
                         built_key = MD.key;
                         for (int i = 0; i < MD.n; i++) {
                             char id[16];
-                            snprintf(id, sizeof id, "md-sec-%d", i);
+                            yc_snprintf(id, sizeof id, "md-sec-%d", i);
                             const md_section *s = &MD.sec[i];
                             if (!all && (MD.y[i] + MD.h[i] < si.y - si.view_h || MD.y[i] > si.y + 2 * si.view_h)) {
                                 cui_box(ui, .id = id, .width = CUI_FILL, .height = CUI_PX(MD.h[i])) {}
@@ -589,7 +589,7 @@ void ui_markdown_preview(cui_ctx *ui, const char *text, size_t len, uint64_t key
         if (follow && MD.n) anchor((double)MD.nls, MD.y[MD.n - 1] + MD.h[MD.n - 1]);   /* the end: past the last line */
         if (clicked) {   /* (frame memory, or the test's: followed before it goes) */
             char href[YC_SUG_PATH_MAX];
-            snprintf(href, sizeof href, "%s", clicked);
+            yc_snprintf(href, sizeof href, "%s", clicked);
             test_link[0] = 0;
             ui_open_link(ui, root, path ? path : "", YC_PATH_LINK, false, href);
         }

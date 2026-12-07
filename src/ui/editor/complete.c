@@ -116,7 +116,7 @@ void ed_complete_frame(void) {
     prefix[pn] = 0;
     if (prefix[0] >= '0' && prefix[0] <= '9') return;
     const char *best = ed_words_best(&D.words, prefix, pn);
-    if (best) snprintf(D.ghost, sizeof D.ghost, "%s", best + pn);
+    if (best) yc_snprintf(D.ghost, sizeof D.ghost, "%s", best + pn);
 }
 
 bool ed_complete_key(cui_ctx *ui, int key) {   /* Tab takes the ghost, Esc puts it away; true: used */

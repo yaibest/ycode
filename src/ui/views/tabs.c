@@ -245,12 +245,12 @@ typedef struct {
 
 static void tab_title(const ui_tab *t, char *out, size_t cap) {
     ui_thread *th = model_thread(t->thread);
-    if (t->kind == TAB_THREAD) snprintf(out, cap, "%s", th && th->title ? th->title : TR(common_thread));
-    else if (t->kind == TAB_DRAFT) snprintf(out, cap, "%s", TR(draft_title));
-    else if (t->kind == TAB_DIFF) snprintf(out, cap, "%s", TR(common_changes));
+    if (t->kind == TAB_THREAD) yc_snprintf(out, cap, "%s", th && th->title ? th->title : TR(common_thread));
+    else if (t->kind == TAB_DRAFT) yc_snprintf(out, cap, "%s", TR(draft_title));
+    else if (t->kind == TAB_DIFF) yc_snprintf(out, cap, "%s", TR(common_changes));
     else {
         const char *slash = t->path ? strrchr(t->path, '/') : NULL;
-        snprintf(out, cap, "%s", slash ? slash + 1 : t->path ? t->path : "");
+        yc_snprintf(out, cap, "%s", slash ? slash + 1 : t->path ? t->path : "");
     }
 }
 
@@ -303,7 +303,7 @@ float ui_tabs_pseudo_width(cui_ctx *ui, const char *title) {
 int ui_tabs_pseudo(cui_ctx *ui, const char *id, const char *title, bool active) {
     tab_paint tp;
     memset(&tp, 0, sizeof tp);
-    snprintf(tp.name, sizeof tp.name, "%s", title);
+    yc_snprintf(tp.name, sizeof tp.name, "%s", title);
     tp.kind = TAB_PSEUDO_TERM;
     tp.active = active;
     tp.hovered = ui_hovering(ui, id);
@@ -351,7 +351,7 @@ void ui_tabs_strip(cui_ctx *ui, int leaf, float max_w) {
         tab_paint tp;
         memset(&tp, 0, sizeof tp);
         tab_title(t, tp.name, sizeof tp.name);
-        snprintf(tp.file, sizeof tp.file, "%s", tp.name);
+        yc_snprintf(tp.file, sizeof tp.file, "%s", tp.name);
         tp.kind = t->kind;
         tp.active = i == shown;
         tp.preview = t->preview;
@@ -359,7 +359,7 @@ void ui_tabs_strip(cui_ctx *ui, int leaf, float max_w) {
         tp.busy = t->kind == TAB_THREAD && th && ui_thread_busy(th);
         tp.modified = t->kind == TAB_FILE && ui_editor_dirty(t->root, t->path);
         char id[32];
-        snprintf(id, sizeof id, "tab-%d", i);
+        yc_snprintf(id, sizeof id, "tab-%d", i);
         tp.hovered = ui_hovering(ui, id);
         tp.close_hovered = tp.hovered && mouse.x >= closes[i].x && mouse.x < closes[i].x + closes[i].w && mouse.y >= closes[i].y &&
                            mouse.y < closes[i].y + closes[i].h;
@@ -387,7 +387,7 @@ void ui_tabs_strip(cui_ctx *ui, int leaf, float max_w) {
         if (w > UI_TAB_MAX) w = UI_TAB_MAX;
         float room = w - TAB_CHROME;
         char full[128];
-        snprintf(full, sizeof full, "%s", tp.name);
+        yc_snprintf(full, sizeof full, "%s", tp.name);
         if (!folder[0]) ui_fit_text(ui, CUI_FONT_BODY, UI_FONT, full, room, true, tp.name, sizeof tp.name);
         else {
             float fw = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, folder, -1).width;
@@ -420,7 +420,7 @@ void ui_tabs_strip(cui_ctx *ui, int leaf, float max_w) {
         T.first[leaf] = lo;
     } else T.first[leaf] = 0;
     char wid[24];
-    snprintf(wid, sizeof wid, "strip-wheel-%d", leaf);
+    yc_snprintf(wid, sizeof wid, "strip-wheel-%d", leaf);
     cui_id wheel_id = cui_make_id(ui, wid);
     if (overflow) {   /* the wheel over the strip: a tab further either way */
         cui_wheel_region(ui, wheel_id, T.strip[leaf]);
@@ -438,7 +438,7 @@ void ui_tabs_strip(cui_ctx *ui, int leaf, float max_w) {
         tab_paint tp = tps[k];
         float w = ws[k];
         char id[32];
-        snprintf(id, sizeof id, "tab-%d", i);
+        yc_snprintf(id, sizeof id, "tab-%d", i);
         if (GHOST.on && GHOST.leaf == leaf && GHOST.pos == k) tab_ghost(ui);
         drawn_last = k;
         if (overflow && w > max_w - MORE_BUTTON) w = max_w - MORE_BUTTON > 80 ? max_w - MORE_BUTTON : 80;

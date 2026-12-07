@@ -87,7 +87,7 @@ bool ui_tool_sum(const ui_thread *t, const ui_item *it, ui_tool_summary *s) {
 static void command_block(cui_ctx *ui, const char *line) {
     const yc_palette *p = ui_pal();
     char *shown = cui_frame_alloc(ui, strlen(line) + 3);
-    snprintf(shown, strlen(line) + 3, "$ %s", line);
+    yc_snprintf(shown, strlen(line) + 3, "$ %s", line);
     cui_box(ui, .id = "cmd", .width = CUI_FILL, .pad_x = 12, .pad_y = 9, .radius = 8, .bg = ui_c(p->group_bg)) {
         kit_text(ui, shown, .small = true, .mono = true, .fill = true, .anywhere = true);
     }
@@ -99,9 +99,9 @@ static void command_block(cui_ctx *ui, const char *line) {
 static void file_head(cui_ctx *ui, yyjson_val *f) {
     const char *op = str(f, "op"), *path = str(f, "path"), *from = str(f, "from");
     char line[512], counts[48];
-    if (from) snprintf(line, sizeof line, "%s \xe2\x86\x92 %s", from, path ? path : "");
-    else snprintf(line, sizeof line, "%s", path ? path : "");
-    snprintf(counts, sizeof counts, "+%d \xe2\x88\x92%d", (int)yyjson_get_num(yyjson_obj_get(f, "add")), (int)yyjson_get_num(yyjson_obj_get(f, "del")));
+    if (from) yc_snprintf(line, sizeof line, "%s \xe2\x86\x92 %s", from, path ? path : "");
+    else yc_snprintf(line, sizeof line, "%s", path ? path : "");
+    yc_snprintf(counts, sizeof counts, "+%d \xe2\x88\x92%d", (int)yyjson_get_num(yyjson_obj_get(f, "add")), (int)yyjson_get_num(yyjson_obj_get(f, "del")));
     const char *what = !op ? NULL : !strcmp(op, "add") ? TR(chat_file_added) : !strcmp(op, "delete") ? TR(chat_file_deleted)
                      : !strcmp(op, "move") ? TR(chat_file_moved) : NULL;
     cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
@@ -173,9 +173,9 @@ static bool read_body(cui_ctx *ui, const ui_thread *t, const ui_item *it, yyjson
     if (!path) return false;
     long from = (long)yyjson_get_num(yyjson_obj_get(rd, "from")), lines = (long)yyjson_get_num(yyjson_obj_get(rd, "lines"));
     char label[1200];
-    if (from > 0 && lines > 0) snprintf(label, sizeof label, "%s:%ld\xe2\x80\x93%ld", path, from, from + lines - 1);
-    else if (from > 0) snprintf(label, sizeof label, "%s:%ld", path, from);
-    else snprintf(label, sizeof label, "%s", path);
+    if (from > 0 && lines > 0) yc_snprintf(label, sizeof label, "%s:%ld\xe2\x80\x93%ld", path, from, from + lines - 1);
+    else if (from > 0) yc_snprintf(label, sizeof label, "%s:%ld", path, from);
+    else yc_snprintf(label, sizeof label, "%s", path);
     bool shown = is_revealed(t, it);
     cui_row(ui, .width = CUI_FILL, .gap = 12, .align = CUI_ALIGN_CENTER) {
         path_link(ui, "open", label, path, from);
@@ -202,9 +202,9 @@ static bool search_body(cui_ctx *ui, yyjson_val *se, bool *output_too) {
             const char *path = str(h, "path");
             long line = (long)yyjson_get_num(yyjson_obj_get(h, "line"));
             char label[1100], id[24];
-            if (line > 0) snprintf(label, sizeof label, "%s:%ld", path ? path : "", line);
-            else snprintf(label, sizeof label, "%s", path ? path : "");
-            snprintf(id, sizeof id, "hit-%d", (int)i);
+            if (line > 0) yc_snprintf(label, sizeof label, "%s:%ld", path ? path : "", line);
+            else yc_snprintf(label, sizeof label, "%s", path ? path : "");
+            yc_snprintf(id, sizeof id, "hit-%d", (int)i);
             path_link(ui, id, label, path, line);
         }
         long found = (long)yyjson_get_num(yyjson_obj_get(se, "files"));
@@ -230,7 +230,7 @@ static bool fetch_body(cui_ctx *ui, yyjson_val *fe) {
         yyjson_val *r;
         yyjson_arr_foreach(rs, i, n, r) {
             char id[24];
-            snprintf(id, sizeof id, "result-%d", (int)i);
+            yc_snprintf(id, sizeof id, "result-%d", (int)i);
             const char *title = str(r, "title"), *u = str(r, "url");
             if (kit_link(ui, id, title ? title : u ? u : "") && u) cui_app_open_url(u);
         }

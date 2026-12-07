@@ -161,7 +161,7 @@ static void words_list(void) {
 /* dir + rel, with . and .. taken out, into out ("" the root); false past the root or the room */
 static bool join(char *out, size_t cap, const char *dir, const char *rel) {
     char buf[1100];
-    int n = snprintf(buf, sizeof buf, "%s%s%s", dir, dir[0] && rel[0] ? "/" : "", rel);
+    int n = yc_snprintf(buf, sizeof buf, "%s%s%s", dir, dir[0] && rel[0] ? "/" : "", rel);
     if (n < 0 || (size_t)n >= sizeof buf) return false;
     size_t k = 0;
     out[0] = 0;
@@ -187,7 +187,7 @@ static bool join(char *out, size_t cap, const char *dir, const char *rel) {
 
 static void file_dir(char *out, size_t cap) {
     const char *p = D.path ? D.path : "", *slash = strrchr(p, '/');
-    snprintf(out, cap, "%.*s", slash ? (int)(slash - p) : 0, p);
+    yc_snprintf(out, cap, "%.*s", slash ? (int)(slash - p) : 0, p);
 }
 
 /* the path from folder `from` to `to` (both from the root): "../" as needed */
@@ -201,7 +201,7 @@ static void rel_from(const char *from, const char *to, char *out, size_t cap) {
         for (const char *p = from + common; *p; p++)
             if ((p == from + common || p[-1] == '/') && k + 3 < cap) { memcpy(out + k, "../", 3); k += 3; }
     }
-    snprintf(out + k, cap - k, "%s", to + common);
+    yc_snprintf(out + k, cap - k, "%s", to + common);
 }
 
 static void habits(void) {
@@ -236,14 +236,14 @@ static void include_root(const ui_paths *ix, uint64_t ver) {
             if (pl < il || strcmp(p + pl - il, inc) || (pl > il && p[pl - il - 1] != '/') || pl - il >= 256) continue;
             int r = 0;
             while (r < nroots && (strlen(roots[r]) != pl - il || strncmp(roots[r], p, pl - il))) r++;
-            if (r == nroots) { snprintf(roots[r], sizeof roots[r], "%.*s", (int)(pl - il), p); nroots++; }
+            if (r == nroots) { yc_snprintf(roots[r], sizeof roots[r], "%.*s", (int)(pl - il), p); nroots++; }
             votes[r]++;
             break;
         }
     }
     int best = -1;
     for (int r = 0; r < nroots; r++) if (best < 0 || votes[r] > votes[best]) best = r;
-    if (best >= 0) snprintf(S.inc_root, sizeof S.inc_root, "%s", roots[best]);
+    if (best >= 0) yc_snprintf(S.inc_root, sizeof S.inc_root, "%s", roots[best]);
 }
 
 static bool header_name(const char *s) {
@@ -313,7 +313,7 @@ static void mark(sug_item *it) {
 static void escape_link(const char *s, char *out, size_t cap) {   /* a link's spaces and parentheses as %xx */
     size_t k = 0;
     for (; *s && k + 4 < cap; s++) {
-        if (*s == ' ' || *s == '(' || *s == ')') k += (size_t)snprintf(out + k, cap - k, "%%%02X", (unsigned char)*s);
+        if (*s == ' ' || *s == '(' || *s == ')') k += (size_t)yc_snprintf(out + k, cap - k, "%%%02X", (unsigned char)*s);
         else out[k++] = *s;
     }
     out[k] = 0;
@@ -327,10 +327,10 @@ static void file_insert(const char *name, char *out, size_t cap) {
         size_t cut = n >= 5 && !strcmp(name + n - 5, ".d.ts") ? n - 5 : dot && (!strcmp(dot, ".ts") || !strcmp(dot, ".tsx") || !strcmp(dot, ".js") || !strcmp(dot, ".jsx")) ? (size_t)(dot - name) : n;
         habits();
         bool js = cut < n && S.hab.js_ext > S.hab.js_bare && n - cut != 5;   /* ESM's habit: ./x.js for x.ts */
-        snprintf(out, cap, "%.*s%s", (int)cut, name, js ? ".js" : "");
-    } else if (style == YC_PATH_PYMOD) snprintf(out, cap, "%.*s", dot ? (int)(dot - name) : (int)n, name);
+        yc_snprintf(out, cap, "%.*s%s", (int)cut, name, js ? ".js" : "");
+    } else if (style == YC_PATH_PYMOD) yc_snprintf(out, cap, "%.*s", dot ? (int)(dot - name) : (int)n, name);
     else if (style == YC_PATH_LINK) escape_link(name, out, cap);
-    else snprintf(out, cap, "%s", name);
+    else yc_snprintf(out, cap, "%s", name);
 }
 
 static void materialize(void) {
@@ -345,45 +345,45 @@ static void materialize(void) {
         it->sym = c->sym;
         switch (c->kind) {
         case SK_DIR:
-            snprintf(it->label, sizeof it->label, "%s/", c->s);
-            if (S.ctx.style == YC_PATH_PYMOD) snprintf(it->insert, sizeof it->insert, "%s", c->s);
+            yc_snprintf(it->label, sizeof it->label, "%s/", c->s);
+            if (S.ctx.style == YC_PATH_PYMOD) yc_snprintf(it->insert, sizeof it->insert, "%s", c->s);
             else if (S.ctx.style == YC_PATH_LINK) { escape_link(c->s, it->insert, sizeof it->insert - 1); strcat(it->insert, "/"); }
-            else snprintf(it->insert, sizeof it->insert, "%s/", c->s);
+            else yc_snprintf(it->insert, sizeof it->insert, "%s/", c->s);
             break;
         case SK_FILE:
-            snprintf(it->label, sizeof it->label, "%s", c->s);
+            yc_snprintf(it->label, sizeof it->label, "%s", c->s);
             file_insert(c->s, it->insert, sizeof it->insert);
             break;
         case SK_INDEX: {
             const char *slash = strrchr(c->s, '/');
-            snprintf(it->label, sizeof it->label, "%s", slash ? slash + 1 : c->s);
-            snprintf(it->detail, sizeof it->detail, "%.*s", slash ? (int)(slash - c->s) : 0, c->s);
+            yc_snprintf(it->label, sizeof it->label, "%s", slash ? slash + 1 : c->s);
+            yc_snprintf(it->detail, sizeof it->detail, "%.*s", slash ? (int)(slash - c->s) : 0, c->s);
             size_t rl = strlen(S.inc_root);
             char path[600];
-            if (S.ctx.style == YC_PATH_INCLUDE && rl && !strncmp(c->s, S.inc_root, rl)) snprintf(path, sizeof path, "%s", c->s + rl);
+            if (S.ctx.style == YC_PATH_INCLUDE && rl && !strncmp(c->s, S.inc_root, rl)) yc_snprintf(path, sizeof path, "%s", c->s + rl);
             else rel_from(fdir, c->s, path, sizeof path);
             if (S.ctx.style == YC_PATH_LINK) escape_link(path, it->insert, sizeof it->insert);
-            else snprintf(it->insert, sizeof it->insert, "%s", path);
+            else yc_snprintf(it->insert, sizeof it->insert, "%s", path);
             break;
         }
         case SK_ANCHOR:
-            snprintf(it->label, sizeof it->label, "%s", c->s);
+            yc_snprintf(it->label, sizeof it->label, "%s", c->s);
             yc_md_slug(c->s, it->insert, sizeof it->insert);
-            snprintf(it->detail, sizeof it->detail, "#%s", it->insert);
+            yc_snprintf(it->detail, sizeof it->detail, "#%s", it->insert);
             break;
         default:
-            snprintf(it->label, sizeof it->label, "%s", c->s);
-            snprintf(it->insert, sizeof it->insert, "%s", c->s);
+            yc_snprintf(it->label, sizeof it->label, "%s", c->s);
+            yc_snprintf(it->insert, sizeof it->insert, "%s", c->s);
             break;
         }
         if (!it->insert[0]) continue;
-        if (c->kind == SK_KEYWORD) snprintf(it->detail, sizeof it->detail, "%s", TR(editor_suggest_keyword));
-        else if (c->kind == SK_BUILTIN) snprintf(it->detail, sizeof it->detail, "%s", TR(editor_suggest_builtin));
-        else if (c->kind == SK_SYMBOL) snprintf(it->detail, sizeof it->detail, "%s",
+        if (c->kind == SK_KEYWORD) yc_snprintf(it->detail, sizeof it->detail, "%s", TR(editor_suggest_keyword));
+        else if (c->kind == SK_BUILTIN) yc_snprintf(it->detail, sizeof it->detail, "%s", TR(editor_suggest_builtin));
+        else if (c->kind == SK_SYMBOL) yc_snprintf(it->detail, sizeof it->detail, "%s",
                                                  c->sym == YC_SYM_FUNCTION ? TR(editor_suggest_function) : c->sym == YC_SYM_METHOD ? TR(editor_suggest_method)
                                                  : c->sym == YC_SYM_TYPE ? TR(editor_suggest_type) : c->sym == YC_SYM_MODULE ? TR(editor_suggest_module)
                                                  : TR(editor_suggest_variable));
-        else if (c->kind == SK_WORD) snprintf(it->detail, sizeof it->detail, "%s", TR(editor_suggest_word));
+        else if (c->kind == SK_WORD) yc_snprintf(it->detail, sizeof it->detail, "%s", TR(editor_suggest_word));
         mark(it);
         S.n++;
     }
@@ -405,9 +405,9 @@ static void build(cui_ctx *ui, const yc_suggest_ctx *x, size_t start) {
         bool need_root = x->bare && x->style == YC_PATH_INCLUDE;
         if (use_index || need_root) ix = model_file_index(D.root, YC_PRIO_VISIBLE, &iver);
         if (need_root && ix) include_root(ix, iver);
-        if (x->rooted) snprintf(from, sizeof from, "%s", "");
-        else if (need_root && S.inc_root[0]) snprintf(from, sizeof from, "%.*s", (int)strlen(S.inc_root) - 1, S.inc_root);
-        else snprintf(from, sizeof from, "%s", fdir);
+        if (x->rooted) yc_snprintf(from, sizeof from, "%s", "");
+        else if (need_root && S.inc_root[0]) yc_snprintf(from, sizeof from, "%.*s", (int)strlen(S.inc_root) - 1, S.inc_root);
+        else yc_snprintf(from, sizeof from, "%s", fdir);
         if (!join(S.base, sizeof S.base, from, x->rooted ? x->dir + 1 : x->dir)) { S.nc = S.n = 0; return; }
         const ui_res *r = ui_res_use((yc_rkey){ RK_DIR, D.root, 0, S.base }, YC_PRIO_VISIBLE);
         d = r ? r->data : NULL;
@@ -419,12 +419,12 @@ static void build(cui_ctx *ui, const yc_suggest_ctx *x, size_t start) {
     /* addresses alone may be freed ones given again (the rows point into the folder's listing: kept while the index is
      * scored over frames): with the document's id, the words' version (set with the blocks) and the core's epoch (a new
      * core's versions start again) */
-    snprintf(sig, sizeof sig, "%p|%p|%llu|%d|%d|%zu|%s|%s|%d|%d|%p|%lu|%lu|%p|%llu|%llu|%p|%llu", (void *)ed, (const void *)D.text,
+    yc_snprintf(sig, sizeof sig, "%p|%p|%llu|%d|%d|%zu|%s|%s|%d|%d|%p|%lu|%lu|%p|%llu|%llu|%p|%llu", (void *)ed, (const void *)D.text,
              (unsigned long long)ed_doc_uid(), x->kind, x->style, start, x->dir, x->prefix, x->in_string, x->in_comment,
              (const void *)D.words.blob, D.blk_version, D.syms_ver, (const void *)sy, (unsigned long long)dver,
              (unsigned long long)iver, (const void *)ix, (unsigned long long)ui_res_epoch());
     if (strcmp(sig, S.sig)) {
-        snprintf(S.sig, sizeof S.sig, "%s", sig);
+        yc_snprintf(S.sig, sizeof S.sig, "%s", sig);
         S.nc = S.more = 0;
         S.hl = 0;
         S.nq = yc_fuzzy_normalize(x->prefix, S.needle, sizeof S.needle);
@@ -593,7 +593,7 @@ void ed_suggest_frame(cui_ctx *ui) {
         }
         if (S.more || S.scan_at >= 0) {
             char num[24];
-            snprintf(num, sizeof num, "%d", S.more);
+            yc_snprintf(num, sizeof num, "%d", S.more);
             cui_row(ui, .width = CUI_FILL, .pad_x = 8, .pad_y = 2) {   /* (in from the edge as the rows' labels) */
                 kit_text(ui, S.scan_at >= 0 ? TR(editor_suggest_looking) : TRS(editor_suggest_more, TS("n", num)), .small = true, .tone = KIT_TONE_DIM,
                          .nowrap = true);
@@ -608,7 +608,7 @@ void ed_suggest_frame(cui_ctx *ui) {
 int ui_editor_test_suggest(char *first, size_t cap) {
     if (first && cap) first[0] = 0;
     if (!ed_suggest_shown()) return 0;
-    if (first && S.n) snprintf(first, cap, "%s", S.it[0].label);
+    if (first && S.n) yc_snprintf(first, cap, "%s", S.it[0].label);
     return S.n;
 }
 bool ui_editor_test_suggest_has(const char *label, const char *insert) {
@@ -619,6 +619,6 @@ bool ui_editor_test_suggest_has(const char *label, const char *insert) {
 bool ui_editor_test_suggest_key(cui_ctx *ui, int key) { return ed_suggest_key(ui, key, 0); }
 bool ui_editor_test_suggest_picked(char *label, size_t cap) {   /* the row ↑ ↓ are on */
     if (!ed_suggest_shown() || S.hl < 0 || S.hl >= S.n) return false;
-    snprintf(label, cap, "%s", S.it[S.hl].label);
+    yc_snprintf(label, cap, "%s", S.it[S.hl].label);
     return true;
 }

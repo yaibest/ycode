@@ -129,8 +129,8 @@ char *yc_res_imports(const char *root, yc_rkey key, const char *extra, size_t *n
         if (head && yc_import_parse(&im, l.f[i].agent, head, len, true)) {
             const char *agent = l.f[i].agent == YC_IMPORT_CLAUDE ? "claude-code" : "codex-cli";
             char when[32], thread[32];
-            snprintf(when, sizeof when, "%lld", (long long)l.f[i].mtime);
-            snprintf(thread, sizeof thread, "%lld", (long long)known_thread(extra, agent, im.session));
+            yc_snprintf(when, sizeof when, "%lld", (long long)l.f[i].mtime);
+            yc_snprintf(thread, sizeof thread, "%lld", (long long)known_thread(extra, agent, im.session));
             field(&b, agent, false); field(&b, im.session, false); field(&b, when, false); field(&b, im.cwd, false);
             field(&b, im.title ? im.title : "", false); field(&b, l.f[i].path, false); field(&b, thread, true);
             listed++;

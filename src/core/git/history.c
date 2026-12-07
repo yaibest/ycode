@@ -36,7 +36,7 @@ static bool rel_ok(const char *p) {   /* relative, no "..", no leading "-" (git 
 char *yc_res_log(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
     (void)key; (void)extra;
     char count[16];
-    snprintf(count, sizeof count, "-%d", YC_LOG_MAX);
+    yc_snprintf(count, sizeof count, "-%d", YC_LOG_MAX);
     char *argv[] = { "git", "log", count, "--no-color", "--format=%H%x09%h%x09%an%x09%at%x09%s", NULL };
     char *out = NULL;
     int rc = yc_run(root, argv, NULL, &out, 1 << 20);
@@ -58,7 +58,7 @@ static bool stash_ok(const char *s) {   /* "stash@{N}" */
 char *yc_res_stashes(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
     (void)key; (void)extra;
     char count[16];
-    snprintf(count, sizeof count, "-%d", YC_STASH_MAX);
+    yc_snprintf(count, sizeof count, "-%d", YC_STASH_MAX);
     char *argv[] = { "git", "stash", "list", count, "--no-color", "--format=%gd%x09%ct%x09%gs", NULL };
     char *out = NULL;
     int rc = yc_run(root, argv, NULL, &out, 256u << 10);
@@ -144,8 +144,8 @@ char *yc_res_conflicts(const char *root, yc_rkey key, const char *extra, size_t 
         yyjson_mut_val *o = yyjson_mut_arr_add_obj(d, arr);
         yyjson_mut_obj_add_int(d, o, "line", c[i].line);
         size_t on = c[i].ours_end - c[i].ours, tn = c[i].theirs_end - c[i].theirs;
-        yyjson_mut_obj_add_strncpy(d, o, "ours", text + c[i].ours, on > YC_CONFLICT_SIDE ? YC_CONFLICT_SIDE : on);
-        yyjson_mut_obj_add_strncpy(d, o, "theirs", text + c[i].theirs, tn > YC_CONFLICT_SIDE ? YC_CONFLICT_SIDE : tn);
+        yyjson_mut_obj_add_strncpy(d, o, "ours", text + c[i].ours, yc_utf8_cut(text + c[i].ours, on, YC_CONFLICT_SIDE));
+        yyjson_mut_obj_add_strncpy(d, o, "theirs", text + c[i].theirs, yc_utf8_cut(text + c[i].theirs, tn, YC_CONFLICT_SIDE));
     }
     char *json = yyjson_mut_write(d, YYJSON_WRITE_ALLOW_INVALID_UNICODE, n);
     yyjson_mut_doc_free(d);

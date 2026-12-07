@@ -133,7 +133,7 @@ static yc_rkey ct_key(int probe, int64_t root, const ui_thread *lt, int round) {
     case P_STATUS: return ui_rkey(RK_GITSTATUS, root);
     case P_CHANGES: return (yc_rkey){ RK_CHANGES, root, 0, NULL };
     case P_DIR: return (yc_rkey){ RK_DIR, root, 0, "" };
-    case P_SUBDIR: snprintf(CT.sub, sizeof CT.sub, "m%d", round * 37 % 500); return (yc_rkey){ RK_DIR, root, 0, CT.sub };   /* (bench.sh's big repository) */
+    case P_SUBDIR: yc_snprintf(CT.sub, sizeof CT.sub, "m%d", round * 37 % 500); return (yc_rkey){ RK_DIR, root, 0, CT.sub };   /* (bench.sh's big repository) */
     case P_INDEX: return ui_rkey(RK_FILEINDEX, root);
     case P_BRANCHES: return ui_rkey(RK_BRANCHES, root);
     default: {
@@ -180,7 +180,7 @@ static void ct_load(ui_thread *t, double now) {
     if (proj && now - CT.last_write >= 0.25) {   /* (the bench's own project: a test may write it, R1 is the views') */
         CT.last_write = now;
         char path[1024];
-        snprintf(path, sizeof path, "%s/bench-load-%d.txt", proj, CT.writes % 20);
+        yc_snprintf(path, sizeof path, "%s/bench-load-%d.txt", proj, CT.writes % 20);
         FILE *f = fopen(path, "w");
         if (f) { fprintf(f, "write %d\n", CT.writes); fclose(f); }
         CT.writes++;
@@ -384,7 +384,7 @@ bool ui_bench_step(cui_ctx *ui) {
                 M.sidebar_view = VIEW_FILES; M.sidebar_shown = true;
                 ui_files_expand(t->root, "big");
                 int dirs = getenv("YCODE_BENCH_DIRS") ? atoi(getenv("YCODE_BENCH_DIRS")) : 300;
-                for (int i = 0; i < dirs; i++) { char p[32]; snprintf(p, sizeof p, "big/d%d", i); ui_files_expand(t->root, p); }
+                for (int i = 0; i < dirs; i++) { char p[32]; yc_snprintf(p, sizeof p, "big/d%d", i); ui_files_expand(t->root, p); }
             } else if (!strcmp(what, "mention")) {
                 ui_tab_open_thread(t->id);
             } else if (!strcmp(what, "quickopen")) {
@@ -420,8 +420,8 @@ bool ui_bench_step(cui_ctx *ui) {
             B.recording = true; B.phase = 2; B.step = 0;
         }
         char q[32];   /* the queries: a new one each frame, as typing makes them */
-        if (!strcmp(what, "mention") && t) snprintf(ui_draft(t), UI_DRAFT_CAP, "@f%d", B.step % 97);
-        if (!strcmp(what, "quickopen")) { snprintf(q, sizeof q, "f%d", B.step % 97); ui_picker_test_query(q); }
+        if (!strcmp(what, "mention") && t) yc_snprintf(ui_draft(t), UI_DRAFT_CAP, "@f%d", B.step % 97);
+        if (!strcmp(what, "quickopen")) { yc_snprintf(q, sizeof q, "f%d", B.step % 97); ui_picker_test_query(q); }
         if (!strcmp(what, "mdpreview")) ui_markdown_test_jump((float)(B.step % 200) * 300);
         B.step++;
         if (B.n < BENCH_FRAMES) return false;

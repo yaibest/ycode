@@ -138,9 +138,9 @@ static void launcher(cui_ctx *ui) {
             cui_row(ui, .width = CUI_FILL, .gap = 10) {
                 for (int i = 0; i < 4; i++) {
                     char id[16];
-                    snprintf(id, sizeof id, "tile-%d", i);
+                    yc_snprintf(id, sizeof id, "tile-%d", i);
                     tile_paint tp = { tiles[i].icon, ui_hovering(ui, id), "" };
-                    snprintf(tp.label, sizeof tp.label, "%s", yc_tr(tiles[i].label));
+                    yc_snprintf(tp.label, sizeof tp.label, "%s", yc_tr(tiles[i].label));
                     if (!ui_painted(ui, id, CUI_FILL, CUI_PX(72), paint_tile, &tp, sizeof tp).clicked) continue;
                     if (i == 0) ui_panel_show_view(VIEW_FILES);
                     else if (i == 1) { ui_panel_show_view(VIEW_SEARCH); ui_search_focus(); }

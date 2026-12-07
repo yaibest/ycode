@@ -162,7 +162,7 @@ static void scan_dir(scan_job *j, const char *dir) {
         if (text) {
             yc_skill_meta m;
             yc_skillmd_parse(text, ml, &m);
-            snprintf(j->got[j->ngot].name, sizeof j->got[0].name, "%s", m.name[0] ? m.name : e.name);
+            yc_snprintf(j->got[j->ngot].name, sizeof j->got[0].name, "%s", m.name[0] ? m.name : e.name);
             j->got[j->ngot++].dir = path;
             path = NULL;
             free(text);
@@ -207,7 +207,7 @@ static void scan_work(void *u) {
             uv_fs_t sr;
             bool has = uv_fs_scandir(NULL, &sr, sd, 0, NULL) > 0;
             uv_fs_req_cleanup(&sr);
-            if (has) { make_plugin(rd); j->lists[j->nroles] = list_of(sd); snprintf(j->roles[j->nroles++], sizeof j->roles[0], "%s", e.name); }
+            if (has) { make_plugin(rd); j->lists[j->nroles] = list_of(sd); yc_snprintf(j->roles[j->nroles++], sizeof j->roles[0], "%s", e.name); }
             free(rd); free(sd);
         }
     }

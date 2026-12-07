@@ -91,7 +91,7 @@ static void walk(scan_state *s, const char *dir, int depth) {
     char path[2048];
     while (uv_fs_scandir_next(&req, &ent) != UV_EOF && s->files < FONT_FILES_MAX) {
         if (ent.name[0] == '.') continue;
-        snprintf(path, sizeof path, "%s/%s", dir, ent.name);
+        yc_snprintf(path, sizeof path, "%s/%s", dir, ent.name);
         uv_dirent_type_t t = ent.type;
         if (t == UV_DIRENT_UNKNOWN || t == UV_DIRENT_LINK) {   /* what it points at */
             uv_fs_t st;
@@ -128,19 +128,19 @@ static void scan_main(void *arg) {
 #if defined(__APPLE__)
     walk(&s, "/System/Library/Fonts", 0);
     walk(&s, "/Library/Fonts", 0);
-    if (home) { snprintf(dir, sizeof dir, "%s/Library/Fonts", home); walk(&s, dir, 0); }
+    if (home) { yc_snprintf(dir, sizeof dir, "%s/Library/Fonts", home); walk(&s, dir, 0); }
 #elif defined(_WIN32)
     const char *win = getenv("WINDIR"), *local = getenv("LOCALAPPDATA");
     (void)home;
-    if (win) { snprintf(dir, sizeof dir, "%s/Fonts", win); walk(&s, dir, 0); }
-    if (local) { snprintf(dir, sizeof dir, "%s/Microsoft/Windows/Fonts", local); walk(&s, dir, 0); }
+    if (win) { yc_snprintf(dir, sizeof dir, "%s/Fonts", win); walk(&s, dir, 0); }
+    if (local) { yc_snprintf(dir, sizeof dir, "%s/Microsoft/Windows/Fonts", local); walk(&s, dir, 0); }
 #else
     walk(&s, "/usr/share/fonts", 0);
     walk(&s, "/usr/local/share/fonts", 0);
     const char *xdg = getenv("XDG_DATA_HOME");
-    if (xdg && *xdg) { snprintf(dir, sizeof dir, "%s/fonts", xdg); walk(&s, dir, 0); }
-    else if (home) { snprintf(dir, sizeof dir, "%s/.local/share/fonts", home); walk(&s, dir, 0); }
-    if (home) { snprintf(dir, sizeof dir, "%s/.fonts", home); walk(&s, dir, 0); }
+    if (xdg && *xdg) { yc_snprintf(dir, sizeof dir, "%s/fonts", xdg); walk(&s, dir, 0); }
+    else if (home) { yc_snprintf(dir, sizeof dir, "%s/.local/share/fonts", home); walk(&s, dir, 0); }
+    if (home) { yc_snprintf(dir, sizeof dir, "%s/.fonts", home); walk(&s, dir, 0); }
 #endif
     if (s.n) qsort(s.e, (size_t)s.n, sizeof *s.e, by_name);
     family_list *out = calloc(1, sizeof *out);

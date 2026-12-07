@@ -86,14 +86,14 @@ static void toggle(int64_t key) {
 /* who it is from: the role's name and avatar, else the agent's name and mark, else the thread's title */
 static void card_who(const yc_card_view *c, char *name, size_t cap, kit_avatar *av, bool *has_av) {
     char rid[64];
-    snprintf(rid, sizeof rid, "role:%s", c->role);
+    yc_snprintf(rid, sizeof rid, "role:%s", c->role);
     const ui_role *r = c->role[0] ? ui_role_find(rid) : NULL;
     const ui_agent *a = c->agent[0] ? model_agent(c->agent) : NULL;
     *has_av = false;
-    if (r) { snprintf(name, cap, "%s", r->name); ui_role_kit_avatar(r, av); *has_av = true; }
-    else if (a && a->name) snprintf(name, cap, "%s", a->name);
-    else if (c->title[0] || c->agent[0]) snprintf(name, cap, "%s", c->title[0] ? c->title : c->agent);
-    else snprintf(name, cap, "ycode");   /* (J50's "continue": from ycode itself) */
+    if (r) { yc_snprintf(name, cap, "%s", r->name); ui_role_kit_avatar(r, av); *has_av = true; }
+    else if (a && a->name) yc_snprintf(name, cap, "%s", a->name);
+    else if (c->title[0] || c->agent[0]) yc_snprintf(name, cap, "%s", c->title[0] ? c->title : c->agent);
+    else yc_snprintf(name, cap, "ycode");   /* (J50's "continue": from ycode itself) */
 }
 
 static const char *kind_label(const yc_card_view *c) {
@@ -131,7 +131,7 @@ static bool card_body(cui_ctx *ui, const char *id, const char *text, size_t n, i
     body[n] = 0;
     bool open = is_open(key);
     char fid[48];
-    snprintf(fid, sizeof fid, "%s-fold", id);
+    yc_snprintf(fid, sizeof fid, "%s-fold", id);
     float p = kit_fold_progress(ui, fid, open);
     cui_scroll_info si = cui_scroll_get(ui, id);
     float cap = MSG_BODY_SHUT + (MSG_BODY_OPEN - MSG_BODY_SHUT) * p;
@@ -160,9 +160,9 @@ static void card(cui_ctx *ui, ui_thread *t, const ui_item *it, const yc_card_vie
     card_who(c, name, sizeof name, &av, &has_av);
     bool from_driver = !strcmp(c->kind, "task") || !strcmp(c->kind, "more");   /* in the thread sent it: from the one driving */
     if (from_driver) TRF(who, sizeof who, chat_card_from, TS("name", name));
-    else snprintf(who, sizeof who, "%s", name);
-    if (c->model[0]) snprintf(meta, sizeof meta, "%s%s%s", c->model, c->effort[0] ? " \xc2\xb7 " : "", c->effort);
-    else if (c->effort[0]) snprintf(meta, sizeof meta, "%s", c->effort);
+    else yc_snprintf(who, sizeof who, "%s", name);
+    if (c->model[0]) yc_snprintf(meta, sizeof meta, "%s%s%s", c->model, c->effort[0] ? " \xc2\xb7 " : "", c->effort);
+    else if (c->effort[0]) yc_snprintf(meta, sizeof meta, "%s", c->effort);
     if (c->used > 0 && c->size > 0) {
         char u[24], s[24];
         kit_count_text(u, sizeof u, c->used);
@@ -186,7 +186,7 @@ static void card(cui_ctx *ui, ui_thread *t, const ui_item *it, const yc_card_vie
             if (c->turn_tokens > 0) {   /* J54: this turn's tokens (and money), then the thread's in all */
                 char n[24], s[96];
                 kit_count_text(n, sizeof n, c->turn_tokens);
-                if (c->turn_usd >= 0) { char u[32]; snprintf(u, sizeof u, "%.2f USD", c->turn_usd); TRF(s, sizeof s, chat_card_spent_usd, TS("n", n), TS("cost", u)); }
+                if (c->turn_usd >= 0) { char u[32]; yc_snprintf(u, sizeof u, "%.2f USD", c->turn_usd); TRF(s, sizeof s, chat_card_spent_usd, TS("n", n), TS("cost", u)); }
                 else TRF(s, sizeof s, chat_card_spent, TS("n", n));
                 kit_text(ui, s, .small = true, .tone = KIT_TONE_MUTED, .nowrap = true);
             }
@@ -203,7 +203,7 @@ static void card(cui_ctx *ui, ui_thread *t, const ui_item *it, const yc_card_vie
                 if (c->files > 0) { char f[64]; TRF(f, sizeof f, chat_card_files, TN("n", c->files)); kit_text(ui, f, .small = true, .tone = KIT_TONE_DIM); }
             }
         char bid[24];
-        snprintf(bid, sizeof bid, "body-%d", k);
+        yc_snprintf(bid, sizeof bid, "body-%d", k);
         bool folds = card_body(ui, bid, it->text.p + c->body_at, c->body_len, open_key(t, it, k, 0));
         if (c->cut) {
             char size[24], cut[160];

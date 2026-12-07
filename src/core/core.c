@@ -139,7 +139,7 @@ const char *yc_install_id(void) {
     if (!ok) {
         unsigned char r[4];
         if (uv_random(NULL, NULL, r, sizeof r, 0, NULL) != 0) { uint64_t x = (uint64_t)(yc_now() * 1e6); memcpy(r, &x, 4); }
-        snprintf(id, sizeof id, "%02x%02x%02x%02x", r[0], r[1], r[2], r[3]);
+        yc_snprintf(id, sizeof id, "%02x%02x%02x%02x", r[0], r[1], r[2], r[3]);
         FILE *f = fopen(path, "wb");
         if (f) { fputs(id, f); fclose(f); }
     }
@@ -205,7 +205,7 @@ static const char *default_agent(void) {
     char *pick = yc_prefs_agent();
     const yc_agent *pa = pick ? yc_agent_find(pick) : NULL;
     char **pargv = pa && !pa->disabled ? yc_agent_argv(pa, NULL) : NULL;
-    if (pargv) { yc_argv_free(pargv); snprintf(last, sizeof last, "%s", pick); free(pick); return last; }
+    if (pargv) { yc_argv_free(pargv); yc_snprintf(last, sizeof last, "%s", pick); free(pick); return last; }
     free(pick);
     static const char *prefer[] = { "claude-code", "codex-cli", "omp", NULL };
     for (int i = 0; prefer[i]; i++) {
@@ -373,9 +373,9 @@ static void card_now(yyjson_mut_doc *d, yyjson_mut_val *o, const yc_thread *f, c
 
 /* J54: a token count for an agent to read: 980, 9.8K, 1.2M */
 static void tokens_en(char *out, size_t cap, long long n) {
-    if (n < 1000) snprintf(out, cap, "%lld", n);
-    else if (n < 1000000) snprintf(out, cap, "%.1fK", n / 1000.0);
-    else snprintf(out, cap, "%.1fM", n / 1000000.0);
+    if (n < 1000) yc_snprintf(out, cap, "%lld", n);
+    else if (n < 1000000) yc_snprintf(out, cap, "%.1fK", n / 1000.0);
+    else yc_snprintf(out, cap, "%.1fM", n / 1000000.0);
 }
 
 /* J54: a thread's facts for the agent that drives it, a line (English): its model and thinking, its context, what it spent in
@@ -386,24 +386,24 @@ char *yc_thread_facts(const yc_thread *t) {
     const char *model = yyjson_get_str(yyjson_obj_get(yyjson_doc_get_root(cd), "model"));
     const char *effort = yyjson_get_str(yyjson_obj_get(yyjson_doc_get_root(cd), "thought_level"));
     char x[160], a[24], s[24];
-    if (model) { snprintf(x, sizeof x, "model %s", model); yc_buf_puts(&b, x); }
-    if (effort) { snprintf(x, sizeof x, "%seffort %s", b.len ? ", " : "", effort); yc_buf_puts(&b, x); }
+    if (model) { yc_snprintf(x, sizeof x, "model %s", model); yc_buf_puts(&b, x); }
+    if (effort) { yc_snprintf(x, sizeof x, "%seffort %s", b.len ? ", " : "", effort); yc_buf_puts(&b, x); }
     yyjson_doc_free(cd);
     int used = 0, size = 0;
     if (t->usage && sscanf(t->usage, "%d %d", &used, &size) == 2 && used > 0 && size > 0) {
         tokens_en(a, sizeof a, used); tokens_en(s, sizeof s, size);
-        snprintf(x, sizeof x, "%scontext %s of %s (%d%%)", b.len ? ", " : "", a, s, (int)((long long)used * 100 / size));
+        yc_snprintf(x, sizeof x, "%scontext %s of %s (%d%%)", b.len ? ", " : "", a, s, (int)((long long)used * 100 / size));
         yc_buf_puts(&b, x);
     }
     if (yc_spent_tokens(&t->spent) > 0) {
         tokens_en(a, sizeof a, yc_spent_tokens(&t->spent));
         char usd[32] = "";
-        if (t->spent.usd >= 0) snprintf(usd, sizeof usd, " (%.2f USD)", t->spent.usd);
-        snprintf(x, sizeof x, "%sthis thread spent %s tokens%s", b.len ? ", " : "", a, usd);
+        if (t->spent.usd >= 0) yc_snprintf(usd, sizeof usd, " (%.2f USD)", t->spent.usd);
+        yc_snprintf(x, sizeof x, "%sthis thread spent %s tokens%s", b.len ? ", " : "", a, usd);
         yc_buf_puts(&b, x);
     }
     if (t->last_turn_secs > 0) {
-        snprintf(x, sizeof x, "%sthe turn took %dm %ds", b.len ? ", " : "", t->last_turn_secs / 60, t->last_turn_secs % 60);
+        yc_snprintf(x, sizeof x, "%sthe turn took %dm %ds", b.len ? ", " : "", t->last_turn_secs / 60, t->last_turn_secs % 60);
         yc_buf_puts(&b, x);
     }
     if (!b.len) { yc_buf_free(&b); return NULL; }
@@ -559,8 +559,8 @@ static void named_set(yc_thread *t, const char *lines) {
         size_t n = strcspn(p, "\n");
         if (n && n < sizeof t->named[0]) {
             char id[40];
-            snprintf(id, sizeof id, "%.*s", (int)n, p);
-            if (yc_role_name(id) || yc_agent_find(id)) snprintf(t->named[t->nnamed++], sizeof t->named[0], "%s", id);
+            yc_snprintf(id, sizeof id, "%.*s", (int)n, p);
+            if (yc_role_name(id) || yc_agent_find(id)) yc_snprintf(t->named[t->nnamed++], sizeof t->named[0], "%s", id);
         }
         p += n;
         if (*p) p++;
@@ -1261,7 +1261,7 @@ static void cmd_prompt(yc_thread *t, const char *text, const char *files_json) {
             else if (!strncmp(nt, tag, sizeof tag - 1)) {
                 note = i;
                 const char *s = strchr(nt, '\x1f');
-                if (s) snprintf(from, sizeof from, "%.*s", (int)strcspn(s + 1, "\x1f"), s + 1);
+                if (s) yc_snprintf(from, sizeof from, "%.*s", (int)strcspn(s + 1, "\x1f"), s + 1);
             }
         }
         /* G25: the agent's window is not known yet (it has not run here): the default budget */
@@ -1311,7 +1311,8 @@ static void cmd_prompt(yc_thread *t, const char *text, const char *files_json) {
     yc_item_save(t, u);
     if (!strcmp(t->title, YC_T("core-new-thread")) || !strcmp(t->title, "New thread")) {   /* (the English one: threads made before the ids) */
         size_t n = strcspn(text, "\n");
-        char *title = yc_strndup(text, n > 60 ? 60 : n);
+        if (n > 60) { n = 60; while (n && ((unsigned char)text[n] & 0xC0) == 0x80) n--; }   /* at a character, not inside one */
+        char *title = yc_strndup(text, n);
         yc_ev_title(t, title);
         free(title);
     }
@@ -1959,7 +1960,7 @@ bool yc_permission_auto(yc_thread *t, yc_item *it) {
     char *option = yc_strdup(opt);
     yyjson_doc_free(d);
     if (!option) return false;
-    char *words = yc_printf("%s %.*s", it->title ? it->title : "", (int)(it->text.len < 4096 ? it->text.len : 4096), it->text.p ? it->text.p : "");
+    char *words = yc_printf("%s %.*s", it->title ? it->title : "", (int)(it->text.p ? yc_utf8_cut(it->text.p, it->text.len, 4096) : 0), it->text.p ? it->text.p : "");
     bool ask = yc_bot_still_ask(bot, words);
     free(words);
     if (ask) { free(option); return false; }
@@ -1998,7 +1999,7 @@ static void refuse_unanswered(yc_thread *t, yc_item *it, double secs) {
     yc_answer_reason = NULL;
     if (strcmp(t->driver->id, "claude") && turn_runs(t)) cmd_message(t, why, NULL, true);   /* (Claude has it in its "deny": the others told after) */
     char m[16];
-    snprintf(m, sizeof m, "%d", mins < 1 ? 1 : mins);
+    yc_snprintf(m, sizeof m, "%d", mins < 1 ? 1 : mins);
     char *note = yc_t("core-unattended-refused", m, NULL);
     yc_add_note(t, IT_INFO, note);
     yc_autos_note(t, note);
@@ -2039,6 +2040,7 @@ static void load_thread(void *u, const yc_thread_row *r) {
     yc_thread *t = yc_thread_alloc(r->id, r->project);
     t->updated = r->updated;
     t->title = yc_strdup(r->title ? r->title : "Thread");
+    t->title[yc_utf8_trim(t->title, strlen(t->title))] = 0;   /* one cut inside a character before 2026-12-07 (saved again with the thread) */
     t->agent = yc_strdup(r->agent ? r->agent : "omp");
     t->session = yc_strdup(r->session);
     t->branch = yc_strdup(r->branch);
@@ -2260,10 +2262,10 @@ static int serve_prepare(bool with_inproc) {
     unsigned char r[32];
     char tok[65];
     if (uv_random(NULL, NULL, r, sizeof r, 0, NULL) != 0) { fprintf(stderr, "ycode core: no randomness for its token\n"); return 1; }
-    for (int i = 0; i < 32; i++) snprintf(tok + i * 2, 3, "%02x", r[i]);
+    for (int i = 0; i < 32; i++) yc_snprintf(tok + i * 2, 3, "%02x", r[i]);
     char *tpath = yc_printf("%s/core.token", run), *ppath = yc_printf("%s/core.pid", run);
     char pid[32];
-    snprintf(pid, sizeof pid, "%lld\n", (long long)yc_self_pid());
+    yc_snprintf(pid, sizeof pid, "%lld\n", (long long)yc_self_pid());
     if (!write_private(tpath, tok) || !write_private(ppath, pid)) { fprintf(stderr, "ycode core: %s not writable\n", run); return 1; }
     const char *lg = getenv("YCODE_CORE_LINGER");
     SERVE.linger = lg && *lg ? atof(lg) : YC_CORE_LINGER;

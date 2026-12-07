@@ -114,7 +114,7 @@ static void count_file(void *u, const char *path, char status, const char *old_t
         free(h);
     }
     char head[64];
-    snprintf(head, sizeof head, "%c\t%d\t%d\t%d\t", status, added, removed, index_text != NULL);
+    yc_snprintf(head, sizeof head, "%c\t%d\t%d\t%d\t", status, added, removed, index_text != NULL);
     yc_buf_puts(b, head);
     yc_buf_puts(b, path);
     yc_buf_append(b, "\n", 1);
@@ -144,7 +144,7 @@ char *yc_res_difffile(const char *root, yc_rkey key, const char *extra, size_t *
     free(b);
     yc_buf out = { 0 };
     char head[96];
-    snprintf(head, sizeof head, "%lld\t%lld\t%lld\n", old_text ? (long long)strlen(old_text) : -1LL, new_text ? (long long)strlen(new_text) : -1LL,
+    yc_snprintf(head, sizeof head, "%lld\t%lld\t%lld\n", old_text ? (long long)strlen(old_text) : -1LL, new_text ? (long long)strlen(new_text) : -1LL,
              index_text ? (long long)strlen(index_text) : -1LL);
     yc_buf_puts(&out, head);
     const char *texts[3] = { old_text, new_text, index_text };
@@ -510,7 +510,7 @@ static void turn_problems(turn_count *c, const char *path, const char *old_text,
         if (before) continue;
         c->problems++;
         if (c->problems > YC_REVIEW_LIST_MAX) continue;
-        size_t cl = ln < 120 ? ln : 120;
+        size_t cl = yc_utf8_cut(ls, ln, 120);
         char *row = yc_printf("%s\t%u\t%d\t%d\t%s\t%.*s\n", path, now[i].line, now[i].rule, now[i].level, now[i].arg, (int)cl, ls);
         for (char *q = row; *q && q[1]; q++) if (*q == '\n') *q = ' ';   /* one line a problem */
         yc_buf_puts(&c->list, row);

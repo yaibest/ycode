@@ -4,6 +4,7 @@
  * classes), note for X. A class is a box: its name, its attributes, its methods (a '(' in them).
  * Laid out by layered.c in the order relations are written (a parent above its children). */
 #include "diagram/kinds.h"
+#include "base/util.h"   /* yc_snprintf */
 #include "diagram/layered.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -45,7 +46,7 @@ static int class_of(cl *d, const char *s, const char *e) {
         const char *g2 = memchr(ne + 1, '~', (size_t)(e - ne - 1));
         if (g2) {
             char buf[256];
-            int k = snprintf(buf, sizeof buf, "%.*s<%.*s>", c->idn, s, (int)(g2 - ne - 1), ne + 1);
+            int k = yc_snprintf(buf, sizeof buf, "%.*s<%.*s>", c->idn, s, (int)(g2 - ne - 1), ne + 1);
             int at = yc_dt_raw(&d->t, buf, k < (int)sizeof buf ? k : (int)sizeof buf - 1);
             if (at >= 0) { c->label = at; c->ln = k; }
         }

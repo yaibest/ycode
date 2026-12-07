@@ -26,8 +26,8 @@ static void want_anchor(int64_t root, const char *path, const char *anchor) {
     if (!anchor || !anchor[0]) { ANC.on = false; return; }
     ANC.on = true;
     ANC.root = root;
-    snprintf(ANC.path, sizeof ANC.path, "%s", path);
-    snprintf(ANC.anchor, sizeof ANC.anchor, "%s", anchor);
+    yc_snprintf(ANC.path, sizeof ANC.path, "%s", path);
+    yc_snprintf(ANC.anchor, sizeof ANC.anchor, "%s", anchor);
     ANC.since = yc_now();
     ANC.editor_done = ANC.preview_done = false;
 }
@@ -59,9 +59,9 @@ static bool line_suffix(char *path, char *anchor, size_t acap) {
     if ((c2 = strrchr(path, ':')) && c2[1]) {   /* a.c:12:5: the line is the first number */
         bool num = true;
         for (char *p = c2 + 1; *p; p++) num &= isdigit((unsigned char)*p) != 0;
-        if (num) { snprintf(anchor, acap, "L%s", c2 + 1); *c2 = 0; return true; }
+        if (num) { yc_snprintf(anchor, acap, "L%s", c2 + 1); *c2 = 0; return true; }
     }
-    snprintf(anchor, acap, "L%s", c + 1);
+    yc_snprintf(anchor, acap, "L%s", c + 1);
     return true;
 }
 
@@ -69,7 +69,7 @@ static bool line_suffix(char *path, char *anchor, size_t acap) {
 static bool resolve(cui_ctx *ui) {
     char path[YC_SUG_PATH_MAX], anchor[256] = "";
     if (PEND.style == YC_PATH_LINK) yc_link_split(PEND.target, path, sizeof path, anchor, sizeof anchor);
-    else snprintf(path, sizeof path, "%s", PEND.target);
+    else yc_snprintf(path, sizeof path, "%s", PEND.target);
     if (!path[0]) {   /* #anchor: this file */
         want_anchor(PEND.root, PEND.from, anchor);
         followed++;
@@ -77,7 +77,7 @@ static bool resolve(cui_ctx *ui) {
     }
     char dir[512];
     const char *slash = strrchr(PEND.from, '/');
-    snprintf(dir, sizeof dir, "%.*s", slash ? (int)(slash - PEND.from) : 0, PEND.from);
+    yc_snprintf(dir, sizeof dir, "%.*s", slash ? (int)(slash - PEND.from) : 0, PEND.from);
     const char *rel = path;
     if (PEND.style == YC_PATH_LINK && path[0] == '/') { dir[0] = 0; rel = path + 1; }   /* a link from the root */
     uint64_t ver = 0;
@@ -121,8 +121,8 @@ void ui_open_link(cui_ctx *ui, int64_t root, const char *from, int style, bool b
     if (!root) return;
     PEND.on = true;
     PEND.root = root;
-    snprintf(PEND.from, sizeof PEND.from, "%s", from ? from : "");
-    snprintf(PEND.target, sizeof PEND.target, "%s", target);
+    yc_snprintf(PEND.from, sizeof PEND.from, "%s", from ? from : "");
+    yc_snprintf(PEND.target, sizeof PEND.target, "%s", target);
     PEND.style = style;
     PEND.bare = bare;
     PEND.since = yc_now();
@@ -139,7 +139,7 @@ void ui_links_frame(cui_ctx *ui) {   /* view.c, once a frame: a link waiting for
 bool ui_link_anchor(int64_t root, const char *path, bool preview, char *anchor, size_t cap) {
     if (!ANC.on || ANC.root != root || !path || strcmp(ANC.path, path) || (preview ? ANC.preview_done : ANC.editor_done)) return false;
     if (preview) ANC.preview_done = true; else ANC.editor_done = true;
-    snprintf(anchor, cap, "%s", ANC.anchor);
+    yc_snprintf(anchor, cap, "%s", ANC.anchor);
     return true;
 }
 

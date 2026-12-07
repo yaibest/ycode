@@ -201,7 +201,7 @@ void yc_agent_provider_save(const char *entry_json) {
         for (const char *c = name; *c && k < sizeof slug - 1; c++)
             slug[k++] = (*c >= 'A' && *c <= 'Z') ? (char)(*c + 32) : ((*c >= 'a' && *c <= 'z') || (*c >= '0' && *c <= '9')) ? *c : '-';
         slug[k] = 0;
-        if (!k || slug[0] == '-') snprintf(slug, sizeof slug, "provider");
+        if (!k || slug[0] == '-') yc_snprintf(slug, sizeof slug, "provider");
         for (int n = 1; n < 1000 && !j->id; n++) {
             char *cand = n == 1 ? yc_strdup(slug) : yc_printf("%s-%d", slug, n);
             if (!yc_agent_find(cand)) j->id = cand; else free(cand);
@@ -259,7 +259,7 @@ void yc_agent_entry_save(const char *entry_json) {
             for (const char *c = name; *c && k < sizeof slug - 1; c++)
                 slug[k++] = (*c >= 'A' && *c <= 'Z') ? (char)(*c + 32) : ((*c >= 'a' && *c <= 'z') || (*c >= '0' && *c <= '9')) ? *c : '-';
             slug[k] = 0;
-            if (!k || slug[0] == '-') snprintf(slug, sizeof slug, "agent");
+            if (!k || slug[0] == '-') yc_snprintf(slug, sizeof slug, "agent");
             for (int n = 1; n < 1000 && !j->id; n++) {
                 char *cand = n == 1 ? yc_strdup(slug) : yc_printf("%s-%d", slug, n);
                 if (!yc_agent_find(cand)) j->id = cand; else free(cand);

@@ -67,7 +67,7 @@ static void note_bg_output(cl_sess *s, const char *out) {
     while (bn && (b[bn - 1] == ' ' || b[bn - 1] == '.' || b[bn - 1] == '\r')) bn--;
     if (!an || an >= sizeof s->bg_out[0].id || !bn || bn > 1024 || !yc_path_absolute(b)) return;   /* an absolute path (C:\… on Windows) */
     int k = s->nbg_out++ % YC_BG_TASKS;
-    snprintf(s->bg_out[k].id, sizeof s->bg_out[k].id, "%.*s", (int)an, a);
+    yc_snprintf(s->bg_out[k].id, sizeof s->bg_out[k].id, "%.*s", (int)an, a);
     free(s->bg_out[k].path);
     s->bg_out[k].path = yc_strndup(b, bn);
 }
@@ -86,7 +86,7 @@ static void emit_bg(yc_thread *t) {
         const char *end = strchr(line, '\n');
         size_t n = end ? (size_t)(end - line) : strlen(line);
         char id[48];
-        snprintf(id, sizeof id, "%.*s", (int)strcspn(line, "\t"), line);
+        yc_snprintf(id, sizeof id, "%.*s", (int)strcspn(line, "\t"), line);
         const char *path = bg_output(s, id);
         yc_buf_append(&b, line, n);
         yc_buf_puts(&b, "\ts\t");
@@ -110,7 +110,7 @@ static int send_control(cl_sess *s, const char *subtype, const char *key, const 
     yyjson_mut_val *root = yyjson_mut_obj(d);
     char id[32];
     int reqn = ++s->next_req;
-    snprintf(id, sizeof id, "yc_%d", reqn);
+    yc_snprintf(id, sizeof id, "yc_%d", reqn);
     yyjson_mut_obj_add_str(d, root, "type", "control_request");
     yyjson_mut_obj_add_strcpy(d, root, "request_id", id);
     yyjson_mut_val *req = yyjson_mut_obj(d);
@@ -297,7 +297,7 @@ static void send_flag(cl_sess *s, const char *key, const char *value) {
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *root = yyjson_mut_obj(d);
     char id[32];
-    snprintf(id, sizeof id, "yc_%d", ++s->next_req);
+    yc_snprintf(id, sizeof id, "yc_%d", ++s->next_req);
     yyjson_mut_obj_add_str(d, root, "type", "control_request");
     yyjson_mut_obj_add_strcpy(d, root, "request_id", id);
     yyjson_mut_val *req = yyjson_mut_obj(d), *set = yyjson_mut_obj(d);
@@ -676,12 +676,12 @@ static void report_commands(yc_thread *t, yyjson_val *list) {
         const char *name = yc_jstr(c, "name"), *desc = yc_jstr(c, "description");
         char src[64] = "";
         char text[YC_CMD_DESC + 64] = "";
-        snprintf(text, sizeof text, "%s", desc ? desc : "");
+        yc_snprintf(text, sizeof text, "%s", desc ? desc : "");
         const char *group = "builtin";
         size_t len = strlen(text);
         char *open = len && text[len - 1] == ')' ? strrchr(text, '(') : NULL;
         if (open) {
-            snprintf(src, sizeof src, "%.*s", (int)(strlen(open) - 2 < sizeof src - 1 ? strlen(open) - 2 : sizeof src - 1), open + 1);   /* "claude.ai sync" */
+            yc_snprintf(src, sizeof src, "%.*s", (int)(strlen(open) - 2 < sizeof src - 1 ? strlen(open) - 2 : sizeof src - 1), open + 1);   /* "claude.ai sync" */
             if (!strcmp(open, "(user)")) group = "user";
             else if (!strcmp(open, "(project)")) group = "project";
             else if (strstr(open, "plugin")) group = "plugin";
@@ -693,7 +693,7 @@ static void report_commands(yc_thread *t, yyjson_val *list) {
         bool builtin = yyjson_is_bool(bi) ? yyjson_get_bool(bi) : !strcmp(group, "builtin");
         if (!builtin && name) {   /* user / project: a folder here, or a command (no row of its own) */
             char clean[YC_CMD_DESC + 64];
-            snprintf(clean, sizeof clean, "%s", text);
+            yc_snprintf(clean, sizeof clean, "%s", text);
             char *br = src[0] ? strrchr(clean, '(') : NULL;   /* (its source said once, beside it) */
             if (br && !strcmp(br + 1 + strlen(src), ")") && !strncmp(br + 1, src, strlen(src))) { *br = 0; while (br > clean && br[-1] == ' ') *--br = 0; }
             yc_skill_report_add(&rep, name, clean, NULL, src, strcmp(group, "user") && strcmp(group, "project"));
@@ -759,8 +759,8 @@ static void on_system(yc_thread *t, yyjson_val *msg) {
             const char *id = yc_jstr(task, "task_id"), *type = yc_jstr(task, "task_type"), *what = yc_jstr(task, "description");
             if (!id || listed++ == YC_BG_TASKS) continue;
             char line[YC_BG_WHAT + 96];
-            snprintf(line, sizeof line, "%.40s\t%s\t%.*s\n", id, type && !strcmp(type, "local_agent") ? "agent" : "shell",
-                     YC_BG_WHAT, what ? what : "");
+            yc_snprintf(line, sizeof line, "%.40s\t%s\t%.*s\n", id, type && !strcmp(type, "local_agent") ? "agent" : "shell",
+                     what ? (int)yc_utf8_cut(what, strlen(what), YC_BG_WHAT) : 0, what ? what : "");
             for (char *c = line; *c && c[1]; c++) if ((*c == '\n' || *c == '\r') && c[1]) *c = ' ';   /* one line a task */
             yc_buf_puts(&b, line);
         }
@@ -877,7 +877,7 @@ static void on_agent_exit(yc_rpc *r, int64_t status, const char *tail, void *u) 
     yc_files_free(files);
     if (CORE.quitting || !busy) return;
     char code[24], *more = tail && *tail ? yc_printf("\n\n%s", tail) : NULL;
-    snprintf(code, sizeof code, "%lld", (long long)status);
+    yc_snprintf(code, sizeof code, "%lld", (long long)status);
     char *e = yc_t("core-agent-exited", code, more ? more : "");
     free(more);
     yc_ev_turn_ended(t, NULL, e);

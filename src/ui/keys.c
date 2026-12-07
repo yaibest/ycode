@@ -108,7 +108,7 @@ static const char *key_word(cui_key key) {   /* the setting's name of a key: low
     if (key >= CUI_KEY_A && key <= CUI_KEY_Z) { one[0] = (char)('a' + (key - CUI_KEY_A)); one[1] = 0; return one; }
     if (key >= CUI_KEY_0 && key <= CUI_KEY_9) { one[0] = (char)('0' + (key - CUI_KEY_0)); one[1] = 0; return one; }
     static char fk[4];
-    if (key >= CUI_KEY_F1 && key <= CUI_KEY_F12) { snprintf(fk, sizeof fk, "f%d", 1 + (int)(key - CUI_KEY_F1)); return fk; }
+    if (key >= CUI_KEY_F1 && key <= CUI_KEY_F12) { yc_snprintf(fk, sizeof fk, "f%d", 1 + (int)(key - CUI_KEY_F1)); return fk; }
     switch (key) {
     case CUI_KEY_TAB: return "tab"; case CUI_KEY_ENTER: return "enter"; case CUI_KEY_ESCAPE: return "escape";
     case CUI_KEY_BACKSPACE: return "backspace"; case CUI_KEY_DELETE: return "delete"; case CUI_KEY_SPACE: return "space";
@@ -142,7 +142,7 @@ static const char *key_shown(cui_key key) {   /* as a keycap shows it */
     static char up[8];
     const char *w = key_word(key);
     if (!w) return "?";
-    snprintf(up, sizeof up, "%s", w);
+    yc_snprintf(up, sizeof up, "%s", w);
     for (char *p = up; *p; p++) if (*p >= 'a' && *p <= 'z') *p = (char)(*p - 32);
     return up;
 }
@@ -152,7 +152,7 @@ static const char *key_shown(cui_key key) {   /* as a keycap shows it */
 void ui_key_text(cui_key_combo c, char *out, size_t cap) {
     const char *w = c.key != CUI_KEY_NONE ? key_word(c.key) : NULL;
     if (!w) { if (cap) out[0] = 0; return; }
-    snprintf(out, cap, "%s%s%s%s%s", c.mods & CUI_MOD_PRIMARY ? "cmd+" : "", (c.mods & CUI_MOD_CTRL) && CUI_MOD_CTRL != CUI_MOD_PRIMARY ? "ctrl+" : "",
+    yc_snprintf(out, cap, "%s%s%s%s%s", c.mods & CUI_MOD_PRIMARY ? "cmd+" : "", (c.mods & CUI_MOD_CTRL) && CUI_MOD_CTRL != CUI_MOD_PRIMARY ? "ctrl+" : "",
              c.mods & CUI_MOD_ALT ? "alt+" : "", c.mods & CUI_MOD_SHIFT ? "shift+" : "", w);
 }
 
@@ -161,7 +161,7 @@ bool ui_key_parse(const char *s, cui_key_combo *out) {
     *out = (cui_key_combo){ 0, CUI_KEY_NONE };
     if (!s || strlen(s) > 40) return false;
     char buf[48];
-    snprintf(buf, sizeof buf, "%s", s);
+    yc_snprintf(buf, sizeof buf, "%s", s);
     char *part = buf;
     for (;;) {
         char *plus = strchr(part, '+');
@@ -247,10 +247,10 @@ const char *ui_keys(int k) {
     if (shown[k][0]) return shown[k];
     int m = c.mods;
 #ifdef __APPLE__
-    snprintf(shown[k], sizeof shown[k], "%s%s%s%s%s", m & CUI_MOD_CTRL ? "\xe2\x8c\x83" : "", m & CUI_MOD_ALT ? "\xe2\x8c\xa5" : "",
+    yc_snprintf(shown[k], sizeof shown[k], "%s%s%s%s%s", m & CUI_MOD_CTRL ? "\xe2\x8c\x83" : "", m & CUI_MOD_ALT ? "\xe2\x8c\xa5" : "",
              m & CUI_MOD_SHIFT ? "\xe2\x87\xa7" : "", m & CUI_MOD_SUPER ? "\xe2\x8c\x98" : "", key_shown(c.key));
 #else
-    snprintf(shown[k], sizeof shown[k], "%s%s%s%s", m & CUI_MOD_CTRL ? "Ctrl+" : "", m & CUI_MOD_ALT ? "Alt+" : "", m & CUI_MOD_SHIFT ? "Shift+" : "", key_shown(c.key));
+    yc_snprintf(shown[k], sizeof shown[k], "%s%s%s%s", m & CUI_MOD_CTRL ? "Ctrl+" : "", m & CUI_MOD_ALT ? "Alt+" : "", m & CUI_MOD_SHIFT ? "Shift+" : "", key_shown(c.key));
 #endif
     return shown[k];
 }
@@ -260,8 +260,8 @@ const char *ui_tip(const char *label, int k) {
     static int next;
     char *b = bufs[next++ & 7];
     const char *keys = ui_keys(k);
-    if (keys) snprintf(b, sizeof bufs[0], "%s  %s", label, keys);
-    else snprintf(b, sizeof bufs[0], "%s", label);
+    if (keys) yc_snprintf(b, sizeof bufs[0], "%s  %s", label, keys);
+    else yc_snprintf(b, sizeof bufs[0], "%s", label);
     return b;
 }
 

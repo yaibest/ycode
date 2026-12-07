@@ -95,7 +95,7 @@ static const void *map_once(const char *path, size_t *size) {
     if (F.nmaps == FONTS_MAX_MAPS) return NULL;
     const void *d = yc_file_map(path, size);
     if (!d) return NULL;
-    snprintf(F.maps[F.nmaps].path, sizeof F.maps[F.nmaps].path, "%s", path);
+    yc_snprintf(F.maps[F.nmaps].path, sizeof F.maps[F.nmaps].path, "%s", path);
     F.maps[F.nmaps].data = d;
     F.maps[F.nmaps].size = *size;
     F.nmaps++;
@@ -114,8 +114,8 @@ static cui_font load_first(cui_ctx *ui, const yc_sysfont *c, int n, char *name, 
         cui_font f = cui_font_load_memory_face(ui, d, size, false, face);
         if (f < 0) continue;
         if (F.nloaded < FONTS_MAX_LOADED) F.loaded[F.nloaded++] = (loaded_face){ d, size, face };
-        if (c[i].psname[0]) snprintf(name, name_cap, "%s", c[i].psname);
-        else snprintf(name, name_cap, "%s#%d", c[i].path, face);
+        if (c[i].psname[0]) yc_snprintf(name, name_cap, "%s", c[i].psname);
+        else yc_snprintf(name, name_cap, "%s#%d", c[i].path, face);
         return f;
     }
     return -1;
@@ -129,8 +129,8 @@ static int candidates(int medium, yc_sysfont *out) {
     char *end = NULL;
     long index = face && *face ? strtol(face, &end, 10) : 0;
     bool numeric = !face || !*face || (end && !*end);
-    snprintf(out->path, sizeof out->path, "%s", file);
-    snprintf(out->psname, sizeof out->psname, "%s", numeric ? "" : face);
+    yc_snprintf(out->path, sizeof out->path, "%s", file);
+    yc_snprintf(out->psname, sizeof out->psname, "%s", numeric ? "" : face);
     out->face = numeric ? (int)index : -1;
     return 1;
 }
@@ -161,7 +161,7 @@ static void interface_fonts(cui_ctx *ui) {
                 F.default_mono = f;
                 F.default_optical = F.optical[1];
                 yc_face_info fi;
-                if (yc_font_face_info(d, size, face, &fi)) snprintf(F.default_family, sizeof F.default_family, "%s", fi.family);
+                if (yc_font_face_info(d, size, face, &fi)) yc_snprintf(F.default_family, sizeof F.default_family, "%s", fi.family);
             }
             else {
                 cui_font_set_role(ui, CUI_FONT_BODY, f);
@@ -179,7 +179,7 @@ void ui_fonts_install(cui_ctx *ui) {
     cui_font regular = load_first(ui, c, candidates(0, c), F.name[0], sizeof F.name[0]);
     if (regular < 0) { fprintf(stderr, "ycode: no Chinese font found; Chinese text will not show\n"); return; }
     cui_font medium = load_first(ui, c, candidates(1, c), F.name[1], sizeof F.name[1]);
-    if (medium < 0) { medium = regular; snprintf(F.name[1], sizeof F.name[1], "%s", F.name[0]); }
+    if (medium < 0) { medium = regular; yc_snprintf(F.name[1], sizeof F.name[1], "%s", F.name[0]); }
     F.cjk = regular;
     cui_font_add_fallback(ui, CUI_FONT_BODY, regular);
     cui_font_add_fallback(ui, CUI_FONT_MONO, regular);
@@ -206,7 +206,7 @@ static int load_chosen(cui_ctx *ui, const char *path, int face, const char *fami
     cui_font_set_plain_advances(ui, f, true);
     if (F.cjk >= 0) cui_font_add_fallback(ui, f, F.cjk);
     int i = F.nchosen++;
-    snprintf(F.chosen[i].path, sizeof F.chosen[i].path, "%s", path);
+    yc_snprintf(F.chosen[i].path, sizeof F.chosen[i].path, "%s", path);
     F.chosen[i].face = face;
     F.chosen[i].font = f;
     int upm, xh, ch;
@@ -239,7 +239,7 @@ int ui_fonts_use(cui_ctx *ui, int slot, const char *family, const char *path, in
             return F.status[slot] = busy || n == 0 ? UI_FONT_PENDING : UI_FONT_MISSING;
         }
         i = load_chosen(ui, fam->path, fam->face, NULL, &full);
-        if (i >= 0 && found) { snprintf(found, found_cap, "%s", fam->path); *found_face = fam->face; }
+        if (i >= 0 && found) { yc_snprintf(found, found_cap, "%s", fam->path); *found_face = fam->face; }
     }
     if (i < 0) { put_font(ui, slot, -1); return F.status[slot] = full ? UI_FONT_FULL : UI_FONT_MISSING; }
     put_font(ui, slot, i);

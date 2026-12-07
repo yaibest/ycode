@@ -135,11 +135,11 @@ char *yc_git_worktrees(const char *repo) {
         if (nl) *nl = 0;
         if (!strncmp(line, "worktree ", 9)) {
             const char *p = line + 9;
-            snprintf(raw, sizeof raw, "%s", p);   /* (as git has it: compared with the toplevel, also git's) */
-            if (nreal && !strncmp(p, ours_real, nreal) && p[nreal] == '/') snprintf(path, sizeof path, "%s%s", ours, p + nreal);
-            else snprintf(path, sizeof path, "%s", p);
+            yc_snprintf(raw, sizeof raw, "%s", p);   /* (as git has it: compared with the toplevel, also git's) */
+            if (nreal && !strncmp(p, ours_real, nreal) && p[nreal] == '/') yc_snprintf(path, sizeof path, "%s%s", ours, p + nreal);
+            else yc_snprintf(path, sizeof path, "%s", p);
         }
-        else if (!strncmp(line, "branch refs/heads/", 18)) snprintf(branch, sizeof branch, "%s", line + 18);
+        else if (!strncmp(line, "branch refs/heads/", 18)) yc_snprintf(branch, sizeof branch, "%s", line + 18);
         else if (!strncmp(line, "locked", 6)) locked = true;
         bool last = !nl || !nl[1];
         if ((!line[0] || last) && path[0]) {   /* path \t name \t branch \t current \t ahead (-1 unknown) \t changes (-1) \t locked \t ycode's */
@@ -150,7 +150,7 @@ char *yc_git_worktrees(const char *repo) {
             int ahead = -1;
             if (!current && branch[0] && detail) {   /* its commits not in this one's HEAD: 0 is merged */
                 char range[300];
-                snprintf(range, sizeof range, "HEAD..%s", branch);
+                yc_snprintf(range, sizeof range, "HEAD..%s", branch);
                 char *rv[] = { "git", "rev-list", "--count", range, NULL };
                 char *c = NULL;
                 if (yc_run(repo, rv, NULL, &c, 64) == 0 && c) ahead = atoi(c);

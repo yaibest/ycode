@@ -14,8 +14,8 @@ void copy_reference(void) {
     size_t a = sel_from(), b = sel_to();
     size_t l0 = yc_text_line_of(D.text, a) + 1, l1 = yc_text_line_of(D.text, b > a ? b - 1 : b) + 1;
     char ref[1100];
-    if (l0 == l1) snprintf(ref, sizeof ref, "%s:%zu", D.path, l0);
-    else snprintf(ref, sizeof ref, "%s:%zu-%zu", D.path, l0, l1);
+    if (l0 == l1) yc_snprintf(ref, sizeof ref, "%s:%zu", D.path, l0);
+    else yc_snprintf(ref, sizeof ref, "%s:%zu-%zu", D.path, l0, l1);
     cui_set_clipboard_text(D.ui, ref);
 }
 
@@ -52,10 +52,10 @@ void ask_agent(void) {
     size_t l0 = yc_text_line_of(D.text, a) + 1, l1 = yc_text_line_of(D.text, b > a ? b - 1 : b) + 1;
     char *code = yc_text_dup(D.text, a, b - a);
     char head[512];
-    if (l0 == l1) snprintf(head, sizeof head, "%s```%s:%zu\n", ui_draft(t)[0] ? "\n\n" : "", D.path ? D.path : "", l0);
-    else snprintf(head, sizeof head, "%s```%s:%zu-%zu\n", ui_draft(t)[0] ? "\n\n" : "", D.path ? D.path : "", l0, l1);
+    if (l0 == l1) yc_snprintf(head, sizeof head, "%s```%s:%zu\n", ui_draft(t)[0] ? "\n\n" : "", D.path ? D.path : "", l0);
+    else yc_snprintf(head, sizeof head, "%s```%s:%zu-%zu\n", ui_draft(t)[0] ? "\n\n" : "", D.path ? D.path : "", l0, l1);
     size_t used = strlen(ui_draft(t)), cap = UI_DRAFT_CAP;
-    int w = snprintf(ui_draft(t) + used, cap - used, "%s%s%s```\n", head, code, code[0] && code[strlen(code) - 1] == '\n' ? "" : "\n");
+    int w = yc_snprintf(ui_draft(t) + used, cap - used, "%s%s%s```\n", head, code, code[0] && code[strlen(code) - 1] == '\n' ? "" : "\n");
     if (w < 0 || (size_t)w >= cap - used) {   /* too long for the composer: nothing half added */
         ui_draft(t)[used] = 0;
         yc_replace(&M.toast_text, TR(editor_ask_too_long));
@@ -99,7 +99,7 @@ bool ed_fix_problems(void) {
             char *c = yc_text_dup(D.text, ls, len);
             size_t i = 0;
             while (c[i] == ' ' || c[i] == '\t') i++;
-            snprintf(code, sizeof code, "%s", c + i);
+            yc_snprintf(code, sizeof code, "%s", c + i);
             free(c);
         }
         char *row = yc_printf("- %s:%u: %s%s%s%s\n", D.path ? D.path : "", p->line + 1, ed_problem_text(p), code[0] ? "  `" : "", code, code[0] ? "`" : "");

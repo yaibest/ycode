@@ -36,12 +36,12 @@ static void decode(const char *blob) {
         const char *nl = strchr(l, '\n');
         size_t len = nl ? (size_t)(nl - l) : strlen(l);
         char line[1200];
-        snprintf(line, sizeof line, "%.*s", (int)(len < sizeof line ? len : sizeof line - 1), l);
+        yc_snprintf(line, sizeof line, "%.*s", (int)(len < sizeof line ? len : sizeof line - 1), l);
         char *tab = strchr(line, '\t');
         if (tab) {
             *tab++ = 0;
             if (!strcmp(line, "system")) P.mac = !strcmp(tab, "mac");
-            else if (!strcmp(line, "owner")) snprintf(P.owner, sizeof P.owner, "%s", tab);
+            else if (!strcmp(line, "owner")) yc_snprintf(P.owner, sizeof P.owner, "%s", tab);
             else if (!strcmp(line, "full")) P.full = atoi(tab);
         }
         l = nl ? nl + 1 : NULL;
@@ -78,7 +78,7 @@ static void owner_section(cui_ctx *ui) {
     char desc[600];
     kit_section(ui, TR(perms_group_owner)) {
         if (P.owner[0]) TRF(desc, sizeof desc, perms_owner_other_desc, TS("app", P.owner));
-        else snprintf(desc, sizeof desc, "%s", TR(perms_owner_self_desc));
+        else yc_snprintf(desc, sizeof desc, "%s", TR(perms_owner_self_desc));
         kit_setting_begin_ex(ui, "perms-owner", owner_name(), &(kit_setting_opts){ .description = desc });
         kit_setting_end(ui);
         if (!P.owner[0]) {   /* its own: the signature decides whether they last */
@@ -87,10 +87,10 @@ static void owner_section(cui_ctx *ui) {
             static bool signed_read;
             char label[300];
             if (!signed_read) { sign = yc_perm_signature(who, sizeof who); signed_read = true; }
-            if (sign == YC_SIGN_DEVID) snprintf(label, sizeof label, "%s", TR(perms_sign_devid));
+            if (sign == YC_SIGN_DEVID) yc_snprintf(label, sizeof label, "%s", TR(perms_sign_devid));
             else if (sign == YC_SIGN_CERT) TRF(label, sizeof label, perms_sign_cert, TS("who", who));
-            else if (sign == YC_SIGN_ADHOC) snprintf(label, sizeof label, "%s", TR(perms_sign_adhoc));
-            else snprintf(label, sizeof label, "%s", TR(perms_sign_none));
+            else if (sign == YC_SIGN_ADHOC) yc_snprintf(label, sizeof label, "%s", TR(perms_sign_adhoc));
+            else yc_snprintf(label, sizeof label, "%s", TR(perms_sign_none));
             bool stable = sign == YC_SIGN_DEVID || sign == YC_SIGN_CERT;
             kit_setting_begin_ex(ui, "perms-signature", TR(perms_signature),
                                  &(kit_setting_opts){ .description = stable ? TR(perms_sign_stable_desc) : TR(perms_sign_adhoc_desc) });
@@ -125,7 +125,7 @@ static void dev_section(cui_ctx *ui) {
     kit_section(ui, TR(perms_group_dev)) {
         for (int i = 0; i < 3; i++) {
             if (rows[i].app) yc_tr_fmt(desc, sizeof desc, rows[i].desc, 1, (const yc_targ[]){ TS("app", owner_name()) });
-            else snprintf(desc, sizeof desc, "%s", yc_tr(rows[i].desc));
+            else yc_snprintf(desc, sizeof desc, "%s", yc_tr(rows[i].desc));
             kit_setting_begin_ex(ui, rows[i].id, yc_tr(rows[i].label), &(kit_setting_opts){ .description = desc });
             cui_row(ui, .gap = 10, .align = CUI_ALIGN_CENTER) {
                 kit_text(ui, TR(perms_cannot_tell), .tone = KIT_TONE_MUTED, .nowrap = true);
@@ -183,6 +183,6 @@ void ui_permissions_page(cui_ctx *ui) {
 bool ui_permissions_test_state(int *full, char *owner, size_t cap) {
     if (!P.ready) return false;
     *full = P.full;
-    snprintf(owner, cap, "%s", P.owner);
+    yc_snprintf(owner, cap, "%s", P.owner);
     return true;
 }

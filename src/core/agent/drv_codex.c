@@ -79,10 +79,10 @@ static void limits_take(yc_thread *t, yyjson_val *rl, bool sparse) {
         if (!s->win[k].on) continue;
         int mins = s->win[k].mins, used = s->win[k].used, resets = s->win[k].resets;
         char name[24];
-        if (mins == 10080) snprintf(name, sizeof name, "week");
-        else if (mins >= 1440 && mins % 1440 == 0) snprintf(name, sizeof name, "%dd", mins / 1440);
-        else if (mins >= 60) snprintf(name, sizeof name, "%dh", mins / 60);
-        else snprintf(name, sizeof name, "%s", sides[k]);
+        if (mins == 10080) yc_snprintf(name, sizeof name, "week");
+        else if (mins >= 1440 && mins % 1440 == 0) yc_snprintf(name, sizeof name, "%dd", mins / 1440);
+        else if (mins >= 60) yc_snprintf(name, sizeof name, "%dh", mins / 60);
+        else yc_snprintf(name, sizeof name, "%s", sides[k]);
         yyjson_mut_val *o = yyjson_mut_obj(d);
         yyjson_mut_obj_add_strcpy(d, o, "name", name);
         yyjson_mut_obj_add_int(d, o, "used", used > 100 ? 100 : used);
@@ -240,7 +240,7 @@ static const char *skill_path(cx_sess *s, const char *name, size_t n, char *out,
     const char *found = NULL;
     yyjson_arr_foreach(yyjson_doc_get_root(d), i, k, x) {
         const char *sn = yc_jstr(x, "name"), *path = yc_jstr(x, "path");
-        if (sn && path && strlen(sn) == n && !strncmp(sn, name, n)) { snprintf(out, cap, "%s", path); found = out; break; }
+        if (sn && path && strlen(sn) == n && !strncmp(sn, name, n)) { yc_snprintf(out, cap, "%s", path); found = out; break; }
     }
     yyjson_doc_free(d);
     return found;
@@ -435,7 +435,7 @@ static void report_background(yc_thread *t) {
     yc_buf b = { 0 };
     for (int i = 0; i < s->nrun; i++) {
         char line[YC_BG_WHAT + 96];
-        snprintf(line, sizeof line, "%.40s\tshell\t%.*s\ts\t\n", s->run[i].id, YC_BG_WHAT, s->run[i].what ? s->run[i].what : "");   /* s: stoppable */
+        yc_snprintf(line, sizeof line, "%.40s\tshell\t%.*s\ts\t\n", s->run[i].id, s->run[i].what ? (int)yc_utf8_cut(s->run[i].what, strlen(s->run[i].what), YC_BG_WHAT) : 0, s->run[i].what ? s->run[i].what : "");   /* s: stoppable */
         yc_buf_puts(&b, line);
     }
     yc_ev_background(t, b.p);
@@ -1024,7 +1024,7 @@ static void on_agent_exit(yc_rpc *r, int64_t status, const char *tail, void *u) 
     free_sess(s);
     if (CORE.quitting || (t->status != TH_RUNNING && t->status != TH_STARTING)) return;
     char code[24], *more = tail && *tail ? yc_printf("\n\n%s", tail) : NULL;
-    snprintf(code, sizeof code, "%lld", (long long)status);
+    yc_snprintf(code, sizeof code, "%lld", (long long)status);
     char *e = yc_t("core-agent-exited", code, more ? more : "");
     free(more);
     if (tail && strstr(tail, "wire_api = \"chat\"")) {   /* codex 0.172 refuses it before anything starts: say what to change */

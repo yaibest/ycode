@@ -232,8 +232,8 @@ static void copy_included(wt_job *j, const char *src) {
     free(list);
     free(text);
     char a[16], b[16];
-    snprintf(a, sizeof a, "%d", copied);
-    snprintf(b, sizeof b, "%d", skipped + failed + (cut ? 1 : 0));
+    yc_snprintf(a, sizeof a, "%d", copied);
+    yc_snprintf(b, sizeof b, "%d", skipped + failed + (cut ? 1 : 0));
     if (skipped || failed || cut) j->copied = yc_t("core-worktree-copied-some", a, b);
     else if (copied && text) j->copied = yc_t("core-worktree-copied", a, NULL);
     if (env_seen) { char *e = yc_t("core-worktree-env-hint", NULL, NULL); if (j->copied) { char *both = yc_printf("%s\n%s", j->copied, e); free(j->copied); free(e); j->copied = both; } else j->copied = e; }
@@ -423,7 +423,7 @@ static int conflicted(const char *dir, char **names) {
     int k = 0;
     for (size_t at = 0; at < n; at += strlen(out + at) + 1, k++)
         if (k < BACK_LIST_MAX) { yc_buf_puts(&b, out + at); yc_buf_puts(&b, "\n"); }
-    if (k > BACK_LIST_MAX) { char more[48]; snprintf(more, sizeof more, "(%d more)\n", k - BACK_LIST_MAX); yc_buf_puts(&b, more); }
+    if (k > BACK_LIST_MAX) { char more[48]; yc_snprintf(more, sizeof more, "(%d more)\n", k - BACK_LIST_MAX); yc_buf_puts(&b, more); }
     free(out);
     *names = yc_buf_take(&b);
     yc_buf_free(&b);
@@ -459,7 +459,7 @@ static void back_work(void *u) {
             int k = conflicted(j->repo, &names);
             char *reset[] = { "git", "reset", "-q", "--merge", NULL };   /* nothing half merged left in the folder */
             yc_run(j->repo, reset, NULL, NULL, 0);
-            snprintf(count, sizeof count, "%d", k);
+            yc_snprintf(count, sizeof count, "%d", k);
             j->note = k ? yc_t("core-wt-apply-conflicts", count, names ? names : "") : yc_t("core-git-op-failed", "merge --squash", out ? out : "");
         } else { j->ok = true; j->note = yc_strdup(YC_T("core-wt-applied")); }
         if (snap) { char *del[] = { "git", "update-ref", "-d", j->snap_ref, NULL }; yc_run(j->repo, del, NULL, NULL, 0); }
@@ -486,7 +486,7 @@ static void back_work(void *u) {
     int rc = yc_run_merged(j->path, merge, &out, 256u << 10);
     if (rc != 0) {
         int k = conflicted(j->path, &names);
-        snprintf(count, sizeof count, "%d", k);
+        yc_snprintf(count, sizeof count, "%d", k);
         if (k) { j->merging = true; j->conflicts = k; j->note = yc_t("core-wt-update-conflicts", count, names ? names : ""); }
         else j->note = yc_t("core-git-op-failed", "merge", out ? out : "");
     } else { j->ok = true; j->note = yc_strdup(out && strstr(out, "Already up to date") ? YC_T("core-wt-up-to-date") : YC_T("core-wt-updated")); }
@@ -831,13 +831,13 @@ char *yc_res_wtsummary(const char *root, yc_rkey key, const char *extra, size_t 
     char base_buf[64] = "", ref_buf[256] = "";
     if (tab) {
         const char *t2 = strchr(tab + 1, '\t');
-        snprintf(base_buf, sizeof base_buf, "%.*s", (int)(t2 ? t2 - tab - 1 : (long)strlen(tab + 1)), tab + 1);
-        if (t2) snprintf(ref_buf, sizeof ref_buf, "%s", t2 + 1);
+        yc_snprintf(base_buf, sizeof base_buf, "%.*s", (int)(t2 ? t2 - tab - 1 : (long)strlen(tab + 1)), tab + 1);
+        if (t2) yc_snprintf(ref_buf, sizeof ref_buf, "%s", t2 + 1);
     }
     const char *base = base_buf[0] ? base_buf : NULL, *base_ref = ref_buf[0] ? ref_buf : NULL;
     yc_buf b = { 0 };
     char line[160];
-    snprintf(line, sizeof line, "deletable\t%d\n", deletable);
+    yc_snprintf(line, sizeof line, "deletable\t%d\n", deletable);
     yc_buf_puts(&b, line);
     char *st = NULL;
     size_t sn = 0;
@@ -854,7 +854,7 @@ char *yc_res_wtsummary(const char *root, yc_rkey key, const char *extra, size_t 
         if (rename && i < sn) i += strnlen(st + i, sn - i) + 1;
     }
     free(st);
-    snprintf(line, sizeof line, "changed\t%d\n", changed);
+    yc_snprintf(line, sizeof line, "changed\t%d\n", changed);
     yc_buf_puts(&b, line);
     int ahead = 0;
     if (base) {
@@ -864,7 +864,7 @@ char *yc_res_wtsummary(const char *root, yc_rkey key, const char *extra, size_t 
         free(cnt);
         free(range);
     }
-    snprintf(line, sizeof line, "ahead\t%d\n", ahead);
+    yc_snprintf(line, sizeof line, "ahead\t%d\n", ahead);
     yc_buf_puts(&b, line);
     /* step 5: commits of its base it does not have; whether merging them would conflict (git 2.38's merge-tree;
      * older: -1, not said) */
@@ -885,7 +885,7 @@ char *yc_res_wtsummary(const char *root, yc_rkey key, const char *extra, size_t 
         }
         free(mo);
     }
-    snprintf(line, sizeof line, "behind\t%d\nconflicts\t%d\n", behind, conflicts);
+    yc_snprintf(line, sizeof line, "behind\t%d\nconflicts\t%d\n", behind, conflicts);
     yc_buf_puts(&b, line);
     char *ig = NULL;
     size_t gn = 0;
@@ -909,7 +909,7 @@ char *yc_res_wtsummary(const char *root, yc_rkey key, const char *extra, size_t 
         i += len + 1;
     }
     free(ig);
-    snprintf(line, sizeof line, "ignored\t%d\t%lld\n", nig, bytes);
+    yc_snprintf(line, sizeof line, "ignored\t%d\t%lld\n", nig, bytes);
     yc_buf_puts(&b, line);
     if (names.len) yc_buf_append(&b, names.p, names.len);
     yc_buf_free(&names);

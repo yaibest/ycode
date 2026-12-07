@@ -47,7 +47,7 @@ int yc_check_refs(const char *root, const char *rel, const char *text, size_t le
         bool there = true;
         const char *anchor = NULL;
         char target[512];
-        snprintf(target, sizeof target, "%s", r->target);
+        yc_snprintf(target, sizeof target, "%s", r->target);
         if (r->kind == YC_REF_FILE) { char *p = yc_printf("%s/%s", dir, target); there = yc_file_exists(p); free(p); }
         else if (r->kind == YC_REF_MODULE) there = candidate_there(YC_PATH_MODULE, dir, target);
         else if (r->kind == YC_REF_PYMOD) there = candidate_there(YC_PATH_PYMOD, dir, target);
@@ -70,7 +70,7 @@ int yc_check_refs(const char *root, const char *rel, const char *text, size_t le
                     yc_problem *q = &out[n++];
                     memset(q, 0, sizeof *q);
                     q->line = r->line; q->col = r->col; q->len = r->len; q->level = YC_PROB_WARNING; q->rule = YC_RULE_MISSING_ANCHOR;
-                    snprintf(q->arg, sizeof q->arg, "#%s", anchor);
+                    yc_snprintf(q->arg, sizeof q->arg, "#%s", anchor);
                 }
                 free(mt);
             }
@@ -80,7 +80,7 @@ int yc_check_refs(const char *root, const char *rel, const char *text, size_t le
             yc_problem *q = &out[n++];
             memset(q, 0, sizeof *q);
             q->line = r->line; q->col = r->col; q->len = r->len; q->level = YC_PROB_WARNING; q->rule = YC_RULE_MISSING_FILE;
-            snprintf(q->arg, sizeof q->arg, "%s", r->target);
+            yc_snprintf(q->arg, sizeof q->arg, "%s", r->target);
         }
     }
     free(dir);

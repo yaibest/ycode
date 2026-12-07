@@ -25,8 +25,8 @@ static void paint_bar(cui_ctx *ui, cui_rect r, void *user) {   /* a 6 high track
 }
 
 static void window_name(const char *name, char *out, size_t cap) {
-    if (!strcmp(name, "5h")) snprintf(out, cap, "%s", TR(usage_window_5h));
-    else if (!strcmp(name, "week")) snprintf(out, cap, "%s", TR(usage_window_week));
+    if (!strcmp(name, "5h")) yc_snprintf(out, cap, "%s", TR(usage_window_5h));
+    else if (!strcmp(name, "week")) yc_snprintf(out, cap, "%s", TR(usage_window_week));
     else TRF(out, cap, usage_window_other, TS("name", name));
 }
 
@@ -59,7 +59,7 @@ static void window_row(cui_ctx *ui, yyjson_val *w, int k) {
     char title[64], desc[96], pct[16];
     window_name(yyjson_get_str(yyjson_obj_get(w, "name")), title, sizeof title);
     reset_text((long long)yyjson_get_sint(yyjson_obj_get(w, "resets")), desc, sizeof desc);
-    snprintf(pct, sizeof pct, "%d%%", used);
+    yc_snprintf(pct, sizeof pct, "%d%%", used);
     cui_push_id_int(ui, k);
     kit_setting_begin_ex(ui, "window", title, &(kit_setting_opts){ .description = desc[0] ? desc : NULL });
     cui_row(ui, .gap = 10, .align = CUI_ALIGN_CENTER) {
@@ -83,7 +83,7 @@ void ui_usage_page(cui_ctx *ui) {
         const ui_agent *ag = &M.agents[a];
         if (!ag->driver || (strcmp(ag->driver, "claude") && strcmp(ag->driver, "codex")) || ag->disabled || !ag->available) continue;   /* (not installed: not listed) */
         char key[96];
-        snprintf(key, sizeof key, "limits:%s", ag->id);
+        yc_snprintf(key, sizeof key, "limits:%s", ag->id);
         const ui_res *r = ui_res_use((yc_rkey){ RK_AGENTOPTS, 0, 0, key }, YC_PRIO_VISIBLE);
         shown_agents++;
         yyjson_doc *d = r && r->state == RS_READY && r->blob && r->n ? yyjson_read(r->blob, r->n, 0) : NULL;

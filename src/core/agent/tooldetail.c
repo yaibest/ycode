@@ -59,7 +59,7 @@ static void put_line(diff_out *d, char mark, const char *p, size_t n) {
 
 static void put_head(diff_out *d, int os, int oc, int ns, int nc) {
     char h[96];
-    int n = snprintf(h, sizeof h, "@@ -%d,%d +%d,%d @@\n", oc ? os + 1 : os, oc, nc ? ns + 1 : ns, nc);
+    int n = yc_snprintf(h, sizeof h, "@@ -%d,%d +%d,%d @@\n", oc ? os + 1 : os, oc, nc ? ns + 1 : ns, nc);
     d->whole += (size_t)n;
     if (d->cut || d->b.len + (size_t)n > YC_DETAIL_DIFF_MAX) { d->cut = true; return; }
     yc_buf_append(&d->b, h, (size_t)n);

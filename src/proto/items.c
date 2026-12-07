@@ -1,5 +1,6 @@
 /* Items' index, pages and cut outputs (items.h). Little endian, fixed widths. */
 #include "proto/items.h"
+#include "base/util.h"   /* yc_snprintf */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -35,7 +36,7 @@ char *yc_out_cut(const char *s, size_t n) {
     size_t h = head_end(s, YC_OUT_HEAD), t = tail_start(s, n, n - YC_OUT_TAIL);
     if (t < h) t = h;
     char mid[96];
-    snprintf(mid, sizeof mid, "%s\xe2\x8b\xaf %zu bytes not shown \xe2\x8b\xaf\n", h && s[h - 1] != '\n' ? "\n" : "", t - h);
+    yc_snprintf(mid, sizeof mid, "%s\xe2\x8b\xaf %zu bytes not shown \xe2\x8b\xaf\n", h && s[h - 1] != '\n' ? "\n" : "", t - h);
     size_t m = strlen(mid);
     char *out = malloc(h + m + (n - t) + 1);
     if (!out) abort();
@@ -122,8 +123,8 @@ uint32_t yc_count_lines(const char *s, size_t n) {
 void yc_review_put(char *out, size_t cap, const yc_review *r) {
     if (!cap) return;
     if (!r || r->turn <= 0) { out[0] = 0; return; }
-    if (r->problems > 0) snprintf(out, cap, "%d %d %d %d %d", r->turn, r->files, r->added, r->removed, r->problems);
-    else snprintf(out, cap, "%d %d %d %d", r->turn, r->files, r->added, r->removed);
+    if (r->problems > 0) yc_snprintf(out, cap, "%d %d %d %d %d", r->turn, r->files, r->added, r->removed, r->problems);
+    else yc_snprintf(out, cap, "%d %d %d %d", r->turn, r->files, r->added, r->removed);
 }
 
 bool yc_review_get(const char *s, yc_review *r) {

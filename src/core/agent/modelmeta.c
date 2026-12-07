@@ -69,7 +69,7 @@ static void take_options(yc_meta_model *x, yyjson_val *opts) {
                 bool seen = false;
                 for (int q = 0; q < x->nefforts; q++) seen |= !strcmp(x->efforts[q], s);
                 if (seen) continue;
-                snprintf(x->efforts[x->nefforts++], sizeof x->efforts[0], "%s", s);
+                yc_snprintf(x->efforts[x->nefforts++], sizeof x->efforts[0], "%s", s);
             }
             if (x->nefforts) x->kind = YC_META_EFFORT_LEVELS;
         } else if (!strcmp(type, "toggle")) {

@@ -135,9 +135,9 @@ static void send(int p) {
         free(text);
         return;
     }
-    if (d->kind == PREF_SWITCH) snprintf(json, sizeof json, "%s", v ? "true" : "false");
-    else if (d->kind == PREF_CHOICE) snprintf(json, sizeof json, "\"%s\"", d->values[v]);
-    else snprintf(json, sizeof json, "%d", v);
+    if (d->kind == PREF_SWITCH) yc_snprintf(json, sizeof json, "%s", v ? "true" : "false");
+    else if (d->kind == PREF_CHOICE) yc_snprintf(json, sizeof json, "\"%s\"", d->values[v]);
+    else yc_snprintf(json, sizeof json, "%d", v);
     ui_cmd(CMD_SETTINGS_SET, 0, 0, d->key, v == d->dflt ? NULL : json, 0, ++S.sent);
 }
 
@@ -171,8 +171,8 @@ void ui_pref_set_font(int p, const char *family, const char *path, int face) {
     if (!family) family = "";
     if (!path) path = "";
     if (!strcmp(f->family, family) && !strcmp(f->path, path) && f->face == face) return;
-    snprintf(f->family, sizeof f->family, "%s", family);
-    snprintf(f->path, sizeof f->path, "%s", family[0] ? path : "");
+    yc_snprintf(f->family, sizeof f->family, "%s", family);
+    yc_snprintf(f->path, sizeof f->path, "%s", family[0] ? path : "");
     f->face = family[0] ? face : 0;
     S.value[p] = family[0] != 0;
     S.font_ver[p]++;
@@ -185,8 +185,8 @@ static void read_font(int p, yyjson_val *v) {
     const char *family = yyjson_get_str(yyjson_obj_get(v, "family")), *path = yyjson_get_str(yyjson_obj_get(v, "path"));
     yyjson_val *face = yyjson_obj_get(v, "face");
     if (yyjson_is_obj(v) && family && strlen(family) < sizeof f.family) {
-        snprintf(f.family, sizeof f.family, "%s", family);
-        if (path && strlen(path) < sizeof f.path) snprintf(f.path, sizeof f.path, "%s", path);
+        yc_snprintf(f.family, sizeof f.family, "%s", family);
+        if (path && strlen(path) < sizeof f.path) yc_snprintf(f.path, sizeof f.path, "%s", path);
         if (yyjson_is_int(face) && yyjson_get_sint(face) >= 0 && yyjson_get_sint(face) < 256) f.face = (int)yyjson_get_sint(face);
     }
     if (strcmp(f.family, S.font[p].family) || strcmp(f.path, S.font[p].path) || f.face != S.font[p].face) {
@@ -217,13 +217,13 @@ bool ui_settings_loaded(void) { return S.loaded; }
 static char theme_id[2][64];
 const char *ui_pref_theme(bool dark) { return theme_id[dark]; }
 void ui_pref_set_theme(bool dark, const char *id) {
-    snprintf(theme_id[dark], sizeof theme_id[dark], "%s", id ? id : "");
+    yc_snprintf(theme_id[dark], sizeof theme_id[dark], "%s", id ? id : "");
     char json[96];
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *v = yyjson_mut_strcpy(d, theme_id[dark]);
     yyjson_mut_doc_set_root(d, v);
     char *w = yyjson_mut_write(d, 0, NULL);
-    snprintf(json, sizeof json, "%s", w ? w : "\"\"");
+    yc_snprintf(json, sizeof json, "%s", w ? w : "\"\"");
     free(w);
     yyjson_mut_doc_free(d);
     ui_pref_set_json(dark ? "ui.themeDark" : "ui.themeLight", theme_id[dark][0] ? json : NULL);
@@ -242,7 +242,7 @@ const char *ui_pref_text(int which) { return which >= 0 && which < PREF_TEXTS ? 
 
 void ui_pref_set_text(int which, const char *value) {
     if (which < 0 || which >= PREF_TEXTS) return;
-    snprintf(text_val[which], sizeof text_val[which], "%s", value ? value : "");
+    yc_snprintf(text_val[which], sizeof text_val[which], "%s", value ? value : "");
     if (!text_val[which][0]) { ui_pref_set_json(text_keys[which], NULL); return; }
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
     yyjson_mut_doc_set_root(d, yyjson_mut_strcpy(d, text_val[which]));
@@ -265,11 +265,11 @@ void ui_settings_received(const char *json, int seq) {
     }
     for (int dk = 0; dk < 2; dk++) {   /* S6: the themes chosen */
         const char *id = yyjson_is_obj(root) ? yyjson_get_str(yyjson_obj_get(root, dk ? "ui.themeDark" : "ui.themeLight")) : NULL;
-        snprintf(theme_id[dk], sizeof theme_id[dk], "%s", id ? id : "");
+        yc_snprintf(theme_id[dk], sizeof theme_id[dk], "%s", id ? id : "");
     }
     for (int k = 0; k < PREF_TEXTS; k++) {   /* worktree step 3's texts */
         const char *v = yyjson_is_obj(root) ? yyjson_get_str(yyjson_obj_get(root, text_keys[k])) : NULL;
-        snprintf(text_val[k], sizeof text_val[k], "%s", v ? v : "");
+        yc_snprintf(text_val[k], sizeof text_val[k], "%s", v ? v : "");
     }
     yyjson_val *kb = yyjson_is_obj(root) ? yyjson_obj_get(root, "keys.bindings") : NULL;   /* F4: the person's shortcuts */
     size_t kn = 0;

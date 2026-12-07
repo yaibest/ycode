@@ -4,6 +4,7 @@
  * one before. excludes, axisFormat, todayMarker and the like are skipped. Names in a column at the left,
  * bars on a time axis whose ticks are picked to fit. Times are in days. */
 #include "diagram/kinds.h"
+#include "base/util.h"   /* yc_snprintf */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -253,9 +254,9 @@ bool yc_dg_gantt(const char *code, size_t n, yc_dmeasure measure, void *user, yc
         long yy, mm, dd;
         civil_of((long)floor(t), &yy, &mm, &dd);
         double frac = t - floor(t);
-        if (step < 1) snprintf(buf, sizeof buf, "%02d:%02d", (int)(frac * 24), (int)(fmod(frac * 1440, 60)));
-        else if (span > 400) snprintf(buf, sizeof buf, "%04ld-%02ld", yy, mm);
-        else snprintf(buf, sizeof buf, "%02ld-%02ld", mm, dd);
+        if (step < 1) yc_snprintf(buf, sizeof buf, "%02d:%02d", (int)(frac * 24), (int)(fmod(frac * 1440, 60)));
+        else if (span > 400) yc_snprintf(buf, sizeof buf, "%04ld-%02ld", yy, mm);
+        else yc_snprintf(buf, sizeof buf, "%02ld-%02ld", mm, dd);
         yc_ds_text(sc, gx - 40, bottom + 4, 80, 16, buf, (int)strlen(buf), YC_DT_SMALL, YC_DA_CENTER, YC_DC_TEXT_MUTED);
     }
     float P[4] = { x0, bottom, x0 + GT_WIDTH, bottom };

@@ -61,7 +61,7 @@ const char *yc_mcp_token(int64_t thread) {
     if (t->mcp_tok[0]) return t->mcp_tok;
     unsigned char r[16];
     if (uv_random(NULL, NULL, r, sizeof r, 0, NULL) != 0) return NULL;   /* no randomness: no tools rather than a guessable token */
-    for (int i = 0; i < 16; i++) snprintf(t->mcp_tok + i * 2, 3, "%02x", r[i]);
+    for (int i = 0; i < 16; i++) yc_snprintf(t->mcp_tok + i * 2, 3, "%02x", r[i]);
     return t->mcp_tok;
 }
 
@@ -101,7 +101,7 @@ static bool current_of(const char *json, char *out, size_t cap) {
     bool got = false;
     yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, o) {
         const char *c = yc_jstr(o, "category"), *v = yc_jstr(o, "currentValue");
-        if (c && v && !strcmp(c, "mode")) { snprintf(out, cap, "%s", v); got = true; break; }
+        if (c && v && !strcmp(c, "mode")) { yc_snprintf(out, cap, "%s", v); got = true; break; }
     }
     yyjson_doc_free(d);
     return got;
@@ -129,7 +129,7 @@ static char *child_choices(yc_thread *caller, const char *agent, const char *ask
     if (!current_of(caller->config_json, cap, sizeof cap) && caller->want_config) {   /* not reported yet: as chosen */
         yyjson_doc *d = yyjson_read(caller->want_config, strlen(caller->want_config), 0);
         const char *v = yc_jstr(yyjson_doc_get_root(d), "mode");
-        if (v) snprintf(cap, sizeof cap, "%s", v);
+        if (v) yc_snprintf(cap, sizeof cap, "%s", v);
         yyjson_doc_free(d);
     }
     int top = cap[0] && yc_mode_rank(cap) >= 0 ? yc_mode_rank(cap) : 1;   /* not known: asking for every change */
@@ -336,7 +336,7 @@ static char *last_reply(const yc_thread *t, bool *failed) {
         const yc_item *it = &t->items[i];
         if (it->kind == IT_ERROR) *failed = true;
         if ((it->kind == IT_TEXT || it->kind == IT_ERROR) && it->text.p) {
-            size_t n = it->text.len > 16384 ? 16384 : it->text.len;
+            size_t n = yc_utf8_cut(it->text.p, it->text.len, 16384);
             return yc_strndup(it->text.p, n);
         }
     }

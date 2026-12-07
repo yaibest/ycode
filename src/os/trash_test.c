@@ -11,7 +11,7 @@ int yc_trash_test(const char *path, char *err, size_t cap, int *r) {
     const char *dir = getenv("YCODE_TRASH_DIR");
     char fallback[4096];
     if ((!dir || !*dir) && getenv("YCODE_SELFTEST") && getenv("YCODE_DATA_DIR")) {   /* a self test that did not say: its data folder's, */
-        snprintf(fallback, sizeof fallback, "%s/test-trash", getenv("YCODE_DATA_DIR"));   /* never the user's own */
+        yc_snprintf(fallback, sizeof fallback, "%s/test-trash", getenv("YCODE_DATA_DIR"));   /* never the user's own */
         yc_mkdirs(fallback);
         dir = fallback;
     }
@@ -25,11 +25,11 @@ int yc_trash_test(const char *path, char *err, size_t cap, int *r) {
     char to[4096];
     *r = -1;
     for (int k = 0; k < 1000; k++) {
-        if (k) snprintf(to, sizeof to, "%s/%s %d", dir, base, k); else snprintf(to, sizeof to, "%s/%s", dir, base);
+        if (k) yc_snprintf(to, sizeof to, "%s/%s %d", dir, base, k); else yc_snprintf(to, sizeof to, "%s/%s", dir, base);
         FILE *f = fopen(to, "rb");   /* (taken: a file, or a folder on POSIX; rename refuses a folder in the way anyway) */
         if (f) { fclose(f); continue; }
         if (yc_rename(path, to)) { *r = 0; return 1; }
     }
-    if (err && cap) snprintf(err, cap, "could not move %s into %s", path, dir);
+    if (err && cap) yc_snprintf(err, cap, "could not move %s into %s", path, dir);
     return 1;
 }

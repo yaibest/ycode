@@ -28,12 +28,12 @@ void ed_indent_unit(char *out, size_t cap) {
     int found = yc_indent_detect(D.text);
     if (!found) {
         const char *unit = D.lang && D.lang->indent_unit ? D.lang->indent_unit : "    ";
-        snprintf(out, cap, "%s", unit);
+        yc_snprintf(out, cap, "%s", unit);
         return;
     }
-    if (found < 0) { snprintf(out, cap, "\t"); return; }
+    if (found < 0) { yc_snprintf(out, cap, "\t"); return; }
     if (found > 8) found = 8;
-    snprintf(out, cap, "%.*s", found, "        ");
+    yc_snprintf(out, cap, "%.*s", found, "        ");
 }
 
 void ed_type_text(const char *s, size_t n, int kind) {
@@ -107,7 +107,7 @@ void ed_newline(void) {
         replace(ls + e.end_from, e.end_len, "", 0, YC_EDIT_OTHER);
         return;
     }
-    if (e.split || e.close[0]) snprintf(tail, sizeof tail, "%s%s", head, e.close);   /* the closer's line, at the line's indent */
+    if (e.split || e.close[0]) yc_snprintf(tail, sizeof tail, "%s%s", head, e.close);   /* the closer's line, at the line's indent */
     if (e.indent) { char unit[16]; ed_indent_unit(unit, sizeof unit); strncat(head, unit, sizeof head - strlen(head) - 1); }
     strncat(head, e.prefix, sizeof head - strlen(head) - 1);
     size_t h = strlen(head), t = strlen(tail);
@@ -167,8 +167,8 @@ void ed_block_comment(void) {
         ed_edit_keep(from, hs, "", 0);
     } else {
         char h[16], f[16];
-        snprintf(h, sizeof h, "%s ", open);
-        snprintf(f, sizeof f, " %s", close);
+        yc_snprintf(h, sizeof h, "%s ", open);
+        yc_snprintf(f, sizeof f, " %s", close);
         ed_edit_keep(to, 0, f, strlen(f));
         ed_edit_keep(from, 0, h, strlen(h));
         if (D.caret == D.anchor) D.caret = D.anchor = to + strlen(h);   /* (no selection: after the text, inside the comment) */

@@ -53,7 +53,7 @@ void yc_skills_reported(const char *agent, char *lines) {
     if (at < 0) at = oldest;
     if (REP[at].lines && lines && !strcmp(REP[at].lines, lines) && !strcmp(REP[at].agent, agent)) { free(lines); REP[at].at = ++rep_tick; return; }   /* the same again */
     free(REP[at].lines);
-    snprintf(REP[at].agent, sizeof REP[at].agent, "%s", agent);
+    yc_snprintf(REP[at].agent, sizeof REP[at].agent, "%s", agent);
     REP[at].lines = lines;
     REP[at].at = ++rep_tick;
     yc_res_invalidate_kind(RK_SKILLS);
@@ -154,12 +154,12 @@ typedef struct { char name[96], desc[600], path[1024], target[1024]; char dirs[5
 
 static void join(char *list, size_t cap, const char *add) {   /* "a,b" + "b,c" -> "a,b,c" */
     char copy[256];
-    snprintf(copy, sizeof copy, "%s", add);
+    yc_snprintf(copy, sizeof copy, "%s", add);
     for (char *tok = strtok(copy, ","); tok; tok = strtok(NULL, ",")) {
         bool have = false;
         size_t tl = strlen(tok);
         for (const char *p = list; (p = strstr(p, tok)); p += tl) if ((p == list || p[-1] == ',') && (p[tl] == ',' || !p[tl])) { have = true; break; }
-        if (!have) { size_t n = strlen(list); snprintf(list + n, cap - n, "%s%s", n ? "," : "", tok); }
+        if (!have) { size_t n = strlen(list); yc_snprintf(list + n, cap - n, "%s%s", n ? "," : "", tok); }
     }
 }
 
@@ -174,13 +174,13 @@ char *yc_res_skills(const char *root, yc_rkey key, const char *extra, size_t *n,
         const char *end = strchr(ln, '\n');
         size_t len = end ? (size_t)(end - ln) : strlen(ln);
         char lineb[6000];   /* (the #off line: names joined) */
-        snprintf(lineb, sizeof lineb, "%.*s", (int)len, ln);
+        yc_snprintf(lineb, sizeof lineb, "%.*s", (int)len, ln);
         ln = end ? end + 1 : ln + len;
         char *t1 = strchr(lineb, '\t'), *t2 = t1 ? strchr(t1 + 1, '\t') : NULL;
         if (!t1 || !t2) continue;
         *t1 = *t2 = 0;
         const char *dir = lineb, *readers = t1 + 1, *kind = t2 + 1;
-        if (!strcmp(dir, "#off")) { snprintf(offs, sizeof offs, "\x1f%s\x1f", readers); continue; }
+        if (!strcmp(dir, "#off")) { yc_snprintf(offs, sizeof offs, "\x1f%s\x1f", readers); continue; }
         if (!strcmp(dir, "#rep")) {   /* an agent's own report: name, description, path, source, its own row or not */
             char *f[5] = { t2 + 1, NULL, NULL, NULL, NULL };   /* (the line buffer: cut in place) */
             for (int k = 1; k < 5; k++) { f[k] = f[k - 1] ? strchr(f[k - 1], '\x1f') : NULL; if (f[k]) *f[k]++ = 0; }
@@ -190,10 +190,10 @@ char *yc_res_skills(const char *root, yc_rkey key, const char *extra, size_t *n,
             if (at < 0 && f[4][0] == '1') {
                 if (nrows == YC_SKILLS_MAX) { more++; continue; }
                 at = nrows++;
-                snprintf(rows[at].name, sizeof rows[at].name, "%s", f[0]);
-                snprintf(rows[at].desc, sizeof rows[at].desc, "%s", f[1]);
-                snprintf(rows[at].path, sizeof rows[at].path, "%s", f[2]);
-                snprintf(rows[at].source, sizeof rows[at].source, "%s", f[3]);
+                yc_snprintf(rows[at].name, sizeof rows[at].name, "%s", f[0]);
+                yc_snprintf(rows[at].desc, sizeof rows[at].desc, "%s", f[1]);
+                yc_snprintf(rows[at].path, sizeof rows[at].path, "%s", f[2]);
+                yc_snprintf(rows[at].source, sizeof rows[at].source, "%s", f[3]);
             }
             if (at < 0) continue;   /* (a command of the user's or the project's: not a skill here) */
             join(rows[at].reported, sizeof rows[at].reported, readers);
@@ -206,7 +206,7 @@ char *yc_res_skills(const char *root, yc_rkey key, const char *extra, size_t *n,
             yyjson_doc *rd = rec ? yyjson_read(rec, rn, 0) : NULL;
             yyjson_val *k, *v;
             size_t ri, rmax;
-            if (yyjson_is_obj(yyjson_doc_get_root(rd))) yyjson_obj_foreach(yyjson_doc_get_root(rd), ri, rmax, k, v) if (ninstalled < 64) snprintf(installed_names[ninstalled++], 96, "%s", yyjson_get_str(k));
+            if (yyjson_is_obj(yyjson_doc_get_root(rd))) yyjson_obj_foreach(yyjson_doc_get_root(rd), ri, rmax, k, v) if (ninstalled < 64) yc_snprintf(installed_names[ninstalled++], 96, "%s", yyjson_get_str(k));
             yyjson_doc_free(rd);
             free(rec);
             continue;
@@ -229,19 +229,19 @@ char *yc_res_skills(const char *root, yc_rkey key, const char *extra, size_t *n,
                 else {
                     if (at < 0) {
                         at = nrows++;
-                        snprintf(rows[at].name, sizeof rows[at].name, "%s", name);
-                        snprintf(rows[at].desc, sizeof rows[at].desc, "%s", m.description);
-                        snprintf(rows[at].path, sizeof rows[at].path, "%s", path);
+                        yc_snprintf(rows[at].name, sizeof rows[at].name, "%s", name);
+                        yc_snprintf(rows[at].desc, sizeof rows[at].desc, "%s", m.description);
+                        yc_snprintf(rows[at].path, sizeof rows[at].path, "%s", path);
                         rows[at].no_model = m.no_model;
                     }
                     uv_fs_t lr;   /* a link (Claude's into the shared folder): where to */
                     if (uv_fs_readlink(NULL, &lr, path, NULL) == 0 && lr.ptr) {
                         rows[at].link = true;
-                        snprintf(rows[at].target, sizeof rows[at].target, "%s", (const char *)lr.ptr);
+                        yc_snprintf(rows[at].target, sizeof rows[at].target, "%s", (const char *)lr.ptr);
                     }
                     uv_fs_req_cleanup(&lr);
                     char dk[1100];
-                    snprintf(dk, sizeof dk, "%s", kind);
+                    yc_snprintf(dk, sizeof dk, "%s", kind);
                     join(rows[at].dirs, sizeof rows[at].dirs, dk);
                     join(rows[at].agents, sizeof rows[at].agents, readers);
                 }
@@ -270,7 +270,7 @@ char *yc_res_skills(const char *root, yc_rkey key, const char *extra, size_t *n,
         if (rows[i].source[0]) yyjson_mut_obj_add_strcpy(d, x, "source", rows[i].source);
         for (int k = 0; k < ninstalled; k++) if (!strcmp(installed_names[k], rows[i].name)) yyjson_mut_obj_add_bool(d, x, "ours", true);
         char key[100];
-        snprintf(key, sizeof key, "\x1f%s\x1f", rows[i].name);
+        yc_snprintf(key, sizeof key, "\x1f%s\x1f", rows[i].name);
         if (offs[0] && strstr(offs, key)) yyjson_mut_obj_add_bool(d, x, "off", true);
     }
     yyjson_mut_obj_add_int(d, o, "more", more);

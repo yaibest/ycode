@@ -7,6 +7,7 @@
  *            line comment continued (// #, a doc comment's * lines), an empty one ended; a Markdown list item, a quote,
  *            a task continued (a number one more), an empty one ended */
 #include "syntax/editing.h"
+#include "base/util.h"   /* yc_snprintf */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -101,23 +102,23 @@ static size_t md_marker(const char *line, size_t n, size_t i, char *next, size_t
     if (i < n && line[i] == '>') {   /* a quote ("> > " nested kept whole) */
         size_t k = i;
         while (k < n && (line[k] == '>' || line[k] == ' ')) k++;
-        snprintf(next, cap, "%.*s", (int)(k - i), line + i);
+        yc_snprintf(next, cap, "%.*s", (int)(k - i), line + i);
         return k - i;
     }
     if (i + 1 < n && strchr("-*+", line[i]) && line[i + 1] == ' ') {
         size_t k = i + 2;
         if (has_at(line, n, k, "[ ] ") || has_at(line, n, k, "[x] ") || has_at(line, n, k, "[X] ")) {
-            snprintf(next, cap, "%c [ ] ", line[i]);
+            yc_snprintf(next, cap, "%c [ ] ", line[i]);
             return k + 4 - i;
         }
-        snprintf(next, cap, "%c ", line[i]);
+        yc_snprintf(next, cap, "%c ", line[i]);
         return k - i;
     }
     size_t d = i;
     while (d < n && d - i < 9 && line[d] >= '0' && line[d] <= '9') d++;
     if (d > i && d + 1 < n && (line[d] == '.' || line[d] == ')') && line[d + 1] == ' ') {
         long v = strtol(line + i, NULL, 10);   /* (9 digits at most: no overflow) */
-        snprintf(next, cap, "%ld%c ", v + 1, line[d]);
+        yc_snprintf(next, cap, "%ld%c ", v + 1, line[d]);
         return d + 2 - i;
     }
     return 0;
@@ -138,7 +139,7 @@ void yc_enter_plan(const char *line, size_t n, size_t col, const yc_language *la
         size_t m = md_marker(line, n, ind, next, sizeof next);
         if (m && col >= ind + m) {
             if (ind + m >= n && after_empty) set_end(out, ind, m);   /* an empty item: the list ends */
-            else snprintf(out->prefix, sizeof out->prefix, "%s", next);
+            else yc_snprintf(out->prefix, sizeof out->prefix, "%s", next);
             return;
         }
         return;
@@ -153,16 +154,16 @@ void yc_enter_plan(const char *line, size_t n, size_t col, const yc_language *la
         bool closed_after = false;
         for (size_t k = col; k + 1 < n && !closed_after; k++) closed_after = line[k] == '*' && line[k + 1] == '/';
         if (has_at(line, n, ind, "/*") && !closed_after) {   /* a block or doc comment opened on this line */
-            snprintf(out->prefix, sizeof out->prefix, " * ");
+            yc_snprintf(out->prefix, sizeof out->prefix, " * ");
             bool open_only = b >= ind + 2 && b <= ind + 3 && (b == ind + 2 || line[ind + 2] == '*');
-            if (open_only && after_empty) snprintf(out->close, sizeof out->close, " */");
+            if (open_only && after_empty) yc_snprintf(out->close, sizeof out->close, " */");
             return;
         }
     }
     if (bc && !in_string && ind < n && line[ind] == '*' && !has_at(line, n, ind, "*/") && col > ind) {   /* a star line of a block comment */
         bool closes = false;
         for (size_t k = ind; k + 1 < n && !closes; k++) closes = line[k] == '*' && line[k + 1] == '/';
-        if (!closes) { snprintf(out->prefix, sizeof out->prefix, "* "); return; }
+        if (!closes) { yc_snprintf(out->prefix, sizeof out->prefix, "* "); return; }
     }
     if (comments && in_comment && lang && lang->line_comments) {
         for (const char *const *p = lang->line_comments; *p; p++) {
@@ -175,7 +176,7 @@ void yc_enter_plan(const char *line, size_t n, size_t col, const yc_language *la
             while (e < n && space(line[e]) && e - mark < 4) e++;
             if (e >= n && after_empty) { set_end(out, ind, n - ind); return; }   /* an empty comment line: ends */
             if (e - ind + 1 >= sizeof out->prefix) return;
-            snprintf(out->prefix, sizeof out->prefix, "%.*s%s", (int)(e - ind), line + ind, e == mark ? " " : "");
+            yc_snprintf(out->prefix, sizeof out->prefix, "%.*s%s", (int)(e - ind), line + ind, e == mark ? " " : "");
             return;
         }
     }

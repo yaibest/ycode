@@ -1,5 +1,6 @@
 /* The login shell's environment on disk (envfile.h). */
 #include "base/envfile.h"
+#include "base/util.h"   /* yc_snprintf */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -8,7 +9,7 @@
 
 void yc_envfile_write(yc_buf *b, const char *shell, long long now, char *const *list) {
     char t[32];
-    snprintf(t, sizeof t, "%lld", now);
+    yc_snprintf(t, sizeof t, "%lld", now);
     yc_buf_append(b, MAGIC, sizeof MAGIC);   /* (with its NUL) */
     yc_buf_append(b, shell ? shell : "", (shell ? strlen(shell) : 0) + (shell ? 1 : 0));
     if (!shell) yc_buf_append(b, "", 1);

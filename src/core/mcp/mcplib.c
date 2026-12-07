@@ -39,7 +39,7 @@ static bool str_ok(yyjson_val *v) {
 static bool server_of(yyjson_val *o, const char *name, yc_mcp_server *s, const char **why) {
     memset(s, 0, sizeof *s);
     if (!yc_mcp_name_ok(name)) { *why = "core-mcp-bad-name"; return false; }
-    snprintf(s->name, sizeof s->name, "%s", name);
+    yc_snprintf(s->name, sizeof s->name, "%s", name);
     const char *type = yyjson_get_str(yyjson_obj_get(o, "transport"));
     if (!type) type = yyjson_get_str(yyjson_obj_get(o, "type"));
     yyjson_val *cmd = yyjson_obj_get(o, "command"), *url = yyjson_obj_get(o, "url");
@@ -120,7 +120,7 @@ bool yc_mcp_lib_parse(const char *json, size_t n, yc_mcp_lib *out, char **proble
             if (!nm || !yc_mcp_own_name_ok(nm) || out->noff[c] == YC_MCP_OWN_OFF_MAX) continue;
             bool dup = false;
             for (int k = 0; k < out->noff[c] && !dup; k++) dup = !strcmp(out->own_off[c][k], nm);
-            if (!dup) snprintf(out->own_off[c][out->noff[c]++], YC_MCP_NAME_MAX + 1, "%s", nm);
+            if (!dup) yc_snprintf(out->own_off[c][out->noff[c]++], YC_MCP_NAME_MAX + 1, "%s", nm);
         }
     }
     yyjson_doc_free(d);
@@ -164,7 +164,7 @@ int yc_mcp_codex_names(const char *toml, size_t n, char (*names)[YC_MCP_NAME_MAX
                 int dup = -1;
                 for (int x = 0; ok && x < k && dup < 0; x++) if (!strcmp(names[x], nm)) dup = x;
                 bool own_table = a < e && toml[a] == ']';   /* [mcp_servers.x], not [mcp_servers.x.env] */
-                if (ok && dup < 0) { if (http) http[k] = 0; snprintf(names[k++], YC_MCP_NAME_MAX + 1, "%s", nm); dup = k - 1; }
+                if (ok && dup < 0) { if (http) http[k] = 0; yc_snprintf(names[k++], YC_MCP_NAME_MAX + 1, "%s", nm); dup = k - 1; }
                 if (ok && own_table) cur = dup;
             }
         }
@@ -274,7 +274,7 @@ static int reply_of(yyjson_val *o, long long id, int *tools, char *err, size_t e
     }
     const char *m = yyjson_get_str(yyjson_obj_get(e, "message"));
     if (errcap) {
-        snprintf(err, errcap, "%s", m ? m : "error");
+        yc_snprintf(err, errcap, "%s", m ? m : "error");
         for (char *c = err; *c; c++) if ((unsigned char)*c < 0x20) *c = ' ';
     }
     return 0;

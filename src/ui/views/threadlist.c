@@ -162,14 +162,14 @@ void ui_delete_dialog(cui_ctx *ui) {
                 }
                 if (nig) {
                     char size[32];
-                    if (bytes >= (1 << 20)) snprintf(size, sizeof size, "%.1f MB", bytes / 1048576.0); else snprintf(size, sizeof size, "%lld KB", (bytes + 1023) / 1024);
+                    if (bytes >= (1 << 20)) yc_snprintf(size, sizeof size, "%.1f MB", bytes / 1048576.0); else yc_snprintf(size, sizeof size, "%lld KB", (bytes + 1023) / 1024);
                     TRF(line, sizeof line, threads_delete_ignored, TN("n", nig), TS("size", size));
                     kit_text(ui, line, .small = true, .tone = KIT_TONE_WARNING, .fill = true);
                     for (const char *q = names; q && *q;) {   /* the first few, as they are */
                         const char *nl = strchr(q, '\n');
                         size_t n = nl ? (size_t)(nl - q) : strlen(q);
                         char name[160];
-                        snprintf(name, sizeof name, "%.*s", (int)(n < sizeof name - 1 ? n : sizeof name - 1), q);
+                        yc_snprintf(name, sizeof name, "%.*s", (int)(n < sizeof name - 1 ? n : sizeof name - 1), q);
                         kit_text(ui, name, .small = true, .mono = true, .tone = KIT_TONE_MUTED, .nowrap = true, .fill = true);
                         q = nl ? nl + 1 : q + n;
                     }
@@ -208,7 +208,7 @@ void ui_thread_list_counts(int *wait, int *running, int *review) {
 void ui_ago(int64_t then, int64_t now, char *out, size_t cap) {   /* "now", "5m", "2h"... (shared: ui_internal.h) */
     long d = (long)(now - then);
     if (then <= 0) out[0] = 0;
-    else if (d < 60) snprintf(out, cap, "%s", TR(sidebar_ago_now));
+    else if (d < 60) yc_snprintf(out, cap, "%s", TR(sidebar_ago_now));
     else if (d < 3600) TRF(out, cap, sidebar_ago_minutes, TN("n", d / 60));
     else if (d < 86400) TRF(out, cap, sidebar_ago_hours, TN("n", d / 3600));
     else if (d < 7 * 86400) TRF(out, cap, sidebar_ago_days, TN("n", d / 86400));
@@ -365,7 +365,7 @@ static void paint_ask_button(cui_ctx *ui, cui_rect r, void *user) {
 static bool ask_button(cui_ctx *ui, const char *id, const char *label, bool primary, float *left) {
     ask_button_paint b;
     memset(&b, 0, sizeof b);
-    snprintf(b.label, sizeof b.label, "%s", label);
+    yc_snprintf(b.label, sizeof b.label, "%s", label);
     b.primary = primary;
     b.hovered = ui_hovering(ui, id);
     float w = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, b.label, -1).width + 16;
@@ -422,11 +422,11 @@ static void thread_row(cui_ctx *ui, ui_thread *t, int group, time_t now) {
     bool two = group == 0;
     row_paint rp;
     memset(&rp, 0, sizeof rp);
-    snprintf(rp.title, sizeof rp.title, "%s", t->title ? t->title : TR(common_thread));
+    yc_snprintf(rp.title, sizeof rp.title, "%s", t->title ? t->title : TR(common_thread));
     ui_ago(t->updated, now, rp.when, sizeof rp.when);
     if (t->sent_running) TRF(rp.when, sizeof rp.when, chat_sent_running, TN("n", t->sent_running));   /* J19: what it sent out */
     else if (t->sent_all) TRF(rp.when, sizeof rp.when, chat_sent_out, TN("n", t->sent_all));
-    snprintf(rp.agent, sizeof rp.agent, "%s", t->agent ? t->agent : "");
+    yc_snprintf(rp.agent, sizeof rp.agent, "%s", t->agent ? t->agent : "");
     const ui_role *role = t->role ? ui_role_find(t->role) : NULL;
     if (role) rp.role = *role;
     rp.running = !waiting(t) && (ui_thread_busy(t) || t->nbg || t->agents_running || (test_running && t->id == test_running));   /* background tasks: still running */
@@ -437,8 +437,8 @@ static void thread_row(cui_ctx *ui, ui_thread *t, int group, time_t now) {
     rp.review = !two && to_review(t);
     rp.review_problems = rp.review && t->review.problems > 0;
     if (rp.review) {
-        snprintf(rp.plus, sizeof rp.plus, "+%d", t->review.added);
-        snprintf(rp.minus, sizeof rp.minus, "\xe2\x88\x92%d", t->review.removed);
+        yc_snprintf(rp.plus, sizeof rp.plus, "+%d", t->review.added);
+        yc_snprintf(rp.minus, sizeof rp.minus, "\xe2\x88\x92%d", t->review.removed);
     }
     rp.two_lines = two;
     bool menu_open = cui_popover_is_open(ui, "ask-more-menu") || cui_popover_is_open(ui, "More-menu");
@@ -448,7 +448,7 @@ static void thread_row(cui_ctx *ui, ui_thread *t, int group, time_t now) {
         ui_project *pr = model_project(t->project);
         rp.color = pr ? ui_badge_color(pr) : 0;
         initials_of(pr ? pr->name : "", rp.initials);
-        snprintf(rp.ask, sizeof rp.ask, "%s", t->ask_title ? yc_tr_core_rot(t->ask_title) : "");
+        yc_snprintf(rp.ask, sizeof rp.ask, "%s", t->ask_title ? yc_tr_core_rot(t->ask_title) : "");
         if (ask_at.thread == t->id) rp.ask_right = ask_at.left;
         for (char *c = rp.ask; *c; c++) if (*c == '\n') *c = ' ';
     }
@@ -469,7 +469,7 @@ static void thread_row(cui_ctx *ui, ui_thread *t, int group, time_t now) {
         if (r.hovered && two && (t->ask_title || t->ask_detail)) {   /* the whole request */
             char tip[YC_ASK_DETAIL + 300];
             const char *detail = ui_ask_is_form(t) ? NULL : t->ask_detail;   /* questions: the first one's text (the title) */
-            snprintf(tip, sizeof tip, "%s%s%s", t->ask_title ? yc_tr_core_rot(t->ask_title) : "", detail ? "\n" : "", detail ? detail : "");
+            yc_snprintf(tip, sizeof tip, "%s%s%s", t->ask_title ? yc_tr_core_rot(t->ask_title) : "", detail ? "\n" : "", detail ? detail : "");
             kit_tooltip(ui, tip, UI_K_NONE);
         }
         kit_context_menu(ui, "thread-menu") { thread_menu(ui, t); }
@@ -518,11 +518,11 @@ static struct { int64_t project; cui_rect r; } hot_head, next_head;   /* a heade
 static float project_head(cui_ctx *ui, ui_project *pr, int count) {
     project_head_paint gp;
     memset(&gp, 0, sizeof gp);
-    snprintf(gp.name, sizeof gp.name, "%s", pr->name ? pr->name : "");
+    yc_snprintf(gp.name, sizeof gp.name, "%s", pr->name ? pr->name : "");
     initials_of(pr->name, gp.initials);
     gp.color = ui_badge_color(pr);
     gp.selected = draft_shown_project() == pr->id;
-    if (count) snprintf(gp.count, sizeof gp.count, "%d", count);
+    if (count) yc_snprintf(gp.count, sizeof gp.count, "%d", count);
     float fold = kit_fold_progress(ui, "fold", !pr->collapsed);
     gp.turn = fold;
     cui_vec2 m = cui_mouse_pos(ui);
@@ -599,15 +599,15 @@ static void bot_row(cui_ctx *ui, const ui_bot *b) {
     memset(&bp, 0, sizeof bp);
     const ui_role *r = b->role ? ui_role_find(b->role) : NULL;
     if (r) ui_role_kit_avatar(r, &bp.av);
-    else { ui_role tmp; memset(&tmp, 0, sizeof tmp); snprintf(tmp.id, sizeof tmp.id, "%lld", (long long)b->id); snprintf(tmp.name, sizeof tmp.name, "%s", b->name ? b->name : "?"); ui_role_kit_avatar(&tmp, &bp.av); }
-    snprintf(bp.name, sizeof bp.name, "%s", b->name ? b->name : "");
+    else { ui_role tmp; memset(&tmp, 0, sizeof tmp); yc_snprintf(tmp.id, sizeof tmp.id, "%lld", (long long)b->id); yc_snprintf(tmp.name, sizeof tmp.name, "%s", b->name ? b->name : "?"); ui_role_kit_avatar(&tmp, &bp.av); }
+    yc_snprintf(bp.name, sizeof bp.name, "%s", b->name ? b->name : "");
     int wait = b->waiting + b->mem_pending;
-    if (wait) snprintf(bp.badge, sizeof bp.badge, "%d", wait);
+    if (wait) yc_snprintf(bp.badge, sizeof bp.badge, "%d", wait);
     ui_thread *shown = ui_shown_thread();
     bp.selected = shown && shown->project == b->project;
     for (int i = 0; i < M.nthreads && !bp.running; i++) bp.running = M.threads[i]->project == b->project && ui_thread_busy(M.threads[i]);
     bp.paused = b->paused;
-    if (!bp.note[0] && ui_bot_auto(b)) snprintf(bp.note, sizeof bp.note, "%s", TR(bot_auto_badge));   /* J51: its auto mode on */
+    if (!bp.note[0] && ui_bot_auto(b)) yc_snprintf(bp.note, sizeof bp.note, "%s", TR(bot_auto_badge));   /* J51: its auto mode on */
     bp.hovered = ui_hovering(ui, "bot-row");
     if (ui_painted(ui, "bot-row", CUI_FILL, CUI_PX(BOT_ROW_H), paint_bot, &bp, sizeof bp).clicked) ui_bot_page_open(b->id);
     cui_pop_id(ui);
@@ -620,8 +620,8 @@ static void homeless_row(cui_ctx *ui, const ui_role *r) {
     bot_paint bp;
     memset(&bp, 0, sizeof bp);
     ui_role_kit_avatar(r, &bp.av);
-    snprintf(bp.name, sizeof bp.name, "%s", r->name);
-    snprintf(bp.note, sizeof bp.note, "%s", TR(threads_bot_not_started));
+    yc_snprintf(bp.name, sizeof bp.name, "%s", r->name);
+    yc_snprintf(bp.note, sizeof bp.note, "%s", TR(threads_bot_not_started));
     bp.paused = true;   /* (dim) */
     bp.hovered = ui_hovering(ui, "bot-row");
     if (ui_painted(ui, "bot-row", CUI_FILL, CUI_PX(BOT_ROW_H), paint_bot, &bp, sizeof bp).clicked) ui_bot_page_ask_home(r->id);
@@ -705,7 +705,7 @@ static void project_group(cui_ctx *ui, ui_project *pr, time_t now) {
             more_paint mp;
             memset(&mp, 0, sizeof mp);
             if (!count) TRF(mp.label, sizeof mp.label, sidebar_no_threads, TS("keys", ui_keys(UI_K_NEW_THREAD)));
-            else if (pr->show_all) snprintf(mp.label, sizeof mp.label, "%s", TR(threads_show_less));
+            else if (pr->show_all) yc_snprintf(mp.label, sizeof mp.label, "%s", TR(threads_show_less));
             else TRF(mp.label, sizeof mp.label, threads_show_more, TN("n", count - rows));
             mp.hovered = count && ui_hovering(ui, "more");
             if (ui_painted(ui, "more", CUI_FILL, CUI_PX(UI_TREE_ROW), paint_more, &mp, sizeof mp).clicked && count) pr->show_all = !pr->show_all;
@@ -721,7 +721,7 @@ static void side_group(cui_ctx *ui, const char *id, const char *title, bool *clo
     for (int i = 0; i < M.nthreads; i++) n += in(M.threads[i]) && listed(M.threads[i]);
     if (!n) return;
     char count[16];
-    snprintf(count, sizeof count, "%d", n);
+    yc_snprintf(count, sizeof count, "%d", n);
     float fold;
     if (kit_group(ui, id, !*closed, &fold, .title = title, .count = count, .box = KIT_NO_BOX, .chevron_x = 18) == KIT_HIT_ROW) *closed = !*closed;
     if (kit_fold_begin(ui, fold, !*closed, (float)n * UI_TREE_ROW)) {
@@ -737,7 +737,7 @@ static bool is_archived(const ui_thread *t) { return t->archived; }
 static char query[128];   /* the search over the list: titles and project names, archived ones too */
 static int found_built;   /* self test */
 int ui_thread_list_test_found(void) { return found_built; }
-void ui_thread_list_test_search(const char *q) { snprintf(query, sizeof query, "%s", q ? q : ""); }
+void ui_thread_list_test_search(const char *q) { yc_snprintf(query, sizeof query, "%s", q ? q : ""); }
 
 static bool icontains(const char *s, const char *q) {
     size_t n = strlen(q);
@@ -776,7 +776,7 @@ static int content_hits(cui_ctx *ui, time_t now) {
         const char *nl = strchr(line, '\n');
         size_t n = nl ? (size_t)(nl - line) : strlen(line);
         char row[600];
-        snprintf(row, sizeof row, "%.*s", (int)(n < sizeof row - 1 ? n : sizeof row - 1), line);
+        yc_snprintf(row, sizeof row, "%.*s", (int)(n < sizeof row - 1 ? n : sizeof row - 1), line);
         line = nl ? nl + 1 : NULL;
         char *t1 = strchr(row, '\t'), *t2 = t1 ? strchr(t1 + 1, '\t') : NULL;
         if (!t2) continue;
@@ -788,8 +788,8 @@ static int content_hits(cui_ctx *ui, time_t now) {
         cui_push_id_int(ui, k);
         hit_paint hp;
         memset(&hp, 0, sizeof hp);
-        snprintf(hp.title, sizeof hp.title, "%s", t->title ? t->title : "");
-        snprintf(hp.snip, sizeof hp.snip, "%s", t2 + 1);
+        yc_snprintf(hp.title, sizeof hp.title, "%s", t->title ? t->title : "");
+        yc_snprintf(hp.snip, sizeof hp.snip, "%s", t2 + 1);
         hp.hovered = ui_hovering(ui, "hit");
         bool clicked = ui_painted(ui, "hit", CUI_FILL, CUI_PX(40), paint_hit, &hp, sizeof hp).clicked || test_open_hit == k;
         if (hp.hovered) { cui_set_cursor(ui, CUI_CURSOR_HAND); kit_tooltip(ui, t2 + 1, UI_K_NONE); }
@@ -840,7 +840,7 @@ void ui_thread_list(cui_ctx *ui) {
         for (int i = 0; i < M.nthreads; i++) nwait += waiting(M.threads[i]) && listed(M.threads[i]);
         if (nwait) {   /* pinned on top, every project's */
             char n[16];
-            snprintf(n, sizeof n, "%d", nwait);
+            yc_snprintf(n, sizeof n, "%d", nwait);
             float fold;
             if (kit_group(ui, "waiting", !waiting_closed, &fold, .title = TR(threads_waiting), .count = n, .box = KIT_NO_BOX, .chevron_x = 18) == KIT_HIT_ROW)
                 waiting_closed = !waiting_closed;

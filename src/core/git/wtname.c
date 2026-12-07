@@ -37,6 +37,6 @@ void yc_wt_branch_name(const char *prefix, const char *message, int64_t thread, 
         for (size_t i = 0; i < len; i++) slug[n++] = (char)(w[i] >= 'A' && w[i] <= 'Z' ? w[i] + 32 : w[i]);
         slug[n] = 0;
     }
-    if (n) snprintf(out, cap, "%s%s-%lld", prefix, slug, (long long)thread);
-    else snprintf(out, cap, "%st%lld", prefix, (long long)thread);
+    if (n) yc_snprintf(out, cap, "%s%s-%lld", prefix, slug, (long long)thread);
+    else yc_snprintf(out, cap, "%st%lld", prefix, (long long)thread);
 }

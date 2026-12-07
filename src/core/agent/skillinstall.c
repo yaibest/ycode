@@ -182,7 +182,7 @@ static void stage_work(void *u) {
     yc_skillmd_parse(j->md, n, &m);
     const char *base = strrchr(j->source, '/');
     char guess[96];
-    snprintf(guess, sizeof guess, "%s", base ? base + 1 : j->source);
+    yc_snprintf(guess, sizeof guess, "%s", base ? base + 1 : j->source);
     size_t gl = strlen(guess);
     if (gl > 4 && !strcmp(guess + gl - 4, ".git")) guess[gl - 4] = 0;
     const char *name = m.name[0] ? m.name : guess;

@@ -53,7 +53,7 @@ static void add_here(const char *text, size_t n, int line, int col, int len) {
     while (lead < ln && (s[lead] == ' ' || s[lead] == '\t')) lead++;
     N.here = realloc(N.here, sizeof *N.here * (size_t)(N.nhere + 1));
     N.texts = realloc(N.texts, sizeof *N.texts * (size_t)(N.nhere + 1));
-    size_t keep = ln - lead > 200 ? 200 : ln - lead;
+    size_t keep = yc_utf8_cut(s + lead, ln - lead, 200);
     char *t = malloc(keep + 1);
     memcpy(t, s + lead, keep);
     t[keep] = 0;
@@ -83,7 +83,7 @@ void ui_nav_find(cui_ctx *ui, bool usages) {
     N.jumped = false;
     N.root = root;
     N.lang = lang;
-    snprintf(N.name, sizeof N.name, "%s", name);
+    yc_snprintf(N.name, sizeof N.name, "%s", name);
     if (usages) TRF(N.title, sizeof N.title, nav_usages_of, TS("name", name));
     else TRF(N.title, sizeof N.title, nav_definitions_of, TS("name", name));
 
@@ -113,7 +113,7 @@ void ui_nav_find(cui_ctx *ui, bool usages) {
     /* the project: the forms as one pattern, or the name as a whole word */
     int flags = YC_SEARCH_NAV | (ignore_case ? 0 : YC_SEARCH_CASE);
     char check[200];   /* the core checks each file's hits as Winc does: real definitions, real uses */
-    snprintf(check, sizeof check, "%s\t%s\t%s", usages ? "u" : "d", name, lang->id);
+    yc_snprintf(check, sizeof check, "%s\t%s\t%s", usages ? "u" : "d", name, lang->id);
     if (!usages) {
         char *q = yc_def_query(name, ignore_case);
         model_search_set(&N.key, root, flags | YC_SEARCH_REGEX, NULL, NULL, check, q);

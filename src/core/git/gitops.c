@@ -31,7 +31,7 @@ char *yc_git_failure(const char *repo, int rc) {
     if (r == YC_RUN_TIMEOUT || r == YC_RUN_CANCELLED) return yc_strdup(YC_ERR_TRANSIENT YC_T("core-git-timeout"));
     if (r == 128) return NULL;   /* not a repository */
     char code[16];
-    snprintf(code, sizeof code, "%d", rc);
+    yc_snprintf(code, sizeof code, "%d", rc);
     char *e = yc_printf(YC_T("core-git-failed") "\x1f%s", code);
     if (rc == YC_RUN_FAILED) { char *t = yc_printf(YC_ERR_TRANSIENT "%s", e); free(e); e = t; }   /* could not start (a moment's lack of something) */
     return e;
@@ -130,7 +130,7 @@ static char *show(const char *repo, const char *rev, const char *path) {
 static char *batch_file(const void *tag) {
     char dir[1024];
     size_t n = sizeof dir;
-    if (uv_os_tmpdir(dir, &n) != 0) snprintf(dir, sizeof dir, "/tmp");
+    if (uv_os_tmpdir(dir, &n) != 0) yc_snprintf(dir, sizeof dir, "/tmp");
     return yc_printf("%s/ycode-batch-%ld-%p.txt", dir, (long)uv_os_getpid(), tag);
 }
 
@@ -742,7 +742,7 @@ char *yc_git_remote_start(const char *repo, char **oid, char **branch, char **no
         free(out);
         long long days = when ? ((long long)time(NULL) - when) / 86400 : 0;
         char d[24];
-        snprintf(d, sizeof d, "%lld", days);
+        yc_snprintf(d, sizeof d, "%lld", days);
         *note = yc_t("core-worktree-not-fetched", *branch, d);
     }
     /* the remote's unless the local branch is ahead of it (its own commits not pushed) */
@@ -843,7 +843,7 @@ int yc_git_parse_blame(const char *out, size_t n, yc_buf *b) {
             lines++;
             if (cur == run_commit && fin == last_final + 1) run_count++;
             else {
-                if (run_commit >= 0) { char r[64]; snprintf(r, sizeof r, "r\t%ld\t%ld\t%d\n", run_first, run_count, run_commit); yc_buf_puts(&runs, r); }
+                if (run_commit >= 0) { char r[64]; yc_snprintf(r, sizeof r, "r\t%ld\t%ld\t%d\n", run_first, run_count, run_commit); yc_buf_puts(&runs, r); }
                 run_first = fin;
                 run_count = 1;
                 run_commit = cur;
@@ -856,7 +856,7 @@ int yc_git_parse_blame(const char *out, size_t n, yc_buf *b) {
         else if (len > 12 && !memcmp(ls, "author-time ", 12)) c[cur].time = num_at(ls + 12, ls + len);
         else if (len > 8 && !memcmp(ls, "summary ", 8)) blame_field(c[cur].summary, sizeof c[cur].summary, ls + 8, len - 8);
     }
-    if (run_commit >= 0) { char r[64]; snprintf(r, sizeof r, "r\t%ld\t%ld\t%d\n", run_first, run_count, run_commit); yc_buf_puts(&runs, r); }
+    if (run_commit >= 0) { char r[64]; yc_snprintf(r, sizeof r, "r\t%ld\t%ld\t%d\n", run_first, run_count, run_commit); yc_buf_puts(&runs, r); }
     for (int i = 0; i < nc; i++) {
         char *line = yc_printf("c\t%s\t%lld\t%s\t%s\n", c[i].oid, c[i].time, c[i].author, c[i].summary);
         yc_buf_puts(b, line);

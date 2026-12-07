@@ -45,14 +45,14 @@ char *yc_res_themes(const char *root, yc_rkey key, const char *extra, size_t *n,
         size_t len = 0;
         char *data = yc_read_file(path, YC_THEME_BYTES, &len);
         char head[600];
-        snprintf(head, sizeof head, "%s\t%lld\n", names[i], data ? (long long)len : -1LL);
+        yc_snprintf(head, sizeof head, "%s\t%lld\n", names[i], data ? (long long)len : -1LL);
         yc_buf_puts(&b, head);
         if (data) yc_buf_append(&b, data, len);
         free(data);
         free(path);
         free(names[i]);
     }
-    if (more) { char m[32]; snprintf(m, sizeof m, "more\t%d\n", more); yc_buf_puts(&b, m); }   /* ("more" has no .json: not a file's) */
+    if (more) { char m[32]; yc_snprintf(m, sizeof m, "more\t%d\n", more); yc_buf_puts(&b, m); }   /* ("more" has no .json: not a file's) */
     free(dir);
     *n = b.len;
     return b.len ? yc_buf_take(&b) : yc_strdup("");

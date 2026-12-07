@@ -40,7 +40,7 @@ char *yc_backup_serial(const char *folder, const char *rel) { return folder && r
 
 static char *old_backup_path(int64_t thread, const char *rel) {   /* before 2026-11-26: by thread */
     char head[64];
-    snprintf(head, sizeof head, "%lld\t", (long long)thread);
+    yc_snprintf(head, sizeof head, "%lld\t", (long long)thread);
     uint64_t h = fnv(fnv(1469598103934665603ull, head), rel);
     return yc_printf("%s/backups/%016llx.txt", CORE.data_dir, (unsigned long long)h);
 }
@@ -54,7 +54,7 @@ char *yc_backup_old_ids(const char *folder) {
     for (yc_thread *t = CORE.threads; t && folder && n < OLD_IDS; t = t->next)
         if (!strcmp(yc_thread_cwd(t), folder)) {
             char id[24];
-            snprintf(id, sizeof id, "%s%lld", n++ ? " " : "", (long long)t->id);
+            yc_snprintf(id, sizeof id, "%s%lld", n++ ? " " : "", (long long)t->id);
             yc_buf_puts(&b, id);
         }
     return b.len ? yc_buf_take(&b) : (yc_buf_free(&b), NULL);
@@ -143,7 +143,7 @@ char *yc_backup_read(const char *folder, const char *rel, const char *old_ids, s
         long long id = strtoll(p, &end, 10);
         if (end == p) break;
         char *op = old_backup_path(id, rel), key[24];
-        snprintf(key, sizeof key, "%lld", id);
+        yc_snprintf(key, sizeof key, "%lld", id);
         text = read_backup(op, key, rel, max);
         free(op);
         p = end;

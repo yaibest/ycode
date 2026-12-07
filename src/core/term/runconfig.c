@@ -63,8 +63,8 @@ static bool safe_name(const char *s, size_t n) {
 static void add(found_list *l, const char *name, const char *command) {
     if (l->n == (int)(sizeof l->items / sizeof l->items[0])) return;
     for (int i = 0; i < l->n; i++) if (!strcmp(l->items[i].name, name) && !strcmp(l->items[i].command, command)) return;
-    snprintf(l->items[l->n].name, sizeof l->items[0].name, "%s", name);
-    snprintf(l->items[l->n].command, sizeof l->items[0].command, "%s", command);
+    yc_snprintf(l->items[l->n].name, sizeof l->items[0].name, "%s", name);
+    yc_snprintf(l->items[l->n].command, sizeof l->items[0].command, "%s", command);
     l->n++;
 }
 
@@ -75,7 +75,7 @@ static void pick(found_list *l, const char **names, const size_t *lens, int coun
     for (int c = 0; c < (int)(sizeof common_scripts / sizeof common_scripts[0]) && taken < MAX_SCRIPTS; c++)
         for (int i = 0; i < count; i++)
             if (lens[i] == strlen(common_scripts[c]) && !strncmp(names[i], common_scripts[c], lens[i])) {
-                snprintf(cmd, sizeof cmd, fmt, common_scripts[c]);
+                yc_snprintf(cmd, sizeof cmd, fmt, common_scripts[c]);
                 add(l, common_scripts[c], cmd);
                 taken++;
                 break;
@@ -88,8 +88,8 @@ static void pick(found_list *l, const char **names, const size_t *lens, int coun
         bool dup = false;
         for (int k = 0; k < i; k++) if (lens[k] == lens[i] && !strncmp(names[k], names[i], lens[i])) dup = true;
         if (common || dup) continue;
-        snprintf(name, sizeof name, "%.*s", (int)lens[i], names[i]);
-        snprintf(cmd, sizeof cmd, fmt, name);
+        yc_snprintf(name, sizeof name, "%.*s", (int)lens[i], names[i]);
+        yc_snprintf(cmd, sizeof cmd, fmt, name);
         add(l, name, cmd);
         taken++;
     }
@@ -115,7 +115,7 @@ static void node(const char *root, found_list *l) {
             if (safe_name(names[n], lens[n])) n++;
         }
         char fmt[32];
-        snprintf(fmt, sizeof fmt, "%s run %%s", runner);
+        yc_snprintf(fmt, sizeof fmt, "%s run %%s", runner);
         pick(l, names, lens, n, fmt);
     }
     yyjson_doc_free(d);
@@ -164,9 +164,9 @@ static void python(const char *root, found_list *l) {
 #endif
     const char *runner = exists(root, "uv.lock") ? "uv run python" : exists(root, "poetry.lock") ? "poetry run python" : interp;
     char cmd[256];
-    if (exists(root, "manage.py")) { snprintf(cmd, sizeof cmd, "%s manage.py runserver", runner); add(l, "runserver", cmd); }
-    if (exists(root, "main.py")) { snprintf(cmd, sizeof cmd, "%s main.py", runner); add(l, "run", cmd); }
-    else if (exists(root, "app.py")) { snprintf(cmd, sizeof cmd, "%s app.py", runner); add(l, "run", cmd); }
+    if (exists(root, "manage.py")) { yc_snprintf(cmd, sizeof cmd, "%s manage.py runserver", runner); add(l, "runserver", cmd); }
+    if (exists(root, "main.py")) { yc_snprintf(cmd, sizeof cmd, "%s main.py", runner); add(l, "run", cmd); }
+    else if (exists(root, "app.py")) { yc_snprintf(cmd, sizeof cmd, "%s app.py", runner); add(l, "run", cmd); }
     bool pytest = exists(root, "pytest.ini") || exists(root, "conftest.py");
     for (int i = 0; i < 2 && !pytest; i++) {
         char *t = read_top(root, i ? "requirements.txt" : "pyproject.toml");
@@ -176,8 +176,8 @@ static void python(const char *root, found_list *l) {
     char *tests = yc_printf("%s/tests", root);
     bool has_tests = is_dir(tests);
     free(tests);
-    if (pytest) { snprintf(cmd, sizeof cmd, "%s -m pytest", runner); add(l, "test", cmd); }
-    else if (has_tests) { snprintf(cmd, sizeof cmd, "%s -m unittest", runner); add(l, "test", cmd); }
+    if (pytest) { yc_snprintf(cmd, sizeof cmd, "%s -m pytest", runner); add(l, "test", cmd); }
+    else if (has_tests) { yc_snprintf(cmd, sizeof cmd, "%s -m unittest", runner); add(l, "test", cmd); }
 }
 
 static void zig(const char *root, found_list *l) {
@@ -218,7 +218,7 @@ static void recipes(const char *root, found_list *l, const char *file, const cha
         p = e ? e + 1 : p + len;
     }
     char fmt[32];
-    snprintf(fmt, sizeof fmt, "%s %%s", tool);
+    yc_snprintf(fmt, sizeof fmt, "%s %%s", tool);
     pick(l, names, lens, n, fmt);
     free(t);
 }
@@ -298,7 +298,7 @@ static void parse(const char *text, yc_buf *out, yc_buf *problems) {
             }
             continue;
         }
-        if (strcmp(yyjson_get_str(k), "configurations")) { snprintf(msg, sizeof msg, YC_T("core-run-unknown-key") "\x1f%s", yyjson_get_str(k)); problem(problems, msg); continue; }
+        if (strcmp(yyjson_get_str(k), "configurations")) { yc_snprintf(msg, sizeof msg, YC_T("core-run-unknown-key") "\x1f%s", yyjson_get_str(k)); problem(problems, msg); continue; }
         if (!yyjson_is_arr(v)) { problem(problems, YC_T("core-run-not-list")); continue; }
         size_t i, max;
         yyjson_val *item;
@@ -318,13 +318,13 @@ static void parse(const char *text, yc_buf *out, yc_buf *problems) {
                 const char *en = yyjson_get_str(ek);
                 if (!*en || strchr(en, '=') || !yyjson_is_str(yyjson_obj_iter_get_val(ek))) ok = false;
             }
-            if (!ok) { snprintf(msg, sizeof msg, YC_T("core-run-incomplete") "\x1f%zu", i + 1);
+            if (!ok) { yc_snprintf(msg, sizeof msg, YC_T("core-run-incomplete") "\x1f%zu", i + 1);
  problem(problems, msg); continue; }
             bool dup = false;
             for (int n = 0; n < nnames; n++) if (!strcmp(names[n], name)) dup = true;
-            if (dup) { snprintf(msg, sizeof msg, YC_T("core-run-duplicate") "\x1f%.60s", name);
+            if (dup) { yc_snprintf(msg, sizeof msg, YC_T("core-run-duplicate") "\x1f%.60s", name);
  problem(problems, msg); continue; }
-            if (nnames < 64) snprintf(names[nnames++], sizeof names[0], "%s", name);
+            if (nnames < 64) yc_snprintf(names[nnames++], sizeof names[0], "%s", name);
             line(out, name, command, args, yyjson_get_str(cwd), env);
         }
     }
@@ -354,11 +354,11 @@ char *yc_run_configs(const char *root, bool *detected, char **problems) {
             char name[96];
             if (same > 1) {
                 char tool[32];
-                snprintf(tool, sizeof tool, "%s", l.items[i].command);
+                yc_snprintf(tool, sizeof tool, "%s", l.items[i].command);
                 char *sp = strchr(tool, ' ');
                 if (sp) *sp = 0;
-                snprintf(name, sizeof name, "%s (%s)", l.items[i].name, tool);
-            } else snprintf(name, sizeof name, "%s", l.items[i].name);
+                yc_snprintf(name, sizeof name, "%s (%s)", l.items[i].name, tool);
+            } else yc_snprintf(name, sizeof name, "%s", l.items[i].name);
             line(&out, name, l.items[i].command, NULL, NULL, NULL);
         }
     }

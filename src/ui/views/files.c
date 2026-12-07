@@ -39,7 +39,7 @@ void ui_files_refresh(void) {
 bool ui_files_test_has(const char *path) {   /* self test: the tree lists path (its folder as listed now) */
     const char *slash = strrchr(path, '/');
     char parent[512];
-    snprintf(parent, sizeof parent, "%.*s", slash ? (int)(slash - path) : 0, path);
+    yc_snprintf(parent, sizeof parent, "%.*s", slash ? (int)(slash - path) : 0, path);
     const ui_res *r = M.files.root ? ui_res_peek(dir_key(parent)) : NULL;
     const ui_dir *d = r ? r->data : NULL;
     for (int i = 0; d && i < d->n; i++) if (!strcmp(d->names[i], slash ? slash + 1 : path)) return true;
@@ -49,7 +49,7 @@ bool ui_files_test_has(const char *path) {   /* self test: the tree lists path (
 int ui_files_test_ignored(const char *path) {   /* self test: the tree has path as ignored by git (1) or not (0); -1 not listed yet */
     const char *slash = strrchr(path, '/');
     char parent[512];
-    snprintf(parent, sizeof parent, "%.*s", slash ? (int)(slash - path) : 0, path);
+    yc_snprintf(parent, sizeof parent, "%.*s", slash ? (int)(slash - path) : 0, path);
     const ui_dir *d = find_dir(parent);
     for (int i = 0; d && i < d->n; i++) if (!strcmp(d->names[i], slash ? slash + 1 : path)) return d->ignored[i];
     return -1;
@@ -239,7 +239,7 @@ static struct {
 
 static void parent_of(const char *path, char *out, size_t cap) {
     const char *slash = path ? strrchr(path, '/') : NULL;
-    snprintf(out, cap, "%.*s", slash ? (int)(slash - path) : 0, slash ? path : "");
+    yc_snprintf(out, cap, "%.*s", slash ? (int)(slash - path) : 0, slash ? path : "");
 }
 
 /* a name field for a new file or folder in `parent` ("" the root; NULL: beside the file shown,
@@ -249,15 +249,15 @@ static void new_in(int64_t root, bool dir, const char *parent) {
     memset(&NEW, 0, sizeof NEW);
     NEW.on = NEW.focus = true;
     NEW.dir = dir;
-    if (parent) snprintf(NEW.parent, sizeof NEW.parent, "%s", parent);
-    else if (M.files.folder_pick && *M.files.folder_pick) snprintf(NEW.parent, sizeof NEW.parent, "%s", M.files.folder_pick);
+    if (parent) yc_snprintf(NEW.parent, sizeof NEW.parent, "%s", parent);
+    else if (M.files.folder_pick && *M.files.folder_pick) yc_snprintf(NEW.parent, sizeof NEW.parent, "%s", M.files.folder_pick);
     else parent_of(M.files.path, NEW.parent, sizeof NEW.parent);
     /* the folders above it open, so the field shows */
     char at[512] = "";
     for (const char *p = NEW.parent; *p;) {
         const char *s = strchr(p, '/');
         size_t n = s ? (size_t)(s - NEW.parent) : strlen(NEW.parent);
-        snprintf(at, sizeof at, "%.*s", (int)n, NEW.parent);
+        yc_snprintf(at, sizeof at, "%.*s", (int)n, NEW.parent);
         if (open_index(at) < 0) toggle_open(root, at);
         if (!s) break;
         p = s + 1;
@@ -291,7 +291,7 @@ static int name_field(cui_ctx *ui, const char *id, int depth, bool dir, char *bu
         memset(&e, 0, sizeof e);
         e.dir = dir;
         e.depth = depth;
-        snprintf(e.name, sizeof e.name, "%s", buf);
+        yc_snprintf(e.name, sizeof e.name, "%s", buf);
         cui_canvas(ui, "entry-pill", CUI_FILL, CUI_FILL, paint_entry, &e, sizeof e);
         cui_row(ui, .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_CENTER, .pad_left = 48 + (float)depth * UI_TREE_INDENT, .pad_right = 12) {
             r = kit_input(ui, id, buf, cap, .placeholder = placeholder, .autofocus = autofocus, .height = UI_TREE_ROW - 4);
@@ -335,7 +335,7 @@ static void rename_entry(cui_ctx *ui, int64_t root, int depth, bool dir) {
             const char *slash = strrchr(REN.path, '/'), *old = slash ? slash + 1 : REN.path;
             if (REN.name[0] && strcmp(REN.name, old) && !strchr(REN.name, '/') && strcmp(REN.name, ".") && strcmp(REN.name, "..")) {
                 char *to = slash ? yc_printf("%.*s/%s", (int)(slash - REN.path), REN.path, REN.name) : yc_strdup(REN.name);
-                snprintf(REN.pending, sizeof REN.pending, "%s", REN.path);
+                yc_snprintf(REN.pending, sizeof REN.pending, "%s", REN.path);
                 ui_cmd(CMD_FILE_OP, 0, root, REN.path, to, FILE_OP_RENAME, 0);
                 free(to);
             }
@@ -349,7 +349,7 @@ static void new_in(int64_t root, bool dir, const char *parent);
 static void row_menu(cui_ctx *ui, int64_t root, const char *child, const char *name, bool dir) {
     if (!kit_context_menu_begin(ui, "row-menu")) return;
     char parent[512];
-    if (dir) snprintf(parent, sizeof parent, "%s", child);
+    if (dir) yc_snprintf(parent, sizeof parent, "%s", child);
     else parent_of(child, parent, sizeof parent);
     if (kit_menu_item(ui, TR(files_new_file))) new_in(root, false, parent);
     if (kit_menu_item(ui, TR(files_new_folder))) new_in(root, true, parent);
@@ -366,8 +366,8 @@ static void row_menu(cui_ctx *ui, int64_t root, const char *child, const char *n
     kit_menu_separator(ui);
     if (kit_menu_item(ui, TR(files_rename))) {
         REN.on = REN.focus = true;
-        snprintf(REN.path, sizeof REN.path, "%s", child);
-        snprintf(REN.name, sizeof REN.name, "%s", name);
+        yc_snprintf(REN.path, sizeof REN.path, "%s", child);
+        yc_snprintf(REN.name, sizeof REN.name, "%s", name);
     }
     if (kit_menu_item(ui, TR(common_trash))) ui_cmd(CMD_FILE_OP, 0, root, child, NULL, FILE_OP_TRASH, 0);
     kit_menu_end(ui);
@@ -375,7 +375,7 @@ static void row_menu(cui_ctx *ui, int64_t root, const char *child, const char *n
 
 /* self test: rename and trash, as the menu would */
 void ui_files_test_rename(int64_t root, const char *from, const char *to) {
-    snprintf(REN.pending, sizeof REN.pending, "%s", from);
+    yc_snprintf(REN.pending, sizeof REN.pending, "%s", from);
     ui_cmd(CMD_FILE_OP, 0, root, from, to, FILE_OP_RENAME, 0);
 }
 void ui_files_test_trash(int64_t root, const char *path) { ui_cmd(CMD_FILE_OP, 0, root, path, NULL, FILE_OP_TRASH, 0); }
@@ -440,7 +440,7 @@ void ui_files_locate(int64_t root) {
     if (!root || !M.files.path) return;
     char at[512];
     for (const char *s = strchr(M.files.path, '/'); s; s = strchr(s + 1, '/')) {
-        snprintf(at, sizeof at, "%.*s", (int)(s - M.files.path), M.files.path);
+        yc_snprintf(at, sizeof at, "%.*s", (int)(s - M.files.path), M.files.path);
         if (open_index(at) < 0) toggle_open(root, at);
     }
     M.sidebar_view = VIEW_FILES;
@@ -536,7 +536,7 @@ static void tree(cui_ctx *ui, int64_t root, const char *path, int depth) {
         cui_push_id(ui, child);
         tree_row_paint r;
         memset(&r, 0, sizeof r);
-        snprintf(r.name, sizeof r.name, "%s", d->names[i]);
+        yc_snprintf(r.name, sizeof r.name, "%s", d->names[i]);
         r.depth = depth;
         r.dir = d->dirs[i];
         r.ignored = d->ignored && d->ignored[i];
@@ -977,13 +977,13 @@ static void outline_rows(cui_ctx *ui) {
             if (s[i].heading) {   /* Markdown headings as written: their #s show the level */
                 char marks[8] = "######";
                 marks[s[i].heading > 6 ? 6 : s[i].heading] = 0;
-                snprintf(o.label, sizeof o.label, "%s %s", marks, s[i].name);
-            } else snprintf(o.label, sizeof o.label, "%s", s[i].name);
+                yc_snprintf(o.label, sizeof o.label, "%s %s", marks, s[i].name);
+            } else yc_snprintf(o.label, sizeof o.label, "%s", s[i].name);
             o.kind = s[i].kind;
             o.depth = s[i].depth;
             o.current = i == current;
             char id[24];
-            snprintf(id, sizeof id, "sym-%d", i);
+            yc_snprintf(id, sizeof id, "sym-%d", i);
             o.hovered = ui_hovering(ui, id);
             if (ui_painted(ui, id, CUI_FILL, CUI_PX(UI_TREE_ROW), paint_outline_row, &o, sizeof o).clicked) {
                 M.files.goto_line = s[i].line + 1;
@@ -1020,7 +1020,7 @@ bool ui_files_test_row_point(const char *path, float *x, float *y) {
     *y = test_row_rect.y + test_row_rect.h / 2;
     return true;
 }
-float ui_files_test_fold(const char *path) { snprintf(fold_probe, sizeof fold_probe, "%s", path); return fold_probed; }
+float ui_files_test_fold(const char *path) { yc_snprintf(fold_probe, sizeof fold_probe, "%s", path); return fold_probed; }
 void ui_files_test_hovers(int *rows, bool *head) { *rows = hovered_rows_last; *head = head_hovered; }
 
 void ui_files_tree(cui_ctx *ui) {
@@ -1067,7 +1067,7 @@ void ui_files_tree(cui_ctx *ui) {
             for (int i = 0; i < nst; i++) {
                 const flat_row *f = &FL[st[i].index];
                 tree_row_paint *r = &sp.rows[i];
-                snprintf(r->name, sizeof r->name, "%s", f->name ? f->name : "");
+                yc_snprintf(r->name, sizeof r->name, "%s", f->name ? f->name : "");
                 r->depth = f->depth;
                 r->dir = true;
                 r->open = true;

@@ -41,7 +41,7 @@ static bool has_ext(const char *list, const char *path) {
     const char *slash = strrchr(path, '/'), *dot = strrchr(path, '.');
     if (!dot || (slash && dot < slash) || !dot[1]) return false;
     char want[24];
-    int n = snprintf(want, sizeof want, " %s ", dot + 1);
+    int n = yc_snprintf(want, sizeof want, " %s ", dot + 1);
     return n > 0 && n < (int)sizeof want && strstr(list, want) != NULL;
 }
 
@@ -102,7 +102,7 @@ static int parse_gcc(const char *out, size_t n, const char *source, yc_problem *
         pr->level = (uint8_t)level;
         pr->rule = YC_RULE_TOOL;
         set_text(pr, rest, (size_t)(le - rest));
-        snprintf(pr->source, sizeof pr->source, "%s", source ? source : "");
+        yc_snprintf(pr->source, sizeof pr->source, "%s", source ? source : "");
     }
     return k;
 }
@@ -130,7 +130,7 @@ static int parse_node(const char *out, size_t n, const char *source, yc_problem 
         p->level = YC_PROB_ERROR;
         p->rule = YC_RULE_TOOL;
         set_text(p, e, (size_t)(le - e));
-        snprintf(p->source, sizeof p->source, "%s", source ? source : "");
+        yc_snprintf(p->source, sizeof p->source, "%s", source ? source : "");
         return 1;
     }
     return 0;
@@ -156,7 +156,7 @@ static int parse_bashn(const char *out, size_t n, const char *source, yc_problem
         pr->level = YC_PROB_ERROR;
         pr->rule = YC_RULE_TOOL;
         set_text(pr, a, (size_t)(le - a));
-        snprintf(pr->source, sizeof pr->source, "%s", source ? source : "");
+        yc_snprintf(pr->source, sizeof pr->source, "%s", source ? source : "");
     }
     return k;
 }

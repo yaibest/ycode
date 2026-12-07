@@ -76,7 +76,7 @@ void ed_an_collect(void) {
                 f->n = r.nfind; f->nrows = f->rows_cap = r.nrows;
                 r.at = r.len = r.rows = NULL;
                 f->bad = false;
-                snprintf(f->last, sizeof f->last, "%s", f->pend_q);
+                yc_snprintf(f->last, sizeof f->last, "%s", f->pend_q);
                 f->last_flags = f->pend_flags;
                 f->last_version = r.ver;
                 f->last_text = d->text;

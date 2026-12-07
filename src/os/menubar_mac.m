@@ -3,6 +3,7 @@
  * attributed title: an NSMenuItem key equivalent would also act on the key before the window sees it. */
 #import <Cocoa/Cocoa.h>
 #include "os/menubar.h"
+#include "base/util.h"   /* yc_snprintf */
 #include <stdio.h>
 
 static void (*on_pick)(int id);
@@ -70,7 +71,7 @@ int yc_menubar_test(char *out, int cap) {
         if (![NSApp mainMenu]) return -1;
         NSMutableString *all = [NSMutableString new];
         for (NSMenuItem *m in ours) { if (all.length) [all appendString:@"|"]; [all appendString:m.title]; }
-        if (cap > 0) snprintf(out, (size_t)cap, "%s", all.UTF8String);
+        if (cap > 0) yc_snprintf(out, (size_t)cap, "%s", all.UTF8String);
         return (int)ours.count;
     }
 }

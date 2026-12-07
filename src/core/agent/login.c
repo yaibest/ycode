@@ -147,7 +147,7 @@ static void claude_run(const yc_agent *ag, const char *const *more, bool logout)
     j->home = yc_strdup(ag->home);
     j->logout = logout;
     char key[160];
-    snprintf(key, sizeof key, "auth:%s", ag->id);
+    yc_snprintf(key, sizeof key, "auth:%s", ag->id);
     yc_sched(&(yc_task_opts){ .lane = YC_LANE_NET, .key = logout ? NULL : key, .seconds = STATUS_SECONDS }, run_work, run_after, j);
 }
 
@@ -199,7 +199,7 @@ static void claude_exit(yc_rpc *r, int64_t status, const char *tail, void *u) {
         for (const char *line = a->out.p ? a->out.p : ""; *line;) {
             size_t len = strcspn(line, "\n");
             if (len && !has(line, len, "visit:") && !has(line, len, "Paste code") && !has(line, len, "Opening browser"))
-                snprintf(why, sizeof why, "%.*s", (int)(len > 380 ? 380 : len), line);
+                yc_snprintf(why, sizeof why, "%.*s", (int)(len > 380 ? 380 : len), line);
             line += len + (line[len] == '\n');
         }
         fail(a, why[0] ? why : tail && *tail ? tail : YC_T("core-auth-ended"));

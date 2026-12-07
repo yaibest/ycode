@@ -78,7 +78,7 @@ static bool role_of(yyjson_val *o, yc_role *r, const char **why) {
     memset(r, 0, sizeof *r);
     const char *id = yyjson_get_str(yyjson_obj_get(o, "id"));
     if (!yc_role_id_ok(id)) { *why = "core-role-bad-id"; return false; }
-    snprintf(r->id, sizeof r->id, "%s", id);
+    yc_snprintf(r->id, sizeof r->id, "%s", id);
     bool long_bg = false, long_skill = false;
     r->name = str_or(o, "name", YC_ROLE_NAME_MAX, NULL);
     if (!yc_role_name_ok(r->name)) { *why = "core-role-bad-name"; yc_role_free(r); return false; }

@@ -305,7 +305,7 @@ bool ui_double_click(cui_ctx *ui, const char *what) {
     static double at;
     double now = cui_time(ui);
     bool twice = what && !strcmp(last, what) && now - at < 0.35;
-    snprintf(last, sizeof last, "%s", twice || !what ? "" : what);   /* a third click starts over */
+    yc_snprintf(last, sizeof last, "%s", twice || !what ? "" : what);   /* a third click starts over */
     at = now;
     return twice;
 }
@@ -453,7 +453,7 @@ void ui_preview_modes(cui_ctx *ui) {
     cui_row(ui, .gap = UI_TAB_GAP, .align = CUI_ALIGN_CENTER, .opacity = k < 0.02f ? 0.02f : k, .scale = 0.92f + 0.08f * k) {
         for (int m = 0; m < 3; m++) {
             char id[16];
-            snprintf(id, sizeof id, "mode-%d", m);
+            yc_snprintf(id, sizeof id, "mode-%d", m);
             if (ui_icon_toggle(ui, id, icons[m], UI_BUTTON, tips[m], at->mode == m)) at->mode = m;
         }
     }
@@ -477,7 +477,7 @@ static void main_top_bar(cui_ctx *ui) {
         for (int k = 0; k < nl; k++) {
             bool last = k == nl - 1;
             char bid[16];
-            snprintf(bid, sizeof bid, "top-%d", k);
+            yc_snprintf(bid, sizeof bid, "top-%d", k);
             float w = 0;
             if (!last) {   /* to its pane's right edge, as laid out last frame */
                 cui_rect pane = ui_pane_rect(leaves[k]), box = cui_get_rect(ui, cui_make_id(ui, bid));
@@ -528,7 +528,7 @@ bool ui_status_test_limits_high(void) { return limits_high; }
 
 static void limits_text(const char *agent, char *out, size_t cap) {
     char key[96];
-    snprintf(key, sizeof key, "limits:%s", agent);
+    yc_snprintf(key, sizeof key, "limits:%s", agent);
     const ui_res *r = ui_res_use((yc_rkey){ RK_AGENTOPTS, 0, 0, key }, YC_PRIO_BACKGROUND);
     /* U14: made again only when the limits, the agent or the language changed; not parsed each frame */
     static char made_key[96], made[96];
@@ -537,13 +537,13 @@ static void limits_text(const char *agent, char *out, size_t cap) {
     static bool made_ready;
     bool ready = r && r->state == RS_READY && r->blob;
     if (ready == made_ready && (!ready || r->ver == made_ver) && made_locale == yc_tr_locale() && !strcmp(made_key, key)) {
-        snprintf(out, cap, "%s", made);
+        yc_snprintf(out, cap, "%s", made);
         return;
     }
     made_ready = ready;
     made_ver = ready ? r->ver : 0;
     made_locale = yc_tr_locale();
-    snprintf(made_key, sizeof made_key, "%s", key);
+    yc_snprintf(made_key, sizeof made_key, "%s", key);
     out[0] = 0;
     limits_high = false;
     yyjson_doc *d = r && r->state == RS_READY && r->blob ? yyjson_read(r->blob, r->n, 0) : NULL;
@@ -558,11 +558,11 @@ static void limits_text(const char *agent, char *out, size_t cap) {
         if (!strcmp(name, "5h")) TRF(part, sizeof part, status_limit_5h, TN("n", used));
         else if (!strcmp(name, "week")) TRF(part, sizeof part, status_limit_week, TN("n", used));
         else TRF(part, sizeof part, status_limit_other, TS("name", name), TN("n", used));
-        at += (size_t)snprintf(out + at, cap - at, "%s%s", at ? " \xc2\xb7 " : "", part);
+        at += (size_t)yc_snprintf(out + at, cap - at, "%s%s", at ? " \xc2\xb7 " : "", part);
     }
     yyjson_doc_free(d);
-    snprintf(limits_said, sizeof limits_said, "%s", out);
-    snprintf(made, sizeof made, "%s", out);
+    yc_snprintf(limits_said, sizeof limits_said, "%s", out);
+    yc_snprintf(made, sizeof made, "%s", out);
 }
 
 #define STATUS_ITEMS 8
@@ -710,7 +710,7 @@ static void status_bar(cui_ctx *ui) {
     if (t && t->root != sroot) t = NULL;
     ui_project *pr = model_root_project(sroot);
     const char *branch = model_root_branch(sroot);
-    if (pr) snprintf(s.crumbs[s.ncrumbs++], sizeof s.crumbs[0], "%s", pr->name);
+    if (pr) yc_snprintf(s.crumbs[s.ncrumbs++], sizeof s.crumbs[0], "%s", pr->name);
     ui_doc_status d;
     int busy = 0;   /* the design's first item on the right, whatever the tab: the agents running anywhere */
     for (int i = 0; i < M.nthreads; i++) {
@@ -724,38 +724,38 @@ static void status_bar(cui_ctx *ui) {
     }
     if (ui_term_root()) { s.terminal = true; s.terminal_on = ui_term_shown(); }   /* the terminal panel's switch */
     if (tab && tab->kind == TAB_FILE && tab->path) {
-        if (branch) { s.branch_item = s.nitems; snprintf(s.items[s.nitems++], sizeof s.items[0], "%s", branch); }
+        if (branch) { s.branch_item = s.nitems; yc_snprintf(s.items[s.nitems++], sizeof s.items[0], "%s", branch); }
         /* the file's path, a part per folder */
         char path[1024];
-        snprintf(path, sizeof path, "%s", tab->path);
+        yc_snprintf(path, sizeof path, "%s", tab->path);
         for (char *part = strtok(path, "/"); part && s.ncrumbs < STATUS_CRUMBS; part = strtok(NULL, "/"))
-            snprintf(s.crumbs[s.ncrumbs++], sizeof s.crumbs[0], "%s", part);
+            yc_snprintf(s.crumbs[s.ncrumbs++], sizeof s.crumbs[0], "%s", part);
         if (ui_editor_status(&d)) {
             status_file = true;
             if (d.selected) TRF(s.items[s.nitems++], sizeof s.items[0], status_position_selected, TN("line", d.line), TN("col", d.col), TN("n", d.selected));
-            else snprintf(s.items[s.nitems++], sizeof s.items[0], "%d:%d", d.line, d.col);
-            snprintf(s.items[s.nitems++], sizeof s.items[0], "%s", d.crlf ? "CRLF" : "LF");
-            snprintf(s.items[s.nitems++], sizeof s.items[0], "UTF-8");
+            else yc_snprintf(s.items[s.nitems++], sizeof s.items[0], "%d:%d", d.line, d.col);
+            yc_snprintf(s.items[s.nitems++], sizeof s.items[0], "%s", d.crlf ? "CRLF" : "LF");
+            yc_snprintf(s.items[s.nitems++], sizeof s.items[0], "UTF-8");
             if (d.tabs) TRF(s.items[s.nitems++], sizeof s.items[0], status_tab_size, TN("n", d.indent));
             else TRF(s.items[s.nitems++], sizeof s.items[0], status_spaces, TN("n", d.indent));
-            snprintf(s.items[s.nitems++], sizeof s.items[0], "%s", d.language);
+            yc_snprintf(s.items[s.nitems++], sizeof s.items[0], "%s", d.language);
             if ((d.errors || d.warnings) && s.nitems < STATUS_ITEMS)   /* lint: "✕ 2 ⚠ 1" */
-                snprintf(s.items[s.nitems++], sizeof s.items[0], "\xe2\x9c\x95 %d  \xe2\x9a\xa0 %d", d.errors, d.warnings);
+                yc_snprintf(s.items[s.nitems++], sizeof s.items[0], "\xe2\x9c\x95 %d  \xe2\x9a\xa0 %d", d.errors, d.warnings);
             s.lock = d.can_lock;
             s.locked = d.read_only;
         }
     } else if (t) {
-        snprintf(s.crumbs[s.ncrumbs++], sizeof s.crumbs[0], "%s", tab && tab->kind == TAB_DIFF ? TR(common_changes) : t->title ? t->title : TR(common_thread));
-        if (t->branch) { s.branch_item = s.nitems; snprintf(s.items[s.nitems++], sizeof s.items[0], "%s", t->branch); }
+        yc_snprintf(s.crumbs[s.ncrumbs++], sizeof s.crumbs[0], "%s", tab && tab->kind == TAB_DIFF ? TR(common_changes) : t->title ? t->title : TR(common_thread));
+        if (t->branch) { s.branch_item = s.nitems; yc_snprintf(s.items[s.nitems++], sizeof s.items[0], "%s", t->branch); }
         /* a thread: its agent, model, how much of the context is used, and how long this turn has run */
         if (t->agent) {
             const ui_agent *a = model_agent(t->agent);
-            snprintf(s.items[s.nitems++], sizeof s.items[0], "%s", a ? a->name : t->agent);
+            yc_snprintf(s.items[s.nitems++], sizeof s.items[0], "%s", a ? a->name : t->agent);
         }
         for (int i = 0; i < t->nconfigs && s.nitems < STATUS_ITEMS; i++) {
             const ui_config *c = &t->configs[i];
             if (!c->category || strcmp(c->category, "model") || c->selected < 0 || c->selected >= c->nchoices) continue;
-            snprintf(s.items[s.nitems++], sizeof s.items[0], "%s", c->names && c->names[c->selected] ? c->names[c->selected] : c->current ? c->current : "");
+            yc_snprintf(s.items[s.nitems++], sizeof s.items[0], "%s", c->names && c->names[c->selected] ? c->names[c->selected] : c->current ? c->current : "");
             break;
         }
         if (t->size > 0 && s.nitems < STATUS_ITEMS) TRF(s.items[s.nitems++], sizeof s.items[0], status_context, TN("n", (long long)t->used * 100 / t->size));
@@ -767,7 +767,7 @@ static void status_bar(cui_ctx *ui) {
             int secs = (int)(yc_now() - t->started);   /* started is on yc_now's clock (model.c) */
             if (secs < 0) secs = 0;
             if (secs >= 60) TRF(s.items[s.nitems++], sizeof s.items[0], status_elapsed, TN("m", secs / 60), TN("s", secs % 60));
-            else snprintf(s.items[s.nitems++], sizeof s.items[0], "%ds", secs);
+            else yc_snprintf(s.items[s.nitems++], sizeof s.items[0], "%ds", secs);
             cui_request_wakeup(ui, 1);
         }
     }
@@ -782,7 +782,7 @@ static void status_bar(cui_ctx *ui) {
         if (strcmp(was[i], it)) {
             bool both_carets = caret && was[i][0] >= '0' && was[i][0] <= '9' && strchr(was[i], ':');
             if (!both_carets && it[0]) changed[i] = now;
-            snprintf(was[i], sizeof was[i], "%s", it);
+            yc_snprintf(was[i], sizeof was[i], "%s", it);
         }
         float k = (float)((now - changed[i]) / 0.15);
         s.fade[i] = k >= 1 ? 1 : k < 0 ? 0 : k;

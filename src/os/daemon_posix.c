@@ -128,7 +128,7 @@ bool yc_pid_runs_self(int64_t pid) {
     buf[n < (int)sizeof buf ? n : (int)sizeof buf - 1] = 0;
 #else
     char link[64];
-    snprintf(link, sizeof link, "/proc/%lld/exe", (long long)pid);
+    yc_snprintf(link, sizeof link, "/proc/%lld/exe", (long long)pid);
     ssize_t n = readlink(link, buf, sizeof buf - 1);
     if (n <= 0) return false;
     buf[n] = 0;
@@ -169,11 +169,11 @@ bool yc_pid_kill(int64_t pid) {
 const char *yc_build_id(void) {
     static char id[64];
     if (id[0]) return id;
-    if (getenv("YCODE_BUILD_ID")) { snprintf(id, sizeof id, "%s", getenv("YCODE_BUILD_ID")); return id; }   /* a test: another build */
+    if (getenv("YCODE_BUILD_ID")) { yc_snprintf(id, sizeof id, "%s", getenv("YCODE_BUILD_ID")); return id; }   /* a test: another build */
     char *exe = yc_self_exe();
     uv_fs_t st;
-    if (exe && uv_fs_stat(NULL, &st, exe, NULL) == 0) snprintf(id, sizeof id, "%llu-%lld", (unsigned long long)st.statbuf.st_size, (long long)st.statbuf.st_mtim.tv_sec);
-    else snprintf(id, sizeof id, "?");
+    if (exe && uv_fs_stat(NULL, &st, exe, NULL) == 0) yc_snprintf(id, sizeof id, "%llu-%lld", (unsigned long long)st.statbuf.st_size, (long long)st.statbuf.st_mtim.tv_sec);
+    else yc_snprintf(id, sizeof id, "?");
     if (exe) uv_fs_req_cleanup(&st);
     free(exe);
     return id;

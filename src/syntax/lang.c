@@ -6,6 +6,7 @@
  * (find, detect, detect_with_first_line, shebang, fence_language, embedded), Apache-2.0.
  * The tables themselves are generated into lang_table.c. */
 #include "syntax/syntax.h"
+#include "base/util.h"   /* yc_snprintf */
 #include <ctype.h>
 #include <stdio.h>
 #include <string.h>
@@ -73,7 +74,7 @@ const yc_language *yc_syn_detect(const char *file_name) {
 static const yc_language *shebang(const char *line) {
     if (!line || line[0] != '#' || line[1] != '!') return NULL;
     char buf[256];
-    snprintf(buf, sizeof buf, "%s", line + 2);
+    yc_snprintf(buf, sizeof buf, "%s", line + 2);
     char *save = NULL, *w = strtok_r(buf, " \t\r\n", &save);
     if (!w) return NULL;
     char *slash = strrchr(w, '/');
@@ -125,7 +126,7 @@ int yc_syn_fence_language(const uint32_t *info, size_t n) {
         if (eq_nocase(FENCE_ALIASES[k][0], wp)) l = yc_syn_find(FENCE_ALIASES[k][1]);
     if (!l) {
         char name[80];
-        snprintf(name, sizeof name, "x.%s", wp);
+        yc_snprintf(name, sizeof name, "x.%s", wp);
         l = yc_syn_detect(name);
         if (l == YC_SYN_PLAIN_LANGUAGE) return -1;
     }

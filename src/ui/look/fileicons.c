@@ -57,7 +57,7 @@ yc_file_kind yc_file_kind_of(const char *name) {
     for (size_t i = 0; i < n; i++) lower[i] = (char)tolower((unsigned char)name[i]);
     lower[n] = 0;
     char stem[256];
-    snprintf(stem, sizeof stem, "%s", lower);
+    yc_snprintf(stem, sizeof stem, "%s", lower);
     char *dot = strchr(stem, '.');
     if (dot) *dot = 0;
     const kind *w = lookup(yc_file_kinds_by_name, yc_file_kinds_by_name_count, lower);

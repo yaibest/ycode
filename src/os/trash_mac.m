@@ -2,6 +2,7 @@
  * Put Back works), and the Finder shows a file with `open -R`. */
 #import <Foundation/Foundation.h>
 #include "os/trash.h"
+#include "base/util.h"   /* yc_snprintf */
 #include "os/proc.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -13,7 +14,7 @@ int yc_trash(const char *path, char *err, size_t cap) {
         NSURL *url = [NSURL fileURLWithPath:[NSString stringWithUTF8String:path]];
         NSError *e = nil;
         if ([[NSFileManager defaultManager] trashItemAtURL:url resultingItemURL:nil error:&e]) return 0;
-        if (err && cap) snprintf(err, cap, "%s", e ? e.localizedDescription.UTF8String : "\x01" "core-trash-failed" "\x1f");
+        if (err && cap) yc_snprintf(err, cap, "%s", e ? e.localizedDescription.UTF8String : "\x01" "core-trash-failed" "\x1f");
         return -1;
     }
 }

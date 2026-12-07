@@ -115,7 +115,7 @@ static void row(cui_ctx *ui, const import_row *r, int i) {
             kit_text(ui, r->title[0] ? r->title : r->session, .medium = true, .nowrap = true, .fill = true);
             char when[48], meta[1200];
             ui_ago(r->mtime, time(NULL), when, sizeof when);
-            snprintf(meta, sizeof meta, "%s  ·  %s", r->folder, when);
+            yc_snprintf(meta, sizeof meta, "%s  ·  %s", r->folder, when);
             kit_text(ui, meta, .small = true, .tone = KIT_TONE_MUTED, .nowrap = true, .fill = true);
         }
         if (r->thread > 0) {

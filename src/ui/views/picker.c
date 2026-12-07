@@ -242,7 +242,7 @@ static void paint_command_row(cui_ctx *ui, cui_rect r, void *user) {
 
 void ui_palette_open(cui_ctx *ui) {
     ui_picker_open(ui);
-    snprintf(P.query, sizeof P.query, ">");
+    yc_snprintf(P.query, sizeof P.query, ">");
     P.sel = 0;
 }
 
@@ -258,7 +258,7 @@ bool ui_picker_shown(void) { return P.open; }
 
 void ui_picker_open_query(cui_ctx *ui, const char *q) {
     ui_picker_open(ui);
-    snprintf(P.query, sizeof P.query, "%s", q);
+    yc_snprintf(P.query, sizeof P.query, "%s", q);
     P.sel = 0;
 }
 
@@ -349,7 +349,7 @@ static bool rank(bool whole) {
     bool fresh = strcmp(P.last, P.query) || P.last_ver != IX_ver;
     if (!fresh && P.scan_at < 0) return true;
     if (fresh) {
-        snprintf(P.last, sizeof P.last, "%s", P.query);
+        yc_snprintf(P.last, sizeof P.last, "%s", P.query);
         P.last_ver = IX_ver;
         P.nq = yc_fuzzy_normalize(P.query, P.needle, sizeof P.needle);
         P.nhits = 0;
@@ -540,7 +540,7 @@ static void nav_card(cui_ctx *ui, float width) {
         cui_column(ui, .id = "nav-card", .width = CUI_PX(w), .bg = ui_c(p->popup_bg), .border = 1, .border_color = ui_over(p->popup_bg, p->popup_border),
                    .radius = UI_RADIUS_POPUP, .elevation = CUI_ELEVATION_FLOATING, .pad = PICKER_PAD) {
             char head[260];
-            snprintf(head, sizeof head, "%s%s", ui_nav_title(), ui_nav_running() ? "  …" : "");
+            yc_snprintf(head, sizeof head, "%s%s", ui_nav_title(), ui_nav_running() ? "  …" : "");
             cui_box(ui, .width = CUI_FILL, .height = CUI_PX(PICKER_ROW + 4), .pad_x = 8, .align = CUI_ALIGN_CENTER) {
                 kit_text(ui, head, .small = true, .tone = KIT_TONE_MUTED, .nowrap = true);
             }
@@ -551,13 +551,13 @@ static void nav_card(cui_ctx *ui, float width) {
                     nav_paint np;
                     memset(&np, 0, sizeof np);
                     const char *slash = strrchr(h.path, '/');
-                    snprintf(np.name, sizeof np.name, "%s", slash ? slash + 1 : h.path);
+                    yc_snprintf(np.name, sizeof np.name, "%s", slash ? slash + 1 : h.path);
                     if (h.here) TRF(np.where, sizeof np.where, picker_nav_here, TN("line", h.line));
                     else TRF(np.where, sizeof np.where, picker_nav_line, TN("line", h.line));
-                    snprintf(np.text, sizeof np.text, "%s", h.text ? h.text : "");
+                    yc_snprintf(np.text, sizeof np.text, "%s", h.text ? h.text : "");
                     np.selected = i == sel;
                     char id[24];
-                    snprintf(id, sizeof id, "nav-%d", i);
+                    yc_snprintf(id, sizeof id, "nav-%d", i);
                     np.hovered = ui_hovering(ui, id);
                     cui_canvas_result r = ui_painted(ui, id, CUI_FILL, CUI_PX(PICKER_ROW), paint_nav_row, &np, sizeof np);
                     if (r.hovered && !h.here) kit_tooltip(ui, h.path, UI_K_NONE);
@@ -606,11 +606,11 @@ bool ui_file_row(cui_ctx *ui, const char *path, const char *query, bool selected
     char bare[512];   /* a folder's path without its "/" */
     size_t pn = strlen(path);
     w.folder = pn > 1 && path[pn - 1] == '/';
-    snprintf(bare, sizeof bare, "%.*s", (int)(w.folder ? pn - 1 : pn), path);
+    yc_snprintf(bare, sizeof bare, "%.*s", (int)(w.folder ? pn - 1 : pn), path);
     const char *name = strrchr(bare, '/');
     name = name ? name + 1 : bare;
-    snprintf(w.name, sizeof w.name, "%s", name);
-    if (name > bare) snprintf(w.dir, sizeof w.dir, "%.*s", (int)(name - bare - 1), bare);
+    yc_snprintf(w.name, sizeof w.name, "%s", name);
+    if (name > bare) yc_snprintf(w.dir, sizeof w.dir, "%.*s", (int)(name - bare - 1), bare);
     mark_name_q(query ? query : "", bare, name, w.marked, sizeof w.marked);
     w.selected = selected;
     w.soft = true;
@@ -664,7 +664,7 @@ void ui_picker(cui_ctx *ui, float width) {
     else if (problem_mode) TRF(bp.count, sizeof bp.count, picker_problems, TN("n", P.nhits));
     else if (!line_mode && P.query[0]) {
         char shown[24];
-        snprintf(shown, sizeof shown, "%d%s", P.nhits, P.nhits == PICKER_ROWS ? "+" : "");
+        yc_snprintf(shown, sizeof shown, "%d%s", P.nhits, P.nhits == PICKER_ROWS ? "+" : "");
         TRF(bp.count, sizeof bp.count, picker_files_of, TS("shown", shown), TN("n", index_n()));
     }
     else if (!line_mode) TRF(bp.count, sizeof bp.count, picker_files, TN("n", index_n()));
@@ -704,12 +704,12 @@ void ui_picker(cui_ctx *ui, float width) {
                         const yc_symbol *y = &syms[P.hits[i]];
                         symbol_paint sp;
                         memset(&sp, 0, sizeof sp);
-                        snprintf(sp.name, sizeof sp.name, "%s", y->name);
-                        snprintf(sp.kind, sizeof sp.kind, "%s", yc_symbol_kind_name(y->kind));
+                        yc_snprintf(sp.name, sizeof sp.name, "%s", y->name);
+                        yc_snprintf(sp.kind, sizeof sp.kind, "%s", yc_symbol_kind_name(y->kind));
                         sp.sym = y->kind;
                         sp.selected = i == P.sel;
                         char id[24];
-                        snprintf(id, sizeof id, "psym-%d", i);
+                        yc_snprintf(id, sizeof id, "psym-%d", i);
                         sp.hovered = ui_hovering(ui, id);
                         if (ui_painted(ui, id, CUI_FILL, CUI_PX(PICKER_ROW), paint_symbol_row, &sp, sizeof sp).clicked && P.open) chosen = i;
                     }
@@ -724,11 +724,11 @@ void ui_picker(cui_ctx *ui, float width) {
                     for (int i = 0; i < P.nhits && P.hits[i] < np; i++) {
                         command_paint cp;
                         memset(&cp, 0, sizeof cp);
-                        snprintf(cp.name, sizeof cp.name, "%s", ui_editor_problem_text(&pr[P.hits[i]]));
+                        yc_snprintf(cp.name, sizeof cp.name, "%s", ui_editor_problem_text(&pr[P.hits[i]]));
                         TRF(cp.keys, sizeof cp.keys, picker_line, TN("line", pr[P.hits[i]].line + 1));
                         cp.selected = i == P.sel;
                         char id[24];
-                        snprintf(id, sizeof id, "pprob-%d", i);
+                        yc_snprintf(id, sizeof id, "pprob-%d", i);
                         cp.hovered = ui_hovering(ui, id);
                         if (ui_painted(ui, id, CUI_FILL, CUI_PX(PICKER_ROW), paint_command_row, &cp, sizeof cp).clicked && P.open) chosen = i;
                     }
@@ -744,18 +744,18 @@ void ui_picker(cui_ctx *ui, float width) {
                         command_paint cp;
                         memset(&cp, 0, sizeof cp);
                         ui_editor_line_text(lines[P.hits[i]], cp.name, sizeof cp.name);
-                        if (!cp.name[0]) snprintf(cp.name, sizeof cp.name, "%s", TR(picker_empty_line));
+                        if (!cp.name[0]) yc_snprintf(cp.name, sizeof cp.name, "%s", TR(picker_empty_line));
                         TRF(cp.keys, sizeof cp.keys, picker_line, TN("line", lines[P.hits[i]] + 1));
                         cp.selected = i == P.sel;
                         char id[24];
-                        snprintf(id, sizeof id, "pmark-%d", i);
+                        yc_snprintf(id, sizeof id, "pmark-%d", i);
                         cp.hovered = ui_hovering(ui, id);
                         if (ui_painted(ui, id, CUI_FILL, CUI_PX(PICKER_ROW), paint_command_row, &cp, sizeof cp).clicked && P.open) chosen = i;
                     }
                     if (!P.nhits)
                         cui_row(ui, .width = CUI_FILL, .height = CUI_PX(PICKER_ROW), .pad_left = 8, .align = CUI_ALIGN_CENTER) {
                             char none[96];
-                            if (nm) snprintf(none, sizeof none, "%s", TR(picker_no_bookmark));
+                            if (nm) yc_snprintf(none, sizeof none, "%s", TR(picker_no_bookmark));
                             else TRF(none, sizeof none, picker_no_bookmarks, TS("keys", ui_keys(UI_K_BOOKMARK)));
                             kit_text(ui, none, .tone = KIT_TONE_DIM, .nowrap = true);
                         }
@@ -763,11 +763,11 @@ void ui_picker(cui_ctx *ui, float width) {
                 for (int i = 0; i < P.nhits && command_mode; i++) {
                     command_paint cp;
                     memset(&cp, 0, sizeof cp);
-                    snprintf(cp.name, sizeof cp.name, "%s", yc_tr(commands[P.hits[i]].name));
-                    snprintf(cp.keys, sizeof cp.keys, "%s", ui_keys(commands[P.hits[i]].keys) ? ui_keys(commands[P.hits[i]].keys) : "");
+                    yc_snprintf(cp.name, sizeof cp.name, "%s", yc_tr(commands[P.hits[i]].name));
+                    yc_snprintf(cp.keys, sizeof cp.keys, "%s", ui_keys(commands[P.hits[i]].keys) ? ui_keys(commands[P.hits[i]].keys) : "");
                     cp.selected = i == P.sel;
                     char id[24];
-                    snprintf(id, sizeof id, "pcmd-%d", i);
+                    yc_snprintf(id, sizeof id, "pcmd-%d", i);
                     cp.hovered = ui_hovering(ui, id);
                     if (ui_painted(ui, id, CUI_FILL, CUI_PX(PICKER_ROW), paint_command_row, &cp, sizeof cp).clicked && P.open) chosen = i;
                 }
@@ -780,13 +780,13 @@ void ui_picker(cui_ctx *ui, float width) {
                     const char *slash = strrchr(path, '/');
                     row_paint rp;
                     memset(&rp, 0, sizeof rp);
-                    snprintf(rp.name, sizeof rp.name, "%s", slash ? slash + 1 : path);
-                    if (slash) snprintf(rp.dir, sizeof rp.dir, "%.*s", (int)(slash - path), path);
+                    yc_snprintf(rp.name, sizeof rp.name, "%s", slash ? slash + 1 : path);
+                    if (slash) yc_snprintf(rp.dir, sizeof rp.dir, "%.*s", (int)(slash - path), path);
                     mark_name(path, slash ? slash + 1 : path, rp.marked, sizeof rp.marked);
                     rp.selected = i == P.sel;
                     rp.recent_tag = i == 0 && P.recent > 0 && !P.query[0];
                     char id[24];
-                    snprintf(id, sizeof id, "pick-%d", i);
+                    yc_snprintf(id, sizeof id, "pick-%d", i);
                     rp.hovered = ui_hovering(ui, id);
                     if (ui_painted(ui, id, CUI_FILL, CUI_PX(PICKER_ROW), paint_row, &rp, sizeof rp).clicked && P.open) chosen = i;
                 }
@@ -809,7 +809,7 @@ void ui_picker(cui_ctx *ui, float width) {
 
 /* self test: the query typed, then Enter */
 int ui_picker_test_hits(void) { return P.nhits; }   /* self test: the rows it lists */
-void ui_picker_test_query(const char *q) { snprintf(P.query, sizeof P.query, "%s", q); P.sel = 0; }
+void ui_picker_test_query(const char *q) { yc_snprintf(P.query, sizeof P.query, "%s", q); P.sel = 0; }
 void ui_picker_test_enter(void) {
     int64_t root = model_current_root();
     if (!P.open || (!root && P.query[0] != '>')) return;

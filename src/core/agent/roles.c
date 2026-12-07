@@ -437,8 +437,8 @@ char *yc_role_for_bot(const char *name, const char *agent, const char *persona, 
     if (rs->n == YC_ROLES_MAX || !agent) return NULL;
     yc_role r;
     memset(&r, 0, sizeof r);
-    snprintf(r.id, sizeof r.id, "bot-%x", (unsigned)((unsigned long long)(yc_now() * 1000.0) & 0xffffffu));
-    for (int k = 0; yc_role_find(r.id) && k < 16; k++) snprintf(r.id, sizeof r.id, "bot-%x-%d", (unsigned)((unsigned long long)(yc_now() * 1000.0) & 0xffffu), k);
+    yc_snprintf(r.id, sizeof r.id, "bot-%x", (unsigned)((unsigned long long)(yc_now() * 1000.0) & 0xffffffu));
+    for (int k = 0; yc_role_find(r.id) && k < 16; k++) yc_snprintf(r.id, sizeof r.id, "bot-%x-%d", (unsigned)((unsigned long long)(yc_now() * 1000.0) & 0xffffu), k);
     bool taken = yc_role_named(name) != NULL;
     if (taken && !suffix_if_taken) return NULL;
     r.name = taken ? yc_printf("%s (bot)", name) : yc_strdup(name);

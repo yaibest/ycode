@@ -57,7 +57,7 @@ void find_update(void) {
     FD.n = 0;
     FD.nrows = 0;
     FD.bad = false;
-    snprintf(FD.last, sizeof FD.last, "%s", FD.query);
+    yc_snprintf(FD.last, sizeof FD.last, "%s", FD.query);
     FD.last_flags = FD.flags;
     FD.last_version = v;
     FD.last_text = D.text;
@@ -107,7 +107,7 @@ void find_update_frame(void) {
     FD.pend_ver = v;
     FD.pend_text = D.text;
     FD.pend_flags = FD.flags;
-    snprintf(FD.pend_q, sizeof FD.pend_q, "%s", FD.query);
+    yc_snprintf(FD.pend_q, sizeof FD.pend_q, "%s", FD.query);
 }
 
 void find_step(int dir) {
@@ -127,7 +127,7 @@ void find_open(bool replace) {
         size_t a = D.caret < D.anchor ? D.caret : D.anchor, b = D.caret < D.anchor ? D.anchor : D.caret;
         if (b - a < sizeof FD.query) {
             char *s = yc_text_dup(D.text, a, b - a);
-            if (!strchr(s, '\n')) snprintf(FD.query, sizeof FD.query, "%s", s);
+            if (!strchr(s, '\n')) yc_snprintf(FD.query, sizeof FD.query, "%s", s);
             free(s);
         }
     }
@@ -213,16 +213,16 @@ void find_bar(cui_ctx *ui, cui_id editor_id) {
                 FD.focus_query = false;
                 if (r & CUI_SUBMITTED) find_step((cui_key_mods(ui) & CUI_MOD_SHIFT) ? -1 : 1);
                 char count[48] = "";
-                if (FD.bad) snprintf(count, sizeof count, "%s", TR(editor_not_regex));
-                else if (FD.query[0] && !FD.n) snprintf(count, sizeof count, "%s", TR(search_none));
-                else if (FD.n) snprintf(count, sizeof count, FD.cur >= 0 ? "%d/%d" : "%d", FD.cur >= 0 ? FD.cur + 1 : FD.n, FD.n);
+                if (FD.bad) yc_snprintf(count, sizeof count, "%s", TR(editor_not_regex));
+                else if (FD.query[0] && !FD.n) yc_snprintf(count, sizeof count, "%s", TR(search_none));
+                else if (FD.n) yc_snprintf(count, sizeof count, FD.cur >= 0 ? "%d/%d" : "%d", FD.cur >= 0 ? FD.cur + 1 : FD.n, FD.n);
                 if (count[0]) kit_text(ui, count, .small = true, .tone = FD.bad || (FD.query[0] && !FD.n) ? KIT_TONE_ERROR : KIT_TONE_DIM, .nowrap = true);
                 cui_gap(ui, 8);
                 static const struct { int kind, flag, tip; } toggles[3] = {
                     { KIT_TOOL_CASE, YC_SEARCH_CASE, TR_search_case }, { KIT_TOOL_WORD, YC_SEARCH_WORD, TR_search_word }, { KIT_TOOL_REGEX, YC_SEARCH_REGEX, TR_search_regex } };
                 for (int k = 0; k < 3; k++) {
                     char id[16];
-                    snprintf(id, sizeof id, "find-opt-%d", k);
+                    yc_snprintf(id, sizeof id, "find-opt-%d", k);
                     if (kit_tool(ui, id, toggles[k].kind, (FD.flags & toggles[k].flag) != 0, true, 0, yc_tr(toggles[k].tip), FIND_TOGGLE, FIND_B)) FD.flags ^= toggles[k].flag;
                 }
                 if (kit_tool(ui, "find-only", KIT_TOOL_FILTER, FD.only, true, 0, TR(editor_only_matches), FIND_TOGGLE, FIND_B)) {

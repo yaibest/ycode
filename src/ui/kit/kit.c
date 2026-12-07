@@ -96,15 +96,15 @@ static void paint_group(cui_ctx *ui, cui_rect row, void *user) {
 int kit_group_ex(cui_ctx *ui, const char *id, bool open, float *fold, const kit_group_opts *o) {
     group_paint g;
     memset(&g, 0, sizeof g);
-    snprintf(g.title, sizeof g.title, "%s", o->title ? o->title : "");
-    snprintf(g.count, sizeof g.count, "%s", o->count ? o->count : "");
+    yc_snprintf(g.title, sizeof g.title, "%s", o->title ? o->title : "");
+    yc_snprintf(g.count, sizeof g.count, "%s", o->count ? o->count : "");
     g.box = o->box;
     g.chevron_x = o->chevron_x > 0 ? o->chevron_x : 22;
     g.box_x = o->box_x > 0 ? o->box_x : 37;
     g.pill = o->count_pill;
     g.muted = o->muted_title;
     char fid[80];
-    snprintf(fid, sizeof fid, "%s-fold", id);
+    yc_snprintf(fid, sizeof fid, "%s-fold", id);
     g.turn = kit_fold_progress(ui, fid, open);
     if (fold) *fold = g.turn;
     g.hovered = ui_hovering(ui, id);
@@ -161,7 +161,7 @@ bool kit_button(cui_ctx *ui, const char *id, const char *label, int style, bool 
 bool kit_button_ex(cui_ctx *ui, const char *id, const char *label, int style, bool enabled, const char *tip) {
     button_paint b;
     memset(&b, 0, sizeof b);
-    snprintf(b.label, sizeof b.label, "%s", label);
+    yc_snprintf(b.label, sizeof b.label, "%s", label);
     b.style = style;
     b.enabled = enabled;
     b.hovered = ui_hovering(ui, id);
@@ -259,9 +259,9 @@ static void paint_chip(cui_ctx *ui, cui_rect r, void *user) {
 bool kit_chip_ex(cui_ctx *ui, const char *id, const kit_chip_opts *o) {
     chip_paint c;
     memset(&c, 0, sizeof c);
-    snprintf(c.label, sizeof c.label, "%s", o->label ? o->label : "");
+    yc_snprintf(c.label, sizeof c.label, "%s", o->label ? o->label : "");
     const char *brand = o->brand ? model_agent_brand(o->brand) : NULL;   /* a profile: its base's mark */
-    if (brand && yc_brand_for(brand)) snprintf(c.brand, sizeof c.brand, "%s", brand);
+    if (brand && yc_brand_for(brand)) yc_snprintf(c.brand, sizeof c.brand, "%s", brand);
     if (o->avatar && o->avatar->on) c.av = *o->avatar;
     c.chevron = o->chevron;
     c.open = o->open;

@@ -107,11 +107,11 @@ static int picked(void) {
 static void apply_preset(int k, bool name_too) {
     const preset *p = &PRESETS[k];
     const char *url = P.cli ? p->openai : p->anthropic;
-    if (url) snprintf(P.url, sizeof P.url, "%s", url);
+    if (url) yc_snprintf(P.url, sizeof P.url, "%s", url);
     if (P.cli) P.wire = p->chat_only;
     bool was_preset = !P.name[0];
     for (int i = 1; i < NPRESETS && !was_preset; i++) was_preset = !strcmp(P.name, PRESETS[i].name);
-    if (name_too && p->name && was_preset) snprintf(P.name, sizeof P.name, "%s", p->name);
+    if (name_too && p->name && was_preset) yc_snprintf(P.name, sizeof P.name, "%s", p->name);
 }
 
 void ui_provider_open(const char *id) {
@@ -123,14 +123,14 @@ void ui_provider_open(const char *id) {
     rows_clear();
     const ui_agent *a = id ? model_agent(id) : NULL;
     if (a) {   /* its fields as they are; the key stays in the core (left empty, it is kept) */
-        snprintf(P.id, sizeof P.id, "%s", a->id);
-        snprintf(P.name, sizeof P.name, "%s", a->name ? a->name : "");
-        snprintf(P.url, sizeof P.url, "%s", a->url ? a->url : "");
-        snprintf(P.key_hint, sizeof P.key_hint, "%s", a->key_hint ? a->key_hint : "");
-        snprintf(P.models_url, sizeof P.models_url, "%s", a->models_url ? a->models_url : "");
+        yc_snprintf(P.id, sizeof P.id, "%s", a->id);
+        yc_snprintf(P.name, sizeof P.name, "%s", a->name ? a->name : "");
+        yc_snprintf(P.url, sizeof P.url, "%s", a->url ? a->url : "");
+        yc_snprintf(P.key_hint, sizeof P.key_hint, "%s", a->key_hint ? a->key_hint : "");
+        yc_snprintf(P.models_url, sizeof P.models_url, "%s", a->models_url ? a->models_url : "");
         P.cli = a->base && !strcmp(a->base, CLIS[1]);
-        if (a->base && strcmp(a->base, CLIS[0]) && strcmp(a->base, CLIS[1])) snprintf(P.base, sizeof P.base, "%s", a->base);
-        snprintf(P.provider, sizeof P.provider, "%s", a->provider ? a->provider : "");
+        if (a->base && strcmp(a->base, CLIS[0]) && strcmp(a->base, CLIS[1])) yc_snprintf(P.base, sizeof P.base, "%s", a->base);
+        yc_snprintf(P.provider, sizeof P.provider, "%s", a->provider ? a->provider : "");
         P.wire = a->wire && !strcmp(a->wire, "chat");
         for (int k = 1; k < NPRESETS; k++) {
             const char *u = P.cli ? PRESETS[k].openai : PRESETS[k].anthropic;
@@ -144,7 +144,7 @@ void ui_provider_open(const char *id) {
 static void fetch(void) {
     static int64_t seqs;
     P.seq = P.asked = ++seqs;
-    snprintf(P.status, sizeof P.status, "%s", TR(provider_fetching));
+    yc_snprintf(P.status, sizeof P.status, "%s", TR(provider_fetching));
     ui_fetch_provider_models(P.seq, P.url, P.key, P.id[0] ? P.id : NULL, P.models_url[0] ? P.models_url : NULL);
 }
 
@@ -153,7 +153,7 @@ static void take_answer(void) {
     const ui_provider_models *r = &M.provider_models;
     if (!P.seq || r->seq != P.seq) return;
     P.seq = 0;
-    if (!r->ok) { snprintf(P.status, sizeof P.status, "%s", r->error ? r->error : "?"); return; }
+    if (!r->ok) { yc_snprintf(P.status, sizeof P.status, "%s", r->error ? r->error : "?"); return; }
     int before = P.nrows;
     rows_from_json(r->json, false);
     TRF(P.status, sizeof P.status, provider_fetched, TN("n", P.nrows - before + picked()));
@@ -291,8 +291,8 @@ static void models_panel(cui_ctx *ui, float height) {
                     model_row *r = &P.rows[shown[k]];
                     cui_push_id_int(ui, shown[k]);
                     char text[300];
-                    if (strcmp(r->name, r->value)) snprintf(text, sizeof text, "%s  \xc2\xb7  %s", r->name, r->value);
-                    else snprintf(text, sizeof text, "%s", r->value);
+                    if (strcmp(r->name, r->value)) yc_snprintf(text, sizeof text, "%s  \xc2\xb7  %s", r->name, r->value);
+                    else yc_snprintf(text, sizeof text, "%s", r->value);
                     cui_box(ui, .width = CUI_FILL, .height = CUI_PX(ROW_H), .pad_left = 4) { kit_checkbox(ui, "model", text, &r->on); }
                     cui_pop_id(ui);
                 }
@@ -372,7 +372,7 @@ static void host_of(const char *url, char *out, size_t cap) {
     const char *h = url ? strstr(url, "://") : NULL;
     h = h ? h + 3 : url ? url : "";
     size_t n = strcspn(h, "/:?#");
-    snprintf(out, cap, "%.*s", (int)n, h);
+    yc_snprintf(out, cap, "%.*s", (int)n, h);
 }
 
 /* the preset whose endpoint has a's host, 0 none */
@@ -389,9 +389,9 @@ static int preset_of_url(const char *url) {
 
 /* whose card an API profile goes on: the provider it was saved with, else its URL's preset, else its host (a relay) */
 static void provider_name(const ui_agent *a, char *out, size_t cap) {
-    if (a->provider && *a->provider) { snprintf(out, cap, "%s", a->provider); return; }
+    if (a->provider && *a->provider) { yc_snprintf(out, cap, "%s", a->provider); return; }
     int k = preset_of_url(a->url);
-    if (k) snprintf(out, cap, "%s", PRESETS[k].name);
+    if (k) yc_snprintf(out, cap, "%s", PRESETS[k].name);
     else host_of(a->url, out, cap);
 }
 
@@ -400,8 +400,8 @@ static void open_like(const ui_agent *a, int other_cli) {
     ui_provider_open(NULL);
     char name[96];
     provider_name(a, name, sizeof name);
-    snprintf(P.name, sizeof P.name, "%s", name);
-    snprintf(P.provider, sizeof P.provider, "%s", a->provider ? a->provider : "");
+    yc_snprintf(P.name, sizeof P.name, "%s", name);
+    yc_snprintf(P.provider, sizeof P.provider, "%s", a->provider ? a->provider : "");
     P.cli = other_cli;
     P.preset = preset_of_url(a->url);
     if (P.preset) apply_preset(P.preset, false);
@@ -414,9 +414,9 @@ static void models_line(const ui_agent *a, char *out, size_t cap) {
     size_t i, n, len = 0;
     yyjson_val *x;
     yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, x) {
-        if (i == 3) { len += (size_t)snprintf(out + len, len < cap ? cap - len : 0, " +%d", (int)(n - 3)); break; }
+        if (i == 3) { len += (size_t)yc_snprintf(out + len, len < cap ? cap - len : 0, " +%d", (int)(n - 3)); break; }
         const char *nm = yyjson_get_str(yyjson_obj_get(x, "name"));
-        if (len < cap) len += (size_t)snprintf(out + len, cap - len, "%s%s", i ? ", " : "", nm ? nm : "?");
+        if (len < cap) len += (size_t)yc_snprintf(out + len, cap - len, "%s%s", i ? ", " : "", nm ? nm : "?");
     }
     yyjson_doc_free(d);
 }
@@ -449,7 +449,7 @@ static void login_menu(cui_ctx *ui, const ui_agent *a, bool codex) {
             if (kit_menu_item(ui, TR(accounts_login_chatgpt))) auth_cmd(a->id, 1, "chatgpt", NULL);
             if (kit_menu_item(ui, TR(accounts_login_device))) auth_cmd(a->id, 1, "chatgptDeviceCode", NULL);
             if (kit_menu_item(ui, TR(accounts_login_apikey))) {
-                snprintf(LOGIN.agent, sizeof LOGIN.agent, "%s", a->id);
+                yc_snprintf(LOGIN.agent, sizeof LOGIN.agent, "%s", a->id);
                 LOGIN.key[0] = 0;
                 LOGIN.key_open = true;
             }
@@ -481,7 +481,7 @@ static void login_panel(cui_ctx *ui, const ui_agent *a, ui_auth *s) {
             if (s->error) kit_text(ui, yc_tr_core_rot(s->error), .small = true, .tone = KIT_TONE_ERROR);   /* the core's words, in this language */
         }
         if (!by_device) cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
-            if (strcmp(LOGIN.agent, a->id)) { snprintf(LOGIN.agent, sizeof LOGIN.agent, "%s", a->id); LOGIN.code[0] = 0; }
+            if (strcmp(LOGIN.agent, a->id)) { yc_snprintf(LOGIN.agent, sizeof LOGIN.agent, "%s", a->id); LOGIN.code[0] = 0; }
             int f = kit_input(ui, "login-code", LOGIN.code, sizeof LOGIN.code, .framed = true,
                               .placeholder = s->codex ? TR(accounts_callback) : TR(accounts_code));
             if ((kit_button(ui, "login-submit", TR(accounts_submit), KIT_BUTTON_PRIMARY, LOGIN.code[0]) || (f & CUI_SUBMITTED)) && LOGIN.code[0]) {
@@ -501,13 +501,13 @@ static void short_path(const char *path, char *out, size_t cap) {
     const char *home = yc_home_dir();
     size_t hn = home ? strlen(home) : 0;
     char tmp[1024];
-    if (hn && !strncmp(path, home, hn) && (path[hn] == '/' || !path[hn])) snprintf(tmp, sizeof tmp, "~%s", path + hn);
-    else snprintf(tmp, sizeof tmp, "%s", path);
+    if (hn && !strncmp(path, home, hn) && (path[hn] == '/' || !path[hn])) yc_snprintf(tmp, sizeof tmp, "~%s", path + hn);
+    else yc_snprintf(tmp, sizeof tmp, "%s", path);
     size_t n = strlen(tmp);
-    if (n <= PATH_SHOWN) { snprintf(out, cap, "%s", tmp); return; }
+    if (n <= PATH_SHOWN) { yc_snprintf(out, cap, "%s", tmp); return; }
     size_t head = 18, tail = PATH_SHOWN - head - 1;
     while (tail < n && ((unsigned char)tmp[n - tail] & 0xC0) == 0x80) tail++;   /* not in a character */
-    snprintf(out, cap, "%.*s\xe2\x80\xa6%s", (int)head, tmp, tmp + n - tail);
+    yc_snprintf(out, cap, "%.*s\xe2\x80\xa6%s", (int)head, tmp, tmp + n - tail);
 }
 
 /* an account of a subscription card: who is logged in, log in / out, its folder's login command, remove */
@@ -517,7 +517,7 @@ static void account_row(cui_ctx *ui, const ui_agent *a, bool codex) {
     char desc[700], who[300] = "";
     if (st == YC_AUTH_IN) {
         const char *method = s->method && !strcmp(s->method, "apiKey") ? TR(accounts_api_key_method) : NULL;
-        snprintf(who, sizeof who, "%s%s%s%s%s", s->email ? s->email : method ? method : "", s->plan && (s->email || method) ? " \xc2\xb7 " : "",
+        yc_snprintf(who, sizeof who, "%s%s%s%s%s", s->email ? s->email : method ? method : "", s->plan && (s->email || method) ? " \xc2\xb7 " : "",
                  s->plan ? s->plan : "", method && s->email ? " \xc2\xb7 " : "", method && s->email ? method : "");
     }
     const char *state = !a->available ? state_of(a) : st == YC_AUTH_IN ? who : st == YC_AUTH_OUT ? TR(accounts_not_signed_in)
@@ -525,11 +525,11 @@ static void account_row(cui_ctx *ui, const ui_agent *a, bool codex) {
                       : TR(accounts_checking);
     char folder[200];
     if (a->home) short_path(a->home, folder, sizeof folder);
-    snprintf(desc, sizeof desc, "%s\n%s", state, a->home ? folder : TR(accounts_default_desc));
+    yc_snprintf(desc, sizeof desc, "%s\n%s", state, a->home ? folder : TR(accounts_default_desc));
     kit_setting_begin_ex(ui, "account", !a->home && !a->user ? TR(accounts_default) : a->name, &(kit_setting_opts){ .description = desc });
     if (a->home) {
         char login[600];
-        snprintf(login, sizeof login, codex ? "CODEX_HOME=%s codex login" : "CLAUDE_CONFIG_DIR=%s claude", a->home);
+        yc_snprintf(login, sizeof login, codex ? "CODEX_HOME=%s codex login" : "CLAUDE_CONFIG_DIR=%s claude", a->home);
         if (kit_icon_button(ui, CUI_ICON_COPY, TR(settings_agent_copy_login))) cui_set_clipboard_text(ui, login);
     }
     if (a->user && kit_icon_button(ui, CUI_ICON_TRASH_2, TR(settings_agent_remove))) ui_cmd(CMD_AGENT_ACCOUNT, 0, 0, a->id, NULL, 0, 0);
@@ -606,7 +606,7 @@ void ui_accounts_page(cui_ctx *ui) {
         provider_name(&M.agents[i], nm, sizeof nm);
         int k = 0;
         while (k < ncards && strcmp(names[k], nm)) k++;
-        if (k == ncards && ncards < CARDS) snprintf(names[ncards++], sizeof names[0], "%s", nm);
+        if (k == ncards && ncards < CARDS) yc_snprintf(names[ncards++], sizeof names[0], "%s", nm);
     }
     if (!ncards) kit_section(ui, NULL) { kit_setting_empty(ui, TR(settings_providers_none)); }
     for (int k = 0; k < ncards; k++) {
@@ -635,12 +635,12 @@ void ui_accounts_page(cui_ctx *ui) {
                 cui_push_id(ui, a->id);
                 const ui_agent *b = a->base ? model_agent(a->base) : NULL;
                 char label[200], desc[900], models[400];
-                if (strcmp(a->name, names[k])) snprintf(label, sizeof label, "%s \xc2\xb7 %s", b ? b->name : "?", a->name);
-                else snprintf(label, sizeof label, "%s", b ? b->name : "?");
+                if (strcmp(a->name, names[k])) yc_snprintf(label, sizeof label, "%s \xc2\xb7 %s", b ? b->name : "?", a->name);
+                else yc_snprintf(label, sizeof label, "%s", b ? b->name : "?");
                 models_line(a, models, sizeof models);
                 char url[200];
                 short_path(a->url, url, sizeof url);
-                snprintf(desc, sizeof desc, "%s%s%s%s%s", url, a->key_hint ? " \xc2\xb7 " : "", a->key_hint ? a->key_hint : "", models[0] ? "\n" : "", models);
+                yc_snprintf(desc, sizeof desc, "%s%s%s%s%s", url, a->key_hint ? " \xc2\xb7 " : "", a->key_hint ? a->key_hint : "", models[0] ? "\n" : "", models);
                 kit_setting_begin_ex(ui, "provider", label, &(kit_setting_opts){ .description = desc });
                 if (kit_icon_button(ui, CUI_ICON_PENCIL, TR(settings_provider_edit))) ui_provider_open(a->id);
                 if (kit_icon_button(ui, CUI_ICON_TRASH_2, TR(settings_provider_remove))) ui_cmd(CMD_AGENT_ACCOUNT, 0, 0, a->id, NULL, 0, 0);
@@ -664,11 +664,11 @@ void ui_accounts_page(cui_ctx *ui) {
 /* ---- self test: the dialog driven as a person would (PROVIDERS) ---- */
 void ui_provider_test_fill(const char *base, int cli, const char *name, const char *url, const char *key) {
     ui_provider_open(NULL);
-    snprintf(P.base, sizeof P.base, "%s", base);
+    yc_snprintf(P.base, sizeof P.base, "%s", base);
     P.cli = cli;
-    snprintf(P.name, sizeof P.name, "%s", name);
-    snprintf(P.url, sizeof P.url, "%s", url);
-    snprintf(P.key, sizeof P.key, "%s", key);
+    yc_snprintf(P.name, sizeof P.name, "%s", name);
+    yc_snprintf(P.url, sizeof P.url, "%s", url);
+    yc_snprintf(P.key, sizeof P.key, "%s", key);
 }
 void ui_provider_test_fetch(void) { fetch(); }
 bool ui_provider_test_waiting(void) { take_answer(); return P.seq != 0; }
@@ -677,5 +677,5 @@ bool ui_provider_test_open(void) { return P.open; }
 const char *ui_provider_test_status(void) { return P.status; }
 void ui_provider_test_tick(int n) { for (int i = 0; i < P.nrows; i++) P.rows[i].on = i < n; }
 void ui_provider_test_add(const char *value) { row_add(value, NULL, true); }
-void ui_provider_test_add_dialog(const char *value) { P.add_open = true; snprintf(P.add, sizeof P.add, "%s", value); P.add_name[0] = 0; }
+void ui_provider_test_add_dialog(const char *value) { P.add_open = true; yc_snprintf(P.add, sizeof P.add, "%s", value); P.add_name[0] = 0; }
 void ui_provider_test_save(void) { save(); P.open = false; rows_clear(); }

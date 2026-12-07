@@ -360,7 +360,7 @@ static void on_agent_exit(yc_rpc *r, int64_t status, const char *tail, void *u) 
     free_sess(s);
     if (CORE.quitting || !was_busy) return;
     char code[24], *more = tail && *tail ? yc_printf("\n\n%s", tail) : NULL;
-    snprintf(code, sizeof code, "%lld", (long long)status);
+    yc_snprintf(code, sizeof code, "%lld", (long long)status);
     char *e = yc_t("core-agent-exited", code, more ? more : "");
     free(more);
     yc_ev_turn_ended(t, NULL, e);

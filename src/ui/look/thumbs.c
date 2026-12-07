@@ -70,7 +70,7 @@ static thumb *slot(cui_ctx *ui) {
 /* the core's answer: the paste's thumbnail now goes by the file's path */
 void ui_thumb_named(int seq, const char *path) {
     for (int i = 0; i < THUMBS; i++)
-        if (T[i].tex && T[i].seq == seq && !T[i].path[0]) { snprintf(T[i].path, sizeof T[i].path, "%s", path); T[i].seq = 0; return; }
+        if (T[i].tex && T[i].seq == seq && !T[i].path[0]) { yc_snprintf(T[i].path, sizeof T[i].path, "%s", path); T[i].seq = 0; return; }
 }
 
 /* the thumbnail for an attached file, 0 none */

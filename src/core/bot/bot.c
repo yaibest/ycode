@@ -345,7 +345,7 @@ static void make_work(void *u) {
         free(j->path);
         j->path = again;
     }
-    if (yc_file_exists(j->path)) { j->ok = false; snprintf(j->err, sizeof j->err, "%s", j->path); return; }
+    if (yc_file_exists(j->path)) { j->ok = false; yc_snprintf(j->err, sizeof j->err, "%s", j->path); return; }
     char *memory = yc_printf("%s/memory", j->path), *skills = yc_printf("%s/skills", j->path);
     j->ok = yc_mkdirs(j->path) && yc_mkdirs(memory) && yc_mkdirs(skills);
     free(memory);
@@ -355,7 +355,7 @@ static void make_work(void *u) {
             put(j->path, "CLAUDE.md", "@AGENTS.md\n", false) && put(j->path, ".gitignore", "AGENTS.md\n", false) &&
             put(j->path, "AGENTS.md", agents, false);
     free(agents);
-    if (!j->ok) { snprintf(j->err, sizeof j->err, "%s", j->path); return; }
+    if (!j->ok) { yc_snprintf(j->err, sizeof j->err, "%s", j->path); return; }
     char *init[] = { "git", "init", "-q", NULL };
     char *add[] = { "git", "add", "-A", NULL };
     char *commit[] = { "git", "-c", "user.name=ycode", "-c", "user.email=ycode@localhost", "-c", "commit.gpgsign=false",
@@ -364,7 +364,7 @@ static void make_work(void *u) {
     int rc = yc_run(j->path, init, NULL, &out, 4096);
     if (rc == 0) { free(out); out = NULL; rc = yc_run(j->path, add, NULL, &out, 4096); }
     if (rc == 0) { free(out); out = NULL; rc = yc_run(j->path, commit, NULL, &out, 4096); }
-    if (rc != 0) { j->ok = false; snprintf(j->err, sizeof j->err, "%s", out && *out ? out : "git"); }
+    if (rc != 0) { j->ok = false; yc_snprintf(j->err, sizeof j->err, "%s", out && *out ? out : "git"); }
     free(out);
 }
 
@@ -379,7 +379,7 @@ static void make_after(void *u, bool ran) {
             b->project = p->id;
             save(b);
             yc_emit_bot(b);
-        } else { j->ok = false; snprintf(j->err, sizeof j->err, "%s", j->path); }
+        } else { j->ok = false; yc_snprintf(j->err, sizeof j->err, "%s", j->path); }
     }
     if (b && !(ran && j->ok)) {   /* not made: the record goes, the reason said */
         char *why = yc_t("core-bot-not-made", j->err[0] ? j->err : "?", NULL);

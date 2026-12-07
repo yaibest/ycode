@@ -149,7 +149,7 @@ static bool emit_hit(collect *c, int line, const char *text, size_t n, size_t co
         if (col + len > n) len = col < n ? n - col : 0;
     }
     char head[64];
-    snprintf(head, sizeof head, "\t%d\t%zu\t%zu\t%zu\t", line + 1, col, len, at);
+    yc_snprintf(head, sizeof head, "\t%d\t%zu\t%zu\t%zu\t", line + 1, col, len, at);
     yc_buf_puts(&c->out, c->path);
     yc_buf_puts(&c->out, head);
     for (size_t i = 0; i < n; i++) yc_buf_append(&c->out, text[i] == '\t' ? " " : text + i, 1);

@@ -7,6 +7,7 @@
  *   any code       a string starting ./ or ../ -> a path (PLAIN); in a string or a comment -> a word (only words)
  *   anywhere else  the word before the caret (starting with a digit: nothing) */
 #include "syntax/suggest.h"
+#include "base/util.h"   /* yc_snprintf */
 #include <stdio.h>
 #include <string.h>
 
@@ -461,7 +462,7 @@ static int hexval(char c) { return c >= '0' && c <= '9' ? c - '0' : (c | 32) >= 
 void yc_link_split(const char *target, char *path, size_t pcap, char *anchor, size_t acap) {
     const char *hash = strchr(target, '#');
     size_t pn = hash ? (size_t)(hash - target) : strlen(target), k = 0;
-    if (acap) snprintf(anchor, acap, "%s", hash ? hash + 1 : "");
+    if (acap) yc_snprintf(anchor, acap, "%s", hash ? hash + 1 : "");
     for (size_t i = 0; i < pn && target[i] != '?' && k + 1 < pcap; i++) {
         int hi, lo;
         if (target[i] == '%' && i + 2 < pn && (hi = hexval(target[i + 1])) >= 0 && (lo = hexval(target[i + 2])) >= 0) { path[k++] = (char)(hi * 16 + lo); i += 2; }
@@ -474,7 +475,7 @@ bool yc_path_join(char *out, size_t cap, const char *dir, const char *rel) {
     char buf[1100];
     if (rel[0] == '/') dir = "";
     bool abs = rel[0] == '/' || dir[0] == '/';
-    int n = snprintf(buf, sizeof buf, "%s/%s", dir, rel);
+    int n = yc_snprintf(buf, sizeof buf, "%s/%s", dir, rel);
     if (n < 0 || (size_t)n >= sizeof buf || cap < 2) return false;
     size_t k = 0;
     if (abs) out[k++] = '/';
@@ -502,7 +503,7 @@ bool yc_path_join(char *out, size_t cap, const char *dir, const char *rel) {
 
 static int cand_add(char (*out)[YC_SUG_PATH_MAX], int k, int cap, const char *base, const char *suffix) {
     if (k >= cap || strlen(base) + strlen(suffix) >= YC_SUG_PATH_MAX) return k;
-    snprintf(out[k], YC_SUG_PATH_MAX, "%s%s", base, suffix);
+    yc_snprintf(out[k], YC_SUG_PATH_MAX, "%s%s", base, suffix);
     return k + 1;
 }
 
@@ -524,7 +525,7 @@ int yc_ref_candidates(int style, const char *dir, const char *target, char (*out
     }
     if (style == YC_PATH_MODULE) {
         char spec[YC_SUG_PATH_MAX];
-        snprintf(spec, sizeof spec, "%s", target);
+        yc_snprintf(spec, sizeof spec, "%s", target);
         spec[strcspn(spec, "?#")] = 0;   /* (vite's ?raw) */
         if (!yc_path_join(base, sizeof base, dir, spec)) return 0;
         static const char *const EXTS[] = { "", ".ts", ".tsx", ".d.ts", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts", ".json", ".vue", ".svelte",

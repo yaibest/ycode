@@ -616,8 +616,8 @@ int model_worktrees(int64_t root, ui_wt_entry *out, int cap, int prio) {
             }
             if (k >= 4) {
                 ui_wt_entry *e = &out[n++];
-                snprintf(e->path, sizeof e->path, "%.*s", (int)strcspn(f[0], "\t\n"), f[0]);
-                snprintf(e->branch, sizeof e->branch, "%.*s", (int)strcspn(f[2], "\t\n"), f[2]);
+                yc_snprintf(e->path, sizeof e->path, "%.*s", (int)strcspn(f[0], "\t\n"), f[0]);
+                yc_snprintf(e->branch, sizeof e->branch, "%.*s", (int)strcspn(f[2], "\t\n"), f[2]);
                 e->current = f[3][0] == '1';
             }
         }
@@ -904,7 +904,7 @@ static void *problems_decode(const ui_res *r) {
         const char *nl = strchr(line, '\n');
         size_t n = nl ? (size_t)(nl - line) : strlen(line);
         char row[512];
-        snprintf(row, sizeof row, "%.*s", (int)(n < sizeof row - 1 ? n : sizeof row - 1), line);
+        yc_snprintf(row, sizeof row, "%.*s", (int)(n < sizeof row - 1 ? n : sizeof row - 1), line);
         char *f[7] = { 0 };
         int k = 0;
         for (char *q = row; k < 7 && q;) { f[k++] = q; char *tab = k < 7 ? strchr(q, '\t') : NULL; if (tab) { *tab = 0; q = tab + 1; } else q = NULL; }
@@ -917,8 +917,8 @@ static void *problems_decode(const ui_res *r) {
             pr->len = (uint32_t)strtoul(f[2], NULL, 10);
             pr->level = (uint8_t)atoi(f[3]);
             pr->rule = (uint8_t)atoi(f[4]);
-            snprintf(pr->source, sizeof pr->source, "%s", f[5]);
-            snprintf(pr->arg, sizeof pr->arg, "%s", f[6]);
+            yc_snprintf(pr->source, sizeof pr->source, "%s", f[5]);
+            yc_snprintf(pr->arg, sizeof pr->arg, "%s", f[6]);
         }
         line = nl ? nl + 1 : NULL;
     }
@@ -1775,7 +1775,7 @@ void model_apply(yc_msg *m) {
     case EV_GIT_DONE:
         if (m->i2 == CMD_GIT_MESSAGE) {   /* the message written: into the box (the person commits it) */
             M.git_writing = false;
-            if (m->i1 && m->s1) snprintf(M.commit_msg, sizeof M.commit_msg, "%s", m->s1);
+            if (m->i1 && m->s1) yc_snprintf(M.commit_msg, sizeof M.commit_msg, "%s", m->s1);
             else { yc_replace(&M.toast_text, m->s1); M.toast_tone = 2; }
             break;
         }

@@ -446,11 +446,11 @@ void ui_session_restore(const char *json) {
         ui_thread *dr = p && p->root == r ? model_draft(p->id, true) : NULL;
         const char *text = yyjson_get_str(yyjson_obj_get(o, "text"));
         if (!dr || !text) continue;
-        snprintf(ui_draft(dr), UI_DRAFT_CAP, "%s", text);
+        yc_snprintf(ui_draft(dr), UI_DRAFT_CAP, "%s", text);
         yc_replace(&dr->agent, yyjson_get_str(yyjson_obj_get(o, "agent")));
         dr->draft_worktree = yyjson_get_bool(yyjson_obj_get(o, "worktree"));
         dr->draft_wt_base = (int)yyjson_get_int(yyjson_obj_get(o, "wt_base"));
-        snprintf(dr->draft_wt_ref, sizeof dr->draft_wt_ref, "%s", yyjson_get_str(yyjson_obj_get(o, "wt_ref")) ? yyjson_get_str(yyjson_obj_get(o, "wt_ref")) : "");
+        yc_snprintf(dr->draft_wt_ref, sizeof dr->draft_wt_ref, "%s", yyjson_get_str(yyjson_obj_get(o, "wt_ref")) ? yyjson_get_str(yyjson_obj_get(o, "wt_ref")) : "");
         dr->draft_wt_carry = yyjson_get_bool(yyjson_obj_get(o, "wt_carry"));
         yc_replace(&dr->draft_wt_at, yyjson_get_str(yyjson_obj_get(o, "wt_at")));
     }
@@ -462,7 +462,7 @@ void ui_session_restore(const char *json) {
             if (!pr->path || strcmp(pr->path, path)) continue;
             pr->where_new = yyjson_get_bool(yyjson_obj_get(o, "new"));
             pr->where_base = (int)yyjson_get_int(yyjson_obj_get(o, "base"));
-            snprintf(pr->where_ref, sizeof pr->where_ref, "%s", yyjson_get_str(yyjson_obj_get(o, "ref")) ? yyjson_get_str(yyjson_obj_get(o, "ref")) : "");
+            yc_snprintf(pr->where_ref, sizeof pr->where_ref, "%s", yyjson_get_str(yyjson_obj_get(o, "ref")) ? yyjson_get_str(yyjson_obj_get(o, "ref")) : "");
         }
     }
     yyjson_arr_foreach(others, idx, max, o) {
