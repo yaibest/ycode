@@ -48,6 +48,15 @@
 
 - 对话页的标题栏（A、C 都有）在标题后面显示运行状态（`header_status`：运行中带计时、启动中、等你答复、出错、后台任务、空闲）和上下文条（`header_context`：占用比例，悬停显示 token 数和费用）；上下文用量由 core 存在 threads 行的 `usage` 列（schema 4，`yc_ev_usage` 改了才写），启动时随线程发出，老会话也有。A 的标题栏不再有终端 / 文件 / 变更按钮（侧栏和底部终端已有）。Codex 的上下文用量取 `last.totalTokens`（缓存的输入本来就算在输入里，2026-11-27 之前多加了一遍）。Claude 的分子是最后一条 assistant 消息的 `input_tokens + cache_read_input_tokens + cache_creation_input_tokens`，分母（12-04 起）取 `result` 的 `modelUsage` 里本会话模型的 `contextWindow`（2.1.319 有；键是模型名，init 的模型名后面带 `[1m]` 之类也认；没有这个模型就取报告里最大的，后台的 Haiku 也在里面），记在会话上；CLI 没报告过时先问 models.dev（供应商档案的模型，`yc_meta_window`），都没有才用 200,000（以前一律写死 200,000，Opus 5.5 这样的大窗口被算成占用很高）；Codex 的 272000 同理（`docs/agents-accounts.md` 的“模型的思考等级和上限”）。费用 core 只传金额（“1.40 USD”），说明文字由界面的 `chat-context-cost` 给（以前 core 发英文 “USD this session”）。界面上的 token 数（上下文条的悬停、压缩那一行、子 agent 行）统一用 `chat.c` 的 `count_text`：K / M / B，不到这个单位的 100 时带一位小数（去掉 “.0”），舍入到 1000 的进到下一个单位（999,500 → 1M）。
 
+## 会话的名字
+
+- 新会话先用第一条消息第一行的前 60 字节当标题（截在字符边界上，`core.c` 的 `cmd_message`）。之后名字和 agent 双向同步（2026-12-07）：
+  - **agent → ycode**：Claude 的 `{"type":"system","subtype":"session_title_changed","title"}`（2.1.319：会话已有名字时启动就发一次，之后每次改名发；AI 生成的标题不发）；Codex 的 `thread/name/updated`（`threadName`），以及 `thread/start` / `thread/resume` 回复里的 `thread.name`（null 是没有名字）；ACP 的 `session_info_update`。都进 `yc_ev_title`，和现在的标题一样就不存不发（agent 把我们告诉它的名字说回来时）。
+  - **ycode → agent**：`CMD_RENAME_THREAD` 改了标题后调驱动的 `rename`：Claude 发控制请求 `rename_session`（`title`），Codex 发 `thread/name/set`（`threadId`、`name`；会话就绪 `PH_READY` 之后才能发）；ACP 没有这个请求，`rename` 是 NULL。两者都实测过：回复成功，随后 agent 自己发改名通知。
+  - **agent 没在运行时改名**：驱动返回 false，core 在线程上记 `rename_pending`，会话就绪时（Claude 的 `init`、Codex 的 thread 回复）由 `yc_rename_flush` 发出去。发出之前 agent 报告的名字（恢复时说的旧名字）一律不采用，所以 ycode 里的改名优先。`rename_pending` 不存库：改名之后、agent 下次启动之前退出 ycode，这次改名就只留在 ycode 里。
+- 自测 `THREADNAME`（mock Claude 和 Codex，`YCODE_HIBERNATE_SECONDS=2`）：运行中改名立刻告诉 agent，agent 自己改名后标题跟着变，休眠时改名在下次启动时发出。mock 把收到的名字记在数据目录的 `mock-{claude,codex}-renames`，名字本身存在 `mock-claude-name-<会话>` / `mock-codex-name`，恢复时报告出来。
+- AI 生成标题（Claude 的 `generate_session_title`）暂不做（2026-12-07 用户定）。
+
 ## 边界
 
 - **只驱动用户本机已安装的 agent。** 依赖 Node 的 agent（Gemini、Copilot、Qwen、Grok 等）只有在检测到本机有 Node 和对应 CLI 时才启用，应用不安装也不捆绑 Node。只启动用户自己登录过、未经修改的 CLI；订阅登录（`/login`、`codex login`）只由 CLI 自己做，ycode 不碰 OAuth 凭据。**第三方 API 的 key 由 ycode 保存**（2026-11-29 用户决定，照常规做法）：设置里输入的 key 直接写进数据目录的 `agents.json`（0600），启动 agent 时经环境变量交给它（Claude Code 的 `ANTHROPIC_AUTH_TOKEN`，Codex 的 `env_key` 指向的 `YCODE_PROVIDER_KEY`），不进命令行参数、数据库、日志和发给窗口的消息（窗口只拿到 `key_hint`）；也可以写成 `${名字}` 从 shell 环境取。界面上不使用 “Claude Code” 作为本产品的名字。

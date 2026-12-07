@@ -755,8 +755,8 @@ static void on_notification(yc_thread *t, const char *method, yyjson_val *p) {
         limits_take(t, yyjson_obj_get(p, "rateLimits"), true);
     } else if (!strcmp(method, "thread/compacted")) {   /* the older report of it (now the contextCompaction item) */
         yc_ev_compact(t, 1, s->compact_manual ? "manual" : "auto", 0, 0);
-    } else if (!strcmp(method, "thread/name/updated")) {
-        yc_ev_title(t, yc_jstr(p, "threadName") ? yc_jstr(p, "threadName") : yc_jstr(p, "name"));
+    } else if (!strcmp(method, "thread/name/updated")) {   /* (a rename of ours not sent yet wins) */
+        if (!t->rename_pending) yc_ev_title(t, yc_jstr(p, "threadName") ? yc_jstr(p, "threadName") : yc_jstr(p, "name"));
     }
 }
 
@@ -885,6 +885,8 @@ static void on_response(yc_thread *t, int64_t id, yyjson_val *msg) {
         yc_replace(&s->effort_now, yc_jstr(result, "reasoningEffort"));   /* the user's codex config may set them */
         yc_replace(&s->tier_now, yc_jstr(result, "serviceTier"));
         s->phase = PH_READY;
+        if (!t->rename_pending && yc_jstr(thread, "name")) yc_ev_title(t, yc_jstr(thread, "name"));   /* renamed in codex meanwhile (null: none) */
+        yc_rename_flush(t);
         yyjson_mut_doc *md = yyjson_mut_doc_new(NULL);   /* params {}: codex refuses a request without them ("missing field `params`") */
         s->models_req = yc_rpc_request(s->rpc, "model/list", md, yyjson_mut_obj(md));
         yyjson_mut_doc *ld = yyjson_mut_doc_new(NULL);   /* F11: the account's limits now (the update comes only when they change) */
@@ -1337,6 +1339,19 @@ static bool drv_bg_stop(yc_thread *t, const char *task) {
     return true;
 }
 
+/* renamed in ycode: the thread's name in codex too (thread/name/set; it says thread/name/updated back) */
+static bool drv_rename(yc_thread *t, const char *title) {
+    cx_sess *s = sess(t);
+    if (!s || !s->rpc || s->phase != PH_READY || !t->session || !title || !*title) return false;
+    yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *p = yyjson_mut_obj(d);
+    yyjson_mut_obj_add_strcpy(d, p, "threadId", t->session);
+    yyjson_mut_obj_add_strcpy(d, p, "name", title);
+    yc_rpc_request_by(s->rpc, "thread/name/set", d, p, 30);
+    return true;
+}
+
 const yc_driver YC_DRIVER_CODEX = {
     "codex", drv_prompt, drv_cancel, drv_answer, drv_set_config, drv_shutdown, drv_can_rollback, drv_rollback, drv_steer, drv_bg_stop,
+    drv_rename,
 };

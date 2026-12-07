@@ -1740,7 +1740,11 @@ static void handle(yc_msg *m) {
         if (t && t->drv) t->driver->set_config(t, m->s1, m->s2);
         else if (t) yc_want_put(t, m->s1, m->s2);   /* no session yet: its start takes it (an old thread shows its agent's last options) */
         break;
-    case CMD_RENAME_THREAD: if (t) yc_ev_title(t, m->s1); break;
+    case CMD_RENAME_THREAD:
+        if (!t || !m->s1 || !*m->s1) break;
+        yc_ev_title(t, m->s1);
+        if (t->driver && t->driver->rename) t->rename_pending = !(t->drv && t->driver->rename(t, t->title));   /* the agent's own list too */
+        break;
     case CMD_REVERT: if (t) cmd_revert(t, m->i1, (m->seq & 1) != 0, (m->seq & 2) != 0); break;   /* seq: 1 keep the files, 2 in a new session */
     case CMD_WORKTREE:
         if (t && (m->i1 == YC_WT_SETUP_AGAIN || m->i1 == YC_WT_SETUP_SKIP)) yc_wt_command(t, m->i1);   /* step 6 */

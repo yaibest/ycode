@@ -713,8 +713,14 @@ static void on_system(yc_thread *t, yyjson_val *msg) {
     cl_sess *s = sess(t);
     const char *sub = yc_jstr(msg, "subtype");
     if (!sub) return;
+    if (!strcmp(sub, "session_title_changed")) {   /* its name for the session: at start when it has one, after each rename
+                                                      * (not its AI title; checked with 2.1.319). A rename of ours not sent yet wins */
+        if (!t->rename_pending) yc_ev_title(t, yc_jstr(msg, "title"));
+        return;
+    }
     if (!strcmp(sub, "init")) {
         s->inited = true;
+        yc_rename_flush(t);
         yc_files_free(s->first_files);
         s->first_files = NULL;
         yc_ev_session(t, yc_jstr(msg, "session_id"));
@@ -1164,6 +1170,15 @@ static bool drv_bg_stop(yc_thread *t, const char *task) {
     return true;
 }
 
+/* renamed in ycode: the session's name in the CLI too (control_request rename_session; it says session_title_changed back) */
+static bool drv_rename(yc_thread *t, const char *title) {
+    cl_sess *s = sess(t);
+    if (!s || !s->rpc || !title || !*title) return false;
+    send_control(s, "rename_session", "title", title);
+    return true;
+}
+
 const yc_driver YC_DRIVER_CLAUDE = {
     "claude", drv_prompt, drv_cancel, drv_answer, drv_set_config, drv_shutdown, drv_can_rollback, drv_rollback, drv_steer, drv_bg_stop,
+    drv_rename,
 };

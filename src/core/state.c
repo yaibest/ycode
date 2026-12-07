@@ -1296,11 +1296,17 @@ void yc_ev_compact(yc_thread *t, int state, const char *trigger, int before, int
 }
 
 void yc_ev_title(yc_thread *t, const char *title) {
-    if (!title || !*title) return;
+    if (!title || !*title || (t->title && !strcmp(t->title, title))) return;   /* (an agent saying back the name it was told) */
     yc_replace(&t->title, title);
     t->title[yc_utf8_trim(t->title, strlen(t->title))] = 0;   /* an agent's title cut inside a character */
     yc_save_thread(t);
     yc_emit_thread(t);
+}
+
+void yc_rename_flush(yc_thread *t) {
+    if (!t->rename_pending || !t->driver || !t->driver->rename || !t->title) return;
+    t->rename_pending = false;
+    t->driver->rename(t, t->title);
 }
 
 void yc_ev_turn_started(yc_thread *t) { yc_set_status(t, TH_RUNNING); }

@@ -59,8 +59,14 @@ MCP = {}   # the MCP servers thread/start gave (batch 8 step 5)
 ANSWERS = {}   # our requests (request_user_input): its result, by id, and its event
 SKILLS_CFG, ROOTS = [], []   # the skills it turned off, its extra roots (J32, J33)
 
+NAME_FILE = os.path.join(os.environ.get("YCODE_DATA_DIR", "/tmp"), "mock-codex-name")   # the thread's name, kept for a resume
+def set_name(name):   # as 0.172: thread/name/updated after each change
+    with open(NAME_FILE, "w", encoding="utf-8") as f: f.write(name)
+    note("thread/name/updated", {"threadId": MAIN, "threadName": name})
+
 def turn(text, tid=None):
     tid = tid or "turn-" + uuid.uuid4().hex[:6]
+    if text.startswith("name yourself "): set_name(text[len("name yourself "):])   # renamed in codex itself
     if "limit" in text and not LIMITED:   # the usage limit hit, reset in 2 s: the turn fails with usageLimitExceeded
         LIMITED.append(1)
         note("turn/started", {"threadId": MAIN, "turn": {"id": tid}})
@@ -240,7 +246,9 @@ for line in sys.stdin:
             with open(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-codex-starts"), "a") as f:
                 f.write("model=" + str((msg.get("params") or {}).get("model")) +   # J59: the mode it was given, and a resume
                         " approval=" + str((msg.get("params") or {}).get("approvalPolicy")) + (" resume" if method == "thread/resume" else "") + "\n")
-        send({"id": rid, "result": {"thread": {"id": MAIN}, "model": (msg.get("params") or {}).get("model") or "mock-codex", "reasoningEffort": "low",
+        if method == "thread/start" and os.path.exists(NAME_FILE): os.remove(NAME_FILE)   # a new thread has no name
+        name = open(NAME_FILE, encoding="utf-8").read() if method == "thread/resume" and os.path.exists(NAME_FILE) else None
+        send({"id": rid, "result": {"thread": {"id": MAIN, "name": name}, "model": (msg.get("params") or {}).get("model") or "mock-codex", "reasoningEffort": "low",
                                     "approvalPolicy": "never", "sandbox": {"type": "workspaceWrite"}}})
         for name in MCP:   # J42: each server given started, as codex 0.172 reports it
             note("mcpServer/startupStatus/updated", {"threadId": MAIN, "name": name, "environmentId": None, "status": "ready", "error": None, "failureReason": None})
@@ -340,6 +348,11 @@ for line in sys.stdin:
     elif method == "turn/interrupt":
         STOPPED.add(msg.get("params", {}).get("turnId"))
         send({"id": rid, "result": {}})
+    elif method == "thread/name/set":   # ycode's rename: kept, said back; what came written down for the test
+        if os.environ.get("YCODE_DATA_DIR"):
+            with open(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-codex-renames"), "a", encoding="utf-8") as f: f.write((msg.get("params") or {}).get("name", "") + "\n")
+        send({"id": rid, "result": {}})
+        set_name((msg.get("params") or {}).get("name", ""))
     elif method == "turn/start":
         inp = msg.get("params", {}).get("input", [])
         text = " ".join(x.get("text", "") for x in inp if isinstance(x, dict) and x.get("type") == "text")

@@ -40,6 +40,11 @@ if len(sys.argv) > 1 and "auth" in sys.argv[1:3]:   # claude auth status / login
 for a in sys.argv:   # resumed: the session it was given goes on under its id, as Claude Code's does
     if a.startswith("--resume="): SESSION = a[len("--resume="):]
 MODEL_ARG = next((a[len("--model="):] for a in sys.argv if a.startswith("--model=")), "-")
+def name_file():   # the session's name (a rename), kept for the next start as Claude Code keeps it in the transcript
+    return os.path.join(os.environ.get("YCODE_DATA_DIR", "/tmp"), "mock-claude-name-" + SESSION)
+def set_name(title):   # as 2.1.319: session_title_changed after each rename
+    with open(name_file(), "w", encoding="utf-8") as f: f.write(title)
+    send({"type": "system", "subtype": "session_title_changed", "title": title, "session_id": SESSION})
 EFFORT_ARG = next((a[len("--effort="):] for a in sys.argv if a.startswith("--effort=")), "-")
 if os.environ.get("YCODE_DATA_DIR") and os.environ.get("YCODE_PROBE_RUN"):   # the catalog's probe (catalog.c): counted apart, and
     # it must not read the person's settings (their hooks would run): --setting-sources= with nothing
@@ -447,6 +452,8 @@ def turn(text):
     return True
 
 BG_STOPS = {}   # F5: a background task's stop, by its id
+if os.environ.get("YCODE_DATA_DIR") and os.path.exists(name_file()):   # resumed with a name: said at start, as 2.1.319 does
+    send({"type": "system", "subtype": "session_title_changed", "title": open(name_file(), encoding="utf-8").read(), "session_id": SESSION})
 for line in sys.stdin:
     try:
         msg = json.loads(line)
@@ -466,6 +473,11 @@ for line in sys.stdin:
                 {"name": "synced-skill", "description": "A skill kept on claude.ai (claude.ai sync)", "argumentHint": "", "builtin": False}]})
         elif sub == "get_settings":
             control_answer(rid, {"effective": {}, "applied": {"model": "mock-big", "effort": effort}})
+        elif sub == "rename_session":   # ycode's rename: kept, said back; what came written down for the test
+            if os.environ.get("YCODE_DATA_DIR"):
+                with open(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-claude-renames"), "a", encoding="utf-8") as f: f.write(req.get("title", "") + "\n")
+            set_name(req.get("title", ""))
+            control_answer(rid, {})
         elif sub == "stop_task":   # F5: as Claude Code's own task list stops one
             ev = BG_STOPS.get(req.get("task_id"))
             if ev: ev.set()
@@ -498,4 +510,5 @@ for line in sys.stdin:
             sys.exit(1)
         if os.environ.get("YCODE_DATA_DIR"):   # the prompt as it came, for the agent-switch test
             with open(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-claude-prompt.txt"), "w", encoding="utf-8") as f: f.write(text)
+        if text.startswith("name yourself "): set_name(text[len("name yourself "):])   # renamed in the CLI itself (its /rename)
         turn(text)

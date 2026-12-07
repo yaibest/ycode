@@ -182,6 +182,8 @@ typedef struct yc_thread {
                                             * from: YC_FROM_*; cards: J60's, a JSON array, one per message from another thread in it */
     int nqueue, queue_ids;
     bool queue_held, queue_due;
+    bool rename_pending;                   /* renamed in ycode while its agent was not running: told the agent when its session is
+                                            * ready (yc_driver.rename); till then the agent's own name for it is not taken. Not kept */
     double cancel_at;                      /* when a stop was asked (yc_now), 0 none; unresponsive past YC_STOP_GRACE */
     int revert_turn;                       /* G8: a rollback asked of the agent, applied when it answers; -1 none */
     bool revert_keep;
@@ -560,7 +562,12 @@ struct yc_driver {
     bool (*steer)(yc_thread *t, const char *text, const yc_files *files);
     /* F5: stops a background task of its (the id as yc_ev_background listed it); false when it cannot. NULL: no way */
     bool (*bg_stop)(yc_thread *t, const char *task);
+    /* tells the agent the thread's new name (renamed in ycode), so its own list shows the same; false when it cannot now
+     * (not running, the session not ready): the core sets rename_pending and the driver sends it once ready
+     * (yc_rename_flush). NULL: the agent has no names */
+    bool (*rename)(yc_thread *t, const char *title);
 };
+void yc_rename_flush(yc_thread *t);   /* a driver whose session became ready: a rename made meanwhile sent (state.c) */
 
 extern const yc_driver YC_DRIVER_ACP, YC_DRIVER_CLAUDE, YC_DRIVER_CODEX;
 

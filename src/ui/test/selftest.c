@@ -10605,6 +10605,74 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.0;
             break;
         }
+        if (getenv("YCODE_SELFTEST_THREADNAME") && yc_now() - S.step_t > 1.5) {
+            /* a thread's name both ways with its agent (Claude, Codex; mock agents keep what they were told): renamed in ycode
+             * while it runs, told at once (rename_session, thread/name/set); renamed by the agent itself (its /rename), taken;
+             * renamed while it sleeps (YCODE_HIBERNATE_SECONDS), told when it starts again, the old name it says then not taken */
+            static int phase, k, live[2], from_agent[2], idle[2], deferred;
+            static int64_t th[2];
+            static double at;
+            ui_thread *w = th[k] > 0 ? model_thread(th[k]) : NULL;
+            char path[1100], got[256] = "", line[256];
+            yc_snprintf(path, sizeof path, "%s/mock-%s-renames", getenv("YCODE_DATA_DIR"), k ? "codex" : "claude");
+            FILE *f = phase ? fopen(path, "r") : NULL;   /* the last name the agent was told */
+            while (f && fgets(line, sizeof line, f)) { line[strcspn(line, "\n")] = 0; yc_snprintf(got, sizeof got, "%s", line); }
+            if (f) fclose(f);
+            const char *title = w && w->title ? w->title : "";
+            if (phase == 0) {
+                if (!t) break;
+                remove(path);
+                M.select_next_new = t->project;
+                ui_cmd(CMD_NEW_THREAD, t->project, 0, k ? "mock-codex" : "mock-claude", "say hi", 0, 0);
+                th[k] = -t->id;
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if (STILL_WAITING((!t || t->id == -th[k]), at, 10)) break;
+                th[k] = t ? t->id : 0;
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {   /* its turn over, the agent still there: renamed */
+                if (STILL_WAITING((!w || ui_thread_busy(w) || w->turns < 1), at, 15)) break;
+                ui_cmd(CMD_RENAME_THREAD, 0, w->id, "Live name", NULL, 0, 0);
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {
+                if (STILL_WAITING((strcmp(got, "Live name") || strcmp(title, "Live name")), at, 10)) break;
+                live[k] = !strcmp(got, "Live name") && !strcmp(title, "Live name");
+                ui_cmd(CMD_PROMPT, 0, w->id, "name yourself Agent title", NULL, 0, 0);
+                at = yc_now(); phase = 4; break;
+            }
+            if (phase == 4) {
+                if (STILL_WAITING((strcmp(title, "Agent title") || ui_thread_busy(w) || w->turns < 2), at, 15)) break;
+                from_agent[k] = !strcmp(title, "Agent title");
+                at = yc_now(); phase = 5; break;
+            }
+            if (phase == 5) {   /* asleep (past the hibernation's 2 s): renamed, not told yet */
+                if (yc_now() - at < 4) break;
+                ui_cmd(CMD_RENAME_THREAD, 0, w->id, "Idle name", NULL, 0, 0);
+                at = yc_now(); phase = 6; break;
+            }
+            if (phase == 6) {
+                if (yc_now() - at < 1) break;
+                deferred = strcmp(got, "Idle name") != 0 && !strcmp(title, "Idle name");
+                ui_cmd(CMD_PROMPT, 0, w->id, "and again", NULL, 0, 0);
+                at = yc_now(); phase = 7; break;
+            }
+            if (phase == 7) {   /* started again: told the new name; its old one ("Agent title") said at start not taken */
+                if (STILL_WAITING((strcmp(got, "Idle name") || ui_thread_busy(w) || w->turns < 3), at, 15)) break;
+                if (yc_now() - at < 0.5) break;   /* (a late name would show by now) */
+                idle[k] = deferred && !strcmp(got, "Idle name") && !strcmp(title, "Idle name");
+                shot(k ? "threadname-codex" : "threadname-claude");
+                if (k == 0) { k = 1; phase = 0; break; }
+                phase = 8; break;
+            }
+            fprintf(stderr, "selftest: threadname claude=%d,%d,%d codex=%d,%d,%d\n", live[0], from_agent[0], idle[0], live[1], from_agent[1], idle[1]);
+            for (int i = 0; i < 2; i++) if (th[i] > 0) ui_cmd(CMD_DELETE_THREAD, 0, th[i], NULL, NULL, 0, 0);
+            clear_env("YCODE_SELFTEST_THREADNAME");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_CLSTOP") && yc_now() - S.step_t > 1.5) {   /* Claude Code: a stop is not an error; a refused switch put back */
             static int phase, stopped, bypass, refused;
             static int64_t th;
