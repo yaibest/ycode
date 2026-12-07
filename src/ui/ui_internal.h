@@ -743,6 +743,7 @@ void ui_thread_list_test_mark(int64_t thread, int what, int64_t value);   /* sel
 void ui_thread_list_test_undo(void);
 void ui_thread_list_test_search(const char *q);
 int ui_thread_list_test_found(void);
+int ui_thread_list_test_sent(void);                   /* J55: "sent by" heads drawn so far (self test) */
 bool ui_thread_list_test_listed(const ui_thread *t);
 int ui_chat_test_sent_cards(void);
 const char *ui_status_test_limits(void);

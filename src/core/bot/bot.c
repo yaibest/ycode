@@ -26,6 +26,7 @@
 #define BOT_STILL_ASK 32            /* J51: "still ask" lines a bot keeps; past it the rest are left out */
 #define BOT_STILL_ASK_LINE 200      /* bytes a line; a longer one is left out */
 #define BOT_LIMITS_MAX 16384        /* its settings' JSON at most (32 lines of 200 and the rest fit) */
+#define BOT_PROJECTS_MAX 256        /* J55: projects a bot may be sent to by name; past it the rest are left out ("all" has no list) */
 
 typedef struct yc_bot {
     int64_t id, project;
@@ -36,13 +37,15 @@ typedef struct yc_bot {
     int64_t home_thread;     /* the bot page (docs/design/bot/page.md): its main conversation, 0 none (or deleted since) */
     int64_t carry_from;      /* the one set aside by CMD_BOT_HOME_NEW: its queued messages go to the next (the loop's, not saved) */
     char *limits;            /* J51: its home's unattended settings, normalized JSON (bots.limits), NULL none (all off) */
+    char *projects;          /* J55: where its home's threads may work besides home, normalized JSON {all, ids} (bots.projects), NULL
+                                none */
     struct yc_bot *next;
 } yc_bot;
 
 static yc_bot *bots;
 
 static void bot_free(yc_bot *b) {
-    free(b->name); free(b->folder); free(b->agent); free(b->model); free(b->mode); free(b->role); free(b->limits);
+    free(b->name); free(b->folder); free(b->agent); free(b->model); free(b->mode); free(b->role); free(b->limits); free(b->projects);
     free(b);
 }
 
@@ -67,7 +70,7 @@ const char *yc_bot_agent(int64_t project) { yc_bot *b = bot_of_project(project);
 const char *yc_bot_role(int64_t project) { yc_bot *b = bot_of_project(project); return b ? b->role : NULL; }
 
 static void save(const yc_bot *b) {
-    yc_bot_row r = { b->id, b->project, b->name, b->folder, b->agent, b->model, b->mode, b->paused, b->role, b->home_thread, b->limits };
+    yc_bot_row r = { b->id, b->project, b->name, b->folder, b->agent, b->model, b->mode, b->paused, b->role, b->home_thread, b->limits, b->projects };
     yc_store_update_bot(&r);
 }
 
@@ -87,7 +90,12 @@ static void yc_emit_bot(const yc_bot *b) {
     m->i3 = (yc_autos_running(b->id) ? 1 : 0) | (yc_autos_has(b->id) ? 2 : 0) | ((pend > 255 ? 255 : pend) << 8) | ((wait > 255 ? 255 : wait) << 16);
     yc_thread *home = b->home_thread ? yc_thread_get(b->home_thread) : NULL;
     m->thread = home && home->project == b->project ? home->id : 0;
-    if (b->limits) { m->blob = yc_strdup(b->limits); m->nblob = strlen(b->limits); }   /* J51: its unattended settings (the dialog's) */
+    /* J51: its unattended settings (the dialog's), and J55's projects in them ("projects": {all, ids}) */
+    if (b->limits || b->projects) {
+        const char *l = b->limits && strlen(b->limits) >= 2 ? b->limits : "{}";
+        m->blob = b->projects ? yc_printf("%.*s%s\"projects\":%s}", (int)(strlen(l) - 1), l, strlen(l) > 2 ? "," : "", b->projects) : yc_strdup(l);
+        m->nblob = strlen(m->blob);
+    }
     yc_emit(m);
 }
 
@@ -161,6 +169,49 @@ void yc_bot_limits_set(int64_t id, const char *json) {
     free(s);
 }
 
+/* ---- J55: the projects its home's threads may work in: {"all": bool, "ids": [project ids]} ---- */
+
+/* CMD_BOT_PROJECTS: kept as said (ids of projects that are, not a bot's home: BOT_PROJECTS_MAX at most) */
+void yc_bot_projects_set(int64_t id, const char *json) {
+    yc_bot *b = bot_get(id);
+    yyjson_doc *d = json ? yyjson_read(json, strlen(json), 0) : NULL;
+    yyjson_val *o = yyjson_doc_get_root(d);
+    if (!b || !yyjson_is_obj(o)) { yyjson_doc_free(d); return; }
+    yyjson_mut_doc *m = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *r = yyjson_mut_obj(m), *ids = yyjson_mut_arr(m);
+    yyjson_mut_doc_set_root(m, r);
+    yyjson_mut_obj_add_bool(m, r, "all", yyjson_get_bool(yyjson_obj_get(o, "all")));
+    size_t i, n;
+    yyjson_val *x;
+    int k = 0;
+    yyjson_arr_foreach(yyjson_obj_get(o, "ids"), i, n, x) {
+        int64_t p = yyjson_is_int(x) ? yyjson_get_sint(x) : 0;
+        if (k < BOT_PROJECTS_MAX && p > 0 && yc_project_get(p) && !bot_of_project(p)) { yyjson_mut_arr_add_sint(m, ids, p); k++; }
+    }
+    yyjson_mut_obj_add_val(m, r, "ids", ids);
+    char *s = yyjson_mut_write(m, 0, NULL);
+    yyjson_mut_doc_free(m);
+    yyjson_doc_free(d);
+    if (s) { free(b->projects); b->projects = s; save(b); yc_emit_bot(b); }
+}
+
+/* may a thread of this bot's home work in that project? Asked at each call (the person's change counts at once). Its home
+ * always; any project when "all"; else those listed. A bot's home is never another's to go to */
+bool yc_bot_may_go(int64_t bot, int64_t project) {
+    yc_bot *b = bot_get(bot);
+    if (!b || project <= 0) return false;
+    if (project == b->project) return true;
+    if (!b->projects || !yc_project_get(project) || bot_of_project(project)) return false;
+    yyjson_doc *d = yyjson_read(b->projects, strlen(b->projects), 0);
+    yyjson_val *o = yyjson_doc_get_root(d);
+    bool ok = yyjson_get_bool(yyjson_obj_get(o, "all"));
+    size_t i, n;
+    yyjson_val *x;
+    yyjson_arr_foreach(yyjson_obj_get(o, "ids"), i, n, x) if (!ok && yyjson_get_sint(x) == project) ok = true;
+    yyjson_doc_free(d);
+    return ok;
+}
+
 void yc_bots_emit(void) { for (yc_bot *b = bots; b; b = b->next) yc_emit_bot(b); }
 
 /* ---- the bot page (docs/design/bot/page.md P1): its main conversation ---- */
@@ -229,6 +280,7 @@ static void on_row(void *u, const yc_bot_row *r) {
     b->paused = r->paused;
     b->home_thread = r->home_thread;
     b->limits = r->limits && strlen(r->limits) < BOT_LIMITS_MAX ? yc_strdup(r->limits) : NULL;   /* J51 */
+    b->projects = r->projects && strlen(r->projects) < BOT_LIMITS_MAX ? yc_strdup(r->projects) : NULL;   /* J55 */
     yc_bot **pp = &bots;
     while (*pp) pp = &(*pp)->next;
     *pp = b;

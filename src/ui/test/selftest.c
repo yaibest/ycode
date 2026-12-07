@@ -6991,6 +6991,112 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.6;
             break;
         }
+        if (getenv("YCODE_SELFTEST_CROSSPROJECT") && yc_now() - S.step_t > 1.5) {
+            /* batch 12 J55 (YCODE_SELFTEST_CROSSPROJECT: a second repository's folder): a bot on mock Claude; its home's thread
+             * is refused another project, allowed once the person lists it (CMD_BOT_PROJECTS: list_projects names it, the
+             * child starts there, list_threads of it has the child), refused again once taken off (the same token: judged at
+             * each call). In that project the child is listed under "sent by" the bot; its report names the project (shot
+             * cross-project) */
+            static int phase, tool, refused, listed, started, threads, sent, named, again;
+            static int64_t home, far, p, kid;
+            static double at;
+            static char farname[128];
+            const char *dir = getenv("YCODE_SELFTEST_CROSSPROJECT");
+            const ui_bot *bot = NULL;
+            for (int i = 0; i < M.nbots; i++) if (M.bots[i].name && !strcmp(M.bots[i].name, "Roamer")) bot = &M.bots[i];
+            ui_thread *d = p ? model_thread(p) : NULL;
+            const char *said = NULL;   /* the home thread's last reply */
+            for (int i = 0; d && i < d->nitems; i++) if (d->items[i].kind == IT_TEXT && d->items[i].loaded && d->items[i].text.p) said = d->items[i].text.p;
+            if (phase == 0) {
+                if (!t) { phase = 99; break; }
+                home = t->id;
+                ui_cmd(CMD_ADD_PROJECT, 0, 0, dir, NULL, 0, 0);   /* trusted by the test: no dialog */
+                ui_bot_test_create("Roamer", "mock-claude", "You work across projects.");
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                for (int i = 0; i < M.nprojects && !far; i++)
+                    if (M.projects[i].path && !strcmp(M.projects[i].path, dir)) { far = M.projects[i].id; yc_snprintf(farname, sizeof farname, "%s", M.projects[i].name ? M.projects[i].name : ""); }
+                if (STILL_WAITING(!(far && bot && bot->project > 0 && bot->role), at, 20)) break;
+                if (bot && bot->role && !ui_role_test_dispatch(bot->role) && yc_now() - at < 10) break;   /* it may send work out */
+                if (yc_now() - at < 1.0) break;
+                M.select_next_new = bot->project;
+                yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
+                m->project = bot->project;
+                m->s1 = yc_strdup("mock-claude");
+                m->s2 = yc_printf("cross try %s", farname);
+                yc_core_send(m);
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {   /* refused: not listed yet */
+                ui_thread *n = model_thread(M.selected);
+                if (!p && n && bot && n->project == bot->project) p = n->id;
+                if (STILL_WAITING(!(said && strstr(said, "cross1:")), at, 20)) break;
+                if (said && strstr(said, "cross1:")) sscanf(strstr(said, "cross1:"), "cross1: tool=%d refused=%d", &tool, &refused);
+                yc_msg *pm = yc_msg_new(CMD_BOT_PROJECTS);
+                pm->ver = (uint64_t)bot->id;
+                pm->s1 = yc_printf("{\"all\":false,\"ids\":[%lld]}", (long long)far);
+                yc_core_send(pm);
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {
+                if (yc_now() - at < 0.5) break;
+                char *go = yc_printf("cross go %s", farname);
+                ui_cmd(CMD_PROMPT, 0, p, go, NULL, 0, 0);
+                free(go);
+                at = yc_now(); phase = 4; break;
+            }
+            if (phase == 4) {   /* allowed: the child in that project */
+                if (STILL_WAITING(!(said && strstr(said, "cross2:")), at, 30)) break;
+                if (said && strstr(said, "cross2:")) sscanf(strstr(said, "cross2:"), "cross2: listed=%d started=%d threads=%d", &listed, &started, &threads);
+                for (int i = 0; i < M.nthreads && !kid; i++) if (M.threads[i]->driven == p && M.threads[i]->project == far) kid = M.threads[i]->id;
+                if (STILL_WAITING(!kid, at, 30)) break;
+                ui_select_thread(kid);   /* (its project's list drawn: "sent by" the bot there) */
+                at = yc_now(); phase = 5; break;
+            }
+            if (phase == 5) {
+                if (STILL_WAITING(ui_thread_list_test_sent() == 0, at, 10)) break;
+                sent = ui_thread_list_test_sent() > 0;
+                shot("cross-project");
+                phase = 6; break;
+            }
+            if (phase == 6) { if (S.shot_pending) break; ui_select_thread(p); at = yc_now(); phase = 7; break; }
+            if (phase == 7) {   /* its report names the project */
+                bool rep = false;
+                for (int i = 0; d && i < d->nitems; i++)
+                    if (d->items[i].kind == IT_USER && d->items[i].loaded && d->items[i].text.p && strstr(d->items[i].text.p, "in the project \"")) rep = true;
+                if (STILL_WAITING(!rep, at, 30)) break;
+                named = rep;
+                yc_msg *pm = yc_msg_new(CMD_BOT_PROJECTS);   /* taken off: refused at the next call */
+                pm->ver = (uint64_t)bot->id;
+                pm->s1 = yc_strdup("{\"all\":false,\"ids\":[]}");
+                yc_core_send(pm);
+                at = yc_now(); phase = 8; break;
+            }
+            if (phase == 8) {
+                if (yc_now() - at < 0.5) break;
+                char *go = yc_printf("cross again %s", farname);
+                ui_cmd(CMD_PROMPT, 0, p, go, NULL, 0, 0);
+                free(go);
+                at = yc_now(); phase = 9; break;
+            }
+            if (phase == 9) {
+                if (STILL_WAITING(!(said && strstr(said, "cross3:")), at, 30)) break;
+                if (said && strstr(said, "cross3:")) sscanf(strstr(said, "cross3:"), "cross3: again=%d", &again);
+                if (bot && bot->role) ui_role_test_open(bot->role);   /* its dialog: "it may work in" (shot cross-dialog) */
+                at = yc_now(); phase = 10; break;
+            }
+            if (phase == 10) { if (yc_now() - at < 0.5) break; ui_role_test_bottom(); at = yc_now(); phase = 11; break; }
+            if (phase == 11) { if (yc_now() - at < 0.5) break; shot("cross-dialog"); phase = 12; break; }
+            if (phase == 12) { if (S.shot_pending) break; ui_role_test_close(); phase = 99; break; }
+            fprintf(stderr, "selftest: crossproject tool=%d refused=%d listed=%d started=%d threads=%d sent=%d named=%d again=%d\n",
+                    tool, refused, listed, started, threads, sent, named, again);
+            if (bot) { yc_msg *dm = yc_msg_new(CMD_BOT_DELETE); dm->ver = (uint64_t)bot->id; yc_core_send(dm); }
+            clear_env("YCODE_SELFTEST_CROSSPROJECT");
+            if (home) ui_select_thread(home);
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_UNATTENDED") && yc_now() - S.step_t > 1.5) {
             /* batch 12 J52 (YCODE_UNATTENDED_SECS small): a child mock Claude drives and a thread of the person's own, both
              * waiting for an approval. The child's is refused when its time is up (a note says so), it goes on and ends, its

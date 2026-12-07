@@ -148,3 +148,13 @@
 - **计数**：`RK_STATS` 多一行 `chain \t 被攒着的报告 \t 问题 \t 答复 \t 等名额的次数 \t 现在在跑的 agent`。
 - **自测** TELLDRIVER（第 8 组，`YCODE_REPORT_THROTTLE_SECS=4`）：mock Claude 在工作树里开一个 mock Claude 子会话；子会话提交一个文件、再留一个没提交的，`tell_driver` 一次进展、一次问题（挂着）、再一次进展，第四次被拒；主会话被问题唤醒后 `wait_thread` 子会话被拒（成环）、在子会话挂着时再开一个子会话（`agents.startedAtOnce` 设为 2，没有等名额）、普通消息排队、错的 `reply_to` 被拒、再回答。断言：进展卡片（两条合在一起）在报告前、问题卡片、报告里有子会话的回复和 `ahead=1`、`dirty>=1`，`chain` 行的攒着、问题、答复都至少 1，等名额 0（截图 `tell-driver`）。
 - 做的时候踩到的：最初报告是等 git 结果回来才做的，子会话排着的下一条已经开始了，“最后一段回复”取成了新一轮的（空）。所以改成结束时就做好、只把 git 那一行后填。
+
+## 跨项目派活（J55，第 12 批第 8 步，2026-12-08）
+
+- **人来定 bot 能去哪**：bot 对话框“家”一节的最后一段“可以去的项目”：“所有项目”开关，关着时是可搜索的勾选列表（`cui_virtual_list`，最多 240 高，路径中间省略）；只列添加过（确认过信任）的项目，不列 bot 的家；最多勾 256 个（`PJ_MAX`、core 的 `BOT_PROJECTS_MAX`）。随“保存”发 `CMD_BOT_PROJECTS`（`{all, ids}`），存在 `bots.projects`（schema 18 留的列，不加迁移）；`EV_BOT` 的 blob（J51 的设置）里多一个 `"projects"` 带回来。
+- **范围每次调用时判断**：`mcp.c` 的 `reaches(caller, project)`：自己的项目；调用者是 bot 家里的会话（`home_bot`：没有工作树）时，再加 `yc_bot_may_go`（“所有项目”是除别的 bot 的家以外的全部，否则列表里的；项目删了就不算）。`visible()` 用它，所以 `read_thread`、`wait_thread`、`send_to_thread`、`stop_thread` 一并按它（会话 id 全局唯一，`read_thread` 不另加 `project`）。人改了列表，下一次调用就按新的。
+- **`project` 参数**：`start_thread`、`list_threads` 加 `project`（id 或名字；名字先按原样、再不分大小写匹配，只在能去的里找）；去不了或没有就拒绝，bot 家里的会话会附上能去的列表。`start_thread` 的这一项先于角色检查，拒绝说的是项目。子会话建在目标项目里，从那个项目的 HEAD 开（不带发起者的 `from`），默认开工作树；任务里写“来自项目 X 的会话 N”，报告头写“在项目 X”。
+- **`list_projects`**：只给 bot 家里的会话（和记忆工具一起列）：id、名字、路径、在跑的会话数；家排第一，最多 300 行。没有分支：取分支要跑 git，不在 loop 上做。
+- **目标项目的会话列表**：被另一个项目的会话驱动的会话，在它所在项目的组里，项目自己的会话下面有一行“由 X 派来（n）”（X 是驱动它的会话所在的 bot，否则是那个会话的标题），子会话缩进一级（`KIT_CHILD_INDENT`）挂在下面，点开就是被调度会话的对话页（J53 的说话、接管、停止都在）。在驱动者那边照旧由驱动者那一行计数。
+- **自测** CROSSPROJECT（第 8 组，`run.sh` 先建第二个仓库）：bot “Roamer” 家里的 mock Claude 会话三次去另一个项目：没列时被拒（`list_projects` 在工具里）；列上后 `list_projects` 有它、子会话开在那里、`list_threads` 能看到；再去掉后同一个令牌又被拒。那个项目的列表画出“由 Roamer 派来”，报告写了项目名；截图 `cross-project`、`cross-dialog`（900×700 看过）。
+- 踩到的：测试里 bot 叫 “Far”，它的家（项目名也是 Far）和要去的 “far” 不分大小写相同，名字先撞上了家。所以名字先按原样匹配。

@@ -549,13 +549,13 @@ static float project_head(cui_ctx *ui, ui_project *pr, int count) {
 }
 
 /* "Show N more" / "Show less" */
-typedef struct { char label[64]; bool hovered; } more_paint;
+typedef struct { char label[200]; bool hovered, head; } more_paint;   /* head: J55's "sent by", where the rows' marks are */
 
 static void paint_more(cui_ctx *ui, cui_rect row, void *user) {
     const more_paint *mp = user;
     const yc_palette *p = ui_pal();
     kit_row_band(ui, row, false, false, mp->hovered);
-    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ row.x + 38 + KIT_CHILD_INDENT, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, row.y, row.h) },
+    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ row.x + (mp->head ? 22 : 38) + KIT_CHILD_INDENT, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, row.y, row.h) },
                   ui_c(mp->hovered ? p->text_muted : p->text_dim), mp->label, -1);
 }
 
@@ -682,9 +682,39 @@ static bool shown_in_group(const ui_project *pr, int rank, const ui_thread *t) {
     return pr->show_all || rank < THREADS_SHOWN || M.selected == t->id;
 }
 
+/* J55: a thread another project's thread drives (a bot sent it here): listed in this project under "sent by" its driver, so
+ * the person working here sees it (in its driver's project its driver's row counts it, as J19's) */
+static const ui_thread *sent_here_by(const ui_thread *t, int64_t project) {
+    const ui_thread *d = t->project == project && t->driven ? model_thread(t->driven) : NULL;
+    return d && d->project != project ? d : NULL;
+}
+
+static int sent_drawn;   /* self test: "sent by" heads drawn, so far */
+int ui_thread_list_test_sent(void) { return sent_drawn; }
+
+/* its "sent by" head: the bot whose home the driver is in, else the driver's title */
+static void sent_head(cui_ctx *ui, const ui_thread *d, int n) {
+    sent_drawn++;
+    const ui_bot *bot = ui_bot_page_bot(d);
+    more_paint mp;
+    memset(&mp, 0, sizeof mp);
+    mp.head = true;
+    TRF(mp.label, sizeof mp.label, threads_sent_by, TS("name", bot && bot->name ? bot->name : d->title ? d->title : TR(common_thread)), TN("n", n));
+    cui_push_id_int(ui, (int)d->id);
+    ui_painted(ui, "sent-by", CUI_FILL, CUI_PX(UI_TREE_ROW), paint_more, &mp, sizeof mp);
+    cui_pop_id(ui);
+}
+
 static void project_group(cui_ctx *ui, ui_project *pr, time_t now) {
-    int count = 0, rows = 0, apart = 0;
+    int count = 0, rows = 0, apart = 0, sent = 0, senders = 0;
     for (int i = 0; i < M.nthreads; i++) {
+        const ui_thread *d = sent_here_by(M.threads[i], pr->id);
+        if (d) {   /* a head for each driver: the first of its threads here */
+            sent++;
+            bool first = true;
+            for (int k = 0; k < i && first; k++) if (sent_here_by(M.threads[k], pr->id) == d) first = false;
+            senders += first;
+        }
         if (M.threads[i]->project != pr->id || M.threads[i]->driven) continue;
         if (set_apart(M.threads[i])) apart++;
         else rows += shown_in_group(pr, count++, M.threads[i]);
@@ -692,14 +722,26 @@ static void project_group(cui_ctx *ui, ui_project *pr, time_t now) {
     cui_push_id_int(ui, (int)pr->id);
     float fold = project_head(ui, pr, count);
     bool more = count > THREADS_SHOWN;
-    bool empty = !count && !apart;   /* "No threads yet": not when its threads are pinned, snoozed or archived */
-    float full = (float)(rows + more + empty) * UI_TREE_ROW;
+    bool empty = !count && !apart && !sent;   /* "No threads yet": not when its threads are pinned, snoozed or archived */
+    float full = (float)(rows + more + empty + sent + senders) * UI_TREE_ROW;
     if (kit_fold_begin(ui, fold, !pr->collapsed, full)) {
         int rank = 0;
         for (int i = 0; i < M.nthreads; i++) {   /* newest first */
             ui_thread *t = M.threads[i];
             if (t->project != pr->id || set_apart(t) || t->driven) continue;
             if (shown_in_group(pr, rank++, t)) thread_row(ui, t, 1, now);
+        }
+        for (int i = 0; i < M.nthreads && sent; i++) {   /* J55: those sent here from another project, under their driver */
+            const ui_thread *d = sent_here_by(M.threads[i], pr->id);
+            bool first = d != NULL;
+            for (int k = 0; k < i && first; k++) if (sent_here_by(M.threads[k], pr->id) == d) first = false;
+            if (!first) continue;
+            int n = 0;
+            for (int k = i; k < M.nthreads; k++) n += sent_here_by(M.threads[k], pr->id) == d;
+            sent_head(ui, d, n);
+            cui_column(ui, .width = CUI_FILL, .pad_left = KIT_CHILD_INDENT) {
+                for (int k = i; k < M.nthreads; k++) if (sent_here_by(M.threads[k], pr->id) == d) thread_row(ui, M.threads[k], 2, now);
+            }
         }
         if (more || empty) {
             more_paint mp;

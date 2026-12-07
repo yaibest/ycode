@@ -183,6 +183,11 @@ role-cap-turns = Turns a run at most
 role-cap-minutes = Minutes a run at most
 role-cap-tokens = Thousand tokens a run at most
 role-caps-note = 0: the setting's (Settings, Agent tools). Past a cap the run stops: its thread is not woken again and sends out no more work.
+role-projects = It may work in
+role-projects-note = Its home's threads may send work to these projects (start_thread's project) and read their threads; what they send shows in that project's thread list. Your other projects only (added and trusted here), never another bot's home.
+role-projects-all = All projects
+role-projects-search = Search projects
+role-projects-none = No projects match.
 bot-run-interrupted = Cut off
 # J51: an automation's auto mode
 bot-auto-mode = Auto mode

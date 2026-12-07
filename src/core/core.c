@@ -1804,6 +1804,7 @@ static void handle(yc_msg *m) {
     case CMD_BOT_DELETE: yc_bot_delete((int64_t)m->ver); break;
     case CMD_BOT_PAUSE: yc_bot_pause((int64_t)m->ver, m->i1 != 0); break;
     case CMD_BOT_LIMITS: yc_bot_limits_set((int64_t)m->ver, m->s1); break;   /* J51 */
+    case CMD_BOT_PROJECTS: yc_bot_projects_set((int64_t)m->ver, m->s1); break;   /* J55 */
     case CMD_BOT_HOME_NEW: yc_bot_home_new((int64_t)m->ver); break;
     case CMD_BOT_MEMORY: yc_memory_command((int64_t)m->ver, m->i1, (int64_t)m->i2, m->s1, m->s2); break;
     case CMD_AUTOMATION_SET: yc_auto_set((int64_t)m->ver, m->s1); break;

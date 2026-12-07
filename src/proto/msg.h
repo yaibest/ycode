@@ -233,6 +233,8 @@ enum {
                               tokens_k} (0: the setting's); EV_BOT's blob has them back */
     CMD_HANDBACK,          /* batch 12 J53: thread, one the person took over: driven again by the thread that started it, which is
                               told what happened meanwhile */
+    CMD_BOT_PROJECTS,      /* batch 12 J55: ver the bot, s1 where its home's threads may work, JSON {all, ids [project ids]}; EV_BOT's
+                              blob has it back ("projects" in it) */
     /* new kinds go at the end (both enums): a core and a client of different builds number them the same (YC_PROTO_VERSION) */
 };
 

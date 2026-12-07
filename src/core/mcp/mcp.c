@@ -269,7 +269,8 @@ static void send_tool(conn *c, const char *id, const char *text, bool error) {
 static const char TOOLS[] =
     "{\"tools\":["
     "{\"name\":\"list_threads\",\"description\":\"List the threads (conversations with coding agents) of this project in ycode, newest first: "
-    "id, title, agent, status.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
+    "id, title, agent, status. project: another project's (a bot's home only: those list_projects names).\",\"inputSchema\":{\"type\":\"object\",\"properties\":{"
+    "\"project\":{\"type\":[\"integer\",\"string\"],\"description\":\"A project's id or name; default: this thread's.\"}}}},"
     "{\"name\":\"read_thread\",\"description\":\"Read a thread's conversation in this project: the person's messages, the agent's replies, "
     "its tool calls, the newest that fit; where items were left out a line names them. before_item: the items before that one instead "
     "(to page back). item: that one item whole (a long one in parts, from offset).\",\"inputSchema\":{\"type\":\"object\",\"properties\":{"
@@ -292,7 +293,9 @@ static const char TOOLS[] =
     "(a smaller, faster model) or harder than usual.\"},"
     "\"effort\":{\"type\":\"string\",\"description\":\"Its reasoning effort, one list_roles names for that agent; as model, "
     "leave it out unless the task asks for another.\"},"
-    "\"notify\":{\"type\":\"boolean\",\"description\":\"Report its turns' ends to you as messages (default true).\"}},\"required\":[\"task\"]}},"
+    "\"notify\":{\"type\":\"boolean\",\"description\":\"Report its turns' ends to you as messages (default true).\"},"
+    "\"project\":{\"type\":[\"integer\",\"string\"],\"description\":\"The project it works in, its id or name (a bot's home only: "
+    "one list_projects names); default: this thread's.\"}},\"required\":[\"task\"]}},"
     "{\"name\":\"wait_thread\",\"description\":\"Wait a short while for a thread's current turn to end, then return how it ended, "
     "where it worked and its last reply. Returns at once when it is not working or waits for the person. Threads you started "
     "report to you when they end anyway.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"thread_id\":{\"type\":\"integer\"},"
@@ -331,10 +334,16 @@ static const char TELL_TOOL[] =
     "\"inputSchema\":{\"type\":\"object\",\"properties\":{\"message\":{\"type\":\"string\"},\"wait\":{\"type\":\"boolean\","
     "\"description\":\"Wait for its answer (default false).\"}},\"required\":[\"message\"]}}";
 
+/* J55: a bot's home only, with its memory's tools */
+static const char PROJ_TOOL[] =
+    ",{\"name\":\"list_projects\",\"description\":\"The projects you may send work to (start_thread's project) and read (list_threads, "
+    "read_thread), as the person set them for you: id, name, folder, threads working there now.\",\"inputSchema\":{\"type\":\"object\","
+    "\"properties\":{}}}";
+
 static void send_tools(conn *c, const char *id, const yc_thread *me) {
     bool mem = me && !me->worktree && yc_bot_of_project(me->project), tell = me && me->driven > 0;
     if (!mem && !tell) { send_result(c, id, TOOLS); return; }
-    char *all = yc_printf("%.*s%s%s]}", (int)(sizeof TOOLS - 1 - 2), TOOLS, tell ? TELL_TOOL : "", mem ? MEM_TOOLS : "");   /* (TOOLS ends "]}") */
+    char *all = yc_printf("%.*s%s%s%s]}", (int)(sizeof TOOLS - 1 - 2), TOOLS, tell ? TELL_TOOL : "", mem ? MEM_TOOLS : "", mem ? PROJ_TOOL : "");   /* (TOOLS ends "]}") */
     send_result(c, id, all);
     free(all);
 }
@@ -346,10 +355,19 @@ static const char *status_name(const yc_thread *t) {
     }
 }
 
-/* the thread asked about, if the caller may see it: same project, not a sub-agent's conversation */
+/* J55: may the caller see and work in that project: its own; a thread of a bot's home also those the bot may go to (asked
+ * now: the person's change counts at the next call) */
+static int64_t home_bot(const yc_thread *caller) { return caller && !caller->worktree ? yc_bot_of_project(caller->project) : 0; }
+static bool reaches(const yc_thread *caller, int64_t project) {
+    if (project == caller->project) return true;
+    int64_t bot = home_bot(caller);
+    return bot && yc_bot_may_go(bot, project);
+}
+
+/* the thread asked about, if the caller may see it: a project it reaches, not a sub-agent's conversation */
 static yc_thread *visible(const token *me, int64_t id) {
     yc_thread *caller = (yc_thread *)me, *t = yc_thread_get(id);
-    if (!caller || !t || t->parent || t->project != caller->project) return NULL;
+    if (!caller || !t || t->parent || !reaches(caller, t->project)) return NULL;
     return t;
 }
 
@@ -388,7 +406,11 @@ static char *report(yc_thread *t, yc_card *card, size_t *git_at) {   /* card: J6
                     : t->last_end == YC_END_STOPPED ? "was stopped by the person"
                     : t->last_end == YC_END_ERROR || failed ? "ended with an error" : "finished its turn";
     yc_buf b = { 0 };
-    char *head = yc_printf("Thread %lld (\"%s\", %s) %s.", (long long)t->id, t->title ? t->title : "", t->agent ? t->agent : "?", how);
+    yc_thread *by = t->origin > 0 ? yc_thread_get(t->origin) : NULL;
+    yc_project *in = by && by->project != t->project ? yc_project_get(t->project) : NULL;   /* J55: another project's: named */
+    char *where = in ? yc_printf(" in the project \"%s\"", in->name ? in->name : "") : yc_strdup("");
+    char *head = yc_printf("Thread %lld (\"%s\", %s)%s %s.", (long long)t->id, t->title ? t->title : "", t->agent ? t->agent : "?", where, how);
+    free(where);
     yc_buf_puts(&b, head);
     free(head);
     char *facts = yc_thread_facts(t);   /* J54: model, thinking, context, what it spent, how long */
@@ -571,15 +593,70 @@ static void answer_ask(conn *c, yc_thread *t, const char *text, bool error) {
     c->answer = NULL;
 }
 
+/* J55: the projects the caller reaches, a line each ("id \t name \t folder \t threads working"); its own first */
+#define PROJECTS_LISTED 300   /* lines at most (BOT_PROJECTS_MAX and its home fit); past it said so */
+static char *reached_text(const yc_thread *caller) {
+    yc_buf b = { 0 };
+    int n = 0;
+    yc_buf_puts(&b, "id\tname\tfolder\tthreads working\n");
+    for (int pass = 0; pass < 2; pass++)
+        for (yc_project *p = CORE.projects; p; p = p->next) {
+            if ((pass == 0) != (p->id == caller->project) || !reaches(caller, p->id)) continue;
+            if (++n > PROJECTS_LISTED) { yc_buf_puts(&b, "(more left out)\n"); pass = 2; break; }
+            int working = 0;
+            for (yc_thread *t = CORE.threads; t; t = t->next) working += t->project == p->id && !t->parent && (t->status == TH_RUNNING || t->status == TH_STARTING);
+            char *line = yc_printf("%lld\t%s\t%s\t%d%s\n", (long long)p->id, p->name ? p->name : "", p->path ? p->path : "", working,
+                                   p->id == caller->project ? "\t(this thread's: your home)" : "");
+            yc_buf_puts(&b, line);
+            free(line);
+        }
+    return yc_buf_take(&b);
+}
+
+/* J55: a tool's "project" (an id, or a name: one project's, case not minded), the caller's own when not given; 0 and *err
+ * (malloc'd: what it may name) when there is none such, or the caller does not reach it */
+static int64_t project_arg(const yc_thread *caller, yyjson_val *args, char **err) {
+    yyjson_val *v = yyjson_obj_get(args, "project");
+    *err = NULL;
+    if (!v || yyjson_is_null(v)) return caller->project;
+    int64_t id = 0;
+    if (yyjson_is_int(v)) id = yyjson_get_sint(v);
+    else if (yyjson_is_str(v)) {
+        const char *name = yyjson_get_str(v);
+        char *end = NULL;
+        long long num = strtoll(name, &end, 10);
+        if (*name && end && !*end) id = num;
+        for (int exact = 1; exact >= 0 && !id; exact--)   /* its name as written first, then with case not minded */
+            for (yc_project *p = CORE.projects; p && !id; p = p->next)
+                if (p->name && (exact ? !strcmp(p->name, name) : !strcasecmp(p->name, name)) && reaches(caller, p->id)) id = p->id;
+    }
+    if (id > 0 && yc_project_get(id) && reaches(caller, id)) return id;
+    char *list = home_bot(caller) ? reached_text(caller) : NULL;
+    *err = list ? yc_printf("No such project you may work in. Those you may (as the person set them for you):\n%s", list)
+                : yc_strdup("This thread works in its own project only (another project: a bot's home only, where the person allows it).");
+    free(list);
+    return 0;
+}
+
 static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
     const char *name = yyjson_get_str(yyjson_obj_get(params, "name"));
     yyjson_val *args = yyjson_obj_get(params, "arguments");
     yc_thread *caller = me;
     if (!name || !caller) { send_error(c, id, -32602, "unknown tool or thread"); return; }
+    if (!strcmp(name, "list_projects")) {   /* J55: a bot's home */
+        if (!home_bot(caller)) { send_tool(c, id, "list_projects is a bot's home's (this thread works in its own project only).", true); return; }
+        char *text = reached_text(caller);
+        send_tool(c, id, text, false);
+        free(text);
+        return;
+    }
     if (!strcmp(name, "list_threads")) {
+        char *perr = NULL;
+        int64_t where = project_arg(caller, args, &perr);
+        if (!where) { send_tool(c, id, perr, true); free(perr); return; }
         yc_buf b = { 0 };
         for (yc_thread *t = CORE.threads; t; t = t->next) {
-            if (t->parent || t->project != caller->project) continue;
+            if (t->parent || t->project != where) continue;
             char *facts = t->origin == caller->id ? yc_thread_facts(t) : NULL;   /* J54: of the ones it started: model, spending */
             char *line = yc_printf("%lld\t%s\t%s\t%s%s%s%s\n", (long long)t->id, t->title ? t->title : "", t->agent ? t->agent : "?", status_name(t),
                                    t->id == caller->id ? "\t(this thread)" : t->driven == caller->id ? "\t(you drive it)" : "",
@@ -699,6 +776,9 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
         const char *task = yyjson_get_str(yyjson_obj_get(args, "task")), *agent = yyjson_get_str(yyjson_obj_get(args, "agent"));
         const char *role = yyjson_get_str(yyjson_obj_get(args, "role"));   /* J14: a role's id, or an agent's (its implicit role) */
         if (role && !*role) role = NULL;
+        char *perr = NULL;
+        int64_t where = project_arg(caller, args, &perr);   /* J55: another project (a bot's home, as the person allows) */
+        if (!where) { send_tool(c, id, perr, true); free(perr); return; }
         if (role || agent) {   /* J13: who may be called (the person's naming always may) */
             const char *who = role ? role : agent;
             const char *no = yc_role_may_call(caller, who, yc_thread_named(caller, who));
@@ -727,12 +807,15 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
             if (v) { char *with = yc_json_with(choices, pick[k].key, v); free(choices); choices = with; }
         }
         /* G43: in a worktree, the result is to be on its branch */
-        char *full = yc_printf("%s\n\n(This task comes from thread %lld: read_thread it for more background.%s)", task, (long long)caller->id,
-                               worktree ? " When you are done, commit your changes to this worktree's branch." : "");
+        yc_project *home = where != caller->project ? yc_project_get(caller->project) : NULL;
+        char *from_where = home ? yc_printf(" (in the project \"%s\")", home->name ? home->name : "") : yc_strdup("");
+        char *full = yc_printf("%s\n\n(This task comes from thread %lld%s: read_thread it for more background.%s)", task, (long long)caller->id,
+                               from_where, worktree ? " When you are done, commit your changes to this worktree's branch." : "");
+        free(from_where);
         /* its start: the HEAD of the folder the caller works in (its worktree, if it has one), without its changes */
         yyjson_mut_doc *od = yyjson_mut_doc_new(NULL);
         yyjson_mut_val *oo = yyjson_mut_obj(od);
-        yyjson_mut_obj_add_strcpy(od, oo, "from", yc_thread_cwd(caller));
+        if (where == caller->project) yyjson_mut_obj_add_strcpy(od, oo, "from", yc_thread_cwd(caller));   /* (another project: its own HEAD) */
         yyjson_mut_doc_set_root(od, oo);
         char *wt_opts = yyjson_mut_write(od, 0, NULL);
         yyjson_mut_doc_free(od);
@@ -741,7 +824,7 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
             free(choices);
             choices = with;
         }
-        yc_thread *t = yc_new_thread(caller->project, agent ? agent : caller->agent, worktree, full, caller->id, choices, wt_opts);
+        yc_thread *t = yc_new_thread(where, agent ? agent : caller->agent, worktree, full, caller->id, choices, wt_opts);
         free(wt_opts);
         free(full);
         free(choices);

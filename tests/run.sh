@@ -1368,6 +1368,15 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: telldriver ring=1 other=1 queued=1 bad=1 answered=1 child=1 progress=1 asked=1 git=1 throttled=1 capfree=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    a driven thread tells and asks its driver; its report's git facts, held a little"
 else echo "FAIL  a driven thread tells and asks its driver"; grep "selftest: telldriver\|Sanitizer\|gave up" <<<"$out" | head -4; keep_out $LINENO; fail=1; fi
+# batch 12 J55: a bot's home works in another project once the person lists it (judged at each call); listed there under
+# "sent by" the bot
+far="$WORK/far"; rm -rf "$far"; mkdir -p "$far"
+(cd "$far" && printf 'far\n' > README.md && git init -q && git add . && git -c user.email=t@t -c user.name=t commit -qm init)
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_TRASH_DIR="$WORK/trash" YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_CROSSPROJECT="$far" "$BIN" 2>&1)
+if grep -q "selftest: crossproject tool=1 refused=1 listed=1 started=1 threads=1 sent=1 named=1 again=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    a bot sends work to another project as the person allows"
+else echo "FAIL  a bot sends work to another project"; grep "selftest: crossproject\|Sanitizer\|gave up" <<<"$out" | head -4; keep_out $LINENO; fail=1; fi
 # the same scenarios over a socket: each window starts `ycode --core` (it ends with the window: YCODE_CORE_LINGER=0)
 #@ group 9
 fresh

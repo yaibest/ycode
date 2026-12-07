@@ -311,6 +311,8 @@ char *yc_bot_folder(int64_t id);                /* malloc'd, NULL none */
 void yc_bot_changed(int64_t id);                /* its EV_BOT again (auto.c: its next time, a run) */
 void yc_bot_pause(int64_t id, bool paused);     /* CMD_BOT_PAUSE */
 void yc_bot_limits_set(int64_t id, const char *json);   /* J51: CMD_BOT_LIMITS */
+void yc_bot_projects_set(int64_t id, const char *json);   /* J55: CMD_BOT_PROJECTS */
+bool yc_bot_may_go(int64_t bot, int64_t project);   /* J55: may its home's threads work there (asked at each call) */
 bool yc_bot_auto(int64_t id);                   /* J51: its auto mode */
 bool yc_bot_resume(int64_t id);                 /* J50: its runs cut off by a restart go on */
 void yc_bot_caps(int64_t id, int *turns, int *minutes, int *tokens_k);   /* J51: its own caps, 0 the settings' */

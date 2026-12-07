@@ -128,6 +128,12 @@ static struct {
     int un_turns, un_minutes, un_tokens_k;
     char un_ask[32 * 201];               /* the "still ask" lines, one a line (the core keeps 32 of 200 bytes) */
     bool un_token_set;                   /* a token cap was put in for auto mode (said under the field) */
+    /* J55: the projects its home's threads may work in (sent with Save, CMD_BOT_PROJECTS) */
+#define PJ_MAX 256                       /* as the core keeps (BOT_PROJECTS_MAX); past it no more are ticked */
+    bool pj_all;
+    int64_t pj_ids[PJ_MAX];
+    int pj_n;
+    char pj_query[64];
     bool test_bottom; /* self test: its body scrolled to the end */
 } DL;
 
@@ -176,6 +182,9 @@ static void dialog_open(const char *id) {
     yyjson_val *x;
     yyjson_arr_foreach(yyjson_obj_get(lo, "still_ask"), i, n, x)
         if (yyjson_is_str(x) && at + yyjson_get_len(x) + 2 < sizeof DL.un_ask) at += (size_t)yc_snprintf(DL.un_ask + at, sizeof DL.un_ask - at, "%s%s", at ? "\n" : "", yyjson_get_str(x));
+    yyjson_val *pj = yyjson_obj_get(lo, "projects");   /* J55 */
+    DL.pj_all = yyjson_is_true(yyjson_obj_get(pj, "all"));
+    yyjson_arr_foreach(yyjson_obj_get(pj, "ids"), i, n, x) if (DL.pj_n < PJ_MAX && yyjson_get_sint(x) > 0) DL.pj_ids[DL.pj_n++] = yyjson_get_sint(x);
     yyjson_doc_free(ld);
 }
 
@@ -206,6 +215,72 @@ static void limits_save(void) {
     m->s1 = yyjson_mut_write(d, 0, NULL);
     yyjson_mut_doc_free(d);
     yc_core_send(m);
+    yyjson_mut_doc *pd = yyjson_mut_doc_new(NULL);   /* J55: where it may work */
+    yyjson_mut_val *po = yyjson_mut_obj(pd), *ids = yyjson_mut_arr(pd);
+    yyjson_mut_doc_set_root(pd, po);
+    yyjson_mut_obj_add_bool(pd, po, "all", DL.pj_all);
+    for (int i = 0; i < DL.pj_n; i++) yyjson_mut_arr_add_sint(pd, ids, DL.pj_ids[i]);
+    yyjson_mut_obj_add_val(pd, po, "ids", ids);
+    yc_msg *pm = yc_msg_new(CMD_BOT_PROJECTS);
+    pm->ver = (uint64_t)hb->id;
+    pm->s1 = yyjson_mut_write(pd, 0, NULL);
+    yyjson_mut_doc_free(pd);
+    yc_core_send(pm);
+}
+
+static void home_short(const char *path, char *out, size_t cap);
+
+/* J55: is that project ticked; tick or untick it */
+static bool pj_on(int64_t id) { for (int i = 0; i < DL.pj_n; i++) if (DL.pj_ids[i] == id) return true; return false; }
+static void pj_flip(int64_t id) {
+    for (int i = 0; i < DL.pj_n; i++) if (DL.pj_ids[i] == id) { DL.pj_ids[i] = DL.pj_ids[--DL.pj_n]; return; }
+    if (DL.pj_n < PJ_MAX) DL.pj_ids[DL.pj_n++] = id;
+}
+
+static bool pj_match(const ui_project *p, const char *q) {
+    if (!*q) return true;
+    size_t n = strlen(q);
+    for (const char *s = p->name; s && *s; s++) if (!strncasecmp(s, q, n)) return true;
+    for (const char *s = p->path; s && *s; s++) if (!strncasecmp(s, q, n)) return true;
+    return false;
+}
+
+/* J55: "it may work in": every project, or those ticked (the projects added here, trusted then; not a bot's home), searchable,
+ * the list virtualized */
+#define PJ_ROW 30.0f
+#define PJ_HIGH 240.0f   /* the list's height at most: past it it scrolls */
+static void projects_section(cui_ctx *ui) {
+    kit_text(ui, TR(role_projects), .small = true, .tone = KIT_TONE_MUTED);
+    kit_text(ui, TR(role_projects_note), .small = true, .tone = KIT_TONE_DIM, .fill = true);
+    cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
+        if (kit_switch(ui, "role-pj-all", DL.pj_all)) DL.pj_all = !DL.pj_all;
+        kit_text(ui, TR(role_projects_all), .fill = true);
+    }
+    if (DL.pj_all) return;
+    kit_search_field(ui, "role-pj-search", DL.pj_query, sizeof DL.pj_query, TR(role_projects_search), false, NULL);
+    static int order[1024];   /* the projects shown, M.projects' indexes (as many as the list holds: past it left out) */
+    int n = 0;
+    for (int i = 0; i < M.nprojects && n < (int)(sizeof order / sizeof order[0]); i++)
+        if (!M.projects[i].bot && pj_match(&M.projects[i], DL.pj_query)) order[n++] = i;
+    if (!n) { kit_text(ui, TR(role_projects_none), .small = true, .tone = KIT_TONE_DIM, .fill = true); return; }
+    float h = (float)n * PJ_ROW;
+    if (h > PJ_HIGH) h = PJ_HIGH;
+    int first = 0, last = 0;
+    cui_virtual_list(ui, "role-pj", n, PJ_ROW, CUI_PX(h), &first, &last) {
+        for (int k = first; k < last; k++) {
+            const ui_project *p = &M.projects[order[k]];
+            cui_push_id_int(ui, (int)p->id);
+            cui_row(ui, .width = CUI_FILL, .height = CUI_PX(PJ_ROW), .gap = 8, .align = CUI_ALIGN_CENTER) {
+                bool on = pj_on(p->id), was = on;
+                kit_checkbox(ui, "pj", p->name ? p->name : "", &on);
+                if (on != was) pj_flip(p->id);
+                char where[200];
+                home_short(p->path ? p->path : "", where, sizeof where);
+                kit_text(ui, where, .small = true, .tone = KIT_TONE_DIM, .nowrap = true, .fill = true);
+            }
+            cui_pop_id(ui);
+        }
+    }
 }
 
 static void make_id(const char *name, char *out, size_t cap) {   /* "Code reviewer" -> "code-reviewer-<n>" */
@@ -339,6 +414,7 @@ static void home_section(cui_ctx *ui) {
             kit_stepper(ui, caps[i].id, caps[i].v, 0, caps[i].max, caps[i].step);
         }
     kit_text(ui, TR(role_caps_note), .small = true, .tone = KIT_TONE_DIM, .fill = true);
+    projects_section(ui);   /* J55 */
 }
 
 /* J51: "turn auto mode on?": what it will answer, under which cap; a token cap put in when none is set anywhere */

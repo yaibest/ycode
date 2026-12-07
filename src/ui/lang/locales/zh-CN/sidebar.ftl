@@ -27,6 +27,7 @@ threads-chip-approval = 待审批
 threads-chip-review = 待验收
 threads-review-count = { $n } 待验收
 threads-show-more = 展开显示另外 { $n } 条
+threads-sent-by = 由“{ $name }”派来（{ $n }）
 threads-show-less = 收起
 threads-more-options = 更多选项
 threads-open = 打开会话

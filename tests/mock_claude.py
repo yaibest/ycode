@@ -287,6 +287,20 @@ def tell_driver_answer(text):   # J57: the driver: a wait on the asking child re
     answered = "Answered" in ycode_call("send_to_thread", {"thread_id": child, "message": "Blue.", "reply_to": q})
     return "ask: ring=%d other=%d queued=%d bad=%d answered=%d" % (ring, other, queued, bad, answered)
 
+def cross_project(text):   # batch 12 J55: a bot's home works in another project (its name the message's last word)
+    name = text.split()[-1]
+    if text.startswith("cross try"):
+        tool = "list_projects" in ycode_tools()
+        refused = "No such project you may work in" in ycode_call("start_thread", {"task": "child: nothing", "agent": "mock-claude", "project": name, "worktree": False})
+        return "cross1: tool=%d refused=%d" % (tool, refused)
+    if text.startswith("cross go"):
+        listed = name in ycode_call("list_projects", {})
+        started = "Started thread" in ycode_call("start_thread", {"task": "child: nothing", "agent": "mock-claude", "project": name, "worktree": False})
+        threads = "child: nothing" in ycode_call("list_threads", {"project": name})
+        return "cross2: listed=%d started=%d threads=%d" % (listed, started, threads)
+    again = "No such project you may work in" in ycode_call("start_thread", {"task": "child: nothing", "agent": "mock-claude", "project": name, "worktree": False})
+    return "cross3: again=%d" % again
+
 def turn(text):
     send({"type": "system", "subtype": "init", "session_id": SESSION, "model": MODEL_ARG if MODEL_ARG != "-" else "mock-big",
           "permissionMode": next((a[len("--permission-mode="):] for a in sys.argv if a.startswith("--permission-mode=")), "default"),   # as it runs
@@ -372,7 +386,9 @@ def turn(text):
         ACTIVE.set()
         threading.Thread(target=run, daemon=True).start()
         return False
-    if "asks you this in the middle of its turn" in text:   # J57: a child's question
+    if text.startswith("cross try ") or text.startswith("cross go ") or text.startswith("cross again "):   # J55
+        say(cross_project(text))
+    elif "asks you this in the middle of its turn" in text:   # J57: a child's question
         say(tell_driver_answer(text))
     elif text.startswith("child: tell driver"):   # J57, J58: the child
         say(tell_child())

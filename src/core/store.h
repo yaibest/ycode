@@ -85,6 +85,7 @@ typedef struct {
     const char *role;             /* schema 23 (batch 8 step 6): the role it runs as, NULL an older bot (its SOUL.md) */
     int64_t home_thread;          /* schema 25 (the bot page): its main conversation, 0 none */
     const char *limits;           /* J51: its home's unattended settings, JSON (the column made for them at schema 18), NULL none */
+    const char *projects;         /* J55: the projects its home's threads may work in, JSON {all, ids} (schema 18's column), NULL none */
 } yc_bot_row;
 int64_t yc_store_add_bot(const char *name, const char *agent);   /* its id; the rest set by yc_store_update_bot */
 void yc_store_update_bot(const yc_bot_row *b);
