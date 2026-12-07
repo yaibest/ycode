@@ -1639,6 +1639,10 @@ enum {
     TR_view_files,
     TR_view_git,
     TR_view_search,
+    TR_win_close,
+    TR_win_maximize,
+    TR_win_minimize,
+    TR_win_restore,
     TR_COUNT
 };
 

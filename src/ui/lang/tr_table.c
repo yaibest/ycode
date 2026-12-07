@@ -1639,6 +1639,10 @@ const char *const yc_tr_names[TR_COUNT] = {
     "view-files",
     "view-git",
     "view-search",
+    "win-close",
+    "win-maximize",
+    "win-minimize",
+    "win-restore",
 };
 
 /* 0 plain text, 1 only $platform in it, 2 other variables */
@@ -1694,7 +1698,7 @@ const unsigned char yc_tr_kinds[TR_COUNT] = {
     0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 2, 2, 0, 0, 0, 0, 2, 2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 2, 2, 2,
     0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 2, 0, 0, 2, 0, 0, 0, 2, 0, 0, 2, 0, 0, 2, 0, 2, 0, 2, 2,
     0, 0, 0, 0, 0, 2, 2, 0, 0, 0, 2, 0, 2, 0, 0, 0, 0, 0, 2, 2, 0, 2, 0, 0, 0, 2, 2, 2, 0, 0, 0, 2,
-    0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0,
 };
 
 /* en-US */
@@ -3335,6 +3339,10 @@ const char *const yc_tr_en_US[TR_COUNT] = {
     "Files",
     "Git",
     "Search",
+    "Close",
+    "Maximize",
+    "Minimize",
+    "Restore",
 };
 
 /* zh-CN: NULL where it has none (the English text is used) */
@@ -4975,6 +4983,10 @@ const char *const yc_tr_zh_CN[TR_COUNT] = {
     "\346\226\207\344\273\266",
     "Git",
     "\346\220\234\347\264\242",
+    "\345\205\263\351\227\255",
+    "\346\234\200\345\244\247\345\214\226",
+    "\346\234\200\345\260\217\345\214\226",
+    "\350\277\230\345\216\237",
 };
 
 const char *const *const yc_tr_tables[YC_TR_LOCALES] = { yc_tr_en_US, yc_tr_zh_CN };

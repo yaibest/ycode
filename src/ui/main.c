@@ -150,7 +150,12 @@ int main(int argc, char **argv) {
     if (getenv("YCODE_WINDOW")) sscanf(getenv("YCODE_WINDOW"), "%dx%d", &win_w, &win_h);
     cui_app *app = cui_app_create(&(cui_app_desc){ .title = "ycode", .width = win_w, .height = win_h, .min_width = 720, .min_height = 480,
                                                    .follow_system_theme = !selftest_enabled(), .accent = CUI_ACCENT_NEUTRAL,
-                                                   .custom_titlebar = true, .titlebar_height = 2 * UI_MARGIN + UI_TOP_BAR,
+                                                   .custom_titlebar = true,
+#ifndef __APPLE__
+                                                   .titlebar_height = UI_WIN_TITLEBAR,
+#else
+                                                   .titlebar_height = 2 * UI_MARGIN + UI_TOP_BAR,
+#endif
                                                    .titlebar_buttons_left = UI_TRAFFIC_LEFT,
                                                    .theme = getenv("YCODE_DARK") ? CUI_THEME_DARK : CUI_THEME_LIGHT,
                                                    .app_id = "dev.ycode.app",

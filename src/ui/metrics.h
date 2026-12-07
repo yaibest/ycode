@@ -14,7 +14,13 @@ extern float ui_code_font, ui_code_line;
 #define UI_CODE_LINE       ui_code_line
 
 #define UI_TOP_BAR         40.0f   /* the cards' first row: window buttons, sidebar toggle, view switch, tabs */
+#define UI_WIN_TITLEBAR    34.0f   /* Windows & Linux: integrated title bar above the cards (logo, nav, drag, - [] x) */
 #define UI_MARGIN           6.0f   /* window edge to the cards (top, left, right) */
+#ifndef __APPLE__
+#define UI_TOP_INSET       UI_WIN_TITLEBAR
+#else
+#define UI_TOP_INSET       UI_MARGIN
+#endif
 #define UI_GAP              6.0f   /* between the two cards; the sidebar's resize handle lives here */
 #define UI_TOP_BAR_END     (UI_MARGIN + UI_TOP_BAR)
 #define UI_STATUS          26.0f   /* the status bar, under the cards */

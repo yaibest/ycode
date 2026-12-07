@@ -19,3 +19,7 @@ app-background-note = The agents went on working while ycode was closed. To end 
 app-link-down = The connection to ycode's background process was lost: reconnecting…
 app-link-stuck = ycode's background process does not answer: "End the background process" in the command palette starts a new one
 app-link-not-sent = Not sent: ycode is reconnecting to its background process. Your message is kept.
+win-minimize = Minimize
+win-maximize = Maximize
+win-restore = Restore
+win-close = Close

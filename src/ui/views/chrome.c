@@ -57,11 +57,93 @@ void ui_drag_area(cui_ctx *ui, const char *id, cui_size w) {
     cui_canvas_result r = cui_canvas(ui, id, w, CUI_FILL, NULL, NULL, 0);
     if (r.pressed && !C.drag_down) {
         double now = cui_time(ui);
-        if (now - C.last_press < 0.35) { cui_app_titlebar_double_click(NULL); C.last_press = 0; }
-        else { C.last_press = now; cui_app_drag_window(NULL); }
+        if (now - C.last_press < 0.35) { cui_app_titlebar_double_click(NULL); C.last_press = 0; C.drag_down = true; return; }
+        C.last_press = now;
+        cui_app_drag_window(NULL);
+        C.drag_down = false;   /* native drag consumes the press until mouse-up */
+        return;
     }
     C.drag_down = r.pressed;
 }
+
+#ifndef __APPLE__
+static bool win_titlebar(void) { return true; }
+
+/* Windows & Linux integrated title bar (34 pt, above the cards): app mark, sidebar toggle, back/forward on the left;
+ * draggable empty strip in the middle; minimize, maximize/restore, close (46 x 34) flush right. */
+#define WIN_CAP_W 46.0f
+
+typedef struct { int kind; bool hovered, maxed; } win_cap_paint;   /* kind: 0 min, 1 max/restore, 2 close */
+
+static void paint_win_logo(cui_ctx *ui, cui_rect r, void *user) {
+    (void)user;
+    ui_icon_logo(ui, floorf(r.x + (r.w - 18.0f) / 2.0f), floorf(r.y + (r.h - 18.0f) / 2.0f), 18.0f);
+}
+
+static void paint_win_cap(cui_ctx *ui, cui_rect r, void *user) {
+    const win_cap_paint *b = user;
+    const yc_palette *p = ui_pal();
+    if (b->hovered) {
+        cui_color bg = b->kind == 2 ? (cui_color){ 196, 43, 28, 255 } : ui_c(p->hover);
+        cui_draw_rect(ui, r, CUI_CORNERS(0), bg);
+    }
+    cui_color fg = b->kind == 2 && b->hovered ? (cui_color){ 255, 255, 255, 255 }
+                 : ui_c(b->hovered ? p->text : p->text_muted);
+    float cx = floorf(r.x + r.w / 2.0f) + 0.5f;
+    float cy = floorf(r.y + r.h / 2.0f) + 0.5f;
+    if (b->kind == 0) {   /* minimize: crisp 10px horizontal line */
+        cui_draw_line(ui, (cui_vec2){ cx - 5.0f, cy }, (cui_vec2){ cx + 5.0f, cy }, 1.0f, fg);
+    } else if (b->kind == 1 && !b->maxed) {   /* maximize: crisp 10x10 outline square */
+        cui_draw_rect_border(ui, (cui_rect){ floorf(r.x + r.w / 2.0f) - 5.0f, floorf(r.y + r.h / 2.0f) - 5.0f, 10.0f, 10.0f },
+                             CUI_CORNERS(1.0f), (cui_color){ 0, 0, 0, 0 }, fg, 1.0f);
+    } else if (b->kind == 1) {   /* restore: overlapping double square */
+        float x0 = floorf(r.x + r.w / 2.0f) - 5.0f, y0 = floorf(r.y + r.h / 2.0f) - 3.0f;
+        cui_draw_rect_border(ui, (cui_rect){ x0, y0, 8.0f, 8.0f }, CUI_CORNERS(1.0f), (cui_color){ 0, 0, 0, 0 }, fg, 1.0f);
+        /* back square's top and right edges, offset (+2, -2) */
+        cui_draw_line(ui, (cui_vec2){ x0 + 2.5f, y0 }, (cui_vec2){ x0 + 2.5f, y0 - 1.5f }, 1.0f, fg);
+        cui_draw_line(ui, (cui_vec2){ x0 + 2.0f, y0 - 1.5f }, (cui_vec2){ x0 + 9.5f, y0 - 1.5f }, 1.0f, fg);
+        cui_draw_line(ui, (cui_vec2){ x0 + 9.5f, y0 - 1.5f }, (cui_vec2){ x0 + 9.5f, y0 + 5.5f }, 1.0f, fg);
+        cui_draw_line(ui, (cui_vec2){ x0 + 8.0f, y0 + 5.5f }, (cui_vec2){ x0 + 9.5f, y0 + 5.5f }, 1.0f, fg);
+    } else {   /* close: crisp 9x9 diagonal cross */
+        cui_draw_line(ui, (cui_vec2){ cx - 4.5f, cy - 4.5f }, (cui_vec2){ cx + 4.5f, cy + 4.5f }, 1.15f, fg);
+        cui_draw_line(ui, (cui_vec2){ cx + 4.5f, cy - 4.5f }, (cui_vec2){ cx - 4.5f, cy + 4.5f }, 1.15f, fg);
+    }
+}
+
+static void nav_buttons(cui_ctx *ui, const char *where);
+
+static void win_caption_bar(cui_ctx *ui) {
+    bool maxed = cui_app_window_state(NULL) == CUI_WINDOW_MAXIMIZED;
+    cui_row(ui, .id = "win-titlebar", .width = CUI_FILL, .height = CUI_PX(UI_WIN_TITLEBAR), .align = CUI_ALIGN_CENTER) {
+        cui_row(ui, .height = CUI_FILL, .align = CUI_ALIGN_CENTER, .pad_left = 10, .gap = 4) {
+            cui_canvas(ui, "win-logo", CUI_PX(22), CUI_FILL, paint_win_logo, NULL, 0);
+            cui_box(ui, .width = CUI_PX(2)) {}
+            const char *sid = M.sidebar_shown ? "sidebar-hide" : "sidebar-show";
+            if (ui_icon_button(ui, sid, M.sidebar_shown ? ICON_SIDEBAR : ICON_SIDEBAR_CLOSED, UI_BUTTON, TR(cmd_sidebar)))
+                M.sidebar_shown = !M.sidebar_shown;
+            nav_buttons(ui, "win");
+        }
+        ui_drag_area(ui, "win-drag", CUI_FILL);
+        cui_row(ui, .height = CUI_FILL, .align = CUI_ALIGN_STRETCH) {
+            static const char *const ids[3] = { "win-min", "win-max", "win-close" };
+            const char *tips[3] = { TR(win_minimize), maxed ? TR(win_restore) : TR(win_maximize), TR(win_close) };
+            for (int i = 0; i < 3; i++) {
+                win_cap_paint cp = { i, ui_hovering(ui, ids[i]), maxed };
+                cui_canvas_result r = ui_painted(ui, ids[i], CUI_PX(WIN_CAP_W), CUI_FILL, paint_win_cap, &cp, sizeof cp);
+                if (r.hovered) kit_tooltip(ui, tips[i], UI_K_NONE);
+                if (r.clicked) {
+                    if (i == 0) cui_app_minimize(NULL);
+                    else if (i == 1) { if (maxed) cui_app_restore(NULL); else cui_app_maximize(NULL); }
+                    else cui_app_quit(NULL);
+                }
+            }
+        }
+    }
+}
+#else
+static bool win_titlebar(void) { return false; }
+static void win_caption_bar(cui_ctx *ui) { (void)ui; }
+#endif
 
 /* ---- small parts painted by hand ---- */
 
@@ -334,6 +416,14 @@ static float toggle_x(void) {
 }
 
 static void sidebar_top_bar(cui_ctx *ui) {
+    if (win_titlebar()) {
+        /* Windows: sidebar toggle and back/forward live in win_caption_bar; Layout A keeps only the view switch here */
+        cui_row(ui, .width = CUI_FILL, .height = CUI_PX(UI_TOP_BAR), .align = CUI_ALIGN_CENTER, .pad_left = 10, .pad_right = 8) {
+            cui_box(ui, .width = CUI_FILL) {}
+            if (!ui_layout_thread()) ui_view_switch(ui);
+        }
+        return;
+    }
     cui_row(ui, .width = CUI_FILL, .height = CUI_PX(UI_TOP_BAR), .align = CUI_ALIGN_CENTER, .pad_right = 8) {
         ui_drag_area(ui, "drag-l", CUI_PX(toggle_x() - UI_MARGIN));
         /* not the id of the main card's "show" button: built in the same frame once this one is
@@ -373,7 +463,7 @@ void ui_preview_modes(cui_ctx *ui) {
 
 static void main_top_bar(cui_ctx *ui) {
     cui_row(ui, .width = CUI_FILL, .height = CUI_PX(UI_TOP_BAR), .align = CUI_ALIGN_CENTER, .pad_left = UI_TAB_INSET, .pad_right = 8, .gap = UI_TAB_GAP) {
-        if (!M.sidebar_shown) {
+        if (!M.sidebar_shown && !win_titlebar()) {
             /* the toggle stays beside the window buttons; the tabs start after it */
             float x = toggle_x() - UI_MARGIN - UI_TAB_INSET;
             if (x > 0) ui_drag_area(ui, "drag-t", CUI_PX(x));
@@ -770,7 +860,7 @@ static void sidebar_split(cui_ctx *ui, float sw, float vw) {
 /* self test: the middle of the gap above the terminal panel, and the panel's height now */
 float ui_term_test_split_y(cui_ctx *ui, float *height) {
     float vh = cui_viewport_size(ui).y;
-    float th = ui_term_panel_height(vh - UI_MARGIN - UI_STATUS - UI_GAP);
+    float th = ui_term_panel_height(vh - UI_TOP_INSET - UI_STATUS - UI_GAP);
     *height = th;
     return vh - UI_STATUS - th - UI_GAP / 2;
 }
@@ -809,14 +899,22 @@ void ui_window(cui_ctx *ui, void (*sidebar_body)(cui_ctx *), void (*main_body)(c
      * panel's height (its card clips what does not fit yet) */
     float ks = kit_fold_progress(ui, "sidebar-shown", M.sidebar_shown);
     float kt = kit_fold_progress(ui, "terminal-shown", M.term_open);
-    cui_column(ui, .width = CUI_FILL, .height = CUI_FILL, .bg = CUI_COLOR_BACKGROUND) {
-        cui_row(ui, .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_STRETCH, .pad_top = UI_MARGIN, .pad_x = UI_MARGIN, .gap = 0) {
+    float frame_border = 0;
+#if !defined(__APPLE__) && !defined(_WIN32)
+    /* X11 borderless windows have no DWM frame border: keep a crisp 1px edge while unmaximized */
+    if (cui_app_window_state(NULL) != CUI_WINDOW_MAXIMIZED) frame_border = 1.0f;
+#endif
+    cui_column(ui, .width = CUI_FILL, .height = CUI_FILL, .bg = CUI_COLOR_BACKGROUND,
+               .border = frame_border, .border_color = ui_c(ui_pal()->separator)) {
+        if (win_titlebar()) win_caption_bar(ui);
+        cui_row(ui, .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_STRETCH, .pad_top = win_titlebar() ? 0 : UI_MARGIN, .pad_x = UI_MARGIN, .gap = 0) {
             if (ks > 0.002f) {
                 float card_w = sw - UI_MARGIN - UI_GAP / 2;
                 cui_column(ui, .id = "sidebar-card", .width = CUI_PX(roundf(card_w * ks)), .height = CUI_FILL, .bg = CUI_COLOR_SURFACE,
                            .radius = UI_RADIUS_CARD, .clip = true) {
                     cui_column(ui, .width = CUI_PX(card_w), .height = CUI_FILL) {   /* laid out at its full width, revealed as the card grows */
-                        sidebar_top_bar(ui);
+                        if (win_titlebar() && ui_layout_thread()) cui_gap(ui, 6);
+                        else sidebar_top_bar(ui);
                         sidebar_body(ui);
                     }
                 }
@@ -828,7 +926,7 @@ void ui_window(cui_ctx *ui, void (*sidebar_body)(cui_ctx *), void (*main_body)(c
             float main_w = ks > 0.002f ? vw - 2 * UI_MARGIN - roundf((sw - UI_MARGIN - UI_GAP / 2) * ks) - roundf(UI_GAP * ks) : closed_w;
             (void)open_w;
             int64_t tt = (M.term_open || kt > 0.002f) && !ui_term_in_panel() ? ui_term_root() : 0;   /* C: the panel's tab, unless at the bottom */
-            float column_h = cui_viewport_size(ui).y - UI_MARGIN - UI_STATUS;
+            float column_h = cui_viewport_size(ui).y - UI_TOP_INSET - UI_STATUS;
             /* maximized, the terminal takes the content's place; maximizing and restoring take 220 ms on an
              * ease (kit_ease_progress): the terminal's card grows to the column's height (its rows follow, as
              * when the gap is dragged), the content's card above shrinks to nothing, laid out at its own height,
@@ -853,7 +951,7 @@ void ui_window(cui_ctx *ui, void (*sidebar_body)(cui_ctx *), void (*main_body)(c
                                .bg = CUI_COLOR_SURFACE, .radius = UI_RADIUS_CARD, .clip = true) {
                         if (squeezed) cui_column_begin(ui, &(cui_box){ .width = CUI_FILL, .height = CUI_PX(rest_h), .opacity = kit_squeeze_opacity(km) });
                         if (!ui_layout_thread()) main_top_bar(ui);   /* C: the page and the panel have their own */
-                        else if (!M.sidebar_shown)   /* the toggle and back and forward, as the top bar has them */
+                        else if (!M.sidebar_shown && !win_titlebar())   /* the toggle and back and forward, as the top bar has them */
                             cui_row(ui, .width = CUI_FILL, .height = CUI_PX(UI_TOP_BAR), .align = CUI_ALIGN_CENTER, .pad_right = 8, .gap = UI_TAB_GAP) {
                                 float x = toggle_x() - UI_MARGIN;
                                 if (x > 0) ui_drag_area(ui, "drag-t", CUI_PX(x));

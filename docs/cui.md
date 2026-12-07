@@ -17,7 +17,7 @@
 - `cui_missing_glyphs`：报告所有已加载字体都没有的字符，每个字符只报一次，由应用去找系统字体。
 - 外部高亮 `cui_syntax_span`：代码块、编辑器用 `.spans`，diff 用 `.old_spans`/`.new_spans`，markdown 的代码块用 `.code_spans` 回调。
 - 另外 13 种语言的内置高亮。
-- 自绘标题栏 `cui_app_desc.custom_titlebar`（macOS：全尺寸内容视图、红绿灯位置、`cui_app_drag_window`）。视图不让 AppKit 拖窗口（`mouseDownCanMoveWindow` 为 NO，否则按在按钮上稍一移动就拖走窗口、放大的窗口还原），双击也交给应用；所以标题栏那一条里每个栏的空白处都要用 `ui_drag_area`（`chrome.c`）标出来，新加的顶栏照此做。
+- 自绘标题栏 `cui_app_desc.custom_titlebar`（macOS：全尺寸内容视图、红绿灯位置、`cui_app_drag_window`；Windows：`WM_NCCALCSIZE` 去掉系统标题栏、保留 DWM 阴影与 Win11 圆角和边缘缩放、`WM_NCHITTEST` 处理顶部 5 px 缩放边、`cui_app_drag_window` 发 `WM_NCLBUTTONDOWN(HTCAPTION)` 走原生拖动和 Aero Snap；Linux X11：`_MOTIF_WM_HINTS` 去系统装饰、四边/四角 5 px 悬停缩放光标并通过 `_NET_WM_MOVERESIZE` 走窗口管理器原生缩放与拖动；两者双击切换最大化/还原，由应用在右上角共用一套 34 px 一体化顶栏与最小化/最大化/关闭按钮）。macOS 视图不让 AppKit 拖窗口（`mouseDownCanMoveWindow` 为 NO，否则按在按钮上稍一移动就拖走窗口、放大的窗口还原），双击也交给应用；所以标题栏那一条里每个栏的空白处都要用 `ui_drag_area`（`chrome.c`）标出来，新加的顶栏照此做。
 - 主题构建钩子 `cui_set_theme_builder`：应用的配色随深浅色切换一起动画。
 - `cui_theme.syntax[]`：应用自己的语法颜色。
 - `cui_font_set_plain_advances`：某个字体只按字形 advance 排版，不做字距调整，也不加 CUI 为自带字体调的按字号 tracking。SF Pro/SF Mono 开着它，文字宽度才和 Winc 一致（Winc 只对 emoji 整形）。

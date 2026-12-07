@@ -5194,7 +5194,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 13) { shrink = ui_term_test_squeezed(); shrink_moved = ui_term_test_squeeze_span(); ui_term_test_close_active(tt); phase = 8; S.step_t = yc_now() - 1.0; break; }
             fprintf(stderr, "selftest: termtabs two=%d taller=%.0f left=%d running=%d\n", tabs2, h1 - h0, ui_term_test_tabs(tt),
                     term_is_running(tt, ui_term_active_slot(tt)));
-            fprintf(stderr, "selftest: termtabs maximized=%d\n", maxed > cui_viewport_size(ui).y - UI_STATUS - UI_MARGIN - 2);   /* the content's whole height */
+            fprintf(stderr, "selftest: termtabs maximized=%d\n", maxed > cui_viewport_size(ui).y - UI_STATUS - UI_TOP_INSET - 2);   /* the content's whole height */
             fprintf(stderr, "selftest: termtabs max_frames grow=%d shrink=%d\n", grow, shrink);   /* the frames on the way, both ways */
             /* and the terminal's top moved on them (a card that kept its height pushed it off the window instead) */
             fprintf(stderr, "selftest: termtabs max_moved grow=%d shrink=%d\n", grow_moved > 100, shrink_moved > 100);
