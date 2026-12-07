@@ -687,6 +687,31 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             next(6);
             break;
         }
+        if (getenv("YCODE_SELFTEST_TERM_WHEEL")) {   /* the wheel over a program that handles scrolling: its tty echoes what it got */
+            int slot = ui_term_active_slot(t->root);
+            if (yc_now() - S.step_t < 1.5) break;
+            if (S.frames == 0) {
+                float px, py;
+                if (term_test_cell_point(t->root, slot, 10, 5, &px, &py)) cui_input_mouse_move(ui, px, py);
+                S.frames = 1;
+            } else if (S.frames == 2) cui_input_scroll(ui, 0, 2);    /* up two lines */
+            else if (S.frames == 5) cui_input_scroll(ui, 0, -1);     /* down one */
+            else if (S.frames == 30) {
+                int c, r;
+                fprintf(stderr, "selftest: term wheel sent=%lu mouse_up=%d mouse_down=%d arrow_up=%d arrow_down=%d\n", term_test_wheel_sent(t->root, slot),
+                        term_test_find(t->root, slot, "[<64;", &c, &r), term_test_find(t->root, slot, "[<65;", &c, &r),
+                        term_test_find(t->root, slot, "OA", &c, &r) || term_test_find(t->root, slot, "[[A", &c, &r),
+                        term_test_find(t->root, slot, "OB", &c, &r) || term_test_find(t->root, slot, "[[B", &c, &r));
+                shot("06-terminal-wheel");
+                clear_env("YCODE_SELFTEST_TERM_WHEEL");
+                clear_env("YCODE_SELFTEST_TERM");
+                S.frames = 0;
+                next(6);
+                break;
+            }
+            if (S.frames) S.frames++;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_TERM_IME")) {   /* the command left the cursor on a wide character; then an input method composes */
             int slot = ui_term_active_slot(t->root), cells, cols;
             if (yc_now() - S.step_t < 1.5) break;

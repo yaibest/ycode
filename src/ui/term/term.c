@@ -34,6 +34,10 @@ typedef struct ui_term {
     GhosttyRenderStateRowCells cells;
     GhosttyKeyEncoder enc;
     GhosttyKeyEvent ev;
+    GhosttyMouseEncoder menc;  /* the wheel, to a program that tracks the mouse (vim, less, TUIs): as its buttons 4 and 5 */
+    GhosttyMouseEvent mev;
+    float wheel_left;          /* a trackpad's part of a line, not sent to the program yet */
+    unsigned long wheel_sent;  /* the self test's: wheel steps the program was sent (buttons or arrow keys) */
     int cols, rows;
     int want_cols, want_rows;  /* a size it is being given that the grid has not taken yet */
     double want_since;         /* since when: taken once it held RESIZE_SETTLE (resizes counted in resizes) */
@@ -116,6 +120,8 @@ static ui_term *term_get(int64_t root, int slot, bool create) {
     ghostty_terminal_set(x->term, GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_STORAGE_LIMIT, &limit);
     ghostty_render_state_image_iterator_new(NULL, &x->images);
     ghostty_key_event_new(NULL, &x->ev);
+    ghostty_mouse_encoder_new(NULL, &x->menc);
+    ghostty_mouse_event_new(NULL, &x->mev);
     ghostty_selection_gesture_new(NULL, &x->gesture);
     ghostty_selection_gesture_event_new(NULL, &x->g_press, GHOSTTY_SELECTION_GESTURE_EVENT_TYPE_PRESS);
     ghostty_selection_gesture_event_new(NULL, &x->g_drag, GHOSTTY_SELECTION_GESTURE_EVENT_TYPE_DRAG);
@@ -137,6 +143,8 @@ static void term_free(ui_term *x) {
     ghostty_selection_gesture_free(x->gesture, x->term);   /* before the terminal: it releases what it tracks there */
     ghostty_render_state_image_iterator_free(x->images);
     ghostty_key_event_free(x->ev);
+    ghostty_mouse_event_free(x->mev);
+    ghostty_mouse_encoder_free(x->menc);
     ghostty_key_encoder_free(x->enc);
     ghostty_render_state_row_cells_free(x->cells);
     ghostty_render_state_row_iterator_free(x->it);
@@ -787,7 +795,11 @@ static void paint_term(cui_ctx *ui, cui_rect r, void *user) {
     /* the cell the cursor is on: on the second half of a wide character, the character's first */
     int cur_col = has_cur ? (int)cur.viewport_x - (cur.wide_tail && cur.viewport_x > 0) : -1, cur_row = has_cur ? (int)cur.viewport_y : -1;
     int cur_cells = 1;   /* 2 on a wide character (CJK, emoji): the cursor covers both its cells */
-    if (ghostty_render_state_get(x->rs, GHOSTTY_RENDER_STATE_DATA_ROW_ITERATOR, &x->it) == GHOSTTY_SUCCESS) {
+    /* two passes over the grid: every cell's background, then the text. A wide character (CJK, emoji) is drawn from
+     * its first cell over two; drawn cell by cell, the second cell's background (a selection, a colored line) covered
+     * its right half, and a row's background the descenders of the row above. */
+    for (int pass = 0; pass < 2; pass++) {
+        if (ghostty_render_state_get(x->rs, GHOSTTY_RENDER_STATE_DATA_ROW_ITERATOR, &x->it) != GHOSTTY_SUCCESS) break;
         int row = 0;
         while (ghostty_render_state_row_iterator_next(x->it)) {
             if (ghostty_render_state_row_get(x->it, GHOSTTY_RENDER_STATE_ROW_DATA_CELLS, &x->cells) != GHOSTTY_SUCCESS) { row++; continue; }
@@ -795,13 +807,12 @@ static void paint_term(cui_ctx *ui, cui_rect r, void *user) {
             int col = 0;
             while (ghostty_render_state_row_cells_next(x->cells)) {
                 float cx = ox + (float)col * p->cw;
-                if (row == cur_row && col == cur_col) {
-                    GhosttyCell cell;
-                    GhosttyCellWide wide = GHOSTTY_CELL_WIDE_NARROW;
-                    if (ghostty_render_state_row_cells_get(x->cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_RAW, &cell) == GHOSTTY_SUCCESS)
-                        ghostty_cell_get(cell, GHOSTTY_CELL_DATA_WIDE, &wide);
-                    if (wide == GHOSTTY_CELL_WIDE_WIDE) cur_cells = 2;
-                }
+                GhosttyCell cell;
+                GhosttyCellWide wide = GHOSTTY_CELL_WIDE_NARROW;
+                if (ghostty_render_state_row_cells_get(x->cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_RAW, &cell) == GHOSTTY_SUCCESS)
+                    ghostty_cell_get(cell, GHOSTTY_CELL_DATA_WIDE, &wide);
+                float span = p->cw * (wide == GHOSTTY_CELL_WIDE_WIDE ? 2 : 1);   /* the character's width: its underline */
+                if (pass == 0 && row == cur_row && col == cur_col && wide == GHOSTTY_CELL_WIDE_WIDE) cur_cells = 2;
                 GhosttyColorRgb bg, fg;
                 bool has_bg = ghostty_render_state_row_cells_get(x->cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_BG_COLOR, &bg) == GHOSTTY_SUCCESS;
                 bool has_fg = ghostty_render_state_row_cells_get(x->cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_FG_COLOR, &fg) == GHOSTTY_SUCCESS;
@@ -815,7 +826,7 @@ static void paint_term(cui_ctx *ui, cui_rect r, void *user) {
                 if (styled && (st.flags & GHOSTTY_STYLE_FLAG_INVERSE)) { GhosttyColorRgb t = fg; fg = bg; bg = t; has_bg = true; }
                 bool selected = false;
                 ghostty_render_state_row_cells_get(x->cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_SELECTED, &selected);
-                if (has_bg || selected) {   /* the selection in the theme's color, laid on the cell's own (opaque: cells overlap by half a point) */
+                if (pass == 0 && (has_bg || selected)) {   /* the selection in the theme's color, laid on the cell's own (opaque: cells overlap by half a point) */
                     cui_color c = rgb(bg);
                     if (selected) {
                         yc_color sc = p->focused ? pal->selection : pal->selection_inactive;
@@ -827,7 +838,7 @@ static void paint_term(cui_ctx *ui, cui_rect r, void *user) {
                 }
                 uint32_t glen = 0;
                 ghostty_render_state_row_cells_get(x->cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_LEN, &glen);
-                if (glen && !(styled && (st.flags & GHOSTTY_STYLE_FLAG_INVISIBLE))) {
+                if (pass == 1 && glen && !(styled && (st.flags & GHOSTTY_STYLE_FLAG_INVISIBLE))) {
                     uint32_t cps[8];
                     GhosttyCodepointBuffer gb = { .ptr = cps, .cap = 8 };
                     ghostty_render_state_row_cells_get(x->cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_BUF, &gb);
@@ -847,9 +858,9 @@ static void paint_term(cui_ctx *ui, cui_rect r, void *user) {
                     if (styled && (st.flags & GHOSTTY_STYLE_FLAG_BOLD))   /* one mono weight: a second pass a hair to the right */
                         cui_draw_text(ui, ui_term_face, TERM_FONT_SIZE, (cui_vec2){ cx + 0.6f, y }, fc, utf8, n);
                     if (styled && GHOSTTY_STYLE_UNDERLINE(st))
-                        cui_draw_rect(ui, (cui_rect){ cx, y + p->ch - 2, p->cw, 1 }, CUI_CORNERS(0), fc);
+                        cui_draw_rect(ui, (cui_rect){ cx, y + p->ch - 2, span, 1 }, CUI_CORNERS(0), fc);
                     if (styled && (st.flags & GHOSTTY_STYLE_FLAG_STRIKETHROUGH))
-                        cui_draw_rect(ui, (cui_rect){ cx, y + p->ch * 0.5f, p->cw, 1 }, CUI_CORNERS(0), fc);
+                        cui_draw_rect(ui, (cui_rect){ cx, y + p->ch * 0.5f, span, 1 }, CUI_CORNERS(0), fc);
                 }
                 col++;
             }
@@ -880,6 +891,72 @@ static void paint_term(cui_ctx *ui, cui_rect r, void *user) {
     cui_pop_clip(ui);
 }
 
+#define WHEEL_STEPS_MAX 20   /* wheel steps sent to a program in one frame; more (a fling) are dropped */
+
+static bool term_mode(ui_term *x, GhosttyMode mode) {
+    GhosttyTerminalModeConfig m = { mode, false };
+    return ghostty_terminal_get(x->term, GHOSTTY_TERMINAL_DATA_MODE, &m) == GHOSTTY_SUCCESS && m.value;
+}
+
+/* The wheel goes to the program when it handles scrolling itself, as other terminals do: one that tracks the
+ * mouse (vim with mouse=a, htop, agent TUIs) gets wheel buttons at the pointer; a full-screen one on the
+ * alternate screen without it (less, man) gets arrow keys when it left alternate scroll (1007) on. Otherwise,
+ * and with Shift held, the wheel scrolls the terminal's own history. false: not the program's. */
+static bool wheel_to_program(cui_ctx *ui, ui_term *x, float dy) {
+    int mods = cui_key_mods(ui);
+    if (!x->started || x->exited || (mods & CUI_MOD_SHIFT)) return false;
+    bool tracking = false;
+    ghostty_terminal_get(x->term, GHOSTTY_TERMINAL_DATA_MOUSE_TRACKING, &tracking);
+    GhosttyTerminalScreen screen = GHOSTTY_TERMINAL_SCREEN_PRIMARY;
+    ghostty_terminal_get(x->term, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, &screen);
+    bool arrows = !tracking && screen == GHOSTTY_TERMINAL_SCREEN_ALTERNATE && term_mode(x, GHOSTTY_MODE_MOUSE_ALTERNATE_SCROLL);
+    if (!tracking && !arrows) { x->wheel_left = 0; return false; }
+    x->wheel_left += dy;   /* a trackpad gives parts of a line: whole ones are sent, the rest waits */
+    int steps = (int)x->wheel_left;
+    x->wheel_left -= (float)steps;
+    bool up = steps > 0;
+    int n = up ? steps : -steps;
+    if (n > WHEEL_STEPS_MAX) n = WHEEL_STEPS_MAX;
+    uint8_t buf[128];
+    size_t len = 0;
+    if (tracking) {
+        cui_vec2 m = cui_mouse_pos(ui);
+        float oy = x->rect.y + TERM_PAD / 2;
+        GhosttyMouseEncoderSize sz = GHOSTTY_INIT_SIZED(GhosttyMouseEncoderSize);   /* in surface units, as the selection's */
+        sz.screen_width = (uint32_t)lround(x->rect.w * SURFACE_SCALE);
+        sz.screen_height = (uint32_t)lround(x->rect.h * SURFACE_SCALE);
+        sz.cell_width = (uint32_t)lround(x->cw * SURFACE_SCALE);
+        sz.cell_height = (uint32_t)lround(x->ch * SURFACE_SCALE);
+        sz.padding_left = (uint32_t)lround(TERM_PAD * SURFACE_SCALE);
+        sz.padding_top = (uint32_t)lround((oy - x->rect.y) * SURFACE_SCALE);
+        if (!sz.cell_width || !sz.cell_height) return true;
+        ghostty_mouse_encoder_set_from_terminal(x->menc, x->term);
+        ghostty_mouse_encoder_set(x->menc, GHOSTTY_MOUSE_ENCODER_OPT_SIZE, &sz);
+        ghostty_mouse_event_set_action(x->mev, GHOSTTY_MOUSE_ACTION_PRESS);
+        ghostty_mouse_event_set_button(x->mev, up ? GHOSTTY_MOUSE_BUTTON_FOUR : GHOSTTY_MOUSE_BUTTON_FIVE);
+        ghostty_mouse_event_set_mods(x->mev, map_mods(mods));
+        ghostty_mouse_event_set_position(x->mev, (GhosttyMousePosition){ (m.x - x->rect.x) * (float)SURFACE_SCALE, (m.y - x->rect.y) * (float)SURFACE_SCALE });
+        if (ghostty_mouse_encoder_encode(x->menc, x->mev, buf, sizeof buf, &len) != GHOSTTY_SUCCESS) len = 0;
+    } else {
+        ghostty_key_encoder_set_from_terminal(x->enc, x->term);   /* Up / Down as the program asked for them (DECCKM) */
+        ghostty_key_event_set_action(x->ev, GHOSTTY_KEY_ACTION_PRESS);
+        ghostty_key_event_set_key(x->ev, up ? GHOSTTY_KEY_ARROW_UP : GHOSTTY_KEY_ARROW_DOWN);
+        ghostty_key_event_set_mods(x->ev, 0);
+        ghostty_key_event_set_consumed_mods(x->ev, 0);
+        ghostty_key_event_set_unshifted_codepoint(x->ev, 0);
+        ghostty_key_event_set_utf8(x->ev, (GhosttyString){ NULL, 0 });
+        if (ghostty_key_encoder_encode(x->enc, x->ev, buf, sizeof buf, &len) != GHOSTTY_SUCCESS) len = 0;
+    }
+    for (int i = 0; i < n && len; i++) send_input(x, (const char *)buf, len);
+    if (len) x->wheel_sent += (unsigned long)n;
+    return true;
+}
+
+unsigned long term_test_wheel_sent(int64_t root, int slot) {
+    ui_term *x = term_get(root, slot, false);
+    return x ? x->wheel_sent : 0;
+}
+
 void term_view(cui_ctx *ui, int64_t root, int slot, float height) {
     ui_term *x = term_get(root, slot, true);
     if (!x) return;
@@ -894,7 +971,7 @@ void term_view(cui_ctx *ui, int64_t root, int slot, float height) {
     g_focused = focused ? x : (g_focused == x ? NULL : g_focused);
     /* the wheel and the pointer first, on last frame's canvas: what they change shows in this frame */
     cui_vec2 wheel;
-    if (cui_wheel_take(ui, id, &wheel) && wheel.y != 0) {   /* a selection stays on its text; one being dragged follows the pointer below */
+    if (cui_wheel_take(ui, id, &wheel) && wheel.y != 0 && !wheel_to_program(ui, x, wheel.y)) {   /* a selection stays on its text; one being dragged follows the pointer below */
         GhosttyTerminalScrollViewport sv = { .tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_DELTA, .value = { .delta = (intptr_t)(-wheel.y * 3) } };
         ghostty_terminal_scroll_viewport(x->term, sv);
     }

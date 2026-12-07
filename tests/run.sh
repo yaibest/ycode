@@ -476,9 +476,20 @@ if [ -n "$found" ] && [ "$found" -ge 2 ]; then echo "ok    system fonts per char
 else echo "FAIL  system fonts per character"; grep "fonts loaded" <<<"$LAST"; keep_out $LINENO; fail=1; fi
 # the terminal's cursor on a wide character covers its two cells; an input method's composition is drawn at the cursor
 run "terminal: wide cursor and IME composition"   YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FOCUS=1 YCODE_SELFTEST_TERM=1 YCODE_SELFTEST_TERM_IME=1 \
-    YCODE_SELFTEST_TERM_CMD="clear; printf '中文\\b\\b'; sleep 20"$'\r'
+    YCODE_SELFTEST_TERM_CMD="clear; printf '\\033[48;5;60m> 现在 gitlab 的分支\\033[0m\\n\\033[4m下划线中文\\033[0m\\n中文\\b\\b'; sleep 20"$'\r'
 grep -q "selftest: term ime cursor_cells=2" <<<"$LAST" || { echo "FAIL  terminal: the cursor on a wide character covers two cells"; grep "term ime" <<<"$LAST"; fail=1; }
 grep -q "selftest: term ime preedit_cols=6 cursor_cells=0" <<<"$LAST" || { echo "FAIL  terminal: the composition drawn at the cursor"; grep "term ime" <<<"$LAST"; fail=1; }
+# the wheel over a program that handles scrolling goes to it (its tty echoes what came): wheel buttons to one that
+# tracks the mouse, arrow keys to a full-screen one (alternate scroll); in the shell it scrolls the history (sent=0)
+run "terminal: the wheel to a mouse-tracking program"   YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FOCUS=1 YCODE_SELFTEST_TERM=1 YCODE_SELFTEST_TERM_WHEEL=1 \
+    YCODE_SELFTEST_TERM_CMD="clear; printf '\\033[?1049h\\033[?1000h\\033[?1006h'; sleep 20"$'\r'
+grep -q "selftest: term wheel sent=3 mouse_up=1 mouse_down=1" <<<"$LAST" || { echo "FAIL  terminal: wheel buttons to a mouse-tracking program"; grep "term wheel" <<<"$LAST"; fail=1; }
+run "terminal: the wheel to a full-screen program"   YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FOCUS=1 YCODE_SELFTEST_TERM=1 YCODE_SELFTEST_TERM_WHEEL=1 \
+    YCODE_SELFTEST_TERM_CMD="clear; printf '\\033[?1049h'; sleep 20"$'\r'
+grep -q "selftest: term wheel sent=3 .* arrow_up=1 arrow_down=1" <<<"$LAST" || { echo "FAIL  terminal: arrow keys to a full-screen program"; grep "term wheel" <<<"$LAST"; fail=1; }
+run "terminal: the wheel in the shell scrolls the history"   YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FOCUS=1 YCODE_SELFTEST_TERM=1 YCODE_SELFTEST_TERM_WHEEL=1 \
+    YCODE_SELFTEST_TERM_CMD="clear; seq 200"$'\r'
+grep -q "selftest: term wheel sent=0 " <<<"$LAST" || { echo "FAIL  terminal: the wheel in the shell went to it"; grep "term wheel" <<<"$LAST"; fail=1; }
 # a right click on a tree row: the menu, drawn whole at once (Winc's sizes, no motion)
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_MENU=1 "$BIN" 2>&1)
