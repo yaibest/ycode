@@ -135,3 +135,16 @@
 - **接管**记下当时的轮次（`threads.taken`，schema 31）。**还给它**（`CMD_HANDBACK`，要条目，先读进来）：`driven` 恢复成发起它的会话（`origin`），重新报告、计数清零，主会话收到一条“交还”（卡片种类 `back`）：接管期间人发了几条、它做了几轮、最后一段回复（2 KB 以内）。
 - **界面**：被调度的会话也有输入框，上面一行“由 X 调度；你在这里说的话它也会知道”和“接管”（侧栏面板里那一条照旧，没有输入框：说话在它自己的会话里）；接管了的会话上面一行“你从 X 那里接管了这个会话”和“还给它”（`EV_THREAD` 的 blob 多一段：可以还给的那个会话）。
 - **自测**：DRIVEN 原来断言“人的话被拒”，改成“人的话进了子会话”；新的 DRIVENTALK（第 8 组）：子会话在等审批时人对它说话（排着）、批准后主会话收到“人说了”加报告、接管再还回去（截图 `driven-talk`、`taken-over`）。
+
+## 子会话中途回话、报告里的 git、报告节流（J57、J58，第 12 批第 7 步，2026-12-08）
+
+- **`tell_driver(message, wait)`**：只列给被调度的会话（`driven > 0`，`send_tools` 加在工具表末尾）。每轮最多 `YC_TELLS_MAX` 3 次（`t->tells`，轮开始时清零），超出拒绝并让它把剩下的写进这一轮的回复。
+  - `wait = false`：记在 `t->told`（同 J53 的 `said`，2 KB 上限），跟着这一轮的报告走，卡片种类 `progress`，排在“人说了”之后、报告之前；不单独唤醒。
+  - `wait = true`：给主会话排一条“会话 N 在问你（问题 Q）”，卡片种类 `ask`，**立即唤醒**（`yc_queue_ask`，不受下面的节流）。这次 HTTP 调用挂着（`conn.held = 5`），`t->asking = Q`。主会话用 `send_to_thread(thread_id, message, reply_to = Q)` 回答：答复直接作为工具结果回到子会话这一轮里，不另开一轮。不带 `reply_to` 的消息照常排队，问题继续挂着；`reply_to` 对不上的拒绝并说明。等 `YC_ASK_WAIT` 10 分钟（测试 `YCODE_ASK_WAIT_SECS`）没人答，回“没人回答，按你的判断继续，并在回复里写明你的假设”；子会话这一轮先结束了（被停），挂着的回“这一轮已经结束”。问题号只在这个进程里有效：重启时挂着的按 J50 算这一轮中断。
+  - **让出名额**（G46）：`t->asking` 的会话不计入 `agents_working`；挂起时调一次 `yc_queue_room`，等名额的会话可以走。答复到了要先有名额（`yc_agents_room`），没有就继续挂着、由 MCP 的 100 ms 定时器在有名额时交出去。
+  - **成环**（G47）：`waits_on(a, b)` 沿着现在挂着的等待走（`wait_thread`：调用者 → 被等的；问题：子会话 → 它的主会话，深度最多 16）。`wait_thread` 等一个正在问自己的子会话、`tell_driver(wait)` 问一个正挂着 `wait_thread` 等自己的主会话，都立即返回错误并写明下一步。
+- **报告里的 git 事实**（J58）：子会话这一轮结束时，报告**当时就做好**（最后一段回复、用量、卡片都是这一轮的：子会话排着的下一条可能马上开始），留在 `t->held_report`；同时在 GIT 车道跑 `git status --porcelain`（数行，输出最多读 1 MB）和有工作树时的 `git rev-list --count <wt_base>..HEAD`（30 秒，`GIT_OPTIONAL_LOCKS=0` 由 `yc_run` 加）。结果到了就把一行“Git: N 个文件改了没提交；分支上 M 个提交”插进报告（卡片加 `dirty`、`ahead`，正文位置随之后移）再排进主会话；`YC_FACTS_WAIT` 5 秒没到就照发、写“没算出来”（卡片 `git_late`）。退出时（`yc_mcp_stop`）和下一轮又结束时，还在等的照发；线程删除时丢掉（`yc_mcp_forget`）。卡片上显示“分支上 M 个提交”“N 个文件未提交”（警示色）。
+- **报告节流**（J58）：主会话一轮结束（`t->ended_at`）后 `YC_REPORT_THROTTLE` 20 秒内到的报告先攒着（`t->wake_at`，单独的 `throttle_timer`，测试 `YCODE_REPORT_THROTTLE_SECS`），到时一起唤醒；主会话在跑时照旧合并。不受节流的：问题（`ask`）、人做的事（接管 `taken`、交还 `back`，用 `yc_queue_now`）、人自己发的消息。
+- **计数**：`RK_STATS` 多一行 `chain \t 被攒着的报告 \t 问题 \t 答复 \t 等名额的次数 \t 现在在跑的 agent`。
+- **自测** TELLDRIVER（第 8 组，`YCODE_REPORT_THROTTLE_SECS=4`）：mock Claude 在工作树里开一个 mock Claude 子会话；子会话提交一个文件、再留一个没提交的，`tell_driver` 一次进展、一次问题（挂着）、再一次进展，第四次被拒；主会话被问题唤醒后 `wait_thread` 子会话被拒（成环）、在子会话挂着时再开一个子会话（`agents.startedAtOnce` 设为 2，没有等名额）、普通消息排队、错的 `reply_to` 被拒、再回答。断言：进展卡片（两条合在一起）在报告前、问题卡片、报告里有子会话的回复和 `ahead=1`、`dirty>=1`，`chain` 行的攒着、问题、答复都至少 1，等名额 0（截图 `tell-driver`）。
+- 做的时候踩到的：最初报告是等 git 结果回来才做的，子会话排着的下一条已经开始了，“最后一段回复”取成了新一轮的（空）。所以改成结束时就做好、只把 git 那一行后填。

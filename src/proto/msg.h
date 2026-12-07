@@ -391,7 +391,8 @@ enum {
                           tracked, not a repository, too large) */
     RK_STATS,          /* V3 (resource-layer.md): the core's measures, computed when subscribed (in memory), a line each:
                           "lane \t name \t running \t waiting \t tasks \t wait p50 \t p95 \t max \t run p50 \t p95 \t max" (ms),
-                          "first \t answers \t p50 \t p95 \t max" (a subscription to its first answer), "keys \t n" */
+                          "first \t answers \t p50 \t p95 \t max" (a subscription to its first answer), "keys \t n", "chain \t reports
+                          held (J58) \t asks \t answered (J57) \t made to wait for room (G46) \t agents at work now" */
     RK_KINDS
 };
 #define YC_BGOUT_TAIL (64u << 10)

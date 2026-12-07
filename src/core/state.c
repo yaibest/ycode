@@ -134,6 +134,7 @@ void yc_set_status(yc_thread *t, int status) {
     yc_emit(m);
     if (turn_starts) {   /* the last turn's changes are not waiting any more: the person went on */
         t->turn_started_ms = now_ms();
+        t->tells = 0;   /* J57: tell_driver's count is a turn's */
         int keep = 0;   /* the last turn's sub-agents go, those still running stay */
         for (int k = 0; k < t->nsubs; k++) if (!t->subs[k].ended_ms) t->subs[keep++] = t->subs[k];
         t->nsubs = keep;
@@ -315,10 +316,12 @@ void yc_thread_free(yc_thread *t) {
     free(t->parked);
     free(t->want_config);
     free(t->config_now);
+    free(t->said);
+    free(t->told);
+    yc_mcp_forget(t);   /* J58 */
     free(t->agent_next_config);
     free(t->pref_pending);
     free(t->usage);
-    free(t->said);
     for (int i = 0; i < t->nqueue; i++) { free(t->queue[i].text); free(t->queue[i].files); }
     free(t->bg);
     free(t->resume_at);
@@ -1404,6 +1407,7 @@ void yc_ev_turn_ended(yc_thread *t, const char *stop, const char *error) {
     if (t->turn_started_ms > 0) t->last_turn_secs = (int)((now_ms() - t->turn_started_ms + 500) / 1000);   /* J60: its report's card */
     if (t->turn_open) { t->turn_open = 0; if (t->id > 0) yc_store_set_turn_open(t->id, 0); }   /* J50: ended (done, failed or stopped) */
     t->turn_started_ms = 0;
+    t->ended_at = yc_now();   /* J58: reports that come soon after wait a little (core.c queue_report) */
     yc_emit_summary(t);
     if (!error) t->limit_until = 0;   /* a limit said but the turn went well: nothing to go on with */
     if (error) {

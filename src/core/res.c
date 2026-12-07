@@ -738,6 +738,10 @@ char *yc_res_stats_now(yc_rkey key, size_t *n, char **err) {
     yc_snprintf(line, sizeof line, "first\t%u\t%.0f\t%.0f\t%.0f\nkeys\t%d\nkept\t%zu\t%lu\t%lu\t%lu\n", first_answer.count, yc_hist_ms(&first_answer, 0.5),
              yc_hist_ms(&first_answer, 0.95), first_answer.max * 1000, nentries, kept_bytes, kept_answers, kept_dropped, computed);
     yc_buf_puts(&b, line);
+    unsigned thr, asks, answered, capw;   /* J57, J58: the chain's counts */
+    yc_chain_stats(&thr, &asks, &answered, &capw);
+    yc_snprintf(line, sizeof line, "chain\t%u\t%u\t%u\t%u\t%d\n", thr, asks, answered, capw, yc_agents_working());
+    yc_buf_puts(&b, line);
     *n = b.len;
     return yc_buf_take(&b);
 }

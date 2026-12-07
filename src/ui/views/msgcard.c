@@ -96,6 +96,9 @@ static void card_who(const yc_card_view *c, char *name, size_t cap, kit_avatar *
     else yc_snprintf(name, cap, "ycode");   /* (J50's "continue": from ycode itself) */
 }
 
+/* its branch, files, git facts (J58): a row of them */
+static bool card_facts_row(const yc_card_view *c) { return c->branch[0] || c->files > 0 || c->ahead > 0 || c->dirty > 0 || c->git_late; }
+
 static const char *kind_label(const yc_card_view *c) {
     if (!strcmp(c->kind, "task")) return TR(chat_card_task);
     if (!strcmp(c->kind, "more")) return TR(chat_card_more);
@@ -104,6 +107,8 @@ static const char *kind_label(const yc_card_view *c) {
     if (!strcmp(c->kind, "interrupted")) return TR(chat_card_interrupted);
     if (!strcmp(c->kind, "said")) return TR(chat_card_said);
     if (!strcmp(c->kind, "back")) return TR(chat_card_back);
+    if (!strcmp(c->kind, "progress")) return TR(chat_card_progress);
+    if (!strcmp(c->kind, "ask")) return TR(chat_card_ask);
     return TR(chat_card_report);
 }
 
@@ -199,10 +204,13 @@ static void card(cui_ctx *ui, ui_thread *t, const ui_item *it, const yc_card_vie
                 kit_text(ui, s, .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
             }
         }
-        if (c->branch[0] || c->files > 0)
+        if (card_facts_row(c))
             cui_row(ui, .width = CUI_FILL, .gap = 8, .wrap = true) {
                 if (c->branch[0]) { char b[200]; TRF(b, sizeof b, chat_card_branch, TS("name", c->branch)); kit_text(ui, b, .small = true, .tone = KIT_TONE_DIM, .mono = true); }
                 if (c->files > 0) { char f[64]; TRF(f, sizeof f, chat_card_files, TN("n", c->files)); kit_text(ui, f, .small = true, .tone = KIT_TONE_DIM); }
+                if (c->ahead > 0) { char a[96]; TRF(a, sizeof a, chat_card_ahead, TN("n", c->ahead)); kit_text(ui, a, .small = true, .tone = KIT_TONE_DIM); }   /* J58 */
+                if (c->dirty > 0) { char x[96]; TRF(x, sizeof x, chat_card_dirty, TN("n", c->dirty)); kit_text(ui, x, .small = true, .tone = KIT_TONE_WARNING); }
+                if (c->git_late) kit_text(ui, TR(chat_card_git_late), .small = true, .tone = KIT_TONE_DIM);
             }
         char bid[24];
         yc_snprintf(bid, sizeof bid, "body-%d", k);
@@ -278,7 +286,7 @@ float ui_msgcard_estimate(const ui_item *it, float width) {
     if (per_line < 20) per_line = 20;
     for (int k = 0; k < n; k++) {
         float body = c[k].body_len ? body_guess(it->text.p + c[k].body_at, c[k].body_len, per_line * 7.4f) : 0;
-        h += MSG_CARD_FRAME + (body < MSG_BODY_SHUT ? body : MSG_BODY_SHUT) + (c[k].branch[0] || c[k].files > 0 ? 28 : 0);
+        h += MSG_CARD_FRAME + (body < MSG_BODY_SHUT ? body : MSG_BODY_SHUT) + (card_facts_row(&c[k]) ? 28 : 0);
     }
     return h;
 }

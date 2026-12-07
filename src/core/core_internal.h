@@ -203,6 +203,17 @@ typedef struct yc_thread {
     char *said;                            /* J53: what the person said to it while another drives it, not yet passed on (its next
                                             * report carries it); at most YC_SAID_MAX */
     int taken;                             /* J53: the turn the person took it over at (threads.taken), 0 not taken */
+    char *told;                            /* J57: its tell_driver progress (wait false) not yet passed on: with its next report,
+                                            * as said; at most YC_SAID_MAX */
+    int tells;                             /* J57: tell_driver calls this turn (at most YC_TELLS_MAX) */
+    int asking;                            /* J57: the question it waits on an answer to (tell_driver wait true), 0 none: not
+                                            * counted among the agents at work (G46) meanwhile */
+    double ended_at;                       /* J58: when its last turn ended (yc_now), 0 none since start */
+    double wake_at;                        /* J58: reports that came within YC_REPORT_THROTTLE of that start then, 0 none */
+    unsigned facts_gen;                    /* J58: its report's git facts asked (mcp.c): an answer of an older one is dropped */
+    bool facts_waiting;                    /* J58: its report waits for them (at most YC_FACTS_WAIT) */
+    void *held_report;                     /* J58: that report, made as its turn ended (mcp.c), NULL none */
+    double facts_until;
     char mcp_tok[33];                      /* its token for ycode's MCP service (mcp.c), "" none yet */
     char *agent_next, *agent_next_model;   /* G20: the agent (and model) chosen for the next message, switched to when it is sent */
     char *agent_next_config;               /* the choices for that agent (JSON {id: value}), its session's start takes them; NULL none */
@@ -639,6 +650,20 @@ typedef struct {
 #define YC_CARD_SAID "said"                 /* J53: what the person said to a thread it drives */
 #define YC_CARD_BACK "back"                 /* J53: a thread the person took over, given back */
 #define YC_SAID_MAX 2048                    /* J53: the person's words passed on at most (cut there, said so) */
+#define YC_CARD_PROGRESS "progress"         /* J57: what a thread it drives said of how it goes (tell_driver, wait false) */
+#define YC_CARD_ASK "ask"                   /* J57: a thread it drives asks it, waiting (tell_driver, wait true) */
+#define YC_TELLS_MAX 3                      /* J57: tell_driver calls in one turn; past it refused */
+#define YC_ASK_WAIT 600                     /* J57: an ask waits this long (s) for its answer: then "no one answered" */
+#define YC_REPORT_THROTTLE 20               /* J58: reports that come this long (s) after the thread's turn ended wait till then */
+#define YC_FACTS_WAIT 5                     /* J58: a report waits this long (s) for its git facts: then sent without them */
+void yc_queue_ask(yc_thread *t, const char *text, const yc_card *card);   /* J57: as yc_queue_report, waking it at once */
+void yc_queue_report_json(yc_thread *t, const char *text, const char *card);   /* J58: a card made before (its JSON) */
+void yc_queue_now(yc_thread *t, const char *text, const yc_card *card);   /* J58: not held after its turn (the person's doing) */
+int yc_agents_working(void);                /* G46: agents at work now (a thread asking its driver not counted, J57) */
+bool yc_agents_room(void);                  /* G46: room for one more (agents.startedAtOnce) */
+void yc_queue_room(void);                   /* G46: a place freed: the threads waiting for one looked at */
+void yc_chain_stats(unsigned *throttled, unsigned *asks, unsigned *answered, unsigned *cap_waits);   /* J57, J58: counts (RK_STATS) */
+void yc_chain_answered(void);                /* J57: an ask answered (counted) */
 void yc_chain_save(yc_thread *t);   /* J56: the chain's state into its row, when it changed */
 char *yc_card_json(const yc_card *c, size_t base);
 char *yc_thread_facts(const yc_thread *t);   /* J54: its model, thinking, context, spending, last turn's time: a line for an agent */   /* J60: one card, a JSON object; base added to body_at (a merged message) */

@@ -276,3 +276,14 @@ chat-taken-from = You took this over from “{ $name }”.
 chat-give-back = Give it back
 chat-card-said = The person said
 chat-card-back = Given back
+chat-card-progress = Progress
+chat-card-ask = Asks you
+chat-card-dirty = { $n ->
+    [one] { $n } file not committed
+   *[other] { $n } files not committed
+}
+chat-card-ahead = { $n ->
+    [one] { $n } commit on its branch
+   *[other] { $n } commits on its branch
+}
+chat-card-git-late = changes not counted in time

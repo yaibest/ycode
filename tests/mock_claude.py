@@ -241,6 +241,52 @@ def use_ycode_tools(go=False):   # what an agent does with them: a child thread 
     return "mcp: unauth=%d tools=%d listed=%d child=%d waited=%d read=%d" % (
         unauth, tools, listed, child, "finished its turn" in waited, "child task" in read)
 
+def ycode_call(name, args, timeout=120):   # one of ycode's MCP tools, its answer's text
+    import urllib.request
+    cfg = mcp_config()
+    if not cfg: return "mcp: none"
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args}}).encode()
+    headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
+    headers.update(cfg.get("headers", {}))
+    with urllib.request.urlopen(urllib.request.Request(cfg["url"], data=body, headers=headers, method="POST"), timeout=timeout) as r:
+        return json.loads(r.read() or b"{}").get("result", {}).get("content", [{}])[0].get("text", "")
+
+def ycode_tools():
+    import urllib.request
+    cfg = mcp_config()
+    if not cfg: return []
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}).encode()
+    headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
+    headers.update(cfg.get("headers", {}))
+    with urllib.request.urlopen(urllib.request.Request(cfg["url"], data=body, headers=headers, method="POST"), timeout=60) as r:
+        return [t.get("name") for t in json.loads(r.read() or b"{}").get("result", {}).get("tools", [])]
+
+def tell_child():   # batch 12 J57, J58: a child tells its driver along the way, asks it and waits, leaves a commit and a change
+    import subprocess
+    listed = "tell_driver" in ycode_tools()
+    with open("told-a.txt", "w") as f: f.write("a\n")
+    subprocess.run(["git", "add", "told-a.txt"], capture_output=True)
+    subprocess.run(["git", "commit", "-qm", "told a"], capture_output=True)
+    with open("told-b.txt", "w") as f: f.write("b\n")   # not committed
+    told = "Passed on" in ycode_call("tell_driver", {"message": "halfway: the file is written"})
+    answer = ycode_call("tell_driver", {"message": "Which colour should it be?", "wait": True}, timeout=700)
+    third = "Passed on" in ycode_call("tell_driver", {"message": "nearly done"})
+    refused = "3 times" in ycode_call("tell_driver", {"message": "one more"})
+    time.sleep(1.5)   # (its driver's turn ends first: this report comes soon after, held a little, J58)
+    return "child: listed=%d told=%d answer=%d third=%d refused=%d" % (listed, told, "Blue" in answer, third, refused)
+
+def tell_driver_answer(text):   # J57: the driver: a wait on the asking child refused (a ring), another child started while it
+    import re                    # asks (its place freed), a plain message queued, a wrong reply_to refused, then the answer
+    m = re.search(r"thread_id (\d+), reply_to (\d+)", text)
+    if not m: return "ask: none"
+    child, q = int(m.group(1)), int(m.group(2))
+    ring = "waiting for you" in ycode_call("wait_thread", {"thread_id": child, "timeout_seconds": 5})
+    other = "Started thread" in ycode_call("start_thread", {"task": "child: nothing", "agent": "mock-claude", "worktree": False})
+    queued = "queued" in ycode_call("send_to_thread", {"thread_id": child, "message": "quick, not the answer"})
+    bad = "no question" in ycode_call("send_to_thread", {"thread_id": child, "message": "x", "reply_to": q + 100})
+    answered = "Answered" in ycode_call("send_to_thread", {"thread_id": child, "message": "Blue.", "reply_to": q})
+    return "ask: ring=%d other=%d queued=%d bad=%d answered=%d" % (ring, other, queued, bad, answered)
+
 def turn(text):
     send({"type": "system", "subtype": "init", "session_id": SESSION, "model": MODEL_ARG if MODEL_ARG != "-" else "mock-big",
           "permissionMode": next((a[len("--permission-mode="):] for a in sys.argv if a.startswith("--permission-mode=")), "default"),   # as it runs
@@ -326,7 +372,14 @@ def turn(text):
         ACTIVE.set()
         threading.Thread(target=run, daemon=True).start()
         return False
-    if text.startswith("/context"):   # a local command: its answer whole, nothing streamed (as 2.1.319)
+    if "asks you this in the middle of its turn" in text:   # J57: a child's question
+        say(tell_driver_answer(text))
+    elif text.startswith("child: tell driver"):   # J57, J58: the child
+        say(tell_child())
+    elif "tell driver test" in text:   # J57: the driver starts it (in a worktree: J58's commits counted)
+        got = ycode_call("start_thread", {"task": "child: tell driver", "agent": "mock-claude"})
+        say("tell: started=%d" % ("Started thread" in got))
+    elif text.startswith("/context"):   # a local command: its answer whole, nothing streamed (as 2.1.319)
         assistant([{"type": "text", "text": "## Context Usage\n\n**Tokens:** 25.3k / 200k (13%)"}])
     elif text.startswith("/compact"):   # status compacting, then its boundary (captured 2026-11-27)
         send({"type": "system", "subtype": "status", "status": "compacting", "session_id": SESSION})

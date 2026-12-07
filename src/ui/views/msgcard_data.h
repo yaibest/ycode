@@ -1,6 +1,6 @@
 /* J60 (docs/design/roles/chain.md): the cards of a message one thread sent another, as the core keeps them in the user
  * item's input ({"kind", "thread", "title", "role", "agent", "model", "effort", "end", "secs", "used", "size", "files",
- * "worktree", "branch", "ended", "body_at", "body_len", "cut"}). Pure: no CUI, no files; tests/fuzz/fuzz_msgcard.c. The
+ * "worktree", "branch", "ended", "body_at", "body_len", "cut", "dirty", "ahead", "git_late"}). Pure: no CUI, no files; tests/fuzz/fuzz_msgcard.c. The
  * input is read back from the database, so it is taken as outside input: every string cut to its field (at a whole UTF-8
  * character), a body outside the text read as none. */
 #ifndef YC_UI_MSGCARD_DATA_H
@@ -23,6 +23,8 @@ typedef struct {
     size_t body_at, body_len, cut;   /* the body's place in the item's text (len 0: none); cut its whole length, 0 not cut */
     int64_t turn_tokens, spent_tokens;   /* J54: a report's turn, and its thread in all; 0 not said */
     double turn_usd, spent_usd;          /* their money (USD), < 0 not said */
+    int dirty, ahead;            /* J58: a report's files changed and not committed, commits on its branch; -1 not said */
+    bool git_late;               /* J58: they were not counted in time */
 } yc_card_view;
 
 /* the cards in input (n bytes, not NUL-ended necessarily) of an item whose text is text_len bytes; how many (0: none, or

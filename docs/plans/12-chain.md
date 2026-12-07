@@ -109,5 +109,5 @@
 | 4 J54、J60b | 完成（12-05）：REPORTCARD 加了 `chaininfo` 一行（每张卡片这一轮的 token、主会话“派出去一共”是子会话之和、报告里有用量那一行）；真实 Claude、Codex（`yu1` 档案）、omp 都记到了用量 |
 | 5 J52 → J51 | 完成（12-05）：J52 先单独提交（UNATTENDED）；J51、三个可设置的上限、自动化被中断的运行：AUTOMODE、RUNCAP、RESTARTAUTO 通过，确认框文案用户看过、截图在 900×700 看过 |
 | 6 J53 | 完成（12-08）：DRIVENTALK 通过，DRIVEN 改成断言“人的话进了子会话”；转告跟着报告走，不另外唤醒；截图看过 |
-| 7 J57、J58 | 没开始 |
+| 7 J57、J58 | 完成（12-08）：TELLDRIVER 通过（成环被拒、挂起时让出名额、`reply_to` 对错各一次、进展和问题卡片、报告的 `ahead`/`dirty`、`RK_STATS` 的 `chain` 行里攒着的报告 ≥ 1、等名额 0），截图看过；第 8、10、23、24 组重跑：报告节流让 RUNCAP 的链走不到上限，它那一条加 `YCODE_REPORT_THROTTLE_SECS=1`；问题和人做的事（接管、交还）不节流。实现和设计不同的三处记在 chain.md J58 后的“实现” |
 | 8 J55 | 没开始 |

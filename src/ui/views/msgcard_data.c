@@ -57,6 +57,9 @@ int yc_cards_read(const char *input, size_t n, size_t text_len, yc_card_view *ou
         c->used = num(o, "used");
         c->size = num(o, "size");
         c->files = num(o, "files");
+        c->dirty = num(o, "dirty");   /* J58 */
+        c->ahead = num(o, "ahead");
+        c->git_late = yyjson_is_true(yyjson_obj_get(o, "git_late"));
         yyjson_val *en = yyjson_obj_get(o, "ended");
         c->ended = yyjson_is_int(en) && yyjson_get_sint(en) > 0 ? yyjson_get_sint(en) : 0;
         c->body_at = size_of(o, "body_at");

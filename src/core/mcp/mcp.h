@@ -12,5 +12,6 @@ const char *yc_mcp_token(int64_t thread);  /* this run's token for the thread's 
 char *yc_mcp_claude_config(int64_t thread);   /* the --mcp-config file for it (malloc'd path), NULL none */
 struct yc_thread;
 void yc_mcp_turn_ended(struct yc_thread *t);  /* a wait for it answered */
+void yc_mcp_forget(struct yc_thread *t);      /* J58: a thread going: its report held for its git facts dropped */
 
 #endif

@@ -221,6 +221,8 @@ static void cmd_prompt(yc_thread *t, const char *text, const char *files_json);
 /* ---- the queue: messages for after the running turn (msg.h CMD_QUEUE) ---- */
 
 static uv_timer_t queue_timer;   /* a turn ended: the next message goes on the next loop pass (not inside the driver's callback) */
+static uv_timer_t throttle_timer;   /* J58: the reports held after a turn ended (wake_at), started when their time comes */
+static struct { unsigned throttled, asks, answered, cap_waits; } chain_n;   /* J57, J58, G46: counts for RK_STATS (tests) */
 
 static void queue_emit(yc_thread *t) {
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
@@ -330,7 +332,59 @@ static void queue_start(yc_thread *t) {
 #define REPORT_MERGE 8
 #define REPORT_BYTES (32u << 10)
 static void on_queue(uv_timer_t *h);
-void yc_queue_report(yc_thread *t, const char *text, const yc_card *card) {
+
+/* J58: how long reports wait after the thread's turn ended (YCODE_REPORT_THROTTLE_SECS in tests) */
+static double report_throttle(void) {
+    const char *e = getenv("YCODE_REPORT_THROTTLE_SECS");
+    return e && *e ? atof(e) : YC_REPORT_THROTTLE;
+}
+
+/* J58: the held reports whose time came, started; the timer set again for the next */
+static void on_throttle(uv_timer_t *h) {
+    (void)h;
+    double now = yc_now(), next = 0;
+    for (yc_thread *t = CORE.threads; t; t = t->next) {
+        if (!t->wake_at) continue;
+        if (t->wake_at <= now + 0.01) { t->wake_at = 0; if (!t->queue_held) queue_start(t); }
+        else if (!next || t->wake_at < next) next = t->wake_at;
+    }
+    if (next) uv_timer_start(&throttle_timer, on_throttle, (uint64_t)((next - now) * 1000) + 1, 0);
+}
+
+static void queue_report(yc_thread *t, const char *text, const char *card, bool urgent);
+static void queue_card(yc_thread *t, const char *text, const yc_card *card, bool urgent) {
+    char *c = card ? yc_card_json(card, 0) : NULL;
+    queue_report(t, text, c, urgent);
+    free(c);
+}
+void yc_queue_report(yc_thread *t, const char *text, const yc_card *card) { queue_card(t, text, card, false); }
+void yc_queue_report_json(yc_thread *t, const char *text, const char *card) { queue_report(t, text, card, false); }
+void yc_queue_ask(yc_thread *t, const char *text, const yc_card *card) { chain_n.asks++; queue_card(t, text, card, true); }
+void yc_queue_now(yc_thread *t, const char *text, const yc_card *card) { queue_card(t, text, card, true); }
+
+/* J60: a card's JSON with base added to its body's place (merged after another message's text) */
+static char *card_rebase(const char *json, size_t base) {
+    if (!base) return yc_strdup(json);
+    yyjson_doc *d = yyjson_read(json, strlen(json), 0);
+    yyjson_mut_doc *m = d ? yyjson_doc_mut_copy(d, NULL) : NULL;
+    yyjson_doc_free(d);
+    yyjson_mut_val *o = m ? yyjson_mut_doc_get_root(m) : NULL;
+    if (!yyjson_mut_is_obj(o)) { yyjson_mut_doc_free(m); return yc_strdup(json); }
+    yyjson_mut_val *at = yyjson_mut_obj_get(o, "body_at");
+    if (at) yyjson_mut_set_uint(at, yyjson_mut_get_uint(at) + base);
+    char *r = yyjson_mut_write(m, 0, NULL);
+    yyjson_mut_doc_free(m);
+    return r ? r : yc_strdup(json);
+}
+
+void yc_chain_stats(unsigned *throttled, unsigned *asks, unsigned *answered, unsigned *cap_waits) {
+    *throttled = chain_n.throttled; *asks = chain_n.asks; *answered = chain_n.answered; *cap_waits = chain_n.cap_waits;
+}
+void yc_chain_answered(void) { chain_n.answered++; }
+
+/* urgent: woken at once (J57's ask); else a report that comes within report_throttle() of the thread's turn's end waits
+ * till then (J58: the ones that come together wake it once). A turn of its own going: merged as before */
+static void queue_report(yc_thread *t, const char *text, const char *card, bool urgent) {   /* card: its JSON (body_at in text), NULL none */
     int at = -1;
     for (int i = t->nqueue - 1; i >= 0 && at < 0; i--)
         if (t->queue[i].reports > 0 && t->queue[i].reports < REPORT_MERGE && strlen(t->queue[i].text) + strlen(text) + 2 <= REPORT_BYTES) at = i;
@@ -340,7 +394,7 @@ void yc_queue_report(yc_thread *t, const char *text, const yc_card *card) {
         free(t->queue[at].text);
         t->queue[at].text = m;
         t->queue[at].reports++;
-        char *c = card ? yc_card_json(card, base) : NULL;
+        char *c = card ? card_rebase(card, base) : NULL;
         if (c) {   /* appended to its cards: "[a,b]" + c -> "[a,b,c]" */
             const char *old = t->queue[at].cards;
             char *both = old && strlen(old) >= 2 ? yc_printf("%.*s%s%s]", (int)(strlen(old) - 1), old, strlen(old) > 2 ? "," : "", c) : yc_printf("[%s]", c);
@@ -350,7 +404,7 @@ void yc_queue_report(yc_thread *t, const char *text, const yc_card *card) {
         }
         queue_emit(t);
     } else {
-        char *c = card ? yc_card_json(card, 0) : NULL, *arr = c ? yc_printf("[%s]", c) : NULL;
+        char *c = card ? yc_strdup(card) : NULL, *arr = c ? yc_printf("[%s]", c) : NULL;
         msg_cards = arr;
         bool added = queue_add(t, text, NULL, false);
         msg_cards = NULL;
@@ -359,7 +413,18 @@ void yc_queue_report(yc_thread *t, const char *text, const yc_card *card) {
         if (!added) return;
         t->queue[t->nqueue - 1].reports = 1;
     }
-    if (!turn_runs(t) && !t->queue_held) { t->queue_due = true; uv_timer_start(&queue_timer, on_queue, 0, 0); }
+    if (turn_runs(t) || t->queue_held) return;
+    double now = yc_now(), until = t->ended_at > 0 ? t->ended_at + report_throttle() : 0;
+    if (!urgent && until > now) {   /* J58: held till then (counted once a wait) */
+        if (!t->wake_at) chain_n.throttled++;
+        t->wake_at = until;
+        if (!uv_is_active((uv_handle_t *)&throttle_timer) || uv_timer_get_due_in(&throttle_timer) > (uint64_t)((until - now) * 1000) + 1)
+            uv_timer_start(&throttle_timer, on_throttle, (uint64_t)((until - now) * 1000) + 1, 0);
+        return;
+    }
+    t->wake_at = 0;
+    t->queue_due = true;
+    uv_timer_start(&queue_timer, on_queue, 0, 0);
 }
 
 /* J60: a card's JSON object: who it comes from (its thread, role, agent, the model and thinking in effect there), how a report's
@@ -469,8 +534,17 @@ static void on_queue(uv_timer_t *h) {
 #define STARTED_AT_ONCE 6
 static int agents_working(void) {
     int n = 0;
-    for (yc_thread *t = CORE.threads; t; t = t->next) n += turn_runs(t);
+    for (yc_thread *t = CORE.threads; t; t = t->next) n += turn_runs(t) && !t->asking;   /* J57: one waiting on its driver yields its place */
     return n;
+}
+int yc_agents_working(void) { return agents_working(); }
+bool yc_agents_room(void) {   /* G46: room for one more agent at work */
+    int at_once = yc_setting_int("agents.startedAtOnce", STARTED_AT_ONCE);
+    return at_once <= 0 || agents_working() < at_once;
+}
+void yc_queue_room(void) {   /* G46: a place freed (J57: an agent asking its driver): a thread waiting for room may go */
+    for (yc_thread *o = CORE.threads; o; o = o->next)
+        if (o->cap_wait) { uv_timer_start(&queue_timer, on_queue, 0, 0); break; }
 }
 
 void yc_queue_turn_ended(yc_thread *t, bool ok) {
@@ -651,10 +725,6 @@ void yc_driven_stop(yc_thread *t) { cmd_cancel(t); }
 bool yc_driven_may_send(const yc_thread *t) { return t->driven_turns < DRIVEN_TURNS_MAX; }
 
 /* J18: the person takes it: its own again, its driver told once (its last report) and not reported to after */
-static void take_over(yc_thread *t) {
-    if (!t->driven) return;
-    yc_thread *was = yc_thread_get(t->driven);
-    t->driven = 0;
 /* J53: the person's words to a thread another drives, kept for its driver (passed on with its next report, mcp.c) */
 static void said_add(yc_thread *t, const char *text) {
     if (!text || !*text) return;
@@ -667,29 +737,29 @@ static void said_add(yc_thread *t, const char *text) {
     t->said = both;
 }
 
+static void take_over(yc_thread *t) {
+    if (!t->driven) return;
+    yc_thread *was = yc_thread_get(t->driven);
+    t->driven = 0;
     t->driven_turns = 0;
     t->report_quiet = true;
-    yc_chain_save(t);
-    yc_store_set_driven(t->id, 0);
-    if (was) {
-        char *text = yc_printf("The person took over thread %lld (\"%s\"): it does not report to you any more, and send_to_thread "
     t->taken = t->turn > 0 ? t->turn : 1;   /* J53: from here it is the person's; "give it back" tells its driver what happened */
     free(t->said);
     t->said = NULL;
     yc_store_set_taken(t->id, t->taken);
+    yc_chain_save(t);
+    yc_store_set_driven(t->id, 0);
+    if (was) {
+        char *text = yc_printf("The person took over thread %lld (\"%s\"): it does not report to you any more, and send_to_thread "
                                "will not reach it.", (long long)t->id, t->title ? t->title : "");
         yc_card c = { .kind = YC_CARD_TAKEN, .from = t, .end = -1, .files = -1, .body_len = strlen(text) };
-        yc_queue_report(was, text, &c);
+        yc_queue_now(was, text, &c);   /* (the person's doing: not held, J58) */
         free(text);
         yc_emit_summary(was);
     }
     yc_emit_thread(t);
 }
 
-static void cmd_message(yc_thread *t, const char *text, const char *files_json, bool want_steer) {
-    if (!text || !*text) return;
-    if (turn_runs(t)) {
-        if (want_steer && steer(t, text, files_json)) return;
 /* J53: "give it back": driven again by the thread that started it, which is told what happened while it was the person's
  * (their messages, its turns, its last reply). Its items are in (the core's deferral) */
 static void hand_back(yc_thread *t) {
@@ -717,13 +787,17 @@ static void hand_back(yc_thread *t) {
     yc_store_set_taken(t->id, 0);
     yc_store_set_driven(t->id, d->id);
     yc_chain_save(t);
-    yc_queue_report(d, text, &c);
+    yc_queue_now(d, text, &c);   /* (the person's doing: not held, J58) */
     free(head);
     free(text);
     yc_emit_thread(t);
     yc_emit_summary(d);
 }
 
+static void cmd_message(yc_thread *t, const char *text, const char *files_json, bool want_steer) {
+    if (!text || !*text) return;
+    if (turn_runs(t)) {
+        if (want_steer && steer(t, text, files_json)) return;
         queue_add(t, text, files_json, false);
         return;
     }
@@ -1292,7 +1366,7 @@ static void cmd_prompt(yc_thread *t, const char *text, const char *files_json) {
     if (t->status == TH_RUNNING || t->status == TH_STARTING) { yc_toast(YC_T("core-agent-busy"), 0); return; }
     int at_once = yc_setting_int("agents.startedAtOnce", STARTED_AT_ONCE);
     if (t->origin > 0 && at_once > 0 && agents_working() >= at_once) {   /* G46: it waits for room, first in its queue */
-        if (queue_add(t, text, files_json, true)) { t->cap_wait = true; yc_chain_save(t); }
+        if (queue_add(t, text, files_json, true)) { t->cap_wait = true; chain_n.cap_waits++; yc_chain_save(t); }
         return;
     }
     agent_next_apply(t);   /* G20: a switch chosen happens now */
@@ -1619,6 +1693,7 @@ static void cmd_quit(void) {
     uv_close((uv_handle_t *)&L.async, NULL);
     uv_close((uv_handle_t *)&L.flush, NULL);
     uv_close((uv_handle_t *)&queue_timer, NULL);
+    uv_close((uv_handle_t *)&throttle_timer, NULL);
     yc_clients_stop();   /* a core process: its clients' connections and the endpoint */
 }
 
@@ -2129,11 +2204,11 @@ static void load_thread(void *u, const yc_thread_row *r) {
     t->driven_turns = r->driven_turns;
     t->cap_wait = r->cap_wait;
     t->chain_saved = -1;
+    t->taken = r->taken;   /* J53 */
     t->spent = t->turn_spent = YC_SPENT_NONE;   /* J54: its row's "in out cache_read cache_write usd" */
     if (r->spent) {
         long long a = 0, b = 0, c = 0, d = 0;
         double usd = -1;
-    t->taken = r->taken;   /* J53 */
         if (sscanf(r->spent, "%lld %lld %lld %lld %lf", &a, &b, &c, &d, &usd) >= 4 && a >= 0 && b >= 0 && c >= 0 && d >= 0)
             t->spent = (yc_spent){ a, b, c, d, usd };
     }
@@ -2270,6 +2345,7 @@ static void core_setup(void) {
     yc_wire_on();   /* read YCODE_WIRE once, before the threads that ask */   /* before anything reaches the pool: it sets the pool's size */
     uv_async_init(&CORE.loop, &L.async, on_async);
     uv_timer_init(&CORE.loop, &queue_timer);
+    uv_timer_init(&CORE.loop, &throttle_timer);
     uv_timer_init(&CORE.loop, &L.flush);
     uv_timer_start(&L.flush, on_flush, 1000, 1000);
     yc_appends_init(&CORE.loop);   /* K1: streamed text as one EV_APPEND a thread a loop turn */

@@ -13,6 +13,8 @@
 #include "core/store.h"
 #include "core/mcp/http.h"
 #include "core/mcp/mcp.h"
+#include "core/sched.h"
+#include "os/proc.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -36,8 +38,12 @@ typedef struct conn {
     yc_http_conn http;
     bool closing;
     /* a request held (wait_thread, or read_thread while the items are read) */
-    int held;                 /* 0 none, 1 wait, 2 read, 3 start (its worktree being made) */
+    int held;                 /* 0 none, 1 wait, 2 read, 3 start (its worktree being made), 4 memory, 5 ask (J57: tell_driver
+                               * waiting for its driver's answer; held_thread the one asking) */
     int64_t held_thread;
+    int64_t held_by;          /* the thread whose call it is (G47: who waits for whom) */
+    int ask;                  /* 5: the question's number (send_to_thread's reply_to) */
+    char *answer;             /* 5: the answer come, waiting for a place among the agents at work (G46) */
     double held_until;
     char *held_id;            /* its JSON-RPC id, as JSON */
     int read_before, read_item;   /* read_thread's: the page before this item, or this item whole (G24); 0 none */
@@ -196,12 +202,17 @@ static void on_closed(uv_handle_t *h) {
     conn *c = h->data;
     yc_http_free(&c->http);
     free(c->held_id);
+    free(c->answer);
     free(c);
 }
 
 static void close_conn(conn *c) {
     if (c->closing) return;
     c->closing = true;
+    if (c->held == 5) {   /* J57: the agent gave up its ask (its turn stopped): not asking any more */
+        yc_thread *t = yc_thread_get(c->held_thread);
+        if (t && t->asking == c->ask) { t->asking = 0; c->held = 0; }
+    }
     for (conn **p = &conns; *p; p = &(*p)->next) if (*p == c) { *p = c->next; break; }
     nconns--;
     uv_close((uv_handle_t *)&c->tcp, on_closed);
@@ -291,7 +302,9 @@ static const char TOOLS[] =
     "running turn where the agent can take that (else it is queued, and the answer says so). Its report comes to you when the "
     "turn ends. At most 10 turns in a row without the person speaking here: then ask the person first.\",\"inputSchema\":{"
     "\"type\":\"object\",\"properties\":{\"thread_id\":{\"type\":\"integer\"},\"message\":{\"type\":\"string\"},"
-    "\"steer\":{\"type\":\"boolean\"}},\"required\":[\"thread_id\",\"message\"]}},"
+    "\"steer\":{\"type\":\"boolean\"},\"reply_to\":{\"type\":\"integer\",\"description\":\"The number of a question that thread "
+    "asks you (tell_driver): the message is its answer, given to it in its running turn (no turn of its own). Without it a "
+    "message is queued as usual and the question still waits.\"}},\"required\":[\"thread_id\",\"message\"]}},"
     "{\"name\":\"list_roles\",\"description\":\"The roles and agents work may be handed to (start_thread's role), with what each runs on and is good at.\","
     "\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
     "{\"name\":\"stop_thread\",\"description\":\"Stop the current turn of a thread you started. Its report says you stopped it.\","
@@ -309,9 +322,19 @@ static const char MEM_TOOLS[] =
     "turn ends). Your owner's lines (rules, preferences, decisions) only in a turn they started.\",\"inputSchema\":{\"type\":\"object\","
     "\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"The line, or enough of its words to tell it.\"}},\"required\":[\"text\"]}}";
 
+/* J57: a thread another drives only */
+static const char TELL_TOOL[] =
+    ",{\"name\":\"tell_driver\",\"description\":\"Tell the thread that drives you (it started you with start_thread) something "
+    "in the middle of your turn. wait false: a word of how it goes, passed on with your report when the turn ends (it is not "
+    "woken for it). wait true: a question it is woken for; this call returns its answer (or, after 10 minutes, that no one "
+    "answered: then go on with your own judgment). Ask only what you cannot decide yourself; at most 3 calls a turn.\","
+    "\"inputSchema\":{\"type\":\"object\",\"properties\":{\"message\":{\"type\":\"string\"},\"wait\":{\"type\":\"boolean\","
+    "\"description\":\"Wait for its answer (default false).\"}},\"required\":[\"message\"]}}";
+
 static void send_tools(conn *c, const char *id, const yc_thread *me) {
-    if (!me || me->worktree || !yc_bot_of_project(me->project)) { send_result(c, id, TOOLS); return; }
-    char *all = yc_printf("%.*s%s]}", (int)(sizeof TOOLS - 1 - 2), TOOLS, MEM_TOOLS);   /* (TOOLS ends "]}") */
+    bool mem = me && !me->worktree && yc_bot_of_project(me->project), tell = me && me->driven > 0;
+    if (!mem && !tell) { send_result(c, id, TOOLS); return; }
+    char *all = yc_printf("%.*s%s%s]}", (int)(sizeof TOOLS - 1 - 2), TOOLS, tell ? TELL_TOOL : "", mem ? MEM_TOOLS : "");   /* (TOOLS ends "]}") */
     send_result(c, id, all);
     free(all);
 }
@@ -345,7 +368,20 @@ static char *last_reply(const yc_thread *t, bool *failed) {
 
 /* G43: what a thread did, for the one that started it: how its turn ended, where it worked, the files it edited this
  * turn, its last reply (cut at REPORT_REPLY; read_thread has it whole) */
-static char *report(yc_thread *t, yc_card *card) {   /* card: J60, the reply's place in the text and the files counted (NULL none) */
+typedef struct { bool known, late; int dirty, ahead; } git_facts;   /* J58: a report's; ahead -1 not known (no worktree) */
+
+/* J58: its git facts as a line of a report */
+static char *git_line(const git_facts *g) {
+    if (g->late) return yc_strdup("\nGit: its changes could not be counted in time.");
+    if (!g->known) return yc_strdup("");
+    if (g->ahead >= 0)
+        return yc_printf("\nGit: %d file%s changed and not committed; %d commit%s on its branch since it started.", g->dirty, g->dirty == 1 ? "" : "s",
+                         g->ahead, g->ahead == 1 ? "" : "s");
+    return yc_printf("\nGit: %d file%s changed and not committed in its folder.", g->dirty, g->dirty == 1 ? "" : "s");
+}
+
+/* git_at: where its git facts' line goes (J58: filled in when they come), NULL none */
+static char *report(yc_thread *t, yc_card *card, size_t *git_at) {   /* card: J60, the reply's place in the text and the files counted (NULL none) */
     bool failed = false;
     char *reply = t->loaded ? last_reply(t, &failed) : NULL;
     const char *how = t->pending ? "is waiting for the person (a permission to answer)"
@@ -362,6 +398,7 @@ static char *report(yc_thread *t, yc_card *card) {   /* card: J60, the reply's p
         yc_buf_puts(&b, w);
         free(w);
     }
+    if (git_at) *git_at = b.len;
     int users = 0, from = 0;   /* this turn's items: from the last message */
     for (int i = t->nitems - 1; i >= 0 && !users; i--) if (t->items[i].kind == IT_USER) { users = 1; from = i; }
     int files = 0;
@@ -398,7 +435,7 @@ static void answer_wait(conn *c, yc_thread *t, bool timed_out) {
                                        t->report_quiet ? "Wait again later if you need its result."
                                                        : "It will wake you when it finishes: do not wait again or poll; go on with other "
                                                          "work, and if there is none, end this turn.")
-               : report(t, NULL);
+               : report(t, NULL, NULL);
     bool failed = t && !timed_out && (t->last_end == YC_END_ERROR);
     send_tool(c, c->held_id, text, !t || failed);
     free(text);
@@ -429,6 +466,8 @@ static void answer_read(conn *c, yc_thread *t) {
 }
 
 static void on_tick(uv_timer_t *h);
+static void send_report(yc_thread *t, const git_facts *g);
+static void held_free(yc_thread *t);
 static void handle(conn *c, const yc_http_req *r);
 static void close_conn(conn *c);
 
@@ -483,10 +522,53 @@ void yc_mcp_worktree_settled(yc_thread *t, bool ready) {
 static void hold(conn *c, int what, int64_t thread, double seconds, const char *id) {
     c->held = what;
     c->held_thread = thread;
+    c->held_by = 0;
     c->held_until = yc_now() + seconds;
     free(c->held_id);
     c->held_id = yc_strdup(id);
     if (!uv_is_active((uv_handle_t *)&tick)) uv_timer_start(&tick, on_tick, 100, 100);
+}
+
+/* G47 (J57): does a wait, through the waits held now, on b? The edges: a wait_thread (its caller on the thread waited for), an
+ * ask (the thread asking on its driver). A new wait from x on y that would close a ring is refused */
+#define WAIT_DEPTH 16   /* rings longer than this are not looked for (a thread drives one level: two do it) */
+static bool waits_on(int64_t a, int64_t b, int depth) {
+    if (a == b) return true;
+    if (depth >= WAIT_DEPTH) return false;
+    for (conn *c = conns; c; c = c->next) {
+        int64_t to = 0;
+        if (c->held == 1 && c->held_by == a) to = c->held_thread;
+        else if (c->held == 5 && c->held_thread == a) { yc_thread *t = yc_thread_get(a); to = t ? t->driven : 0; }
+        if (to > 0 && waits_on(to, b, depth + 1)) return true;
+    }
+    return false;
+}
+
+/* J57: tell_driver's progress, kept for the next report (as J53's said): at most YC_SAID_MAX, cut and said so */
+static void told_add(yc_thread *t, const char *text) {
+    size_t had = t->told ? strlen(t->told) : 0;
+    if (had >= YC_SAID_MAX) return;
+    size_t room = YC_SAID_MAX - had - (had ? 2 : 0), n = strlen(text);
+    size_t take = yc_utf8_cut(text, n, room > 8 ? room - 8 : 0);
+    char *both = yc_printf("%s%s%.*s%s", had ? t->told : "", had ? "\n\n" : "", (int)take, text, take < n ? " [\xe2\x80\xa6]" : "");
+    free(t->told);
+    t->told = both;
+}
+
+static double ask_wait(void) {   /* J57: YCODE_ASK_WAIT_SECS in tests */
+    const char *e = getenv("YCODE_ASK_WAIT_SECS");
+    return e && *e ? atof(e) : YC_ASK_WAIT;
+}
+
+/* J57: an ask's end: its answer (or why there is none) to the thread that asked, its place among the agents at work taken back */
+static void answer_ask(conn *c, yc_thread *t, const char *text, bool error) {
+    if (t && t->asking == c->ask) t->asking = 0;
+    send_tool(c, c->held_id, text, error);
+    c->held = 0;
+    free(c->held_id);
+    c->held_id = NULL;
+    free(c->answer);
+    c->answer = NULL;
 }
 
 static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
@@ -530,10 +612,17 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
         yc_thread *t = visible(me, tid);
         if (!t) { send_tool(c, id, "No such thread in this project.", true); return; }
         if (t->id == caller->id) { send_tool(c, id, "A thread cannot wait for itself.", true); return; }
+        if (waits_on(t->id, caller->id, 0)) {   /* G47: it waits for this one (its question, J57): a ring */
+            send_tool(c, id, t->asking && t->driven == caller->id
+                ? "That thread is waiting for you: it asked you a question (tell_driver). Answer it with send_to_thread and its reply_to; do not wait for it."
+                : "That thread is waiting for this one: waiting for it would wait forever.", true);
+            return;
+        }
         int64_t secs = yyjson_get_sint(yyjson_obj_get(args, "timeout_seconds"));
         if (secs <= 0) secs = MCP_WAIT_DEFAULT;
         if (secs > MCP_WAIT_MAX) secs = MCP_WAIT_MAX;
         hold(c, 1, t->id, (double)secs, id);
+        c->held_by = caller->id;
         bool working = t->status == TH_RUNNING || t->status == TH_STARTING || (t->nqueue && !t->queue_held);   /* G48: a held queue is not work */
         if (t->pending && t->loaded) { answer_wait(c, t, false); return; }   /* G42: it waits for the person: said at once */
         if (!working) {
@@ -548,6 +637,49 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
                            yyjson_get_str(yyjson_obj_get(args, "scope")), &now)) hold(c, 4, caller->id, MCP_MEMORY_SECONDS, id);
         else send_tool(c, id, now ? now : "?", true);
         free(now);
+        return;
+    }
+    if (!strcmp(name, "tell_driver")) {   /* J57: to the thread that drives this one */
+        yc_thread *d = caller->driven > 0 ? yc_thread_get(caller->driven) : NULL;
+        const char *msg = yyjson_get_str(yyjson_obj_get(args, "message"));
+        bool wait = yyjson_is_true(yyjson_obj_get(args, "wait"));
+        if (!d) { send_tool(c, id, "No thread drives this one (tell_driver is for a thread another started).", true); return; }
+        if (!msg || !*msg) { send_tool(c, id, "A message is needed.", true); return; }
+        if (caller->tells >= YC_TELLS_MAX) {
+            send_tool(c, id, "You have told your driver 3 times this turn: decide the rest yourself, and put it in your reply at the end of the turn.", true);
+            return;
+        }
+        if (wait && waits_on(d->id, caller->id, 0)) {   /* G47: it holds a wait_thread for this one: it cannot answer now */
+            char *no = yc_printf("Thread %lld is waiting for this thread right now (wait_thread), so it cannot answer: end this turn and "
+                                 "put the question in your reply.", (long long)d->id);
+            send_tool(c, id, no, true);
+            free(no);
+            return;
+        }
+        caller->tells++;
+        if (!wait) {
+            told_add(caller, msg);
+            char *ok = yc_printf("Passed on: thread %lld gets it with your report when this turn ends (it is not woken for it). Go on with the task.", (long long)d->id);
+            send_tool(c, id, ok, false);
+            free(ok);
+            return;
+        }
+        static int asks;   /* the questions' numbers, this run's (an ask does not outlive the process: J50 then) */
+        int q = ++asks;
+        char *head = yc_printf("[From ycode: thread %lld (\"%s\"), which you drive, asks you this in the middle of its turn and waits for "
+                               "the answer (question %d). Answer with send_to_thread: thread_id %lld, reply_to %d, the answer as the "
+                               "message. If no answer comes in 10 minutes it goes on with its own judgment. It is not a message of the "
+                               "person.]\n\n", (long long)caller->id, caller->title ? caller->title : "", q, (long long)caller->id, q);
+        char *text = yc_printf("%s%s", head, msg);
+        yc_card card = { .kind = YC_CARD_ASK, .from = caller, .end = -1, .files = -1, .body_at = strlen(head), .body_len = strlen(msg) };
+        caller->asking = q;
+        hold(c, 5, caller->id, ask_wait(), id);
+        c->held_by = caller->id;
+        c->ask = q;
+        yc_queue_ask(d, text, &card);
+        yc_queue_room();   /* G46: its place among the agents at work, while it waits */
+        free(head);
+        free(text);
         return;
     }
     if (!strcmp(name, "list_roles")) {   /* J13: the whole roster, as it is now */
@@ -640,6 +772,28 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
         }
         const char *msg = yyjson_get_str(yyjson_obj_get(args, "message"));
         if (!msg || !*msg) { send_tool(c, id, "A message is needed.", true); return; }
+        int64_t reply_to = yyjson_get_sint(yyjson_obj_get(args, "reply_to"));
+        if (!reply_to) reply_to = (int64_t)yyjson_get_uint(yyjson_obj_get(args, "reply_to"));
+        if (reply_to) {   /* J57: the answer to its question, into its running turn */
+            conn *a = NULL;
+            for (conn *k = conns; k && !a; k = k->next) if (k->held == 5 && k->held_thread == t->id && k->ask == reply_to && !k->answer) a = k;
+            if (!a) {
+                char *no = yc_printf("Thread %lld has no question %lld waiting (it was answered, timed out, or its turn ended). Send it "
+                                     "without reply_to if it still matters: it is queued for its next turn.", (long long)t->id, (long long)reply_to);
+                send_tool(c, id, no, true);
+                free(no);
+                return;
+            }
+            a->answer = yc_printf("The answer from thread %lld, which drives you:\n\n%s", (long long)caller->id, msg);
+            yc_chain_answered();
+            if (yc_agents_room()) { answer_ask(a, t, a->answer, false); drain(a); }
+            /* else (G46) it waits for a place: the tick gives it then */
+            char *ok = yc_printf("Answered: thread %lld goes on with it in its running turn%s.", (long long)t->id,
+                                 a->held == 5 ? " (once an agent at work ends: as many work at once as the settings allow)" : "");
+            send_tool(c, id, ok, false);
+            free(ok);
+            return;
+        }
         if (!yc_driven_may_send(t)) {   /* J17: the person is asked first */
             yc_add_note(caller, IT_INFO, YC_T("core-driven-cap"));
             send_tool(c, id, "It has run 10 turns in a row on your messages: ask the person before you go on.", true);
@@ -738,6 +892,11 @@ static void on_tick(uv_timer_t *h) {
         if (c->held == 3) {   /* a start: its worktree's end answers it (yc_mcp_worktree_settled); this for one too slow */
             if (t->wt_state != YC_WT_PREPARING) answer_start(c, t);
             else if (now > c->held_until) { yc_wt_cancel(t); c->held_until = now + 60; }   /* the rollback's end answers */
+        } else if (c->held == 5) {   /* J57: an ask: its answer when there is a place (G46), its turn gone, or its time up */
+            if (c->answer) { if (yc_agents_room()) answer_ask(c, t, c->answer, false); }
+            else if (t->status != TH_RUNNING && t->status != TH_STARTING) answer_ask(c, t, "Your turn ended before an answer came.", true);
+            else if (now > c->held_until)
+                answer_ask(c, t, "No one answered in time: go on with your own judgment, and say in your reply what you assumed.", false);
         } else {
             bool working = t->status == TH_RUNNING || t->status == TH_STARTING || t->nqueue;
             if (c->held == 2 && t->loaded) answer_read(c, t);
@@ -750,36 +909,162 @@ static void on_tick(uv_timer_t *h) {
         if (!c->held && !drain(c)) break;
         any |= c->held != 0;
     }
+    for (yc_thread *t = CORE.threads; t; t = t->next)   /* J58: reports whose git facts did not come in time: sent without */
+        if (t->facts_waiting) {
+            if (now > t->facts_until) { git_facts late = { .late = true, .ahead = -1 }; send_report(t, &late); }
+            else any = true;
+        }
     if (!any) uv_timer_stop(&tick);
 }
 
+/* J53, J57, G41: what the person said to it, what it told along the way, then its report (one message: one wake, not three),
+ * made as its turn ends (its last reply then, its facts then: its next turn may start before they go). J58: held for its git
+ * facts (YC_FACTS_WAIT at most), their line put into the report then */
+#define HELD_MAX 3
+typedef struct { char *text[HELD_MAX], *card[HELD_MAX]; int n; size_t git_at; } held_report;
+
+static void held_add(held_report *h, char *text, const yc_card *card) {
+    h->text[h->n] = text;
+    h->card[h->n++] = yc_card_json(card, 0);
+}
+
+static void held_free(yc_thread *t) {
+    held_report *h = t->held_report;
+    if (!h) return;
+    for (int i = 0; i < h->n; i++) { free(h->text[i]); free(h->card[i]); }
+    free(h);
+    t->held_report = NULL;
+}
+
+static void held_build(yc_thread *t) {
+    held_free(t);
+    held_report *h = calloc(1, sizeof *h);
+    if (!h) abort();
+    if (t->said) {   /* J53: what the person said to it, first */
+        char *sh = yc_printf("[From ycode: the person said this to thread %lld (\"%s\"), which you drive; it has it too. It is not a "
+                             "message to you.]\n\n", (long long)t->id, t->title ? t->title : "");
+        yc_card sc = { .kind = YC_CARD_SAID, .from = t, .end = -1, .files = -1, .body_at = strlen(sh), .body_len = strlen(t->said) };
+        held_add(h, yc_printf("%s%s", sh, t->said), &sc);
+        free(sh);
+        free(t->said);
+        t->said = NULL;
+    }
+    if (t->told) {   /* J57: what it told along the way (tell_driver, wait false) */
+        char *th = yc_printf("[From ycode: thread %lld (\"%s\"), which you drive, told you this during its turn.]\n\n", (long long)t->id,
+                             t->title ? t->title : "");
+        yc_card tc = { .kind = YC_CARD_PROGRESS, .from = t, .end = -1, .files = -1, .body_at = strlen(th), .body_len = strlen(t->told) };
+        held_add(h, yc_printf("%s%s", th, t->told), &tc);
+        free(th);
+        free(t->told);
+        t->told = NULL;
+    }
+    yc_card card = { .kind = YC_CARD_REPORT, .from = t, .end = t->last_end, .waiting = t->pending > 0, .files = -1 };
+    size_t git_at = 0;
+    char *r = report(t, &card, &git_at);
+    char *head = yc_printf("[A report from ycode: thread %lld, which you started, ended its turn. It is not a message of the person.]\n",
+                           (long long)t->id);
+    card.body_at += strlen(head);   /* J60: the reply's place in the whole text */
+    h->git_at = git_at + strlen(head);
+    held_add(h, yc_printf("%s%s", head, r), &card);
+    free(head);
+    free(r);
+    t->held_report = h;
+}
+
+/* J58: the git facts into the report's card: dirty, ahead (or git_late), its body after the line put in */
+static char *card_git(const char *json, const git_facts *g, size_t line) {
+    yyjson_doc *d = yyjson_read(json, strlen(json), 0);
+    yyjson_mut_doc *m = d ? yyjson_doc_mut_copy(d, NULL) : NULL;
+    yyjson_doc_free(d);
+    yyjson_mut_val *o = m ? yyjson_mut_doc_get_root(m) : NULL;
+    if (!yyjson_mut_is_obj(o)) { yyjson_mut_doc_free(m); return yc_strdup(json); }
+    if (g->late) yyjson_mut_obj_add_bool(m, o, "git_late", true);
+    else if (g->known) {
+        yyjson_mut_obj_add_int(m, o, "dirty", g->dirty);
+        if (g->ahead >= 0) yyjson_mut_obj_add_int(m, o, "ahead", g->ahead);
+    }
+    yyjson_mut_val *at = yyjson_mut_obj_get(o, "body_at"), *len = yyjson_mut_obj_get(o, "body_len");
+    if (at && len && yyjson_mut_get_uint(len) > 0) yyjson_mut_set_uint(at, yyjson_mut_get_uint(at) + line);
+    char *r = yyjson_mut_write(m, 0, NULL);
+    yyjson_mut_doc_free(m);
+    return r ? r : yc_strdup(json);
+}
+
+static void send_report(yc_thread *t, const git_facts *g) {
+    t->facts_waiting = false;
+    held_report *h = t->held_report;
+    yc_thread *o = t->origin > 0 && !t->report_quiet ? yc_thread_get(t->origin) : NULL;
+    if (!h || !o) { held_free(t); return; }
+    for (int i = 0; i < h->n; i++) {
+        if (i == h->n - 1) {   /* the report: its git line put in */
+            char *line = git_line(g), *text = h->text[i];
+            size_t at = h->git_at <= strlen(text) ? h->git_at : strlen(text);
+            char *full = yc_printf("%.*s%s%s", (int)at, text, line, text + at);
+            char *card = card_git(h->card[i], g, strlen(line));
+            yc_queue_report_json(o, full, card);
+            free(full);
+            free(card);
+            free(line);
+        } else yc_queue_report_json(o, h->text[i], h->card[i]);
+    }
+    held_free(t);
+}
+
+void yc_mcp_forget(yc_thread *t) { held_free(t); t->facts_waiting = false; }
+
+/* J58: a report's git facts, on the GIT lane (30 s, GIT_OPTIONAL_LOCKS=0 as every git of ycode's): the files changed and not
+ * committed, the commits since its worktree started */
+#define FACTS_OUT (1u << 20)   /* git status's output read at most: past it counted as far as read (the count then is a floor) */
+typedef struct { int64_t thread; unsigned gen; char *cwd, *base; git_facts g; } facts_job;
+
+static void facts_work(void *u) {
+    facts_job *j = u;
+    char *st[] = { "git", "status", "--porcelain", NULL }, *out = NULL;
+    if (yc_run(j->cwd, st, NULL, &out, FACTS_OUT) != 0) { free(out); return; }
+    int n = 0;
+    for (const char *p = out; p && *p; p++) if (*p == '\n') n++;
+    free(out);
+    j->g.dirty = n;
+    j->g.ahead = -1;
+    if (j->base) {
+        char *range = yc_printf("%s..HEAD", j->base), *rl[] = { "git", "rev-list", "--count", range, NULL }, *cnt = NULL;
+        if (yc_run(j->cwd, rl, NULL, &cnt, 64) == 0 && cnt) j->g.ahead = atoi(cnt);
+        free(cnt);
+        free(range);
+    }
+    j->g.known = true;
+}
+
+static void facts_after(void *u, bool ran) {
+    facts_job *j = u;
+    yc_thread *t = yc_thread_get(j->thread);
+    if (t && t->facts_waiting && t->facts_gen == j->gen) {   /* else sent already (its time was up) or the thread went */
+        if (!ran) j->g.late = true;
+        send_report(t, &j->g);
+    }
+    free(j->cwd);
+    free(j->base);
+    free(j);
+}
+
 void yc_mcp_turn_ended(yc_thread *t) {
+    if (t->facts_waiting) { git_facts late = { .late = true, .ahead = -1 }; send_report(t, &late); }   /* (a turn before it: sent now) */
     bool waited = false;   /* G41: someone holds a wait for it: answered now; else its origin gets the report in its queue */
     for (conn *c = conns; c && !waited; c = c->next) waited = c->held == 1 && c->held_thread == t->id;
     if (waited) { on_tick(&tick); return; }
     yc_thread *o = t->origin > 0 && !t->report_quiet ? yc_thread_get(t->origin) : NULL;
     if (!o || !t->loaded) return;
-    if (t->said) {   /* J53: what the person said to it, first (the same message as its report: one wake, not two) */
-        char *sh = yc_printf("[From ycode: the person said this to thread %lld (\"%s\"), which you drive; it has it too. It is not a "
-                             "message to you.]\n\n", (long long)t->id, t->title ? t->title : "");
-        char *st = yc_printf("%s%s", sh, t->said);
-        yc_card sc = { .kind = YC_CARD_SAID, .from = t, .end = -1, .files = -1, .body_at = strlen(sh), .body_len = strlen(t->said) };
-        yc_queue_report(o, st, &sc);
-        free(sh);
-        free(st);
-        free(t->said);
-        t->said = NULL;
-    }
-    yc_card card = { .kind = YC_CARD_REPORT, .from = t, .end = t->last_end, .waiting = t->pending > 0, .files = -1 };
-    char *r = report(t, &card);
-    char *head = yc_printf("[A report from ycode: thread %lld, which you started, ended its turn. It is not a message of the person.]\n",
-                           (long long)t->id);
-    char *text = yc_printf("%s%s", head, r);
-    card.body_at += strlen(head);   /* J60: the reply's place in the whole text */
-    yc_queue_report(o, text, &card);
-    free(head);
-    free(text);
-    free(r);
+    held_build(t);
+    facts_job *j = calloc(1, sizeof *j);
+    if (!j) abort();
+    j->thread = t->id;
+    j->gen = ++t->facts_gen;
+    j->cwd = yc_strdup(yc_thread_cwd(t));
+    j->base = t->worktree && t->wt_base ? yc_strdup(t->wt_base) : NULL;
+    t->facts_waiting = true;
+    t->facts_until = yc_now() + YC_FACTS_WAIT;
+    if (!uv_is_active((uv_handle_t *)&tick)) uv_timer_start(&tick, on_tick, 100, 100);
+    yc_sched(&(yc_task_opts){ .lane = YC_LANE_GIT, .prio = YC_PRIO_BACKGROUND, .seconds = 30 }, facts_work, facts_after, j);
 }
 
 void yc_mcp_start(void) {
@@ -799,6 +1084,8 @@ void yc_mcp_start(void) {
 }
 
 void yc_mcp_stop(void) {
+    for (yc_thread *t = CORE.threads; t; t = t->next)   /* J58: reports waiting for their git facts: sent without (kept in the queue) */
+        if (t->facts_waiting) { git_facts late = { .late = true, .ahead = -1 }; send_report(t, &late); }
     while (conns) close_conn(conns);
     if (port) uv_close((uv_handle_t *)&server, NULL);
     if (!uv_is_closing((uv_handle_t *)&tick)) uv_close((uv_handle_t *)&tick, NULL);

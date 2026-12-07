@@ -6812,6 +6812,11 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 8) { if (S.shot_pending) break; ui_role_test_close(); phase = 99; break; }
             fprintf(stderr, "selftest: automode approved=%d asked=%d refused=%d\n", approved, asked, refused);
             clear_env("YCODE_SELFTEST_AUTOMODE");
+            if (home) ui_select_thread(home);
+            if (bot) { yc_msg *d = yc_msg_new(CMD_BOT_DELETE); d->ver = (uint64_t)bot->id; yc_core_send(d); }   /* (as RUNCAP's) */
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_DRIVENTALK") && yc_now() - S.step_t > 1.5) {
             /* batch 12 J53: a child mock Claude drives waits for a permission; the person says something to it (queued there);
              * allowed, it ends its turn: its driver's next message has "the person said" with its report. Taken over, then given
@@ -6905,8 +6910,84 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.6;
             break;
         }
+        if (getenv("YCODE_SELFTEST_TELLDRIVER") && yc_now() - S.step_t > 1.5) {
+            /* batch 12 J57, J58 (YCODE_REPORT_THROTTLE_SECS small): a mock Claude starts a child in a worktree; the child tells
+             * it how it goes, then asks and waits. The driver's wait on it is refused (a ring), another child starts while it
+             * asks (its place freed: agents.startedAtOnce 2 and nothing made to wait), a plain message is queued, a wrong
+             * reply_to refused, then the answer. The child's report has its progress first, and its git facts (a commit on its
+             * branch, a file not committed); it came soon after its driver's turn ended, so it was held (shot tell-driver) */
+            static int phase, ring, other, queued, bad, answered, child, progress, asked, git, throttled = -1, capfree = -1;
+            static int64_t p, kid, home;
+            static double at;
+            ui_thread *d = p ? model_thread(p) : NULL;
+            if (phase == 0) {
+                if (!t) { phase = 99; break; }
+                home = t->id;
+                yc_msg *sm = yc_msg_new(CMD_SETTINGS_SET);
+                sm->s1 = yc_strdup("agents.startedAtOnce");
+                sm->s2 = yc_strdup("2");
+                yc_core_send(sm);
+                M.select_next_new = plain_project(t);
+                yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
+                m->project = plain_project(t);
+                m->s1 = yc_strdup("mock-claude");
+                m->s2 = yc_strdup("tell driver test");
+                yc_core_send(m);
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                ui_thread *n = model_thread(M.selected);
+                if (STILL_WAITING(!n || n->id == home, at, 10)) break;
+                p = n ? n->id : 0;
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {
+                for (int i = 0; i < M.nthreads && !kid; i++) if (M.threads[i]->driven == p && p) kid = M.threads[i]->id;
+                if (STILL_WAITING(!kid, at, 30)) break;
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {   /* the driver's answer turn said how it went; the report came with the progress and git facts */
+                for (int i = 0; d && i < d->nitems; i++) {
+                    const ui_item *it = &d->items[i];
+                    if (!it->loaded || !it->text.p) continue;
+                    if (it->kind == IT_TEXT && strstr(it->text.p, "ask: ring=")) {
+                        sscanf(strstr(it->text.p, "ask: ring="), "ask: ring=%d other=%d queued=%d bad=%d answered=%d", &ring, &other, &queued, &bad, &answered);
+                    }
+                    yc_card_view cv[YC_CARDS_MAX];
+                    int n = it->kind == IT_USER && it->input ? yc_cards_read(it->input, strlen(it->input), it->text.len, cv, YC_CARDS_MAX) : 0;
+                    for (int k = 0; k < n; k++) {
+                        if (cv[k].thread != kid) continue;
+                        const char *body = cv[k].body_len ? it->text.p + cv[k].body_at : "";
+                        if (!strcmp(cv[k].kind, "ask") && strstr(body, "Which colour")) asked = 1;
+                        if (!strcmp(cv[k].kind, "progress") && strstr(body, "halfway") && strstr(body, "nearly done")) progress = 1;
+                        if (!strcmp(cv[k].kind, "report") && strstr(body, "child: listed=1 told=1 answer=1 third=1 refused=1")) child = 1;
+                        if (!strcmp(cv[k].kind, "report") && cv[k].ahead == 1 && cv[k].dirty >= 1) git = 1;
+                    }
+                }
+                if (STILL_WAITING(!(answered && child && progress && asked && git), at, 60)) break;
+                ui_select_thread(p);
+                at = yc_now(); phase = 4; break;
+            }
+            if (phase == 4) {   /* J57, J58's counts (RK_STATS: as of now, its first subscription) */
+                const ui_res *st = ui_res_use((yc_rkey){ RK_STATS, 0, 0, NULL }, YC_PRIO_VISIBLE);
+                if (STILL_WAITING(st->state != RS_READY, at, 5)) break;
+                const char *ch = st->blob ? strstr(st->blob, "chain\t") : NULL;
+                unsigned thr = 0, asks = 0, ans = 0, capw = 1;
+                if (ch) sscanf(ch, "chain\t%u\t%u\t%u\t%u", &thr, &asks, &ans, &capw);
+                throttled = thr >= 1 && asks >= 1 && ans >= 1;
+                capfree = capw == 0;
+                if (!throttled || !capfree) fprintf(stderr, "selftest: telldriver chain throttled=%u asks=%u answered=%u cap_waits=%u\n", thr, asks, ans, capw);
+                shot("tell-driver");
+                phase = 5; break;
+            }
+            if (phase == 5 && S.shot_pending) break;
+            fprintf(stderr, "selftest: telldriver ring=%d other=%d queued=%d bad=%d answered=%d child=%d progress=%d asked=%d git=%d throttled=%d capfree=%d\n",
+                    ring, other, queued, bad, answered, child, progress, asked, git, throttled, capfree);
+            yc_msg *sm = yc_msg_new(CMD_SETTINGS_SET);   /* (the data folder is used again) */
+            sm->s1 = yc_strdup("agents.startedAtOnce");
+            yc_core_send(sm);
+            clear_env("YCODE_SELFTEST_TELLDRIVER");
             if (home) ui_select_thread(home);
-            if (bot) { yc_msg *d = yc_msg_new(CMD_BOT_DELETE); d->ver = (uint64_t)bot->id; yc_core_send(d); }   /* (as RUNCAP's) */
             S.step_t = yc_now() - 1.6;
             break;
         }

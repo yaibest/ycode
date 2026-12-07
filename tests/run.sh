@@ -1349,7 +1349,7 @@ else echo "FAIL  a request nobody is there to answer"; grep "selftest: unattende
 # batch 12 J51: a bot's auto mode allows its run's child's request (said so); on its "still ask" list it is not, and is refused in
 # time; a run whose agent sends work for each report stops at its cap of turns (shot auto-approved)
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
-      YCODE_SELFTEST_FILE=README.md YCODE_BOT_TICK=1 YCODE_UNATTENDED_SECS=3 YCODE_TRASH_DIR="$WORK/trash" YCODE_SELFTEST_AUTOMODE=1 YCODE_SELFTEST_RUNCAP=1 "$BIN" 2>&1)
+      YCODE_SELFTEST_FILE=README.md YCODE_BOT_TICK=1 YCODE_UNATTENDED_SECS=3 YCODE_REPORT_THROTTLE_SECS=1 YCODE_TRASH_DIR="$WORK/trash" YCODE_SELFTEST_AUTOMODE=1 YCODE_SELFTEST_RUNCAP=1 "$BIN" 2>&1)
 if grep -q "selftest: automode approved=1 asked=1 refused=1" <<<"$out" && grep -q "selftest: runcap capped=1 children=3 stopped=1" <<<"$out" &&
    grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    a bot's auto mode: allowed, still asked, a run capped"
@@ -1361,6 +1361,13 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: driventalk heard=1 passed=1 taken=1 back=1 restored=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    talking to a driven thread: heard, its driver told; taken over and given back"
 else echo "FAIL  talking to a driven thread"; grep "selftest: driventalk\|Sanitizer\|gave up" <<<"$out" | head -4; keep_out $LINENO; fail=1; fi
+# batch 12 J57, J58: a child tells its driver along the way and asks it (a ring refused, its place freed, reply_to); its report
+# has its git facts, held a little after its driver's turn ended
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_REPORT_THROTTLE_SECS=4 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_TELLDRIVER=1 "$BIN" 2>&1)
+if grep -q "selftest: telldriver ring=1 other=1 queued=1 bad=1 answered=1 child=1 progress=1 asked=1 git=1 throttled=1 capfree=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    a driven thread tells and asks its driver; its report's git facts, held a little"
+else echo "FAIL  a driven thread tells and asks its driver"; grep "selftest: telldriver\|Sanitizer\|gave up" <<<"$out" | head -4; keep_out $LINENO; fail=1; fi
 # the same scenarios over a socket: each window starts `ycode --core` (it ends with the window: YCODE_CORE_LINGER=0)
 #@ group 9
 fresh
