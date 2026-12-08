@@ -106,11 +106,17 @@ settings-wt-start-remote = The remote default branch
 
 ## Agents
 
-settings-agent-add-title = Add an ACP Agent
-settings-agent-add-desc = Any CLI that speaks the Agent Client Protocol on stdin and stdout (ycode runs it in the project folder).
+settings-agent-add-title = Add an Agent
+settings-agent-add-desc = A CLI ycode starts in the project folder: one that speaks the Agent Client Protocol, or a Claude Code or Codex of your own (another version, one not on PATH) on its own protocol.
 settings-agent-edit-builtin = What ycode adds when it starts it: arguments after its own, variables in its environment.
-settings-agent-edit-custom = An ACP agent you added: the command that starts it, its arguments and variables.
+settings-agent-edit-custom = An agent you added: its protocol, the command that starts it, its arguments and variables.
 settings-agent-command = Command
+settings-agent-command-desc = A name on PATH or a full path; ~ is your home folder.
+settings-agent-browse = Choose…
+settings-agent-protocol = Protocol
+settings-agent-proto-acp = ACP
+settings-agent-proto-claude = Claude Code
+settings-agent-proto-codex = Codex
 settings-agent-args = Arguments
 settings-agent-args-more = More arguments
 settings-agent-env = Environment variables
@@ -119,7 +125,7 @@ settings-agent-reset = Reset to Defaults
 settings-agent-settings = Settings
 settings-agent-delete = Remove
 settings-agent-off = Off
-settings-agent-add = Add ACP Agent…
+settings-agent-add = Add Agent…
 settings-group-custom-agents = Added by You
 settings-agents-native-note = Claude Code and Codex run through their own protocols (sessions, rewind, models); their accounts and APIs are on the Accounts page.
 settings-agent-available = Available

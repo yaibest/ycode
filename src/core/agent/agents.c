@@ -2,7 +2,9 @@
  * user's own from <data dir>/agents.json:
  *
  *   [{"id": "mine", "name": "My agent", "command": "/path/to/agent", "args": ["--acp"],
- *     "driver": "acp"}]          driver: "acp" (default), "claude" or "codex"
+ *     "driver": "acp"}]          driver: "acp" (default), "claude" or "codex" (a Claude Code or Codex
+ *                                not on PATH, another version of it: {"command": "~/bin/codex-beta",
+ *                                "args": ["app-server"], "driver": "codex"})
  *
  * or profiles of another (research/ycode-多账号与多供应商设计.html 2): an account, a provider,
  *
@@ -147,16 +149,17 @@ static bool from_json(yc_agent *a, yyjson_val *o) {
         a->url = yc_strdup(base->url); a->key = yc_strdup(base->key); a->wire = yc_strdup(base->wire); a->models_url = yc_strdup(base->models_url);
         a->provider = yc_strdup(base->provider);
         for (int e = 0; e < YC_AGENT_ENV && base->env[e]; e++) a->env[e] = yc_strdup(base->env[e]);
-    } else {
-        a->cmd = yc_strdup(cmd);
+    } else {   /* a CLI of its own: a name on PATH or a path ("~/" from the home folder), on any of the three protocols */
+        a->cmd = expand_home(cmd);
         a->driver = &YC_DRIVER_ACP;
-        a->brand = yc_strdup(id);
     }
     size_t j, m;
     yyjson_val *x;
     yyjson_arr_foreach(yyjson_obj_get(o, "args"), j, m, x)
         if (k < 7 && yyjson_is_str(x)) a->args[k++] = yc_strdup(yyjson_get_str(x));
     if (yc_jstr(o, "driver")) a->driver = driver_named(yc_jstr(o, "driver"));
+    if (!a->brand)   /* Claude Code or Codex at a path of its own: their mark; another: none of its own (its id) */
+        a->brand = yc_strdup(a->driver == &YC_DRIVER_CLAUDE ? "claude-code" : a->driver == &YC_DRIVER_CODEX ? "codex-cli" : id);
     if (yc_jstr(o, "brand")) yc_replace(&a->brand, yc_jstr(o, "brand"));
     if (yc_jstr(o, "home")) { free(a->home); a->home = expand_home(yc_jstr(o, "home")); }
     if (yc_jstr(o, "url") && *yc_jstr(o, "url")) yc_replace(&a->url, yc_jstr(o, "url"));

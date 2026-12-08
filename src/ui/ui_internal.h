@@ -347,7 +347,7 @@ void ui_thread_list_test_running(int64_t thread);   /* that thread's row drawn a
 void ui_threadpage_test_fit(cui_rect *close, cui_rect *card);   /* C's panel: its close button and the card, last laid out */
 cui_rect ui_threadpage_test_page(void);   /* C's page beside the panel, last laid out */
 void ui_agent_test_edit(const char *id);            /* the Agents page's settings dialog of that agent (NULL: a new ACP one) */
-void ui_agent_test_new(const char *name, const char *command, const char *args);   /* a custom ACP agent saved */
+void ui_agent_test_new(const char *name, const char *command, const char *driver, const char *args);   /* a custom agent saved ("acp", "claude", "codex") */
 void ui_agent_test_switch(const char *id);          /* its switch flipped */   /* the add-a-model dialog open with that id typed */
 void ui_provider_test_save(void);
 void ui_agent_auth(const char *agent, int op, const char *arg, const char *key);   /* CMD_AGENT_AUTH (the Accounts page) */

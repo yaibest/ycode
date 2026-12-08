@@ -104,11 +104,17 @@ settings-wt-start-remote = 远程的默认分支
 
 ## Agent
 
-settings-agent-add-title = 添加 ACP Agent
-settings-agent-add-desc = 任何在标准输入输出上讲 Agent Client Protocol 的 CLI（ycode 在项目文件夹里启动它）。
+settings-agent-add-title = 添加 Agent
+settings-agent-add-desc = ycode 在项目文件夹里启动的 CLI：讲 Agent Client Protocol 的，或者你自己的 Claude Code、Codex（别的版本、不在 PATH 上的），走它们自己的协议。
 settings-agent-edit-builtin = ycode 启动它时额外加上的：跟在它自己的参数后面的参数、它环境里的变量。
-settings-agent-edit-custom = 你添加的 ACP agent：启动它的命令、参数和变量。
+settings-agent-edit-custom = 你添加的 agent：协议、启动它的命令、参数和变量。
 settings-agent-command = 命令
+settings-agent-command-desc = PATH 上的命令名或完整路径；~ 是你的主目录。
+settings-agent-browse = 选择…
+settings-agent-protocol = 协议
+settings-agent-proto-acp = ACP
+settings-agent-proto-claude = Claude Code
+settings-agent-proto-codex = Codex
 settings-agent-args = 参数
 settings-agent-args-more = 附加参数
 settings-agent-env = 环境变量
@@ -117,7 +123,7 @@ settings-agent-reset = 恢复默认
 settings-agent-settings = 设置
 settings-agent-delete = 移除
 settings-agent-off = 已关闭
-settings-agent-add = 添加 ACP Agent…
+settings-agent-add = 添加 Agent…
 settings-group-custom-agents = 你添加的
 settings-agents-native-note = Claude Code 和 Codex 走它们自己的协议（会话、回退、模型），账号和 API 在“账号与供应商”页。
 settings-agent-available = 可用

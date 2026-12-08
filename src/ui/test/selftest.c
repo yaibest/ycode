@@ -9946,8 +9946,9 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         if (getenv("YCODE_SELFTEST_AGENTS") && yc_now() - S.step_t > 1.5) {
             /* the Agents page: each CLI once (no ACP adapters of Claude Code and Codex, no Gemini, Antigravity there);
              * a built-in switched off and on again (agents.json's override, gone again at its defaults); an ACP agent
-             * added, given a variable (a secret's value kept when the hint comes back), removed */
-            static int phase, once = -1, off = -1, on = -1, added = -1, kept = -1, removed = -1;
+             * added, given a variable (a secret's value kept when the hint comes back), removed; one on Codex's protocol at
+             * a command of its own (the mock's): Codex's driver and mark, its own settings, removed */
+            static int phase, once = -1, off = -1, on = -1, added = -1, kept = -1, removed = -1, proto = -1;
             static double at;
             if (phase == 0) {
                 int claudes = 0, gem = 0, agy = 0;
@@ -9974,7 +9975,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 3) {
                 if (STILL_WAITING(g && g->disabled, at, 10)) break;
                 on = g && !g->disabled && !g->user;   /* its defaults: the override gone */
-                ui_agent_test_new("Kimi Test", "kimi-test-cli", "acp --yolo");
+                ui_agent_test_new("Kimi Test", "kimi-test-cli", "acp", "acp --yolo");
                 at = yc_now(); phase = 4; break;
             }
             if (phase == 4) {
@@ -10014,6 +10015,29 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 8) {
                 if (STILL_WAITING(k, at, 10)) break;
                 removed = !k;
+                const ui_agent *mc = model_agent("mock-codex");
+                if (mc) ui_agent_test_new("My Codex", mc->cmd, "codex", mc->args_text);
+                at = yc_now(); phase = 11; break;
+            }
+            const ui_agent *mine = NULL;
+            for (int i = 0; i < M.nagents; i++) if (M.agents[i].name && !strcmp(M.agents[i].name, "My Codex")) mine = &M.agents[i];
+            if (phase == 11) {
+                if (STILL_WAITING(!(mine && mine->available), at, 10)) break;
+                proto = mine && mine->driver && !strcmp(mine->driver, "codex") && mine->brand && !strcmp(mine->brand, "codex-cli")
+                        && !mine->builtin && mine->user && mine->available;
+                if (mine) ui_agent_test_edit(mine->id);   /* the dialog with Codex picked */
+                at = yc_now(); phase = 12; break;
+            }
+            if (phase == 12) {
+                if (yc_now() - at < 0.8) break;
+                shot("agents-proto");
+                cui_input_key(ui, CUI_KEY_ESCAPE, true, 0);
+                if (mine) ui_cmd(CMD_AGENT_ACCOUNT, 0, 0, mine->id, NULL, 0, 0);
+                at = yc_now(); phase = 13; break;
+            }
+            if (phase == 13) {
+                if (STILL_WAITING(mine, at, 10)) break;
+                proto = proto && !mine;
                 ui_settings_test_close();
                 at = yc_now(); phase = 9; break;
             }
@@ -10023,7 +10047,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 if (was < 0) { was = 0; for (int i = 0; i < M.nthreads; i++) if (M.threads[i]->turn_count > 0) { ui_tab_open_thread(M.threads[i]->id); break; } at = yc_now(); break; }
                 ui_composer_test_agent_menu(); at = yc_now(); phase = 10; break; }   /* each agent with its mark */
             if (phase == 10) { if (yc_now() - at < 0.6) break; shot("agents-menu"); cui_input_key(ui, CUI_KEY_ESCAPE, true, 0); }
-            fprintf(stderr, "selftest: agents once=%d off=%d on=%d added=%d kept=%d removed=%d\n", once, off, on, added, kept, removed);
+            fprintf(stderr, "selftest: agents once=%d off=%d on=%d added=%d kept=%d removed=%d proto=%d\n", once, off, on, added, kept, removed, proto);
             clear_env("YCODE_SELFTEST_AGENTS");
             S.step_t = yc_now() - 1.0;
             break;

@@ -4,7 +4,7 @@
 
 ## agent 目录
 
-- agent 目录在 `agents.c`：内置条目加上数据目录里的 `agents.json`，可指定 `driver`。**每个 CLI 只列一次**（2026-11-29）：有原生驱动的（Claude Code、Codex）不再列它们的 ACP 适配器，Gemini 去掉，加了 Antigravity（`agy acp`）；内置条目在 `agents.json` 里可以有一条只带 id 的覆盖（`enabled: false` 关掉、`args` 接在它自己的参数后面、`env`，`agents.c` 的 `override`），关掉的不可用、哪里都不出现；设置的 Agent 页每行一个开关、一个设置按钮（原生的两个没有，它们的配置在“账号与供应商”页），“添加 ACP Agent…”加自定义的（名字、命令、参数、变量，`CMD_AGENT_ACCOUNT` 的 i1 为 3，`accounts.c` 的 `yc_agent_entry_save`；恢复默认就删掉覆盖）；名字里有 KEY、TOKEN、SECRET、PASSWORD、AUTH 的变量窗口只拿到提示（`yc_env_name_secret`），原样存回提示时保留原值。自测 AGENTS。
+- agent 目录在 `agents.c`：内置条目加上数据目录里的 `agents.json`，可指定 `driver`。**每个 CLI 只列一次**（2026-11-29）：有原生驱动的（Claude Code、Codex）不再列它们的 ACP 适配器，Gemini 去掉，加了 Antigravity（`agy acp`）；内置条目在 `agents.json` 里可以有一条只带 id 的覆盖（`enabled: false` 关掉、`args` 接在它自己的参数后面、`env`，`agents.c` 的 `override`），关掉的不可用、哪里都不出现；设置的 Agent 页每行一个开关、一个设置按钮（原生的两个没有，它们的配置在“账号与供应商”页），“添加 Agent…”加自定义的（名字、协议、命令、参数、变量，`CMD_AGENT_ACCOUNT` 的 i1 为 3，`accounts.c` 的 `yc_agent_entry_save`；恢复默认就删掉覆盖）。**自定义 CLI 地址**（2026-12-08）：协议选 ACP、Claude Code 或 Codex（写进条目的 `driver`），后两种走原生驱动，用来跑不在 PATH 上的、别的版本的 Claude Code / Codex；命令可以是 PATH 上的名字或完整路径（`~/` 展开成主目录，旁边“选择…”开系统的文件对话框），选 Codex 时参数填上 `app-server`（它的驱动和 app-server 说话）；没写 `brand` 的按协议用 Claude Code / Codex 的标志；这类条目不进账号页的卡片（卡片只收内置的和带 `home` 的），在 Agent 页“你添加的”里有自己的设置按钮。它没有 `home` 时和内置的共用同一个配置目录，所以续接身份相同，同会话换过去不用交接；名字里有 KEY、TOKEN、SECRET、PASSWORD、AUTH 的变量窗口只拿到提示（`yc_env_name_secret`），原样存回提示时保留原值。自测 AGENTS。
 
 ## 档案：多账号、多供应商
 

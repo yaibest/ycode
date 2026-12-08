@@ -224,9 +224,10 @@ void yc_agent_provider_save(const char *entry_json) {
     yc_meta_refresh();   /* a provider was added or changed: models.dev's table may be a week old */
 }
 
-/* CMD_AGENT_ACCOUNT's agent (i1 3): {id (a built-in's, a custom one's, none: new), name, command, args [], env {}, enabled}.
- * A built-in's is its override in agents.json (only what is not its default: switched off, arguments after its own,
- * variables; none of them: the override goes); a custom one is an ACP agent: a name and a command */
+/* CMD_AGENT_ACCOUNT's agent (i1 3): {id (a built-in's, a custom one's, none: new), name, command, driver, args [], env {},
+ * enabled}. A built-in's is its override in agents.json (only what is not its default: switched off, arguments after its
+ * own, variables; none of them: the override goes); a custom one is a name, a command (on PATH or a path) and its
+ * protocol: "acp", or "claude" / "codex" for a Claude Code or Codex of its own (another path, another version) */
 void yc_agent_entry_save(const char *entry_json) {
     yyjson_doc *d = entry_json ? yyjson_read(entry_json, strlen(entry_json), 0) : NULL;
     yyjson_val *e = yyjson_doc_get_root(d);
@@ -269,7 +270,8 @@ void yc_agent_entry_save(const char *entry_json) {
         yyjson_mut_obj_add_strcpy(md, out, "id", j->id);
         yyjson_mut_obj_add_strcpy(md, out, "name", name);
         yyjson_mut_obj_add_strcpy(md, out, "command", cmd);
-        yyjson_mut_obj_add_str(md, out, "driver", "acp");
+        const char *drv = yc_jstr(e, "driver");   /* its protocol: ACP, or Claude Code's or Codex's own */
+        yyjson_mut_obj_add_str(md, out, "driver", drv && (!strcmp(drv, "claude") || !strcmp(drv, "codex")) ? drv : "acp");
         if (!enabled) yyjson_mut_obj_add_bool(md, out, "enabled", false);
     }
     if (nargs) yyjson_mut_obj_add_val(md, out, "args", yyjson_val_mut_copy(md, yyjson_obj_get(e, "args")));

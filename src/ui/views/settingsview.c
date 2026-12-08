@@ -18,6 +18,7 @@
 #include "ui/res.h"
 #include "os/autostart.h"
 #include "os/daemon.h"
+#include <cui/cui_app.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -721,11 +722,23 @@ static void account_dialog(cui_ctx *ui) {
 }
 
 /* ---- an agent's settings: a built-in's switch, arguments added after its own and variables (agents.json's override);
- * a custom ACP agent's name and command as well (accounts.c yc_agent_entry_save) ---- */
+ * a custom agent's name, command and protocol as well (accounts.c yc_agent_entry_save): an ACP CLI, or Claude Code or
+ * Codex at a path of their own (another version, one not on PATH) on their own drivers ---- */
 
 #define AGENT_ICON_W 28   /* kit_icon_button's width (CUI_SIZE_SM): a native row's empty settings column */
 
-static struct { bool open, builtin, enabled; char id[96], name[64], command[256], args[512], env[2048]; } AG;
+static struct { bool open, builtin, enabled; int proto; char id[96], name[64], command[256], args[512], env[2048]; } AG;
+
+/* the protocols a custom agent can speak (yc_agent's driver), what its command and arguments look like */
+static const char *const PROTO_DRIVER[] = { "acp", "claude", "codex" };
+static const char *const PROTO_CMD[] = { "kimi", "~/bin/claude", "/opt/codex/bin/codex" };
+static const char *const PROTO_ARGS_HINT[] = { "acp", "", "app-server" };
+static const char *const PROTO_ARGS[] = { "", "", "app-server" };   /* filled in: Codex's driver talks to its app-server */
+
+static int proto_of(const char *driver) {
+    for (int i = 0; i < 3; i++) if (driver && !strcmp(driver, PROTO_DRIVER[i])) return i;
+    return 0;
+}
 
 /* what each one can be given (their own documentation's variables): a hint in the empty field */
 static const struct { const char *id, *env; } AGENT_HINTS[] = {
@@ -743,12 +756,13 @@ static const char *env_hint(const char *id) {
     return "NAME=value\nKEY=${KEY}";
 }
 
-static void agent_edit(const ui_agent *a) {   /* NULL: a new ACP agent */
+static void agent_edit(const ui_agent *a) {   /* NULL: a new one (ACP until another protocol is picked) */
     memset(&AG, 0, sizeof AG);
     AG.open = true;
     AG.enabled = !a || !a->disabled;
     if (!a) return;
     AG.builtin = a->builtin;
+    AG.proto = proto_of(a->driver);
     yc_snprintf(AG.id, sizeof AG.id, "%s", a->id);
     yc_snprintf(AG.name, sizeof AG.name, "%s", a->name);
     yc_snprintf(AG.command, sizeof AG.command, "%s", a->cmd ? a->cmd : "");
@@ -758,11 +772,16 @@ static void agent_edit(const ui_agent *a) {   /* NULL: a new ACP agent */
 
 /* the dialog's fields (or a row's: its switch flipped) to agents.json: arguments split at spaces ("…" keeps one),
  * variables a NAME=value a line */
-static void agent_send(const char *id, bool builtin, bool enabled, const char *name, const char *command, const char *args, const char *env) {
+static void agent_send(const char *id, bool builtin, bool enabled, const char *name, const char *command, const char *driver,
+                       const char *args, const char *env) {
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *o = yyjson_mut_obj(d);
     if (id && *id) yyjson_mut_obj_add_strcpy(d, o, "id", id);
-    if (!builtin) { yyjson_mut_obj_add_strcpy(d, o, "name", name); yyjson_mut_obj_add_strcpy(d, o, "command", command); }
+    if (!builtin) {
+        yyjson_mut_obj_add_strcpy(d, o, "name", name);
+        yyjson_mut_obj_add_strcpy(d, o, "command", command);
+        yyjson_mut_obj_add_strcpy(d, o, "driver", driver && *driver ? driver : "acp");
+    }
     yyjson_mut_obj_add_bool(d, o, "enabled", enabled);
     yyjson_mut_val *av = yyjson_mut_arr(d);
     for (const char *c = args ? args : ""; *c; ) {
@@ -813,8 +832,23 @@ static void agent_dialog(cui_ctx *ui) {
                 f |= kit_input(ui, "agent-name", AG.name, sizeof AG.name, .framed = true, .autofocus = !AG.id[0], .placeholder = "Kimi CLI");
             }
             cui_column(ui, .width = CUI_FILL, .gap = 4) {
+                kit_text(ui, TR(settings_agent_protocol), .small = true, .tone = KIT_TONE_DIM);
+                const char *protos[] = { TR(settings_agent_proto_acp), TR(settings_agent_proto_claude), TR(settings_agent_proto_codex) };
+                int was = AG.proto;
+                if (kit_segmented(ui, "agent-proto", protos, 3, &AG.proto) && AG.proto != was && !strcmp(AG.args, PROTO_ARGS[was]))
+                    yc_snprintf(AG.args, sizeof AG.args, "%s", PROTO_ARGS[AG.proto]);   /* the arguments it needs, unless changed */
+            }
+            cui_column(ui, .width = CUI_FILL, .gap = 4) {
                 kit_text(ui, TR(settings_agent_command), .small = true, .tone = KIT_TONE_DIM);
-                f |= kit_input(ui, "agent-command", AG.command, sizeof AG.command, .framed = true, .placeholder = "kimi");
+                cui_row(ui, .width = CUI_FILL, .gap = 6, .align = CUI_ALIGN_CENTER) {
+                    f |= kit_input(ui, "agent-command", AG.command, sizeof AG.command, .framed = true, .placeholder = PROTO_CMD[AG.proto]);
+                    if (kit_button(ui, "agent-browse", TR(settings_agent_browse), KIT_BUTTON_NEUTRAL, true)) {
+                        char path[sizeof AG.command];
+                        if (cui_app_file_dialog(NULL, &(cui_file_dialog_opts){ .kind = CUI_FILE_OPEN, .title = TR(settings_agent_command) }, path, sizeof path))
+                            yc_snprintf(AG.command, sizeof AG.command, "%s", path);
+                    }
+                }
+                kit_text(ui, TR(settings_agent_command_desc), .small = true, .tone = KIT_TONE_DIM);
             }
         } else {
             cui_column(ui, .width = CUI_FILL, .gap = 4) {
@@ -825,7 +859,7 @@ static void agent_dialog(cui_ctx *ui) {
         }
         cui_column(ui, .width = CUI_FILL, .gap = 4) {
             kit_text(ui, AG.builtin ? TR(settings_agent_args_more) : TR(settings_agent_args), .small = true, .tone = KIT_TONE_DIM);
-            f |= kit_input(ui, "agent-args", AG.args, sizeof AG.args, .framed = true, .placeholder = AG.builtin ? "--model …" : "acp");
+            f |= kit_input(ui, "agent-args", AG.args, sizeof AG.args, .framed = true, .placeholder = AG.builtin ? "--model …" : PROTO_ARGS_HINT[AG.proto]);
         }
         cui_column(ui, .width = CUI_FILL, .gap = 4) {
             kit_text(ui, TR(settings_agent_env), .small = true, .tone = KIT_TONE_DIM);
@@ -838,7 +872,7 @@ static void agent_dialog(cui_ctx *ui) {
             if (kit_button(ui, "agent-cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) AG.open = false;
             bool ok = AG.builtin || (AG.name[0] && AG.command[0]);
             if ((kit_button(ui, "agent-save", TR(provider_save), KIT_BUTTON_PRIMARY, ok) || (f & CUI_SUBMITTED)) && ok) {
-                agent_send(AG.id, AG.builtin, AG.enabled, AG.name, AG.command, AG.args, AG.env);
+                agent_send(AG.id, AG.builtin, AG.enabled, AG.name, AG.command, PROTO_DRIVER[AG.proto], AG.args, AG.env);
                 AG.open = false;
             }
         }
@@ -847,12 +881,12 @@ static void agent_dialog(cui_ctx *ui) {
 }
 
 void ui_agent_test_edit(const char *id) { agent_edit(id ? model_agent(id) : NULL); }
-void ui_agent_test_new(const char *name, const char *command, const char *args) {
-    agent_send(NULL, false, true, name, command, args, NULL);
+void ui_agent_test_new(const char *name, const char *command, const char *driver, const char *args) {
+    agent_send(NULL, false, true, name, command, driver, args, NULL);
 }
 void ui_agent_test_switch(const char *id) {
     const ui_agent *a = model_agent(id);
-    if (a) agent_send(a->id, a->builtin, a->disabled, a->name, a->cmd, a->args_text, a->env_text);
+    if (a) agent_send(a->id, a->builtin, a->disabled, a->name, a->cmd, a->driver, a->args_text, a->env_text);
 }
 
 /* one of the catalog's rows: its name, what it is, copy its login, its settings, remove it (a custom one), whether it
@@ -865,7 +899,7 @@ static void agent_row(cui_ctx *ui, int i) {
     kit_setting_begin_ex(ui, "agent", a->name, &(kit_setting_opts){ .description = desc });
     char login[400];
     if (!a->disabled && login_command(a, login, sizeof login)) copy_button(ui, login);
-    bool native = a->driver && (!strcmp(a->driver, "claude") || !strcmp(a->driver, "codex"));
+    bool native = a->builtin && a->driver && (!strcmp(a->driver, "claude") || !strcmp(a->driver, "codex"));   /* (one you added on their protocol: its own settings) */
     if (a->user && !a->builtin && kit_icon_button(ui, CUI_ICON_TRASH_2, TR(settings_agent_delete))) ui_cmd(CMD_AGENT_ACCOUNT, 0, 0, a->id, NULL, 0, 0);
     const char *state = a->disabled ? TR(settings_agent_off) : a->available ? TR(settings_agent_available)
                       : a->missing ? TRS(settings_agent_needs, TS("name", a->missing)) : TR(settings_agent_missing);
@@ -873,7 +907,7 @@ static void agent_row(cui_ctx *ui, int i) {
     /* the settings in a column of their own (the same place on every row; the native ones have theirs on the Accounts page) */
     if (native) cui_box(ui, .width = CUI_PX(AGENT_ICON_W), .height = CUI_PX(1)) {}
     else if (kit_icon_button(ui, CUI_ICON_SLIDERS_HORIZONTAL, TR(settings_agent_settings))) agent_edit(a);
-    if (kit_switch(ui, "agent-on", !a->disabled)) agent_send(a->id, a->builtin, a->disabled, a->name, a->cmd, a->args_text, a->env_text);
+    if (kit_switch(ui, "agent-on", !a->disabled)) agent_send(a->id, a->builtin, a->disabled, a->name, a->cmd, a->driver, a->args_text, a->env_text);
     kit_setting_end(ui);
     cui_pop_id(ui);
 }
