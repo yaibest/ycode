@@ -30,7 +30,7 @@
 
 ## 按 token 配色、用户的语言文件（Y1–Y6，2026-12-08）
 
-设计在 `docs/design/editor/custom-syntax.md`。
+设计在 `docs/design/editor/custom-syntax.md`；写语言文件的人看 `docs/language-files.md`（每个字段的效果、例子、排查）。
 
 - **按 token 配色**（Y1）：主题文件可以写 `"tokens": { "variable": "#…", "tag": "#…" }`，名字是词法器 21 种 token 的名字（`theme.h` 的 `YC_TOKEN_COLORS`，顺序同 `yc_tok_kind`），没写的回落到 `syntax` 的 9 个槽（`yc_palette_build` 算出 `yc_palette.tok[]`，映射同 Winc 的 `Palette::token`）。编辑器（`token_color`）和 CUI 的着色（`syncolor.c`）都取 `tok[]`。CUI 的 `cui_syntax_kind` 在原来 10 种后面加了 12 种细分（`CUI_SYNTAX_BUILTIN` … `WARNING`，`cui_theme.syntax[CUI_SYNTAX_SLOTS]`，没设色的取它细分的那种的颜色），ycode 的 21 种 token 一种对一种。唯一看得见的变化：预览、diff、代码块里的 warning（日志的 WARN）从数字色改成警告色，和编辑器一致。
 - **语言文件**（Y2）：数据目录 `syntaxes/*.json`，一个文件一种语言，字段就是 `yc_language` 的成员名（`syntax/langfile.c` 开头有例子和全部规则）。三种写法：只改文件关联（`{"id":"html","merge":true,"extensions":["+","tpl"]}`）、`merge` 修改内置语言（id 不变，lint、大纲照常）、用 `base` 继承内置语言写新语言（不写 base 就从纯文本起步；新语言不继承 base 的扩展名和文件名）。列表默认整个替换，第一项 `"+"` 追加、`"-"` 删除。和 Embedded、Markdown 相关的字段（`markdown`、`markup`、`script_tags`、`stylesheet`、`block_scalars`、`percent_literals`）只能继承。未知字段、空的分隔符、字母做转义字符、超过 24 个字符或带空格的关键字都直接报错，不留给词法器。允许注释和末尾逗号。`ignore_case` 的语言关键字在加载时转小写。

@@ -271,12 +271,17 @@ static void set_field(ctx *c, yc_language *L, const field *f, yyjson_val *v) {
     }
     case F_STR: {
         if (yyjson_is_null(v)) { *(const char **)at = !strcmp(f->key, "indent_unit") ? "    " : NULL; return; }
-        const char *s = delim(c, f->key, v, DELIM_MAX);
-        if (!s) return;
-        if (!strcmp(f->key, "indent_unit")) {
-            for (const char *p = s; *p; p++) if (*p != ' ' && *p != '\t') { fail(c, YC_SYNF_VALUE, f->key, s, strlen(s)); return; }
+        if (!strcmp(f->key, "indent_unit")) {   /* white space only: not a delimiter */
+            if (!yyjson_is_str(v)) { fail(c, YC_SYNF_TYPE, f->key, NULL, 0); return; }
+            const char *u = yyjson_get_str(v);
+            size_t n = yyjson_get_len(v);
+            if (!n || n > DELIM_MAX) { fail(c, n ? YC_SYNF_TOO_LONG : YC_SYNF_EMPTY, f->key, NULL, 0); return; }
+            for (size_t i = 0; i < n; i++) if (u[i] != ' ' && u[i] != '\t') { fail(c, YC_SYNF_VALUE, f->key, u, n); return; }
+            *(const char **)at = mem_str(c->set, u, n);
+            return;
         }
-        *(const char **)at = s;
+        const char *s = delim(c, f->key, v, DELIM_MAX);
+        if (s) *(const char **)at = s;
         return;
     }
     case F_CHAR: {

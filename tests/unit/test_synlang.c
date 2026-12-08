@@ -34,7 +34,7 @@ static void files_make_a_set(void) {
          "  \"keywords\": [\"rule\", \"when\"], \"line_comments\": [\"#\"], }"),
         "{ \"id\": \"python\", \"merge\": true, \"keywords\": [\"+\", \"struct\"], \"builtins\": [\"-\", \"print\"] }",
         "{ \"id\": \"html\", \"merge\": true, \"extensions\": [\"+\", \"tpl\"] }",
-        "{ \"id\": \"loud\", \"ignore_case\": true, \"keywords\": [\"SELECT\"], \"file_names\": [\"Loudfile\"] }",
+        "{ \"id\": \"loud\", \"ignore_case\": true, \"keywords\": [\"SELECT\"], \"file_names\": [\"Loudfile\"], \"indent_unit\": \"  \" }",
     };
     yc_syn_report rep;
     yc_syn_set *s = build(files, 4, &rep);
@@ -60,6 +60,7 @@ static void files_make_a_set(void) {
 
     const yc_language *loud = yc_syn_set_detect(s, "Loudfile", NULL);
     CHECK(loud && in_list(loud->keywords, "select") && kind_at(loud, "SeLeCt 1", 0, 6, NULL) == YC_TOK_KEYWORD);
+    CHECK(loud && !strcmp(loud->indent_unit, "  "));   /* white space: not refused as a delimiter would be */
 
     /* fences find the set's languages: a Markdown block of the new one is colored */
     const yc_language *md = yc_syn_set_find(s, "markdown");

@@ -227,8 +227,8 @@ void yc_syntaxes_stats(yc_buf *b) {
 /* ---- CMD_SYNTAX: a sample file (a name and an id not taken), or the folder shown ---- */
 
 static const char SAMPLE[] =
-    "// A language of your own: saved, it is used at once. Its fields are listed in\n"
-    "// docs/design/editor/custom-syntax.md. \"merge\": true with a built-in language's id changes that one instead,\n"
+    "// A language of your own: saved, it is used at once. Its fields are listed in ycode's\n"
+    "// docs/language-files.md. \"merge\": true with a built-in language's id changes that one instead,\n"
     "// e.g. { \"id\": \"html\", \"merge\": true, \"extensions\": [\"+\", \"tpl\"] }.\n"
     "{\n"
     "  \"id\": \"%s\",\n"
