@@ -640,7 +640,11 @@ void ui_accounts_page(cui_ctx *ui) {
                 models_line(a, models, sizeof models);
                 char url[200];
                 short_path(a->url, url, sizeof url);
-                yc_snprintf(desc, sizeof desc, "%s%s%s%s%s", url, a->key_hint ? " \xc2\xb7 " : "", a->key_hint ? a->key_hint : "", models[0] ? "\n" : "", models);
+                const char *quota = ui_quota_summary(a->id);   /* batch 13: its plan or balance, a line */
+                char qline[160] = "";
+                if (quota[0]) TRF(qline, sizeof qline, provider_quota_line, TS("text", quota));
+                yc_snprintf(desc, sizeof desc, "%s%s%s%s%s%s%s", url, a->key_hint ? " \xc2\xb7 " : "", a->key_hint ? a->key_hint : "", models[0] ? "\n" : "", models,
+                            qline[0] ? "\n" : "", qline);
                 kit_setting_begin_ex(ui, "provider", label, &(kit_setting_opts){ .description = desc });
                 if (kit_icon_button(ui, CUI_ICON_PENCIL, TR(settings_provider_edit))) ui_provider_open(a->id);
                 if (kit_icon_button(ui, CUI_ICON_TRASH_2, TR(settings_provider_remove))) ui_cmd(CMD_AGENT_ACCOUNT, 0, 0, a->id, NULL, 0, 0);

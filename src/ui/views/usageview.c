@@ -14,6 +14,7 @@
 #include <math.h>
 #include <yyjson.h>
 
+#define USAGE_WAITING 64   /* accounts listed as not reported yet; past them not shown (a person has a few) */
 #define USAGE_WINDOWS 8      /* a driver gives at most 8 (drv_claude.c); past them not shown */
 #define USAGE_BAR_W 160.0f
 #define SERIES 9             /* groups drawn apart, "the rest" included (uquery.c's SERIES_GROUPS + 1) */
@@ -505,9 +506,20 @@ static void statistics(cui_ctx *ui) {
 
 /* ---- quota ---- */
 
+void ui_quota_money(double amount, const char *currency, char *out, size_t cap) {
+    const char *c = currency ? currency : "USD";
+    if (!strcmp(c, "CNY")) yc_snprintf(out, cap, "\xc2\xa5%.2f", amount);
+    else if (!strcmp(c, "USD")) yc_snprintf(out, cap, "$%.2f", amount);
+    else yc_snprintf(out, cap, "%.2f %s", amount, c);
+}
+
 static void window_name(const char *name, char *out, size_t cap) {
     if (!strcmp(name, "5h")) yc_snprintf(out, cap, "%s", TR(usage_window_5h));
     else if (!strcmp(name, "week")) yc_snprintf(out, cap, "%s", TR(usage_window_week));
+    else if (!strcmp(name, "day")) yc_snprintf(out, cap, "%s", TR(usage_window_day));
+    else if (!strcmp(name, "month")) yc_snprintf(out, cap, "%s", TR(usage_window_month));
+    else if (!strcmp(name, "mcp")) yc_snprintf(out, cap, "%s", TR(usage_window_mcp));
+    else if (!strcmp(name, "quota") || !strcmp(name, "limit") || !strcmp(name, "used") || !strcmp(name, "plan")) yc_snprintf(out, cap, "%s", TR(usage_window_quota));
     else TRF(out, cap, usage_window_other, TS("name", name));
 }
 
@@ -526,53 +538,129 @@ static void reset_text(long long resets, char *out, size_t cap) {   /* "Resets i
     else TRF(out, cap, usage_resets_minutes, TN("m", (int)((left + 59) / 60)), TS("at", clock));
 }
 
-static int shown_agents, shown_windows;   /* self test */
+static int shown_agents, shown_windows, shown_balances;   /* self test */
+static int shown_auth, shown_transient;
 void ui_usage_test(int *agents, int *windows) { *agents = shown_agents; *windows = shown_windows; }
+void ui_usage_test_quota(int *agents, int *windows, int *balances, int *auth, int *transient) { *agents = shown_agents; *windows = shown_windows; *balances = shown_balances; *auth = shown_auth; *transient = shown_transient; }
+
+static void amount_text(double v, const char *unit, char *out, size_t cap) {
+    if (!unit || !strcmp(unit, "percent")) yc_snprintf(out, cap, "%.0f%%", v);
+    else if (!strcmp(unit, "USD") || !strcmp(unit, "CNY")) ui_quota_money(v, unit, out, cap);
+    else if (v >= 1000) kit_count_text(out, cap, (long long)v);
+    else yc_snprintf(out, cap, "%.0f", v);
+}
 
 static void window_row(cui_ctx *ui, yyjson_val *w, int k) {
-    int used = (int)yyjson_get_int(yyjson_obj_get(w, "used"));
-    char title[64], desc[96], pct[16];
+    double pct = yyjson_get_num(yyjson_obj_get(w, "used_pct")), used = yyjson_get_num(yyjson_obj_get(w, "used")), limit = yyjson_get_num(yyjson_obj_get(w, "limit"));
+    const char *unit = yyjson_get_str(yyjson_obj_get(w, "unit"));
+    char title[64], desc[96], right[64];
     window_name(yyjson_get_str(yyjson_obj_get(w, "name")), title, sizeof title);
     reset_text((long long)yyjson_get_sint(yyjson_obj_get(w, "resets")), desc, sizeof desc);
-    yc_snprintf(pct, sizeof pct, "%d%%", used);
+    if (used >= 0 && limit > 0 && unit && strcmp(unit, "percent")) {   /* "$3.20 / $20.00" */
+        char a[32], b[32];
+        amount_text(used, unit, a, sizeof a);
+        amount_text(limit, unit, b, sizeof b);
+        yc_snprintf(right, sizeof right, "%s / %s", a, b);
+    } else if (pct >= 0) yc_snprintf(right, sizeof right, "%.0f%%", pct);
+    else amount_text(used, unit, right, sizeof right);   /* spent, no limit */
     cui_push_id_int(ui, k);
     kit_setting_begin_ex(ui, "window", title, &(kit_setting_opts){ .description = desc[0] ? desc : NULL });
     cui_row(ui, .gap = 10, .align = CUI_ALIGN_CENTER) {
-        kit_meter(ui, "bar", (float)used / 100.0f, USAGE_BAR_W);
-        kit_text(ui, pct, .small = true, .mono = true, .nowrap = true, .tone = used >= KIT_METER_WARN * 100 ? KIT_TONE_WARNING : KIT_TONE_TEXT);
+        if (pct >= 0) kit_meter(ui, "bar", (float)pct / 100.0f, USAGE_BAR_W);
+        kit_text(ui, right, .small = true, .mono = true, .nowrap = true, .tone = pct >= KIT_METER_WARN * 100 ? KIT_TONE_WARNING : KIT_TONE_TEXT);
     }
     kit_setting_end(ui);
     cui_pop_id(ui);
 }
 
-#define USAGE_WAITING 64   /* agents listed as not reported yet; past them not shown (a person has a few) */
-static void quota(cui_ctx *ui) {
-    shown_agents = shown_windows = 0;
-    int waiting[USAGE_WAITING], nwaiting = 0;
-    kit_text(ui, TR(usage_about), .small = true, .tone = KIT_TONE_DIM, .fill = true);
-    cui_gap(ui, 12);
-    for (int a = 0; a < M.nagents; a++) {
-        const ui_agent *ag = &M.agents[a];
-        if (!ag->driver || (strcmp(ag->driver, "claude") && strcmp(ag->driver, "codex")) || ag->disabled || !ag->available) continue;
-        char key[96];
-        yc_snprintf(key, sizeof key, "limits:%s", ag->id);
-        const ui_res *r = ui_res_use((yc_rkey){ RK_AGENTOPTS, 0, 0, key }, YC_PRIO_VISIBLE);
-        shown_agents++;
-        yyjson_doc *d = r && r->state == RS_READY && r->blob && r->n ? yyjson_read(r->blob, r->n, 0) : NULL;
+static void error_line(cui_ctx *ui, yyjson_val *er, int64_t at) {
+    const char *kind = yyjson_get_str(yyjson_obj_get(er, "kind")), *text = yyjson_get_str(yyjson_obj_get(er, "text"));
+    char line[320], when[32] = "";
+    if (at > 0) { struct tm tm; yc_localtime(at, &tm); strftime(when, sizeof when, "%m-%d %H:%M", &tm); }
+    if (!kind) return;
+    shown_auth += !strcmp(kind, "auth");
+    shown_transient += !strcmp(kind, "transient");
+    if (!strcmp(kind, "auth")) TRF(line, sizeof line, usage_quota_auth, TS("text", text ? text : ""));
+    else if (!strcmp(kind, "unsupported")) TRF(line, sizeof line, usage_quota_unsupported);
+    else if (!strcmp(kind, "need_cred")) TRF(line, sizeof line, usage_quota_need_cred, TS("text", text ? text : ""));
+    else if (!strcmp(kind, "shape")) TRF(line, sizeof line, usage_quota_shape, TS("text", text ? text : ""));
+    else if (when[0]) TRF(line, sizeof line, usage_quota_stale, TS("at", when), TS("text", text ? text : ""));
+    else TRF(line, sizeof line, usage_quota_failed, TS("text", text ? text : ""));
+    kit_section_note(ui, line);
+}
+
+/* a profile's section: its plan's windows, its balance, when it ends; why there is nothing */
+static bool profile_quota(cui_ctx *ui, const ui_agent *ag, int a, bool *waiting) {
+    const ui_res *r = ui_res_use((yc_rkey){ RK_QUOTA, 0, 0, ag->id }, YC_PRIO_VISIBLE);
+    yyjson_doc *d = r->blob && r->n ? yyjson_read(r->blob, r->n, 0) : NULL;   /* (a few profiles: parsed as drawn) */
+    yyjson_val *o = yyjson_doc_get_root(d);
+    const char *source = yyjson_get_str(yyjson_obj_get(o, "source"));
+    if (!d || (source && !strcmp(source, "none"))) { yyjson_doc_free(d); return false; }
+    if (yyjson_get_bool(yyjson_obj_get(o, "waiting"))) { yyjson_doc_free(d); *waiting = true; return false; }   /* (together, after) */
+    char title[160];
+    const char *plan = yyjson_get_str(yyjson_obj_get(o, "plan"));
+    yc_snprintf(title, sizeof title, "%s%s%s", ag->name ? ag->name : ag->id, plan ? " \xc2\xb7 " : "", plan ? plan : "");
+    cui_push_id_int(ui, a);
+    kit_section(ui, title) {
+        int rows = 0;
         size_t i, n;
         yyjson_val *w;
-        int rows = 0;
-        yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, w) {
-            if (!yyjson_get_str(yyjson_obj_get(w, "name")) || rows >= USAGE_WINDOWS) continue;
-            if (!rows) { cui_push_id_int(ui, a); kit_section_begin(ui, ag->name ? ag->name : ag->id); }
-            window_row(ui, w, rows++);
-        }
-        yyjson_doc_free(d);
-        if (rows) { kit_section_end(ui); cui_pop_id(ui); cui_gap(ui, 16); }
-        else if (nwaiting < USAGE_WAITING) waiting[nwaiting++] = a;
+        yyjson_arr_foreach(yyjson_obj_get(o, "windows"), i, n, w) { if (rows < USAGE_WINDOWS) window_row(ui, w, rows++); }
         shown_windows += rows;
+        yyjson_arr_foreach(yyjson_obj_get(o, "balance"), i, n, w) {
+            const char *kind = yyjson_get_str(yyjson_obj_get(w, "kind"));
+            char amount[48];
+            ui_quota_money(yyjson_get_num(yyjson_obj_get(w, "amount")), yyjson_get_str(yyjson_obj_get(w, "currency")), amount, sizeof amount);
+            cui_push_id_int(ui, 100 + (int)i);
+            kit_setting_begin_ex(ui, "balance", kind && !strcmp(kind, "voucher") ? TR(usage_balance_voucher) : kind && !strcmp(kind, "wallet") ? TR(usage_balance_wallet)
+                                                : kind && !strcmp(kind, "quota") ? TR(usage_balance_quota) : TR(usage_balance), &(kit_setting_opts){ 0 });
+            kit_text(ui, amount, .mono = true, .nowrap = true);
+            kit_setting_end(ui);
+            cui_pop_id(ui);
+            rows++;
+            shown_balances++;
+        }
+        int64_t expires = yyjson_get_sint(yyjson_obj_get(o, "expires"));
+        if (expires > 0) {
+            char when[32];
+            struct tm tm;
+            yc_localtime(expires, &tm);
+            strftime(when, sizeof when, "%Y-%m-%d", &tm);
+            kit_setting_begin_ex(ui, "expires", TR(usage_expires), &(kit_setting_opts){ 0 });
+            kit_text(ui, when, .small = true, .nowrap = true, .tone = KIT_TONE_MUTED);
+            kit_setting_end(ui);
+            rows++;
+        }
+        yyjson_val *er = yyjson_obj_get(o, "error");
+        if (yyjson_get_bool(yyjson_obj_get(o, "asking")) && !rows) kit_skeleton(ui, "quota-skel", 2, 28, 14, KIT_AT_ONCE(r->loading_since));
+        else if (!rows && !er) kit_setting_empty(ui, TR(usage_quota_empty));
+        if (er) error_line(ui, er, yyjson_get_sint(yyjson_obj_get(o, "at")));
+        else if (source && !strcmp(source, "session") && rows) kit_section_note(ui, TR(usage_about));
     }
-    if (nwaiting) {
+    cui_pop_id(ui);
+    cui_gap(ui, 16);
+    yyjson_doc_free(d);
+    return true;
+}
+
+static void quota(cui_ctx *ui) {
+    shown_agents = shown_windows = shown_balances = shown_auth = shown_transient = 0;
+    cui_row(ui, .width = CUI_FILL, .align = CUI_ALIGN_CENTER, .gap = 8) {
+        kit_text(ui, TR(usage_quota_about), .small = true, .tone = KIT_TONE_DIM, .fill = true);
+        if (kit_button(ui, "quota-refresh", TR(usage_quota_refresh), KIT_BUTTON_GHOST, true)) ui_cmd(CMD_QUOTA, 0, 0, "", NULL, 0, 0);
+    }
+    cui_gap(ui, 12);
+    int waiting[USAGE_WAITING], nwaiting = 0;
+    for (int pass = 0; pass < 2; pass++)   /* the CLIs' own accounts first, then the providers */
+        for (int a = 0; a < M.nagents; a++) {
+            const ui_agent *ag = &M.agents[a];
+            if (ag->disabled || (pass == 0) != !ag->url) continue;
+            if (!ag->url && (!ag->available || !ag->driver || (strcmp(ag->driver, "claude") && strcmp(ag->driver, "codex")))) continue;
+            bool wait = false;
+            if (profile_quota(ui, ag, a, &wait)) shown_agents++;
+            else if (wait && nwaiting < USAGE_WAITING) waiting[nwaiting++] = a;
+        }
+    if (nwaiting) {   /* the accounts whose sessions said nothing yet: a row each in one section, why under it once */
         kit_section(ui, TR(usage_group_waiting)) {
             for (int k = 0; k < nwaiting; k++) {
                 const ui_agent *ag = &M.agents[waiting[k]];
@@ -582,11 +670,49 @@ static void quota(cui_ctx *ui) {
                 kit_setting_end(ui);
                 cui_pop_id(ui);
             }
+            kit_section_note(ui, TR(usage_waiting_note));
         }
-        cui_gap(ui, 6);
-        kit_text(ui, TR(usage_waiting_note), .small = true, .tone = KIT_TONE_DIM, .fill = true);
+        shown_agents += nwaiting;
     }
     if (!shown_agents) kit_section(ui, NULL) { kit_setting_empty(ui, TR(usage_no_agents)); }
+}
+
+/* a profile's quota in a few words ("5h 20% · Weekly 85%", "¥86.20"), for the provider cards; "" none. Made again only
+ * when its answer's version changes (a small table of the profiles shown) */
+#define SUMMARY_CACHE 32
+const char *ui_quota_summary(const char *agent) {
+    static struct { char id[96]; uint64_t ver; char text[96]; } cache[SUMMARY_CACHE];
+    static int next;
+    const ui_res *r = ui_res_use((yc_rkey){ RK_QUOTA, 0, 0, (char *)agent }, YC_PRIO_PREFETCH);
+    for (int i = 0; i < SUMMARY_CACHE; i++)
+        if (cache[i].ver && cache[i].ver == r->ver && !strcmp(cache[i].id, agent)) return cache[i].text;
+    if (!r->ver || !r->blob) return "";
+    int k = next;
+    next = (next + 1) % SUMMARY_CACHE;
+    yc_snprintf(cache[k].id, sizeof cache[k].id, "%s", agent);
+    cache[k].ver = r->ver;
+    cache[k].text[0] = 0;
+    yyjson_doc *d = yyjson_read(r->blob, r->n, 0);
+    yyjson_val *o = yyjson_doc_get_root(d), *w;
+    size_t i, n, at = 0;
+    char *out = cache[k].text;
+    size_t cap = sizeof cache[k].text;
+    yyjson_arr_foreach(yyjson_obj_get(o, "windows"), i, n, w) {
+        double pct = yyjson_get_num(yyjson_obj_get(w, "used_pct"));
+        const char *name = yyjson_get_str(yyjson_obj_get(w, "name"));
+        if (pct < 0 || !name || i >= 3 || at >= cap) continue;
+        char nm[48];
+        window_name(name, nm, sizeof nm);
+        at += (size_t)yc_snprintf(out + at, cap - at, "%s%s %.0f%%", at ? " \xc2\xb7 " : "", nm, pct);
+    }
+    yyjson_val *b0 = yyjson_arr_get(yyjson_obj_get(o, "balance"), 0);
+    if (b0 && at < cap) {
+        char m[48];
+        ui_quota_money(yyjson_get_num(yyjson_obj_get(b0, "amount")), yyjson_get_str(yyjson_obj_get(b0, "currency")), m, sizeof m);
+        yc_snprintf(out + at, cap - at, "%s%s", at ? " \xc2\xb7 " : "", m);
+    }
+    yyjson_doc_free(d);
+    return out;
 }
 
 /* ---- the page ---- */

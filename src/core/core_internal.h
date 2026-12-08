@@ -72,6 +72,8 @@
  *     udb.c           usage.db: cursors, hourly sums, names, the dedupe ledger; prices of a request
  *     uindex.c        which files and when; the scan and the batches on the pool; RK_USAGE's extra
  *     uquery.c        RK_USAGE, RK_USAGE_HEAT from the sums
+ *     qparse.c        a provider's quota or balance answer read into one shape; which way to ask a base URL (pure: fuzz_quota)
+ *     quota.c         RK_QUOTA: asking (NET lane), keeping, backing off, the last answers in usage.db; a session's own limits
  *   term/             shells
  *     termhost.c      a root's shells (up to YC_TERMS, the terminal panel's tabs), each on a PTY; shared by its threads
  *     runconfig.c     a project's run configurations: .ycode/run.json, or commands recognized from its files
@@ -622,6 +624,9 @@ typedef struct {
     char *wire;                   /* Codex: "responses" (default) or "chat", the API it speaks to the provider */
     char *models_url;             /* where the provider lists its models, NULL: derived from url (providers.c) */
     char *provider;               /* whose API it is ("DeepSeek", the preset it was made from), NULL: the window guesses by url */
+    char *quota;                  /* batch 13 (usage.md Q8): how its quota is asked, agents.json's "quota" object as JSON
+                                   * ({kind, path, method, header, body, fields, unit, scale}); NULL: by its URL */
+    char *quota_cred;             /* another credential its quota needs (Volcengine's AK/SK; new-api's access token), as written */
     bool user;                    /* from agents.json */
     bool disabled;                /* switched off (agents.json's {"id", "enabled": false}): not offered, not available */
     bool builtin;                 /* one of agents.c's own, maybe with an override in agents.json (its switch, args, env) */
@@ -770,6 +775,8 @@ char *yc_key_hint(const char *key);              /* "••••abcd", or a ${N
 void yc_provider_models(int64_t seq, const char *url, const char *key, const char *agent, const char *models_url);
 void yc_provider_sweep(void);
 int yc_curl_get(const char *cfg, const char *url, const char *key, char **out, size_t *body, char **err);   /* providers.c: on the pool */
+int yc_curl_req(const char *cfg, const char *url, const char *key, const char *method, const char *const *headers, const char *data,
+                char **out, size_t *body, char **err);   /* the same with a method, its own headers, a body */
 void yc_agent_auth(const char *agent, int op, const char *arg, const char *key);   /* CMD_AGENT_AUTH (login.c) */                    /* at start: curl config files left behind */
 char *yc_models_parse(const char *json, size_t len);   /* any API's list of models as [{value, name}], NULL none */
 int yc_models_urls(const char *base, const char *models_url, char **out, int max);   /* where a list may be */

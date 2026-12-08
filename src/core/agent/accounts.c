@@ -81,6 +81,11 @@ static void account_work(void *u) {
             yyjson_mut_obj_remove_key(e, "key");
             yyjson_mut_obj_add_strcpy(md, e, "key", yc_jstr(replaced, "key"));
         }
+        /* batch 13: how its quota is asked, and its other credential: kept when the window did not send them */
+        static const char *const KEEP[] = { "quota", "quota_cred" };
+        for (size_t q = 0; q < sizeof KEEP / sizeof KEEP[0] && replaced; q++)
+            if (!yyjson_mut_obj_get(e, KEEP[q]) && yyjson_obj_get(replaced, KEEP[q]))
+                yyjson_mut_obj_add(e, yyjson_mut_strcpy(md, KEEP[q]), yyjson_val_mut_copy(md, yyjson_obj_get(replaced, KEEP[q])));
         /* a variable sent back as the hint the window was given (a secret's): the value it had */
         yyjson_mut_val *env = yyjson_mut_obj_get(e, "env");
         yyjson_val *old_env = replaced ? yyjson_obj_get(replaced, "env") : NULL;

@@ -36,6 +36,9 @@ void yc_res_client_gone(int client);                                            
 void yc_res_invalidate(yc_rkey key);
 void yc_res_invalidate_root(int kind, int64_t root);   /* kind's key on that root (RK_NONE: every kind's) */
 void yc_res_invalidate_kind(int kind);                 /* every key of the kind, on any root */
+/* batch 13: fn(path, u) for each key of kind a client holds now (or let go of within YC_RES_LINGER): what to keep fresh
+ * (the quotas a view shows); fn must not subscribe or drop keys */
+int yc_res_watched(int kind, void (*fn)(const char *path, void *u), void *u);
 void yc_res_env_ready(void);   /* the login shell's environment came: what waited for it is computed */
 void yc_res_env_changed(void);   /* V11: the environment replaced by a different one: what runs programs computed again */
 uint64_t yc_res_epoch(void);
@@ -80,6 +83,7 @@ YC_RES_COMPUTE(yc_res_shells);       /* core/term/termhost.c: the shells install
 YC_RES_COMPUTE(yc_res_netimage);     /* core/fs/files.c (F10) */
 YC_RES_COMPUTE(yc_res_usage);        /* core/usage/uindex.c (batch 13): extra the index's (yc_usage_extra) */
 YC_RES_COMPUTE(yc_res_usage_heat);
+char *yc_res_quota_now(yc_rkey key, size_t *n, char **err);   /* core/usage/quota.c (batch 13): in memory, its fetch started when old */
 YC_RES_COMPUTE(yc_res_attachimage);  /* core/fs/files.c: an attachment's picture */
 YC_RES_COMPUTE(yc_res_storage);      /* core/git/storage.c (worktree step 6) */
 YC_RES_COMPUTE(yc_res_dirsize);       /* core/fs/themes.c (S6) */

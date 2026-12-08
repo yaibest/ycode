@@ -24,6 +24,22 @@
 - **过渡**：换范围或分组时旧的数字保留 150 ms，新的到了淡入；柱高按桶 `cui_animate_ease`；什么都没有时出骨架。
 - **自测** USAGESTATS（`tests/usage_logs.py` 造一个家目录：三种 CLI、一年、十几个模型、四十个项目，一个 Codex 文件压成 `.zst`），默认窗口和 900×700 各跑一次：卡片 5、周 7 根柱、热力图 371 天、年视图 53 根柱、按项目 40 行、页面不横向溢出；截图 `usage-stats`、`usage-stats-bottom`、`usage-stats-year`。
 
+## 额度：API 供应商和中转（第 3 步，2026-12-09）
+
+- **代码**：`core/usage/qparse.c`（纯函数，`fuzz_quota`）：按 base URL 的主机定查法（`yc_quota_kind_of`）、拼查询地址（`yc_quota_url`：只换路径，主机永远是 base URL 的；自定义映射的路径必须以 `/` 开头、不能有 `//`、换行和空格）、把各家的回答读成一种形状（`yc_quota_parse`）、把会话报告的窗口也读成这种形状（`yc_quota_from_limits`）。`core/usage/quota.c`：`RK_QUOTA`（键是档案 id，在 loop 上从内存立即算）、NET 车道去查、退避、存进 `usage.db` 的 `quota` 表。
+- **查法**：GLM（`open.bigmodel.cn`、`api.z.ai`）、MiniMax（`api.minimaxi.com`、`api.minimax.io`）、Kimi Code（`api.kimi.com`）、Moonshot（`api.moonshot.cn/.ai`，`.ai` 美元、`.cn` 人民币）、DeepSeek、OpenRouter、OpenCode Go；百炼、Anthropic、OpenAI 的官方地址是“不支持”，火山是“需要另外的凭据”（第 5 步）；别的主机当中转：依次试 sub2api `/v1/usage` → new-api `/api/usage/token/` → 老的 billing（两个请求），第一个形状对得上的记住（存在回答的 `kind` 里，重启后也直接用）。401 / 403 在探测时立刻停。
+- **档案的设置**（`agents.json`，手写；对话框里改还没做，见下）：`"quota": {"kind": "glm"}` 指定查法（mock 测试就是这样把 127.0.0.1 当成 GLM）；`"kind": "off"` 不查；`"kind": "custom"` 加 `path`、`method`（GET / POST）、`header`（`${KEY}` 换成档案的 key）、`body`、`fields`（JSON 指针：`remaining`、`total`、`used`、`used_pct`、`resets`、`plan`）、`unit`、`scale`。`quota_cred` 留给另外的凭据。设置窗口保存档案时，窗口没发来的 `quota`、`quota_cred` 保留原值（`accounts.c`）。
+- **刷新**：`RK_QUOTA` 被订阅时，没有回答或回答超过 180 秒就去查（这次先给现有的）；定时器每 30 秒看一遍正被订阅（或刚放下 30 秒内）的键（`res.c` 的 `yc_res_watched`），老了就查；“刷新”按钮发 `CMD_QUOTA`（每个档案 15 秒内只算一次）。一次查询 25 秒截止。
+- **出错**：401 / 403、不支持、缺凭据（包括 key 里 `${NAME}` 在环境里没有）是“持久”的：不再查，直到档案的 url、key、quota、quota_cred 变了；429、5xx、超时、没回答是“暂时”的：保留旧回答标 `stale`，等 1、2、4 … 分钟（最多 30 分钟）；形状不认识是 `shape`。界面上各有一句话，带供应商的原话。
+- **Claude Code / Codex 的订阅**：`RK_QUOTA` 给的是会话报告的窗口（`yc_ev_limits` 存的，来源 `session`），会话报告时 `yc_quota_session_said` 让它重算；还没报告过的是 `waiting`。第 4 步改成直接问 CLI。
+- **界面**：用量页的“额度”：每个档案一节（套餐名在标题里），窗口一行一个（百分比的画条；有用量和上限的写“$3.20 / $20.00”），余额、代金券、钱包、到期，出错的原因；还没报告的 CLI 账号合成一节。状态栏改读 `RK_QUOTA`（只有余额的档案显示余额）；设置 › 账号与供应商的卡片上每个档案多一行“额度：5h 20% · 每周 85%”（`ui_quota_summary`，按版本缓存）。
+- **计数**：`RK_STATS` 的 `quota` 一行（查了几次、失败几次、记着几个档案）。
+- **自测** QUOTA（`tests/mock_api.py` 加了各家的路径，按 key 决定回答：`test-key` 正常、`bad-key` 401、`busy-key` 429、`sub-key` 是 sub2api 的订阅）：六个档案（GLM、探测出 new-api 的中转、sub2api、被拒、太忙、自定义映射），断言窗口 6、余额 2、出现了 auth 和 transient 两种错误；截图 `usage-quota`、`usage-quota-bottom`。fuzz 抓到一处：GLM 的 `unit` 是个极大的数时转 `int` 溢出（UBSan），改成先截再转，输入留作种子。
+
+### 还没做（挪到第 5 步）
+
+- 供应商对话框里选“额度来源”（自动 / 指定 / 自定义映射 / 关）、填另外的凭据、“测试”按钮。现在手改 `agents.json`。
+
 ### 和设计不同的地方
 
 - **重复里留第一条，不留大的**（Q4 写的是“留 token 合计大的那条”）：按小时累加以后再换成大的要先减后加，代价不值。本机 Claude 日志里 7 万多次请求只有 5 次重复的数字不一样。

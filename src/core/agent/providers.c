@@ -39,7 +39,9 @@ static void cfg_str(yc_buf *b, const char *s) {
     yc_buf_puts(b, "\"\n");
 }
 
-static bool write_cfg(const char *path, const char *url, const char *key) {
+/* headers: NULL, or a NULL ended list sent instead of the key's two (a profile's own mapping: its header, its key in it);
+ * method NULL: GET; body: POST's, NULL none */
+static bool write_cfg_ex(const char *path, const char *url, const char *key, const char *method, const char *const *headers, const char *body) {
     yc_buf b = { 0 };
     yc_buf_puts(&b, "silent\nshow-error\nlocation\n");
     char *t = yc_printf("max-time = %d\n", MODELS_SECONDS);
@@ -47,7 +49,10 @@ static bool write_cfg(const char *path, const char *url, const char *key) {
     free(t);
     yc_buf_puts(&b, "write-out = \"\\n%{http_code}\"\nurl = ");
     cfg_str(&b, url);
-    if (key && *key) {
+    if (method && *method) { yc_buf_puts(&b, "request = "); cfg_str(&b, method); }
+    if (body) { yc_buf_puts(&b, "data-raw = "); cfg_str(&b, body); }
+    for (int i = 0; headers && headers[i]; i++) { yc_buf_puts(&b, "header = "); cfg_str(&b, headers[i]); }
+    if (!headers && key && *key) {
         char *h = yc_printf("Authorization: Bearer %s", key);
         yc_buf_puts(&b, "header = ");
         cfg_str(&b, h);
@@ -77,9 +82,15 @@ static bool write_cfg(const char *path, const char *url, const char *key) {
  * Returns the HTTP status (0: no answer), *out the whole output (the body, then a line with the status; NULL when
  * curl could not run), *err set to a reason when there is no answer. */
 int yc_curl_get(const char *cfg, const char *url, const char *key, char **out, size_t *body, char **err) {
+    return yc_curl_req(cfg, url, key, NULL, NULL, NULL, out, body, err);
+}
+
+/* yc_curl_get with a method, headers of its own (instead of the key's two) and a body (docs/design/product/usage.md Q8) */
+int yc_curl_req(const char *cfg, const char *url, const char *key, const char *method, const char *const *headers, const char *data,
+                char **out, size_t *body, char **err) {
     *out = NULL;
     *body = 0;
-    if (!write_cfg(cfg, url, key)) { yc_replace(err, YC_T("core-provider-tmp-failed")); return 0; }
+    if (!write_cfg_ex(cfg, url, key, method, headers, data)) { yc_replace(err, YC_T("core-provider-tmp-failed")); return 0; }
     char *argv[] = { "curl", "-K", (char *)cfg, NULL };
     int rc = yc_run(NULL, argv, NULL, out, MODELS_BODY_MAX);
     remove(cfg);

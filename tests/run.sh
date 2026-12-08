@@ -1556,6 +1556,36 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: agents once=1 off=1 on=1 added=1 kept=1 removed=1 proto=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    agents: each CLI once, switched off and on, an ACP agent and a Codex at its own path added and removed"
 else echo "FAIL  agents: each CLI once, switched off and on, an ACP agent and a Codex at its own path added and removed"; grep "selftest: agents\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+# batch 13 step 3: the providers' quotas against tests/mock_api.py (its quota paths by the key): six profiles of
+# mock-claude, the way by "quota.kind" (the mock is on 127.0.0.1, which no host table knows), one found by trying, one
+# by its own mapping; the key refused, the API busy (shot usage-quota)
+fresh
+run "base for the quotas"
+"$PY" -I "$ROOT/tests/mock_api.py" "$WORK/api-port2" & api_pid=$!
+for i in $(seq 1 50); do [ -s "$WORK/api-port2" ] && break; sleep 0.1; done
+"$PY" -I - "$WORK/data/agents.json" "$(cat "$WORK/api-port2")" <<'PYEOF'
+import json, sys
+path, port = sys.argv[1], sys.argv[2]
+a = json.load(open(path))
+base = "http://127.0.0.1:%s" % port
+def p(i, key, url="/api/anthropic", quota=None):
+    e = {"id": i, "name": i, "base": "mock-claude", "url": base + url, "key": key}
+    if quota: e["quota"] = quota
+    a.append(e)
+p("q-glm", "test-key", quota={"kind": "glm"})
+p("q-relay", "test-key", url="/v1")
+p("q-sub", "sub-key", url="/v1")
+p("q-bad", "bad-key", quota={"kind": "deepseek"})
+p("q-busy", "busy-key", quota={"kind": "deepseek"})
+p("q-own", "test-key", quota={"kind": "custom", "path": "/custom/balance", "header": "X-Token: ${KEY}", "fields": {"remaining": "/data/balance"}, "unit": "CNY"})
+json.dump(a, open(path, "w"))
+PYEOF
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_QUOTA=1 "$BIN" 2>&1)
+kill "$api_pid" 2>/dev/null; wait "$api_pid" 2>/dev/null
+if grep -q "selftest: quota agents=[6-9] windows=[6-9] balances=[2-9] auth=1 busy=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    quotas: GLM, a relay found, sub2api, a mapping of its own; a refused key, a busy API"
+else echo "FAIL  quotas"; grep "selftest: quota\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 ls "$WORK/data"/curl-*.cfg >/dev/null 2>&1 && { echo "FAIL  providers: a curl config (with a key) left behind"; fail=1; } || echo "ok    providers: no curl config left behind"
 # the CLIs' logins from the Accounts page (core/agent/login.c) on the mocks: an account folder of mock-claude (claude auth
 # status / login with a code / logout) and one of mock-codex (app-server account/read, login by ChatGPT, device code, key)

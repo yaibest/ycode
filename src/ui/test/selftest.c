@@ -2148,6 +2148,41 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.6;
             break;
         }
+        if (getenv("YCODE_SELFTEST_QUOTA") && yc_now() - S.step_t > 1.5) {
+            /* batch 13 step 3: the Usage page's quota over tests/mock_api.py (run.sh writes the profiles): GLM's windows, a
+             * relay found by trying (new-api), a sub2api subscription, a refused key, a busy one (429), a mapping of its own;
+             * the person's refresh (shot usage-quota) */
+            static int phase, agents, windows, balances, auth, busy;
+            static double at;
+            if (phase == 0) { ui_usage_page_part(1); ui_settings_open(SET_PAGE_USAGE); at = yc_now(); phase = 1; break; }
+            if (phase == 1) {
+                ui_usage_test_quota(&agents, &windows, &balances, &auth, &busy);
+                if (STILL_WAITING(agents < 6 || windows < 6 || balances < 2 || !auth || !busy, at, 20)) break;
+                if (yc_now() - at < 0.8) break;
+                shot("usage-quota");
+                phase = 10; break;
+            }
+            if (phase == 10) { if (S.shot_pending) break; ui_settings_test_scroll(5000); at = yc_now(); phase = 11; break; }
+            if (phase == 11) {
+                if (yc_now() - at < 0.6) break;
+                shot("usage-quota-bottom");
+                ui_cmd(CMD_QUOTA, 0, 0, "", NULL, 0, 0);   /* a refresh: answered again, nothing lost meanwhile */
+                at = yc_now();
+                phase = 2; break;
+            }
+            if (phase == 2) {
+                if (S.shot_pending || yc_now() - at < 1.5) break;
+                int a2, w2, b2, au2, bu2;
+                ui_usage_test_quota(&a2, &w2, &b2, &au2, &bu2);
+                windows = w2 < windows ? w2 : windows;
+                phase = 3; break;
+            }
+            ui_settings_test_close();
+            fprintf(stderr, "selftest: quota agents=%d windows=%d balances=%d auth=%d busy=%d\n", agents, windows, balances, auth, busy);
+            clear_env("YCODE_SELFTEST_QUOTA");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_USAGESTATS") && yc_now() - S.step_t > 1.5) {
             /* batch 13: the Usage page's statistics over tests/usage_logs.py's home (YCODE_IMPORT_HOME): the core indexed them
              * (YCODE_USAGE_DELAY_MS soon); a week's figures, bars, calendar and ranking (shot usage-stats), then a year by

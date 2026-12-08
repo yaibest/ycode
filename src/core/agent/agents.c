@@ -51,7 +51,7 @@ static void clear(void) {
         free(a->id); free(a->name); free(a->cmd); free(a->detail);
         for (int k = 0; k < 8 && a->args[k]; k++) free(a->args[k]);
         free(a->brand); free(a->base); free(a->home); free(a->models); free(a->continuation);
-        free(a->url); free(a->key); free(a->wire); free(a->models_url); free(a->provider);
+        free(a->url); free(a->key); free(a->wire); free(a->models_url); free(a->provider); free(a->quota); free(a->quota_cred);
         for (int k = 0; k < YC_AGENT_ENV && a->env[k]; k++) free(a->env[k]);
     }
     memset(g_agents, 0, sizeof g_agents);
@@ -148,6 +148,7 @@ static bool from_json(yc_agent *a, yyjson_val *o) {
         a->models = yc_strdup(base->models);
         a->url = yc_strdup(base->url); a->key = yc_strdup(base->key); a->wire = yc_strdup(base->wire); a->models_url = yc_strdup(base->models_url);
         a->provider = yc_strdup(base->provider);
+        a->quota = yc_strdup(base->quota); a->quota_cred = yc_strdup(base->quota_cred);
         for (int e = 0; e < YC_AGENT_ENV && base->env[e]; e++) a->env[e] = yc_strdup(base->env[e]);
     } else {   /* a CLI of its own: a name on PATH or a path ("~/" from the home folder), on any of the three protocols */
         a->cmd = expand_home(cmd);
@@ -167,6 +168,9 @@ static bool from_json(yc_agent *a, yyjson_val *o) {
     if (yc_jstr(o, "wire")) yc_replace(&a->wire, yc_jstr(o, "wire"));
     if (yc_jstr(o, "models_url") && *yc_jstr(o, "models_url")) yc_replace(&a->models_url, yc_jstr(o, "models_url"));
     if (yc_jstr(o, "provider") && *yc_jstr(o, "provider")) yc_replace(&a->provider, yc_jstr(o, "provider"));
+    yyjson_val *q = yyjson_obj_get(o, "quota");   /* batch 13: kept as written, read where it is used (usage/quota.c) */
+    if (yyjson_is_obj(q)) { char *t = yyjson_val_write(q, 0, NULL); if (t) { free(a->quota); a->quota = t; } }
+    if (yc_jstr(o, "quota_cred")) yc_replace(&a->quota_cred, yc_jstr(o, "quota_cred"));
     char *models = models_of(yyjson_obj_get(o, "models"));
     if (models) { free(a->models); a->models = models; }
     yyjson_val *env = yyjson_obj_get(o, "env"), *ek, *ev;

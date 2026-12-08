@@ -59,6 +59,7 @@ ycode_fuzz(fuzz_symbols fuzz_symbols.c ${PROJECT_SOURCE_DIR}/src/syntax/symbols.
 ycode_fuzz(fuzz_driver fuzz_driver.c)
 ycode_fuzz(fuzz_import fuzz_import.c)
 ycode_fuzz(fuzz_usage fuzz_usage.c)
+ycode_fuzz(fuzz_quota fuzz_quota.c)
 ycode_fuzz(fuzz_tooldetail fuzz_tooldetail.c)
 ycode_fuzz(fuzz_models fuzz_models.c)
 ycode_fuzz(fuzz_modelmeta fuzz_modelmeta.c)

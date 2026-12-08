@@ -6,6 +6,7 @@
 - 第 0 步（12-09）：样例取自本机日志的真实形状，写进单元测试（`tests/unit/test_usage.c`），没有另存样例文件（日志里有对话内容，不进仓库）；`get_usage`、`agy /usage`、`omp usage --json` 的回答形状记在设计 Q7。
 - 第 1 步（12-09）：闸门都过了。单元测试覆盖 Q4 的规则和数据库、查询；`fuzz_usage` 60 秒 241 万次、`fuzz_modelmeta` 60 秒 102 万次无崩溃，`tools/fuzz.sh replay` 通过；首扫 20–22 s、增量 74–87 ms、footprint 多 4 MB（`docs/testing.md`）；和 ccusage 逐日对过（Claude、Codex 一致，差异已说明）。全量 `tests/run.sh` 留到第 4 步。
 - 第 2 步（12-09）：闸门过了。USAGESTATS 在默认窗口和 900×700 下通过（还在 1100×600 手动跑过），截图看过：几百条请求、十几个模型、四十个项目、一整年；不横向溢出。和设计不同：用量页在设置窗口里（`docs/usage.md`）。
+- 第 3 步（12-09）：闸门过了。QUOTA 通过（429 退避、401 不再查、形状不认识）；`fuzz_quota` 60 秒 505 万次（修了一处溢出后）；同主机由单元测试断言（`yc_quota_url`）；LIMITS、USAGE、PROVIDERS 照旧通过。供应商对话框里的额度设置和“测试”挪到第 5 步。
 
 ## 目标
 

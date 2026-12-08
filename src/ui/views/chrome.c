@@ -526,10 +526,11 @@ bool ui_status_test_limits_high(void) { return limits_high; }
 
 #define LIMIT_WARN 80   /* F11: a usage limit at this many percent or more: the item in the warning's color */
 
+/* batch 13: from RK_QUOTA (a profile's plan, its sessions' report or its API's answer; a balance when it has no window) */
 static void limits_text(const char *agent, char *out, size_t cap) {
     char key[96];
-    yc_snprintf(key, sizeof key, "limits:%s", agent);
-    const ui_res *r = ui_res_use((yc_rkey){ RK_AGENTOPTS, 0, 0, key }, YC_PRIO_BACKGROUND);
+    yc_snprintf(key, sizeof key, "%s", agent);
+    const ui_res *r = ui_res_use((yc_rkey){ RK_QUOTA, 0, 0, key }, YC_PRIO_BACKGROUND);
     /* U14: made again only when the limits, the agent or the language changed; not parsed each frame */
     static char made_key[96], made[96];
     static uint64_t made_ver;
@@ -549,10 +550,11 @@ static void limits_text(const char *agent, char *out, size_t cap) {
     yyjson_doc *d = r && r->state == RS_READY && r->blob ? yyjson_read(r->blob, r->n, 0) : NULL;
     size_t i, n, at = 0;
     yyjson_val *w;
-    yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, w) {
+    yyjson_arr_foreach(yyjson_obj_get(yyjson_doc_get_root(d), "windows"), i, n, w) {
         const char *name = yyjson_get_str(yyjson_obj_get(w, "name"));
-        int used = (int)yyjson_get_int(yyjson_obj_get(w, "used"));
-        if (!name || at >= cap) continue;
+        double pct = yyjson_get_num(yyjson_obj_get(w, "used_pct"));
+        int used = (int)(pct + 0.5);
+        if (!name || at >= cap || pct < 0 || i >= 3) continue;   /* (the first three: the status bar is narrow) */
         limits_high |= used >= LIMIT_WARN;
         char part[48];
         if (!strcmp(name, "5h")) TRF(part, sizeof part, status_limit_5h, TN("n", used));
@@ -560,6 +562,8 @@ static void limits_text(const char *agent, char *out, size_t cap) {
         else TRF(part, sizeof part, status_limit_other, TS("name", name), TN("n", used));
         at += (size_t)yc_snprintf(out + at, cap - at, "%s%s", at ? " \xc2\xb7 " : "", part);
     }
+    yyjson_val *b0 = yyjson_arr_get(yyjson_obj_get(yyjson_doc_get_root(d), "balance"), 0);
+    if (!at && b0) ui_quota_money(yyjson_get_num(yyjson_obj_get(b0, "amount")), yyjson_get_str(yyjson_obj_get(b0, "currency")), out, cap);   /* a balance only */
     yyjson_doc_free(d);
     yc_snprintf(limits_said, sizeof limits_said, "%s", out);
     yc_snprintf(made, sizeof made, "%s", out);

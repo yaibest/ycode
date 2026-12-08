@@ -47,7 +47,7 @@
 
 ## 额度和限额后自动继续
 
-- 额度：Claude 的 `rate_limit_event`、Codex 的 `account/rateLimits/updated` 统一成窗口列表（`yc_ev_limits`，按 agent 缓存在 `RK_AGENTOPTS` 的 `limits:<agent>`），状态栏显示“5h 34% · week 77%”；Codex 的那个通知只在变化时来、而且是**稀疏的**（只带变了的窗口，schema 说要合并进最近一次 `account/rateLimits/read` 的结果），所以线程打开时先发一次 `account/rateLimits/read`（API key 登录时它报错 “chatgpt authentication required”，什么也不说），每个会话记着两个窗口，通知只更新它带的那个（2026-12-02 之前是整个替换，只带 primary 的通知会把每周的窗口弄丢；mock 的普通通知现在是稀疏的，LIMITS 的 “week 81%” 来自 read）；撞限额（Claude：`rate_limit_event` 为 rejected 且这一轮出错；Codex：`usageLimitExceeded`）时错误条目的 input 带 `continue_at`，到重置时刻加 `YC_LIMIT_MARGIN`（60 s，测试用 `YCODE_LIMIT_MARGIN`）后，如果期间没发过消息就自动继续（这一轮有产出发“Continue where you left off.”，没有就重发原消息），错误下面可以“不用了”（`CMD_NO_AUTO_CONTINUE`）。
+- 额度：Claude 的 `rate_limit_event`、Codex 的 `account/rateLimits/updated` 统一成窗口列表（`yc_ev_limits`，按 agent 缓存在 `RK_AGENTOPTS` 的 `limits:<agent>`），状态栏显示“5h 34% · week 77%”（第 13 批起状态栏读 `RK_QUOTA`：同一份窗口，再加 API 供应商查到的；见 `docs/usage.md`）；Codex 的那个通知只在变化时来、而且是**稀疏的**（只带变了的窗口，schema 说要合并进最近一次 `account/rateLimits/read` 的结果），所以线程打开时先发一次 `account/rateLimits/read`（API key 登录时它报错 “chatgpt authentication required”，什么也不说），每个会话记着两个窗口，通知只更新它带的那个（2026-12-02 之前是整个替换，只带 primary 的通知会把每周的窗口弄丢；mock 的普通通知现在是稀疏的，LIMITS 的 “week 81%” 来自 read）；撞限额（Claude：`rate_limit_event` 为 rejected 且这一轮出错；Codex：`usageLimitExceeded`）时错误条目的 input 带 `continue_at`，到重置时刻加 `YC_LIMIT_MARGIN`（60 s，测试用 `YCODE_LIMIT_MARGIN`）后，如果期间没发过消息就自动继续（这一轮有产出发“Continue where you left off.”，没有就重发原消息），错误下面可以“不用了”（`CMD_NO_AUTO_CONTINUE`）。
 
 ## 系统通知
 

@@ -2,6 +2,7 @@
  * SQLite and mirrored to the UI as EV_* messages. Drivers report what the
  * agent does through the yc_ev_* functions; they never touch items directly. */
 #include "core/core_internal.h"
+#include "core/usage/usage.h"
 #include "core/agent/tooldetail.h"
 #include "proto/route.h"
 #include "core/mcp/mcp.h"
@@ -795,6 +796,7 @@ void yc_ev_limits(yc_thread *t, const char *limits_json) {
     char *key = yc_printf("limits:%s", t->agent);
     yc_agent_opts_put(key, limits_json);   /* the account's, not the thread's: every thread of that agent shows it */
     free(key);
+    yc_quota_session_said(t->agent);   /* batch 13: RK_QUOTA shows them too */
 }
 
 /* G8: where it goes on (a rewound session, a usage limit's reset), in its row: a restart keeps them */

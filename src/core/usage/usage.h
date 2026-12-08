@@ -77,6 +77,13 @@ typedef struct {
 enum { YC_USAGE_IDLE = 0, YC_USAGE_SCANNING, YC_USAGE_INDEXING };
 void yc_usage_get_stats(yc_usage_stats *out);
 
+/* ---- quotas (quota.c; the loop) ---- */
+void yc_quota_start(void);
+void yc_quota_stop(void);
+void yc_quota_refresh(const char *agent);            /* CMD_QUOTA */
+void yc_quota_session_said(const char *agent);       /* a session reported its limits */
+void yc_quota_get_stats(unsigned long *asked, unsigned long *failed, int *profiles);
+
 /* ---- the queries (uquery.c; on the pool) ---- */
 char *yc_usage_query(const char *db_path, const char *spec, const char *extra, int64_t now, size_t *n, char **err);
 char *yc_usage_heat(const char *db_path, const char *spec, const char *extra, int64_t now, size_t *n, char **err);

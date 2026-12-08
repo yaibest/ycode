@@ -84,7 +84,8 @@ static const provider PROVIDERS[] = {
     { RK_STATS, YC_LANE_IO, false, NULL, yc_res_stats_now, WATCH_NONE, ID_NONE, 0 },   /* V3: in memory, as of its subscription */
     { RK_DIRSIZE, YC_LANE_BULK, false, yc_res_dirsize, NULL, WATCH_NONE, ID_NONE, 0 },
     { RK_USAGE, YC_LANE_DB, false, yc_res_usage, NULL, WATCH_NONE, ID_NONE, 0 },        /* batch 13 (usage/uquery.c): invalidated as batches go in */
-    { RK_USAGE_HEAT, YC_LANE_DB, false, yc_res_usage_heat, NULL, WATCH_NONE, ID_NONE, 0 },   /* S6 (fs/themes.c: its own watch) */   /* a bot's automations and runs (bot/auto.c) */
+    { RK_USAGE_HEAT, YC_LANE_DB, false, yc_res_usage_heat, NULL, WATCH_NONE, ID_NONE, 0 },
+    { RK_QUOTA, YC_LANE_IO, false, NULL, yc_res_quota_now, WATCH_NONE, ID_NONE, 0 },        /* batch 13 (usage/quota.c): in memory; invalidated as answers come */   /* S6 (fs/themes.c: its own watch) */   /* a bot's automations and runs (bot/auto.c) */
 };
 
 /* how a key's id names its folder: ID_THREAD_FOLDER's (a thread's changes) with turn 0 are the working
@@ -686,6 +687,14 @@ void yc_res_invalidate_kind(int kind) {   /* every key of a kind (whatever its r
         }
 }
 
+int yc_res_watched(int kind, void (*fn)(const char *path, void *u), void *u) {
+    double now = yc_now();
+    int n = 0;
+    for (entry *e = entries; e; e = e->next)
+        if (e->key.kind == kind && (e->clients || e->linger_until > now)) { fn(e->key.path ? e->key.path : "", u); n++; }
+    return n;
+}
+
 void yc_res_env_ready(void) {
     for (entry *e = entries; e; e = e->next) if (e->dirty && e->clients) compute(e);
 }
@@ -753,6 +762,11 @@ char *yc_res_stats_now(yc_rkey key, size_t *n, char **err) {
     yc_usage_get_stats(&us);
     yc_snprintf(line, sizeof line, "usage\t%d\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%.0f\n", us.state, us.files, us.rounds, us.batches,
                 us.records, us.duplicates, us.replays, us.skipped_lines, us.rewritten, us.refused, us.failures, us.last_round * 1000);
+    yc_buf_puts(&b, line);
+    unsigned long qa, qf;
+    int qp;
+    yc_quota_get_stats(&qa, &qf, &qp);
+    yc_snprintf(line, sizeof line, "quota\t%lu\t%lu\t%d\n", qa, qf, qp);
     yc_buf_puts(&b, line);
     *n = b.len;
     return yc_buf_take(&b);
