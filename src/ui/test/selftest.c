@@ -10525,6 +10525,67 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.0;
             break;
         }
+        if (getenv("YCODE_SELFTEST_MORE") && yc_now() - S.step_t > 1.5) {   /* a project's "N more…": a popover with a search, not the list grown; a thread that works goes on top */
+            static int phase, listed, built, found, none, closed, on_top, hidden;
+            static int64_t project, oldest;
+            static double at;
+            if (phase == 0) {   /* 14 threads in the project (of the earlier runs, else made now) */
+                static double asked;
+                if (!t) break;
+                project = t->project;
+                int n = 0;
+                for (int i = 0; i < M.nthreads; i++) n += M.threads[i]->project == project && !M.threads[i]->driven;
+                if (n < 14) {
+                    if (!asked || yc_now() - asked > 0.4) { asked = yc_now(); ui_create_thread(project, false); }
+                    break;
+                }
+                ui_thread_list_test_more(project, NULL);
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if (STILL_WAITING(ui_thread_list_test_more_listed() < 0, at, 5)) break;
+                int n = 0;
+                for (int i = 0; i < M.nthreads; i++) n += M.threads[i]->project == project && !M.threads[i]->driven && !M.threads[i]->pinned && !M.threads[i]->archived && !M.threads[i]->snooze_until;
+                hidden = n - 5;
+                listed = ui_thread_list_test_more_listed() == hidden;   /* all but the 5 shown */
+                built = ui_thread_list_test_more_built() > 0 && ui_thread_list_test_more_built() <= 14;   /* those in view (12 rows), not every one */
+                at = yc_now(); phase = 10; break;
+            }
+            if (phase == 10) {   /* faded in: the shot */
+                if (yc_now() - at < 0.4) break;
+                shot("threads-more");
+                at = yc_now(); phase = 11; break;
+            }
+            if (phase == 11) {
+                if (yc_now() - at < 0.3) break;
+                ui_thread_list_test_more(project, "zq-no-such-thread");
+                phase = 2; break;
+            }
+            if (phase == 2) { phase = 3; break; }   /* built once with it */
+            if (phase == 3) {
+                none = ui_thread_list_test_more_listed() == 0;
+                ui_thread_list_test_more(project, TR(common_thread));   /* the project's made here: "New thread" */
+                phase = 4; break;
+            }
+            if (phase == 4) { phase = 5; break; }
+            if (phase == 5) {
+                found = ui_thread_list_test_more_listed() > hidden;   /* the shown ones too: the search is over the whole group */
+                ui_thread_list_test_more(-1, NULL);   /* closed */
+                for (int i = M.nthreads - 1; i >= 0 && !oldest; i--) if (M.threads[i]->project == project && !M.threads[i]->driven) oldest = M.threads[i]->id;
+                ui_cmd(CMD_PROMPT, 0, oldest, "hello", NULL, 0, 0);   /* the oldest works: first in the list */
+                at = yc_now(); phase = 6; break;
+            }
+            if (phase == 6) {
+                closed = ui_thread_list_test_more_listed() < 0;
+                if (STILL_WAITING(M.threads[0]->id != oldest, at, 10)) break;
+                on_top = M.threads[0]->id == oldest;
+                phase = 7; break;
+            }
+            fprintf(stderr, "selftest: more listed=%d built=%d none=%d found=%d closed=%d on_top=%d\n", listed, built, none, found, closed, on_top);
+            clear_env("YCODE_SELFTEST_MORE");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_MARKS") && yc_now() - S.step_t > 1.5) {   /* the list: pin, archive, undo, snooze (back by itself), search */
             static int phase, pinned, archived, undone, snoozed, back, found, none;
             static int64_t a, b;

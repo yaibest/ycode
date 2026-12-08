@@ -111,7 +111,7 @@ void yc_emit_thread(yc_thread *t) {
     m->s3 = yc_strdup(t->branch);
     m->s4 = yc_strdup(t->worktree);
     m->i1 = t->status;
-    m->i2 = (int)(t->updated / 60);   /* minutes: an int holds them for millennia */
+    m->i2 = (int)(uint32_t)t->updated;   /* seconds, as 32 bits without a sign (to 2106): the list orders by them, a minute is too coarse */
     m->i3 = (int)yc_root_of(yc_thread_cwd(t));
     m->ver = (uint64_t)(t->parent > 0 ? t->parent : 0);
     m->seq = t->parent_seq;
@@ -143,6 +143,10 @@ void yc_set_status(yc_thread *t, int status) {
         t->nsubs = keep;
         if (t->review.turn) yc_set_review(t, NULL);
         else yc_emit_summary(t);
+        if (t->id > 0 && !t->parent) {   /* it works now: the list's newest (sorted by this time), not where its last turn left it */
+            yc_save_thread(t);
+            yc_emit_thread(t);
+        }
     }
     if (turn_starts || status == TH_IDLE || status == TH_ERROR)   /* its agent's changes start, or end with the turn */
         yc_res_invalidate((yc_rkey){ RK_AGENTCHG, t->id, 0, NULL });

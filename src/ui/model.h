@@ -156,7 +156,6 @@ typedef struct {
     int64_t root;                 /* its folder's root */
     char *name, *path;
     bool collapsed;               /* its group in the thread list closed */
-    bool show_all;                /* the thread list shows all its threads, not only the newest few */
     bool where_new;               /* the last draft's "where it runs": a new worktree (kept in the session), from where_base/ref */
     int where_base;
     char where_ref[128];

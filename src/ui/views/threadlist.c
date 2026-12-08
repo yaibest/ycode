@@ -2,8 +2,9 @@
  * list. On top, pinned while there are any, the threads waiting for you: each shows the request it
  * waits on, and on hover the agent's own options to answer it right there (CMD_PERMISSION, from
  * EV_SUMMARY's copy of the oldest request: no switch to its thread or its folder). Under it a group
- * per project, newest first, THREADS_SHOWN of them (the selected one always), the rest behind
- * "Show N more". A row: a 16 wide status mark (a turning arc while running, a warning dot while
+ * per project, newest first (by when it last worked: a running one stays on top), THREADS_SHOWN of them
+ * (the selected one always), the rest in a popover behind "N more…" with a search over them (the list
+ * never grows past THREADS_SHOWN a project, however many it has). A row: a 16 wide status mark (a turning arc while running, a warning dot while
  * waiting, an error mark, a branch for a worktree), the title faded out over its last 20 px
  * (Winc's NAME_FADE), and at the right "Approval" while it waits, "Review" and the +/- while its
  * last turn's changes were not looked at (research 4.6; a click opens them), else the time since it
@@ -25,6 +26,9 @@
 #define NAME_FADE 20.0f
 #define SPIN_SPEED 1.25f
 #define ASK_BUTTON_H 20.0f
+#define MORE_ROWS 12            /* the "N more…" popover's list, in rows; past it, it scrolls */
+#define MORE_WIDTH 320.0f
+#define MORE_LISTED 4096        /* the popover's rows at most (a project with more: the newest; the search finds the rest from the list's own search) */
 
 static bool waiting_closed;
 static int64_t test_answer;     /* self test: the row of this thread answers as a click on its allow would */
@@ -272,6 +276,7 @@ typedef struct {
     ui_role role;            /* J1: its role's avatar in the mark's place (id "" none) */
     int color;               /* the project's badge (a waiting row) */
     bool selected, hovered, chip, review, two_lines, dim;
+    bool popup;              /* in the "N more…" popover: no group to be a level in from, the popover's color under it */
     bool review_problems;   /* lint step 3: the turn brought problems: the pill in the warning color */
     float turn;
     float ask_right;         /* hovered: where the answers start (last frame's), the request fading before it */
@@ -302,11 +307,12 @@ static void paint_row(cui_ctx *ui, cui_rect row, void *user) {
     const row_paint *r = user;
     const yc_palette *p = ui_pal();
     kit_row_band(ui, row, r->selected, false, r->hovered);   /* the list never has the keys */
-    yc_color under = r->selected || r->hovered ? kit_item_color(r->selected, false, r->hovered) : p->sidebar_bg;
+    yc_color under = r->selected || r->hovered ? kit_item_color(r->selected, false, r->hovered) : r->popup ? p->popup_bg : p->sidebar_bg;
     cui_rect line = { row.x, row.y + (r->two_lines ? 2 : 0), row.w, UI_TREE_ROW - (r->two_lines ? 2 : 0) };
-    paint_mark(ui, r->mark, r->agent, &r->role, row.x + 22 + KIT_CHILD_INDENT, line, r->turn);   /* a level in from its group's header */
-    if (!r->two_lines) child_icon_x = row.x + 22 + KIT_CHILD_INDENT;
-    float lx = row.x + 38 + KIT_CHILD_INDENT, right = row.x + row.w - 16;
+    float indent = r->popup ? 0 : KIT_CHILD_INDENT, mx = row.x + (r->popup ? 14 : 22) + indent;
+    paint_mark(ui, r->mark, r->agent, &r->role, mx, line, r->turn);   /* a level in from its group's header */
+    if (!r->two_lines && !r->popup) child_icon_x = mx;
+    float lx = mx + 16, right = row.x + row.w - (r->popup ? 10 : 16);
     if (r->two_lines) {   /* the project's badge at the right; the request under the title */
         small_badge(ui, right - 14, line.y + line.h / 2, r->color, r->initials);
         right -= 14 + 8;
@@ -415,8 +421,10 @@ static bool row_hovered(cui_ctx *ui, int64_t thread, int group) {
     return hot.thread == thread && hot.group == group && m.x >= hot.r.x && m.x < hot.r.x + hot.r.w && m.y >= hot.r.y && m.y < hot.r.y + hot.r.h;
 }
 
-/* group: 0 the waiting ones, else the project's (one thread is in both) */
-static void thread_row(cui_ctx *ui, ui_thread *t, int group, time_t now) {
+/* group: 0 the waiting ones, MORE_GROUP the "N more…" popover's, else the project's (one thread is in both); true: it was opened */
+#define MORE_GROUP 3
+static bool thread_row(cui_ctx *ui, ui_thread *t, int group, time_t now) {
+    bool opened = false;
     cui_push_id_int(ui, (int)t->id);
     cui_push_id_int(ui, group);
     bool two = group == 0;
@@ -441,6 +449,7 @@ static void thread_row(cui_ctx *ui, ui_thread *t, int group, time_t now) {
         yc_snprintf(rp.minus, sizeof rp.minus, "\xe2\x88\x92%d", t->review.removed);
     }
     rp.two_lines = two;
+    rp.popup = group == MORE_GROUP;
     bool menu_open = cui_popover_is_open(ui, "ask-more-menu") || cui_popover_is_open(ui, "More-menu");
     rp.hovered = row_hovered(ui, t->id, group) || menu_open;
     rp.turn = (float)cui_time(ui) * SPIN_SPEED;
@@ -459,6 +468,7 @@ static void thread_row(cui_ctx *ui, ui_thread *t, int group, time_t now) {
         if (rp.hovered && !menu_open) { hot_next.thread = t->id; hot_next.group = group; hot_next.r = r.rect; }
         if (r.clicked || test_open == t->id) {
             test_open = 0;
+            opened = true;
             ui_select_thread(t->id);
             if (rp.review) {   /* its turn's changes: they are what it waits on */
                 int turn = t->review.turn;
@@ -482,6 +492,7 @@ static void thread_row(cui_ctx *ui, ui_thread *t, int group, time_t now) {
     }
     cui_pop_id(ui);
     cui_pop_id(ui);
+    return opened;
 }
 
 /* ---- a project's header: its badge and name, the count, and on hover a new thread there ---- */
@@ -677,9 +688,75 @@ void ui_bots_list(cui_ctx *ui, float h) {
     }
 }
 
-/* the rows of a project's group: its newest THREADS_SHOWN, the selected one, the rest when shown all */
-static bool shown_in_group(const ui_project *pr, int rank, const ui_thread *t) {
-    return pr->show_all || rank < THREADS_SHOWN || M.selected == t->id;
+static bool icontains(const char *s, const char *q) {
+    size_t n = strlen(q);
+    for (; s && *s; s++) if (!strncasecmp(s, q, n)) return true;
+    return false;
+}
+
+/* the rows of a project's group: its newest THREADS_SHOWN, and the selected one */
+static bool shown_in_group(int rank, const ui_thread *t) { return rank < THREADS_SHOWN || M.selected == t->id; }
+
+static bool in_group(const ui_project *pr, const ui_thread *t) { return t->project == pr->id && !t->driven && !set_apart(t); }
+
+/* "N more…": a popover over the rest of a project's threads, a search over them on top (the list's
+ * own search is every project's); the rows as the list's, only those in view built (cui_virtual_list:
+ * a project may have hundreds), MORE_ROWS high at most, less when there are fewer or no room */
+static struct { int64_t project; char query[128]; bool focus; } MORE;
+static int more_built;               /* self test: the popover's rows built last frame */
+static int64_t test_more_open;       /* self test: this project's "N more…" as clicked */
+static int more_listed;              /* self test: the rows the popover lists (after the search) */
+void ui_thread_list_test_more(int64_t project, const char *q) { test_more_open = project; if (q) yc_snprintf(MORE.query, sizeof MORE.query, "%s", q); }
+int ui_thread_list_test_more_listed(void) { return MORE.project ? more_listed : -1; }
+int ui_thread_list_test_more_built(void) { return more_built; }
+
+#define MORE_FIELD_H 34.0f   /* the search field and the gap under it */
+#define MORE_PAD 6.0f
+
+/* row: the "N more…" row it opens from. It stands at the row's right, its top at the row's; where that leaves too
+ * little room under it (the A layout's threads panel is at the window's foot), its bottom at the row's instead */
+static void more_popover(cui_ctx *ui, ui_project *pr, cui_rect row, time_t now) {
+    static int rows[MORE_LISTED];
+    more_built = 0;
+    /* no search: the ones the group does not show; a search: every one of the group's that matches */
+    int n = 0, rank = 0;
+    for (int i = 0; i < M.nthreads && n < MORE_LISTED; i++) {
+        ui_thread *t = M.threads[i];
+        if (!in_group(pr, t)) continue;
+        bool shown = shown_in_group(rank++, t);
+        if (MORE.query[0] ? !icontains(t->title ? t->title : TR(common_thread), MORE.query) : shown) continue;
+        rows[n++] = i;
+    }
+    more_listed = n;
+    int nshown = n < MORE_ROWS ? n : MORE_ROWS;
+    float h = 2 * MORE_PAD + MORE_FIELD_H + (n ? (float)nshown * UI_TREE_ROW : 36), vh = cui_viewport_size(ui).y;
+    cui_rect anchor = row;
+    if (row.y + h > vh - 8) {
+        anchor.y = row.y + row.h - h;
+        if (anchor.y < 8) anchor.y = 8;
+        anchor.h = h;
+    }
+    kit_popover(ui, "more-threads", .placement = CUI_PLACE_RIGHT_START, .anchor = anchor, .width = MORE_WIDTH, .pad = MORE_PAD,
+                .max_height = MORE_ROWS * UI_TREE_ROW + MORE_FIELD_H + 2 * MORE_PAD) {
+        cui_box(ui, .width = CUI_FILL, .pad_bottom = 4) {
+            static char ph[160];   /* (CUI draws the placeholder after this returns: not on the stack) */
+            TRF(ph, sizeof ph, threads_more_search, TS("project", pr->name ? pr->name : ""));
+            kit_search_field(ui, "more-search", MORE.query, sizeof MORE.query, ph, MORE.focus, NULL);
+        }
+        MORE.focus = false;
+        if (!n) {
+            cui_box(ui, .width = CUI_FILL, .pad = 10) { kit_text(ui, TR(threads_none_found), .small = true, .tone = KIT_TONE_DIM); }
+        } else {
+            int first = 0, last = 0;
+            cui_virtual_list(ui, "more-list", n, UI_TREE_ROW, CUI_PX((float)nshown * UI_TREE_ROW), &first, &last) {
+                for (int k = first; k < last; k++) {
+                    more_built++;
+                    if (thread_row(ui, M.threads[rows[k]], MORE_GROUP, now)) { cui_popover_close(ui, "more-threads"); MORE.project = 0; }
+                }
+            }
+        }
+    }
+    if (MORE.project == pr->id && !cui_popover_is_open(ui, "more-threads")) MORE.project = 0;
 }
 
 /* J55: a thread another project's thread drives (a bot sent it here): listed in this project under "sent by" its driver, so
@@ -717,19 +794,19 @@ static void project_group(cui_ctx *ui, ui_project *pr, time_t now) {
         }
         if (M.threads[i]->project != pr->id || M.threads[i]->driven) continue;
         if (set_apart(M.threads[i])) apart++;
-        else rows += shown_in_group(pr, count++, M.threads[i]);
+        else rows += shown_in_group(count++, M.threads[i]);
     }
     cui_push_id_int(ui, (int)pr->id);
     float fold = project_head(ui, pr, count);
-    bool more = count > THREADS_SHOWN;
+    bool more = count > rows;
     bool empty = !count && !apart && !sent;   /* "No threads yet": not when its threads are pinned, snoozed or archived */
     float full = (float)(rows + more + empty + sent + senders) * UI_TREE_ROW;
     if (kit_fold_begin(ui, fold, !pr->collapsed, full)) {
         int rank = 0;
         for (int i = 0; i < M.nthreads; i++) {   /* newest first */
             ui_thread *t = M.threads[i];
-            if (t->project != pr->id || set_apart(t) || t->driven) continue;
-            if (shown_in_group(pr, rank++, t)) thread_row(ui, t, 1, now);
+            if (!in_group(pr, t)) continue;
+            if (shown_in_group(rank++, t)) thread_row(ui, t, 1, now);
         }
         for (int i = 0; i < M.nthreads && sent; i++) {   /* J55: those sent here from another project, under their driver */
             const ui_thread *d = sent_here_by(M.threads[i], pr->id);
@@ -747,10 +824,24 @@ static void project_group(cui_ctx *ui, ui_project *pr, time_t now) {
             more_paint mp;
             memset(&mp, 0, sizeof mp);
             if (!count) TRF(mp.label, sizeof mp.label, sidebar_no_threads, TS("keys", ui_keys(UI_K_NEW_THREAD)));
-            else if (pr->show_all) yc_snprintf(mp.label, sizeof mp.label, "%s", TR(threads_show_less));
             else TRF(mp.label, sizeof mp.label, threads_show_more, TN("n", count - rows));
-            mp.hovered = count && ui_hovering(ui, "more");
-            if (ui_painted(ui, "more", CUI_FILL, CUI_PX(UI_TREE_ROW), paint_more, &mp, sizeof mp).clicked && count) pr->show_all = !pr->show_all;
+            bool open = MORE.project == pr->id;
+            mp.hovered = count && (ui_hovering(ui, "more") || open);
+            cui_canvas_result mr = ui_painted(ui, "more", CUI_FILL, CUI_PX(UI_TREE_ROW), paint_more, &mp, sizeof mp);
+            bool clicked = mr.clicked;
+            if (count && (clicked || test_more_open == pr->id)) {
+                bool by_test = test_more_open == pr->id;
+                test_more_open = 0;
+                if (open && !by_test) { cui_popover_close(ui, "more-threads"); MORE.project = 0; }
+                else {
+                    if (!by_test) MORE.query[0] = 0;
+                    MORE.project = pr->id;
+                    MORE.focus = true;
+                    cui_popover_open(ui, "more-threads");
+                }
+            }
+            if (test_more_open < 0 && MORE.project == pr->id) { test_more_open = 0; cui_popover_close(ui, "more-threads"); MORE.project = 0; }
+            if (more && MORE.project == pr->id) more_popover(ui, pr, mr.rect, now);
         }
         kit_fold_end(ui);
     }
@@ -781,11 +872,6 @@ static int found_built;   /* self test */
 int ui_thread_list_test_found(void) { return found_built; }
 void ui_thread_list_test_search(const char *q) { yc_snprintf(query, sizeof query, "%s", q ? q : ""); }
 
-static bool icontains(const char *s, const char *q) {
-    size_t n = strlen(q);
-    for (; s && *s; s++) if (!strncasecmp(s, q, n)) return true;
-    return false;
-}
 
 /* F3: the search's matches inside the conversations (RK_THREADSEARCH, FTS5; a query of 3 characters at least): under the
  * titles found, a row each (the thread's title, the text around the words); a click opens it at that item */

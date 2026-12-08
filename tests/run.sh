@@ -1387,6 +1387,7 @@ sock "queued messages" QUEUE "selftest: queue queued=1 rows=2 removed=1 auto=1 h
 sock "a core ended under the window: its tabs not doubled" RELINK "selftest: relink same=1 reconnected=1" YCODE_SELFTEST_FILE=README.md
 sock "a pasted picture" PASTE "selftest: paste kept=1 attached=1 sent=1 thumb=1 preview=1 token=1 label=1"
 sock "thread marks" MARKS "selftest: marks pinned=1 archived=1 undone=1 snoozed=1 back=1 found=1 none=1"
+sock "a project's other threads in a popover" MORE "selftest: more listed=1 built=1 none=1 found=1 closed=1 on_top=1"
 sock "review notes" NOTES "selftest: notes noted=1 sent=1 cleared=1"
 [ "$(grep -c ' pid ' "$WORK/data/core.log" 2>/dev/null)" -ge 6 ] && echo "ok    socket: a core process per window" || { echo "FAIL  socket: no core processes started"; fail=1; }
 # two windows on one core: the second only watches; it gets the marks the first one changes (state, everyone's), not

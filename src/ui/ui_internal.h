@@ -744,6 +744,9 @@ void ui_thread_list_test_undo(void);
 void ui_thread_list_test_search(const char *q);
 int ui_thread_list_test_found(void);
 int ui_thread_list_test_sent(void);                   /* J55: "sent by" heads drawn so far (self test) */
+void ui_thread_list_test_more(int64_t project, const char *q);   /* self test: that project's "N more…" as clicked (-1: its popover closed), q its search (NULL none) */
+int ui_thread_list_test_more_listed(void);   /* the rows its popover lists, -1 not open */
+int ui_thread_list_test_more_built(void);    /* the rows it built last frame (only those in view) */
 bool ui_thread_list_test_listed(const ui_thread *t);
 int ui_chat_test_sent_cards(void);
 const char *ui_status_test_limits(void);

@@ -22,7 +22,7 @@ enum {
     EV_NONE = 0,
     EV_PROJECT,        /* project, s1 name, s2 path, i1 its folder's root (the key of its resources) */
     EV_PROJECT_GONE,   /* project */
-    EV_THREAD,         /* thread, project, s1 title, s2 agent id, i1 status, s3 branch, s4 worktree path, i2 last saved (Unix minutes),
+    EV_THREAD,         /* thread, project, s1 title, s2 agent id, i1 status, s3 branch, s4 worktree path, i2 last saved (Unix seconds as a uint32: to 2106),
                           i3 its folder's root: threads on one folder share its resources; ver its parent thread, seq the parent's
                           row (a sub-agent's own conversation, research/ycode-对话页优化设计.html 8), 0 none: not a thread of the list; base the thread that started it (G44, MCP), 0 the person */
     EV_THREAD_GONE,    /* thread */

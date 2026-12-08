@@ -1501,6 +1501,30 @@ void model_res_kinds(void) {
 static unsigned long seen_kinds[EV_KINDS];   /* events applied, by kind (the self test: what reached this client) */
 unsigned long model_seen(int kind) { return kind >= 0 && kind < EV_KINDS ? seen_kinds[kind] : 0; }
 
+/* M.threads newest first, by when each last worked (EV_THREAD i2, seconds, which the core moves when a turn starts and ends):
+ * a running thread is never pushed down the list by older ones. fresh: a thread just listed, placed as the core's
+ * load order has it (time, then id, both descending; the load comes in that order, so the place is found at the
+ * end at once); else its time moved on: it goes before every thread of the same second or older */
+static void thread_reorder(ui_thread *t, bool fresh) {
+    int at = -1;
+    for (int i = 0; i < M.nthreads; i++) if (M.threads[i] == t) { at = i; break; }
+    if (at < 0) return;
+    memmove(&M.threads[at], &M.threads[at + 1], sizeof(ui_thread *) * (size_t)(M.nthreads - at - 1));
+    int n = M.nthreads - 1, to = 0;
+    if (fresh) {
+        to = n;
+        while (to > 0) {
+            const ui_thread *x = M.threads[to - 1];
+            if (x->updated > t->updated || (x->updated == t->updated && x->id > t->id)) break;
+            to--;
+        }
+    } else {
+        while (to < n && M.threads[to]->updated > t->updated) to++;
+    }
+    memmove(&M.threads[to + 1], &M.threads[to], sizeof(ui_thread *) * (size_t)(n - to));
+    M.threads[to] = t;
+}
+
 void model_apply(yc_msg *m) {
     if (m->kind >= 0 && m->kind < EV_KINDS) seen_kinds[m->kind]++;
     switch (m->kind) {
@@ -1578,23 +1602,20 @@ void model_apply(yc_msg *m) {
             M.subs[M.nsubs++] = t;
             th_put(t);
         }
+        bool fresh = false;
         if (!t) {
             t = calloc(1, sizeof *t);
+            if (!t) abort();
             t->id = m->thread;
             t->at_bottom = true;
             M.threads = realloc(M.threads, sizeof(ui_thread *) * (size_t)(M.nthreads + 1));
-            /* new threads go first, loaded ones arrive newest first and are appended */
-            if (M.select_next_new == m->project) {
-                memmove(&M.threads[1], &M.threads[0], sizeof(ui_thread *) * (size_t)M.nthreads);
-                M.threads[0] = t;
-                M.selected = t->id;
-                M.select_next_new = 0;
-            } else {
-                M.threads[M.nthreads] = t;
-            }
-            M.nthreads++;
+            if (!M.threads) abort();
+            M.threads[M.nthreads++] = t;   /* (placed by its time below) */
             th_put(t);
+            fresh = true;
+            if (M.select_next_new == m->project) { M.selected = t->id; M.select_next_new = 0; }
         }
+        int64_t was_updated = t->updated;
         t->project = m->project;
         t->origin = (int64_t)m->base;
         yc_replace(&t->title, m->s1 ? yc_tr_core_rot(m->s1) : NULL);   /* "New thread" comes as an id */
@@ -1605,16 +1626,17 @@ void model_apply(yc_msg *m) {
         free(t->role);   /* blob "role \x1f driver" (the driver part only when it has one) */
         t->role = NULL;
         t->driven = 0;
-        if (m->blob && m->nblob) {
         t->taken_from = 0;
+        if (m->blob && m->nblob) {
             const char *us = memchr(m->blob, 0x1f, m->nblob);
             size_t rl = us ? (size_t)(us - m->blob) : m->nblob;
             if (rl) t->role = yc_strndup(m->blob, rl);
             if (us) t->driven = strtoll(us + 1, NULL, 10);
-        }
             const char *us2 = us ? memchr(us + 1, 0x1f, (size_t)(m->blob + m->nblob - us - 1)) : NULL;   /* J53: taken over from */
             if (us2) t->taken_from = strtoll(us2 + 1, NULL, 10);
-        t->updated = (int64_t)m->i2 * 60;
+        }
+        t->updated = (int64_t)(uint32_t)m->i2;   /* (Unix seconds, msg.h) */
+        if (!t->parent && (fresh || t->updated > was_updated)) thread_reorder(t, fresh);
         t->root = m->i3;
         /* its status as the core has it: a new core after one that died mid-turn sends it idle, and no EV_STATUS */
         t->status = m->i1;
