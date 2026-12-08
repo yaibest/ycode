@@ -283,6 +283,10 @@ static void open_window(const char *arg) {
     free(err);
 }
 
+/* the app opened again (the Dock, the Finder) and the system came here instead of starting a window: one started (or
+ * the open one to the front) */
+static void reopened(void) { open_window(NULL); }
+
 /* a window went without its goodbye while the core worked: said (the menu, the icon, a notification) and opened again,
  * once (a second time it is only said: a window that crashes as it starts would come back for ever) */
 static void window_lost(int work) {
@@ -418,6 +422,7 @@ int ui_tray_resident(void) {
         return yc_core_serve();
     }
     if (!lk->start(test_file ? NULL : yc_tray_wake)) return yc_core_resident_status();   /* another core has the data folder: 3 */
+    if (!test_file) yc_tray_on_reopen(reopened);
     if (!test_file) yc_autostart_follow(window_exe);   /* the app moved since it was set: set again for here */
     yc_msg *h = yc_msg_new(CMD_HELLO);
     h->i1 = YC_PROTO_VERSION;

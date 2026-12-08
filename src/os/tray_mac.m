@@ -17,12 +17,38 @@ static void (*on_wake)(void);
 @end
 static YCTrayTarget *target;
 
+/* Opening the app while this process is its only instance: Launch Services does not start another, it reopens this one
+ * and makes it a regular app (a Dock icon of its own beside the window's, 2026-12-08). Back to an accessory, and the
+ * window started instead. */
+static void (*on_reopen)(void);
+
+static void stay_accessory(void) {
+    if (NSApp.activationPolicy != NSApplicationActivationPolicyAccessory) [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+}
+
+@interface YCTrayDelegate : NSObject <NSApplicationDelegate>
+@end
+@implementation YCTrayDelegate
+- (BOOL)applicationShouldHandleReopen:(NSApplication *)app hasVisibleWindows:(BOOL)visible {
+    (void)app; (void)visible;
+    stay_accessory();
+    if (on_reopen) on_reopen();
+    return NO;
+}
+- (void)applicationDidBecomeActive:(NSNotification *)n { (void)n; stay_accessory(); }
+@end
+static YCTrayDelegate *delegate;
+
+void yc_tray_on_reopen(void (*reopened)(void)) { on_reopen = reopened; }
+
 static NSString *str(const char *s) { return s ? [NSString stringWithUTF8String:s] ?: @"" : @""; }
 
 bool yc_tray_init(const unsigned char *rgba, int w, int h, bool template_image, void (*clicked)(int id)) {
     @autoreleasepool {
         [NSApplication sharedApplication];
         [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+        delegate = [YCTrayDelegate new];
+        NSApp.delegate = delegate;
         on_click = clicked;
         target = [YCTrayTarget new];
         NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:w pixelsHigh:h bitsPerSample:8

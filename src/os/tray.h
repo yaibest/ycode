@@ -1,7 +1,7 @@
 /* A menu bar item (macOS NSStatusItem) with its menu, for the tray (ui/tray/tray.c; docs/design/product/tray-resident.md).
  * It knows nothing of bots or threads: an icon, a menu described by plain rows, which row was clicked. The main thread
  * only; yc_tray_wake is the one call from any thread. tray_mac.m; tray_win.c (the notification area); tray_other.c
- * (none yet: Linux's StatusNotifierItem is batch 11 step 8; without a tray the window runs the core in its process). */
+ * (none yet: Linux's StatusNotifierItem is batch 11 step 8; without a tray the window's core ends with the window). */
 #ifndef YC_TRAY_H
 #define YC_TRAY_H
 #include <stdbool.h>
@@ -17,6 +17,10 @@ typedef struct {
 
 /* the icon from w x h RGBA pixels (template: macOS draws it in the menu bar's color); false: no tray here */
 bool yc_tray_init(const unsigned char *rgba, int w, int h, bool template_image, void (*clicked)(int id));
+/* The app opened again while only the tray runs (macOS: the Dock, the Finder, Spotlight or `open` find this process
+ * running as dev.ycode.app and send it a reopen instead of starting a window): reopened() on the main thread. Nothing
+ * on Windows and Linux, where opening the app starts a window of its own. */
+void yc_tray_on_reopen(void (*reopened)(void));
 void yc_tray_menu(const yc_tray_item *items, int n);   /* the menu replaced (copied) */
 void yc_tray_state(int state);                         /* YC_TRAY_* */
 void yc_tray_show(bool shown);                         /* the icon in the menu bar or not (the setting "show in the menu bar") */

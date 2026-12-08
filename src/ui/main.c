@@ -129,11 +129,12 @@ int main(int argc, char **argv) {
     bool open_settings = arg && !strcmp(arg, "--open-settings");
     /* the link (research/ycode-core拆分设计.html 3, 5): a core of its own process, which keeps working with the window
      * closed (the resident process with its tray); in process for the self tests and benchmarks (they count on a core
-     * of their own each run) and where there is no tray (Linux until its StatusNotifierItem: the window's core ends with
-     * it, plan 11 step 8); YCODE_LINK (socket, inproc) decides otherwise */
+     * of their own each run). Where there is no tray (Linux until its StatusNotifierItem, plan 11 step 8) the core is a
+     * process of its own too, so that a second launch finds this window (another_window) instead of opening a second
+     * one on a second core; it ends with the window (CMD_QUIT at the end). YCODE_LINK (socket, inproc) decides otherwise */
     const char *link = getenv("YCODE_LINK");
     bool test = selftest_enabled() || getenv("YCODE_BENCH");
-    bool sock = link ? !strcmp(link, "socket") : !test && yc_tray_available();
+    bool sock = link ? !strcmp(link, "socket") : !test;
     /* a self test's core gets no menu bar item (the person's menu bar is not the tests'), but the tray test's */
     if (test && !getenv("YCODE_TRAY_TEST")) set_env("YCODE_NO_TRAY", "1");
     if (sock) yc_link_use(&YC_LINK_SOCKET);
@@ -232,8 +233,10 @@ int main(int argc, char **argv) {
     pending = pending_tail = NULL;
     ui_session_flush();
     ui_editor_flush_backups();   /* sent before the core stops */
-    if (yc_link_state() != YC_LINK_LOCAL && !M.core_bye)   /* its agents and shells end with it; else a goodbye: closed, not crashed */
-        yc_core_send(yc_msg_new(M.quit_all ? CMD_QUIT : CMD_BYE));
+    /* its agents and shells end with it; else a goodbye: closed, not crashed. No tray (Linux): nothing would show the
+     * core working on, so it ends with the window as an in-process one did */
+    if (yc_link_state() != YC_LINK_LOCAL && !M.core_bye)
+        yc_core_send(yc_msg_new(M.quit_all || !yc_tray_available() ? CMD_QUIT : CMD_BYE));
     cui_app_destroy(app);
     ui_fonts_release();
     yc_core_stop();

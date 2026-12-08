@@ -194,6 +194,7 @@ void yc_tray_show(bool shown) {
 }
 
 bool yc_tray_available(void) { return true; }
+void yc_tray_on_reopen(void (*reopened)(void)) { (void)reopened; }   /* opening the app starts a window of its own here */
 
 void yc_tray_menu(const yc_tray_item *items, int n) {
     for (int i = 0; i < nrows; i++) { free(rows[i].label); free(rows[i].detail); }
