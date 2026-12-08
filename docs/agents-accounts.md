@@ -8,7 +8,7 @@
 
 ## 档案：多账号、多供应商
 
-- **多账号、多供应商是“档案”**（`research/ycode-多账号与多供应商设计.html`，2026-11-29，照 t3code 的 ProviderInstance，不做 Cindy 的协议代理）：`agents.json` 里带 `base` 的条目继承那个 agent 的命令、参数、驱动、标志，另给 `home`（按驱动设 `CLAUDE_CONFIG_DIR` / `CODEX_HOME`，账号是用户自己在那里登录的）、`env`（值里的 `${名字}` 启动时取自登录 shell 的环境，密钥不进 ycode 的数据库、日志和消息；缺了这个档案不可用，`RK_AGENTS` 的 `missing`）、`models`（替换 agent 报的模型选项，`yc_agent_config_models`）。启动环境一律经 `yc_agent_env`：去掉宿主 Claude Code 会话的变量（`CLAUDECODE` 等），有自己路由的档案再去掉同一家的（`ANTHROPIC_*`、`OPENAI_*`……）。
+- **多账号、多供应商是“档案”**（`research/ycode-多账号与多供应商设计.html`，2026-11-29，每个档案是一份独立的 agent 实例，不做协议代理）：`agents.json` 里带 `base` 的条目继承那个 agent 的命令、参数、驱动、标志，另给 `home`（按驱动设 `CLAUDE_CONFIG_DIR` / `CODEX_HOME`，账号是用户自己在那里登录的）、`env`（值里的 `${名字}` 启动时取自登录 shell 的环境，密钥不进 ycode 的数据库、日志和消息；缺了这个档案不可用，`RK_AGENTS` 的 `missing`）、`models`（替换 agent 报的模型选项，`yc_agent_config_models`）。启动环境一律经 `yc_agent_env`：去掉宿主 Claude Code 会话的变量（`CLAUDECODE` 等），有自己路由的档案再去掉同一家的（`ANTHROPIC_*`、`OPENAI_*`……）。
 
 ## 续接身份和换档案
 
@@ -16,7 +16,7 @@
 
 ## 供应商
 
-- **供应商**（设计第 7 节）：带 `url`、`key` 的档案，Claude Code 经 `ANTHROPIC_BASE_URL` / `ANTHROPIC_AUTH_TOKEN`（别名 `ANTHROPIC_DEFAULT_*_MODEL` 都指向它的第一个模型），Codex 经命令行上的 `-c model_providers.ycode.*`（`yc_agent_codex_args`，`wire` 选 responses / chat，模型在 `thread/start` 里给）；起始模型是这个线程上次的，否则第一个（`yc_agent_start_model`）。那一页的“添加供应商”对话框（`views/providerview.c`：选 CLI、预设（端点取自 Cindy 的模型注册表）或自定义 / 中转、URL、key、拉取模型列表后勾选、按 id 添加），保存是 `CMD_AGENT_ACCOUNT` 的 i1 为 2（key 留空保留原来的）；拉列表是 `CMD_PROVIDER_MODELS` / `EV_PROVIDER_MODELS`（`core/agent/providers.c`：NET 车道跑 `curl -K`，URL 和鉴权头写在数据目录 0600 的临时配置文件里，用完即删，启动时清残留；`modellist.c` 猜列表地址、解析各家的形状，`fuzz_models`）。自测 PROVIDERS（`tests/mock_api.py` 是假的模型列表 API）。
+- **供应商**（设计第 7 节）：带 `url`、`key` 的档案，Claude Code 经 `ANTHROPIC_BASE_URL` / `ANTHROPIC_AUTH_TOKEN`（别名 `ANTHROPIC_DEFAULT_*_MODEL` 都指向它的第一个模型），Codex 经命令行上的 `-c model_providers.ycode.*`（`yc_agent_codex_args`，`wire` 选 responses / chat，模型在 `thread/start` 里给）；起始模型是这个线程上次的，否则第一个（`yc_agent_start_model`）。那一页的“添加供应商”对话框（`views/providerview.c`：选 CLI、预设（常见供应商的端点）或自定义 / 中转、URL、key、拉取模型列表后勾选、按 id 添加），保存是 `CMD_AGENT_ACCOUNT` 的 i1 为 2（key 留空保留原来的）；拉列表是 `CMD_PROVIDER_MODELS` / `EV_PROVIDER_MODELS`（`core/agent/providers.c`：NET 车道跑 `curl -K`，URL 和鉴权头写在数据目录 0600 的临时配置文件里，用完即删，启动时清残留；`modellist.c` 猜列表地址、解析各家的形状，`fuzz_models`）。自测 PROVIDERS（`tests/mock_api.py` 是假的模型列表 API）。
 
 ## 模型的思考等级和上限（models.dev）
 

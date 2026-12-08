@@ -49,5 +49,11 @@ case "$PLAT" in
         "$ROOT/third_party/libghostty-vt/lib/$PLAT/libghostty-vt.a" ;;
 esac
 cp "$SRC/LICENSE" "$ROOT/third_party/libghostty-vt/LICENSE"
+# what the static library also holds (THIRD-PARTY-LICENSES.txt lists them): Zig's compiler_rt and standard library,
+# uucode (grapheme and width tables) with the UTF-8 decoder it took from Bjoern Hoehrmann. Wuffs is vendored on its own.
+mkdir -p "$ROOT/third_party/libghostty-vt/licenses"
+cp "$(dirname "$ZIG")/LICENSE" "$ROOT/third_party/libghostty-vt/licenses/LICENSE-zig"
+UU=$(ls -d "$SRC"/zig-pkg/uucode-* 2>/dev/null | head -1)
+[ -n "$UU" ] && cp "$UU/LICENSE.md" "$ROOT/third_party/libghostty-vt/licenses/LICENSE-uucode.md"
 echo "$TAG $(git -C "$SRC" rev-parse HEAD)" > "$ROOT/third_party/libghostty-vt/VERSION"
 echo "vendored libghostty-vt $TAG for $PLAT"

@@ -2,15 +2,13 @@
 
 [设计总览](../README.md) · 计划：[第 6 批](../../plans/06-bot.md) · 同组：[渠道接口和适配器](channel-interface.md)、[飞书](feishu.md)、[渠道一览、安全、界面](channels-security.md)
 
-对照 Orca（`sources/orca`，只读调研；云端部分不在它的仓库里）。
-
 ## 是什么
 
 bot = **一个常驻的身份**（自己的文件夹、人设、记忆）+ **能被外部事件叫起来**（定时、聊天里 @ 它、GitHub 事件、webhook）+ **把答复送回事件来的地方**。
 
 > **12-02 改**：bot 和第 8 批的“角色”合成一个东西（[`../roles/roles.md`](../roles/roles.md) J7）。bot 的定义（人设、agent、模型、模式上限、技能、MCP）就是角色的字段，放在 `roles.json`；本文讲的文件夹、记忆、自动化、渠道合起来叫它的**家**，按需建。bot 在别的会话里被调用时是纯角色，不带记忆。下文里 `bots` 表、`SOUL.md`、第 5 步的说法以 J7 为准。
 
-“身份”和“运行”ycode 的现有机制几乎都能直接承载。难的只有一件：**外部事件怎么到达一台不对外监听的桌面机器**。Orca 的答案是自己的云；ycode 没有云，也不为此建一个。
+“身份”和“运行”ycode 的现有机制几乎都能直接承载。难的只有一件：**外部事件怎么到达一台不对外监听的桌面机器**。ycode 没有云，也不为此建一个。
 
 分三层，每层单独有用：
 
@@ -20,7 +18,7 @@ bot = **一个常驻的身份**（自己的文件夹、人设、记忆）+ **能
 | 2 用“拉”接外部 | Telegram（长轮询）、GitHub（用已有的 `gh` 轮询通知） | 只要 `curl` 和 `gh` 子进程 |
 | 3 长连接的渠道 | **飞书**（已定：WebSocket 长连接），以后 Slack | 一个 wss 客户端（`os/wss`：macOS、Windows 用系统的），见 [`channel-interface.md`](channel-interface.md) |
 
-**和 Orca 不同的取舍**：Orca 的 bot 默认 full-access（bot 没设模式时沿用应用的 `nativeChatPermissionMode`，默认值是 `'full-access'`，`src/shared/settings/default-global-settings.ts`；12-02 核过）。ycode 里外部触发的运行**默认不放宽权限**，要批准的请求经原来的渠道发给主人。
+**权限**：外部触发的运行**默认不放宽权限**（不默认 full-access），要批准的请求经原来的渠道发给主人。
 
 ## 已有的和缺的
 

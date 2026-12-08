@@ -47,6 +47,8 @@ if "$PY" -I "$ROOT/tools/gen-brand-icons.py" --check; then echo "ok    agent mar
 else echo "FAIL  agent marks table (run tools/gen-brand-icons.py)"; keep_out $LINENO; fail=1; fi
 if "$PY" -I "$ROOT/tools/gen-i18n.py" --check; then echo "ok    interface text tables up to date"
 else echo "FAIL  interface text tables (run tools/gen-i18n.py)"; keep_out $LINENO; fail=1; fi
+if "$PY" -I "$ROOT/tools/gen-third-party-licenses.py" --check; then echo "ok    third-party licenses up to date"
+else echo "FAIL  third-party licenses (run tools/gen-third-party-licenses.py)"; keep_out $LINENO; fail=1; fi
 # rename() does not replace a file on Windows: yc_rename (base/util.c, libuv's) instead; only POSIX-only files may use it
 bad=$(grep -rnE '(^|[^_a-zA-Z>.])rename\(' "$ROOT/src" | grep -v '_posix\.c:\|yc_rename\|uv_fs_rename' || true)
 if [ -z "$bad" ]; then echo "ok    no rename() that would not replace a file on Windows"

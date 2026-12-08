@@ -186,6 +186,10 @@ if(APPLE AND YCODE_MACOS_BUNDLE)
     # the app's icon (packaging/icons/README.md), into Contents/Resources
     target_sources(ycode PRIVATE packaging/icons/macos/AppIcon.icns)
     set_source_files_properties(packaging/icons/macos/AppIcon.icns PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+    # the license files (Apache-2.0 asks for its text and NOTICE with every copy; the others for theirs)
+    set(YC_LICENSE_FILES LICENSE NOTICE THIRD-PARTY-LICENSES.txt)
+    target_sources(ycode PRIVATE ${YC_LICENSE_FILES})
+    set_source_files_properties(${YC_LICENSE_FILES} PROPERTIES MACOSX_PACKAGE_LOCATION Resources HEADER_FILE_ONLY ON)
 endif()
 
 # installing and packaging (Windows, Linux; the macOS .app is above)

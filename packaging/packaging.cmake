@@ -19,15 +19,18 @@ else()
 endif()
 
 if(WIN32)
-    # one folder: ycode.exe, the C runtime next to it (app-local, no VC++ redistributable to install), NOTICE
+    # one folder: ycode.exe, the C runtime next to it (app-local, no VC++ redistributable to install), the license files
     install(TARGETS ycode RUNTIME DESTINATION . COMPONENT ycode)
     set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION .)
     set(CMAKE_INSTALL_SYSTEM_RUNTIME_COMPONENT ycode)
     set(CMAKE_INSTALL_UCRT_LIBRARIES OFF)   # the UCRT is part of Windows 10, the minimum
     include(InstallRequiredSystemLibraries)
     install(FILES ${CMAKE_SOURCE_DIR}/NOTICE DESTINATION . RENAME NOTICE.txt COMPONENT ycode)
+    install(FILES ${CMAKE_SOURCE_DIR}/LICENSE DESTINATION . RENAME LICENSE.txt COMPONENT ycode)
+    install(FILES ${CMAKE_SOURCE_DIR}/THIRD-PARTY-LICENSES.txt DESTINATION . COMPONENT ycode)
 elseif(APPLE)
-    # the .app is the package (tools/package-macos.sh); nothing to install
+    # the .app is the package (tools/package-macos.sh); nothing to install. Its license files are in
+    # Contents/Resources (the root CMakeLists.txt)
 else()
     include(GNUInstallDirs)
     install(TARGETS ycode RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT ycode)
@@ -39,7 +42,8 @@ else()
     endforeach()
     install(FILES ${CMAKE_SOURCE_DIR}/packaging/icons/source/ycode-icon.svg
             DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps RENAME ${YC_PKG_ID}.svg COMPONENT ycode)
-    install(FILES ${CMAKE_SOURCE_DIR}/NOTICE DESTINATION ${CMAKE_INSTALL_DATADIR}/doc/ycode COMPONENT ycode)
+    install(FILES ${CMAKE_SOURCE_DIR}/NOTICE ${CMAKE_SOURCE_DIR}/LICENSE ${CMAKE_SOURCE_DIR}/THIRD-PARTY-LICENSES.txt
+            DESTINATION ${CMAKE_INSTALL_DATADIR}/doc/ycode COMPONENT ycode)
 
     set(CPACK_INSTALL_CMAKE_PROJECTS "${CMAKE_BINARY_DIR};ycode;ycode;/")   # only the ycode component, as one package
     set(CPACK_GENERATOR "DEB;RPM;TGZ")
@@ -72,7 +76,7 @@ else()
     # .rpm: rpmbuild finds the libraries it links (libc, libX11) and requires them; git, fc-match and libGL are
     # optional (rpm 4.14 of the build image drops weak dependencies, so they are not listed)
     set(CPACK_RPM_FILE_NAME RPM-DEFAULT)
-    set(YCODE_PKG_LICENSE "Proprietary" CACHE STRING "Linux packages: the License field of the .rpm")
+    set(YCODE_PKG_LICENSE "Apache-2.0" CACHE STRING "Linux packages: the License field of the .rpm")
     set(CPACK_RPM_PACKAGE_LICENSE ${YCODE_PKG_LICENSE})
     set(CPACK_RPM_PACKAGE_GROUP "Development/Tools")
     set(CPACK_RPM_PACKAGE_AUTOREQ ON)

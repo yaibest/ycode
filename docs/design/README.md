@@ -52,7 +52,7 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | 消息里 `@角色` 由主 agent 调度；派出去的会话没有输入框，人只能批准、停止、接管；每个角色两个开关 | 11-30 | [`roles/dispatch.md`](roles/dispatch.md) |
 | 技能的总目录是 `~/.agents/skills`；bot = 角色 + 文件夹、记忆、触发、渠道，人设走系统提示 | 11-30 | [`roles/skills.md`](roles/skills.md)、[`roles/roles.md`](roles/roles.md) J7 |
 | 只有 bot 一种东西（角色并进来）：被调用时是纯角色，不带记忆；在自己的家里才有记忆和触发；家按需建 | 12-02 | [`roles/roles.md`](roles/roles.md) J7 |
-| bot 的记忆照 Orca 做成受保护的记录；“主人的话”按这一轮是谁发起的判断；外人写的规则进“等你确认” | 12-02 | [`bot/memory.md`](bot/memory.md) |
+| bot 的记忆做成受保护的记录；“主人的话”按这一轮是谁发起的判断；外人写的规则进“等你确认” | 12-02 | [`bot/memory.md`](bot/memory.md) |
 | bot 有自己的页面：一个主对话（可换新，旧的保留）加旁支对话；侧栏头像行，旁边面板分标签；@ bot 仍不带家 | 12-03 | [`bot/page.md`](bot/page.md) |
 | 派活链：中断记下来，人自己的会话给“继续”、子会话交主会话决定、自动化按 bot 开关；bot 可开“自动模式”由 ycode 代为同意（默认关），没开又没人答的到时拒绝；人可以对被调度的会话说话；bot 可去登记的项目派活（以后的管家）；子会话的模型、强度、token 给人和主 agent 看（先不实现） | 12-04 | [`roles/chain.md`](roles/chain.md) |
 | 派活链单独成第 12 批，每一步有闸门；加 J59（启动选项不丢）、J60（agent 之间的消息按卡片显示：Markdown、来源、模型、强度、用时、token）；无人值守的一次运行有总上限 | 12-05 | [`roles/chain.md`](roles/chain.md)、[`../plans/12-chain.md`](../plans/12-chain.md) |
@@ -111,7 +111,7 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | | [`roles/skills.md`](roles/skills.md) | J30–J35 技能 × agent 的表、装和链接、按会话停用、按角色限定、测试用假的 home |
 | | [`roles/mcp.md`](roles/mcp.md) | J40–J47 三种来源、按会话注入（含 F6）、状态、停用、按角色限定、OAuth、导入 |
 | | [`roles/chain.md`](roles/chain.md) | J50–J60 派活链：中断与“继续”、自动模式和一次运行的总上限、没人答时到时拒绝、人对子会话说话和“还给它”、子会话的模型和用量、跨项目派活、链状态落盘、中途回话、报告补 git、启动选项不丢（J59）、agent 之间消息的卡片（J60）（第 12 批） |
-| | [`roles/basis.md`](roles/basis.md) | 依据：Orca、Cindy、t3code 怎么做，本机核对过的 CLI 接口 |
+| | [`roles/basis.md`](roles/basis.md) | CLI 接口核对：角色、技能、MCP 用到的 Claude 和 Codex 接口（11-30 本机核对） |
 
 ## 领域之间的依赖
 

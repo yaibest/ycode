@@ -1,6 +1,6 @@
 # 调度和派出的会话（J10–J21）
 
-[设计总览](../README.md) · 计划：[第 8 批](../../plans/08-roles.md)· 同组：[角色](roles.md)、[技能](skills.md)、[MCP](mcp.md)、[依据](basis.md)
+[设计总览](../README.md) · 计划：[第 8 批](../../plans/08-roles.md)· 同组：[角色](roles.md)、[技能](skills.md)、[MCP](mcp.md)、[CLI 接口核对](basis.md)
 
 “@codex 你来实现”的意思是**让主 agent 调度**：主 agent 写任务、派出去，报告回来后它再验收。接力（同一个会话里换人说话）就是现有的同会话换 agent，这里不讨论（[角色](roles.md) J4）。
 
@@ -122,7 +122,7 @@
 
 - 这两个工具只能作用于自己驱动的会话。`list_threads` 里标出哪些是自己驱动的。
 - 工具一共 7 个：`list_threads`、`read_thread`、`start_thread`、`wait_thread`、`send_to_thread`、`stop_thread`、`list_roles`。
-- Cindy 那 22 个工具里的那些队列操作（改、删、合并、移动排队的消息）都不加。
+- 不加改、删、合并、移动排队消息这类队列操作。
 
 ## J17 来回的上限
 
@@ -159,7 +159,7 @@
 
 ## J20 一条消息里 @ 好几个
 
-比如“@codex 实现，@审查员 审”：主 agent 自己排顺序，先派 codex，报告回来后，把 codex 的分支交给审查员。报告一条一条回来，ycode 不用做任务图（[多 agent](../agent/multi-agent.md)“不照搬的”：Orca 的任务图）。`start_thread` 的说明里写一句：几个角色有先后时，等前一个的报告回来再派下一个。
+比如“@codex 实现，@审查员 审”：主 agent 自己排顺序，先派 codex，报告回来后，把 codex 的分支交给审查员。报告一条一条回来，ycode 不用做任务图（见[多 agent](../agent/multi-agent.md)）。`start_thread` 的说明里写一句：几个角色有先后时，等前一个的报告回来再派下一个。
 
 ## J21 改动怎么回来
 

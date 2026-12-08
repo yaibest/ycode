@@ -15,13 +15,16 @@
 - **添加项目时确认工作区信任**；来自仓库的命令（运行配置）第一次运行前和改动后都要确认。
 - 界面上不使用 “Claude Code” 作为本产品的名字；不出现 Winc 的名字、图标和主题名。
 - **术语沿用 t3code 的 glossary**：Environment / Project / Thread / Turn / Session / Checkpoint / Runtime mode / Interaction mode。界面中文里 Thread 叫“会话”，代码里叫 thread。
-- 参考与借鉴：`sources/t3code` 只参考设计，不复用代码，不对接它的私有 RPC；设计编排、provider、checkpoint 之前先读 `sources/t3code/docs/internals/` 里对应的文档。`sources/Winc`（Apache-2.0）可以借鉴，也可以翻译成 C，每处都要致谢：翻译的文件开头写 `/* Translated from Winc (https://github.com/DEEIX-AI/Winc), crates/<路径>, Apache-2.0. */`，只借常量或片段的在旁边注明，并更新根目录的 `NOTICE`。
+- 参考与借鉴：`sources/t3code` 只参考设计，不复用代码，不对接它的私有 RPC；设计编排、provider、checkpoint 之前先读 `sources/t3code/docs/internals/` 里对应的文档。`sources/Winc` 可以借鉴，也可以翻译成 C，每处都要致谢：翻译的文件开头写 `/* Translated from Winc (https://github.com/DEEIX-AI/Winc), crates/<路径>, Apache-2.0. */`，只借常量或片段的在旁边注明，并更新根目录的 `NOTICE`。
+- **Winc 只能借鉴 `ad6d8bf`（2026-11-24，Apache-2.0）及之前的版本。** 上游从 `be2eb96c`（2026-11-28）起改成 GPL-3.0-or-later，之后的代码不看、不抄、不翻译，否则 ycode 要跟着变成 GPL。`sources/Winc` 钉在标签 `ycode-apache-base`（= `ad6d8bf`），不要 pull 或切到更新的提交；差分测试说的“Winc 原版”也是这个提交。
+- 参考过的其他产品（t3code、Orca、Cindy 等）只在 `README.md` 的致谢里列一次；`docs/` 里直接写我们的设计和理由，不写“某某的做法”“对照某某”。Winc 的出处说明（`NOTICE`、文件开头）是许可证要求，照旧保留。
 - 阶段：照 Winc 逐像素复刻的阶段已结束，界面改动不再要求和 Winc 一致，也不再跑像素比对。远程模式已设计，放在最后做（2026-12-01 定；`docs/design/remote/`，计划第 9 批，在第 8 批角色之后）：SSH、直连、经平台中转，直连和中转用 libnpf；平台服务端用 Go，在单独的仓库，这里的语言规则只管本仓库。新代码仍要“远程就绪”（见约束里的 R1–R8）。Windows 在 102windev 上跑过全量自测（2026-12-02：258 通过 / 1 失败 / 6 跳过，见 `docs/testing.md`），Linux 只跑过一个自测场景；不上 Mac App Store（不能开 App Sandbox）。
 
 ## 语言与依赖
 
+- **ycode 用 Apache-2.0**（2026-12-08 定；根目录 `LICENSE`）。引进的代码和依赖必须能并进 Apache-2.0：宽松许可证可以，GPL/LGPL/AGPL/MPL 和来源不明的代码不行。
 - **我们自己写的代码全部用纯 C（C99，与 CUI 一致）**，core 和 UI 都是。平台层只在系统要求时用 Objective-C（`.m`），做法同 CUI。不使用 Rust、Go、C++，也不捆绑 Node。如果某部分看起来非用别的语言不可，先停下来问用户。
-- 第三方依赖只用宽松许可证（MIT、BSD、zlib、Apache-2.0、公有领域）的 C 库，以源码形式 vendored，用 CMake 构建。依赖可以按它自己要求的 C 标准编译：libuv 需要 C11，就把它设成独立的 C11 目标；我们的代码保持 C99。
+- 第三方依赖只用宽松许可证（MIT、BSD、zlib、Apache-2.0、公有领域）的 C 库，以源码形式 vendored，用 CMake 构建。依赖可以按它自己要求的 C 标准编译：libuv 需要 C11，就把它设成独立的 C11 目标；我们的代码保持 C99。加或换依赖后用 `tools/gen-third-party-licenses.py` 更新 `THIRD-PARTY-LICENSES.txt`（每个安装包都带它）。
 - **唯一例外是 libghostty-vt。** 这个库用 Zig 写成，但对外是稳定的 C ABI。在 CI 里用固定版本的 Zig 为每个平台编译成静态库，然后 vendored 头文件和 `.a`/`.lib`。我们只通过 C 头文件调用它；日常开发和应用构建都不需要 Zig，也不写 Zig 代码。
 - 选型（理由、版本和细节见 `docs/structure.md`）：
 
@@ -31,7 +34,7 @@
 | PTY | 自己写：POSIX `forkpty`，Windows ConPTY |
 | JSON | yyjson |
 | 持久化 | SQLite amalgamation，WAL，数据库只放本地用户目录；数据目录一律是 `~/.ycode`（2026-12-03 起，三个平台一样；`YCODE_DATA_DIR` 可以改） |
-| 语法高亮 | `src/syntax/`：Winc 的 winc-syntax 翻译成的 C，和 Winc 原版做差分测试，必须零差异。不用 tree-sitter |
+| 语法高亮 | `src/syntax/`：Winc 的 winc-syntax 翻译成的 C，和 Winc 原版（`ad6d8bf`）做差分测试，必须零差异。不用 tree-sitter |
 | 终端 VT 解析 | libghostty-vt（必须 `-Dsimd=false`，否则引入 C++） |
 | 图片解码 | `libghostty-vt.a` 里的 Wuffs，三个平台同一套；不用系统解码器 |
 | Git | 以子进程调用 `git` 和 `gh` |
@@ -54,7 +57,7 @@
 
 - 新文件放进它所属的层和子目录，同时更新这一层的文件表（`core_internal.h` 或 `ui_internal.h`）和 `CMakeLists.txt` 里这一层的列表（`YC_*`）。两边都要用的代码往下沉到 base、text 或 proto。
 - 一个子目录只放一个领域的代码。一个文件超过 2000 行左右时按职责拆开。
-- 生成的文件不手改，改源头后重新生成：`syntax/lang_table.c`、`ui/look/filekinds_table.c`、`ui/look/brandicons_table.c`、`ui/lang/tr_table.c`、`ui/lang/tr_ids.h`（生成脚本见 `docs/structure.md`）。
+- 生成的文件不手改，改源头后重新生成：`syntax/lang_table.c`、`ui/look/filekinds_table.c`、`ui/look/brandicons_table.c`、`ui/lang/tr_table.c`、`ui/lang/tr_ids.h`、`THIRD-PARTY-LICENSES.txt`（生成脚本见 `docs/structure.md`）。
 - `third_party/cui`：UI 库，vendored 在这里并直接改源码（不用补丁序列）。**修改前先读并遵守 `third_party/cui/CLAUDE.md`**；每加一项改动同步更新 `third_party/cui/README.ycode.md`。
 - `research/`（进版本管理；只有 `winc-ref/`、`syntax-compare/` 这类大的参考图和生成物不进）：设计和调研报告，本地 HTML。整理后的设计在 `docs/design/`，分批的计划在 `docs/plans/`，两者和报告不一致时以 `docs/design/` 为准。动到对应领域前先读：总体设计 `ycode-ade-设计.html`；异步资源、调度、流控、远程就绪 `ycode-异步资源设计.html`；core 拆成独立进程 `ycode-core拆分设计.html`；界面形态（A、C 布局）`ycode-界面形态.html`；root 和会话草稿 `ycode-root与会话草稿设计.html`；对话页和 agent 能力 `ycode-对话页优化设计.html`；多账号多供应商 `ycode-多账号与多供应商设计.html`；竞品差距和补齐顺序 `ycode-竞品差距与借鉴.html`；问题清单 `ycode-问题清单与方案.html`；远程（SSH、libnpf、平台）`ycode-远程设计.html`。
 - 根目录只放构建入口和文档。构建输出在 `build*/`，本地草稿在 `tmp/`，两者都不进版本管理。

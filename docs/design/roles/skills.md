@@ -1,6 +1,6 @@
 # 技能管理（J30–J35）
 
-[设计总览](../README.md) · 计划：[第 8 批](../../plans/08-roles.md)· 同组：[角色](roles.md)、[调度](dispatch.md)、[MCP](mcp.md)、[依据](basis.md)
+[设计总览](../README.md) · 计划：[第 8 批](../../plans/08-roles.md)· 同组：[角色](roles.md)、[调度](dispatch.md)、[MCP](mcp.md)、[CLI 接口核对](basis.md)
 
 ## 现状
 
@@ -9,11 +9,11 @@
 
 ## 已定：总目录是 `~/.agents/skills`（用户，11-30）
 
-- **事实上的标准**：技能就是一个带 `SKILL.md` 的文件夹，总目录放在 `~/.agents/skills`，不读这个目录的 agent 用链接接过去。Orca 和 Cindy 都是这样做的（[依据](basis.md)）。
+- **事实上的标准**：技能就是一个带 `SKILL.md` 的文件夹，总目录放在 `~/.agents/skills`，不读这个目录的 agent 用链接接过去。
 - **用户的机器已经是这样**（11-30 看过）：
   - `~/.claude/skills/*` 全部是指向 `~/.agents/skills/*` 的链接；
   - `~/.codex/skills` 里另有自己的几个，加上 `.system`。
-- 谁直接读总目录：照 Orca 的注册表，Codex、OpenCode、Gemini 都读 `.agents/skills`；Claude 要靠链接（它读 `$CLAUDE_CONFIG_DIR/skills`，默认是 `~/.claude/skills`）。**Codex 这一条开工时用 `skills/list` 验证。**
+- 谁直接读总目录：Codex、OpenCode、Gemini 都读 `.agents/skills`；Claude 要靠链接（它读 `$CLAUDE_CONFIG_DIR/skills`，默认是 `~/.claude/skills`）。**Codex 这一条开工时用 `skills/list` 验证。**
 - **每个档案的目录是分开的**：`CLAUDE_CONFIG_DIR`、`CODEX_HOME` 都按档案设置（[docs/agents-accounts.md](../../agents-accounts.md)），所以“链接到 Claude”要按档案各做一次。
 
 ## J30 看：技能 × agent 的表
@@ -46,7 +46,7 @@
 - **链接**：给不读总目录的 agent 建链接。目前只有 Claude，按档案在 `<CLAUDE_CONFIG_DIR>/skills/<名字>` 建，Windows 上用 junction。
   - 那里已经有一个不是链接的同名文件夹：不覆盖，标成“冲突”。
   - 那里有一个指向别处的同名链接：问你要不要换掉。
-- **记录**：ycode 装了什么、链接建在哪，记在 `<数据目录>/skills.json`（名字、来源、提交、建过的链接），不写进技能的文件夹（Cindy 也是这样分开记的）。
+- **记录**：ycode 装了什么、链接建在哪，记在 `<数据目录>/skills.json`（名字、来源、提交、建过的链接），不写进技能的文件夹。
 - **删除**：只删 ycode 装的技能和它建的链接。不是 ycode 装的，只给出“在访达中显示”。
 - **这些都是在写你的 home 目录**，每一项操作都要确认并显示路径。
 
@@ -56,8 +56,8 @@ ycode 自己记一份停用列表（`skills.json`），每次启动会话时交�
 
 | agent | 怎么做 | 已核 |
 |---|---|---|
-| Claude | `--settings` 里给 `skillOverrides`，对停用的技能设成 `off`（Cindy 的做法） | 选项 `--settings` 在 2.1.319 有；`skillOverrides` 这个键**开工时验证** |
-| Codex | `thread/start` 的 `config` 里给 `skills.config = [{path, enabled: false}]`（Cindy 的做法） | `config` 能放任意键（0.172）；`skills.config` 的形状开工时验证 |
+| Claude | `--settings` 里给 `skillOverrides`，对停用的技能设成 `off` | 选项 `--settings` 在 2.1.319 有；`skillOverrides` 这个键**开工时验证** |
+| Codex | `thread/start` 的 `config` 里给 `skills.config = [{path, enabled: false}]` | `config` 能放任意键（0.172）；`skills.config` 的形状开工时验证 |
 | ACP | 做不到，设置页写明“这个 agent 不能按会话停用技能” | — |
 
 不用 Codex 的 `skills/config/write`：它会写进用户的配置文件。
@@ -69,7 +69,7 @@ ycode 自己记一份停用列表（`skills.json`），每次启动会话时交�
 
 | agent | 怎么挂 | 已核 |
 |---|---|---|
-| Claude | 启动时生成一个本地插件，`--plugin-dir` 指向它。插件里是 `.claude-plugin/plugin.json` 加 `skills/` 下指向这些技能的链接（Cindy 的做法），命令名会变成 `插件名:技能名` | `--plugin-dir` 在 2.1.319 有，只对这次会话有效 |
+| Claude | 启动时生成一个本地插件，`--plugin-dir` 指向它。插件里是 `.claude-plugin/plugin.json` 加 `skills/` 下指向这些技能的链接，命令名会变成 `插件名:技能名` | `--plugin-dir` 在 2.1.319 有，只对这次会话有效 |
 | Codex | `skills/extraRoots/set`。Codex 每个会话一个 app-server（`drv_codex.c`），所以只影响这个会话 | 方法在 0.172 的 schema 里，生效范围开工时验证 |
 | ACP | 在第一条消息里列出名字、说明和 `SKILL.md` 的路径，agent 用它自己的工具去读 | — |
 
@@ -82,7 +82,7 @@ ycode 自己记一份停用列表（`skills.json`），每次启动会话时交�
 
 | 不做的 | 为什么 |
 |---|---|
-| 市场、分享链接（Orca 的云分享、Cindy Hub） | ycode 不运营云服务（bot 的决定） |
-| 从会话里提炼技能（Cindy 的 `/learn`） | 以后 |
+| 市场、分享链接 | ycode 不运营云服务（bot 的决定） |
+| 从会话里提炼技能 | 以后 |
 | zip | 见 J31 |
 | Claude 插件、Codex 插件（`plugin/*`）的管理 | 它们是技能、MCP、命令的打包，以后单独看。界面上叫“Claude Code 插件”“Codex 插件”，和 ycode 自己的插件系统分开叫 |

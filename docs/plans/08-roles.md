@@ -1,6 +1,6 @@
 # 第 8 批：角色、调度、技能和 MCP 管理
 
-[计划总览](README.md) · 设计：[角色](../design/roles/roles.md)、[调度和派出的会话](../design/roles/dispatch.md)、[技能](../design/roles/skills.md)、[MCP](../design/roles/mcp.md)、[依据](../design/roles/basis.md)
+[计划总览](README.md) · 设计：[角色](../design/roles/roles.md)、[调度和派出的会话](../design/roles/dispatch.md)、[技能](../design/roles/skills.md)、[MCP](../design/roles/mcp.md)、[CLI 接口核对](../design/roles/basis.md)
 
 **状态**：要做，排在第 7 批之后（2026-12-01 定，取消 11-30 的“先不实现”）。照下面的顺序开工。
 

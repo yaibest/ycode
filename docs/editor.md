@@ -61,7 +61,7 @@
 
 ## 文件内检查（lint 第 1 步的核心，2026-11-30）
 
-`src/syntax/lint.c` 的 `yc_lint`（纯函数）：括号不配对（词法器的 string、escape、comment token 盖住的不算代码；第一处对不上的就是唯一的问题，不连锁；C 的 `#if/#elif/#else` 每个分支从 `#if` 时的栈开始，各分支结束时不一样就整个文件放弃这条规则）、文件末尾还开着的字符串或块注释（报在它开始的那一行）、合并冲突标记（`<<<<<<<`、单独一行的 `=======`、`>>>>>>>` 依次出现才算，Markdown 的标题下划线不算）、JSON 语法（yyjson 的错误和位置；所有 `.json` 都允许注释和尾逗号，只查 `.json`/`.jsonc`，不查 `.ndjson`）、注释里的 TODO / FIXME（信息级，只进列表）。超过 2 MB 不查；一行超过词法器读的长度时括号和“末尾还开着”两条放弃。括号和“末尾还开着”只对信得过的语言：C、C++、Rust、Go、Java、C#、Kotlin、Swift、Dart、Scala、Lua、Zig。**零误报门槛**（`test_lint`）：ycode 的 `src/`、`sqlite3.c`（按顶层的 `}` 切成 2 MB 以内的几段）、Winc 的源码、词法器的样例、`sources/` 下几个项目的抽样（每次 1500 个文件；`YCODE_LINT_GATE=all` 全量，6.5 万个文件，约 3 分钟）上一条错误都不报。全量跑时 JavaScript、TypeScript（模板字符串和正则）、CSS（选择器里的引号）报过错，已从名单拿掉；`.json` 里的注释（oxlint、VS Code 的配置）报过错，所以总是允许。`fuzz_lint`。
+`src/syntax/lint.c` 的 `yc_lint`（纯函数）：括号不配对（词法器的 string、escape、comment token 盖住的不算代码；第一处对不上的就是唯一的问题，不连锁；C 的 `#if/#elif/#else` 每个分支从 `#if` 时的栈开始，各分支结束时不一样就整个文件放弃这条规则）、文件末尾还开着的字符串或块注释（报在它开始的那一行）、合并冲突标记（`<<<<<<<`、单独一行的 `=======`、`>>>>>>>` 依次出现才算，Markdown 的标题下划线不算）、JSON 语法（yyjson 的错误和位置；所有 `.json` 都允许注释和尾逗号，只查 `.json`/`.jsonc`，不查 `.ndjson`）、注释里的 TODO / FIXME（信息级，只进列表）。超过 2 MB 不查；一行超过词法器读的长度时括号和“末尾还开着”两条放弃。括号和“末尾还开着”只对信得过的语言：C、C++、Rust、Go、Java、C#、Kotlin、Swift、Dart、Scala、Lua、Zig。**零误报门槛**（`test_lint`）：ycode 的 `src/`、`sqlite3.c`（按顶层的 `}` 切成 2 MB 以内的几段）、Winc 的源码、词法器的样例、`sources/` 下几个项目的抽样（每次 1500 个文件；`YCODE_LINT_GATE=all` 全量，6.5 万个文件，约 3 分钟）上一条错误都不报。全量跑时 JavaScript、TypeScript（模板字符串和正则）、CSS（选择器里的引号）报过错，已从名单拿掉；`.json` 里的注释（不少工具的配置文件带注释）报过错，所以总是允许。`fuzz_lint`。
 
 ## 编辑器里的问题（lint 第 1 步，2026-11-30）
 
@@ -100,7 +100,7 @@
 
 ## 补全列表（2026-12-03）
 
-像 VS Code、Zed 那样，打字时在光标下面弹出候选列表。设置“编辑器 > 显示 > 输入时显示补全列表”（`editor.suggest`，`PREF_SUGGEST`，**默认开**）。不接 LSP：候选只来自本文件、语言表和 core 给的目录。
+打字时在光标下面弹出候选列表。设置“编辑器 > 显示 > 输入时显示补全列表”（`editor.suggest`，`PREF_SUGGEST`，**默认开**）。不接 LSP：候选只来自本文件、语言表和 core 给的目录。
 
 - **光标处是什么**（`syntax/suggest.c`，纯函数，任何线程）：`yc_suggest_context` 只看光标所在的这一行（光标在 4096 字节以后就什么都不给）。行内扫一遍引号和注释（上一行开始、没在本行结束的字符串和注释看不到）。分几种情况：
   - Markdown：`](` 后面和 `[id]: ` 后面是路径（`LINK`），路径里有 `#` 时，`#` 后面是锚点；带 `://`、`mailto:` 的不给；在 `` ` `` 代码段里只给单词。
@@ -108,7 +108,7 @@
   - JS、TS：`from`、`import(`、`require(` 后面，以及只有 `import '` 的那种，引号里以 `./`、`../` 开头时是路径（`MODULE`），包名什么都不给。
   - Python：`from .pkg.mod` 是路径（`PYMOD`），点换成路径：`from ..a.b` 就是 `../a/` 里的 `b`。
   - 任何代码里以 `./`、`../` 开头的字符串是路径（`PLAIN`）。在字符串和注释里只给单词。其余情况取光标前的词，以数字开头的不给。
-- **单词**（`editor/suggest.c` 的 `words_list`）：本文件的符号（`ui_editor_symbols`，不含标题）、语言表的 `keywords` 和 `builtins`，再加词表（`complete.c` 的 `ed_words`，和词补全共用，两个设置有一个开着分析就会算）。词表按字节排序，用二分法只取首字母大小写两种开头的词，所以每次按键打分的词大约是全部的 1/26。打分用 `text/fuzzy.c`，**首字母必须对上**（和 VS Code 一样），前缀匹配加 1000，大小写也一致再加 100；名字加 40，关键字加 20，内置名加 15，单词按出现次数最多加 30。重复的只留一个，和已经打出的词相同的不列。没有手动打开（Ctrl+Space，`UI_K_SUGGEST`）时，打出 2 个字符才弹出（`SUG_WORD_MIN`）。
+- **单词**（`editor/suggest.c` 的 `words_list`）：本文件的符号（`ui_editor_symbols`，不含标题）、语言表的 `keywords` 和 `builtins`，再加词表（`complete.c` 的 `ed_words`，和词补全共用，两个设置有一个开着分析就会算）。词表按字节排序，用二分法只取首字母大小写两种开头的词，所以每次按键打分的词大约是全部的 1/26。打分用 `text/fuzzy.c`，**首字母必须对上**，前缀匹配加 1000，大小写也一致再加 100；名字加 40，关键字加 20，内置名加 15，单词按出现次数最多加 30。重复的只留一个，和已经打出的词相同的不列。没有手动打开（Ctrl+Space，`UI_K_SUGGEST`）时，打出 2 个字符才弹出（`SUG_WORD_MIN`）。
 - **路径**：文件夹向 core 要 `RK_DIR`（UI 不读项目里的文件，R1），根是：从 root 开始的链接（`/` 开头）用 root；裸 include 用学到的 include 根；其他用文件所在的文件夹。`..` 走出 root 时不给。列表规则：`.git` 不列；点开头的只在打了 `.` 后列；git 忽略的只在打出了它名字的开头后列；当前文件自己不列；Python 只列包和 `.py`/`.pyi`；没打字时按目录的顺序（文件夹在前）。选中文件夹插入 `名字/`，列表接着列下一级（Python 只插入名字，不带点）。插入规则：
   - JS、TS：去掉 `.ts .tsx .js .jsx .d.ts`；文件里的相对 import 写 `.js` 的比不写扩展名的多（ESM 的习惯，`yc_suggest_habits_of` 看前 400 行）时，插入 `x.js`。
   - Python：去掉扩展名。
@@ -133,7 +133,7 @@
 判断都在 `syntax/editing.c`（纯函数，只看光标所在的一行，单元测试 `test_editing`，`fuzz_suggest` 也跑它），编辑在 `editor/typing.c`，每个光标各做一次（`apply_all`）。
 
 - **自动配对**（设置“编辑器 > 输入 > 自动补全括号和引号”，`editor.autoClosePairs`，默认开）：
-  - 输入 `(` `[` `{` 时，如果后面是行尾、空白或 `)]};,:.>`，就补上右边那个，光标停在中间（规则同 VS Code 的 autoCloseBefore）。
+  - 输入 `(` `[` `{` 时，如果后面是行尾、空白或 `)]};,:.>`，就补上右边那个，光标停在中间。
   - 引号只在语言有这种字符串时配对：`"` 要求 `double_quote_string`；`'` 要求 `single_quote_string`，而且语言没有 `apostrophes`；反引号要求 `backtick_string`，Markdown 也算。前一个字符是字母或同一个引号时不配对（`don't`、字符串的结尾）。在字符串里或注释里都不配对。
   - 输入的右括号或引号正好是下一个字符时，直接跳过它。
   - 在空的一对中间按退格，两个一起删（`ed_delete_pair`）。

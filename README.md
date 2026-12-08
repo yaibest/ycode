@@ -60,3 +60,15 @@ ui/       the UI (client side): model, kit/, look/, views/, editor/, term/, test
 ```
 
 See `CLAUDE.md` for the decisions and the constraints, and the tables at the top of `src/core/core_internal.h` and `src/ui/ui_internal.h` for what each file does.
+
+## Acknowledgements
+
+ycode learned from these projects. Their designs are credited here once instead of throughout `docs/`.
+
+- [T3 Code](https://github.com/pingdotgg/t3code): the layout, the vocabulary (environment, project, thread, turn, session, checkpoint), and how providers and checkpoints work. Design only; no code is reused.
+- [Orca](https://github.com/stablyai/orca) and [Cindy](https://github.com/makecindy/cindy): how they handle worktrees, bots and their memory, roles, skills, MCP servers and handing work between agents. Read for design only, not run, and no code is reused.
+- [Winc](https://github.com/DEEIX-AI/Winc): the editor, the syntax highlighter and much of the look, translated into C from the Apache-2.0 version at `ad6d8bf` (2026-11-24) and earlier. Winc is GPL-3.0-or-later from 0.2.0 (2026-11-28), and nothing is taken from that version on. `NOTICE` lists every translated file.
+
+## License
+
+ycode is licensed under the [Apache License 2.0](LICENSE). `NOTICE` credits the code translated from Winc, and `THIRD-PARTY-LICENSES.txt` holds the licenses of the libraries, fonts and icons built into it. Every package installs all three.

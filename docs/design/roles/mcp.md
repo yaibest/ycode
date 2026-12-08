@@ -1,13 +1,13 @@
 # MCP 管理（J40–J47）
 
-[设计总览](../README.md) · 计划：[第 8 批](../../plans/08-roles.md)· 同组：[角色](roles.md)、[调度](dispatch.md)、[技能](skills.md)、[依据](basis.md)
+[设计总览](../README.md) · 计划：[第 8 批](../../plans/08-roles.md)· 同组：[角色](roles.md)、[调度](dispatch.md)、[技能](skills.md)、[CLI 接口核对](basis.md)
 
 ## 现状
 
 - ycode 只把**自己的** MCP 服务交给 agent：Claude 用 `--mcp-config`，Codex 用 `-c mcp_servers.ycode.*`；ACP 发的是空数组（F6）。见 [docs/agents-mcp.md](../../agents-mcp.md)。
 - 用户自己的 MCP 服务器，由各个 CLI 从它们自己的配置里加载，ycode 看不到。
 
-**原则**（三家都是这样做的，见[依据](basis.md)）：**ycode 不写 CLI 自己的配置文件**，只在每次启动会话时注入。这样每个角色可以各带各的 MCP，也符合“未经修改的 CLI”。
+**原则**：**ycode 不写 CLI 自己的配置文件**，只在每次启动会话时注入（接口见[CLI 接口核对](basis.md)）。这样每个角色可以各带各的 MCP，也符合“未经修改的 CLI”。
 
 ## J40 三种来源
 
@@ -17,8 +17,8 @@
 | **ycode 的库** | 增、删、改、停用。存在 `<数据目录>/mcp.json`，0600。字段：`name`、`transport`（`stdio` 或 `http`）、`command`、`args`、`env`、`url`、`headers`、`enabled`。值里可以写 `${变量}`，从登录 shell 的环境里取。**密钥的规矩同 `agents.json`**：不进命令行参数、数据库、日志和发给窗口的消息，窗口只拿到提示 |
 | **仓库里的 `.mcp.json`** | CLI 自己会读（Claude）。只显示出来，并标明“来自仓库”。添加项目时的工作区信任已经覆盖了“agent 会执行项目里的 MCP 服务器” |
 
-- **重复检测**（Cindy 的做法）：ycode 库里的某一项，和 CLI 自己配的某一项指向同一个地址或同一条命令时，不再注入，并标明“已在 Claude 自己的配置里”。
-- stdio 和 http 两种都要。Cindy 不支持 stdio，是因为它自己的桥接方式有限制；Codex 本身能配 stdio 服务器。
+- **重复检测**：ycode 库里的某一项，和 CLI 自己配的某一项指向同一个地址或同一条命令时，不再注入，并标明“已在 Claude 自己的配置里”。
+- stdio 和 http 两种都要：Codex 本身能配 stdio 服务器，注入不经桥接，没有理由只支持 http。
 
 ## J41 注入（按会话）
 
@@ -45,12 +45,12 @@
 | 停用什么 | 怎么做 |
 |---|---|
 | ycode 库里的 | 不注入就行 |
-| CLI 自己配的 | Claude：控制请求 `mcp_toggle`，只对这次会话生效（**开工时验证**）。Codex：按线程的 `config` 写 `mcp_servers.<名字>.enabled = false`（Orca、Cindy 的做法）。ACP：做不到，如实说明 |
+| CLI 自己配的 | Claude：控制请求 `mcp_toggle`，只对这次会话生效（**开工时验证**）。Codex：按线程的 `config` 写 `mcp_servers.<名字>.enabled = false`。ACP：做不到，如实说明 |
 
 要**永久**改 CLI 自己的配置：
 
-- Codex：走它自己的接口 `config/batchWrite`（Orca 的做法）；
-- Claude：在编辑器里打开它的文件（Orca 的做法）。ycode 不直接写 `~/.claude.json`，因为 Claude 自己一直在改写这个文件，会抢着写。
+- Codex：走它自己的接口 `config/batchWrite`；
+- Claude：在编辑器里打开它的文件。ycode 不直接写 `~/.claude.json`，因为 Claude 自己一直在改写这个文件，会抢着写。
 
 ## J44 按角色限定
 
@@ -64,7 +64,7 @@
 ## J45 需要 OAuth 的 MCP
 
 - ycode 不碰也不存 OAuth 凭据（CLAUDE.md）。
-- Codex：调用 `mcpServer/oauth/login`（t3code 的做法），拿到的地址交给你自己打开，和 Codex 账号登录一样，窗口不自动打开。
+- Codex：调用 `mcpServer/oauth/login`，拿到的地址交给你自己打开，和 Codex 账号登录一样，窗口不自动打开。
 - Claude：stream-json 里没有可以驱动的登录流程，MCP 页上提示“在终端里用 `claude` 的 `/mcp` 登录”。
 
 ## J46 导入
@@ -83,7 +83,7 @@
 | 一个 header 或环境变量的值 | 8 KB | 拒绝保存 |
 | 每个线程的状态项 | 64 项 | 多出来的不列 |
 
-不做：MCP 市场；按项目的 ycode 库（第一版只有全局的一份，加上角色的白名单）；MCP Apps 的渲染（t3code、Cindy 都有，ycode 不做 WebView）。
+不做：MCP 市场；按项目的 ycode 库（第一版只有全局的一份，加上角色的白名单）；MCP Apps 的渲染（ycode 不做 WebView）。
 
 ## 实测（2026-12-01，Claude Code 2.1.319、codex-cli 0.172.0）
 
