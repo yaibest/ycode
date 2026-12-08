@@ -71,11 +71,10 @@ static void format_work(void *u) {
         argv[n] = NULL;
         int rc = yc_run_stdin(dir, argv, in, &j->out, 64u << 20);
         for (int k = 1; k < argc; k++) free(fa[k]);
-        const char *base = strrchr(exe, '/');
         if (rc != 0 || !j->out) {
             free(j->out);
             j->out = NULL;
-            j->err = yc_printf("%s could not format this file", base ? base + 1 : exe);
+            j->err = yc_printf("%s could not format this file", yc_basename(exe));
         }
     } else j->err = yc_strdup(YC_T("core-format-write-failed"));
 

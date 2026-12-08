@@ -1093,7 +1093,7 @@ bool yc_store_wt_get(int64_t id, yc_wt_row *out) {
     bool got = sqlite3_step(st) == SQLITE_ROW;
     if (got) {
         out->id = sqlite3_column_int64(st, 0); out->project = sqlite3_column_int64(st, 1);
-        out->path = yc_strdup(col(st, 2)); out->branch = yc_strdup(col(st, 3)); out->base_ref = yc_strdup(col(st, 4));
+        out->path = yc_path_fwd_dup(col(st, 2)); out->branch = yc_strdup(col(st, 3)); out->base_ref = yc_strdup(col(st, 4));
         out->base_oid = yc_strdup(col(st, 5)); out->managed = sqlite3_column_int(st, 6) != 0; out->state = sqlite3_column_int(st, 7);
         out->step = sqlite3_column_int(st, 8);
     }

@@ -31,8 +31,11 @@ extern void (*yc_core_wake)(void);
 static char **roots;
 static int nroots, caproots;
 
-int64_t yc_root_of(const char *path) {
-    if (!path) return 0;
+int64_t yc_root_of(const char *raw) {
+    if (!raw) return 0;
+    char fwd[4096], *path = fwd;   /* one key for "C:\\a" and "C:/a" (Windows) */
+    size_t n = strlen(raw);
+    if (n < sizeof fwd) { memcpy(fwd, raw, n + 1); yc_path_fwd(fwd); } else path = (char *)raw;
     for (int i = 0; i < nroots; i++) if (!strcmp(roots[i], path)) return i + 1;
     if (nroots == caproots) {
         caproots = caproots ? caproots * 2 : 16;

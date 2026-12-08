@@ -69,10 +69,12 @@ static bool has(const char *s, const char *q) {
 static const ui_project *project_for(const char *folder) {
     const ui_project *best = NULL;
     size_t best_len = 0;
+    char buf[4096];
     for (int i = 0; i < M.nprojects; i++) {
         const ui_project *p = &M.projects[i];
         size_t n = strlen(p->path);
-        if (!strncmp(folder, p->path, n) && (folder[n] == 0 || folder[n] == '/') && n > best_len) { best = p; best_len = n; }
+        bool in = yc_path_same(p->path, folder) || yc_path_under(p->path, folder, buf, sizeof buf);   /* (either separator: Windows) */
+        if (in && n > best_len) { best = p; best_len = n; }
     }
     return best;
 }

@@ -212,9 +212,11 @@ static void import_done(void *u, bool ran) {
 static yc_project *project_for(const char *cwd) {
     yc_project *best = NULL;
     size_t best_len = 0;
+    char buf[4096];
     for (yc_project *p = CORE.projects; p; p = p->next) {
         size_t n = strlen(p->path);
-        if (!strncmp(cwd, p->path, n) && (cwd[n] == 0 || cwd[n] == '/') && n > best_len) { best = p; best_len = n; }
+        bool in = yc_path_same(p->path, cwd) || yc_path_under(p->path, cwd, buf, sizeof buf);   /* (either separator: Windows) */
+        if (in && n > best_len) { best = p; best_len = n; }
     }
     return best;
 }

@@ -88,3 +88,38 @@ void test_path_absolute(void) {
     CHECK(!yc_path_absolute("") && !yc_path_absolute(NULL) && !yc_path_absolute("rel/x") && !yc_path_absolute("C:") && !yc_path_absolute("C:x")
           && !yc_path_absolute("1:/x"));
 }
+
+/* base/util.c: one form for paths ("/"), a path inside a folder (an agent's "C:\\proj\\src\\a.c" on Windows), file URLs */
+void test_path_under(void) {
+    char b[64];
+    CHECK(yc_path_under("/w/proj", "/w/proj/src/a.c", b, sizeof b) && !strcmp(b, "src/a.c"));
+    CHECK(yc_path_under("/w/proj/", "/w/proj/src/a.c", b, sizeof b) && !strcmp(b, "src/a.c"));
+    CHECK(!yc_path_under("/w/proj", "/w/project/a.c", b, sizeof b) && !yc_path_under("/w/proj", "/w/proj", b, sizeof b)
+          && !yc_path_under("/w/proj", "/w/proj/", b, sizeof b) && !yc_path_under("/w/proj", "src/a.c", b, sizeof b));
+    CHECK(!yc_path_under("/w/proj", "/w/proj/a.c", b, 3) && yc_path_under("/w/proj", "/w/proj/a.c", b, 4));   /* (longer than the buffer) */
+    CHECK(yc_path_under("/", "/etc/x", b, sizeof b) && !strcmp(b, "etc/x"));
+    CHECK(yc_path_same("/w/proj", "/w/proj/") && !yc_path_same("/w/proj", "/w/pro") && !yc_path_same(NULL, "/"));
+    char *u = yc_file_url("/w/a b.png");
+    CHECK(!strcmp(u, "file:///w/a b.png"));
+    free(u);
+#ifdef _WIN32
+    CHECK(yc_path_under("C:/w/proj", "C:\\w\\proj\\src\\a.c", b, sizeof b) && !strcmp(b, "src/a.c"));
+    CHECK(yc_path_under("C:\\w\\Proj", "c:/w/proj/a.c", b, sizeof b) && !strcmp(b, "a.c"));   /* (case: as NTFS) */
+    CHECK(yc_path_same("C:/w/proj", "c:\\W\\proj\\"));
+    char *f = yc_path_fwd_dup("C:\\a\\b");
+    CHECK(!strcmp(f, "C:/a/b"));
+    free(f);
+    u = yc_file_url("C:\\a\\b.png");
+    CHECK(!strcmp(u, "file:///C:/a/b.png"));
+    free(u);
+    char *d = yc_data_dir();
+    CHECK(d && !strchr(d, '\\'));
+    free(d);
+#else
+    CHECK(!yc_path_under("/w/proj", "/w/proj\\a.c", b, sizeof b));   /* ("\\" a character of a name here) */
+    CHECK(!yc_path_under("/w/Proj", "/w/proj/a.c", b, sizeof b));
+    char *f = yc_path_fwd_dup("a\\b");
+    CHECK(!strcmp(f, "a\\b"));
+    free(f);
+#endif
+}

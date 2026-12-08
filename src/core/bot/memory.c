@@ -26,7 +26,12 @@
 #include <string.h>
 #include <time.h>
 #ifndef _MSC_VER
+#ifdef _WIN32
+#define strcasecmp _stricmp
+#define strncasecmp _strnicmp
+#else
 #include <strings.h>
+#endif
 #endif
 #include <yyjson.h>
 

@@ -388,10 +388,9 @@ static char *display_command(const char *cmd) {
 }
 
 static char *rel_path(yc_thread *t, const char *path) {
-    const char *cwd = yc_thread_cwd(t);
-    size_t n = strlen(cwd);
-    if (path && !strncmp(path, cwd, n) && path[n] == '/') path += n + 1;
-    return yc_strdup(path ? path : "");
+    char buf[4096];
+    const char *r = path ? yc_path_under(yc_thread_cwd(t), path, buf, sizeof buf) : NULL;   /* (either separator: Windows) */
+    return r ? yc_strdup(r) : yc_path_fwd_dup(path ? path : "");
 }
 
 /* What a shell command does, from codex's commandActions (a best-effort parse of it): when every part
@@ -948,7 +947,7 @@ static void on_response(yc_thread *t, int64_t id, yyjson_val *msg) {
             const char *scope = yc_jstr(x, "scope");
             const char *group = yc_jstr(x, "pluginId") ? "plugin" : scope && !strcmp(scope, "user") ? "user" : scope && strcmp(scope, "system") ? "project" : "skill";
             const char *skp = yc_jstr(x, "path");   /* its SKILL.md: the folder shown */
-            char *folder = skp ? yc_strdup(skp) : NULL, *sl = folder ? strrchr(folder, '/') : NULL;
+            char *folder = yc_path_fwd_dup(skp), *sl = folder ? strrchr(folder, '/') : NULL;   /* (Windows: "C:\\...\\SKILL.md") */
             if (sl && !strcmp(sl, "/SKILL.md")) *sl = 0;
             yc_skill_report_add(&rep, yc_jstr(x, "name"), yc_jstr(x, "description"), folder, yc_jstr(x, "pluginId") ? yc_jstr(x, "pluginId") : scope, true);
             free(folder);

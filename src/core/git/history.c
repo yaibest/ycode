@@ -83,9 +83,9 @@ char *yc_res_blame(const char *root, yc_rkey key, const char *extra, size_t *n, 
     if (!rel_ok(rel)) return yc_strdup("");
     char *path = yc_printf("%s/%s", root, rel);
     struct stat st;
-    bool small = stat(path, &st) == 0 && S_ISREG(st.st_mode) && (uint64_t)st.st_size <= BLAME_FILE_MAX;
+    bool fits = stat(path, &st) == 0 && S_ISREG(st.st_mode) && (uint64_t)st.st_size <= BLAME_FILE_MAX;
     free(path);
-    if (!small) return yc_strdup("");
+    if (!fits) return yc_strdup("");
     char *argv[] = { "git", "blame", "--porcelain", "--no-textconv", "--", (char *)rel, NULL };
     char *out = NULL;
     size_t len = 0;

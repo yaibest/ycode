@@ -13,8 +13,12 @@ ssh 102windev "tar xzf yc.tgz -C ycode"
 # before) would not be compiled again (MSBuild compares times). The files changed since the last push are touched there.
 STAMP="$ROOT/tmp/.win-pushed"
 if [ -f "$STAMP" ]; then
-    CHANGED=$(find src tests third_party packaging tools CMakeLists.txt -type f -newer "$STAMP" 2>/dev/null | grep -v '/\._' | tr '\n' ' ')
-    [ -n "$CHANGED" ] && ssh 102windev "\"C:\\Program Files\\Git\\usr\\bin\\bash.exe\" -lc \"cd ~/ycode && touch $CHANGED\""
+    # (the list goes as a file: hundreds of names overflow cmd's 8 KB command line)
+    find src tests third_party packaging tools CMakeLists.txt -type f -newer "$STAMP" 2>/dev/null | grep -v '/\._' > "$OUT.changed" || true
+    if [ -s "$OUT.changed" ]; then
+        scp -q "$OUT.changed" 102windev:ycode/.win-changed
+        ssh 102windev "\"C:\\Program Files\\Git\\usr\\bin\\bash.exe\" -lc \"cd ~/ycode && xargs -d '\\n' touch < .win-changed && rm .win-changed\""
+    fi
 fi
 mkdir -p "$ROOT/tmp" && touch "$STAMP"
 # research/ stays here, but for the long-thread check's history builder

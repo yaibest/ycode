@@ -153,7 +153,7 @@ static void add_files(acp_sess *s, yyjson_mut_doc *d, yyjson_mut_val *arr, const
             yyjson_mut_obj_add_str(d, blk, "mimeType", yc_image_mime(path));
             yyjson_mut_obj_add_strcpy(d, blk, "data", b64);
         } else {
-            char *uri = yc_printf("file://%s", path);
+            char *uri = yc_file_url(path);
             yyjson_mut_obj_add_str(d, blk, "type", "resource_link");
             yyjson_mut_obj_add_strcpy(d, blk, "uri", uri);
             yyjson_mut_obj_add_strcpy(d, blk, "name", yc_basename(path));

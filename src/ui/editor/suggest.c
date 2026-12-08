@@ -14,7 +14,12 @@
 #include "ui/editor/editor_internal.h"
 #include "syntax/suggest.h"
 #include "text/fuzzy.h"
+#ifdef _WIN32
+#define strcasecmp _stricmp
+#define strncasecmp _strnicmp
+#else
 #include <strings.h>
+#endif
 
 #define SUG_MAX 60               /* rows a list keeps; past them the count of the rest, "type more" */
 #define SUG_ROWS 9               /* rows in view; more scroll */

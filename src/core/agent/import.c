@@ -26,11 +26,11 @@ const char *yc_claude_tool_kind(const char *name) {
 
 char *yc_claude_tool_title(const char *cwd, const char *name, yyjson_val *input) {
     const char *keys[] = { "command", "file_path", "path", "pattern", "url", "query", "description", NULL };
-    size_t cl = cwd ? strlen(cwd) : 0;
+    char buf[4096];
     for (int k = 0; keys[k]; k++) {
         const char *v = jstr(input, keys[k]);
         if (!v || !*v) continue;
-        if (cl && !strncmp(v, cwd, cl) && v[cl] == '/') v += cl + 1;
+        if (cwd && *cwd && yc_path_under(cwd, v, buf, sizeof buf)) v = buf;   /* (either separator: "C:\\a\\b.c" on Windows) */
         return yc_printf("%s: %s", name ? name : "Tool", v);
     }
     return yc_strdup(name ? name : "Tool");

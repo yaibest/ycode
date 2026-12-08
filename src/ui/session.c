@@ -459,7 +459,7 @@ void ui_session_restore(const char *json) {
         const char *path = yyjson_get_str(yyjson_obj_get(o, "path"));
         for (int i = 0; path && i < M.nprojects; i++) {
             ui_project *pr = &M.projects[i];
-            if (!pr->path || strcmp(pr->path, path)) continue;
+            if (!pr->path || !yc_path_same(pr->path, path)) continue;
             pr->where_new = yyjson_get_bool(yyjson_obj_get(o, "new"));
             pr->where_base = (int)yyjson_get_int(yyjson_obj_get(o, "base"));
             yc_snprintf(pr->where_ref, sizeof pr->where_ref, "%s", yyjson_get_str(yyjson_obj_get(o, "ref")) ? yyjson_get_str(yyjson_obj_get(o, "ref")) : "");

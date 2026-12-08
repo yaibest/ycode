@@ -8,7 +8,12 @@
 #include <stdlib.h>
 #include <string.h>
 #ifndef _MSC_VER
+#ifdef _WIN32
+#define strcasecmp _stricmp
+#define strncasecmp _strnicmp
+#else
 #include <strings.h>
+#endif
 #endif
 
 static const char *const KIND_WORDS[YC_MEM_KINDS] = { "", "Rule", "Prefers", "Decided", "Lesson", "Fact" };

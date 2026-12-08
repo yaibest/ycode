@@ -244,12 +244,7 @@ static bool pixel_scene(cui_ctx *ui, ui_thread *t, const char *scene) {
 static bool fileops;   /* the new file test goes on to rename and trash it */
 
 /* two folder paths, a slash at the end of either not counting (the core trims it) */
-static bool same_folder(const char *a, const char *b) {
-    size_t na = strlen(a), nb = strlen(b);
-    while (na > 1 && a[na - 1] == '/') na--;
-    while (nb > 1 && b[nb - 1] == '/') nb--;
-    return na == nb && !memcmp(a, b, na);
-}
+static bool same_folder(const char *a, const char *b) { return yc_path_same(a, b); }   /* (YCODE_SELFTEST may be "C:\\…": the core's is "C:/…") */
 
 void selftest_frame(cui_ctx *ui, cui_app *app) {
     if (!selftest_enabled()) return;
@@ -10312,7 +10307,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             break;
         }
         if (getenv("YCODE_SELFTEST_SCROLLFOLLOW") && yc_now() - S.step_t > 1.5) {   /* while a reply streams: the wheel and a trackpad leave the end at once */
-            static int phase, tick, small, back, held;
+            static int phase, tick, small_step, back, held;
             static int64_t th;
             static double at;
             static float y0;
@@ -10357,13 +10352,13 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase >= 8 && phase < 13) {   /* a trackpad: a tenth of a line a frame; the first already moves it */
                 static int first;
                 if (phase == 10) first = si.target_y < y0 - 1 && !w->at_bottom;   /* (the step of phase 8, laid out by now) */
-                if (phase == 12 && !first) { fprintf(stderr, "selftest: scrollfollow first small step eaten y0=%.0f ty=%.0f\n", y0, si.target_y); small = -1; }
+                if (phase == 12 && !first) { fprintf(stderr, "selftest: scrollfollow first small step eaten y0=%.0f ty=%.0f\n", y0, si.target_y); small_step = -1; }
                 cui_input_scroll(ui, 0, 0.1f); phase++; break;
             }
             if (phase == 13) {
                 if (yc_now() - at < 0.3) break;
-                small = small >= 0 && !w->at_bottom && si.target_y < si.content_h - si.view_h - 10;
-                if (!small) fprintf(stderr, "selftest: scrollfollow small y0=%.0f y=%.0f ty=%.0f end=%.0f bottom=%d\n", y0, si.y, si.target_y, end, w->at_bottom);
+                small_step = small_step >= 0 && !w->at_bottom && si.target_y < si.content_h - si.view_h - 10;
+                if (!small_step) fprintf(stderr, "selftest: scrollfollow small y0=%.0f y=%.0f ty=%.0f end=%.0f bottom=%d\n", y0, si.y, si.target_y, end, w->at_bottom);
                 cui_input_scroll(ui, 0, -40);   /* down past the end: following again */
                 at = yc_now(); phase = 14; break;
             }
@@ -10374,7 +10369,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 phase = 15; break;
             }
             if (STILL_WAITING(w && ui_thread_busy(w), at, 30)) break;
-            fprintf(stderr, "selftest: scrollfollow tick=%d small=%d back=%d streaming=%d\n", tick, small, back, held);
+            fprintf(stderr, "selftest: scrollfollow tick=%d small=%d back=%d streaming=%d\n", tick, small_step, back, held);
             if (th > 0) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 0, 0);
             clear_env("YCODE_SELFTEST_SCROLLFOLLOW");
             S.step_t = yc_now() - 1.0;

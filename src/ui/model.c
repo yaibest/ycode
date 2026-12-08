@@ -502,9 +502,10 @@ const char *model_root_path(int64_t root) {
 
 int64_t model_root_by_path(const char *path) {
     if (!path || !*path) return 0;
-    for (int i = 0; i < M.nprojects; i++) if (M.projects[i].path && !strcmp(M.projects[i].path, path)) return M.projects[i].root;
+    /* (yc_path_same: a window saved before 2026-12-08 on Windows names "C:\\a", the core now "C:/a") */
+    for (int i = 0; i < M.nprojects; i++) if (M.projects[i].path && yc_path_same(M.projects[i].path, path)) return M.projects[i].root;
     for (int i = 0; i < M.nthreads; i++)
-        if (M.threads[i]->worktree && !strcmp(M.threads[i]->worktree, path)) return M.threads[i]->root;
+        if (M.threads[i]->worktree && yc_path_same(M.threads[i]->worktree, path)) return M.threads[i]->root;
     return 0;
 }
 

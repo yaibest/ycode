@@ -143,7 +143,7 @@ static bool file_diffs(cui_ctx *ui, yyjson_val *d, int fold, size_t most) {
 
 /* a path inside the thread's folder opened in a tab, at a line (1 based; 0 its top); one outside it is not a link */
 static void open_at(const char *path, long line) {
-    if (!path || path[0] == '/' || path[0] == '~') return;
+    if (!path || yc_path_absolute(path) || path[0] == '~') return;   /* ("C:\\…" too) */
     ui_files *F = &M.files;
     free(F->reveal_path);
     F->reveal_path = yc_strdup(path);
@@ -154,7 +154,7 @@ static void open_at(const char *path, long line) {
 
 /* a path as a link when it opens (relative), else as text */
 static void path_link(cui_ctx *ui, const char *id, const char *label, const char *path, long line) {
-    if (path && path[0] != '/' && path[0] != '~') { if (kit_link(ui, id, label)) open_at(path, line); }
+    if (path && !yc_path_absolute(path) && path[0] != '~') { if (kit_link(ui, id, label)) open_at(path, line); }
     else kit_text(ui, label, .small = true, .mono = true, .anywhere = true, .fill = true);
 }
 

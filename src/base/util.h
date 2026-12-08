@@ -40,6 +40,16 @@ bool yc_file_exists(const char *path);
 char *yc_read_file(const char *path, size_t max, size_t *len);   /* NULL on error or when larger than max */
 bool yc_mkdirs(const char *path);
 bool yc_path_absolute(const char *p);   /* "/…", or Windows' "C:/…", "C:\…", "\\server\…" */
+/* Paths inside ycode use "/" on every platform: Windows takes it as well as "\\", and the code that splits paths looks for
+ * "/". A path from outside (the folder dialog, an environment variable, an agent's tool call) goes through yc_path_fwd
+ * where it comes in. On other systems "\\" is a character of a name and nothing changes. */
+void yc_path_fwd(char *p);
+char *yc_path_fwd_dup(const char *p);   /* malloc'd; NULL stays NULL */
+/* path inside root (either separator; letters' case not counted on Windows, as its file system): what follows root's
+ * separator, in buf with "/" separators; NULL when it is not inside, is root itself, or longer than cap */
+const char *yc_path_under(const char *root, const char *path, char *buf, size_t cap);
+bool yc_path_same(const char *a, const char *b);   /* one folder or file: as yc_path_under counts them, trailing separators left out */
+char *yc_file_url(const char *path);   /* "file:///a/b", Windows' "C:\\a" as "file:///C:/a" (malloc'd) */
 bool yc_rename(const char *from, const char *to);   /* replacing what is at to (Windows' rename() does not) */
 bool yc_write_atomic(const char *path, const char *data, size_t n);   /* A6: temporary file beside it, fsync, rename; links kept */
 bool yc_rmdir_empty(const char *path);

@@ -151,6 +151,73 @@ bool yc_path_absolute(const char *p) {
     return ((p[0] >= 'A' && p[0] <= 'Z') || (p[0] >= 'a' && p[0] <= 'z')) && p[1] == ':' && (p[2] == '/' || p[2] == '\\');
 }
 
+void yc_path_fwd(char *p) {
+#ifdef _WIN32
+    for (; p && *p; p++) if (*p == '\\') *p = '/';
+#else
+    (void)p;
+#endif
+}
+
+char *yc_path_fwd_dup(const char *p) {
+    if (!p) return NULL;
+    char *d = yc_strdup(p);
+    yc_path_fwd(d);
+    return d;
+}
+
+static bool path_sep(char c) {
+#ifdef _WIN32
+    return c == '/' || c == '\\';
+#else
+    return c == '/';
+#endif
+}
+
+static bool path_same_char(char a, char b) {
+    if (path_sep(a) && path_sep(b)) return true;
+#ifdef _WIN32
+    if (a >= 'A' && a <= 'Z') a += 32;
+    if (b >= 'A' && b <= 'Z') b += 32;
+#endif
+    return a == b;
+}
+
+const char *yc_path_under(const char *root, const char *path, char *buf, size_t cap) {
+    if (!root || !path || !*root || !buf || !cap) return NULL;
+    size_t n = strlen(root);
+    while (n > 1 && path_sep(root[n - 1])) n--;   /* "/a/b/" as "/a/b" */
+    for (size_t i = 0; i < n; i++) if (!path[i] || !path_same_char(root[i], path[i])) return NULL;
+    const char *rest = path + n;
+    if (!(n == 1 && path_sep(root[0]))) {   /* (root "/": what follows it) */
+        if (!path_sep(*rest)) return NULL;
+        rest++;
+    }
+    while (path_sep(*rest)) rest++;
+    size_t len = strlen(rest);
+    if (!len || len >= cap) return NULL;
+    memcpy(buf, rest, len + 1);
+    yc_path_fwd(buf);
+    return buf;
+}
+
+bool yc_path_same(const char *a, const char *b) {
+    if (!a || !b) return false;
+    size_t n = strlen(a), m = strlen(b);
+    while (n > 1 && path_sep(a[n - 1])) n--;
+    while (m > 1 && path_sep(b[m - 1])) m--;
+    if (n != m) return false;
+    for (size_t i = 0; i < n; i++) if (!path_same_char(a[i], b[i])) return false;
+    return true;
+}
+
+char *yc_file_url(const char *path) {
+    char *p = yc_path_fwd_dup(path ? path : "");
+    char *u = yc_printf("file://%s%s", p[0] == '/' ? "" : "/", p);
+    free(p);
+    return u;
+}
+
 bool yc_rename(const char *from, const char *to) {   /* libuv's: MoveFileExW(MOVEFILE_REPLACE_EXISTING) on Windows */
     uv_fs_t req;
     bool ok = uv_fs_rename(NULL, &req, from, to, NULL) == 0;
@@ -238,10 +305,10 @@ void yc_worktrees_dir_set(const char *dir) {
 
 char *yc_worktrees_dir(void) {
     const char *over = getenv("YCODE_WORKTREES_DIR");
-    if (over && *over) return yc_strdup(over);   /* (tests: before the setting) */
+    if (over && *over) return yc_path_fwd_dup(over);   /* (tests: before the setting) */
     uv_once(&wt_once, wt_lock_init);
     uv_mutex_lock(&wt_lock);
-    char *set = wt_setting ? yc_strdup(wt_setting) : NULL;
+    char *set = wt_setting ? yc_path_fwd_dup(wt_setting) : NULL;
     uv_mutex_unlock(&wt_lock);
     return set;
 }
@@ -275,9 +342,10 @@ static uv_once_t g_home_once = UV_ONCE_INIT;   /* g_home written once under it, 
 static void home_init(void) {
     const char *h = getenv("HOME");
     size_t n = h ? strlen(h) : 0;
-    if (n && n < sizeof g_home) { memcpy(g_home, h, n + 1); return; }
+    if (n && n < sizeof g_home) { memcpy(g_home, h, n + 1); yc_path_fwd(g_home); return; }
     n = sizeof g_home;
     if (uv_os_homedir(g_home, &n) != 0) g_home[0] = 0;
+    yc_path_fwd(g_home);   /* (Windows' USERPROFILE: "C:\\Users\\x") */
 }
 
 const char *yc_home_dir(void) {
@@ -288,13 +356,9 @@ const char *yc_home_dir(void) {
 /* The data directory: ~/.ycode on every platform (2026-12-03, as other developer tools keep theirs) */
 char *yc_data_dir(void) {
     const char *over = getenv("YCODE_DATA_DIR");   /* tests and the self test use their own directory */
-    if (over && *over) return yc_strdup(over);
+    if (over && *over) return yc_path_fwd_dup(over);
     const char *home = yc_home_dir();
-#ifdef _WIN32
-    return yc_printf("%s\\.ycode", home ? home : ".");
-#else
     return yc_printf("%s/.ycode", home ? home : ".");
-#endif
 }
 
 double yc_now(void) {

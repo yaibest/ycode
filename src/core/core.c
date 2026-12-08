@@ -40,9 +40,10 @@ static struct {
 /* a folder's path without trailing slashes ("/a/b/" is "/a/b"; "/" stays), malloc'd: a project's
  * name is its last part, and a slash after it made the name "b/" */
 static char *folder_path(const char *path) {
-    char *p = yc_strdup(path);
+    char *p = yc_path_fwd_dup(path);   /* Windows' "C:\\a\\b" (the folder dialog's) as "C:/a/b": ycode's own form */
     size_t n = strlen(p);
-    while (n > 1 && (p[n - 1] == '/' || p[n - 1] == '\\')) p[--n] = 0;
+    size_t keep = n >= 3 && p[1] == ':' && p[2] == '/' ? 3 : 1;   /* a drive's top stays "C:/" ("C:" is that drive's current folder) */
+    while (n > keep && (p[n - 1] == '/' || p[n - 1] == '\\')) p[--n] = 0;
     return p;
 }
 
@@ -97,12 +98,15 @@ void yc_project_rename(int64_t id, const char *name) {   /* J7: a bot's home, na
     yc_emit_project(p);
 }
 
-void yc_project_move(int64_t id, const char *path) {
+void yc_project_move(int64_t id, const char *raw) {
     yc_project *p = yc_project_get(id);
-    if (!p || !path || !*path || (p->path && !strcmp(p->path, path))) return;
-    if (!yc_store_move_project(id, path)) return;   /* (a project on that folder already: left as it was) */
-    yc_replace(&p->path, path);
-    yc_emit_project(p);
+    if (!p || !raw || !*raw) return;
+    char *path = folder_path(raw);
+    if ((!p->path || strcmp(p->path, path)) && yc_store_move_project(id, path)) {   /* (a project on that folder already: left as it was) */
+        yc_replace(&p->path, path);
+        yc_emit_project(p);
+    }
+    free(path);
 }
 
 static void cmd_add_project(const char *raw) { yc_add_project_named(raw, NULL); }

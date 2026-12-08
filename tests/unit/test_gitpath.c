@@ -41,7 +41,11 @@ void test_gitpath(void) {
 
     /* where worktrees go (base/util.c): <project>/.worktrees by default, <root>/<repo>-<hash> when a root is set */
     char *saved = getenv("YCODE_WORKTREES_DIR") ? yc_strdup(getenv("YCODE_WORKTREES_DIR")) : NULL;
+#ifdef _WIN32
+    _putenv_s("YCODE_WORKTREES_DIR", "");
+#else
     unsetenv("YCODE_WORKTREES_DIR");
+#endif
     yc_worktrees_dir_set(NULL);
     char *wd = yc_worktrees_dir(), *par = yc_worktree_parent("/w/proj");
     CHECK(!wd && !strcmp(par, "/w/proj/.worktrees"));
@@ -54,5 +58,9 @@ void test_gitpath(void) {
     free(par);
     CHECK(yc_worktree_ours("/r/proj-abcdef/t1") && !yc_worktree_ours("/rr/x"));
     yc_worktrees_dir_set(NULL);
+#ifdef _WIN32
+    if (saved) { _putenv_s("YCODE_WORKTREES_DIR", saved); free(saved); }
+#else
     if (saved) { setenv("YCODE_WORKTREES_DIR", saved, 1); free(saved); }
+#endif
 }

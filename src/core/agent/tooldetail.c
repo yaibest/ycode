@@ -11,14 +11,18 @@
 
 static const char *str(yyjson_val *o, const char *key) { return yyjson_get_str(yyjson_obj_get(o, key)); }
 
-/* a path inside cwd made relative to it; otherwise as it is */
-static const char *rel(const char *cwd, const char *path) {
-    if (!path || !cwd || !*cwd) return path;
-    size_t n = strlen(cwd);
-    while (n > 1 && cwd[n - 1] == '/') n--;
-    if (!strncmp(path, cwd, n) && path[n] == '/' && path[n + 1]) return path + n + 1;
-    return path;
+/* a path inside cwd made relative to it (in buf, "/" between its parts: Windows' agents write "C:\\a\\b.c");
+ * otherwise as it is, "/" too */
+static const char *rel_in(char *buf, size_t cap, const char *cwd, const char *path) {
+    if (!path) return path;
+    if (cwd && yc_path_under(cwd, path, buf, cap)) return buf;
+    size_t n = strlen(path);
+    if (n >= cap) return path;
+    memcpy(buf, path, n + 1);
+    yc_path_fwd(buf);
+    return buf;
 }
+#define rel(cwd, path) rel_in((char[4096]){ 0 }, 4096, (cwd), (path))   /* (the buffer lives to the end of the statement's block) */
 
 /* ---- diffs ---- */
 

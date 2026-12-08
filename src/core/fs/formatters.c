@@ -43,8 +43,7 @@ int yc_format_argv(const char *path, const char *exe, char **argv, int cap) {
     argv[n++] = (char *)exe;
     for (size_t i = 0; i < sizeof formatters / sizeof formatters[0]; i++) {
         if (!has_ext(formatters[i].exts, path)) continue;
-        const char *base = strrchr(exe, '/');
-        base = base ? base + 1 : exe;
+        const char *base = yc_basename(exe);   /* (either separator: Windows' PATH has "C:\\…\\prettier.cmd") */
         if (strncmp(base, formatters[i].name, strlen(formatters[i].name)) != 0) continue;
         for (int k = 0; k < 6 && formatters[i].args[k] && n < cap - 1; k++) {
             const char *a = formatters[i].args[k];

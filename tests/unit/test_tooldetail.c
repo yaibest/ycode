@@ -37,6 +37,17 @@ void test_tooldetail(void) {
     CHECK(d && !strcmp(path_str(d, "/tool"), "Edit") && !strcmp(path_str(d, "/files/0/path"), "src/a.c") && !yyjson_ptr_get(root(d), "/files/0/approx"));
     CHECK(d && path_str(d, "/files/0/diff") && !strncmp(path_str(d, "/files/0/diff"), "@@ -10,2 +10,2 @@\n int a;\n-int b;\n+int c;\n", 40));
     yyjson_doc_free(d); yyjson_doc_free(in); free(asked); free(result); free(both);
+#ifdef _WIN32
+    /* Windows: the agent names "C:\\w\\src\\a.c" (drive letter's case its own) in a project ycode keeps as "C:/w": relative, "/" */
+    in = parse("{\"file_path\":\"c:\\\\w\\\\src\\\\a.c\",\"content\":\"x\\n\"}");
+    d = made(yc_detail_claude_use("Write", root(in), "C:/w"));
+    CHECK(d && !strcmp(path_str(d, "/files/0/path"), "src/a.c"));
+    yyjson_doc_free(d); yyjson_doc_free(in);
+    in = parse("{\"file_path\":\"D:\\\\other\\\\b.c\",\"content\":\"x\\n\"}");   /* outside: whole, with "/" */
+    d = made(yc_detail_claude_use("Write", root(in), "C:/w"));
+    CHECK(d && !strcmp(path_str(d, "/files/0/path"), "D:/other/b.c"));
+    yyjson_doc_free(d); yyjson_doc_free(in);
+#endif
 
     /* a Write that made a file: all of it added */
     in = parse("{\"type\":\"create\",\"filePath\":\"/elsewhere/n.txt\",\"content\":\"one\\ntwo\\n\",\"structuredPatch\":[]}");

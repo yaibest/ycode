@@ -766,9 +766,10 @@ static void preview(cui_ctx *ui, int64_t root) {
     cui_row(ui, .width = CUI_FILL, .pad_x = 10, .pad_y = 6, .gap = 8, .align = CUI_ALIGN_CENTER) {
         kit_text(ui, F->path, .small = true, .medium = true, .fill = true, .nowrap = true);
         if (kit_icon_button(ui, CUI_ICON_FOLDER_OPEN, TR(files_open_system))) {
-            char *full = yc_printf("file://%s/%s", model_root_path(root), F->path);
+            char *path = yc_printf("%s/%s", model_root_path(root), F->path);
+            char *full = yc_file_url(path);
             cui_app_open_url(full);
-            free(full);
+            free(full); free(path);
         }
     }
     kit_separator(ui);
