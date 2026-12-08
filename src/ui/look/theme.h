@@ -19,6 +19,10 @@ typedef struct { float r, g, b, a; } yc_color;   /* sRGB, not premultiplied, 0..
 
 enum { YC_SC_TEXT, YC_SC_KEYWORD, YC_SC_BUILTIN, YC_SC_STRING, YC_SC_NUMBER, YC_SC_COMMENT,
        YC_SC_FUNCTION, YC_SC_DECORATOR, YC_SC_PROPERTY, YC_SC_COUNT };
+/* One color for each of the lexer's token kinds (yc_tok_kind, syntax/syntax.h, in its order; syncolor.c checks the
+ * count): text, keyword, builtin, type, string, escape, number, comment, function, decorator, property, variable,
+ * tag, attribute, heading, emphasis, strong, link, inserted, deleted, warning. */
+#define YC_TOKEN_COLORS 21
 enum { YC_GIT_MODIFIED, YC_GIT_ADDED, YC_GIT_DELETED, YC_GIT_CONFLICT, YC_GIT_COUNT };
 #define YC_BADGE_COLORS 10
 
@@ -35,6 +39,7 @@ typedef struct {
     yc_color git[YC_GIT_COUNT];
     bool tinted_tab;                           /* the current tab carries the accent */
     yc_color syntax[YC_SC_COUNT];
+    yc_color tok[YC_TOKEN_COLORS];             /* Y1: a token kind's own color; alpha 0: from syntax[] (yc_palette_build) */
     yc_color ansi[16];
 } yc_theme_tokens;
 
@@ -55,6 +60,7 @@ typedef struct {
     yc_diff_shade diff_modified, diff_added, diff_deleted;
     yc_badge badges[YC_BADGE_COLORS];
     yc_color syntax[YC_SC_COUNT];
+    yc_color tok[YC_TOKEN_COLORS];   /* by yc_tok_kind: the theme's own, else the syntax color it shares */
     yc_color ansi[16];
 } yc_palette;
 
@@ -70,7 +76,8 @@ void yc_theme_clear_added(void);                        /* S6: the added ones fo
 
 /* A theme file: {"id", "name", "dark", "base", "frame": "#RRGGBB", ...,
  * "gutter": [2], "git": [4] or {"modified",...}, "syntax": [9] or
- * {"keyword",...}, "ansi": [16], "tinted_tab"}. "base" names a theme whose
+ * {"keyword",...}, "tokens": {"variable",...} (one of YC_TOKEN_COLORS' names
+ * each, finer than "syntax"), "ansi": [16], "tinted_tab"}. "base" names a theme whose
  * tokens the file starts from (default: the built-in one of the same
  * darkness), so a file can set only what it changes. False with a message in
  * err on a malformed file. */

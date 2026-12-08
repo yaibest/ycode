@@ -103,6 +103,7 @@ static const char SAMPLE[] =
     "  \"popup\": \"#23272E\",\n"
     "  \"text\": \"#D4D8DF\",\n"
     "  \"syntax\": { \"keyword\": \"#BB9AF7\", \"string\": \"#9ECE6A\" },\n"
+    "  \"tokens\": { \"variable\": \"#E0AF68\", \"tag\": \"#F7768E\" },\n"
     "  \"git\": { \"modified\": \"#E0AF68\" }\n"
     "}\n";
 

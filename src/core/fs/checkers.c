@@ -186,10 +186,12 @@ char *yc_res_problems(const char *root, yc_rkey key, const char *extra, size_t *
     if (!p) abort();   /* small: fatal when it fails */
     int k = 0;
     if (text && !memchr(text, 0, len < 8000 ? len : 8000)) {   /* text, not a binary file */
-        const yc_language *lang = yc_syn_detect(rel);
+        const yc_syn_set *syn = yc_core_syn_hold();   /* Y5: lang is used only until the drop below */
+        const yc_language *lang = yc_syn_set_detect(syn, rel, NULL);
         bool tools = !extra || extra[0] != '0', hints = extra && extra[0] && extra[1] == '1';   /* editor.problemTools, .problemHints, read on the loop (res.c) */
         int own = yc_lint_ex(text, len, lang, rel, p, CHK_PROBLEMS, hints ? YC_LINT_HINTS : 0);
         own += yc_check_refs(root, rel, text, len, lang, p + own, CHK_PROBLEMS - own);   /* (step 5: on disk) */
+        yc_core_syn_drop(syn);
         for (size_t c = 0; tools && c < sizeof CHECKERS / sizeof CHECKERS[0]; c++) {
             if (!has_ext(CHECKERS[c].exts, rel)) continue;
             char *exe = yc_env_which(CHECKERS[c].name);

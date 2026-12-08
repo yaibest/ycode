@@ -24,6 +24,7 @@ typedef struct {
     unsigned lint_flags;   /* YC_LINT_*: the settings as the UI thread read them */
     yc_search_pat *pat;    /* a find job (U12): the bar's query compiled (the job's); its matches, not blocks */
     unsigned long gen;     /* the document's find submission it answers */
+    const struct yc_syn_set *syn;   /* Y5: the language set lang and sym_lang are in, held until the job is done or dropped */
 } an_job;
 
 static struct {
@@ -112,6 +113,7 @@ static void an_main(void *arg) {
             if (j.lint_flags & ED_WANT_WORDS) ed_words_build(j.text, j.n, &r.words);
         }
         if (j.syms) { r.has_syms = true; r.nsyms = yc_symbols(j.text, j.n, j.sym_lang, &r.syms); }
+        ui_syn_drop(j.syn);   /* (its languages not used past here) */
         free(j.text);
         free(j.path);
         ed_an_result dropped;
@@ -142,28 +144,32 @@ bool ed_an_submit(uint64_t uid, unsigned long ver, char *text, size_t n, const y
     if (!AN.up) { free(text); return false; }   /* (path is the caller's) */
     char *gone = NULL, *gone_path = NULL, *mine = path ? yc_strdup(path) : NULL;   /* (copied before the lock) */
     yc_search_pat *gone_pat = NULL;
+    const struct yc_syn_set *syn = ui_syn_hold(), *gone_syn = NULL;   /* Y5: lang's (the documents' languages are the current set's) */
     uv_mutex_lock(&AN.lock);
     int at = -1;
     for (int i = 0; i < AN.nqueue; i++) if (AN.queue[i].uid == uid && !AN.queue[i].pat) at = i;
     if (at >= 0) {   /* still waiting: the newer text, and what either asked for */
         gone = AN.queue[at].text;
         gone_path = AN.queue[at].path;
+        gone_syn = AN.queue[at].syn;
         blocks |= AN.queue[at].blocks;
         syms |= AN.queue[at].syms;
     } else if (AN.nqueue == AN_QUEUE) {   /* the oldest goes: its document submits again when it looks */
         gone = AN.queue[0].text;
         gone_path = AN.queue[0].path;
         gone_pat = AN.queue[0].pat;
+        gone_syn = AN.queue[0].syn;
         memmove(&AN.queue[0], &AN.queue[1], sizeof AN.queue[0] * (AN_QUEUE - 1));
         at = --AN.nqueue;
         AN.nqueue++;
     } else at = AN.nqueue++;
-    AN.queue[at] = (an_job){ uid, ver, text, n, lang, sym_lang, blocks, syms, mine, lint_flags, NULL, 0 };
+    AN.queue[at] = (an_job){ uid, ver, text, n, lang, sym_lang, blocks, syms, mine, lint_flags, NULL, 0, syn };
     uv_cond_signal(&AN.wake);
     uv_mutex_unlock(&AN.lock);
     free(gone);
     free(gone_path);
     yc_search_pat_free(gone_pat);
+    ui_syn_drop(gone_syn);
     return true;
 }
 
@@ -173,6 +179,7 @@ bool ed_an_find(uint64_t uid, unsigned long ver, char *text, size_t n, yc_search
     if (!AN.up) { free(text); yc_search_pat_free(pat); return false; }
     char *gone = NULL, *gone_path = NULL;
     yc_search_pat *gone_pat = NULL;
+    const struct yc_syn_set *gone_syn = NULL;
     uv_mutex_lock(&AN.lock);
     int at = -1;
     for (int i = 0; i < AN.nqueue; i++) if (AN.queue[i].uid == uid && AN.queue[i].pat) at = i;
@@ -181,15 +188,17 @@ bool ed_an_find(uint64_t uid, unsigned long ver, char *text, size_t n, yc_search
         gone = AN.queue[0].text;
         gone_path = AN.queue[0].path;
         gone_pat = AN.queue[0].pat;
+        gone_syn = AN.queue[0].syn;
         memmove(&AN.queue[0], &AN.queue[1], sizeof AN.queue[0] * (AN_QUEUE - 1));
         at = AN_QUEUE - 1;
     } else at = AN.nqueue++;
-    AN.queue[at] = (an_job){ uid, ver, text, n, NULL, NULL, false, false, NULL, 0, pat, gen };
+    AN.queue[at] = (an_job){ uid, ver, text, n, NULL, NULL, false, false, NULL, 0, pat, gen, NULL };
     uv_cond_signal(&AN.wake);
     uv_mutex_unlock(&AN.lock);
     free(gone);
     free(gone_path);
     yc_search_pat_free(gone_pat);
+    ui_syn_drop(gone_syn);
     return true;
 }
 

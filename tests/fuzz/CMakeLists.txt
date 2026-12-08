@@ -80,6 +80,8 @@ ycode_fuzz(fuzz_http fuzz_http.c)
 ycode_fuzz(fuzz_syntax fuzz_syntax.c ${PROJECT_SOURCE_DIR}/src/syntax/lang_table.c ${PROJECT_SOURCE_DIR}/src/syntax/lang.c
            ${PROJECT_SOURCE_DIR}/src/syntax/lexer.c ${PROJECT_SOURCE_DIR}/src/syntax/highlighter.c)
 
+ycode_fuzz(fuzz_synlang fuzz_synlang.c ${PROJECT_SOURCE_DIR}/src/syntax/highlighter.c)   # (the rest of syntax/ is in the core's)
+
 ycode_fuzz(fuzz_text fuzz_text.c ${PROJECT_SOURCE_DIR}/src/text/text.c ${PROJECT_SOURCE_DIR}/src/text/history.c ${PROJECT_SOURCE_DIR}/src/text/indent.c)
 
 ycode_fuzz(fuzz_docsync fuzz_docsync.c ${PROJECT_SOURCE_DIR}/src/ui/editor/docsync.c ${PROJECT_SOURCE_DIR}/src/text/text.c

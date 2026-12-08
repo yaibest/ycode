@@ -41,13 +41,24 @@ static void theme_files(void) {
     CHECK(yc_argb(t.card) == 0xFFFBFBFCu);
     CHECK(yc_theme_add(&t) && yc_theme_find("mine") && yc_theme_count() == 3);
 
+    /* Y1: a token kind's own color; the others share the theme's syntax colors */
+    const char *toks = "{\"id\":\"tk\",\"syntax\":{\"property\":\"#00AA00\"},\"tokens\":{\"variable\":\"#0000AA\"}}";
+    CHECK(yc_theme_parse(toks, strlen(toks), &t, err, sizeof err));
+    yc_palette pal;
+    yc_palette_build(&t, &pal);
+    CHECK(yc_argb(pal.tok[11]) == 0xFF0000AAu);    /* variable: its own */
+    CHECK(yc_argb(pal.tok[10]) == 0xFF00AA00u);    /* property: the syntax color */
+    CHECK(yc_argb(pal.tok[13]) == 0xFF00AA00u);    /* attribute: shares property's */
+    CHECK(yc_argb(pal.tok[19]) == yc_argb(pal.error) && yc_argb(pal.tok[20]) == yc_argb(pal.warning));
+
     const char *dark_default = "{\"id\":\"x\",\"dark\":true}";
     CHECK(yc_theme_parse(dark_default, strlen(dark_default), &t, err, sizeof err) && t.dark && !strcmp(t.name, "x"));
     CHECK(yc_argb(t.card) == 0xFF1B1E24u);
 
     const char *bad[] = { "", "[]", "{\"name\":\"no id\"}", "{\"id\":\"a\",\"accent\":\"red\"}", "{\"id\":\"a\",\"accent\":\"#12345\"}",
                           "{\"id\":\"a\",\"gutter\":[\"#000000\"]}", "{\"id\":\"a\",\"syntax\":{\"nope\":\"#000000\"}}",
-                          "{\"id\":\"a\",\"base\":\"missing\"}", "{\"id\":\"a\",\"dark\":1}", "{\"id\":\"a\",\"git\":7}" };
+                          "{\"id\":\"a\",\"base\":\"missing\"}", "{\"id\":\"a\",\"dark\":1}", "{\"id\":\"a\",\"git\":7}",
+                          "{\"id\":\"a\",\"tokens\":{\"nope\":\"#000000\"}}", "{\"id\":\"a\",\"tokens\":[\"#000000\"]}" };
     for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
         err[0] = 0;
         CHECK(!yc_theme_parse(bad[i], strlen(bad[i]), &t, err, sizeof err));

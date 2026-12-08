@@ -123,7 +123,7 @@ void ed_an_want(bool syms) {
     if (blocks_due && !want_blocks) { set_blocks(NULL, 0, v); set_probs(NULL, 0); }   /* too large: none */
     if (syms_due && !want_syms) set_syms(NULL, 0, v);
     if (!want_blocks && !want_syms) return;
-    const yc_language *sl = D.path ? yc_syn_detect(D.path) : NULL;
+    const yc_language *sl = D.path ? ui_syn_detect(D.path) : NULL;
     bool first = (want_blocks && D.blk_text != (const void *)D.text) || (want_syms && D.syms_text != (const void *)D.text);
     if (n > AN_INLINE) {
         if (D.an_pending == v) return;   /* its job is out */

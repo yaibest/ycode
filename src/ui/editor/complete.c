@@ -189,5 +189,12 @@ bool ui_editor_test_use(const char *name) {   /* the editor whose path ends with
     return false;
 }
 void ui_editor_test_one_caret(void) { D.nex = 0; D.anchor = D.caret; }
+/* self test (Y5): the language of the editor whose path ends with name, its id ("" none), and whether word is one of its keywords */
+const char *ui_editor_test_lang(const char *name, const char *word, bool *keyword) {
+    *keyword = false;
+    if (!ui_editor_test_use(name) || !D.lang) return "";
+    for (const char *const *k = D.lang->keywords; k && *k; k++) if (!strcmp(*k, word)) *keyword = true;
+    return D.lang->id;
+}
 const char *ui_editor_test_ghost(void) { return ui_editor_test_editable() ? D.ghost : ""; }
 bool ui_editor_test_tab(cui_ctx *ui) { return ui_editor_test_editable() && ed_complete_key(ui, CUI_KEY_TAB); }

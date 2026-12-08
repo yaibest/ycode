@@ -27,6 +27,11 @@ static struct {
     ui_search_key key;             /* the project's search (RK_SEARCH) */
 } N;
 
+/* Y5: a new language set: the card's language found again in it (the old one is still there while this runs) */
+void ui_nav_syntax_changed(void) {
+    if (N.lang) N.lang = yc_syn_set_find(ui_syn_set(), N.lang->id);
+}
+
 /* the project's hits so far, used this frame while the card is open */
 static const ui_search *project_hits(bool *running) {
     static const ui_search none = { 0 };
@@ -125,12 +130,12 @@ void ui_nav_find(cui_ctx *ui, bool usages) {
 /* the project's hits worth listing: not in the open file (those are found above), of a related language */
 static bool keep_hit(const ui_search_hit *h) {
     if (N.path && !strcmp(h->path, N.path)) return false;
-    return !N.usages || yc_syn_is_related(N.lang, yc_syn_detect(h->path));
+    return !N.usages || yc_syn_is_related(N.lang, ui_syn_detect(h->path));
 }
 
 /* Winc's rank: a related language first, then the open file's folder */
 static int rank_of(const ui_search_hit *h) {
-    bool related = yc_syn_is_related(N.lang, yc_syn_detect(h->path));
+    bool related = yc_syn_is_related(N.lang, ui_syn_detect(h->path));
     const char *a = strrchr(h->path, '/'), *b = N.path ? strrchr(N.path, '/') : NULL;
     size_t da = a ? (size_t)(a - h->path) : 0, db = b ? (size_t)(b - N.path) : 0;
     bool same_dir = da == db && (!da || !strncmp(h->path, N.path, da));

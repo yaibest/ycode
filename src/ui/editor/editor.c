@@ -380,7 +380,7 @@ void ed_edit_keep(size_t at, size_t del, const char *s, size_t n) { edit_keep(at
 
 static void toggle_comment(void) {
     if (D.read_only || D.locked) return;
-    const yc_language *l = D.path ? yc_syn_detect(D.path) : NULL;
+    const yc_language *l = D.path ? ui_syn_detect(D.path) : NULL;
     const char *prefix = comment_prefix(l);
     size_t first, last;
     selected_lines(&first, &last);
@@ -1025,21 +1025,7 @@ typedef struct {
     ed_doc *doc;                   /* the pane's document, given its folded chips' rectangles (the paint runs after ed moved on) */
 } editor_paint;
 
-static cui_color token_color(const yc_palette *p, int kind) {
-    switch (kind) {
-    case YC_TOK_KEYWORD: case YC_TOK_TAG: case YC_TOK_STRONG: return ui_c(p->syntax[YC_SC_KEYWORD]);
-    case YC_TOK_BUILTIN: case YC_TOK_TYPE: case YC_TOK_EMPHASIS: return ui_c(p->syntax[YC_SC_BUILTIN]);
-    case YC_TOK_STRING: case YC_TOK_INSERTED: return ui_c(p->syntax[YC_SC_STRING]);
-    case YC_TOK_NUMBER: case YC_TOK_ESCAPE: return ui_c(p->syntax[YC_SC_NUMBER]);
-    case YC_TOK_COMMENT: return ui_c(p->syntax[YC_SC_COMMENT]);
-    case YC_TOK_FUNCTION: case YC_TOK_LINK: return ui_c(p->syntax[YC_SC_FUNCTION]);
-    case YC_TOK_DECORATOR: case YC_TOK_HEADING: return ui_c(p->syntax[YC_SC_DECORATOR]);
-    case YC_TOK_PROPERTY: case YC_TOK_VARIABLE: case YC_TOK_ATTRIBUTE: return ui_c(p->syntax[YC_SC_PROPERTY]);
-    case YC_TOK_DELETED: return ui_c(p->error);
-    case YC_TOK_WARNING: return ui_c(p->warning);
-    default: return ui_c(p->syntax[YC_SC_TEXT]);
-    }
-}
+static cui_color token_color(const yc_palette *p, int kind) { return ui_c(p->tok[kind >= 0 && kind < YC_TOKEN_COLORS ? kind : 0]); }
 
 /* expands tabs to the next stop of 4 columns and keeps the color runs over the expanded text */
 static void build_line(drawn_line *dl, const char *bytes, size_t n, const yc_token *toks, size_t ntok, const uint32_t *offsets,
@@ -1996,7 +1982,7 @@ bool ui_editor_status(ui_doc_status *s) {
     static const yc_text *seen_text;
     static bool crlf;
     static int found;
-    const yc_language *lang0 = D.path ? yc_syn_detect(D.path) : NULL;
+    const yc_language *lang0 = D.path ? ui_syn_detect(D.path) : NULL;
     if (seen_uid != uid || seen_text != D.text) {
         seen_uid = uid; seen_text = D.text;
         size_t n = yc_text_lines(D.text), lines = n < 2000 ? n : 2000;
@@ -2015,7 +2001,7 @@ bool ui_editor_status(ui_doc_status *s) {
     s->crlf = crlf;
     s->tabs = found < 0;
     s->indent = found < 0 ? 4 : found;
-    const yc_language *lang = D.path ? yc_syn_detect(D.path) : NULL;
+    const yc_language *lang = D.path ? ui_syn_detect(D.path) : NULL;
     s->language = lang ? lang->name : TR(editor_plain_text);
     return true;
 }
@@ -2033,7 +2019,7 @@ const yc_symbol *ui_editor_symbols(int *n) {   /* U12: the document's own, from 
 /* the name at or just before the caret (the document's language's rule), its language and the path */
 bool ui_editor_name_at_caret(char *out, size_t cap, const yc_language **lang, const char **path) {
     if (!D.text || !D.path) return false;
-    const yc_language *l = yc_syn_detect(D.path);
+    const yc_language *l = ui_syn_detect(D.path);
     size_t line = yc_text_line_of(D.text, D.caret), ls = yc_text_line_start(D.text, line), le = yc_text_line_end(D.text, line);
     char *s = yc_text_dup(D.text, ls, le - ls);
     size_t a, b;

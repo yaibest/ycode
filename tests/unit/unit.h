@@ -21,6 +21,7 @@ void test_regex(void);
 void test_tooldetail(void);
 void test_fonts(void);
 void test_theme(void);
+void test_synlang(void);
 void test_icons(void);
 void test_syntax(void);
 void test_text(void);

@@ -127,6 +127,13 @@ void yc_palette_build(const yc_theme_tokens *t, yc_palette *p) {
         p->badges[i].fg = d ? H(1A1B1F) : white;
     }
     for (int i = 0; i < YC_SC_COUNT; i++) p->syntax[i] = t->syntax[i];
+    /* Y1: each token kind's color, the theme's own or the syntax color the kinds share (Winc's Palette::token) */
+    static const signed char shared[YC_TOKEN_COLORS] = {
+        YC_SC_TEXT, YC_SC_KEYWORD, YC_SC_BUILTIN, YC_SC_BUILTIN, YC_SC_STRING, YC_SC_NUMBER, YC_SC_NUMBER, YC_SC_COMMENT,
+        YC_SC_FUNCTION, YC_SC_DECORATOR, YC_SC_PROPERTY, YC_SC_PROPERTY, YC_SC_KEYWORD, YC_SC_PROPERTY, YC_SC_DECORATOR,
+        YC_SC_BUILTIN, YC_SC_KEYWORD, YC_SC_FUNCTION, YC_SC_STRING, -1, -2 };   /* deleted: the error color; warning: the warning one */
+    for (int i = 0; i < YC_TOKEN_COLORS; i++)
+        p->tok[i] = t->tok[i].a > 0 ? t->tok[i] : shared[i] == -1 ? t->error : shared[i] == -2 ? t->warning : t->syntax[(int)shared[i]];
     for (int i = 0; i < 16; i++) p->ansi[i] = t->ansi[i];
 }
 
@@ -275,6 +282,9 @@ static void yc__copy_str(char *dst, size_t cap, yyjson_val *v) {
 bool yc_theme_parse(const char *json, size_t len, yc_theme_tokens *out, char *err, size_t errlen) {
     static const char *const syn[YC_SC_COUNT] = { "text", "keyword", "builtin", "string", "number", "comment", "function", "decorator", "property" };
     static const char *const git[YC_GIT_COUNT] = { "modified", "added", "deleted", "conflict" };
+    static const char *const toks[YC_TOKEN_COLORS] = { "text", "keyword", "builtin", "type", "string", "escape", "number", "comment",
+        "function", "decorator", "property", "variable", "tag", "attribute", "heading", "emphasis", "strong", "link", "inserted",
+        "deleted", "warning" };
     yc__perr e = { err, errlen, false };
     if (err && errlen) err[0] = 0;
     yyjson_doc *doc = yyjson_read(json, len, 0);
@@ -313,6 +323,9 @@ bool yc_theme_parse(const char *json, size_t len, yc_theme_tokens *out, char *er
     yc__list(root, "gutter", t.gutter, 2, NULL, &e);
     yc__list(root, "git", t.git, YC_GIT_COUNT, git, &e);
     yc__list(root, "syntax", t.syntax, YC_SC_COUNT, syn, &e);
+    yyjson_val *tk = yyjson_obj_get(root, "tokens");
+    if (tk && !yyjson_is_obj(tk)) yc__fail(&e, "expected an object of token colors", "tokens");
+    else yc__list(root, "tokens", t.tok, YC_TOKEN_COLORS, toks, &e);   /* names only: an array would have to list all 21 */
     yc__list(root, "ansi", t.ansi, 16, NULL, &e);
     yyjson_doc_free(doc);
     if (e.failed) return false;

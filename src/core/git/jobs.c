@@ -486,7 +486,8 @@ static void turn_problems(turn_count *c, const char *path, const char *old_text,
     size_t nn = strlen(new_text), on = strlen(old_text);
     if (nn > YC_LINT_MAX_BYTES) return;
     c->linted++;
-    const yc_language *lang = yc_syn_detect(path);
+    const yc_syn_set *syn = yc_core_syn_hold();   /* Y5: lang is used only until the drop below */
+    const yc_language *lang = yc_syn_set_detect(syn, path, NULL);
     yc_problem *now = malloc(sizeof *now * LINT_CAP), *was = malloc(sizeof *was * LINT_CAP);
     if (!now || !was) abort();   /* small: fatal when it fails */
     int k = yc_lint(new_text, nn, lang, path, now, LINT_CAP), w = on <= YC_LINT_MAX_BYTES ? yc_lint(old_text, on, lang, path, was, LINT_CAP) : 0;
@@ -494,6 +495,7 @@ static void turn_problems(turn_count *c, const char *path, const char *old_text,
         k += yc_check_refs(c->root, path, new_text, nn, lang, now + k, LINT_CAP - k);
         if (on <= YC_LINT_MAX_BYTES) w += yc_check_refs(c->root, path, old_text, on, lang, was + w, LINT_CAP - w);
     }
+    yc_core_syn_drop(syn);
     for (int i = 0; i < k; i++) {
         if (now[i].level > YC_PROB_WARNING) continue;   /* TODOs are not the turn's problems */
         const char *ls;

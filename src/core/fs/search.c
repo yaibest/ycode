@@ -68,6 +68,7 @@ typedef struct {
     int total;
     held_hit *held;          /* navigation: this file's hits, checked before they go out */
     int nheld, capheld;
+    const yc_syn_set *syn;   /* Y5: the core's language set, held for the search */
 } collect;
 
 static void flush(collect *c, bool last) {
@@ -93,7 +94,7 @@ static bool hold_hit(void *user, int line, const char *text, size_t n, size_t co
 /* a file's navigation hits, kept when the rules say so: definitions that are not in comments or
  * strings and pass the line's checks; usages that are uses (yc_usages) */
 static void release_held(collect *c, const char *buf, size_t n, const char *mode, const char *name, const yc_language *origin) {
-    const yc_language *lang = yc_syn_detect(c->path);
+    const yc_language *lang = yc_syn_set_detect(c->syn, c->path, NULL);
     bool *keep = calloc((size_t)(c->nheld ? c->nheld : 1), sizeof *keep);
     if (mode[0] == 'd') {
         yc_def_finder *f = yc_def_finder_new(name, false, yc_usage_ignores_case(name, origin));
@@ -160,17 +161,17 @@ static bool emit_hit(collect *c, int line, const char *text, size_t n, size_t co
 }
 
 void yc_res_search(const char *root, yc_rkey key, yc_res_stream *s) {
-    collect c = { .s = s };
+    collect c = { .s = s, .syn = yc_core_syn_hold() };
     int flags = key.n;
     char *include, *exclude, *nav, *query;
-    if (!yc_search_spec_split(key.path, &include, &exclude, &nav, &query)) { flush(&c, true); yc_buf_free(&c.out); return; }
+    if (!yc_search_spec_split(key.path, &include, &exclude, &nav, &query)) { flush(&c, true); yc_buf_free(&c.out); yc_core_syn_drop(c.syn); return; }
     yc_search_pat *pat = yc_search_pat_new(query, flags & ~YC_SEARCH_NAV);
     /* navigation: its mode, the name and the origin's language, from "mode \t name \t language" */
     char nav_mode[2] = "", nav_name[128] = "";
     const yc_language *nav_origin = NULL;
     if (nav) {
         char lang_id[64] = "";
-        if (sscanf(nav, "%1[du]\t%127[^\t]\t%63s", nav_mode, nav_name, lang_id) == 3) nav_origin = yc_syn_find(lang_id);
+        if (sscanf(nav, "%1[du]\t%127[^\t]\t%63s", nav_mode, nav_name, lang_id) == 3) nav_origin = yc_syn_set_find(c.syn, lang_id);
         if (!nav_origin) nav_mode[0] = 0;
     }
     char *list_err = NULL;
@@ -220,6 +221,7 @@ void yc_res_search(const char *root, yc_rkey key, yc_res_stream *s) {
     free(exclude);
     free(nav);
     free(query);
+    yc_core_syn_drop(c.syn);
 }
 
 /* ---- replacing in every file (CMD_SEARCH_REPLACE) ----

@@ -1192,6 +1192,7 @@ static struct {
     char *text[2];
     size_t len[2];
     const yc_language *lang[2];
+    const struct yc_syn_set *syn;   /* Y5: lang's set, held while the job runs */
     cui_syntax_span *spans[2];
     int n[2];
     long ran;   /* jobs run (self test, bench) */
@@ -1210,6 +1211,7 @@ static void diff_lex_main(void *arg) {
 
 static void diff_lex_run(ui_diff_text *d, const char *path, const char **side, const size_t *n) {
     DL.d = d;
+    DL.syn = ui_syn_hold();   /* (ui_syntax_for_path looks in the current set) */
     for (int i = 0; i < 2; i++) {
         DL.text[i] = side[i] ? yc_strndup(side[i], n[i]) : NULL;
         DL.len[i] = n[i];
@@ -1220,7 +1222,7 @@ static void diff_lex_run(ui_diff_text *d, const char *path, const char **side, c
     DL.done = false;
     DL.ran++;
     DL.running = uv_thread_create(&DL.th, diff_lex_main, NULL) == 0;
-    if (!DL.running) { for (int i = 0; i < 2; i++) { free(DL.text[i]); DL.text[i] = NULL; } DL.d = NULL; }   /* stays plain */
+    if (!DL.running) { for (int i = 0; i < 2; i++) { free(DL.text[i]); DL.text[i] = NULL; } DL.d = NULL; ui_syn_drop(DL.syn); DL.syn = NULL; }   /* stays plain */
 }
 
 static void diff_lex_start(ui_diff_text *d, const char *path, const char **side, const size_t *n) {
@@ -1247,6 +1249,8 @@ static void diff_lex_poll(void) {
     if (!done) return;
     uv_thread_join(&DL.th);
     DL.running = false;
+    ui_syn_drop(DL.syn);
+    DL.syn = NULL;
     for (int i = 0; i < 2; i++) {
         free(DL.text[i]);
         DL.text[i] = NULL;

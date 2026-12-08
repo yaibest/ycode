@@ -75,6 +75,7 @@ YC_RES_COMPUTE(yc_res_stashes);
 YC_RES_COMPUTE(yc_res_wtcan);        /* (worktree step 3: can one be made here) */      /* (F7's stash) */
 YC_RES_COMPUTE(yc_res_conflicts);
 YC_RES_COMPUTE(yc_res_themes);
+YC_RES_COMPUTE(yc_res_syntaxes);     /* core/fs/syntaxes.c (Y4) */
 YC_RES_COMPUTE(yc_res_shells);       /* core/term/termhost.c: the shells installed */
 YC_RES_COMPUTE(yc_res_netimage);     /* core/fs/files.c (F10) */
 YC_RES_COMPUTE(yc_res_attachimage);  /* core/fs/files.c: an attachment's picture */

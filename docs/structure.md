@@ -16,7 +16,7 @@
 | Git | 以子进程调用 `git` 和 `gh` CLI |
 | 界面文字（i18n） | **自己写的 Fluent 子集**（`src/ui/lang/`，照 Winc 的 winc-i18n）：文案在 `locales/<语言>/*.ftl`（en-US 是源语言，zh-CN 缺的条目显示英文），`tools/gen-i18n.py` 生成 `tr_table.c` 和 `tr_ids.h`（不要手改；改了 `.ftl` 就重新生成，`run.sh` 用 `--check` 检查）。代码里 `TR(id)` 取静态文本，`TRF`/`TRS` 代入变量（`TS` 字符串、`TN` 数字，数字参与 `[one]`/`[other]` 复数选择），`$platform` 总是可用。查找是数组下标，每帧不分配。界面上不再写英文字面量 |
 
-- 纯 C 带来的内存安全风险用这几样手段兜住：按生命周期分配的 arena；用“指针 + 长度”的切片表示字符串；开 ASan/UBSan 的调试构建；对所有解析外部输入的代码做 fuzz（`tests/fuzz/`：agent 输出分帧、三个驱动、git `-z` 输出、语法词法（`fuzz_syntax`）、全局搜索的匹配（`fuzz_search`，含正则）、带捕获组的正则引擎（`fuzz_rx`）、大纲的符号提取和代码块划分（`fuzz_symbols`）、转到定义和查找用法（`fuzz_definition`）、文档文本的编辑和撤销（`fuzz_text`）、字体文件的 face 查找、终端字节流、运行配置（`fuzz_runconfig`：`run.json` 和用来识别命令的项目文件）、导入的会话文件（`fuzz_import`：Claude Code 和 Codex 自己存的 jsonl）、图片解码和 Markdown 里的图片路径（`fuzz_image`）、Mermaid 图（`fuzz_mermaid`：每种的解析和排版；思维导图另有 `fuzz_mindmap`）、MCP 服务的 HTTP 请求（`fuzz_http`）、供应商 API 的模型列表和列表地址（`fuzz_models`））。
+- 纯 C 带来的内存安全风险用这几样手段兜住：按生命周期分配的 arena；用“指针 + 长度”的切片表示字符串；开 ASan/UBSan 的调试构建；对所有解析外部输入的代码做 fuzz（`tests/fuzz/`：agent 输出分帧、三个驱动、git `-z` 输出、语法词法（`fuzz_syntax`）、用户的语言文件和它们拼出的语言（`fuzz_synlang`）、全局搜索的匹配（`fuzz_search`，含正则）、带捕获组的正则引擎（`fuzz_rx`）、大纲的符号提取和代码块划分（`fuzz_symbols`）、转到定义和查找用法（`fuzz_definition`）、文档文本的编辑和撤销（`fuzz_text`）、字体文件的 face 查找、终端字节流、运行配置（`fuzz_runconfig`：`run.json` 和用来识别命令的项目文件）、导入的会话文件（`fuzz_import`：Claude Code 和 Codex 自己存的 jsonl）、图片解码和 Markdown 里的图片路径（`fuzz_image`）、Mermaid 图（`fuzz_mermaid`：每种的解析和排版；思维导图另有 `fuzz_mindmap`）、MCP 服务的 HTTP 请求（`fuzz_http`）、供应商 API 的模型列表和列表地址（`fuzz_models`））。
 
 ## 目录
 

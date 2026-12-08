@@ -83,6 +83,7 @@ typedef struct yc_language {
     const uint32_t *indent_after;
     bool tag_indent;
     const char *indent_unit;
+    const struct yc_syn_set *set;   /* Y3: the set it belongs to, where its fences and embedded code find their languages; NULL: the built-in one */
 } yc_language;
 
 /* ---- languages (lang.c) ---- */
@@ -102,6 +103,58 @@ bool yc_syn_is_related(const yc_language *a, const yc_language *b);
 bool yc_syn_is_name_char(const yc_language *l, unsigned char c);
 bool yc_syn_is_name(const yc_language *l, const char *w, size_t n);
 bool yc_syn_name_range(const yc_language *l, const char *s, size_t n, size_t at, size_t *start, size_t *end);
+
+/* ---- language sets (langset.c, langfile.c): the built-in languages and the person's own (Y3,
+ * docs/design/editor/custom-syntax.md) ----
+ *
+ * A set is read only once built. NULL stands for the built-in set everywhere. The person's
+ * languages (new ones, and built-in ones a file changed) are looked at first when a file name,
+ * a #! line or a fence names a language; the built-in ones after, in their own order. A
+ * language of a set carries it (yc_language.set): its fences and embedded code look there. */
+
+#define YC_SYN_LANG_MAX 255      /* languages in a set: a fence keeps one's index in a byte, 0xFF for none */
+#define YC_SYN_USER_MAX 64       /* new languages of the person's files (changing a built-in one takes none); past it: an error */
+#define YC_SYN_FILES 64          /* language files read; past it: not read, counted ("more") */
+#define YC_SYN_FILE_BYTES (64u << 10)   /* a larger file: not read (an error) */
+#define YC_SYN_LIST_MAX 512      /* entries of a list (keywords...): past it, an error */
+#define YC_SYN_STR_MAX 64        /* bytes of a string (a keyword at most 24 characters, the lexer's words) */
+
+typedef struct yc_syn_set yc_syn_set;
+
+const yc_syn_set *yc_syn_builtin(void);
+int yc_syn_set_count(const yc_syn_set *s);
+const yc_language *yc_syn_set_at(const yc_syn_set *s, int i);
+const yc_language *yc_syn_set_find(const yc_syn_set *s, const char *key);
+/* by file name, then (first_line may be NULL) by a #! line; plain text when unknown */
+const yc_language *yc_syn_set_detect(const yc_syn_set *s, const char *file_name, const char *first_line);
+int yc_syn_set_fence_language(const yc_syn_set *s, const uint32_t *info, size_t n);   /* an index, -1 none */
+const yc_language *yc_syn_set_embedded(const yc_syn_set *s, bool script);
+bool yc_syn_set_is_user(const yc_syn_set *s, const yc_language *l);   /* new or changed by the person's file */
+uint64_t yc_syn_set_version(const yc_syn_set *s);                    /* what yc_syn_set_build was given; 0 built-in */
+bool yc_syn_is_plain(const yc_language *l);                           /* plain text (in any set), or NULL */
+
+/* What became of each language file. Codes, not words: the UI says them in the person's language. */
+typedef enum {
+    YC_SYNF_OK, YC_SYNF_TOO_LARGE, YC_SYNF_JSON, YC_SYNF_ID, YC_SYNF_UNKNOWN_KEY, YC_SYNF_TYPE, YC_SYNF_LOCKED,
+    YC_SYNF_TOO_MANY, YC_SYNF_TOO_LONG, YC_SYNF_EMPTY, YC_SYNF_WORD, YC_SYNF_BASE, YC_SYNF_CLASH, YC_SYNF_MERGE,
+    YC_SYNF_DUP, YC_SYNF_FULL, YC_SYNF_VALUE, YC_SYNF_COUNT
+} yc_synf_code;
+typedef struct yc_syn_file_result {
+    char file[96];          /* its name (cut) */
+    char id[40];            /* the language's id when it had one */
+    uint8_t code;           /* yc_synf_code */
+    bool changed_builtin;   /* loaded, and it changes a built-in language */
+    char field[40];         /* the field at fault; "" none */
+    char value[48];         /* the value at fault, cut; "" none */
+    int line;               /* a JSON error's line (1 based); 0 none */
+} yc_syn_file_result;
+typedef struct { yc_syn_file_result files[YC_SYN_FILES]; int n; } yc_syn_report;
+
+/* A set of the built-in languages and n files (names and bytes; a NULL text: too large).
+ * Pure: the same files give the same set, on any thread. report may be NULL. Never NULL. */
+yc_syn_set *yc_syn_set_build(const char *const *names, const char *const *texts, const size_t *lens, int n, uint64_t version,
+                             yc_syn_report *report);
+void yc_syn_set_free(yc_syn_set *s);   /* NULL and the built-in one: nothing */
 
 /* ---- lexing (lexer.c) ---- */
 

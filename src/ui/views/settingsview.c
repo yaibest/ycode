@@ -14,6 +14,7 @@
  * ui_settings_open takes), one after another (Editor and Files) or as tabs over the body, outside
  * its scroll (Agents: CLIs, Accounts, Usage, Roles). */
 #include "ui/ui_internal.h"
+#include "syntax/syntax.h"
 #include "ui/res.h"
 #include "os/autostart.h"
 #include "os/daemon.h"
@@ -34,7 +35,7 @@
 #define BODY_PAD 20.0f          /* SETTINGS_PAD */
 #define GROUP_GAP 16.0f         /* SETTINGS_GROUP_GAP */
 
-enum { CTL_SWITCH, CTL_STEPPER, CTL_SEGMENTED, CTL_SELECT, CTL_FONT, CTL_LOGIN, CTL_THEME_LIGHT, CTL_THEME_DARK, CTL_THEME_FILES, CTL_TEXT, CTL_SHELL };   /* CTL_SHELL: the terminal's shell (PREF_TEXT_TERM_SHELL) */   /* CTL_TEXT: pref is a PREF_TEXT_* */   /* CTL_LOGIN: the system's (os/autostart.h), no PREF */
+enum { CTL_SWITCH, CTL_STEPPER, CTL_SEGMENTED, CTL_SELECT, CTL_FONT, CTL_LOGIN, CTL_THEME_LIGHT, CTL_THEME_DARK, CTL_THEME_FILES, CTL_TEXT, CTL_SHELL, CTL_SYNTAX_FILES };   /* CTL_SYNTAX_FILES: the user's language files (Y4) */   /* CTL_SHELL: the terminal's shell (PREF_TEXT_TERM_SHELL) */   /* CTL_TEXT: pref is a PREF_TEXT_* */   /* CTL_LOGIN: the system's (os/autostart.h), no PREF */
 
 typedef struct {
     int page, section;          /* SET_PAGE_*, the section's title (TR_*) */
@@ -80,6 +81,7 @@ static const row_def ROWS[] = {
     { SET_PAGE_EDITOR, TR_settings_group_problems, TR_settings_problems, TR_settings_problems_desc, PREF_PROBLEMS, CTL_SWITCH },
     { SET_PAGE_EDITOR, TR_settings_group_problems, TR_settings_problem_tools, TR_settings_problem_tools_desc, PREF_PROBLEM_TOOLS, CTL_SWITCH },
     { SET_PAGE_EDITOR, TR_settings_group_problems, TR_settings_problem_hints, TR_settings_problem_hints_desc, PREF_PROBLEM_HINTS, CTL_SWITCH },
+    { SET_PAGE_EDITOR, TR_settings_group_syntax, TR_settings_syntax_files, TR_settings_syntax_files_desc, -1, CTL_SYNTAX_FILES },
     { SET_PAGE_FILES, TR_settings_group_opening, TR_settings_preview_tabs, TR_settings_preview_tabs_desc, PREF_PREVIEW_TABS, CTL_SWITCH },
     { SET_PAGE_FILES, TR_settings_group_opening, TR_settings_net_images, TR_settings_net_images_desc, PREF_NET_IMAGES, CTL_SWITCH },
     { SET_PAGE_TERMINAL, TR_settings_group_font, TR_settings_terminal_font, TR_settings_terminal_font_desc, PREF_TERM_FONT, CTL_FONT },
@@ -439,11 +441,58 @@ static void theme_files_row(cui_ctx *ui, const row_def *r) {
     if (ui_themes_more()) cui_box(ui, .width = CUI_FILL, .pad_x = 16, .pad_y = 2) { kit_text(ui, TRS(settings_look_more, TN("n", ui_themes_more())), .small = true, .tone = KIT_TONE_DIM, .fill = true); }
 }
 
+/* Y4: what became of a language file, in the person's language */
+static void syntax_file_says(const yc_syn_file_result *f, char *out, size_t cap) {
+    yc_targ id = TS("id", f->id), field = TS("field", f->field), value = TS("value", f->value);
+    switch (f->code) {
+    case YC_SYNF_OK: if (f->changed_builtin) TRF(out, cap, syntax_ok_builtin, id); else TRF(out, cap, syntax_ok, id); break;
+    case YC_SYNF_TOO_LARGE: TRF(out, cap, syntax_too_large); break;
+    case YC_SYNF_JSON: TRF(out, cap, syntax_json, TN("line", f->line), value); break;
+    case YC_SYNF_ID: TRF(out, cap, syntax_id); break;
+    case YC_SYNF_UNKNOWN_KEY: if (f->field[0]) TRF(out, cap, syntax_unknown_key_in, field, value); else TRF(out, cap, syntax_unknown_key, value); break;
+    case YC_SYNF_TYPE: TRF(out, cap, syntax_type, field); break;
+    case YC_SYNF_LOCKED: TRF(out, cap, syntax_locked, field); break;
+    case YC_SYNF_TOO_MANY: TRF(out, cap, syntax_too_many, field); break;
+    case YC_SYNF_TOO_LONG: TRF(out, cap, syntax_too_long, field, value); break;
+    case YC_SYNF_EMPTY: TRF(out, cap, syntax_empty, field); break;
+    case YC_SYNF_WORD: TRF(out, cap, syntax_word, field, value); break;
+    case YC_SYNF_BASE: TRF(out, cap, syntax_base, value); break;
+    case YC_SYNF_CLASH: TRF(out, cap, syntax_clash, value); break;
+    case YC_SYNF_MERGE: TRF(out, cap, syntax_merge, value); break;
+    case YC_SYNF_DUP: TRF(out, cap, syntax_dup, id); break;
+    case YC_SYNF_FULL: TRF(out, cap, syntax_full); break;
+    default: TRF(out, cap, syntax_value, field, value); break;
+    }
+}
+
+static void syntax_files_row(cui_ctx *ui, const row_def *r) {
+    kit_setting_begin_ex(ui, "set-syntax-files", yc_tr(r->label), &(kit_setting_opts){ .description = yc_tr(r->desc) });
+    cui_row(ui, .gap = 12, .align = CUI_ALIGN_CENTER) {
+        if (kit_link(ui, "syntax-open", TR(settings_look_open))) ui_cmd(CMD_SYNTAX, 0, 0, NULL, NULL, YC_SYNTAX_REVEAL, 0);
+        if (kit_link(ui, "syntax-new", TR(settings_syntax_new))) ui_cmd(CMD_SYNTAX, 0, 0, NULL, NULL, YC_SYNTAX_NEW, 0);
+    }
+    kit_setting_end(ui);
+    const yc_syn_file_result *files;
+    int n = ui_syntax_files(&files);
+    for (int i = 0; i < n; i++) {   /* each file: the language it made, or why not */
+        cui_push_id_int(ui, i);
+        cui_box(ui, .width = CUI_FILL, .pad_x = 16, .pad_y = 2) {
+            char says[300], line[420];
+            syntax_file_says(&files[i], says, sizeof says);
+            yc_snprintf(line, sizeof line, "%s: %s", files[i].file, says);
+            kit_text(ui, line, .small = true, .tone = files[i].code == YC_SYNF_OK ? KIT_TONE_DIM : KIT_TONE_WARNING, .fill = true);
+        }
+        cui_pop_id(ui);
+    }
+    if (ui_syntax_more()) cui_box(ui, .width = CUI_FILL, .pad_x = 16, .pad_y = 2) { kit_text(ui, TRS(settings_syntax_more, TN("n", ui_syntax_more())), .small = true, .tone = KIT_TONE_DIM, .fill = true); }
+}
+
 static void build_row(cui_ctx *ui, int i) {
     const row_def *r = &ROWS[i];
     if (r->control == CTL_LOGIN) { login_row(ui, r); return; }
     if (r->control == CTL_THEME_LIGHT || r->control == CTL_THEME_DARK) { theme_row(ui, r, r->control == CTL_THEME_DARK); V.rows_built++; return; }
     if (r->control == CTL_THEME_FILES) { theme_files_row(ui, r); V.rows_built++; return; }
+    if (r->control == CTL_SYNTAX_FILES) { syntax_files_row(ui, r); V.rows_built++; return; }
     if (r->control == CTL_TEXT) { text_row(ui, r); V.rows_built++; return; }
     if (r->control == CTL_SHELL) { shell_row(ui, r); V.rows_built++; return; }
     const ui_pref_def *d = ui_pref_info(r->pref);

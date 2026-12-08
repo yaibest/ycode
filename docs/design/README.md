@@ -57,6 +57,7 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | 派活链：中断记下来，人自己的会话给“继续”、子会话交主会话决定、自动化按 bot 开关；bot 可开“自动模式”由 ycode 代为同意（默认关），没开又没人答的到时拒绝；人可以对被调度的会话说话；bot 可去登记的项目派活（以后的管家）；子会话的模型、强度、token 给人和主 agent 看（先不实现） | 12-04 | [`roles/chain.md`](roles/chain.md) |
 | 派活链单独成第 12 批，每一步有闸门；加 J59（启动选项不丢）、J60（agent 之间的消息按卡片显示：Markdown、来源、模型、强度、用时、token）；无人值守的一次运行有总上限 | 12-05 | [`roles/chain.md`](roles/chain.md)、[`../plans/12-chain.md`](../plans/12-chain.md) |
 | 资源层保留骨架，改策略：版本随内容、core 留结果先给旧的、车道按隔离分、每个 root 一份 git 快照（改掉异步资源设计第 7 节“core 只存 hash”和“每个键独立计算”） | 12-04 | [`performance/resource-layer.md`](performance/resource-layer.md) |
+| 自定义高亮：主题按 token 细分配色；用户的语言文件（`yc_language` 的 JSON 形式，可继承内置语言），core 读、两边各自建表；不导入 TextMate / Sublime 语法 | 12-08 | [`editor/custom-syntax.md`](editor/custom-syntax.md)（12-08 已做） |
 | 明确不做或推后 | 此前 | WebView、移动端、事件日志 / projection、预测下一条消息、统一的权限分级 |
 
 ## 怎么读条目
@@ -90,6 +91,7 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | | [`worktree/bring-back-ui.md`](worktree/bring-back-ui.md) | 拿回结果、界面、健壮性、不做的 |
 | 编辑器 | [`editor/analysis-thread.md`](editor/analysis-thread.md) | U12、S1 文档分析线程和 `editor.c` 拆分 |
 | | [`editor/lint.md`](editor/lint.md) | F1 轻量静态分析 |
+| | [`editor/custom-syntax.md`](editor/custom-syntax.md) | Y1–Y6 自定义高亮：按 token 配色、用户的语言文件、两边的语言集和换集合 |
 | bot | [`bot/bot.md`](bot/bot.md) | 身份、事件、一次运行 |
 | | [`bot/channel-interface.md`](bot/channel-interface.md) | 渠道的通用接口、适配器、宿主、传输（含 WebSocket 客户端的选型）、插件化 |
 | | [`bot/memory.md`](bot/memory.md) | 记忆：受保护的记录、历史和撤销、等你确认、整理 |
@@ -137,7 +139,7 @@ G40–G46（多 agent，已做）──► 第 8 批的派出去的会话和调�
 - 新的显示数据做成资源（`RK_*`），不加“请求 + 回复 + loading”。
 - core 的耗时工作经 `core/sched.c` 的车道；loop 上不 `yc_run`、不读写文件。
 - 每个队列、表、缓存有上限，旁边写明到上限时怎么办，并带计数。
-- 解析外部输入的新代码都有 fuzz target（本组新增：`fuzz_lint`、`fuzz_checkers`、`fuzz_wtinclude`、`fuzz_cron`、`fuzz_telegram`、`fuzz_feishu`、`fuzz_pbwire`、`fuzz_ghnotify`、`fuzz_theme`；远程：`fuzz_bridge_banner`、`fuzz_zc`，紧凑编码并进 `fuzz_wire`，libnpf 自带的 fuzz 目标接进 `tools/fuzz.sh`）。
+- 解析外部输入的新代码都有 fuzz target（本组新增：`fuzz_lint`、`fuzz_checkers`、`fuzz_wtinclude`、`fuzz_cron`、`fuzz_telegram`、`fuzz_feishu`、`fuzz_pbwire`、`fuzz_ghnotify`、`fuzz_theme`、`fuzz_synlang`；远程：`fuzz_bridge_banner`、`fuzz_zc`，紧凑编码并进 `fuzz_wire`，libnpf 自带的 fuzz 目标接进 `tools/fuzz.sh`）。
 - core 不发英文；界面不写英文字面量。
 - 浮层和列表：不超出窗口、长列表虚拟化、在小窗口和多数据下截图看。
 - 每完成一个plan，记得将plan/plan文件标记为完成

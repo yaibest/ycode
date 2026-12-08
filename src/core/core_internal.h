@@ -60,6 +60,7 @@
  *     watch.c         folder watches (FSEvents, ReadDirectoryChangesW, inotify): changes compute those resources again
  *     backup.c        the editor's unsaved text kept in the data dir
  *     themes.c        the user's theme files (RK_THEMES, watched), a sample written (S6)
+ *     syntaxes.c      the user's language files (RK_SYNTAXES, watched), the core's language set held by its tasks, a sample written (Y4, Y5)
  *     attach.c        pictures pasted into the composer, kept in the data dir
  *     search.c        search across the folder, RK_SEARCH streamed from the pool (matching: text/searchmatch.c); replace all
  *     refs.c          lint step 5: a file's relative references looked for on disk (includes, imports, links, anchors)
@@ -444,6 +445,14 @@ void yc_themes_start(void);                      /* fs/themes.c (S6): the folder
 void yc_themes_stop(void);
 void yc_theme_new(void);                         /* CMD_THEME_NEW */
 void yc_themes_reveal(void);                     /* CMD_THEMES_REVEAL */
+void yc_syntaxes_start(void);                    /* fs/syntaxes.c (Y4): the folder made and watched, the core's set built */
+void yc_syntaxes_stop(void);
+void yc_syntax_cmd(int op);                      /* CMD_SYNTAX (YC_SYNTAX_*) */
+void yc_syntaxes_stats(yc_buf *b);               /* RK_STATS' "syntaxes" line */
+/* Y5: the core's language set for a task, any thread: held until dropped (a set replaced meanwhile is kept for it); the
+ * languages found in it are used only until then. Never NULL (the built-in set before the files are read). */
+const struct yc_syn_set *yc_core_syn_hold(void);
+void yc_core_syn_drop(const struct yc_syn_set *s);
 char *yc_attach_shrink(const char *path);   /* fs/attach.c (F12, the pool): a picture too large shrunk to a PNG beside the pasted ones; NULL as it is */
 char *yc_bg_output_path(int64_t thread, const char *task);   /* state.c, F5: a background task's output file, NULL none */
 bool yc_bg_stoppable(yc_thread *t, const char *task);

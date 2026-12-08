@@ -138,10 +138,12 @@ static float file_shown(cui_ctx *ui) {
 }
 
 /* the read only view's colors, worked out once per version of the text */
-static struct { char *path; uint64_t ver; const char *text; cui_syntax_span *spans; int n; } PV;
+static struct { char *path; uint64_t ver, syn; const char *text; cui_syntax_span *spans; int n; } PV;
 
 static void preview_spans(const char *path, uint64_t ver, const char *text) {
-    if (PV.path && !strcmp(PV.path, path) && PV.ver == ver && PV.text == text) return;
+    uint64_t syn = yc_syn_set_version(ui_syn_set());   /* Y5: a new language set colors it again */
+    if (PV.path && !strcmp(PV.path, path) && PV.ver == ver && PV.text == text && PV.syn == syn) return;
+    PV.syn = syn;
     free(PV.spans);
     PV.spans = NULL;
     PV.n = 0;

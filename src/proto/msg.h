@@ -235,6 +235,8 @@ enum {
                               told what happened meanwhile */
     CMD_BOT_PROJECTS,      /* batch 12 J55: ver the bot, s1 where its home's threads may work, JSON {all, ids [project ids]}; EV_BOT's
                               blob has it back ("projects" in it) */
+    CMD_SYNTAX,            /* Y4 (docs/design/editor/custom-syntax.md): i1 YC_SYNTAX_*: NEW a sample language file written in
+                              <data>/syntaxes and shown; REVEAL the folder shown */
     /* new kinds go at the end (both enums): a core and a client of different builds number them the same (YC_PROTO_VERSION) */
 };
 
@@ -395,13 +397,17 @@ enum {
     RK_STATS,          /* V3 (resource-layer.md): the core's measures, computed when subscribed (in memory), a line each:
                           "lane \t name \t running \t waiting \t tasks \t wait p50 \t p95 \t max \t run p50 \t p95 \t max" (ms),
                           "first \t answers \t p50 \t p95 \t max" (a subscription to its first answer), "keys \t n", "chain \t reports
-                          held (J58) \t asks \t answered (J57) \t made to wait for room (G46) \t agents at work now" */
+                          held (J58) \t asks \t answered (J57) \t made to wait for room (G46) \t agents at work now",
+                          "syntaxes \t sets built \t languages from files \t files failed \t sets retired \t sets made to wait" (Y5) */
+    RK_SYNTAXES,       /* Y4: <data>/syntaxes' files, as RK_THEMES ("name \t length \n bytes" each, length -1: too large; "more \t N \n"
+                          past YC_SYN_FILES); the UI builds its language set from them (syntax/langfile.c) */
     RK_KINDS
 };
 #define YC_BGOUT_TAIL (64u << 10)
 /* F7 (core/git/history.c): RK_LOG id a root: "oid \t short \t author \t time \t subject" a line (the last 50); RK_COMMIT id a
  * root, path an oid: git show of it (stat and patch, cut at 512 KB); RK_CONFLICTS id a root, path a file: JSON
  * [{line, ours, theirs}] */
+enum { YC_SYNTAX_NEW = 1, YC_SYNTAX_REVEAL };   /* CMD_SYNTAX's ops */
 enum { YC_STASH_PUSH = 1, YC_STASH_APPLY, YC_STASH_POP, YC_STASH_DROP };   /* CMD_GIT_STASH's ops */
 #define YC_STASH_MAX 50
 enum { RES_SNAP = 1, RES_DELTA, RES_SAME, RES_ERROR, RES_GONE };

@@ -69,6 +69,7 @@ static const provider PROVIDERS[] = {
     { RK_COMMIT, YC_LANE_GIT, true, yc_res_commit, NULL, WATCH_NONE, ID_ROOT, 0 },
     { RK_CONFLICTS, YC_LANE_IO, false, yc_res_conflicts, NULL, WATCH_PARENT, ID_ROOT, 0 },
     { RK_THEMES, YC_LANE_IO, false, yc_res_themes, NULL, WATCH_NONE, ID_NONE, 0 },
+    { RK_SYNTAXES, YC_LANE_IO, false, yc_res_syntaxes, NULL, WATCH_NONE, ID_NONE, 0 },   /* Y4 (fs/syntaxes.c: its own watch) */
     { RK_SHELLS, YC_LANE_IO, true, yc_res_shells, NULL, WATCH_NONE, ID_NONE, 0 },   /* the PATH looked through */
     { RK_STASHES, YC_LANE_GIT, true, yc_res_stashes, NULL, WATCH_ROOT, ID_ROOT, 1000 },   /* F7's stash (git/history.c) */
     { RK_BLAME, YC_LANE_GIT, true, yc_res_blame, NULL, WATCH_PARENT_GIT, ID_ROOT, 1000 },   /* the current line's blame (git/history.c) */
@@ -743,6 +744,7 @@ char *yc_res_stats_now(yc_rkey key, size_t *n, char **err) {
     yc_chain_stats(&thr, &asks, &answered, &capw);
     yc_snprintf(line, sizeof line, "chain\t%u\t%u\t%u\t%u\t%d\n", thr, asks, answered, capw, yc_agents_working());
     yc_buf_puts(&b, line);
+    yc_syntaxes_stats(&b);   /* Y5 */
     *n = b.len;
     return yc_buf_take(&b);
 }

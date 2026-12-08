@@ -17,6 +17,7 @@ int main(void) {
     test_theme();
     test_icons();
     test_syntax();
+    test_synlang();
     test_text();
     test_docsync();
     test_fuzzy();

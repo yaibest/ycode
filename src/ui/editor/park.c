@@ -382,6 +382,25 @@ static void doc_opened(int64_t root, const char *path) {
     D.hl = yc_highlighter_new(D.lang);
 }
 
+/* Y5: a new language set: each document's language found again in it (by its name and first line) and colored again,
+ * its blocks and outline worked out again; the old set is still there while this runs */
+void ui_editor_syntax_changed(void) {
+    ed_doc *was = ed;
+    for (int i = 0; i < YC_EDITORS + nparked; i++) {
+        ed = i < YC_EDITORS ? &eds[i] : &parked[i - YC_EDITORS];
+        if (!D.text || !D.path) continue;
+        char first[256];
+        size_t n = yc_text_read(D.text, 0, sizeof first - 1, first);
+        first[n] = 0;
+        D.lang = ui_syntax_for_path(D.path, first);
+        yc_highlighter_free(D.hl);
+        D.hl = yc_highlighter_new(D.lang);
+        D.blk_text = NULL;
+        D.syms_text = NULL;
+    }
+    ed = was;
+}
+
 /* a backup's text becomes the document's, as one edit over the disk's: it shows unsaved, and undo goes back */
 static void restore_backup(const char *text) {
     size_t a, b;

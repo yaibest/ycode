@@ -2797,6 +2797,92 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             free(dir); free(good);
             break;
         }
+        if (getenv("YCODE_SELFTEST_SYNTAXES") && yc_now() - S.step_t > 1.5) {
+            /* Y4, Y5: <data>/syntaxes with a new language (mydsl: .mdsl, keyword "rule"), a change of HTML (.tpl) and a broken
+             * file; app.mdsl open in the editor: it is mydsl's, "rule" a keyword; the broken file listed with its reason (shot
+             * syntaxes, the settings' Editor page); the file saved with another keyword: the open document has it, no restart;
+             * the file deleted: the document plain text again, the old sets all gone (none still held) */
+            static int phase, lang, bad, live, back, freed;
+            static double at;
+            static long swaps0;
+            char *dir = yc_printf("%s/syntaxes", getenv("YCODE_DATA_DIR"));
+            char *mine = yc_printf("%s/mydsl.json", dir);
+            bool kw = false;
+            const char *id = "";
+            if (phase > 0 && phase < 7) id = ui_editor_test_lang("app.mdsl", phase < 5 ? "rule" : "only", &kw);
+            if (phase == 0) {
+                if (!t) { free(dir); free(mine); break; }
+                yc_mkdirs(dir);
+                FILE *f = fopen(mine, "w");
+                if (f) { fputs("// mine\n{ \"id\": \"mydsl\", \"name\": \"My DSL\", \"base\": \"lua\", \"extensions\": [\"mdsl\"],\n"
+                               "  \"keywords\": [\"rule\", \"when\"], \"line_comments\": [\"#\"] }\n", f); fclose(f); }
+                char *x = yc_printf("%s/html.json", dir);
+                f = fopen(x, "w");
+                if (f) { fputs("{ \"id\": \"html\", \"merge\": true, \"extensions\": [\"+\", \"tpl\"] }", f); fclose(f); }
+                free(x);
+                x = yc_printf("%s/broken.json", dir);
+                f = fopen(x, "w");
+                if (f) { fputs("{ \"id\": \"nope\", \"keyword\": [] }", f); fclose(f); }
+                free(x);
+                for (int k = 1; getenv("YCODE_SELFTEST_SYNTAXES_MANY") && k <= 70; k++) {   /* (a small window's shot: the list scrolls) */
+                    x = yc_printf("%s/z%02d.json", dir, k);
+                    f = fopen(x, "w");
+                    if (f) { fprintf(f, k % 3 ? "{\"id\":\"z%02d\",\"extensions\":[\"z%02d\"]}" : "{\"id\":\"z%02d\",\"keywords\":[\"a b %d\"]}", k, k); fclose(f); }
+                    free(x);
+                }
+                char *src = yc_printf("%s/app.mdsl", getenv("YCODE_SELFTEST"));
+                f = fopen(src, "w");
+                if (f) { fputs("rule greet when ready # say hello\n  emit \"hi\"\n", f); fclose(f); }
+                free(src);
+                swaps0 = ui_syntax_swaps();
+                ui_tab_open_file(t->root, "app.mdsl", false);
+                at = yc_now(); phase = 1;
+            } else if (phase == 1) {   /* the set swapped in, the document mydsl's */
+                if (!STILL_WAITING(strcmp(id, "mydsl") || !kw, at, 15)) {
+                    lang = 1;
+                    const yc_syn_file_result *files;
+                    int n = ui_syntax_files(&files);
+                    for (int i = 0; i < n; i++) if (!strcmp(files[i].file, "broken.json")) bad = files[i].code == YC_SYNF_UNKNOWN_KEY;
+                    ui_settings_open(SET_PAGE_EDITOR);
+                    ui_settings_test_search("languages");   /* the row with the files, in view */
+                    at = yc_now(); phase = 2;
+                }
+            } else if (phase == 2) {
+                if (yc_now() - at > 0.8) { shot("syntaxes"); phase = 3; }
+            } else if (phase == 3) {
+                if (!S.shot_pending) {
+                    ui_settings_test_search("");
+                    ui_settings_test_close();
+                    shot("syntaxes-editor");
+                    phase = 4;
+                }
+            } else if (phase == 4) {
+                if (!S.shot_pending) {
+                    FILE *f = fopen(mine, "w");   /* saved again: another keyword */
+                    if (f) { fputs("{ \"id\": \"mydsl\", \"base\": \"lua\", \"extensions\": [\"mdsl\"], \"keywords\": [\"only\"] }", f); fclose(f); }
+                    at = yc_now(); phase = 5;
+                }
+            } else if (phase == 5) {
+                if (!STILL_WAITING(strcmp(id, "mydsl") || !kw, at, 10)) {
+                    live = 1;
+                    remove(mine);
+                    at = yc_now(); phase = 6;
+                }
+            } else if (phase == 6) {
+                if (!STILL_WAITING(!strcmp(id, "mydsl"), at, 10)) {
+                    back = !strcmp(id, "text");
+                    at = yc_now(); phase = 7;
+                }
+            } else if (phase == 7) {   /* the analysis thread done with the old sets: none still held */
+                if (!STILL_WAITING(ui_syn_retired() != 0, at, 5)) { freed = ui_syn_retired() == 0 && ui_syntax_swaps() - swaps0 >= 3; phase = 8; }
+            } else {
+                fprintf(stderr, "selftest: syntaxes lang=%d bad=%d live=%d back=%d freed=%d\n", lang, bad, live, back, freed);
+                clear_env("YCODE_SELFTEST_SYNTAXES");
+                S.step_t = yc_now() - 1.0;
+            }
+            free(dir); free(mine);
+            break;
+        }
         if (getenv("YCODE_SELFTEST_NETIMAGE") && yc_now() - S.step_t > 1.5) {
             /* F10 (YCODE_CURL_CMD: tests/fake_curl.sh): a Markdown file's https picture shows its text while the setting is off
              * (no picture asked), the picture once it is on */

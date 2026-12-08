@@ -19,6 +19,7 @@ static uint64_t code_key(const char *lang, const char *code, int len) {
     uint64_t key = 1469598103934665603ull;
     for (const char *p = lang; *p; p++) key = (key ^ (uint8_t)*p) * 1099511628211ull;
     key = (key ^ 0xFF) * 1099511628211ull;
+    key = (key ^ yc_syn_set_version(ui_syn_set())) * 1099511628211ull;   /* Y5: a new language set colors it again */
     for (int i = 0; i < len; i++) key = (key ^ (uint8_t)code[i]) * 1099511628211ull;
     return key;
 }
@@ -35,21 +36,6 @@ const cui_syntax_span *ui_code_spans(const char *lang, const char *code, int len
     model_code_store(key, s, n);
     if (model_code_spans(key, &spans, count)) return spans;
     return NULL;
-}
-
-static cui_color kind_color(const yc_palette *p, cui_syntax_kind k) {
-    switch (k) {
-    case CUI_SYNTAX_KEYWORD: return ui_c(p->syntax[YC_SC_KEYWORD]);
-    case CUI_SYNTAX_TYPE: return ui_c(p->syntax[YC_SC_BUILTIN]);
-    case CUI_SYNTAX_STRING: return ui_c(p->syntax[YC_SC_STRING]);
-    case CUI_SYNTAX_NUMBER: return ui_c(p->syntax[YC_SC_NUMBER]);
-    case CUI_SYNTAX_COMMENT: return ui_c(p->syntax[YC_SC_COMMENT]);
-    case CUI_SYNTAX_FUNCTION: return ui_c(p->syntax[YC_SC_FUNCTION]);
-    case CUI_SYNTAX_PREPROC: return ui_c(p->syntax[YC_SC_DECORATOR]);
-    case CUI_SYNTAX_PUNCT: return ui_c(p->error);
-    case CUI_SYNTAX_CONSTANT: return ui_c(p->syntax[YC_SC_PROPERTY]);
-    default: return ui_c(p->syntax[YC_SC_TEXT]);
-    }
 }
 
 typedef struct {
@@ -84,7 +70,7 @@ static void paint_code(cui_ctx *ui, cui_rect r, void *user) {
             int stop = in ? c->spans[k].start + c->spans[k].len : k < c->nspans ? c->spans[k].start : end;
             if (stop > end) stop = end;
             if (stop <= i) stop = i + 1;
-            cui_color col = in ? kind_color(p, c->spans[k].kind) : ui_c(p->syntax[YC_SC_TEXT]);
+            cui_color col = in ? ui_syntax_kind_color(p, c->spans[k].kind) : ui_c(p->syntax[YC_SC_TEXT]);
             for (int j = i; j < stop;) {   /* tabs as four spaces */
                 if (c->code[j] == '\t') { x += 4 * space; j++; continue; }
                 int run = j;

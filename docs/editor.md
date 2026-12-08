@@ -28,6 +28,17 @@
 
 - 语法高亮（见上表）。Winc 的词法器有两处已知怪癖，照原样保留以和 Winc 显示一致：token 偶尔乱序，插值在行内没闭合时只推算状态和完整切分的结果不同（见 `tests/fuzz/fuzz_syntax.c` 的注释）。
 
+## 按 token 配色、用户的语言文件（Y1–Y6，2026-12-08）
+
+设计在 `docs/design/editor/custom-syntax.md`。
+
+- **按 token 配色**（Y1）：主题文件可以写 `"tokens": { "variable": "#…", "tag": "#…" }`，名字是词法器 21 种 token 的名字（`theme.h` 的 `YC_TOKEN_COLORS`，顺序同 `yc_tok_kind`），没写的回落到 `syntax` 的 9 个槽（`yc_palette_build` 算出 `yc_palette.tok[]`，映射同 Winc 的 `Palette::token`）。编辑器（`token_color`）和 CUI 的着色（`syncolor.c`）都取 `tok[]`。CUI 的 `cui_syntax_kind` 在原来 10 种后面加了 12 种细分（`CUI_SYNTAX_BUILTIN` … `WARNING`，`cui_theme.syntax[CUI_SYNTAX_SLOTS]`，没设色的取它细分的那种的颜色），ycode 的 21 种 token 一种对一种。唯一看得见的变化：预览、diff、代码块里的 warning（日志的 WARN）从数字色改成警告色，和编辑器一致。
+- **语言文件**（Y2）：数据目录 `syntaxes/*.json`，一个文件一种语言，字段就是 `yc_language` 的成员名（`syntax/langfile.c` 开头有例子和全部规则）。三种写法：只改文件关联（`{"id":"html","merge":true,"extensions":["+","tpl"]}`）、`merge` 修改内置语言（id 不变，lint、大纲照常）、用 `base` 继承内置语言写新语言（不写 base 就从纯文本起步；新语言不继承 base 的扩展名和文件名）。列表默认整个替换，第一项 `"+"` 追加、`"-"` 删除。和 Embedded、Markdown 相关的字段（`markdown`、`markup`、`script_tags`、`stylesheet`、`block_scalars`、`percent_literals`）只能继承。未知字段、空的分隔符、字母做转义字符、超过 24 个字符或带空格的关键字都直接报错，不留给词法器。允许注释和末尾逗号。`ignore_case` 的语言关键字在加载时转小写。
+- **语言集**（Y3，`syntax/syntax.h` 的 `yc_syn_set`）：一块 chunk 链里放下内置语言的副本（各自的 `set` 指回这个集合）、用户的语言和全部字符串，一次释放。识别文件名、`#!`、代码块语言时先查用户的（新的和修改过的，按文件名顺序），再按内置顺序查。被修改的内置语言替换原下标，新语言从 67 往后排，总数上限 255（代码块状态里存的是下标）。词法器的代码块和内嵌语言从 `L->set` 取，所以用户集合里的 Markdown 认得用户的语言。原来的 `yc_syn_find` / `yc_syn_detect` 等照旧是内置集合，差分测试走它，仍和 Winc 零差异。
+- **两边各建一份**（Y4）：core 读文件（`core/fs/syntaxes.c`，`RK_SYNTAXES`，格式同 `RK_THEMES`：最多 64 个、每个 64 KB），启动时建文件夹并监视，变了就让资源出新版本，同时在 BULK 车道重建 core 自己的集合（问题检查、搜索里的转到定义、一轮结束的检查用）。UI 一直订阅（`look/usersyntax.c`），在自己的线程上建集合，下一帧换上：每个打开和停放的文档按文件名和第一行重新找语言、重建 highlighter、清掉块和大纲让分析线程重算，定义卡片的语言按 id 重找；代码块缓存的键、文件预览的颜色都带集合版本，换集合后重新着色。设置的编辑器页“你的语言”列出每个文件的结果（加载了、修改了内置的、或出错原因，原因是 `YC_SYNF_*` 码由 UI 翻译），带“打开文件夹”和“新建语言”（`CMD_SYNTAX`：`YC_SYNTAX_NEW` 写一个带注释的示例、`YC_SYNTAX_REVEAL`）。第一帧不等它：没到之前用内置集合。
+- **借来的指针**（Y5）：用集合里语言的线程持有集合。core：`yc_core_syn_hold` / `yc_core_syn_drop`（`syntaxes.c`，互斥锁只护当前集合和退役集合的计数），问题检查、搜索、一轮的检查各自取放。UI：`ui_syn_hold` / `ui_syn_drop`（`syncolor.c`），分析线程的任务提交时持有、做完或被顶掉时放下，大 diff 的着色线程同样。换集合时旧的立刻进退役表并替 UI 线程多持有一次，文档都换完才放下，最后一个持有者放下时释放。退役表满（4 个）时新集合等下一帧（UI）或不接（core，记日志和计数）。`RK_STATS` 有一行 `syntaxes`：建了几次、用户语言数、失败的文件数、退役数、等待次数。
+- 测试：`test_synlang`（新语言、`merge`、`+` / `-`、忽略大小写、代码块、每种错误码）；`fuzz_synlang`（偶数首字节：任意文件；奇数首字节：从字节拼出各种开关、分隔符、枚举的组合，让词法器遇到内置语言没有的组合；再在同一集合的 Markdown 代码块里跑一遍）；自测 `SYNTAXES`（新语言着色、坏文件说原因、保存即生效、删掉回到纯文本、旧集合全部释放；截图 `syntaxes`）。
+
 - **停放区满时不丢改动**（A3，2026-11-30）：停放区最多 32 个文档、文本合计 256 MB（`PARK_BYTES_MAX`）；放不下时先挤掉最旧的干净文档，全是有改动的就挤掉最旧的一个，挤之前把全文写进它的备份（`evict_doc` 发带全文的 `CMD_BACKUP_SAVE`，并且不删备份），下次打开这个文件时照常从备份恢复。自测 PARKFULL 用 `ui_editor_test_park_max(2)` 把上限改小。
 
 - **原子写**（A6，2026-11-30）：保存和全局替换都走 `yc_write_atomic`（`base/util.c`）：`realpath` 找到真实文件，临时文件建在它旁边，`fsync` 后改名替换，权限位照旧；符号链接保存后还是链接，指向的文件内容变了。

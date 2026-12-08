@@ -1681,6 +1681,7 @@ static void cmd_quit(void) {
     yc_mcp_oauth_stop();
     yc_files_shutdown();
     yc_themes_stop();   /* S6: its watch, so the loop can end */
+    yc_syntaxes_stop();   /* Y4: the same */
     yc_sched_shutdown();   /* what waits goes (but saves, commits, checkpoints); running commands stop */
     if (ENV.apart && !ENV.joined) {   /* quitting before the shell answered: wait for it, then let its handle go */
         uv_thread_join(&ENV.thread);
@@ -1819,6 +1820,7 @@ static void handle(yc_msg *m) {
     case CMD_EXPORT_THREAD: if (t) export_thread(t, m->s1); break;   /* F9 */
     case CMD_THEME_NEW: yc_theme_new(); break;   /* S6 */
     case CMD_THEMES_REVEAL: yc_themes_reveal(); break;
+    case CMD_SYNTAX: yc_syntax_cmd(m->i1); break;   /* Y4 */
     case CMD_ROLE: yc_role_command(m->i1, m->s1, m->s2, m->s3, m->s4, m->i2, m->blob, m->nblob); break;   /* batch 8 */
     case CMD_STORAGE: yc_storage_command(m->i1, (int64_t)m->ver, m->s1, m->seq); break;   /* worktree step 6 */
     case CMD_BG_STOP: if (t && t->drv && t->driver->bg_stop && yc_bg_stoppable(t, m->s1)) t->driver->bg_stop(t, m->s1); break;   /* F5 */
@@ -2282,6 +2284,7 @@ static void core_main(void *arg) {
     yc_memory_load();
     yc_autos_load();
     yc_themes_start();   /* S6: <data>/themes made and watched */
+    yc_syntaxes_start();   /* Y4: <data>/syntaxes made and watched, the core's language set built */
     yc_wt_startup();   /* worktrees the last run left half made: rolled back */
     /* B9. The next one is read after the pruning: it deletes t's children (never t), and one of them may be next */
     for (yc_thread *t = CORE.threads; t; t = t->next) if (!t->parent) yc_prune_children(t->id);

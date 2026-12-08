@@ -1365,7 +1365,7 @@ static res embedded(lexer *x, size_t from, bool script, uint8_t inner) {
     }
     size_t stop_at = end == NONE ? n : end;
     lexer sub;
-    lexer_init(&sub, yc_syn_embedded(script), c + from, stop_at - from, x->tok, x->base + from);
+    lexer_init(&sub, yc_syn_set_embedded(x->L->set, script), c + from, stop_at - from, x->tok, x->base + from);
     yc_line_state next = run(&sub, expand(inner));
     if (end == NONE) return stop(ls(YC_LS_EMBEDDED, script, compact(next)));
     return go(end);
@@ -1518,7 +1518,7 @@ static bool fence(lexer *x, yc_line_state state, yc_line_state *next) {
         for (size_t k = run_end; k < n; k++) rest_blank &= u_space(c[k]);
         if (is_fence && marker == close && rest_blank) { push(x, indent, n, YC_TOK_STRING); *next = NORMAL; return true; }
         uint8_t lang = (uint8_t)(state.b >> 8), inner = (uint8_t)(state.b & 0xFF);
-        const yc_language *code = yc_syn_language_at(lang);
+        const yc_language *code = yc_syn_set_at(x->L->set, lang);   /* (Y3: in the Markdown language's own set) */
         if (!code) { push(x, 0, n, YC_TOK_STRING); *next = state; return true; }
         lexer sub;
         lexer_init(&sub, code, c, n, x->tok, x->base);
@@ -1529,7 +1529,7 @@ static bool fence(lexer *x, yc_line_state state, yc_line_state *next) {
     if (!is_fence || !is_normal(state)) return false;
     if (marker == '`') for (size_t k = run_end; k < n; k++) if (c[k] == '`') return false;
     push(x, indent, n, YC_TOK_STRING);
-    int lang = yc_syn_fence_language(c + run_end, n - run_end);
+    int lang = yc_syn_set_fence_language(x->L->set, c + run_end, n - run_end);
     *next = ls(YC_LS_FENCE, marker == '~', (uint16_t)((lang < 0 ? 0xFF : lang) << 8));
     return true;
 }

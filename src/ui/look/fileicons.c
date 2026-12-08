@@ -74,8 +74,8 @@ yc_file_kind yc_file_kind_of(const char *name) {
     const kind *known = by_extension(ext);
     kind lang;
     if (!known) {   /* a language the editor colors: its main extension's mark, or Code */
-        const yc_language *l = yc_syn_detect(name), *plain = yc_syn_detect("");
-        if (l && l != plain) {
+        const yc_language *l = ui_syn_detect(name);   /* (Y4: the person's languages too) */
+        if (!yc_syn_is_plain(l)) {
             const kind *m = l->extensions && l->extensions[0] ? by_extension(l->extensions[0]) : NULL;
             lang = m ? *m : (kind){ G_CODE, NULL, GREY_C };
             known = &lang;

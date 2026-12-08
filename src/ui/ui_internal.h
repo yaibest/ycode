@@ -27,6 +27,7 @@
  *     thumbs.c    thumbnails of pasted pictures for the composer's chips (Wuffs, cropped and scaled small)
  *     pictures.c  pictures of a folder (a Markdown file's) as textures, from RK_IMAGE's pixels, within a budget
  *     userthemes.c  the user's own themes (RK_THEMES): parsed, added to the registry, the broken ones kept with why
+ *     usersyntax.c  the user's language files (RK_SYNTAXES): a language set built on a thread, swapped in between frames (Y4, Y5)
  *   views/        the parts of the window
  *     chrome.c    the window's frame (Winc's): the cards, top bars, view switch, status bar
  *     sidebar.c   the sidebar: the project button, then the view (files, search, git), the threads panel at its foot
@@ -161,6 +162,7 @@ void ui_icon_file_faded(cui_ctx *ui, float x, float cy, const char *name, bool d
 
 struct yc_language;
 void ui_syntax_colors(cui_theme *t, const yc_palette *p);          /* the palette's syntax colors into CUI's kinds */
+cui_color ui_syntax_kind_color(const yc_palette *p, cui_syntax_kind k);   /* the color of a span's kind */
 const struct yc_language *ui_syntax_for_path(const char *path, const char *text);
 const struct yc_language *ui_syntax_for_fence(const char *lang);   /* NULL when unknown */
 cui_syntax_span *ui_syntax_spans(const struct yc_language *l, const char *text, size_t len, int *count);   /* malloc'd, NULL when none */
@@ -168,6 +170,23 @@ cui_syntax_span *ui_syntax_spans(const struct yc_language *l, const char *text, 
 typedef struct ui_syn_scratch ui_syn_scratch;
 ui_syn_scratch *ui_syn_scratch_new(void);   /* free() when done */
 cui_syntax_span *ui_syntax_spans_with(const struct yc_language *l, const char *text, size_t len, int *count, ui_syn_scratch *s);
+
+/* ---- the person's language files (usersyntax.c, Y4, Y5: docs/design/editor/custom-syntax.md) ---- */
+struct yc_syn_set;
+struct yc_syn_file_result;
+const struct yc_syn_set *ui_syn_set(void);       /* the UI thread's language set (never NULL): every lookup of a language */
+const struct yc_syn_set *ui_syn_hold(void);      /* the same for a thread of the UI's own: its languages used only until */
+void ui_syn_drop(const struct yc_syn_set *s);    /* ...this (a set replaced meanwhile is kept till then) */
+const struct yc_language *ui_syn_detect(const char *path);   /* by file name in ui_syn_set (plain text when unknown) */
+struct yc_syn_set;
+bool ui_syn_put(struct yc_syn_set *s, struct yc_syn_set **old);   /* usersyntax.c's swap: s current, *old retired and held once */
+int ui_syn_retired(void);                        /* sets replaced and still held (self test) */
+void ui_syntaxes_frame(void);                    /* each frame: RK_SYNTAXES built, the set swapped in */
+int ui_syntax_files(const struct yc_syn_file_result **out);   /* the current set's files and what became of each */
+int ui_syntax_more(void);                        /* files left out past YC_SYN_FILES */
+long ui_syntax_swaps(void);                      /* sets swapped in (self test) */
+void ui_editor_syntax_changed(void);             /* park.c: the documents' languages found again in the new set */
+void ui_nav_syntax_changed(void);                /* nav.c: the same for the definitions card's */
 
 /* ---- a document and its file changing on disk (docsync.c) ---- */
 
@@ -557,6 +576,7 @@ void ui_editor_test_find_open(const char *q);   /* bench: the find bar open on q
 void ui_editor_test_find_frame(const char *q);   /* self test: the bar open on q, searched the frame's way */
 int ui_editor_test_find_count(bool *out);        /* self test: its matches (-1: not for this query), *out a search out */
 void ui_editor_test_undo(void);
+const char *ui_editor_test_lang(const char *name, const char *word, bool *keyword);   /* Y5: its language's id; word a keyword of it */
 bool ui_editor_contains(const char *s);
 bool ui_editor_focused(void);
 void ui_editor_focus_next(void);
