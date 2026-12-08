@@ -44,6 +44,30 @@ static bool safe_rel(const char *rel) {
     return true;
 }
 
+/* a symbolic link (a junction on Windows) as what it points at: UV_DIRENT_DIR or UV_DIRENT_FILE, its link mark
+ * in *link (1 a link, 2 one whose target is not there; 0 none). One stat for a link (or a type readdir does
+ * not know), none for the rest */
+#define LINK_NONE 0
+#define LINK_OK 1
+#define LINK_BROKEN 2
+static uv_dirent_type_t entry_type(const char *dir, const uv_dirent_t *e, int *link) {
+    *link = LINK_NONE;
+    if (e->type != UV_DIRENT_LINK && e->type != UV_DIRENT_UNKNOWN) return e->type;
+    char *p = yc_printf("%s/%s", dir, e->name);
+    uv_fs_t req;
+    bool was_link = e->type == UV_DIRENT_LINK;
+    if (!was_link) {   /* readdir did not say (some file systems): lstat does */
+        was_link = uv_fs_lstat(NULL, &req, p, NULL) == 0 && (req.statbuf.st_mode & S_IFMT) == S_IFLNK;
+        uv_fs_req_cleanup(&req);
+    }
+    int rc = uv_fs_stat(NULL, &req, p, NULL);
+    uv_dirent_type_t t = rc == 0 && (req.statbuf.st_mode & S_IFMT) == S_IFDIR ? UV_DIRENT_DIR : UV_DIRENT_FILE;
+    uv_fs_req_cleanup(&req);
+    free(p);
+    if (was_link) *link = rc == 0 ? LINK_OK : LINK_BROKEN;
+    return t;
+}
+
 static int cmp_entries(const void *a, const void *b) {
     const uv_dirent_t *x = a, *y = b;
     bool dx = x->type == UV_DIRENT_DIR, dy = y->type == UV_DIRENT_DIR;
@@ -56,6 +80,9 @@ static int cmp_entries(const void *a, const void *b) {
     }
     return strcmp(x->name, y->name);
 }
+
+typedef struct { uv_dirent_t e; unsigned char link; } dir_ent;   /* RK_DIR's entry and its link mark, sorted together */
+static int cmp_dir_ents(const void *a, const void *b) { return cmp_entries(&((const dir_ent *)a)->e, &((const dir_ent *)b)->e); }
 
 
 static bool ends_with_ci(const char *s, const char *suffix) {
@@ -505,7 +532,8 @@ static void mark_ignored(const char *root, const char *rel, const uv_dirent_t *e
 }
 
 /* RK_DIR: folders first, then files, as the tree shows them (cmp_entries); at most 4096, then "m \t N": N more not listed.
- * An entry git ignores has its letter in capitals ("D", "F") */
+ * A symbolic link is listed as what it points at: "l" a link to a folder, "k" a link to a file, "b" a link whose
+ * target is not there (shown as a file). An entry git ignores has its letter in capitals ("D", "F", "L", "K", "B") */
 char *yc_res_dir(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
     (void)extra;
     const char *rel = key.path ? key.path : "";
@@ -516,27 +544,39 @@ char *yc_res_dir(const char *root, yc_rkey key, const char *extra, size_t *n, ch
     int rc = uv_fs_scandir(NULL, &req, dir, 0, NULL);
     if (rc >= 0) {
         uv_dirent_t *ents = malloc(sizeof *ents * 4096), e;
-        if (!ents) abort();
+        unsigned char *links = malloc(4096);   /* each entry's link mark (entry_type), sorted with it */
+        if (!ents || !links) abort();
         int k = 0, more = 0;
         while (uv_fs_scandir_next(&req, &e) != UV_EOF) {
             if (!strcmp(e.name, ".git")) continue;
             if (k == 4096) { more++; continue; }   /* B6: past the limit only counted, said in the last line */
+            int link;
             ents[k] = e;
+            ents[k].type = entry_type(dir, &e, &link);
             ents[k].name = yc_strdup(e.name);
+            links[k] = (unsigned char)link;
             k++;
         }
-        qsort(ents, (size_t)k, sizeof ents[0], cmp_entries);
+        dir_ent *sorted = malloc(sizeof *sorted * (size_t)(k + 1));
+        if (!sorted) abort();
+        for (int i = 0; i < k; i++) sorted[i] = (dir_ent){ ents[i], links[i] };
+        qsort(sorted, (size_t)k, sizeof sorted[0], cmp_dir_ents);
+        for (int i = 0; i < k; i++) { ents[i] = sorted[i].e; links[i] = sorted[i].link; }
+        free(sorted);
         bool *ign = calloc((size_t)k + 1, sizeof *ign);
         if (!ign) abort();
         if (k) mark_ignored(root, rel, ents, k, ign);
         for (int i = 0; i < k; i++) {
             bool d = ents[i].type == UV_DIRENT_DIR;
-            yc_buf_puts(&b, ign[i] ? (d ? "D\t" : "F\t") : (d ? "d\t" : "f\t"));
+            char letter = links[i] == LINK_BROKEN ? 'b' : links[i] == LINK_OK ? (d ? 'l' : 'k') : (d ? 'd' : 'f');
+            char head[2] = { ign[i] ? (char)(letter - 32) : letter, '\t' };
+            yc_buf_append(&b, head, 2);
             yc_buf_puts(&b, ents[i].name);
             yc_buf_append(&b, "\n", 1);
             free((char *)ents[i].name);
         }
         free(ign);
+        free(links);
         if (more) { char line[32]; yc_snprintf(line, sizeof line, "m\t%d\n", more); yc_buf_puts(&b, line); }
         free(ents);
     }
@@ -625,10 +665,14 @@ char *yc_res_file(const char *root, yc_rkey key, const char *extra, size_t *n, c
     if (!*rel || !safe_rel(rel)) { *err = yc_strdup(YC_T("core-outside")); return NULL; }
     char *path = yc_printf("%s/%s", root, rel);
     uv_fs_t req;
-    if (uv_fs_stat(NULL, &req, path, NULL) != 0 || !(req.statbuf.st_mode & S_IFREG)) {
+    if (uv_fs_stat(NULL, &req, path, NULL) != 0 || (req.statbuf.st_mode & S_IFMT) != S_IFREG) {
         uv_fs_req_cleanup(&req);
+        /* a symbolic link whose target is not there: said so, not "could not be read" */
+        bool broken = uv_fs_lstat(NULL, &req, path, NULL) == 0 && (req.statbuf.st_mode & S_IFMT) == S_IFLNK;
+        uv_fs_req_cleanup(&req);
+        if (broken) { uv_fs_t lr; broken = uv_fs_stat(NULL, &lr, path, NULL) != 0; uv_fs_req_cleanup(&lr); }
         free(path);
-        *err = yc_strdup(YC_T("core-unreadable"));
+        *err = yc_strdup(broken ? YC_T("core-link-broken") : YC_T("core-unreadable"));
         return NULL;
     }
     uv_stat_t st = req.statbuf;

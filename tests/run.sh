@@ -425,6 +425,15 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: sticky pinned=1 top=many" <<<"$out" && grep -q "selftest: tree hover rows=0 head=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"; then echo "ok    sticky folder in the tree"
 else echo "FAIL  sticky folder in the tree"; grep "selftest: sticky\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 rm -rf "$WORK/proj/many"
+# symbolic links in the tree: a folder's opens as one, a file's as a file, a broken one says so
+mkdir -p "$WORK/proj/real" && printf 'x\n' > "$WORK/proj/real/inside.txt"
+ln -sfn real "$WORK/proj/linkdir" && ln -sfn README.md "$WORK/proj/linkfile" && ln -sfn nowhere "$WORK/proj/broken"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_SYMLINK=1 "$BIN" 2>&1)
+if grep -q "selftest: symlink dir=1/1 file=0/1 broken=0/2 folder_first=1" <<<"$out" && grep -q "selftest: symlink inside=inside.txt broken_error=.*link" <<<"$out" \
+   && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"; then echo "ok    symbolic links in the tree"
+else echo "FAIL  symbolic links in the tree"; grep "selftest: symlink\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+rm -rf "$WORK/proj/real" "$WORK/proj/linkdir" "$WORK/proj/linkfile" "$WORK/proj/broken"
 # a new file from the files view: created (never over one), opened in a tab
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_NEWFILE=fresh.c YCODE_TRASH_DIR="$WORK/trash" "$BIN" 2>&1)

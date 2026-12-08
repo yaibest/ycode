@@ -243,11 +243,13 @@ typedef struct { struct ui_git_mark { const char *path; char letter; } *m; int n
 /* while a thread's agent works: the paths it changed this turn (RK_AGENTCHG), sorted */
 typedef struct { const char **p; int n, nfiles; } ui_paths;   /* nfiles: the file index's files, its folders ("a/") after them */
 
+enum { UI_LINK_NONE, UI_LINK_OK, UI_LINK_BROKEN };   /* ui_dir's links */
 typedef struct {
     char *path;                   /* folder, relative; "" is the root */
     char **names;
     bool *dirs;
     bool *ignored;                /* git ignores it: the tree greys it */
+    unsigned char *links;         /* UI_LINK_*: a symbolic link (listed as what it points at), the tree marks it */
     int n;
     int more;                     /* entries past the core's limit, not listed (B6), 0 none */
 } ui_dir;

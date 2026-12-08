@@ -178,6 +178,7 @@ typedef struct {
     char git;                /* the git letter, 0 none: a folder shows a dot */
     bool agent;              /* the agent changed it this turn: a spark after the name */
     bool ignored;            /* git ignores it: its icon faded, its name dim */
+    unsigned char link;      /* UI_LINK_*: a symbolic link, a small arrow on its icon's corner; broken: in red, its name dim */
 } tree_row_paint;
 
 #define IGNORED_ICON_ALPHA 0.45f
@@ -206,6 +207,12 @@ static void paint_tree_row(cui_ctx *ui, cui_rect row, void *user) {
         if (r->ignored) fc.a = (uint8_t)roundf(fc.a * IGNORED_ICON_ALPHA);
         ui_icon_folder(ui, x, roundf(cy - 6), r->open, fc);
     } else ui_icon_file_faded(ui, x + 1.5f, cy, r->name, p->dark, r->ignored ? IGNORED_ICON_ALPHA : 1);
+    if (r->link) {   /* a link: an arrow out of the icon's lower left corner */
+        float bx = roundf(x - 2), by = roundf(cy + 1);
+        yc_stroke a[3] = { { YC_STROKE_LINE, { bx + 0.5f, by + 6.5f, bx + 6, by + 1, 0 } }, { YC_STROKE_LINE, { bx + 2.5f, by + 1, bx + 6, by + 1, 0 } },
+                           { YC_STROKE_LINE, { bx + 6, by + 1, bx + 6, by + 4.5f, 0 } } };
+        ui_stroke(ui, a, 3, YC_STROKE_W, ui_c(r->link == UI_LINK_BROKEN ? p->git[YC_GIT_DELETED] : p->text));
+    }
     float lx = row.x + 48 + (float)r->depth * UI_TREE_INDENT, text_right = row.x + row.w - 12;
     /* Winc's git mark at the right end: a file's letter, a dot on a folder with changes in it */
     if (r->git) {
@@ -217,7 +224,7 @@ static void paint_tree_row(cui_ctx *ui, cui_rect row, void *user) {
         text_right = mx - 6;
     }
     cui_push_clip(ui, (cui_rect){ lx, row.y, text_right - lx > 0 ? text_right - lx : 0, row.h });
-    cui_color name_c = ui_c(r->git ? git_color(p, r->git) : r->ignored ? p->text_dim : p->text);
+    cui_color name_c = ui_c(r->git ? git_color(p, r->git) : r->ignored || r->link == UI_LINK_BROKEN ? p->text_dim : p->text);
     cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, (cui_vec2){ lx, ui_text_top(ui, CUI_FONT_BODY, UI_FONT, row.y, row.h) }, name_c, r->name, -1);
     if (r->agent) {   /* ycode's own mark: a four-pointed spark in the accent, after the name */
         float sx = lx + cui_measure_text(ui, CUI_FONT_BODY, UI_FONT, r->name, -1).width + 8, a = 3.5f, b = 1.0f;
@@ -542,6 +549,7 @@ static void tree(cui_ctx *ui, int64_t root, const char *path, int depth) {
         r.depth = depth;
         r.dir = d->dirs[i];
         r.ignored = d->ignored && d->ignored[i];
+        r.link = d->links ? d->links[i] : UI_LINK_NONE;
         r.open = open;
         float fold = d->dirs[i] ? kit_fold_progress(ui, "fold", open) : 0;   /* opening or closing: 160 ms */
         if (fold > 0 && fold < 1) VT.folding = true;   /* moving: the next frame builds every row */
@@ -572,7 +580,7 @@ static void tree(cui_ctx *ui, int64_t root, const char *path, int depth) {
             char tip[300];
             TRF(tip, sizeof tip, files_agent_changed, TS("thread", tree_agent_of && tree_agent_of->title ? tree_agent_of->title : TR(files_this_thread)));
             kit_tooltip(ui, tip, UI_K_NONE);
-        }
+        } else if (r.link && res.hovered) kit_tooltip(ui, r.link == UI_LINK_BROKEN ? TR(files_symlink_broken) : TR(files_symlink), UI_K_NONE);
         if (res.clicked) {
             M.files.tree_focused = true;
             yc_replace(&M.files.folder_pick, d->dirs[i] ? child : path);

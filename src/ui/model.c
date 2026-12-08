@@ -833,7 +833,8 @@ static void items_dropped(const ui_res *r) {
     if (t) free_items(t);
 }
 
-/* RK_DIR: "d" or "f" ("D", "F": ignored by git), tab, the name, a line each */
+/* RK_DIR: "d" or "f" ("D", "F": ignored by git), tab, the name, a line each; a symbolic link "l" (to a folder),
+ * "k" (to a file) or "b" (its target not there: a file), capitals when ignored */
 static void *dir_decode(const ui_res *r) {
     ui_dir *d = calloc(1, sizeof *d);
     if (!d) abort();
@@ -848,11 +849,14 @@ static void *dir_decode(const ui_res *r) {
                 d->names = realloc(d->names, sizeof *d->names * (size_t)cap);
                 d->dirs = realloc(d->dirs, sizeof *d->dirs * (size_t)cap);
                 d->ignored = realloc(d->ignored, sizeof *d->ignored * (size_t)cap);
-                if (!d->names || !d->dirs || !d->ignored) abort();
+                d->links = realloc(d->links, (size_t)cap);
+                if (!d->names || !d->dirs || !d->ignored || !d->links) abort();
             }
+            char c = p[0] >= 'A' && p[0] <= 'Z' ? (char)(p[0] + 32) : p[0];
             d->names[d->n] = yc_strndup(p + 2, n - 2);
-            d->dirs[d->n] = p[0] == 'd' || p[0] == 'D';
-            d->ignored[d->n] = p[0] == 'D' || p[0] == 'F';
+            d->dirs[d->n] = c == 'd' || c == 'l';
+            d->ignored[d->n] = p[0] >= 'A' && p[0] <= 'Z';
+            d->links[d->n] = c == 'l' || c == 'k' ? UI_LINK_OK : c == 'b' ? UI_LINK_BROKEN : UI_LINK_NONE;
             d->n++;
         }
         if (!nl) break;
@@ -867,6 +871,7 @@ static void dir_free(void *data) {
     free(d->names);
     free(d->dirs);
     free(d->ignored);
+    free(d->links);
     free(d->path);
     free(d);
 }

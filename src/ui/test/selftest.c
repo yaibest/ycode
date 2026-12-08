@@ -532,6 +532,42 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             clear_env("YCODE_SELFTEST_STICKY");
             break;
         }
+        if (getenv("YCODE_SELFTEST_SYMLINK") && t) {   /* symbolic links in the tree: "linkdir" (a folder), "linkfile", "broken" */
+            if (!S.frames) { ui_show_files(t->root); M.sidebar_view = VIEW_FILES; S.frames = 1; S.step_t = yc_now(); break; }
+            const ui_res *r = ui_res_use((yc_rkey){ RK_DIR, t->root, 0, "" }, YC_PRIO_VISIBLE);
+            const ui_dir *d = r ? r->data : NULL;
+            int dir = -1, file = -1, broken = -1, first_file = -1;
+            for (int i = 0; d && i < d->n; i++) {
+                if (first_file < 0 && !d->dirs[i]) first_file = i;
+                if (!strcmp(d->names[i], "linkdir")) dir = i;
+                if (!strcmp(d->names[i], "linkfile")) file = i;
+                if (!strcmp(d->names[i], "broken")) broken = i;
+            }
+            if (S.frames == 1) {
+                if (STILL_WAITING(!d || dir < 0 || file < 0 || broken < 0, S.step_t, 8)) break;
+                /* the linked folder sorted among the folders, the others among the files */
+                fprintf(stderr, "selftest: symlink dir=%d/%d file=%d/%d broken=%d/%d folder_first=%d\n", d->dirs[dir], d->links[dir], d->dirs[file],
+                        d->links[file], d->dirs[broken], d->links[broken], first_file < 0 || dir < first_file);
+                ui_files_test_toggle(t->root, "linkdir");
+                ui_tab_open_file(t->root, "broken", false);
+                S.frames = 2; S.step_t = yc_now(); break;
+            }
+            const ui_res *in = ui_res_use((yc_rkey){ RK_DIR, t->root, 0, "linkdir" }, YC_PRIO_VISIBLE);
+            const ui_dir *id = in ? in->data : NULL;
+            const ui_res *bf = ui_res_use((yc_rkey){ RK_FILE, t->root, 0, "broken" }, YC_PRIO_VISIBLE);
+            bool err = bf && bf->state == RS_ERROR;
+            if (S.frames == 2) {
+                if (STILL_WAITING(!id || !id->n || !err, S.step_t, 8)) break;
+                fprintf(stderr, "selftest: symlink inside=%s broken_error=%s\n", id->names[0], bf->error ? bf->error : "");
+                shot("symlink");
+                S.frames = 3; S.step_t = yc_now(); break;
+            }
+            if (yc_now() - S.step_t < 0.5) break;   /* the shot taken */
+            clear_env("YCODE_SELFTEST_SYMLINK");
+            S.frames = 0;
+            S.step_t = yc_now();
+            break;
+        }
         if (getenv("YCODE_SELFTEST_NEWFILE") && t) {   /* a new file from the tree: on disk, and open in a tab */
             if (!S.frames) { M.sidebar_view = VIEW_FILES; ui_files_test_new(t->root, "src", getenv("YCODE_SELFTEST_NEWFILE")); S.frames = 1; S.step_t = yc_now(); break; }
             ui_tab *tab = ui_tab_active();

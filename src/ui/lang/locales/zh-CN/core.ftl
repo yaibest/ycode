@@ -88,6 +88,7 @@ core-already-there = { $a } 已经存在。
 core-list-failed = 无法列出：{ $a }。
 core-outside = 不在这个文件夹内。
 core-unreadable = 无法读取这个文件。
+core-link-broken = 这个符号链接指向的东西不存在。
 core-image-unsupported = 这里只能显示 PNG 和 JPEG 图片。
 core-image-too-large = 图片太大，无法显示。
 core-write-failed = 无法写入 { $a }。

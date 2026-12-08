@@ -331,7 +331,8 @@ enum {
     RK_TOOLOUT,        /* id a thread, n an item's seq: its tool output whole (the item's EV_ITEM has it cut) */
     RK_RUNCONFIGS,     /* id a root: "d" or "f" (recognized, or .ycode/run.json) \n, the file's problems \x1e, then a configuration a
                           line: name \t command line \t cwd \t env (NAME=value, \x1f between) (runconfig.h) */
-    RK_DIR,            /* id a root, path a folder ("" the root): its entries, folders first, a line each: "d" or "f" ("D", "F": git ignores it), \t, the name */
+    RK_DIR,            /* id a root, path a folder ("" the root): its entries, folders first, a line each: "d" or "f", a symbolic link "l" (to a folder), "k" (to a file), "b" (its target not there),
+                        * capitals when git ignores it, \t, the name */
     RK_FILE,           /* id a root, path a file: "kind (FILE_*) \t size \t mtime (ns) \t inode" and a newline, then FILE_TEXT's text
                           (up to 1 MB), FILE_IMAGE's whole path; nothing for the others. A new version is a change on disk.
                           RES_ERROR: it is not there, or not a file. The editor takes the text (ui_res_take) */

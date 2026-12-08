@@ -89,6 +89,7 @@ core-already-there = { $a } is already there.
 core-list-failed = Could not list it: { $a }.
 core-outside = Not inside the folder.
 core-unreadable = The file could not be read.
+core-link-broken = The symbolic link points at something that is not there.
 core-image-unsupported = Not a picture shown here (PNG and JPEG are).
 core-image-too-large = The picture is too large to show.
 core-write-failed = Could not write { $a }.
