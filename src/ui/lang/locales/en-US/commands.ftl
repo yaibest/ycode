@@ -46,6 +46,7 @@ cmd-undo = Undo
 cmd-redo = Redo
 cmd-select-all = Select all
 cmd-settings = Open the settings
+cmd-usage = Usage statistics
 cmd-light = Appearance: light
 cmd-dark = Appearance: dark
 cmd-system = Appearance: the system's

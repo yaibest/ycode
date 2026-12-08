@@ -23,6 +23,8 @@ PARTS = [
     ("stb_truetype, stb_image, stb_image_write, stb_rect_pack", "used by CUI", ["@stb"]),
     ("libuv", "event loop, processes, pipes", ["third_party/libuv/LICENSE", "third_party/libuv/LICENSE-extra"]),
     ("yyjson", "JSON", ["third_party/yyjson/LICENSE"]),
+    ("Zstandard (zstd)", "decompression only, for Codex's compressed session files; used under the BSD license of its dual license",
+     ["third_party/zstd/LICENSE"]),
     ("SQLite", "database", ["@sqlite"]),
     ("libghostty-vt", "terminal emulation (Ghostty)", ["third_party/libghostty-vt/LICENSE"]),
     ("Zig standard library and compiler_rt", "compiled into libghostty-vt",

@@ -46,6 +46,7 @@ cmd-undo = 撤销
 cmd-redo = 重做
 cmd-select-all = 全选
 cmd-settings = 打开设置
+cmd-usage = 用量统计
 cmd-light = 外观：浅色
 cmd-dark = 外观：深色
 cmd-system = 外观：跟随系统

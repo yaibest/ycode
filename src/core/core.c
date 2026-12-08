@@ -14,6 +14,7 @@
 #include "os/env.h"
 #include "core/git/gitops.h"
 #include "core/res.h"
+#include "core/usage/usage.h"
 #include "core/sched.h"
 #include "core/store.h"
 #include "proto/wire.h"
@@ -1682,6 +1683,7 @@ static void cmd_quit(void) {
     yc_files_shutdown();
     yc_themes_stop();   /* S6: its watch, so the loop can end */
     yc_syntaxes_stop();   /* Y4: the same */
+    yc_usage_stop();      /* batch 13: its batch stops at the next file */
     yc_sched_shutdown();   /* what waits goes (but saves, commits, checkpoints); running commands stop */
     if (ENV.apart && !ENV.joined) {   /* quitting before the shell answered: wait for it, then let its handle go */
         uv_thread_join(&ENV.thread);
@@ -1821,6 +1823,7 @@ static void handle(yc_msg *m) {
     case CMD_THEME_NEW: yc_theme_new(); break;   /* S6 */
     case CMD_THEMES_REVEAL: yc_themes_reveal(); break;
     case CMD_SYNTAX: yc_syntax_cmd(m->i1); break;   /* Y4 */
+    case CMD_USAGE: yc_usage_refresh(m->i1 == 1); break;   /* batch 13 */
     case CMD_ROLE: yc_role_command(m->i1, m->s1, m->s2, m->s3, m->s4, m->i2, m->blob, m->nblob); break;   /* batch 8 */
     case CMD_STORAGE: yc_storage_command(m->i1, (int64_t)m->ver, m->s1, m->seq); break;   /* worktree step 6 */
     case CMD_BG_STOP: if (t && t->drv && t->driver->bg_stop && yc_bg_stoppable(t, m->s1)) t->driver->bg_stop(t, m->s1); break;   /* F5 */
@@ -2291,6 +2294,7 @@ static void core_main(void *arg) {
     yc_attach_sweep();
     yc_provider_sweep();
     yc_meta_start();   /* models.dev's table from the cache (and a fetch when there is none or it is a week old) */
+    yc_usage_start();  /* batch 13: the usage statistics' index, a first look a little later */
     yc_settings_load();
     fts_backfill_start();   /* F3: the conversations of before the search, indexed a few at a time */
     yc_purge_kick();        /* C7: what the last run left deleted */

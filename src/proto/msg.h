@@ -237,6 +237,8 @@ enum {
                               blob has it back ("projects" in it) */
     CMD_SYNTAX,            /* Y4 (docs/design/editor/custom-syntax.md): i1 YC_SYNTAX_*: NEW a sample language file written in
                               <data>/syntaxes and shown; REVEAL the folder shown */
+    CMD_USAGE,             /* batch 13 (docs/design/product/usage.md Q6): the usage statistics' index looks for changed session files
+                              now (the Usage page opened); i1 1: built again from nothing */
     /* new kinds go at the end (both enums): a core and a client of different builds number them the same (YC_PROTO_VERSION) */
 };
 
@@ -399,9 +401,15 @@ enum {
                           "lane \t name \t running \t waiting \t tasks \t wait p50 \t p95 \t max \t run p50 \t p95 \t max" (ms),
                           "first \t answers \t p50 \t p95 \t max" (a subscription to its first answer), "keys \t n", "chain \t reports
                           held (J58) \t asks \t answered (J57) \t made to wait for room (G46) \t agents at work now",
-                          "syntaxes \t sets built \t languages from files \t files failed \t sets retired \t sets made to wait" (Y5) */
+                          "syntaxes \t sets built \t languages from files \t files failed \t sets retired \t sets made to wait" (Y5),
+                          "usage \t state \t files \t rounds \t batches \t records \t duplicates \t replays \t long lines skipped \t
+                          rewritten \t refused \t failures \t the last round (ms)" (batch 13) */
     RK_SYNTAXES,       /* Y4: <data>/syntaxes' files, as RK_THEMES ("name \t length \n bytes" each, length -1: too large; "more \t N \n"
                           past YC_SYN_FILES); the UI builds its language set from them (syntax/langfile.c) */
+    RK_USAGE,          /* batch 13 (docs/design/product/usage.md Q6; core/usage/uquery.c has the path's parts and the answer):
+                          path "range=week;back=0;group=model;f.src=claude", the agents' usage summed: totals, the range before,
+                          a series by bucket and group, a ranking; JSON */
+    RK_USAGE_HEAT,     /* batch 13: path "metric=tokens|cost|req;days=371", a value a local day (the calendar's heat map); JSON */
     RK_KINDS
 };
 #define YC_BGOUT_TAIL (64u << 10)

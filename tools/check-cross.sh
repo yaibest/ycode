@@ -4,7 +4,7 @@
 # for their own platform.
 cd "$(dirname "$0")/.."
 Z=$(ls -d tools/zig-*-0.17.*/zig | head -1)
-INC=(-Isrc -Ithird_party/libuv/include -Ithird_party/yyjson/src -Ithird_party/sqlite -Ithird_party/cui/include -Ithird_party/libghostty-vt/include
+INC=(-Isrc -Ithird_party/libuv/include -Ithird_party/yyjson/src -Ithird_party/sqlite -Ithird_party/zstd -Ithird_party/cui/include -Ithird_party/libghostty-vt/include
      -Ithird_party/wuffs -Ithird_party/cui/third_party -DGHOSTTY_STATIC)
 COMMON=()
 while IFS= read -r f; do

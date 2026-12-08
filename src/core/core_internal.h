@@ -67,6 +67,11 @@
  *     checkers.c      a file's problems on disk: ycode's checks and an installed checker (RK_PROBLEMS, lint step 2)
  *     format.c        formatting a document with its language's installed formatter (formatters.c: which, by extension)
  *     perms.c         the system's permissions for what the core's programs touch (RK_PERMS; os/perms.h): whose they are, Full Disk Access
+ *   usage/            batch 13: the usage statistics (docs/design/product/usage.md; usage.h has the files' table)
+ *     uparse.c        a line of an agent CLI's session file to its requests (pure: fuzz_usage)
+ *     udb.c           usage.db: cursors, hourly sums, names, the dedupe ledger; prices of a request
+ *     uindex.c        which files and when; the scan and the batches on the pool; RK_USAGE's extra
+ *     uquery.c        RK_USAGE, RK_USAGE_HEAT from the sums
  *   term/             shells
  *     termhost.c      a root's shells (up to YC_TERMS, the terminal panel's tabs), each on a PTY; shared by its threads
  *     runconfig.c     a project's run configurations: .ycode/run.json, or commands recognized from its files

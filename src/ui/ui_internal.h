@@ -60,7 +60,7 @@
  *     mcpview.c   the settings' MCP page: ycode's servers, Claude Code's own (importable), the repository's .mcp.json (RK_MCP)
  *     skillsview.c  the settings' Skills page: every skill on disk, who sees it, a link or not (RK_SKILLS)
  *     storageview.c the settings' Storage page: the worktrees ycode made, their size, kept, deleted, restored
- *     usageview.c the settings' Usage page: each Claude or Codex agent's usage limits as it last said them
+ *     usageview.c the settings' Usage page: the statistics (RK_USAGE: figures, bars, calendar, ranking) and each agent's usage limits
  *   editor/       the editor
  *     editor.c    text, caret, selection, undo, saving, the frame (S1: split, editor_internal.h shares the document type)
  *     find.c      the find bar and its matches, replace
@@ -869,6 +869,10 @@ const char *ui_role_test_start_label(void);   /* self test: mock Claude's "agent
 void ui_storage_page(cui_ctx *ui);                       /* storageview.c: the settings' Storage page (worktree step 6) */
 void ui_usage_page(cui_ctx *ui);                         /* usageview.c: the settings' Usage page (F11): each agent's usage limits */
 void ui_usage_test(int *agents, int *windows);           /* self test: agents and windows shown last frame */
+void ui_usage_kinds(void);                               /* usageview.c: RK_USAGE's and RK_USAGE_HEAT's decoding (model_res_kinds) */
+void ui_usage_page_part(int part);                       /* the Usage page's part: 0 statistics, 1 quota */
+void ui_usage_test_stats(int *tiles, int *bars, int *rank, int *days);   /* self test: what the statistics drew last frame */
+void ui_usage_test_set(int range, int group);            /* self test: the range (0 day .. 4 all) and the grouping (-1 as it is) */
 int ui_storage_test(int *loose);
 int ui_editor_test_rename(void);                         /* editor/complete.c: F2, the uses selected */
 void ui_editor_test_one_caret(void);

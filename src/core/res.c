@@ -1,5 +1,6 @@
 /* The core's resources (res.h). The keys a client uses are few (tens): a list, scanned. */
 #include "core/res.h"
+#include "core/usage/usage.h"
 #include "proto/route.h"
 #include "core/core_internal.h"
 #include "core/fs/watch.h"
@@ -81,7 +82,9 @@ static const provider PROVIDERS[] = {
     { RK_SKILLS, YC_LANE_IO, false, yc_res_skills, NULL, WATCH_SKILLS, ID_ROOT, 0 },        /* batch 8 step 4 (agent/skills.c) */
     { RK_MCP, YC_LANE_IO, false, yc_res_mcp, NULL, WATCH_NONE, ID_ROOT, 0 },              /* batch 8 step 5 (mcp/mcpstate.c) */        /* batch 8: in memory (agent/roles.c) */      /* worktree step 6 (git/storage.c) */
     { RK_STATS, YC_LANE_IO, false, NULL, yc_res_stats_now, WATCH_NONE, ID_NONE, 0 },   /* V3: in memory, as of its subscription */
-    { RK_DIRSIZE, YC_LANE_BULK, false, yc_res_dirsize, NULL, WATCH_NONE, ID_NONE, 0 },   /* S6 (fs/themes.c: its own watch) */   /* a bot's automations and runs (bot/auto.c) */
+    { RK_DIRSIZE, YC_LANE_BULK, false, yc_res_dirsize, NULL, WATCH_NONE, ID_NONE, 0 },
+    { RK_USAGE, YC_LANE_DB, false, yc_res_usage, NULL, WATCH_NONE, ID_NONE, 0 },        /* batch 13 (usage/uquery.c): invalidated as batches go in */
+    { RK_USAGE_HEAT, YC_LANE_DB, false, yc_res_usage_heat, NULL, WATCH_NONE, ID_NONE, 0 },   /* S6 (fs/themes.c: its own watch) */   /* a bot's automations and runs (bot/auto.c) */
 };
 
 /* how a key's id names its folder: ID_THREAD_FOLDER's (a thread's changes) with turn 0 are the working
@@ -499,6 +502,7 @@ static void compute(entry *e) {
              : e->key.kind == RK_BOT_ACTIVITY ? yc_bot_activity_extra(e->key.id)
              : e->key.kind == RK_SKILLS ? yc_skills_dirs(folder)   /* (the agent catalog is the loop's) */
              : e->key.kind == RK_MCP ? yc_mcp_extra(folder)        /* (the library is the loop's) */
+             : e->key.kind == RK_USAGE || e->key.kind == RK_USAGE_HEAT ? yc_usage_extra()
              : e->key.kind == RK_BGOUT ? yc_bg_output_path(e->key.id, e->key.path) : NULL;   /* a backup: its folder's threads, for their old ones */
     j->s.to = e->clients;   /* a streamed kind: its batches to the subscribers of now */
     j->s.ver = e->ver + 1;
@@ -745,6 +749,11 @@ char *yc_res_stats_now(yc_rkey key, size_t *n, char **err) {
     yc_snprintf(line, sizeof line, "chain\t%u\t%u\t%u\t%u\t%d\n", thr, asks, answered, capw, yc_agents_working());
     yc_buf_puts(&b, line);
     yc_syntaxes_stats(&b);   /* Y5 */
+    yc_usage_stats us;   /* batch 13: the usage statistics' index */
+    yc_usage_get_stats(&us);
+    yc_snprintf(line, sizeof line, "usage\t%d\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%.0f\n", us.state, us.files, us.rounds, us.batches,
+                us.records, us.duplicates, us.replays, us.skipped_lines, us.rewritten, us.refused, us.failures, us.last_round * 1000);
+    yc_buf_puts(&b, line);
     *n = b.len;
     return yc_buf_take(&b);
 }

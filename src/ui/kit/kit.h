@@ -9,6 +9,7 @@
  *              separators, toasts, spinners, badges, empty states, inputs, check boxes, icon buttons
  *   controls.c a switch, a stepper, a segmented control, a select, a modal card, a page's sections and
  *              setting rows, a page list's rows (the settings window's, Winc's settings card)
+ *   charts.c   a figure's tile, stacked bars with a rate over them, a calendar's heat map, a meter (the Usage page)
  *
  * Views use these, not CUI's widgets. What they may use from CUI directly: layout (cui_row,
  * cui_column, cui_box, cui_gap, cui_scroll, cui_virtual_list), cui_canvas and drawing inside a
@@ -343,5 +344,40 @@ void kit_breadcrumb(cui_ctx *ui, const char *first, const char *second);   /* "f
 void kit_side_panel_begin(cui_ctx *ui, float width);
 void kit_side_panel_end(cui_ctx *ui);
 #define kit_side_panel(ui, width) for (int kit__sp = (kit_side_panel_begin((ui), (width)), 1); kit__sp; kit__sp = 0, kit_side_panel_end(ui))
+
+/* ---- charts (charts.c) ---- */
+
+/* a series' color: the accent, then the theme's ANSI colors in turn; i < 0: "the rest" (dim) */
+yc_color kit_series_color(int i);
+/* a figure in a tile: its label, the value large, a line under it (a change, a note) in a KIT_TONE_*, a small trend at its
+ * right (ntrend values, oldest first, 0 none); width 0: as wide as it is given */
+void kit_stat_tile(cui_ctx *ui, const char *id, const char *label, const char *value, const char *note, int note_tone, const float *trend, int ntrend, float width);
+
+#define KIT_BARS_MAX 400   /* buckets a bar chart draws; past them not drawn */
+typedef struct {
+    const int64_t *v;            /* v[bucket * groups + group]; the caller's, kept as long as it is drawn */
+    int buckets, groups;
+    bool last_other;             /* the last group is "the rest": its dim color */
+    const float *line;           /* a rate a bucket (0..1, < 0 none) over the bars, its scale at the right; NULL none */
+    const char *line_label;      /* its scale's top ("100%") */
+    const char *x_first, *x_mid, *x_last, *y_max;   /* the labels: under the bars, the scale's top */
+} kit_bars;
+typedef struct { int hovered; cui_rect rect; } kit_chart_hit;   /* the bucket (or day) under the pointer, -1 none, and its rectangle */
+kit_chart_hit kit_bar_chart(cui_ctx *ui, const char *id, const kit_bars *b, float height);
+
+#define KIT_HEAT_MAX 400   /* days a heat map draws */
+typedef struct {
+    const double *v;             /* a value a day, oldest first; the caller's */
+    int n;
+    int first_wday;              /* the first day's row: 0 Monday .. 6 Sunday */
+    double q[4];                 /* the four thresholds of the five levels (none, and four) */
+    int nmonths;
+    int month_col[13];           /* each month's label over its first week's column */
+    char month[13][16];
+} kit_heat;
+kit_chart_hit kit_heatmap(cui_ctx *ui, const char *id, const kit_heat *h);
+
+#define KIT_METER_WARN 0.8f   /* a meter at this much or more: the warning's color (as the status bar's LIMIT_WARN) */
+void kit_meter(cui_ctx *ui, const char *id, float used, float width);   /* used 0..1, moving to a new value */
 
 #endif

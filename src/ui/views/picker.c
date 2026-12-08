@@ -124,6 +124,7 @@ static void c_light(cui_ctx *ui) { (void)ui; ui_pref_set(PREF_THEME, 0); }
 static void c_dark(cui_ctx *ui) { (void)ui; ui_pref_set(PREF_THEME, 1); }
 static void c_system(cui_ctx *ui) { (void)ui; ui_pref_set(PREF_THEME, 2); }
 static void c_settings(cui_ctx *ui) { (void)ui; ui_settings_open(-1); }
+static void c_usage(cui_ctx *ui) { (void)ui; ui_usage_page_part(0); ui_settings_open(SET_PAGE_USAGE); }   /* batch 13 */
 static void c_caret_off(cui_ctx *ui) { (void)ui; ui_pref_set(PREF_CARET, 0); }
 static void c_caret_snappy(cui_ctx *ui) { (void)ui; ui_pref_set(PREF_CARET, 1); }
 static void c_caret_gliding(cui_ctx *ui) { (void)ui; ui_pref_set(PREF_CARET, 2); }
@@ -176,6 +177,7 @@ static const struct { int name; int keys; void (*run)(cui_ctx *); int group; } c
     { TR_cmd_caret_snappy, UI_K_NONE, c_caret_snappy, MG_VIEW },
     { TR_cmd_caret_gliding, UI_K_NONE, c_caret_gliding, MG_VIEW },
     { TR_cmd_settings, UI_K_SETTINGS, c_settings, MG_FILE },
+    { TR_cmd_usage, UI_K_NONE, c_usage, MG_VIEW },
     { TR_cmd_agents, UI_K_NONE, c_agents, MG_THREAD },
 };
 #define NCOMMANDS ((int)(sizeof commands / sizeof commands[0]))

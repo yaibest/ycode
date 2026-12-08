@@ -1490,6 +1490,7 @@ const ui_paths *model_file_index(int64_t root, int prio, uint64_t *ver) {
 }
 
 void model_res_kinds(void) {
+    ui_usage_kinds();   /* batch 13 */
     ui_res_kind_set(RK_MARKS, &(ui_res_kind){ .decode = marks_decode, .free_data = marks_free });
     ui_res_kind_set(RK_BLAME, &(ui_res_kind){ .decode = blame_decode, .free_data = blame_free });
     ui_res_kind_set(RK_PROBLEMS, &(ui_res_kind){ .decode = problems_decode, .free_data = problems_free });

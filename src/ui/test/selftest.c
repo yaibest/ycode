@@ -2148,12 +2148,50 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.6;
             break;
         }
+        if (getenv("YCODE_SELFTEST_USAGESTATS") && yc_now() - S.step_t > 1.5) {
+            /* batch 13: the Usage page's statistics over tests/usage_logs.py's home (YCODE_IMPORT_HOME): the core indexed them
+             * (YCODE_USAGE_DELAY_MS soon); a week's figures, bars, calendar and ranking (shot usage-stats), then a year by
+             * project: 53 weeks, forty projects and more in a list that scrolls (shot usage-stats-year) */
+            static int phase, tiles, bars, rank, days, ybars, yrank;
+            static float overflow;
+            static double at;
+            if (phase == 0) { ui_usage_page_part(0); ui_usage_test_set(1, 0); ui_settings_open(SET_PAGE_USAGE); at = yc_now(); phase = 1; break; }
+            if (phase == 1) {
+                ui_usage_test_stats(&tiles, &bars, &rank, &days);
+                if (STILL_WAITING(tiles < 5 || bars < 7 || rank < 1 || days < 371, at, 20)) break;
+                if (yc_now() - at < 1.0) break;   /* (the bars grown, the fade done) */
+                shot("usage-stats");
+                phase = 2; break;
+            }
+            if (phase == 2) { if (S.shot_pending) break; ui_settings_test_scroll(5000); at = yc_now(); phase = 20; break; }   /* the calendar and the ranking */
+            if (phase == 20) {
+                if (yc_now() - at < 0.8) break;
+                overflow = ui_settings_test_overflow();   /* nothing wider than the page (a narrow window) */
+                shot("usage-stats-bottom");
+                phase = 21; break;
+            }
+            if (phase == 21) { if (S.shot_pending) break; ui_settings_test_scroll(1); ui_usage_test_set(3, 4); at = yc_now(); phase = 3; break; }
+            if (phase == 3) {
+                int t2, d2;
+                ui_usage_test_stats(&t2, &ybars, &yrank, &d2);
+                if (STILL_WAITING(ybars < 52 || yrank < 40, at, 10)) break;
+                if (yc_now() - at < 1.0) break;
+                shot("usage-stats-year");
+                phase = 4; break;
+            }
+            if (S.shot_pending) break;
+            ui_settings_test_close();
+            fprintf(stderr, "selftest: usagestats tiles=%d bars=%d rank=%d days=%d year_bars=%d projects=%d overflow=%.0f\n", tiles, bars, rank, days, ybars, yrank, overflow);
+            clear_env("YCODE_SELFTEST_USAGESTATS");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_USAGE") && yc_now() - S.step_t > 1.5) {
             /* F11: the settings' Usage page after the mock Claude and Codex reported their limits (tests/run.sh runs it after
              * LIMITS): both agents listed with their windows (shot usage) */
             static int phase, agents, windows;
             static double at;
-            if (phase == 0) { ui_settings_open(SET_PAGE_USAGE); at = yc_now(); phase = 1; break; }
+            if (phase == 0) { ui_usage_page_part(1); ui_settings_open(SET_PAGE_USAGE); at = yc_now(); phase = 1; break; }   /* (its quota part) */
             if (phase == 1) {
                 ui_usage_test(&agents, &windows);
                 if (STILL_WAITING(windows < 3, at, 10)) break;

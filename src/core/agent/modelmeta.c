@@ -14,6 +14,7 @@
  * and only the fields ycode uses are kept. */
 #include "core/core_internal.h"
 #include "core/agent/modelmeta.h"
+#include "os/memzone.h"
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -51,6 +52,40 @@ static int limit_of(yyjson_val *lim, const char *key) {
     return (int)v;
 }
 
+static float rate_of(yyjson_val *o, const char *key) {   /* a price; < 0 not told, or not believable */
+    yyjson_val *v = yyjson_obj_get(o, key);
+    if (!yyjson_is_num(v)) return -1;
+    double d = yyjson_get_num(v);
+    return d >= 0 && d < 100000 ? (float)d : -1;
+}
+
+static yc_meta_rates rates_of(yyjson_val *o) {
+    yc_meta_rates r = { rate_of(o, "input"), rate_of(o, "output"), rate_of(o, "cache_read"), rate_of(o, "cache_write") };
+    return r;
+}
+
+/* cost: its prices, its context tiers ({tier: {type: "context", size}}), else context_over_200k as one above 200000 */
+static void take_cost(yc_meta_model *x, yyjson_val *cost) {
+    if (!yyjson_is_obj(cost)) return;
+    x->cost = rates_of(cost);
+    x->priced = x->cost.in >= 0 || x->cost.out >= 0;
+    if (!x->priced) return;
+    yyjson_val *tiers = yyjson_obj_get(cost, "tiers"), *t;
+    size_t i, n;
+    yyjson_arr_foreach(tiers, i, n, t) {
+        yyjson_val *tier = yyjson_obj_get(t, "tier");
+        const char *type = yyjson_get_str(yyjson_obj_get(tier, "type"));
+        double size = yyjson_get_num(yyjson_obj_get(tier, "size"));
+        if (!type || strcmp(type, "context") || !(size > 0) || size > YC_META_LIMIT_MAX || x->ntiers >= YC_META_TIERS_MAX) continue;
+        int k = x->ntiers++;
+        while (k > 0 && x->tiers[k - 1].above > (int)size) { x->tiers[k] = x->tiers[k - 1]; k--; }   /* ascending */
+        x->tiers[k].above = (int)size;
+        x->tiers[k].r = rates_of(t);
+    }
+    yyjson_val *over = yyjson_obj_get(cost, "context_over_200k");
+    if (!x->ntiers && yyjson_is_obj(over)) { x->tiers[0].above = 200000; x->tiers[0].r = rates_of(over); x->ntiers = 1; }
+}
+
 /* a model's reasoning_options: the levels of an "effort" option (each once, in the file's order), else what kind of
  * setting it has (a toggle, a token budget). A type ycode does not know is left out: the field is new upstream. */
 static void take_options(yc_meta_model *x, yyjson_val *opts) {
@@ -84,10 +119,18 @@ static void take_options(yc_meta_model *x, yyjson_val *opts) {
 
 /* models.dev's answer into a table of what ycode uses; NULL when it is not one (not an object, no provider with
  * models). The text is not kept: `len` bytes are read, however large the file */
+/* the parse's memory (several times the 8 MB file) from a zone, so it goes back to the system when done rather than
+ * staying in the allocator's cache (os/memzone.h) */
+static void *za_malloc(void *ctx, size_t n) { return yc_mzone_alloc(ctx, n); }
+static void *za_realloc(void *ctx, void *p, size_t old, size_t n) { (void)old; return yc_mzone_realloc(ctx, p, n); }
+static void za_free(void *ctx, void *p) { yc_mzone_free(ctx, p); }
+
 yc_meta *yc_meta_parse(const char *json, size_t len) {
-    yyjson_doc *d = json ? yyjson_read(json, len, 0) : NULL;
+    yc_mzone *zone = yc_mzone_new();
+    yyjson_alc alc = { za_malloc, za_realloc, za_free, zone };
+    yyjson_doc *d = json ? yyjson_read_opts((char *)json, len, 0, &alc, NULL) : NULL;
     yyjson_val *root = yyjson_doc_get_root(d);
-    if (!yyjson_is_obj(root)) { yyjson_doc_free(d); return NULL; }
+    if (!yyjson_is_obj(root)) { yyjson_doc_free(d); yc_mzone_destroy(zone); return NULL; }
     yc_meta *m = calloc(1, sizeof *m);
     if (!m) abort();
     m->bytes = len;
@@ -139,11 +182,13 @@ yc_meta *yc_meta_parse(const char *json, size_t len) {
             x->context = limit_of(lim, "context");
             x->input = limit_of(lim, "input");
             x->output = limit_of(lim, "output");
+            take_cost(x, yyjson_obj_get(mv, "cost"));
             m->nmodels++;
         }
         if (p) { p->n = m->nmodels - p->first; p->nall = nall; }
     }
     yyjson_doc_free(d);
+    yc_mzone_destroy(zone);
     if (!m->nproviders) { yc_meta_free(m); return NULL; }
     return m;
 }
@@ -245,6 +290,51 @@ const yc_meta_model *yc_meta_model_of(const yc_meta *m, const yc_meta_provider *
     return NULL;
 }
 
+static const yc_meta_provider *provider_by_id(const yc_meta *m, const char *id) {
+    for (int i = 0; id && *id && i < m->nproviders; i++)
+        if (!strcmp(m->providers[i].id, id)) return &m->providers[i];
+    return NULL;
+}
+
+/* the maker of a model by its id's start: whose prices a log's bare model name is charged at */
+static const char *maker_of(const char *id) {
+    static const struct { const char *prefix, *provider; } MAKERS[] = {
+        { "claude", "anthropic" }, { "gpt", "openai" }, { "o1", "openai" }, { "o3", "openai" }, { "o4", "openai" }, { "codex", "openai" },
+        { "gemini", "google" }, { "glm", "zhipuai" }, { "kimi", "moonshotai" }, { "minimax", "minimax" }, { "deepseek", "deepseek" },
+        { "qwen", "alibaba" }, { "grok", "xai" }, { "mimo", "xiaomi" },
+    };
+    const char *s = segment(id);
+    for (size_t i = 0; i < sizeof MAKERS / sizeof MAKERS[0]; i++) {
+        size_t n = strlen(MAKERS[i].prefix);
+        if (!strncasecmp(s, MAKERS[i].prefix, n)) return MAKERS[i].provider;
+    }
+    return NULL;
+}
+
+const yc_meta_model *yc_meta_priced(const yc_meta *m, const char *provider_id, const char *model_id) {
+    if (!m || !model_id || !*model_id) return NULL;
+    const yc_meta_model *x = yc_meta_model_of(m, provider_by_id(m, provider_id), model_id, NULL);
+    if (x && x->priced) return x;
+    x = yc_meta_model_of(m, provider_by_id(m, maker_of(model_id)), model_id, NULL);
+    if (x && x->priced) return x;
+    for (int i = 0; i < m->nmodels; i++)   /* anyone's with that very id */
+        if (m->models[i].priced && !strcmp(m->models[i].id, model_id)) return &m->models[i];
+    return NULL;
+}
+
+yc_meta_rates yc_meta_rates_at(const yc_meta_model *x, int64_t context) {
+    yc_meta_rates r = x->cost;
+    for (int i = 0; i < x->ntiers; i++)
+        if (context > x->tiers[i].above) {
+            yc_meta_rates t = x->tiers[i].r;   /* a price a tier leaves out stays the one below */
+            if (t.in >= 0) r.in = t.in;
+            if (t.out >= 0) r.out = t.out;
+            if (t.cache_read >= 0) r.cache_read = t.cache_read;
+            if (t.cache_write >= 0) r.cache_write = t.cache_write;
+        }
+    return r;
+}
+
 /* A model's thinking levels as models.dev lists them (none, minimal, low, medium, high, xhigh, max): how many are
  * put in out (at most max), 0 when it has none to offer (a toggle, a token budget, nothing said, or a model ycode
  * does not know). The names in the UI's language are the caller's (modelmeta_state.c). */
@@ -339,11 +429,22 @@ yc_meta *yc_meta_load(const char *dir, int64_t *when) {
         free(meta);
     }
     char *jp = meta_path(dir, "models.dev.json");
-    char *json = yc_read_file(jp, YC_META_FILE_MAX, &n);
+    yc_mzone *zone = yc_mzone_new();   /* the 8 MB read into a block of its own, unmapped after (memzone.h) */
+    char *json = NULL;
+    FILE *f = fopen(jp, "rb");
+    if (f && fseek(f, 0, SEEK_END) == 0) {
+        long sz = ftell(f);
+        if (sz > 0 && (unsigned long)sz <= YC_META_FILE_MAX && fseek(f, 0, SEEK_SET) == 0 && (json = yc_mzone_alloc(zone, (size_t)sz)) != NULL) {
+            n = fread(json, 1, (size_t)sz, f);
+            if (n != (size_t)sz) { yc_mzone_free(zone, json); json = NULL; }
+        }
+    }
+    if (f) fclose(f);
     free(jp);
-    if (!json) return NULL;
+    if (!json) { yc_mzone_destroy(zone); return NULL; }
     yc_meta *m = yc_meta_parse(json, n);
-    free(json);
+    yc_mzone_free(zone, json);
+    yc_mzone_destroy(zone);
     if (m && when) m->fetched_at = *when;
     return m;
 }

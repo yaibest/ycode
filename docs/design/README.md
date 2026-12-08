@@ -58,6 +58,7 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | 派活链单独成第 12 批，每一步有闸门；加 J59（启动选项不丢）、J60（agent 之间的消息按卡片显示：Markdown、来源、模型、强度、用时、token）；无人值守的一次运行有总上限 | 12-05 | [`roles/chain.md`](roles/chain.md)、[`../plans/12-chain.md`](../plans/12-chain.md) |
 | 资源层保留骨架，改策略：版本随内容、core 留结果先给旧的、车道按隔离分、每个 root 一份 git 快照（改掉异步资源设计第 7 节“core 只存 hash”和“每个键独立计算”） | 12-04 | [`performance/resource-layer.md`](performance/resource-layer.md) |
 | 自定义高亮：主题按 token 细分配色；用户的语言文件（`yc_language` 的 JSON 形式，可继承内置语言），core 读、两边各自建表；不导入 TextMate / Sublime 语法 | 12-08 | [`editor/custom-syntax.md`](editor/custom-syntax.md)（12-08 已做） |
+| 用量统计扫本机所有 CLI 的日志（增量索引、按小时汇总）；额度由 CLI 自己报或用档案的 key 查，不读任何 CLI 的登录凭据；Gemini CLI 不做，以 agy 为准 | 12-08 | [`product/usage.md`](product/usage.md) |
 | 明确不做或推后 | 此前 | WebView、移动端、事件日志 / projection、预测下一条消息、统一的权限分级 |
 
 ## 怎么读条目
@@ -102,6 +103,7 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | | [`product/tray-resident.md`](product/tray-resident.md) | core 常驻、登录时启动、托盘菜单 |
 | | [`product/custom-themes.md`](product/custom-themes.md) | S6 自定义主题 |
 | | [`product/platform.md`](product/platform.md) | L1–L7 平台 |
+| | [`product/usage.md`](product/usage.md) | Q1–Q14 用量统计（日志索引、口径、查询）和套餐额度（CLI 报的、API 和中转、刷新和出错、界面）（第 13 批） |
 | | [`product/docs-structure.md`](product/docs-structure.md) | D1–D5 文档，S2、S5、S6 结构 |
 | 远程 | [`remote/remote.md`](remote/remote.md) | 场景、结构、身份和认证、主机的辅助进程、SSH、客户端、远程时行为不同的、威胁模型（第 9 批） |
 | | [`remote/transport.md`](remote/transport.md) | libnpf 之上：通道、跨通道的顺序、远程终端、紧凑编码、压缩、慢客户端、会话层、上限、指标 |

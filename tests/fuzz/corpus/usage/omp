@@ -1,0 +1,3 @@
+{"type":"session","id":"S","timestamp":"2026-12-07T10:05:15Z","cwd":"/p"}
+{"type":"message","id":"a","timestamp":"2026-12-07T10:06:12Z","message":{"role":"assistant","provider":"openai-codex","model":"g","usage":{"input":1,"output":2,"cacheRead":3,"cacheWrite":4,"cost":{"total":0.1}}}}
+{"type":"model_usage","id":"b","timestamp":"2026-12-07T10:06:16+08:00","provider":"p","model":"g","usage":{"input":7}}

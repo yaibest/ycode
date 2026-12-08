@@ -28,6 +28,10 @@ typedef struct yc_meta_provider {
     int nall;       /* the models the file had for it (more than kept) */
 } yc_meta_provider;
 
+/* a model's prices (models.dev's cost), US dollars a million tokens; < 0: not told */
+typedef struct { float in, out, cache_read, cache_write; } yc_meta_rates;
+#define YC_META_TIERS_MAX 4           /* context tiers kept per model (its tiers, or context_over_200k); more are left out */
+
 typedef struct yc_meta_model {
     char id[YC_META_ID_MAX + 1];
     char name[YC_META_NAME_MAX + 1];
@@ -40,6 +44,10 @@ typedef struct yc_meta_model {
     int budget_min, budget_max;           /* a budget_tokens option: 0 none */
     int context, input, output;           /* limit: 0 not told (or not believed) */
     bool deprecated;                      /* status: "deprecated" */
+    bool priced;                          /* cost told (input or output) */
+    yc_meta_rates cost;                   /* its prices below the first tier */
+    unsigned char ntiers;
+    struct { int above; yc_meta_rates r; } tiers[YC_META_TIERS_MAX];   /* a request whose context is over above: these, ascending */
 } yc_meta_model;
 
 typedef struct yc_meta {
@@ -67,6 +75,12 @@ const yc_meta_model *yc_meta_model_of(const yc_meta *m, const yc_meta_provider *
 int yc_meta_levels(const yc_meta *m, const yc_meta_provider *p, const char *model_id, const char **out, int max);   /* its levels, 0 none */
 int yc_meta_kind(const yc_meta *m, const yc_meta_provider *p, const char *model_id, int *budget_min, int *budget_max);   /* YC_META_EFFORT_*, 0 unknown */
 int yc_meta_context(const yc_meta *m, const yc_meta_provider *p, const char *model_id);   /* its context window, 0 not told */
+/* The model whose prices a request to model_id is charged at, for the usage statistics (docs/design/product/usage.md Q5):
+ * in the provider named provider_id (models.dev's id, NULL / "" none), else in its maker's (claude- is Anthropic's,
+ * gpt- OpenAI's, glm- Zhipu's ...), else the first provider that has that id. NULL: none known, or none priced. */
+const yc_meta_model *yc_meta_priced(const yc_meta *m, const char *provider_id, const char *model_id);
+/* model's rates for a request with this much context (input, cache read and written together) */
+yc_meta_rates yc_meta_rates_at(const yc_meta_model *x, int64_t context);
 char *yc_meta_codex_catalog(const yc_meta *m, const yc_meta_provider *p, char *const *ids, int nids);   /* model_catalog_json's text, NULL none known */
 yc_meta *yc_meta_load(const char *dir, int64_t *when);   /* the cached table in dir, *when fetched (0 not known) */
 bool yc_meta_store(const char *dir, const char *json, size_t len, int64_t when);   /* the fetched text and when, into dir's cache */

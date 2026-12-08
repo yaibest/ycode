@@ -119,6 +119,22 @@ core 的车道（`RK_STATS`）：GIT 车道排队 p95 512 ms，第一次最长 1
 - 序列化（进程内 + `YCODE_WIRE=1`，只算编解码，不含套接字读写和内核拷贝）：4 agent 流式帧 p95 0.13 → 0.24 ms；1 万条会话打开 38 → 40 ms、滚动 p95 0.43 → 0.81 ms；4 万行终端帧 p95 0.09 → 0.17 ms。走内存只省 0.1–0.4 ms/帧，所以不做“窗口与 core 同进程”。
 - 测量脚本不在版本管理里（`/tmp/yc-proc-measure2.sh`）；macOS 沙箱禁止 `bind` 套接字，要在普通终端跑。
 
+## 用量统计的索引（第 13 批第 1 步，2026-12-08）
+
+本机日志 12.6 GB（Claude 2.8 GB / 421 个文件、Codex 1.1 GB / 2585 个其中 2509 个 `.zst`、omp 8.1 GB / 2290 个），Release `build-rel/`，空数据目录加上 models.dev 的缓存，`YCODE_USAGE_DELAY_MS=200 build-rel/ycode --core`：
+
+| 项 | 数字 |
+|---|---|
+| 第一次全量索引 | 20–22 s 墙钟、17 s CPU；`usage.db` 26 MB（9189 行小时和、63 万条去重键） |
+| 之后每一轮（stat 5297 个文件 + 读新写的字节；这段对话在写 Claude 日志） | 74–87 ms（预算 200 ms）；第一轮 324 ms |
+| core 的 footprint | 启动后 18 MB，索引完 22 MB，峰值 38 MB（预算：常驻多 8 MB 以内） |
+| ASan 构建的第一次全量 | 约 1 分钟、50 s CPU |
+
+- **和 ccusage 20.1.2 对账**（`ccusage claude|codex daily --json --offline`，按本地日）：Claude 33 个过去的日子四种 token 逐日完全一致，只有今天不同（这段对话还在写）；费用 $7174 对 $7174。Codex 96 天逐日完全一致；费用 $13786 对 $14423（价格来源不同：我们用 models.dev，它用 LiteLLM 和速度档的倍率；都是估算）。omp 没法对：ccusage 的 `pi` 只读 `~/.pi`。
+- 对账时找出的：Codex 旧格式的 fork（`forked_from_id`，只有一个 `session_meta`）会把父会话的 `token_count` 连同累计数复制进来，时间戳全是 fork 那一刻；第一版按“出现别的线程的 session_meta”判断，漏了它们，6-12 和 6-23 两天多算了 0.67%。改成看 `turn_id`（UUID v7，时间早于本会话 id 的是复制来的）后一致。
+- **内存**：最早索引完 footprint 77 MB，其中 46 MB 是 macOS 26 的 xzone malloc 缓存起来的已释放大块（`vmmap --summary` 的 `MALLOC_LARGE (empty)`；用 `MallocLargeCache=0` 启动降到 17 MB，证实全是缓存）。自己建 malloc zone 没用：xzone 的段缓存是全进程共用的，`malloc_destroy_zone` 不还。最后的做法是 `os/memzone.h`：一批的读缓冲、行缓冲、yyjson 的解析、zstd 的窗口都从 zone 拿，128 KB 以上的块直接 `mmap`，释放即 `munmap`。models.dev 的 8 MB 读入和解析（峰值约 25 MB）也改用它：之前每次启动 core 都多留 23 MB（41 → 18 MB）。查法：`MallocStackLogging=1` 启动，`vmmap` 找 `MALLOC_LARGE (empty)` 区，`malloc_history <pid> <地址>` 看是谁分配的。
+- 计数在 `RK_STATS` 的 `usage` 一行；`YCODE_USAGE_TRACE=1` 每轮在 stderr 打一行耗时；`YCODE_USAGE_RESCAN_MS` 改扫描间隔（默认 10 分钟）。
+
 ## 在 Windows 上跑（102windev，2026-12-01，第 7 批线 C）
 
 - 构建见 `docs/platform.md` 的“Windows 实机”。跑测试用 Git for Windows 的 bash：`tests/windows/run-on-windows.sh`（拷到那台机器的 `~` 下）设 `TMPDIR` 为 Windows 写法的路径、`YCODE_TEST_PYTHON` 为 Miniconda 的 `python.exe`（`python3` 在那里是应用商店的占位程序），再调 `tests/run.sh build/Debug/ycode.exe`；单个场景用 `tests/windows/selftest-on-windows.sh`（照 `tmp/st.sh`）。经 ssh 起的窗口是隐藏的，截图正常（`YCODE_SHOT_DIR`），所以**不需要桌面会话或计划任务**。

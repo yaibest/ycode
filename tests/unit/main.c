@@ -58,6 +58,7 @@ int main(void) {
     test_tooldetail();
     test_import();
     test_handoff();
+    test_usage();
     test_ignorepat();
     test_path_absolute();
     test_path_under();

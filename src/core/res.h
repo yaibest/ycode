@@ -78,6 +78,8 @@ YC_RES_COMPUTE(yc_res_themes);
 YC_RES_COMPUTE(yc_res_syntaxes);     /* core/fs/syntaxes.c (Y4) */
 YC_RES_COMPUTE(yc_res_shells);       /* core/term/termhost.c: the shells installed */
 YC_RES_COMPUTE(yc_res_netimage);     /* core/fs/files.c (F10) */
+YC_RES_COMPUTE(yc_res_usage);        /* core/usage/uindex.c (batch 13): extra the index's (yc_usage_extra) */
+YC_RES_COMPUTE(yc_res_usage_heat);
 YC_RES_COMPUTE(yc_res_attachimage);  /* core/fs/files.c: an attachment's picture */
 YC_RES_COMPUTE(yc_res_storage);      /* core/git/storage.c (worktree step 6) */
 YC_RES_COMPUTE(yc_res_dirsize);       /* core/fs/themes.c (S6) */
