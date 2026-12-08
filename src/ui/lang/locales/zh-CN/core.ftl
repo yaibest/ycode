@@ -23,6 +23,7 @@ core-protocol = 窗口和 core 的协议版本不一致。
 core-db-failed = 无法打开数据库。
 core-shell-failed = 无法启动 shell。
 core-shell-limit = 打开终端的文件夹太多了，请先关闭其他项目的终端。
+core-shell-missing = 找不到 shell { $a }，改用默认的 shell。可以在 设置 → 终端 里修改。
 core-run-unknown-key = .ycode/run.json 中有未知的键 "{ $a }"。
 core-run-duplicate = 有两个配置都叫 "{ $a }"。
 core-start-failed = 无法启动 { $a }：{ $b }

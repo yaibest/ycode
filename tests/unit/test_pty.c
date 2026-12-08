@@ -21,7 +21,7 @@ void test_pty(void) {
     char *env[] = { "PATH=/usr/bin:/bin", "TERM=xterm-256color", NULL };
     char *err = NULL;
     /* stty -icanon: no line limit; the program sleeps, reading nothing */
-    yc_pty *p = yc_pty_open(&loop, "/", env, NULL, "stty raw -echo; sleep 5", 80, 24, &H, NULL, &err);
+    yc_pty *p = yc_pty_open(&loop, "/", env, NULL, NULL, "stty raw -echo; sleep 5", 80, 24, &H, NULL, &err);
     CHECK(p != NULL);
     free(err);
     if (p) {

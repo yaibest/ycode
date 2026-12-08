@@ -61,6 +61,8 @@ static ui_pref_def defs[PREF_COUNT] = {   /* const but for init: the self tests'
     [PREF_CONTINUE_COMMENTS] = { "editor.continueComments", PREF_SWITCH, 1, 0, 1, NULL },
     [PREF_INLINE_BLAME] = { "git.inlineBlame", PREF_SWITCH, 1, 0, 1, NULL },
     [PREF_TRAY_ICON] = { "app.trayIcon", PREF_SWITCH, 1, 0, 1, NULL },   /* the tray reads it (EV_SETTINGS) */
+    [PREF_TERM_TITLES] = { "terminal.programTitles", PREF_SWITCH, 1, 0, 1, NULL },
+    [PREF_TERM_NOTIFY] = { "terminal.notifications", PREF_SWITCH, 1, 0, 1, NULL },
 };
 
 static struct {
@@ -235,7 +237,7 @@ void ui_pref_set_json(const char *key, const char *json) {
     ui_cmd(CMD_SETTINGS_SET, 0, 0, key, json && strcmp(json, "{}") ? json : NULL, 0, ++S.sent);
 }
 
-static const char *const text_keys[PREF_TEXTS] = { "worktree.location", "worktree.branchPrefix" };
+static const char *const text_keys[PREF_TEXTS] = { "worktree.location", "worktree.branchPrefix", "terminal.shell" };
 static char text_val[PREF_TEXTS][1024];
 
 const char *ui_pref_text(int which) { return which >= 0 && which < PREF_TEXTS ? text_val[which] : ""; }
@@ -267,7 +269,7 @@ void ui_settings_received(const char *json, int seq) {
         const char *id = yyjson_is_obj(root) ? yyjson_get_str(yyjson_obj_get(root, dk ? "ui.themeDark" : "ui.themeLight")) : NULL;
         yc_snprintf(theme_id[dk], sizeof theme_id[dk], "%s", id ? id : "");
     }
-    for (int k = 0; k < PREF_TEXTS; k++) {   /* worktree step 3's texts */
+    for (int k = 0; k < PREF_TEXTS; k++) {   /* worktree step 3's texts, the terminal's shell */
         const char *v = yyjson_is_obj(root) ? yyjson_get_str(yyjson_obj_get(root, text_keys[k])) : NULL;
         yc_snprintf(text_val[k], sizeof text_val[k], "%s", v ? v : "");
     }

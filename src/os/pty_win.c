@@ -187,15 +187,44 @@ static void on_async(uv_async_t *a) {
     if (eof && (exited || p->closing)) finish(p);
 }
 
-static char *pick_shell(void) {
+char *yc_pty_default_shell(void) {
     const char *names[] = { "pwsh.exe", "powershell.exe", NULL };
     for (int i = 0; names[i]; i++) { char *s = yc_env_which(names[i]); if (s) return s; }
     const char *comspec = yc_env_get("COMSPEC");
     return yc_strdup(comspec ? comspec : "C:\\Windows\\System32\\cmd.exe");
 }
 
-yc_pty *yc_pty_open(uv_loop_t *loop, const char *cwd, char **env, char **extra_env, const char *command, int cols, int rows, const yc_pty_handlers *h,
-                    void *u, char **err) {
+static bool listed(char **v, int n, const char *path) {
+    for (int i = 0; i < n; i++) if (!_stricmp(v[i], path)) return true;
+    return false;
+}
+
+static void add_shell(char **v, int *n, char *path) {   /* takes path */
+    if (path && *n < YC_PTY_SHELLS && !listed(v, *n, path) && yc_file_exists(path)) v[(*n)++] = path;
+    else free(path);
+}
+
+char *yc_pty_shells(void) {
+    char *v[YC_PTY_SHELLS];
+    int n = 0;
+    v[n++] = yc_pty_default_shell();
+    add_shell(v, &n, yc_env_which("pwsh.exe"));
+    add_shell(v, &n, yc_env_which("powershell.exe"));
+    const char *comspec = yc_env_get("COMSPEC");
+    add_shell(v, &n, yc_strdup(comspec ? comspec : "C:\\Windows\\System32\\cmd.exe"));
+    const char *pf = yc_env_get("ProgramFiles");   /* Git for Windows' bash: rarely on the PATH */
+    add_shell(v, &n, yc_printf("%s\\Git\\bin\\bash.exe", pf ? pf : "C:\\Program Files"));
+    add_shell(v, &n, yc_env_which("bash.exe"));
+    add_shell(v, &n, yc_env_which("wsl.exe"));
+    add_shell(v, &n, yc_env_which("nu.exe"));
+    yc_buf b = { 0 };
+    for (int i = 0; i < n; i++) { yc_buf_append(&b, v[i], strlen(v[i])); yc_buf_append(&b, "\n", 1); free(v[i]); }
+    yc_buf_append(&b, "", 1);
+    return b.p;
+}
+
+yc_pty *yc_pty_open(uv_loop_t *loop, const char *cwd, char **env, char **extra_env, const char *shell_in, const char *command, int cols, int rows,
+                    const yc_pty_handlers *h, void *u, char **err) {
     if (!load_conpty()) { if (err) *err = yc_strdup("The terminal needs Windows 10 version 1809 or later."); return NULL; }
     HANDLE in_rd = NULL, in_wr = NULL, out_rd = NULL, out_wr = NULL;
     if (!CreatePipe(&in_rd, &in_wr, NULL, 0) || !CreatePipe(&out_rd, &out_wr, NULL, 0)) {
@@ -223,7 +252,7 @@ yc_pty *yc_pty_open(uv_loop_t *loop, const char *cwd, char **env, char **extra_e
     /* no inherited std handles: the child talks to the pseudo console only */
     si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
     si.lpAttributeList = attrs;
-    char *shell = pick_shell();
+    char *shell = shell_in && *shell_in ? yc_strdup(shell_in) : yc_pty_default_shell();
     const char *base = strrchr(shell, '\\');
     bool is_cmd = base && !_stricmp(base + 1, "cmd.exe");
     char *argv[6] = { shell, NULL };

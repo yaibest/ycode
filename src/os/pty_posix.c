@@ -2,6 +2,7 @@
 #include "os/pty.h"
 #include "os/env.h"
 #include "base/util.h"
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <errno.h>
@@ -164,11 +165,61 @@ static void on_reap(uv_timer_t *t) {
     else if (p->eof_at && uv_now(t->loop) - p->eof_at > 2000) finish(p);   /* still there without its terminal: hung up */
 }
 
-yc_pty *yc_pty_open(uv_loop_t *loop, const char *cwd, char **env, char **extra_env, const char *command, int cols, int rows, const yc_pty_handlers *h,
-                    void *u, char **err) {
-    struct winsize ws = { (unsigned short)(rows > 0 ? rows : 24), (unsigned short)(cols > 0 ? cols : 80), 0, 0 };
+char *yc_pty_default_shell(void) {
     const char *shell = yc_env_get("SHELL");
-    if (!shell || !*shell) shell = "/bin/zsh";
+    return yc_strdup(shell && shell[0] == '/' ? shell : "/bin/zsh");
+}
+
+/* the shells that start a login shell with -l (the others: no argument, an unknown one would stop them) */
+static bool takes_login(const char *shell) {
+    static const char *const names[] = { "sh", "bash", "zsh", "fish", "ksh", "mksh", "dash", "tcsh", "csh", "nu", "pwsh", "xonsh", "yash", "oksh", NULL };
+    const char *base = strrchr(shell, '/');
+    base = base ? base + 1 : shell;
+    for (int i = 0; names[i]; i++) if (!strcmp(base, names[i])) return true;
+    return false;
+}
+
+static bool listed(char **v, int n, const char *path) {
+    for (int i = 0; i < n; i++) if (!strcmp(v[i], path)) return true;
+    return false;
+}
+
+char *yc_pty_shells(void) {
+    char *v[YC_PTY_SHELLS];
+    int n = 0;
+    v[n++] = yc_pty_default_shell();
+    /* /etc/shells: the system's list (16 KB read at most; comments and what is not there left out) */
+    FILE *f = fopen("/etc/shells", "rb");
+    if (f) {
+        char line[1024];
+        size_t total = 0;
+        while (n < YC_PTY_SHELLS && total < 16384 && fgets(line, sizeof line, f)) {
+            total += strlen(line);
+            size_t len = strcspn(line, "\r\n#");
+            while (len && (line[len - 1] == ' ' || line[len - 1] == '\t')) len--;
+            line[len] = 0;
+            if (line[0] != '/' || listed(v, n, line) || access(line, X_OK) != 0) continue;
+            v[n++] = yc_strdup(line);
+        }
+        fclose(f);
+    }
+    /* shells installed without being added there (a package manager's fish, nu, pwsh) */
+    static const char *const more[] = { "zsh", "bash", "fish", "nu", "pwsh", "xonsh", "elvish", NULL };
+    for (int i = 0; more[i] && n < YC_PTY_SHELLS; i++) {
+        char *p = yc_env_which(more[i]);
+        if (p && !listed(v, n, p) && access(p, X_OK) == 0) v[n++] = p;
+        else free(p);
+    }
+    yc_buf b = { 0 };
+    for (int i = 0; i < n; i++) { yc_buf_append(&b, v[i], strlen(v[i])); yc_buf_append(&b, "\n", 1); free(v[i]); }
+    yc_buf_append(&b, "", 1);
+    return b.p;
+}
+
+yc_pty *yc_pty_open(uv_loop_t *loop, const char *cwd, char **env, char **extra_env, const char *shell_in, const char *command, int cols, int rows,
+                    const yc_pty_handlers *h, void *u, char **err) {
+    struct winsize ws = { (unsigned short)(rows > 0 ? rows : 24), (unsigned short)(cols > 0 ? cols : 80), 0, 0 };
+    char *sh = shell_in && *shell_in ? yc_strdup(shell_in) : yc_pty_default_shell();
     /* environment for the child: built before fork, since only exec-safe calls may follow it */
     int n = 0, ne = 0;
     while (env && env[n]) n++;
@@ -182,15 +233,18 @@ yc_pty *yc_pty_open(uv_loop_t *loop, const char *cwd, char **env, char **extra_e
     cenv[k++] = "COLORTERM=truecolor";
     cenv[k++] = "TERM_PROGRAM=ycode";
     cenv[k] = NULL;
-    char *sh = yc_strdup(shell);
     char *cmdline = command ? yc_strdup(command) : NULL;
+    bool login = takes_login(sh);   /* before the fork: only exec-safe calls after it */
     int fd = -1;
     pid_t pid = forkpty(&fd, NULL, NULL, &ws);
     if (pid < 0) { free(cenv); free(sh); free(cmdline); if (err) *err = yc_printf("forkpty failed: %s", strerror(errno)); return NULL; }
     if (pid == 0) {
         if (cwd && chdir(cwd) != 0) _exit(127);
         signal(SIGPIPE, SIG_DFL);
-        char *argv[] = { sh, "-l", cmdline ? "-c" : NULL, cmdline, NULL };
+        char *argv[5] = { sh, NULL };
+        int a = 1;
+        if (login) argv[a++] = "-l";
+        if (cmdline) { argv[a++] = "-c"; argv[a++] = cmdline; }
         execve(sh, argv, cenv);
         _exit(127);
     }

@@ -4,6 +4,7 @@
 #include "ui/view.h"
 #include "os/wake.h"
 #include "os/notify.h"
+#include "ui/term/term.h"
 #include "ui/ui_internal.h"
 #include <string.h>
 #include "proto/link.h"
@@ -69,6 +70,15 @@ static void post(const char *id, const char *title, const char *body, bool ask) 
     else yc_notify_post(id, title, body, ask);
 }
 
+/* a program in a terminal asked for one (OSC 9 / 777; term.c, which checks nobody looks at it): opened, the terminal shown */
+bool ui_notify_away_test(void) { return notify_sink != NULL; }   /* self test: as if looking elsewhere (as below) */
+
+void ui_notify_terminal(int64_t root, int slot, const char *title, const char *body) {
+    char id[64];
+    yc_snprintf(id, sizeof id, "term-%lld-%d", (long long)root, slot);
+    post(id, title, body, false);
+}
+
 static void notify_answer(const char *id, int action) {
     long long th = 0;
     int seq = 0;
@@ -81,6 +91,7 @@ static void notify_answer(const char *id, int action) {
         for (int k = 0; k < n; k++)
             if (o[k].role == (action == YC_NOTIFY_ALLOW ? UI_ASK_ALLOW : UI_ASK_REJECT)) { ui_ask_answer(t, o[k].id); return; }
     } else if (sscanf(id, "end-%lld", &th) == 1 && model_thread(th)) ui_select_thread(th);
+    else if (sscanf(id, "term-%lld-%d", &th, &seq) == 2) { ui_term_show(true); term_focus(th, seq); }   /* (shown when its folder's) */
 }
 
 static void notifications(cui_ctx *ui) {

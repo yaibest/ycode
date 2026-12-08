@@ -21,6 +21,12 @@ void term_close(int64_t root, int slot);                /* a tab closed: its she
 void term_frame_begin(void);                            /* frees the terminals closed last frame (their canvases painted) */
 void term_view(cui_ctx *ui, int64_t root, int slot, float height);   /* the terminal itself, `height` high */
 bool term_is_running(int64_t root, int slot);
+/* What its program said about itself: its title (OSC 0 / 2; "" none, or a run configuration's), a bell rung or a
+ * notification sent (OSC 9 / 777) while nobody looked, until it has the keyboard again. Notifications go to the system
+ * (ui_notify_terminal) when PREF_TERM_NOTIFY is on and nobody looks at it. */
+const char *term_title(int64_t root, int slot);
+bool term_bell(int64_t root, int slot);
+void term_test_effects(int64_t root, int slot, unsigned long *titles, unsigned long *bells, unsigned long *notes);   /* counts so far */
 bool term_has_exited(int64_t root, int slot);
 int term_image_count(int64_t root, int slot);   /* Kitty images shown last frame (for the self test) */
 uint64_t term_fed(int64_t root, int slot);       /* output bytes the emulator took (for the self test) */

@@ -55,6 +55,8 @@ enum {
     PREF_CONTINUE_COMMENTS, /* editor.continueComments: Return in a line comment starts the next line with it; on */
     PREF_INLINE_BLAME,      /* git.inlineBlame: after the caret's line, who changed it last (git blame); on */
     PREF_TRAY_ICON,         /* app.trayIcon: the resident process's icon in the menu bar; off, the process stays (ui/tray/tray.c reads it) */
+    PREF_TERM_TITLES,       /* terminal.programTitles: a program's title (OSC 0 / 2) names its terminal's tab; on */
+    PREF_TERM_NOTIFY,       /* terminal.notifications: a program's notification (OSC 9 / 777) and bell shown (term.c); on */
     PREF_COUNT
 };
 
@@ -77,8 +79,9 @@ void ui_pref_set_json(const char *key, const char *json);   /* one not in the ta
 enum { LAYOUT_IDE = 0, LAYOUT_THREAD };   /* PREF_LAYOUT */
 static inline bool ui_layout_thread(void) { return ui_pref(PREF_LAYOUT) == LAYOUT_THREAD; }
 void ui_pref_reset(int p);               /* back to its default */
-/* text settings (not in the table: their JSON a string): worktree step 3's location and branch prefix */
-enum { PREF_TEXT_WT_LOCATION, PREF_TEXT_WT_PREFIX, PREF_TEXTS };
+/* text settings (not in the table: their JSON a string): worktree step 3's location and branch prefix; the terminal's
+ * shell (terminal.shell: a path or a name on the PATH, "" the system's default; the core reads it, core/term/termhost.c) */
+enum { PREF_TEXT_WT_LOCATION, PREF_TEXT_WT_PREFIX, PREF_TEXT_TERM_SHELL, PREF_TEXTS };
 const char *ui_pref_text(int which);                       /* "" its default */
 void ui_pref_set_text(int which, const char *value);       /* "" or NULL: back to its default */
 typedef struct { char family[128], path[1024]; int face; } ui_font_pref;

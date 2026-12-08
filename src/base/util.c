@@ -40,6 +40,16 @@ size_t yc_utf8_cut(const char *s, size_t len, size_t max) {
     return max;
 }
 
+size_t yc_clean_line(char *out, size_t cap, const char *in, size_t len, size_t max) {
+    if (!cap) return 0;
+    if (!in) len = 0;
+    if (len > max) len = yc_utf8_cut(in, len, max);
+    if (len >= cap) len = yc_utf8_cut(in, len, cap - 1);
+    for (size_t i = 0; i < len; i++) { unsigned char c = (unsigned char)in[i]; out[i] = c < 0x20 || c == 0x7f ? ' ' : (char)c; }
+    out[len] = 0;
+    return len;
+}
+
 size_t yc_utf8_ceil(const char *s, size_t len, size_t at) {
     while (at < len && ((unsigned char)s[at] & 0xC0) == 0x80) at++;
     return at;

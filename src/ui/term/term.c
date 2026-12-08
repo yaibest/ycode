@@ -17,6 +17,10 @@
 #define SURFACE_SCALE 64.0          /* the selection gesture counts in whole "surface pixels": points times this */
 #define RESIZE_SETTLE 0.12          /* seconds a new size holds before the grid takes it (a panel maximized, a window dragged) */
 #define AUTOSCROLL_EVERY 0.05       /* seconds between rows scrolled while a selection is dragged past an edge */
+#define TERM_TITLE_MAX 120          /* bytes of a program's title kept (OSC 0 / 2); longer is cut at a character */
+#define TERM_NOTE_TITLE_MAX 200     /* a program's notification (OSC 9 / 777): its title and body, cut at a character */
+#define TERM_NOTE_BODY_MAX 1000
+#define TERM_NOTE_EVERY 3.0         /* seconds: at most one notification a terminal this often; the others dropped */
 
 typedef struct { uint32_t id; uint64_t generation; cui_texture tex; } term_tex;
 
@@ -52,6 +56,13 @@ typedef struct ui_term {
     int exit_status;
     char *command, *cwd, *env;   /* a run configuration's (CMD_TERM_OPEN's s1..s3); NULL: the shell */
     int nimages_shown;         /* Kitty images placed in the last frame */
+    /* what its program said about itself (libghostty-vt's effects): its title (OSC 0 / 2, "" none; the panel's tab name),
+     * a bell rung while nobody looked (a dot on its tab until it is looked at), its last notification's time */
+    char title[TERM_TITLE_MAX + 1];
+    unsigned long titles, bells, notes;   /* counts (the self test) */
+    bool bell;
+    double note_at;
+    unsigned long shown_frame;  /* the frame it was last drawn in */
     /* the selection: libghostty-vt keeps it (tracked, so it stays on its text as output scrolls it) and
      * reads the pointer's gestures into it: a drag selects cells, a double click words, a triple lines */
     GhosttySelectionGesture gesture;
@@ -97,6 +108,47 @@ unsigned long ui_term_test_resizes(void) {   /* self test, bench: grid resizes s
     return n;
 }
 
+/* looked at now: drawn last frame (or this one) with the window in front */
+static bool looked_at(const ui_term *x) {
+    return g_ui && cui_window_focused(g_ui) && !ui_notify_away_test() && x->shown_frame + 1 >= cui_frame_count(g_ui);
+}
+
+static void on_title(GhosttyTerminal t, void *user) {   /* OSC 0 / 2 */
+    ui_term *x = user;
+    GhosttyString str = { 0 };
+    if (ghostty_terminal_get(t, GHOSTTY_TERMINAL_DATA_TITLE, &str) != GHOSTTY_SUCCESS) str.len = 0;
+    yc_clean_line(x->title, sizeof x->title, (const char *)str.ptr, str.len, TERM_TITLE_MAX);
+    x->titles++;
+}
+
+static void on_reset(GhosttyTerminal t, void *user) {   /* RIS: the title cleared, without on_title */
+    (void)t;
+    ((ui_term *)user)->title[0] = 0;
+}
+
+static void on_bell(GhosttyTerminal t, void *user) {
+    (void)t;
+    ui_term *x = user;
+    x->bells++;
+    if (ui_pref(PREF_TERM_NOTIFY) && !looked_at(x)) x->bell = true;
+}
+
+static void on_notification(GhosttyTerminal t, void *user, const GhosttyTerminalDesktopNotification *n) {   /* OSC 9 / 777 */
+    (void)t;
+    ui_term *x = user;
+    x->notes++;
+    if (!ui_pref(PREF_TERM_NOTIFY) || !g_ui || looked_at(x)) return;
+    double now = cui_time(g_ui);
+    if (x->note_at && now - x->note_at < TERM_NOTE_EVERY) return;   /* a program sending many: the first only */
+    x->note_at = now;
+    char title[TERM_NOTE_TITLE_MAX + 1], body[TERM_NOTE_BODY_MAX + 1];
+    yc_clean_line(title, sizeof title, (const char *)n->title.ptr, n->title.len, TERM_NOTE_TITLE_MAX);
+    yc_clean_line(body, sizeof body, (const char *)n->body.ptr, n->body.len, TERM_NOTE_BODY_MAX);
+    if (!title[0]) yc_snprintf(title, sizeof title, "%s", x->title[0] ? x->title : TR(term_note_title));
+    x->bell = true;   /* its tab marked too */
+    ui_notify_terminal(x->root, x->slot, title, body);
+}
+
 static ui_term *term_get(int64_t root, int slot, bool create) {
     for (ui_term *x = g_terms; x; x = x->next) if (x->root == root && x->slot == slot) return x;
     if (!create) return NULL;
@@ -110,6 +162,10 @@ static ui_term *term_get(int64_t root, int slot, bool create) {
     if (ghostty_terminal_new(NULL, &x->term, (uint16_t)x->cols, (uint16_t)x->rows) != GHOSTTY_SUCCESS) { free(x); return NULL; }
     ghostty_terminal_set(x->term, GHOSTTY_TERMINAL_OPT_USERDATA, x);
     ghostty_terminal_set(x->term, GHOSTTY_TERMINAL_OPT_WRITE_PTY, (const void *)on_write_pty);
+    ghostty_terminal_set(x->term, GHOSTTY_TERMINAL_OPT_TITLE_CHANGED, (const void *)on_title);
+    ghostty_terminal_set(x->term, GHOSTTY_TERMINAL_OPT_RESET, (const void *)on_reset);
+    ghostty_terminal_set(x->term, GHOSTTY_TERMINAL_OPT_BELL, (const void *)on_bell);
+    ghostty_terminal_set(x->term, GHOSTTY_TERMINAL_OPT_DESKTOP_NOTIFICATION, (const void *)on_notification);
     size_t lines = 10000;
     ghostty_terminal_set(x->term, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_LINES, &lines);
     ghostty_render_state_new(NULL, &x->rs);
@@ -175,6 +231,23 @@ void term_feed(int64_t root, int slot, int gen, uint64_t at, const char *data, s
         memcpy(x->tail + have, data, len);
         x->tail[have + len] = 0;
     }
+}
+
+const char *term_title(int64_t root, int slot) {
+    ui_term *x = term_get(root, slot, false);
+    return x && !x->command ? x->title : "";   /* a run configuration's tab keeps its configuration's name */
+}
+
+bool term_bell(int64_t root, int slot) {
+    ui_term *x = term_get(root, slot, false);
+    return x && x->bell;
+}
+
+void term_test_effects(int64_t root, int slot, unsigned long *titles, unsigned long *bells, unsigned long *notes) {
+    ui_term *x = term_get(root, slot, false);
+    *titles = x ? x->titles : 0;
+    *bells = x ? x->bells : 0;
+    *notes = x ? x->notes : 0;
 }
 
 const char *term_test_tail(int64_t root, int slot) {
@@ -969,6 +1042,8 @@ void term_view(cui_ctx *ui, int64_t root, int slot, float height) {
     cui_id id = cui_make_id(ui, "term");
     bool focused = cui_focused_id(ui) == id && (cui_window_focused(ui) || getenv("YCODE_SELFTEST_FOCUS"));   /* hidden test windows have no focus */
     g_focused = focused ? x : (g_focused == x ? NULL : g_focused);
+    x->shown_frame = cui_frame_count(ui);
+    if (focused) x->bell = false;   /* looked at: its mark goes */
     /* the wheel and the pointer first, on last frame's canvas: what they change shows in this frame */
     cui_vec2 wheel;
     if (cui_wheel_take(ui, id, &wheel) && wheel.y != 0 && !wheel_to_program(ui, x, wheel.y)) {   /* a selection stays on its text; one being dragged follows the pointer below */

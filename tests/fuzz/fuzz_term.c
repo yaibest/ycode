@@ -3,6 +3,7 @@
  * panel reads back to draw a frame. Byte 0 sets the piece size and byte 1
  * the grid size, so resizes in the middle of a sequence are covered too. */
 #include "media/image.h"
+#include "base/util.h"
 #include <ghostty/vt.h>
 #include <stdint.h>
 #include <string.h>
@@ -17,6 +18,23 @@ static bool decode_png(void *user, const GhosttyAllocator *allocator, const uint
 }
 
 static void on_write_pty(GhosttyTerminal t, void *user, const uint8_t *data, size_t len) { (void)t; (void)user; (void)data; (void)len; }
+
+/* the effects term.c installs: a title (OSC 0 / 2) and a notification (OSC 9 / 777) read and cleaned as it does */
+static void on_title(GhosttyTerminal t, void *user) {
+    (void)user;
+    GhosttyString str = { 0 };
+    char out[121];
+    if (ghostty_terminal_get(t, GHOSTTY_TERMINAL_DATA_TITLE, &str) == GHOSTTY_SUCCESS) yc_clean_line(out, sizeof out, (const char *)str.ptr, str.len, 120);
+}
+
+static void on_note(GhosttyTerminal t, void *user, const GhosttyTerminalDesktopNotification *n) {
+    (void)t; (void)user;
+    char a[201], b[1001];
+    yc_clean_line(a, sizeof a, (const char *)n->title.ptr, n->title.len, 200);
+    yc_clean_line(b, sizeof b, (const char *)n->body.ptr, n->body.len, 1000);
+}
+
+static void on_bell(GhosttyTerminal t, void *user) { (void)t; (void)user; }
 
 /* what the panel reads for a frame: every cell, the cursor, the image placements */
 static void read_frame(GhosttyTerminal term, GhosttyRenderState rs, GhosttyRenderStateRowIterator it, GhosttyRenderStateRowCells cells,
@@ -77,6 +95,9 @@ static bool setup(void) {
     ghostty_sys_set(GHOSTTY_SYS_OPT_DECODE_PNG, (const void *)decode_png);
     if (ghostty_terminal_new(NULL, &T.term, 80, 24) != GHOSTTY_SUCCESS) return false;
     ghostty_terminal_set(T.term, GHOSTTY_TERMINAL_OPT_WRITE_PTY, (const void *)on_write_pty);
+    ghostty_terminal_set(T.term, GHOSTTY_TERMINAL_OPT_TITLE_CHANGED, (const void *)on_title);
+    ghostty_terminal_set(T.term, GHOSTTY_TERMINAL_OPT_BELL, (const void *)on_bell);
+    ghostty_terminal_set(T.term, GHOSTTY_TERMINAL_OPT_DESKTOP_NOTIFICATION, (const void *)on_note);
     size_t lines = 200;
     ghostty_terminal_set(T.term, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_LINES, &lines);
     uint64_t limit = 8u << 20;

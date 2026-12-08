@@ -26,3 +26,4 @@ term-command-exited = 命令已退出（状态 { $status }）。
 term-shell-exited = shell 已退出（状态 { $status }）。
 term-run-again = 再次运行
 term-restart = 重新启动
+term-note-title = 终端

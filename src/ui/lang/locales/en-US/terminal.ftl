@@ -26,3 +26,4 @@ term-command-exited = The command exited (status { $status }).
 term-shell-exited = The shell exited (status { $status }).
 term-run-again = Run again
 term-restart = Restart
+term-note-title = Terminal

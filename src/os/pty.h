@@ -13,11 +13,19 @@ typedef struct {
     void (*on_exit)(yc_pty *p, int status, void *u);   /* p is freed after this returns */
 } yc_pty_handlers;
 
-/* command NULL: the user's login shell, interactive; else that command line run by the shell (a run
- * configuration), which ends when it does. extra_env: NULL or NAME=value entries (NULL-terminated)
- * over the environment. */
-yc_pty *yc_pty_open(uv_loop_t *loop, const char *cwd, char **env, char **extra_env, const char *command, int cols, int rows, const yc_pty_handlers *h,
-                    void *u, char **err);
+/* command NULL: a shell, interactive (a login shell where it takes -l); else that command line run by the shell (a run
+ * configuration), which ends when it does. shell: the program to run (a full path: the setting terminal.shell, the
+ * core resolves it), NULL the system's default (yc_pty_default_shell). extra_env: NULL or NAME=value entries
+ * (NULL-terminated) over the environment. */
+yc_pty *yc_pty_open(uv_loop_t *loop, const char *cwd, char **env, char **extra_env, const char *shell, const char *command, int cols, int rows,
+                    const yc_pty_handlers *h, void *u, char **err);
+/* The shell a terminal runs when none is chosen: $SHELL (else /bin/zsh); on Windows pwsh, else powershell, else
+ * COMSPEC. Caller frees. */
+char *yc_pty_default_shell(void);
+/* The shells installed (RK_SHELLS; on the pool: it reads /etc/shells and looks through the PATH), a full path a line,
+ * the default first, each once, at most YC_PTY_SHELLS. Caller frees. */
+#define YC_PTY_SHELLS 24
+char *yc_pty_shells(void);
 /* Input for the program: queued, written as the terminal takes it (never waited for on the loop, C2). At most
  * YC_PTY_INPUT_MAX bytes wait; a write that does not fit is dropped whole (a paste), false */
 #define YC_PTY_INPUT_MAX ((size_t)1 << 20)

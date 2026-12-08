@@ -621,7 +621,11 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             clear_env("YCODE_SELFTEST_PICK");
             break;
         }
-        if (getenv("YCODE_SELFTEST_TERM") && !M.term_open) { M.term_open = true; M.diff_open = false; next(8); break; }
+        if (getenv("YCODE_SELFTEST_TERM") && !M.term_open) {
+            if (getenv("YCODE_SELFTEST_TERM_SHELL")) ui_pref_set_text(PREF_TEXT_TERM_SHELL, getenv("YCODE_SELFTEST_TERM_SHELL"));   /* before it opens */
+            if (getenv("YCODE_SELFTEST_TERM_TITLE")) { nnotes = 0; ui_notify_test(note_sink); }
+            M.term_open = true; M.diff_open = false; next(8); break;
+        }
         if (yc_now() - S.step_t > 0.5) {
             int errors = 0;
             if (t) for (int i = 0; i < t->nitems; i++) if (t->items[i].kind == IT_ERROR) errors++;
@@ -705,6 +709,39 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 break;
             }
             if (S.frames) S.frames++;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_TERM_TITLE")) {   /* the command set a title (OSC 2), rang (BEL) and asked for a notification (OSC 9) */
+            int slot = ui_term_active_slot(t->root), c, r;
+            const char *want_shell = getenv("YCODE_SELFTEST_TERM_SHELL");
+            if (S.frames == 1) {   /* then the settings' Terminal page with the shell chosen */
+                if (yc_now() - S.step_t < 1.5) break;
+                shot("settings-terminal-shell");
+                S.frames = 2;
+                break;
+            }
+            if (S.frames == 2) {
+                ui_settings_test_close();
+                if (want_shell) ui_pref_set_text(PREF_TEXT_TERM_SHELL, NULL);
+                clear_env("YCODE_SELFTEST_TERM_TITLE");
+                clear_env("YCODE_SELFTEST_TERM");
+                S.frames = 0;
+                next(6);
+                break;
+            }
+            if (STILL_WAITING(!term_test_find(t->root, slot, "S=/", &c, &r), S.step_t, 10)) break;   /* (its output, not the typed line) */
+            if (yc_now() - S.step_t < 1.0) break;
+            unsigned long titles, bells, notes_n;
+            term_test_effects(t->root, slot, &titles, &bells, &notes_n);
+            char marker[300];
+            yc_snprintf(marker, sizeof marker, "S=%s", want_shell ? want_shell : "");
+            fprintf(stderr, "selftest: term title=[%s] titles=%lu bells=%lu notes=%lu posted=%d post_id=%s post_title=[%s] shell_ok=%d\n", term_title(t->root, slot),
+                    titles, bells, notes_n, nnotes, nnotes ? notes[0].id : "-", nnotes ? notes[0].title : "", !want_shell || term_test_find(t->root, slot, marker, &c, &r));
+            shot("06-terminal-title");
+            ui_notify_test(NULL);
+            ui_settings_open(SET_PAGE_TERMINAL);
+            S.frames = 1;
+            S.step_t = yc_now();
             break;
         }
         if (getenv("YCODE_SELFTEST_TERM_IME")) {   /* the command left the cursor on a wide character; then an input method composes */

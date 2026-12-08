@@ -36,6 +36,7 @@
 #define MAX_PANELS 64
 #define MAX_SPLIT 4
 #define MAX_RUNS 32
+#define TERM_NAME_MAX 128         /* a terminal's name as shown (its program's title is at most 120 bytes) */
 
 typedef struct {
     int panes[MAX_SPLIT];         /* the slots side by side */
@@ -80,23 +81,51 @@ static panel_state *panel_of(int64_t root, bool create) {
     return s;
 }
 
-static const char *shell_name(void) {
-    const char *sh = getenv("SHELL");
-    const char *slash = sh ? strrchr(sh, '/') : NULL;
-    return slash ? slash + 1 : sh && *sh ? sh : "shell";
+#define TAB_TITLE_W 200.0f        /* a tab's name at most this wide (a program's title can be long): cut, whole on hover */
+
+/* the shell new terminals run: the setting's (terminal.shell), else the default the core found (RK_SHELLS' first line),
+ * by its file's name without .exe */
+static void shell_name(char *out, size_t cap) {
+    const char *set = ui_pref_text(PREF_TEXT_TERM_SHELL), *src = set;
+    char def[256] = "";
+    if (!set[0]) {
+        const ui_res *r = ui_res_use(ui_rkey(RK_SHELLS, 0), YC_PRIO_BACKGROUND);
+        if (r && r->blob) { size_t n = strcspn(r->blob, "\n"); if (n < sizeof def) { memcpy(def, r->blob, n); def[n] = 0; } }
+        src = def[0] ? def : getenv("SHELL") ? getenv("SHELL") : "";
+    }
+    const char *b = src;
+    for (const char *c = src; *c; c++) if (*c == '/' || *c == '\\') b = c + 1;
+    size_t n = strlen(b);
+    if (n > 4 && !strcmp(b + n - 4, ".exe")) n -= 4;
+    if (!n) { yc_snprintf(out, cap, "%s", "shell"); return; }
+    yc_snprintf(out, cap, "%.*s", (int)yc_utf8_cut(b, n, cap - 1), b);
 }
 
+/* a terminal's name: its program's title (OSC 0 / 2) when it set one and titles are on, else the shell's and a number */
 static void slot_title(const panel_state *s, int slot, char *out, size_t cap) {
-    if (s->names[slot] > 1) yc_snprintf(out, cap, "%s %d", shell_name(), s->names[slot]);
-    else yc_snprintf(out, cap, "%s", shell_name());
+    const char *t = ui_pref(PREF_TERM_TITLES) ? term_title(s->root, slot) : "";
+    if (t[0]) { yc_snprintf(out, cap, "%s", t); return; }
+    char sh[64];
+    shell_name(sh, sizeof sh);
+    if (s->names[slot] > 1) yc_snprintf(out, cap, "%s %d", sh, s->names[slot]);
+    else yc_snprintf(out, cap, "%s", sh);
 }
 
 static void tab_title(const panel_state *s, const term_tab *tab, char *out, size_t cap) {
     if (tab->run[0]) { yc_snprintf(out, cap, "%s", tab->run); return; }
-    char one[48];
+    char one[TERM_NAME_MAX];
     slot_title(s, tab->panes[tab->focus], one, sizeof one);
-    if (tab->npanes > 1) yc_snprintf(out, cap, "%s +%d", one, tab->npanes - 1);
-    else yc_snprintf(out, cap, "%s", one);
+    if (tab->npanes > 1) {   /* "+N" kept whole after a name cut to fit */
+        size_t n = strlen(one), room = cap > 8 ? cap - 8 : 0;
+        if (n > room) n = yc_utf8_cut(one, n, room);
+        yc_snprintf(out, cap, "%.*s +%d", (int)n, one, tab->npanes - 1);
+    } else yc_snprintf(out, cap, "%s", one);
+}
+
+/* a bell or a notification in one of the tab's terminals nobody looked at yet */
+static bool tab_bell(const panel_state *s, const term_tab *tab) {
+    for (int k = 0; k < tab->npanes; k++) if (term_bell(s->root, tab->panes[k])) return true;
+    return false;
 }
 
 static int slots_used(const panel_state *s) {
@@ -316,7 +345,7 @@ void ui_term_run_configs_edited(int64_t root) { ui_tab_open_file(root, ".ycode/r
 
 /* ---- the header ---- */
 
-typedef struct { char title[64]; bool active, hovered, close_hovered, run; } ttab_paint;
+typedef struct { char title[TERM_NAME_MAX + 8]; bool active, hovered, close_hovered, run, bell; } ttab_paint;
 
 static void paint_ttab(cui_ctx *ui, cui_rect r, void *user) {
     const ttab_paint *t = user;
@@ -334,6 +363,7 @@ static void paint_ttab(cui_ctx *ui, cui_rect r, void *user) {
     cui_rect x = { pill.x + pill.w - 22, pill.y + 3, 20, 20 };
     if (t->close_hovered) cui_draw_rect(ui, x, CUI_CORNERS(UI_RADIUS_ROW), ui_c(p->hover));
     if (t->active || t->hovered) ui_icon_close(ui, x.x + 10, x.y + 10, 7, ui_c(t->close_hovered ? p->text : p->text_dim));
+    else if (t->bell) cui_draw_rect(ui, (cui_rect){ x.x + 7, x.y + 7, 6, 6 }, CUI_CORNERS(3), ui_c(p->accent));   /* rang while nobody looked */
 }
 
 /* the panel's own buttons (Winc's): maximize (two arrows apart), hide (a chevron onto a line), split
@@ -436,9 +466,12 @@ static void header(cui_ctx *ui, panel_state *s) {
         for (int i = 0; i < s->n; i++) {
             ttab_paint tp;
             memset(&tp, 0, sizeof tp);
-            tab_title(s, &s->tabs[i], tp.title, sizeof tp.title);
+            char full[TERM_NAME_MAX + 8];
+            tab_title(s, &s->tabs[i], full, sizeof full);
+            ui_fit_text(ui, CUI_FONT_BODY, UI_FONT, full, TAB_TITLE_W, false, tp.title, sizeof tp.title);
             tp.active = i == s->active;
             tp.run = s->tabs[i].run[0] != 0;
+            tp.bell = !tp.active && tab_bell(s, &s->tabs[i]);
             char id[16];
             yc_snprintf(id, sizeof id, "ttab-%d", s->tabs[i].panes[0]);
             tp.hovered = ui_hovering(ui, id);
@@ -448,6 +481,7 @@ static void header(cui_ctx *ui, panel_state *s) {
             float w = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT, tp.title, -1).width + 10 + 28 + (tp.run ? 12 : 0);
             if (w < 96) w = 96;
             cui_canvas_result r = ui_painted(ui, id, CUI_PX(w), CUI_PX(HEADER), paint_ttab, &tp, sizeof tp);
+            if (tp.hovered && strcmp(full, tp.title)) kit_tooltip(ui, full, 0);   /* cut: the whole name on hover */
             if (r.clicked) {
                 if (tp.close_hovered) close_index = i;
                 else { s->active = i; term_focus(s->root, s->tabs[i].panes[s->tabs[i].focus]); }
@@ -469,7 +503,7 @@ static void header(cui_ctx *ui, panel_state *s) {
 
 /* ---- the panes ---- */
 
-typedef struct { char title[48]; bool focused, hovered, close_hovered; } pane_bar_paint;
+typedef struct { char title[TERM_NAME_MAX]; bool focused, hovered, close_hovered; } pane_bar_paint;
 
 static void paint_pane_bar(cui_ctx *ui, cui_rect r, void *user) {
     const pane_bar_paint *b = user;
@@ -498,10 +532,12 @@ static void panes(cui_ctx *ui, panel_state *s, float height) {
             cui_column(ui, .width = CUI_FILL, .height = CUI_FILL) {
                 pane_bar_paint b;
                 memset(&b, 0, sizeof b);
-                slot_title(s, tab->panes[k], b.title, sizeof b.title);
+                char full[TERM_NAME_MAX];
+                slot_title(s, tab->panes[k], full, sizeof full);
                 b.focused = k == tab->focus;
                 b.hovered = ui_hovering(ui, "pane-bar");
                 cui_rect last = cui_get_rect(ui, cui_make_id(ui, "pane-bar"));
+                ui_fit_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, full, last.w > 60 ? last.w - 40 : TAB_TITLE_W, false, b.title, sizeof b.title);
                 b.close_hovered = b.hovered && m.x >= last.x + last.w - 22;
                 cui_canvas_result r = ui_painted(ui, "pane-bar", CUI_FILL, CUI_PX(PANE_BAR), paint_pane_bar, &b, sizeof b);
                 if (r.clicked) {

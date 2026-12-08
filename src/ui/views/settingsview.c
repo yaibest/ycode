@@ -14,6 +14,7 @@
  * ui_settings_open takes), one after another (Editor and Files) or as tabs over the body, outside
  * its scroll (Agents: CLIs, Accounts, Usage, Roles). */
 #include "ui/ui_internal.h"
+#include "ui/res.h"
 #include "os/autostart.h"
 #include "os/daemon.h"
 #include <stdio.h>
@@ -33,7 +34,7 @@
 #define BODY_PAD 20.0f          /* SETTINGS_PAD */
 #define GROUP_GAP 16.0f         /* SETTINGS_GROUP_GAP */
 
-enum { CTL_SWITCH, CTL_STEPPER, CTL_SEGMENTED, CTL_SELECT, CTL_FONT, CTL_LOGIN, CTL_THEME_LIGHT, CTL_THEME_DARK, CTL_THEME_FILES, CTL_TEXT };   /* CTL_TEXT: pref is a PREF_TEXT_* */   /* CTL_LOGIN: the system's (os/autostart.h), no PREF */
+enum { CTL_SWITCH, CTL_STEPPER, CTL_SEGMENTED, CTL_SELECT, CTL_FONT, CTL_LOGIN, CTL_THEME_LIGHT, CTL_THEME_DARK, CTL_THEME_FILES, CTL_TEXT, CTL_SHELL };   /* CTL_SHELL: the terminal's shell (PREF_TEXT_TERM_SHELL) */   /* CTL_TEXT: pref is a PREF_TEXT_* */   /* CTL_LOGIN: the system's (os/autostart.h), no PREF */
 
 typedef struct {
     int page, section;          /* SET_PAGE_*, the section's title (TR_*) */
@@ -42,6 +43,7 @@ typedef struct {
 } row_def;
 
 static void text_row(cui_ctx *ui, const row_def *r);
+static void shell_row(cui_ctx *ui, const row_def *r);
 
 static const row_def ROWS[] = {
     { SET_PAGE_GENERAL, TR_settings_group_language, TR_settings_language, -1, PREF_LANGUAGE, CTL_SELECT },
@@ -82,7 +84,10 @@ static const row_def ROWS[] = {
     { SET_PAGE_FILES, TR_settings_group_opening, TR_settings_net_images, TR_settings_net_images_desc, PREF_NET_IMAGES, CTL_SWITCH },
     { SET_PAGE_TERMINAL, TR_settings_group_font, TR_settings_terminal_font, TR_settings_terminal_font_desc, PREF_TERM_FONT, CTL_FONT },
     { SET_PAGE_TERMINAL, TR_settings_group_font, TR_settings_terminal_size, -1, PREF_TERM_SIZE, CTL_STEPPER },
+    { SET_PAGE_TERMINAL, TR_settings_group_shell, TR_settings_term_shell, TR_settings_term_shell_desc, PREF_TEXT_TERM_SHELL, CTL_SHELL },
     { SET_PAGE_TERMINAL, TR_settings_group_layout, TR_settings_term_place, TR_settings_term_place_desc, PREF_TERM_PLACE, CTL_SEGMENTED },
+    { SET_PAGE_TERMINAL, TR_settings_group_programs, TR_settings_term_titles, TR_settings_term_titles_desc, PREF_TERM_TITLES, CTL_SWITCH },
+    { SET_PAGE_TERMINAL, TR_settings_group_programs, TR_settings_term_notify, TR_settings_term_notify_desc, PREF_TERM_NOTIFY, CTL_SWITCH },
     { SET_PAGE_GIT, TR_settings_group_diff, TR_settings_diff_inline, TR_settings_diff_inline_desc, PREF_DIFF_INLINE, CTL_SWITCH },
     { SET_PAGE_GIT, TR_settings_group_worktrees, TR_settings_wt_start, TR_settings_wt_start_desc, PREF_WT_START, CTL_SEGMENTED },
     { SET_PAGE_GIT, TR_settings_group_worktrees, TR_settings_wt_clean, TR_settings_wt_clean_desc, PREF_WT_CLEAN_DAYS, CTL_STEPPER },
@@ -440,6 +445,7 @@ static void build_row(cui_ctx *ui, int i) {
     if (r->control == CTL_THEME_LIGHT || r->control == CTL_THEME_DARK) { theme_row(ui, r, r->control == CTL_THEME_DARK); V.rows_built++; return; }
     if (r->control == CTL_THEME_FILES) { theme_files_row(ui, r); V.rows_built++; return; }
     if (r->control == CTL_TEXT) { text_row(ui, r); V.rows_built++; return; }
+    if (r->control == CTL_SHELL) { shell_row(ui, r); V.rows_built++; return; }
     const ui_pref_def *d = ui_pref_info(r->pref);
     char id[32];
     yc_snprintf(id, sizeof id, "set-%s", d->key);
@@ -488,6 +494,59 @@ static void text_row(cui_ctx *ui, const row_def *r) {
         if ((f & CUI_SUBMITTED) || (f & CUI_BLURRED)) { editing[k] = false; if (strcmp(buf[k], ui_pref_text(k))) ui_pref_set_text(k, buf[k]); }
     }
     if (kit_setting_end(ui)) { ui_pref_set_text(k, NULL); editing[k] = false; }
+}
+
+/* the terminal's shell: a field with the one chosen (or the default, named), its menu the shells installed (RK_SHELLS:
+ * the default first) and a field for any other (a path, or a name on the PATH; Return takes it). New terminals use it;
+ * the ones open keep theirs. */
+static const char *base_name(const char *path) {
+    const char *b = path;
+    for (const char *c = path; *c; c++) if (*c == '/' || *c == '\\') b = c + 1;
+    return b;
+}
+
+static void shell_row(cui_ctx *ui, const row_def *r) {
+    static char custom[1024];
+    bool close = false;
+    const char *cur = ui_pref_text(PREF_TEXT_TERM_SHELL);
+    const ui_res *res = ui_res_use(ui_rkey(RK_SHELLS, 0), YC_PRIO_VISIBLE);
+    const char *list = res && res->blob ? res->blob : "";
+    char def[512] = "";
+    size_t dl = strcspn(list, "\n");
+    if (dl < sizeof def) { memcpy(def, list, dl); def[dl] = 0; }
+    char label[600];
+    if (cur[0]) yc_snprintf(label, sizeof label, "%s", cur);
+    else if (def[0]) TRF(label, sizeof label, settings_term_shell_default, TS("name", base_name(def)));
+    else yc_snprintf(label, sizeof label, "%s", TR(settings_term_shell_default_plain));
+    kit_setting_begin_ex(ui, "set-term-shell", yc_tr(r->label), &(kit_setting_opts){ .description = yc_tr(r->desc), .reset = cur[0] != 0 });
+    cui_box(ui, .width = CUI_PX(FONT_FIELD_W)) {
+        kit_select_field(ui, "shell", label) {
+            cui_box(ui, .width = CUI_FILL, .pad_left = 4, .pad_right = 4, .pad_bottom = 4) {
+                int f = kit_input(ui, "shell-custom", custom, sizeof custom, .framed = true, .placeholder = TR(settings_term_shell_custom));
+                if ((f & CUI_SUBMITTED) && custom[0]) { ui_pref_set_text(PREF_TEXT_TERM_SHELL, custom); custom[0] = 0; close = true; }
+            }
+            if (kit_menu_item(ui, label[0] && !cur[0] ? label : TR(settings_term_shell_default_plain), .checked = !cur[0])) ui_pref_set_text(PREF_TEXT_TERM_SHELL, NULL);
+            bool cur_listed = !cur[0];
+            int i = 0;
+            for (const char *p = list + dl + (list[dl] == '\n'); *p && i < 24; i++) {   /* the others (the default is above) */
+                size_t n = strcspn(p, "\n");
+                char path[512];
+                if (n < sizeof path) {
+                    memcpy(path, p, n);
+                    path[n] = 0;
+                    bool on = !strcmp(path, cur);
+                    cur_listed |= on;
+                    cui_push_id_int(ui, i);
+                    if (kit_menu_item(ui, path, .checked = on)) ui_pref_set_text(PREF_TEXT_TERM_SHELL, path);
+                    cui_pop_id(ui);
+                }
+                p += n + (p[n] == '\n');
+            }
+            if (!cur_listed) kit_menu_item(ui, cur, .checked = true);   /* typed: shown as the one in use */
+        }
+        if (close) cui_popover_close(ui, "shell-menu");   /* (kit_select_field's menu: its id and "-menu") */
+    }
+    if (kit_setting_end(ui)) ui_pref_set_text(PREF_TEXT_TERM_SHELL, NULL);
 }
 
 /* the table's rows of `page`, a section for each run of one section title */

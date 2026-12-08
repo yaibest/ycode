@@ -479,6 +479,12 @@ run "terminal: wide cursor and IME composition"   YCODE_SELFTEST_REUSE=1 YCODE_S
     YCODE_SELFTEST_TERM_CMD="clear; printf '\\033[48;5;60m> 现在 gitlab 的分支\\033[0m\\n\\033[4m下划线中文\\033[0m\\n中文\\b\\b'; sleep 20"$'\r'
 grep -q "selftest: term ime cursor_cells=2" <<<"$LAST" || { echo "FAIL  terminal: the cursor on a wide character covers two cells"; grep "term ime" <<<"$LAST"; fail=1; }
 grep -q "selftest: term ime preedit_cols=6 cursor_cells=0" <<<"$LAST" || { echo "FAIL  terminal: the composition drawn at the cursor"; grep "term ime" <<<"$LAST"; fail=1; }
+# the shell chosen in the settings (terminal.shell) runs; a program's title (OSC 2) names the tab, its notification
+# (OSC 9) goes to the system (the window is hidden: nobody looks), the bell is counted
+run "terminal: chosen shell, title and notification"   YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FOCUS=1 YCODE_SELFTEST_TERM=1 YCODE_SELFTEST_TERM_TITLE=1 \
+    YCODE_SELFTEST_TERM_SHELL=/bin/sh YCODE_SELFTEST_TERM_CMD="printf '\\033]2;build: ycode\\007\\007\\033]9;tests done\\007'; printf 'S=%s\\n' \"\$0\""$'\r'
+grep -q "selftest: term title=\[build: ycode\] titles=[1-9][0-9]* bells=[1-9][0-9]* notes=1 posted=1 post_id=term-.* post_title=\[build: ycode\] shell_ok=1" <<<"$LAST" \
+    || { echo "FAIL  terminal: chosen shell, title, bell and notification"; grep "term title" <<<"$LAST"; fail=1; }
 # the wheel over a program that handles scrolling goes to it (its tty echoes what came): wheel buttons to one that
 # tracks the mouse, arrow keys to a full-screen one (alternate scroll); in the shell it scrolls the history (sent=0)
 run "terminal: the wheel to a mouse-tracking program"   YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FOCUS=1 YCODE_SELFTEST_TERM=1 YCODE_SELFTEST_TERM_WHEEL=1 \

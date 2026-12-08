@@ -236,6 +236,31 @@ static bool inside(const char *rel) {
     return true;
 }
 
+/* RK_SHELLS: the shells installed, a full path a line, the default first (os/pty.h; the settings' Terminal page) */
+char *yc_res_shells(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
+    (void)root; (void)key; (void)extra; (void)err;
+    char *s = yc_pty_shells();
+    *n = strlen(s);
+    return s;
+}
+
+/* The setting terminal.shell for an interactive terminal: a full path, ~ for the home, or a name looked up on the PATH.
+ * NULL: not set, or not found (told, and the default runs instead). Run configurations always run in the default. */
+static char *chosen_shell(void) {
+    char want[1024];
+    if (!yc_setting_str("terminal.shell", want, sizeof want)) return NULL;
+    const char *home = yc_home_dir();
+    char *full = want[0] == '~' && (want[1] == '/' || want[1] == '\\' || !want[1]) && home ? yc_printf("%s%s", home, want + 1) : yc_strdup(want);
+    char *found = yc_env_which(full);   /* a path: as it is when it exists; a name: on the PATH */
+    if (!found) {
+        char *msg = yc_t("core-shell-missing", want, NULL);
+        yc_toast(msg, 2);
+        free(msg);
+    }
+    free(full);
+    return found;
+}
+
 void yc_term_open(int64_t root, int slot, int cols, int rows, int gen, uint64_t from, const char *command, const char *cwd, const char *env) {
     if (!slot_ok(slot) || !yc_root_in_use(root)) return;   /* only a project's folder or a thread's worktree */
     const char *folder = yc_root_path(root);
@@ -263,7 +288,10 @@ void yc_term_open(int64_t root, int slot, int cols, int rows, int gen, uint64_t 
         if (strchr(p, '=') && p[0] != '=') extra[n++] = p;
         p = e ? e + 1 : p + strlen(p);
     }
-    h->pty[slot] = yc_pty_open(&CORE.loop, dir, yc_env_list(), n ? extra : NULL, command && *command ? command : NULL, cols, rows, &HANDLERS, r, &err);
+    bool run = command && *command;
+    char *shell = run ? NULL : chosen_shell();
+    h->pty[slot] = yc_pty_open(&CORE.loop, dir, yc_env_list(), n ? extra : NULL, shell, run ? command : NULL, cols, rows, &HANDLERS, r, &err);
+    free(shell);
     free(dir);
     free(envs);
     if (!h->pty[slot]) {

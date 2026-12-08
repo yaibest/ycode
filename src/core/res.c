@@ -69,6 +69,7 @@ static const provider PROVIDERS[] = {
     { RK_COMMIT, YC_LANE_GIT, true, yc_res_commit, NULL, WATCH_NONE, ID_ROOT, 0 },
     { RK_CONFLICTS, YC_LANE_IO, false, yc_res_conflicts, NULL, WATCH_PARENT, ID_ROOT, 0 },
     { RK_THEMES, YC_LANE_IO, false, yc_res_themes, NULL, WATCH_NONE, ID_NONE, 0 },
+    { RK_SHELLS, YC_LANE_IO, true, yc_res_shells, NULL, WATCH_NONE, ID_NONE, 0 },   /* the PATH looked through */
     { RK_STASHES, YC_LANE_GIT, true, yc_res_stashes, NULL, WATCH_ROOT, ID_ROOT, 1000 },   /* F7's stash (git/history.c) */
     { RK_BLAME, YC_LANE_GIT, true, yc_res_blame, NULL, WATCH_PARENT_GIT, ID_ROOT, 1000 },   /* the current line's blame (git/history.c) */
     { RK_WTCAN, YC_LANE_GIT, true, yc_res_wtcan, NULL, WATCH_NONE, ID_ROOT, 0 },   /* worktree step 3 (git/worktree.c) */

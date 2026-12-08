@@ -33,4 +33,10 @@ void test_utf8cut(void) {
     CHECK(!strcmp(w, "\xe4\xb8\x80x"));
     CHECK(yc_snprintf(b, sizeof b, "%d", 42) == 2 && !strcmp(b, "42"));
     CHECK(yc_snprintf(NULL, 0, "%s", t) == 62);
+    /* yc_clean_line: a terminal title as one line: controls as spaces, cut at a character by max and by cap */
+    char l[8];
+    CHECK(yc_clean_line(l, sizeof l, "a\tb\x1b\x7f", 5, 100) == 5 && !strcmp(l, "a b  "));
+    CHECK(yc_clean_line(l, sizeof l, "\xe4\xb8\x80\xe4\xba\x8c\xe4\xb8\x89", 9, 100) == 6 && !strcmp(l, "\xe4\xb8\x80\xe4\xba\x8c"));   /* cap 8: two */
+    CHECK(yc_clean_line(l, sizeof l, "\xe4\xb8\x80\xe4\xba\x8c", 6, 4) == 3);   /* max 4: one */
+    CHECK(yc_clean_line(l, sizeof l, NULL, 5, 100) == 0 && !l[0]);
 }

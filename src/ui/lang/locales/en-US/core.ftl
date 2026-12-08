@@ -24,6 +24,7 @@ core-protocol = The window and the core do not speak the same protocol.
 core-db-failed = Could not open the database.
 core-shell-failed = Could not start a shell.
 core-shell-limit = Too many folders have terminals open. Close the terminals of another project first.
+core-shell-missing = The shell { $a } was not found; the default one runs instead. Change it in Settings → Terminal.
 core-run-unknown-key = Unknown key "{ $a }" in .ycode/run.json.
 core-run-duplicate = Two configurations are named "{ $a }".
 core-start-failed = Could not start { $a }: { $b }

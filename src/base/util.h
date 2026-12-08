@@ -19,6 +19,9 @@ char *yc_printf(const char *fmt, ...);
 #endif
 size_t yc_utf8_cut(const char *s, size_t len, size_t max);   /* at most max of s's len bytes, ending at a character */
 size_t yc_utf8_ceil(const char *s, size_t len, size_t at);   /* at, or past it to where the next character starts */
+/* a program's words (a terminal title, a notification) as one line in out (cap bytes, NUL ended): at most max of in's len
+ * bytes, cut at a character; control characters (C0, DEL) as spaces. The length written. */
+size_t yc_clean_line(char *out, size_t cap, const char *in, size_t len, size_t max);
 size_t yc_utf8_trim(const char *s, size_t len);   /* len without an unfinished character at the end */
 /* snprintf, and an unfinished character at the end of what was written (the buffer full, or a "%.*s" cut short) taken
  * off. Returns snprintf's count, or the shorter length when one was taken off and the output fitted (so `w += ` holds) */
