@@ -60,7 +60,7 @@
 - 一个子目录只放一个领域的代码。一个文件超过 2000 行左右时按职责拆开。
 - 生成的文件不手改，改源头后重新生成：`syntax/lang_table.c`、`ui/look/filekinds_table.c`、`ui/look/brandicons_table.c`、`ui/lang/tr_table.c`、`ui/lang/tr_ids.h`、`THIRD-PARTY-LICENSES.txt`（生成脚本见 `docs/structure.md`）。
 - `third_party/cui`：UI 库，vendored 在这里并直接改源码（不用补丁序列）。**修改前先读并遵守 `third_party/cui/CLAUDE.md`**；每加一项改动同步更新 `third_party/cui/README.ycode.md`。
-- `research/`（进版本管理；只有 `winc-ref/`、`syntax-compare/` 这类大的参考图和生成物不进）：设计和调研报告，本地 HTML。整理后的设计在 `docs/design/`，分批的计划在 `docs/plans/`，两者和报告不一致时以 `docs/design/` 为准。动到对应领域前先读：总体设计 `ycode-ade-设计.html`；异步资源、调度、流控、远程就绪 `ycode-异步资源设计.html`；core 拆成独立进程 `ycode-core拆分设计.html`；界面形态（A、C 布局）`ycode-界面形态.html`；root 和会话草稿 `ycode-root与会话草稿设计.html`；对话页和 agent 能力 `ycode-对话页优化设计.html`；多账号多供应商 `ycode-多账号与多供应商设计.html`；竞品差距和补齐顺序 `ycode-竞品差距与借鉴.html`；问题清单 `ycode-问题清单与方案.html`；远程（SSH、libnpf、平台）`ycode-远程设计.html`。
+- `research/`（不进版本管理，只在本地）：设计和调研报告，本地 HTML。整理后的设计在 `docs/design/`，分批的计划在 `docs/plans/`，两者和报告不一致时以 `docs/design/` 为准。动到对应领域前先读：总体设计 `ycode-ade-设计.html`；异步资源、调度、流控、远程就绪 `ycode-异步资源设计.html`；core 拆成独立进程 `ycode-core拆分设计.html`；界面形态（A、C 布局）`ycode-界面形态.html`；root 和会话草稿 `ycode-root与会话草稿设计.html`；对话页和 agent 能力 `ycode-对话页优化设计.html`；多账号多供应商 `ycode-多账号与多供应商设计.html`；竞品差距和补齐顺序 `ycode-竞品差距与借鉴.html`；问题清单 `ycode-问题清单与方案.html`；远程（SSH、libnpf、平台）`ycode-远程设计.html`。
 - 根目录只放构建入口和文档。构建输出在 `build*/`，本地草稿在 `tmp/`，两者都不进版本管理。
 
 ## 架构不变量
