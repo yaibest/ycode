@@ -598,6 +598,8 @@ static void on_timer(uv_timer_t *h) {
 
 void yc_usage_start(void) {
     if (U.inited || !CORE.data_dir) return;
+    const char *st = getenv("YCODE_SELFTEST"), *home = getenv("YCODE_IMPORT_HOME");
+    if (st && *st && !(home && *home)) return;   /* a self test reads the person's session files never: only a home of its own */
     U.inited = true;
     U.db = yc_usage_db_path(CORE.data_dir);
     uv_timer_init(&CORE.loop, &U.timer);

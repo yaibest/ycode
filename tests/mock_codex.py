@@ -312,7 +312,12 @@ for line in sys.stdin:
         time.sleep(1.5)
         note("mcpServer/oauthLogin/completed", {"name": name, "success": True, "loginId": "l1"})
     elif method == "account/rateLimits/read":   # F11: the whole snapshot, asked when the thread opens
-        send({"id": rid, "result": {"rateLimits": snapshot(12)}})
+        if os.environ.get("YCODE_QUOTA_RUN") == "1" and os.environ.get("MOCK_CLI_QUOTA") != "1":   # batch 13: ycode's own question,
+            send({"id": rid, "error": {"code": -32600, "message": "chatgpt authentication required to read rate limits"}})   # outside the quota test
+        else:
+            rl = snapshot(12)
+            rl["planType"] = "plus"
+            send({"id": rid, "result": {"rateLimits": rl}})
     elif method == "turn/steer":   # into the running turn when its id is the one expected, else refused (as codex 0.172)
         p = msg.get("params", {})
         if ACTIVE.get("id") and ACTIVE["id"] == p.get("expectedTurnId"):

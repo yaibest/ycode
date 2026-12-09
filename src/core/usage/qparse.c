@@ -434,6 +434,135 @@ char *yc_quota_parse(int kind, const char *body, size_t n, const char *body2, si
     return out_end(&o, ok);
 }
 
+/* Claude Code's get_usage: rate_limits.limits [{kind, percent(_precise), resets_at, scope.model.display_name}], else the
+ * older five_hour / seven_day / seven_day_opus / seven_day_sonnet {utilization, resets_at}; subscription_type; spend */
+static bool from_claude(out *o, yyjson_val *r, char **why) {
+    yyjson_val *sess = yyjson_obj_get(r, "session"), *rl = yyjson_obj_get(r, "rate_limits");
+    if (num_of(yyjson_obj_get(sess, "total_cost_usd")) > 0) { why_text(why, "spent: get_usage cost money", 27); return false; }
+    yyjson_val *avail = yyjson_obj_get(r, "rate_limits_available");
+    if (yyjson_is_bool(avail) && !yyjson_get_bool(avail)) { why_text(why, "api: no plan's limits (an API key or another provider)", 55); return false; }
+    if (!yyjson_is_obj(rl)) return false;
+    if (str_of(r, "subscription_type")) yyjson_mut_obj_add_strcpy(o->d, o->root, "plan", str_of(r, "subscription_type"));
+    yyjson_val *limits = yyjson_obj_get(rl, "limits"), *l;
+    size_t i, n;
+    if (yyjson_is_arr(limits) && yyjson_arr_size(limits)) {
+        yyjson_arr_foreach(limits, i, n, l) {
+            const char *kind = str_of(l, "kind"), *model = str_of(yyjson_obj_get(yyjson_obj_get(l, "scope"), "model"), "display_name");
+            double pct = num_of(yyjson_obj_get(l, "percent_precise"));
+            if (pct < 0) pct = num_of(yyjson_obj_get(l, "percent"));
+            char name[96];
+            if (kind && !strcmp(kind, "session")) yc_snprintf(name, sizeof name, "5h");
+            else if (kind && !strcmp(kind, "weekly_all")) yc_snprintf(name, sizeof name, "week");
+            else if (model) yc_snprintf(name, sizeof name, "week %s", model);
+            else yc_snprintf(name, sizeof name, "%s", kind ? kind : "limit");
+            put_window(o, name, pct, -1, -1, NULL, time_of(yyjson_obj_get(l, "resets_at")));
+        }
+    } else {
+        static const struct { const char *key, *name; } W[] = { { "five_hour", "5h" }, { "seven_day", "week" }, { "seven_day_opus", "week Opus" }, { "seven_day_sonnet", "week Sonnet" } };
+        for (size_t k = 0; k < sizeof W / sizeof W[0]; k++) {
+            yyjson_val *w = yyjson_obj_get(rl, W[k].key);
+            if (yyjson_is_obj(w)) put_window(o, W[k].name, num_of(yyjson_obj_get(w, "utilization")), -1, -1, NULL, time_of(yyjson_obj_get(w, "resets_at")));
+        }
+    }
+    yyjson_val *spend = yyjson_obj_get(rl, "spend");   /* the extra usage beyond the plan, when it is on */
+    if (yyjson_get_bool(yyjson_obj_get(spend, "enabled"))) {
+        yyjson_val *used = yyjson_obj_get(spend, "used"), *lim = yyjson_obj_get(spend, "limit");
+        double ex = num_of(yyjson_obj_get(used, "exponent"));
+        double scale = 1;
+        for (int k = 0; k < (int)ex && k < 6; k++) scale *= 10;
+        double u = num_of(yyjson_obj_get(used, "amount_minor")), cap = num_of(yyjson_obj_get(lim, "amount_minor"));
+        if (u >= 0) put_window(o, "extra", -1, u / scale, cap > 0 ? cap / scale : -1, str_of(used, "currency") ? str_of(used, "currency") : "USD", 0);
+    }
+    return true;
+}
+
+/* codex app-server's account/rateLimits/read: {rateLimits: {primary, secondary: {usedPercent, windowDurationMins, resetsAt}, planType}} */
+static bool from_codex(out *o, yyjson_val *r) {
+    yyjson_val *rl = yyjson_obj_get(r, "rateLimits");
+    if (!yyjson_is_obj(rl)) rl = r;
+    static const char *const SIDES[] = { "primary", "secondary" };
+    bool any = false;
+    for (int k = 0; k < 2; k++) {
+        yyjson_val *w = yyjson_obj_get(rl, SIDES[k]);
+        if (!yyjson_is_obj(w)) continue;
+        int mins = int_of(yyjson_obj_get(w, "windowDurationMins"));
+        char name[24];
+        if (mins == 10080) yc_snprintf(name, sizeof name, "week");
+        else if (mins == 300) yc_snprintf(name, sizeof name, "5h");
+        else if (mins >= 1440 && mins % 1440 == 0) yc_snprintf(name, sizeof name, "%dd", mins / 1440);
+        else if (mins >= 60) yc_snprintf(name, sizeof name, "%dh", mins / 60);
+        else yc_snprintf(name, sizeof name, "%s", SIDES[k]);
+        put_window(o, name, num_of(yyjson_obj_get(w, "usedPercent")), -1, -1, NULL, time_of(yyjson_obj_get(w, "resetsAt")));
+        any = true;
+    }
+    const char *plan = str_of(rl, "planType") ? str_of(rl, "planType") : str_of(r, "planType");
+    if (plan) yyjson_mut_obj_add_strcpy(o->d, o->root, "plan", plan);
+    return any || yyjson_is_obj(yyjson_obj_get(r, "rateLimits"));
+}
+
+/* agy's /usage: command.data.groups [{name, buckets [{window: 5h|weekly, remaining_fraction, reset_time}]}]; its own
+ * answer, not a turn (num_turns 0, no tokens): else "spent:" */
+static bool from_agy(out *o, yyjson_val *r, char **why) {
+    yyjson_val *u = yyjson_obj_get(r, "usage");
+    if (num_of(yyjson_obj_get(r, "num_turns")) > 0 || num_of(yyjson_obj_get(u, "total_tokens")) > 0) { why_text(why, "spent: /usage made a turn", 25); return false; }
+    yyjson_val *groups = yyjson_obj_get(yyjson_obj_get(yyjson_obj_get(r, "command"), "data"), "groups"), *g, *b;
+    if (!yyjson_is_arr(groups)) return false;
+    size_t i, n, j, m;
+    yyjson_arr_foreach(groups, i, n, g) {
+        const char *gname = str_of(g, "name");
+        yyjson_arr_foreach(yyjson_obj_get(g, "buckets"), j, m, b) {
+            const char *win = str_of(b, "window");
+            double left = num_of(yyjson_obj_get(b, "remaining_fraction"));
+            if (left < 0) continue;
+            long long resets = time_of(yyjson_obj_get(b, "reset_time"));
+            if (resets < 86400) resets = 0;   /* 1970: never used, no reset */
+            char name[160];
+            yc_snprintf(name, sizeof name, "%s%s%s", win && !strcmp(win, "weekly") ? "week" : win ? win : "limit", gname ? " " : "", gname ? gname : "");
+            put_window(o, name, (1 - (left > 1 ? 1 : left)) * 100, -1, -1, NULL, resets);
+        }
+    }
+    return true;
+}
+
+/* omp's usage --json: reports [{provider, limits [{label, window {id, resetsAt (ms)}, amount {usedFraction, used, limit, unit}}],
+ * metadata.planType}]: each of its accounts */
+static bool from_omp(out *o, yyjson_val *r) {
+    yyjson_val *reports = yyjson_obj_get(r, "reports"), *rep, *l;
+    if (!yyjson_is_arr(reports)) return false;
+    size_t i, n, j, m;
+    char plans[160] = "";
+    yyjson_arr_foreach(reports, i, n, rep) {
+        const char *prov = str_of(rep, "provider"), *plan = str_of(yyjson_obj_get(rep, "metadata"), "planType");
+        if (plan && strlen(plans) + strlen(plan) + 8 < sizeof plans) yc_snprintf(plans + strlen(plans), sizeof plans - strlen(plans), "%s%s", plans[0] ? ", " : "", plan);
+        yyjson_arr_foreach(yyjson_obj_get(rep, "limits"), j, m, l) {
+            yyjson_val *w = yyjson_obj_get(l, "window"), *amt = yyjson_obj_get(l, "amount");
+            const char *wid = str_of(w, "id"), *label = str_of(l, "label");
+            double frac = num_of(yyjson_obj_get(amt, "usedFraction"));
+            char name[160];
+            yc_snprintf(name, sizeof name, "%s %s", wid && !strcmp(wid, "7d") ? "week" : wid ? wid : label ? label : "limit", prov ? prov : "");
+            put_window(o, name, frac >= 0 ? frac * 100 : -1, -1, -1, NULL, time_of(yyjson_obj_get(w, "resetsAt")));
+        }
+    }
+    if (plans[0]) yyjson_mut_obj_add_strcpy(o->d, o->root, "plan", plans);
+    return true;
+}
+
+char *yc_quota_from_cli(int cli, const char *text, size_t n, char **why) {
+    if (why) *why = NULL;
+    yyjson_doc *d = text ? yyjson_read(text, n, 0) : NULL;
+    yyjson_val *r = yyjson_doc_get_root(d);
+    if (!yyjson_is_obj(r)) { yyjson_doc_free(d); if (why && !*why) why_text(why, "not JSON", 8); return NULL; }
+    out o;
+    out_begin(&o, YC_Q_NONE);
+    yyjson_mut_obj_remove_key(o.root, "kind");
+    yyjson_mut_obj_add_str(o.d, o.root, "kind", cli == YC_QCLI_CLAUDE ? "claude" : cli == YC_QCLI_CODEX ? "codex" : cli == YC_QCLI_AGY ? "agy" : "omp");
+    bool ok = cli == YC_QCLI_CLAUDE ? from_claude(&o, r, why) : cli == YC_QCLI_CODEX ? from_codex(&o, r) : cli == YC_QCLI_AGY ? from_agy(&o, r, why)
+            : cli == YC_QCLI_OMP ? from_omp(&o, r) : false;
+    yyjson_doc_free(d);
+    if (!ok && why && !*why) why_text(why, "the answer is not in the shape expected", 39);
+    return out_end(&o, ok);
+}
+
 char *yc_quota_from_limits(const char *limits_json) {
     yyjson_doc *d = limits_json ? yyjson_read(limits_json, strlen(limits_json), 0) : NULL;
     yyjson_val *arr = yyjson_doc_get_root(d), *w;

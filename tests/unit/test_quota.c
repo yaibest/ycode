@@ -119,6 +119,42 @@ void test_quota(void) {
     CHECK(!yc_quota_parse(YC_Q_DEEPSEEK, "{\"error\":{\"message\":\"Authentication Fails\"}}", 44, NULL, 0, 401, NULL, &why) && why && strstr(why, "Authentication"));
     free(why);
     CHECK(!parse(YC_Q_DEEPSEEK, "<html>", NULL, 502, NULL) && !parse(YC_Q_DEEPSEEK, NULL, NULL, 200, NULL));
+    /* the CLIs' own answers (step 4) */
+    char *w = NULL;
+    const char *cl = "{\"session\":{\"total_cost_usd\":0},\"subscription_type\":\"max\",\"rate_limits_available\":true,\"rate_limits\":{"
+                                "\"limits\":[{\"kind\":\"session\",\"percent_precise\":23.9,\"resets_at\":\"2100-01-01T00:00:00+00:00\"},{\"kind\":\"weekly_all\",\"percent\":10},"
+                                "{\"kind\":\"weekly_scoped\",\"percent\":3,\"scope\":{\"model\":{\"display_name\":\"Fable\"}}}]}}";
+    char *c = yc_quota_from_cli(YC_QCLI_CLAUDE, cl, strlen(cl), &w);
+    d = c ? yyjson_read(c, strlen(c), 0) : NULL;
+    CHECK(d && named(yyjson_doc_get_root(d), "plan", "max") && named(win(d, 0), "name", "5h") && num(win(d, 0), "used_pct") > 23.8 && named(win(d, 2), "name", "week Fable"));
+    yyjson_doc_free(d); free(c); free(w); w = NULL;
+    const char *api = "{\"session\":{},\"rate_limits_available\":false,\"rate_limits\":null}";
+    CHECK(!yc_quota_from_cli(YC_QCLI_CLAUDE, api, strlen(api), &w) && w && !strncmp(w, "api:", 4));
+    free(w); w = NULL;
+    const char *paid = "{\"session\":{\"total_cost_usd\":0.2},\"rate_limits\":{}}";
+    CHECK(!yc_quota_from_cli(YC_QCLI_CLAUDE, paid, strlen(paid), &w) && w && !strncmp(w, "spent:", 6));
+    free(w); w = NULL;
+    const char *cx = "{\"rateLimits\":{\"primary\":{\"usedPercent\":12,\"windowDurationMins\":300,\"resetsAt\":4102444800},\"secondary\":{\"usedPercent\":81,\"windowDurationMins\":10080},\"planType\":\"plus\"}}";
+    c = yc_quota_from_cli(YC_QCLI_CODEX, cx, strlen(cx), &w);
+    d = c ? yyjson_read(c, strlen(c), 0) : NULL;
+    CHECK(d && named(win(d, 0), "name", "5h") && named(win(d, 1), "name", "week") && num(win(d, 1), "used_pct") == 81 && named(yyjson_doc_get_root(d), "plan", "plus"));
+    yyjson_doc_free(d); free(c); free(w); w = NULL;
+    const char *agy = "{\"num_turns\":0,\"usage\":{\"total_tokens\":0},\"command\":{\"name\":\"usage\",\"data\":{\"groups\":[{\"name\":\"Gemini Models\",\"buckets\":["
+                      "{\"window\":\"weekly\",\"remaining_fraction\":0.86,\"reset_time\":\"2100-01-07T12:00:00Z\"},{\"window\":\"5h\",\"remaining_fraction\":1,\"reset_time\":\"1970-01-01T00:00:00Z\"}]}]}}}";
+    c = yc_quota_from_cli(YC_QCLI_AGY, agy, strlen(agy), &w);
+    d = c ? yyjson_read(c, strlen(c), 0) : NULL;
+    CHECK(d && yyjson_arr_size(yyjson_obj_get(yyjson_doc_get_root(d), "windows")) == 2);
+    CHECK(d && named(win(d, 0), "name", "week Gemini Models") && num(win(d, 0), "used_pct") > 13.9 && num(win(d, 0), "used_pct") < 14.1 && num(win(d, 1), "resets") == 0);
+    yyjson_doc_free(d); free(c); free(w); w = NULL;
+    const char *turned = "{\"num_turns\":1,\"command\":{\"data\":{\"groups\":[]}}}";
+    CHECK(!yc_quota_from_cli(YC_QCLI_AGY, turned, strlen(turned), &w) && w && !strncmp(w, "spent:", 6));
+    free(w); w = NULL;
+    const char *omp = "{\"reports\":[{\"provider\":\"openai-codex\",\"limits\":[{\"label\":\"5 hours\",\"window\":{\"id\":\"5h\",\"resetsAt\":4102444800000},"
+                      "\"amount\":{\"usedFraction\":0.25}}],\"metadata\":{\"planType\":\"plus\"}}]}";
+    c = yc_quota_from_cli(YC_QCLI_OMP, omp, strlen(omp), &w);
+    d = c ? yyjson_read(c, strlen(c), 0) : NULL;
+    CHECK(d && named(win(d, 0), "name", "5h openai-codex") && num(win(d, 0), "used_pct") == 25 && num(win(d, 0), "resets") == 4102444800LL);
+    yyjson_doc_free(d); free(c); free(w); w = NULL;
     /* a session's own report */
     char *s = yc_quota_from_limits("[{\"name\":\"5h\",\"used\":34,\"resets\":1796700000},{\"name\":\"week\",\"used\":77}]");
     d = s ? yyjson_read(s, strlen(s), 0) : NULL;

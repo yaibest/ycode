@@ -1158,6 +1158,7 @@ else echo "FAIL  settings: usage page"; grep "selftest: usage\|Sanitizer\|ERROR\
 # figures, bars, calendar and ranking, then a year by project (forty, in a list that scrolls); nothing wider than the
 # page, in a small window too (shots usage-stats, usage-stats-bottom, usage-stats-year)
 rm -rf "$WORK/usagehome" && "$PY" -I "$ROOT/tests/usage_logs.py" "$WORK/usagehome" > /dev/null
+rm -f "$WORK/data"/usage.db*   # (only the test's home in it)
 for win in "" 900x700; do
     out=$(env ${win:+YCODE_WINDOW=$win} YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots${win:+-$win}" YCODE_SELFTEST_REUSE=1 \
           YCODE_IMPORT_HOME="$WORK/usagehome" YCODE_USAGE_DELAY_MS=100 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_USAGESTATS=1 "$BIN" 2>&1)
@@ -1583,9 +1584,30 @@ PYEOF
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_QUOTA=1 "$BIN" 2>&1)
 kill "$api_pid" 2>/dev/null; wait "$api_pid" 2>/dev/null
-if grep -q "selftest: quota agents=[6-9] windows=[6-9] balances=[2-9] auth=1 busy=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+if grep -qE "selftest: quota agents=([6-9]|[1-9][0-9]) windows=[6-9] balances=[2-9] auth=1 busy=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    quotas: GLM, a relay found, sub2api, a mapping of its own; a refused key, a busy API"
 else echo "FAIL  quotas"; grep "selftest: quota\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+# batch 13 step 4: the CLIs' own accounts asked their own way (the mocks answer with MOCK_CLI_QUOTA): Claude's get_usage,
+# Codex's rateLimits/read, agy's /usage, omp's usage --json (pretty printed); an agy answering with a turn refused (shot usage-quota-cli)
+fresh
+run "base for the CLIs' quotas"
+"$PY" -I - "$WORK/data/agents.json" "$PY" "$ROOTW" <<'PYEOF'
+import json, sys
+path, py, root = sys.argv[1], sys.argv[2], sys.argv[3]
+a = json.load(open(path))
+for e in a:   # the mocks of Claude Code and Codex asked too (a self test asks only the ones that say so)
+    if e.get("id") == "mock-claude": e["quota"] = {"cli": "claude"}
+    if e.get("id") == "mock-codex": e["quota"] = {"cli": "codex"}
+a.append({"id": "mock-agy", "name": "Mock agy", "command": py, "args": ["-I", root + "/tests/mock_agy.py", "acp"], "quota": {"cli": "agy"}})
+a.append({"id": "mock-agy-spend", "name": "Mock agy that spends", "command": py, "args": ["-I", root + "/tests/mock_agy.py", "--spend", "acp"], "quota": {"cli": "agy"}})
+a.append({"id": "mock-omp", "name": "Mock omp", "command": py, "args": ["-I", root + "/tests/mock_omp.py", "acp"], "quota": {"cli": "omp"}})
+json.dump(a, open(path, "w"))
+PYEOF
+out=$(env MOCK_CLI_QUOTA=1 YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_QUOTACLI=1 "$BIN" 2>&1)
+if grep -q "selftest: quotacli answered=[4-9] errors=[1-9]" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    quotas: the CLIs asked their own way (Claude, Codex, agy, omp); one that spends refused"
+else echo "FAIL  quotas: the CLIs asked their own way"; grep "selftest: quotacli\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 ls "$WORK/data"/curl-*.cfg >/dev/null 2>&1 && { echo "FAIL  providers: a curl config (with a key) left behind"; fail=1; } || echo "ok    providers: no curl config left behind"
 # the CLIs' logins from the Accounts page (core/agent/login.c) on the mocks: an account folder of mock-claude (claude auth
 # status / login with a code / logout) and one of mock-codex (app-server account/read, login by ChatGPT, device code, key)

@@ -540,6 +540,17 @@ for line in sys.stdin:
                 # J30: as 2.1.319 says skills: one in the folders here (user), one only claude.ai has
                 {"name": "pdf", "description": "Read and write PDF files (user)", "argumentHint": "", "builtin": False},
                 {"name": "synced-skill", "description": "A skill kept on claude.ai (claude.ai sync)", "argumentHint": "", "builtin": False}]})
+        elif sub == "get_usage":   # batch 13 step 4: ycode's plan question (its child, YCODE_QUOTA_RUN): answered as 2.1.319 does
+            if os.environ.get("MOCK_CLI_QUOTA") != "1":   # (only in the quota test: elsewhere the sessions' own reports stay)
+                send({"type": "control_response", "response": {"subtype": "error", "request_id": rid, "error": "get_usage is not supported in this context"}})
+            else:
+                spent = 0.01 if os.environ.get("MOCK_CLI_SPEND") == "1" else 0
+                control_answer(rid, {"session": {"total_cost_usd": spent}, "subscription_type": "max", "rate_limits_available": True,
+                    "rate_limits": {"five_hour": {"utilization": 24, "resets_at": "2100-01-01T00:00:00+00:00"}, "seven_day": {"utilization": 10},
+                        "limits": [{"kind": "session", "percent": 24, "percent_precise": 23.9, "resets_at": "2100-01-01T00:00:00+00:00"},
+                                   {"kind": "weekly_all", "percent": 10, "resets_at": "2100-01-07T00:00:00+00:00"},
+                                   {"kind": "weekly_scoped", "percent": 3, "scope": {"model": {"display_name": "Fable"}}}],
+                        "spend": {"enabled": False}}})
         elif sub == "get_settings":
             control_answer(rid, {"effective": {}, "applied": {"model": "mock-big", "effort": effort}})
         elif sub == "rename_session":   # ycode's rename: kept, said back; what came written down for the test

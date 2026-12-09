@@ -13,6 +13,7 @@
 #include "core/core_internal.h"
 #include "core/usage/usage.h"
 #include "core/usage/qparse.h"
+#include "core/usage/qcli.h"
 #include "core/sched.h"
 #include "core/res.h"
 #include <sqlite3.h>
@@ -28,6 +29,7 @@
 #define QUOTA_SECONDS 25           /* a fetch's deadline (its requests are curl's 20 s each) */
 #define QUOTA_PROFILES 256         /* profiles kept; past it the oldest asked goes */
 #define QUOTA_BODY_MAX (1u << 20)  /* an answer longer than this is not read (yc_run's cap is larger: checked here) */
+#define QUOTA_CLI_MIN 60.0         /* a CLI (a child process) asked at most this often a profile, a session's report or not */
 
 typedef struct qent {
     char *agent;
@@ -38,6 +40,8 @@ typedef struct qent {
     bool busy, again, refused;
     int fails;
     double next_try, last_manual, last_ask;
+    double session_at;   /* a session reported its limits (Claude Code, Codex): newer than the CLI's answer, it is shown */
+    bool queued;         /* a CLI to ask, waiting for room (QCLI_RUNNING): asked as one ends */
     char *err_kind, *err_text;
     struct qent *next;
 } qent;
@@ -46,7 +50,7 @@ static struct {
     qent *list;
     int n;
     bool inited, stopping;
-    uv_timer_t timer;
+    uv_timer_t timer, kick;
     unsigned cfg_seq;
     unsigned long asked, failed;   /* counts (RK_STATS) */
 } Q;
@@ -75,7 +79,9 @@ static qent *find(const char *agent, bool make) {
 
 static char *sig_of(const yc_agent *a) { return yc_printf("%s\x1f%s\x1f%s\x1f%s", a->url ? a->url : "", a->key ? a->key : "", a->quota ? a->quota : "", a->quota_cred ? a->quota_cred : ""); }
 
-static void invalidate(const char *agent) { yc_res_invalidate((yc_rkey){ RK_QUOTA, 0, 0, (char *)agent }); }
+static bool computing;   /* in RK_QUOTA's computation: what it starts shows in the answer it is making, never invalidated
+                          * from inside it (res.c would compute it again, in it: a loop) */
+static void invalidate(const char *agent) { if (!computing) yc_res_invalidate((yc_rkey){ RK_QUOTA, 0, 0, (char *)agent }); }
 
 /* the way for a profile: its own mapping, a way found before, else by its URL */
 static int kind_for(const yc_agent *a, qent *e, char **mapping) {
@@ -212,9 +218,79 @@ static void fetch_after(void *u, bool ran) {
     free(j);
 }
 
-/* ask a profile's API now (when it has one, it is not being asked, and it is not refused or waiting) */
+/* ---- a CLI's own account (step 4: qcli.c) ---- */
+
+static void ask(const yc_agent *a, bool manual);
+
+static void on_kick(uv_timer_t *t) {
+    (void)t;
+    for (qent *q = Q.list; q; q = q->next) {
+        if (!q->queued) continue;
+        const yc_agent *qa = yc_agent_find(q->agent);
+        q->queued = false;
+        if (qa) ask(qa, false);   /* (no room: queued again, asked at the next end) */
+    }
+}
+
+static void cli_done(const char *agent, char *body, const char *kind, char *text) {
+    qent *e = find(agent, true);
+    e->busy = false;
+    free(e->err_kind); free(e->err_text);
+    e->err_kind = e->err_text = NULL;
+    if (body) {
+        free(e->body);
+        e->body = body;
+        e->at = (int64_t)yc_now();
+        e->fails = 0;
+        save_quota(e->agent, e->body, e->at);
+    } else {
+        Q.failed++;
+        e->err_kind = yc_strdup(kind ? kind : "transient");
+        e->err_text = text;
+        text = NULL;
+        bool lasting = kind && (!strcmp(kind, "api") || !strcmp(kind, "spent") || !strcmp(kind, "unsupported"));
+        if (lasting) {
+            e->refused = true;
+            const yc_agent *a = yc_agent_find(agent);
+            if (a) { char *sig = sig_of(a); yc_replace(&e->sig, sig); free(sig); }
+        } else {
+            e->fails++;
+            double wait = 60.0;
+            for (int k = 1; k < e->fails && wait < QUOTA_BACKOFF_MAX; k++) wait *= 2;
+            e->next_try = yc_now() + (wait > QUOTA_BACKOFF_MAX ? QUOTA_BACKOFF_MAX : wait);
+        }
+    }
+    free(text);
+    invalidate(agent);
+    if (!Q.stopping) uv_timer_start(&Q.kick, on_kick, 0, 0);   /* room again: the ones waiting, from the loop (not from here:
+                                                                 * a CLI that fails to start answers at once, and would recurse) */
+}
+
+static void ask_cli(const yc_agent *a, bool manual) {
+    if (yc_qcli_kind(a) == YC_QCLI_NONE) return;
+    qent *e = find(a->id, true);
+    char *sig = sig_of(a);
+    bool changed = !e->sig || strcmp(e->sig, sig);
+    if (changed && e->sig) { e->refused = false; e->fails = 0; e->next_try = 0; }
+    free(sig);
+    double now = yc_now();
+    if (e->busy || (e->refused && !changed)) return;
+    if (!manual && (now < e->next_try || now - e->last_ask < QUOTA_CLI_MIN)) return;
+    if (manual && now - e->last_manual < QUOTA_MANUAL) return;
+    e->busy = true;
+    if (!yc_qcli_ask(a, cli_done)) { e->busy = false; e->queued = true; return; }   /* (no room: asked as one ends. Not invalidated
+                                                                                     * here: RK_QUOTA's computation calls this first, then says "asking") */
+    e->queued = false;
+    e->last_ask = now;
+    if (manual) e->last_manual = now;
+    Q.asked++;
+}
+
+/* ask a profile's API now (when it has one, it is not being asked, and it is not refused or waiting); a CLI's own
+ * account its CLI */
 static void ask(const yc_agent *a, bool manual) {
-    if (!a || !a->url || Q.stopping || !CORE.data_dir) return;
+    if (!a || Q.stopping || !CORE.data_dir) return;
+    if (!a->url) { ask_cli(a, manual); return; }
     qent *e = find(a->id, true);
     char *sig = sig_of(a);
     bool changed = !e->sig || strcmp(e->sig, sig);
@@ -288,27 +364,48 @@ static void add_error(yyjson_mut_doc *d, yyjson_mut_val *o, const char *kind, co
     yyjson_mut_obj_add_val(d, o, "error", er);
 }
 
+static char *quota_now(yc_rkey key, size_t *n);
+
 char *yc_res_quota_now(yc_rkey key, size_t *n, char **err) {
     (void)err;
+    bool was = computing;
+    computing = true;
+    char *s = quota_now(key, n);
+    computing = was;
+    return s;
+}
+
+static char *quota_now(yc_rkey key, size_t *n) {
     const yc_agent *a = key.path ? yc_agent_find(key.path) : NULL;
     if (!a) return NULL;
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *o = NULL;
-    if (!a->url) {   /* a CLI's own account: what its sessions said (Claude Code, Codex); others none yet */
+    if (!a->url) {   /* a CLI's own account: what the CLI says when asked (step 4), else what its sessions said */
+        int cli = yc_qcli_kind(a);
+        bool sessions = a->driver == &YC_DRIVER_CLAUDE || a->driver == &YC_DRIVER_CODEX;
+        qent *e = cli != YC_QCLI_NONE ? find(a->id, true) : NULL;
+        double now = yc_now();
+        if (e && (!e->body || now - (double)e->at > QUOTA_TTL)) ask(a, false);
         const char *said = NULL;
-        if (a->driver == &YC_DRIVER_CLAUDE || a->driver == &YC_DRIVER_CODEX) {
+        if (sessions) {
             char *k = yc_printf("limits:%s", a->id);
             said = yc_agent_opts_of(k);
             free(k);
         }
-        char *body = said ? yc_quota_from_limits(said) : NULL;
+        bool use_cli = e && e->body && (!said || (double)e->at >= e->session_at);
+        char *body = use_cli ? yc_strdup(e->body) : said ? yc_quota_from_limits(said) : NULL;
         yyjson_doc *bd = body ? yyjson_read(body, strlen(body), 0) : NULL;
         o = bd ? yyjson_val_mut_copy(d, yyjson_doc_get_root(bd)) : yyjson_mut_obj(d);
         yyjson_doc_free(bd);
         free(body);
-        yyjson_mut_obj_remove_key(o, "kind");
-        yyjson_mut_obj_add_str(d, o, "source", a->driver == &YC_DRIVER_CLAUDE || a->driver == &YC_DRIVER_CODEX ? "session" : "none");
-        if (!said && (a->driver == &YC_DRIVER_CLAUDE || a->driver == &YC_DRIVER_CODEX)) yyjson_mut_obj_add_bool(d, o, "waiting", true);
+        yyjson_mut_obj_add_str(d, o, "source", use_cli ? "cli" : said ? "session" : cli != YC_QCLI_NONE || sessions ? "cli" : "none");
+        if (use_cli && e->at) yyjson_mut_obj_add_int(d, o, "at", e->at);
+        if (use_cli && e->err_kind) yyjson_mut_obj_add_bool(d, o, "stale", true);
+        if (!use_cli && !said) {
+            if (e && (e->busy || e->queued)) yyjson_mut_obj_add_bool(d, o, "asking", true);
+            else if (!(e && e->err_kind) && sessions) yyjson_mut_obj_add_bool(d, o, "waiting", true);
+        }
+        if (e && e->err_kind && (!said || use_cli)) add_error(d, o, e->err_kind, e->err_text);
     } else {
         qent *e = find(a->id, true);
         double now = yc_now();
@@ -333,7 +430,12 @@ char *yc_res_quota_now(yc_rkey key, size_t *n, char **err) {
 }
 
 /* a session said its limits (yc_ev_limits): its profile's RK_QUOTA again */
-void yc_quota_session_said(const char *agent) { if (agent) invalidate(agent); }
+void yc_quota_session_said(const char *agent) {
+    if (!agent) return;
+    qent *e = find(agent, false);
+    if (e) e->session_at = yc_now();
+    invalidate(agent);
+}
 
 /* CMD_QUOTA: a person asks again (s1 one profile, "" every one a view holds) */
 static void ask_held(const char *path, void *u) { (void)u; ask(yc_agent_find(path), true); }
@@ -346,7 +448,7 @@ static void tick_one(const char *path, void *u) {
     (void)u;
     const yc_agent *a = yc_agent_find(path);
     qent *e = a ? find(a->id, false) : NULL;
-    if (a && a->url && (!e || !e->body || yc_now() - (double)e->at > QUOTA_TTL)) ask(a, false);
+    if (a && (a->url || yc_qcli_kind(a) != YC_QCLI_NONE) && (!e || !e->body || yc_now() - (double)e->at > QUOTA_TTL)) ask(a, false);
 }
 static void on_tick(uv_timer_t *t) { (void)t; yc_res_watched(RK_QUOTA, tick_one, NULL); }
 
@@ -426,6 +528,8 @@ void yc_quota_start(void) {
     Q.inited = true;
     uv_timer_init(&CORE.loop, &Q.timer);
     uv_unref((uv_handle_t *)&Q.timer);
+    uv_timer_init(&CORE.loop, &Q.kick);
+    uv_unref((uv_handle_t *)&Q.kick);
     uv_timer_start(&Q.timer, on_tick, QUOTA_TICK_MS, QUOTA_TICK_MS);
     store_job *j = calloc(1, sizeof *j);
     if (!j) abort();
@@ -438,6 +542,9 @@ void yc_quota_stop(void) {
     Q.stopping = true;
     uv_timer_stop(&Q.timer);
     uv_close((uv_handle_t *)&Q.timer, NULL);
+    uv_timer_stop(&Q.kick);
+    uv_close((uv_handle_t *)&Q.kick, NULL);
+    yc_qcli_stop();
 }
 
 void yc_quota_get_stats(unsigned long *asked, unsigned long *failed, int *profiles) { *asked = Q.asked; *failed = Q.failed; *profiles = Q.n; }

@@ -45,6 +45,16 @@ char *yc_quota_url(int kind, const char *base_url, const char *path, int second)
  * {"fields": {...}, "unit", "scale"} (agents.json). http: the status. */
 char *yc_quota_parse(int kind, const char *body, size_t n, const char *body2, size_t n2, int http, const char *mapping, char **why);
 
+/* A CLI's own answer (step 4, usage.md Q7) into the one shape; NULL and *why: not one, or nothing to show. *why starts
+ * "api:" when the account has no plan's windows (an API key), "spent:" when the CLI spent tokens to answer (its way of
+ * asking is not used again: the guard), else it is a reason for the log.
+ *   claude: get_usage's response (control_response.response.response)
+ *   codex:  account/rateLimits/read's result
+ *   agy:    `agy -p /usage --output-format json`'s output
+ *   omp:    `omp usage --json`'s output */
+enum { YC_QCLI_NONE = 0, YC_QCLI_CLAUDE, YC_QCLI_CODEX, YC_QCLI_AGY, YC_QCLI_OMP };
+char *yc_quota_from_cli(int cli, const char *text, size_t n, char **why);
+
 /* a session's own report (yc_ev_limits' JSON [{name, used, resets}]) into the one shape */
 char *yc_quota_from_limits(const char *limits_json);
 

@@ -2148,6 +2148,27 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.6;
             break;
         }
+        if (getenv("YCODE_SELFTEST_QUOTACLI") && yc_now() - S.step_t > 1.5) {
+            /* batch 13 step 4: the CLIs asked their own way (MOCK_CLI_QUOTA: the mocks answer): Claude's get_usage, Codex's
+             * account/rateLimits/read, agy's /usage, omp's usage --json; a second agy that spends tokens to answer is refused
+             * (the guard). No session ran: every window is the CLI's own (shot usage-quota-cli) */
+            static int phase, answered, errors;
+            static double at;
+            if (phase == 0) { ui_usage_page_part(1); ui_settings_open(SET_PAGE_USAGE); at = yc_now(); phase = 1; break; }
+            if (phase == 1) {
+                ui_usage_test_cli(&answered, &errors);
+                if (STILL_WAITING(answered < 4 || errors < 1, at, 90)) break;   /* (five CLIs two at a time, under the full run's load) */
+                if (yc_now() - at < 0.8) break;
+                shot("usage-quota-cli");
+                phase = 2; break;
+            }
+            if (S.shot_pending) break;
+            ui_settings_test_close();
+            fprintf(stderr, "selftest: quotacli answered=%d errors=%d\n", answered, errors);
+            clear_env("YCODE_SELFTEST_QUOTACLI");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_QUOTA") && yc_now() - S.step_t > 1.5) {
             /* batch 13 step 3: the Usage page's quota over tests/mock_api.py (run.sh writes the profiles): GLM's windows, a
              * relay found by trying (new-api), a sub2api subscription, a refused key, a busy one (429), a mapping of its own;

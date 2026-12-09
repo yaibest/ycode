@@ -513,7 +513,26 @@ void ui_quota_money(double amount, const char *currency, char *out, size_t cap) 
     else yc_snprintf(out, cap, "%.2f %s", amount, c);
 }
 
+static void window_name(const char *name, char *out, size_t cap);
+
+/* "week Gemini Models" (a window of a part of the plan: a model, a group, an account): "Weekly · Gemini Models" */
+static bool scoped_name(const char *name, char *out, size_t cap) {
+    const char *sp = strchr(name, ' ');
+    if (!sp || !sp[1]) return false;
+    char base[24];
+    size_t n = (size_t)(sp - name);
+    if (n >= sizeof base) return false;
+    memcpy(base, name, n);
+    base[n] = 0;
+    if (strcmp(base, "5h") && strcmp(base, "week") && strcmp(base, "day") && strcmp(base, "month")) return false;
+    char b[64];
+    window_name(base, b, sizeof b);
+    yc_snprintf(out, cap, "%s \xc2\xb7 %s", b, sp + 1);
+    return true;
+}
+
 static void window_name(const char *name, char *out, size_t cap) {
+    if (scoped_name(name, out, cap)) return;
     if (!strcmp(name, "5h")) yc_snprintf(out, cap, "%s", TR(usage_window_5h));
     else if (!strcmp(name, "week")) yc_snprintf(out, cap, "%s", TR(usage_window_week));
     else if (!strcmp(name, "day")) yc_snprintf(out, cap, "%s", TR(usage_window_day));
@@ -539,8 +558,9 @@ static void reset_text(long long resets, char *out, size_t cap) {   /* "Resets i
 }
 
 static int shown_agents, shown_windows, shown_balances;   /* self test */
-static int shown_auth, shown_transient;
+static int shown_auth, shown_transient, shown_cli, shown_cli_errors;
 void ui_usage_test(int *agents, int *windows) { *agents = shown_agents; *windows = shown_windows; }
+void ui_usage_test_cli(int *answered, int *errors) { *answered = shown_cli; *errors = shown_cli_errors; }
 void ui_usage_test_quota(int *agents, int *windows, int *balances, int *auth, int *transient) { *agents = shown_agents; *windows = shown_windows; *balances = shown_balances; *auth = shown_auth; *transient = shown_transient; }
 
 static void amount_text(double v, const char *unit, char *out, size_t cap) {
@@ -581,6 +601,8 @@ static void error_line(cui_ctx *ui, yyjson_val *er, int64_t at) {
     shown_auth += !strcmp(kind, "auth");
     shown_transient += !strcmp(kind, "transient");
     if (!strcmp(kind, "auth")) TRF(line, sizeof line, usage_quota_auth, TS("text", text ? text : ""));
+    else if (!strcmp(kind, "api")) TRF(line, sizeof line, usage_quota_api);
+    else if (!strcmp(kind, "spent")) TRF(line, sizeof line, usage_quota_spent);
     else if (!strcmp(kind, "unsupported")) TRF(line, sizeof line, usage_quota_unsupported);
     else if (!strcmp(kind, "need_cred")) TRF(line, sizeof line, usage_quota_need_cred, TS("text", text ? text : ""));
     else if (!strcmp(kind, "shape")) TRF(line, sizeof line, usage_quota_shape, TS("text", text ? text : ""));
@@ -597,6 +619,7 @@ static bool profile_quota(cui_ctx *ui, const ui_agent *ag, int a, bool *waiting)
     const char *source = yyjson_get_str(yyjson_obj_get(o, "source"));
     if (!d || (source && !strcmp(source, "none"))) { yyjson_doc_free(d); return false; }
     if (yyjson_get_bool(yyjson_obj_get(o, "waiting"))) { yyjson_doc_free(d); *waiting = true; return false; }   /* (together, after) */
+    shown_cli += source && !strcmp(source, "cli") && yyjson_arr_size(yyjson_obj_get(o, "windows")) > 0;
     char title[160];
     const char *plan = yyjson_get_str(yyjson_obj_get(o, "plan"));
     yc_snprintf(title, sizeof title, "%s%s%s", ag->name ? ag->name : ag->id, plan ? " \xc2\xb7 " : "", plan ? plan : "");
@@ -634,7 +657,7 @@ static bool profile_quota(cui_ctx *ui, const ui_agent *ag, int a, bool *waiting)
         yyjson_val *er = yyjson_obj_get(o, "error");
         if (yyjson_get_bool(yyjson_obj_get(o, "asking")) && !rows) kit_skeleton(ui, "quota-skel", 2, 28, 14, KIT_AT_ONCE(r->loading_since));
         else if (!rows && !er) kit_setting_empty(ui, TR(usage_quota_empty));
-        if (er) error_line(ui, er, yyjson_get_sint(yyjson_obj_get(o, "at")));
+        if (er) { error_line(ui, er, yyjson_get_sint(yyjson_obj_get(o, "at"))); shown_cli_errors += source && !strcmp(source, "cli"); }
         else if (source && !strcmp(source, "session") && rows) kit_section_note(ui, TR(usage_about));
     }
     cui_pop_id(ui);
@@ -644,7 +667,7 @@ static bool profile_quota(cui_ctx *ui, const ui_agent *ag, int a, bool *waiting)
 }
 
 static void quota(cui_ctx *ui) {
-    shown_agents = shown_windows = shown_balances = shown_auth = shown_transient = 0;
+    shown_agents = shown_windows = shown_balances = shown_auth = shown_transient = shown_cli = shown_cli_errors = 0;
     cui_row(ui, .width = CUI_FILL, .align = CUI_ALIGN_CENTER, .gap = 8) {
         kit_text(ui, TR(usage_quota_about), .small = true, .tone = KIT_TONE_DIM, .fill = true);
         if (kit_button(ui, "quota-refresh", TR(usage_quota_refresh), KIT_BUTTON_GHOST, true)) ui_cmd(CMD_QUOTA, 0, 0, "", NULL, 0, 0);
@@ -655,7 +678,7 @@ static void quota(cui_ctx *ui) {
         for (int a = 0; a < M.nagents; a++) {
             const ui_agent *ag = &M.agents[a];
             if (ag->disabled || (pass == 0) != !ag->url) continue;
-            if (!ag->url && (!ag->available || !ag->driver || (strcmp(ag->driver, "claude") && strcmp(ag->driver, "codex")))) continue;
+            if (!ag->url && !ag->available) continue;   /* (a CLI not installed; one with no way to tell: its RK_QUOTA's source is none) */
             bool wait = false;
             if (profile_quota(ui, ag, a, &wait)) shown_agents++;
             else if (wait && nwaiting < USAGE_WAITING) waiting[nwaiting++] = a;

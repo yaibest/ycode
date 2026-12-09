@@ -1,6 +1,7 @@
 /* Quota and balance answers (core/usage/qparse.c), any bytes: byte 0 picks the kind and the HTTP status, the rest is
  * the answer (a mapping's kind: up to the first NUL is the mapping, then the answer; billing's: its two answers). What
- * comes out is one JSON of the shape, or nothing; the URLs stay on the base's host. */
+ * comes out is one JSON of the shape, or nothing; the URLs stay on the base's host. The same bytes as a CLI's own answer
+ * (Claude's get_usage, Codex's rateLimits/read, agy's /usage, omp's usage --json: byte 0 picks). */
 #include "core/usage/qparse.h"
 #include <stdint.h>
 #include <stdlib.h>
@@ -38,6 +39,15 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     free(u);
     yc_quota_kind_of(a);
     free(yc_quota_from_limits(a));
+    char *why2 = NULL;
+    char *cli = yc_quota_from_cli(YC_QCLI_CLAUDE + data[0] % 4, a, n, &why2);   /* a CLI's own answer (step 4) */
+    if (cli) {
+        yyjson_doc *d = yyjson_read(cli, strlen(cli), 0);
+        if (!d) abort();
+        yyjson_doc_free(d);
+    }
+    free(cli);
+    free(why2);
     free(a);
     return 0;
 }
