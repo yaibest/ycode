@@ -4,6 +4,7 @@
 #include "ui/res.h"
 #include "ui/layout/stack.h"
 #include <cui/cui_app.h>
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -177,6 +178,23 @@ void ui_aside_threads(cui_ctx *ui, ui_section *s) {
                        .waiting = waiting, .review = review, .running = running, .tools = threads_tools,
                        .height = UI_SEC_DRAG, .h = h, .grip_id = "threads-grip", .drag = &M.threads_height,
                        .min = THREADS_MIN, .most = most };
+}
+
+/* the workbench's threads (docs/design/product/layout-bench.md): under the Bots, over the project's row and the files;
+ * they do not fold, and the edge between them and the files drags their height (the files take the rest) */
+#define BENCH_FILES_MIN 160.0f   /* the files' view keeps this much; the threads give first, down to THREADS_MIN */
+void ui_bench_threads(cui_ctx *ui, ui_section *s) {
+    float avail = cui_viewport_size(ui).y - UI_MARGIN - UI_STATUS - UI_TOP_BAR - THREADS_HEADER - UI_SIDEBAR_HEADER
+                - THREADS_HEADER - (M.bots_panel_closed ? 0 : ui_bots_height(BOTS_ROWS_A));
+    float most = avail - BENCH_FILES_MIN, h = M.bench_threads_height > 0 ? M.bench_threads_height : roundf(avail * 0.45f);
+    if (h > most) h = most;
+    if (h < THREADS_MIN) h = THREADS_MIN;
+    int waiting, running, review;
+    ui_thread_list_counts(&waiting, &running, &review);
+    threads_shown_h = h;
+    *s = (ui_section){ .title = TR(threads_title), .head_id = "threads-head", .waiting = waiting, .review = review, .running = running,
+                       .tools = threads_tools, .height = UI_SEC_DRAG, .h = h, .grip_id = "bench-threads-grip", .grip_foot = true,
+                       .drag = &M.bench_threads_height, .min = THREADS_MIN, .most = most };
 }
 
 static void bots_tools(cui_ctx *ui, void *user) {

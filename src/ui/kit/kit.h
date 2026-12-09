@@ -119,7 +119,7 @@ typedef struct kit_tile {
     cui_color under;           /* what it sits on (the badge's and dot's outlines), alpha 0: the window's frame */
     cui_texture picture;       /* its picture (batch 14 D6), in place of its initials; 0 none */
     bool has_picture;
-    int fx; float fx_t, turn, breath;   /* (kit_tile_prepare's) */
+    int fx; float fx_t, breath; double clock;   /* (kit_tile_prepare's; clock: seconds, for the running light) */
 } kit_tile;
 void kit_tile_prepare(cui_ctx *ui, kit_tile *t);
 void kit_tile_paint(cui_ctx *ui, const kit_tile *t, cui_rect r);   /* r: its square's place, the ring and badge reach a little out */
@@ -168,6 +168,7 @@ typedef struct kit_popover_opts {
     bool keep_open;              /* stays open when the keyboard or the window's focus goes elsewhere */
     bool hover;                  /* a hover card on `anchor`: open while the pointer is on it or on the card (CUI cui_popover_opts.hover) */
     cui_color border;            /* a.a 0: the usual border; else this color (a problem's level) */
+    bool bare;                   /* no panel around it: the content draws its own (the project Dock) */
 } kit_popover_opts;
 bool kit_popover_begin_ex(cui_ctx *ui, const char *id, const kit_popover_opts *o);
 void kit_popover_end(cui_ctx *ui);
@@ -268,11 +269,15 @@ void kit_loader_ex(cui_ctx *ui, int style, float size, const kit_loader_opts *o)
 #define kit_loader(ui, style, size, ...) kit_loader_ex((ui), (style), (size), &(kit_loader_opts){ ._ = 0, __VA_ARGS__ })
 float kit_loader_width(int style, float size);
 void kit_paint_loader(cui_ctx *ui, cui_rect r, int style, cui_color c, double now);
-/* the running glow (loaders.c): a light in the colors of the spectrum running round what is built inside, over its
+/* the running glow (loaders.c): a comet of light in the accent running round what is built inside, over its
  * border (radius: its corners), the pointer going through to it; k 0..1 its strength (eased by the caller, 0 none) */
 void kit_glow_begin(cui_ctx *ui);
 void kit_glow_end(cui_ctx *ui, const char *id, float k, float radius);
 int kit_glow_test_full(void);   /* self test: frames drawn at full strength so far */
+/* the same light painted on a rounded rectangle's outline, in a paint callback (a project tile running): k its strength,
+ * line_w the light's line, halo_w its halo's width, t the clock in seconds, period a round's seconds (0: 2.4) */
+typedef struct kit_glow_look { float k, line_w, halo_w, period; double t; } kit_glow_look;
+void kit_glow_paint(cui_ctx *ui, cui_rect r, float radius, const kit_glow_look *look);
 #define kit_glow(ui, id, k, radius) for (int kit__gl = (kit_glow_begin(ui), 1); kit__gl; kit__gl = 0, kit_glow_end((ui), (id), (k), (radius)))
 void kit_alert(cui_ctx *ui, const char *title, const char *description, int tone);   /* a boxed message (description NULL none); tone KIT_TONE_WARNING, _ERROR (with its mark) or another (neutral) */
 void kit_menu_label(cui_ctx *ui, const char *text);        /* a small heading among a menu's items */

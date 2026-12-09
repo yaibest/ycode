@@ -403,6 +403,7 @@ typedef struct {
     float page_width;             /* the page's width beside the open panel as dragged, 0 the default */
     float drawer_width;           /* the panel's drawer (a sidebar view) as dragged, 0 the default */
     float threads_height;         /* its list's height as dragged, 0 the default */
+    float bench_threads_height;   /* the workbench's threads over its files, as dragged by the edge between, 0 the default */
     bool sidebar_shown;
     float sidebar_width;          /* 0: the default */
     /* toasts to show this frame */

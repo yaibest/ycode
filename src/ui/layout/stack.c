@@ -9,7 +9,7 @@
 #define DEPTH 8                                     /* sections open at once (one column's: one) */
 #define GRIPS 4                                     /* dragged edges remembered; past it a new one is not dragged */
 
-typedef struct { bool hovered, lit; float turn; int waiting, running, review; const char *name; } head_paint;
+typedef struct { bool hovered, lit, folds; float turn; int waiting, running, review; const char *name; } head_paint;
 
 static void paint_head(cui_ctx *ui, cui_rect r, void *user) {
     const head_paint *h = user;
@@ -18,8 +18,8 @@ static void paint_head(cui_ctx *ui, cui_rect r, void *user) {
     cui_rect band = { r.x + 8, r.y + 1 + GAP, r.w - 16, UI_TREE_ROW };
     if (h->hovered) cui_draw_rect(ui, (cui_rect){ band.x, band.y + 1, band.w, band.h - 2 }, CUI_CORNERS(UI_RADIUS_ROW), ui_c(p->hover));
     float cy = band.y + band.h / 2, ty = ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, band.y, band.h);
-    ui_icon_chevron(ui, band.x + 10, cy, 6, h->turn * 1.57079633f, ui_c(p->text_dim));
-    float x = band.x + 20;
+    float x = band.x + 8;
+    if (h->folds) { ui_icon_chevron(ui, band.x + 10, cy, 6, h->turn * 1.57079633f, ui_c(p->text_dim)); x = band.x + 20; }
     cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ x, ty }, ui_c(p->text_muted), h->name, -1);
     x += cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, h->name, -1).width + 10;
     char n[48];
@@ -45,7 +45,18 @@ static void paint_head(cui_ctx *ui, cui_rect r, void *user) {
 }
 
 static struct { char id[32]; bool held; float y0, h0; } grips[GRIPS];
-static struct { bool fold; } stack[DEPTH];
+typedef struct { bool fold; int foot; float h; const char *grip_id; } open_section;   /* foot: a grip_foot's grip, -1 none */
+static open_section stack[DEPTH];
+
+#define FOOT 5.0f   /* the foot's grip: its line in the middle */
+
+typedef struct { bool lit; } foot_paint;
+
+static void paint_foot(cui_ctx *ui, cui_rect r, void *user) {
+    const foot_paint *f = user;
+    const yc_palette *p = ui_pal();
+    cui_draw_rect(ui, (cui_rect){ r.x, r.y + (r.h - 1) / 2, r.w, 1 }, CUI_CORNERS(0), ui_c(f->lit ? p->accent : p->separator));
+}
 static int depth;
 
 static int grip(const char *id) {
@@ -67,19 +78,23 @@ bool ui_section_begin(cui_ctx *ui, const ui_section *s) {
         else cui_box_begin(ui, &(cui_box){ .width = CUI_FILL });   /* as high as its content */
         return true;
     }
+    bool folds = s->open || s->closed;
     bool open = s->open ? *s->open : s->closed ? !*s->closed : true;
-    float fold = kit_fold_progress(ui, s->fold_id, open);
+    float fold = folds ? kit_fold_progress(ui, s->fold_id, open) : 1;
     float h = s->h;
     int g = s->height == UI_SEC_DRAG && s->grip_id ? grip(s->grip_id) : -1;
+    int foot = s->grip_foot ? g : -1;
+    if (foot >= 0) g = -1;   /* (the header's top edge then does not drag) */
     head_paint hp;
     memset(&hp, 0, sizeof hp);
     hp.name = s->title;
-    hp.hovered = ui_hovering(ui, s->head_id);
+    hp.folds = folds;
+    hp.hovered = folds && ui_hovering(ui, s->head_id);
     hp.lit = g >= 0 && (grips[g].held || ui_hovering(ui, s->grip_id));
     hp.turn = fold;
     hp.waiting = s->waiting; hp.review = s->review; hp.running = s->running;
     cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_PX(HEAD)) {
-        if (ui_painted(ui, s->head_id, CUI_FILL, CUI_PX(HEAD), paint_head, &hp, sizeof hp).clicked) {
+        if (ui_painted(ui, s->head_id, CUI_FILL, CUI_PX(HEAD), paint_head, &hp, sizeof hp).clicked && folds) {
             if (s->open) *s->open = !open;
             else if (s->closed) *s->closed = open;
         }
@@ -101,8 +116,18 @@ bool ui_section_begin(cui_ctx *ui, const ui_section *s) {
             if (hp.lit) cui_set_cursor(ui, CUI_CURSOR_RESIZE_NS);
         }
     }
+    if (foot >= 0 && grips[foot].held) {   /* the foot dragged (last frame's press): the body's height now */
+        cui_vec2 m = cui_mouse_pos(ui);
+        if (!cui_mouse_down(ui, CUI_MOUSE_LEFT)) grips[foot].held = false;
+        else {
+            float nh = grips[foot].h0 + (m.y - grips[foot].y0);
+            h = nh > s->most ? s->most : nh;
+            if (h < s->min) h = s->min;
+            if (s->drag) *s->drag = h;
+        }
+    }
     if (!kit_fold_begin(ui, fold, open, h)) return false;
-    if (depth < DEPTH) stack[depth].fold = true;
+    if (depth < DEPTH) stack[depth] = (open_section){ .fold = true, .foot = open ? foot : -1, .h = h, .grip_id = s->grip_id };
     depth++;
     cui_box_begin(ui, &(cui_box){ .width = CUI_FILL, .height = CUI_PX(h) });
     return true;
@@ -112,6 +137,13 @@ void ui_section_end(cui_ctx *ui) {
     if (depth <= 0) return;
     depth--;
     bool fold = depth < DEPTH && stack[depth].fold;
+    int foot = depth < DEPTH && fold ? stack[depth].foot : -1;
     cui_box_end(ui);
     if (fold) kit_fold_end(ui);
+    if (foot >= 0) {   /* the edge under the body: a line, dragged down for more */
+        foot_paint fp = { grips[foot].held || ui_hovering(ui, stack[depth].grip_id) };
+        cui_canvas_result r = ui_painted(ui, stack[depth].grip_id, CUI_FILL, CUI_PX(FOOT), paint_foot, &fp, sizeof fp);
+        if (r.pressed && !grips[foot].held) { grips[foot].held = true; grips[foot].y0 = cui_mouse_pos(ui).y; grips[foot].h0 = stack[depth].h; }
+        if (fp.lit) cui_set_cursor(ui, CUI_CURSOR_RESIZE_NS);
+    }
 }

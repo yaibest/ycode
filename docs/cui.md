@@ -43,6 +43,8 @@
 - 弹层裁掉放不下的内容，按锚点上下两侧的空间定高（修复：内容画到卡片外面）；右键菜单在被右键的部件上按下时关闭（修复：编辑器的菜单点编辑器不关）；`cui_popover_opts.menu` 让应用自己的按钮打开菜单样式的弹层；勾选列只在有勾选项的菜单里出现。
 - 窗口失去焦点时菜单和弹层关闭（和在外面按下一样）；`cui_popover_keep_open` 让某个弹层保持打开。
 - `cui_composer_opts.button_size`、`.round_buttons`：输入框的附件和发送按钮的大小，以及画成圆形。
+- 悬浮卡（`cui_popover_opts.hover`）在指针停在**从它里面打开的弹层**上时也不关（2026-12-09）：底部 Dock 是悬浮卡，图块的悬浮卡片从它里面打开，指针移到卡片上 Dock 不能收起。按弹层的 `parent_layer` 往上找。
+- `cui_popover_opts.bare`：没有面板的弹层（不画底色、边框、阴影，也不裁剪），内容自己就是外观、可以长出边界；底部的项目 Dock 用它（2026-12-09：原来弹层的面板套在 Dock 自己的圆角底板外面，成了两层框，放大的图块还被裁掉）。kit 里对应 `kit_popover_opts.bare`。
 - `cui_popover_opts.motion`：菜单样式的弹层在菜单外观是无动画（`instant`）时仍然淡入、放大、滑入；输入框的选择菜单用它。
 - `cui_canvas_opts.unclipped`：画布的绘制可以超出自己的矩形（仍受外层裁剪），对话里展开的工具组用它画一条穿过条目间距的竖线。
 - 输入框：`CUI_COMPOSER_PREV` / `_NEXT`（光标在首行按 ↑、末行按 ↓，给应用做历史）、`.caret_end`（光标放到末尾）、`CUI_COMPOSER_FOCUSED`（文字有键盘，⌘S 暂存用）、`.attachment_images`（附件块的缩略图）。

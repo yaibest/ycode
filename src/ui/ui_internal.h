@@ -844,6 +844,7 @@ float ui_dock_rail_width(cui_ctx *ui);               /* its width now (opening, 
 void ui_dock_open(int64_t project);                  /* a tile clicked: its thread waiting longest, else as its row */
 int ui_dock_test_rail(cui_ctx *ui);                  /* self test: tiles prepared last frame, 0 when it was not built */
 bool ui_dock_test_card(void);                        /* self test: its hover card open, as the rail saw it */
+bool ui_dock_test_bottom_card(void);                 /* self test: the bottom Dock's hover card open, as it saw it */
 void ui_dock_bottom(cui_ctx *ui, cui_rect bar);      /* the handle in the status bar's middle, the Dock over it */
 bool ui_dock_test_bottom(int *tiles, float *width, bool *handle);   /* self test: open last frame; its tiles, width; the handle shown */
 cui_rect ui_dock_test_rect(void);                    /* self test: the open Dock's rectangle */
@@ -865,6 +866,7 @@ void ui_aside_view(cui_ctx *ui);                              /* the files, sear
 void ui_aside_bots(cui_ctx *ui, ui_section *s);               /* the Bots section, folding */
 void ui_aside_bots_list(cui_ctx *ui);
 void ui_aside_threads(cui_ctx *ui, ui_section *s);            /* the threads section, its height dragged */
+void ui_bench_threads(cui_ctx *ui, ui_section *s);            /* the workbench's: not folding, its foot (the files' top) dragged */
 /* threadpage.c: C's sidebar, page and panel */
 void ui_csection_bots(cui_ctx *ui, ui_section *s);
 void ui_cbots_list(cui_ctx *ui);

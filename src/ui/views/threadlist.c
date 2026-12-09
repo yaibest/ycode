@@ -684,9 +684,11 @@ int ui_bots_waiting(void) {   /* what waits for the owner across them (a closed 
     return n;
 }
 
+static float bots_card_h;   /* the card's height last frame, 0 not laid out yet */
+
 float ui_bots_height(int most_rows) {   /* what the list asks for: its rows (at most most_rows, then it scrolls), or the card */
     int n = ui_bots_count();
-    if (!n) return BOTS_CARD_H;
+    if (!n) return bots_card_h > 0 ? bots_card_h : BOTS_CARD_H;   /* the card as high as it was laid out (its text wraps with the width) */
     return (float)(n < most_rows ? n : most_rows) * BOT_ROW_H + 4;
 }
 
@@ -700,7 +702,9 @@ void ui_bots_list(cui_ctx *ui, float h) {
     int nr = ui_roles(&roles);
     if (!ui_bots_count()) {   /* none yet: what a bot is, and the way to make one */
         bot_card_drawn++;
-        cui_box(ui, .width = CUI_FILL, .pad_x = 12, .pad_y = 4) {
+        cui_rect cr = cui_get_rect(ui, cui_make_id(ui, "bots-card"));
+        if (cr.h > 0 && cr.h != bots_card_h) { bots_card_h = cr.h; cui_request_wakeup(ui, 0); }   /* (its section takes the new height next frame) */
+        cui_box(ui, .id = "bots-card", .width = CUI_FILL, .pad_x = 12, .pad_y = 4) {
             cui_column(ui, .width = CUI_FILL, .pad = 12, .gap = 8, .radius = 10, .bg = ui_c(ui_pal()->group_bg), .border = 1, .border_color = ui_c(ui_pal()->separator)) {
                 kit_text(ui, TR(threads_bots_card_title), .medium = true, .fill = true);
                 kit_text(ui, TR(threads_bots_card_desc), .small = true, .tone = KIT_TONE_DIM, .fill = true);

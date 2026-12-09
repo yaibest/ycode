@@ -8572,7 +8572,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
              * rail (dock-rail-a). The projects removed after */
             static int phase, made, rail, virt, card, moved, c_none, a_off, a_on, bottom_open, bottom_all, bottom_shut, autoflip;
             static double build_ms;
-            static int bottom_kept, pic_found, pic_bytes, pic_initials, pic_again;
+            static int bottom_kept, bottom_card, pic_found, pic_bytes, pic_initials, pic_again;
             static int64_t dragged;
             static double at;
             static float gx, gy;
@@ -8712,6 +8712,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     if (yc_now() - at < 0.8) break;
                     build_ms = ui_dock_test_build_ms();
                     bottom_kept = ui_dock_test_bottom(&tiles_n, &dock_w, &handle);   /* on the Dock: still open */
+                    bottom_card = ui_dock_test_bottom_card();   /* resting on a tile: its card over it */
                     shot("dock-bottom-over");
                     hy -= 300;   /* away from both */
                     cui_input_mouse_move(ui, hx, hy);
@@ -8773,7 +8774,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     if (M.projects[i].path && strstr(M.projects[i].path, "/dock-")) ui_cmd(CMD_REMOVE_PROJECT, M.projects[i].id, 0, NULL, NULL, 0, 0);
                 fprintf(stderr, "selftest: dock made=%d rail=%d virt=%d card=%d moved=%d c_none=%d a_off=%d a_on=%d\n",
                         made, rail, virt, card, moved, c_none, a_off, a_on);
-                fprintf(stderr, "selftest: dock bottom open=%d all=%d kept=%d shut=%d auto=%d\n", bottom_open, bottom_all, bottom_kept, bottom_shut, autoflip);
+                fprintf(stderr, "selftest: dock bottom open=%d all=%d kept=%d card=%d shut=%d auto=%d\n", bottom_open, bottom_all, bottom_kept, bottom_card, bottom_shut, autoflip);
                 fprintf(stderr, "selftest: dock build_ms=%.3f\n", build_ms);
                 fprintf(stderr, "selftest: dock pictures found=%d bytes=%d initials=%d again=%d\n", pic_found, pic_bytes, pic_initials, pic_again);
                 clear_env("YCODE_SELFTEST_DOCK");
@@ -8784,8 +8785,11 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         if (getenv("YCODE_SELFTEST_LAYOUTBENCH") && yc_now() - S.step_t > 1.5) {
             /* batch 14 B1, the workbench (docs/design/product/layout-bench.md): A's sidebar with its view switch, the page
              * alone (shot bench-page); a file opened from the tree: the editor beside the page (bench-file); its last tab
-             * closed: the panel closes; the sidebar hidden (bench-nosidebar); C and back: as it was */
-            static int phase, page, file, closed, views, back, floats = -1;
+             * closed: the panel closes; the sidebar hidden (bench-nosidebar); C and back: as it was. Its sidebar: the Bots,
+             * the threads, then the project's row and the files (order); the edge under the threads dragged 40 down:
+             * the threads that much higher (drag) */
+            static int phase, page, file, closed, views, back, floats = -1, order, drag;
+            static float h0, gx, gy;
             static int64_t first;
             bool launcher_shown = false;
             const char *drew = ui_threadpage_test_drew(&launcher_shown);
@@ -8806,7 +8810,28 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 floats = narrow ? mc.x < sc.x + sc.w : mc.x >= sc.x + sc.w;
                 if (!floats) fprintf(stderr, "selftest: layoutbench sidebar x=%.0f w=%.0f main x=%.0f\n", sc.x, sc.w, mc.x);
                 shot("bench-page");
-                phase = 11; S.step_t = yc_now() - 1.4; break;   /* (the picture alone in its frame) */
+                phase = 12; S.step_t = yc_now() - 1.4; break;   /* (the picture alone in its frame) */
+            }
+            case 12: {   /* the sidebar's order, then a press on the edge under the threads */
+                cui_rect bots = cui_get_rect(ui, cui_make_id(ui, "bots-head")), th = cui_get_rect(ui, cui_make_id(ui, "threads-head"));
+                cui_rect grip = cui_get_rect(ui, cui_make_id(ui, "bench-threads-grip")), proj = cui_get_rect(ui, cui_make_id(ui, "project"));
+                order = bots.h > 0 && th.h > 0 && grip.h > 0 && proj.h > 0 && bots.y < th.y && th.y < grip.y && grip.y < proj.y;
+                if (!order) fprintf(stderr, "selftest: layoutbench order bots=%.0f threads=%.0f grip=%.0f project=%.0f\n", bots.y, th.y, grip.y, proj.y);
+                h0 = ui_sidebar_test_threads_height();
+                gx = grip.x + grip.w / 2; gy = grip.y + grip.h / 2;
+                cui_input_mouse_move(ui, gx, gy);
+                phase = 13; break;
+            }
+            case 13: cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); phase = 14; break;
+            case 14: cui_input_mouse_move(ui, gx, gy + 20); phase = 15; break;
+            case 15: cui_input_mouse_move(ui, gx, gy + 40); phase = 16; break;
+            case 16: cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false); phase = 17; break;
+            case 17: {
+                float h1 = ui_sidebar_test_threads_height();
+                drag = fabsf(h1 - h0 - 40) < 2 && fabsf(M.bench_threads_height - h1) < 2;
+                if (!drag) fprintf(stderr, "selftest: layoutbench drag h0=%.0f h1=%.0f saved=%.0f\n", h0, h1, M.bench_threads_height);
+                M.bench_threads_height = 0;
+                phase = 11; break;
             }
             case 11:
                 ui_tab_open_file(troot(first), "README.md", false);   /* as a click in the tree does */
@@ -8840,7 +8865,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             case 7:
                 back = !strcmp(drew, "p") && M.selected == first;
                 ui_pref_set(PREF_LAYOUT, LAYOUT_IDE);
-                fprintf(stderr, "selftest: layoutbench page=%d file=%d views=%d closed=%d back=%d floats=%d\n", page, file, views, closed, back, floats);
+                fprintf(stderr, "selftest: layoutbench page=%d file=%d views=%d closed=%d back=%d floats=%d order=%d drag=%d\n", page, file, views, closed, back, floats, order, drag);
                 if (first) ui_select_thread(first);
                 clear_env("YCODE_SELFTEST_LAYOUTBENCH");
                 break;

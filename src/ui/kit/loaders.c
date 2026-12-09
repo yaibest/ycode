@@ -1,5 +1,5 @@
-/* Loaders and the running glow (kit.h): small drawn marks that say work is going on, and a light in the colors
- * of the spectrum running round a box (the composer while its agent works).
+/* Loaders and the running glow (kit.h): small drawn marks that say work is going on, and a comet of light
+ * in the accent running round a box (the composer while its agent works).
  *
  *   dots   three dots brightening in turn: a reply on its way (thinking, the header's "running")
  *   bars   four bars rising and falling: a job with steps (Git at work)
@@ -106,8 +106,8 @@ void kit_loader_ex(cui_ctx *ui, int style, float size, const kit_loader_opts *o)
 
 /* ---- the running glow ---- */
 
-#define GLOW_PERIOD 2.6f        /* seconds the light takes round the box */
-#define GLOW_TAIL 0.42f         /* the light's tail: this much of the way round, fading */
+#define GLOW_PERIOD 2.4f        /* seconds the light takes round the box */
+#define GLOW_TAIL 0.30f         /* the light's tail: this much of the way round, fading */
 #define GLOW_EDGE_STEP 6.0f     /* a point every this many px along a side */
 #define GLOW_EDGE_MAX 96        /* at most this many segments a side (a wide box: longer ones) */
 #define GLOW_CORNER 8           /* segments a corner */
@@ -118,22 +118,8 @@ typedef struct { float k, radius; } glow_paint;
 static int glow_full;   /* self test: frames the glow was drawn at full strength */
 int kit_glow_test_full(void) { return glow_full; }
 
-/* hue (0..1, wrapping), saturation and value to a color */
-static cui_color hsv(float h, float s, float v, float a) {
-    h = (h - floorf(h)) * 6.0f;
-    int i = (int)h;
-    float f = h - (float)i, p = v * (1 - s), q = v * (1 - s * f), u = v * (1 - s * (1 - f));
-    float r, g, b;
-    switch (i % 6) {
-    case 0: r = v; g = u; b = p; break;
-    case 1: r = q; g = v; b = p; break;
-    case 2: r = p; g = v; b = u; break;
-    case 3: r = p; g = q; b = v; break;
-    case 4: r = u; g = p; b = v; break;
-    default: r = v; g = p; b = q; break;
-    }
-    return ui_c((yc_color){ r, g, b, a });
-}
+/* the light's colors: the accent at the tail, going lighter and toward violet at its head */
+static yc_color glow_mix(yc_color a, yc_color b, float k) { return (yc_color){ a.r + (b.r - a.r) * k, a.g + (b.g - a.g) * k, a.b + (b.b - a.b) * k, 1 }; }
 
 /* the rounded rect's outline from its top left corner's end, clockwise: its points and how far round each is (0..1) */
 static int glow_path(cui_rect r, float rad, cui_vec2 *pt, float *at) {
@@ -172,28 +158,45 @@ static int glow_path(cui_rect r, float rad, cui_vec2 *pt, float *at) {
     return n;
 }
 
+void kit_glow_paint(cui_ctx *ui, cui_rect r, float radius, const kit_glow_look *g) {
+    if (g->k <= 0.004f || r.w < 4 || r.h < 4) return;
+    const yc_palette *p = ui_pal();
+    /* a comet: only the light and its tail are drawn, the box's own border stays as it is. Its own blue going to violet,
+     * not the accent (a neutral accent made it grey). Dark: brighter colors, the head going pale, a stronger halo (a light
+     * on a dark ground); light: deeper colors, the head going vivid, a fainter halo (a wide one only greys a white
+     * ground) and a thicker line, so it reads as a line */
+    bool dark = p->dark;
+    yc_color tail_c = dark ? (yc_color){ 0.30f, 0.55f, 1.00f, 1 } : (yc_color){ 0.16f, 0.42f, 1.00f, 1 };   /* #4c8cff / #296bff */
+    yc_color head_c = dark ? (yc_color){ 0.66f, 0.58f, 1.00f, 1 } : (yc_color){ 0.45f, 0.25f, 1.00f, 1 };   /* #a894ff / #7340ff */
+    float wide_a = dark ? 0.16f : 0.08f, halo_a = dark ? 0.32f : 0.18f, line_w = g->line_w * (dark ? 1.0f : 1.25f);
+    float t = (float)g->t, period = g->period > 0 ? g->period : GLOW_PERIOD;
+    cui_vec2 pt[GLOW_POINTS + 1];
+    float at[GLOW_POINTS + 1];
+    int n = glow_path(r, radius, pt, at);
+    float head = t / period - floorf(t / period);   /* where the light is */
+    cui_color wide[GLOW_POINTS + 1], halo[GLOW_POINTS + 1], line[GLOW_POINTS + 1];
+    for (int i = 0; i < n; i++) {
+        float behind = head - at[i];
+        behind -= floorf(behind);   /* 0 at the light, growing along its tail */
+        float lit = behind < GLOW_TAIL ? powf(1 - behind / GLOW_TAIL, 1.2f) : 0;
+        yc_color c = glow_mix(tail_c, head_c, lit), l = glow_mix(tail_c, head_c, lit * lit);
+        c.a = wide_a * lit * g->k; wide[i] = ui_c(c);
+        c.a = halo_a * lit * g->k; halo[i] = ui_c(c);
+        l.a = lit * g->k; line[i] = ui_c(l);
+    }
+    cui_draw_polyline_colors(ui, pt, wide, n, g->halo_w, true);          /* a soft halo under the light, in two widths */
+    cui_draw_polyline_colors(ui, pt, halo, n, g->halo_w * 0.5f, true);
+    cui_draw_polyline_colors(ui, pt, line, n, line_w, true);
+}
+
 static void paint_glow(cui_ctx *ui, cui_rect r, void *user) {
     const glow_paint *g = user;
     if (g->k <= 0.004f || r.w < 8 || r.h < 8) return;
     if (g->k >= 0.999f) glow_full++;
-    bool dark = ui_pal()->dark;
-    float sat = dark ? 0.8f : 0.95f, val = dark ? 1.0f : 0.95f;
-    float t = ui_motion_on() ? (float)fmod(cui_time(ui), 3600.0) : 0;
-    cui_vec2 pt[GLOW_POINTS + 1];
-    float at[GLOW_POINTS + 1];
+    double t = ui_motion_on() ? fmod(cui_time(ui), 3600.0) : 0;
     /* the line over the box's own 1 px border, its middle on the border's */
-    int n = glow_path((cui_rect){ r.x + 0.5f, r.y + 0.5f, r.w - 1.0f, r.h - 1.0f }, g->radius - 0.5f, pt, at);
-    float head = t / GLOW_PERIOD - floorf(t / GLOW_PERIOD), drift = t * 0.08f;   /* where the light is; the colors' slow turn */
-    cui_color halo[GLOW_POINTS + 1], line[GLOW_POINTS + 1];
-    for (int i = 0; i < n; i++) {
-        float behind = head - at[i];
-        behind -= floorf(behind);   /* 0 at the light, growing along its tail */
-        float lit = behind < GLOW_TAIL ? powf(1 - behind / GLOW_TAIL, 1.5f) : 0;
-        halo[i] = hsv(at[i] + drift, sat, val, 0.5f * lit * g->k);
-        line[i] = hsv(at[i] + drift, sat, val, (0.6f + 0.4f * lit) * g->k);
-    }
-    cui_draw_polyline_colors(ui, pt, halo, n, 8.0f, true);   /* a soft halo under the light */
-    cui_draw_polyline_colors(ui, pt, line, n, 2.0f, true);
+    kit_glow_paint(ui, (cui_rect){ r.x + 0.5f, r.y + 0.5f, r.w - 1.0f, r.h - 1.0f }, g->radius - 0.5f,
+                   &(kit_glow_look){ .k = g->k, .line_w = 1.6f, .halo_w = 12.0f, .t = t });
     if (ui_motion_on()) cui_request_wakeup(ui, FRAME);
 }
 

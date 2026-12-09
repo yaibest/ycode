@@ -56,7 +56,11 @@ static const ui_lnode b_split = { "b-split", LN_SPLIT, .split = ui_cpage_split, 
 static const ui_lnode b_card = { "b-card", LN_BOX, .box = ui_cpage_card, .kids = { &b_split, &c_picker } };
 static const ui_lnode b_content = { "b-content", LN_SEQ, .kids = { &main_top, &b_card } };
 static const ui_lnode b_column = { "b-column", LN_SPLIT, .split = ui_frame_term_split, .kids = { &b_content, &terminal } };
-static const ui_lnode b_side_split = { "bench-split", LN_SPLIT, .split = ui_frame_sidebar_split, .kids = { &a_side, &b_column } };
+/* its sidebar, top to bottom: the Bots (folding), the project's threads (not folding; the edge under them drags
+ * their height), the project's row with the view's tools, the view (the files, search, Git) filling the rest */
+static const ui_lnode b_threads = { "b-threads", LN_SECTION, .section = ui_bench_threads, .kids = { &threads_list } };
+static const ui_lnode b_side = { "b-side", LN_SEQ, .kids = { &side_top, &a_bots, &b_threads, &a_context, &a_view } };
+static const ui_lnode b_side_split = { "bench-split", LN_SPLIT, .split = ui_frame_sidebar_split, .kids = { &b_side, &b_column } };
 static const ui_lnode b_tree = { "bench", LN_BOX, .box = ui_frame_row, .kids = { &rail, &b_side_split } };
 
 static const ui_layout layouts[] = {

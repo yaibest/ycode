@@ -6,7 +6,11 @@
  *   UI_SEC_TITLE  a title in the body size, medium weight, the tools after it; never folds
  *
  * and its body's height one of: its own (h), the rest of the column (FILL), or h dragged by the header's top edge
- * (a 4 pt grip while open and settled; the length grows as the pointer goes up, within min and most).
+ * (a 4 pt grip while open and settled; the length grows as the pointer goes up, within min and most), or with
+ * grip_foot by its foot instead (a separator line under the body; the length grows as the pointer goes down: the
+ * edge between it and what follows it, the workbench's threads over its files).
+ *
+ * A FOLD header with neither open nor closed does not fold: no chevron, no hover, the click does nothing.
  *
  *     if (ui_section_begin(ui, &(ui_section){ ... })) { ...the body...; ui_section_end(ui); }
  *
@@ -34,6 +38,7 @@ typedef struct ui_section {
     const char *grip_id;         /* DRAG: the top edge's id */
     float *drag;                 /* DRAG: where a drag puts the height */
     float min, most;             /* DRAG: its bounds (below min: min; else above most: most) */
+    bool grip_foot;              /* DRAG: the grip under the body, not on the header's top edge */
 } ui_section;
 
 bool ui_section_begin(cui_ctx *ui, const ui_section *s);   /* the header; true when the body is built (then ui_section_end) */

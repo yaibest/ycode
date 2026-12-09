@@ -1,7 +1,7 @@
 /* A project's tile (kit.h kit_tile; batch 14 D2, docs/design/product/project-dock.md "状态和动画"): its initials on its
  * badge color (later its picture), and what its threads are at. A state that lasts is quiet: the waiting count's
- * badge breathing every 2 s, the error's "!", a dot to review or not seen, a dashed ring turning while it runs. A
- * change of state plays once (tilefx.c): bounces, a shake, a pop, a ripple, the ring fading in. Animations off, or
+ * badge breathing every 2 s, the error's "!", a dot to review or not seen, a light going round its outline while it runs. A
+ * change of state plays once (tilefx.c): bounces, a shake, a pop, a ripple, the light fading in. Animations off, or
  * the window not in front: the lasting ones still, and no wakeups for them. */
 #include "ui/ui_internal.h"
 #include "ui/kit/tilefx.h"
@@ -26,7 +26,7 @@ void kit_tile_prepare(cui_ctx *ui, kit_tile *t) {
     float ft = 0;
     t->fx = motion ? tile_fx_now(&book, t->key, now, &ft) : TILE_FX_NONE;
     t->fx_t = ft;
-    t->turn = motion ? (float)fmod(now / 1.4, 1.0) : 0;          /* the ring: a turn every 1.4 s */
+    t->clock = motion ? fmod(now, 3600.0) : 0;                    /* the running light's place round the outline */
     t->breath = motion ? (float)(0.5 - 0.5 * cos(2 * PI * fmod(now, BREATH_S) / BREATH_S)) : 0;
     if (!motion) return;
     test_moving += t->fx != TILE_FX_NONE;
@@ -62,25 +62,19 @@ void kit_tile_paint(cui_ctx *ui, const kit_tile *t, cui_rect r) {
     float rad = d * 0.28f;
     const yc_badge *bc = &p->badges[(t->color < 0 ? 0 : t->color) % YC_BADGE_COLORS];
     cui_color surface = t->under.a ? t->under : ui_c(p->frame_bg);   /* the outlines: what it sits on */
-    /* the running ring: dashes on a circle round it, turning */
-    if (t->state == TILE_RUNNING) {
-        float a = t->fx == TILE_FX_RING_IN ? t->fx_t : 1;
-        cui_color rc = ui_c(p->accent);
-        rc.a = (uint8_t)(rc.a * a);
-        float rr = d / 2 + 4, turn = t->turn * 2 * PI;
-        for (int i = 0; i < 8; i++) {
-            float a0 = turn + i * (2 * PI / 8);
-            cui_draw_arc(ui, c, rr, a0, a0 + (2 * PI / 8) * 0.62f, 2, rc);
-        }
-    }
     if (t->fx == TILE_FX_RIPPLE) {   /* a ring going out and fading */
         cui_color rc = ui_c(p->accent);
         rc.a = (uint8_t)(rc.a * 0.6f * (1 - t->fx_t));
         cui_draw_arc(ui, c, d / 2 + d * 0.3f * t->fx_t, 0, 2 * PI, 2, rc);
     }
-    if (t->active) {   /* a ring round it; close in on small tiles (the Dock's 24 sit 4 apart) */
-        float o = d >= 30 ? 3.5f : 1.5f, lw = d >= 30 ? 1.5f : 1.2f;
-        cui_draw_rect_border(ui, (cui_rect){ box.x - o, box.y - o, d + 2 * o, d + 2 * o }, CUI_CORNERS(rad + o), (cui_color){ 0 }, ui_c(p->text), lw);
+    /* the current project: a ring round it; close in on small tiles (the Dock's 24 sit 4 apart). Running: a comet of light
+     * in the accent going round the same rounded outline (the composer's glow), over the ring when both */
+    float o = d >= 30 ? 3.5f : 1.5f;
+    cui_rect around = { box.x - o, box.y - o, d + 2 * o, d + 2 * o };
+    if (t->active) cui_draw_rect_border(ui, around, CUI_CORNERS(rad + o), (cui_color){ 0 }, ui_c(p->text), d >= 30 ? 1.5f : 1.2f);
+    if (t->state == TILE_RUNNING) {
+        float k = t->fx == TILE_FX_RING_IN ? t->fx_t : 1;
+        kit_glow_paint(ui, around, rad + o, &(kit_glow_look){ .k = k, .line_w = 1.6f, .halo_w = 7.0f, .period = 1.8f, .t = t->clock });
     }
     if (t->has_picture) cui_draw_image(ui, t->picture, box, (cui_rect){ 0, 0, 1, 1 }, CUI_CORNERS(rad), (cui_color){ 255, 255, 255, 255 });
     else cui_draw_rect(ui, box, CUI_CORNERS(rad), ui_c(bc->bg));
