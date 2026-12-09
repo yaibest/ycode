@@ -53,6 +53,7 @@ void test_gitpath(void);
 void test_checkpoint(void);
 void test_envfile(void);
 void test_utf8cut(void);
+void test_tilefx(void);
 void test_csv(void);
 void test_proc_speed(void);
 void test_wire(void);

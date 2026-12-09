@@ -10,6 +10,7 @@
 - L4（12-09）：闸门过了。组件的差别在 L1 之后都来自 `ui_lay()` 的字段，不另做参数（设计已注明，参数留到 B1、D5 真用到时）。`tools/check-deps.sh` 加了“谁都不问是哪个布局”的检查：把 L1 之前的 `tabs.c` 放进去时报出 8 处，现在的代码通过。代码没动，截图不用重拍。
 - L5（12-09）：闸门过了。`src/ui/layout/tree.c`、`presets.c`：A、C 各是一棵 `static const` 的树，`ui_window` 只剩标题栏、树、状态栏；各部分的函数在 `chrome.c`（框架）、`sidebar.c`（A 的侧栏）、`threadpage.c`（C 的侧栏、页和面板）。**和设计不同**：容器状态不搬进按节点的表（约 250 处，大多是动作读写的开合标志；存档不变），理由写在设计的“容器的状态”。33 张截图一致；LAYOUTC、TERMTABS、TERMC、SIDEBARBTN、SESSIONS 通过。全量 `tests/run.sh` 约 27 分钟（本机负载高）：341 过、3 败，都是已知的：KEPT（第 8 组，`fresh_computed=3`，`ONLY=8` 单独重跑通过）、WTROW 两项（第 24 组，第 13 批收尾时也是这两项）。L 线完成。
 - D1（12-09）：闸门过了。`core/projsum.c`、`EV_PROJECT_SUMMARY`、`CMD_THREAD_SEEN`、`CMD_PROJECT_MOVE`，schema 32（`seen_turn`）、33（`sort_order`、`icon`）；UI 的 `ui_project` 带上汇总、按顺序排、看到一轮的结束时告诉 core。单元测试（迁移从 schema 10 走到 33、顺序、图标、`seen_turn`，3835 项）通过；自测 PROJSUM（第 21 组）：启动时汇总已到、等你的计数和列表、待验收、完成未看、看过、第二个项目挪到前面再挪回去，都对；`ONLY=21` 通过；`tools/fuzz.sh replay` 通过。启动时随项目一起发，不多一次往返。**和设计不同**：计数不是线程变化时增量加减，而是把这个项目标脏、loop 这一轮结束时把它的线程走一遍（变化很频繁，合并后每轮最多一次；增量加减要在十几处状态变化的地方各改一次，容易漏）。
+- D2（12-09）：闸门过了。`ui/kit/tilefx.c`（纯：状态优先级、第一次见到不播、1.5 s 内来回不播、表满时新的不记）和 `ui/kit/tile.c`（`kit_tile_prepare` / `kit_tile_paint`）。单元测试 `test_tilefx` 24 项；自测 TILES：浅色、深色各一张，每个换到下一个状态后 0.12 s 时都在播（`tiles-playing`），关掉动画后静止且图块没有要任何一帧（`quiet_when_off=1`）。持续的动画只在窗口在前时跑：运行环 30 fps、等你的呼吸 15 fps。
 
 ## 目标
 

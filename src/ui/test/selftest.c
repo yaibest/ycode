@@ -6,6 +6,7 @@
 #include "os/proc.h"
 #include "media/image.h"
 #include "ui/ui_internal.h"
+#include "ui/kit/tilefx.h"
 #include "ui/views/msgcard_data.h"
 #include "os/notify.h"
 #include "os/perms.h"
@@ -253,9 +254,43 @@ static bool fileops;   /* the new file test goes on to rename and trash it */
 /* two folder paths, a slash at the end of either not counting (the core trims it) */
 static bool same_folder(const char *a, const char *b) { return yc_path_same(a, b); }   /* (YCODE_SELFTEST may be "C:\\…": the core's is "C:/…") */
 
+/* batch 14 D2: the project tiles' states side by side, over the window (TILES): idle, not seen, running, to review,
+ * an error, two waiting, and one in front */
+#define GALLERY 7
+static struct { bool on; int changed; } gallery;
+typedef struct { kit_tile t[GALLERY]; cui_color bg, border; } gallery_paint;
+static void paint_gallery(cui_ctx *ui, cui_rect r, void *user) {
+    (void)r;
+    const gallery_paint *g = user;
+    cui_rect panel = { 24, 96, GALLERY * 64 + 32, 96 };
+    cui_draw_rect_border(ui, panel, CUI_CORNERS(12), g->bg, g->border, 1);
+    for (int i = 0; i < GALLERY; i++) kit_tile_paint(ui, &g->t[i], (cui_rect){ panel.x + 28 + i * 64, panel.y + 28, 40, 40 });
+}
+static void gallery_frame(cui_ctx *ui) {
+    static const int states[GALLERY] = { TILE_IDLE, TILE_UNSEEN, TILE_RUNNING, TILE_REVIEW, TILE_ERROR, TILE_WAITING, TILE_IDLE };
+    static const char *names[GALLERY] = { "YC", "LN", "WE", "NO", "IN", "DO", "CU" };
+    gallery_paint g;
+    memset(&g, 0, sizeof g);
+    g.bg = ui_c(ui_pal()->popup_bg);
+    g.border = ui_c(ui_pal()->popup_border);
+    for (int i = 0; i < GALLERY; i++) {
+        kit_tile *t = &g.t[i];
+        t->key = -100 - i;
+        t->state = gallery.changed > i ? (states[i] + 1) % (TILE_WAITING + 1) : states[i];   /* (CHANGED: each moved on, played once) */
+        t->count = 2;
+        t->color = i;
+        t->active = i == GALLERY - 1;
+        t->under = g.bg;
+        yc_snprintf(t->initials, sizeof t->initials, "%s", names[i]);
+        kit_tile_prepare(ui, t);
+    }
+    cui_paint_overlay(ui, paint_gallery, &g, sizeof g);
+}
+
 void selftest_frame(cui_ctx *ui, cui_app *app) {
     if (!selftest_enabled()) return;
     cui_request_wakeup(ui, 0.1f);
+    if (gallery.on) gallery_frame(ui);
     if (getenv("YCODE_SELFTEST_STARTFRAMES")) {   /* a shot of each of the first frames: what shows while the data comes */
         static int n;   /* from the third: the first frames have no drawable to read back yet */
         if (n < 14) { if (n >= 2) { char name[32]; yc_snprintf(name, sizeof name, "start-f%02d", n); shot(name); } n++; cui_request_wakeup(ui, 0); }
@@ -8332,6 +8367,48 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (first) ui_select_thread(first);
             clear_env("YCODE_SELFTEST_TERMC");
             S.step_t = yc_now() - 1.0;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_TILES") && yc_now() - S.step_t > 1.5) {
+            /* batch 14 D2: the tiles' states in the light and the dark look (shots tiles-light, tiles-dark); each moved on
+             * to the next state: its animation on its way 0.12 s in (shot tiles-playing); animations off: still, and no
+             * frame asked for by the tiles (shot tiles-still) */
+            static int phase, playing, quiet_when_off;
+            int moving, asked;
+            switch (phase) {
+            case 0: gallery.on = true; ui_pref_set(PREF_THEME, 0); phase = 1; S.step_t = yc_now(); break;
+            case 1: shot("tiles-light"); ui_pref_set(PREF_THEME, 1); phase = 2; S.step_t = yc_now(); break;
+            case 2:
+                shot("tiles-dark");
+                kit_tile_test(&moving, &asked);
+                gallery.changed = GALLERY;
+                phase = 3; S.step_t = yc_now() - 1.38; break;   /* 0.12 s */
+            case 3:
+                kit_tile_test(&moving, &asked);
+                playing = moving >= GALLERY - 2;   /* (idle -> not seen ... -> waiting -> idle: every one but the last plays) */
+                if (!playing) fprintf(stderr, "selftest: tiles moving=%d asked=%d\n", moving, asked);
+                shot("tiles-playing");
+                ui_pref_set(PREF_ANIMATIONS, 0);
+                phase = 4; S.step_t = yc_now(); break;
+            case 4:
+                kit_tile_test(&moving, &asked);   /* (since the switch: the frame it took counted) */
+                phase = 5; S.step_t = yc_now() - 0.5; break;
+            case 5:
+                kit_tile_test(&moving, &asked);
+                quiet_when_off = moving == 0 && asked == 0;
+                if (!quiet_when_off) fprintf(stderr, "selftest: tiles off moving=%d asked=%d\n", moving, asked);
+                shot("tiles-still");
+                ui_pref_set(PREF_ANIMATIONS, 1);
+                phase = 6; S.step_t = yc_now(); break;
+            default:
+                gallery.on = false;
+                gallery.changed = 0;
+                ui_pref_set(PREF_THEME, 0);
+                fprintf(stderr, "selftest: tiles playing=%d quiet_when_off=%d\n", playing, quiet_when_off);
+                clear_env("YCODE_SELFTEST_TILES");
+                S.step_t = yc_now() - 1.0;
+                break;
+            }
             break;
         }
         if (getenv("YCODE_SELFTEST_PROJSUM") && yc_now() - S.step_t > 1.0) {

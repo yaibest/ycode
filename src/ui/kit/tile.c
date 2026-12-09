@@ -1,0 +1,115 @@
+/* A project's tile (kit.h kit_tile; batch 14 D2, docs/design/product/project-dock.md "状态和动画"): its initials on its
+ * badge color (later its picture), and what its threads are at. A state that lasts is quiet: the waiting count's
+ * badge breathing every 2 s, the error's "!", a dot to review or not seen, a dashed ring turning while it runs. A
+ * change of state plays once (tilefx.c): bounces, a shake, a pop, a ripple, the ring fading in. Animations off, or
+ * the window not in front: the lasting ones still, and no wakeups for them. */
+#include "ui/ui_internal.h"
+#include "ui/kit/tilefx.h"
+#include <math.h>
+#include <string.h>
+
+#define PI 3.14159265f
+#define RING_FPS 30.0f   /* the running ring */
+#define BREATH_FPS 15.0f /* the waiting badge's breath */
+#define BREATH_S 2.0f
+
+static tile_book book;   /* each project's last state and its animation (TILE_KEYS) */
+static int test_moving, test_asked;   /* self test: tiles prepared mid-animation, wakeups they asked for, since the last call */
+void kit_tile_test(int *moving, int *asked) { *moving = test_moving; *asked = test_asked; test_moving = test_asked = 0; }
+
+void kit_tile_forget(int64_t key) { tile_forget(&book, key); }
+
+void kit_tile_prepare(cui_ctx *ui, kit_tile *t) {
+    double now = cui_time(ui);
+    tile_note(&book, t->key, t->state, now);
+    bool motion = ui_motion_on() && cui_window_focused(ui);
+    float ft = 0;
+    t->fx = motion ? tile_fx_now(&book, t->key, now, &ft) : TILE_FX_NONE;
+    t->fx_t = ft;
+    t->turn = motion ? (float)fmod(now / 1.4, 1.0) : 0;          /* the ring: a turn every 1.4 s */
+    t->breath = motion ? (float)(0.5 - 0.5 * cos(2 * PI * fmod(now, BREATH_S) / BREATH_S)) : 0;
+    if (!motion) return;
+    test_moving += t->fx != TILE_FX_NONE;
+    if (t->fx) { cui_request_wakeup(ui, 0); test_asked++; }
+    else if (t->state == TILE_RUNNING) { cui_request_wakeup(ui, 1.0f / RING_FPS); test_asked++; }
+    else if (t->state == TILE_WAITING) { cui_request_wakeup(ui, 1.0f / BREATH_FPS); test_asked++; }
+}
+
+/* the bounce: two, the second a third as high (0..1 of the way) */
+static float bounce(float t) {
+    if (t < 0.6f) return sinf(PI * t / 0.6f);
+    return 0.35f * sinf(PI * (t - 0.6f) / 0.4f);
+}
+
+static float pop(float t) {   /* 0 to 1, past it a little and back */
+    float s = 1.70158f, u = t - 1;
+    return 1 + (s + 1) * u * u * u + s * u * u;
+}
+
+void kit_tile_paint(cui_ctx *ui, const kit_tile *t, cui_rect r) {
+    const yc_palette *p = ui_pal();
+    float d = fminf(r.w, r.h);
+    cui_rect box = { r.x + (r.w - d) / 2, r.y + (r.h - d) / 2, d, d };
+    if (t->fx == TILE_FX_BOUNCE) {   /* up (sideways in the rail: away from the window's edge) */
+        float o = d * 0.38f * bounce(t->fx_t);
+        if (t->sideways) box.x += o; else box.y -= o;
+    } else if (t->fx == TILE_FX_SHAKE) {
+        box.x += d * 0.08f * sinf(t->fx_t * 4 * 2 * PI) * (1 - t->fx_t);
+    }
+    float press = 1 - 0.14f * t->press;
+    if (press < 1) { float n = d * press; box = (cui_rect){ box.x + (d - n) / 2, box.y + (d - n) / 2, n, n }; d = n; }
+    cui_vec2 c = { box.x + d / 2, box.y + d / 2 };
+    float rad = d * 0.28f;
+    const yc_badge *bc = &p->badges[(t->color < 0 ? 0 : t->color) % YC_BADGE_COLORS];
+    cui_color surface = t->under.a ? t->under : ui_c(p->frame_bg);   /* the outlines: what it sits on */
+    /* the running ring: dashes on a circle round it, turning */
+    if (t->state == TILE_RUNNING) {
+        float a = t->fx == TILE_FX_RING_IN ? t->fx_t : 1;
+        cui_color rc = ui_c(p->accent);
+        rc.a = (uint8_t)(rc.a * a);
+        float rr = d / 2 + 4, turn = t->turn * 2 * PI;
+        for (int i = 0; i < 8; i++) {
+            float a0 = turn + i * (2 * PI / 8);
+            cui_draw_arc(ui, c, rr, a0, a0 + (2 * PI / 8) * 0.62f, 2, rc);
+        }
+    }
+    if (t->fx == TILE_FX_RIPPLE) {   /* a ring going out and fading */
+        cui_color rc = ui_c(p->accent);
+        rc.a = (uint8_t)(rc.a * 0.6f * (1 - t->fx_t));
+        cui_draw_arc(ui, c, d / 2 + d * 0.3f * t->fx_t, 0, 2 * PI, 2, rc);
+    }
+    if (t->active) cui_draw_rect_border(ui, (cui_rect){ box.x - 3.5f, box.y - 3.5f, d + 7, d + 7 }, CUI_CORNERS(rad + 3.5f), (cui_color){ 0 }, ui_c(p->text), 1.5f);
+    cui_draw_rect(ui, box, CUI_CORNERS(rad), ui_c(bc->bg));
+    if (t->hovered) cui_draw_rect(ui, box, CUI_CORNERS(rad), ui_c(p->hover));
+    /* its initials */
+    float fs = roundf(d * 0.36f);
+    const char *s = t->initials[0] ? t->initials : "#";
+    float w = cui_measure_text(ui, CUI_FONT_MEDIUM, fs, s, -1).width;
+    cui_draw_text(ui, CUI_FONT_MEDIUM, fs, (cui_vec2){ roundf(c.x - w / 2), ui_text_top(ui, CUI_FONT_MEDIUM, fs, box.y, d) }, ui_c(bc->fg), s, -1);
+    /* the corner: a count to answer, an error's "!", or a dot */
+    cui_vec2 at = { box.x + d - 2, box.y + 2 };
+    if (t->state == TILE_WAITING || t->state == TILE_ERROR) {
+        char n[8];
+        if (t->state == TILE_ERROR) yc_snprintf(n, sizeof n, "!");
+        else if (t->count > 99) yc_snprintf(n, sizeof n, "99+");
+        else yc_snprintf(n, sizeof n, "%d", t->count > 0 ? t->count : 1);
+        float bfs = 10.5f, tw = cui_measure_text(ui, CUI_FONT_MEDIUM, bfs, n, -1).width, bh = 17, bw = fmaxf(bh, tw + 8);
+        cui_rect b = { at.x - bw / 2 + 2, at.y - bh / 2 - 1, bw, bh };
+        cui_color col = ui_c(t->state == TILE_ERROR ? p->error : p->warning);
+        if (t->state == TILE_WAITING && t->breath > 0) {   /* the breath: a glow round it, the badge the same size */
+            cui_color g = col;
+            g.a = (uint8_t)(g.a * 0.35f * t->breath);
+            float e = 4 * t->breath;
+            cui_draw_rect(ui, (cui_rect){ b.x - 2 - e, b.y - 2 - e, b.w + 4 + 2 * e, b.h + 4 + 2 * e }, CUI_CORNERS(bh / 2 + 2 + e), g);
+        }
+        cui_draw_rect_border(ui, b, CUI_CORNERS(bh / 2), col, surface, 2);
+        cui_draw_text(ui, CUI_FONT_MEDIUM, bfs, (cui_vec2){ roundf(b.x + (b.w - tw) / 2), ui_text_top(ui, CUI_FONT_MEDIUM, bfs, b.y, b.h) },
+                      (cui_color){ 255, 255, 255, 255 }, n, -1);
+    } else if (t->state == TILE_REVIEW || t->state == TILE_UNSEEN) {
+        float k = t->fx == TILE_FX_POP ? pop(t->fx_t) : 1, rr = 5 * k;
+        if (rr > 0.3f) {
+            cui_draw_circle(ui, at, rr + 2, surface);
+            cui_draw_circle(ui, at, rr, ui_c(t->state == TILE_REVIEW ? p->git[YC_GIT_ADDED] : p->accent));
+        }
+    }
+}

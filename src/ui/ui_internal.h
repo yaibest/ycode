@@ -10,7 +10,8 @@
  *   settings.c    the settings (settings.h): values, defaults, the core's copy, what a change does
  *   lang/         the interface's text in the language chosen (tr.h); tr_table.c, tr_ids.h generated from locales/
  *   view.c        the frame: shortcuts, toasts, what goes in the cards
- *   kit/          the components the views share (kit.h): rows, group headers, fields, buttons, tools, cards, popovers
+ *   kit/          the components the views share (kit.h): rows, group headers, fields, buttons, tools, cards, popovers;
+ *                 tile.c a project's tile (batch 14), tilefx.c its state and one-shot animations (pure)
  *   look/         how things look
  *     look.c      the theme's palette handed to CUI, and the sizes (metrics.h)
  *     theme.c     themes: base tokens, the derived palette, theme files (no CUI)
