@@ -85,6 +85,7 @@
  *     presets.c   A's and C's rows: a thread as a tab or the page, which projects the list has, where the views open
  *     split.c     two parts, one sized (split.h): open, close, maximize, cover, the divider dragged; the sidebar,
  *                 the terminal, C's page and panel and drawer, the bot page's panel
+ *     stack.c     a column's sections (stack.h): A's folding headers, C's title headers; own, rest or dragged height
  *   test/         selftest.c (YCODE_SELFTEST*), bench.c (YCODE_BENCH)
  *
  * Every part reads the read model (M) and acts only through actions.c. ui/ never includes

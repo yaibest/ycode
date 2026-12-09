@@ -11,6 +11,7 @@
  * panel takes the page's place; in a main card narrower than PAGE_NARROW it covers the page. */
 #include "ui/ui_internal.h"
 #include "ui/layout/split.h"
+#include "ui/layout/stack.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -75,22 +76,31 @@ static void follow(void) {
 
 #define BOTS_ROWS_C 6   /* the bots above the threads: at most this many rows, then they scroll */
 
+static void bots_tools(cui_ctx *ui, void *user) {
+    (void)user;
+    if (ui_icon_button(ui, "new-bot", ICON_PLUS, UI_BUTTON_SMALL, TR(bot_new_title))) ui_bots_new();
+}
+
+static void threads_tools(cui_ctx *ui, void *user) {
+    (void)user;
+    if (ui_icon_button(ui, "add-project", ICON_ADD_FOLDER, UI_BUTTON_SMALL, TR(sidebar_add_project))) ui_add_project();
+    ui_thread *t = model_thread(M.selected);
+    int64_t pr = t ? t->project : M.current_project ? M.current_project : M.nprojects ? M.projects[0].id : 0;
+    if (pr && ui_icon_button(ui, "new-thread", ICON_NEW_THREAD, UI_BUTTON_SMALL, ui_tip(TR(cmd_new_thread), UI_K_NEW_THREAD))) ui_new_thread(pr, false);
+}
+
 void ui_threadpage_sidebar(cui_ctx *ui) {
     /* the bots first, a section of their own above the threads (docs/design/bot/page.md: apart from the threads) */
-    cui_row(ui, .width = CUI_FILL, .height = CUI_PX(UI_SIDEBAR_HEADER), .align = CUI_ALIGN_CENTER, .pad_left = 18, .pad_right = 8, .gap = UI_BUTTON_GAP) {
-        kit_text(ui, TR(threads_bots), .medium = true, .fill = true, .nowrap = true);
-        if (ui_icon_button(ui, "new-bot", ICON_PLUS, UI_BUTTON_SMALL, TR(bot_new_title))) ui_bots_new();
+    float h = ui_bots_height(BOTS_ROWS_C);
+    if (ui_section_begin(ui, &(ui_section){ .look = UI_SEC_TITLE, .title = TR(threads_bots), .tools = bots_tools })) {   /* (the list as high as it is: h, or the card's) */
+        ui_bots_list(ui, h);
+        ui_section_end(ui);
     }
-    ui_bots_list(ui, ui_bots_height(BOTS_ROWS_C));
     cui_gap(ui, 6);
-    cui_row(ui, .width = CUI_FILL, .height = CUI_PX(UI_SIDEBAR_HEADER), .align = CUI_ALIGN_CENTER, .pad_left = 18, .pad_right = 8, .gap = UI_BUTTON_GAP) {
-        kit_text(ui, TR(threads_title), .medium = true, .fill = true, .nowrap = true);
-        if (ui_icon_button(ui, "add-project", ICON_ADD_FOLDER, UI_BUTTON_SMALL, TR(sidebar_add_project))) ui_add_project();
-        ui_thread *t = model_thread(M.selected);
-        int64_t pr = t ? t->project : M.current_project ? M.current_project : M.nprojects ? M.projects[0].id : 0;
-        if (pr && ui_icon_button(ui, "new-thread", ICON_NEW_THREAD, UI_BUTTON_SMALL, ui_tip(TR(cmd_new_thread), UI_K_NEW_THREAD))) ui_new_thread(pr, false);
+    if (ui_section_begin(ui, &(ui_section){ .look = UI_SEC_TITLE, .title = TR(threads_title), .tools = threads_tools, .height = UI_SEC_FILL })) {
+        ui_thread_list(ui);
+        ui_section_end(ui);
     }
-    cui_column(ui, .width = CUI_FILL, .height = CUI_FILL) { ui_thread_list(ui); }
 }
 
 /* ---- the launcher: the panel with nothing in it (research 4.2, the start page's rows) ---- */

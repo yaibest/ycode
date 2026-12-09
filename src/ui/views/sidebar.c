@@ -2,6 +2,7 @@
  * foot the threads panel: every project's threads (threadlist.c). */
 #include "ui/ui_internal.h"
 #include "ui/res.h"
+#include "ui/layout/stack.h"
 #include <cui/cui_app.h>
 #include <stdio.h>
 #include <string.h>
@@ -139,45 +140,17 @@ static void context_bar(cui_ctx *ui) {
 #define THREADS_MIN (3 * UI_TREE_ROW)
 #define BOTS_ROWS_A 5   /* the bots' panel above (A): rows shown, then its list scrolls */
 
-typedef struct { bool hovered, lit; float turn; int waiting, running, review; const char *name; } threads_head_paint;   /* name: NULL the threads' */
-
-static void paint_threads_head(cui_ctx *ui, cui_rect r, void *user) {
-    const threads_head_paint *h = user;
-    const yc_palette *p = ui_pal();
-    cui_draw_rect(ui, (cui_rect){ r.x, r.y, r.w, 1 }, CUI_CORNERS(0), ui_c(h->lit ? p->accent : p->separator));
-    cui_rect band = { r.x + 8, r.y + 1 + THREADS_GAP, r.w - 16, UI_TREE_ROW };
-    if (h->hovered) cui_draw_rect(ui, (cui_rect){ band.x, band.y + 1, band.w, band.h - 2 }, CUI_CORNERS(UI_RADIUS_ROW), ui_c(p->hover));
-    float cy = band.y + band.h / 2, ty = ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, band.y, band.h);
-    ui_icon_chevron(ui, band.x + 10, cy, 6, h->turn * 1.57079633f, ui_c(p->text_dim));
-    float x = band.x + 20;
-    const char *name = h->name ? h->name : TR(threads_title);
-    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ x, ty }, ui_c(p->text_muted), name, -1);
-    x += cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, name, -1).width + 10;
-    char n[48];
-    if (h->waiting) {   /* a dot and the count in the warning color */
-        cui_draw_circle(ui, (cui_vec2){ x + 3, cy }, 3, ui_c(p->warning));
-        TRF(n, sizeof n, threads_waiting_count, TN("n", h->waiting));
-        cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ x + 10, ty }, ui_c(p->warning), n, -1);
-        x += 10 + cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, n, -1).width + 8;
-    }
-    bool any = h->waiting;
-    if (h->review) {   /* then the turns waiting for review, in the added color */
-        TRF(n, sizeof n, threads_review_count, TN("n", h->review));
-        if (any) { cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ x - 4, ty }, ui_c(p->text_dim), "\xc2\xb7", -1); x += 6; }
-        cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ x, ty }, ui_c(p->git[YC_GIT_ADDED]), n, -1);
-        x += cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, n, -1).width + 8;
-        any = true;
-    }
-    if (h->running) {
-        TRF(n, sizeof n, sidebar_running, TN("n", h->running));
-        if (any) { cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ x - 4, ty }, ui_c(p->text_dim), "\xc2\xb7", -1); x += 6; }
-        cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ x, ty }, ui_c(p->text_dim), n, -1);
-    }
-}
-
-static struct { bool held; float y0, h0; } GRIP;
 static float threads_shown_h;   /* the list's height last frame (self test) */
 float ui_sidebar_test_threads_height(void) { return threads_shown_h; }
+
+static void threads_tools(cui_ctx *ui, void *user) {
+    (void)user;
+    ui_project *cur = current_project();
+    if (cur && ui_icon_button(ui, "new-thread", ICON_NEW_THREAD, UI_BUTTON_SMALL, ui_tip(TR(cmd_new_thread), UI_K_NEW_THREAD))) {
+        M.threads_open = true;
+        ui_new_thread(cur->id, false);
+    }
+}
 
 static void threads_panel(cui_ctx *ui) {
     /* what the sidebar's column has under its bars: the panel leaves the view 120 */
@@ -187,63 +160,30 @@ static void threads_panel(cui_ctx *ui) {
     if (M.threads_height <= 0 && h > avail / 2) h = avail / 2;   /* first: half, with the view (and its outline) above */
     if (h > most) h = most;
     if (h < THREADS_MIN) h = THREADS_MIN;
-    float fold = kit_fold_progress(ui, "threads-fold", M.threads_open);
-    threads_head_paint hp;
-    memset(&hp, 0, sizeof hp);
-    hp.hovered = ui_hovering(ui, "threads-head");
-    hp.lit = GRIP.held || ui_hovering(ui, "threads-grip");
-    hp.turn = fold;
-    ui_thread_list_counts(&hp.waiting, &hp.running, &hp.review);
-    cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_PX(THREADS_HEADER)) {
-        if (ui_painted(ui, "threads-head", CUI_FILL, CUI_PX(THREADS_HEADER), paint_threads_head, &hp, sizeof hp).clicked) M.threads_open = !M.threads_open;
-        cui_row(ui, .width = CUI_FILL, .height = CUI_FILL, .justify = CUI_JUSTIFY_END, .align = CUI_ALIGN_CENTER, .pad_right = 10, .pad_top = 1) {
-            ui_project *cur = current_project();
-            if (cur && ui_icon_button(ui, "new-thread", ICON_NEW_THREAD, UI_BUTTON_SMALL, ui_tip(TR(cmd_new_thread), UI_K_NEW_THREAD))) {
-                M.threads_open = true;
-                ui_new_thread(cur->id, false);
-            }
-        }
-        if (M.threads_open && fold >= 0.998f) {   /* the top edge: dragged, the list's height */
-            cui_canvas_result g = ui_painted(ui, "threads-grip", CUI_FILL, CUI_PX(4), NULL, NULL, 0);
-            cui_vec2 m = cui_mouse_pos(ui);
-            if (g.pressed && !GRIP.held) { GRIP.held = true; GRIP.y0 = m.y; GRIP.h0 = h; }
-            if (GRIP.held) {
-                if (!cui_mouse_down(ui, CUI_MOUSE_LEFT)) GRIP.held = false;
-                else {
-                    float nh = GRIP.h0 - (m.y - GRIP.y0);
-                    M.threads_height = h = nh < THREADS_MIN ? THREADS_MIN : nh > most ? most : nh;
-                }
-            }
-            if (hp.lit) cui_set_cursor(ui, CUI_CURSOR_RESIZE_NS);
-        }
-    }
+    int waiting, running, review;
+    ui_thread_list_counts(&waiting, &running, &review);
     threads_shown_h = M.threads_open ? h : 0;
-    if (kit_fold_begin(ui, fold, M.threads_open, h)) {
-        cui_box(ui, .width = CUI_FILL, .height = CUI_PX(h)) { ui_thread_list(ui); }
-        kit_fold_end(ui);
+    if (ui_section_begin(ui, &(ui_section){ .title = TR(threads_title), .head_id = "threads-head", .fold_id = "threads-fold", .open = &M.threads_open,
+                                            .waiting = waiting, .review = review, .running = running, .tools = threads_tools,
+                                            .height = UI_SEC_DRAG, .h = h, .grip_id = "threads-grip", .drag = &M.threads_height,
+                                            .min = THREADS_MIN, .most = most })) {
+        ui_thread_list(ui);
+        ui_section_end(ui);
     }
+}
+
+static void bots_tools(cui_ctx *ui, void *user) {
+    (void)user;
+    if (ui_icon_button(ui, "new-bot", ICON_PLUS, UI_BUTTON_SMALL, TR(bot_new_title))) { M.bots_panel_closed = false; ui_bots_new(); }
 }
 
 /* the bots' panel above the threads' (docs/design/bot/page.md; A): folds as that one does; its header says what waits */
 static void bots_panel(cui_ctx *ui) {
-    bool open = !M.bots_panel_closed;
-    float fold = kit_fold_progress(ui, "bots-panel-fold", open);
-    threads_head_paint hp;
-    memset(&hp, 0, sizeof hp);
-    hp.name = TR(threads_bots);
-    hp.hovered = ui_hovering(ui, "bots-head");
-    hp.turn = fold;
-    hp.waiting = ui_bots_waiting();
-    cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_PX(THREADS_HEADER)) {
-        if (ui_painted(ui, "bots-head", CUI_FILL, CUI_PX(THREADS_HEADER), paint_threads_head, &hp, sizeof hp).clicked) M.bots_panel_closed = open;
-        cui_row(ui, .width = CUI_FILL, .height = CUI_FILL, .justify = CUI_JUSTIFY_END, .align = CUI_ALIGN_CENTER, .pad_right = 10, .pad_top = 1) {
-            if (ui_icon_button(ui, "new-bot", ICON_PLUS, UI_BUTTON_SMALL, TR(bot_new_title))) { M.bots_panel_closed = false; ui_bots_new(); }
-        }
-    }
     float h = ui_bots_height(BOTS_ROWS_A);
-    if (kit_fold_begin(ui, fold, open, h)) {
-        cui_box(ui, .width = CUI_FILL, .height = CUI_PX(h)) { ui_bots_list(ui, h); }
-        kit_fold_end(ui);
+    if (ui_section_begin(ui, &(ui_section){ .title = TR(threads_bots), .head_id = "bots-head", .fold_id = "bots-panel-fold",
+                                            .closed = &M.bots_panel_closed, .waiting = ui_bots_waiting(), .tools = bots_tools, .h = h })) {
+        ui_bots_list(ui, h);
+        ui_section_end(ui);
     }
 }
 
