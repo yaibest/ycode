@@ -346,6 +346,19 @@ void kit_modal_end(cui_ctx *ui);
  * then 54 high at least, wrapping), and the control the caller builds between begin and end at the
  * right. */
 void kit_section_begin(cui_ctx *ui, const char *title);
+/* A date range's choice, in the select's look: `text` (the range as the caller says it) with up-down arrows; a click
+ * opens a popover with the presets at the left (menu rows, a tick on the one `checked`) and one or two months at the
+ * right (as the window has room) where a start and an end are clicked, opening on *range. Returns -1 nothing, 0..n-1
+ * the preset chosen, n a range picked in the months (*range set: start..end, inclusive). The months' names are the
+ * interface language's (kit_date_strings). */
+typedef struct { const char *label; bool checked; } kit_range_preset;
+int kit_date_range(cui_ctx *ui, const char *id, const char *text, const char *tip, cui_date_range *range, const kit_range_preset *presets, int n);
+/* CUI's month and weekday names (its calendars) in the interface language: set again when the language changed */
+void kit_date_strings(cui_ctx *ui);
+void kit_date_range_open(cui_ctx *ui, const char *id);   /* opens its popover (a self test) */
+const char *kit_month_short(int m);   /* m 0..11: "Jan", "1月" in the interface language */
+/* an icon button that can be off (dimmed, no click) */
+bool kit_icon_button_on(cui_ctx *ui, const char *icon, const char *tip, bool enabled);
 void kit_section_end(cui_ctx *ui);
 #define kit_section(ui, title) for (int kit__s = (kit_section_begin((ui), (title)), 1); kit__s; kit__s = 0, kit_section_end(ui))
 #define KIT_SETTING_INSET 14.0f   /* a setting row's side padding (controls.c's INSET): a line of its own under one lines up */
@@ -365,6 +378,10 @@ bool kit_nav_item(cui_ctx *ui, const char *id, const char *label, const char *ic
  * accent ring with the keyboard. Returns cui_input's flags; *focused (may be NULL) as last frame */
 int kit_search_field(cui_ctx *ui, const char *id, char *buf, size_t cap, const char *placeholder, bool autofocus, bool *focused);
 void kit_keycap(cui_ctx *ui, const char *keys);                  /* keys in a chip, 20 high (Winc's keycap) */
+/* a section whose title row holds controls at its right: kit_section_head_begin(ui, title), the controls,
+ * kit_section_head_end (opens the box), its content, kit_section_end */
+void kit_section_head_begin(cui_ctx *ui, const char *title);
+void kit_section_head_end(cui_ctx *ui);
 void kit_title(cui_ctx *ui, const char *text);                   /* a page's large title: the medium face at 20 */
 bool kit_link(cui_ctx *ui, const char *id, const char *text);    /* muted text, a band on hover; true when clicked */
 void kit_breadcrumb(cui_ctx *ui, const char *first, const char *second);   /* "first › second", filling its row */
@@ -377,9 +394,11 @@ void kit_side_panel_end(cui_ctx *ui);
 
 /* a series' color: the accent, then the theme's ANSI colors in turn; i < 0: "the rest" (dim) */
 yc_color kit_series_color(int i);
-/* a figure in a tile: its label, the value large, a line under it (a change, a note) in a KIT_TONE_*, a small trend at its
- * right (ntrend values, oldest first, 0 none); width 0: as wide as it is given */
-void kit_stat_tile(cui_ctx *ui, const char *id, const char *label, const char *value, const char *note, int note_tone, const float *trend, int ntrend, float width);
+/* a figure in a tile: its label, the value large with a small trend beside it (ntrend values, oldest first, 0 none), a
+ * line under it (a change, a note) in a KIT_TONE_*; tip (NULL none) while the pointer is on the tile; width 0: as wide
+ * as it is given */
+void kit_stat_tile(cui_ctx *ui, const char *id, const char *label, const char *value, const char *note, int note_tone, const char *tip,
+                   const float *trend, int ntrend, float width);
 
 #define KIT_BARS_MAX 400   /* buckets a bar chart draws; past them not drawn */
 typedef struct {
@@ -387,10 +406,16 @@ typedef struct {
     int buckets, groups;
     bool last_other;             /* the last group is "the rest": its dim color */
     const float *line;           /* a rate a bucket (0..1, < 0 none) over the bars, its scale at the right; NULL none */
-    const char *line_label;      /* its scale's top ("100%") */
-    const char *x_first, *x_mid, *x_last, *y_max;   /* the labels: under the bars, the scale's top */
+    float line_lo;               /* the rate's scale runs line_lo..1 (a rate that stays near the top keeps its shape) */
+    const char *line_label;      /* its scale, at the top right ("90–100%") */
+    const char *x_labels;        /* a bucket's label at x_labels + i * x_label_w (NUL-terminated in it); the caller's, kept as v
+                                  * is. As many drawn as fit, evenly spaced */
+    int x_label_w;
+    const char *y_max;           /* the bars' scale's top */
+    int now;                     /* buckets from this one on are still to come: their part shaded (<= 0 or >= buckets none) */
 } kit_bars;
-typedef struct { int hovered; cui_rect rect; } kit_chart_hit;   /* the bucket (or day) under the pointer, -1 none, and its rectangle */
+/* the bucket (or day) under the pointer, -1 none, its rectangle, and whether it was clicked */
+typedef struct { int hovered; cui_rect rect; bool clicked; } kit_chart_hit;
 kit_chart_hit kit_bar_chart(cui_ctx *ui, const char *id, const kit_bars *b, float height);
 
 #define KIT_HEAT_MAX 400   /* days a heat map draws */

@@ -1229,13 +1229,14 @@ then echo "ok    settings: the usage page lists each agent's limits"
 else echo "FAIL  settings: usage page"; grep "selftest: usage\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # batch 13: the usage statistics over a home of session files (tests/usage_logs.py): the core's index of them, a week's
 # figures, bars, calendar and ranking, then a year by project (forty, in a list that scrolls); nothing wider than the
-# page, in a small window too (shots usage-stats, usage-stats-bottom, usage-stats-year)
+# page, in a small window too; the last 30 days picked in the period's popover (shots usage-stats, usage-stats-bottom,
+# usage-stats-year, usage-stats-period)
 rm -rf "$WORK/usagehome" && "$PY" -I "$ROOT/tests/usage_logs.py" "$WORK/usagehome" > /dev/null
 rm -f "$WORK/data"/usage.db*   # (only the test's home in it)
 for win in "" 900x700; do
     out=$(env ${win:+YCODE_WINDOW=$win} YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots${win:+-$win}" YCODE_SELFTEST_REUSE=1 \
           YCODE_IMPORT_HOME="$WORK/usagehome" YCODE_USAGE_DELAY_MS=100 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_USAGESTATS=1 "$BIN" 2>&1)
-    if grep -q "selftest: usagestats tiles=5 bars=7 rank=[1-9][0-9]* days=371 year_bars=5[23] projects=4[0-9] overflow=0" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+    if grep -q "selftest: usagestats tiles=5 bars=7 rank=[1-9][0-9]* days=371 year_bars=5[23] projects=4[0-9] custom_bars=30 overflow=0" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
     then echo "ok    usage statistics: figures, bars, calendar, ranking ${win:-(default window)}"
     else echo "FAIL  usage statistics ${win}"; grep "selftest: usagestats\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 done

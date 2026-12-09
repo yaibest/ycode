@@ -241,6 +241,86 @@ bool kit_select(cui_ctx *ui, const char *id, const char *const *labels, int n, i
     return changed;
 }
 
+/* ---- a date range: the select's look, a popover of presets and months ---- */
+
+static const int MONTH_SHORT[12] = { TR_cal_month_short_1, TR_cal_month_short_2, TR_cal_month_short_3, TR_cal_month_short_4, TR_cal_month_short_5,
+                                     TR_cal_month_short_6, TR_cal_month_short_7, TR_cal_month_short_8, TR_cal_month_short_9, TR_cal_month_short_10,
+                                     TR_cal_month_short_11, TR_cal_month_short_12 };
+
+const char *kit_month_short(int m) { return yc_tr(MONTH_SHORT[((m % 12) + 12) % 12]); }
+
+void kit_date_strings(cui_ctx *ui) {
+    static cui_strings t;
+    static int built = -1;
+    if (built != yc_tr_locale()) {   /* (TR's text is static a language: the pointers stay good) */
+        static const int M[12] = { TR_cal_month_1, TR_cal_month_2, TR_cal_month_3, TR_cal_month_4, TR_cal_month_5, TR_cal_month_6,
+                                   TR_cal_month_7, TR_cal_month_8, TR_cal_month_9, TR_cal_month_10, TR_cal_month_11, TR_cal_month_12 };
+        static const int W[7] = { TR_cal_weekday_1, TR_cal_weekday_2, TR_cal_weekday_3, TR_cal_weekday_4, TR_cal_weekday_5, TR_cal_weekday_6, TR_cal_weekday_7 };
+        memset(&t, 0, sizeof t);
+        for (int i = 0; i < 12; i++) { t.month[i] = yc_tr(M[i]); t.month_short[i] = yc_tr(MONTH_SHORT[i]); }
+        for (int i = 0; i < 7; i++) t.weekday_min[i] = yc_tr(W[i]);   /* (the others: CUI's English; no CUI part ycode uses shows them) */
+        t.today = TR(cal_today);
+        t.month_year = TR(cal_month_year);
+        t.prev_month = TR(cal_prev_month);
+        t.next_month = TR(cal_next_month);
+        built = yc_tr_locale();
+    }
+    cui_set_strings(ui, &t);
+}
+
+typedef struct { cui_date_range draft; int opens; bool was_open; } range_state;
+
+void kit_date_range_open(cui_ctx *ui, const char *id) {
+    char mid[96];
+    yc_snprintf(mid, sizeof mid, "%s-pop", id);
+    cui_popover_open(ui, mid);
+}
+
+#define RANGE_MONTH_W (7 * 36 + 28)   /* a month of CUI's range calendar, with its padding */
+#define RANGE_PRESETS_W 140.0f
+
+int kit_date_range(cui_ctx *ui, const char *id, const char *text, const char *tip, cui_date_range *range, const kit_range_preset *presets, int n) {
+    char mid[96];
+    yc_snprintf(mid, sizeof mid, "%s-pop", id);
+    select_paint s;
+    memset(&s, 0, sizeof s);
+    yc_snprintf(s.text, sizeof s.text, "%s", text ? text : "");
+    s.hovered = ui_hovering(ui, id);
+    s.open = cui_popover_is_open(ui, mid);
+    float w = ceilf(cui_measure_text(ui, CUI_FONT_BODY, UI_FONT, s.text, -1).width) + 10 + 8 + 16 + 2;
+    if (ui_painted(ui, id, CUI_PX(w < 90 ? 90 : w), CUI_PX(CONTROL_H), paint_select, &s, sizeof s).clicked) cui_popover_toggle(ui, mid);
+    if (s.hovered) {
+        cui_set_cursor(ui, CUI_CURSOR_HAND);
+        if (tip && !s.open) kit_tooltip(ui, tip, 0);
+    }
+    range_state *st = cui_state(ui, cui_make_id(ui, mid), sizeof *st);
+    bool open = cui_popover_is_open(ui, mid);
+    if (open && !st->was_open) { st->draft = *range; st->opens++; }   /* opened: the months start on the range shown */
+    st->was_open = open;
+    kit_date_strings(ui);
+    int ret = -1;
+    float vw = cui_viewport_size(ui).x;
+    int months = vw >= RANGE_PRESETS_W + 2 * RANGE_MONTH_W + 24 + 48 ? 2 : 1;   /* two months side by side when the window has room */
+    kit_popover(ui, mid, .placement = CUI_PLACE_BOTTOM_START, .pad = 6, .max_height = 460) {
+        cui_row(ui, .gap = 6, .align = CUI_ALIGN_START) {
+            cui_column(ui, .width = CUI_PX(RANGE_PRESETS_W), .pad_top = 44) {   /* (level with the months' first row) */
+                for (int i = 0; i < n; i++) {
+                    cui_push_id_int(ui, i);
+                    if (kit_menu_item(ui, presets[i].label, .checked = presets[i].checked)) ret = i;
+                    cui_pop_id(ui);
+                }
+            }
+            cui_column(ui, .pad = 6) {
+                cui_push_id_int(ui, st->opens);   /* (a new calendar each opening: no half-picked range left from before) */
+                if (cui_range_calendar(ui, "months", &st->draft, months) && st->draft.start.year && st->draft.end.year) { *range = st->draft; ret = n; }
+                cui_pop_id(ui);
+            }
+        }
+    }
+    if (ret >= 0) cui_popover_close(ui, mid);
+    return ret;
+}
+
 /* ---- the modal card ---- */
 
 bool kit_modal_begin_ex(cui_ctx *ui, const char *id, bool *open, const kit_modal_opts *o) {
@@ -265,6 +345,19 @@ void kit_section_begin(cui_ctx *ui, const char *title) {
     if (title && *title)
         cui_row(ui, .width = CUI_FILL, .height = CUI_PX(TITLE_H), .align = CUI_ALIGN_CENTER) { kit_text(ui, title, .small = true, .tone = KIT_TONE_DIM, .nowrap = true); }
     cui_column_begin(ui, &(cui_box){ .width = CUI_FILL, .bg = ui_c(p->group_bg), .radius = UI_RADIUS_CARD });
+    SEC.rows = 0;
+    SEC.in = true;
+}
+
+void kit_section_head_begin(cui_ctx *ui, const char *title) {
+    cui_column_begin(ui, &(cui_box){ .width = CUI_FILL });
+    cui_row_begin(ui, &(cui_box){ .width = CUI_FILL, .min_height = TITLE_H, .align = CUI_ALIGN_CENTER, .gap = 8 });
+    cui_row(ui, .width = CUI_FILL) { kit_text(ui, title ? title : "", .small = true, .tone = KIT_TONE_DIM, .nowrap = true); }
+}
+
+void kit_section_head_end(cui_ctx *ui) {
+    cui_box_end(ui);
+    cui_column_begin(ui, &(cui_box){ .width = CUI_FILL, .bg = ui_c(ui_pal()->group_bg), .radius = UI_RADIUS_CARD });
     SEC.rows = 0;
     SEC.in = true;
 }

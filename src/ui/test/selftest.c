@@ -2257,7 +2257,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             /* batch 13: the Usage page's statistics over tests/usage_logs.py's home (YCODE_IMPORT_HOME): the core indexed them
              * (YCODE_USAGE_DELAY_MS soon); a week's figures, bars, calendar and ranking (shot usage-stats), then a year by
              * project: 53 weeks, forty projects and more in a list that scrolls (shot usage-stats-year) */
-            static int phase, tiles, bars, rank, days, ybars, yrank;
+            static int phase, tiles, bars, rank, days, ybars, yrank, cbars;
             static float overflow;
             static double at;
             if (phase == 0) { ui_usage_page_part(0); ui_usage_test_set(1, 0); ui_settings_open(SET_PAGE_USAGE); at = yc_now(); phase = 1; break; }
@@ -2284,9 +2284,18 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 shot("usage-stats-year");
                 phase = 4; break;
             }
+            if (phase == 4) { if (S.shot_pending) break; ui_usage_test_set(-1, 0); ui_usage_test_period(3, true); at = yc_now(); phase = 5; break; }   /* the last 30 days, its popover open */
+            if (phase == 5) {
+                int t2, r2, d2;
+                ui_usage_test_stats(&t2, &cbars, &r2, &d2);
+                if (STILL_WAITING(cbars != 30, at, 10)) break;
+                if (yc_now() - at < 1.0) break;
+                shot("usage-stats-period");   /* the presets and the months over the 30 days' bars */
+                phase = 6; break;
+            }
             if (S.shot_pending) break;
             ui_settings_test_close();
-            fprintf(stderr, "selftest: usagestats tiles=%d bars=%d rank=%d days=%d year_bars=%d projects=%d overflow=%.0f\n", tiles, bars, rank, days, ybars, yrank, overflow);
+            fprintf(stderr, "selftest: usagestats tiles=%d bars=%d rank=%d days=%d year_bars=%d projects=%d custom_bars=%d overflow=%.0f\n", tiles, bars, rank, days, ybars, yrank, cbars, overflow);
             clear_env("YCODE_SELFTEST_USAGESTATS");
             S.step_t = yc_now() - 1.6;
             break;
