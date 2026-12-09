@@ -62,3 +62,4 @@
 - `cui_strings.month_year` / `.prev_month` / `.next_month`（2026-12-09）：日历标题的格式（`%M` 月名、`%Y` 年，中文“%Y年%M”）和翻月按钮的提示。ycode 经 `kit_date_strings` 按界面语言设整张表（`common.ftl` 的 `cal-*`），用 CUI 日历的地方都先调它。
 - `cui_canvas_opts.no_input`：只画不接输入的画布，鼠标落到下面的部件；放在 `CUI_STACK` 里另一个部件后面，就能画在它上面而不挡点击（输入框的流光边框，2026-12-09）。
 - `cui_draw_polyline_colors`：每个点一个颜色、沿线段混合的折线，一笔画成，渐变线没有接缝（2026-12-09）。
+- `cui_app_desc.fixed_dt`（2026-12-09）：录视频用，每帧 `cui_time` 固定前进这么多、帧按这个节拍出（`src/ui/test/record.c`，`docs/site-media.md`）。
