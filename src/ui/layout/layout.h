@@ -1,13 +1,16 @@
 /* The layouts (PREF_LAYOUT) as what they do, not which they are (docs/design/product/layout-composition.md,
  * batch 14). A part of the window that acts differently in A and C asks one of these, never "is this C":
- * a new layout is then one more row in presets.c. Step L1 of the batch: only the behavior; the geometry
- * (which parts, where) is still the two frame bodies, until the tree replaces them (step L5). */
+ * a new layout is then one more row in presets.c. The geometry (which parts, where) is its tree
+ * (tree.h, step L5). */
 #ifndef YC_UI_LAYOUT_H
 #define YC_UI_LAYOUT_H
 
 #include <stdbool.h>
+#include "ui/layout/tree.h"
 
 struct cui_ctx;
+
+enum { UI_DOCK_NEVER = 0, UI_DOCK_OPTIONAL, UI_DOCK_ALWAYS };   /* ui_layout.dock */
 
 typedef struct ui_layout {
     int id;                       /* LAYOUT_* (settings.h) */
@@ -20,8 +23,13 @@ typedef struct ui_layout {
                                    * top bar of its own (C); else the sidebar's and the main card's top bars (A) */
     bool term_in_panel;           /* the terminals are a tab of the panel, unless PREF_TERM_PLACE puts them at the
                                    * bottom (C); else always at the bottom (A) */
-    void (*sidebar)(struct cui_ctx *ui); /* until the tree (L5): what the sidebar card builds */
-    void (*main)(struct cui_ctx *ui); /* ...and the main card */
+    bool sidebar_bar;             /* the sidebar has its own top bar (the view switch, back and forward): A, the workbench */
+    bool project_list;            /* the project button's menu lists the projects (A; the workbench's Dock does) */
+    bool launcher;                /* the panel with nothing in it shows the launcher (C) */
+    bool panel_auto;              /* the panel opens for a file or a diff opened, closes once its last tab is (the workbench) */
+    float sidebar_floats_below;   /* a window narrower than this: the sidebar floats over the content (the workbench), 0 never */
+    int dock;                     /* the project Dock (views/dock.c): UI_DOCK_NEVER (C), _OPTIONAL (A), _ALWAYS (the workbench) */
+    const ui_lnode *tree;         /* its geometry (tree.h): between the window's title bar and its status bar */
 } ui_layout;
 
 const ui_layout *ui_lay(void);    /* the one PREF_LAYOUT chooses (A when it names none) */

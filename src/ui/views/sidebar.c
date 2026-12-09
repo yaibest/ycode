@@ -43,7 +43,8 @@ static bool test_project_menu;   /* self test: open the menu as a click on the b
 void ui_sidebar_test_project_menu(void) { test_project_menu = true; }
 
 static void project_items(cui_ctx *ui, ui_project *cur) {
-    for (int i = 0; i < M.nprojects; i++) {
+    /* the projects to switch to (A); the workbench switches them in its Dock, so its menu has none */
+    for (int i = 0; i < M.nprojects && ui_lay()->project_list; i++) {
         ui_project *pr = &M.projects[i];
         int busy = 0;
         for (int k = 0; k < M.nthreads; k++) busy += M.threads[k]->project == pr->id && ui_thread_busy(M.threads[k]);
@@ -59,7 +60,7 @@ static void project_items(cui_ctx *ui, ui_project *cur) {
             cui_popover_close(ui, "project-menu");
         }
     }
-    if (M.nprojects) kit_menu_separator(ui);
+    if (M.nprojects && ui_lay()->project_list) kit_menu_separator(ui);
     if (kit_menu_item(ui, TR(sidebar_add_project), .icon = CUI_ICON_FOLDER_OPEN)) { cui_popover_close(ui, "project-menu"); ui_add_project(); }
     if (kit_menu_item(ui, TR(sidebar_new_bot), .icon = CUI_ICON_SPARKLES)) { cui_popover_close(ui, "project-menu"); ui_new_bot(); }
     if (cur && cur->bot && kit_menu_item(ui, TR(sidebar_bot_automations), .icon = CUI_ICON_CLOCK)) { cui_popover_close(ui, "project-menu"); ui_bot_automations(cur->bot); }
@@ -99,17 +100,25 @@ static int preferred_color(const char *path) {
 }
 
 int ui_badge_color(const ui_project *pr) {
+    /* the first ones by id (the order they were added in), not by their place in the list: moving a project
+     * (batch 14, CMD_PROJECT_MOVE) does not change another's color */
     bool taken[YC_BADGE_COLORS] = { false };
-    for (int i = 0; i < M.nprojects && i < YC_BADGE_COLORS; i++) {
-        int c = preferred_color(M.projects[i].path ? M.projects[i].path : "");
+    int64_t after = 0;
+    for (int n = 0; n < YC_BADGE_COLORS; n++) {
+        const ui_project *next = NULL;   /* the lowest id above the last one */
+        for (int i = 0; i < M.nprojects; i++)
+            if (M.projects[i].id > after && (!next || M.projects[i].id < next->id)) next = &M.projects[i];
+        if (!next) break;
+        after = next->id;
+        int c = preferred_color(next->path ? next->path : "");
         for (int k = 0; k < YC_BADGE_COLORS && taken[c]; k++) c = (c + 1) % YC_BADGE_COLORS;
         taken[c] = true;
-        if (&M.projects[i] == pr) return c;
+        if (next == pr) return c;
     }
     return preferred_color(pr && pr->path ? pr->path : "");
 }
 
-static void context_bar(cui_ctx *ui) {
+void ui_aside_context(cui_ctx *ui) {   /* A's sidebar's first row: the project button, the view's tools */
     ui_project *cur = current_project();
     cui_row(ui, .width = CUI_FILL, .height = CUI_PX(UI_SIDEBAR_HEADER), .align = CUI_ALIGN_CENTER, .pad_left = 8, .pad_right = 8, .gap = UI_BUTTON_GAP) {
         project_button(ui, cur);
@@ -152,7 +161,8 @@ static void threads_tools(cui_ctx *ui, void *user) {
     }
 }
 
-static void threads_panel(cui_ctx *ui) {
+/* A's sections (ui/layout/presets.c): the threads at the foot, their height dragged by their top edge */
+void ui_aside_threads(cui_ctx *ui, ui_section *s) {
     /* what the sidebar's column has under its bars: the panel leaves the view 120 */
     float avail = cui_viewport_size(ui).y - UI_MARGIN - UI_STATUS - UI_TOP_BAR - UI_SIDEBAR_HEADER - THREADS_HEADER
                 - THREADS_HEADER - (M.bots_panel_closed ? 0 : ui_bots_height(BOTS_ROWS_A));   /* (the bots' panel above it) */
@@ -163,13 +173,10 @@ static void threads_panel(cui_ctx *ui) {
     int waiting, running, review;
     ui_thread_list_counts(&waiting, &running, &review);
     threads_shown_h = M.threads_open ? h : 0;
-    if (ui_section_begin(ui, &(ui_section){ .title = TR(threads_title), .head_id = "threads-head", .fold_id = "threads-fold", .open = &M.threads_open,
-                                            .waiting = waiting, .review = review, .running = running, .tools = threads_tools,
-                                            .height = UI_SEC_DRAG, .h = h, .grip_id = "threads-grip", .drag = &M.threads_height,
-                                            .min = THREADS_MIN, .most = most })) {
-        ui_thread_list(ui);
-        ui_section_end(ui);
-    }
+    *s = (ui_section){ .title = TR(threads_title), .head_id = "threads-head", .fold_id = "threads-fold", .open = &M.threads_open,
+                       .waiting = waiting, .review = review, .running = running, .tools = threads_tools,
+                       .height = UI_SEC_DRAG, .h = h, .grip_id = "threads-grip", .drag = &M.threads_height,
+                       .min = THREADS_MIN, .most = most };
 }
 
 static void bots_tools(cui_ctx *ui, void *user) {
@@ -178,24 +185,18 @@ static void bots_tools(cui_ctx *ui, void *user) {
 }
 
 /* the bots' panel above the threads' (docs/design/bot/page.md; A): folds as that one does; its header says what waits */
-static void bots_panel(cui_ctx *ui) {
-    float h = ui_bots_height(BOTS_ROWS_A);
-    if (ui_section_begin(ui, &(ui_section){ .title = TR(threads_bots), .head_id = "bots-head", .fold_id = "bots-panel-fold",
-                                            .closed = &M.bots_panel_closed, .waiting = ui_bots_waiting(), .tools = bots_tools, .h = h })) {
-        ui_bots_list(ui, h);
-        ui_section_end(ui);
-    }
+void ui_aside_bots(cui_ctx *ui, ui_section *s) {
+    (void)ui;
+    *s = (ui_section){ .title = TR(threads_bots), .head_id = "bots-head", .fold_id = "bots-panel-fold", .closed = &M.bots_panel_closed,
+                       .waiting = ui_bots_waiting(), .tools = bots_tools, .h = ui_bots_height(BOTS_ROWS_A) };
 }
+void ui_aside_bots_list(cui_ctx *ui) { ui_bots_list(ui, ui_bots_height(BOTS_ROWS_A)); }
 
-void ui_sidebar(cui_ctx *ui) {
-    context_bar(ui);
-    cui_column(ui, .width = CUI_FILL, .height = CUI_FILL) {
-        switch (M.sidebar_view) {
-        case VIEW_SEARCH: ui_search_view(ui); break;
-        case VIEW_GIT: ui_git_view(ui); break;
-        default: ui_files_tree(ui); break;
-        }
+/* the view the sidebar shows (files, search, Git) */
+void ui_aside_view(cui_ctx *ui) {
+    switch (M.sidebar_view) {
+    case VIEW_SEARCH: ui_search_view(ui); break;
+    case VIEW_GIT: ui_git_view(ui); break;
+    default: ui_files_tree(ui); break;
     }
-    bots_panel(ui);
-    threads_panel(ui);
 }

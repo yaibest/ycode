@@ -6,6 +6,7 @@
 #include "os/proc.h"
 #include "media/image.h"
 #include "ui/ui_internal.h"
+#include "ui/kit/tilefx.h"
 #include "ui/views/msgcard_data.h"
 #include "os/notify.h"
 #include "os/perms.h"
@@ -253,9 +254,43 @@ static bool fileops;   /* the new file test goes on to rename and trash it */
 /* two folder paths, a slash at the end of either not counting (the core trims it) */
 static bool same_folder(const char *a, const char *b) { return yc_path_same(a, b); }   /* (YCODE_SELFTEST may be "C:\\…": the core's is "C:/…") */
 
+/* batch 14 D2: the project tiles' states side by side, over the window (TILES): idle, not seen, running, to review,
+ * an error, two waiting, and one in front */
+#define GALLERY 7
+static struct { bool on; int changed; } gallery;
+typedef struct { kit_tile t[GALLERY]; cui_color bg, border; } gallery_paint;
+static void paint_gallery(cui_ctx *ui, cui_rect r, void *user) {
+    (void)r;
+    const gallery_paint *g = user;
+    cui_rect panel = { 24, 96, GALLERY * 64 + 32, 96 };
+    cui_draw_rect_border(ui, panel, CUI_CORNERS(12), g->bg, g->border, 1);
+    for (int i = 0; i < GALLERY; i++) kit_tile_paint(ui, &g->t[i], (cui_rect){ panel.x + 28 + i * 64, panel.y + 28, 40, 40 });
+}
+static void gallery_frame(cui_ctx *ui) {
+    static const int states[GALLERY] = { TILE_IDLE, TILE_UNSEEN, TILE_RUNNING, TILE_REVIEW, TILE_ERROR, TILE_WAITING, TILE_IDLE };
+    static const char *names[GALLERY] = { "YC", "LN", "WE", "NO", "IN", "DO", "CU" };
+    gallery_paint g;
+    memset(&g, 0, sizeof g);
+    g.bg = ui_c(ui_pal()->popup_bg);
+    g.border = ui_c(ui_pal()->popup_border);
+    for (int i = 0; i < GALLERY; i++) {
+        kit_tile *t = &g.t[i];
+        t->key = -100 - i;
+        t->state = gallery.changed > i ? (states[i] + 1) % (TILE_WAITING + 1) : states[i];   /* (CHANGED: each moved on, played once) */
+        t->count = 2;
+        t->color = i;
+        t->active = i == GALLERY - 1;
+        t->under = g.bg;
+        yc_snprintf(t->initials, sizeof t->initials, "%s", names[i]);
+        kit_tile_prepare(ui, t);
+    }
+    cui_paint_overlay(ui, paint_gallery, &g, sizeof g);
+}
+
 void selftest_frame(cui_ctx *ui, cui_app *app) {
     if (!selftest_enabled()) return;
     cui_request_wakeup(ui, 0.1f);
+    if (gallery.on) gallery_frame(ui);
     if (getenv("YCODE_SELFTEST_STARTFRAMES")) {   /* a shot of each of the first frames: what shows while the data comes */
         static int n;   /* from the third: the first frames have no drawable to read back yet */
         if (n < 14) { if (n >= 2) { char name[32]; yc_snprintf(name, sizeof name, "start-f%02d", n); shot(name); } n++; cui_request_wakeup(ui, 0); }
@@ -8377,6 +8412,416 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.0;
             break;
         }
+        if (getenv("YCODE_SELFTEST_DOCK") && yc_now() - S.step_t > 0.8) {
+            /* batch 14 D4 (docs/design/product/project-dock.md): 60 projects; the workbench's rail (auto, the sidebar shown):
+             * only the tiles in view prepared (shot dock-rail); resting on a tile, its card (dock-rail-card); the first
+             * tile dragged two rows down: the projects' order in the core; C: no rail; A: none until turned on, then the
+             * rail (dock-rail-a). The projects removed after */
+            static int phase, made, rail, virt, card, moved, c_none, a_off, a_on, bottom_open, bottom_all, bottom_shut, autoflip;
+            static double build_ms;
+            static int bottom_kept, pic_found, pic_bytes, pic_initials, pic_again;
+            static int64_t dragged;
+            static double at;
+            static float gx, gy;
+            const char *dir = getenv("YCODE_SELFTEST_DOCK");
+            cui_rect tiles = cui_get_rect(ui, cui_make_id(ui, "dock-rail-tiles"));
+            if (!t) break;
+            if (phase == 0) {
+                /* D6: dock-00 has a picture where one is looked for; dock-01 a logo.png past 2 MB (passed over) and then an
+                 * assets/icon.png (taken) */
+                static const unsigned char png[] = { 0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,0x00,0x00,0x00,0x0d,0x49,0x48,0x44,0x52,0x00,0x00,0x00,0x01,
+                    0x00,0x00,0x00,0x01,0x08,0x06,0x00,0x00,0x00,0x1f,0x15,0xc4,0x89,0x00,0x00,0x00,0x0d,0x49,0x44,0x41,0x54,0x78,0xda,0x63,0x64,0x60,
+                    0xf8,0x5f,0x0f,0x00,0x02,0x87,0x01,0x80,0xeb,0x47,0xba,0x92,0x00,0x00,0x00,0x00,0x49,0x45,0x4e,0x44,0xae,0x42,0x60,0x82 };
+                char f[1100];
+                for (int i = 0; i < 60; i++) {
+                    char p[1100];
+                    yc_snprintf(p, sizeof p, "%s/dock-%02d", dir, i);
+                    yc_mkdirs(p);
+                    if (i == 0 || i == 1) {
+                        yc_snprintf(f, sizeof f, "%s/assets", p);
+                        yc_mkdirs(f);
+                        yc_snprintf(f, sizeof f, i == 0 ? "%s/assets/logo.png" : "%s/assets/icon.png", p);
+                        FILE *o = fopen(f, "wb");
+                        if (o) { fwrite(png, 1, sizeof png, o); fclose(o); }
+                    }
+                    if (i == 1) {   /* 3 MB that starts as a PNG: too large, the next one is taken */
+                        yc_snprintf(f, sizeof f, "%s/logo.png", p);
+                        FILE *o = fopen(f, "wb");
+                        if (o) { fwrite(png, 1, 16, o); for (int k = 0; k < 3 * 1024; k++) { static char z[1024]; fwrite(z, 1, sizeof z, o); } fclose(o); }
+                    }
+                    ui_cmd(CMD_ADD_PROJECT, 0, 0, p, NULL, 0, 0);   /* trusted by the test: no dialog */
+                }
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if (STILL_WAITING(M.nprojects < 61, at, 30)) break;
+                made = 1;
+                ui_pref_set(PREF_LAYOUT, LAYOUT_BENCH);
+                ui_pref_set(PREF_DOCK_BENCH, 0);   /* the side (auto would pick the bottom under 1000: the sidebar floats) */
+                M.sidebar_shown = true;
+                phase = 2; S.step_t = yc_now() - 0.0; break;
+            }
+            if (phase == 2) {
+                rail = ui_dock_mode(ui) == UI_DOCK_RAIL && ui_dock_test_rail(ui) > 0;
+                int drawn = ui_dock_test_rail(ui);
+                virt = drawn > 0 && drawn < 60;
+                if (!virt) fprintf(stderr, "selftest: dock drawn=%d\n", drawn);
+                shot("dock-rail");
+                phase = 3; break;
+            }
+            if (phase == 3) {   /* rest on the second tile */
+                cui_input_mouse_move(ui, tiles.x + tiles.w / 2, tiles.y + 46 * 1.5f);
+                at = yc_now(); phase = 4; break;
+            }
+            if (phase == 4) {
+                cui_input_mouse_move(ui, tiles.x + tiles.w / 2, tiles.y + 46 * 1.5f);   /* (held there: a frame each step) */
+                if (STILL_WAITING(!ui_dock_test_card(), at, 5)) break;
+                card = ui_dock_test_card();
+                if (!card) fprintf(stderr, "selftest: dock card hovering=%d tiles=%.0f,%.0f %.0fx%.0f\n", ui_hovering(ui, "dock-rail-tiles"), tiles.x, tiles.y, tiles.w, tiles.h);
+                shot("dock-rail-card");
+                phase = 5; break;
+            }
+            if (phase == 5) {   /* the first tile pressed, carried two rows down in steps, let go */
+                int first = -1;
+                for (int i = 0; i < M.nprojects && first < 0; i++) if (!M.projects[i].bot) first = i;
+                dragged = first >= 0 ? M.projects[first].id : 0;
+                gx = tiles.x + tiles.w / 2; gy = tiles.y + 23;
+                cui_input_mouse_move(ui, gx, gy);
+                phase = 6; S.step_t = yc_now() - 0.7; break;
+            }
+            if (phase == 6) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); phase = 7; S.step_t = yc_now() - 0.7; break; }
+            if (phase >= 7 && phase < 12) { gy += 2 * 46 / 5.0f; cui_input_mouse_move(ui, gx, gy); phase++; S.step_t = yc_now() - 0.7; break; }
+            if (phase == 12) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false); at = yc_now(); phase = 13; break; }
+            if (phase == 13) {
+                int k = 0, where = -1;
+                for (int i = 0; i < M.nprojects; i++) if (!M.projects[i].bot) { if (M.projects[i].id == dragged) where = k; k++; }
+                if (STILL_WAITING(where != 2, at, 10)) break;
+                moved = 1;
+                cui_input_mouse_move(ui, 2, 2);
+                ui_pref_set(PREF_LAYOUT, LAYOUT_THREAD);
+                phase = 14; break;
+            }
+            if (phase == 14) {
+                c_none = ui_dock_mode(ui) == UI_DOCK_NONE && ui_dock_test_rail(ui) == 0;
+                if (!c_none) fprintf(stderr, "selftest: dock c mode=%d tiles.w=%.0f\n", ui_dock_mode(ui), tiles.w);
+                ui_pref_set(PREF_LAYOUT, LAYOUT_IDE);
+                ui_pref_set(PREF_DOCK_IDE, 0);
+                at = yc_now(); phase = 15; break;
+            }
+            if (phase == 15) {   /* (its column closing: the fold's frames, as many as the hidden window draws) */
+                if (STILL_WAITING(ui_dock_test_rail(ui) != 0, at, 10)) break;
+                a_off = ui_dock_mode(ui) == UI_DOCK_NONE && ui_dock_test_rail(ui) == 0;
+                if (!a_off) fprintf(stderr, "selftest: dock a mode=%d drawn=%d width=%.1f pref=%d layout=%d\n", ui_dock_mode(ui), ui_dock_test_rail(ui), ui_dock_rail_width(ui), ui_pref(PREF_DOCK_IDE), ui_pref(PREF_LAYOUT));
+                ui_pref_set(PREF_DOCK_IDE, 1);   /* the side */
+                phase = 16; break;
+            }
+            if (phase == 16) {
+                a_on = ui_dock_mode(ui) == UI_DOCK_RAIL && ui_dock_test_rail(ui) > 0;
+                shot("dock-rail-a");
+                phase = 17; break;   /* (17: the bottom Dock, steps of its own) */
+            }
+            if (phase == 17) {   /* the workbench's bottom Dock: the handle, rested on: open */
+                static float hx, hy;
+                static int hstep;
+                int tiles_n; float dock_w; bool handle;
+                if (hstep == 0) {
+                    ui_pref_set(PREF_LAYOUT, LAYOUT_BENCH);
+                    ui_pref_set(PREF_DOCK_BENCH, 1);   /* the bottom */
+                    at = yc_now(); hstep = 1; break;
+                }
+                if (hstep == 1) {
+                    ui_dock_test_bottom(&tiles_n, &dock_w, &handle);
+                    if (STILL_WAITING(!handle, at, 10)) break;
+                    cui_rect st = cui_get_rect(ui, cui_make_id(ui, "status"));
+                    hx = st.x + st.w / 2; hy = st.y + st.h / 2;
+                    cui_input_mouse_move(ui, hx, hy);
+                    at = yc_now(); hstep = 2; break;
+                }
+                if (hstep == 2) {
+                    cui_input_mouse_move(ui, hx, hy);
+                    bool o = ui_dock_test_bottom(&tiles_n, &dock_w, &handle);
+                    if (STILL_WAITING(!o || dock_w <= 0, at, 10)) break;
+                    if (yc_now() - at < 1.0) break;   /* (come up all the way) */
+                    bottom_open = 1;
+                    int docked_n = 0;
+                    for (int i = 0; i < M.nprojects; i++) docked_n += !M.projects[i].bot;
+                    bottom_all = tiles_n == docked_n && dock_w > 0 && dock_w <= cui_viewport_size(ui).x - 32;
+                    if (!bottom_all) fprintf(stderr, "selftest: dock bottom tiles=%d of %d width=%.0f\n", tiles_n, docked_n, dock_w);
+                    shot("dock-bottom");
+                    ui_dock_test_build_ms();
+                    cui_rect dr = ui_dock_test_rect();
+                    hx = dr.x + dr.w / 2; hy = dr.y + dr.h / 2;   /* onto the Dock's middle */
+                    cui_input_mouse_move(ui, hx, hy);
+                    at = yc_now(); hstep = 3; break;
+                }
+                if (hstep == 3) {
+                    cui_input_mouse_move(ui, hx, hy);
+                    if (yc_now() - at < 0.8) break;
+                    build_ms = ui_dock_test_build_ms();
+                    bottom_kept = ui_dock_test_bottom(&tiles_n, &dock_w, &handle);   /* on the Dock: still open */
+                    shot("dock-bottom-over");
+                    hy -= 300;   /* away from both */
+                    cui_input_mouse_move(ui, hx, hy);
+                    at = yc_now(); hstep = 4; break;
+                }
+                if (hstep == 4) {
+                    cui_input_mouse_move(ui, hx, hy);
+                    if (STILL_WAITING(ui_dock_test_bottom(&tiles_n, &dock_w, &handle), at, 10)) break;
+                    bottom_shut = 1;
+                    ui_pref_set(PREF_DOCK_BENCH, 2);   /* auto: the sidebar hidden, the bottom; shown, the rail */
+                    M.sidebar_shown = false;
+                    at = yc_now(); hstep = 5; break;
+                }
+                if (hstep == 5) {
+                    if (STILL_WAITING(ui_dock_mode(ui) != UI_DOCK_BOTTOM, at, 5)) break;
+                    M.sidebar_shown = true;
+                    at = yc_now(); hstep = 6; break;
+                }
+                if (hstep == 6) {
+                    bool wide = cui_viewport_size(ui).x - 2 * UI_MARGIN >= 1000;
+                    if (STILL_WAITING(ui_dock_mode(ui) != (wide ? UI_DOCK_RAIL : UI_DOCK_BOTTOM), at, 5)) break;   /* (narrow: it floats, the bottom) */
+                    autoflip = 1;
+                    cui_input_mouse_move(ui, 2, 2);
+                    ui_pref_set(PREF_LAYOUT, LAYOUT_IDE);
+                    phase = 18; break;
+                }
+                break;
+            }
+            if (phase == 18) {   /* D6: the projects' pictures */
+                static int pstep;
+                static int64_t p0, p1;
+                if (!p0) for (int i = 0; i < M.nprojects; i++) {
+                    if (M.projects[i].path && strstr(M.projects[i].path, "/dock-00")) p0 = M.projects[i].id;
+                    if (M.projects[i].path && strstr(M.projects[i].path, "/dock-01")) p1 = M.projects[i].id;
+                }
+                ui_picture a = ui_project_picture(ui, p0, 64, YC_PRIO_VISIBLE), b = ui_project_picture(ui, p1, 64, YC_PRIO_VISIBLE);
+                if (pstep == 0) { at = yc_now(); pstep = 1; break; }
+                if (pstep == 1) {   /* found in its folder; the one past 2 MB passed over for the next */
+                    if (STILL_WAITING(a.state != UI_PIC_READY || b.state != UI_PIC_READY, at, 10)) break;
+                    pic_found = 1;
+                    int count = 0;
+                    pic_bytes = ui_project_pictures_bytes(&count) > 0 && count >= 2;
+                    ui_cmd(CMD_PROJECT_ICON, p0, 0, "-", NULL, 0, 0);   /* its initials */
+                    at = yc_now(); pstep = 2; break;
+                }
+                if (pstep == 2) {
+                    if (STILL_WAITING(a.state != UI_PIC_ERROR, at, 10)) break;
+                    pic_initials = 1;
+                    ui_cmd(CMD_PROJECT_ICON, p0, 0, NULL, NULL, 0, 0);   /* found in its folder again */
+                    at = yc_now(); pstep = 3; break;
+                }
+                if (pstep == 3) {
+                    if (STILL_WAITING(a.state != UI_PIC_READY, at, 10)) break;
+                    pic_again = 1;
+                    pstep = 4;
+                }
+                ui_pref_set(PREF_DOCK_IDE, 0);
+                for (int i = 0; i < M.nprojects; i++)
+                    if (M.projects[i].path && strstr(M.projects[i].path, "/dock-")) ui_cmd(CMD_REMOVE_PROJECT, M.projects[i].id, 0, NULL, NULL, 0, 0);
+                fprintf(stderr, "selftest: dock made=%d rail=%d virt=%d card=%d moved=%d c_none=%d a_off=%d a_on=%d\n",
+                        made, rail, virt, card, moved, c_none, a_off, a_on);
+                fprintf(stderr, "selftest: dock bottom open=%d all=%d kept=%d shut=%d auto=%d\n", bottom_open, bottom_all, bottom_kept, bottom_shut, autoflip);
+                fprintf(stderr, "selftest: dock build_ms=%.3f\n", build_ms);
+                fprintf(stderr, "selftest: dock pictures found=%d bytes=%d initials=%d again=%d\n", pic_found, pic_bytes, pic_initials, pic_again);
+                clear_env("YCODE_SELFTEST_DOCK");
+            }
+            S.step_t = yc_now();
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_LAYOUTBENCH") && yc_now() - S.step_t > 1.5) {
+            /* batch 14 B1, the workbench (docs/design/product/layout-bench.md): A's sidebar with its view switch, the page
+             * alone (shot bench-page); a file opened from the tree: the editor beside the page (bench-file); its last tab
+             * closed: the panel closes; the sidebar hidden (bench-nosidebar); C and back: as it was */
+            static int phase, page, file, closed, views, back, floats = -1;
+            static int64_t first;
+            bool launcher_shown = false;
+            const char *drew = ui_threadpage_test_drew(&launcher_shown);
+            if (!t) break;
+            switch (phase) {
+            case 0:
+                first = t->id;
+                ui_pref_set(PREF_LAYOUT, LAYOUT_BENCH);
+                for (int i = M.ntabs - 1; i >= 0; i--) if (M.tabs[i].kind != TAB_THREAD) ui_tab_close(i);
+                M.panel_open = false; M.sidebar_shown = true; M.sidebar_view = VIEW_FILES;
+                ui_select_thread(first);
+                phase = 1; break;
+            case 1: {
+                page = !strcmp(drew, "p") && !launcher_shown;
+                /* narrower than 1000: the sidebar over the main card, which keeps the window's width; wider: beside it */
+                cui_rect sc = cui_get_rect(ui, cui_make_id(ui, "sidebar-card")), mc = cui_get_rect(ui, cui_make_id(ui, "main-card"));
+                bool narrow = cui_viewport_size(ui).x - 2 * UI_MARGIN < 1000;
+                floats = narrow ? mc.x < sc.x + sc.w : mc.x >= sc.x + sc.w;
+                if (!floats) fprintf(stderr, "selftest: layoutbench sidebar x=%.0f w=%.0f main x=%.0f\n", sc.x, sc.w, mc.x);
+                shot("bench-page");
+                phase = 11; S.step_t = yc_now() - 1.4; break;   /* (the picture alone in its frame) */
+            }
+            case 11:
+                ui_tab_open_file(troot(first), "README.md", false);   /* as a click in the tree does */
+                phase = 2; break;
+            case 2:
+                file = M.panel_open && (strchr(drew, 'P') || strchr(drew, 'M')) && !strchr(drew, 'd');   /* beside the page (covering it in a narrow card), no drawer */
+                shot("bench-file");
+                phase = 21; S.step_t = yc_now() - 1.4; break;
+            case 21:
+                M.sidebar_view = VIEW_GIT;   /* the sidebar's view: not the panel's */
+                phase = 3; break;
+            case 3:
+                views = !M.panel_view && M.panel_open;
+                M.sidebar_view = VIEW_FILES;
+                for (int i = M.ntabs - 1; i >= 0; i--) if (M.tabs[i].kind != TAB_THREAD) ui_tab_close(i);
+                phase = 4; break;
+            case 4:
+                closed = !M.panel_open && !launcher_shown;
+                M.sidebar_shown = false;
+                phase = 5; break;
+            case 5:
+                shot("bench-nosidebar");
+                phase = 51; S.step_t = yc_now() - 1.4; break;
+            case 51:
+                M.sidebar_shown = true;
+                ui_pref_set(PREF_LAYOUT, LAYOUT_THREAD);
+                phase = 6; break;
+            case 6:
+                ui_pref_set(PREF_LAYOUT, LAYOUT_BENCH);
+                phase = 7; break;
+            case 7:
+                back = !strcmp(drew, "p") && M.selected == first;
+                ui_pref_set(PREF_LAYOUT, LAYOUT_IDE);
+                fprintf(stderr, "selftest: layoutbench page=%d file=%d views=%d closed=%d back=%d floats=%d\n", page, file, views, closed, back, floats);
+                if (first) ui_select_thread(first);
+                clear_env("YCODE_SELFTEST_LAYOUTBENCH");
+                break;
+            }
+            if (phase != 11 && phase != 21 && phase != 51) S.step_t = yc_now();
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_TILES") && yc_now() - S.step_t > 1.5) {
+            /* batch 14 D2: the tiles' states in the light and the dark look (shots tiles-light, tiles-dark); each moved on
+             * to the next state: its animation on its way 0.12 s in (shot tiles-playing); animations off: still, and no
+             * frame asked for by the tiles (shot tiles-still) */
+            static int phase, playing, quiet_when_off;
+            int moving, asked;
+            switch (phase) {
+            case 0: gallery.on = true; ui_pref_set(PREF_THEME, 0); phase = 1; S.step_t = yc_now(); break;
+            case 1: shot("tiles-light"); ui_pref_set(PREF_THEME, 1); phase = 2; S.step_t = yc_now(); break;
+            case 2:
+                shot("tiles-dark");
+                kit_tile_test(&moving, &asked);
+                gallery.changed = GALLERY;
+                phase = 3; S.step_t = yc_now() - 1.38; break;   /* 0.12 s */
+            case 3:
+                kit_tile_test(&moving, &asked);
+                playing = moving >= GALLERY - 2;   /* (idle -> not seen ... -> waiting -> idle: every one but the last plays) */
+                if (!playing) fprintf(stderr, "selftest: tiles moving=%d asked=%d\n", moving, asked);
+                shot("tiles-playing");
+                ui_pref_set(PREF_ANIMATIONS, 0);
+                phase = 4; S.step_t = yc_now(); break;
+            case 4:
+                kit_tile_test(&moving, &asked);   /* (since the switch: the frame it took counted) */
+                phase = 5; S.step_t = yc_now() - 0.5; break;
+            case 5:
+                kit_tile_test(&moving, &asked);
+                quiet_when_off = moving == 0 && asked == 0;
+                if (!quiet_when_off) fprintf(stderr, "selftest: tiles off moving=%d asked=%d\n", moving, asked);
+                shot("tiles-still");
+                ui_pref_set(PREF_ANIMATIONS, 1);
+                phase = 6; S.step_t = yc_now(); break;
+            default:
+                gallery.on = false;
+                gallery.changed = 0;
+                ui_pref_set(PREF_THEME, 0);
+                fprintf(stderr, "selftest: tiles playing=%d quiet_when_off=%d\n", playing, quiet_when_off);
+                clear_env("YCODE_SELFTEST_TILES");
+                S.step_t = yc_now() - 1.0;
+                break;
+            }
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_PROJSUM") && yc_now() - S.step_t > 1.0) {
+            /* batch 14 D1: EV_PROJECT_SUMMARY: come at start; a request waiting counted and listed; the turn's changes to
+             * review and its end not seen (the window looking elsewhere); seen once looked at (CMD_THREAD_SEEN); a second
+             * project moved first and back (CMD_PROJECT_MOVE) */
+            static int phase, arrived, waiting, listed, review, unseen, seen, moved, back, pinged = -1;
+            static int64_t th, p1, p2;
+            static double at;
+            const char *dir = getenv("YCODE_SELFTEST_PROJSUM");
+            if (!t) break;
+            ui_project *pr = model_project(p1 ? p1 : t->project);
+            ui_thread *w = model_thread(th);
+            if (phase == 0) {
+                th = t->id; p1 = t->project;
+                ui_select_thread(th);
+                ui_seen_test(0);
+                ui_pref_set(PREF_LAYOUT, LAYOUT_BENCH);   /* D5: the bottom Dock shut: the handle pings once when the request comes */
+                ui_pref_set(PREF_DOCK_BENCH, 1);
+                ui_dock_test_pings();
+                arrived = pr && pr->sum_ver > 0;
+                if (pr && pr->path) {   /* the turn writes it again: a change to review */
+                    char f[1100];
+                    yc_snprintf(f, sizeof f, "%s/mock-output.txt", pr->path);
+                    remove(f);
+                }
+                ui_cmd(CMD_PROMPT, 0, th, "tools, then the file", NULL, 0, 0);
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {   /* the request: counted and listed */
+                if (STILL_WAITING(!pr || pr->sum_waiting == 0, at, 30)) break;
+                waiting = pr->sum_waiting >= 1;
+                char want[40];
+                yc_snprintf(want, sizeof want, "%lld\tw\t", (long long)th);
+                listed = pr->sum_list && !strncmp(pr->sum_list, want, strlen(want));
+                if (w) {
+                    ui_ask_option o[UI_ASK_OPTIONS];
+                    int n = ui_ask_options(w, o, UI_ASK_OPTIONS);
+                    for (int k = 0; k < n; k++) if (o[k].role == UI_ASK_ALLOW) { ui_ask_answer(w, o[k].id); break; }
+                }
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {   /* the turn over, looked at from elsewhere: its changes to review, its end not seen */
+                if (STILL_WAITING(!pr || !w || ui_thread_busy(w) || pr->sum_waiting || pr->sum_unseen == 0 || pr->sum_review == 0, at, 60)) break;   /* (its review comes after its end: the checkpoint) */
+                review = pr->sum_review >= 1;
+                pinged = ui_dock_test_pings();   /* (counted as the Dock was built, after the request's frame began) */
+                unseen = pr->sum_unseen >= 1;
+                ui_seen_test(1);
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {   /* looked at */
+                if (STILL_WAITING(pr->sum_unseen != 0, at, 10)) break;
+                seen = 1;
+                ui_seen_test(-1);
+                if (!dir) { phase = 9; break; }
+                ui_cmd(CMD_ADD_PROJECT, 0, 0, dir, NULL, 0, 0);   /* trusted by the test: no dialog */
+                at = yc_now(); phase = 4; break;
+            }
+            if (phase == 4) {   /* the second one: moved before the first */
+                for (int i = 0; i < M.nprojects && !p2; i++) if (M.projects[i].id != p1 && !M.projects[i].bot) p2 = M.projects[i].id;
+                if (STILL_WAITING(!p2, at, 10)) break;
+                yc_msg *m = yc_msg_new(CMD_PROJECT_MOVE); m->project = p2; m->ver = (uint64_t)p1; yc_core_send(m);
+                at = yc_now(); phase = 5; break;
+            }
+            if (phase == 5) {
+                int i1 = -1, i2 = -1;
+                for (int i = 0; i < M.nprojects; i++) { if (M.projects[i].id == p1) i1 = i; if (M.projects[i].id == p2) i2 = i; }
+                if (STILL_WAITING(!(i2 >= 0 && i1 >= 0 && i2 < i1), at, 10)) break;
+                moved = 1;
+                yc_msg *m = yc_msg_new(CMD_PROJECT_MOVE); m->project = p2; m->ver = 0; yc_core_send(m);   /* to the end */
+                at = yc_now(); phase = 6; break;
+            }
+            if (phase == 6) {
+                if (STILL_WAITING(!(M.nprojects && M.projects[M.nprojects - 1].id == p2), at, 10)) break;
+                back = 1;
+                ui_cmd(CMD_REMOVE_PROJECT, p2, 0, NULL, NULL, 0, 0);
+                phase = 9; break;
+            }
+            fprintf(stderr, "selftest: projsum arrived=%d waiting=%d listed=%d review=%d unseen=%d seen=%d moved=%d back=%d\n",
+                    arrived, waiting, listed, review, unseen, seen, moved, back);
+            fprintf(stderr, "selftest: projsum pinged=%d\n", pinged);
+            ui_pref_set(PREF_DOCK_BENCH, 2);
+            ui_pref_set(PREF_LAYOUT, LAYOUT_IDE);
+            clear_env("YCODE_SELFTEST_PROJSUM");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_LAYOUTSHOTS") && yc_now() - S.step_t > 1.5) {
             /* batch 14 L0: the window's frame in A and C at rest, animations off, for tools/shot-diff.sh to compare
              * byte for byte before and after the layout refactor (docs/plans/14-layout-dock.md); no terminal (the
@@ -12053,13 +12498,16 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             static int fresh_took, fresh_computed, fresh_kept, stale_shown, stale_updated, stale_computed;
             ui_thread *t = model_thread(M.selected);
             if (!t) break;
-            yc_rkey dir = { RK_DIR, t->root, 0, "kept-dir" }, stk = { RK_STATS, 0, 0, NULL };   /* (a folder no view lists: the tree's root would be asked again at once) */
+            char spec[64];   /* RK_STATS for this key: its own computations (the root's watch computes other keys meanwhile: the folder made here) */
+            yc_snprintf(spec, sizeof spec, "%d\t%lld\t0\tkept-dir", RK_DIR, (long long)t->root);
+            yc_rkey dir = { RK_DIR, t->root, 0, "kept-dir" }, stk = { RK_STATS, 0, 0, spec };   /* (a folder no view lists: the tree's root would be asked again at once) */
             unsigned long computed_now = 0, kept_now = 0;
             bool stats = false;
             if (phase == 1 || phase == 4 || phase == 7) {   /* the core's counts, asked afresh */
                 const ui_res *st = ui_res_use(stk, YC_PRIO_VISIBLE);
                 const char *kl = st->state == RS_READY && st->blob ? strstr(st->blob, "kept\t") : NULL;
-                if (kl && sscanf(kl, "kept\t%*u\t%lu\t%*u\t%lu", &kept_now, &computed_now) == 2) stats = true;
+                const char *kc = st->state == RS_READY && st->blob ? strstr(st->blob, "\nkey\t") : NULL;
+                if (kl && kc && sscanf(kl, "kept\t%*u\t%lu", &kept_now) == 1 && sscanf(kc, "\nkey\t%lu", &computed_now) == 1) stats = true;
                 if (STILL_WAITING(!stats, at, 5)) break;
                 ui_res_forget(stk);
             }
@@ -12075,7 +12523,15 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 ui_res_forget(stk);
                 at = yc_now(); phase = 1; break;
             }
-            if (phase == 1) { c0 = computed_now; k0 = kept_now; ui_res_forget(dir); at = yc_now(); phase = 2; break; }
+            if (phase == 1) {   /* settled first: the folder made above has the key computed again by its watch (the file in it,
+                                 * 75 ms later, more under load) for a while; at most 10 s */
+                static double settle_from, settled_at;
+                static unsigned long seen = (unsigned long)-1;
+                if (!settle_from) settle_from = yc_now();
+                if (computed_now != seen) { seen = computed_now; settled_at = yc_now(); }
+                if (yc_now() - settled_at < 1.2 && yc_now() - settle_from < 10) { at = yc_now(); break; }
+                c0 = computed_now; k0 = kept_now; ui_res_forget(dir); at = yc_now(); phase = 2; break;
+            }
             if (phase == 2) {   /* asked again, a moment later: from what is kept */
                 if (yc_now() - at < 0.5) break;
                 ui_res_use(dir, YC_PRIO_VISIBLE);

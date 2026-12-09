@@ -10,7 +10,8 @@
  *   settings.c    the settings (settings.h): values, defaults, the core's copy, what a change does
  *   lang/         the interface's text in the language chosen (tr.h); tr_table.c, tr_ids.h generated from locales/
  *   view.c        the frame: shortcuts, toasts, what goes in the cards
- *   kit/          the components the views share (kit.h): rows, group headers, fields, buttons, tools, cards, popovers
+ *   kit/          the components the views share (kit.h): rows, group headers, fields, buttons, tools, cards, popovers;
+ *                 tile.c a project's tile (batch 14), tilefx.c its state and one-shot animations (pure)
  *   look/         how things look
  *     look.c      the theme's palette handed to CUI, and the sizes (metrics.h)
  *     theme.c     themes: base tokens, the derived palette, theme files (no CUI)
@@ -30,6 +31,7 @@
  *     usersyntax.c  the user's language files (RK_SYNTAXES): a language set built on a thread, swapped in between frames (Y4, Y5)
  *   views/        the parts of the window
  *     chrome.c    the window's frame (Winc's): the cards, top bars, view switch, status bar
+ *     dock.c      the project Dock (batch 14): the projects as tiles, a rail beside the sidebar or along the status bar
  *     sidebar.c   the sidebar: the project button, then the view (files, search, git), the threads panel at its foot
  *     threadpage.c  C's thread page: the conversation in the middle, the root's panel beside it (tabs, views, launcher)
  *     importview.c  "Import sessions": Claude Code's and Codex's own sessions (RK_IMPORTS), made threads
@@ -83,6 +85,7 @@
  *                 os, lang; no CUI): the menu bar item
  *   layout/       the layouts as what they do (layout.h, docs/design/product/layout-composition.md)
  *     presets.c   A's and C's rows: a thread as a tab or the page, which projects the list has, where the views open
+ *     tree.c      a layout's geometry as data (tree.h), built each frame; presets.c has A's and C's trees
  *     split.c     two parts, one sized (split.h): open, close, maximize, cover, the divider dragged; the sidebar,
  *                 the terminal, C's page and panel and drawer, the bot page's panel
  *     stack.c     a column's sections (stack.h): A's folding headers, C's title headers; own, rest or dragged height
@@ -224,7 +227,7 @@ bool ui_motion_on(void);
 /* ---- chrome (chrome.c) ---- */
 
 enum { VIEW_FILES = 0, VIEW_SEARCH, VIEW_GIT };   /* the sidebar's views; the threads are in the panel at its foot */
-void ui_window(cui_ctx *ui, void (*sidebar_body)(cui_ctx *), void (*main_body)(cui_ctx *));
+void ui_window(cui_ctx *ui);   /* chrome.c: the title bar, the layout's tree (ui_lay()), the status bar */
 void ui_set_view(cui_ctx *ui, int view);
 void ui_view_switch(cui_ctx *ui);
 void ui_preview_modes(cui_ctx *ui);               /* chrome.c: Markdown's source / split / preview, when the active tab previews */
@@ -432,6 +435,8 @@ float ui_tabs_pseudo_width(cui_ctx *ui, const char *title);   /* tabs.c: its wid
 enum { UI_PIC_LOADING = 0, UI_PIC_READY, UI_PIC_ERROR };
 typedef struct { int state; cui_texture tex; int w, h; const char *error; double since; } ui_picture;
 ui_picture ui_picture_use(cui_ctx *ui, int64_t root, const char *path, int side, int prio);
+ui_picture ui_project_picture(cui_ctx *ui, int64_t project, int side, int prio);   /* batch 14 D6: RK_PROJECT_ICON as a texture */
+size_t ui_project_pictures_bytes(int *count);   /* their textures' pixels, how many (the metrics) */
 void ui_pictures_frame(void);                 /* each frame, before the views */
 size_t ui_pictures_bytes(int *count);         /* self test: the textures' pixels held, and how many */
 
@@ -498,6 +503,7 @@ enum { UI_ASK_ALLOW, UI_ASK_REJECT, UI_ASK_OTHER };
 typedef struct { char id[192], name[176]; int role; } ui_ask_option;   /* (id: "answer:" and a question's label, 160 bytes at most) */
 #define UI_ASK_OPTIONS 8
 int ui_ask_options(const ui_thread *t, ui_ask_option *out, int cap);
+void ui_seen_test(int looking);   /* view.c, self test: 1 the window as in front for CMD_THREAD_SEEN, 0 as not, -1 as it is */
 void ui_ask_answer(ui_thread *t, const char *option);
 bool ui_ask_is_form(const ui_thread *t);   /* the request asks questions (proto/msg.h YC_QUESTIONS_KEY): a form, not options */
 /* views/question.c: the request's questions as a form in the composer's place (chosen, typed, answered from the keys) */
@@ -519,7 +525,6 @@ void ui_dialogs(cui_ctx *ui);                    /* the dialogs, once per frame 
 
 /* ---- parts ---- */
 
-void ui_sidebar(cui_ctx *ui);
 void ui_ide_main(cui_ctx *ui);   /* view.c: A's main card, the active tab and quick open over it */
 void ui_conversation(cui_ctx *ui);
 /* self test: last frame's scroll anchor (its seq, its top on screen) and how many items were built, had
@@ -643,7 +648,9 @@ enum { UI_K_NONE = 0, UI_K_NEW_THREAD, UI_K_GO_TO_FILE, UI_K_COMMANDS, UI_K_FIND
        UI_K_SAVE, UI_K_FIND, UI_K_REPLACE, UI_K_COMMENT, UI_K_FOLD, UI_K_UNFOLD, UI_K_DEFINITION, UI_K_USAGES,
        UI_K_SELECT_NEXT, UI_K_BOOKMARK, UI_K_BOOKMARKS, UI_K_FORMAT, UI_K_CUT, UI_K_COPY, UI_K_PASTE, UI_K_COPY_REFERENCE,
        UI_K_UNDO, UI_K_REDO, UI_K_SELECT_ALL, UI_K_SETTINGS, UI_K_BACK, UI_K_FORWARD, UI_K_NEXT_PROBLEM, UI_K_PREV_PROBLEM, UI_K_RENAME,
-       UI_K_SUGGEST, UI_K_BLOCK_COMMENT, UI_K_COUNT };
+       UI_K_SUGGEST, UI_K_BLOCK_COMMENT,
+       UI_K_DOCK, UI_K_NEXT_WAITING, UI_K_PROJECT_1, UI_K_PROJECT_2, UI_K_PROJECT_3, UI_K_PROJECT_4, UI_K_PROJECT_5,   /* batch 14 (dock.c) */
+       UI_K_PROJECT_6, UI_K_PROJECT_7, UI_K_PROJECT_8, UI_K_PROJECT_9, UI_K_COUNT };
 const char *ui_keys(int k);                      /* "⇧⌘P" (macOS) or "Ctrl+Shift+P"; NULL for none (UI_K_NONE) */
 const char *ui_tip(const char *label, int k);    /* "label  keys", for a tooltip */
 const char *ui_key_name(int k);                  /* what the shortcut does, in the current language; NULL none */
@@ -821,9 +828,50 @@ bool ui_chrome_test_status_wt(void);   /* self test: the status bar's branch sho
 void ui_composer_test_pick(ui_thread *t, const char *category, int k);   /* a config choice made as the composer would */                       /* the empty thread's line as last drawn */
 void ui_composer_test_pick_other(ui_thread *t, const char *agent, const char *model);   /* another agent's model, as its menu item */
 void ui_chat_test_toggle_group(int64_t thread);         /* the thread's last run opens or closes as a click would */
-void ui_threadpage_sidebar(cui_ctx *ui);               /* threadpage.c (C): the thread list as the sidebar */
-void ui_threadpage_main(cui_ctx *ui);                  /* the page and the panel beside it */
+/* views/dock.c (batch 14): the project Dock, the rail or the bottom one, as the layout's setting says */
+enum { UI_DOCK_NONE = 0, UI_DOCK_RAIL, UI_DOCK_BOTTOM };
+int ui_dock_mode(cui_ctx *ui);                       /* which this frame */
+void ui_dock_rail(cui_ctx *ui);                      /* the rail's column (nothing when it does not show) */
+float ui_dock_rail_width(cui_ctx *ui);               /* its width now (opening, closing: on the way) */
+void ui_dock_open(int64_t project);                  /* a tile clicked: its thread waiting longest, else as its row */
+int ui_dock_test_rail(cui_ctx *ui);                  /* self test: tiles prepared last frame, 0 when it was not built */
+bool ui_dock_test_card(void);                        /* self test: its hover card open, as the rail saw it */
+void ui_dock_bottom(cui_ctx *ui, cui_rect bar);      /* the handle in the status bar's middle, the Dock over it */
+bool ui_dock_test_bottom(int *tiles, float *width, bool *handle);   /* self test: open last frame; its tiles, width; the handle shown */
+cui_rect ui_dock_test_rect(void);                    /* self test: the open Dock's rectangle */
+double ui_dock_test_build_ms(void);                  /* self test: the open Dock's longest build since the last call */
+int ui_dock_test_pings(void);                        /* self test: the handle's pings since the last call */
+void ui_dock_key_open(cui_ctx *ui);                  /* UI_K_DOCK */
+void ui_dock_next_waiting(void);                     /* UI_K_NEXT_WAITING */
+void ui_dock_project(int place);                     /* UI_K_PROJECT_1..9 */
+void ui_frame_row(cui_ctx *ui, cui_box *b);          /* chrome.c: the row of the rail and the sidebar's split */
+/* the window's parts the layouts' trees put together (ui/layout/presets.c, tree.h): chrome.c's frame */
+void ui_frame_sidebar_split(cui_ctx *ui, ui_split_opts *o);   /* the sidebar's card beside the main column */
+void ui_frame_sidebar_top(cui_ctx *ui);                       /* the sidebar's bar, or room under the title bar */
+void ui_frame_term_split(cui_ctx *ui, ui_split_opts *o);      /* the content's card over the terminal's */
+void ui_frame_term(cui_ctx *ui);                              /* the terminal panel in its card */
+void ui_frame_main_top(cui_ctx *ui);                          /* the main card's bar (A), the sidebar's toggle (C) */
+/* sidebar.c: A's sidebar */
+void ui_aside_context(cui_ctx *ui);                           /* the project button, the view's tools */
+void ui_aside_view(cui_ctx *ui);                              /* the files, search or Git view */
+void ui_aside_bots(cui_ctx *ui, ui_section *s);               /* the Bots section, folding */
+void ui_aside_bots_list(cui_ctx *ui);
+void ui_aside_threads(cui_ctx *ui, ui_section *s);            /* the threads section, its height dragged */
+/* threadpage.c: C's sidebar, page and panel */
+void ui_csection_bots(cui_ctx *ui, ui_section *s);
+void ui_cbots_list(cui_ctx *ui);
+void ui_csection_threads(cui_ctx *ui, ui_section *s);
+void ui_cpage_card(cui_ctx *ui, cui_box *b);                  /* the card; what the page needs this frame */
+void ui_cpage_split(cui_ctx *ui, ui_split_opts *o);           /* the page beside the panel */
+void ui_cpage_page(cui_ctx *ui);                              /* the conversation */
+void ui_cpanel_head(cui_ctx *ui);                             /* the panel's bar */
+void ui_cpanel_body(cui_ctx *ui, cui_box *b);
+void ui_cpanel_drawer(cui_ctx *ui, ui_split_opts *o);         /* the drawer beside the panel's content */
+void ui_cpanel_views(cui_ctx *ui);
+void ui_cpanel_content(cui_ctx *ui);                          /* a tab, the terminals or the launcher */
+void ui_cpage_picker(cui_ctx *ui);                            /* quick open over the card */
 void ui_panel_toggle(void);
+bool ui_panel_has_tab(void);                            /* threadpage.c: the panel has a file's or a diff's tab to show */
 void ui_panel_show_view(int view);                     /* the panel open on a sidebar view (VIEW_*) */
 void ui_panel_show_changes(ui_thread *t, int turn);    /* the panel open on the thread's diff tab (turn 0: every change) */
 const char *ui_threadpage_test_drew(bool *launcher_shown);

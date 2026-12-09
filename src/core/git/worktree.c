@@ -813,6 +813,18 @@ void yc_wt_delete(yc_thread *t, bool force_branch) {
     yc_wt_row_free(&r);
 }
 
+/* the worktree folders of the threads (deleted ones went with their thread), so the Git view's rows (git's resolved
+ * paths) come back as the threads have them. Past YC_WT_PATHS_MAX the rest are left out: their rows show git's path, no
+ * thread found for them (no "Open" to it, the menu without its thread's items) */
+#define YC_WT_PATHS_MAX 4096
+char *yc_wt_paths_extra(void) {
+    yc_buf b = { 0 };
+    int n = 0;
+    for (yc_thread *t = CORE.threads; t && n < YC_WT_PATHS_MAX; t = t->next)
+        if (t->worktree && *t->worktree && !strchr(t->worktree, '\n')) { yc_buf_puts(&b, t->worktree); yc_buf_puts(&b, "\n"); n++; }
+    return b.p ? yc_buf_take(&b) : NULL;
+}
+
 char *yc_wt_summary_extra(int64_t thread) {   /* "deletable \t start oid \t base ref" (a small read of its row) */
     yc_thread *t = yc_thread_get(thread);
     if (!t) return NULL;

@@ -114,6 +114,7 @@ typedef struct {
     int64_t taken_from;           /* J53: taken over by the person from this thread ("give it back"), 0 none */
     int sent_waiting, sent_running, sent_all;   /* J18, J19: the threads it drives (EV_SUMMARY's base) */
     bool note_seen;               /* notifications (view.c): looked at once, then what it was doing then */
+    int seen_sent;                /* batch 14 D1: the last turn told the core the person saw (CMD_THREAD_SEEN) */
     int note_status, note_ask;
     int wt_state;                 /* its worktree's YC_WT_* (EV_WORKTREE): being made, or could not be (wt_error why) */
     char *wt_error;
@@ -164,6 +165,11 @@ typedef struct {
     int where_base;
     char where_ref[128];
     int64_t bot;                  /* a bot's folder: the bot (EV_PROJECT's i2), 0 none */
+    int order;                    /* its place among the projects (EV_PROJECT's i3): M.projects is kept in it */
+    /* EV_PROJECT_SUMMARY (batch 14 D1): what its threads are at, the core's count */
+    int sum_running, sum_waiting, sum_review, sum_error, sum_unseen;
+    uint64_t sum_ver;             /* 0: none come yet */
+    char *sum_list;               /* its threads waiting or stopped on an error: "thread \t w|e \t title" lines, NULL none */
 } ui_project;
 
 typedef struct {                  /* a bot (EV_BOT), the core's record's copy */

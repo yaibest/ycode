@@ -103,6 +103,34 @@ bool kit_tool(cui_ctx *ui, const char *id, int kind, bool on, bool enabled, floa
  * or open), a small chevron; 24 high, 6 at the sides. join: 1 the left part of a pair, 2 the right one:
  * flush, a thin line between, each part its own button (its own hover, its own menu). */
 enum { KIT_CHIP_ALONE = 0, KIT_CHIP_LEFT, KIT_CHIP_RIGHT };
+/* a project's tile (batch 14 D2; tile.c, tilefx.h): its initials on its badge color, its state (TILE_*) as a badge, a dot
+ * or a turning ring, a change of it played once. kit_tile_prepare in the build (its state noted, its animation's phase
+ * taken, the next frame asked for while it moves), then kit_tile_paint in a paint callback given a copy */
+typedef struct kit_tile {
+    int64_t key;               /* the project: its animations remembered by it */
+    int state;                 /* TILE_* (ui/kit/tilefx.h) */
+    int count;                 /* TILE_WAITING: the number on its badge */
+    int color;                 /* its badge color, 0..YC_BADGE_COLORS-1 */
+    char initials[8];
+    bool active, hovered;
+    bool sideways;             /* bounces to the right (the rail), else up */
+    float press;               /* 0..1: pressed, a little smaller */
+    cui_color under;           /* what it sits on (the badge's and dot's outlines), alpha 0: the window's frame */
+    cui_texture picture;       /* its picture (batch 14 D6), in place of its initials; 0 none */
+    bool has_picture;
+    int fx; float fx_t, turn, breath;   /* (kit_tile_prepare's) */
+} kit_tile;
+void kit_tile_prepare(cui_ctx *ui, kit_tile *t);
+void kit_tile_paint(cui_ctx *ui, const kit_tile *t, cui_rect r);   /* r: its square's place, the ring and badge reach a little out */
+void kit_tile_forget(int64_t key);                                  /* the project went */
+void kit_tile_test(int *moving, int *asked);
+/* the projects' Dock along the status bar (batch 14 D3; CUI's dock, steady): tiles that grow under the pointer, within
+ * max_width, scrolling past the smallest; kit_dock_tile is true when its tile is clicked */
+typedef struct kit_dock_opts { int _; float size, max_width; bool scroll; } kit_dock_opts;
+void kit_dock_begin(cui_ctx *ui, const char *id, const kit_dock_opts *o);
+bool kit_dock_tile(cui_ctx *ui, const kit_tile *t, const char *label);
+void kit_dock_end(cui_ctx *ui);   /* self test: tiles prepared mid-animation, wakeups asked for, since the last call */
+
 /* a role's avatar (batch 8 J1): a circle in a badge color, an agent's mark or a first character on it */
 typedef struct kit_avatar { bool on; int color; char glyph[8]; char brand[64]; } kit_avatar;   /* color 0..YC_BADGE_COLORS-1; brand an agent id's mark ("" glyph) */
 void kit_paint_avatar(cui_ctx *ui, const kit_avatar *a, float cx, float cy, float d);

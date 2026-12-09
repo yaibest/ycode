@@ -58,6 +58,7 @@ static const provider PROVIDERS[] = {
     { RK_AGENTOPTS, YC_LANE_IO, false, NULL, yc_res_agentopts_now, WATCH_NONE, ID_NONE, 0 },   /* in memory; invalidated as sessions report */
     { RK_IMPORTS, YC_LANE_BULK, false, yc_res_imports, NULL, WATCH_NONE, ID_NONE, 0 },   /* the home folder's session files, read */
     { RK_IMAGE, YC_LANE_IO, false, yc_res_image, NULL, WATCH_PARENT, ID_ROOT, 0 },   /* a picture of a Markdown file, decoded */
+    { RK_PROJECT_ICON, YC_LANE_IO, false, yc_res_project_icon, NULL, WATCH_NONE, ID_NONE, 0 },   /* batch 14 D6: extra its folder, its choice */
     { RK_PERMS, YC_LANE_IO, false, yc_res_perms, NULL, WATCH_NONE, ID_NONE, 0 },   /* no prompt: whose they are, Full Disk Access */
     { RK_WTSUMMARY, YC_LANE_GIT, true, yc_res_wtsummary, NULL, WATCH_NONE, ID_THREAD_FOLDER, 0 },   /* the delete dialog's */
     { RK_PROBLEMS, YC_LANE_BULK, true, yc_res_problems, NULL, WATCH_PARENT, ID_ROOT, 0 },   /* lint step 2: a file's, with a checker */
@@ -123,6 +124,7 @@ typedef struct entry {
     char *kept;             /* V6: the last result published (version ver), kept_n bytes; NULL none */
     size_t kept_n;
     double linger_until;    /* V6: let go of, still watched until then (yc_now); 0 not lingering */
+    unsigned long computes; /* its computations started (RK_STATS with a key: the tests count one key's, not every key's) */
     struct entry *next;
 } entry;
 
@@ -498,9 +500,11 @@ static void compute(entry *e) {
     j->p = p;
     j->root = yc_strdup(folder);
     j->extra = e->key.kind == RK_PROBLEMS ? yc_printf("%d%d", yc_setting_bool("editor.problemTools", true), yc_setting_bool("editor.problemHints", false))   /* (the settings are the loop's) */
-             : e->key.kind == RK_WTSUMMARY ? yc_wt_summary_extra(e->key.id) : id_kind(p, e->key) == ID_THREAD_FOLDER ? extra_of(e) : e->key.kind == RK_AGENTS ? yc_agents_snapshot() : e->key.kind == RK_IMPORTS ? yc_import_known_sessions()
+             : e->key.kind == RK_WTSUMMARY ? yc_wt_summary_extra(e->key.id) : e->key.kind == RK_REPOS ? yc_wt_paths_extra()   /* (the threads are the loop's) */
+             : id_kind(p, e->key) == ID_THREAD_FOLDER ? extra_of(e) : e->key.kind == RK_AGENTS ? yc_agents_snapshot() : e->key.kind == RK_IMPORTS ? yc_import_known_sessions()
              : e->key.kind == RK_BACKUP ? yc_backup_old_ids(folder)
              : e->key.kind == RK_BOT_MEMORY ? yc_memory_extra(e->key.id)
+             : e->key.kind == RK_PROJECT_ICON ? yc_project_icon_extra(e->key.id)   /* (the project's record is the loop's) */
              : e->key.kind == RK_BOT_ACTIVITY ? yc_bot_activity_extra(e->key.id)
              : e->key.kind == RK_SKILLS ? yc_skills_dirs(folder)   /* (the agent catalog is the loop's) */
              : e->key.kind == RK_MCP ? yc_mcp_extra(folder)        /* (the library is the loop's) */
@@ -512,6 +516,7 @@ static void compute(entry *e) {
     e->busy = true;
     e->last_run = now;
     computed++;
+    e->computes++;
     char *key = task_key(e->key);
     char *serial = e->key.kind == RK_BACKUP ? yc_backup_serial(folder, e->key.path) : NULL;   /* after a save of it asked before */
     /* V4: computed again for a change nearby (quiet), with its old copy on screen: not as urgent as a view with nothing */
@@ -769,6 +774,15 @@ char *yc_res_stats_now(yc_rkey key, size_t *n, char **err) {
     yc_quota_get_stats(&qa, &qf, &qp);
     yc_snprintf(line, sizeof line, "quota\t%lu\t%lu\t%d\n", qa, qf, qp);
     yc_buf_puts(&b, line);
+    int kk, kn;
+    long long kid;
+    int at = 0;
+    if (key.path && sscanf(key.path, "%d\t%lld\t%d\t%n", &kk, &kid, &kn, &at) == 3 && at > 0) {   /* one key's own count: "kind \t id \t n \t path" */
+        const char *kp = key.path + at;
+        const entry *ke = find((yc_rkey){ kk, (int64_t)kid, kn, *kp ? kp : NULL });
+        yc_snprintf(line, sizeof line, "key\t%lu\n", ke ? ke->computes : 0);
+        yc_buf_puts(&b, line);
+    }
     *n = b.len;
     return yc_buf_take(&b);
 }

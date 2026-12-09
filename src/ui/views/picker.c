@@ -103,6 +103,7 @@ static void c_forward(cui_ctx *ui) { (void)ui; ui_nav_forward(); }
 static void c_threads(cui_ctx *ui) { (void)ui; if (ui_lay()->threads_key_sidebar) M.sidebar_shown = !M.sidebar_shown; else ui_toggle_threads(); }
 static void c_layout_ide(cui_ctx *ui) { (void)ui; ui_pref_set(PREF_LAYOUT, LAYOUT_IDE); }
 static void c_layout_thread(cui_ctx *ui) { (void)ui; ui_pref_set(PREF_LAYOUT, LAYOUT_THREAD); }
+static void c_layout_bench(cui_ctx *ui) { (void)ui; ui_pref_set(PREF_LAYOUT, LAYOUT_BENCH); }
 static void c_view_files(cui_ctx *ui) { ui_set_view(ui, VIEW_FILES); }
 static void c_view_search(cui_ctx *ui) { ui_set_view(ui, VIEW_SEARCH); }
 static void c_view_git(cui_ctx *ui) { ui_set_view(ui, VIEW_GIT); }
@@ -154,6 +155,7 @@ static const struct { int name; int keys; void (*run)(cui_ctx *); int group; } c
     { TR_cmd_threads, UI_K_THREADS, c_threads, MG_GO },
     { TR_cmd_layout_ide, UI_K_NONE, c_layout_ide, MG_VIEW },
     { TR_cmd_layout_thread, UI_K_NONE, c_layout_thread, MG_VIEW },
+    { TR_cmd_layout_bench, UI_K_NONE, c_layout_bench, MG_VIEW },
     { TR_cmd_view_files, UI_K_VIEW_FILES, c_view_files, MG_VIEW },
     { TR_cmd_view_search, UI_K_VIEW_SEARCH, c_view_search, MG_VIEW },
     { TR_cmd_view_git, UI_K_VIEW_GIT, c_view_git, MG_VIEW },

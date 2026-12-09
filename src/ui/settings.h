@@ -18,7 +18,7 @@
 enum {
     PREF_LANGUAGE,          /* ui.language: auto, en-US, zh-CN */
     PREF_THEME,             /* ui.theme: light, dark, system */
-    PREF_LAYOUT,            /* ui.layout: ide (A), thread (C): research/ycode-界面形态.html 4 */
+    PREF_LAYOUT,            /* ui.layout: ide (A), thread (C), bench (the workbench, docs/design/product/layout-bench.md) */
     PREF_ANIMATIONS,        /* ui.animations */
     PREF_CODE_SIZE,         /* editor.fontSize: 9..24 */
     PREF_CARET,             /* editor.smoothCaret: off, snappy, gliding */
@@ -57,6 +57,8 @@ enum {
     PREF_TRAY_ICON,         /* app.trayIcon: the resident process's icon in the menu bar; off, the process stays (ui/tray/tray.c reads it) */
     PREF_TERM_TITLES,       /* terminal.programTitles: a program's title (OSC 0 / 2) names its terminal's tab; on */
     PREF_TERM_NOTIFY,       /* terminal.notifications: a program's notification (OSC 9 / 777) and bell shown (term.c); on */
+    PREF_DOCK_IDE,          /* dock.ide (batch 14): the project Dock in A: off, side (the rail), bottom, auto (UI_DOCK_*) */
+    PREF_DOCK_BENCH,        /* dock.workbench: in the workbench, always one: side, bottom, auto (UI_DOCK_* less one) */
     PREF_COUNT
 };
 
@@ -76,7 +78,7 @@ bool ui_settings_loaded(void);
 const char *ui_pref_theme(bool dark);    /* S6: the theme chosen for the dark (or light) look, "" the built-in */
 void ui_pref_set_theme(bool dark, const char *id);           /* the core's settings came */
 void ui_pref_set_json(const char *key, const char *json);   /* one not in the table (keys.bindings), its JSON; NULL none */
-enum { LAYOUT_IDE = 0, LAYOUT_THREAD };   /* PREF_LAYOUT */
+enum { LAYOUT_IDE = 0, LAYOUT_THREAD, LAYOUT_BENCH };   /* PREF_LAYOUT: A, C, the workbench (batch 14) */
 void ui_pref_reset(int p);               /* back to its default */
 /* text settings (not in the table: their JSON a string): worktree step 3's location and branch prefix; the terminal's
  * shell (terminal.shell: a path or a name on the PATH, "" the system's default; the core reads it, core/term/termhost.c) */

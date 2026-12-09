@@ -357,3 +357,22 @@ void kit_duration_text(char *out, size_t cap, int secs) {
     if (secs >= 60) TRF(out, cap, status_elapsed, TN("m", secs / 60), TN("s", secs % 60));
     else yc_snprintf(out, cap, "%ds", secs < 0 ? 0 : secs);
 }
+
+/* ---- the projects' Dock (batch 14 D3): CUI's dock, steady, each item a project tile (tile.c) ---- */
+
+#define KIT_DOCK_MAGNIFY 1.6f   /* docs/design/product/project-dock.md, "放大" */
+
+void kit_dock_begin(cui_ctx *ui, const char *id, const kit_dock_opts *o) {
+    kit_dock_opts d = { 0 };
+    if (!o) o = &d;
+    cui_dock_begin(ui, id, &(cui_dock_opts){ .size = o->size > 0 ? o->size : 40, .magnify = KIT_DOCK_MAGNIFY, .max_width = o->max_width,
+                                             .steady = true, .scroll = o->scroll });
+}
+
+static void paint_dock_tile(cui_ctx *ui, cui_rect r, void *user) { kit_tile_paint(ui, user, r); }
+
+bool kit_dock_tile(cui_ctx *ui, const kit_tile *t, const char *label) {
+    return cui_dock_item_ex(ui, NULL, label, &(cui_dock_item_opts){ .paint = paint_dock_tile, .paint_data = t, .paint_size = sizeof *t });
+}
+
+void kit_dock_end(cui_ctx *ui) { cui_dock_end(ui); }

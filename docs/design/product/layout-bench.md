@@ -2,6 +2,8 @@
 
 [设计总览](../README.md) · 依赖：[`layout-composition.md`](layout-composition.md)（组件、容器、预设）、[`project-dock.md`](project-dock.md)
 
+**已做（2026-12-09，第 14 批）**：实现说明在 `docs/ui.md` 的“布局：组件、容器、预设”“工作台布局”“项目 Dock”三节；和这里不同的地方逐条记在 `docs/plans/14-layout-dock.md` 的状态里。
+
 **决定（2026-12-09，用户）**：
 
 - 第三种布局，暂名**工作台**（代码 `LAYOUT_BENCH`，`PREF_LAYOUT` 的第三个值）。`research/ycode-界面形态.html` 里 B、D、E 已经是别的形态的名字，所以不叫 D。

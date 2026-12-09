@@ -1555,6 +1555,25 @@ void model_apply(yc_msg *m) {
         yc_replace(&p->path, m->s2);
         p->root = m->i1;
         p->bot = m->i2;
+        if (p->order != m->i3) {   /* its place (batch 14 D1): the list kept in the projects' order, then their ids' */
+            p->order = m->i3;
+            int i = (int)(p - M.projects);
+            ui_project moved = *p;
+            while (i > 0 && (M.projects[i - 1].order > moved.order || (M.projects[i - 1].order == moved.order && M.projects[i - 1].id > moved.id))) { M.projects[i] = M.projects[i - 1]; i--; }
+            while (i < M.nprojects - 1 && (M.projects[i + 1].order < moved.order || (M.projects[i + 1].order == moved.order && M.projects[i + 1].id < moved.id))) { M.projects[i] = M.projects[i + 1]; i++; }
+            M.projects[i] = moved;
+        }
+        break;
+    }
+    case EV_PROJECT_SUMMARY: {
+        ui_project *p = model_project(m->project);
+        if (!p) break;
+        p->sum_running = m->i1; p->sum_waiting = m->i2; p->sum_review = m->i3;
+        p->sum_error = m->seq;
+        p->sum_unseen = (int)m->base;
+        p->sum_ver = m->ver;
+        free(p->sum_list);
+        p->sum_list = m->blob && m->nblob ? yc_strndup(m->blob, m->nblob) : NULL;
         break;
     }
     case EV_BOT: {
@@ -1595,7 +1614,7 @@ void model_apply(yc_msg *m) {
     case EV_PROJECT_GONE:
         for (int i = 0; i < M.nprojects; i++)
             if (M.projects[i].id == m->project) {
-                free(M.projects[i].name); free(M.projects[i].path);
+                free(M.projects[i].name); free(M.projects[i].path); free(M.projects[i].sum_list);
                 memmove(&M.projects[i], &M.projects[i + 1], sizeof(ui_project) * (size_t)(M.nprojects - i - 1));
                 M.nprojects--;
                 break;

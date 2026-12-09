@@ -76,3 +76,29 @@
 - 别的客户端（托盘的“退出 ycode”）完全退出时窗口收到 `EV_BYE` 直接退出，不重连。
 - 单实例：第二次点 app 只把已有的窗口提到前面（`cui_app_activate`），带着它的启动参数（托盘的“打开某个会话”“设置…”）；机制在 `docs/core.md`。
 - 设置“通用 > 启动 > 在菜单栏显示”（`PREF_TRAY_ICON`，`app.trayIcon`，默认开）：关掉只隐藏托盘图标，说明里写明后台仍在运行、要完全退出按 ⌘Q。托盘从 `EV_SETTINGS` 读它。
+
+## 布局：组件、容器、预设（第 14 批 L1–L5，2026-12-09）
+
+设计在 `docs/design/product/layout-composition.md`。代码在 `src/ui/layout/`：
+
+- **行为策略**（`layout.h` 的 `ui_layout`，`presets.c` 一个布局一行）：会话是页还是标签（`thread_page`）、会话列表列哪些项目（`scope_all`）、视图开在哪（`views_in_panel`）、⌘0 做什么（`threads_key_sidebar`）、页和面板有没有自己的栏（`own_bars`）、终端是不是面板的标签（`term_in_panel`）、侧栏有没有自己的顶栏（`sidebar_bar`）、项目按钮列不列项目（`project_list`）、面板空时启动页还是收起（`launcher`、`panel_auto`）、侧栏窄时浮起（`sidebar_floats_below`）、Dock（`dock`）。视图里不问“是哪个布局”，`tools/check-deps.sh` 查这一条（只有设置和命令面板的切换布局命令可以说出布局的名字）。
+- **容器**：`split.c`（两部分，一部分有尺寸：按完整尺寸排版、边长边露出；最大化时另一部分按静止时的尺寸挤压淡出；`whole` 立即盖住、`over` 随开合盖住；分隔线三种；窄时浮起 `float_below`；自测探针按 side 的 id）、`stack.c`（区块：折叠头或标题头，高度按自己、填满、上沿拖动）。侧栏、终端、C 的页和面板、抽屉、bot 页的面板、两个侧栏的区块都用它们。
+- **几何树**（`tree.c`，`presets.c` 里每个布局一棵 `static const` 的树）：节点 SEQ、BOX、SPLIT、SECTION、LEAF、GAP；每帧会变的东西由节点的函数填（`ui_frame_*` 在 `chrome.c`、`ui_aside_*` 在 `sidebar.c`、`ui_cpage_*` / `ui_cpanel_*` / `ui_csection_*` 在 `threadpage.c`）。`ui_window` 只剩标题栏、`ui_layout_build(ui_lay()->tree)`、状态栏。浮起的分栏先建底下那部分。
+- 容器的状态（侧栏宽、页宽、终端高、开合标志）照旧在 `M` 里、存档不变（设计里写了为什么没搬）。
+- 重构的回归：`tools/shot-diff.sh` 拍 A、C 的 33 张（`LAYOUTSHOTS`），每一步逐字节和 L0 的基线比（`docs/testing.md`）。
+
+## 工作台布局（第 14 批 B1，2026-12-09）
+
+`PREF_LAYOUT` 的第三个值 `bench`（设计 `docs/design/product/layout-bench.md`）：A 的侧栏原样（当前项目的会话、Bots、文件 / 搜索 / Git，带视图切换），C 的页，面板只放文件和 diff（没有抽屉、没有启动页）：打开文件时展开，最后一个标签关掉就收起，页上的面板开关只在有东西时出现，“文件”按钮不出现（视图在侧栏）。项目菜单不列项目（Dock 切项目）。窗口窄于 1000 时侧栏浮在内容上，点外面收起。自测 `LAYOUTBENCH`（1400x900、900x700）。
+
+## 项目 Dock（第 14 批 D1–D6，2026-12-09）
+
+设计 `docs/design/product/project-dock.md`，代码 `views/dock.c`、`kit/tile.c`、`kit/tilefx.c`；数据来自 core 的 `EV_PROJECT_SUMMARY` 和 `RK_PROJECT_ICON`（`docs/core.md`）。
+
+- **在哪**：A 里 `PREF_DOCK_IDE`（关 / 侧边 / 底部 / 自动，默认关），工作台里 `PREF_DOCK_BENCH`（侧边 / 底部 / 自动，默认自动），C 没有。自动 = 侧栏显示且不浮起时 rail，否则底部。设置页只显示当前布局那一项（`settingsview.c` 的 `row_hidden`）。
+- **图块**（`kit_tile`）：首字母或项目图片；状态取最高的（等你 > 出错 > 待验收 > 运行中 > 完成未看），持续的样子安静（呼吸的数字角标、“!”、绿点、蓝点、转动的虚线环），换状态时播一次（弹跳、抖、弹出、涟漪、环淡入；第一次见到不播、1.5 s 内来回不播；`tilefx.c` 是纯的，有单元测试）。只在窗口在前时跑持续动画，关掉动画时什么都不动、不要帧。
+- **rail**：侧栏左边一列，图块在滚动区里只准备看得见的，当前项目旁的竖条滑动，停 0.3 s 出悬停卡片（等你、出错的会话，点了直接去），右键菜单（新会话、选图片、首字母、从文件夹找、移除），拖动排序（`CMD_PROJECT_MOVE`），末尾“＋”。
+- **底部**：状态栏正中的把手（每个项目一个状态色的点，有事的在前），停 0.12 s 或点一下打开 `kit_dock`（CUI 的 Dock 加了 `steady`、`max_width`、`scroll`、自画的项目），指针离开 0.25 s 后关；Dock 关着时有项目开始等你，把手扩散一圈。
+- **点图块**：有等你的会话进最早那个，否则同会话列表的项目行。**键**：⌘⌥0 打开底部 Dock、⌘⌥↓ 下一个等你的会话、⌘⌥1–9 第几个项目（其他平台 Alt），只在有 Dock 的布局里。
+- **图片**：纹理在 `pictures.c` 单独一池（128 张、2 MB）。
+- 自测：`PROJSUM`（汇总、看过、挪项目、把手扩散一次）、`TILES`（每种状态、深浅、播放、关动画）、`DOCK`（60 个项目的 rail、卡片、拖动、底部 Dock、自动模式、图片）。

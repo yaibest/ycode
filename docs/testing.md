@@ -15,7 +15,6 @@
 - **性能预算**：`tests/bench.sh [start restore memory scroll type chat open size]` 用 Release 构建（`build-bench/`）按设计第 15 节测量，超预算的行写 OVER 并返回 1；驱动在 `src/ui/test/bench.c`（`YCODE_BENCH`）。帧耗时只算 UI 线程的构建（模型、事件、组件），不含 GPU 绘制和上屏；基准模式不截图（读回会占 GPU 内存）。现状（2026-11-25，本机，macOS 默认用 Metal 渲染器，另有一个 ycode 在运行）：冷启动 190–250 ms，略超预算 200，几乎全是 AppKit：`[NSApplication sharedApplication]` 约 60 ms、建 `NSWindow` 约 80 ms，ycode 自己的初始化约 3 ms、第一帧前的事件约 20 ms（`start-*` 各行是分解）；内存约 125 MB（预算 150 MB：驱动约 50 MB、三块整屏缓冲约 55 MB、ycode 自己约 19 MB；压内存不提升性能，不做）、滚动 0.2–0.4 ms、按键 1.3–1.9 ms（`read_line` 先读 512 字节，原来每行复制 40 KB）、对话（`chat`，2026-11-26 起是数据库里一条 1 万条目的线程）滚动 p95 0.7 ms、打开 34 ms（`chat-open`，预算 50）、1 GB 打开：文件在系统缓存里约 240 ms，刚写完 1 GB、缓存被挤掉时 450–1100 ms（预算 300）、app 4.3 MB（2026-11-29：内存 144 MB、app 5.8 MB）。`CUI_RENDERER=opengl|software` 可以换渲染器。启动时间和内存随历史条数的增长用 `research/bench/history/run.sh` 测：2026-11-25 基线 137 MB、206 ms，8 万条历史时 708 MB、444 ms（设计第 1 节）；第 2 步（条目按需）之后 8 万条时 139 MB、226 ms，不再随历史增长。重启（`restore`，预算 50 ms）测恢复的窗口要显示的东西（文件树、当前文件、对话、git 状态、agent 目录）在第一帧之后多久到齐，`research/bench/restore/run.sh` 是单独的脚本（五次重启，`TAB=thread` 恢复到线程标签）：2026-11-26 原来要到第 10–14 帧（第一帧之后 100–130 ms）才一起到，原因是 agent 目录在 core 的 loop 上沿 PATH 逐个 stat（约 100 ms，期间别的资源算好了也发不出去），改到线程池后是第 2 帧；再让 `main.c` 在建窗口之前先应用 core 的第一批消息和会话、订阅恢复的窗口一开始就要的键（`ui_session_prefetch`，最多等 core 30 ms），答复在建窗口的两百多毫秒里就到了，现在全部在第 1 帧，3000 条的线程正文在第 2 帧（第一帧之后 4 ms）。单个长线程用 `research/bench/thread/run.sh` 测：第 5 步之前 1 万条打开 338 ms（最慢一帧 47.8 ms）、292 MB，之后 34 ms（最慢一帧 0.3 ms）、148 MB。
 - 最大化的流畅度：`tests/bench.sh maxterm maxpanel`（A 的终端、C 的面板各最大化和还原 16 次，终端里先打出 4 万行），量的是帧和帧之间的实际间隔（含绘制），预算 20 ms。2026-11-29 Release：两项都是 17.8 ms（60 Hz），每次最大化只 resize 一次终端；调试构建（ASan）在终端正大量输出时一帧可能停 100 ms（输出一块一块地交给 libghostty-vt 解析，4 ms 的 drain 上限只在块之间检查），日常使用请用 Release（`tools/package-macos.sh`）。
 - 改到 Windows 或 Linux 代码后跑 `tools/check-cross.sh`：用 Zig 交叉做语法检查，本机没有 Windows 和 Linux；Windows 实机测试在 102windev 上（见下面“在 Windows 上跑”）。
-- 第 24 组的 “a worktree row's open and update”（WTROW）在整组里跑会失败（等 `row < 0` 超时），单独跑（fresh + base + WTROW）通过；2026-12-05 用改动之前的 ec5f74e 跑第 24 组同样失败，是这组前面场景留下的状态，和能力目录的改动无关，待查。
 - 改 CUI 后，在独立构建目录里跑它的 `ctest`。`cui_test_window_state` 在这台机器上本来就失败（窗口管理器的位置问题），与改动无关。`cui_rtl_layout` 也是（2026-12-03 在 6197360 未改动的 CUI 上核实）。`cui_tests` 另有 6 条已知失败（`tests/test_main.c` 637、1494、1497、1508：下拉选择用指针打开后再用 ↓ ↵ 选，选不中），2026-11-26 核实过不是那天的改动带来的，待排查，怀疑是“用指针打开的菜单一开始没有高亮项”那项改动。
 
 ## 自测的等待和登记（第 1 批，2026-11-30）
@@ -136,7 +135,7 @@ core 的车道（`RK_STATS`）：GIT 车道排队 p95 512 ms，第一次最长 1
 - **额度（第 3、4 步）**：QUOTA 用 `tests/mock_api.py` 的各家额度路径（key 决定回答），QUOTACLI 用 mock 的 CLI（`MOCK_CLI_QUOTA=1` 时回答）。自测一律不问本机真实的 CLI（`YCODE_SELFTEST` 设着时只问 `agents.json` 标了 `quota.cli` 的）；要用真实的手动跑：`YCODE_QUOTA_REAL=1 YCODE_SELFTEST=<proj> YCODE_DATA_DIR=<空目录> YCODE_SELFTEST_QUOTACLI=1 build/ycode`（不花额度：Claude 的 `get_usage`、agy 的 `/usage`、omp 的 `usage` 都不开对话；断言里等的“花了的 agy”在真实环境里没有，看截图就行）。
 - **额度（第 5 步）**：QUOTA 加了火山（`YCODE_TEST_VOLC_URL` 把控制面 `open.volcengineapi.com` 换成 mock，mock 只认 `TESTAK` 的签名头）和 new-api 的钱包（`/api/user/self`，access token `user-token`、用户 id 7）；PROVIDERS 最后在对话框里按“测试”（`ui_provider_test_quota` / `ui_provider_test_quota_run`）。`fuzz_usage` 的第一个字节另有 0x80（OpenCode 的一行 JSON）和 0x40（agy 的 protobuf），种子在 `tests/fuzz/corpus/usage/{opencode,agy}`；60 秒：`fuzz_usage` 221 万次、`fuzz_quota` 331 万次，无崩溃。
 - **界面小修的全量**（2026-12-09，折叠记住、代码块横向滚动、输入法预编辑、后台任务完整命令、“/”后的光标）：第一次 341 过、6 败，其中 SETTINGS、MARKS（两处）是脚本替换误改了自测的同一行，SCROLLFOLLOW 是代码块变成滚动区后、自测帧中间注入的滚轮落到了短代码块上（CUI 选目标的修复，见 cui.md），都改了；第二次 341 过、6 败：KEPT、WTROW ×2 已知，bot auto mode 负载下偶发（已知），tray 的无响应窗口、start_thread 的模型和思考强度这两项第一次全量是过的，第二次失败，单独重跑被中断、没有结论（之后撤掉了 ⌘/Ctrl + 滚轮，改动只在 CUI 的滚轮修饰键和设置页，跑了 SETTINGS、KEYS、WIDECODE 和 CUI 测试，没有再跑全量）。
-- **第 13 批第 5 步的全量**（2026-12-09，批结束）：341 过、2 败，两个都是组 24 的 WTROW（已知，见下）。
+- **第 13 批第 5 步的全量**（2026-12-09，批结束）：341 过、2 败，两个都是组 24 的 WTROW（当天查清、已修：工作树路径的两种写法，见 search-git-terminal.md 的“Git 视图的工作树行”）。
 - **第 13 批第 4 步的全量**（2026-12-09）：335 过、8 败。这一批的 4 个（usage statistics ×2：前面的场景的 core 在测试数据目录里索引了本机真实的日志，现在自测没设 `YCODE_IMPORT_HOME` 时不索引、USAGESTATS 前先删 `usage.db`；quotas：断言的正则；quotas CLI：`run.sh` 里 mock 的 Claude / Codex 没标 `quota.cli`）改了，`ONLY=7,8,15,24,26` 重跑都过。其余 4 个：long request card、bot auto mode 重跑过了（负载下偶发）；WTROW、KEPT 是下面记着的已知失败。
 - 计数在 `RK_STATS` 的 `usage` 一行；`YCODE_USAGE_TRACE=1` 每轮在 stderr 打一行耗时；`YCODE_USAGE_RESCAN_MS` 改扫描间隔（默认 10 分钟）。
 
@@ -145,6 +144,9 @@ core 的车道（`RK_STATS`）：GIT 车道排队 p95 512 ms，第一次最长 1
 - `tools/shot-diff.sh capture <目录> [ycode]`：用自测 `LAYOUTSHOTS` 在 `1400x900`、`1100x600`、`900x700` 三种窗口下各截 11 张（A：文件、搜索、Git、无侧栏、会话标签；C：页、面板里的文件、抽屉、最大化、无侧栏、启动页），动画关闭、每个状态停 1.5 s 后截，不开终端（shell 的提示符是用户自己的）。一次约 2 分钟。
 - `tools/shot-diff.sh compare <a> <b>`：逐字节比；不同的在 `<b>/diff/` 出差分图（Python 有 PIL 时）。
 - 基线在 `tmp/layout-base/`（不进版本管理）。同一构建连拍两次 33 张逐字节一致（12-09），所以 L 线每一步“截图一致”就是这个比较的结果。换了构建类型、字体或 CUI 后要重拍基线。
+- 第 14 批其余的自测（都在第 21 组）：`PROJSUM`（项目汇总、看过、挪项目、底部 Dock 的把手恰好扩散一次；要第二个项目文件夹，值是它的路径）、`TILES`（图块每种状态的截图，深浅两套；换状态时在播；关掉动画后不要帧：`kit_tile_test`）、`LAYOUTBENCH`（工作台，1400x900、900x700）、`DOCK`（值是放 60 个项目文件夹的目录：rail、悬停卡片、真的拖动排序、底部 Dock、自动模式、项目图片；1100x600、900x700）。注意：隐藏的测试窗口一秒只画十来帧，`kit_fold_progress` 这类按帧走的动画要更久才到头，等它的检查用 `STILL_WAITING`，不要按固定时间。
+- 第 14 批收尾的全量（2026-12-09）：348 过、2 败，都是第 24 组的 WTROW（已知）。
+- 数字（2026-12-09）：Dock 打开、61 个图块，构建一帧最长：Release 0.106 ms（无图）、0.224 ms（有图）；Debug+ASan 0.37–0.9 ms。预算 0.3 ms 按 Release 算。
 
 ## 在 Windows 上跑（102windev，2026-12-01，第 7 批线 C）
 
@@ -169,9 +171,7 @@ core 的车道（`RK_STATS`）：GIT 车道排队 p95 512 ms，第一次最长 1
 
 
 - 组 24 的 “driven threads”：接管后主会话收不到 “took over” 的报告（`told=0`，等了 20 s），2026-12-02 出现过一次，重跑就过；之前和之后的几次都过。没查清。
-- **组 24 的 “a worktree row's open and update”（WTROW）一直失败**（2026-12-04 记，不是偶发）：在组里跑时 Git 视图一直列不出新工作树那一行（`gave up waiting for row < 0`，`wtrow shown=0 opened=0 updated=0`），单独跑（新的项目和数据目录）能过。`fe69ea5`（资源层第 10 批之前）、`7c5f186`、`502023d` 上用 `ONLY=24` 都一样，所以是组里前面的场景留下的状态造成的，和第 10 批无关。没查清。
 - **组 24 的 “dispatch”**（12-04 记“3 次失败 2 次，`as_role=0 reported=0`，等报告超时”）：12-05 第 12 批第 0 步查过，**复现不出来**。G11 之前的 `6baf61e` 和当时的 HEAD 上，单独跑各 10 次、`ONLY=24` 三份同时跑各 3 次，DRIVEN 单独 10 次，共 39 次全过。最可能是全量时负载重（6 组并行加 ASan），30 秒的等报告不够。现在等 60 秒，超时时打一行 `selftest: dispatch waiting: child=… status=… wt=… | parent status=… queue=… held=…`（子会话和主会话各自停在哪），再出现时照这一行查。
-- 第 8 组的 “the core's kept results”（KEPT）：12-05 的五次全量里三次失败，每次都是 `fresh_computed=3`（要求 0：那段时间里同一个键又被算了 3 次），`ONLY=8` 单独跑两次都过。它数的是 core 对一个键的计算次数。查过、排除了：“重启后队列照常发”（第 3 步）——照第 8 组的顺序跑到 KEPT 之前，所有会话都没有排队的消息、没有 `turn_open`；而且第一次失败时还没有第 3 步。次数总是 3 说明不是随机的，但只在全量（6 组并行）时出现，没查清。这一批里第 1 步做完时的那次全量它是过的；先记在这里，失败的那次的完整输出没有留（这一项的检查不调 `keep_out`）。
 - 同一次查的时候，`ONLY=24` 三份同时跑还见到 “roles”（等 bot 的家建好，15 s）、“tray”（`!seen`，10 s）、“bot” 各失败一次，都是三份并行的重负载下等待超时，单独跑都过。
 - 2026-12-04 的全量（`502023d`）另有 5 项失败：“request card in the composer's place”、socket 的 “a core that loses the lock, started again” 和 “not started again (1)”、“skills off”、“MCP own off”；`ONLY=10,24,26` 单独重跑都过（负载）。
 

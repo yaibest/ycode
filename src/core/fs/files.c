@@ -613,6 +613,47 @@ char *yc_res_image(const char *root, yc_rkey key, const char *extra, size_t *n, 
     return image_blob(bytes, got, key.n, n, err);
 }
 
+/* RK_PROJECT_ICON (batch 14 D6): a project's picture for its Dock tile. extra "folder \t choice": choice "-" none (its
+ * initials), a whole path the person picked, or empty: .ycode/icon.png in its folder, else the first of PROJECT_ICONS there
+ * that is a picture (only these: no walk of the folder). A file of PROJECT_ICON_MAX at most; past it, the next one */
+#define PROJECT_ICON_MAX (2u << 20)
+static const char *const PROJECT_ICONS[] = {
+    ".ycode/icon.png", "icon.png", "logo.png", "assets/icon.png", "assets/logo.png", "public/favicon.png", "public/logo.png",
+    "static/favicon.png", "docs/logo.png", ".github/logo.png", "packaging/icons/icon.png", "resources/icon.png",
+};
+
+static uint8_t *icon_bytes(const char *path, size_t *got) {
+    FILE *f = fopen(path, "rb");
+    if (!f) return NULL;
+    uint8_t *b = malloc(PROJECT_ICON_MAX + 1);
+    if (!b) { fclose(f); return NULL; }
+    *got = fread(b, 1, PROJECT_ICON_MAX + 1, f);
+    fclose(f);
+    if (*got > PROJECT_ICON_MAX || !yc_image_known(b, *got)) { free(b); return NULL; }
+    return b;
+}
+
+char *yc_res_project_icon(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
+    (void)root;
+    const char *tab = extra ? strchr(extra, '\t') : NULL;
+    if (!tab) { *err = yc_strdup(YC_T("core-unreadable")); return NULL; }
+    char *folder = yc_strndup(extra, (size_t)(tab - extra));
+    const char *choice = tab + 1;
+    uint8_t *b = NULL;
+    size_t got = 0;
+    if (!strcmp(choice, "-")) {}
+    else if (*choice) { if (yc_path_absolute(choice) && strlen(choice) < 4096) b = icon_bytes(choice, &got); }
+    else
+        for (size_t i = 0; i < sizeof PROJECT_ICONS / sizeof PROJECT_ICONS[0] && !b; i++) {
+            char *p = yc_printf("%s/%s", folder, PROJECT_ICONS[i]);
+            b = icon_bytes(p, &got);
+            free(p);
+        }
+    free(folder);
+    if (!b) { *err = yc_strdup(YC_T("core-unreadable")); return NULL; }   /* (none: the tile shows its initials) */
+    return image_blob(b, got, key.n, n, err);
+}
+
 /* RK_ATTACHIMAGE: a picture attached to a message, by its absolute path (the composer's chips: pasted ones in the data folder,
  * chosen ones anywhere the person picked), read and decoded as RK_IMAGE's */
 char *yc_res_attachimage(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {

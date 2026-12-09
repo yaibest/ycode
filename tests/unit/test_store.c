@@ -15,7 +15,17 @@
 
 typedef struct { int n; int64_t wt[8], id[8]; int state[8]; char want[8][64]; } seen;
 
-static void on_project(void *u, int64_t id, const char *name, const char *path) { (void)u; (void)id; (void)name; (void)path; }
+static struct { int n; int64_t id[8]; int order[8]; char icon[8][16]; } projects_seen;   /* batch 14 D1 */
+static void on_project(void *u, const yc_project_row *r) {
+    (void)u;
+    if (projects_seen.n == 8) return;
+    projects_seen.id[projects_seen.n] = r->id;
+    projects_seen.order[projects_seen.n] = r->sort_order;
+    snprintf(projects_seen.icon[projects_seen.n], sizeof projects_seen.icon[0], "%s", r->icon ? r->icon : "(null)");
+    projects_seen.n++;
+}
+static int seen_turn_of;
+static void on_thread_seen(void *u, const yc_thread_row *r) { (void)u; if (r->id == 4) seen_turn_of = r->seen_turn; }
 static void on_thread(void *u, const yc_thread_row *r) {
     seen *s = u;
     if (s->n == 8) return;
@@ -67,6 +77,7 @@ void test_store(void) {
               "ALTER TABLE threads DROP COLUMN role; ALTER TABLE threads DROP COLUMN driven; ALTER TABLE items DROP COLUMN detail; ALTER TABLE threads DROP COLUMN config_now;"   /* 21, 22, 26, 27 */
               "ALTER TABLE threads DROP COLUMN turn_open; ALTER TABLE threads DROP COLUMN queue_held; ALTER TABLE threads DROP COLUMN report_quiet;"
               "ALTER TABLE threads DROP COLUMN driven_turns; ALTER TABLE threads DROP COLUMN cap_wait; ALTER TABLE threads DROP COLUMN spent; ALTER TABLE threads DROP COLUMN taken;"   /* 28, 29, 31 */
+              "ALTER TABLE threads DROP COLUMN seen_turn; ALTER TABLE projects DROP COLUMN sort_order; ALTER TABLE projects DROP COLUMN icon;"   /* 32, 33 */
               "PRAGMA user_version = 10;"
               "INSERT INTO projects(id, name, path) VALUES(1, 'p', '/p');"
               "INSERT INTO threads(id, project_id, title, branch, worktree, created) VALUES(1, 1, 'a', 'ycode/thread-1', '/w/one', 1),"
@@ -83,6 +94,28 @@ void test_store(void) {
     seen s = { 0 };
     yc_store_load(&(yc_store_load_cb){ on_project, on_thread }, &s);
     CHECK(s.n == 4);
+    /* batch 14 D1 (schemas 32, 33): the projects in their order (their ids' until now), no icon; a thread's turns there
+     * count as seen; a new project goes last; an order written is the order loaded; the last turn seen kept */
+    CHECK(projects_seen.n == 1 && projects_seen.id[0] == 1 && projects_seen.order[0] == 1 && !strcmp(projects_seen.icon[0], "(null)"));
+    {
+        int64_t q = yc_store_add_project("q", "/q"), r2 = yc_store_add_project("r", "/r");
+        CHECK(q > 1 && r2 > q);
+        int64_t order[3] = { r2, 1, q };
+        yc_store_project_order(order, 3);
+        yc_store_project_icon(q, "-");
+        yc_store_thread_seen(4, 7);
+        memset(&projects_seen, 0, sizeof projects_seen);
+        seen_turn_of = -1;
+        yc_store_load(&(yc_store_load_cb){ on_project, on_thread_seen }, NULL);
+        CHECK(projects_seen.n == 3 && projects_seen.id[0] == r2 && projects_seen.id[1] == 1 && projects_seen.id[2] == q);
+        CHECK(projects_seen.order[0] == 1 && projects_seen.order[2] == 3 && !strcmp(projects_seen.icon[2], "-"));
+        CHECK(seen_turn_of == 7);
+        int64_t last = yc_store_add_project("s", "/s");   /* after the highest place */
+        memset(&projects_seen, 0, sizeof projects_seen);
+        yc_store_load(&(yc_store_load_cb){ on_project, on_thread_seen }, NULL);
+        CHECK(projects_seen.n == 4 && projects_seen.id[3] == last && projects_seen.order[3] == 4);
+        yc_store_delete_project(q); yc_store_delete_project(r2); yc_store_delete_project(last);
+    }
     int64_t one = 0, three = 0;
     int none = 0, ready = 0;
     for (int i = 0; i < s.n; i++) {   /* newest first: d, c, b, a */

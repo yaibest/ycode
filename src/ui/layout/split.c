@@ -158,7 +158,15 @@ void ui_split_begin(cui_ctx *ui, const ui_split_opts *o, ui_split_info *info) {
         f->fade = kit_squeeze_opacity(km);
     }
     if (!i->side_drawn) { i->shown = 0; f->gap_len = 0; }
+    /* narrow: the first part floats over the other, which keeps the whole length (a click outside it closes it) */
+    i->floating = i->side_drawn && o->sized_first && o->float_below > 0 && o->total < o->float_below && !o->whole && !over;
+    if (i->floating) {
+        f->gap_len = 0;
+        f->settled = false;   /* (not dragged while it floats) */
+        i->squeezed = false;
+    }
     i->other_len = !i->other_drawn ? 0
+                 : i->floating ? (o->other_px ? o->total : 0)
                  : i->squeezed || o->other_px || (i->side_drawn && !o->other_fill) ? fmaxf(0, o->total - i->shown - f->gap_len) : 0;
     if (i->squeezed && o->side.id) {
         int s = slot(o->side.id, true);
@@ -169,8 +177,13 @@ void ui_split_begin(cui_ctx *ui, const ui_split_opts *o, ui_split_info *info) {
             slots[s].lo = fminf(slots[s].lo, e); slots[s].hi = fmaxf(slots[s].hi, e);
         }
     }
+    if (i->floating && o->float_open && cui_mouse_clicked(ui, CUI_MOUSE_LEFT) && o->side.id) {   /* a click outside it: closed */
+        cui_rect r = cui_get_rect(ui, cui_make_id(ui, o->side.id));
+        cui_vec2 m = cui_mouse_pos(ui);
+        if (r.w > 0 && (m.x < r.x || m.x >= r.x + r.w || m.y < r.y || m.y >= r.y + r.h)) *o->float_open = false;
+    }
     cui_box b = o->box;
-    b.dir = o->vertical ? CUI_COLUMN : CUI_ROW;
+    b.dir = i->floating ? CUI_STACK : o->vertical ? CUI_COLUMN : CUI_ROW;
     if (!b.align) b.align = CUI_ALIGN_STRETCH;
     if (!b.width.kind) b.width = CUI_FILL;
     if (!b.height.kind) b.height = CUI_FILL;
@@ -191,6 +204,7 @@ bool ui_split_part(cui_ctx *ui, int which) {
         b.clip = true;
         set_len(f, &b, o->whole ? CUI_FILL : CUI_PX(f->i.shown));
         if (o->side_keep && !o->vertical) b.min_width = f->i.shown;
+        if (f->i.floating) b.elevation = CUI_ELEVATION_FLOATING;
         cui_box_begin(ui, &b);
         cui_box in = { .dir = o->vertical ? CUI_COLUMN : CUI_ROW, .align = CUI_ALIGN_STRETCH };
         set_len(f, &in, CUI_PX(f->i.len + f->inner));
@@ -202,7 +216,7 @@ bool ui_split_part(cui_ctx *ui, int which) {
     } else {
         cui_box b = o->other;
         b.dir = CUI_COLUMN;
-        if (f->i.side_drawn && !o->other_px) b.clip = true;   /* the content cut where the sized part begins (a part of fixed points needs none) */
+        if (f->i.side_drawn && !o->other_px && !f->i.floating) b.clip = true;   /* the content cut where the sized part begins (a part of fixed points needs none) */
         set_len(f, &b, f->i.other_len > 0 || f->i.squeezed ? CUI_PX(f->i.other_len) : CUI_FILL);
         cui_box_begin(ui, &b);
         if (f->i.squeezed) {   /* at its length at rest, fading */
@@ -230,6 +244,8 @@ void ui_split_part_end(cui_ctx *ui) {
     }
     f->part = -1;
 }
+
+const ui_split_info *ui_split_now(void) { return depth > 0 ? &stack[depth - 1].i : NULL; }
 
 void ui_split_end(cui_ctx *ui) {
     cui_box_end(ui);

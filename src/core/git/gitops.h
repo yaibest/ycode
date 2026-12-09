@@ -45,7 +45,10 @@ char *yc_git_fetch(const char *repo);      /* --all --prune */
  * "F \t letter \t path" line for each of its first 50 changed files), and a repository's worktrees
  * ("W \t path \t name \t branch \t current \t ahead (-1 unknown) \t changes \t locked"), a line each */
 char *yc_git_repos(const char *folder);
-char *yc_git_worktrees(const char *repo);   /* NULL: not a repository */
+char *yc_git_worktrees(const char *repo, const char *known);   /* NULL: not a repository. known: the threads' worktree
+                                                              * folders as ycode has them, a line each (NULL none): a row
+                                                              * that is one of them (git prints it resolved: macOS's /var,
+                                                              * a symlink, "//") is printed as the thread has it */
 /* The staging area's version of a file becomes text (NULL: the file leaves the staging area, as
  * git rm --cached); the blob goes through a file in tmp_dir. Returns an error text or NULL. */
 char *yc_git_stage_text(const char *repo, const char *path, const char *text, const char *tmp_dir);

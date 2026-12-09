@@ -7,6 +7,7 @@
  *
  *   core.c            the loop, command dispatch, startup and shutdown; the in-process link (proto/link.h)
  *   state.c           projects, threads, items, the event API below
+ *   projsum.c         EV_PROJECT_SUMMARY: what each project's threads are at, counted again at a loop turn's end (batch 14)
  *   store.c           SQLite persistence (items upserted, WAL; the hot statements kept prepared)
  *   sched.c           the thread pool's lanes (sched.h): every job goes through it, never uv_queue_work
  *   res.c             resources (res.h): who subscribes to which key, computing them, versions, EV_RES
@@ -146,6 +147,7 @@ typedef struct yc_thread {
     int64_t updated;                       /* when it was last saved (a turn ended, a title came): Unix seconds */
     char *title, *agent, *session, *branch, *worktree;
     int status;
+    int seen_turn;                         /* batch 14 D1: the last turn the person saw the end of (CMD_THREAD_SEEN) */
     yc_item *items;
     int nitems, cap, next_seq;
     int text_seq, thought_seq, plan_seq;   /* the open streaming items of the current turn, -1 none */
@@ -271,6 +273,13 @@ typedef struct yc_thread {
 typedef struct yc_project {
     int64_t id;
     char *name, *path;
+    int sort_order;                        /* its place among the projects (CMD_PROJECT_MOVE; EV_PROJECT i3) */
+    char *icon;                            /* D6: the person's picture (a whole path), "-" its initials, NULL found in its folder */
+    /* EV_PROJECT_SUMMARY (projsum.c): what was last sent, and whether to count again at the end of this turn of the loop */
+    int sum_running, sum_waiting, sum_review, sum_error, sum_unseen;
+    char *sum_list;
+    uint64_t sum_ver;
+    bool sum_dirty, sum_sent;
     struct yc_project *next;
 } yc_project;
 
@@ -498,6 +507,13 @@ void yc_thread_defer(yc_thread *t, const yc_msg *cmd);      /* runs cmd (a copy)
 void yc_items_sub(int64_t thread, uint64_t have, int client);   /* RK_ITEMS subscribed by a client (res.c) */
 void yc_items_unsub(int64_t thread, int client);
 void yc_emit_summary(yc_thread *t);                         /* EV_SUMMARY */
+/* projsum.c (batch 14 D1): EV_PROJECT_SUMMARY, counted again for a project at the end of the loop's turn when one of its
+ * threads changed */
+void yc_projsum_init(uv_loop_t *loop);
+void yc_project_dirty(int64_t project);                     /* one of its threads changed: counted again soon */
+void yc_projsum_all(void);                                  /* every project's, counted and sent (start, a client come) */
+void yc_projsum_forget(yc_project *p);                      /* what it holds, freed (the project goes) */
+char *yc_project_icon_extra(int64_t id);                    /* core.c: RK_PROJECT_ICON's extra (D6) */
 void yc_set_review(yc_thread *t, const yc_review *r);         /* NULL clears it; kept in its row, then EV_SUMMARY */
 void yc_set_review_list(yc_thread *t, const yc_review *r, const char *list);   /* with its new problems (lint step 3) */
 char *yc_review_text(const yc_thread *t);                     /* the row's and EV_SUMMARY's text: counts, then the list */
@@ -732,6 +748,7 @@ void yc_wt_startup(void);
 void yc_wt_delete(yc_thread *t, bool force_branch);   /* CMD_DELETE_THREAD i1 1 (2: its branch too, its own commits with it), before the thread goes: its worktree deleted in steps (resumed after a crash) */
 bool yc_wt_deletable(const yc_thread *t);
 char *yc_wt_summary_extra(int64_t thread);
+char *yc_wt_paths_extra(void);          /* RK_REPOS's: the threads' worktree folders, a line each, at most YC_WT_PATHS_MAX (loop) */
 void yc_wt_missing(yc_thread *t);       /* its folder is not there any more: "missing" (recreate, or the project's folder) */   /* RK_WTSUMMARY's: "deletable \t base oid" (loop) */   /* ycode made it, it is there, no other thread uses it */               /* rows left being made by the last run: rolled back, their threads failed */
 void yc_wt_forget(yc_thread *t);        /* the thread goes: one being made is cancelled (and rolled back) */
 void yc_emit_worktree(yc_thread *t);

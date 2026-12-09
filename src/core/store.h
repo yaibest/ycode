@@ -49,7 +49,15 @@ typedef struct {
     bool cap_wait;                /* J56: waits for room among the agents at work (G46) */
     const char *spent;            /* J54: "in out cache_read cache_write usd" its agents spent (schema 29), NULL none */
     int taken;                    /* J53: the turn the person took it over at (schema 31), 0 not taken */
+    int seen_turn;                /* batch 14 D1: the last turn the person saw (schema 32) */
 } yc_thread_row;
+
+typedef struct {
+    int64_t id;
+    const char *name, *path;
+    int sort_order;               /* batch 14 D1: its place among the projects (schema 33) */
+    const char *icon;             /* D6: the person's icon (a file in icons/), "-" its initials, NULL found in the folder */
+} yc_project_row;
 
 /* a worktree ycode registered (schema 11; docs/design/worktree/model-create.md). state: YC_WT_* (proto/msg.h) */
 typedef struct {
@@ -60,13 +68,16 @@ typedef struct {
 } yc_wt_row;
 
 typedef struct {
-    void (*project)(void *u, int64_t id, const char *name, const char *path);
+    void (*project)(void *u, const yc_project_row *row);
     void (*thread)(void *u, const yc_thread_row *row);
 } yc_store_load_cb;
 
 bool yc_store_open(const char *path);
 void yc_store_close(void);
-void yc_store_load(const yc_store_load_cb *cb, void *u);   /* projects and threads, not their items */
+void yc_store_load(const yc_store_load_cb *cb, void *u);   /* projects (in their order) and threads, not their items */
+void yc_store_thread_seen(int64_t id, int turn);            /* batch 14 D1: the last turn the person saw */
+void yc_store_project_order(const int64_t *ids, int n);     /* the projects' order: these, first to last (one transaction) */
+void yc_store_project_icon(int64_t id, const char *icon);   /* D6: NULL found in its folder, "-" its initials, else a file in icons/ */
 /* Any thread (the pool): a thread's items in order, through a read-only connection of its own (WAL lets it
  * read while the core writes). False when the database could not be opened. */
 bool yc_store_read_items(int64_t thread, void (*item)(void *u, const yc_item_row *row), void *u);
