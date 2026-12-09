@@ -121,7 +121,13 @@ typedef struct kit_tile {
 void kit_tile_prepare(cui_ctx *ui, kit_tile *t);
 void kit_tile_paint(cui_ctx *ui, const kit_tile *t, cui_rect r);   /* r: its square's place, the ring and badge reach a little out */
 void kit_tile_forget(int64_t key);                                  /* the project went */
-void kit_tile_test(int *moving, int *asked);   /* self test: tiles prepared mid-animation, wakeups asked for, since the last call */
+void kit_tile_test(int *moving, int *asked);
+/* the projects' Dock along the status bar (batch 14 D3; CUI's dock, steady): tiles that grow under the pointer, within
+ * max_width, scrolling past the smallest; kit_dock_tile is true when its tile is clicked */
+typedef struct kit_dock_opts { int _; float size, max_width; bool scroll; } kit_dock_opts;
+void kit_dock_begin(cui_ctx *ui, const char *id, const kit_dock_opts *o);
+bool kit_dock_tile(cui_ctx *ui, const kit_tile *t, const char *label);
+void kit_dock_end(cui_ctx *ui);   /* self test: tiles prepared mid-animation, wakeups asked for, since the last call */
 
 /* a role's avatar (batch 8 J1): a circle in a badge color, an agent's mark or a first character on it */
 typedef struct kit_avatar { bool on; int color; char glyph[8]; char brand[64]; } kit_avatar;   /* color 0..YC_BADGE_COLORS-1; brand an agent id's mark ("" glyph) */

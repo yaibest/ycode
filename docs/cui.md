@@ -4,6 +4,7 @@
 
 ## 已加入 CUI
 
+- Dock（第 14 批 D3，2026-12-09）：`cui_dock_opts.steady`（指针到图标的距离按图标未放大时的位置量，放大不会把图标挪离指针，大小一次稳定）、`.max_width`（不超过给定宽度，图标照原来的规则缩小）、`.scroll`（缩到最小 24 还放不下时横向滚动，这时不放大）；`cui_dock_item_opts.paint` / `.paint_data` / `.paint_size`（项目由应用自己画，按它放大后的矩形）。全为零时和原来一样：组件截图 `dock`、`dock-dark` 和改之前逐字节一致。CUI 测试 `test_dock_steady`。项目 Dock 经 `kit_dock` 用它。
 - 字形图集在一帧中间变大（`cui__atlas_grow`）时，这一帧里已经发出的文字四边形的纹理坐标还是按旧尺寸算的，整帧文字采样错位，看起来是整个窗口闪一下（打开文件、切 Markdown 预览这类一次来很多新字形或字号的时候；图集每 300 帧会收缩，所以反复出现）。现在变大时把已发出的文字顶点的 uv 按比例缩放（`cui_draw.c` 的 `cui__draw_scale_atlas_uv`），`cui__draw_run` 每个字形取完再读图集尺寸；CUI 测试 `test_atlas_grow_midframe`。图集到 4096 上限、整个重置的那一帧仍会缺字（很少见）。
 - 修复（2026-12-04）：文本以换行结尾时（输入框末尾 Shift+Enter），`cui__edit_lines` 在换行已经产生的空行之外又加了一行，输入区高一行、光标落在下面一行，打一个字才恢复；现在只在折行没有产生那一行时才加（CUI 测试 `test_composer_trailing_newline`）。
 - `cui_popover_opts.hover` / `.border`：悬浮卡（2026-12-03）。锚点（`cui_popover_anchor`）或卡片上有指针就一直开着，离开两者约 0.25 s 后关；按下别处不关，所以卡片里的文字能选、按钮能按。编辑器的问题卡片用它（`editor.c` 的 `problem_card`）。kit 里对应 `kit_popover_opts.hover` / `.border`。
