@@ -2304,6 +2304,143 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.6;
             break;
         }
+        if (getenv("YCODE_SELFTEST_TRANSLATE") && yc_now() - S.step_t > 1.5) {
+            /* docs/design/agent/translation.md TR10: mock Claude's replies translated by mock Claude as a text job (translation.agent
+             * mock-claude): pieces streamed, then done (shot translate-open); closed and opened again with no new job; the job's
+             * flags (no session kept, no tools, no MCP, no settings, the empty folder); a slow one stopped; a failing one's error
+             * (shot translate-error). YCODE_SELFTEST_TRANSLATE=2 (after a restart): the kept one shown as translated, opened with no
+             * new job */
+            static int phase, seq, saw_running, closed_ok, reopened_ok, flags_ok, stopped_ok, failed_ok, kept_ok, text_ok;
+            static int64_t th;
+            static double at;
+            bool second = !strcmp(getenv("YCODE_SELFTEST_TRANSLATE"), "2");
+            ui_thread *cur = model_thread(M.selected);
+            const char *dd = getenv("YCODE_DATA_DIR");
+            char *jobs_path = yc_printf("%s/mock-claude-text", dd ? dd : ".");
+            size_t jl = 0;
+            char *jobs = yc_read_file(jobs_path, 1 << 20, &jl);
+            free(jobs_path);
+            int njobs = 0;
+            for (size_t i = 0; jobs && i < jl; i++) njobs += jobs[i] == '\n';
+            /* the thread whose first message has this in it, selected; its last reply's seq (0 none yet) */
+            #define TR_FIND(words) do { \
+                th = 0; seq = 0; \
+                for (int i = 0; i < M.nthreads && !th; i++) if (M.threads[i]->title && strstr(M.threads[i]->title, words)) th = M.threads[i]->id; \
+                ui_thread *x = th ? model_thread(th) : NULL; \
+                if (x && M.selected != th) ui_select_thread(th); \
+                for (int i = 0; x && !ui_thread_busy(x) && i < x->nitems; i++) \
+                    if (x->items[i].kind == IT_TEXT && x->items[i].loaded && x->items[i].text.len) seq = x->items[i].seq; \
+                st = th && seq ? ui_translate_test_state(th, seq, &text) : -1; \
+            } while (0)
+            const char *text = NULL;
+            int st = th && seq ? ui_translate_test_state(th, seq, &text) : -1;
+            if (phase == 0) {
+                if (!cur) { free(jobs); break; }
+                /* YCODE_TEST_TR_AGENT (by hand, the person's quota): a real agent translates, its cheapest model, lowest level */
+                ui_pref_set_text(PREF_TEXT_TR_AGENT, getenv("YCODE_TEST_TR_AGENT") ? getenv("YCODE_TEST_TR_AGENT") : "mock-claude");
+                ui_pref_set_text(PREF_TEXT_TR_LANG, getenv("YCODE_TEST_TR_LANG"));   /* (NULL: the interface's) */
+                if (!second) ui_cmd(CMD_NEW_THREAD, cur->project, 0, "mock-claude", "echo: Hello **translation** `make`", 0, 0);
+                at = yc_now(); phase = second ? 20 : 1; free(jobs); break;
+            }
+            if (phase == 1) {   /* the reply there: translated */
+                TR_FIND("Hello **translation**");
+                if (STILL_WAITING(!seq, at, 20)) { free(jobs); break; }
+                ui_translate_test_open(th, seq, true);
+                at = yc_now(); phase = 2; free(jobs); break;
+            }
+            if (phase == 2) {
+                saw_running |= st == KIT_TR_RUNNING;
+                if (STILL_WAITING(st != KIT_TR_OPEN || !text, at, 20)) { free(jobs); break; }
+                text_ok = text && text[0] == '[' && strstr(text, "] Hello **translation** `make`") != NULL;
+                const char *nl = jobs ? strchr(jobs, '\n') : NULL;
+                char first[4096] = "";
+                if (jobs && nl) yc_snprintf(first, sizeof first, "%.*s", (int)(nl - jobs), jobs);
+                flags_ok = strstr(first, "\"--no-session-persistence\"") && strstr(first, "\"--tools=\"") && strstr(first, "\"--strict-mcp-config\"")
+                        && strstr(first, "\"--setting-sources=\"") && strstr(first, "\"--system-prompt\"") && strstr(first, "agents/translation\"");
+                if (yc_now() - at < 0.6) { free(jobs); break; }
+                if (getenv("YCODE_TEST_TR_AGENT")) {   /* a real one: what it said, and no more */
+                    fprintf(stderr, "selftest: translate real text=%s\n", text);
+                    shot("translate-real");
+                    clear_env("YCODE_SELFTEST_TRANSLATE");
+                    S.step_t = yc_now() - 1.6;
+                    free(jobs); break;
+                }
+                shot("translate-open");
+                at = yc_now(); phase = 3; free(jobs); break;
+            }
+            if (S.shot_pending) { free(jobs); break; }
+            if (phase == 3) { ui_translate_test_open(th, seq, false); at = yc_now(); phase = 4; free(jobs); break; }
+            if (phase == 4) {   /* closed; then opened again: the one kept, no new job */
+                if (yc_now() - at < 0.4) { free(jobs); break; }
+                closed_ok = st == KIT_TR_CLOSED;
+                ui_translate_test_open(th, seq, true);
+                at = yc_now(); phase = 5; free(jobs); break;
+            }
+            if (phase == 5) {
+                if (STILL_WAITING(st != KIT_TR_OPEN, at, 10)) { free(jobs); break; }
+                if (yc_now() - at < 0.5) { free(jobs); break; }
+                reopened_ok = st == KIT_TR_OPEN && njobs == 1;
+                ui_cmd(CMD_NEW_THREAD, cur ? cur->project : 0, 0, "mock-claude", "echo: MOCK-SLOW a long reply that takes its time to translate", 0, 0);
+                at = yc_now(); phase = 6; free(jobs); break;
+            }
+            if (phase == 6) {   /* a slow one: running, then stopped */
+                TR_FIND("MOCK-SLOW");
+                if (STILL_WAITING(!seq, at, 20)) { free(jobs); break; }
+                if (st == KIT_TR_NONE && at > 0) { ui_translate_test_open(th, seq, true); at = -yc_now(); free(jobs); break; }
+                if (STILL_WAITING(st != KIT_TR_RUNNING || !text || !*text, -at, 10)) { free(jobs); break; }   /* (a piece in: it streams) */
+                ui_translate_test_stop(th, seq);
+                at = yc_now(); phase = 7; free(jobs); break;
+            }
+            if (phase == 7) {
+                TR_FIND("MOCK-SLOW");
+                if (STILL_WAITING(st != KIT_TR_NONE, at, 10)) { free(jobs); break; }
+                if (yc_now() - at < 1.0) { free(jobs); break; }   /* (not done meanwhile: it was ended) */
+                stopped_ok = st == KIT_TR_NONE;
+                ui_cmd(CMD_NEW_THREAD, cur ? cur->project : 0, 0, "mock-claude", "echo: MOCK-FAIL this one", 0, 0);
+                at = yc_now(); phase = 8; free(jobs); break;
+            }
+            if (phase == 8) {   /* a failing one: its error shown */
+                TR_FIND("MOCK-FAIL");
+                if (STILL_WAITING(!seq, at, 20)) { free(jobs); break; }
+                if (st == KIT_TR_NONE && at > 0) { ui_translate_test_open(th, seq, true); at = -yc_now(); free(jobs); break; }
+                if (STILL_WAITING(st != KIT_TR_ERROR, -at, 10)) { free(jobs); break; }
+                failed_ok = 1;
+                if (yc_now() + at < 0.6) { free(jobs); break; }
+                shot("translate-error");
+                phase = 9; free(jobs); break;
+            }
+            if (phase == 9) { ui_settings_open(SET_PAGE_AGENTS); at = yc_now(); phase = 10; free(jobs); break; }   /* TR8's rows */
+            if (phase == 10) {
+                if (yc_now() - at < 0.8) { free(jobs); break; }
+                shot("settings-translation");
+                phase = 11; free(jobs); break;
+            }
+            if (phase == 11) {
+                ui_settings_test_close();
+                fprintf(stderr, "selftest: translate text=%d running=%d closed=%d reopened=%d flags=%d stopped=%d failed=%d jobs=%d\n",
+                        text_ok, saw_running, closed_ok, reopened_ok, flags_ok, stopped_ok, failed_ok, njobs);
+                clear_env("YCODE_SELFTEST_TRANSLATE");
+                S.step_t = yc_now() - 1.6;
+                free(jobs); break;
+            }
+            if (phase == 20) {   /* after a restart: the kept one known as translated, opened from the table */
+                TR_FIND("Hello **translation**");
+                if (STILL_WAITING(!seq || st != KIT_TR_CLOSED, at, 20)) { free(jobs); break; }
+                ui_translate_test_open(th, seq, true);
+                at = yc_now(); phase = 21; free(jobs); break;
+            }
+            if (phase == 21) {
+                if (STILL_WAITING(st != KIT_TR_OPEN || !text, at, 10)) { free(jobs); break; }
+                kept_ok = text && strstr(text, "] Hello **translation** `make`") != NULL;
+                fprintf(stderr, "selftest: translate kept=%d jobs=%d\n", kept_ok, njobs);
+                clear_env("YCODE_SELFTEST_TRANSLATE");
+                S.step_t = yc_now() - 1.6;
+                free(jobs); break;
+            }
+            free(jobs);
+            #undef TR_FIND
+            break;
+        }
         if (getenv("YCODE_SELFTEST_SKILLREP") && yc_now() - S.step_t > 1.5) {
             /* J30: what running agents report merged into the Skills page's table (a fake HOME with pdf, as SKILLS): mock
              * Claude's pdf (user) marks the folder's row, its synced-skill (claude.ai sync) is a row of its own, its

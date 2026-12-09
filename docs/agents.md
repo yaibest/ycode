@@ -57,6 +57,21 @@
 - 自测 `THREADNAME`（mock Claude 和 Codex，`YCODE_HIBERNATE_SECONDS=2`）：运行中改名立刻告诉 agent，agent 自己改名后标题跟着变，休眠时改名在下次启动时发出。mock 把收到的名字记在数据目录的 `mock-{claude,codex}-renames`，名字本身存在 `mock-claude-name-<会话>` / `mock-codex-name`，恢复时报告出来。
 - AI 生成标题（Claude 的 `generate_session_title`）暂不做（2026-12-07 用户定）。
 
+## 文本任务：问一次、不落盘（`agent/textjob.c`）
+
+设计在 `docs/design/agent/translation.md`（TR2）。给一段提示词、拿回一段流式的文字，不建线程、不经驱动、不产生条目；回复翻译用它，以后别的“问一次”的用途也用它。
+
+- **只认 Claude 和 Codex 协议的 agent**（内置的和基于它们的档案；`yc_textjob_agent`：设置里选了就只用它，没选就 Claude Code，再找第一个装了的 Claude 系、Codex 系）。自测里自动选择只看 `agents.json` 里的（mock），不会碰到本机真实的 CLI；`YCODE_TEXT_REAL` 可以放开。
+- **Claude**：`-p --no-session-persistence`，stream-json 双向，`--include-partial-messages`，`--tools=`（一个工具都不给，Skill 也没有），`--strict-mcp-config`，`--setting-sources=`（不读 hooks、CLAUDE.md、插件），`--system-prompt` 换掉自带的系统提示，`--model`、`--effort`。提示词作为一条 user 消息写进 stdin；只读 `stream_event` 的 `text_delta` 和 `result`。不用 `--bare`：它跳过 keychain，订阅登录读不到。
+- **Codex**：`app-server`（档案再加 `yc_agent_codex_args` 的 `-c`，key 照旧经环境变量），`initialize` → `thread/start {cwd, ephemeral: true, model, sandbox: read-only, approvalPolicy: never, baseInstructions, developerInstructions: "", config: {project_doc_max_bytes: 0, web_search: disabled}}` → `turn/start {effort}`；读 `item/agentMessage/delta`、`item/completed`（没有增量时用整段）、`turn/completed`、`error`（`willRetry` 的不算结束）；服务端发来的任何请求一律回错误。shell 工具去不掉，靠只读沙箱、从不询问、空目录兜住。不用 `codex exec`：没有逐字增量，也换不了系统提示。
+- **目录**：`<数据目录>/agents/<folder>`（翻译是 `agents/translation`），第一次用时建好，里面不放东西。
+- **上限**：同时 2 个（`YC_TEXTJOB_RUNNING`），排队 16 个（`YC_TEXTJOB_QUEUE`，满了 `yc_textjob_start` 返回 0），每个 120 s（到时杀进程组，报 `core-text-timeout`），输出 128 KB（`YC_TEXTJOB_OUT`，按字符截断、标明 cut 后结束）。`yc_textjob_cancel` 杀进程组，回调不再被调；core 退出时全部结束（`yc_textjob_shutdown`），不等。
+- **模型和层级的默认**：catalog 里名字像小模型的第一个（haiku、luna、mini、flash、lite、nano、small），再看档案自己的模型表，都没有时 Claude 用 `haiku`、Codex 用档案的起始模型或 CLI 的默认；层级取这个模型列出的第一档（最低），没有就 `low`。
+- **计数**：`yc_textjob_get_stats`：开始、完成、失败、取消、超时、拒绝、排队峰值、进出字节和 token。
+- 解析在 `agent/textparse.c`（纯函数，单元测试 `test_textjob`、`fuzz_textjob`）。
+- 2026-12-09 实测（设计 TR3）：Claude haiku 3.7 s、输入约 1.1K token；Codex（ClaudeUy 档案，gpt-6-luna）app-server 4.8 s、约 8K token；两者都没有在 `~/.claude/projects`、`~/.codex/sessions` 留下会话文件。
+- **写提交信息**（`git/jobs.c` 的 `message_writer`）也改成不落盘：Claude 加 `--no-session-persistence --tools= --strict-mcp-config --setting-sources=`，`codex exec` 加 `--ephemeral -s read-only`，都在空目录 `agents/commit-message` 里跑（diff 在提示词里）。它仍是池上的同步命令，没有改走文本任务（没有流式的需要）。
+
 ## 边界
 
 - **只驱动用户本机已安装的 agent。** 依赖 Node 的 agent（Gemini、Copilot、Qwen、Grok 等）只有在检测到本机有 Node 和对应 CLI 时才启用，应用不安装也不捆绑 Node。只启动用户自己登录过、未经修改的 CLI；订阅登录（`/login`、`codex login`）只由 CLI 自己做，ycode 不碰 OAuth 凭据。**第三方 API 的 key 由 ycode 保存**（2026-11-29 用户决定，照常规做法）：设置里输入的 key 直接写进数据目录的 `agents.json`（0600），启动 agent 时经环境变量交给它（Claude Code 的 `ANTHROPIC_AUTH_TOKEN`，Codex 的 `env_key` 指向的 `YCODE_PROVIDER_KEY`），不进命令行参数、数据库、日志和发给窗口的消息（窗口只拿到 `key_hint`）；也可以写成 `${名字}` 从 shell 环境取。界面上不使用 “Claude Code” 作为本产品的名字。

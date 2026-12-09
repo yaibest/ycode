@@ -302,6 +302,24 @@ bool kit_copy_action(cui_ctx *ui, const char *id, const char *text) {
     return (cui_response_actions(ui, id, .copy_text = text, .no_regenerate = true, .no_share = true) & CUI_RESPONSE_COPY) != 0;
 }
 
+int kit_reply_actions(cui_ctx *ui, const char *id, const char *copy_text, int tr, const char *tr_tip) {
+    int out = 0;
+    cui_push_id(ui, id);
+    cui_row(ui, .gap = 2, .align = CUI_ALIGN_CENTER) {
+        out = cui_response_actions(ui, "actions", .copy_text = copy_text, .no_regenerate = true, .no_share = true);
+        if (tr != KIT_TR_OFF) {   /* translate: a square to stop it while it runs; lit while its translation is open */
+            const yc_palette *p = ui_pal();
+            bool lit = tr == KIT_TR_OPEN || tr == KIT_TR_RUNNING;
+            cui_color c = tr == KIT_TR_ERROR ? ui_c(p->error) : lit ? ui_c(p->accent) : CUI_RGBA(0x00000000);
+            if (cui_icon_button(ui, tr == KIT_TR_RUNNING ? CUI_ICON_SQUARE : CUI_ICON_GLOBE, .variant = CUI_BUTTON_GHOST,
+                                .size = CUI_SIZE_SM, .tooltip = tr_tip, .selected = lit, .color = c))
+                out |= KIT_REPLY_TRANSLATE;
+        }
+    }
+    cui_pop_id(ui);
+    return out;
+}
+
 void kit_picture(cui_ctx *ui, cui_texture tex, float w, float h, float radius) {
     cui_image_ex(ui, tex, &(cui_image_opts){ .width = CUI_PX(w), .height = CUI_PX(h), .radius = radius });
 }

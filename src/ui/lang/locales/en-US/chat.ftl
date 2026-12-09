@@ -304,3 +304,13 @@ chat-card-ahead = { $n ->
    *[other] { $n } commits on its branch
 }
 chat-card-git-late = changes not counted in time
+# a reply's translation (docs/design/agent/translation.md)
+chat-translate = Translate
+chat-translate-stop = Stop translating
+chat-translate-show = Show the translation
+chat-translate-hide = Hide the translation
+chat-translate-retry-tip = The translation failed: try again
+chat-translation-head = Translation · { $lang }
+chat-translate-failed = The translation failed
+chat-translate-retry = Try again
+chat-translate-cut = The reply is long: only its beginning was translated.

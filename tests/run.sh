@@ -2232,6 +2232,19 @@ out=$(env HOME="$FH" YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR
 if grep -q "selftest: skillrep merged=1 synced=1 codex=1 command_left=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    skills: what running agents report merged in"
 else echo "FAIL  skills reported"; grep "selftest: skillrep\|Sanitizer\|gave up" <<<"$out" | head -4; keep_out $LINENO; fail=1; fi
+# docs/design/agent/translation.md TR10: mock Claude's replies translated by mock Claude as a text job (no session kept, no
+# tools, no MCP, no settings, the empty folder agents/translation): streamed, closed and opened again with no new job, a slow
+# one stopped, a failing one's error (shots translate-open, translate-error); after a restart the kept one, no new job
+fresh
+run "a base for the translations"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_TRANSLATE=1 "$BIN" 2>&1)
+out2=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_TRANSLATE=2 "$BIN" 2>&1)
+if grep -q "selftest: translate text=1 running=1 closed=1 reopened=1 flags=1 stopped=1 failed=1 jobs=3" <<<"$out" && grep -q "selftest: passed" <<<"$out" \
+   && grep -q "selftest: translate kept=1 jobs=3" <<<"$out2" && grep -q "selftest: passed" <<<"$out2" && ! grep -q Sanitizer <<<"$out$out2"
+then echo "ok    a reply translated: streamed, kept, stopped, failed"
+else echo "FAIL  reply translation"; grep "selftest: translate\|Sanitizer\|gave up" <<<"$out$out2" | head -4; keep_out $LINENO; fail=1; fi
 # J31: a skill installed from git (a repository here, file://), its repository given a commit; "update" offers the diff
 # (the new line in it), applied: the installed file has it (shot skill-update). A home of its own
 FH2="$WORK/home2"; rm -rf "$FH2" "$WORK/gitskill"; mkdir -p "$FH2/.agents/skills" "$WORK/gitskill"

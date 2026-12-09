@@ -242,7 +242,11 @@ static char *write_message(job *j, char **summary) {
     fclose(f);
     free(diff);
     char *out = NULL;
-    int rc = yc_run_stdin(j->path, j->argv, path, &out, 64u << 10);
+    /* run in an empty folder of ycode's (the diff is in the prompt): not the repository's CLAUDE.md, AGENTS.md (TR9) */
+    char *dd = yc_data_dir(), *cwd = yc_printf("%s/agents/commit-message", dd);
+    free(dd);
+    int rc = yc_mkdirs(cwd) ? yc_run_stdin(cwd, j->argv, path, &out, 64u << 10) : -1;
+    free(cwd);
     remove(path);
     free(path);
     out = clean_message(out);
@@ -265,18 +269,20 @@ static char **message_writer(void) {
     const yc_agent *claude = yc_agent_find("claude-code"), *codex = yc_agent_find("codex-cli");
     char **base = claude ? yc_agent_argv(claude, NULL) : NULL;
     if (base) {
-        argv = calloc(12, sizeof(char *));
+        argv = calloc(16, sizeof(char *));
         argv[0] = yc_strdup(base[0]);
-        const char *more[] = { "-p", "--model", "haiku", "--effort", "low", "--output-format", "text", NULL };
+        /* asked once, nothing kept (translation.md TR9): no session file, no tools, no MCP, none of the person's settings */
+        const char *more[] = { "-p", "--model", "haiku", "--effort", "low", "--output-format", "text", "--no-session-persistence",
+                               "--tools=", "--strict-mcp-config", "--setting-sources=", NULL };
         for (int i = 0; more[i]; i++) argv[i + 1] = yc_strdup(more[i]);
         yc_argv_free(base);
         return argv;
     }
     base = codex ? yc_agent_argv(codex, NULL) : NULL;
     if (base) {
-        argv = calloc(12, sizeof(char *));
+        argv = calloc(16, sizeof(char *));
         argv[0] = yc_strdup(base[0]);
-        const char *more[] = { "exec", "--skip-git-repo-check", "-c", "model_reasoning_effort=\"low\"", "-", NULL };
+        const char *more[] = { "exec", "--ephemeral", "--skip-git-repo-check", "-s", "read-only", "-c", "model_reasoning_effort=\"low\"", "-", NULL };
         for (int i = 0; more[i]; i++) argv[i + 1] = yc_strdup(more[i]);
         yc_argv_free(base);
         return argv;

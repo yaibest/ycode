@@ -1890,9 +1890,7 @@ static void render_item(cui_ctx *ui, ui_thread *t, ui_item *it, bool last, bool 
         cui_markdown_result r = cui_markdown(ui, "md", text, .size = UI_FONT, .color = ui_c(ui_pal()->text), .streaming = streaming,
                                              .code_block = streaming ? NULL : ui_markdown_code);
         if (r.link) cui_app_open_url(r.link);
-        if (!(running && last) && it->text.len) {
-            if (kit_copy_action(ui, "actions", text)) kit_toast(ui, TR(common_copied), 1);
-        }
+        if (!(running && last) && it->text.len) ui_reply_actions(ui, t, it, text);   /* copy, votes, translate (views/translate.c) */
         break;
     }
     case IT_THOUGHT: thought_item(ui, t, it, running && last); break;

@@ -41,3 +41,15 @@
   - **对话里**：用户消息下面的图片是卡片（64 的缩略图，`cover` 取中间一块，下面写占位的名字“Image 1”；core 解码 `RK_ATTACHIMAGE`，最长边 160），悬停描边、提示文件名，点了弹出看图（`ui_show_picture`，对话框每帧只建一次 `ui_picture_dialog`）；别的文件仍是小标签。正文里的占位画成行内的缩略图加名字的底色块：有占位的消息改用 markdown 画（`user_text_rich`：用户原文的 ASCII 标点全部转义、行尾变硬换行、行首空格换成不换行空格，占位换成 `![▢](yc-pic:N)` 加行内代码；缩略图高 18、保持比例、最宽 48，没解码好时显示 ▢）；没有占位的消息照旧是纯文字。
   - **引用块**：“引用到输入框”在附件条最前面加一块：消息图标 + “第 N 轮：首行……”（`composer-quote-chip`，首行最多 40 字节），悬停看全文（`cui_composer_opts.attachment_tips`），点它回到原文（`reveal_seq`），× 去掉；最多 8 段（`QUOTES_MAX`），每段 4000 字节。来源是选区开头所在的条目：`items()` 每帧记下上一帧建出的条目在屏幕上的位置（`laid_out`，最多 256 条），按选区第一行的位置找。发出时 `ui_composer_outgoing` 把每段写成“引用第 N 轮：”一行加 `> ` 行，空一行，再接正文；⌘S 暂存带着附件、占位和引用一起走。对话里这样开头的用户消息把每段引用画成卡片（`quote_card`）：左边一道强调色的竖线，标题（“引用第 N 轮”，去掉冒号），前 2 行，多的放在“展开 / 收起”里（160 ms 的折叠），右上角的按钮跳到那一轮的回复（`turn_reply_seq`：第 N 条用户消息后面的第一条）；`quoted_len` 只认“冒号结尾的一行 + `> ` 行”。
 
+## 回复翻译（2026-12-09）
+
+设计在 `docs/design/agent/translation.md`。每条结束了的回复（`IT_TEXT`）的复制、点赞后面多一个“翻译”按钮（`views/translate.c` 的 `ui_reply_actions`，代替原来的 `kit_copy_action`；按钮由 `kit_reply_actions` 画：CUI 的 `cui_response_actions` 后面接一个地球图标，翻译中换成方块、点亮，出错是红色）。
+
+- **状态**：没翻译 → 点了开始、展开；翻译中 → 点了停止，收到的丢掉；已翻译 → 点了展开或收起；出错 → 点了重试。展开或收起是窗口的状态（`UI_TR_KEYS` 256 条，按最近使用淘汰）。
+- **数据**：`CMD_TRANSLATE`（thread、seq 是条目、s1 语言、i1 开始或停止）；`RK_TRANSLATION`（线程、seq、语言）是一条的 JSON `{state, text, error, cut, agent, model}`：跑着的、刚完成的、失败的在内存（`agent/translate.c`，最多 64 条，`now` 提供），否则 DB 车道读表；流式的增量最多每 33 ms 出一个新版本。`RK_TRANSLATIONS`（线程、语言）列出有译文的 seq，按钮的“已翻译”靠它，没展开的行不逐条订阅。
+- **原文**：线程在内存时取内存里的（表可能慢一秒），否则 DB 车道读；只翻 `IT_TEXT`；超过 32 KB 只译前面（按字符截断，译文末尾说明）。提示词把原文放在 `<text>` 里并写明里面不是指令。
+- **存储**：schema 34 的 `translations(thread_id, seq, lang, src_hash, text, cut, agent, model, at)`，不进 `items`；`src_hash` 是原文的 FNV-1a，原文变了旧译文不显示。删线程靠外键级联；回退删掉的条目，它们的译文一起删（`yc_translate_items_gone`）。换目标语言后这一条是“没翻译”，旧语言的还在表里。
+- **译文区**：`kit_fold_progress` 开合；左边一条强调色细线，顶上“译文 · 语言 · 模型”和复制；`cui_markdown` 流式渲染；第一个字之前是骨架；出错是 `kit_alert` 加“重试”。
+- **设置**（设置 › Agent › CLI 页顶上的“翻译”组，`PREF_TEXT_TR_*`，键 `translation.agent/.model/.effort/.language`，core 读前三个）：agent（自动，或 Claude、Codex 系的 agent 和档案，不可用的列出但不能选）、模型（`RK_AGENTOPTS` 的模型，默认最便宜）、思考层级（随模型，默认最低）、译成（默认跟界面语言）。换 agent 时模型和层级回到默认。
+- **自测** `TRANSLATE`（`tests/run.sh` 登记）：mock Claude 的回复由 mock Claude 翻译（`mock_claude.py` 的 `YCODE_TEXT_RUN` 分支，记下参数和目录）；流式、收起再展开不再起任务、参数检查、慢的中途停止、失败的提示，截图 `translate-open`、`translate-error`、`settings-translation`；`=2` 重启后已翻译、展开不起新任务。`YCODE_TEST_TR_AGENT`、`YCODE_TEST_TR_LANG` 换成真实 agent（见 `docs/testing.md`）。
+

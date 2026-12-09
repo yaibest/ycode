@@ -124,6 +124,7 @@ static void delete_thread(yc_thread *t) {
         if (x->parent == t->id) { delete_thread(x); nx = CORE.threads; }
     }
     yc_wt_forget(t);   /* one being made: cancelled, rolled back */
+    yc_translate_thread_gone(t->id);   /* its translations running: stopped */
     unlink_thread(t);
     yc_msg *g = yc_msg_new(EV_THREAD_GONE);
     g->thread = t->id;
@@ -1602,6 +1603,7 @@ static void revert_apply(yc_thread *t, int turn, bool keep_files) {
     if (cut >= 0) {
         int seq = t->items[cut].seq;
         yc_store_delete_items_from(t->id, seq);
+        yc_translate_items_gone(t->id, seq);
         yc_store_delete_checkpoints_after(t->id, turn);
         if (t->review.turn > turn) yc_set_review(t, NULL);   /* that turn is gone */
         yc_thread_truncate(t, cut);
@@ -1720,6 +1722,8 @@ static void cmd_quit(void) {
     uv_timer_stop(&L.flush);
     yc_flush_everything();
     yc_catalog_shutdown();   /* a probe running: ended */
+    yc_textjob_shutdown();   /* a translation running: ended */
+    yc_translate_shutdown();
     for (yc_thread *t = CORE.threads; t; t = t->next) {
         if (t->drv) { yc_config_keep(t); t->driver->shutdown(t); }   /* G7: a restart starts it as it was */
         yc_bg_gone(t);   /* its background tasks end with it: a note each, seen at the next start */
@@ -1863,6 +1867,7 @@ static void handle(yc_msg *m) {
         break;
     }
     case CMD_PROJECT_MOVE: move_project(m->project, (int64_t)m->ver); break;
+    case CMD_TRANSLATE: yc_translate_cmd(m); break;
     case CMD_PROJECT_ICON: {   /* batch 14 D6: its picture chosen, its initials chosen, or found in its folder again */
         yc_project *p = yc_project_get(m->project);
         if (!p || (m->s1 && strcmp(m->s1, "-") && !yc_path_absolute(m->s1))) break;

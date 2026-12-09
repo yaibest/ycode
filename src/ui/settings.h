@@ -82,7 +82,11 @@ enum { LAYOUT_IDE = 0, LAYOUT_THREAD, LAYOUT_BENCH };   /* PREF_LAYOUT: A, C, th
 void ui_pref_reset(int p);               /* back to its default */
 /* text settings (not in the table: their JSON a string): worktree step 3's location and branch prefix; the terminal's
  * shell (terminal.shell: a path or a name on the PATH, "" the system's default; the core reads it, core/term/termhost.c) */
-enum { PREF_TEXT_WT_LOCATION, PREF_TEXT_WT_PREFIX, PREF_TEXT_TERM_SHELL, PREF_TEXTS };
+/* the reply translation's (docs/design/agent/translation.md TR8; the core reads the agent, model and level): translation.agent
+ * ("" Claude, else the first Claude or Codex one installed), .model and .effort ("" the cheapest, the lowest; they go with the
+ * agent chosen), .language ("" the interface's) */
+enum { PREF_TEXT_WT_LOCATION, PREF_TEXT_WT_PREFIX, PREF_TEXT_TERM_SHELL, PREF_TEXT_TR_AGENT, PREF_TEXT_TR_MODEL, PREF_TEXT_TR_EFFORT,
+       PREF_TEXT_TR_LANG, PREF_TEXTS };
 const char *ui_pref_text(int which);                       /* "" its default */
 void ui_pref_set_text(int which, const char *value);       /* "" or NULL: back to its default */
 typedef struct { char family[128], path[1024]; int face; } ui_font_pref;

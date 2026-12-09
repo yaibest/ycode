@@ -361,7 +361,16 @@ static void migrate(void) {
         "ALTER TABLE projects ADD COLUMN icon TEXT",
         "PRAGMA user_version = 33",
     };
-    if (user_version() < 33) migrate_to(33, to33, sizeof to33 / sizeof to33[0]);
+    if (user_version() < 33 && !migrate_to(33, to33, sizeof to33 / sizeof to33[0])) return;
+    /* 34 (docs/design/agent/translation.md TR5): replies translated, apart from the items (never part of the conversation);
+     * src_hash the reply's text's (yc_translate_hash): a changed reply's translation is not shown */
+    static const char *const to34[] = {
+        "CREATE TABLE IF NOT EXISTS translations(thread_id INTEGER NOT NULL REFERENCES threads(id) ON DELETE CASCADE, seq INTEGER NOT NULL,"
+        " lang TEXT NOT NULL, src_hash INTEGER NOT NULL, text TEXT NOT NULL, cut INTEGER NOT NULL DEFAULT 0, agent TEXT, model TEXT,"
+        " at INTEGER NOT NULL, PRIMARY KEY(thread_id, seq, lang))",
+        "PRAGMA user_version = 34",
+    };
+    if (user_version() < 34) migrate_to(34, to34, sizeof to34 / sizeof to34[0]);
 }
 
 /* C7: a deleted thread's items, YC_PURGE_ROWS at a time (a small write on the loop), then the thread itself (its
@@ -1297,6 +1306,103 @@ void yc_store_delete_items_from(int64_t thread, int seq) {
     sqlite3_stmt *st = prep("DELETE FROM items WHERE thread_id = ? AND seq >= ?");
     sqlite3_bind_int64(st, 1, thread); sqlite3_bind_int(st, 2, seq);
     step_done(st);
+}
+
+/* ---- translations (docs/design/agent/translation.md TR5) ---- */
+
+void yc_store_put_translation(int64_t thread, int seq, const char *lang, uint64_t hash, const char *text, bool cut, const char *agent,
+                              const char *model) {
+    sqlite3_stmt *st = prep("INSERT OR REPLACE INTO translations(thread_id, seq, lang, src_hash, text, cut, agent, model, at)"
+                            " VALUES(?, ?, ?, ?, ?, ?, ?, ?, strftime('%s','now'))");
+    if (!st) return;
+    sqlite3_bind_int64(st, 1, thread); sqlite3_bind_int(st, 2, seq); bind_text(st, 3, lang);
+    sqlite3_bind_int64(st, 4, (sqlite3_int64)hash); bind_text(st, 5, text ? text : ""); sqlite3_bind_int(st, 6, cut);
+    bind_text(st, 7, agent); bind_text(st, 8, model);
+    step_done(st);
+}
+
+void yc_store_delete_translations_from(int64_t thread, int seq) {
+    sqlite3_stmt *st = prep("DELETE FROM translations WHERE thread_id = ? AND seq >= ?");
+    if (!st) return;
+    sqlite3_bind_int64(st, 1, thread); sqlite3_bind_int(st, 2, seq);
+    step_done(st);
+}
+
+static sqlite3 *open_reader(void) {
+    sqlite3 *rd = NULL;
+    if (!db_path || sqlite3_open_v2(db_path, &rd, SQLITE_OPEN_READONLY, NULL) != SQLITE_OK) { sqlite3_close(rd); return NULL; }
+    sqlite3_busy_timeout(rd, 2000);
+    return rd;
+}
+
+char *yc_store_read_item_text(int64_t thread, int seq, int *kind) {
+    *kind = 0;
+    sqlite3 *rd = open_reader();
+    if (!rd) return NULL;
+    sqlite3_stmt *st = NULL;
+    char *out = NULL;
+    if (sqlite3_prepare_v2(rd, "SELECT kind, text FROM items WHERE thread_id = ? AND seq = ?", -1, &st, NULL) == SQLITE_OK) {
+        sqlite3_bind_int64(st, 1, thread);
+        sqlite3_bind_int(st, 2, seq);
+        if (sqlite3_step(st) == SQLITE_ROW) {
+            *kind = sqlite3_column_int(st, 0);
+            const char *p = (const char *)sqlite3_column_text(st, 1);
+            out = yc_strndup(p ? p : "", (size_t)sqlite3_column_bytes(st, 1));
+        }
+    }
+    sqlite3_finalize(st);
+    sqlite3_close(rd);
+    return out;
+}
+
+int yc_store_read_translation(int64_t thread, int seq, const char *lang, uint64_t hash, char **text, bool *cut, char **agent, char **model) {
+    *text = *agent = *model = NULL;
+    *cut = false;
+    sqlite3 *rd = open_reader();
+    if (!rd) return -1;
+    sqlite3_stmt *st = NULL;
+    int found = -1;
+    if (sqlite3_prepare_v2(rd, "SELECT text, cut, agent, model, src_hash FROM translations WHERE thread_id = ? AND seq = ? AND lang = ?",
+                           -1, &st, NULL) == SQLITE_OK) {
+        sqlite3_bind_int64(st, 1, thread);
+        sqlite3_bind_int(st, 2, seq);
+        sqlite3_bind_text(st, 3, lang, -1, SQLITE_TRANSIENT);
+        int rc = sqlite3_step(st);
+        found = 0;
+        if (rc == SQLITE_ROW && (uint64_t)sqlite3_column_int64(st, 4) == hash) {
+            const char *p = (const char *)sqlite3_column_text(st, 0);
+            *text = yc_strndup(p ? p : "", (size_t)sqlite3_column_bytes(st, 0));
+            *cut = sqlite3_column_int(st, 1) != 0;
+            *agent = yc_strdup((const char *)sqlite3_column_text(st, 2));
+            *model = yc_strdup((const char *)sqlite3_column_text(st, 3));
+            found = 1;
+        } else if (rc != SQLITE_ROW && rc != SQLITE_DONE) found = -1;
+    }
+    sqlite3_finalize(st);
+    sqlite3_close(rd);
+    return found;
+}
+
+bool yc_store_list_translations(int64_t thread, const char *lang, int max, yc_buf *out) {
+    sqlite3 *rd = open_reader();
+    if (!rd) return false;
+    sqlite3_stmt *st = NULL;
+    bool ok = false;
+    if (sqlite3_prepare_v2(rd, "SELECT seq FROM translations WHERE thread_id = ? AND lang = ? ORDER BY seq DESC LIMIT ?", -1, &st, NULL) == SQLITE_OK) {
+        sqlite3_bind_int64(st, 1, thread);
+        sqlite3_bind_text(st, 2, lang, -1, SQLITE_TRANSIENT);
+        sqlite3_bind_int(st, 3, max);
+        int rc;
+        char line[24];
+        while ((rc = sqlite3_step(st)) == SQLITE_ROW) {
+            int w = yc_snprintf(line, sizeof line, "%d\n", sqlite3_column_int(st, 0));
+            yc_buf_append(out, line, (size_t)w);
+        }
+        ok = rc == SQLITE_DONE;
+    }
+    sqlite3_finalize(st);
+    sqlite3_close(rd);
+    return ok;
 }
 
 void yc_store_put_checkpoint(int64_t thread, int turn, const char *ref) {
