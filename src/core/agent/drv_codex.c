@@ -54,6 +54,8 @@ typedef struct {
     struct { bool on; int mins, used, resets; } win[2];   /* primary, secondary as last known: a sparse update merged in */
     int64_t bg_list_req;      /* F5: thread/backgroundTerminals/list asked to stop bg_stop_item (its processId is in the list) */
     char *bg_stop_item;
+    char bg_stopped[4][64];   /* the last items we stopped (a ring): their end is "you stopped it" */
+    int nbg_stopped;
 } cx_sess;
 
 static cx_sess *sess(yc_thread *t) { return t->drv; }
@@ -430,7 +432,20 @@ static char *command_action(yc_thread *t, yyjson_val *actions, const char **kind
 /* the commands still running once the turn is over: the thread's background tasks */
 static void report_background(yc_thread *t) {
     cx_sess *s = sess(t);
-    if (s->turn_id) return;   /* in a turn they are its tool rows */
+    if (s->turn_id) {   /* in a turn its own commands are its tool rows: the ones listed before, less those that ended */
+        yc_buf b = { 0 };
+        for (const char *line = t->bg; line && *line;) {
+            const char *end = strchr(line, '\n');
+            size_t n = end ? (size_t)(end - line + 1) : strlen(line), idn = strcspn(line, "\t\n");
+            bool runs = false;
+            for (int i = 0; i < s->nrun && !runs; i++) runs = strlen(s->run[i].id) == idn && !strncmp(s->run[i].id, line, idn);
+            if (runs) yc_buf_append(&b, line, n);
+            line += n;
+        }
+        yc_ev_background(t, b.p);
+        yc_buf_free(&b);
+        return;
+    }
     yc_buf b = { 0 };
     for (int i = 0; i < s->nrun; i++) {
         char line[YC_BG_WHAT + 96];
@@ -441,8 +456,9 @@ static void report_background(yc_thread *t) {
     yc_buf_free(&b);
 }
 
-static void track_command(yc_thread *t, const char *id, const char *what, bool running) {
+static void track_command(yc_thread *t, const char *id, const char *what, int status) {
     cx_sess *s = sess(t);
+    bool running = status == TS_RUNNING;
     int k = 0;
     while (k < s->nrun && strcmp(s->run[k].id, id)) k++;
     if (running && k == s->nrun && s->nrun < YC_BG_TASKS) {
@@ -450,6 +466,9 @@ static void track_command(yc_thread *t, const char *id, const char *what, bool r
         s->run[s->nrun].what = yc_strndup(what ? what : "", what ? strcspn(what, "\n") : 0);
         s->nrun++;
     } else if (!running && k < s->nrun) {
+        bool ours = false;   /* how it ended (one listed in the background: the core knows it; else nothing) */
+        for (int i = 0; i < 4 && i < s->nbg_stopped; i++) ours |= !strcmp(s->bg_stopped[i], id);
+        yc_ev_bg_ended(t, id, ours ? YC_BG_END_STOPPED : status == TS_FAILED ? YC_BG_END_FAILED : YC_BG_END_DONE);
         free(s->run[k].id); free(s->run[k].what);
         s->run[k] = s->run[--s->nrun];
     } else return;
@@ -572,7 +591,7 @@ static void on_item(yc_thread *t, yyjson_val *item, bool done) {
         char *det = yc_detail_codex(item, yc_thread_cwd(t));
         yc_ev_tool_detail(t, id, det);
         free(det);
-        if (t->drv) track_command(t, id, title, st == TS_RUNNING);   /* a sub-agent's conversation (no session): not the thread's background */
+        if (t->drv) track_command(t, id, title, st);   /* a sub-agent's conversation (no session): not the thread's background */
         free(title);
         free(input);
     } else if (!strcmp(type, "fileChange")) {
@@ -1271,8 +1290,7 @@ static void drv_set_config(yc_thread *t, const char *cid, const char *value) {
 static void drv_shutdown(yc_thread *t) {
     cx_sess *s = sess(t);
     if (!s) return;
-    t->drv = NULL;
-    yc_ev_background(t, NULL);
+    t->drv = NULL;   /* (its background tasks: the core's caller says they ended, yc_bg_gone) */
     yc_rpc_set_user(s->rpc, NULL);
     yc_rpc_kill(s->rpc);
     free_sess(s);
@@ -1331,6 +1349,7 @@ static bool drv_bg_stop(yc_thread *t, const char *task) {
     cx_sess *s = t->drv ? sess(t) : NULL;
     if (!s || !s->rpc || !t->session || !task || s->bg_list_req) return false;
     yc_replace(&s->bg_stop_item, task);
+    yc_snprintf(s->bg_stopped[s->nbg_stopped++ % 4], sizeof s->bg_stopped[0], "%s", task);
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *p = yyjson_mut_obj(d);
     yyjson_mut_obj_add_strcpy(d, p, "threadId", t->session);

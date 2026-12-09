@@ -65,6 +65,23 @@ chat-background = { $n ->
 }
 chat-background-title = Still running
 chat-background-agent = { "Sub-agent: " }
+chat-background-ended = { $n ->
+    [one] { $n } background task just ended
+   *[other] { $n } background tasks just ended
+}
+chat-background-limit-hours = { $n }h
+chat-background-limit-minutes = { $n }m
+chat-background-limit-seconds = { $n }s
+chat-background-done = Done · { $t }
+chat-background-failed = Failed · { $t }
+chat-background-timeout = Hit its time limit ({ $t })
+chat-background-stopped = You stopped it
+chat-background-agent-stopped = The agent stopped it
+chat-background-killed = Stopped · { $t }
+chat-background-gone = Ended with the agent
+chat-background-left = Ended · { $t }
+chat-background-stop-confirm = Stop
+chat-background-stop-sure = Click again to stop it
 chat-tool-agent-now = Delegating
 chat-tool-agent-done = Delegated
 chat-ask-agent = Sub-agent

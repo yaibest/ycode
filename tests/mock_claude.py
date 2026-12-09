@@ -450,7 +450,10 @@ def turn(text):
         threading.Thread(target=later, daemon=True).start()
     elif "background" in text:   # a shell left running past the turn: listed until it ends, 1.5 s later
         bash = "toolu_b_" + uuid.uuid4().hex[:6]
-        assistant([{"type": "tool_use", "id": bash, "name": "Bash", "input": {"command": "sleep 2", "description": "wait a little", "run_in_background": True}}])
+        timed = "timeout" in text   # its Bash call with a time limit: killed at it (as 2.1.319 kills a background command)
+        inp = {"command": "sleep 2", "description": "wait a little", "run_in_background": True}
+        if timed: inp["timeout"] = 3000
+        assistant([{"type": "tool_use", "id": bash, "name": "Bash", "input": inp}])
         send({"type": "system", "subtype": "background_tasks_changed", "tasks": [{"task_id": "bg1", "task_type": "local_bash", "description": "wait a little"}]})
         send({"type": "system", "subtype": "task_started", "task_id": "bg1", "tool_use_id": bash, "is_backgrounded": True, "task_type": "local_bash"})
         out = os.path.join(os.environ.get("YCODE_DATA_DIR", "/tmp"), "mock-bg1.output")   # F5: its output, as Claude Code names it
@@ -460,8 +463,9 @@ def turn(text):
         stop = BG_STOPS.setdefault("bg1", threading.Event())
         stop.clear()
         def ended():   # F5: ends by itself (1.5 s; "long": 30 s), or at once when stopped (control_request stop_task)
-            stopped = stop.wait(30.0 if "long" in text else 1.5)
-            send({"type": "system", "subtype": "task_notification", "task_id": "bg1", "tool_use_id": bash, "status": "stopped" if stopped else "completed", "summary": "done"})
+            stopped = stop.wait(30.0 if "long" in text else 3.0 if timed else 1.5)
+            st = "stopped" if stopped else "killed" if timed else "completed"
+            send({"type": "system", "subtype": "task_notification", "task_id": "bg1", "tool_use_id": bash, "status": st, "summary": "done"})
             send({"type": "system", "subtype": "background_tasks_changed", "tasks": []})
         threading.Thread(target=ended, daemon=True).start()
     elif "A report from ycode" in text and KEEP_DISPATCHING:   # J51 (RUNCAP): every report answered with another child

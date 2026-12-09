@@ -84,6 +84,10 @@ threads-delete-branch = Delete the branch { $branch } too: its { $n } commits ar
 threads-delete-ahead = { $n } commits of its own: the branch { $branch } stays.
 threads-delete-ignored = { $n } ignored files ({ $size }) are not in the snapshot and go with it:
 threads-delete-ok = Delete
+threads-delete-background = { $n ->
+    [one] Its background task stops with it.
+   *[other] Its { $n } background tasks stop with it.
+}
 res-too-many = Too much is open at once; close some tabs or panels.
 tabs-too-many = Too many tabs are open: close some to open another.
 drafts-too-many = Too many new threads are open as drafts: send or close some.

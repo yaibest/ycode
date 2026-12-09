@@ -347,6 +347,7 @@ void ui_provider_test_add_dialog(const char *value);
 bool ui_file_row(cui_ctx *ui, const char *path, const char *query, bool selected);   /* picker.c: quick open's row of a file; clicked */
 void ui_composer_test_agent_menu(void);             /* the composer's agent menu opened next frame */
 void ui_thread_list_test_running(int64_t thread);   /* that thread's row drawn as running (0 none) */
+int ui_threadlist_test_heads_running(void);   /* the project headers drawn running (folded over a running thread), the list's last build */
 void ui_threadpage_test_fit(cui_rect *close, cui_rect *card);   /* C's panel: its close button and the card, last laid out */
 cui_rect ui_threadpage_test_page(void);   /* C's page beside the panel, last laid out */
 void ui_agent_test_edit(const char *id);            /* the Agents page's settings dialog of that agent (NULL: a new ACP one) */
@@ -756,6 +757,11 @@ int ui_chat_test_asks_answered(void);                    /* requests answered fr
 const char *ui_chat_test_group(int *built);             /* the last tool run's row as built; runs built last frame */
 const char *ui_chat_test_idle(void);
 int ui_chat_test_background(void);                         /* background tasks listed when the list was last open */
+int ui_chat_test_background_timed(void);                   /* of them, those showing how long they have run */
+int ui_chat_test_background_limited(void);                 /* ... and their time limit */
+int ui_chat_test_background_ended(void);                   /* those just ended, shown with how */
+void ui_chat_test_bg_stop_click(int64_t thread, const char *id);   /* as a background task's stop clicked once */
+bool ui_chat_test_bg_stop_asking(void);                    /* its stop asks for the second click */
 void ui_chat_reveal(ui_thread *t, int seq);                 /* the conversation goes to that item (a sub-agent's card), open */
 int ui_chat_test_sub_items(void);                           /* items built in the sub-agent conversation beside, last frame */
 void ui_notify_terminal(int64_t root, int slot, const char *title, const char *body);   /* view.c: a terminal program's notification */

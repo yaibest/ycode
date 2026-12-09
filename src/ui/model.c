@@ -301,13 +301,14 @@ static void free_agents(ui_thread *t) {
 /* EV_SUMMARY's blob (msg.h): the background tasks' lines into bg, the sub-agents' ("@...") into agents */
 static void summary_tasks(ui_thread *t, const char *blob, size_t n) {
     free_agents(t);
-    yc_buf bg = { 0 };
-    t->nbg = 0;
+    yc_buf bg = { 0 }, ended = { 0 };
+    t->nbg = t->nbg_ended = 0;
     for (size_t at = 0; blob && at < n;) {
         const char *line = blob + at, *end = memchr(line, '\n', n - at);
         size_t len = end ? (size_t)(end - line) : n - at;
         at += len + 1;
         if (!len) continue;
+        if (line[0] == '!') { yc_buf_append(&ended, line + 1, len - 1); yc_buf_puts(&ended, "\n"); t->nbg_ended++; continue; }
         if (line[0] != '@') { yc_buf_append(&bg, line, len); yc_buf_puts(&bg, "\n"); t->nbg++; continue; }
         if (t->nagents == YC_SUBAGENTS) continue;
         char *copy = yc_strndup(line + 1, len - 1), *f[8] = { 0 }, *c = copy;
@@ -328,6 +329,8 @@ static void summary_tasks(ui_thread *t, const char *blob, size_t n) {
     }
     free(t->bg);
     t->bg = bg.len ? yc_buf_take(&bg) : (yc_buf_free(&bg), NULL);
+    free(t->bg_ended);
+    t->bg_ended = ended.len ? yc_buf_take(&ended) : (yc_buf_free(&ended), NULL);
 }
 
 static void parse_configs(ui_thread *t, const char *json) {
@@ -478,7 +481,7 @@ static void free_thread(ui_thread *t) {
     for (int i = 0; i < t->nquotes; i++) free(t->quotes[i].text);
     free(t->quotes);
     free(t->title); free(t->agent); free(t->branch); free(t->worktree); free(t->cost); free(t->spent_usd); free(t->kids_usd); free(t->wt_error); free(t->agent_next); free(t->role);
-    free(t->ask_title); free(t->ask_options); free(t->ask_detail); free(t->opts_agent); free(t->opts_path); free(t->want_model); free(t->bg); free_agents(t); free_commands(t); free(t->cmds_agent); free_queue(t);
+    free(t->ask_title); free(t->ask_options); free(t->ask_detail); free(t->opts_agent); free(t->opts_path); free(t->want_model); free(t->bg); free(t->bg_ended); free_agents(t); free_commands(t); free(t->cmds_agent); free_queue(t);
     free(t);
 }
 

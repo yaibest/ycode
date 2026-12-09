@@ -47,6 +47,10 @@ dialog-revert-since = { $n ->
    *[other] { $n } files in this folder were changed after this thread's last turn (by you or another thread). Putting the files back would undo that too.
 }
 dialog-revert-other-runs = Another thread is working in this folder: only the conversation goes back; the files stay as they are.
+dialog-revert-background = { $n ->
+    [one] Going back ends the agent's process: its background task stops with it.
+   *[other] Going back ends the agent's process: its { $n } background tasks stop with it.
+}
 bot-new-title = New bot
 bot-new-desc = A bot with a home of its own: a folder, a memory, automations. You ask it in its home's threads; it remembers in its MEMORY.md.
 bot-name = Name

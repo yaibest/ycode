@@ -41,6 +41,7 @@ dialog-stop-children = 一起停止
 dialog-stop-ok = 停止
 dialog-revert-since = 这个文件夹里有 { $n } 个文件在这个会话的最后一轮之后被改过（你自己或别的会话）。恢复文件会把这些也撤掉。
 dialog-revert-other-runs = 有别的会话正在这个文件夹里工作：只回退对话，文件保持现在的样子。
+dialog-revert-background = 回到这里会结束 agent 进程：{ $n } 个后台任务会一起停止。
 bot-new-title = 新建 bot
 bot-new-desc = 有自己的家的 bot：文件夹、记忆、自动化。在它家里的会话里问它；它把要记的写进 MEMORY.md。
 bot-name = 名字

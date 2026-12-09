@@ -121,7 +121,8 @@ static struct { bool open, with_wt, with_branch, stop_kids; int64_t thread; } DE
 static int64_t test_delete_answer = -1;   /* self test: the dialog answered (1 with the worktree, 0 without) */
 
 void ui_delete_thread(ui_thread *t) {
-    if (!t->worktree || t->wt_state == YC_WT_PREPARING) { ui_cmd(CMD_DELETE_THREAD, 0, t->id, NULL, NULL, 0, 0); return; }
+    bool wt = t->worktree && t->wt_state != YC_WT_PREPARING;
+    if (!wt && !t->nbg) { ui_cmd(CMD_DELETE_THREAD, 0, t->id, NULL, NULL, 0, 0); return; }   /* (background tasks: asked, they stop) */
     DEL.open = true;
     DEL.thread = t->id;
     DEL.with_wt = true;
@@ -137,7 +138,9 @@ void ui_delete_dialog(cui_ctx *ui) {
     if (!DEL.open) return;
     ui_thread *t = model_thread(DEL.thread);
     if (!t) { DEL.open = false; return; }
-    const ui_res *r = ui_res_use((yc_rkey){ RK_WTSUMMARY, t->id, 0, NULL }, YC_PRIO_VISIBLE);
+    bool wt = t->worktree && t->wt_state != YC_WT_PREPARING;   /* else asked for its background tasks only */
+    static const ui_res none;
+    const ui_res *r = wt ? ui_res_use((yc_rkey){ RK_WTSUMMARY, t->id, 0, NULL }, YC_PRIO_VISIBLE) : &none;
     int deletable = 0, changed = 0, ahead = 0, nig = 0;
     long long bytes = 0;
     const char *names = NULL;
@@ -150,7 +153,8 @@ void ui_delete_dialog(cui_ctx *ui) {
         if (g) { sscanf(g + 9, "%d\t%lld", &nig, &bytes); names = strchr(g + 1, '\n'); if (names) names++; }
     }
     kit_dialog(ui, TR(threads_delete_title), &DEL.open, .width = 460, .description = TR(threads_delete_desc)) {
-        if (!r->blob && r->state != RS_ERROR) kit_skeleton(ui, "del-loading", 3, 18, 0, r->loading_since);
+        if (!wt) {}
+        else if (!r->blob && r->state != RS_ERROR) kit_skeleton(ui, "del-loading", 3, 18, 0, r->loading_since);
         else if (r->state == RS_ERROR && !r->blob) kit_text(ui, r->error ? r->error : "", .small = true, .tone = KIT_TONE_ERROR, .fill = true);
         else if (!deletable) kit_text(ui, TR(threads_delete_wt_shared), .small = true, .tone = KIT_TONE_MUTED, .fill = true);
         else {
@@ -180,14 +184,19 @@ void ui_delete_dialog(cui_ctx *ui) {
                 }
             }
         }
+        if (t->nbg) {   /* its agent's background tasks end with it */
+            char line[160];
+            TRF(line, sizeof line, threads_delete_background, TN("n", t->nbg));
+            kit_text(ui, line, .small = true, .tone = KIT_TONE_WARNING, .fill = true);
+        }
         if (ui_started_running(t, NULL, 0)) {   /* G44: the threads it started still working, stopped with it (ticked) */
             ui_started_list(ui, t);
             kit_checkbox(ui, "del-kids", TR(dialog_stop_children), &DEL.stop_kids);
         }
         kit_dialog_footer(ui) {
             if (kit_button(ui, "del-cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) DEL.open = false;
-            bool go = kit_button(ui, "del-ok", TR(threads_delete_ok), KIT_BUTTON_DANGER, r->blob || r->state == RS_ERROR);
-            if (test_delete_answer >= 0 && r->blob) { go = true; DEL.with_wt = test_delete_answer >= 1; DEL.with_branch = test_delete_answer == 2; test_delete_answer = -1; }
+            bool go = kit_button(ui, "del-ok", TR(threads_delete_ok), KIT_BUTTON_DANGER, !wt || r->blob || r->state == RS_ERROR);
+            if (test_delete_answer >= 0 && (r->blob || !wt)) { go = true; DEL.with_wt = test_delete_answer >= 1; DEL.with_branch = test_delete_answer == 2; test_delete_answer = -1; }
             if (go) {
                 if (DEL.stop_kids) ui_stop_children(t);
                 ui_cmd(CMD_DELETE_THREAD, 0, t->id, NULL, NULL, deletable && DEL.with_wt ? (DEL.with_branch && ahead ? 2 : 1) : 0, 0);
@@ -195,6 +204,11 @@ void ui_delete_dialog(cui_ctx *ui) {
             }
         }
     }
+}
+
+/* its row shimmers: working, its background tasks or sub-agents still running (not while it waits for you) */
+static bool row_running(const ui_thread *t) {
+    return !waiting(t) && (ui_thread_busy(t) || t->nbg || t->agents_running || (test_running && t->id == test_running));
 }
 
 static bool to_review(const ui_thread *t) { return t->review.turn > 0 && !waiting(t) && !ui_thread_busy(t); }   /* the core's (EV_SUMMARY) */
@@ -437,7 +451,7 @@ static bool thread_row(cui_ctx *ui, ui_thread *t, int group, time_t now) {
     yc_snprintf(rp.agent, sizeof rp.agent, "%s", t->agent ? t->agent : "");
     const ui_role *role = t->role ? ui_role_find(t->role) : NULL;
     if (role) rp.role = *role;
-    rp.running = !waiting(t) && (ui_thread_busy(t) || t->nbg || t->agents_running || (test_running && t->id == test_running));   /* background tasks: still running */
+    rp.running = row_running(t);
     rp.mark = waiting(t) ? 2 : rp.running ? 0 : t->status == TH_ERROR ? 3 : t->worktree ? 4 : 0;
     rp.now = cui_time(ui);
     rp.selected = M.selected == t->id;
@@ -497,7 +511,9 @@ static bool thread_row(cui_ctx *ui, ui_thread *t, int group, time_t now) {
 
 /* ---- a project's header: its badge and name, the count, and on hover a new thread there ---- */
 
-typedef struct { char name[128], initials[8], count[16]; int color; bool hovered, selected; float turn; } project_head_paint;
+typedef struct { char name[128], initials[8], count[16]; int color; bool hovered, selected, running; float turn; double now; } project_head_paint;
+static int heads_running;   /* self test: the headers drawn running by the last build of the list (counted as they build) */
+int ui_threadlist_test_heads_running(void) { return heads_running; }
 
 /* the project whose new thread (its draft) is the page shown: its header is the selected row */
 static int64_t draft_shown_project(void) {
@@ -521,12 +537,15 @@ static void paint_project_head(cui_ctx *ui, cui_rect row, void *user) {
         right -= w + 8;
     }
     yc_color under = g->selected || g->hovered ? kit_item_color(g->selected, false, g->hovered) : p->sidebar_bg;
-    faded_text(ui, row.x + 50, right, row, UI_FONT_SMALL, g->selected ? p->text : p->text_muted, under, g->name);
+    if (g->running) shimmer_text(ui, row.x + 50, right, row, UI_FONT_SMALL, g->now, under, g->name);   /* folded over a running thread */
+    else faded_text(ui, row.x + 50, right, row, UI_FONT_SMALL, g->selected ? p->text : p->text_muted, under, g->name);
 }
 
 static struct { int64_t project; cui_rect r; } hot_head, next_head;   /* a header hovered while on its buttons, as the rows */
 
-static float project_head(cui_ctx *ui, ui_project *pr, int count) {
+/* running: one of its threads' rows would shimmer; shown on the header while the group is folded, so a folded
+ * project still says it is working */
+static float project_head(cui_ctx *ui, ui_project *pr, int count, bool running) {
     project_head_paint gp;
     memset(&gp, 0, sizeof gp);
     yc_snprintf(gp.name, sizeof gp.name, "%s", pr->name ? pr->name : "");
@@ -536,6 +555,9 @@ static float project_head(cui_ctx *ui, ui_project *pr, int count) {
     if (count) yc_snprintf(gp.count, sizeof gp.count, "%d", count);
     float fold = kit_fold_progress(ui, "fold", !pr->collapsed);
     gp.turn = fold;
+    gp.running = running && pr->collapsed;
+    gp.now = cui_time(ui);
+    if (gp.running) { heads_running++; cui_request_wakeup(ui, 1.0f / 30); }
     cui_vec2 m = cui_mouse_pos(ui);
     bool menu_open = cui_popover_is_open(ui, "More-menu");   /* its ... menu open: the buttons stay under it */
     gp.hovered = menu_open || ui_hovering(ui, "head") || (hot_head.project == pr->id && m.x >= hot_head.r.x && m.x < hot_head.r.x + hot_head.r.w &&
@@ -784,6 +806,7 @@ static void sent_head(cui_ctx *ui, const ui_thread *d, int n) {
 
 static void project_group(cui_ctx *ui, ui_project *pr, time_t now) {
     int count = 0, rows = 0, apart = 0, sent = 0, senders = 0;
+    bool running = false;   /* any of the rows under its header (those set apart are listed elsewhere) */
     for (int i = 0; i < M.nthreads; i++) {
         const ui_thread *d = sent_here_by(M.threads[i], pr->id);
         if (d) {   /* a head for each driver: the first of its threads here */
@@ -791,13 +814,14 @@ static void project_group(cui_ctx *ui, ui_project *pr, time_t now) {
             bool first = true;
             for (int k = 0; k < i && first; k++) if (sent_here_by(M.threads[k], pr->id) == d) first = false;
             senders += first;
+            running |= row_running(M.threads[i]);
         }
         if (M.threads[i]->project != pr->id || M.threads[i]->driven) continue;
         if (set_apart(M.threads[i])) apart++;
-        else rows += shown_in_group(count++, M.threads[i]);
+        else { rows += shown_in_group(count++, M.threads[i]); running |= row_running(M.threads[i]); }
     }
     cui_push_id_int(ui, (int)pr->id);
-    float fold = project_head(ui, pr, count);
+    float fold = project_head(ui, pr, count, running);
     bool more = count > rows;
     bool empty = !count && !apart && !sent;   /* "No threads yet": not when its threads are pinned, snoozed or archived */
     float full = (float)(rows + more + empty + sent + senders) * UI_TREE_ROW;
@@ -931,6 +955,7 @@ static int content_hits(cui_ctx *ui, time_t now) {
 void ui_thread_list(cui_ctx *ui) {
     time_t now = time(NULL);
     static bool pinned_closed, snoozed_closed = true, archived_closed = true;
+    heads_running = 0;
     if (M.nthreads > 0)
         cui_box(ui, .width = CUI_FILL, .pad_x = 10, .pad_bottom = 6) {
             kit_search_field(ui, "thread-search", query, sizeof query, TR(threads_search), false, NULL);

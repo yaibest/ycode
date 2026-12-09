@@ -183,6 +183,8 @@ typedef struct yc_thread {
                                             * of this turn and the ones still running from before: EV_SUMMARY's; their time and
                                             * tokens also go into the row once it ends ("agent \t seconds \t tokens", its first line) */
     int nsubs;
+    struct yc_bg_state *bgs;               /* its background tasks' times and the ones just ended (state.c); allocated while it
+                                            * has some, freed once it has none and the ended ones are past YC_BG_LINGER_MS */
     int64_t parent;                        /* a sub-agent's own conversation (yc_sub_thread): its parent thread and the row there
                                             * (parent_seq), 0 none; no session, no prompts, not in the thread list */
     int parent_seq;
@@ -537,9 +539,20 @@ void yc_ev_tool_output(yc_thread *t, const char *tool_id, const char *chunk, siz
 extern long yc_live_sent;
 /* a tool's detail (agent/tooldetail.h) merged into what it has: objects key by key, anything else replaced */
 void yc_ev_tool_detail(yc_thread *t, const char *tool_id, const char *detail);
-/* the agent's background tasks now: lines "id \t kind \t what" (kind: shell, agent), NULL none; sent in the summary when
- * they change. A thread with some is not idle to the sidebar though its turn ended */
+/* the agent's background tasks now: lines "id \t kind \t what \t flags \t output file \t limit" (kind: shell, agent; the
+ * fields after what may be missing; limit the ms the agent gives it, 0 none known), NULL none; sent in the summary when
+ * they change. A thread with some is not idle to the sidebar though its turn ended. One that leaves the list is kept a
+ * while as ended (YC_BG_LINGER_MS), how as yc_ev_bg_ended said (before or after it left), else YC_BG_END_LEFT */
 void yc_ev_background(yc_thread *t, const char *lines);
+/* how one of them ended (YC_BG_END_*); one the core does not know (never listed, or long gone): nothing. A failed, timed
+ * out or killed one also leaves a note in the conversation */
+void yc_ev_bg_ended(yc_thread *t, const char *id, int how);
+/* its agent's process is gone: its background tasks ended with it (YC_BG_END_GONE, a note each), the list empty */
+void yc_bg_gone(yc_thread *t);
+/* the notes of tasks ended while held are written at the release (a rewind: after the turns it cuts, not among them) */
+void yc_bg_hold(yc_thread *t, bool hold);
+void yc_bg_prune(yc_thread *t);   /* the ended ones past YC_BG_LINGER_MS dropped, the state freed once empty (a tick's) */
+void yc_bg_free(yc_thread *t);
 /* YC_BG_TASKS, YC_BG_WHAT: proto/msg.h */
 #define YC_SUB_LINES 200
 /* options_json: [{optionId, name, kind}] with ACP kinds (allow_once, allow_always, reject_once, reject_always) */

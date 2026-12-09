@@ -165,17 +165,177 @@ static void field(yc_buf *b, const char *text, size_t n) {
     for (size_t i = 0; i < n; i++) { char c = text[i] == '\t' || text[i] == '\n' || text[i] == '\r' ? ' ' : text[i]; yc_buf_append(b, &c, 1); }
 }
 
-/* EV_SUMMARY's blob: the background tasks (a sub-agent among them dropped while its row is listed), then the
- * sub-agent rows (msg.h); NULL none */
+/* ---- background tasks: their times, the ones just ended (msg.h EV_SUMMARY) ---- */
+
+typedef struct yc_bg_state {
+    struct { char id[YC_BG_ID]; int64_t ms; } since[YC_BG_TASKS];   /* when each listed task was first seen (Unix ms):
+                                                                     * kept across the agent's new lists by id */
+    int nsince;
+    struct {
+        char id[YC_BG_ID], kind[8], what[YC_BG_WHAT + 1];
+        int how;                 /* YC_BG_END_* */
+        bool note_due;           /* its note waits for the hold's release (yc_bg_hold) */
+        int64_t since, ended, limit;   /* Unix ms; limit ms, 0 none known */
+    } ended[YC_BG_ENDED];        /* oldest first; past YC_BG_ENDED the oldest dropped */
+    int nended;
+    bool hold;
+} yc_bg_state;
+
+static yc_bg_state *bgs_of(yc_thread *t) {
+    if (!t->bgs && !(t->bgs = calloc(1, sizeof *t->bgs))) abort();
+    return t->bgs;
+}
+
+/* field k (0 the id) of a line of n bytes: its start and length; NULL (length 0) past the line's fields */
+static const char *bg_field(const char *line, size_t n, int k, size_t *len) {
+    const char *f = line, *end = line + n;
+    for (int i = 0; i < k; i++) {
+        const char *tab = memchr(f, '\t', (size_t)(end - f));
+        if (!tab) { *len = 0; return NULL; }
+        f = tab + 1;
+    }
+    const char *tab = memchr(f, '\t', (size_t)(end - f));
+    *len = (size_t)((tab ? tab : end) - f);
+    return f;
+}
+
+static void bg_copy(char *dst, size_t cap, const char *src, size_t n) {   /* cut at a character when it does not fit */
+    if (!src) n = 0;
+    if (n >= cap) n = yc_utf8_cut(src, n, cap - 1);
+    if (n) memcpy(dst, src, n);
+    dst[n] = 0;
+}
+
+static bool bg_same(const char *kept, const char *id, size_t n) {
+    if (n >= YC_BG_ID) n = YC_BG_ID - 1;
+    return strlen(kept) == n && !memcmp(kept, id, n);
+}
+
+static int64_t bg_since_of(const yc_thread *t, const char *id, size_t n) {
+    for (int k = 0; t->bgs && k < t->bgs->nsince; k++) if (bg_same(t->bgs->since[k].id, id, n)) return t->bgs->since[k].ms;
+    return 0;
+}
+
+static int bg_ended_find(const yc_thread *t, const char *id, size_t n) {
+    for (int k = 0; t->bgs && k < t->bgs->nended; k++) if (bg_same(t->bgs->ended[k].id, id, n)) return k;
+    return -1;
+}
+
+static bool bg_listed(const char *lines, const char *id, size_t n) {
+    for (const char *line = lines; line && *line;) {
+        const char *end = strchr(line, '\n');
+        size_t len = end ? (size_t)(end - line) : strlen(line), idn;
+        const char *f = bg_field(line, len, 0, &idn);
+        if (f && idn == n && !memcmp(f, id, n)) return true;
+        line = end ? end + 1 : NULL;
+    }
+    return false;
+}
+
+static void bg_took(char *out, size_t cap, int64_t ms) {   /* "1:02:03", "2:03": no words (the core sends no English) */
+    long long s = ms > 0 ? (long long)(ms / 1000) : 0;
+    if (s >= 3600) yc_snprintf(out, cap, "%lld:%02lld:%02lld", s / 3600, s / 60 % 60, s % 60);
+    else yc_snprintf(out, cap, "%lld:%02lld", s / 60, s % 60);
+}
+
+static void bg_note(yc_thread *t, int i) {
+    yc_bg_state *b = t->bgs;
+    if (b->hold) { b->ended[i].note_due = true; return; }
+    b->ended[i].note_due = false;
+    int how = b->ended[i].how;
+    char took[32];
+    if (how == YC_BG_END_TIMEOUT) bg_took(took, sizeof took, b->ended[i].limit);   /* its limit */
+    else bg_took(took, sizeof took, b->ended[i].since > 0 ? b->ended[i].ended - b->ended[i].since : 0);   /* how long it ran */
+    const char *id = how == YC_BG_END_FAILED ? "core-bg-failed" : how == YC_BG_END_TIMEOUT ? "core-bg-timeout" : how == YC_BG_END_GONE ? "core-bg-gone" : "core-bg-killed";
+    char *note = yc_t(id, b->ended[i].what[0] ? b->ended[i].what : b->ended[i].id, took);
+    yc_add_note(t, IT_INFO, note);
+    free(note);
+}
+
+static void bg_set_how(yc_thread *t, int i, int how) {
+    yc_bg_state *b = t->bgs;
+    /* killed at its time limit (its start is when the core saw it, a little late: 3 s of slack) */
+    if (how == YC_BG_END_KILLED && b->ended[i].limit > 0 && b->ended[i].since > 0 && b->ended[i].ended - b->ended[i].since >= b->ended[i].limit - 3000)
+        how = YC_BG_END_TIMEOUT;
+    b->ended[i].how = how;
+    if (how == YC_BG_END_FAILED || how == YC_BG_END_TIMEOUT || how == YC_BG_END_KILLED || how == YC_BG_END_GONE) bg_note(t, i);
+}
+
+/* one of the list's lines (n bytes) into the ended ones; one there already only gets how, when it was not told */
+static void bg_end(yc_thread *t, const char *line, size_t n, int how, int64_t now) {
+    size_t idn, kn, wn, ln;
+    const char *id = bg_field(line, n, 0, &idn), *kind = bg_field(line, n, 1, &kn), *what = bg_field(line, n, 2, &wn), *lim = bg_field(line, n, 5, &ln);
+    if (!idn || (kind && kn == 5 && !memcmp(kind, "agent", 5))) return;   /* a sub-agent: its row says how it ended */
+    int i = bg_ended_find(t, id, idn);
+    if (i >= 0) { if (t->bgs->ended[i].how == YC_BG_END_LEFT && how != YC_BG_END_LEFT) bg_set_how(t, i, how); return; }
+    yc_bg_state *b = bgs_of(t);
+    if (b->nended == YC_BG_ENDED) { memmove(&b->ended[0], &b->ended[1], sizeof b->ended[0] * (YC_BG_ENDED - 1)); b->nended--; }   /* the oldest dropped */
+    i = b->nended++;
+    memset(&b->ended[i], 0, sizeof b->ended[i]);
+    bg_copy(b->ended[i].id, sizeof b->ended[i].id, id, idn);
+    bg_copy(b->ended[i].kind, sizeof b->ended[i].kind, kind, kn);
+    bg_copy(b->ended[i].what, sizeof b->ended[i].what, what, wn);
+    char num[24];
+    bg_copy(num, sizeof num, lim, ln);
+    b->ended[i].limit = strtoll(num, NULL, 10);
+    b->ended[i].since = bg_since_of(t, id, idn);
+    b->ended[i].ended = now;
+    bg_set_how(t, i, how);
+}
+
+void yc_bg_prune(yc_thread *t) {
+    yc_bg_state *b = t->bgs;
+    if (!b) return;
+    int64_t old = now_ms() - YC_BG_LINGER_MS;
+    int k = 0;
+    for (int i = 0; i < b->nended; i++) if (b->ended[i].ended >= old || b->ended[i].note_due) b->ended[k++] = b->ended[i];
+    b->nended = k;
+    if (!t->bg && !b->nended && !b->hold) { free(b); t->bgs = NULL; }
+}
+
+void yc_bg_free(yc_thread *t) { free(t->bgs); t->bgs = NULL; }
+
+void yc_bg_hold(yc_thread *t, bool hold) {
+    if (hold) { bgs_of(t)->hold = true; return; }
+    if (!t->bgs) return;
+    t->bgs->hold = false;
+    for (int i = 0; i < t->bgs->nended; i++) if (t->bgs->ended[i].note_due) bg_note(t, i);
+    yc_bg_prune(t);
+}
+
+/* EV_SUMMARY's blob: the background tasks (a sub-agent among them dropped while its row is listed; one already ended,
+ * not), then those just ended, then the sub-agent rows (msg.h); NULL none */
 static char *summary_tasks(yc_thread *t) {
     yc_buf b = { 0 };
     for (const char *line = t->bg; line && *line;) {
         const char *end = strchr(line, '\n');
-        size_t n = end ? (size_t)(end - line + 1) : strlen(line);
-        const char *kind = memchr(line, '\t', n);
+        size_t n = end ? (size_t)(end - line) : strlen(line), idn;
+        const char *kind = memchr(line, '\t', n), *id = bg_field(line, n, 0, &idn);
         bool agent = kind && !strncmp(kind + 1, "agent\t", 6);
-        if (!agent || !t->nsubs) yc_buf_append(&b, line, n);
-        line += n;
+        if ((!agent || !t->nsubs) && bg_ended_find(t, id, idn) < 0) {   /* its six fields (the missing ones empty), then since */
+            yc_buf_append(&b, line, n);
+            int tabs = 0;
+            for (size_t i = 0; i < n; i++) tabs += line[i] == '\t';
+            for (; tabs < 5; tabs++) yc_buf_puts(&b, "\t");
+            char since[32];
+            yc_snprintf(since, sizeof since, "\t%lld\n", (long long)bg_since_of(t, id, idn));
+            yc_buf_puts(&b, since);
+        }
+        line = end ? end + 1 : NULL;
+    }
+    int64_t old = now_ms() - YC_BG_LINGER_MS;
+    for (int i = 0; t->bgs && i < t->bgs->nended; i++) {
+        if (t->bgs->ended[i].ended < old) continue;
+        char head[160];
+        yc_buf_puts(&b, "!");
+        yc_buf_puts(&b, t->bgs->ended[i].id);
+        yc_buf_puts(&b, "\t");
+        yc_buf_puts(&b, t->bgs->ended[i].kind);
+        yc_buf_puts(&b, "\t");
+        yc_buf_puts(&b, t->bgs->ended[i].what);
+        yc_snprintf(head, sizeof head, "\t%d\t%lld\t%lld\t%lld\n", t->bgs->ended[i].how, (long long)t->bgs->ended[i].since,
+                    (long long)t->bgs->ended[i].ended, (long long)t->bgs->ended[i].limit);
+        yc_buf_puts(&b, head);
     }
     for (int k = 0; k < t->nsubs; k++) {
         const yc_item *it = yc_item_get(t, t->subs[k].seq);
@@ -317,6 +477,7 @@ void yc_emit_truncate(yc_thread *t, int seq) {
 
 void yc_thread_free(yc_thread *t) {
     if (t->driver && t->drv) t->driver->shutdown(t);   /* its folder's shells are not its own (termhost.c: yc_term_reclaim) */
+    yc_bg_free(t);
     for (int i = 0; i < t->nitems; i++) item_free(&t->items[i]);
     free(t->items);
     free(t->title); free(t->agent); free(t->session); free(t->branch); free(t->worktree);
@@ -894,7 +1055,72 @@ void yc_ev_tool_note(yc_thread *t, const char *tool_id, const char *line) {
 void yc_ev_background(yc_thread *t, const char *lines) {
     if (lines && !*lines) lines = NULL;
     if ((!lines && !t->bg) || (lines && t->bg && !strcmp(lines, t->bg))) return;
-    yc_replace(&t->bg, lines);
+    char *was = t->bg;
+    t->bg = lines ? yc_strdup(lines) : NULL;
+    int64_t now = now_ms();
+    for (const char *line = was; line && *line;) {   /* those it no longer lists: ended (how, when told) */
+        const char *end = strchr(line, '\n');
+        size_t n = end ? (size_t)(end - line) : strlen(line), idn;
+        const char *id = bg_field(line, n, 0, &idn);
+        if (idn && !bg_listed(t->bg, id, idn)) bg_end(t, line, n, YC_BG_END_LEFT, now);
+        line = end ? end + 1 : NULL;
+    }
+    /* each task's start: the one kept for its id, else now (R7: the core's clock); those gone, dropped */
+    struct { char id[YC_BG_ID]; int64_t ms; } since[YC_BG_TASKS];
+    int n = 0;
+    for (const char *line = t->bg; line && *line && n < YC_BG_TASKS;) {
+        const char *end = strchr(line, '\n');
+        size_t len = end ? (size_t)(end - line) : strlen(line), idn;
+        const char *id = bg_field(line, len, 0, &idn);
+        if (idn) {
+            int64_t ms = bg_since_of(t, id, idn);
+            int e = bg_listed(was, id, idn) ? -1 : bg_ended_find(t, id, idn);
+            if (e >= 0) {   /* listed again (an id used once more): a new task, not the one that ended */
+                memmove(&t->bgs->ended[e], &t->bgs->ended[e + 1], sizeof t->bgs->ended[0] * (size_t)(t->bgs->nended - e - 1));
+                t->bgs->nended--;
+            }
+            bg_copy(since[n].id, sizeof since[n].id, id, idn);
+            since[n++].ms = ms ? ms : now;
+        }
+        line = end ? end + 1 : NULL;
+    }
+    if (n) memcpy(bgs_of(t)->since, since, sizeof since[0] * (size_t)n);
+    if (t->bgs) t->bgs->nsince = n;
+    free(was);
+    yc_bg_prune(t);
+    yc_emit_summary(t);
+}
+
+void yc_ev_bg_ended(yc_thread *t, const char *id, int how) {
+    size_t idn = id ? strlen(id) : 0;
+    if (!idn) return;
+    int i = bg_ended_find(t, id, idn);
+    if (i >= 0) {   /* it left the list first: now how */
+        if (t->bgs->ended[i].how == YC_BG_END_LEFT && how != YC_BG_END_LEFT) { bg_set_how(t, i, how); yc_emit_summary(t); }
+        return;
+    }
+    for (const char *line = t->bg; line && *line;) {   /* still listed: ended now (the list that drops it comes after) */
+        const char *end = strchr(line, '\n');
+        size_t n = end ? (size_t)(end - line) : strlen(line), fn;
+        const char *f = bg_field(line, n, 0, &fn);
+        if (f && fn == idn && !memcmp(f, id, idn)) { bg_end(t, line, n, how, now_ms()); yc_emit_summary(t); return; }
+        line = end ? end + 1 : NULL;
+    }
+}
+
+void yc_bg_gone(yc_thread *t) {
+    if (!t->bg) return;
+    int64_t now = now_ms();
+    for (const char *line = t->bg; line && *line;) {
+        const char *end = strchr(line, '\n');
+        size_t n = end ? (size_t)(end - line) : strlen(line);
+        bg_end(t, line, n, YC_BG_END_GONE, now);
+        line = end ? end + 1 : NULL;
+    }
+    free(t->bg);
+    t->bg = NULL;
+    if (t->bgs) t->bgs->nsince = 0;
+    yc_bg_prune(t);
     yc_emit_summary(t);
 }
 
@@ -1345,7 +1571,7 @@ static yc_item *turn_user_item(yc_thread *t, int turn);
  * nothing stays "running" and busy() lets the core end. Its background tasks go; its sub-agents' conversations end;
  * its rows still running and its requests not answered are closed (a turn running ends after, as before) */
 void yc_agent_gone(yc_thread *t) {
-    yc_ev_background(t, NULL);
+    yc_bg_gone(t);   /* each a note: ended with the process */
     for (yc_thread *x = CORE.threads; x; x = x->next) if (x->parent == t->id && x->status == TH_RUNNING) yc_sub_thread_end(x, true);
     bool running = t->status == TH_RUNNING || t->status == TH_STARTING;
     if (running) return;   /* its turn's end settles the rows (yc_ev_turn_ended) */
@@ -1927,9 +2153,12 @@ char *yc_bg_output_path(int64_t thread, const char *task) {
         const char *end = strchr(line, '\n');
         size_t n = end ? (size_t)(end - line) : strlen(line);
         if (n > tn && !strncmp(line, task, tn) && line[tn] == '\t') {
-            const char *f = line;
-            for (int k = 0; k < 4 && f; k++) { f = memchr(f, '\t', (size_t)(line + n - f)); if (f) f++; }
-            return f && f < line + n && yc_path_absolute(f) ? yc_strndup(f, (size_t)(line + n - f)) : NULL;   /* (C:\... on Windows) */
+            size_t fn;
+            const char *f = bg_field(line, n, 4, &fn);   /* (a field of its own: the limit after it) */
+            if (!f || !fn) return NULL;
+            char *path = yc_strndup(f, fn);
+            if (!yc_path_absolute(path)) { free(path); return NULL; }   /* (C:\... on Windows) */
+            return path;
         }
         line = end ? end + 1 : NULL;
     }

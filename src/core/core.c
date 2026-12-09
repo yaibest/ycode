@@ -895,6 +895,7 @@ static void check_snoozes(void) {
 static void cmd_force_stop(yc_thread *t) {
     if (!turn_runs(t)) return;
     if (t->drv) { yc_config_keep(t); t->driver->shutdown(t); }   /* the process group; the next message starts it again on the same session */
+    yc_bg_gone(t);   /* its background tasks went with it: said */
     yc_ev_turn_ended(t, "cancelled", NULL);
 }
 
@@ -1533,11 +1534,13 @@ static void cmd_revert(yc_thread *t, int turn, bool keep_files, bool fresh) {
     if (t->revert_turn >= 0) { yc_toast(YC_T("core-agent-busy"), 0); return; }   /* one asked, not answered yet */
     bool native = t->driver->can_rollback(t) && !(t->handoff_turn && turn <= t->handoff_turn);   /* G20: the turns before a handoff */
     if (fresh || !native) { revert_fresh(t, turn, keep_files); return; }
+    yc_bg_hold(t, true);   /* a background task it ends: its note after the turns cut, not among them */
     int r = t->driver->rollback(t, turn);
     if (r == YC_ROLLBACK_FAILED) { yc_toast(YC_T("core-rewind-fell-back"), 1); revert_fresh(t, turn, keep_files); return; }
-    if (r == YC_ROLLBACK_ASKED) { t->revert_turn = turn; t->revert_keep = keep_files; return; }   /* yc_rollback_answered */
+    if (r == YC_ROLLBACK_ASKED) { t->revert_turn = turn; t->revert_keep = keep_files; yc_bg_hold(t, false); return; }   /* yc_rollback_answered */
     if (!t->drv) yc_agent_gone(t);   /* its agent ended to rewind (Claude): what it left running in the background settled */
     revert_apply(t, turn, keep_files);
+    yc_bg_hold(t, false);
 }
 
 void yc_rollback_answered(yc_thread *t, bool ok) {
@@ -1584,6 +1587,7 @@ void yc_emit_checkpoints(yc_thread *t) {
  * the next message starts a new session carrying the conversation as it is then (handoff.c, worded as a restart);
  * the turns up to `turn` are not rewound natively after (handoff_turn). The files as for a rewind */
 static void revert_fresh(yc_thread *t, int turn, bool keep_files) {
+    yc_bg_hold(t, true);   /* (as cmd_revert's) */
     if (t->drv) yc_agent_stop(t);
     free(t->session);
     t->session = NULL;
@@ -1597,6 +1601,7 @@ static void revert_fresh(yc_thread *t, int turn, bool keep_files) {
     if (t->id > 0) { yc_store_set_handoff(t->id, t->handoff_turn); yc_store_set_parked(t->id, t->handoff_from, NULL); }
     revert_apply(t, turn, keep_files);
     yc_add_note(t, IT_INFO, YC_T("core-reverted-fresh"));
+    yc_bg_hold(t, false);
     yc_save_thread(t);
     yc_emit_thread(t);
 }
@@ -1675,6 +1680,7 @@ static void cmd_quit(void) {
     yc_catalog_shutdown();   /* a probe running: ended */
     for (yc_thread *t = CORE.threads; t; t = t->next) {
         if (t->drv) { yc_config_keep(t); t->driver->shutdown(t); }   /* G7: a restart starts it as it was */
+        yc_bg_gone(t);   /* its background tasks end with it: a note each, seen at the next start */
     }
     yc_term_close_all();
     yc_mcp_stop();
@@ -2164,7 +2170,11 @@ static void check_unattended(void) {
     }
 }
 
-static void on_flush(uv_timer_t *h) { (void)h; yc_flush_all(); check_stops(); check_limits(); check_unattended(); check_snoozes(); check_hibernation(); yc_autos_tick(); yc_storage_tick(); check_linger(); yc_clients_tick(); }
+static void prune_background(void) {   /* the background tasks just ended, past showing: their state freed */
+    for (yc_thread *t = CORE.threads; t; t = t->next) if (t->bgs) yc_bg_prune(t);
+}
+
+static void on_flush(uv_timer_t *h) { (void)h; yc_flush_all(); prune_background(); check_stops(); check_limits(); check_unattended(); check_snoozes(); check_hibernation(); yc_autos_tick(); yc_storage_tick(); check_linger(); yc_clients_tick(); }
 
 /* ---- startup: load the database and show it ---- */
 

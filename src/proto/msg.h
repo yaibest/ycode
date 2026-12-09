@@ -33,8 +33,11 @@ enum {
                           the oldest request waiting, to answer it from the thread list (CMD_PERMISSION): seq its item, s1 its
                           title, s2 its options (the item's s3), s3 the start of its detail (YC_ASK_DETAIL bytes at most);
                           s4 the turn waiting for review (proto/items.h yc_review's text), NULL none; blob the agent's background
-                          tasks still running (a shell started in the background, a sub-agent), a line each "id \t kind \t what",
-                          at most YC_BG_TASKS of them, then the sub-agents of the current turn (their rows), a line each
+                          tasks still running (a shell started in the background, a sub-agent), a line each "id \t kind \t what \t flags \t
+                          output file \t limit \t since" (limit: the ms the agent gives it before it kills it, 0 none known;
+                          since: Unix ms the core first saw it in the agent's list, 0 not known), at most YC_BG_TASKS of them;
+                          then those that ended in the last YC_BG_LINGER_MS, a line each "!id \t kind \t what \t how \t since \t
+                          ended \t limit" (how YC_BG_END_*, the times Unix ms), at most YC_BG_ENDED; then the sub-agents of the current turn (their rows), a line each
                           "@seq \t status \t started \t ended \t steps \t tokens \t what \t step" (Unix ms, ended 0 running; tokens 0
                           not known; what the row's title, step its last), at most YC_SUBAGENTS; NULL none */
     EV_ITEM,           /* thread, seq, i1 kind, i2 tool status, s1 text, s2 title, s3 input, s4 output, i3 resolved; ver the items' version
@@ -292,6 +295,16 @@ enum { YC_WT_RETRY = 1, YC_WT_IN_PROJECT = 2, YC_WT_RECREATE = 3, YC_WT_APPLY = 
 
 #define YC_BG_TASKS 32      /* EV_SUMMARY's background tasks listed; past them, not */
 #define YC_BG_WHAT 160      /* a background task's description, cut there */
+#define YC_BG_ID 64         /* a background task's id as the core keeps it (its start, its end: yc_bg_state); a longer one
+                             * compared by its first YC_BG_ID - 1 bytes */
+#define YC_BG_ENDED 8       /* background tasks that just ended, kept to be shown how (EV_SUMMARY's "!" lines): past it the
+                             * oldest is dropped */
+#define YC_BG_LINGER_MS 8000   /* ... for this long after their end, then not listed (the UI fades them out over the last s) */
+/* how a background task ended (EV_SUMMARY's "!" lines; yc_ev_bg_ended): not told (it left the agent's list), it ran to its
+ * end, it failed, the agent killed it at its time limit, you stopped it, the agent stopped it (its own tool), killed
+ * otherwise, gone with the agent's process (stopped, rewound, switched, quit, crashed) */
+enum { YC_BG_END_LEFT, YC_BG_END_DONE, YC_BG_END_FAILED, YC_BG_END_TIMEOUT, YC_BG_END_STOPPED, YC_BG_END_AGENT, YC_BG_END_KILLED,
+       YC_BG_END_GONE };
 #define YC_SUBAGENTS 16     /* EV_SUMMARY's sub-agents of a turn; past them, not listed (their rows are still there) */
 #define YC_ASK_DETAIL 400   /* EV_SUMMARY s3: the rest of a long command is cut (the thread has it whole) */
 /* A request that asks questions (Claude's AskUserQuestion, Codex's request_user_input): its detail is

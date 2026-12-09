@@ -91,8 +91,12 @@ typedef struct {
     bool cmds_live;
     char *cmds_agent;             /* whose the cached ones are, and their version */
     uint64_t cmds_ver;
-    char *bg;                     /* its agent's background tasks running (EV_SUMMARY's blob): "id \t kind \t what" lines; NULL none */
+    char *bg;                     /* its agent's background tasks running (EV_SUMMARY's blob): "id \t kind \t what \t flags \t
+                                   * output file \t limit \t since" lines (msg.h); NULL none */
     int nbg;
+    char *bg_ended;               /* those just ended: "id \t kind \t what \t how \t since \t ended \t limit" lines (the "!"
+                                   * dropped; shown for YC_BG_LINGER_MS from their end); NULL none */
+    int nbg_ended;
     ui_subagent agents[YC_SUBAGENTS];   /* this turn's sub-agents (EV_SUMMARY's blob, its "@" lines) */
     int nagents, agents_running;
     bool tray_open;               /* the list over the composer (sub-agents, background tasks) is open */

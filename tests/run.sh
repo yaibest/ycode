@@ -959,10 +959,11 @@ then echo "ok    a worktree's own tabs; back and forward across folders"
 else echo "FAIL  a worktree's own tabs, back and forward"; grep "selftest: rootswap\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # "New thread" is a draft (research/ycode-root与会话草稿设计.html 2): A opens its tab and nothing is made; its
 # first message makes the thread and goes as its prompt, the draft gone; C's page with no thread is the draft; a
-# project's header opens its first thread running, else its blank page. Shots draft, c-draft, threads-indent
+# project's header opens its first thread running, else its blank page; folded, the header shimmers over its running
+# thread. Shots draft, c-draft, threads-folded-running, threads-indent
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_DRAFT=1 "$BIN" 2>&1)
-if grep -q "selftest: draft none=1 tab=1 created=1 prompted=1 gone=1 c_page=1 c_none=1 opened=1 idle=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+if grep -q "selftest: draft none=1 tab=1 created=1 prompted=1 gone=1 c_page=1 c_none=1 opened=1 idle=1 folded=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    a new thread is a draft until its first message"
 else echo "FAIL  a new thread is a draft until its first message"; grep "selftest: draft\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # a folder's files are its own, not a thread's (research/ycode-root与会话草稿设计.html 1): a backup kept by thread
@@ -1052,9 +1053,18 @@ else echo "FAIL  the agent's options: model and thinking level, speed"; grep "se
 # turn is over, the thread still running in the list; gone when it ends. Shot background
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_BACKGROUND=1 "$BIN" 2>&1)
-if grep -q "selftest: background listed=1 running=1 gone=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+if grep -q "selftest: background listed=1 running=1 gone=1 timed=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    background tasks: listed past the turn, gone when they end"
 else echo "FAIL  background tasks: listed past the turn, gone when they end"; grep "selftest: background\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+# a background task's time limit (tests/mock_claude.py "with a timeout": its Bash call's timeout, killed at it): its row
+# says "ran / limit"; its stop asks for a second click; ended, a row says how for a while (the bar does not just go) and
+# a note stays in the conversation; one running when going back ends with the agent's process, its note after the
+# turns cut. Shots bg-limit, bg-stop-confirm, bg-ended
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_BGLIMIT=1 "$BIN" 2>&1)
+if grep -q "selftest: bglimit limited=1 asking=1 ended=1 timeout_row=1 timeout_note=1 gone_row=1 gone_note=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    background tasks: their limit, a stop asked twice, how they ended"
+else echo "FAIL  background tasks: their limit, a stop asked twice, how they ended"; grep "selftest: bglimit\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # a sub-agent (Claude Code's Agent tool, scripted by tests/mock_claude.py): one row, "Delegated look around · 2 tools",
 # the sub-agent's tool calls under it, not rows of their own. Shot subagent
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \

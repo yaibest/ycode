@@ -602,6 +602,14 @@ void ui_dialogs(cui_ctx *ui) {
                                        : D.revert_turn ? TR(dialog_revert_desc_turn) : TR(dialog_revert_desc_start);
     kit_dialog(ui, TR(dialog_revert_title), &D.revert_open, .description = rdesc) {
         if (other_runs) kit_alert(ui, TR(dialog_revert_other_runs), NULL, KIT_TONE_WARNING);
+        /* its background tasks: going back ends the agent's process when it is a new session, or Claude Code's own
+         * rewind (a restart at that turn; Codex rewinds in its running process) */
+        const ui_agent *ag = rt && rt->agent ? model_agent(rt->agent) : NULL;
+        if (rt && rt->nbg && (D.revert_fresh || (ag && ag->driver && !strcmp(ag->driver, "claude")))) {
+            char w[200];
+            TRF(w, sizeof w, dialog_revert_background, TN("n", rt->nbg));
+            kit_alert(ui, w, NULL, KIT_TONE_WARNING);
+        }
         else if (since) { char w[200]; TRF(w, sizeof w, dialog_revert_since, TN("n", since)); kit_alert(ui, w, NULL, KIT_TONE_WARNING); }
         kit_dialog_footer(ui) {
             if (kit_button(ui, "Cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) D.revert_open = false;

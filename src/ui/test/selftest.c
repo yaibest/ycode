@@ -188,6 +188,13 @@ static bool test_rm_tree(const char *path, int depth) {   /* a folder the test m
 }
 #endif
 
+/* an info note of the core's (its text "\x01<id>...") among the thread's items loaded */
+static bool has_info_note(const ui_thread *w, const char *id) {
+    for (int i = 0; w && i < w->nitems; i++)
+        if (w->items[i].kind == IT_INFO && w->items[i].text.len > strlen(id) && w->items[i].text.p[0] == '\x01' && !memcmp(w->items[i].text.p + 1, id, strlen(id))) return true;
+    return false;
+}
+
 static void shot(const char *name) { S.shot_pending = true; yc_snprintf(S.shot_name, sizeof S.shot_name, "%s", name); }
 
 static void finish(int code) {
@@ -3233,9 +3240,10 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         }
         if (getenv("YCODE_SELFTEST_REALBG") && yc_now() - S.step_t > 1.5) {
             /* F5 with a real Claude Code (by hand, the person's quota: docs/testing.md): asked to leave `sleep 120` running in
-             * the background; its row listed as stoppable, stopped through ycode (stop_task), gone from the list well before
-             * it would end. Asks are answered as the person would. */
-            static int phase, listed, stopped;
+             * the background with a 15 s timeout: listed with that limit, killed at it (the row and the note say so); then
+             * another one, stopped through ycode (stop_task): gone from the list, ended as stopped by you. Asks are answered
+             * as the person would. */
+            static int phase, listed, limit, timed_out, timeout_note, stopped, stopped_how;
             static double at;
             static int64_t th, first;
             ui_thread *w = th > 0 ? model_thread(th) : NULL;
@@ -3253,8 +3261,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 yc_msg *nm = yc_msg_new(CMD_NEW_THREAD);
                 nm->project = t->project;
                 nm->s1 = yc_strdup(getenv("YCODE_AGENT"));
-                nm->s2 = yc_strdup("Use the Bash tool with run_in_background set to true to run exactly: sleep 120   Then reply only: started.");
-                nm->s4 = yc_strdup("{\"model\":\"haiku\",\"thought_level\":\"low\"}");
+                nm->s2 = yc_strdup("Use the Bash tool with run_in_background set to true and timeout set to 15000 to run exactly: sleep 120   Then reply only: started.");
+                nm->s4 = real_options();   /* the cheapest model, the lowest thinking (CLAUDE.md) */
                 yc_core_send(nm);
                 th = -1;
                 at = yc_now(); phase = 1; break;
@@ -3265,20 +3273,40 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 bool has = w && w->bg && *w->bg;
                 if (STILL_WAITING(!has, at, 120)) break;
                 listed = has && strstr(w->bg, "\ts\t") != NULL;
-                if (has) {
-                    char id[64];
-                    yc_snprintf(id, sizeof id, "%.*s", (int)strcspn(w->bg, "\t"), w->bg);
-                    fprintf(stderr, "selftest: realbg task %s\n", id);
-                    ui_cmd(CMD_BG_STOP, 0, w->id, id, NULL, 0, 0);
-                }
+                limit = has && strstr(w->bg, "\t15000\t") != NULL;   /* its limit, before its since */
+                fprintf(stderr, "selftest: realbg list %s", has ? w->bg : "(none)\n");
                 at = yc_now(); phase = 2; break;
             }
-            if (phase == 2) {
+            if (phase == 2) {   /* killed at its limit */
+                if (STILL_WAITING(!w || (w->bg && *w->bg) || !w->bg_ended, at, 60)) break;
+                timed_out = w && w->bg_ended && strstr(w->bg_ended, "\t3\t") != NULL;   /* (YC_BG_END_TIMEOUT) */
+                fprintf(stderr, "selftest: realbg ended %s", w && w->bg_ended ? w->bg_ended : "(none)\n");
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {
+                if (STILL_WAITING(!has_info_note(w, "core-bg-timeout"), at, 10)) break;
+                timeout_note = has_info_note(w, "core-bg-timeout");
+                if (STILL_WAITING(w && ui_thread_busy(w), at, 60)) break;   /* (the turn the CLI starts itself to tell of it) */
+                ui_cmd(CMD_PROMPT, 0, th, "Use the Bash tool with run_in_background set to true to run exactly: sleep 120   Then reply only: started.", NULL, 0, 0);
+                at = yc_now(); phase = 4; break;
+            }
+            if (phase == 4) {
+                bool has = w && w->bg && *w->bg;
+                if (STILL_WAITING(!has, at, 120)) break;
+                char id[64];
+                yc_snprintf(id, sizeof id, "%.*s", (int)strcspn(w->bg, "\t"), w->bg);
+                fprintf(stderr, "selftest: realbg task %s\n", id);
+                ui_cmd(CMD_BG_STOP, 0, w->id, id, NULL, 0, 0);
+                at = yc_now(); phase = 5; break;
+            }
+            if (phase == 5) {
                 if (STILL_WAITING(w && w->bg && *w->bg, at, 30)) break;
                 stopped = !(w && w->bg && *w->bg);
+                stopped_how = w && w->bg_ended && strstr(w->bg_ended, "\t4\t") != NULL;   /* (YC_BG_END_STOPPED) */
+                fprintf(stderr, "selftest: realbg ended %s", w && w->bg_ended ? w->bg_ended : "(none)\n");
                 phase = 9; break;
             }
-            fprintf(stderr, "selftest: realbg listed=%d stopped=%d\n", listed, stopped);
+            fprintf(stderr, "selftest: realbg listed=%d limit=%d timed_out=%d timeout_note=%d stopped=%d stopped_how=%d\n", listed, limit, timed_out, timeout_note, stopped, stopped_how);
             clear_env("YCODE_SELFTEST_REALBG");
             S.step_t = yc_now() - 1.0;
             break;
@@ -7949,7 +7977,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             break;
         }
         if (getenv("YCODE_SELFTEST_DRAFT") && yc_now() - S.step_t > 1.5) {   /* "New thread" is a draft: made when its first message goes */
-            static int phase, none, tab, created, prompted, gone, c_page, c_none, opened, idle;
+            static int phase, none, tab, created, prompted, gone, c_page, c_none, opened, idle, folded = -1;
             static int64_t first, project;
             static int n0;
             static double at;
@@ -8004,8 +8032,23 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 ui_thread *shown = ui_shown_thread();
                 c_page = shown && shown->is_draft && shown->project == project;
                 c_none = M.nthreads == n0;
-                shot("c-draft");   /* taken at the frame's end: the running row is cleared in the next step */
-                phase = 31; break;
+                shot("c-draft");   /* taken at the frame's end: the project is folded in the next step */
+                phase = 29; break;
+            }
+            if (phase == 29) {   /* folded: its header carries the running row's shimmer */
+                ui_project *pr = model_project(project);
+                if (pr) pr->collapsed = true;
+                phase = 30; S.step_t = yc_now() - 1.0; break;
+            }
+            if (phase == 30) {
+                folded = ui_threadlist_test_heads_running() > 0;
+                shot("threads-folded-running");   /* taken as this frame ends: unfolded in the next step */
+                phase = 301; break;
+            }
+            if (phase == 301) {
+                ui_project *pr = model_project(project);
+                if (pr) pr->collapsed = false;
+                phase = 31; S.step_t = yc_now() - 1.0; break;
             }
             if (phase == 31) { ui_thread_list_test_running(0); ui_pref_set(PREF_LAYOUT, LAYOUT_IDE); ui_thread_list_test_open_project(project); phase = 32; S.step_t = yc_now() - 1.0; break; }
             if (phase == 32) {   /* the project's header (not its chevron): its first thread running, else its blank page */
@@ -8016,7 +8059,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 shot("threads-indent");
                 phase = 4;
             }
-            fprintf(stderr, "selftest: draft none=%d tab=%d created=%d prompted=%d gone=%d c_page=%d c_none=%d opened=%d idle=%d\n", none, tab, created, prompted, gone, c_page, c_none, opened, idle);
+            fprintf(stderr, "selftest: draft none=%d tab=%d created=%d prompted=%d gone=%d c_page=%d c_none=%d opened=%d idle=%d folded=%d\n", none, tab, created, prompted, gone, c_page, c_none, opened, idle, folded);
             if (first) ui_select_thread(first);
             clear_env("YCODE_SELFTEST_DRAFT");
             S.step_t = yc_now() - 1.0;
@@ -8754,7 +8797,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             break;
         }
         if (getenv("YCODE_SELFTEST_BACKGROUND") && yc_now() - S.step_t > 1.5) {   /* a shell left running past the turn: listed, then gone */
-            static int phase, listed, running_mark, gone;
+            static int phase, listed, running_mark, gone, timed;
             static int64_t th;
             static double at;
             ui_thread *w = th ? model_thread(th) : NULL;
@@ -8774,17 +8817,92 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 if (STILL_WAITING((!w || ui_thread_busy(w) || !w->nbg), at, 10)) break;
                 listed = w && w->nbg == 1 && w->bg && strstr(w->bg, "wait a little");
                 running_mark = w && !ui_thread_busy(w) && w->nbg > 0;
-                shot("background");
+                if (w) w->tray_open = true;   /* the list open: the task's row says how long it has run */
+                phase = 21; S.step_t = yc_now() - 1.0; break;
+            }
+            if (phase == 21) {
+                timed = ui_chat_test_background_timed() > 0;
+                shot("background");   /* taken as this frame ends: the list closed in the next step */
                 at = yc_now(); phase = 3; break;
             }
             if (phase == 3) {   /* it ended: none */
+                if (w) w->tray_open = false;
                 if (STILL_WAITING(w && w->nbg, at, 10)) break;
                 gone = w && !w->nbg;
                 phase = 4; break;
             }
-            fprintf(stderr, "selftest: background listed=%d running=%d gone=%d\n", listed, running_mark, gone);
+            fprintf(stderr, "selftest: background listed=%d running=%d gone=%d timed=%d\n", listed, running_mark, gone, timed);
             if (th) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 0, 0);   /* the scenarios after this one are the mock's */
             clear_env("YCODE_SELFTEST_BACKGROUND");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_BGLIMIT") && yc_now() - S.step_t > 1.5) {   /* a background task's limit, its stop asked twice, how it ended */
+            static int phase, limited = -1, asking = -1, ended = -1, timeout_row = -1, timeout_note = -1, gone_row = -1, gone_note = -1;
+            static int64_t th;
+            static double at;
+            ui_thread *w = th > 0 ? model_thread(th) : NULL;
+            #define HAS_NOTE(w, id) has_info_note(w, id)
+            if (phase == 0) {
+                if (!t) break;
+                M.select_next_new = t->project;
+                ui_cmd(CMD_NEW_THREAD, t->project, 0, "mock-claude", "run it in the background with a timeout", 0, 0);
+                th = -t->id;
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if (STILL_WAITING((!t || t->id == -th), at, 10)) break;
+                th = t ? t->id : 0;
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {   /* the turn over, the task listed with its limit: the list open */
+                if (STILL_WAITING((!w || ui_thread_busy(w) || !w->nbg), at, 10)) break;
+                w->tray_open = true;
+                phase = 3; S.step_t = yc_now() - 1.3; break;
+            }
+            if (phase == 3) {
+                limited = ui_chat_test_background_limited() > 0;
+                ui_chat_test_bg_stop_click(th, "bg1");   /* its stop clicked once: it asks again, nothing stopped */
+                shot("bg-limit");
+                phase = 4; S.step_t = yc_now() - 1.3; break;
+            }
+            if (phase == 4) {
+                asking = ui_chat_test_bg_stop_asking() && w && w->nbg == 1;
+                shot("bg-stop-confirm");
+                at = yc_now(); phase = 5; break;
+            }
+            if (phase == 5) {   /* killed at its limit (3 s): a row saying so, fading; a note in the conversation */
+                if (STILL_WAITING(!w || w->nbg || !w->bg_ended, at, 10)) break;
+                phase = 6; S.step_t = yc_now() - 1.3; break;
+            }
+            if (phase == 6) {
+                ended = ui_chat_test_background_ended() > 0;
+                timeout_row = w && w->bg_ended && strstr(w->bg_ended, "\t3\t") != NULL;   /* (YC_BG_END_TIMEOUT) */
+                timeout_note = HAS_NOTE(w, "core-bg-timeout");
+                shot("bg-ended");
+                ui_cmd(CMD_PROMPT, 0, th, "run it in the background long", NULL, 0, 0);
+                at = yc_now(); phase = 7; break;
+            }
+            if (phase == 7) {   /* a long one running; going back to the first turn ends the agent's process */
+                if (STILL_WAITING(!w || ui_thread_busy(w) || !w->nbg, at, 15)) break;
+                ui_revert(w, 1, true);
+                at = yc_now(); phase = 8; break;
+            }
+            if (phase == 8) {
+                if (STILL_WAITING(!w || w->nbg || !w->bg_ended || !strstr(w->bg_ended, "\t7\t"), at, 10)) break;
+                gone_row = w && w->bg_ended && strstr(w->bg_ended, "\t7\t") != NULL;   /* (YC_BG_END_GONE) */
+                at = yc_now(); phase = 9; break;
+            }
+            if (phase == 9) {   /* its note after the turns the rewind cut, not among them */
+                if (STILL_WAITING(!HAS_NOTE(w, "core-bg-gone"), at, 5)) break;
+                gone_note = HAS_NOTE(w, "core-bg-gone");
+                phase = 10; break;
+            }
+            #undef HAS_NOTE
+            fprintf(stderr, "selftest: bglimit limited=%d asking=%d ended=%d timeout_row=%d timeout_note=%d gone_row=%d gone_note=%d\n",
+                    limited, asking, ended, timeout_row, timeout_note, gone_row, gone_note);
+            if (th > 0) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 0, 0);   /* the scenarios after this one are the mock's */
+            clear_env("YCODE_SELFTEST_BGLIMIT");
             S.step_t = yc_now() - 1.0;
             break;
         }
