@@ -8334,6 +8334,51 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.0;
             break;
         }
+        if (getenv("YCODE_SELFTEST_LAYOUTSHOTS") && yc_now() - S.step_t > 1.5) {
+            /* batch 14 L0: the window's frame in A and C at rest, animations off, for tools/shot-diff.sh to compare
+             * byte for byte before and after the layout refactor (docs/plans/14-layout-dock.md); no terminal (the
+             * shell's prompt is the person's) */
+            static const char *names[] = { "ls-a-file", "ls-a-search", "ls-a-git", "ls-a-nosidebar", "ls-a-thread", "ls-c-page",
+                                           "ls-c-file", "ls-c-drawer", "ls-c-max", "ls-c-nosidebar", "ls-c-launcher" };
+            enum { NSHOTS = (int)(sizeof names / sizeof names[0]) };
+            static int phase, shots;
+            static int64_t first;
+            if (!t) break;
+            if (phase % 2) {   /* settled since the last change: its picture, alone in this frame */
+                shot(names[phase / 2]); shots++;
+                phase++; S.step_t = yc_now() - 1.4; break;
+            }
+            switch (phase / 2) {   /* the change for the next picture */
+            case 0:
+                first = t->id;
+                ui_pref_set(PREF_ANIMATIONS, 0);
+                ui_pref_set(PREF_LAYOUT, LAYOUT_IDE);
+                M.sidebar_shown = true; M.sidebar_view = VIEW_FILES;
+                ui_tab_open_file(t->root, "README.md", false);
+                break;
+            case 1: M.sidebar_view = VIEW_SEARCH; break;
+            case 2: M.sidebar_view = VIEW_GIT; break;
+            case 3: M.sidebar_view = VIEW_FILES; M.sidebar_shown = false; break;
+            case 4: M.sidebar_shown = true; ui_select_thread(first); break;
+            case 5: ui_pref_set(PREF_LAYOUT, LAYOUT_THREAD); M.panel_open = false; break;
+            case 6: ui_tab_open_file(troot(first), "README.md", false); M.panel_open = true; break;
+            case 7: ui_panel_show_view(VIEW_FILES); break;
+            case 8: M.panel_view = false; M.panel_max = true; break;
+            case 9: M.panel_max = false; M.sidebar_shown = false; break;
+            case 10:
+                M.sidebar_shown = true;
+                for (int i = M.ntabs - 1; i >= 0; i--) if (M.tabs[i].kind != TAB_THREAD) ui_tab_close(i);
+                M.panel_open = true;
+                break;
+            default: ui_pref_set(PREF_LAYOUT, LAYOUT_IDE); M.panel_open = false; ui_pref_set(PREF_ANIMATIONS, 1); break;
+            }
+            if (phase / 2 < NSHOTS) { phase++; S.step_t = yc_now(); break; }
+            fprintf(stderr, "selftest: layoutshots shots=%d\n", shots);
+            if (first) ui_select_thread(first);
+            clear_env("YCODE_SELFTEST_LAYOUTSHOTS");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_LAYOUTC") && yc_now() - S.step_t > 1.5) {   /* C: the page, its panel by root, back to A */
             static int phase, page, launch, file, same_kept, swapped, back, fwd, maxed, a_kept, max_grow, max_shrink;
             static float max_grow_moved, max_shrink_moved;

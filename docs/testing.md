@@ -139,6 +139,12 @@ core 的车道（`RK_STATS`）：GIT 车道排队 p95 512 ms，第一次最长 1
 - **第 13 批第 4 步的全量**（2026-12-09）：335 过、8 败。这一批的 4 个（usage statistics ×2：前面的场景的 core 在测试数据目录里索引了本机真实的日志，现在自测没设 `YCODE_IMPORT_HOME` 时不索引、USAGESTATS 前先删 `usage.db`；quotas：断言的正则；quotas CLI：`run.sh` 里 mock 的 Claude / Codex 没标 `quota.cli`）改了，`ONLY=7,8,15,24,26` 重跑都过。其余 4 个：long request card、bot auto mode 重跑过了（负载下偶发）；WTROW、KEPT 是下面记着的已知失败。
 - 计数在 `RK_STATS` 的 `usage` 一行；`YCODE_USAGE_TRACE=1` 每轮在 stderr 打一行耗时；`YCODE_USAGE_RESCAN_MS` 改扫描间隔（默认 10 分钟）。
 
+## 布局重构的截图比对（第 14 批 L0，2026-12-09）
+
+- `tools/shot-diff.sh capture <目录> [ycode]`：用自测 `LAYOUTSHOTS` 在 `1400x900`、`1100x600`、`900x700` 三种窗口下各截 11 张（A：文件、搜索、Git、无侧栏、会话标签；C：页、面板里的文件、抽屉、最大化、无侧栏、启动页），动画关闭、每个状态停 1.5 s 后截，不开终端（shell 的提示符是用户自己的）。一次约 2 分钟。
+- `tools/shot-diff.sh compare <a> <b>`：逐字节比；不同的在 `<b>/diff/` 出差分图（Python 有 PIL 时）。
+- 基线在 `tmp/layout-base/`（不进版本管理）。同一构建连拍两次 33 张逐字节一致（12-09），所以 L 线每一步“截图一致”就是这个比较的结果。换了构建类型、字体或 CUI 后要重拍基线。
+
 ## 在 Windows 上跑（102windev，2026-12-01，第 7 批线 C）
 
 - 构建见 `docs/platform.md` 的“Windows 实机”。跑测试用 Git for Windows 的 bash：`tests/windows/run-on-windows.sh`（拷到那台机器的 `~` 下）设 `TMPDIR` 为 Windows 写法的路径、`YCODE_TEST_PYTHON` 为 Miniconda 的 `python.exe`（`python3` 在那里是应用商店的占位程序），再调 `tests/run.sh build/Debug/ycode.exe`；单个场景用 `tests/windows/selftest-on-windows.sh`（照 `tmp/st.sh`）。经 ssh 起的窗口是隐藏的，截图正常（`YCODE_SHOT_DIR`），所以**不需要桌面会话或计划任务**。

@@ -3,6 +3,7 @@
 [计划总览](README.md) · 设计：[布局 = 组件 + 容器 + 预设](../design/product/layout-composition.md)、[工作台布局](../design/product/layout-bench.md)、[项目 Dock](../design/product/project-dock.md) · 调研和演示：[`research/ycode-项目Dock设计.html`](../../research/ycode-项目Dock设计.html)
 
 **状态**：12-09 立项。用户定：先重构布局（A、C 截图逐像素不变），再做工作台和 Dock；C 保留且仍是默认布局；Dock 在 A 里可选（默认关）、工作台里必需、C 里没有。
+- L0（12-09）：闸门过了。自测 `LAYOUTSHOTS` 加 `tools/shot-diff.sh`；三种窗口各 11 张，同一构建连拍两次 33 张逐字节一致，没有要剔除的场景。基线不放 `TERMTABS` 等场景的截图（它们有终端和在跑的会话，不确定），那些场景靠自己的数字断言兜底（`docs/testing.md`）。
 
 ## 目标
 
