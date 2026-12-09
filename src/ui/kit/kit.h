@@ -107,11 +107,13 @@ enum { KIT_CHIP_ALONE = 0, KIT_CHIP_LEFT, KIT_CHIP_RIGHT };
 /* a project's tile (batch 14 D2; tile.c, tilefx.h): its initials on its badge color, its state (TILE_*) as a badge, a dot
  * or a turning ring, a change of it played once. kit_tile_prepare in the build (its state noted, its animation's phase
  * taken, the next frame asked for while it moves), then kit_tile_paint in a paint callback given a copy */
+enum { KIT_TILE_SOLID = 0, KIT_TILE_PLAIN, KIT_TILE_GRADIENT };   /* kit_tile.look: a project without a picture */
 typedef struct kit_tile {
     int64_t key;               /* the project: its animations remembered by it */
     int state;                 /* TILE_* (ui/kit/tilefx.h) */
     int count;                 /* TILE_WAITING: the number on its badge */
     int color;                 /* its badge color, 0..YC_BADGE_COLORS-1 */
+    int look;                  /* KIT_TILE_SOLID, _PLAIN, _GRADIENT (PREF_DOCK_TILES) */
     char initials[8];
     bool active, hovered;
     bool sideways;             /* bounces to the right (the rail), else up */

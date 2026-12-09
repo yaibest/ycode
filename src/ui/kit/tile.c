@@ -46,6 +46,32 @@ static float pop(float t) {   /* 0 to 1, past it a little and back */
     return 1 + (s + 1) * u * u * u + s * u * u;
 }
 
+/* a color to hue (0..1), saturation and value, and back (the gradient look) */
+static void to_hsv(yc_color c, float *h, float *s, float *v) {
+    float mx = fmaxf(c.r, fmaxf(c.g, c.b)), mn = fminf(c.r, fminf(c.g, c.b)), d = mx - mn;
+    *v = mx;
+    *s = mx > 0 ? d / mx : 0;
+    if (d <= 0) { *h = 0; return; }
+    if (mx == c.r) *h = (c.g - c.b) / d / 6;
+    else if (mx == c.g) *h = ((c.b - c.r) / d + 2) / 6;
+    else *h = ((c.r - c.g) / d + 4) / 6;
+    if (*h < 0) *h += 1;
+}
+
+static yc_color from_hsv(float h, float s, float v) {
+    h = (h - floorf(h)) * 6;
+    int i = (int)h;
+    float f = h - (float)i, p = v * (1 - s), q = v * (1 - s * f), u = v * (1 - s * (1 - f));
+    switch (i % 6) {
+    case 0: return (yc_color){ v, u, p, 1 };
+    case 1: return (yc_color){ q, v, p, 1 };
+    case 2: return (yc_color){ p, v, u, 1 };
+    case 3: return (yc_color){ p, q, v, 1 };
+    case 4: return (yc_color){ u, p, v, 1 };
+    default: return (yc_color){ v, p, q, 1 };
+    }
+}
+
 void kit_tile_paint(cui_ctx *ui, const kit_tile *t, cui_rect r) {
     const yc_palette *p = ui_pal();
     float d = fminf(r.w, r.h);
@@ -76,14 +102,25 @@ void kit_tile_paint(cui_ctx *ui, const kit_tile *t, cui_rect r) {
         float k = t->fx == TILE_FX_RING_IN ? t->fx_t : 1;
         kit_glow_paint(ui, around, rad + o, &(kit_glow_look){ .k = k, .speed = 40.0f, .reach = 30.0f, .t = t->clock });
     }
+    yc_color letters = bc->fg;
     if (t->has_picture) cui_draw_image(ui, t->picture, box, (cui_rect){ 0, 0, 1, 1 }, CUI_CORNERS(rad), (cui_color){ 255, 255, 255, 255 });
-    else cui_draw_rect(ui, box, CUI_CORNERS(rad), ui_c(bc->bg));
+    else if (t->look == KIT_TILE_PLAIN) {   /* the interface's grey, the letters in the project's color (deeper on a light ground) */
+        cui_draw_rect_border(ui, box, CUI_CORNERS(rad), ui_c(p->group_bg), ui_c(p->separator), 1);
+        letters = p->dark ? bc->bg : yc_mix((yc_color){ 0, 0, 0, 1 }, bc->bg, 0.45f);
+    } else if (t->look == KIT_TILE_GRADIENT) {   /* its color's hue alone (the same in both looks), soft at the top, deeper
+                                                  * and a little round the hues at the bottom; white letters */
+        float h, s, v;
+        to_hsv(bc->bg, &h, &s, &v);
+        (void)s; (void)v;
+        cui_draw_rect_gradient(ui, box, CUI_CORNERS(rad), ui_c(from_hsv(h, 0.5f, 0.88f)), ui_c(from_hsv(h + 0.07f, 0.68f, 0.68f)));
+        letters = (yc_color){ 1, 1, 1, 1 };
+    } else cui_draw_rect(ui, box, CUI_CORNERS(rad), ui_c(bc->bg));
     if (t->hovered) cui_draw_rect(ui, box, CUI_CORNERS(rad), ui_c(p->hover));
     if (!t->has_picture) {   /* its initials */
     float fs = roundf(d * 0.36f);
     const char *s = t->initials[0] ? t->initials : "#";
     float w = cui_measure_text(ui, CUI_FONT_MEDIUM, fs, s, -1).width;
-    cui_draw_text(ui, CUI_FONT_MEDIUM, fs, (cui_vec2){ roundf(c.x - w / 2), ui_text_top(ui, CUI_FONT_MEDIUM, fs, box.y, d) }, ui_c(bc->fg), s, -1);
+    cui_draw_text(ui, CUI_FONT_MEDIUM, fs, (cui_vec2){ roundf(c.x - w / 2), ui_text_top(ui, CUI_FONT_MEDIUM, fs, box.y, d) }, ui_c(letters), s, -1);
     }
     /* the corner: a count to answer, an error's "!", or a dot */
     cui_vec2 at = { box.x + d - 2, box.y + 2 };

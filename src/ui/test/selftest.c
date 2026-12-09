@@ -279,6 +279,7 @@ static void gallery_frame(cui_ctx *ui) {
         t->state = gallery.changed > i ? (states[i] + 1) % (TILE_WAITING + 1) : states[i];   /* (CHANGED: each moved on, played once) */
         t->count = 2;
         t->color = i;
+        t->look = ui_pref(PREF_DOCK_TILES);
         t->active = i == GALLERY - 1;
         t->under = g.bg;
         yc_snprintf(t->initials, sizeof t->initials, "%s", names[i]);
@@ -8876,7 +8877,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         if (getenv("YCODE_SELFTEST_TILES") && yc_now() - S.step_t > 1.5) {
             /* batch 14 D2: the tiles' states in the light and the dark look (shots tiles-light, tiles-dark); each moved on
              * to the next state: its animation on its way 0.12 s in (shot tiles-playing); animations off: still, and no
-             * frame asked for by the tiles (shot tiles-still) */
+             * frame asked for by the tiles (shot tiles-still); the plain and gradient looks (PREF_DOCK_TILES) in both
+             * (shots tiles-plain-light, -dark, tiles-gradient-light, -dark) */
             static int phase, playing, quiet_when_off;
             int moving, asked;
             switch (phase) {
@@ -8903,7 +8905,12 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 if (!quiet_when_off) fprintf(stderr, "selftest: tiles off moving=%d asked=%d\n", moving, asked);
                 shot("tiles-still");
                 ui_pref_set(PREF_ANIMATIONS, 1);
+                ui_pref_set(PREF_DOCK_TILES, KIT_TILE_PLAIN);
                 phase = 6; S.step_t = yc_now(); break;
+            case 6: shot("tiles-plain-dark"); ui_pref_set(PREF_THEME, 0); phase = 7; S.step_t = yc_now(); break;
+            case 7: shot("tiles-plain-light"); ui_pref_set(PREF_DOCK_TILES, KIT_TILE_GRADIENT); phase = 8; S.step_t = yc_now(); break;
+            case 8: shot("tiles-gradient-light"); ui_pref_set(PREF_THEME, 1); phase = 9; S.step_t = yc_now(); break;
+            case 9: shot("tiles-gradient-dark"); ui_pref_set(PREF_DOCK_TILES, KIT_TILE_SOLID); phase = 10; S.step_t = yc_now(); break;
             default:
                 gallery.on = false;
                 gallery.changed = 0;

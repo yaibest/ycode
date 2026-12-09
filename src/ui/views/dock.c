@@ -42,6 +42,37 @@ int ui_dock_mode(cui_ctx *ui) {
 
 static bool docked(const ui_project *p) { return !p->bot; }
 
+/* letters that tell it apart (PREF_DOCK_TILES plain, gradient): when another project's name starts with the same word
+ * ("sx-api", "sx-web"), the next word's first two ("Ap", "We"); else two words' first letters ("agent-platform": "AP");
+ * else its first letter and the next ("ycode": "Yc") */
+static void initials_apart(const ui_project *p, char out[8]) {
+    const char *name = p->name ? p->name : "";
+    const char *w[3];
+    size_t wl[3];
+    int nw = 0;
+    for (const char *s = name; *s && nw < 3;) {
+        while (*s && !isalnum((unsigned char)*s)) s++;
+        if (!*s) break;
+        const char *e = s;
+        while (*e && isalnum((unsigned char)*e)) e++;
+        w[nw] = s; wl[nw] = (size_t)(e - s); nw++;
+        s = e;
+    }
+    if (!nw) { out[0] = '#'; out[1] = 0; return; }
+    bool shared = false;
+    for (int i = 0; i < M.nprojects && nw > 1 && !shared; i++) {
+        const ui_project *o = &M.projects[i];
+        if (o == p || o->bot || !o->name) continue;
+        shared = !strncasecmp(o->name, w[0], wl[0]) && !isalnum((unsigned char)o->name[wl[0]]);
+    }
+    const char *a = nw > 1 && shared ? w[1] : w[0];
+    size_t al = nw > 1 && shared ? wl[1] : wl[0];
+    out[0] = (char)toupper((unsigned char)a[0]);
+    if (nw > 1 && !shared) out[1] = (char)toupper((unsigned char)w[1][0]);
+    else out[1] = al > 1 ? (char)tolower((unsigned char)a[1]) : 0;
+    out[2] = 0;
+}
+
 static void initials(const char *name, char out[8]) {
     int n = 0;
     for (const char *s = name ? name : ""; *s && n < 2; s++)
@@ -56,7 +87,9 @@ static void tile_of(cui_ctx *ui, const ui_project *p, kit_tile *t, bool hovered,
     t->state = tile_state(p->sum_running, p->sum_waiting, p->sum_review, p->sum_error, p->sum_unseen);
     t->count = p->sum_waiting;
     t->color = ui_badge_color(p);
-    initials(p->name, t->initials);
+    t->look = ui_pref(PREF_DOCK_TILES);
+    if (t->look == KIT_TILE_SOLID) initials(p->name, t->initials);   /* (as it always was) */
+    else initials_apart(p, t->initials);
     const ui_project *cur = model_current_project();
     t->active = cur && cur->id == p->id;
     t->hovered = hovered;
