@@ -112,7 +112,29 @@ static char *toplevel(const char *dir) {
  * (-1 unknown), so 30 worktrees cost no more than WT_DETAILS (worktree step 4, WTLIST) */
 #define WT_DETAILS 12
 
-char *yc_git_worktrees(const char *repo) {
+/* the line of known (the threads' worktrees, a line each) that is the folder git printed resolved as path: its name the
+ * same (cheap), then its real path. Into out; false none. A pool task's: realpath reads the disk */
+static bool known_as(const char *known, const char *path, char *out, size_t cap) {
+    const char *name = yc_basename(path);
+    size_t nn = strlen(name);
+    for (const char *line = known; line && *line;) {
+        const char *nl = strchr(line, '\n');
+        size_t len = nl ? (size_t)(nl - line) : strlen(line);
+        if (len >= nn + 1 && len < 4096 && !memcmp(line + len - nn, name, nn) && (line[len - nn - 1] == '/' || line[len - nn - 1] == '\\')) {
+            char *k = yc_strndup(line, len);
+            uv_fs_t rq;
+            bool same = uv_fs_realpath(NULL, &rq, k, NULL) == 0 && rq.ptr && !strcmp((const char *)rq.ptr, path);
+            uv_fs_req_cleanup(&rq);
+            if (same) yc_snprintf(out, cap, "%s", k);
+            free(k);
+            if (same) return true;
+        }
+        line = nl ? nl + 1 : NULL;
+    }
+    return false;
+}
+
+char *yc_git_worktrees(const char *repo, const char *known) {
     char *argv[] = { "git", "worktree", "list", "--porcelain", NULL };
     char *out = NULL;
     if (yc_run(repo, argv, NULL, &out, 1 << 20) != 0) { free(out); return NULL; }
@@ -136,7 +158,8 @@ char *yc_git_worktrees(const char *repo) {
         if (!strncmp(line, "worktree ", 9)) {
             const char *p = line + 9;
             yc_snprintf(raw, sizeof raw, "%s", p);   /* (as git has it: compared with the toplevel, also git's) */
-            if (nreal && !strncmp(p, ours_real, nreal) && p[nreal] == '/') yc_snprintf(path, sizeof path, "%s%s", ours, p + nreal);
+            if (known_as(known, p, path, sizeof path)) {}   /* a thread's: as it has it (the UI finds its thread so) */
+            else if (nreal && !strncmp(p, ours_real, nreal) && p[nreal] == '/') yc_snprintf(path, sizeof path, "%s%s", ours, p + nreal);
             else yc_snprintf(path, sizeof path, "%s", p);
         }
         else if (!strncmp(line, "branch refs/heads/", 18)) yc_snprintf(branch, sizeof branch, "%s", line + 18);

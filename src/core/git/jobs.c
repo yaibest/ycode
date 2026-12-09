@@ -357,9 +357,8 @@ char *yc_res_branches(const char *root, yc_rkey key, const char *extra, size_t *
 }
 
 char *yc_res_repos(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
-    (void)extra;
     (void)err; (void)key;
-    char *repos = yc_git_repos(root), *trees = yc_git_worktrees(root);
+    char *repos = yc_git_repos(root), *trees = yc_git_worktrees(root, extra);   /* extra: the threads' worktrees (yc_wt_paths_extra) */
     char *s = yc_printf("%s--\n%s", repos ? repos : "", trees ? trees : "");
     free(repos);
     free(trees);

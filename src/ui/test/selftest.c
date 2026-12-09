@@ -12364,13 +12364,16 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             static int fresh_took, fresh_computed, fresh_kept, stale_shown, stale_updated, stale_computed;
             ui_thread *t = model_thread(M.selected);
             if (!t) break;
-            yc_rkey dir = { RK_DIR, t->root, 0, "kept-dir" }, stk = { RK_STATS, 0, 0, NULL };   /* (a folder no view lists: the tree's root would be asked again at once) */
+            char spec[64];   /* RK_STATS for this key: its own computations (the root's watch computes other keys meanwhile: the folder made here) */
+            yc_snprintf(spec, sizeof spec, "%d\t%lld\t0\tkept-dir", RK_DIR, (long long)t->root);
+            yc_rkey dir = { RK_DIR, t->root, 0, "kept-dir" }, stk = { RK_STATS, 0, 0, spec };   /* (a folder no view lists: the tree's root would be asked again at once) */
             unsigned long computed_now = 0, kept_now = 0;
             bool stats = false;
             if (phase == 1 || phase == 4 || phase == 7) {   /* the core's counts, asked afresh */
                 const ui_res *st = ui_res_use(stk, YC_PRIO_VISIBLE);
                 const char *kl = st->state == RS_READY && st->blob ? strstr(st->blob, "kept\t") : NULL;
-                if (kl && sscanf(kl, "kept\t%*u\t%lu\t%*u\t%lu", &kept_now, &computed_now) == 2) stats = true;
+                const char *kc = st->state == RS_READY && st->blob ? strstr(st->blob, "\nkey\t") : NULL;
+                if (kl && kc && sscanf(kl, "kept\t%*u\t%lu", &kept_now) == 1 && sscanf(kc, "\nkey\t%lu", &computed_now) == 1) stats = true;
                 if (STILL_WAITING(!stats, at, 5)) break;
                 ui_res_forget(stk);
             }
@@ -12386,7 +12389,15 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 ui_res_forget(stk);
                 at = yc_now(); phase = 1; break;
             }
-            if (phase == 1) { c0 = computed_now; k0 = kept_now; ui_res_forget(dir); at = yc_now(); phase = 2; break; }
+            if (phase == 1) {   /* settled first: the folder made above has the key computed again by its watch (the file in it,
+                                 * 75 ms later, more under load) for a while; at most 10 s */
+                static double settle_from, settled_at;
+                static unsigned long seen = (unsigned long)-1;
+                if (!settle_from) settle_from = yc_now();
+                if (computed_now != seen) { seen = computed_now; settled_at = yc_now(); }
+                if (yc_now() - settled_at < 1.2 && yc_now() - settle_from < 10) { at = yc_now(); break; }
+                c0 = computed_now; k0 = kept_now; ui_res_forget(dir); at = yc_now(); phase = 2; break;
+            }
             if (phase == 2) {   /* asked again, a moment later: from what is kept */
                 if (yc_now() - at < 0.5) break;
                 ui_res_use(dir, YC_PRIO_VISIBLE);

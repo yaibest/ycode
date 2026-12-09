@@ -435,7 +435,8 @@ enum {
                           held (J58) \t asks \t answered (J57) \t made to wait for room (G46) \t agents at work now",
                           "syntaxes \t sets built \t languages from files \t files failed \t sets retired \t sets made to wait" (Y5),
                           "usage \t state \t files \t rounds \t batches \t records \t duplicates \t replays \t long lines skipped \t
-                          rewritten \t refused \t failures \t the last round (ms)", "quota \t asked \t failed \t profiles kept" (batch 13) */
+                          rewritten \t refused \t failures \t the last round (ms)", "quota \t asked \t failed \t profiles kept" (batch 13). Its path "kind \t id \t n \t path"
+                          (a key; tests): "key \t computations" of that key alone (the "kept" line's count is every key's) */
     RK_SYNTAXES,       /* Y4: <data>/syntaxes' files, as RK_THEMES ("name \t length \n bytes" each, length -1: too large; "more \t N \n"
                           past YC_SYN_FILES); the UI builds its language set from them (syntax/langfile.c) */
     RK_USAGE,          /* batch 13 (docs/design/product/usage.md Q6; core/usage/uquery.c has the path's parts and the answer):

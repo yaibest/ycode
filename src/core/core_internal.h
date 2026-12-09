@@ -743,6 +743,7 @@ void yc_wt_startup(void);
 void yc_wt_delete(yc_thread *t, bool force_branch);   /* CMD_DELETE_THREAD i1 1 (2: its branch too, its own commits with it), before the thread goes: its worktree deleted in steps (resumed after a crash) */
 bool yc_wt_deletable(const yc_thread *t);
 char *yc_wt_summary_extra(int64_t thread);
+char *yc_wt_paths_extra(void);          /* RK_REPOS's: the threads' worktree folders, a line each, at most YC_WT_PATHS_MAX (loop) */
 void yc_wt_missing(yc_thread *t);       /* its folder is not there any more: "missing" (recreate, or the project's folder) */   /* RK_WTSUMMARY's: "deletable \t base oid" (loop) */   /* ycode made it, it is there, no other thread uses it */               /* rows left being made by the last run: rolled back, their threads failed */
 void yc_wt_forget(yc_thread *t);        /* the thread goes: one being made is cancelled (and rolled back) */
 void yc_emit_worktree(yc_thread *t);
