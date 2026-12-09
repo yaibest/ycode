@@ -50,6 +50,8 @@ typedef void (*ui_comp_fn)(cui_ctx *ui, const ui_comp_ctx *c);
 
 组件里不再出现 `ui_layout_thread()`；它们要的差别都从 `o` 或者行为策略（下文）来。
 
+已做（L4，2026-12-09）：L1 之后组件的差别都已经从 `ui_lay()` 的字段来（会话列表的范围、对话标题的位置、编辑区收不收会话标签……），这些是行为，不另做成参数。`o` 只留给“同一个组件在同一个布局里出现两种样子”的情况，到用到时再加（工作台的项目头不带项目列表，B1；状态栏的 Dock 把手，D5）。`tools/check-deps.sh` 检查：除了布局自己的代码（`src/ui/layout/`）、选布局的地方（设置、命令面板的切换布局命令）和自测，谁都不许问“是哪个布局”（`ui_layout_thread`、`LAYOUT_IDE`、`LAYOUT_THREAD`、`PREF_LAYOUT`、`ui_lay()->id`）。
+
 ## 容器
 
 放在新的 `src/ui/layout/`（一个领域一个子目录）：`layout.h`（类型）、`split.c`、`stack.c`、`tabs_host.c`、`overlay.c`、`tree.c`（解释器）、`presets.c`（三个预设的数据和策略）。按规则更新 `ui_internal.h` 的文件表和 `CMakeLists.txt`。

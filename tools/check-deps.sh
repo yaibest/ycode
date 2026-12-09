@@ -81,4 +81,17 @@ while IFS= read -r hit; do
     status=1
 done < <(grep -rnE '(^|[^_a-z])snprintf\(' src --include='*.c' --include='*.m' --include='*.h' | grep -v '^src/base/util\.[ch]:')
 
+# Batch 14 (docs/design/product/layout-composition.md): a part of the window asks what the layout does (ui_lay()'s
+# fields, src/ui/layout/layout.h), never which layout it is; only the layouts' own code and what picks one (the
+# settings, the command palette's layout commands) name them
+LAYOUT_PICKERS=(src/ui/settings.c src/ui/settings.h src/ui/views/settingsview.c src/ui/views/picker.c)
+while IFS= read -r hit; do
+    file=${hit%%:*}
+    skip=0
+    for e in "${LAYOUT_PICKERS[@]}"; do [ "$file" = "$e" ] && skip=1; done
+    [ $skip = 1 ] && continue
+    echo "check-deps: $hit: asks which layout this is (ask ui_lay() what it does)"
+    status=1
+done < <(grep -rnE '\bui_layout_thread\b|\bLAYOUT_(IDE|THREAD)\b|\bPREF_LAYOUT\b|ui_lay\(\)->id\b' src/ui --include='*.c' --include='*.h' | grep -v '^src/ui/layout/\|^src/ui/test/' | grep -vE ':[0-9]+:\s*(/\*|\*)')
+
 exit $status
