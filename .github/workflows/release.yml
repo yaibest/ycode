@@ -1,0 +1,98 @@
+# A release: push a tag vX.Y.Z (the version in CMakeLists.txt, with changelog/X.Y.Z.en.md written). Builds the three
+# platforms' packages with the repository's own scripts (tools/package-*.sh), puts them on a GitHub release with their
+# SHA256SUMS and the changelog as its notes, then asks the website to build again (ycode-site, repository_dispatch).
+#
+# Secrets (all optional; without them the build is still made, unsigned):
+#   MACOS_CERT_P12, MACOS_CERT_PASSWORD, MACOS_SIGN_ID   Developer ID signing (tools/package-macos.sh's YCODE_SIGN_ID)
+#   APPLE_ID, APPLE_TEAM_ID, APPLE_APP_PASSWORD          notarization (a notarytool profile is made from them)
+#   SITE_DISPATCH_TOKEN                                  a token allowed to dispatch to the website's repository
+# Variables: SITE_REPO (owner/ycode-site)
+name: release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  macos:
+    runs-on: macos-14   # Apple Silicon
+    env:   # (secrets cannot be tested in a step's if: directly)
+      HAS_CERT: ${{ secrets.MACOS_CERT_P12 != '' }}
+      HAS_NOTARY: ${{ secrets.APPLE_ID != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Signing certificate
+        if: env.HAS_CERT == 'true'
+        env:
+          P12: ${{ secrets.MACOS_CERT_P12 }}
+          PW: ${{ secrets.MACOS_CERT_PASSWORD }}
+        run: |
+          echo "$P12" | base64 --decode > cert.p12
+          security create-keychain -p ci build.keychain && security default-keychain -s build.keychain
+          security unlock-keychain -p ci build.keychain
+          security import cert.p12 -k build.keychain -P "$PW" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k ci build.keychain
+          rm cert.p12
+      - name: Notary profile
+        if: env.HAS_NOTARY == 'true'
+        run: xcrun notarytool store-credentials ycode-ci --apple-id "${{ secrets.APPLE_ID }}" --team-id "${{ secrets.APPLE_TEAM_ID }}" --password "${{ secrets.APPLE_APP_PASSWORD }}"
+      - name: Package
+        env:
+          YCODE_SIGN_ID: ${{ secrets.MACOS_SIGN_ID }}
+          YCODE_NOTARY_PROFILE: ${{ env.HAS_NOTARY == 'true' && 'ycode-ci' || '' }}
+        run: tools/package-macos.sh --dmg
+      - uses: actions/upload-artifact@v4
+        with: { name: macos, path: build-release/ycode-*.dmg }
+
+  windows:
+    runs-on: ubuntu-24.04   # cross-built with MinGW-w64 and NSIS, as tools/package-windows.sh does on macOS and Linux
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y cmake mingw-w64 nsis
+      - run: tools/package-windows.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: "build-release-win/ycode-*-windows-x64*" }
+
+  linux:
+    strategy:
+      matrix:
+        include:
+          - { arch: x64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: tools/package-linux.sh --docker --arch ${{ matrix.arch }}   # glibc 2.28 (packaging/linux/Dockerfile)
+      - uses: actions/upload-artifact@v4
+        with: { name: linux-${{ matrix.arch }}, path: "build-linux-${{ matrix.arch }}/ycode*" }
+
+  release:
+    needs: [macos, windows, linux]
+    runs-on: ubuntu-24.04
+    env:
+      CAN_DISPATCH: ${{ secrets.SITE_DISPATCH_TOKEN != '' && vars.SITE_REPO != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: dist, merge-multiple: true }
+      - name: Checksums and notes
+        run: |
+          V="${GITHUB_REF_NAME#v}"
+          cd dist && sha256sum * > SHA256SUMS && cd ..
+          # the changelog without its front matter
+          awk 'f>=2 {print} /^---$/ {f++}' "changelog/$V.en.md" > notes.md
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V="${GITHUB_REF_NAME#v}"
+          PRE=""; case "$V" in 0.*) PRE="--prerelease" ;; esac
+          gh release create "$GITHUB_REF_NAME" dist/* --title "ycode $V" --notes-file notes.md $PRE
+      - name: Tell the website
+        if: env.CAN_DISPATCH == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.SITE_DISPATCH_TOKEN }}
+        run: gh api "repos/${{ vars.SITE_REPO }}/dispatches" -f event_type=ycode-release

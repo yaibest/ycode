@@ -1,0 +1,24 @@
+# Each push and pull request: the build, the unit tests and the layer checks on macOS and Linux. The self tests drive a
+# real window (tests/run.sh, 15-20 minutes) and are not run here.
+name: ci
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-14, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Linux dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y cmake libx11-dev   # (as packaging/linux/Dockerfile)
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DYCODE_ASAN=ON
+      - run: cmake --build build -j4
+      - run: build/ycode_unit
+      - run: tools/check-deps.sh
