@@ -130,6 +130,7 @@ void kit_tile_test(int *moving, int *asked);
 typedef struct kit_dock_opts { int _; float size, max_width; bool scroll; } kit_dock_opts;
 void kit_dock_begin(cui_ctx *ui, const char *id, const kit_dock_opts *o);
 bool kit_dock_tile(cui_ctx *ui, const kit_tile *t, const char *label);
+bool kit_dock_add(cui_ctx *ui, const char *label);   /* a "+" after the tiles (an outlined square, label its tooltip); true when clicked */
 void kit_dock_end(cui_ctx *ui);   /* self test: tiles prepared mid-animation, wakeups asked for, since the last call */
 
 /* a role's avatar (batch 8 J1): a circle in a badge color, an agent's mark or a first character on it */
@@ -269,14 +270,14 @@ void kit_loader_ex(cui_ctx *ui, int style, float size, const kit_loader_opts *o)
 #define kit_loader(ui, style, size, ...) kit_loader_ex((ui), (style), (size), &(kit_loader_opts){ ._ = 0, __VA_ARGS__ })
 float kit_loader_width(int style, float size);
 void kit_paint_loader(cui_ctx *ui, cui_rect r, int style, cui_color c, double now);
-/* the running glow (loaders.c): a comet of light in the accent running round what is built inside, over its
+/* the running glow (loaders.c): a band of light going slowly round what is built inside, over its
  * border (radius: its corners), the pointer going through to it; k 0..1 its strength (eased by the caller, 0 none) */
 void kit_glow_begin(cui_ctx *ui);
 void kit_glow_end(cui_ctx *ui, const char *id, float k, float radius);
 int kit_glow_test_full(void);   /* self test: frames drawn at full strength so far */
 /* the same light painted on a rounded rectangle's outline, in a paint callback (a project tile running): k its strength,
- * line_w the light's line, halo_w its halo's width, t the clock in seconds, period a round's seconds (0: 2.4) */
-typedef struct kit_glow_look { float k, line_w, halo_w, period; double t; } kit_glow_look;
+ * t the clock in seconds, speed points a second round it (0: 140), reach how far the lit stretch goes (0: 70) */
+typedef struct kit_glow_look { float k, speed, reach; double t; } kit_glow_look;
 void kit_glow_paint(cui_ctx *ui, cui_rect r, float radius, const kit_glow_look *look);
 #define kit_glow(ui, id, k, radius) for (int kit__gl = (kit_glow_begin(ui), 1); kit__gl; kit__gl = 0, kit_glow_end((ui), (id), (k), (radius)))
 void kit_alert(cui_ctx *ui, const char *title, const char *description, int tone);   /* a boxed message (description NULL none); tone KIT_TONE_WARNING, _ERROR (with its mark) or another (neutral) */

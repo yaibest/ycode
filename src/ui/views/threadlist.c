@@ -22,6 +22,7 @@
 #include <time.h>
 
 #define THREADS_SHOWN 5         /* a project's rows before "Show N more" */
+#define FLAT_ROWS_MOST 60       /* threads_flat: rows shown at most however high the list is dragged, then "N more" */
 #define WAIT_ROW 44.0f          /* a waiting thread's row: its title, and the request under it */
 #define NAME_FADE 20.0f
 #define SPIN_SPEED 1.25f
@@ -728,7 +729,8 @@ static bool icontains(const char *s, const char *q) {
 }
 
 /* the rows of a project's group: its newest THREADS_SHOWN, and the selected one */
-static bool shown_in_group(int rank, const ui_thread *t) { return rank < THREADS_SHOWN || M.selected == t->id; }
+static int group_rows = THREADS_SHOWN;   /* this frame's: THREADS_SHOWN, or as many as fit (ui_layout.threads_flat) */
+static bool shown_in_group(int rank, const ui_thread *t) { return rank < group_rows || M.selected == t->id; }
 
 static bool in_group(const ui_project *pr, const ui_thread *t) { return t->project == pr->id && !t->driven && !set_apart(t); }
 
@@ -832,11 +834,12 @@ static void project_group(cui_ctx *ui, ui_project *pr, time_t now) {
         else { rows += shown_in_group(count++, M.threads[i]); running |= row_running(M.threads[i]); }
     }
     cui_push_id_int(ui, (int)pr->id);
-    float fold = project_head(ui, pr, count, running);
+    bool flat = ui_lay()->threads_flat;
+    float fold = flat ? 1 : project_head(ui, pr, count, running);   /* flat: no header, always open */
     bool more = count > rows;
     bool empty = !count && !apart && !sent;   /* "No threads yet": not when its threads are pinned, snoozed or archived */
     float full = (float)(rows + more + empty + sent + senders) * UI_TREE_ROW;
-    if (kit_fold_begin(ui, fold, !pr->collapsed, full)) {
+    if (kit_fold_begin(ui, fold, flat || !pr->collapsed, full)) {
         int rank = 0;
         for (int i = 0; i < M.nthreads; i++) {   /* newest first */
             ui_thread *t = M.threads[i];
@@ -966,7 +969,15 @@ static int content_hits(cui_ctx *ui, time_t now) {
 void ui_thread_list(cui_ctx *ui) {
     time_t now = time(NULL);
     heads_running = 0;
-    if (M.nthreads > 0)
+    bool flat = ui_lay()->threads_flat;
+    group_rows = THREADS_SHOWN;
+    if (flat) {   /* as many as the list's height (last frame's) fits, less one for "N more"; it grows as that is dragged */
+        cui_scroll_info si = cui_scroll_get(ui, "threads");
+        int fit = si.view_h > 0 ? (int)(si.view_h / UI_TREE_ROW) - 1 : THREADS_SHOWN;
+        group_rows = fit < 1 ? 1 : fit > FLAT_ROWS_MOST ? FLAT_ROWS_MOST : fit;
+        query[0] = 0;   /* (no field to clear it from) */
+    }
+    if (M.nthreads > 0 && !flat)
         cui_box(ui, .width = CUI_FILL, .pad_x = 10, .pad_bottom = 6) {
             kit_search_field(ui, "thread-search", query, sizeof query, TR(threads_search), false, NULL);
         }

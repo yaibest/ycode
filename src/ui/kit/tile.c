@@ -67,14 +67,14 @@ void kit_tile_paint(cui_ctx *ui, const kit_tile *t, cui_rect r) {
         rc.a = (uint8_t)(rc.a * 0.6f * (1 - t->fx_t));
         cui_draw_arc(ui, c, d / 2 + d * 0.3f * t->fx_t, 0, 2 * PI, 2, rc);
     }
-    /* the current project: a ring round it; close in on small tiles (the Dock's 24 sit 4 apart). Running: a comet of light
-     * in the accent going round the same rounded outline (the composer's glow), over the ring when both */
+    /* the current project: a ring round it; close in on small tiles (the Dock's 24 sit 4 apart). Running: a band of light
+     * going slowly round the same rounded outline (the composer's glow), over the ring when both */
     float o = d >= 30 ? 3.5f : 1.5f;
     cui_rect around = { box.x - o, box.y - o, d + 2 * o, d + 2 * o };
     if (t->active) cui_draw_rect_border(ui, around, CUI_CORNERS(rad + o), (cui_color){ 0 }, ui_c(p->text), d >= 30 ? 1.5f : 1.2f);
     if (t->state == TILE_RUNNING) {
         float k = t->fx == TILE_FX_RING_IN ? t->fx_t : 1;
-        kit_glow_paint(ui, around, rad + o, &(kit_glow_look){ .k = k, .line_w = 1.6f, .halo_w = 7.0f, .period = 1.8f, .t = t->clock });
+        kit_glow_paint(ui, around, rad + o, &(kit_glow_look){ .k = k, .speed = 30.0f, .reach = 16.0f, .t = t->clock });
     }
     if (t->has_picture) cui_draw_image(ui, t->picture, box, (cui_rect){ 0, 0, 1, 1 }, CUI_CORNERS(rad), (cui_color){ 255, 255, 255, 255 });
     else cui_draw_rect(ui, box, CUI_CORNERS(rad), ui_c(bc->bg));

@@ -400,4 +400,17 @@ bool kit_dock_tile(cui_ctx *ui, const kit_tile *t, const char *label) {
     return cui_dock_item_ex(ui, NULL, label, &(cui_dock_item_opts){ .paint = paint_dock_tile, .paint_data = t, .paint_size = sizeof *t });
 }
 
+static void paint_dock_add(cui_ctx *ui, cui_rect r, void *user) {
+    (void)user;
+    const yc_palette *p = ui_pal();
+    float d = fminf(r.w, r.h);
+    cui_rect box = { r.x + (r.w - d) / 2, r.y + (r.h - d) / 2, d, d };
+    cui_draw_rect_border(ui, box, CUI_CORNERS(d * 0.28f), (cui_color){ 0 }, ui_c(p->separator), 1.5f);   /* (a tile's corners) */
+    cui_draw_icon(ui, CUI_ICON_PLUS, box, d * 0.45f, ui_c(p->text_muted));
+}
+
+bool kit_dock_add(cui_ctx *ui, const char *label) {
+    return cui_dock_item_ex(ui, NULL, label, &(cui_dock_item_opts){ .paint = paint_dock_add });
+}
+
 void kit_dock_end(cui_ctx *ui) { cui_dock_end(ui); }

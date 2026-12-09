@@ -44,8 +44,8 @@ static bool test_project_menu;   /* self test: open the menu as a click on the b
 void ui_sidebar_test_project_menu(void) { test_project_menu = true; }
 
 static void project_items(cui_ctx *ui, ui_project *cur) {
-    /* the projects to switch to (A); the workbench switches them in its Dock, so its menu has none */
-    for (int i = 0; i < M.nprojects && ui_lay()->project_list; i++) {
+    /* the projects to switch to */
+    for (int i = 0; i < M.nprojects; i++) {
         ui_project *pr = &M.projects[i];
         int busy = 0;
         for (int k = 0; k < M.nthreads; k++) busy += M.threads[k]->project == pr->id && ui_thread_busy(M.threads[k]);
@@ -61,7 +61,7 @@ static void project_items(cui_ctx *ui, ui_project *cur) {
             cui_popover_close(ui, "project-menu");
         }
     }
-    if (M.nprojects && ui_lay()->project_list) kit_menu_separator(ui);
+    if (M.nprojects) kit_menu_separator(ui);
     if (kit_menu_item(ui, TR(sidebar_add_project), .icon = CUI_ICON_FOLDER_OPEN)) { cui_popover_close(ui, "project-menu"); ui_add_project(); }
     if (kit_menu_item(ui, TR(sidebar_new_bot), .icon = CUI_ICON_SPARKLES)) { cui_popover_close(ui, "project-menu"); ui_new_bot(); }
     if (cur && cur->bot && kit_menu_item(ui, TR(sidebar_bot_automations), .icon = CUI_ICON_CLOCK)) { cui_popover_close(ui, "project-menu"); ui_bot_automations(cur->bot); }
@@ -122,7 +122,7 @@ int ui_badge_color(const ui_project *pr) {
 void ui_aside_context(cui_ctx *ui) {   /* A's sidebar's first row: the project button, the view's tools */
     ui_project *cur = current_project();
     cui_row(ui, .width = CUI_FILL, .height = CUI_PX(UI_SIDEBAR_HEADER), .align = CUI_ALIGN_CENTER, .pad_left = 8, .pad_right = 8, .gap = UI_BUTTON_GAP) {
-        project_button(ui, cur);
+        if (ui_lay()->project_list) project_button(ui, cur);   /* (the workbench: none, its Dock has the projects) */
         cui_box(ui, .width = CUI_FILL) {}
         int64_t t = model_current_root();   /* the views' folder: the selected thread's, else the project's */
         if (M.sidebar_view == VIEW_FILES) {

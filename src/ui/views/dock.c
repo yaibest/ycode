@@ -300,6 +300,7 @@ static struct {
     cui_rect card_anchor;      /* the card's tile, as laid out (it grows) */
     bool was_open;             /* the Dock open last frame */
     bool close;                /* shut it (asked from inside it) */
+    bool add;                  /* "+" clicked: add a project once it is shut */
     bool card_seen;            /* self test: its card open, as its build saw it */
 } B;
 
@@ -391,7 +392,7 @@ void ui_dock_bottom(cui_ctx *ui, cui_rect bar) {
         double t0 = yc_now();
         B.dock_r = cui_get_rect(ui, cui_make_id(ui, "dock"));   /* (as laid out last frame) */
         B.dock_w = B.dock_r.w;
-        bool shut = false;   /* a tile clicked, a thread in the card picked: the Dock goes */
+        bool shut = false, add = false;   /* a tile clicked, a thread in the card picked, "+": the Dock goes */
         if (!B.was_open) { cui_popover_close(ui, "dock-bottom-card"); B.hot = 0; }   /* just opened: no card left over */
         kit_dock_begin(ui, "dock", &(kit_dock_opts){ .max_width = vw - 32 - 8, .scroll = true });
         int64_t hid = 0;
@@ -406,6 +407,7 @@ void ui_dock_bottom(cui_ctx *ui, cui_rect bar) {
             cui_pop_id(ui);
             B.tiles++;
         }
+        if (kit_dock_add(ui, TR(sidebar_add_project))) { shut = true; add = true; }   /* a project added: after the Dock goes */
         kit_dock_end(ui);
         /* the hover card over a tile, as the rail's: after resting on it, from one to the next at once while it is open;
          * the pointer on the card keeps it, and the Dock (a popover opened from it) */
@@ -422,10 +424,12 @@ void ui_dock_bottom(cui_ctx *ui, cui_rect bar) {
             if (cp && card_body(ui, cp)) shut = true;
         }
         if (shut) { cui_popover_close(ui, "dock-bottom-card"); B.close = true; }
+        if (add) B.add = true;
         double ms = (yc_now() - t0) * 1000;
         if (ms > B.build_ms) B.build_ms = ms;
     }
     if (B.close) { cui_popover_close(ui, "dock-bottom"); B.close = false; B.opened = false; }   /* (in the scope it was opened in) */
+    if (B.add) { B.add = false; ui_add_project(); }   /* (the folder picker: once the Dock is shut) */
     B.was_open = B.opened;
 }
 

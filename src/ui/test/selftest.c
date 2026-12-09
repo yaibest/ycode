@@ -8786,8 +8786,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             /* batch 14 B1, the workbench (docs/design/product/layout-bench.md): A's sidebar with its view switch, the page
              * alone (shot bench-page); a file opened from the tree: the editor beside the page (bench-file); its last tab
              * closed: the panel closes; the sidebar hidden (bench-nosidebar); C and back: as it was. Its sidebar: the Bots,
-             * the threads, then the project's row and the files (order); the edge under the threads dragged 40 down:
-             * the threads that much higher (drag) */
+             * the threads, then the project's row and the files (order); the edge under the threads dragged 20 up:
+             * the threads that much lower (drag; a 600 high window has no room for them to grow) */
             static int phase, page, file, closed, views, back, floats = -1, order, drag;
             static float h0, gx, gy;
             static int64_t first;
@@ -8814,7 +8814,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             case 12: {   /* the sidebar's order, then a press on the edge under the threads */
                 cui_rect bots = cui_get_rect(ui, cui_make_id(ui, "bots-head")), th = cui_get_rect(ui, cui_make_id(ui, "threads-head"));
-                cui_rect grip = cui_get_rect(ui, cui_make_id(ui, "bench-threads-grip")), proj = cui_get_rect(ui, cui_make_id(ui, "project"));
+                cui_rect grip = cui_get_rect(ui, cui_make_id(ui, "bench-threads-grip")), proj = cui_get_rect(ui, cui_make_id(ui, "refresh"));   /* (the files' row: no project button here) */
                 order = bots.h > 0 && th.h > 0 && grip.h > 0 && proj.h > 0 && bots.y < th.y && th.y < grip.y && grip.y < proj.y;
                 if (!order) fprintf(stderr, "selftest: layoutbench order bots=%.0f threads=%.0f grip=%.0f project=%.0f\n", bots.y, th.y, grip.y, proj.y);
                 h0 = ui_sidebar_test_threads_height();
@@ -8823,12 +8823,12 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 phase = 13; break;
             }
             case 13: cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); phase = 14; break;
-            case 14: cui_input_mouse_move(ui, gx, gy + 20); phase = 15; break;
-            case 15: cui_input_mouse_move(ui, gx, gy + 40); phase = 16; break;
+            case 14: cui_input_mouse_move(ui, gx, gy - 10); phase = 15; break;
+            case 15: cui_input_mouse_move(ui, gx, gy - 20); phase = 16; break;
             case 16: cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false); phase = 17; break;
             case 17: {
                 float h1 = ui_sidebar_test_threads_height();
-                drag = fabsf(h1 - h0 - 40) < 2 && fabsf(M.bench_threads_height - h1) < 2;
+                drag = fabsf(h0 - 20 - h1) < 2 && fabsf(M.bench_threads_height - h1) < 2;
                 if (!drag) fprintf(stderr, "selftest: layoutbench drag h0=%.0f h1=%.0f saved=%.0f\n", h0, h1, M.bench_threads_height);
                 M.bench_threads_height = 0;
                 phase = 11; break;
