@@ -10,4 +10,16 @@ void selftest_frame(cui_ctx *ui, cui_app *app);   /* before view_frame */
 void selftest_after(cui_ctx *ui, cui_app *app);   /* after the frame is presented */
 void selftest_raised(const char *args);            /* main.c: EV_RAISE came (a second launch), with its arguments */
 char *selftest_pick_allow(const char *options_json);   /* a permission request's option that allows once (malloc'd) */
+void selftest_shot(const char *name);              /* a screenshot after this frame, to YCODE_SHOT_DIR/<name>.png */
+/* scenes.c: YCODE_SCENE, the website's scenes, run instead of the self test's steps */
+bool ui_scene_enabled(void);
+void ui_scene_frame(cui_ctx *ui, cui_app *app);
+/* record.c: YCODE_RECORD, every frame written for a video (the website's) */
+bool ui_record_enabled(void);
+float ui_record_dt(void);                          /* the window's fixed step (cui_app_desc.fixed_dt), 0 when not recording */
+void ui_record_set(bool on);                       /* a scene starts or pauses it (YCODE_RECORD_WAIT starts paused) */
+long ui_record_frames(void);
+void ui_record_frame_begin(cui_ctx *ui);           /* before the frame is built */
+void ui_record_frame(cui_ctx *ui, cui_app *app);   /* after it is presented */
+void ui_record_end(void);
 #endif

@@ -1,0 +1,89 @@
+{
+  "_": "The mock Claude's scripted turns for the website's scenes (tests/mock_claude.py, MOCK_CLAUDE_SCRIPTS). A text is {zh, en}; tools/site/demo-env.sh writes the one language's file. match: what the scene's message contains.",
+  "scripts": [
+    {
+      "id": "coupon",
+      "match": { "zh": "优惠码", "en": "coupon code" },
+      "steps": [
+        { "think": { "zh": "先看结账页现在怎么算总价，再决定优惠码放在哪一层：校验走现有的 /api/coupons，金额计算最好和 useTotal 放在一起，方便测试。", "en": "First see how the checkout page computes the total, then decide where the coupon belongs: validation goes through the existing /api/coupons, and the arithmetic should sit next to useTotal so it is easy to test." } },
+        { "say": { "zh": "先看一下结账页的结构。", "en": "Let me look at the checkout page first." }, "cps": 60 },
+        { "tool": "Read", "input": { "file_path": "src/checkout/Summary.tsx" }, "secs": 0.6, "result": "import { useTotal } from \"./useTotal\";\n\nexport function Summary({ cart }: { cart: Cart }) {\n  const total = useTotal(cart);\n  return <Total value={total} />;\n}" },
+        { "tool": "Grep", "input": { "pattern": "/api/coupons", "path": "src" }, "secs": 0.5, "result": "src/api/client.ts:42:  coupons: (code: string) => get(`/api/coupons/${code}`)," },
+        { "tool": "Write", "input": { "file_path": "src/checkout/useCoupon.ts" }, "secs": 0.7, "write": { "path": "src/checkout/useCoupon.ts", "content": "import { useEffect, useState } from \"react\";\nimport { api } from \"../api/client\";\n\nexport type Coupon = { code: string; percent: number } | null;\n\nexport function useCoupon(code: string) {\n  const [coupon, setCoupon] = useState<Coupon>(null);\n  const [error, setError] = useState<string | null>(null);\n  useEffect(() => {\n    if (!code) { setCoupon(null); setError(null); return; }\n    api.coupons(code).then(setCoupon, (e) => setError(e.message));\n  }, [code]);\n  return { coupon, error };\n}\n\nexport function applied(total: number, coupon: Coupon) {\n  return coupon ? Math.round(total * (100 - coupon.percent)) / 100 : total;\n}\n" }, "result": "File created" },
+        { "tool": "Edit", "input": { "file_path": "src/checkout/Summary.tsx" }, "secs": 0.7, "edit": { "path": "src/checkout/Summary.tsx", "old": "  const total = useTotal(cart);\n  return <Total value={total} />;", "new": "  const total = useTotal(cart);\n  const [code, setCode] = useState(\"\");\n  const { coupon, error } = useCoupon(code);\n  return (\n    <>\n      <CouponInput onApply={setCode} error={error} />\n      <Total value={applied(total, coupon)} />\n    </>\n  );" }, "result": "The file was updated" },
+        { "tool": "Write", "input": { "file_path": "src/checkout/coupon.test.ts" }, "secs": 0.6, "write": { "path": "src/checkout/coupon.test.ts", "content": "import { describe, expect, it } from \"vitest\";\nimport { applied } from \"./useCoupon\";\n\ndescribe(\"applied\", () => {\n  it(\"takes 10% off\", () => expect(applied(100, { code: \"TEN\", percent: 10 })).toBe(90));\n  it(\"leaves the total without a coupon\", () => expect(applied(42, null)).toBe(42));\n  it(\"rounds to cents\", () => expect(applied(9.99, { code: \"X\", percent: 15 })).toBe(8.49));\n});\n" }, "result": "File created" },
+        { "tool": "Bash", "input": { "command": "npm test -- coupon", "description": { "zh": "运行优惠码的测试", "en": "Run the coupon tests" } }, "ask": true, "secs": 1.2, "result": " ✓ src/checkout/coupon.test.ts (3 tests) 4ms\n\n Test Files  1 passed (1)\n      Tests  3 passed (3)" },
+        { "say": { "zh": "加好了，3 个测试都通过。\n\n- `useCoupon`：输入优惠码后调用现有的 `/api/coupons` 校验，失败时把原因交给输入框显示。\n- `applied`：按折扣算出新的总价，四舍五入到分；没有优惠码时原样返回。\n- 结账页：在总价上方加了 `CouponInput`，总价改用 `applied(total, coupon)`。\n\n没有改动 `useTotal`，原来的测试不受影响。", "en": "Done, and the 3 tests pass.\n\n- `useCoupon` checks the code with the existing `/api/coupons` and hands any error to the input to show.\n- `applied` works out the discounted total, rounded to cents; with no coupon it returns the total unchanged.\n- The checkout page shows a `CouponInput` above the total, which now uses `applied(total, coupon)`.\n\n`useTotal` is untouched, so the existing tests are not affected." }, "cps": 110 },
+        { "usage": { "input": 48200, "output": 2650 } }
+      ]
+    },
+    {
+      "id": "running",
+      "match": { "zh": "重构购物车", "en": "Refactor the cart" },
+      "steps": [
+        { "think": { "zh": "购物车的状态现在散在三个组件里，先把它们收进一个 store，再一个个改调用的地方。", "en": "The cart's state is spread over three components; gather it into one store first, then move the callers over one by one." }, "cps": 80 },
+        { "tool": "Grep", "input": { "pattern": "useState<CartItem", "path": "src" }, "secs": 3, "result": "src/cart/List.tsx:12\nsrc/cart/Badge.tsx:8\nsrc/checkout/Summary.tsx:4" },
+        { "say": { "zh": "找到三处各自维护购物车状态的地方，开始逐个迁移到统一的 store……\n\n先从 `List.tsx` 开始：它既读又写，改完之后另外两处只需要读。", "en": "Three places keep their own cart state. Moving them to one store, one at a time...\n\nStarting with `List.tsx`: it reads and writes, so once it is done the other two only read." }, "cps": 14 },
+        { "tool": "Read", "input": { "file_path": "src/cart/List.tsx" }, "secs": 20, "result": "" },
+        { "say": { "zh": "继续……", "en": "Going on..." }, "cps": 4 },
+        { "sleep": 600 }
+      ]
+    },
+    {
+      "id": "waiting",
+      "match": { "zh": "发布 0.4", "en": "Release 0.4" },
+      "steps": [
+        { "think": { "zh": "版本号已经改好，先空跑一次发布，确认打包内容。", "en": "The version is bumped; a dry run of the release first, to check what goes into the package." } },
+        { "say": { "zh": "版本号改成 0.4.0 了，接下来空跑一次发布。", "en": "Bumped the version to 0.4.0. Next, a dry run of the release." }, "cps": 70 },
+        { "tool": "Bash", "input": { "command": "cargo publish --dry-run", "description": { "zh": "空跑发布，检查打包内容", "en": "Dry-run the release to check the package" } }, "ask": true, "secs": 1, "result": "Packaged 14 files, 38.2KiB (11.0KiB compressed)\nUploading tern v0.4.0\nwarning: aborting upload due to dry run" },
+        { "say": { "zh": "空跑通过：14 个文件。", "en": "The dry run passes: 14 files." } }
+      ]
+    },
+    {
+      "id": "error",
+      "match": { "zh": "压测", "en": "Load-test" },
+      "steps": [
+        { "think": { "zh": "用 hey 对 /healthz 打 30 秒，看 p99。", "en": "Run hey against /healthz for 30 seconds and look at p99." } },
+        { "tool": "Bash", "input": { "command": "hey -z 30s http://localhost:8080/healthz" }, "secs": 1.5, "result": "Summary:\n  Requests/sec: 18342.7\n  99% in 4.1 ms" },
+        { "fail": "API Error: 529 {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}" }
+      ]
+    },
+    {
+      "id": "review",
+      "match": { "zh": "类型标注", "en": "type hints" },
+      "steps": [
+        { "tool": "Read", "input": { "file_path": "quill/render.py" }, "secs": 0.4, "result": "" },
+        { "tool": "Edit", "input": { "file_path": "quill/render.py" }, "secs": 0.5, "edit": { "path": "quill/render.py", "old": "    def render(self) -> str:\n        return f\"<h1>{self.title}</h1>\\n{self.body}\"", "new": "    def render(self, *, level: int = 1) -> str:\n        \"\"\"The page as HTML, its title at the heading level given.\"\"\"\n        return f\"<h{level}>{self.title}</h{level}>\\n{self.body}\"" }, "result": "The file was updated" },
+        { "say": { "zh": "给 `render` 加了标题级别参数和文档字符串，类型都标好了。", "en": "Added a heading level to `render`, with a docstring; the types are all annotated." } }
+      ]
+    },
+    {
+      "id": "standup",
+      "match": { "zh": "站会", "en": "standup" },
+      "steps": [
+        { "think": { "zh": "看一下各项目昨天的提交、没合并的分支和 CI。", "en": "A look at yesterday's commits, unmerged branches and CI in each project." } },
+        { "tool": "Bash", "input": { "command": "git -C ~/code log --since=yesterday --oneline --all", "description": { "zh": "各项目昨天的提交", "en": "Yesterday's commits in each project" } }, "secs": 0.8, "result": "acme-shop  4 commits\ntern       2 commits\natlas-api  1 commit" },
+        { "say": { "zh": "**昨天**\n\n- **acme-shop**：结账页加了优惠码，3 个新测试通过；购物车状态的重构还在进行。\n- **tern**：0.4 已经空跑发布，等人确认。\n- **atlas-api**：压测时 agent 报了过载错误，需要重跑。\n\n**要注意**\n\n- `ycode/pnpm-145` 分支还没合并回主分支。\n- quill 的改动等人验收。", "en": "**Yesterday**\n\n- **acme-shop**: the coupon field landed at checkout with 3 new tests passing; the cart state refactor is still going.\n- **tern**: 0.4 passed a release dry run and waits for a go-ahead.\n- **atlas-api**: the load test stopped on an overloaded error and needs a rerun.\n\n**Watch**\n\n- The `ycode/pnpm-145` branch is not merged back yet.\n- quill's change waits for review." }, "cps": 120 }
+      ]
+    },
+    {
+      "id": "annotate",
+      "match": { "zh": "先判断一下", "en": "check it first" },
+      "steps": [
+        { "say": { "zh": "好的，空的优惠码直接跳过请求。", "en": "Right: an empty code skips the request." }, "cps": 70 },
+        { "tool": "Edit", "input": { "file_path": "src/checkout/useCoupon.ts" }, "secs": 0.6, "edit": { "path": "src/checkout/useCoupon.ts", "old": "    if (!code) { setCoupon(null); setError(null); return; }", "new": "    const trimmed = code.trim();\n    if (!trimmed) { setCoupon(null); setError(null); return; }   // nothing typed: no request" }, "result": "The file was updated" },
+        { "say": { "zh": "改好了：去掉首尾空格后为空就不发请求，也清掉之前的结果和错误。", "en": "Done: after trimming, an empty code sends no request and clears the last result and error." }, "cps": 90 }
+      ]
+    },
+    {
+      "id": "pnpm",
+      "match": { "zh": "迁移到 pnpm", "en": "Move to pnpm" },
+      "steps": [
+        { "think": { "zh": "在独立的工作树里做，改完再带回主分支。", "en": "Working in its own worktree; the changes go back to the branch when done." } },
+        { "tool": "Bash", "input": { "command": "rm -f package-lock.json && pnpm import", "description": { "zh": "从 npm 的锁文件生成 pnpm 的", "en": "Make pnpm's lockfile from npm's" } }, "secs": 1.2, "result": "Progress: resolved 412, reused 398, downloaded 14, added 0, done" },
+        { "tool": "Write", "input": { "file_path": "pnpm-workspace.yaml" }, "secs": 0.5, "write": { "path": "pnpm-workspace.yaml", "content": "packages:\n  - \".\"\n" }, "result": "File created" },
+        { "say": { "zh": "迁移好了：锁文件换成 `pnpm-lock.yaml`，脚本不用改。", "en": "Moved over: the lockfile is now `pnpm-lock.yaml`, and the scripts need no change." } }
+      ]
+    }
+  ]
+}

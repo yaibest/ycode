@@ -163,7 +163,8 @@ int main(int argc, char **argv) {
                                                    /* the platform's GPU renderer (Metal on macOS); CUI_RENDERER=opengl|software overrides */
                                                    .renderer = getenv("CUI_RENDERER") ? CUI_RENDERER_AUTO : CUI_RENDERER_GPU,
                                                    /* self tests run without a window on screen (YCODE_SELFTEST_SHOW=1 shows it) */
-                                                   .hidden = selftest_enabled() && !getenv("YCODE_SELFTEST_SHOW") });
+                                                   .hidden = selftest_enabled() && !getenv("YCODE_SELFTEST_SHOW"),
+                                                   .fixed_dt = ui_record_dt() });   /* YCODE_RECORD: a fixed step a frame */
     yc_core_settle();   /* a core started for this window came up while it was made, or the core runs in process */
     if (!app) { yc_core_stop(); return 1; }
     bool timing = getenv("YCODE_BENCH") && !strcmp(getenv("YCODE_BENCH"), "start");   /* where the start goes */
@@ -205,6 +206,7 @@ int main(int argc, char **argv) {
         ui_res_use(ui_rkey(RK_AGENTS, 0), YC_PRIO_BACKGROUND);   /* the catalog: the whole window uses it */
         ui_themes_frame(ui);   /* S6: the user's themes, the ones chosen applied */
         ui_syntaxes_frame();   /* Y4: the user's language files, a new set swapped in */
+        ui_record_frame_begin(ui);
         if (!restore) selftest_frame(ui, app);   /* the restart is measured alone, the steps would change the window */
         if (open_settings) { ui_settings_open(-1); open_settings = false; }
         if (M.raise) {   /* a second launch: this window to the front, what it was started for done here */
@@ -223,12 +225,14 @@ int main(int argc, char **argv) {
         if (res_due >= 0) cui_request_wakeup(ui, (float)res_due + 0.01f);
         ui_session_frame(ui);
         selftest_after(ui, app);
+        ui_record_frame(ui, app);
         if (M.quit_all || M.core_bye) cui_app_quit(app);   /* "Quit completely": the core told after the loop; EV_BYE: it is ending */
         ui_bench_frame_done(yc_now() - frame_t0);
         if (yc_now() - frame_t0 > slowest_frame) slowest_frame = yc_now() - frame_t0;
         if (first && timing) fprintf(stderr, "bench: start-frame %.0f ms\nbench: start %.0f ms\n", (yc_now() - frame_t0) * 1000, (yc_now() - started) * 1000);
         first = false;
     }
+    ui_record_end();
     for (yc_msg *m = pending, *n; m; m = n) { n = m->next; yc_msg_free(m); }   /* left over at quit */
     pending = pending_tail = NULL;
     ui_session_flush();

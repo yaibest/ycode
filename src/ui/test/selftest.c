@@ -197,6 +197,7 @@ static bool has_info_note(const ui_thread *w, const char *id) {
 }
 
 static void shot(const char *name) { S.shot_pending = true; yc_snprintf(S.shot_name, sizeof S.shot_name, "%s", name); }
+void selftest_shot(const char *name) { shot(name); }
 
 static void finish(int code) {
     ui_font_stats fs;
@@ -290,6 +291,7 @@ static void gallery_frame(cui_ctx *ui) {
 
 void selftest_frame(cui_ctx *ui, cui_app *app) {
     if (!selftest_enabled()) return;
+    if (ui_scene_enabled()) { ui_scene_frame(ui, app); return; }   /* the website's scenes instead of the steps */
     cui_request_wakeup(ui, 0.1f);
     if (gallery.on) gallery_frame(ui);
     if (getenv("YCODE_SELFTEST_STARTFRAMES")) {   /* a shot of each of the first frames: what shows while the data comes */

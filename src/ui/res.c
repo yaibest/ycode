@@ -1,5 +1,6 @@
 /* The UI's copies of resources (res.h). A few dozen keys: a list, scanned. */
 #include "ui/res.h"
+#include <stdio.h>
 #include "base/util.h"
 #include "ui/lang/tr.h"
 #include <stdlib.h>
@@ -410,6 +411,21 @@ void ui_res_hello(void) {
     m->i2 = ui_res_hello_pid;
     m->s2 = yc_strdup("local");   /* this computer's window: its state is kept as "window" (core/clients.c) */
     if (send_fn) send_fn(m); else yc_msg_free(m);
+}
+
+/* the keys the last frame used that wait for data (none yet, or asked again and not answered): a scene's shot waits
+ * for 0 (src/ui/test/scenes.c), so nothing in it is a placeholder. A walk of the slots: a test's, not every frame's */
+int ui_res_pending(bool tell) {
+    int n = 0;
+    for (int i = 0; i < RES_SLOTS; i++) {
+        ui_res *r = slots[i];
+        if (!r || r == &tomb || r->used_frame + 1 < frame) continue;
+        if (r->state == RS_LOADING || (r->state == RS_IDLE && r->subscribed) || r->asked_at > 0) {
+            n++;
+            if (tell) fprintf(stderr, "res: waiting kind=%d id=%lld path=%s state=%d asked=%d\n", r->key.kind, (long long)r->key.id, r->key.path ? r->key.path : "-", r->state, r->asked_at > 0);
+        }
+    }
+    return n;
 }
 
 void ui_res_get_stats(ui_res_stats *out) {

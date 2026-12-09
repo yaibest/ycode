@@ -92,7 +92,8 @@
  *     split.c     two parts, one sized (split.h): open, close, maximize, cover, the divider dragged; the sidebar,
  *                 the terminal, C's page and panel and drawer, the bot page's panel
  *     stack.c     a column's sections (stack.h): A's folding headers, C's title headers; own, rest or dragged height
- *   test/         selftest.c (YCODE_SELFTEST*), bench.c (YCODE_BENCH)
+ *   test/         selftest.c (YCODE_SELFTEST*), bench.c (YCODE_BENCH), record.c (YCODE_RECORD: frames for a video),
+ *                 scenes.c (YCODE_SCENE: the website's scenes)
  *
  * Every part reads the read model (M) and acts only through actions.c. ui/ never includes
  * core/: it reaches the core through proto/ (msg.h, link.h) only (tools/check-deps.sh). */

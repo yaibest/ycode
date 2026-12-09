@@ -96,6 +96,7 @@ typedef struct { int keys, keys_peak, subscribed; size_t cached_bytes; unsigned 
                  yc_hist first, refresh; unsigned long olds; } ui_res_stats;   /* olds: the core's kept results come old (V6) */   /* decode_max: the longest decode on the UI thread (s). V3: data asked for to its answer, with
                                                             * nothing shown meanwhile (first: placeholders) or the old copy shown (refresh) */
 void ui_res_get_stats(ui_res_stats *out);
+int ui_res_pending(bool tell);            /* keys the last frame used still waiting for data (a scene's shot waits for 0); tell: each to stderr */
 /* where commands go: main.c gives yc_core_send, tests their own (the time comes with ui_res_frame_end) */
 void ui_res_hooks(void (*send)(yc_msg *m));
 void ui_res_test_reset(void);

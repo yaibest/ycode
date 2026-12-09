@@ -93,6 +93,10 @@ MODELS = [
      "supportedEffortLevels": ["low", "medium", "high"]},
     {"value": "small", "resolvedModel": "mock-small", "displayName": "Small", "supportsEffort": False},
 ]
+if os.environ.get("MOCK_CLAUDE_MODELS"):   # the website's demo (tools/site/demo-env.sh): the names a person would see (JSON, or a file of it)
+    _m = os.environ["MOCK_CLAUDE_MODELS"]
+    MODELS = json.loads(_m) if _m.lstrip().startswith("[") else json.load(open(_m, encoding="utf-8"))
+DEFAULT_MODEL = MODELS[0].get("resolvedModel", "mock-big") if os.environ.get("MOCK_CLAUDE_MODELS") else "mock-big"   # what it says it runs
 effort = "medium"
 
 LOCK = threading.Lock()   # the background branch writes from a thread of its own
@@ -330,13 +334,80 @@ def cross_project(text):   # batch 12 J55: a bot's home works in another project
     again = "No such project you may work in" in ycode_call("start_thread", {"task": "child: nothing", "agent": "mock-claude", "project": name, "worktree": False})
     return "cross3: again=%d" % again
 
+# The website's demo (tools/site/demo-env.sh): MOCK_CLAUDE_SCRIPTS names a JSON file of [{"match": text, "steps": [...]}].
+# A message containing a script's match plays its steps, paced like a real agent, in a thread of its own (so the
+# person's next message steers in, as with "steady"):
+#   {"think": text}                      thinking, streamed
+#   {"say": text, "cps": 90}             the answer, streamed (characters a second)
+#   {"tool": name, "input": {...}, "result": text, "ask": bool, "secs": s, "write": {"path", "content"} | "edit": {"path", "old", "new"}}
+#                                        a tool call: asked first when "ask" (waits for the person), the file really written
+#   {"sleep": s}
+#   {"fail": text}                       the turn ends with this error
+#   {"usage": {"input": n, "output": n, "context": n}}   what the result reports
+SCRIPTS = json.load(open(os.environ["MOCK_CLAUDE_SCRIPTS"], encoding="utf-8")) if os.environ.get("MOCK_CLAUDE_SCRIPTS") else []
+
+def stream(kind, text, cps):
+    step = max(1, int(cps / 30))   # about 30 deltas a second
+    for i in range(0, len(text), step):
+        delta = {"type": "text_delta", "text": text[i:i + step]} if kind == "text" else {"type": "thinking_delta", "thinking": text[i:i + step]}
+        send({"type": "stream_event", "parent_tool_use_id": None, "event": {"type": "content_block_delta", "index": 0, "delta": delta}})
+        time.sleep(step / float(cps))
+    assistant([{"type": "text", "text": text}] if kind == "text" else [{"type": "thinking", "thinking": text, "signature": "mock"}])
+
+def play(script):
+    usage = {"input_tokens": 1800, "output_tokens": 640}
+    for st in script["steps"]:
+        if INTERRUPT.is_set():
+            break
+        if "think" in st: stream("thinking", st["think"], st.get("cps", 260))
+        elif "say" in st: stream("text", st["say"], st.get("cps", 90))
+        elif "sleep" in st: INTERRUPT.wait(st["sleep"])
+        elif "fail" in st:
+            send({"type": "result", "subtype": "success", "is_error": True, "result": st["fail"], "session_id": SESSION})
+            ACTIVE.clear()
+            return
+        elif "usage" in st:
+            u = st["usage"]
+            usage = {"input_tokens": u.get("input", 1800), "output_tokens": u.get("output", 640)}
+        elif "tool" in st:
+            tu = "toolu_d_" + uuid.uuid4().hex[:8]
+            assistant([{"type": "tool_use", "id": tu, "name": st["tool"], "input": st.get("input", {})}])
+            if st.get("ask"):
+                rid = "d-" + uuid.uuid4().hex[:6]
+                ev = ANSWERS[rid] = [threading.Event(), None]
+                send({"type": "control_request", "request_id": rid, "request": {"subtype": "can_use_tool", "tool_name": st["tool"],
+                      "input": st.get("input", {}), "tool_use_id": tu}})
+                ev[0].wait(3600)
+                if (ev[1] or {}).get("behavior") != "allow":
+                    tool_result(tu, "The user doesn't want to proceed with this tool use.")
+                    continue
+            time.sleep(st.get("secs", 0.5))
+            if "write" in st:
+                w = st["write"]
+                os.makedirs(os.path.dirname(w["path"]) or ".", exist_ok=True)
+                with open(w["path"], "w", encoding="utf-8") as f: f.write(w["content"])
+            if "edit" in st:
+                e = st["edit"]
+                with open(e["path"], encoding="utf-8") as f: body = f.read()
+                with open(e["path"], "w", encoding="utf-8") as f: f.write(body.replace(e["old"], e["new"], 1))
+            tool_result(tu, st.get("result", ""))
+    send({"type": "result", "subtype": "success", "is_error": False, "session_id": SESSION, "total_cost_usd": 0.0, "usage": usage,
+          "modelUsage": {MODEL_ARG if MODEL_ARG != "-" else DEFAULT_MODEL: {"inputTokens": usage["input_tokens"], "outputTokens": usage["output_tokens"], "contextWindow": 200000}}})
+    ACTIVE.clear()
+
 def turn(text):
-    send({"type": "system", "subtype": "init", "session_id": SESSION, "model": MODEL_ARG if MODEL_ARG != "-" else "mock-big",
+    send({"type": "system", "subtype": "init", "session_id": SESSION, "model": MODEL_ARG if MODEL_ARG != "-" else DEFAULT_MODEL,
           "permissionMode": next((a[len("--permission-mode="):] for a in sys.argv if a.startswith("--permission-mode=")), "default"),   # as it runs
           "slash_commands": [], "tools": ["Agent", "Read", "Bash"]})
     send({"type": "rate_limit_event", "rate_limit_info": {"status": "allowed", "resetsAt": int(time.time()) + 3600, "rateLimitType": "five_hour",
           "utilization": 0.34, "unifiedWindows": {"five_hour": {"utilization": 0.34, "resetsAt": int(time.time()) + 3600, "status": "allowed"},
                                                   "seven_day": {"utilization": 0.77, "resetsAt": int(time.time()) + 86400, "status": "allowed_warning"}}}})
+    for script in SCRIPTS:   # the website's demo: a scripted turn
+        if script["match"] in text:
+            INTERRUPT.clear()
+            ACTIVE.set()
+            threading.Thread(target=play, args=(script,), daemon=True).start()
+            return False
     if "limit" in text and not LIMITED:   # the usage limit hit, reset in 2 s (rate_limit_event "rejected", the result an error)
         LIMITED.append(1)
         send({"type": "rate_limit_event", "rate_limit_info": {"status": "rejected", "resetsAt": int(time.time()) + 2, "rateLimitType": "five_hour",
@@ -557,7 +628,7 @@ def turn(text):
     send({"type": "result", "subtype": "success", "is_error": False, "session_id": SESSION, "total_cost_usd": 0.0,
           "usage": {"input_tokens": 1, "output_tokens": 1},
           "modelUsage": {"claude-haiku-mock": {"inputTokens": 1, "outputTokens": 1, "contextWindow": 200000},
-                         (MODEL_ARG if MODEL_ARG != "-" else "mock-big"): {"inputTokens": 1, "outputTokens": 1, "contextWindow": 1000000}}})
+                         (MODEL_ARG if MODEL_ARG != "-" else DEFAULT_MODEL): {"inputTokens": 1, "outputTokens": 1, "contextWindow": 1000000}}})
     return True
 
 BG_STOPS = {}   # F5: a background task's stop, by its id
@@ -592,7 +663,7 @@ for line in sys.stdin:
                                    {"kind": "weekly_scoped", "percent": 3, "scope": {"model": {"display_name": "Fable"}}}],
                         "spend": {"enabled": False}}})
         elif sub == "get_settings":
-            control_answer(rid, {"effective": {}, "applied": {"model": "mock-big", "effort": effort}})
+            control_answer(rid, {"effective": {}, "applied": {"model": DEFAULT_MODEL, "effort": effort}})
         elif sub == "rename_session":   # ycode's rename: kept, said back; what came written down for the test
             if os.environ.get("YCODE_DATA_DIR"):
                 with open(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-claude-renames"), "a", encoding="utf-8") as f: f.write(req.get("title", "") + "\n")

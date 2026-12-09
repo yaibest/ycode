@@ -201,3 +201,4 @@
 | `docs/packaging.md` | 图标、macOS / Windows / Linux 打包 |
 | `docs/usage.md` | 用量统计（会话日志的索引、`usage.db`、口径、查询）和套餐额度 |
 | `docs/known-issues.md` | 已知问题和剩余缺口 |
+| `docs/site-media.md` | 官网的截图和视频：演示环境、导出会话、录制模式、镜头 |

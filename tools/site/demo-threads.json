@@ -1,0 +1,33 @@
+{
+  "_": "Which of ycode's own threads go into the website's demo data (tools/site/demo-export.py), and the title each shows. Picked so that no user or agent text names Winc or a work project (tool output is rewritten instead). ids are rows of threads in the author's data dir; children (subagents) come with their parent only when listed.",
+  "project": { "name": "ycode", "path": "~/code/ycode" },
+  "threads": [
+    { "id": 66,  "zh": "多 agent 扩展设计",           "en": "Designing multi-agent extensions",  "why": "the longest (1,212 items): long-thread scrolling" },
+    { "id": 109, "zh": "用量统计：不只统计套餐",      "en": "Usage beyond plan quotas",          "why": "five subagents" },
+    { "id": 110, "zh": "调研：套餐额度接口",          "en": "Research: plan quota APIs" },
+    { "id": 111, "zh": "调研：中转站的额度接口",      "en": "Research: relay quota APIs" },
+    { "id": 112, "zh": "调研：本地会话日志里的 token", "en": "Research: token counts in session logs" },
+    { "id": 114, "zh": "调研：额度显示方案 A",        "en": "Research: quota display, option A" },
+    { "id": 115, "zh": "调研：额度显示方案 B",        "en": "Research: quota display, option B" },
+    { "id": 116, "zh": "调研：额度显示方案 C",        "en": "Research: quota display, option C" },
+    { "id": 139, "zh": "打磨 Dock 和侧栏的样式",      "en": "Polishing the Dock and sidebar",    "why": "19 turns, screenshots pasted: checkpoints, images" },
+    { "id": 128, "zh": "修一批界面小问题",            "en": "A batch of small UI fixes",         "why": "in a worktree" },
+    { "id": 131, "zh": "不属于项目的会话",            "en": "Threads without a project",         "why": "in a worktree, 11 turns" },
+    { "id": 43,  "zh": "core 和界面拆成两个进程",     "en": "Splitting the core from the UI",    "why": "a MiniMax profile: several providers" },
+    { "id": 44,  "zh": "多供应商、多模型的配置",      "en": "Several providers and models" },
+    { "id": 65,  "zh": "关掉 Git 的悬停详情",         "en": "Turning off Git hover details",     "why": "Antigravity" },
+    { "id": 119, "zh": "分析当前项目",                "en": "A tour of the codebase",            "why": "omp" },
+    { "id": 20,  "zh": "bot 换 agent 后的问题",       "en": "Changing a bot's agent" },
+    { "id": 64,  "zh": "终端里的中文输入法",          "en": "Input methods in the terminal" },
+    { "id": 92,  "zh": "终端的默认 shell 和重命名",   "en": "Terminal shell and renaming" },
+    { "id": 108, "zh": "识别软链接",                  "en": "Following symbolic links" },
+    { "id": 136, "zh": "用量页的空间利用",            "en": "Making the usage page roomier" },
+    { "id": 137, "zh": "把这些动画用起来",            "en": "Putting the animations to use" },
+    { "id": 143, "zh": "更多内置主题",                "en": "More built-in themes" },
+    { "id": 144, "zh": "取常见 IDE 主题的官方配色",   "en": "Fetching IDE theme colors" },
+    { "id": 113, "zh": "macOS 菜单栏出现两个图标",    "en": "Two icons in the macOS menu bar" },
+    { "id": 117, "zh": "设计更新机制",                "en": "Designing updates" },
+    { "id": 46,  "zh": "桌面常驻",                    "en": "Staying in the tray" },
+    { "id": 86,  "zh": "会话列表的“更多”",            "en": "The thread list's \"more\"" }
+  ]
+}
