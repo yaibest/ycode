@@ -2,6 +2,8 @@
  * (research/winc-ref, 2x), and theme files parse. */
 #include "ui/look/theme.h"
 #include "unit.h"
+#include <math.h>
+#include <stdio.h>
 #include <string.h>
 
 static void palette_matches_winc_pixels(void) {
@@ -39,7 +41,8 @@ static void theme_files(void) {
     CHECK(yc_argb(t.syntax[YC_SC_STRING]) == yc_argb(yc_theme_find("day")->syntax[YC_SC_STRING]));   /* from the base */
     CHECK(yc_argb(t.git[3]) == 0x80000004u);
     CHECK(yc_argb(t.card) == 0xFFFBFBFCu);
-    CHECK(yc_theme_add(&t) && yc_theme_find("mine") && yc_theme_count() == 3);
+    int before = yc_theme_count();
+    CHECK(yc_theme_add(&t) && yc_theme_find("mine") && yc_theme_count() == before + 1);
 
     /* Y1: a token kind's own color; the others share the theme's syntax colors */
     const char *toks = "{\"id\":\"tk\",\"syntax\":{\"property\":\"#00AA00\"},\"tokens\":{\"variable\":\"#0000AA\"}}";
@@ -66,7 +69,45 @@ static void theme_files(void) {
     }
 }
 
+/* WCAG contrast of two opaque colors */
+static double lum1(float v) { return v <= 0.04045f ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4); }
+static double lum(yc_color c) { return 0.2126 * lum1(c.r) + 0.7152 * lum1(c.g) + 0.0722 * lum1(c.b); }
+static double contrast(yc_color a, yc_color b) {
+    double x = lum(a), y = lum(b);
+    return x > y ? (x + 0.05) / (y + 0.05) : (y + 0.05) / (x + 0.05);
+}
+
+/* The built-in themes: Night and Day first and the defaults; the others distinct ids, named, each a whole palette
+ * (no color left black by mistake), body text readable on the cards, white readable on the filled accent */
+static void builtin_themes(void) {
+    const yc_theme_tokens *more;
+    int n = yc_themes_more(&more);
+    CHECK(n == 20);
+    CHECK(yc_theme_at(0) == yc_theme_default(true) && yc_theme_at(1) == yc_theme_default(false));
+    int dark = 0;
+    for (int i = 0; i < n; i++) {
+        const yc_theme_tokens *t = &more[i];
+        CHECK(t->id[0] && t->name[0]);
+        CHECK(yc_theme_find(t->id) == t);
+        for (int j = 0; j < i; j++) CHECK(strcmp(more[j].id, t->id) != 0);
+        CHECK(strcmp(t->id, "night") && strcmp(t->id, "day"));
+        dark += t->dark;
+        double body = contrast(t->text, t->card), muted = contrast(t->text_muted, t->card), fill = contrast(yc_rgb_hex(0xFFFFFF), t->accent_fill);
+        if (body < 4.0 || muted < 3.0 || fill < 3.0) fprintf(stderr, "theme %s: text %.2f muted %.2f on accent %.2f\n", t->id, body, muted, fill);
+        CHECK(body >= 4.0 && muted >= 3.0 && fill >= 3.0);
+        CHECK(t->dark ? lum(t->card) < 0.1 : lum(t->card) > 0.6);
+        CHECK(yc_argb(t->frame) != yc_argb(t->text) && yc_argb(t->selection) != yc_argb(t->card));
+        for (int k = 0; k < YC_SC_COUNT; k++) CHECK(t->syntax[k].a == 1.0f);
+        for (int k = 0; k < 16; k++) CHECK(t->ansi[k].a == 1.0f);
+        yc_palette p;
+        yc_palette_build(t, &p);
+        CHECK(p.dark == t->dark);
+    }
+    CHECK(dark == 12);   /* and 8 light */
+}
+
 void test_theme(void) {
+    builtin_themes();
     palette_matches_winc_pixels();
     blending();
     theme_files();

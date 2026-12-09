@@ -181,12 +181,17 @@ static void yc__init(void) {
                                       0x575E6A, 0xD14B4B, 0x3C8F3F, 0x9E7400, 0x3577E0, 0xA052C4, 0x1A8794, 0xB4B9C2 }; yc__set(l->ansi, a, 16); }
 }
 
-int yc_theme_count(void) { yc__init(); return 2 + yc__nadded; }
+/* the built-in ones: Night, Day, then the others (themes_builtin.c) */
+static int yc__nbuiltin(const yc_theme_tokens **more) { return 2 + yc_themes_more(more); }
+
+int yc_theme_count(void) { const yc_theme_tokens *m; yc__init(); return yc__nbuiltin(&m) + yc__nadded; }
 
 const yc_theme_tokens *yc_theme_at(int i) {
+    const yc_theme_tokens *more;
     yc__init();
-    if (i < 0 || i >= 2 + yc__nadded) return NULL;
-    return i < 2 ? &yc__builtin[i] : &yc__added[i - 2];
+    int nb = yc__nbuiltin(&more);
+    if (i < 0 || i >= nb + yc__nadded) return NULL;
+    return i < 2 ? &yc__builtin[i] : i < nb ? &more[i - 2] : &yc__added[i - nb];
 }
 
 const yc_theme_tokens *yc_theme_find(const char *id) {

@@ -118,3 +118,24 @@ Inputs and expected results taken from Winc's lexer and its tests:
 lobe-icons (https://github.com/lobehub/lobe-icons), MIT, Copyright (c) 2023 LobeHub:
 the mono marks of the agents and model makers in third_party/lobe-icons/icons, turned into
 src/ui/look/brandicons_table.c by tools/gen-brand-icons.py.
+
+The built-in themes in src/ui/look/themes_builtin.c take their colors from these
+published themes and palettes (colors only, no code):
+
+    VS Code Dark Modern, Light Modern, Monokai
+                        https://github.com/microsoft/vscode (extensions/theme-defaults,
+                        theme-monokai), MIT, Copyright (c) Microsoft Corporation
+    Darcula, IntelliJ Light, JetBrains Dark (the New UI)
+                        https://github.com/JetBrains/intellij-community, Apache-2.0,
+                        Copyright JetBrains s.r.o.
+    GitHub Dark, GitHub Light
+                        https://github.com/primer/github-vscode-theme, MIT, Copyright (c) GitHub, Inc.
+    One Dark, One Light https://github.com/atom/one-dark-syntax, one-light-syntax, MIT,
+                        Copyright (c) 2016 GitHub Inc.
+    Dracula             https://github.com/dracula/dracula-theme, MIT, Copyright (c) 2016 Dracula Theme
+    Solarized           https://github.com/altercation/solarized, MIT, Copyright (c) 2011 Ethan Schoonover
+    Nord                https://github.com/nordtheme/nord, MIT, Copyright (c) 2016 Sven Greb
+    Gruvbox             https://github.com/morhetz/gruvbox, MIT, Copyright (c) 2017 Pavel Pertsev
+    Tokyo Night         https://github.com/folke/tokyonight.nvim, Apache-2.0, Copyright (c) 2021 Folke Lemaitre;
+                        https://github.com/enkia/tokyo-night-vscode-theme, MIT, Copyright (c) 2018 enkia
+    Catppuccin          https://github.com/catppuccin/catppuccin, MIT, Copyright (c) 2021 Catppuccin

@@ -16,6 +16,7 @@
  *   look/         how things look
  *     look.c      the theme's palette handed to CUI, and the sizes (metrics.h)
  *     theme.c     themes: base tokens, the derived palette, theme files (no CUI)
+ *     themes_builtin.c  the built-in themes after Night and Day: common IDEs' and editors' colors (no CUI)
  *     motion.c    the clock and curve of transitions
  *     icons.c     line icons drawn in code (Winc's), and their stroke rasterizer (stroke.c)
  *     fileicons.c file and symbol icons (filekinds_table.c: generated, do not edit)
@@ -668,6 +669,7 @@ bool ui_key_parse(const char *s, cui_key_combo *out);
 void ui_keys_load(const char *json, size_t n);   /* settings.c: "keys.bindings" */
 void ui_keys_recording(bool on);                 /* the settings' recorder has the keyboard */
 bool ui_key_capture(cui_ctx *ui, cui_key_combo *out, bool *cancel);
+void ui_settings_test_theme_menu(bool dark);   /* settingsview.c, self test: that look's theme menu opened */
 int ui_settings_test_conflicts(void);            /* settingsview.c, self test: rows in conflict */   /* the combination pressed this frame (the recorder) */
 int ui_chat_test_bg_output(void);   /* self test (F5): the open background task's output bytes, -1 none */
 int ui_chat_test_bg_command(void);  /* self test: the opened background task's command bytes shown last, -1 none */

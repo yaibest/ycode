@@ -1,7 +1,8 @@
 /* Themes: a theme is a small set of base tokens (frame, card, text, accent,
  * git and syntax colors...) and every other color is derived from them by
- * fixed ratios, so a new theme is only its tokens. Two are built in (a dark
- * and a light one); more come from JSON files (yc_theme_parse).
+ * fixed ratios, so a new theme is only its tokens. Night and Day are built
+ * in and the defaults, with twenty more after them (themes_builtin.c: common
+ * IDEs' colors); more come from JSON files (yc_theme_parse).
  *
  * The derivation, the ratios and the two built-in themes are translated from
  * Winc (https://github.com/DEEIX-AI/Winc), crates/winc-app/src/theme.rs and
@@ -73,6 +74,8 @@ const yc_theme_tokens *yc_theme_find(const char *id);   /* NULL when unknown */
 const yc_theme_tokens *yc_theme_default(bool dark);
 bool yc_theme_add(const yc_theme_tokens *t);            /* replaces one with the same id; false when full */
 void yc_theme_clear_added(void);                        /* S6: the added ones forgotten, the built-in ones kept */
+/* The built-in themes after Night and Day (themes_builtin.c): common IDEs' and editors' colors. */
+int yc_themes_more(const yc_theme_tokens **out);
 
 /* A theme file: {"id", "name", "dark", "base", "frame": "#RRGGBB", ...,
  * "gutter": [2], "git": [4] or {"modified",...}, "syntax": [9] or

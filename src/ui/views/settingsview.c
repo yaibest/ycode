@@ -421,6 +421,9 @@ static const char *theme_label(const yc_theme_tokens *t) {
     return t->name[0] ? t->name : t->id;
 }
 
+static int theme_menu_test = -1;   /* self test: the look whose theme menu opens next frame */
+void ui_settings_test_theme_menu(bool dark) { theme_menu_test = dark; }
+
 static void theme_row(cui_ctx *ui, const row_def *r, bool dark) {
     const char *chosen = ui_pref_theme(dark);
     const yc_theme_tokens *cur = chosen[0] ? yc_theme_find(chosen) : NULL;
@@ -431,6 +434,7 @@ static void theme_row(cui_ctx *ui, const row_def *r, bool dark) {
                          &(kit_setting_opts){ .description = gone ? desc : yc_tr(r->desc), .reset = chosen[0] != 0 });
     const char *shown = cur && cur->dark == dark ? theme_label(cur) : theme_label(yc_theme_default(dark));
     cui_box(ui, .width = CUI_PX(220)) {
+        if (theme_menu_test == (int)dark) { cui_popover_open(ui, "theme-menu"); theme_menu_test = -1; }   /* self test */
         kit_select_field(ui, "theme", shown) {
             for (int i = 0; i < yc_theme_count(); i++) {
                 const yc_theme_tokens *t = yc_theme_at(i);

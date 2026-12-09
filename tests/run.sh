@@ -2155,6 +2155,12 @@ if grep -q "selftest: themes chosen=1 bad=1 live=1 back=1" <<<"$out" && grep -q 
 then echo "ok    themes: chosen, broken one said, live, fallen back"
 else echo "FAIL  themes"; grep "selftest: themes\|Sanitizer\|gave up" <<<"$out" | head -4; keep_out $LINENO; fail=1; fi
 rm -rf "$WORK/data/themes"
+# the built-in themes: each chosen in turn shows (shots theme-<id>, themes-menu at 900x700)
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_WINDOW=900x700 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_BUILTINTHEMES=1 "$BIN" 2>&1)
+if grep -q "selftest: builtin themes 20 of 20 shown" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    built-in themes: each one shows"
+else echo "FAIL  built-in themes"; grep "selftest: builtin\|Sanitizer\|gave up" <<<"$out" | head -4; keep_out $LINENO; fail=1; fi
 # Y4, Y5: the user's language files: a new language colors its file, a broken file says why, a saved change shows at once,
 # a deleted one goes back to plain text, no old set left held (shot syntaxes)
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \

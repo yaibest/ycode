@@ -35,6 +35,9 @@ PARTS = [
     ("Wuffs", "image decoding (in libghostty-vt); used under the MIT license of its dual license",
      ["third_party/wuffs/LICENSE-MIT"]),
     ("lobe-icons", "agent and model makers' marks (src/ui/look/brandicons_table.c)", ["third_party/lobe-icons/LICENSE"]),
+    ("Theme palettes", "colors of the built-in themes (src/ui/look/themes_builtin.c; NOTICE lists them)",
+     [f"third_party/theme-palettes/LICENSE-{k}" for k in ("vscode", "intellij", "github", "atom-one", "dracula",
+      "solarized", "nord", "gruvbox", "tokyonight-nvim", "tokyo-night-vscode", "catppuccin")]),
     ("Winc", "code translated into C; NOTICE lists the files. Apache-2.0, the same text as ycode's LICENSE",
      ["LICENSE"]),
 ]

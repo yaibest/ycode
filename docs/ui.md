@@ -64,6 +64,13 @@
 - 启动的第一帧仍是内置主题，`RK_THEMES` 一到（通常在窗口建好之前的预取里）就换成选中的；设计里“随 `EV_SETTINGS` 一起发主题文件内容”没做（core 的 loop 上不读文件）。
 - `fuzz_theme`；自测 THEMES：合法的主题选中后强调色变了、坏的文件带原因、改文件里的 `accent` 不重启就变、删掉文件回到内置主题；截图 `themes`（900×700，带 20 多个主题文件）。
 
+## 内置主题（2026-12-09）
+
+- 「日」「夜」之后再内置 20 套（`look/themes_builtin.c`），在两个主题下拉里用原名列出；默认仍是日 / 夜。IDE 自带的：VS Code Dark Modern / Light Modern、Darcula、IntelliJ Light、JetBrains Dark（新 UI）、GitHub Dark / Light、One Dark / One Light；流行主题：Dracula、Monokai、Solarized Dark / Light、Nord、Gruvbox Dark / Light、Tokyo Night / Day、Catppuccin Mocha / Latte。12 深 8 浅。
+- 每套只写 `yc_theme_tokens`（底色三层、文字三级、强调色和填充、选区、行号、错误 / 警告、git 四色、9 个语法色、需要单独配的 token、ANSI 16 色），其余照常由 `yc_palette_build` 推出。颜色取自各主题公开的源文件（VS Code 的 `theme-defaults`、intellij-community 的配色方案、github-vscode-theme 的发布版、各社区主题的调色板）；源里没有的（浮层底色、最暗一级文字、白字所在的填充色）取同一调色板里最近的颜色。JetBrains 的方案只给错误的下划线色，错误色用的是它界面里的错误文字色。出处和许可在 `NOTICE`，许可原文在 `third_party/theme-palettes/`（`THIRD-PARTY-LICENSES.txt` 收进去）。
+- 用户主题文件可以用这些 id 作 `base`（如 `"base": "dracula"`），只改想改的颜色。同 id 的文件会盖过内置的。
+- 单元测试 `builtin_themes`：id 不重复、正文对卡片 ≥ 4:1、次要文字 ≥ 3:1、填充色上的白字 ≥ 3:1、深浅和卡片亮度一致。自测 BUILTINTHEMES（900×700）：逐个选中，等强调色和卡片色都换过来再截图 `theme-<id>`，最后打开深色主题下拉截 `themes-menu`。
+
 ## macOS 菜单栏（L7，2026-12-02）
 
 - 命令面板的命令（`views/picker.c` 的表）按组挂进系统菜单栏：文件、编辑、显示、前往、会话，在 CUI 做的应用菜单和“窗口”之间（`os/menubar.h`，`menubar_mac.m`；别的平台没有系统菜单栏，`menubar_other.c` 是空的）。每个命令的组是表里的一列（`MG_*`），菜单名在 `commands.ftl` 的 `menu-*`。

@@ -3054,6 +3054,50 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.0;
             break;
         }
+        if (getenv("YCODE_SELFTEST_BUILTINTHEMES") && yc_now() - S.step_t > 1.5) {
+            /* the built-in themes after Night and Day, each chosen for its look in turn: the window takes its accent and its
+             * card (shot theme-<id>, README.md open); then the dark look's theme menu open in the settings, all of them
+             * listed (shot themes-menu; run it at 900x700 to see the menu stay inside the window) */
+            static int i, shown, phase;
+            static double at;
+            const yc_theme_tokens *more;
+            int n = yc_themes_more(&more);
+            if (S.shot_pending) break;
+            if (i < n) {
+                const yc_theme_tokens *t = &more[i];
+                if (phase == 0) {
+                    ui_pref_set_theme(t->dark, t->id);
+                    ui_set_theme_mode(ui, t->dark ? 1 : 0);
+                    at = yc_now(); phase = 1;
+                } else if (phase == 1) {
+                    bool on = (yc_argb(ui_pal()->accent) & 0xFFFFFF) == (yc_argb(t->accent) & 0xFFFFFF)
+                              && (yc_argb(ui_pal()->editor_bg) & 0xFFFFFF) == (yc_argb(t->card) & 0xFFFFFF);
+                    if (STILL_WAITING(!on, at, 10)) break;
+                    shown += on;
+                    at = yc_now(); phase = 2;
+                } else if (yc_now() - at > 0.4) {   /* the switch's fade done */
+                    char name[64];
+                    yc_snprintf(name, sizeof name, "theme-%s", t->id);
+                    shot(name);
+                    i++; phase = 0;
+                }
+                break;
+            }
+            if (phase == 0) {
+                ui_set_theme_mode(ui, 1);
+                ui_settings_open(SET_PAGE_APPEARANCE);
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) { if (yc_now() - at > 0.6) { ui_settings_test_theme_menu(true); at = yc_now(); phase = 2; } break; }
+            if (phase == 2) { if (yc_now() - at > 0.5) { shot("themes-menu"); phase = 3; } break; }
+            ui_settings_test_close();
+            ui_pref_set_theme(true, ""); ui_pref_set_theme(false, "");
+            ui_set_theme_mode(ui, 0);
+            fprintf(stderr, "selftest: builtin themes %d of %d shown\n", shown, n);
+            clear_env("YCODE_SELFTEST_BUILTINTHEMES");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_THEMES") && yc_now() - S.step_t > 1.5) {
             /* S6: <data>/themes with a good theme ("ocean", accent #FF00AA), a broken one and 20 more: the good one chosen for the
              * dark look shows its accent; the broken one listed with its reason; the file's accent changed: the window's too,
