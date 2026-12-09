@@ -2228,6 +2228,15 @@ static bool to_end_shown;   /* self test: built last frame, mostly in; where */
 static cui_rect to_end_rect;
 bool ui_chat_test_to_end(cui_rect *r) { if (r) *r = to_end_rect; return to_end_shown; }
 
+/* its button: the arrow on a round hover, filling the round box it sits in (CUI's icon button hovers as a rounded square) */
+typedef struct { bool hovered; } to_end_paint;
+static void paint_to_end(cui_ctx *ui, cui_rect r, void *user) {
+    const to_end_paint *g = user;
+    const yc_palette *p = ui_pal();
+    if (g->hovered) cui_draw_circle(ui, (cui_vec2){ r.x + r.w / 2, r.y + r.h / 2 }, r.w / 2, ui_over(p->popup_bg, p->hover));
+    cui_draw_icon(ui, CUI_ICON_ARROW_DOWN, r, 16, ui_c(g->hovered ? p->text : p->text_muted));
+}
+
 static void to_end_button(cui_ctx *ui, ui_thread *t) {
     bool want = !t->at_bottom && t->nitems > 0;
     float k = kit_fold_progress(ui, "to-end", want);
@@ -2235,10 +2244,13 @@ static void to_end_button(cui_ctx *ui, ui_thread *t) {
     if (k <= 0.01f) return;
     const yc_palette *p = ui_pal();
     cui_column(ui, .width = CUI_FILL, .height = CUI_FILL, .justify = CUI_JUSTIFY_END, .align = CUI_ALIGN_CENTER, .pad_bottom = 14 + 10 * (1 - k)) {
-        cui_box(ui, .radius = 16, .bg = ui_c(p->popup_bg), .border = 1, .border_color = ui_c(p->popup_border), .elevation = CUI_ELEVATION_FLOATING,
+        cui_box(ui, .radius = 16, .bg = ui_c(p->popup_bg), .border = 1, .border_color = ui_c(p->popup_border), .elevation = CUI_ELEVATION_FLOATING,   /* 28 + 2 + 2: a circle */
                 .opacity = k, .pad = 2) {
-            bool hit = kit_icon_button(ui, CUI_ICON_ARROW_DOWN, TR(chat_to_end));
-            to_end_rect = cui_last_rect(ui);
+            to_end_paint tp = { ui_hovering(ui, "to-end-button") };
+            cui_canvas_result r = ui_painted(ui, "to-end-button", CUI_PX(28), CUI_PX(28), paint_to_end, &tp, sizeof tp);
+            bool hit = r.clicked;
+            if (r.hovered) { cui_set_cursor(ui, CUI_CURSOR_HAND); kit_tooltip(ui, TR(chat_to_end), 0); }
+            to_end_rect = r.rect;
             if (hit && want) { t->at_bottom = true; cui_request_redraw(ui); }
         }
     }

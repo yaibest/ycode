@@ -12017,7 +12017,13 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     cui_input_mouse_move(ui, br.x + br.w / 2, br.y + br.h / 2);
                     phase = 21; break;
                 }
-                if (phase == 21) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); phase = 22; break; }
+                if (phase == 21) {   /* hovered first: its round hover in a shot (taken as this frame ends), then pressed */
+                    static double hover_at;
+                    if (!hover_at) hover_at = yc_now();
+                    if (yc_now() - hover_at < 1.2) { cui_request_wakeup(ui, 1.0f / 30); break; }   /* (its tooltip's delay) */
+                    if (hover_at > 0) { hover_at = -1; shot("to-end-hover"); break; }
+                    cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); phase = 22; break;
+                }
                 if (phase == 22) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false); cui_input_mouse_move(ui, 2, 2); t0 = yc_now(); phase = 23; break; }
                 cui_scroll_info si = ui_chat_test_scroll_info();
                 bool end = lt->at_bottom && si.y + si.view_h >= si.content_h - 1 && !ui_chat_test_to_end(NULL);
