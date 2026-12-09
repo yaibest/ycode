@@ -1,0 +1,83 @@
+# 第 14 批：布局拆层、工作台布局、项目 Dock
+
+[计划总览](README.md) · 设计：[布局 = 组件 + 容器 + 预设](../design/product/layout-composition.md)、[工作台布局](../design/product/layout-bench.md)、[项目 Dock](../design/product/project-dock.md) · 调研和演示：[`research/ycode-项目Dock设计.html`](../../research/ycode-项目Dock设计.html)
+
+**状态**：12-09 立项。用户定：先重构布局（A、C 截图逐像素不变），再做工作台和 Dock；C 保留且仍是默认布局；Dock 在 A 里可选（默认关）、工作台里必需、C 里没有。
+
+## 目标
+
+1. 布局拆成组件、容器、预设三层：分栏、区块栈这些容器的动画和窄窗口规则只写一份；组件不再判断“是哪个布局”。
+2. 第三种布局“工作台”：左栏 Bots + 当前项目的会话 + 文件 / 搜索 / Git，主区对话 + 自动开合的编辑区。
+3. 项目 Dock：侧边 rail 和底部放大式 Dock，按会话状态做动画，一眼看出哪个项目在等人。
+
+## 参考：CUI 自带的 Dock
+
+CUI 已有底部 Dock 组件 `cui_dock_begin` / `cui_dock_item_ex` / `cui_dock_separator` / `cui_dock_end`（`third_party/cui/include/cui/cui.h` 的 “Dock”，实现在 `third_party/cui/src/cui_motion.c`，组件截图场景在 `tests/component_shots.c`）。**底部 Dock 在它的基础上做，不另写一份**；rail 是竖排、不放大，用我们自己的 canvas。
+
+它已经有的：每个图块一个弹簧做放大（余弦落差，半径 2.4 个图块，默认 1.55 倍）、按下回弹、悬停高亮、窄屏时缩小到放得下（最小 24，此时不放大）、运行中的小点、数量角标、悬停提示、键盘焦点。
+
+和设计不同、要在 CUI 里改的（D3 步）：
+
+| 差别 | 现在 | 要的（`project-dock.md`“放大”） |
+|---|---|---|
+| 放大的距离 | 按上一帧**放大后的**矩形量 | 按**未放大时的**位置量，避免大小和位置互相影响 |
+| 宽度上限 | 按整个视口（`ui->vw`） | 按调用方给的最大宽度 |
+| 放不下时 | 缩到 24 为止，再多就溢出 | 缩到 24 后横向滚动（滚轮、两端停留自动滚、渐隐边） |
+| 图块内容 | CUI 图标名 + 底色 | 调用方的绘制回调（我们画首字母或图片、状态环、角标、一次性动画） |
+| 名字 | 悬停提示 | 放大最多的图块上方的标签，跟着它移动 |
+| 进入和离开 | 指针一出范围，目标立即变 1 | 悬停强度 h 自己也走弹簧，离开时一起缓回 |
+
+这些改动对 CUI 本身也是改进，按 `third_party/cui/CLAUDE.md` 做：选项结构加字段（零值保持原行为）、`CHANGELOG.md` 一行、文档页和组件截图同一提交、`ctest`（整形开和关）、`README.ycode.md` 记一笔；ycode 这边的 `docs/cui.md` 记新接口。视图不直接用它：包成 `kit_dock`（`widgets.c`），`kit.h` 的例外清单不用动。
+
+## 步骤和闸门
+
+两条线：**L**（布局重构，然后工作台）和 **D**（Dock）。D1–D3 不依赖布局，可以和 L 交替做。
+
+| 步 | 内容 | 设计 | 前置 | 闸门（全部满足才开下一步） |
+|---|---|---|---|---|
+| L0 | 基线：A、C 在 `1400x900`、`1100x600`、`900x700` 下、冻结时间的自测截图（`LAYOUTC`、`TERMTABS`、`OPENFRAMES`、`SWITCHFRAMES`、`SETTINGS`、`BOTPAGE` 等涉及框架的场景）存进 `tmp/layout-base/`；写 `tools/shot-diff.sh`（逐字节比，不同就出差分图） | composition“迁移步骤”0 | 无 | 同一构建连跑两次，截图逐字节一致（先确认截图本身是确定的；不一致的场景找出原因或从基线里去掉并写明） |
+| L1 | 行为策略 `ui_layout`：35 处 `ui_layout_thread()` 改成按特征判断 | composition“行为策略” | L0 | 截图和基线一致；相关自测通过 |
+| L2 | `split` 容器：先从 `threadpage.c` 抽出，再换 `botpage.c`、`ui_window` 的侧栏和终端、`drawer_split` | composition“split” | L1 | 每换一处：对应自测里的 `max_moved`、挤压帧数和跨度和之前一样；截图一致；`tests/bench.sh` 帧耗时项在噪声内 |
+| L3 | `stack` 容器：换 A、C 的侧栏；区块头部合成一个 | composition“stack” | L2 | 截图一致；`ui_sidebar_test_threads_height` 一致 |
+| L4 | 组件参数化；`tools/check-deps.sh` 加一条：`src/ui/views/` 里不许出现 `ui_layout_thread()` | composition“组件” | L3 | 截图一致；检查脚本在旧代码上报错、改完通过 |
+| L5 | 几何树和解释器；A、C 改为树；容器状态收进按节点的表，会话存档加一版（旧版按名字映射） | composition“预设”“容器的状态” | L4 | 截图一致；用 L0 时的存档启动，标签、宽度、面板开合原样；**跑一次全量 `tests/run.sh`** |
+| D1 | core：`EV_PROJECT_SUMMARY`（带等你和出错的会话列表）、`CMD_THREAD_SEEN`、`CMD_PROJECT_MOVE`；迁移两步（`seen_turn`；`sort_order` 和图标列） | dock“数据（core）” | 无 | 单元测试：线程状态变化后的计数、删除线程或项目、迁移；`tools/fuzz.sh replay` 通过；启动时摘要和项目一起到，不多一次往返 |
+| D2 | `kit_project_tile`：静止样子、一次性动画、“上次见到的状态”表（第一次见到不播、1.5 s 去抖） | dock“状态和动画” | 无 | `tests/unit/test_dock.c` 的优先级和去抖；自测截图每种状态，深浅两套主题；动画关掉时没有任何唤醒 |
+| D3 | CUI 的 Dock 按上表扩展；`kit_dock` 包装；放大函数抽成纯函数并有单元测试 | 本页“参考”、dock“放大” | 无 | CUI `ctest` 通过（已知失败见 `docs/testing.md`），组件截图更新；ycode 的单元测试覆盖放大函数的四条性质；60 个图块打开并放大时 Dock 一帧 ≤ 0.3 ms |
+| B1 | 工作台：预设数据和策略、`PREF_LAYOUT` 第三个值、会话列表 `LS_PROJECT`、项目头无项目列表、编辑区 `panel_auto`、`split` 的 `float_below` | bench 全文 | L5 | 自测 `LAYOUTBENCH`（bench“测试”）；三种窗口尺寸截图看过；A、C 的自测照旧通过 |
+| D4 | rail：接进 A（`dock_slot`，可选）和工作台；选中竖条、悬停卡片（含等你和出错的会话）、右键、拖动排序、滚动和虚拟化 | dock“rail” | L5、D1、D2 | 自测 `DOCK` 的 rail 部分：60 个项目、`900x700` 和 `1100x600`；拖动后顺序在 core 里；C 里没有 rail |
+| D5 | 底部 Dock：把手、开合判断、`kit_dock` 接进状态栏；`PREF_DOCK_IDE`、`PREF_DOCK_BENCH`；快捷键 ⌘⌥1–9、⌘⌥0、⌘⌥↓ | dock“底部 Dock”“键盘” | D3、D4 | 自测 `DOCK` 全部：逐帧确认打开和放大真的在动、不越出窗口；启动后 30 帧没有一次性动画；mock agent 进入审批时恰好弹跳一次、把手扩散一次；快捷键在设置里能改、和现有的不冲突 |
+| D6 | 项目图片：`RK_PROJECT_ICON`、固定候选路径、右键更换和恢复首字母、UI 纹理缓存和指标 | dock“头像和项目图片” | D1 | 自测：仓库里放一张 `assets/logo.png` 显示出来、换图后更新、恢复首字母后不再找；超过 2 MB 的跳过；纹理字节数在指标里；`tools/fuzz.sh replay` 通过；**跑一次全量 `tests/run.sh`**，批结束 |
+
+```
+L0 ──► L1 ──► L2 ──► L3 ──► L4 ──► L5 ──► B1
+                                    └──► D4 ──► D5
+D1 + D2 ─────────────────────────────────► D4
+D3 ──────────────────────────────────────────────► D5
+D1 ──► D6
+```
+
+- L 线是硬顺序：每一步都靠上一步的“截图一致”兜底。
+- D1、D2、D3 和 L 线互不依赖，可以在 L 的间隙做。
+- D4 要等 L5：rail 是几何树里的 `dock_slot` 节点，不在旧框架里先接一次再改。
+- 第 2、5 步改到 `chrome.c` 这类共用代码；L5 和 D6 各跑一次全量。
+
+## 每一步的流程
+
+同第 12、13 批：先对着代码核设计，不一致的先改设计；新断言先在旧代码上失败一次；L 线的每一步单独提交，提交信息写“截图一致”。做完把实现说明写进 `docs/ui.md`（新开“布局：组件、容器、预设”“工作台”“项目 Dock”三节），设计里的条目标“已做”。
+
+## 落地时要改的
+
+- `docs/structure.md`：UI 层加 `src/ui/layout/`。
+- `src/ui/ui_internal.h` 的文件表、`CMakeLists.txt` 的 UI 列表：`layout/` 的文件和 `views/dock.c`。
+- CLAUDE.md 的“界面规则”加一条（L5 之后）：布局的差别写进预设（几何树和 `ui_layout` 策略），组件里不判断布局；开合、最大化、窄窗口用 `ui/layout/` 的容器，不自己写。
+- `docs/cui.md`：`cui_dock` 的新选项；`third_party/cui/README.ycode.md` 同步。
+- `docs/testing.md`：`tools/shot-diff.sh`、`LAYOUTBENCH`、`DOCK` 的环境变量和数字。
+
+## 不在这一批
+
+- 用户自己编辑布局、拖拽式布局编辑器。
+- C 布局里的 Dock 和“下一个等你的会话”快捷键。
+- 工作台会话列表的“所有项目”开关（用户定不要）。
+- 多窗口；Dock 里显示 bot 的文件夹。
+- SVG、ICO 格式的项目图标。

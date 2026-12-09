@@ -58,6 +58,9 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | 派活链单独成第 12 批，每一步有闸门；加 J59（启动选项不丢）、J60（agent 之间的消息按卡片显示：Markdown、来源、模型、强度、用时、token）；无人值守的一次运行有总上限 | 12-05 | [`roles/chain.md`](roles/chain.md)、[`../plans/12-chain.md`](../plans/12-chain.md) |
 | 资源层保留骨架，改策略：版本随内容、core 留结果先给旧的、车道按隔离分、每个 root 一份 git 快照（改掉异步资源设计第 7 节“core 只存 hash”和“每个键独立计算”） | 12-04 | [`performance/resource-layer.md`](performance/resource-layer.md) |
 | 自定义高亮：主题按 token 细分配色；用户的语言文件（`yc_language` 的 JSON 形式，可继承内置语言），core 读、两边各自建表；不导入 TextMate / Sublime 语法 | 12-08 | [`editor/custom-syntax.md`](editor/custom-syntax.md)（12-08 已做） |
+| 项目 Dock：侧边 rail 和底部放大式 Dock，按会话状态做动画；rail 和底部不同时出现；A 里可选（默认关），工作台里必需，C 不支持；点图块进最早等你的会话，悬停列出等你和出错的会话；项目图标可从仓库固定路径自动找；快捷键 ⌘⌥1–9、⌘⌥0、⌘⌥↓ / Alt+ 同 | 12-09 | [`product/project-dock.md`](product/project-dock.md) |
+| 布局拆成三层：组件、容器（分栏、区块栈、标签宿主、浮层）、预设（几何树静态数据 + 行为策略）；树不开放给用户；先重构再加布局，重构前后 A、C 截图逐像素一致 | 12-09 | [`product/layout-composition.md`](product/layout-composition.md) |
+| 第三种布局“工作台”：左栏 Bots + 当前项目的会话 + 文件/搜索/Git，主区对话 + 右侧编辑区（自动开合），Dock 必需；会话列表不加“所有项目”开关；C 保留且仍是默认 | 12-09 | [`product/layout-bench.md`](product/layout-bench.md) |
 | 用量统计扫本机所有 CLI 的日志（增量索引、按小时汇总）；额度由 CLI 自己报或用档案的 key 查，不读任何 CLI 的登录凭据；Gemini CLI 不做，以 agy 为准 | 12-08 | [`product/usage.md`](product/usage.md) |
 | 明确不做或推后 | 此前 | WebView、移动端、事件日志 / projection、预测下一条消息、统一的权限分级 |
 
