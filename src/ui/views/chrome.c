@@ -799,6 +799,7 @@ static void status_bar(cui_ctx *ui) {
         if (r.w > 0 && m.x >= r.x && m.x < r.x + r.w && m.y >= r.y && m.y < r.y + r.h) s.hover = h;
     }
     cui_canvas_result r = ui_painted(ui, "status", CUI_FILL, CUI_PX(UI_STATUS), paint_status, &s, sizeof s);
+    ui_dock_bottom(ui, cui_get_rect(ui, cui_make_id(ui, "status")));   /* batch 14: the project Dock's handle, in the middle */
     if (s.hover == SB_LOCK) kit_tooltip_rect(ui, s.locked ? TR(status_read_only) : TR(status_make_read_only), UI_K_NONE, sb_hits[SB_LOCK]);
     if (s.hover == SB_GEAR) kit_tooltip_rect(ui, TR(settings_title), UI_K_SETTINGS, sb_hits[SB_GEAR]);
     if (r.clicked && s.hover == SB_GEAR) ui_settings_open(-1);

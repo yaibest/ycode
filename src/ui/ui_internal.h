@@ -642,7 +642,9 @@ enum { UI_K_NONE = 0, UI_K_NEW_THREAD, UI_K_GO_TO_FILE, UI_K_COMMANDS, UI_K_FIND
        UI_K_SAVE, UI_K_FIND, UI_K_REPLACE, UI_K_COMMENT, UI_K_FOLD, UI_K_UNFOLD, UI_K_DEFINITION, UI_K_USAGES,
        UI_K_SELECT_NEXT, UI_K_BOOKMARK, UI_K_BOOKMARKS, UI_K_FORMAT, UI_K_CUT, UI_K_COPY, UI_K_PASTE, UI_K_COPY_REFERENCE,
        UI_K_UNDO, UI_K_REDO, UI_K_SELECT_ALL, UI_K_SETTINGS, UI_K_BACK, UI_K_FORWARD, UI_K_NEXT_PROBLEM, UI_K_PREV_PROBLEM, UI_K_RENAME,
-       UI_K_SUGGEST, UI_K_BLOCK_COMMENT, UI_K_COUNT };
+       UI_K_SUGGEST, UI_K_BLOCK_COMMENT,
+       UI_K_DOCK, UI_K_NEXT_WAITING, UI_K_PROJECT_1, UI_K_PROJECT_2, UI_K_PROJECT_3, UI_K_PROJECT_4, UI_K_PROJECT_5,   /* batch 14 (dock.c) */
+       UI_K_PROJECT_6, UI_K_PROJECT_7, UI_K_PROJECT_8, UI_K_PROJECT_9, UI_K_COUNT };
 const char *ui_keys(int k);                      /* "⇧⌘P" (macOS) or "Ctrl+Shift+P"; NULL for none (UI_K_NONE) */
 const char *ui_tip(const char *label, int k);    /* "label  keys", for a tooltip */
 const char *ui_key_name(int k);                  /* what the shortcut does, in the current language; NULL none */
@@ -825,6 +827,14 @@ float ui_dock_rail_width(cui_ctx *ui);               /* its width now (opening, 
 void ui_dock_open(int64_t project);                  /* a tile clicked: its thread waiting longest, else as its row */
 int ui_dock_test_rail(cui_ctx *ui);                  /* self test: tiles prepared last frame, 0 when it was not built */
 bool ui_dock_test_card(void);                        /* self test: its hover card open, as the rail saw it */
+void ui_dock_bottom(cui_ctx *ui, cui_rect bar);      /* the handle in the status bar's middle, the Dock over it */
+bool ui_dock_test_bottom(int *tiles, float *width, bool *handle);   /* self test: open last frame; its tiles, width; the handle shown */
+cui_rect ui_dock_test_rect(void);                    /* self test: the open Dock's rectangle */
+double ui_dock_test_build_ms(void);                  /* self test: the open Dock's longest build since the last call */
+int ui_dock_test_pings(void);                        /* self test: the handle's pings since the last call */
+void ui_dock_key_open(cui_ctx *ui);                  /* UI_K_DOCK */
+void ui_dock_next_waiting(void);                     /* UI_K_NEXT_WAITING */
+void ui_dock_project(int place);                     /* UI_K_PROJECT_1..9 */
 void ui_frame_row(cui_ctx *ui, cui_box *b);          /* chrome.c: the row of the rail and the sidebar's split */
 /* the window's parts the layouts' trees put together (ui/layout/presets.c, tree.h): chrome.c's frame */
 void ui_frame_sidebar_split(cui_ctx *ui, ui_split_opts *o);   /* the sidebar's card beside the main column */

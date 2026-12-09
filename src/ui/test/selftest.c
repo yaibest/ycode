@@ -8374,7 +8374,9 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
              * only the tiles in view prepared (shot dock-rail); resting on a tile, its card (dock-rail-card); the first
              * tile dragged two rows down: the projects' order in the core; C: no rail; A: none until turned on, then the
              * rail (dock-rail-a). The projects removed after */
-            static int phase, made, rail, virt, card, moved, c_none, a_off, a_on;
+            static int phase, made, rail, virt, card, moved, c_none, a_off, a_on, bottom_open, bottom_all, bottom_shut, autoflip;
+            static double build_ms;
+            static int bottom_kept;
             static int64_t dragged;
             static double at;
             static float gx, gy;
@@ -8455,14 +8457,83 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 16) {
                 a_on = ui_dock_mode(ui) == UI_DOCK_RAIL && ui_dock_test_rail(ui) > 0;
                 shot("dock-rail-a");
-                phase = 17; break;
+                phase = 17; break;   /* (17: the bottom Dock, steps of its own) */
             }
-            if (phase == 17) {
+            if (phase == 17) {   /* the workbench's bottom Dock: the handle, rested on: open */
+                static float hx, hy;
+                static int hstep;
+                int tiles_n; float dock_w; bool handle;
+                if (hstep == 0) {
+                    ui_pref_set(PREF_LAYOUT, LAYOUT_BENCH);
+                    ui_pref_set(PREF_DOCK_BENCH, 1);   /* the bottom */
+                    at = yc_now(); hstep = 1; break;
+                }
+                if (hstep == 1) {
+                    ui_dock_test_bottom(&tiles_n, &dock_w, &handle);
+                    if (STILL_WAITING(!handle, at, 10)) break;
+                    cui_rect st = cui_get_rect(ui, cui_make_id(ui, "status"));
+                    hx = st.x + st.w / 2; hy = st.y + st.h / 2;
+                    cui_input_mouse_move(ui, hx, hy);
+                    at = yc_now(); hstep = 2; break;
+                }
+                if (hstep == 2) {
+                    cui_input_mouse_move(ui, hx, hy);
+                    bool o = ui_dock_test_bottom(&tiles_n, &dock_w, &handle);
+                    if (STILL_WAITING(!o || dock_w <= 0, at, 10)) break;
+                    if (yc_now() - at < 1.0) break;   /* (come up all the way) */
+                    bottom_open = 1;
+                    int docked_n = 0;
+                    for (int i = 0; i < M.nprojects; i++) docked_n += !M.projects[i].bot;
+                    bottom_all = tiles_n == docked_n && dock_w > 0 && dock_w <= cui_viewport_size(ui).x - 32;
+                    if (!bottom_all) fprintf(stderr, "selftest: dock bottom tiles=%d of %d width=%.0f\n", tiles_n, docked_n, dock_w);
+                    shot("dock-bottom");
+                    ui_dock_test_build_ms();
+                    cui_rect dr = ui_dock_test_rect();
+                    hx = dr.x + dr.w / 2; hy = dr.y + dr.h / 2;   /* onto the Dock's middle */
+                    cui_input_mouse_move(ui, hx, hy);
+                    at = yc_now(); hstep = 3; break;
+                }
+                if (hstep == 3) {
+                    cui_input_mouse_move(ui, hx, hy);
+                    if (yc_now() - at < 0.8) break;
+                    build_ms = ui_dock_test_build_ms();
+                    bottom_kept = ui_dock_test_bottom(&tiles_n, &dock_w, &handle);   /* on the Dock: still open */
+                    shot("dock-bottom-over");
+                    hy -= 300;   /* away from both */
+                    cui_input_mouse_move(ui, hx, hy);
+                    at = yc_now(); hstep = 4; break;
+                }
+                if (hstep == 4) {
+                    cui_input_mouse_move(ui, hx, hy);
+                    if (STILL_WAITING(ui_dock_test_bottom(&tiles_n, &dock_w, &handle), at, 10)) break;
+                    bottom_shut = 1;
+                    ui_pref_set(PREF_DOCK_BENCH, 2);   /* auto: the sidebar hidden, the bottom; shown, the rail */
+                    M.sidebar_shown = false;
+                    at = yc_now(); hstep = 5; break;
+                }
+                if (hstep == 5) {
+                    if (STILL_WAITING(ui_dock_mode(ui) != UI_DOCK_BOTTOM, at, 5)) break;
+                    M.sidebar_shown = true;
+                    at = yc_now(); hstep = 6; break;
+                }
+                if (hstep == 6) {
+                    bool wide = cui_viewport_size(ui).x - 2 * UI_MARGIN >= 1000;
+                    if (STILL_WAITING(ui_dock_mode(ui) != (wide ? UI_DOCK_RAIL : UI_DOCK_BOTTOM), at, 5)) break;   /* (narrow: it floats, the bottom) */
+                    autoflip = 1;
+                    cui_input_mouse_move(ui, 2, 2);
+                    ui_pref_set(PREF_LAYOUT, LAYOUT_IDE);
+                    phase = 18; break;
+                }
+                break;
+            }
+            if (phase == 18) {
                 ui_pref_set(PREF_DOCK_IDE, 0);
                 for (int i = 0; i < M.nprojects; i++)
                     if (M.projects[i].path && strstr(M.projects[i].path, "/dock-")) ui_cmd(CMD_REMOVE_PROJECT, M.projects[i].id, 0, NULL, NULL, 0, 0);
                 fprintf(stderr, "selftest: dock made=%d rail=%d virt=%d card=%d moved=%d c_none=%d a_off=%d a_on=%d\n",
                         made, rail, virt, card, moved, c_none, a_off, a_on);
+                fprintf(stderr, "selftest: dock bottom open=%d all=%d kept=%d shut=%d auto=%d\n", bottom_open, bottom_all, bottom_kept, bottom_shut, autoflip);
+                fprintf(stderr, "selftest: dock build_ms=%.3f\n", build_ms);
                 clear_env("YCODE_SELFTEST_DOCK");
             }
             S.step_t = yc_now();
@@ -8581,7 +8652,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             /* batch 14 D1: EV_PROJECT_SUMMARY: come at start; a request waiting counted and listed; the turn's changes to
              * review and its end not seen (the window looking elsewhere); seen once looked at (CMD_THREAD_SEEN); a second
              * project moved first and back (CMD_PROJECT_MOVE) */
-            static int phase, arrived, waiting, listed, review, unseen, seen, moved, back;
+            static int phase, arrived, waiting, listed, review, unseen, seen, moved, back, pinged = -1;
             static int64_t th, p1, p2;
             static double at;
             const char *dir = getenv("YCODE_SELFTEST_PROJSUM");
@@ -8592,6 +8663,9 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 th = t->id; p1 = t->project;
                 ui_select_thread(th);
                 ui_seen_test(0);
+                ui_pref_set(PREF_LAYOUT, LAYOUT_BENCH);   /* D5: the bottom Dock shut: the handle pings once when the request comes */
+                ui_pref_set(PREF_DOCK_BENCH, 1);
+                ui_dock_test_pings();
                 arrived = pr && pr->sum_ver > 0;
                 if (pr && pr->path) {   /* the turn writes it again: a change to review */
                     char f[1100];
@@ -8617,6 +8691,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 2) {   /* the turn over, looked at from elsewhere: its changes to review, its end not seen */
                 if (STILL_WAITING(!pr || !w || ui_thread_busy(w) || pr->sum_waiting || pr->sum_unseen == 0 || pr->sum_review == 0, at, 60)) break;   /* (its review comes after its end: the checkpoint) */
                 review = pr->sum_review >= 1;
+                pinged = ui_dock_test_pings();   /* (counted as the Dock was built, after the request's frame began) */
                 unseen = pr->sum_unseen >= 1;
                 ui_seen_test(1);
                 at = yc_now(); phase = 3; break;
@@ -8651,6 +8726,9 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             fprintf(stderr, "selftest: projsum arrived=%d waiting=%d listed=%d review=%d unseen=%d seen=%d moved=%d back=%d\n",
                     arrived, waiting, listed, review, unseen, seen, moved, back);
+            fprintf(stderr, "selftest: projsum pinged=%d\n", pinged);
+            ui_pref_set(PREF_DOCK_BENCH, 2);
+            ui_pref_set(PREF_LAYOUT, LAYOUT_IDE);
             clear_env("YCODE_SELFTEST_PROJSUM");
             S.step_t = yc_now() - 1.0;
             break;

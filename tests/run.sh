@@ -275,7 +275,7 @@ mkdir -p "$WORK/proj3" && echo "x" > "$WORK/proj3/x.txt"
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_PROJSUM="$WORK/proj3" "$BIN" 2>&1)
 rm -rf "$WORK/proj3"
-if grep -q "selftest: projsum arrived=1 waiting=1 listed=1 review=1 unseen=1 seen=1 moved=1 back=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+if grep -q "selftest: projsum arrived=1 waiting=1 listed=1 review=1 unseen=1 seen=1 moved=1 back=1" <<<"$out" && grep -q "selftest: projsum pinged=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    projects' summaries: waiting, review, not seen, seen; projects moved"
 else echo "FAIL  projects' summaries"; grep "selftest: projsum\|gave up\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # batch 14 D2: the project tiles' states (shots tiles-light, tiles-dark), each change played once (tiles-playing), animations
@@ -302,7 +302,8 @@ for size in 1100x600 900x700; do
     rm -rf "$WORK/dockdirs"; mkdir -p "$WORK/dockdirs"
     out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
           YCODE_WINDOW=$size YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_DOCK="$WORK/dockdirs" "$BIN" 2>&1)
-    if grep -q "selftest: dock made=1 rail=1 virt=1 card=1 moved=1 c_none=1 a_off=1 a_on=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+    if grep -q "selftest: dock made=1 rail=1 virt=1 card=1 moved=1 c_none=1 a_off=1 a_on=1" <<<"$out" && grep -q "selftest: dock bottom open=1 all=1 kept=1 shut=1 auto=1" <<<"$out" \
+       && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
     then echo "ok    the project Dock's rail at $size"
     else echo "FAIL  the project Dock's rail at $size"; grep "selftest: dock\|gave up\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 done

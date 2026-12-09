@@ -274,3 +274,164 @@ void ui_dock_rail(cui_ctx *ui) {
 
 int ui_dock_test_rail(cui_ctx *ui) { return R.built + 1 >= cui_frame_count(ui) ? R.drawn : 0; }   /* (built this frame or the last) */
 bool ui_dock_test_card(void) { return R.card_seen; }
+
+/* ---- the bottom Dock (D5): a handle in the status bar's middle, the Dock coming up over it ---- */
+
+#define HANDLE_DWELL 0.12      /* resting on the handle this long opens it (crossing the bar does not) */
+#define HANDLE_FAST 0.6f       /* points a millisecond: faster than this over the handle, crossing it */
+#define HANDLE_DOTS 16         /* a dot a project, the ones with something going on first; past it "+N" */
+#define HANDLE_DOTS_NARROW 6   /* a status bar narrower than 600 */
+#define HANDLE_H 20.0f
+#define HANDLE_PING 0.9        /* a project starting to wait while the Dock is shut: a ring going out from the handle */
+
+static struct {
+    double on_since, moved_at, ping_at;
+    cui_vec2 last;
+    int waiting_was;           /* every project's waiting count, last frame: a rise pings the handle */
+    bool shown, opened;        /* self tests: the handle painted, the Dock open, last frame */
+    int tiles;                 /* self test: tiles in the Dock last frame */
+    float dock_w;              /* self test: the Dock's width as laid out */
+    cui_rect dock_r;           /* self test: its rectangle */
+    double build_ms;           /* self test: the longest build of the open Dock since the last call */
+    int pings;                 /* self test: the handle's pings since the last call */
+} B;
+
+typedef struct { cui_rect r; int n, more; int state[HANDLE_DOTS]; bool lit; float fade, ping; } handle_paint;
+
+static void paint_handle(cui_ctx *ui, cui_rect window, void *user) {
+    (void)window;
+    const handle_paint *h = user;
+    const yc_palette *p = ui_pal();
+    cui_color bg = ui_c(p->hover);
+    bg.a = (uint8_t)(bg.a * h->fade * (h->lit ? 1 : 0));
+    if (h->lit) cui_draw_rect(ui, h->r, CUI_CORNERS(h->r.h / 2), bg);
+    if (h->ping > 0 && h->ping < 1) {   /* the ring going out, in the warning color */
+        cui_color c = ui_c(p->warning);
+        c.a = (uint8_t)(c.a * 0.7f * (1 - h->ping) * h->fade);
+        float e = 10 * h->ping;
+        cui_draw_rect_border(ui, (cui_rect){ h->r.x - e, h->r.y - e, h->r.w + 2 * e, h->r.h + 2 * e }, CUI_CORNERS(h->r.h / 2 + e), (cui_color){ 0 }, c, 1.5f);
+    }
+    float x = h->r.x + 10, cy = h->r.y + h->r.h / 2;
+    for (int i = 0; i < h->n; i++) {
+        yc_color col = h->state[i] == TILE_WAITING ? p->warning : h->state[i] == TILE_ERROR ? p->error : h->state[i] == TILE_REVIEW ? p->git[YC_GIT_ADDED]
+                     : h->state[i] == TILE_RUNNING || h->state[i] == TILE_UNSEEN ? p->accent : p->text_dim;
+        cui_color c = ui_c(col);
+        c.a = (uint8_t)(c.a * h->fade * (h->state[i] == TILE_IDLE ? 0.55f : 1));
+        cui_draw_circle(ui, (cui_vec2){ x + 2.5f, cy }, 2.5f, c);
+        x += 9;
+    }
+    if (h->more) {
+        char n[16];
+        yc_snprintf(n, sizeof n, "+%d", h->more);
+        cui_color c = ui_c(p->text_dim);
+        c.a = (uint8_t)(c.a * h->fade);
+        cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ x + 2, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, h->r.y, h->r.h) }, c, n, -1);
+    }
+}
+
+void ui_dock_bottom(cui_ctx *ui, cui_rect bar) {
+    B.shown = B.opened = false;
+    B.tiles = 0;
+    bool on = ui_dock_mode(ui) == UI_DOCK_BOTTOM;
+    float fade = kit_fold_progress(ui, "dock-handle", on);   /* (comes in as the rail goes, in auto) */
+    if (fade <= 0.002f || bar.w <= 0) { if (!on) cui_popover_close(ui, "dock-bottom"); return; }
+    /* its dots: the projects with something going on first, then the rest, in their order */
+    const ui_project *list[UI_DOCK_PROJECTS];
+    int n = 0, waiting = 0;
+    for (int i = 0; i < M.nprojects && n < UI_DOCK_PROJECTS; i++) if (docked(&M.projects[i])) { list[n++] = &M.projects[i]; waiting += M.projects[i].sum_waiting; }
+    handle_paint h;
+    memset(&h, 0, sizeof h);
+    int most = bar.w < 600 ? HANDLE_DOTS_NARROW : HANDLE_DOTS;
+    for (int pass = 0; pass < 2; pass++)
+        for (int i = 0; i < n && h.n < most; i++) {
+            const ui_project *p = list[i];
+            int st = tile_state(p->sum_running, p->sum_waiting, p->sum_review, p->sum_error, p->sum_unseen);
+            if ((pass == 0) == (st != TILE_IDLE)) h.state[h.n++] = st;
+        }
+    h.more = n - h.n;
+    float w = 20 + h.n * 9 + (h.more ? 26 : 0);
+    h.r = (cui_rect){ roundf(bar.x + (bar.w - w) / 2), roundf(bar.y + (bar.h - HANDLE_H) / 2), w, HANDLE_H };
+    h.fade = fade;
+    /* opening: a click; or resting on it HANDLE_DWELL, not crossing it fast; it stays while the pointer is on it or the
+     * Dock, and goes a moment after it leaves both (CUI's hover card) */
+    double now = cui_time(ui);
+    cui_vec2 m = cui_mouse_pos(ui);
+    bool over = m.x >= h.r.x && m.x < h.r.x + h.r.w && m.y >= h.r.y && m.y < h.r.y + h.r.h;
+    bool open = cui_popover_is_open(ui, "dock-bottom");
+    float speed = now > B.moved_at ? hypotf(m.x - B.last.x, m.y - B.last.y) / (float)((now - B.moved_at) * 1000) : 0;
+    if (m.x != B.last.x || m.y != B.last.y) { B.last = m; B.moved_at = now; }
+    if (!over) B.on_since = 0;
+    else if (!B.on_since || speed > HANDLE_FAST) B.on_since = now;
+    if (over && cui_mouse_clicked(ui, CUI_MOUSE_LEFT)) { if (open) cui_popover_close(ui, "dock-bottom"); else cui_popover_open(ui, "dock-bottom"); open = !open; }
+    else if (over && !open && B.on_since && now - B.on_since >= HANDLE_DWELL) { cui_popover_open(ui, "dock-bottom"); open = true; }
+    else if (over && !open && B.on_since) cui_request_wakeup(ui, (float)(HANDLE_DWELL - (now - B.on_since)));
+    if (over) cui_set_cursor(ui, CUI_CURSOR_HAND);
+    /* a project starting to wait while it is shut: the handle pings once */
+    if (waiting > B.waiting_was && !open && ui_motion_on()) { B.ping_at = now; B.pings++; }
+    B.waiting_was = waiting;
+    if (B.ping_at > 0 && now - B.ping_at < HANDLE_PING) { h.ping = (float)((now - B.ping_at) / HANDLE_PING); cui_request_wakeup(ui, 0); }
+    h.lit = over || open;
+    cui_paint_overlay(ui, paint_handle, &h, sizeof h);
+    B.shown = true;
+    /* the Dock: the tiles, growing under the pointer, within the window */
+    float vw = cui_viewport_size(ui).x;
+    cui_color under = ui_c(ui_pal()->popup_bg);
+    kit_popover(ui, "dock-bottom", .hover = true, .anchor = h.r, .placement = CUI_PLACE_TOP, .pad = 2, .gap = 0) {
+        B.opened = true;
+        double t0 = yc_now();
+        B.dock_r = cui_get_rect(ui, cui_make_id(ui, "dock"));   /* (as laid out last frame) */
+        B.dock_w = B.dock_r.w;
+        kit_dock_begin(ui, "dock", &(kit_dock_opts){ .max_width = vw - 32 - 8, .scroll = true });
+        for (int i = 0; i < n; i++) {
+            kit_tile t;
+            tile_of(ui, list[i], &t, false, under);
+            t.sideways = false;
+            cui_push_id_int(ui, (int)list[i]->id);
+            if (kit_dock_tile(ui, &t, list[i]->name)) { ui_dock_open(list[i]->id); cui_popover_close(ui, "dock-bottom"); }
+            cui_pop_id(ui);
+            B.tiles++;
+        }
+        kit_dock_end(ui);
+        double ms = (yc_now() - t0) * 1000;
+        if (ms > B.build_ms) B.build_ms = ms;
+    }
+}
+
+bool ui_dock_test_bottom(int *tiles, float *width, bool *handle) { *tiles = B.tiles; *width = B.dock_w; *handle = B.shown; return B.opened; }
+cui_rect ui_dock_test_rect(void) { return B.dock_r; }
+double ui_dock_test_build_ms(void) { double v = B.build_ms; B.build_ms = 0; return v; }
+int ui_dock_test_pings(void) { int n = B.pings; B.pings = 0; return n; }
+
+/* ---- keys: the Dock, the next thread waiting, a project by its place ---- */
+
+void ui_dock_key_open(cui_ctx *ui) {
+    int mode = ui_dock_mode(ui);
+    if (mode == UI_DOCK_BOTTOM) cui_popover_toggle(ui, "dock-bottom");
+}
+
+/* the next thread waiting for the person, across the projects (their summaries' lists, in the projects' order), after the
+ * one shown; around to the first */
+void ui_dock_next_waiting(void) {
+    int64_t ids[UI_DOCK_PROJECTS];
+    int n = 0;
+    for (int i = 0; i < M.nprojects && n < UI_DOCK_PROJECTS; i++) {
+        const char *s = M.projects[i].sum_list;
+        while (s && *s && n < UI_DOCK_PROJECTS) {
+            long long th = 0;
+            char kind = 0;
+            if (sscanf(s, "%lld\t%c\t", &th, &kind) == 2 && kind == 'w' && model_thread(th)) ids[n++] = th;
+            const char *e = strchr(s, '\n');
+            s = e ? e + 1 : NULL;
+        }
+    }
+    if (!n) return;
+    int at = -1;
+    for (int i = 0; i < n; i++) if (ids[i] == M.selected) at = i;
+    ui_select_thread(ids[(at + 1) % n]);
+}
+
+void ui_dock_project(int place) {   /* 1..9: the docked project at that place */
+    int k = 0;
+    for (int i = 0; i < M.nprojects; i++)
+        if (docked(&M.projects[i]) && ++k == place) { ui_dock_open(M.projects[i].id); return; }
+}

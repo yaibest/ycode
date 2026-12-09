@@ -54,6 +54,18 @@ static const struct { int mods; cui_key key; const char *id; int scope; } defaul
     [UI_K_SUGGEST] = { K_CTRL, CUI_KEY_SPACE, "suggest", SCOPE_EDITOR },
     [UI_K_BLOCK_COMMENT] = { K_SHIFT | K_ALT, CUI_KEY_A, "blockComment", SCOPE_EDITOR },   /* (VS Code's) */   /* (VS Code's, on macOS too) */
     [UI_K_PREV_PROBLEM] = { K_SHIFT, CUI_KEY_F8, "previousProblem", SCOPE_EDITOR },
+#ifdef __APPLE__   /* batch 14, the project Dock: ⌘⌥ (⌘ and a digit are the views'); elsewhere Alt (Ctrl+Alt is AltGr on some keyboards) */
+#define K_DOCK (K_CMD | K_ALT)
+#else
+#define K_DOCK K_ALT
+#endif
+    [UI_K_DOCK] = { K_DOCK, CUI_KEY_0, "dock", SCOPE_VIEW },
+    [UI_K_NEXT_WAITING] = { K_DOCK, CUI_KEY_DOWN, "nextWaiting", SCOPE_VIEW },
+    [UI_K_PROJECT_1] = { K_DOCK, CUI_KEY_1, "project1", SCOPE_VIEW }, [UI_K_PROJECT_2] = { K_DOCK, CUI_KEY_2, "project2", SCOPE_VIEW },
+    [UI_K_PROJECT_3] = { K_DOCK, CUI_KEY_3, "project3", SCOPE_VIEW }, [UI_K_PROJECT_4] = { K_DOCK, CUI_KEY_4, "project4", SCOPE_VIEW },
+    [UI_K_PROJECT_5] = { K_DOCK, CUI_KEY_5, "project5", SCOPE_VIEW }, [UI_K_PROJECT_6] = { K_DOCK, CUI_KEY_6, "project6", SCOPE_VIEW },
+    [UI_K_PROJECT_7] = { K_DOCK, CUI_KEY_7, "project7", SCOPE_VIEW }, [UI_K_PROJECT_8] = { K_DOCK, CUI_KEY_8, "project8", SCOPE_VIEW },
+    [UI_K_PROJECT_9] = { K_DOCK, CUI_KEY_9, "project9", SCOPE_VIEW },
 #ifdef __APPLE__   /* Xcode's and VS Code's */
     [UI_K_BACK] = { K_CTRL, CUI_KEY_MINUS, "back", SCOPE_VIEW },
     [UI_K_FORWARD] = { K_CTRL | K_SHIFT, CUI_KEY_MINUS, "forward", SCOPE_VIEW },
@@ -236,6 +248,9 @@ static const int names[UI_K_COUNT] = {
     [UI_K_REDO] = TR_cmd_redo, [UI_K_SELECT_ALL] = TR_cmd_select_all, [UI_K_SETTINGS] = TR_cmd_settings,
     [UI_K_BACK] = TR_cmd_back, [UI_K_FORWARD] = TR_cmd_forward, [UI_K_NEXT_PROBLEM] = TR_cmd_next_problem, [UI_K_RENAME] = TR_cmd_rename, [UI_K_SUGGEST] = TR_cmd_suggest, [UI_K_BLOCK_COMMENT] = TR_cmd_block_comment,
     [UI_K_PREV_PROBLEM] = TR_cmd_prev_problem,
+    [UI_K_DOCK] = TR_cmd_dock, [UI_K_NEXT_WAITING] = TR_cmd_next_waiting, [UI_K_PROJECT_1] = TR_cmd_project_1, [UI_K_PROJECT_2] = TR_cmd_project_2,
+    [UI_K_PROJECT_3] = TR_cmd_project_3, [UI_K_PROJECT_4] = TR_cmd_project_4, [UI_K_PROJECT_5] = TR_cmd_project_5, [UI_K_PROJECT_6] = TR_cmd_project_6,
+    [UI_K_PROJECT_7] = TR_cmd_project_7, [UI_K_PROJECT_8] = TR_cmd_project_8, [UI_K_PROJECT_9] = TR_cmd_project_9,
 };
 
 const char *ui_key_name(int k) { return k > UI_K_NONE && k < UI_K_COUNT && defaults[k].key ? yc_tr(names[k]) : NULL; }

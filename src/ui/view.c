@@ -27,6 +27,11 @@ static void shortcuts(cui_ctx *ui) {
     static const int views[3] = { UI_K_VIEW_FILES, UI_K_VIEW_SEARCH, UI_K_VIEW_GIT };
     for (int i = 0; i < 3; i++)
         if (ui_key(ui, views[i])) { if (ui_lay()->views_in_panel) ui_panel_show_view(i); else ui_set_view(ui, i); }
+    if (ui_dock_mode(ui) != UI_DOCK_NONE) {   /* batch 14: the project Dock's keys, where there is a Dock */
+        if (ui_key(ui, UI_K_DOCK)) ui_dock_key_open(ui);
+        if (ui_key(ui, UI_K_NEXT_WAITING)) ui_dock_next_waiting();
+        for (int k = 0; k < 9; k++) if (ui_key(ui, UI_K_PROJECT_1 + k)) ui_dock_project(k + 1);
+    }
     if (ui_key(ui, UI_K_THREADS)) { if (ui_lay()->threads_key_sidebar) M.sidebar_shown = !M.sidebar_shown; else ui_toggle_threads(); }
     if (ui_key(ui, UI_K_NEW_THREAD)) {
         int64_t p = t ? t->project : (M.nprojects ? M.projects[0].id : 0);

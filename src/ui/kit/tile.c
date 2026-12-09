@@ -78,7 +78,10 @@ void kit_tile_paint(cui_ctx *ui, const kit_tile *t, cui_rect r) {
         rc.a = (uint8_t)(rc.a * 0.6f * (1 - t->fx_t));
         cui_draw_arc(ui, c, d / 2 + d * 0.3f * t->fx_t, 0, 2 * PI, 2, rc);
     }
-    if (t->active) cui_draw_rect_border(ui, (cui_rect){ box.x - 3.5f, box.y - 3.5f, d + 7, d + 7 }, CUI_CORNERS(rad + 3.5f), (cui_color){ 0 }, ui_c(p->text), 1.5f);
+    if (t->active) {   /* a ring round it; close in on small tiles (the Dock's 24 sit 4 apart) */
+        float o = d >= 30 ? 3.5f : 1.5f, lw = d >= 30 ? 1.5f : 1.2f;
+        cui_draw_rect_border(ui, (cui_rect){ box.x - o, box.y - o, d + 2 * o, d + 2 * o }, CUI_CORNERS(rad + o), (cui_color){ 0 }, ui_c(p->text), lw);
+    }
     cui_draw_rect(ui, box, CUI_CORNERS(rad), ui_c(bc->bg));
     if (t->hovered) cui_draw_rect(ui, box, CUI_CORNERS(rad), ui_c(p->hover));
     /* its initials */
