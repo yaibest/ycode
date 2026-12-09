@@ -118,6 +118,13 @@ static void notifications(cui_ctx *ui) {
         shown->seen_sent = shown->turn_count;
         ui_cmd(CMD_THREAD_SEEN, 0, shown->id, NULL, NULL, shown->turn_count, 0);
     }
+    /* changes are accepted by default: a turn waiting for review is accepted once its thread is looked at (the window in front,
+     * on it; the review may come after the turn's end, from the checkpoint job, so it is checked apart from "seen") */
+    if (shown && !shown->is_draft && (looking_test >= 0 ? looking_test == 1 : !away) && shown->review.turn &&
+        shown->review.turn != shown->reviewed_sent) {
+        shown->reviewed_sent = shown->review.turn;
+        ui_cmd(CMD_REVIEWED, 0, shown->id, NULL, NULL, shown->review.turn, 0);
+    }
     for (int i = 0; i < M.nthreads; i++) {
         ui_thread *t = M.threads[i];
         if (!t->note_seen) {   /* first seen: what it is doing now is not news (B4: kept on the thread, no table) */

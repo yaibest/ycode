@@ -1028,7 +1028,7 @@ fresh
 run "a base for this group"
 # a turn that changed files waits for review: the core compares its two checkpoints (the summary's s4), the
 # row says so with its +/-, a click on the row opens that turn's diff with the review bar over it (opening is
-# not accepting; Undo only when the agent can rewind); Continue goes to the thread's tab, Accept clears it;
+# not accepting; Undo only when the agent can rewind); Continue goes to the thread's tab, looking at it clears it;
 # the next turn that changes files waits again. Shots review, review-bar
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_REVIEW=1 "$BIN" 2>&1)

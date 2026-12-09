@@ -6237,6 +6237,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             allow_all(w);
             if (phase == 0) {
                 if (!t) break;
+                ui_seen_test(0);   /* not looked at: its turn stays waiting for review, the bar there */
                 M.select_next_new = t->project;
                 yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
                 m->project = t->project;
@@ -6301,6 +6302,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (apply) fprintf(stderr, "selftest: wtapply done=%d bar=%d\n", done_ok, bar_apply);
             else fprintf(stderr, "selftest: wtupdate done=%d\n", done_ok);
             if (th > 0) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 1, 0);
+            ui_seen_test(-1);
             clear_env(apply ? "YCODE_SELFTEST_WTAPPLY" : "YCODE_SELFTEST_WTUPDATE");
             S.step_t = yc_now() - 1.0;
             break;
@@ -8235,6 +8237,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 0) {
                 if (!t) break;
                 was = t->id;
+                ui_seen_test(0);   /* not looked at: its turn stays waiting for review */
                 ui_create_thread(t->project, false);
                 at = yc_now(); phase = 1; break;
             }
@@ -8265,6 +8268,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             fprintf(stderr, "selftest: lintturn problems=%d in_composer=%d not_sent=%d\n", problems, in_composer, not_sent);
             if (th) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 0, 0);
             if (was) ui_select_thread(was);
+            ui_seen_test(-1);
             clear_env("YCODE_SELFTEST_LINTTURN");
             S.step_t = yc_now() - 1.0;
             break;
@@ -8278,6 +8282,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 if (!t) break;
                 was = t->id;
                 M.sidebar_shown = true; M.threads_open = true;
+                ui_seen_test(0);   /* not looked at: its turn stays waiting for review (looking at it accepts it, phase 52) */
                 ui_create_thread(t->project, false);
                 at = yc_now(); phase = 1; break;
             }
@@ -8321,16 +8326,18 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 ui_tab_open_diff(th, troot(th));
                 phase = 52; S.step_t = yc_now() - 1.0; break;
             }
-            if (phase == 52) { ui_git_test_review_click(0); at = yc_now(); phase = 53; break; }   /* Accept */
+            if (phase == 52) { ui_seen_test(1); at = yc_now(); phase = 53; break; }   /* looked at: accepted by default, no click */
             if (phase == 53) {
                 if (STILL_WAITING(w && w->review.turn, at, 5)) break;
                 cleared = w && !w->review.turn;
+                ui_seen_test(0);   /* the next turn's review stays for "again" */
                 if (th) { yc_msg *m = yc_msg_new(CMD_PROMPT); m->thread = th; m->s1 = yc_strdup("write it again"); yc_core_send(m); }
                 at = yc_now(); phase = 6; break;
             }
             fprintf(stderr, "selftest: review set=%d files=%d counted=%d diff=%d kept=%d bar=%d undo=%d continue=%d cleared=%d again=%d\n",
                     set, files, counted, diff, kept, bar, undo_ok, cont, cleared, again);
             if (was) ui_select_thread(was);
+            ui_seen_test(-1);
             clear_env("YCODE_SELFTEST_REVIEW");
             S.step_t = yc_now() - 1.0;
             break;
