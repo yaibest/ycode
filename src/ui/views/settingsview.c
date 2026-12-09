@@ -76,6 +76,7 @@ static const row_def ROWS[] = {
     { SET_PAGE_APPEARANCE, TR_settings_group_layout, TR_settings_dock, TR_settings_dock_ide_desc, PREF_DOCK_IDE, CTL_SEGMENTED },
     { SET_PAGE_APPEARANCE, TR_settings_group_layout, TR_settings_dock, TR_settings_dock_bench_desc, PREF_DOCK_BENCH, CTL_SEGMENTED },
     { SET_PAGE_APPEARANCE, TR_settings_group_interface, TR_settings_animations, TR_settings_animations_desc, PREF_ANIMATIONS, CTL_SWITCH },
+    { SET_PAGE_APPEARANCE, TR_settings_group_interface, TR_settings_running_glow, TR_settings_running_glow_desc, PREF_RUNNING_GLOW, CTL_SWITCH },
     { SET_PAGE_EDITOR, TR_settings_group_font, TR_settings_editor_font, TR_settings_editor_font_desc, PREF_CODE_FONT, CTL_FONT },
     { SET_PAGE_EDITOR, TR_settings_group_font, TR_settings_editor_size, -1, PREF_CODE_SIZE, CTL_STEPPER },
     { SET_PAGE_EDITOR, TR_settings_group_display, TR_settings_sticky_scroll, TR_settings_sticky_scroll_desc, PREF_STICKY, CTL_SWITCH },
@@ -1140,6 +1141,27 @@ static void keys_page(cui_ctx *ui, const char *q) {
                 recording_k = recording_k == k ? UI_K_NONE : k;
         }
         if (kit_setting_end(ui)) { ui_key_set(k, (cui_key_combo){ 0, CUI_KEY_NONE }, true); if (recording_k == k) recording_k = UI_K_NONE; }
+        cui_pop_id(ui);
+        V.rows_built++;
+    }
+    if (any) { kit_section_end(ui); cui_gap(ui, GROUP_GAP); }
+    /* the mouse's fixed ones (not bound to keys, not changed here): shown so they are found */
+    static const struct { int name, desc; } MOUSE_ROWS[] = { { TR_settings_mouse_sideways, TR_settings_mouse_sideways_desc } };
+    char wheel[64];
+#ifdef __APPLE__
+    yc_snprintf(wheel, sizeof wheel, "\xe2\x87\xa7 %s", TR(settings_mouse_wheel));   /* (as a binding reads here: ⇧ first) */
+#else
+    yc_snprintf(wheel, sizeof wheel, "Shift+%s", TR(settings_mouse_wheel));
+#endif
+    any = false;
+    for (int i = 0; i < (int)(sizeof MOUSE_ROWS / sizeof MOUSE_ROWS[0]); i++) {
+        const char *name = yc_tr(MOUSE_ROWS[i].name);
+        if (q && !has_query(name, q) && !has_query(wheel, q)) continue;
+        if (!any) { kit_section_begin(ui, TR(settings_group_mouse)); any = true; }
+        cui_push_id_int(ui, 1000 + i);
+        kit_setting_begin_ex(ui, "mouse", name, &(kit_setting_opts){ .description = yc_tr(MOUSE_ROWS[i].desc) });
+        kit_keycap(ui, wheel);
+        kit_setting_end(ui);
         cui_pop_id(ui);
         V.rows_built++;
     }

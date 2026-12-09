@@ -142,7 +142,7 @@ static void tool_icon(cui_ctx *ui, int kind, float cx, float cy, cui_color c) {
 
 /* a row of 24 like the files tree's: chevron, the kind's icon (or a mark), the verb, what it works on muted */
 typedef struct {
-    char verb[64], arg[192];
+    char verb[192], arg[192];   /* (a background task's row: its command in verb, as much as fits) */
     char meta[96];          /* at the right, dim: a sub-agent's tools, time, tokens */
     float flash;            /* 0..1: the row just gone to (a sub-agent's card from the list), tinted fading */
     int mark;               /* 0 waiting, 1 running, 2 done, 3 failed, 4 thought, 5 waiting for you */
@@ -670,7 +670,8 @@ static void thought_item(cui_ctx *ui, ui_thread *t, ui_item *it, bool thinking) 
     double now = cui_time(ui);
     bool open = item_open(key, false);
     if (thinking) {   /* the shimmer while it thinks (CUI's text effect), the row once done */
-        cui_row(ui, .width = CUI_FILL, .height = CUI_PX(UI_TREE_ROW), .align = CUI_ALIGN_CENTER, .pad_left = 20) {
+        cui_row(ui, .width = CUI_FILL, .height = CUI_PX(UI_TREE_ROW), .align = CUI_ALIGN_CENTER, .pad_left = 20, .gap = 8) {
+            kit_loader(ui, KIT_LOADER_DOTS, 10);
             kit_shimmer(ui, TR(chat_thinking));
         }
         return;
@@ -954,6 +955,36 @@ static int bg_out_bytes = -1;   /* self test */
 int ui_chat_test_bg_output(void) { return bg_out_bytes; }
 void ui_chat_test_bg_open(int64_t thread, const char *id) { yc_snprintf(bg_open, sizeof bg_open, "%s", id); bg_open_thread = thread; }
 
+/* an opened background task: its command whole (RK_BGCMD; the list's cut words until it is in), selectable, in a scroll area
+ * as high as it is up to BG_CMD_H; then its output when it writes one (bg_output) */
+#define BG_CMD_H 120
+static int bg_cmd_shown = -1;   /* self test: the bytes of the command shown last, and its start */
+static char bg_cmd_start[128];
+int ui_chat_test_bg_command(void) { return bg_cmd_shown; }
+const char *ui_chat_test_bg_command_text(void) { return bg_cmd_start; }
+
+static void bg_command(cui_ctx *ui, ui_thread *t, const char *id, const char *what, size_t what_len) {
+    const ui_res *r = ui_res_use((yc_rkey){ RK_BGCMD, t->id, 0, (char *)id }, YC_PRIO_VISIBLE);
+    const char *cmd = r->blob && r->n ? r->blob : NULL;
+    size_t n = cmd ? r->n : what_len;
+    char *shown = cui_frame_alloc(ui, n + 3);
+    yc_snprintf(shown, n + 3, "$ %.*s", (int)n, cmd ? cmd : what ? what : "");
+    bg_cmd_shown = (int)n;
+    yc_snprintf(bg_cmd_start, sizeof bg_cmd_start, "%s", shown);
+    cui_scroll_info si = cui_scroll_get(ui, "bg-cmd");
+    float h = si.content_h > 0 && si.content_h < BG_CMD_H ? si.content_h : BG_CMD_H;
+    const yc_palette *p = ui_pal();   /* inset in the tray (its group_bg): the conversation's own background, a line around */
+    cui_box(ui, .width = CUI_FILL, .pad_x = 24, .pad_bottom = 6) {
+        cui_box(ui, .width = CUI_FILL, .radius = 8, .bg = ui_c(p->editor_bg), .border = 1, .border_color = ui_over(p->editor_bg, p->border)) {
+            cui_scroll(ui, .id = "bg-cmd", .width = CUI_FILL, .height = CUI_PX(h), .fade_edges = true) {
+                cui_box(ui, .width = CUI_FILL, .pad_x = 12, .pad_y = 8) {
+                    cui_selectable(ui, "bg-cmd-sel") { kit_text(ui, shown, .small = true, .mono = true, .fill = true, .anywhere = true); }
+                }
+            }
+        }
+    }
+}
+
 static void bg_output(cui_ctx *ui, ui_thread *t, const char *id) {
     yc_rkey key = { RK_BGOUT, t->id, 0, id };
     const ui_res *r = ui_res_use(key, YC_PRIO_VISIBLE);
@@ -966,11 +997,23 @@ static void bg_output(cui_ctx *ui, ui_thread *t, const char *id) {
     cui_scroll_info si = cui_scroll_get(ui, "bg-out");
     float h = si.content_h > 0 && si.content_h < BG_OUT_H ? si.content_h : BG_OUT_H;
     cui_box(ui, .width = CUI_FILL, .pad_x = 24, .pad_bottom = 4) {
-        cui_scroll(ui, .id = "bg-out", .width = CUI_FILL, .height = CUI_PX(h)) {
+        cui_scroll(ui, .id = "bg-out", .width = CUI_FILL, .height = CUI_PX(h), .fade_edges = true) {   /* (at its end: the earlier lines fade above) */
             cui_selectable(ui, "bg-sel") { kit_text(ui, text, .small = true, .mono = true, .fill = true, .tone = r->blob && *r->blob ? KIT_TONE_TEXT : KIT_TONE_DIM); }
         }
     }
     if (si.content_h > h) cui_scroll_jump(ui, "bg-out", si.content_h - h);   /* its newest lines */
+}
+
+/* a background row's detail (its command, its output), opening and closing as a fold does (160 ms, kit_fold_*): as high as
+ * it was last frame, growing from the row */
+static void bg_detail(cui_ctx *ui, ui_thread *t, const char *id, const char *what, size_t what_len, bool has_out, float fold, bool open) {
+    float full = cui_get_rect(ui, cui_make_id(ui, "bg-detail")).h;
+    if (!kit_fold_begin(ui, fold, open, full > 0 ? full : BG_CMD_H)) return;
+    cui_column(ui, .id = "bg-detail", .width = CUI_FILL) {
+        bg_command(ui, t, id, what, what_len);
+        if (has_out) bg_output(ui, t, id);
+    }
+    kit_fold_end(ui);
 }
 
 /* J19: the threads t drives (at most cap), their count */
@@ -1103,7 +1146,7 @@ static void activity_bar(cui_ctx *ui, ui_thread *t) {
             rp.mark = 1;
             rp.shimmer = true;
             rp.now = now;
-            rp.chevron = has_out;
+            rp.chevron = true;   /* opens: its command whole, its output when it has one */
             double since = bg_num(f[6], len[6]) / 1000.0, limit = bg_num(f[5], len[5]);   /* the core's (R7): how long it has run */
             if (since > 0) {   /* "12m 3s", and its limit when the agent gave one: "12m 3s / 1h", warned near it */
                 double ran = yc_now() > since ? yc_now() - since : 0;
@@ -1118,11 +1161,12 @@ static void activity_bar(cui_ctx *ui, ui_thread *t) {
                     bg_limited++;
                 }
             }
-            rp.angle = open ? 1.5707963f : 0;
             cui_push_id_int(ui, 100000 + bg_lines_built++);
+            float fold = kit_fold_progress(ui, "bg-fold", open);
+            rp.angle = fold * 1.5707963f;
             cui_row(ui, .width = CUI_FILL, .align = CUI_ALIGN_CENTER) {
-                rp.hovered = has_out && ui_hovering(ui, "bg");
-                if (ui_painted(ui, "bg", CUI_FILL, CUI_PX(UI_TREE_ROW), paint_item_row, &rp, sizeof rp).clicked && has_out) {   /* F5: its output */
+                rp.hovered = ui_hovering(ui, "bg");
+                if (ui_painted(ui, "bg", CUI_FILL, CUI_PX(UI_TREE_ROW), paint_item_row, &rp, sizeof rp).clicked) {   /* F5: its command, its output */
                     if (open) bg_open[0] = 0;
                     else { yc_snprintf(bg_open, sizeof bg_open, "%s", id); bg_open_thread = t->id; }
                     open = !open;
@@ -1148,7 +1192,7 @@ static void activity_bar(cui_ctx *ui, ui_thread *t) {
                     bg_confirm_at = yc_now();
                 }
             }
-            if (open && has_out) bg_output(ui, t, id);
+            bg_detail(ui, t, id, f[2], f[2] ? len[2] : 0, has_out, fold, open);
             cui_pop_id(ui);
             cui_request_wakeup(ui, 1.0f / 60);
             line = end ? end + 1 : NULL;
@@ -1183,9 +1227,22 @@ static void activity_bar(cui_ctx *ui, ui_thread *t) {
             rp.meta_warn = bad;
             rp.icon = TK_EXECUTE;
             rp.mark = bad ? 3 : 2;
+            char id[48];   /* opens as a running one does, while it is shown: its command whole */
+            yc_snprintf(id, sizeof id, "%.*s", f[0] ? (int)(len[0] < sizeof id ? len[0] : sizeof id - 1) : 0, f[0] ? f[0] : "");
+            bool open = id[0] && !strcmp(bg_open, id) && bg_open_thread == t->id;
+            rp.chevron = id[0] != 0;
             cui_push_id_int(ui, 200000 + bg_ended_built++);
+            float fold = kit_fold_progress(ui, "bg-fold", open);
+            rp.angle = fold * 1.5707963f;
             cui_box(ui, .width = CUI_FILL, .opacity = left < 1 ? (float)(left > 0.02 ? left : 0.02) : 1) {   /* the last second: fading */
-                ui_painted(ui, "bg-ended", CUI_FILL, CUI_PX(UI_TREE_ROW), paint_item_row, &rp, sizeof rp);
+                rp.hovered = rp.chevron && ui_hovering(ui, "bg-ended");
+                if (ui_painted(ui, "bg-ended", CUI_FILL, CUI_PX(UI_TREE_ROW), paint_item_row, &rp, sizeof rp).clicked && rp.chevron) {
+                    if (open) bg_open[0] = 0;
+                    else { yc_snprintf(bg_open, sizeof bg_open, "%s", id); bg_open_thread = t->id; }
+                    open = !open;
+                }
+                if (rp.hovered) cui_set_cursor(ui, CUI_CURSOR_HAND);
+                bg_detail(ui, t, id, f[2], f[2] ? len[2] : 0, false, fold, open);
             }
             cui_pop_id(ui);
         }
@@ -1782,7 +1839,7 @@ static void compact_item(cui_ctx *ui, const ui_item *it) {
     }
     cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER, .pad_y = 4) {
         cui_box(ui, .width = CUI_FILL, .height = CUI_PX(1), .bg = ui_c(p->separator)) {}
-        if (running) kit_shimmer(ui, TR(chat_compacting));
+        if (running) { kit_loader(ui, KIT_LOADER_PULSE, 12); kit_shimmer(ui, TR(chat_compacting)); }
         else kit_text(ui, label, .small = true, .tone = it->status == CUI_TASK_FAILED ? KIT_TONE_ERROR : KIT_TONE_DIM, .nowrap = true);
         cui_box(ui, .width = CUI_FILL, .height = CUI_PX(1), .bg = ui_c(p->separator)) {}
     }
@@ -1924,25 +1981,30 @@ static void render_item(cui_ctx *ui, ui_thread *t, ui_item *it, bool last, bool 
 
 /* ---- the header's state: how the thread is doing, how full its context is ---- */
 
-typedef struct { char label[96]; int tone; bool pulse; } status_paint;   /* tone: KIT_TONE_* of the dot */
+typedef struct { char label[96]; int tone; bool pulse; int loader; } status_paint;   /* tone: KIT_TONE_* of the dot; pulse: a loader (KIT_LOADER_*) in its place */
+#define STATUS_LOADER 10.0f   /* the loader's height in the header */
 
 static void paint_status(cui_ctx *ui, cui_rect r, void *user) {
     const status_paint *s = user;
     const yc_palette *p = ui_pal();
     yc_color dot = s->tone == KIT_TONE_ACCENT ? p->accent : s->tone == KIT_TONE_WARNING ? p->warning : s->tone == KIT_TONE_ERROR ? p->error : p->text_dim;
-    if (s->pulse) dot = yc_alpha(dot, 0.45f + 0.55f * (0.5f + 0.5f * sinf((float)cui_time(ui) * 4.0f)));
-    cui_draw_circle(ui, (cui_vec2){ r.x + 4, r.y + r.h / 2 }, 3.5f, ui_c(dot));
-    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ r.x + 13, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, r.y, r.h) },
+    float tx = r.x + 13;
+    if (s->pulse) {   /* working: a loader where the dot is */
+        float lw = kit_loader_width(s->loader, STATUS_LOADER);
+        kit_paint_loader(ui, (cui_rect){ r.x, r.y + (r.h - STATUS_LOADER) / 2, lw, STATUS_LOADER }, s->loader, ui_c(dot), cui_time(ui));
+        tx = r.x + lw + 5;
+    } else cui_draw_circle(ui, (cui_vec2){ r.x + 4, r.y + r.h / 2 }, 3.5f, ui_c(dot));
+    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ tx, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, r.y, r.h) },
                   ui_c(s->tone == KIT_TONE_DIM ? p->text_dim : p->text_muted), s->label, -1);
 }
 
 /* running (with how long), starting, waiting for an answer, its background tasks, an error, or idle */
 static void header_status(cui_ctx *ui, ui_thread *t) {
-    status_paint s = { "", KIT_TONE_DIM, false };
+    status_paint s = { "", KIT_TONE_DIM, false, KIT_LOADER_DOTS };
     if (t->pending > 0) { yc_snprintf(s.label, sizeof s.label, "%s", TR(chat_status_waiting)); s.tone = KIT_TONE_WARNING; }
-    else if (t->status == TH_STARTING) { yc_snprintf(s.label, sizeof s.label, "%s", TR(chat_status_starting)); s.tone = KIT_TONE_ACCENT; s.pulse = true; }
+    else if (t->status == TH_STARTING) { yc_snprintf(s.label, sizeof s.label, "%s", TR(chat_status_starting)); s.tone = KIT_TONE_ACCENT; s.pulse = true; s.loader = KIT_LOADER_ORBIT; }
     else if (t->nitems && t->items[t->nitems - 1].kind == IT_COMPACT && t->items[t->nitems - 1].status == CUI_TASK_RUNNING) {
-        yc_snprintf(s.label, sizeof s.label, "%s", TR(chat_status_compacting)); s.tone = KIT_TONE_ACCENT; s.pulse = true;
+        yc_snprintf(s.label, sizeof s.label, "%s", TR(chat_status_compacting)); s.tone = KIT_TONE_ACCENT; s.pulse = true; s.loader = KIT_LOADER_PULSE;
     }
     else if (t->status == TH_RUNNING) {
         int secs = t->started > 0 ? (int)(yc_now() - t->started) : 0;   /* started is on yc_now's clock (model.c) */
@@ -1957,12 +2019,11 @@ static void header_status(cui_ctx *ui, ui_thread *t) {
     else if (t->status == TH_ERROR) { yc_snprintf(s.label, sizeof s.label, "%s", t->parent ? TR(chat_agent_failed) : TR(chat_status_error)); s.tone = KIT_TONE_ERROR; }
     else if (t->parent) yc_snprintf(s.label, sizeof s.label, "%s", TR(chat_agent_finished));   /* a sub-agent's conversation: it is over */
     else if (t->agents_running > 0) {   /* its turn over, sub-agents still working in the background (G11): not idle */
-        TRF(s.label, sizeof s.label, chat_agents_running, TN("n", t->agents_running)); s.tone = KIT_TONE_ACCENT; s.pulse = true;
+        TRF(s.label, sizeof s.label, chat_agents_running, TN("n", t->agents_running)); s.tone = KIT_TONE_ACCENT; s.pulse = true; s.loader = KIT_LOADER_BARS;
     }
     else if (t->nbg > 0) { TRF(s.label, sizeof s.label, chat_background, TN("n", t->nbg)); s.tone = KIT_TONE_ACCENT; }
     else yc_snprintf(s.label, sizeof s.label, "%s", TR(chat_status_idle));
-    if (s.pulse) cui_request_wakeup(ui, 0.05f);
-    float w = 13 + cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, s.label, -1).width;
+    float w = (s.pulse ? kit_loader_width(s.loader, STATUS_LOADER) + 5 : 13) + cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, s.label, -1).width;
     bool listed = t->nagents || t->nbg;   /* clicked: the list over the composer opens */
     if (ui_painted(ui, "h-status", CUI_PX(ceilf(w)), CUI_PX(UI_BUTTON), paint_status, &s, sizeof s).clicked && listed) t->tray_open = !t->tray_open;
     if (listed && ui_hovering(ui, "h-status")) cui_set_cursor(ui, CUI_CURSOR_HAND);
@@ -2414,7 +2475,8 @@ static void items(cui_ctx *ui, ui_thread *t) {
     bool moving = end && (((end->kind == IT_TOOL || end->kind == IT_COMPACT) && (end->status == CUI_TASK_RUNNING || end->status == CUI_TASK_PENDING)) ||
                           end->kind == IT_THOUGHT || end->kind == IT_TEXT || (end->kind == IT_PERMISSION && t->ask_seq));
     if (running && !moving)
-        cui_row(ui, .width = CUI_FILL, .height = CUI_PX(UI_TREE_ROW), .align = CUI_ALIGN_CENTER, .pad_left = 20) {
+        cui_row(ui, .width = CUI_FILL, .height = CUI_PX(UI_TREE_ROW), .align = CUI_ALIGN_CENTER, .pad_left = 20, .gap = 8) {
+            kit_loader(ui, t->status == TH_STARTING ? KIT_LOADER_ORBIT : KIT_LOADER_DOTS, 10);
             kit_shimmer(ui, t->status == TH_STARTING ? TR(chat_starting) : TR(chat_thinking));
         }
 }

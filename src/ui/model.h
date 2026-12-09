@@ -115,6 +115,7 @@ typedef struct {
     int sent_waiting, sent_running, sent_all;   /* J18, J19: the threads it drives (EV_SUMMARY's base) */
     bool note_seen;               /* notifications (view.c): looked at once, then what it was doing then */
     int seen_sent;                /* batch 14 D1: the last turn told the core the person saw (CMD_THREAD_SEEN) */
+    int reviewed_sent;            /* the review turn told the core as accepted by being looked at (CMD_REVIEWED) */
     int note_status, note_ask;
     int wt_state;                 /* its worktree's YC_WT_* (EV_WORKTREE): being made, or could not be (wt_error why) */
     char *wt_error;

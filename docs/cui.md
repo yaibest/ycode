@@ -4,6 +4,8 @@
 
 ## 已加入 CUI
 
+- 修复（2026-12-09）：帧中间给的滚轮（自测在构建时注入的；真的滚轮在帧开始前就到了，选目标时已知方向）选目标时还不知道方向，以前落到指针下最内层的滚动区，哪怕它的内容放得下、动不了；代码块变成横向滚动区以后，对话里一个短代码块就把自测的滚轮吃掉了（自测 SCROLLFOLLOW 失败）。现在不知道方向时取最内层能动的那个（`cui_core.c` 的 `cui__compute_hot`）。知道方向时的选法不变。
+- 修复（2026-12-09）：输入法的预编辑和正文一起排版（`cui_textedit.c` 的 `cui__edit_shown`：组字时把预编辑插到光标处的临时文本）。多行输入区里它会折到下一行、输入区随之长高（输入框 `cui_chat_composer` 量行数也用它），单行输入框滚到能看见，告诉输入法的位置是预编辑里的光标。以前预编辑在绘制时硬插进光标那一行，不参与折行，写到行尾就超出右边被裁掉，中文输入法的预编辑看不到。CUI 测试 `test_ime_composition_end`，ycode 自测 COMPOSER_IME。
 - Dock（第 14 批 D3，2026-12-09）：`cui_dock_opts.steady`（指针到图标的距离按图标未放大时的位置量，放大不会把图标挪离指针，大小一次稳定）、`.max_width`（不超过给定宽度，图标照原来的规则缩小）、`.scroll`（缩到最小 24 还放不下时横向滚动，这时不放大）；`cui_dock_item_opts.paint` / `.paint_data` / `.paint_size`（项目由应用自己画，按它放大后的矩形）。全为零时和原来一样：组件截图 `dock`、`dock-dark` 和改之前逐字节一致。CUI 测试 `test_dock_steady`。项目 Dock 经 `kit_dock` 用它。
 - 字形图集在一帧中间变大（`cui__atlas_grow`）时，这一帧里已经发出的文字四边形的纹理坐标还是按旧尺寸算的，整帧文字采样错位，看起来是整个窗口闪一下（打开文件、切 Markdown 预览这类一次来很多新字形或字号的时候；图集每 300 帧会收缩，所以反复出现）。现在变大时把已发出的文字顶点的 uv 按比例缩放（`cui_draw.c` 的 `cui__draw_scale_atlas_uv`），`cui__draw_run` 每个字形取完再读图集尺寸；CUI 测试 `test_atlas_grow_midframe`。图集到 4096 上限、整个重置的那一帧仍会缺字（很少见）。
 - 修复（2026-12-04）：文本以换行结尾时（输入框末尾 Shift+Enter），`cui__edit_lines` 在换行已经产生的空行之外又加了一行，输入区高一行、光标落在下面一行，打一个字才恢复；现在只在折行没有产生那一行时才加（CUI 测试 `test_composer_trailing_newline`）。
@@ -54,3 +56,6 @@
 - 滚动：`cui_scroll_stick_end` 在用户往上滚（滚轮、拖滚动条，`user_dy < 0`）的那一帧让路；`cui_scroll_info.target_y`（偏移要去的位置）（2026-12-03）。
 - `cui_text_opts.break_anywhere`（kit 的 `kit_text(.anywhere = true)`）：换行的文字里比一行还长的词在行尾断开，最小宽度不再是最长的词（CSS 的 `overflow-wrap: anywhere`），命令、路径、URL 用（2026-12-03）。
 - `cui_scroll_hold(ui, key, on)`：在时内容高度只增不减（缩掉的留成末尾的空白），但只保留一会儿：短了超过 3 s（`CUI_HOLD_SECONDS`）即使还开着也收掉；关掉后约 0.1 s 收掉，换 key 立刻清掉；markdown 新视图第一次排版用外面最近一个排过版的盒子的内宽（2026-12-03）。
+- `cui_strings.month_year` / `.prev_month` / `.next_month`（2026-12-09）：日历标题的格式（`%M` 月名、`%Y` 年，中文“%Y年%M”）和翻月按钮的提示。ycode 经 `kit_date_strings` 按界面语言设整张表（`common.ftl` 的 `cal-*`），用 CUI 日历的地方都先调它。
+- `cui_canvas_opts.no_input`：只画不接输入的画布，鼠标落到下面的部件；放在 `CUI_STACK` 里另一个部件后面，就能画在它上面而不挡点击（输入框的流光边框，2026-12-09）。
+- `cui_draw_polyline_colors`：每个点一个颜色、沿线段混合的折线，一笔画成，渐变线没有接缝（2026-12-09）。

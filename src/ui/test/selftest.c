@@ -951,8 +951,9 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 3) { rows = ui_settings_test_rows(); shot("settings-editor"); phase = 4; break; }
             if (phase == 4) { ui_pref_set(PREF_LANGUAGE, 2); ui_settings_open(SET_PAGE_GENERAL); phase = 5; break; }
             if (phase == 5) { shot("settings-zh"); ui_settings_open(SET_PAGE_KEYS); phase = 6; break; }
-            if (phase == 6) { shot("settings-keys"); ui_pref_set(PREF_LANGUAGE, 0); ui_settings_test_search("font"); phase = 7; break; }
-            if (phase == 7) { phase = 8; break; }
+            if (phase == 6) { shot("settings-keys"); phase = 7; break; }   /* (taken after this frame: the search in the next) */
+            if (phase == 7) { if (S.shot_pending) break; ui_pref_set(PREF_LANGUAGE, 0); ui_settings_test_search("font"); phase = 71; break; }
+            if (phase == 71) { phase = 8; break; }
             if (phase == 8) { found = ui_settings_test_rows(); shot("settings-search"); ui_settings_test_search(""); ui_settings_open(SET_PAGE_ABOUT); phase = 9; break; }
             if (phase == 9) { shot("settings-about"); ui_settings_open(SET_PAGE_USAGE); phase = 10; break; }   /* the app's icon over its name */
             /* the merged pages: a tab of Agents, Skills & MCP (ycode's own tools first), Git with its worktrees, a page found by name */
@@ -964,9 +965,13 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 14) { shot("settings-git"); phase = 15; break; }
             if (phase == 15) { if (S.shot_pending) break; ui_settings_test_search("usage"); phase = 16; break; }
             if (phase == 16) { shot("settings-search-page"); phase = 17; break; }
-            if (phase == 17) { if (S.shot_pending) break; ui_settings_test_search(""); phase = 18; break; }
-            fprintf(stderr, "selftest: settings stored=%d rows=%d found=%d sticky=%d lang=%s shown=%d\n", stored, rows, found, ui_pref(PREF_STICKY),
-                    yc_tr_tag(yc_tr_locale()), ui_settings_shown());
+            if (phase == 17) { if (S.shot_pending) break; ui_settings_test_search("Scroll sideways"); phase = 18; break; }   /* the shortcuts page's mouse row */
+            static int mouse = -1;
+            if (phase == 18) { phase = 19; break; }
+            if (phase == 19) { mouse = ui_settings_test_rows(); shot("settings-mouse"); phase = 20; break; }
+            if (phase == 20) { if (S.shot_pending) break; ui_settings_test_search(""); phase = 21; break; }
+            fprintf(stderr, "selftest: settings stored=%d rows=%d found=%d sticky=%d lang=%s shown=%d mouse=%d\n", stored, rows, found, ui_pref(PREF_STICKY),
+                    yc_tr_tag(yc_tr_locale()), ui_settings_shown(), mouse);
             ui_pref_set(PREF_STICKY, 1);
             if (stored == 15) ui_pref_reset(PREF_TERM_SIZE);   /* the second run: as the other scenarios expect */
             ui_settings_test_close();
@@ -2042,7 +2047,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         if (getenv("YCODE_SELFTEST_BGTASKS") && yc_now() - S.step_t > 1.5) {
             /* F5: Claude's background shell shows its output (its file, named in its result); Codex's command left running is
              * stopped from its row (thread/backgroundTerminals: list, terminate) */
-            static int phase, shown, listed, stopped, c_listed, c_stopped;
+            static int phase, shown, listed, stopped, c_listed, c_stopped, whole;
             static double at;
             static int64_t proj;
             ui_thread *w = model_thread(M.selected);
@@ -2053,18 +2058,19 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
                 m->project = proj;
                 m->s1 = yc_strdup(phase == 0 ? "mock-claude" : "mock-codex");
-                m->s2 = yc_strdup(phase == 0 ? "background long" : "background");
+                m->s2 = yc_strdup(phase == 0 ? "background long late" : "background");
                 yc_core_send(m);
                 at = yc_now(); phase++; break;
             }
-            if (phase == 1) {   /* Claude's: listed with its file, opened */
-                if (STILL_WAITING(!w || !w->bg || !strstr(w->bg, "mock-bg1.output"), at, 20)) break;
+            if (phase == 1) {   /* Claude's: listed (before its call is seen: "late"), opened */
+                if (STILL_WAITING(!w || !w->bg || !strstr(w->bg, "bg1"), at, 20)) break;
                 w->tray_open = true;
                 ui_chat_test_bg_open(w->id, "bg1");
                 at = yc_now(); phase = 2; break;
             }
             if (phase == 2) {
-                if (STILL_WAITING(ui_chat_test_bg_output() <= 0, at, 10)) break;
+                if (STILL_WAITING(ui_chat_test_bg_output() <= 0 || ui_chat_test_bg_command() < 300, at, 10)) break;
+                whole = ui_chat_test_bg_command() >= 300;   /* the command whole (mock_claude's "long": 8 echos), not its 13-byte description */
                 static double seen;
                 if (!seen) seen = yc_now();
                 if (yc_now() - seen < 0.8) break;   /* (scrolled to its end) */
@@ -2095,7 +2101,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 phase = 6; break;
             }
             if (S.shot_pending) break;
-            fprintf(stderr, "selftest: bgtasks shown=%d listed=%d stopped=%d claude_listed=%d claude_stopped=%d\n", shown, listed, stopped, c_listed, c_stopped);
+            fprintf(stderr, "selftest: bgtasks shown=%d listed=%d stopped=%d claude_listed=%d claude_stopped=%d whole=%d (%d)\n", shown, listed, stopped, c_listed, c_stopped,
+                    whole, ui_chat_test_bg_command());
             clear_env("YCODE_SELFTEST_BGTASKS");
             S.step_t = yc_now() - 1.0;
             break;
@@ -2250,7 +2257,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             /* batch 13: the Usage page's statistics over tests/usage_logs.py's home (YCODE_IMPORT_HOME): the core indexed them
              * (YCODE_USAGE_DELAY_MS soon); a week's figures, bars, calendar and ranking (shot usage-stats), then a year by
              * project: 53 weeks, forty projects and more in a list that scrolls (shot usage-stats-year) */
-            static int phase, tiles, bars, rank, days, ybars, yrank;
+            static int phase, tiles, bars, rank, days, ybars, yrank, cbars;
             static float overflow;
             static double at;
             if (phase == 0) { ui_usage_page_part(0); ui_usage_test_set(1, 0); ui_settings_open(SET_PAGE_USAGE); at = yc_now(); phase = 1; break; }
@@ -2277,9 +2284,18 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 shot("usage-stats-year");
                 phase = 4; break;
             }
+            if (phase == 4) { if (S.shot_pending) break; ui_usage_test_set(-1, 0); ui_usage_test_period(3, true); at = yc_now(); phase = 5; break; }   /* the last 30 days, its popover open */
+            if (phase == 5) {
+                int t2, r2, d2;
+                ui_usage_test_stats(&t2, &cbars, &r2, &d2);
+                if (STILL_WAITING(cbars != 30, at, 10)) break;
+                if (yc_now() - at < 1.0) break;
+                shot("usage-stats-period");   /* the presets and the months over the 30 days' bars */
+                phase = 6; break;
+            }
             if (S.shot_pending) break;
             ui_settings_test_close();
-            fprintf(stderr, "selftest: usagestats tiles=%d bars=%d rank=%d days=%d year_bars=%d projects=%d overflow=%.0f\n", tiles, bars, rank, days, ybars, yrank, overflow);
+            fprintf(stderr, "selftest: usagestats tiles=%d bars=%d rank=%d days=%d year_bars=%d projects=%d custom_bars=%d overflow=%.0f\n", tiles, bars, rank, days, ybars, yrank, cbars, overflow);
             clear_env("YCODE_SELFTEST_USAGESTATS");
             S.step_t = yc_now() - 1.6;
             break;
@@ -3415,7 +3431,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
              * the background with a 15 s timeout: listed with that limit, killed at it (the row and the note say so); then
              * another one, stopped through ycode (stop_task): gone from the list, ended as stopped by you. Asks are answered
              * as the person would. */
-            static int phase, listed, limit, timed_out, timeout_note, stopped, stopped_how;
+            static int phase, listed, limit, timed_out, timeout_note, stopped, stopped_how, cmd_whole;
             static double at;
             static int64_t th, first;
             ui_thread *w = th > 0 ? model_thread(th) : NULL;
@@ -3447,6 +3463,17 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 listed = has && strstr(w->bg, "\ts\t") != NULL;
                 limit = has && strstr(w->bg, "\t15000\t") != NULL;   /* its limit, before its since */
                 fprintf(stderr, "selftest: realbg list %s", has ? w->bg : "(none)\n");
+                char id[48];   /* its row opened: the command it runs (RK_BGCMD), not the description the list has */
+                yc_snprintf(id, sizeof id, "%.*s", (int)strcspn(w->bg, "\t\n"), w->bg);
+                w->tray_open = true;
+                ui_chat_test_bg_open(w->id, id);
+                at = yc_now(); phase = 11; break;
+            }
+            if (phase == 11) {
+                cmd_whole = !strncmp(ui_chat_test_bg_command_text(), "$ sleep 120", 11);   /* (the description has those words too) */
+                if (!cmd_whole && yc_now() - at < 12) break;   /* (Claude Code may list it before its call message comes) */
+                fprintf(stderr, "selftest: realbg command [%s]\n", ui_chat_test_bg_command_text());
+                shot("real-bg-command");
                 at = yc_now(); phase = 2; break;
             }
             if (phase == 2) {   /* killed at its limit */
@@ -3478,7 +3505,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 fprintf(stderr, "selftest: realbg ended %s", w && w->bg_ended ? w->bg_ended : "(none)\n");
                 phase = 9; break;
             }
-            fprintf(stderr, "selftest: realbg listed=%d limit=%d timed_out=%d timeout_note=%d stopped=%d stopped_how=%d\n", listed, limit, timed_out, timeout_note, stopped, stopped_how);
+            fprintf(stderr, "selftest: realbg listed=%d limit=%d timed_out=%d timeout_note=%d stopped=%d stopped_how=%d command=%d\n", listed, limit, timed_out, timeout_note, stopped, stopped_how, cmd_whole);
             clear_env("YCODE_SELFTEST_REALBG");
             S.step_t = yc_now() - 1.0;
             break;
@@ -6347,6 +6374,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             allow_all(w);
             if (phase == 0) {
                 if (!t) break;
+                ui_seen_test(0);   /* not looked at: its turn stays waiting for review, the bar there */
                 M.select_next_new = t->project;
                 yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
                 m->project = t->project;
@@ -6411,6 +6439,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (apply) fprintf(stderr, "selftest: wtapply done=%d bar=%d\n", done_ok, bar_apply);
             else fprintf(stderr, "selftest: wtupdate done=%d\n", done_ok);
             if (th > 0) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 1, 0);
+            ui_seen_test(-1);
             clear_env(apply ? "YCODE_SELFTEST_WTAPPLY" : "YCODE_SELFTEST_WTUPDATE");
             S.step_t = yc_now() - 1.0;
             break;
@@ -8148,6 +8177,31 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.6;
             break;
         }
+        if (getenv("YCODE_SELFTEST_FOLDS") && yc_now() - S.step_t > 1.5) {   /* folds kept across a restart (session.c "folds") */
+            /* =1: the current project, the pinned group, the bots' panel, the Git view's changes and the branch card's
+             * Local folded, the archived group opened; saved. =2 (the next run): all as they were left, then back as before */
+            ui_project *pr = model_current_project();
+            bool *list[4], *git[8], *br[3];
+            ui_thread_list_folds(list, 4);
+            int ng = ui_git_folds(git, 8);
+            ui_branch_folds(br, 3);
+            if (!strcmp(getenv("YCODE_SELFTEST_FOLDS"), "1")) {
+                if (pr) pr->collapsed = true;
+                *list[1] = true; *list[3] = false; M.bots_panel_closed = true; *git[1] = true; *br[0] = true;
+                ui_session_flush();
+                fprintf(stderr, "selftest: folds set project=%d git=%d\n", pr != NULL, ng);
+            } else {
+                bool kept = pr && pr->collapsed && *list[1] && !*list[3] && M.bots_panel_closed && *git[1] && *br[0] && *br[1];
+                fprintf(stderr, "selftest: folds kept=%d project=%d pinned=%d archived_open=%d bots=%d git=%d branches=%d\n",
+                        kept, pr && pr->collapsed, *list[1], !*list[3], M.bots_panel_closed, *git[1], *br[0]);
+                if (pr) pr->collapsed = false;
+                *list[1] = false; *list[3] = true; M.bots_panel_closed = false; *git[1] = false; *br[0] = false;
+                ui_session_flush();
+            }
+            clear_env("YCODE_SELFTEST_FOLDS");
+            S.step_t = yc_now() - 0.5;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_DRAFT") && yc_now() - S.step_t > 1.5) {   /* "New thread" is a draft: made when its first message goes */
             static int phase, none, tab, created, prompted, gone, c_page, c_none, opened, idle, folded = -1;
             static int64_t first, project;
@@ -8320,6 +8374,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 0) {
                 if (!t) break;
                 was = t->id;
+                ui_seen_test(0);   /* not looked at: its turn stays waiting for review */
                 ui_create_thread(t->project, false);
                 at = yc_now(); phase = 1; break;
             }
@@ -8350,6 +8405,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             fprintf(stderr, "selftest: lintturn problems=%d in_composer=%d not_sent=%d\n", problems, in_composer, not_sent);
             if (th) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 0, 0);
             if (was) ui_select_thread(was);
+            ui_seen_test(-1);
             clear_env("YCODE_SELFTEST_LINTTURN");
             S.step_t = yc_now() - 1.0;
             break;
@@ -8363,6 +8419,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 if (!t) break;
                 was = t->id;
                 M.sidebar_shown = true; M.threads_open = true;
+                ui_seen_test(0);   /* not looked at: its turn stays waiting for review (looking at it accepts it, phase 52) */
                 ui_create_thread(t->project, false);
                 at = yc_now(); phase = 1; break;
             }
@@ -8406,16 +8463,18 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 ui_tab_open_diff(th, troot(th));
                 phase = 52; S.step_t = yc_now() - 1.0; break;
             }
-            if (phase == 52) { ui_git_test_review_click(0); at = yc_now(); phase = 53; break; }   /* Accept */
+            if (phase == 52) { ui_seen_test(1); at = yc_now(); phase = 53; break; }   /* looked at: accepted by default, no click */
             if (phase == 53) {
                 if (STILL_WAITING(w && w->review.turn, at, 5)) break;
                 cleared = w && !w->review.turn;
+                ui_seen_test(0);   /* the next turn's review stays for "again" */
                 if (th) { yc_msg *m = yc_msg_new(CMD_PROMPT); m->thread = th; m->s1 = yc_strdup("write it again"); yc_core_send(m); }
                 at = yc_now(); phase = 6; break;
             }
             fprintf(stderr, "selftest: review set=%d files=%d counted=%d diff=%d kept=%d bar=%d undo=%d continue=%d cleared=%d again=%d\n",
                     set, files, counted, diff, kept, bar, undo_ok, cont, cleared, again);
             if (was) ui_select_thread(was);
+            ui_seen_test(-1);
             clear_env("YCODE_SELFTEST_REVIEW");
             S.step_t = yc_now() - 1.0;
             break;
@@ -9270,6 +9329,73 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             fprintf(stderr, "selftest: question form=%d went_on=%d fits=%d held=%d skipped=%d hidden=%d\n", form, went_on, fits, back_ok, skipped, hidden);
             fprintf(stderr, "selftest: question reply=%s\n", reply);
             clear_env("YCODE_SELFTEST_QUESTION");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_WIDECODE") && yc_now() - S.step_t > 1.5) {   /* a tool's output wider than the conversation */
+            /* its lines were cut at the block's edge: now the block scrolls sideways, with Shift and the wheel; the plain wheel
+             * does not. Shot code-wide (scrolled) */
+            static int phase, wide, waited;
+            static int64_t th;
+            static double at;
+            static cui_rect view;
+            static float x0, x1, x2;
+            ui_thread *w = th > 0 ? model_thread(th) : NULL;
+            if (phase == 0) {
+                if (!t) break;
+                M.select_next_new = t->project;
+                ui_cmd(CMD_NEW_THREAD, t->project, 0, "mock", "wide output", 0, 0);
+                th = -t->id;
+                ui_chat_test_open_tools(true);
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if (th < 0 && t && t->id != -th) th = t->id;
+                for (int i = 0; w && i < w->nitems; i++)   /* the write: allowed */
+                    if (w->items[i].kind == IT_PERMISSION && !w->items[i].resolved) {
+                        yc_msg *m = yc_msg_new(CMD_PERMISSION); m->thread = w->id; m->seq = w->items[i].seq; m->s1 = pick_allow(w->items[i].input);
+                        yc_core_send(m);
+                        w->items[i].resolved = 1;
+                    }
+                if (STILL_WAITING(!(w && w->turn_count >= 1 && !ui_thread_busy(w)), at, 20)) break;
+                ui_chat_test_toggle_group(th);   /* the run of tool calls (the command, the write) opened */
+                ui_chat_test_scroll(0);          /* the conversation's top: the block in view */
+                ui_code_test_wide(&view, &x0);   /* (counted afresh from here) */
+                phase = 2; S.step_t = yc_now() - 1.0; break;
+            }
+            if (phase == 2) {   /* the output block, wide: the pointer on it, ⌘ and the wheel */
+                wide = ui_code_test_wide(&view, &x0);
+                if (!wide && ++waited < 30) break;
+                cui_input_mouse_move(ui, view.x + view.w / 2, view.y + view.h / 2);
+                phase = 3; break;
+            }
+            if (phase == 3) {   /* the plain wheel over the block: not sideways (where it goes from there: cui's tests, a self test's
+                                 * wheel comes in the middle of a frame and only reaches what the frame aimed at) */
+                cui_input_scroll(ui, 0, -2);
+                at = yc_now(); phase = 4; break;
+            }
+            if (phase == 4) {
+                if (yc_now() - at < 0.6) break;
+                ui_code_test_wide(&view, &x1);
+                cui_input_mouse_move(ui, view.x + view.w / 2, view.y + view.h / 2);
+                phase = 5; break;
+            }
+            if (phase == 5) {   /* Shift and the wheel: sideways */
+                cui_input_key(ui, CUI_KEY_NONE, false, CUI_MOD_SHIFT);
+                cui_input_scroll(ui, 0, -3);
+                at = yc_now(); phase = 6; break;
+            }
+            if (phase == 6) {
+                if (yc_now() - at < 0.6) break;
+                cui_input_key(ui, CUI_KEY_NONE, false, 0);
+                ui_code_test_wide(&view, &x2);
+                shot("code-wide");   /* (taken as this frame ends: the rows still open) */
+                phase = 7; break;
+            }
+            ui_chat_test_open_tools(false);
+            fprintf(stderr, "selftest: widecode wide=%d plain_kept=%d sideways=%d (%.0f %.0f %.0f)\n", wide > 0, fabsf(x1 - x0) < 0.5f, x2 > x1 + 10, x0, x1, x2);
+            if (th > 0) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 0, 0);
+            clear_env("YCODE_SELFTEST_WIDECODE");
             S.step_t = yc_now() - 1.0;
             break;
         }
@@ -11850,7 +11976,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             break;
         }
         if (getenv("YCODE_SELFTEST_QUEUE") && yc_now() - S.step_t > 1.5) {   /* messages while a turn runs: queued, sent after it; held after a stop */
-            static int phase, queued, rows, removed, autosent, held, resumed;
+            static int phase, queued, rows, removed, autosent, held, resumed, glowed;
             static int64_t th;
             static double at;
             ui_thread *w = th ? model_thread(th) : NULL;
@@ -11881,8 +12007,9 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 3; break;
             }
             if (phase == 3) {
-                if (STILL_WAITING(w->nqueue < 2, at, 5)) break;
+                if (STILL_WAITING(w->nqueue < 2 || kit_glow_test_full() < 2, at, 5)) break;   /* the composer's running glow faded in */
                 queued = w->nqueue == 2 && !strcmp(w->queue[0].text, "second") && !strcmp(w->queue[1].text, "third");
+                glowed = kit_glow_test_full() >= 2;
                 phase = 4; break;
             }
             if (phase == 4) {   /* built once: two outlined messages after the conversation */
@@ -11926,7 +12053,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 resumed = users == 4 && !w->nqueue && !w->queue_held;
                 phase = 11; break;
             }
-            fprintf(stderr, "selftest: queue queued=%d rows=%d removed=%d auto=%d held=%d resumed=%d\n", queued, rows, removed, autosent, held, resumed);
+            fprintf(stderr, "selftest: queue queued=%d rows=%d removed=%d auto=%d held=%d resumed=%d glow=%d\n", queued, rows, removed, autosent, held, resumed, glowed);
             if (th) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 0, 0);
             clear_env("YCODE_SELFTEST_QUEUE");
             S.step_t = yc_now() - 1.0;
@@ -12159,6 +12286,30 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.0;
             break;
         }
+        if (getenv("YCODE_SELFTEST_COMPOSER_IME") && yc_now() - S.step_t > 1.5) {   /* a composition at the end of the line wraps */
+            /* a short draft, then a composition longer than the composer is wide at its end: the composer grows (it stayed
+             * one line, the composition drawn past the edge and cut off), and goes back when the composition is over.
+             * Shot composer-ime */
+            static int phase, waited, grew = -1, back = -1;
+            static float one_h, with_h;
+            if (!t) break;
+            cui_rect cr = ui_composer_test_rect();
+            if (phase == 0) { ui_select_thread(t->id); yc_snprintf(ui_draft(t), UI_DRAFT_CAP, "%s", "a short line,"); t->want_focus = true; t->caret_end = true; phase = 1; break; }
+            if (phase == 1) { if (++waited < 3) break; one_h = cr.h; phase = 2; break; }   /* (its height is last frame's) */
+            if (phase == 2) {
+                cui_input_preedit(ui, "中文输入法的预编辑文字比输入框还要宽得多，一直写到右边以外，过去会被裁掉看不到", -1);
+                waited = 0; phase = 3; break;
+            }
+            if (phase == 3) { if (++waited < 3) break; with_h = cr.h; grew = with_h > one_h + 1; shot("composer-ime"); phase = 4; break; }
+            if (phase == 4) { cui_input_preedit(ui, NULL, 0); waited = 0; phase = 5; break; }
+            if (phase == 5 && ++waited < 3) break;
+            back = fabsf(cr.h - one_h) < 1;
+            fprintf(stderr, "selftest: composer_ime grew=%d back=%d (%.0f %.0f %.0f) draft=[%s]\n", grew, back, one_h, with_h, cr.h, ui_draft(t));
+            ui_draft(t)[0] = 0;
+            clear_env("YCODE_SELFTEST_COMPOSER_IME");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_SLASH") && yc_now() - S.step_t > 1.5) {   /* "/" commands: the agent's list, filtered, filled in, ycode's own */
             static int phase, listed, rows_all, rows_rev, filled, renamed, cached;
             static int64_t th, project;
@@ -12200,7 +12351,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 6) {
                 rows_rev = ui_composer_test_slash();
                 ui_composer_test_send(w);   /* Return: filled in, not sent */
-                filled = !strcmp(ui_draft(w), "/review ");
+                filled = !strcmp(ui_draft(w), "/review ") && w->caret_end;   /* and the caret to its end (next frame), not left after "/rev" */
                 yc_snprintf(ui_draft(w), UI_DRAFT_CAP, "/rename Renamed by a command");
                 ui_composer_test_send(w);
                 at = yc_now(); phase = 7; break;

@@ -30,7 +30,14 @@
 #define MORE_WIDTH 320.0f
 #define MORE_LISTED 4096        /* the popover's rows at most (a project with more: the newest; the search finds the rest from the list's own search) */
 
-static bool waiting_closed;
+/* the list-level groups folded (kept across runs: session.c "folds"): waiting, pinned, snoozed, archived */
+static bool list_closed[4] = { false, false, true, true };
+#define waiting_closed list_closed[0]
+int ui_thread_list_folds(bool **out, int cap) {
+    int n = 0;
+    for (int i = 0; i < 4 && n < cap; i++) out[n++] = &list_closed[i];
+    return n;
+}
 static int64_t test_answer;     /* self test: the row of this thread answers as a click on its allow would */
 static int64_t test_hover;      /* self test: this thread's row as hovered */
 static int answered;            /* self test: requests answered from a row */
@@ -954,7 +961,6 @@ static int content_hits(cui_ctx *ui, time_t now) {
 
 void ui_thread_list(cui_ctx *ui) {
     time_t now = time(NULL);
-    static bool pinned_closed, snoozed_closed = true, archived_closed = true;
     heads_running = 0;
     if (M.nthreads > 0)
         cui_box(ui, .width = CUI_FILL, .pad_x = 10, .pad_bottom = 6) {
@@ -1002,14 +1008,14 @@ void ui_thread_list(cui_ctx *ui) {
                 kit_fold_end(ui);
             }
         }
-        side_group(ui, "pinned", TR(threads_pinned), &pinned_closed, is_pinned, now);
+        side_group(ui, "pinned", TR(threads_pinned), &list_closed[1], is_pinned, now);
         ui_project *cur = model_current_project();
         for (int pi = 0; pi < M.nprojects; pi++) {
             if (M.projects[pi].bot) continue;   /* bots' homes: their rows below (bots_section) */
             if (ui_lay()->scope_all || !cur || &M.projects[pi] == cur) project_group(ui, &M.projects[pi], now);
         }
-        side_group(ui, "snoozed", TR(threads_snoozed), &snoozed_closed, is_snoozed, now);
-        side_group(ui, "archived", TR(threads_archived), &archived_closed, is_archived, now);
+        side_group(ui, "snoozed", TR(threads_snoozed), &list_closed[2], is_snoozed, now);
+        side_group(ui, "archived", TR(threads_archived), &list_closed[3], is_archived, now);
     }
     hot = hot_next;
     memset(&hot_next, 0, sizeof hot_next);

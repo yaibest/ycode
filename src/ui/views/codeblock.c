@@ -3,7 +3,8 @@
  * the top right while the pointer is over it. Colors come from the lexer, kept
  * by the language and a hash of the code (model_code_spans), so a block is
  * colored once. A block longer than fold lines shows that many and a row to
- * show the rest (tool output folds at 12). Lines wider than the block are cut. */
+ * show the rest (tool output folds at 12). Lines wider than the block scroll sideways in it (Shift and the wheel,
+ * a trackpad); the copy button stays at its visible right. */
 #include "ui/ui_internal.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -45,14 +46,14 @@ typedef struct {
     int nspans;
     bool hovered, copy_hovered;
     cui_id id;                   /* its canvas: the selection's bands over it (cui_selectable_bands) */
+    float view_r;                /* the canvas's visible right edge, from its left (scrolled sideways: not its own right) */
 } code_paint;
 
 #define CODE_SEL_BANDS 256   /* bands drawn in one block; CUI keeps as many (CUI__SEL_BANDS), more lines copy but show none */
 
 static void paint_code(cui_ctx *ui, cui_rect r, void *user) {
     const code_paint *c = user;
-    const yc_palette *p = ui_pal();
-    cui_draw_rect(ui, r, CUI_CORNERS(8), ui_c(p->group_bg));
+    const yc_palette *p = ui_pal();   /* (the background: the box around the scroll area, rounded where it is seen) */
     cui_rect bands[CODE_SEL_BANDS];
     cui_color band_c;
     int nb = cui_selectable_bands(ui, c->id, bands, CODE_SEL_BANDS, &band_c);   /* selected in the conversation: under the text */
@@ -86,19 +87,22 @@ static void paint_code(cui_ctx *ui, cui_rect r, void *user) {
         at = end + 1;
     }
     cui_pop_clip(ui);
-    if (c->hovered) {   /* the copy button, top right */
-        cui_rect b = { r.x + r.w - 6 - COPY_BUTTON, r.y + 6, COPY_BUTTON, COPY_BUTTON };
+    if (c->hovered) {   /* the copy button, top right of what is in view */
+        cui_rect b = { r.x + c->view_r - 6 - COPY_BUTTON, r.y + 6, COPY_BUTTON, COPY_BUTTON };
         cui_draw_rect(ui, b, CUI_CORNERS(UI_RADIUS_ROW), ui_c(c->copy_hovered ? p->hover : p->group_bg));
         cui_draw_icon(ui, CUI_ICON_COPY, b, 14, ui_c(c->copy_hovered ? p->text : p->text_muted));
     }
 }
 
-/* the lines shown, to the selectable scope around (the conversation's): selected and copied with the text
- * around them. Each line's width as painted (tabs four spaces); the copy keeps the tabs */
-#define CODE_SEL_LINES 512   /* lines given at most a frame; a longer block's rest is left out of a selection */
-static void code_lines(cui_ctx *ui, const code_paint *c) {
-    cui_selectable_line lines[CODE_SEL_LINES];
+/* the lines shown, each's width as painted (tabs four spaces; the copy keeps the tabs), in frame memory: for the
+ * selectable scope around (the conversation's, selected and copied with the text around them) and the block's width
+ * (the widest). At most CODE_SEL_LINES: a longer block's rest is left out of a selection and of the width */
+#define CODE_SEL_LINES 512
+static int code_lines(cui_ctx *ui, const code_paint *c, cui_selectable_line **out, float *widest) {
+    int most = c->shown > 0 && c->shown < CODE_SEL_LINES ? c->shown : CODE_SEL_LINES;   /* (the lines shown: frame memory for them only) */
+    cui_selectable_line *lines = cui_frame_alloc(ui, sizeof *lines * (size_t)most);
     int n = 0;
+    *widest = 0;
     float space = cui_measure_text(ui, CUI_FONT_MONO, CODE_SIZE, " ", 1).width;
     for (int at = 0; at <= c->len && n < c->shown && n < CODE_SEL_LINES;) {
         int end = at;
@@ -112,12 +116,19 @@ static void code_lines(cui_ctx *ui, const code_paint *c) {
                 if (j < at + len) w += 4 * space;
                 s = j + 1;
             }
+        if (w > *widest) *widest = w;
         lines[n] = (cui_selectable_line){ CODE_PAD, CODE_PAD - 3 + (float)n * CODE_LINE, w, CODE_LINE, c->code + at, len };
         n++;
         at = end + 1;
     }
-    cui_selectable_lines(ui, lines, n, CUI_FONT_MONO, CODE_SIZE);
+    *out = lines;
+    return n;
 }
+
+static int test_wide;            /* self test: blocks drawn wider than their view since asked last */
+static cui_rect test_view;        /* the last one's view */
+static float test_x;              /* and how far it is scrolled sideways */
+int ui_code_test_wide(cui_rect *view, float *x) { int n = test_wide; test_wide = 0; *view = test_view; *x = test_x; return n; }
 
 /* which blocks show all their lines: by their ids */
 static cui_id unfolded[MAX_UNFOLDED];
@@ -145,11 +156,28 @@ void ui_code_view(cui_ctx *ui, const char *id, const char *lang, const char *cod
     cp.hovered = ui_hovering(ui, id);
     cui_rect last = cui_get_rect(ui, cid);
     cui_vec2 m = cui_mouse_pos(ui);
-    cp.copy_hovered = cp.hovered && m.x >= last.x + last.w - 6 - COPY_BUTTON && m.y < last.y + 6 + COPY_BUTTON;
     float h = (float)cp.shown * CODE_LINE + 2 * CODE_PAD - 6;
     cp.id = cid;
-    cui_canvas_result r = ui_painted(ui, id, CUI_FILL, CUI_PX(h), paint_code, &cp, sizeof cp);
-    code_lines(ui, &cp);
+    cui_selectable_line *sel;
+    float widest;
+    int nsel = code_lines(ui, &cp, &sel, &widest);
+    /* wider than the block: a sideways scroll area, the canvas as wide as its widest line (last frame's view says) */
+    char sid[64];
+    yc_snprintf(sid, sizeof sid, "%s-x", id);
+    cui_scroll_info si = cui_scroll_get(ui, sid);
+    float full = widest + 2 * CODE_PAD;
+    bool wide = si.view_w > 0 && full > si.view_w + 0.5f;
+    cp.view_r = si.view_w > 0 ? si.x + si.view_w : last.w;
+    cp.copy_hovered = cp.hovered && m.x >= last.x + cp.view_r - 6 - COPY_BUTTON && m.y < last.y + 6 + COPY_BUTTON;
+    if (wide) { test_wide++; test_view = (cui_rect){ last.x + si.x, last.y, si.view_w, h }; test_x = si.x; }
+    cui_canvas_result r;
+    memset(&r, 0, sizeof r);
+    cui_box(ui, .width = CUI_FILL, .radius = 8, .bg = ui_c(ui_pal()->group_bg)) {
+        cui_scroll(ui, .id = sid, .width = CUI_FILL, .height = CUI_PX(h), .horizontal = true) {
+            r = ui_painted(ui, id, wide ? CUI_PX(full) : CUI_FILL, CUI_PX(h), paint_code, &cp, sizeof cp);
+            cui_selectable_lines(ui, sel, nsel, CUI_FONT_MONO, CODE_SIZE);
+        }
+    }
     if (r.clicked && cp.copy_hovered) {
         cui_set_clipboard_text(ui, cp.code);
         kit_toast(ui, TR(common_copied), 1);

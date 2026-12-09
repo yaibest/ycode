@@ -124,6 +124,12 @@ def run_prompt(rid, sid, text):
             update(sid, {"sessionUpdate": "tool_call_update", "toolCallId": rc, "status": "completed",
                          "content": [{"type": "content", "content": {"type": "text", "text": "ok"}}]})
             if paced: time.sleep(0.2)
+    if "wide output" in text:   # a command whose output's lines are far wider than the conversation (selftest WIDECODE)
+        rc = "call_" + uuid.uuid4().hex[:8]
+        update(sid, {"sessionUpdate": "tool_call", "toolCallId": rc, "title": "run: cat wide.log", "kind": "execute", "status": "in_progress"})
+        out = "\n".join("line %02d: " % i + " ".join("field%03d=%d" % (k, i * k) for k in range(40)) for i in range(8))
+        update(sid, {"sessionUpdate": "tool_call_update", "toolCallId": rc, "status": "completed",
+                     "content": [{"type": "content", "content": {"type": "text", "text": out}}]})
     if "detail" in text:   # a fetch, and another agent's tool with arguments (an MCP tool's): its words as markdown
         for call in ({"title": "fetch: example", "kind": "fetch", "rawInput": {"url": "https://example.com/docs"}, "out": "Example Domain"},
                      {"title": "docs: lookup", "kind": "other", "rawInput": {"query": "yyjson read", "limit": 5, "flags": ["a", "b"]},

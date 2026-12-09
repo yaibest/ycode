@@ -6,6 +6,8 @@ What changed in CUI, newest first. Every component mentioned here runs live in t
 
 ### Added
 
+- `cui_draw_polyline_colors`: a polyline with a color at each point, blended along each segment, drawn as one stroke, so a gradient line has no seams where short segments would overlap. See [Custom components](docs/custom-components.md).
+- `cui_canvas_opts.no_input`: a canvas that only paints. It takes no pointer input and the pointer reaches what is under it, so a frame or a glow can be drawn over another part in a `CUI_STACK` without taking its clicks. See [Custom components](docs/custom-components.md#painting-past-the-box).
 - Dock: `cui_dock_opts.steady` measures the pointer's distance from where each icon is at rest, not from where it grew to, so an icon never grows itself away from under the pointer; `.max_width` keeps the dock within a width (the icons shrink to fit); `.scroll` makes a dock that would not fit even at the smallest icons scroll sideways. `cui_dock_item_opts.paint` (with `.paint_data`, `.paint_size`) draws an item yourself, as it grows. Zeroed, they leave the dock as it was. See [Dock](docs/components-more.md#dock).
 - `cui_syntax_kind` has twelve finer kinds for an app's spans (`CUI_SYNTAX_BUILTIN` … `CUI_SYNTAX_WARNING`) and `cui_theme.syntax` a slot for each (`CUI_SYNTAX_SLOTS`, 22); one without a color takes the color of the kind it refines, so spans and themes made for the ten kinds look the same. See [Code block](docs/components-more.md).
 - Windows & X11: `cui_app_desc.custom_titlebar`, `cui_app_drag_window` and `cui_app_titlebar_double_click` now remove the system title bar (`WM_NCCALCSIZE` + DWM shadows/Win11 rounded corners on Windows; `_MOTIF_WM_HINTS` + `_NET_WM_MOVERESIZE` edge resize and drag on X11) while keeping native resizing, moving and maximize/restore.
@@ -134,6 +136,9 @@ What changed in CUI, newest first. Every component mentioned here runs live in t
 - The voice orb (`cui_voice_orb`) is deprecated in favor of the voice components. It keeps working, but it has left the gallery and the docs site.
 
 ### Fixed
+
+- Wheel input an app gives in the middle of a frame (a test driver's) goes to the innermost scroll area under the pointer that can move, not to one whose content fits it, such as a short sideways strip inside a page.
+- Text fields: an input method's composition is laid out with the text, at the caret: in a text area it wraps onto the next line and grows the area (the chat composer too), in a single-line field it scrolls into view, and the input method is told where the composition's caret is. A long composition at the end of a line was drawn past the field's edge and cut off. See [Text field](docs/components.md#text-field).
 
 - Text areas and the chat composer: a text ending in a new line (Shift+Enter at its end) had two empty lines after it, so the field grew a line too tall and the caret sat a line below where the next character goes, until one was typed. It has one.
 - `cui_markdown`: a new view wraps at the width inside the nearest box around it that was laid out, where it took min(window, 640) and wrapped again a frame later (a chat's reply that came in whole was one line for a frame).

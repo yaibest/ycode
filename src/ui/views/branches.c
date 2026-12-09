@@ -37,6 +37,16 @@ static const char kinds[GROUPS] = { 'l', 'r', 't' };
 #define BRANCH_ROWS_MAX 65536   /* rows of that list; more are left out */
 static const int group_names[GROUPS] = { TR_branch_local, TR_branch_remote, TR_branch_tags };
 
+static void defaults(void) { if (!BC.inited) { BC.inited = true; BC.closed[1] = BC.closed[2] = true; } }
+
+/* the groups folded, kept across runs (session.c "folds") */
+int ui_branch_folds(bool **out, int cap) {
+    defaults();
+    int n = 0;
+    for (int i = 0; i < GROUPS && n < cap; i++) out[n++] = &BC.closed[i];
+    return n;
+}
+
 bool ui_branch_card_open(cui_ctx *ui) { return cui_popover_is_open(ui, "branches"); }
 
 static bool matches(const char *name) {
@@ -129,7 +139,7 @@ static void paint_field(cui_ctx *ui, cui_rect r, void *user) {
 
 void ui_branch_card(cui_ctx *ui, int64_t root, cui_rect anchor, bool clicked) {
     if (!root) return;
-    if (!BC.inited) { BC.inited = true; BC.closed[1] = BC.closed[2] = true; }
+    defaults();
     yc_rkey key = ui_rkey(RK_BRANCHES, root);
     if (!model_root_branch(root)) ui_res_use(key, YC_PRIO_BACKGROUND);   /* a folder no thread is on: its branch from the list (model.c) */
     cui_vec2 m = cui_mouse_pos(ui);

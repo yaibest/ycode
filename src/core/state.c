@@ -188,6 +188,10 @@ typedef struct yc_bg_state {
     } ended[YC_BG_ENDED];        /* oldest first; past YC_BG_ENDED the oldest dropped */
     int nended;
     bool hold;
+    /* RK_BGCMD: each task's command whole (yc_ev_bg_command), oldest first; kept while its task is listed or just ended, or
+     * for YC_BG_LINGER_MS after it came (the agent may name it before it lists it); past YC_BG_CMDS the oldest dropped */
+    struct { char id[YC_BG_ID]; char *cmd; int64_t at; } cmds[YC_BG_CMDS];
+    int ncmds;
 } yc_bg_state;
 
 static yc_bg_state *bgs_of(yc_thread *t) {
@@ -292,6 +296,11 @@ static void bg_end(yc_thread *t, const char *line, size_t n, int how, int64_t no
     bg_set_how(t, i, how);
 }
 
+static void bg_cmds_free(yc_bg_state *b) {
+    for (int i = 0; i < b->ncmds; i++) free(b->cmds[i].cmd);
+    b->ncmds = 0;
+}
+
 void yc_bg_prune(yc_thread *t) {
     yc_bg_state *b = t->bgs;
     if (!b) return;
@@ -299,10 +308,60 @@ void yc_bg_prune(yc_thread *t) {
     int k = 0;
     for (int i = 0; i < b->nended; i++) if (b->ended[i].ended >= old || b->ended[i].note_due) b->ended[k++] = b->ended[i];
     b->nended = k;
-    if (!t->bg && !b->nended && !b->hold) { free(b); t->bgs = NULL; }
+    k = 0;
+    for (int i = 0; i < b->ncmds; i++) {   /* a command: while its task is listed or just ended, or it came a moment ago */
+        const char *id = b->cmds[i].id;
+        size_t n = strlen(id);
+        if (b->cmds[i].at >= old || bg_listed(t->bg, id, n) || bg_ended_find(t, id, n) >= 0) b->cmds[k++] = b->cmds[i];
+        else free(b->cmds[i].cmd);
+    }
+    b->ncmds = k;
+    if (!t->bg && !b->nended && !b->hold && !b->ncmds) { free(b); t->bgs = NULL; }
 }
 
-void yc_bg_free(yc_thread *t) { free(t->bgs); t->bgs = NULL; }
+void yc_bg_free(yc_thread *t) {
+    if (t->bgs) bg_cmds_free(t->bgs);
+    free(t->bgs);
+    t->bgs = NULL;
+}
+
+void yc_ev_bg_command(yc_thread *t, const char *id, const char *cmd) {
+    size_t idn = id ? strlen(id) : 0, n = cmd ? strlen(cmd) : 0;
+    if (!idn || !n) return;
+    yc_bg_state *b = bgs_of(t);
+    int i = 0;
+    while (i < b->ncmds && !bg_same(b->cmds[i].id, id, idn)) i++;
+    char *whole;
+    if (n > YC_BG_CMD_MAX) {   /* cut at a character, marked */
+        size_t keep = yc_utf8_cut(cmd, n, YC_BG_CMD_MAX);
+        whole = yc_printf("%.*s \xe2\x80\xa6", (int)keep, cmd);
+    } else whole = yc_strdup(cmd);
+    if (i < b->ncmds) {
+        bool same = !strcmp(b->cmds[i].cmd, whole);
+        free(b->cmds[i].cmd);
+        b->cmds[i].cmd = whole;
+        b->cmds[i].at = now_ms();
+        if (same) return;
+    } else {
+        if (b->ncmds == YC_BG_CMDS) { free(b->cmds[0].cmd); memmove(&b->cmds[0], &b->cmds[1], sizeof b->cmds[0] * (YC_BG_CMDS - 1)); b->ncmds--; }   /* the oldest dropped */
+        i = b->ncmds++;
+        bg_copy(b->cmds[i].id, sizeof b->cmds[i].id, id, idn);
+        b->cmds[i].cmd = whole;
+        b->cmds[i].at = now_ms();
+    }
+    yc_res_invalidate((yc_rkey){ RK_BGCMD, t->id, 0, b->cmds[i].id });
+}
+
+/* RK_BGCMD (in memory, on the loop): the command kept for the task, "" none */
+char *yc_res_bgcmd_now(yc_rkey key, size_t *n, char **err) {
+    (void)err;
+    const yc_thread *t = key.id > 0 ? yc_thread_get(key.id) : NULL;
+    size_t idn = key.path ? strlen(key.path) : 0;
+    for (int i = 0; t && t->bgs && idn && i < t->bgs->ncmds; i++)
+        if (bg_same(t->bgs->cmds[i].id, key.path, idn)) { *n = strlen(t->bgs->cmds[i].cmd); return yc_strdup(t->bgs->cmds[i].cmd); }
+    *n = 0;
+    return yc_strdup("");
+}
 
 void yc_bg_hold(yc_thread *t, bool hold) {
     if (hold) { bgs_of(t)->hold = true; return; }

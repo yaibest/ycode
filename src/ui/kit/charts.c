@@ -43,20 +43,25 @@ static void paint_spark(cui_ctx *ui, cui_rect r, void *user) {
     cui_draw_polyline(ui, pts, n, 1.5f, ui_c(s->c), false);
 }
 
-void kit_stat_tile(cui_ctx *ui, const char *id, const char *label, const char *value, const char *note, int note_tone, const float *trend, int ntrend, float width) {
+void kit_stat_tile(cui_ctx *ui, const char *id, const char *label, const char *value, const char *note, int note_tone, const char *tip,
+                   const float *trend, int ntrend, float width) {
     const yc_palette *p = ui_pal();
     cui_push_id(ui, id);
-    cui_column(ui, .width = width > 0 ? CUI_PX(width) : CUI_FILL, .pad = 12, .gap = 2, .min_width = 120, .bg = ui_c(p->group_bg), .radius = 8) {
+    cui_column(ui, .id = "tile", .width = width > 0 ? CUI_PX(width) : CUI_FILL, .pad = 12, .gap = 2, .min_width = 120, .bg = ui_c(p->group_bg), .radius = 8) {
         kit_text(ui, label, .small = true, .tone = KIT_TONE_MUTED, .nowrap = true);
-        cui_text(ui, value, .size = 20, .font = CUI_FONT_MEDIUM, .color = ui_c(p->text));
-        cui_row(ui, .width = CUI_FILL, .align = CUI_ALIGN_CENTER, .gap = 6) {
-            kit_text(ui, note && *note ? note : " ", .small = true, .tone = note_tone, .nowrap = true);
-            cui_spacer(ui);
-            if (trend && ntrend > 1) {
+        cui_row(ui, .width = CUI_FILL, .align = CUI_ALIGN_CENTER, .gap = 8) {   /* the trend beside the value: the note under them has the width */
+            cui_text(ui, value, .size = 20, .font = CUI_FONT_MEDIUM, .color = ui_c(p->text), .nowrap = true);
+            if (trend && ntrend > 1) {   /* what room the value leaves, 52 at most */
                 spark_paint s = { trend, ntrend, p->accent };
-                ui_painted(ui, "trend", CUI_PX(56), CUI_PX(16), paint_spark, &s, sizeof s);
+                cui_row(ui, .width = CUI_FILL, .max_width = 52, .min_width = 0) { ui_painted(ui, "trend", CUI_FILL, CUI_PX(20), paint_spark, &s, sizeof s); }
             }
         }
+        kit_text(ui, note && *note ? note : " ", .small = true, .tone = note_tone, .nowrap = true);
+    }
+    if (tip && *tip) {   /* the tile's details while the pointer is on it */
+        cui_rect r = cui_get_rect(ui, cui_make_id(ui, "tile"));
+        cui_vec2 at = cui_mouse_pos(ui);
+        if (r.w > 0 && at.x >= r.x && at.x < r.x + r.w && at.y >= r.y && at.y < r.y + r.h) kit_tooltip_rect(ui, tip, 0, r);
     }
     cui_pop_id(ui);
 }
@@ -65,7 +70,7 @@ void kit_stat_tile(cui_ctx *ui, const char *id, const char *label, const char *v
 
 /* shown: each bucket's height, 0..1, as animated. The labels copied: painting comes after the caller returns (its
  * buffers gone); the arrays are the caller's data, kept between frames */
-typedef struct { kit_bars b; float shown[KIT_BARS_MAX]; int hover; char lab[5][32]; } bars_paint;
+typedef struct { kit_bars b; float shown[KIT_BARS_MAX]; int hover; char lab[2][32]; } bars_paint;   /* lab: the scales' tops */
 
 static cui_rect plot_of(cui_rect r) { return (cui_rect){ r.x + 4, r.y + PLOT_TOP, r.w - 8, r.h - PLOT_TOP - AXIS_H }; }
 
@@ -78,10 +83,12 @@ static void paint_bars(cui_ctx *ui, cui_rect r, void *user) {
         float y = roundf(pl.y + pl.h * (1 - k / 2.0f)) + 0.5f;
         cui_draw_line(ui, (cui_vec2){ pl.x, y }, (cui_vec2){ pl.x + pl.w, y }, 1, ui_c(yc_alpha(p->border, k ? 0.5f : 1)));
     }
-    text_at(ui, pl.x, r.y, PLOT_TOP - 2, d->lab[3], p->text_dim, false);
-    if (b->line) text_at(ui, pl.x + pl.w, r.y, PLOT_TOP - 2, d->lab[4], p->text_dim, true);
+    text_at(ui, pl.x, r.y, PLOT_TOP - 2, d->lab[0], p->text_dim, false);
+    if (b->line) text_at(ui, pl.x + pl.w, r.y, PLOT_TOP - 2, d->lab[1], p->text_dim, true);
     if (b->buckets <= 0) return;
     float bw = pl.w / (float)b->buckets, gap = b->buckets > 1 ? fmaxf(1, bw * BAR_GAP) : 0;
+    if (b->now > 0 && b->now < b->buckets)   /* the part still to come, shaded */
+        cui_draw_rect(ui, (cui_rect){ pl.x + bw * b->now, pl.y, pl.w - bw * b->now, pl.h }, CUI_CORNERS(3), ui_c(yc_alpha(p->text, 0.035f)));
     for (int i = 0; i < b->buckets && i < KIT_BARS_MAX; i++) {
         int64_t sum = 0;
         for (int g = 0; g < b->groups; g++) sum += b->v[i * b->groups + g];
@@ -97,23 +104,37 @@ static void paint_bars(cui_ctx *ui, cui_rect r, void *user) {
             y -= part;
         }
     }
-    if (b->line) {   /* the rate over the bars, its scale 0..1 at the right */
+    if (b->line) {   /* the rate over the bars, its scale line_lo..1 at the right */
         cui_vec2 pts[KIT_BARS_MAX];
         int n = 0;
+        float lo = b->line_lo > 0 && b->line_lo < 1 ? b->line_lo : 0;
         for (int i = 0; i < b->buckets && i < KIT_BARS_MAX; i++) {
             if (b->line[i] < 0) continue;
-            pts[n++] = (cui_vec2){ pl.x + bw * (i + 0.5f), pl.y + pl.h * (1 - b->line[i]) };
+            float k = (b->line[i] - lo) / (1 - lo);
+            pts[n++] = (cui_vec2){ pl.x + bw * (i + 0.5f), pl.y + pl.h * (1 - (k < 0 ? 0 : k > 1 ? 1 : k)) };
         }
         if (n > 1) cui_draw_polyline(ui, pts, n, 1.5f, ui_c(p->warning), false);
         for (int i = 0; i < n && n <= 60; i++) cui_draw_circle(ui, pts[i], 2, ui_c(p->warning));
     }
-    float ly = pl.y + pl.h + 2;
-    text_at(ui, pl.x, ly, AXIS_H - 2, d->lab[0], p->text_dim, false);
-    if (d->lab[1][0]) {
-        float w = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL - 1, d->lab[1], -1).width;
-        text_at(ui, pl.x + (pl.w - w) / 2, ly, AXIS_H - 2, d->lab[1], p->text_dim, false);
+    if (!b->x_labels || b->x_label_w <= 0) return;
+    /* the buckets' labels, as many as fit: every step-th, centered under its bar (kept inside the plot) */
+    float ly = pl.y + pl.h + 2, lw = 0;
+    for (int i = 0; i < b->buckets; i += b->buckets > 1 ? b->buckets - 1 : 1) {   /* (the first's and the last's widths: one format) */
+        float w = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL - 1, b->x_labels + (size_t)i * (size_t)b->x_label_w, -1).width;
+        if (w > lw) lw = w;
     }
-    text_at(ui, pl.x + pl.w, ly, AXIS_H - 2, d->lab[2], p->text_dim, true);
+    int step = (int)ceilf((lw + 14) / fmaxf(bw, 1));
+    if (step < 1) step = 1;
+    static const int NICE[] = { 1, 2, 3, 4, 6, 7, 12, 14, 24, 28, 52 };   /* hours, days, weeks, months read well in these */
+    for (int k = 0; k < (int)(sizeof NICE / sizeof NICE[0]); k++) if (NICE[k] >= step) { step = NICE[k]; break; }
+    for (int i = 0; i < b->buckets && i < KIT_BARS_MAX; i += step) {
+        const char *t = b->x_labels + (size_t)i * (size_t)b->x_label_w;
+        float w = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL - 1, t, -1).width;
+        float x = pl.x + bw * (i + 0.5f) - w / 2;
+        if (x < pl.x) x = pl.x;
+        if (x + w > pl.x + pl.w) x = pl.x + pl.w - w;
+        text_at(ui, x, ly, AXIS_H - 2, t, p->text_dim, false);
+    }
 }
 
 kit_chart_hit kit_bar_chart(cui_ctx *ui, const char *id, const kit_bars *b, float height) {
@@ -121,9 +142,9 @@ kit_chart_hit kit_bar_chart(cui_ctx *ui, const char *id, const kit_bars *b, floa
     bars_paint d;
     d.b = *b;
     d.hover = -1;
-    const char *src[5] = { b->x_first, b->x_mid, b->x_last, b->y_max, b->line_label };
-    for (int k = 0; k < 5; k++) yc_snprintf(d.lab[k], sizeof d.lab[k], "%s", src[k] ? src[k] : "");
-    d.b.x_first = d.b.x_mid = d.b.x_last = d.b.y_max = d.b.line_label = NULL;   /* (the paint uses lab[]) */
+    yc_snprintf(d.lab[0], sizeof d.lab[0], "%s", b->y_max ? b->y_max : "");
+    yc_snprintf(d.lab[1], sizeof d.lab[1], "%s", b->line_label ? b->line_label : "");
+    d.b.y_max = d.b.line_label = NULL;   /* (the paint uses lab[]) */
     int64_t top = 0;
     for (int i = 0; i < b->buckets && i < KIT_BARS_MAX; i++) {
         int64_t s = 0;
@@ -141,7 +162,7 @@ kit_chart_hit kit_bar_chart(cui_ctx *ui, const char *id, const kit_bars *b, floa
     cui_rect was = plot_of(cui_get_rect(ui, cui_make_id(ui, "bars")));
     cui_vec2 at = cui_mouse_pos(ui);
     if (b->buckets > 0 && was.w > 0 && at.x >= was.x && at.x < was.x + was.w && at.y >= was.y && at.y < was.y + was.h) d.hover = (int)((at.x - was.x) / (was.w / (float)b->buckets));
-    kit_chart_hit hit = { -1, { 0 } };
+    kit_chart_hit hit = { -1, { 0 }, false };
     cui_canvas_result res = ui_painted(ui, "bars", CUI_FILL, CUI_PX(height), paint_bars, &d, sizeof d);
     cui_rect pl = plot_of(res.rect);
     if (!res.hovered) d.hover = -1;
@@ -151,6 +172,7 @@ kit_chart_hit kit_bar_chart(cui_ctx *ui, const char *id, const kit_bars *b, floa
             hit.hovered = i;
             float bw = pl.w / (float)b->buckets;
             hit.rect = (cui_rect){ pl.x + bw * i, pl.y, fmaxf(bw, 1), pl.h };
+            hit.clicked = res.clicked;
         }
     }
     cui_pop_id(ui);
@@ -190,8 +212,8 @@ kit_chart_hit kit_heatmap(cui_ctx *ui, const char *id, const kit_heat *h) {
     cui_rect was = cui_get_rect(ui, cui_make_id(ui, "heat"));   /* the cell fills the width it had (53 weeks across) */
     if (was.w > 0 && cols > 0) d.cell = fmaxf(6, fminf(14, (was.w - CELL_GAP * (cols - 1)) / cols));
     float hgt = PLOT_TOP + 7 * (d.cell + CELL_GAP);
-    kit_chart_hit hit = { -1, { 0 } };
-        cui_vec2 at = cui_mouse_pos(ui);   /* the hovered day from last frame's rectangle, outlined in this frame's paint */
+    kit_chart_hit hit = { -1, { 0 }, false };
+    cui_vec2 at = cui_mouse_pos(ui);   /* the hovered day from last frame's rectangle, outlined in this frame's paint */
     for (int i = 0; was.w > 0 && i < h->n && i < KIT_HEAT_MAX; i++) {
         cui_rect cr;
         cell_rect(&d, was, i, &cr);
@@ -202,7 +224,7 @@ kit_chart_hit kit_heatmap(cui_ctx *ui, const char *id, const kit_heat *h) {
         for (int i = 0; i < h->n && i < KIT_HEAT_MAX; i++) {
             cui_rect cr;
             cell_rect(&d, res.rect, i, &cr);
-            if (res.mouse.x >= cr.x && res.mouse.x < cr.x + cr.w + CELL_GAP && res.mouse.y >= cr.y && res.mouse.y < cr.y + cr.h + CELL_GAP) { hit.hovered = i; hit.rect = cr; break; }
+            if (res.mouse.x >= cr.x && res.mouse.x < cr.x + cr.w + CELL_GAP && res.mouse.y >= cr.y && res.mouse.y < cr.y + cr.h + CELL_GAP) { hit.hovered = i; hit.rect = cr; hit.clicked = res.clicked; break; }
         }
     }
     cui_pop_id(ui);

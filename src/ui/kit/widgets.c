@@ -287,6 +287,13 @@ bool kit_icon_button(cui_ctx *ui, const char *icon, const char *tip) {
     return cui_icon_button(ui, icon, .variant = CUI_BUTTON_GHOST, .size = CUI_SIZE_SM, .tooltip = tip);
 }
 
+bool kit_icon_button_on(cui_ctx *ui, const char *icon, const char *tip, bool enabled) {
+    cui_push_disabled(ui, !enabled);
+    bool r = cui_icon_button(ui, icon, .variant = CUI_BUTTON_GHOST, .size = CUI_SIZE_SM, .tooltip = tip);
+    cui_pop_disabled(ui);
+    return r && enabled;
+}
+
 /* ---- lists and rich views ---- */
 
 void kit_list_card_begin(cui_ctx *ui) { cui_card_begin(ui, &(cui_card_opts){ .width = CUI_FILL, .pad = 4, .gap = 0 }); }

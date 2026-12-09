@@ -53,6 +53,9 @@ typedef struct {
     struct { char tool[64]; int64_t ms; } bg_lim[CL_BG_NOTES];   /* a Bash run in the background with a timeout, by its tool
                                    * call's id, until the task it became is known (task_started, its result); a ring */
     int nbg_lim;
+    struct { char tool[64]; char *cmd; } bg_cmd[CL_BG_NOTES];   /* a Bash run in the background: its command whole, by its tool
+                                   * call's id, for the core once the task it became is known (RK_BGCMD); a ring */
+    int nbg_cmd;
     char bg_stopping[CL_BG_NOTES][48], bg_agent_stop[CL_BG_NOTES][48];   /* tasks we asked to stop (stop_task), and the ones
                                    * the agent stopped with its own tool (TaskStop, KillShell): how a "killed" one ended; rings */
     int nbg_stopping, nbg_agent_stop;
@@ -82,6 +85,11 @@ static int64_t bg_limit_of_tool(cl_sess *s, const char *tool) {   /* the timeout
     return 0;
 }
 
+static const char *bg_cmd_of_tool(cl_sess *s, const char *tool) {   /* the command its Bash call ran, NULL not known */
+    for (int k = 0; tool && k < CL_BG_NOTES && k < s->nbg_cmd; k++) if (!strcmp(s->bg_cmd[k].tool, tool)) return s->bg_cmd[k].cmd;
+    return NULL;
+}
+
 static bool bg_noted(char ring[][48], int n, const char *id) {
     for (int k = 0; id && k < CL_BG_NOTES && k < n; k++) if (!strcmp(ring[k], id)) return true;
     return false;
@@ -95,7 +103,7 @@ static void bg_note_id(char ring[][48], int *n, const char *id) {
 
 /* "Command running in background with ID: <id>. Output is being written to: <path>" (Claude Code's Bash result, tool the
  * call's id): its file kept, and its limit */
-static void note_bg_output(cl_sess *s, const char *out, const char *tool) {
+static void note_bg_output(yc_thread *t, cl_sess *s, const char *out, const char *tool) {
     const char *a = out ? strstr(out, "with ID: ") : NULL, *b = out ? strstr(out, "Output is being written to: ") : NULL;
     if (!a || !b) return;
     a += 9;
@@ -108,6 +116,8 @@ static void note_bg_output(cl_sess *s, const char *out, const char *tool) {
     s->bg_out[k].path = yc_strndup(b, bn);
     int64_t lim = bg_limit_of_tool(s, tool);
     if (lim) s->bg_out[k].limit = lim;
+    const char *cmd = bg_cmd_of_tool(s, tool);
+    if (cmd) yc_ev_bg_command(t, s->bg_out[k].id, cmd);   /* the list says its description: this is what it runs */
 }
 
 static const char *bg_output(cl_sess *s, const char *id, int64_t *limit) {
@@ -445,6 +455,13 @@ static void on_assistant(yc_thread *t, yyjson_val *msg) {
         const char *name = yc_jstr(b, "name");
         yyjson_val *input = yyjson_obj_get(b, "input");
         if (name && !strcmp(name, "Bash") && yyjson_get_bool(yyjson_obj_get(input, "run_in_background")) && yc_jstr(b, "id")) {
+            const char *cmd = yc_jstr(input, "command");
+            if (cmd && *cmd) {   /* its command whole (to YC_BG_CMD_MAX and a little: the core cuts and marks it) */
+                int k = s->nbg_cmd++ % CL_BG_NOTES;
+                yc_snprintf(s->bg_cmd[k].tool, sizeof s->bg_cmd[k].tool, "%s", yc_jstr(b, "id"));
+                free(s->bg_cmd[k].cmd);
+                s->bg_cmd[k].cmd = yc_strndup(cmd, yc_utf8_cut(cmd, strlen(cmd), YC_BG_CMD_MAX + 4));
+            }
             double ms = yyjson_get_num(yyjson_obj_get(input, "timeout"));   /* its limit, in the background too */
             if (ms >= 1 && ms < 1e10) {
                 int k = s->nbg_lim++ % CL_BG_NOTES;
@@ -515,7 +532,7 @@ static void on_user(yc_thread *t, yyjson_val *msg) {
         for (int k = 0; tid && k < sess(t)->nagents; k++) sub |= !strcmp(sess(t)->agents[k], tid);
         yc_ev_tool(t, tid, NULL, NULL, err ? TS_FAILED : sub ? TS_RUNNING : TS_DONE, NULL, out ? out : "");
         if (sub && !err) yc_ev_tool_runs_on(t, tid);   /* in the background: the turn may end before it does */
-        if (out && strstr(out, "Output is being written to: ")) { note_bg_output(sess(t), out, tid); emit_bg(t); }
+        if (out && strstr(out, "Output is being written to: ")) { note_bg_output(t, sess(t), out, tid); emit_bg(t); }
         if (!sub) yc_sub_thread_end(yc_sub_thread_of(t, tid), err);   /* a sub-agent that ran in the foreground: its result is its end */
         free(out);
     }
@@ -846,7 +863,9 @@ static void on_system(yc_thread *t, yyjson_val *msg) {
         yc_ev_tool_tokens(t, yc_jstr(msg, "tool_use_id"), yc_jcount(yyjson_get_num(yyjson_obj_get(u, "total_tokens"))));
     } else if (!strcmp(sub, "task_started") || !strcmp(sub, "task_notification")) {   /* a sub-agent's run (not a background shell) */
         const char *tid = yc_jstr(msg, "tool_use_id"), *type = yc_jstr(msg, "task_type"), *task = yc_jstr(msg, "task_id");
-        if (task && !strcmp(sub, "task_started")) {   /* a background command's limit, by its tool call */
+        if (task && !strcmp(sub, "task_started")) {   /* a background command's limit, by its tool call; its command */
+            const char *cmd = bg_cmd_of_tool(s, tid);
+            if (cmd) yc_ev_bg_command(t, task, cmd);
             int64_t lim = bg_limit_of_tool(s, tid);
             if (lim) { s->bg_out[bg_entry(s, task, strlen(task))].limit = lim; emit_bg(t); }
         } else if (task) {   /* how it ended: "completed", "failed", "killed" (its limit, a stop: ours or the agent's), "stopped" */
@@ -932,6 +951,7 @@ static void on_message(yc_rpc *r, yyjson_val *msg, void *u) {
 static void free_sess(cl_sess *s) {
     free(s->model); free(s->mode); free(s->effort); free(s->models_json);
     for (int k = 0; k < YC_BG_TASKS; k++) free(s->bg_out[k].path);
+    for (int k = 0; k < CL_BG_NOTES; k++) free(s->bg_cmd[k].cmd);
     free(s->bg_base);
     for (int k = 0; k < CFG_PENDING; k++) free(s->pend[k].prev);
     for (int k = 0; k < s->nagents; k++) free(s->agents[k]); free(s->last_assistant_uuid); free(s->resume_at);

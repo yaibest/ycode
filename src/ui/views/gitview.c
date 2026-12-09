@@ -324,7 +324,7 @@ static void commit_card(cui_ctx *ui, int64_t root) {
             cui_row(ui, .width = CUI_FILL, .gap = 6, .align = CUI_ALIGN_CENTER) {
                 kit_checkbox(ui, "check-" "Amend the last commit", TR(git_amend), &M.commit_amend);
                 cui_box(ui, .width = CUI_FILL) {}
-                if (M.git_writing) kit_spinner(ui, 12);
+                if (M.git_writing) kit_loader(ui, KIT_LOADER_DOTS, 10);   /* the message being written by the agent */
                 else if (kit_link(ui, "write-message", TR(git_write_message)) && ticked > 0) write_message(root);
             }
             int f = kit_textarea(ui, "commit-msg", M.commit_msg, sizeof M.commit_msg, .placeholder = commit_hint(), .height = 48, .disabled = M.git_busy);
@@ -338,7 +338,7 @@ static void commit_card(cui_ctx *ui, int64_t root) {
                 if (cbutton(ui, "commit", label, true, can) || submit) commit(root, false);
                 if (cbutton(ui, "commit-push", TR(git_commit_push), false, can)) commit(root, true);
                 cui_box(ui, .width = CUI_FILL) {}
-                if (M.git_busy) kit_spinner(ui, 14);
+                if (M.git_busy) kit_loader(ui, M.git_net ? KIT_LOADER_ORBIT : KIT_LOADER_BARS, 12);   /* a network wait, or local steps */
                 if (M.git_busy && M.git_net && kit_link(ui, "git-cancel", TR(git_cancel))) ui_cmd(CMD_GIT_CANCEL, 0, root, NULL, NULL, 0, 0);   /* C5 */
                 kit_dropdown(ui, "git-more", .icon = CUI_ICON_CHEVRON_DOWN, .tip = TR(common_more)) {
                     if (kit_menu_item(ui, TR(git_push))) { M.git_busy = M.git_net = true; ui_cmd(CMD_GIT_PUSH, 0, root, NULL, NULL, 0, 0); }
@@ -410,6 +410,14 @@ static int64_t parsed_root = -1;   /* the RK_REPOS parsed into others and trees:
 static uint64_t parsed_ver;
 static bool repo_closed[MAX_OTHER + 2];   /* the current one, each other one, the unchanged ones */
 static bool trees_closed;
+/* the folds kept across runs (session.c "folds"): the file groups, the current repository, the unchanged ones,
+ * the worktrees (the other repositories' are by their place in a list that changes: not kept) */
+int ui_git_folds(bool **out, int cap) {
+    bool *all[] = { &group_closed[0], &group_closed[1], &group_closed[2], &repo_closed[0], &repo_closed[MAX_OTHER + 1], &trees_closed };
+    int n = 0;
+    for (int i = 0; i < (int)(sizeof all / sizeof all[0]) && n < cap; i++) out[n++] = all[i];
+    return n;
+}
 
 static int fields(char *line, char **f, int max) {   /* splits at tabs, in place */
     int n = 0;

@@ -453,6 +453,8 @@ enum {
     RK_PROJECT_ICON,   /* batch 14 D6: id a project, n the longest side wanted: its picture, as RK_IMAGE's: the person's (CMD_PROJECT_ICON),
                           else .ycode/icon.png in its folder, else the first of a fixed list there (core/fs/files.c, PROJECT_ICONS);
                           RES_ERROR: none (its initials), or "-" chosen */
+    RK_BGCMD,          /* id a thread, path a background task's id: its command whole as its agent started it (EV_SUMMARY's line has
+                          the first YC_BG_WHAT bytes), at most YC_BG_CMD_MAX bytes (longer: cut, " …" after it); "" not known */
     RK_TRANSLATION,    /* id a thread, n an item's seq, path a language: its translation (translation.md TR4), JSON {state (none, waiting,
                           running, done, error), text, error (a message id or the CLI's words), cut (the reply too long: only its start
                           translated), agent, model}; while running each loop turn's pieces make a new version */
@@ -461,6 +463,7 @@ enum {
     RK_KINDS
 };
 #define YC_BGOUT_TAIL (64u << 10)
+#define YC_BG_CMD_MAX (8u << 10)   /* RK_BGCMD: a background task's command kept whole up to this; past it cut and marked */
 /* F7 (core/git/history.c): RK_LOG id a root: "oid \t short \t author \t time \t subject" a line (the last 50); RK_COMMIT id a
  * root, path an oid: git show of it (stat and patch, cut at 512 KB); RK_CONFLICTS id a root, path a file: JSON
  * [{line, ours, theirs}] */

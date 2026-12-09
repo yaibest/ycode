@@ -23,6 +23,7 @@
 #define RANK_ALL 30          /* rankings longer than this go in a list of their own that scrolls (virtualized) */
 #define RANK_HIGH 420.0f
 #define CHART_H 190.0f
+#define XLABEL 12            /* a bucket's label ("23:00", "12-09", "2026-12") */
 #define TILE_MIN 128.0f    /* a figure's tile at least this wide */
 #define TILE_GAP 8.0f
 #define HOLD 0.15            /* seconds the old figures stay while new ones are asked for (then placeholders) */
@@ -43,6 +44,9 @@ typedef struct {
     int64_t t[KIT_BARS_MAX];
     int64_t v[KIT_BARS_MAX * SERIES];
     float hit[KIT_BARS_MAX];
+    float hit_lo;                    /* the hit rate's scale: hit_lo..1 (a rate near the top keeps its shape) */
+    char xlab[KIT_BARS_MAX][XLABEL]; /* each bucket's label, made once a version */
+    int64_t gsum[SERIES];            /* each group's tokens over the range (the legend shows those with some) */
     rank_row *rank;
     int nrank, more;
     int state;
@@ -68,6 +72,8 @@ static void take_sums(yyjson_val *o, sums *s) {
 }
 
 static void copy_str(char *dst, size_t cap, const char *s) { yc_snprintf(dst, cap, "%s", s ? s : ""); }
+
+static void day_text(int64_t t, int bucket, char *out, size_t cap);
 
 static void *stats_decode(const ui_res *r) {
     yyjson_doc *d = r->blob ? yyjson_read(r->blob, r->n, 0) : NULL;
@@ -101,8 +107,17 @@ static void *stats_decode(const ui_res *r) {
         int64_t any = 0;
         for (int g = 0; g < s->ngroups; g++) any += s->v[s->nb * s->ngroups + g];
         s->hit[s->nb] = any > 0 ? (float)yyjson_get_num(yyjson_obj_get(e, "hit")) : -1;
+        for (int g = 0; g < s->ngroups; g++) s->gsum[g] += s->v[s->nb * s->ngroups + g];
         s->nb++;
     }
+    float lo = 1;
+    for (int b = 0; b < s->nb; b++) {
+        day_text(s->t[b], s->bucket, s->xlab[b], XLABEL);
+        if (s->hit[b] >= 0 && s->hit[b] < lo) lo = s->hit[b];
+    }
+    s->hit_lo = floorf(lo * 10) / 10;   /* the tenth under the lowest: 0.95 -> 90..100% */
+    if (s->hit_lo > 0.9f) s->hit_lo = 0.9f;
+    if (s->hit_lo < 0) s->hit_lo = 0;
     yyjson_val *ra = yyjson_obj_get(o, "rank");
     s->nrank = (int)yyjson_arr_size(ra);
     s->rank = s->nrank ? calloc((size_t)s->nrank, sizeof *s->rank) : NULL;
@@ -154,18 +169,24 @@ static const char *const RANGES[] = { "day", "week", "month", "year", "all" };
 static const char *const GROUPS[] = { "model", "src", "provider", "profile", "project" };
 static const char *const SOURCES[] = { "", "claude", "codex", "omp", "opencode", "agy" };
 
+enum { R_DAY, R_WEEK, R_MONTH, R_YEAR, R_ALL, R_CUSTOM };
+
 static struct {
     int part;                 /* 0 statistics, 1 quota */
-    int range, back, group, source;
+    int range, back, group, source;   /* range: R_*; back: that many ranges before the one now is in (not R_CUSTOM) */
+    cui_date_range custom;    /* R_CUSTOM: its first and last day, inclusive */
     double last_built;        /* the page drawn last (a look for changed files when it is opened again) */
     char spec[160];
     const stats *shown;       /* (only within a frame: the resource's data) */
     double asked;             /* the spec changed: when (for the 150 ms hold) */
     int test_tiles, test_bars, test_rank, test_days;
-} V = { 0, 1, 0, 0, 0, 0, { 0 }, NULL, 0, 0, 0, 0, 0 };
+} V = { 0, R_WEEK, 0, 0, 0, { { 0, 0, 0 }, { 0, 0, 0 } }, 0, { 0 }, NULL, 0, 0, 0, 0, 0 };
 
 void ui_usage_test_stats(int *tiles, int *bars, int *rank, int *days) { *tiles = V.test_tiles; *bars = V.test_bars; *rank = V.test_rank; *days = V.test_days; }
 void ui_usage_test_set(int range, int group) { if (range >= 0) V.range = range, V.back = 0; if (group >= 0) V.group = group; }
+static int test_open_period;
+static void preset_take(int k);
+void ui_usage_test_period(int preset, bool open) { if (preset >= 0) preset_take(preset); test_open_period = open; }
 
 /* ---- formatting ---- */
 
@@ -181,22 +202,58 @@ static void day_text(int64_t t, int bucket, char *out, size_t cap) {
     if (!strftime(out, cap, f, &tm)) out[0] = 0;
 }
 
+/* ---- the period: a preset (a day, week, month, year back from now, or all) or days picked ---- */
+
+static int64_t day_start(cui_date d) {   /* a local day's first second */
+    struct tm tm = { 0 };
+    tm.tm_year = d.year - 1900;
+    tm.tm_mon = d.month - 1;
+    tm.tm_mday = d.day;
+    tm.tm_isdst = -1;
+    return (int64_t)mktime(&tm);
+}
+
+static cui_date date_of(int64_t t) {
+    struct tm tm;
+    yc_localtime(t, &tm);
+    return (cui_date){ tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday };
+}
+
+static int today_days(void) { return cui_date_to_days(date_of((int64_t)time(NULL))); }
+
+static void set_custom(int first, int last) {   /* days since 1970; one day is that day's range (its arrows go by days) */
+    if (last < first) { int t = first; first = last; last = t; }
+    int back = today_days() - first;
+    if (first == last && back >= 0) { V.range = R_DAY; V.back = back; return; }
+    V.range = R_CUSTOM;
+    V.custom.start = cui_date_from_days(first);
+    V.custom.end = cui_date_from_days(last);
+}
+
 static void range_text(const stats *s, char *out, size_t cap) {
-    if (V.range == 4) { yc_snprintf(out, cap, "%s", TR(usage_range_all)); return; }
+    char x[32], y[32];
+    if (V.range == R_ALL) { yc_snprintf(out, cap, "%s", TR(usage_range_all)); return; }
+    if (V.range == R_CUSTOM) {   /* the year only when it is not this one */
+        int year = date_of((int64_t)time(NULL)).year;
+        const cui_date *a = &V.custom.start, *b = &V.custom.end;
+        if (a->year == year && b->year == year) yc_snprintf(out, cap, "%02d-%02d – %02d-%02d", a->month, a->day, b->month, b->day);
+        else yc_snprintf(out, cap, "%d-%02d-%02d – %d-%02d-%02d", a->year, a->month, a->day, b->year, b->month, b->day);
+        return;
+    }
+    if (!s) { out[0] = 0; return; }
     struct tm a, b;
     yc_localtime(s->from, &a);
     yc_localtime(s->to - 1, &b);
-    char x[32], y[32];
-    if (V.range == 0) { strftime(x, sizeof x, "%Y-%m-%d", &a); yc_snprintf(out, cap, "%s", x); }
-    else if (V.range == 2) { strftime(x, sizeof x, "%Y-%m", &a); yc_snprintf(out, cap, "%s", x); }
-    else if (V.range == 3) { strftime(x, sizeof x, "%Y", &a); yc_snprintf(out, cap, "%s", x); }
+    if (V.range == R_DAY) { strftime(x, sizeof x, "%Y-%m-%d", &a); yc_snprintf(out, cap, "%s", x); }
+    else if (V.range == R_MONTH) { strftime(x, sizeof x, "%Y-%m", &a); yc_snprintf(out, cap, "%s", x); }
+    else if (V.range == R_YEAR) { strftime(x, sizeof x, "%Y", &a); yc_snprintf(out, cap, "%s", x); }
     else { strftime(x, sizeof x, "%m-%d", &a); strftime(y, sizeof y, "%m-%d", &b); yc_snprintf(out, cap, "%s – %s", x, y); }
 }
 
 static void change_text(int64_t now, int64_t before, char *out, size_t cap, int *tone) {   /* "+12%" against the range before */
     *tone = KIT_TONE_DIM;
     out[0] = 0;
-    if (V.range == 4) return;
+    if (V.range == R_ALL) return;
     if (before <= 0) { if (now > 0) TRF(out, cap, usage_change_new); return; }
     double pct = ((double)now - (double)before) * 100.0 / (double)before;
     TRF(out, cap, usage_change, TS("pct", pct >= 0 ? "+" : ""), TN("n", (long long)(pct >= 0 ? pct + 0.5 : pct - 0.5)));
@@ -204,53 +261,132 @@ static void change_text(int64_t now, int64_t before, char *out, size_t cap, int 
 
 /* ---- statistics ---- */
 
+/* the presets of the period's popover, in its order */
+enum { P_TODAY, P_YESTERDAY, P_7D, P_30D, P_90D, P_THIS_MONTH, P_LAST_MONTH, P_THIS_YEAR, P_ALLTIME, P_N };
+
+static bool preset_is(int k) {
+    int span = V.range == R_CUSTOM ? cui_date_to_days(V.custom.end) - cui_date_to_days(V.custom.start) + 1 : 0;
+    bool to_today = V.range == R_CUSTOM && cui_date_to_days(V.custom.end) == today_days();
+    switch (k) {
+    case P_TODAY: return V.range == R_DAY && V.back == 0;
+    case P_YESTERDAY: return V.range == R_DAY && V.back == 1;
+    case P_7D: return to_today && span == 7;
+    case P_30D: return to_today && span == 30;
+    case P_90D: return to_today && span == 90;
+    case P_THIS_MONTH: return V.range == R_MONTH && V.back == 0;
+    case P_LAST_MONTH: return V.range == R_MONTH && V.back == 1;
+    case P_THIS_YEAR: return V.range == R_YEAR && V.back == 0;
+    default: return V.range == R_ALL;
+    }
+}
+
+static void preset_take(int k) {
+    int td = today_days();
+    switch (k) {
+    case P_TODAY: V.range = R_DAY; V.back = 0; break;
+    case P_YESTERDAY: V.range = R_DAY; V.back = 1; break;
+    case P_7D: set_custom(td - 6, td); break;
+    case P_30D: set_custom(td - 29, td); break;
+    case P_90D: set_custom(td - 89, td); break;
+    case P_THIS_MONTH: V.range = R_MONTH; V.back = 0; break;
+    case P_LAST_MONTH: V.range = R_MONTH; V.back = 1; break;
+    case P_THIS_YEAR: V.range = R_YEAR; V.back = 0; break;
+    default: V.range = R_ALL; V.back = 0; break;
+    }
+}
+
+/* one row: the kind of period, the period itself (a click picks days or a preset) with its arrows, the agent, more */
 static void controls(cui_ctx *ui, const stats *s) {
-    const char *ranges[] = { TR(usage_range_day), TR(usage_range_week), TR(usage_range_month), TR(usage_range_year), TR(usage_range_all) };
-    const char *groups[] = { TR(usage_group_model), TR(usage_group_src), TR(usage_group_provider), TR(usage_group_profile), TR(usage_group_project) };
+    const char *ranges[] = { TR(usage_range_day), TR(usage_range_week), TR(usage_range_month), TR(usage_range_year) };
     const char *sources[] = { TR(usage_source_all), "Claude Code", "Codex", "omp", "OpenCode", "Antigravity" };
-    cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER, .wrap = true) {
-        if (kit_segmented(ui, "usage-range", ranges, 5, &V.range)) V.back = 0;
-        if (V.range != 4) {
-            if (kit_icon_button(ui, CUI_ICON_CHEVRON_LEFT, TR(usage_earlier))) V.back++;
+    cui_row(ui, .width = CUI_FILL, .gap = 6, .align = CUI_ALIGN_CENTER, .wrap = true) {
+        int seg = V.range <= R_YEAR ? V.range : -1;   /* all time or days picked: no segment raised */
+        if (kit_segmented(ui, "usage-range", ranges, 4, &seg)) { V.range = seg; V.back = 0; }
+        cui_row(ui, .gap = 2, .align = CUI_ALIGN_CENTER) {
+            bool arrows = V.range != R_ALL;
+            if (arrows && kit_icon_button(ui, CUI_ICON_CHEVRON_LEFT, TR(usage_earlier))) {
+                if (V.range == R_CUSTOM) {
+                    int a = cui_date_to_days(V.custom.start), b = cui_date_to_days(V.custom.end), n = b - a + 1;
+                    set_custom(a - n, b - n);
+                } else V.back++;
+            }
             char label[64];
-            if (s) range_text(s, label, sizeof label);
-            else label[0] = 0;
-            kit_text(ui, label, .small = true, .nowrap = true, .tone = KIT_TONE_MUTED);
-            if (V.back > 0 && kit_icon_button(ui, CUI_ICON_CHEVRON_RIGHT, TR(usage_later))) V.back--;
+            range_text(s, label, sizeof label);
+            const char *pn[P_N] = { TR(usage_preset_today), TR(usage_preset_yesterday), TR(usage_preset_7d), TR(usage_preset_30d), TR(usage_preset_90d),
+                                    TR(usage_preset_this_month), TR(usage_preset_last_month), TR(usage_preset_this_year), TR(usage_range_all) };
+            kit_range_preset pr[P_N];
+            for (int k = 0; k < P_N; k++) pr[k] = (kit_range_preset){ pn[k], preset_is(k) };
+            cui_date_range shown = V.custom;   /* the months open on the period shown */
+            if (V.range != R_CUSTOM && s && V.range != R_ALL) { shown.start = date_of(s->from); shown.end = date_of(s->to - 1); }
+            if (test_open_period) { kit_date_range_open(ui, "usage-period"); test_open_period = 0; }
+            int got = kit_date_range(ui, "usage-period", label, TR(usage_pick_range), &shown, pr, P_N);
+            if (got >= 0 && got < P_N) preset_take(got);
+            else if (got == P_N) set_custom(cui_date_to_days(shown.start), cui_date_to_days(shown.end));
+            if (arrows) {
+                bool later = V.range == R_CUSTOM ? cui_date_to_days(V.custom.end) < today_days() : V.back > 0;
+                if (kit_icon_button_on(ui, CUI_ICON_CHEVRON_RIGHT, TR(usage_later), later)) {
+                    if (V.range == R_CUSTOM) {
+                        int a = cui_date_to_days(V.custom.start), b = cui_date_to_days(V.custom.end), n = b - a + 1;
+                        set_custom(a + n, b + n);
+                    } else V.back--;
+                }
+            }
         }
         cui_spacer(ui);
-        kit_select(ui, "usage-source", sources, 6, &V.source, 130);
-        kit_select(ui, "usage-group", groups, 5, &V.group, 110);
+        kit_select(ui, "usage-source", sources, 6, &V.source, 100);   /* (narrow, "Antigravity" fits: the row fits a 900-wide window on one line) */
         kit_dropdown(ui, "usage-more", .icon = CUI_ICON_ELLIPSIS, .tip = TR(usage_more)) {
             if (kit_menu_item(ui, TR(usage_rebuild))) ui_cmd(CMD_USAGE, 0, 0, NULL, NULL, 1, 0);
         }
     }
 }
 
+static void hit_change(double now, double before, bool had, char *out, size_t cap, int *tone) {   /* "+0.4 pts" against the range before */
+    *tone = KIT_TONE_DIM;
+    out[0] = 0;
+    if (V.range == R_ALL || !had) return;
+    double pt = (now - before) * 100;
+    char n[16];
+    yc_snprintf(n, sizeof n, "%.1f", fabs(pt));
+    TRF(out, cap, usage_change_pt, TS("pct", pt >= 0 ? "+" : "-"), TS("n", n));
+}
+
+/* five figures, each with its change on the range before; what else there is about one shows on hover */
 static void tiles(cui_ctx *ui, const stats *s) {
-    char v[5][48], note[5][96];
-    int tone[5] = { KIT_TONE_DIM, KIT_TONE_DIM, KIT_TONE_DIM, KIT_TONE_DIM, KIT_TONE_DIM };
+    char v[5][48], note[5][96], tip[5][160];
+    int tone[5];
     int64_t all = s->tot.in + s->tot.out + s->tot.cr + s->tot.cw, before = s->prev.in + s->prev.out + s->prev.cr + s->prev.cw;
+    char a[32], b[32], c[32], d[32];
     kit_count_text(v[0], sizeof v[0], all);
     change_text(all, before, note[0], sizeof note[0], &tone[0]);
+    kit_count_text(a, sizeof a, s->tot.in);
+    kit_count_text(b, sizeof b, s->tot.out);
+    kit_count_text(c, sizeof c, s->tot.cr);
+    kit_count_text(d, sizeof d, s->tot.cw);
+    TRF(tip[0], sizeof tip[0], usage_tip_total, TS("in", a), TS("out", b), TS("cr", c), TS("cw", d));
     kit_count_text(v[1], sizeof v[1], s->tot.in);
-    char req[32];
-    kit_count_text(req, sizeof req, s->tot.req);
-    TRF(note[1], sizeof note[1], usage_requests, TS("n", req));
+    change_text(s->tot.in, s->prev.in, note[1], sizeof note[1], &tone[1]);
+    kit_count_text(a, sizeof a, s->tot.req);
+    TRF(tip[1], sizeof tip[1], usage_requests, TS("n", a));
     kit_count_text(v[2], sizeof v[2], s->tot.out);
     change_text(s->tot.out, s->prev.out, note[2], sizeof note[2], &tone[2]);
+    tip[2][0] = 0;
     yc_snprintf(v[3], sizeof v[3], "%.1f%%", s->tot.hit * 100);
-    char cr[32];
-    kit_count_text(cr, sizeof cr, s->tot.cr);
-    TRF(note[3], sizeof note[3], usage_cache_read, TS("n", cr));
+    hit_change(s->tot.hit, s->prev.hit, s->prev.in + s->prev.cr > 0, note[3], sizeof note[3], &tone[3]);
+    TRF(tip[3], sizeof tip[3], usage_cache_read, TS("n", c));
     money(v[4], sizeof v[4], s->tot.cost);
-    if (s->tot.cost_n < s->tot.req) { yc_snprintf(note[4], sizeof note[4], "%s", TR(usage_cost_partial)); tone[4] = KIT_TONE_WARNING; }
-    else yc_snprintf(note[4], sizeof note[4], "%s", TR(usage_cost_api));
+    if (s->tot.cost_n < s->tot.req) {   /* some had no price: said, and how many on hover */
+        yc_snprintf(note[4], sizeof note[4], "%s", TR(usage_cost_partial));
+        tone[4] = KIT_TONE_WARNING;
+        TRF(tip[4], sizeof tip[4], usage_tip_cost_partial, TN("n", (long long)(s->tot.req - s->tot.cost_n)));
+    } else {
+        change_text((int64_t)(s->tot.cost * 100), (int64_t)(s->prev.cost * 100), note[4], sizeof note[4], &tone[4]);
+        yc_snprintf(tip[4], sizeof tip[4], "%s", TR(usage_cost_api));
+    }
     float trend[KIT_BARS_MAX];   /* the total a bucket, for the first tile's line */
     int nt = s->nb < 64 ? s->nb : 64;
-    for (int b = s->nb - nt, k = 0; b < s->nb; b++, k++) {
+    for (int bk = s->nb - nt, k = 0; bk < s->nb; bk++, k++) {
         int64_t sum = 0;
-        for (int g = 0; g < s->ngroups; g++) sum += s->v[b * s->ngroups + g];
+        for (int g = 0; g < s->ngroups; g++) sum += s->v[bk * s->ngroups + g];
         trend[k] = (float)sum;
     }
     const char *labels[5] = { TR(usage_total), TR(usage_input), TR(usage_output), TR(usage_hit), TR(usage_cost) };
@@ -264,7 +400,7 @@ static void tiles(cui_ctx *ui, const stats *s) {
         for (int i = 0; i < 5; i++) {
             char id[16];
             yc_snprintf(id, sizeof id, "tile%d", i);
-            kit_stat_tile(ui, id, labels[i], v[i], note[i], tone[i], i == 0 ? trend : NULL, i == 0 ? nt : 0, tw);
+            kit_stat_tile(ui, id, labels[i], v[i], note[i], tone[i], tip[i], i == 0 ? trend : NULL, i == 0 ? nt : 0, tw);
         }
     }
     V.test_tiles = 5;
@@ -276,9 +412,10 @@ static void paint_swatch(cui_ctx *ui, cui_rect r, void *user) {
     cui_draw_rect(ui, (cui_rect){ r.x, r.y + r.h / 2 - 4, 8, 8 }, CUI_CORNERS(2), ui_c(s->c));
 }
 
-static void legend(cui_ctx *ui, const stats *s) {
+static void legend(cui_ctx *ui, const stats *s) {   /* the groups with some tokens in the range (a group's color stays its own) */
     cui_row(ui, .width = CUI_FILL, .gap = 12, .wrap = true) {
         for (int g = 0; g < s->ngroups; g++) {
+            if (s->gsum[g] <= 0) continue;
             cui_push_id_int(ui, g);
             cui_row(ui, .gap = 4, .align = CUI_ALIGN_CENTER) {
                 swatch sw = { kit_series_color(s->other && g == s->ngroups - 1 ? -1 : g) };
@@ -296,12 +433,7 @@ static void legend(cui_ctx *ui, const stats *s) {
 }
 
 static void chart(cui_ctx *ui, const stats *s) {
-    char first[24] = "", mid[24] = "", last[24] = "", top[32] = "";
-    if (s->nb) {
-        day_text(s->t[0], s->bucket, first, sizeof first);
-        day_text(s->t[s->nb / 2], s->bucket, mid, sizeof mid);
-        day_text(s->t[s->nb - 1], s->bucket, last, sizeof last);
-    }
+    char top[32] = "", rate[32];
     int64_t hi = 0;
     for (int b = 0; b < s->nb; b++) {
         int64_t sum = 0;
@@ -309,21 +441,27 @@ static void chart(cui_ctx *ui, const stats *s) {
         if (sum > hi) hi = sum;
     }
     kit_count_text(top, sizeof top, hi);
-    kit_bars bars = { s->v, s->nb, s->ngroups, s->other, s->hit, "100%", first, mid, last, top };
+    if (s->hit_lo > 0) yc_snprintf(rate, sizeof rate, "%.0f–100%%", s->hit_lo * 100);
+    else yc_snprintf(rate, sizeof rate, "100%%");
+    int64_t now = (int64_t)time(NULL);
+    int future = 0;   /* the first bucket still to come (a period now is in) */
+    if (s->nb && s->to > now)
+        for (future = 0; future < s->nb && s->t[future] <= now; future++) {}
+    kit_bars bars = { s->v, s->nb, s->ngroups, s->other, s->hit, s->hit_lo, rate, s->xlab[0], XLABEL, top, future };
     kit_chart_hit h = kit_bar_chart(ui, "usage-bars", &bars, CHART_H);
     V.test_bars = s->nb;
     if (h.hovered >= 0 && h.hovered < s->nb) {
         int64_t sum = 0;
         for (int g = 0; g < s->ngroups; g++) sum += s->v[h.hovered * s->ngroups + g];
-        char when[24], tok[32], tip[160];
-        day_text(s->t[h.hovered], s->bucket, when, sizeof when);
+        char tok[32], tip[160];
         kit_count_text(tok, sizeof tok, sum);
-        TRF(tip, sizeof tip, usage_tip_bar, TS("when", when), TS("n", tok), TN("hit", (long long)(s->hit[h.hovered] < 0 ? 0 : s->hit[h.hovered] * 100 + 0.5)));
+        TRF(tip, sizeof tip, usage_tip_bar, TS("when", s->xlab[h.hovered]), TS("n", tok), TN("hit", (long long)(s->hit[h.hovered] < 0 ? 0 : s->hit[h.hovered] * 100 + 0.5)));
         kit_tooltip_rect(ui, tip, 0, h.rect);
     }
     legend(ui, s);
 }
 
+/* the past year a day a cell, whatever the period above; a day clicked is shown above */
 static void calendar(cui_ctx *ui, const char *filter) {
     char spec[96];
     yc_snprintf(spec, sizeof spec, "metric=tokens;days=371%s%s", filter[0] ? ";f.src=" : "", filter);
@@ -341,18 +479,22 @@ static void calendar(cui_ctx *ui, const char *filter) {
         last_mon = tm.tm_mon;
         if (i > 0 && tm.tm_mday > 7) continue;
         k.month_col[k.nmonths] = (i + k.first_wday) / 7;
-        strftime(k.month[k.nmonths], sizeof k.month[0], tm.tm_mon == 0 ? "%Y" : "%b", &tm);
+        if (tm.tm_mon == 0) yc_snprintf(k.month[k.nmonths], sizeof k.month[0], "%d", tm.tm_year + 1900);
+        else yc_snprintf(k.month[k.nmonths], sizeof k.month[0], "%s", kit_month_short(tm.tm_mon));
         k.nmonths++;
     }
     kit_chart_hit hit = kit_heatmap(ui, "usage-heat", &k);
     V.test_days = h->n;
     if (hit.hovered >= 0) {
         char when[32], tok[32], tip[96];
-        yc_localtime(h->from + (int64_t)hit.hovered * 86400 + 43200, &tm);
+        int64_t t = h->from + (int64_t)hit.hovered * 86400 + 43200;
+        yc_localtime(t, &tm);
         strftime(when, sizeof when, "%Y-%m-%d", &tm);
         kit_count_text(tok, sizeof tok, (long long)h->v[hit.hovered]);
         TRF(tip, sizeof tip, usage_tip_day, TS("when", when), TS("n", tok));
         kit_tooltip_rect(ui, tip, 0, hit.rect);
+        cui_set_cursor(ui, CUI_CURSOR_HAND);
+        if (hit.clicked) { int d = cui_date_to_days(date_of(t)); set_custom(d, d); }
     }
 }
 
@@ -457,13 +599,19 @@ static void progress(cui_ctx *ui, const stats *s) {
     yc_snprintf(done, sizeof done, gb ? "%.1f GB" : "%.0f MB", (double)s->done / (gb ? 1e9 : 1e6));
     yc_snprintf(total, sizeof total, gb ? "%.1f GB" : "%.0f MB", (double)s->total / (gb ? 1e9 : 1e6));
     TRF(line, sizeof line, usage_indexing, TS("done", done), TS("total", total));
-    kit_shimmer(ui, line);
+    cui_row(ui, .gap = 8, .align = CUI_ALIGN_CENTER) {   /* reading the logs: many files */
+        kit_loader(ui, KIT_LOADER_GRID, 12);
+        kit_shimmer(ui, line);
+    }
 }
 
 static void statistics(cui_ctx *ui) {
     const char *filter = SOURCES[V.source < 0 || V.source > 5 ? 0 : V.source];
     char spec[160];
-    yc_snprintf(spec, sizeof spec, "range=%s;back=%d;group=%s%s%s", RANGES[V.range], V.back, GROUPS[V.group], filter[0] ? ";f.src=" : "", filter);
+    if (V.range == R_CUSTOM)   /* days picked: their local midnights (the core's custom range; its buckets by the span) */
+        yc_snprintf(spec, sizeof spec, "range=custom;from=%lld;to=%lld;group=%s%s%s", (long long)day_start(V.custom.start),
+                    (long long)day_start(cui_date_from_days(cui_date_to_days(V.custom.end) + 1)), GROUPS[V.group], filter[0] ? ";f.src=" : "", filter);
+    else yc_snprintf(spec, sizeof spec, "range=%s;back=%d;group=%s%s%s", RANGES[V.range < R_CUSTOM ? V.range : R_WEEK], V.back, GROUPS[V.group], filter[0] ? ";f.src=" : "", filter);
     if (strcmp(spec, V.spec)) { yc_snprintf(V.spec, sizeof V.spec, "%s", spec); V.asked = yc_now(); }
     const ui_res *r = ui_res_use((yc_rkey){ RK_USAGE, 0, 0, spec }, YC_PRIO_VISIBLE);
     const stats *s = r->data;
@@ -487,20 +635,25 @@ static void statistics(cui_ctx *ui) {
         return;
     }
     float in = cui_animate_ease(ui, cui_make_id(ui, "usage-fade"), s ? 1.0f : 0.6f, 0.15f);   /* the new figures fade in */
+    const char *groups[] = { TR(usage_group_model), TR(usage_group_src), TR(usage_group_provider), TR(usage_group_profile), TR(usage_group_project) };
     cui_column(ui, .width = CUI_FILL, .opacity = in) {
-    tiles(ui, show);
-    cui_gap(ui, 16);
-    kit_section(ui, TR(usage_trend)) {
+        tiles(ui, show);
+        cui_gap(ui, 14);
+        kit_section_head_begin(ui, TR(usage_trend));
+        kit_select(ui, "usage-group", groups, 5, &V.group, 110);   /* (the trend's stacks and the ranking's rows) */
+        kit_section_head_end(ui);
         cui_column(ui, .width = CUI_FILL, .pad = 12, .gap = 8) { chart(ui, show); }
-    }
-    cui_gap(ui, 16);
-    kit_section(ui, TR(usage_calendar)) {
+        kit_section_end(ui);
+        cui_gap(ui, 14);
+        kit_section(ui, TR(usage_ranking)) {
+            cui_column(ui, .width = CUI_FILL, .pad_x = 6, .pad_y = 6) { ranking(ui, show); }
+        }
+        cui_gap(ui, 14);
+        kit_section_head_begin(ui, TR(usage_calendar));
+        kit_text(ui, TR(usage_calendar_note), .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
+        kit_section_head_end(ui);
         cui_column(ui, .width = CUI_FILL, .pad = 12) { calendar(ui, filter); }
-    }
-    cui_gap(ui, 16);
-    kit_section(ui, TR(usage_ranking)) {
-        cui_column(ui, .width = CUI_FILL, .pad_x = 6, .pad_y = 6) { ranking(ui, show); }
-    }
+        kit_section_end(ui);
     }
 }
 

@@ -451,6 +451,8 @@ typedef char cui__hit_flags_above_node_flags[(unsigned)CUI_HIT_WHEEL_UP > (unsig
 enum { CUI__VERTICAL_WHEEL_STATE = 0x57484559u };
 typedef struct { uint64_t frame; float delta; } cui__vertical_wheel;
 float cui__take_vertical_wheel(cui_ctx *ui, cui_id id);
+/* cui_textedit.c: a field's text with the input method's composition put in at the caret (frame memory) while composing */
+const char *cui__edit_shown(cui_ctx *ui, bool composing, const char *buf, int len, int cursor, int *shown_len, int *at);
 
 typedef struct cui_interact {
     bool hovered, pressed, clicked, right_clicked, double_clicked, focused, active, released, keyboard_activate;
@@ -747,6 +749,9 @@ const char *cui__weekday_name(cui_ctx *ui, int d);    /* d 0..6, Monday first */
 const char *cui__weekday_short(cui_ctx *ui, int d);   /* "Mon" */
 const char *cui__weekday_min(cui_ctx *ui, int d);     /* "Mo" */
 const char *cui__today_text(cui_ctx *ui);
+const char *cui__month_title(cui_ctx *ui, int m, int year);   /* m 0..11: "December 2026" or the app's month_year, frame memory */
+const char *cui__prev_month_text(cui_ctx *ui);
+const char *cui__next_month_text(cui_ctx *ui);
 const char *cui__size_text(cui_ctx *ui, double bytes);   /* "4.2 KB" */
 const char *cui__mmss(cui_ctx *ui, float seconds);        /* a play time, "3:07"; negative reads as 0 */
 int cui__utc_offset(int64_t t);                           /* minutes east of UTC of the local zone at t */

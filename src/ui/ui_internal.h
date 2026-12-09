@@ -12,6 +12,7 @@
  *   view.c        the frame: shortcuts, toasts, what goes in the cards
  *   kit/          the components the views share (kit.h): rows, group headers, fields, buttons, tools, cards, popovers;
  *                 tile.c a project's tile (batch 14), tilefx.c its state and one-shot animations (pure)
+ *                 loaders.c the loaders (dots, bars, pulse, orbit, grid) and the composer's running glow
  *   look/         how things look
  *     look.c      the theme's palette handed to CUI, and the sizes (metrics.h)
  *     theme.c     themes: base tokens, the derived palette, theme files (no CUI)
@@ -504,7 +505,7 @@ enum { UI_ASK_ALLOW, UI_ASK_REJECT, UI_ASK_OTHER };
 typedef struct { char id[192], name[176]; int role; } ui_ask_option;   /* (id: "answer:" and a question's label, 160 bytes at most) */
 #define UI_ASK_OPTIONS 8
 int ui_ask_options(const ui_thread *t, ui_ask_option *out, int cap);
-void ui_seen_test(int looking);   /* view.c, self test: 1 the window as in front for CMD_THREAD_SEEN, 0 as not, -1 as it is */
+void ui_seen_test(int looking);   /* view.c, self test: 1 the window as in front for CMD_THREAD_SEEN and the review accepted by looking, 0 as not, -1 as it is */
 void ui_ask_answer(ui_thread *t, const char *option);
 bool ui_ask_is_form(const ui_thread *t);   /* the request asks questions (proto/msg.h YC_QUESTIONS_KEY): a form, not options */
 /* views/question.c: the request's questions as a form in the composer's place (chosen, typed, answered from the keys) */
@@ -549,6 +550,10 @@ int ui_notes_go_change(void);
 int ui_notes_inline(int64_t thread, int64_t root, const char *path, cui_diff_note *out, int cap);   /* F8: for the diff view */
 void ui_notes_save(void *doc, void *obj);       /* F8: into the session's JSON (yyjson_mut_doc, its object) */
 void ui_notes_load(void *val);                  /* and back (a yyjson_val array) */
+/* the folds a view keeps across runs (session.c "folds"): pointers to its flags, at most cap, in a fixed order */
+int ui_thread_list_folds(bool **out, int cap);  /* waiting, pinned, snoozed, archived */
+int ui_git_folds(bool **out, int cap);          /* the Git view's groups */
+int ui_branch_folds(bool **out, int cap);       /* the branch card's Local, Remote, Tags */
 void ui_notes_test(int64_t thread, int64_t root, int *total, int *sent, int *resolvable_n);   /* self test */
 void ui_notes_test_resolve(int64_t thread, int64_t root);                    /* a note clicked: its change for the diff to select, -1 none */
 void ui_notes_test_add(const char *text);        /* self test: a note on the selected change */
@@ -665,6 +670,8 @@ void ui_keys_recording(bool on);                 /* the settings' recorder has t
 bool ui_key_capture(cui_ctx *ui, cui_key_combo *out, bool *cancel);
 int ui_settings_test_conflicts(void);            /* settingsview.c, self test: rows in conflict */   /* the combination pressed this frame (the recorder) */
 int ui_chat_test_bg_output(void);   /* self test (F5): the open background task's output bytes, -1 none */
+int ui_chat_test_bg_command(void);  /* self test: the opened background task's command bytes shown last, -1 none */
+const char *ui_chat_test_bg_command_text(void);   /* and its start ("$ " and the command) */
 void ui_chat_test_bg_open(int64_t thread, const char *id);
 void ui_chat_test_find(const char *q);   /* self test (F3): the conversation's ⌘F with this query */
 int ui_chat_test_find_hits(int *cur);
@@ -714,6 +721,7 @@ bool ui_bench_restore(cui_ctx *ui, double started);   /* YCODE_BENCH=restore, ea
 void ui_bench_file_opened(double at);
 /* codeblock.c: a code block in the conversation (fold: lines shown before "Show all", 0 all) */
 void ui_code_view(cui_ctx *ui, const char *id, const char *lang, const char *code, int len, int fold);
+int ui_code_test_wide(cui_rect *view, float *x);   /* self test: blocks drawn wider than their view since asked (then 0), the last one's view and sideways offset */
 bool ui_markdown_code(cui_ctx *ui, void *user, const char *lang, const char *code, int len, int index);   /* cui_markdown's code_block */
 /* views/translate.c (docs/design/agent/translation.md TR6) */
 void ui_reply_actions(cui_ctx *ui, ui_thread *t, ui_item *it, const char *text);   /* under a finished reply */
@@ -945,6 +953,7 @@ void ui_usage_page_part(int part);                       /* the Usage page's par
 void ui_usage_test_stats(int *tiles, int *bars, int *rank, int *days);   /* self test: what the statistics drew last frame */
 void ui_usage_test_set(int range, int group);            /* self test: the range (0 day .. 4 all) and the grouping (-1 as it is) */
 void ui_usage_test_quota(int *agents, int *windows, int *balances, int *auth, int *transient);   /* self test: the quota part last frame (sections, windows, balances, errors) */
+void ui_usage_test_period(int preset, bool open);        /* self test: a preset of the period's popover (3: the last 30 days; -1 none), the popover opened */
 void ui_usage_test_cli(int *answered, int *errors);   /* self test: CLI accounts with their own windows shown; CLI errors shown */
 void ui_quota_money(double amount, const char *currency, char *out, size_t cap);   /* "¥86.20", "$12.50", "3.20 EUR" */
 const char *ui_quota_summary(const char *agent);
