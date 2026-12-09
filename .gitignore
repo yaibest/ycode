@@ -21,3 +21,4 @@ tools/ghostty/
 # git worktrees for parallel work (git worktree add .worktrees/<name>)
 .worktrees/
 docs/issues
+mock-output.txt

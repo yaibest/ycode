@@ -945,8 +945,8 @@ void ui_usage_kinds(void);                               /* usageview.c: RK_USAG
 void ui_usage_page_part(int part);                       /* the Usage page's part: 0 statistics, 1 quota */
 void ui_usage_test_stats(int *tiles, int *bars, int *rank, int *days);   /* self test: what the statistics drew last frame */
 void ui_usage_test_set(int range, int group);            /* self test: the range (0 day .. 4 all) and the grouping (-1 as it is) */
-void ui_usage_test_quota(int *agents, int *windows, int *balances, int *auth, int *transient);   /* self test: the quota part last frame (sections, windows, balances, errors) */
 void ui_usage_test_period(int preset, bool open);        /* self test: a preset of the period's popover (3: the last 30 days; -1 none), the popover opened */
+void ui_usage_test_quota(int *agents, int *windows, int *balances, int *auth, int *transient);   /* self test: the quota part last frame (sections, windows, balances, errors) */
 void ui_usage_test_cli(int *answered, int *errors);   /* self test: CLI accounts with their own windows shown; CLI errors shown */
 void ui_quota_money(double amount, const char *currency, char *out, size_t cap);   /* "¥86.20", "$12.50", "3.20 EUR" */
 const char *ui_quota_summary(const char *agent);
