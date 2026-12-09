@@ -9,6 +9,7 @@
  *   toggle        28 x 28, 10 right of the window buttons (macOS), y 12
  *   view switch   3 segments of 28 x 22 in a 26 high track, 8 from the card's right edge */
 #include "ui/ui_internal.h"
+#include "ui/layout/split.h"
 #include "ui/res.h"
 #include <yyjson.h>
 #include <cui/cui_app.h>
@@ -834,32 +835,7 @@ static float sidebar_clamp(float w, float vw) {
     return (float)(int)(w + 0.5f);
 }
 
-/* The gap between the cards: dragged, it sets the sidebar's width; a line in the accent while
- * hovered or dragged shows where it is. */
-typedef struct { bool lit; } split_paint;
-static void paint_split(cui_ctx *ui, cui_rect r, void *user) {
-    const split_paint *sp = user;
-    if (sp->lit) cui_draw_rect(ui, (cui_rect){ roundf(r.x + r.w / 2 - 1), r.y + UI_RADIUS_CARD, 2, r.h - 2 * UI_RADIUS_CARD }, CUI_CORNERS(1), ui_c(ui_pal()->accent));
-}
-
-static void paint_split_h(cui_ctx *ui, cui_rect r, void *user) {   /* the same line, across */
-    const split_paint *sp = user;
-    if (sp->lit) cui_draw_rect(ui, (cui_rect){ r.x + UI_RADIUS_CARD, roundf(r.y + r.h / 2 - 1), r.w - 2 * UI_RADIUS_CARD, 2 }, CUI_CORNERS(1), ui_c(ui_pal()->accent));
-}
-
-static struct { bool held; float x0, w0; } SPLIT;
-
-static void sidebar_split(cui_ctx *ui, float sw, float vw) {
-    split_paint sp = { ui_hovering(ui, "sidebar-split") || SPLIT.held };
-    cui_canvas_result r = ui_painted(ui, "sidebar-split", CUI_PX(UI_GAP), CUI_FILL, paint_split, &sp, sizeof sp);
-    cui_vec2 m = cui_mouse_pos(ui);
-    if (r.pressed && !SPLIT.held) { SPLIT.held = true; SPLIT.x0 = m.x; SPLIT.w0 = sw; }
-    if (SPLIT.held) {
-        if (!cui_mouse_down(ui, CUI_MOUSE_LEFT)) SPLIT.held = false;
-        else M.sidebar_width = sidebar_clamp(SPLIT.w0 + m.x - SPLIT.x0, vw);
-    }
-    if (sp.lit) cui_set_cursor(ui, CUI_CURSOR_RESIZE_EW);
-}
+/* (the gaps between the cards, dragged, are ui/layout/split.c's) */
 
 /* self test: the middle of the gap above the terminal panel, and the panel's height now */
 float ui_term_test_split_y(cui_ctx *ui, float *height) {
@@ -869,32 +845,8 @@ float ui_term_test_split_y(cui_ctx *ui, float *height) {
     return vh - UI_STATUS - th - UI_GAP / 2;
 }
 
-static int term_squeezed;
-int ui_term_test_squeezed(void) { int n = term_squeezed; term_squeezed = 0; return n; }
-static float term_sq_lo = 1e9f, term_sq_hi = -1e9f;   /* the terminal card's top on the way, as laid out */
-float ui_term_test_squeeze_span(void) {
-    float s = term_sq_hi > term_sq_lo ? term_sq_hi - term_sq_lo : 0;
-    term_sq_lo = 1e9f; term_sq_hi = -1e9f;
-    return s;
-}
-
-/* The gap above the terminal panel: dragged, the panel's height */
-static struct { bool held; float y0, h0; } TSPLIT;
-
-static void term_split(cui_ctx *ui, float th, float available) {
-    split_paint sp = { ui_hovering(ui, "term-split") || TSPLIT.held };
-    cui_canvas_result r = ui_painted(ui, "term-split", CUI_FILL, CUI_PX(UI_GAP), paint_split_h, &sp, sizeof sp);
-    cui_vec2 m = cui_mouse_pos(ui);
-    if (r.pressed && !TSPLIT.held) { TSPLIT.held = true; TSPLIT.y0 = m.y; TSPLIT.h0 = th; }
-    if (TSPLIT.held) {
-        if (!cui_mouse_down(ui, CUI_MOUSE_LEFT)) TSPLIT.held = false;
-        else {
-            float h = TSPLIT.h0 - (m.y - TSPLIT.y0), most = available - 120;   /* the content keeps 120 */
-            M.term_height = h < 96 ? 96 : h > most ? most : h;
-        }
-    }
-    if (sp.lit) cui_set_cursor(ui, CUI_CURSOR_RESIZE_NS);
-}
+int ui_term_test_squeezed(void) { return ui_split_test_squeezed("term-card"); }
+float ui_term_test_squeeze_span(void) { return ui_split_test_span("term-card"); }
 
 void ui_window(cui_ctx *ui, void (*sidebar_body)(cui_ctx *), void (*main_body)(cui_ctx *)) {
     float vw = cui_viewport_size(ui).x;
@@ -911,71 +863,56 @@ void ui_window(cui_ctx *ui, void (*sidebar_body)(cui_ctx *), void (*main_body)(c
     cui_column(ui, .width = CUI_FILL, .height = CUI_FILL, .bg = CUI_COLOR_BACKGROUND,
                .border = frame_border, .border_color = ui_c(ui_pal()->separator)) {
         if (win_titlebar()) win_caption_bar(ui);
-        cui_row(ui, .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_STRETCH, .pad_top = win_titlebar() ? 0 : UI_MARGIN, .pad_x = UI_MARGIN, .gap = 0) {
-            if (ks > 0.002f) {
-                float card_w = sw - UI_MARGIN - UI_GAP / 2;
-                cui_column(ui, .id = "sidebar-card", .width = CUI_PX(roundf(card_w * ks)), .height = CUI_FILL, .bg = CUI_COLOR_SURFACE,
-                           .radius = UI_RADIUS_CARD, .clip = true) {
-                    cui_column(ui, .width = CUI_PX(card_w), .height = CUI_FILL) {   /* laid out at its full width, revealed as the card grows */
-                        if (win_titlebar() && ui_lay()->own_bars) cui_gap(ui, 6);
-                        else sidebar_top_bar(ui);
-                        sidebar_body(ui);
-                    }
-                }
-                if (ks >= 0.998f) sidebar_split(ui, sw, vw);
-                else cui_box(ui, .width = CUI_PX(roundf(UI_GAP * ks))) {}
-            }
-            /* a fixed width: content that asks for more must not push the card past the window */
-            float open_w = vw - UI_MARGIN - sw - UI_GAP / 2, closed_w = vw - 2 * UI_MARGIN;
-            float main_w = ks > 0.002f ? vw - 2 * UI_MARGIN - roundf((sw - UI_MARGIN - UI_GAP / 2) * ks) - roundf(UI_GAP * ks) : closed_w;
-            (void)open_w;
+        /* the sidebar's card beside the main column (ui/layout/split.c): laid out at its full width, revealed as it
+         * grows; the gap after it dragged for its width; the main column's width fixed, so content that asks for
+         * more does not push the card past the window */
+        float card_w = sw - UI_MARGIN - UI_GAP / 2;
+        ui_split_begin(ui, &(ui_split_opts){ .box = { .pad_top = win_titlebar() ? 0 : UI_MARGIN, .pad_x = UI_MARGIN }, .sized_first = true,
+                                             .total = vw - 2 * UI_MARGIN, .size = card_w, .k = ks, .div = UI_DIV_GAP, .gap = UI_GAP,
+                                             .div_id = "sidebar-split", .drag = &M.sidebar_width, .drag_from = sw, .drag_min = UI_PANEL_MIN,
+                                             .drag_max = vw - 320, .drag_round = true,
+                                             .side = { .id = "sidebar-card", .bg = CUI_COLOR_SURFACE, .radius = UI_RADIUS_CARD }, .other_px = true }, NULL);
+        if (ui_split_part(ui, 0)) {
+            if (win_titlebar() && ui_lay()->own_bars) cui_gap(ui, 6);
+            else sidebar_top_bar(ui);
+            sidebar_body(ui);
+            ui_split_part_end(ui);
+        }
+        if (ui_split_part(ui, 1)) {
             int64_t tt = (M.term_open || kt > 0.002f) && !ui_term_in_panel() ? ui_term_root() : 0;   /* C: the panel's tab, unless at the bottom */
             float column_h = cui_viewport_size(ui).y - UI_TOP_INSET - UI_STATUS;
-            /* maximized, the terminal takes the content's place; maximizing and restoring take 220 ms on an
-             * ease (kit_ease_progress): the terminal's card grows to the column's height (its rows follow, as
-             * when the gap is dragged), the content's card above shrinks to nothing, laid out at its own height,
-             * clipped and fading out, so it does not reflow on the way */
+            /* the terminal's card under the content's, the gap above it dragged for its height. Maximized, the terminal
+             * takes the content's place; maximizing and restoring take 220 ms on an ease (kit_ease_progress): the
+             * terminal's card grows to the column's height (its rows follow, as when the gap is dragged), the content's
+             * card above shrinks to nothing, laid out at its own height, clipped and fading out, so it does not reflow */
             float km = tt ? kit_ease_progress(ui, "terminal-max", M.term_open && ui_term_panel_maximized()) : 0;
             float th_user = tt ? ui_term_panel_height(column_h - UI_GAP) : 0;
-            float th = roundf(th_user + (column_h - th_user) * km);
-            bool whole = tt && km >= 0.998f;
-            bool squeezed = tt && !whole && km > 0.002f;   /* on the way: the content keeps its height inside its shrinking card */
-            term_squeezed += squeezed;
-            if (squeezed) {
-                float y = cui_get_rect(ui, cui_make_id(ui, "term-card")).y;
-                term_sq_lo = fminf(term_sq_lo, y); term_sq_hi = fmaxf(term_sq_hi, y);
-            }
-            float rest_h = column_h - roundf(UI_GAP * kt) - roundf(th_user * kt);
-            cui_column(ui, .width = CUI_PX(main_w), .height = CUI_FILL) {
-                if (!whole)
-                    /* squeezed, as high as the terminal leaves: a FILL card stays as high as its content (laid
-                     * out at its height at rest), so the terminal grew off the window and jumped up at the end */
-                    cui_column(ui, .id = "main-card", .width = CUI_FILL,
-                               .height = squeezed ? CUI_PX(fmaxf(0, column_h - roundf(UI_GAP * kt * (1 - km)) - roundf(th * kt))) : CUI_FILL,
-                               .bg = CUI_COLOR_SURFACE, .radius = UI_RADIUS_CARD, .clip = true) {
-                        if (squeezed) cui_column_begin(ui, &(cui_box){ .width = CUI_FILL, .height = CUI_PX(rest_h), .opacity = kit_squeeze_opacity(km) });
-                        if (!ui_lay()->own_bars) main_top_bar(ui);   /* C: the page and the panel have their own */
-                        else if (!M.sidebar_shown && !win_titlebar())   /* the toggle and back and forward, as the top bar has them */
-                            cui_row(ui, .width = CUI_FILL, .height = CUI_PX(UI_TOP_BAR), .align = CUI_ALIGN_CENTER, .pad_right = 8, .gap = UI_TAB_GAP) {
-                                float x = toggle_x() - UI_MARGIN;
-                                if (x > 0) ui_drag_area(ui, "drag-t", CUI_PX(x));
-                                if (ui_icon_button(ui, "sidebar-show", ICON_SIDEBAR_CLOSED, UI_BUTTON, TR(cmd_sidebar))) M.sidebar_shown = true;
-                                nav_buttons(ui, "main");
-                                ui_drag_area(ui, "drag-r", CUI_FILL);
-                            }
-                        main_body(ui);
-                        if (squeezed) cui_box_end(ui);
+            ui_split_info ti;
+            ui_split_begin(ui, &(ui_split_opts){ .vertical = true, .total = column_h, .size = th_user, .k = tt ? kt : 0, .kmax = km,
+                                                 .whole = tt && km >= 0.998f, .div = UI_DIV_GAP, .gap = UI_GAP, .div_id = "term-split",
+                                                 .drag = &M.term_height, .drag_from = roundf(th_user), .drag_min = 96,
+                                                 .drag_max = column_h - UI_GAP - 120, .drag_back = true,
+                                                 .side = { .id = "term-card", .bg = CUI_COLOR_SURFACE, .radius = UI_RADIUS_CARD },
+                                                 .other = { .id = "main-card", .bg = CUI_COLOR_SURFACE, .radius = UI_RADIUS_CARD, .clip = true },
+                                                 .other_fill = true }, &ti);
+            if (ui_split_part(ui, 0)) {
+                if (!ui_lay()->own_bars) main_top_bar(ui);   /* C: the page and the panel have their own */
+                else if (!M.sidebar_shown && !win_titlebar())   /* the toggle and back and forward, as the top bar has them */
+                    cui_row(ui, .width = CUI_FILL, .height = CUI_PX(UI_TOP_BAR), .align = CUI_ALIGN_CENTER, .pad_right = 8, .gap = UI_TAB_GAP) {
+                        float x = toggle_x() - UI_MARGIN;
+                        if (x > 0) ui_drag_area(ui, "drag-t", CUI_PX(x));
+                        if (ui_icon_button(ui, "sidebar-show", ICON_SIDEBAR_CLOSED, UI_BUTTON, TR(cmd_sidebar))) M.sidebar_shown = true;
+                        nav_buttons(ui, "main");
+                        ui_drag_area(ui, "drag-r", CUI_FILL);
                     }
-                if (tt) {   /* the terminal panel: its own card under the content, the gap above it dragged for its height */
-                    if (!whole && kt >= 0.998f && km <= 0.002f) term_split(ui, th, column_h - UI_GAP);
-                    else if (!whole) cui_box(ui, .height = CUI_PX(roundf(UI_GAP * kt * (1 - km)))) {}
-                    cui_column(ui, .id = "term-card", .width = CUI_FILL, .height = whole ? CUI_FILL : CUI_PX(roundf(th * kt)), .bg = CUI_COLOR_SURFACE,
-                               .radius = UI_RADIUS_CARD, .clip = true) {
-                        ui_term_panel(ui, tt, whole ? column_h : th);
-                    }
-                }
+                main_body(ui);
+                ui_split_part_end(ui);
             }
+            if (ui_split_part(ui, 1)) { ui_term_panel(ui, tt, roundf(ti.len)); ui_split_part_end(ui); }
+            ui_split_end(ui);
+            ui_split_part_end(ui);
         }
+        ui_split_end(ui);
         status_bar(ui);
     }
 }

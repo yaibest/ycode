@@ -10,6 +10,7 @@
  * list does. The panel and the drawer open and close over 160 ms, as the sidebar does. Maximized the
  * panel takes the page's place; in a main card narrower than PAGE_NARROW it covers the page. */
 #include "ui/ui_internal.h"
+#include "ui/layout/split.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -227,28 +228,10 @@ static void panel_content(cui_ctx *ui, float height) {
     ui_main_panes(ui);
 }
 
-static struct { bool held; float x0, w0; } SPLIT, DSPLIT;
-static void paint_split(cui_ctx *ui, cui_rect r, void *user);
-
-/* the drawer's edge: dragged, its width */
-static void drawer_split(cui_ctx *ui, float dw, float pw) {
-    bool lit = ui_hovering(ui, "drawer-split") || DSPLIT.held;
-    cui_canvas_result r = ui_painted(ui, "drawer-split", CUI_PX(5), CUI_FILL, paint_split, &lit, sizeof lit);
-    cui_vec2 m = cui_mouse_pos(ui);
-    if (r.pressed && !DSPLIT.held) { DSPLIT.held = true; DSPLIT.x0 = m.x; DSPLIT.w0 = dw; }
-    if (DSPLIT.held) {
-        if (!cui_mouse_down(ui, CUI_MOUSE_LEFT)) DSPLIT.held = false;
-        else {
-            float w = DSPLIT.w0 + m.x - DSPLIT.x0, most = pw - CONTENT_MIN;
-            M.drawer_width = w > most ? most : w < DRAWER_MIN ? DRAWER_MIN : w;
-        }
-    }
-    if (lit) cui_set_cursor(ui, CUI_CURSOR_RESIZE_EW);
-}
-
 static bool drawer_drawn, drawer_settled;   /* self test: drawn, and fully open */
 bool ui_threadpage_test_drawer_open(void) { return drawer_settled; }
 
+/* the drawer at the panel's left (a split of its own): one of the sidebar's views, its edge dragged for its width */
 static void panel_body(cui_ctx *ui, float pw, float height) {
     float dw = M.drawer_width > 0 ? M.drawer_width : DRAWER_DEFAULT;
     if (dw > pw - CONTENT_MIN) dw = pw - CONTENT_MIN;
@@ -256,64 +239,30 @@ static void panel_body(cui_ctx *ui, float pw, float height) {
     float k = kit_fold_progress(ui, "c-drawer", M.panel_view);
     drawer_drawn = k > 0.002f;
     drawer_settled = k >= 0.998f;
-    cui_row(ui, .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_STRETCH) {
-        if (drawer_drawn) {   /* laid out at its width, shown as it grows (the sidebar's way) */
-            float shown = roundf((dw + 5) * k);   /* its own: the panel's content (an editor's, a terminal's least width) does not squeeze it */
-            cui_column(ui, .id = "drawer", .width = CUI_PX(shown), .min_width = shown, .height = CUI_FILL, .clip = true) {
-                cui_row(ui, .width = CUI_PX(dw + 5), .height = CUI_FILL, .align = CUI_ALIGN_STRETCH) {
-                    cui_column(ui, .width = CUI_PX(dw), .height = CUI_FILL) {
-                        /* its views, switched here (not on the panel's bar), with A's sidebar's own switch */
-                        cui_row(ui, .width = CUI_FILL, .height = CUI_PX(UI_TOP_BAR), .align = CUI_ALIGN_CENTER, .justify = CUI_JUSTIFY_END, .pad_right = 8) {
-                            ui_view_switch(ui);   /* at the right, as in A's sidebar top bar */
-                        }
-                        switch (M.sidebar_view) {
-                        case VIEW_SEARCH: ui_search_view(ui); break;
-                        case VIEW_GIT: ui_git_view(ui); break;
-                        default: ui_files_tree(ui); break;
-                        }
-                    }
-                    drawer_split(ui, dw, pw);
-                }
-            }
+    /* its own width: the panel's content (an editor's, a terminal's least width) does not squeeze it */
+    ui_split_begin(ui, &(ui_split_opts){ .sized_first = true, .total = pw, .size = dw, .k = k, .div = UI_DIV_GRIP, .div_id = "drawer-split",
+                                         .drag = &M.drawer_width, .drag_from = dw, .drag_min = DRAWER_MIN, .drag_max = pw - CONTENT_MIN,
+                                         .side = { .id = "drawer" }, .side_keep = true, .other = { .clip = true }, .other_fill = true }, NULL);
+    if (ui_split_part(ui, 0)) {
+        /* its views, switched here (not on the panel's bar), with A's sidebar's own switch */
+        cui_row(ui, .width = CUI_FILL, .height = CUI_PX(UI_TOP_BAR), .align = CUI_ALIGN_CENTER, .justify = CUI_JUSTIFY_END, .pad_right = 8) {
+            ui_view_switch(ui);   /* at the right, as in A's sidebar top bar */
         }
-        cui_column(ui, .width = CUI_FILL, .height = CUI_FILL, .clip = true) { panel_content(ui, height); }
-    }
-}
-
-/* the line between the page and the panel, 1 px in the separator's color; the accent, 2 px, while
- * it is hovered or dragged (the sidebar's split) */
-static void paint_split(cui_ctx *ui, cui_rect r, void *user) {
-    bool lit = *(const bool *)user;
-    const yc_palette *p = ui_pal();
-    float w = lit ? 2 : 1;
-    cui_draw_rect(ui, (cui_rect){ roundf(r.x + r.w / 2 - w / 2), r.y, w, r.h }, CUI_CORNERS(0), ui_c(lit ? p->accent : p->separator));
-}
-
-static void page_split(cui_ctx *ui, float page_w, float card_w) {
-    bool lit = ui_hovering(ui, "page-split") || SPLIT.held;
-    cui_canvas_result r = ui_painted(ui, "page-split", CUI_PX(5), CUI_FILL, paint_split, &lit, sizeof lit);
-    cui_vec2 m = cui_mouse_pos(ui);
-    if (r.pressed && !SPLIT.held) { SPLIT.held = true; SPLIT.x0 = m.x; SPLIT.w0 = page_w; }
-    if (SPLIT.held) {
-        if (!cui_mouse_down(ui, CUI_MOUSE_LEFT)) SPLIT.held = false;
-        else {
-            float w = SPLIT.w0 + m.x - SPLIT.x0, most = card_w - PANEL_MIN;
-            M.page_width = w < PAGE_MIN ? PAGE_MIN : w > most ? most : w;
+        switch (M.sidebar_view) {
+        case VIEW_SEARCH: ui_search_view(ui); break;
+        case VIEW_GIT: ui_git_view(ui); break;
+        default: ui_files_tree(ui); break;
         }
+        ui_split_part_end(ui);
     }
-    if (lit) cui_set_cursor(ui, CUI_CURSOR_RESIZE_EW);
+    if (ui_split_part(ui, 1)) { panel_content(ui, height); ui_split_part_end(ui); }
+    ui_split_end(ui);
 }
 
 static char drew[8];   /* self test: "p" the page, "P" the panel, "M" maximized or covering, "d" the drawer */
 const char *ui_threadpage_test_drew(bool *launcher_shown) { *launcher_shown = launched; return drew; }
-static int squeezed_frames;
-int ui_threadpage_test_squeezed(void) { int n = squeezed_frames; squeezed_frames = 0; return n; }
-static float sq_lo = 1e9f, sq_hi = -1e9f;   /* the panel's left end on the way, as laid out */
-float ui_threadpage_test_squeeze_span(void) {
-    float s = sq_hi > sq_lo ? sq_hi - sq_lo : 0;
-    sq_lo = 1e9f; sq_hi = -1e9f;
-    return s;
-}
+int ui_threadpage_test_squeezed(void) { return ui_split_test_squeezed("c-panel"); }
+float ui_threadpage_test_squeeze_span(void) { return ui_split_test_span("c-panel"); }
 
 float ui_main_width(cui_ctx *ui) {   /* the main card's width: C's as laid out last frame, else from the window less the sidebar */
     float vw = cui_viewport_size(ui).x;
@@ -339,59 +288,42 @@ void ui_threadpage_main(cui_ctx *ui) {
     ui_thread *t = ui_shown_thread();   /* the selected thread, else the current project's draft */
     bool open = M.panel_open && M.nprojects && !ui_bot_page_bot(t);   /* (the bot page has its own panel) */
     float k = kit_fold_progress(ui, "c-panel-fold", open);   /* opening and closing: its width, 160 ms */
-    bool panel = k > 0.002f;
     /* maximizing and restoring take 220 ms on an ease (a spring jumped most of the way in two frames and
      * read as a hitch): the panel widens to the card (its content follows), the page shrinks to nothing,
      * laid out at its own width, clipped and fading out; a card too narrow covers at once */
     float kx = kit_ease_progress(ui, "c-panel-max", open && M.panel_max);
     bool cover = open && (kx >= 0.998f || card_w < PAGE_NARROW);
-    bool squeezed = open && !cover && kx > 0.002f;
-    squeezed_frames += squeezed;
-    if (squeezed) {
-        float x = cui_get_rect(ui, cui_make_id(ui, "c-panel")).x;
-        sq_lo = fminf(sq_lo, x); sq_hi = fmaxf(sq_hi, x);
-    }
     float page_w = M.page_width > 0 ? M.page_width : PAGE_DEFAULT;
     if (page_w > card_w - PANEL_MIN) page_w = card_w - PANEL_MIN;
     if (page_w < PAGE_MIN) page_w = PAGE_MIN;
-    float pw = cover ? card_w : card_w - page_w - 6;
-    if (squeezed) pw = roundf(pw + (card_w - 5 - pw) * kx);
-    /* laid out at its full width, revealed as it grows (the sidebar's way); covering, at once */
-    float shown = cover ? card_w : roundf((pw + 5) * k);
-    cui_box(ui, .id = "c-card", .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_FILL) {
-        cui_row(ui, .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_STRETCH) {
-            if (!cover) {
-                strcat(drew, "p");
-                /* exactly what the panel leaves: a FILL column grew to its content's width (the composer's row of
-                 * pickers) past page_w and pushed the panel off the card, maximize and close cut off */
-                float page_box = card_w - (panel ? shown : 0);
-                /* squeezed too: a FILL column stays as wide as its content (the page at its width at rest), so
-                 * the panel grew off the card's right end and jumped into place at the end */
-                cui_column(ui, .id = "c-page", .width = panel ? CUI_PX(page_box > 0 ? page_box : 0) : CUI_FILL, .height = CUI_FILL,
-                           .clip = squeezed || panel) {
-                    if (squeezed) cui_column_begin(ui, &(cui_box){ .width = CUI_PX(page_w + 1), .height = CUI_FILL, .opacity = kit_squeeze_opacity(kx) });   /* its width at rest */
-                    ui_conversation_of(ui, t, true);
-                    if (squeezed) cui_box_end(ui);
-                }
-            }
-            if (panel) {
-                strcat(drew, cover ? "M" : "P");
-                cui_row(ui, .id = "c-panel", .width = cover ? CUI_FILL : CUI_PX(shown), .height = CUI_FILL, .align = CUI_ALIGN_STRETCH, .clip = true) {
-                if (squeezed) cui_box(ui, .width = CUI_PX(5)) {}   /* the split's place; not dragged on the way */
-                else if (!cover) page_split(ui, page_w, card_w);
-                cui_column(ui, .width = CUI_PX(pw), .height = CUI_FILL) {
-                    panel_bar(ui, pw);
-                    cui_box(ui, .width = CUI_FILL, .height = CUI_PX(1), .bg = ui_c(ui_pal()->separator)) {}   /* 1 px: the body's height below counts on it */
-                    /* the body's height as laid out last frame (the terminal is as high as it is given; the
-                     * first frame's from the window, less the card's bars) */
-                    float body_h = cui_get_rect(ui, cui_make_id(ui, "panel-body")).h;
-                    if (body_h <= 0) body_h = cui_viewport_size(ui).y - UI_MARGIN - UI_STATUS - UI_TOP_BAR - 1 - (M.sidebar_shown ? 0 : UI_TOP_BAR);
-                    cui_column(ui, .id = "panel-body", .width = CUI_FILL, .height = CUI_FILL, .clip = true) { panel_body(ui, pw, body_h); }
-                    if (drawer_drawn) strcat(drew, "d");
-                }
-                }
-            }
-        }
-        ui_picker(ui, card_w);
+    /* the page and the panel (ui/layout/split.c): the panel laid out at its full width and revealed as it grows; a
+     * card too narrow, or the panel maximized and settled, the panel covers the page at once; maximizing, the page
+     * keeps its width, clipped and fading out */
+    ui_split_info si;
+    cui_box_begin(ui, &(cui_box){ .id = "c-card", .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_FILL });
+    ui_split_begin(ui, &(ui_split_opts){ .total = card_w, .size = card_w - page_w - 6, .k = k, .kmax = kx,
+                                         .whole = cover, .div = UI_DIV_GRIP, .div_id = "page-split", .drag = &M.page_width,
+                                         .drag_from = page_w, .drag_min = PAGE_MIN, .drag_max = card_w - PANEL_MIN,
+                                         .side = { .id = "c-panel" }, .other = { .id = "c-page" } }, &si);
+    if (ui_split_part(ui, 0)) {
+        strcat(drew, "p");
+        ui_conversation_of(ui, t, true);
+        ui_split_part_end(ui);
     }
+    if (ui_split_part(ui, 1)) {
+        float pw = si.len;
+        strcat(drew, cover ? "M" : "P");
+        panel_bar(ui, pw);
+        cui_box(ui, .width = CUI_FILL, .height = CUI_PX(1), .bg = ui_c(ui_pal()->separator)) {}   /* 1 px: the body's height below counts on it */
+        /* the body's height as laid out last frame (the terminal is as high as it is given; the
+         * first frame's from the window, less the card's bars) */
+        float body_h = cui_get_rect(ui, cui_make_id(ui, "panel-body")).h;
+        if (body_h <= 0) body_h = cui_viewport_size(ui).y - UI_MARGIN - UI_STATUS - UI_TOP_BAR - 1 - (M.sidebar_shown ? 0 : UI_TOP_BAR);
+        cui_column(ui, .id = "panel-body", .width = CUI_FILL, .height = CUI_FILL, .clip = true) { panel_body(ui, pw, body_h); }
+        if (drawer_drawn) strcat(drew, "d");
+        ui_split_part_end(ui);
+    }
+    ui_split_end(ui);
+    ui_picker(ui, card_w);
+    cui_box_end(ui);
 }

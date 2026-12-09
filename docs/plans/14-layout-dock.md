@@ -5,6 +5,7 @@
 **状态**：12-09 立项。用户定：先重构布局（A、C 截图逐像素不变），再做工作台和 Dock；C 保留且仍是默认布局；Dock 在 A 里可选（默认关）、工作台里必需、C 里没有。
 - L0（12-09）：闸门过了。自测 `LAYOUTSHOTS` 加 `tools/shot-diff.sh`；三种窗口各 11 张，同一构建连拍两次 33 张逐字节一致，没有要剔除的场景（后来发现编辑器的光标会闪进一张图，LAYOUTSHOTS 改成光标常亮，同 PIXEL）。基线不放 `TERMTABS` 等场景的截图（它们有终端和在跑的会话，不确定），那些场景靠自己的数字断言兜底（`docs/testing.md`）。
 - L1（12-09）：闸门过了。`src/ui/layout/`（`layout.h`、`presets.c`），35 处 `ui_layout_thread()` 换成 `ui_lay()` 的六个字段，函数删掉；A 的主卡片 `main_body` 导出为 `ui_ide_main`。33 张截图和基线逐字节一致；LAYOUTC、TERMC、SIDEBARBTN、TERMTABS、OPENFRAMES、SWITCHFRAMES 的结果行和 `run.sh` 要的一样；单元测试 3829 项通过。核代码时发现 A 的会话列表本来就只列当前项目，设计已更正。
+- L2（12-09）：闸门过了。`src/ui/layout/split.c`：侧栏、终端（含最大化）、C 的页和面板（含窄时盖住、最大化）、抽屉、bot 页的面板都换成它；`chrome.c`、`threadpage.c`、`botpage.c` 里各自的分隔线、拖动和探针删掉（探针按 side 的 id 由容器给，旧的测试函数转过去）。33 张截图一致；LAYOUTC、TERMTABS（`taller=80`：经新分隔线拖动）、TERMC、SIDEBARBTN、BOTPAGE 两种窗口都和 `run.sh` 要的一样。基准：maxterm、maxpanel p95 18.9 ms（预算 20），scroll 0.75 ms；**type 4.1–4.3 ms 超了 4 ms 的预算，但同一时间交替测 L2 之前的构建是 4.5–4.9 ms**（本机负载 4.6，别的会话在跑），不是这一步引起的；**size 8.1 MB 超 8 MB**，`split.c.o` 7.9 KB、二进制只大 400 字节，也是之前就超了。这两项记下，不在这一批追。
 
 ## 目标
 

@@ -6,6 +6,7 @@
  * The sidebar's bot rows (threadlist.c) open it with ui_bot_page_open. The records are the core's (EV_BOT, threads). */
 #include "ui/ui_internal.h"
 #include "ui/res.h"
+#include "ui/layout/split.h"
 #include "proto/link.h"
 #include <math.h>
 #include <stdio.h>
@@ -394,25 +395,17 @@ void ui_bot_page(cui_ctx *ui, ui_thread *t, const ui_bot *b) {
     /* opening and closing: 160 ms, as C's panel (CLAUDE.md: every open, close and switch is animated): the panel laid
      * out at its full width and revealed as it grows; covering, the conversation under it fades out as it comes */
     float k = kit_fold_progress(ui, "bp-panel", open);
-    float full = narrow ? w : BOT_PANEL_W + 1, shown = roundf(full * k);
-    bool panel_drawn = k > 0.002f, conv_drawn = !(narrow && k >= 0.998f);
     if (k > 0.002f && k < 0.998f) moving_frames++;
-    cui_row(ui, .id = "bot-page", .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_STRETCH) {
-        if (conv_drawn) {
-            float cw = w - shown > 0 ? w - shown : 0;
-            cui_column(ui, .width = panel_drawn ? CUI_PX(cw) : CUI_FILL, .height = CUI_FILL, .clip = true) {
-                /* (narrow: laid out at the window's width, squeezed and fading; wide: the conversation follows) */
-                if (narrow && panel_drawn) cui_column_begin(ui, &(cui_box){ .width = CUI_PX(w), .height = CUI_FILL, .opacity = kit_squeeze_opacity(k) });
-                drawing = b;
-                ui_conversation_of(ui, t, true);
-                drawing = NULL;
-                if (narrow && panel_drawn) cui_box_end(ui);
-            }
-        }
-        if (panel_drawn)
-            cui_row(ui, .width = CUI_PX(shown), .height = CUI_FILL, .align = CUI_ALIGN_STRETCH, .clip = true) {
-                if (!narrow) cui_box(ui, .width = CUI_PX(1), .height = CUI_FILL, .bg = ui_c(ui_pal()->separator)) {}
-                cui_column(ui, .width = CUI_PX(narrow ? w : BOT_PANEL_W), .height = CUI_FILL) { panel(ui, b); }
-            }
+    /* (ui/layout/split.c) wide: the conversation follows as the panel grows; narrow: the panel comes over it, the
+     * conversation laid out at the window's width, squeezed and fading */
+    ui_split_begin(ui, &(ui_split_opts){ .box = { .id = "bot-page" }, .total = w, .size = BOT_PANEL_W, .k = k, .over = narrow,
+                                         .div = UI_DIV_LINE, .other = { .clip = true } }, NULL);
+    if (ui_split_part(ui, 0)) {
+        drawing = b;
+        ui_conversation_of(ui, t, true);
+        drawing = NULL;
+        ui_split_part_end(ui);
     }
+    if (ui_split_part(ui, 1)) { panel(ui, b); ui_split_part_end(ui); }
+    ui_split_end(ui);
 }
