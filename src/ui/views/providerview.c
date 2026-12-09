@@ -59,7 +59,73 @@ static struct {
     int tab;              /* a narrow window's: 0 the connection, 1 the models */
     bool add_open;        /* the little dialog that adds a model by its id */
     char add_name[160];
+    /* batch 13: how its quota is asked (agents.json's "quota", "quota_cred"; docs/usage.md) */
+    int qsrc;             /* QSRC_* index */
+    char qpath[256], qheader[256], qremain[128], qtotal[128], qused[128], qunit[16];
+    char cred_a[256], cred_b[256];   /* AK and SK, or new-api's access token and user id; empty: the saved one kept */
+    bool qcred_set;
+    int64_t qseq;         /* the test in flight, 0 none */
+    char qresult[400];
+    int qtone;
 } P;
+
+/* the quota's sources: by the address, off, one of the known APIs, a mapping of its own (qparse.c's names) */
+static const char *const QSRC[] = { "auto", "off", "glm", "minimax", "kimi-code", "moonshot", "deepseek", "openrouter", "opencode-go", "sub2api",
+                                    "newapi", "billing", "custom" };
+static const char *const QSRC_NAMES[] = { NULL, NULL, "GLM", "MiniMax", "Kimi Code", "Moonshot (Kimi)", "DeepSeek", "OpenRouter", "OpenCode Go",
+                                          "sub2api", "new-api", "one-api (billing)", NULL };
+#define NQSRC ((int)(sizeof QSRC / sizeof QSRC[0]))
+enum { QSRC_AUTO = 0, QSRC_OFF = 1, QSRC_NEWAPI = 10, QSRC_CUSTOM = 12 };
+
+static const char *qsrc_name(int k) { return k == QSRC_AUTO ? TR(provider_quota_auto) : k == QSRC_OFF ? TR(provider_quota_off) : k == QSRC_CUSTOM ? TR(provider_quota_custom) : QSRC_NAMES[k]; }
+static bool volc_url(void) { return strstr(P.url, "volces.com") != NULL; }
+
+/* the profile's "quota" read into the form */
+static void quota_from(const char *json) {
+    P.qsrc = QSRC_AUTO;
+    P.qpath[0] = P.qheader[0] = P.qremain[0] = P.qtotal[0] = P.qused[0] = P.qunit[0] = 0;
+    yyjson_doc *d = json ? yyjson_read(json, strlen(json), 0) : NULL;
+    yyjson_val *o = yyjson_doc_get_root(d), *f = yyjson_obj_get(o, "fields");
+    const char *k = yyjson_get_str(yyjson_obj_get(o, "kind"));
+    for (int i = 0; k && i < NQSRC; i++) if (!strcmp(k, QSRC[i])) P.qsrc = i;
+#define TAKE(dst, v) yc_snprintf(dst, sizeof dst, "%s", (v) ? (v) : "")
+    TAKE(P.qpath, yyjson_get_str(yyjson_obj_get(o, "path")));
+    TAKE(P.qheader, yyjson_get_str(yyjson_obj_get(o, "header")));
+    TAKE(P.qunit, yyjson_get_str(yyjson_obj_get(o, "unit")));
+    TAKE(P.qremain, yyjson_get_str(yyjson_obj_get(f, "remaining")));
+    TAKE(P.qtotal, yyjson_get_str(yyjson_obj_get(f, "total")));
+    TAKE(P.qused, yyjson_get_str(yyjson_obj_get(f, "used")));
+#undef TAKE
+    yyjson_doc_free(d);
+}
+
+/* the form's quota into an entry: "quota" always (auto too: a change back from another is said), "quota_cred" when typed */
+static void quota_to(yyjson_mut_doc *d, yyjson_mut_val *o) {
+    yyjson_mut_val *q = yyjson_mut_obj(d);
+    yyjson_mut_obj_add_str(d, q, "kind", QSRC[P.qsrc]);
+    if (P.qsrc == QSRC_CUSTOM) {
+        yyjson_mut_obj_add_strcpy(d, q, "path", P.qpath);
+        if (P.qheader[0]) yyjson_mut_obj_add_strcpy(d, q, "header", P.qheader);
+        if (P.qunit[0]) yyjson_mut_obj_add_strcpy(d, q, "unit", P.qunit);
+        yyjson_mut_val *f = yyjson_mut_obj(d);
+        if (P.qremain[0]) yyjson_mut_obj_add_strcpy(d, f, "remaining", P.qremain);
+        if (P.qtotal[0]) yyjson_mut_obj_add_strcpy(d, f, "total", P.qtotal);
+        if (P.qused[0]) yyjson_mut_obj_add_strcpy(d, f, "used", P.qused);
+        yyjson_mut_obj_add_val(d, q, "fields", f);
+    }
+    yyjson_mut_obj_add_val(d, o, "quota", q);
+    if (P.cred_a[0] || P.cred_b[0]) {
+        yyjson_mut_doc *cd = yyjson_mut_doc_new(NULL);
+        yyjson_mut_val *c = yyjson_mut_obj(cd);
+        yyjson_mut_doc_set_root(cd, c);
+        bool volc = volc_url();
+        yyjson_mut_obj_add_strcpy(cd, c, volc ? "ak" : "access_token", P.cred_a);
+        yyjson_mut_obj_add_strcpy(cd, c, volc ? "sk" : "user_id", P.cred_b);
+        char *t = yyjson_mut_write(cd, 0, NULL);
+        yyjson_mut_doc_free(cd);
+        if (t) { yyjson_mut_obj_add_strcpy(d, o, "quota_cred", t); memset(t, 0, strlen(t)); free(t); }
+    }
+}
 
 static void rows_clear(void) {
     for (int i = 0; i < P.nrows; i++) { free(P.rows[i].value); free(P.rows[i].name); }
@@ -120,6 +186,12 @@ void ui_provider_open(const char *id) {
     P.key_hint[0] = P.models_url[0] = P.name[0] = P.url[0] = P.key[0] = P.query[0] = P.add[0] = P.status[0] = 0;
     P.cli = P.preset = P.wire = P.tab = P.filter = 0;
     P.seq = 0;
+    quota_from(NULL);
+    memset(P.cred_a, 0, sizeof P.cred_a);
+    memset(P.cred_b, 0, sizeof P.cred_b);
+    P.qcred_set = false;
+    P.qseq = 0;
+    P.qresult[0] = 0;
     rows_clear();
     const ui_agent *a = id ? model_agent(id) : NULL;
     if (a) {   /* its fields as they are; the key stays in the core (left empty, it is kept) */
@@ -132,6 +204,8 @@ void ui_provider_open(const char *id) {
         if (a->base && strcmp(a->base, CLIS[0]) && strcmp(a->base, CLIS[1])) yc_snprintf(P.base, sizeof P.base, "%s", a->base);
         yc_snprintf(P.provider, sizeof P.provider, "%s", a->provider ? a->provider : "");
         P.wire = a->wire && !strcmp(a->wire, "chat");
+        quota_from(a->quota);
+        P.qcred_set = a->quota_cred_set;
         for (int k = 1; k < NPRESETS; k++) {
             const char *u = P.cli ? PRESETS[k].openai : PRESETS[k].anthropic;
             if (u && !strcmp(u, P.url)) P.preset = k;
@@ -190,10 +264,13 @@ static void save(void) {
         yyjson_mut_arr_append(ms, m);
     }
     yyjson_mut_obj_add_val(d, o, "models", ms);
+    quota_to(d, o);
     yyjson_mut_doc_set_root(d, o);
     char *json = yyjson_mut_write(d, 0, NULL);
     yyjson_mut_doc_free(d);
     ui_cmd(CMD_AGENT_ACCOUNT, 0, 0, json, NULL, 2, 0);
+    memset(P.cred_a, 0, sizeof P.cred_a);
+    memset(P.cred_b, 0, sizeof P.cred_b);
     free(json);
     memset(P.key, 0, sizeof P.key);   /* not kept in the window once sent */
 }
@@ -202,6 +279,101 @@ static void label(cui_ctx *ui, const char *text) { kit_text(ui, text, .small = t
 
 static bool test_presets;   /* self test: the preset menu opens */
 void ui_provider_test_presets(void) { test_presets = true; }
+
+/* the quota (batch 13): its source, a mapping's fields, another credential (Volcengine's AK/SK, new-api's user), "Test":
+ * the form as it is asked once (CMD_QUOTA_TEST), nothing saved */
+static void quota_test(void) {
+    yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *o = yyjson_mut_obj(d);
+    if (P.id[0]) yyjson_mut_obj_add_strcpy(d, o, "id", P.id);
+    yyjson_mut_obj_add_strcpy(d, o, "url", P.url);
+    if (P.key[0]) yyjson_mut_obj_add_strcpy(d, o, "key", P.key);
+    quota_to(d, o);
+    yyjson_mut_doc_set_root(d, o);
+    char *json = yyjson_mut_write(d, 0, NULL);
+    yyjson_mut_doc_free(d);
+    static int64_t seq;
+    P.qseq = ++seq;
+    yc_snprintf(P.qresult, sizeof P.qresult, "%s", TR(provider_quota_testing));
+    P.qtone = KIT_TONE_DIM;
+    ui_cmd(CMD_QUOTA_TEST, 0, 0, json, NULL, 0, (int)P.qseq);
+    if (json) { memset(json, 0, strlen(json)); free(json); }
+}
+
+void ui_provider_quota_answer(int64_t seq, bool ok, const char *s1, const char *s2) {
+    if (seq != P.qseq) return;   /* (an older test's) */
+    P.qseq = 0;
+    if (ok) {
+        char sum[300];
+        ui_quota_summary_of(s1, s1 ? strlen(s1) : 0, sum, sizeof sum);
+        if (sum[0]) TRF(P.qresult, sizeof P.qresult, provider_quota_ok, TS("text", sum));
+        else yc_snprintf(P.qresult, sizeof P.qresult, "%s", TR(provider_quota_nothing));
+        P.qtone = KIT_TONE_ADDED;
+        return;
+    }
+    const char *k = s1 ? s1 : "";
+    const char *t = s2 ? s2 : "";
+    if (!strcmp(k, "auth")) TRF(P.qresult, sizeof P.qresult, usage_quota_auth, TS("text", t));
+    else if (!strcmp(k, "unsupported")) TRF(P.qresult, sizeof P.qresult, usage_quota_unsupported);
+    else if (!strcmp(k, "need_cred")) TRF(P.qresult, sizeof P.qresult, usage_quota_need_cred, TS("text", t));
+    else if (!strcmp(k, "shape")) TRF(P.qresult, sizeof P.qresult, usage_quota_shape, TS("text", t));
+    else TRF(P.qresult, sizeof P.qresult, usage_quota_failed, TS("text", t));
+    P.qtone = KIT_TONE_WARNING;
+}
+
+static void quota_input(cui_ctx *ui, const char *id, const char *title, char *buf, size_t cap, bool secret, const char *placeholder) {
+    cui_column(ui, .width = CUI_FILL, .gap = 4) {
+        label(ui, title);
+        kit_input(ui, id, buf, cap, .framed = true, .password = secret, .placeholder = placeholder);
+    }
+}
+
+static void quota_fields(cui_ctx *ui) {
+    cui_column(ui, .width = CUI_FILL, .gap = 6) {
+        label(ui, TR(provider_quota));
+        kit_select_field(ui, "provider-quota", qsrc_name(P.qsrc)) {
+            for (int k = 0; k < NQSRC; k++) {
+                cui_push_id_int(ui, k);
+                if (k == 2 || k == QSRC_CUSTOM) kit_menu_separator(ui);
+                if (kit_menu_item(ui, qsrc_name(k), .checked = k == P.qsrc)) P.qsrc = k;
+                cui_pop_id(ui);
+            }
+        }
+    }
+    if (P.qsrc == QSRC_CUSTOM) {
+        quota_input(ui, "provider-qpath", TR(provider_quota_path), P.qpath, sizeof P.qpath, false, "/api/balance");
+        quota_input(ui, "provider-qheader", TR(provider_quota_header), P.qheader, sizeof P.qheader, false, "Authorization: Bearer ${KEY}");
+        quota_input(ui, "provider-qremain", TR(provider_quota_remaining), P.qremain, sizeof P.qremain, false, "/data/balance");
+        quota_input(ui, "provider-qtotal", TR(provider_quota_total), P.qtotal, sizeof P.qtotal, false, "/data/total");
+        quota_input(ui, "provider-qused", TR(provider_quota_used), P.qused, sizeof P.qused, false, "/data/used");
+        quota_input(ui, "provider-qunit", TR(provider_quota_unit), P.qunit, sizeof P.qunit, false, "USD");
+    }
+    bool volc = volc_url(), newapi = P.qsrc == QSRC_NEWAPI;
+    if (P.qsrc != QSRC_OFF && (volc || newapi)) {   /* another credential: the control plane's AK/SK, the relay's user */
+        const char *kept = P.qcred_set ? TR(provider_quota_cred_kept) : NULL;
+        quota_input(ui, "provider-cred-a", volc ? TR(provider_quota_ak) : TR(provider_quota_token), P.cred_a, sizeof P.cred_a, true, kept);
+        quota_input(ui, "provider-cred-b", volc ? TR(provider_quota_sk) : TR(provider_quota_user), P.cred_b, sizeof P.cred_b, volc, kept);
+    }
+    if (P.qsrc != QSRC_OFF) cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
+        if (kit_button(ui, "provider-quota-test", TR(provider_quota_test), KIT_BUTTON_NEUTRAL, P.url[0] && !P.qseq)) quota_test();
+        if (P.qresult[0]) kit_text(ui, P.qresult, .small = true, .tone = P.qtone, .fill = true);
+    }
+}
+
+void ui_provider_test_quota(int source, const char *cred_a, const char *cred_b) {
+    if (source >= 0 && source < NQSRC) P.qsrc = source;
+    yc_snprintf(P.cred_a, sizeof P.cred_a, "%s", cred_a ? cred_a : "");
+    yc_snprintf(P.cred_b, sizeof P.cred_b, "%s", cred_b ? cred_b : "");
+}
+
+int ui_provider_test_quota_run(char *out, size_t cap) {
+    static bool asked;
+    if (!asked) { asked = true; quota_test(); return 0; }
+    if (P.qseq) return 0;
+    asked = false;
+    yc_snprintf(out, cap, "%s", P.qresult);
+    return P.qtone == KIT_TONE_ADDED ? 1 : 2;
+}
 
 /* the connection, a form: which CLI, the preset, name, URL, key, Codex's wire API */
 static void connection_fields(cui_ctx *ui) {
@@ -248,6 +420,7 @@ static void connection_fields(cui_ctx *ui) {
         const char *wires[2] = { TR(provider_wire_responses), TR(provider_wire_chat) };
         kit_segmented(ui, "provider-wire", wires, 2, &P.wire);
     }
+    quota_fields(ui);
 }
 
 /* The models, a panel `height` high (0: the room it is given): its header (fetch, all, none), a search and the switch
@@ -681,5 +854,7 @@ bool ui_provider_test_open(void) { return P.open; }
 const char *ui_provider_test_status(void) { return P.status; }
 void ui_provider_test_tick(int n) { for (int i = 0; i < P.nrows; i++) P.rows[i].on = i < n; }
 void ui_provider_test_add(const char *value) { row_add(value, NULL, true); }
-void ui_provider_test_add_dialog(const char *value) { P.add_open = true; yc_snprintf(P.add, sizeof P.add, "%s", value); P.add_name[0] = 0; }
+void ui_provider_test_add_dialog(const char *value) {
+    if (!value) { P.add_open = false; return; }   /* closed */
+    P.add_open = true; yc_snprintf(P.add, sizeof P.add, "%s", value); P.add_name[0] = 0; }
 void ui_provider_test_save(void) { save(); P.open = false; rows_clear(); }

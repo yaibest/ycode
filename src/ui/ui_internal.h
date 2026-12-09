@@ -325,6 +325,9 @@ void ui_cmd_blob(int kind, int64_t project, int64_t thread, int seq, char *blob,
 void ui_agent_account_add(const char *base, const char *name, const char *folder);   /* CMD_AGENT_ACCOUNT: an account added */
 void ui_provider_open(const char *id);          /* views/providerview.c: its dialog, for a new provider (NULL) or that one */
 void ui_provider_dialog(cui_ctx *ui);
+void ui_provider_quota_answer(int64_t seq, bool ok, const char *s1, const char *s2);   /* EV_QUOTA_TEST: the dialog's "Test" answered */
+void ui_provider_test_quota(int source, const char *cred_a, const char *cred_b);         /* self test: the quota's source and credential */
+int ui_provider_test_quota_run(char *out, size_t cap);   /* the dialog's "Test" pressed, then until answered: 0 waiting, 1 answered (out: what it shows), 2 failed */
 void ui_accounts_page(cui_ctx *ui);            /* the settings' Accounts page: a card for each provider */
 void ui_permissions_page(cui_ctx *ui);         /* the settings' Permissions page (permsview.c) */
 bool ui_permissions_test_state(int *full, char *owner, size_t cap);   /* self test: what it holds */
@@ -876,7 +879,8 @@ void ui_usage_test_set(int range, int group);            /* self test: the range
 void ui_usage_test_quota(int *agents, int *windows, int *balances, int *auth, int *transient);   /* self test: the quota part last frame (sections, windows, balances, errors) */
 void ui_usage_test_cli(int *answered, int *errors);   /* self test: CLI accounts with their own windows shown; CLI errors shown */
 void ui_quota_money(double amount, const char *currency, char *out, size_t cap);   /* "¥86.20", "$12.50", "3.20 EUR" */
-const char *ui_quota_summary(const char *agent);   /* a profile's quota in a few words (RK_QUOTA), "" none: the provider cards */
+const char *ui_quota_summary(const char *agent);
+void ui_quota_summary_of(const char *json, size_t n, char *out, size_t cap);   /* the same from a quota JSON (the dialog's test) */   /* a profile's quota in a few words (RK_QUOTA), "" none: the provider cards */
 int ui_storage_test(int *loose);
 int ui_editor_test_rename(void);                         /* editor/complete.c: F2, the uses selected */
 void ui_editor_test_one_caret(void);

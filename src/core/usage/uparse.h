@@ -53,6 +53,20 @@ void yc_uparse_init(yc_uparse *p, int src);
 bool yc_uparse_wants(int src, const char *line, size_t n);
 /* One line (no newline; any bytes): its records to fn */
 void yc_uparse_line(yc_uparse *p, const char *line, size_t n, yc_urec_fn fn, void *u);
+/* OpenCode keeps its messages in a database (opencode.db's message table): one row's data (JSON) with its id and session;
+ * an assistant's finished message (time.completed: its tokens final) is a request, keyed by its id */
+void yc_uparse_opencode(yc_uparse *p, const char *id, const char *session, const char *data, size_t n, yc_urec_fn fn, void *u);
+/* Antigravity (agy) keeps a conversation in a database of its own, a generation a row of gen_metadata: its data
+ * (protobuf) with the row's index and the conversation (the file's name). Each request in it (the generation's, and
+ * its retries but the one mirroring it) is a record, keyed by its response id */
+void yc_uparse_agy(yc_uparse *p, const unsigned char *data, size_t n, const char *session, int64_t idx, const int64_t *step_ts, int nsteps,
+                   int64_t conv_ts, yc_urec_fn fn, void *u);
+/* when it is dated: a generation by its own time, else its first step's (step_ts by step index, 0 not known), else the
+ * conversation's start (conv_ts: yc_uparse_agy_conv_time of trajectory_metadata_blob). A step (the steps table's metadata)
+ * has its time and may carry its request's usage too (the same response id: counted once) */
+int64_t yc_uparse_agy_step_time(const unsigned char *data, size_t n);   /* 0 none */
+int64_t yc_uparse_agy_conv_time(const unsigned char *data, size_t n);   /* 0 none */
+void yc_uparse_agy_step(yc_uparse *p, const unsigned char *data, size_t n, const char *session, int64_t idx, int64_t conv_ts, yc_urec_fn fn, void *u);
 /* The state, a line of text to keep with the file's cursor (malloc'd); loaded back, false when it is not one */
 char *yc_uparse_save(const yc_uparse *p);
 bool yc_uparse_load(yc_uparse *p, int src, const char *text);

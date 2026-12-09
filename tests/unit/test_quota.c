@@ -2,6 +2,8 @@
  * provider's shape read into one (docs/design/product/usage.md Q8) */
 #include "unit.h"
 #include "core/usage/qparse.h"
+#include "core/usage/qsign.h"
+#include "base/sha256.h"
 #include <stdlib.h>
 #include <string.h>
 #include <yyjson.h>
@@ -109,6 +111,11 @@ void test_quota(void) {
     d = parse(YC_Q_BILLING, "{\"hard_limit_usd\":100000000}", "{\"total_usage\":300}", 200, NULL);
     CHECK(d && num(win(d, 0), "limit") == -1 && yyjson_arr_size(yyjson_obj_get(yyjson_doc_get_root(d), "balance")) == 0);
     yyjson_doc_free(d);
+    /* Volcengine's: an error in the metadata; the Coding Plan's levels */
+    CHECK(!parse(YC_Q_VOLC, "{\"ResponseMetadata\":{\"Error\":{\"Code\":\"InvalidAuthorization\",\"Message\":\"x\"}}}", NULL, 200, NULL));
+    d = parse(YC_Q_VOLC, "{\"Result\":{\"QuotaUsage\":[{\"Level\":\"session\",\"Percent\":30,\"ResetTime\":4102444800},{\"Level\":\"weekly\",\"Percent\":0.12}]}}", NULL, 200, NULL);
+    CHECK(d && named(win(d, 0), "name", "5h") && num(win(d, 0), "used_pct") == 30 && named(win(d, 1), "name", "week") && num(win(d, 1), "used_pct") == 12);
+    yyjson_doc_free(d);
     /* a profile's own mapping */
     d = parse(YC_Q_CUSTOM, "{\"data\":{\"balance\":\"42.5\",\"plan\":\"gold\"}}", NULL, 200, "{\"fields\":{\"remaining\":\"/data/balance\",\"plan\":\"/data/plan\"},\"unit\":\"CNY\"}");
     CHECK(d && num(bal(d, 0), "amount") == 42.5 && named(bal(d, 0), "currency", "CNY") && named(yyjson_doc_get_root(d), "plan", "gold"));
@@ -155,6 +162,31 @@ void test_quota(void) {
     d = c ? yyjson_read(c, strlen(c), 0) : NULL;
     CHECK(d && named(win(d, 0), "name", "5h openai-codex") && num(win(d, 0), "used_pct") == 25 && num(win(d, 0), "resets") == 4102444800LL);
     yyjson_doc_free(d); free(c); free(w); w = NULL;
+    /* SHA-256 (FIPS 180-2's "abc"), HMAC-SHA256 (RFC 4231 cases 1 and 2), and SigV4: AWS's own example (IAM ListUsers) */
+    unsigned char h[32];
+    char hx[65];
+    yc_sha256_of("abc", 3, h);
+    yc_hex(h, 32, hx);
+    CHECK(!strcmp(hx, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"));
+    unsigned char key1[20];
+    memset(key1, 0x0b, sizeof key1);
+    yc_hmac_sha256(key1, 20, "Hi There", 8, h);
+    yc_hex(h, 32, hx);
+    CHECK(!strcmp(hx, "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7"));
+    yc_hmac_sha256("Jefe", 4, "what do ya want for nothing?", 28, h);
+    yc_hex(h, 32, hx);
+    CHECK(!strcmp(hx, "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"));
+    const char *hs[] = { "x-amz-date:20150830T123600Z", "host:iam.amazonaws.com", "content-type:application/x-www-form-urlencoded; charset=utf-8" };
+    char *auth = yc_sigv4(&YC_SIGV4_AWS, "GET", "/", "Action=ListUsers&Version=2010-05-08", hs, 3, "", 0, "AKIDEXAMPLE",
+                          "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY", "20150830T123600Z", "us-east-1", "iam");
+    CHECK(auth && strstr(auth, "Credential=AKIDEXAMPLE/20150830/us-east-1/iam/aws4_request") && strstr(auth, "SignedHeaders=content-type;host;x-amz-date")
+          && strstr(auth, "Signature=5d672d79c15b13162d9279b0855cfba6789a8edb4c82c400e06b5924a6f2b5d7"));
+    free(auth);
+    auth = yc_sigv4(&YC_SIGV4_VOLC, "POST", "/", "Action=GetCodingPlanUsage&Version=2024-01-01", (const char *[]){ "x-date:20261209T120000Z", "host:open.volcengineapi.com" }, 2,
+                    "{}", 2, "AK", "SK", "20261209T120000Z", "cn-beijing", "ark");
+    CHECK(auth && !strncmp(auth, "HMAC-SHA256 Credential=AK/20261209/cn-beijing/ark/request, SignedHeaders=host;x-date, Signature=", 95));
+    free(auth);
+    CHECK(!yc_sigv4(&YC_SIGV4_VOLC, "GET", "/", "", (const char *[]){ "nocolon" }, 1, NULL, 0, "a", "b", "20261209T120000Z", "r", "s"));
     /* a session's own report */
     char *s = yc_quota_from_limits("[{\"name\":\"5h\",\"used\":34,\"resets\":1796700000},{\"name\":\"week\",\"used\":77}]");
     d = s ? yyjson_read(s, strlen(s), 0) : NULL;

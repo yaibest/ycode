@@ -50,9 +50,16 @@
 - **踩过的坑**：`RK_QUOTA` 在 loop 上同步算，算的时候 `ask` 又去 invalidate 同一个键，`res.c` 会立刻再算一遍，无限递归（ASan 报栈溢出）。现在计算期间 `invalidate` 不做事（`computing`），算出来的回答本身就带着“正在查”。
 - **自测** QUOTACLI：mock 的 Claude、Codex、agy、omp 各自的窗口，花了 token 的 agy 被拒；截图 `usage-quota-cli`。真实 CLI 手动跑过一次（`YCODE_QUOTA_REAL=1`，2026-12-09）：Claude Code（max，5 小时 23%、每周 14%）、Codex（plus）、Antigravity（按模型组）、omp 都答了，没有开对话。
 
-### 还没做（挪到第 5 步）
+## 补齐（第 5 步，2026-12-09）
 
-- 供应商对话框里选“额度来源”（自动 / 指定 / 自定义映射 / 关）、填另外的凭据、“测试”按钮。现在手改 `agents.json`。
+- **OpenCode 的统计**：它把消息放在 `opencode.db`（`$XDG_DATA_HOME/opencode` 或 `~/.local/share/opencode`）的 `message` 表，一行一个 JSON。只读（`immutable` 不用：WAL 里的也要读到），按 `(time_updated, id)` 的水位往后取，水位存在文件游标的状态里（`{"t","id"}`）；文件的“变了没”看 db 和 `-wal` 的大小、mtime。只算 `role=assistant` 且 `time.completed` 有值的（token 才是最终的），键是消息 id；`providerID=claude-agent` 的跳过（那是它转给 Claude Code 的，Claude 的日志里已经算过）。和库里直接 SQL 的合计逐条一致（本机 6109 次请求）。
+- **agy 的统计**：每个对话一个 SQLite（`~/.gemini/antigravity*/conversations`、`~/.config/antigravity/conversations`），`gen_metadata` 一行一次生成、`steps` 一行一步，内容都是 protobuf（`base/pb.c`：只认 varint、64 位、长度前缀、32 位四种，越界即停）。字段号是对着本机数据核出来的，写在 `uparse.h` 和 `uparse.c` 开头。一次生成里有它自己的请求和重试（重试里和它本身同一个 response id 的不重复算），步骤里也可能带同一个请求的 usage（同一个 id，只算一次）。这个版本的生成里没有时间，按它关联的第一步的时间算，再没有就用对话开始的时间。对话文件小、没有追加的游标可用，变了就整库重读（去重账本兜住重复）。总数和 ccusage 一致（538,099,902），17 天逐日一致。
+- **火山方舟的套餐**：方舟的 key 查不了额度，要用控制面 `open.volcengineapi.com` 的 AK/SK 签名请求：先 `GetAFPUsage`（Agent Plan），回答“没订阅”再 `GetCodingPlanUsage`。签名在 `core/usage/qsign.c`（`yc_sigv4`：AWS 的 SigV4 和火山的变体，变体没有 `AWS4` 前缀、结尾是 `request`、算法名 `HMAC-SHA256`），SHA-256 和 HMAC 在 `base/sha256.c`（过 FIPS 180-2 和 RFC 4231 的向量、AWS 文档里的签名例子）。这是“只发到 base URL 的主机”唯一的例外：AK/SK 本来就是控制面的凭据，不是发给方舟的 key。测试用 `YCODE_TEST_VOLC_URL` 把控制面换成 mock。
+- **new-api 的用户余额**：令牌的额度（`/api/usage/token/`）之外，给了用户的 access token 和用户 id 时再查 `/api/user/self`（`Authorization: Bearer <access token>`、`New-Api-User: <id>`），钱包余额并进同一个回答。
+- **另外的凭据**：`agents.json` 里档案的 `"quota_cred"`（一个 JSON 字符串：火山 `{"ak","sk"}`，new-api `{"access_token","user_id"}`），和 key 一样只在这个 0600 的文件里；发给窗口的只有 `quota_cred_set`（有没有）。对话框里留空就保留原来的。
+- **供应商对话框的“额度”**：连接那一栏的最后，来源（自动 / 关 / 各家 / sub2api / new-api / one-api / 自定义映射）、自定义映射的路径、请求头（`${KEY}` 换成 key）、剩余 / 总额 / 已用三个 JSON pointer 和单位；URL 是火山的、或来源是 new-api 时多两个凭据框。“测试”按表单当前的样子查一次（`CMD_QUOTA_TEST` → `EV_QUOTA_TEST`，按 seq 对上，不保存、不进 `RK_QUOTA`），结果用和卡片同一个摘要（`ui_quota_summary_of`）或者错误的说法显示在按钮旁边。摘要里没有名字的那个窗口（`quota`、`limit`）写成“已用 20%”，不再出现“额度：额度 20%”。
+- **自测**：QUOTA 加了 `q-volc`（签名对了 mock 才答）、`q-wallet`（钱包）；PROVIDERS 最后在对话框里选 new-api、填 access token 和用户 id、按“测试”，截图 `providers-quota`（默认窗口、1100×600、900×700 看过：左栏在对话框里滚动，按钮固定在底部）。
+- **没做**：OpenCode 2 的额度（本机没装，回答的形状核不了），记在计划里。
 
 ### 和设计不同的地方
 

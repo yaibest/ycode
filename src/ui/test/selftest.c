@@ -2178,7 +2178,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 0) { ui_usage_page_part(1); ui_settings_open(SET_PAGE_USAGE); at = yc_now(); phase = 1; break; }
             if (phase == 1) {
                 ui_usage_test_quota(&agents, &windows, &balances, &auth, &busy);
-                if (STILL_WAITING(agents < 6 || windows < 6 || balances < 2 || !auth || !busy, at, 20)) break;
+                if (STILL_WAITING(agents < 8 || windows < 10 || balances < 4 || !auth || !busy, at, 30)) break;   /* (step 5: Volcengine, new-api's wallet) */
                 if (yc_now() - at < 0.8) break;
                 shot("usage-quota");
                 phase = 10; break;
@@ -7246,7 +7246,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
              * each call). In that project the child is listed under "sent by" the bot; its report names the project (shot
              * cross-project) */
             static int phase, tool, refused, listed, started, threads, sent, named, again;
-            static int64_t home, far, p, kid;
+            static int64_t home, far_id, p, kid;
             static double at;
             static char farname[128];
             const char *dir = getenv("YCODE_SELFTEST_CROSSPROJECT");
@@ -7263,9 +7263,9 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 1; break;
             }
             if (phase == 1) {
-                for (int i = 0; i < M.nprojects && !far; i++)
-                    if (M.projects[i].path && !strcmp(M.projects[i].path, dir)) { far = M.projects[i].id; yc_snprintf(farname, sizeof farname, "%s", M.projects[i].name ? M.projects[i].name : ""); }
-                if (STILL_WAITING(!(far && bot && bot->project > 0 && bot->role), at, 20)) break;
+                for (int i = 0; i < M.nprojects && !far_id; i++)
+                    if (M.projects[i].path && !strcmp(M.projects[i].path, dir)) { far_id = M.projects[i].id; yc_snprintf(farname, sizeof farname, "%s", M.projects[i].name ? M.projects[i].name : ""); }
+                if (STILL_WAITING(!(far_id && bot && bot->project > 0 && bot->role), at, 20)) break;
                 if (bot && bot->role && !ui_role_test_dispatch(bot->role) && yc_now() - at < 10) break;   /* it may send work out */
                 if (yc_now() - at < 1.0) break;
                 M.select_next_new = bot->project;
@@ -7283,7 +7283,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 if (said && strstr(said, "cross1:")) sscanf(strstr(said, "cross1:"), "cross1: tool=%d refused=%d", &tool, &refused);
                 yc_msg *pm = yc_msg_new(CMD_BOT_PROJECTS);
                 pm->ver = (uint64_t)bot->id;
-                pm->s1 = yc_printf("{\"all\":false,\"ids\":[%lld]}", (long long)far);
+                pm->s1 = yc_printf("{\"all\":false,\"ids\":[%lld]}", (long long)far_id);
                 yc_core_send(pm);
                 at = yc_now(); phase = 3; break;
             }
@@ -7297,7 +7297,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 4) {   /* allowed: the child in that project */
                 if (STILL_WAITING(!(said && strstr(said, "cross2:")), at, 30)) break;
                 if (said && strstr(said, "cross2:")) sscanf(strstr(said, "cross2:"), "cross2: listed=%d started=%d threads=%d", &listed, &started, &threads);
-                for (int i = 0; i < M.nthreads && !kid; i++) if (M.threads[i]->driven == p && M.threads[i]->project == far) kid = M.threads[i]->id;
+                for (int i = 0; i < M.nthreads && !kid; i++) if (M.threads[i]->driven == p && M.threads[i]->project == far_id) kid = M.threads[i]->id;
                 if (STILL_WAITING(!kid, at, 30)) break;
                 ui_select_thread(kid);   /* (its project's list drawn: "sent by" the bot there) */
                 at = yc_now(); phase = 5; break;
@@ -9647,7 +9647,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
              * ticked, saved (agents.json holds the key, 0600), a thread on it (the URL, the key, its first model, the aliases
              * to it); changed with the key left empty (kept), a model added; a wrong key said so; one for Codex (its own
              * model provider on the command line, the key in its environment, its model) */
-            static int phase, listed = -1, saved = -1, ran = -1, kept = -1, refused = -1, codex = -1;
+            static int phase, listed = -1, saved = -1, ran = -1, kept = -1, refused = -1, codex = -1, quota = -1;
             static int64_t th, th2;
             static double at;
             static char id[96], id2[96];
@@ -9788,7 +9788,20 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 11) { if (yc_now() - at < 0.8) break; shot("providers-settings"); ui_provider_open(id); at = yc_now(); phase = 12; break; }
             if (phase == 12) { if (yc_now() - at < 1.2) break; shot("providers-dialog"); phase = 21; break; }
             if (phase == 21) { ui_provider_test_add_dialog("fake-new"); at = yc_now(); phase = 22; break; }   /* + : one model by its id */
-            if (phase == 22) { if (yc_now() - at < 0.6) break; shot("providers-add"); phase = 13; break; }
+            if (phase == 22) { if (yc_now() - at < 0.6) break; shot("providers-add"); ui_provider_test_add_dialog(NULL); phase = 23; break; }
+            if (phase == 23) {   /* batch 13: its quota as new-api's (the token's and the user's wallet, another credential), "Test" */
+                ui_provider_test_quota(10, "user-token", "7");
+                at = yc_now(); phase = 24; break;
+            }
+            if (phase == 24) {
+                char res[400];
+                int r = ui_provider_test_quota_run(res, sizeof res);
+                if (STILL_WAITING(r == 0, at, 30)) break;
+                quota = r == 1 && res[0];
+                if (!quota) fprintf(stderr, "selftest: providers quota: %d [%s]\n", r, res);
+                at = yc_now(); phase = 25; break;
+            }
+            if (phase == 25) { if (yc_now() - at < 0.6) break; shot("providers-quota"); phase = 13; break; }
             if (phase == 13) {   /* closed, the two removed, the threads gone */
                 ui_provider_test_save();   /* (unchanged) */
                 ui_settings_test_close();
@@ -9798,7 +9811,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 if (th2 > 0) ui_cmd(CMD_DELETE_THREAD, 0, th2, NULL, NULL, 0, 0);
                 phase = 30; break;
             }
-            fprintf(stderr, "selftest: providers listed=%d saved=%d ran=%d kept=%d refused=%d codex=%d\n", listed, saved, ran, kept, refused, codex);
+            fprintf(stderr, "selftest: providers listed=%d saved=%d ran=%d kept=%d refused=%d codex=%d quota=%d\n", listed, saved, ran, kept, refused, codex, quota);
             clear_env("YCODE_SELFTEST_PROVIDERS");
             S.step_t = yc_now() - 1.0;
             break;

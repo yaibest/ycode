@@ -74,6 +74,8 @@
  *     uquery.c        RK_USAGE, RK_USAGE_HEAT from the sums
  *     qparse.c        a provider's quota or balance answer read into one shape; which way to ask a base URL (pure: fuzz_quota)
  *     quota.c         RK_QUOTA: asking (NET lane), keeping, backing off, the last answers in usage.db; a session's own limits
+ *     qcli.c          a CLI's own account asked its own way (claude get_usage, codex rateLimits, agy /usage, omp usage)
+ *     qsign.c         SigV4 request signing (AWS's and Volcengine's), for Volcengine's control plane (pure)
  *   term/             shells
  *     termhost.c      a root's shells (up to YC_TERMS, the terminal panel's tabs), each on a PTY; shared by its threads
  *     runconfig.c     a project's run configurations: .ycode/run.json, or commands recognized from its files

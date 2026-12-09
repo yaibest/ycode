@@ -100,6 +100,8 @@ enum {
                           saying goodbye (CMD_BYE) while the core was working (cleared when a window comes), i3 1 one does not
                           answer (its pings late, or its window not taking what it is sent), ver that one's process id, seq the
                           work going when one went (threads running, waiting, terminals busy) */
+    EV_QUOTA_TEST,     /* batch 13 step 5: CMD_QUOTA_TEST's answer, to the client that asked: seq its, i1 1 an answer (s1 its quota
+                          JSON, RK_QUOTA's shape), 0 not (s1 why: a kind as RK_QUOTA's error, s2 the provider's own words) */
     EV_KINDS           /* not a kind: the count, for proto/route.c's table */
 };
 
@@ -241,6 +243,8 @@ enum {
                               now (the Usage page opened); i1 1: built again from nothing */
     CMD_QUOTA,             /* batch 13 (usage.md Q9): s1 a profile ("": every one shown), its quota asked now (a person's refresh;
                               at most every YC_QUOTA_MANUAL seconds a profile) */
+    CMD_QUOTA_TEST,        /* batch 13 step 5: the provider dialog's "Test": seq the client's, s1 the profile as edited, JSON {id (its stored key
+                              and credential when not given), url, key, quota {...}, quota_cred} asked once, nothing saved; EV_QUOTA_TEST */
     /* new kinds go at the end (both enums): a core and a client of different builds number them the same (YC_PROTO_VERSION) */
 };
 

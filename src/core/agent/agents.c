@@ -409,9 +409,10 @@ char *yc_agents_snapshot(void) {
         yyjson_mut_val *o = yyjson_mut_obj(d);
         const char *f[][2] = { { "id", a->id }, { "name", a->name }, { "detail", a->detail }, { "driver", a->driver->id }, { "cmd", a->cmd },
                                { "brand", a->brand }, { "base", a->base }, { "home", a->home }, { "url", a->url }, { "wire", a->wire },
-                               { "models_url", a->models_url }, { "key", a->key }, { "provider", a->provider } };
+                               { "models_url", a->models_url }, { "key", a->key }, { "provider", a->provider }, { "quota", a->quota } };
         for (size_t k = 0; k < sizeof f / sizeof f[0]; k++) if (f[k][1]) yyjson_mut_obj_add_strcpy(d, o, f[k][0], f[k][1]);
         if (a->user) yyjson_mut_obj_add_bool(d, o, "user", true);
+        if (a->quota_cred) yyjson_mut_obj_add_bool(d, o, "quota_cred_set", true);   /* (its value stays here) */
         if (a->disabled) yyjson_mut_obj_add_bool(d, o, "disabled", true);
         if (a->builtin) yyjson_mut_obj_add_bool(d, o, "builtin", true);
         int na = 0;
@@ -467,7 +468,7 @@ char *yc_res_agents(const char *root, yc_rkey key, const char *extra, size_t *n,
         char *missing = missing_var(env);
         free(keyvar);
         yyjson_mut_val *o = yyjson_mut_obj(d);
-        static const char *const COPY[] = { "id", "name", "detail", "driver", "cmd", "brand", "base", "home", "url", "wire", "models_url", "provider" };
+        static const char *const COPY[] = { "id", "name", "detail", "driver", "cmd", "brand", "base", "home", "url", "wire", "models_url", "provider", "quota" };
         for (size_t k = 0; k < sizeof COPY / sizeof COPY[0]; k++)
             if (yc_jstr(a, COPY[k])) yyjson_mut_obj_add_strcpy(d, o, COPY[k], yc_jstr(a, COPY[k]));
         bool off = yyjson_get_bool(yyjson_obj_get(a, "disabled"));
@@ -476,6 +477,7 @@ char *yc_res_agents(const char *root, yc_rkey key, const char *extra, size_t *n,
         if (off) yyjson_mut_obj_add_bool(d, o, "disabled", true);
         if (yyjson_get_bool(yyjson_obj_get(a, "builtin"))) yyjson_mut_obj_add_bool(d, o, "builtin", true);
         if (yyjson_get_bool(yyjson_obj_get(a, "user"))) yyjson_mut_obj_add_bool(d, o, "user", true);
+        if (yyjson_get_bool(yyjson_obj_get(a, "quota_cred_set"))) yyjson_mut_obj_add_bool(d, o, "quota_cred_set", true);
         if (yyjson_obj_get(a, "args")) yyjson_mut_obj_add_val(d, o, "args", yyjson_val_mut_copy(d, yyjson_obj_get(a, "args")));
         if (!yc_jstr(a, "url")) {   /* its variables to edit, a value as a hint (a key stays here) */
             yyjson_mut_val *shown = yyjson_mut_arr(d);

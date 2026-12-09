@@ -13,6 +13,18 @@ class H(http.server.BaseHTTPRequestHandler):
     def quota(self):   # (code, body), or None: not a quota path
         key = self.headers.get("Authorization", "").replace("Bearer ", "") or self.headers.get("x-api-key", "")
         path = self.path.split("?")[0]
+        if path == "/api/user/self":   # new-api's user: its access token and id, not the key
+            ok = self.headers.get("Authorization", "") == "Bearer user-token" and self.headers.get("New-Api-User", "") == "7"
+            return (200, {"success": True, "data": {"quota": 10000000, "used_quota": 2500000}}) if ok else (401, {"message": "no user"})
+        if path == "/" and "Action=" in self.path:   # Volcengine's control plane (YCODE_TEST_VOLC_URL): signed with the AK/SK
+            auth = self.headers.get("Authorization", "")
+            if not (auth.startswith("HMAC-SHA256 Credential=TESTAK/") and "SignedHeaders=content-type;host;x-content-sha256;x-date" in auth
+                    and "Signature=" in auth and self.headers.get("X-Date")):
+                return 200, {"ResponseMetadata": {"Error": {"Code": "InvalidAuthorization", "Message": "bad signature"}}}
+            if "GetAFPUsage" in self.path:   # not on the Agent Plan: the Coding Plan's next
+                return 200, {"ResponseMetadata": {"Error": {"Code": "NotSubscribed", "Message": "no agent plan"}}}
+            return 200, {"ResponseMetadata": {}, "Result": {"QuotaUsage": [
+                {"Level": "session", "Percent": 30, "ResetTime": 4102444800}, {"Level": "weekly", "Percent": 12}, {"Level": "monthly", "Percent": 5}]}}
         if path == "/custom/balance":
             ok = self.headers.get("X-Token", "") == "test-key"
             return (200, {"data": {"balance": "42.50"}}) if ok else (401, {"message": "no token"})
@@ -60,6 +72,8 @@ class H(http.server.BaseHTTPRequestHandler):
         self.answer(code, body)
 
     def do_POST(self):
+        n = int(self.headers.get("Content-Length", "0") or "0")
+        if n: self.rfile.read(n)
         q = self.quota()
         self.answer(*(q if q is not None else (404, {"error": "not found"})))
 

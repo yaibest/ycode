@@ -15,7 +15,7 @@
 #define UNLIMITED_USD 1e8      /* one-api's hard_limit_usd for a key without a limit */
 
 const char *const YC_Q_NAMES[YC_Q_KINDS] = { "none", "glm", "minimax", "kimi-code", "moonshot", "deepseek", "openrouter", "opencode-go",
-                                             "sub2api", "newapi", "billing", "custom", "probe", "unsupported", "need-cred" };
+                                             "sub2api", "newapi", "billing", "custom", "probe", "unsupported", "need-cred", "volc" };
 
 int yc_quota_kind_named(const char *name) {
     for (int k = 1; name && k < YC_Q_KINDS; k++) if (!strcmp(name, YC_Q_NAMES[k])) return k;
@@ -378,6 +378,40 @@ static bool read_billing(out *o, yyjson_val *sub, yyjson_val *use) {
     return true;
 }
 
+/* Volcengine's GetAFPUsage / GetCodingPlanUsage: an error in ResponseMetadata.Error (HTTP 200); the windows in Result's
+ * arrays, each {Level | Window | Period, Percent | (Used, Quota), ResetTime} (the shapes said, not seen: read loosely) */
+static bool read_volc(out *o, yyjson_val *root, char **why) {
+    yyjson_val *er = yyjson_obj_get(yyjson_obj_get(root, "ResponseMetadata"), "Error");
+    if (yyjson_is_obj(er)) {
+        const char *code = str_of(er, "Code"), *m = str_of(er, "Message");
+        char t[256];
+        yc_snprintf(t, sizeof t, "%s%s%s", code ? code : "", code && m ? ": " : "", m ? m : "");
+        why_text(why, t, strlen(t));
+        return false;
+    }
+    yyjson_val *res = yyjson_obj_get(root, "Result"), *k, *v, *w;
+    if (!yyjson_is_obj(res)) return false;
+    size_t i, n, a, b;
+    bool any = false;
+    yyjson_obj_foreach(res, i, n, k, v) {
+        if (!yyjson_is_arr(v)) continue;
+        yyjson_arr_foreach(v, a, b, w) {
+            const char *lv = str_of(w, "Level") ? str_of(w, "Level") : str_of(w, "Window") ? str_of(w, "Window") : str_of(w, "Period");
+            char name[32];
+            yc_snprintf(name, sizeof name, "%s", !lv ? "limit" : !strcasecmp(lv, "session") || !strcasecmp(lv, "5h") ? "5h"
+                                             : !strcasecmp(lv, "weekly") || !strcasecmp(lv, "week") ? "week" : !strcasecmp(lv, "monthly") || !strcasecmp(lv, "month") ? "month"
+                                             : !strcasecmp(lv, "daily") || !strcasecmp(lv, "day") ? "day" : lv);
+            double pct = num_of(yyjson_obj_get(w, "Percent"));
+            if (pct >= 0 && pct <= 1 && yyjson_is_real(yyjson_obj_get(w, "Percent"))) pct *= 100;   /* (a fraction) */
+            double used = num_of(yyjson_obj_get(w, "Used")), quota = num_of(yyjson_obj_get(w, "Quota"));
+            put_window(o, name, pct, used, quota, used >= 0 && quota > 0 ? "requests" : NULL, time_of(yyjson_obj_get(w, "ResetTime")));
+            any = true;
+        }
+    }
+    if (str_of(res, "PlanName")) yyjson_mut_obj_add_strcpy(o->d, o->root, "plan", str_of(res, "PlanName"));
+    return any || yyjson_obj_size(res) > 0;
+}
+
 /* the profile's mapping: {"fields": {remaining, total, used, used_pct, resets, plan: JSON pointers}, "unit", "scale"} */
 static bool read_custom(out *o, yyjson_val *root, yyjson_val *map) {
     yyjson_val *f = yyjson_obj_get(map, "fields");
@@ -425,6 +459,7 @@ char *yc_quota_parse(int kind, const char *body, size_t n, const char *body2, si
     case YC_Q_NEWAPI: ok = read_newapi(&o, root, why); break;
     case YC_Q_BILLING: ok = read_billing(&o, root, yyjson_doc_get_root(d2)); break;
     case YC_Q_CUSTOM: ok = read_custom(&o, root, yyjson_doc_get_root(md)); break;
+    case YC_Q_VOLC: ok = read_volc(&o, root, why); break;
     default: break;
     }
     yyjson_doc_free(d);

@@ -86,6 +86,20 @@ static char *roots_now(void) {
     p = yc_printf("%s/.codex/archived_sessions", home); add_root(&r, YC_USRC_CODEX, p); free(p);
     p = yc_printf("%s/.omp/agent/sessions", home); add_root(&r, YC_USRC_OMP, p); free(p);
     p = yc_printf("%s/.pi/agent/sessions", home); add_root(&r, YC_USRC_OMP, p); free(p);
+    const char *xdg = getenv("YCODE_IMPORT_HOME") ? NULL : yc_env_get("XDG_DATA_HOME");   /* OpenCode: its database */
+    if (xdg && *xdg) { p = yc_printf("%s/opencode", xdg); add_root(&r, YC_USRC_OPENCODE, p); free(p); }
+    p = yc_printf("%s/.local/share/opencode", home); add_root(&r, YC_USRC_OPENCODE, p); free(p);
+    {   /* Antigravity: the conversations folder of each ~/.gemini/antigravity... (the CLI's, the IDE's, its backups), ~/.config/antigravity's */
+        char *g = yc_printf("%s/.gemini", home);
+        uv_fs_t req;
+        uv_dirent_t ent;
+        if (uv_fs_scandir(NULL, &req, g, 0, NULL) >= 0)
+            while (uv_fs_scandir_next(&req, &ent) != UV_EOF)
+                if (ent.type == UV_DIRENT_DIR && !strncmp(ent.name, "antigravity", 11)) { p = yc_printf("%s/%s/conversations", g, ent.name); add_root(&r, YC_USRC_AGY, p); free(p); }
+        uv_fs_req_cleanup(&req);
+        free(g);
+        p = yc_printf("%s/.config/antigravity/conversations", home); add_root(&r, YC_USRC_AGY, p); free(p);
+    }
     for (int i = 0; yc_agent_nth(i); i++) {   /* each account's own config folder */
         const yc_agent *a = yc_agent_nth(i);
         if (!a->home) continue;
@@ -139,6 +153,8 @@ static void scan_add(scan_job *j, const char *path, int src, const uv_stat_t *s,
     j->list[j->n++] = (work){ yc_strdup(path), src, (int64_t)s->st_size, (int64_t)s->st_mtim.tv_sec, (int64_t)s->st_size, sub };
 }
 
+static void add_db_file(scan_job *j, const char *db, int src);
+
 static void walk(scan_job *j, int src, const char *dir, int depth, bool sub) {
     if (depth > 8 || j->n + (int)j->dropped >= YC_USAGE_FILES * 2) return;
     uv_fs_t req;
@@ -149,6 +165,7 @@ static void walk(scan_job *j, int src, const char *dir, int depth, bool sub) {
         char *p = yc_printf("%s/%s", dir, ent.name);
         if (ent.type == UV_DIRENT_DIR) walk(j, src, p, depth + 1, sub || !strcmp(ent.name, "subagents"));
         else if (ent.type == UV_DIRENT_FILE || ent.type == UV_DIRENT_UNKNOWN) {
+            if (src == YC_USRC_AGY) { if (ends_with(ent.name, ".db")) add_db_file(j, p, YC_USRC_AGY); free(p); continue; }
             bool want = ends_with(ent.name, ".jsonl") || (src == YC_USRC_CODEX && ends_with(ent.name, ".jsonl.zst"));
             uv_fs_t st;
             if (want && uv_fs_stat(NULL, &st, p, NULL) == 0 && (st.statbuf.st_mode & S_IFMT) == S_IFREG) {
@@ -160,6 +177,30 @@ static void walk(scan_job *j, int src, const char *dir, int depth, bool sub) {
         free(p);
     }
     uv_fs_req_cleanup(&req);
+}
+
+/* a database (and its WAL: a write there leaves the database file as it was): one work item, changed when either is */
+static void add_db_file(scan_job *j, const char *db, int src) {
+    char *wal = yc_printf("%s-wal", db);
+    uv_fs_t st, sw;
+    if (uv_fs_stat(NULL, &st, db, NULL) == 0) {
+        uv_stat_t s = st.statbuf;
+        if (uv_fs_stat(NULL, &sw, wal, NULL) == 0) {
+            s.st_size += sw.statbuf.st_size;
+            if (sw.statbuf.st_mtim.tv_sec > s.st_mtim.tv_sec) s.st_mtim = sw.statbuf.st_mtim;
+        }
+        uv_fs_req_cleanup(&sw);
+        j->files++;
+        scan_add(j, db, src, &s, false);
+    }
+    uv_fs_req_cleanup(&st);
+    free(wal);
+}
+
+static void add_db(scan_job *j, const char *dir) {   /* OpenCode's */
+    char *db = yc_printf("%s/opencode.db", dir);
+    add_db_file(j, db, YC_USRC_OPENCODE);
+    free(db);
 }
 
 static int cmp_work(const void *a, const void *b) {   /* a sub-agent's file after the main ones, then the newest first */
@@ -185,7 +226,11 @@ static void scan_work(void *u) {
         if (path && uv_fs_realpath(NULL, &rp, path + 1, NULL) == 0 && rp.ptr) {
             bool again = false;
             for (int i = 0; i < nreal; i++) again |= !strcmp(real[i], rp.ptr);
-            if (!again && nreal < YC_USAGE_ROOTS) { real[nreal++] = yc_strdup(rp.ptr); walk(j, src, rp.ptr, 0, false); }
+            if (!again && nreal < YC_USAGE_ROOTS) {
+            real[nreal++] = yc_strdup(rp.ptr);
+            if (src == YC_USRC_OPENCODE) add_db(j, rp.ptr);
+            else walk(j, src, rp.ptr, 0, false);
+        }
         }
         uv_fs_req_cleanup(&rp);
         line = e ? e + 1 : NULL;
@@ -200,7 +245,7 @@ static void scan_work(void *u) {
         bool known = yc_udb_file(db, w->path, &f);
         bool zst = ends_with(w->path, ".zst");
         if (known && f.size == w->size && f.mtime == w->mtime) { yc_ufile_clear(&f); free(w->path); continue; }
-        w->todo = known && !zst && f.off <= w->size ? w->size - f.off : w->size;
+        w->todo = known && !zst && w->src != YC_USRC_OPENCODE && w->src != YC_USRC_AGY && f.off <= w->size ? w->size - f.off : w->size;
         yc_ufile_clear(&f);
         j->list[keep++] = *w;
     }
@@ -448,6 +493,132 @@ static int64_t read_zst(batch_job *j, yc_ubatch *b, yc_ufile *f, const work *w, 
     return at;
 }
 
+#define OC_ROWS 5000      /* OpenCode's messages read a query */
+#define OC_BATCH 40000    /* and a batch: the rest at the next */
+
+/* OpenCode's database: its messages past the watermark (time_updated, then id: rows with the same time are not cut in
+ * two), read only (it may be writing). A message updated after it was counted comes again: its key drops it. */
+static int64_t read_opencode(batch_job *j, yc_ubatch *b, yc_ufile *f, const work *w, bool *finished) {
+    *finished = true;
+    sqlite3 *db = NULL;
+    if (sqlite3_open_v2(f->path, &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_NOMUTEX, NULL) != SQLITE_OK) { sqlite3_close(db); j->refused++; return w->todo; }
+    sqlite3_busy_timeout(db, 3000);
+    int64_t mark = 0;
+    char last[256] = "";
+    if (f->state) {   /* {"t": time_updated, "id": the last id at it} */
+        yyjson_doc *d = yyjson_read(f->state, strlen(f->state), 0);
+        yyjson_val *o = yyjson_doc_get_root(d);
+        mark = yyjson_get_sint(yyjson_obj_get(o, "t"));
+        const char *id = yyjson_get_str(yyjson_obj_get(o, "id"));
+        if (id) yc_snprintf(last, sizeof last, "%s", id);
+        yyjson_doc_free(d);
+    }
+    yc_uparse p;
+    yc_uparse_init(&p, YC_USRC_OPENCODE);
+    p.alc = &j->alc;
+    sink k = { b, YC_USRC_OPENCODE };
+    sqlite3_stmt *st = NULL;
+    int rows = 0, got = OC_ROWS;
+    if (sqlite3_prepare_v2(db, "SELECT id, session_id, time_updated, data FROM message WHERE time_updated > ?1 OR (time_updated = ?1 AND id > ?2)"
+                               " ORDER BY time_updated, id LIMIT ?3", -1, &st, NULL) != SQLITE_OK) { sqlite3_close(db); j->refused++; return w->todo; }
+    while (got == OC_ROWS && rows < OC_BATCH && !cancelled()) {
+        sqlite3_reset(st);
+        sqlite3_bind_int64(st, 1, mark);
+        sqlite3_bind_text(st, 2, last, -1, SQLITE_TRANSIENT);
+        sqlite3_bind_int(st, 3, OC_ROWS);
+        got = 0;
+        while (sqlite3_step(st) == SQLITE_ROW) {
+            const char *id = (const char *)sqlite3_column_text(st, 0), *sess = (const char *)sqlite3_column_text(st, 1);
+            const char *data = (const char *)sqlite3_column_text(st, 3);
+            int n = sqlite3_column_bytes(st, 3);
+            if (n > 0 && (size_t)n <= YC_USAGE_LINE_MAX) yc_uparse_opencode(&p, id, sess, data, (size_t)n, on_rec, &k);
+            else if (n > 0) j->skipped++;
+            mark = sqlite3_column_int64(st, 2);
+            yc_snprintf(last, sizeof last, "%s", id ? id : "");
+            got++;
+        }
+        rows += got;
+    }
+    sqlite3_finalize(st);
+    sqlite3_close(db);
+    j->refused += p.refused;
+    *finished = got < OC_ROWS && !cancelled();
+    free(f->state);
+    yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *o = yyjson_mut_obj(d);
+    yyjson_mut_doc_set_root(d, o);
+    yyjson_mut_obj_add_int(d, o, "t", mark);
+    yyjson_mut_obj_add_strcpy(d, o, "id", last);
+    f->state = yyjson_mut_write(d, 0, NULL);
+    yyjson_mut_doc_free(d);
+    f->off = mark;
+    if (*finished) { f->size = w->size; f->mtime = w->mtime; }   /* (not finished: the next look lists it again) */
+    return *finished ? w->todo : 1;
+}
+
+#define AGY_STEPS 100000   /* a conversation's steps whose times are kept; past them their generations take the conversation's */
+
+/* an Antigravity conversation, whole each time it changed (its rows' keys drop what was counted before): the steps' times
+ * and usage, then the generations dated by their first step. No such tables (a summaries database): nothing */
+static int64_t read_agy(batch_job *j, yc_ubatch *b, yc_ufile *f, const work *w, bool *finished) {
+    *finished = true;
+    f->size = w->size;
+    f->mtime = w->mtime;
+    sqlite3 *db = NULL;
+    sqlite3_stmt *st = NULL;
+    if (sqlite3_open_v2(f->path, &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_NOMUTEX, NULL) != SQLITE_OK) { sqlite3_close(db); j->refused++; return w->todo; }
+    sqlite3_busy_timeout(db, 3000);
+    const char *base = strrchr(f->path, '/');
+    char session[128];
+    yc_snprintf(session, sizeof session, "%s", base ? base + 1 : f->path);
+    char *dot = strstr(session, ".db");
+    if (dot) *dot = 0;
+    yc_uparse p;
+    yc_uparse_init(&p, YC_USRC_AGY);
+    sink k = { b, YC_USRC_AGY };
+    int64_t conv = 0;
+    if (sqlite3_prepare_v2(db, "SELECT data FROM trajectory_metadata_blob LIMIT 1", -1, &st, NULL) == SQLITE_OK && sqlite3_step(st) == SQLITE_ROW)
+        conv = yc_uparse_agy_conv_time(sqlite3_column_blob(st, 0), (size_t)sqlite3_column_bytes(st, 0));
+    sqlite3_finalize(st);
+    st = NULL;
+    int64_t *steps = NULL;
+    int nsteps = 0;
+    if (sqlite3_prepare_v2(db, "SELECT idx, metadata FROM steps ORDER BY idx", -1, &st, NULL) == SQLITE_OK) {
+        while (sqlite3_step(st) == SQLITE_ROW && !cancelled()) {
+            int64_t idx = sqlite3_column_int64(st, 0);
+            int n = sqlite3_column_bytes(st, 1);
+            const unsigned char *m = sqlite3_column_blob(st, 1);
+            if (n <= 0 || (size_t)n > YC_USAGE_LINE_MAX) continue;
+            if (idx >= 0 && idx < AGY_STEPS) {
+                if (idx >= nsteps) {
+                    int cap = (int)idx + 1 > nsteps * 2 ? (int)idx + 1 : nsteps * 2;
+                    steps = yc_mzone_realloc(j->zone, steps, sizeof *steps * (size_t)cap);
+                    if (!steps) abort();
+                    for (int q = nsteps; q < cap; q++) steps[q] = 0;
+                    nsteps = cap;
+                }
+                steps[idx] = yc_uparse_agy_step_time(m, (size_t)n);
+            }
+            yc_uparse_agy_step(&p, m, (size_t)n, session, idx, conv, on_rec, &k);
+        }
+    }
+    sqlite3_finalize(st);
+    st = NULL;
+    if (sqlite3_prepare_v2(db, "SELECT idx, data FROM gen_metadata ORDER BY idx", -1, &st, NULL) == SQLITE_OK) {
+        while (sqlite3_step(st) == SQLITE_ROW && !cancelled()) {
+            int n = sqlite3_column_bytes(st, 1);
+            if (n > 0 && (size_t)n <= YC_USAGE_LINE_MAX)
+                yc_uparse_agy(&p, sqlite3_column_blob(st, 1), (size_t)n, session, sqlite3_column_int64(st, 0), steps, nsteps, conv, on_rec, &k);
+        }
+    }
+    sqlite3_finalize(st);
+    sqlite3_close(db);
+    yc_mzone_free(j->zone, steps);
+    j->refused += p.refused;
+    *finished = !cancelled();
+    return w->todo;
+}
+
 static void batch_work(void *u) {
     batch_job *j = u;
     yc_udb *db = yc_udb_open(j->db, true, &j->err);
@@ -465,7 +636,8 @@ static void batch_work(void *u) {
         if (!yc_udb_file(db, w->path, &f)) f.src = w->src;
         f.src = w->src;
         bool fin = false;
-        int64_t got = ends_with(w->path, ".zst") ? read_zst(j, b, &f, w, &fin, buf) : read_plain(j, b, &f, w, budget, &fin, buf);
+        int64_t got = w->src == YC_USRC_OPENCODE ? read_opencode(j, b, &f, w, &fin) : w->src == YC_USRC_AGY ? read_agy(j, b, &f, w, &fin) : ends_with(w->path, ".zst") ? read_zst(j, b, &f, w, &fin, buf)
+                    : read_plain(j, b, &f, w, budget, &fin, buf);
         if (!cancelled()) yc_ubatch_cursor(b, &f);
         j->read[i] = got;
         j->finished[i] = fin && !cancelled();

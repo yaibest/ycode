@@ -392,7 +392,7 @@ static void parse_agents(const char *json) {
     for (int i = 0; i < M.nagents; i++) {
         ui_agent *a = &M.agents[i];
         free(a->id); free(a->name); free(a->detail); free(a->brand); free(a->base); free(a->home); free(a->missing);
-        free(a->url); free(a->wire); free(a->models_url); free(a->key_hint); free(a->models); free(a->provider); free(a->driver);
+        free(a->url); free(a->wire); free(a->models_url); free(a->key_hint); free(a->models); free(a->provider); free(a->driver); free(a->quota);
         free(a->args_text); free(a->env_text); free(a->cmd);
     }
     free(M.agents);
@@ -419,6 +419,8 @@ static void parse_agents(const char *json) {
             a->wire = yc_strdup(js(o, "wire"));
             a->models_url = yc_strdup(js(o, "models_url"));
             a->provider = yc_strdup(js(o, "provider"));
+            a->quota = yc_strdup(js(o, "quota"));   /* batch 13: how its quota is asked (JSON), NULL by its URL */
+            a->quota_cred_set = yyjson_get_bool(yyjson_obj_get(o, "quota_cred_set"));
             a->cmd = yc_strdup(js(o, "cmd"));
             a->disabled = yyjson_get_bool(yyjson_obj_get(o, "disabled"));
             a->builtin = yyjson_get_bool(yyjson_obj_get(o, "builtin"));
@@ -1873,6 +1875,7 @@ void model_apply(yc_msg *m) {
         break;
     }
     case EV_SKILL_STAGED: ui_skill_staged(m); break;   /* J31: to confirm (views/skillsview.c) */
+    case EV_QUOTA_TEST: ui_provider_quota_answer(m->seq, m->i1 != 0, m->s1, m->s2); break;   /* batch 13: the dialog's "Test" (providerview.c) */
     case EV_PROVIDER_MODELS:   /* the provider dialog's request answered (settingsview.c) */
         M.provider_models.seq = m->seq;
         M.provider_models.ok = m->i1 != 0;

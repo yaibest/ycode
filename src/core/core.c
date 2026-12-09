@@ -1826,6 +1826,7 @@ static void handle(yc_msg *m) {
     case CMD_SYNTAX: yc_syntax_cmd(m->i1); break;   /* Y4 */
     case CMD_USAGE: yc_usage_refresh(m->i1 == 1); break;   /* batch 13 */
     case CMD_QUOTA: yc_quota_refresh(m->s1); break;
+    case CMD_QUOTA_TEST: yc_quota_test(m->seq, m->s1); break;
     case CMD_ROLE: yc_role_command(m->i1, m->s1, m->s2, m->s3, m->s4, m->i2, m->blob, m->nblob); break;   /* batch 8 */
     case CMD_STORAGE: yc_storage_command(m->i1, (int64_t)m->ver, m->s1, m->seq); break;   /* worktree step 6 */
     case CMD_BG_STOP: if (t && t->drv && t->driver->bg_stop && yc_bg_stoppable(t, m->s1)) t->driver->bg_stop(t, m->s1); break;   /* F5 */

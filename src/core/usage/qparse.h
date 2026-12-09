@@ -28,6 +28,7 @@ enum {
     YC_Q_PROBE,        /* a relay not known yet: SUB2API, NEWAPI, BILLING tried in turn */
     YC_Q_UNSUPPORTED,  /* a provider with no way to ask with a key (Bailian's coding plan) */
     YC_Q_NEED_CRED,    /* asked with another credential, not given (Volcengine's AK/SK) */
+    YC_Q_VOLC,         /* Volcengine Ark's plans: its control plane (open.volcengineapi.com) with an AK/SK signature (step 5) */
     YC_Q_KINDS
 };
 extern const char *const YC_Q_NAMES[YC_Q_KINDS];   /* "none", "glm", ... (what "kind" says) */

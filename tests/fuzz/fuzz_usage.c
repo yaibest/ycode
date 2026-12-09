@@ -18,6 +18,29 @@ static void check(void *u, const yc_urec *r) {
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     if (!size) return 0;
     int src = YC_USRC_CLAUDE + data[0] % 3;
+    if ((data[0] & 0xc0) == 0x40) {   /* Antigravity's rows (protobuf): the bytes as a generation, a step, a conversation's */
+        yc_uparse q;
+        yc_uparse_init(&q, YC_USRC_AGY);
+        int64_t steps[16] = { 0, 1795413384, 0, 1795413390 };
+        const unsigned char *b = data + 1;
+        yc_uparse_agy(&q, b, size - 1, "c", 1, steps, 16, 1795000000, check, NULL);
+        yc_uparse_agy_step(&q, b, size - 1, "c", 1, 0, check, NULL);
+        yc_uparse_agy_step_time(b, size - 1);
+        yc_uparse_agy_conv_time(b, size - 1);
+        return 0;
+    }
+    if (data[0] & 0x80) {   /* OpenCode's rows: each line a message's data */
+        yc_uparse q;
+        yc_uparse_init(&q, YC_USRC_OPENCODE);
+        const char *t = (const char *)data + 1, *e = t + size - 1;
+        while (t < e) {
+            const char *nl = memchr(t, '\n', (size_t)(e - t));
+            size_t n = nl ? (size_t)(nl - t) : (size_t)(e - t);
+            yc_uparse_opencode(&q, "id", "session", t, n, check, NULL);
+            t += n + (nl ? 1 : 0);
+        }
+        return 0;
+    }
     yc_uparse p;
     yc_uparse_init(&p, src);
     const char *s = (const char *)data + 1, *end = s + size - 1;

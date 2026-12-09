@@ -195,6 +195,8 @@ typedef struct {
     bool user;                    /* from agents.json: removable */
     char *url, *wire, *models_url;   /* a provider's (research/ycode-多账号与多供应商设计.html 7): its API, how Codex speaks it */
     char *provider;               /* whose API (a preset's name), NULL: guessed from url (providerview.c) */
+    char *quota;                  /* batch 13: agents.json's "quota" (JSON text), NULL: asked by its URL */
+    bool quota_cred_set;          /* it has another credential for its quota (the value stays in the core) */
     char *cmd;                    /* its command (a custom agent's, to edit) */
     bool disabled, builtin, installed;   /* switched off; one of the core's own; its command found */
     char *args_text;              /* the arguments a person added (a built-in's after its own; a custom one's), one line */

@@ -81,6 +81,7 @@ void yc_usage_get_stats(yc_usage_stats *out);
 void yc_quota_start(void);
 void yc_quota_stop(void);
 void yc_quota_refresh(const char *agent);            /* CMD_QUOTA */
+void yc_quota_test(int64_t seq, const char *entry_json);   /* CMD_QUOTA_TEST: once, nothing kept; EV_QUOTA_TEST */
 void yc_quota_session_said(const char *agent);       /* a session reported its limits */
 void yc_quota_get_stats(unsigned long *asked, unsigned long *failed, int *profiles);
 

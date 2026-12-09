@@ -8,6 +8,7 @@
 - 第 2 步（12-09）：闸门过了。USAGESTATS 在默认窗口和 900×700 下通过（还在 1100×600 手动跑过），截图看过：几百条请求、十几个模型、四十个项目、一整年；不横向溢出。和设计不同：用量页在设置窗口里（`docs/usage.md`）。
 - 第 3 步（12-09）：闸门过了。QUOTA 通过（429 退避、401 不再查、形状不认识）；`fuzz_quota` 60 秒 505 万次（修了一处溢出后）；同主机由单元测试断言（`yc_quota_url`）；LIMITS、USAGE、PROVIDERS 照旧通过。供应商对话框里的额度设置和“测试”挪到第 5 步。
 - 第 4 步（12-09）：闸门过了。QUOTACLI 通过（mock 的四种 CLI、花了 token 的被拒）；真实 CLI 手动各跑一次（`YCODE_QUOTA_REAL` 见 `docs/testing.md`：Claude Code、Codex、Antigravity、omp 都答了，没开对话）；`fuzz_quota` 60 秒 352 万次，replay 通过；全量 `tests/run.sh` 跑了：这一批的失败都改了并重跑通过，剩下的是已知失败（`docs/testing.md`）。
+- 第 5 步（12-09）：agy 和 OpenCode 的统计、火山的 AK/SK 签名、new-api 的用户余额、供应商对话框的额度设置和“测试”做完（`docs/usage.md`）。HMAC 过 RFC 4231 向量；`fuzz_usage` 是一个 target，agy、OpenCode 两种格式并进去了（第一个字节选，不另开 target），60 秒 221 万次；`fuzz_quota` 60 秒 331 万次；QUOTA、PROVIDERS 通过；全量 `tests/run.sh` 341 过、2 败（都是已知的 WTROW）。**没做**：OpenCode 2 的额度（本机没装，核不了回答的形状），留作缺口。本批结束。
 
 ## 目标
 

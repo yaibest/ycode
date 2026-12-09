@@ -1524,8 +1524,8 @@ for i in $(seq 1 50); do [ -s "$WORK/api-port" ] && break; sleep 0.1; done
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_PROVIDERS=1 YCODE_TEST_API_PORT="$(cat "$WORK/api-port")" YCODE_TEST_KEY=test-key "$BIN" 2>&1)
 kill "$api_pid" 2>/dev/null; wait "$api_pid" 2>/dev/null
-if grep -q "selftest: providers listed=1 saved=1 ran=1 kept=1 refused=1 codex=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
-then echo "ok    providers: a key, the models listed and ticked, Claude Code and Codex on it"
+if grep -q "selftest: providers listed=1 saved=1 ran=1 kept=1 refused=1 codex=1 quota=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    providers: a key, the models listed and ticked, Claude Code and Codex on it, its quota tested"
 else echo "FAIL  providers: a key, the models listed and ticked, Claude Code and Codex on it"; grep "selftest: providers\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # C's panel while the window is made narrower and wider and the page's divider dragged: maximize and close
 # always inside the card (the page grew to its content's width and pushed the panel off)
@@ -1579,13 +1579,16 @@ p("q-sub", "sub-key", url="/v1")
 p("q-bad", "bad-key", quota={"kind": "deepseek"})
 p("q-busy", "busy-key", quota={"kind": "deepseek"})
 p("q-own", "test-key", quota={"kind": "custom", "path": "/custom/balance", "header": "X-Token: ${KEY}", "fields": {"remaining": "/data/balance"}, "unit": "CNY"})
+a.append({"id": "q-volc", "name": "q-volc", "base": "mock-claude", "url": "https://ark.cn-beijing.volces.com/api/coding", "key": "k", "quota_cred": '{"ak": "TESTAK", "sk": "TESTSK"}'})
+a.append({"id": "q-wallet", "name": "q-wallet", "base": "mock-claude", "url": base + "/v1", "key": "test-key", "quota": {"kind": "newapi"},
+          "quota_cred": '{"access_token": "user-token", "user_id": 7}'})
 json.dump(a, open(path, "w"))
 PYEOF
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
-      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_QUOTA=1 "$BIN" 2>&1)
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_QUOTA=1 YCODE_TEST_VOLC_URL="http://127.0.0.1:$(cat "$WORK/api-port2")" "$BIN" 2>&1)
 kill "$api_pid" 2>/dev/null; wait "$api_pid" 2>/dev/null
-if grep -qE "selftest: quota agents=([6-9]|[1-9][0-9]) windows=[6-9] balances=[2-9] auth=1 busy=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
-then echo "ok    quotas: GLM, a relay found, sub2api, a mapping of its own; a refused key, a busy API"
+if grep -qE "selftest: quota agents=([89]|[1-9][0-9]) windows=([1-9][0-9]) balances=[4-9] auth=1 busy=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    quotas: GLM, a relay found, sub2api, a mapping of its own, Volcengine signed, new-api's wallet; a refused key, a busy API"
 else echo "FAIL  quotas"; grep "selftest: quota\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # batch 13 step 4: the CLIs' own accounts asked their own way (the mocks answer with MOCK_CLI_QUOTA): Claude's get_usage,
 # Codex's rateLimits/read, agy's /usage, omp's usage --json (pretty printed); an agy answering with a turn refused (shot usage-quota-cli)

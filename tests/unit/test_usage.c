@@ -1,6 +1,7 @@
 /* The usage statistics' parsers and prices (core/usage/uparse.c, agent/modelmeta.c's prices): docs/design/product/usage.md Q4, Q5 */
 #include "unit.h"
 #include "core/usage/uparse.h"
+#include "base/pb.h"
 #include "core/usage/usage.h"
 #include <yyjson.h>
 #include <stdio.h>
@@ -161,6 +162,84 @@ static void test_omp(void) {
     yc_uparse q;
     CHECK(yc_uparse_load(&q, YC_USRC_OMP, saved) && !strcmp(q.omp_cwd, "/p/three") && !strcmp(q.omp_session, "S9"));
     free(saved);
+}
+
+static void test_opencode(void) {
+    yc_uparse p;
+    got g = { 0 };
+    yc_uparse_init(&p, YC_USRC_OPENCODE);
+    const char *done = "{\"role\":\"assistant\",\"time\":{\"created\":1769069038563,\"completed\":1769069054776},\"modelID\":\"glm-4.6\",\"providerID\":\"zhipuai-coding-plan\","
+                       "\"path\":{\"cwd\":\"/p/four\"},\"cost\":0,\"tokens\":{\"input\":7740,\"output\":1299,\"reasoning\":10,\"cache\":{\"read\":16283,\"write\":5}}}";
+    yc_uparse_opencode(&p, "msg_1", "ses_1", done, strlen(done), take, &g);
+    CHECK(g.n == 1 && g.r[0].in == 7740 && g.r[0].out == 1309 && g.r[0].cache_read == 16283 && g.r[0].cache_write5 == 5 && g.r[0].usd < 0);
+    CHECK(g.r[0].ts == 1769069038 && g.r[0].key && !strcmp(g.model[0], "glm-4.6") && !strcmp(g.provider[0], "zhipuai-coding-plan") && !strcmp(g.project[0], "/p/four") && !strcmp(g.session[0], "ses_1"));
+    g.n = 0;
+    const char *going = "{\"role\":\"assistant\",\"time\":{\"created\":1769069038563},\"tokens\":{\"input\":1}}";   /* not finished: its tokens not final */
+    const char *user = "{\"role\":\"user\",\"time\":{\"created\":1,\"completed\":2},\"tokens\":{\"input\":1}}";
+    const char *claude = "{\"role\":\"assistant\",\"providerID\":\"claude-agent\",\"time\":{\"created\":1,\"completed\":2},\"tokens\":{\"input\":1}}";
+    yc_uparse_opencode(&p, "m2", "s", going, strlen(going), take, &g);
+    yc_uparse_opencode(&p, "m3", "s", user, strlen(user), take, &g);
+    yc_uparse_opencode(&p, "m4", "s", claude, strlen(claude), take, &g);
+    yc_uparse_opencode(&p, "m5", "s", "{bad", 4, take, &g);
+    CHECK(g.n == 0);
+    const char *paid = "{\"role\":\"assistant\",\"time\":{\"created\":1769069038563,\"completed\":1},\"cost\":0.25,\"tokens\":{\"input\":1}}";
+    yc_uparse_opencode(&p, "m6", "s", paid, strlen(paid), take, &g);
+    CHECK(g.n == 1 && g.r[0].usd == 0.25);
+}
+
+/* a protobuf writer for the tests: varints and length delimited fields */
+typedef struct { unsigned char b[512]; size_t n; } pbw;
+static void pw_varint(pbw *w, uint64_t v) { do { unsigned char c = v & 0x7f; v >>= 7; w->b[w->n++] = (unsigned char)(c | (v ? 0x80 : 0)); } while (v); }
+static void pw_int(pbw *w, uint32_t field, uint64_t v) { pw_varint(w, (uint64_t)field << 3); pw_varint(w, v); }
+static void pw_bytes(pbw *w, uint32_t field, const void *d, size_t n) { pw_varint(w, (uint64_t)field << 3 | 2); pw_varint(w, n); memcpy(w->b + w->n, d, n); w->n += n; }
+
+static void test_agy(void) {
+    /* the reader: fields in order, a truncated message stops it */
+    pbw m = { { 0 }, 0 };
+    pw_int(&m, 1, 300);
+    pw_bytes(&m, 2, "abc", 3);
+    yc_pb_reader r = yc_pb_of(m.b, m.n);
+    yc_pb_field f;
+    CHECK(yc_pb_next(&r, &f) && f.number == 1 && f.value == 300 && yc_pb_next(&r, &f) && f.number == 2 && f.len == 3 && !yc_pb_next(&r, &f) && !r.broken);
+    r = yc_pb_of(m.b, m.n - 1);
+    CHECK(yc_pb_next(&r, &f) && !yc_pb_next(&r, &f) && r.broken);
+    /* a generation: usage (2 in, 3 out, 5 cache read, 11 response id), a retry mirroring it (left out) and one of its own,
+     * the model's name, its steps 3 and 4 (packed) whose first time dates it */
+    pbw use = { { 0 }, 0 }, retry = { { 0 }, 0 }, own = { { 0 }, 0 }, own_r = { { 0 }, 0 }, chat = { { 0 }, 0 }, gen = { { 0 }, 0 };
+    pw_int(&use, 2, 8079); pw_int(&use, 3, 406); pw_int(&use, 5, 36379); pw_bytes(&use, 11, "resp-1", 6);
+    pw_bytes(&retry, 2, use.b, use.n);
+    pw_int(&own, 2, 10); pw_int(&own, 3, 1); pw_bytes(&own, 11, "resp-2", 6);
+    pw_bytes(&own_r, 2, own.b, own.n);
+    pw_int(&chat, 3, 1532); pw_bytes(&chat, 4, use.b, use.n); pw_bytes(&chat, 17, retry.b, retry.n); pw_bytes(&chat, 17, own_r.b, own_r.n);
+    pw_bytes(&chat, 19, "gemini-4-neon", 13);
+    unsigned char packed[] = { 3, 4 };
+    pw_bytes(&gen, 2, packed, 2);
+    pw_bytes(&gen, 1, chat.b, chat.n);
+    int64_t steps[8] = { 0, 0, 0, 1795413390, 1795413384, 0, 0, 0 };
+    yc_uparse p;
+    got g = { 0 };
+    yc_uparse_init(&p, YC_USRC_AGY);
+    yc_uparse_agy(&p, gen.b, gen.n, "conv-1", 2, steps, 8, 1795000000, take, &g);
+    CHECK(g.n == 2 && g.r[0].in == 8079 && g.r[0].out == 406 && g.r[0].cache_read == 36379 && g.r[0].ts == 1795413384);
+    CHECK(!strcmp(g.model[0], "gemini-4-neon") && !strcmp(g.session[0], "conv-1") && g.r[1].in == 10 && g.r[0].key && g.r[1].key && g.r[0].key != g.r[1].key);
+    /* a step carrying the same request: the same key (counted once); its time from its field 1 */
+    pbw tsm = { { 0 }, 0 }, step = { { 0 }, 0 };
+    pw_int(&tsm, 1, 1795413384);
+    pw_bytes(&step, 1, tsm.b, tsm.n);
+    pw_bytes(&step, 9, use.b, use.n);
+    CHECK(yc_uparse_agy_step_time(step.b, step.n) == 1795413384);
+    g.n = 0;
+    yc_uparse_agy_step(&p, step.b, step.n, "conv-1", 1, 0, take, &g);
+    CHECK(g.n == 1 && g.r[0].in == 8079 && g.r[0].key);
+    got g2 = { 0 };
+    yc_uparse_agy(&p, gen.b, gen.n, "conv-1", 2, steps, 8, 0, take, &g2);
+    CHECK(g2.n == 2 && g2.r[0].key == g.r[0].key);
+    /* no time anywhere: not counted; not a message: nothing */
+    g.n = 0;
+    unsigned long refused = p.refused;
+    yc_uparse_agy(&p, gen.b, gen.n, "conv-1", 2, NULL, 0, 0, take, &g);
+    yc_uparse_agy(&p, (const unsigned char *)"\xff\xff", 2, "c", 0, NULL, 0, 1, take, &g);
+    CHECK(g.n == 0 && p.refused == refused + 1);
 }
 
 static void test_prices(void) {
@@ -329,6 +408,8 @@ void test_usage(void) {
     test_claude();
     test_codex();
     test_omp();
+    test_opencode();
+    test_agy();
     test_prices();
     test_index();
 }

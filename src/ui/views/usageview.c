@@ -152,7 +152,7 @@ void ui_usage_kinds(void) {
 
 static const char *const RANGES[] = { "day", "week", "month", "year", "all" };
 static const char *const GROUPS[] = { "model", "src", "provider", "profile", "project" };
-static const char *const SOURCES[] = { "", "claude", "codex", "omp" };
+static const char *const SOURCES[] = { "", "claude", "codex", "omp", "opencode", "agy" };
 
 static struct {
     int part;                 /* 0 statistics, 1 quota */
@@ -207,7 +207,7 @@ static void change_text(int64_t now, int64_t before, char *out, size_t cap, int 
 static void controls(cui_ctx *ui, const stats *s) {
     const char *ranges[] = { TR(usage_range_day), TR(usage_range_week), TR(usage_range_month), TR(usage_range_year), TR(usage_range_all) };
     const char *groups[] = { TR(usage_group_model), TR(usage_group_src), TR(usage_group_provider), TR(usage_group_profile), TR(usage_group_project) };
-    const char *sources[] = { TR(usage_source_all), "Claude Code", "Codex", "omp" };
+    const char *sources[] = { TR(usage_source_all), "Claude Code", "Codex", "omp", "OpenCode", "Antigravity" };
     cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER, .wrap = true) {
         if (kit_segmented(ui, "usage-range", ranges, 5, &V.range)) V.back = 0;
         if (V.range != 4) {
@@ -219,7 +219,7 @@ static void controls(cui_ctx *ui, const stats *s) {
             if (V.back > 0 && kit_icon_button(ui, CUI_ICON_CHEVRON_RIGHT, TR(usage_later))) V.back--;
         }
         cui_spacer(ui);
-        kit_select(ui, "usage-source", sources, 4, &V.source, 130);
+        kit_select(ui, "usage-source", sources, 6, &V.source, 130);
         kit_select(ui, "usage-group", groups, 5, &V.group, 110);
         kit_dropdown(ui, "usage-more", .icon = CUI_ICON_ELLIPSIS, .tip = TR(usage_more)) {
             if (kit_menu_item(ui, TR(usage_rebuild))) ui_cmd(CMD_USAGE, 0, 0, NULL, NULL, 1, 0);
@@ -461,7 +461,7 @@ static void progress(cui_ctx *ui, const stats *s) {
 }
 
 static void statistics(cui_ctx *ui) {
-    const char *filter = SOURCES[V.source < 0 || V.source > 3 ? 0 : V.source];
+    const char *filter = SOURCES[V.source < 0 || V.source > 5 ? 0 : V.source];
     char spec[160];
     yc_snprintf(spec, sizeof spec, "range=%s;back=%d;group=%s%s%s", RANGES[V.range], V.back, GROUPS[V.group], filter[0] ? ";f.src=" : "", filter);
     if (strcmp(spec, V.spec)) { yc_snprintf(V.spec, sizeof V.spec, "%s", spec); V.asked = yc_now(); }
@@ -703,6 +703,35 @@ static void quota(cui_ctx *ui) {
 /* a profile's quota in a few words ("5h 20% · Weekly 85%", "¥86.20"), for the provider cards; "" none. Made again only
  * when its answer's version changes (a small table of the profiles shown) */
 #define SUMMARY_CACHE 32
+void ui_quota_summary_of(const char *json, size_t len, char *out, size_t cap) {
+    out[0] = 0;
+    yyjson_doc *d = json ? yyjson_read(json, len, 0) : NULL;
+    yyjson_val *o = yyjson_doc_get_root(d), *w;
+    size_t i, n, at = 0;
+    yyjson_arr_foreach(yyjson_obj_get(o, "windows"), i, n, w) {
+        double pct = yyjson_get_num(yyjson_obj_get(w, "used_pct"));
+        const char *name = yyjson_get_str(yyjson_obj_get(w, "name"));
+        if (pct < 0 || !name || i >= 3 || at >= cap) continue;
+        char nm[48];
+        if (!strcmp(name, "quota") || !strcmp(name, "limit") || !strcmp(name, "used") || !strcmp(name, "plan")) {   /* the one, no name of its own */
+            char pc[16];
+            yc_snprintf(pc, sizeof pc, "%.0f", pct);
+            TRF(nm, sizeof nm, usage_window_quota_used, TS("pct", pc));
+            at += (size_t)yc_snprintf(out + at, cap - at, "%s%s", at ? " \xc2\xb7 " : "", nm);
+            continue;
+        }
+        window_name(name, nm, sizeof nm);
+        at += (size_t)yc_snprintf(out + at, cap - at, "%s%s %.0f%%", at ? " \xc2\xb7 " : "", nm, pct);
+    }
+    yyjson_val *b0 = yyjson_arr_get(yyjson_obj_get(o, "balance"), 0);
+    if (b0 && at < cap) {
+        char m[48];
+        ui_quota_money(yyjson_get_num(yyjson_obj_get(b0, "amount")), yyjson_get_str(yyjson_obj_get(b0, "currency")), m, sizeof m);
+        yc_snprintf(out + at, cap - at, "%s%s", at ? " \xc2\xb7 " : "", m);
+    }
+    yyjson_doc_free(d);
+}
+
 const char *ui_quota_summary(const char *agent) {
     static struct { char id[96]; uint64_t ver; char text[96]; } cache[SUMMARY_CACHE];
     static int next;
@@ -715,27 +744,8 @@ const char *ui_quota_summary(const char *agent) {
     yc_snprintf(cache[k].id, sizeof cache[k].id, "%s", agent);
     cache[k].ver = r->ver;
     cache[k].text[0] = 0;
-    yyjson_doc *d = yyjson_read(r->blob, r->n, 0);
-    yyjson_val *o = yyjson_doc_get_root(d), *w;
-    size_t i, n, at = 0;
-    char *out = cache[k].text;
-    size_t cap = sizeof cache[k].text;
-    yyjson_arr_foreach(yyjson_obj_get(o, "windows"), i, n, w) {
-        double pct = yyjson_get_num(yyjson_obj_get(w, "used_pct"));
-        const char *name = yyjson_get_str(yyjson_obj_get(w, "name"));
-        if (pct < 0 || !name || i >= 3 || at >= cap) continue;
-        char nm[48];
-        window_name(name, nm, sizeof nm);
-        at += (size_t)yc_snprintf(out + at, cap - at, "%s%s %.0f%%", at ? " \xc2\xb7 " : "", nm, pct);
-    }
-    yyjson_val *b0 = yyjson_arr_get(yyjson_obj_get(o, "balance"), 0);
-    if (b0 && at < cap) {
-        char m[48];
-        ui_quota_money(yyjson_get_num(yyjson_obj_get(b0, "amount")), yyjson_get_str(yyjson_obj_get(b0, "currency")), m, sizeof m);
-        yc_snprintf(out + at, cap - at, "%s%s", at ? " \xc2\xb7 " : "", m);
-    }
-    yyjson_doc_free(d);
-    return out;
+    ui_quota_summary_of(r->blob, r->n, cache[k].text, sizeof cache[k].text);
+    return cache[k].text;
 }
 
 /* ---- the page ---- */

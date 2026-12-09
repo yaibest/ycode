@@ -14,6 +14,9 @@
 #include "core/usage/usage.h"
 #include "core/usage/qparse.h"
 #include "core/usage/qcli.h"
+#include "core/usage/qsign.h"
+#include "base/sha256.h"
+#include <time.h>
 #include "core/sched.h"
 #include "core/res.h"
 #include <sqlite3.h>
@@ -96,7 +99,9 @@ static int kind_for(const yc_agent *a, qent *e, char **mapping) {
         if (kind != YC_Q_NONE && kind != YC_Q_PROBE) return kind;
     }
     if (e && e->kind > YC_Q_NONE && e->kind < YC_Q_CUSTOM && e->kind != YC_Q_PROBE) return e->kind;   /* a relay's, found */
-    return a->url ? yc_quota_kind_of(a->url) : YC_Q_NONE;
+    int k = a->url ? yc_quota_kind_of(a->url) : YC_Q_NONE;
+    if (k == YC_Q_NEED_CRED && a->quota_cred) return YC_Q_VOLC;   /* Volcengine with its AK/SK given */
+    return k;
 }
 
 /* ---- the fetch (pool) ---- */
@@ -104,6 +109,8 @@ static int kind_for(const yc_agent *a, qent *e, char **mapping) {
 typedef struct {
     char *agent, *url, *key, *cfg, *mapping, *hint, *sig;
     char *method, *header, *data;   /* a mapping's */
+    char *ak, *sk, *region;          /* Volcengine's (quota_cred, expanded) */
+    char *na_token, *na_user;        /* new-api's access token and user id (quota_cred): the user's wallet too */
     int kind;
     int found;                      /* the kind that answered (a probe's) */
     char *body, *err_kind, *err_text;
@@ -135,6 +142,42 @@ static int request(fetch_job *j, const char *url, char **out, size_t *n) {
     return code;
 }
 
+/* new-api's user (an access token and the user's id, not the key): its wallet's balance added to the key's answer */
+static char *with_wallet(fetch_job *j, char *parsed) {
+    char *url = yc_quota_url(YC_Q_NEWAPI, j->url, "/api/user/self", 0), *raw = NULL, *err = NULL;
+    free(url);
+    url = yc_quota_url(YC_Q_CUSTOM, j->url, "/api/user/self", 0);
+    if (!url) return parsed;
+    char *ha = yc_printf("Authorization: Bearer %s", j->na_token), *hu = yc_printf("New-Api-User: %s", j->na_user);
+    const char *headers[] = { ha, hu, NULL };
+    size_t n = 0;
+    int code = yc_curl_req(j->cfg, url, NULL, NULL, headers, NULL, &raw, &n, &err);
+    memset(ha, 0, strlen(ha));
+    free(ha); free(hu); free(url); free(err);
+    yyjson_doc *d = raw && code >= 200 && code < 300 ? yyjson_read(raw, n, 0) : NULL;
+    yyjson_val *data = yyjson_obj_get(yyjson_doc_get_root(d), "data");
+    yyjson_val *q = yyjson_obj_get(data, "quota");
+    if (yyjson_is_num(q)) {
+        yyjson_doc *pd = yyjson_read(parsed, strlen(parsed), 0);
+        yyjson_mut_doc *md = yyjson_doc_mut_copy(pd, NULL);
+        yyjson_mut_val *bal = yyjson_mut_obj_get(yyjson_mut_doc_get_root(md), "balance");
+        if (yyjson_mut_is_arr(bal)) {
+            yyjson_mut_val *b = yyjson_mut_obj(md);
+            yyjson_mut_obj_add_real(md, b, "amount", yyjson_get_num(q) / 500000.0);   /* (quota units: 500000 a dollar) */
+            yyjson_mut_obj_add_str(md, b, "currency", "USD");
+            yyjson_mut_obj_add_str(md, b, "kind", "wallet");
+            yyjson_mut_arr_append(bal, b);
+            char *s = yyjson_mut_write(md, 0, NULL);
+            if (s) { free(parsed); parsed = s; }
+        }
+        yyjson_mut_doc_free(md);
+        yyjson_doc_free(pd);
+    }
+    yyjson_doc_free(d);
+    free(raw);
+    return parsed;
+}
+
 static bool try_kind(fetch_job *j, int kind) {
     char *url = yc_quota_url(kind, j->url, NULL, 0), *path = NULL;
     if (kind == YC_Q_CUSTOM) {
@@ -161,6 +204,7 @@ static bool try_kind(fetch_job *j, int kind) {
     char *parsed = yc_quota_parse(kind, body, n, body2, n2, code, kind == YC_Q_CUSTOM ? j->mapping : j->hint, &why);
     free(body);
     free(body2);
+    if (parsed && kind == YC_Q_NEWAPI && j->na_token && j->na_user) parsed = with_wallet(j, parsed);
     if (parsed) { free(j->body); j->body = parsed; j->found = kind; free(why); return true; }
     if (code == 401 || code == 403) set_err(j, "auth", why ? why : yc_printf("HTTP %d", code));
     else if (code == 429 || code >= 500 || code == 0) set_err(j, "transient", why ? why : yc_printf("HTTP %d", code));
@@ -168,8 +212,59 @@ static bool try_kind(fetch_job *j, int kind) {
     return false;
 }
 
+/* Volcengine: its control plane, signed with the AK/SK (the only request that leaves the profile's host: that credential is
+ * the control plane's own, never the inference key). The Agent Plan's usage, else the Coding Plan's */
+#define VOLC_HOST "open.volcengineapi.com"
+static bool try_volc(fetch_job *j) {
+    static const char *const ACTIONS[] = { "GetAFPUsage", "GetCodingPlanUsage" };
+    time_t now = time(NULL);
+    struct tm tm;
+#ifdef _WIN32
+    gmtime_s(&tm, &now);
+#else
+    gmtime_r(&now, &tm);
+#endif
+    char when[20];
+    strftime(when, sizeof when, "%Y%m%dT%H%M%SZ", &tm);
+    const char *body = "{}";
+    unsigned char h[32];
+    char body_hex[65];
+    yc_sha256_of(body, 2, h);
+    yc_hex(h, 32, body_hex);
+    for (size_t a = 0; a < sizeof ACTIONS / sizeof ACTIONS[0]; a++) {
+        char query[128];
+        yc_snprintf(query, sizeof query, "Action=%s&Version=2024-01-01", ACTIONS[a]);
+        char *hx = yc_printf("x-content-sha256:%s", body_hex), *hd = yc_printf("x-date:%s", when);
+        const char *signed_h[] = { "content-type:application/json", "host:" VOLC_HOST, hx, hd };
+        char *auth = yc_sigv4(&YC_SIGV4_VOLC, "POST", "/", query, signed_h, 4, body, 2, j->ak, j->sk, when, j->region ? j->region : "cn-beijing", "ark");
+        free(hx);
+        free(hd);
+        if (!auth) { set_err(j, "need_cred", yc_strdup("AK / SK")); return false; }
+        char *ha = yc_printf("Authorization: %s", auth), *hdate = yc_printf("X-Date: %s", when), *hsha = yc_printf("X-Content-Sha256: %s", body_hex);
+        const char *headers[] = { ha, hdate, hsha, "Content-Type: application/json", NULL };
+        const char *test = getenv("YCODE_TEST_VOLC_URL");   /* (the tests: the mock API, signed the same) */
+        char *url = test && *test ? yc_printf("%s/?%s", test, query) : yc_printf("https://" VOLC_HOST "/?%s", query), *raw = NULL, *err = NULL;
+        size_t n = 0;
+        int code = yc_curl_req(j->cfg, url, NULL, "POST", headers, body, &raw, &n, &err);
+        memset(ha, 0, strlen(ha));
+        free(ha); free(hdate); free(hsha); free(url); free(auth);
+        if (!raw) { set_err(j, "transient", err ? err : yc_strdup("no answer")); return false; }
+        free(err);
+        char *why = NULL;
+        char *parsed = yc_quota_parse(YC_Q_VOLC, raw, n, NULL, 0, code, NULL, &why);
+        free(raw);
+        if (parsed) { free(j->body); j->body = parsed; j->found = YC_Q_VOLC; free(why); return true; }
+        bool auth_err = code == 401 || code == 403 || (why && (strstr(why, "Authorization") || strstr(why, "Signature") || strstr(why, "AccessKey")));
+        set_err(j, auth_err ? "auth" : "shape", why ? why : yc_printf("HTTP %d", code));
+        if (auth_err) return false;   /* (the other action will not do better) */
+    }
+    return false;
+}
+
 static void fetch_work(void *u) {
     fetch_job *j = u;
+    if (j->kind == YC_Q_VOLC) { try_volc(j); return; }
+    if (j->kind == YC_Q_NEED_CRED) { set_err(j, "need_cred", yc_strdup("{\"ak\", \"sk\"} in quota_cred")); return; }
     if (j->kind != YC_Q_PROBE) { try_kind(j, j->kind); return; }
     static const int RELAYS[] = { YC_Q_SUB2API, YC_Q_NEWAPI, YC_Q_BILLING };   /* a relay: the first whose answer fits */
     for (size_t i = 0; i < sizeof RELAYS / sizeof RELAYS[0]; i++) {
@@ -180,6 +275,17 @@ static void fetch_work(void *u) {
 }
 
 static void save_quota(const char *agent, const char *body, int64_t at);
+
+static void fetch_after_free(fetch_job *j) {
+    free(j->agent); free(j->url); free(j->key); free(j->cfg); free(j->mapping); free(j->hint); free(j->sig);
+    free(j->method); free(j->header); free(j->data); free(j->body); free(j->err_kind); free(j->err_text);
+    if (j->sk) memset(j->sk, 0, strlen(j->sk));
+    free(j->ak); free(j->sk); free(j->region);
+    if (j->na_token) memset(j->na_token, 0, strlen(j->na_token));
+    free(j->na_token); free(j->na_user);
+    free(j);
+}
+
 
 static void fetch_after(void *u, bool ran) {
     fetch_job *j = u;
@@ -213,9 +319,7 @@ static void fetch_after(void *u, bool ran) {
     }
     invalidate(e->agent);
     if (e->again && !Q.stopping) { e->again = false; }
-    free(j->agent); free(j->url); free(j->key); free(j->cfg); free(j->mapping); free(j->hint); free(j->sig);
-    free(j->method); free(j->header); free(j->data); free(j->body); free(j->err_kind); free(j->err_text);
-    free(j);
+    fetch_after_free(j);
 }
 
 /* ---- a CLI's own account (step 4: qcli.c) ---- */
@@ -286,6 +390,56 @@ static void ask_cli(const yc_agent *a, bool manual) {
     Q.asked++;
 }
 
+/* a fetch of a's quota (its key expanded, its way, its mapping), on the NET lane: its job, the credentials taken in */
+static fetch_job *make_job(const yc_agent *a, int kind, char *mapping, char *key, char *sig) {
+    fetch_job *j = calloc(1, sizeof *j);
+    if (!j) abort();
+    j->agent = yc_strdup(a->id);
+    j->url = yc_strdup(a->url);
+    j->key = key;
+    j->kind = kind;
+    j->mapping = mapping;
+    j->sig = sig;   /* (key, mapping, sig: owned by the job now) */
+    j->cfg = yc_printf("%s/curl-q%u-%u.cfg", CORE.data_dir, (unsigned)uv_os_getpid(), ++Q.cfg_seq);
+    if ((kind == YC_Q_NEWAPI || kind == YC_Q_PROBE) && a->quota_cred) {   /* new-api's {"access_token", "user_id"}: the wallet too */
+        char *miss = NULL, *cred = yc_agent_expand(a->quota_cred, &miss);
+        yyjson_doc *cd = cred ? yyjson_read(cred, strlen(cred), 0) : NULL;
+        yyjson_val *co = yyjson_doc_get_root(cd), *uid = yyjson_obj_get(co, "user_id");
+        const char *tok = yyjson_get_str(yyjson_obj_get(co, "access_token"));
+        j->na_token = tok && *tok ? yc_strdup(tok) : NULL;
+        j->na_user = yyjson_is_str(uid) ? yc_strdup(yyjson_get_str(uid)) : yyjson_is_int(uid) ? yc_printf("%lld", (long long)yyjson_get_sint(uid)) : NULL;
+        yyjson_doc_free(cd);
+        if (cred) memset(cred, 0, strlen(cred));
+        free(cred);
+        free(miss);
+    }
+    if (kind == YC_Q_VOLC) {   /* {"ak", "sk", "region"}, each may be ${NAME} (the login shell's) */
+        char *miss = NULL, *cred = yc_agent_expand(a->quota_cred, &miss);
+        yyjson_doc *cd = cred ? yyjson_read(cred, strlen(cred), 0) : NULL;
+        yyjson_val *co = yyjson_doc_get_root(cd);
+        const char *ak = yyjson_get_str(yyjson_obj_get(co, "ak")), *sk = yyjson_get_str(yyjson_obj_get(co, "sk")), *rg = yyjson_get_str(yyjson_obj_get(co, "region"));
+        j->ak = ak && *ak ? yc_strdup(ak) : NULL;
+        j->sk = sk && *sk ? yc_strdup(sk) : NULL;
+        j->region = rg && *rg ? yc_strdup(rg) : NULL;
+        yyjson_doc_free(cd);
+        if (cred) memset(cred, 0, strlen(cred));
+        free(cred);
+        free(miss);
+        if (!j->ak || !j->sk) j->kind = YC_Q_NEED_CRED;   /* (asked: answered at once with why) */
+    }
+        if (kind == YC_Q_MOONSHOT) j->hint = yc_strdup(strstr(a->url, ".ai") ? "{\"currency\":\"USD\"}" : "{\"currency\":\"CNY\"}");
+    if (mapping) {
+        yyjson_doc *d = yyjson_read(mapping, strlen(mapping), 0);
+        yyjson_val *m = yyjson_doc_get_root(d);
+        const char *method = yyjson_get_str(yyjson_obj_get(m, "method")), *header = yyjson_get_str(yyjson_obj_get(m, "header")), *body = yyjson_get_str(yyjson_obj_get(m, "body"));
+        if (method && (!strcmp(method, "GET") || !strcmp(method, "POST"))) j->method = yc_strdup(method);
+        if (header && *header && !strchr(header, '\n')) j->header = yc_strdup(header);
+        if (body && j->method && !strcmp(j->method, "POST")) j->data = yc_strdup(body);
+        yyjson_doc_free(d);
+    }
+    return j;
+}
+
 /* ask a profile's API now (when it has one, it is not being asked, and it is not refused or waiting); a CLI's own
  * account its CLI */
 static void ask(const yc_agent *a, bool manual) {
@@ -326,25 +480,7 @@ static void ask(const yc_agent *a, bool manual) {
         return;
     }
     free(missing);
-    fetch_job *j = calloc(1, sizeof *j);
-    if (!j) abort();
-    j->agent = yc_strdup(a->id);
-    j->url = yc_strdup(a->url);
-    j->key = key;
-    j->kind = kind;
-    j->mapping = mapping;
-    j->sig = sig;
-    j->cfg = yc_printf("%s/curl-q%u-%u.cfg", CORE.data_dir, (unsigned)uv_os_getpid(), ++Q.cfg_seq);
-    if (kind == YC_Q_MOONSHOT) j->hint = yc_strdup(strstr(a->url, ".ai") ? "{\"currency\":\"USD\"}" : "{\"currency\":\"CNY\"}");
-    if (mapping) {
-        yyjson_doc *d = yyjson_read(mapping, strlen(mapping), 0);
-        yyjson_val *m = yyjson_doc_get_root(d);
-        const char *method = yyjson_get_str(yyjson_obj_get(m, "method")), *header = yyjson_get_str(yyjson_obj_get(m, "header")), *body = yyjson_get_str(yyjson_obj_get(m, "body"));
-        if (method && (!strcmp(method, "GET") || !strcmp(method, "POST"))) j->method = yc_strdup(method);
-        if (header && *header && !strchr(header, '\n')) j->header = yc_strdup(header);
-        if (body && j->method && !strcmp(j->method, "POST")) j->data = yc_strdup(body);
-        yyjson_doc_free(d);
-    }
+    fetch_job *j = make_job(a, kind, mapping, key, sig);
     e->busy = true;
     e->last_ask = now;
     if (manual) e->last_manual = now;
@@ -352,6 +488,71 @@ static void ask(const yc_agent *a, bool manual) {
     char tkey[160];
     yc_snprintf(tkey, sizeof tkey, "quota:%s", a->id);
     yc_sched(&(yc_task_opts){ .lane = YC_LANE_NET, .prio = YC_PRIO_BACKGROUND, .key = tkey, .seconds = QUOTA_SECONDS }, fetch_work, fetch_after, j);
+}
+
+/* ---- the dialog's "Test" (CMD_QUOTA_TEST): the profile as edited, asked once, nothing kept ---- */
+
+typedef struct { int64_t seq; fetch_job *j; } test_job;
+
+static void test_work(void *u) { fetch_work(((test_job *)u)->j); }
+
+static void test_after(void *u, bool ran) {
+    test_job *t = u;
+    fetch_job *j = t->j;
+    yc_msg *m = yc_msg_new(EV_QUOTA_TEST);
+    m->seq = t->seq;
+    m->i1 = ran && j->body;
+    if (m->i1) m->s1 = yc_strdup(j->body);
+    else { m->s1 = yc_strdup(ran ? (j->err_kind ? j->err_kind : "shape") : "transient"); m->s2 = yc_strdup(j->err_text); }
+    yc_emit(m);   /* to the client that asked (route.c) */
+    j->body = NULL;
+    fetch_after_free(j);
+    free(t);
+}
+
+static void test_answer(int64_t seq, const char *kind, const char *text) {
+    yc_msg *m = yc_msg_new(EV_QUOTA_TEST);
+    m->seq = seq;
+    m->s1 = yc_strdup(kind);
+    m->s2 = yc_strdup(text);
+    yc_emit(m);
+}
+
+void yc_quota_test(int64_t seq, const char *entry_json) {
+    yyjson_doc *d = entry_json ? yyjson_read(entry_json, strlen(entry_json), 0) : NULL;
+    yyjson_val *o = yyjson_doc_get_root(d);
+    const yc_agent *stored = yc_jstr(o, "id") ? yc_agent_find(yc_jstr(o, "id")) : NULL;
+    yc_agent a;
+    memset(&a, 0, sizeof a);
+    a.id = (char *)"quota-test";
+    a.url = (char *)yc_jstr(o, "url");
+    const char *key = yc_jstr(o, "key"), *cred = yc_jstr(o, "quota_cred");
+    a.key = (char *)(key && *key ? key : stored ? stored->key : NULL);   /* (empty: the stored one) */
+    a.quota_cred = (char *)(cred && *cred ? cred : stored ? stored->quota_cred : NULL);
+    char *quota = yyjson_is_obj(yyjson_obj_get(o, "quota")) ? yyjson_val_write(yyjson_obj_get(o, "quota"), 0, NULL) : NULL;
+    a.quota = quota;
+    char *mapping = NULL;
+    int kind = a.url ? kind_for(&a, NULL, &mapping) : YC_Q_NONE;
+    if (kind == YC_Q_UNSUPPORTED || kind == YC_Q_NEED_CRED || kind == YC_Q_NONE) {
+        test_answer(seq, kind == YC_Q_NEED_CRED ? "need_cred" : "unsupported", NULL);
+        free(mapping); free(quota); yyjson_doc_free(d);
+        return;
+    }
+    char *missing = NULL, *k = a.key ? yc_agent_expand(a.key, &missing) : NULL;
+    if (a.key && !k) {
+        char *t = yc_printf("${%s}", missing ? missing : "?");
+        test_answer(seq, "need_cred", t);
+        free(t); free(missing); free(mapping); free(quota); yyjson_doc_free(d);
+        return;
+    }
+    free(missing);
+    test_job *t = calloc(1, sizeof *t);
+    if (!t) abort();
+    t->seq = seq;
+    t->j = make_job(&a, kind, mapping, k, NULL);
+    free(quota);
+    yyjson_doc_free(d);
+    yc_sched(&(yc_task_opts){ .lane = YC_LANE_NET, .prio = YC_PRIO_VISIBLE, .key = "quota-test", .seconds = QUOTA_SECONDS }, test_work, test_after, t);
 }
 
 /* ---- RK_QUOTA ---- */

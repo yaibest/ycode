@@ -8,7 +8,7 @@ int yc_audience(int kind) {
     case EV_WORKTREE: case EV_AGENT_NEXT: case EV_BOT: case EV_BOT_GONE:
         return YC_AUD_ALL;
     case EV_TOAST: case EV_GIT_DONE: case EV_FILE_SAVED: case EV_FILE_OP: case EV_REPLACED: case EV_FORMATTED:
-    case EV_RUN_CONFIGS: case EV_ATTACHED: case EV_PROVIDER_MODELS: case EV_SKILL_STAGED:
+    case EV_RUN_CONFIGS: case EV_ATTACHED: case EV_PROVIDER_MODELS: case EV_SKILL_STAGED: case EV_QUOTA_TEST:
         return YC_AUD_REQUESTER;
     case EV_RES:
         return YC_AUD_SUBSCRIBERS;
