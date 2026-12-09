@@ -215,6 +215,12 @@ static int by_order(const void *a, const void *b) {
     return x->sort_order != y->sort_order ? (x->sort_order < y->sort_order ? -1 : 1) : (x->id < y->id ? -1 : x->id > y->id);
 }
 
+/* RK_PROJECT_ICON's extra, on the loop: "folder \t choice" (choice "" none made: found in the folder) */
+char *yc_project_icon_extra(int64_t id) {
+    yc_project *p = yc_project_get(id);
+    return p ? yc_printf("%s\t%s", p->path ? p->path : "", p->icon ? p->icon : "") : NULL;
+}
+
 static void move_project(int64_t id, int64_t before) {
     int n = 0;
     for (yc_project *p = CORE.projects; p; p = p->next) n++;
@@ -1857,6 +1863,14 @@ static void handle(yc_msg *m) {
         break;
     }
     case CMD_PROJECT_MOVE: move_project(m->project, (int64_t)m->ver); break;
+    case CMD_PROJECT_ICON: {   /* batch 14 D6: its picture chosen, its initials chosen, or found in its folder again */
+        yc_project *p = yc_project_get(m->project);
+        if (!p || (m->s1 && strcmp(m->s1, "-") && !yc_path_absolute(m->s1))) break;
+        yc_replace(&p->icon, m->s1);
+        yc_store_project_icon(p->id, p->icon);
+        yc_res_invalidate_kind(RK_PROJECT_ICON);
+        break;
+    }
     case CMD_REMOVE_PROJECT:
         if (yc_bot_of_project(m->project)) yc_bot_delete(yc_bot_of_project(m->project));   /* a bot's: the bot goes with it */
         else yc_remove_project(m->project);

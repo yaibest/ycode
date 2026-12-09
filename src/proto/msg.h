@@ -257,6 +257,8 @@ enum {
                               and credential when not given), url, key, quota {...}, quota_cred} asked once, nothing saved; EV_QUOTA_TEST */
     CMD_THREAD_SEEN,       /* batch 14 D1: thread, i1 the turn the person has seen the end of (its project's EV_PROJECT_SUMMARY) */
     CMD_PROJECT_MOVE,      /* batch 14 D1: project, ver the project it goes before (0 the end): the projects' order (EV_PROJECT i3) */
+    CMD_PROJECT_ICON,      /* batch 14 D6: project, s1 a picture's whole path to show for it, "-" its initials, NULL found in its folder
+                              again (RK_PROJECT_ICON) */
     /* new kinds go at the end (both enums): a core and a client of different builds number them the same (YC_PROTO_VERSION) */
 };
 
@@ -444,6 +446,9 @@ enum {
                           {kind, source (api, session, none), plan, windows [{name, used_pct, used, limit, unit, resets}],
                           balance [{amount, currency, kind}], expires, at, stale, error {kind (auth, transient, unsupported,
                           need_cred, shape), text}}; {"source": "none"} when it has no way to tell */
+    RK_PROJECT_ICON,   /* batch 14 D6: id a project, n the longest side wanted: its picture, as RK_IMAGE's: the person's (CMD_PROJECT_ICON),
+                          else .ycode/icon.png in its folder, else the first of a fixed list there (core/fs/files.c, PROJECT_ICONS);
+                          RES_ERROR: none (its initials), or "-" chosen */
     RK_KINDS
 };
 #define YC_BGOUT_TAIL (64u << 10)

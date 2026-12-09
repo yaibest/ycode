@@ -7,6 +7,7 @@
 #include "ui/ui_internal.h"
 #include "ui/kit/tilefx.h"
 #include "proto/link.h"
+#include <cui/cui_app.h>
 #include <ctype.h>
 #include <stdio.h>
 #include <math.h>
@@ -61,6 +62,9 @@ static void tile_of(cui_ctx *ui, const ui_project *p, kit_tile *t, bool hovered,
     t->hovered = hovered;
     t->sideways = true;
     t->under = under;
+    ui_picture pic = ui_project_picture(ui, p->id, 64, YC_PRIO_VISIBLE);   /* (64: sharp at 2x for the rail's 34, the Dock's 40) */
+    t->has_picture = pic.state == UI_PIC_READY;
+    t->picture = pic.tex;
     kit_tile_prepare(ui, t);
 }
 
@@ -246,6 +250,14 @@ void ui_dock_rail(cui_ctx *ui) {
                 kit_context_menu(ui, "dock-rail-menu") {
                     const ui_project *mp = model_project(R.menu_for);
                     if (mp && kit_menu_item(ui, TR(cmd_new_thread), .icon = CUI_ICON_PLUS)) ui_new_thread(mp->id, false);
+                    if (mp && kit_menu_item(ui, TR(dock_picture_choose), .icon = CUI_ICON_IMAGE)) {   /* D6: its picture */
+                        char path[4096];
+                        if (cui_app_file_dialog(NULL, &(cui_file_dialog_opts){ .kind = CUI_FILE_OPEN, .title = TR(dock_picture_choose),
+                                                                               .filter_name = TR(dock_picture_kinds), .filter = "png;jpg;jpeg;gif;bmp;webp" }, path, sizeof path))
+                            ui_cmd(CMD_PROJECT_ICON, mp->id, 0, path, NULL, 0, 0);
+                    }
+                    if (mp && kit_menu_item(ui, TR(dock_picture_initials), .icon = CUI_ICON_TYPE)) ui_cmd(CMD_PROJECT_ICON, mp->id, 0, "-", NULL, 0, 0);
+                    if (mp && kit_menu_item(ui, TR(dock_picture_folder), .icon = CUI_ICON_FOLDER_OPEN)) ui_cmd(CMD_PROJECT_ICON, mp->id, 0, NULL, NULL, 0, 0);
                     if (mp && kit_menu_item(ui, TR(sidebar_remove_project), .icon = CUI_ICON_TRASH_2, .danger = true)) ui_confirm_remove_project(mp->id);
                 }
                 if (hot >= 0) cui_set_cursor(ui, R.dragging ? CUI_CURSOR_MOVE : CUI_CURSOR_HAND);

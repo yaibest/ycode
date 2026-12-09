@@ -82,13 +82,15 @@ void kit_tile_paint(cui_ctx *ui, const kit_tile *t, cui_rect r) {
         float o = d >= 30 ? 3.5f : 1.5f, lw = d >= 30 ? 1.5f : 1.2f;
         cui_draw_rect_border(ui, (cui_rect){ box.x - o, box.y - o, d + 2 * o, d + 2 * o }, CUI_CORNERS(rad + o), (cui_color){ 0 }, ui_c(p->text), lw);
     }
-    cui_draw_rect(ui, box, CUI_CORNERS(rad), ui_c(bc->bg));
+    if (t->has_picture) cui_draw_image(ui, t->picture, box, (cui_rect){ 0, 0, 1, 1 }, CUI_CORNERS(rad), (cui_color){ 255, 255, 255, 255 });
+    else cui_draw_rect(ui, box, CUI_CORNERS(rad), ui_c(bc->bg));
     if (t->hovered) cui_draw_rect(ui, box, CUI_CORNERS(rad), ui_c(p->hover));
-    /* its initials */
+    if (!t->has_picture) {   /* its initials */
     float fs = roundf(d * 0.36f);
     const char *s = t->initials[0] ? t->initials : "#";
     float w = cui_measure_text(ui, CUI_FONT_MEDIUM, fs, s, -1).width;
     cui_draw_text(ui, CUI_FONT_MEDIUM, fs, (cui_vec2){ roundf(c.x - w / 2), ui_text_top(ui, CUI_FONT_MEDIUM, fs, box.y, d) }, ui_c(bc->fg), s, -1);
+    }
     /* the corner: a count to answer, an error's "!", or a dot */
     cui_vec2 at = { box.x + d - 2, box.y + 2 };
     if (t->state == TILE_WAITING || t->state == TILE_ERROR) {

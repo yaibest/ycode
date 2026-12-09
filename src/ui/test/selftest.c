@@ -8376,7 +8376,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
              * rail (dock-rail-a). The projects removed after */
             static int phase, made, rail, virt, card, moved, c_none, a_off, a_on, bottom_open, bottom_all, bottom_shut, autoflip;
             static double build_ms;
-            static int bottom_kept;
+            static int bottom_kept, pic_found, pic_bytes, pic_initials, pic_again;
             static int64_t dragged;
             static double at;
             static float gx, gy;
@@ -8384,10 +8384,28 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             cui_rect tiles = cui_get_rect(ui, cui_make_id(ui, "dock-rail-tiles"));
             if (!t) break;
             if (phase == 0) {
+                /* D6: dock-00 has a picture where one is looked for; dock-01 a logo.png past 2 MB (passed over) and then an
+                 * assets/icon.png (taken) */
+                static const unsigned char png[] = { 0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,0x00,0x00,0x00,0x0d,0x49,0x48,0x44,0x52,0x00,0x00,0x00,0x01,
+                    0x00,0x00,0x00,0x01,0x08,0x06,0x00,0x00,0x00,0x1f,0x15,0xc4,0x89,0x00,0x00,0x00,0x0d,0x49,0x44,0x41,0x54,0x78,0xda,0x63,0x64,0x60,
+                    0xf8,0x5f,0x0f,0x00,0x02,0x87,0x01,0x80,0xeb,0x47,0xba,0x92,0x00,0x00,0x00,0x00,0x49,0x45,0x4e,0x44,0xae,0x42,0x60,0x82 };
+                char f[1100];
                 for (int i = 0; i < 60; i++) {
                     char p[1100];
                     yc_snprintf(p, sizeof p, "%s/dock-%02d", dir, i);
                     yc_mkdirs(p);
+                    if (i == 0 || i == 1) {
+                        yc_snprintf(f, sizeof f, "%s/assets", p);
+                        yc_mkdirs(f);
+                        yc_snprintf(f, sizeof f, i == 0 ? "%s/assets/logo.png" : "%s/assets/icon.png", p);
+                        FILE *o = fopen(f, "wb");
+                        if (o) { fwrite(png, 1, sizeof png, o); fclose(o); }
+                    }
+                    if (i == 1) {   /* 3 MB that starts as a PNG: too large, the next one is taken */
+                        yc_snprintf(f, sizeof f, "%s/logo.png", p);
+                        FILE *o = fopen(f, "wb");
+                        if (o) { fwrite(png, 1, 16, o); for (int k = 0; k < 3 * 1024; k++) { static char z[1024]; fwrite(z, 1, sizeof z, o); } fclose(o); }
+                    }
                     ui_cmd(CMD_ADD_PROJECT, 0, 0, p, NULL, 0, 0);   /* trusted by the test: no dialog */
                 }
                 at = yc_now(); phase = 1; break;
@@ -8526,7 +8544,34 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 }
                 break;
             }
-            if (phase == 18) {
+            if (phase == 18) {   /* D6: the projects' pictures */
+                static int pstep;
+                static int64_t p0, p1;
+                if (!p0) for (int i = 0; i < M.nprojects; i++) {
+                    if (M.projects[i].path && strstr(M.projects[i].path, "/dock-00")) p0 = M.projects[i].id;
+                    if (M.projects[i].path && strstr(M.projects[i].path, "/dock-01")) p1 = M.projects[i].id;
+                }
+                ui_picture a = ui_project_picture(ui, p0, 64, YC_PRIO_VISIBLE), b = ui_project_picture(ui, p1, 64, YC_PRIO_VISIBLE);
+                if (pstep == 0) { at = yc_now(); pstep = 1; break; }
+                if (pstep == 1) {   /* found in its folder; the one past 2 MB passed over for the next */
+                    if (STILL_WAITING(a.state != UI_PIC_READY || b.state != UI_PIC_READY, at, 10)) break;
+                    pic_found = 1;
+                    int count = 0;
+                    pic_bytes = ui_project_pictures_bytes(&count) > 0 && count >= 2;
+                    ui_cmd(CMD_PROJECT_ICON, p0, 0, "-", NULL, 0, 0);   /* its initials */
+                    at = yc_now(); pstep = 2; break;
+                }
+                if (pstep == 2) {
+                    if (STILL_WAITING(a.state != UI_PIC_ERROR, at, 10)) break;
+                    pic_initials = 1;
+                    ui_cmd(CMD_PROJECT_ICON, p0, 0, NULL, NULL, 0, 0);   /* found in its folder again */
+                    at = yc_now(); pstep = 3; break;
+                }
+                if (pstep == 3) {
+                    if (STILL_WAITING(a.state != UI_PIC_READY, at, 10)) break;
+                    pic_again = 1;
+                    pstep = 4;
+                }
                 ui_pref_set(PREF_DOCK_IDE, 0);
                 for (int i = 0; i < M.nprojects; i++)
                     if (M.projects[i].path && strstr(M.projects[i].path, "/dock-")) ui_cmd(CMD_REMOVE_PROJECT, M.projects[i].id, 0, NULL, NULL, 0, 0);
@@ -8534,6 +8579,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                         made, rail, virt, card, moved, c_none, a_off, a_on);
                 fprintf(stderr, "selftest: dock bottom open=%d all=%d kept=%d shut=%d auto=%d\n", bottom_open, bottom_all, bottom_kept, bottom_shut, autoflip);
                 fprintf(stderr, "selftest: dock build_ms=%.3f\n", build_ms);
+                fprintf(stderr, "selftest: dock pictures found=%d bytes=%d initials=%d again=%d\n", pic_found, pic_bytes, pic_initials, pic_again);
                 clear_env("YCODE_SELFTEST_DOCK");
             }
             S.step_t = yc_now();

@@ -435,6 +435,8 @@ float ui_tabs_pseudo_width(cui_ctx *ui, const char *title);   /* tabs.c: its wid
 enum { UI_PIC_LOADING = 0, UI_PIC_READY, UI_PIC_ERROR };
 typedef struct { int state; cui_texture tex; int w, h; const char *error; double since; } ui_picture;
 ui_picture ui_picture_use(cui_ctx *ui, int64_t root, const char *path, int side, int prio);
+ui_picture ui_project_picture(cui_ctx *ui, int64_t project, int side, int prio);   /* batch 14 D6: RK_PROJECT_ICON as a texture */
+size_t ui_project_pictures_bytes(int *count);   /* their textures' pixels, how many (the metrics) */
 void ui_pictures_frame(void);                 /* each frame, before the views */
 size_t ui_pictures_bytes(int *count);         /* self test: the textures' pixels held, and how many */
 

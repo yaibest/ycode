@@ -58,6 +58,7 @@ static const provider PROVIDERS[] = {
     { RK_AGENTOPTS, YC_LANE_IO, false, NULL, yc_res_agentopts_now, WATCH_NONE, ID_NONE, 0 },   /* in memory; invalidated as sessions report */
     { RK_IMPORTS, YC_LANE_BULK, false, yc_res_imports, NULL, WATCH_NONE, ID_NONE, 0 },   /* the home folder's session files, read */
     { RK_IMAGE, YC_LANE_IO, false, yc_res_image, NULL, WATCH_PARENT, ID_ROOT, 0 },   /* a picture of a Markdown file, decoded */
+    { RK_PROJECT_ICON, YC_LANE_IO, false, yc_res_project_icon, NULL, WATCH_NONE, ID_NONE, 0 },   /* batch 14 D6: extra its folder, its choice */
     { RK_PERMS, YC_LANE_IO, false, yc_res_perms, NULL, WATCH_NONE, ID_NONE, 0 },   /* no prompt: whose they are, Full Disk Access */
     { RK_WTSUMMARY, YC_LANE_GIT, true, yc_res_wtsummary, NULL, WATCH_NONE, ID_THREAD_FOLDER, 0 },   /* the delete dialog's */
     { RK_PROBLEMS, YC_LANE_BULK, true, yc_res_problems, NULL, WATCH_PARENT, ID_ROOT, 0 },   /* lint step 2: a file's, with a checker */
@@ -500,6 +501,7 @@ static void compute(entry *e) {
              : e->key.kind == RK_WTSUMMARY ? yc_wt_summary_extra(e->key.id) : id_kind(p, e->key) == ID_THREAD_FOLDER ? extra_of(e) : e->key.kind == RK_AGENTS ? yc_agents_snapshot() : e->key.kind == RK_IMPORTS ? yc_import_known_sessions()
              : e->key.kind == RK_BACKUP ? yc_backup_old_ids(folder)
              : e->key.kind == RK_BOT_MEMORY ? yc_memory_extra(e->key.id)
+             : e->key.kind == RK_PROJECT_ICON ? yc_project_icon_extra(e->key.id)   /* (the project's record is the loop's) */
              : e->key.kind == RK_BOT_ACTIVITY ? yc_bot_activity_extra(e->key.id)
              : e->key.kind == RK_SKILLS ? yc_skills_dirs(folder)   /* (the agent catalog is the loop's) */
              : e->key.kind == RK_MCP ? yc_mcp_extra(folder)        /* (the library is the loop's) */

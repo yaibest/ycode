@@ -11,6 +11,13 @@
 
 #define PICTURES 64
 #define PICTURE_BYTES (96u << 20)   /* the textures' pixels */
+/* batch 14 D6: the projects' pictures (RK_PROJECT_ICON, 64 x 64 at most) in a pool of their own, so a Dock of many
+ * projects does not push a document's pictures out, nor they the Dock's */
+#define ICONS 128
+#define ICON_BYTES (2u << 20)
+enum { POOL_PICTURES, POOL_ICONS, POOLS };
+static const int pool_count[POOLS] = { PICTURES, ICONS };
+static const size_t pool_bytes[POOLS] = { PICTURE_BYTES, ICON_BYTES };
 
 typedef struct {
     int64_t root;
@@ -23,9 +30,12 @@ typedef struct {
     unsigned long used;
 } picture;
 
-static picture P[PICTURES];
+static picture P[PICTURES + ICONS];   /* the pictures' pool, then the icons' */
 static unsigned long frame_no;
-static size_t held;
+static size_t pool_held[POOLS];
+static int pool;   /* the pool the next find, room and drop are in (set by each entry point) */
+#define held pool_held[pool]
+static picture *pool_first(void) { return pool == POOL_ICONS ? &P[PICTURES] : &P[0]; }
 
 void ui_pictures_frame(void) { frame_no++; }
 
@@ -37,30 +47,28 @@ static void drop(cui_ctx *ui, picture *p) {
 }
 
 static picture *find(int64_t root, int side, const char *path) {
-    for (int i = 0; i < PICTURES; i++) if (P[i].path && P[i].root == root && P[i].side == side && !strcmp(P[i].path, path)) return &P[i];
+    picture *q = pool_first();
+    for (int i = 0; i < pool_count[pool]; i++) if (q[i].path && q[i].root == root && q[i].side == side && !strcmp(q[i].path, path)) return &q[i];
     return NULL;
 }
 
 /* room for `bytes` more: the least recently used, not drawn this frame, go */
 static picture *room(cui_ctx *ui, size_t bytes) {
     for (;;) {
-        picture *free_slot = NULL, *oldest = NULL;
-        for (int i = 0; i < PICTURES; i++) {
-            if (!P[i].path) { if (!free_slot) free_slot = &P[i]; continue; }
-            if (P[i].used != frame_no && (!oldest || P[i].used < oldest->used)) oldest = &P[i];
+        picture *free_slot = NULL, *oldest = NULL, *q = pool_first();
+        for (int i = 0; i < pool_count[pool]; i++) {
+            if (!q[i].path) { if (!free_slot) free_slot = &q[i]; continue; }
+            if (q[i].used != frame_no && (!oldest || q[i].used < oldest->used)) oldest = &q[i];
         }
-        if (free_slot && held + bytes <= PICTURE_BYTES) return free_slot;
+        if (free_slot && held + bytes <= pool_bytes[pool]) return free_slot;
         if (!oldest) return free_slot;   /* all on screen: over the budget for now */
         drop(ui, oldest);
     }
 }
 
-ui_picture ui_picture_use(cui_ctx *ui, int64_t root, const char *path, int side, int prio) {
+/* a key's picture as a texture, in the pool set: made when a version comes, its pixels then let go of */
+static ui_picture use(cui_ctx *ui, yc_rkey key, int64_t root, const char *path, int side, int prio) {
     ui_picture out = { 0 };
-    bool net = path && !strncmp(path, "https://", 8);   /* F10: a picture from the network (root 0) */
-    bool att = !root && !net && path && yc_path_absolute(path);   /* root 0 and a whole path: an attachment's (RK_ATTACHIMAGE) */
-    if ((!root && !net && !att) || !path || !*path) { out.state = UI_PIC_ERROR; return out; }
-    yc_rkey key = { net ? RK_NETIMAGE : att ? RK_ATTACHIMAGE : RK_IMAGE, root, side, path };
     const ui_res *r = ui_res_use(key, prio);
     picture *p = find(root, side, path);
     if (r->blob && r->ver && (!p || p->ver != r->ver)) {   /* a version's pixels: a texture of them */
@@ -84,6 +92,7 @@ ui_picture ui_picture_use(cui_ctx *ui, int64_t root, const char *path, int side,
         }
         free(ui_res_take(key, NULL));   /* on the GPU now: not held twice */
     }
+    if (pool == POOL_ICONS && r->state == RS_ERROR && p) drop(ui, p), p = NULL;   /* a project's "none" (its initials chosen): gone */
     if (p && p->tex) {
         p->used = frame_no;
         out.state = UI_PIC_READY;
@@ -98,9 +107,31 @@ ui_picture ui_picture_use(cui_ctx *ui, int64_t root, const char *path, int side,
     return out;
 }
 
-size_t ui_pictures_bytes(int *count) {
+ui_picture ui_picture_use(cui_ctx *ui, int64_t root, const char *path, int side, int prio) {
+    ui_picture out = { 0 };
+    bool net = path && !strncmp(path, "https://", 8);   /* F10: a picture from the network (root 0) */
+    bool att = !root && !net && path && yc_path_absolute(path);   /* root 0 and a whole path: an attachment's (RK_ATTACHIMAGE) */
+    if ((!root && !net && !att) || !path || !*path) { out.state = UI_PIC_ERROR; return out; }
+    pool = POOL_PICTURES;
+    return use(ui, (yc_rkey){ net ? RK_NETIMAGE : att ? RK_ATTACHIMAGE : RK_IMAGE, root, side, path }, root, path, side, prio);
+}
+
+/* batch 14 D6: a project's picture (RK_PROJECT_ICON), for its Dock tile; UI_PIC_ERROR: none, its initials */
+ui_picture ui_project_picture(cui_ctx *ui, int64_t project, int side, int prio) {
+    pool = POOL_ICONS;
+    return use(ui, (yc_rkey){ RK_PROJECT_ICON, project, side, "" }, project, "icon", side, prio);
+}
+
+size_t ui_pictures_bytes(int *count) {   /* a document's pictures */
     int n = 0;
     for (int i = 0; i < PICTURES; i++) n += P[i].path != NULL;
     if (count) *count = n;
-    return held;
+    return pool_held[POOL_PICTURES];
+}
+
+size_t ui_project_pictures_bytes(int *count) {   /* the projects' (batch 14 D6) */
+    int n = 0;
+    for (int i = PICTURES; i < PICTURES + ICONS; i++) n += P[i].path != NULL;
+    if (count) *count = n;
+    return pool_held[POOL_ICONS];
 }

@@ -274,7 +274,7 @@ typedef struct yc_project {
     int64_t id;
     char *name, *path;
     int sort_order;                        /* its place among the projects (CMD_PROJECT_MOVE; EV_PROJECT i3) */
-    char *icon;                            /* D6: the person's icon (a file in icons/), "-" its initials, NULL found in its folder */
+    char *icon;                            /* D6: the person's picture (a whole path), "-" its initials, NULL found in its folder */
     /* EV_PROJECT_SUMMARY (projsum.c): what was last sent, and whether to count again at the end of this turn of the loop */
     int sum_running, sum_waiting, sum_review, sum_error, sum_unseen;
     char *sum_list;
@@ -513,6 +513,7 @@ void yc_projsum_init(uv_loop_t *loop);
 void yc_project_dirty(int64_t project);                     /* one of its threads changed: counted again soon */
 void yc_projsum_all(void);                                  /* every project's, counted and sent (start, a client come) */
 void yc_projsum_forget(yc_project *p);                      /* what it holds, freed (the project goes) */
+char *yc_project_icon_extra(int64_t id);                    /* core.c: RK_PROJECT_ICON's extra (D6) */
 void yc_set_review(yc_thread *t, const yc_review *r);         /* NULL clears it; kept in its row, then EV_SUMMARY */
 void yc_set_review_list(yc_thread *t, const yc_review *r, const char *list);   /* with its new problems (lint step 3) */
 char *yc_review_text(const yc_thread *t);                     /* the row's and EV_SUMMARY's text: counts, then the list */

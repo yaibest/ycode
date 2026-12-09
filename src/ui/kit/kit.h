@@ -116,6 +116,8 @@ typedef struct kit_tile {
     bool sideways;             /* bounces to the right (the rail), else up */
     float press;               /* 0..1: pressed, a little smaller */
     cui_color under;           /* what it sits on (the badge's and dot's outlines), alpha 0: the window's frame */
+    cui_texture picture;       /* its picture (batch 14 D6), in place of its initials; 0 none */
+    bool has_picture;
     int fx; float fx_t, turn, breath;   /* (kit_tile_prepare's) */
 } kit_tile;
 void kit_tile_prepare(cui_ctx *ui, kit_tile *t);

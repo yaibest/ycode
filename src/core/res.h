@@ -54,6 +54,7 @@ void yc_res_paths_changed(int64_t root, const char *const *paths, int n, bool al
  * needs besides (a turn's checkpoint refs "a \t b", the current turn's first one), NULL none. malloc'd, *n its
  * length; NULL and *err when it could not be had. */
 #define YC_RES_COMPUTE(name) char *name(const char *root, yc_rkey key, const char *extra, size_t *n, char **err)
+YC_RES_COMPUTE(yc_res_project_icon);   /* core/fs/files.c (batch 14 D6): extra yc_project_icon_extra's */
 YC_RES_COMPUTE(yc_res_agents);       /* core/agent/agents.c: extra the catalog's snapshot */
 YC_RES_COMPUTE(yc_res_branches);     /* core/git/jobs.c */
 YC_RES_COMPUTE(yc_res_repos);        /* core/git/jobs.c */

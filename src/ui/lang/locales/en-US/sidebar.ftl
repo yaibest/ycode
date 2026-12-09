@@ -47,3 +47,7 @@ sidebar-bot-automations = Automations…
 dock-errors-count = { $n } failed
 dock-unseen-count = { $n } done, not seen
 dock-nothing = Nothing going on
+dock-picture-choose = Choose a picture…
+dock-picture-kinds = Pictures
+dock-picture-initials = Show its initials
+dock-picture-folder = Find a picture in its folder

@@ -47,3 +47,7 @@ sidebar-bot-automations = 自动化…
 dock-errors-count = { $n } 个出错
 dock-unseen-count = { $n } 个完成未看
 dock-nothing = 没有在做的事
+dock-picture-choose = 选择图片…
+dock-picture-kinds = 图片
+dock-picture-initials = 显示首字母
+dock-picture-folder = 从文件夹里找图片
