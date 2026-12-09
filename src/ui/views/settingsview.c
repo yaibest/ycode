@@ -994,6 +994,27 @@ static void keys_page(cui_ctx *ui, const char *q) {
         V.rows_built++;
     }
     if (any) { kit_section_end(ui); cui_gap(ui, GROUP_GAP); }
+    /* the mouse's fixed ones (not bound to keys, not changed here): shown so they are found */
+    static const struct { int name, desc; } MOUSE_ROWS[] = { { TR_settings_mouse_sideways, TR_settings_mouse_sideways_desc } };
+    char wheel[64];
+#ifdef __APPLE__
+    yc_snprintf(wheel, sizeof wheel, "\xe2\x87\xa7 %s", TR(settings_mouse_wheel));   /* (as a binding reads here: ⇧ first) */
+#else
+    yc_snprintf(wheel, sizeof wheel, "Shift+%s", TR(settings_mouse_wheel));
+#endif
+    any = false;
+    for (int i = 0; i < (int)(sizeof MOUSE_ROWS / sizeof MOUSE_ROWS[0]); i++) {
+        const char *name = yc_tr(MOUSE_ROWS[i].name);
+        if (q && !has_query(name, q) && !has_query(wheel, q)) continue;
+        if (!any) { kit_section_begin(ui, TR(settings_group_mouse)); any = true; }
+        cui_push_id_int(ui, 1000 + i);
+        kit_setting_begin_ex(ui, "mouse", name, &(kit_setting_opts){ .description = yc_tr(MOUSE_ROWS[i].desc) });
+        kit_keycap(ui, wheel);
+        kit_setting_end(ui);
+        cui_pop_id(ui);
+        V.rows_built++;
+    }
+    if (any) { kit_section_end(ui); cui_gap(ui, GROUP_GAP); }
 }
 
 static void paint_logo(cui_ctx *ui, cui_rect r, void *user) { (void)user; ui_icon_logo(ui, r.x, r.y, r.w); }

@@ -591,6 +591,11 @@ static void on_item(yc_thread *t, yyjson_val *item, bool done) {
         char *det = yc_detail_codex(item, yc_thread_cwd(t));
         yc_ev_tool_detail(t, id, det);
         free(det);
+        if (t->drv && st == TS_RUNNING && yc_jstr(item, "command")) {   /* its command whole (no shell around it), for the background's row (RK_BGCMD) */
+            char *whole = display_command(yc_jstr(item, "command"));
+            yc_ev_bg_command(t, id, whole);
+            free(whole);
+        }
         if (t->drv) track_command(t, id, title, st);   /* a sub-agent's conversation (no session): not the thread's background */
         free(title);
         free(input);

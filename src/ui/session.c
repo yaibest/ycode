@@ -14,6 +14,9 @@
  * state with its folder's path (root ids are the core's, made again each run). Version 2 files kept
  * the others by project: each comes back as its project's folder.
  *
+ * The folds (the thread list's groups, each project's, the bots' panel, the Git view's and the branch card's groups) are
+ * the window's too: kept at the top level ("folds"), the projects' by their folders.
+ *
  * Back and forward (⌃- / ⌃⇧- on macOS, Alt+← / Alt+→ elsewhere, the title bar's ‹ ›): the tabs
  * the window showed, in order, across roots; going back to one in another root brings that root's
  * state back first. Not kept across runs. */
@@ -24,6 +27,8 @@
 #include <yyjson.h>
 
 #define MAX_KEPT 64      /* roots whose state is kept besides the live one; past it the oldest goes */
+#define FOLDED_PROJECTS_MAX 256   /* folded projects kept by path; past it the rest open again next run */
+#define FOLDS_MAX 16              /* one view's folds */
 #define NAV_MAX 64       /* places back and forward remembers; past it the oldest goes */
 
 typedef struct { int kind; int64_t thread, root; char *path; } place;   /* a tab shown: a file's by root and path */
@@ -41,6 +46,50 @@ static struct {
     place seen;           /* C: the panel's tab last frame, and the root then: a tab another root brought is not a step */
     int64_t seen_root;
 } S;
+
+/* the folds kept across runs: each view's flags as an array of bools, the projects folded by their folders */
+typedef int (*folds_fn)(bool **out, int cap);
+static const struct { const char *key; folds_fn fn; } FOLD_VIEWS[] = {
+    { "list", ui_thread_list_folds }, { "git", ui_git_folds }, { "branches", ui_branch_folds },
+};
+
+static void write_folds(yyjson_mut_doc *d, yyjson_mut_val *root) {
+    yyjson_mut_val *folds = yyjson_mut_obj(d);
+    for (size_t k = 0; k < sizeof FOLD_VIEWS / sizeof FOLD_VIEWS[0]; k++) {
+        bool *f[FOLDS_MAX];
+        int n = FOLD_VIEWS[k].fn(f, FOLDS_MAX);
+        yyjson_mut_val *a = yyjson_mut_arr(d);
+        for (int i = 0; i < n; i++) yyjson_mut_arr_add_bool(d, a, *f[i]);
+        yyjson_mut_obj_add_val(d, folds, FOLD_VIEWS[k].key, a);
+    }
+    yyjson_mut_obj_add_bool(d, folds, "bots", M.bots_panel_closed);
+    yyjson_mut_val *projects = yyjson_mut_arr(d);
+    for (int i = 0, n = 0; i < M.nprojects && n < FOLDED_PROJECTS_MAX; i++)
+        if (M.projects[i].collapsed && M.projects[i].path) { yyjson_mut_arr_add_strcpy(d, projects, M.projects[i].path); n++; }
+    yyjson_mut_obj_add_val(d, folds, "projects", projects);
+    yyjson_mut_obj_add_val(d, root, "folds", folds);
+}
+
+static void read_folds(yyjson_val *folds) {
+    if (!yyjson_is_obj(folds)) return;
+    for (size_t k = 0; k < sizeof FOLD_VIEWS / sizeof FOLD_VIEWS[0]; k++) {
+        yyjson_val *a = yyjson_obj_get(folds, FOLD_VIEWS[k].key);
+        bool *f[FOLDS_MAX];
+        int n = FOLD_VIEWS[k].fn(f, FOLDS_MAX);
+        for (int i = 0; i < n && yyjson_is_arr(a) && (size_t)i < yyjson_arr_size(a); i++) {
+            yyjson_val *v = yyjson_arr_get(a, (size_t)i);
+            if (yyjson_is_bool(v)) *f[i] = yyjson_get_bool(v);
+        }
+    }
+    yyjson_val *v = yyjson_obj_get(folds, "bots"), *p;
+    if (yyjson_is_bool(v)) M.bots_panel_closed = yyjson_get_bool(v);
+    size_t idx, max;
+    yyjson_arr_foreach(yyjson_obj_get(folds, "projects"), idx, max, p) {
+        const char *path = yyjson_get_str(p);
+        for (int i = 0; path && i < M.nprojects; i++)
+            if (M.projects[i].path && yc_path_same(M.projects[i].path, path)) M.projects[i].collapsed = true;
+    }
+}
 
 static int64_t tab_root(const ui_tab *t) {
     ui_thread *th = model_thread(t->thread);
@@ -137,6 +186,7 @@ static char *state_json(void) {
         yyjson_mut_arr_append(where, o);
     }
     yyjson_mut_obj_add_val(d, root, "where", where);
+    write_folds(d, root);
     ui_notes_save(d, root);   /* F8: the diff notes */
     char *ok = ui_term_approvals();   /* the run configurations agreed to */
     if (ok && *ok) yyjson_mut_obj_add_strcpy(d, root, "run_approved", ok);
@@ -435,6 +485,7 @@ void ui_session_restore(const char *json) {
     if ((v = yyjson_obj_get(root, "drawer_width")) && yyjson_is_num(v)) M.drawer_width = (float)yyjson_get_num(v);
     ui_term_approvals_load(yyjson_get_str(yyjson_obj_get(root, "run_approved")));
     ui_notes_load(yyjson_obj_get(root, "notes"));   /* F8 */
+    read_folds(yyjson_obj_get(root, "folds"));
     int64_t project = yyjson_get_sint(yyjson_obj_get(root, "project"));
     const char *live = yyjson_get_str(yyjson_obj_get(root, "root_path"));
     if (!live && project > 0 && model_project(project)) live = model_project(project)->path;   /* version 2 */

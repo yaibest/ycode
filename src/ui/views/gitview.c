@@ -410,6 +410,14 @@ static int64_t parsed_root = -1;   /* the RK_REPOS parsed into others and trees:
 static uint64_t parsed_ver;
 static bool repo_closed[MAX_OTHER + 2];   /* the current one, each other one, the unchanged ones */
 static bool trees_closed;
+/* the folds kept across runs (session.c "folds"): the file groups, the current repository, the unchanged ones,
+ * the worktrees (the other repositories' are by their place in a list that changes: not kept) */
+int ui_git_folds(bool **out, int cap) {
+    bool *all[] = { &group_closed[0], &group_closed[1], &group_closed[2], &repo_closed[0], &repo_closed[MAX_OTHER + 1], &trees_closed };
+    int n = 0;
+    for (int i = 0; i < (int)(sizeof all / sizeof all[0]) && n < cap; i++) out[n++] = all[i];
+    return n;
+}
 
 static int fields(char *line, char **f, int max) {   /* splits at tabs, in place */
     int n = 0;

@@ -543,6 +543,10 @@ int ui_notes_go_change(void);
 int ui_notes_inline(int64_t thread, int64_t root, const char *path, cui_diff_note *out, int cap);   /* F8: for the diff view */
 void ui_notes_save(void *doc, void *obj);       /* F8: into the session's JSON (yyjson_mut_doc, its object) */
 void ui_notes_load(void *val);                  /* and back (a yyjson_val array) */
+/* the folds a view keeps across runs (session.c "folds"): pointers to its flags, at most cap, in a fixed order */
+int ui_thread_list_folds(bool **out, int cap);  /* waiting, pinned, snoozed, archived */
+int ui_git_folds(bool **out, int cap);          /* the Git view's groups */
+int ui_branch_folds(bool **out, int cap);       /* the branch card's Local, Remote, Tags */
 void ui_notes_test(int64_t thread, int64_t root, int *total, int *sent, int *resolvable_n);   /* self test */
 void ui_notes_test_resolve(int64_t thread, int64_t root);                    /* a note clicked: its change for the diff to select, -1 none */
 void ui_notes_test_add(const char *text);        /* self test: a note on the selected change */
@@ -657,6 +661,8 @@ void ui_keys_recording(bool on);                 /* the settings' recorder has t
 bool ui_key_capture(cui_ctx *ui, cui_key_combo *out, bool *cancel);
 int ui_settings_test_conflicts(void);            /* settingsview.c, self test: rows in conflict */   /* the combination pressed this frame (the recorder) */
 int ui_chat_test_bg_output(void);   /* self test (F5): the open background task's output bytes, -1 none */
+int ui_chat_test_bg_command(void);  /* self test: the opened background task's command bytes shown last, -1 none */
+const char *ui_chat_test_bg_command_text(void);   /* and its start ("$ " and the command) */
 void ui_chat_test_bg_open(int64_t thread, const char *id);
 void ui_chat_test_find(const char *q);   /* self test (F3): the conversation's ⌘F with this query */
 int ui_chat_test_find_hits(int *cur);
@@ -706,6 +712,7 @@ bool ui_bench_restore(cui_ctx *ui, double started);   /* YCODE_BENCH=restore, ea
 void ui_bench_file_opened(double at);
 /* codeblock.c: a code block in the conversation (fold: lines shown before "Show all", 0 all) */
 void ui_code_view(cui_ctx *ui, const char *id, const char *lang, const char *code, int len, int fold);
+int ui_code_test_wide(cui_rect *view, float *x);   /* self test: blocks drawn wider than their view since asked (then 0), the last one's view and sideways offset */
 bool ui_markdown_code(cui_ctx *ui, void *user, const char *lang, const char *code, int len, int index);   /* cui_markdown's code_block */
 /* views/toolview.c: a tool's detail (its item's, core/agent/tooldetail.h). The summary's strings point into a parse
  * kept for the item's version: use them this frame. False: the item has none */

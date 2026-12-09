@@ -207,7 +207,7 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
       YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_SETTINGS=1 "$BIN" 2>&1)
 out2=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_SETTINGS=1 "$BIN" 2>&1)
-if grep -q "selftest: settings stored=13 rows=16 found=4 sticky=0 lang=en-US shown=1" <<<"$out" && grep -q "selftest: settings stored=15 " <<<"$out2" \
+if grep -q "selftest: settings stored=13 rows=16 found=4 sticky=0 lang=en-US shown=1 mouse=1" <<<"$out" && grep -q "selftest: settings stored=15 " <<<"$out2" \
    && grep -q "selftest: passed" <<<"$out$out2" && ! grep -q Sanitizer <<<"$out$out2"
 then echo "ok    settings window"
 else echo "FAIL  settings window"; grep "selftest: settings\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out$out2" | head -5; keep_out $LINENO; fail=1; fi
@@ -295,6 +295,15 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: sessions threads=[1-9][0-9]* open_h=1 closed_h=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    threads panel"
 else echo "FAIL  threads panel"; grep "selftest: sessions\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+# folds kept across a restart (session.c "folds"): a project's group, the pinned and archived groups, the bots' panel,
+# a Git view group and a branch card group, as the first run left them; the second run puts them back
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_FOLDS=1 "$BIN" 2>&1)
+out2=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_FOLDS=2 "$BIN" 2>&1)
+if grep -q "selftest: folds set project=1" <<<"$out" && grep -q "selftest: folds kept=1" <<<"$out2" && grep -q "selftest: passed" <<<"$out$out2" && ! grep -q Sanitizer <<<"$out$out2"
+then echo "ok    folds kept across a restart"
+else echo "FAIL  folds kept across a restart"; grep "selftest: folds\|Sanitizer\|ERROR\|timeout at step" <<<"$out$out2" | head -5; keep_out $LINENO; fail=1; fi
 # panes: ⌘\\ splits, a click focuses the other pane, the divider drags, a tab dropped on a pane's edge splits it, an empty pane goes
 for n in 1 2 3; do echo "tab $n" > "$WORK/proj/src/tab$n.txt"; done
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
@@ -1113,6 +1122,20 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: slash listed=1 all=8 rev=1 filled=1 renamed=1 cached=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    / commands: listed, filtered, filled in, ycode's own"
 else echo "FAIL  / commands: listed, filtered, filled in, ycode's own"; grep "selftest: slash\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+# an input method composing at the end of the composer's line, longer than the composer is wide: the composition wraps,
+# the composer grows, and goes back when it is over, the draft as it was (it was drawn past the edge and cut off). Shot composer-ime
+out=$(env YCODE_WINDOW=900x700 YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_COMPOSER_IME=1 "$BIN" 2>&1)
+if grep -q "selftest: composer_ime grew=1 back=1 .* draft=\\[a short line,\\]" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    composer: a long composition at the end of the line wraps"
+else echo "FAIL  composer: a long composition at the end of the line wraps"; grep "selftest: composer_ime\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+# a tool's output wider than the conversation (mock_acp "wide output"): the block scrolls sideways with Shift and the wheel,
+# not with the plain wheel (that one goes on to the conversation: cui's tests). Shot code-wide
+out=$(env YCODE_WINDOW=900x700 YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_WIDECODE=1 "$BIN" 2>&1)
+if grep -q "selftest: widecode wide=1 plain_kept=1 sideways=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    code blocks: a wide one scrolls sideways"
+else echo "FAIL  code blocks: a wide one scrolls sideways"; grep "selftest: widecode\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # compaction (mock_claude: status compacting, compact_boundary; mock_codex: thread/compact/start, a contextCompaction
 # item): a line with how and the tokens before and after; a local command's answer that came whole (/context); a
 # Codex skill sent as its own input. Shots compact-claude, compact-codex
@@ -2002,10 +2025,12 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: acpmcp listed=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    ACP agents get ycode's MCP service"
 else echo "FAIL  ACP agents get ycode's MCP service"; grep "selftest: acpmcp\|Sanitizer\|ERROR\|gave up" <<<"$out" | head -4; keep_out $LINENO; fail=1; fi
-# F5: a background task's output (Claude's file), a Codex command left running stopped from its row (shot bg-output)
+# F5: a background task's command whole (opened: RK_BGCMD, its row has the description; mock_claude "late" lists it before
+# its call comes, as Claude Code does at times) and output (Claude's file), a Codex command left running stopped from its row
+# (shot bg-output)
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_BGTASKS=1 "$BIN" 2>&1)
-if grep -q "selftest: bgtasks shown=1 listed=1 stopped=1 claude_listed=1 claude_stopped=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+if grep -q "selftest: bgtasks shown=1 listed=1 stopped=1 claude_listed=1 claude_stopped=1 whole=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    background tasks: output shown, stopped"
 else echo "FAIL  background tasks: output shown, stopped"; grep "selftest: bgtasks\|Sanitizer\|ERROR\|gave up" <<<"$out" | head -4; keep_out $LINENO; fail=1; fi
 # F7: the recent commits and one's patch; a merge conflict resolved (both sides kept, staged) (shots history, conflicts)

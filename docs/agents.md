@@ -42,7 +42,7 @@
 
 ## “/”命令和压缩
 
-- “/”命令和压缩（设计文档第 12 节）：驱动把命令列表统一成 `[{name, description, hint, group}]`（`yc_cmd_add`；Claude 取 `initialize` 的 `commands` 和 `commands_changed`，Codex 是内置的 compact 加 `skills/list` 的技能，ACP 是 `available_commands_update`），按 agent 缓存（`RK_AGENTOPTS` 的 `cmds:<agent>`）；输入框开头打 `/` 出列表（`composer.c` 的 `slash_menu`；它和 `@` 的文件列表都是浮在输入框正上方、和输入框一样宽的弹层（`float_list`，按上一帧输入框的矩形定位），`@` 的行用快速打开的那种（`picker.c` 的 `ui_file_row`：文件种类图标、匹配的字母、灰色的文件夹），按快速打开的模糊匹配排序，↑ ↓ 选、↵ 填进输入框、Esc 收起），ycode 自己处理 model / effort / fast / rename / clear（`own_command`），其余照文字发给 agent（Claude 的本地命令答复没有流式片段，驱动在一条 assistant 消息之前没有片段时取它的全文）。Codex 驱动把 `/compact` 换成 `thread/compact/start`、`/技能名` 换成技能输入。压缩是条目种类 `IT_COMPACT`（`yc_ev_compact`），画成一条线（`chat.c` 的 `compact_item`）；手动压缩：上下文条的菜单、命令面板（`ui_compact`，agent 有 `compact` 命令时）。
+- “/”命令和压缩（设计文档第 12 节）：驱动把命令列表统一成 `[{name, description, hint, group}]`（`yc_cmd_add`；Claude 取 `initialize` 的 `commands` 和 `commands_changed`，Codex 是内置的 compact 加 `skills/list` 的技能，ACP 是 `available_commands_update`），按 agent 缓存（`RK_AGENTOPTS` 的 `cmds:<agent>`）；输入框开头打 `/` 出列表（`composer.c` 的 `slash_menu`；它和 `@` 的文件列表都是浮在输入框正上方、和输入框一样宽的弹层（`float_list`，按上一帧输入框的矩形定位），`@` 的行用快速打开的那种（`picker.c` 的 `ui_file_row`：文件种类图标、匹配的字母、灰色的文件夹），按快速打开的模糊匹配排序，↑ ↓ 选、↵ 或点击填进输入框，光标放到末尾、焦点回到输入框（`fill` 设 `caret_end` 和 `want_focus`，2026-12-09 修：以前光标停在原来的位置），Esc 收起），ycode 自己处理 model / effort / fast / rename / clear（`own_command`），其余照文字发给 agent（Claude 的本地命令答复没有流式片段，驱动在一条 assistant 消息之前没有片段时取它的全文）。Codex 驱动把 `/compact` 换成 `thread/compact/start`、`/技能名` 换成技能输入。压缩是条目种类 `IT_COMPACT`（`yc_ev_compact`），画成一条线（`chat.c` 的 `compact_item`）；手动压缩：上下文条的菜单、命令面板（`ui_compact`，agent 有 `compact` 命令时）。
 
 ## 标题栏的状态和上下文用量
 

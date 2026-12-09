@@ -452,7 +452,12 @@ def turn(text):
         bash = "toolu_b_" + uuid.uuid4().hex[:6]
         timed = "timeout" in text   # its Bash call with a time limit: killed at it (as 2.1.319 kills a background command)
         inp = {"command": "sleep 2", "description": "wait a little", "run_in_background": True}
+        if "long" in text:   # a long command (its row's words are the short description; opened, the command whole: RK_BGCMD)
+            inp["command"] = "sleep 2 && " + " && ".join("echo step-%02d-of-a-long-background-command" % k for k in range(8))
         if timed: inp["timeout"] = 3000
+        if "late" in text:   # listed before its call is seen (as Claude Code does at times): its command comes a moment later
+            send({"type": "system", "subtype": "background_tasks_changed", "tasks": [{"task_id": "bg1", "task_type": "local_bash", "description": "wait a little"}]})
+            time.sleep(1.0)
         assistant([{"type": "tool_use", "id": bash, "name": "Bash", "input": inp}])
         send({"type": "system", "subtype": "background_tasks_changed", "tasks": [{"task_id": "bg1", "task_type": "local_bash", "description": "wait a little"}]})
         send({"type": "system", "subtype": "task_started", "task_id": "bg1", "tool_use_id": bash, "is_backgrounded": True, "task_type": "local_bash"})

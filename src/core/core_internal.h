@@ -547,6 +547,10 @@ void yc_ev_background(yc_thread *t, const char *lines);
 /* how one of them ended (YC_BG_END_*); one the core does not know (never listed, or long gone): nothing. A failed, timed
  * out or killed one also leaves a note in the conversation */
 void yc_ev_bg_ended(yc_thread *t, const char *id, int how);
+/* a background task's command whole, as its agent started it (RK_BGCMD; the list's line has it cut at YC_BG_WHAT): kept while
+ * the task is listed or just ended, cut at YC_BG_CMD_MAX */
+void yc_ev_bg_command(yc_thread *t, const char *id, const char *cmd);
+char *yc_res_bgcmd_now(yc_rkey key, size_t *n, char **err);
 /* its agent's process is gone: its background tasks ended with it (YC_BG_END_GONE, a note each), the list empty */
 void yc_bg_gone(yc_thread *t);
 /* the notes of tasks ended while held are written at the release (a rewind: after the turns it cuts, not among them) */
@@ -554,6 +558,7 @@ void yc_bg_hold(yc_thread *t, bool hold);
 void yc_bg_prune(yc_thread *t);   /* the ended ones past YC_BG_LINGER_MS dropped, the state freed once empty (a tick's) */
 void yc_bg_free(yc_thread *t);
 /* YC_BG_TASKS, YC_BG_WHAT: proto/msg.h */
+#define YC_BG_CMDS (YC_BG_TASKS + YC_BG_ENDED)   /* commands kept whole a thread (RK_BGCMD): its listed and just-ended tasks' */
 #define YC_SUB_LINES 200
 /* options_json: [{optionId, name, kind}] with ACP kinds (allow_once, allow_always, reject_once, reject_always) */
 yc_item *yc_ev_permission(yc_thread *t, const char *title, const char *detail, const char *options_json, const char *token);

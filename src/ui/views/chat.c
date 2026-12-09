@@ -142,7 +142,7 @@ static void tool_icon(cui_ctx *ui, int kind, float cx, float cy, cui_color c) {
 
 /* a row of 24 like the files tree's: chevron, the kind's icon (or a mark), the verb, what it works on muted */
 typedef struct {
-    char verb[64], arg[192];
+    char verb[192], arg[192];   /* (a background task's row: its command in verb, as much as fits) */
     char meta[96];          /* at the right, dim: a sub-agent's tools, time, tokens */
     float flash;            /* 0..1: the row just gone to (a sub-agent's card from the list), tinted fading */
     int mark;               /* 0 waiting, 1 running, 2 done, 3 failed, 4 thought, 5 waiting for you */
@@ -954,6 +954,36 @@ static int bg_out_bytes = -1;   /* self test */
 int ui_chat_test_bg_output(void) { return bg_out_bytes; }
 void ui_chat_test_bg_open(int64_t thread, const char *id) { yc_snprintf(bg_open, sizeof bg_open, "%s", id); bg_open_thread = thread; }
 
+/* an opened background task: its command whole (RK_BGCMD; the list's cut words until it is in), selectable, in a scroll area
+ * as high as it is up to BG_CMD_H; then its output when it writes one (bg_output) */
+#define BG_CMD_H 120
+static int bg_cmd_shown = -1;   /* self test: the bytes of the command shown last, and its start */
+static char bg_cmd_start[128];
+int ui_chat_test_bg_command(void) { return bg_cmd_shown; }
+const char *ui_chat_test_bg_command_text(void) { return bg_cmd_start; }
+
+static void bg_command(cui_ctx *ui, ui_thread *t, const char *id, const char *what, size_t what_len) {
+    const ui_res *r = ui_res_use((yc_rkey){ RK_BGCMD, t->id, 0, (char *)id }, YC_PRIO_VISIBLE);
+    const char *cmd = r->blob && r->n ? r->blob : NULL;
+    size_t n = cmd ? r->n : what_len;
+    char *shown = cui_frame_alloc(ui, n + 3);
+    yc_snprintf(shown, n + 3, "$ %.*s", (int)n, cmd ? cmd : what ? what : "");
+    bg_cmd_shown = (int)n;
+    yc_snprintf(bg_cmd_start, sizeof bg_cmd_start, "%s", shown);
+    cui_scroll_info si = cui_scroll_get(ui, "bg-cmd");
+    float h = si.content_h > 0 && si.content_h < BG_CMD_H ? si.content_h : BG_CMD_H;
+    const yc_palette *p = ui_pal();   /* inset in the tray (its group_bg): the conversation's own background, a line around */
+    cui_box(ui, .width = CUI_FILL, .pad_x = 24, .pad_bottom = 6) {
+        cui_box(ui, .width = CUI_FILL, .radius = 8, .bg = ui_c(p->editor_bg), .border = 1, .border_color = ui_over(p->editor_bg, p->border)) {
+            cui_scroll(ui, .id = "bg-cmd", .width = CUI_FILL, .height = CUI_PX(h), .fade_edges = true) {
+                cui_box(ui, .width = CUI_FILL, .pad_x = 12, .pad_y = 8) {
+                    cui_selectable(ui, "bg-cmd-sel") { kit_text(ui, shown, .small = true, .mono = true, .fill = true, .anywhere = true); }
+                }
+            }
+        }
+    }
+}
+
 static void bg_output(cui_ctx *ui, ui_thread *t, const char *id) {
     yc_rkey key = { RK_BGOUT, t->id, 0, id };
     const ui_res *r = ui_res_use(key, YC_PRIO_VISIBLE);
@@ -966,11 +996,23 @@ static void bg_output(cui_ctx *ui, ui_thread *t, const char *id) {
     cui_scroll_info si = cui_scroll_get(ui, "bg-out");
     float h = si.content_h > 0 && si.content_h < BG_OUT_H ? si.content_h : BG_OUT_H;
     cui_box(ui, .width = CUI_FILL, .pad_x = 24, .pad_bottom = 4) {
-        cui_scroll(ui, .id = "bg-out", .width = CUI_FILL, .height = CUI_PX(h)) {
+        cui_scroll(ui, .id = "bg-out", .width = CUI_FILL, .height = CUI_PX(h), .fade_edges = true) {   /* (at its end: the earlier lines fade above) */
             cui_selectable(ui, "bg-sel") { kit_text(ui, text, .small = true, .mono = true, .fill = true, .tone = r->blob && *r->blob ? KIT_TONE_TEXT : KIT_TONE_DIM); }
         }
     }
     if (si.content_h > h) cui_scroll_jump(ui, "bg-out", si.content_h - h);   /* its newest lines */
+}
+
+/* a background row's detail (its command, its output), opening and closing as a fold does (160 ms, kit_fold_*): as high as
+ * it was last frame, growing from the row */
+static void bg_detail(cui_ctx *ui, ui_thread *t, const char *id, const char *what, size_t what_len, bool has_out, float fold, bool open) {
+    float full = cui_get_rect(ui, cui_make_id(ui, "bg-detail")).h;
+    if (!kit_fold_begin(ui, fold, open, full > 0 ? full : BG_CMD_H)) return;
+    cui_column(ui, .id = "bg-detail", .width = CUI_FILL) {
+        bg_command(ui, t, id, what, what_len);
+        if (has_out) bg_output(ui, t, id);
+    }
+    kit_fold_end(ui);
 }
 
 /* J19: the threads t drives (at most cap), their count */
@@ -1103,7 +1145,7 @@ static void activity_bar(cui_ctx *ui, ui_thread *t) {
             rp.mark = 1;
             rp.shimmer = true;
             rp.now = now;
-            rp.chevron = has_out;
+            rp.chevron = true;   /* opens: its command whole, its output when it has one */
             double since = bg_num(f[6], len[6]) / 1000.0, limit = bg_num(f[5], len[5]);   /* the core's (R7): how long it has run */
             if (since > 0) {   /* "12m 3s", and its limit when the agent gave one: "12m 3s / 1h", warned near it */
                 double ran = yc_now() > since ? yc_now() - since : 0;
@@ -1118,11 +1160,12 @@ static void activity_bar(cui_ctx *ui, ui_thread *t) {
                     bg_limited++;
                 }
             }
-            rp.angle = open ? 1.5707963f : 0;
             cui_push_id_int(ui, 100000 + bg_lines_built++);
+            float fold = kit_fold_progress(ui, "bg-fold", open);
+            rp.angle = fold * 1.5707963f;
             cui_row(ui, .width = CUI_FILL, .align = CUI_ALIGN_CENTER) {
-                rp.hovered = has_out && ui_hovering(ui, "bg");
-                if (ui_painted(ui, "bg", CUI_FILL, CUI_PX(UI_TREE_ROW), paint_item_row, &rp, sizeof rp).clicked && has_out) {   /* F5: its output */
+                rp.hovered = ui_hovering(ui, "bg");
+                if (ui_painted(ui, "bg", CUI_FILL, CUI_PX(UI_TREE_ROW), paint_item_row, &rp, sizeof rp).clicked) {   /* F5: its command, its output */
                     if (open) bg_open[0] = 0;
                     else { yc_snprintf(bg_open, sizeof bg_open, "%s", id); bg_open_thread = t->id; }
                     open = !open;
@@ -1148,7 +1191,7 @@ static void activity_bar(cui_ctx *ui, ui_thread *t) {
                     bg_confirm_at = yc_now();
                 }
             }
-            if (open && has_out) bg_output(ui, t, id);
+            bg_detail(ui, t, id, f[2], f[2] ? len[2] : 0, has_out, fold, open);
             cui_pop_id(ui);
             cui_request_wakeup(ui, 1.0f / 60);
             line = end ? end + 1 : NULL;
@@ -1183,9 +1226,22 @@ static void activity_bar(cui_ctx *ui, ui_thread *t) {
             rp.meta_warn = bad;
             rp.icon = TK_EXECUTE;
             rp.mark = bad ? 3 : 2;
+            char id[48];   /* opens as a running one does, while it is shown: its command whole */
+            yc_snprintf(id, sizeof id, "%.*s", f[0] ? (int)(len[0] < sizeof id ? len[0] : sizeof id - 1) : 0, f[0] ? f[0] : "");
+            bool open = id[0] && !strcmp(bg_open, id) && bg_open_thread == t->id;
+            rp.chevron = id[0] != 0;
             cui_push_id_int(ui, 200000 + bg_ended_built++);
+            float fold = kit_fold_progress(ui, "bg-fold", open);
+            rp.angle = fold * 1.5707963f;
             cui_box(ui, .width = CUI_FILL, .opacity = left < 1 ? (float)(left > 0.02 ? left : 0.02) : 1) {   /* the last second: fading */
-                ui_painted(ui, "bg-ended", CUI_FILL, CUI_PX(UI_TREE_ROW), paint_item_row, &rp, sizeof rp);
+                rp.hovered = rp.chevron && ui_hovering(ui, "bg-ended");
+                if (ui_painted(ui, "bg-ended", CUI_FILL, CUI_PX(UI_TREE_ROW), paint_item_row, &rp, sizeof rp).clicked && rp.chevron) {
+                    if (open) bg_open[0] = 0;
+                    else { yc_snprintf(bg_open, sizeof bg_open, "%s", id); bg_open_thread = t->id; }
+                    open = !open;
+                }
+                if (rp.hovered) cui_set_cursor(ui, CUI_CURSOR_HAND);
+                bg_detail(ui, t, id, f[2], f[2] ? len[2] : 0, false, fold, open);
             }
             cui_pop_id(ui);
         }

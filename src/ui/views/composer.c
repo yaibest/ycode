@@ -1191,7 +1191,13 @@ static void paint_slash(cui_ctx *ui, cui_rect r, void *user) {
 static int slash_built;   /* self test: rows in the list last frame */
 int ui_composer_test_slash(void) { return slash_built; }
 
-static void fill(ui_thread *t, const char *name) { yc_snprintf(ui_draft(t), UI_DRAFT_CAP, "/%s ", name); SL.dismissed[0] = 0; }
+/* the command picked: the draft becomes "/name ", the caret after it (next frame's composer), the keyboard back there */
+static void fill(ui_thread *t, const char *name) {
+    yc_snprintf(ui_draft(t), UI_DRAFT_CAP, "/%s ", name);
+    SL.dismissed[0] = 0;
+    t->caret_end = true;
+    t->want_focus = true;
+}
 
 static void slash_menu(cui_ctx *ui, ui_thread *t) {
     slash_built = 0;

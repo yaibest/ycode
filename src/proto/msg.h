@@ -433,9 +433,12 @@ enum {
                           {kind, source (api, session, none), plan, windows [{name, used_pct, used, limit, unit, resets}],
                           balance [{amount, currency, kind}], expires, at, stale, error {kind (auth, transient, unsupported,
                           need_cred, shape), text}}; {"source": "none"} when it has no way to tell */
+    RK_BGCMD,          /* id a thread, path a background task's id: its command whole as its agent started it (EV_SUMMARY's line has
+                          the first YC_BG_WHAT bytes), at most YC_BG_CMD_MAX bytes (longer: cut, " …" after it); "" not known */
     RK_KINDS
 };
 #define YC_BGOUT_TAIL (64u << 10)
+#define YC_BG_CMD_MAX (8u << 10)   /* RK_BGCMD: a background task's command kept whole up to this; past it cut and marked */
 /* F7 (core/git/history.c): RK_LOG id a root: "oid \t short \t author \t time \t subject" a line (the last 50); RK_COMMIT id a
  * root, path an oid: git show of it (stat and patch, cut at 512 KB); RK_CONFLICTS id a root, path a file: JSON
  * [{line, ours, theirs}] */
