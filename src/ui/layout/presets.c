@@ -1,10 +1,54 @@
-/* The layouts' rows (layout.h): A, the IDE; C, the thread page (research/ycode-界面形态.html 4). */
+/* The layouts (layout.h): what each does, and its tree (tree.h) of the window's parts between the title bar and the
+ * status bar. A, the IDE; C, the thread page (research/ycode-界面形态.html 4). The parts are the views' (chrome.c's
+ * frame, sidebar.c's A sidebar, threadpage.c's C page and panel, threadlist.c's lists, termpanel.c). */
 #include "ui/ui_internal.h"
 
+/* ---- shared by both ---- */
+
+static const ui_lnode side_top = { "side-top", LN_LEAF, .leaf = ui_frame_sidebar_top };
+static const ui_lnode threads_list = { "threads-list", LN_LEAF, .leaf = ui_thread_list };
+static const ui_lnode main_top = { "main-top", LN_LEAF, .leaf = ui_frame_main_top };
+static const ui_lnode terminal = { "terminal", LN_LEAF, .leaf = ui_frame_term };
+
+/* ---- A: the sidebar (the project, the view, Bots, the threads), the tabs and panes over the terminal ---- */
+
+static const ui_lnode a_context = { "a-context", LN_LEAF, .leaf = ui_aside_context };
+static const ui_lnode a_view_part = { "a-view", LN_LEAF, .leaf = ui_aside_view };
+static const ui_lnode a_view = { "a-view-box", LN_BOX, .kids = { &a_view_part } };
+static const ui_lnode a_bots_list = { "a-bots-list", LN_LEAF, .leaf = ui_aside_bots_list };
+static const ui_lnode a_bots = { "a-bots", LN_SECTION, .section = ui_aside_bots, .kids = { &a_bots_list } };
+static const ui_lnode a_threads = { "a-threads", LN_SECTION, .section = ui_aside_threads, .kids = { &threads_list } };
+static const ui_lnode a_side = { "a-side", LN_SEQ, .kids = { &side_top, &a_context, &a_view, &a_bots, &a_threads } };
+static const ui_lnode a_main = { "a-main", LN_LEAF, .leaf = ui_ide_main };
+static const ui_lnode a_content = { "a-content", LN_SEQ, .kids = { &main_top, &a_main } };
+static const ui_lnode a_column = { "a-column", LN_SPLIT, .split = ui_frame_term_split, .kids = { &a_content, &terminal } };
+static const ui_lnode a_tree = { "a", LN_SPLIT, .split = ui_frame_sidebar_split, .kids = { &a_side, &a_column } };
+
+/* ---- C: the sidebar (Bots, every project's threads), the page and its panel (the drawer, the tabs) ---- */
+
+static const ui_lnode c_bots_list = { "c-bots-list", LN_LEAF, .leaf = ui_cbots_list };
+static const ui_lnode c_bots = { "c-bots", LN_SECTION, .section = ui_csection_bots, .kids = { &c_bots_list } };
+static const ui_lnode c_gap = { "c-gap", LN_GAP, .gap = 6 };
+static const ui_lnode c_threads = { "c-threads", LN_SECTION, .section = ui_csection_threads, .kids = { &threads_list } };
+static const ui_lnode c_side = { "c-side", LN_SEQ, .kids = { &side_top, &c_bots, &c_gap, &c_threads } };
+static const ui_lnode c_page = { "c-page", LN_LEAF, .leaf = ui_cpage_page };
+static const ui_lnode c_panel_head = { "c-panel-head", LN_LEAF, .leaf = ui_cpanel_head };
+static const ui_lnode c_views = { "c-views", LN_LEAF, .leaf = ui_cpanel_views };
+static const ui_lnode c_panel_content = { "c-panel-content", LN_LEAF, .leaf = ui_cpanel_content };
+static const ui_lnode c_drawer = { "c-drawer", LN_SPLIT, .split = ui_cpanel_drawer, .kids = { &c_views, &c_panel_content } };
+static const ui_lnode c_body = { "c-panel-body", LN_BOX, .box = ui_cpanel_body, .kids = { &c_drawer } };
+static const ui_lnode c_panel = { "c-panel", LN_SEQ, .kids = { &c_panel_head, &c_body } };
+static const ui_lnode c_split = { "c-split", LN_SPLIT, .split = ui_cpage_split, .kids = { &c_page, &c_panel } };
+static const ui_lnode c_picker = { "c-picker", LN_LEAF, .leaf = ui_cpage_picker };
+static const ui_lnode c_card = { "c-card", LN_BOX, .box = ui_cpage_card, .kids = { &c_split, &c_picker } };
+static const ui_lnode c_content = { "c-content", LN_SEQ, .kids = { &main_top, &c_card } };
+static const ui_lnode c_column = { "c-column", LN_SPLIT, .split = ui_frame_term_split, .kids = { &c_content, &terminal } };
+static const ui_lnode c_tree = { "c", LN_SPLIT, .split = ui_frame_sidebar_split, .kids = { &c_side, &c_column } };
+
 static const ui_layout layouts[] = {
-    [LAYOUT_IDE] = { .id = LAYOUT_IDE, .sidebar = ui_sidebar, .main = ui_ide_main },
+    [LAYOUT_IDE] = { .id = LAYOUT_IDE, .tree = &a_tree },
     [LAYOUT_THREAD] = { .id = LAYOUT_THREAD, .thread_page = true, .scope_all = true, .views_in_panel = true, .threads_key_sidebar = true,
-                        .own_bars = true, .term_in_panel = true, .sidebar = ui_threadpage_sidebar, .main = ui_threadpage_main },
+                        .own_bars = true, .term_in_panel = true, .tree = &c_tree },
 };
 
 const ui_layout *ui_lay(void) {

@@ -63,6 +63,7 @@ void ui_split_begin(cui_ctx *ui, const ui_split_opts *o, ui_split_info *info);
 bool ui_split_part(cui_ctx *ui, int which);   /* 0 the first, 1 the second: true when it is built (then ui_split_part_end) */
 void ui_split_part_end(cui_ctx *ui);
 void ui_split_end(cui_ctx *ui);
+const ui_split_info *ui_split_now(void);   /* the innermost split being built (its info), NULL none */
 
 /* self tests, by the sized part's box id: frames the other was squeezed since the last call; how far the sized
  * part's leading edge moved on them (both reset) */

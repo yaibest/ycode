@@ -231,6 +231,8 @@ void ui_split_part_end(cui_ctx *ui) {
     f->part = -1;
 }
 
+const ui_split_info *ui_split_now(void) { return depth > 0 ? &stack[depth - 1].i : NULL; }
+
 void ui_split_end(cui_ctx *ui) {
     cui_box_end(ui);
     if (depth > 0) depth--;

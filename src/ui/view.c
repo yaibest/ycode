@@ -326,7 +326,7 @@ static void link_banner(cui_ctx *ui) {
 void view_frame(cui_ctx *ui) {
     ui_tabs_sync();
     shortcuts(ui);
-    ui_window(ui, ui_lay()->sidebar, ui_lay()->main);
+    ui_window(ui);
     ui_reveal_frame(ui);
     ui_links_frame(ui);   /* a followed link waiting for the folder's file index */
     ui_dialogs(ui);

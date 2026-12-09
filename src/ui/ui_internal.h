@@ -83,6 +83,7 @@
  *                 os, lang; no CUI): the menu bar item
  *   layout/       the layouts as what they do (layout.h, docs/design/product/layout-composition.md)
  *     presets.c   A's and C's rows: a thread as a tab or the page, which projects the list has, where the views open
+ *     tree.c      a layout's geometry as data (tree.h), built each frame; presets.c has A's and C's trees
  *     split.c     two parts, one sized (split.h): open, close, maximize, cover, the divider dragged; the sidebar,
  *                 the terminal, C's page and panel and drawer, the bot page's panel
  *     stack.c     a column's sections (stack.h): A's folding headers, C's title headers; own, rest or dragged height
@@ -224,7 +225,7 @@ bool ui_motion_on(void);
 /* ---- chrome (chrome.c) ---- */
 
 enum { VIEW_FILES = 0, VIEW_SEARCH, VIEW_GIT };   /* the sidebar's views; the threads are in the panel at its foot */
-void ui_window(cui_ctx *ui, void (*sidebar_body)(cui_ctx *), void (*main_body)(cui_ctx *));
+void ui_window(cui_ctx *ui);   /* chrome.c: the title bar, the layout's tree (ui_lay()), the status bar */
 void ui_set_view(cui_ctx *ui, int view);
 void ui_view_switch(cui_ctx *ui);
 void ui_preview_modes(cui_ctx *ui);               /* chrome.c: Markdown's source / split / preview, when the active tab previews */
@@ -519,7 +520,6 @@ void ui_dialogs(cui_ctx *ui);                    /* the dialogs, once per frame 
 
 /* ---- parts ---- */
 
-void ui_sidebar(cui_ctx *ui);
 void ui_ide_main(cui_ctx *ui);   /* view.c: A's main card, the active tab and quick open over it */
 void ui_conversation(cui_ctx *ui);
 /* self test: last frame's scroll anchor (its seq, its top on screen) and how many items were built, had
@@ -814,8 +814,31 @@ bool ui_chrome_test_status_wt(void);   /* self test: the status bar's branch sho
 void ui_composer_test_pick(ui_thread *t, const char *category, int k);   /* a config choice made as the composer would */                       /* the empty thread's line as last drawn */
 void ui_composer_test_pick_other(ui_thread *t, const char *agent, const char *model);   /* another agent's model, as its menu item */
 void ui_chat_test_toggle_group(int64_t thread);         /* the thread's last run opens or closes as a click would */
-void ui_threadpage_sidebar(cui_ctx *ui);               /* threadpage.c (C): the thread list as the sidebar */
-void ui_threadpage_main(cui_ctx *ui);                  /* the page and the panel beside it */
+/* the window's parts the layouts' trees put together (ui/layout/presets.c, tree.h): chrome.c's frame */
+void ui_frame_sidebar_split(cui_ctx *ui, ui_split_opts *o);   /* the sidebar's card beside the main column */
+void ui_frame_sidebar_top(cui_ctx *ui);                       /* the sidebar's bar, or room under the title bar */
+void ui_frame_term_split(cui_ctx *ui, ui_split_opts *o);      /* the content's card over the terminal's */
+void ui_frame_term(cui_ctx *ui);                              /* the terminal panel in its card */
+void ui_frame_main_top(cui_ctx *ui);                          /* the main card's bar (A), the sidebar's toggle (C) */
+/* sidebar.c: A's sidebar */
+void ui_aside_context(cui_ctx *ui);                           /* the project button, the view's tools */
+void ui_aside_view(cui_ctx *ui);                              /* the files, search or Git view */
+void ui_aside_bots(cui_ctx *ui, ui_section *s);               /* the Bots section, folding */
+void ui_aside_bots_list(cui_ctx *ui);
+void ui_aside_threads(cui_ctx *ui, ui_section *s);            /* the threads section, its height dragged */
+/* threadpage.c: C's sidebar, page and panel */
+void ui_csection_bots(cui_ctx *ui, ui_section *s);
+void ui_cbots_list(cui_ctx *ui);
+void ui_csection_threads(cui_ctx *ui, ui_section *s);
+void ui_cpage_card(cui_ctx *ui, cui_box *b);                  /* the card; what the page needs this frame */
+void ui_cpage_split(cui_ctx *ui, ui_split_opts *o);           /* the page beside the panel */
+void ui_cpage_page(cui_ctx *ui);                              /* the conversation */
+void ui_cpanel_head(cui_ctx *ui);                             /* the panel's bar */
+void ui_cpanel_body(cui_ctx *ui, cui_box *b);
+void ui_cpanel_drawer(cui_ctx *ui, ui_split_opts *o);         /* the drawer beside the panel's content */
+void ui_cpanel_views(cui_ctx *ui);
+void ui_cpanel_content(cui_ctx *ui);                          /* a tab, the terminals or the launcher */
+void ui_cpage_picker(cui_ctx *ui);                            /* quick open over the card */
 void ui_panel_toggle(void);
 void ui_panel_show_view(int view);                     /* the panel open on a sidebar view (VIEW_*) */
 void ui_panel_show_changes(ui_thread *t, int turn);    /* the panel open on the thread's diff tab (turn 0: every change) */

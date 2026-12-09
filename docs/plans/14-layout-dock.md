@@ -8,6 +8,7 @@
 - L2（12-09）：闸门过了。`src/ui/layout/split.c`：侧栏、终端（含最大化）、C 的页和面板（含窄时盖住、最大化）、抽屉、bot 页的面板都换成它；`chrome.c`、`threadpage.c`、`botpage.c` 里各自的分隔线、拖动和探针删掉（探针按 side 的 id 由容器给，旧的测试函数转过去）。33 张截图一致；LAYOUTC、TERMTABS（`taller=80`：经新分隔线拖动）、TERMC、SIDEBARBTN、BOTPAGE 两种窗口都和 `run.sh` 要的一样。基准：maxterm、maxpanel p95 18.9 ms（预算 20），scroll 0.75 ms；**type 4.1–4.3 ms 超了 4 ms 的预算，但同一时间交替测 L2 之前的构建是 4.5–4.9 ms**（本机负载 4.6，别的会话在跑），不是这一步引起的；**size 8.1 MB 超 8 MB**，`split.c.o` 7.9 KB、二进制只大 400 字节，也是之前就超了。这两项记下，不在这一批追。
 - L3（12-09）：闸门过了。`src/ui/layout/stack.c`：区块的头部合成一个组件、两种样子（A 的折叠头：分隔线、箭头、计数、右侧按钮；C 的标题头），身体三种高度（自己的、填满、头部上沿拖动）。A 的 Bots 和会话、C 的 Bots 和会话都换成它，`sidebar.c` 的 `paint_threads_head` 和拖动删掉。33 张截图一致（C 的 Bots 卡片原来没有定高的外框，高度为 0 表示按内容）；SESSIONS（`open_h=1 closed_h=1`）、SIDEBARBTN、BOTPAGE（`card=1`）通过。
 - L4（12-09）：闸门过了。组件的差别在 L1 之后都来自 `ui_lay()` 的字段，不另做参数（设计已注明，参数留到 B1、D5 真用到时）。`tools/check-deps.sh` 加了“谁都不问是哪个布局”的检查：把 L1 之前的 `tabs.c` 放进去时报出 8 处，现在的代码通过。代码没动，截图不用重拍。
+- L5（12-09）：闸门过了。`src/ui/layout/tree.c`、`presets.c`：A、C 各是一棵 `static const` 的树，`ui_window` 只剩标题栏、树、状态栏；各部分的函数在 `chrome.c`（框架）、`sidebar.c`（A 的侧栏）、`threadpage.c`（C 的侧栏、页和面板）。**和设计不同**：容器状态不搬进按节点的表（约 250 处，大多是动作读写的开合标志；存档不变），理由写在设计的“容器的状态”。33 张截图一致；LAYOUTC、TERMTABS、TERMC、SIDEBARBTN、SESSIONS 通过。全量 `tests/run.sh` 约 27 分钟（本机负载高）：341 过、3 败，都是已知的：KEPT（第 8 组，`fresh_computed=3`，`ONLY=8` 单独重跑通过）、WTROW 两项（第 24 组，第 13 批收尾时也是这两项）。L 线完成。
 
 ## 目标
 

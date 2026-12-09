@@ -89,7 +89,9 @@ typedef void (*ui_comp_fn)(cui_ctx *ui, const ui_comp_ctx *c);
 - 归窗口：侧栏宽度、区块的高度和折叠、终端高度。
 - 归 root：面板开没开、显示哪个标签、最大化（`session.c` 已经按 root 存这些，换成按节点存）。
 
-`M.sidebar_width`、`M.page_width`、`M.term_height`、`M.panel_open`、`M.panel_max`、`M.bots_panel_closed` 这类字段收进这张表；存档格式加一版，读旧版时按名字映射过来。
+~~`M.sidebar_width`、`M.page_width`、`M.term_height`、`M.panel_open`、`M.panel_max`、`M.bots_panel_closed` 这类字段收进这张表；存档格式加一版，读旧版时按名字映射过来。~~
+
+**改定（L5，2026-12-09）：不搬。** 量过：这些字段在 `src/ui` 里约 250 处，绝大多数是开合标志（`sidebar_shown` 76、`panel_open` 43、`term_open` 27、`panel_term` 24……），它们是动作和快捷键读写的行为状态，不只是容器的；只有五个尺寸（侧栏宽、页宽、终端高、抽屉宽、会话区高，共 34 处）纯属容器，而存档已经按名字存它们。搬过去要改两百多处、存档升版，换来的只是字段换个地方。所以现有的状态留在 `M`、存档不变；以后新节点（工作台的）要自己的尺寸时，加一张按节点 id 的小表（存档里一个 `sizes` 对象，不升版本），A、C 想共用时用同一个 id。
 
 ### 自测探针
 
@@ -98,6 +100,8 @@ typedef void (*ui_comp_fn)(cui_ctx *ui, const ui_comp_ctx *c);
 ## 预设
 
 ### 几何树
+
+已做（L5，2026-12-09）：`src/ui/layout/tree.h`、`tree.c`、`presets.c`。和下面的草稿不同处：节点的“每帧会变的东西”由节点自己的函数填（`split`、`section`、`box`），所以树本身是 `static const`；多一种 `LN_SEQ`（几个孩子依次排、不加盒子）和 `LN_GAP`；`chrome.c` 的 `ui_window` 只剩标题栏、`ui_layout_build(ui_lay()->tree)`、状态栏。
 
 ```c
 typedef enum { LN_ROW, LN_SPLIT, LN_STACK, LN_TABS, LN_LEAF, LN_DOCK_SLOT } ui_lnode_kind;
@@ -172,7 +176,7 @@ const ui_layout *ui_lay(void);    /* PREF_LAYOUT 选的那个 */
 | 2 | `split`：先从 `threadpage.c` 抽出，再换 `botpage.c`、`ui_window` 的侧栏和终端、`drawer_split` | 每换一处跑对应自测，`max_moved`、挤压跨度等数字和之前一致；截图一致 |
 | 3 | `stack`：换 A、C 的侧栏，区块头部合成一个 | 截图一致；`ui_sidebar_test_threads_height` 一致 |
 | 4 | 组件参数化（上面“组件”表），组件里不再有 `ui_layout_thread()`；`tools/check-deps.sh` 加一条：`src/ui/views/` 里禁止出现它 | 截图一致 |
-| 5 | 几何树和解释器；A、C 改为树；容器状态收进按节点的表，存档加一版 | 截图一致；旧存档能读；全量 `tests/run.sh` |
+| 5 | 几何树和解释器；A、C 改为树（容器状态的表见上文“改定”：不搬） | 截图一致；全量 `tests/run.sh` |
 | 6 | 工作台：一份树 + 一份策略 + 窄窗口浮起 | `layout-bench.md` 的测试 |
 | 7 | Dock 接入 A（可选）和工作台（必需） | `project-dock.md` 的测试 |
 
