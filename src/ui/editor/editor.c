@@ -1643,7 +1643,7 @@ static void editor_frame(cui_ctx *ui) {
         }
     }
     static int pixel = -1;   /* (asked once) */
-    if (pixel < 0) pixel = getenv("YCODE_SELFTEST_PIXEL") != NULL;
+    if (pixel < 0) pixel = getenv("YCODE_SELFTEST_PIXEL") || getenv("YCODE_SELFTEST_LAYOUTSHOTS");   /* (LAYOUTSHOTS: tools/shot-diff.sh) */
     e.show_caret = fmod(now - D.blink_t, 2 * BLINK) < BLINK || pixel;   /* pixel shots: no blink phase */
     if (D.was_focused) {
         cui_request_wakeup(ui, (float)(BLINK - fmod(now - D.blink_t, BLINK)));
