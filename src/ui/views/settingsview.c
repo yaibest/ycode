@@ -1185,7 +1185,7 @@ static void about_page(cui_ctx *ui) {
     cui_column(ui, .width = CUI_FILL, .align = CUI_ALIGN_CENTER, .gap = 6, .pad_top = 24, .pad_bottom = 24) {
         ui_painted(ui, "about-logo", CUI_PX(72), CUI_PX(72), paint_logo, NULL, 0);
         cui_box(ui, .height = CUI_PX(6)) {}
-        kit_title(ui, "ycode");
+        kit_title(ui, "YCode");
         kit_text(ui, TR(settings_about_tagline), .tone = KIT_TONE_MUTED);
         if (kit_link(ui, "about-version", TRS(settings_version, TS("version", YCODE_VERSION_TEXT)))) {
             cui_set_clipboard_text(ui, YCODE_VERSION_TEXT);

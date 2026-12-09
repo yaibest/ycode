@@ -14,6 +14,7 @@
 - **能力如实声明**：权限模式只暴露 agent 原生支持的；按用户设置自动应答审批可以，但不把它展示成一种“原生模式”。
 - **添加项目时确认工作区信任**；来自仓库的命令（运行配置）第一次运行前和改动后都要确认。
 - 界面上不使用 “Claude Code” 作为本产品的名字；不出现 Winc 的名字、图标和主题名。
+- **名字的写法**（2026-12-10）：给人看的名字是 **YCode**（窗口标题、菜单栏、`YCode.app`、安装包和快捷方式的显示名、界面文字、网站正文；网站的字标是等宽全大写 YCODE）；标识一律小写 **ycode**（可执行文件、命令、数据目录 `~/.ycode`、bundle id `dev.ycode.app`、MCP 服务名、分支前缀 `ycode/`、仓库、下载文件名、协议里的 `name`）。
 - **术语沿用 t3code 的 glossary**：Environment / Project / Thread / Turn / Session / Checkpoint / Runtime mode / Interaction mode。界面中文里 Thread 叫“会话”，代码里叫 thread。
 - 参考与借鉴：`sources/t3code` 只参考设计，不复用代码，不对接它的私有 RPC；设计编排、provider、checkpoint 之前先读 `sources/t3code/docs/internals/` 里对应的文档。`sources/Winc` 可以借鉴，也可以翻译成 C，每处都要致谢：翻译的文件开头写 `/* Translated from Winc (https://github.com/DEEIX-AI/Winc), crates/<路径>, Apache-2.0. */`，只借常量或片段的在旁边注明，并更新根目录的 `NOTICE`。
 - **Winc 只能借鉴 `ad6d8bf`（2026-11-24，Apache-2.0）及之前的版本。** 上游从 `be2eb96c`（2026-11-28）起改成 GPL-3.0-or-later，之后的代码不看、不抄、不翻译，否则 ycode 要跟着变成 GPL。`sources/Winc` 钉在标签 `ycode-apache-base`（= `ad6d8bf`），不要 pull 或切到更新的提交；差分测试说的“Winc 原版”也是这个提交。

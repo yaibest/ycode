@@ -72,7 +72,7 @@ static void state_text(cui_ctx *ui, int state) {
 #define PANE(x) "x-apple.systempreferences:com.apple.preference.security?" x
 static void open_pane(const char *url) { cui_app_open_url(url); }
 
-static const char *owner_name(void) { return P.owner[0] ? P.owner : "ycode"; }
+static const char *owner_name(void) { return P.owner[0] ? P.owner : "YCode"; }
 
 static void owner_section(cui_ctx *ui) {
     char desc[600];

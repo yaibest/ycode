@@ -2103,7 +2103,7 @@ static void header(cui_ctx *ui, ui_thread *t) {
         return;
     }
     cui_row(ui, .width = CUI_FILL, .height = CUI_PX(UI_TOP_BAR), .pad_left = 18, .pad_right = 8, .gap = UI_TAB_GAP, .align = CUI_ALIGN_CENTER) {
-        const char *title = !t ? "ycode" : t->is_draft ? TR(draft_title) : t->title ? t->title : TR(common_thread);
+        const char *title = !t ? "YCode" : t->is_draft ? TR(draft_title) : t->title ? t->title : TR(common_thread);
         if (ui_lay()->own_bars)   /* C: the page's bar is in the title bar's band: its title over a part that moves the window */
             cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_FILL) {
                 ui_drag_area(ui, "drag-page", CUI_FILL);

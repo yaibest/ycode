@@ -93,7 +93,7 @@ static void card_who(const yc_card_view *c, char *name, size_t cap, kit_avatar *
     if (r) { yc_snprintf(name, cap, "%s", r->name); ui_role_kit_avatar(r, av); *has_av = true; }
     else if (a && a->name) yc_snprintf(name, cap, "%s", a->name);
     else if (c->title[0] || c->agent[0]) yc_snprintf(name, cap, "%s", c->title[0] ? c->title : c->agent);
-    else yc_snprintf(name, cap, "ycode");   /* (J50's "continue": from ycode itself) */
+    else yc_snprintf(name, cap, "YCode");   /* (J50's "continue": from YCode itself) */
 }
 
 /* its branch, files, git facts (J58): a row of them */

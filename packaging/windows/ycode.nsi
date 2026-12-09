@@ -25,7 +25,7 @@ SetCompressor /SOLID lzma
   !define OUT "ycode-${VERSION}-windows-x64-setup.exe"
 !endif
 
-!define NAME "ycode"
+!define NAME "YCode"   ; what people see (the folder, the uninstall key and the executable stay ycode)
 !define EXE "ycode.exe"
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\ycode"
 !define ICON "${__FILEDIR__}/../icons/windows/AppIcon.ico"
@@ -65,14 +65,14 @@ VIAddVersionKey "LegalCopyright" "See NOTICE.txt"
 !insertmacro MUI_LANGUAGE "English"
 !insertmacro MUI_LANGUAGE "SimpChinese"
 
-LangString RunNow ${LANG_ENGLISH} "Start ycode"
-LangString RunNow ${LANG_SIMPCHINESE} "启动 ycode"
-LangString Running ${LANG_ENGLISH} "ycode is running (its windows, or its background core that finishes agents' work).$\r$\n$\r$\nClose it now? Agents that are still working are stopped."
-LangString Running ${LANG_SIMPCHINESE} "ycode 正在运行（窗口，或在后台把 agent 的工作做完的 core）。$\r$\n$\r$\n现在关闭它吗？还在工作的 agent 会被停止。"
-LangString StillRunning ${LANG_ENGLISH} "ycode could not be closed. Quit it (command palette: Quit completely) and try again."
-LangString StillRunning ${LANG_SIMPCHINESE} "没能关闭 ycode。请退出它（命令面板：完全退出）后再试。"
-LangString SecApp ${LANG_ENGLISH} "ycode"
-LangString SecApp ${LANG_SIMPCHINESE} "ycode"
+LangString RunNow ${LANG_ENGLISH} "Start YCode"
+LangString RunNow ${LANG_SIMPCHINESE} "启动 YCode"
+LangString Running ${LANG_ENGLISH} "YCode is running (its windows, or its background core that finishes agents' work).$\r$\n$\r$\nClose it now? Agents that are still working are stopped."
+LangString Running ${LANG_SIMPCHINESE} "YCode 正在运行（窗口，或在后台把 agent 的工作做完的 core）。$\r$\n$\r$\n现在关闭它吗？还在工作的 agent 会被停止。"
+LangString StillRunning ${LANG_ENGLISH} "YCode could not be closed. Quit it (command palette: Quit completely) and try again."
+LangString StillRunning ${LANG_SIMPCHINESE} "没能关闭 YCode。请退出它（命令面板：完全退出）后再试。"
+LangString SecApp ${LANG_ENGLISH} "YCode"
+LangString SecApp ${LANG_SIMPCHINESE} "YCode"
 LangString SecDesktop ${LANG_ENGLISH} "Desktop shortcut"
 LangString SecDesktop ${LANG_SIMPCHINESE} "桌面快捷方式"
 LangString SecData ${LANG_ENGLISH} "Also delete threads and settings (%USERPROFILE%\.ycode)"
@@ -131,7 +131,7 @@ Section "!$(SecApp)" SecMain
   !include "${FILES}"
   WriteUninstaller "$INSTDIR\uninstall.exe"
 
-  CreateShortcut "$SMPROGRAMS\ycode.lnk" "$INSTDIR\${EXE}" "" "$INSTDIR\${EXE}" 0
+  CreateShortcut "$SMPROGRAMS\YCode.lnk" "$INSTDIR\${EXE}" "" "$INSTDIR\${EXE}" 0
 
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayName" "${NAME}"
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayVersion" "${VERSION}"
@@ -148,7 +148,7 @@ Section "!$(SecApp)" SecMain
 SectionEnd
 
 Section /o "$(SecDesktop)" SecDesktopLink
-  CreateShortcut "$DESKTOP\ycode.lnk" "$INSTDIR\${EXE}" "" "$INSTDIR\${EXE}" 0
+  CreateShortcut "$DESKTOP\YCode.lnk" "$INSTDIR\${EXE}" "" "$INSTDIR\${EXE}" 0
 SectionEnd
 
 ; ---- uninstall ----
@@ -159,8 +159,8 @@ Section "un.$(SecApp)" UnSecMain
   !include "${UNFILES}"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"   ; only if empty: never removes files it did not put there
-  Delete "$SMPROGRAMS\ycode.lnk"
-  Delete "$DESKTOP\ycode.lnk"
+  Delete "$SMPROGRAMS\YCode.lnk"
+  Delete "$DESKTOP\YCode.lnk"
   DeleteRegKey HKCU "${UNINST_KEY}"
 SectionEnd
 

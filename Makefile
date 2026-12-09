@@ -11,7 +11,7 @@ FUZZ_SECS   ?= 60
 DATA        ?=
 ARGS        ?=
 
-APP := $(RELEASE_DIR)/ycode.app
+APP := $(RELEASE_DIR)/dist/YCode.app
 
 .DEFAULT_GOAL := build
 .PHONY: help configure build dev run unit test check hooks pixel fuzz fuzz-replay cross \
@@ -66,7 +66,7 @@ cross: ## Compile-check Windows and Linux sources with Zig
 
 # ---- release ----
 
-release: ## Build the Release ycode.app and sign it (tools/package-macos.sh)
+release: ## Build the Release YCode.app and sign it (tools/package-macos.sh)
 	tools/package-macos.sh
 
 package: release ## Alias for release

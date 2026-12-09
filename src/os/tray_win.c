@@ -101,7 +101,7 @@ static void icon_add(void) {
     nd.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
     nd.uCallbackMessage = WM_TRAY_ICON;
     nd.hIcon = icon;
-    wcscpy_s(nd.szTip, sizeof nd.szTip / sizeof nd.szTip[0], L"ycode");
+    wcscpy_s(nd.szTip, sizeof nd.szTip / sizeof nd.szTip[0], L"YCode");
     Shell_NotifyIconW(NIM_ADD, &nd);
     nd.uVersion = NOTIFYICON_VERSION_4;
     Shell_NotifyIconW(NIM_SETVERSION, &nd);

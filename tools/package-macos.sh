@@ -1,6 +1,6 @@
 #!/bin/sh
-# Builds a Release ycode.app; with --dmg also the disk image people install it from
-# (build-release/ycode-<version>-macos-<arch>.dmg: the app and a link to /Applications).
+# Builds a Release YCode.app (build-release/dist/YCode.app: the executable inside is still ycode); with --dmg also the
+# disk image people install it from (build-release/ycode-<version>-macos-<arch>.dmg: the app and a link to /Applications).
 #
 # Signs the app with this Mac's own "ycode dev" certificate when tools/make-dev-cert.sh made one (the same
 # signature every build, so macOS keeps the permissions given to the app), else ad hoc (the system forgets them
@@ -20,17 +20,22 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 B="$ROOT/build-release"
 cmake -S "$ROOT" -B "$B" -DCMAKE_BUILD_TYPE=Release -DYCODE_MACOS_BUNDLE=ON >/dev/null
 cmake --build "$B" -j8
-APP="$B/ycode.app"
-rm -rf "$APP/Contents/Frameworks/grammars"   # left by builds from before the grammars went (tree-sitter)
-rm -f "$APP/Contents/MacOS/ycode-tray"   # left by builds from before batch 11 (the tray is `ycode --core` now)
+BUILT="$B/ycode.app"   # what CMake makes (its bundle is named after the target)
+rm -rf "$BUILT/Contents/Frameworks/grammars"   # left by builds from before the grammars went (tree-sitter)
+rm -f "$BUILT/Contents/MacOS/ycode-tray"   # left by builds from before batch 11 (the tray is `ycode --core` now)
+# the app people see is YCode.app (its name, 2026-12-10); copied into a folder of its own, not renamed beside the
+# build: on a case-insensitive disk (most Macs) ycode.app and YCode.app are the same path
+APP="$B/dist/YCode.app"
+rm -rf "$B/dist" && mkdir -p "$B/dist"
+ditto "$BUILT" "$APP"
 notarize() {   # <file to submit>
     xcrun notarytool submit "$1" --keychain-profile "$YCODE_NOTARY_PROFILE" --wait
 }
 if [ -n "${YCODE_SIGN_ID:-}" ]; then
     codesign --force --options runtime --timestamp --sign "$YCODE_SIGN_ID" "$APP"
     if [ -n "${YCODE_NOTARY_PROFILE:-}" ] && [ $DMG = 0 ]; then
-        ditto -c -k --keepParent "$APP" "$B/ycode.zip"
-        notarize "$B/ycode.zip"
+        ditto -c -k --keepParent "$APP" "$B/dist/YCode.zip"
+        notarize "$B/dist/YCode.zip"
         xcrun stapler staple "$APP"
     fi
 else
@@ -51,21 +56,21 @@ fi
 echo "$APP"
 [ $DMG = 1 ] || exit 0
 
-# the disk image: a read-only, compressed (UDZO) HFS+ volume named ycode with the app and an Applications link
+# the disk image: a read-only, compressed (UDZO) HFS+ volume named YCode with the app and an Applications link
 VERSION=$(sed -n 's/^project(ycode VERSION \([0-9.]*\).*/\1/p' "$ROOT/CMakeLists.txt")
 ARCH=$(lipo -archs "$APP/Contents/MacOS/ycode" | tr ' ' '-')
 OUT="$B/ycode-$VERSION-macos-$ARCH.dmg"
 STAGE="$B/dmg"
 rm -rf "$STAGE" "$OUT"
 mkdir -p "$STAGE"
-ditto "$APP" "$STAGE/ycode.app"   # ditto keeps the signature's extended attributes and symlinks
+ditto "$APP" "$STAGE/YCode.app"   # ditto keeps the signature's extended attributes and symlinks
 ln -s /Applications "$STAGE/Applications"
 cp "$ROOT/packaging/icons/macos/AppIcon.icns" "$STAGE/.VolumeIcon.icns"
 # the volume's own icon: a read-write image to set the folder flag on, then converted (SetFile ships with the
 # command line tools; without it the image just has the generic disk icon)
 RW="$B/ycode-rw.dmg"
 rm -f "$RW"
-hdiutil create -quiet -volname ycode -srcfolder "$STAGE" -fs HFS+ -format UDRW -ov "$RW"
+hdiutil create -quiet -volname YCode -srcfolder "$STAGE" -fs HFS+ -format UDRW -ov "$RW"
 if command -v SetFile >/dev/null 2>&1; then
     MNT=$(mktemp -d "${TMPDIR:-/tmp}/ycode-dmg.XXXXXX")
     hdiutil attach -quiet -nobrowse -noautoopen -mountpoint "$MNT" "$RW"

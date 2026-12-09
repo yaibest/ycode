@@ -89,7 +89,7 @@ core 的车道（`RK_STATS`）：GIT 车道排队 p95 512 ms，第一次最长 1
 用户反馈“会话、项目一多，文件树展开、打开文件、diff、git 都变卡”。查的结果：
 
 - `tests/bench.sh busy`（只记录）：选中的项目里新开 0、2、4 个会话，mock 的 “stream” 每 30 ms 一块地流式输出，同时文件树的 `src` 每 12 帧展开或收起一次，记 300 帧。Release：每帧构建 p95 0.12 / 0.27 / 0.29 ms，帧间隔一直是 17.8–17.9 ms（60 Hz），一帧最多应用 18 个事件。流式的会话多了并不让帧变慢。
-- **Debug + ASan 构建慢约 5 倍**：`tree`（3300 行）p95 1.26 → 6.21 ms，`threads`（500 个会话）0.96 → 4.52 ms，这还只是构建，不含绘制；运行中的用户进程（`./build/ycode`，ASan）的采样里绘制（`cui__paint_node`）比构建还多，运行中的行有扫光动画（`kit_paint_sweep`），agent 在跑时窗口一直 60 fps 重绘。所以 ASan 构建下窗口内容一多，一帧就接近 16.7 ms，看起来就“卡”。日常使用用 Release（`tools/package-macos.sh` 出的 `build-release/ycode.app`），ASan 构建留给测试。
+- **Debug + ASan 构建慢约 5 倍**：`tree`（3300 行）p95 1.26 → 6.21 ms，`threads`（500 个会话）0.96 → 4.52 ms，这还只是构建，不含绘制；运行中的用户进程（`./build/ycode`，ASan）的采样里绘制（`cui__paint_node`）比构建还多，运行中的行有扫光动画（`kit_paint_sweep`），agent 在跑时窗口一直 60 fps 重绘。所以 ASan 构建下窗口内容一多，一帧就接近 16.7 ms，看起来就“卡”。日常使用用 Release（`tools/package-macos.sh` 出的 `build-release/dist/YCode.app`），ASan 构建留给测试。
 - `YCODE_BENCH_BIN=<路径>` 让 `bench.sh` 量一个现成的构建（不构建、不改它的配置），比如 `YCODE_BENCH_BIN=$PWD/build/ycode tests/bench.sh busy tree`。
 - 用户的数据（8 个项目、40 个会话、4500 条）在 Release 的基准规模之内；Release 下还卡的话，在操作时对 UI 进程 `sample <pid> 10` 看热点。
 

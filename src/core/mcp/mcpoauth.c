@@ -112,7 +112,7 @@ void yc_mcp_oauth_start(const char *agent, const char *name) {
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *p = yyjson_mut_obj(d), *info = yyjson_mut_obj(d);
     yyjson_mut_obj_add_str(d, info, "name", "ycode");
-    yyjson_mut_obj_add_str(d, info, "title", "ycode");
+    yyjson_mut_obj_add_str(d, info, "title", "YCode");   /* (the name stays ycode: an identifier) */
     yyjson_mut_obj_add_str(d, info, "version", "0.2.0");
     yyjson_mut_obj_add_val(d, p, "clientInfo", info);
     OA.init_id = yc_rpc_request_by(OA.rpc, "initialize", d, p, 30);

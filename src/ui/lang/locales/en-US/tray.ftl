@@ -1,4 +1,4 @@
-tray-open = Open ycode
+tray-open = Open YCode
 tray-waiting = { $n ->
     [one] { $n } thread is waiting for you
    *[other] { $n } threads are waiting for you
@@ -11,11 +11,11 @@ tray-bot-paused = paused
 tray-pause-all = Pause all bot schedules
 tray-login = Start at login
 tray-settings = Settings…
-tray-quit = Quit ycode
-tray-quit-title = Quit ycode?
+tray-quit = Quit YCode
+tray-quit-title = Quit YCode?
 tray-quit-bots = { $n ->
-    [one] This stops { $n } bot's schedules until ycode runs again.
-   *[other] This stops { $n } bots' schedules until ycode runs again.
+    [one] This stops { $n } bot's schedules until YCode runs again.
+   *[other] This stops { $n } bots' schedules until YCode runs again.
 }
 tray-quit-running = { $n ->
     [one] { $n } thread is running: it is stopped.
@@ -33,6 +33,6 @@ tray-lost = { $n ->
     [one] The window quit unexpectedly; { $n } task still runs in the background
    *[other] The window quit unexpectedly; { $n } tasks still run in the background
 }
-tray-reopen = Reopen ycode
+tray-reopen = Reopen YCode
 tray-stuck = The window is not responding
 tray-restart = Restart the window

@@ -206,7 +206,7 @@ chat-worktree-in-project = Run in the project folder
 chat-worktree-missing = The worktree's folder is gone.
 chat-worktree-recreate = Make it again
 composer-switch-next = { $agent } takes over with your next message.
-composer-direct-named = This agent cannot hand work on: ycode gives this to { $name } directly, as its own thread.
+composer-direct-named = This agent cannot hand work on: YCode gives this to { $name } directly, as its own thread.
 composer-switch-undo = Undo
 composer-switch-keep = stays
 chat-handoff-show = Show what was sent
@@ -225,7 +225,7 @@ chat-handoff-omitted = { $n ->
 }
 chat-back-fresh = ↺ Back to here (new session)
 chat-back-fresh-tip = Go back to before this message in a new session: the agent cannot rewind this far itself, so it starts again with the conversation up to here and loses what it had in mind
-chat-report-from = From ycode: a report of a thread this one started
+chat-report-from = From YCode: a report of a thread this one started
 chat-find = Find in this conversation
 chat-find-prev = Previous
 chat-find-next = Next
@@ -278,7 +278,7 @@ chat-card-cut = Cut here ({ $size } in all): its conversation has the rest
 chat-card-raw = What the agent was sent
 chat-card-open-from = Open “{ $name }”
 chat-card-continue = Go on after a restart
-chat-card-interrupted = Cut off when ycode quit
+chat-card-interrupted = Cut off when YCode quit
 # J50: under the note of a turn cut off when ycode quit
 chat-continue = Continue
 # J54: what the agents spent (the title bar's context, a report's card)
