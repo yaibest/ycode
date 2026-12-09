@@ -153,6 +153,7 @@
 - 对话框用 `kit_dialog`；浮层、列表、宽度的要求见上面的“可视区域与尺寸”。
 - **开合和切换一律有动画**（2026-12-03 用户要求）：面板、抽屉、侧栏的栏、折叠区的打开和关闭用 `kit_fold_progress`（160 ms，按完整尺寸排版、边长边露出）；最大化和还原用 `kit_ease_progress`（220 ms）；被挤走或被盖住的部分同时淡出（`kit_squeeze_opacity`）；标签和分段的切换，选中的块滑过去（`kit_segmented`），下面换掉的内容淡入。不允许瞬间出现或消失。细节和例子见 `docs/ui.md` 的“动画”。
 - 带展开项的列表，子行比组标题缩进一级（`KIT_CHILD_INDENT`）。
+- **布局的差别写进预设**（2026-12-09 第 14 批）：几何在 `src/ui/layout/presets.c` 的树里，行为在 `ui_layout` 的字段里；组件只问布局“做什么”（`ui_lay()->...`），不问“是哪个”（`tools/check-deps.sh` 查）。侧栏、面板、抽屉、终端这类开合、最大化、窄时盖住或浮起用 `ui/layout/` 的 `split`，区块用 `stack`，不再自己写。
 - 快捷键的显示一律从 `keys.c` 的表取（`ui_keys`、`ui_tip`）。
 - 新设置：`settings.h` 加 `PREF_*`、`settings.c` 的表和 `ROWS` 各加一行、`.ftl` 里加名字和说明，读值用 `ui_pref`。
 - 自绘标题栏那一条里，每个栏的空白处都要用 `ui_drag_area` 标出来。同一帧可能同时出现的可交互部件要用不同的 id（或 `cui_push_id`）。
