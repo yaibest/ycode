@@ -127,6 +127,15 @@ void yc_tray_run(void (*woken)(void)) {
     [NSApp run];
 }
 
+static id<NSObject> activity;   /* held while busy (yc_tray_busy): no App Nap */
+
+void yc_tray_busy(bool busy) {
+    if (busy == (activity != nil)) return;
+    if (busy) activity = [[NSProcessInfo processInfo] beginActivityWithOptions:NSActivityUserInitiatedAllowingIdleSystemSleep
+                                                                         reason:@"ycode: windows connected or agents running"];
+    else { [[NSProcessInfo processInfo] endActivity:activity]; activity = nil; }
+}
+
 void yc_tray_wake(void) {
     dispatch_async(dispatch_get_main_queue(), ^{ if (on_wake) on_wake(); });
 }

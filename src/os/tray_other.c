@@ -15,6 +15,7 @@ void yc_tray_show(bool shown) { (void)shown; }
 bool yc_tray_available(void) { return false; }
 void yc_tray_run(void (*woken)(void)) { (void)woken; }
 void yc_tray_wake(void) {}
+void yc_tray_busy(bool busy) { (void)busy; }
 void yc_tray_stop(void) {}
 bool yc_tray_confirm(const char *title, const char *text, const char *ok, const char *cancel) { (void)title; (void)text; (void)ok; (void)cancel; return true; }
 #endif

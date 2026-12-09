@@ -223,6 +223,19 @@ void yc_tray_run(void (*woken)(void)) {
     Shell_NotifyIconW(NIM_DELETE, &nd);
 }
 
+/* busy: EcoQoS (execution speed throttling) off for this process; idle: the system decides again */
+void yc_tray_busy(bool busy) {
+    static int was = -1;
+    if (was == (int)busy) return;
+    was = busy;
+    PROCESS_POWER_THROTTLING_STATE st;
+    memset(&st, 0, sizeof st);
+    st.Version = PROCESS_POWER_THROTTLING_CURRENT_VERSION;
+    st.ControlMask = busy ? PROCESS_POWER_THROTTLING_EXECUTION_SPEED : 0;
+    st.StateMask = 0;   /* (with the bit in ControlMask: never throttled; ControlMask 0: the system's own policy) */
+    SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &st, sizeof st);   /* (fails before Windows 10 1709: nothing to do) */
+}
+
 void yc_tray_wake(void) { if (win) PostMessageW(win, WM_TRAY_WAKE, 0, 0); }
 void yc_tray_stop(void) { if (win) PostMessageW(win, WM_TRAY_STOP, 0, 0); }
 

@@ -1937,8 +1937,9 @@ WORK_TR="$WORK/tray"; rm -rf "$WORK_TR"; mkdir -p "$WORK_TR/data" "$WORK_TR/tras
 out=$(env YCODE_LINK=socket YCODE_CORE_LINGER=0 YCODE_AGENT=mock YCODE_SELFTEST="$WORK_TR/proj" YCODE_DATA_DIR="$WORK_TR/data" YCODE_TRASH_DIR="$WORK_TR/trash" \
       YCODE_SHOT_DIR="$WORK/shots" YCODE_TRAY_TEST="$WORK_TR/menu.txt" YCODE_TRAY_TEST_CONFIRM=no YCODE_LANG=en-US \
       YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_TRAY=1 "$BIN" 2>&1)
-if grep -q "selftest: tray started=1 idle=1 listed=1 waiting=1 dot=1 paused=1 asked=1 alive=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
-then echo "ok    tray: in the resident process beside a socket window, its menu follows, quitting asks first"
+if grep -q "selftest: tray started=1 idle=1 listed=1 waiting=1 dot=1 paused=1 asked=1 alive=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out" \
+   && grep -q "busy: 1" "$WORK_TR/menu.txt.log"   # a window connected: the process kept from App Nap (os/tray.h yc_tray_busy)
+then echo "ok    tray: in the resident process beside a socket window, its menu follows, quitting asks first, not napped"
 else echo "FAIL  tray"; grep "selftest: tray\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -6; keep_out $LINENO; fail=1; fi
 # (the resident process stays with no window, by design: ended here, or it stays for good)
 for p in $(lsof -t "$WORK_TR/data/run/core.lock" 2>/dev/null); do kill "$p" 2>/dev/null; done

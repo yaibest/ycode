@@ -37,6 +37,7 @@ enum {
     TR_app_background_note,
     TR_app_link_down,
     TR_app_link_not_sent,
+    TR_app_link_slow,
     TR_app_link_stuck,
     TR_bot_agent,
     TR_bot_auto_add,

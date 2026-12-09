@@ -302,14 +302,23 @@ static void paint_banner(cui_ctx *ui, cui_rect r, void *user) {
                   b->text, -1);
 }
 
+/* seconds the core stays silent after the link calls it stuck (15 s, ui/link_socket.c) before the banner suggests ending
+ * it: a core the system throttles or a busy machine starves answers again by itself (2026-12-09), and ending it would
+ * stop the agents that run in it; until then the banner only says it waits */
+#define LINK_STUCK_LONG 45.0
+
 static void link_banner(cui_ctx *ui) {
+    static double stuck_since;   /* cui_time when the link was first seen stuck, 0 not stuck */
     int s = yc_link_state();
+    if (s != YC_LINK_STUCK) stuck_since = 0;
+    else if (!stuck_since) stuck_since = cui_time(ui);
     if (s == YC_LINK_UP || s == YC_LINK_LOCAL || (s == YC_LINK_CONNECTING && !M.link_back_at && !M.link_state)) return;   /* starting: not yet */
     if (s == YC_LINK_CONNECTING && !M.link_state) return;
+    bool long_stuck = s == YC_LINK_STUCK && cui_time(ui) - stuck_since >= LINK_STUCK_LONG;
     banner_paint b;
     memset(&b, 0, sizeof b);
-    yc_snprintf(b.text, sizeof b.text, "%s", s == YC_LINK_STUCK ? TR(app_link_stuck) : TR(app_link_down));
-    b.error = s == YC_LINK_STUCK;
+    yc_snprintf(b.text, sizeof b.text, "%s", s != YC_LINK_STUCK ? TR(app_link_down) : long_stuck ? TR(app_link_stuck) : TR(app_link_slow));
+    b.error = long_stuck;
     cui_paint_overlay(ui, paint_banner, &b, sizeof b);
     cui_request_wakeup(ui, 0.25f);   /* the link's state changes without an event to the UI thread (it is read here) */
 }

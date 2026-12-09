@@ -258,6 +258,15 @@ static void build(void) {
     ROW(.label = TR(tray_quit), .id = ID_QUIT);
 #undef ROW
     int state = win.lost || win.stuck ? YC_TRAY_WARN : nw ? YC_TRAY_DOT : YC_TRAY_PLAIN;
+    /* a window to answer or work going on: the system does not throttle the process (os/tray.h yc_tray_busy) */
+    bool busy = win.n > 0 || nr > 0;
+    for (int i = 0; i < nbots && !busy; i++) busy = (bots[i].bits & 1) != 0;
+    static int was_busy = -1;
+    if (was_busy != (int)busy) {
+        was_busy = busy;
+        if (test_file) test_log("busy: %s", busy ? "1" : "0");
+        else yc_tray_busy(busy);
+    }
     if (!test_file) { yc_tray_menu(rows, n); yc_tray_state(state); return; }
     yc_buf b = { 0 };   /* the self test's copy: a line a row */
     char *head = yc_printf("icon: %s%s\n", state == YC_TRAY_WARN ? "warn" : state == YC_TRAY_DOT ? "dot" : "plain", icon_shown ? "" : " (hidden)");

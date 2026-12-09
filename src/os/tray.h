@@ -27,6 +27,11 @@ void yc_tray_show(bool shown);                         /* the icon in the menu b
 bool yc_tray_available(void);                          /* this system has a tray (before yc_tray_init: whether to keep a core resident) */
 void yc_tray_run(void (*woken)(void));                 /* the main loop; woken() on the main thread after each yc_tray_wake */
 void yc_tray_wake(void);                               /* any thread */
+/* The process has work (a window connected, an agent or a bot running): the system does not throttle it meanwhile.
+ * macOS puts an accessory app with no window into App Nap after a while (2026-12-09: the core at priority 4, starved
+ * for over 15 s while builds took every core, and the window said it did not answer); Windows 11 likewise runs a
+ * windowless process at EcoQoS. Off again when idle, so a resident core still saves power. Main thread. */
+void yc_tray_busy(bool busy);
 void yc_tray_stop(void);                               /* yc_tray_run returns */
 /* a system alert with two buttons, over everything: true for ok */
 bool yc_tray_confirm(const char *title, const char *text, const char *ok, const char *cancel);
