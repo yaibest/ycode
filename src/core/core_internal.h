@@ -37,6 +37,9 @@
  *     import.c        Claude Code's and Codex's own session files read into items (no I/O; fuzz_import)
  *     tooldetail.c    a tool call's detail from each agent's own fields: a command, an edit's diffs (no I/O; fuzz_tooldetail)
  *     import_scan.c   finding those files (RK_IMPORTS) and making a thread of one (CMD_IMPORT_THREAD)
+ *     textjob.c       a CLI asked once, its answer streamed, no session kept (Claude -p, Codex app-server ephemeral; TR2)
+ *     textparse.c     those CLIs' messages read, the translation's prompt (pure: fuzz_textjob)
+ *     translate.c     a reply translated (docs/design/agent/translation.md): CMD_TRANSLATE, RK_TRANSLATION(S), the table
  *   clients.c         the clients and where each event goes (proto/route.h): in process, one; a core process's
  *                     connections, and the tray in the resident process (batch 11); EV_CLIENTS, EV_RAISE, EV_BYE
  *   mcp/              ycode's MCP service for the agents it runs
@@ -672,6 +675,52 @@ typedef struct {
 void yc_agents_load(void);                     /* built ins, then <data dir>/agents.json */
 const yc_agent *yc_agent_nth(int i);           /* the catalog's i-th, NULL past its end */
 const yc_agent *yc_agent_find(const char *id);
+
+/* ---- text jobs (agent/textjob.c; docs/design/agent/translation.md TR2): an agent CLI asked once, nothing kept by it ---- */
+#define YC_TEXTJOB_RUNNING 2          /* at once; more wait */
+#define YC_TEXTJOB_QUEUE 16           /* waiting; past it yc_textjob_start refuses (0) */
+#define YC_TEXTJOB_SECONDS 120.0      /* each one's deadline: past it ended, its process group with it */
+#define YC_TEXTJOB_OUT (128u << 10)   /* its answer's bytes when the caller gives none; past it cut (at a character) and ended */
+enum { YC_TEXTJOB_DELTA, YC_TEXTJOB_DONE, YC_TEXTJOB_FAILED };
+/* DELTA: a piece; DONE: the whole text (cut: it was cut at the limit); FAILED: why (a message id, or the CLI's words). After
+ * DONE or FAILED (or a cancel) nothing more comes */
+typedef void (*yc_textjob_fn)(void *u, int what, const char *text, size_t n, bool cut);
+typedef struct {
+    const char *agent;     /* an agent of the Claude or Codex driver (a profile too) */
+    const char *model, *effort;   /* NULL: the CLI's own */
+    const char *system;    /* its system prompt (replacing the CLI's) */
+    const char *prompt;    /* the one message */
+    const char *folder;    /* the empty folder it runs in: <data dir>/agents/<folder> */
+    size_t max_out;        /* 0: YC_TEXTJOB_OUT */
+} yc_textjob_req;
+uint64_t yc_textjob_start(const yc_textjob_req *r, yc_textjob_fn fn, void *u);   /* its id; 0 refused (queue full, not such an agent) */
+void yc_textjob_cancel(uint64_t id);   /* its process ended; fn not called again */
+void yc_textjob_shutdown(void);
+const yc_agent *yc_textjob_agent(const char *want);   /* want's (when a Claude or Codex one), or "" / NULL: Claude, else the first installed */
+char *yc_textjob_default_model(const yc_agent *a);    /* its cheapest by name (haiku, luna, mini, flash ...), else its default; NULL the CLI's */
+char *yc_textjob_default_effort(const yc_agent *a, const char *model);   /* the model's lowest level, else "low" */
+typedef struct {
+    unsigned long started, done, failed, cancelled, timeouts, refused;
+    int running, waiting, waiting_peak;
+    uint64_t bytes_in, bytes_out, tokens_in, tokens_out;
+} yc_textjob_stats;
+void yc_textjob_get_stats(yc_textjob_stats *out);
+/* one message of the CLI's output (pure: unit tests, fuzz_textjob): YC_TJ_*, text/n its words (a piece, the whole, an error) */
+enum { YC_TJ_NONE, YC_TJ_DELTA, YC_TJ_RESULT, YC_TJ_END, YC_TJ_ERROR };
+int yc_textjob_claude_msg(yyjson_val *msg, const char **text, size_t *n);
+int yc_textjob_codex_msg(yyjson_val *msg, const char **text, size_t *n);
+
+/* ---- translations (agent/translate.c; translation.md TR4, TR5) ---- */
+#define YC_TRANSLATE_INPUT (32u << 10)   /* a reply's bytes translated; past it its start (at a character), the translation marked cut */
+void yc_translate_cmd(const yc_msg *m);              /* CMD_TRANSLATE */
+void yc_translate_thread_gone(int64_t thread);       /* its jobs stopped (its rows go with its row) */
+void yc_translate_items_gone(int64_t thread, int seq);   /* items from seq on removed (a revert): their translations too */
+void yc_translate_shutdown(void);
+char *yc_res_translation_now(yc_rkey key, size_t *n, char **err);   /* RK_TRANSLATION: a job's, in memory */
+char *yc_translate_prompt(const char *lang, const char *text, size_t n, bool *cut);   /* the message (agent/textparse.c: pure) */
+const char *yc_translate_system(void);
+uint64_t yc_translate_hash(const char *text, size_t n);   /* FNV-1a 64 */
+
 void yc_ev_tool_tokens(yc_thread *t, const char *tool_id, int tokens);
 void yc_ev_steer_failed(yc_thread *t, const char *text);
 void yc_ev_limits(yc_thread *t, const char *limits_json);   /* the agent's usage limits (msg.h), kept for it */

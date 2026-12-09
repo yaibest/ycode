@@ -70,6 +70,7 @@ ycode_fuzz(fuzz_suggest fuzz_suggest.c)
 ycode_fuzz(fuzz_roles fuzz_roles.c)
 ycode_fuzz(fuzz_msgcard fuzz_msgcard.c ${PROJECT_SOURCE_DIR}/src/ui/views/msgcard_data.c)   # J60
 ycode_fuzz(fuzz_skillmd fuzz_skillmd.c)
+ycode_fuzz(fuzz_textjob fuzz_textjob.c)   # translation.md TR2
 ycode_fuzz(fuzz_mcpimport fuzz_mcpimport.c)
 ycode_fuzz(fuzz_cmdshim fuzz_cmdshim.c)
 ycode_fuzz(fuzz_checkers fuzz_checkers.c)

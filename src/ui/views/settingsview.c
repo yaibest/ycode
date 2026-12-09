@@ -36,7 +36,7 @@
 #define BODY_PAD 20.0f          /* SETTINGS_PAD */
 #define GROUP_GAP 16.0f         /* SETTINGS_GROUP_GAP */
 
-enum { CTL_SWITCH, CTL_STEPPER, CTL_SEGMENTED, CTL_SELECT, CTL_FONT, CTL_LOGIN, CTL_THEME_LIGHT, CTL_THEME_DARK, CTL_THEME_FILES, CTL_TEXT, CTL_SHELL, CTL_SYNTAX_FILES };   /* CTL_SYNTAX_FILES: the user's language files (Y4) */   /* CTL_SHELL: the terminal's shell (PREF_TEXT_TERM_SHELL) */   /* CTL_TEXT: pref is a PREF_TEXT_* */   /* CTL_LOGIN: the system's (os/autostart.h), no PREF */
+enum { CTL_SWITCH, CTL_STEPPER, CTL_SEGMENTED, CTL_SELECT, CTL_FONT, CTL_LOGIN, CTL_THEME_LIGHT, CTL_THEME_DARK, CTL_THEME_FILES, CTL_TEXT, CTL_SHELL, CTL_SYNTAX_FILES, CTL_TRANSLATE };   /* CTL_TRANSLATE: the reply translation's (a PREF_TEXT_TR_*) */   /* CTL_SYNTAX_FILES: the user's language files (Y4) */   /* CTL_SHELL: the terminal's shell (PREF_TEXT_TERM_SHELL) */   /* CTL_TEXT: pref is a PREF_TEXT_* */   /* CTL_LOGIN: the system's (os/autostart.h), no PREF */
 
 typedef struct {
     int page, section;          /* SET_PAGE_*, the section's title (TR_*) */
@@ -46,6 +46,7 @@ typedef struct {
 
 static void text_row(cui_ctx *ui, const row_def *r);
 static void shell_row(cui_ctx *ui, const row_def *r);
+static void tr_row(cui_ctx *ui, const row_def *r);
 
 static const row_def ROWS[] = {
     { SET_PAGE_GENERAL, TR_settings_group_language, TR_settings_language, -1, PREF_LANGUAGE, CTL_SELECT },
@@ -56,6 +57,10 @@ static const row_def ROWS[] = {
     { SET_PAGE_GENERAL, TR_settings_group_chat, TR_settings_density, TR_settings_density_desc, PREF_TOOL_DENSITY, CTL_SEGMENTED },
     { SET_PAGE_GENERAL, TR_settings_group_startup, TR_settings_tray_icon, TR_settings_tray_icon_desc, PREF_TRAY_ICON, CTL_SWITCH },
     { SET_PAGE_GENERAL, TR_settings_group_startup, TR_settings_login, TR_settings_login_desc, -1, CTL_LOGIN },
+    { SET_PAGE_AGENTS, TR_settings_group_translation, TR_settings_tr_agent, TR_settings_tr_agent_desc, PREF_TEXT_TR_AGENT, CTL_TRANSLATE },
+    { SET_PAGE_AGENTS, TR_settings_group_translation, TR_settings_tr_model, TR_settings_tr_model_desc, PREF_TEXT_TR_MODEL, CTL_TRANSLATE },
+    { SET_PAGE_AGENTS, TR_settings_group_translation, TR_settings_tr_effort, -1, PREF_TEXT_TR_EFFORT, CTL_TRANSLATE },
+    { SET_PAGE_AGENTS, TR_settings_group_translation, TR_settings_tr_lang, TR_settings_tr_lang_desc, PREF_TEXT_TR_LANG, CTL_TRANSLATE },
     { SET_PAGE_MCP, TR_settings_group_agent_tools, TR_settings_agent_tools, TR_settings_agent_tools_desc, PREF_AGENT_TOOLS, CTL_SWITCH },
     { SET_PAGE_MCP, TR_settings_group_agent_tools, TR_settings_named_no_ask, TR_settings_named_no_ask_desc, PREF_NAMED_NO_ASK, CTL_SWITCH },
     { SET_PAGE_MCP, TR_settings_group_agent_tools, TR_settings_started_at_once, TR_settings_started_at_once_desc, PREF_STARTED_AT_ONCE, CTL_STEPPER },
@@ -511,6 +516,7 @@ static void build_row(cui_ctx *ui, int i) {
     if (r->control == CTL_SYNTAX_FILES) { syntax_files_row(ui, r); V.rows_built++; return; }
     if (r->control == CTL_TEXT) { text_row(ui, r); V.rows_built++; return; }
     if (r->control == CTL_SHELL) { shell_row(ui, r); V.rows_built++; return; }
+    if (r->control == CTL_TRANSLATE) { tr_row(ui, r); V.rows_built++; return; }
     const ui_pref_def *d = ui_pref_info(r->pref);
     char id[32];
     yc_snprintf(id, sizeof id, "set-%s", d->key);
@@ -612,6 +618,130 @@ static void shell_row(cui_ctx *ui, const row_def *r) {
         if (close) cui_popover_close(ui, "shell-menu");   /* (kit_select_field's menu: its id and "-menu") */
     }
     if (kit_setting_end(ui)) ui_pref_set_text(PREF_TEXT_TERM_SHELL, NULL);
+}
+
+/* ---- the reply translation (docs/design/agent/translation.md TR8) ----
+ * The agent: "" automatic (the core's: Claude, else the first Claude or Codex one installed), or one of those (a profile
+ * too); the model and level go with it (RK_AGENTOPTS, as the composer's), "" the cheapest and the lowest; the language ""
+ * the interface's. Changing the agent clears the model and level. */
+#define TR_CHOICES 128   /* an option's choices listed; more are left out */
+typedef struct { char path[256]; uint64_t ver; int n; char *value[TR_CHOICES], *name[TR_CHOICES]; } tr_options;
+static tr_options tr_opt[2];   /* the models, the levels */
+
+static void tr_options_clear(tr_options *o) {
+    for (int k = 0; k < o->n; k++) { free(o->value[k]); free(o->name[k]); }
+    o->n = 0;
+}
+
+/* the choices of the option of this category in RK_AGENTOPTS at path, decoded when its version changes */
+static const tr_options *tr_choices(int which, const char *path, const char *category) {
+    tr_options *o = &tr_opt[which];
+    const ui_res *r = ui_res_use((yc_rkey){ RK_AGENTOPTS, 0, 0, path }, YC_PRIO_VISIBLE);
+    if (strcmp(o->path, path)) { tr_options_clear(o); yc_snprintf(o->path, sizeof o->path, "%s", path); o->ver = 0; }
+    if (!r || r->state != RS_READY || !r->blob || r->ver == o->ver) return o;
+    o->ver = r->ver;
+    tr_options_clear(o);
+    yyjson_doc *d = yyjson_read(r->blob, strlen(r->blob), 0);
+    size_t i, n, j, m;
+    yyjson_val *opt, *x;
+    yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, opt) {
+        const char *cat = yyjson_get_str(yyjson_obj_get(opt, "category"));
+        if (!cat || strcmp(cat, category)) continue;
+        yyjson_arr_foreach(yyjson_obj_get(opt, "options"), j, m, x) {
+            const char *v = yyjson_get_str(yyjson_obj_get(x, "value")), *nm = yyjson_get_str(yyjson_obj_get(x, "name"));
+            if (!v || o->n == TR_CHOICES) continue;
+            o->value[o->n] = yc_strdup(v);
+            o->name[o->n] = yc_strdup(nm ? nm : v);
+            o->n++;
+        }
+        break;
+    }
+    yyjson_doc_free(d);
+    return o;
+}
+
+static bool tr_agent_ok(const ui_agent *a) {
+    return a && a->driver && (!strcmp(a->driver, "claude") || !strcmp(a->driver, "codex")) && !a->disabled;
+}
+
+/* the languages offered besides the interface's (tags; their names as their speakers write them) */
+static const struct { const char *tag, *name; } TR_LANGS[] = {
+    { "zh-CN", "简体中文" }, { "zh-TW", "繁體中文" }, { "en-US", "English" }, { "ja", "日本語" }, { "ko", "한국어" },
+    { "fr", "Français" }, { "de", "Deutsch" }, { "es", "Español" }, { "pt", "Português" }, { "it", "Italiano" },
+    { "ru", "Русский" }, { "vi", "Tiếng Việt" },
+};
+
+static void tr_row(cui_ctx *ui, const row_def *r) {
+    int k = r->pref;
+    const char *cur = ui_pref_text(k), *agent = ui_pref_text(PREF_TEXT_TR_AGENT);
+    char id[32], label[300];
+    yc_snprintf(id, sizeof id, "set-tr-%d", k);
+    kit_setting_begin_ex(ui, id, yc_tr(r->label), &(kit_setting_opts){ .description = r->desc >= 0 ? yc_tr(r->desc) : NULL, .reset = cur[0] != 0 });
+    cui_box(ui, .width = CUI_PX(FONT_FIELD_W)) {
+        if (k == PREF_TEXT_TR_AGENT) {
+            const ui_agent *a = cur[0] ? model_agent(cur) : NULL;
+            yc_snprintf(label, sizeof label, "%s", cur[0] ? (a && a->name ? a->name : cur) : TR(settings_tr_auto_agent));
+            kit_select_field(ui, "tr-agent", label) {
+                if (kit_menu_item(ui, TR(settings_tr_auto_agent), .checked = !cur[0])) {
+                    ui_pref_set_text(PREF_TEXT_TR_AGENT, NULL); ui_pref_set_text(PREF_TEXT_TR_MODEL, NULL); ui_pref_set_text(PREF_TEXT_TR_EFFORT, NULL);
+                }
+                for (int i = 0; i < M.nagents; i++) {
+                    const ui_agent *x = &M.agents[i];
+                    if (!tr_agent_ok(x)) continue;
+                    cui_push_id_int(ui, i);
+                    if (kit_menu_item(ui, x->name ? x->name : x->id, .checked = !strcmp(x->id, cur), .disabled = !x->available, .brand = x->id,
+                                      .shortcut = x->available ? NULL : TR(settings_tr_unavailable)) && strcmp(x->id, cur)) {
+                        ui_pref_set_text(PREF_TEXT_TR_AGENT, x->id); ui_pref_set_text(PREF_TEXT_TR_MODEL, NULL); ui_pref_set_text(PREF_TEXT_TR_EFFORT, NULL);
+                    }
+                    cui_pop_id(ui);
+                }
+            }
+        } else if (k == PREF_TEXT_TR_MODEL || k == PREF_TEXT_TR_EFFORT) {
+            bool model = k == PREF_TEXT_TR_MODEL;
+            const tr_options *o = NULL;
+            if (agent[0]) {   /* the agent's models; a model's levels (its own, once one is chosen) */
+                char path[256];
+                const char *m = ui_pref_text(PREF_TEXT_TR_MODEL);
+                yc_snprintf(path, sizeof path, "%s%s%s", agent, !model && m[0] ? "\t" : "", !model && m[0] ? m : "");
+                o = tr_choices(model ? 0 : 1, path, model ? "model" : "thought_level");
+            }
+            const char *shown = NULL;
+            for (int i = 0; o && cur[0] && i < o->n; i++) if (!strcmp(o->value[i], cur)) shown = o->name[i];
+            const char *dflt = model ? TR(settings_tr_cheapest) : TR(settings_tr_lowest);
+            yc_snprintf(label, sizeof label, "%s", cur[0] ? (shown ? shown : cur) : dflt);
+            kit_select_field(ui, model ? "tr-model" : "tr-effort", label) {
+                if (kit_menu_item(ui, dflt, .checked = !cur[0])) ui_pref_set_text(k, NULL);
+                if (!agent[0]) kit_menu_item(ui, TR(settings_tr_pick_agent), .disabled = true);
+                for (int i = 0; o && i < o->n; i++) {
+                    cui_push_id_int(ui, i);
+                    if (kit_menu_item(ui, o->name[i], .checked = !strcmp(o->value[i], cur))) {
+                        ui_pref_set_text(k, o->value[i]);
+                        if (model) ui_pref_set_text(PREF_TEXT_TR_EFFORT, NULL);   /* (a level of another model's) */
+                    }
+                    cui_pop_id(ui);
+                }
+            }
+        } else {   /* the language */
+            const char *shown = NULL;
+            for (size_t i = 0; i < sizeof TR_LANGS / sizeof TR_LANGS[0]; i++) if (!strcmp(TR_LANGS[i].tag, cur)) shown = TR_LANGS[i].name;
+            if (cur[0]) yc_snprintf(label, sizeof label, "%s", shown ? shown : cur);
+            else TRF(label, sizeof label, settings_tr_lang_ui, TS("name", yc_tr_native_name(yc_tr_locale())));
+            kit_select_field(ui, "tr-lang", label) {
+                char auto_label[160];
+                TRF(auto_label, sizeof auto_label, settings_tr_lang_ui, TS("name", yc_tr_native_name(yc_tr_locale())));
+                if (kit_menu_item(ui, auto_label, .checked = !cur[0])) ui_pref_set_text(k, NULL);
+                for (size_t i = 0; i < sizeof TR_LANGS / sizeof TR_LANGS[0]; i++) {
+                    cui_push_id_int(ui, (int)i);
+                    if (kit_menu_item(ui, TR_LANGS[i].name, .checked = !strcmp(TR_LANGS[i].tag, cur))) ui_pref_set_text(k, TR_LANGS[i].tag);
+                    cui_pop_id(ui);
+                }
+            }
+        }
+    }
+    if (kit_setting_end(ui)) {
+        ui_pref_set_text(k, NULL);
+        if (k == PREF_TEXT_TR_AGENT) { ui_pref_set_text(PREF_TEXT_TR_MODEL, NULL); ui_pref_set_text(PREF_TEXT_TR_EFFORT, NULL); }
+    }
 }
 
 /* a row for another layout than the one in use (batch 14: each layout's Dock setting shows with it alone; C has none) */

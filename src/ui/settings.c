@@ -242,7 +242,8 @@ void ui_pref_set_json(const char *key, const char *json) {
     ui_cmd(CMD_SETTINGS_SET, 0, 0, key, json && strcmp(json, "{}") ? json : NULL, 0, ++S.sent);
 }
 
-static const char *const text_keys[PREF_TEXTS] = { "worktree.location", "worktree.branchPrefix", "terminal.shell" };
+static const char *const text_keys[PREF_TEXTS] = { "worktree.location", "worktree.branchPrefix", "terminal.shell", "translation.agent",
+                                                    "translation.model", "translation.effort", "translation.language" };
 static char text_val[PREF_TEXTS][1024];
 
 const char *ui_pref_text(int which) { return which >= 0 && which < PREF_TEXTS ? text_val[which] : ""; }

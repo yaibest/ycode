@@ -59,6 +59,7 @@ int main(void) {
     test_tooldetail();
     test_import();
     test_handoff();
+    test_textjob();
     test_usage();
     test_quota();
     test_ignorepat();

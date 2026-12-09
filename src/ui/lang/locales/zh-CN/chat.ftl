@@ -232,3 +232,13 @@ chat-card-ask = 在问你
 chat-card-dirty = { $n } 个文件未提交
 chat-card-ahead = 分支上 { $n } 个提交
 chat-card-git-late = 改动数没算出来
+# 回复的翻译（docs/design/agent/translation.md）
+chat-translate = 翻译
+chat-translate-stop = 停止翻译
+chat-translate-show = 显示译文
+chat-translate-hide = 收起译文
+chat-translate-retry-tip = 翻译失败，点击重试
+chat-translation-head = 译文 · { $lang }
+chat-translate-failed = 翻译失败
+chat-translate-retry = 重试
+chat-translate-cut = 原文过长，只翻译了前面一部分。

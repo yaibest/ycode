@@ -259,6 +259,9 @@ enum {
     CMD_PROJECT_MOVE,      /* batch 14 D1: project, ver the project it goes before (0 the end): the projects' order (EV_PROJECT i3) */
     CMD_PROJECT_ICON,      /* batch 14 D6: project, s1 a picture's whole path to show for it, "-" its initials, NULL found in its folder
                               again (RK_PROJECT_ICON) */
+    CMD_TRANSLATE,         /* docs/design/agent/translation.md: thread, seq an agent's reply (IT_TEXT), s1 the language to translate into
+                              ("zh-CN"), i1 YC_TRANSLATE_START (a kept one with the same text used, else translated) or YC_TRANSLATE_STOP;
+                              RK_TRANSLATION shows it, RK_TRANSLATIONS lists the kept ones */
     /* new kinds go at the end (both enums): a core and a client of different builds number them the same (YC_PROTO_VERSION) */
 };
 
@@ -452,6 +455,11 @@ enum {
                           RES_ERROR: none (its initials), or "-" chosen */
     RK_BGCMD,          /* id a thread, path a background task's id: its command whole as its agent started it (EV_SUMMARY's line has
                           the first YC_BG_WHAT bytes), at most YC_BG_CMD_MAX bytes (longer: cut, " …" after it); "" not known */
+    RK_TRANSLATION,    /* id a thread, n an item's seq, path a language: its translation (translation.md TR4), JSON {state (none, waiting,
+                          running, done, error), text, error (a message id or the CLI's words), cut (the reply too long: only its start
+                          translated), agent, model}; while running each loop turn's pieces make a new version */
+    RK_TRANSLATIONS,   /* id a thread, path a language: the replies with a kept translation, a seq a line (YC_TRANSLATED_SEQS at most, the
+                          newest); invalidated as one is kept or removed */
     RK_KINDS
 };
 #define YC_BGOUT_TAIL (64u << 10)
@@ -459,6 +467,8 @@ enum {
 /* F7 (core/git/history.c): RK_LOG id a root: "oid \t short \t author \t time \t subject" a line (the last 50); RK_COMMIT id a
  * root, path an oid: git show of it (stat and patch, cut at 512 KB); RK_CONFLICTS id a root, path a file: JSON
  * [{line, ours, theirs}] */
+enum { YC_TRANSLATE_START = 0, YC_TRANSLATE_STOP };   /* CMD_TRANSLATE's i1 */
+#define YC_TRANSLATED_SEQS 512
 enum { YC_SYNTAX_NEW = 1, YC_SYNTAX_REVEAL };   /* CMD_SYNTAX's ops */
 enum { YC_STASH_PUSH = 1, YC_STASH_APPLY, YC_STASH_POP, YC_STASH_DROP };   /* CMD_GIT_STASH's ops */
 #define YC_STASH_MAX 50

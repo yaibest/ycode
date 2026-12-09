@@ -325,6 +325,12 @@ void kit_list_card_end(cui_ctx *ui);
 #define kit_list_card(ui) for (int kit__lc = (kit_list_card_begin(ui), 1); kit__lc; kit__lc = 0, kit_list_card_end(ui))
 bool kit_list_item(cui_ctx *ui, const char *label, const char *icon, const char *group);
 bool kit_copy_action(cui_ctx *ui, const char *id, const char *text);   /* a reply's copy button; true when it copied */
+/* A reply's actions (docs/design/agent/translation.md TR1): copy, the votes, then translate in one of KIT_TR_* (KIT_TR_OFF: no
+ * translate button). Returns CUI_RESPONSE_* bits, KIT_REPLY_TRANSLATE when translate was pressed (what it does is the caller's:
+ * start, stop, open or close, try again) */
+enum { KIT_TR_OFF, KIT_TR_NONE, KIT_TR_RUNNING, KIT_TR_CLOSED, KIT_TR_OPEN, KIT_TR_ERROR };
+#define KIT_REPLY_TRANSLATE 0x1000
+int kit_reply_actions(cui_ctx *ui, const char *id, const char *copy_text, int tr, const char *tr_tip);
 bool kit_copy_button(cui_ctx *ui, const char *id, const char *text);   /* a plain copy button (an icon, a check when copied); true when it copied */
 /* a picture to zoom and pan on a checkerboard, filling its box; JSON as a tree that folds */
 void kit_image_view(cui_ctx *ui, const char *id, cui_texture tex, int w, int h, cui_image_view *view);

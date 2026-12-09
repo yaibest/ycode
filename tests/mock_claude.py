@@ -11,6 +11,35 @@ for _s in (sys.stdin, sys.stdout, sys.stderr):   # Windows: the console code pag
 
 SESSION = "mock-claude-" + uuid.uuid4().hex[:8]
 import os
+if os.environ.get("YCODE_TEXT_RUN"):   # a text job (core/agent/textjob.c: a translation): its flags kept, the text in <text> streamed
+    # back as "[lang] text" in pieces; MOCK-FAIL in it: an error result; MOCK-SLOW: slow pieces (to be stopped)
+    if os.environ.get("YCODE_DATA_DIR"):
+        with open(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-claude-text"), "a", encoding="utf-8") as f:
+            f.write(json.dumps({"argv": sys.argv[1:], "cwd": os.getcwd()}) + "\n")
+    msg = json.loads(sys.stdin.readline() or "{}").get("message", {}).get("content", "")
+    import re
+    m = re.search(r"<text>\n(.*)\n</text>", msg, re.S)
+    lang = re.search(r"\(([A-Za-z-]+)\)\.", msg) or re.search(r"into ([A-Za-z-]+)\.", msg)
+    inner = m.group(1) if m else ""
+    def piece(t):
+        sys.stdout.write(json.dumps({"type": "stream_event", "event": {"type": "content_block_delta", "index": 0,
+                                     "delta": {"type": "text_delta", "text": t}}}) + "\n")
+        sys.stdout.flush()
+    if "MOCK-FAIL" in inner:
+        sys.stdout.write(json.dumps({"type": "result", "subtype": "success", "is_error": True, "result": "mock failure"}) + "\n")
+        sys.stdout.flush()
+        sys.exit(0)
+    out = "[" + (lang.group(1) if lang else "?") + "] " + inner
+    slow = "MOCK-SLOW" in inner
+    n = 12 if slow else 3
+    step = max(1, (len(out) + n - 1) // n)
+    for i in range(0, len(out), step):
+        piece(out[i:i + step])
+        time.sleep(0.6 if slow else 0.12)
+    sys.stdout.write(json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": out,
+                                 "usage": {"input_tokens": 10, "output_tokens": 5}}) + "\n")
+    sys.stdout.flush()
+    sys.exit(0)
 if len(sys.argv) > 1 and "auth" in sys.argv[1:3]:   # claude auth status / login / logout, as 2.1.319 does them (its login state in a file)
     home = os.environ.get("CLAUDE_CONFIG_DIR") or os.environ.get("YCODE_DATA_DIR") or "."
     state = os.path.join(home, "mock-auth.json")
@@ -521,6 +550,8 @@ def turn(text):
     elif "[ycode: the person named" in text:   # batch 8 J10: a role named: dispatched to it
         NAMED[:] = [text]
         say(use_ycode_tools(go="named"))
+    elif text.startswith("echo: "):   # the reply is what follows (the translation test's replies: MOCK-SLOW, MOCK-FAIL in them)
+        say(text[len("echo: "):])
     else:
         say("Done.")
     send({"type": "result", "subtype": "success", "is_error": False, "session_id": SESSION, "total_cost_usd": 0.0,

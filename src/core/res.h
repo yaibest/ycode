@@ -93,6 +93,8 @@ YC_RES_COMPUTE(yc_res_agentchg);     /* core/fs/files.c */
 YC_RES_COMPUTE(yc_res_fileindex);    /* core/fs/files.c */
 YC_RES_COMPUTE(yc_res_toolout);      /* core/state.c: from the database */
 YC_RES_COMPUTE(yc_res_page);         /* core/state.c: from the database, a thread not read */
+YC_RES_COMPUTE(yc_res_translation);   /* core/agent/translate.c: from the table */
+YC_RES_COMPUTE(yc_res_translations);
 YC_RES_COMPUTE(yc_res_wtsummary);    /* core/git/worktree.c: extra its base commit and "deletable" */
 /* On the pool: a streamed kind's data, put out in batches */
 typedef struct yc_res_stream yc_res_stream;
