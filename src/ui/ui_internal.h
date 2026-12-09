@@ -842,6 +842,7 @@ void ui_cpanel_views(cui_ctx *ui);
 void ui_cpanel_content(cui_ctx *ui);                          /* a tab, the terminals or the launcher */
 void ui_cpage_picker(cui_ctx *ui);                            /* quick open over the card */
 void ui_panel_toggle(void);
+bool ui_panel_has_tab(void);                            /* threadpage.c: the panel has a file's or a diff's tab to show */
 void ui_panel_show_view(int view);                     /* the panel open on a sidebar view (VIEW_*) */
 void ui_panel_show_changes(ui_thread *t, int turn);    /* the panel open on the thread's diff tab (turn 0: every change) */
 const char *ui_threadpage_test_drew(bool *launcher_shown);

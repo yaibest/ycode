@@ -41,9 +41,12 @@ void ui_layout_build(cui_ctx *ui, const ui_lnode *n) {
         ui_split_opts o;
         memset(&o, 0, sizeof o);
         if (n->split) n->split(ui, &o);
-        ui_split_begin(ui, &o, NULL);
-        for (int p = 0; p < 2; p++)
+        ui_split_info info;
+        ui_split_begin(ui, &o, &info);
+        for (int k = 0; k < 2; k++) {
+            int p = info.floating ? 1 - k : k;   /* floating: the part under it first */
             if (ui_split_part(ui, p)) { ui_layout_build(ui, n->kids[p]); ui_split_part_end(ui); }
+        }
         ui_split_end(ui);
         break;
     }

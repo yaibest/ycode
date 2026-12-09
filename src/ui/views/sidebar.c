@@ -43,7 +43,8 @@ static bool test_project_menu;   /* self test: open the menu as a click on the b
 void ui_sidebar_test_project_menu(void) { test_project_menu = true; }
 
 static void project_items(cui_ctx *ui, ui_project *cur) {
-    for (int i = 0; i < M.nprojects; i++) {
+    /* the projects to switch to (A); the workbench switches them in its Dock, so its menu has none */
+    for (int i = 0; i < M.nprojects && ui_lay()->project_list; i++) {
         ui_project *pr = &M.projects[i];
         int busy = 0;
         for (int k = 0; k < M.nthreads; k++) busy += M.threads[k]->project == pr->id && ui_thread_busy(M.threads[k]);
@@ -59,7 +60,7 @@ static void project_items(cui_ctx *ui, ui_project *cur) {
             cui_popover_close(ui, "project-menu");
         }
     }
-    if (M.nprojects) kit_menu_separator(ui);
+    if (M.nprojects && ui_lay()->project_list) kit_menu_separator(ui);
     if (kit_menu_item(ui, TR(sidebar_add_project), .icon = CUI_ICON_FOLDER_OPEN)) { cui_popover_close(ui, "project-menu"); ui_add_project(); }
     if (kit_menu_item(ui, TR(sidebar_new_bot), .icon = CUI_ICON_SPARKLES)) { cui_popover_close(ui, "project-menu"); ui_new_bot(); }
     if (cur && cur->bot && kit_menu_item(ui, TR(sidebar_bot_automations), .icon = CUI_ICON_CLOCK)) { cui_popover_close(ui, "project-menu"); ui_bot_automations(cur->bot); }

@@ -20,6 +20,7 @@ cmd-prev-problem = 上一个问题
 cmd-threads = 显示或隐藏会话
 cmd-layout-ide = 布局：IDE
 cmd-layout-thread = 布局：会话页
+cmd-layout-bench = 布局：工作台
 cmd-view-files = 显示文件
 cmd-view-search = 显示搜索
 cmd-view-git = 显示更改

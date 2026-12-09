@@ -35,6 +35,11 @@ static int panel_tab(void) {   /* the tab the panel shows: the active one unless
     return a && !page_tab(a) ? M.active_tab : -1;
 }
 
+bool ui_panel_has_tab(void) {   /* a file's or a diff's tab of the root's: the panel has something to show */
+    for (int i = 0; i < M.ntabs; i++) if (!page_tab(&M.tabs[i])) return true;
+    return false;
+}
+
 void ui_panel_toggle(void) {
     M.panel_open = !M.panel_open;
     if (!M.panel_open) M.panel_max = false;
@@ -65,7 +70,7 @@ static void follow(void) {
     bool same_root = last_root == ui_session_root();   /* another root's tabs came with its own panel, open or not */
     last_root = ui_session_root();
     if (!same_root) {}
-    else if (last_view >= 0 && M.sidebar_view != last_view) M.panel_open = M.panel_view = true;
+    else if (last_view >= 0 && M.sidebar_view != last_view && ui_lay()->views_in_panel) M.panel_open = M.panel_view = true;   /* (the workbench: the sidebar's) */
     else if (tab_moved) { M.panel_open = true; M.panel_term = false; }
     last_view = M.sidebar_view;
     last_tab = a && a->kind != TAB_THREAD ? a : NULL;
@@ -229,7 +234,11 @@ static void panel_content(cui_ctx *ui, float height) {
         M.active_tab = k;
         if (k >= 0) ui_pane_show(k);
     }
-    if (panel_tab() < 0) { launcher(ui); return; }
+    if (panel_tab() < 0) {   /* nothing to show: C's launcher; the workbench's panel closes (opened again with the next file) */
+        if (ui_lay()->launcher) launcher(ui);
+        else if (ui_lay()->panel_auto) M.panel_open = false;
+        return;
+    }
     ui_main_panes(ui);
 }
 

@@ -21,6 +21,11 @@ typedef struct ui_layout {
                                    * top bar of its own (C); else the sidebar's and the main card's top bars (A) */
     bool term_in_panel;           /* the terminals are a tab of the panel, unless PREF_TERM_PLACE puts them at the
                                    * bottom (C); else always at the bottom (A) */
+    bool sidebar_bar;             /* the sidebar has its own top bar (the view switch, back and forward): A, the workbench */
+    bool project_list;            /* the project button's menu lists the projects (A; the workbench's Dock does) */
+    bool launcher;                /* the panel with nothing in it shows the launcher (C) */
+    bool panel_auto;              /* the panel opens for a file or a diff opened, closes once its last tab is (the workbench) */
+    float sidebar_floats_below;   /* a window narrower than this: the sidebar floats over the content (the workbench), 0 never */
     const ui_lnode *tree;         /* its geometry (tree.h): between the window's title bar and its status bar */
 } ui_layout;
 

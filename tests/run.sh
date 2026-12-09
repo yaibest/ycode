@@ -285,6 +285,16 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: tiles playing=1 quiet_when_off=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    project tiles: states, a change played once, still with animations off"
 else echo "FAIL  project tiles"; grep "selftest: tiles\|gave up\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+# batch 14 B1, the workbench: A's sidebar, the page alone; a file opened: the editor beside the page (covering it in a
+# narrow card), no drawer; the sidebar's views its own; the last tab closed: the panel closes; C and back; under 1000 the
+# sidebar floats over the main card (shots bench-page, bench-file, bench-nosidebar)
+for size in 1400x900 900x700; do
+    out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+          YCODE_WINDOW=$size YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_LAYOUTBENCH=1 "$BIN" 2>&1)
+    if grep -q "selftest: layoutbench page=1 file=1 views=1 closed=1 back=1 floats=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+    then echo "ok    the workbench layout at $size"
+    else echo "FAIL  the workbench layout at $size"; grep "selftest: layoutbench\|gave up\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+done
 # unsaved edits survive the pane showing another file, and come back with it
 echo "other" > "$WORK/proj/src/park.txt"
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \

@@ -38,6 +38,8 @@ static const ui_lnode c_panel_content = { "c-panel-content", LN_LEAF, .leaf = ui
 static const ui_lnode c_drawer = { "c-drawer", LN_SPLIT, .split = ui_cpanel_drawer, .kids = { &c_views, &c_panel_content } };
 static const ui_lnode c_body = { "c-panel-body", LN_BOX, .box = ui_cpanel_body, .kids = { &c_drawer } };
 static const ui_lnode c_panel = { "c-panel", LN_SEQ, .kids = { &c_panel_head, &c_body } };
+static const ui_lnode b_body = { "b-panel-body", LN_BOX, .box = ui_cpanel_body, .kids = { &c_panel_content } };
+static const ui_lnode c_panel_head_body = { "b-panel", LN_SEQ, .kids = { &c_panel_head, &b_body } };
 static const ui_lnode c_split = { "c-split", LN_SPLIT, .split = ui_cpage_split, .kids = { &c_page, &c_panel } };
 static const ui_lnode c_picker = { "c-picker", LN_LEAF, .leaf = ui_cpage_picker };
 static const ui_lnode c_card = { "c-card", LN_BOX, .box = ui_cpage_card, .kids = { &c_split, &c_picker } };
@@ -45,10 +47,21 @@ static const ui_lnode c_content = { "c-content", LN_SEQ, .kids = { &main_top, &c
 static const ui_lnode c_column = { "c-column", LN_SPLIT, .split = ui_frame_term_split, .kids = { &c_content, &terminal } };
 static const ui_lnode c_tree = { "c", LN_SPLIT, .split = ui_frame_sidebar_split, .kids = { &c_side, &c_column } };
 
+/* ---- the workbench (docs/design/product/layout-bench.md): A's sidebar (the current project's threads, the views),
+ * C's page with an editor beside it (no drawer: the views are the sidebar's; no launcher: it closes when empty) ---- */
+
+static const ui_lnode b_split = { "b-split", LN_SPLIT, .split = ui_cpage_split, .kids = { &c_page, &c_panel_head_body } };
+static const ui_lnode b_card = { "b-card", LN_BOX, .box = ui_cpage_card, .kids = { &b_split, &c_picker } };
+static const ui_lnode b_content = { "b-content", LN_SEQ, .kids = { &main_top, &b_card } };
+static const ui_lnode b_column = { "b-column", LN_SPLIT, .split = ui_frame_term_split, .kids = { &b_content, &terminal } };
+static const ui_lnode b_tree = { "bench", LN_SPLIT, .split = ui_frame_sidebar_split, .kids = { &a_side, &b_column } };
+
 static const ui_layout layouts[] = {
-    [LAYOUT_IDE] = { .id = LAYOUT_IDE, .tree = &a_tree },
+    [LAYOUT_IDE] = { .id = LAYOUT_IDE, .sidebar_bar = true, .project_list = true, .tree = &a_tree },
     [LAYOUT_THREAD] = { .id = LAYOUT_THREAD, .thread_page = true, .scope_all = true, .views_in_panel = true, .threads_key_sidebar = true,
-                        .own_bars = true, .term_in_panel = true, .tree = &c_tree },
+                        .own_bars = true, .term_in_panel = true, .launcher = true, .tree = &c_tree },
+    [LAYOUT_BENCH] = { .id = LAYOUT_BENCH, .thread_page = true, .threads_key_sidebar = true, .own_bars = true, .term_in_panel = true,
+                       .sidebar_bar = true, .panel_auto = true, .sidebar_floats_below = 1000, .tree = &b_tree },
 };
 
 const ui_layout *ui_lay(void) {

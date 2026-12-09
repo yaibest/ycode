@@ -8369,6 +8369,73 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.0;
             break;
         }
+        if (getenv("YCODE_SELFTEST_LAYOUTBENCH") && yc_now() - S.step_t > 1.5) {
+            /* batch 14 B1, the workbench (docs/design/product/layout-bench.md): A's sidebar with its view switch, the page
+             * alone (shot bench-page); a file opened from the tree: the editor beside the page (bench-file); its last tab
+             * closed: the panel closes; the sidebar hidden (bench-nosidebar); C and back: as it was */
+            static int phase, page, file, closed, views, back, floats = -1;
+            static int64_t first;
+            bool launcher_shown = false;
+            const char *drew = ui_threadpage_test_drew(&launcher_shown);
+            if (!t) break;
+            switch (phase) {
+            case 0:
+                first = t->id;
+                ui_pref_set(PREF_LAYOUT, LAYOUT_BENCH);
+                for (int i = M.ntabs - 1; i >= 0; i--) if (M.tabs[i].kind != TAB_THREAD) ui_tab_close(i);
+                M.panel_open = false; M.sidebar_shown = true; M.sidebar_view = VIEW_FILES;
+                ui_select_thread(first);
+                phase = 1; break;
+            case 1: {
+                page = !strcmp(drew, "p") && !launcher_shown;
+                /* narrower than 1000: the sidebar over the main card, which keeps the window's width; wider: beside it */
+                cui_rect sc = cui_get_rect(ui, cui_make_id(ui, "sidebar-card")), mc = cui_get_rect(ui, cui_make_id(ui, "main-card"));
+                bool narrow = cui_viewport_size(ui).x - 2 * UI_MARGIN < 1000;
+                floats = narrow ? mc.x < sc.x + sc.w : mc.x >= sc.x + sc.w;
+                if (!floats) fprintf(stderr, "selftest: layoutbench sidebar x=%.0f w=%.0f main x=%.0f\n", sc.x, sc.w, mc.x);
+                shot("bench-page");
+                phase = 11; S.step_t = yc_now() - 1.4; break;   /* (the picture alone in its frame) */
+            }
+            case 11:
+                ui_tab_open_file(troot(first), "README.md", false);   /* as a click in the tree does */
+                phase = 2; break;
+            case 2:
+                file = M.panel_open && (strchr(drew, 'P') || strchr(drew, 'M')) && !strchr(drew, 'd');   /* beside the page (covering it in a narrow card), no drawer */
+                shot("bench-file");
+                phase = 21; S.step_t = yc_now() - 1.4; break;
+            case 21:
+                M.sidebar_view = VIEW_GIT;   /* the sidebar's view: not the panel's */
+                phase = 3; break;
+            case 3:
+                views = !M.panel_view && M.panel_open;
+                M.sidebar_view = VIEW_FILES;
+                for (int i = M.ntabs - 1; i >= 0; i--) if (M.tabs[i].kind != TAB_THREAD) ui_tab_close(i);
+                phase = 4; break;
+            case 4:
+                closed = !M.panel_open && !launcher_shown;
+                M.sidebar_shown = false;
+                phase = 5; break;
+            case 5:
+                shot("bench-nosidebar");
+                phase = 51; S.step_t = yc_now() - 1.4; break;
+            case 51:
+                M.sidebar_shown = true;
+                ui_pref_set(PREF_LAYOUT, LAYOUT_THREAD);
+                phase = 6; break;
+            case 6:
+                ui_pref_set(PREF_LAYOUT, LAYOUT_BENCH);
+                phase = 7; break;
+            case 7:
+                back = !strcmp(drew, "p") && M.selected == first;
+                ui_pref_set(PREF_LAYOUT, LAYOUT_IDE);
+                fprintf(stderr, "selftest: layoutbench page=%d file=%d views=%d closed=%d back=%d floats=%d\n", page, file, views, closed, back, floats);
+                if (first) ui_select_thread(first);
+                clear_env("YCODE_SELFTEST_LAYOUTBENCH");
+                break;
+            }
+            if (phase != 11 && phase != 21 && phase != 51) S.step_t = yc_now();
+            break;
+        }
         if (getenv("YCODE_SELFTEST_TILES") && yc_now() - S.step_t > 1.5) {
             /* batch 14 D2: the tiles' states in the light and the dark look (shots tiles-light, tiles-dark); each moved on
              * to the next state: its animation on its way 0.12 s in (shot tiles-playing); animations off: still, and no

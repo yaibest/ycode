@@ -15,7 +15,7 @@
 static const char *const languages[] = { "auto", "en-US", "zh-CN" };
 static const char *const themes[] = { "light", "dark", "system" };
 static const char *const carets[] = { "off", "snappy", "gliding" };
-static const char *const layouts[] = { "ide", "thread" };
+static const char *const layouts[] = { "ide", "thread", "bench" };
 static const char *const term_places[] = { "panel", "bottom" };
 static const char *const followups[] = { "queue", "steer" };
 static const char *const densities[] = { "all", "failed", "none" };
@@ -24,7 +24,7 @@ static const char *const wt_starts[] = { "head", "remote" };
 static ui_pref_def defs[PREF_COUNT] = {   /* const but for init: the self tests' layout */
     [PREF_LANGUAGE] = { "ui.language", PREF_CHOICE, 0, 0, 2, languages },
     [PREF_THEME] = { "ui.theme", PREF_CHOICE, 2, 0, 2, themes },
-    [PREF_LAYOUT] = { "ui.layout", PREF_CHOICE, LAYOUT_THREAD, 0, 1, layouts },   /* C for a new install (research O1) */
+    [PREF_LAYOUT] = { "ui.layout", PREF_CHOICE, LAYOUT_THREAD, 0, 2, layouts },   /* C for a new install (research O1) */
     [PREF_ANIMATIONS] = { "ui.animations", PREF_SWITCH, 1, 0, 1, NULL },
     [PREF_CODE_SIZE] = { "editor.fontSize", PREF_NUMBER, 12, 9, 24, NULL },
     [PREF_CARET] = { "editor.smoothCaret", PREF_CHOICE, 0, 0, 2, carets },

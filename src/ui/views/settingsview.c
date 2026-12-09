@@ -211,7 +211,8 @@ static int choice_labels(int pref, const char **out) {
     case PREF_LAYOUT:
         out[0] = TR(settings_layout_ide);
         out[1] = TR(settings_layout_thread);
-        return 2;
+        out[2] = TR(settings_layout_bench);
+        return 3;
     case PREF_CARET:
         out[0] = TR(settings_smooth_caret_off);
         out[1] = TR(settings_smooth_caret_snappy);

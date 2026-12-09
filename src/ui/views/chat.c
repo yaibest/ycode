@@ -2060,7 +2060,8 @@ static void header(cui_ctx *ui, ui_thread *t) {
         if (ui_lay()->thread_page) {   /* C: files, changes and the terminal open the panel beside the page (threadpage.c): each way in once,
                                      * so with the panel open they are its own (its drawer, its tabs), the page keeps its toggle */
             if (!M.panel_open) {
-                if (ui_icon_toggle(ui, "h-files", ICON_FILES, UI_BUTTON, ui_tip(TR(view_files), UI_K_VIEW_FILES), false)) ui_panel_show_view(VIEW_FILES);
+                if (ui_lay()->views_in_panel && ui_icon_toggle(ui, "h-files", ICON_FILES, UI_BUTTON, ui_tip(TR(view_files), UI_K_VIEW_FILES), false))
+                    ui_panel_show_view(VIEW_FILES);   /* (the workbench: the sidebar's, not here too) */
                 if (ui_icon_toggle(ui, "h-git", ICON_GIT, UI_BUTTON, ui_tip(TR(common_changes), UI_K_CHANGES), false))
                     ui_panel_show_changes(t, t->review.turn ? t->review.turn : 0);
                 if (t->review.turn) {   /* the turn waiting for review: its +/- by the changes */
@@ -2073,7 +2074,8 @@ static void header(cui_ctx *ui, ui_thread *t) {
             }
             if ((!M.panel_open || !ui_term_in_panel()) && ui_icon_toggle(ui, "h-term", ICON_TERMINAL, UI_BUTTON, ui_tip(TR(chat_terminal), UI_K_TERMINAL), ui_term_shown()))
                 ui_toggle_terminal(t->root);   /* at the bottom it is not the panel's: here always */
-            if (ui_icon_toggle(ui, "h-panel", M.panel_open ? ICON_PANEL_OPEN : ICON_PANEL, UI_BUTTON, TR(panel_toggle), M.panel_open)) ui_panel_toggle();
+            if ((!ui_lay()->panel_auto || M.panel_open || ui_panel_has_tab()) &&   /* (the workbench: only with something to show) */
+                ui_icon_toggle(ui, "h-panel", M.panel_open ? ICON_PANEL_OPEN : ICON_PANEL, UI_BUTTON, TR(panel_toggle), M.panel_open)) ui_panel_toggle();
             continue;
         }
     }

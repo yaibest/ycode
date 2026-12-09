@@ -862,12 +862,13 @@ void ui_frame_sidebar_split(cui_ctx *ui, ui_split_opts *o) {
                           .total = vw - 2 * UI_MARGIN, .size = card_w, .k = ks, .div = UI_DIV_GAP, .gap = UI_GAP,
                           .div_id = "sidebar-split", .drag = &M.sidebar_width, .drag_from = sw, .drag_min = UI_PANEL_MIN,
                           .drag_max = vw - 320, .drag_round = true,
-                          .side = { .id = "sidebar-card", .bg = CUI_COLOR_SURFACE, .radius = UI_RADIUS_CARD }, .other_px = true };
+                          .side = { .id = "sidebar-card", .bg = CUI_COLOR_SURFACE, .radius = UI_RADIUS_CARD }, .other_px = true,
+                          .float_below = ui_lay()->sidebar_floats_below, .float_open = &M.sidebar_shown };
 }
 
-/* the sidebar's top: its bar (A), or with the page's own bars in the title bar's band a little room (C) */
+/* the sidebar's top: its bar (A, the workbench), or under the window's own title bar a little room (C) */
 void ui_frame_sidebar_top(cui_ctx *ui) {
-    if (win_titlebar() && ui_lay()->own_bars) cui_gap(ui, 6);
+    if (win_titlebar() && !ui_lay()->sidebar_bar) cui_gap(ui, 6);
     else sidebar_top_bar(ui);
 }
 

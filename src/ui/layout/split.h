@@ -49,6 +49,8 @@ typedef struct ui_split_opts {
     cui_box other;           /* the other part's box (id, background, radius, clip); its length set here */
     bool other_fill;         /* the other part FILL unless squeezed (else points while the sized part shows) */
     bool other_px;           /* ...or points always */
+    float float_below;       /* the sized part (first) floats over the other when `total` is less than this (0 never) */
+    bool *float_open;        /* ...and a click outside it, floating, sets this false (closes it) */
 } ui_split_opts;
 
 typedef struct ui_split_info {
@@ -57,6 +59,7 @@ typedef struct ui_split_info {
     float shown;                    /* the sized part's box, along the axis (divider inside counted) */
     float len;                      /* its content's length */
     float other_len;                /* the other's box (0: FILL) */
+    bool floating;                  /* the sized part over the other: build the other first (ui_split_part 1, then 0) */
 } ui_split_info;
 
 void ui_split_begin(cui_ctx *ui, const ui_split_opts *o, ui_split_info *info);

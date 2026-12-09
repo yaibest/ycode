@@ -20,6 +20,7 @@ cmd-prev-problem = Previous problem
 cmd-threads = Show or hide the threads
 cmd-layout-ide = Layout: IDE
 cmd-layout-thread = Layout: Thread page
+cmd-layout-bench = Layout: Workbench
 cmd-view-files = Show the files
 cmd-view-search = Show the search
 cmd-view-git = Show the changes
