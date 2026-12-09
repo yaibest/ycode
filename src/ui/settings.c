@@ -67,6 +67,7 @@ static ui_pref_def defs[PREF_COUNT] = {   /* const but for init: the self tests'
     [PREF_TRAY_ICON] = { "app.trayIcon", PREF_SWITCH, 1, 0, 1, NULL },   /* the tray reads it (EV_SETTINGS) */
     [PREF_TERM_TITLES] = { "terminal.programTitles", PREF_SWITCH, 1, 0, 1, NULL },
     [PREF_TERM_NOTIFY] = { "terminal.notifications", PREF_SWITCH, 1, 0, 1, NULL },
+    [PREF_RUNNING_GLOW] = { "chat.runningGlow", PREF_SWITCH, 1, 0, 1, NULL },
 };
 
 static struct {

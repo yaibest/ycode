@@ -71,6 +71,7 @@ static const row_def ROWS[] = {
     { SET_PAGE_APPEARANCE, TR_settings_group_layout, TR_settings_dock, TR_settings_dock_ide_desc, PREF_DOCK_IDE, CTL_SEGMENTED },
     { SET_PAGE_APPEARANCE, TR_settings_group_layout, TR_settings_dock, TR_settings_dock_bench_desc, PREF_DOCK_BENCH, CTL_SEGMENTED },
     { SET_PAGE_APPEARANCE, TR_settings_group_interface, TR_settings_animations, TR_settings_animations_desc, PREF_ANIMATIONS, CTL_SWITCH },
+    { SET_PAGE_APPEARANCE, TR_settings_group_interface, TR_settings_running_glow, TR_settings_running_glow_desc, PREF_RUNNING_GLOW, CTL_SWITCH },
     { SET_PAGE_EDITOR, TR_settings_group_font, TR_settings_editor_font, TR_settings_editor_font_desc, PREF_CODE_FONT, CTL_FONT },
     { SET_PAGE_EDITOR, TR_settings_group_font, TR_settings_editor_size, -1, PREF_CODE_SIZE, CTL_STEPPER },
     { SET_PAGE_EDITOR, TR_settings_group_display, TR_settings_sticky_scroll, TR_settings_sticky_scroll_desc, PREF_STICKY, CTL_SWITCH },

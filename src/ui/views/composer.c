@@ -1562,14 +1562,20 @@ void ui_composer(cui_ctx *ui, ui_thread *t) {
     float pane = t->pane_h > 0 ? t->pane_h : t->view_h;
     int max_lines = pane > 0 ? (int)(pane * 0.4f / (UI_FONT * 1.5f)) : 12;
     if (max_lines < 3) max_lines = 3;
-    int ev = cui_chat_composer(ui, "composer", ui_draft(t), UI_DRAFT_CAP,
-                               .placeholder = busy ? (ui_pref(PREF_FOLLOWUP) == 1 ? TR(composer_working_steer) : TR(composer_working_queue)) : TR(composer_placeholder),
-                               .busy = busy, .max_lines = max_lines, .attachments = names, .attachment_count = nn, .attachment_images = thumbs, .attachment_icons = icons, .attachment_tips = tips, .removed = &removed, .opened = &opened,
-                               .atoms = atoms, .atom_count = natoms, .atom_color = ui_c(p->accent), .insert = insert,
-                               .bg = ui_c(p->group_bg), .border_color = ui_over(p->group_bg, p->border), .radius = 10, .flat = true,
-                               .tools = composer_tools, .tools_user = t, .focus = t->want_focus, .button_size = 26, .round_buttons = true, .send_while_busy = t->id > 0,
-                               .caret_end = t->caret_end);
-    composer_rect = cui_last_rect(ui);   /* the lists float right above it (next frame's anchor) */
+    /* while its agent works, a light in shifting colors runs round its border (PREF_RUNNING_GLOW), fading in and out */
+    bool glowing = busy && t->id > 0 && ui_pref(PREF_RUNNING_GLOW) && ui_motion_on();
+    float glow = kit_ease_progress(ui, "composer-glow-k", glowing);
+    int ev = 0;
+    kit_glow(ui, "composer-glow", glow, 10) {
+        ev = cui_chat_composer(ui, "composer", ui_draft(t), UI_DRAFT_CAP,
+                                   .placeholder = busy ? (ui_pref(PREF_FOLLOWUP) == 1 ? TR(composer_working_steer) : TR(composer_working_queue)) : TR(composer_placeholder),
+                                   .busy = busy, .max_lines = max_lines, .attachments = names, .attachment_count = nn, .attachment_images = thumbs, .attachment_icons = icons, .attachment_tips = tips, .removed = &removed, .opened = &opened,
+                                   .atoms = atoms, .atom_count = natoms, .atom_color = ui_c(p->accent), .insert = insert,
+                                   .bg = ui_c(p->group_bg), .border_color = ui_over(p->group_bg, p->border), .radius = 10, .flat = true,
+                                   .tools = composer_tools, .tools_user = t, .focus = t->want_focus, .button_size = 26, .round_buttons = true, .send_while_busy = t->id > 0,
+                                   .caret_end = t->caret_end);
+        composer_rect = cui_last_rect(ui);   /* the lists float right above it (next frame's anchor) */
+    }
     if (insert) { free(t->insert); t->insert = NULL; }
     if (ev & CUI_COMPOSER_CHANGED) drop_untold(t);
     t->want_focus = false;

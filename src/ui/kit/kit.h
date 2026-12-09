@@ -9,6 +9,7 @@
  *              separators, toasts, spinners, badges, empty states, inputs, check boxes, icon buttons
  *   controls.c a switch, a stepper, a segmented control, a select, a modal card, a page's sections and
  *              setting rows, a page list's rows (the settings window's, Winc's settings card)
+ *   loaders.c  loaders (dots, bars, pulse, orbit, grid) and the running glow round the composer
  *   charts.c   a figure's tile, stacked bars with a rate over them, a calendar's heat map, a meter (the Usage page)
  *
  * Views use these, not CUI's widgets. What they may use from CUI directly: layout (cui_row,
@@ -257,6 +258,22 @@ void kit_tooltip_rect(cui_ctx *ui, const char *text, int keys, cui_rect r);
 void kit_separator(cui_ctx *ui);                       /* a 1 px line across, the border color */
 void kit_toast(cui_ctx *ui, const char *text, int tone);   /* tone: 0 info, 1 success, 2 danger */
 void kit_spinner(cui_ctx *ui, float size);
+/* loaders (loaders.c): small drawn marks that say work goes on, each fitting a kind of wait. kit_loader is one of its
+ * own (size: its height, 14 when 0; dots are wider: kit_loader_width); kit_paint_loader draws one into r inside
+ * another canvas. Both ask for frames while drawn and hold still with the Animations setting off. Not for data on
+ * its way: that is a skeleton (kit_skeleton). */
+enum { KIT_LOADER_DOTS, KIT_LOADER_BARS, KIT_LOADER_PULSE, KIT_LOADER_ORBIT, KIT_LOADER_GRID };
+typedef struct kit_loader_opts { int _; cui_color color; } kit_loader_opts;   /* color: text_muted when unset */
+void kit_loader_ex(cui_ctx *ui, int style, float size, const kit_loader_opts *o);
+#define kit_loader(ui, style, size, ...) kit_loader_ex((ui), (style), (size), &(kit_loader_opts){ ._ = 0, __VA_ARGS__ })
+float kit_loader_width(int style, float size);
+void kit_paint_loader(cui_ctx *ui, cui_rect r, int style, cui_color c, double now);
+/* the running glow (loaders.c): a light in the colors of the spectrum running round what is built inside, over its
+ * border (radius: its corners), the pointer going through to it; k 0..1 its strength (eased by the caller, 0 none) */
+void kit_glow_begin(cui_ctx *ui);
+void kit_glow_end(cui_ctx *ui, const char *id, float k, float radius);
+int kit_glow_test_full(void);   /* self test: frames drawn at full strength so far */
+#define kit_glow(ui, id, k, radius) for (int kit__gl = (kit_glow_begin(ui), 1); kit__gl; kit__gl = 0, kit_glow_end((ui), (id), (k), (radius)))
 void kit_alert(cui_ctx *ui, const char *title, const char *description, int tone);   /* a boxed message (description NULL none); tone KIT_TONE_WARNING, _ERROR (with its mark) or another (neutral) */
 void kit_menu_label(cui_ctx *ui, const char *text);        /* a small heading among a menu's items */
 void kit_shimmer(cui_ctx *ui, const char *text);           /* the interface's text with a light passing over it (work going on) */

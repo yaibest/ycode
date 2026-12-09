@@ -11832,7 +11832,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             break;
         }
         if (getenv("YCODE_SELFTEST_QUEUE") && yc_now() - S.step_t > 1.5) {   /* messages while a turn runs: queued, sent after it; held after a stop */
-            static int phase, queued, rows, removed, autosent, held, resumed;
+            static int phase, queued, rows, removed, autosent, held, resumed, glowed;
             static int64_t th;
             static double at;
             ui_thread *w = th ? model_thread(th) : NULL;
@@ -11863,8 +11863,9 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 3; break;
             }
             if (phase == 3) {
-                if (STILL_WAITING(w->nqueue < 2, at, 5)) break;
+                if (STILL_WAITING(w->nqueue < 2 || kit_glow_test_full() < 2, at, 5)) break;   /* the composer's running glow faded in */
                 queued = w->nqueue == 2 && !strcmp(w->queue[0].text, "second") && !strcmp(w->queue[1].text, "third");
+                glowed = kit_glow_test_full() >= 2;
                 phase = 4; break;
             }
             if (phase == 4) {   /* built once: two outlined messages after the conversation */
@@ -11908,7 +11909,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 resumed = users == 4 && !w->nqueue && !w->queue_held;
                 phase = 11; break;
             }
-            fprintf(stderr, "selftest: queue queued=%d rows=%d removed=%d auto=%d held=%d resumed=%d\n", queued, rows, removed, autosent, held, resumed);
+            fprintf(stderr, "selftest: queue queued=%d rows=%d removed=%d auto=%d held=%d resumed=%d glow=%d\n", queued, rows, removed, autosent, held, resumed, glowed);
             if (th) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 0, 0);
             clear_env("YCODE_SELFTEST_QUEUE");
             S.step_t = yc_now() - 1.0;

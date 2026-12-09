@@ -102,7 +102,7 @@ set(YC_UI
     src/proto/link.c src/ui/link_socket.c   # the link's dispatch: it names both kinds (the core's in process, the UI's socket), so only the app has it
     src/ui/main.c src/ui/model.c src/ui/res.c src/ui/actions.c src/ui/session.c src/ui/keys.c src/ui/view.c src/ui/settings.c
     src/ui/lang/tr.c src/ui/lang/tr_table.c
-    src/ui/kit/kit.c src/ui/kit/widgets.c src/ui/kit/controls.c src/ui/kit/charts.c src/ui/kit/tilefx.c src/ui/kit/tile.c
+    src/ui/kit/kit.c src/ui/kit/widgets.c src/ui/kit/controls.c src/ui/kit/charts.c src/ui/kit/tilefx.c src/ui/kit/tile.c src/ui/kit/loaders.c
     src/ui/look/theme.c src/ui/look/look.c src/ui/look/motion.c src/ui/look/icons.c src/ui/look/stroke.c src/ui/look/brandfill.c src/ui/look/brandicons_table.c
     src/ui/look/fileicons.c src/ui/look/filekinds_table.c src/ui/look/fonts.c src/ui/look/fontface.c src/ui/look/fontlist.c
     src/ui/look/textfit.c src/ui/look/syncolor.c src/ui/look/thumbs.c src/ui/look/pictures.c

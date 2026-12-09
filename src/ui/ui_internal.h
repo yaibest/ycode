@@ -12,6 +12,7 @@
  *   view.c        the frame: shortcuts, toasts, what goes in the cards
  *   kit/          the components the views share (kit.h): rows, group headers, fields, buttons, tools, cards, popovers;
  *                 tile.c a project's tile (batch 14), tilefx.c its state and one-shot animations (pure)
+ *                 loaders.c the loaders (dots, bars, pulse, orbit, grid) and the composer's running glow
  *   look/         how things look
  *     look.c      the theme's palette handed to CUI, and the sizes (metrics.h)
  *     theme.c     themes: base tokens, the derived palette, theme files (no CUI)

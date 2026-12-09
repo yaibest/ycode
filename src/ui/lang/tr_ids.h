@@ -1534,6 +1534,8 @@ enum {
     TR_settings_run_tokens_desc,
     TR_settings_run_turns,
     TR_settings_run_turns_desc,
+    TR_settings_running_glow,
+    TR_settings_running_glow_desc,
     TR_settings_search_empty,
     TR_settings_search_go,
     TR_settings_search_pages,

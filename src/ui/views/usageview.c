@@ -599,7 +599,10 @@ static void progress(cui_ctx *ui, const stats *s) {
     yc_snprintf(done, sizeof done, gb ? "%.1f GB" : "%.0f MB", (double)s->done / (gb ? 1e9 : 1e6));
     yc_snprintf(total, sizeof total, gb ? "%.1f GB" : "%.0f MB", (double)s->total / (gb ? 1e9 : 1e6));
     TRF(line, sizeof line, usage_indexing, TS("done", done), TS("total", total));
-    kit_shimmer(ui, line);
+    cui_row(ui, .gap = 8, .align = CUI_ALIGN_CENTER) {   /* reading the logs: many files */
+        kit_loader(ui, KIT_LOADER_GRID, 12);
+        kit_shimmer(ui, line);
+    }
 }
 
 static void statistics(cui_ctx *ui) {

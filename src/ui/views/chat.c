@@ -670,7 +670,8 @@ static void thought_item(cui_ctx *ui, ui_thread *t, ui_item *it, bool thinking) 
     double now = cui_time(ui);
     bool open = item_open(key, false);
     if (thinking) {   /* the shimmer while it thinks (CUI's text effect), the row once done */
-        cui_row(ui, .width = CUI_FILL, .height = CUI_PX(UI_TREE_ROW), .align = CUI_ALIGN_CENTER, .pad_left = 20) {
+        cui_row(ui, .width = CUI_FILL, .height = CUI_PX(UI_TREE_ROW), .align = CUI_ALIGN_CENTER, .pad_left = 20, .gap = 8) {
+            kit_loader(ui, KIT_LOADER_DOTS, 10);
             kit_shimmer(ui, TR(chat_thinking));
         }
         return;
@@ -1838,7 +1839,7 @@ static void compact_item(cui_ctx *ui, const ui_item *it) {
     }
     cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER, .pad_y = 4) {
         cui_box(ui, .width = CUI_FILL, .height = CUI_PX(1), .bg = ui_c(p->separator)) {}
-        if (running) kit_shimmer(ui, TR(chat_compacting));
+        if (running) { kit_loader(ui, KIT_LOADER_PULSE, 12); kit_shimmer(ui, TR(chat_compacting)); }
         else kit_text(ui, label, .small = true, .tone = it->status == CUI_TASK_FAILED ? KIT_TONE_ERROR : KIT_TONE_DIM, .nowrap = true);
         cui_box(ui, .width = CUI_FILL, .height = CUI_PX(1), .bg = ui_c(p->separator)) {}
     }
@@ -1982,25 +1983,30 @@ static void render_item(cui_ctx *ui, ui_thread *t, ui_item *it, bool last, bool 
 
 /* ---- the header's state: how the thread is doing, how full its context is ---- */
 
-typedef struct { char label[96]; int tone; bool pulse; } status_paint;   /* tone: KIT_TONE_* of the dot */
+typedef struct { char label[96]; int tone; bool pulse; int loader; } status_paint;   /* tone: KIT_TONE_* of the dot; pulse: a loader (KIT_LOADER_*) in its place */
+#define STATUS_LOADER 10.0f   /* the loader's height in the header */
 
 static void paint_status(cui_ctx *ui, cui_rect r, void *user) {
     const status_paint *s = user;
     const yc_palette *p = ui_pal();
     yc_color dot = s->tone == KIT_TONE_ACCENT ? p->accent : s->tone == KIT_TONE_WARNING ? p->warning : s->tone == KIT_TONE_ERROR ? p->error : p->text_dim;
-    if (s->pulse) dot = yc_alpha(dot, 0.45f + 0.55f * (0.5f + 0.5f * sinf((float)cui_time(ui) * 4.0f)));
-    cui_draw_circle(ui, (cui_vec2){ r.x + 4, r.y + r.h / 2 }, 3.5f, ui_c(dot));
-    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ r.x + 13, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, r.y, r.h) },
+    float tx = r.x + 13;
+    if (s->pulse) {   /* working: a loader where the dot is */
+        float lw = kit_loader_width(s->loader, STATUS_LOADER);
+        kit_paint_loader(ui, (cui_rect){ r.x, r.y + (r.h - STATUS_LOADER) / 2, lw, STATUS_LOADER }, s->loader, ui_c(dot), cui_time(ui));
+        tx = r.x + lw + 5;
+    } else cui_draw_circle(ui, (cui_vec2){ r.x + 4, r.y + r.h / 2 }, 3.5f, ui_c(dot));
+    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ tx, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, r.y, r.h) },
                   ui_c(s->tone == KIT_TONE_DIM ? p->text_dim : p->text_muted), s->label, -1);
 }
 
 /* running (with how long), starting, waiting for an answer, its background tasks, an error, or idle */
 static void header_status(cui_ctx *ui, ui_thread *t) {
-    status_paint s = { "", KIT_TONE_DIM, false };
+    status_paint s = { "", KIT_TONE_DIM, false, KIT_LOADER_DOTS };
     if (t->pending > 0) { yc_snprintf(s.label, sizeof s.label, "%s", TR(chat_status_waiting)); s.tone = KIT_TONE_WARNING; }
-    else if (t->status == TH_STARTING) { yc_snprintf(s.label, sizeof s.label, "%s", TR(chat_status_starting)); s.tone = KIT_TONE_ACCENT; s.pulse = true; }
+    else if (t->status == TH_STARTING) { yc_snprintf(s.label, sizeof s.label, "%s", TR(chat_status_starting)); s.tone = KIT_TONE_ACCENT; s.pulse = true; s.loader = KIT_LOADER_ORBIT; }
     else if (t->nitems && t->items[t->nitems - 1].kind == IT_COMPACT && t->items[t->nitems - 1].status == CUI_TASK_RUNNING) {
-        yc_snprintf(s.label, sizeof s.label, "%s", TR(chat_status_compacting)); s.tone = KIT_TONE_ACCENT; s.pulse = true;
+        yc_snprintf(s.label, sizeof s.label, "%s", TR(chat_status_compacting)); s.tone = KIT_TONE_ACCENT; s.pulse = true; s.loader = KIT_LOADER_PULSE;
     }
     else if (t->status == TH_RUNNING) {
         int secs = t->started > 0 ? (int)(yc_now() - t->started) : 0;   /* started is on yc_now's clock (model.c) */
@@ -2015,12 +2021,11 @@ static void header_status(cui_ctx *ui, ui_thread *t) {
     else if (t->status == TH_ERROR) { yc_snprintf(s.label, sizeof s.label, "%s", t->parent ? TR(chat_agent_failed) : TR(chat_status_error)); s.tone = KIT_TONE_ERROR; }
     else if (t->parent) yc_snprintf(s.label, sizeof s.label, "%s", TR(chat_agent_finished));   /* a sub-agent's conversation: it is over */
     else if (t->agents_running > 0) {   /* its turn over, sub-agents still working in the background (G11): not idle */
-        TRF(s.label, sizeof s.label, chat_agents_running, TN("n", t->agents_running)); s.tone = KIT_TONE_ACCENT; s.pulse = true;
+        TRF(s.label, sizeof s.label, chat_agents_running, TN("n", t->agents_running)); s.tone = KIT_TONE_ACCENT; s.pulse = true; s.loader = KIT_LOADER_BARS;
     }
     else if (t->nbg > 0) { TRF(s.label, sizeof s.label, chat_background, TN("n", t->nbg)); s.tone = KIT_TONE_ACCENT; }
     else yc_snprintf(s.label, sizeof s.label, "%s", TR(chat_status_idle));
-    if (s.pulse) cui_request_wakeup(ui, 0.05f);
-    float w = 13 + cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, s.label, -1).width;
+    float w = (s.pulse ? kit_loader_width(s.loader, STATUS_LOADER) + 5 : 13) + cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, s.label, -1).width;
     bool listed = t->nagents || t->nbg;   /* clicked: the list over the composer opens */
     if (ui_painted(ui, "h-status", CUI_PX(ceilf(w)), CUI_PX(UI_BUTTON), paint_status, &s, sizeof s).clicked && listed) t->tray_open = !t->tray_open;
     if (listed && ui_hovering(ui, "h-status")) cui_set_cursor(ui, CUI_CURSOR_HAND);
@@ -2472,7 +2477,8 @@ static void items(cui_ctx *ui, ui_thread *t) {
     bool moving = end && (((end->kind == IT_TOOL || end->kind == IT_COMPACT) && (end->status == CUI_TASK_RUNNING || end->status == CUI_TASK_PENDING)) ||
                           end->kind == IT_THOUGHT || end->kind == IT_TEXT || (end->kind == IT_PERMISSION && t->ask_seq));
     if (running && !moving)
-        cui_row(ui, .width = CUI_FILL, .height = CUI_PX(UI_TREE_ROW), .align = CUI_ALIGN_CENTER, .pad_left = 20) {
+        cui_row(ui, .width = CUI_FILL, .height = CUI_PX(UI_TREE_ROW), .align = CUI_ALIGN_CENTER, .pad_left = 20, .gap = 8) {
+            kit_loader(ui, t->status == TH_STARTING ? KIT_LOADER_ORBIT : KIT_LOADER_DOTS, 10);
             kit_shimmer(ui, t->status == TH_STARTING ? TR(chat_starting) : TR(chat_thinking));
         }
 }

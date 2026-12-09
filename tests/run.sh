@@ -1185,10 +1185,11 @@ if grep -q "selftest: compact local=1 claude=1 codex=1 skill=1 window=1" <<<"$ou
 then echo "ok    compaction lines, a local command's answer, a Codex skill"
 else echo "FAIL  compaction lines, a local command's answer, a Codex skill"; grep "selftest: compact\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # messages while a turn runs (mock_acp "steady": 3 s): queued (the ACP agent cannot steer, so a steer is queued too),
-# one removed, the other sent by itself after the turn; after a stop the queue is held until "go on". Shots queue, queue-held
+# one removed, the other sent by itself after the turn; after a stop the queue is held until "go on"; the composer's running
+# glow fades in while it runs. Shots queue (the glow on), queue-held
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_QUEUE=1 "$BIN" 2>&1)
-if grep -q "selftest: queue queued=1 rows=2 removed=1 auto=1 held=1 resumed=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+if grep -q "selftest: queue queued=1 rows=2 removed=1 auto=1 held=1 resumed=1 glow=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    queued messages: sent after the turn, held after a stop"
 else echo "FAIL  queued messages: sent after the turn, held after a stop"; grep "selftest: queue \|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # a message steered into a running turn (mock_claude: written while it runs, read by that turn; mock_codex: turn/steer):
@@ -1486,7 +1487,7 @@ fresh
 run "socket: a first turn" YCODE_LINK=socket YCODE_CORE_LINGER=0
 grep -q "no core process" <<<"$LAST" && { echo "FAIL  socket: it ran in process"; fail=1; }
 sock "terminal attach" TERMATTACH "selftest: termattach before=1 quiet=1 replayed=1"
-sock "queued messages" QUEUE "selftest: queue queued=1 rows=2 removed=1 auto=1 held=1 resumed=1"
+sock "queued messages" QUEUE "selftest: queue queued=1 rows=2 removed=1 auto=1 held=1 resumed=1 glow=1"
 sock "a core ended under the window: its tabs not doubled" RELINK "selftest: relink same=1 reconnected=1" YCODE_SELFTEST_FILE=README.md
 sock "a pasted picture" PASTE "selftest: paste kept=1 attached=1 sent=1 thumb=1 preview=1 token=1 label=1"
 sock "thread marks" MARKS "selftest: marks pinned=1 archived=1 undone=1 snoozed=1 back=1 found=1 none=1"

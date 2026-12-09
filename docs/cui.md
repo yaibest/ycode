@@ -57,3 +57,5 @@
 - `cui_text_opts.break_anywhere`（kit 的 `kit_text(.anywhere = true)`）：换行的文字里比一行还长的词在行尾断开，最小宽度不再是最长的词（CSS 的 `overflow-wrap: anywhere`），命令、路径、URL 用（2026-12-03）。
 - `cui_scroll_hold(ui, key, on)`：在时内容高度只增不减（缩掉的留成末尾的空白），但只保留一会儿：短了超过 3 s（`CUI_HOLD_SECONDS`）即使还开着也收掉；关掉后约 0.1 s 收掉，换 key 立刻清掉；markdown 新视图第一次排版用外面最近一个排过版的盒子的内宽（2026-12-03）。
 - `cui_strings.month_year` / `.prev_month` / `.next_month`（2026-12-09）：日历标题的格式（`%M` 月名、`%Y` 年，中文“%Y年%M”）和翻月按钮的提示。ycode 经 `kit_date_strings` 按界面语言设整张表（`common.ftl` 的 `cal-*`），用 CUI 日历的地方都先调它。
+- `cui_canvas_opts.no_input`：只画不接输入的画布，鼠标落到下面的部件；放在 `CUI_STACK` 里另一个部件后面，就能画在它上面而不挡点击（输入框的流光边框，2026-12-09）。
+- `cui_draw_polyline_colors`：每个点一个颜色、沿线段混合的折线，一笔画成，渐变线没有接缝（2026-12-09）。
