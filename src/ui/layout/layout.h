@@ -24,8 +24,8 @@ typedef struct ui_layout {
     bool term_in_panel;           /* the terminals are a tab of the panel, unless PREF_TERM_PLACE puts them at the
                                    * bottom (C); else always at the bottom (A) */
     bool sidebar_bar;             /* the sidebar has its own top bar (the view switch, back and forward): A, the workbench */
-    bool project_list;            /* the sidebar's project button, its menu listing the projects (A); the workbench has
-                                   * none (its Dock switches and adds projects) */
+    bool project_list;            /* the sidebar's project button opens a menu listing the projects (A); the workbench's
+                                   * is its name alone (its Dock switches and adds projects) */
     bool launcher;                /* the panel with nothing in it shows the launcher (C) */
     bool threads_flat;            /* the thread list is the current project's rows alone: no search (its "N more" popover
                                    * has one), no project header, as many rows as its height fits (the workbench) */

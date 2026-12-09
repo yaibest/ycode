@@ -19,7 +19,7 @@ static ui_project *current_project(void) { return model_current_project(); }
 typedef struct {
     char name[128], initials[8];
     int color;
-    bool hovered, open, have;
+    bool hovered, open, have, menu;   /* menu: a chevron (A); the workbench's is a label */
 } project_paint;
 
 static void paint_project(cui_ctx *ui, cui_rect r, void *user) {
@@ -37,7 +37,7 @@ static void paint_project(cui_ctx *ui, cui_rect r, void *user) {
     }
     cui_text_metrics m = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT, b->name, -1);
     cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, (cui_vec2){ x, cy - m.height / 2 }, ui_c(b->have ? p->text : p->text_muted), b->name, -1);
-    ui_icon_chevron(ui, x + m.width + 9, cy, 6.5f, 1.57079633f, ui_c(p->text_muted));
+    if (b->menu) ui_icon_chevron(ui, x + m.width + 9, cy, 6.5f, 1.57079633f, ui_c(p->text_muted));
 }
 
 static bool test_project_menu;   /* self test: open the menu as a click on the button would */
@@ -71,6 +71,7 @@ static void project_items(cui_ctx *ui, ui_project *cur) {
 static void project_button(cui_ctx *ui, ui_project *cur) {
     project_paint b;
     memset(&b, 0, sizeof b);
+    b.menu = ui_lay()->project_list;   /* the workbench: its name only, no menu (the Dock switches and adds projects) */
     b.have = cur != NULL;
     yc_snprintf(b.name, sizeof b.name, "%s", cur ? cur->name : TR(sidebar_no_project));
     if (cur) {
@@ -80,10 +81,11 @@ static void project_button(cui_ctx *ui, ui_project *cur) {
         if (!n) b.initials[0] = '#';
         b.color = ui_badge_color(cur);
     }
-    b.hovered = ui_hovering(ui, "project");
-    b.open = cui_popover_is_open(ui, "project-menu");
-    float w = (b.have ? 34 : 8) + cui_measure_text(ui, CUI_FONT_BODY, UI_FONT, b.name, -1).width + 18;
+    b.hovered = b.menu && ui_hovering(ui, "project");
+    b.open = b.menu && cui_popover_is_open(ui, "project-menu");
+    float w = (b.have ? 34 : 8) + cui_measure_text(ui, CUI_FONT_BODY, UI_FONT, b.name, -1).width + (b.menu ? 18 : 6);
     cui_canvas_result r = ui_painted(ui, "project", CUI_PX(w), CUI_PX(UI_BUTTON_SMALL), paint_project, &b, sizeof b);
+    if (!b.menu) return;
     if (r.clicked || test_project_menu) cui_popover_toggle(ui, "project-menu");
     test_project_menu = false;
     kit_menu(ui, "project-menu", .placement = CUI_PLACE_BOTTOM_START, .width = 260) { project_items(ui, cur); }
@@ -122,7 +124,7 @@ int ui_badge_color(const ui_project *pr) {
 void ui_aside_context(cui_ctx *ui) {   /* A's sidebar's first row: the project button, the view's tools */
     ui_project *cur = current_project();
     cui_row(ui, .width = CUI_FILL, .height = CUI_PX(UI_SIDEBAR_HEADER), .align = CUI_ALIGN_CENTER, .pad_left = 8, .pad_right = 8, .gap = UI_BUTTON_GAP) {
-        if (ui_lay()->project_list) project_button(ui, cur);   /* (the workbench: none, its Dock has the projects) */
+        project_button(ui, cur);
         cui_box(ui, .width = CUI_FILL) {}
         int64_t t = model_current_root();   /* the views' folder: the selected thread's, else the project's */
         if (M.sidebar_view == VIEW_FILES) {

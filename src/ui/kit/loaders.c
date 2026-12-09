@@ -108,18 +108,35 @@ void kit_loader_ex(cui_ctx *ui, int style, float size, const kit_loader_opts *o)
 
 #define GLOW_SPEED 140.0f       /* points a second round the box (CUI's spotlight beam's) */
 #define GLOW_REACH 70.0f        /* the lit stretch fades out this far from the light */
+#define GLOW_HUE_S 12.0         /* seconds its color takes round the hues */
 
 typedef struct { float k, radius; } glow_paint;
 
 static int glow_full;   /* self test: frames the glow was drawn at full strength */
 int kit_glow_test_full(void) { return glow_full; }
 
+/* hue (0..1, wrapping), saturation and value to a color */
+static yc_color hsv(float h, float s, float v) {
+    h = (h - floorf(h)) * 6.0f;
+    int i = (int)h;
+    float f = h - (float)i, p = v * (1 - s), q = v * (1 - s * f), u = v * (1 - s * (1 - f));
+    switch (i % 6) {
+    case 0: return (yc_color){ v, u, p, 1 };
+    case 1: return (yc_color){ q, v, p, 1 };
+    case 2: return (yc_color){ p, v, u, 1 };
+    case 3: return (yc_color){ p, q, v, 1 };
+    case 4: return (yc_color){ u, p, v, 1 };
+    default: return (yc_color){ v, p, q, 1 };
+    }
+}
+
 void kit_glow_paint(cui_ctx *ui, cui_rect r, float radius, const kit_glow_look *g) {
     if (g->k <= 0.004f || r.w < 4 || r.h < 4) return;
     /* CUI's spotlight beam: the border lit near a point going slowly round it, fading out within reach, crisp (no
-     * halo), in the text's color (as CUI's under the neutral accent) */
-    cui_color c = ui_c(ui_pal()->text);
-    c.a = (uint8_t)(c.a * g->k);
+     * halo); its color going round the hues as it runs (GLOW_HUE_S a turn), softer on a dark ground, deeper on a light */
+    bool dark = ui_pal()->dark;
+    cui_color c = ui_c(hsv((float)(g->t / GLOW_HUE_S), dark ? 0.6f : 0.8f, dark ? 1.0f : 0.85f));
+    c.a = (uint8_t)(255 * g->k);
     float speed = g->speed > 0 ? g->speed : GLOW_SPEED, reach = g->reach > 0 ? g->reach : GLOW_REACH;
     cui_draw_border_beam(ui, r, CUI_CORNERS(radius), (float)g->t * speed, reach, c);
 }

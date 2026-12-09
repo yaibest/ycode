@@ -74,7 +74,7 @@ void kit_tile_paint(cui_ctx *ui, const kit_tile *t, cui_rect r) {
     if (t->active) cui_draw_rect_border(ui, around, CUI_CORNERS(rad + o), (cui_color){ 0 }, ui_c(p->text), d >= 30 ? 1.5f : 1.2f);
     if (t->state == TILE_RUNNING) {
         float k = t->fx == TILE_FX_RING_IN ? t->fx_t : 1;
-        kit_glow_paint(ui, around, rad + o, &(kit_glow_look){ .k = k, .speed = 30.0f, .reach = 16.0f, .t = t->clock });
+        kit_glow_paint(ui, around, rad + o, &(kit_glow_look){ .k = k, .speed = 40.0f, .reach = 30.0f, .t = t->clock });
     }
     if (t->has_picture) cui_draw_image(ui, t->picture, box, (cui_rect){ 0, 0, 1, 1 }, CUI_CORNERS(rad), (cui_color){ 255, 255, 255, 255 });
     else cui_draw_rect(ui, box, CUI_CORNERS(rad), ui_c(bc->bg));
