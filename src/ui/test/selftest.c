@@ -8369,6 +8369,105 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.0;
             break;
         }
+        if (getenv("YCODE_SELFTEST_DOCK") && yc_now() - S.step_t > 0.8) {
+            /* batch 14 D4 (docs/design/product/project-dock.md): 60 projects; the workbench's rail (auto, the sidebar shown):
+             * only the tiles in view prepared (shot dock-rail); resting on a tile, its card (dock-rail-card); the first
+             * tile dragged two rows down: the projects' order in the core; C: no rail; A: none until turned on, then the
+             * rail (dock-rail-a). The projects removed after */
+            static int phase, made, rail, virt, card, moved, c_none, a_off, a_on;
+            static int64_t dragged;
+            static double at;
+            static float gx, gy;
+            const char *dir = getenv("YCODE_SELFTEST_DOCK");
+            cui_rect tiles = cui_get_rect(ui, cui_make_id(ui, "dock-rail-tiles"));
+            if (!t) break;
+            if (phase == 0) {
+                for (int i = 0; i < 60; i++) {
+                    char p[1100];
+                    yc_snprintf(p, sizeof p, "%s/dock-%02d", dir, i);
+                    yc_mkdirs(p);
+                    ui_cmd(CMD_ADD_PROJECT, 0, 0, p, NULL, 0, 0);   /* trusted by the test: no dialog */
+                }
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if (STILL_WAITING(M.nprojects < 61, at, 30)) break;
+                made = 1;
+                ui_pref_set(PREF_LAYOUT, LAYOUT_BENCH);
+                ui_pref_set(PREF_DOCK_BENCH, 0);   /* the side (auto would pick the bottom under 1000: the sidebar floats) */
+                M.sidebar_shown = true;
+                phase = 2; S.step_t = yc_now() - 0.0; break;
+            }
+            if (phase == 2) {
+                rail = ui_dock_mode(ui) == UI_DOCK_RAIL && ui_dock_test_rail(ui) > 0;
+                int drawn = ui_dock_test_rail(ui);
+                virt = drawn > 0 && drawn < 60;
+                if (!virt) fprintf(stderr, "selftest: dock drawn=%d\n", drawn);
+                shot("dock-rail");
+                phase = 3; break;
+            }
+            if (phase == 3) {   /* rest on the second tile */
+                cui_input_mouse_move(ui, tiles.x + tiles.w / 2, tiles.y + 46 * 1.5f);
+                at = yc_now(); phase = 4; break;
+            }
+            if (phase == 4) {
+                cui_input_mouse_move(ui, tiles.x + tiles.w / 2, tiles.y + 46 * 1.5f);   /* (held there: a frame each step) */
+                if (STILL_WAITING(!ui_dock_test_card(), at, 5)) break;
+                card = ui_dock_test_card();
+                if (!card) fprintf(stderr, "selftest: dock card hovering=%d tiles=%.0f,%.0f %.0fx%.0f\n", ui_hovering(ui, "dock-rail-tiles"), tiles.x, tiles.y, tiles.w, tiles.h);
+                shot("dock-rail-card");
+                phase = 5; break;
+            }
+            if (phase == 5) {   /* the first tile pressed, carried two rows down in steps, let go */
+                int first = -1;
+                for (int i = 0; i < M.nprojects && first < 0; i++) if (!M.projects[i].bot) first = i;
+                dragged = first >= 0 ? M.projects[first].id : 0;
+                gx = tiles.x + tiles.w / 2; gy = tiles.y + 23;
+                cui_input_mouse_move(ui, gx, gy);
+                phase = 6; S.step_t = yc_now() - 0.7; break;
+            }
+            if (phase == 6) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); phase = 7; S.step_t = yc_now() - 0.7; break; }
+            if (phase >= 7 && phase < 12) { gy += 2 * 46 / 5.0f; cui_input_mouse_move(ui, gx, gy); phase++; S.step_t = yc_now() - 0.7; break; }
+            if (phase == 12) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false); at = yc_now(); phase = 13; break; }
+            if (phase == 13) {
+                int k = 0, where = -1;
+                for (int i = 0; i < M.nprojects; i++) if (!M.projects[i].bot) { if (M.projects[i].id == dragged) where = k; k++; }
+                if (STILL_WAITING(where != 2, at, 10)) break;
+                moved = 1;
+                cui_input_mouse_move(ui, 2, 2);
+                ui_pref_set(PREF_LAYOUT, LAYOUT_THREAD);
+                phase = 14; break;
+            }
+            if (phase == 14) {
+                c_none = ui_dock_mode(ui) == UI_DOCK_NONE && ui_dock_test_rail(ui) == 0;
+                if (!c_none) fprintf(stderr, "selftest: dock c mode=%d tiles.w=%.0f\n", ui_dock_mode(ui), tiles.w);
+                ui_pref_set(PREF_LAYOUT, LAYOUT_IDE);
+                ui_pref_set(PREF_DOCK_IDE, 0);
+                at = yc_now(); phase = 15; break;
+            }
+            if (phase == 15) {   /* (its column closing: the fold's frames, as many as the hidden window draws) */
+                if (STILL_WAITING(ui_dock_test_rail(ui) != 0, at, 10)) break;
+                a_off = ui_dock_mode(ui) == UI_DOCK_NONE && ui_dock_test_rail(ui) == 0;
+                if (!a_off) fprintf(stderr, "selftest: dock a mode=%d drawn=%d width=%.1f pref=%d layout=%d\n", ui_dock_mode(ui), ui_dock_test_rail(ui), ui_dock_rail_width(ui), ui_pref(PREF_DOCK_IDE), ui_pref(PREF_LAYOUT));
+                ui_pref_set(PREF_DOCK_IDE, 1);   /* the side */
+                phase = 16; break;
+            }
+            if (phase == 16) {
+                a_on = ui_dock_mode(ui) == UI_DOCK_RAIL && ui_dock_test_rail(ui) > 0;
+                shot("dock-rail-a");
+                phase = 17; break;
+            }
+            if (phase == 17) {
+                ui_pref_set(PREF_DOCK_IDE, 0);
+                for (int i = 0; i < M.nprojects; i++)
+                    if (M.projects[i].path && strstr(M.projects[i].path, "/dock-")) ui_cmd(CMD_REMOVE_PROJECT, M.projects[i].id, 0, NULL, NULL, 0, 0);
+                fprintf(stderr, "selftest: dock made=%d rail=%d virt=%d card=%d moved=%d c_none=%d a_off=%d a_on=%d\n",
+                        made, rail, virt, card, moved, c_none, a_off, a_on);
+                clear_env("YCODE_SELFTEST_DOCK");
+            }
+            S.step_t = yc_now();
+            break;
+        }
         if (getenv("YCODE_SELFTEST_LAYOUTBENCH") && yc_now() - S.step_t > 1.5) {
             /* batch 14 B1, the workbench (docs/design/product/layout-bench.md): A's sidebar with its view switch, the page
              * alone (shot bench-page); a file opened from the tree: the editor beside the page (bench-file); its last tab

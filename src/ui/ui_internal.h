@@ -31,6 +31,7 @@
  *     usersyntax.c  the user's language files (RK_SYNTAXES): a language set built on a thread, swapped in between frames (Y4, Y5)
  *   views/        the parts of the window
  *     chrome.c    the window's frame (Winc's): the cards, top bars, view switch, status bar
+ *     dock.c      the project Dock (batch 14): the projects as tiles, a rail beside the sidebar or along the status bar
  *     sidebar.c   the sidebar: the project button, then the view (files, search, git), the threads panel at its foot
  *     threadpage.c  C's thread page: the conversation in the middle, the root's panel beside it (tabs, views, launcher)
  *     importview.c  "Import sessions": Claude Code's and Codex's own sessions (RK_IMPORTS), made threads
@@ -816,6 +817,15 @@ bool ui_chrome_test_status_wt(void);   /* self test: the status bar's branch sho
 void ui_composer_test_pick(ui_thread *t, const char *category, int k);   /* a config choice made as the composer would */                       /* the empty thread's line as last drawn */
 void ui_composer_test_pick_other(ui_thread *t, const char *agent, const char *model);   /* another agent's model, as its menu item */
 void ui_chat_test_toggle_group(int64_t thread);         /* the thread's last run opens or closes as a click would */
+/* views/dock.c (batch 14): the project Dock, the rail or the bottom one, as the layout's setting says */
+enum { UI_DOCK_NONE = 0, UI_DOCK_RAIL, UI_DOCK_BOTTOM };
+int ui_dock_mode(cui_ctx *ui);                       /* which this frame */
+void ui_dock_rail(cui_ctx *ui);                      /* the rail's column (nothing when it does not show) */
+float ui_dock_rail_width(cui_ctx *ui);               /* its width now (opening, closing: on the way) */
+void ui_dock_open(int64_t project);                  /* a tile clicked: its thread waiting longest, else as its row */
+int ui_dock_test_rail(cui_ctx *ui);                  /* self test: tiles prepared last frame, 0 when it was not built */
+bool ui_dock_test_card(void);                        /* self test: its hover card open, as the rail saw it */
+void ui_frame_row(cui_ctx *ui, cui_box *b);          /* chrome.c: the row of the rail and the sidebar's split */
 /* the window's parts the layouts' trees put together (ui/layout/presets.c, tree.h): chrome.c's frame */
 void ui_frame_sidebar_split(cui_ctx *ui, ui_split_opts *o);   /* the sidebar's card beside the main column */
 void ui_frame_sidebar_top(cui_ctx *ui);                       /* the sidebar's bar, or room under the title bar */

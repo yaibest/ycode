@@ -57,6 +57,8 @@ enum {
     PREF_TRAY_ICON,         /* app.trayIcon: the resident process's icon in the menu bar; off, the process stays (ui/tray/tray.c reads it) */
     PREF_TERM_TITLES,       /* terminal.programTitles: a program's title (OSC 0 / 2) names its terminal's tab; on */
     PREF_TERM_NOTIFY,       /* terminal.notifications: a program's notification (OSC 9 / 777) and bell shown (term.c); on */
+    PREF_DOCK_IDE,          /* dock.ide (batch 14): the project Dock in A: off, side (the rail), bottom, auto (UI_DOCK_*) */
+    PREF_DOCK_BENCH,        /* dock.workbench: in the workbench, always one: side, bottom, auto (UI_DOCK_* less one) */
     PREF_COUNT
 };
 

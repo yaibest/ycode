@@ -44,3 +44,6 @@ panel-drawer = Files, search and Git
 panel-toggle = Panel beside the conversation
 sidebar-new-bot = New bot…
 sidebar-bot-automations = Automations…
+dock-errors-count = { $n } failed
+dock-unseen-count = { $n } done, not seen
+dock-nothing = Nothing going on

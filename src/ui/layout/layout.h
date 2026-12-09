@@ -10,6 +10,8 @@
 
 struct cui_ctx;
 
+enum { UI_DOCK_NEVER = 0, UI_DOCK_OPTIONAL, UI_DOCK_ALWAYS };   /* ui_layout.dock */
+
 typedef struct ui_layout {
     int id;                       /* LAYOUT_* (settings.h) */
     bool thread_page;             /* a thread shows as the page beside a panel, not as a tab; the panel's tabs are files
@@ -26,6 +28,7 @@ typedef struct ui_layout {
     bool launcher;                /* the panel with nothing in it shows the launcher (C) */
     bool panel_auto;              /* the panel opens for a file or a diff opened, closes once its last tab is (the workbench) */
     float sidebar_floats_below;   /* a window narrower than this: the sidebar floats over the content (the workbench), 0 never */
+    int dock;                     /* the project Dock (views/dock.c): UI_DOCK_NEVER (C), _OPTIONAL (A), _ALWAYS (the workbench) */
     const ui_lnode *tree;         /* its geometry (tree.h): between the window's title bar and its status bar */
 } ui_layout;
 

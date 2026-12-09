@@ -44,3 +44,6 @@ panel-drawer = 文件、搜索和 Git
 panel-toggle = 对话旁边的面板
 sidebar-new-bot = 新建 bot…
 sidebar-bot-automations = 自动化…
+dock-errors-count = { $n } 个出错
+dock-unseen-count = { $n } 个完成未看
+dock-nothing = 没有在做的事

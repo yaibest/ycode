@@ -853,8 +853,13 @@ float ui_term_test_squeeze_span(void) { return ui_split_test_span("term-card"); 
 /* the sidebar's card beside the main column (ui/layout/split.c): laid out at its full width, revealed as it grows
  * (160 ms); the gap after it dragged for its width; the main column's width fixed, so content that asks for more
  * does not push the card past the window */
+void ui_frame_row(cui_ctx *ui, cui_box *b) {   /* the rail (when it shows) beside the sidebar's split */
+    (void)ui;
+    *b = (cui_box){ .dir = CUI_ROW, .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_STRETCH };
+}
+
 void ui_frame_sidebar_split(cui_ctx *ui, ui_split_opts *o) {
-    float vw = cui_viewport_size(ui).x;
+    float vw = cui_viewport_size(ui).x - ui_dock_rail_width(ui);   /* (the rail's column, beside it) */
     float sw = sidebar_clamp(M.sidebar_width > 0 ? M.sidebar_width : UI_PANEL_WIDTH, vw);
     float ks = kit_fold_progress(ui, "sidebar-shown", M.sidebar_shown);
     float card_w = sw - UI_MARGIN - UI_GAP / 2;

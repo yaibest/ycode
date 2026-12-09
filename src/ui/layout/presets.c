@@ -22,7 +22,9 @@ static const ui_lnode a_side = { "a-side", LN_SEQ, .kids = { &side_top, &a_conte
 static const ui_lnode a_main = { "a-main", LN_LEAF, .leaf = ui_ide_main };
 static const ui_lnode a_content = { "a-content", LN_SEQ, .kids = { &main_top, &a_main } };
 static const ui_lnode a_column = { "a-column", LN_SPLIT, .split = ui_frame_term_split, .kids = { &a_content, &terminal } };
-static const ui_lnode a_tree = { "a", LN_SPLIT, .split = ui_frame_sidebar_split, .kids = { &a_side, &a_column } };
+static const ui_lnode a_split = { "a-split", LN_SPLIT, .split = ui_frame_sidebar_split, .kids = { &a_side, &a_column } };
+static const ui_lnode rail = { "dock-rail", LN_LEAF, .leaf = ui_dock_rail };   /* the project Dock's rail, when it shows (dock.c) */
+static const ui_lnode a_tree = { "a", LN_BOX, .box = ui_frame_row, .kids = { &rail, &a_split } };
 
 /* ---- C: the sidebar (Bots, every project's threads), the page and its panel (the drawer, the tabs) ---- */
 
@@ -54,14 +56,15 @@ static const ui_lnode b_split = { "b-split", LN_SPLIT, .split = ui_cpage_split, 
 static const ui_lnode b_card = { "b-card", LN_BOX, .box = ui_cpage_card, .kids = { &b_split, &c_picker } };
 static const ui_lnode b_content = { "b-content", LN_SEQ, .kids = { &main_top, &b_card } };
 static const ui_lnode b_column = { "b-column", LN_SPLIT, .split = ui_frame_term_split, .kids = { &b_content, &terminal } };
-static const ui_lnode b_tree = { "bench", LN_SPLIT, .split = ui_frame_sidebar_split, .kids = { &a_side, &b_column } };
+static const ui_lnode b_side_split = { "bench-split", LN_SPLIT, .split = ui_frame_sidebar_split, .kids = { &a_side, &b_column } };
+static const ui_lnode b_tree = { "bench", LN_BOX, .box = ui_frame_row, .kids = { &rail, &b_side_split } };
 
 static const ui_layout layouts[] = {
-    [LAYOUT_IDE] = { .id = LAYOUT_IDE, .sidebar_bar = true, .project_list = true, .tree = &a_tree },
+    [LAYOUT_IDE] = { .id = LAYOUT_IDE, .sidebar_bar = true, .project_list = true, .dock = UI_DOCK_OPTIONAL, .tree = &a_tree },
     [LAYOUT_THREAD] = { .id = LAYOUT_THREAD, .thread_page = true, .scope_all = true, .views_in_panel = true, .threads_key_sidebar = true,
                         .own_bars = true, .term_in_panel = true, .launcher = true, .tree = &c_tree },
     [LAYOUT_BENCH] = { .id = LAYOUT_BENCH, .thread_page = true, .threads_key_sidebar = true, .own_bars = true, .term_in_panel = true,
-                       .sidebar_bar = true, .panel_auto = true, .sidebar_floats_below = 1000, .tree = &b_tree },
+                       .sidebar_bar = true, .panel_auto = true, .sidebar_floats_below = 1000, .dock = UI_DOCK_ALWAYS, .tree = &b_tree },
 };
 
 const ui_layout *ui_lay(void) {

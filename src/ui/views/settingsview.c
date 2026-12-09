@@ -68,6 +68,8 @@ static const row_def ROWS[] = {
     { SET_PAGE_APPEARANCE, TR_settings_group_theme, TR_settings_look_dark, TR_settings_look_dark_desc, -1, CTL_THEME_DARK },
     { SET_PAGE_APPEARANCE, TR_settings_group_theme, TR_settings_look_files, TR_settings_look_files_desc, -1, CTL_THEME_FILES },
     { SET_PAGE_APPEARANCE, TR_settings_group_layout, TR_settings_layout, TR_settings_layout_desc, PREF_LAYOUT, CTL_SEGMENTED },
+    { SET_PAGE_APPEARANCE, TR_settings_group_layout, TR_settings_dock, TR_settings_dock_ide_desc, PREF_DOCK_IDE, CTL_SEGMENTED },
+    { SET_PAGE_APPEARANCE, TR_settings_group_layout, TR_settings_dock, TR_settings_dock_bench_desc, PREF_DOCK_BENCH, CTL_SEGMENTED },
     { SET_PAGE_APPEARANCE, TR_settings_group_interface, TR_settings_animations, TR_settings_animations_desc, PREF_ANIMATIONS, CTL_SWITCH },
     { SET_PAGE_EDITOR, TR_settings_group_font, TR_settings_editor_font, TR_settings_editor_font_desc, PREF_CODE_FONT, CTL_FONT },
     { SET_PAGE_EDITOR, TR_settings_group_font, TR_settings_editor_size, -1, PREF_CODE_SIZE, CTL_STEPPER },
@@ -208,6 +210,17 @@ static int choice_labels(int pref, const char **out) {
         out[0] = TR(settings_term_place_panel);
         out[1] = TR(settings_term_place_bottom);
         return 2;
+    case PREF_DOCK_IDE:
+        out[0] = TR(settings_dock_off);
+        out[1] = TR(settings_dock_side);
+        out[2] = TR(settings_dock_bottom);
+        out[3] = TR(settings_dock_auto);
+        return 4;
+    case PREF_DOCK_BENCH:
+        out[0] = TR(settings_dock_side);
+        out[1] = TR(settings_dock_bottom);
+        out[2] = TR(settings_dock_auto);
+        return 3;
     case PREF_LAYOUT:
         out[0] = TR(settings_layout_ide);
         out[1] = TR(settings_layout_thread);
@@ -600,12 +613,18 @@ static void shell_row(cui_ctx *ui, const row_def *r) {
     if (kit_setting_end(ui)) ui_pref_set_text(PREF_TEXT_TERM_SHELL, NULL);
 }
 
+/* a row for another layout than the one in use (batch 14: each layout's Dock setting shows with it alone; C has none) */
+static bool row_hidden(int i) {
+    int p = ROWS[i].pref;
+    return (p == PREF_DOCK_IDE && ui_pref(PREF_LAYOUT) != LAYOUT_IDE) || (p == PREF_DOCK_BENCH && ui_pref(PREF_LAYOUT) != LAYOUT_BENCH);
+}
+
 /* the table's rows of `page`, a section for each run of one section title */
 static void table_rows(cui_ctx *ui, int page) {
     int section = -1;
     bool open = false;
     for (int i = 0; i < NROWS; i++) {
-        if (ROWS[i].page != page) continue;
+        if (ROWS[i].page != page || row_hidden(i)) continue;
         if (ROWS[i].section != section) {
             if (open) { kit_section_end(ui); cui_gap(ui, GROUP_GAP); }
             section = ROWS[i].section;
@@ -1077,7 +1096,7 @@ static void search_results(cui_ctx *ui, const char *q) {
         bool open = false;
         for (int k = 0; k < nav_pages(n); k++)
             for (int i = 0; i < NROWS; i++) {
-                if (ROWS[i].page != NAV[n].pages[k] || !row_matches(i, q)) continue;
+                if (ROWS[i].page != NAV[n].pages[k] || !row_matches(i, q) || row_hidden(i)) continue;
                 if (!open) { kit_section_begin(ui, yc_tr(NAV[n].title)); open = true; }
                 build_row(ui, i);
             }
