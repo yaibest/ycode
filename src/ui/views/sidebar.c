@@ -99,12 +99,20 @@ static int preferred_color(const char *path) {
 }
 
 int ui_badge_color(const ui_project *pr) {
+    /* the first ones by id (the order they were added in), not by their place in the list: moving a project
+     * (batch 14, CMD_PROJECT_MOVE) does not change another's color */
     bool taken[YC_BADGE_COLORS] = { false };
-    for (int i = 0; i < M.nprojects && i < YC_BADGE_COLORS; i++) {
-        int c = preferred_color(M.projects[i].path ? M.projects[i].path : "");
+    int64_t after = 0;
+    for (int n = 0; n < YC_BADGE_COLORS; n++) {
+        const ui_project *next = NULL;   /* the lowest id above the last one */
+        for (int i = 0; i < M.nprojects; i++)
+            if (M.projects[i].id > after && (!next || M.projects[i].id < next->id)) next = &M.projects[i];
+        if (!next) break;
+        after = next->id;
+        int c = preferred_color(next->path ? next->path : "");
         for (int k = 0; k < YC_BADGE_COLORS && taken[c]; k++) c = (c + 1) % YC_BADGE_COLORS;
         taken[c] = true;
-        if (&M.projects[i] == pr) return c;
+        if (next == pr) return c;
     }
     return preferred_color(pr && pr->path ? pr->path : "");
 }

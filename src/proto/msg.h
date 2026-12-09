@@ -20,7 +20,7 @@
 /* core -> UI */
 enum {
     EV_NONE = 0,
-    EV_PROJECT,        /* project, s1 name, s2 path, i1 its folder's root (the key of its resources) */
+    EV_PROJECT,        /* project, s1 name, s2 path, i1 its folder's root (the key of its resources), i3 its place among the projects (CMD_PROJECT_MOVE) */
     EV_PROJECT_GONE,   /* project */
     EV_THREAD,         /* thread, project, s1 title, s2 agent id, i1 status, s3 branch, s4 worktree path, i2 last saved (Unix seconds as a uint32: to 2106),
                           i3 its folder's root: threads on one folder share its resources; ver its parent thread, seq the parent's
@@ -105,6 +105,13 @@ enum {
                           work going when one went (threads running, waiting, terminals busy) */
     EV_QUOTA_TEST,     /* batch 13 step 5: CMD_QUOTA_TEST's answer, to the client that asked: seq its, i1 1 an answer (s1 its quota
                           JSON, RK_QUOTA's shape), 0 not (s1 why: a kind as RK_QUOTA's error, s2 the provider's own words) */
+    EV_PROJECT_SUMMARY,   /* batch 14 D1 (docs/design/product/project-dock.md): project, what its threads are at, counted by the core:
+                          i1 running (a turn, a background task), i2 permission requests and questions waiting, i3 turns waiting for
+                          review, seq threads stopped on an error, base threads whose last turn the person has not seen (a sub-agent's
+                          and a driven thread's not counted); ver up by one each time one of them changes; blob the threads waiting
+                          and stopped on an error, oldest waiting first, at most YC_DOCK_ASKS, a line each "thread \t w|e \t title"
+                          (the title cut at YC_DOCK_TITLE bytes); sent when they change (once a turn of the core's loop at most),
+                          and for each project at start */
     EV_KINDS           /* not a kind: the count, for proto/route.c's table */
 };
 
@@ -248,6 +255,8 @@ enum {
                               at most every YC_QUOTA_MANUAL seconds a profile) */
     CMD_QUOTA_TEST,        /* batch 13 step 5: the provider dialog's "Test": seq the client's, s1 the profile as edited, JSON {id (its stored key
                               and credential when not given), url, key, quota {...}, quota_cred} asked once, nothing saved; EV_QUOTA_TEST */
+    CMD_THREAD_SEEN,       /* batch 14 D1: thread, i1 the turn the person has seen the end of (its project's EV_PROJECT_SUMMARY) */
+    CMD_PROJECT_MOVE,      /* batch 14 D1: project, ver the project it goes before (0 the end): the projects' order (EV_PROJECT i3) */
     /* new kinds go at the end (both enums): a core and a client of different builds number them the same (YC_PROTO_VERSION) */
 };
 
@@ -305,6 +314,8 @@ enum { YC_WT_RETRY = 1, YC_WT_IN_PROJECT = 2, YC_WT_RECREATE = 3, YC_WT_APPLY = 
  * otherwise, gone with the agent's process (stopped, rewound, switched, quit, crashed) */
 enum { YC_BG_END_LEFT, YC_BG_END_DONE, YC_BG_END_FAILED, YC_BG_END_TIMEOUT, YC_BG_END_STOPPED, YC_BG_END_AGENT, YC_BG_END_KILLED,
        YC_BG_END_GONE };
+#define YC_DOCK_ASKS 5      /* EV_PROJECT_SUMMARY's threads waiting or stopped on an error, listed; past them, counted only */
+#define YC_DOCK_TITLE 80    /* ...their titles cut at this many bytes (whole characters) */
 #define YC_SUBAGENTS 16     /* EV_SUMMARY's sub-agents of a turn; past them, not listed (their rows are still there) */
 #define YC_ASK_DETAIL 400   /* EV_SUMMARY s3: the rest of a long command is cut (the thread has it whole) */
 /* A request that asks questions (Claude's AskUserQuestion, Codex's request_user_input): its detail is

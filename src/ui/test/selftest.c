@@ -8334,6 +8334,84 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.0;
             break;
         }
+        if (getenv("YCODE_SELFTEST_PROJSUM") && yc_now() - S.step_t > 1.0) {
+            /* batch 14 D1: EV_PROJECT_SUMMARY: come at start; a request waiting counted and listed; the turn's changes to
+             * review and its end not seen (the window looking elsewhere); seen once looked at (CMD_THREAD_SEEN); a second
+             * project moved first and back (CMD_PROJECT_MOVE) */
+            static int phase, arrived, waiting, listed, review, unseen, seen, moved, back;
+            static int64_t th, p1, p2;
+            static double at;
+            const char *dir = getenv("YCODE_SELFTEST_PROJSUM");
+            if (!t) break;
+            ui_project *pr = model_project(p1 ? p1 : t->project);
+            ui_thread *w = model_thread(th);
+            if (phase == 0) {
+                th = t->id; p1 = t->project;
+                ui_select_thread(th);
+                ui_seen_test(0);
+                arrived = pr && pr->sum_ver > 0;
+                if (pr && pr->path) {   /* the turn writes it again: a change to review */
+                    char f[1100];
+                    yc_snprintf(f, sizeof f, "%s/mock-output.txt", pr->path);
+                    remove(f);
+                }
+                ui_cmd(CMD_PROMPT, 0, th, "tools, then the file", NULL, 0, 0);
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {   /* the request: counted and listed */
+                if (STILL_WAITING(!pr || pr->sum_waiting == 0, at, 30)) break;
+                waiting = pr->sum_waiting >= 1;
+                char want[40];
+                yc_snprintf(want, sizeof want, "%lld\tw\t", (long long)th);
+                listed = pr->sum_list && !strncmp(pr->sum_list, want, strlen(want));
+                if (w) {
+                    ui_ask_option o[UI_ASK_OPTIONS];
+                    int n = ui_ask_options(w, o, UI_ASK_OPTIONS);
+                    for (int k = 0; k < n; k++) if (o[k].role == UI_ASK_ALLOW) { ui_ask_answer(w, o[k].id); break; }
+                }
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {   /* the turn over, looked at from elsewhere: its changes to review, its end not seen */
+                if (STILL_WAITING(!pr || !w || ui_thread_busy(w) || pr->sum_waiting || pr->sum_unseen == 0 || pr->sum_review == 0, at, 60)) break;   /* (its review comes after its end: the checkpoint) */
+                review = pr->sum_review >= 1;
+                unseen = pr->sum_unseen >= 1;
+                ui_seen_test(1);
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {   /* looked at */
+                if (STILL_WAITING(pr->sum_unseen != 0, at, 10)) break;
+                seen = 1;
+                ui_seen_test(-1);
+                if (!dir) { phase = 9; break; }
+                ui_cmd(CMD_ADD_PROJECT, 0, 0, dir, NULL, 0, 0);   /* trusted by the test: no dialog */
+                at = yc_now(); phase = 4; break;
+            }
+            if (phase == 4) {   /* the second one: moved before the first */
+                for (int i = 0; i < M.nprojects && !p2; i++) if (M.projects[i].id != p1 && !M.projects[i].bot) p2 = M.projects[i].id;
+                if (STILL_WAITING(!p2, at, 10)) break;
+                yc_msg *m = yc_msg_new(CMD_PROJECT_MOVE); m->project = p2; m->ver = (uint64_t)p1; yc_core_send(m);
+                at = yc_now(); phase = 5; break;
+            }
+            if (phase == 5) {
+                int i1 = -1, i2 = -1;
+                for (int i = 0; i < M.nprojects; i++) { if (M.projects[i].id == p1) i1 = i; if (M.projects[i].id == p2) i2 = i; }
+                if (STILL_WAITING(!(i2 >= 0 && i1 >= 0 && i2 < i1), at, 10)) break;
+                moved = 1;
+                yc_msg *m = yc_msg_new(CMD_PROJECT_MOVE); m->project = p2; m->ver = 0; yc_core_send(m);   /* to the end */
+                at = yc_now(); phase = 6; break;
+            }
+            if (phase == 6) {
+                if (STILL_WAITING(!(M.nprojects && M.projects[M.nprojects - 1].id == p2), at, 10)) break;
+                back = 1;
+                ui_cmd(CMD_REMOVE_PROJECT, p2, 0, NULL, NULL, 0, 0);
+                phase = 9; break;
+            }
+            fprintf(stderr, "selftest: projsum arrived=%d waiting=%d listed=%d review=%d unseen=%d seen=%d moved=%d back=%d\n",
+                    arrived, waiting, listed, review, unseen, seen, moved, back);
+            clear_env("YCODE_SELFTEST_PROJSUM");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_LAYOUTSHOTS") && yc_now() - S.step_t > 1.5) {
             /* batch 14 L0: the window's frame in A and C at rest, animations off, for tools/shot-diff.sh to compare
              * byte for byte before and after the layout refactor (docs/plans/14-layout-dock.md); no terminal (the

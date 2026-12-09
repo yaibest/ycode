@@ -345,7 +345,23 @@ static void migrate(void) {
         "ALTER TABLE threads ADD COLUMN taken INTEGER NOT NULL DEFAULT 0",
         "PRAGMA user_version = 31",
     };
-    if (user_version() < 31) migrate_to(31, to31, sizeof to31 / sizeof to31[0]);
+    if (user_version() < 31 && !migrate_to(31, to31, sizeof to31 / sizeof to31[0])) return;
+    /* 32 (batch 14 D1): the last turn the person saw of a thread (CMD_THREAD_SEEN); the turns there are now count as seen */
+    static const char *const to32[] = {
+        "ALTER TABLE threads ADD COLUMN seen_turn INTEGER NOT NULL DEFAULT 0",
+        "UPDATE threads SET seen_turn = turns",
+        "PRAGMA user_version = 32",
+    };
+    if (user_version() < 32 && !migrate_to(32, to32, sizeof to32 / sizeof to32[0])) return;
+    /* 33 (batch 14 D1, D6): the projects' order (the thread list's, the Dock's; CMD_PROJECT_MOVE), their order until now
+     * kept; the icon the person chose (a file in the data folder's icons/), "-" its initials, NULL found in the folder */
+    static const char *const to33[] = {
+        "ALTER TABLE projects ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0",
+        "UPDATE projects SET sort_order = id",
+        "ALTER TABLE projects ADD COLUMN icon TEXT",
+        "PRAGMA user_version = 33",
+    };
+    if (user_version() < 33) migrate_to(33, to33, sizeof to33 / sizeof to33[0]);
 }
 
 /* C7: a deleted thread's items, YC_PURGE_ROWS at a time (a small write on the loop), then the thread itself (its
@@ -823,11 +839,14 @@ void yc_store_begin(void) { exec("BEGIN"); }
 void yc_store_commit(void) { exec("COMMIT"); }
 
 void yc_store_load(const yc_store_load_cb *cb, void *u) {
-    sqlite3_stmt *st = prep("SELECT id, name, path FROM projects WHERE deleted = 0 ORDER BY id");
-    while (st && sqlite3_step(st) == SQLITE_ROW) cb->project(u, sqlite3_column_int64(st, 0), col(st, 1), col(st, 2));
+    sqlite3_stmt *st = prep("SELECT id, name, path, sort_order, icon FROM projects WHERE deleted = 0 ORDER BY sort_order, id");
+    while (st && sqlite3_step(st) == SQLITE_ROW) {
+        yc_project_row p = { sqlite3_column_int64(st, 0), col(st, 1), col(st, 2), sqlite3_column_int(st, 3), col(st, 4) };
+        cb->project(u, &p);
+    }
     sqlite3_finalize(st);
     st = prep("SELECT id, project_id, title, agent_id, session_id, branch, worktree, updated, turns, items, last_seq, review, usage, parent, parent_seq, queue, pinned, archived, snooze_until, handoff, handoff_from, parked, want_config, worktree_id, refs_ns, agent_next, origin, resume_at, limit_until, limit_item, (SELECT base_oid FROM worktrees WHERE worktrees.id = threads.worktree_id),"
-              " (SELECT state FROM worktrees WHERE worktrees.id = threads.worktree_id), role, driven, config_now, turn_open, queue_held, report_quiet, driven_turns, cap_wait, spent, taken FROM threads WHERE deleted = 0"
+              " (SELECT state FROM worktrees WHERE worktrees.id = threads.worktree_id), role, driven, config_now, turn_open, queue_held, report_quiet, driven_turns, cap_wait, spent, taken, seen_turn FROM threads WHERE deleted = 0"
               " ORDER BY updated DESC, id DESC");
     while (st && sqlite3_step(st) == SQLITE_ROW) {
         yc_thread_row r = { sqlite3_column_int64(st, 0), sqlite3_column_int64(st, 1), sqlite3_column_int64(st, 7), col(st, 2), col(st, 3),
@@ -838,6 +857,7 @@ void yc_store_load(const yc_store_load_cb *cb, void *u) {
                             sqlite3_column_int64(st, 26), col(st, 27), sqlite3_column_int64(st, 28), sqlite3_column_int(st, 29), col(st, 32), sqlite3_column_int64(st, 33), col(st, 34),
                             sqlite3_column_int(st, 35), sqlite3_column_int(st, 36) != 0, sqlite3_column_int(st, 37) != 0, sqlite3_column_int(st, 38),
                             sqlite3_column_int(st, 39) != 0, col(st, 40), sqlite3_column_int(st, 41) };
+        r.seen_turn = sqlite3_column_int(st, 42);
         cb->thread(u, &r);
     }
     sqlite3_finalize(st);
@@ -929,7 +949,7 @@ int64_t yc_store_add_project(const char *name, const char *path) {
     sqlite3_stmt *mx = prep("SELECT COALESCE(MAX(id), 0) FROM projects");
     if (mx && sqlite3_step(mx) == SQLITE_ROW && sqlite3_column_int64(mx, 0) > high) high = sqlite3_column_int64(mx, 0);
     sqlite3_finalize(mx);
-    sqlite3_stmt *st = prep("INSERT INTO projects(id, name, path, created) VALUES(?, ?, ?, ?)");
+    sqlite3_stmt *st = prep("INSERT INTO projects(id, name, path, created, sort_order) VALUES(?, ?, ?, ?, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM projects))");
     sqlite3_bind_int64(st, 1, high + 1);
     bind_text(st, 2, name); bind_text(st, 3, path); sqlite3_bind_int64(st, 4, (sqlite3_int64)time(NULL));
     int rc = st ? sqlite3_step(st) : SQLITE_ERROR;
@@ -942,6 +962,30 @@ int64_t yc_store_add_project(const char *name, const char *path) {
     yc_snprintf(v, sizeof v, "%lld", (long long)(high + 1));
     yc_store_put_ui("project-id-high", v);
     return high + 1;
+}
+
+void yc_store_thread_seen(int64_t id, int turn) {
+    sqlite3_stmt *st = prep_kept("UPDATE threads SET seen_turn = ? WHERE id = ?");
+    sqlite3_bind_int(st, 1, turn); sqlite3_bind_int64(st, 2, id);
+    step_kept(st);
+}
+
+void yc_store_project_order(const int64_t *ids, int n) {
+    exec("BEGIN");
+    sqlite3_stmt *st = prep("UPDATE projects SET sort_order = ? WHERE id = ?");   /* (a move now and then: not kept) */
+    for (int i = 0; i < n && st; i++) {
+        sqlite3_reset(st);
+        sqlite3_bind_int(st, 1, i + 1); sqlite3_bind_int64(st, 2, ids[i]);
+        if (sqlite3_step(st) != SQLITE_DONE) fprintf(stderr, "ycode: sqlite step: %s\n", sqlite3_errmsg(db));
+    }
+    if (st) sqlite3_finalize(st);
+    exec("COMMIT");
+}
+
+void yc_store_project_icon(int64_t id, const char *icon) {
+    sqlite3_stmt *st = prep("UPDATE projects SET icon = ? WHERE id = ?");
+    bind_text(st, 1, icon); sqlite3_bind_int64(st, 2, id);
+    step_done(st);
 }
 
 void yc_store_rename_project(int64_t id, const char *name) {

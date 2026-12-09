@@ -269,6 +269,15 @@ rm -rf "$WORK/proj2"
 if grep -q "selftest: projects fresh=0 back=1 again=1 restored=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    each project keeps its tabs"
 else echo "FAIL  each project keeps its tabs"; grep "selftest: projects\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+# batch 14 D1: each project's summary (EV_PROJECT_SUMMARY): come at start; a request waiting counted and listed; the turn's
+# changes to review, its end not seen while looked at from elsewhere, seen once looked at; a second project moved first and back
+mkdir -p "$WORK/proj3" && echo "x" > "$WORK/proj3/x.txt"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_PROJSUM="$WORK/proj3" "$BIN" 2>&1)
+rm -rf "$WORK/proj3"
+if grep -q "selftest: projsum arrived=1 waiting=1 listed=1 review=1 unseen=1 seen=1 moved=1 back=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    projects' summaries: waiting, review, not seen, seen; projects moved"
+else echo "FAIL  projects' summaries"; grep "selftest: projsum\|gave up\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # unsaved edits survive the pane showing another file, and come back with it
 echo "other" > "$WORK/proj/src/park.txt"
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \

@@ -57,7 +57,14 @@ bool yc_root_in_use(int64_t id) {
     return false;
 }
 
-void yc_emit(yc_msg *m) { yc_route(m); }   /* clients.c: to whom */
+void yc_emit(yc_msg *m) {
+    switch (m->kind) {   /* batch 14 D1: a thread changed: its project's EV_PROJECT_SUMMARY counted again at the end of this turn */
+    case EV_THREAD: case EV_THREAD_GONE: yc_project_dirty(m->project); break;
+    case EV_STATUS: case EV_SUMMARY: { yc_thread *t = yc_thread_get(m->thread); if (t) yc_project_dirty(t->project); break; }
+    default: break;
+    }
+    yc_route(m);   /* clients.c: to whom */
+}
 
 void yc_toast(const char *text, int tone) {
     yc_msg *m = yc_msg_new(EV_TOAST);
@@ -100,7 +107,9 @@ void yc_emit_project(yc_project *p) {
     m->s2 = yc_strdup(p->path);
     m->i1 = (int)yc_root_of(p->path);
     m->i2 = (int)yc_bot_of_project(p->id);   /* a bot's folder: its id, 0 none */
+    m->i3 = p->sort_order;
     yc_emit(m);
+    yc_project_dirty(p->id);   /* (a new one: its first summary) */
 }
 
 void yc_emit_thread(yc_thread *t) {

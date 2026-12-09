@@ -499,6 +499,7 @@ enum { UI_ASK_ALLOW, UI_ASK_REJECT, UI_ASK_OTHER };
 typedef struct { char id[192], name[176]; int role; } ui_ask_option;   /* (id: "answer:" and a question's label, 160 bytes at most) */
 #define UI_ASK_OPTIONS 8
 int ui_ask_options(const ui_thread *t, ui_ask_option *out, int cap);
+void ui_seen_test(int looking);   /* view.c, self test: 1 the window as in front for CMD_THREAD_SEEN, 0 as not, -1 as it is */
 void ui_ask_answer(ui_thread *t, const char *option);
 bool ui_ask_is_form(const ui_thread *t);   /* the request asks questions (proto/msg.h YC_QUESTIONS_KEY): a form, not options */
 /* views/question.c: the request's questions as a form in the composer's place (chosen, typed, answered from the keys) */

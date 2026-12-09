@@ -85,6 +85,7 @@ yc_project *yc_add_project_named(const char *raw, const char *name) {
     p->path = path;
     p->id = yc_store_add_project(p->name, p->path);
     if (p->id <= 0) { yc_toast(YC_T("core-project-still-going"), 0); free(p->name); free(p->path); free(p); return NULL; }   /* (not added: no project, not another's) */
+    for (yc_project *o = CORE.projects; o; o = o->next) if (o->sort_order >= p->sort_order) p->sort_order = o->sort_order + 1;   /* last (the row's too) */
     p->next = CORE.projects;
     CORE.projects = p;
     yc_emit_project(p);
@@ -126,6 +127,7 @@ static void delete_thread(yc_thread *t) {
     unlink_thread(t);
     yc_msg *g = yc_msg_new(EV_THREAD_GONE);
     g->thread = t->id;
+    g->project = t->project;   /* (its project's summary counted again) */
     yc_emit(g);
     yc_thread_free(t);
 }
@@ -194,7 +196,8 @@ void yc_remove_project(int64_t id) {
         if ((*pp)->id == id) {
             yc_project *p = *pp;
             *pp = p->next;
-            free(p->name); free(p->path); free(p);
+            yc_projsum_forget(p);
+            free(p->name); free(p->path); free(p->icon); free(p);
             break;
         }
     yc_store_delete_project(id);
@@ -203,6 +206,39 @@ void yc_remove_project(int64_t id) {
     g->project = id;
     yc_emit(g);
     yc_term_reclaim();   /* its folder's shells, its worktrees' */
+}
+
+/* CMD_PROJECT_MOVE (batch 14 D1): `id` before `before` (0: last); every project numbered again from 1, the ones whose
+ * place changed told (EV_PROJECT i3) */
+static int by_order(const void *a, const void *b) {
+    const yc_project *x = *(yc_project *const *)a, *y = *(yc_project *const *)b;
+    return x->sort_order != y->sort_order ? (x->sort_order < y->sort_order ? -1 : 1) : (x->id < y->id ? -1 : x->id > y->id);
+}
+
+static void move_project(int64_t id, int64_t before) {
+    int n = 0;
+    for (yc_project *p = CORE.projects; p; p = p->next) n++;
+    yc_project *moved = yc_project_get(id);
+    if (!moved || n < 2 || before == id) return;
+    yc_project **list = malloc((size_t)n * sizeof *list);
+    int64_t *ids = malloc((size_t)n * sizeof *ids);
+    if (!list || !ids) abort();
+    int k = 0;
+    for (yc_project *p = CORE.projects; p; p = p->next) list[k++] = p;
+    qsort(list, (size_t)n, sizeof *list, by_order);
+    int from = 0;
+    while (list[from] != moved) from++;
+    memmove(&list[from], &list[from + 1], (size_t)(n - 1 - from) * sizeof *list);
+    int to = n - 1;   /* (before none, or not found: last) */
+    for (int i = 0; i < n - 1; i++) if (list[i]->id == before) { to = i; break; }
+    memmove(&list[to + 1], &list[to], (size_t)(n - 1 - to) * sizeof *list);
+    list[to] = moved;
+    for (int i = 0; i < n; i++) ids[i] = list[i]->id;
+    yc_store_project_order(ids, n);
+    for (int i = 0; i < n; i++)
+        if (list[i]->sort_order != i + 1) { list[i]->sort_order = i + 1; yc_emit_project(list[i]); }
+    free(list);
+    free(ids);
 }
 
 static const char *default_agent(void) {
@@ -1810,6 +1846,17 @@ static void handle(yc_msg *m) {
                                m->kind == CMD_CONTINUE || m->kind == CMD_INTERRUPTED || m->kind == CMD_HANDBACK)) { yc_thread_defer(t, m); return; }   /* they need its items */
     switch (m->kind) {
     case CMD_ADD_PROJECT: cmd_add_project(m->s1); break;
+    case CMD_THREAD_SEEN: {   /* batch 14 D1: the person saw a turn's end: no longer "done, not seen" */
+        yc_thread *t = yc_thread_get(m->thread);
+        int turn = t && m->i1 > t->turn ? t->turn : m->i1;
+        if (t && turn > t->seen_turn) {
+            t->seen_turn = turn;
+            yc_store_thread_seen(t->id, turn);
+            yc_project_dirty(t->project);
+        }
+        break;
+    }
+    case CMD_PROJECT_MOVE: move_project(m->project, (int64_t)m->ver); break;
     case CMD_REMOVE_PROJECT:
         if (yc_bot_of_project(m->project)) yc_bot_delete(yc_bot_of_project(m->project));   /* a bot's: the bot goes with it */
         else yc_remove_project(m->project);
@@ -2178,10 +2225,15 @@ static void on_flush(uv_timer_t *h) { (void)h; yc_flush_all(); prune_background(
 
 /* ---- startup: load the database and show it ---- */
 
-static void load_project(void *u, int64_t id, const char *name, const char *path) {
+static void load_project(void *u, const yc_project_row *r) {
+    (void)u;
+    const char *name = r->name;
     yc_project *p = calloc(1, sizeof *p);
-    p->id = id;
-    p->path = folder_path(path);   /* added before paths were trimmed: "b/" shows as "b" */
+    if (!p) abort();
+    p->id = r->id;
+    p->sort_order = r->sort_order;
+    p->icon = yc_strdup(r->icon);
+    p->path = folder_path(r->path);   /* added before paths were trimmed: "b/" shows as "b" */
     p->name = name && *name && name[strlen(name) - 1] != '/' ? yc_strdup(name) : yc_strdup(yc_basename(p->path));
     yc_project **pp = &CORE.projects;
     while (*pp) pp = &(*pp)->next;
@@ -2193,6 +2245,7 @@ static void load_thread(void *u, const yc_thread_row *r) {
     (void)u;
     yc_thread *t = yc_thread_alloc(r->id, r->project);
     t->updated = r->updated;
+    t->seen_turn = r->seen_turn;
     t->title = yc_strdup(r->title ? r->title : "Thread");
     t->title[yc_utf8_trim(t->title, strlen(t->title))] = 0;   /* one cut inside a character before 2026-12-07 (saved again with the thread) */
     t->agent = yc_strdup(r->agent ? r->agent : "omp");
@@ -2330,6 +2383,7 @@ void yc_greet(uint32_t client, const char *name) {
     yc_route_only(yc_client_bit(client));
     yc_settings_emit();
     for (yc_project *p = CORE.projects; p; p = p->next) yc_emit_project(p);
+    yc_projsum_all();   /* their summaries, to it */
     yc_bots_emit();
     for (yc_thread *t = CORE.threads; t; t = t->next) {
         if (t->parent) continue;   /* B9: a sub-agent's conversation goes when its parent's items are looked at (yc_items_sub) */
@@ -2374,6 +2428,7 @@ static void core_setup(void) {
     uv_timer_init(&CORE.loop, &throttle_timer);
     uv_timer_init(&CORE.loop, &L.flush);
     uv_timer_start(&L.flush, on_flush, 1000, 1000);
+    yc_projsum_init(&CORE.loop);   /* batch 14 D1: the projects' summaries, counted again at a turn's end */
     yc_appends_init(&CORE.loop);   /* K1: streamed text as one EV_APPEND a thread a loop turn */
     yc_mcp_start();   /* the agents' tools (core/mcp/mcp.c): a port of this computer only */
 }

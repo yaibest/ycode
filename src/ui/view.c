@@ -63,6 +63,8 @@ static void (*notify_sink)(const char *id, const char *title, const char *body, 
 static struct { char id[64]; int action; } test_answer;
 
 void ui_notify_test(void (*sink)(const char *id, const char *title, const char *body, bool ask)) { notify_sink = sink; }
+static int looking_test = -1;   /* self test: 1 the window counts as in front for "seen" (CMD_THREAD_SEEN), 0 as not; -1 as it is */
+void ui_seen_test(int looking) { looking_test = looking; }
 void ui_notify_test_answer(const char *id, int action) { yc_snprintf(test_answer.id, sizeof test_answer.id, "%s", id); test_answer.action = action; }
 
 static void post(const char *id, const char *title, const char *body, bool ask) {
@@ -105,6 +107,12 @@ static void notifications(cui_ctx *ui) {
     bool on_done = ui_pref(PREF_NOTIFY), on_failed = ui_pref(PREF_NOTIFY_FAILED), on_wait = ui_pref(PREF_NOTIFY_WAITING);
     bool away = !cui_window_focused(ui) || notify_sink;   /* self test: as if looking elsewhere */
     ui_thread *shown = ui_shown_thread();
+    /* batch 14 D1: a turn's end looked at (the window in front, on its thread): no longer "done, not seen" in its project's
+     * summary (the core keeps it: another window, and the next start, know it too) */
+    if (shown && !shown->is_draft && (looking_test >= 0 ? looking_test == 1 : !away) && !ui_thread_busy(shown) && shown->turn_count > shown->seen_sent) {
+        shown->seen_sent = shown->turn_count;
+        ui_cmd(CMD_THREAD_SEEN, 0, shown->id, NULL, NULL, shown->turn_count, 0);
+    }
     for (int i = 0; i < M.nthreads; i++) {
         ui_thread *t = M.threads[i];
         if (!t->note_seen) {   /* first seen: what it is doing now is not news (B4: kept on the thread, no table) */
