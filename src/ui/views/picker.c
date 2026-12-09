@@ -100,7 +100,7 @@ static void c_split(cui_ctx *ui) { (void)ui; ui_split_active(); }
 static void c_close_tab(cui_ctx *ui) { (void)ui; if (M.active_tab >= 0) ui_tab_close(M.active_tab); }
 static void c_back(cui_ctx *ui) { (void)ui; ui_nav_back(); }
 static void c_forward(cui_ctx *ui) { (void)ui; ui_nav_forward(); }
-static void c_threads(cui_ctx *ui) { (void)ui; if (ui_layout_thread()) M.sidebar_shown = !M.sidebar_shown; else ui_toggle_threads(); }
+static void c_threads(cui_ctx *ui) { (void)ui; if (ui_lay()->threads_key_sidebar) M.sidebar_shown = !M.sidebar_shown; else ui_toggle_threads(); }
 static void c_layout_ide(cui_ctx *ui) { (void)ui; ui_pref_set(PREF_LAYOUT, LAYOUT_IDE); }
 static void c_layout_thread(cui_ctx *ui) { (void)ui; ui_pref_set(PREF_LAYOUT, LAYOUT_THREAD); }
 static void c_view_files(cui_ctx *ui) { ui_set_view(ui, VIEW_FILES); }

@@ -195,7 +195,7 @@ void ui_show_draft(int64_t project) {
     ui_session_follow();   /* from a worktree's thread: the project's own folder first (its tabs come back) */
     M.selected = 0;        /* not the thread its state had selected: the draft is shown */
     M.draft_project = project;
-    if (!ui_layout_thread()) ui_tab_open_draft(p->root);   /* A: its tab; C: the page shows it */
+    if (!ui_lay()->thread_page) ui_tab_open_draft(p->root);   /* A: its tab; C: the page shows it */
 }
 
 /* the draft's first message: the thread is made with it (CMD_NEW_THREAD's s2), and the draft goes */
@@ -294,7 +294,7 @@ ui_thread *ui_shown_thread(void) {
     ui_thread *t = model_thread(M.selected);
     if (t) return t;
     ui_project *cur = model_current_project();
-    int64_t p = M.draft_project ? M.draft_project : ui_layout_thread() && cur ? cur->id : 0;
+    int64_t p = M.draft_project ? M.draft_project : ui_lay()->thread_page && cur ? cur->id : 0;
     ui_thread *d = p ? model_draft(p, true) : NULL;
     if (d && !d->agent) yc_replace(&d->agent, default_agent());
     return d;
@@ -411,7 +411,7 @@ void ui_toggle_terminal(int64_t root) {
 /* whose terminals show: the folder the window is on (C: the page's; A: the front tab's, which is the same) */
 int64_t ui_term_root(void) {
     ui_tab *tab = ui_tab_active();
-    if (!ui_layout_thread() && tab && tab->root) return tab->root;
+    if (!ui_lay()->thread_page && tab && tab->root) return tab->root;
     return model_current_root();
 }
 

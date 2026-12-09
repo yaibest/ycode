@@ -38,7 +38,7 @@ typedef void (*ui_comp_fn)(cui_ctx *ui, const ui_comp_ctx *c);
 |---|---|---|
 | 项目头 | `sidebar.c` 的 `context_bar`、`project_button` | `project_list`：菜单里列不列项目（工作台里切项目归 Dock） |
 | Bots 列表 | `ui_bots_list` | 行数上限 |
-| 会话列表 | `ui_thread_list` | `scope`：所有项目 / 当前项目；等你的置顶照旧 |
+| 会话列表 | `ui_thread_list` | `scope_all`：所有项目（C）/ 当前项目（A、工作台）；等你的置顶照旧 |
 | 视图宿主 | `ui_files_tree`、`ui_search_view`、`ui_git_view`、`ui_view_switch` | 视图切换放在自己顶上还是交给外面的标题行 |
 | 对话 | `ui_conversation_of` | `title_in_bar`：标题放进标题栏那一条（C、工作台）还是自己顶上 |
 | 编辑区 | `tabs.c`、`panes.c` | `thread_tabs`：收不收会话和草稿的标签（只有 A 收） |
@@ -115,7 +115,7 @@ typedef struct ui_lnode {
 
 ```
 A        row ─ dock_slot(rail，可选)
-             ─ split→ 前(可收起): stack[项目头, 视图宿主(填满), Bots(折叠), 会话·全部(可拖)]
+             ─ split→ 前(可收起): stack[项目头, 视图宿主(填满), Bots(折叠), 会话·本项目(可拖)]
                       后: split↓ 前: 编辑区(收会话标签)  后(可收起、可最大化): 终端
          状态栏(把手，可选)
 
@@ -132,20 +132,26 @@ C        split→ 前(可收起): stack[Bots, 会话·全部(填满)]
 
 几何树只管摆放；“东西打开在哪、点了做什么”放在每个预设的策略里：
 
+已做（L1，2026-12-09）：`src/ui/layout/layout.h`、`presets.c`。以后的预设用到的字段在加它们的那一步加（`panel_auto`、`launcher`、`dock` 等在 B1、D5）：
+
 ```c
-typedef struct {
-    int  thread_as;     /* LT_TAB（A） / LT_PAGE（C、工作台）：会话是标签还是页 */
-    int  thread_scope;  /* LS_ALL（A、C） / LS_PROJECT（工作台） */
-    int  views_in;      /* LV_SIDEBAR（A、工作台） / LV_DRAWER（C）：⌘1–3 打开哪里 */
-    bool panel_auto;    /* 打开文件时面板自动展开、最后一个标签关掉自动收起（工作台） */
-    bool launcher;      /* 面板空时显示启动页（C） */
-    int  dock;          /* LD_NONE（C） / LD_OPTIONAL（A） / LD_REQUIRED（工作台） */
-    int  key_threads;   /* ⌘0：LK_VIEW 切到会话（A） / LK_SIDEBAR 开关左栏（C、工作台） */
+typedef struct ui_layout {
+    int id;                       /* LAYOUT_* */
+    bool thread_page;             /* 会话是页（C、工作台），否则是标签（A）；面板的标签只有文件和 diff */
+    bool scope_all;               /* 会话列表列所有项目（C）；否则当前项目（A、工作台） */
+    bool views_in_panel;          /* ⌘1–3 和视图切换开面板的抽屉（C）；否则侧栏的视图（A、工作台） */
+    bool threads_key_sidebar;     /* ⌘0 开关左栏（C、工作台）；否则切到会话（A） */
+    bool own_bars;                /* 页和面板有自己的栏，在标题栏那一条；侧栏没有顶栏（C、工作台） */
+    bool term_in_panel;           /* 终端是面板的一个标签，除非 PREF_TERM_PLACE 放底部（C、工作台） */
+    void (*sidebar)(struct cui_ctx *ui);   /* L5 的树之前：侧栏卡片和主卡片里放什么 */
+    void (*main)(struct cui_ctx *ui);
 } ui_layout;
-const ui_layout *ui_lay(void);   /* 当前预设的（PREF_LAYOUT） */
+const ui_layout *ui_lay(void);    /* PREF_LAYOUT 选的那个 */
 ```
 
-35 处 `ui_layout_thread()` 改成按特征判断（`ui_lay()->thread_as == LT_PAGE`），不再问“是哪个布局”。C 的 `follow()`（打开文件时面板跟着打开）是行为，按 `panel_auto` 和 `views_in` 走。
+35 处 `ui_layout_thread()` 改成按特征判断（`ui_lay()->thread_page`），`ui_layout_thread()` 已删掉。C 的 `follow()`（打开文件时面板跟着打开）是行为，按 `thread_page`、`views_in_panel` 和以后的 `panel_auto` 走。
+
+**更正（L1 时核对代码）**：A 的会话列表本来就只列当前项目（`threadlist.c` 的 `listed`），只有 C 列所有项目。所以工作台“只列当前项目”不是新东西，`scope_all = false` 就是。
 
 ## 不做什么
 

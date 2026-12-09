@@ -18,7 +18,7 @@
 | 区域 | A | C | 工作台 |
 |---|---|---|---|
 | 最左 | Dock（可选，默认关） | 无 | **Dock（必需）** |
-| 左栏 | 项目按钮、视图、Bots、所有项目的会话 | Bots、所有项目的会话 | 项目头、Bots、**当前项目**的会话、视图 |
+| 左栏 | 项目按钮、视图、Bots、当前项目的会话 | Bots、所有项目的会话 | 项目头、Bots、**当前项目**的会话、视图 |
 | 主区 | 标签（会话也是标签）、窗格、终端 | 对话 + 面板（标签、抽屉、启动页） | 对话 + **编辑区**（文件和 diff） |
 | 切项目 | 项目按钮、会话列表 | 会话列表 | **Dock** |
 | 看到别的项目在等你 | 会话列表置顶 | 会话列表置顶 | **Dock 的状态、悬停卡片、快捷键** |
@@ -37,7 +37,7 @@
          状态栏(把手：Dock 在底部时)
 ```
 
-策略：`thread_as = LT_PAGE`，`thread_scope = LS_PROJECT`，`views_in = LV_SIDEBAR`，`panel_auto = true`，`launcher = false`，`dock = LD_REQUIRED`，`key_threads = LK_SIDEBAR`。
+策略（`layout.h` 的字段）：`thread_page = true`，`scope_all = false`，`views_in_panel = false`，`threads_key_sidebar = true`，`own_bars = true`，`term_in_panel = true`；B1 加 `panel_auto = true`、`launcher = false`（C 为 true），D5 加 `dock` = 必需。
 
 ## 左栏
 
@@ -101,7 +101,7 @@
 在 composition 的第 1–5 步之后：
 
 1. 预设数据和策略：工作台的树、`ui_layout`、`PREF_LAYOUT` 加一个值、设置页的布局选择加一项（`.ftl`）。
-2. 会话列表的 `LS_PROJECT`；项目头的“无项目列表”。
+2. 项目头的“无项目列表”（会话列表只列当前项目是 A 现有的行为，`scope_all = false`）。
 3. 编辑区的 `panel_auto`；去掉抽屉和启动页（策略关掉即可）。
 4. `split` 的 `float_below`（窄窗口左栏浮起）。
 5. 自测 `LAYOUTBENCH`；`docs/ui.md` 写实现说明。

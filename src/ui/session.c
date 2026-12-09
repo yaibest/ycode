@@ -271,11 +271,11 @@ static void switch_root(bool open_picked) {
     free(json);
     ui_thread *pt = picked > 0 ? model_thread(picked) : NULL;
     if (open_picked && pt && pt->root == now) ui_tab_open_thread(picked);
-    else if (!M.ntabs || ui_layout_thread()) {   /* never visited (C: no thread of it shown): its newest thread */
+    else if (!M.ntabs || ui_lay()->thread_page) {   /* never visited (C: no thread of it shown): its newest thread */
         int64_t newest = 0;
         for (int i = 0; i < M.nthreads && !newest; i++) if (M.threads[i]->root == now) newest = M.threads[i]->id;
         ui_thread *sel = model_thread(M.selected);
-        if (ui_layout_thread() && sel && sel->root == now) {}   /* C: the page is already one of its threads */
+        if (ui_lay()->thread_page && sel && sel->root == now) {}   /* C: the page is already one of its threads */
         else if (newest) ui_tab_open_thread(newest);
         else { M.selected = 0; if (proj) M.current_project = proj->id; }
     }
@@ -306,7 +306,7 @@ static void hist_drop(int i) {
 /* the tab in front, once a frame: a new place unless back or forward brought it */
 static void hist_note(void) {
     ui_tab *t = ui_tab_active();
-    bool page = ui_layout_thread();
+    bool page = ui_lay()->thread_page;
     int kind;
     int64_t thread, root = S.root;
     const char *path = NULL;
@@ -350,7 +350,7 @@ static void go_to(const place *p) {
     }
     switch_root(false);
     int at = -1;
-    for (int i = 0; i < M.ntabs && at < 0 && !(ui_layout_thread() && p->kind == TAB_THREAD); i++) if (place_is(p, &M.tabs[i])) at = i;
+    for (int i = 0; i < M.ntabs && at < 0 && !(ui_lay()->thread_page && p->kind == TAB_THREAD); i++) if (place_is(p, &M.tabs[i])) at = i;
     if (at >= 0) ui_tab_activate(at);
     else if (p->kind == TAB_THREAD) ui_tab_open_thread(p->thread);
     else if (p->kind == TAB_FILE) ui_tab_open_file(p->root, p->path, false);

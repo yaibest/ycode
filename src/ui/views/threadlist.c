@@ -50,7 +50,7 @@ static bool waiting(const ui_thread *t) { return t->pending > 0 || t->sent_waiti
 /* in the list: C every project's; A the current project's */
 static bool listed(const ui_thread *t) {
     if (t->driven) return false;   /* J19: a thread sent out has no row: its driver's row counts it */
-    if (ui_layout_thread()) return true;
+    if (ui_lay()->scope_all) return true;
     ui_project *cur = model_current_project();
     return !cur || t->project == cur->id;
 }
@@ -486,7 +486,7 @@ static bool thread_row(cui_ctx *ui, ui_thread *t, int group, time_t now) {
             ui_select_thread(t->id);
             if (rp.review) {   /* its turn's changes: they are what it waits on */
                 int turn = t->review.turn;
-                if (ui_layout_thread()) ui_panel_show_changes(t, turn);
+                if (ui_lay()->thread_page) ui_panel_show_changes(t, turn);
                 else { ui_show_changes(t, turn); ui_tab_open_diff(t->id, t->root); }
             }
         }
@@ -519,7 +519,7 @@ int ui_threadlist_test_heads_running(void) { return heads_running; }
 static int64_t draft_shown_project(void) {
     if (model_thread(M.selected)) return 0;
     ui_project *cur = model_current_project();
-    return M.draft_project ? M.draft_project : ui_layout_thread() && cur ? cur->id : 0;
+    return M.draft_project ? M.draft_project : ui_lay()->thread_page && cur ? cur->id : 0;
 }
 
 static void paint_project_head(cui_ctx *ui, cui_rect row, void *user) {
@@ -1006,7 +1006,7 @@ void ui_thread_list(cui_ctx *ui) {
         ui_project *cur = model_current_project();
         for (int pi = 0; pi < M.nprojects; pi++) {
             if (M.projects[pi].bot) continue;   /* bots' homes: their rows below (bots_section) */
-            if (ui_layout_thread() || !cur || &M.projects[pi] == cur) project_group(ui, &M.projects[pi], now);
+            if (ui_lay()->scope_all || !cur || &M.projects[pi] == cur) project_group(ui, &M.projects[pi], now);
         }
         side_group(ui, "snoozed", TR(threads_snoozed), &snoozed_closed, is_snoozed, now);
         side_group(ui, "archived", TR(threads_archived), &archived_closed, is_archived, now);

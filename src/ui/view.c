@@ -26,8 +26,8 @@ static void shortcuts(cui_ctx *ui) {
     if (cui_wants_keyboard(ui)) return;
     static const int views[3] = { UI_K_VIEW_FILES, UI_K_VIEW_SEARCH, UI_K_VIEW_GIT };
     for (int i = 0; i < 3; i++)
-        if (ui_key(ui, views[i])) { if (ui_layout_thread()) ui_panel_show_view(i); else ui_set_view(ui, i); }
-    if (ui_key(ui, UI_K_THREADS)) { if (ui_layout_thread()) M.sidebar_shown = !M.sidebar_shown; else ui_toggle_threads(); }
+        if (ui_key(ui, views[i])) { if (ui_lay()->views_in_panel) ui_panel_show_view(i); else ui_set_view(ui, i); }
+    if (ui_key(ui, UI_K_THREADS)) { if (ui_lay()->threads_key_sidebar) M.sidebar_shown = !M.sidebar_shown; else ui_toggle_threads(); }
     if (ui_key(ui, UI_K_NEW_THREAD)) {
         int64_t p = t ? t->project : (M.nprojects ? M.projects[0].id : 0);
         if (p) ui_new_thread(p, false);
@@ -201,7 +201,7 @@ static void pane_leaf(cui_ctx *ui, int leaf) {
 void ui_main_panes(cui_ctx *ui) { ui_panes_draw(ui, pane_leaf); }
 
 /* the main card under its top bar: the active tab, and quick open over it */
-static void main_body(cui_ctx *ui) {
+void ui_ide_main(cui_ctx *ui) {
     float vw = cui_viewport_size(ui).x;
     float side = M.sidebar_shown ? (M.sidebar_width > 0 ? M.sidebar_width : UI_PANEL_WIDTH) : 0;
     cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_FILL) {
@@ -326,8 +326,7 @@ static void link_banner(cui_ctx *ui) {
 void view_frame(cui_ctx *ui) {
     ui_tabs_sync();
     shortcuts(ui);
-    if (ui_layout_thread()) ui_window(ui, ui_threadpage_sidebar, ui_threadpage_main);
-    else ui_window(ui, ui_sidebar, main_body);
+    ui_window(ui, ui_lay()->sidebar, ui_lay()->main);
     ui_reveal_frame(ui);
     ui_links_frame(ui);   /* a followed link waiting for the folder's file index */
     ui_dialogs(ui);

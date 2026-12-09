@@ -77,7 +77,6 @@ const char *ui_pref_theme(bool dark);    /* S6: the theme chosen for the dark (o
 void ui_pref_set_theme(bool dark, const char *id);           /* the core's settings came */
 void ui_pref_set_json(const char *key, const char *json);   /* one not in the table (keys.bindings), its JSON; NULL none */
 enum { LAYOUT_IDE = 0, LAYOUT_THREAD };   /* PREF_LAYOUT */
-static inline bool ui_layout_thread(void) { return ui_pref(PREF_LAYOUT) == LAYOUT_THREAD; }
 void ui_pref_reset(int p);               /* back to its default */
 /* text settings (not in the table: their JSON a string): worktree step 3's location and branch prefix; the terminal's
  * shell (terminal.shell: a path or a name on the PATH, "" the system's default; the core reads it, core/term/termhost.c) */

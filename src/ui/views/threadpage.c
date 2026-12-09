@@ -22,7 +22,7 @@
 #define DRAWER_MIN 200.0f
 #define CONTENT_MIN 240.0f    /* what the drawer leaves of the panel */
 
-bool ui_term_in_panel(void) { return ui_layout_thread() && ui_pref(PREF_TERM_PLACE) == 0; }
+bool ui_term_in_panel(void) { return ui_lay()->term_in_panel && ui_pref(PREF_TERM_PLACE) == 0; }
 
 /* ---- the panel's state ---- */
 
@@ -319,7 +319,7 @@ float ui_main_width(cui_ctx *ui) {   /* the main card's width: C's as laid out l
     float vw = cui_viewport_size(ui).x;
     float side = M.sidebar_shown ? (M.sidebar_width > 0 ? M.sidebar_width : UI_PANEL_WIDTH) : 0;
     float w = vw - side - UI_MARGIN - UI_GAP / 2;
-    cui_rect laid = ui_layout_thread() ? cui_get_rect(ui, cui_make_id(ui, "c-card")) : (cui_rect){ 0 };
+    cui_rect laid = ui_lay()->thread_page ? cui_get_rect(ui, cui_make_id(ui, "c-card")) : (cui_rect){ 0 };
     return laid.w > 0 && laid.w < w + 1 ? laid.w : w;
 }
 

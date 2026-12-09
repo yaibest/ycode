@@ -6214,7 +6214,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             if (phase == 21) {
                 if (w && w->review.turn > 0 && (M.diff_thread != w->id || M.diff_turn != w->review.turn)) {   /* its turn's diff, as its row's click opens it */
-                    if (ui_layout_thread()) ui_panel_show_changes(w, w->review.turn);
+                    if (ui_lay()->thread_page) ui_panel_show_changes(w, w->review.turn);
                     else { ui_show_changes(w, w->review.turn); ui_tab_open_diff(w->id, w->root); }
                 }
                 if (STILL_WAITING(ui_git_test_review_wt() != 1, at, 10)) break;

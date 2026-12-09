@@ -3,7 +3,8 @@
 [计划总览](README.md) · 设计：[布局 = 组件 + 容器 + 预设](../design/product/layout-composition.md)、[工作台布局](../design/product/layout-bench.md)、[项目 Dock](../design/product/project-dock.md) · 调研和演示：[`research/ycode-项目Dock设计.html`](../../research/ycode-项目Dock设计.html)
 
 **状态**：12-09 立项。用户定：先重构布局（A、C 截图逐像素不变），再做工作台和 Dock；C 保留且仍是默认布局；Dock 在 A 里可选（默认关）、工作台里必需、C 里没有。
-- L0（12-09）：闸门过了。自测 `LAYOUTSHOTS` 加 `tools/shot-diff.sh`；三种窗口各 11 张，同一构建连拍两次 33 张逐字节一致，没有要剔除的场景。基线不放 `TERMTABS` 等场景的截图（它们有终端和在跑的会话，不确定），那些场景靠自己的数字断言兜底（`docs/testing.md`）。
+- L0（12-09）：闸门过了。自测 `LAYOUTSHOTS` 加 `tools/shot-diff.sh`；三种窗口各 11 张，同一构建连拍两次 33 张逐字节一致，没有要剔除的场景（后来发现编辑器的光标会闪进一张图，LAYOUTSHOTS 改成光标常亮，同 PIXEL）。基线不放 `TERMTABS` 等场景的截图（它们有终端和在跑的会话，不确定），那些场景靠自己的数字断言兜底（`docs/testing.md`）。
+- L1（12-09）：闸门过了。`src/ui/layout/`（`layout.h`、`presets.c`），35 处 `ui_layout_thread()` 换成 `ui_lay()` 的六个字段，函数删掉；A 的主卡片 `main_body` 导出为 `ui_ide_main`。33 张截图和基线逐字节一致；LAYOUTC、TERMC、SIDEBARBTN、TERMTABS、OPENFRAMES、SWITCHFRAMES 的结果行和 `run.sh` 要的一样；单元测试 3829 项通过。核代码时发现 A 的会话列表本来就只列当前项目，设计已更正。
 
 ## 目标
 
@@ -45,7 +46,7 @@ CUI 已有底部 Dock 组件 `cui_dock_begin` / `cui_dock_item_ex` / `cui_dock_s
 | D1 | core：`EV_PROJECT_SUMMARY`（带等你和出错的会话列表）、`CMD_THREAD_SEEN`、`CMD_PROJECT_MOVE`；迁移两步（`seen_turn`；`sort_order` 和图标列） | dock“数据（core）” | 无 | 单元测试：线程状态变化后的计数、删除线程或项目、迁移；`tools/fuzz.sh replay` 通过；启动时摘要和项目一起到，不多一次往返 |
 | D2 | `kit_project_tile`：静止样子、一次性动画、“上次见到的状态”表（第一次见到不播、1.5 s 去抖） | dock“状态和动画” | 无 | `tests/unit/test_dock.c` 的优先级和去抖；自测截图每种状态，深浅两套主题；动画关掉时没有任何唤醒 |
 | D3 | CUI 的 Dock 按上表扩展；`kit_dock` 包装；放大函数抽成纯函数并有单元测试 | 本页“参考”、dock“放大” | 无 | CUI `ctest` 通过（已知失败见 `docs/testing.md`），组件截图更新；ycode 的单元测试覆盖放大函数的四条性质；60 个图块打开并放大时 Dock 一帧 ≤ 0.3 ms |
-| B1 | 工作台：预设数据和策略、`PREF_LAYOUT` 第三个值、会话列表 `LS_PROJECT`、项目头无项目列表、编辑区 `panel_auto`、`split` 的 `float_below` | bench 全文 | L5 | 自测 `LAYOUTBENCH`（bench“测试”）；三种窗口尺寸截图看过；A、C 的自测照旧通过 |
+| B1 | 工作台：预设数据和策略、`PREF_LAYOUT` 第三个值、项目头无项目列表、编辑区 `panel_auto`、`split` 的 `float_below` | bench 全文 | L5 | 自测 `LAYOUTBENCH`（bench“测试”）；三种窗口尺寸截图看过；A、C 的自测照旧通过 |
 | D4 | rail：接进 A（`dock_slot`，可选）和工作台；选中竖条、悬停卡片（含等你和出错的会话）、右键、拖动排序、滚动和虚拟化 | dock“rail” | L5、D1、D2 | 自测 `DOCK` 的 rail 部分：60 个项目、`900x700` 和 `1100x600`；拖动后顺序在 core 里；C 里没有 rail |
 | D5 | 底部 Dock：把手、开合判断、`kit_dock` 接进状态栏；`PREF_DOCK_IDE`、`PREF_DOCK_BENCH`；快捷键 ⌘⌥1–9、⌘⌥0、⌘⌥↓ | dock“底部 Dock”“键盘” | D3、D4 | 自测 `DOCK` 全部：逐帧确认打开和放大真的在动、不越出窗口；启动后 30 帧没有一次性动画；mock agent 进入审批时恰好弹跳一次、把手扩散一次；快捷键在设置里能改、和现有的不冲突 |
 | D6 | 项目图片：`RK_PROJECT_ICON`、固定候选路径、右键更换和恢复首字母、UI 纹理缓存和指标 | dock“头像和项目图片” | D1 | 自测：仓库里放一张 `assets/logo.png` 显示出来、换图后更新、恢复首字母后不再找；超过 2 MB 的跳过；纹理字节数在指标里；`tools/fuzz.sh replay` 通过；**跑一次全量 `tests/run.sh`**，批结束 |

@@ -73,7 +73,7 @@ int ui_pane_focused(void) {
 /* the tab a leaf shows, -1 none */
 int ui_pane_tab(int leaf) {
     int any = -1;
-    bool c = ui_layout_thread();   /* C: threads are pages, a pane in its panel shows files and changes only */
+    bool c = ui_lay()->thread_page;   /* C: threads are pages, a pane in its panel shows files and changes only */
     for (int i = 0; i < M.ntabs; i++) {
         if (M.tabs[i].pane != leaf) continue;
         if (c && (M.tabs[i].kind == TAB_THREAD || M.tabs[i].kind == TAB_DRAFT)) continue;

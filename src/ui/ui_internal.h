@@ -81,6 +81,8 @@
  *     termpanel.c the terminal panel across the window: a root's terminals (shared by its threads), a tab each, maximize, hide
  *   tray/tray.c   the resident process's tray (`ycode --core`: the core on a thread, this on the main one; base, proto,
  *                 os, lang; no CUI): the menu bar item
+ *   layout/       the layouts as what they do (layout.h, docs/design/product/layout-composition.md)
+ *     presets.c   A's and C's rows: a thread as a tab or the page, which projects the list has, where the views open
  *   test/         selftest.c (YCODE_SELFTEST*), bench.c (YCODE_BENCH)
  *
  * Every part reads the read model (M) and acts only through actions.c. ui/ never includes
@@ -95,6 +97,7 @@
 #include "ui/kit/kit.h"
 #include "ui/lang/tr.h"
 #include "ui/settings.h"
+#include "ui/layout/layout.h"
 #include <cui/cui.h>
 
 #define UI_CONTENT_WIDTH 780.0f
@@ -514,6 +517,7 @@ void ui_dialogs(cui_ctx *ui);                    /* the dialogs, once per frame 
 /* ---- parts ---- */
 
 void ui_sidebar(cui_ctx *ui);
+void ui_ide_main(cui_ctx *ui);   /* view.c: A's main card, the active tab and quick open over it */
 void ui_conversation(cui_ctx *ui);
 /* self test: last frame's scroll anchor (its seq, its top on screen) and how many items were built, had
  * their content, and had no measured height */

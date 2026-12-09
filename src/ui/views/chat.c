@@ -2035,7 +2035,7 @@ static void header(cui_ctx *ui, ui_thread *t) {
     const ui_bot *pb = ui_bot_page_drawing();
     if (pb) {   /* the bot page: the bot, which conversation; its panel's toggle (no files, changes or terminal: not here) */
         cui_row(ui, .width = CUI_FILL, .height = CUI_PX(UI_TOP_BAR), .pad_left = 14, .pad_right = 8, .gap = 8, .align = CUI_ALIGN_CENTER) {
-            if (ui_layout_thread()) ui_drag_area(ui, "drag-page", CUI_PX(1));
+            if (ui_lay()->own_bars) ui_drag_area(ui, "drag-page", CUI_PX(1));
             ui_bot_page_header(ui, t, pb);
             if (t && !t->is_draft) { header_status(ui, t); header_context(ui, t); }
             if (ui_icon_toggle(ui, "h-bot-panel", ui_bot_page_panel_open() ? ICON_PANEL_OPEN : ICON_PANEL, UI_BUTTON, TR(panel_toggle), ui_bot_page_panel_open()))
@@ -2045,7 +2045,7 @@ static void header(cui_ctx *ui, ui_thread *t) {
     }
     cui_row(ui, .width = CUI_FILL, .height = CUI_PX(UI_TOP_BAR), .pad_left = 18, .pad_right = 8, .gap = UI_TAB_GAP, .align = CUI_ALIGN_CENTER) {
         const char *title = !t ? "ycode" : t->is_draft ? TR(draft_title) : t->title ? t->title : TR(common_thread);
-        if (ui_layout_thread())   /* C: the page's bar is in the title bar's band: its title over a part that moves the window */
+        if (ui_lay()->own_bars)   /* C: the page's bar is in the title bar's band: its title over a part that moves the window */
             cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_FILL) {
                 ui_drag_area(ui, "drag-page", CUI_FILL);
                 cui_row(ui, .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_CENTER) { kit_text(ui, title, .medium = true, .fill = true, .nowrap = true); }
@@ -2057,7 +2057,7 @@ static void header(cui_ctx *ui, ui_thread *t) {
             header_context(ui, t);
             cui_box(ui, .width = CUI_PX(4)) {}
         }
-        if (ui_layout_thread()) {   /* C: files, changes and the terminal open the panel beside the page (threadpage.c): each way in once,
+        if (ui_lay()->thread_page) {   /* C: files, changes and the terminal open the panel beside the page (threadpage.c): each way in once,
                                      * so with the panel open they are its own (its drawer, its tabs), the page keeps its toggle */
             if (!M.panel_open) {
                 if (ui_icon_toggle(ui, "h-files", ICON_FILES, UI_BUTTON, ui_tip(TR(view_files), UI_K_VIEW_FILES), false)) ui_panel_show_view(VIEW_FILES);

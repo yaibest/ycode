@@ -122,7 +122,7 @@ void ui_tab_activate(int i) {
 }
 
 void ui_tab_open_thread(int64_t thread) {
-    if (ui_layout_thread()) {   /* C: a thread is the page, not a tab */
+    if (ui_lay()->thread_page) {   /* C: a thread is the page, not a tab */
         if (model_thread(thread)) M.selected = T.last_selected = thread;
         return;
     }
@@ -167,7 +167,7 @@ void ui_tab_close(int i) {
     M.ntabs--;
     if (M.active_tab > i || M.active_tab >= M.ntabs) M.active_tab--;
     if (M.active_tab < 0 && M.ntabs) M.active_tab = 0;
-    bool page = ui_layout_thread();   /* C: the threads' tabs are hidden, never the one to go to */
+    bool page = ui_lay()->thread_page;   /* C: the threads' tabs are hidden, never the one to go to */
     if (was_active && M.ntabs) {   /* the next tab of the same pane, else the one before it; else another pane's */
         int best = -1;
         for (int k = i; k < M.ntabs && best < 0; k++) if (M.tabs[k].pane == pane && !(page && M.tabs[k].kind == TAB_THREAD)) best = k;
@@ -180,7 +180,7 @@ void ui_tab_close(int i) {
     }
     ui_panes_prune();
     if (M.ntabs && M.active_tab >= 0) ui_tab_activate(M.active_tab);
-    else if (!ui_layout_thread()) { M.active_tab = -1; M.selected = 0; T.last_selected = 0; }
+    else if (!ui_lay()->thread_page) { M.active_tab = -1; M.selected = 0; T.last_selected = 0; }
     else M.active_tab = -1;   /* C: the page keeps its thread */
 }
 
@@ -222,11 +222,11 @@ void ui_tabs_sync(void) {
         }
     if (M.active_tab < 0 && M.ntabs) M.active_tab = 0;
     static bool was_thread_page;
-    if (was_thread_page && !ui_layout_thread() && M.selected) T.last_selected = 0;   /* back to A: the page's thread gets its tab */
-    was_thread_page = ui_layout_thread();
+    if (was_thread_page && !ui_lay()->thread_page && M.selected) T.last_selected = 0;   /* back to A: the page's thread gets its tab */
+    was_thread_page = ui_lay()->thread_page;
     if (M.selected != T.last_selected) {
         T.last_selected = M.selected;
-        if (ui_layout_thread()) return;   /* C: no tab for it */
+        if (ui_lay()->thread_page) return;   /* C: no tab for it */
         ui_tab *a = ui_tab_active();
         if (M.selected && !(a && a->thread == M.selected && a->kind == TAB_THREAD)) ui_tab_open_thread(M.selected);
     }
@@ -341,7 +341,7 @@ void ui_tabs_strip(cui_ctx *ui, int leaf, float max_w) {
     int drawn_last = -1;
     int list[MAX_TABS], nl = 0, shown = ui_pane_tab(leaf);   /* this pane's tabs, in order */
     for (int i = 0; i < M.ntabs; i++)   /* C: the threads are pages, not the panel's tabs */
-        if (M.tabs[i].pane == leaf && !(ui_layout_thread() && (M.tabs[i].kind == TAB_THREAD || M.tabs[i].kind == TAB_DRAFT))) list[nl++] = i;
+        if (M.tabs[i].pane == leaf && !(ui_lay()->thread_page && (M.tabs[i].kind == TAB_THREAD || M.tabs[i].kind == TAB_DRAFT))) list[nl++] = i;
     /* first every tab's paint and width; then the run of them that fits, the shown one in it */
     static tab_paint tps[MAX_TABS];
     static float ws[MAX_TABS];
@@ -516,7 +516,7 @@ void ui_tabs_strip(cui_ctx *ui, int leaf, float max_w) {
     for (int k = 0; k < nl && test_pick >= 0; k++) if (list[k] == test_pick) { pick = test_pick; test_pick = -1; }
     if (pick >= 0) {
         ui_tab_activate(pick);
-        if (ui_layout_thread()) M.panel_term = false;   /* C: a tab clicked is what the panel shows, in place of the terminal */
+        if (ui_lay()->thread_page) M.panel_term = false;   /* C: a tab clicked is what the panel shows, in place of the terminal */
     }
     if (close_tab >= 0) {
         GHOST.on = true;

@@ -46,7 +46,7 @@ void ui_set_view(cui_ctx *ui, int view) {
     C.view_from = M.sidebar_view;
     C.view_clock = ui_clock_start(ui, VIEW_SLIDE);
     M.sidebar_view = view;
-    if (!M.sidebar_shown && !ui_layout_thread()) M.sidebar_shown = true;   /* C: its drawer's, not the sidebar's */
+    if (!M.sidebar_shown && !ui_lay()->views_in_panel) M.sidebar_shown = true;   /* C: its drawer's, not the sidebar's */
 }
 
 /* ---- the empty parts of the top bar move the window ---- */
@@ -420,7 +420,7 @@ static void sidebar_top_bar(cui_ctx *ui) {
         /* Windows: sidebar toggle and back/forward live in win_caption_bar; Layout A keeps only the view switch here */
         cui_row(ui, .width = CUI_FILL, .height = CUI_PX(UI_TOP_BAR), .align = CUI_ALIGN_CENTER, .pad_left = 10, .pad_right = 8) {
             cui_box(ui, .width = CUI_FILL) {}
-            if (!ui_layout_thread()) ui_view_switch(ui);
+            if (!ui_lay()->views_in_panel) ui_view_switch(ui);
         }
         return;
     }
@@ -433,7 +433,7 @@ static void sidebar_top_bar(cui_ctx *ui) {
         float sw = M.sidebar_width > 0 ? M.sidebar_width : UI_PANEL_WIDTH;
         if (sw >= toggle_x() - UI_MARGIN + 3 * UI_BUTTON + TRACK_W + 24) nav_buttons(ui, "side");
         ui_drag_area(ui, "drag-m", CUI_FILL);
-        if (!ui_layout_thread()) ui_view_switch(ui);   /* C: the views are the panel's drawer's (threadpage.c) */
+        if (!ui_lay()->views_in_panel) ui_view_switch(ui);   /* C: the views are the panel's drawer's (threadpage.c) */
     }
 }
 
@@ -707,7 +707,7 @@ static void status_bar(cui_ctx *ui) {
     ui_tab *tab = ui_tab_active();
     /* what the status bar tells of is what shows: C's page is its thread, and a file or a diff only
      * while the panel shows it (closed, or on the terminal, the file's line and encoding go) */
-    bool page = ui_layout_thread(), panel_tab = !page || (M.panel_open && !M.panel_term);
+    bool page = ui_lay()->thread_page, panel_tab = !page || (M.panel_open && !M.panel_term);
     if (tab && (tab->kind == TAB_THREAD || !panel_tab)) tab = page ? NULL : tab;
     int64_t sroot = tab ? tab->root : model_current_root();   /* the folder it tells of; its thread, when one is in front */
     ui_thread *t = model_thread(!page && tab && tab->thread ? tab->thread : M.selected);
@@ -917,7 +917,7 @@ void ui_window(cui_ctx *ui, void (*sidebar_body)(cui_ctx *), void (*main_body)(c
                 cui_column(ui, .id = "sidebar-card", .width = CUI_PX(roundf(card_w * ks)), .height = CUI_FILL, .bg = CUI_COLOR_SURFACE,
                            .radius = UI_RADIUS_CARD, .clip = true) {
                     cui_column(ui, .width = CUI_PX(card_w), .height = CUI_FILL) {   /* laid out at its full width, revealed as the card grows */
-                        if (win_titlebar() && ui_layout_thread()) cui_gap(ui, 6);
+                        if (win_titlebar() && ui_lay()->own_bars) cui_gap(ui, 6);
                         else sidebar_top_bar(ui);
                         sidebar_body(ui);
                     }
@@ -954,7 +954,7 @@ void ui_window(cui_ctx *ui, void (*sidebar_body)(cui_ctx *), void (*main_body)(c
                                .height = squeezed ? CUI_PX(fmaxf(0, column_h - roundf(UI_GAP * kt * (1 - km)) - roundf(th * kt))) : CUI_FILL,
                                .bg = CUI_COLOR_SURFACE, .radius = UI_RADIUS_CARD, .clip = true) {
                         if (squeezed) cui_column_begin(ui, &(cui_box){ .width = CUI_FILL, .height = CUI_PX(rest_h), .opacity = kit_squeeze_opacity(km) });
-                        if (!ui_layout_thread()) main_top_bar(ui);   /* C: the page and the panel have their own */
+                        if (!ui_lay()->own_bars) main_top_bar(ui);   /* C: the page and the panel have their own */
                         else if (!M.sidebar_shown && !win_titlebar())   /* the toggle and back and forward, as the top bar has them */
                             cui_row(ui, .width = CUI_FILL, .height = CUI_PX(UI_TOP_BAR), .align = CUI_ALIGN_CENTER, .pad_right = 8, .gap = UI_TAB_GAP) {
                                 float x = toggle_x() - UI_MARGIN;
