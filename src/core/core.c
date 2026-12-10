@@ -388,6 +388,7 @@ static bool prompt_is_report;   /* G41: the message cmd_prompt sends now is repo
 
 static void queue_start(yc_thread *t) {
     if (!t->nqueue || turn_runs(t)) return;
+    if (yc_sendtr_blocked(t)) { if (!t->queue_held) { t->queue_held = true; queue_emit(t); } return; }   /* TS4: one not sent yet goes first */
     if (t->queue[0].reports > 0 && !yc_autos_wake_ok(t)) return;   /* J51: its run at a cap: not woken (held, the note says) */
     char *text = t->queue[0].text, *files = t->queue[0].files, *cards = t->queue[0].cards;
     bool report = t->queue[0].reports > 0;
@@ -645,6 +646,16 @@ static void files_free(yc_files *f) { yc_files_clear(f); }
 /* into the running turn: shown as the person's (no turn of its own); false when the agent cannot take it now */
 static bool steer(yc_thread *t, const char *text, const char *files_json) {
     if (!t->drv || !t->driver->steer || text[0] == '/') return false;   /* a command would replace the agent's task */
+    char lang[24];
+    if (msg_from == YC_FROM_OWNER && !msg_cards && yc_sendtr_wanted(t, text, lang, sizeof lang)) {   /* TS2: translated first */
+        yc_item *s = yc_item_new(t, IT_STEER);
+        yc_buf_puts(&s->text, text);
+        if (files_json && strcmp(files_json, "[]")) s->input = yc_strdup(files_json);
+        yc_item_emit(t, s);
+        yc_item_save(t, s);
+        yc_sendtr_start(t, s->seq, lang);   /* then yc_steer_item */
+        return true;
+    }
     yc_files f;
     files_of(files_json, &f);
     bool ok = t->driver->steer(t, text, &f);
@@ -659,14 +670,47 @@ static bool steer(yc_thread *t, const char *text, const char *files_json) {
 }
 
 void yc_ev_steer_failed(yc_thread *t, const char *text) {
-    for (int i = t->nitems - 1; i >= 0; i--)   /* its row says where it went */
-        if (t->items[i].kind == IT_STEER && t->items[i].status == 0 && t->items[i].text.p && !strcmp(t->items[i].text.p, text)) {
-            t->items[i].status = TS_SKIPPED;
-            yc_item_emit(t, &t->items[i]);
-            break;
-        }
-    queue_add(t, text, NULL, true);
+    char *as_written = NULL;   /* TS2: one translated first went as its translation: queued as the person wrote it */
+    for (int i = t->nitems - 1; i >= 0; i--) {   /* its row says where it went */
+        yc_item *s = &t->items[i];
+        if (s->kind != IT_STEER || s->status != 0 || !s->text.p) continue;
+        char *sent = NULL;
+        bool mine = !strcmp(s->text.p, text) ||
+                    (s->detail && yc_send_state(s->detail, strlen(s->detail), &sent) == YC_SEND_DONE && sent && !strcmp(sent, text));
+        free(sent);
+        if (!mine) continue;
+        if (strcmp(s->text.p, text)) as_written = yc_strndup(s->text.p, s->text.len);
+        s->status = TS_SKIPPED;
+        yc_item_emit(t, s);
+        break;
+    }
+    queue_add(t, as_written ? as_written : text, NULL, true);
+    free(as_written);
     if (!turn_runs(t)) { t->queue_due = true; uv_timer_start(&queue_timer, on_queue, 0, 0); }
+}
+
+bool yc_steer_item(yc_thread *t, int seq, const char *text) {
+    yc_item *s = yc_item_get(t, seq);
+    if (!s) return false;
+    bool ok = false;
+    if (turn_runs(t) && t->drv && t->driver->steer) {
+        yc_files f;
+        files_of(s->input, &f);
+        ok = t->driver->steer(t, text, &f);
+        files_free(&f);
+    }
+    if (ok) return true;
+    s = yc_item_get(t, seq);   /* (not taken: its row says so, and it waits first in the queue, as written) */
+    if (!s) return false;
+    s->status = TS_SKIPPED;
+    yc_item_emit(t, s);
+    yc_item_save(t, s);
+    char *as_written = yc_strndup(s->text.p ? s->text.p : "", s->text.len), *files = yc_strdup(s->input);
+    queue_add(t, as_written, files, true);
+    free(as_written);
+    free(files);
+    if (!turn_runs(t)) { t->queue_due = true; uv_timer_start(&queue_timer, on_queue, 0, 0); }
+    return false;
 }
 
 static void cmd_queue(yc_thread *t, int op, int id, const char *text) {
@@ -1444,17 +1488,16 @@ static void prompt_after_checkpoint(int64_t thread, void *u) {
     pending_free(p);
 }
 
-static void cmd_prompt(yc_thread *t, const char *text, const char *files_json) {
-    if (!text || !*text) return;
-    if (t->status == TH_RUNNING || t->status == TH_STARTING) { yc_toast(YC_T("core-agent-busy"), 0); return; }
-    int at_once = yc_setting_int("agents.startedAtOnce", STARTED_AT_ONCE);
-    if (t->origin > 0 && at_once > 0 && agents_working() >= at_once) {   /* G46: it waits for room, first in its queue */
-        if (queue_add(t, text, files_json, true)) { t->cap_wait = true; chain_n.cap_waits++; yc_chain_save(t); }
-        return;
-    }
-    agent_next_apply(t);   /* G20: a switch chosen happens now */
-    if (t->wt_state == YC_WT_FAILED || ((t->wt_state == YC_WT_PREPARING || t->wt_state == YC_WT_MISSING || t->wt_state == YC_WT_SETUP_FAILED) && t->wt_wait)) { yc_toast(YC_T("core-worktree-not-ready"), 0); return; }
+/* the message the item seq is, as the agent gets it (text: its translation, or as written), with what goes around it:
+ * the conversation so far when its agent was switched, the roles named, the notice after the app went; then its turn
+ * goes on. The item is there and its turn begun (cmd_prompt). own_files: the item's (a message translated first) */
+static void prompt_send(yc_thread *t, int seq, const char *text, const char *files_json, bool own_files) {
+    int at = -1;
+    for (int i = t->nitems - 1; i >= 0 && at < 0; i--) if (t->items[i].seq == seq) at = i;
+    if (at < 0) return;
+    if (own_files) files_json = t->items[at].input;   /* (a translated one's input is its files: never cards, TS1) */
     pending_prompt *p = calloc(1, sizeof *p);
+    if (!p) abort();
     /* the first message since its agent was switched: the conversation so far goes with it (the item shows the message) */
     if (t->handoff_from >= 0) {
         char from[128] = "";   /* the agent it was: the last switch's note names it ("\x01core-agent-switched…\x1f<was>\x1f<now>") */
@@ -1474,7 +1517,7 @@ static void cmd_prompt(yc_thread *t, const char *text, const char *files_json) {
         /* G25: the agent's window is not known yet (it has not run here): the default budget */
         yc_handoff_opts ho = { .after = t->handoff_from, .from = from[0] ? from : NULL, .message = text,
                                .budget = yc_handoff_budget(0, strlen(text)), .thread_id = t->id, .restart = restart };
-        p->text = yc_handoff_make(t->items, t->nitems, &ho);
+        p->text = yc_handoff_make(t->items, at, &ho);   /* (the items before this message) */
         if (note >= 0) {   /* G26: the note shows what went (its input) and whether some was left out (its output: the count) */
             yc_item *n = &t->items[note];
             yc_replace(&n->input, p->text);
@@ -1507,11 +1550,50 @@ static void cmd_prompt(yc_thread *t, const char *text, const char *files_json) {
         }
     }
     yc_files_parse(files_json, &p->files);
+    if (named_shown) {   /* (J10: the named ones as chips, what the agent was told behind a link) */
+        yc_item *u = &t->items[at];
+        free(u->output);
+        u->output = named_shown;
+        yc_item_emit(t, u);
+        yc_item_save(t, u);
+    }
+    if (t->wt_state == YC_WT_PREPARING) { t->wt_wait = p; return; }   /* its folder is being made: sent when it is there (yc_wt_settled) */
+    turn_go(t, p);
+}
+
+void yc_prompt_send(yc_thread *t, int seq, const char *text) { prompt_send(t, seq, text, NULL, true); }
+
+/* TS4: a message of the person's not sent yet (its translation failed): this one waits in the queue, held */
+static void sendtr_hold(yc_thread *t, const char *text, const char *files_json) {
+    if (!queue_add(t, text, files_json, false)) return;
+    t->queue_held = true;
+    queue_emit(t);
+    yc_toast(YC_T("core-send-tr-held"), 0);
+}
+
+void yc_queue_release(yc_thread *t) {
+    if (!t->queue_held) return;
+    t->queue_held = false;
+    queue_emit(t);
+}
+
+static void cmd_prompt(yc_thread *t, const char *text, const char *files_json) {
+    if (!text || !*text) return;
+    if (t->status == TH_RUNNING || t->status == TH_STARTING) { yc_toast(YC_T("core-agent-busy"), 0); return; }
+    /* the person's own words may be translated before they go (translation-send.md TS1): not reports, nor from elsewhere */
+    bool translate = msg_from == YC_FROM_OWNER && !prompt_is_report && !msg_cards && !continuing;
+    if (translate && yc_sendtr_blocked(t)) { sendtr_hold(t, text, files_json); return; }
+    int at_once = yc_setting_int("agents.startedAtOnce", STARTED_AT_ONCE);
+    if (t->origin > 0 && at_once > 0 && agents_working() >= at_once) {   /* G46: it waits for room, first in its queue */
+        if (queue_add(t, text, files_json, true)) { t->cap_wait = true; chain_n.cap_waits++; yc_chain_save(t); }
+        return;
+    }
+    agent_next_apply(t);   /* G20: a switch chosen happens now */
+    if (t->wt_state == YC_WT_FAILED || ((t->wt_state == YC_WT_PREPARING || t->wt_state == YC_WT_MISSING || t->wt_state == YC_WT_SETUP_FAILED) && t->wt_wait)) { yc_toast(YC_T("core-worktree-not-ready"), 0); return; }
     yc_item *u = yc_item_new(t, IT_USER);
     yc_buf_puts(&u->text, text);
-    if (p->files.n) u->input = yc_strdup(files_json);   /* shown as chips under the message */
+    if (files_json && *files_json && strcmp(files_json, "[]")) u->input = yc_strdup(files_json);   /* shown as chips under the message */
     else if (msg_cards) u->input = yc_strdup(msg_cards);   /* J60: a message from another thread: its cards (msgcard.c draws them) */
-    u->output = named_shown;   /* (J10: the named ones as chips, what the agent was told behind a link) */
     if (prompt_is_report) u->title = yc_strdup("report");   /* G41: from ycode, not the person */
     else u->title = t->role ? yc_printf("role:%s", t->role) : yc_printf("agent:%s", t->agent);   /* batch 8 J5: who this turn was asked of */
     yc_item_emit(t, u);
@@ -1531,8 +1613,10 @@ static void cmd_prompt(yc_thread *t, const char *text, const char *files_json) {
     t->turn_from = prompt_is_report ? YC_FROM_AGENT : msg_from;
     t->counts_dirty = true;
     yc_set_status(t, TH_STARTING);
-    if (t->wt_state == YC_WT_PREPARING) { t->wt_wait = p; return; }   /* its folder is being made: sent when it is there (yc_wt_settled) */
-    turn_go(t, p);
+    int seq = u->seq;
+    char lang[24];
+    if (translate && yc_sendtr_wanted(t, text, lang, sizeof lang)) { yc_sendtr_start(t, seq, lang); return; }   /* sent when done */
+    prompt_send(t, seq, text, files_json, false);
 }
 
 static void cmd_permission(yc_thread *t, int seq, const char *option) {
@@ -1585,6 +1669,7 @@ static void cmd_cancel(yc_thread *t) {
     if (t->wt_state == YC_WT_PREPARING) { yc_wt_cancel(t); return; }   /* its worktree being made: cancelled, rolled back */
     for (int i = 0; i < t->nitems; i++)
         if (t->items[i].kind == IT_PERMISSION && !t->items[i].resolved) cmd_permission(t, t->items[i].seq, NULL);
+    yc_sendtr_cancel(t);   /* TS4: what is being translated stops (failed: retried, or sent as written); its turn had not started */
     if (!turn_runs(t)) return;
     if (t->prompt_waiting) {
         t->prompt_waiting = false;
@@ -1887,7 +1972,8 @@ static void handle(yc_msg *m) {
     yc_thread *t = m->thread > 0 ? yc_thread_get(m->thread) : NULL;
     const char *folder = m->thread > 0 ? yc_root_path(m->thread) : NULL;
     if (t && !t->loaded && (m->kind == CMD_PROMPT || m->kind == CMD_REVERT || m->kind == CMD_SET_AGENT || m->kind == CMD_EXPORT_THREAD ||
-                               m->kind == CMD_CONTINUE || m->kind == CMD_INTERRUPTED || m->kind == CMD_HANDBACK)) { yc_thread_defer(t, m); return; }   /* they need its items */
+                               m->kind == CMD_CONTINUE || m->kind == CMD_INTERRUPTED || m->kind == CMD_HANDBACK ||
+                               (m->kind == CMD_TRANSLATE && m->i1 >= YC_TRANSLATE_SEND_RETRY))) { yc_thread_defer(t, m); return; }   /* they need its items */
     switch (m->kind) {
     case CMD_ADD_PROJECT: cmd_add_project(m->s1); break;
     case CMD_THREAD_SEEN: {   /* batch 14 D1: the person saw a turn's end: no longer "done, not seen" */
@@ -1901,7 +1987,10 @@ static void handle(yc_msg *m) {
         break;
     }
     case CMD_PROJECT_MOVE: move_project(m->project, (int64_t)m->ver); break;
-    case CMD_TRANSLATE: yc_translate_cmd(m); break;
+    case CMD_TRANSLATE:
+        if (m->i1 == YC_TRANSLATE_SEND_RETRY || m->i1 == YC_TRANSLATE_SEND_ORIGINAL) yc_sendtr_cmd(t, m->seq, m->i1);   /* TS4 */
+        else yc_translate_cmd(m);
+        break;
     case CMD_UPDATE: yc_update_cmd(m->i1); break;
     case CMD_PROJECT_ICON: {   /* batch 14 D6: its picture chosen, its initials chosen, or found in its folder again; 12-10: a name */
         yc_project *p = yc_project_get(m->project);

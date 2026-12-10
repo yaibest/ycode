@@ -66,6 +66,7 @@ enum {
     PREF_UPDATE_AUTO,       /* update.autoDownload: a new version downloaded without asking first; off */
     PREF_UPDATE_CHANNEL,    /* update.channel: stable, preview (a preview build: preview by default) */
     PREF_MD_MODE,           /* files.markdownOpens: source, split, preview (FILE_MODE_*): how a Markdown file's tab starts */
+    PREF_TRANSLATE_SEND,    /* translation.send: the person's messages translated before they are sent (the core reads it; translation-send.md); off */
     PREF_COUNT
 };
 
@@ -93,7 +94,7 @@ void ui_pref_reset(int p);               /* back to its default */
  * ("" Claude, else the first Claude or Codex one installed), .model and .effort ("" the cheapest, the lowest; they go with the
  * agent chosen), .language ("" the interface's) */
 enum { PREF_TEXT_WT_LOCATION, PREF_TEXT_WT_PREFIX, PREF_TEXT_TERM_SHELL, PREF_TEXT_TR_AGENT, PREF_TEXT_TR_MODEL, PREF_TEXT_TR_EFFORT,
-       PREF_TEXT_TR_LANG, PREF_TEXTS };
+       PREF_TEXT_TR_LANG, PREF_TEXT_TR_SEND_LANG, PREF_TEXTS };   /* SEND_LANG: translation.sendLanguage ("" English) */
 const char *ui_pref_text(int which);                       /* "" its default */
 void ui_pref_set_text(int which, const char *value);       /* "" or NULL: back to its default */
 typedef struct { char family[128], path[1024]; int face; } ui_font_pref;

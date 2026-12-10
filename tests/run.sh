@@ -1417,14 +1417,14 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: askrow asked=1 settled=1 same_thread=1 same_root=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    a request answered from the thread list"
 else echo "FAIL  a request answered from the thread list"; grep "selftest: askrow\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
-# a long thread (3,000 items, research/bench/history/inflate.py; its own data dir): opened from its index,
+# a long thread (3,000 items, tests/inflate_history.py; its own data dir): opened from its index,
 # the items in view from their pages; in the middle every item built has its content; heights above the view
 # forgotten (the space above changes) move nothing on screen (scroll anchoring); a tool's output that came
 # cut is fetched whole (RK_TOOLOUT). Shots long-open, long-middle, long-anchored
 #@ group 8
 fresh
 run "a thread to make long"              YCODE_SELFTEST_FILE=README.md
-"$PY" -I "$ROOT/research/bench/history/inflate.py" "$WORK/data/state.sqlite" 1 3000
+"$PY" -I "$ROOT/tests/inflate_history.py" "$WORK/data/state.sqlite" 1 3000
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_LONG=1 "$BIN" 2>&1)
 if grep -Eq "selftest: long open items=3000 built=([0-9]+) loaded=\1 at_end=1" <<<"$out" && grep -Eq "selftest: long middle built=([0-9]+) loaded=\1 " <<<"$out" &&
@@ -2306,6 +2306,18 @@ if grep -q "selftest: translate text=1 running=1 closed=1 reopened=1 flags=1 sto
    && grep -q "selftest: translate kept=1 jobs=3" <<<"$out2" && grep -q "selftest: passed" <<<"$out2" && ! grep -q Sanitizer <<<"$out$out2"
 then echo "ok    a reply translated: streamed, kept, stopped, failed"
 else echo "FAIL  reply translation"; grep "selftest: translate\|Sanitizer\|gave up" <<<"$out$out2" | head -4; keep_out $LINENO; fail=1; fi
+# docs/design/agent/translation-send.md TS9: the person's messages translated by mock Claude before mock Claude gets them
+# (streamed, the agent given the translation), English as written, a slow one stopped and tried again with one held behind
+# it, a failing one sent as written, one steered in translated first (shots send-done-open, send-translating, send-failed,
+# settings-send-translation)
+fresh
+run "a base for the messages translated before they go"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_TRANSLATE_SEND=1 "$BIN" 2>&1)
+if grep -q "selftest: sendtr agent=1 states=1 skip=1 stopped=1 held=1 retry=1 failed=1 original=1 steer=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" \
+   && ! grep -q Sanitizer <<<"$out"
+then echo "ok    a message translated before it is sent: stopped, held, tried again, as written, steered"
+else echo "FAIL  messages translated before they are sent"; grep "selftest: sendtr\|Sanitizer\|gave up" <<<"$out" | head -4; keep_out $LINENO; fail=1; fi
 # J31: a skill installed from git (a repository here, file://), its repository given a commit; "update" offers the diff
 # (the new line in it), applied: the installed file has it (shot skill-update). A home of its own
 FH2="$WORK/home2"; rm -rf "$FH2" "$WORK/gitskill"; mkdir -p "$FH2/.agents/skills" "$WORK/gitskill"

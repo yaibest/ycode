@@ -64,6 +64,8 @@ static const row_def ROWS[] = {
     { SET_PAGE_AGENTS, TR_settings_group_translation, TR_settings_tr_model, TR_settings_tr_model_desc, PREF_TEXT_TR_MODEL, CTL_TRANSLATE },
     { SET_PAGE_AGENTS, TR_settings_group_translation, TR_settings_tr_effort, -1, PREF_TEXT_TR_EFFORT, CTL_TRANSLATE },
     { SET_PAGE_AGENTS, TR_settings_group_translation, TR_settings_tr_lang, TR_settings_tr_lang_desc, PREF_TEXT_TR_LANG, CTL_TRANSLATE },
+    { SET_PAGE_AGENTS, TR_settings_group_translation, TR_settings_tr_send, TR_settings_tr_send_desc, PREF_TRANSLATE_SEND, CTL_SWITCH },
+    { SET_PAGE_AGENTS, TR_settings_group_translation, TR_settings_tr_send_lang, TR_settings_tr_send_lang_desc, PREF_TEXT_TR_SEND_LANG, CTL_TRANSLATE },
     { SET_PAGE_MCP, TR_settings_group_agent_tools, TR_settings_agent_tools, TR_settings_agent_tools_desc, PREF_AGENT_TOOLS, CTL_SWITCH },
     { SET_PAGE_MCP, TR_settings_group_agent_tools, TR_settings_named_no_ask, TR_settings_named_no_ask_desc, PREF_NAMED_NO_ASK, CTL_SWITCH },
     { SET_PAGE_MCP, TR_settings_group_agent_tools, TR_settings_started_at_once, TR_settings_started_at_once_desc, PREF_STARTED_AT_ONCE, CTL_STEPPER },
@@ -744,18 +746,23 @@ static void tr_row(cui_ctx *ui, const row_def *r) {
                     cui_pop_id(ui);
                 }
             }
-        } else {   /* the language */
+        } else {   /* a language: the replies' ("" the interface's), or the one the person's messages are sent in ("" English) */
+            bool send = k == PREF_TEXT_TR_SEND_LANG;
+            const char *want = cur[0] ? cur : send ? "en-US" : NULL;   /* (the core's default "en": the same) */
             const char *shown = NULL;
-            for (size_t i = 0; i < sizeof TR_LANGS / sizeof TR_LANGS[0]; i++) if (!strcmp(TR_LANGS[i].tag, cur)) shown = TR_LANGS[i].name;
-            if (cur[0]) yc_snprintf(label, sizeof label, "%s", shown ? shown : cur);
+            for (size_t i = 0; i < sizeof TR_LANGS / sizeof TR_LANGS[0]; i++) if (want && !strcmp(TR_LANGS[i].tag, want)) shown = TR_LANGS[i].name;
+            if (want) yc_snprintf(label, sizeof label, "%s", shown ? shown : want);
             else TRF(label, sizeof label, settings_tr_lang_ui, TS("name", yc_tr_native_name(yc_tr_locale())));
-            kit_select_field(ui, "tr-lang", label) {
-                char auto_label[160];
-                TRF(auto_label, sizeof auto_label, settings_tr_lang_ui, TS("name", yc_tr_native_name(yc_tr_locale())));
-                if (kit_menu_item(ui, auto_label, .checked = !cur[0])) ui_pref_set_text(k, NULL);
+            kit_select_field(ui, send ? "tr-send-lang" : "tr-lang", label) {
+                if (!send) {
+                    char auto_label[160];
+                    TRF(auto_label, sizeof auto_label, settings_tr_lang_ui, TS("name", yc_tr_native_name(yc_tr_locale())));
+                    if (kit_menu_item(ui, auto_label, .checked = !cur[0])) ui_pref_set_text(k, NULL);
+                }
                 for (size_t i = 0; i < sizeof TR_LANGS / sizeof TR_LANGS[0]; i++) {
                     cui_push_id_int(ui, (int)i);
-                    if (kit_menu_item(ui, TR_LANGS[i].name, .checked = !strcmp(TR_LANGS[i].tag, cur))) ui_pref_set_text(k, TR_LANGS[i].tag);
+                    if (kit_menu_item(ui, TR_LANGS[i].name, .checked = want && !strcmp(TR_LANGS[i].tag, want)))
+                        ui_pref_set_text(k, send && !strcmp(TR_LANGS[i].tag, "en-US") ? NULL : TR_LANGS[i].tag);   /* (English: the default) */
                     cui_pop_id(ui);
                 }
             }

@@ -74,4 +74,47 @@ void test_textjob(void) {
     CHECK(yc_translate_hash("abc", 3) == yc_translate_hash("abc", 3));
     CHECK(yc_translate_hash("abc", 3) != yc_translate_hash("abd", 3));
     CHECK(yc_translate_hash("", 0) == 1469598103934665603ull);
+
+    /* translation-send.md TS3: a message already in the language it goes in is not translated */
+#define NEEDS(lang, s) yc_send_needs_translation(lang, s, strlen(s))
+    CHECK(!NEEDS("en", "Fix the failing test in src/core.c"));
+    CHECK(NEEDS("en", "修复 src/core.c 里失败的测试"));
+    CHECK(!NEEDS("en", "rename the label `保存` to Save"));             /* code is not words */
+    CHECK(!NEEDS("en", "```\n// 注释\nint x;\n```\nwhy does this crash?"));
+    CHECK(!NEEDS("en", "see https://例子.cn/页面 and @张三"));          /* a URL, a mention */
+    CHECK(NEEDS("en", "Пожалуйста, исправь тест"));
+    CHECK(NEEDS("en-GB", "café et 修复"));
+    CHECK(!NEEDS("fr", "corrige le café"));
+    CHECK(!NEEDS("en", "123 + 456 = ? 🙂 ..."));                      /* no letters at all */
+    CHECK(!NEEDS("en", ""));
+    CHECK(!NEEDS("zh-CN", "把 foo 改成 bar 并且跑一下测试"));
+    CHECK(NEEDS("zh-CN", "rename foo to bar and run the tests"));
+    CHECK(NEEDS("ja", "修复这个测试"));                                /* Han alone is not Japanese */
+    CHECK(!NEEDS("ja", "このテストを直してください"));
+    CHECK(!NEEDS("ko", "이 테스트를 고쳐 주세요"));
+    CHECK(NEEDS("xx", "anything"));                                     /* a script not told apart: always */
+    CHECK(!NEEDS("en", "`unclosed span with 中文"));                  /* (an unclosed span runs to the line's end) */
+    CHECK(NEEDS("en", "\xff\xfe 中文 \xe4\xb8"));                      /* not UTF-8, a cut character: read past */
+    CHECK(!yc_send_needs_translation("en", NULL, 0) && !yc_send_needs_translation(NULL, "x", 1));
+#undef NEEDS
+    /* TS6: the item's detail */
+    char *d = yc_send_detail(YC_SEND_DONE, "en", "Fix it", 6, "claude-code", "haiku", NULL), *sent = NULL;
+    CHECK(yc_send_state(d, strlen(d), &sent) == YC_SEND_DONE && sent && !strcmp(sent, "Fix it"));
+    CHECK(strstr(d, "\"lang\":\"en\"") && strstr(d, "\"model\":\"haiku\""));
+    free(sent);
+    free(d);
+    d = yc_send_detail(YC_SEND_FAILED, NULL, NULL, 0, NULL, NULL, "core-send-tr-stopped");
+    CHECK(yc_send_state(d, strlen(d), &sent) == YC_SEND_FAILED && !sent && strstr(d, "core-send-tr-stopped"));
+    free(d);
+    d = yc_send_detail(YC_SEND_RUNNING, "en", "Fi", 2, NULL, NULL, NULL);
+    CHECK(yc_send_state(d, strlen(d), &sent) == YC_SEND_RUNNING && !sent);   /* (the text only once it is done) */
+    free(d);
+    d = yc_send_detail(YC_SEND_DONE, "en", "ok \xe4\xb8", 5, NULL, NULL, NULL);   /* a piece that ends inside a character */
+    CHECK(yc_send_state(d, strlen(d), &sent) == YC_SEND_DONE && sent && !memcmp(sent, "ok \xe4\xb8", 5));
+    free(sent);
+    free(d);
+    CHECK(yc_send_state("{\"cmd\":{}}", 10, NULL) == -1);   /* a tool's detail */
+    CHECK(yc_send_state("{\"send\":{\"state\":\"bogus\"}}", 26, NULL) == -1);
+    CHECK(yc_send_state("{\"send\"", 7, NULL) == -1);
+    CHECK(strstr(yc_send_system(), "[Image 1]") != NULL);
 }

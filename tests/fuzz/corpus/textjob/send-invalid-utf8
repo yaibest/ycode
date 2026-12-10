@@ -1,0 +1,3 @@
+{"method":"item/agentMessage/delta","params":{"delta":"x"}}
+{"method":"turn/completed","params":{"turn":{"status":"failed","error":{"message":"401"}}}}
+{"method":"error","params":{"error":{"meósage":"m"},"willRetry":true}}

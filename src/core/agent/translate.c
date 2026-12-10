@@ -141,24 +141,33 @@ static void on_text(void *u, int what, const char *text, size_t n, bool cut) {
     invalidate(e, true);
 }
 
-static void start_job(tr_entry *e, const char *reply, size_t n) {
+const char *yc_translate_pick(char **agent, char **model, char **effort) {
+    *agent = *model = *effort = NULL;
     char want[128] = "", model_set[256] = "", effort_set[64] = "";
     yc_setting_str("translation.agent", want, sizeof want);
     const yc_agent *a = yc_textjob_agent(want);
-    if (!a) { fail(e, want[0] ? YC_T("core-translate-agent-gone") : YC_T("core-translate-no-agent")); return; }
+    if (!a) return want[0] ? YC_T("core-translate-agent-gone") : YC_T("core-translate-no-agent");
     yc_setting_str("translation.model", model_set, sizeof model_set);
     yc_setting_str("translation.effort", effort_set, sizeof effort_set);
     bool chosen = want[0] && !strcmp(want, a->id);   /* (the model and level go with the agent they were chosen for) */
-    char *model = chosen && model_set[0] ? yc_strdup(model_set) : yc_textjob_default_model(a);
-    char *effort = chosen && effort_set[0] ? yc_strdup(effort_set) : yc_textjob_default_effort(a, model);
+    *agent = yc_strdup(a->id);
+    *model = chosen && model_set[0] ? yc_strdup(model_set) : yc_textjob_default_model(a);
+    *effort = chosen && effort_set[0] ? yc_strdup(effort_set) : yc_textjob_default_effort(a, *model);
+    return NULL;
+}
+
+static void start_job(tr_entry *e, const char *reply, size_t n) {
+    char *agent, *model, *effort;
+    const char *why = yc_translate_pick(&agent, &model, &effort);
+    if (why) { fail(e, why); return; }
     bool cut = false;
     char *prompt = yc_translate_prompt(e->lang, reply, n, &cut);
     e->cut = cut;
-    yc_replace(&e->agent, a->id);
+    yc_replace(&e->agent, agent);
     yc_replace(&e->model, model);
-    yc_textjob_req r = { a->id, model, effort, yc_translate_system(), prompt, "translation", TR_OUTPUT };
+    yc_textjob_req r = { agent, model, effort, yc_translate_system(), prompt, "translation", TR_OUTPUT };
     e->job = yc_textjob_start(&r, on_text, (void *)(uintptr_t)e->gen);
-    free(prompt); free(model); free(effort);
+    free(prompt); free(agent); free(model); free(effort);
     if (!e->job) fail(e, YC_T("core-translate-busy"));
 }
 
@@ -276,15 +285,17 @@ static void drop_where(int64_t thread, int from_seq) {
     }
 }
 
-void yc_translate_thread_gone(int64_t thread) { drop_where(thread, 0); }
+void yc_translate_thread_gone(int64_t thread) { drop_where(thread, 0); yc_sendtr_items_gone(thread, 0); }
 
 void yc_translate_items_gone(int64_t thread, int seq) {
     yc_store_delete_translations_from(thread, seq);
     drop_where(thread, seq);
+    yc_sendtr_items_gone(thread, seq);
     yc_res_invalidate_kind(RK_TRANSLATIONS);
 }
 
 void yc_translate_shutdown(void) {
+    yc_sendtr_shutdown();
     for (int i = 0; i < TR_JOBS; i++) if (E[i].used) entry_clear(&E[i]);
     if (flush_made) { uv_timer_stop(&flush_timer); uv_close((uv_handle_t *)&flush_timer, NULL); flush_made = false; }
 }

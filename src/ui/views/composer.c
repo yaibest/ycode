@@ -1059,8 +1059,21 @@ static void worktree_chip(cui_ctx *ui, ui_thread *t) {
     }
 }
 
+/* translation-send.md TS7: the person's messages go translated: "→ EN" says so (a click: its settings) */
+static void translate_chip(cui_ctx *ui, const ui_thread *t) {
+    if (!ui_pref(PREF_TRANSLATE_SEND) || t->parent) return;
+    const char *lang = ui_pref_text(PREF_TEXT_TR_SEND_LANG);
+    if (!lang || !*lang) lang = "en";
+    char label[32];
+    size_t n = strcspn(lang, "-_");
+    yc_snprintf(label, sizeof label, "\xe2\x86\x92 %.*s", (int)(n < 8 ? n : 8), lang);   /* "→ en", shown "→ EN" */
+    for (char *c = label; *c; c++) if (*c >= 'a' && *c <= 'z') *c = (char)(*c - 'a' + 'A');
+    if (kit_chip(ui, "send-lang", .label = label, .tip = TR(composer_translate_tip))) ui_settings_open(SET_PAGE_AGENTS);
+}
+
 static void composer_tools(cui_ctx *ui, void *user) {
     ui_thread *t = user;
+    translate_chip(ui, t);
     cached_options(t);
     agent_picker(ui, t);
     config_pickers(ui, t);

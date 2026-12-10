@@ -1931,6 +1931,7 @@ static void render_item(cui_ctx *ui, ui_thread *t, ui_item *it, bool last, bool 
         if (ui_msgcard_item(ui, t, it)) break;   /* J60: from another thread (a report, a task, more work): cards (msgcard.c) */
         user_message(ui, t, it, text);
         if (it->input) attachment_chips(ui, it->input);
+        if (it->detail) ui_sent_translation(ui, t, it);   /* translated before it was sent (views/translate.c) */
         if (it->output && strchr(it->output, '\x1f')) named_chips(ui, it);
         if (speakers_of(t) > 1) {   /* J5: several have spoken here: who answers this one */
             const ui_role *r = it->title && !strncmp(it->title, "role:", 5) ? ui_role_find(it->title) : NULL;
@@ -1964,7 +1965,10 @@ static void render_item(cui_ctx *ui, ui_thread *t, ui_item *it, bool last, bool 
         break;
     case IT_PLAN: plan_item(ui, it); break;
     case IT_COMPACT: compact_item(ui, it); break;
-    case IT_STEER: steer_item(ui, it); break;
+    case IT_STEER:
+        steer_item(ui, it);
+        if (it->detail) ui_sent_translation(ui, t, it);
+        break;
     case IT_PERMISSION: permission_item(ui, t, it); break;
     case IT_ERROR:
         kit_alert(ui, TR(chat_error), yc_tr_core_rot(text), KIT_TONE_ERROR);   /* the core's notes come as ids */
@@ -2002,7 +2006,7 @@ static void paint_status(cui_ctx *ui, cui_rect r, void *user) {
 static void header_status(cui_ctx *ui, ui_thread *t) {
     status_paint s = { "", KIT_TONE_DIM, false, KIT_LOADER_DOTS };
     if (t->pending > 0) { yc_snprintf(s.label, sizeof s.label, "%s", TR(chat_status_waiting)); s.tone = KIT_TONE_WARNING; }
-    else if (t->status == TH_STARTING) { yc_snprintf(s.label, sizeof s.label, "%s", TR(chat_status_starting)); s.tone = KIT_TONE_ACCENT; s.pulse = true; s.loader = KIT_LOADER_ORBIT; }
+    else if (t->status == TH_STARTING) { yc_snprintf(s.label, sizeof s.label, "%s", ui_sent_translating(t) ? TR(chat_status_translating) : TR(chat_status_starting)); s.tone = KIT_TONE_ACCENT; s.pulse = true; s.loader = KIT_LOADER_ORBIT; }
     else if (t->nitems && t->items[t->nitems - 1].kind == IT_COMPACT && t->items[t->nitems - 1].status == CUI_TASK_RUNNING) {
         yc_snprintf(s.label, sizeof s.label, "%s", TR(chat_status_compacting)); s.tone = KIT_TONE_ACCENT; s.pulse = true; s.loader = KIT_LOADER_PULSE;
     }
@@ -2202,7 +2206,7 @@ static float est_height(const ui_item *it, float width) {
     case IT_USER: {
         float cards = it->loaded ? ui_msgcard_estimate(it, w) : 0;   /* J60: cards are drawn folded, not the text the agent got */
         if (cards > 0) return 36 + cards;
-        return 36 + 24 + ((float)it->lines + 1 + (float)it->text_len / (per_line * 0.8f > 16 ? per_line * 0.8f : 16)) * 20;
+        return 36 + 24 + (it->detail ? 22 : 0) +((float)it->lines + 1 + (float)it->text_len / (per_line * 0.8f > 16 ? per_line * 0.8f : 16)) * 20;
     }
     case IT_TEXT: return lines * 21 + 32;
     case IT_THOUGHT: case IT_TOOL: return UI_TREE_ROW;
@@ -2474,7 +2478,7 @@ static void items(cui_ctx *ui, ui_thread *t) {
     const ui_item *end = t->nitems ? &t->items[t->nitems - 1] : NULL;
     bool moving = end && (((end->kind == IT_TOOL || end->kind == IT_COMPACT) && (end->status == CUI_TASK_RUNNING || end->status == CUI_TASK_PENDING)) ||
                           end->kind == IT_THOUGHT || end->kind == IT_TEXT || (end->kind == IT_PERMISSION && t->ask_seq));
-    if (running && !moving)
+    if (running && !moving && !(t->status == TH_STARTING && ui_sent_translating(t)))   /* (translating: its message says so) */
         cui_row(ui, .width = CUI_FILL, .height = CUI_PX(UI_TREE_ROW), .align = CUI_ALIGN_CENTER, .pad_left = 20, .gap = 8) {
             kit_loader(ui, t->status == TH_STARTING ? KIT_LOADER_ORBIT : KIT_LOADER_DOTS, 10);
             kit_shimmer(ui, t->status == TH_STARTING ? TR(chat_starting) : TR(chat_thinking));

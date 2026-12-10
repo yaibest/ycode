@@ -146,6 +146,8 @@ core 的车道（`RK_STATS`）：GIT 车道排队 p95 512 ms，第一次最长 1
 - 基线在 `tmp/layout-base/`（不进版本管理）。同一构建连拍两次 33 张逐字节一致（12-09），所以 L 线每一步“截图一致”就是这个比较的结果。换了构建类型、字体或 CUI 后要重拍基线。
 - 第 14 批其余的自测（都在第 21 组）：`PROJSUM`（项目汇总、看过、挪项目、底部 Dock 的把手恰好扩散一次；要第二个项目文件夹，值是它的路径）、`TILES`（图块每种状态的截图，深浅两套；换状态时在播；关掉动画后不要帧：`kit_tile_test`）、`LAYOUTBENCH`（工作台，1400x900、900x700）、`DOCK`（值是放 60 个项目文件夹的目录：rail、悬停卡片、真的拖动排序、底部 Dock、自动模式、项目图片；1100x600、900x700）。注意：隐藏的测试窗口一秒只画十来帧，`kit_fold_progress` 这类按帧走的动画要更久才到头，等它的检查用 `STILL_WAITING`，不要按固定时间。
 - 第 14 批收尾的全量（2026-12-09）：348 过、2 败，都是第 24 组的 WTROW（已知）。
+- **测试不依赖 `research/`**（2026-12-10）：它不进版本管理，新建的 worktree 和别的机器上没有它。造长历史的脚本原来在 `research/bench/history/inflate.py`，第 8 组的长对话和同组后面的“第一帧”因此在 worktree 里必然失败；现在是 `tests/inflate_history.py`（`tests/run.sh`、`tests/bench.sh` 用它，`tests/windows/push.sh` 不再单独拷 `research/`）。测试和工具只能用仓库里的文件。
+- 发送前翻译的全量（2026-12-10，在 worktree 里）：354 过、8 败。长对话、第一帧是上一条说的缺 `research/`，补上后第 8、21 组全过；插话（Codex）、搁置区满、长请求卡片、杀掉 core 后的自动化、Dock 侧栏 900×700 是负载下偶发，`JOBS=3` / `JOBS=2` 重跑都过。
 - 回复翻译的全量（2026-12-09）：350 过、2 败（第 10 组 socket 的 RESTARTCHAIN `expired=0`、第 24 组 bot home），`ONLY=10,24` 重跑 93 项全过，负载下偶发。
 - Dock 和项目切换这批的全量（2026-12-10，`adbcd2b`：移除项目保留会话、切项目聚焦待验收 / 运行中、图块命名和运行动画、点通知切项目、Markdown 打开方式）：355 过、8 败（DOCK 的底部悬停卡片 ×2 `card=0`、AGENTMARK 没跑到场景却报 passed、PARKFULL、ENVTIMEOUT、STEER 的 codex、TERMATTACH `replayed=0`、socket 的 core 被杀后续跑）；`ONLY=4,5,8,9,11,13,15` 重跑 85 项全过，负载下偶发。
 - 数字（2026-12-09）：Dock 打开、61 个图块，构建一帧最长：Release 0.106 ms（无图）、0.224 ms（有图）；Debug+ASan 0.37–0.9 ms。预算 0.3 ms 按 Release 算。

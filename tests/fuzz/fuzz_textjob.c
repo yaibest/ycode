@@ -37,5 +37,15 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     if (!p || cut != (size > YC_TRANSLATE_INPUT) || !strstr(p, "<text>\n")) abort();
     free(p);
     (void)yc_translate_hash(s, size);
+    /* translation-send.md TS3, TS6: the bytes as a message to send (any language's script), and as an item's detail */
+    static const char *const langs[] = { "en", "zh-CN", "ja", "ko", "ru", "xx" };
+    (void)yc_send_needs_translation(langs[size % 6], s, size);
+    char *text = NULL;
+    int st = yc_send_state(s, size, &text);
+    if (st < -1 || st > YC_SEND_ORIGINAL || (text && st != YC_SEND_DONE)) abort();
+    free(text);
+    char *dt = yc_send_detail(YC_SEND_DONE, "en", s, size, NULL, NULL, NULL);
+    if (yc_send_state(dt, strlen(dt), NULL) != YC_SEND_DONE) abort();
+    free(dt);
     return 0;
 }
