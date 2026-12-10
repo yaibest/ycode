@@ -1037,12 +1037,12 @@ then echo "ok    a turn's changes wait for review"
 else echo "FAIL  a turn's changes wait for review"; grep "selftest: review\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # C: the terminals a tab of the page's panel: shown, a command's output in, the status bar without the file's
 # items while they are in front, kept when another thread of the folder is the page; a click on the file's tab
-# brings the editor back; the files a drawer beside it; the terminals at the bottom when set so; ⌘J hides
+# brings the editor back; a press in the page puts its thread in the bar, one in the panel the file; the files a drawer beside it; the terminals at the bottom when set so; ⌘J hides
 # them (ends back in A). Shots c-terminal, c-drawer, c-term-bottom
 if [ -n "${YCODE_TEST_NARROW_SCREEN:-}" ]; then echo "skip  terminals in the thread page's panel (C): the screen is narrower than the window"; else
     out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
           YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_TERMC=1 "$BIN" 2>&1)
-    if grep -q "selftest: termc shown=1 fed=1 kept=1 quiet_bar=1 tab_back=1 drawer=1 bottom=1 hidden=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+    if grep -q "selftest: termc shown=1 fed=1 kept=1 quiet_bar=1 tab_back=1 page_bar=1 drawer=1 bottom=1 hidden=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
     then echo "ok    terminals in the thread page's panel (C)"
     else echo "FAIL  terminals in the thread page's panel (C)"; grep "selftest: termc\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 fi

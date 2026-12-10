@@ -814,6 +814,7 @@ bool ui_thread_list_test_listed(const ui_thread *t);
 int ui_chat_test_sent_cards(void);
 const char *ui_status_test_limits(void);
 bool ui_status_test_limits_high(void);                    /* the status bar's usage limits as last built */
+const char *ui_status_test_limits_detail(void);           /* their tooltip: every window, a line each */
 bool ui_composer_test_command(ui_thread *t, const char *text);   /* self test: one of ycode's own commands typed and sent */
 void ui_composer_test_follow_up(ui_thread *t, bool steer);  /* self test: the draft sent while the agent works */
 void ui_chat_test_agents(int *rows, int *in_view, int *open); /* last frame: the list's sub-agent rows, the card gone to on screen, cards open */
@@ -961,6 +962,7 @@ void ui_usage_test_period(int preset, bool open);        /* self test: a preset 
 void ui_usage_test_quota(int *agents, int *windows, int *balances, int *auth, int *transient);   /* self test: the quota part last frame (sections, windows, balances, errors) */
 void ui_usage_test_cli(int *answered, int *errors);   /* self test: CLI accounts with their own windows shown; CLI errors shown */
 void ui_quota_money(double amount, const char *currency, char *out, size_t cap);   /* "¥86.20", "$12.50", "3.20 EUR" */
+void ui_quota_window_name(const char *name, char *out, size_t cap);   /* "5h" → "5-hour window", "week Gemini" → "Weekly · Gemini" */
 const char *ui_quota_summary(const char *agent);
 void ui_quota_summary_of(const char *json, size_t n, char *out, size_t cap);   /* the same from a quota JSON (the dialog's test) */   /* a profile's quota in a few words (RK_QUOTA), "" none: the provider cards */
 int ui_storage_test(int *loose);
@@ -995,6 +997,8 @@ void ui_bot_automations(int64_t bot);                   /* bots.c: its automatio
 void ui_bot_memory(int64_t bot);                        /* botmemory.c: its memory's dialog */
 /* botpage.c (docs/design/bot/page.md) */
 float ui_main_width(cui_ctx *ui);                       /* threadpage.c: the main card's width (not what grew past it) */
+bool ui_cpage_panel_front(void);                        /* threadpage.c: C's panel is where the person is (M.panel_front, or it covers the page) */
+void ui_threadpage_test_press(bool panel);              /* self test: a press in the page or the panel, next frame */
 const ui_bot *ui_bot_page_bot(const ui_thread *t);       /* the bot whose home t (or its draft) is in, NULL none */
 const ui_bot *ui_bot_page_drawing(void);                 /* the bot whose page draws its conversation now (chat.c's header) */
 void ui_bot_page_open(int64_t bot);                      /* its main conversation (or its draft) shown, the panel open */

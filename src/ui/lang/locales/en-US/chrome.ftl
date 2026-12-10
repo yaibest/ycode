@@ -17,9 +17,12 @@ status-context = { $n }% context
 status-elapsed = { $m }m { $s }s
 status-read-only = Read only: click to allow edits
 status-make-read-only = Make it read only
+# the usage limits in the status bar, short: the highest of each kind of window; all of them in its tooltip
 status-limit-5h = 5h { $n }%
-status-limit-week = week { $n }%
-status-limit-other = { $name } { $n }%
+status-limit-day = D { $n }%
+status-limit-week = W { $n }%
+status-limit-month = M { $n }%
+status-limit-other = Quota { $n }%
 notify-done = { $title }: done
 notify-failed = { $title }: stopped with an error
 notify-ask = { $title } is waiting for you

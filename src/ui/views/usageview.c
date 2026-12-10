@@ -666,7 +666,6 @@ void ui_quota_money(double amount, const char *currency, char *out, size_t cap) 
     else yc_snprintf(out, cap, "%.2f %s", amount, c);
 }
 
-static void window_name(const char *name, char *out, size_t cap);
 
 /* "week Gemini Models" (a window of a part of the plan: a model, a group, an account): "Weekly · Gemini Models" */
 static bool scoped_name(const char *name, char *out, size_t cap) {
@@ -679,12 +678,12 @@ static bool scoped_name(const char *name, char *out, size_t cap) {
     base[n] = 0;
     if (strcmp(base, "5h") && strcmp(base, "week") && strcmp(base, "day") && strcmp(base, "month")) return false;
     char b[64];
-    window_name(base, b, sizeof b);
+    ui_quota_window_name(base, b, sizeof b);
     yc_snprintf(out, cap, "%s \xc2\xb7 %s", b, sp + 1);
     return true;
 }
 
-static void window_name(const char *name, char *out, size_t cap) {
+void ui_quota_window_name(const char *name, char *out, size_t cap) {
     if (scoped_name(name, out, cap)) return;
     if (!strcmp(name, "5h")) yc_snprintf(out, cap, "%s", TR(usage_window_5h));
     else if (!strcmp(name, "week")) yc_snprintf(out, cap, "%s", TR(usage_window_week));
@@ -727,7 +726,7 @@ static void window_row(cui_ctx *ui, yyjson_val *w, int k) {
     double pct = yyjson_get_num(yyjson_obj_get(w, "used_pct")), used = yyjson_get_num(yyjson_obj_get(w, "used")), limit = yyjson_get_num(yyjson_obj_get(w, "limit"));
     const char *unit = yyjson_get_str(yyjson_obj_get(w, "unit"));
     char title[64], desc[96], right[64];
-    window_name(yyjson_get_str(yyjson_obj_get(w, "name")), title, sizeof title);
+    ui_quota_window_name(yyjson_get_str(yyjson_obj_get(w, "name")), title, sizeof title);
     reset_text((long long)yyjson_get_sint(yyjson_obj_get(w, "resets")), desc, sizeof desc);
     if (used >= 0 && limit > 0 && unit && strcmp(unit, "percent")) {   /* "$3.20 / $20.00" */
         char a[32], b[32];
@@ -873,7 +872,7 @@ void ui_quota_summary_of(const char *json, size_t len, char *out, size_t cap) {
             at += (size_t)yc_snprintf(out + at, cap - at, "%s%s", at ? " \xc2\xb7 " : "", nm);
             continue;
         }
-        window_name(name, nm, sizeof nm);
+        ui_quota_window_name(name, nm, sizeof nm);
         at += (size_t)yc_snprintf(out + at, cap - at, "%s%s %.0f%%", at ? " \xc2\xb7 " : "", nm, pct);
     }
     yyjson_val *b0 = yyjson_arr_get(yyjson_obj_get(o, "balance"), 0);

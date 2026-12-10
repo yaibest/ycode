@@ -519,13 +519,29 @@ static void main_top_bar(cui_ctx *ui) {
 #define CRUMB_GAP 22.0f
 #define CRUMB_PAD 5.0f
 #define STATUS_SLOT 16.0f
-/* "5h 34% · week 77%": the agent's usage limits (msg.h), "" when it said none */
+/* "5h 34% · W 77% · M 12%": the agent's usage limits (msg.h), "" when it said none. Short letters, one per
+ * kind of window, the highest of that kind (Antigravity and omp report a 5h and a week per model group or
+ * per account): the bar stays narrow however many windows the plan has; every window, by name, is in the
+ * item's tooltip (limits_detail), and a click opens Settings > Usage. */
 static char limits_said[96];   /* self test */
 const char *ui_status_test_limits(void) { return limits_said; }
 static bool limits_high;      /* the last made text has one at LIMIT_WARN or more (F11) */
 bool ui_status_test_limits_high(void) { return limits_high; }
+#define LIMITS_DETAIL 1024    /* the tooltip: each window a line; at the cap the rest are cut (yc_snprintf) */
+static char limits_detail[LIMITS_DETAIL];
+const char *ui_status_test_limits_detail(void) { return limits_detail; }
 
 #define LIMIT_WARN 80   /* F11: a usage limit at this many percent or more: the item in the warning's color */
+
+/* the kind of a window by its name's first word ("week Gemini Models" is a week): 0 5h, 1 day, 2 week, 3 month; -1 none */
+static int limit_kind(const char *name) {
+    static const char *const K[][2] = { { "5h", "5h" }, { "day", "1d" }, { "week", "7d" }, { "month", "30d" } };
+    size_t n = strcspn(name, " ");
+    for (int k = 0; k < 4; k++)
+        for (int j = 0; j < 2; j++)
+            if (strlen(K[k][j]) == n && !memcmp(name, K[k][j], n)) return k;
+    return -1;
+}
 
 /* batch 13: from RK_QUOTA (a profile's plan, its sessions' report or its API's answer; a balance when it has no window) */
 static void limits_text(const char *agent, char *out, size_t cap) {
@@ -547,21 +563,39 @@ static void limits_text(const char *agent, char *out, size_t cap) {
     made_locale = yc_tr_locale();
     yc_snprintf(made_key, sizeof made_key, "%s", key);
     out[0] = 0;
+    limits_detail[0] = 0;
     limits_high = false;
     yyjson_doc *d = r && r->state == RS_READY && r->blob ? yyjson_read(r->blob, r->n, 0) : NULL;
-    size_t i, n, at = 0;
+    int most[4] = { -1, -1, -1, -1 }, other = -1;   /* the highest of each kind; of the rest, for a plan with none of the four */
+    size_t i, n, at = 0, dat = 0;
     yyjson_val *w;
     yyjson_arr_foreach(yyjson_obj_get(yyjson_doc_get_root(d), "windows"), i, n, w) {
         const char *name = yyjson_get_str(yyjson_obj_get(w, "name"));
         double pct = yyjson_get_num(yyjson_obj_get(w, "used_pct"));
-        int used = (int)(pct + 0.5);
-        if (!name || at >= cap || pct < 0 || i >= 3) continue;   /* (the first three: the status bar is narrow) */
-        limits_high |= used >= LIMIT_WARN;
+        if (!name || pct < 0) continue;
+        int used = (int)(pct + 0.5), k = limit_kind(name);
+        if (k >= 0) { if (used > most[k]) most[k] = used; }
+        else if (used > other) other = used;
+        if (dat + 1 < sizeof limits_detail) {
+            char nm[96];
+            ui_quota_window_name(name, nm, sizeof nm);
+            dat += (size_t)yc_snprintf(limits_detail + dat, sizeof limits_detail - dat, "%s%s  %d%%", dat ? "\n" : "", nm, used);
+        }
+    }
+    for (int k = 0; k < 4; k++) {
+        if (most[k] < 0 || at + 1 >= cap) continue;
         char part[48];
-        if (!strcmp(name, "5h")) TRF(part, sizeof part, status_limit_5h, TN("n", used));
-        else if (!strcmp(name, "week")) TRF(part, sizeof part, status_limit_week, TN("n", used));
-        else TRF(part, sizeof part, status_limit_other, TS("name", name), TN("n", used));
+        if (k == 0) TRF(part, sizeof part, status_limit_5h, TN("n", most[k]));
+        else if (k == 1) TRF(part, sizeof part, status_limit_day, TN("n", most[k]));
+        else if (k == 2) TRF(part, sizeof part, status_limit_week, TN("n", most[k]));
+        else TRF(part, sizeof part, status_limit_month, TN("n", most[k]));
+        limits_high |= most[k] >= LIMIT_WARN;
         at += (size_t)yc_snprintf(out + at, cap - at, "%s%s", at ? " \xc2\xb7 " : "", part);
+    }
+    if (!at && other >= 0) {   /* none of the four (a plain quota): its highest */
+        TRF(out, cap, status_limit_other, TN("n", other));
+        limits_high = other >= LIMIT_WARN;
+        at = strlen(out);
     }
     yyjson_val *b0 = yyjson_arr_get(yyjson_obj_get(yyjson_doc_get_root(d), "balance"), 0);
     if (!at && b0) ui_quota_money(yyjson_get_num(yyjson_obj_get(b0, "amount")), yyjson_get_str(yyjson_obj_get(b0, "currency")), out, cap);   /* a balance only */
@@ -573,7 +607,7 @@ static void limits_text(const char *agent, char *out, size_t cap) {
 #define STATUS_ITEMS 8
 #define STATUS_CRUMBS 8
 
-enum { SB_NONE = 0, SB_GEAR, SB_LOCK, SB_TERMINAL, SB_RUNNING, SB_BRANCH, SB_COUNT };
+enum { SB_NONE = 0, SB_GEAR, SB_LOCK, SB_TERMINAL, SB_RUNNING, SB_BRANCH, SB_LIMITS, SB_COUNT };
 
 typedef struct {
     char items[STATUS_ITEMS][96];
@@ -587,6 +621,7 @@ typedef struct {
     int branch_item;              /* the branch, -1 none: drawn with its icon and a chevron, a click opens the branch card */
     bool branch_wt;               /* worktree step 3: the folder is a thread's worktree: the worktree icon instead of the branch's */
     int warn_item;                /* F11: the usage limits at LIMIT_WARN or more, -1 none: in the warning's color */
+    int limits_item;              /* the usage limits, -1 none: their windows in a tooltip, a click opens Settings > Usage */
     bool branch_open;
     int hover;            /* SB_* under the pointer */
 } status_paint;
@@ -647,7 +682,7 @@ static void paint_status(cui_ctx *ui, cui_rect bar, void *user) {
         sb_hits[SB_LOCK] = pill;
         right -= STATUS_SLOT + STATUS_GAP;
     }
-    sb_hits[SB_RUNNING] = sb_hits[SB_BRANCH] = (cui_rect){ 0, 0, 0, 0 };
+    sb_hits[SB_RUNNING] = sb_hits[SB_BRANCH] = sb_hits[SB_LIMITS] = (cui_rect){ 0, 0, 0, 0 };
     for (int i = s->nitems - 1; i >= 0; i--) {   /* right aligned in their stable width */
         float w = stable_width(ui, s->items[i]), cw = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, s->items[i], -1).width;
         if (i == s->branch_item) {   /* the branch: its icon, the name, a chevron; a pill on hover */
@@ -667,13 +702,13 @@ static void paint_status(cui_ctx *ui, cui_rect bar, void *user) {
             continue;
         }
         right -= w;
-        bool hot = i == s->running_item;
-        if (hot) {   /* the running agents: a pill on hover, a click lists them */
+        int hit = i == s->running_item ? SB_RUNNING : i == s->limits_item ? SB_LIMITS : SB_NONE;
+        if (hit) {   /* the running agents (a click lists them), the usage limits: a pill on hover */
             cui_rect rp = { right + w - cw - CRUMB_PAD, bar.y + 4, cw + 2 * CRUMB_PAD, bar.h - 8 };
-            if (s->hover == SB_RUNNING) cui_draw_rect(ui, rp, CUI_CORNERS(UI_RADIUS_ROW), ui_c(p->hover));
-            sb_hits[SB_RUNNING] = rp;
+            if (s->hover == hit) cui_draw_rect(ui, rp, CUI_CORNERS(UI_RADIUS_ROW), ui_c(p->hover));
+            sb_hits[hit] = rp;
         }
-        yc_color ic = hot && s->hover == SB_RUNNING ? p->text : i == s->warn_item ? p->warning : p->text_muted;
+        yc_color ic = i == s->warn_item ? p->warning : hit && s->hover == hit ? p->text : p->text_muted;
         cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ right + w - cw, ty }, ui_c(yc_alpha(ic, ic.a * s->fade[i])), s->items[i], -1);
         right -= STATUS_GAP;
     }
@@ -703,12 +738,13 @@ static void status_bar(cui_ctx *ui) {
     status_file = false;
     status_paint s;
     memset(&s, 0, sizeof s);
-    s.running_item = s.branch_item = s.warn_item = -1;
+    s.running_item = s.branch_item = s.warn_item = s.limits_item = -1;
     s.branch_open = ui_branch_card_open(ui);
     ui_tab *tab = ui_tab_active();
     /* what the status bar tells of is what shows: C's page is its thread, and a file or a diff only
-     * while the panel shows it (closed, or on the terminal, the file's line and encoding go) */
-    bool page = ui_lay()->thread_page, panel_tab = !page || (M.panel_open && !M.panel_term);
+     * while the panel shows it (closed, or on the terminal, the file's line and encoding go) and the
+     * person is in the panel (M.panel_front: back in the page, its thread's agent again) */
+    bool page = ui_lay()->thread_page, panel_tab = !page || (M.panel_open && !M.panel_term && ui_cpage_panel_front());
     if (tab && (tab->kind == TAB_THREAD || !panel_tab)) tab = page ? NULL : tab;
     int64_t sroot = tab ? tab->root : model_current_root();   /* the folder it tells of; its thread, when one is in front */
     ui_thread *t = model_thread(!page && tab && tab->thread ? tab->thread : M.selected);
@@ -766,7 +802,7 @@ static void status_bar(cui_ctx *ui) {
         if (t->size > 0 && s.nitems < STATUS_ITEMS) TRF(s.items[s.nitems++], sizeof s.items[0], status_context, TN("n", (long long)t->used * 100 / t->size));
         if (t->agent && s.nitems < STATUS_ITEMS) {   /* its account's usage limits, as the agent last said (RK_AGENTOPTS "limits:") */
             limits_text(t->agent, s.items[s.nitems], sizeof s.items[0]);
-            if (s.items[s.nitems][0]) { if (limits_high) s.warn_item = s.nitems; s.nitems++; }
+            if (s.items[s.nitems][0]) { if (limits_high) s.warn_item = s.nitems; s.limits_item = s.nitems++; }
         }
         if (ui_thread_busy(t) && t->started > 0 && s.nitems < STATUS_ITEMS) {
             int secs = (int)(yc_now() - t->started);   /* started is on yc_now's clock (model.c) */
@@ -807,6 +843,9 @@ static void status_bar(cui_ctx *ui) {
     if (s.hover == SB_TERMINAL) kit_tooltip_rect(ui, TR(cmd_terminal), UI_K_TERMINAL, sb_hits[SB_TERMINAL]);
     if (r.clicked && s.hover == SB_TERMINAL) ui_toggle_terminal(ui_term_root());
     if (r.clicked && s.hover == SB_RUNNING) cui_popover_toggle(ui, "running");
+    if (s.hover == SB_LIMITS && limits_detail[0]) kit_tooltip_rect(ui, limits_detail, UI_K_NONE, sb_hits[SB_LIMITS]);
+    if (r.hovered && s.hover == SB_LIMITS) cui_set_cursor(ui, CUI_CURSOR_HAND);
+    if (r.clicked && s.hover == SB_LIMITS) ui_settings_open(SET_PAGE_USAGE);
     if (r.hovered && s.hover == SB_BRANCH) cui_set_cursor(ui, CUI_CURSOR_HAND);
     ui_branch_card(ui, sroot, sb_hits[SB_BRANCH], r.clicked && s.hover == SB_BRANCH);
     if (kit_popover_begin_ex(ui, "running", &(kit_popover_opts){ .placement = CUI_PLACE_TOP_END, .width = 280, .anchor = sb_hits[SB_RUNNING] })) {   /* the running threads, over their item */
