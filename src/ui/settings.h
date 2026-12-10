@@ -28,7 +28,7 @@ enum {
     PREF_NET_IMAGES,        /* files.networkImages: Markdown's https pictures fetched (F10; off: no request on its own) */
     PREF_DIFF_INLINE,       /* git.diffInline: the diff tab in one column */
     PREF_TERM_SIZE,         /* terminal.fontSize: 9..24 */
-    PREF_TERM_PLACE,        /* terminal.placeThreadPage: panel, bottom (C: a tab of the panel, or a drawer under the content as A has) */
+    PREF_TERM_PLACE,        /* terminal.placeThreadPage: panel, bottom (default; C: a tab of the panel, or a drawer under the content as A has) */
     PREF_FOLLOWUP,          /* chat.followUp: queue, steer (a message sent while the agent works; Cmd+Enter the other) */
     PREF_NOTIFY,            /* chat.notifications: a system notification when an agent ends (F11: the others below) */
     PREF_NOTIFY_FAILED,     /* chat.notifyFailed: when its turn fails */

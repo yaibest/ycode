@@ -43,7 +43,7 @@ static ui_pref_def defs[PREF_COUNT] = {   /* const but for init: the self tests'
     [PREF_DOCK_IDE] = { "dock.ide", PREF_CHOICE, 0, 0, 3, docks },   /* batch 14: A's Dock is the person's to turn on */
     [PREF_DOCK_BENCH] = { "dock.workbench", PREF_CHOICE, 2, 0, 2, bench_docks },   /* the workbench always has one: auto */
     [PREF_DOCK_TILES] = { "dock.tiles", PREF_CHOICE, 0, 0, 2, dock_tiles },
-    [PREF_TERM_PLACE] = { "terminal.placeThreadPage", PREF_CHOICE, 0, 0, 1, term_places },
+    [PREF_TERM_PLACE] = { "terminal.placeThreadPage", PREF_CHOICE, 1, 0, 1, term_places },   /* bottom (2026-12-10) */
     [PREF_FOLLOWUP] = { "chat.followUp", PREF_CHOICE, 0, 0, 1, followups },
     [PREF_NOTIFY] = { "chat.notifications", PREF_SWITCH, 1, 0, 1, NULL },   /* (F11: now "a turn finished") */
     [PREF_NOTIFY_FAILED] = { "chat.notifyFailed", PREF_SWITCH, 1, 0, 1, NULL },
@@ -99,7 +99,10 @@ static void init(void) {
     if (done) return;
     done = true;
     /* the self tests and the benchmarks were written for A; the thread page's own switch to C */
-    if (getenv("YCODE_SELFTEST") || getenv("YCODE_BENCH")) defs[PREF_LAYOUT].dflt = LAYOUT_IDE;
+    if (getenv("YCODE_SELFTEST") || getenv("YCODE_BENCH")) {
+        defs[PREF_LAYOUT].dflt = LAYOUT_IDE;
+        defs[PREF_TERM_PLACE].dflt = 0;   /* and C's scenes for the terminal as a tab of the panel */
+    }
 #ifdef YCODE_VERSION_TEXT
     if (strchr(YCODE_VERSION_TEXT, '-')) defs[PREF_UPDATE_CHANNEL].dflt = 1;   /* a preview keeps getting previews (as the core does) */
 #endif
