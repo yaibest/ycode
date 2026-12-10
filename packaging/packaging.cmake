@@ -51,12 +51,12 @@ else()
     set(CPACK_PACKAGE_VENDOR ycode)
     set(YCODE_PKG_MAINTAINER "yuWorm" CACHE STRING "Linux packages: the Maintainer / Packager field (\"Name <email>\")")
     set(CPACK_PACKAGE_CONTACT ${YCODE_PKG_MAINTAINER})
-    set(CPACK_PACKAGE_VERSION ${PROJECT_VERSION})
+    set(CPACK_PACKAGE_VERSION ${YCODE_VERSION_PKG})   # 0.3.0~beta.1: a preview before its release
     set(CPACK_PACKAGE_DESCRIPTION_SUMMARY ${YC_PKG_SUMMARY})
     set(CPACK_PACKAGE_DESCRIPTION "ycode drives the agent CLIs already installed here (Claude Code, Codex and any ACP agent) and shows their threads, diffs, files, terminals, git worktrees and checkpoints.")
     set(CPACK_PACKAGE_INSTALL_DIRECTORY ycode)
     set(CPACK_PACKAGING_INSTALL_PREFIX /usr)
-    set(CPACK_PACKAGE_FILE_NAME ycode-${PROJECT_VERSION}-linux-${YC_PKG_ARCH})   # the .tar.gz
+    set(CPACK_PACKAGE_FILE_NAME ycode-${YCODE_VERSION_FULL}-linux-${YC_PKG_ARCH})   # the .tar.gz
     set(CPACK_STRIP_FILES ON)
 
     # .deb: named the Debian way (ycode_0.2.0_amd64.deb). Its dependencies are written out (the build image has

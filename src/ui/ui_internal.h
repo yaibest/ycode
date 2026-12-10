@@ -52,6 +52,7 @@
  *     panes.c     the main card's split tree of panes: dividers, drop to split, which tab each pane shows
  *     chat.c      the conversation: header, items (virtualized), turn controls
  *     translate.c a reply's actions (copy, votes, translate) and its translation under them (RK_TRANSLATION; translation.md)
+ *     update.c    the in-app update: a new version's dialog, "restart to update", the About page's section (RK_UPDATE)
  *     msgcard.c   J60: a message from another thread (a report, a task) as cards; msgcard_data.c reads them (pure, fuzzed)
  *     codeblock.c the conversation's code blocks: the editor's colors on group_bg, copy on hover, long ones folded
  *     toolview.c  a tool call's detail (core/agent/tooldetail.h) drawn: a command whole, an edit's diffs; the approval card's too
@@ -727,6 +728,11 @@ void ui_bench_file_opened(double at);
 void ui_code_view(cui_ctx *ui, const char *id, const char *lang, const char *code, int len, int fold);
 int ui_code_test_wide(cui_rect *view, float *x);   /* self test: blocks drawn wider than their view since asked (then 0), the last one's view and sideways offset */
 bool ui_markdown_code(cui_ctx *ui, void *user, const char *lang, const char *code, int len, int index);   /* cui_markdown's code_block */
+/* views/update.c: the in-app update (RK_UPDATE): its dialogs over the window, its section of the About page */
+void ui_update_frame(cui_ctx *ui);
+void ui_update_about(cui_ctx *ui);
+void ui_update_test_state(char *state, size_t ns, char *version, size_t nv);
+bool ui_update_test_dialog(void);
 /* views/translate.c (docs/design/agent/translation.md TR6) */
 void ui_reply_actions(cui_ctx *ui, ui_thread *t, ui_item *it, const char *text);   /* under a finished reply */
 const char *ui_translate_lang(void);   /* translation.language, else the interface's ("zh-CN") */

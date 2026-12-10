@@ -38,7 +38,8 @@ need zip "install zip"
 GHOSTTY_LIB="$ROOT/third_party/libghostty-vt/lib/windows-x64/ghostty-vt-static.lib"
 [ -f "$GHOSTTY_LIB" ] || { echo "missing $GHOSTTY_LIB (see tools/build-libghostty-vt.sh)" >&2; exit 1; }
 
-VERSION=$(sed -n 's/^project(ycode VERSION \([0-9.]*\).*/\1/p' "$ROOT/CMakeLists.txt")
+VERSION=$("$ROOT/tools/version.sh")   # 0.3.0, or 0.3.0-beta.1 for a preview
+NUMVERSION=$("$ROOT/tools/version.sh" --number)
 [ -n "$VERSION" ] || { echo "could not read VERSION from CMakeLists.txt" >&2; exit 1; }
 
 B="$ROOT/build-release-win"
@@ -105,6 +106,7 @@ SETUP="$B/$BASE-setup.exe"
 rm -f "$SETUP"
 makensis -V2 -INPUTCHARSET UTF8 \
     "-DVERSION=$VERSION" \
+    "-DNUMVERSION=$NUMVERSION" \
     "-DFILES=$FILES_NSH" \
     "-DUNFILES=$UNFILES_NSH" \
     "-DOUT=$SETUP" \

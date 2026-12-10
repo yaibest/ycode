@@ -54,7 +54,8 @@ enum {
     EV_GIT_DONE,       /* project, thread the root it was done in, i1 ok, i2 the CMD_GIT_* it answers, s1 message */
     EV_TERM_DATA,      /* thread: the root (EV_PROJECT i1, EV_THREAD i3) whose shell it is, not a thread; i3 the terminal (0..YC_TERMS-1), seq its shell's generation (CMD_TERM_OPEN's), s1 bytes (i1 of them),
                           ver the offset of the first of them in the shell's output (CMD_TERM_ACK answers with offsets) */
-    EV_TERM_EXIT,      /* thread the root, i3 the terminal, seq its generation, i1 exit status */
+    EV_TERM_EXIT,      /* thread the root, i3 the terminal, seq its generation, i1 exit status; s1 why it never ran (a YC_T text: its
+                        * worktree not made, the OS's words), NULL: it ran and ended */
     EV_FILE_SAVED,     /* thread the root, s1 path, i1 1 saved, s2 error text when not */
     EV_UI_STATE,       /* s1 the JSON the UI saved last time (CMD_UI_STATE_SAVE), after the projects and threads; not sent when there is none */
     EV_FILE_OP,        /* thread the root, i1 FILE_OP_*, i2 1 done, s1 the path (the new one for a rename), s2 the error when not */
@@ -262,6 +263,7 @@ enum {
     CMD_TRANSLATE,         /* docs/design/agent/translation.md: thread, seq an agent's reply (IT_TEXT), s1 the language to translate into
                               ("zh-CN"), i1 YC_TRANSLATE_START (a kept one with the same text used, else translated) or YC_TRANSLATE_STOP;
                               RK_TRANSLATION shows it, RK_TRANSLATIONS lists the kept ones */
+    CMD_UPDATE,            /* the in-app update (core/update/update.c): i1 YC_UPDATE_*; RK_UPDATE shows where it is */
     /* new kinds go at the end (both enums): a core and a client of different builds number them the same (YC_PROTO_VERSION) */
 };
 
@@ -460,6 +462,9 @@ enum {
                           translated), agent, model}; while running each loop turn's pieces make a new version */
     RK_TRANSLATIONS,   /* id a thread, path a language: the replies with a kept translation, a seq a line (YC_TRANSLATED_SEQS at most, the
                           newest); invalidated as one is kept or removed */
+    RK_UPDATE,         /* the in-app update (core/update/update.c): JSON {state (idle, checking, latest, available, downloading, ready,
+                          failed), current, channel, how ("" this copy updates itself; else a command, or package, zip, source,
+                          unknown), checked_at, error_id, error, version, date, summary {en, zh}, notes {en, zh}, size, critical, page} */
     RK_KINDS
 };
 #define YC_BGOUT_TAIL (64u << 10)
@@ -468,6 +473,9 @@ enum {
  * root, path an oid: git show of it (stat and patch, cut at 512 KB); RK_CONFLICTS id a root, path a file: JSON
  * [{line, ours, theirs}] */
 enum { YC_TRANSLATE_START = 0, YC_TRANSLATE_STOP };   /* CMD_TRANSLATE's i1 */
+/* CMD_UPDATE's i1: check now (told even when there is nothing new), download the one found, put it in place when the
+ * core ends and start again (the client quits next: CMD_QUIT), stop a download */
+enum { YC_UPDATE_CHECK = 1, YC_UPDATE_DOWNLOAD, YC_UPDATE_APPLY, YC_UPDATE_CANCEL };
 #define YC_TRANSLATED_SEQS 512
 enum { YC_SYNTAX_NEW = 1, YC_SYNTAX_REVEAL };   /* CMD_SYNTAX's ops */
 enum { YC_STASH_PUSH = 1, YC_STASH_APPLY, YC_STASH_POP, YC_STASH_DROP };   /* CMD_GIT_STASH's ops */

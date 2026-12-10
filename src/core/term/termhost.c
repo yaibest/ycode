@@ -16,10 +16,25 @@
 
 /* A root's shells (core/state.c: a project's folder or a worktree), up to YC_TERMS, by slot. */
 typedef struct term_ref term_ref;
+
+/* A shell asked for while its folder is being made (a new worktree: worktree.c names the thread's folder before
+ * `git worktree add` runs, t->wt_making): forked now it would find no folder to start in and end at once. It waits here
+ * instead, one a slot, and starts when the folder is there (yc_term_folder_made), the clients that asked meanwhile
+ * attached with their numbers for it; the emulator shows "Starting the shell..." meanwhile. Not made: each is told why
+ * (EV_TERM_EXIT s1). Its size follows CMD_TERM_RESIZE; input meanwhile is dropped (no program to take it). */
+typedef struct {
+    bool on;
+    int cols, rows;
+    uint32_t clients;             /* a bit each */
+    int gen[YC_CLIENTS];
+    char *command, *cwd, *env;    /* a run configuration's (CMD_TERM_OPEN's s1..s3), the last asked; NULL: the shell */
+} term_wait;
+
 typedef struct {
     int64_t root;                 /* 0: a free entry */
     struct yc_pty *pty[YC_TERMS];
     term_ref *ref[YC_TERMS];
+    term_wait wait[YC_TERMS];
 } term_host;
 
 /* Roots with shells at once. At the limit a shell for one more root is refused with a toast:
@@ -137,9 +152,43 @@ static term_host *host_of(int64_t root, bool create) {
     return free_one;
 }
 
-static void host_release(term_host *h) {   /* its last shell ended: the entry is free again */
-    for (int k = 0; k < YC_TERMS; k++) if (h->pty[k]) return;
+static void host_release(term_host *h) {   /* its last shell ended (none waiting either): the entry is free again */
+    for (int k = 0; k < YC_TERMS; k++) if (h->pty[k] || h->wait[k].on) return;
     h->root = 0;
+}
+
+static void wait_clear(term_wait *w) {
+    free(w->command);
+    free(w->cwd);
+    free(w->env);
+    memset(w, 0, sizeof *w);
+}
+
+/* a client's terminal that will not get a shell: EV_TERM_EXIT with the reason (a YC_T id, or yc_t's), shown where its
+ * output would be; the emulator otherwise stayed at "Starting the shell..." */
+static void tell_exit(int64_t root, int slot, int c, int gen, int status, const char *why) {
+    yc_msg *m = yc_msg_new(EV_TERM_EXIT);
+    m->to = 1u << c;
+    m->thread = root;
+    m->i3 = slot;
+    m->seq = gen;
+    m->i1 = status;
+    m->s1 = why ? yc_strdup(why) : NULL;
+    yc_emit(m);
+}
+
+/* the folder of a root, as the terminals see it: being made (a worktree's `git worktree add` runs), not there (its
+ * worktree failed or went), or there as far as the core knows (a folder deleted by hand: the PTY says so when it starts) */
+enum { FOLDER_THERE, FOLDER_MAKING, FOLDER_GONE };
+static int folder_state(int64_t root) {
+    const char *folder = yc_root_path(root);
+    bool gone = false;
+    for (yc_thread *t = folder ? CORE.threads : NULL; t; t = t->next) {
+        if (!t->worktree || strcmp(t->worktree, folder)) continue;
+        if (t->wt_making) return FOLDER_MAKING;
+        if (t->wt_id && (t->wt_state == YC_WT_FAILED || t->wt_state == YC_WT_MISSING)) gone = true;
+    }
+    return gone ? FOLDER_GONE : FOLDER_THERE;
 }
 
 static void on_data(yc_pty *p, const char *data, size_t len, void *u) {
@@ -165,8 +214,7 @@ void yc_term_ack(int64_t root, int slot, int gen, uint64_t upto) {
 
 /* the client that asked attaches to a live shell (its window came back, or another window opened its tab): from the
  * offset it holds (0: a new emulator), what the ring still has is sent, then the output as it comes */
-static void attach(term_ref *r, int gen, uint64_t from) {
-    int c = client_index();
+static void attach(term_ref *r, int c, int gen, uint64_t from) {
     r->attached |= 1u << c;
     r->gen[c] = gen;
     if (from > r->sent) from = r->sent;
@@ -190,15 +238,28 @@ static void detach(term_ref *r, int c) {
     if (r->h->pty[r->slot]) pace(r, r->h->pty[r->slot]);
 }
 
+/* a client no longer waits for a shell still to start; with none left it is not started at all */
+static void unwait(term_host *h, int slot, int c) {
+    term_wait *w = &h->wait[slot];
+    if (!w->on || !(w->clients & (1u << c))) return;
+    w->clients &= ~(1u << c);
+    if (!w->clients) { wait_clear(w); host_release(h); }
+}
+
 void yc_term_detach(int64_t root, int slot) {
     term_host *h = host_of(root, false);
-    if (h && slot_ok(slot) && h->ref[slot]) detach(h->ref[slot], client_index());
+    if (!h || !slot_ok(slot)) return;
+    if (h->ref[slot]) detach(h->ref[slot], client_index());
+    else unwait(h, slot, client_index());
 }
 
 void yc_term_client_gone(int client) {
     if (client < 1 || client > YC_CLIENTS) return;
     for (int i = 0; i < TERM_HOSTS; i++)
-        for (int k = 0; k < YC_TERMS; k++) if (HOSTS[i].ref[k]) detach(HOSTS[i].ref[k], client - 1);
+        for (int k = 0; k < YC_TERMS; k++) {
+            if (HOSTS[i].ref[k]) detach(HOSTS[i].ref[k], client - 1);
+            else if (HOSTS[i].root) unwait(&HOSTS[i], k, client - 1);
+        }
 }
 
 static void on_shell_exit(yc_pty *p, int status, void *u) {
@@ -261,23 +322,17 @@ static char *chosen_shell(void) {
     return found;
 }
 
-void yc_term_open(int64_t root, int slot, int cols, int rows, int gen, uint64_t from, const char *command, const char *cwd, const char *env) {
-    if (!slot_ok(slot) || !yc_root_in_use(root)) return;   /* only a project's folder or a thread's worktree */
-    const char *folder = yc_root_path(root);
-    term_host *h = host_of(root, false);
-    if (h && h->pty[slot]) {   /* it runs already (a window back, or another one): attached to it, the size as asked */
-        yc_pty_resize(h->pty[slot], cols, rows);
-        if (h->ref[slot]) attach(h->ref[slot], gen, from);
-        return;
-    }
-    if (!h && !(h = host_of(root, true))) { yc_toast(YC_T("core-shell-limit"), 2); return; }
+/* the shell (or a run configuration's command) of slot `slot`, started now for client c; false: it could not start (c
+ * told why). The entry is not released here: the caller does, once done with it. */
+static bool start_shell(term_host *h, int slot, int c, int gen, int cols, int rows, const char *command, const char *cwd, const char *env) {
+    const char *folder = yc_root_path(h->root);
     char *err = NULL;
     term_ref *r = calloc(1, sizeof *r);
     if (!r) abort();
     r->h = h;
     r->slot = slot;
-    r->attached = 1u << client_index();   /* the client that opened it */
-    r->gen[client_index()] = gen;
+    r->attached = 1u << c;   /* the client that opened it */
+    r->gen[c] = gen;
     char *dir = command && cwd && *cwd && strcmp(cwd, ".") && inside(cwd) ? yc_printf("%s/%s", folder, cwd) : yc_strdup(folder);
     char *extra[33] = { NULL };   /* a run configuration's environment: NAME=value, \x1f between */
     char *envs = command && env ? yc_strdup(env) : NULL;
@@ -296,12 +351,77 @@ void yc_term_open(int64_t root, int slot, int cols, int rows, int gen, uint64_t 
     free(envs);
     if (!h->pty[slot]) {
         free(r);   /* no ring yet */
-        host_release(h);
-        yc_toast(err ? err : YC_T("core-shell-failed"), 2);
+        char *why = err ? yc_t("core-shell-failed-why", err, NULL) : yc_strdup(YC_T("core-shell-failed"));   /* (the OS's words) */
+        tell_exit(h->root, slot, c, gen, 127, why);
+        free(why);
         free(err);
-        return;
+        return false;
     }
     h->ref[slot] = r;
+    return true;
+}
+
+void yc_term_open(int64_t root, int slot, int cols, int rows, int gen, uint64_t from, const char *command, const char *cwd, const char *env) {
+    if (!slot_ok(slot)) return;
+    int c = client_index();
+    if (!yc_root_in_use(root)) { tell_exit(root, slot, c, gen, 127, YC_T("core-shell-failed")); return; }   /* only a project's folder or a thread's worktree */
+    term_host *h = host_of(root, false);
+    if (h && h->pty[slot]) {   /* it runs already (a window back, or another one): attached to it, the size as asked */
+        yc_pty_resize(h->pty[slot], cols, rows);
+        if (h->ref[slot]) attach(h->ref[slot], c, gen, from);
+        return;
+    }
+    int folder = folder_state(root);
+    if (folder == FOLDER_GONE) { tell_exit(root, slot, c, gen, 127, YC_T("core-term-no-worktree")); return; }
+    if (!h && !(h = host_of(root, true))) {
+        yc_toast(YC_T("core-shell-limit"), 2);
+        tell_exit(root, slot, c, gen, 127, YC_T("core-shell-limit"));
+        return;
+    }
+    if (folder == FOLDER_MAKING) {   /* started when the folder is there (yc_term_folder_made) */
+        term_wait *w = &h->wait[slot];
+        if (!w->on || !!command != !!w->command || (command && strcmp(command, w->command))) {   /* (another command asked: the last one) */
+            wait_clear(w);
+            w->on = true;
+            w->command = command ? yc_strdup(command) : NULL;
+            w->cwd = cwd ? yc_strdup(cwd) : NULL;
+            w->env = env ? yc_strdup(env) : NULL;
+        }
+        w->clients |= 1u << c;
+        w->gen[c] = gen;
+        w->cols = cols;
+        w->rows = rows;
+        return;
+    }
+    start_shell(h, slot, c, gen, cols, rows, command, cwd, env);
+    host_release(h);   /* (it could not start: the entry is free again) */
+}
+
+/* worktree.c: a root's folder was being made and now is (ok), or will not be: the shells waiting for it start, or each
+ * client waiting is told why */
+void yc_term_folder_made(int64_t root, bool ok) {
+    term_host *h = host_of(root, false);
+    if (!h) return;
+    for (int k = 0; k < YC_TERMS; k++) {
+        term_wait w = h->wait[k];
+        if (!w.on) continue;
+        memset(&h->wait[k], 0, sizeof h->wait[k]);   /* taken: its strings are w's now */
+        int first = -1;
+        for (int c = 0; c < YC_CLIENTS && first < 0; c++) if (w.clients & (1u << c)) first = c;
+        const char *why = NULL;   /* the clients not attached are told this */
+        if (!ok) why = YC_T("core-term-no-worktree");
+        else if (first < 0 || !yc_root_in_use(root)) why = YC_T("core-shell-failed");
+        else if (h->ref[k] || start_shell(h, k, first, w.gen[first], w.cols, w.rows, w.command, w.cwd, w.env)) {
+            for (int c = 0; c < YC_CLIENTS; c++)
+                if ((w.clients & (1u << c)) && !(h->ref[k]->attached & (1u << c))) attach(h->ref[k], c, w.gen[c], 0);
+        } else {
+            why = YC_T("core-shell-failed");
+            w.clients &= ~(1u << first);   /* (start_shell told it, in the OS's words) */
+        }
+        for (int c = 0; why && c < YC_CLIENTS; c++) if (w.clients & (1u << c)) tell_exit(root, k, c, w.gen[c], 127, why);
+        wait_clear(&w);
+    }
+    host_release(h);
 }
 
 /* ---- run configurations ----
@@ -361,7 +481,7 @@ void yc_term_run_configs(int64_t root) {
 }
 
 void yc_term_input(int64_t root, int slot, const char *data, size_t len) {
-    term_host *h = host_of(root, false);
+    term_host *h = host_of(root, false);   /* (a shell still waiting for its folder: dropped, nothing reads it yet) */
     if (h && slot_ok(slot) && h->pty[slot] && !yc_pty_write(h->pty[slot], data, len))
         yc_toast(YC_T("core-term-input-dropped"), 2);   /* the program is not reading: more than YC_PTY_INPUT_MAX waits */
 }
@@ -369,10 +489,15 @@ void yc_term_input(int64_t root, int slot, const char *data, size_t len) {
 void yc_term_resize(int64_t root, int slot, int cols, int rows) {
     term_host *h = host_of(root, false);
     if (h && slot_ok(slot) && h->pty[slot]) yc_pty_resize(h->pty[slot], cols, rows);
+    else if (h && slot_ok(slot) && h->wait[slot].on) { h->wait[slot].cols = cols; h->wait[slot].rows = rows; }   /* started at this size */
 }
 
 static void close_slots(term_host *h, int slot) {   /* -1: every one */
     for (int k = slot < 0 ? 0 : slot; k < (slot < 0 ? YC_TERMS : slot + 1) && k < YC_TERMS; k++) {
+        if (h->wait[k].on) {   /* not started yet: the clients waiting are told it ended */
+            for (int c = 0; c < YC_CLIENTS; c++) if (h->wait[k].clients & (1u << c)) tell_exit(h->root, k, c, h->wait[k].gen[c], 0, NULL);
+            wait_clear(&h->wait[k]);
+        }
         if (!h->pty[k]) continue;
         yc_pty *p = h->pty[k];
         h->pty[k] = NULL;

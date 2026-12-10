@@ -1,11 +1,16 @@
-# A release: push a tag vX.Y.Z (the version in CMakeLists.txt, with changelog/X.Y.Z.en.md written). Builds the three
-# platforms' packages with the repository's own scripts (tools/package-*.sh), puts them on a GitHub release with their
-# SHA256SUMS and the changelog as its notes, then asks the website to build again (ycode-site, repository_dispatch).
+# A release (docs/releasing.md): tools/release.sh pushes a tag vX.Y.Z or vX.Y.Z-beta.N (tools/version.sh's, with
+# changelog/X.Y.Z.{en,zh}.md written). Builds the three platforms' packages with the repository's own scripts
+# (tools/package-*.sh), writes the update manifest (tools/update-manifest.py) and signs it and SHA256SUMS (minisign),
+# publishes them as a GitHub release with the changelog as its notes, and tells the website (which then lists it on
+# its download page and serves the manifest to the app). All on its own once the tag is pushed; with the variable
+# RELEASE_DRAFT=true the release is a draft instead, published by hand (publish.yml tells the website then).
 #
 # Secrets (all optional; without them the build is still made, unsigned):
 #   MACOS_CERT_P12, MACOS_CERT_PASSWORD, MACOS_SIGN_ID   Developer ID signing (tools/package-macos.sh's YCODE_SIGN_ID)
 #   APPLE_ID, APPLE_TEAM_ID, APPLE_APP_PASSWORD          notarization (a notarytool profile is made from them)
 #   SITE_DISPATCH_TOKEN                                  a token allowed to dispatch to the website's repository
+#   UPDATE_SIGNING_KEY, UPDATE_SIGNING_PASSWORD          the minisign key (its .key file, password-protected) that
+#                                                        signs the update manifest: without it no manifest is made
 # Variables: SITE_REPO (owner/ycode-site); LINUX_ARM64_RUNNER (default ubuntu-24.04-arm: GitHub's arm64 machines,
 #            free for public repositories)
 name: release
@@ -29,12 +34,13 @@ jobs:
       - uses: actions/checkout@v4
       - id: v
         run: |
-          V=$(sed -n 's/^project(ycode VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          V=$(tools/version.sh)   # 0.3.0, or 0.3.0-beta.1
           if [ "$GITHUB_REF_TYPE" = tag ] && [ "${GITHUB_REF_NAME#v}" != "$V" ]; then
             echo "::error::tag $GITHUB_REF_NAME, but CMakeLists.txt says $V"; exit 1
           fi
+          N=$(tools/version.sh --number)   # a preview's changelog is its release's
           for l in en zh; do
-            [ -f "changelog/$V.$l.md" ] || { echo "::error::no changelog/$V.$l.md"; exit 1; }
+            [ -f "changelog/$N.$l.md" ] || { echo "::error::no changelog/$N.$l.md"; exit 1; }
           done
           echo "version=$V" >> "$GITHUB_OUTPUT"
 
@@ -65,11 +71,13 @@ jobs:
         env:
           YCODE_SIGN_ID: ${{ secrets.MACOS_SIGN_ID }}
           YCODE_NOTARY_PROFILE: ${{ env.HAS_NOTARY == 'true' && 'ycode-ci' || '' }}
-        run: tools/package-macos.sh --dmg
+        run: tools/package-macos.sh --dmg --zip   # the zip: what the in-app update downloads
       - uses: actions/upload-artifact@v4
         with:
           name: macos
-          path: build-release/ycode-*.dmg
+          path: |
+            build-release/ycode-*.dmg
+            build-release/ycode-*.zip
 
   windows:
     needs: check
@@ -97,36 +105,70 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: linux-${{ matrix.arch }}
-          path: "build-linux-${{ matrix.arch }}/ycode*"
+          path: |   # the packages only (the build folder also has the bare ycode and ycode_unit executables)
+            build-linux-${{ matrix.arch }}/ycode_*.deb
+            build-linux-${{ matrix.arch }}/ycode-*.rpm
+            build-linux-${{ matrix.arch }}/ycode-*.tar.gz
 
   release:
     if: github.ref_type == 'tag'   # (by hand from a branch: the packages are built and kept as artifacts, nothing released)
     needs: [check, macos, windows, linux]
     runs-on: ubuntu-24.04
     env:
+      HAS_SIGNING: ${{ secrets.UPDATE_SIGNING_KEY != '' }}
       CAN_DISPATCH: ${{ secrets.SITE_DISPATCH_TOKEN != '' && vars.SITE_REPO != '' }}
+      DRAFT: ${{ vars.RELEASE_DRAFT == 'true' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
-      - name: Checksums and notes
+      - name: Checksums, the update manifest and notes
         run: |
           V="${{ needs.check.outputs.version }}"
+          N=$(tools/version.sh --number)
           ls -la dist
+          python3 tools/update-manifest.py --version "$V" --dist dist --repo "$GITHUB_REPOSITORY"
           cd dist && sha256sum -- * > SHA256SUMS && cd ..
           # the changelog without its front matter
-          awk 'f>=2 {print} /^---$/ {f++}' "changelog/$V.en.md" > notes.md
+          awk 'f>=2 {print} /^---$/ {f++}' "changelog/$N.en.md" > notes.md
+      - name: Signatures (minisign)
+        if: env.HAS_SIGNING == 'true'
+        env:
+          KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          PW: ${{ secrets.UPDATE_SIGNING_PASSWORD }}
+        run: |
+          # minisign 2.0.1's own Linux build, checked against the digest it had when this was written
+          curl -fsSL -o ms.tgz https://github.com/jedisct1/minisign/releases/download/2.0.1/minisign-2.0.1-linux.tar.gz
+          echo "a6e6f0eb5affcd13b730fcd04acc0537c9260ef03eee0b510af2c35255c4273d  ms.tgz" | sha256sum -c -
+          tar xzf ms.tgz
+          MS=minisign-linux/x86_64/minisign
+          umask 077
+          printf '%s\n' "$KEY" > "$RUNNER_TEMP/update.key"
+          V="${{ needs.check.outputs.version }}"
+          for f in dist/update.json dist/SHA256SUMS; do
+            printf '%s\n' "$PW" | $MS -S -s "$RUNNER_TEMP/update.key" -m "$f" -t "ycode $V $(basename "$f")"
+          done
+          rm -f "$RUNNER_TEMP/update.key"
+      - name: No signing key
+        if: env.HAS_SIGNING != 'true'
+        run: |
+          echo "::warning::UPDATE_SIGNING_KEY is not set: no update manifest on this release (the app will not offer it)"
+          rm -f dist/update.json
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           V="${{ needs.check.outputs.version }}"
-          PRE=""; case "$V" in 0.*) PRE="--prerelease" ;; esac
-          gh release create "$GITHUB_REF_NAME" dist/* --title "ycode $V" --notes-file notes.md $PRE
+          PRE="--latest"; case "$V" in *-*) PRE="--prerelease" ;; esac   # a preview (0.3.0-beta.1); a release is "latest"
+          DRAFTED=""; [ "$DRAFT" = true ] && DRAFTED="--draft"   # (vars.RELEASE_DRAFT: published by hand, publish.yml then)
+          gh release create "$GITHUB_REF_NAME" dist/* $DRAFTED --title "YCode $V" --notes-file notes.md $PRE
       - name: Tell the website
-        if: env.CAN_DISPATCH == 'true'
+        # (a release made with GITHUB_TOKEN starts no other workflow: publish.yml does not run for it, so it is told here)
+        if: env.CAN_DISPATCH == 'true' && env.DRAFT != 'true'
         env:
-          GH_TOKEN: ${{ secrets.SITE_DISPATCH_TOKEN }}
-        run: gh api "repos/${{ vars.SITE_REPO }}/dispatches" -f event_type=ycode-release
+          TOKEN: ${{ secrets.SITE_DISPATCH_TOKEN }}
+        run: |
+          GH_TOKEN=$(printf '%s' "$TOKEN" | tr -d '[:space:]') gh api "repos/${{ vars.SITE_REPO }}/dispatches" \
+            -f event_type=ycode-release -f "client_payload[tag]=$GITHUB_REF_NAME"

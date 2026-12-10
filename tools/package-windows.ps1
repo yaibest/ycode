@@ -11,7 +11,9 @@ param([string]$Generator = "")
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $PSScriptRoot
 $B = Join-Path $Root "build-release-win"
-$Version = (Select-String -Path (Join-Path $Root "CMakeLists.txt") -Pattern '^project\(ycode VERSION ([0-9.]+)').Matches[0].Groups[1].Value
+$NumVersion = (Select-String -Path (Join-Path $Root "CMakeLists.txt") -Pattern '^project\(ycode VERSION ([0-9.]+)').Matches[0].Groups[1].Value
+$Pre = (Select-String -Path (Join-Path $Root "CMakeLists.txt") -Pattern '^set\(YCODE_PRERELEASE "([0-9A-Za-z.-]*)"\)').Matches[0].Groups[1].Value
+$Version = if ($Pre) { "$NumVersion-$Pre" } else { $NumVersion }   # as tools/version.sh says it
 $Base = "ycode-$Version-windows-x64"
 
 function Run([string]$exe, [string[]]$argv) {
@@ -72,7 +74,7 @@ if (-not $makensis) {
 }
 if (-not $makensis) { throw "makensis.exe not found: install NSIS 3.08+ (winget install NSIS.NSIS)" }
 $Setup = Join-Path $B "$Base-setup.exe"
-$nsis = @("/V2", "/DVERSION=$Version", "/DFILES=$FilesNsh", "/DUNFILES=$UnfilesNsh", "/DOUT=$Setup")
+$nsis = @("/V2", "/DVERSION=$Version", "/DNUMVERSION=$NumVersion", "/DFILES=$FilesNsh", "/DUNFILES=$UnfilesNsh", "/DOUT=$Setup")
 if ($Sign) { $nsis += "/DSIGN=$Sign" }
 $nsis += (Join-Path $Root "packaging\windows\ycode.nsi")
 Run $makensis $nsis

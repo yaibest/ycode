@@ -74,6 +74,7 @@ typedef struct {
 } yc_store_load_cb;
 
 bool yc_store_open(const char *path);
+int yc_store_newer(void);   /* after a failed yc_store_open: the schema of a database a newer build made (left alone), 0 none */
 void yc_store_close(void);
 void yc_store_load(const yc_store_load_cb *cb, void *u);   /* projects (in their order) and threads, not their items */
 void yc_store_thread_seen(int64_t id, int turn);            /* batch 14 D1: the last turn the person saw */

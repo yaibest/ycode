@@ -108,6 +108,7 @@ bool yc_res_stream_stopped(const yc_res_stream *s);
 
 /* On the loop: a thread's items' data (core/state.c). NULL with no error: see core/res.c's provider */
 char *yc_res_page_now(yc_rkey key, size_t *n, char **err);
+char *yc_res_update_now(yc_rkey key, size_t *n, char **err);   /* update/update.c: from memory */
 char *yc_res_agentopts_now(yc_rkey key, size_t *n, char **err);   /* agents.c: from memory */
 char *yc_res_roles_now(yc_rkey key, size_t *n, char **err);       /* agent/roles.c: from memory */
 YC_RES_COMPUTE(yc_res_skills);       /* agent/skills.c (batch 8 step 4) */

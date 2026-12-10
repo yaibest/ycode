@@ -37,10 +37,13 @@ InstallDirRegKey HKCU "${UNINST_KEY}" "InstallLocation"
 RequestExecutionLevel user
 BrandingText "${NAME} ${VERSION}"
 
-VIProductVersion "${VERSION}.0"
+!ifndef NUMVERSION
+  !define NUMVERSION "${VERSION}"
+!endif
+VIProductVersion "${NUMVERSION}.0"
 VIAddVersionKey "ProductName" "${NAME}"
 VIAddVersionKey "ProductVersion" "${VERSION}"
-VIAddVersionKey "FileVersion" "${VERSION}"
+VIAddVersionKey "FileVersion" "${NUMVERSION}"
 VIAddVersionKey "FileDescription" "${NAME} installer"
 VIAddVersionKey "LegalCopyright" "See NOTICE.txt"
 
@@ -123,7 +126,12 @@ Section "!$(SecApp)" SecMain
   SectionIn RO
   !insertmacro CLOSE_YCODE
   ; an earlier version here: its own uninstaller removes exactly its files (and keeps the data: the data section is
-  ; off when silent); _?= runs it in place and waits for it
+  ; off when silent); _?= runs it in place and waits for it. It removes the desktop shortcut too: one that was there
+  ; is made again below (an update, docs/releasing.md, keeps it)
+  StrCpy $9 0
+  ${If} ${FileExists} "$DESKTOP\YCode.lnk"
+    StrCpy $9 1
+  ${EndIf}
   ${If} ${FileExists} "$INSTDIR\uninstall.exe"
     ExecWait '"$INSTDIR\uninstall.exe" /S _?=$INSTDIR'
   ${EndIf}
@@ -132,6 +140,9 @@ Section "!$(SecApp)" SecMain
   WriteUninstaller "$INSTDIR\uninstall.exe"
 
   CreateShortcut "$SMPROGRAMS\YCode.lnk" "$INSTDIR\${EXE}" "" "$INSTDIR\${EXE}" 0
+  ${If} $9 == 1
+    CreateShortcut "$DESKTOP\YCode.lnk" "$INSTDIR\${EXE}" "" "$INSTDIR\${EXE}" 0
+  ${EndIf}
 
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayName" "${NAME}"
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayVersion" "${VERSION}"
@@ -150,6 +161,15 @@ SectionEnd
 Section /o "$(SecDesktop)" SecDesktopLink
   CreateShortcut "$DESKTOP\YCode.lnk" "$INSTDIR\${EXE}" "" "$INSTDIR\${EXE}" 0
 SectionEnd
+
+; the in-app update (core/update/update.c) runs this installer with /S, and YCODE_UPDATE_RELAUNCH=1 in its
+; environment when the person asked to restart: YCode started again once it is in place
+Function .onInstSuccess
+  ReadEnvStr $0 YCODE_UPDATE_RELAUNCH
+  ${If} $0 == 1
+    Exec '"$INSTDIR\${EXE}"'
+  ${EndIf}
+FunctionEnd
 
 ; ---- uninstall ----
 

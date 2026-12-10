@@ -7,7 +7,7 @@
 **你本机所有的 coding agent，一个原生窗口。**
 
 ycode 驱动你已经装好、已经登录的 Claude Code、Codex 和 ACP agent。<br>
-会话、diff、编辑器、终端、git，加上每一轮的检查点，都在一个不到 6 MB 的应用里。
+会话、diff、编辑器、终端、git，加上每一轮的检查点，都在一个原生应用里，安装包只有 4 MB。
 
 [English](README.md) · **简体中文**
 
@@ -24,7 +24,7 @@ ycode 驱动你已经装好、已经登录的 Claude Code、Codex 和 ACP agent�
 - **用你自己的 agent。** ycode 启动你本机已有的 agent 命令行，登录交给它们自己。没有代理，没有 ycode 账号，也不碰你的 OAuth 凭据。
 - **每一轮都能看、能批注、能退回。** 每一轮都在隐藏的 git ref 里留一个检查点：agent 改了什么一目了然，可以在 diff 上给它写批注，也可以回到任意一条消息之前。
 - **多个 agent、多个项目同时跑。** 项目 Dock 用颜色标出每个项目在运行、等你、出错还是待验收，一眼就知道该看哪个。
-- **原生、轻量。** 纯 C99，基于 [CUI](third_party/cui)。应用不到 6 MB，冷启动约 200 ms，打开一万条的会话 34 ms。测量方法和数字见 [`docs/testing.md`](docs/testing.md)。
+- **原生、轻量。** 纯 C99，基于 [CUI](third_party/cui)。安装包 4 MB，冷启动约 200 ms，打开一万条的会话 34 ms。测量方法和数字见 [`docs/testing.md`](docs/testing.md)。
 - **东西都在本机。** 项目、会话和密钥都在 `~/.ycode`。没有云服务，不收集数据，代码开源（Apache-2.0）。
 
 ## 功能

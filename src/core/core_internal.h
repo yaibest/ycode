@@ -83,12 +83,16 @@
  *   term/             shells
  *     termhost.c      a root's shells (up to YC_TERMS, the terminal panel's tabs), each on a PTY; shared by its threads
  *     runconfig.c     a project's run configurations: .ycode/run.json, or commands recognized from its files
+ *   update/           the in-app update (research/ycode-发布与更新设计.html, docs/releasing.md)
+ *     manifest.c      the signed manifest: minisign (Monocypher) and the JSON, for this platform (pure)
+ *     update.c        RK_UPDATE, CMD_UPDATE: the daily check, the download and its checks, putting it in place at the end
  *
  * Below the core: proto/ (msg.c: yc_msg and the queues; wire.c: a message as bytes; items.c: a thread's index, pages and
  * cut outputs), base/ (util.c: strings, buffers,
  * paths, the data dir), text/ (regex.c, searchmatch.c, rx.c, linediff.c), syntax/ (definition.c), and
  * os/: env.c (the login shell's environment), proc_*.c (short commands with captured output),
- * pty_*.c (forkpty, ConPTY; paused while the UI is behind), trash_*.c (the system trash, the file manager), win32.c (UTF-16,
+ * pty_*.c (forkpty, ConPTY; paused while the UI is behind), trash_*.c (the system trash, the file manager), selfupdate_*.c
+ * (an update put in place), win32.c (UTF-16,
  * command lines, job objects). */
 #ifndef YC_CORE_INTERNAL_H
 #define YC_CORE_INTERNAL_H
@@ -251,6 +255,8 @@ typedef struct yc_thread {
     int wt_state;                          /* its worktree's YC_WT_* (worktree.c), YC_WT_NONE: none (the project's folder) */
     char *wt_error;                        /* why it could not be made (git's words), or NULL */
     int64_t wt_id;                         /* its row in the worktrees table, 0 none */
+    bool wt_making;                        /* `git worktree add` runs for it (made or made again): its folder not there yet,
+                                            * so terminals asked for it wait (termhost.c); in memory */
     char *wt_base;                         /* the commit it started from (the row's base_oid), NULL not known */
     bool wt_merging;                       /* step 5: an update to its base left conflicts in it (EV_WORKTREE i2) */
     bool wt_busy;                          /* step 5: an apply or update of it runs */
@@ -302,6 +308,11 @@ void yc_format(int64_t root, int seq, const char *rel, const char *text);   /* C
 void yc_toast(const char *text, int tone);     /* 0 info, 1 success, 2 danger */
 
 /* the settings (settings.c), core thread */
+/* update/update.c: the in-app update (RK_UPDATE, CMD_UPDATE) */
+void yc_update_start(void);     /* at start: its timer (the first check a minute later) */
+void yc_update_cmd(int op);     /* CMD_UPDATE's i1 (YC_UPDATE_*) */
+void yc_update_at_exit(void);   /* after the loop: a checked download put in place */
+void yc_update_stats(unsigned long *checks, unsigned long *downloads, unsigned long *failures);
 void yc_settings_load(void);                   /* at start, from the database */
 void yc_settings_emit(void);                   /* EV_SETTINGS */
 void yc_settings_set(const char *key, const char *value_json, int seq);   /* CMD_SETTINGS_SET */
@@ -976,6 +987,7 @@ void yc_term_input(int64_t root, int slot, const char *data, size_t len);
 void yc_term_ack(int64_t root, int slot, int gen, uint64_t upto);   /* CMD_TERM_ACK: the UI took the output up to upto */
 void yc_term_resize(int64_t root, int slot, int cols, int rows);
 void yc_term_close(int64_t root, int slot);   /* -1: every one */
+void yc_term_folder_made(int64_t root, bool ok);   /* worktree.c: a folder being made is there (ok) or will not be: waiting shells start, or are told why */
 void yc_term_reclaim(void);                   /* the shells of folders no project or thread is on any more end */
 void yc_term_close_all(void);                 /* at quit */
 int yc_term_hosts(void);                      /* roots with shells now */

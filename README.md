@@ -7,7 +7,7 @@
 **Every coding agent you have. One native window.**
 
 ycode drives the Claude Code, Codex and ACP agents you've already installed and signed in to.<br>
-Threads, diffs, an editor, a terminal, git and a checkpoint for every turn, all in one app under 6 MB.
+Threads, diffs, an editor, a terminal, git and a checkpoint for every turn, all in one native app, a 4 MB download.
 
 **English** · [简体中文](README.zh-CN.md)
 
@@ -24,7 +24,7 @@ Threads, diffs, an editor, a terminal, git and a checkpoint for every turn, all 
 - **Your agents, not ours.** ycode starts the agent CLIs already on your machine and lets them handle their own sign-in. It has no proxy and no account of its own, and it never touches your OAuth credentials.
 - **See, annotate and rewind every turn.** Each turn gets a checkpoint in a hidden git ref. You can see exactly what the agent changed, leave notes on the diff for it, or go back to before any message.
 - **Many agents, many projects, all at once.** The project Dock shows which project is running, waiting for you, failed or ready for review, so you can tell at a glance.
-- **Native and small.** Written in plain C99 on [CUI](third_party/cui). The app is under 6 MB and starts cold in about 200 ms, and a 10,000-entry thread opens in 34 ms. Measured in [`docs/testing.md`](docs/testing.md).
+- **Native and small.** Written in plain C99 on [CUI](third_party/cui). The download is 4 MB, it starts cold in about 200 ms, and a 10,000-entry thread opens in 34 ms. Measured in [`docs/testing.md`](docs/testing.md).
 - **Your stuff stays local.** Projects, threads and keys stay in `~/.ycode`. There is no cloud service and no telemetry, and the code is open (Apache-2.0).
 
 ## Features

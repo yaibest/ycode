@@ -1,0 +1,133 @@
+# 发版操作手册（给 agent）
+
+用户说“发版”“发 0.3.0”“发个预览版”时照这里一步步做。每一步做到它的**完成条件**才往下走。发版的机制和设计（版本号、签名、应用内更新、清单格式）在 `docs/releasing.md`，这里只写操作。
+
+一个版本一旦 tag 推上去，CI 会**自动发布**给所有人（Release、官网下载页、已装用户的更新检查）。所以推送 tag 之前的每一步都是闸门。
+
+## 1. 定版本号
+
+```sh
+git describe --tags --abbrev=0          # 上一个版本
+git log --oneline $(git describe --tags --abbrev=0)..HEAD   # 之后的提交
+```
+
+- 只有修复：补丁版（0.2.0 → 0.2.1）。有新功能：0.x 期间升中间位（0.2.x → 0.3.0）。
+- 预览版：`X.Y.Z-beta.N`，X.Y.Z 是它要成为的正式版，N 从 1 开始递增。
+- 用户给了版本号就用用户的。
+
+**完成条件**：版本号用户认可（没给就提出一个并说明理由，等用户点头）。
+
+## 2. 写更新日志
+
+正式版写两个文件 `changelog/X.Y.Z.en.md`、`changelog/X.Y.Z.zh.md`；预览版沿用它对应正式版的这两个文件（没有就新建），保持 `released: false`。格式见 `changelog/README.md`，照 `changelog/0.2.0.*.md` 的样子：
+
+```markdown
+---
+version: "0.3.0"
+date: 2026-12-20
+released: false
+---
+一句话概括这一版。
+
+## 分组标题
+- 一条改动
+```
+
+- 内容来自第 1 步的提交，写给**用户**看：新功能、变好的地方、修掉的问题。按用户看得到的领域分组（Agent、会话、窗口、编辑器、更新、平台……），每条说用户得到了什么。
+- **第一段**会原样成为应用里更新对话框的说明（`update.json` 的 `summary`，400 字以内），写成一句完整的话。
+- 中英两份内容一一对应；产品名写 YCode。
+- 按路径提交并推送：`git add changelog/X.Y.Z.en.md changelog/X.Y.Z.zh.md`，提交信息 `Changelog X.Y.Z`。
+
+**完成条件**：两份日志已推送到 origin，用户看过内容（贴给用户确认）。
+
+## 3. 确认可以发
+
+```sh
+git status --short        # 必须为空
+git rev-parse --abbrev-ref HEAD   # master，或修复分支 release/X.Y
+git fetch -q && git status -sb | head -1   # 和 origin 一致
+```
+
+工作区不干净时，先看是谁的改动：这个仓库同时有别的会话在改。是自己的就提交；是别人的就停下来问用户。
+
+**完成条件**：工作区干净、分支对、和 origin 一致，并且用户明确说了“发”（推送就是公开发布）。
+
+## 4. 跑发版脚本
+
+```sh
+echo y | tools/release.sh X.Y.Z > tmp/release-X.Y.Z.log 2>&1; echo rc=$?; tail -40 tmp/release-X.Y.Z.log
+```
+
+放后台跑（`run_in_background`，超时给 3600000）：全量自测要 15–20 分钟。`echo y` 回答脚本最后的“推送吗”。脚本依次：检查版本和日志 → Debug+ASan 构建、单测、分层检查、许可证、fuzz 种子 → 全量 `tests/run.sh` → 改版本号、日志标成已发布 → 提交 “Release X.Y.Z”、打 tag → 推送。
+
+- 预览版可以加 `--quick`（不跑全量自测）；正式版始终跑全量。
+- 失败时脚本在推送之前就停了，什么都没公开：读日志里的 `FAIL` 行，`docs/testing.md` 有已知的失败。修好、提交、推送后从第 3 步重来；修不了就把失败原样报告给用户。
+
+**完成条件**：日志最后是 `release: pushed`，`rc=0`。
+
+## 5. 看 CI 发布
+
+```sh
+id=$(gh run list -R yaibest/ycode -w release -L1 --json databaseId --jq '.[0].databaseId')
+gh run watch $id -R yaibest/ycode --exit-status > /dev/null; echo rc=$?
+gh run view $id -R yaibest/ycode --json jobs --jq '.jobs[]|"\(.name): \(.conclusion)"'
+```
+
+同样放后台，约 10–15 分钟。六个 job（check、macos、windows、两个 linux、release）都要 success。失败时 `gh run view $id --log-failed` 看原因，再查本文末尾的“出过的问题”。
+
+**完成条件**：六个 job 全部 success。
+
+## 6. 验证发布结果
+
+逐项核对，每一项都要过：
+
+```sh
+D=$(mktemp -d) && cd $D && gh release download vX.Y.Z -R yaibest/ycode
+P=$(grep -o 'RW[A-Za-z0-9+/]*' /Volumes/WorkSpace/Projects/Idea/ycode/src/core/update/manifest.h)   # YC_UPD_PUBKEY
+minisign -Vq -P $P -m update.json && minisign -Vq -P $P -m SHA256SUMS && shasum -a 256 -c SHA256SUMS
+gh release view vX.Y.Z -R yaibest/ycode --json isDraft,isPrerelease,assets --jq '{isDraft,isPrerelease,assets:[.assets[].name]}'
+curl -s https://code.yai.best/update/stable.json | head -c 120      # 预览版看 preview.json
+curl -s https://code.yai.best/download/ | grep -c "X.Y.Z"
+```
+
+- 两个签名都 verified，所有文件 `OK`。
+- 文件正好是这 14 个：`SHA256SUMS`、`SHA256SUMS.minisig`、`update.json`、`update.json.minisig`，macOS 的 `.dmg` 和 `.zip`，Windows 的 `-setup.exe` 和 `.zip`，Linux x64 和 arm64 各一个 `.deb`、`.rpm`、`.tar.gz`。多出别的文件（比如裸的 `ycode`、`ycode_unit`）就是打包规则漏了。
+- `isDraft` 是 false；正式版 `isPrerelease` false，预览版 true。
+- 官网的清单和下载页在发布后几分钟内换成新版本。没换就手动触发：`gh workflow run publish.yml -R yaibest/ycode`，仍不行再 `gh workflow run site.yml -R yaibest/ycode-site`。
+
+**完成条件**：以上每一项都核对过并且对。
+
+## 7. 汇报
+
+告诉用户：版本号、Release 链接、跑了哪些测试（全量多少项通过）、CI 结果、第 6 步每项核对的结论、有没有手动补过的步骤。
+
+## 撤回一个版本
+
+发出去的版本有严重问题时，经用户同意后：
+
+```sh
+echo y | tools/release.sh --pull X.Y.Z
+```
+
+它把 Release 改回草稿并让官网重建，两个清单回到上一个版本；已经装上的人保持原样。然后照常发修复版（补丁版号 +1）。已经发布的 tag 保持原样，修复一律用新版本号。
+
+## 修复旧版本
+
+master 已经有了下一版的未完成功能时，从 tag 拉分支 `release/X.Y`，cherry-pick 修复，在这个分支上从第 1 步走一遍（版本号 X.Y.Z+1）。
+
+## 规矩
+
+- 每次推送 tag 前都要有用户这一次明确的“发”。
+- 签名只在 CI 里做；私钥和口令只在 GitHub secrets 里，不读、不打印、不写进文件。
+- 测试只用 mock agent（`tests/run.sh`、`tools/test-update.sh` 已经这样配好）；自己临时起应用时数据目录放临时目录，带 `agents.json` 只列 mock agent，`YCODE_AGENT=mock`。
+- 只提交自己改的文件，按路径 `git add`。
+
+## 出过的问题
+
+| 现象 | 原因和处理 |
+|---|---|
+| 发布后官网没更新，`publish` 或 `release` 的 “Tell the website” 报 `invalid header field value for "Authorization"` | `SITE_DISPATCH_TOKEN` 里粘进了多余的字符。请用户重设：`gh secret set SITE_DISPATCH_TOKEN -R yaibest/ycode`（对 `yaibest/ycode-site` 有 Contents 读写权限的 `github_pat_…`）。临时：`gh workflow run site.yml -R yaibest/ycode-site` |
+| Release 里多了裸的 `ycode`、`ycode_unit` | 上传的文件匹配规则太宽（2026-12-10 已在 `release.yml` 改成只传安装包）。还没公开时：删掉草稿和 tag，在修好的提交上重打同一个 tag；已经公开就发补丁版 |
+| macOS job 没跑任何步骤就 cancelled | GitHub 下线了那个 runner 镜像（2026-12 的 `macos-14`）。在 `ci.yml` 和 `release.yml` 里换成当前支持的 `macos-N` |
+| “Signatures” 步骤失败或应用说签名不对 | 钥匙必须是 Ed25519（公钥 `RW` 开头，`minisign -G -E` 生成）；minisign 2.0 默认的 SLH-DSA（`U0x` 开头）程序不认 |
+| Windows job 编译失败，提示 ConPTY 的类型未定义 | Ubuntu 的 MinGW 头文件旧；`src/os/pty_win.c` 已自己补声明，新出现的同类缺失照样补 |

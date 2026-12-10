@@ -87,6 +87,11 @@ void test_store(void) {
               " (4, 3, 4, 'edit');");   /* F3: items of before the search: found once backfilled */
     CHECK(yc_store_open(path));
     CHECK(latest > 10 && version_of(path) == latest);   /* every step taken, none stopped at */
+    {   /* a copy from before the migration, at the schema it had */
+        char bk[1200];
+        snprintf(bk, sizeof bk, "%s/backup/state-v10.sqlite", dir);
+        CHECK(version_of(bk) == 10);
+    }
     /* a path another project's row has (a deleted one waiting for the purge too): not added, 0, never that row's id or another's
      * (12-05: the last insert's id came back, a bot's home became the person's project, deleting the bot deleted it) */
     CHECK(yc_store_add_project("again", "/p") == 0);
@@ -210,6 +215,18 @@ void test_store(void) {
     CHECK(yc_store_wt_get(three, &r) && !strcmp(r.path, "/w/three"));
     yc_wt_row_free(&r);
     yc_store_close();
+    /* a newer build's database: not opened, not written, its schema told */
+    {
+        char sql[64];
+        snprintf(sql, sizeof sql, "PRAGMA user_version = %d;", latest + 1);
+        raw(path, sql);
+        CHECK(!yc_store_open(path) && yc_store_newer() == latest + 1 && version_of(path) == latest + 1);
+        yc_store_close();
+        snprintf(sql, sizeof sql, "PRAGMA user_version = %d;", latest);
+        raw(path, sql);
+        CHECK(yc_store_open(path) && yc_store_newer() == 0);
+        yc_store_close();
+    }
     remove(path);
     char side[1200];
     snprintf(side, sizeof side, "%s-wal", path); remove(side);

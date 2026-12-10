@@ -39,6 +39,8 @@ int main(void) {
     test_proc();
     test_pty();
     test_store();
+    test_version();
+    test_update();
     test_roles();
     test_skills();
     test_mcplib();

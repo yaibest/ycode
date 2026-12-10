@@ -348,6 +348,43 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         if (yc_now() - S.t0 > 3.0 && S.step < 99) { shot("snap"); next(99); }
         if (S.step < 99) return;
     }
+    if (getenv("YCODE_SELFTEST_UPDATE")) {   /* the in-app update against a local server (tests/run.sh, docs/releasing.md):
+                                               * found and asked about, downloaded and checked, put in place when the window ends */
+        static int phase;
+        static double at;
+        char st[16], ver[72];
+        ui_update_test_state(st, sizeof st, ver, sizeof ver);
+        if (!at) at = yc_now();
+        if (phase == 0 && !strcmp(st, "available") && ui_update_test_dialog()) { phase = 1; at = yc_now(); }
+        else if (phase == 1 && yc_now() - at > 1.0) {
+            shot("update-available");
+            fprintf(stderr, "selftest: update available=%s\n", ver);
+            ui_cmd(CMD_UPDATE, 0, 0, NULL, NULL, YC_UPDATE_DOWNLOAD, 0);   /* as its Download button does */
+            phase = 2;
+        } else if (phase == 2 && !strcmp(st, "ready") && ui_update_test_dialog()) { phase = 3; at = yc_now(); }
+        else if (phase == 3 && yc_now() - at > 1.0) {
+            shot("update-ready");
+            fprintf(stderr, "selftest: update ready=%s\n", ver);
+            ui_settings_open(SET_PAGE_ABOUT);   /* its section of the About page: "restart to update" */
+            phase = 31;
+            at = yc_now();
+        } else if (phase == 31 && yc_now() - at > 1.2) {
+            shot("update-about");
+            phase = 32;
+            at = yc_now();
+        } else if (phase == 32 && !S.shot_pending && yc_now() - at > 0.3) {
+            ui_settings_open(SET_PAGE_GENERAL);   /* the three settings, at the General page's end */
+            ui_settings_test_scroll(100000);
+            phase = 33;
+            at = yc_now();
+        } else if (phase == 33 && yc_now() - at > 1.2) {
+            shot("update-settings");
+            phase = 4;
+            next(51);   /* passed: the window ends, the core puts the update in place as it ends (not started again: no APPLY) */
+        } else if (phase < 4 && yc_now() - S.t0 > 120) { fprintf(stderr, "selftest: update timeout in phase %d (%s)\n", phase, st); shot("update-timeout"); phase = 4; next(99); }
+        else if (phase < 4 && !strcmp(st, "failed")) { fprintf(stderr, "selftest: update failed\n"); shot("update-failed"); phase = 4; next(99); }
+        if (phase < 4) return;
+    }
     /* the whole run's limit: tests/run.sh sets a short one (YCODE_SELFTEST_TIMEOUT), a real agent's turns take minutes */
     double limit = getenv("YCODE_SELFTEST_TIMEOUT") ? atof(getenv("YCODE_SELFTEST_TIMEOUT")) : 600;
     if (S.step < 99 && yc_now() - S.t0 > limit) { fprintf(stderr, "selftest: timeout at step %d\n", S.step); shot("timeout"); next(99); return; }
@@ -6713,7 +6750,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             static int phase;
             static double at, stopped_at;
             static int64_t th;
-            static bool failed_seen, why, ran_before, in_project, fast;
+            static bool failed_seen, why, ran_before, in_project, fast, term_told;
             bool cancel = getenv("YCODE_SELFTEST_WTCANCEL") != NULL;
             ui_thread *w = th > 0 ? model_thread(th) : NULL;
             if (!t) break;
@@ -6731,12 +6768,19 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (!w) break;
             if (phase == 2) {   /* being made */
                 if (STILL_WAITING(w->wt_state != YC_WT_PREPARING && w->wt_state != YC_WT_FAILED, at, 10)) break;
-                if (cancel) { if (yc_now() - at < 1.0) break; shot("wt-making"); ui_cmd(CMD_CANCEL, 0, w->id, NULL, NULL, 0, 0); stopped_at = yc_now(); }
+                if (cancel) {
+                    ui_term_show(true);   /* its terminal asked for while it is made: told why once it will not be */
+                    ui_term_panel_focus(w->root);
+                    if (yc_now() - at < 1.0) break;
+                    shot("wt-making"); ui_cmd(CMD_CANCEL, 0, w->id, NULL, NULL, 0, 0); stopped_at = yc_now();
+                }
                 at = yc_now(); phase = 3; break;
             }
             if (phase == 3) {   /* could not be made (or cancelled): why, and the message not answered */
                 if (STILL_WAITING(w->wt_state != YC_WT_FAILED, at, cancel ? 5 : 30)) break;
                 failed_seen = w->wt_state == YC_WT_FAILED;
+                if (cancel) term_told = term_has_exited(w->root, ui_term_active_slot(w->root))
+                                        && strstr(term_test_exit_why(w->root, ui_term_active_slot(w->root)), "core-term-no-worktree");
                 fast = cancel && yc_now() - stopped_at < 3;
                 why = w->wt_error && *w->wt_error;
                 for (int i = 0; i < w->nitems; i++) ran_before |= w->items[i].kind == IT_TEXT;
@@ -6760,8 +6804,9 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 in_project = answered && !w->worktree && w->wt_state == YC_WT_NONE;
                 phase = 9;
             }
-            fprintf(stderr, "selftest: %s failed=%d why=%d ran_before=%d in_project=%d fast=%d\n", cancel ? "wtcancel" : "wtfail",
-                    failed_seen, why, ran_before, in_project, fast);
+            fprintf(stderr, "selftest: %s failed=%d why=%d ran_before=%d in_project=%d fast=%d term_told=%d\n", cancel ? "wtcancel" : "wtfail",
+                    failed_seen, why, ran_before, in_project, fast, term_told);
+            if (cancel) ui_term_show(false);
             if (w) ui_cmd(CMD_DELETE_THREAD, 0, w->id, NULL, NULL, 0, 0);
             clear_env(cancel ? "YCODE_SELFTEST_WTCANCEL" : "YCODE_SELFTEST_WTFAIL");
             S.step_t = yc_now() - 1.6;
@@ -6809,6 +6854,64 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             fprintf(stderr, "selftest: wttree failed_while=%d listed=%d has=%d\n", failed_while, listed, has);
             if (w) ui_cmd(CMD_DELETE_THREAD, 0, w->id, NULL, NULL, 1, 0);
             clear_env("YCODE_SELFTEST_WTTREE");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_WTTERM") && yc_now() - S.step_t > 1.5) {
+            /* WTTERM: the terminal shown while a slow worktree (YCODE_WT_SLOW) is made. Its folder is named before it is made:
+             * a shell forked then found no folder and ended at once, saying nothing (an empty terminal). It waits for the
+             * folder now (termhost.c term_wait), then runs in it: `pwd` there prints the worktree */
+            static int phase;
+            static double at;
+            static int64_t th;
+            static bool waited, prompt, in_worktree, not_exited;
+            ui_thread *w = th > 0 ? model_thread(th) : NULL;
+            if (!t) break;
+            if (phase == 0) {
+                M.select_next_new = t->project;
+                ui_cmd(CMD_NEW_THREAD, t->project, 0, "mock", "a worktree with a terminal", 1, 0);
+                th = -t->id;
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if (STILL_WAITING((!t || t->id == -th), at, 10)) break;
+                th = t->id;
+                at = yc_now(); phase = 2; break;
+            }
+            if (!w) break;
+            int slot = ui_term_active_slot(w->root);
+            if (phase == 2) {   /* being made: the terminal asked for, its shell waits */
+                if (STILL_WAITING(w->wt_state != YC_WT_PREPARING, at, 10)) break;
+                ui_term_show(true);
+                ui_term_panel_focus(w->root);
+                if (yc_now() - at < 1.5) break;
+                waited = w->wt_state == YC_WT_PREPARING && !term_has_exited(w->root, slot) && term_fed(w->root, slot) == 0;
+                shot("wt-term-making");
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {   /* made: the shell starts there by itself and draws its prompt */
+                if (STILL_WAITING(w->wt_state != YC_WT_READY, at, 30)) break;
+                if (STILL_WAITING(term_fed(w->root, slot) == 0 && !term_has_exited(w->root, slot), at, 20)) break;
+                prompt = term_fed(w->root, slot) > 0;
+                if (yc_now() - at < 1.0) break;   /* (its prompt drawn and quiet) */
+                yc_msg *m = yc_msg_new(CMD_TERM_INPUT); m->thread = w->root; m->i3 = slot; m->s1 = yc_strdup("pwd\r"); m->i1 = 4;
+                yc_core_send(m);
+                at = yc_now(); phase = 4; break;
+            }
+            if (phase == 4) {
+                char want[64];
+                yc_snprintf(want, sizeof want, "/t%lld", (long long)w->id);   /* (worktree.c: <parent>/t<thread>) */
+                if (STILL_WAITING(!strstr(term_test_tail(w->root, slot), want), at, 10)) break;
+                in_worktree = strstr(term_test_tail(w->root, slot), want) != NULL;
+                not_exited = !term_has_exited(w->root, slot);
+                shot("wt-term-made");
+                phase = 9;
+            }
+            fprintf(stderr, "selftest: wtterm waited=%d prompt=%d in_worktree=%d not_exited=%d\n", waited, prompt, in_worktree, not_exited);
+            if (!in_worktree && w) term_test_dump(w->root, ui_term_active_slot(w->root), "wtterm");
+            ui_term_show(false);
+            if (w) ui_cmd(CMD_DELETE_THREAD, 0, w->id, NULL, NULL, 1, 0);
+            clear_env("YCODE_SELFTEST_WTTERM");
             S.step_t = yc_now() - 1.6;
             break;
         }

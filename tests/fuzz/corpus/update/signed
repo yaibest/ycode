@@ -1,0 +1,4 @@
+{"schema":1,"version":"0.3.0","channel":"stable","date":"2026-12-20","notes":{"en":"https://code.yai.best/changelog/#v0.3.0","zh":"https://code.yai.best/zh/changelog/#v0.3.0"},"summary":{"en":"Faster.","zh":"更快。"},"rollout":100,"files":{"macos-arm64":{"kind":"app-zip","url":"https://example.com/a.zip","size":1234,"sha256":"0000000000000000000000000000000000000000000000000000000000000000"},"linux-x64":{"kind":"notify","url":"https://code.yai.best/download/"}}}untrusted comment: signature from minisign secret key
+RURmfvKyQLBwrapwNU7W4fA/3hIljj6k+QZk02BfU7jBX91ZytNhASvLViz+TzhX4Uj84N87FP3jGDkbxHgiAClmzrooAuDTww0=
+trusted comment: ycode 0.3.0
+Nlal38KlEgzyERSjajyWn7L/f8+SGMRAESM/qb4xn762YHgyo5u5QXC03r0adr9prT/7t+gYOb75ab1+tcutCw==
