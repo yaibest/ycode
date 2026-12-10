@@ -65,6 +65,7 @@ enum {
     PREF_UPDATE_CHECK,      /* update.check: a check for a new version once a day (the core reads it; core/update/update.c); on */
     PREF_UPDATE_AUTO,       /* update.autoDownload: a new version downloaded without asking first; off */
     PREF_UPDATE_CHANNEL,    /* update.channel: stable, preview (a preview build: preview by default) */
+    PREF_MD_MODE,           /* files.markdownOpens: source, split, preview (FILE_MODE_*): how a Markdown file's tab starts */
     PREF_COUNT
 };
 

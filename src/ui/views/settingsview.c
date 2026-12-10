@@ -96,6 +96,7 @@ static const row_def ROWS[] = {
     { SET_PAGE_EDITOR, TR_settings_group_problems, TR_settings_problem_hints, TR_settings_problem_hints_desc, PREF_PROBLEM_HINTS, CTL_SWITCH },
     { SET_PAGE_EDITOR, TR_settings_group_syntax, TR_settings_syntax_files, TR_settings_syntax_files_desc, -1, CTL_SYNTAX_FILES },
     { SET_PAGE_FILES, TR_settings_group_opening, TR_settings_preview_tabs, TR_settings_preview_tabs_desc, PREF_PREVIEW_TABS, CTL_SWITCH },
+    { SET_PAGE_FILES, TR_settings_group_opening, TR_settings_md_mode, TR_settings_md_mode_desc, PREF_MD_MODE, CTL_SEGMENTED },
     { SET_PAGE_FILES, TR_settings_group_opening, TR_settings_net_images, TR_settings_net_images_desc, PREF_NET_IMAGES, CTL_SWITCH },
     { SET_PAGE_TERMINAL, TR_settings_group_font, TR_settings_terminal_font, TR_settings_terminal_font_desc, PREF_TERM_FONT, CTL_FONT },
     { SET_PAGE_TERMINAL, TR_settings_group_font, TR_settings_terminal_size, -1, PREF_TERM_SIZE, CTL_STEPPER },
@@ -207,6 +208,11 @@ static int choice_labels(int pref, const char **out) {
         out[0] = TR(settings_density_all);
         out[1] = TR(settings_density_failed);
         out[2] = TR(settings_density_none);
+        return 3;
+    case PREF_MD_MODE:
+        out[0] = TR(settings_md_mode_source);
+        out[1] = TR(settings_md_mode_split);
+        out[2] = TR(settings_md_mode_preview);
         return 3;
     case PREF_WT_START:
         out[0] = TR(settings_wt_start_head);

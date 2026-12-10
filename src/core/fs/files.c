@@ -642,7 +642,7 @@ char *yc_res_project_icon(const char *root, yc_rkey key, const char *extra, size
     const char *choice = tab + 1;
     uint8_t *b = NULL;
     size_t got = 0;
-    if (!strcmp(choice, "-")) {}
+    if (!strcmp(choice, "-") || *choice == '=') {}   /* its initials, or its name (12-10) */
     else if (*choice) { if (yc_path_absolute(choice) && strlen(choice) < 4096) b = icon_bytes(choice, &got); }
     else
         for (size_t i = 0; i < sizeof PROJECT_ICONS / sizeof PROJECT_ICONS[0] && !b; i++) {

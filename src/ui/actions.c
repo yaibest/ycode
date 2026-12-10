@@ -19,6 +19,9 @@ static struct {
     int64_t remove_project;
     bool rename_open;
     char rename_buf[256];
+    bool label_open;               /* 12-10: a Dock tile's name */
+    char label_buf[4 * YC_TILE_LABEL + 1];
+    int64_t label_project;
     int64_t rename_thread;
     bool revert_open;
     int64_t revert_thread;
@@ -148,9 +151,10 @@ void ui_new_thread(int64_t project, bool worktree) {
     const ui_bot *bot = p && p->bot ? model_bot(p->bot) : NULL;
     if (bot && bot->agent) yc_replace(&d->agent, bot->agent);   /* a bot's folder: its agent, in its folder (the core holds to it too) */
     if (!d->agent) yc_replace(&d->agent, default_agent());
-    d->draft_worktree = !bot && (worktree || (p && p->where_new));   /* the project's last choice (worktree step 4) */
+    d->draft_worktree = !bot && worktree;   /* the project's folder unless a new worktree was asked for (12-10: the last
+                                              * choice is not carried over; a new worktree is the rarer one) */
     if (p) ui_res_refresh(ui_rkey(RK_RUNCONFIGS, p->root));   /* step 6: its run.json's setup as it is now, by the time it is sent */
-    if (p && d->draft_worktree) {   /* its start: the project's last, else the setting's */
+    if (p && !bot) {   /* a new worktree's start, should it be picked: the project's last, else the setting's */
         bool remembered = p->where_new || p->where_base;
         d->draft_wt_base = remembered ? p->where_base : ui_pref(PREF_WT_START) == 1 ? YC_WT_BASE_REMOTE : YC_WT_BASE_HEAD;
         yc_snprintf(d->draft_wt_ref, sizeof d->draft_wt_ref, "%s", remembered ? p->where_ref : "");
@@ -282,9 +286,53 @@ static void send_draft_with(ui_thread *d, const char *files_json, const char *se
 
 /* a project's header clicked: the first of its threads running, else its blank page (the draft, made
  * a thread when its first message is sent) */
+/* the thread a switch to the project goes to (12-10): its first one whose last turn's changes wait to be accepted ("待验收",
+ * first of all), else its first one running; in the list's order. The thread page (C) is not changed: its first running
+ * one alone, as before. Sub-agents' conversations, threads driven by another, archived ones are not gone to. 0 none */
+int64_t ui_project_focus(int64_t project) {
+    bool page = ui_lay()->thread_page;
+    for (int pass = page ? 1 : 0; pass < 2; pass++)
+        for (int i = 0; i < M.nthreads; i++) {
+            const ui_thread *t = M.threads[i];
+            if (t->project != project || t->id <= 0 || t->parent || t->driven || t->archived) continue;
+            bool waits = t->pending > 0 || t->sent_waiting > 0;
+            if (pass == 0 ? t->review.turn > 0 && !waits && !ui_thread_busy(t) : ui_thread_busy(t)) return t->id;
+        }
+    return 0;
+}
+
+/* from outside the window (a notification clicked, 12-10): the thread's project made the current one at once (its tabs
+ * back, as a switch of project does), the thread focused there, the window brought to the front */
+void ui_go_to_thread(int64_t thread) {
+    ui_thread *t = model_thread(thread);
+    if (!t) return;
+    M.draft_project = 0;
+    M.current_project = t->project;
+    M.selected = thread;
+    ui_session_follow();   /* the window on its root now: the project's own tabs come back (session.c) */
+    ui_select_thread(thread);
+    M.front = true;
+}
+
+/* a folder's terminal asked for (its notification clicked): its project current, a thread on that folder when it is a
+ * worktree's (the panel shows the current root's terminals) */
+void ui_go_to_root(int64_t root) {
+    if (!root || root == model_current_root()) { M.front = true; return; }
+    ui_project *p = model_root_project(root);
+    if (p) {
+        M.draft_project = 0;
+        M.current_project = p->id;
+        M.selected = 0;
+        ui_session_follow();
+    } else
+        for (int i = 0; i < M.nthreads; i++)
+            if (M.threads[i]->root == root) { ui_go_to_thread(M.threads[i]->id); break; }
+    M.front = true;
+}
+
 void ui_open_project(int64_t project) {
-    for (int i = 0; i < M.nthreads; i++)
-        if (M.threads[i]->project == project && ui_thread_busy(M.threads[i])) { ui_select_thread(M.threads[i]->id); return; }
+    int64_t th = ui_project_focus(project);
+    if (th) { ui_select_thread(th); return; }
     ui_new_thread(project, false);
 }
 
@@ -506,6 +554,21 @@ void ui_confirm_revert(ui_thread *t, int turn) {
     D.revert_open = true;
 }
 
+/* a project's Dock tile named (12-10): what it shows in place of its initials, YC_TILE_LABEL characters at most */
+void ui_start_tile_label(int64_t project) {
+    const ui_project *p = model_project(project);
+    if (!p) return;
+    D.label_project = project;
+    yc_snprintf(D.label_buf, sizeof D.label_buf, "%s", p->label ? p->label : "");
+    D.label_open = true;
+}
+
+static int utf8_chars(const char *s) {
+    int n = 0;
+    for (; *s; s++) n += ((unsigned char)*s & 0xc0) != 0x80;
+    return n;
+}
+
 void ui_start_rename(ui_thread *t) {
     D.rename_thread = t->id;
     yc_snprintf(D.rename_buf, sizeof D.rename_buf, "%s", t->title ? t->title : "");
@@ -555,6 +618,25 @@ void ui_dialogs(cui_ctx *ui) {
             if (kit_button(ui, "Rename", TR(common_rename), KIT_BUTTON_PRIMARY, true) || (f & CUI_SUBMITTED)) {
                 ui_cmd(CMD_RENAME_THREAD, 0, D.rename_thread, D.rename_buf, NULL, 0, 0);
                 D.rename_open = false;
+            }
+        }
+    }
+    kit_dialog(ui, TR(dock_label_title), &D.label_open, .width = 360, .description = TR(dock_label_desc)) {
+        int f = kit_input(ui, "tile-label", D.label_buf, sizeof D.label_buf, .framed = true, .autofocus = true);
+        int chars = utf8_chars(D.label_buf);
+        bool ok = chars > 0 && chars <= YC_TILE_LABEL;
+        kit_dialog_footer(ui) {
+            const ui_project *lp = model_project(D.label_project);
+            if (lp && lp->label && kit_button(ui, "Initials", TR(dock_label_clear), KIT_BUTTON_GHOST, true)) {
+                ui_cmd(CMD_PROJECT_ICON, D.label_project, 0, "-", NULL, 0, 0);
+                D.label_open = false;
+            }
+            if (kit_button(ui, "Cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) D.label_open = false;
+            if ((kit_button(ui, "Save", TR(common_rename), KIT_BUTTON_PRIMARY, ok) || (f & CUI_SUBMITTED)) && ok) {
+                char v[sizeof D.label_buf + 1];
+                yc_snprintf(v, sizeof v, "=%s", D.label_buf);
+                ui_cmd(CMD_PROJECT_ICON, D.label_project, 0, v, NULL, 0, 0);
+                D.label_open = false;
             }
         }
     }

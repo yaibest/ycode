@@ -283,7 +283,8 @@ typedef struct yc_project {
     int64_t id;
     char *name, *path;
     int sort_order;                        /* its place among the projects (CMD_PROJECT_MOVE; EV_PROJECT i3) */
-    char *icon;                            /* D6: the person's picture (a whole path), "-" its initials, NULL found in its folder */
+    char *icon;                            /* D6: the person's picture (a whole path), "-" its initials, NULL found in its folder;
+                                            * "=text" a name of the person's in place of its initials (12-10, EV_PROJECT s3) */
     /* EV_PROJECT_SUMMARY (projsum.c): what was last sent, and whether to count again at the end of this turn of the loop */
     int sum_running, sum_waiting, sum_review, sum_error, sum_unseen;
     char *sum_list;
@@ -322,7 +323,7 @@ int yc_setting_int(const char *key, int dflt);
 void yc_settings_free(void);
 yc_project *yc_project_get(int64_t id);
 yc_project *yc_add_project_named(const char *path, const char *name);   /* core.c: NULL name its folder's; NULL when one already */
-void yc_remove_project(int64_t id);             /* its threads with it */
+void yc_remove_project(int64_t id, bool keep);   /* keep: its threads set aside with it (the person's), else deleted (a bot's) */
 void yc_purge_kick(void);                        /* core.c (C7): deleted rows removed a step at a time from now */
 
 /* who started a turn (docs/design/bot/memory.md: a bot's memory takes the owner's words from the owner's turns only) */

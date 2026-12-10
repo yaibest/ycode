@@ -22,6 +22,7 @@
 
 ## Markdown 预览和图
 
+- Markdown 文件的标签打开时是源码、分栏还是预览，按设置“Markdown 打开方式”（`PREF_MD_MODE`，`files.markdownOpens`，默认源码；编辑器页的“打开”一节）：新标签（`tabs.c` 的 `first_mode`）和启动时恢复的标签都用它，标签栏上的三个按钮照旧能切换。CSV 不受影响。
 - Markdown 预览（`mdpreview.c`）：正文最宽 880、居中；左侧大纲指示条，停留 200 ms 展开标题列表（160 ms），点击滚到标题并闪一下，图钉钉在正文左侧。文字取编辑器的当前文本（`ui_editor_live_text`：按 history 版本拼成一块，没保存的修改也在），没有文档时才用文件的副本；分区按版本算一次，不每帧哈希。分栏时和源码同步滚动：锚点是 CUI 报告的顶层块（`cui_markdown_blocks`：块的首字节和上一帧的位置），块之间按行插值；谁被人动了谁带头（预览被滚动后 0.3 s 内带头，连它的滑动一起跟），另一边无动画地跟上，跟上的结果下一帧当作新的基准，不回头带对方（自测 MDSYNC、MDSPLIT）。图片：单独成段的图片（CUI 的 `cui_markdown_opts.image`）按 Markdown 文件所在目录解析路径（`base/util.c` 的 `yc_path_resolve`：%xx、?#、`.`/`..`，出了文件夹、URL、data: 不显示，照旧是替代文字），资源 `RK_IMAGE`（core 在 IO 车道读文件（最多 20 MB）、用 `media/image.c` 解码 PNG/JPEG、按需要的像素缩到 512/1024/2048，发 RGBA），UI 的 `look/pictures.c` 做成纹理后把像素从注册表拿走（`ui_res_take`），最多 64 张、96 MB，按最近使用淘汰；按文件里的像素当点数显示，不超过正文宽；等的时候是骨架，失败显示替代文字和原因（自测 MDIMAGE，`fuzz_image`）。行内的图片见下面“文字中间的图片”。```mermaid 的常用种类都画成图：flowchart / graph、sequenceDiagram、classDiagram、stateDiagram(-v2)、erDiagram、gantt、pie、journey、timeline、gitGraph、mindmap（`diagram/` 解析排版成场景，`views/diagram.c` 画在一张画布上：颜色是角色，取主题的，半透明的底下先垫一层不透明的；按源码缓存 32 个紧凑的场景；比正文宽时缩小到 0.6，再宽就横向滚动），预览和对话的代码块都走它（CUI 的 `cui_code_block_fn` 返回 false 时用 CUI 自己的代码块）；别的种类（quadrantChart、xychart、sankey 等）和解析不出来的照旧显示代码（单元测试 `test_mermaid`，自测 MDMINDMAP 和 `tests/unit/data/mermaid/all.md` 的十一种，`fuzz_mermaid`、`fuzz_mindmap`）。
 
 ## 语法高亮

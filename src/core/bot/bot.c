@@ -527,7 +527,7 @@ void yc_bot_delete(int64_t id) {
     yc_store_delete_bot(b->id);
     yc_autos_forget_bot(b->id);
     yc_memory_forget_bot(b->id);
-    if (b->project > 0) yc_remove_project(b->project);
+    if (b->project > 0) yc_remove_project(b->project, false);
     yc_msg *g = yc_msg_new(EV_BOT_GONE);
     g->ver = (uint64_t)b->id;
     yc_emit(g);

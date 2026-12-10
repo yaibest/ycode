@@ -58,6 +58,8 @@ static void project_items(cui_ctx *ui, ui_project *cur) {
             M.current_project = pr->id;
             M.selected = 0;
             if (!any) M.select_next_new = pr->id;   /* its folder still browses (model_browse_thread) */
+            int64_t focus = ui_project_focus(pr->id);   /* 12-10: its first thread to accept, else running, in front */
+            if (focus) ui_select_thread(focus);
             cui_popover_close(ui, "project-menu");
         }
     }

@@ -13,6 +13,8 @@
 #ifndef YC_MSG_H
 #define YC_MSG_H
 
+#define YC_TILE_LABEL 4   /* a project tile's own name: characters at most (CMD_PROJECT_ICON "=text"); longer is refused */
+
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -20,7 +22,8 @@
 /* core -> UI */
 enum {
     EV_NONE = 0,
-    EV_PROJECT,        /* project, s1 name, s2 path, i1 its folder's root (the key of its resources), i3 its place among the projects (CMD_PROJECT_MOVE) */
+    EV_PROJECT,        /* project, s1 name, s2 path, i1 its folder's root (the key of its resources), i3 its place among the projects (CMD_PROJECT_MOVE),
+                        * s3 its tile's name (CMD_PROJECT_ICON "=text"), NULL its initials */
     EV_PROJECT_GONE,   /* project */
     EV_THREAD,         /* thread, project, s1 title, s2 agent id, i1 status, s3 branch, s4 worktree path, i2 last saved (Unix seconds as a uint32: to 2106),
                           i3 its folder's root: threads on one folder share its resources; ver its parent thread, seq the parent's
@@ -259,7 +262,8 @@ enum {
     CMD_THREAD_SEEN,       /* batch 14 D1: thread, i1 the turn the person has seen the end of (its project's EV_PROJECT_SUMMARY) */
     CMD_PROJECT_MOVE,      /* batch 14 D1: project, ver the project it goes before (0 the end): the projects' order (EV_PROJECT i3) */
     CMD_PROJECT_ICON,      /* batch 14 D6: project, s1 a picture's whole path to show for it, "-" its initials, NULL found in its folder
-                              again (RK_PROJECT_ICON) */
+                              again (RK_PROJECT_ICON); "=text" (12-10) a name of the person's in place of its initials, at most
+                              YC_TILE_LABEL characters (EV_PROJECT s3) */
     CMD_TRANSLATE,         /* docs/design/agent/translation.md: thread, seq an agent's reply (IT_TEXT), s1 the language to translate into
                               ("zh-CN"), i1 YC_TRANSLATE_START (a kept one with the same text used, else translated) or YC_TRANSLATE_STOP;
                               RK_TRANSLATION shows it, RK_TRANSLATIONS lists the kept ones */

@@ -248,6 +248,7 @@ static void read_state(yyjson_val *root, int64_t of) {
         }
         M.tabs = realloc(M.tabs, sizeof *M.tabs * (size_t)(M.ntabs + 1));
         M.tabs[M.ntabs] = (ui_tab){ kind, thread, th ? th->root : of, path ? yc_strdup(path) : NULL, yyjson_get_bool(yyjson_obj_get(t, "preview")) };
+        if (kind == TAB_FILE && ui_file_markdown(path)) M.tabs[M.ntabs].mode = ui_pref(PREF_MD_MODE);   /* (the mode is not kept) */
         int pane = (int)yyjson_get_int(yyjson_obj_get(t, "pane"));
         M.tabs[M.ntabs].pane = pane >= 0 && pane < YC_PANES ? pane : 0;
         M.tabs[M.ntabs].shown = yyjson_get_bool(yyjson_obj_get(t, "shown"));

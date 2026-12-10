@@ -52,6 +52,7 @@
 ## 系统通知
 
 - 系统通知（`os/notify.h`，`PREF_NOTIFY`）：一轮完成、出错、等你批准，只在你没看着这个会话时发；只有一条请求在等时通知上有“允许一次 / 拒绝”，在通知上答复和点卡片一样（`view.c` 的 `notifications`）。macOS 用 UNUserNotificationCenter，**只在 app 包里有**（直接跑 `build/ycode` 没有 bundle id，不发），Windows、Linux 还是空实现（`notify_other.c`）。
+- **点通知切到它的项目**（2026-12-10）：点会话的通知（“完成 / 出错 / 等你”，或等你时点通知本身）走 `ui_go_to_thread`：当前项目立即换成这个会话的项目（`ui_session_follow`，那个项目的标签回来，和切项目一样），选中并聚焦这个会话，窗口拿到前台（`M.front`，`main.c` 调 `cui_app_activate`，最小化的也会还原）。终端程序的通知走 `ui_go_to_root`：先切到那个文件夹的项目（工作树的文件夹就选一个在它上面的会话），再打开终端面板、聚焦那个终端。以前只是选中会话，当前项目不跟着变。自测 PROJFOCUS 的 `notified`（模拟点击另一个项目的会话的通知）。
 
 ## 空闲休眠
 

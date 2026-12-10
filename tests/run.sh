@@ -207,7 +207,7 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
       YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_SETTINGS=1 "$BIN" 2>&1)
 out2=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_SETTINGS=1 "$BIN" 2>&1)
-if grep -q "selftest: settings stored=13 rows=16 found=4 sticky=0 lang=en-US shown=1 mouse=1" <<<"$out" && grep -q "selftest: settings stored=15 " <<<"$out2" \
+if grep -q "selftest: settings stored=13 rows=17 found=4 sticky=0 lang=en-US shown=1 mouse=1" <<<"$out" && grep -q "selftest: settings stored=15 " <<<"$out2" \
    && grep -q "selftest: passed" <<<"$out$out2" && ! grep -q Sanitizer <<<"$out$out2"
 then echo "ok    settings window"
 else echo "FAIL  settings window"; grep "selftest: settings\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out$out2" | head -5; keep_out $LINENO; fail=1; fi
@@ -269,6 +269,24 @@ rm -rf "$WORK/proj2"
 if grep -q "selftest: projects fresh=0 back=1 again=1 restored=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    each project keeps its tabs"
 else echo "FAIL  each project keeps its tabs"; grep "selftest: projects\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+# 12-10: a project removed from the list keeps its threads (its thread running then); its folder added again brings them
+# back, its tile's name too (shots dock-running-solid / -plain / -gradient: the running tile, named, in the bottom Dock)
+mkdir -p "$WORK/proj-aside" && echo "hi" > "$WORK/proj-aside/a.txt"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_PROJASIDE="$WORK/proj-aside" "$BIN" 2>&1)
+rm -rf "$WORK/proj-aside"
+if grep -q "selftest: projaside gone=1 back=1 kept=1 named=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    a project removed keeps its threads, back with its folder"
+else echo "FAIL  a project removed keeps its threads"; grep "selftest: projaside\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+# 12-10: a switch to a project goes to its thread to accept first of all, else its running one (the Dock, its header); the
+# thread page to the running one; once accepted, the running one, still so after the project's tabs came back
+mkdir -p "$WORK/proj-focus" && echo "hi" > "$WORK/proj-focus/a.txt" && (cd "$WORK/proj-focus" && git init -q && git add . && git -c user.email=t@t -c user.name=t commit -qm i)
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_PROJFOCUS="$WORK/proj-focus" "$BIN" 2>&1)
+rm -rf "$WORK/proj-focus"
+if grep -q "selftest: projfocus dock=1 head=1 page=1 running=1 notified=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    a project switched to: its thread to accept, else its running one"
+else echo "FAIL  a project switched to: its thread to accept"; grep "selftest: projfocus\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # batch 14 D1: each project's summary (EV_PROJECT_SUMMARY): come at start; a request waiting counted and listed; the turn's
 # changes to review, its end not seen while looked at from elsewhere, seen once looked at; a second project moved first and back
 mkdir -p "$WORK/proj3" && echo "x" > "$WORK/proj3/x.txt"

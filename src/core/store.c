@@ -813,6 +813,7 @@ bool yc_store_search(const char *query, int64_t thread, int limit, void (*hit)(v
         ? "SELECT i.thread_id, i.seq, i.text FROM items_fts f JOIN items i ON i.rowid = f.rowid WHERE items_fts MATCH ? AND i.thread_id = ?"
           " ORDER BY i.seq LIMIT ?"
         : "SELECT i.thread_id, i.seq, i.text FROM items_fts f JOIN items i ON i.rowid = f.rowid JOIN threads t ON t.id = i.thread_id AND t.deleted = 0"
+          " JOIN projects pj ON pj.id = t.project_id AND pj.deleted = 0"   /* (not a set-aside project's) */
           " WHERE items_fts MATCH ? AND COALESCE(t.parent, 0) = 0 AND ? = 0 ORDER BY f.rank LIMIT ?";
     sqlite3_stmt *st = NULL;
     bool ok = sqlite3_prepare_v2(rd, sql, -1, &st, NULL) == SQLITE_OK;
@@ -904,8 +905,12 @@ void yc_store_close(void) {
 void yc_store_begin(void) { exec("BEGIN"); }
 void yc_store_commit(void) { exec("COMMIT"); }
 
-void yc_store_load(const yc_store_load_cb *cb, void *u) {
-    sqlite3_stmt *st = prep("SELECT id, name, path, sort_order, icon FROM projects WHERE deleted = 0 ORDER BY sort_order, id");
+void yc_store_load(const yc_store_load_cb *cb, void *u) { yc_store_load_project(0, cb, u); }
+
+/* project 0: every project shown and its threads (startup); else that one's alone (one taken back) */
+void yc_store_load_project(int64_t project, const yc_store_load_cb *cb, void *u) {
+    sqlite3_stmt *st = prep("SELECT id, name, path, sort_order, icon FROM projects WHERE deleted = 0 AND (?1 = 0 OR id = ?1) ORDER BY sort_order, id");
+    if (st) sqlite3_bind_int64(st, 1, project);
     while (st && sqlite3_step(st) == SQLITE_ROW) {
         yc_project_row p = { sqlite3_column_int64(st, 0), col(st, 1), col(st, 2), sqlite3_column_int(st, 3), col(st, 4) };
         cb->project(u, &p);
@@ -913,7 +918,9 @@ void yc_store_load(const yc_store_load_cb *cb, void *u) {
     sqlite3_finalize(st);
     st = prep("SELECT id, project_id, title, agent_id, session_id, branch, worktree, updated, turns, items, last_seq, review, usage, parent, parent_seq, queue, pinned, archived, snooze_until, handoff, handoff_from, parked, want_config, worktree_id, refs_ns, agent_next, origin, resume_at, limit_until, limit_item, (SELECT base_oid FROM worktrees WHERE worktrees.id = threads.worktree_id),"
               " (SELECT state FROM worktrees WHERE worktrees.id = threads.worktree_id), role, driven, config_now, turn_open, queue_held, report_quiet, driven_turns, cap_wait, spent, taken, seen_turn FROM threads WHERE deleted = 0"
+              " AND project_id IN (SELECT id FROM projects WHERE deleted = 0) AND (?1 = 0 OR project_id = ?1)"   /* (not a set-aside project's) */
               " ORDER BY updated DESC, id DESC");
+    if (st) sqlite3_bind_int64(st, 1, project);
     while (st && sqlite3_step(st) == SQLITE_ROW) {
         yc_thread_row r = { sqlite3_column_int64(st, 0), sqlite3_column_int64(st, 1), sqlite3_column_int64(st, 7), col(st, 2), col(st, 3),
                             col(st, 4), col(st, 5), col(st, 6), sqlite3_column_int(st, 8), sqlite3_column_int(st, 9), sqlite3_column_int(st, 10),
@@ -1079,6 +1086,31 @@ void yc_store_delete_project(int64_t id) {   /* C7: marked; removed by the purge
     sqlite3_stmt *st = prep("UPDATE projects SET deleted = 1 WHERE id = ?");
     sqlite3_bind_int64(st, 1, id);
     step_done(st);
+    st = prep("UPDATE threads SET deleted = 1 WHERE project_id = ?");   /* (its threads with it: the purge takes them, then it) */
+    sqlite3_bind_int64(st, 1, id);
+    step_done(st);
+}
+
+/* 12-10: a project the person removed from the list, its threads kept: deleted = 2 (the purge takes only 1). Its threads'
+ * rows stay as they are, not loaded while it is set aside; adding its folder again brings it back with them */
+void yc_store_set_aside_project(int64_t id) {
+    sqlite3_stmt *st = prep("UPDATE projects SET deleted = 2 WHERE id = ?");
+    sqlite3_bind_int64(st, 1, id);
+    step_done(st);
+}
+
+int64_t yc_store_take_back_project(const char *path) {   /* the set-aside project on that folder: shown again; 0 none */
+    /* (1 too: one removed before 12-10 kept its threads' rows, and they come back with it; one whose threads were deleted
+     * is the purge's, and taken back it is an empty project) */
+    sqlite3_stmt *st = prep("SELECT id FROM projects WHERE path = ? AND deleted != 0 ORDER BY deleted DESC LIMIT 1");
+    bind_text(st, 1, path);
+    int64_t id = st && sqlite3_step(st) == SQLITE_ROW ? sqlite3_column_int64(st, 0) : 0;
+    sqlite3_finalize(st);
+    if (!id) return 0;
+    st = prep("UPDATE projects SET deleted = 0, sort_order = (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM projects) WHERE id = ?");
+    sqlite3_bind_int64(st, 1, id);
+    step_done(st);
+    return id;
 }
 
 /* A thread's id is never used again (a deleted one's included): its worktree's folder and branch are named by it, and

@@ -108,6 +108,7 @@ void yc_emit_project(yc_project *p) {
     m->i1 = (int)yc_root_of(p->path);
     m->i2 = (int)yc_bot_of_project(p->id);   /* a bot's folder: its id, 0 none */
     m->i3 = p->sort_order;
+    if (p->icon && p->icon[0] == '=') m->s3 = yc_strdup(p->icon + 1);   /* its tile's name (12-10) */
     yc_emit(m);
     yc_project_dirty(p->id);   /* (a new one: its first summary) */
 }

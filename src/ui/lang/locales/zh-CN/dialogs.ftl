@@ -5,7 +5,7 @@ dialog-trust-title = 信任这个文件夹吗？
 dialog-trust-desc = 在这里运行的 Agent 可以读取和修改其中的文件、运行命令，还可能不经询问就启动文件夹里配置的 hook 和 MCP 服务器。只有信任其中的内容时才添加。
 dialog-trust-ok = 信任并添加
 dialog-remove-project-title = 移除项目？
-dialog-remove-project-desc = 它的会话会从 YCode 中删除，文件夹里的文件不受影响。
+dialog-remove-project-desc = 只从列表中移除，会话会保留，再次添加这个文件夹时会回来。文件夹里的文件不受影响。
 dialog-trash-title = { $platform ->
     [windows] 把这个文件移到回收站？
    *[other] 把这个文件移到废纸篓？
