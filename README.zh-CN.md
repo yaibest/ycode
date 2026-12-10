@@ -2,7 +2,7 @@
 
 <img src="packaging/icons/png/128.png" width="96" alt="ycode">
 
-# ycode
+# YCode
 
 **你本机所有的 coding agent，一个原生窗口。**
 

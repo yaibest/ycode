@@ -2,7 +2,7 @@
 
 <img src="packaging/icons/png/128.png" width="96" alt="ycode">
 
-# ycode
+# YCode
 
 **Every coding agent you have. One native window.**
 
