@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(ycode VERSION 0.2.0 LANGUAGES C)
+project(ycode VERSION 0.3.0 LANGUAGES C)
 # a preview's suffix ("beta.1": 0.3.0-beta.1), "" for a release; tools/release.sh sets both, tools/version.sh reads them
 set(YCODE_PRERELEASE "")
 if(YCODE_PRERELEASE)
