@@ -1317,7 +1317,7 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: threadname claude=1,1,1 codex=1,1,1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    thread names shared with the agent both ways"
 else echo "FAIL  thread names shared with the agent both ways"; grep "selftest: threadname\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
-# the composer: Up / Down through the thread's messages, a selection quoted, drafts stashed and brought back,
+# the composer: Up / Down through the thread's messages, then the project's other conversations' (a new draft too), a selection quoted, drafts stashed and brought back,
 # long pasted text sent as a .txt; the tool-call density (failed only, none) and back. Shots compose-*
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_COMPOSE=1 "$BIN" 2>&1)

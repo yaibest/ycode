@@ -11773,17 +11773,34 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 3) {
                 int loaded = 0;
                 for (int i = 0; i < w->nitems; i++) loaded += w->items[i].kind == IT_USER && w->items[i].loaded;
-                if (STILL_WAITING((loaded < 2 || ui_thread_busy(w) || w->turns < 2), at, 15)) break;
+                const ui_res *pr = ui_res_use(ui_rkey(RK_PROMPTS, w->project), YC_PRIO_VISIBLE);   /* the project's, for a new conversation */
+                bool listed = pr->blob && strstr(pr->blob, "second message") && strstr(pr->blob, "first message");
+                if (STILL_WAITING((loaded < 2 || ui_thread_busy(w) || w->turns < 2 || !listed), at, 15)) break;
                 ui_draft(w)[0] = 0;
                 ui_composer_test_history(w, -1); int a1 = !strcmp(ui_draft(w), "second message");
                 ui_composer_test_history(w, -1); int a2 = !strcmp(ui_draft(w), "first message");
-                ui_composer_test_history(w, -1); int a3 = !strcmp(ui_draft(w), "first message");   /* the oldest: stays */
+                /* past the thread's own: the project's other conversations' (earlier scenarios'), or it stays when there are none */
+                ui_composer_test_history(w, -1); int a3 = ui_draft(w)[0] != 0;
+                if (strcmp(ui_draft(w), "first message")) ui_composer_test_history(w, 1);
+                a3 = a3 && !strcmp(ui_draft(w), "first message");
                 ui_composer_test_history(w, 1);  int a4 = !strcmp(ui_draft(w), "second message");
                 ui_composer_test_history(w, 1);  int a5 = !ui_draft(w)[0];                       /* past the newest: empty */
                 yc_snprintf(ui_draft(w), UI_DRAFT_CAP, "typed");
                 ui_composer_test_history(w, -1); int a6 = !strcmp(ui_draft(w), "typed");           /* something typed: Up is the caret's */
-                hist = a1 && a2 && a3 && a4 && a5 && a6;
-                if (!hist) fprintf(stderr, "selftest: compose history %d%d%d%d%d%d\n", a1, a2, a3, a4, a5, a6);
+                ui_draft(w)[0] = 0;
+                /* a new conversation's draft: the other conversations' messages, newest first */
+                ui_thread *d = model_draft(w->project, true);
+                int a7 = 0;
+                if (d) {
+                    ui_draft(d)[0] = 0;
+                    ui_composer_test_history(d, -1); a7 = !strcmp(ui_draft(d), "second message");
+                    ui_composer_test_history(d, -1); a7 = a7 && !strcmp(ui_draft(d), "first message");
+                    ui_composer_test_history(d, 1);  a7 = a7 && !strcmp(ui_draft(d), "second message");
+                    ui_composer_test_history(d, 1);  a7 = a7 && !ui_draft(d)[0];
+                    ui_draft(d)[0] = 0;
+                }
+                hist = a1 && a2 && a3 && a4 && a5 && a6 && a7;
+                if (!hist) fprintf(stderr, "selftest: compose history %d%d%d%d%d%d%d\n", a1, a2, a3, a4, a5, a6, a7);
                 ui_draft(w)[0] = 0;
                 ui_chat_test_quote(w, "line a\nline b");   /* a chip, sent before the text under a header */
                 yc_snprintf(ui_draft(w), UI_DRAFT_CAP, "why?");

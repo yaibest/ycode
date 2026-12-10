@@ -829,6 +829,38 @@ bool yc_store_search(const char *query, int64_t thread, int limit, void (*hit)(v
     return ok;
 }
 
+/* RK_PROMPTS: the person's messages in a project's conversations (not a sub-agent's, not a report of ycode's), newest first: its
+ * threads by their last change, each one's from its last; on a connection of its own (the pool). limit messages at most, from
+ * YC_PROMPT_THREADS threads at most (each one a seek on items' key); fn gets each one's thread and text */
+#define YC_PROMPT_THREADS 200
+bool yc_store_prompts(int64_t project, int limit, void (*fn)(void *u, int64_t thread, const char *text), void *u) {
+    if (!db_path) return true;
+    sqlite3 *rd = NULL;
+    if (sqlite3_open_v2(db_path, &rd, SQLITE_OPEN_READONLY, NULL) != SQLITE_OK) { sqlite3_close(rd); return false; }
+    sqlite3_busy_timeout(rd, 2000);
+    sqlite3_stmt *th = NULL, *it = NULL;
+    bool ok = sqlite3_prepare_v2(rd, "SELECT id FROM threads WHERE project_id = ? AND deleted = 0 AND COALESCE(parent, 0) = 0"
+                                     " ORDER BY updated DESC, id DESC LIMIT ?", -1, &th, NULL) == SQLITE_OK
+           && sqlite3_prepare_v2(rd, "SELECT text FROM items WHERE thread_id = ? AND kind IN (1, 10) AND COALESCE(title, '') <> 'report'"
+                                     " AND text <> '' ORDER BY seq DESC LIMIT ?", -1, &it, NULL) == SQLITE_OK;
+    int got = 0;
+    if (ok) {
+        sqlite3_bind_int64(th, 1, project);
+        sqlite3_bind_int(th, 2, YC_PROMPT_THREADS);
+        while (got < limit && sqlite3_step(th) == SQLITE_ROW) {
+            int64_t id = sqlite3_column_int64(th, 0);
+            sqlite3_reset(it);
+            sqlite3_bind_int64(it, 1, id);
+            sqlite3_bind_int(it, 2, limit - got);
+            while (sqlite3_step(it) == SQLITE_ROW) { fn(u, id, col(it, 0)); got++; }
+        }
+    }
+    sqlite3_finalize(th);
+    sqlite3_finalize(it);
+    sqlite3_close(rd);
+    return ok;
+}
+
 /* a copy of the database as it is, before migrate() changes its schema: VACUUM INTO <dir>/backup/state-v<from>.sqlite.
  * Only when a schema step is due (after an update), at start, before the loop runs; STORE_BACKUPS kept */
 static void backup_before_migrate(const char *path, int from) {
