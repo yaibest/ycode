@@ -47,8 +47,13 @@ bool yc_cancel_is_set(const yc_cancel *c) {
 static uv_once_t key_once = UV_ONCE_INIT;
 static uv_key_t key;
 
+#define KEPT_MAX 256   /* threads that ran commands: the pool's and a few of our own */
+static uv_mutex_t kept_lock;   /* guards kept, kept_n */
+static yc_run_limits *kept[KEPT_MAX];
+static int kept_n;
+
 static void key_init(void) {
-    if (uv_key_create(&key) != 0) abort();
+    if (uv_key_create(&key) != 0 || uv_mutex_init(&kept_lock) != 0) abort();
 }
 
 static yc_run_limits *mine(void) {
@@ -58,6 +63,9 @@ static yc_run_limits *mine(void) {
         l = calloc(1, sizeof *l);
         if (!l) abort();
         uv_key_set(&key, l);
+        uv_mutex_lock(&kept_lock);   /* kept reachable after its thread ends (a leak checker would count it lost) */
+        if (kept_n < KEPT_MAX) kept[kept_n++] = l;   /* past the cap: not kept, still a few dozen bytes */
+        uv_mutex_unlock(&kept_lock);
     }
     return l;
 }

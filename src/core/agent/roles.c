@@ -103,7 +103,7 @@ void yc_role_command(int op, const char *s1, const char *s2, const char *s3, con
     yc_roles *rs = roles();
     if (op == YC_ROLE_SET && blob) {
         char *wrapped = yc_printf("{\"roles\":[%.*s]}", (int)nblob, blob);
-        yc_roles one;
+        yc_roles one = { 0 };
         char *problems = NULL;
         bool ok = yc_roles_parse(wrapped, strlen(wrapped), &one, &problems);
         free(wrapped);

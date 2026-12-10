@@ -98,7 +98,7 @@ static void doc_refs_dir(const char *root, const char *rel, int depth) {   /* yc
                 int k = text ? yc_lint(text, n, yc_syn_detect(r), r, p, 32) : 0;
                 if (text) k += yc_check_refs(root, r, text, n, yc_syn_detect(r), p + k, 32 - k);
                 for (int i = 0; i < k; i++)
-                    if (p[i].rule == YC_RULE_MISSING_FILE || p[i].rule == YC_RULE_MISSING_ANCHOR) {
+                    if ((p[i].rule == YC_RULE_MISSING_FILE || p[i].rule == YC_RULE_MISSING_ANCHOR) && !strstr(p[i].arg, "research/")) {   /* research/ is local only, not in git */
                         fprintf(stderr, "  lint docs: %s:%u [%s]\n", r, p[i].line + 1, p[i].arg);
                         doc_refs_bad++;
                     }

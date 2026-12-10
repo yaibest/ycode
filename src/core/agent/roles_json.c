@@ -107,13 +107,13 @@ static bool role_of(yyjson_val *o, yc_role *r, const char **why) {
 }
 
 bool yc_roles_parse(const char *json, size_t n, yc_roles *out, char **problems) {
-    memset(out, 0, sizeof *out);
     if (problems) *problems = NULL;
     yyjson_read_flag f = YYJSON_READ_ALLOW_COMMENTS | YYJSON_READ_ALLOW_TRAILING_COMMAS;
     yyjson_doc *d = n ? yyjson_read_opts((char *)json, n, f, NULL, NULL) : NULL;
-    if (n && !d) return false;   /* (not JSON: the caller keeps the last good one) */
+    if (n && !d) return false;   /* (not JSON: the caller keeps the last good one, untouched) */
     yyjson_val *root = yyjson_doc_get_root(d);
     if (d && !yyjson_is_obj(root)) { yyjson_doc_free(d); return false; }
+    yc_roles_clear(out);   /* (only now: what out held is replaced, and freed) */
     yc_buf why = { 0 };
     yyjson_val *arr = yyjson_obj_get(root, "roles"), *o;
     size_t i, len;

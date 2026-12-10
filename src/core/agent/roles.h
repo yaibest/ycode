@@ -45,7 +45,8 @@ typedef struct {
 
 /* roles.json's text into out (zeroed first); false: not JSON (keep the last good one). Roles that break a rule are
  * left out, each named in *problems (lines of message ids; NULL none) */
-bool yc_roles_parse(const char *json, size_t n, yc_roles *out, char **problems);
+bool yc_roles_parse(const char *json, size_t n, yc_roles *out, char **problems);   /* out: zeroed or held roles (cleared and
+                                                                                     * replaced on success, untouched on false) */
 char *yc_roles_write(const yc_roles *rs, size_t *n);   /* the file's text (malloc'd) */
 bool yc_role_id_ok(const char *id);
 bool yc_role_name_ok(const char *name);
