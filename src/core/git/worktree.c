@@ -293,6 +293,9 @@ static void create_after(void *u, bool ran) {
     wt_job *j = u;
     yc_thread *t = yc_thread_get(j->thread);
     if (ran && j->ok && t && t->wt_id == j->wt && t->wt_state == YC_WT_PREPARING) {
+        /* its folder is there now: what was asked of it while git made it (the file tree as soon as the thread showed:
+         * not there, unwatched) asked again */
+        yc_res_folder_appeared(yc_root_of(t->worktree));
         yc_store_wt_set(j->wt, YC_WT_READY, 0, j->ref, j->oid);
         yc_replace(&t->wt_base, j->oid);
         if (strcmp(t->branch ? t->branch : "", j->branch)) {   /* "ycode-..." after all */
@@ -974,6 +977,7 @@ static void re_after(void *u, bool ran) {
     yc_thread *t = yc_thread_get(j->thread);
     if (t && t->wt_id == j->wt) {
         if (ran && !j->err) {
+            yc_res_folder_appeared(yc_root_of(t->worktree));   /* (as when made: listed and watched while it was gone) */
             yc_store_wt_set(j->wt, YC_WT_READY, 0, NULL, NULL);
             set_state(t, YC_WT_READY, NULL);
             yc_emit_thread(t);

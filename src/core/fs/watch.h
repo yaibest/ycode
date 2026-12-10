@@ -21,6 +21,9 @@
 void yc_watch_ref(int64_t root, const char *dir);
 void yc_watch_unref(int64_t root, const char *dir);
 void yc_watch_shutdown(void);
+/* the root's folders asked for whose watch could not start (not there yet): tried again now that the folder may be
+ * (a new worktree made); the number started */
+int yc_watch_retry(int64_t root);
 bool yc_watch_recursive(void);   /* one watch covers the whole root on this platform */
 
 #endif

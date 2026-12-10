@@ -527,12 +527,23 @@ static void tree(cui_ctx *ui, int64_t root, const char *path, int depth) {
     if (NEW.on && !strcmp(NEW.parent, path)) { vt_flush(ui); new_entry(ui, root, depth); VT.row++; }
     if (!d) {   /* being listed: the root's rows at once (the tree is empty); an opened folder's after 150 ms */
         const ui_res *r = ui_res_peek(dir_key(path));
-        if (r && (r->state == RS_LOADING || r->state == RS_IDLE)) {
+        ui_thread *sel = model_thread(M.selected);
+        bool making = sel && sel->root == root && sel->worktree && sel->wt_state == YC_WT_PREPARING;   /* its folder not there yet: listed once made */
+        static double making_since;   /* when the wait for its folder began (the skeleton's fade from there) */
+        if (!making) making_since = 0;
+        else if (!making_since) making_since = cui_time(ui);
+        if (making && !*path) kit_skeleton(ui, "tree-wait", 8, UI_TREE_ROW, 48, KIT_AT_ONCE(making_since));
+        else if (r && (r->state == RS_LOADING || r->state == RS_IDLE)) {
             double since = r->state == RS_LOADING ? r->loading_since : cui_time(ui);
             float indent = 48 + (float)depth * UI_TREE_INDENT;
             if (!*path) kit_skeleton(ui, "tree-wait", 8, UI_TREE_ROW, indent, KIT_AT_ONCE(since));
             else if (cui_time(ui) - since >= 0.15) kit_skeleton(ui, "tree-wait", 1, UI_TREE_ROW, indent, since);
             else cui_request_wakeup(ui, (float)(0.15 - (cui_time(ui) - since)));
+        } else if (r && r->state == RS_ERROR && !*path) {   /* the root not listed: why, and asked again on a click (never a blank tree) */
+            cui_column(ui, .width = CUI_FILL, .pad = 8, .gap = 6) {
+                kit_text(ui, r->error ? r->error : "", .small = true, .tone = KIT_TONE_MUTED, .fill = true);
+                if (kit_link(ui, "tree-retry", TR(common_refresh))) ui_files_refresh();
+            }
         }
         return;
     }

@@ -36,6 +36,7 @@ void yc_res_client_gone(int client);                                            
 void yc_res_invalidate(yc_rkey key);
 void yc_res_invalidate_root(int kind, int64_t root);   /* kind's key on that root (RK_NONE: every kind's) */
 void yc_res_invalidate_kind(int kind);                 /* every key of the kind, on any root */
+void yc_res_folder_appeared(int64_t root);             /* the root's folder made (a worktree): watches started, keys computed again */
 /* batch 13: fn(path, u) for each key of kind a client holds now (or let go of within YC_RES_LINGER): what to keep fresh
  * (the quotas a view shows); fn must not subscribe or drop keys */
 int yc_res_watched(int kind, void (*fn)(const char *path, void *u), void *u);

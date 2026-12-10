@@ -13,8 +13,10 @@
 
 bool yc_watch_recursive(void) { return RECURSIVE; }
 
+/* A folder asked for. Kept while it has refs even when its watch could not start (the folder not there yet: a new
+ * worktree's while git makes it), so yc_watch_retry can start it later and the refs still balance */
 typedef struct handle {
-    uv_fs_event_t ev;          /* first: the callback gets it */
+    uv_fs_event_t *ev;         /* NULL: not watching (could not start); its data the handle */
     struct root *owner;
     char *dir;                 /* the folder it watches, relative ("" the root) */
     int refs;
@@ -81,7 +83,7 @@ static void note(root *r, const char *rel) {
 
 static void on_event(uv_fs_event_t *ev, const char *filename, int events, int status) {
     (void)events;
-    handle *h = (handle *)ev;
+    handle *h = ev->data;
     if (status < 0) { note(h->owner, NULL); return; }
     if (!filename) { note(h->owner, NULL); return; }
     char *rel = *h->dir ? yc_printf("%s/%s", h->dir, filename) : yc_strdup(filename);
@@ -90,27 +92,45 @@ static void on_event(uv_fs_event_t *ev, const char *filename, int events, int st
     free(rel);
 }
 
-static void handle_closed(uv_handle_t *uh) {
-    handle *h = (handle *)uh;
+static void ev_closed(uv_handle_t *uh) { free(uh); }   /* (no callback comes after uv_close: the handle may be gone already) */
+
+/* its watch started if it can be; false: the folder not there (yet), a file system without events */
+static bool start_handle(handle *h) {
+    if (h->ev) return true;
+    const char *base = yc_root_path(h->owner->id);
+    if (!base) return false;
+    uv_fs_event_t *ev = malloc(sizeof *ev);
+    if (!ev) abort();
+    char *path = *h->dir ? yc_printf("%s/%s", base, h->dir) : yc_strdup(base);
+    uv_fs_event_init(&CORE.loop, ev);
+    ev->data = h;
+    int rc = uv_fs_event_start(ev, on_event, path, RECURSIVE ? UV_FS_EVENT_RECURSIVE : 0);
+    free(path);
+    if (rc != 0) { uv_close((uv_handle_t *)ev, ev_closed); return false; }
+    h->ev = ev;
+    return true;
+}
+
+static void stop_handle(handle *h) {
+    if (!h->ev) return;
+    uv_fs_event_stop(h->ev);
+    uv_close((uv_handle_t *)h->ev, ev_closed);
+    h->ev = NULL;
+}
+
+static void free_handle(handle *h) {
+    stop_handle(h);
     free(h->dir);
     free(h);
 }
 
+/* a folder asked for: watched if it can be (the resources still work unwatched; yc_watch_retry tries again) */
 static handle *open_handle(root *r, const char *dir) {
-    const char *base = yc_root_path(r->id);
-    if (!base) return NULL;
     handle *h = calloc(1, sizeof *h);
     if (!h) abort();
     h->owner = r;
     h->dir = yc_strdup(dir);
-    char *path = *dir ? yc_printf("%s/%s", base, dir) : yc_strdup(base);
-    uv_fs_event_init(&CORE.loop, &h->ev);
-    int rc = uv_fs_event_start(&h->ev, on_event, path, RECURSIVE ? UV_FS_EVENT_RECURSIVE : 0);
-    free(path);
-    if (rc != 0) {   /* a folder that is not there (yet), a file system without events: the resources still work, unwatched */
-        uv_close((uv_handle_t *)&h->ev, handle_closed);
-        return NULL;
-    }
+    start_handle(h);
     h->next = r->handles;
     r->handles = h;
     return h;
@@ -122,8 +142,7 @@ void yc_watch_ref(int64_t id, const char *dir) {
     r->refs++;
     const char *want = RECURSIVE ? "" : dir;
     for (handle *h = r->handles; h; h = h->next) if (!strcmp(h->dir, want)) { h->refs++; return; }
-    handle *h = open_handle(r, want);
-    if (h) h->refs = 1;
+    open_handle(r, want)->refs = 1;
 }
 
 void yc_watch_unref(int64_t id, const char *dir) {
@@ -137,10 +156,16 @@ void yc_watch_unref(int64_t id, const char *dir) {
             handle *h = *pp;
             if (--h->refs > 0) return;
             *pp = h->next;
-            uv_fs_event_stop(&h->ev);
-            uv_close((uv_handle_t *)&h->ev, handle_closed);
+            free_handle(h);
             return;
         }
+}
+
+int yc_watch_retry(int64_t id) {
+    root *r = root_of(id, false);
+    int n = 0;
+    for (handle *h = r ? r->handles : NULL; h; h = h->next) if (!h->ev && start_handle(h)) n++;
+    return n;
 }
 
 static void root_closed(uv_handle_t *t) { free(t->data); }   /* the root, once its timer is closed */
@@ -150,8 +175,7 @@ void yc_watch_shutdown(void) {
         n = r->next;
         for (handle *h = r->handles, *hn; h; h = hn) {
             hn = h->next;
-            uv_fs_event_stop(&h->ev);
-            uv_close((uv_handle_t *)&h->ev, handle_closed);
+            free_handle(h);
         }
         for (int i = 0; i < r->npending; i++) free(r->pending[i]);
         uv_timer_stop(&r->timer);

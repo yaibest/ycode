@@ -688,6 +688,22 @@ void yc_res_invalidate_root(int kind, int64_t root) {
         }
 }
 
+/* a root's folder is there now (a new worktree made, one made again): it was asked for while it was not, so its listings
+ * failed and its watches could not start. The watches tried again, and every key on its folder computed again */
+void yc_res_folder_appeared(int64_t root) {
+    if (!root) return;
+    yc_watch_retry(root);
+    for (entry *e = entries; e; e = e->next) {
+        const provider *p = provider_of(e->key.kind);
+        if (!p || e->root != root) continue;
+        int id = id_kind(p, e->key);
+        if (id != ID_ROOT && id != ID_THREAD_FOLDER) continue;   /* (a thread's items: e->root is the thread's id) */
+        e->fails = 0;   /* (a failure's back-off was the folder not there) */
+        if (e->clients) compute(e);
+        else e->dirty = true;
+    }
+}
+
 void yc_res_invalidate_kind(int kind) {   /* every key of a kind (whatever its root: a worktree's too) */
     for (entry *e = entries; e; e = e->next)
         if (e->key.kind == kind) {

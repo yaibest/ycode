@@ -6767,6 +6767,51 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.6;
             break;
         }
+        if (getenv("YCODE_SELFTEST_WTTREE") && yc_now() - S.step_t > 1.5) {
+            /* WTTREE: the file tree shown while a slow worktree (YCODE_WT_SLOW) is made: its folder not there yet, so the
+             * listing fails and its watch cannot start; once made, the tree lists it by itself (no project switch) */
+            static int phase;
+            static double at;
+            static int64_t th;
+            static bool failed_while, listed, has;
+            ui_thread *w = th > 0 ? model_thread(th) : NULL;
+            if (!t) break;
+            if (phase == 0) {
+                M.select_next_new = t->project;
+                ui_cmd(CMD_NEW_THREAD, t->project, 0, "mock", "a worktree whose files show", 1, 0);
+                th = -t->id;
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if (STILL_WAITING((!t || t->id == -th), at, 10)) break;
+                th = t->id;
+                at = yc_now(); phase = 2; break;
+            }
+            if (!w) break;
+            if (phase == 2) {   /* being made: the tree shown on its folder */
+                if (STILL_WAITING(w->wt_state != YC_WT_PREPARING, at, 10)) break;
+                ui_show_files(w->root);
+                M.sidebar_view = VIEW_FILES;   /* (the side bar's tree as well as the panel's) */
+                if (yc_now() - at < 1.0) break;
+                const ui_res *r = ui_res_peek((yc_rkey){ RK_DIR, w->root, 0, "" });
+                failed_while = r && r->state == RS_ERROR;
+                shot("wt-tree-making");
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {   /* made: listed by itself */
+                if (STILL_WAITING(w->wt_state != YC_WT_READY, at, 30)) break;
+                if (STILL_WAITING(!ui_files_test_has("README.md"), at, 5)) break;
+                listed = ui_files_test_listed();
+                has = ui_files_test_has("README.md");
+                shot("wt-tree-made");
+                phase = 9;
+            }
+            fprintf(stderr, "selftest: wttree failed_while=%d listed=%d has=%d\n", failed_while, listed, has);
+            if (w) ui_cmd(CMD_DELETE_THREAD, 0, w->id, NULL, NULL, 1, 0);
+            clear_env("YCODE_SELFTEST_WTTREE");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_GITRETRY") && yc_now() - S.step_t > 1.5) {   /* A5: git killed twice (tests/fake_git.sh): an error, then the list by itself */
             static int phase, failed_first, retrying, recovered;
             static double at;
