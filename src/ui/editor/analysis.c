@@ -6,6 +6,7 @@
  * version; a newer job of the same document replaces one still queued. A result comes back with the same id and
  * version, and the UI drops it when the document moved on or went. The queue and the finished list are the only shared
  * state, under one lock (an_lock); nothing is called and nothing large is allocated while it is held. */
+#include "base/util.h"
 #include "ui/editor/editor_internal.h"
 #include "os/wake.h"
 #include <uv.h>
@@ -51,7 +52,7 @@ int ed_lint(const char *text, size_t n, const yc_language *lang, const char *pat
     if (!p) abort();   /* small: fatal when it fails */
     int k = yc_lint_ex(text, n, lang, path, p, ED_PROBLEMS, flags);
     if (!k) { free(p); *out = NULL; return 0; }
-    qsort(p, (size_t)k, sizeof *p, prob_cmp);
+    yc_qsort(p, (size_t)k, sizeof *p, prob_cmp);
     *out = p;
     return k;
 }

@@ -193,7 +193,7 @@ static void take_sessions(yc_ubatch *b, const char *text) {   /* "session \t pro
         free(line);
         p += n + (e ? 1 : 0);
     }
-    qsort(b->sessions, (size_t)b->nsessions, sizeof *b->sessions, cmp_session);
+    yc_qsort(b->sessions, (size_t)b->nsessions, sizeof *b->sessions, cmp_session);
 }
 
 static const session_row *session_of(const yc_ubatch *b, const char *session) {

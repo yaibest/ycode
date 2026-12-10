@@ -10,6 +10,7 @@
  *                        nowhere else in that function (strings counted: templates and f-strings use names there);
  *                        "_" names left out
  * Both work on the text with comments (and for statements, strings) blanked by the lexer's classes. */
+#include "base/util.h"
 #include "syntax/lint_internal.h"
 #include "syntax/symbols.h"
 #include "syntax/scopes.h"
@@ -159,7 +160,7 @@ static void dup_defs(const src *x, const yc_language *lang, yc_lint_sink *s) {
             continue;   /* C: only the top level defines (inside a function: a macro's block, cui_row(...) { }) */
         v[nv++] = y;
     }
-    qsort(v, (size_t)nv, sizeof *v, sym_cmp);
+    yc_qsort(v, (size_t)nv, sizeof *v, sym_cmp);
     for (int i = 1; i < nv; i++) {
         if (!same_scope(v[i - 1], v[i])) continue;
         if (!surely_twice(x, v[i - 1], v[i], buf, 4096)) continue;
@@ -297,7 +298,7 @@ static void unused_locals(const src *x, const yc_language *lang, yc_lint_sink *s
     int ns = yc_symbols(x->t, x->n, lang, &sy);
     yc_fold *fr = NULL;
     int nf = yc_fold_ranges(x->t, x->n, lang, 4, &fr);
-    if (nf > 0) qsort(fr, (size_t)nf, sizeof *fr, fold_cmp);
+    if (nf > 0) yc_qsort(fr, (size_t)nf, sizeof *fr, fold_cmp);
     /* each function's lines: the fold that starts on its line (or the next two: a brace below) */
     int *fs = malloc(sizeof *fs * (size_t)(ns + 1)), *fe = malloc(sizeof *fe * (size_t)(ns + 1));
     if (!fs || !fe) abort();

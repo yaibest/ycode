@@ -1,4 +1,5 @@
 /* git's printed paths read back (gitpath.h) */
+#include "base/util.h"
 #include "text/gitpath.h"
 #include <stdlib.h>
 #include <string.h>
@@ -75,7 +76,7 @@ int yc_git_ignored_list(const char *out, size_t n, const char *rel, const char *
     if (!sorted) abort();   /* (small: a folder's entries, at most 4096) */
     int m = 0;
     for (int i = 0; i < count; i++) if (names[i]) sorted[m++] = (named){ names[i], i };
-    qsort(sorted, (size_t)m, sizeof *sorted, by_name);
+    yc_qsort(sorted, (size_t)m, sizeof *sorted, by_name);
     size_t rn = rel ? strlen(rel) : 0;
     int found = 0;
     char name[YC_GITPATH_MAX + 1];

@@ -40,7 +40,7 @@ jobs:
 
   macos:
     needs: check
-    runs-on: macos-14   # Apple Silicon
+    runs-on: macos-15   # Apple Silicon
     env:   # (secrets cannot be tested in a step's if: directly)
       HAS_CERT: ${{ secrets.MACOS_CERT_P12 != '' }}
       HAS_NOTARY: ${{ secrets.APPLE_ID != '' }}
@@ -76,7 +76,7 @@ jobs:
     runs-on: ubuntu-24.04   # cross-built with MinGW-w64 and NSIS, as tools/package-windows.sh does on macOS and Linux
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y cmake mingw-w64 nsis
+      - run: sudo apt-get update && sudo apt-get install -y cmake mingw-w64 nsis zip
       - run: tools/package-windows.sh
       - uses: actions/upload-artifact@v4
         with:

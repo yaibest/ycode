@@ -4,6 +4,7 @@
  * crates/winc-editor/src/editing/scopes.rs (fold_ranges, heading_ranges,
  * is_comment, heading_level, is_fence), Apache-2.0. Modified: C over bytes;
  * lines inside strings are not told apart (Winc asks the highlighter). */
+#include "base/util.h"
 #include "syntax/scopes.h"
 #include <stdbool.h>
 #include <stdlib.h>
@@ -97,7 +98,7 @@ static int heading_ranges(const line_t *L, int count, yc_fold **out) {
         if (!blank(L[line].s, L[line].n)) last = line;
     }
     while (no) { no--; if (last > open[no].start) push(&f, open[no].start, last, no + 1); }
-    qsort(f.v, (size_t)f.n, sizeof *f.v, cmp_start);
+    yc_qsort(f.v, (size_t)f.n, sizeof *f.v, cmp_start);
     *out = f.v;
     return f.n;
 }
@@ -137,7 +138,7 @@ int yc_fold_ranges(const char *text, size_t n, const yc_language *lang, int tab_
     while (no) { no--; if (open[no].end >= 0) push(&f, open[no].start, open[no].end, no + 1); }
     free(open);
     free(L);
-    qsort(f.v, (size_t)f.n, sizeof *f.v, cmp_start);
+    yc_qsort(f.v, (size_t)f.n, sizeof *f.v, cmp_start);
     *out = f.v;
     return f.n;
 }

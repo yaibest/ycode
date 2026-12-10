@@ -53,7 +53,7 @@ static void read_files(syn_files *f) {
         }
     }
     uv_fs_req_cleanup(&req);
-    qsort(names, (size_t)nn, sizeof names[0], cmp_names);
+    yc_qsort(names, (size_t)nn, sizeof names[0], cmp_names);
     for (int i = 0; i < nn; i++) {
         if (f->n >= YC_SYN_FILES) { f->more++; free(names[i]); continue; }
         char *path = yc_printf("%s/%s", dir, names[i]);

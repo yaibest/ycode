@@ -175,7 +175,7 @@ static void load_names(sqlite3 *db, names *out) {
         out->r[out->n++] = (name_row){ sqlite3_column_int64(st, 0), yc_strdup(t ? t : ""), sqlite3_column_int(st, 2) };
     }
     sqlite3_finalize(st);
-    qsort(out->r, (size_t)out->n, sizeof *out->r, cmp_name);
+    yc_qsort(out->r, (size_t)out->n, sizeof *out->r, cmp_name);
 }
 
 static void free_names(names *n) {
@@ -320,7 +320,7 @@ char *yc_usage_query(const char *db_path, const char *spec_text, const char *ext
         }
         sqlite3_finalize(st);
         if (pass == 0) {
-            qsort(g, (size_t)ng, sizeof *g, cmp_grp);
+            yc_qsort(g, (size_t)ng, sizeof *g, cmp_grp);
             cell = calloc((size_t)(nb ? nb : 1) * (SERIES_GROUPS + 1), sizeof *cell);
             if (!cell) abort();
         }
@@ -442,7 +442,7 @@ char *yc_usage_heat(const char *db_path, const char *spec_text, const char *extr
         if (day[i] > 0) sorted[nz++] = day[i];
     }
     yyjson_mut_obj_add_val(d, o, "days", a);
-    qsort(sorted, (size_t)nz, sizeof *sorted, cmp_i64);
+    yc_qsort(sorted, (size_t)nz, sizeof *sorted, cmp_i64);
     yyjson_mut_val *q = yyjson_mut_arr(d);   /* the days with any: quartiles, so five levels (none, and four) */
     for (int i = 1; i <= 4; i++) {
         int64_t v = nz ? sorted[(nz - 1) * i / 4] : 0;

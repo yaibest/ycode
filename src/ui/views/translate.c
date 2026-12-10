@@ -4,6 +4,7 @@
  * The translation is the core's (RK_TRANSLATION, kept in its table, never part of the conversation); which replies have one
  * comes once per thread and language (RK_TRANSLATIONS). What is open, and what was asked this run, is the window's: a small
  * table by (thread, seq), the oldest going past UI_TR_KEYS. UI thread. */
+#include "base/util.h"
 #include "ui/ui_internal.h"
 #include "ui/kit/kit.h"
 #include "ui/settings.h"
@@ -68,7 +69,7 @@ static void *list_decode(const ui_res *r) {
         if (!nl) break;
         p = nl + 1;
     }
-    if (l->n) qsort(l->seq, (size_t)l->n, sizeof(int), cmp_int);
+    if (l->n) yc_qsort(l->seq, (size_t)l->n, sizeof(int), cmp_int);
     return l;
 }
 

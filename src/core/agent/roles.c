@@ -396,7 +396,7 @@ char *yc_roles_roster_ex(int max, bool choices) {
         lines[n++] = yc_buf_take(&l);
         yc_buf_free(&l);
     }
-    qsort(lines, (size_t)n, sizeof *lines, line_cmp);
+    yc_qsort(lines, (size_t)n, sizeof *lines, line_cmp);
     yc_buf b = { 0 };
     for (int i = 0; i < n; i++) {
         if (i < max) { yc_buf_puts(&b, lines[i]); yc_buf_puts(&b, "\n"); }

@@ -81,6 +81,11 @@ while IFS= read -r hit; do
     echo "check-deps: $hit: bare snprintf (use yc_snprintf: it does not leave half a UTF-8 character)"
     status=1
 done < <(grep -rnE '(^|[^_a-z])snprintf\(' src --include='*.c' --include='*.m' --include='*.h' | grep -v '^src/base/util\.[ch]:')
+# qsort's array must not be NULL even for no elements (glibc's nonnull; UBSan stops on Linux): yc_qsort skips fewer than two
+while IFS= read -r hit; do
+    echo "check-deps: $hit: bare qsort (use yc_qsort: an empty list may be NULL)"
+    status=1
+done < <(grep -rnE '(^|[^_a-z])qsort\(' src --include='*.c' --include='*.m' --include='*.h' | grep -v '^src/base/util\.[ch]:')
 
 # Batch 14 (docs/design/product/layout-composition.md): a part of the window asks what the layout does (ui_lay()'s
 # fields, src/ui/layout/layout.h), never which layout it is; only the layouts' own code and what picks one (the

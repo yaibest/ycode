@@ -26,6 +26,9 @@ size_t yc_utf8_trim(const char *s, size_t len);   /* len without an unfinished c
 /* snprintf, and an unfinished character at the end of what was written (the buffer full, or a "%.*s" cut short) taken
  * off. Returns snprintf's count, or the shorter length when one was taken off and the output fitted (so `w += ` holds) */
 int yc_snprintf(char *buf, size_t cap, const char *fmt, ...) YC_PRINTF_FMT(3, 4);
+/* qsort that leaves fewer than two elements alone: qsort's array may not be NULL even for none (glibc declares it
+ * nonnull; UBSan stops there on Linux, 2026-12-10), and an empty list is often a NULL one here */
+void yc_qsort(void *base, size_t n, size_t size, int (*cmp)(const void *, const void *));
 void yc_replace(char **dst, const char *src);   /* frees the old string */
 
 typedef struct { char *p; size_t len, cap; } yc_buf;

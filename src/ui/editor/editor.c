@@ -14,6 +14,7 @@
  * after the gutter; a 6 wide scrollbar 1 in from the right; the caret line
  * tinted, the selection in the theme's selection color (paler without the
  * keyboard). */
+#include "base/util.h"
 #include "ui/editor/editor_internal.h"
 
 static char sticky_seen[64];   /* the lines pinned last frame, for the self test */
@@ -651,7 +652,7 @@ static void merge_cursors(void) {
     int n = 0;
     all[n++] = (struct ed_cursor){ D.anchor, D.caret, D.want_x };
     for (int i = 0; i < D.nex; i++) all[n++] = D.ex[i];
-    qsort(all, (size_t)n, sizeof *all, cmp_cursor_desc);
+    yc_qsort(all, (size_t)n, sizeof *all, cmp_cursor_desc);
     int w = 0;
     for (int i = 0; i < n; i++) {
         size_t lo = all[i].caret < all[i].anchor ? all[i].caret : all[i].anchor, hi = all[i].caret < all[i].anchor ? all[i].anchor : all[i].caret;
@@ -689,7 +690,7 @@ void apply_all(cui_ctx *ui, const ed_action *a, int kind) {
     int n = 0;
     all[n++] = (struct ed_cursor){ D.anchor, D.caret, D.want_x };
     for (int i = 0; i < D.nex; i++) all[n++] = D.ex[i];
-    qsort(all, (size_t)n, sizeof *all, cmp_cursor_desc);
+    yc_qsort(all, (size_t)n, sizeof *all, cmp_cursor_desc);
     bool edits = kind >= 0 && !D.read_only && !D.locked;
     if (edits) yc_history_begin(D.hist, D.anchor, D.caret);
     D.batch = all;

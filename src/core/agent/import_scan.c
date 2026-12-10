@@ -2,6 +2,7 @@
  * first, from a quick look at each file's start; CMD_IMPORT_THREAD reads one whole (its last
  * IMPORT_READ bytes) on the IO lane and makes a thread of it on the loop, with the session id kept so
  * the next message goes on with it. YCODE_IMPORT_HOME stands for the home folder in tests. */
+#include "base/util.h"
 #include "core/core_internal.h"
 #include "core/agent/import.h"
 #include "core/sched.h"
@@ -120,7 +121,7 @@ char *yc_res_imports(const char *root, yc_rkey key, const char *extra, size_t *n
         free(claude);
         free(codex);
     }
-    qsort(l.f, (size_t)l.n, sizeof l.f[0], newest_first);
+    yc_qsort(l.f, (size_t)l.n, sizeof l.f[0], newest_first);
     yc_buf b = { 0 };
     for (int i = 0, listed = 0; i < l.n && listed < IMPORT_LIST; i++) {
         size_t len = 0;

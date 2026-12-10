@@ -35,6 +35,7 @@
  *              going on, then while the selected thread's agent runs turn after turn (its checkpoints, its counts) and a
  *              file is written every 250 ms. Each probe's p50, p95 and longest, then the core's lanes (RK_STATS)
  * The start (process start to the first frame built) is measured in main.c. */
+#include "base/util.h"
 #include "ui/res.h"
 #include "proto/link.h"
 #include "ui/ui_internal.h"
@@ -83,7 +84,7 @@ static int cmp_double(const void *a, const void *b) {
 
 static void report_p95(const char *name) {
     if (!B.n) { fprintf(stderr, "bench: %s none ms\n", name); return; }
-    qsort(B.times, (size_t)B.n, sizeof B.times[0], cmp_double);
+    yc_qsort(B.times, (size_t)B.n, sizeof B.times[0], cmp_double);
     double p95 = B.times[(int)(B.n * 0.95) < B.n ? (int)(B.n * 0.95) : B.n - 1];
     fprintf(stderr, "bench: %s %.2f ms (p50 %.2f, max %.2f, %d frames)\n", name, p95 * 1000, B.times[B.n / 2] * 1000, B.times[B.n - 1] * 1000, B.n);
 }
@@ -151,7 +152,7 @@ static void ct_report(void) {
             int n = CT.n[l][p];
             if (!n) continue;
             double *v = CT.took[l][p];
-            qsort(v, (size_t)n, sizeof v[0], cmp_ms);
+            yc_qsort(v, (size_t)n, sizeof v[0], cmp_ms);
             fprintf(stderr, "bench: contention-%s-%s %.0f ms p95 (p50 %.0f, max %.0f, %d asks)\n", l ? "load" : "quiet", CT_NAMES[p],
                     v[(int)(n * 0.95) < n ? (int)(n * 0.95) : n - 1] * 1000, v[n / 2] * 1000, v[n - 1] * 1000, n);
         }
@@ -262,7 +263,7 @@ static bool busy_step(cui_ctx *ui, double now) {
     if (B.n < BENCH_FRAMES) return false;
     B.recording = false;
     report_p95("busy");
-    qsort(gaps, (size_t)ngaps, sizeof gaps[0], cmp_double);
+    yc_qsort(gaps, (size_t)ngaps, sizeof gaps[0], cmp_double);
     if (ngaps) fprintf(stderr, "bench: busy-gap %.1f ms p95 (p50 %.1f, max %.1f; %d agents streaming)\n", gaps[(int)(ngaps * 0.95)] * 1000,
                        gaps[ngaps / 2] * 1000, gaps[ngaps - 1] * 1000, made);
     fprintf(stderr, "bench: busy-drained %zu events at most in a frame\n", ui_drain_most());
@@ -370,7 +371,7 @@ bool ui_bench_step(cui_ctx *ui) {
             if (B.step < 16 || now - B.t0 < 0.4) return false;
             B.recording = false;
             report_p95(what);
-            qsort(gaps, (size_t)ngaps, sizeof gaps[0], cmp_double);
+            yc_qsort(gaps, (size_t)ngaps, sizeof gaps[0], cmp_double);
             if (ngaps) fprintf(stderr, "bench: %s-gap %.1f ms (p50 %.1f, max %.1f, %d frames in 16 moves, %lu terminal resizes)\n", what,
                                gaps[(int)(ngaps * 0.95)] * 1000, gaps[ngaps / 2] * 1000, gaps[ngaps - 1] * 1000, ngaps, ui_term_test_resizes() - resizes0);
         }

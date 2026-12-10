@@ -3,6 +3,7 @@
  * C's preprocessor: each branch of #if / #elif / #else starts from the stack as it was at #if; branches that end with
  * different stacks make the rule give up on the file (an #ifdef that opens a brace twice is fine C). A line longer
  * than the lexer reads (YC_SYN_MAX_LINE_CHARS) makes the bracket and open-at-the-end rules give up too. */
+#include "base/util.h"
 #include "syntax/lint_internal.h"
 #include "yyjson.h"
 #include <stdio.h>
@@ -128,7 +129,7 @@ static void code_rules(const char *text, size_t n, const yc_language *lang, sink
         size_t ntok = 0;
         yc_line_state next = yc_syn_line(lang, chars, nc, st, toks, TOKS_MAX, &ntok);
         if (ntok == TOKS_MAX) brackets = false;   /* a line of more tokens than kept: not known */
-        qsort(toks, ntok, sizeof *toks, tok_cmp);   /* (the lexer's order is not always the line's) */
+        yc_qsort(toks, ntok, sizeof *toks, tok_cmp);   /* (the lexer's order is not always the line's) */
         size_t k = 0;
         for (size_t c = 0; c < nc && brackets; c++) {
             while (k < ntok && toks[k].end <= c) k++;

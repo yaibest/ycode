@@ -2,6 +2,7 @@
  * for its extension, YC_CHK_SECONDS at most (the BULK lane's task: the pool). A line the checker has an error on keeps
  * only the checker's (it knows the language better). The blob: "line \t col \t len \t level \t rule \t source \t text",
  * a problem a line, sorted by line. */
+#include "base/util.h"
 #include "core/core_internal.h"
 #include "core/fs/checkers.h"
 #include "core/res.h"
@@ -225,7 +226,7 @@ char *yc_res_problems(const char *root, yc_rkey key, const char *extra, size_t *
             break;   /* the first installed one only */
         }
         k = own;
-        qsort(p, (size_t)k, sizeof *p, line_cmp);
+        yc_qsort(p, (size_t)k, sizeof *p, line_cmp);
     }
     free(text);
     free(path);

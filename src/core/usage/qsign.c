@@ -17,7 +17,7 @@ char *yc_sigv4(const yc_sigv4_style *st, const char *method, const char *path, c
     if (!st || !method || !ak || !sk || !datetime || strlen(datetime) != 16 || !region || !service || n < 1 || n > SIGV4_HEADERS) return NULL;
     const char *sorted[SIGV4_HEADERS];
     for (int i = 0; i < n; i++) { if (!headers[i] || !strchr(headers[i], ':')) return NULL; sorted[i] = headers[i]; }
-    qsort(sorted, (size_t)n, sizeof *sorted, cmp_str);
+    yc_qsort(sorted, (size_t)n, sizeof *sorted, cmp_str);
     unsigned char h[32];
     char body_hex[65], req_hex[65], sig_hex[65];
     yc_sha256_of(body ? body : "", body ? body_len : 0, h);

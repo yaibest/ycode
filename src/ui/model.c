@@ -1,3 +1,4 @@
+#include "base/util.h"
 #include "ui/model.h"
 #include "proto/link.h"
 #include "ui/term/term.h"
@@ -902,7 +903,7 @@ static void *marks_decode(const ui_res *r) {
         if (!nl) break;
         p = nl + 1;
     }
-    if (mk->n > 1) qsort(mk->m, (size_t)mk->n, sizeof *mk->m, mark_cmp);
+    if (mk->n > 1) yc_qsort(mk->m, (size_t)mk->n, sizeof *mk->m, mark_cmp);
     return mk;
 }
 
@@ -1039,7 +1040,7 @@ static void *gitstatus_decode(const ui_res *r) {
     yc_buf_free(&mem);
     for (int i = 0; i < gs->n; i++) gs->m[i].path = gs->mem + at[i];
     free(at);
-    qsort(gs->m, (size_t)gs->n, sizeof *gs->m, cmp_mark);
+    yc_qsort(gs->m, (size_t)gs->n, sizeof *gs->m, cmp_mark);
     int w = 0;   /* one per path: the most prominent */
     for (int i = 0; i < gs->n; i++) {
         if (w && !strcmp(gs->m[w - 1].path, gs->m[i].path)) {
@@ -1092,7 +1093,7 @@ static void *paths_decode(const ui_res *r) {
         if (last) break;
         p += n + 1;
     }
-    qsort(ps->p, (size_t)ps->n, sizeof *ps->p, cmp_path);
+    yc_qsort(ps->p, (size_t)ps->n, sizeof *ps->p, cmp_path);
     return ps;
 }
 

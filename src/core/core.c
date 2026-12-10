@@ -1,6 +1,7 @@
 /* The core thread: a libuv loop that takes CMD_* messages from the UI, owns
  * every project, thread and agent, and answers with EV_* messages.
  * See core_internal.h for how the core's files divide the work. */
+#include "base/util.h"
 #include "proto/link.h"
 #include "core/core_internal.h"
 #ifndef _WIN32
@@ -232,7 +233,7 @@ static void move_project(int64_t id, int64_t before) {
     if (!list || !ids) abort();
     int k = 0;
     for (yc_project *p = CORE.projects; p; p = p->next) list[k++] = p;
-    qsort(list, (size_t)n, sizeof *list, by_order);
+    yc_qsort(list, (size_t)n, sizeof *list, by_order);
     int from = 0;
     while (list[from] != moved) from++;
     memmove(&list[from], &list[from + 1], (size_t)(n - 1 - from) * sizeof *list);

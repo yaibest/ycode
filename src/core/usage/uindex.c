@@ -3,6 +3,7 @@
  * its files' cursors (stopped in the middle: the cursors did not move, the next run goes on from there).
  *
  * The loop owns the work list and the counts; a task gets a copy of what it needs and gives back what it did. */
+#include "base/util.h"
 #include "core/core_internal.h"
 #include "core/usage/usage.h"
 #include "core/sched.h"
@@ -250,7 +251,7 @@ static void scan_work(void *u) {
         j->list[keep++] = *w;
     }
     j->n = keep;
-    qsort(j->list, (size_t)j->n, sizeof *j->list, cmp_work);
+    yc_qsort(j->list, (size_t)j->n, sizeof *j->list, cmp_work);
     if (j->n > YC_USAGE_FILES) {   /* the oldest left out */
         for (int i = YC_USAGE_FILES; i < j->n; i++) free(j->list[i].path);
         j->dropped += (unsigned long)(j->n - YC_USAGE_FILES);

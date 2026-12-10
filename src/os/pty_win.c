@@ -15,6 +15,12 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* older mingw-w64 headers (Ubuntu 24.04's) have no ConPTY declarations; the functions are loaded at run time anyway */
+#ifndef PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE
+typedef VOID *HPCON;
+#define PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE ProcThreadAttributeValue(22, FALSE, TRUE, FALSE)
+#endif
+
 typedef HRESULT (WINAPI *create_pc_fn)(COORD, HANDLE, HANDLE, DWORD, HPCON *);
 typedef HRESULT (WINAPI *resize_pc_fn)(HPCON, COORD);
 typedef void (WINAPI *close_pc_fn)(HPCON);

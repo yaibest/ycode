@@ -38,7 +38,7 @@ char *yc_res_themes(const char *root, yc_rkey key, const char *extra, size_t *n,
         }
     }
     if (dir) uv_fs_req_cleanup(&req);
-    qsort(names, (size_t)nn, sizeof names[0], cmp_names);
+    yc_qsort(names, (size_t)nn, sizeof names[0], cmp_names);
     for (int i = 0; i < nn; i++) {
         if (i >= YC_THEME_FILES) { more++; free(names[i]); continue; }
         char *path = yc_printf("%s/%s", dir, names[i]);

@@ -2,6 +2,7 @@
  * thread pool. Paths from the UI are relative to the thread's folder and may
  * not leave it. Text files over FILE_PREVIEW_MAX come back as FILE_LARGE with
  * no content: the editor reads them itself, on a thread of its own. */
+#include "base/util.h"
 #include "core/core_internal.h"
 #include "media/image.h"
 #include "core/fs/watch.h"
@@ -285,7 +286,7 @@ static void agent_changes(const char *root, const char *ref, const yc_git_entry 
         if (tab && sp) { *tab = 0; te[k++] = (tree_entry){ tab + 1, sp + 1 }; }
         at += len + 1;
     }
-    qsort(te, k, sizeof *te, cmp_entry);
+    yc_qsort(te, k, sizeof *te, cmp_entry);
     /* tracked: the diff, but for paths that are untracked now */
     char *diff[] = { "git", "diff", "--name-only", "-z", (char *)ref, "--", NULL };
     if (yc_run_bytes(root, diff, &out, &n, INDEX_MAX) == 0 && out)
@@ -560,7 +561,7 @@ char *yc_res_dir(const char *root, yc_rkey key, const char *extra, size_t *n, ch
         dir_ent *sorted = malloc(sizeof *sorted * (size_t)(k + 1));
         if (!sorted) abort();
         for (int i = 0; i < k; i++) sorted[i] = (dir_ent){ ents[i], links[i] };
-        qsort(sorted, (size_t)k, sizeof sorted[0], cmp_dir_ents);
+        yc_qsort(sorted, (size_t)k, sizeof sorted[0], cmp_dir_ents);
         for (int i = 0; i < k; i++) { ents[i] = sorted[i].e; links[i] = sorted[i].link; }
         free(sorted);
         bool *ign = calloc((size_t)k + 1, sizeof *ign);

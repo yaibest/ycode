@@ -6,6 +6,7 @@
  *                         characters: the most frequent longer word of this file with that start shown after it, dim;
  *                         Tab takes it, Esc puts it away. Words: the analysis's (ED_WANT_WORDS), with the blocks: on the
  *                         analysis thread past AN_INLINE */
+#include "base/util.h"
 #include "ui/editor/editor_internal.h"
 #include "syntax/definition.h"
 #include <stdlib.h>
@@ -60,7 +61,7 @@ void ed_words_build(const char *text, size_t n, ed_words *w) {
     int k = 0;
     size_t bytes = 0;
     for (uint32_t s = 0; s < table; s++) if (t[s].len) { order[k++] = (entry){ text + t[s].off, t[s].len, t[s].count }; bytes += t[s].len + 1; }
-    qsort(order, (size_t)k, sizeof *order, word_cmp);
+    yc_qsort(order, (size_t)k, sizeof *order, word_cmp);
     w->blob = malloc(bytes ? bytes : 1);
     w->off = malloc(sizeof *w->off * (size_t)(k ? k : 1));
     w->count = malloc(sizeof *w->count * (size_t)(k ? k : 1));

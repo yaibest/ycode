@@ -472,3 +472,7 @@ void yc_localtime(int64_t t, struct tm *out) {
     localtime_r(&x, out);
 #endif
 }
+
+void yc_qsort(void *base, size_t n, size_t size, int (*cmp)(const void *, const void *)) {
+    if (n > 1) qsort(base, n, size, cmp);
+}

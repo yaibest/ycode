@@ -7,6 +7,7 @@
  * Scanned when the list is first asked for and again when it is asked for a minute after the last
  * scan; the old list stays shown meanwhile. The thread hands its list over whole (one owner at a
  * time); a flag under the lock stops it at the next file when the window closes. */
+#include "base/util.h"
 #include "os/filemap.h"
 #include "os/wake.h"
 #include "ui/look/fontface.h"
@@ -142,7 +143,7 @@ static void scan_main(void *arg) {
     else if (home) { yc_snprintf(dir, sizeof dir, "%s/.local/share/fonts", home); walk(&s, dir, 0); }
     if (home) { yc_snprintf(dir, sizeof dir, "%s/.fonts", home); walk(&s, dir, 0); }
 #endif
-    if (s.n) qsort(s.e, (size_t)s.n, sizeof *s.e, by_name);
+    if (s.n) yc_qsort(s.e, (size_t)s.n, sizeof *s.e, by_name);
     family_list *out = calloc(1, sizeof *out);
     if (!out) abort();
     out->fam = malloc(sizeof *out->fam * (size_t)(s.n ? s.n : 1));

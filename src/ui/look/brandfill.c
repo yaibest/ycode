@@ -2,6 +2,7 @@
  * at SUB heights; at each, the edges' crossings are sorted and the spans inside (even-odd or nonzero, as the
  * mark says) add to the row, their ends by the fraction of the pixel they cover. Bounded: YC_BRAND_MAX_EDGES
  * edges, YC_BRAND_MAX_PX pixels a side; the buffers are the caller's mask and this file's statics' size. */
+#include "base/util.h"
 #include "ui/look/brandicons.h"
 #include <math.h>
 #include <stdlib.h>
@@ -86,7 +87,7 @@ bool yc_brand_mask(const yc_brand_icon *icon, int px, uint8_t *cov) {
                 xs[nx++].dir = e->dir;
             }
             if (nx < 2) continue;
-            qsort(xs, (size_t)nx, sizeof xs[0], by_x);
+            yc_qsort(xs, (size_t)nx, sizeof xs[0], by_x);
             int wind = 0;
             for (int i = 0; i + 1 < nx; i++) {
                 wind += icon->evenodd ? 1 : xs[i].dir;
