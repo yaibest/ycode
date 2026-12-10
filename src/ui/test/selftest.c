@@ -13075,7 +13075,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             break;
         }
         if (getenv("YCODE_SELFTEST_PANES") && yc_now() - S.step_t > 1.5) {   /* split, focus by click, drag the divider, split by dropping a tab, close a pane */
-            static int phase, step, split, focus, divider, dropped, pruned;
+            static int phase, step, split, focus, divider, dropped, pruned, lifted, moved_back;
             static float x0, y0, w0;
             ui_thread *t = model_thread(M.selected);
             int a = -1, b = -1, c = -1;
@@ -13140,6 +13140,11 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             case 10: cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); phase = 11; break;
             case 11: {
+                if (step == 9) {   /* most of the way: the tab drawn at the pointer, off its strip; the hint shot with it */
+                    cui_rect l = ui_tabs_test_lift(), ta = ui_tabs_rect(a);
+                    lifted = l.w > 0 && l.y > ta.y + ta.h;
+                    shot("panes-lift");
+                }
                 step++;
                 cui_rect rp = ui_pane_rect(M.tabs[b].pane);
                 float ty = rp.y + rp.h / 2;
@@ -13153,7 +13158,32 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 shot("panes-3");
                 ui_tab_close(a);   /* its pane had only it: the pane goes */
                 pruned = ui_panes_count() == 2;
-                fprintf(stderr, "selftest: panes split=%d focus=%d divider=%d dropped=%d pruned=%d\n", split, focus, divider, dropped, pruned);
+                phase = 14;
+                S.step_t = yc_now() - 1.2;
+                break;
+            case 14: {   /* the right pane's tab into the left pane's middle: a strip drawn after another one handles its own drop */
+                cui_rect tb = ui_tabs_rect(b), rc = ui_pane_rect(M.tabs[c].pane);
+                x0 = tb.x + tb.w / 2;
+                y0 = tb.y + tb.h / 2;
+                w0 = rc.x + rc.w / 2;
+                cui_input_mouse_move(ui, x0, y0);
+                step = 0;
+                phase = 15;
+                break;
+            }
+            case 15: cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); phase = 16; break;
+            case 16: {
+                step++;
+                cui_rect rc = ui_pane_rect(M.tabs[c].pane);
+                cui_input_mouse_move(ui, x0 + (w0 - x0) * (float)step / 12, y0 + (rc.y + rc.h / 2 - y0) * (float)step / 12);
+                if (step >= 12) phase = 17;
+                break;
+            }
+            case 17: cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false); phase = 18; S.step_t = yc_now() - 1.2; break;
+            case 18:
+                moved_back = M.tabs[b].pane == M.tabs[c].pane && ui_panes_count() == 1;
+                fprintf(stderr, "selftest: panes split=%d focus=%d divider=%d dropped=%d pruned=%d lifted=%d moved_back=%d\n", split, focus, divider, dropped,
+                        pruned, lifted, moved_back);
                 for (int i = M.ntabs - 1; i >= 0; i--)   /* leave the window as the next scenarios expect: one pane, the thread's tab */
                     if (M.tabs[i].kind == TAB_FILE && M.tabs[i].path && !strncmp(M.tabs[i].path, "src/tab", 7)) ui_tab_close(i);
                 if (t) ui_tab_open_thread(t->id);
@@ -13163,8 +13193,9 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             break;
         }
-        if (getenv("YCODE_SELFTEST_TABDRAG") && yc_now() - S.step_t > 1.5) {   /* a preview tab (its name lighter); a tab dragged past two others lands after them */
-            static int phase, step;
+        if (getenv("YCODE_SELFTEST_TABDRAG") && yc_now() - S.step_t > 1.5) {   /* a preview tab (its name lighter); a tab dragged past two others lands after them,
+                                                                               * drawn at the pointer on the way; one dragged off and let go after Esc stays */
+            static int phase, step, follows, slot, escaped;
             static float y, x0, x1;
             ui_thread *t = model_thread(M.selected);
             int a = -1, c = -1;
@@ -13194,13 +13225,42 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             if (phase == 2) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); phase = 3; break; }
             if (phase == 3) {   /* along the strip in steps, a frame each */
+                if (step == 6) {   /* halfway: the tab at the pointer (pressed in its middle), on the strip's line */
+                    cui_rect l = ui_tabs_test_lift(), ra = ui_tabs_rect(a);
+                    float mx = x0 + (x1 - x0) * 6 / 12;
+                    follows = l.w > 0 && fabsf(l.x + l.w / 2 - mx) < 2 && fabsf(l.y - ra.y) < 1;
+                    slot = l.w > 0 && fabsf(ra.x - l.x) > 2;   /* its own place left behind as a slot */
+                    shot("tabs-lift");
+                }
                 step++;
                 cui_input_mouse_move(ui, x0 + (x1 - x0) * (float)step / 12, y);
                 if (step >= 12) phase = 4;
                 break;
             }
             if (phase == 4) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false); phase = 5; break; }
-            fprintf(stderr, "selftest: tabdrag after a=%d c=%d\n", a, c);
+            if (phase == 5) {   /* tab 1 again, down into its pane's right half */
+                fprintf(stderr, "selftest: tabdrag after a=%d c=%d\n", a, c);
+                cui_rect ra = ui_tabs_rect(a);
+                x0 = ra.x + ra.w / 2;
+                y = ra.y + ra.h / 2;
+                cui_input_mouse_move(ui, x0, y);
+                step = 0;
+                phase = 6;
+                break;
+            }
+            if (phase == 6) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); phase = 7; break; }
+            if (phase == 7) {
+                cui_rect rp = ui_pane_rect(M.tabs[a].pane);
+                step++;
+                cui_input_mouse_move(ui, x0 + (rp.x + rp.w * 0.9f - x0) * (float)step / 8, y + (rp.y + rp.h / 2 - y) * (float)step / 8);
+                if (step >= 8) phase = 8;
+                break;
+            }
+            if (phase == 8) { cui_input_key(ui, CUI_KEY_ESCAPE, true, 0); phase = 9; break; }
+            if (phase == 9) { cui_input_key(ui, CUI_KEY_ESCAPE, false, 0); escaped = ui_tabs_test_lift().w == 0; phase = 10; break; }
+            if (phase == 10) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false); phase = 11; break; }
+            escaped = escaped && ui_panes_count() == 1;
+            fprintf(stderr, "selftest: tabdrag lift follows=%d slot=%d escaped=%d\n", follows, slot, escaped);
             for (int i = M.ntabs - 1; i >= 0; i--)   /* its tabs go: the files are removed after the run */
                 if (M.tabs[i].kind == TAB_FILE && M.tabs[i].path && !strncmp(M.tabs[i].path, "src/tab", 7)) ui_tab_close(i);
             clear_env("YCODE_SELFTEST_TABDRAG");

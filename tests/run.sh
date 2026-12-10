@@ -348,8 +348,8 @@ else echo "FAIL  folds kept across a restart"; grep "selftest: folds\|Sanitizer\
 for n in 1 2 3; do echo "tab $n" > "$WORK/proj/src/tab$n.txt"; done
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=src/tab1.txt YCODE_SELFTEST_PANES=1 "$BIN" 2>&1)
-if grep -q "selftest: panes split=1 focus=1 divider=1 dropped=1 pruned=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
-then echo "ok    panes: split, focus, divider, drop, close"
+if grep -q "selftest: panes split=1 focus=1 divider=1 dropped=1 pruned=1 lifted=1 moved_back=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    panes: split, focus, divider, drop (the tab at the pointer), close"
 else echo "FAIL  panes: split, focus, divider, drop, close"; grep "selftest: panes\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # someone else changes the files of two panes (one written in place, one renamed over) and adds a file:
 # both editors take the new text, the tree shows the new file and the git letters (folder watches, RK_FILESTAT,
@@ -361,7 +361,8 @@ rm -f "$WORK/proj/src/fresh.txt"; git -C "$WORK/proj" checkout -q -- README.md
 if grep -q "selftest: watch other_pane=1 focused=1 tree=1 letters=MU" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    files changed by someone else: both panes, the tree and its git letters follow"
 else echo "FAIL  files changed by someone else"; grep "selftest: watch\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
-# tabs: a preview tab (its name lighter, shot tab-preview); a tab dragged past two others lands after them
+# tabs: a preview tab (its name lighter, shot tab-preview); a tab dragged past two others lands after them, drawn at
+# the pointer on the way (shot tabs-lift); one dragged off its strip, Esc, let go: it stays
 for n in 1 2 3; do echo "tab $n" > "$WORK/proj/src/tab$n.txt"; done
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=src/tab1.txt YCODE_SELFTEST_TABDRAG=1 "$BIN" 2>&1)
@@ -373,8 +374,8 @@ if [ -n "$before" ] && [ -n "$after" ]; then
     if [ "${before% *}" -lt "${before#* }" ] && [ "${after% *}" -gt "${after#* }" ]; then flipped=1; fi
     if [ "${before% *}" -gt "${before#* }" ] && [ "${after% *}" -lt "${after#* }" ]; then flipped=1; fi
 fi
-if [ $flipped = 1 ] && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
-then echo "ok    tabs: preview tab, drag to reorder"
+if [ $flipped = 1 ] && grep -q "selftest: tabdrag lift follows=1 slot=1 escaped=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    tabs: preview tab, drag to reorder (the tab at the pointer, Esc)"
 else echo "FAIL  tabs: preview tab, drag to reorder"; grep "selftest: tabdrag\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 #@ group 4
 fresh
