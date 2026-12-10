@@ -192,7 +192,7 @@ staged=$(git -C "$WORK/proj" diff --cached -U0 -- stage.txt | grep -c '^+line')
 unstaged=$(git -C "$WORK/proj" diff -U0 -- stage.txt | grep -c '^+line')
 first=$(git -C "$WORK/proj" diff --cached -U0 -- stage.txt | grep '^+line')
 git -C "$WORK/proj" reset -q -- stage.txt; git -C "$WORK/proj" rm -qf stage.txt; git -C "$WORK/proj" commit -qm "stage test done"
-if grep -q "selftest: stage clicked=1" <<<"$out" && grep -q "selftest: stage reloaded=1" <<<"$out" && [ "$staged" = 1 ] && [ "$unstaged" = 1 ] \
+if grep -q "selftest: stage clicked=1" <<<"$out" && grep -q "selftest: stage picked faded=1" <<<"$out" && grep -q "selftest: stage reloaded=1" <<<"$out" && [ "$staged" = 1 ] && [ "$unstaged" = 1 ] \
    && [ "$first" = "+line two" ] && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    git: stage one hunk"
 else echo "FAIL  git: stage one hunk (staged=$staged unstaged=$unstaged first=$first)"; grep "selftest: stage\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi

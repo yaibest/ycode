@@ -789,6 +789,7 @@ void ui_search_replaced(const yc_msg *m);                     /* EV_REPLACED */
 int ui_search_test_replaced(void);
 void ui_search_test_replace(int64_t root, const char *repl);
 bool ui_git_test_stage(int i, bool staged);   /* gitview.c, self test */
+void ui_git_test_pick(int pick, float *seen_min, bool *mixed);   /* self test: show a partly staged file's other part (-1 only report); how faint its diff got since, whether the file was shown partly staged */
 void ui_tabs_test_pick(int i);                 /* tabs.c, self test: the tab as clicked in its strip */
 bool ui_chrome_test_status_file(void);         /* chrome.c, self test: the status bar had a file's items last frame */
 bool ui_git_test_review(bool *revert_shown);   /* the review bar was built last frame; with Undo this turn */
