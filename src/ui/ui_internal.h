@@ -811,6 +811,7 @@ int ui_chat_test_background_ended(void);                   /* those just ended, 
 void ui_chat_test_bg_stop_click(int64_t thread, const char *id);   /* as a background task's stop clicked once */
 bool ui_chat_test_bg_stop_asking(void);                    /* its stop asks for the second click */
 void ui_chat_reveal(ui_thread *t, int seq);                 /* the conversation goes to that item (a sub-agent's card), open */
+void ui_chat_open_agent(ui_thread *t, int seq);             /* a sub-agent: its conversation beside this one (else its card, open) */
 int ui_chat_test_sub_items(void);                           /* items built in the sub-agent conversation beside, last frame */
 void ui_notify_terminal(int64_t root, int slot, const char *title, const char *body);   /* view.c: a terminal program's notification */
 bool ui_notify_away_test(void);   /* view.c: a self test's sink set: nobody counts as looking */

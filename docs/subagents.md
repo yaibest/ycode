@@ -12,7 +12,7 @@
 
 ## 卡片
 
-- 子 agent 的卡片（`chat.c` 的 `agent_card`）：行上是“已委派：描述 · N 次工具”，右侧是耗时和 token 数（`row_paint.meta`）；展开后最近 `AGENT_STEPS_SHOWN`（10）步画成和主对话一样的工具行（`step_phrase`：种类图标、时态文案），更早的收在“前面还有 N 步”后面，然后是按 markdown 渲染的报告。
+- 子 agent 的卡片（`chat.c` 的 `agent_card`）：行上是“已委派：描述 · N 次工具”，右侧是耗时和 token 数（`row_paint.meta`）。**有子线程（完整对话，见下）时点这一行直接在旁边打开它**，再点一次关上，卡片不在对话里就地展开（2026-12-10 用户要求：一个会话里不再多层展开）；箭头朝右，打开时转向下。没有子线程的（子线程之前的老会话、Codex 子 agent 再派的子 agent）才就地展开：最近 `AGENT_STEPS_SHOWN`（10）步画成和主对话一样的工具行（`step_phrase`：种类图标、时态文案），更早的收在“前面还有 N 步”后面，然后是按 markdown 渲染的报告。
 
 ## core 的记录和摘要
 
@@ -20,11 +20,11 @@
 
 ## 活动条
 
-- 输入框上方是一条“2 个子 agent 运行中 · 1 个后台任务”（`activity_bar`，取代原来的后台任务按钮），展开后每个子 agent 一行（描述、正在做的那一步、工具次数、耗时、token），点一行用 `ui_chat_reveal` 跳到它的卡片：展开它和它所在的折叠组，视图滚到它上方一点，连续几帧按量出的高度校正，卡片闪一下；标题栏的状态带着子 agent 数，点它也开合这一条。Claude 的 `task_notification` 有 summary 时，如果工具结果只是“Async agent launched”，就用 summary 当报告。
+- 输入框上方是一条“2 个子 agent 运行中 · 1 个后台任务”（`activity_bar`，取代原来的后台任务按钮），展开后每个子 agent 一行（描述、正在做的那一步、工具次数、耗时、token），点一行用 `ui_chat_open_agent`：有子线程就在旁边打开它的对话，同时 `ui_chat_reveal` 跳到它的卡片（展开它所在的折叠组，视图滚到它上方一点，连续几帧按量出的高度校正，卡片闪一下）；没有子线程的展开卡片本身；标题栏的状态带着子 agent 数，点它也开合这一条。Claude 的 `task_notification` 有 summary 时，如果工具结果只是“Async agent launched”，就用 summary 当报告。
 
 ## 完整对话（子线程）
 
-- 子 agent 的完整对话（第 2 档）：core 为每个子 agent 建一个子线程（`yc_sub_thread`：threads 行带 `parent` 和 `parent_seq`，即父线程和那一行；它的任务是第一条用户消息；文件夹、分支、agent 同父线程），驱动把子 agent 的文字、思考、工具调用和输出用同样的 `yc_ev_*` 报进去（Claude：带 `parent_tool_use_id` 的 assistant / user 消息，Agent 工具调用时建；Codex：spawnAgent 新开的线程，只为主线程直接派出的建，子 agent 再派的只在那一行记步骤），它结束时 `yc_sub_thread_end`；子线程没有会话、不接 prompt、不能回退，删掉父线程时一起删。`EV_THREAD` 的 ver、seq 带着父线程和行，UI 把它们放在 `M.subs`，不进 `M.threads`（会话列表、选中、默认 agent 等都看不到它们），`model_sub_thread` 按“父线程 + 行”找。卡片展开后有“查看完整对话”，在对话右侧打开它（`sub_panel`，占 46%、至少 360，只读，同一套条目、分页、虚拟化，`items()` 在 "sub" 的 id 作用域里再用一次；它的用户消息上不画轮次分隔线）。`tests/mock_claude.py` 是照 stream-json 写的假 Claude Code（驱动可以离线测，`run.sh` 的数据目录里叫 mock-claude），自测 `YCODE_SELFTEST_SUBAGENT`（结束时删掉自己的会话：新会话沿用最新会话的 agent，别让后面的场景用上 mock-claude）。
+- 子 agent 的完整对话（第 2 档）：core 为每个子 agent 建一个子线程（`yc_sub_thread`：threads 行带 `parent` 和 `parent_seq`，即父线程和那一行；它的任务是第一条用户消息；文件夹、分支、agent 同父线程），驱动把子 agent 的文字、思考、工具调用和输出用同样的 `yc_ev_*` 报进去（Claude：带 `parent_tool_use_id` 的 assistant / user 消息，Agent 工具调用时建；Codex：spawnAgent 新开的线程，只为主线程直接派出的建，子 agent 再派的只在那一行记步骤），它结束时 `yc_sub_thread_end`；子线程没有会话、不接 prompt、不能回退，删掉父线程时一起删。`EV_THREAD` 的 ver、seq 带着父线程和行，UI 把它们放在 `M.subs`，不进 `M.threads`（会话列表、选中、默认 agent 等都看不到它们），`model_sub_thread` 按“父线程 + 行”找。点卡片的行（或活动条里它那一行）在对话右侧打开它（`sub_panel`，占 46%、至少 360，只读，同一套条目、分页、虚拟化，`items()` 在 "sub" 的 id 作用域里再用一次；它的用户消息上不画轮次分隔线）。对话和面板由 `ui/layout/split.c` 排（`ui_conversation_of`，box 是 `chat-area`）：开合 160 ms（`kit_fold_progress`，按线程分 id，切到一个面板开着的会话时直接是开的），面板按完整宽度排版、边长边露出，关的时候按 `ui_thread.sub_was` 继续画刚才那个；对话区窄于 `SUB_SIDE_MIN`（820）时面板盖住对话（split 的 `over`，对话随之淡出，关掉回到对话）。`tests/mock_claude.py` 是照 stream-json 写的假 Claude Code（驱动可以离线测，`run.sh` 的数据目录里叫 mock-claude），自测 `YCODE_SELFTEST_SUBAGENT`（点活动条那一行：面板打开、卡片不就地展开、跳到卡片，`revealed`；它的对话，`conversation`；关上后面板里什么都不构建，`closed`；结束时删掉自己的会话：新会话沿用最新会话的 agent，别让后面的场景用上 mock-claude）。
 
 ## 后台任务
 

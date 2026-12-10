@@ -10193,7 +10193,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             break;
         }
         if (getenv("YCODE_SELFTEST_SUBAGENT") && yc_now() - S.step_t > 1.5) {   /* a sub-agent (Claude's Agent tool): one row, its steps under it */
-            static int phase, one_row, steps_ok, listed, kept, tray_rows, revealed, card_seq, conversation;
+            static int phase, one_row, steps_ok, listed, kept, tray_rows, revealed, card_seq, conversation, closed;
             static int64_t th;
             static double at;
             static char said[256];
@@ -10234,17 +10234,16 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 if (STILL_WAITING(rows < 1, at, 5)) break;
                 tray_rows = rows;
                 shot("agents-tray");
-                ui_chat_reveal(w, card_seq);
+                ui_chat_open_agent(w, card_seq);   /* as a click on its row: its own conversation beside, its card gone to */
                 at = yc_now(); phase = 4; break;
             }
-            if (phase == 4) {
+            if (phase == 4) {   /* the panel open, the card not opened in place (one level, not folded in the conversation) */
                 int rows, in_view, open;
                 ui_chat_test_agents(&rows, &in_view, &open);
-                if (STILL_WAITING((!in_view || !open), at, 5)) break;
-                revealed = in_view && open;
-                shot("agent-card");
                 ui_thread *x = model_sub_thread(w->id, card_seq);
-                if (x) w->sub_view = x->id;   /* its own conversation, beside */
+                bool beside = x && w->sub_view == x->id;
+                if (STILL_WAITING((!in_view || !beside), at, 5)) break;
+                revealed = in_view && beside && !open;
                 at = yc_now(); phase = 5; break;
             }
             if (phase == 5) {   /* its task, its words, its tools with their output */
@@ -10265,8 +10264,17 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 shot("subagent-conversation");
                 phase = 6; break;
             }
+            if (phase == 6) {   /* a click on its card again: the panel closes (160 ms), the conversation whole again */
+                w->sub_view = 0;
+                at = yc_now(); phase = 7; break;
+            }
+            if (phase == 7) {
+                if (yc_now() - at < 0.4) break;
+                closed = ui_chat_test_sub_items() == 0;
+                phase = 8; break;
+            }
             fprintf(stderr, "selftest: subagent one_row=%d steps=%d said=%s\n", one_row, steps_ok, said);
-            fprintf(stderr, "selftest: subagent listed=%d kept=%d tray=%d revealed=%d conversation=%d\n", listed, kept, tray_rows, revealed, conversation);
+            fprintf(stderr, "selftest: subagent listed=%d kept=%d tray=%d revealed=%d conversation=%d closed=%d\n", listed, kept, tray_rows, revealed, conversation, closed);
             /* its thread goes: a new thread takes the newest one's agent, and the scenarios after this one are the mock's */
             if (th) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 0, 0);
             clear_env("YCODE_SELFTEST_SUBAGENT");

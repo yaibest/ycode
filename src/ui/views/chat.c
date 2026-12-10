@@ -3,6 +3,7 @@
 #include "ui/term/term.h"
 #include "ui/res.h"
 #include "ui/ui_internal.h"
+#include "ui/layout/split.h"
 #include "proto/items.h"
 #include <cui/cui_app.h>
 #include <math.h>
@@ -482,13 +483,16 @@ static int64_t flash_key;      /* the card just gone to, and when */
 static double flash_at;
 static int cards_built, cards_open, flashed_in_view;   /* self test; the card gone to is on screen (last frame) */
 
-/* A sub-agent's card: its row ("Delegating look around · 5 tools", its time and tokens at the right),
- * opened: its steps as tool rows (the last AGENT_STEPS_SHOWN, the earlier ones behind a link), then its
- * report as markdown. */
+/* A sub-agent's card: its row ("Delegating look around · 5 tools", its time and tokens at the right). With its own
+ * conversation (a sub-thread, docs/subagents.md) a click opens that beside this one (over it when narrow), not the
+ * card in place: one level, not a conversation folded inside another. Without one (a session from before them, a
+ * Codex sub-agent's own sub-agent) it opens in place: its steps as tool rows (the last AGENT_STEPS_SHOWN, the
+ * earlier ones behind a link), then its report as markdown. */
 static void agent_card(cui_ctx *ui, ui_thread *t, ui_item *it) {
     int64_t key = item_key(t, it);
     double now = cui_time(ui);
-    bool open = item_open(key, false);
+    ui_thread *x = model_sub_thread(t->id, it->seq);   /* all of it, beside the conversation */
+    bool open = !x && item_open(key, false);
     item_row_paint rp;
     memset(&rp, 0, sizeof rp);
     tool_phrase(it, &rp);
@@ -499,13 +503,17 @@ static void agent_card(cui_ctx *ui, ui_thread *t, ui_item *it) {
     const char *steps = NULL;
     int nsteps = tool_steps(it, &steps);
     bool running = it->status == CUI_TASK_RUNNING || it->status == CUI_TASK_PENDING;
-    rp.chevron = steps || (it->output && *it->output);
-    rp.angle = chevron_angle(key, open, now);
+    rp.chevron = x || steps || (it->output && *it->output);
+    rp.angle = x ? (t->sub_view == x->id ? 1.5707963f : 0) : chevron_angle(key, open, now);
     rp.hovered = ui_hovering(ui, "row");
     if (key == flash_key && now - flash_at < FLASH_SECONDS) { rp.flash = 1 - (float)((now - flash_at) / FLASH_SECONDS); cui_request_wakeup(ui, 1.0f / 60); }
     if (running) cui_request_wakeup(ui, 1.0f / 60);
     else if (rp.flash <= 0 && (now - (open_slot(key) >= 0 ? opened[open_slot(key)].since : 0)) < 0.16) cui_request_wakeup(ui, 1.0f / 60);
-    if (ui_painted(ui, "row", CUI_FILL, CUI_PX(UI_TREE_ROW), paint_item_row, &rp, sizeof rp).clicked && rp.chevron) item_toggle(key, open, now);
+    if (ui_painted(ui, "row", CUI_FILL, CUI_PX(UI_TREE_ROW), paint_item_row, &rp, sizeof rp).clicked && rp.chevron) {
+        if (x) t->sub_view = t->sub_view == x->id ? 0 : x->id;
+        else item_toggle(key, open, now);
+    }
+    if (x && rp.hovered) kit_tooltip(ui, t->sub_view == x->id ? TR(chat_agent_close) : TR(chat_agent_open), 0);
     cards_built++;
     if (key == flash_key) {
         cui_rect r = cui_get_rect(ui, cui_make_id(ui, "row"));
@@ -514,11 +522,6 @@ static void agent_card(cui_ctx *ui, ui_thread *t, ui_item *it) {
     if (!open || !rp.chevron) return;
     cards_open++;
     cui_column(ui, .width = CUI_FILL, .pad_left = 26, .gap = 0) {
-        ui_thread *x = model_sub_thread(t->id, it->seq);   /* all of it, beside the conversation */
-        if (x)
-            cui_row(ui, .width = CUI_FILL, .height = CUI_PX(UI_TREE_ROW), .align = CUI_ALIGN_CENTER, .pad_left = 20) {
-                if (kit_link(ui, "open-sub", TR(chat_agent_open))) t->sub_view = t->sub_view == x->id ? 0 : x->id;
-            }
         int64_t all_key = -key - 1000000007LL;   /* its earlier steps shown */
         bool all = item_open(all_key, false);
         int skip = !all && nsteps > AGENT_STEPS_SHOWN ? nsteps - AGENT_STEPS_SHOWN : 0;
@@ -944,6 +947,12 @@ void ui_chat_reveal(ui_thread *t, int seq) {   /* the conversation goes to its c
     t->reveal_frames = 4;   /* again as the items above it get their heights */
 }
 
+void ui_chat_open_agent(ui_thread *t, int seq) {   /* its own conversation beside (its card gone to, tinted), else its card open */
+    ui_thread *x = model_sub_thread(t->id, seq);
+    if (x) t->sub_view = x->id;
+    ui_chat_reveal(t, seq);
+}
+
 void ui_chat_test_agents(int *rows, int *cards, int *open) { *rows = agent_rows_built; *cards = flashed_in_view; *open = cards_open; }
 
 /* F5: a background task's output (RK_BGOUT: its file's end), asked again each second while it is open; in a scroll area
@@ -1100,8 +1109,8 @@ static void activity_bar(cui_ctx *ui, ui_thread *t) {
             rp.now = now;
             cui_push_id_int(ui, a->seq);
             rp.hovered = ui_hovering(ui, "agent");
-            if (ui_painted(ui, "agent", CUI_FILL, CUI_PX(UI_TREE_ROW), paint_item_row, &rp, sizeof rp).clicked) ui_chat_reveal(t, a->seq);
-            if (rp.hovered) { cui_set_cursor(ui, CUI_CURSOR_HAND); kit_tooltip(ui, TR(chat_agent_jump), 0); }
+            if (ui_painted(ui, "agent", CUI_FILL, CUI_PX(UI_TREE_ROW), paint_item_row, &rp, sizeof rp).clicked) ui_chat_open_agent(t, a->seq);
+            if (rp.hovered) { cui_set_cursor(ui, CUI_CURSOR_HAND); kit_tooltip(ui, model_sub_thread(t->id, a->seq) ? TR(chat_agent_open) : TR(chat_agent_jump), 0); }
             cui_pop_id(ui);
             agent_rows_built++;
             if (running) cui_request_wakeup(ui, 1.0f / 60);
@@ -2620,10 +2629,12 @@ static void sub_list(cui_ctx *ui, ui_thread *parent) {
 }
 
 #define SUB_SIDE_MIN 820.0f   /* J19: the conversation's area narrower than this: the panel over it (its close goes back), not beside */
+#define SUB_SIDE_SHARE 0.46f  /* beside: this much of the area, at least SUB_SIDE_W */
+#define SUB_SIDE_W 360.0f
 
-static void sub_panel(cui_ctx *ui, ui_thread *parent, ui_thread *x, float over_w) {   /* over_w > 0: over the conversation, that wide */
+static void sub_panel(cui_ctx *ui, ui_thread *parent, ui_thread *x) {   /* (in the split's sized part: as wide as it is laid out) */
     cui_push_id(ui, "sub");
-    cui_column(ui, .width = over_w > 0 ? CUI_FILL : CUI_PCT(46), .min_width = over_w > 0 ? over_w : 360, .height = CUI_FILL) {
+    cui_column(ui, .width = CUI_FILL, .height = CUI_FILL) {
         cui_row(ui, .width = CUI_FILL, .height = CUI_PX(UI_TOP_BAR), .pad_left = 16, .pad_right = 8, .gap = 8, .align = CUI_ALIGN_CENTER) {
             sub_mark_paint m = { x->status == TH_ERROR ? 3 : 0 };
             ui_painted(ui, "sub-mark", CUI_PX(16), CUI_PX(18), paint_sub_mark, &m, sizeof m);
@@ -2704,14 +2715,26 @@ void ui_conversation_of(cui_ctx *ui, ui_thread *t, bool focused) {
         if (items_loading && !t->wait_since) t->wait_since = KIT_AT_ONCE(cui_time(ui));
         if (focused && self == t) chat_find(ui, t);   /* F3: ⌘F, the conversation's own words */
         cui_rect area = cui_get_rect(ui, cui_make_id(ui, "chat-area"));   /* (last frame's) */
-        float area_w = area.w;
+        float area_w = area.w > 0 ? area.w : ui_main_width(ui);
         if (focused) card_area = area;   /* (self test) */
         self->pane_h = area.h;   /* the composer's and the tray's room are parts of it, not of the conversation they squeeze */
-        static float full_w;   /* the area's width as it was with the conversation in it: the panel over it keeps it (else it shrinks) */
-        bool over = subv && area_w > 0 && (full_w > 0 ? full_w : area_w) < SUB_SIDE_MIN;
-        if (!over && area_w > 0) full_w = area_w;
-        cui_row(ui, .id = "chat-area", .width = CUI_FILL, .height = CUI_FILL) {
-            if (!over) cui_column(ui, .width = CUI_FILL, .height = CUI_FILL) {
+        /* its sub-agent's conversation (or a thread it drives) beside it, over it when narrow (ui/layout/split.c): opens and
+         * closes in 160 ms, laid out at its full width and revealed as it grows; closing, the one it showed stays drawn
+         * (sub_was). Per thread: coming to a thread whose panel is open shows it at once (a spring starts where it is asked). */
+        if (subv) self->sub_was = subv->id;
+        cui_push_id_int(ui, (int)self->id);
+        float k = kit_fold_progress(ui, "sub-fold", subv != NULL);
+        cui_pop_id(ui);
+        ui_thread *subw = subv ? subv : body == self && self->sub_was ? model_thread(self->sub_was) : NULL;
+        if (!subw) k = 0;
+        else if (k > 0.002f && k < 0.998f) cui_request_wakeup(ui, 1.0f / 60);
+        if (focused && k <= 0.002f) sub_items_built = 0;   /* (self test: nothing of it built) */
+        float side_w = roundf(area_w * SUB_SIDE_SHARE);
+        if (side_w < SUB_SIDE_W) side_w = SUB_SIDE_W;
+        ui_split_begin(ui, &(ui_split_opts){ .box = { .id = "chat-area" }, .total = area_w, .size = side_w, .k = k, .over = area_w < SUB_SIDE_MIN,
+                                             .div = UI_DIV_LINE, .other = { .clip = true } }, NULL);
+        {
+            if (ui_split_part(ui, 0)) { cui_column(ui, .width = CUI_FILL, .height = CUI_FILL) {
                 follow(ui, t);
                 cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_FILL) {   /* the conversation, and over it the way to its end */
                     cui_scroll(ui, .id = "chat", .width = CUI_FILL, .height = CUI_FILL) {
@@ -2745,10 +2768,9 @@ void ui_conversation_of(cui_ctx *ui, ui_thread *t, bool focused) {
                     }
                 }
             }
-            if (subv) {
-                if (!over) cui_box(ui, .width = CUI_PX(1), .height = CUI_FILL, .bg = ui_c(ui_pal()->separator)) {}
-                sub_panel(ui, t, subv, over ? full_w : 0);
-            }
+            ui_split_part_end(ui); }
+            if (ui_split_part(ui, 1)) { sub_panel(ui, self, subw); ui_split_part_end(ui); }
         }
+        ui_split_end(ui);
     }
 }

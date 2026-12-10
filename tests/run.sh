@@ -1134,10 +1134,11 @@ if grep -q "selftest: bglimit limited=1 asking=1 ended=1 timeout_row=1 timeout_n
 then echo "ok    background tasks: their limit, a stop asked twice, how they ended"
 else echo "FAIL  background tasks: their limit, a stop asked twice, how they ended"; grep "selftest: bglimit\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # a sub-agent (Claude Code's Agent tool, scripted by tests/mock_claude.py): one row, "Delegated look around · 2 tools",
-# the sub-agent's tool calls under it, not rows of their own. Shot subagent
+# the sub-agent's tool calls under it, not rows of their own; its row in the tray opens its conversation beside (the card
+# not opened in place), closed again in 160 ms. Shots agents-tray, subagent-conversation
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_SUBAGENT=1 "$BIN" 2>&1)
-if grep -q "selftest: subagent one_row=1 steps=1 said=Delegated look around · 2 tools" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+if grep -q "selftest: subagent one_row=1 steps=1 said=Delegated look around · 2 tools" <<<"$out" && grep -q "selftest: subagent listed=1 kept=1 tray=1 revealed=1 conversation=1 closed=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    a sub-agent: one row, its steps under it"
 else echo "FAIL  a sub-agent: one row, its steps under it"; grep "selftest: subagent\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # G11: a sub-agent left in the background (mock_claude, mock_codex "bgagent"): running past the turn's end, then the agent

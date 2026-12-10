@@ -103,6 +103,7 @@ typedef struct {
     int64_t parent;               /* a sub-agent's conversation: its parent thread and the row there (parent_seq), 0 none */
     int parent_seq;
     int64_t sub_view;             /* the sub-agent conversation shown beside this one, 0 none */
+    int64_t sub_was;              /* the last one shown there: drawn while the panel closes (by id: it may be gone) */
     struct ui_queued { int id; char *text, *files; } *queue;   /* messages for after the running turn (EV_QUEUE) */
     int nqueue;
     bool queue_held;              /* they wait for "go on" (the turn before was stopped or failed, or after a restart) */
