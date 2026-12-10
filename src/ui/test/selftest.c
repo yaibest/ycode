@@ -257,8 +257,9 @@ static bool fileops;   /* the new file test goes on to rename and trash it */
 static bool same_folder(const char *a, const char *b) { return yc_path_same(a, b); }   /* (YCODE_SELFTEST may be "C:\\…": the core's is "C:/…") */
 
 /* batch 14 D2: the project tiles' states side by side, over the window (TILES): idle, not seen, running, to review,
- * an error, two waiting, and one in front */
-#define GALLERY 7
+ * an error, two waiting, one in front; 12-11: two showing several at once (running, two waiting, to review; running, an
+ * error, not seen) */
+#define GALLERY 9
 static struct { bool on; int changed; } gallery;
 typedef struct { kit_tile t[GALLERY]; cui_color bg, border; } gallery_paint;
 static void paint_gallery(cui_ctx *ui, cui_rect r, void *user) {
@@ -269,8 +270,14 @@ static void paint_gallery(cui_ctx *ui, cui_rect r, void *user) {
     for (int i = 0; i < GALLERY; i++) kit_tile_paint(ui, &g->t[i], (cui_rect){ panel.x + 28 + i * 64, panel.y + 28, 40, 40 });
 }
 static void gallery_frame(cui_ctx *ui) {
-    static const int states[GALLERY] = { TILE_IDLE, TILE_UNSEEN, TILE_RUNNING, TILE_REVIEW, TILE_ERROR, TILE_WAITING, TILE_IDLE };
-    static const char *names[GALLERY] = { "YC", "LN", "WE", "NO", "IN", "DO", "CU" };
+    #define G_(st) TILE_BIT(st)
+    static const unsigned parts[GALLERY] = { 0, G_(TILE_UNSEEN), G_(TILE_RUNNING), G_(TILE_REVIEW), G_(TILE_ERROR), G_(TILE_WAITING), 0,
+                                             G_(TILE_RUNNING) | G_(TILE_WAITING) | G_(TILE_REVIEW), G_(TILE_RUNNING) | G_(TILE_ERROR) | G_(TILE_UNSEEN) };
+    /* (CHANGED: the single ones moved on to the next state, each playing once; the last two lose their run, playing nothing) */
+    static const unsigned moved[GALLERY] = { G_(TILE_UNSEEN), G_(TILE_RUNNING), G_(TILE_REVIEW), G_(TILE_ERROR), G_(TILE_WAITING), 0, G_(TILE_UNSEEN),
+                                             G_(TILE_WAITING) | G_(TILE_REVIEW), G_(TILE_ERROR) | G_(TILE_UNSEEN) };
+    #undef G_
+    static const char *names[GALLERY] = { "YC", "LN", "WE", "NO", "IN", "DO", "CU", "MX", "AB" };
     gallery_paint g;
     memset(&g, 0, sizeof g);
     g.bg = ui_c(ui_pal()->popup_bg);
@@ -278,7 +285,7 @@ static void gallery_frame(cui_ctx *ui) {
     for (int i = 0; i < GALLERY; i++) {
         kit_tile *t = &g.t[i];
         t->key = -100 - i;
-        t->state = gallery.changed > i ? (states[i] + 1) % (TILE_WAITING + 1) : states[i];   /* (CHANGED: each moved on, played once) */
+        t->parts = gallery.changed > i ? moved[i] : parts[i];
         t->count = 2;
         t->color = i;
         t->look = ui_pref(PREF_DOCK_TILES);
@@ -9223,6 +9230,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             static int phase, made, rail, virt, card, moved, c_none, a_off, a_on, bottom_open, bottom_all, bottom_shut, autoflip;
             static double build_ms;
             static int bottom_kept, bottom_card, pic_found, pic_bytes, pic_initials, pic_again;
+            static int menu_open, menu_away, menu_picked, downs;   /* 12-10: a tile's menu in the bottom Dock */
             static int64_t dragged;
             static double at;
             static float gx, gy;
@@ -9330,6 +9338,17 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 if (hstep == 0) {
                     ui_pref_set(PREF_LAYOUT, LAYOUT_BENCH);
                     ui_pref_set(PREF_DOCK_BENCH, 1);   /* the bottom */
+                    /* 12-11: the first docked folders at several things at once, in the window's copy of their summaries
+                     * (the core sends none for them: nothing changes in them), for the shot dock-bottom (its tiles and the handle):
+                     * running and waiting, running and to review, to review, running, an error and not seen, not seen */
+                    static const int mix[][5] = { { 1, 2, 1, 0, 0 }, { 1, 0, 1, 0, 0 }, { 0, 0, 1, 0, 0 }, { 1, 0, 0, 0, 0 }, { 0, 0, 0, 1, 1 }, { 0, 0, 0, 0, 1 } };
+                    int k = 0;
+                    for (int i = 0; i < M.nprojects && k < 6; i++) {
+                        ui_project *pr = &M.projects[i];
+                        if (pr->bot || !pr->path || !strstr(pr->path, "/dock-")) continue;
+                        pr->sum_running = mix[k][0]; pr->sum_waiting = mix[k][1]; pr->sum_review = mix[k][2]; pr->sum_error = mix[k][3]; pr->sum_unseen = mix[k][4];
+                        k++;
+                    }
                     at = yc_now(); hstep = 1; break;
                 }
                 if (hstep == 1) {
@@ -9364,6 +9383,41 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     bottom_kept = ui_dock_test_bottom(&tiles_n, &dock_w, &handle);   /* on the Dock: still open */
                     bottom_card = ui_dock_test_bottom_card();   /* resting on a tile: its card over it */
                     shot("dock-bottom-over");
+                    cui_input_mouse_button(ui, CUI_MOUSE_RIGHT, true);   /* 12-10: a tile's menu, the Dock staying */
+                    at = yc_now(); hstep = 30; break;
+                }
+                if (hstep == 30) { cui_input_mouse_button(ui, CUI_MOUSE_RIGHT, false); ui_dock_test_menu_kept(); at = yc_now(); hstep = 31; break; }
+                if (hstep == 31) {
+                    if (yc_now() - at < 0.4) break;
+                    menu_open = ui_dock_test_bottom(&tiles_n, &dock_w, &handle) && ui_dock_test_menu_kept() > 0 && !ui_dock_test_bottom_card();
+                    shot("dock-bottom-menu");
+                    cui_input_mouse_move(ui, 8, hy - 300);   /* the pointer far off the Dock and its menu */
+                    at = yc_now(); hstep = 32; break;
+                }
+                if (hstep == 32) {
+                    cui_input_mouse_move(ui, 8, hy - 300);
+                    if (yc_now() - at < 0.8) break;
+                    menu_away = ui_dock_test_bottom(&tiles_n, &dock_w, &handle) && ui_dock_test_menu_kept() > 0;   /* the menu open: it stays */
+                    downs = 0;
+                    at = yc_now(); hstep = 33; break;
+                }
+                if (hstep == 33) {   /* ↓ four times, a frame each (its fourth item, its initials), then ↵ */
+                    cui_input_mouse_move(ui, 8, hy - 300);
+                    if (downs < 4) { cui_input_key(ui, CUI_KEY_DOWN, true, 0); cui_input_key(ui, CUI_KEY_DOWN, false, 0); downs++; break; }
+                    cui_input_key(ui, CUI_KEY_ENTER, true, 0); cui_input_key(ui, CUI_KEY_ENTER, false, 0);
+                    at = yc_now(); hstep = 34; break;
+                }
+                if (hstep == 34) {
+                    cui_input_mouse_move(ui, 8, hy - 300);
+                    if (yc_now() - at < 0.9) break;
+                    ui_dock_test_menu_kept();
+                    menu_picked = ui_dock_test_bottom(&tiles_n, &dock_w, &handle) && ui_dock_test_menu_kept() == 0;   /* picked, the pointer away: still up */
+                    cui_input_mouse_move(ui, hx, hy);   /* back on it, then away: it goes */
+                    at = yc_now(); hstep = 35; break;
+                }
+                if (hstep == 35) {
+                    cui_input_mouse_move(ui, hx, hy);
+                    if (yc_now() - at < 0.3) break;
                     hy -= 300;   /* away from both */
                     cui_input_mouse_move(ui, hx, hy);
                     at = yc_now(); hstep = 4; break;
@@ -9425,6 +9479,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 fprintf(stderr, "selftest: dock made=%d rail=%d virt=%d card=%d moved=%d c_none=%d a_off=%d a_on=%d\n",
                         made, rail, virt, card, moved, c_none, a_off, a_on);
                 fprintf(stderr, "selftest: dock bottom open=%d all=%d kept=%d card=%d shut=%d auto=%d\n", bottom_open, bottom_all, bottom_kept, bottom_card, bottom_shut, autoflip);
+                fprintf(stderr, "selftest: dock bottom menu open=%d away=%d picked=%d\n", menu_open, menu_away, menu_picked);
                 fprintf(stderr, "selftest: dock build_ms=%.3f\n", build_ms);
                 fprintf(stderr, "selftest: dock pictures found=%d bytes=%d initials=%d again=%d\n", pic_found, pic_bytes, pic_initials, pic_again);
                 clear_env("YCODE_SELFTEST_DOCK");
@@ -9540,7 +9595,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 phase = 3; S.step_t = yc_now() - 1.38; break;   /* 0.12 s */
             case 3:
                 kit_tile_test(&moving, &asked);
-                playing = moving >= GALLERY - 2;   /* (idle -> not seen ... -> waiting -> idle: every one but the last plays) */
+                playing = moving >= 5;   /* (idle -> not seen ... -> waiting -> idle -> not seen: all play but waiting coming and going; a run ending plays nothing) */
                 if (!playing) fprintf(stderr, "selftest: tiles moving=%d asked=%d\n", moving, asked);
                 shot("tiles-playing");
                 ui_pref_set(PREF_ANIMATIONS, 0);
@@ -9575,7 +9630,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             /* batch 14 D1: EV_PROJECT_SUMMARY: come at start; a request waiting counted and listed; the turn's changes to
              * review and its end not seen (the window looking elsewhere); seen once looked at (CMD_THREAD_SEEN); a second
              * project moved first and back (CMD_PROJECT_MOVE) */
-            static int phase, arrived, waiting, listed, review, unseen, seen, moved, back, pinged = -1;
+            static int phase, arrived, waiting, listed, review, unseen, seen, moved, back, pinged = -1, review_listed;
             static int64_t th, p1, p2;
             static double at;
             const char *dir = getenv("YCODE_SELFTEST_PROJSUM");
@@ -9614,6 +9669,9 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 2) {   /* the turn over, looked at from elsewhere: its changes to review, its end not seen */
                 if (STILL_WAITING(!pr || !w || ui_thread_busy(w) || pr->sum_waiting || pr->sum_unseen == 0 || pr->sum_review == 0, at, 60)) break;   /* (its review comes after its end: the checkpoint) */
                 review = pr->sum_review >= 1;
+                char want_r[40];   /* 12-11: listed for the card, as one to review */
+                yc_snprintf(want_r, sizeof want_r, "%lld\tr\t", (long long)th);
+                review_listed = pr->sum_list && strstr(pr->sum_list, want_r) != NULL;
                 pinged = ui_dock_test_pings();   /* (counted as the Dock was built, after the request's frame began) */
                 unseen = pr->sum_unseen >= 1;
                 ui_seen_test(1);
@@ -9649,7 +9707,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             fprintf(stderr, "selftest: projsum arrived=%d waiting=%d listed=%d review=%d unseen=%d seen=%d moved=%d back=%d\n",
                     arrived, waiting, listed, review, unseen, seen, moved, back);
-            fprintf(stderr, "selftest: projsum pinged=%d\n", pinged);
+            fprintf(stderr, "selftest: projsum pinged=%d review_listed=%d\n", pinged, review_listed);
             ui_pref_set(PREF_DOCK_BENCH, 2);
             ui_pref_set(PREF_LAYOUT, LAYOUT_IDE);
             clear_env("YCODE_SELFTEST_PROJSUM");

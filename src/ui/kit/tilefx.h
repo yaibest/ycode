@@ -7,25 +7,35 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-/* in rising priority: a project shows its highest */
+/* in rising priority: the most pressing of a project's (the status bar handle's dot, its "+N") */
 enum { TILE_IDLE = 0, TILE_UNSEEN, TILE_RUNNING, TILE_REVIEW, TILE_ERROR, TILE_WAITING };
 int tile_state(int running, int waiting, int review, int error, int unseen);
 
+/* 12-11: what a tile shows, in three places of its own, so one does not hide another (a thread running while another
+ * waits to be reviewed showed only the review): running (the light round its outline), an ask in its top corner
+ * (waiting over an error) and a result in its bottom corner (to review over not seen). A set of TILE_BIT(state) */
+#define TILE_BIT(state) (1u << (state))
+#define TILE_ASKS (TILE_BIT(TILE_WAITING) | TILE_BIT(TILE_ERROR))
+#define TILE_RESULTS (TILE_BIT(TILE_REVIEW) | TILE_BIT(TILE_UNSEEN))
+unsigned tile_parts(int running, int waiting, int review, int error, int unseen);
+int tile_top(unsigned parts);   /* its most pressing, TILE_IDLE for none */
+
 /* the one-shot animations a state starts when a project enters it */
-enum { TILE_FX_NONE = 0, TILE_FX_BOUNCE, TILE_FX_SHAKE, TILE_FX_POP, TILE_FX_RIPPLE, TILE_FX_RING_IN };
-#define TILE_FX_BOUNCE_S 0.8    /* two bounces */
+/* (12-11: waiting none, its badge just appears: the bounce was too much) */
+enum { TILE_FX_NONE = 0, TILE_FX_SHAKE, TILE_FX_POP, TILE_FX_RIPPLE, TILE_FX_RING_IN };
 #define TILE_FX_SHAKE_S 0.32
 #define TILE_FX_POP_S 0.2
 #define TILE_FX_RIPPLE_S 0.7
 #define TILE_FX_RING_IN_S 0.2
-#define TILE_QUIET_S 1.5        /* a project's state changing again within this: no animation (back and forth flickers) */
+#define TILE_QUIET_S 1.5        /* a project's parts changing again within this: no animation (back and forth flickers) */
 #define TILE_KEYS 256           /* projects remembered (UI_DOCK_PROJECTS); past it a new one is not, and never animates */
 
-typedef struct { int64_t key; int state; double changed; int fx; double fx_at; } tile_mem;
+typedef struct { int64_t key; unsigned parts; double changed; int fx; double fx_at; } tile_mem;
 typedef struct { tile_mem m[TILE_KEYS]; int n; } tile_book;
 
-/* this frame's state of `key`: remembered; the animation it starts now, TILE_FX_NONE when none (first seen: never) */
-int tile_note(tile_book *b, int64_t key, int state, double now);
+/* this frame's parts of `key`: remembered; the animation a part coming on starts now (the most pressing of those that
+ * came on together and play one), TILE_FX_NONE when none (first seen: never; parts only going: none) */
+int tile_note(tile_book *b, int64_t key, unsigned parts, double now);
 /* its running animation and how far it is, 0..1; TILE_FX_NONE when none (ended ones cleared) */
 int tile_fx_now(tile_book *b, int64_t key, double now, float *t);
 void tile_forget(tile_book *b, int64_t key);   /* the project went */

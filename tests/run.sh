@@ -300,7 +300,7 @@ mkdir -p "$WORK/proj3" && echo "x" > "$WORK/proj3/x.txt"
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_PROJSUM="$WORK/proj3" "$BIN" 2>&1)
 rm -rf "$WORK/proj3"
-if grep -q "selftest: projsum arrived=1 waiting=1 listed=1 review=1 unseen=1 seen=1 moved=1 back=1" <<<"$out" && grep -q "selftest: projsum pinged=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+if grep -q "selftest: projsum arrived=1 waiting=1 listed=1 review=1 unseen=1 seen=1 moved=1 back=1" <<<"$out" && grep -q "selftest: projsum pinged=1 review_listed=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    projects' summaries: waiting, review, not seen, seen; projects moved"
 else echo "FAIL  projects' summaries"; grep "selftest: projsum\|gave up\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # batch 14 D2: the project tiles' states (shots tiles-light, tiles-dark), each change played once (tiles-playing), animations
@@ -322,12 +322,14 @@ for size in 1400x900 900x700; do
 done
 # batch 14 D4, the project Dock's rail: 60 projects; the workbench's rail, only the tiles in view prepared (shot dock-rail);
 # resting on a tile, its card (dock-rail-card); the first tile dragged two rows down: the order in the core; C: no rail; A:
-# none until turned on, then the rail (dock-rail-a); the 60 removed after
+# none until turned on, then the rail (dock-rail-a); the bottom Dock: a tile's menu keeps it, the pointer away and after an
+# item is picked (dock-bottom-menu); the 60 removed after
 for size in 1100x600 900x700; do
     rm -rf "$WORK/dockdirs"; mkdir -p "$WORK/dockdirs"
     out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
           YCODE_WINDOW=$size YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_DOCK="$WORK/dockdirs" "$BIN" 2>&1)
     if grep -q "selftest: dock made=1 rail=1 virt=1 card=1 moved=1 c_none=1 a_off=1 a_on=1" <<<"$out" && grep -q "selftest: dock bottom open=1 all=1 kept=1 card=1 shut=1 auto=1" <<<"$out" \
+       && grep -q "selftest: dock bottom menu open=1 away=1 picked=1" <<<"$out" \
        && grep -q "selftest: dock pictures found=1 bytes=1 initials=1 again=1" <<<"$out" \
        && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
     then echo "ok    the project Dock's rail at $size"

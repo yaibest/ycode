@@ -22,11 +22,12 @@ static void count(yc_project *p) {
     int run = 0, wait = 0, review = 0, err = 0, fresh = 0;
     const yc_thread *list[YC_DOCK_ASKS];
     int nlist = 0;
-    /* the waiting ones first, the oldest first (least recently updated), then the stopped ones */
-    for (int pass = 0; pass < 2; pass++)
+    /* the waiting ones first, the oldest first (least recently updated), then the stopped ones, then (12-11) the ones
+     * whose changes wait to be reviewed (a click on the tile goes to one of them first) */
+    for (int pass = 0; pass < 3; pass++)
         for (const yc_thread *t = CORE.threads; t; t = t->next) {
             if (t->project != p->id || !counted(t)) continue;
-            bool w = t->pending > 0, e = !w && t->status == TH_ERROR;
+            bool w = t->pending > 0, e = !w && t->status == TH_ERROR, r = !w && !e && t->review.turn > 0;
             if (pass == 0) {
                 run += running(t) && !w;
                 wait += w ? t->pending : 0;
@@ -34,7 +35,7 @@ static void count(yc_project *p) {
                 err += e;
                 fresh += unseen(t);
             }
-            if (!(pass == 0 ? w : e) || nlist == YC_DOCK_ASKS) continue;
+            if (!(pass == 0 ? w : pass == 1 ? e : r) || nlist == YC_DOCK_ASKS) continue;
             int at = nlist;   /* by updated, oldest first, among its pass's */
             while (at > 0 && pass == 0 && list[at - 1]->pending > 0 && list[at - 1]->updated > t->updated) { list[at] = list[at - 1]; at--; }
             list[at] = t;
@@ -45,7 +46,8 @@ static void count(yc_project *p) {
         const char *title = list[i]->title ? list[i]->title : "";
         size_t n = yc_utf8_cut(title, strlen(title), YC_DOCK_TITLE);
         char head[48];
-        int hn = yc_snprintf(head, sizeof head, "%lld\t%c\t", (long long)list[i]->id, list[i]->pending > 0 ? 'w' : 'e');
+        char kind = list[i]->pending > 0 ? 'w' : list[i]->status == TH_ERROR ? 'e' : 'r';
+        int hn = yc_snprintf(head, sizeof head, "%lld\t%c\t", (long long)list[i]->id, kind);
         yc_buf_append(&b, head, (size_t)hn);
         for (size_t k = 0; k < n; k++) {   /* one line: no tab or newline of its own */
             char c = title[k] == '\t' || title[k] == '\n' || title[k] == '\r' ? ' ' : title[k];

@@ -116,6 +116,25 @@ static const scene_step dock_bottom_video[] = {
     { S_MOVE, .x = 720, .y = 886, .v = 0.9f }, { S_WAIT, .v = 0.8f }, { S_SHOT, .s = "dock-bottom" },
     { S_MOVE, .x = 560, .y = 840, .v = 0.6f }, { S_MOVE, .x = 880, .y = 840, .v = 2.4f }, { S_MOVE, .x = 640, .y = 840, .v = 1.6f },
     { S_WAIT, .v = 1.2f }, { S_MOVE, .x = 900, .y = 500, .v = 0.8f }, { S_WAIT, .v = 1.0f }, { S_END } };
+/* not for the site (12-11): the Dock with projects at several things at once, to look at by hand (YCODE_SELFTEST_SHOW):
+ * acme-shop running, waiting and to review; quill running and to review; tern running and waiting (its error under the
+ * waiting); atlas-api running, an error, not seen; lumen-docs running; pixel-notes not seen. Then it waits an hour */
+static const scene_step dock_mix[] = {
+    { S_LAYOUT, LAYOUT_BENCH }, { S_PREF, PREF_DOCK_BENCH, .x = 1 }, { S_THREAD, T_POLISH },
+    { S_NEW, .s = "acme-shop", .m = "重构购物车的状态管理", .me = "Refactor the cart's state" },
+    { S_NEW, .s = "acme-shop", .m = "迁移到 pnpm", .me = "Move to pnpm" },
+    { S_NEW, .s = "acme-shop", .m = "发布 0.4，先空跑一次", .me = "Release 0.4, a dry run first" },
+    { S_NEW, .s = "quill", .m = "给 render 补上类型标注和文档", .me = "Add type hints and a docstring to render" },
+    { S_NEW, .s = "quill", .m = "重构购物车的状态管理", .me = "Refactor the cart's state" },
+    { S_NEW, .s = "tern", .m = "重构购物车的状态管理", .me = "Refactor the cart's state" },
+    { S_NEW, .s = "tern", .m = "发布 0.4，先空跑一次", .me = "Release 0.4, a dry run first" },
+    { S_NEW, .s = "tern", .m = "压测一下 /healthz", .me = "Load-test /healthz" },
+    { S_NEW, .s = "atlas-api", .m = "重构购物车的状态管理", .me = "Refactor the cart's state" },
+    { S_NEW, .s = "atlas-api", .m = "压测一下 /healthz", .me = "Load-test /healthz" },
+    { S_NEW, .s = "atlas-api", .m = "写一下今天的站会", .me = "Write today's standup" },
+    { S_NEW, .s = "lumen-docs", .m = "重构购物车的状态管理", .me = "Refactor the cart's state" },
+    { S_NEW, .s = "pixel-notes", .m = "写一下今天的站会", .me = "Write today's standup" },
+    { S_WAIT, .v = 3600 }, { S_END } };
 /* video: a turn's changes from its row (the coupon turn, allowed), then "back to here" pointed at */
 static const scene_step checkpoint_video[] = {
     { S_LAYOUT, LAYOUT_THREAD }, { S_NEW, .s = "acme-shop", .m = "给结账页加优惠码输入", .me = "Add a coupon code field" }, { S_WAIT, .v = 1.0f },
@@ -191,7 +210,7 @@ static const scene SCENES[] = {
     { "annotate-video", annotate_video },
     { "bot", bot },
     { "usage", usage },
-    { "dock-video", dock_video }, { "dock-bottom-video", dock_bottom_video }, { "checkpoint-video", checkpoint_video },
+    { "dock-video", dock_video }, { "dock-mix", dock_mix }, { "dock-bottom-video", dock_bottom_video }, { "checkpoint-video", checkpoint_video },
     { "worktree", worktree }, { "editor", editor }, { "terminal", terminal }, { "git", git }, { "palette", palette },
     { "settings", settings }, { "search", search }, { "themes", themes },
     { "turn-video", turn_video },

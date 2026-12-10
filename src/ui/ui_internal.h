@@ -529,6 +529,7 @@ double ui_chat_first_shown(int64_t key, double now);
 float ui_ask_body_most(const ui_thread *t);                   /* ⌘0: the threads panel */
 void ui_toggle_terminal(int64_t root);
 void ui_confirm_remove_project(int64_t project);
+bool ui_project_dialog_open(void);   /* actions.c: a project's removal or a tile's name asked (the bottom Dock stays) */
 void ui_confirm_revert(ui_thread *t, int turn);   /* back to just after `turn` */
 void ui_start_rename(ui_thread *t);
 void ui_start_tile_label(int64_t project);   /* actions.c: a Dock tile named (12-10) */
@@ -869,7 +870,9 @@ void ui_dock_open(int64_t project);                  /* a tile clicked: its thre
 int ui_dock_test_rail(cui_ctx *ui);                  /* self test: tiles prepared last frame, 0 when it was not built */
 bool ui_dock_test_card(void);                        /* self test: its hover card open, as the rail saw it */
 bool ui_dock_test_bottom_card(void);                 /* self test: the bottom Dock's hover card open, as it saw it */
-void ui_dock_bottom(cui_ctx *ui, cui_rect bar);      /* the handle in the status bar's middle, the Dock over it */
+void ui_dock_bottom(cui_ctx *ui, cui_rect bar);      /* the handle in the status bar's middle, whether the Dock is up */
+void ui_dock_layer(cui_ctx *ui);                     /* the bottom Dock: a layer over the window (ui_window's last part) */
+int ui_dock_test_menu_kept(void);                    /* self test: frames the bottom Dock stayed open with a tile's menu open */
 bool ui_dock_test_bottom(int *tiles, float *width, bool *handle);   /* self test: open last frame; its tiles, width; the handle shown */
 cui_rect ui_dock_test_rect(void);                    /* self test: the open Dock's rectangle */
 double ui_dock_test_build_ms(void);                  /* self test: the open Dock's longest build since the last call */

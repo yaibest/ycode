@@ -110,18 +110,17 @@ enum { KIT_CHIP_ALONE = 0, KIT_CHIP_LEFT, KIT_CHIP_RIGHT };
 enum { KIT_TILE_SOLID = 0, KIT_TILE_PLAIN, KIT_TILE_GRADIENT };   /* kit_tile.look: a project without a picture */
 typedef struct kit_tile {
     int64_t key;               /* the project: its animations remembered by it */
-    int state;                 /* TILE_* (ui/kit/tilefx.h) */
+    unsigned parts;            /* what it shows: TILE_BIT(TILE_*)s (ui/kit/tilefx.h tile_parts), each in its own place */
     int count;                 /* TILE_WAITING: the number on its badge */
     int color;                 /* its badge color, 0..YC_BADGE_COLORS-1 */
     int look;                  /* KIT_TILE_SOLID, _PLAIN, _GRADIENT (PREF_DOCK_TILES) */
     char initials[20];         /* its letters, or the person's name for it (up to YC_TILE_LABEL characters) */
     bool active, hovered;
-    bool sideways;             /* bounces to the right (the rail), else up */
     float press;               /* 0..1: pressed, a little smaller */
     cui_color under;           /* what it sits on (the badge's and dot's outlines), alpha 0: the window's frame */
     cui_texture picture;       /* its picture (batch 14 D6), in place of its initials; 0 none */
     bool has_picture;
-    int fx; float fx_t, breath; double clock;   /* (kit_tile_prepare's; clock: seconds, for the running light) */
+    int fx; float fx_t; double clock;   /* (kit_tile_prepare's; clock: seconds, for the running light) */
 } kit_tile;
 void kit_tile_prepare(cui_ctx *ui, kit_tile *t);
 void kit_tile_paint(cui_ctx *ui, const kit_tile *t, cui_rect r);   /* r: its square's place, the ring and badge reach a little out */
@@ -129,7 +128,7 @@ void kit_tile_forget(int64_t key);                                  /* the proje
 void kit_tile_test(int *moving, int *asked);
 /* the projects' Dock along the status bar (batch 14 D3; CUI's dock, steady): tiles that grow under the pointer, within
  * max_width, scrolling past the smallest; kit_dock_tile is true when its tile is clicked */
-typedef struct kit_dock_opts { int _; float size, max_width; bool scroll; } kit_dock_opts;
+typedef struct kit_dock_opts { int _; float size, max_width; bool scroll, hold; float hold_x; } kit_dock_opts;   /* hold: grown about hold_x (a menu open) */
 void kit_dock_begin(cui_ctx *ui, const char *id, const kit_dock_opts *o);
 bool kit_dock_tile(cui_ctx *ui, const kit_tile *t, const char *label);
 bool kit_dock_add(cui_ctx *ui, const char *label);   /* a "+" after the tiles (an outlined square, label its tooltip); true when clicked */

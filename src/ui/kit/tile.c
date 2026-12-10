@@ -1,10 +1,10 @@
 /* A project's tile (kit.h kit_tile; batch 14 D2, docs/design/product/project-dock.md "状态和动画"): its initials on its
- * badge color (later its picture), and what its threads are at. A state that lasts is quiet: the waiting count's
- * badge breathing every 2 s, the error's "!", a dot to review or not seen; while it runs a light going round its outline,
- * a halo in the accent pulsing behind it and a spinner in its corner (12-10: the light alone was hard to see on the plain
- * and gradient looks). A
- * change of state plays once (tilefx.c): bounces, a shake, a pop, a ripple, the light fading in. Animations off, or
- * the window not in front: the lasting ones still, and no wakeups for them. */
+ * badge color (later its picture), and what its threads are at, in three places that do not hide each other (12-11):
+ * running, a crisp light going round its outline in changing colors (the composer's) and a spinner in its top corner
+ * when nothing asks there (12-11: no halo, no blurred band); an ask in its top
+ * corner, the waiting count's badge or the error's "!" (12-11: still, no breathing glow); a result in its bottom corner, a dot to
+ * review or not seen. A part coming on plays once (tilefx.c): a shake, a pop, a ripple, the light fading in (waiting: nothing, 12-11).
+ * Animations off, or the window not in front: the lasting ones still, and no wakeups for them. */
 #include "ui/ui_internal.h"
 #include "ui/kit/tilefx.h"
 #include <math.h>
@@ -12,9 +12,6 @@
 
 #define PI 3.14159265f
 #define RING_FPS 30.0f   /* the running ring */
-#define BREATH_FPS 15.0f /* the waiting badge's breath */
-#define BREATH_S 2.0f
-#define RUN_PULSE_S 1.6f /* running: the halo's pulse */
 #define RUN_SPIN_S 1.0f  /* running: the corner spinner's turn */
 #define RUN_LAP_S 4.8f   /* running: the light's lap round the outline, whatever the tile's size (the Dock's 40 at rest:
                           * about 40 points a second; divides the hour t->clock wraps at) */
@@ -27,24 +24,16 @@ void kit_tile_forget(int64_t key) { tile_forget(&book, key); }
 
 void kit_tile_prepare(cui_ctx *ui, kit_tile *t) {
     double now = cui_time(ui);
-    tile_note(&book, t->key, t->state, now);
+    tile_note(&book, t->key, t->parts, now);
     bool motion = ui_motion_on() && cui_window_focused(ui);
     float ft = 0;
     t->fx = motion ? tile_fx_now(&book, t->key, now, &ft) : TILE_FX_NONE;
     t->fx_t = ft;
     t->clock = motion ? fmod(now, 3600.0) : 0;                    /* the running light's place round the outline */
-    t->breath = motion ? (float)(0.5 - 0.5 * cos(2 * PI * fmod(now, BREATH_S) / BREATH_S)) : 0;
     if (!motion) return;
     test_moving += t->fx != TILE_FX_NONE;
     if (t->fx) { cui_request_wakeup(ui, 0); test_asked++; }
-    else if (t->state == TILE_RUNNING) { cui_request_wakeup(ui, 1.0f / RING_FPS); test_asked++; }
-    else if (t->state == TILE_WAITING) { cui_request_wakeup(ui, 1.0f / BREATH_FPS); test_asked++; }
-}
-
-/* the bounce: two, the second a third as high (0..1 of the way) */
-static float bounce(float t) {
-    if (t < 0.6f) return sinf(PI * t / 0.6f);
-    return 0.35f * sinf(PI * (t - 0.6f) / 0.4f);
+    else if (t->parts & TILE_BIT(TILE_RUNNING)) { cui_request_wakeup(ui, 1.0f / RING_FPS); test_asked++; }
 }
 
 static float pop(float t) {   /* 0 to 1, past it a little and back */
@@ -82,10 +71,7 @@ void kit_tile_paint(cui_ctx *ui, const kit_tile *t, cui_rect r) {
     const yc_palette *p = ui_pal();
     float d = fminf(r.w, r.h);
     cui_rect box = { r.x + (r.w - d) / 2, r.y + (r.h - d) / 2, d, d };
-    if (t->fx == TILE_FX_BOUNCE) {   /* up (sideways in the rail: away from the window's edge) */
-        float o = d * 0.38f * bounce(t->fx_t);
-        if (t->sideways) box.x += o; else box.y -= o;
-    } else if (t->fx == TILE_FX_SHAKE) {
+    if (t->fx == TILE_FX_SHAKE) {
         box.x += d * 0.08f * sinf(t->fx_t * 4 * 2 * PI) * (1 - t->fx_t);
     }
     float press = 1 - 0.14f * t->press;
@@ -99,25 +85,16 @@ void kit_tile_paint(cui_ctx *ui, const kit_tile *t, cui_rect r) {
         rc.a = (uint8_t)(rc.a * 0.6f * (1 - t->fx_t));
         cui_draw_arc(ui, c, d / 2 + d * 0.3f * t->fx_t, 0, 2 * PI, 2, rc);
     }
-    /* the current project: a ring round it; close in on small tiles (the Dock's 24 sit 4 apart). Running: a band of light
-     * going slowly round the same rounded outline (the composer's glow), over the ring when both */
+    /* the current project: a ring round it; close in on small tiles (the Dock's 24 sit 4 apart). Running: the composer's
+     * light going slowly round the same rounded outline, a crisp line in changing colors, over the ring when both (12-11:
+     * no halo behind it, no second pass making a blurred band) */
     float o = d >= 30 ? 3.5f : 1.5f;
     cui_rect around = { box.x - o, box.y - o, d + 2 * o, d + 2 * o };
-    bool running = t->state == TILE_RUNNING;
+    bool running = t->parts & TILE_BIT(TILE_RUNNING);
+    int ask = tile_top(t->parts & TILE_ASKS), result = tile_top(t->parts & TILE_RESULTS);
     float run_k = running ? (t->fx == TILE_FX_RING_IN ? t->fx_t : 1) : 0;
-    if (running) {   /* the halo behind it, pulsing (still when motion is off) */
-        float pulse = (float)(0.5 - 0.5 * cos(2 * PI * fmod(t->clock, RUN_PULSE_S) / RUN_PULSE_S));
-        cui_color hc = ui_c(p->accent);
-        hc.a = (uint8_t)(hc.a * run_k * (0.30f + 0.35f * pulse));
-        cui_draw_shadow(ui, box, CUI_CORNERS(rad), d * (0.22f + 0.12f * pulse), 1 + 2 * pulse, (cui_vec2){ 0, 0 }, hc);
-    }
     if (t->active) cui_draw_rect_border(ui, around, CUI_CORNERS(rad + o), (cui_color){ 0 }, ui_c(p->text), d >= 30 ? 1.5f : 1.2f);
-    if (running) {   /* the light going round, two passes a point apart: a band, not a hairline (at the same share of
-                      * the way round, so they stay together) */
-        kit_glow_paint(ui, around, rad + o, &(kit_glow_look){ .k = run_k, .lap = RUN_LAP_S, .reach = 30.0f, .t = t->clock });
-        cui_rect out = { around.x - 1, around.y - 1, around.w + 2, around.h + 2 };
-        kit_glow_paint(ui, out, rad + o + 1, &(kit_glow_look){ .k = run_k, .lap = RUN_LAP_S, .reach = 30.0f, .t = t->clock });
-    }
+    if (running) kit_glow_paint(ui, around, rad + o, &(kit_glow_look){ .k = run_k, .lap = RUN_LAP_S, .reach = 60.0f, .t = t->clock });   /* (a third of the way round lit) */
     yc_color letters = bc->fg;
     if (t->has_picture) cui_draw_image(ui, t->picture, box, (cui_rect){ 0, 0, 1, 1 }, CUI_CORNERS(rad), (cui_color){ 255, 255, 255, 255 });
     else if (t->look == KIT_TILE_PLAIN) {   /* the interface's grey, the letters in the project's color (deeper on a light ground) */
@@ -142,22 +119,27 @@ void kit_tile_paint(cui_ctx *ui, const kit_tile *t, cui_rect r) {
     }
     cui_draw_text(ui, CUI_FONT_MEDIUM, fs, (cui_vec2){ roundf(c.x - w / 2), ui_text_top(ui, CUI_FONT_MEDIUM, fs, box.y, d) }, ui_c(letters), s, -1);
     }
-    /* the corner: a count to answer, an error's "!", or a dot */
-    cui_vec2 at = { box.x + d - 2, box.y + 2 };
-    if (t->state == TILE_WAITING || t->state == TILE_ERROR) {
+    /* the bottom corner: a dot to review, or one not seen */
+    if (result) {
+        bool small = d < 30;   /* (the Dock's scrolling row of 24s clips at the tile's edge: smaller, and inside it) */
+        float k = t->fx == TILE_FX_POP ? pop(t->fx_t) : 1, rr = (small ? 3.5f : 5) * k;
+        cui_vec2 low = small ? (cui_vec2){ box.x + d - 5.5f, box.y + d - 5.5f } : (cui_vec2){ box.x + d - 2, box.y + d - 2 };
+        if (rr > 0.3f) {
+            cui_draw_circle(ui, low, rr + 2, surface);
+            cui_draw_circle(ui, low, rr, ui_c(result == TILE_REVIEW ? p->git[YC_GIT_ADDED] : p->accent));
+        }
+    }
+    /* the top corner: a count to answer, an error's "!"; else, running, the spinner */
+    cui_vec2 at = d < 30 ? (cui_vec2){ box.x + d - 6.5f, box.y + 6.5f } : (cui_vec2){ box.x + d - 2, box.y + 2 };   /* (small: inside) */
+    if (ask) {
         char n[8];
-        if (t->state == TILE_ERROR) yc_snprintf(n, sizeof n, "!");
+        if (ask == TILE_ERROR) yc_snprintf(n, sizeof n, "!");
         else if (t->count > 99) yc_snprintf(n, sizeof n, "99+");
         else yc_snprintf(n, sizeof n, "%d", t->count > 0 ? t->count : 1);
-        float bfs = 10.5f, tw = cui_measure_text(ui, CUI_FONT_MEDIUM, bfs, n, -1).width, bh = 17, bw = fmaxf(bh, tw + 8);
-        cui_rect b = { at.x - bw / 2 + 2, at.y - bh / 2 - 1, bw, bh };
-        cui_color col = ui_c(t->state == TILE_ERROR ? p->error : p->warning);
-        if (t->state == TILE_WAITING && t->breath > 0) {   /* the breath: a glow round it, the badge the same size */
-            cui_color g = col;
-            g.a = (uint8_t)(g.a * 0.35f * t->breath);
-            float e = 4 * t->breath;
-            cui_draw_rect(ui, (cui_rect){ b.x - 2 - e, b.y - 2 - e, b.w + 4 + 2 * e, b.h + 4 + 2 * e }, CUI_CORNERS(bh / 2 + 2 + e), g);
-        }
+        bool small = d < 30;
+        float bfs = small ? 9 : 10.5f, tw = cui_measure_text(ui, CUI_FONT_MEDIUM, bfs, n, -1).width, bh = small ? 13 : 17, bw = fmaxf(bh, tw + (small ? 6 : 8));
+        cui_rect b = small ? (cui_rect){ box.x + d - bw, box.y, bw, bh } : (cui_rect){ at.x - bw / 2 + 2, at.y - bh / 2 - 1, bw, bh };
+        cui_color col = ui_c(ask == TILE_ERROR ? p->error : p->warning);
         cui_draw_rect_border(ui, b, CUI_CORNERS(bh / 2), col, surface, 2);
         cui_draw_text(ui, CUI_FONT_MEDIUM, bfs, (cui_vec2){ roundf(b.x + (b.w - tw) / 2), ui_text_top(ui, CUI_FONT_MEDIUM, bfs, b.y, b.h) },
                       (cui_color){ 255, 255, 255, 255 }, n, -1);
@@ -172,11 +154,5 @@ void kit_tile_paint(cui_ctx *ui, const kit_tile *t, cui_rect r) {
         track.a = (uint8_t)(track.a * 0.25f);
         cui_draw_arc(ui, at, rr - 1, 0, 2 * PI, 2, track);
         cui_draw_arc(ui, at, rr - 1, a0, a0 + 1.4f * PI, 2, ac);
-    } else if (t->state == TILE_REVIEW || t->state == TILE_UNSEEN) {
-        float k = t->fx == TILE_FX_POP ? pop(t->fx_t) : 1, rr = 5 * k;
-        if (rr > 0.3f) {
-            cui_draw_circle(ui, at, rr + 2, surface);
-            cui_draw_circle(ui, at, rr, ui_c(t->state == TILE_REVIEW ? p->git[YC_GIT_ADDED] : p->accent));
-        }
     }
 }

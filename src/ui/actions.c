@@ -463,6 +463,8 @@ int64_t ui_term_root(void) {
     return model_current_root();
 }
 
+bool ui_project_dialog_open(void) { return D.remove_open || D.label_open; }
+
 void ui_confirm_remove_project(int64_t project) {
     D.remove_project = project;
     D.remove_open = true;

@@ -172,7 +172,7 @@ typedef struct {
     /* EV_PROJECT_SUMMARY (batch 14 D1): what its threads are at, the core's count */
     int sum_running, sum_waiting, sum_review, sum_error, sum_unseen;
     uint64_t sum_ver;             /* 0: none come yet */
-    char *sum_list;               /* its threads waiting or stopped on an error: "thread \t w|e \t title" lines, NULL none */
+    char *sum_list;               /* its threads waiting, stopped on an error, to review: "thread \t w|e|r \t title" lines, NULL none */
 } ui_project;
 
 typedef struct {                  /* a bot (EV_BOT), the core's record's copy */
