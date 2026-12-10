@@ -15,9 +15,9 @@
    - 检查：在 master 或 `release/X.Y`、干净、和 origin 一致、tag 不存在、版本比上一个 tag 大、两份日志都在；
    - 闸门：Debug+ASan 构建和单测、`check-deps.sh`、第三方许可证、fuzz 种子回放、全量 `tests/run.sh`（`--quick` 不跑这一项）；
    - 改版本号，正式版把日志的 `released` 改成 true、日期改成今天；提交 “Release X.Y.Z”，打带注释的 tag；**问一句**再推送。
-3. tag 触发 `.github/workflows/release.yml`：三平台出包（macOS 多一个 `ycode-X.Y.Z-macos-arm64.zip`，是应用内更新下载的）、`tools/update-manifest.py` 写 `update.json`、minisign 签 `update.json` 和 `SHA256SUMS`，建成 **草稿** Release。
-4. **发布前**（人，约 15 分钟）：从草稿下载，在干净的机器或虚拟机里装 macOS（dmg）、Windows（setup.exe）、Linux（deb 或 rpm）；打开、跑一个会话、“关于”里的版本号对。再从上一个正式版走一遍应用内更新：`YCODE_UPDATE_URL` 指向草稿里的 `update.json` 的下载地址（草稿的资源要登录才能下，用 `gh release download` 拿下来放到本机的 HTTPS 服务器上，同 `tools/test-update.sh` 的做法）。
-5. 在 GitHub 上把草稿发布。`.github/workflows/publish.yml` 通知网站重建：下载页换新，`/update/stable.json`（或 `preview.json`）换成这一版的清单，应用第二天检查时就看到了。
+3. tag 触发 `.github/workflows/release.yml`，之后**全部自动**：三平台出包（macOS 多一个 `ycode-X.Y.Z-macos-arm64.zip`，是应用内更新下载的）、`tools/update-manifest.py` 写 `update.json`、minisign 签 `update.json` 和 `SHA256SUMS`、**直接发布** Release（预览版标 prerelease，正式版标 latest），再通知网站重建：下载页换新，`/update/stable.json`（或 `preview.json`）换成这一版的清单，应用下一次检查时就看到了。tag 推上去十几分钟后完成。
+4. 用 `GITHUB_TOKEN` 建的 Release 不会触发别的 workflow，所以通知网站在 `release.yml` 里做；`publish.yml` 只管手动发布的（见下）和手动重跑（`gh workflow run publish.yml`）。`SITE_DISPATCH_TOKEN` 读出来先去掉空白（2026-12-10 粘贴进去的换行让 Authorization 头无效，发 0.2.0 时网站没收到通知）。
+5. 想先装一遍再放出去：仓库变量 `RELEASE_DRAFT=true`，Release 就建成草稿，装好试过后在 GitHub 上发布，`publish.yml` 通知网站。自动发布前的闸门是 `tools/release.sh` 的本机全量测试和 CI 的构建。
 6. 发出去 24 小时内看 issue。
 
 坏版本：`tools/release.sh --pull X.Y.Z` 把它改回草稿并让网站重建，两个清单回到它之前的版本。已经装上的人不会被降级（应用只接受比自己新的），修复版照常发。

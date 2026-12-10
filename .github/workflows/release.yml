@@ -1,12 +1,14 @@
 # A release (docs/releasing.md): tools/release.sh pushes a tag vX.Y.Z or vX.Y.Z-beta.N (tools/version.sh's, with
 # changelog/X.Y.Z.{en,zh}.md written). Builds the three platforms' packages with the repository's own scripts
 # (tools/package-*.sh), writes the update manifest (tools/update-manifest.py) and signs it and SHA256SUMS (minisign),
-# and puts them on a DRAFT GitHub release with the changelog as its notes. Someone installs the draft's packages and
-# publishes it; publishing (.github/workflows/publish.yml) tells the website, which serves the manifest to the app.
+# publishes them as a GitHub release with the changelog as its notes, and tells the website (which then lists it on
+# its download page and serves the manifest to the app). All on its own once the tag is pushed; with the variable
+# RELEASE_DRAFT=true the release is a draft instead, published by hand (publish.yml tells the website then).
 #
 # Secrets (all optional; without them the build is still made, unsigned):
 #   MACOS_CERT_P12, MACOS_CERT_PASSWORD, MACOS_SIGN_ID   Developer ID signing (tools/package-macos.sh's YCODE_SIGN_ID)
 #   APPLE_ID, APPLE_TEAM_ID, APPLE_APP_PASSWORD          notarization (a notarytool profile is made from them)
+#   SITE_DISPATCH_TOKEN                                  a token allowed to dispatch to the website's repository
 #   UPDATE_SIGNING_KEY, UPDATE_SIGNING_PASSWORD          the minisign key (its .key file, password-protected) that
 #                                                        signs the update manifest: without it no manifest is made
 # Variables: SITE_REPO (owner/ycode-site); LINUX_ARM64_RUNNER (default ubuntu-24.04-arm: GitHub's arm64 machines,
@@ -114,6 +116,8 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       HAS_SIGNING: ${{ secrets.UPDATE_SIGNING_KEY != '' }}
+      CAN_DISPATCH: ${{ secrets.SITE_DISPATCH_TOKEN != '' && vars.SITE_REPO != '' }}
+      DRAFT: ${{ vars.RELEASE_DRAFT == 'true' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -157,6 +161,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           V="${{ needs.check.outputs.version }}"
-          PRE=""; case "$V" in *-*) PRE="--prerelease" ;; esac   # a preview (0.3.0-beta.1); releases are "latest"
-          # a draft: nobody sees it (not the website, not the app) until someone installs its packages and publishes it
-          gh release create "$GITHUB_REF_NAME" dist/* --draft --title "YCode $V" --notes-file notes.md $PRE
+          PRE="--latest"; case "$V" in *-*) PRE="--prerelease" ;; esac   # a preview (0.3.0-beta.1); a release is "latest"
+          DRAFTED=""; [ "$DRAFT" = true ] && DRAFTED="--draft"   # (vars.RELEASE_DRAFT: published by hand, publish.yml then)
+          gh release create "$GITHUB_REF_NAME" dist/* $DRAFTED --title "YCode $V" --notes-file notes.md $PRE
+      - name: Tell the website
+        # (a release made with GITHUB_TOKEN starts no other workflow: publish.yml does not run for it, so it is told here)
+        if: env.CAN_DISPATCH == 'true' && env.DRAFT != 'true'
+        env:
+          TOKEN: ${{ secrets.SITE_DISPATCH_TOKEN }}
+        run: |
+          GH_TOKEN=$(printf '%s' "$TOKEN" | tr -d '[:space:]') gh api "repos/${{ vars.SITE_REPO }}/dispatches" \
+            -f event_type=ycode-release -f "client_payload[tag]=$GITHUB_REF_NAME"

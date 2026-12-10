@@ -1,5 +1,6 @@
-# A release published (docs/releasing.md: the draft that release.yml made, its packages installed and tried, then
-# published on GitHub): the website builds again, which puts the release on its download page and its update manifest
+# A release published by hand (a draft of release.yml's with RELEASE_DRAFT=true, or one taken back with
+# tools/release.sh --pull and published again; release.yml tells the website itself for the ones it publishes): the
+# website builds again, which puts the release on its download page and its update manifest
 # at /update/{stable,preview}.json, where the app looks (core/update/update.c).
 #
 # Secret: SITE_DISPATCH_TOKEN (a token allowed to dispatch to the website's repository). Variable: SITE_REPO.
@@ -7,6 +8,7 @@ name: publish
 on:
   release:
     types: [published]
+  workflow_dispatch:   # by hand: the website told again (gh workflow run publish.yml)
 
 jobs:
   website:
@@ -17,8 +19,10 @@ jobs:
       - name: Tell the website
         if: env.CAN_DISPATCH == 'true'
         env:
-          GH_TOKEN: ${{ secrets.SITE_DISPATCH_TOKEN }}
-        run: gh api "repos/${{ vars.SITE_REPO }}/dispatches" -f event_type=ycode-release -f "client_payload[tag]=${{ github.event.release.tag_name }}"
+          TOKEN: ${{ secrets.SITE_DISPATCH_TOKEN }}
+        run: |   # (whitespace a paste left in the secret dropped: it broke the Authorization header, 2026-12-10)
+          GH_TOKEN=$(printf '%s' "$TOKEN" | tr -d '[:space:]') gh api "repos/${{ vars.SITE_REPO }}/dispatches" \
+            -f event_type=ycode-release -f "client_payload[tag]=${{ github.event.release.tag_name || 'by-hand' }}"
       - name: No website to tell
         if: env.CAN_DISPATCH != 'true'
         run: echo "::warning::SITE_DISPATCH_TOKEN or SITE_REPO is not set; the website builds on its own schedule"

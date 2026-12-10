@@ -7,8 +7,9 @@
 #   tools/release.sh --pull 0.3.0       a published release taken back: made a draft again, the website told; the
 #                                       update manifests go back to the release before it (installs that have it keep it)
 #
-# It asks before it pushes. The tag starts .github/workflows/release.yml, which makes a DRAFT release; install its
-# packages (docs/releasing.md, "Before publishing") and publish it on GitHub: then the website and the app see it.
+# It asks before it pushes. The tag starts .github/workflows/release.yml, which builds, signs and publishes the release
+# and tells the website: the download page and the app see it some minutes later (a draft instead, published by hand,
+# with the repository variable RELEASE_DRAFT=true).
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
@@ -93,8 +94,7 @@ echo "release: committed and tagged v$V"
 git --no-pager show --stat HEAD | tail -5
 if ask "Push $BRANCH and v$V (starts the release build)?"; then
     git push -q origin "$BRANCH" "v$V"
-    echo "release: pushed. The draft release appears when .github/workflows/release.yml is done (gh run watch)."
-    echo "         Install its packages (docs/releasing.md, \"Before publishing\"), then publish it."
+    echo "release: pushed. .github/workflows/release.yml builds, signs and publishes it, then the website (gh run watch)."
 else
     echo "release: not pushed. To push later: git push origin $BRANCH v$V   To undo: git tag -d v$V && git reset --hard HEAD~1"
 fi
