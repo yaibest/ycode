@@ -16,6 +16,8 @@
 #define BREATH_S 2.0f
 #define RUN_PULSE_S 1.6f /* running: the halo's pulse */
 #define RUN_SPIN_S 1.0f  /* running: the corner spinner's turn */
+#define RUN_LAP_S 4.8f   /* running: the light's lap round the outline, whatever the tile's size (the Dock's 40 at rest:
+                          * about 40 points a second; divides the hour t->clock wraps at) */
 
 static tile_book book;   /* each project's last state and its animation (TILE_KEYS) */
 static int test_moving, test_asked;   /* self test: tiles prepared mid-animation, wakeups they asked for, since the last call */
@@ -110,10 +112,11 @@ void kit_tile_paint(cui_ctx *ui, const kit_tile *t, cui_rect r) {
         cui_draw_shadow(ui, box, CUI_CORNERS(rad), d * (0.22f + 0.12f * pulse), 1 + 2 * pulse, (cui_vec2){ 0, 0 }, hc);
     }
     if (t->active) cui_draw_rect_border(ui, around, CUI_CORNERS(rad + o), (cui_color){ 0 }, ui_c(p->text), d >= 30 ? 1.5f : 1.2f);
-    if (running) {   /* the light going round, two passes a point apart: a band, not a hairline */
-        kit_glow_paint(ui, around, rad + o, &(kit_glow_look){ .k = run_k, .speed = 40.0f, .reach = 30.0f, .t = t->clock });
+    if (running) {   /* the light going round, two passes a point apart: a band, not a hairline (at the same share of
+                      * the way round, so they stay together) */
+        kit_glow_paint(ui, around, rad + o, &(kit_glow_look){ .k = run_k, .lap = RUN_LAP_S, .reach = 30.0f, .t = t->clock });
         cui_rect out = { around.x - 1, around.y - 1, around.w + 2, around.h + 2 };
-        kit_glow_paint(ui, out, rad + o + 1, &(kit_glow_look){ .k = run_k, .speed = 40.0f, .reach = 30.0f, .t = t->clock });
+        kit_glow_paint(ui, out, rad + o + 1, &(kit_glow_look){ .k = run_k, .lap = RUN_LAP_S, .reach = 30.0f, .t = t->clock });
     }
     yc_color letters = bc->fg;
     if (t->has_picture) cui_draw_image(ui, t->picture, box, (cui_rect){ 0, 0, 1, 1 }, CUI_CORNERS(rad), (cui_color){ 255, 255, 255, 255 });

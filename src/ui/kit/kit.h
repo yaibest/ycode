@@ -278,8 +278,9 @@ void kit_glow_begin(cui_ctx *ui);
 void kit_glow_end(cui_ctx *ui, const char *id, float k, float radius);
 int kit_glow_test_full(void);   /* self test: frames drawn at full strength so far */
 /* the same light painted on a rounded rectangle's outline, in a paint callback (a project tile running): k its strength,
- * t the clock in seconds, speed points a second round it (0: 140), reach how far the lit stretch goes (0: 70) */
-typedef struct kit_glow_look { float k, speed, reach; double t; } kit_glow_look;
+ * t the clock in seconds, lap seconds a lap round it whatever its size (0: 12; a share of the way, so a box changing
+ * size carries the light, tilefx.h tile_beam_along), reach how far the lit stretch goes (0: 70) */
+typedef struct kit_glow_look { float k, lap, reach; double t; } kit_glow_look;
 void kit_glow_paint(cui_ctx *ui, cui_rect r, float radius, const kit_glow_look *look);
 #define kit_glow(ui, id, k, radius) for (int kit__gl = (kit_glow_begin(ui), 1); kit__gl; kit__gl = 0, kit_glow_end((ui), (id), (k), (radius)))
 void kit_alert(cui_ctx *ui, const char *title, const char *description, int tone);   /* a boxed message (description NULL none); tone KIT_TONE_WARNING, _ERROR (with its mark) or another (neutral) */

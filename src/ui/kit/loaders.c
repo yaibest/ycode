@@ -12,6 +12,7 @@
  * allocates: the glow's path is a fixed-size array on the stack. */
 #include "ui/kit/kit.h"
 #include "ui/ui_internal.h"
+#include "ui/kit/tilefx.h"
 #include <math.h>
 #include <string.h>
 
@@ -106,7 +107,8 @@ void kit_loader_ex(cui_ctx *ui, int style, float size, const kit_loader_opts *o)
 
 /* ---- the running glow ---- */
 
-#define GLOW_SPEED 140.0f       /* points a second round the box (CUI's spotlight beam's) */
+#define GLOW_LAP 12.0f          /* seconds a lap round the box (about 140 points a second on a long composer; divides
+                                 * the hour the clock wraps at, so no leap then) */
 #define GLOW_REACH 70.0f        /* the lit stretch fades out this far from the light */
 #define GLOW_HUE_S 12.0         /* seconds its color takes round the hues */
 
@@ -137,8 +139,8 @@ void kit_glow_paint(cui_ctx *ui, cui_rect r, float radius, const kit_glow_look *
     bool dark = ui_pal()->dark;
     cui_color c = ui_c(hsv((float)(g->t / GLOW_HUE_S), dark ? 0.6f : 0.8f, dark ? 1.0f : 0.85f));
     c.a = (uint8_t)(255 * g->k);
-    float speed = g->speed > 0 ? g->speed : GLOW_SPEED, reach = g->reach > 0 ? g->reach : GLOW_REACH;
-    cui_draw_border_beam(ui, r, CUI_CORNERS(radius), (float)g->t * speed, reach, c);
+    float lap = g->lap > 0 ? g->lap : GLOW_LAP, reach = g->reach > 0 ? g->reach : GLOW_REACH;
+    cui_draw_border_beam(ui, r, CUI_CORNERS(radius), tile_beam_along(g->t, lap, 2 * (r.w + r.h)), reach, c);   /* (CUI's perimeter) */
 }
 
 static void paint_glow(cui_ctx *ui, cui_rect r, void *user) {

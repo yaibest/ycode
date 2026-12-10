@@ -1,5 +1,6 @@
 /* tilefx.h: a tile's state and one-shot animations, pure. */
 #include "ui/kit/tilefx.h"
+#include <math.h>
 #include <string.h>
 
 int tile_state(int running, int waiting, int review, int error, int unseen) {
@@ -67,4 +68,11 @@ void tile_forget(tile_book *b, int64_t key) {
     tile_mem *m = find(b, key);
     if (!m) return;
     *m = b->m[--b->n];
+}
+
+float tile_beam_along(double t, double lap, float per) {
+    if (lap <= 0 || per <= 0) return 0;
+    double f = fmod(t / lap, 1.0);
+    if (f < 0) f += 1;
+    return (float)f * per;
 }

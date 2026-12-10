@@ -31,4 +31,11 @@ int tile_fx_now(tile_book *b, int64_t key, double now, float *t);
 void tile_forget(tile_book *b, int64_t key);   /* the project went */
 double tile_fx_length(int fx);
 
+/* where the running light is on an outline `per` round (points from its top left, clockwise) at clock t: a lap every
+ * `lap` seconds, as a share of the way round, so an outline growing or shrinking (the Dock magnifying a tile, the
+ * composer growing a line) carries the light along with it. (12-10: it was t * speed mod per, and with per changing
+ * every frame the light leapt about it: t * speed is hundreds of laps, each per changed moving it by that many.) The
+ * tiles' ring and the composer's glow (kit_glow_paint) */
+float tile_beam_along(double t, double lap, float per);
+
 #endif
