@@ -81,6 +81,7 @@ static const row_def ROWS[] = {
     { SET_PAGE_APPEARANCE, TR_settings_group_layout, TR_settings_dock, TR_settings_dock_ide_desc, PREF_DOCK_IDE, CTL_SEGMENTED },
     { SET_PAGE_APPEARANCE, TR_settings_group_layout, TR_settings_dock, TR_settings_dock_bench_desc, PREF_DOCK_BENCH, CTL_SEGMENTED },
     { SET_PAGE_APPEARANCE, TR_settings_group_layout, TR_settings_dock_tiles, TR_settings_dock_tiles_desc, PREF_DOCK_TILES, CTL_SEGMENTED },
+    { SET_PAGE_APPEARANCE, TR_settings_group_interface, TR_settings_zoom, TR_settings_zoom_desc, PREF_UI_ZOOM, CTL_SELECT },
     { SET_PAGE_APPEARANCE, TR_settings_group_interface, TR_settings_animations, TR_settings_animations_desc, PREF_ANIMATIONS, CTL_SWITCH },
     { SET_PAGE_APPEARANCE, TR_settings_group_interface, TR_settings_running_glow, TR_settings_running_glow_desc, PREF_RUNNING_GLOW, CTL_SWITCH },
     { SET_PAGE_EDITOR, TR_settings_group_font, TR_settings_editor_font, TR_settings_editor_font_desc, PREF_CODE_FONT, CTL_FONT },
@@ -216,6 +217,11 @@ static int choice_labels(int pref, const char **out) {
         out[1] = TR(settings_md_mode_split);
         out[2] = TR(settings_md_mode_preview);
         return 3;
+    case PREF_UI_ZOOM: {   /* "110%": numbers, the same in every language */
+        static char pct[UI_ZOOMS][8];
+        for (int i = 0; i < UI_ZOOMS; i++) { yc_snprintf(pct[i], sizeof pct[i], "%d%%", ui_zoom_percent(i)); out[i] = pct[i]; }
+        return UI_ZOOMS;
+    }
     case PREF_WT_START:
         out[0] = TR(settings_wt_start_head);
         out[1] = TR(settings_wt_start_remote);

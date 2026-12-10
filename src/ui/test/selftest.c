@@ -15,6 +15,7 @@
 #include "proto/link.h"
 #include <cui/cui_render.h>
 #include <uv.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #if defined(_WIN32)
@@ -961,6 +962,43 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (STILL_WAITING(!staged, t0, 6)) break;   /* the list computed again after the stage */
             fprintf(stderr, "selftest: stage reloaded=%d\n", staged);
             clear_env("YCODE_SELFTEST_STAGE");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_ZOOM") && yc_now() - S.step_t > 1.5) {   /* the interface's size: 110 %, the keys' step to 120 %, 150 % in a small window, back */
+            static int phase, w110, w120, pointer, grew, back, label;
+            static cui_vec2 vs0;
+            static float s0;
+            static double at;
+            if (phase > 0 && yc_now() - at < 0.4) break;   /* the zoom is in use from the next frame */
+            at = yc_now();
+            cui_vec2 vs = cui_viewport_size(ui);
+            float sc = cui_dpi_scale(ui);
+            #define ZNEAR(a, b) (fabsf((a) - (b)) < 0.02f * (b) + 0.5f)
+            if (phase == 0) { vs0 = vs; s0 = sc; ui_pref_set(PREF_UI_ZOOM, 3); phase = 1; break; }
+            if (phase == 1) {
+                w110 = ZNEAR(vs.x, vs0.x / 1.1f) && ZNEAR(vs.y, vs0.y / 1.1f) && ZNEAR(sc, s0 * 1.1f);
+                cui_input_mouse_move(ui, 220, 110);   /* the platform's points: the interface's are 1.1 times fewer */
+                cui_vec2 m = cui_mouse_pos(ui);
+                pointer = ZNEAR(m.x, 200) && ZNEAR(m.y, 100);
+                ui_settings_open(SET_PAGE_APPEARANCE);
+                phase = 2; break;
+            }
+            if (phase == 2) { shot("zoom-110-settings"); phase = 3; break; }
+            if (phase == 3) {
+                if (S.shot_pending) break;
+                label = ui_zoom_percent(ui_pref(PREF_UI_ZOOM)) == 110;
+                ui_settings_test_close(); ui_zoom_step(1); phase = 4; break;
+            }
+            if (phase == 4) { w120 = ZNEAR(vs.x, vs0.x / 1.2f) && ZNEAR(sc, s0 * 1.2f); shot("zoom-120"); phase = 5; break; }
+            if (phase == 5) { if (S.shot_pending) break; ui_pref_set(PREF_UI_ZOOM, UI_ZOOMS - 1); phase = 6; break; }   /* 150 %: the minimum 720 x 480 is 1080 x 720 now */
+            if (phase == 6) { phase = 7; break; }   /* (the window's new size comes in a frame) */
+            if (phase == 7) { grew = vs.x * 1.5f >= 1080 - 1 && vs.y * 1.5f >= 720 - 1; shot("zoom-150"); phase = 8; break; }
+            if (phase == 8) { if (S.shot_pending) break; ui_zoom_step(0); phase = 9; break; }
+            back = ZNEAR(sc, s0) && ui_zoom_percent(ui_pref(PREF_UI_ZOOM)) == 100;
+            #undef ZNEAR
+            fprintf(stderr, "selftest: zoom w110=%d pointer=%d label=%d w120=%d grew=%d back=%d\n", w110, pointer, label, w120, grew, back);
+            clear_env("YCODE_SELFTEST_ZOOM");
             S.step_t = yc_now() - 1.6;
             break;
         }

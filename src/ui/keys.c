@@ -66,6 +66,10 @@ static const struct { int mods; cui_key key; const char *id; int scope; } defaul
     [UI_K_PROJECT_5] = { K_DOCK, CUI_KEY_5, "project5", SCOPE_VIEW }, [UI_K_PROJECT_6] = { K_DOCK, CUI_KEY_6, "project6", SCOPE_VIEW },
     [UI_K_PROJECT_7] = { K_DOCK, CUI_KEY_7, "project7", SCOPE_VIEW }, [UI_K_PROJECT_8] = { K_DOCK, CUI_KEY_8, "project8", SCOPE_VIEW },
     [UI_K_PROJECT_9] = { K_DOCK, CUI_KEY_9, "project9", SCOPE_VIEW },
+    /* the interface's size, as browsers have it; ⌘0 is the threads', so ⇧⌘0 */
+    [UI_K_ZOOM_IN] = { K_CMD, CUI_KEY_EQUAL, "zoomIn", SCOPE_VIEW },
+    [UI_K_ZOOM_OUT] = { K_CMD, CUI_KEY_MINUS, "zoomOut", SCOPE_VIEW },
+    [UI_K_ZOOM_RESET] = { K_CMD | K_SHIFT, CUI_KEY_0, "zoomReset", SCOPE_VIEW },
 #ifdef __APPLE__   /* Xcode's and VS Code's */
     [UI_K_BACK] = { K_CTRL, CUI_KEY_MINUS, "back", SCOPE_VIEW },
     [UI_K_FORWARD] = { K_CTRL | K_SHIFT, CUI_KEY_MINUS, "forward", SCOPE_VIEW },
@@ -251,6 +255,7 @@ static const int names[UI_K_COUNT] = {
     [UI_K_DOCK] = TR_cmd_dock, [UI_K_NEXT_WAITING] = TR_cmd_next_waiting, [UI_K_PROJECT_1] = TR_cmd_project_1, [UI_K_PROJECT_2] = TR_cmd_project_2,
     [UI_K_PROJECT_3] = TR_cmd_project_3, [UI_K_PROJECT_4] = TR_cmd_project_4, [UI_K_PROJECT_5] = TR_cmd_project_5, [UI_K_PROJECT_6] = TR_cmd_project_6,
     [UI_K_PROJECT_7] = TR_cmd_project_7, [UI_K_PROJECT_8] = TR_cmd_project_8, [UI_K_PROJECT_9] = TR_cmd_project_9,
+    [UI_K_ZOOM_IN] = TR_cmd_zoom_in, [UI_K_ZOOM_OUT] = TR_cmd_zoom_out, [UI_K_ZOOM_RESET] = TR_cmd_zoom_reset,
 };
 
 const char *ui_key_name(int k) { return k > UI_K_NONE && k < UI_K_COUNT && defaults[k].key ? yc_tr(names[k]) : NULL; }

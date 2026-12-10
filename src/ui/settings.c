@@ -25,6 +25,7 @@ static const char *const densities[] = { "all", "failed", "none" };
 static const char *const wt_starts[] = { "head", "remote" };
 static const char *const channels[] = { "stable", "preview" };
 static const char *const md_modes[] = { "source", "split", "preview" };   /* (FILE_MODE_*'s order) */
+static const char *const zooms[UI_ZOOMS] = { "80", "90", "100", "110", "120", "130", "140", "150" };   /* percent */
 
 static ui_pref_def defs[PREF_COUNT] = {   /* const but for init: the self tests' layout */
     [PREF_LANGUAGE] = { "ui.language", PREF_CHOICE, 0, 0, 2, languages },
@@ -77,6 +78,7 @@ static ui_pref_def defs[PREF_COUNT] = {   /* const but for init: the self tests'
     [PREF_UPDATE_AUTO] = { "update.autoDownload", PREF_SWITCH, 0, 0, 1, NULL },
     [PREF_UPDATE_CHANNEL] = { "update.channel", PREF_CHOICE, 0, 0, 1, channels },   /* a preview build's default: preview (init) */
     [PREF_TRANSLATE_SEND] = { "translation.send", PREF_SWITCH, 0, 0, 1, NULL },     /* the core reads it (agent/sendtr.c) */
+    [PREF_UI_ZOOM] = { "ui.zoom", PREF_CHOICE, 2, 0, UI_ZOOMS - 1, zooms },
 };
 
 static struct {
@@ -110,6 +112,12 @@ int ui_pref(int p) {
 }
 
 bool ui_pref_changed(int p) { return ui_pref(p) != defs[p].dflt; }
+
+int ui_zoom_percent(int value) { return value >= 0 && value < UI_ZOOMS ? atoi(zooms[value]) : 100; }
+
+void ui_zoom_step(int d) {
+    ui_pref_set(PREF_UI_ZOOM, d ? ui_pref(PREF_UI_ZOOM) + d : defs[PREF_UI_ZOOM].dflt);   /* (kept in range by ui_pref_set) */
+}
 
 /* the language the setting means: the system's for auto (English in a self test, so its text does
  * not depend on the machine; YCODE_LANG overrides) */
@@ -336,6 +344,12 @@ void ui_settings_frame(cui_ctx *ui) {
         int st = ui_fonts_use(ui, k == 0 ? UI_FONT_CODE : UI_FONT_TERM, f->family, f->path, f->face, found, sizeof found, &face);
         if (st == UI_FONT_PENDING) cui_request_wakeup(ui, 0.1f);
         if (st == UI_FONT_OK && found[0]) ui_pref_set_font(p, f->family, found, face);   /* moved: where it is now, kept */
+    }
+    /* the interface's size: from the next frame on (cui_set_zoom), the window's minimum with it */
+    int zoom = S.value[PREF_UI_ZOOM];
+    if (S.applied[PREF_UI_ZOOM] != zoom) {
+        S.applied[PREF_UI_ZOOM] = zoom;
+        cui_app_set_zoom(NULL, (float)ui_zoom_percent(zoom) / 100.0f);
     }
     int anim = S.value[PREF_ANIMATIONS];
     if (S.applied[PREF_ANIMATIONS] != anim) {
