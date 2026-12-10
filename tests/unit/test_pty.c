@@ -12,6 +12,7 @@
 static void on_data(yc_pty *p, const char *data, size_t len, void *u) { (void)p; (void)data; (void)len; (void)u; }
 static void on_exit_cb(yc_pty *p, int status, void *u) { (void)p; (void)status; (void)u; }
 static const yc_pty_handlers H = { on_data, on_exit_cb };
+static void close_left(uv_handle_t *h, void *u) { (void)u; if (!uv_is_closing(h)) uv_close(h, NULL); }
 #endif
 
 void test_pty(void) {
@@ -41,7 +42,10 @@ void test_pty(void) {
         yc_pty_close(p);
         uv_run(&loop, UV_RUN_NOWAIT);
     }
-    for (int i = 0; i < 20 && uv_loop_alive(&loop); i++) { uv_run(&loop, UV_RUN_NOWAIT); uv_sleep(10); }
-    uv_loop_close(&loop);
+    /* the hung-up shell is reaped on a timer: up to 3 s, then whatever is left closed, so the loop can be */
+    for (int i = 0; i < 300 && uv_loop_alive(&loop); i++) { uv_run(&loop, UV_RUN_NOWAIT); uv_sleep(10); }
+    uv_walk(&loop, close_left, NULL);
+    uv_run(&loop, UV_RUN_DEFAULT);
+    CHECK(uv_loop_close(&loop) == 0);
 #endif
 }
