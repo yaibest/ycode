@@ -841,14 +841,9 @@ void ui_git_view(cui_ctx *ui) {
     if (!M.diff_turn && M.ndiff) commit_card(ui, root);
 }
 
-/* the diff tab: the selected file's diff */
-/* ---- staging hunks ----
- * Two lists over the diff: what is staged (HEAD against the staging area), each with Unstage,
- * and what is not (the staging area against the working tree), each with Stage. A click writes
- * the staging area's new text for the file (CMD_GIT_STAGE): the old one with that hunk taken
+/* ---- staging a change ----
+ * A click writes the staging area's new text for the file (CMD_GIT_STAGE): the old one with that change's lines taken
  * from the other side, so no patch has to apply. */
-#define MAX_HUNKS 64
-
 typedef struct { size_t *at; int n; } line_index;   /* where each line starts, and the end */
 
 static line_index index_lines(const char *s) {
@@ -882,80 +877,64 @@ static char *swap_lines(const char *base, int start, int count, const char *src,
     return yc_buf_take(&out);
 }
 
-typedef struct { char label[160]; bool hovered, staged; } hunk_paint;
-
-static void paint_hunk(cui_ctx *ui, cui_rect r, void *user) {
-    const hunk_paint *h = user;
-    const yc_palette *p = ui_pal();
-    if (h->hovered) cui_draw_rect(ui, r, CUI_CORNERS(UI_RADIUS_ROW), ui_c(p->hover));
-    cui_draw_rect(ui, (cui_rect){ r.x + 8, r.y + 6, 3, r.h - 12 }, CUI_CORNERS(1), ui_c(h->staged ? p->git[YC_GIT_ADDED] : p->git[YC_GIT_MODIFIED]));
-    cui_draw_text(ui, CUI_FONT_MONO, UI_FONT_SMALL, (cui_vec2){ r.x + 18, ui_text_top(ui, CUI_FONT_MONO, UI_FONT_SMALL, r.y, r.h) }, ui_c(p->text_muted), h->label, -1);
-    const char *act = h->staged ? TR(git_unstage) : TR(git_stage);
-    float w = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, act, -1).width;
-    cui_rect b = { r.x + r.w - w - 24, r.y + 3, w + 16, r.h - 6 };
-    cui_draw_rect(ui, b, CUI_CORNERS(UI_RADIUS_ROW), ui_c(h->hovered ? p->accent_fill : p->selected_inactive));
-    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ b.x + 8, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, b.y, b.h) },
-                  ui_c(h->hovered ? p->text_on_accent : p->text), act, -1);
-}
-
 /* the staging area's text for the file with hunk h staged (its working tree lines) or unstaged (HEAD's) */
 static void stage_hunk(int64_t root, const ui_diff_file *f, const ui_diff_text *x, const cui_diff_hunk *h, bool staged) {
     const char *index = x->index_text ? x->index_text : x->old_text ? x->old_text : "";
     char *next;
     if (staged) next = swap_lines(index, h->new_start, h->new_count, x->old_text ? x->old_text : "", h->old_start, h->old_count);
     else next = swap_lines(index, h->old_start, h->old_count, x->new_text ? x->new_text : "", h->new_start, h->new_count);
-    bool gone = f->status == 'D' && !next[0] && !staged;   /* a deleted file, all of it staged: out of the staging area */
+    bool gone = !next[0] && (staged ? f->status == 'A' : f->status == 'D');   /* a deleted file all staged, a new one all unstaged: out of the staging area */
     ui_cmd(CMD_GIT_STAGE, 0, root, f->path, gone ? NULL : next, 0, 0);
     free(next);
 }
 
-/* one list of hunks from a to b: a click stages (b's lines into the staging area's text) or unstages */
-/* U5: one list's blocks and its texts' line starts, worked out once a version of the file's texts (RK_DIFFFILE's decoded
- * copy: a new version is a new one), not every frame; one slot for the staged list, one for the rest */
-typedef struct { const ui_diff_text *x; const char *a, *b; size_t na, nb; cui_diff_hunk h[MAX_HUNKS]; int k; line_index la, lb; } hunk_cache;
-static hunk_cache HL[2];
-
-static void hunk_list(cui_ctx *ui, int64_t root, const ui_diff_file *f, const ui_diff_text *x, const char *a, const char *b, bool staged, const char *title) {
-    hunk_cache *c = &HL[staged ? 1 : 0];
-    size_t na = strlen(a), nb = strlen(b);   /* with the pointers: a copy freed and another made at the same place is told apart */
-    if (c->x != x || c->a != a || c->b != b || c->na != na || c->nb != nb) {
-        free(c->la.at);
-        free(c->lb.at);
-        c->x = x; c->a = a; c->b = b; c->na = na; c->nb = nb;
-        c->k = cui_diff_compute(a, na, b, nb, 0, c->h, MAX_HUNKS, NULL);
-        if (c->k > MAX_HUNKS) c->k = MAX_HUNKS;
-        c->lb = index_lines(b);
-        c->la = index_lines(a);
-    }
-    cui_diff_hunk *h = c->h;
-    int k = c->k;
-    if (k <= 0) return;
-    kit_text(ui, title, .small = true, .tone = KIT_TONE_DIM, .fill = true);
-    line_index lb = c->lb, la = c->la;
-    for (int i = 0; i < k; i++) {
-        hunk_paint hp;
-        memset(&hp, 0, sizeof hp);
-        hp.staged = staged;
-        /* "@@ -10,3 +10,5 @@ " and the first changed line */
-        const char *side = h[i].new_count ? b : a;
-        const line_index *li = h[i].new_count ? &lb : &la;
-        int first = h[i].new_count ? h[i].new_start : h[i].old_start;
-        size_t s0 = line_at(li, first), s1 = line_at(li, first + 1);
-        while (s0 < s1 && (side[s0] == ' ' || side[s0] == '\t')) s0++;
-        int len = (int)(s1 - s0);
-        while (len > 0 && (side[s0 + (size_t)len - 1] == '\n' || side[s0 + (size_t)len - 1] == '\r')) len--;
-        yc_snprintf(hp.label, sizeof hp.label, "@@ -%d,%d +%d,%d @@  %.*s", h[i].old_start + 1, h[i].old_count, h[i].new_start + 1, h[i].new_count,
-                 len > 80 ? 80 : len, side + s0);
-        char id[32];
-        yc_snprintf(id, sizeof id, "hunk-%d-%d", staged, i);
-        hp.hovered = ui_hovering(ui, id);
-        if (!ui_painted(ui, id, CUI_FILL, CUI_PX(24), paint_hunk, &hp, sizeof hp).clicked) continue;
-        stage_hunk(root, f, x, &h[i], staged);
-        break;
-    }
+/* change k of the comparison a to b (the view's changes are cui_diff_compute's blocks of the same texts): staged,
+ * or unstaged when a to b is HEAD to the staging area; false when there is no such change */
+static bool stage_change(int64_t root, const ui_diff_file *f, const ui_diff_text *x, const char *a, const char *b, int k, bool staged) {
+    if (k < 0) return false;
+    cui_diff_hunk *h = malloc(sizeof *h * (size_t)(k + 1));
+    if (!h) return false;
+    int n = cui_diff_compute(a, strlen(a), b, strlen(b), 0, h, k + 1, NULL);
+    if (n > k) stage_hunk(root, f, x, &h[k], staged);
+    free(h);
+    return n > k;
 }
 
-/* self test: hunk i of the selected file's unstaged (or staged) list, as a click on it; false none */
+/* the whole file staged (the working tree's text into the staging area) or unstaged (HEAD's) */
+static void stage_file(int64_t root, const ui_diff_file *f, const ui_diff_text *x, bool staged) {
+    const char *to = staged ? (x->old_text ? x->old_text : "") : (x->new_text ? x->new_text : "");
+    bool gone = !to[0] && (staged ? f->status == 'A' : f->status == 'D');
+    ui_cmd(CMD_GIT_STAGE, 0, root, f->path, gone ? NULL : to, 0, 0);
+}
+
+/* ---- staging, in the diff ----
+ * The working tree's diff shows one comparison at a time, and the change under the pointer (or the selected one) has a
+ * button on its first row (cui_diff_opts.change_action): Stage where it compares the staging area with the working
+ * tree, Unstage where HEAD with the staging area. A file with nothing staged compares HEAD (the same as the staging
+ * area) with the working tree, a file all staged HEAD with the staging area (the same as the working tree): either is
+ * the plain diff, notes and all. A file partly staged has both, and a switch over the diff between them. */
+typedef struct { const ui_diff_text *x; const char *a, *b, *c; size_t na, nb, nc; int staged, unstaged; } stage_counts;
+static stage_counts SC;   /* U5: worked out once a version of the file's texts (RK_DIFFFILE's decoded copy), not every frame */
+static int stage_pick;    /* a partly staged file: 0 what is not staged, 1 what is */
+static float test_seen_min = 1;   /* self test: the faintest the diff was since the last pick */
+static bool test_mixed;           /* self test: last frame showed a partly staged file */
+void ui_git_test_pick(int pick, float *seen_min, bool *mixed) {
+    if (pick >= 0) { stage_pick = pick; test_seen_min = 1; }
+    *seen_min = test_seen_min;
+    *mixed = test_mixed;
+}
+
+static void count_staged(const ui_diff_text *x, const char *head, const char *index, const char *work) {
+    size_t na = strlen(head), nb = strlen(index), nc = strlen(work);   /* with the pointers: a copy freed and another made at the same place is told apart */
+    if (SC.x == x && SC.a == head && SC.b == index && SC.c == work && SC.na == na && SC.nb == nb && SC.nc == nc) return;
+    SC = (stage_counts){ x, head, index, work, na, nb, nc, 0, 0 };
+    if (index != head) SC.staged = cui_diff_compute(head, na, index, nb, 0, NULL, 0, NULL);
+    SC.unstaged = cui_diff_compute(index, nb, work, nc, 0, NULL, 0, NULL);
+    if (SC.staged < 0) SC.staged = 0;
+    if (SC.unstaged < 0) SC.unstaged = 0;
+}
+
+/* self test: change i of the selected file's unstaged (or staged) changes, as a click on its button; false none */
 bool ui_git_test_stage(int i, bool staged) {
     int64_t root = M.diff_root;
     if (!root || M.diff_selected < 0 || M.diff_selected >= M.ndiff) return false;
@@ -963,12 +942,7 @@ bool ui_git_test_stage(int i, bool staged) {
     const ui_diff_text *x = model_diff_text(f, YC_PRIO_VISIBLE);
     if (!x || !x->old_text || !x->new_text) return false;
     const char *index = x->index_text ? x->index_text : x->old_text;
-    const char *a = staged ? x->old_text : index, *b = staged ? index : x->new_text;
-    static cui_diff_hunk h[MAX_HUNKS];
-    int k = cui_diff_compute(a, strlen(a), b, strlen(b), 0, h, MAX_HUNKS, NULL);
-    if (i < 0 || i >= k || i >= MAX_HUNKS) return false;
-    stage_hunk(root, f, x, &h[i], staged);
-    return true;
+    return stage_change(root, f, x, staged ? x->old_text : index, staged ? index : x->new_text, i, staged);
 }
 
 static bool diff_last_split;   /* self test: the diff tab showed both sides, with changes */
@@ -1069,12 +1043,21 @@ void ui_diff_tab(cui_ctx *ui) {
         return;
     }
     wait_since = 0;
-    if (!M.diff_turn && x->old_text && x->new_text && strcmp(x->new_text, "(binary file)")) {   /* the working tree: its hunks can be staged */
-        const char *index = x->index_text ? x->index_text : x->old_text;
-        cui_column(ui, .width = CUI_FILL, .pad_x = 10, .pad_top = 8, .gap = 0) {
-            hunk_list(ui, root, f, x, x->old_text, index, true, TR(git_staged));
-            hunk_list(ui, root, f, x, index, x->new_text, false, TR(git_not_staged));
-        }
+    /* what is compared: a turn's diff, or the working tree's (its changes can be staged; see "staging, in the diff") */
+    const char *head = x->old_text ? x->old_text : "", *work = x->new_text ? x->new_text : "";
+    const char *va = head, *vb = work;   /* the view's two texts */
+    int staging = 0;                     /* the view's changes: 0 not stageable, 1 Stage each, 2 Unstage each */
+    bool mixed = false;                  /* partly staged: the view compares through the staging area, without notes */
+    static int pick_file = -1;
+    if (pick_file != M.diff_selected) { stage_pick = 0; pick_file = M.diff_selected; }
+    if (!M.diff_turn && x->old_text && x->new_text && strcmp(x->new_text, "(binary file)")) {
+        const char *index = x->index_text ? x->index_text : head;
+        count_staged(x, head, index, work);
+        mixed = SC.staged > 0 && SC.unstaged > 0;
+        if (!SC.staged) staging = 1;                                   /* HEAD = the staging area */
+        else if (!SC.unstaged) staging = 2;                            /* the staging area = the working tree */
+        else if (stage_pick == 0) { staging = 1; va = index; }
+        else { staging = 2; vb = index; }
     }
     /* the toolbar (Winc's diff tab): what is compared, then the change n of N, the lines added and
      * removed, open the file, the previous and next change, the previous and next file, and side by
@@ -1087,8 +1070,24 @@ void ui_diff_tab(cui_ctx *ui) {
     int back = ui_notes_go_change();   /* a note clicked: its change */
     if (back >= 0) current = back;
     cui_row(ui, .width = CUI_FILL, .height = CUI_PX(32), .align = CUI_ALIGN_CENTER, .pad_left = 14, .pad_right = 8, .gap = 4) {
-        kit_text(ui, f->path, .small = true, .tone = KIT_TONE_MUTED, .nowrap = true);
-        cui_box(ui, .width = CUI_FILL) {}
+        cui_box(ui, .id = "diff-path", .width = CUI_FILL, .clip = true) { kit_text(ui, f->path, .small = true, .tone = KIT_TONE_MUTED, .nowrap = true); }
+        cui_rect pr = cui_get_rect(ui, cui_make_id(ui, "diff-path"));   /* cut off in a narrow tab: the whole path on hover */
+        if (pr.w > 0 && cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, f->path, -1).width > pr.w) kit_tooltip_rect(ui, f->path, UI_K_NONE, pr);
+        if (mixed) {   /* partly staged: which part the diff shows */
+            char l0[64], l1[64];
+            TRF(l0, sizeof l0, git_not_staged_n, TN("n", SC.unstaged));
+            TRF(l1, sizeof l1, git_staged_n, TN("n", SC.staged));
+            const char *labels[2] = { l0, l1 };
+            if (kit_segmented_in(ui, "diff-stage-pick", labels, 2, &stage_pick, 220)) current = 0;
+            cui_gap(ui, 4);
+        } else if (staging == 2) {
+            kit_text(ui, TR(git_all_staged), .small = true, .tone = KIT_TONE_ADDED, .nowrap = true);
+            cui_gap(ui, 4);
+        }
+        if (staging && kit_button_ex(ui, "diff-stage-all", staging == 1 ? TR(git_stage_all) : TR(git_unstage_all), KIT_BUTTON_NEUTRAL, true,
+                                     staging == 1 ? TR(git_stage_all_tip) : TR(git_unstage_all_tip)))
+            stage_file(root, f, x, staging == 2);
+        if (staging) cui_gap(ui, 6);
         char n[32];   /* the change n of N (the counts of lines are in the view's header, over each side) */
         if (last.changes) {
             yc_snprintf(n, sizeof n, "%d/%d", last.current >= 0 ? last.current + 1 : 1, last.changes);
@@ -1100,7 +1099,7 @@ void ui_diff_tab(cui_ctx *ui) {
             current = last.current > 0 ? last.current - 1 : last.changes - 1;
         if (kit_tool(ui, "diff-next", KIT_TOOL_DOWN, false, last.changes > 0, 0, TR(git_next_change), UI_BUTTON_SMALL, UI_BUTTON_SMALL))
             current = last.current + 1 < last.changes ? last.current + 1 : 0;
-        ui_notes_button(ui, note_thread, root, f, x, last.current, last.current >= 0 && x->new_text && strcmp(x->new_text, "(binary file)"));
+        ui_notes_button(ui, note_thread, root, f, x, last.current, !mixed && last.current >= 0 && x->new_text && strcmp(x->new_text, "(binary file)"));
         if (kit_icon_button(ui, CUI_ICON_CHEVRON_LEFT, TR(git_prev_file)) && M.ndiff) { M.diff_selected = (M.diff_selected + M.ndiff - 1) % M.ndiff; }
         if (kit_icon_button(ui, CUI_ICON_CHEVRON_RIGHT, TR(git_next_file)) && M.ndiff) { M.diff_selected = (M.diff_selected + 1) % M.ndiff; }
         if (ui_icon_toggle(ui, "diff-split", ICON_SPLIT, UI_BUTTON_SMALL, inline_mode ? TR(git_side_by_side) : TR(git_inline)
@@ -1112,16 +1111,28 @@ void ui_diff_tab(cui_ctx *ui) {
         x = model_diff_text(f, YC_PRIO_VISIBLE);
         if (!x) return;
     }
-    static cui_diff_note inl[64];   /* F8: the notes on this file, under their lines */
-    int ninl = ui_notes_inline(note_thread, root, f->path, inl, 64);
-    cui_box(ui, .width = CUI_FILL, .height = CUI_FILL) {
-        last = cui_diff_view(ui, "diff", x->old_text ? x->old_text : "", x->new_text ? x->new_text : "", .language = ui_lang_for(f->path),
-                             .old_title = f->status == 'A' ? TR(git_new_file) : M.diff_turn ? TR(git_before_turn) : "HEAD",
-                             .new_title = f->status == 'D' ? TR(git_deleted) : M.diff_turn ? TR(git_after_turn) : TR(git_working_tree),
+    static cui_diff_note inl[64];   /* F8: the notes on this file, under their lines (their lines are HEAD's and the working tree's) */
+    int ninl = mixed ? 0 : ui_notes_inline(note_thread, root, f->path, inl, 64);
+    bool va_head = va == head, vb_work = vb == work;   /* the spans are HEAD's and the working tree's: the staging area's text has none */
+    float seen = 1;   /* a partly staged file's other part picked (the segments above slide): the diff fades in, as the bot page's tabs */
+    if (mixed)
+        for (int i = 0; i < 2; i++) {
+            float k = kit_ease_progress(ui, i ? "diff-pick-1" : "diff-pick-0", stage_pick == i);
+            if (i == stage_pick) seen = k;
+        }
+    test_mixed = mixed;
+    if (seen < test_seen_min) test_seen_min = seen;
+    cui_box(ui, .width = CUI_FILL, .height = CUI_FILL, .opacity = 0.35f + 0.65f * seen) {
+        last = cui_diff_view(ui, "diff", va, vb, .language = ui_lang_for(f->path),
+                             .old_title = !va_head ? TR(git_index) : f->status == 'A' ? TR(git_new_file) : M.diff_turn ? TR(git_before_turn) : "HEAD",
+                             .new_title = !vb_work ? TR(git_index) : f->status == 'D' ? TR(git_deleted) : M.diff_turn ? TR(git_after_turn) : TR(git_working_tree),
                              .height = -1, .mode = inline_mode ? CUI_DIFF_INLINE : CUI_DIFF_SPLIT, .current = &current,
-                             .old_spans = x->spans[0], .old_span_count = x->nspans[0], .new_spans = x->spans[1], .new_span_count = x->nspans[1],
-                             .notes = inl, .note_count = ninl);
+                             .old_spans = va_head ? x->spans[0] : NULL, .old_span_count = va_head ? x->nspans[0] : 0,
+                             .new_spans = vb_work ? x->spans[1] : NULL, .new_span_count = vb_work ? x->nspans[1] : 0,
+                             .notes = inl, .note_count = ninl,
+                             .change_action = staging == 1 ? TR(git_stage) : staging == 2 ? TR(git_unstage) : NULL);
     }
+    if (staging && last.action >= 0) stage_change(root, f, x, va, vb, last.action, staging == 2);
 }
 
 /* self test: the other repositories (with changes, without), the worktrees, and whether a path is ticked */

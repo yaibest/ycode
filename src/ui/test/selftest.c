@@ -957,7 +957,37 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 S.step_t = yc_now() - 0.5;
                 break;
             }
-            if (phase == 2) { shot("stage"); phase = 3; t0 = yc_now(); break; }
+            if (phase == 2) {   /* partly staged now: the other part picked fades in; a shot of it */
+                float seen;
+                bool mixed;
+                ui_git_test_pick(-1, &seen, &mixed);
+                if (STILL_WAITING(!mixed, t0, 6)) break;
+                shot("stage");
+                ui_git_test_pick(1, &seen, &mixed);
+                phase = 3;
+                t0 = yc_now();
+                break;
+            }
+            if (phase == 3) {
+                if (yc_now() - t0 < 0.6) break;
+                float seen;
+                bool mixed;
+                ui_git_test_pick(-1, &seen, &mixed);
+                fprintf(stderr, "selftest: stage picked faded=%d\n", seen < 0.9f);
+                shot("stage-staged");
+                phase = 4;
+                t0 = yc_now();
+                break;
+            }
+            if (phase == 4) {   /* back to what is not staged, once the shot is taken */
+                if (yc_now() - t0 < 0.3) break;
+                float seen;
+                bool mixed;
+                ui_git_test_pick(0, &seen, &mixed);
+                phase = 5;
+                t0 = yc_now();
+                break;
+            }
             bool staged = !M.diff_loading && M.diff_selected >= 0 && M.diff_selected < M.ndiff && M.diff_files[M.diff_selected].staged;
             if (STILL_WAITING(!staged, t0, 6)) break;   /* the list computed again after the stage */
             fprintf(stderr, "selftest: stage reloaded=%d\n", staged);
