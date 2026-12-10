@@ -201,7 +201,8 @@
 | `docs/platform.md` | 实现子进程、PTY、环境捕获、macOS 权限和签名时必读 |
 | `docs/testing.md` | 自测和 core 的环境变量、fuzz、性能预算和实测数字、已知的测试失败 |
 | `docs/packaging.md` | 图标、macOS / Windows / Linux 打包 |
-| `docs/releasing.md` | 版本号、发版流程（`tools/release.sh`、草稿、发布、撤回）、签名、应用内更新、数据库的新旧保护 |
+| `docs/release-runbook.md` | **发版时照它一步步做**（定版本、写日志、跑脚本、看 CI、核对、撤回） |
+| `docs/releasing.md` | 版本号、发版流程的机制、签名、应用内更新、数据库的新旧保护 |
 | `docs/usage.md` | 用量统计（会话日志的索引、`usage.db`、口径、查询）和套餐额度 |
 | `docs/known-issues.md` | 已知问题和剩余缺口 |
 | `docs/site-media.md` | 官网的截图和视频：演示环境、导出会话、录制模式、镜头 |
