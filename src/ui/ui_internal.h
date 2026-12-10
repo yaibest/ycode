@@ -919,7 +919,7 @@ void ui_themes_frame(cui_ctx *ui);                       /* look/userthemes.c (S
 int ui_themes_bad(int i, const char **name, const char **why);   /* the files not loaded: their count; i < count fills name, why */
 int ui_themes_more(void);                                /* the files left out past the limit */
 /* views/roles.c (batch 8): RK_ROLES decoded, the settings' Roles page, the role's dialog */
-typedef struct { char id[33], name[65], agent[129], icon[33]; int color; bool enabled, sessions; } ui_role;   /* sessions (J7): used in other threads */   /* icon: an agent id whose mark it shows, "" its name's first character; color 1..YC_BADGE_COLORS, 0 by its id */
+typedef struct { char id[33], name[65], agent[129], icon[33]; int color; bool enabled, sessions, bot; } ui_role;   /* sessions (J7): used in other threads; bot (12-10): shown as a bot (off: a plain role) */   /* icon: an agent id whose mark it shows, "" its name's first character; color 1..YC_BADGE_COLORS, 0 by its id */
 void ui_role_avatar(cui_ctx *ui, const ui_role *r, float cx, float cy, float d);   /* roles.c: its mark or first character on its color, d across */
 void ui_role_kit_avatar(const ui_role *r, kit_avatar *out);   /* roles.c: its avatar for kit's chips, menu items and rows */
 int ui_roles(const ui_role **out);
@@ -967,6 +967,8 @@ void ui_role_panel(cui_ctx *ui, const char *role_id);   /* roles.c: the bot page
 void ui_role_test_open(const char *id);
 void ui_role_test_bottom(void);
 void ui_role_test_resave(const char *id, const char *name, bool sessions);
+void ui_role_test_set_bot(const char *id, bool bot);
+bool ui_picker_test_offers(int name);   /* picker.c, self test: the command (TR_*) is in the palette and the menus */
 void ui_role_test_close(void);
 int ui_role_test_avatars(bool reset);
 int ui_role_test_choices(void);   /* self test: the open role dialog's model choices (its agent's reported ones; 0 typed) */   /* self test: role avatars drawn since the last reset */
@@ -1006,6 +1008,9 @@ void ui_new_bot(void);                                  /* bots.c: the dialog th
 void ui_bot_dialog(cui_ctx *ui);
 const ui_bot *model_bot(int64_t id);
 const ui_bot *ui_bot_of_role(const char *role);   /* bots.c, J7: the home of that bot (role id), NULL none */
+bool ui_bots_on(void);                           /* bots.c (12-10): the setting bots.enabled (off: only roles) */
+bool ui_role_is_bot(const ui_role *r);           /* ...on, and r a bot, not a plain role (NULL: on) */
+bool ui_bot_shown(const ui_bot *b);              /* ...on, and the home's role a bot (a home stays when it stops being one) */
 bool ui_bot_auto(const ui_bot *b);               /* bots.c, J51: its auto mode is on */
 bool ui_role_test_dispatch(const char *id);      /* roles.c, self test: a bot may send work out on its own */
 void ui_role_test_auto_ask(bool on);             /* roles.c, self test: "turn auto mode on?" shown */

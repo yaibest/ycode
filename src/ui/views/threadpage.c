@@ -96,7 +96,10 @@ static void threads_tools(cui_ctx *ui, void *user) {
 
 /* C's sidebar's sections (ui/layout/presets.c): the bots first, a section of their own above the threads
  * (docs/design/bot/page.md: apart from the threads), as high as their list (h, or the card's) */
-void ui_csection_bots(cui_ctx *ui, ui_section *s) { (void)ui; *s = (ui_section){ .look = UI_SEC_TITLE, .title = TR(threads_bots), .tools = bots_tools }; }
+void ui_csection_bots(cui_ctx *ui, ui_section *s) {   /* (12-10: bots off, no section; the gap under it goes with it) */
+    (void)ui;
+    *s = (ui_section){ .look = UI_SEC_TITLE, .title = TR(threads_bots), .tools = bots_tools, .shown_id = "c-bots-shown", .hidden = !ui_bots_on(), .gap_after = 6 };
+}
 void ui_cbots_list(cui_ctx *ui) { ui_bots_list(ui, ui_bots_height(BOTS_ROWS_C)); }
 void ui_csection_threads(cui_ctx *ui, ui_section *s) {
     (void)ui;

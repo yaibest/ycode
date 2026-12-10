@@ -40,7 +40,7 @@ const ui_bot *ui_bot_page_drawing(void) { return drawing; }
 const ui_bot *ui_bot_page_bot(const ui_thread *t) {   /* the bot whose home t (or its draft) is in, NULL none */
     const ui_project *p = t ? model_project(t->project) : NULL;
     const ui_bot *b = p && p->bot ? model_bot(p->bot) : NULL;
-    return b && b->project > 0 ? b : NULL;
+    return b && b->project > 0 && ui_bot_shown(b) ? b : NULL;   /* (12-10: bots off, or a plain role's home: a thread as any) */
 }
 
 void ui_bot_page_open(int64_t id) {

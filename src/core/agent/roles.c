@@ -114,7 +114,7 @@ void yc_role_command(int op, const char *s1, const char *s2, const char *s3, con
         for (int i = 0; i < rs->n; i++)   /* names are @'s words: one each */
             if (i != at && !strcasecmp(rs->r[i].name, one.r[0].name)) { yc_toast(YC_T("core-role-name-taken"), 2); yc_roles_clear(&one); return; }
         if (at < 0 && rs->n == YC_ROLES_MAX) { yc_toast(YC_T("core-role-too-many"), 2); yc_roles_clear(&one); return; }
-        bool fresh = at < 0;
+        bool was_bot = at >= 0 && rs->r[at].bot;
         if (at >= 0) yc_role_free(&rs->r[at]);
         else at = rs->n++;
         rs->r[at] = one.r[0];
@@ -122,7 +122,9 @@ void yc_role_command(int op, const char *s1, const char *s2, const char *s3, con
         yc_roles_clear(&one);
         save();
         yc_bot_role_changed(rs->r[at].id);   /* J7: its home's name follows */
-        if (fresh) yc_bot_create(NULL, NULL, NULL, rs->r[at].id);   /* (12-03: a new bot has its home at once, as Orca's do) */
+        /* a bot (new, or turned into one) has its home at once (12-03); with bots off, or a plain role, none (12-10): it
+         * is made when it becomes a bot, unless it has one already (a home stays when it stops being one) */
+        if (rs->r[at].bot && !was_bot && yc_bots_on() && !yc_bot_of_role(rs->r[at].id)) yc_bot_create(NULL, NULL, NULL, rs->r[at].id);
     } else if (op == YC_ROLE_DELETE && s1) {
         yc_bot_role_gone(s1);   /* J7: a bot with a home: the home goes first (the window asked) */
         for (int i = 0; i < rs->n; i++)
@@ -453,6 +455,7 @@ char *yc_role_for_bot(const char *name, const char *agent, const char *persona, 
     if (n > YC_ROLE_BG_MAX) { n = YC_ROLE_BG_MAX; while (n && ((unsigned char)persona[n] & 0xC0) == 0x80) n--; }
     r.background = n ? yc_strndup(persona, n) : NULL;
     r.enabled = r.sessions = r.worktree = true;
+    r.bot = true;         /* (a bot's own role: one, as "bot" read with nothing written; 12-10) */
     r.callable = false;   /* (made to stay home: other threads hand it work only when the person names it) */
     rs->r[rs->n++] = r;
     save();
@@ -475,6 +478,7 @@ void yc_role_rename(const char *id, const char *name) {
 }
 
 bool yc_role_sessions(const char *id) { const yc_role *r = yc_role_find(id); return !r || r->sessions; }
+bool yc_role_bot(const char *id) { const yc_role *r = yc_role_find(id); return !r || r->bot; }
 
 /* J44: a role's MCP whitelist: the library's servers its sessions get (empty: all); mcp_only: none of the CLI's own */
 bool yc_role_mcp_allowed(const yc_thread *t, const char *server) {

@@ -47,6 +47,7 @@ static void decode(const ui_res *r) {
         if (x->color < 0 || x->color > YC_BADGE_COLORS) x->color = 0;
         x->enabled = !yyjson_is_false(yyjson_obj_get(o, "enabled"));
         x->sessions = !yyjson_is_false(yyjson_obj_get(o, "sessions"));
+        x->bot = !yyjson_is_false(yyjson_obj_get(o, "bot"));
     }
     yyjson_val *ag = yyjson_obj_get(root, "agents"), *k, *v;
     yyjson_obj_foreach(ag, i, n, k, v) {
@@ -119,6 +120,7 @@ static struct {
     char bg[BG_CAP];
     int agent, color;
     bool enabled, sessions, worktree, callable, dispatch, mark;   /* mark: its agent's mark as its avatar */
+    bool bot;         /* 12-10: shown as a bot (a new one: as bots.enabled is); off, a plain role */
     bool model_free;  /* its model and effort may be changed by the one sending it work */
     char *raw;        /* editing: the bot's JSON as the core has it, saved back with the dialog's fields over it (its
                          skills, MCP and what this build does not know of kept) */
@@ -144,6 +146,7 @@ static void dialog_open(const char *id) {
     memset(&DL, 0, sizeof DL);
     DL.open = DL.focus = true;
     DL.enabled = DL.sessions = DL.worktree = DL.callable = true;
+    DL.bot = ui_bots_on();   /* (12-10: with bots off a new one is a plain role, and the core makes it no home) */
     if (!id) return;
     DL.editing = true;   /* the fields from the role as the core has it */
     const ui_res *r = ui_res_use((yc_rkey){ RK_ROLES, 0, 0, NULL }, YC_PRIO_VISIBLE);
@@ -160,6 +163,7 @@ static void dialog_open(const char *id) {
         for (int k = 0, shown = 0; ag && k < M.nagents; k++) { if (M.agents[k].disabled) continue; if (!strcmp(M.agents[k].id, ag)) DL.agent = shown; shown++; }
         DL.enabled = !yyjson_is_false(yyjson_obj_get(o, "enabled"));
         DL.sessions = !yyjson_is_false(yyjson_obj_get(o, "sessions"));
+        DL.bot = !yyjson_is_false(yyjson_obj_get(o, "bot"));
         DL.raw = yyjson_val_write(o, 0, NULL);
         DL.worktree = !yyjson_is_false(yyjson_obj_get(o, "worktree"));
         DL.callable = !yyjson_is_false(yyjson_obj_get(o, "callable"));
@@ -325,6 +329,7 @@ static void dialog_save(const char *agent_id) {
     put_bool(d, o, "dispatch", DL.dispatch);
     put_bool(d, o, "model_free", DL.model_free);
     put_bool(d, o, "sessions", DL.sessions);
+    put_bool(d, o, "bot", DL.bot);   /* (turned on: the core makes its home unless it has one) */
     yyjson_mut_obj_remove_key(o, "color");
     if (DL.color > 0) yyjson_mut_obj_add_int(d, o, "color", DL.color);
     put_str(d, o, "icon", DL.mark ? agent_id : NULL);
@@ -565,6 +570,11 @@ static int role_fields(cui_ctx *ui, const char *const *labels, const char *const
     kit_textarea(ui, "role-bg", DL.bg, sizeof DL.bg, .framed = true, .height = 140, .placeholder = TR(role_background_hint));
     field_label(ui, TR_role_skill);
     kit_input(ui, "role-skill", DL.skill, sizeof DL.skill, .framed = true, .placeholder = TR(role_skill_hint));
+    if (ui_bots_on() && !in_panel)   /* 12-10: a bot or a plain role (in the bot page's panel it is one) */
+        cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
+            if (kit_switch(ui, "role-bot", DL.bot)) DL.bot = !DL.bot;
+            kit_text(ui, TR(role_bot), .fill = true);
+        }
     struct { int label; bool *v; const char *id; } sw[] = { { TR_role_enabled, &DL.enabled, "role-on" }, { TR_role_sessions, &DL.sessions, "role-sessions" },
                                                              { TR_role_worktree, &DL.worktree, "role-wt" },
                                                              { TR_role_callable, &DL.callable, "role-callable" }, { TR_role_dispatch, &DL.dispatch, "role-dispatch" },
@@ -574,7 +584,9 @@ static int role_fields(cui_ctx *ui, const char *const *labels, const char *const
             if (kit_switch(ui, sw[i].id, *sw[i].v)) *sw[i].v = !*sw[i].v;
             kit_text(ui, yc_tr(sw[i].label), .fill = true);
         }
-    if (DL.editing) home_section(ui);
+    if (!DL.sessions && !(ui_bots_on() && DL.bot))   /* (used nowhere: neither elsewhere nor in a home shown) */
+        kit_text(ui, TR(role_unused), .small = true, .tone = KIT_TONE_WARNING, .fill = true);
+    if (DL.editing && ui_bots_on() && DL.bot) home_section(ui);   /* (12-10: a plain role's home, if it has one, stays as it is) */
     return f;
 }
 
@@ -604,7 +616,9 @@ void ui_role_dialog(cui_ctx *ui) {
         ids[n++] = a->id;
     }
     if (DL.agent >= n) DL.agent = 0;
-    kit_dialog(ui, DL.editing ? TR(role_edit_title) : TR(role_new_title), &DL.open, .width = 560, .description = TR(role_new_desc)) {
+    bool bots = ui_bots_on();   /* (12-10: off, it is a role, named so) */
+    kit_dialog(ui, yc_tr(DL.editing ? (bots ? TR_role_edit_title : TR_role_edit_title_plain) : (bots ? TR_role_new_title : TR_role_new_title_plain)), &DL.open,
+               .width = 560, .description = yc_tr(bots ? TR_role_new_desc : TR_role_new_desc_plain)) {
         int f = role_fields(ui, labels, ids, n);
         if (DL.test_bottom) { cui_scroll_jump(ui, "kit-dialog-body", 1e7f); DL.test_bottom = false; }   /* (self test: its home in the shot) */
         kit_dialog_footer(ui) {
@@ -670,8 +684,9 @@ static uint64_t agent_words_ver;
 void ui_roles_page(cui_ctx *ui) {
     const ui_role *roles;
     int n = ui_roles(&roles);
-    kit_section_begin(ui, TR(role_page_roles));
-    if (!n) kit_setting_empty(ui, TR(role_none));
+    bool bots = ui_bots_on();   /* (12-10: off, the page is the roles') */
+    kit_section_begin(ui, yc_tr(bots ? TR_role_page_roles : TR_role_page_roles_plain));
+    if (!n) kit_setting_empty(ui, yc_tr(bots ? TR_role_none : TR_role_none_plain));
     for (int i = 0; i < n; i++) {
         const ui_role *r = &roles[i];
         const ui_agent *a = model_agent(r->agent);
@@ -682,7 +697,8 @@ void ui_roles_page(cui_ctx *ui) {
         else if (!a->installed) yc_snprintf(desc, sizeof desc, "%s \xc2\xb7 %s", a->name ? a->name : a->id, TR(role_agent_not_installed));
         else if (!a->available && a->missing) TRF(desc, sizeof desc, role_agent_needs, TS("agent", a->name ? a->name : a->id), TS("var", a->missing));
         else yc_snprintf(desc, sizeof desc, "%s", a->name ? a->name : a->id);
-        if (ui_bot_of_role(r->id)) { size_t dl = strlen(desc); yc_snprintf(desc + dl, sizeof desc - dl, " \xc2\xb7 %s", TR(role_has_home)); }
+        if (bots && !r->bot) { size_t dl = strlen(desc); yc_snprintf(desc + dl, sizeof desc - dl, " \xc2\xb7 %s", TR(role_not_bot)); }
+        else if (bots && ui_bot_of_role(r->id)) { size_t dl = strlen(desc); yc_snprintf(desc + dl, sizeof desc - dl, " \xc2\xb7 %s", TR(role_has_home)); }
         if (!r->sessions) { size_t dl = strlen(desc); yc_snprintf(desc + dl, sizeof desc - dl, " \xc2\xb7 %s", TR(role_home_only)); }
         kit_avatar av;   /* J6: each row its avatar */
         ui_role_kit_avatar(r, &av);
@@ -699,7 +715,7 @@ void ui_roles_page(cui_ctx *ui) {
     }
     kit_section_end(ui);
     cui_gap(ui, 8);
-    if (n < ROLES_SHOWN && kit_button(ui, "role-add", TR(role_add), KIT_BUTTON_NEUTRAL, true)) dialog_open(NULL);
+    if (n < ROLES_SHOWN && kit_button(ui, "role-add", yc_tr(bots ? TR_role_add : TR_role_add_plain), KIT_BUTTON_NEUTRAL, true)) dialog_open(NULL);
     cui_gap(ui, 16);
     /* each agent an implicit role: what it is good at, for the roster; whether it may be called */
     kit_section_begin(ui, TR(role_page_agents));
@@ -725,7 +741,7 @@ void ui_roles_page(cui_ctx *ui) {
         bool changed = false, flip = false;
         kit_setting_begin_ex(ui, "agent", a->name ? a->name : a->id, &(kit_setting_opts){ .description = a->detail });
         cui_row(ui, .gap = 10, .align = CUI_ALIGN_CENTER) {
-            if (kit_link(ui, "copy", TR(role_copy_agent))) {   /* J7: an agent has no home of its own: a bot on it does */
+            if (kit_link(ui, "copy", yc_tr(bots ? TR_role_copy_agent : TR_role_copy_agent_plain))) {   /* J7: an agent has no home of its own: a bot on it does */
                 dialog_open(NULL);
                 for (int k = 0, shown = 0; k < M.nagents; k++) { if (M.agents[k].disabled) continue; if (k == i) DL.agent = shown; shown++; }
                 yc_snprintf(DL.skill, sizeof DL.skill, "%s", agent_words[i]);
@@ -809,6 +825,7 @@ void ui_role_test_save(const char *name, const char *agent, const char *backgrou
     yc_snprintf(DL.mode, sizeof DL.mode, "ask");   /* (its ceiling: the mock's "auto" is above it) */
     DL.color = 3;   /* (its avatar's color, read back) */
     DL.enabled = DL.worktree = DL.callable = true;
+    DL.bot = ui_bots_on();
     dialog_save(agent);
 }
 /* self test (J51): a bot may send work out on its own, as its dialog's switch would say; false while the roles are not here */
@@ -836,6 +853,17 @@ void ui_role_test_resave(const char *id, const char *name, bool sessions) {   /*
     yyjson_doc_free(d);
     yc_snprintf(DL.name, sizeof DL.name, "%s", name);
     DL.sessions = sessions;
+    dialog_save(agent[0] ? agent : NULL);
+    DL.open = false;
+}
+void ui_role_test_set_bot(const char *id, bool bot) {   /* 12-10: as if its dialog's "a bot" switch were flipped and saved */
+    dialog_open(id);
+    yyjson_doc *d = DL.raw ? yyjson_read(DL.raw, strlen(DL.raw), 0) : NULL;
+    char agent[129];
+    const char *ag = yyjson_get_str(yyjson_obj_get(yyjson_doc_get_root(d), "agent"));
+    yc_snprintf(agent, sizeof agent, "%s", ag ? ag : "");
+    yyjson_doc_free(d);
+    DL.bot = bot;
     dialog_save(agent[0] ? agent : NULL);
     DL.open = false;
 }

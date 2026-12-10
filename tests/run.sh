@@ -2415,6 +2415,13 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: roles saved=1 runs_as=1 got_bg=1 capped=1 labelled=1 colored=1 avatar=1 picked=1 kept=1 hidden=1 homed=1 renamed=1 down=1 deleted=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    roles: saved, a thread runs as one, its background sent"
 else echo "FAIL  roles"; grep "selftest: roles\|Sanitizer\|gave up" <<<"$out" | head -4; keep_out $LINENO; fail=1; fi
+# 12-10: bots off: no Bots section or commands, the Roles page a roles' one (shot roles-plain); a role saved then has no
+# home; made a bot: its home made; a plain role again: the home stays, unshown; a bot again: that home, no second
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_BOTSOFF=1 "$BIN" 2>&1)
+if grep -q "selftest: botsoff gone=1 nocmd=1 plain=1 made=1 kept=1 unshown=1 again=1 back=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    bots off: roles alone; a role made a bot gets its home once, keeps it when it stops being one"
+else echo "FAIL  bots off"; grep "selftest: botsoff\|Sanitizer\|gave up" <<<"$out" | head -4; keep_out $LINENO; fail=1; fi
 # worktree step 6: the Storage page: a worktree and a stray folder listed (shot storage); deleted, then restored
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_STORAGE=1 "$BIN" 2>&1)

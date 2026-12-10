@@ -30,9 +30,8 @@ static const ui_lnode a_tree = { "a", LN_BOX, .box = ui_frame_row, .kids = { &ra
 
 static const ui_lnode c_bots_list = { "c-bots-list", LN_LEAF, .leaf = ui_cbots_list };
 static const ui_lnode c_bots = { "c-bots", LN_SECTION, .section = ui_csection_bots, .kids = { &c_bots_list } };
-static const ui_lnode c_gap = { "c-gap", LN_GAP, .gap = 6 };
 static const ui_lnode c_threads = { "c-threads", LN_SECTION, .section = ui_csection_threads, .kids = { &threads_list } };
-static const ui_lnode c_side = { "c-side", LN_SEQ, .kids = { &side_top, &c_bots, &c_gap, &c_threads } };
+static const ui_lnode c_side = { "c-side", LN_SEQ, .kids = { &side_top, &c_bots, &c_threads } };   /* (the gap under the Bots theirs: it goes with them) */
 static const ui_lnode c_page = { "c-page", LN_LEAF, .leaf = ui_cpage_page };
 static const ui_lnode c_panel_head = { "c-panel-head", LN_LEAF, .leaf = ui_cpanel_head };
 static const ui_lnode c_views = { "c-views", LN_LEAF, .leaf = ui_cpanel_views };

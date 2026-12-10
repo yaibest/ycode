@@ -344,6 +344,9 @@ const char *yc_bot_agent(int64_t project);      /* that bot's agent, NULL none *
 bool yc_bot_before_turn(yc_thread *t, void (*go)(int64_t thread, void *u), void *u);
 int64_t yc_bot_project(int64_t id);             /* its project, 0 none (or being made) */
 bool yc_bot_paused(int64_t id);                 /* true when paused or gone */
+bool yc_bots_on(void);                          /* (12-10) the setting bots.enabled: off (the default), no bot shown, made or run */
+bool yc_bot_shown(int64_t id);                  /* on, and its role a bot (an older one with no role: yes) */
+bool yc_bot_of_role(const char *role);          /* it has a home */
 char *yc_bot_folder(int64_t id);                /* malloc'd, NULL none */
 void yc_bot_changed(int64_t id);                /* its EV_BOT again (auto.c: its next time, a run) */
 void yc_bot_pause(int64_t id, bool paused);     /* CMD_BOT_PAUSE */
@@ -429,6 +432,7 @@ void yc_skills_watch(bool on);   /* res.c: RK_SKILLS subscribed (counted): its f
 char *yc_role_for_bot(const char *name, const char *agent, const char *persona, bool suffix_if_taken);   /* J7: "New bot…"'s definition, its id */
 void yc_role_rename(const char *id, const char *name);   /* J7: an older bot moved over */
 bool yc_role_sessions(const char *id);           /* J7: used in other threads (true: none such) */
+bool yc_role_bot(const char *id);                /* (12-10) shown as a bot (true: none such) */
 const char *yc_bot_role(int64_t project);        /* bot.c: the role of the bot whose folder that is, NULL none */
 void yc_bot_threads_follow(int64_t project, const char *role);   /* core.c: its home's threads take the bot's agent */
 void yc_bot_role_changed(const char *role);      /* bot.c, J7: its home's name follows the bot's */

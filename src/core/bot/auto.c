@@ -220,7 +220,9 @@ static yc_auto *auto_get(int64_t id) {
     return NULL;
 }
 
-static bool can_fire(const yc_auto *a) { return a->enabled && !yc_bot_paused(a->bot) && !yc_setting_bool("bots.paused", false); }
+static bool can_fire(const yc_auto *a) {   /* (12-10: and only a bot shown: bots off, or a plain role, keep their home but run nothing) */
+    return a->enabled && !yc_bot_paused(a->bot) && yc_bot_shown(a->bot) && !yc_setting_bool("bots.paused", false);
+}
 
 /* the core stays while one can fire (core.c's busy) */
 bool yc_autos_resident(void) {

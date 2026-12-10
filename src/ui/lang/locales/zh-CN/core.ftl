@@ -187,6 +187,7 @@ core-bot-too-many = bot 太多了，先删掉一个。
 core-bot-no-agent = 给 bot 选一个已安装的 agent。
 core-bot-not-made = bot 的家建不成：{ $a }
 core-bot-has-home = 这个 bot 已经有家了。
+core-bots-off = Bot 没有打开：在设置的“角色”页打开它。
 core-bot-gone = 这个 bot 已经不在了。
 core-bot-not-moved = 有个以前的 bot 没能迁过来（已经有 64 个 bot 了）：它照旧用 SOUL.md。
 core-bot-home-busy = bot 的主对话正在运行：等这一轮结束再换新的。

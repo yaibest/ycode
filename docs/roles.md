@@ -91,6 +91,7 @@
 
 - **一个东西**：界面上只有 bot，代码里还叫 role（`roles.json`、`RK_ROLES`、`CMD_ROLE`、`t->role` 都不改名）。`bots` 表的一行是这个 bot 的**家**（文件夹、项目、暂停、自动化挂在上面），用 `role_id` 指着它，一个 bot 最多一个家。
 - **`sessions`**（`roles.json` 里只在关掉时写 `"sessions": false`，读的时候没有就是开）：关掉的不进输入框的执行者菜单、切换菜单、`@` 列表（`composer.c`），不进名册，`yc_role_may_call` 拒绝（“只在自己的家里干活”）；`cmd_new_thread` 里草稿选了它、而这个项目不是它的家时不用它。单元测试 `test_roles` 断言写出再读回不变。
+- **`bot`**（12-10）：关掉就只是角色，不显示成 bot（侧栏、bot 页、家、自动化）；总开关 `bots.enabled` 默认关时所有角色都这样。见 `docs/bots.md` 的“默认关闭，和‘只是角色’”。
 - **家按需建**：`CMD_BOT_CREATE` 的 `s4` 是一个 bot 的 id 时给它建家（名字和 agent 取它自己的；已经有家、找不到、agent 不在都拒绝并提示）。“新建 bot…”（`s1`–`s3`）照旧建 bot 加家：名字和任何 bot 重名就拒绝（不再加 “ (bot)”），建出来的定义不能被自动派活、默认开工作树。建家失败时 bot 本身留着（就是一个没有家的 bot）。
 - **名字跟着走**：`YC_ROLE_SET` 之后 `yc_bot_role_changed`：家的名字（`bots.name`，也是 `AGENTS.md` 的标题）和它的项目名（新的 `yc_project_rename`，`yc_store_rename_project`）跟着 bot 改。`YC_ROLE_DELETE` 先 `yc_bot_role_gone`：有家就连家一起删（文件夹进废纸篓）。`CMD_BOT_DELETE` 现在是“拆掉家”：bot 留着。
 - **迁移**（`yc_bots_load`，启动时，在读完 `roles.json` 之后）：角色不在了的当成没有角色；没有角色的在 IO 车道读 `SOUL.md`，回到 loop 上 `yc_role_for_bot(..., suffix_if_taken)` 建一个，重名时加 “ (bot)”；有角色、名字是 “X (bot)” 而没有别的叫 X 的，改回 X；最后家的名字跟着 bot。`bots` 的 `agent`、`model`、`mode` 三列留着不删（老版本回退时要读），家的 agent 一律取它的 bot 的（`agent_of`）。

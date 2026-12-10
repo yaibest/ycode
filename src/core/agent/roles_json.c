@@ -102,6 +102,7 @@ static bool role_of(yyjson_val *o, yc_role *r, const char **why) {
     r->callable = bool_or(o, "callable", true);
     r->dispatch = bool_or(o, "dispatch", false);
     r->sessions = bool_or(o, "sessions", true);
+    r->bot = bool_or(o, "bot", true);
     r->model_free = bool_or(o, "model_free", false);
     return true;
 }
@@ -186,6 +187,7 @@ char *yc_roles_write(const yc_roles *rs, size_t *n) {
         yyjson_mut_obj_add_bool(d, o, "callable", r->callable);
         yyjson_mut_obj_add_bool(d, o, "dispatch", r->dispatch);
         if (!r->sessions) yyjson_mut_obj_add_bool(d, o, "sessions", false);
+        if (!r->bot) yyjson_mut_obj_add_bool(d, o, "bot", false);
         if (r->model_free) yyjson_mut_obj_add_bool(d, o, "model_free", true);
     }
     yyjson_mut_obj_add_val(d, root, "agents", ag);

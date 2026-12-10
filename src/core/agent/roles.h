@@ -31,6 +31,8 @@ typedef struct {
     bool mcp_only, worktree, callable, dispatch;
     bool model_free;               /* its model and effort, when set, may be changed by the one sending it work (start_thread) */
     bool sessions;                 /* J7 (12-02): used in other threads (executor, @, sent work); off: only in its own home */
+    bool bot;                      /* (12-10) shown as a bot: the Bots section, its home made, its automations run; off: a plain role
+                                    * (a home it has stays, unshown and its automations still). Written only when off */
 } yc_role;
 
 typedef struct { char *id, *skill, *model, *effort; bool callable; } yc_role_words;   /* an implicit role's words; model, effort: its

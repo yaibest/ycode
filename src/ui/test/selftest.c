@@ -4730,6 +4730,86 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.0;
             break;
         }
+        if (getenv("YCODE_SELFTEST_BOTSOFF") && yc_now() - S.step_t > 1.5) {
+            /* 12-10: bots off: no Bots section, no bot commands, the Roles page a roles' one (shot roles-plain); a role saved then
+             * is a plain one with no home; made a bot (bots on): its home made; a plain role again: the home stays, unshown; a
+             * bot again: that home, no second one */
+            static int phase, gone, nocmd, plain, made, kept, unshown, again, back, listed;   /* listed: the section's rows with it a bot */
+            static double at;
+            static char rid[40];
+            static int64_t hid;
+            const ui_role *me = rid[0] ? ui_role_find(rid) : NULL;
+            const ui_bot *hb = rid[0] ? ui_bot_of_role(rid) : NULL;
+            if (phase == 0) {
+                ui_pref_set(PREF_BOTS, 0);
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {   /* (the section folded away: then not built at all) */
+                if (yc_now() - at < 0.6) break;
+                ui_layout_test_built("a-bots-list");
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {
+                if (yc_now() - at < 0.3) break;
+                gone = ui_layout_test_built("a-bots-list") == 0 && ui_bots_count() == 0;
+                nocmd = !ui_picker_test_offers(TR_cmd_new_bot) && !ui_picker_test_offers(TR_cmd_bot_automations);
+                ui_settings_open(SET_PAGE_ROLES);
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) { if (yc_now() - at < 0.8) break; shot("roles-plain"); phase = 4; break; }
+            if (phase == 4) {
+                if (S.shot_pending) break;
+                ui_settings_test_close();
+                ui_role_test_save("Plainly", "mock", "A plain role.");
+                at = yc_now(); phase = 5; break;
+            }
+            if (phase == 5) {
+                const ui_role *rs;
+                int n = ui_roles(&rs);
+                for (int i = 0; i < n; i++) if (!strcmp(rs[i].name, "Plainly")) yc_snprintf(rid, sizeof rid, "%s", rs[i].id);
+                if (STILL_WAITING(!rid[0], at, 10)) break;
+                if (yc_now() - at < 2.0) break;   /* (a home would have been asked for by now) */
+                me = ui_role_find(rid);
+                plain = me && !me->bot && !ui_bot_of_role(rid);
+                ui_pref_set(PREF_BOTS, 1);
+                ui_role_test_set_bot(rid, true);
+                at = yc_now(); phase = 6; break;
+            }
+            if (phase == 6) {
+                if (STILL_WAITING(!hb || hb->project <= 0 || !model_project(hb->project), at, 20)) break;
+                hid = hb->id;
+                made = ui_bot_shown(hb);
+                listed = ui_bots_count();   /* (other scenes' bots in the data dir too) */
+                ui_role_test_set_bot(rid, false);
+                at = yc_now(); phase = 7; break;
+            }
+            if (phase == 7) {
+                if (STILL_WAITING(!me || me->bot, at, 10)) break;
+                if (yc_now() - at < 0.5) break;
+                kept = hb && hb->id == hid;
+                unshown = hb && !ui_bot_shown(hb) && ui_bots_count() == listed - 1;
+                ui_role_test_set_bot(rid, true);
+                at = yc_now(); phase = 8; break;
+            }
+            if (phase == 8) {
+                if (STILL_WAITING(!me || !me->bot, at, 10)) break;
+                if (yc_now() - at < 2.0) break;   /* (a second home would have come by now) */
+                int homes = 0;
+                for (int i = 0; i < M.nbots; i++) homes += M.bots[i].role && !strcmp(M.bots[i].role, rid);
+                again = homes == 1 && hb && hb->id == hid && ui_bot_shown(hb);
+                back = ui_bots_count() == listed && ui_picker_test_offers(TR_cmd_new_bot);
+                yc_msg *m = yc_msg_new(CMD_ROLE);   /* (cleared away: the home goes with it) */
+                m->i1 = YC_ROLE_DELETE;
+                m->s1 = yc_strdup(rid);
+                yc_core_send(m);
+                at = yc_now(); phase = 9; break;
+            }
+            if (phase == 9) { if (STILL_WAITING(me || hb, at, 15)) break; phase = 10; break; }
+            fprintf(stderr, "selftest: botsoff gone=%d nocmd=%d plain=%d made=%d kept=%d unshown=%d again=%d back=%d\n", gone, nocmd, plain, made, kept, unshown, again, back);
+            clear_env("YCODE_SELFTEST_BOTSOFF");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_STORAGE") && yc_now() - S.step_t > 1.5) {
             /* worktree step 6: the Storage page lists a worktree ycode made and a folder under the root it does not know (shot
              * storage); the worktree deleted (its snapshot), then restored from it */

@@ -674,14 +674,14 @@ static void homeless_row(cui_ctx *ui, const ui_role *r) {
 int ui_bots_count(void) {   /* the bots the section lists: with a home, or not yet */
     const ui_role *roles;
     int nr = ui_roles(&roles), n = 0;
-    for (int bi = 0; bi < M.nbots; bi++) n += M.bots[bi].project > 0 && model_project(M.bots[bi].project);
-    for (int i = 0; i < nr; i++) n += roles[i].enabled && !ui_bot_of_role(roles[i].id);
+    for (int bi = 0; bi < M.nbots; bi++) n += M.bots[bi].project > 0 && model_project(M.bots[bi].project) && ui_bot_shown(&M.bots[bi]);
+    for (int i = 0; i < nr; i++) n += roles[i].enabled && ui_role_is_bot(&roles[i]) && !ui_bot_of_role(roles[i].id);   /* (12-10: a plain role not) */
     return n;
 }
 
 int ui_bots_waiting(void) {   /* what waits for the owner across them (a closed panel's header says it) */
     int n = 0;
-    for (int bi = 0; bi < M.nbots; bi++) n += M.bots[bi].waiting + M.bots[bi].mem_pending;
+    for (int bi = 0; bi < M.nbots; bi++) if (ui_bot_shown(&M.bots[bi])) n += M.bots[bi].waiting + M.bots[bi].mem_pending;
     return n;
 }
 
@@ -716,9 +716,9 @@ void ui_bots_list(cui_ctx *ui, float h) {
     }
     cui_scroll(ui, .id = "bots-list", .width = CUI_FILL, .height = CUI_PX(h)) {
         for (int bi = 0; bi < M.nbots; bi++)
-            if (M.bots[bi].project > 0 && model_project(M.bots[bi].project)) bot_row(ui, &M.bots[bi]);
+            if (M.bots[bi].project > 0 && model_project(M.bots[bi].project) && ui_bot_shown(&M.bots[bi])) bot_row(ui, &M.bots[bi]);
         for (int i = 0; i < nr; i++)
-            if (roles[i].enabled && !ui_bot_of_role(roles[i].id)) homeless_row(ui, &roles[i]);
+            if (roles[i].enabled && ui_role_is_bot(&roles[i]) && !ui_bot_of_role(roles[i].id)) homeless_row(ui, &roles[i]);
     }
 }
 

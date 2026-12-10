@@ -39,9 +39,17 @@ typedef struct ui_section {
     float *drag;                 /* DRAG: where a drag puts the height */
     float min, most;             /* DRAG: its bounds (below min: min; else above most: most) */
     bool grip_foot;              /* DRAG: the grip under the body, not on the header's top edge */
+    /* a section that may be absent (12-10: the Bots, with bots off): with shown_id, hidden folds the whole of it, the
+     * header with the body, away (kit_fold_*, 160 ms; shown_id its clock's and its box's id), and back */
+    const char *shown_id;
+    bool hidden;
+    float gap_after;             /* a gap under it, folding with it */
 } ui_section;
 
 bool ui_section_begin(cui_ctx *ui, const ui_section *s);   /* the header; true when the body is built (then ui_section_end) */
 void ui_section_end(cui_ctx *ui);
+/* the whole section (shown_id, hidden, gap_after) folded in or out around begin..end: false when not built at all */
+bool ui_section_shown_begin(cui_ctx *ui, const ui_section *s);
+void ui_section_shown_end(cui_ctx *ui, const ui_section *s);
 
 #endif

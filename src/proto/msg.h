@@ -92,8 +92,8 @@ enum {
                           s2 its model (NULL: its default) */
     EV_BOT,            /* a bot (core/bot/bot.c, docs/design/bot/bot.md), to every client: ver its id, project its folder's project
                           (0 while the folder is made), s1 its name, s2 its agent, s3 its folder, i1 1 paused, i2 its soonest
-                          automation's time (Unix minutes; 0 none, or paused), i3 bits: 1 a run of it going, 2 an automation of it on,
-                          8-15 memory lines waiting for the owner, 16-23 its home's threads waiting for the owner; thread its main
+                          automation's time (Unix minutes; 0 none, or paused), i3 bits: 1 a run of it going, 2 an automation of it on, 4 shown as a bot
+                          (bots.enabled on and its role a bot: 12-10), 8-15 memory lines waiting for the owner, 16-23 its home's threads waiting for the owner; thread its main
                           conversation (0 none; docs/design/bot/page.md), s4 the bot (role) whose home it is */
     EV_BOT_GONE,       /* ver the bot's id: deleted (its project goes by EV_PROJECT_GONE) */
     EV_SKILL_STAGED,   /* batch 8 J31: s1 the staged folder, s2 its name, s3 its SKILL.md (8 KB), s4 where it goes, i1 1 the

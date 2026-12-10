@@ -79,6 +79,7 @@ static ui_pref_def defs[PREF_COUNT] = {   /* const but for init: the self tests'
     [PREF_UPDATE_CHANNEL] = { "update.channel", PREF_CHOICE, 0, 0, 1, channels },   /* a preview build's default: preview (init) */
     [PREF_TRANSLATE_SEND] = { "translation.send", PREF_SWITCH, 0, 0, 1, NULL },     /* the core reads it (agent/sendtr.c) */
     [PREF_UI_ZOOM] = { "ui.zoom", PREF_CHOICE, 2, 0, UI_ZOOMS - 1, zooms },
+    [PREF_BOTS] = { "bots.enabled", PREF_SWITCH, 0, 0, 1, NULL },   /* the core reads it too (core/bot/bot.c yc_bots_on) */
 };
 
 static struct {
@@ -102,6 +103,7 @@ static void init(void) {
     if (getenv("YCODE_SELFTEST") || getenv("YCODE_BENCH")) {
         defs[PREF_LAYOUT].dflt = LAYOUT_IDE;
         defs[PREF_TERM_PLACE].dflt = 0;   /* and C's scenes for the terminal as a tab of the panel */
+        defs[PREF_BOTS].dflt = 1;         /* and the bots' scenes for bots on (as the core's default there) */
     }
 #ifdef YCODE_VERSION_TEXT
     if (strchr(YCODE_VERSION_TEXT, '-')) defs[PREF_UPDATE_CHANNEL].dflt = 1;   /* a preview keeps getting previews (as the core does) */

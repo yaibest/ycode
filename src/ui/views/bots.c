@@ -34,6 +34,12 @@ const ui_bot *ui_bot_of_role(const char *role) {
     return NULL;
 }
 
+/* 12-10: bots off (the default) or a plain role: no Bots section, no bot page, no home made, no automation run. Its
+ * home, if it has one, stays as it is */
+bool ui_bots_on(void) { return ui_pref(PREF_BOTS) != 0; }
+bool ui_role_is_bot(const ui_role *r) { return ui_bots_on() && (!r || r->bot); }
+bool ui_bot_shown(const ui_bot *b) { return b && ui_role_is_bot(b->role ? ui_role_find(b->role) : NULL); }
+
 /* model.c: a bot as the core says; one made from here and now there opens its draft */
 void ui_bot_arrived(const ui_bot *b) {
     ui_bot_page_arrived(b);   /* (its home asked for from the sidebar: its page) */

@@ -66,6 +66,7 @@ static const row_def ROWS[] = {
     { SET_PAGE_AGENTS, TR_settings_group_translation, TR_settings_tr_lang, TR_settings_tr_lang_desc, PREF_TEXT_TR_LANG, CTL_TRANSLATE },
     { SET_PAGE_AGENTS, TR_settings_group_translation, TR_settings_tr_send, TR_settings_tr_send_desc, PREF_TRANSLATE_SEND, CTL_SWITCH },
     { SET_PAGE_AGENTS, TR_settings_group_translation, TR_settings_tr_send_lang, TR_settings_tr_send_lang_desc, PREF_TEXT_TR_SEND_LANG, CTL_TRANSLATE },
+    { SET_PAGE_ROLES, TR_settings_group_bots, TR_settings_bots, TR_settings_bots_desc, PREF_BOTS, CTL_SWITCH },   /* (12-10; above the roles) */
     { SET_PAGE_MCP, TR_settings_group_agent_tools, TR_settings_agent_tools, TR_settings_agent_tools_desc, PREF_AGENT_TOOLS, CTL_SWITCH },
     { SET_PAGE_MCP, TR_settings_group_agent_tools, TR_settings_named_no_ask, TR_settings_named_no_ask_desc, PREF_NAMED_NO_ASK, CTL_SWITCH },
     { SET_PAGE_MCP, TR_settings_group_agent_tools, TR_settings_started_at_once, TR_settings_started_at_once_desc, PREF_STARTED_AT_ONCE, CTL_STEPPER },
@@ -163,7 +164,10 @@ static int nav_of(int page) {
     return 0;
 }
 
-static int tab_title(int page) { return page == SET_PAGE_AGENTS ? TR_settings_tab_clis : PAGES[page].title; }
+static int page_title(int page) {   /* (12-10: with bots off the Roles page is the roles') */
+    return page == SET_PAGE_ROLES && !ui_bots_on() ? TR_settings_page_roles_plain : PAGES[page].title;
+}
+static int tab_title(int page) { return page == SET_PAGE_AGENTS ? TR_settings_tab_clis : page_title(page); }
 
 static struct {
     bool open;
@@ -1250,12 +1254,12 @@ static bool has_query(const char *text, const char *q) {
 static bool row_matches(int i, const char *q) {
     const row_def *r = &ROWS[i];
     return has_query(yc_tr(r->label), q) || (r->desc >= 0 && has_query(yc_tr(r->desc), q)) || has_query(yc_tr(r->section), q) ||
-           has_query(yc_tr(PAGES[r->page].title), q) || has_query(yc_tr(NAV[nav_of(r->page)].title), q);
+           has_query(yc_tr(page_title(r->page)), q) || has_query(yc_tr(NAV[nav_of(r->page)].title), q);
 }
 
 /* "Agents › Usage": the entry's name, and the tab's or the page's when it is another */
 static void page_path(int page, char *out, size_t cap) {
-    int n = nav_of(page), title = NAV[n].tabs ? tab_title(page) : PAGES[page].title;
+    int n = nav_of(page), title = NAV[n].tabs ? tab_title(page) : page_title(page);
     if (title == NAV[n].title) yc_snprintf(out, cap, "%s", yc_tr(title));
     else yc_snprintf(out, cap, "%s \xe2\x80\xba %s", yc_tr(NAV[n].title), yc_tr(title));
 }
@@ -1266,7 +1270,7 @@ static bool page_results(cui_ctx *ui, const char *q) {
     bool open = false;
     for (int page = 0; page < SET_PAGES; page++) {
         int n = nav_of(page);
-        if (!has_query(yc_tr(PAGES[page].title), q) && !has_query(yc_tr(tab_title(page)), q) && !has_query(yc_tr(NAV[n].title), q)) continue;
+        if (!has_query(yc_tr(page_title(page)), q) && !has_query(yc_tr(tab_title(page)), q) && !has_query(yc_tr(NAV[n].title), q)) continue;
         if (!open) { kit_section_begin(ui, TR(settings_search_pages)); open = true; }
         char path[160];
         page_path(page, path, sizeof path);

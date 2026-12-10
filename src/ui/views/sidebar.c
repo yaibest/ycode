@@ -65,8 +65,8 @@ static void project_items(cui_ctx *ui, ui_project *cur) {
     }
     if (M.nprojects) kit_menu_separator(ui);
     if (kit_menu_item(ui, TR(sidebar_add_project), .icon = CUI_ICON_FOLDER_OPEN)) { cui_popover_close(ui, "project-menu"); ui_add_project(); }
-    if (kit_menu_item(ui, TR(sidebar_new_bot), .icon = CUI_ICON_SPARKLES)) { cui_popover_close(ui, "project-menu"); ui_new_bot(); }
-    if (cur && cur->bot && kit_menu_item(ui, TR(sidebar_bot_automations), .icon = CUI_ICON_CLOCK)) { cui_popover_close(ui, "project-menu"); ui_bot_automations(cur->bot); }
+    if (ui_bots_on() && kit_menu_item(ui, TR(sidebar_new_bot), .icon = CUI_ICON_SPARKLES)) { cui_popover_close(ui, "project-menu"); ui_new_bot(); }
+    if (cur && cur->bot && ui_bot_shown(model_bot(cur->bot)) && kit_menu_item(ui, TR(sidebar_bot_automations), .icon = CUI_ICON_CLOCK)) { cui_popover_close(ui, "project-menu"); ui_bot_automations(cur->bot); }
     if (cur && kit_menu_item(ui, TR(sidebar_remove_project), .icon = CUI_ICON_TRASH_2, .danger = true)) { cui_popover_close(ui, "project-menu"); ui_confirm_remove_project(cur->id); }
 }
 
@@ -210,7 +210,8 @@ static void bots_tools(cui_ctx *ui, void *user) {
 void ui_aside_bots(cui_ctx *ui, ui_section *s) {
     (void)ui;
     *s = (ui_section){ .title = TR(threads_bots), .head_id = "bots-head", .fold_id = "bots-panel-fold", .closed = &M.bots_panel_closed,
-                       .waiting = ui_bots_waiting(), .tools = bots_tools, .h = ui_bots_height(BOTS_ROWS_A) };
+                       .waiting = ui_bots_waiting(), .tools = bots_tools, .h = ui_bots_height(BOTS_ROWS_A),
+                       .shown_id = "a-bots-shown", .hidden = !ui_bots_on() };   /* (12-10: bots off, no section) */
 }
 void ui_aside_bots_list(cui_ctx *ui) { ui_bots_list(ui, ui_bots_height(BOTS_ROWS_A)); }
 

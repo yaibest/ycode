@@ -65,6 +65,35 @@ static int grip(const char *id) {
     return -1;
 }
 
+#define SHOWN 4   /* sections that may be absent, their last full height remembered; past it, a guess */
+static struct { const char *id; float h; } shown[SHOWN];
+
+static float *shown_h(const char *id) {
+    for (int i = 0; i < SHOWN; i++) {
+        if (shown[i].id && !strcmp(shown[i].id, id)) return &shown[i].h;
+        if (!shown[i].id) { shown[i].id = id; shown[i].h = 0; return &shown[i].h; }
+    }
+    static float spare;
+    return &spare;
+}
+
+bool ui_section_shown_begin(cui_ctx *ui, const ui_section *s) {
+    if (!s->shown_id) { if (s->hidden) return false; cui_column_begin(ui, &(cui_box){ .width = CUI_FILL }); return true; }
+    float *h = shown_h(s->shown_id);
+    cui_rect r = cui_get_rect(ui, cui_make_id(ui, s->shown_id));
+    if (r.h > 0) *h = r.h;   /* (its full height as last laid out) */
+    float p = kit_fold_progress(ui, s->shown_id, !s->hidden);
+    if (!kit_fold_begin(ui, p, !s->hidden, *h > 0 ? *h : HEAD + 80)) return false;
+    cui_column_begin(ui, &(cui_box){ .id = s->shown_id, .width = CUI_FILL });
+    return true;
+}
+
+void ui_section_shown_end(cui_ctx *ui, const ui_section *s) {
+    if (s->gap_after > 0) cui_gap(ui, s->gap_after);
+    cui_box_end(ui);
+    if (s->shown_id) kit_fold_end(ui);
+}
+
 bool ui_section_begin(cui_ctx *ui, const ui_section *s) {
     if (s->look == UI_SEC_TITLE) {
         cui_row(ui, .width = CUI_FILL, .height = CUI_PX(UI_SIDEBAR_HEADER), .align = CUI_ALIGN_CENTER, .pad_left = 18, .pad_right = 8, .gap = UI_BUTTON_GAP) {

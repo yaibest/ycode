@@ -190,6 +190,15 @@ static const struct { int name; int keys; void (*run)(cui_ctx *); int group; } c
 };
 #define NCOMMANDS ((int)(sizeof commands / sizeof commands[0]))
 
+static bool command_off(int i) {   /* 12-10: the bots' commands, with bots off */
+    return !ui_bots_on() && (commands[i].name == TR_cmd_new_bot || commands[i].name == TR_cmd_bot_automations);
+}
+
+bool ui_picker_test_offers(int name) {
+    for (int i = 0; i < NCOMMANDS; i++) if (commands[i].name == name) return !command_off(i);
+    return false;
+}
+
 /* ">...": the commands by a fuzzy match of their names; all of them in order with no name */
 static void rank_commands(void) {
     char needle[256];
@@ -197,6 +206,7 @@ static void rank_commands(void) {
     long best[PICKER_ROWS];
     P.nhits = 0;
     for (int i = 0; i < NCOMMANDS; i++) {
+        if (command_off(i)) continue;
         long s = nq ? yc_fuzzy_score(needle, nq, yc_tr(commands[i].name), NULL) : -i;
         if (nq && s < 0) continue;
         if (P.nhits == PICKER_ROWS && s <= best[PICKER_ROWS - 1]) continue;
@@ -211,11 +221,11 @@ static int menu_pending = -1;
 static void menu_picked(int id) { menu_pending = id - 1; yc_wake_ui(); }
 
 void ui_menubar_frame(cui_ctx *ui) {
-    if (menu_pending >= 0 && menu_pending < NCOMMANDS) { int i = menu_pending; menu_pending = -1; commands[i].run(ui); }
+    if (menu_pending >= 0 && menu_pending < NCOMMANDS) { int i = menu_pending; menu_pending = -1; if (!command_off(i)) commands[i].run(ui); }
     static const int heads[MG_COUNT] = { 0, TR_menu_file, TR_menu_edit, TR_menu_view, TR_menu_go, TR_menu_thread };
     static unsigned was;
     static bool built;
-    unsigned h = 2166136261u ^ (unsigned)yc_tr_locale();
+    unsigned h = (2166136261u ^ (unsigned)yc_tr_locale()) * 16777619u ^ (unsigned)ui_bots_on();
     for (int i = 0; i < NCOMMANDS; i++) {
         const char *k = ui_keys(commands[i].keys);
         for (const char *c = k ? k : ""; *c; c++) h = (h ^ (unsigned char)*c) * 16777619u;
@@ -229,7 +239,7 @@ void ui_menubar_frame(cui_ctx *ui) {
     for (int g = MG_FILE; g < MG_COUNT; g++) {
         items[n++] = (yc_menubar_item){ .label = yc_tr(heads[g]), .menu = true };
         for (int i = 0; i < NCOMMANDS; i++)
-            if (commands[i].group == g) items[n++] = (yc_menubar_item){ .label = yc_tr(commands[i].name), .keys = ui_keys(commands[i].keys), .id = i + 1 };
+            if (commands[i].group == g && !command_off(i)) items[n++] = (yc_menubar_item){ .label = yc_tr(commands[i].name), .keys = ui_keys(commands[i].keys), .id = i + 1 };
     }
     yc_menubar_set(items, n, menu_picked);
 }

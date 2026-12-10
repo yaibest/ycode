@@ -64,6 +64,13 @@ static yc_bot *bot_of_project(int64_t project) {
 int64_t yc_bot_of_project(int64_t project) { yc_bot *b = bot_of_project(project); return b ? b->id : 0; }
 int64_t yc_bot_project(int64_t id) { yc_bot *b = bot_get(id); return b ? b->project : 0; }
 bool yc_bot_paused(int64_t id) { yc_bot *b = bot_get(id); return !b || b->paused; }
+/* (12-10) bots are off until the person turns them on (the self tests: on, as they were written) */
+bool yc_bots_on(void) { return yc_setting_bool("bots.enabled", getenv("YCODE_SELFTEST") != NULL); }
+bool yc_bot_shown(int64_t id) { yc_bot *b = bot_get(id); return b && yc_bots_on() && (!b->role || yc_role_bot(b->role)); }
+bool yc_bot_of_role(const char *role) {
+    for (yc_bot *b = bots; b; b = b->next) if (role && b->role && !strcmp(b->role, role)) return true;
+    return false;
+}
 char *yc_bot_folder(int64_t id) { yc_bot *b = bot_get(id); return b ? bot_path(b) : NULL; }
 static const char *agent_of(const yc_bot *b) { const char *a = b->role ? yc_role_agent(b->role) : NULL; return a ? a : b->agent; }
 const char *yc_bot_agent(int64_t project) { yc_bot *b = bot_of_project(project); return b ? agent_of(b) : NULL; }
@@ -87,7 +94,7 @@ static void yc_emit_bot(const yc_bot *b) {
     m->i2 = next > 0 ? (int)(next / 60) : 0;       /* its soonest automation, in minutes (the tray's "next 18:00") */
     int pend = yc_memory_pending(b->id), wait = 0;   /* waiting for the owner: memory lines; its home's threads that ask */
     for (yc_thread *t = CORE.threads; t && b->project > 0; t = t->next) if (t->project == b->project && t->pending) wait++;
-    m->i3 = (yc_autos_running(b->id) ? 1 : 0) | (yc_autos_has(b->id) ? 2 : 0) | ((pend > 255 ? 255 : pend) << 8) | ((wait > 255 ? 255 : wait) << 16);
+    m->i3 = (yc_autos_running(b->id) ? 1 : 0) | (yc_autos_has(b->id) ? 2 : 0) | (yc_bot_shown(b->id) ? 4 : 0) | ((pend > 255 ? 255 : pend) << 8) | ((wait > 255 ? 255 : wait) << 16);
     yc_thread *home = b->home_thread ? yc_thread_get(b->home_thread) : NULL;
     m->thread = home && home->project == b->project ? home->id : 0;
     /* J51: its unattended settings (the dialog's), and J55's projects in them ("projects": {all, ids}) */
@@ -451,6 +458,7 @@ static void make_after(void *u, bool ran) {
 
 /* CMD_BOT_CREATE: a new bot with its home ("New bot…": name, agent, persona), or (role) a home for a bot there already */
 void yc_bot_create(const char *name, const char *agent, const char *persona, const char *role) {
+    if (!yc_bots_on()) { yc_toast(YC_T("core-bots-off"), 2); return; }   /* (12-10: off, none made; the window offers none) */
     int n = 0;
     for (yc_bot *b = bots; b; b = b->next) {
         if (role && b->role && !strcmp(b->role, role)) { yc_toast(YC_T("core-bot-has-home"), 2); return; }

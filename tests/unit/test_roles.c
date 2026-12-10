@@ -33,13 +33,13 @@ void test_roles(void) {
     free(problems);
     CHECK(!yc_roles_parse("{not json", 9, back, NULL));   /* the caller keeps the last good ones */
     {   /* J7: "sessions" on unless written off; off kept over a write and a read */
-        const char *j2 = "{\"roles\":[{\"id\":\"a\",\"name\":\"A\"},{\"id\":\"b\",\"name\":\"B\",\"sessions\":false}]}";
+        const char *j2 = "{\"roles\":[{\"id\":\"a\",\"name\":\"A\"},{\"id\":\"b\",\"name\":\"B\",\"sessions\":false,\"bot\":false}]}";   /* (12-10: "bot" too) */
         yc_roles_clear(back);
-        CHECK(yc_roles_parse(j2, strlen(j2), back, NULL) && back->n == 2 && back->r[0].sessions && !back->r[1].sessions);
+        CHECK(yc_roles_parse(j2, strlen(j2), back, NULL) && back->n == 2 && back->r[0].sessions && !back->r[1].sessions && back->r[0].bot && !back->r[1].bot);
         size_t n2 = 0;
         char *o2 = yc_roles_write(back, &n2);
         yc_roles *b2 = calloc(1, sizeof *b2);
-        CHECK(o2 && b2 && yc_roles_parse(o2, n2, b2, NULL) && b2->n == 2 && b2->r[0].sessions && !b2->r[1].sessions);
+        CHECK(o2 && b2 && yc_roles_parse(o2, n2, b2, NULL) && b2->n == 2 && b2->r[0].sessions && !b2->r[1].sessions && b2->r[0].bot && !b2->r[1].bot);
         if (b2) { yc_roles_clear(b2); free(b2); }
         free(o2);
     }

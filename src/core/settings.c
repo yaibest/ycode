@@ -83,6 +83,7 @@ void yc_settings_set(const char *key, const char *value, int seq) {
     }
     apply_core_settings();
     emit(seq);
+    if (!strcmp(key, "bots.enabled")) yc_bots_emit();   /* (EV_BOT's "shown" bit follows it: the tray's Bots) */
 }
 
 static yyjson_mut_val *get(const char *key) { return yyjson_mut_obj_get(root(), key); }

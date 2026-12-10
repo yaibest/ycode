@@ -188,6 +188,7 @@ core-bot-too-many = There are too many bots. Delete one first.
 core-bot-no-agent = Choose an installed agent for the bot.
 core-bot-not-made = The bot's home could not be made: { $a }
 core-bot-has-home = That bot has a home already.
+core-bots-off = Bots are off: turn them on in Settings, on the Roles page.
 core-bot-gone = That bot is not there any more.
 core-bot-not-moved = An older bot could not be moved over (there are 64 bots already): it keeps its SOUL.md.
 core-bot-home-busy = The bot's main conversation is working: start a new one once its turn ends.

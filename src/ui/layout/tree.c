@@ -54,7 +54,12 @@ void ui_layout_build(cui_ctx *ui, const ui_lnode *n) {
         ui_section s;
         memset(&s, 0, sizeof s);
         if (n->section) n->section(ui, &s);
-        if (ui_section_begin(ui, &s)) { ui_layout_build(ui, n->kids[0]); ui_section_end(ui); }
+        if (!s.shown_id && !s.hidden && !s.gap_after) {
+            if (ui_section_begin(ui, &s)) { ui_layout_build(ui, n->kids[0]); ui_section_end(ui); }
+        } else if (ui_section_shown_begin(ui, &s)) {   /* (one that may be absent: folded in and out whole) */
+            if (ui_section_begin(ui, &s)) { ui_layout_build(ui, n->kids[0]); ui_section_end(ui); }
+            ui_section_shown_end(ui, &s);
+        }
         break;
     }
     case LN_LEAF: if (n->leaf) n->leaf(ui); break;

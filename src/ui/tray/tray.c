@@ -188,7 +188,7 @@ static int running_count(void) {
 
 static int resident_bots(void) {   /* bots with an automation on: what quitting stops, what the tray stays for */
     int n = 0;
-    for (int i = 0; i < nbots; i++) n += (bots[i].bits & 2) != 0;
+    for (int i = 0; i < nbots; i++) n += (bots[i].bits & 6) == 6;   /* (one not shown as a bot runs nothing: 12-10) */
     return n;
 }
 
@@ -232,10 +232,14 @@ static void build(void) {
             shown++;
         }
     }
-    if (nbots) {
+    int shown_bots = 0;   /* (12-10: bots off, or a plain role's home, not in the menu) */
+    for (int i = 0; i < nbots; i++) shown_bots += (bots[i].bits & 4) != 0;
+    if (shown_bots) {
         ROW(.separator = true);
         ROW(.label = TR(tray_bots));
-        for (int i = 0; i < nbots && i < GROUP_ROWS; i++) {
+        for (int i = 0, listed = 0; i < nbots && listed < GROUP_ROWS; i++) {
+            if (!(bots[i].bits & 4)) continue;
+            listed++;
             yc_snprintf(text[n].label, sizeof text[n].label, "%s", bots[i].name);
             if (bots[i].bits & 1) yc_snprintf(text[n].detail, sizeof text[n].detail, "%s", TR(tray_bot_running));
             else if (bots[i].paused || paused_all) yc_snprintf(text[n].detail, sizeof text[n].detail, "%s", TR(tray_bot_paused));

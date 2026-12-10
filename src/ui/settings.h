@@ -68,6 +68,8 @@ enum {
     PREF_MD_MODE,           /* files.markdownOpens: source, split, preview (FILE_MODE_*): how a Markdown file's tab starts */
     PREF_TRANSLATE_SEND,    /* translation.send: the person's messages translated before they are sent (the core reads it; translation-send.md); off */
     PREF_UI_ZOOM,           /* ui.zoom: the whole interface's size, 80..150 percent in tens (UI_ZOOMS; cui_app_set_zoom) */
+    PREF_BOTS,              /* bots.enabled (12-10): bots shown (the Bots section, the bot page, homes, automations); off by
+                             * default: the roles alone (the core and the tray read it too; self tests: on) */
     PREF_COUNT
 };
 

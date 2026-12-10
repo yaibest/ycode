@@ -113,3 +113,20 @@
 - **12-05 一并修的两个缺陷**（AUTOMODE 跟在 RUNCAP 后面跑时暴露的）：
   - bot 的 id 在表空了以后会被重新用上（`INTEGER PRIMARY KEY` 取最大值加一），文件夹 `bot-<id>` 跟着重名；被删的那个 bot 的项目行还在（标了删除、等清理），路径一样，新项目插不进去（`path UNIQUE`），而 `yc_store_add_project` 失败时返回了 `sqlite3_last_insert_rowid()`——**别的项目的 id**：新 bot 的家就成了用户的项目 1，删这个 bot 时把项目 1 连同它的会话一起删了。现在：插入失败返回 0（`yc_add_project_named` 返回 NULL 并提示“这个文件夹的项目还在删除中”），bot 建家时文件夹名跳过任何项目行（包括已删的）用着的路径（`bot-<id>-2` …，`yc_store_project_path_taken`），池里建文件夹时磁盘上已有同名的也换一个。单元测试 `test_store` 断言冲突时返回 0。
   - 测试里删 bot（还有工作树的存储页、删技能）会把文件夹扔进**用户自己的废纸篓**：`YCODE_TRASH_DIR` 只有文件树的删除看了。现在每个平台的 `yc_trash` 先问 `yc_trash_test`（`os/trash_test.c`）：设了这个变量就移进那个文件夹。
+
+## 默认关闭，和“只是角色”（2026-12-10）
+
+bot 还在完善，先做成默认关闭；同时每个 bot 可以关掉“作为 bot”，就只是一个角色。
+
+- **总开关**：设置 `bots.enabled`（`PREF_BOTS`，默认关；自测里默认开，自测原本都是照开着写的），放在设置“Agent › 角色”页最上面一组“Bot”。core（`yc_bots_on`，`core/bot/bot.c`）和窗口都读它。关掉时：
+  - 侧栏的 Bots 区（A、C、工作台）整个收起：`ui_section` 新加 `shown_id`、`hidden`、`gap_after`，`tree.c` 用 `ui_section_shown_begin/end` 把标题和内容一起按 `kit_fold_progress` 收起或展开（C 里 Bots 下面的空隙改成它自己的 `gap_after`，跟着一起收）；
+  - 命令面板和 macOS 菜单里没有“新建 bot”“自动化…”（`picker.c` 的 `command_off`），项目菜单里没有“新建 bot…”“自动化…”；
+  - 家里的会话不画成 bot 页（`ui_bot_page_bot` 返回空），按普通会话显示；
+  - 设置页叫“角色”，对话框标题、说明、“添加角色…”、“复制成角色”都换成角色的说法（`*-plain` 的文案），对话框里没有“家”和“没人在时”；
+  - core 不建家（`yc_bot_create` 拒绝，`core-bots-off`），自动化不触发（`auto.c` 的 `can_fire` 加了 `yc_bot_shown`，到点的照 `bots.paused` 的规则补或记错过），托盘不列 Bots、退出时不因为 bot 确认。
+  - 已有的家、记忆、运行记录都不动，只是看不见、不运行。
+- **每个 bot 的“作为 bot”**：`roles.json` 的 `"bot"`（只在关掉时写 `false`，没有就是开；`test_roles` 断言写出读回不变）。只在总开关开着时出现在对话框里（第一行开关；bot 页面板里不显示）。关掉：不进侧栏的 Bots，对话框里没有家那一节，自动化不运行，设置的列表里标“只是角色”；**家原样保留**。
+  - **什么时候建家**：`YC_ROLE_SET` 里，这个角色是 bot、之前不是（新建的也算）、总开关开着、而且还没有家时，才 `yc_bot_create`。所以总开关关着时新建的角色（对话框按总开关给 `bot` 的初值，写成 `false`）不建家；之后改成 bot 时建；关掉再打开时家已经在，不再建第二个。总开关从关到开时不给所有角色建家：没有家的 bot 照旧在侧栏显示“未启用”，点了才建。
+  - `sessions`（在别的会话里使用）和它都关掉时，对话框下面提示“哪里都用不上”。
+- `EV_BOT` 的 i3 加了第 2 位（值 4）：这个 bot 显示（总开关开、它的角色是 bot）；托盘按它列 Bots、算退出时要确认的 bot。改总开关时 core 重发所有 `EV_BOT`（`settings.c`），改角色时 `yc_bot_role_changed` 本来就重发。窗口不用这一位，自己按 `ui_bot_shown` 算（`bots.c`），设置一改马上生效。
+- 自测 BOTSOFF（第 24 组）：关掉后 Bots 区不再构建、命令里没有 bot 的两条，设置页是角色的（截图 `roles-plain`）；这时存的角色 `bot` 是假、没有家；打开总开关并把它改成 bot 后建了家；改回只是角色，家还在、侧栏不列；再改成 bot，还是那个家，没有第二个。
