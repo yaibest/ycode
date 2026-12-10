@@ -3,10 +3,12 @@
  * and the bot's panel) and chrome.c (the sidebar; the terminal under the content) each did on its own. */
 #include "ui/ui_internal.h"
 #include "ui/layout/split.h"
+#include <assert.h>
 #include <math.h>
 #include <string.h>
 
-#define DEPTH 4        /* splits inside splits, built at once (the window's: sidebar, then terminal; C's page, then drawer) */
+#define DEPTH 16       /* splits inside splits, built at once (the layout tree's, then a bot page, then its conversation's sub-agent panel); past it the
+                        * deeper ones share a spare frame (their sizes may be off; the outer ones and the count stay right) */
 #define GRIP 5.0f      /* UI_DIV_GRIP's length */
 #define DRAGS 8        /* dividers dragged or probed, by id; past it a new one is not remembered (not dragged, not probed) */
 
@@ -21,8 +23,9 @@ typedef struct {
     int part;            /* the part being built, -1 none */
 } frame;
 
-static frame stack[DEPTH];
-static int depth;
+static frame stack[DEPTH + 1];   /* [DEPTH]: the spare, shared past DEPTH */
+static int depth;                 /* splits open; may pass DEPTH */
+static frame *top(void) { return &stack[depth - 1 < DEPTH ? depth - 1 : DEPTH]; }
 
 static struct { char id[32]; bool held; float m0, from; int squeezed; float lo, hi; } slots[DRAGS];   /* by the divider's or the side's id */
 
@@ -123,8 +126,9 @@ static void divider(cui_ctx *ui, frame *f, bool gap) {
 }
 
 void ui_split_begin(cui_ctx *ui, const ui_split_opts *o, ui_split_info *info) {
-    if (depth >= DEPTH) depth = DEPTH - 1;   /* (deeper than any layout builds: the last frame reused) */
-    frame *f = &stack[depth++];
+    assert(depth < DEPTH);
+    depth++;
+    frame *f = top();
     memset(f, 0, sizeof *f);
     f->o = *o;
     f->part = -1;
@@ -192,7 +196,8 @@ void ui_split_begin(cui_ctx *ui, const ui_split_opts *o, ui_split_info *info) {
 }
 
 bool ui_split_part(cui_ctx *ui, int which) {
-    frame *f = &stack[depth - 1];
+    if (depth <= 0) { assert(0); return false; }   /* no split open: nothing to build in */
+    frame *f = top();
     const ui_split_opts *o = &f->o;
     bool sized = (which == 0) == o->sized_first;
     if (sized ? !f->i.side_drawn : !f->i.other_drawn) return false;
@@ -229,7 +234,8 @@ bool ui_split_part(cui_ctx *ui, int which) {
 }
 
 void ui_split_part_end(cui_ctx *ui) {
-    frame *f = &stack[depth - 1];
+    if (depth <= 0) { assert(0); return; }
+    frame *f = top();
     const ui_split_opts *o = &f->o;
     bool sized = (f->part == 0) == o->sized_first;
     if (sized) {
@@ -245,7 +251,7 @@ void ui_split_part_end(cui_ctx *ui) {
     f->part = -1;
 }
 
-const ui_split_info *ui_split_now(void) { return depth > 0 ? &stack[depth - 1].i : NULL; }
+const ui_split_info *ui_split_now(void) { return depth > 0 ? &top()->i : NULL; }
 
 void ui_split_end(cui_ctx *ui) {
     cui_box_end(ui);
