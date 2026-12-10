@@ -67,6 +67,7 @@ enum {
     PREF_UPDATE_CHANNEL,    /* update.channel: stable, preview (a preview build: preview by default) */
     PREF_MD_MODE,           /* files.markdownOpens: source, split, preview (FILE_MODE_*): how a Markdown file's tab starts */
     PREF_TRANSLATE_SEND,    /* translation.send: the person's messages translated before they are sent (the core reads it; translation-send.md); off */
+    PREF_UI_ZOOM,           /* ui.zoom: the whole interface's size, 80..150 percent in tens (UI_ZOOMS; cui_app_set_zoom) */
     PREF_COUNT
 };
 
@@ -88,6 +89,9 @@ void ui_pref_set_theme(bool dark, const char *id);           /* the core's setti
 void ui_pref_set_json(const char *key, const char *json);   /* one not in the table (keys.bindings), its JSON; NULL none */
 enum { LAYOUT_IDE = 0, LAYOUT_THREAD, LAYOUT_BENCH };   /* PREF_LAYOUT: A, C, the workbench (batch 14) */
 void ui_pref_reset(int p);               /* back to its default */
+enum { UI_ZOOMS = 8 };                   /* PREF_UI_ZOOM's values: 80, 90 ... 150 percent; 100 the default */
+int ui_zoom_percent(int value);          /* a PREF_UI_ZOOM value's percent */
+void ui_zoom_step(int d);                /* the keys: a size larger (+1), smaller (-1), back to 100 % (0) */
 /* text settings (not in the table: their JSON a string): worktree step 3's location and branch prefix; the terminal's
  * shell (terminal.shell: a path or a name on the PATH, "" the system's default; the core reads it, core/term/termhost.c) */
 /* the reply translation's (docs/design/agent/translation.md TR8; the core reads the agent, model and level): translation.agent

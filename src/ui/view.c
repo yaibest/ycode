@@ -20,6 +20,10 @@ static void shortcuts(cui_ctx *ui) {
     if (ui_key(ui, UI_K_COMMANDS)) ui_palette_open(ui);   /* the command palette */
     else if (ui_key(ui, UI_K_GO_TO_FILE)) ui_picker_open(ui);   /* also from the editor */
     if (ui_key(ui, UI_K_SETTINGS)) ui_settings_open(-1);
+    /* the interface's size, from the editor and the terminal too; ⇧⌘= (⌘+) as ⌘= while that is the binding */
+    if (ui_key(ui, UI_K_ZOOM_IN) || (!ui_key_is_own(UI_K_ZOOM_IN) && cui_shortcut(ui, CUI_MOD_PRIMARY | CUI_MOD_SHIFT, CUI_KEY_EQUAL))) ui_zoom_step(1);
+    else if (ui_key(ui, UI_K_ZOOM_OUT)) ui_zoom_step(-1);
+    else if (ui_key(ui, UI_K_ZOOM_RESET)) ui_zoom_step(0);
     if (ui_key(ui, UI_K_FIND_IN_FILES)) { M.sidebar_view = VIEW_SEARCH; M.sidebar_shown = true; ui_search_focus(); }
     if (ui_key(ui, UI_K_FORWARD)) ui_nav_forward();   /* back and forward (session.c), from the editor too */
     else if (ui_key(ui, UI_K_BACK)) ui_nav_back();

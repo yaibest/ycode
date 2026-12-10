@@ -211,6 +211,13 @@ if grep -q "selftest: settings stored=13 rows=17 found=4 sticky=0 lang=en-US sho
    && grep -q "selftest: passed" <<<"$out$out2" && ! grep -q Sanitizer <<<"$out$out2"
 then echo "ok    settings window"
 else echo "FAIL  settings window"; grep "selftest: settings\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out$out2" | head -5; keep_out $LINENO; fail=1; fi
+# the interface's size (PREF_UI_ZOOM): 110 % (fewer points, more pixels a point, the pointer divided), a key's step
+# to 120 %, 150 % in a small window (it grows to the zoomed minimum), back to 100 % (shots zoom-*)
+out=$(env YCODE_WINDOW=900x620 YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_ZOOM=1 "$BIN" 2>&1)
+if grep -q "selftest: zoom w110=1 pointer=1 label=1 w120=1 grew=1 back=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    interface zoom"
+else echo "FAIL  interface zoom"; grep "selftest: zoom\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # the editor's and the terminal's fonts: the families installed here listed (a scan of the font folders), one picked
 # for each, the menu searched (rows in view only), back to the default; a font kept across a restart (shots
 # settings-font-menu, settings-font-search)
