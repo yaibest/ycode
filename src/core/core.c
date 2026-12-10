@@ -75,11 +75,30 @@ static void export_thread(yc_thread *t, const char *path) {
 }
 
 /* a folder made a project, named (NULL: by its folder); NULL when it is one already */
+static void load_project(void *u, const yc_project_row *r);
+static void load_thread(void *u, const yc_thread_row *r);
+static void emit_thread_all(yc_thread *t);
+
+/* 12-10: the set-aside project on that folder (removed from the list, its threads kept) shown again with its threads */
+static yc_project *take_back_project(const char *path, const char *name) {
+    int64_t id = yc_store_take_back_project(path);
+    if (!id) return NULL;
+    if (name) yc_store_rename_project(id, name);
+    yc_store_load_project(id, &(yc_store_load_cb){ load_project, load_thread }, NULL);
+    yc_project *p = yc_project_get(id);
+    if (!p) return NULL;
+    yc_emit_project(p);
+    for (yc_thread *t = CORE.threads; t; t = t->next) if (t->project == id && !t->parent) emit_thread_all(t);
+    return p;
+}
+
 yc_project *yc_add_project_named(const char *raw, const char *name) {
     if (!raw || !*raw) return NULL;
     char *path = folder_path(raw);
     for (yc_project *p = CORE.projects; p; p = p->next)
         if (!strcmp(p->path, path)) { yc_toast(YC_T("core-already-project"), 0); free(path); return NULL; }
+    yc_project *back = take_back_project(path, name);
+    if (back) { free(path); return back; }
     yc_project *p = calloc(1, sizeof *p);
     if (!p) abort();
     p->name = yc_strdup(name ? name : yc_basename(path));
@@ -110,6 +129,18 @@ void yc_project_move(int64_t id, const char *raw) {
         yc_emit_project(p);
     }
     free(path);
+}
+
+/* a tile's name (CMD_PROJECT_ICON "=text"): 1..YC_TILE_LABEL characters of UTF-8, no control characters */
+static bool tile_label_ok(const char *s) {
+    size_t len = strlen(s);
+    if (!len || len > 4 * YC_TILE_LABEL || yc_utf8_trim(s, len) != len) return false;
+    int chars = 0;
+    for (const unsigned char *c = (const unsigned char *)s; *c; c++) {
+        if (*c < 0x20 || *c == 0x7f) return false;
+        if ((*c & 0xc0) != 0x80) chars++;
+    }
+    return chars <= YC_TILE_LABEL;
 }
 
 static void cmd_add_project(const char *raw) { yc_add_project_named(raw, NULL); }
@@ -189,10 +220,12 @@ void yc_thread_delete(yc_thread *t) {
     yc_term_reclaim();
 }
 
-void yc_remove_project(int64_t id) {
+/* keep (12-10, the person removing it from the list): its threads' rows kept, set aside with it until its folder is added
+ * again; else (a bot's folder, the bot deleted) deleted with it */
+void yc_remove_project(int64_t id, bool keep) {
     for (yc_thread *x = CORE.threads, *nx; x; x = nx) {
         nx = x->next;
-        if (x->project == id) { delete_thread(x); nx = CORE.threads; }   /* from the start: its sub-agents went with it, nx may be one */
+        if (x->project == id) { delete_thread(x); nx = CORE.threads; }   /* (out of memory only) from the start: its sub-agents went with it, nx may be one */
     }
     for (yc_project **pp = &CORE.projects; *pp; pp = &(*pp)->next)
         if ((*pp)->id == id) {
@@ -202,8 +235,8 @@ void yc_remove_project(int64_t id) {
             free(p->name); free(p->path); free(p->icon); free(p);
             break;
         }
-    yc_store_delete_project(id);
-    yc_purge_kick();
+    if (keep) yc_store_set_aside_project(id);
+    else { yc_store_delete_project(id); yc_purge_kick(); }
     yc_msg *g = yc_msg_new(EV_PROJECT_GONE);
     g->project = id;
     yc_emit(g);
@@ -1870,17 +1903,21 @@ static void handle(yc_msg *m) {
     case CMD_PROJECT_MOVE: move_project(m->project, (int64_t)m->ver); break;
     case CMD_TRANSLATE: yc_translate_cmd(m); break;
     case CMD_UPDATE: yc_update_cmd(m->i1); break;
-    case CMD_PROJECT_ICON: {   /* batch 14 D6: its picture chosen, its initials chosen, or found in its folder again */
+    case CMD_PROJECT_ICON: {   /* batch 14 D6: its picture chosen, its initials chosen, or found in its folder again; 12-10: a name */
         yc_project *p = yc_project_get(m->project);
-        if (!p || (m->s1 && strcmp(m->s1, "-") && !yc_path_absolute(m->s1))) break;
+        bool named = m->s1 && m->s1[0] == '=';
+        if (!p || (m->s1 && strcmp(m->s1, "-") && !named && !yc_path_absolute(m->s1))) break;
+        if (named && !tile_label_ok(m->s1 + 1)) break;
+        bool was_named = p->icon && p->icon[0] == '=';
         yc_replace(&p->icon, m->s1);
         yc_store_project_icon(p->id, p->icon);
         yc_res_invalidate_kind(RK_PROJECT_ICON);
+        if (named || was_named) yc_emit_project(p);   /* (the name is EV_PROJECT's s3) */
         break;
     }
     case CMD_REMOVE_PROJECT:
         if (yc_bot_of_project(m->project)) yc_bot_delete(yc_bot_of_project(m->project));   /* a bot's: the bot goes with it */
-        else yc_remove_project(m->project);
+        else yc_remove_project(m->project, true);   /* (its threads kept: back when its folder is added again) */
         break;
     case CMD_BOT_CREATE: yc_bot_create(m->s1, m->s2, m->s3, m->s4); break;
     case CMD_BOT_DELETE: yc_bot_delete((int64_t)m->ver); break;
@@ -2399,6 +2436,18 @@ static void core_main(void *arg) {
     yc_bots_free();
 }
 
+/* a thread as a client first sees it (its first view, or its project taken back) */
+static void emit_thread_all(yc_thread *t) {
+    yc_emit_thread(t);
+    yc_emit_summary(t);   /* its items wait until the client looks at it (RK_ITEMS) */
+    yc_emit_usage(t);
+    if (t->nqueue) queue_emit(t);
+    if (t->pinned || t->archived || t->snooze_until) marks_emit(t);
+    if (t->wt_state != YC_WT_NONE && t->wt_state != YC_WT_READY) yc_emit_worktree(t);
+    if (t->agent_next) agent_next_emit(t);
+    yc_emit_checkpoints(t);
+}
+
 /* A client's first view (research/ycode-core拆分设计.html 5.3), to it alone: settings (its language and theme from its
  * first frame), the projects, each thread with its summary, usage, queue, marks and turns, its window's state (by
  * its name: "local", or none, is the window's of before), then EV_HELLO with the epoch and its id. All in memory. */
@@ -2408,17 +2457,8 @@ void yc_greet(uint32_t client, const char *name) {
     for (yc_project *p = CORE.projects; p; p = p->next) yc_emit_project(p);
     yc_projsum_all();   /* their summaries, to it */
     yc_bots_emit();
-    for (yc_thread *t = CORE.threads; t; t = t->next) {
-        if (t->parent) continue;   /* B9: a sub-agent's conversation goes when its parent's items are looked at (yc_items_sub) */
-        yc_emit_thread(t);
-        yc_emit_summary(t);   /* its items wait until the client looks at it (RK_ITEMS) */
-        yc_emit_usage(t);
-        if (t->nqueue) queue_emit(t);
-        if (t->pinned || t->archived || t->snooze_until) marks_emit(t);
-        if (t->wt_state != YC_WT_NONE && t->wt_state != YC_WT_READY) yc_emit_worktree(t);
-        if (t->agent_next) agent_next_emit(t);
-        yc_emit_checkpoints(t);
-    }
+    for (yc_thread *t = CORE.threads; t; t = t->next)
+        if (!t->parent) emit_thread_all(t);   /* B9: a sub-agent's conversation goes when its parent's items are looked at (yc_items_sub) */
     (void)name;
     char *key = yc_window_key(client);
     char *ui_state = yc_store_get_ui(key);

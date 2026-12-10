@@ -24,6 +24,7 @@ static const char *const followups[] = { "queue", "steer" };
 static const char *const densities[] = { "all", "failed", "none" };
 static const char *const wt_starts[] = { "head", "remote" };
 static const char *const channels[] = { "stable", "preview" };
+static const char *const md_modes[] = { "source", "split", "preview" };   /* (FILE_MODE_*'s order) */
 
 static ui_pref_def defs[PREF_COUNT] = {   /* const but for init: the self tests' layout */
     [PREF_LANGUAGE] = { "ui.language", PREF_CHOICE, 0, 0, 2, languages },
@@ -71,6 +72,7 @@ static ui_pref_def defs[PREF_COUNT] = {   /* const but for init: the self tests'
     [PREF_TERM_TITLES] = { "terminal.programTitles", PREF_SWITCH, 1, 0, 1, NULL },
     [PREF_TERM_NOTIFY] = { "terminal.notifications", PREF_SWITCH, 1, 0, 1, NULL },
     [PREF_RUNNING_GLOW] = { "chat.runningGlow", PREF_SWITCH, 1, 0, 1, NULL },
+    [PREF_MD_MODE] = { "files.markdownOpens", PREF_CHOICE, 0, 0, 2, md_modes },
     [PREF_UPDATE_CHECK] = { "update.check", PREF_SWITCH, 1, 0, 1, NULL },          /* the core reads them (update/update.c) */
     [PREF_UPDATE_AUTO] = { "update.autoDownload", PREF_SWITCH, 0, 0, 1, NULL },
     [PREF_UPDATE_CHANNEL] = { "update.channel", PREF_CHOICE, 0, 0, 1, channels },   /* a preview build's default: preview (init) */

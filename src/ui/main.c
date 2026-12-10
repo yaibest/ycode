@@ -220,6 +220,7 @@ int main(int argc, char **argv) {
             if (ra && !strcmp(ra, "--open-settings")) open_settings = true;
             selftest_raised(ra);
         }
+        if (M.front) { M.front = false; cui_app_activate(app); }   /* (a notification clicked: ui_go_to_thread) */
         if (open_thread && model_thread(open_thread)) { ui_select_thread(open_thread); open_thread = 0; }
         else if (open_thread && yc_now() - started > 10) open_thread = 0;   /* (not there: deleted meanwhile) */
         view_frame(ui);

@@ -51,3 +51,7 @@ dock-picture-choose = 选择图片…
 dock-picture-kinds = 图片
 dock-picture-initials = 显示首字母
 dock-picture-folder = 从文件夹里找图片
+dock-label-set = 命名图标…
+dock-label-title = 命名图标
+dock-label-desc = 显示在项目图标中间，代替首字母，最多 4 个字。
+dock-label-clear = 改回首字母

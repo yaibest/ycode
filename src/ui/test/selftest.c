@@ -6435,6 +6435,176 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.6;
             break;
         }
+        if (getenv("YCODE_SELFTEST_PROJFOCUS") && yc_now() - S.step_t > 1.5) {
+            /* 12-10: a switch to a project goes to its thread to accept first of all, else its running one: by the Dock, by
+             * its header in the list (ui_open_project); the thread page (C) to the running one alone; once accepted, running */
+            static int phase, dock, head, page, running, notified;
+            static double at;
+            static int64_t p1, p2, ta, tb;
+            const char *dir = getenv("YCODE_SELFTEST_PROJFOCUS");
+            ui_thread *a = ta > 0 ? model_thread(ta) : NULL, *b = tb > 0 ? model_thread(tb) : NULL;
+            allow_all(a); allow_all(b);
+            if (phase == 0) {
+                ui_project *cur = model_current_project();
+                p1 = cur ? cur->id : 0;
+                ui_seen_test(0);   /* as if looking elsewhere: a thread shown does not accept its turn's changes */
+                ui_cmd(CMD_ADD_PROJECT, 0, 0, dir, NULL, 0, 0);
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {   /* its first thread: a turn that writes a file (its changes then to accept) */
+                for (int i = 0; i < M.nprojects; i++) if (M.projects[i].path && !strcmp(M.projects[i].path, dir)) p2 = M.projects[i].id;
+                if (STILL_WAITING(!p2, at, 10)) break;
+                ui_new_thread(p2, false);
+                ui_thread *d = model_draft(p2, false);
+                if (!d) break;
+                yc_snprintf(ui_draft(d), UI_DRAFT_CAP, "write the file to accept");
+                ui_send_draft(d, NULL);
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {
+                for (int i = 0; i < M.nthreads && !ta; i++) if (M.threads[i]->project == p2 && M.threads[i]->id > 0) ta = M.threads[i]->id;
+                if (STILL_WAITING(!a || ui_thread_busy(a) || a->review.turn <= 0, at, 30)) break;
+                ui_new_thread(p2, false);   /* the second: running a while */
+                ui_thread *d = model_draft(p2, false);
+                if (!d) break;
+                yc_snprintf(ui_draft(d), UI_DRAFT_CAP, "slow: the running one");
+                ui_send_draft(d, NULL);
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {
+                for (int i = 0; i < M.nthreads && !tb; i++) if (M.threads[i]->project == p2 && M.threads[i]->id > 0 && M.threads[i]->id != ta) tb = M.threads[i]->id;
+                if (STILL_WAITING(!b || b->status != TH_RUNNING, at, 20)) break;
+                M.current_project = p1; M.selected = 0;   /* away, then back by the Dock */
+                ui_dock_open(p2);
+                dock = M.selected == ta;
+                M.current_project = p1; M.selected = 0;
+                ui_open_project(p2);   /* its header in the list */
+                head = M.selected == ta;
+                ui_pref_set(PREF_LAYOUT, LAYOUT_THREAD);
+                phase = 4; break;
+            }
+            if (phase == 4) {   /* (the layout taken: a frame later) */
+                M.current_project = p1; M.selected = 0;
+                ui_open_project(p2);
+                page = M.selected == tb;
+                ui_pref_set(PREF_LAYOUT, LAYOUT_IDE);
+                ui_cmd(CMD_REVIEWED, 0, ta, NULL, NULL, a ? a->review.turn : 0, 0);
+                at = yc_now(); phase = 5; break;
+            }
+            if (phase == 5) {
+                if (STILL_WAITING(!a || a->review.turn > 0, at, 10)) break;
+                M.current_project = p1; M.selected = 0;
+                ui_open_project(p2);
+                running = M.selected == tb;
+                at = yc_now(); phase = 51; break;
+            }
+            if (phase == 51) {   /* still on it once the window took the project's own tabs back (session.c, a frame later) */
+                if (yc_now() - at < 0.5) break;
+                const ui_tab *tab = M.active_tab >= 0 && M.active_tab < M.ntabs ? &M.tabs[M.active_tab] : NULL;
+                running = running && M.selected == tb && tab && tab->kind == TAB_THREAD && tab->thread == tb;
+                int64_t t1 = 0;   /* back to the first project, on one of its threads */
+                for (int i = 0; i < M.nthreads && !t1; i++) if (M.threads[i]->project == p1 && M.threads[i]->id > 0 && !M.threads[i]->parent) t1 = M.threads[i]->id;
+                M.current_project = p1;
+                if (t1) ui_select_thread(t1); else M.selected = 0;
+                at = yc_now(); phase = 52; break;
+            }
+            if (phase == 52) {   /* a notification of the other project's thread clicked: that project, that thread */
+                if (yc_now() - at < 0.5) break;
+                char nid[64];
+                yc_snprintf(nid, sizeof nid, "end-%lld", (long long)ta);
+                ui_notify_test_answer(nid, YC_NOTIFY_OPEN);
+                at = yc_now(); phase = 53; break;
+            }
+            if (phase == 53) {
+                if (yc_now() - at < 0.5) break;
+                const ui_tab *tab = M.active_tab >= 0 && M.active_tab < M.ntabs ? &M.tabs[M.active_tab] : NULL;
+                const ui_project *cp = model_current_project();
+                notified = M.selected == ta && M.current_project == p2 && cp && cp->id == p2 && tab && tab->kind == TAB_THREAD && tab->thread == ta;
+                if (!notified) fprintf(stderr, "selftest: projfocus notify selected=%lld project=%lld\n", (long long)M.selected, (long long)M.current_project);
+                phase = 6; break;
+            }
+            fprintf(stderr, "selftest: projfocus dock=%d head=%d page=%d running=%d notified=%d\n", dock, head, page, running, notified);
+            ui_seen_test(-1);
+            if (tb > 0) ui_cmd(CMD_CANCEL, 0, tb, NULL, NULL, 0, 0);
+            ui_cmd(CMD_REMOVE_PROJECT, p2, 0, NULL, NULL, 0, 0);
+            clear_env("YCODE_SELFTEST_PROJFOCUS");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_PROJASIDE") && yc_now() - S.step_t > 1.5) {
+            /* 12-10: a project removed from the list keeps its threads; its folder added again brings it back with them (the
+             * same id, its tile's name too). Meanwhile, its thread running: the bottom Dock with the tile named (shots
+             * dock-running-<look>: solid, plain, gradient) */
+            static int phase, kept, gone, back, named, looks;
+            static double at;
+            static int64_t p2, th;
+            static float hx, hy;
+            const char *dir = getenv("YCODE_SELFTEST_PROJASIDE");
+            ui_thread *w = th > 0 ? model_thread(th) : NULL;
+            allow_all(w);
+            if (phase == 0) { ui_cmd(CMD_ADD_PROJECT, 0, 0, dir, NULL, 0, 0); at = yc_now(); phase = 1; break; }
+            if (phase == 1) {
+                for (int i = 0; i < M.nprojects; i++) if (M.projects[i].path && !strcmp(M.projects[i].path, dir)) p2 = M.projects[i].id;
+                if (STILL_WAITING(!p2, at, 10)) break;
+                ui_new_thread(p2, false);
+                ui_thread *d = model_draft(p2, false);
+                if (!d) break;
+                yc_snprintf(ui_draft(d), UI_DRAFT_CAP, "slow: kept when its project is removed");
+                ui_send_draft(d, NULL);
+                ui_cmd(CMD_PROJECT_ICON, p2, 0, "=\xe5\x89\x8d\xe7\xab\xaf", NULL, 0, 0);   /* its tile named (two characters) */
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {
+                for (int i = 0; i < M.nthreads && !th; i++) if (M.threads[i]->project == p2 && M.threads[i]->id > 0) th = M.threads[i]->id;
+                ui_project *pp = model_project(p2);
+                if (STILL_WAITING(!th || !w || w->status != TH_RUNNING || !pp || !pp->label, at, 20)) break;
+                named = !strcmp(pp->label, "\xe5\x89\x8d\xe7\xab\xaf");
+                ui_pref_set(PREF_DOCK_IDE, 2);   /* the bottom Dock */
+                ui_pref_set(PREF_DOCK_TILES, looks);
+                cui_rect st = cui_get_rect(ui, cui_make_id(ui, "status"));
+                hx = st.x + st.w / 2; hy = st.y + st.h / 2;
+                cui_input_mouse_move(ui, hx, hy);
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {
+                cui_input_mouse_move(ui, hx, hy);
+                int tiles_n; float dock_w; bool handle;
+                bool o = ui_dock_test_bottom(&tiles_n, &dock_w, &handle);
+                if (STILL_WAITING(!o, at, 10)) break;
+                if (yc_now() - at < 1.0) break;
+                static const char *const names[] = { "dock-running-solid", "dock-running-plain", "dock-running-gradient" };
+                shot(names[looks]);
+                phase = 4; break;
+            }
+            if (phase == 4) {
+                if (S.shot_pending) break;
+                if (++looks < 3) { ui_pref_set(PREF_DOCK_TILES, looks); at = yc_now() - 0.5; phase = 3; break; }
+                cui_input_mouse_move(ui, hx, hy - 400);
+                ui_pref_set(PREF_DOCK_TILES, 0);
+                ui_pref_set(PREF_DOCK_IDE, 0);
+                ui_cmd(CMD_REMOVE_PROJECT, p2, 0, NULL, NULL, 0, 0);   /* while its thread runs */
+                at = yc_now(); phase = 5; break;
+            }
+            if (phase == 5) {
+                if (STILL_WAITING(model_project(p2) || model_thread(th), at, 10)) break;
+                gone = 1;
+                ui_cmd(CMD_ADD_PROJECT, 0, 0, dir, NULL, 0, 0);
+                at = yc_now(); phase = 6; break;
+            }
+            if (phase == 6) {
+                ui_project *pp = model_project(p2);
+                if (STILL_WAITING(!pp || !model_thread(th), at, 10)) break;
+                back = 1;
+                kept = model_thread(th)->project == p2;
+                named = named && pp->label && !strcmp(pp->label, "\xe5\x89\x8d\xe7\xab\xaf");
+                phase = 7; break;
+            }
+            fprintf(stderr, "selftest: projaside gone=%d back=%d kept=%d named=%d\n", gone, back, kept, named);
+            ui_cmd(CMD_REMOVE_PROJECT, p2, 0, NULL, NULL, 0, 0);
+            clear_env("YCODE_SELFTEST_PROJASIDE");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_DIALOG") && yc_now() - S.step_t > 1.5) {   /* a confirmation dialog's look (shot dialog) */
             static int phase;
             ui_project *pr = model_current_project();

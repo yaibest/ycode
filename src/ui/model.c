@@ -1554,6 +1554,7 @@ void model_apply(yc_msg *m) {
         }
         yc_replace(&p->name, m->s1);
         yc_replace(&p->path, m->s2);
+        yc_replace(&p->label, m->s3);
         p->root = m->i1;
         p->bot = m->i2;
         if (p->order != m->i3) {   /* its place (batch 14 D1): the list kept in the projects' order, then their ids' */
@@ -1615,7 +1616,7 @@ void model_apply(yc_msg *m) {
     case EV_PROJECT_GONE:
         for (int i = 0; i < M.nprojects; i++)
             if (M.projects[i].id == m->project) {
-                free(M.projects[i].name); free(M.projects[i].path); free(M.projects[i].sum_list);
+                free(M.projects[i].name); free(M.projects[i].path); free(M.projects[i].sum_list); free(M.projects[i].label);
                 memmove(&M.projects[i], &M.projects[i + 1], sizeof(ui_project) * (size_t)(M.nprojects - i - 1));
                 M.nprojects--;
                 break;

@@ -131,6 +131,11 @@ static int find_tab(int kind, int64_t thread, int64_t root, const char *path) {
     return -1;
 }
 
+/* a Markdown file's tab starts as the setting says (12-10); the others (a CSV's table) as source */
+static int first_mode(int kind, const char *path) {
+    return kind == TAB_FILE && ui_file_markdown(path) ? ui_pref(PREF_MD_MODE) : FILE_MODE_SOURCE;
+}
+
 static int add_tab(int kind, int64_t thread, int64_t root, const char *path, bool preview) {
     int pane = ui_pane_focused();
     /* a new preview replaces the focused pane's old one in its place */
@@ -140,6 +145,7 @@ static int add_tab(int kind, int64_t thread, int64_t root, const char *path, boo
                 free(M.tabs[i].path);
                 M.tabs[i] = (ui_tab){ kind, thread, root, path ? yc_strdup(path) : NULL, true };
                 M.tabs[i].pane = pane;
+                M.tabs[i].mode = first_mode(kind, path);
                 return i;
             }
     if (M.ntabs == MAX_TABS) { yc_replace(&M.toast_text, TR(tabs_too_many)); M.toast_tone = 2; return M.active_tab; }   /* B5: said, not silent */
@@ -148,6 +154,7 @@ static int add_tab(int kind, int64_t thread, int64_t root, const char *path, boo
     memmove(&M.tabs[at + 1], &M.tabs[at], sizeof *M.tabs * (size_t)(M.ntabs - at));
     M.tabs[at] = (ui_tab){ kind, thread, root, path ? yc_strdup(path) : NULL, preview };
     M.tabs[at].pane = pane;
+    M.tabs[at].mode = first_mode(kind, path);
     M.tabs[at].opened = yc_now();
     M.ntabs++;
     return at;

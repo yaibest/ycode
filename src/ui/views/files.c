@@ -645,6 +645,10 @@ static void image_preview(cui_ctx *ui, int64_t root, const char *rel) {
 
 static bool is_csv(const char *path) { return path && (ends_with(path, ".csv") || ends_with(path, ".tsv")); }
 
+bool ui_file_markdown(const char *path) {
+    return path && (ends_with(path, ".md") || ends_with(path, ".markdown") || ends_with(path, ".mdx"));
+}
+
 bool ui_file_previews(const char *path) {
     return path && (ends_with(path, ".md") || ends_with(path, ".markdown") || ends_with(path, ".mdx") || is_csv(path));
 }

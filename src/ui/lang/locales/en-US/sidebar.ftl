@@ -51,3 +51,7 @@ dock-picture-choose = Choose a picture…
 dock-picture-kinds = Pictures
 dock-picture-initials = Show its initials
 dock-picture-folder = Find a picture in its folder
+dock-label-set = Name the tile…
+dock-label-title = Name the tile
+dock-label-desc = Shown on the project's tile in place of its letters, up to 4 characters.
+dock-label-clear = Use its letters

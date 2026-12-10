@@ -88,8 +88,12 @@ static void tile_of(cui_ctx *ui, const ui_project *p, kit_tile *t, bool hovered,
     t->count = p->sum_waiting;
     t->color = ui_badge_color(p);
     t->look = ui_pref(PREF_DOCK_TILES);
-    if (t->look == KIT_TILE_SOLID) initials(p->name, t->initials);   /* (as it always was) */
-    else initials_apart(p, t->initials);
+    if (p->label && *p->label) yc_snprintf(t->initials, sizeof t->initials, "%s", p->label);   /* the person's name for it (12-10) */
+    else if (t->look == KIT_TILE_SOLID) initials(p->name, t->initials);   /* (as it always was) */
+    else {
+        initials_apart(p, t->initials);
+        if (t->look == KIT_TILE_GRADIENT) for (char *c = t->initials; *c; c++) *c = (char)toupper((unsigned char)*c);   /* (12-10: capitals, as solid's) */
+    }
     const ui_project *cur = model_current_project();
     t->active = cur && cur->id == p->id;
     t->hovered = hovered;
@@ -101,9 +105,15 @@ static void tile_of(cui_ctx *ui, const ui_project *p, kit_tile *t, bool hovered,
     kit_tile_prepare(ui, t);
 }
 
-/* where a click on it goes: its thread waiting longest for the person (the summary's first "w" line), else as its row */
+/* where a click on it goes: (not in the thread page) its first thread to accept; its thread waiting longest for the person
+ * (the summary's first "w" line); else as its row (ui_open_project) */
 void ui_dock_open(int64_t project) {
     const ui_project *p = model_project(project);
+    if (!ui_lay()->thread_page) {   /* (12-10: one to accept first of all, then one waiting; the thread page as it was) */
+        int64_t th = ui_project_focus(project);
+        const ui_thread *t = model_thread(th);
+        if (t && t->review.turn > 0 && !ui_thread_busy(t)) { ui_select_thread(th); return; }
+    }
     if (p && p->sum_list) {
         long long th = 0;
         char kind = 0;
@@ -127,6 +137,27 @@ static void summary_line(const ui_project *p, char *out, size_t cap) {
         if (n >= cap) break;
     }
     if (!out[0]) yc_snprintf(out, cap, "%s", TR(dock_nothing));
+}
+
+/* a tile's menu (right click, the rail's and the bottom Dock's): a thread, its picture or name, removed from the list.
+ * True when an item was picked (the bottom Dock then goes) */
+static bool tile_menu(cui_ctx *ui, const ui_project *mp) {
+    bool picked = false;
+    if (kit_menu_item(ui, TR(cmd_new_thread), .icon = CUI_ICON_PLUS)) { ui_new_thread(mp->id, false); picked = true; }
+    kit_menu_separator(ui);
+    if (kit_menu_item(ui, TR(dock_label_set), .icon = CUI_ICON_PENCIL)) { ui_start_tile_label(mp->id); picked = true; }   /* 12-10: its name */
+    if (kit_menu_item(ui, TR(dock_picture_choose), .icon = CUI_ICON_IMAGE)) {   /* D6: its picture */
+        char path[4096];
+        if (cui_app_file_dialog(NULL, &(cui_file_dialog_opts){ .kind = CUI_FILE_OPEN, .title = TR(dock_picture_choose),
+                                                               .filter_name = TR(dock_picture_kinds), .filter = "png;jpg;jpeg;gif;bmp;webp" }, path, sizeof path))
+            ui_cmd(CMD_PROJECT_ICON, mp->id, 0, path, NULL, 0, 0);
+        picked = true;
+    }
+    if (kit_menu_item(ui, TR(dock_picture_initials), .icon = CUI_ICON_TYPE)) { ui_cmd(CMD_PROJECT_ICON, mp->id, 0, "-", NULL, 0, 0); picked = true; }
+    if (kit_menu_item(ui, TR(dock_picture_folder), .icon = CUI_ICON_FOLDER_OPEN)) { ui_cmd(CMD_PROJECT_ICON, mp->id, 0, NULL, NULL, 0, 0); picked = true; }
+    kit_menu_separator(ui);
+    if (kit_menu_item(ui, TR(sidebar_remove_project), .icon = CUI_ICON_X, .danger = true)) { ui_confirm_remove_project(mp->id); picked = true; }
+    return picked;
 }
 
 /* the hover card: the project's name, what its threads are at, the ones waiting or failed (a click goes there) */
@@ -268,19 +299,7 @@ void ui_dock_rail(cui_ctx *ui) {
                 if (r.pressed && hot >= 0 && !R.held) { R.held = true; R.press_at = hot; R.press_y = m.y; }
                 if (r.clicked && !R.dragging && !R.dropped && hot >= 0) ui_dock_open(list[hot]->id);
                 if (hot >= 0 && cui_mouse_clicked(ui, CUI_MOUSE_RIGHT)) R.menu_for = list[hot]->id;
-                kit_context_menu(ui, "dock-rail-menu") {
-                    const ui_project *mp = model_project(R.menu_for);
-                    if (mp && kit_menu_item(ui, TR(cmd_new_thread), .icon = CUI_ICON_PLUS)) ui_new_thread(mp->id, false);
-                    if (mp && kit_menu_item(ui, TR(dock_picture_choose), .icon = CUI_ICON_IMAGE)) {   /* D6: its picture */
-                        char path[4096];
-                        if (cui_app_file_dialog(NULL, &(cui_file_dialog_opts){ .kind = CUI_FILE_OPEN, .title = TR(dock_picture_choose),
-                                                                               .filter_name = TR(dock_picture_kinds), .filter = "png;jpg;jpeg;gif;bmp;webp" }, path, sizeof path))
-                            ui_cmd(CMD_PROJECT_ICON, mp->id, 0, path, NULL, 0, 0);
-                    }
-                    if (mp && kit_menu_item(ui, TR(dock_picture_initials), .icon = CUI_ICON_TYPE)) ui_cmd(CMD_PROJECT_ICON, mp->id, 0, "-", NULL, 0, 0);
-                    if (mp && kit_menu_item(ui, TR(dock_picture_folder), .icon = CUI_ICON_FOLDER_OPEN)) ui_cmd(CMD_PROJECT_ICON, mp->id, 0, NULL, NULL, 0, 0);
-                    if (mp && kit_menu_item(ui, TR(sidebar_remove_project), .icon = CUI_ICON_TRASH_2, .danger = true)) ui_confirm_remove_project(mp->id);
-                }
+                kit_context_menu(ui, "dock-rail-menu") { const ui_project *mp = model_project(R.menu_for); if (mp) tile_menu(ui, mp); }
                 if (hot >= 0) cui_set_cursor(ui, R.dragging ? CUI_CURSOR_MOVE : CUI_CURSOR_HAND);
                 /* the hover card: after resting on a tile; from one to the next at once while it is open */
                 int64_t hid = hot >= 0 ? list[hot]->id : 0;
@@ -312,7 +331,7 @@ bool ui_dock_test_card(void) { return R.card_seen; }
 
 #define HANDLE_DWELL 0.12      /* resting on the handle this long opens it (crossing the bar does not) */
 #define HANDLE_FAST 0.6f       /* points a millisecond: faster than this over the handle, crossing it */
-#define HANDLE_DOTS 16         /* a dot a project, the ones with something going on first; past it "+N" */
+#define HANDLE_DOTS 16         /* a dot a project, in the Dock's order (the Nth dot is the Nth tile); past it "+N" */
 #define HANDLE_DOTS_NARROW 6   /* a status bar narrower than 600 */
 #define HANDLE_H 20.0f
 #define DOCK_GROW 28.0f       /* room above the Dock for a tile growing (40 x 1.6 = 64, 24 more, and its ring) */
@@ -337,7 +356,12 @@ static struct {
     bool card_seen;            /* self test: its card open, as its build saw it */
 } B;
 
-typedef struct { cui_rect r; int n, more; int state[HANDLE_DOTS]; bool lit; float fade, ping; } handle_paint;
+typedef struct { cui_rect r; int n, more, more_state; int state[HANDLE_DOTS]; bool lit; float fade, ping; } handle_paint;
+
+static yc_color dot_color(const yc_palette *p, int st) {
+    return st == TILE_WAITING ? p->warning : st == TILE_ERROR ? p->error : st == TILE_REVIEW ? p->git[YC_GIT_ADDED]
+         : st == TILE_RUNNING || st == TILE_UNSEEN ? p->accent : p->text_dim;
+}
 
 static void paint_handle(cui_ctx *ui, cui_rect window, void *user) {
     (void)window;
@@ -354,9 +378,7 @@ static void paint_handle(cui_ctx *ui, cui_rect window, void *user) {
     }
     float x = h->r.x + 10, cy = h->r.y + h->r.h / 2;
     for (int i = 0; i < h->n; i++) {
-        yc_color col = h->state[i] == TILE_WAITING ? p->warning : h->state[i] == TILE_ERROR ? p->error : h->state[i] == TILE_REVIEW ? p->git[YC_GIT_ADDED]
-                     : h->state[i] == TILE_RUNNING || h->state[i] == TILE_UNSEEN ? p->accent : p->text_dim;
-        cui_color c = ui_c(col);
+        cui_color c = ui_c(dot_color(p, h->state[i]));
         c.a = (uint8_t)(c.a * h->fade * (h->state[i] == TILE_IDLE ? 0.55f : 1));
         cui_draw_circle(ui, (cui_vec2){ x + 2.5f, cy }, 2.5f, c);
         x += 9;
@@ -364,7 +386,7 @@ static void paint_handle(cui_ctx *ui, cui_rect window, void *user) {
     if (h->more) {
         char n[16];
         yc_snprintf(n, sizeof n, "+%d", h->more);
-        cui_color c = ui_c(p->text_dim);
+        cui_color c = ui_c(dot_color(p, h->more_state));   /* (colored as the most pressing of the ones it stands for) */
         c.a = (uint8_t)(c.a * h->fade);
         cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ x + 2, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, h->r.y, h->r.h) }, c, n, -1);
     }
@@ -376,19 +398,20 @@ void ui_dock_bottom(cui_ctx *ui, cui_rect bar) {
     bool on = ui_dock_mode(ui) == UI_DOCK_BOTTOM;
     float fade = kit_fold_progress(ui, "dock-handle", on);   /* (comes in as the rail goes, in auto) */
     if (fade <= 0.002f || bar.w <= 0) { if (!on) cui_popover_close(ui, "dock-bottom"); return; }
-    /* its dots: the projects with something going on first, then the rest, in their order */
+    /* its dots: the projects in the Dock's order, so a dot sits where its tile will (12-10: sorting the busy ones first
+     * put their dots under other tiles) */
     const ui_project *list[UI_DOCK_PROJECTS];
     int n = 0, waiting = 0;
     for (int i = 0; i < M.nprojects && n < UI_DOCK_PROJECTS; i++) if (docked(&M.projects[i])) { list[n++] = &M.projects[i]; waiting += M.projects[i].sum_waiting; }
     handle_paint h;
     memset(&h, 0, sizeof h);
     int most = bar.w < 600 ? HANDLE_DOTS_NARROW : HANDLE_DOTS;
-    for (int pass = 0; pass < 2; pass++)
-        for (int i = 0; i < n && h.n < most; i++) {
-            const ui_project *p = list[i];
-            int st = tile_state(p->sum_running, p->sum_waiting, p->sum_review, p->sum_error, p->sum_unseen);
-            if ((pass == 0) == (st != TILE_IDLE)) h.state[h.n++] = st;
-        }
+    for (int i = 0; i < n; i++) {
+        const ui_project *p = list[i];
+        int st = tile_state(p->sum_running, p->sum_waiting, p->sum_review, p->sum_error, p->sum_unseen);
+        if (h.n < most) h.state[h.n++] = st;
+        else if (st > h.more_state) h.more_state = st;   /* (TILE_* rise with how pressing they are) */
+    }
     h.more = n - h.n;
     float w = 20 + h.n * 9 + (h.more ? 26 : 0);
     h.r = (cui_rect){ roundf(bar.x + (bar.w - w) / 2), roundf(bar.y + (bar.h - HANDLE_H) / 2), w, HANDLE_H };
@@ -437,6 +460,7 @@ void ui_dock_bottom(cui_ctx *ui, cui_rect bar) {
             cui_push_id_int(ui, (int)list[i]->id);
             if (kit_dock_tile(ui, &t, NULL)) { ui_dock_open(list[i]->id); shut = true; }   /* (no tooltip: the card names it) */
             if (cui_last_hovered(ui)) { hid = list[i]->id; hr = cui_last_rect(ui); }
+            kit_context_menu(ui, "tile-menu") { if (tile_menu(ui, list[i])) shut = true; }   /* (12-10: as the rail's) */
             cui_pop_id(ui);
             B.tiles++;
         }

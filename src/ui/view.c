@@ -92,13 +92,13 @@ static void notify_answer(const char *id, int action) {
     if (sscanf(id, "ask-%lld-%d", &th, &seq) == 2) {
         ui_thread *t = model_thread(th);
         if (!t) return;
-        if (action == YC_NOTIFY_OPEN || t->ask_seq != seq) { ui_select_thread(t->id); return; }   /* opened, or answered meanwhile */
+        if (action == YC_NOTIFY_OPEN || t->ask_seq != seq) { ui_go_to_thread(t->id); return; }   /* opened, or answered meanwhile: its project, it */
         ui_ask_option o[UI_ASK_OPTIONS];
         int n = ui_ask_options(t, o, UI_ASK_OPTIONS);
         for (int k = 0; k < n; k++)
             if (o[k].role == (action == YC_NOTIFY_ALLOW ? UI_ASK_ALLOW : UI_ASK_REJECT)) { ui_ask_answer(t, o[k].id); return; }
-    } else if (sscanf(id, "end-%lld", &th) == 1 && model_thread(th)) ui_select_thread(th);
-    else if (sscanf(id, "term-%lld-%d", &th, &seq) == 2) { ui_term_show(true); term_focus(th, seq); }   /* (shown when its folder's) */
+    } else if (sscanf(id, "end-%lld", &th) == 1 && model_thread(th)) ui_go_to_thread(th);   /* 12-10: its project switched to */
+    else if (sscanf(id, "term-%lld-%d", &th, &seq) == 2) { ui_go_to_root(th); ui_term_show(true); term_focus(th, seq); }   /* its folder's project first */
 }
 
 static void notifications(cui_ctx *ui) {

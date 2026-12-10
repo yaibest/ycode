@@ -26,6 +26,10 @@ static void on_project(void *u, const yc_project_row *r) {
 }
 static int seen_turn_of;
 static void on_thread_seen(void *u, const yc_thread_row *r) { (void)u; if (r->id == 4) seen_turn_of = r->seen_turn; }
+static int64_t aside_project;
+static int aside_threads;   /* threads loaded of aside_project */
+static void on_thread_aside(void *u, const yc_thread_row *r) { (void)u; if (r->project == aside_project) aside_threads++; }
+static void on_project_none(void *u, const yc_project_row *r) { (void)u; (void)r; }
 static void on_thread(void *u, const yc_thread_row *r) {
     seen *s = u;
     if (s->n == 8) return;
@@ -169,6 +173,29 @@ void test_store(void) {
         while (yc_store_purge_step() && steps < 100) steps++;
         int64_t p2 = yc_store_add_project("next", "/tmp/ycode-unit-next-project");
         CHECK(p1 > 0 && p2 == p1 + 1);
+    }
+    {   /* 12-10: a project removed from the list keeps its threads: not loaded while set aside, nor purged; its folder added
+         * again brings it back with them (loaded alone, too). Deleted (a bot's): its threads with it */
+        int64_t pa = yc_store_add_project("aside", "/tmp/ycode-unit-aside");
+        int64_t ta = yc_store_add_thread(pa, "kept", "mock");
+        yc_store_add_thread(pa, "kept too", "mock");
+        aside_project = pa;
+        yc_store_set_aside_project(pa);
+        while (yc_store_purge_step()) {}
+        aside_threads = 0;
+        yc_store_load(&(yc_store_load_cb){ on_project_none, on_thread_aside }, NULL);
+        CHECK(aside_threads == 0);
+        CHECK(yc_store_take_back_project("/tmp/ycode-unit-nothing") == 0);
+        CHECK(yc_store_take_back_project("/tmp/ycode-unit-aside") == pa);
+        aside_threads = 0;
+        yc_store_load_project(pa, &(yc_store_load_cb){ on_project_none, on_thread_aside }, NULL);
+        CHECK(aside_threads == 2);
+        yc_store_delete_project(pa);
+        while (yc_store_purge_step()) {}
+        aside_threads = 0;
+        yc_store_load(&(yc_store_load_cb){ on_project_none, on_thread_aside }, NULL);
+        CHECK(aside_threads == 0 && ta > 0);
+        CHECK(yc_store_take_back_project("/tmp/ycode-unit-aside") == 0);   /* (purged with its threads) */
     }
     /* F3: the search. The old items once backfilled (not before), any script; a new one at once; one written over: its new
      * words, not its old; a query under 3 characters finds nothing; a tool's text is not searched */

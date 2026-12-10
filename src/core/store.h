@@ -77,6 +77,7 @@ bool yc_store_open(const char *path);
 int yc_store_newer(void);   /* after a failed yc_store_open: the schema of a database a newer build made (left alone), 0 none */
 void yc_store_close(void);
 void yc_store_load(const yc_store_load_cb *cb, void *u);   /* projects (in their order) and threads, not their items */
+void yc_store_load_project(int64_t project, const yc_store_load_cb *cb, void *u);   /* 0: as yc_store_load; else that one and its threads */
 void yc_store_thread_seen(int64_t id, int turn);            /* batch 14 D1: the last turn the person saw */
 void yc_store_project_order(const int64_t *ids, int n);     /* the projects' order: these, first to last (one transaction) */
 void yc_store_project_icon(int64_t id, const char *icon);   /* D6: NULL found in its folder, "-" its initials, else a file in icons/ */
@@ -142,6 +143,8 @@ char *yc_store_bot_json(int64_t bot, size_t *n);       /* RK_BOT, any thread: {a
 
 int64_t yc_store_add_project(const char *name, const char *path);
 void yc_store_delete_project(int64_t id);
+void yc_store_set_aside_project(int64_t id);            /* removed from the list, its threads kept (deleted = 2) */
+int64_t yc_store_take_back_project(const char *path);   /* that folder's set-aside project shown again: its id, 0 none */
 void yc_store_rename_project(int64_t id, const char *name);
 bool yc_store_project_path_taken(const char *path);   /* a project's row (a deleted one too) has this path */
 bool yc_store_move_project(int64_t id, const char *path);   /* its folder; false when another project has that path */

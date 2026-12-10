@@ -5,7 +5,7 @@ dialog-trust-title = Trust this folder?
 dialog-trust-desc = Agents you run here can read and change its files and run commands. They may also start hooks and MCP servers configured inside the folder without asking. Add it only if you trust its contents.
 dialog-trust-ok = Trust and add
 dialog-remove-project-title = Remove project?
-dialog-remove-project-desc = Its threads are deleted from YCode. Files in the folder are not touched.
+dialog-remove-project-desc = It leaves the list; its threads are kept and come back when the folder is added again. Files in the folder are not touched.
 dialog-trash-title = Move this file to the { $platform ->
     [windows] Recycle Bin
    *[other] Trash

@@ -243,6 +243,7 @@ enum { ICON_SIDEBAR, ICON_SIDEBAR_CLOSED, ICON_PLUS, ICON_REFRESH, ICON_ADD_FILE
 bool ui_icon_button(cui_ctx *ui, const char *id, int icon, float size, const char *tip);
 bool ui_double_click(cui_ctx *ui, const char *what);   /* this click is the second on `what` within 0.35 s */
 bool ui_file_previews(const char *path);          /* files.c: Markdown, shown as source, split or preview */
+bool ui_file_markdown(const char *path);          /* files.c: a Markdown file (its tab starts as PREF_MD_MODE says) */
 bool ui_icon_toggle(cui_ctx *ui, const char *id, int icon, float size, const char *tip, bool on);   /* on: pressed, in selected_inactive */
 
 /* ---- tabs (tabs.c) ---- */
@@ -377,7 +378,10 @@ void ui_new_thread_in(int64_t project, const char *worktree_path);   /* the draf
 void ui_show_draft(int64_t project);
 void ui_session_follow(void);                              /* session.c: the window to the selection's root now */
 ui_thread *ui_shown_thread(void);
-void ui_open_project(int64_t project);                     /* its first thread running, else its blank page */
+void ui_open_project(int64_t project);                     /* ui_project_focus's thread, else its blank page */
+void ui_go_to_thread(int64_t thread);                     /* actions.c: its project current, it focused, the window in front (a notification) */
+void ui_go_to_root(int64_t root);                         /* actions.c: a folder's project (or a thread on it) current, the window in front */
+int64_t ui_project_focus(int64_t project);                /* actions.c: a switch to it goes to: its first to accept, else running (C: running); 0 none */
 void ui_thread_list_test_open_project(int64_t project);    /* self test: the project's header as clicked */                          /* the selected thread, else the draft shown */
 void ui_send_draft(ui_thread *d, const char *files_json);   /* the composer's send for a draft */
 void ui_compact(ui_thread *t);
@@ -527,6 +531,7 @@ void ui_toggle_terminal(int64_t root);
 void ui_confirm_remove_project(int64_t project);
 void ui_confirm_revert(ui_thread *t, int turn);   /* back to just after `turn` */
 void ui_start_rename(ui_thread *t);
+void ui_start_tile_label(int64_t project);   /* actions.c: a Dock tile named (12-10) */
 void ui_dialogs(cui_ctx *ui);                    /* the dialogs, once per frame */
 
 /* ---- parts ---- */

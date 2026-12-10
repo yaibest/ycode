@@ -114,7 +114,7 @@ typedef struct kit_tile {
     int count;                 /* TILE_WAITING: the number on its badge */
     int color;                 /* its badge color, 0..YC_BADGE_COLORS-1 */
     int look;                  /* KIT_TILE_SOLID, _PLAIN, _GRADIENT (PREF_DOCK_TILES) */
-    char initials[8];
+    char initials[20];         /* its letters, or the person's name for it (up to YC_TILE_LABEL characters) */
     bool active, hovered;
     bool sideways;             /* bounces to the right (the rail), else up */
     float press;               /* 0..1: pressed, a little smaller */
