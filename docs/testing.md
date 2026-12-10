@@ -147,6 +147,7 @@ core 的车道（`RK_STATS`）：GIT 车道排队 p95 512 ms，第一次最长 1
 - 第 14 批其余的自测（都在第 21 组）：`PROJSUM`（项目汇总、看过、挪项目、底部 Dock 的把手恰好扩散一次；要第二个项目文件夹，值是它的路径）、`TILES`（图块每种状态的截图，深浅两套；换状态时在播；关掉动画后不要帧：`kit_tile_test`）、`LAYOUTBENCH`（工作台，1400x900、900x700）、`DOCK`（值是放 60 个项目文件夹的目录：rail、悬停卡片、真的拖动排序、底部 Dock、自动模式、项目图片；1100x600、900x700）。注意：隐藏的测试窗口一秒只画十来帧，`kit_fold_progress` 这类按帧走的动画要更久才到头，等它的检查用 `STILL_WAITING`，不要按固定时间。
 - 第 14 批收尾的全量（2026-12-09）：348 过、2 败，都是第 24 组的 WTROW（已知）。
 - 回复翻译的全量（2026-12-09）：350 过、2 败（第 10 组 socket 的 RESTARTCHAIN `expired=0`、第 24 组 bot home），`ONLY=10,24` 重跑 93 项全过，负载下偶发。
+- Dock 和项目切换这批的全量（2026-12-10，`adbcd2b`：移除项目保留会话、切项目聚焦待验收 / 运行中、图块命名和运行动画、点通知切项目、Markdown 打开方式）：355 过、8 败（DOCK 的底部悬停卡片 ×2 `card=0`、AGENTMARK 没跑到场景却报 passed、PARKFULL、ENVTIMEOUT、STEER 的 codex、TERMATTACH `replayed=0`、socket 的 core 被杀后续跑）；`ONLY=4,5,8,9,11,13,15` 重跑 85 项全过，负载下偶发。
 - 数字（2026-12-09）：Dock 打开、61 个图块，构建一帧最长：Release 0.106 ms（无图）、0.224 ms（有图）；Debug+ASan 0.37–0.9 ms。预算 0.3 ms 按 Release 算。
 
 ## 在 Windows 上跑（102windev，2026-12-01，第 7 批线 C）
