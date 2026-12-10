@@ -57,6 +57,9 @@ static const row_def ROWS[] = {
     { SET_PAGE_GENERAL, TR_settings_group_chat, TR_settings_density, TR_settings_density_desc, PREF_TOOL_DENSITY, CTL_SEGMENTED },
     { SET_PAGE_GENERAL, TR_settings_group_startup, TR_settings_tray_icon, TR_settings_tray_icon_desc, PREF_TRAY_ICON, CTL_SWITCH },
     { SET_PAGE_GENERAL, TR_settings_group_startup, TR_settings_login, TR_settings_login_desc, -1, CTL_LOGIN },
+    { SET_PAGE_GENERAL, TR_settings_group_updates, TR_settings_update_check, TR_settings_update_check_desc, PREF_UPDATE_CHECK, CTL_SWITCH },
+    { SET_PAGE_GENERAL, TR_settings_group_updates, TR_settings_update_auto, TR_settings_update_auto_desc, PREF_UPDATE_AUTO, CTL_SWITCH },
+    { SET_PAGE_GENERAL, TR_settings_group_updates, TR_settings_update_channel, TR_settings_update_channel_desc, PREF_UPDATE_CHANNEL, CTL_SEGMENTED },
     { SET_PAGE_AGENTS, TR_settings_group_translation, TR_settings_tr_agent, TR_settings_tr_agent_desc, PREF_TEXT_TR_AGENT, CTL_TRANSLATE },
     { SET_PAGE_AGENTS, TR_settings_group_translation, TR_settings_tr_model, TR_settings_tr_model_desc, PREF_TEXT_TR_MODEL, CTL_TRANSLATE },
     { SET_PAGE_AGENTS, TR_settings_group_translation, TR_settings_tr_effort, -1, PREF_TEXT_TR_EFFORT, CTL_TRANSLATE },
@@ -208,6 +211,10 @@ static int choice_labels(int pref, const char **out) {
     case PREF_WT_START:
         out[0] = TR(settings_wt_start_head);
         out[1] = TR(settings_wt_start_remote);
+        return 2;
+    case PREF_UPDATE_CHANNEL:
+        out[0] = TR(settings_update_stable);
+        out[1] = TR(settings_update_preview);
         return 2;
     case PREF_FOLLOWUP:
         out[0] = TR(settings_followup_queue);
@@ -1192,9 +1199,10 @@ static void about_page(cui_ctx *ui) {
             kit_toast(ui, TR(settings_version_copied), 0);
         }
     }
+    ui_update_about(ui);   /* views/update.c: where the update is, and its button */
     static const char *const parts[][2] = {
         { "CUI", "MIT" }, { "libuv", "MIT" }, { "yyjson", "MIT" }, { "SQLite", "Public Domain" },
-        { "libghostty-vt", "MIT" }, { "Wuffs", "Apache-2.0" }, { "Winc", "Apache-2.0" },
+        { "libghostty-vt", "MIT" }, { "Wuffs", "Apache-2.0" }, { "Monocypher", "BSD-2-Clause" }, { "Winc", "Apache-2.0" },
     };
     kit_section(ui, TR(settings_group_built_with)) {
         for (int i = 0; i < (int)(sizeof parts / sizeof parts[0]); i++) {

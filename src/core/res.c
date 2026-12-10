@@ -90,7 +90,8 @@ static const provider PROVIDERS[] = {
     { RK_QUOTA, YC_LANE_IO, false, NULL, yc_res_quota_now, WATCH_NONE, ID_NONE, 0 },
     /* translation.md TR4: a job's in memory, else the table's (agent/translate.c) */
     { RK_TRANSLATION, YC_LANE_DB, false, yc_res_translation, yc_res_translation_now, WATCH_NONE, ID_THREAD, 0 },
-    { RK_TRANSLATIONS, YC_LANE_DB, false, yc_res_translations, NULL, WATCH_NONE, ID_THREAD, 0 },        /* batch 13 (usage/quota.c): in memory; invalidated as answers come */   /* S6 (fs/themes.c: its own watch) */   /* a bot's automations and runs (bot/auto.c) */
+    { RK_TRANSLATIONS, YC_LANE_DB, false, yc_res_translations, NULL, WATCH_NONE, ID_THREAD, 0 },
+    { RK_UPDATE, YC_LANE_IO, false, NULL, yc_res_update_now, WATCH_NONE, ID_NONE, 0 },   /* update/update.c: in memory */        /* batch 13 (usage/quota.c): in memory; invalidated as answers come */   /* S6 (fs/themes.c: its own watch) */   /* a bot's automations and runs (bot/auto.c) */
 };
 
 /* how a key's id names its folder: ID_THREAD_FOLDER's (a thread's changes) with turn 0 are the working

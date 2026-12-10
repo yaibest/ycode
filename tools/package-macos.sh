@@ -1,6 +1,8 @@
 #!/bin/sh
 # Builds a Release YCode.app (build-release/dist/YCode.app: the executable inside is still ycode); with --dmg also the
-# disk image people install it from (build-release/ycode-<version>-macos-<arch>.dmg: the app and a link to /Applications).
+# disk image people install it from (build-release/ycode-<version>-macos-<arch>.dmg: the app and a link to /Applications);
+# with --zip the app alone, zipped (build-release/ycode-<version>-macos-<arch>.zip: what the in-app update downloads and
+# puts in place of the app; ditto keeps the signature). <version> is tools/version.sh's (0.3.0-beta.1 for a preview).
 #
 # Signs the app with this Mac's own "ycode dev" certificate when tools/make-dev-cert.sh made one (the same
 # signature every build, so macOS keeps the permissions given to the app), else ad hoc (the system forgets them
@@ -10,10 +12,12 @@
 #                                                  with --dmg, else the app.
 set -eu
 DMG=0
+ZIP=0
 for a in "$@"; do
     case $a in
         --dmg) DMG=1 ;;
-        *) echo "usage: $0 [--dmg]" >&2; exit 2 ;;
+        --zip) ZIP=1 ;;
+        *) echo "usage: $0 [--dmg] [--zip]" >&2; exit 2 ;;
     esac
 done
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -54,11 +58,20 @@ else
     fi
 fi
 echo "$APP"
-[ $DMG = 1 ] || exit 0
+VERSION=$("$ROOT/tools/version.sh")
+ARCH=$(lipo -archs "$APP/Contents/MacOS/ycode" | tr ' ' '-')
+zip_app() {   # the update's zip, of the app as it is now (stapled when it was notarized)
+    Z="$B/ycode-$VERSION-macos-$ARCH.zip"
+    rm -f "$Z"
+    ditto -c -k --keepParent "$APP" "$Z"
+    echo "$Z"
+}
+if [ $DMG = 0 ]; then
+    [ $ZIP = 0 ] || zip_app
+    exit 0
+fi
 
 # the disk image: a read-only, compressed (UDZO) HFS+ volume named YCode with the app and an Applications link
-VERSION=$(sed -n 's/^project(ycode VERSION \([0-9.]*\).*/\1/p' "$ROOT/CMakeLists.txt")
-ARCH=$(lipo -archs "$APP/Contents/MacOS/ycode" | tr ' ' '-')
 OUT="$B/ycode-$VERSION-macos-$ARCH.dmg"
 STAGE="$B/dmg"
 rm -rf "$STAGE" "$OUT"
@@ -86,7 +99,9 @@ if [ -n "${YCODE_SIGN_ID:-}" ]; then
     if [ -n "${YCODE_NOTARY_PROFILE:-}" ]; then
         notarize "$OUT"
         xcrun stapler staple "$OUT"   # the ticket covers the app inside too
+        xcrun stapler staple "$APP" || true   # (and the app's own copy, for the zip: the image's notarization made its ticket)
     fi
 fi
 hdiutil verify -quiet "$OUT"
 echo "$OUT"
+[ $ZIP = 0 ] || zip_app

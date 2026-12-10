@@ -55,7 +55,7 @@ if [ -z "$bad" ]; then echo "ok    no rename() that would not replace a file on 
 else echo "FAIL  rename() used (yc_rename replaces on Windows too)"; head -5 <<<"$bad"; keep_out $LINENO; fail=1; fi
 # T2: every self-test option (YCODE_SELFTEST_<NAME> in selftest.c) is run here, by its whole name or as sock's <scenario>;
 # the ones only for looking by hand are listed with why
-manual="SYNTAXES_MANY PIXEL SNAPONLY STARTFRAMES LAYOUTSHOTS MCP_REAL STICKY_Y REALDISPATCH REALBG REALBGAGENT REALPROBE REALG7 REALKEEP REALUSAGE REALMCPHTTP TERMDUMP"   # SYNTAXES_MANY: SYNTAXES with 70 files, for a small window's shot of the list; TERMDUMP: TERMATTACH prints the terminal when it gives up (debugging); REALDISPATCH: real agents dispatch a named role, costs turns (docs/testing.md); STICKY_Y: the tree scrolled that far for STICKY's shot (a long list looked at by hand); MCP_REAL: a real agent, costs a turn; PIXEL: tests/pixel (Winc's shots); SNAPONLY: a copied data folder's restore, looked at; STARTFRAMES: the first frames' shots; LAYOUTSHOTS: tools/shot-diff.sh's pictures (batch 14: the layout refactor compared byte for byte)
+manual="UPDATE SYNTAXES_MANY PIXEL SNAPONLY STARTFRAMES LAYOUTSHOTS MCP_REAL STICKY_Y REALDISPATCH REALBG REALBGAGENT REALPROBE REALG7 REALKEEP REALUSAGE REALMCPHTTP TERMDUMP"   # UPDATE: tools/test-update.sh runs it (a packaged app, group 28); SYNTAXES_MANY: SYNTAXES with 70 files, for a small window's shot of the list; TERMDUMP: TERMATTACH prints the terminal when it gives up (debugging); REALDISPATCH: real agents dispatch a named role, costs turns (docs/testing.md); STICKY_Y: the tree scrolled that far for STICKY's shot (a long list looked at by hand); MCP_REAL: a real agent, costs a turn; PIXEL: tests/pixel (Winc's shots); SNAPONLY: a copied data folder's restore, looked at; STARTFRAMES: the first frames' shots; LAYOUTSHOTS: tools/shot-diff.sh's pictures (batch 14: the layout refactor compared byte for byte)
 unrun=""
 for n in $(grep -oE 'YCODE_SELFTEST_[A-Z0-9_]+' "$ROOT/src/ui/test/selftest.c" | sort -u | sed 's/^YCODE_SELFTEST_//'); do
     grep -qE "^[^#]*YCODE_SELFTEST_$n\b|^sock \"[^\"]*\" $n " "$0" || [[ " $manual " == *" $n "* ]] || unrun="$unrun $n"
@@ -2427,3 +2427,12 @@ if grep -q "selftest: agentpick probed=1 codex=1 small_none=1 back=1 kept_agent=
    && grep -q "selftest: passed" <<<"$out" && grep -q "selftest: passed" <<<"$out2" && ! grep -q Sanitizer <<<"$out$out2"
 then echo "ok    the agents' catalog (probed) and the person's picks kept"
 else echo "FAIL  the agents' catalog and the person's picks"; grep "selftest: agentpick\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out$out2" | head -5; keep_out $LINENO; fail=1; fi
+
+#@ group 28
+# the in-app update end to end (tools/test-update.sh, YCODE_SELFTEST_UPDATE): a packaged app finds a newer version in a
+# manifest signed with a throwaway key on a local HTTPS server, downloads and checks it, and is replaced when its window
+# ends. macOS with build-release/dist/YCode.app (tools/package-macos.sh) and minisign only; skipped otherwise
+if [ "$(uname)" = Darwin ] && [ -d "$ROOT/build-release/dist/YCode.app" ] && command -v minisign >/dev/null; then
+    if upd=$("$ROOT/tools/test-update.sh" 2>&1); then echo "ok    in-app update (found, downloaded, checked, put in place)"
+    else echo "FAIL  in-app update (tools/test-update.sh)"; tail -5 <<<"$upd"; fail=1; fi
+else echo "skip  in-app update (needs macOS, build-release/dist/YCode.app and minisign)"; fi

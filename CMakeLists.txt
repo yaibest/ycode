@@ -1,5 +1,14 @@
 cmake_minimum_required(VERSION 3.16)
 project(ycode VERSION 0.2.0 LANGUAGES C)
+# a preview's suffix ("beta.1": 0.3.0-beta.1), "" for a release; tools/release.sh sets both, tools/version.sh reads them
+set(YCODE_PRERELEASE "")
+if(YCODE_PRERELEASE)
+    set(YCODE_VERSION_FULL "${PROJECT_VERSION}-${YCODE_PRERELEASE}")
+    set(YCODE_VERSION_PKG "${PROJECT_VERSION}~${YCODE_PRERELEASE}")
+else()
+    set(YCODE_VERSION_FULL "${PROJECT_VERSION}")
+    set(YCODE_VERSION_PKG "${PROJECT_VERSION}")
+endif()
 if(MSVC)
     add_compile_options(/utf-8)   # sources are UTF-8; without it MSVC reads them in the system's code page (GBK here)
 endif()
@@ -38,6 +47,15 @@ if(MSVC)
 else()
     target_compile_options(ycode_zstd PRIVATE -w)
 endif()
+# Monocypher (third_party/monocypher/README.ycode.md): Ed25519 and BLAKE2b, to check the update manifests' signatures
+add_library(ycode_monocypher STATIC third_party/monocypher/monocypher.c third_party/monocypher/monocypher-ed25519.c)
+target_include_directories(ycode_monocypher PUBLIC third_party/monocypher)
+set_target_properties(ycode_monocypher PROPERTIES C_STANDARD 99)
+if(MSVC)
+    target_compile_options(ycode_monocypher PRIVATE /w)
+else()
+    target_compile_options(ycode_monocypher PRIVATE -w)
+endif()
 
 add_library(ycode_sqlite STATIC third_party/sqlite/sqlite3.c)
 target_include_directories(ycode_sqlite PUBLIC third_party/sqlite)
@@ -47,7 +65,7 @@ target_compile_definitions(ycode_sqlite PRIVATE SQLITE_THREADSAFE=1 SQLITE_DEFAU
 # A layer includes only the layers below it: tools/check-deps.sh checks that (tests/run.sh runs it).
 
 # base: owned strings, buffers, paths, the data directory
-set(YC_BASE src/base/util.c src/base/cmdshim.c src/base/hist.c src/base/envfile.c src/base/pb.c src/base/sha256.c)
+set(YC_BASE src/base/util.c src/base/cmdshim.c src/base/hist.c src/base/envfile.c src/base/pb.c src/base/sha256.c src/base/version.c)
 # proto: the messages between the core and the UI, their queues, the client's link to a core
 set(YC_PROTO src/proto/msg.c src/proto/wire.c src/proto/items.c src/proto/route.c)
 # text, syntax: pure libraries (no threads, no files), used from any thread; the core needs some too
@@ -66,13 +84,13 @@ set(YC_MEDIA src/media/image.c src/media/pngwrite.c)
 set(YC_OS_CORE src/os/env.c src/os/proc.c src/os/trash_test.c)   # (daemon_*.c: both the core and the UI's link use it; perms_*.c: the core's probes, the UI's signature)
 set(YC_OS_UI src/os/sysfont_lang.c)
 if(WIN32)
-    list(APPEND YC_OS_CORE src/os/win32.c src/os/proc_win.c src/os/pty_win.c src/os/trash_win.c src/os/daemon_win.c src/os/perms_other.c src/os/copy_win.c src/os/memzone.c src/os/memzone_win.c)
+    list(APPEND YC_OS_CORE src/os/win32.c src/os/proc_win.c src/os/pty_win.c src/os/trash_win.c src/os/daemon_win.c src/os/selfupdate_win.c src/os/perms_other.c src/os/copy_win.c src/os/memzone.c src/os/memzone_win.c)
     list(APPEND YC_OS_UI src/os/wake_win.c src/os/sysfont_win.c src/os/filemap_win.c src/os/locale_win.c src/os/notify_other.c src/os/autostart_win.c src/os/menubar_other.c src/os/tray_win.c)
 elseif(APPLE)
-    list(APPEND YC_OS_CORE src/os/proc_posix.c src/os/pty_posix.c src/os/trash_mac.m src/os/daemon_posix.c src/os/perms_mac.c src/os/copy_posix.c src/os/memzone.c src/os/memzone_posix.c)
+    list(APPEND YC_OS_CORE src/os/proc_posix.c src/os/pty_posix.c src/os/trash_mac.m src/os/daemon_posix.c src/os/selfupdate_posix.c src/os/perms_mac.c src/os/copy_posix.c src/os/memzone.c src/os/memzone_posix.c)
     list(APPEND YC_OS_UI src/os/wake_mac.m src/os/sysfont_mac.c src/os/filemap_posix.c src/os/locale_mac.c src/os/notify_mac.m src/os/autostart_posix.c src/os/menubar_mac.m src/os/tray_mac.m)
 else()
-    list(APPEND YC_OS_CORE src/os/proc_posix.c src/os/pty_posix.c src/os/trash_posix.c src/os/daemon_posix.c src/os/perms_other.c src/os/copy_posix.c src/os/memzone.c src/os/memzone_posix.c)
+    list(APPEND YC_OS_CORE src/os/proc_posix.c src/os/pty_posix.c src/os/trash_posix.c src/os/daemon_posix.c src/os/selfupdate_posix.c src/os/perms_other.c src/os/copy_posix.c src/os/memzone.c src/os/memzone_posix.c)
     if(CUI_PLATFORM STREQUAL "x11" OR NOT CUI_PLATFORM OR CUI_PLATFORM STREQUAL "auto")
         list(APPEND YC_OS_UI src/os/wake_x11.c src/os/sysfont_fc.c src/os/filemap_posix.c src/os/locale_posix.c src/os/notify_other.c src/os/autostart_posix.c src/os/menubar_other.c src/os/tray_other.c)
         set(YCODE_X11_WAKE ON)
@@ -90,7 +108,8 @@ set(YC_CORE
     src/core/git/gitops.c src/core/git/gitrepos.c src/core/git/jobs.c src/core/git/worktree.c src/core/git/wtname.c src/core/git/history.c src/core/git/storage.c
     src/core/bot/bot.c src/core/bot/botfiles.c src/core/bot/auto.c src/core/bot/memlines.c src/core/bot/memory.c
     src/core/fs/files.c src/core/fs/watch.c src/core/fs/backup.c src/core/fs/themes.c src/core/fs/syntaxes.c src/core/fs/attach.c src/core/fs/search.c src/core/fs/format.c src/core/fs/formatters.c src/core/fs/checkers.c src/core/fs/refs.c src/core/fs/perms.c
-    src/core/term/termhost.c src/core/term/runconfig.c)
+    src/core/term/termhost.c src/core/term/runconfig.c
+    src/core/update/manifest.c src/core/update/update.c)
 # ui: the client, on the UI thread
 # the tray's icon (packaging/icons/tray), 36 x 36 RGBA, as C arrays: the resident process's menu bar item (ui/tray/tray.c)
 foreach(icon template color)
@@ -106,7 +125,7 @@ set(YC_UI
     src/ui/look/theme.c src/ui/look/themes_builtin.c src/ui/look/look.c src/ui/look/motion.c src/ui/look/icons.c src/ui/look/stroke.c src/ui/look/brandfill.c src/ui/look/brandicons_table.c
     src/ui/look/fileicons.c src/ui/look/filekinds_table.c src/ui/look/fonts.c src/ui/look/fontface.c src/ui/look/fontlist.c
     src/ui/look/textfit.c src/ui/look/syncolor.c src/ui/look/thumbs.c src/ui/look/pictures.c
-    src/ui/views/chrome.c src/ui/views/dock.c src/ui/views/sidebar.c src/ui/views/threadlist.c src/ui/views/bots.c src/ui/views/botmemory.c src/ui/views/botpage.c src/ui/views/history.c src/ui/views/storageview.c src/ui/views/usageview.c src/ui/views/roles.c src/ui/views/skillsview.c src/ui/views/mcpview.c src/ui/look/userthemes.c src/ui/look/usersyntax.c src/ui/views/threadpage.c src/ui/layout/presets.c src/ui/layout/split.c src/ui/layout/stack.c src/ui/layout/tree.c src/ui/views/tabs.c src/ui/views/panes.c src/ui/views/chat.c src/ui/views/translate.c src/ui/views/msgcard.c src/ui/views/msgcard_data.c
+    src/ui/views/chrome.c src/ui/views/dock.c src/ui/views/sidebar.c src/ui/views/threadlist.c src/ui/views/bots.c src/ui/views/botmemory.c src/ui/views/botpage.c src/ui/views/history.c src/ui/views/storageview.c src/ui/views/usageview.c src/ui/views/roles.c src/ui/views/skillsview.c src/ui/views/mcpview.c src/ui/look/userthemes.c src/ui/look/usersyntax.c src/ui/views/threadpage.c src/ui/layout/presets.c src/ui/layout/split.c src/ui/layout/stack.c src/ui/layout/tree.c src/ui/views/tabs.c src/ui/views/panes.c src/ui/views/chat.c src/ui/views/translate.c src/ui/views/update.c src/ui/views/msgcard.c src/ui/views/msgcard_data.c
     src/ui/views/codeblock.c src/ui/views/toolview.c src/ui/views/question.c src/ui/views/composer.c src/ui/views/files.c src/ui/views/gitview.c src/ui/views/annotate.c src/ui/views/importview.c
     src/ui/views/branches.c src/ui/views/searchview.c src/ui/views/picker.c src/ui/views/settingsview.c src/ui/views/providerview.c src/ui/views/permsview.c src/ui/views/diagram.c
     src/ui/editor/editor.c src/ui/editor/find.c src/ui/editor/fold.c src/ui/editor/park.c src/ui/editor/edmenu.c src/ui/editor/analysis.c src/ui/editor/complete.c src/ui/editor/suggest.c src/ui/editor/links.c src/ui/editor/typing.c src/ui/editor/blame.c src/ui/editor/docsync.c src/ui/editor/nav.c src/ui/editor/mdpreview.c
@@ -159,8 +178,8 @@ if(WIN32)
 endif()
 set_target_properties(ycode PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
 target_include_directories(ycode PRIVATE src third_party/wuffs third_party/cui/third_party)   # (stb_image_write: media/pngwrite.c)
-target_compile_definitions(ycode PRIVATE YCODE_VERSION_TEXT="${PROJECT_VERSION}")
-target_link_libraries(ycode PRIVATE cui::cui uv_a yyjson ycode_sqlite ycode_zstd ghostty_vt)
+target_compile_definitions(ycode PRIVATE YCODE_VERSION_TEXT="${YCODE_VERSION_FULL}")
+target_link_libraries(ycode PRIVATE cui::cui uv_a yyjson ycode_sqlite ycode_zstd ycode_monocypher ghostty_vt)
 if(APPLE)
     set_source_files_properties(src/os/tray_mac.m PROPERTIES COMPILE_FLAGS "-fobjc-arc")   # its menus built again and again: ARC frees them
     set_source_files_properties(src/os/menubar_mac.m PROPERTIES COMPILE_FLAGS "-fobjc-arc")   # (its menus built again too)
@@ -222,7 +241,7 @@ else()
 endif()
 add_executable(ycode_unit ${YCODE_UNIT_TESTS}
                ${YC_BASE} ${YC_PROTO} ${YC_TEXT_CORE} ${YC_TEXT_UI} ${YC_SYNTAX_CORE} ${YC_SYNTAX_UI} ${YC_MEDIA} ${YC_DIAGRAM}
-               src/core/store.c src/core/git/gitops.c src/core/fs/formatters.c src/core/fs/refs.c src/core/term/runconfig.c src/core/agent/import.c src/core/agent/tooldetail.c src/core/agent/handoff.c src/core/agent/textparse.c src/core/agent/roles_json.c src/core/agent/skillmd.c src/core/mcp/mcplib.c src/core/git/wtname.c src/core/bot/botfiles.c src/core/bot/memlines.c src/core/agent/modellist.c src/core/agent/modelmeta.c src/core/usage/uparse.c src/core/usage/udb.c src/core/usage/uquery.c src/core/usage/qparse.c src/core/usage/qsign.c $<$<NOT:$<BOOL:${WIN32}>>:src/os/autostart_posix.c> src/os/sysfont_lang.c src/ui/editor/docsync.c src/ui/res.c
+               src/core/store.c src/core/git/gitops.c src/core/fs/formatters.c src/core/fs/refs.c src/core/term/runconfig.c src/core/agent/import.c src/core/agent/tooldetail.c src/core/agent/handoff.c src/core/agent/textparse.c src/core/agent/roles_json.c src/core/agent/skillmd.c src/core/mcp/mcplib.c src/core/git/wtname.c src/core/bot/botfiles.c src/core/bot/memlines.c src/core/agent/modellist.c src/core/agent/modelmeta.c src/core/usage/uparse.c src/core/usage/udb.c src/core/usage/uquery.c src/core/usage/qparse.c src/core/usage/qsign.c src/core/update/manifest.c $<$<NOT:$<BOOL:${WIN32}>>:src/os/autostart_posix.c> src/os/sysfont_lang.c src/ui/editor/docsync.c src/ui/res.c
                src/ui/lang/tr.c src/ui/lang/tr_table.c src/ui/kit/tilefx.c
                ${YC_UNIT_OS}
                src/ui/look/fontface.c src/ui/look/theme.c src/ui/look/themes_builtin.c src/ui/look/stroke.c src/ui/look/icons.c src/ui/look/fileicons.c src/ui/look/brandfill.c src/ui/look/brandicons_table.c
@@ -230,7 +249,7 @@ add_executable(ycode_unit ${YCODE_UNIT_TESTS}
 set_target_properties(ycode_unit PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
 target_include_directories(ycode_unit PRIVATE src third_party/cui/third_party third_party/wuffs)
 target_compile_definitions(ycode_unit PRIVATE YCODE_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
-target_link_libraries(ycode_unit PRIVATE cui::cui uv_a yyjson ycode_sqlite ycode_zstd ghostty_vt)   # ghostty_vt: Wuffs (media/image.c)
+target_link_libraries(ycode_unit PRIVATE cui::cui uv_a yyjson ycode_sqlite ycode_zstd ycode_monocypher ghostty_vt)   # ghostty_vt: Wuffs (media/image.c)
 if(UNIX AND NOT APPLE)
     target_link_libraries(ycode_unit PRIVATE util)   # forkpty (test_pty)
 endif()

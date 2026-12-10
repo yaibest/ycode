@@ -23,6 +23,7 @@ static const char *const term_places[] = { "panel", "bottom" };
 static const char *const followups[] = { "queue", "steer" };
 static const char *const densities[] = { "all", "failed", "none" };
 static const char *const wt_starts[] = { "head", "remote" };
+static const char *const channels[] = { "stable", "preview" };
 
 static ui_pref_def defs[PREF_COUNT] = {   /* const but for init: the self tests' layout */
     [PREF_LANGUAGE] = { "ui.language", PREF_CHOICE, 0, 0, 2, languages },
@@ -70,6 +71,9 @@ static ui_pref_def defs[PREF_COUNT] = {   /* const but for init: the self tests'
     [PREF_TERM_TITLES] = { "terminal.programTitles", PREF_SWITCH, 1, 0, 1, NULL },
     [PREF_TERM_NOTIFY] = { "terminal.notifications", PREF_SWITCH, 1, 0, 1, NULL },
     [PREF_RUNNING_GLOW] = { "chat.runningGlow", PREF_SWITCH, 1, 0, 1, NULL },
+    [PREF_UPDATE_CHECK] = { "update.check", PREF_SWITCH, 1, 0, 1, NULL },          /* the core reads them (update/update.c) */
+    [PREF_UPDATE_AUTO] = { "update.autoDownload", PREF_SWITCH, 0, 0, 1, NULL },
+    [PREF_UPDATE_CHANNEL] = { "update.channel", PREF_CHOICE, 0, 0, 1, channels },   /* a preview build's default: preview (init) */
 };
 
 static struct {
@@ -91,6 +95,9 @@ static void init(void) {
     done = true;
     /* the self tests and the benchmarks were written for A; the thread page's own switch to C */
     if (getenv("YCODE_SELFTEST") || getenv("YCODE_BENCH")) defs[PREF_LAYOUT].dflt = LAYOUT_IDE;
+#ifdef YCODE_VERSION_TEXT
+    if (strchr(YCODE_VERSION_TEXT, '-')) defs[PREF_UPDATE_CHANNEL].dflt = 1;   /* a preview keeps getting previews (as the core does) */
+#endif
     for (int i = 0; i < PREF_COUNT; i++) { S.value[i] = defs[i].dflt; S.applied[i] = -1; }
 }
 

@@ -41,6 +41,8 @@ void test_search_spec(void);
 void test_proc(void);
 void test_pty(void);
 void test_store(void);
+void test_version(void);
+void test_update(void);
 void test_roles(void);
 void test_skills(void);
 void test_mcplib(void);

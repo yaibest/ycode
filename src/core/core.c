@@ -1869,6 +1869,7 @@ static void handle(yc_msg *m) {
     }
     case CMD_PROJECT_MOVE: move_project(m->project, (int64_t)m->ver); break;
     case CMD_TRANSLATE: yc_translate_cmd(m); break;
+    case CMD_UPDATE: yc_update_cmd(m->i1); break;
     case CMD_PROJECT_ICON: {   /* batch 14 D6: its picture chosen, its initials chosen, or found in its folder again */
         yc_project *p = yc_project_get(m->project);
         if (!p || (m->s1 && strcmp(m->s1, "-") && !yc_path_absolute(m->s1))) break;
@@ -2362,7 +2363,7 @@ static void core_main(void *arg) {
                                      * yc_home_dir's, never the captured one: that is still being written here) */
     yc_mcp_lib_load();   /* step 5: ycode's MCP library */
     char *db = yc_printf("%s/state.sqlite", CORE.data_dir);
-    if (!yc_store_open(db)) yc_toast(YC_T("core-db-failed"), 2);
+    if (!yc_store_open(db)) yc_toast(yc_store_newer() ? YC_T("core-db-newer") : YC_T("core-db-failed"), 2);
     yc_agent_opts_load();
     yc_catalog_load();
 
@@ -2379,6 +2380,7 @@ static void core_main(void *arg) {
     for (yc_thread *t = CORE.threads; t; t = t->next) if (!t->parent) yc_prune_children(t->id);
     yc_attach_sweep();
     yc_provider_sweep();
+    yc_update_start();   /* the in-app update: its first check a minute from now */
     yc_meta_start();   /* models.dev's table from the cache (and a fetch when there is none or it is a week old) */
     yc_usage_start();  /* batch 13: the usage statistics' index, a first look a little later */
     yc_quota_start();  /* batch 13: the quotas' last answers, a timer for the ones shown */
@@ -2390,6 +2392,7 @@ static void core_main(void *arg) {
     uv_run(&CORE.loop, UV_RUN_DEFAULT);   /* agents and shells finish exiting */
     free(ENV.cache);   /* (its thread joined: at quitting, or when it answered) */
     ENV.cache = NULL;
+    yc_update_at_exit();   /* a downloaded update put in place (by a process of its own) now that the core is done */
     yc_store_close();
     yc_settings_free();
     yc_autos_free();

@@ -23,6 +23,8 @@ PARTS = [
     ("stb_truetype, stb_image, stb_image_write, stb_rect_pack", "used by CUI", ["@stb"]),
     ("libuv", "event loop, processes, pipes", ["third_party/libuv/LICENSE", "third_party/libuv/LICENSE-extra"]),
     ("yyjson", "JSON", ["third_party/yyjson/LICENSE"]),
+    ("Monocypher", "Ed25519 and BLAKE2b, to check update signatures; used under the BSD-2-Clause license of its dual license",
+     ["third_party/monocypher/LICENCE.md"]),
     ("Zstandard (zstd)", "decompression only, for Codex's compressed session files; used under the BSD license of its dual license",
      ["third_party/zstd/LICENSE"]),
     ("SQLite", "database", ["@sqlite"]),

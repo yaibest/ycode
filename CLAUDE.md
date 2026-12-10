@@ -39,6 +39,7 @@
 | 终端 VT 解析 | libghostty-vt（必须 `-Dsimd=false`，否则引入 C++） |
 | 图片解码 | `libghostty-vt.a` 里的 Wuffs，三个平台同一套；不用系统解码器 |
 | 解压 | zstd 只用解压部分（BSD；读 Codex 的 `.jsonl.zst`） |
+| 更新的签名校验 | Monocypher（BSD-2-Clause / CC0，Ed25519 和 BLAKE2b；验 minisign 签的更新清单） |
 | Git | 以子进程调用 `git` 和 `gh` |
 | 界面文字 | 自己写的 Fluent 子集（`src/ui/lang/`，文案在 `src/ui/lang/locales/`） |
 
@@ -200,6 +201,7 @@
 | `docs/platform.md` | 实现子进程、PTY、环境捕获、macOS 权限和签名时必读 |
 | `docs/testing.md` | 自测和 core 的环境变量、fuzz、性能预算和实测数字、已知的测试失败 |
 | `docs/packaging.md` | 图标、macOS / Windows / Linux 打包 |
+| `docs/releasing.md` | 版本号、发版流程（`tools/release.sh`、草稿、发布、撤回）、签名、应用内更新、数据库的新旧保护 |
 | `docs/usage.md` | 用量统计（会话日志的索引、`usage.db`、口径、查询）和套餐额度 |
 | `docs/known-issues.md` | 已知问题和剩余缺口 |
 | `docs/site-media.md` | 官网的截图和视频：演示环境、导出会话、录制模式、镜头 |

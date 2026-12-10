@@ -348,6 +348,43 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         if (yc_now() - S.t0 > 3.0 && S.step < 99) { shot("snap"); next(99); }
         if (S.step < 99) return;
     }
+    if (getenv("YCODE_SELFTEST_UPDATE")) {   /* the in-app update against a local server (tests/run.sh, docs/releasing.md):
+                                               * found and asked about, downloaded and checked, put in place when the window ends */
+        static int phase;
+        static double at;
+        char st[16], ver[72];
+        ui_update_test_state(st, sizeof st, ver, sizeof ver);
+        if (!at) at = yc_now();
+        if (phase == 0 && !strcmp(st, "available") && ui_update_test_dialog()) { phase = 1; at = yc_now(); }
+        else if (phase == 1 && yc_now() - at > 1.0) {
+            shot("update-available");
+            fprintf(stderr, "selftest: update available=%s\n", ver);
+            ui_cmd(CMD_UPDATE, 0, 0, NULL, NULL, YC_UPDATE_DOWNLOAD, 0);   /* as its Download button does */
+            phase = 2;
+        } else if (phase == 2 && !strcmp(st, "ready") && ui_update_test_dialog()) { phase = 3; at = yc_now(); }
+        else if (phase == 3 && yc_now() - at > 1.0) {
+            shot("update-ready");
+            fprintf(stderr, "selftest: update ready=%s\n", ver);
+            ui_settings_open(SET_PAGE_ABOUT);   /* its section of the About page: "restart to update" */
+            phase = 31;
+            at = yc_now();
+        } else if (phase == 31 && yc_now() - at > 1.2) {
+            shot("update-about");
+            phase = 32;
+            at = yc_now();
+        } else if (phase == 32 && !S.shot_pending && yc_now() - at > 0.3) {
+            ui_settings_open(SET_PAGE_GENERAL);   /* the three settings, at the General page's end */
+            ui_settings_test_scroll(100000);
+            phase = 33;
+            at = yc_now();
+        } else if (phase == 33 && yc_now() - at > 1.2) {
+            shot("update-settings");
+            phase = 4;
+            next(51);   /* passed: the window ends, the core puts the update in place as it ends (not started again: no APPLY) */
+        } else if (phase < 4 && yc_now() - S.t0 > 120) { fprintf(stderr, "selftest: update timeout in phase %d (%s)\n", phase, st); shot("update-timeout"); phase = 4; next(99); }
+        else if (phase < 4 && !strcmp(st, "failed")) { fprintf(stderr, "selftest: update failed\n"); shot("update-failed"); phase = 4; next(99); }
+        if (phase < 4) return;
+    }
     /* the whole run's limit: tests/run.sh sets a short one (YCODE_SELFTEST_TIMEOUT), a real agent's turns take minutes */
     double limit = getenv("YCODE_SELFTEST_TIMEOUT") ? atof(getenv("YCODE_SELFTEST_TIMEOUT")) : 600;
     if (S.step < 99 && yc_now() - S.t0 > limit) { fprintf(stderr, "selftest: timeout at step %d\n", S.step); shot("timeout"); next(99); return; }

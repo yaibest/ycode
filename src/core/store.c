@@ -12,6 +12,13 @@
 
 static sqlite3 *db;
 static char *db_path;   /* for yc_store_read_items' connections */
+static int newer;       /* yc_store_newer: the schema of a database a newer build made, 0 none */
+
+/* the schema migrate() brings a database to. A database of a higher one comes from a newer build (an update undone,
+ * or an older copy started): it is not opened at all, as a write by this build could break what the newer one keeps */
+#define STORE_VERSION 34
+#define STORE_BACKUPS 2              /* copies kept from before a migration (backup/state-v<N>.sqlite); the oldest goes */
+#define STORE_BACKUP_MAX (1LL << 30) /* a database bigger than this is migrated without a copy (the time, the disk) */
 
 static void exec(const char *sql) {
     char *err = NULL;
@@ -371,6 +378,7 @@ static void migrate(void) {
         "PRAGMA user_version = 34",
     };
     if (user_version() < 34) migrate_to(34, to34, sizeof to34 / sizeof to34[0]);
+    assert(STORE_VERSION == 34 && "store.c: STORE_VERSION is the last step's");
 }
 
 /* C7: a deleted thread's items, YC_PURGE_ROWS at a time (a small write on the loop), then the thread itself (its
@@ -820,8 +828,56 @@ bool yc_store_search(const char *query, int64_t thread, int limit, void (*hit)(v
     return ok;
 }
 
+/* a copy of the database as it is, before migrate() changes its schema: VACUUM INTO <dir>/backup/state-v<from>.sqlite.
+ * Only when a schema step is due (after an update), at start, before the loop runs; STORE_BACKUPS kept */
+static void backup_before_migrate(const char *path, int from) {
+    sqlite3_int64 pages = 0, page = 0;
+    sqlite3_stmt *st = prep("PRAGMA page_count");
+    if (st && sqlite3_step(st) == SQLITE_ROW) pages = sqlite3_column_int64(st, 0);
+    sqlite3_finalize(st);
+    st = prep("PRAGMA page_size");
+    if (st && sqlite3_step(st) == SQLITE_ROW) page = sqlite3_column_int64(st, 0);
+    sqlite3_finalize(st);
+    if (pages * page > STORE_BACKUP_MAX) { fprintf(stderr, "ycode: the database is too big for a copy before its migration\n"); return; }
+    const char *slash = strrchr(path, '/');
+#ifdef _WIN32
+    const char *bs = strrchr(path, '\\');
+    if (bs && (!slash || bs > slash)) slash = bs;
+#endif
+    char *dir = slash ? yc_printf("%.*s/backup", (int)(slash - path), path) : yc_strdup("backup");
+    if (!yc_mkdirs(dir)) { free(dir); return; }
+    for (int v = from - STORE_BACKUPS; v >= 0 && v >= from - STORE_BACKUPS - 64; v--) {   /* the older copies */
+        char *old = yc_printf("%s/state-v%d.sqlite", dir, v);
+        remove(old);
+        free(old);
+    }
+    char *to = yc_printf("%s/state-v%d.sqlite", dir, from);
+    remove(to);   /* (VACUUM INTO wants no file there) */
+    char *sql = sqlite3_mprintf("VACUUM INTO %Q", to);
+    char *err = NULL;
+    if (sql && sqlite3_exec(db, sql, NULL, NULL, &err) != SQLITE_OK) {
+        fprintf(stderr, "ycode: the copy before the migration failed: %s\n", err ? err : "?");
+        remove(to);
+    }
+    sqlite3_free(err);
+    sqlite3_free(sql);
+    free(to);
+    free(dir);
+}
+
+int yc_store_newer(void) { return newer; }
+
 bool yc_store_open(const char *path) {
+    newer = 0;
     if (sqlite3_open(path, &db) != SQLITE_OK) return false;
+    int found = user_version();
+    if (found > STORE_VERSION) {   /* a newer build's: not touched (no WAL setting, no table made, no write) */
+        fprintf(stderr, "ycode: %s has schema %d, this build knows %d: not opened\n", path, found, STORE_VERSION);
+        newer = found;
+        sqlite3_close(db);
+        db = NULL;
+        return false;
+    }
     exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON;");   /* (F3: REPLACE's delete fires items' delete trigger) */
     exec("CREATE TABLE IF NOT EXISTS projects(id INTEGER PRIMARY KEY, name TEXT NOT NULL, path TEXT NOT NULL UNIQUE, created INTEGER);"
          "CREATE TABLE IF NOT EXISTS threads(id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,"
@@ -831,6 +887,7 @@ bool yc_store_open(const char *path) {
          "CREATE TABLE IF NOT EXISTS checkpoints(thread_id INTEGER NOT NULL REFERENCES threads(id) ON DELETE CASCADE, turn INTEGER NOT NULL,"
          "  ref TEXT NOT NULL, PRIMARY KEY(thread_id, turn));"
          "CREATE TABLE IF NOT EXISTS ui_state(key TEXT PRIMARY KEY, value TEXT NOT NULL);");
+    if (found > 0 && found < STORE_VERSION && !getenv("YCODE_NO_DB_BACKUP")) backup_before_migrate(path, found);
     migrate();
     free(db_path);
     db_path = yc_strdup(path);

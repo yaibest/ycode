@@ -366,6 +366,7 @@ void view_frame(cui_ctx *ui) {
     ui_import_dialog(ui);
     ui_delete_dialog(ui);
     ui_settings_window(ui);
+    ui_update_frame(ui);   /* a new version found, or downloaded: asked once */
     toasts(ui);
     link_banner(ui);
     attention(ui);

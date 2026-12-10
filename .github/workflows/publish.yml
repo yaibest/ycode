@@ -1,0 +1,24 @@
+# A release published (docs/releasing.md: the draft that release.yml made, its packages installed and tried, then
+# published on GitHub): the website builds again, which puts the release on its download page and its update manifest
+# at /update/{stable,preview}.json, where the app looks (core/update/update.c).
+#
+# Secret: SITE_DISPATCH_TOKEN (a token allowed to dispatch to the website's repository). Variable: SITE_REPO.
+name: publish
+on:
+  release:
+    types: [published]
+
+jobs:
+  website:
+    runs-on: ubuntu-24.04
+    env:
+      CAN_DISPATCH: ${{ secrets.SITE_DISPATCH_TOKEN != '' && vars.SITE_REPO != '' }}
+    steps:
+      - name: Tell the website
+        if: env.CAN_DISPATCH == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.SITE_DISPATCH_TOKEN }}
+        run: gh api "repos/${{ vars.SITE_REPO }}/dispatches" -f event_type=ycode-release -f "client_payload[tag]=${{ github.event.release.tag_name }}"
+      - name: No website to tell
+        if: env.CAN_DISPATCH != 'true'
+        run: echo "::warning::SITE_DISPATCH_TOKEN or SITE_REPO is not set; the website builds on its own schedule"

@@ -262,6 +262,7 @@ enum {
     CMD_TRANSLATE,         /* docs/design/agent/translation.md: thread, seq an agent's reply (IT_TEXT), s1 the language to translate into
                               ("zh-CN"), i1 YC_TRANSLATE_START (a kept one with the same text used, else translated) or YC_TRANSLATE_STOP;
                               RK_TRANSLATION shows it, RK_TRANSLATIONS lists the kept ones */
+    CMD_UPDATE,            /* the in-app update (core/update/update.c): i1 YC_UPDATE_*; RK_UPDATE shows where it is */
     /* new kinds go at the end (both enums): a core and a client of different builds number them the same (YC_PROTO_VERSION) */
 };
 
@@ -460,6 +461,9 @@ enum {
                           translated), agent, model}; while running each loop turn's pieces make a new version */
     RK_TRANSLATIONS,   /* id a thread, path a language: the replies with a kept translation, a seq a line (YC_TRANSLATED_SEQS at most, the
                           newest); invalidated as one is kept or removed */
+    RK_UPDATE,         /* the in-app update (core/update/update.c): JSON {state (idle, checking, latest, available, downloading, ready,
+                          failed), current, channel, how ("" this copy updates itself; else a command, or package, zip, source,
+                          unknown), checked_at, error_id, error, version, date, summary {en, zh}, notes {en, zh}, size, critical, page} */
     RK_KINDS
 };
 #define YC_BGOUT_TAIL (64u << 10)
@@ -468,6 +472,9 @@ enum {
  * root, path an oid: git show of it (stat and patch, cut at 512 KB); RK_CONFLICTS id a root, path a file: JSON
  * [{line, ours, theirs}] */
 enum { YC_TRANSLATE_START = 0, YC_TRANSLATE_STOP };   /* CMD_TRANSLATE's i1 */
+/* CMD_UPDATE's i1: check now (told even when there is nothing new), download the one found, put it in place when the
+ * core ends and start again (the client quits next: CMD_QUIT), stop a download */
+enum { YC_UPDATE_CHECK = 1, YC_UPDATE_DOWNLOAD, YC_UPDATE_APPLY, YC_UPDATE_CANCEL };
 #define YC_TRANSLATED_SEQS 512
 enum { YC_SYNTAX_NEW = 1, YC_SYNTAX_REVEAL };   /* CMD_SYNTAX's ops */
 enum { YC_STASH_PUSH = 1, YC_STASH_APPLY, YC_STASH_POP, YC_STASH_DROP };   /* CMD_GIT_STASH's ops */

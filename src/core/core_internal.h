@@ -83,12 +83,16 @@
  *   term/             shells
  *     termhost.c      a root's shells (up to YC_TERMS, the terminal panel's tabs), each on a PTY; shared by its threads
  *     runconfig.c     a project's run configurations: .ycode/run.json, or commands recognized from its files
+ *   update/           the in-app update (research/ycode-发布与更新设计.html, docs/releasing.md)
+ *     manifest.c      the signed manifest: minisign (Monocypher) and the JSON, for this platform (pure)
+ *     update.c        RK_UPDATE, CMD_UPDATE: the daily check, the download and its checks, putting it in place at the end
  *
  * Below the core: proto/ (msg.c: yc_msg and the queues; wire.c: a message as bytes; items.c: a thread's index, pages and
  * cut outputs), base/ (util.c: strings, buffers,
  * paths, the data dir), text/ (regex.c, searchmatch.c, rx.c, linediff.c), syntax/ (definition.c), and
  * os/: env.c (the login shell's environment), proc_*.c (short commands with captured output),
- * pty_*.c (forkpty, ConPTY; paused while the UI is behind), trash_*.c (the system trash, the file manager), win32.c (UTF-16,
+ * pty_*.c (forkpty, ConPTY; paused while the UI is behind), trash_*.c (the system trash, the file manager), selfupdate_*.c
+ * (an update put in place), win32.c (UTF-16,
  * command lines, job objects). */
 #ifndef YC_CORE_INTERNAL_H
 #define YC_CORE_INTERNAL_H
@@ -302,6 +306,11 @@ void yc_format(int64_t root, int seq, const char *rel, const char *text);   /* C
 void yc_toast(const char *text, int tone);     /* 0 info, 1 success, 2 danger */
 
 /* the settings (settings.c), core thread */
+/* update/update.c: the in-app update (RK_UPDATE, CMD_UPDATE) */
+void yc_update_start(void);     /* at start: its timer (the first check a minute later) */
+void yc_update_cmd(int op);     /* CMD_UPDATE's i1 (YC_UPDATE_*) */
+void yc_update_at_exit(void);   /* after the loop: a checked download put in place */
+void yc_update_stats(unsigned long *checks, unsigned long *downloads, unsigned long *failures);
 void yc_settings_load(void);                   /* at start, from the database */
 void yc_settings_emit(void);                   /* EV_SETTINGS */
 void yc_settings_set(const char *key, const char *value_json, int seq);   /* CMD_SETTINGS_SET */
