@@ -470,8 +470,13 @@ enum {
     RK_UPDATE,         /* the in-app update (core/update/update.c): JSON {state (idle, checking, latest, available, downloading, ready,
                           failed), current, channel, how ("" this copy updates itself; else a command, or package, zip, source,
                           unknown), checked_at, error_id, error, version, date, summary {en, zh}, notes {en, zh}, size, critical, page} */
+    RK_PROMPTS,        /* id a project: the person's messages in its conversations, newest first (core/state.c), for Up in the composer:
+                          a record each, "thread \t text \x1e" (a \x1e inside the text made a space), YC_PROMPTS_MAX of them and
+                          YC_PROMPT_BYTES of each at most (longer: left out), no text twice; invalidated as one is sent */
     RK_KINDS
 };
+#define YC_PROMPTS_MAX 300
+#define YC_PROMPT_BYTES (16u << 10)
 #define YC_BGOUT_TAIL (64u << 10)
 #define YC_BG_CMD_MAX (8u << 10)   /* RK_BGCMD: a background task's command kept whole up to this; past it cut and marked */
 /* F7 (core/git/history.c): RK_LOG id a root: "oid \t short \t author \t time \t subject" a line (the last 50); RK_COMMIT id a

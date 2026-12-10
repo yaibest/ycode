@@ -171,6 +171,7 @@ bool yc_store_wt_get(int64_t id, yc_wt_row *out);
 bool yc_store_fts_backfill(void);   /* F3: the next items of before the search, indexed; false when done (the loop's) */
 /* F3: the items whose text has the query (3 characters at least): thread 0 all (best first), else that thread's (in order) */
 bool yc_store_search(const char *query, int64_t thread, int limit, void (*hit)(void *u, int64_t thread, int seq, const char *text), void *u);
+bool yc_store_prompts(int64_t project, int limit, void (*fn)(void *u, int64_t thread, const char *text), void *u);   /* RK_PROMPTS */
 void yc_store_wt_set_opts(int64_t id, const char *opts);
 void yc_store_wt_set_branch(int64_t id, const char *branch);   /* schema 16: the options it was asked with (JSON) */
 char *yc_store_wt_opts(int64_t id);   /* false none; free with yc_wt_row_free */

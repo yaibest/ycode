@@ -79,7 +79,7 @@ typedef struct {
     yc_review review;             /* the last turn's changes not accepted yet (turn 0 none): "待验收" */
     char *review_list;            /* the new problems it brought (lint step 3, yc_review_list's lines), NULL none */
     bool want_focus;              /* its composer takes the keyboard next time it is built ("Continue") */
-    int hist_seq;                 /* Up in the composer: the message recalled (its item seq), 0 none */
+    int hist_at;                  /* Up in the composer: the draft is a message recalled, 1 + its place in the list then, 0 not */
     bool caret_end;               /* the composer's caret to the end next frame (text put there) */
     bool is_draft;                /* a draft (model_draft): the UI's, id 0, a thread once its first message is sent */
     char *opts_agent;             /* with no session's options: the agent whose options (RK_AGENTOPTS) its configs are, and their version */

@@ -649,6 +649,7 @@ void yc_item_save(yc_thread *t, yc_item *it) {
     yc_store_put_item(&r);
     it->dirty = false;
     it->saved_len = it->text.len;
+    if ((it->kind == IT_USER || it->kind == IT_STEER) && !t->parent) yc_res_invalidate((yc_rkey){ RK_PROMPTS, t->project, 0, NULL });   /* Up's list */
 }
 
 /* K5: a text still streaming in (its thread running, its text or thought the open one) waits to be written till it
@@ -2191,6 +2192,39 @@ char *yc_res_threadsearch(const char *root, yc_rkey key, const char *extra, size
     *n = j.b.len;
     char *data = j.b.len ? yc_buf_take(&j.b) : yc_strdup("");
     yc_buf_free(&j.b);
+    return data;
+}
+
+/* RK_PROMPTS (the DB lane): key.id a project; see msg.h. A text seen already is left out (a hash each: YC_PROMPTS_MAX of them) */
+typedef struct { yc_buf b; uint64_t seen[YC_PROMPTS_MAX]; int n; } prompts_job;
+
+static void prompt_row(void *u, int64_t thread, const char *text) {
+    prompts_job *j = u;
+    size_t tn = text ? strlen(text) : 0;
+    if (!tn || tn > YC_PROMPT_BYTES || j->n >= YC_PROMPTS_MAX) return;
+    uint64_t h = 1469598103934665603ull;   /* FNV-1a */
+    for (size_t i = 0; i < tn; i++) h = (h ^ (unsigned char)text[i]) * 1099511628211ull;
+    for (int i = 0; i < j->n; i++) if (j->seen[i] == h) return;
+    j->seen[j->n++] = h;
+    char head[32];
+    yc_snprintf(head, sizeof head, "%lld\t", (long long)thread);
+    yc_buf_puts(&j->b, head);
+    size_t at = j->b.len;
+    yc_buf_append(&j->b, text, tn);
+    for (size_t i = at; i < j->b.len; i++) if (j->b.p[i] == '\x1e') j->b.p[i] = ' ';
+    yc_buf_puts(&j->b, "\x1e");
+}
+
+char *yc_res_prompts(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
+    (void)root; (void)extra;
+    prompts_job *j = calloc(1, sizeof *j);
+    if (!j) abort();
+    /* more rows than kept: the ones left out (repeated, too long) leave room for older ones */
+    if (!yc_store_prompts(key.id, 2 * YC_PROMPTS_MAX, prompt_row, j)) { yc_buf_free(&j->b); free(j); *err = yc_strdup(YC_T("core-load-failed")); return NULL; }
+    *n = j->b.len;
+    char *data = j->b.len ? yc_buf_take(&j->b) : yc_strdup("");
+    yc_buf_free(&j->b);
+    free(j);
     return data;
 }
 

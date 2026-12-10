@@ -1287,38 +1287,68 @@ static bool own_command(ui_thread *t) {
     return true;
 }
 
-/* ---- Up and Down: the thread's earlier messages (shell-like), when the draft is empty or is the one recalled ---- */
+/* ---- Up and Down: earlier messages (shell-like, as agent CLIs do), when the draft is empty or is the one recalled: this
+ * thread's first (its pages in memory, newest first), then the project's other conversations' (RK_PROMPTS, newest first),
+ * no text twice ---- */
 
-static const ui_item *user_item(const ui_thread *t, int seq) {
-    for (int i = t->nitems - 1; i >= 0; i--) if (t->items[i].seq == seq) return &t->items[i];
-    return NULL;
+#define HIST_OWN 200                          /* the thread's own, at most */
+#define HIST_MAX (HIST_OWN + YC_PROMPTS_MAX)  /* the list: past it the older ones are not reached */
+typedef struct { const char *p; size_t n; } hist_entry;
+
+static bool hist_seen(const hist_entry *h, int k, const char *p, size_t n) {
+    for (int i = 0; i < k; i++) if (h[i].n == n && !memcmp(h[i].p, p, n)) return true;
+    return false;
 }
 
-static bool recalled(const ui_thread *t) {
-    if (!t->hist_seq) return false;
-    const ui_item *it = user_item(t, t->hist_seq);
-    return it && it->loaded && it->text.p && !strcmp(ui_draft_text(t), it->text.p);
+/* the list as it is now (built on a key press, not each frame: the pointers are the items' and the resource's, used
+ * only till this press is handled) */
+static int hist_list(const ui_thread *t, hist_entry *h) {
+    int k = 0;
+    for (int i = t->nitems - 1; i >= 0 && k < HIST_OWN; i--) {
+        const ui_item *it = &t->items[i];
+        if ((it->kind != IT_USER && it->kind != IT_STEER) || !it->loaded || !it->text.p || !it->text.p[0]) continue;
+        size_t n = strlen(it->text.p);
+        if (!hist_seen(h, k, it->text.p, n)) h[k++] = (hist_entry){ it->text.p, n };
+    }
+    const ui_res *r = t->project > 0 ? ui_res_use(ui_rkey(RK_PROMPTS, t->project), YC_PRIO_BACKGROUND) : NULL;
+    const char *p = r && r->blob ? r->blob : NULL, *end = p ? p + r->n : NULL;
+    while (p && p < end && k < HIST_MAX) {   /* "thread \t text \x1e" */
+        const char *rs = memchr(p, '\x1e', (size_t)(end - p));
+        if (!rs) break;
+        const char *tab = memchr(p, '\t', (size_t)(rs - p));
+        if (tab && rs > tab + 1 && !hist_seen(h, k, tab + 1, (size_t)(rs - tab - 1))) h[k++] = (hist_entry){ tab + 1, (size_t)(rs - tab - 1) };
+        p = rs + 1;
+    }
+    return k;
 }
 
 static bool blank(const char *s) { for (; *s; s++) if (*s != ' ' && *s != '\n' && *s != '\t') return false; return true; }
 
-/* older (dir -1) or newer (+1) than the one recalled: the user's messages whose text is here (the pages
- * in view; the newest are, since the composer is at the bottom); true when the draft changed */
+/* older (dir -1) or newer (+1) than the one recalled; true when the draft changed. Where the recalled one is: found again
+ * by its text (the list may have changed since: a message sent, a new version), t->hist_at only marks the draft as one */
 static bool history(ui_thread *t, int dir) {
-    bool was = recalled(t);
-    if (!was && (dir > 0 || !blank(ui_draft(t)))) return false;
-    int from = t->nitems;
-    if (was) for (int i = 0; i < t->nitems; i++) if (t->items[i].seq == t->hist_seq) from = i;
-    for (int i = from + dir; i >= 0 && i < t->nitems; i += dir) {
-        const ui_item *it = &t->items[i];
-        if ((it->kind != IT_USER && it->kind != IT_STEER) || !it->loaded || !it->text.p || !it->text.p[0]) continue;
-        yc_snprintf(ui_draft(t), UI_DRAFT_CAP, "%s", it->text.p);
-        t->hist_seq = it->seq;
-        t->caret_end = true;
-        return true;
+    static hist_entry h[HIST_MAX];   /* (UI thread only) */
+    int k = hist_list(t, h);
+    const char *d = ui_draft_text(t);
+    size_t dn = strlen(d);
+    int at = -1;
+    if (t->hist_at) {
+        int hint = t->hist_at - 1;
+        if (hint < k && h[hint].n == dn && !memcmp(h[hint].p, d, dn)) at = hint;
+        for (int i = 0; i < k && at < 0; i++) if (h[i].n == dn && !memcmp(h[i].p, d, dn)) at = i;
     }
-    if (dir > 0 && was) { ui_draft(t)[0] = 0; t->hist_seq = 0; return true; }   /* past the newest: empty again */
-    return false;
+    if (at < 0) {
+        t->hist_at = 0;
+        if (dir > 0 || !blank(d)) return false;
+    }
+    int to = at + (dir < 0 ? 1 : -1);   /* (none recalled: at -1, Up gives the newest) */
+    if (to < 0) { ui_draft(t)[0] = 0; t->hist_at = 0; t->caret_end = true; return true; }   /* past the newest: empty again */
+    if (to >= k) return false;                                                               /* the oldest: stays */
+    size_t n = h[to].n < UI_DRAFT_CAP - 1 ? h[to].n : UI_DRAFT_CAP - 1;
+    yc_snprintf(ui_draft(t), UI_DRAFT_CAP, "%.*s", (int)n, h[to].p);
+    t->hist_at = to + 1;
+    t->caret_end = true;
+    return true;
 }
 
 void ui_composer_test_history(ui_thread *t, int dir) { history(t, dir); }   /* self test: as Up / Down */
@@ -1359,7 +1389,7 @@ static void stash_put(ui_thread *t) {
     free(t->insert);
     t->insert = NULL;
     ui_draft(t)[0] = 0;
-    t->hist_seq = 0;
+    t->hist_at = 0;
 }
 
 static void stash_take(ui_thread *t, int k) {
@@ -1599,6 +1629,7 @@ void ui_composer(cui_ctx *ui, ui_thread *t) {
         stash_put(t);
         kit_toast(ui, TR(composer_stashed_toast), 1);
     }
+    if (t->project > 0) ui_res_use(ui_rkey(RK_PROMPTS, t->project), YC_PRIO_BACKGROUND);   /* Up's list, there by the time it is pressed */
     if ((ev & (CUI_COMPOSER_PREV | CUI_COMPOSER_NEXT)) && !SL.n && !MN.n && !MN.nwho && history(t, (ev & CUI_COMPOSER_PREV) ? -1 : 1)) cui_request_redraw(ui);
     if ((ev & CUI_COMPOSER_SEND) && ui_draft(t)[0]) {
         if (busy && t->id > 0 && !mention_accept(t) && !slash_accept(t)) follow_up(t, (ev & CUI_COMPOSER_ALT) != 0);
