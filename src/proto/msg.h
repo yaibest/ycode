@@ -262,7 +262,8 @@ enum {
                               again (RK_PROJECT_ICON) */
     CMD_TRANSLATE,         /* docs/design/agent/translation.md: thread, seq an agent's reply (IT_TEXT), s1 the language to translate into
                               ("zh-CN"), i1 YC_TRANSLATE_START (a kept one with the same text used, else translated) or YC_TRANSLATE_STOP;
-                              RK_TRANSLATION shows it, RK_TRANSLATIONS lists the kept ones */
+                              RK_TRANSLATION shows it, RK_TRANSLATIONS lists the kept ones. i1 YC_TRANSLATE_SEND_*: a message
+                              of the person's whose translation before it was sent failed (translation-send.md TS4) */
     CMD_UPDATE,            /* the in-app update (core/update/update.c): i1 YC_UPDATE_*; RK_UPDATE shows where it is */
     /* new kinds go at the end (both enums): a core and a client of different builds number them the same (YC_PROTO_VERSION) */
 };
@@ -472,7 +473,13 @@ enum {
 /* F7 (core/git/history.c): RK_LOG id a root: "oid \t short \t author \t time \t subject" a line (the last 50); RK_COMMIT id a
  * root, path an oid: git show of it (stat and patch, cut at 512 KB); RK_CONFLICTS id a root, path a file: JSON
  * [{line, ours, theirs}] */
-enum { YC_TRANSLATE_START = 0, YC_TRANSLATE_STOP };   /* CMD_TRANSLATE's i1 */
+/* CMD_TRANSLATE's i1. SEND_RETRY, SEND_ORIGINAL (docs/design/agent/translation-send.md TS4): seq the person's message
+ * (IT_USER, IT_STEER) whose translation before it was sent failed: translated again, or sent as written; s1 not used */
+enum { YC_TRANSLATE_START = 0, YC_TRANSLATE_STOP, YC_TRANSLATE_SEND_RETRY, YC_TRANSLATE_SEND_ORIGINAL };
+/* A message translated before it was sent: its item's detail is {"send": {state, lang, text, agent, model, error}}, state
+ * one of these by name ("waiting", "running", "done", "failed", "original"); text what the agent got (running: so far),
+ * error a message id ("core-...") or the CLI's words */
+enum { YC_SEND_WAITING, YC_SEND_RUNNING, YC_SEND_DONE, YC_SEND_FAILED, YC_SEND_ORIGINAL };
 /* CMD_UPDATE's i1: check now (told even when there is nothing new), download the one found, put it in place when the
  * core ends and start again (the client quits next: CMD_QUIT), stop a download */
 enum { YC_UPDATE_CHECK = 1, YC_UPDATE_DOWNLOAD, YC_UPDATE_APPLY, YC_UPDATE_CANCEL };

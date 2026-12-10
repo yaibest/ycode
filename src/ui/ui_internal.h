@@ -736,6 +736,10 @@ bool ui_update_test_dialog(void);
 /* views/translate.c (docs/design/agent/translation.md TR6) */
 void ui_reply_actions(cui_ctx *ui, ui_thread *t, ui_item *it, const char *text);   /* under a finished reply */
 const char *ui_translate_lang(void);   /* translation.language, else the interface's ("zh-CN") */
+/* under a message of the person's translated before it was sent (translation-send.md TS8): how it went, the text sent */
+void ui_sent_translation(cui_ctx *ui, ui_thread *t, const ui_item *it);
+bool ui_sent_translating(const ui_thread *t);   /* its last message is being translated before it goes */
+int ui_sent_test_state(const ui_thread *t, const ui_item *it, const char **text);   /* self test: YC_SEND_*, -1 none */
 void ui_translate_test_open(int64_t thread, int seq, bool open);
 void ui_translate_test_stop(int64_t thread, int seq);
 int ui_translate_test_state(int64_t thread, int seq, const char **text);   /* KIT_TR_*, its text */

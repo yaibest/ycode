@@ -74,6 +74,7 @@ static ui_pref_def defs[PREF_COUNT] = {   /* const but for init: the self tests'
     [PREF_UPDATE_CHECK] = { "update.check", PREF_SWITCH, 1, 0, 1, NULL },          /* the core reads them (update/update.c) */
     [PREF_UPDATE_AUTO] = { "update.autoDownload", PREF_SWITCH, 0, 0, 1, NULL },
     [PREF_UPDATE_CHANNEL] = { "update.channel", PREF_CHOICE, 0, 0, 1, channels },   /* a preview build's default: preview (init) */
+    [PREF_TRANSLATE_SEND] = { "translation.send", PREF_SWITCH, 0, 0, 1, NULL },     /* the core reads it (agent/sendtr.c) */
 };
 
 static struct {
@@ -252,7 +253,8 @@ void ui_pref_set_json(const char *key, const char *json) {
 }
 
 static const char *const text_keys[PREF_TEXTS] = { "worktree.location", "worktree.branchPrefix", "terminal.shell", "translation.agent",
-                                                    "translation.model", "translation.effort", "translation.language" };
+                                                    "translation.model", "translation.effort", "translation.language",
+                                                    "translation.sendLanguage" };
 static char text_val[PREF_TEXTS][1024];
 
 const char *ui_pref_text(int which) { return which >= 0 && which < PREF_TEXTS ? text_val[which] : ""; }

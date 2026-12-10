@@ -13,7 +13,7 @@
 ## 全文搜索（F3，2026-11-30）
 
 - **索引**：schema 17 加一张 FTS5 表 `items_fts(text)`（`content=''`、`contentless_delete=1`、`tokenize='trigram'`，任何文字都能搜，中文不用分词），只收用户消息、回答和子 agent 的消息（kind 1、2、10），工具的输入输出不收。三个触发器随 `items` 的增、删、改更新它（`INSERT OR REPLACE` 是先删后插，所以打开连接时设 `PRAGMA recursive_triggers=ON`，旧的词才会被删掉）。SQLite 编译时打开 `SQLITE_ENABLE_FTS5`。
-- **老条目补索引**：迁移时把当时 `items` 最大的 rowid 记进 `ui_state` 的 `fts-backfill-to`，core 每 200 ms 在 loop 上补 100 行（`yc_store_fts_backfill`，进度在 `fts-backfill`），补完停表。之前的条目补完前搜不到，之后写的随触发器立即可搜。`research/bench/history/inflate.py` 往库里塞条目时先摘掉触发器（Python 自带的 SQLite 可能不认 `contentless_delete`），塞完装回、把补索引的终点推到最后一行。
+- **老条目补索引**：迁移时把当时 `items` 最大的 rowid 记进 `ui_state` 的 `fts-backfill-to`，core 每 200 ms 在 loop 上补 100 行（`yc_store_fts_backfill`，进度在 `fts-backfill`），补完停表。之前的条目补完前搜不到，之后写的随触发器立即可搜。`tests/inflate_history.py` 往库里塞条目时先摘掉触发器（Python 自带的 SQLite 可能不认 `contentless_delete`），塞完装回、把补索引的终点推到最后一行。
 - **查询**：资源 `RK_THREADSEARCH`（DB 车道，不随文件变化重算），`path` 是查询（至少 3 个字，trigram 的下限；整句当一个短语，引号和 FTS 的关键字不起作用），`id` 是线程或 0。每行 `线程 \t seq \t 摘要`：摘要是第一处命中前 40、后 80 字节，按 UTF-8 边界截，换行和 tab 换成空格。所有会话的按相关度取 60 条、每个会话最多 3 条；一个会话内的按 seq 取最多 500 条。
 - **会话列表**：搜索框里的字有 3 个以上时，标题命中的下面多一组“对话里的内容”，一行是会话标题加摘要（悬停看全文），点了选中会话并用 `reveal_seq` 滚到那一条（走已有的“滚到某条”通路，不把条目全读进来）。
 - **对话页 ⌘F**（编辑器没有焦点时）：对话顶上一条查找栏，显示“第几个 / 共几个”、上一个、下一个（回车也是下一个）、Esc 或 ✕ 关上。每次换到一个命中就 reveal 那一条（展开它所在的工具组、闪一下底色）。页内不再逐字高亮；最近不到一秒、还没落盘的条目搜不到。
@@ -52,4 +52,18 @@
 - **译文区**：`kit_fold_progress` 开合；左边一条强调色细线，顶上“译文 · 语言 · 模型”和复制；`cui_markdown` 流式渲染；第一个字之前是骨架；出错是 `kit_alert` 加“重试”。
 - **设置**（设置 › Agent › CLI 页顶上的“翻译”组，`PREF_TEXT_TR_*`，键 `translation.agent/.model/.effort/.language`，core 读前三个）：agent（自动，或 Claude、Codex 系的 agent 和档案，不可用的列出但不能选）、模型（`RK_AGENTOPTS` 的模型，默认最便宜）、思考层级（随模型，默认最低）、译成（默认跟界面语言）。换 agent 时模型和层级回到默认。
 - **自测** `TRANSLATE`（`tests/run.sh` 登记）：mock Claude 的回复由 mock Claude 翻译（`mock_claude.py` 的 `YCODE_TEXT_RUN` 分支，记下参数和目录）；流式、收起再展开不再起任务、参数检查、慢的中途停止、失败的提示，截图 `translate-open`、`translate-error`、`settings-translation`；`=2` 重启后已翻译、展开不起新任务。`YCODE_TEST_TR_AGENT`、`YCODE_TEST_TR_LANG` 换成真实 agent（见 `docs/testing.md`）。
+
+## 发送前翻译（2026-12-10）
+
+设计在 `docs/design/agent/translation-send.md`。打开“设置 › Agent › CLI › 翻译”里的“发送前翻译我的消息”（`translation.send`，`PREF_TRANSLATE_SEND`）以后，你发的消息先译成“发送时译成”的语言（`translation.sendLanguage`，`PREF_TEXT_TR_SEND_LANG`，空 = English）再给 agent；条目里原文和译文都在。翻译用的 agent、模型、思考层级和回复翻译共用。
+
+- **发送链路**（`core.c`）：`cmd_prompt` 只记下消息（条目、标题、turn、`TH_STARTING`），然后要么开翻译任务（`yc_sendtr_start`），要么直接 `prompt_send`。`prompt_send` 把 agent 该收到的文字包上交接、点名、续跑提示后 `turn_go`；交接只取这条消息之前的条目。翻完由 `agent/sendtr.c` 调 `yc_prompt_send`。插话（`steer`）同样先建 `IT_STEER` 条目再翻，翻完 `yc_steer_item`；这一轮已经结束或驱动不接受时标 `TS_SKIPPED`，原文排到队首。
+- **翻哪些**（`yc_sendtr_wanted`）：开关开着、`msg_from == YC_FROM_OWNER`、不是报告、不带卡片、不是续跑、不是“/”命令、不是子 agent 的线程，而且 `yc_send_needs_translation`（`textparse.c`，纯函数）认为不是目标语言：去掉代码块、行内代码、URL、`@` 提及后数字母；拉丁目标遇到别的文字就翻，中日韩俄目标看本书写系统的字母是否到 30%，其他语言一律翻，一个字母也没有就不翻。
+- **状态**在条目的 `detail` 里：`{"send": {state, lang, text, agent, model, error}}`（`proto/msg.h` 的 `YC_SEND_*`：waiting、running、done、failed、original）。流式增量最多每 33 ms 推一次条目（`YC_SENDTR_FLUSH_MS`）。同时在翻的最多 `YC_SENDTR_MAX` = 32 条，满了这条直接失败。原文超过 32 KB、译文被截断、译文为空都算失败，绝不发半截。
+- **失败以后**：线程回到空闲，消息没发出去。`CMD_TRANSLATE` 的 i1 `YC_TRANSLATE_SEND_RETRY` 再翻、`YC_TRANSLATE_SEND_ORIGINAL` 发原文（state 变成 original）；只对线程里最后一条 `IT_USER`、没有在跑时有效；线程没在内存时先读进来。失败的那条还在时又发的消息进队列并暂停（`sendtr_hold`，toast `core-send-tr-held`），`queue_start` 也不往下走；那条发出去时 `yc_queue_release` 放开队列，这一轮结束后照常继续。停止（`cmd_cancel`）取消翻译任务，那条变成失败（`core-send-tr-stopped`）。
+- **重启**：读进条目时（`state.c` 的 `install`），waiting / running 而又不在翻的，改成失败（`core-send-tr-interrupted`），重试和发原文照常可用（从条目本身取原文和附件）。线程没读进内存时，数据库直接提供的分页里还是旧状态；这样的条目总是线程里最后一条用户消息，打开线程时就会读进内存，所以实际看不到。
+- **交接**：`handoff.c` 的 `render` 对 done 的 `IT_USER` / `IT_STEER` 用译文。
+- **界面**（`views/translate.c` 的 `ui_sent_translation`，`chat.c` 在用户消息和插话下面调用）：右对齐的一行状态（“正在译为 English…”、可点的“已译为 English 发出”、“没有翻译，已发送原文”），下面是 `kit_fold_progress` 开合的译文区：左边细线、“发给 agent 的译文 · 语言 · 模型”、复制；流式 markdown，第一个字之前出骨架；失败时 `kit_alert` 加“重试”“发送原文”。翻译中和失败的那条展开，翻完保持展开直到收起（`UI_TR_KEYS` 表，和回复翻译共用）；其余默认收起。`detail` 按（线程、seq、版本）解析一次，留 8 个槽。翻译期间标题栏状态写“翻译中”（`ui_sent_translating`，只看打开着的线程的最后一条消息），对话底部不再出“正在启动 agent”。输入框底栏在开关打开时有“→ EN”（点了打开设置）。
+- **自测** `TRANSLATE_SEND`（`tests/run.sh` 登记）：mock Claude 兼做翻译（`[en] ` 加原文）；流式后 agent 收到译文（读 `mock-claude-prompt.txt`）；英文不翻；慢的停止 → 失败，这时发的消息被暂停在队列里；重试后两条按顺序发出；`MOCK-FAIL` 的失败后发原文；`steady` 一轮里插话先翻再插；截图 `send-done-open`、`send-translating`、`send-failed`、`settings-send-translation`。单元测试在 `test_textjob.c`，fuzz 并进 `fuzz_textjob`。
+- **还没做**：重启收尾没有自测（只有单元覆盖的读写）；会话列表的摘要没有“翻译中”（列表里照旧是“运行中”）；真实 agent 还没跑过这条路径。
 

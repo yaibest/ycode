@@ -1929,6 +1929,15 @@ static void install(yc_thread *t, yc_item *items, int n) {
     if (n) t->last_seq = items[n - 1].seq;
     for (int i = 0; i < n; i++) {
         yc_item *it = &items[i];
+        if ((it->kind == IT_USER || it->kind == IT_STEER) && it->detail) {   /* TS4: a translation the app went during: failed */
+            int st = yc_send_state(it->detail, strlen(it->detail), NULL);
+            if ((st == YC_SEND_WAITING || st == YC_SEND_RUNNING) && !yc_sendtr_live(t->id, it->seq)) {
+                free(it->detail);
+                it->detail = yc_send_detail(YC_SEND_FAILED, NULL, NULL, 0, NULL, NULL, YC_T("core-send-tr-interrupted"));
+                yc_item_dirty(t, it);
+                it->ver = ++t->items_ver;
+            }
+        }
         if (!stale_fix(it->kind, &it->status, &it->resolved)) continue;
         if (it->kind == IT_PERMISSION) yc_replace(&it->output, "Expired");
         yc_item_dirty(t, it);

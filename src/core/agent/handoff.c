@@ -43,7 +43,10 @@ static bool render(yc_buf *t, const yc_item *it) {
     const char *text = it->text.p ? it->text.p : "";
     if (it->kind == IT_USER || it->kind == IT_STEER) {
         yc_buf_puts(t, "\n[user]\n");
-        put_cut(t, text, it->text.len, HANDOFF_ITEM);
+        char *sent = NULL;   /* translation-send.md TS6: what the agent got, a message translated before it went */
+        if (it->detail && yc_send_state(it->detail, strlen(it->detail), &sent) == YC_SEND_DONE && sent) put_cut(t, sent, strlen(sent), HANDOFF_ITEM);
+        else put_cut(t, text, it->text.len, HANDOFF_ITEM);
+        free(sent);
         if (it->input && *it->input && strcmp(it->input, "[]")) {   /* G25: the files sent with it, by their paths */
             yc_buf_puts(t, "\n[attachments: ");
             yc_buf_puts(t, it->input);

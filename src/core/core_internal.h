@@ -40,6 +40,7 @@
  *     textjob.c       a CLI asked once, its answer streamed, no session kept (Claude -p, Codex app-server ephemeral; TR2)
  *     textparse.c     those CLIs' messages read, the translation's prompt (pure: fuzz_textjob)
  *     translate.c     a reply translated (docs/design/agent/translation.md): CMD_TRANSLATE, RK_TRANSLATION(S), the table
+ *     sendtr.c        a message of the person's translated before it is sent (translation-send.md): its item's detail
  *   clients.c         the clients and where each event goes (proto/route.h): in process, one; a core process's
  *                     connections, and the tray in the resident process (batch 11); EV_CLIENTS, EV_RAISE, EV_BYE
  *   mcp/              ycode's MCP service for the agents it runs
@@ -731,6 +732,36 @@ char *yc_res_translation_now(yc_rkey key, size_t *n, char **err);   /* RK_TRANSL
 char *yc_translate_prompt(const char *lang, const char *text, size_t n, bool *cut);   /* the message (agent/textparse.c: pure) */
 const char *yc_translate_system(void);
 uint64_t yc_translate_hash(const char *text, size_t n);   /* FNV-1a 64 */
+/* the settings' agent, model and level for a translation (translation.agent, .model, .effort): *agent the agent's id; all
+ * malloc'd (model, effort NULL: the CLI's own). NULL when there is one, else why not (a message id) */
+const char *yc_translate_pick(char **agent, char **model, char **effort);
+
+/* ---- a message of the person's translated before it is sent (agent/sendtr.c; docs/design/agent/translation-send.md) ---- */
+#define YC_SENDTR_MAX 32   /* messages being translated at once (all threads); past it the next fails (it can go as written) */
+#define YC_SENDTR_FLUSH_MS 33   /* pieces that came, the item pushed again at most this often */
+/* translation.send on, the message the person's own (not "/", not a sub-agent's thread) and not in translation.sendLanguage
+ * already. lang: that language (at least 24 bytes) */
+bool yc_sendtr_wanted(const yc_thread *t, const char *text, char *lang, size_t cap);
+/* the item seq (IT_USER, or IT_STEER when steer) translated now, into lang: its detail says how it goes; done, the user
+ * message goes on (yc_prompt_send), the steered one into the turn (yc_steer_item) */
+void yc_sendtr_start(yc_thread *t, int seq, const char *lang);
+bool yc_sendtr_blocked(yc_thread *t);   /* a message of the person's not sent yet (being translated, or it failed): new ones wait */
+bool yc_sendtr_cancel(yc_thread *t);    /* Stop: its translations stopped (failed: retried or sent as written); true when one was */
+void yc_sendtr_cmd(yc_thread *t, int seq, int op);   /* CMD_TRANSLATE's YC_TRANSLATE_SEND_* */
+bool yc_sendtr_live(int64_t thread, int seq);        /* being translated now */
+void yc_sendtr_items_gone(int64_t thread, int seq);  /* items from seq on removed (a revert), or the thread (seq 0): stopped */
+void yc_sendtr_shutdown(void);
+/* agent/textparse.c (pure): */
+const char *yc_send_system(void);
+bool yc_send_needs_translation(const char *lang, const char *text, size_t n);   /* TS3: not in lang's script already */
+int yc_send_state(const char *detail, size_t n, char **text);   /* YC_SEND_*, -1 not one; text: a done one's (malloc'd) */
+char *yc_send_detail(int state, const char *lang, const char *text, size_t n, const char *agent, const char *model, const char *error);
+/* core.c: the message the item seq is goes to the agent as text (its translation, or as written): its turn goes on */
+void yc_prompt_send(yc_thread *t, int seq, const char *text);
+/* core.c: the steered item seq into the running turn as text; false (not running, the agent cannot take it now): it is
+ * marked skipped and queued as written */
+bool yc_steer_item(yc_thread *t, int seq, const char *text);
+void yc_queue_release(yc_thread *t);   /* core.c: its queue goes on after this turn (it was held for a message not sent) */
 
 void yc_ev_tool_tokens(yc_thread *t, const char *tool_id, int tokens);
 void yc_ev_steer_failed(yc_thread *t, const char *text);

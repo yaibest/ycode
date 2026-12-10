@@ -17,7 +17,7 @@
 #define UI_TR_KEYS 256           /* replies with a translation open or asked for, remembered; past it the oldest goes (closed) */
 #define TR_FOLD_GUESS 60.0f      /* the fold's height before the translation has been measured */
 
-typedef struct { int64_t thread; int seq; bool open, asked; unsigned long used; } tr_key;
+typedef struct { int64_t thread; int seq; bool open, asked; unsigned long used; double since; } tr_key;   /* since: a sent one's skeleton's start */
 static tr_key K[UI_TR_KEYS];
 static int nk;
 static unsigned long tick;
@@ -106,7 +106,7 @@ static tr_key *key_of(int64_t thread, int seq, bool add) {
         at = 0;
         for (int i = 1; i < nk; i++) if (K[i].used < K[at].used) at = i;
     } else nk++;
-    K[at] = (tr_key){ thread, seq, false, false, ++tick };
+    K[at] = (tr_key){ thread, seq, false, false, ++tick, 0 };
     return &K[at];
 }
 
@@ -208,6 +208,139 @@ void ui_reply_actions(cui_ctx *ui, ui_thread *t, ui_item *it, const char *text) 
         }
     }
     cui_pop_id(ui);
+}
+
+/* ---- a message of the person's translated before it was sent (docs/design/agent/translation-send.md TS8) ----
+ * Its item's detail says how it went ({"send": {...}}, proto/msg.h YC_SEND_*), parsed once a version (a few slots, the
+ * least recently used going). Under the message: a line saying so, and the text the agent got in a fold (open while it
+ * is translated, and after that until closed; else closed); a failure with "try again" and "send as written". */
+#define SENT_SLOTS 8
+typedef struct { int64_t thread; int seq; uint64_t ver; unsigned long used; yyjson_doc *doc; } sent_slot;
+static sent_slot SS[SENT_SLOTS];
+
+static yyjson_val *sent_of(const ui_thread *t, const ui_item *it) {
+    if (!it->detail || strncmp(it->detail, "{\"send\"", 7)) return NULL;
+    int at = 0;
+    for (int i = 0; i < SENT_SLOTS; i++) {
+        if (SS[i].doc && SS[i].thread == t->id && SS[i].seq == it->seq) {
+            if (SS[i].ver == it->ver) { SS[i].used = ++tick; return yyjson_obj_get(yyjson_doc_get_root(SS[i].doc), "send"); }
+            at = i;
+            break;
+        }
+        if (SS[i].used < SS[at].used) at = i;
+    }
+    yyjson_doc_free(SS[at].doc);
+    SS[at] = (sent_slot){ t->id, it->seq, it->ver, ++tick, yyjson_read(it->detail, strlen(it->detail), YYJSON_READ_ALLOW_INVALID_UNICODE) };
+    return yyjson_obj_get(yyjson_doc_get_root(SS[at].doc), "send");
+}
+
+static int sent_state(yyjson_val *s) {
+    static const char *const NAMES[] = { "waiting", "running", "done", "failed", "original" };
+    const char *st = yyjson_get_str(yyjson_obj_get(s, "state"));
+    for (int k = 0; st && k <= YC_SEND_ORIGINAL; k++) if (!strcmp(st, NAMES[k])) return k;
+    return -1;
+}
+
+static void sent_failed(cui_ctx *ui, const ui_thread *t, const ui_item *it, const char *error) {
+    kit_alert(ui, TR(chat_sent_failed), error ? yc_tr_core_rot(error) : NULL, KIT_TONE_ERROR);
+    cui_row(ui, .gap = 8) {
+        if (kit_button(ui, "sent-retry", TR(chat_sent_retry), KIT_BUTTON_NEUTRAL, true))
+            ui_cmd(CMD_TRANSLATE, 0, t->id, NULL, NULL, YC_TRANSLATE_SEND_RETRY, it->seq);
+        if (kit_button(ui, "sent-original", TR(chat_sent_original), KIT_BUTTON_NEUTRAL, true))
+            ui_cmd(CMD_TRANSLATE, 0, t->id, NULL, NULL, YC_TRANSLATE_SEND_ORIGINAL, it->seq);
+    }
+}
+
+static void sent_text(cui_ctx *ui, int st, const char *lang, const char *text, const char *model, double since) {
+    const yc_palette *p = ui_pal();
+    bool running = st == YC_SEND_WAITING || st == YC_SEND_RUNNING;
+    char head[192];
+    TRF(head, sizeof head, chat_sent_head, TS("lang", lang_label(lang)));
+    cui_row(ui, .width = CUI_FILL, .align = CUI_ALIGN_CENTER, .gap = 6) {
+        if (model && *model) {
+            char both[320];
+            yc_snprintf(both, sizeof both, "%s · %s", head, model);
+            kit_text(ui, both, .small = true, .tone = KIT_TONE_DIM, .fill = true, .nowrap = true);
+        } else kit_text(ui, head, .small = true, .tone = KIT_TONE_DIM, .fill = true, .nowrap = true);
+        if (st == YC_SEND_DONE && text && kit_copy_button(ui, "sent-copy", text)) kit_toast(ui, TR(common_copied), 1);
+    }
+    if (text && *text) cui_markdown(ui, "sent-md", text, .size = UI_FONT, .color = ui_c(p->text), .streaming = running,
+                                    .code_block = running ? NULL : ui_markdown_code);
+    else kit_skeleton(ui, "sent-skel", 2, 20.0f, 0, KIT_AT_ONCE(since));   /* nothing yet: its lines' place held from the first frame */
+}
+
+/* the text the agent got (or gets) beside a line; or the failure with what can be done */
+static void sent_panel(cui_ctx *ui, const ui_thread *t, const ui_item *it, int st, const char *lang, const char *text,
+                       const char *model, const char *error, double since) {
+    const yc_palette *p = ui_pal();
+    cui_row(ui, .id = "sent-body", .width = CUI_FILL, .gap = 10, .pad_top = 2, .pad_bottom = 4) {
+        cui_box(ui, .width = CUI_PX(3), .height = CUI_FILL, .radius = 2,
+                .bg = ui_c(yc_alpha(st == YC_SEND_FAILED ? p->error : p->accent, 0.55f))) {}
+        cui_column(ui, .width = CUI_FILL, .gap = 4) {
+            if (st == YC_SEND_FAILED) sent_failed(ui, t, it, error);
+            else sent_text(ui, st, lang, text, model, since);
+        }
+    }
+}
+
+void ui_sent_translation(cui_ctx *ui, ui_thread *t, const ui_item *it) {
+    if (t->is_draft || !t->id) return;
+    yyjson_val *s = sent_of(t, it);
+    int st = s ? sent_state(s) : -1;
+    if (st < 0) return;
+    const char *lang = yyjson_get_str(yyjson_obj_get(s, "lang"));
+    yyjson_val *tv = yyjson_obj_get(s, "text");
+    const char *text = yyjson_get_str(tv), *model = yyjson_get_str(yyjson_obj_get(s, "model"));
+    const char *error = yyjson_get_str(yyjson_obj_get(s, "error"));
+    if (!lang) lang = "en";
+    tr_key *k = key_of(t->id, it->seq, st != YC_SEND_DONE && st != YC_SEND_ORIGINAL);
+    if (k && (st == YC_SEND_WAITING || st == YC_SEND_RUNNING || st == YC_SEND_FAILED)) {
+        if (!k->open || k->since <= 0) k->since = cui_time(ui);
+        k->open = true;   /* (and after it is done, until closed) */
+    }
+    bool open = k && k->open && st != YC_SEND_ORIGINAL;
+    double since = k && k->since > 0 ? k->since : cui_time(ui);
+    cui_push_id(ui, "sent");
+    cui_row(ui, .width = CUI_FILL, .justify = CUI_JUSTIFY_END) {
+        cui_column(ui, .max_width = UI_CONTENT_WIDTH * 0.8f, .align = CUI_ALIGN_END, .gap = 2) {
+            char line[192];
+            if (st == YC_SEND_WAITING || st == YC_SEND_RUNNING) {
+                TRF(line, sizeof line, chat_sent_translating, TS("lang", lang_label(lang)));
+                kit_text(ui, line, .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
+            } else if (st == YC_SEND_DONE) {
+                TRF(line, sizeof line, chat_sent_translated, TS("lang", lang_label(lang)));
+                if (kit_link(ui, "sent-toggle", line)) { k = key_of(t->id, it->seq, true); k->open = !k->open; open = k->open; }
+            } else if (st == YC_SEND_ORIGINAL) kit_text(ui, TR(chat_sent_as_written), .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
+            float fold = kit_fold_progress(ui, "sent-fold", open);
+            if (fold > 0.002f || open) {
+                cui_rect was = cui_get_rect(ui, cui_make_id(ui, "sent-body"));
+                if (kit_fold_begin(ui, fold, open, was.h > 0 ? was.h : TR_FOLD_GUESS)) {
+                    sent_panel(ui, t, it, st, lang, text, model, error, since);
+                    kit_fold_end(ui);
+                }
+            }
+        }
+    }
+    cui_pop_id(ui);
+}
+
+/* the person's last message in t is being translated before it goes (its turn starting meanwhile says so) */
+bool ui_sent_translating(const ui_thread *t) {
+    for (int i = t->nitems - 1; i >= 0; i--) {
+        const ui_item *it = &t->items[i];
+        if (it->kind != IT_USER && it->kind != IT_STEER) continue;
+        if (!it->loaded || !it->detail) return false;
+        int st = sent_state(sent_of(t, it));
+        return st == YC_SEND_WAITING || st == YC_SEND_RUNNING;
+    }
+    return false;
+}
+
+/* self test: a message's translation before it was sent, as its detail says (YC_SEND_*, -1 none) and the text sent */
+int ui_sent_test_state(const ui_thread *t, const ui_item *it, const char **text) {
+    yyjson_val *s = sent_of(t, it);
+    if (text) *text = s ? yyjson_get_str(yyjson_obj_get(s, "text")) : NULL;
+    return s ? sent_state(s) : -1;
 }
 
 /* self test: the reply's translation opened as a click would (start, or open a kept one) */

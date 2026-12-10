@@ -2497,6 +2497,131 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             #undef TR_FIND
             break;
         }
+        if (getenv("YCODE_SELFTEST_TRANSLATE_SEND") && yc_now() - S.step_t > 1.5) {
+            /* docs/design/agent/translation-send.md TS9: the person's messages translated by mock Claude (a text job) before mock
+             * Claude gets them: the translation streamed and the agent given it (shot send-done-open); English goes as written; a
+             * slow one stopped (shot send-failed), a message sent meanwhile held, the stopped one tried again: both go, in order;
+             * a failing one sent as written; one steered into a running turn translated first; the settings (shot
+             * settings-send-translation) */
+            static int phase, agent_ok, states_ok, skip_ok, stopped_ok, held_ok, retry_ok, failed_ok, original_ok, steer_ok, saw_running;
+            static int64_t th;
+            static double at;
+            ui_thread *cur = model_thread(M.selected);
+            ui_thread *x = th ? model_thread(th) : NULL;
+            const char *dd = getenv("YCODE_DATA_DIR");
+            char *pp = yc_printf("%s/mock-claude-prompt.txt", dd ? dd : ".");
+            size_t pl = 0;
+            char *prompt = yc_read_file(pp, 1 << 16, &pl);
+            free(pp);
+            /* the person's last message there (seq 0 none) and how its translation went */
+            const ui_item *last = NULL;
+            for (int i = 0; x && i < x->nitems; i++) if ((x->items[i].kind == IT_USER || x->items[i].kind == IT_STEER) && x->items[i].loaded) last = &x->items[i];
+            const char *sent = NULL;
+            int st = last ? ui_sent_test_state(x, last, &sent) : -1;
+            bool busy = x && ui_thread_busy(x);
+            #define SEND(words) ui_cmd(CMD_PROMPT, 0, th, words, NULL, 0, 0)
+            #define PROMPT_IS(words) (prompt && !strcmp(prompt, words))
+            if (phase == 0) {
+                if (!cur) { free(prompt); break; }
+                ui_pref_set_text(PREF_TEXT_TR_AGENT, "mock-claude");
+                ui_pref_set(PREF_TRANSLATE_SEND, 1);
+                ui_cmd(CMD_NEW_THREAD, cur->project, 0, "mock-claude", "修复这个测试 one", 0, 0);
+                at = yc_now(); phase = 1; free(prompt); break;
+            }
+            if (phase == 1) {   /* its translation streamed, then the agent given it; the message shown as written */
+                for (int i = 0; i < M.nthreads && !th; i++) if (M.threads[i]->title && strstr(M.threads[i]->title, "修复这个测试")) th = M.threads[i]->id;
+                if (th && M.selected != th) ui_select_thread(th);
+                saw_running |= st == YC_SEND_RUNNING;
+                if (STILL_WAITING(st != YC_SEND_DONE || busy || !PROMPT_IS("[en] 修复这个测试 one"), at, 20)) { free(prompt); break; }
+                agent_ok = 1;
+                states_ok = saw_running && last && last->text.p && !strcmp(last->text.p, "修复这个测试 one") && sent && !strcmp(sent, "[en] 修复这个测试 one");
+                if (yc_now() - at < 0.8) { free(prompt); break; }
+                shot("send-done-open");
+                SEND("plain english two");
+                at = yc_now(); phase = 2; free(prompt); break;
+            }
+            if (S.shot_pending) { free(prompt); break; }
+            if (phase == 2) {   /* English: as written, no translation */
+                if (STILL_WAITING(!PROMPT_IS("plain english two") || busy, at, 20)) { free(prompt); break; }
+                skip_ok = st == -1;
+                SEND("慢 MOCK-SLOW 三");
+                at = yc_now(); phase = 3; free(prompt); break;
+            }
+            if (phase == 3) {   /* a slow one: streaming, then stopped */
+                if (STILL_WAITING(st != YC_SEND_RUNNING || !sent || !*sent, at, 20)) { free(prompt); break; }
+                shot("send-translating");
+                phase = 4; free(prompt); break;
+            }
+            if (phase == 4) { ui_cmd(CMD_CANCEL, 0, th, NULL, NULL, 0, 0); at = yc_now(); phase = 5; free(prompt); break; }
+            if (phase == 5) {
+                if (STILL_WAITING(st != YC_SEND_FAILED || busy, at, 10)) { free(prompt); break; }
+                stopped_ok = PROMPT_IS("plain english two");
+                if (yc_now() - at < 0.8) { free(prompt); break; }
+                shot("send-failed");
+                SEND("四 中文 four");   /* the stopped one not sent: this one waits */
+                at = yc_now(); phase = 6; free(prompt); break;
+            }
+            if (phase == 6) {
+                if (yc_now() - at < 1.5) { free(prompt); break; }
+                held_ok = x && x->nqueue == 1 && PROMPT_IS("plain english two") && st == YC_SEND_FAILED;
+                ui_cmd(CMD_TRANSLATE, 0, th, NULL, NULL, YC_TRANSLATE_SEND_RETRY, last ? last->seq : 0);
+                at = yc_now(); phase = 7; free(prompt); break;
+            }
+            if (phase == 7) {   /* tried again: it goes, then the one held */
+                if (STILL_WAITING(!PROMPT_IS("[en] 四 中文 four") || busy || (x && x->nqueue), at, 40)) { free(prompt); break; }
+                int n = 0;
+                for (int i = 0; x && i < x->nitems; i++) {
+                    const char *s2 = NULL;
+                    if (x->items[i].kind == IT_USER && x->items[i].loaded && ui_sent_test_state(x, &x->items[i], &s2) == YC_SEND_DONE && s2
+                        && (!strcmp(s2, "[en] 慢 MOCK-SLOW 三") || !strcmp(s2, "[en] 四 中文 four"))) n++;
+                }
+                retry_ok = n == 2;
+                SEND("失败 MOCK-FAIL 五");
+                at = yc_now(); phase = 8; free(prompt); break;
+            }
+            if (phase == 8) {   /* a failing one: its error; sent as written */
+                if (STILL_WAITING(st != YC_SEND_FAILED || busy, at, 20)) { free(prompt); break; }
+                failed_ok = last && last->detail && strstr(last->detail, "mock failure") != NULL;
+                ui_cmd(CMD_TRANSLATE, 0, th, NULL, NULL, YC_TRANSLATE_SEND_ORIGINAL, last ? last->seq : 0);
+                at = yc_now(); phase = 9; free(prompt); break;
+            }
+            if (phase == 9) {
+                if (STILL_WAITING(!PROMPT_IS("失败 MOCK-FAIL 五") || busy, at, 20)) { free(prompt); break; }
+                original_ok = st == YC_SEND_ORIGINAL;
+                SEND("steady");   /* a turn that takes a while: one steered into it */
+                at = yc_now(); phase = 10; free(prompt); break;
+            }
+            if (phase == 10) {
+                if (STILL_WAITING(!busy, at, 10)) { free(prompt); break; }
+                ui_cmd(CMD_PROMPT, 0, th, "插话 六", NULL, 1, 0);
+                at = yc_now(); phase = 11; free(prompt); break;
+            }
+            if (phase == 11) {   /* its reply has what was steered in, translated */
+                const char *reply = NULL;
+                for (int i = 0; x && i < x->nitems; i++) if (x->items[i].kind == IT_TEXT && x->items[i].loaded) reply = x->items[i].text.p;
+                if (STILL_WAITING(busy || !reply || !strstr(reply, "first"), at, 20)) { free(prompt); break; }
+                steer_ok = reply && strstr(reply, "first / [en] 插话 六") != NULL && last && last->kind == IT_STEER && st == YC_SEND_DONE;
+                ui_settings_open(SET_PAGE_AGENTS);
+                at = yc_now(); phase = 12; free(prompt); break;
+            }
+            if (phase == 12) {
+                if (yc_now() - at < 0.8) { free(prompt); break; }
+                shot("settings-send-translation");
+                phase = 13; free(prompt); break;
+            }
+            if (phase == 13) {
+                ui_settings_test_close();
+                ui_pref_set(PREF_TRANSLATE_SEND, 0);
+                fprintf(stderr, "selftest: sendtr agent=%d states=%d skip=%d stopped=%d held=%d retry=%d failed=%d original=%d steer=%d\n",
+                        agent_ok, states_ok, skip_ok, stopped_ok, held_ok, retry_ok, failed_ok, original_ok, steer_ok);
+                clear_env("YCODE_SELFTEST_TRANSLATE_SEND");
+                S.step_t = yc_now() - 1.6;
+            }
+            free(prompt);
+            #undef SEND
+            #undef PROMPT_IS
+            break;
+        }
         if (getenv("YCODE_SELFTEST_SKILLREP") && yc_now() - S.step_t > 1.5) {
             /* J30: what running agents report merged into the Skills page's table (a fake HOME with pdf, as SKILLS): mock
              * Claude's pdf (user) marks the folder's row, its synced-skill (claude.ai sync) is a row of its own, its

@@ -208,7 +208,7 @@ CREATE TABLE translations(
 
 ## TR11 以后
 
-- 翻译用户自己的消息（`PREF_TRANSLATE_USER`）。
+- 翻译用户自己的消息（`PREF_TRANSLATE_USER`，只给人看）。发给 agent 之前先翻译是另一件事，见 [`translation-send.md`](translation-send.md)。
 - ACP 的 agent（OMP 用 `-p --no-session`；Antigravity、Cursor 会留下会话记录，要在设置里写明）。
 - 原文已经是目标语言时把按钮藏起来（按文字的书写系统估计）。
 - 远程模式下翻译在 core 所在的机器上跑，用那台机器上的 CLI；本地翻译做成可选的。

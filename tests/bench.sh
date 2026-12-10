@@ -90,7 +90,7 @@ for w in "${WANT[@]}"; do
     typefind) out=$(run YCODE_BENCH=typefind YCODE_SELFTEST_FILE=src/sqlite3.c); check typefind "$(value_of typefind "$out")" 4 "ms p95 (the find bar open)"; sed 's/^bench: /      /' <<<"$out" ;;
     chat)   # a thread of 10,000 items (design 15, step 5), in a copy of the data dir: opened, then scrolled
         rm -rf "$WORK/data-chat" && cp -R "$WORK/data" "$WORK/data-chat"
-        python3 -I "$ROOT/research/bench/history/inflate.py" "$WORK/data-chat/state.sqlite" 1 10000
+        python3 -I "$ROOT/tests/inflate_history.py" "$WORK/data-chat/state.sqlite" 1 10000
         out=$(run YCODE_DATA_DIR="$WORK/data-chat" YCODE_SELFTEST_TIMEOUT=300 YCODE_BENCH=thread YCODE_SELFTEST_FILE=src/tab1.c)
         check chat "$(value_of thread-scroll "$out")" 4 "ms p95"
         check chat-open "$(value_of thread-open "$out")" 50 ms
@@ -129,7 +129,7 @@ with open(sys.argv[1], 'w') as f:
         # a thread of 3,000 items for its pages (recorded; docs/design/performance/resource-layer.md). YCODE_TRACE_RES=1 for the slow ones
         bigrepo
         rm -rf "$WORK/data-cont" && cp -R "$WORK/data-big" "$WORK/data-cont"
-        python3 -I "$ROOT/research/bench/history/inflate.py" "$WORK/data-cont/state.sqlite" 1 3000
+        python3 -I "$ROOT/tests/inflate_history.py" "$WORK/data-cont/state.sqlite" 1 3000
         out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/bigrepo" YCODE_DATA_DIR="$WORK/data-cont" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
               YCODE_SELFTEST_TIMEOUT=600 YCODE_BENCH=contention YCODE_SELFTEST_FILE=README.md "$BIN" 2>&1 | grep "^bench: \|^ycode trace: ")
         rm -f "$WORK"/bigrepo/bench-load-*.txt
@@ -149,7 +149,7 @@ open(p, 'w').write('\n'.join(l + ' changed' if i % 10 == 0 else l for i, l in en
         record gitlist "$out"; rm -rf "$WORK/proj/untracked" ;;
     threads)   # 500 threads of 10 items, all found by the search
         rm -rf "$WORK/data-threads" && cp -R "$WORK/data" "$WORK/data-threads"
-        python3 -I "$ROOT/research/bench/history/inflate.py" "$WORK/data-threads/state.sqlite" 500 10
+        python3 -I "$ROOT/tests/inflate_history.py" "$WORK/data-threads/state.sqlite" 500 10
         out=$(run YCODE_DATA_DIR="$WORK/data-threads" YCODE_BENCH=threads YCODE_SELFTEST_FILE=README.md)
         record threads "$out" ;;
     mdpreview)   # 300 KB of Markdown in preview, scrolled
