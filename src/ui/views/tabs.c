@@ -117,6 +117,7 @@ void ui_tab_activate(int i) {
     T.last_selected = M.selected;
     if (t->kind == TAB_FILE && (!M.files.path || strcmp(M.files.path, t->path))) ui_files_open(t->root, t->path);
     if (t->kind == TAB_FILE) { ui_editor_focus_next(); M.files.tree_focused = false; }
+    if (t->kind == TAB_FILE || t->kind == TAB_DIFF) M.panel_front = true;   /* C: a file or a diff opened or picked is where the person went */
     if (t->kind == TAB_DIFF && own && M.diff_thread != own->id) ui_load_changes(own, 0);
     if (t->kind == TAB_DIFF && !t->thread && (M.diff_thread || M.diff_root != t->root)) ui_load_root_changes(t->root);
 }
@@ -226,7 +227,7 @@ void ui_tabs_sync(void) {
     was_thread_page = ui_lay()->thread_page;
     if (M.selected != T.last_selected) {
         T.last_selected = M.selected;
-        if (ui_lay()->thread_page) return;   /* C: no tab for it */
+        if (ui_lay()->thread_page) { M.panel_front = false; return; }   /* C: no tab for it; the page's new thread in front */
         ui_tab *a = ui_tab_active();
         if (M.selected && !(a && a->thread == M.selected && a->kind == TAB_THREAD)) ui_tab_open_thread(M.selected);
     }

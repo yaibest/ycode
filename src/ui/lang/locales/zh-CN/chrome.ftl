@@ -14,9 +14,12 @@ status-context = 上下文 { $n }%
 status-elapsed = { $m } 分 { $s } 秒
 status-read-only = 只读：点击允许编辑
 status-make-read-only = 设为只读
-status-limit-5h = 5 小时 { $n }%
-status-limit-week = 本周 { $n }%
-status-limit-other = { $name } { $n }%
+# the usage limits in the status bar, short: the highest of each kind of window; all of them in its tooltip
+status-limit-5h = 5h { $n }%
+status-limit-day = D { $n }%
+status-limit-week = W { $n }%
+status-limit-month = M { $n }%
+status-limit-other = 额度 { $n }%
 notify-done = { $title }：完成
 notify-failed = { $title }：出错了
 notify-ask = { $title } 在等你

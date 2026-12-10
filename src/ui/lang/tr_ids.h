@@ -1692,6 +1692,8 @@ enum {
     TR_status_context,
     TR_status_elapsed,
     TR_status_limit_5h,
+    TR_status_limit_day,
+    TR_status_limit_month,
     TR_status_limit_other,
     TR_status_limit_week,
     TR_status_make_read_only,

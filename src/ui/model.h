@@ -400,6 +400,8 @@ typedef struct {
     bool panel_term;              /* showing the root's terminals (before a view or a tab) */
     bool panel_term_tab;          /* the terminals' tab is in the panel's strip (closed: hidden, the shells go on) */
     bool panel_max;               /* the panel takes the page's place */
+    bool panel_front;             /* the panel, not the page, is where the person is (the last press, a file or a diff opened):
+                                   * the status bar tells of its file; else of the page's thread */
     float page_width;             /* the page's width beside the open panel as dragged, 0 the default */
     float drawer_width;           /* the panel's drawer (a sidebar view) as dragged, 0 the default */
     float threads_height;         /* its list's height as dragged, 0 the default */

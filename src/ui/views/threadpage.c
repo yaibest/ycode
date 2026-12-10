@@ -265,9 +265,35 @@ static float page_card_w;        /* the card's width */
 static bool page_cover;          /* the panel covers the page */
 static float body_h;             /* the panel body's height, as laid out last frame */
 
+/* which of the two the person is in (M.panel_front): a press in the panel, or in the page, as laid out last
+ * frame. Not the keyboard focus: a press on the page's empty space or a scroll of its messages takes it from
+ * the editor and gives it to nothing, and the status bar would flicker. A press on the divider moves neither. */
+static bool press_was;
+static int test_press;   /* self test: 1 the page, 2 the panel: a press at its middle on the next frame */
+void ui_threadpage_test_press(bool panel) { test_press = panel ? 2 : 1; }
+
+static void front_follow_press(cui_ctx *ui) {
+    bool down = cui_mouse_down(ui, CUI_MOUSE_LEFT), pressed = down && !press_was;
+    press_was = down;
+    cui_rect page = cui_get_rect(ui, cui_make_id(ui, "c-page")), panel = cui_get_rect(ui, cui_make_id(ui, "c-panel"));
+    cui_vec2 m = cui_mouse_pos(ui);
+    if (test_press) {
+        cui_rect r = test_press == 2 ? panel : page;
+        m = (cui_vec2){ r.x + r.w / 2, r.y + r.h / 2 };
+        pressed = true;
+        test_press = 0;
+    }
+    if (!pressed) return;
+    if (panel.w > 0 && m.x >= panel.x && m.x < panel.x + panel.w && m.y >= panel.y && m.y < panel.y + panel.h) M.panel_front = true;
+    else if (page.w > 0 && m.x >= page.x && m.x < page.x + page.w && m.y >= page.y && m.y < page.y + page.h) M.panel_front = false;
+}
+
+bool ui_cpage_panel_front(void) { return M.panel_front || page_cover; }   /* covering the page, the panel is all there is */
+
 /* the card: the page and the panel beside it, quick open over them; what they need this frame */
 void ui_cpage_card(cui_ctx *ui, cui_box *b) {
     follow();
+    front_follow_press(ui);
     launched = false;
     drew[0] = 0;
     float vw = cui_viewport_size(ui).x;

@@ -8527,7 +8527,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             break;
         }
         if (getenv("YCODE_SELFTEST_TERMC") && yc_now() - S.step_t > 1.5) {   /* C: the terminals a tab of the panel, the folder's */
-            static int phase, shown, fed, kept, quiet_bar, tab_back, drawer, bottom, hidden;
+            static int phase, shown, fed, kept, quiet_bar, tab_back, page_bar, drawer, bottom, hidden;
             static int64_t first, root, other;
             static uint64_t fed_before;
             static double at;
@@ -8575,6 +8575,18 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             if (phase == 6) {   /* the tab clicked: the editor, over the terminal; its line and encoding in the bar */
                 tab_back = readme_shown && ui_chrome_test_status_file();
+                ui_threadpage_test_press(false);
+                cui_request_wakeup(ui, 1.0f / 60);
+                phase = 61; S.step_t = yc_now() - 1.0; break;
+            }
+            if (phase == 61) {   /* a press in the page (its composer): the bar tells of its thread, the file still shown */
+                page_bar = readme_shown && !M.panel_front && !ui_chrome_test_status_file();
+                ui_threadpage_test_press(true);
+                cui_request_wakeup(ui, 1.0f / 60);
+                phase = 62; S.step_t = yc_now() - 1.0; break;
+            }
+            if (phase == 62) {   /* and in the panel: the file's line and encoding again */
+                page_bar = page_bar && M.panel_front && ui_chrome_test_status_file();
                 ui_panel_show_view(VIEW_FILES);
                 phase = 7; S.step_t = yc_now() - 1.0; break;
             }
@@ -8604,8 +8616,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 hidden = !ui_term_shown() && !M.term_open && !strchr(drew, 'P') && !ui_chrome_test_status_file();
                 if (STILL_WAITING(!hidden, at, 3)) { cui_request_wakeup(ui, 1.0f / 60); break; }
             }
-            fprintf(stderr, "selftest: termc shown=%d fed=%d kept=%d quiet_bar=%d tab_back=%d drawer=%d bottom=%d hidden=%d\n",
-                    shown, fed, kept, quiet_bar, tab_back, drawer, bottom, hidden);
+            fprintf(stderr, "selftest: termc shown=%d fed=%d kept=%d quiet_bar=%d tab_back=%d page_bar=%d drawer=%d bottom=%d hidden=%d\n",
+                    shown, fed, kept, quiet_bar, tab_back, page_bar, drawer, bottom, hidden);
             ui_pref_set(PREF_LAYOUT, LAYOUT_IDE);
             if (first) ui_select_thread(first);
             clear_env("YCODE_SELFTEST_TERMC");
@@ -12022,10 +12034,11 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 2; break;
             }
             if (phase == 2) {   /* the status bar: the account's windows */
-                const char *want = k ? "5h 42% \xc2\xb7 week 81%" : "5h 34% \xc2\xb7 week 77%";
+                const char *want = k ? "5h 42% \xc2\xb7 W 81%" : "5h 34% \xc2\xb7 W 77%";
                 if (STILL_WAITING((!idle || strcmp(ui_status_test_limits(), want)), at, 10)) break;
-                shown[k] = !strcmp(ui_status_test_limits(), want) && ui_status_test_limits_high() == (k == 1);   /* F11: 81% warns, 77% not */
-                if (!shown[k]) fprintf(stderr, "selftest: limits said %s\n", ui_status_test_limits());
+                shown[k] = !strcmp(ui_status_test_limits(), want) && ui_status_test_limits_high() == (k == 1)   /* F11: 81% warns, 77% not */
+                           && strchr(ui_status_test_limits_detail(), '\n') && strstr(ui_status_test_limits_detail(), k ? "81%" : "77%");   /* every window in the tooltip */
+                if (!shown[k]) fprintf(stderr, "selftest: limits said %s; tooltip %s\n", ui_status_test_limits(), ui_status_test_limits_detail());
                 ui_cmd(CMD_PROMPT, 0, w->id, "limit please", NULL, 0, 0);
                 at = yc_now(); phase = 3; break;
             }
