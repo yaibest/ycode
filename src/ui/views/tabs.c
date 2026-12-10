@@ -27,6 +27,19 @@ static struct {
     float drag_x0;
     bool dragging;           /* moved far enough to be a drag: it swaps places as it passes a neighbour's middle */
     bool out;                /* dragged off its strip: dropped on a pane, it goes there or splits it */
+    bool cancelled;          /* Esc while dragging: it stays where it was; nothing more until the button is let go */
+    float grab_dx, grab_dy;  /* where in the tab it was pressed: the lifted tab keeps that point under the pointer */
+    float press_y;
+    double owner_seen;       /* when the dragged tab's own strip last handled it */
+    /* the lifted tab: drawn at the pointer over everything; its top eases between the strip and the pointer */
+    bool lift_out;           /* T.out when its ease began */
+    float lift_from_x, lift_from;   /* where it was then, as an offset from the pointer */
+    ui_clock lift_clock;
+    cui_rect lift;           /* last frame, for the self test */
+    /* a tab moved over by the dragged one slides to its new place (and the gap left by the dragged one) */
+    float slide[MAX_TABS];
+    ui_clock slide_clock[MAX_TABS];
+    int slide_ntabs;         /* M.ntabs when they were set: a tab opened or closed renumbers them, and they are dropped */
     cui_rect rects[MAX_TABS];
     int first[YC_PANES];     /* each pane's first tab shown when they do not all fit */
     float wheel[YC_PANES];   /* the wheel's part of a tab, kept */
@@ -41,10 +54,34 @@ static struct { bool on; int leaf, pos; float w; double at; } GHOST;
 cui_rect ui_tabs_rect(int i) { return i >= 0 && i < M.ntabs ? T.rects[i] : (cui_rect){ 0 }; }
 bool ui_tabs_test_ghost(void);
 
+/* where a tab dragged off its strip would land: another pane's strip (into that pane), else the pane under the pointer
+ * and the side within a third of its edge (ui_pane_at); -1 nowhere (let go there, it stays) */
+static int strip_at(cui_vec2 m, int from) {   /* another pane's strip under the pointer, -1 none */
+    for (int l = 0; l < YC_PANES; l++) {
+        cui_rect s = T.strip[l];
+        if (l == from || s.w <= 0 || m.x < s.x || m.x >= s.x + s.w || m.y < s.y - UI_TAB_GAP || m.y >= s.y + s.h + UI_TAB_GAP) continue;
+        for (int i = 0; i < M.ntabs; i++) if (M.tabs[i].pane == l) return l;   /* a strip still drawn: its pane has tabs */
+    }
+    return -1;
+}
+
+static int drop_target(cui_vec2 m, int from, int *side) {
+    *side = -1;
+    int l = strip_at(m, from);
+    if (l >= 0) return l;
+    l = ui_pane_at(m, side);
+    if (l == from) {   /* its own pane: only an edge splits it, and not when it is the pane's one tab */
+        int n = 0;
+        for (int i = 0; i < M.ntabs; i++) n += M.tabs[i].pane == from;
+        if (*side < 0 || n <= 1) return -1;
+    }
+    return l;
+}
+
 /* a tab being dragged over the panes: where it would land, for the overlay */
 bool ui_tabs_drop_hint(cui_vec2 m, cui_rect *out) {
-    if (T.drag < 0 || !T.out) return false;
-    int side = -1, leaf = ui_pane_at(m, &side);
+    if (T.drag < 0 || T.drag >= M.ntabs || !T.out || T.cancelled || !T.dragging) return false;
+    int side = -1, leaf = drop_target(m, M.tabs[T.drag].pane, &side);
     if (leaf < 0) return false;
     cui_rect r = ui_pane_rect(leaf);
     if (side == 0) { r.x += r.w / 2; r.w /= 2; }
@@ -53,6 +90,23 @@ bool ui_tabs_drop_hint(cui_vec2 m, cui_rect *out) {
     else if (side == 3) r.h /= 2;
     *out = r;
     return true;
+}
+
+#define TAB_SLIDE 0.15f   /* a tab sliding to its new place as the dragged one passes it */
+#define LIFT_EASE 0.12f   /* the lifted tab leaving its strip for the pointer, or back */
+
+/* the part of a slide still to go: added to where the tab is laid out */
+static float slide_left(cui_ctx *ui, int i) {
+    if (i < 0 || i >= MAX_TABS || T.slide[i] == 0) return 0;
+    if (T.slide_ntabs != M.ntabs || ui_clock_done(ui, T.slide_clock[i])) { T.slide[i] = 0; return 0; }
+    return T.slide[i] * (1 - ui_clock_progress(ui, T.slide_clock[i]));
+}
+
+static void slide_start(cui_ctx *ui, int i, float by) {
+    if (i < 0 || i >= MAX_TABS) return;
+    if (T.slide_ntabs != M.ntabs) { memset(T.slide, 0, sizeof T.slide); T.slide_ntabs = M.ntabs; }
+    T.slide[i] = slide_left(ui, i) + by;
+    T.slide_clock[i] = ui_clock_start(ui, TAB_SLIDE);
 }
 
 static void swap_tabs(int a, int b) {
@@ -242,6 +296,8 @@ typedef struct {
     char file[128];          /* the name the file icon is picked by */
     char folder[128];        /* same-named files: the folders that tell them apart, after the name */
     float trail;             /* the gap after the tab, inside its canvas so the divider there is not clipped */
+    float dx;                /* sliding to its place: drawn this far from it */
+    bool lifted;             /* being dragged: its place an empty slot, the tab itself at the pointer */
 } tab_paint;
 
 static void tab_title(const ui_tab *t, char *out, size_t cap) {
@@ -259,6 +315,8 @@ static void paint_tab(cui_ctx *ui, cui_rect r, void *user) {
     const tab_paint *t = user;
     const yc_palette *p = ui_pal();
     r.w -= t->trail;
+    r.x += t->dx;
+    if (t->lifted) { cui_draw_rect(ui, r, CUI_CORNERS(UI_RADIUS_TAB), ui_c(p->hover)); return; }
     if (t->active) cui_draw_rect(ui, r, CUI_CORNERS(UI_RADIUS_TAB), ui_c(p->tab_fill));
     else if (t->hovered) cui_draw_rect(ui, r, CUI_CORNERS(UI_RADIUS_TAB), ui_c(p->hover));
     if (t->divider) cui_draw_rect(ui, (cui_rect){ r.x + r.w + UI_TAB_GAP / 2 - 0.5f, r.y + (r.h - TAB_DIVIDER) / 2, 1, TAB_DIVIDER },
@@ -317,6 +375,56 @@ int ui_tabs_pseudo(cui_ctx *ui, const char *id, const char *title, bool active) 
     cui_canvas_result r = ui_painted(ui, id, CUI_PX(w + tp.trail), CUI_PX(UI_TAB_HEIGHT), paint_tab, &tp, sizeof tp);
     return r.clicked ? (tp.close_hovered ? 2 : 1) : 0;
 }
+
+/* the dragged tab at the pointer, over the page: the current tab's look, raised by a shadow; dimmed where letting go
+ * would leave it where it was */
+typedef struct { tab_paint tp; cui_rect r; bool nowhere; } lift_paint;
+
+static void paint_lift(cui_ctx *ui, cui_rect full, void *user) {
+    (void)full;
+    lift_paint *l = user;
+    const yc_palette *p = ui_pal();
+    cui_draw_shadow(ui, l->r, CUI_CORNERS(UI_RADIUS_TAB), 12, 0, (cui_vec2){ 0, 3 }, ui_c(p->shadow));
+    cui_draw_rect_border(ui, l->r, CUI_CORNERS(UI_RADIUS_TAB), ui_c(p->popup_bg), ui_c(p->popup_border), 1);
+    paint_tab(ui, l->r, &l->tp);
+    if (l->nowhere) cui_draw_rect(ui, l->r, CUI_CORNERS(UI_RADIUS_TAB), ui_c(yc_alpha(p->popup_bg, 0.45f)));
+}
+
+/* the dragged tab at the pointer: along its strip it keeps to the strip (and within it); off it, it goes with the
+ * pointer, held where it was pressed. Between the two it eases (LIFT_EASE). */
+static void lift_tab(cui_ctx *ui, int leaf, const tab_paint *src, float w, cui_rect strip, cui_vec2 m) {
+    lift_paint l;
+    l.tp = *src;
+    l.tp.active = true;
+    l.tp.hovered = l.tp.close_hovered = l.tp.divider = l.tp.lifted = false;
+    l.tp.trail = l.tp.dx = 0;
+    float x = m.x - T.grab_dx, y = m.y - T.grab_dy;   /* off the strip */
+    float sx = x, sy = strip.y;                       /* along it */
+    if (sx > strip.x + strip.w - w) sx = strip.x + strip.w - w;
+    if (sx < strip.x) sx = strip.x;
+    /* as offsets from the pointer, so the ease follows it */
+    cui_vec2 on = { sx - m.x, sy - m.y }, off = { x - m.x, y - m.y }, to = T.out ? off : on;
+    if (T.out != T.lift_out) {
+        cui_vec2 was = T.lift_out ? off : on;
+        float p = ui_clock_progress(ui, T.lift_clock);   /* from where it is now, partway through an ease */
+        T.lift_from_x = T.lift_from_x + (was.x - T.lift_from_x) * p;
+        T.lift_from = T.lift_from + (was.y - T.lift_from) * p;
+        T.lift_out = T.out;
+        T.lift_clock = ui_clock_start(ui, LIFT_EASE);
+    } else if (ui_clock_done(ui, T.lift_clock)) {
+        T.lift_from_x = to.x;
+        T.lift_from = to.y;
+    }
+    l.r = (cui_rect){ m.x + ui_clock_between(ui, T.lift_clock, T.lift_from_x, to.x), m.y + ui_clock_between(ui, T.lift_clock, T.lift_from, to.y), w,
+                      UI_TAB_HEIGHT };
+    int side;
+    l.nowhere = T.out && drop_target(m, leaf, &side) < 0;
+    T.lift = l.r;
+    cui_paint_overlay(ui, paint_lift, &l, sizeof l);
+}
+
+/* self test: the lifted tab last frame (w 0: none) */
+cui_rect ui_tabs_test_lift(void) { return T.lift; }
 
 static tab_paint ghost_paint;
 
@@ -450,10 +558,21 @@ void ui_tabs_strip(cui_ctx *ui, int leaf, float max_w) {
         }
         tp.trail = k < hi ? UI_TAB_GAP : 0;
         if (k == hi) tp.divider = false;
-        cui_canvas_result r = ui_painted(ui, id, CUI_PX(w + tp.trail), CUI_PX(UI_TAB_HEIGHT), paint_tab, &tp, sizeof tp);
+        tp.lifted = i == T.drag && T.dragging && !T.cancelled;
+        tp.dx = slide_left(ui, i);
+        if (tp.lifted || (k + 1 <= hi && list[k + 1] == T.drag && T.dragging && !T.cancelled)) tp.divider = false;   /* none against the slot */
+        cui_canvas_result r = cui_canvas_ex(ui, id, CUI_PX(w + tp.trail), CUI_PX(UI_TAB_HEIGHT), paint_tab, &tp, sizeof tp,
+                                            &(cui_canvas_opts){ .unclipped = tp.dx != 0 });   /* sliding: drawn past its own box */
         r.rect.w -= tp.trail;
         T.rects[i] = r.rect;
-        if (r.pressed && !tp.close_hovered && T.drag < 0) { T.drag = i; T.drag_x0 = mouse.x; T.dragging = false; }   /* pressed holds while down */
+        if (r.pressed && !tp.close_hovered && T.drag < 0 && !T.cancelled) {   /* pressed holds while down */
+            T.drag = i;
+            T.drag_x0 = mouse.x;
+            T.press_y = mouse.y;
+            T.grab_dx = mouse.x - r.rect.x;
+            T.grab_dy = mouse.y - r.rect.y;
+            T.dragging = T.out = false;
+        }
         closes[i] = (cui_rect){ r.rect.x + r.rect.w - 22, r.rect.y + (r.rect.h - 16) / 2, 16, 16 };
         if (r.clicked) {
             if (tp.close_hovered) { close_tab = i; close_k = k; ghost_tp = tp; GHOST.w = w; }
@@ -488,31 +607,66 @@ void ui_tabs_strip(cui_ctx *ui, int leaf, float max_w) {
     if (T.drag >= 0 && T.drag < M.ntabs && M.tabs[T.drag].pane == leaf) {   /* dragging a tab: along its strip, or out over the panes */
         int d = T.drag, at = -1;
         for (int k = 0; k < nl; k++) if (list[k] == d) at = k;
-        cui_rect self = T.rects[d];
-        if (!cui_mouse_down(ui, CUI_MOUSE_LEFT)) {
+        cui_rect self = T.rects[d], strip = T.strip[leaf];
+        T.owner_seen = cui_time(ui);
+        if (T.dragging && !T.cancelled && cui_key_pressed(ui, CUI_KEY_ESCAPE)) { T.cancelled = true; T.out = false; }
+        if (T.cancelled) {   /* Esc: nothing more from this press */
+            pick = close_tab = pin = -1;
+            if (!cui_mouse_down(ui, CUI_MOUSE_LEFT)) { T.drag = -1; T.cancelled = T.dragging = T.out = false; }
+        } else if (!cui_mouse_down(ui, CUI_MOUSE_LEFT)) {
             if (T.out) {   /* dropped on a pane: into it, or split it at that edge */
-                int side = -1, target = ui_pane_at(mouse, &side);
-                bool alone = nl == 1;
-                if (target >= 0 && side >= 0 && !(alone && target == leaf)) target = ui_pane_split(target, side, d);
-                else if (target >= 0 && target != leaf) ui_pane_move(d, target);
-                else target = -1;
+                int side = -1, target = drop_target(mouse, leaf, &side);
+                if (target == leaf && nl == 1) target = -1;   /* the strip's one tab (a C page's threads not counted) */
+                if (target >= 0 && side >= 0) target = ui_pane_split(target, side, d);
+                else if (target >= 0) ui_pane_move(d, target);
                 if (target >= 0) {
                     for (int k = 0; k < M.ntabs; k++) if (M.tabs[k].pane == target && M.tabs[k].shown) ui_tab_activate(k);
                 }
             }
             T.drag = -1;
-            T.out = false;
+            T.dragging = T.out = false;
         } else {
-            if (fabsf(mouse.x - T.drag_x0) > 4) T.dragging = true;
-            if (T.dragging && (mouse.y < self.y - UI_TAB_HEIGHT || mouse.y > self.y + self.h + UI_TAB_HEIGHT)) T.out = true;
+            if (!T.dragging && hypotf(mouse.x - T.drag_x0, mouse.y - T.press_y) > 4) {
+                T.dragging = true;
+                T.lift_out = false;
+                T.lift_from_x = T.lift_from = 0;
+                T.lift_clock = ui_clock_start(ui, 0);
+            }
+            if (T.dragging) {   /* off its strip: past a tab's height above or below it, past its pane's room, or on another strip */
+                float right = strip.x + (max_w > 0 ? max_w : strip.w) + UI_TAB_HEIGHT;
+                bool near = mouse.y >= strip.y - UI_TAB_HEIGHT && mouse.y < strip.y + strip.h + UI_TAB_HEIGHT && mouse.x >= strip.x - UI_TAB_HEIGHT &&
+                            mouse.x < right;
+                T.out = !near || strip_at(mouse, leaf) >= 0;   /* back near its strip, it is put in order there again */
+            }
+            if (T.dragging && at >= 0) lift_tab(ui, leaf, &tps[at], self.w, strip, mouse);
             if (T.dragging && !T.out && at >= 0) {
-                /* with a neighbour in sight only: the others' places are from an earlier frame */
-                if (at + 1 < nl && at + 1 <= hi && mouse.x > T.rects[list[at + 1]].x + T.rects[list[at + 1]].w / 2) { swap_tabs(d, list[at + 1]); T.drag = list[at + 1]; }
-                else if (at > 0 && at - 1 >= lo && mouse.x < T.rects[list[at - 1]].x + T.rects[list[at - 1]].w / 2) { swap_tabs(d, list[at - 1]); T.drag = list[at - 1]; }
+                /* with a neighbour in sight only: the others' places are from an earlier frame. The one passed slides
+                 * across the dragged one's width; the empty slot across the one passed. */
+                if (at + 1 < nl && at + 1 <= hi && mouse.x - T.grab_dx + self.w > T.rects[list[at + 1]].x + T.rects[list[at + 1]].w / 2) {
+                    int n = list[at + 1];
+                    float wn = T.rects[n].w;
+                    swap_tabs(d, n);
+                    slide_start(ui, d, self.w + UI_TAB_GAP);
+                    slide_start(ui, n, -(wn + UI_TAB_GAP));
+                    T.drag = n;
+                } else if (at > 0 && at - 1 >= lo && mouse.x - T.grab_dx < T.rects[list[at - 1]].x + T.rects[list[at - 1]].w / 2) {
+                    int n = list[at - 1];
+                    float wn = T.rects[n].w;
+                    swap_tabs(d, n);
+                    slide_start(ui, d, -(self.w + UI_TAB_GAP));
+                    slide_start(ui, n, wn + UI_TAB_GAP);
+                    T.drag = n;
+                }
             }
             if (T.dragging) pick = close_tab = pin = -1;
         }
-    } else if (T.drag >= 0 && (T.drag >= M.ntabs || !cui_mouse_down(ui, CUI_MOUSE_LEFT))) { T.drag = -1; T.out = false; }
+    } else if (T.drag >= 0 && (T.drag >= M.ntabs || (!cui_mouse_down(ui, CUI_MOUSE_LEFT) && cui_time(ui) - T.owner_seen > 0.25))) {
+        /* another strip: the release is the dragged tab's strip's to handle (it may be drawn later this frame); only when
+         * that strip is no longer drawn does the drag end here */
+        T.drag = -1;
+        T.dragging = T.out = T.cancelled = false;
+    }
+    if (T.drag < 0 || !T.dragging || T.cancelled) T.lift = (cui_rect){ 0 };
     if (pin >= 0) M.tabs[pin].preview = false;
     for (int k = 0; k < nl && test_pick >= 0; k++) if (list[k] == test_pick) { pick = test_pick; test_pick = -1; }
     if (pick >= 0) {

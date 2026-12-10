@@ -274,6 +274,7 @@ void ui_tabs_strip(cui_ctx *ui, int leaf, float max_w);   /* a pane's tabs: in t
 bool ui_tabs_drop_hint(cui_vec2 m, cui_rect *out);   /* a tab dragged over the panes: where it would land */
 cui_rect ui_tabs_rect(int i);                    /* where tab i was drawn last frame */
 bool ui_tabs_test_ghost(void);   /* self test: a tab closed by its button, still narrowing */
+cui_rect ui_tabs_test_lift(void);   /* self test: the dragged tab drawn at the pointer last frame (w 0: none) */
 
 /* ---- search across the folder (searchview.c) ---- */
 

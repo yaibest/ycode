@@ -305,22 +305,62 @@ static void draw_node(cui_ctx *ui, int node, void (*leaf_fn)(cui_ctx *, int)) {
     }
 }
 
-/* a tab dragged over the panes: the part it would take, tinted */
+/* a tab dragged over the panes: the part it would take, tinted. It moves from one part to the next in HINT_MOVE
+ * and fades in and out in HINT_FADE, rather than jumping. */
+#define HINT_MOVE 0.12f
+#define HINT_FADE 0.12f
+typedef struct { cui_rect r; float a; } hint_paint;
+
 static void paint_hint(cui_ctx *ui, cui_rect r, void *user) {
     (void)r;
-    const cui_rect *h = user;
+    const hint_paint *h = user;
     const yc_palette *p = ui_pal();
-    cui_draw_rect_border(ui, *h, CUI_CORNERS(UI_RADIUS_ROW), ui_c(yc_alpha(p->accent, 0.12f)), ui_c(yc_alpha(p->accent, 0.6f)), 1);
+    cui_draw_rect_border(ui, h->r, CUI_CORNERS(UI_RADIUS_ROW), ui_c(yc_alpha(p->accent, 0.12f * h->a)), ui_c(yc_alpha(p->accent, 0.6f * h->a)), 1);
+}
+
+static struct {
+    bool on;            /* a target last frame */
+    cui_rect from, to;  /* moving from, to */
+    ui_clock move, fade;
+} H;
+
+static cui_rect hint_now(cui_ctx *ui) {
+    float k = ui_clock_progress(ui, H.move);
+    return (cui_rect){ H.from.x + (H.to.x - H.from.x) * k, H.from.y + (H.to.y - H.from.y) * k, H.from.w + (H.to.w - H.from.w) * k,
+                       H.from.h + (H.to.h - H.from.h) * k };
+}
+
+/* the hint this frame: false when there is nothing to draw */
+static bool hint_step(cui_ctx *ui, hint_paint *out) {
+    cui_rect target;
+    bool dropping = ui_tabs_drop_hint(cui_mouse_pos(ui), &target);
+    float a0 = ui_clock_linear(ui, H.fade);   /* the fade so far, linear so a turn halfway mirrors it: up when on, down when off */
+    if (dropping != H.on) {
+        H.fade = ui_clock_start(ui, HINT_FADE);
+        H.fade.start -= (1 - a0) * HINT_FADE;   /* a turn halfway through goes back from where it is */
+        if (dropping && a0 >= 1) H.from = H.to = target, H.move = ui_clock_start(ui, 0);   /* appearing: where it is, not sliding in */
+        H.on = dropping;
+    }
+    if (dropping && memcmp(&target, &H.to, sizeof target)) {
+        H.from = hint_now(ui);
+        H.to = target;
+        H.move = ui_clock_start(ui, HINT_MOVE);
+    }
+    float f = ui_clock_linear(ui, H.fade);
+    out->a = H.on ? f : 1 - f;
+    out->r = hint_now(ui);
+    return out->a > 0.01f;
 }
 
 void ui_panes_draw(cui_ctx *ui, void (*leaf_fn)(cui_ctx *, int)) {
     ensure_root();
     ui_panes_prune();
-    cui_rect hint;
-    bool dropping = ui_tabs_drop_hint(cui_mouse_pos(ui), &hint);
+    hint_paint hint;
+    bool dropping = hint_step(ui, &hint);
     cui_box(ui, .id = "panes", .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_FILL) {
         cui_box(ui, .width = CUI_FILL, .height = CUI_FILL) { draw_node(ui, P.root, leaf_fn); }
-        if (dropping) cui_canvas(ui, "drop-hint", CUI_FILL, CUI_FILL, paint_hint, &hint, sizeof hint);
+        if (dropping)
+            cui_canvas_ex(ui, "drop-hint", CUI_FILL, CUI_FILL, paint_hint, &hint, sizeof hint, &(cui_canvas_opts){ .no_input = true });
     }
     P.body = cui_get_rect(ui, cui_make_id(ui, "panes"));
     bool down = cui_mouse_down(ui, CUI_MOUSE_LEFT);
