@@ -19,7 +19,7 @@ typedef struct {
  * (NULL-terminated) over the environment. */
 yc_pty *yc_pty_open(uv_loop_t *loop, const char *cwd, char **env, char **extra_env, const char *shell, const char *command, int cols, int rows,
                     const yc_pty_handlers *h, void *u, char **err);
-/* The shell a terminal runs when none is chosen: $SHELL (else /bin/zsh); on Windows pwsh, else powershell, else
+/* The shell a terminal runs when none is chosen: $SHELL (else the first of zsh, bash that is there, else /bin/sh); on Windows pwsh, else powershell, else
  * COMSPEC. Caller frees. */
 char *yc_pty_default_shell(void);
 /* The shells installed (RK_SHELLS; on the pool: it reads /etc/shells and looks through the PATH), a full path a line,

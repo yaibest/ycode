@@ -167,7 +167,11 @@ static void on_reap(uv_timer_t *t) {
 
 char *yc_pty_default_shell(void) {
     const char *shell = yc_env_get("SHELL");
-    return yc_strdup(shell && shell[0] == '/' ? shell : "/bin/zsh");
+    if (shell && shell[0] == '/') return yc_strdup(shell);
+    /* no $SHELL (a service, a CI runner): the first that is there; Linux often has no zsh */
+    static const char *const fallback[] = { "/bin/zsh", "/bin/bash", "/usr/bin/zsh", "/usr/bin/bash", NULL };
+    for (int i = 0; fallback[i]; i++) if (access(fallback[i], X_OK) == 0) return yc_strdup(fallback[i]);
+    return yc_strdup("/bin/sh");
 }
 
 /* the shells that start a login shell with -l (the others: no argument, an unknown one would stop them) */
