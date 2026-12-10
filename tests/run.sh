@@ -1738,13 +1738,18 @@ grep -q "selftest: wtfail failed=1 why=1 ran_before=0 in_project=1" <<<"$LAST" &
 branches0=$(git -C "$WORK/proj" branch --list 'ycode/*' | wc -l | tr -d ' ')
 run "a worktree cancelled while it is made" YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_WTCANCEL=1 YCODE_WT_SLOW=30
 branches=$(git -C "$WORK/proj" branch --list 'ycode/*' | wc -l | tr -d ' ')
-if grep -q "selftest: wtcancel failed=1 why=1 ran_before=0 in_project=0 fast=1" <<<"$LAST" && [ "$branches" = "$branches0" ]
+if grep -q "selftest: wtcancel failed=1 why=1 ran_before=0 in_project=0 fast=1 term_told=1" <<<"$LAST" && [ "$branches" = "$branches0" ]
 then echo "ok    worktree: cancelled while it is made, rolled back"
 else echo "FAIL  worktree: cancel (branches=$branches)"; grep "wtcancel\|gave up" <<<"$LAST"; keep_out $LINENO; fail=1; fi
 # the file tree shown while a slow worktree is made (its folder not there yet): listed by itself once it is made
 run "a worktree's file tree while it is made" YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_WTTREE=1 YCODE_WT_SLOW=3
 grep -q "selftest: wttree failed_while=1 listed=1 has=1" <<<"$LAST" && echo "ok    worktree: the file tree follows its folder once made" \
   || { echo "FAIL  worktree: the file tree while it is made"; grep "wttree\|gave up" <<<"$LAST"; fail=1; }
+# the terminal shown while a slow worktree is made: its shell waits for the folder (it ended at once, an empty terminal),
+# then starts in it by itself
+run "a worktree's terminal while it is made" YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_WTTERM=1 YCODE_WT_SLOW=3
+grep -q "selftest: wtterm waited=1 prompt=1 in_worktree=1 not_exited=1" <<<"$LAST" && echo "ok    worktree: its terminal waits for the folder, then runs in it" \
+  || { echo "FAIL  worktree: the terminal while it is made"; grep "wtterm\|gave up" <<<"$LAST"; fail=1; }
 # A4/A5: git killed twice (tests/fake_git.sh through YCODE_TEST_BIN): the Git view says so, then the list comes by itself
 mkdir -p "$WORK/bin" && ln -sf "$ROOT/tests/fake_git.sh" "$WORK/bin/git"
 run "git fails twice, then works"        YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_GITRETRY=1 \

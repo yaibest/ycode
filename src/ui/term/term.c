@@ -54,6 +54,8 @@ typedef struct ui_term {
     char tail[2048];           /* the last bytes fed, NUL ended (the self test reads what came) */
     double started_at;         /* when it was asked to start (cui_time) */
     int exit_status;
+    char exit_why[512];        /* why it ended without running (EV_TERM_EXIT s1, the core's text: its folder not made, the OS's
+                                  words), "" none: shown instead of the status, translated as drawn (yc_tr_core) */
     char *command, *cwd, *env;   /* a run configuration's (CMD_TERM_OPEN's s1..s3); NULL: the shell */
     int nimages_shown;         /* Kitty images placed in the last frame */
     /* what its program said about itself (libghostty-vt's effects): its title (OSC 0 / 2, "" none; the panel's tab name),
@@ -267,9 +269,18 @@ uint64_t term_fed(int64_t root, int slot) {
 }
 
 /* only its own shell's: a closed tab's old shell may report after a new terminal took its place */
-void term_exited(int64_t root, int slot, int gen, int status) {
+void term_exited(int64_t root, int slot, int gen, int status, const char *why) {
     ui_term *x = term_get(root, slot, false);
-    if (x && x->gen == gen) { x->exited = true; x->started = false; x->exit_status = status; }
+    if (!x || x->gen != gen) return;
+    x->exited = true;
+    x->started = false;
+    x->exit_status = status;
+    yc_snprintf(x->exit_why, sizeof x->exit_why, "%s", why ? why : "");
+}
+
+const char *term_test_exit_why(int64_t root, int slot) {
+    ui_term *x = term_get(root, slot, false);
+    return x ? x->exit_why : "";
 }
 
 /* slot -1: every terminal of the root (its folder has no project or thread any more) */
@@ -1070,7 +1081,10 @@ void term_view(cui_ctx *ui, int64_t root, int slot, float height) {
     }
     if (x->started) p.images = collect_images(ui, x, cw, ch, &p.nimages);
     x->nimages_shown = p.nimages;
-    cui_canvas_result r = cui_canvas_ex(ui, "term", CUI_FILL, CUI_PX(height), paint_term, &p, sizeof p,
+    /* the canvas and, once it ended, the row saying so under it, together `height` high: the row takes its room from the
+     * canvas (a canvas of the whole height pushed it out of the panel, which clips: an empty terminal, nothing said) */
+    cui_column(ui, .width = CUI_FILL, .height = CUI_PX(height), .gap = 0) {
+    cui_canvas_result r = cui_canvas_ex(ui, "term", CUI_FILL, CUI_FILL, paint_term, &p, sizeof p,
                                         &(cui_canvas_opts){ .focusable = true, .component_input = true });
     if (r.pressed || x->want_focus) { cui_request_component_focus(ui, id); x->want_focus = false; }   /* on the press: a drag selects in a focused terminal */
     if (r.hovered) cui_set_cursor(ui, CUI_CURSOR_TEXT);
@@ -1135,18 +1149,20 @@ void term_view(cui_ctx *ui, int64_t root, int slot, float height) {
     }
     if (x->exited) {
         cui_row(ui, .width = CUI_FILL, .pad_x = 10, .pad_y = 6, .gap = 8, .align = CUI_ALIGN_CENTER) {
-            char buf[64];
-            if (x->command) TRF(buf, sizeof buf, term_command_exited, TN("status", x->exit_status));
+            char buf[640];
+            if (x->exit_why[0]) yc_tr_core(x->exit_why, buf, sizeof buf);
+            else if (x->command) TRF(buf, sizeof buf, term_command_exited, TN("status", x->exit_status));
             else TRF(buf, sizeof buf, term_shell_exited, TN("status", x->exit_status));
-            kit_text(ui, buf, .small = true, .tone = KIT_TONE_MUTED, .fill = true);
+            kit_text(ui, buf, .small = true, .tone = KIT_TONE_MUTED, .fill = true, .anywhere = true);
             if (kit_button(ui, x->command ? "Run again" : "Restart", x->command ? TR(term_run_again) : TR(term_restart), KIT_BUTTON_NEUTRAL, true)) {
-
                 x->exited = false;
+                x->exit_why[0] = 0;
                 ghostty_terminal_reset(x->term);
                 x->colors_for = 0;   /* the reset cleared them: set again at once */
                 apply_theme(x);
             }
         }
+    }
     }
     cui_pop_id(ui);
     cui_pop_id(ui);
