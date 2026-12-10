@@ -103,7 +103,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: linux-${{ matrix.arch }}
-          path: "build-linux-${{ matrix.arch }}/ycode*"
+          path: |   # the packages only (the build folder also has the bare ycode and ycode_unit executables)
+            build-linux-${{ matrix.arch }}/ycode_*.deb
+            build-linux-${{ matrix.arch }}/ycode-*.rpm
+            build-linux-${{ matrix.arch }}/ycode-*.tar.gz
 
   release:
     if: github.ref_type == 'tag'   # (by hand from a branch: the packages are built and kept as artifacts, nothing released)
