@@ -235,18 +235,53 @@ yc_pty *yc_pty_open(uv_loop_t *loop, const char *cwd, char **env, char **extra_e
     cenv[k] = NULL;
     char *cmdline = command ? yc_strdup(command) : NULL;
     bool login = takes_login(sh);   /* before the fork: only exec-safe calls after it */
+    /* The child's failure before its program runs (no folder to start in, no shell to run) comes back on a pipe that
+     * closes on exec, as libuv's uv_spawn does: the read below ends at the exec (nothing) or with the child's errno.
+     * Without it the child ended with 127 and no word, and the terminal showed an empty screen. */
+    int ep[2] = { -1, -1 };
+    if (pipe(ep) == 0) { fcntl(ep[0], F_SETFD, FD_CLOEXEC); fcntl(ep[1], F_SETFD, FD_CLOEXEC); }
+    else ep[0] = ep[1] = -1;
     int fd = -1;
     pid_t pid = forkpty(&fd, NULL, NULL, &ws);
-    if (pid < 0) { free(cenv); free(sh); free(cmdline); if (err) *err = yc_printf("forkpty failed: %s", strerror(errno)); return NULL; }
+    if (pid < 0) {
+        int e = errno;
+        if (ep[0] >= 0) { close(ep[0]); close(ep[1]); }
+        free(cenv); free(sh); free(cmdline);
+        if (err) *err = yc_printf("forkpty failed: %s", strerror(e));
+        return NULL;
+    }
     if (pid == 0) {
-        if (cwd && chdir(cwd) != 0) _exit(127);
-        signal(SIGPIPE, SIG_DFL);
-        char *argv[5] = { sh, NULL };
-        int a = 1;
-        if (login) argv[a++] = "-l";
-        if (cmdline) { argv[a++] = "-c"; argv[a++] = cmdline; }
-        execve(sh, argv, cenv);
+        int e = 0;
+        bool in_dir = !cwd || chdir(cwd) == 0;
+        if (!in_dir) e = errno;
+        else {
+            signal(SIGPIPE, SIG_DFL);
+            char *argv[5] = { sh, NULL };
+            int a = 1;
+            if (login) argv[a++] = "-l";
+            if (cmdline) { argv[a++] = "-c"; argv[a++] = cmdline; }
+            execve(sh, argv, cenv);
+            e = errno;
+        }
+        int what[2] = { in_dir ? 2 : 1, e };   /* 1: the folder, 2: the program */
+        if (ep[1] >= 0) { ssize_t w; do w = write(ep[1], what, sizeof what); while (w < 0 && errno == EINTR); }
         _exit(127);
+    }
+    int what[2] = { 0, 0 };
+    if (ep[0] >= 0) {
+        close(ep[1]);
+        ssize_t got;
+        do got = read(ep[0], what, sizeof what); while (got < 0 && errno == EINTR);   /* until the exec, or the child's word */
+        close(ep[0]);
+        if (got != (ssize_t)sizeof what) what[0] = 0;
+    }
+    if (what[0]) {   /* it never ran: reaped (it has ended or is ending), the terminal closed, said why */
+        int st;
+        while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
+        close(fd);
+        if (err) *err = yc_printf("%s: %s", what[0] == 1 ? cwd : sh, strerror(what[1]));
+        free(cenv); free(sh); free(cmdline);
+        return NULL;
     }
     free(cenv);
     free(sh);

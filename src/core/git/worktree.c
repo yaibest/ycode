@@ -158,6 +158,8 @@ static void rollback_after(void *u, bool ran) {
     yc_thread *t = yc_thread_get(j->thread);
     if (t && t->wt_id == j->wt) {
         set_state(t, YC_WT_FAILED, j->err ? j->err : YC_T("core-worktree-cancelled"));
+        t->wt_making = false;
+        yc_term_folder_made(yc_root_of(j->path), false);   /* the terminals waiting for it: told why */
         yc_wt_settled(t, false);
     }
     job_free(j);
@@ -296,6 +298,8 @@ static void create_after(void *u, bool ran) {
         /* its folder is there now: what was asked of it while git made it (the file tree as soon as the thread showed:
          * not there, unwatched) asked again */
         yc_res_folder_appeared(yc_root_of(t->worktree));
+        t->wt_making = false;
+        yc_term_folder_made(yc_root_of(t->worktree), true);   /* the terminals asked for meanwhile start (its setup ran already) */
         yc_store_wt_set(j->wt, YC_WT_READY, 0, j->ref, j->oid);
         yc_replace(&t->wt_base, j->oid);
         if (strcmp(t->branch ? t->branch : "", j->branch)) {   /* "ycode-..." after all */
@@ -356,6 +360,7 @@ static void start(yc_thread *t, yc_project *p, const char *opts, const char *mes
     yc_store_set_thread_wt(t->id, j->wt);
     yc_replace(&t->worktree, j->path);
     yc_replace(&t->branch, j->branch);
+    t->wt_making = true;   /* named before it is made: its terminals wait (termhost.c) */
     set_state(t, YC_WT_PREPARING, NULL);
     char *key = cancel_key(t->id);
     yc_sched(&(yc_task_opts){ .lane = YC_LANE_GIT, .prio = YC_PRIO_VISIBLE, .flags = YC_TASK_KEEP, .key = key, .serial = j->repo,
@@ -976,6 +981,8 @@ static void re_after(void *u, bool ran) {
     re_job *j = u;
     yc_thread *t = yc_thread_get(j->thread);
     if (t && t->wt_id == j->wt) {
+        t->wt_making = false;
+        yc_term_folder_made(yc_root_of(t->worktree), ran && !j->err);
         if (ran && !j->err) {
             yc_res_folder_appeared(yc_root_of(t->worktree));   /* (as when made: listed and watched while it was gone) */
             yc_store_wt_set(j->wt, YC_WT_READY, 0, NULL, NULL);
@@ -1001,6 +1008,7 @@ static void recreate(yc_thread *t) {
     j->base = yc_strdup(t->wt_base);
     j->ckpt = yc_checkpoint_prefix(t);
     j->turns = t->turn;
+    t->wt_making = true;
     set_state(t, YC_WT_PREPARING, NULL);
     yc_sched(&(yc_task_opts){ .lane = YC_LANE_GIT, .prio = YC_PRIO_VISIBLE, .flags = YC_TASK_KEEP, .serial = j->repo, .seconds = WT_ADD_SECONDS },
              re_work, re_after, j);

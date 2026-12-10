@@ -1873,7 +1873,7 @@ void model_apply(yc_msg *m) {
         }
         break;
     }
-    case EV_TERM_EXIT: term_exited(m->thread, m->i3, m->seq, m->i1); break;
+    case EV_TERM_EXIT: term_exited(m->thread, m->i3, m->seq, m->i1, m->s1); break;
     case EV_RAISE:   /* a second launch of the app: this window to the front, with what it was started for (main.c) */
         M.raise = true;
         yc_replace(&M.raise_args, m->s1);
