@@ -3,7 +3,7 @@
 name: ci
 on:
   push:
-    branches: [main, master]
+    branches: [master]
   pull_request:
 
 jobs:
@@ -22,3 +22,10 @@ jobs:
       - run: cmake --build build -j4
       - run: build/ycode_unit
       - run: tools/check-deps.sh
+
+  windows:   # cross-built with MinGW-w64 and packaged with NSIS, as the release does
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y cmake mingw-w64 nsis
+      - run: tools/package-windows.sh

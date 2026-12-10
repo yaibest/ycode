@@ -8,7 +8,7 @@
 cmake --build build-rel -j8
 tools/site/media.py                      # 全部镜头，中英两种语言；--only layout-c,long-scroll 只跑几个；--force 不管有没有变都重拍
 tools/site/media.py --publish            # 网站用的文件和 media.json（tmp/site-media/web）
-tools/site/upload-media.sh               # 传到 R2（变量见脚本开头），打印网站仓库要设的 MEDIA_BASE
+tools/site/publish-media.sh              # 打成 media.tar 传到网站仓库的 GitHub Release “media”，网站构建时取用
 ```
 
 `media.py` 的做法（2026-12-09 晚，原来串行的 `media.sh` 要 30 分钟）：
@@ -102,4 +102,14 @@ done; done
 
 ## 网站
 
-网站在单独的仓库 `ycode-site`（Hugo + Pagefind，中英两套：`/` 英文、`/zh/` 中文），设计和取舍见 `research/ycode-官网工程化.html`。它从这里取三样：`changelog/<版本>.<en|zh>.md`（更新日志的源头，写法见 `changelog/README.md`）、`README.md` 的致谢节和 `NOTICE`、`THIRD-PARTY-LICENSES.txt`（致谢与许可证页），以及上传到 R2 的素材和 `media.json`。发版（`.github/workflows/release.yml`，打 `v*` 标签）三平台打包、建 GitHub Release，再通知网站重建。
+网站在单独的仓库 `ycode-site`（Hugo + Pagefind，中英两套：`/` 英文、`/zh/` 中文），设计和取舍见 `research/ycode-官网工程化.html`。它从这里取三样：`changelog/<版本>.<en|zh>.md`（更新日志的源头，写法见 `changelog/README.md`）、`README.md` 的致谢节和 `NOTICE`、`THIRD-PARTY-LICENSES.txt`（致谢与许可证页），以及素材（`publish-media.sh` 放到网站仓库的 Release “media” 上的 `media.tar`，和网页一起部署到 Cloudflare Pages，不另用存储）。
+
+## CI/CD
+
+| 流水线 | 何时 | 做什么 |
+|---|---|---|
+| ycode `ci.yml` | 推送、PR | macOS 和 Linux 编译（ASan）、单元测试、`check-deps`；Windows 用 MinGW 交叉编译并打安装包 |
+| ycode `release.yml` | 推 `v*` 标签（手动运行只打包、不发布） | 先查标签和 `CMakeLists.txt` 的版本一致、有 `changelog/<版本>.{en,zh}.md`；三平台打包（macOS 有证书时签名、公证；Windows 在 Ubuntu 上交叉编译；Linux x64、arm64 各在原生机器的 Docker 里，glibc 2.28）；`SHA256SUMS`；GitHub Release（0.x 标成预发布，说明取英文更新日志）；通知网站仓库重建 |
+| ycode-site `site.yml` | 推送 main、PR（预览地址）、发版通知、每天、手动 | 取 ycode 的更新日志、最新 Release、`media.tar`，`scripts/ci-build.sh`（和本机同一个），部署到 Pages（项目第一次自动建） |
+
+上线一次性的设置（建仓库、推送、Cloudflare 账号和 token、secrets、变量、发布素材、第一次部署）：`tools/site/setup-cicd.sh`，一步步带着做。本地验证过（12-10）：`actionlint` 三个流水线无问题；Windows 交叉打包（setup.exe 3.9 MB）、Linux arm64 的 Docker 打包（修了镜像缺 git，单元测试里检查点的 22 项因此失败）、macOS 打包（`YCode.app`）、`SHA256SUMS` 和发布说明的提取、网站按 CI 的路子用 `media.tar` 构建（393 个文件、36 MB，在 Pages 的单文件 25 MB、两万个文件限制内）。没在 GitHub 上跑过。

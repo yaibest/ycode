@@ -3,4 +3,4 @@
 # Debian 10+, Ubuntu 20.04+, RHEL/Alma/Rocky 8+, Fedora and the rest. CPack writes the .deb itself (no dpkg needed);
 # rpmbuild makes the .rpm.
 FROM almalinux:8
-RUN dnf -y install gcc make cmake binutils libX11-devel rpm-build && dnf clean all
+RUN dnf -y install gcc make cmake binutils libX11-devel rpm-build git && dnf clean all   # git: the unit tests (checkpoints) run before packaging

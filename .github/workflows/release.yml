@@ -6,7 +6,8 @@
 #   MACOS_CERT_P12, MACOS_CERT_PASSWORD, MACOS_SIGN_ID   Developer ID signing (tools/package-macos.sh's YCODE_SIGN_ID)
 #   APPLE_ID, APPLE_TEAM_ID, APPLE_APP_PASSWORD          notarization (a notarytool profile is made from them)
 #   SITE_DISPATCH_TOKEN                                  a token allowed to dispatch to the website's repository
-# Variables: SITE_REPO (owner/ycode-site)
+# Variables: SITE_REPO (owner/ycode-site); LINUX_ARM64_RUNNER (default ubuntu-24.04-arm: GitHub's arm64 machines,
+#            free for public repositories)
 name: release
 on:
   push:
@@ -16,8 +17,29 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: release-${{ github.ref }}
+
 jobs:
+  check:   # the tag is the version in CMakeLists.txt, and that version has its changelog
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        run: |
+          V=$(sed -n 's/^project(ycode VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "${GITHUB_REF_NAME#v}" != "$V" ]; then
+            echo "::error::tag $GITHUB_REF_NAME, but CMakeLists.txt says $V"; exit 1
+          fi
+          for l in en zh; do
+            [ -f "changelog/$V.$l.md" ] || { echo "::error::no changelog/$V.$l.md"; exit 1; }
+          done
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+
   macos:
+    needs: check
     runs-on: macos-14   # Apple Silicon
     env:   # (secrets cannot be tested in a step's if: directly)
       HAS_CERT: ${{ secrets.MACOS_CERT_P12 != '' }}
@@ -45,50 +67,62 @@ jobs:
           YCODE_NOTARY_PROFILE: ${{ env.HAS_NOTARY == 'true' && 'ycode-ci' || '' }}
         run: tools/package-macos.sh --dmg
       - uses: actions/upload-artifact@v4
-        with: { name: macos, path: build-release/ycode-*.dmg }
+        with:
+          name: macos
+          path: build-release/ycode-*.dmg
 
   windows:
+    needs: check
     runs-on: ubuntu-24.04   # cross-built with MinGW-w64 and NSIS, as tools/package-windows.sh does on macOS and Linux
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y cmake mingw-w64 nsis
       - run: tools/package-windows.sh
       - uses: actions/upload-artifact@v4
-        with: { name: windows, path: "build-release-win/ycode-*-windows-x64*" }
+        with:
+          name: windows
+          path: "build-release-win/ycode-*-windows-x64*"
 
   linux:
+    needs: check
     strategy:
       matrix:
         include:
           - { arch: x64, runner: ubuntu-24.04 }
-          - { arch: arm64, runner: ubuntu-24.04-arm }
-    runs-on: ${{ matrix.runner }}
+          - { arch: arm64, runner: arm }
+    runs-on: ${{ matrix.runner == 'arm' && (vars.LINUX_ARM64_RUNNER || 'ubuntu-24.04-arm') || matrix.runner }}
     steps:
       - uses: actions/checkout@v4
       - run: tools/package-linux.sh --docker --arch ${{ matrix.arch }}   # glibc 2.28 (packaging/linux/Dockerfile)
       - uses: actions/upload-artifact@v4
-        with: { name: linux-${{ matrix.arch }}, path: "build-linux-${{ matrix.arch }}/ycode*" }
+        with:
+          name: linux-${{ matrix.arch }}
+          path: "build-linux-${{ matrix.arch }}/ycode*"
 
   release:
-    needs: [macos, windows, linux]
+    if: github.ref_type == 'tag'   # (by hand from a branch: the packages are built and kept as artifacts, nothing released)
+    needs: [check, macos, windows, linux]
     runs-on: ubuntu-24.04
     env:
       CAN_DISPATCH: ${{ secrets.SITE_DISPATCH_TOKEN != '' && vars.SITE_REPO != '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { path: dist, merge-multiple: true }
+        with:
+          path: dist
+          merge-multiple: true
       - name: Checksums and notes
         run: |
-          V="${GITHUB_REF_NAME#v}"
-          cd dist && sha256sum * > SHA256SUMS && cd ..
+          V="${{ needs.check.outputs.version }}"
+          ls -la dist
+          cd dist && sha256sum -- * > SHA256SUMS && cd ..
           # the changelog without its front matter
           awk 'f>=2 {print} /^---$/ {f++}' "changelog/$V.en.md" > notes.md
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          V="${GITHUB_REF_NAME#v}"
+          V="${{ needs.check.outputs.version }}"
           PRE=""; case "$V" in 0.*) PRE="--prerelease" ;; esac
           gh release create "$GITHUB_REF_NAME" dist/* --title "ycode $V" --notes-file notes.md $PRE
       - name: Tell the website
