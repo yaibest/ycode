@@ -95,35 +95,88 @@ _existing() {
   printf '%s' "${line#*=}"
 }
 
-# ask KEY "Prompt" reads a value into $KEY. Offers the existing .env value as
-# a default on re-runs (Enter keeps it). Visible input (non-secret).
-ask() {
-  local key="$1" prompt="$2" current input
+# _clean VALUE prints VALUE without what a paste can drag along: the terminal's
+# bracketed-paste markers (ESC[200~ … ESC[201~), other control characters, and
+# surrounding blanks. (A token with ESC in it made every wrangler call fail with
+# just "fetch failed": the header could not be sent.)
+_clean() {
+  local v="$1"
+  v=${v//$'\e[200~'/}
+  v=${v//$'\e[201~'/}
+  v=$(printf '%s' "$v" | LC_ALL=C tr -d '\000-\037\177')
+  v=${v#"${v%%[![:space:]]*}"}
+  v=${v%"${v##*[![:space:]]}"}
+  printf '%s' "$v"
+}
+
+# Checks for ask/ask_secret: each gets the cleaned value, prints the value to
+# keep (possibly normalized) and succeeds, or prints why not and fails.
+check_nonempty() {
+  [[ -n "$1" ]] || { echo "it is empty"; return 1; }
+  printf '%s' "$1"
+}
+check_cf_account() {   # 32 hex digits (the dashboard shows them in lower case)
+  local v; v=$(printf '%s' "$1" | tr 'A-F' 'a-f')
+  [[ "$v" =~ ^[0-9a-f]{32}$ ]] || { echo "an Account ID is 32 letters a-f and digits (it has ${#v} characters)"; return 1; }
+  printf '%s' "$v"
+}
+check_cf_token() {     # letters, digits, - and _
+  [[ "$1" =~ ^[A-Za-z0-9_-]{20,}$ ]] || { echo "a Cloudflare token is 20+ letters, digits, - and _ (got ${#1} characters, or others)"; return 1; }
+  printf '%s' "$1"
+}
+check_gh_token() {     # fine-grained github_pat_…, or a classic ghp_…
+  [[ "$1" =~ ^(github_pat_|gh[pousr]_)[A-Za-z0-9_]+$ ]] || { echo "a GitHub token starts with github_pat_ (or ghp_) and has only letters, digits and _"; return 1; }
+  printf '%s' "$1"
+}
+check_pages_project() { # empty: the default
+  [[ -z "$1" || "$1" =~ ^[a-z0-9][a-z0-9-]{0,57}$ ]] || { echo "a Pages project name is lower-case letters, digits and -, up to 58"; return 1; }
+  printf '%s' "$1"
+}
+check_visibility() {
+  case "$1" in public|private) printf "%s" "$1" ;; *) echo "public or private"; return 1 ;; esac
+}
+check_site_url() {     # empty: none yet. Adds https:// and the last / if missing.
+  local v="$1"
+  [[ -z "$v" ]] && return 0
+  [[ "$v" =~ ^[A-Za-z][A-Za-z0-9+.-]*:// ]] || v="https://$v"   # (another scheme fails below)
+  [[ "$v" == */ ]] || v="$v/"
+  [[ "$v" =~ ^https?://[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+(:[0-9]+)?(/[^[:space:]]*)?/$ ]] || { echo "an address looks like https://code.example.com/"; return 1; }
+  printf '%s' "$v"
+}
+
+# _ask KEY "Prompt" HIDDEN [CHECK] reads a value into $KEY: cleaned (_clean),
+# then CHECK (one of the check_* above) normalizes it or asks again. Offers the
+# existing .env value as a default on re-runs (Enter keeps it; it is checked
+# too).
+_ask() {
+  local key="$1" prompt="$2" hidden="$3" check="${4:-}" current input out
   current=$(_existing "$key" || true)
-  if [[ -n "$current" ]]; then
-    printf '  %s%s%s %s[Enter keeps current]%s ' "$BOLD" "$prompt" "$RESET" "$DIM" "$RESET"
-  else
-    printf '  %s%s%s ' "$BOLD" "$prompt" "$RESET"
-  fi
-  read -r input || true
-  [[ -z "$input" && -n "$current" ]] && input="$current"
+  while :; do
+    if [[ -n "$current" ]]; then
+      printf '  %s%s%s %s[Enter keeps current]%s ' "$BOLD" "$prompt" "$RESET" "$DIM" "$RESET"
+    else
+      printf '  %s%s%s ' "$BOLD" "$prompt" "$RESET"
+    fi
+    if [[ "$hidden" == 1 ]]; then read -rs input || true; printf '\n'; else read -r input || true; fi
+    input=$(_clean "$input")
+    [[ -z "$input" && -n "$current" ]] && input=$(_clean "$current")
+    if [[ -z "$check" ]]; then break; fi
+    if out=$("$check" "$input"); then
+      [[ "$out" != "$input" && "$hidden" != 1 ]] && note "→ $out"
+      input="$out"
+      break
+    fi
+    warn "$out; try again."
+    current=""
+  done
   printf -v "$key" '%s' "$input"
 }
 
-# ask_secret KEY "Prompt" is like ask, but input is hidden.
-ask_secret() {
-  local key="$1" prompt="$2" current input
-  current=$(_existing "$key" || true)
-  if [[ -n "$current" ]]; then
-    printf '  %s%s%s %s[Enter keeps current]%s ' "$BOLD" "$prompt" "$RESET" "$DIM" "$RESET"
-  else
-    printf '  %s%s%s ' "$BOLD" "$prompt" "$RESET"
-  fi
-  read -rs input || true
-  printf '\n'
-  [[ -z "$input" && -n "$current" ]] && input="$current"
-  printf -v "$key" '%s' "$input"
-}
+# ask KEY "Prompt" [CHECK]: visible input (non-secret).
+ask() { _ask "$1" "$2" 0 "${3:-}"; }
+
+# ask_secret KEY "Prompt" [CHECK] is like ask, but input is hidden.
+ask_secret() { _ask "$1" "$2" 1 "${3:-}"; }
 
 # write_env KEY VALUE upserts KEY=VALUE into ENV_FILE (creates it; replaces
 # any existing line). Idempotent.
@@ -223,7 +276,7 @@ if gh repo view "$YCODE_REPO" >/dev/null 2>&1; then
 else
   say "A public repository: Actions are free and Linux arm64 builds on GitHub's arm64 machines."
   say "A private one: macOS minutes count ten times; set LINUX_ARM64_RUNNER if you have an arm64 runner."
-  ask YCODE_VISIBILITY "public or private?"
+  ask YCODE_VISIBILITY "public or private?" check_visibility
   write_env YCODE_VISIBILITY "$YCODE_VISIBILITY"
   if confirm "Create $YCODE_REPO ($YCODE_VISIBILITY) and push $(git -C "$YCODE_DIR" rev-parse --abbrev-ref HEAD) with all its history?"; then
     gh repo create "$YCODE_REPO" --"$YCODE_VISIBILITY" --description "Every coding agent you have, in one native window." \
@@ -255,7 +308,7 @@ say "Sign up (or log in): the free plan has Pages."
 open_url "https://dash.cloudflare.com/sign-up"
 step "Once in the dashboard, the address is dash.cloudflare.com/<32 letters and digits>/...: that is your Account ID."
 step "(It is also under Workers & Pages → Overview → Account details → Account ID.)"
-ask CF_ACCOUNT_ID "Paste the Account ID:"
+ask CF_ACCOUNT_ID "Paste the Account ID:" check_cf_account
 write_env CF_ACCOUNT_ID "$CF_ACCOUNT_ID"
 pushd "$SITE_DIR" >/dev/null; set_secret CLOUDFLARE_ACCOUNT_ID "$CF_ACCOUNT_ID"; popd >/dev/null
 pause
@@ -268,7 +321,7 @@ step "Name: ycode-site deploy."
 step "Permissions: Account · Cloudflare Pages · Edit (only this one)."
 step "Account Resources: Include · your account."
 step "Continue to summary → Create Token → copy it (it is shown once)."
-ask_secret CF_API_TOKEN "Paste the token (hidden):"
+ask_secret CF_API_TOKEN "Paste the token (hidden):" check_cf_token
 pushd "$SITE_DIR" >/dev/null; set_secret CLOUDFLARE_API_TOKEN "$CF_API_TOKEN"; popd >/dev/null
 unset CF_API_TOKEN
 pause
@@ -277,10 +330,10 @@ pause
 stage "The website repository's variables"
 say "The Pages project is made on the first deploy; its address is https://<project>.pages.dev/"
 note "(If the name is taken Cloudflare adds letters to the address: stage 9 shows the real one.)"
-ask PAGES_PROJECT "Project name (ycode):"
+ask PAGES_PROJECT "Project name (ycode):" check_pages_project
 PAGES_PROJECT=${PAGES_PROJECT:-ycode}
 write_env PAGES_PROJECT "$PAGES_PROJECT"
-ask SITE_URL "The site's own address, https://... ending in / (Enter: none yet, the pages.dev one):"
+ask SITE_URL "The site's own address, https://... ending in / (Enter: none yet, the pages.dev one):" check_site_url
 write_env SITE_URL "$SITE_URL"
 pushd "$SITE_DIR" >/dev/null
 set_var YCODE_REPO "$YCODE_REPO"
@@ -292,7 +345,7 @@ if [[ "$(gh repo view "$YCODE_REPO" --json visibility -q .visibility 2>/dev/null
   open_url "https://github.com/settings/personal-access-tokens/new"
   step "Fine-grained token · name: ycode-site reads ycode · Repository access: Only select repositories → $YCODE_REPO."
   step "Permissions → Repository → Contents: Read-only → Generate token → copy."
-  ask_secret YCODE_READ_TOKEN "Paste it (hidden):"
+  ask_secret YCODE_READ_TOKEN "Paste it (hidden):" check_gh_token
   pushd "$SITE_DIR" >/dev/null; set_secret YCODE_READ_TOKEN "$YCODE_READ_TOKEN"; popd >/dev/null
   unset YCODE_READ_TOKEN
 fi
@@ -304,7 +357,7 @@ say "ycode's release workflow tells $SITE_REPO to build again; for that it needs
 open_url "https://github.com/settings/personal-access-tokens/new"
 step "Fine-grained token · name: ycode release → site · Repository access: Only select repositories → $SITE_REPO."
 step "Permissions → Repository → Contents: Read and write (what a repository_dispatch needs) → Generate token → copy."
-ask_secret SITE_DISPATCH_TOKEN "Paste it (hidden):"
+ask_secret SITE_DISPATCH_TOKEN "Paste it (hidden):" check_gh_token
 pushd "$YCODE_DIR" >/dev/null
 set_secret SITE_DISPATCH_TOKEN "$SITE_DISPATCH_TOKEN"
 set_var SITE_REPO "$SITE_REPO"
