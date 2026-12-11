@@ -27,7 +27,7 @@
 - **更新清单**用 minisign（Ed25519，预哈希的 “ED” 格式）。私钥是用户生成的（`minisign -G -E`，带口令），只在 GitHub secrets `UPDATE_SIGNING_KEY`（`.key` 文件的内容）和 `UPDATE_SIGNING_PASSWORD` 里，另有离线备份。公钥（`.pub` 的第二行）编进程序：`core/update/manifest.h` 的 `YC_UPD_PUBKEY`（钥匙 id `3204B78DEADCCE27`，2026-12-10 生成）。**注意 minisign 2.0 默认生成 SLH-DSA 钥匙（`U0x` 开头），必须加 `-E`**；程序只认 Ed25519（`RW` 开头）。没有这两个 secret 时 release.yml 不出清单，应用就不会提示这个版本。
 - CI 里用 minisign 2.0.1 官方的 Linux 构建（按写下时的 SHA-256 校验后才用），口令从 stdin 喂。
 - `SHA256SUMS.minisig` 给手动下载的人校验（下载页写命令）。
-- macOS 的 Developer ID 签名和公证：Apple 开发者账号审核中（2026-12-10），通过后在 secrets 里加 `MACOS_CERT_P12` 等（`release.yml` 开头），脚本已经支持。Windows 不签名（用户定的），SmartScreen 的首次提示写在下载页；应用内更新下载的安装包没有 Mark-of-the-Web，不弹。
+- macOS 的 Developer ID 签名和公证：2026-12-11 起启用。证书 `Developer ID Application: xiaoxiang Li (K3A8GL65N8)`（G2 Sub-CA；p12 和 CSR 有离线备份），secrets：`MACOS_CERT_P12`（p12 的 base64）、`MACOS_CERT_PASSWORD`、`MACOS_SIGN_ID`、`APPLE_ID`、`APPLE_TEAM_ID`、`APPLE_APP_PASSWORD`（App 专用密码，公证用）。本机：`xcrun notarytool store-credentials ycode-notary …` 一次，之后 `YCODE_SIGN_ID=… YCODE_NOTARY_PROFILE=ycode-notary tools/package-macos.sh --dmg --zip`，产物在 `build-release/`；检查 `spctl -a -vvv -t install <dmg>` 应为 `source=Notarized Developer ID`。应用内更新要求新旧版本同一团队，所以之后一直用这个 Team 的证书（证书过期就续一张）。Windows 不签名（用户定的），SmartScreen 的首次提示写在下载页；应用内更新下载的安装包没有 Mark-of-the-Web，不弹。
 
 ## 应用内更新
 
