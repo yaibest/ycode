@@ -74,6 +74,7 @@ typedef struct {
 } yc_net_cb;
 
 void yc_net_setup(uv_loop_t *loop);
+uv_loop_t *yc_net_loop(void);                /* the one given to yc_net_setup */
 /* a request; its id (never 0). Every end (a refusal too) comes to on_done, never from inside this call */
 uint64_t yc_net_start(const yc_net_req *r, const yc_net_cb *cb, void *u);
 void yc_net_cancel(uint64_t id);             /* ended; no callback after this, not even on_done */

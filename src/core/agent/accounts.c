@@ -159,6 +159,7 @@ static void account_after(void *u, bool ran) {
 /* CMD_AGENT_ACCOUNT: add (base the CLI's agent, name, home its folder) or remove (base: the profile's id) */
 void yc_agent_account(bool add, const char *base, const char *name, const char *home) {
     const yc_agent *b = yc_agent_find(base);
+    if (!b && !add) b = yc_direct_find(base);   /* (an endpoint asked directly only: removed the same way) */
     if (!b) return;
     if (!add && !b->user) return;   /* only what agents.json has */
     bool claude = b->driver == &YC_DRIVER_CLAUDE, codex = b->driver == &YC_DRIVER_CODEX;
@@ -190,10 +191,13 @@ void yc_agent_account(bool add, const char *base, const char *name, const char *
 void yc_agent_provider_save(const char *entry_json) {
     yyjson_doc *d = entry_json ? yyjson_read(entry_json, strlen(entry_json), 0) : NULL;
     yyjson_val *e = yyjson_doc_get_root(d);
-    const char *id = yc_jstr(e, "id"), *name = yc_jstr(e, "name"), *base = yc_jstr(e, "base"), *url = yc_jstr(e, "url");
+    const char *id = yc_jstr(e, "id"), *name = yc_jstr(e, "name"), *base = yc_jstr(e, "base"), *url = yc_jstr(e, "url"), *api = yc_jstr(e, "api");
     const yc_agent *b = base ? yc_agent_find(base) : NULL;
     const yc_agent *old = id && *id ? yc_agent_find(id) : NULL;
-    bool ok = yyjson_is_obj(e) && name && *name && url && *url && b && (b->driver == &YC_DRIVER_CLAUDE || b->driver == &YC_DRIVER_CODEX)
+    if (!old && id && *id) old = yc_direct_find(id);
+    /* a profile of Claude Code's or Codex's, or (api-client.md AP3) an endpoint asked directly only: an "api", no base */
+    bool direct = api && (!strcmp(api, "chat") || !strcmp(api, "messages")) && !base;
+    bool ok = yyjson_is_obj(e) && name && *name && url && *url && (direct || (b && (b->driver == &YC_DRIVER_CLAUDE || b->driver == &YC_DRIVER_CODEX)))
               && (!id || !*id || (old && old->user));
     if (!ok) { yyjson_doc_free(d); yc_toast(YC_T("core-provider-invalid"), 2); return; }
     account_job *j = calloc(1, sizeof *j);
@@ -209,7 +213,7 @@ void yc_agent_provider_save(const char *entry_json) {
         if (!k || slug[0] == '-') yc_snprintf(slug, sizeof slug, "provider");
         for (int n = 1; n < 1000 && !j->id; n++) {
             char *cand = n == 1 ? yc_strdup(slug) : yc_printf("%s-%d", slug, n);
-            if (!yc_agent_find(cand)) j->id = cand; else free(cand);
+            if (!yc_agent_find(cand) && !yc_direct_find(cand)) j->id = cand; else free(cand);
         }
     }
     yyjson_mut_doc *md = yyjson_mut_doc_new(NULL);

@@ -273,6 +273,8 @@ enum {
                               RK_TRANSLATION shows it, RK_TRANSLATIONS lists the kept ones. i1 YC_TRANSLATE_SEND_*: a message
                               of the person's whose translation before it was sent failed (translation-send.md TS4) */
     CMD_UPDATE,            /* the in-app update (core/update/update.c): i1 YC_UPDATE_*; RK_UPDATE shows where it is */
+    CMD_DIRECT_TEST,       /* api-client.md AP2: s1 a profile (or a direct endpoint's id) asked once, directly; RK_AGENTS's "direct"
+                              shows testing, then what it found (core/agent/direct.c) */
     /* new kinds go at the end (both enums): a core and a client of different builds number them the same (YC_PROTO_VERSION) */
 };
 
@@ -366,6 +368,9 @@ enum { FILE_OP_NEW_FILE = 0, FILE_OP_NEW_DIR, FILE_OP_RENAME, FILE_OP_TRASH, FIL
 /* ---- resources ---- */
 
 #define YC_PROTO_VERSION 1
+
+/* api-client.md AP2: what "test direct" found for an endpoint (RK_AGENTS' "direct") */
+enum { YC_DIRECT_UNTESTED, YC_DIRECT_TESTING, YC_DIRECT_OK, YC_DIRECT_REFUSED };
 
 /* what a key names; id, n and path as each says */
 enum {

@@ -322,3 +322,9 @@ core-net-bad-request = 请求不合法。
 core-net-http-refused = 不加密的 http 只能连本机（供应商允许时也能连局域网）。
 core-net-redirects = 重定向次数太多。
 core-net-downgrade = 服务器把 https 重定向到了 http，没有跟过去。
+
+# 直连（docs/design/agent/api-client.md）
+core-direct-failed = 这个端点没有应答。
+core-direct-cannot = 这个档案不能直连（要有 URL，并且是 Claude Code 或 Codex 的协议）。
+core-direct-no-model = 没有可用的模型：先给这个档案勾选模型。
+core-direct-no-key = 填不出它的 key（登录 shell 里没有它用的那个变量）。

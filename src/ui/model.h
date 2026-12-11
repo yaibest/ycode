@@ -224,6 +224,10 @@ typedef struct {
     char *key_hint;               /* its key as shown: "••••abcd", or the ${NAME} it is taken from; never the key */
     char *models;                 /* its models, JSON [{value, name}], NULL the agent's own */
     int nmodels;
+    char *api;                    /* api-client.md AP3: an endpoint asked directly only ("chat" / "messages"): one of M.direct */
+    bool allow_lan;               /* http to a private network allowed */
+    int direct;                   /* it can be asked directly: YC_DIRECT_* + 1 (0: it cannot); what "test direct" found */
+    char *direct_why;             /* the server's words when it refused (or a message id) */
 } ui_agent;
 
 /* a subscription agent's login as the core has it (EV_AGENT_AUTH; core/agent/login.c) */
@@ -357,6 +361,8 @@ typedef struct {
     int nsubs;
     ui_agent *agents;
     int nagents;
+    ui_agent *direct;             /* api-client.md AP3: endpoints asked directly only (RK_AGENTS' "api" driver): never agents */
+    int ndirect;
     ui_bot *bots;
     int nbots;
     ui_provider_models provider_models;

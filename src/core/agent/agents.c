@@ -45,18 +45,27 @@ static const builtin BUILTINS[] = {
 
 static yc_agent g_agents[MAX_AGENTS];
 static int g_count;
+#define MAX_DIRECT 32   /* the direct list's entries; more in agents.json are left out */
+static yc_agent g_direct[MAX_DIRECT];
+static int g_ndirect;
 
+static void free_agent(yc_agent *a);
 static void clear(void) {
-    for (int i = 0; i < g_count; i++) {
-        yc_agent *a = &g_agents[i];
+    for (int i = 0; i < g_count; i++) free_agent(&g_agents[i]);
+    for (int i = 0; i < g_ndirect; i++) free_agent(&g_direct[i]);
+    memset(g_agents, 0, sizeof g_agents);
+    memset(g_direct, 0, sizeof g_direct);
+    g_count = g_ndirect = 0;
+}
+
+static void free_agent(yc_agent *a) {
+    {
         free(a->id); free(a->name); free(a->cmd); free(a->detail);
         for (int k = 0; k < 8 && a->args[k]; k++) free(a->args[k]);
         free(a->brand); free(a->base); free(a->home); free(a->models); free(a->continuation);
-        free(a->url); free(a->key); free(a->wire); free(a->models_url); free(a->provider); free(a->quota); free(a->quota_cred);
+        free(a->url); free(a->key); free(a->wire); free(a->models_url); free(a->provider); free(a->quota); free(a->quota_cred); free(a->api);
         for (int k = 0; k < YC_AGENT_ENV && a->env[k]; k++) free(a->env[k]);
     }
-    memset(g_agents, 0, sizeof g_agents);
-    g_count = 0;
 }
 
 static char *detail_of(const yc_agent *a) {
@@ -173,6 +182,8 @@ static bool from_json(yc_agent *a, yyjson_val *o) {
     yyjson_val *q = yyjson_obj_get(o, "quota");   /* batch 13: kept as written, read where it is used (usage/quota.c) */
     if (yyjson_is_obj(q)) { char *t = yyjson_val_write(q, 0, NULL); if (t) { free(a->quota); a->quota = t; } }
     if (yc_jstr(o, "quota_cred")) yc_replace(&a->quota_cred, yc_jstr(o, "quota_cred"));
+    yyjson_val *lan = yyjson_obj_get(o, "allow_lan_http");
+    if (yyjson_is_bool(lan)) a->allow_lan = yyjson_get_bool(lan);
     char *models = models_of(yyjson_obj_get(o, "models"));
     if (models) { free(a->models); a->models = models; }
     yyjson_val *env = yyjson_obj_get(o, "env"), *ek, *ev;
@@ -217,6 +228,27 @@ void yc_agents_load(void) {
         for (int k = 0; id && k < g_count; k++) if (!strcmp(g_agents[k].id, id)) same = &g_agents[k];
         if (same && same->builtin && !yc_jstr(o, "command") && !yc_jstr(o, "base")) { override(same, o); continue; }   /* a built-in's settings */
         if (!id || same) continue;   /* a second of an id: the first stays */
+        const char *api = yc_jstr(o, "api");
+        if (api && !yc_jstr(o, "base") && !yc_jstr(o, "command")) {   /* AP3: an endpoint asked directly, no CLI */
+            bool dup = false;
+            for (int k = 0; k < g_ndirect; k++) dup |= !strcmp(g_direct[k].id, id);
+            if (dup || g_ndirect >= MAX_DIRECT || (strcmp(api, "chat") && strcmp(api, "messages")) || !yc_jstr(o, "url")) continue;
+            yc_agent *a = &g_direct[g_ndirect++];
+            a->id = yc_strdup(id);
+            a->name = yc_strdup(yc_jstr(o, "name") ? yc_jstr(o, "name") : id);
+            a->api = yc_strdup(api);
+            a->url = yc_strdup(yc_jstr(o, "url"));
+            a->key = yc_strdup(yc_jstr(o, "key"));
+            a->provider = yc_strdup(yc_jstr(o, "provider"));
+            a->brand = yc_strdup(yc_jstr(o, "brand") ? yc_jstr(o, "brand") : id);
+            a->models = models_of(yyjson_obj_get(o, "models"));
+            yyjson_val *lan = yyjson_obj_get(o, "allow_lan_http");
+            a->allow_lan = yyjson_is_bool(lan) && yyjson_get_bool(lan);
+            yyjson_val *en = yyjson_obj_get(o, "enabled");
+            a->disabled = yyjson_is_bool(en) && !yyjson_get_bool(en);
+            a->user = true;
+            continue;
+        }
         yc_agent *a = &g_agents[g_count];
         if (from_json(a, o)) g_count++;
         else memset(a, 0, sizeof *a);
@@ -229,6 +261,30 @@ const yc_agent *yc_agent_find(const char *id) {
     for (int i = 0; i < g_count; i++)
         if (id && !strcmp(g_agents[i].id, id)) return &g_agents[i];
     return NULL;
+}
+
+const yc_agent *yc_direct_find(const char *id) {
+    for (int i = 0; i < g_ndirect; i++)
+        if (id && !strcmp(g_direct[i].id, id)) return &g_direct[i];
+    return NULL;
+}
+
+const yc_agent *yc_direct_nth(int i) { return i >= 0 && i < g_ndirect ? &g_direct[i] : NULL; }
+
+int yc_direct_api(const yc_agent *a) {
+    if (!a || a->disabled || !a->url || !*a->url) return 0;
+    if (a->api) return !strcmp(a->api, "messages") ? 2 : 1;   /* (llm.h: YC_LLM_MESSAGES 2, YC_LLM_CHAT 1) */
+    if (a->driver == &YC_DRIVER_CLAUDE) return 2;
+    if (a->driver == &YC_DRIVER_CODEX) return 1;   /* AP2: Chat Completions whatever its wire (test direct says whether it works) */
+    return 0;
+}
+
+const yc_agent *yc_direct_resolve(const char *spec) {
+    if (!spec || !*spec) return NULL;
+    const char *id = !strncmp(spec, "api:", 4) ? spec + 4 : spec;
+    const yc_agent *a = yc_direct_find(id);
+    if (!a) a = yc_agent_find(id);
+    return yc_direct_api(a) ? a : NULL;
 }
 
 /* ---- a profile's environment (research/ycode-多账号与多供应商设计.html 2) ---- */
@@ -406,10 +462,10 @@ char *yc_key_hint(const char *key) {
 char *yc_agents_snapshot(void) {
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *arr = yyjson_mut_arr(d);
-    for (int i = 0; i < g_count; i++) {
-        const yc_agent *a = &g_agents[i];
+    for (int i = 0; i < g_count + g_ndirect; i++) {
+        const yc_agent *a = i < g_count ? &g_agents[i] : &g_direct[i - g_count];
         yyjson_mut_val *o = yyjson_mut_obj(d);
-        const char *f[][2] = { { "id", a->id }, { "name", a->name }, { "detail", a->detail }, { "driver", a->driver->id }, { "cmd", a->cmd },
+        const char *f[][2] = { { "id", a->id }, { "name", a->name }, { "detail", a->detail }, { "driver", a->driver ? a->driver->id : "api" }, { "cmd", a->cmd },
                                { "brand", a->brand }, { "base", a->base }, { "home", a->home }, { "url", a->url }, { "wire", a->wire },
                                { "models_url", a->models_url }, { "key", a->key }, { "provider", a->provider }, { "quota", a->quota } };
         for (size_t k = 0; k < sizeof f / sizeof f[0]; k++) if (f[k][1]) yyjson_mut_obj_add_strcpy(d, o, f[k][0], f[k][1]);
@@ -417,6 +473,14 @@ char *yc_agents_snapshot(void) {
         if (a->quota_cred) yyjson_mut_obj_add_bool(d, o, "quota_cred_set", true);   /* (its value stays here) */
         if (a->disabled) yyjson_mut_obj_add_bool(d, o, "disabled", true);
         if (a->builtin) yyjson_mut_obj_add_bool(d, o, "builtin", true);
+        if (a->api) yyjson_mut_obj_add_strcpy(d, o, "api", a->api);
+        if (a->allow_lan) yyjson_mut_obj_add_bool(d, o, "allow_lan", true);
+        if (yc_direct_api(a)) {   /* AP2: it can be asked directly; what "test direct" found */
+            const char *why = NULL;
+            int st = yc_direct_state(a->id, &why);
+            yyjson_mut_obj_add_int(d, o, "direct", st);
+            if (why) yyjson_mut_obj_add_strcpy(d, o, "direct_why", why);
+        }
         int na = 0;
         while (na < 8 && a->args[na]) na++;
         yyjson_mut_val *own = yyjson_mut_arr(d);   /* the arguments a person added (a built-in's override, a custom agent's all) */
@@ -470,11 +534,15 @@ char *yc_res_agents(const char *root, yc_rkey key, const char *extra, size_t *n,
         char *missing = missing_var(env);
         free(keyvar);
         yyjson_mut_val *o = yyjson_mut_obj(d);
-        static const char *const COPY[] = { "id", "name", "detail", "driver", "cmd", "brand", "base", "home", "url", "wire", "models_url", "provider", "quota" };
+        static const char *const COPY[] = { "id", "name", "detail", "driver", "cmd", "brand", "base", "home", "url", "wire", "models_url", "provider", "quota",
+                                            "api", "direct_why" };
         for (size_t k = 0; k < sizeof COPY / sizeof COPY[0]; k++)
             if (yc_jstr(a, COPY[k])) yyjson_mut_obj_add_strcpy(d, o, COPY[k], yc_jstr(a, COPY[k]));
         bool off = yyjson_get_bool(yyjson_obj_get(a, "disabled"));
-        yyjson_mut_obj_add_bool(d, o, "available", exe != NULL && !missing && !off);   /* switched off: not offered anywhere */
+        bool api_only = yc_jstr(a, "api") != NULL;   /* (no command to find: it is there when its key can be filled) */
+        yyjson_mut_obj_add_bool(d, o, "available", (exe != NULL || api_only) && !missing && !off);   /* switched off: not offered anywhere */
+        if (yyjson_get_bool(yyjson_obj_get(a, "allow_lan"))) yyjson_mut_obj_add_bool(d, o, "allow_lan", true);
+        if (yyjson_is_int(yyjson_obj_get(a, "direct"))) yyjson_mut_obj_add_int(d, o, "direct", yyjson_get_int(yyjson_obj_get(a, "direct")));
         yyjson_mut_obj_add_bool(d, o, "installed", exe != NULL);
         if (off) yyjson_mut_obj_add_bool(d, o, "disabled", true);
         if (yyjson_get_bool(yyjson_obj_get(a, "builtin"))) yyjson_mut_obj_add_bool(d, o, "builtin", true);

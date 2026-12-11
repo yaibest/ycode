@@ -83,7 +83,19 @@
 - **计数**：`yc_textjob_get_stats`：开始、完成、失败、取消、超时、拒绝、排队峰值、进出字节和 token。
 - 解析在 `agent/textparse.c`（纯函数，单元测试 `test_textjob`、`fuzz_textjob`）。
 - 2026-12-09 实测（设计 TR3）：Claude haiku 3.7 s、输入约 1.1K token；Codex（ClaudeUy 档案，gpt-6-luna）app-server 4.8 s、约 8K token；两者都没有在 `~/.claude/projects`、`~/.codex/sessions` 留下会话文件。
-- **写提交信息**（`git/jobs.c` 的 `message_writer`）也改成不落盘：Claude 加 `--no-session-persistence --tools= --strict-mcp-config --setting-sources=`，`codex exec` 加 `--ephemeral -s read-only`，都在空目录 `agents/commit-message` 里跑（diff 在提示词里）。它仍是池上的同步命令，没有改走文本任务（没有流式的需要）。
+- **写提交信息**（2026-12-12 起走文本任务，`git/jobs.c` 的 `message_by_text_job`）：GIT 车道上算出 diff、拼好提示词（`message_prompt`），回到 loop 后用和回复翻译同一个选择（`yc_translate_pick`：设置里的 agent、模型，没设就是 Claude，再到第一个装了的 CLI；可以是直连）起一个文本任务，在空目录 `agents/commit-message` 里跑，结束时去掉代码围栏，经 `EV_GIT_DONE` 交回。测试的替身 `YCODE_TEXT_CMD` 仍在池上同步跑（`write_message`）。
+
+## 直连模型 API（`core/llm/`，2026-12-12）
+
+设计在 `docs/design/agent/api-client.md`（AP1–AP12）。文本任务的 agent 写成 `api:<id>` 时，不起 CLI，直接请求那个端点（`textjob.c` 的 `TJ_HTTP`）：
+
+- **哪些能直连**（`agents.c` 的 `yc_direct_api` / `yc_direct_resolve`）：`agents.json` 里带 `api`（`"chat"` / `"messages"`）、没有 `base` 和 `command` 的条目，即“仅直连”的端点，单独一张表（`g_direct`，最多 32 个），**不是 agent**，开会话的地方都看不到它（界面在 `M.direct`，不在 `M.agents`）；以及带 `url` 的供应商档案：基于 Claude Code 的用 Anthropic Messages，基于 Codex 的一律用 Chat Completions，不管它的 `wire`（大多数中转和厂商两种都给；行不行由“测试直连”说）。
+- **协议**（`llm_chat.c`、`llm_messages.c`，纯函数，`fuzz_llm`）：请求体、流里的每个事件、不流式时整个 JSON 都变成同一组事件：正文、思考、工具调用（开始 / 参数 / 结束，按 index 拼；这一版只解析不执行）、用量、结束原因、错误。认不出的字段跳过；连续 16 行不是 JSON 算协议错误；用量里离谱的数（负数、超过 10^15）当 0，位置超过 10^6 当没有（fuzz 抓到过把巨大浮点转 int64 的未定义行为）。
+- **各家的差别**（`llm_quirks.c`，按主机的表）：OpenAI 官方 `max_completion_tokens` 和 `reasoning_effort: minimal`（gpt-4 一类除外）；Anthropic 官方 `x-api-key`，其余 Messages 端点用 `Authorization: Bearer`（和 Claude Code 用 `ANTHROPIC_AUTH_TOKEN` 时一样）；智谱 `thinking:{type:disabled}`；通义、硅基流动 `enable_thinking:false`；OpenRouter `reasoning_effort: low`。不在表里的照协议原样发，思考的文字丢掉不显示。
+- **执行**（`llm.c`）：地址是基础 URL 加 `/chat/completions`，或加 `/v1/messages`（基础 URL 已经以 `/v1` 结尾就只加 `/messages`）；经 `core/net` 流式收（`sse.c`）。只在还没交出任何东西之前重试：网络的暂时性错误、429（按 `Retry-After`，超过 30 s 不等）、5xx，最多两次；服务器拒绝 `stream_options` 时去掉它再发一次（不算次数）。收到内容之后的失败一律不重试。超过 `max_text` 就截断结束（DONE，`cut`）。服务器的错误原话截到 500 字节交给界面。
+- **文本任务里**：模型取设置里选的，没选就取档案模型里名字像小模型的（mini、flash、haiku…），再不行取第一个；思考关掉；`max_tokens` 按输出上限估；用量写进 `usage.db`（下面）。
+- **测试直连**（`agent/direct.c`，`CMD_DIRECT_TEST`）：用它的第一个模型发一个 `max_tokens` 1 的请求，结果（可用 / 未通过和服务器原话的前 200 字节 / 测试中）记在数据目录的 `direct.json`（不写进 `agents.json`），随 `RK_AGENTS` 的 `direct`、`direct_why` 发给界面：供应商卡片上显示“直连：可用 / 未通过 — 原话”，翻译设置里未通过的置灰。
+- **实测**（12-12，MiniMax `api.minimaxi.com/v1`，`MiniMax-M4`，自测 DIRECTREAL）：测试直连通过；一段回复译成中文，从点开到译文完成 0.96–1.7 s（起 CLI 时通常要几秒）。
 
 ## 边界
 

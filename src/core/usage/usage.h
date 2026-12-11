@@ -67,6 +67,9 @@ bool yc_udb_reset(const char *path);
 void yc_usage_start(void);                 /* at start: a first look a little later */
 void yc_usage_stop(void);                  /* quitting: what runs stops at its next batch */
 void yc_usage_refresh(bool rebuild);       /* CMD_USAGE: look for changed files now (rebuild: from nothing) */
+/* api-client.md AP9: one of ycode's own direct requests (no session file has it): source "ycode", profile its id, priced by
+ * models.dev; written by a small task of its own (BULK lane, the database's serial key) */
+void yc_usage_add_direct(const char *profile, const char *provider, const char *model, int64_t in, int64_t out);
 char *yc_usage_extra(void);                /* RK_USAGE's extra: the database, the index's progress, projects' and profiles' names */
 typedef struct {
     int state;                 /* YC_USAGE_IDLE, _SCANNING, _INDEXING */

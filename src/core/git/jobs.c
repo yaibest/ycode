@@ -228,6 +228,21 @@ static char *clean_message(char *s) {
     return out;
 }
 
+#define MESSAGE_ASK "Write a git commit message for the change below: a subject line of at most 72 characters in the imperative mood, " \
+    "then, when the change needs it, a blank line and a few short lines saying what changed and why. " \
+    "Reply with the commit message only, no quotes or code fences.\n\n"
+
+/* on the pool: the prompt for the change (its diff, cut at MESSAGE_DIFF); NULL and *err when there is nothing to say */
+static char *message_prompt(job *j, char **err) {
+    char *diff = commit_diff(j->path, j->a);
+    if (!diff || !*diff) { free(diff); *err = yc_strdup(YC_T("core-message-nothing")); return NULL; }
+    if (strlen(diff) > MESSAGE_DIFF) { size_t n = MESSAGE_DIFF; while (n && ((unsigned char)diff[n] & 0xC0) == 0x80) n--; diff[n] = 0; }
+    char *p = yc_printf("%s%s", MESSAGE_ASK, diff);
+    free(diff);
+    return p;
+}
+
+/* the tests' stand-in writer (YCODE_TEXT_CMD), run here on the pool */
 static char *write_message(job *j, char **summary) {
     char *diff = commit_diff(j->path, j->a);
     if (!diff || !*diff) { free(diff); return yc_strdup(YC_T("core-message-nothing")); }
@@ -235,9 +250,7 @@ static char *write_message(job *j, char **summary) {
     char *path = yc_printf("%s/commit-message-%p.txt", CORE.data_dir, (void *)j);
     FILE *f = fopen(path, "wb");
     if (!f) { free(diff); free(path); return yc_strdup(YC_T("core-message-failed")); }
-    fputs("Write a git commit message for the change below: a subject line of at most 72 characters in the imperative mood, "
-          "then, when the change needs it, a blank line and a few short lines saying what changed and why. "
-          "Reply with the commit message only, no quotes or code fences.\n\n", f);
+    fputs(MESSAGE_ASK, f);
     fputs(diff, f);
     fclose(f);
     free(diff);
@@ -255,43 +268,65 @@ static char *write_message(job *j, char **summary) {
     return NULL;
 }
 
-/* who writes a commit message: YCODE_TEXT_CMD (tests), else Claude Code with its cheapest model, else Codex; NULL none */
+/* the tests' stand-in for the writer (YCODE_TEXT_CMD): run on the pool; NULL: the person's text task writes it (AP8) */
 static char **message_writer(void) {
     const char *test = getenv("YCODE_TEXT_CMD");
+    if (!test || !*test) return NULL;
     char **argv = calloc(12, sizeof(char *));
     if (!argv) abort();
-#ifdef _WIN32   /* (the tests' stand-in: Git for Windows' sh, found on the PATH) */
-    if (test && *test) { argv[0] = yc_strdup("sh"); argv[1] = yc_strdup("-c"); argv[2] = yc_strdup(test); return argv; }
+#ifdef _WIN32   /* (Git for Windows' sh, found on the PATH) */
+    argv[0] = yc_strdup("sh"); argv[1] = yc_strdup("-c"); argv[2] = yc_strdup(test);
 #else
-    if (test && *test) { argv[0] = yc_strdup("/bin/sh"); argv[1] = yc_strdup("-c"); argv[2] = yc_strdup(test); return argv; }
+    argv[0] = yc_strdup("/bin/sh"); argv[1] = yc_strdup("-c"); argv[2] = yc_strdup(test);
 #endif
-    free(argv);
-    const yc_agent *claude = yc_agent_find("claude-code"), *codex = yc_agent_find("codex-cli");
-    char **base = claude ? yc_agent_argv(claude, NULL) : NULL;
-    if (base) {
-        argv = calloc(16, sizeof(char *));
-        argv[0] = yc_strdup(base[0]);
-        /* asked once, nothing kept (translation.md TR9): no session file, no tools, no MCP, none of the person's settings */
-        const char *more[] = { "-p", "--model", "haiku", "--effort", "low", "--output-format", "text", "--no-session-persistence",
-                               "--tools=", "--strict-mcp-config", "--setting-sources=", NULL };
-        for (int i = 0; more[i]; i++) argv[i + 1] = yc_strdup(more[i]);
-        yc_argv_free(base);
-        return argv;
+    return argv;
+}
+
+/* ---- a commit message by a text job (api-client.md AP8): the agent chosen for text tasks (a CLI, or asked directly) ---- */
+
+typedef struct { int64_t project, root; uint64_t job; } msg_job;
+
+static void message_done(msg_job *w, bool ok, char *text) {
+    yc_msg *m = yc_msg_new(EV_GIT_DONE);
+    m->project = w->project;
+    m->thread = w->root;
+    m->i1 = ok;
+    m->i2 = CMD_GIT_MESSAGE;
+    m->s1 = text;
+    yc_emit(m);
+    free(w);
+}
+
+static void on_message_text(void *u, int what, const char *text, size_t n, bool cut) {
+    (void)cut;
+    msg_job *w = u;
+    if (what == YC_TEXTJOB_DELTA) return;
+    if (what == YC_TEXTJOB_DONE) {
+        char *msg = clean_message(yc_strndup(text, n));
+        if (msg && *msg) { message_done(w, true, msg); return; }
+        free(msg);
+        message_done(w, false, yc_strdup(YC_T("core-message-failed")));
+        return;
     }
-    base = codex ? yc_agent_argv(codex, NULL) : NULL;
-    if (base) {
-        argv = calloc(16, sizeof(char *));
-        argv[0] = yc_strdup(base[0]);
-        const char *more[] = { "exec", "--ephemeral", "--skip-git-repo-check", "-s", "read-only", "-c", "model_reasoning_effort=\"low\"", "-", NULL };
-        for (int i = 0; more[i]; i++) argv[i + 1] = yc_strdup(more[i]);
-        yc_argv_free(base);
-        return argv;
-    }
-    return NULL;
+    message_done(w, false, n ? yc_strndup(text, n) : yc_strdup(YC_T("core-message-failed")));
+}
+
+static void message_by_text_job(job *j) {
+    msg_job *w = calloc(1, sizeof *w);
+    if (!w) abort();
+    w->project = j->project;
+    w->root = j->thread;
+    char *agent, *model, *effort;
+    const char *why = yc_translate_pick(&agent, &model, &effort);   /* (the same choice as the translation's: text tasks') */
+    if (why) { message_done(w, false, yc_strdup(YC_T("core-message-no-agent"))); return; }
+    yc_textjob_req r = { agent, model, effort, "You write git commit messages.", j->b, "commit-message", 16u << 10 };
+    w->job = yc_textjob_start(&r, on_message_text, w);
+    free(agent); free(model); free(effort);
+    if (!w->job) message_done(w, false, yc_strdup(YC_T("core-message-failed")));
 }
 
 static bool uses_network(const job *j) {
-    return j->kind == CMD_GIT_PUSH || j->kind == CMD_GIT_PULL || j->kind == CMD_GIT_FETCH || j->kind == CMD_GIT_MESSAGE || j->kind == CMD_GIT_PR ||
+    return j->kind == CMD_GIT_PUSH || j->kind == CMD_GIT_PULL || j->kind == CMD_GIT_FETCH || (j->kind == CMD_GIT_MESSAGE && j->argv) || j->kind == CMD_GIT_PR ||
            (j->kind == CMD_GIT_COMMIT && (j->flags & GIT_COMMIT_PUSH));
 }
 
@@ -318,7 +353,10 @@ static void git_work(job *j) {
         err = yc_git_fetch(j->path);
         if (!err) summary = yc_strdup(YC_T("core-fetched"));
     } else if (j->kind == CMD_GIT_MESSAGE) {
-        err = j->argv ? write_message(j, &summary) : yc_strdup(YC_T("core-message-no-agent"));
+        if (!j->argv) {   /* the prompt only: a text job writes it, on the loop (git_after) */
+            j->b = message_prompt(j, &err);
+            if (j->b) return;
+        } else err = write_message(j, &summary);
     } else if (j->kind == CMD_GIT_PR) {   /* the page to create it on, filled from the commits: the person confirms it there */
         char *argv[] = { "gh", "pr", "create", "--fill", "--web", NULL }, *out = NULL;
         int rc = yc_run_merged(j->path, argv, &out, 64u << 10);
@@ -339,6 +377,7 @@ static void git_work(job *j) {
 /* after a switch, on the loop: every thread on that folder (the project's own, or a worktree's)
  * shows the branch it is on now */
 static void git_after(job *j) {
+    if (j->kind == CMD_GIT_MESSAGE) { if (!j->argv && j->b) message_by_text_job(j); return; }
     yc_res_invalidate_root(RK_BRANCHES, yc_root_of(j->path));   /* a commit, a switch, a pull or fetch: other branches, other counts */
     git_changed(j->path);
     if (j->kind != CMD_GIT_SWITCH || !j->b) return;

@@ -83,6 +83,7 @@ ycode_fuzz(fuzz_mindmap fuzz_mindmap.c ${PROJECT_SOURCE_DIR}/src/diagram/mindmap
 ycode_fuzz(fuzz_url fuzz_url.c)             # network.md: URLs, redirects, NO_PROXY
 ycode_fuzz(fuzz_httphead fuzz_httphead.c)   # network.md: a response's head (curl's include)
 ycode_fuzz(fuzz_sse fuzz_sse.c)             # network.md N8: server-sent events
+ycode_fuzz(fuzz_llm fuzz_llm.c)             # api-client.md: the model APIs' streams
 set(fuzz_diagram ${YC_DIAGRAM})
 list(TRANSFORM fuzz_diagram PREPEND ${PROJECT_SOURCE_DIR}/)
 ycode_fuzz(fuzz_mermaid fuzz_mermaid.c ${fuzz_diagram})

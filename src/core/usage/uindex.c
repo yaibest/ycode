@@ -747,6 +747,54 @@ static void schedule_batch(void) {
 
 /* ---- when ---- */
 
+/* ---- ycode's own direct requests (AP9) ---- */
+
+typedef struct { char *db, *sessions, *model, *provider, *session; int64_t in, out, ts; yc_meta *prices; bool ok; } direct_job;
+
+static void direct_work(void *u) {
+    direct_job *j = u;
+    char *err = NULL;
+    yc_udb *db = yc_udb_open(j->db, true, &err);
+    free(err);
+    if (!db) return;
+    yc_ubatch *b = yc_ubatch_begin(db, j->prices, j->sessions);
+    yc_urec r = { 0 };
+    r.ts = j->ts;
+    r.in = j->in;
+    r.out = j->out;
+    r.usd = -1;
+    r.model = j->model;
+    r.provider = j->provider;
+    r.session = j->session;
+    yc_ubatch_add(b, YC_USRC_YCODE, &r);
+    j->ok = yc_ubatch_commit(b, NULL);
+    yc_udb_close(db);
+}
+
+static void direct_after(void *u, bool ran) {
+    direct_job *j = u;
+    if (ran && j->ok) yc_res_invalidate_kind(RK_USAGE), yc_res_invalidate_kind(RK_USAGE_HEAT);
+    if (j->prices) yc_meta_unref(j->prices);
+    free(j->db); free(j->sessions); free(j->model); free(j->provider); free(j->session);
+    free(j);
+}
+
+void yc_usage_add_direct(const char *profile, const char *provider, const char *model, int64_t in, int64_t out) {
+    if (!CORE.data_dir || U.stopping || (in <= 0 && out <= 0) || in > YC_UPARSE_TOKENS_MAX || out > YC_UPARSE_TOKENS_MAX) return;
+    direct_job *j = calloc(1, sizeof *j);
+    if (!j) abort();
+    j->db = U.db ? yc_strdup(U.db) : yc_usage_db_path(CORE.data_dir);   /* (the index not started, a self test's: its own folder's still) */
+    j->session = yc_printf("api:%s", profile ? profile : "");
+    j->sessions = yc_printf("%s\t%s\t%s\n", j->session, profile ? profile : "", provider ? provider : "");   /* (its profile, by the session) */
+    j->model = yc_strdup(model);
+    j->provider = yc_strdup(provider);
+    j->in = in;
+    j->out = out;
+    j->ts = (int64_t)yc_now();
+    j->prices = yc_meta_ref();
+    yc_sched(&(yc_task_opts){ .lane = YC_LANE_BULK, .prio = YC_PRIO_BACKGROUND, .serial = "usage-db" }, direct_work, direct_after, j);
+}
+
 void yc_usage_refresh(bool rebuild) {
     if (!U.inited || U.stopping) return;
     if (rebuild) U.rebuild = true;
