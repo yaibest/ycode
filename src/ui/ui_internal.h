@@ -706,6 +706,8 @@ const char *ui_editor_base(int64_t root, const char *path);   /* its text as on 
 /* the document's text as it is now (unsaved edits too), open in a pane or parked: flattened once per
  * change and kept; key changes with it. NULL: no document for the file (or one too large, mapped) */
 const char *ui_editor_live_text(int64_t root, const char *path, size_t *len, uint64_t *key);
+void ui_editor_follow_disk(int64_t root, const char *path);   /* a preview only: the editor's document of it takes in a new version on disk */
+void ui_editor_disk_bar(cui_ctx *ui, int64_t root, const char *path);   /* a preview only: its document's conflict with the disk, if any */
 void ui_editor_use(int slot);
 void ui_editor_frame_begin(void);
 void ui_editor_flush_backups(void);   /* main.c, on quit */   /* main.c, each frame: the keyboard only for editors drawn again */       /* the editor the calls below are for: each pane that shows a file has one */
@@ -1110,6 +1112,8 @@ void ui_editor_test_carets_below(cui_ctx *ui, int n);
 void ui_editor_test_select_next(int times);
 void ui_editor_test_type(cui_ctx *ui, const char *s);
 void ui_editor_test_undo_one(void);
+bool ui_editor_test_disk_bar(void);   /* the pane's document offers the disk's version (a conflict) */
+void ui_editor_test_use_disk(void);   /* as the bar's "use the disk version" */
 int ui_editor_carets(void);
 bool ui_editor_test_bracket(long *a, long *b);
 /* ---- go to definition, usages (nav.c), shown in the quick open card ---- */

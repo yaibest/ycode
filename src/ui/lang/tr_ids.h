@@ -987,6 +987,7 @@ enum {
     TR_editor_bookmarks,
     TR_editor_close,
     TR_editor_conflict,
+    TR_editor_conflict_restored,
     TR_editor_find,
     TR_editor_fix,
     TR_editor_fix_head,

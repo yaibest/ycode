@@ -752,14 +752,17 @@ char *yc_res_file(const char *root, yc_rkey key, const char *extra, size_t *n, c
     return out;
 }
 
-/* RK_BACKUP: the unsaved edits backed up for the folder's file (backup.c), "" none; extra: the folder's
- * threads, whose backups before 2026-11-26 were theirs */
+/* RK_BACKUP: the unsaved edits backed up for the folder's file (backup.c), "" none, else a first line
+ * (yc_backup_read's mark: the hash of the disk text they were made over, or "!" / "-") and the text;
+ * extra: the folder's threads, whose backups before 2026-11-26 were theirs */
 char *yc_res_backup(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
     (void)err;
-    char *text = key.path && safe_rel(key.path) ? yc_backup_read(root, key.path, extra, FILE_PREVIEW_MAX * 4) : NULL;
-    if (!text) text = yc_strdup("");
-    *n = strlen(text);
-    return text;
+    char mark[9];
+    char *text = key.path && safe_rel(key.path) ? yc_backup_read(root, key.path, extra, FILE_PREVIEW_MAX * 4, mark) : NULL;
+    char *out = text ? yc_printf("%s\n%s", mark, text) : yc_strdup("");
+    free(text);
+    *n = strlen(out);
+    return out;
 }
 
 #define MARKS_MAX 512   /* changed blocks marked; a file changed in more places shows the first ones */

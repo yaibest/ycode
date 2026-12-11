@@ -991,7 +991,7 @@ void yc_job_restore(yc_thread *t, int turn);            /* put the files back to
 
 void yc_files_op(int64_t root, int op, const char *rel, const char *to);   /* CMD_FILE_OP */
 void yc_search_replace(int64_t root, const char *query, const char *repl, const char *filters, int flags);   /* CMD_SEARCH_REPLACE */
-void yc_backup_save(int64_t root, const char *rel, const char *text);   /* CMD_BACKUP_SAVE; NULL text removes it */
+void yc_backup_save(int64_t root, const char *rel, const char *text, uint32_t base_hash);   /* CMD_BACKUP_SAVE; NULL text removes it; base_hash: the disk text's it was made over, 0 unknown */
 /* clients.c: where events go (proto/route.h) */
 void yc_route(yc_msg *m);                  /* yc_emit's: to its recipients, or dropped */
 uint32_t yc_route_to(const yc_msg *m);     /* its recipients: a bit per client */
@@ -1041,7 +1041,7 @@ char *yc_import_known_sessions(void);    /* the loop's: "agent \t session \t thr
 void yc_import_thread(const char *path, const char *agent, const char *cwd, const char *session);   /* CMD_IMPORT_THREAD */
 void yc_attach_image(int64_t thread, int64_t project, int seq, char *png, size_t n, bool text);   /* CMD_ATTACH_IMAGE: owned; EV_ATTACHED */
 void yc_attach_sweep(void);                                                            /* at start: pictures past their days go */
-char *yc_backup_read(const char *folder, const char *rel, const char *old_ids, size_t max);   /* any thread; NULL none */
+char *yc_backup_read(const char *folder, const char *rel, const char *old_ids, size_t max, char mark[9]);   /* any thread; NULL none; mark: see backup.c */
 char *yc_backup_old_ids(const char *folder);   /* on the loop: the folder's threads (their backups before 2026-11-26), NULL none */
 void yc_files_shutdown(void);                         /* on quit */
 void yc_files_save(int64_t root, const char *rel, const char *data, size_t n);   /* CMD_SAVE_FILE */

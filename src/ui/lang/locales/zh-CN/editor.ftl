@@ -12,6 +12,7 @@ editor-read-only = 这个文件是只读的。
 editor-ask-no-thread = 请先在这个项目中新建一个会话（{ $keys }）。
 editor-ask-too-long = 选中的内容太长，无法发送。
 editor-conflict = 文件在磁盘上被改动了，而且与你未保存的修改重叠。
+editor-conflict-restored = 已恢复上次未保存的修改，但文件在那之后在磁盘上被改过。
 editor-use-disk = 使用磁盘上的版本
 editor-keep-mine = 保留我的
 editor-add-bookmark = 添加书签

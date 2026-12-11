@@ -118,6 +118,7 @@ typedef struct ed_doc {
     char *base;                    /* the text as last loaded or saved: the base of merges */
     char *saving_text;             /* what is being saved, the base once it is */
     char *theirs;                  /* the disk version that conflicts with unsaved edits, NULL none */
+    bool theirs_restored;          /* theirs: the disk changed after the backup that was restored (not while open) */
     size_t pulse_first, pulse_last; /* lines that changed on disk, tinted for a moment */
     ui_clock pulse;
     cui_rect area;                 /* the canvas last frame */
@@ -262,6 +263,7 @@ bool dirty(void);
 void put_away(void);
 int doc_sync(int64_t root, const char *path, int prio);
 void backup_tick(double now);
+void disk_bar(cui_ctx *ui);   /* editor.c: D's conflict with the disk (D.theirs), if any */
 size_t line_end_at(size_t line);
 void move_to(size_t at, bool extend);
 int find_block(int start);
