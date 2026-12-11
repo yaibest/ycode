@@ -1,5 +1,6 @@
 /* The core's resources (res.h). The keys a client uses are few (tens): a list, scanned. */
 #include "core/res.h"
+#include "core/net/net.h"
 #include "core/usage/usage.h"
 #include "proto/route.h"
 #include "core/core_internal.h"
@@ -794,6 +795,11 @@ char *yc_res_stats_now(yc_rkey key, size_t *n, char **err) {
     int qp;
     yc_quota_get_stats(&qa, &qf, &qp);
     yc_snprintf(line, sizeof line, "quota\t%lu\t%lu\t%d\n", qa, qf, qp);
+    yc_buf_puts(&b, line);
+    yc_net_stats ns;   /* docs/design/os/network.md: the network host */
+    yc_net_get_stats(&ns);
+    yc_snprintf(line, sizeof line, "net\t%lu\t%d\t%d\t%d\t%lu\t%lu\t%llu\t%lu\t%lu\t%lu\n", ns.started, ns.running, ns.waiting, ns.waiting_peak,
+                ns.redirects, ns.pauses, ns.bytes_in, ns.ends[YC_NET_OK], ns.ends[YC_NET_TIMEOUT], ns.ends[YC_NET_CANCELLED]);
     yc_buf_puts(&b, line);
     int kk, kn;
     long long kid;

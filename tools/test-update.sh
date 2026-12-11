@@ -59,7 +59,7 @@ sleep 1
 printf '[{"id":"mock","name":"Mock agent","command":"%s","args":["-I","%s/tests/mock_acp.py"]}]' "$(command -v python3)" "$ROOT" > "$W/data/agents.json"
 OUT=$(env YCODE_AGENT=mock YCODE_SELFTEST="$W/proj" YCODE_DATA_DIR="$W/data" YCODE_SHOT_DIR="$W/shots" YCODE_SELFTEST_UPDATE=1 YCODE_SELFTEST_TIMEOUT=150 \
       YCODE_UPDATE_URL="https://127.0.0.1:$PORT/stable.json" YCODE_UPDATE_PUBKEY="$(sed -n 2p "$W/t.pub")" \
-      YCODE_UPDATE_CACERT="$W/cert.pem" YCODE_UPDATE_FIRST_MS=1500 YCODE_CORE_DISCLAIM=0 \
+      YCODE_HTTP=curl YCODE_HTTP_CACERT="$W/cert.pem" YCODE_UPDATE_FIRST_MS=1500 YCODE_CORE_DISCLAIM=0 \
       "$W/app/YCode.app/Contents/MacOS/ycode" 2>&1) || true
 grep -E "selftest: (update|passed|FAILED)|ycode update" <<<"$OUT" || true
 # the swap runs once the window's process is gone

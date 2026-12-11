@@ -1,0 +1,79 @@
+# 网络层：实现
+
+设计在 [`design/os/network.md`](design/os/network.md)（N1–N12，2026-12-11 定）。这里写做成了什么样、和设计不同的地方、实测。
+
+## 分层
+
+| 文件 | 做什么 |
+|---|---|
+| `src/base/url.c` | 拆 URL（只认 http / https / ws / wss，带 `user@` 的拒绝）、本机和私有地址的判断（IPv4、IPv6、映射地址；`010.0.0.1` 这种前导 0 拒绝）、重定向的 `Location` 按原 URL 解析、`NO_PROXY` 匹配。纯函数，`fuzz_url` |
+| `src/base/httphead.c` | 响应头：找到头的结尾、状态码（`HTTP/2 200` 也认）、按名字取值。64 KB 上限。纯函数，`fuzz_httphead`。放在 base 是因为 os 层的 curl 实现要用 |
+| `src/os/http.h` | 三种实现的共同接口和“必须一致的行为” |
+| `src/os/http_curl.c` | curl 子进程，libuv 读 stdout（Linux 用；三个平台都编进来，`YCODE_HTTP=curl` 切过去） |
+| `src/os/http_mac.m` | NSURLSession（ARC） |
+| `src/os/http_win.c` | WinHTTP，异步模式 |
+| `src/core/net/net.c` | 宿主：放行规则、队列、截止时间、重定向、上限、代理、日志、指标，以及给线程池用的阻塞桥 `yc_net_fetch` |
+| `src/core/net/sse.c` | SSE 解析，纯函数，`fuzz_sse` |
+
+`tools/check-deps.sh` 禁止 `src/ui/` include `os/http.h` 和 `os/wss.h`（N1：只有 core 上网）。
+
+## 接口怎么用
+
+- **新代码**用 `yc_net_start`：在 loop 上调，回调也都在 loop 上；`collect` 收整个体，`to_file` 写文件（IO 车道，0600，失败时删掉），否则 `on_data` 流式给。`on_done` 恰好一次；`yc_net_cancel` 之后一句话都不再说（连 `on_done` 也没有）。拒绝（URL 不合规、队列满）也走 `on_done`，在下一轮 loop，不在调用里面。
+- **线程池上的老代码**用 `yc_net_fetch`：同样的请求，阻塞到结束。它占着这个池线程，和原来的 curl 一样；任务的取消标志（`proc.h` 的运行限制）置上或者过了截止时间就放弃，loop 那边把请求取消掉。新代码不用它。
+- 错误类别（N7）加了两个：`YC_NET_BUSY`（队列满）、`YC_NET_FILE`（写不进文件）。`yc_net_why_id` 给每类一个 `core-net-*` 的消息 id；`yc_net_reply_why` 优先给外面的原话（curl 的 stderr、系统的错误文字），没有才给 id。
+
+## 和设计不同的地方
+
+- **curl 不写任何文件**：设计里 URL、头、key 放临时配置文件，请求体走 stdin。实际是整份配置（包括请求体，`data-raw`，不会把 `@` 当文件名）都从 stdin 交给 `curl -K -`，key 既不进命令行，也不落盘。启动时仍清理旧版本留下的 `curl-*.cfg`（`providers.c`）。
+- **curl 不加 `--compressed`**：Windows 自带的 curl 没有 zlib，这个选项会让它直接失败。curl 不发 `Accept-Encoding`，服务器就回原样。NSURLSession 和 WinHTTP 照常解压。
+- **curl 只用 7.54 就有的选项**（Windows 10 1803 带的是 7.55），所以不检测版本；遇到不认识的选项（退出码 2、4）报 `UNAVAILABLE`。
+- **响应头解析放在 base**（设计写的是 `core/net/head.c`）：os 层只能 include base。
+- **NSURLSession 不限制头的大小**，所以 64 KB 的头上限在 `core/net` 再查一次。
+- **WinHTTP 的三处**（102windev 实测出来的）：
+  1. 一次读满 64 KB 的 `WinHttpReadData` 会等缓冲区满才返回，流式事件全挤到最后。改成先 `WinHttpQueryDataAvailable`，有多少读多少。
+  2. 连接中途断开、体不够 `Content-Length` 时，WinHTTP 当成正常结束。所以没压缩的响应按 `Content-Length` 数字节，不够就报 `CONNECT`。
+  3. 代理拒绝 CONNECT（403）时，WinHTTP 把代理的 403 当成服务器的响应交上来。https 请求的响应头到了却没有服务器证书（`WINHTTP_OPTION_SERVER_CERT_CONTEXT`）时，说明这个回答是代理自己给的，报 `PROXY`。
+  4. `WinHttpCloseHandle` 可能在调用里面就回调 `HANDLE_CLOSING`，所以关句柄都放到系统线程池上做，保证 start、cancel、release 里面不会有回调。
+- **代理认证**：WinHTTP 收到 407 时，用当前登录的 Windows 身份（Negotiate 优先，其次 NTLM）重发一次；macOS 由 NSURLSession 按系统处理；curl 不做。
+- **局域网 http**（N5）：IP 直接写的按地址判断；主机名先用 `uv_getaddrinfo` 解析，所有地址都是私有的才放行。设计里的 `*.local` 规则不单独写，`.local` 名字解析出来的地址照样判断。`Info.plist` 加了 `NSAllowsLocalNetworking`。
+- **测试用的映射**：`YCODE_NET_TEST_MAP="https://example.test=http://[::1]:5000"` 把以前半段开头的 URL 换成后半段，只在 `YCODE_SELFTEST` 设了时认。取代了原来的 `YCODE_CURL_CMD` 和 `tests/fake_curl.sh`。
+- **测试用的证书**：`YCODE_HTTP_CACERT` 只有 curl 实现认（`cacert`）；`tools/test-update.sh` 用 `YCODE_HTTP=curl` 加它，取代 `YCODE_UPDATE_CACERT`。
+
+## 迁过来的七处（N10）
+
+| 哪里 | 现在 |
+|---|---|
+| `providers.c` 拉模型列表 | `yc_api_get`（`yc_net_fetch` 上的薄层：默认带 `Authorization: Bearer`、`x-api-key`、`anthropic-version`，或者调用方自己的头，都标成 secret） |
+| `quota.c` | `yc_api_req` |
+| `modelmeta_state.c` | `yc_api_get` |
+| `login.c` 本机回调 | `yc_api_get` |
+| `update.c` 检查 | `yc_net_fetch`，只认 https 开头的地址 |
+| `update.c` 下载 | `yc_net_fetch` 的 `to_file`，64 MB，暂时性错误重试 3 次 |
+| `files.c` `RK_NETIMAGE` | `yc_net_fetch`，10 MB、30 s |
+| `mcptest.c` | `yc_net_fetch`，服务器的头只在内存里；允许局域网 http（用户自己配的服务器） |
+
+`yc_curl_get` / `yc_curl_req` 删了。**这七处仍是线程池上的阻塞任务**（NET 车道，经 `yc_net_fetch`），等网络时占着线程，和以前一样；改成 `yc_net_start` 的异步写法留到以后逐个做。新的流式用法（文本任务直连 API、bot 的长轮询）一开始就用 `yc_net_start`。
+
+## 上限和计数
+
+都是 `net.h` 里的常量：同时 32 个、同一主机 6 个、排队 256 个（再多报 BUSY）、每个请求在途 256 KB（超过就暂停那个实现，降到一半再继续）、内存里收的体最多 64 MB、重定向 3 次、连接 15 s。SSE 一个事件 1 MB。`RK_STATS` 多一行 `net`：开始数、进行中、排队、排队峰值、重定向、暂停次数、收到的字节、成功、超时、取消。
+
+失败的请求在 stderr 写一行（`YCODE_TRACE_NET=1` 时每个都写）：方法、主机、不带查询串的路径、状态、类别、毫秒、字节、实现名。请求头从来不写。
+
+## 测试
+
+- 单元测试 `test_net`（`YCODE_UNIT_ONLY=net build/ycode_unit` 只跑它）：纯函数部分，然后同一组用例对这个平台的每种实现各跑一遍（macOS：curl 和 NSURLSession；Windows：curl 和 WinHTTP；Linux：curl），对着 `tests/mock_net.py`。用例有：GET、带体的 POST、流式 SSE（检查事件是陆续到的）、4xx 带体、重定向（跟随、跨主机时 secret 头留下、死循环、不跟）、内存上限、写文件（3 MB，过了信用会暂停再继续）、文件超限时删掉、空闲超时、总超时、中途断开、gzip、超大的头、http 到公网被拒、头里的换行被拒、带用户名的 URL 被拒、连接被拒、DNS（见下）、自签证书被拒、代理拒绝 CONNECT（并检查代理确实被问到了）、流式中途取消（之后没有回调，下一个请求照常），以及线程池的桥（成功、超时后放弃）。
+- 2026-12-11 实测：macOS 两种实现、102windev 两种实现，各 87 项全过（Windows 上 DNS 那项也跑了）。
+- **这台 Mac 上的两个坑**：
+  - DNS 对任何名字都给地址（假 IP 的代理），`no-such-host.invalid` 也能解析，DNS 那项就跳过并说明。
+  - 127.0.0.1 的临时端口会被用光：别的程序（OrbStack 的 59000 端口）不停地开关连接，留下一万五千多个 TIME_WAIT，连 127.0.0.1 时报 `Can't assign requested address`。所以 `mock_net.py` 优先监听 `::1`（IPv6 的端口是另一份）。用 127.0.0.1 的自测（`mock_api.py`）碰上这种时候也会偶发失败，重跑就过。
+- `tests/mock_net.py`：上面那些用例的服务端，外加一个只会拒绝 CONNECT 的代理和一个自签证书的 https（需要 openssl）。自测 NETIMAGE 用它的 `*.png`。
+- fuzz：`fuzz_url`、`fuzz_httphead`、`fuzz_sse`，各跑 60 s 无崩溃（12-11）。
+
+## 还没做
+
+- WebSocket（`os/wss.h`，N9）：随 bot 的飞书那一步做。
+- 上面七处改成异步。
+- 设置里的代理（`network.proxy`）core 已经读，界面上还没有这一项。
+- 第 0 步列的“没验证的”里，ATS 对不在 `.app` 里的开发构建管不管、PAC 下的实际行为，没有专门验证；单元测试在开发构建里连 `http://[::1]` 是通的。

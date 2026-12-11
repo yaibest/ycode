@@ -1,5 +1,6 @@
 /* Unit tests of the parts that need no window and no agent. tests/run.sh runs them. */
 #include "unit.h"
+#include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
 #ifdef _WIN32
@@ -11,75 +12,91 @@
 
 int unit_checks, unit_failures;
 
+/* YCODE_UNIT_ONLY=net,proc: only those suites (their names without test_) */
+static bool only(const char *name) {
+    const char *w = getenv("YCODE_UNIT_ONLY");
+    if (!w || !*w) return true;
+    size_t n = strlen(name);
+    for (const char *p = w; *p;) {
+        const char *e = strchr(p, ',');
+        size_t k = e ? (size_t)(e - p) : strlen(p);
+        if (k == n && !strncmp(p, name, n)) return true;
+        p += k + (e ? 1 : 0);
+    }
+    return false;
+}
+#define RUN(t) do { if (only(&#t[5])) t(); } while (0)
+
 int main(void) {
-    test_regex();
-    test_fonts();
-    test_theme();
-    test_icons();
-    test_syntax();
-    test_synlang();
-    test_text();
-    test_docsync();
-    test_fuzzy();
-    test_media();
-    test_mindmap();
-    test_mermaid();
-    test_i18n();
-    test_search();
-    test_indent();
-    test_rx();
-    test_symbols();
-    test_definition();
-    test_scopes();
-    test_bookmarks();
-    test_runconfig();
-    test_search_replace();
-    test_search_paths();
-    test_search_spec();
-    test_proc();
-    test_pty();
-    test_store();
-    test_version();
-    test_update();
-    test_roles();
-    test_skills();
-    test_mcplib();
-    test_bot();
-    test_cron();
-    test_memlines();
-    test_autostart();
-    test_conflict();
-    test_gitpath();
-    test_checkpoint();
-    test_envfile();
-    test_utf8cut();
-    test_tilefx();
-    test_csv();
-    test_proc_speed();
-    test_wire();
-    test_linediff();
-    test_tooldetail();
-    test_acp_meta();
-    test_import();
-    test_handoff();
-    test_textjob();
-    test_usage();
-    test_quota();
-    test_ignorepat();
-    test_path_absolute();
-    test_path_under();
-    test_cmdshim();
-    test_wtname();
-    test_lint();
-    test_suggest();
-    test_editing();
-    test_models();
-    test_modelmeta();
-    test_route();
-    test_brandfill();
-    test_items();
-    test_res();
-    test_sched();
+    RUN(test_regex);
+    RUN(test_fonts);
+    RUN(test_theme);
+    RUN(test_icons);
+    RUN(test_syntax);
+    RUN(test_synlang);
+    RUN(test_text);
+    RUN(test_docsync);
+    RUN(test_fuzzy);
+    RUN(test_media);
+    RUN(test_mindmap);
+    RUN(test_mermaid);
+    RUN(test_i18n);
+    RUN(test_search);
+    RUN(test_indent);
+    RUN(test_rx);
+    RUN(test_symbols);
+    RUN(test_definition);
+    RUN(test_scopes);
+    RUN(test_bookmarks);
+    RUN(test_runconfig);
+    RUN(test_search_replace);
+    RUN(test_search_paths);
+    RUN(test_search_spec);
+    RUN(test_proc);
+    RUN(test_pty);
+    RUN(test_store);
+    RUN(test_version);
+    RUN(test_update);
+    RUN(test_roles);
+    RUN(test_skills);
+    RUN(test_mcplib);
+    RUN(test_bot);
+    RUN(test_cron);
+    RUN(test_memlines);
+    RUN(test_autostart);
+    RUN(test_conflict);
+    RUN(test_gitpath);
+    RUN(test_checkpoint);
+    RUN(test_envfile);
+    RUN(test_utf8cut);
+    RUN(test_tilefx);
+    RUN(test_csv);
+    RUN(test_proc_speed);
+    RUN(test_wire);
+    RUN(test_linediff);
+    RUN(test_tooldetail);
+    RUN(test_acp_meta);
+    RUN(test_import);
+    RUN(test_handoff);
+    RUN(test_textjob);
+    RUN(test_usage);
+    RUN(test_quota);
+    RUN(test_ignorepat);
+    RUN(test_path_absolute);
+    RUN(test_path_under);
+    RUN(test_cmdshim);
+    RUN(test_wtname);
+    RUN(test_lint);
+    RUN(test_suggest);
+    RUN(test_editing);
+    RUN(test_models);
+    RUN(test_modelmeta);
+    RUN(test_route);
+    RUN(test_brandfill);
+    RUN(test_items);
+    RUN(test_res);
+    RUN(test_net);
+    RUN(test_sched);
     printf("unit: %d checks, %d failed\n", unit_checks, unit_failures);
     return unit_failures != 0;
 }

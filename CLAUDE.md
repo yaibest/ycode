@@ -40,6 +40,7 @@
 | 图片解码 | `libghostty-vt.a` 里的 Wuffs，三个平台同一套；不用系统解码器 |
 | 解压 | zstd 只用解压部分（BSD；读 Codex 的 `.jsonl.zst`） |
 | 更新的签名校验 | Monocypher（BSD-2-Clause / CC0，Ed25519 和 BLAKE2b；验 minisign 签的更新清单） |
+| HTTP（出站） | 只有 core 发（`core/net/`，2026-12-11）：macOS NSURLSession、Windows WinHTTP、Linux 的 `curl` 子进程；系统的代理和证书，不自带 TLS。WebSocket 同前两者，Linux 推后（`docs/design/os/network.md`） |
 | Git | 以子进程调用 `git` 和 `gh` |
 | 界面文字 | 自己写的 Fluent 子集（`src/ui/lang/`，文案在 `src/ui/lang/locales/`） |
 
@@ -195,6 +196,7 @@
 | `docs/ui.md` | 过渡和骨架、长对话的虚拟化、窗格、项目 / root / 草稿、A 和 C 布局、会话列表、审批卡片、工具行、命令面板、粘贴图片、设置窗口、kit、动画 |
 | `docs/editor.md` | 编辑器、大文件、停放的文档和备份、书签、格式化、差异标签、Markdown 预览和 Mermaid、词法器的怪癖 |
 | `docs/language-files.md` | 用户的语言文件（`syntaxes/*.json`）：写法、每个字段的效果、上限、排查；加字段时的步骤 |
+| `docs/network.md` | 出站的 HTTP：`core/net` 的宿主和三种实现、放行规则、代理、上限、线程池的桥、测试 |
 | `docs/search-git-terminal.md` | 侧栏搜索、Git 视图、分支卡片、终端面板、运行配置 |
 | `docs/fonts.md` | 系统字体回退、可选的编辑器 / 终端字体、画不了的字体格式 |
 | `docs/cui.md` | 已经加进 CUI 的接口和修复（用之前先查有没有） |

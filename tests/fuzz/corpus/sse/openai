@@ -1,0 +1,6 @@
+﻿: c
+event: delta
+data: {"a":1}
+
+data: [DONE]
+

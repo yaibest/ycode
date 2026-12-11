@@ -10,12 +10,11 @@
 
 #define YC_META_URL "https://models.dev/api.json"
 #define YC_META_TTL (7 * 24 * 3600)   /* how long a fetched file is used before another is asked for */
-#define YC_META_SECONDS 35            /* the fetch job's deadline (curl's own --max-time is shorter) */
+#define YC_META_SECONDS 35            /* the fetch job's deadline (the request's own deadline is shorter) */
 
 static yc_meta *g_meta;          /* what is loaded, counted by yc_meta_ref */
 static int g_loads, g_fetches, g_failures;
 static int64_t g_fetched_at;     /* of the table in use, 0 not known */
-static unsigned g_cfg_seq;
 
 yc_meta *yc_meta_ref(void) {
     if (g_meta) g_meta->refs++;
@@ -117,16 +116,16 @@ int yc_meta_window(const yc_agent *a, const char *model) {
     return w;
 }
 
-typedef struct { char *dir, *cfg, *err; yc_meta *m; bool stale; } meta_job;
+typedef struct { char *dir, *err; yc_meta *m; bool stale; } meta_job;
 
-static void job_free(meta_job *j) { free(j->dir); free(j->cfg); free(j->err); yc_meta_free(j->m); free(j); }
+static void job_free(meta_job *j) { free(j->dir); free(j->err); yc_meta_free(j->m); free(j); }
 
 static void fetch_work(void *u) {   /* on the pool: the public file, no key */
     meta_job *j = u;
     char *out = NULL, *why = NULL;
     size_t body = 0;
     int64_t now = (int64_t)yc_now();
-    int code = yc_curl_get(j->cfg, YC_META_URL, NULL, &out, &body, &why);
+    int code = yc_api_get(YC_META_URL, NULL, &out, &body, &why);
     if (code == 200 && out && body) {
         j->m = yc_meta_parse(out, body);
         if (j->m) {
@@ -179,7 +178,6 @@ void yc_meta_refresh(void) {
     meta_job *j = calloc(1, sizeof *j);
     if (!j) abort();
     j->dir = yc_strdup(CORE.data_dir);
-    j->cfg = yc_printf("%s/curl-%u-%u.cfg", CORE.data_dir, (unsigned)uv_os_getpid(), ++g_cfg_seq);
     g_fetches++;
     yc_sched(&(yc_task_opts){ .lane = YC_LANE_NET, .key = "models-dev-fetch", .seconds = YC_META_SECONDS }, fetch_work, fetch_after, j);
 }

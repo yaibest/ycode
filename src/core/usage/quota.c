@@ -2,8 +2,8 @@
  *
  * A provider profile (a base URL and a key) is asked by its API on the NET lane: the way by its host (qparse.c), a relay's
  * found by trying sub2api's, new-api's and the old billing's in turn (then kept), or its own mapping (agents.json's
- * "quota"). The key goes only to the base URL's own host, in a 0600 curl config (providers.c). A Claude Code or Codex
- * subscription shows what its sessions said (yc_ev_limits), until it can be asked itself (step 4).
+ * "quota"). The key goes only to the base URL's own host, through core/net (providers.c's yc_api_req: a header, never in
+ * a command line or a file). A Claude Code or Codex subscription shows what its sessions said (yc_ev_limits), until it can be asked itself (step 4).
  *
  * The answer is kept here (and in usage.db, so a restart shows the last one, marked old) and RK_QUOTA is computed from
  * it at once (on the loop: it is in memory); asking again happens when a view holds the key and the answer is older
@@ -29,7 +29,7 @@
 #define QUOTA_TICK_MS 30000        /* how often the held keys are looked at */
 #define QUOTA_MANUAL 15.0          /* a person's refresh of a profile at most this often */
 #define QUOTA_BACKOFF_MAX 1800.0   /* a passing failure's wait grows to this (1, 2, 4 ... minutes) */
-#define QUOTA_SECONDS 25           /* a fetch's deadline (its requests are curl's 20 s each) */
+#define QUOTA_SECONDS 25           /* a fetch's deadline (its requests are 20 s each: providers.c) */
 #define QUOTA_PROFILES 256         /* profiles kept; past it the oldest asked goes */
 #define QUOTA_BODY_MAX (1u << 20)  /* an answer longer than this is not read (yc_run's cap is larger: checked here) */
 #define QUOTA_CLI_MIN 60.0         /* a CLI (a child process) asked at most this often a profile, a session's report or not */
@@ -54,7 +54,6 @@ static struct {
     int n;
     bool inited, stopping;
     uv_timer_t timer, kick;
-    unsigned cfg_seq;
     unsigned long asked, failed;   /* counts (RK_STATS) */
 } Q;
 
@@ -107,7 +106,7 @@ static int kind_for(const yc_agent *a, qent *e, char **mapping) {
 /* ---- the fetch (pool) ---- */
 
 typedef struct {
-    char *agent, *url, *key, *cfg, *mapping, *hint, *sig;
+    char *agent, *url, *key, *mapping, *hint, *sig;
     char *method, *header, *data;   /* a mapping's */
     char *ak, *sk, *region;          /* Volcengine's (quota_cred, expanded) */
     char *na_token, *na_user;        /* new-api's access token and user id (quota_cred): the user's wallet too */
@@ -133,7 +132,7 @@ static int request(fetch_job *j, const char *url, char **out, size_t *n) {
         h = at ? yc_printf("%.*s%s%s", (int)(at - j->header), j->header, j->key ? j->key : "", at + 6) : yc_strdup(j->header);
         headers[0] = h;
     }
-    int code = yc_curl_req(j->cfg, url, j->key, j->method, j->header ? headers : NULL, j->data, &raw, n, &err);
+    int code = yc_api_req(url, j->key, j->method, j->header ? headers : NULL, j->data, &raw, n, &err);
     free(h);
     if (!raw) { set_err(j, "transient", err ? err : yc_strdup("no answer")); *out = NULL; return 0; }
     free(err);
@@ -151,7 +150,7 @@ static char *with_wallet(fetch_job *j, char *parsed) {
     char *ha = yc_printf("Authorization: Bearer %s", j->na_token), *hu = yc_printf("New-Api-User: %s", j->na_user);
     const char *headers[] = { ha, hu, NULL };
     size_t n = 0;
-    int code = yc_curl_req(j->cfg, url, NULL, NULL, headers, NULL, &raw, &n, &err);
+    int code = yc_api_req(url, NULL, NULL, headers, NULL, &raw, &n, &err);
     memset(ha, 0, strlen(ha));
     free(ha); free(hu); free(url); free(err);
     yyjson_doc *d = raw && code >= 200 && code < 300 ? yyjson_read(raw, n, 0) : NULL;
@@ -245,7 +244,7 @@ static bool try_volc(fetch_job *j) {
         const char *test = getenv("YCODE_TEST_VOLC_URL");   /* (the tests: the mock API, signed the same) */
         char *url = test && *test ? yc_printf("%s/?%s", test, query) : yc_printf("https://" VOLC_HOST "/?%s", query), *raw = NULL, *err = NULL;
         size_t n = 0;
-        int code = yc_curl_req(j->cfg, url, NULL, "POST", headers, body, &raw, &n, &err);
+        int code = yc_api_req(url, NULL, "POST", headers, body, &raw, &n, &err);
         memset(ha, 0, strlen(ha));
         free(ha); free(hdate); free(hsha); free(url); free(auth);
         if (!raw) { set_err(j, "transient", err ? err : yc_strdup("no answer")); return false; }
@@ -277,7 +276,7 @@ static void fetch_work(void *u) {
 static void save_quota(const char *agent, const char *body, int64_t at);
 
 static void fetch_after_free(fetch_job *j) {
-    free(j->agent); free(j->url); free(j->key); free(j->cfg); free(j->mapping); free(j->hint); free(j->sig);
+    free(j->agent); free(j->url); free(j->key); free(j->mapping); free(j->hint); free(j->sig);
     free(j->method); free(j->header); free(j->data); free(j->body); free(j->err_kind); free(j->err_text);
     if (j->sk) memset(j->sk, 0, strlen(j->sk));
     free(j->ak); free(j->sk); free(j->region);
@@ -400,7 +399,6 @@ static fetch_job *make_job(const yc_agent *a, int kind, char *mapping, char *key
     j->kind = kind;
     j->mapping = mapping;
     j->sig = sig;   /* (key, mapping, sig: owned by the job now) */
-    j->cfg = yc_printf("%s/curl-q%u-%u.cfg", CORE.data_dir, (unsigned)uv_os_getpid(), ++Q.cfg_seq);
     if ((kind == YC_Q_NEWAPI || kind == YC_Q_PROBE) && a->quota_cred) {   /* new-api's {"access_token", "user_id"}: the wallet too */
         char *miss = NULL, *cred = yc_agent_expand(a->quota_cred, &miss);
         yyjson_doc *cd = cred ? yyjson_read(cred, strlen(cred), 0) : NULL;

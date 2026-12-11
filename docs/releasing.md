@@ -33,7 +33,7 @@
 
 代码：`core/update/manifest.c`（纯的：验签和解析，fuzz `fuzz_update`）、`core/update/update.c`（检查、下载、`RK_UPDATE`、`CMD_UPDATE`、退出时安装）、`os/selfupdate_*.c`（解压和换掉 app、启动安装包）、`ui/views/update.c`（对话框、“关于”页）、`ui/main.c` 的 `--apply-update`。
 
-- **检查**：core 启动 1 分钟后查一次，之后每 24 小时（失败的 1 小时后再试）。先 `https://code.yai.best/update/<渠道>.json` 和 `.minisig`，正式版渠道再退到 GitHub 的 `releases/latest/download/update.json`。curl 子进程（`--proto =https`，15 秒，清单 64 KB、签名 1 KB 上限），NET 车道。只带 `User-Agent: ycode/<版本> (<平台>)`。
+- **检查**：core 启动 1 分钟后查一次，之后每 24 小时（失败的 1 小时后再试）。先 `https://code.yai.best/update/<渠道>.json` 和 `.minisig`，正式版渠道再退到 GitHub 的 `releases/latest/download/update.json`。经 core/net（`docs/network.md`；只要 https，不跟到 http 的重定向；15 秒，清单 64 KB、签名 1 KB 上限），NET 车道上的任务等它（`yc_net_fetch`）。下载同样经 core/net 写进文件（64 MB 上限，暂时性的网络错误重试 3 次）。只带 `User-Agent: ycode/<版本> (<平台>)`。
 - **验证顺序**：签名（`ED`、钥匙 id、可信注释的签名）→ 解析（schema 1、版本、渠道、https 地址、64 位十六进制的 SHA-256、大小上限 64 MB、rollout 0–100）→ 预览清单只给预览渠道 → 比当前版本新才算。签名不对的清单一个字节都不往下读。
 - **设置**（设置 → 通用 → 更新，core 读）：`update.check`（开）、`update.autoDownload`（**关**，用户定的）、`update.channel`（stable；预览版本身默认 preview）；`update.skip` 是“跳过这个版本”记下的版本。`YCODE_UPDATE=off` 整个关掉。
 - **提示**：发现新版弹一次对话框（下载 / 以后再说 / 跳过这个版本），每次运行每个版本一次；开了自动下载并且落在灰度里（`install-id` 的随机数 % 100 < rollout）就直接下载。下完弹“已准备好”（以后再说 / 重启以更新）。设置的“关于”页一直显示状态和对应的按钮。
@@ -48,5 +48,5 @@
 
 - 单测：`test_version`（SemVer 的顺序）、`test_update`（minisign 2.0.1 签的真清单，别的钥匙、改一个字节、改可信注释都拒绝；解析的各种拒绝）、`test_store`（迁移前的备份、新数据库不打开）。
 - fuzz：`fuzz_update`（清单、签名、钥匙、版本比较）。
-- 端到端：`tools/test-update.sh`（macOS）：打包好的 app 复制一份、做一个标成 9.9.9 的新 app、临时钥匙签清单、本机 HTTPS 服务器（自签证书，`YCODE_UPDATE_CACERT`）；自测 `YCODE_SELFTEST_UPDATE` 等对话框、下载、就绪后退出；检查磁盘上的 app 换成了 9.9.9 且签名完好。2026-12-10 实测一次通过，截图 `update-available`、`update-ready`。`tests/run.sh` 的第 28 组在有 `build-release/dist/YCode.app` 和 minisign 时跑它。
-- 测试用的环境变量：`YCODE_UPDATE_URL`（清单地址）、`YCODE_UPDATE_PUBKEY`（钥匙）、`YCODE_UPDATE_CACERT`（证书）、`YCODE_UPDATE_FIRST_MS`（第一次检查的延迟）、`YCODE_UPDATE_SELF`（任何构建都当成能自己更新）、`YCODE_UPDATE_NO_APPLY`（退出时不装）、`YCODE_NO_DB_BACKUP`。
+- 端到端：`tools/test-update.sh`（macOS）：打包好的 app 复制一份、做一个标成 9.9.9 的新 app、临时钥匙签清单、本机 HTTPS 服务器（自签证书：`YCODE_HTTP=curl` 加 `YCODE_HTTP_CACERT`，2026-12-11 起请求走 core/net，系统的实现不能加证书）；自测 `YCODE_SELFTEST_UPDATE` 等对话框、下载、就绪后退出；检查磁盘上的 app 换成了 9.9.9 且签名完好。2026-12-10 实测一次通过，截图 `update-available`、`update-ready`。`tests/run.sh` 的第 28 组在有 `build-release/dist/YCode.app` 和 minisign 时跑它。
+- 测试用的环境变量：`YCODE_UPDATE_URL`（清单地址）、`YCODE_UPDATE_PUBKEY`（钥匙）、`YCODE_HTTP_CACERT`（证书，只有 curl 那种认；配 `YCODE_HTTP=curl`）、`YCODE_UPDATE_FIRST_MS`（第一次检查的延迟）、`YCODE_UPDATE_SELF`（任何构建都当成能自己更新）、`YCODE_UPDATE_NO_APPLY`（退出时不装）、`YCODE_NO_DB_BACKUP`。

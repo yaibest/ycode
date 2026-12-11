@@ -22,6 +22,9 @@
     <key>NSNetworkVolumesUsageDescription</key><string>ycode and the agents, terminals and git it runs work on projects on this network disk.</string>
     <key>NSLocalNetworkUsageDescription</key><string>Programs run by ycode's agents and terminals reach devices on your local network, such as a development server.</string>
     <key>NSAppleEventsUsageDescription</key><string>Scripts run by ycode's agents and terminals control other apps.</string>
+    <!-- ycode's own requests (core/net, NSURLSession): plain http only to this computer and, when a provider allows it,
+         the local network (docs/design/os/network.md N5); everything else https -->
+    <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
     <!-- Agents are user-installed CLIs started as child processes, so the app
          cannot be sandboxed (no Mac App Store); see CLAUDE.md. -->
 </dict>

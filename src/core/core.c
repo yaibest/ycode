@@ -4,6 +4,7 @@
 #include "base/util.h"
 #include "proto/link.h"
 #include "core/core_internal.h"
+#include "core/net/net.h"
 #ifndef _WIN32
 #include <sys/stat.h>
 #endif
@@ -1862,6 +1863,7 @@ static void cmd_quit(void) {
     yc_syntaxes_stop();   /* Y4: the same */
     yc_usage_stop();      /* batch 13: its batch stops at the next file */
     yc_quota_stop();
+    yc_net_shutdown();     /* requests out: ended (their curl processes killed) */
     yc_sched_shutdown();   /* what waits goes (but saves, commits, checkpoints); running commands stop */
     if (ENV.apart && !ENV.joined) {   /* quitting before the shell answered: wait for it, then let its handle go */
         uv_thread_join(&ENV.thread);
@@ -2211,6 +2213,7 @@ static void env_arrived(void) {
     ENV.up = true;
     yc_res_invalidate((yc_rkey){ RK_AGENTS, 0, 0, NULL });   /* which agents are installed: PATH */
     yc_res_env_ready();
+    yc_net_env_ready();   /* (requests wait for the environment's proxies) */
     yc_skills_catalog_refresh();
     yc_catalog_probe_stale(false);   /* the agents with no catalog yet, or an old one: their models before a draft needs them */
     for (yc_msg *m = ENV.held, *n; m; m = n) {   /* what waited, in order */
@@ -2546,6 +2549,7 @@ static void core_main(void *arg) {
     uv_async_init(&CORE.loop, &ENV.ready, on_env_ready);
     ENV.apart = uv_thread_create(&ENV.thread, env_thread, NULL) == 0;
     if (!ENV.apart) { yc_env_init(); yc_env_save_cache(ENV.cache); ENV.joined = true; uv_close((uv_handle_t *)&ENV.ready, NULL); }
+    if (yc_env_ready()) yc_net_env_ready();   /* the last run's environment, or the shell's already */
     yc_install_id();   /* read (or made) now, before the loop runs: the refs of new threads are under it */
     yc_agents_load();
     yc_roles_load();   /* batch 8 */
@@ -2639,6 +2643,7 @@ static void core_setup(void) {
     yc_core_out = yc_queue_new();
     uv_loop_init(&CORE.loop);
     yc_sched_init(&CORE.loop);
+    yc_net_setup(&CORE.loop);   /* docs/design/os/network.md: every outgoing request */
     yc_res_init();
     yc_wire_on();   /* read YCODE_WIRE once, before the threads that ask */   /* before anything reaches the pool: it sets the pool's size */
     uv_async_init(&CORE.loop, &L.async, on_async);

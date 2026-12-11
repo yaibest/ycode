@@ -65,7 +65,7 @@ target_compile_definitions(ycode_sqlite PRIVATE SQLITE_THREADSAFE=1 SQLITE_DEFAU
 # A layer includes only the layers below it: tools/check-deps.sh checks that (tests/run.sh runs it).
 
 # base: owned strings, buffers, paths, the data directory
-set(YC_BASE src/base/util.c src/base/cmdshim.c src/base/hist.c src/base/envfile.c src/base/pb.c src/base/sha256.c src/base/version.c)
+set(YC_BASE src/base/util.c src/base/cmdshim.c src/base/hist.c src/base/envfile.c src/base/pb.c src/base/sha256.c src/base/version.c src/base/url.c src/base/httphead.c)
 # proto: the messages between the core and the UI, their queues, the client's link to a core
 set(YC_PROTO src/proto/msg.c src/proto/wire.c src/proto/items.c src/proto/route.c)
 # text, syntax: pure libraries (no threads, no files), used from any thread; the core needs some too
@@ -81,13 +81,13 @@ set(YC_DIAGRAM src/diagram/mindmap.c src/diagram/scene.c src/diagram/dparse.c sr
 set(YC_MEDIA src/media/image.c src/media/pngwrite.c)
 # os: all that differs per platform. The core's: commands, PTYs, the login shell's environment,
 # the trash. The UI's: waking its thread, the system's fonts, mapped files.
-set(YC_OS_CORE src/os/env.c src/os/proc.c src/os/trash_test.c)   # (daemon_*.c: both the core and the UI's link use it; perms_*.c: the core's probes, the UI's signature)
+set(YC_OS_CORE src/os/env.c src/os/proc.c src/os/trash_test.c src/os/http.c src/os/http_curl.c)   # (daemon_*.c: both the core and the UI's link use it; perms_*.c: the core's probes, the UI's signature)
 set(YC_OS_UI src/os/sysfont_lang.c)
 if(WIN32)
-    list(APPEND YC_OS_CORE src/os/win32.c src/os/proc_win.c src/os/pty_win.c src/os/trash_win.c src/os/daemon_win.c src/os/selfupdate_win.c src/os/perms_other.c src/os/copy_win.c src/os/memzone.c src/os/memzone_win.c)
+    list(APPEND YC_OS_CORE src/os/win32.c src/os/http_win.c src/os/proc_win.c src/os/pty_win.c src/os/trash_win.c src/os/daemon_win.c src/os/selfupdate_win.c src/os/perms_other.c src/os/copy_win.c src/os/memzone.c src/os/memzone_win.c)
     list(APPEND YC_OS_UI src/os/wake_win.c src/os/sysfont_win.c src/os/filemap_win.c src/os/locale_win.c src/os/notify_other.c src/os/autostart_win.c src/os/menubar_other.c src/os/tray_win.c)
 elseif(APPLE)
-    list(APPEND YC_OS_CORE src/os/proc_posix.c src/os/pty_posix.c src/os/trash_mac.m src/os/daemon_posix.c src/os/selfupdate_posix.c src/os/perms_mac.c src/os/copy_posix.c src/os/memzone.c src/os/memzone_posix.c)
+    list(APPEND YC_OS_CORE src/os/proc_posix.c src/os/pty_posix.c src/os/trash_mac.m src/os/http_mac.m src/os/daemon_posix.c src/os/selfupdate_posix.c src/os/perms_mac.c src/os/copy_posix.c src/os/memzone.c src/os/memzone_posix.c)
     list(APPEND YC_OS_UI src/os/wake_mac.m src/os/sysfont_mac.c src/os/filemap_posix.c src/os/locale_mac.c src/os/notify_mac.m src/os/autostart_posix.c src/os/menubar_mac.m src/os/tray_mac.m)
 else()
     list(APPEND YC_OS_CORE src/os/proc_posix.c src/os/pty_posix.c src/os/trash_posix.c src/os/daemon_posix.c src/os/selfupdate_posix.c src/os/perms_other.c src/os/copy_posix.c src/os/memzone.c src/os/memzone_posix.c)
@@ -109,7 +109,8 @@ set(YC_CORE
     src/core/bot/bot.c src/core/bot/botfiles.c src/core/bot/auto.c src/core/bot/memlines.c src/core/bot/memory.c
     src/core/fs/files.c src/core/fs/watch.c src/core/fs/backup.c src/core/fs/themes.c src/core/fs/syntaxes.c src/core/fs/attach.c src/core/fs/search.c src/core/fs/format.c src/core/fs/formatters.c src/core/fs/checkers.c src/core/fs/refs.c src/core/fs/perms.c
     src/core/term/termhost.c src/core/term/runconfig.c
-    src/core/update/manifest.c src/core/update/update.c)
+    src/core/update/manifest.c src/core/update/update.c
+    src/core/net/net.c src/core/net/sse.c)
 # ui: the client, on the UI thread
 # the tray's icon (packaging/icons/tray), 36 x 36 RGBA, as C arrays: the resident process's menu bar item (ui/tray/tray.c)
 foreach(icon template color)
@@ -181,7 +182,8 @@ target_include_directories(ycode PRIVATE src third_party/wuffs third_party/cui/t
 target_compile_definitions(ycode PRIVATE YCODE_VERSION_TEXT="${YCODE_VERSION_FULL}")
 target_link_libraries(ycode PRIVATE cui::cui uv_a yyjson ycode_sqlite ycode_zstd ycode_monocypher ghostty_vt)
 if(APPLE)
-    set_source_files_properties(src/os/tray_mac.m PROPERTIES COMPILE_FLAGS "-fobjc-arc")   # its menus built again and again: ARC frees them
+    set_source_files_properties(src/os/tray_mac.m PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+    set_source_files_properties(src/os/http_mac.m PROPERTIES COMPILE_FLAGS "-fobjc-arc")   # NSURLSession's objects: ARC   # its menus built again and again: ARC frees them
     set_source_files_properties(src/os/menubar_mac.m PROPERTIES COMPILE_FLAGS "-fobjc-arc")   # (its menus built again too)
 endif()
 if(MSVC)   # no console window when started from Explorer or at login; main() kept. Output a parent redirects still comes
@@ -201,7 +203,7 @@ elseif(UNIX)
         target_compile_definitions(ycode PRIVATE YCODE_X11_WAKE)
     endif()
 elseif(WIN32)
-    target_link_libraries(ycode PRIVATE shell32 user32 gdi32 advapi32)   # trash_win.c: the Recycle Bin, Explorer; tray_win.c, autostart_win.c
+    target_link_libraries(ycode PRIVATE shell32 user32 gdi32 advapi32 winhttp crypt32)   # trash_win.c: the Recycle Bin, Explorer; tray_win.c, autostart_win.c
 endif()
 if(CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
     target_compile_options(ycode PRIVATE -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers)
@@ -239,6 +241,13 @@ if(WIN32)
 else()
     set(YC_UNIT_OS src/os/env.c src/os/proc.c src/os/proc_posix.c src/os/pty_posix.c src/core/sched.c src/os/memzone.c src/os/memzone_posix.c)
 endif()
+# the network layer (test_net.c): the ways, the host, SSE
+list(APPEND YC_UNIT_OS src/os/http.c src/os/http_curl.c src/core/net/net.c src/core/net/sse.c)
+if(APPLE)
+    list(APPEND YC_UNIT_OS src/os/http_mac.m)
+elseif(WIN32)
+    list(APPEND YC_UNIT_OS src/os/http_win.c)
+endif()
 add_executable(ycode_unit ${YCODE_UNIT_TESTS}
                ${YC_BASE} ${YC_PROTO} ${YC_TEXT_CORE} ${YC_TEXT_UI} ${YC_SYNTAX_CORE} ${YC_SYNTAX_UI} ${YC_MEDIA} ${YC_DIAGRAM}
                src/core/store.c src/core/git/gitops.c src/core/fs/formatters.c src/core/fs/refs.c src/core/term/runconfig.c src/core/agent/import.c src/core/agent/acp_meta.c src/core/agent/tooldetail.c src/core/agent/handoff.c src/core/agent/textparse.c src/core/agent/roles_json.c src/core/agent/skillmd.c src/core/mcp/mcplib.c src/core/git/wtname.c src/core/bot/botfiles.c src/core/bot/memlines.c src/core/agent/modellist.c src/core/agent/modelmeta.c src/core/usage/uparse.c src/core/usage/udb.c src/core/usage/uquery.c src/core/usage/qparse.c src/core/usage/qsign.c src/core/update/manifest.c $<$<NOT:$<BOOL:${WIN32}>>:src/os/autostart_posix.c> src/os/sysfont_lang.c src/ui/editor/docsync.c src/ui/res.c
@@ -252,6 +261,11 @@ target_compile_definitions(ycode_unit PRIVATE YCODE_SOURCE_DIR="${PROJECT_SOURCE
 target_link_libraries(ycode_unit PRIVATE cui::cui uv_a yyjson ycode_sqlite ycode_zstd ycode_monocypher ghostty_vt)   # ghostty_vt: Wuffs (media/image.c)
 if(UNIX AND NOT APPLE)
     target_link_libraries(ycode_unit PRIVATE util)   # forkpty (test_pty)
+endif()
+if(APPLE)
+    target_link_libraries(ycode_unit PRIVATE "-framework Foundation")   # http_mac.m (test_net)
+elseif(WIN32)
+    target_link_libraries(ycode_unit PRIVATE winhttp crypt32)           # http_win.c (test_net)
 endif()
 if(YCODE_ASAN)
     target_compile_options(ycode_unit PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)

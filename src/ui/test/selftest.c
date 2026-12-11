@@ -3612,7 +3612,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             break;
         }
         if (getenv("YCODE_SELFTEST_NETIMAGE") && yc_now() - S.step_t > 1.5) {
-            /* F10 (YCODE_CURL_CMD: tests/fake_curl.sh): a Markdown file's https picture shows its text while the setting is off
+            /* F10 (tests/mock_net.py through YCODE_NET_TEST_MAP): a Markdown file's https picture shows its text while the setting is off
              * (no picture asked), the picture once it is on */
             static int phase, off_text, shown;
             static double at;

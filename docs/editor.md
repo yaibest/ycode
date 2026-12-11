@@ -168,7 +168,7 @@
 
 ## Markdown 里的网络图片（F10 的一半，2026-12-01）
 
-- 设置“文件 > 网络图片”（`files.networkImages`，**默认关**）：关着时 `https://` 的图片显示它的文字和“设置里关闭了网络图片”，不发任何请求；打开后预览经资源 `RK_NETIMAGE`（core 在 NET 车道用 `curl` 取：只认 https，跳转也只能是 https、最多 3 次，10 MB、30 秒，失败显示“图片取不下来”）取回，再和本地图片一样解码、按需要的宽度缩小（`image_blob`，`RK_IMAGE` 共用）。`http://`、`data:` 和别的协议照旧显示文字。`YCODE_CURL_CMD` 换掉 curl（`tests/fake_curl.sh`，测试不上网）。自测 NETIMAGE（截图 `net-image`）。
+- 设置“文件 > 网络图片”（`files.networkImages`，**默认关**）：关着时 `https://` 的图片显示它的文字和“设置里关闭了网络图片”，不发任何请求；打开后预览经资源 `RK_NETIMAGE`（core 在 NET 车道经 core/net 取（`docs/network.md`）：只认 https，跳转不会到 http、最多 3 次，10 MB、30 秒，失败显示“图片取不下来”）取回，再和本地图片一样解码、按需要的宽度缩小（`image_blob`，`RK_IMAGE` 共用）。`http://`、`data:` 和别的协议照旧显示文字。测试不上网：`tests/run.sh` 起 `tests/mock_net.py`，`YCODE_NET_TEST_MAP` 把 `https://example.test` 指到它（只在自测里认）。自测 NETIMAGE（截图 `net-image`）。
 - **行内的图片还没做**：要 CUI 的行内排版支持固定尺寸的内联块，单独一项改 CUI，留着。
 
 ## 文字中间的图片（F10 的另一半，2026-12-02）

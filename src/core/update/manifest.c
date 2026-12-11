@@ -107,7 +107,7 @@ static bool str_into(yyjson_val *o, const char *key, char *out, size_t cap, bool
 static bool https_url(const char *u) {
     if (strncmp(u, "https://", 8) || !u[8]) return false;
     for (const char *p = u; *p; p++)
-        if ((unsigned char)*p <= 0x20 || *p == '"' || *p == '\\' || (unsigned char)*p >= 0x7f) return false;   /* (it goes to curl's argv) */
+        if ((unsigned char)*p <= 0x20 || *p == '"' || *p == '\\' || (unsigned char)*p >= 0x7f) return false;   /* (no quoting games: it goes into a request's URL) */
     return true;
 }
 

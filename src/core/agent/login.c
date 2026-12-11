@@ -342,7 +342,7 @@ static void codex_start(auth *a, const yc_agent *ag, int op, const char *method,
  * machine's browser, a page that did not load): fetched here, on this machine, it finishes the login as the redirect
  * would have (account/login/completed comes as usual). Only this computer's addresses, with a code in them. ---- */
 
-typedef struct { char *agent, *url, *cfg, *err; int code; } callback_job;
+typedef struct { char *agent, *url, *err; int code; } callback_job;
 
 static bool local_callback(const char *url) {
     static const char *const OK[] = { "http://localhost:", "http://127.0.0.1:", "http://[::1]:" };
@@ -355,7 +355,7 @@ static void callback_work(void *u) {
     callback_job *j = u;
     char *out = NULL;
     size_t body = 0;
-    j->code = yc_curl_get(j->cfg, j->url, NULL, &out, &body, &j->err);
+    j->code = yc_api_get(j->url, NULL, &out, &body, &j->err);
     free(out);
 }
 
@@ -368,7 +368,7 @@ static void callback_after(void *u, bool ran) {
         free(why);
         emit(a);
     }
-    free(j->agent); free(j->url); free(j->cfg); free(j->err);
+    free(j->agent); free(j->url); free(j->err);
     free(j);
 }
 
@@ -377,10 +377,8 @@ static void codex_callback(auth *a, const char *url) {
     free(a->error); a->error = NULL;
     callback_job *j = calloc(1, sizeof *j);
     if (!j) abort();
-    static unsigned n;
     j->agent = yc_strdup(a->agent);
     j->url = yc_strdup(url);
-    j->cfg = yc_printf("%s/curl-%u-cb%u.cfg", CORE.data_dir, (unsigned)uv_os_getpid(), ++n);   /* swept at start (providers.c) */
     yc_sched(&(yc_task_opts){ .lane = YC_LANE_NET, .seconds = 20 }, callback_work, callback_after, j);
 }
 

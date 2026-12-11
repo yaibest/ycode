@@ -308,3 +308,21 @@ core-update-bad-signature = The update's signature does not match: it was not in
 core-update-bad-manifest = The update's description could not be read.
 core-update-bad-download = The downloaded update is not the one that was announced: it was not installed.
 core-update-disk = The update could not be saved to disk.
+
+# the network (docs/design/os/network.md N7): why a request failed, as a class
+core-net-dns = The server's name could not be found.
+core-net-connect = Could not connect to the server.
+core-net-proxy = The proxy could not be reached or refused the connection.
+core-net-tls = The secure connection failed (the certificate is not trusted, or the handshake failed).
+core-net-timeout = The request took too long.
+core-net-too-large = The response was too large.
+core-net-protocol = The server's response could not be read.
+core-net-cancelled = The request was cancelled.
+core-net-unavailable = No way to make network requests here (curl is missing or too old).
+core-net-busy = Too many requests at once; try again shortly.
+core-net-file = The download could not be written to disk.
+core-net-bad-url = Not a URL that can be requested.
+core-net-bad-request = The request is not valid.
+core-net-http-refused = Unencrypted http is only allowed to this computer (or, when the provider allows it, the local network).
+core-net-redirects = Too many redirects.
+core-net-downgrade = The server redirected from https to http; not followed.

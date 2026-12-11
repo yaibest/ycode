@@ -69,6 +69,12 @@ while IFS= read -r hit; do
     status=1
 done < <(grep -rnE '\b(fopen|opendir|yc_read_file|yc_file_map|cui_image_load)\(|[^_a-z]stat\(' src/ui --include='*.c')
 
+# network.md N1: only the core makes network requests; a window asks the core (remote: the data is not where the window is)
+while IFS= read -r hit; do
+    echo "check-deps: $hit: the UI makes no network request (docs/design/os/network.md N1)"
+    status=1
+done < <(grep -rn '#include "os/http.h"\|#include "os/wss.h"' src/ui --include='*.c' --include='*.h' --include='*.m')
+
 # A8: the core sends no English: a toast is an id (YC_T / yc_t) or an outside program's own words, never a literal
 while IFS= read -r hit; do
     echo "check-deps: $hit: a toast with English in it (CLAUDE.md: core 不发英文; use YC_T)"

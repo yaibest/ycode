@@ -4,6 +4,7 @@
  * no content: the editor reads them itself, on a thread of its own. */
 #include "base/util.h"
 #include "core/core_internal.h"
+#include "core/net/net.h"
 #include "media/image.h"
 #include "core/fs/watch.h"
 #include "core/res.h"
@@ -800,29 +801,21 @@ char *yc_res_marks(const char *root, yc_rkey key, const char *extra, size_t *n, 
     return b.len ? yc_buf_take(&b) : yc_strdup("");
 }
 
-/* F10: RK_NETIMAGE, path an https URL: fetched by curl on the NET lane (https only, redirects too; 10 MB, 30 s), then as
- * RK_IMAGE. The UI asks only when the setting allows pictures from the network (off by default: a document opened
- * sends no request by itself) */
+/* F10: RK_NETIMAGE, path an https URL: fetched through core/net on the NET lane (https only, redirects too but never to
+ * http; 10 MB, 30 s), then as RK_IMAGE. The UI asks only when the setting allows pictures from the network (off by
+ * default: a document opened sends no request by itself). The tests point the URL at tests/mock_net.py
+ * (YCODE_NET_TEST_MAP, core/net) */
 #define NETIMAGE_MAX (10u << 20)
 char *yc_res_netimage(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
     (void)root; (void)extra;
     const char *url = key.path ? key.path : "";
     if (strncmp(url, "https://", 8) || strlen(url) > 2048 || strpbrk(url, " \n\r\t\"")) { *err = yc_strdup(YC_T("core-image-unsupported")); return NULL; }
-    char maxf[32];
-    yc_snprintf(maxf, sizeof maxf, "%u", NETIMAGE_MAX);
-    const char *curl = getenv("YCODE_CURL_CMD") && *getenv("YCODE_CURL_CMD") ? getenv("YCODE_CURL_CMD") : "curl";   /* (tests: a fake) */
-    char *argv[] = { "sh", (char *)curl, "-sS", "-f", "-L", "--max-redirs", "3", "--proto", "=https", "--proto-redir", "=https", "--max-time", "30",
-                     "--max-filesize", maxf, "--", (char *)url, NULL };
-    size_t cl = strlen(curl);
-    bool script = cl > 3 && !strcmp(curl + cl - 3, ".sh");
-#ifndef _WIN32
-    script = false;   /* (its own #! line) */
-#endif
-    char **args = script ? argv : argv + 1;   /* Windows: the tests' fake through Git for Windows' sh (a .sh does not start there) */
-    char *out = NULL;
-    size_t len = 0;
-    bool cut = false;
-    int rc = yc_run_bytes_head(NULL, args, &out, &len, NETIMAGE_MAX + 1, &cut);
-    if (rc != 0 || !out || cut || len > NETIMAGE_MAX) { free(out); *err = yc_strdup(YC_T("core-image-fetch-failed")); return NULL; }
+    yc_net_reply r;
+    yc_net_fetch(&(yc_net_req){ .url = url, .total_ms = 30000, .idle_ms = 30000, .max_body = NETIMAGE_MAX }, &r);
+    if (r.err != YC_NET_OK || r.status < 200 || r.status >= 300 || !r.nbody) { yc_net_reply_free(&r); *err = yc_strdup(YC_T("core-image-fetch-failed")); return NULL; }
+    char *out = r.body;
+    size_t len = r.nbody;
+    r.body = NULL;
+    yc_net_reply_free(&r);
     return image_blob((uint8_t *)out, len, key.n, n, err);
 }

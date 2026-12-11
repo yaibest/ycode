@@ -17,7 +17,7 @@
  *     catalog.c       each agent's models and levels (from its sessions and from probes with no turn) and the person's
  *                     last picks: the options a draft, an old thread or a switch not made yet shows (RK_AGENTOPTS)
  *     accounts.c      an account or provider added, changed or removed from the settings window: agents.json
- *     providers.c     a provider's models as its API lists them (curl on the NET lane)
+ *     providers.c     a provider's models as its API lists them; yc_api_req (core/net's bridge)
  *     modellist.c     that list's shapes parsed, where a base URL's list is (pure)
  *     login.c         the CLIs' logins driven from the window (claude auth, codex app-server's account methods)
  *     acp.c           JSON-RPC over a child's stdio (jsonl.c frames the lines)
@@ -48,6 +48,9 @@
  *   mcp/              ycode's MCP service for the agents it runs
  *     http.c          just enough HTTP/1.1: requests from a connection's bytes (fuzz_http)
  *     mcp.c           the service on 127.0.0.1: a token per thread, list / read / start / wait threads
+ *   net/              every outgoing HTTP(S) request (docs/design/os/network.md; the ways are os/http_*)
+ *     net.c           the host: URLs allowed, the queue, deadlines, redirects, limits, the proxy, the pool's bridge
+ *     sse.c           server-sent events, bytes in, events out (pure: fuzz_sse)
  *   git/              git, on the thread pool
  *     jobs.c          work on the pool: diffs, commit, push, checkpoints
  *     gitops.c        the git and gh commands those jobs run
@@ -914,10 +917,10 @@ char *yc_key_hint(const char *key);              /* "••••abcd", or a ${N
 /* providers.c: a provider's models (CMD_PROVIDER_MODELS, EV_PROVIDER_MODELS) */
 void yc_provider_models(int64_t seq, const char *url, const char *key, const char *agent, const char *models_url);
 void yc_provider_sweep(void);
-int yc_curl_get(const char *cfg, const char *url, const char *key, char **out, size_t *body, char **err);   /* providers.c: on the pool */
-int yc_curl_req(const char *cfg, const char *url, const char *key, const char *method, const char *const *headers, const char *data,
-                char **out, size_t *body, char **err);   /* the same with a method, its own headers, a body */
-void yc_agent_auth(const char *agent, int op, const char *arg, const char *key);   /* CMD_AGENT_AUTH (login.c) */                    /* at start: curl config files left behind */
+int yc_api_get(const char *url, const char *key, char **out, size_t *body, char **err);   /* providers.c: on the pool (core/net's bridge) */
+int yc_api_req(const char *url, const char *key, const char *method, const char *const *headers, const char *data,
+               char **out, size_t *body, char **err);   /* the same with a method, its own headers, a body */
+void yc_agent_auth(const char *agent, int op, const char *arg, const char *key);   /* CMD_AGENT_AUTH (login.c) */
 char *yc_models_parse(const char *json, size_t len);   /* any API's list of models as [{value, name}], NULL none */
 int yc_models_urls(const char *base, const char *models_url, char **out, int max);   /* where a list may be */
 char *yc_agent_default_model(const yc_agent *a);   /* a provider's first model (malloc'd), NULL none */

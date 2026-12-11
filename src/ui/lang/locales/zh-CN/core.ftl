@@ -304,3 +304,21 @@ core-update-bad-signature = 更新的签名对不上，没有安装。
 core-update-bad-manifest = 读不懂更新的说明文件。
 core-update-bad-download = 下载到的文件和公布的不一致，没有安装。
 core-update-disk = 更新没能保存到磁盘。
+
+# 网络（docs/design/os/network.md N7）：请求失败的类别
+core-net-dns = 找不到服务器的地址。
+core-net-connect = 连不上服务器。
+core-net-proxy = 代理连不上，或拒绝了这次连接。
+core-net-tls = 安全连接失败（证书不受信任，或握手失败）。
+core-net-timeout = 请求用时太久。
+core-net-too-large = 响应太大。
+core-net-protocol = 读不懂服务器的响应。
+core-net-cancelled = 请求已取消。
+core-net-unavailable = 这里没法发网络请求（没有 curl，或 curl 太旧）。
+core-net-busy = 同时的请求太多，稍后再试。
+core-net-file = 下载的内容写不进磁盘。
+core-net-bad-url = 这不是能请求的地址。
+core-net-bad-request = 请求不合法。
+core-net-http-refused = 不加密的 http 只能连本机（供应商允许时也能连局域网）。
+core-net-redirects = 重定向次数太多。
+core-net-downgrade = 服务器把 https 重定向到了 http，没有跟过去。

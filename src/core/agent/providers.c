@@ -2,13 +2,13 @@
  * dialog asks (CMD_PROVIDER_MODELS) with the URL and key typed in it, or an existing profile's key; the core asks the
  * API on the NET lane and answers the client that asked (EV_PROVIDER_MODELS) with the models, or why there are none.
  *
- * ycode has no HTTPS of its own (TLS is not chosen yet): curl does it, as git and gh are run for theirs (it comes with
- * macOS, Windows 10 and the Linux distributions). The URL and the key's headers go in a config file of curl's (-K),
- * 0600 in the data folder and removed after: the key is never in a command line. Both kinds of auth header are sent
+ * The request goes through core/net (docs/design/os/network.md): the system's way on macOS and Windows, curl on Linux;
+ * the key never in a command line or a file. Both kinds of auth header are sent
  * (Bearer for OpenAI's style, x-api-key for Anthropic's), so one request suits either; where the list is is guessed
  * from the base URL (Cindy's model discovery), unless the profile says (models_url). */
 #include "core/core_internal.h"
 #include "core/sched.h"
+#include "core/net/net.h"
 #include "os/env.h"
 #include "os/proc.h"
 #include <uv.h>
@@ -17,7 +17,7 @@
 #include <string.h>
 
 #define MODELS_BODY_MAX (8u << 20)   /* a list's bytes read at most: past it, an error */
-#define MODELS_SECONDS 20            /* each request's time, curl's --max-time (the job's deadline a little more) */
+#define MODELS_SECONDS 20            /* each request's whole time (core/net's deadline; the job's a little more) */
 #define CANDIDATES 5                 /* URLs tried, in order, until one lists models */
 
 typedef struct {
@@ -25,80 +25,56 @@ typedef struct {
     char *urls[CANDIDATES];
     int nurls;
     char *key;           /* expanded */
-    char *cfg;           /* curl's config file */
     char *models, *err;  /* the answer */
 } fetch_job;
 
-/* a curl config string: quoted, its quotes and backslashes escaped, no line breaks */
-static void cfg_str(yc_buf *b, const char *s) {
-    yc_buf_puts(b, "\"");
-    for (; s && *s; s++) {
-        if (*s == '"' || *s == '\\') yc_buf_append(b, "\\", 1);
-        if ((unsigned char)*s >= 0x20) yc_buf_append(b, s, 1);
-    }
-    yc_buf_puts(b, "\"\n");
-}
-
-/* headers: NULL, or a NULL ended list sent instead of the key's two (a profile's own mapping: its header, its key in it);
- * method NULL: GET; body: POST's, NULL none */
-static bool write_cfg_ex(const char *path, const char *url, const char *key, const char *method, const char *const *headers, const char *body) {
-    yc_buf b = { 0 };
-    yc_buf_puts(&b, "silent\nshow-error\nlocation\n");
-    char *t = yc_printf("max-time = %d\n", MODELS_SECONDS);
-    yc_buf_puts(&b, t);
-    free(t);
-    yc_buf_puts(&b, "write-out = \"\\n%{http_code}\"\nurl = ");
-    cfg_str(&b, url);
-    if (method && *method) { yc_buf_puts(&b, "request = "); cfg_str(&b, method); }
-    if (body) { yc_buf_puts(&b, "data-raw = "); cfg_str(&b, body); }
-    for (int i = 0; headers && headers[i]; i++) { yc_buf_puts(&b, "header = "); cfg_str(&b, headers[i]); }
-    if (!headers && key && *key) {
-        char *h = yc_printf("Authorization: Bearer %s", key);
-        yc_buf_puts(&b, "header = ");
-        cfg_str(&b, h);
-        free(h);
-        h = yc_printf("x-api-key: %s", key);
-        yc_buf_puts(&b, "header = ");
-        cfg_str(&b, h);
-        free(h);
-    }
-    yc_buf_puts(&b, "header = \"anthropic-version: 2023-06-01\"\n");
-    uv_fs_t req;
-    int fd = uv_fs_open(NULL, &req, path, UV_FS_O_WRONLY | UV_FS_O_CREAT | UV_FS_O_TRUNC, 0600, NULL);
-    uv_fs_req_cleanup(&req);
-    bool ok = fd >= 0;
-    if (ok) {
-        uv_buf_t buf = uv_buf_init(b.p, (unsigned)b.len);
-        ok = uv_fs_write(NULL, &req, fd, &buf, 1, -1, NULL) == (int)b.len;
-        uv_fs_req_cleanup(&req);
-        uv_fs_close(NULL, &req, fd, NULL);
-        uv_fs_req_cleanup(&req);
-    }
-    yc_buf_free(&b);
-    return ok;
-}
-
-/* On the pool: a GET of url with curl, its config (the URL, the key's headers) in a 0600 file at cfg removed after.
- * Returns the HTTP status (0: no answer), *out the whole output (the body, then a line with the status; NULL when
- * curl could not run), *err set to a reason when there is no answer. */
-int yc_curl_get(const char *cfg, const char *url, const char *key, char **out, size_t *body, char **err) {
-    return yc_curl_req(cfg, url, key, NULL, NULL, NULL, out, body, err);
-}
-
-/* yc_curl_get with a method, headers of its own (instead of the key's two) and a body (docs/design/product/usage.md Q8) */
-int yc_curl_req(const char *cfg, const char *url, const char *key, const char *method, const char *const *headers, const char *data,
-                char **out, size_t *body, char **err) {
+/* On the pool (core/net's bridge, docs/design/os/network.md N10): a request to a provider's API. headers: NULL, or a
+ * NULL ended list of "Name: value" sent instead of the key's two (a profile's own mapping: its header, its key in it);
+ * method NULL: GET; data: a body, NULL none. Returns the HTTP status (0: no answer), *out the body (NUL-ended, *body
+ * its bytes; NULL when there was no answer, *err then why: the outside words, or a class's message id). Redirects are
+ * followed (the headers stay behind when the host changes). */
+int yc_api_req(const char *url, const char *key, const char *method, const char *const *headers, const char *data,
+               char **out, size_t *body, char **err) {
     *out = NULL;
     *body = 0;
-    if (!write_cfg_ex(cfg, url, key, method, headers, data)) { yc_replace(err, YC_T("core-provider-tmp-failed")); return 0; }
-    char *argv[] = { "curl", "-K", (char *)cfg, NULL };
-    int rc = yc_run(NULL, argv, NULL, out, MODELS_BODY_MAX);
-    remove(cfg);
-    if (rc == YC_RUN_FAILED && !*out) { yc_replace(err, "curl could not be run (is it installed?)."); return 0; }
-    if (rc == YC_RUN_TIMEOUT || rc == YC_RUN_CANCELLED) { free(*out); *out = NULL; yc_replace(err, YC_T("core-provider-too-long")); return 0; }
-    const char *nl = *out ? strrchr(*out, '\n') : NULL;
-    *body = nl ? (size_t)(nl - *out) : 0;
-    return nl ? atoi(nl + 1) : 0;
+    yc_http_header hs[12];
+    char *made[12];
+    int n = 0, nm = 0;
+    for (int i = 0; headers && headers[i] && n < 10; i++) {
+        const char *c = strchr(headers[i], ':');
+        if (!c) continue;
+        char *name = yc_strndup(headers[i], (size_t)(c - headers[i]));
+        c++;
+        while (*c == ' ') c++;
+        made[nm++] = name;
+        hs[n++] = (yc_http_header){ name, c, true };
+    }
+    if (!headers && key && *key) {
+        char *bearer = yc_printf("Bearer %s", key);
+        made[nm++] = bearer;
+        hs[n++] = (yc_http_header){ "Authorization", bearer, true };
+        hs[n++] = (yc_http_header){ "x-api-key", key, true };
+    }
+    hs[n++] = (yc_http_header){ "anthropic-version", "2023-06-01", false };
+    if (data) hs[n++] = (yc_http_header){ "Content-Type", "application/json", false };
+    yc_net_req q = { .method = method, .url = url, .headers = hs, .nheaders = n, .body = data, .nbody = data ? strlen(data) : 0,
+                     .total_ms = MODELS_SECONDS * 1000, .idle_ms = MODELS_SECONDS * 1000, .max_body = MODELS_BODY_MAX };
+    yc_net_reply r;
+    yc_net_fetch(&q, &r);
+    for (int i = 0; i < nm; i++) { memset(made[i], 0, strlen(made[i])); free(made[i]); }
+    int code = 0;
+    if (r.err == YC_NET_OK) {
+        code = r.status;
+        *out = r.body ? r.body : yc_strdup("");
+        *body = r.nbody;
+        r.body = NULL;
+    } else yc_replace(err, yc_net_reply_why(&r));
+    yc_net_reply_free(&r);
+    return code;
+}
+
+int yc_api_get(const char *url, const char *key, char **out, size_t *body, char **err) {
+    return yc_api_req(url, key, NULL, NULL, NULL, out, body, err);
 }
 
 /* on the pool: each URL until one lists models */
@@ -108,7 +84,7 @@ static void fetch_work(void *u) {
         char *out = NULL;
         size_t body = 0;
         char *why = NULL;
-        int code = yc_curl_get(j->cfg, j->urls[i], j->key, &out, &body, &why);
+        int code = yc_api_get(j->urls[i], j->key, &out, &body, &why);
         if (!out && why) { free(j->err); j->err = why; break; }
         free(why);
         char *models = code == 200 ? yc_models_parse(out, body) : NULL;
@@ -134,7 +110,7 @@ static void fetch_after(void *u, bool ran) {
     m->s2 = yc_strdup(j->models);
     yc_emit(m);   /* to the client that asked (route.c) */
     for (int i = 0; i < j->nurls; i++) free(j->urls[i]);
-    free(j->key); free(j->cfg); free(j->models); free(j->err);
+    free(j->key); free(j->models); free(j->err);
     free(j);
 }
 
@@ -150,8 +126,6 @@ void yc_provider_models(int64_t seq, const char *url, const char *key, const cha
     j->key = raw ? yc_agent_expand(raw, &missing) : NULL;
     if (raw && !j->key) j->err = yc_t("core-agent-env-missing", url ? url : "?", missing ? missing : "?");
     free(missing);
-    static unsigned counter;
-    j->cfg = yc_printf("%s/curl-%u-%u.cfg", CORE.data_dir, (unsigned)uv_os_getpid(), ++counter);
     if (!j->nurls || j->err) {
         if (!j->err) j->err = yc_strdup(YC_T("core-provider-no-url"));
         fetch_after(j, true);
@@ -160,7 +134,8 @@ void yc_provider_models(int64_t seq, const char *url, const char *key, const cha
     yc_sched(&(yc_task_opts){ .lane = YC_LANE_NET, .key = "provider-models", .seconds = MODELS_SECONDS + 5 }, fetch_work, fetch_after, j);
 }
 
-/* at start: a config file left by a core that ended mid-request (it holds a key) */
+/* at start: a curl config file left by a core of an older build that ended mid-request (it holds a key; requests no
+ * longer write one: core/net hands curl its configuration on stdin) */
 static void sweep_work(void *u) {
     char *dir = u;
     uv_fs_t req;

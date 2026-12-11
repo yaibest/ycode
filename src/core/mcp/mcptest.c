@@ -1,12 +1,13 @@
 /* "Test connection" for a library server (batch 8 step 5, docs/agents-mcp.md): ycode as an MCP client, once. stdio:
  * the server started (its command as a session would get it: ${VAR} expanded, an npm .cmd read on Windows), initialize,
  * notifications/initialized, tools/list, each answer owed within MCP_TEST_SECONDS, then ended. HTTP: the same three
- * posts through curl on the NET lane (headers from a 0600 file: a token never in a command line), the answers read by
- * mcplib.c's yc_mcp_http_reply. The outcome is a "seen" status of thread 0 (RK_MCP), as message ids. */
+ * posts through core/net on the NET lane (its headers in memory only: a token never in a command line or a file), the
+ * answers read by mcplib.c's yc_mcp_http_reply. The outcome is a "seen" status of thread 0 (RK_MCP), as message ids. */
 #include "core/core_internal.h"
 #include "core/agent/acp.h"
 #include "core/mcp/mcplib.h"
 #include "core/sched.h"
+#include "core/net/net.h"
 #include "base/util.h"
 #include "os/env.h"
 #include "os/proc.h"
@@ -117,78 +118,64 @@ static void test_stdio(const yc_mcp_server *srv) {
 }
 
 /* ---- HTTP ---- */
-typedef struct { char name[YC_MCP_NAME_MAX + 1]; char *url, *headers_file, *body_file; int tools; bool ok; char why[200]; } http_test;
+#define MCP_TEST_HEADERS 16
+typedef struct {
+    char name[YC_MCP_NAME_MAX + 1];
+    char *url;
+    char *hnames[MCP_TEST_HEADERS], *hvalues[MCP_TEST_HEADERS];   /* the server's own (expanded: tokens maybe) */
+    int nh, tools;
+    bool ok;
+    char why[200];
+} http_test;
 
-/* one POST: the body file's JSON; its answer (headers and body) into *out */
-static int post(http_test *h, const char *json, const char *session, char **out) {
-    FILE *f = fopen(h->body_file, "wb");
-    if (!f) return -1;
-    fputs(json, f);
-    fclose(f);
-    char *sid = session && *session ? yc_printf("Mcp-Session-Id: %s", session) : NULL;
-    char *hfile = yc_printf("@%s", h->headers_file);
-    char *argv[20];
-    int a = 0;
-    const char *fixed[] = { "curl", "-sS", "-i", "-m", "20", "-X", "POST", "-H", "Content-Type: application/json", "-H",
-                            "Accept: application/json, text/event-stream", "-H" };
-    for (size_t k = 0; k < sizeof fixed / sizeof fixed[0]; k++) argv[a++] = (char *)fixed[k];
-    argv[a++] = hfile;   /* (the server's own headers, from the file) */
-    if (sid) { argv[a++] = "-H"; argv[a++] = sid; }
-    argv[a++] = "--data-binary";
-    argv[a++] = "@-";
-    argv[a++] = h->url;
-    argv[a] = NULL;
-    int rc = yc_run_stdin(NULL, argv, h->body_file, out, YC_MCP_REPLY_MAX + (64u << 10));
-    free(sid);
-    free(hfile);
-    return rc;
+/* one POST of json through core/net (on the pool: its bridge); the reply (yc_net_reply_free) */
+static void post(http_test *h, const char *json, const char *session, yc_net_reply *r) {
+    yc_http_header hs[MCP_TEST_HEADERS + 3];
+    int n = 0;
+    hs[n++] = (yc_http_header){ "Content-Type", "application/json", false };
+    hs[n++] = (yc_http_header){ "Accept", "application/json, text/event-stream", false };
+    for (int k = 0; k < h->nh; k++) hs[n++] = (yc_http_header){ h->hnames[k], h->hvalues[k], true };
+    if (session && *session) hs[n++] = (yc_http_header){ "Mcp-Session-Id", session, false };
+    yc_net_fetch(&(yc_net_req){ .method = "POST", .url = h->url, .headers = hs, .nheaders = n, .body = json, .nbody = strlen(json),
+                                .total_ms = 20000, .idle_ms = 20000, .max_body = YC_MCP_REPLY_MAX, .allow_lan_http = true }, r);
 }
 
-/* why it failed, said plainly: curl's exit code (its message went to stderr, not kept) or the HTTP status */
-static void curl_why(int rc, char *why, size_t cap) {
-    const char *id = rc == 6 ? YC_T("core-mcp-test-no-host") : rc == 7 ? YC_T("core-mcp-test-refused") : rc == 28 ? YC_T("core-mcp-test-timeout")
-                   : (rc == 35 || rc == 51 || rc == 58 || rc == 60) ? YC_T("core-mcp-test-tls") : NULL;
-    if (id && !why[0]) yc_snprintf(why, cap, "%s", id);
-}
-
-static bool http_status_why(const char *out, char *why, size_t cap) {   /* a status of 400 or more said; true then */
-    int code = out ? yc_mcp_http_status(out, strlen(out)) : 0;
-    if (code < 400) return false;
-    if (code == 401 || code == 403) yc_snprintf(why, cap, "%s", YC_T("core-mcp-test-unauthorized"));
-    else { char n[16]; yc_snprintf(n, sizeof n, "%d", code); char *t = yc_t("core-mcp-test-status", n, NULL); yc_snprintf(why, cap, "%s", t); free(t); }
+/* why it failed, said plainly: the class of a network failure, or the HTTP status. true: it failed */
+static bool failed_why(const yc_net_reply *r, char *why, size_t cap) {
+    if (r->err != YC_NET_OK) {
+        const char *id = r->err == YC_NET_DNS ? YC_T("core-mcp-test-no-host") : r->err == YC_NET_CONNECT ? YC_T("core-mcp-test-refused")
+                       : r->err == YC_NET_TIMEOUT ? YC_T("core-mcp-test-timeout") : r->err == YC_NET_TLS ? YC_T("core-mcp-test-tls") : NULL;
+        yc_snprintf(why, cap, "%s", id ? id : yc_net_reply_why(r));
+        return true;
+    }
+    if (r->status < 400) return false;
+    if (r->status == 401 || r->status == 403) yc_snprintf(why, cap, "%s", YC_T("core-mcp-test-unauthorized"));
+    else { char n[16]; yc_snprintf(n, sizeof n, "%d", r->status); char *t = yc_t("core-mcp-test-status", n, NULL); yc_snprintf(why, cap, "%s", t); free(t); }
     return true;
 }
 
 static void http_work(void *u) {
     http_test *h = u;
-    char *out = NULL;
-    int rc = post(h, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},"
-                     "\"clientInfo\":{\"name\":\"ycode\",\"version\":\"0\"}}}", NULL, &out);
+    yc_net_reply r;
+    post(h, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},"
+            "\"clientInfo\":{\"name\":\"ycode\",\"version\":\"0\"}}}", NULL, &r);
     char session[256] = "";
     int tools = -1, got = -1;
-    if (rc == 0 && out && http_status_why(out, h->why, sizeof h->why)) got = -1;
-    else if (rc == 0 && out) {
-        const char *body = strstr(out, "\r\n\r\n");
-        size_t hn = body ? (size_t)(body - out) : strlen(out);
-        yc_mcp_session_header(out, hn, session, sizeof session);
-        got = yc_mcp_http_reply(body ? body + 4 : out, strlen(body ? body + 4 : out), 1, &tools, h->why, sizeof h->why);
-    } else if (out && *out) { yc_snprintf(h->why, sizeof h->why, "%s", out); }
-    if (rc != 0) curl_why(rc, h->why, sizeof h->why);
-    free(out);
-    out = NULL;
+    if (!failed_why(&r, h->why, sizeof h->why)) {
+        if (r.head) yc_mcp_session_header(r.head, r.nhead, session, sizeof session);
+        got = yc_mcp_http_reply(r.body ? r.body : "", r.nbody, 1, &tools, h->why, sizeof h->why);
+    }
+    yc_net_reply_free(&r);
     if (got != 1) return;
-    char *o2 = NULL;
-    post(h, "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}", session, &o2);
-    free(o2);
-    rc = post(h, "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}", session, &out);
-    if (rc == 0 && out && http_status_why(out, h->why, sizeof h->why)) h->ok = false;
-    else if (rc == 0 && out) {
-        const char *body = strstr(out, "\r\n\r\n");
-        got = yc_mcp_http_reply(body ? body + 4 : out, strlen(body ? body + 4 : out), 2, &tools, h->why, sizeof h->why);
+    post(h, "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}", session, &r);
+    yc_net_reply_free(&r);
+    post(h, "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}", session, &r);
+    if (!failed_why(&r, h->why, sizeof h->why)) {
+        got = yc_mcp_http_reply(r.body ? r.body : "", r.nbody, 2, &tools, h->why, sizeof h->why);
         h->ok = got == 1;
         h->tools = tools;
     }
-    free(out);
+    yc_net_reply_free(&r);
 }
 
 static void http_after(void *u, bool ran) {
@@ -197,11 +184,12 @@ static void http_after(void *u, bool ran) {
         for (char *c = h->why; *c; c++) if (*c == '\n' || *c == '\r' || *c == '\t') *c = ' ';   /* (the lines it goes into; a message id's mark kept) */
         report(h->name, h->ok, h->tools, h->why);
     }
-    remove(h->headers_file);
-    remove(h->body_file);
+    for (int k = 0; k < h->nh; k++) {
+        memset(h->hvalues[k], 0, strlen(h->hvalues[k]));
+        free(h->hnames[k]);
+        free(h->hvalues[k]);
+    }
     free(h->url);
-    free(h->headers_file);
-    free(h->body_file);
     free(h);
 }
 
@@ -210,18 +198,17 @@ static void test_http(const yc_mcp_server *srv) {
     if (!h) abort();
     yc_snprintf(h->name, sizeof h->name, "%s", srv->name);
     h->url = expanded(srv->url);
-    char *dir = yc_printf("%s/run", CORE.data_dir);
-    yc_mkdirs(dir);
-    h->headers_file = yc_printf("%s/mcp-test-%s.headers", dir, srv->name);
-    h->body_file = yc_printf("%s/mcp-test-%s.json", dir, srv->name);
-    free(dir);
-    FILE *f = fopen(h->headers_file, "wb");
-    if (f) {
-#ifndef _WIN32
-        chmod(h->headers_file, 0600);   /* its values may be tokens (before they are written) */
-#endif
-        for (int k = 0; k < srv->nheaders; k++) { char *v = expanded(srv->headers[k]); fprintf(f, "%s\n", v); free(v); }
-        fclose(f);
+    for (int k = 0; k < srv->nheaders && h->nh < MCP_TEST_HEADERS; k++) {   /* "Name: value" each */
+        char *v = expanded(srv->headers[k]);
+        char *c = strchr(v, ':');
+        if (c && c > v) {
+            h->hnames[h->nh] = yc_strndup(v, (size_t)(c - v));
+            c++;
+            while (*c == ' ') c++;
+            h->hvalues[h->nh++] = yc_strdup(c);
+        }
+        memset(v, 0, strlen(v));
+        free(v);
     }
     yc_sched(&(yc_task_opts){ .lane = YC_LANE_NET, .prio = YC_PRIO_VISIBLE, .seconds = 70 }, http_work, http_after, h);
 }

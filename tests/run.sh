@@ -2283,10 +2283,15 @@ if grep -q "selftest: syntaxes lang=1 bad=1 live=1 back=1 freed=1" <<<"$out" && 
 then echo "ok    language files: a new language, a broken one said, live, gone again"
 else echo "FAIL  language files"; grep "selftest: syntaxes\|Sanitizer\|gave up" <<<"$out" | head -4; keep_out $LINENO; fail=1; fi
 rm -rf "$WORK/data/syntaxes" "$WORK/proj/app.mdsl"
-# F10: a Markdown file's https picture: its text while the setting is off, the picture when on (a fake curl, no network)
+# F10: a Markdown file's https picture: its text while the setting is off, the picture when on (tests/mock_net.py
+# serves it: core/net's YCODE_NET_TEST_MAP points https://example.test at it; no network)
+rm -f "$WORK/net-ports"
+YCODE_FAKE_PNG="$ROOT/tests/unit/data/images/t.png" "$PY" -I "$ROOT/tests/mock_net.py" "$WORK/net-ports" & net_pid=$!
+for _ in $(seq 1 100); do [ -s "$WORK/net-ports" ] && break; sleep 0.1; done
+net_map=$("$PY" -I -c 'import json,sys; d=json.load(open(sys.argv[1])); h=d["host"]; print("https://example.test=http://%s:%d" % ("[::1]" if h == "::1" else h, d["http"]))' "$WORK/net-ports")
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
-      YCODE_CURL_CMD="$ROOT/tests/fake_curl.sh" YCODE_FAKE_PNG="$ROOT/tests/unit/data/images/t.png" \
-      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_NETIMAGE=1 "$BIN" 2>&1)
+      YCODE_NET_TEST_MAP="$net_map" YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_NETIMAGE=1 "$BIN" 2>&1)
+kill "$net_pid" 2>/dev/null; wait "$net_pid" 2>/dev/null
 if grep -q "selftest: netimage off=1 shown=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    Markdown's pictures from the network: off by default, shown when on"
 else echo "FAIL  network pictures"; grep "selftest: netimage\|Sanitizer\|gave up" <<<"$out" | head -3; keep_out $LINENO; fail=1; fi

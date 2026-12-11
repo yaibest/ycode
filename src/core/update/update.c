@@ -9,6 +9,7 @@
  * What the person sees is RK_UPDATE (JSON, below); they act with CMD_UPDATE. Nothing is sent but the GETs, with a
  * User-Agent of the version and platform. Everything here is on the loop; the network and the files on the NET lane. */
 #include "core/core_internal.h"
+#include "core/net/net.h"
 #include "core/sched.h"
 #include "core/update/manifest.h"
 #include "core/res.h"
@@ -34,9 +35,9 @@
 #define UPD_FIRST_MS (60 * 1000)               /* the first check, after the start's own work */
 #define UPD_EVERY_MS (24 * 3600 * 1000)        /* then once a day */
 #define UPD_RETRY_MS (3600 * 1000)             /* after a check that got no answer */
-#define UPD_CHECK_SECONDS 40                   /* the check's job: its two GETs (curl's --max-time 15 each, two places) */
+#define UPD_CHECK_SECONDS 40                   /* the check's job: its two GETs (15 s each, two places) */
 #define UPD_GET_SECONDS 15
-#define UPD_DOWNLOAD_SECONDS 660               /* the download's job: curl's --max-time 600, then the checks */
+#define UPD_DOWNLOAD_SECONDS 660               /* the download's job: its request's 600 s, then the checks */
 
 #if defined(__APPLE__) && (defined(__aarch64__) || defined(__arm64__))
 #define UPD_PLATFORM "macos-arm64"
@@ -50,11 +51,7 @@
 #define UPD_PLATFORM "linux-x64"
 #endif
 
-#ifdef __APPLE__
-#define CURL "/usr/bin/curl"
-#else
-#define CURL "curl"   /* Windows 10 1803 and later: System32's */
-#endif
+#define UPD_FILE_MAX (64u << 20)   /* a download's bytes; past it, refused */
 
 enum { UPD_IDLE, UPD_CHECKING, UPD_LATEST, UPD_AVAILABLE, UPD_DOWNLOADING, UPD_READY, UPD_FAILED };
 static const char *const STATE_NAMES[] = { "idle", "checking", "latest", "available", "downloading", "ready", "failed" };
@@ -192,24 +189,21 @@ typedef struct {
     const char *why_id;
 } check_job;
 
-/* on the pool: url's body, at most max bytes; NULL and *why when none */
+/* on the pool (core/net's bridge): url's body, at most max bytes, a 2xx; NULL and *why (English, for the log) when none.
+ * https only: core/net never follows a redirect to http (the tests: YCODE_HTTP=curl and YCODE_HTTP_CACERT, a local
+ * server's own certificate; the signature still decides) */
 static char *get(const char *url, const char *ua, size_t max, size_t *n, char **why) {
-    char t[16];
-    yc_snprintf(t, sizeof t, "%d", UPD_GET_SECONDS);
-    const char *ca = getenv("YCODE_UPDATE_CACERT");   /* (tests: a local server's own certificate; the signature still decides) */
-    char *argv[] = { CURL, "-fsSL", "--proto", "=https", "--proto-redir", "=https", "--max-time", t, "-A", (char *)ua, (char *)url,
-                     ca && *ca ? "--cacert" : NULL, (char *)ca, NULL };
+    yc_replace(why, NULL);
+    if (strncmp(url, "https://", 8)) { *why = yc_printf("%s: not https", url); return NULL; }
+    yc_http_header h[] = { { "User-Agent", ua, false } };
+    yc_net_reply r;
+    yc_net_fetch(&(yc_net_req){ .url = url, .headers = h, .nheaders = 1, .total_ms = UPD_GET_SECONDS * 1000, .idle_ms = UPD_GET_SECONDS * 1000,
+                                .max_body = max }, &r);
     char *out = NULL;
-    size_t len = 0;
-    bool cut = false;
-    int rc = yc_run_bytes_head(NULL, argv, &out, &len, max + 1, &cut);
-    if (rc != 0 || !out || cut || len > max) {
-        yc_replace(why, NULL);
-        *why = rc == 0 ? yc_printf("%s: too large", url) : yc_printf("%s: curl %d", url, rc);
-        free(out);
-        return NULL;
-    }
-    *n = len;
+    if (r.err != YC_NET_OK) *why = yc_printf("%s: %s %s", url, yc_net_err_name(r.err), r.why && r.why[0] != '\x01' ? r.why : "");
+    else if (r.status < 200 || r.status >= 300) *why = yc_printf("%s: HTTP %d", url, r.status);
+    else { out = r.body; *n = r.nbody; r.body = NULL; }
+    yc_net_reply_free(&r);
     return out;
 }
 
@@ -359,13 +353,22 @@ static void dl_work(void *u) {
     if (!yc_mkdirs(vdir)) { j->why = yc_printf("%s: cannot be made", vdir); j->why_id = YC_T("core-update-disk"); free(vdir); return; }
     bool zip = !strcmp(j->kind, "app-zip");
     char *final = yc_printf("%s/%s", vdir, zip ? "ycode.zip" : "ycode-setup.exe"), *part = yc_printf("%s.part", final);
-    char t[16];
-    yc_snprintf(t, sizeof t, "%d", UPD_DOWNLOAD_SECONDS - 60);
-    char *argv[] = { CURL, "-fsSL", "--proto", "=https", "--proto-redir", "=https", "--retry", "3", "--max-time", t,
-                     "--max-filesize", "67108864", "-A", j->ua, "-o", part, j->url,
-                     getenv("YCODE_UPDATE_CACERT") && *getenv("YCODE_UPDATE_CACERT") ? "--cacert" : NULL, getenv("YCODE_UPDATE_CACERT"), NULL };
-    int rc = yc_run(NULL, argv, NULL, NULL, 0);
-    if (rc != 0) { j->why = yc_printf("%s: curl %d", j->url, rc); j->why_id = YC_T("core-update-unreachable"); goto out; }
+    yc_http_header h[] = { { "User-Agent", j->ua, false } };
+    yc_net_reply r = { 0 };
+    for (int attempt = 0; attempt < 3; attempt++) {   /* a passing network fault tried again, as curl's --retry did */
+        yc_net_reply_free(&r);
+        yc_net_fetch(&(yc_net_req){ .url = j->url, .headers = h, .nheaders = 1, .to_file = part, .max_body = UPD_FILE_MAX,
+                                    .total_ms = (UPD_DOWNLOAD_SECONDS - 60) * 1000, .idle_ms = 60000 }, &r);
+        if (r.err == YC_NET_OK || !yc_net_err_transient(r.err)) break;
+    }
+    bool fetched = strncmp(j->url, "https://", 8) == 0 && r.err == YC_NET_OK && r.status >= 200 && r.status < 300;
+    if (!fetched) {
+        j->why = r.err != YC_NET_OK ? yc_printf("%s: %s", j->url, yc_net_err_name(r.err)) : yc_printf("%s: HTTP %d", j->url, r.status);
+        j->why_id = YC_T("core-update-unreachable");
+        yc_net_reply_free(&r);
+        goto out;
+    }
+    yc_net_reply_free(&r);
     if (!file_sha256(part, j->size, j->sha)) { j->why = yc_printf("%s: not the file the manifest names", j->url); j->why_id = YC_T("core-update-bad-download"); goto out; }
     if (!yc_rename(part, final)) { j->why = yc_printf("%s: cannot be kept", final); j->why_id = YC_T("core-update-disk"); goto out; }
     if (zip) {
