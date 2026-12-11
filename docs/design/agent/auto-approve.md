@@ -2,7 +2,7 @@
 
 [设计总览](../README.md) · [ACP 的 `_meta`](acp-meta.md) · [pi 驱动](pi.md) · [J51 bot 的自动模式](../roles/chain.md)
 
-2026-12-11 定方向。**进度**：12-11 做了第 15 批第 1、2 步（`docs/agents-session.md` 的“会话的 YCode 代为同意”）；AA8 没做。和下面不同的地方：开关随 `EV_SUMMARY` 的 base 发（不占 `EV_THREAD`）；等审批时输入框被卡片占着，卡片的 ▾ 里也加了“以后由 YCode 代为同意”；“仍要问的”是设置里的一行文字，逗号隔开；Claude、Codex 之外 pi 也不提供（它不问权限）；顺带修了 bot 自动模式会代答表单单选题的问题。依据：读 `core.c` 的 `yc_permission_auto`、`state.c` 的 `yc_ev_permission`、`composer.c` 的 `config_pickers` / `choices_menu`、`CMD_SET_CONFIG` 的处理；本机 agy 1.5.28 `agy acp` 的 `initialize` + `session/new`（没发提示）。
+2026-12-11 定方向。**进度**：12-11 做了第 15 批第 1、2 步（`docs/agents-session.md` 的“会话的 YCode 代为同意”）；AA8 没做：12-11 用真实 agy 试过，`auto` 模式下两次删除都直接放行，`accept-edits` 下只见到 `default_fallback` 一种触发，没见过表示“不可逆”的，所以“不可逆的仍然问我”无从判断，先不做。和下面不同的地方：开关随 `EV_SUMMARY` 的 base 发（不占 `EV_THREAD`）；等审批时输入框被卡片占着，卡片的 ▾ 里也加了“以后由 YCode 代为同意”；“仍要问的”是设置里的一行文字，逗号隔开；Claude、Codex 之外 pi 也不提供（它不问权限）；顺带修了 bot 自动模式会代答表单单选题的问题。依据：读 `core.c` 的 `yc_permission_auto`、`state.c` 的 `yc_ev_permission`、`composer.c` 的 `config_pickers` / `choices_menu`、`CMD_SET_CONFIG` 的处理；本机 agy 1.5.28 `agy acp` 的 `initialize` + `session/new`（没发提示）。
 
 人自己的会话也能开“ycode 代为同意”：agent 来问权限时，由 ycode 按“允许一次”替人答。开关**跟着会话走**，放在输入框底部模式块的菜单里，和 agent 的模式在同一个菜单、但分开的一节。它是 J51（bot 的自动模式）的推广：判断和代答的代码是同一份，只是“谁开的”多了一种。
 

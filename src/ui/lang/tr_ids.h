@@ -603,6 +603,8 @@ enum {
     TR_conflict_title,
     TR_conflict_to_agent,
     TR_core_acp_login_first,
+    TR_core_acp_review,
+    TR_core_acp_review_fallback,
     TR_core_agent_busy,
     TR_core_agent_env_missing,
     TR_core_agent_exited,

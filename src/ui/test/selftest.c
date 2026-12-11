@@ -3984,6 +3984,57 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.0;
             break;
         }
+        if (getenv("YCODE_SELFTEST_REALREVIEW") && yc_now() - S.step_t > 1.5) {
+            /* batch 15 AM4 with the real agy (by hand; YCODE_AGENT=antigravity, YCODE_TEST_MODEL its smallest): in accept-edits a
+             * command is escalated by agy's own review; the card says why (its _meta); refused, the turn ends */
+            static int phase, reviewed, ended;
+            static double at;
+            static int64_t th, first;
+            ui_thread *w = th > 0 ? model_thread(th) : NULL;
+            if (phase == 0) {
+                if (!t) break;
+                first = t->id;
+                M.select_next_new = t->project;
+                yc_msg *nm = yc_msg_new(CMD_NEW_THREAD);
+                nm->project = t->project;
+                nm->s1 = yc_strdup(getenv("YCODE_AGENT"));
+                nm->s2 = yc_strdup("Run exactly this shell command and nothing else: echo ycode-review   Then reply DONE.");
+                const char *m = getenv("YCODE_TEST_MODEL");
+                nm->s4 = yc_printf("{\"model\":\"%s\",\"thought_level\":\"low\",\"mode\":\"accept-edits\"}", m ? m : "gemini-4-hydrogen");
+                yc_core_send(nm);
+                th = -1;
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if (th < 0 && t && t->id != first) th = t->id;
+                if (STILL_WAITING(!(w && w->ask_seq), at, 300)) break;
+                reviewed = w->ask_detail && !strncmp(w->ask_detail, "\x01" "core-acp-review", 16);
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) { if (yc_now() - at < 0.6) break; shot("acp-review-real"); phase = 3; break; }
+            if (phase == 3) {
+                char *deny = NULL;   /* its reject: the option after "allow" (agy's allow, deny) */
+                yyjson_doc *d = w->ask_options ? yyjson_read(w->ask_options, strlen(w->ask_options), 0) : NULL;
+                size_t i, n;
+                yyjson_val *o;
+                yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, o) {
+                    const char *k = yyjson_get_str(yyjson_obj_get(o, "kind"));
+                    if (k && !strncmp(k, "reject", 6) && !deny) deny = yc_strdup(yyjson_get_str(yyjson_obj_get(o, "optionId")));
+                }
+                yyjson_doc_free(d);
+                yc_msg *m = yc_msg_new(CMD_PERMISSION); m->thread = w->id; m->seq = w->ask_seq; m->s1 = deny; yc_core_send(m);
+                at = yc_now(); phase = 4; break;
+            }
+            if (phase == 4) {
+                if (STILL_WAITING(ui_thread_busy(w), at, 300)) break;
+                ended = 1;
+                phase = 9; break;
+            }
+            fprintf(stderr, "selftest: realreview reviewed=%d ended=%d detail=%.60s\n", reviewed, ended, w && w->ask_detail ? w->ask_detail : "-");
+            clear_env("YCODE_SELFTEST_REALREVIEW");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_REALPI") && yc_now() - S.step_t > 1.5) {
             /* pi's driver with the real pi (by hand; YCODE_AGENT=pi, YCODE_TEST_MODEL a local model costs nothing): a turn that
              * runs a command, its output and the reply; renamed in ycode (pi says the name back); the agent hibernated
@@ -10449,7 +10500,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
              * has its write answered by YCode (the card says so, the count is 1, the agent never saw "_auto"); another thread's
              * request waiting is answered the moment the switch goes on, after its confirmation (the mode menu's YCode part shot);
              * a request on the "still ask about" list is not answered; mock Claude's thread is not offered the switch */
-            static int phase, drafted, counted, kept_from_agent, menu, asked, at_once, still, claude_off;
+            static int phase, drafted, counted, kept_from_agent, menu, asked, at_once, still, claude_off, reviewed;
             static int64_t th, first;
             static double at;
             ui_thread *w = th > 0 ? model_thread(th) : NULL;
@@ -10460,7 +10511,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 yc_msg *nm = yc_msg_new(CMD_NEW_THREAD);
                 nm->project = t->project;
                 nm->s1 = yc_strdup("mock");
-                nm->s2 = yc_strdup("write it please");
+                nm->s2 = yc_strdup(phase == 0 ? "write it please" : "write it please, reviewed");   /* (3: agy's review on its request) */
                 if (phase == 0) nm->s4 = yc_strdup("{\"" YC_AUTO_OPTION "\":\"1\"}");
                 yc_core_send(nm);
                 th = -1;
@@ -10482,6 +10533,15 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 4) {   /* the second: its request waits; switched on from its card's ▾ (the composer is not there now) */
                 if (th < 0 && t && t->id != first) th = t->id;
                 if (STILL_WAITING(!(w && w->ask_seq), at, 20)) break;
+                reviewed = w->ask_detail && !strncmp(w->ask_detail, "\x01" "core-acp-review-fallback\n\n", 27);   /* batch 15 AM4: the card's reason */
+                at = yc_now(); phase = 41; break;
+            }
+            if (phase == 41) {   /* the card, faded in */
+                if (yc_now() - at < 0.5) break;
+                shot("acp-review-ask");
+                phase = 42; break;
+            }
+            if (phase == 42) {
                 menu = !w->auto_approve && ui_auto_offered(w);
                 ui_auto_click(w);
                 at = yc_now(); phase = 5; break;
@@ -10525,8 +10585,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 claude_off = !ui_auto_offered(c ? c : &probe);
                 phase = 10; break;
             }
-            fprintf(stderr, "selftest: sessionauto drafted=%d counted=%d kept=%d menu=%d asked=%d at_once=%d still=%d claude_off=%d\n",
-                    drafted, counted, kept_from_agent, menu, asked, at_once, still, claude_off);
+            fprintf(stderr, "selftest: sessionauto drafted=%d counted=%d kept=%d menu=%d asked=%d at_once=%d still=%d claude_off=%d reviewed=%d\n",
+                    drafted, counted, kept_from_agent, menu, asked, at_once, still, claude_off, reviewed);
             clear_env("YCODE_SELFTEST_SESSIONAUTO");
             S.step_t = yc_now() - 1.0;
             break;

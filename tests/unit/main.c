@@ -59,6 +59,7 @@ int main(void) {
     test_wire();
     test_linediff();
     test_tooldetail();
+    test_acp_meta();
     test_import();
     test_handoff();
     test_textjob();

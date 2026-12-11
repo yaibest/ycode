@@ -37,6 +37,6 @@
 |---|---|
 | 1 | 完成（12-11）：schema 35、`set_auto` / `take_auto`、继承、`agents.stillAsk`、`EV_SUMMARY` 的位；单元测试（迁移和读写）5291 项通过，`tools/fuzz.sh replay` 通过。`_auto` 不进 `want_config` 由 SESSIONAUTO 断言（mock 没收到），没有单独的单元测试（`take_auto` 在 `core.c` 里） |
 | 2 | 完成（12-11）：模式菜单里的一节、无模式块时的选择块、卡片 ▾ 里的入口（设计里没有：等审批时看不到输入框）、确认框和“不再提醒”、设置“仍然问我的”；SESSIONAUTO 通过，截图在 900×700 看过 |
-| 3 | |
+| 3 | 完成（12-11）：`acp_meta.c` 的表（工具真名、agy 的审查和套餐、omp 的插话），升级原因显示在卡片和悬停提示上，agy 的 `CommandLine` / `toolSummary`；`test_acp_meta`、`test_tooldetail` 通过（5306 项）；`fuzz_acpmeta` 60 秒 2600 万次、`fuzz_driver` 60 秒、`fuzz_tooldetail` 60 秒 37 万次无崩溃；SESSIONAUTO 加了 `reviewed`；真实 agy 的 REALREVIEW 通过（卡片写着原因和 `$ echo ycode-review`）。套餐名没接界面 |
 | 4 | |
 | 5 | |

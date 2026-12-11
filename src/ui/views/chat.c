@@ -857,6 +857,7 @@ static void ask_view_of(const ui_thread *t, ask_view *v) {
         const char *gap = strstr(detail, "\n\n");
         size_t rn = gap ? (size_t)(gap - detail) : strlen(detail);
         yc_snprintf(v->reason, sizeof v->reason, "%.*s", (int)(rn < sizeof v->reason - 1 ? rn : sizeof v->reason - 1), detail);
+        if (v->reason[0] == '\x01') yc_snprintf(v->reason, sizeof v->reason, "%s", yc_tr_core_rot(v->reason));   /* the core's words (agy's review, batch 15) */
         if (gap && (gap[2] == '{' || gap[2] == '[')) json = gap + 2;
     }
     const char *obj = title_object(title);

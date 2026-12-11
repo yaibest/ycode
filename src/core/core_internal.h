@@ -22,6 +22,7 @@
  *     login.c         the CLIs' logins driven from the window (claude auth, codex app-server's account methods)
  *     acp.c           JSON-RPC over a child's stdio (jsonl.c frames the lines)
  *     drv_acp.c       driver: Agent Client Protocol v1
+ *     acp_meta.c      what ACP agents put in _meta, by meaning: a table of each agent's paths (pure)
  *     drv_claude.c    driver: Claude Code stream-json control protocol
  *     drv_codex.c     driver: codex app-server
  *     drv_pi.c        driver: pi's RPC mode (pi --mode rpc)

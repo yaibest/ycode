@@ -156,11 +156,14 @@ def run_prompt(rid, sid, text):
     if CONFIG[0]["currentValue"] == "auto":
         allowed = True
     else:
-        res, err = request("session/request_permission", {"sessionId": sid,
+        ask = {"sessionId": sid,
             "toolCall": {"toolCallId": tc, "title": "Bash: " + write["title"][5:] if "unmatched" in text else write["title"]},
             "options": [{"optionId": "allow", "name": "Allow once", "kind": "allow_once"},
                         {"optionId": "always", "name": "Always allow", "kind": "allow_always"},
-                        {"optionId": "reject", "name": "Reject", "kind": "reject_once"}]})
+                        {"optionId": "reject", "name": "Reject", "kind": "reject_once"}]}
+        if "reviewed" in text:   # batch 15 AM4: agy 1.5.28's own review escalated it (its shape, 2026-12-11)
+            ask["_meta"] = {"antigravity": {"autoReview": {"decision": "escalated", "mode": "accept-edits", "trigger": {"type": "default_fallback"}}}}
+        res, err = request("session/request_permission", ask)
         outcome = (res or {}).get("outcome", {})
         if outcome.get("outcome") == "cancelled":
             update(sid, {"sessionUpdate": "tool_call_update", "toolCallId": tc, "status": "failed"})

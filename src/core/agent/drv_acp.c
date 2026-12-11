@@ -4,6 +4,7 @@
  * tools. Permission requests become permission items whose token is the
  * JSON-RPC request id; config options arrive in the ACP shape the core uses. */
 #include "core/agent/acp.h"
+#include "core/agent/acp_meta.h"
 #include "core/mcp/mcp.h"
 #include "core/core_internal.h"
 #include "core/agent/tooldetail.h"
@@ -129,10 +130,15 @@ static void on_permission(yc_thread *t, const char *id_json, yyjson_val *params)
             if (t->items[i].kind == IT_TOOL && t->items[i].tool_id && !strcmp(t->items[i].tool_id, tid)) { title = t->items[i].title; break; }
     }
     char *options = yyjson_val_write(yyjson_obj_get(params, "options"), 0, NULL);
-    char *detail = yc_jwrite(yyjson_obj_get(tc, "rawInput"));
+    char *input = yc_jwrite(yyjson_obj_get(tc, "rawInput"));
+    /* batch 15 AM4: why it came to the person (agy's own review escalated it): the card's reason, the input after it */
+    char *why = yc_acp_review_text(yc_acp_meta(AM_REVIEW, AMW_PERMISSION, params));
+    char *detail = why ? yc_printf("%s\n\n%s", why, input ? input : "") : input;
     yc_ev_permission(t, title, detail, options, id_json);
     free(options);
-    free(detail);
+    if (detail != input) free(detail);
+    free(input);
+    free(why);
 }
 
 /* text, then each file: an image block when the agent takes images, else a resource link */
