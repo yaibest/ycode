@@ -87,6 +87,24 @@ while IFS= read -r hit; do
     status=1
 done < <(grep -rnE '(^|[^_a-z])qsort\(' src --include='*.c' --include='*.m' --include='*.h' | grep -v '^src/base/util\.[ch]:')
 
+# Windows (MSVC) has no <strings.h> and no setenv/unsetenv (2026-12-10: both broke the MSVC build, and check-cross's
+# MinGW headers have strings.h). strncasecmp/strcasecmp come from base/util.h on every platform; a <strings.h> is
+# only allowed in a POSIX branch (the line before it an #else or a #ifndef _WIN32). setenv/unsetenv only in POSIX-only
+# files or a branch of their own; the unit tests use unit_setenv/unit_unsetenv (tests/unit/unit.h)
+while IFS= read -r hit; do
+    file=${hit%%:*}; rest=${hit#*:}; line=${rest%%:*}
+    prev=$(sed -n "$((line - 1))p" "$file")
+    [[ $prev =~ ^#[[:space:]]*(else|ifndef[[:space:]]+_WIN32|if[[:space:]]+!defined\(_WIN32\)) ]] && continue
+    echo "check-deps: $hit: <strings.h> outside a POSIX branch (MSVC has none; base/util.h gives strncasecmp)"
+    status=1
+done < <(grep -rnE '^#[[:space:]]*include[[:space:]]*<strings\.h>' src tests --include='*.c' --include='*.h')
+while IFS= read -r hit; do
+    file=${hit%%:*}
+    grep -q '_WIN32' "$file" && continue   # (a file with its own Windows branch)
+    echo "check-deps: $hit: setenv/unsetenv (Windows has neither: _putenv_s, or unit_setenv in the unit tests)"
+    status=1
+done < <(grep -rnE '(^|[^_a-zA-Z])(un)?setenv\(' src tests --include='*.c' --include='*.h' | grep -v '_posix\.c:\|_mac\.c:\|_mac\.m:\|^tests/unit/unit\.h:')
+
 # Batch 14 (docs/design/product/layout-composition.md): a part of the window asks what the layout does (ui_lay()'s
 # fields, src/ui/layout/layout.h), never which layout it is; only the layouts' own code and what picks one (the
 # settings, the command palette's layout commands) name them

@@ -13,8 +13,8 @@ void test_autostart(void) {
     snprintf(home, sizeof home, "/tmp/ycode-unit-home-%d", (int)((long long)(yc_now() * 1000) % 1000000));
     const char *was = getenv("HOME"), *xdg = getenv("XDG_CONFIG_HOME");
     char *keep = was ? yc_strdup(was) : NULL, *keep_xdg = xdg ? yc_strdup(xdg) : NULL;
-    setenv("HOME", home, 1);
-    unsetenv("XDG_CONFIG_HOME");
+    unit_setenv("HOME", home);
+    unit_unsetenv("XDG_CONFIG_HOME");
     char *exe = NULL;
     CHECK(!yc_autostart_get(&exe) && !exe);
     CHECK(yc_autostart_set(true, "/Apps/My Tools & Co/ycode"));
@@ -40,8 +40,8 @@ void test_autostart(void) {
     CHECK(yc_autostart_set(false, NULL));   /* off again: still fine */
     yc_autostart_follow("/x/ycode");   /* off: following does not turn it on */
     CHECK(!yc_autostart_get(NULL));
-    if (keep) setenv("HOME", keep, 1); else unsetenv("HOME");
-    if (keep_xdg) setenv("XDG_CONFIG_HOME", keep_xdg, 1);
+    if (keep) unit_setenv("HOME", keep); else unit_unsetenv("HOME");
+    if (keep_xdg) unit_setenv("XDG_CONFIG_HOME", keep_xdg);
     free(keep);
     free(keep_xdg);
     char *cmd = yc_printf("rm -rf '%s'", home);
