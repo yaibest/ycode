@@ -1241,15 +1241,18 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         if (getenv("YCODE_SELFTEST_PERMS") && yc_now() - S.step_t > 1.5) {   /* the Permissions page: whose they are, Full Disk Access */
             static int phase;
             static double since;
-            int full = -1;
+            int full = -1, screen = -1, access = -1;
             char owner[256] = "";
-            bool have = ui_permissions_test_state(&full, owner, sizeof owner);
+            bool have = ui_permissions_test_state(&full, &screen, &access, owner, sizeof owner);
             if (phase == 0) { ui_settings_open(SET_PAGE_PERMISSIONS); since = yc_now(); phase = 1; break; }
             if (STILL_WAITING(!have, since, 10)) break;
             static float wide = -1;
             if (phase == 1) { if (yc_now() - since < 0.8) break; ui_settings_test_scroll(100000); phase = 2; break; }   /* (the card settled; its rows at the bottom of General) */
             if (phase == 2) { wide = ui_settings_test_overflow(); shot("settings-permissions"); phase = 3; S.step_t = yc_now() - 1.0; break; }   /* closed next step */
-            fprintf(stderr, "selftest: perms shown=%d full_known=%d owner=%s wide=%.0f\n", have, full == YC_PERM_GRANTED || full == YC_PERM_DENIED, owner[0] ? owner : "-", wide);
+            #define KNOWN(x) ((x) == YC_PERM_GRANTED || (x) == YC_PERM_DENIED)
+            fprintf(stderr, "selftest: perms shown=%d full_known=%d screen_known=%d access_known=%d owner=%s wide=%.0f\n", have, KNOWN(full),
+                    KNOWN(screen), KNOWN(access), owner[0] ? owner : "-", wide);
+#undef KNOWN
             ui_settings_test_close();
             clear_env("YCODE_SELFTEST_PERMS");
             S.step_t = yc_now() - 1.6;

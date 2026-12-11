@@ -16,6 +16,10 @@ enum { YC_PERM_UNKNOWN, YC_PERM_GRANTED, YC_PERM_DENIED };
 
 /* whether this process can read what only Full Disk Access opens (macOS); UNKNOWN elsewhere. No prompt. */
 int yc_perm_full_disk(void);
+/* whether this process may record the screen (Screen Recording) / control the computer (Accessibility); macOS,
+ * UNKNOWN elsewhere. Granted or denied only: the system tells no "not asked yet" apart. No prompt. */
+int yc_perm_screen(void);
+int yc_perm_accessibility(void);
 /* the app the system records this process's permissions for, when that is another one (a terminal,
  * for a bare executable): its name; false when it is this one, or elsewhere */
 bool yc_perm_owner(char *name, size_t cap);

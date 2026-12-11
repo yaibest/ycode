@@ -229,12 +229,12 @@ if grep -Eq "selftest: fonts families=[1-9][0-9]* mono=[1-9][0-9]* code=1 term=1
    && grep -q "selftest: fonts restart family=.* ok=1" <<<"$out2" && grep -q "selftest: passed" <<<"$out$out2" && ! grep -q "Sanitizer\|share id" <<<"$out$out2"
 then echo "ok    settings: editor and terminal fonts"
 else echo "FAIL  settings: editor and terminal fonts"; grep "selftest: fonts\|share id\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out$out2" | head -5; keep_out $LINENO; fail=1; fi
-# the settings' Permissions page: whose permissions they are, Full Disk Access read (no prompt of the system's); scrolled to
+# the settings' Permissions page: whose permissions they are, Full Disk Access, Screen Recording and Accessibility read (no prompt of the system's); scrolled to
 # its rows (at the bottom of General), the body no wider than its view (wide=0: a Chinese description once pushed it)
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" \
       YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_PERMS=1 "$BIN" 2>&1)
-want="shown=1 full_known=1"
-[ "$(uname)" = Darwin ] || want="shown=1 full_known=0"   # elsewhere: nothing to ask for (the page says so)
+want="shown=1 full_known=1 screen_known=1 access_known=1"
+[ "$(uname)" = Darwin ] || want="shown=1 full_known=0 screen_known=0 access_known=0"   # elsewhere: nothing to ask for (the page says so)
 if grep -q "selftest: perms $want" <<<"$out" && grep -q "selftest: perms .* wide=0" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q "Sanitizer\|share id" <<<"$out"
 then echo "ok    settings: permissions"
 else echo "FAIL  settings: permissions"; grep "selftest: perms\|share id\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi

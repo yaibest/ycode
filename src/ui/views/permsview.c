@@ -4,8 +4,9 @@
  * every PERMS_POLL seconds, so a switch turned on in System Settings shows here when the person comes back.
  *
  * A folder (Desktop, Documents, another disk) is not listed: the system asks about it itself the first time it is
- * touched. What the system keeps no state of that ycode can read (Developer Tools, Local Network, Automation) is a
- * row that says what it is for and opens its pane. Elsewhere than macOS there is nothing to ask for. */
+ * touched. Screen Recording and Accessibility the core reads (RK_PERMS). What the system keeps no state of that ycode
+ * can read (App Management, Developer Tools, Local Network, Automation) is a row that says what it is for and opens
+ * its pane. Elsewhere than macOS there is nothing to ask for. */
 #include "os/notify.h"
 #include "os/perms.h"
 #include "ui/res.h"
@@ -20,7 +21,7 @@
 typedef struct {
     bool ready, mac;
     char owner[256];
-    int full;
+    int full, screen, access;
 } perms_view;
 
 static perms_view P;
@@ -43,6 +44,8 @@ static void decode(const char *blob) {
             if (!strcmp(line, "system")) P.mac = !strcmp(tab, "mac");
             else if (!strcmp(line, "owner")) yc_snprintf(P.owner, sizeof P.owner, "%s", tab);
             else if (!strcmp(line, "full")) P.full = atoi(tab);
+            else if (!strcmp(line, "screen")) P.screen = atoi(tab);
+            else if (!strcmp(line, "access")) P.access = atoi(tab);
         }
         l = nl ? nl + 1 : NULL;
     }
@@ -115,6 +118,29 @@ static void files_section(cui_ctx *ui) {
     cui_gap(ui, 16);
 }
 
+/* what the agents' programs do with the screen and other apps: two the system tells the state of, one it does not */
+static void control_section(cui_ctx *ui) {
+    char desc[600];
+    const struct { const char *id, *pane; int label, desc, state; } rows[3] = {
+        { "perms-screen", PANE("Privacy_ScreenCapture"), TR_perms_screen, TR_perms_screen_desc, P.screen },
+        { "perms-access", PANE("Privacy_Accessibility"), TR_perms_accessibility, TR_perms_accessibility_desc, P.access },
+        { "perms-apps", PANE("Privacy_AppBundles"), TR_perms_app_management, TR_perms_app_management_desc, -1 },
+    };
+    kit_section(ui, TR(perms_group_control)) {
+        for (int i = 0; i < 3; i++) {
+            yc_tr_fmt(desc, sizeof desc, rows[i].desc, 1, (const yc_targ[]){ TS("app", owner_name()) });
+            kit_setting_begin_ex(ui, rows[i].id, yc_tr(rows[i].label), &(kit_setting_opts){ .description = desc });
+            cui_row(ui, .gap = 10, .align = CUI_ALIGN_CENTER) {
+                if (rows[i].state < 0) kit_text(ui, TR(perms_cannot_tell), .tone = KIT_TONE_MUTED, .nowrap = true);
+                else state_text(ui, rows[i].state);
+                if (rows[i].state != YC_PERM_GRANTED && kit_button(ui, "open", TR(perms_open_settings), KIT_BUTTON_NEUTRAL, true)) open_pane(rows[i].pane);
+            }
+            kit_setting_end(ui);
+        }
+    }
+    cui_gap(ui, 16);
+}
+
 static void dev_section(cui_ctx *ui) {
     char desc[600];
     static const struct { const char *id, *pane; int label, desc; bool app; } rows[3] = {
@@ -170,6 +196,7 @@ void ui_permissions_page(cui_ctx *ui) {
         owner_section(ui);
         files_section(ui);
         notify_section(ui);
+        control_section(ui);
         dev_section(ui);
         return;
     }
@@ -180,9 +207,11 @@ void ui_permissions_page(cui_ctx *ui) {
 }
 
 /* self test: what the page holds */
-bool ui_permissions_test_state(int *full, char *owner, size_t cap) {
+bool ui_permissions_test_state(int *full, int *screen, int *access, char *owner, size_t cap) {
     if (!P.ready) return false;
     *full = P.full;
+    *screen = P.screen;
+    *access = P.access;
     yc_snprintf(owner, cap, "%s", P.owner);
     return true;
 }

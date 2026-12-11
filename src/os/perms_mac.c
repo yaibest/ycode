@@ -2,9 +2,11 @@
  *
  * Full Disk Access: the user's TCC database opens only with it (no prompt either way). Whose permissions they are: the responsible process (the private
  * responsibility_get_pid_responsible_for_pid, weakly linked as responsibility_spawnattrs_setdisclaim is in
- * daemon_posix.c). The signature: Security's view of this executable. */
+ * daemon_posix.c). The signature: Security's view of this executable. Screen Recording and Accessibility: the
+ * preflight calls that do not prompt (CoreGraphics, ApplicationServices). */
 #include "os/perms.h"
 #include "base/util.h"
+#include <ApplicationServices/ApplicationServices.h>
 #include <Security/Security.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -25,6 +27,10 @@ int yc_perm_full_disk(void) {
     if (fd >= 0) { close(fd); return YC_PERM_GRANTED; }
     return errno == EPERM || errno == EACCES ? YC_PERM_DENIED : YC_PERM_UNKNOWN;
 }
+
+int yc_perm_screen(void) { return CGPreflightScreenCaptureAccess() ? YC_PERM_GRANTED : YC_PERM_DENIED; }
+
+int yc_perm_accessibility(void) { return AXIsProcessTrusted() ? YC_PERM_GRANTED : YC_PERM_DENIED; }
 
 bool yc_perm_owner(char *name, size_t cap) {
     if (!responsibility_get_pid_responsible_for_pid) return false;

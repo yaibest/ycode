@@ -32,7 +32,7 @@ if(UNIX AND NOT APPLE)
     target_link_libraries(ycode_fuzz_core PUBLIC util)
 endif()
 if(APPLE)
-    target_link_libraries(ycode_fuzz_core PUBLIC "-framework Foundation" "-framework Security")   # trash_mac.m; perms_mac.c (the signature)
+    target_link_libraries(ycode_fuzz_core PUBLIC "-framework Foundation" "-framework Security" "-framework ApplicationServices")   # trash_mac.m; perms_mac.c (the signature, the preflights)
 endif()
 
 function(ycode_fuzz name)

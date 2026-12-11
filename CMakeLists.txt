@@ -192,7 +192,7 @@ elseif(MINGW)
 endif()
 
 if(APPLE)
-    target_link_libraries(ycode PRIVATE "-framework Cocoa" "-framework CoreText" "-framework UserNotifications" "-framework Security")
+    target_link_libraries(ycode PRIVATE "-framework Cocoa" "-framework CoreText" "-framework UserNotifications" "-framework Security" "-framework ApplicationServices")
 elseif(UNIX)
     target_link_libraries(ycode PRIVATE util)   # forkpty
     if(YCODE_X11_WAKE)

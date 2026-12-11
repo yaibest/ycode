@@ -347,7 +347,7 @@ void ui_provider_test_quota(int source, const char *cred_a, const char *cred_b);
 int ui_provider_test_quota_run(char *out, size_t cap);   /* the dialog's "Test" pressed, then until answered: 0 waiting, 1 answered (out: what it shows), 2 failed */
 void ui_accounts_page(cui_ctx *ui);            /* the settings' Accounts page: a card for each provider */
 void ui_permissions_page(cui_ctx *ui);         /* the settings' Permissions page (permsview.c) */
-bool ui_permissions_test_state(int *full, char *owner, size_t cap);   /* self test: what it holds */
+bool ui_permissions_test_state(int *full, int *screen, int *access, char *owner, size_t cap);   /* self test: what it holds */
 void ui_account_open(int cli);
 void ui_account_pending_login(double now);
 void ui_account_test_add(cui_ctx *ui, const char *base, const char *name, const char *folder, const char *how);   /* self test */     /* settingsview.c: an account just added logged in once it is listed */                 /* settingsview.c: "Add an account" for Claude Code (0) or Codex (1) */
