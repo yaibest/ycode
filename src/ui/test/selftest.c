@@ -861,6 +861,47 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (S.frames) S.frames++;
             break;
         }
+        if (getenv("YCODE_SELFTEST_TERM_PASTE")) {   /* a paste into a prompt that reads a line (a password's: no echo): what it got */
+            int slot = ui_term_active_slot(t->root), c, r;
+            if (yc_now() - S.step_t < 1.5) break;
+            if (S.frames == 0) { term_test_paste(t->root, slot, getenv("YCODE_SELFTEST_TERM_PASTE")); S.frames = 1; S.step_t = yc_now() - 1.2; break; }
+            if (S.frames == 1) { yc_msg *m = yc_msg_new(CMD_TERM_INPUT); m->thread = t->root; m->i3 = slot; m->s1 = yc_strdup("\r"); m->i1 = 1; yc_core_send(m); S.frames = 2; break; }
+            char want[32];
+            yc_snprintf(want, sizeof want, "len=%s", getenv("YCODE_SELFTEST_TERM_PASTE_LEN") ? getenv("YCODE_SELFTEST_TERM_PASTE_LEN") : "?");
+            bool got = term_test_find(t->root, slot, want, &c, &r);
+            if (!got && S.frames++ < 60) break;
+            if (!got) term_test_dump(t->root, slot, "paste");
+            fprintf(stderr, "selftest: term paste got=%d\n", got);
+            clear_env("YCODE_SELFTEST_TERM_PASTE");
+            clear_env("YCODE_SELFTEST_TERM");
+            S.frames = 0;
+            next(6);
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_TERM_CLICK")) {   /* a click and a drag over a program that tracks the mouse: its tty echoes what it got */
+            int slot = ui_term_active_slot(t->root), c, r;
+            float px, py;
+            if (yc_now() - S.step_t < 1.5) break;
+            if (S.frames == 0) { if (term_test_cell_point(t->root, slot, 10.5f, 5, &px, &py)) cui_input_mouse_move(ui, px, py); }
+            else if (S.frames == 2) cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true);
+            else if (S.frames == 4) { if (term_test_cell_point(t->root, slot, 14.5f, 5, &px, &py)) cui_input_mouse_move(ui, px, py); }
+            else if (S.frames == 6) cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false);
+            else if (S.frames == 30) {
+                char *sel = term_test_selected(t->root, slot);
+                fprintf(stderr, "selftest: term click sent=%lu press=%d drag=%d release=%d selected=%d\n", term_test_mouse_sent(t->root, slot),
+                        term_test_find(t->root, slot, "[<0;11;6M", &c, &r), term_test_find(t->root, slot, "[<32;15;6M", &c, &r),
+                        term_test_find(t->root, slot, "[<0;15;6m", &c, &r), sel && *sel);
+                free(sel);
+                shot("06-terminal-click");
+                clear_env("YCODE_SELFTEST_TERM_CLICK");
+                clear_env("YCODE_SELFTEST_TERM");
+                S.frames = 0;
+                next(6);
+                break;
+            }
+            S.frames++;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_TERM_TITLE")) {   /* the command set a title (OSC 2), rang (BEL) and asked for a notification (OSC 9) */
             int slot = ui_term_active_slot(t->root), c, r;
             const char *want_shell = getenv("YCODE_SELFTEST_TERM_SHELL");

@@ -38,8 +38,11 @@ typedef struct ui_term {
     GhosttyRenderStateRowCells cells;
     GhosttyKeyEncoder enc;
     GhosttyKeyEvent ev;
-    GhosttyMouseEncoder menc;  /* the wheel, to a program that tracks the mouse (vim, less, TUIs): as its buttons 4 and 5 */
+    GhosttyMouseEncoder menc;  /* the pointer, to a program that tracks the mouse (vim, htop, TUIs): clicks, drags, the wheel */
     GhosttyMouseEvent mev;
+    int mouse_btn;             /* the button pressed in it and sent to the program, not let go yet: 0 none, else GhosttyMouseButton */
+    int mouse_col, mouse_row;  /* the cell the last motion was sent from (-1 none): one report a cell */
+    unsigned long mouse_sent;  /* the self test's: presses, releases and motions the program was sent */
     float wheel_left;          /* a trackpad's part of a line, not sent to the program yet */
     unsigned long wheel_sent;  /* the self test's: wheel steps the program was sent (buttons or arrow keys) */
     int cols, rows;
@@ -103,6 +106,7 @@ static void on_write_pty(GhosttyTerminal t, void *user, const uint8_t *data, siz
 }
 
 static void apply_theme(ui_term *x);
+static bool term_mode(ui_term *x, GhosttyMode mode);
 
 unsigned long ui_term_test_resizes(void) {   /* self test, bench: grid resizes so far, every terminal's */
     unsigned long n = 0;
@@ -180,6 +184,7 @@ static ui_term *term_get(int64_t root, int slot, bool create) {
     ghostty_key_event_new(NULL, &x->ev);
     ghostty_mouse_encoder_new(NULL, &x->menc);
     ghostty_mouse_event_new(NULL, &x->mev);
+    x->mouse_col = x->mouse_row = -1;
     ghostty_selection_gesture_new(NULL, &x->gesture);
     ghostty_selection_gesture_event_new(NULL, &x->g_press, GHOSTTY_SELECTION_GESTURE_EVENT_TYPE_PRESS);
     ghostty_selection_gesture_event_new(NULL, &x->g_drag, GHOSTTY_SELECTION_GESTURE_EVENT_TYPE_DRAG);
@@ -639,13 +644,33 @@ static GhosttyMods map_mods(int m) {
     return g;
 }
 
-static void paste(ui_term *x, cui_ctx *ui) {
-    const char *clip = cui_get_clipboard_text(ui);
+#define PASTE_MAX (16u << 20)   /* bytes of the clipboard pasted at most; more is cut at a character */
+
+/* The clipboard, framed as the program asked (libghostty-vt's encoder): in ESC[200~ ... ESC[201~ only when it turned
+ * bracketed paste (2004) on; a program that did not (a password prompt: sudo, ssh) gets the bare text, and the markers
+ * no longer end up in what it reads. Control bytes (ESC, NUL...) become spaces; unbracketed, a newline becomes Enter. */
+static void paste_text(ui_term *x, const char *clip) {
     if (!clip || !*clip) return;
-    /* bracketed paste tells the shell this is pasted text, not typed commands */
-    send_input(x, "\x1b[200~", 6);
-    send_input(x, clip, strlen(clip));
-    send_input(x, "\x1b[201~", 6);
+    size_t n = strlen(clip);
+    if (n > PASTE_MAX) n = yc_utf8_cut(clip, n, PASTE_MAX);
+    bool bracketed = term_mode(x, GHOSTTY_MODE_BRACKETED_PASTE);
+    char *data = malloc(n ? n : 1);
+    if (!data) return;   /* a large allocation: nothing pasted */
+    memcpy(data, clip, n);
+    size_t need = 0;
+    ghostty_paste_encode(data, n, bracketed, NULL, 0, &need);
+    uint8_t *out = need ? malloc(need) : NULL;
+    size_t len = 0;
+    if (out && ghostty_paste_encode(data, n, bracketed, out, need, &len) == GHOSTTY_SUCCESS) send_input(x, (const char *)out, len);
+    free(out);
+    free(data);
+}
+
+static void paste(ui_term *x, cui_ctx *ui) { paste_text(x, cui_get_clipboard_text(ui)); }
+
+void term_test_paste(int64_t root, int slot, const char *text) {   /* self test: a paste without the user's clipboard */
+    ui_term *x = term_get(root, slot, false);
+    if (x && x->started) paste_text(x, text);
 }
 
 /* Owns keys and text while the terminal has focus; everything else (and
@@ -982,6 +1007,89 @@ static bool term_mode(ui_term *x, GhosttyMode mode) {
     return ghostty_terminal_get(x->term, GHOSTTY_TERMINAL_DATA_MODE, &m) == GHOSTTY_SUCCESS && m.value;
 }
 
+static bool mouse_tracking(ui_term *x) {
+    bool tracking = false;
+    return ghostty_terminal_get(x->term, GHOSTTY_TERMINAL_DATA_MOUSE_TRACKING, &tracking) == GHOSTTY_SUCCESS && tracking;
+}
+
+/* a pointer event at the pointer, in the program's tracking mode and format (libghostty-vt's encoder, which also drops
+ * what the mode does not report: motion under 1000, a release under X10). button 0: none (motion with nothing held).
+ * Last frame's canvas, in surface units as the selection's. Returns the bytes, 0 nothing to send */
+static size_t mouse_encode(cui_ctx *ui, ui_term *x, GhosttyMouseAction action, int button, int mods, uint8_t *buf, size_t cap) {
+    cui_vec2 m = cui_mouse_pos(ui);
+    float oy = x->rect.y + TERM_PAD / 2;
+    GhosttyMouseEncoderSize sz = GHOSTTY_INIT_SIZED(GhosttyMouseEncoderSize);
+    sz.screen_width = (uint32_t)lround(x->rect.w * SURFACE_SCALE);
+    sz.screen_height = (uint32_t)lround(x->rect.h * SURFACE_SCALE);
+    sz.cell_width = (uint32_t)lround(x->cw * SURFACE_SCALE);
+    sz.cell_height = (uint32_t)lround(x->ch * SURFACE_SCALE);
+    sz.padding_left = (uint32_t)lround(TERM_PAD * SURFACE_SCALE);
+    sz.padding_top = (uint32_t)lround((oy - x->rect.y) * SURFACE_SCALE);
+    if (!sz.cell_width || !sz.cell_height || !sz.screen_width || !sz.screen_height) return 0;
+    bool held = x->mouse_btn != 0;
+    ghostty_mouse_encoder_set_from_terminal(x->menc, x->term);
+    ghostty_mouse_encoder_set(x->menc, GHOSTTY_MOUSE_ENCODER_OPT_SIZE, &sz);
+    ghostty_mouse_encoder_set(x->menc, GHOSTTY_MOUSE_ENCODER_OPT_ANY_BUTTON_PRESSED, &held);
+    ghostty_mouse_event_set_action(x->mev, action);
+    if (button) ghostty_mouse_event_set_button(x->mev, (GhosttyMouseButton)button);
+    else ghostty_mouse_event_clear_button(x->mev);
+    ghostty_mouse_event_set_mods(x->mev, map_mods(mods));
+    ghostty_mouse_event_set_position(x->mev, (GhosttyMousePosition){ (m.x - x->rect.x) * (float)SURFACE_SCALE, (m.y - x->rect.y) * (float)SURFACE_SCALE });
+    size_t len = 0;
+    if (ghostty_mouse_encoder_encode(x->menc, x->mev, buf, cap, &len) != GHOSTTY_SUCCESS) len = 0;
+    return len;
+}
+
+static void mouse_send(cui_ctx *ui, ui_term *x, GhosttyMouseAction action, int button, int mods) {
+    uint8_t buf[128];
+    size_t len = mouse_encode(ui, x, action, button, mods, buf, sizeof buf);
+    if (len) { send_input(x, (const char *)buf, len); x->mouse_sent++; }
+}
+
+/* Clicks, drags and moves go to a program that tracks the mouse (vim with mouse=a, htop, mc, agent TUIs), as other
+ * terminals do: the left and middle buttons (the right one keeps the terminal's menu). Shift held, they select here
+ * instead. Uses last frame's canvas, before the selection's. true: the pointer is the program's this frame */
+static bool mouse_to_program(cui_ctx *ui, ui_term *x, cui_id id) {
+    if (x->rect.w <= 0 || x->cw <= 0 || x->ch <= 0) return false;
+    int mods = cui_key_mods(ui);
+    bool tracking = x->started && !x->exited && mouse_tracking(x);
+    if (x->mouse_btn) {   /* pressed in it: its release and drag go to the program wherever the pointer is */
+        cui_mouse_button b = x->mouse_btn == GHOSTTY_MOUSE_BUTTON_MIDDLE ? CUI_MOUSE_MIDDLE : CUI_MOUSE_LEFT;
+        int btn = x->mouse_btn;
+        if (!cui_mouse_down(ui, b)) {
+            x->mouse_btn = 0;
+            x->mouse_col = x->mouse_row = -1;
+            if (tracking) mouse_send(ui, x, GHOSTTY_MOUSE_ACTION_RELEASE, btn, mods);
+            return true;
+        }
+        if (!tracking) { x->mouse_btn = 0; return true; }   /* it stopped tracking meanwhile: the press ends here */
+    }
+    if (!tracking) return false;
+    if (!x->mouse_btn && (mods & CUI_MOD_SHIFT)) return false;   /* Shift: the terminal's own selection */
+    cui_vec2 m = cui_mouse_pos(ui);
+    bool over = cui_hovered_id(ui) == id;
+    if (!x->mouse_btn && over) {
+        int btn = cui_mouse_clicked(ui, CUI_MOUSE_LEFT) ? GHOSTTY_MOUSE_BUTTON_LEFT
+                : cui_mouse_clicked(ui, CUI_MOUSE_MIDDLE) ? GHOSTTY_MOUSE_BUTTON_MIDDLE : 0;
+        if (btn) {
+            clear_selection(x);
+            mouse_send(ui, x, GHOSTTY_MOUSE_ACTION_PRESS, btn, mods);
+            x->mouse_btn = btn;
+            x->mouse_col = (int)floorf((m.x - x->rect.x - TERM_PAD) / x->cw);
+            x->mouse_row = (int)floorf((m.y - x->rect.y - TERM_PAD / 2) / x->ch);
+            return true;
+        }
+    }
+    if (!x->mouse_btn && !over) return true;   /* moves outside it are not the program's (a held drag's are) */
+    int col = (int)floorf((m.x - x->rect.x - TERM_PAD) / x->cw), row = (int)floorf((m.y - x->rect.y - TERM_PAD / 2) / x->ch);
+    if (col != x->mouse_col || row != x->mouse_row) {   /* a move to another cell: 1002 reports it while held, 1003 always */
+        x->mouse_col = col;
+        x->mouse_row = row;
+        mouse_send(ui, x, GHOSTTY_MOUSE_ACTION_MOTION, x->mouse_btn, mods);
+    }
+    return true;
+}
+
 /* The wheel goes to the program when it handles scrolling itself, as other terminals do: one that tracks the
  * mouse (vim with mouse=a, htop, agent TUIs) gets wheel buttons at the pointer; a full-screen one on the
  * alternate screen without it (less, man) gets arrow keys when it left alternate scroll (1007) on. Otherwise,
@@ -1004,23 +1112,7 @@ static bool wheel_to_program(cui_ctx *ui, ui_term *x, float dy) {
     uint8_t buf[128];
     size_t len = 0;
     if (tracking) {
-        cui_vec2 m = cui_mouse_pos(ui);
-        float oy = x->rect.y + TERM_PAD / 2;
-        GhosttyMouseEncoderSize sz = GHOSTTY_INIT_SIZED(GhosttyMouseEncoderSize);   /* in surface units, as the selection's */
-        sz.screen_width = (uint32_t)lround(x->rect.w * SURFACE_SCALE);
-        sz.screen_height = (uint32_t)lround(x->rect.h * SURFACE_SCALE);
-        sz.cell_width = (uint32_t)lround(x->cw * SURFACE_SCALE);
-        sz.cell_height = (uint32_t)lround(x->ch * SURFACE_SCALE);
-        sz.padding_left = (uint32_t)lround(TERM_PAD * SURFACE_SCALE);
-        sz.padding_top = (uint32_t)lround((oy - x->rect.y) * SURFACE_SCALE);
-        if (!sz.cell_width || !sz.cell_height) return true;
-        ghostty_mouse_encoder_set_from_terminal(x->menc, x->term);
-        ghostty_mouse_encoder_set(x->menc, GHOSTTY_MOUSE_ENCODER_OPT_SIZE, &sz);
-        ghostty_mouse_event_set_action(x->mev, GHOSTTY_MOUSE_ACTION_PRESS);
-        ghostty_mouse_event_set_button(x->mev, up ? GHOSTTY_MOUSE_BUTTON_FOUR : GHOSTTY_MOUSE_BUTTON_FIVE);
-        ghostty_mouse_event_set_mods(x->mev, map_mods(mods));
-        ghostty_mouse_event_set_position(x->mev, (GhosttyMousePosition){ (m.x - x->rect.x) * (float)SURFACE_SCALE, (m.y - x->rect.y) * (float)SURFACE_SCALE });
-        if (ghostty_mouse_encoder_encode(x->menc, x->mev, buf, sizeof buf, &len) != GHOSTTY_SUCCESS) len = 0;
+        len = mouse_encode(ui, x, GHOSTTY_MOUSE_ACTION_PRESS, up ? GHOSTTY_MOUSE_BUTTON_FOUR : GHOSTTY_MOUSE_BUTTON_FIVE, mods, buf, sizeof buf);
     } else {
         ghostty_key_encoder_set_from_terminal(x->enc, x->term);   /* Up / Down as the program asked for them (DECCKM) */
         ghostty_key_event_set_action(x->ev, GHOSTTY_KEY_ACTION_PRESS);
@@ -1034,6 +1126,11 @@ static bool wheel_to_program(cui_ctx *ui, ui_term *x, float dy) {
     for (int i = 0; i < n && len; i++) send_input(x, (const char *)buf, len);
     if (len) x->wheel_sent += (unsigned long)n;
     return true;
+}
+
+unsigned long term_test_mouse_sent(int64_t root, int slot) {
+    ui_term *x = term_get(root, slot, false);
+    return x ? x->mouse_sent : 0;
 }
 
 unsigned long term_test_wheel_sent(int64_t root, int slot) {
@@ -1061,7 +1158,8 @@ void term_view(cui_ctx *ui, int64_t root, int slot, float height) {
         GhosttyTerminalScrollViewport sv = { .tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_DELTA, .value = { .delta = (intptr_t)(-wheel.y * 3) } };
         ghostty_terminal_scroll_viewport(x->term, sv);
     }
-    selection_input(ui, x, id);
+    if (!mouse_to_program(ui, x, id)) selection_input(ui, x, id);
+    else if (x->selecting) x->selecting = false;   /* the program took the pointer mid-drag: the selection stops there */
     ghostty_render_state_update(x->rs, x->term);   /* also before it starts (its colors, not black) and after it ends (its output) */
     term_paint p = { x, id, cw, ch, m.ascent, focused, NULL, 0, 0, { 0 }, 0, 0 };
     if (focused && x->started) {   /* an input method composing (pinyin...): drawn at the cursor until committed */

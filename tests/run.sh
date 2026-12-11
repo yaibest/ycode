@@ -612,6 +612,21 @@ fi
 run "terminal: the wheel in the shell scrolls the history"   YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FOCUS=1 YCODE_SELFTEST_TERM=1 YCODE_SELFTEST_TERM_WHEEL=1 \
     YCODE_SELFTEST_TERM_CMD="clear; seq 200"$'\r'
 grep -q "selftest: term wheel sent=0 " <<<"$LAST" || { echo "FAIL  terminal: the wheel in the shell went to it"; grep "term wheel" <<<"$LAST"; fail=1; }
+# a paste into a prompt that did not ask for bracketed paste (a password's: no echo) is the bare text; one that asked gets
+# it framed in ESC[200~ ... ESC[201~ (6 + 6 + 6 bytes). A click and a drag over a mouse-tracking program go to it
+if [ -n "$WINDOWS" ]; then
+    echo "skip  terminal: paste and clicks to a program (Windows: conhost echoes no input back)"
+else
+    run "terminal: a paste into a password prompt"   YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FOCUS=1 YCODE_SELFTEST_TERM=1 YCODE_SELFTEST_TERM_PASTE=secret YCODE_SELFTEST_TERM_PASTE_LEN=6 \
+        YCODE_SELFTEST_TERM_CMD="clear; stty -echo; read -r P; stty echo; printf 'len=%d\\n' \"\${#P}\""$'\r'
+    grep -q "selftest: term paste got=1" <<<"$LAST" || { echo "FAIL  terminal: a paste carried markers the program did not ask for"; grep "term paste\|paste:" <<<"$LAST"; fail=1; }
+    run "terminal: a paste to a program that asked for bracketed paste"   YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FOCUS=1 YCODE_SELFTEST_TERM=1 YCODE_SELFTEST_TERM_PASTE=secret YCODE_SELFTEST_TERM_PASTE_LEN=18 \
+        YCODE_SELFTEST_TERM_CMD="clear; printf '\\033[?2004h'; stty -echo; read -r P; stty echo; printf '\\033[?2004l'; printf 'len=%d\\n' \"\${#P}\""$'\r'
+    grep -q "selftest: term paste got=1" <<<"$LAST" || { echo "FAIL  terminal: a bracketed paste"; grep "term paste\|paste:" <<<"$LAST"; fail=1; }
+    run "terminal: clicks to a mouse-tracking program"   YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FOCUS=1 YCODE_SELFTEST_TERM=1 YCODE_SELFTEST_TERM_CLICK=1 \
+        YCODE_SELFTEST_TERM_CMD="clear; printf '\\033[?1049h\\033[?1002h\\033[?1006h'; sleep 20"$'\r'
+    grep -q "selftest: term click sent=3 press=1 drag=1 release=1 selected=0" <<<"$LAST" || { echo "FAIL  terminal: clicks to a mouse-tracking program"; grep "term click" <<<"$LAST"; fail=1; }
+fi
 # a right click on a tree row: the menu, drawn whole at once (Winc's sizes, no motion)
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_MENU=1 "$BIN" 2>&1)
