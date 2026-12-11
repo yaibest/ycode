@@ -83,3 +83,5 @@ editor-fix-more = { $n ->
    *[other] (and { $n } more)
 }
 md-net-images-off = pictures from the network are off in the settings
+# a <details> in a Markdown file with no <summary>: the line that opens it
+md-details = Details

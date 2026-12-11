@@ -25,7 +25,7 @@ win-maximize = 最大化
 win-restore = 还原
 win-close = 关闭
 
-# the calendars' names (kit_date_strings: CUI's date pickers)
+# the calendars' names (kit_cui_strings: CUI's date pickers)
 cal-month-1 = 1月
 cal-month-2 = 2月
 cal-month-3 = 3月

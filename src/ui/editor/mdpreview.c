@@ -71,8 +71,34 @@ static uint64_t text_hash(const char *s, size_t n) {
     return h | 1;
 }
 
+/* how deep in HTML's containers a line leaves the text (cui_markdown_opts.html draws an element whole, so a heading in a
+ * <table>'s cell or a centered <div> must not start a section and cut it): their opening tags in, closing ones out. Only
+ * a line that starts with a tag (as an HTML block does), and not in `code` ("`<div>`" in a sentence is words) */
+static int html_depth(const char *line, size_t n, int depth) {
+    static const char *const NAMES[] = { "table", "div", "details", "center", "section", "article", "blockquote", "figure" };
+    size_t lead = 0;
+    while (lead < n && lead < 3 && line[lead] == ' ') lead++;
+    if (lead >= n || line[lead] != '<') return depth;
+    bool code = false;
+    for (size_t i = lead; i + 1 < n; i++) {
+        if (line[i] == '`') code = !code;
+        if (code || line[i] != '<') continue;
+        bool close = line[i + 1] == '/';
+        size_t s = i + 1 + close;
+        for (size_t k = 0; k < sizeof NAMES / sizeof NAMES[0]; k++) {
+            size_t l = strlen(NAMES[k]);
+            if (s + l > n || strncasecmp(line + s, NAMES[k], l)) continue;
+            if (s + l < n && line[s + l] != '>' && line[s + l] != ' ' && line[s + l] != '\t' && line[s + l] != '/') continue;
+            depth += close ? -1 : 1;
+            if (depth < 0) depth = 0;
+            break;
+        }
+    }
+    return depth;
+}
+
 /* the sections: one before the first heading (if it has text), then one per ATX heading outside
- * fenced code; a heading's title without its #s, trailing #s and spaces. Worked out once per
+ * fenced code and HTML's containers; a heading's title without its #s, trailing #s and spaces. Worked out once per
  * version of the text (`key`; 0: none known, the text is hashed) */
 static void split(const char *text, size_t len, uint64_t key) {
     uint64_t h = key ? key : text_hash(text, len);
@@ -83,6 +109,7 @@ static void split(const char *text, size_t len, uint64_t key) {
     MD.nanc = 0;
     bool fence = false;
     char fence_c = 0;
+    int html = 0;   /* inside HTML's containers (html_depth): a heading there is the element's, not a section */
     MD.sec[0] = (md_section){ 0, "", 0, len };
     MD.n = 1;
     bool lines_ok = len < UINT32_MAX;
@@ -101,7 +128,7 @@ static void split(const char *text, size_t len, uint64_t key) {
         if (k + 2 < n + 1 && (line[k] == '`' || line[k] == '~') && k + 2 < n && line[k + 1] == line[k] && line[k + 2] == line[k]) {
             if (!fence) { fence = true; fence_c = line[k]; }
             else if (line[k] == fence_c) fence = false;
-        } else if (!fence && k < n && line[k] == '#') {
+        } else if (!fence && !html && k < n && line[k] == '#') {
             int level = 0;
             while (k < n && line[k] == '#' && level < 7) { level++; k++; }
             if (level <= 6 && (k == n || line[k] == ' ' || line[k] == '\t') && MD.n < MAX_SECTIONS) {
@@ -121,6 +148,7 @@ static void split(const char *text, size_t len, uint64_t key) {
                 MD.headings++;
             }
         }
+        if (!fence) html = html_depth(line, n, html);
         at += n + (nl ? 1 : 0);
     }
     if (MD.n == 1 && MD.sec[0].level == 0) MD.headings = 0;
@@ -508,6 +536,7 @@ static void link_frame(cui_ctx *ui, const char *text, size_t len, bool follow, i
 
 void ui_markdown_preview(cui_ctx *ui, const char *text, size_t len, uint64_t key, bool follow, int64_t root, const char *path) {
     if (!text) { text = ""; len = 0; key = 1; }
+    kit_cui_strings(ui);   /* (a <details> with no <summary> says "Details" in the interface language) */
     PC.root = root;   /* the pictures' folder: the file's */
     PC.dir[0] = 0;
     if (path) {
@@ -572,7 +601,8 @@ void ui_markdown_preview(cui_ctx *ui, const char *text, size_t len, uint64_t key
                             cui_box(ui, .id = id, .width = CUI_FILL, .pad_bottom = i + 1 < MD.n ? 12 : 0) {
                                 if (s->to > s->from) {   /* (0 would mean "to the NUL") */
                                     cui_markdown_result mr = cui_markdown(ui, id, text + s->from, .length = (int)(s->to - s->from), .image = md_picture, .image_user = &PC,
-                                                                          .inline_image = md_inline_picture, .inline_image_user = &PC, .code_block = md_code, .code_block_user = &PC);
+                                                                          .inline_image = md_inline_picture, .inline_image_user = &PC, .code_block = md_code, .code_block_user = &PC,
+                                                                          .html = true);
                                     if (mr.link) clicked = mr.link;
                                 }
                                 if (follow) {   /* this section's blocks, as laid out last frame: anchors for next frame */

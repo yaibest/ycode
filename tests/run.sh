@@ -739,6 +739,17 @@ rm -rf "$WORK/proj/docs"
 if grep -qE "selftest: mdimage pictures=[23] .* inline=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    markdown preview: pictures"
 else echo "FAIL  markdown preview: pictures"; grep "selftest: mdimage\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+# a README's HTML in the preview (tests/unit/data/markdown/html.md): pictures in <img> drawn, a <table> of cells, the
+# headings in a centered <div> and in the cells starting no section (shots md-html, md-html-table)
+mkdir -p "$WORK/proj/docs/img"
+cp "$ROOT/tests/unit/data/images/t.png" "$ROOT/tests/unit/data/images/r16.jpg" "$WORK/proj/docs/img/"
+cp "$ROOT/tests/unit/data/markdown/html.md" "$WORK/proj/docs/html.md"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=docs/html.md YCODE_SELFTEST_MDHTML=1 "$BIN" 2>&1)
+rm -rf "$WORK/proj/docs"
+if grep -qE "selftest: mdhtml pictures=[2-9] sections=3 headings=2" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    markdown preview: a README's HTML"
+else echo "FAIL  markdown preview: a README's HTML"; grep "selftest: mdhtml\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|gave up" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # split view: the editor scrolled moves the preview to the same line, the preview moved moves the editor
 for i in $(seq 1 60); do printf '## Section %d\n\nA paragraph of text\nthat goes on.\n\n```c\nint a = %d;\nint b;\n```\n\n' $i $i; done > "$WORK/proj/long.md"
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
@@ -2251,7 +2262,8 @@ if grep -q "selftest: suggest words=1 took=1 pymod=1 pytook=1 path=1 deeper=1 an
 then echo "ok    editor: the completion list (names, a relative import, a link's folders, an anchor, an include by name, an ESM import)"
 else echo "FAIL  editor: completion list"; grep "selftest: suggest\|Sanitizer\|gave up" <<<"$out" | head -4; keep_out $LINENO; fail=1; fi
 # following links: ⌘-click on a Markdown link to another file's heading, to a script; an import, a Python relative import, a
-# bare include; a missing one said; the preview's links (an anchor scrolled to, a file opened) (shots link-heading, link-preview)
+# bare include; a missing one said; the preview's links (an anchor scrolled to, a file opened; a neighbour in a folder git
+# ignores) (shots link-heading, link-preview)
 mkdir -p "$WORK/proj/src/lk/docs" "$WORK/proj/src/lk/web" "$WORK/proj/src/lk/py" "$WORK/proj/src/lk/c/ui"
 { printf '# A\n\n[to b](b.md#second-part)\n[top](#a)\n[code](../web/app.ts)\n[gone](nope.md)\n\n'
   for i in $(seq 1 80); do printf 'Line %s of the text.\n\n' "$i"; done; printf '## Tail\n\nThe end.\n'; } > "$WORK/proj/src/lk/docs/a.md"
@@ -2259,10 +2271,12 @@ printf '# B\n\nintro\n\n## Second part\nhere\n' > "$WORK/proj/src/lk/docs/b.md"
 printf "import { x } from './lib.js'\n" > "$WORK/proj/src/lk/web/app.ts"; printf 'export const x = 1\n' > "$WORK/proj/src/lk/web/lib.ts"
 printf 'from .util import X\n' > "$WORK/proj/src/lk/py/a.py"; printf 'X = 1\n' > "$WORK/proj/src/lk/py/util.py"
 printf '#include "w.h"\n' > "$WORK/proj/src/lk/c/main.c"; printf '#pragma once\n' > "$WORK/proj/src/lk/c/ui/w.h"
+mkdir -p "$WORK/proj/src/lk/ign"; printf '*\n' > "$WORK/proj/src/lk/ign/.gitignore"
+printf '# N\n\n[c](c.md)\n' > "$WORK/proj/src/lk/ign/n.md"; printf '# C\n' > "$WORK/proj/src/lk/ign/c.md"
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_FOCUS=1 YCODE_SELFTEST_LINKS=1 "$BIN" 2>&1)
 rm -rf "$WORK/proj/src/lk"
-if grep -q "selftest: links heading=1 code=1 ts=1 py=1 include=1 missing=1 preview_anchor=1 preview_link=1 followed=7" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+if grep -q "selftest: links heading=1 code=1 ts=1 py=1 include=1 missing=1 preview_anchor=1 preview_link=1 ignored=1 followed=8" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    editor: links followed (a heading in another file, imports, an include, the preview's)"
 else echo "FAIL  editor: following links"; grep "selftest: links\|Sanitizer\|gave up" <<<"$out" | head -4; keep_out $LINENO; fail=1; fi
 # typing: bracket and quote pairs, Backspace in a pair, Return splitting "{}", a comment continued and ended, Shift+Tab, ⇧⌥A,

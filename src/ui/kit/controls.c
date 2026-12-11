@@ -249,7 +249,7 @@ static const int MONTH_SHORT[12] = { TR_cal_month_short_1, TR_cal_month_short_2,
 
 const char *kit_month_short(int m) { return yc_tr(MONTH_SHORT[((m % 12) + 12) % 12]); }
 
-void kit_date_strings(cui_ctx *ui) {
+void kit_cui_strings(cui_ctx *ui) {
     static cui_strings t;
     static int built = -1;
     if (built != yc_tr_locale()) {   /* (TR's text is static a language: the pointers stay good) */
@@ -263,6 +263,7 @@ void kit_date_strings(cui_ctx *ui) {
         t.month_year = TR(cal_month_year);
         t.prev_month = TR(cal_prev_month);
         t.next_month = TR(cal_next_month);
+        t.details = TR(md_details);   /* (the Markdown preview's <details> with no <summary>) */
         built = yc_tr_locale();
     }
     cui_set_strings(ui, &t);
@@ -297,7 +298,7 @@ int kit_date_range(cui_ctx *ui, const char *id, const char *text, const char *ti
     bool open = cui_popover_is_open(ui, mid);
     if (open && !st->was_open) { st->draft = *range; st->opens++; }   /* opened: the months start on the range shown */
     st->was_open = open;
-    kit_date_strings(ui);
+    kit_cui_strings(ui);
     int ret = -1;
     float vw = cui_viewport_size(ui).x;
     int months = vw >= RANGE_PRESETS_W + 2 * RANGE_MONTH_W + 24 + 48 ? 2 : 1;   /* two months side by side when the window has room */

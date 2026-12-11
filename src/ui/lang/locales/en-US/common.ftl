@@ -25,7 +25,7 @@ win-maximize = Maximize
 win-restore = Restore
 win-close = Close
 
-# the calendars' names (kit_date_strings: CUI's date pickers)
+# the calendars' names (kit_cui_strings: CUI's date pickers)
 cal-month-1 = January
 cal-month-2 = February
 cal-month-3 = March

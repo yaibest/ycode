@@ -62,3 +62,4 @@ editor-problem-missing-anchor = 没有对应 { $anchor } 的标题。
 editor-fix-head = 修复 { $path } 里的这些问题：
 editor-fix-more = （还有 { $n } 个）
 md-net-images-off = 设置里关闭了网络图片
+md-details = 详细信息

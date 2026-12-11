@@ -94,6 +94,9 @@ target_link_libraries(fuzz_docsync PRIVATE cui::cui)
 
 ycode_fuzz(fuzz_fontface fuzz_fontface.c ${PROJECT_SOURCE_DIR}/src/ui/look/fontface.c)
 
+ycode_fuzz(fuzz_markdown fuzz_markdown.c)   # the preview's Markdown and HTML (CUI's cui_markdown)
+target_link_libraries(fuzz_markdown PRIVATE cui::cui)
+
 ycode_fuzz(fuzz_term fuzz_term.c)
 target_include_directories(fuzz_term PRIVATE ${PROJECT_SOURCE_DIR}/third_party/wuffs)
 target_link_libraries(fuzz_term PRIVATE ghostty_vt)

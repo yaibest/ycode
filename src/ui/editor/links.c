@@ -8,7 +8,8 @@
  *                            the index says what is there. A bare include: also any file whose path ends with it
  *   path#anchor, path#L12    the file opened, then its heading or its line
  *   path:12 (as answers write) the file at that line, when path:12 itself is not a file
- * Not in the index (a folder, a file git ignores): a toast. With no index (not a repository) the path as written.
+ * Not in the index: a file git ignores is looked for in its folder's listing (RK_DIR lists ignored entries too); a
+ * folder or nothing there: a toast. With no index (not a repository) the path as written.
  * The index may not be in yet: the link waits for it LINK_WAIT; an anchor waits ANCHOR_WAIT for its file to open. */
 #include "ui/editor/editor_internal.h"
 #include "syntax/suggest.h"
@@ -41,6 +42,21 @@ static bool has_folder(const ui_paths *ix, const char *p) {   /* the index's fol
     size_t n = strlen(p);
     for (int i = ix->nfiles; i < ix->n; i++) if (!strncmp(ix->p[i], p, n) && ix->p[i][n] == '/' && !ix->p[i][n + 1]) return true;
     return false;
+}
+
+/* a path git ignores is not in the index (research/, a build's output): its folder's listing says (RK_DIR, which lists
+ * ignored entries too). 1 a file, 2 a folder, 0 not there, -1 the listing not here yet */
+static int on_disk(int64_t root, const char *p) {
+    const char *slash = strrchr(p, '/');
+    char dir[YC_SUG_PATH_MAX];
+    yc_snprintf(dir, sizeof dir, "%.*s", slash ? (int)(slash - p) : 0, p);
+    const char *name = slash ? slash + 1 : p;
+    if (!*name) return 0;
+    const ui_res *r = ui_res_use((yc_rkey){ RK_DIR, root, 0, dir }, YC_PRIO_VISIBLE);
+    if (!r || (!r->data && r->state != RS_ERROR)) return -1;
+    const ui_dir *d = r->data;
+    for (int i = 0; d && i < d->n; i++) if (!strcmp(d->names[i], name)) return d->dirs[i] ? 2 : 1;
+    return 0;
 }
 
 static void opened(int64_t root, const char *path, const char *anchor) {
@@ -97,13 +113,23 @@ static bool resolve(cui_ctx *ui) {
             if (l > pl && ix->p[i][l - pl - 1] == '/' && !strcmp(ix->p[i] + l - pl, path)) { opened(PEND.root, ix->p[i], NULL); done = true; }
         }
     }
+    bool folder = false;
+    if (!done && ix) {   /* not in the index: one git ignores, from its folder's listing */
+        bool wait = false;
+        for (int i = 0; i < n && !done; i++) {
+            int k = on_disk(PEND.root, c[i]);
+            if (k == 1) { opened(PEND.root, c[i], anchor); done = true; }
+            else if (k == 2) folder = true;
+            else if (k < 0) wait = true;
+        }
+        if (!done && wait && yc_now() - PEND.since < LINK_WAIT) { free(c); return false; }
+    }
     if (!done && ix && line_suffix(path, anchor, sizeof anchor)) {   /* an answer's "src/a.c:12" */
         n = yc_ref_candidates(YC_PATH_PLAIN, dir, path[0] == '/' ? path + 1 : path, c, YC_REF_CANDIDATES);
         for (int i = 0; i < n && !done; i++) if (has_file(ix, c[i])) { opened(PEND.root, c[i], anchor); done = true; }
     }
     if (!done) {
         missed++;
-        bool folder = false;
         for (int i = 0; i < n && ix && !folder; i++) folder = has_folder(ix, c[i]);
         char msg[700];
         if (folder) TRF(msg, sizeof msg, editor_link_folder, TS("path", path));

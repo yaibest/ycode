@@ -365,11 +365,12 @@ bool kit_select(cui_ctx *ui, const char *id, const char *const *labels, int n, i
  * opens a popover with the presets at the left (menu rows, a tick on the one `checked`) and one or two months at the
  * right (as the window has room) where a start and an end are clicked, opening on *range. Returns -1 nothing, 0..n-1
  * the preset chosen, n a range picked in the months (*range set: start..end, inclusive). The months' names are the
- * interface language's (kit_date_strings). */
+ * interface language's (kit_cui_strings). */
 typedef struct { const char *label; bool checked; } kit_range_preset;
 int kit_date_range(cui_ctx *ui, const char *id, const char *text, const char *tip, cui_date_range *range, const kit_range_preset *presets, int n);
-/* CUI's month and weekday names (its calendars) in the interface language: set again when the language changed */
-void kit_date_strings(cui_ctx *ui);
+/* CUI's own words in the interface language (its calendars' month and weekday names, the Markdown view's "Details"):
+ * set again when the language changed */
+void kit_cui_strings(cui_ctx *ui);
 void kit_date_range_open(cui_ctx *ui, const char *id);   /* opens its popover (a self test) */
 const char *kit_month_short(int m);   /* m 0..11: "Jan", "1月" in the interface language */
 /* an icon button that can be off (dimmed, no click) */

@@ -1,0 +1,61 @@
+/* A Markdown file in the preview (CUI's cui_markdown with HTML on, as editor/mdpreview.c draws it): whatever the bytes
+ * (tags not closed, nested past the depth, a comment with no end, a table of rows of nothing, NULs), a frame builds
+ * and lays out, and the pictures asked for have sources and alt texts that can be read whole.
+ * Byte 0: the column's width (narrow ones stack a table's cells) and whether the pictures are taken. */
+#include <cui/cui.h>
+#include <cui/cui_render.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+
+static volatile unsigned sink;
+
+static bool readable(const char *p, int n) {   /* every byte read (ASan says when one is not the text's or the frame's) */
+    if (n < 0 || n > (1 << 20) || (n && !p)) return false;
+    for (int i = 0; i < n; i++) sink += (unsigned char)p[i];
+    return true;
+}
+
+static bool picture(cui_ctx *ui, void *user, const char *src, int slen, const char *alt, int alen, float max_w) {
+    bool take = *(bool *)user;
+    if (!readable(src, slen) || slen <= 0 || !readable(alt, alen) || !(max_w >= 0) || max_w > 1e6f) abort();
+    if (take) cui_box(ui, .width = CUI_PX(max_w < 64 ? max_w : 64), .height = CUI_PX(20)) {}
+    return take;
+}
+
+static bool inline_picture(cui_ctx *ui, void *user, const char *src, int slen, cui_md_picture *out) {
+    (void)ui;
+    if (!readable(src, slen) || slen <= 0) abort();
+    if (!*(bool *)user) return false;
+    out->tex = 1;
+    out->w = 30;
+    out->h = 30;
+    return true;
+}
+
+int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
+    static cui_sw_renderer *sw;
+    static cui_ctx *ui;
+    if (size < 1 || size > (1 << 16)) return 0;
+    if (!sw) sw = cui_sw_create();
+    if (!ui) {
+        ui = cui_create(&(cui_ctx_desc){ .renderer = cui_sw_iface(sw) });
+        cui_set_viewport(ui, 900, 700, 1);
+        cui_set_reduced_motion(ui, true);
+    }
+    float width = 80 + (float)(data[0] & 0x7f) * 7;
+    bool take = data[0] & 0x80;
+    char *text = malloc(size > 1 ? size - 1 : 1);   /* (exactly the text's bytes: a read past them is ASan's) */
+    if (!text) return 0;
+    memcpy(text, data + 1, size - 1);
+    for (int frame = 0; frame < 2; frame++) {
+        cui_begin_frame(ui, 1.0f / 60.0f);
+        cui_column(ui, .width = CUI_PX(width)) {
+            cui_markdown(ui, "md", size > 1 ? text : "", .length = (int)(size - 1), .html = true, .image = picture, .image_user = &take,
+                         .inline_image = inline_picture, .inline_image_user = &take);
+        }
+        cui_end_frame(ui);
+    }
+    free(text);
+    return 0;
+}

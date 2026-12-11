@@ -1151,6 +1151,7 @@ enum {
     TR_mcp_repo,
     TR_mcp_test,
     TR_mcp_url,
+    TR_md_details,
     TR_md_net_images_off,
     TR_md_preview,
     TR_md_source,

@@ -1,0 +1,51 @@
+
+<div align="center">
+
+<img src="icon.png" width="96" alt="logo">
+
+# Title
+
+**Bold** with <b>tags</b>, <i>it</i>, <kbd>K</kbd>, <s>old</s> and <a href="https://x.example">a link</a>.<br>
+Next line. Vec<T> and a <b stay text.
+
+</div>
+
+<!-- a comment -->
+
+## Features
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+### Cell
+
+Some *Markdown* in a cell.
+
+</td>
+<td width="50%"><img src="a.jpg" alt="a"></td>
+</tr>
+<tr><td><img src="b.png"></td><td valign="bottom">
+
+- a list
+- in a cell
+
+</td></tr>
+</table>
+
+<details>
+<summary><b>More</b></summary>
+
+Shown open.
+
+<p align="center"><img src="c.jpg" alt="c" width="50%"></p>
+
+</details>
+
+<pre><code>int x = 1;
+</code></pre>
+
+<ul><li>one</li><li>two</li></ul>
+<blockquote>quoted</blockquote>
+<hr/>
+<h2 align="right">Right</h2>

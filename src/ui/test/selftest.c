@@ -5192,8 +5192,9 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             /* following links (editor/links.c), in src/lk/ (tests/run.sh makes it): in docs/a.md ⌘-click on [to b](b.md#second-part)
              * opens b.md at that heading's line; [code](../web/app.ts) opens it; there, './lib.js' opens lib.ts; py/a.py's
              * "from .util" opens util.py; c/main.c's bare "w.h" opens c/ui/w.h; [gone](nope.md) is said missing; in the
-             * preview (a.md alone) a clicked "b.md#second-part" opens b.md, and a clicked "#tail" scrolls to that heading */
-            static int phase, heading, code, ts, py, inc, miss, preview, scrolled, f0, m0;
+             * preview (a.md alone) a clicked "b.md#second-part" opens b.md, and a clicked "#tail" scrolls to that heading; in ign/ (git
+             * ignores it: not in the file index) the preview's bare "c.md" opens its neighbour */
+            static int phase, heading, code, ts, py, inc, miss, preview, scrolled, ignored, f0, m0;
             static double at;
             ui_project *pr = t ? model_project(t->project) : NULL;
             int64_t root = pr ? pr->root : t ? t->root : 0;
@@ -5301,11 +5302,27 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 bool there = tab && tab->kind == TAB_FILE && tab->path && strstr(tab->path, "lk/docs/b.md");
                 if (STILL_WAITING(!there, at, 8)) break;
                 preview = there;
+                ui_tab_open_file(root, "src/lk/ign/n.md", false);
+                at = yc_now(); phase = 17; break;
+            }
+            if (phase == 17) {   /* in a folder git ignores (not in the file index): its preview's [c](c.md) opens ign/c.md */
+                if (STILL_WAITING(!ui_editor_test_use("lk/ign/n.md"), at, 8)) break;
+                ui_tab *tab = ui_tab_active();
+                if (tab && tab->kind == TAB_FILE) tab->mode = FILE_MODE_PREVIEW;
+                if (yc_now() - at < 0.6) break;
+                ui_markdown_test_link("c.md");
+                at = yc_now(); phase = 18; break;
+            }
+            if (phase == 18) {
+                ui_tab *tab = ui_tab_active();
+                bool there = tab && tab->kind == TAB_FILE && tab->path && strstr(tab->path, "lk/ign/c.md");
+                if (STILL_WAITING(!there, at, 8)) break;
+                ignored = there;
                 phase = 20; break;
             }
             for (int i = 0; i < M.ntabs; i++) if (M.tabs[i].kind == TAB_FILE) M.tabs[i].mode = FILE_MODE_SOURCE;
-            fprintf(stderr, "selftest: links heading=%d code=%d ts=%d py=%d include=%d missing=%d preview_anchor=%d preview_link=%d followed=%d\n",
-                    heading, code, ts, py, inc, miss, scrolled, preview, f - f0);
+            fprintf(stderr, "selftest: links heading=%d code=%d ts=%d py=%d include=%d missing=%d preview_anchor=%d preview_link=%d ignored=%d followed=%d\n",
+                    heading, code, ts, py, inc, miss, scrolled, preview, ignored, f - f0);
             clear_env("YCODE_SELFTEST_LINKS");
             S.step_t = yc_now() - 1.0;
             break;
@@ -6223,6 +6240,33 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             fprintf(stderr, "selftest: mdimage pictures=%d bytes=%zu inline=%d\n", count, bytes, inl);
             tab->mode = FILE_MODE_SOURCE;
             clear_env("YCODE_SELFTEST_MDIMAGE");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_MDHTML") && yc_now() - S.step_t > 1.5) {
+            /* a README's HTML in the preview (CUI's cui_markdown_opts.html; tests/unit/data/markdown/html.md): a centered <div>
+             * with a picture and a heading, a <table> of two cells a row, <details>. The headings inside the <div> and the
+             * cells start no section (the preview splits at headings), so the outline has the two outside: Features, After.
+             * Shots md-html (the top) and md-html-table (scrolled to Features) */
+            static int phase;
+            static double at;
+            ui_tab *tab = ui_tab_active();
+            if (!tab || tab->kind != TAB_FILE) break;
+            if (phase == 0) { tab->mode = FILE_MODE_PREVIEW; at = yc_now(); phase = 1; break; }
+            int count = 0;
+            ui_pictures_bytes(&count);
+            if (phase == 1) {
+                if (STILL_WAITING(count < 2, at, 8)) { cui_request_wakeup(ui, 0.1f); break; }
+                phase = 2; S.step_t = yc_now() - 1.2; break;   /* settled, then the shot */
+            }
+            if (phase == 2) { shot("md-html"); phase = 3; S.step_t = yc_now() - 1.0; break; }
+            if (phase == 3) { ui_markdown_test_link("#features"); phase = 4; S.step_t = yc_now() - 0.5; break; }
+            if (phase == 4) { shot("md-html-table"); phase = 5; S.step_t = yc_now() - 1.0; break; }
+            bool open = false, pinned = false;
+            int headings = 0, sections = ui_markdown_test_toc(&open, &pinned, &headings);
+            fprintf(stderr, "selftest: mdhtml pictures=%d sections=%d headings=%d\n", count, sections, headings);
+            tab->mode = FILE_MODE_SOURCE;
+            clear_env("YCODE_SELFTEST_MDHTML");
             S.step_t = yc_now() - 1.6;
             break;
         }
