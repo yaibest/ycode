@@ -1294,12 +1294,12 @@ if grep -q "selftest: queue queued=1 rows=2 removed=1 auto=1 held=1 resumed=1 gl
 then echo "ok    queued messages: sent after the turn, held after a stop"
 else echo "FAIL  queued messages: sent after the turn, held after a stop"; grep "selftest: queue \|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # a message steered into a running turn (mock_claude: written while it runs, read by that turn; mock_codex: turn/steer):
-# a "Steered in" row, one turn, the reply after both. Shots steer-claude, steer-codex
+# a "Steered in" row, one turn, the reply after both; mock ACP with mock-acp-steer as omp does (batch 15). Shots steer-claude, steer-codex, steer-acp
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_STEER=1 "$BIN" 2>&1)
 if grep -q "selftest: steer claude=1 codex=1 acp=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
-then echo "ok    steering into a running turn (Claude, Codex)"
-else echo "FAIL  steering into a running turn (Claude, Codex)"; grep "selftest: steer\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+then echo "ok    steering into a running turn (Claude, Codex, an ACP agent that says it takes one)"
+else echo "FAIL  steering into a running turn (Claude, Codex, ACP)"; grep "selftest: steer\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # Claude Code stopped in a tool (mock_claude ends it as 2.1.319: error_during_execution, is_error, an [ede_diagnostic]
 # line): stopped, no error item; full access taken while the session runs (--allow-dangerously-skip-permissions); a
 # model switch the CLI refuses: the one before back in the menu, the reason a note. Shots clstop, clstop-refused

@@ -129,4 +129,4 @@
 | 12 | 完成（12-08）：第 0–8 步，进度在 [12-chain.md](12-chain.md) |
 | 13 | 完成（12-09）：第 0–5 步，进度在 [13-usage.md](13-usage.md) |
 | 14 | 12-09 做完：L0–L5 布局拆层（A、C 截图逐字节不变）、B1 工作台、D1–D6 项目 Dock；和设计不同处记在 [14-layout-dock.md](14-layout-dock.md) |
-| 15 | 12-11 立项并开工（先于第 10 批剩下的步骤）；进度在 [15-approve-acp-meta.md](15-approve-acp-meta.md) |
+| 15 | 完成（12-11）：会话的“YCode 代为同意”、`_meta` 映射表（agy 的审查原因、工具真名）、ACP 插话（omp）；全量 373 项全过；没做的记在 [15-approve-acp-meta.md](15-approve-acp-meta.md) |

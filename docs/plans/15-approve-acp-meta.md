@@ -2,7 +2,7 @@
 
 [计划总览](README.md) · 设计：[会话的代为同意](../design/agent/auto-approve.md)（AA1–AA9）、[ACP 的 `_meta`](../design/agent/acp-meta.md)（AM1–AM8）
 
-**状态**：12-11 立项，用户定马上开工，排在第 10 批剩下的步骤之前。
+**状态**：12-11 立项并做完（第 1–5 步）。没做的：AA8（agy 没给出“不可逆”的触发）、agy 的套餐名接到界面、AM6，记在两份设计里。
 
 ## 目标
 
@@ -39,4 +39,4 @@
 | 2 | 完成（12-11）：模式菜单里的一节、无模式块时的选择块、卡片 ▾ 里的入口（设计里没有：等审批时看不到输入框）、确认框和“不再提醒”、设置“仍然问我的”；SESSIONAUTO 通过，截图在 900×700 看过 |
 | 3 | 完成（12-11）：`acp_meta.c` 的表（工具真名、agy 的审查和套餐、omp 的插话），升级原因显示在卡片和悬停提示上，agy 的 `CommandLine` / `toolSummary`；`test_acp_meta`、`test_tooldetail` 通过（5306 项）；`fuzz_acpmeta` 60 秒 2600 万次、`fuzz_driver` 60 秒、`fuzz_tooldetail` 60 秒 37 万次无崩溃；SESSIONAUTO 加了 `reviewed`；真实 agy 的 REALREVIEW 通过（卡片写着原因和 `$ echo ycode-review`）。套餐名没接界面 |
 | 4 | 完成（12-11）：开工前用真实 omp 核对（原请求立刻回 `cancelled`、新请求接手这一轮；停止时两条都 `cancelled`），写进设计；`drv_steer` 和接手逻辑；mock ACP 照 omp 模拟（数据目录有 `mock-acp-steer` 时）；STEER 加了 `acp=1`；`fuzz_driver` 的“再发一条”在运行中改成插话，种子 `acp-steer`，60 秒无崩溃；真实 omp 的 REALSTEER 通过（一轮、插话行、回复 “FINISHED BANANA”；它的命令审批由“代为同意”答掉） |
-| 5 | |
+| 5 | 完成（12-11）：AA8 实测后不做（设计里写了原因）；AM6 留到以后；文档；**全量 `tests/run.sh` 373 项全过**（含 AUTOMODE：bot 的自动模式不再代答问题表单）。**第 15 批完成** |
