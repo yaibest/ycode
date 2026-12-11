@@ -166,8 +166,7 @@ static void note_sink(const char *id, const char *title, const char *body, bool 
     notes[nnotes++].ask = ask;
 }
 
-#ifdef _WIN32
-static bool test_rm_tree(const char *path, int depth) {   /* a folder the test made, removed (rm -rf elsewhere) */
+static bool test_rm_tree(const char *path, int depth) {   /* a folder the test made, removed (no shell: Windows' is cmd) */
     uv_fs_t req;
     bool ok = true;
     if (depth < 32 && uv_fs_scandir(NULL, &req, path, 0, NULL) >= 0) {
@@ -188,7 +187,15 @@ static bool test_rm_tree(const char *path, int depth) {   /* a folder the test m
     uv_fs_req_cleanup(&r);
     return ok;
 }
-#endif
+/* a file the test writes into a folder (no shell: system() is cmd on Windows, which knows no printf, mkdir -p, rm -rf) */
+static bool test_put(const char *dir, const char *name, const char *text) {
+    char *p = yc_printf("%s/%s", dir, name);
+    FILE *f = fopen(p, "wb");
+    bool ok = f && fputs(text, f) >= 0;
+    if (f) ok = fclose(f) == 0 && ok;
+    free(p);
+    return ok;
+}
 
 /* an info note of the core's (its text "\x01<id>...") among the thread's items loaded */
 static bool has_info_note(const ui_thread *w, const char *id) {
@@ -295,6 +302,19 @@ static void gallery_frame(cui_ctx *ui) {
         kit_tile_prepare(ui, t);
     }
     cui_paint_overlay(ui, paint_gallery, &g, sizeof g);
+}
+
+/* the window smaller than asked for: the screen holds it to its own size (Windows' WM_GETMINMAXINFO; 102windev's screen is
+ * 1024x768, a 1400 wide window there is 1028). A check made for that size says so (selftest: window clamped) and is not
+ * judged; w, h the size asked for (0: either). A window's frame and title take a little of it: a margin */
+static bool window_clamped(cui_ctx *ui, int w, int h) {
+    cui_vec2 vp = cui_viewport_size(ui);
+    return (w > 0 && vp.x < w - 40) || (h > 0 && vp.y < h - 60);
+}
+static bool asked_window_clamped(cui_ctx *ui) {   /* the size YCODE_WINDOW asked for */
+    int w = 0, h = 0;
+    const char *e = getenv("YCODE_WINDOW");
+    return e && sscanf(e, "%dx%d", &w, &h) == 2 && window_clamped(ui, w, h);
 }
 
 void selftest_frame(cui_ctx *ui, cui_app *app) {
@@ -636,8 +656,12 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (S.frames == 1) {
                 if (STILL_WAITING(!d || dir < 0 || file < 0 || broken < 0, S.step_t, 8)) break;
                 /* the linked folder sorted among the folders, the others among the files */
-                fprintf(stderr, "selftest: symlink dir=%d/%d file=%d/%d broken=%d/%d folder_first=%d\n", d->dirs[dir], d->links[dir], d->dirs[file],
-                        d->links[file], d->dirs[broken], d->links[broken], first_file < 0 || dir < first_file);
+                /* (one not listed when it gave up: -1, never read at it) */
+                #define SYML(i, of) ((i) >= 0 && d ? (int)d->of[i] : -1)
+                fprintf(stderr, "selftest: symlink dir=%d/%d file=%d/%d broken=%d/%d folder_first=%d\n", SYML(dir, dirs), SYML(dir, links), SYML(file, dirs),
+                        SYML(file, links), SYML(broken, dirs), SYML(broken, links), first_file < 0 || dir < first_file);
+                #undef SYML
+                if (!d) { S.frames = 0; clear_env("YCODE_SELFTEST_SYMLINK"); break; }
                 ui_files_test_toggle(t->root, "linkdir");
                 ui_tab_open_file(t->root, "broken", false);
                 S.frames = 2; S.step_t = yc_now(); break;
@@ -855,12 +879,16 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 next(6);
                 break;
             }
-            if (STILL_WAITING(!term_test_find(t->root, slot, "S=/", &c, &r), S.step_t, 10)) break;   /* (its output, not the typed line) */
+            /* what the shell says $0 is: the path it was given, or YCODE_SELFTEST_TERM_SHELL_SAYS (Git for Windows' bash, given
+             * as C:/.../bash.exe, says /usr/bin/bash); with none chosen, a path (S=/..., its output, not the typed line) */
+            const char *says = getenv("YCODE_SELFTEST_TERM_SHELL_SAYS") ? getenv("YCODE_SELFTEST_TERM_SHELL_SAYS") : want_shell;
+            char marker[300];
+            yc_snprintf(marker, sizeof marker, "S=%s", says ? says : "/");
+            if (STILL_WAITING(!term_test_find(t->root, slot, marker, &c, &r), S.step_t, 10)) break;
             if (yc_now() - S.step_t < 1.0) break;
+            if (!term_test_find(t->root, slot, marker, &c, &r)) term_test_dump(t->root, slot, "termtitle");   /* (what it said instead) */
             unsigned long titles, bells, notes_n;
             term_test_effects(t->root, slot, &titles, &bells, &notes_n);
-            char marker[300];
-            yc_snprintf(marker, sizeof marker, "S=%s", want_shell ? want_shell : "");
             fprintf(stderr, "selftest: term title=[%s] titles=%lu bells=%lu notes=%lu posted=%d post_id=%s post_title=[%s] shell_ok=%d\n", term_title(t->root, slot),
                     titles, bells, notes_n, nnotes, nnotes ? notes[0].id : "-", nnotes ? notes[0].title : "", !want_shell || term_test_find(t->root, slot, marker, &c, &r));
             shot("06-terminal-title");
@@ -1690,6 +1718,13 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             int in_home = 0;
             for (int i = 0; i < M.nthreads; i++) if (bp && M.threads[i]->project == bp) in_home++;
             if (phase == 0) {
+                if (asked_window_clamped(ui)) {   /* a narrower window than asked for: its page another (BOT_NARROW), not judged */
+                    cui_vec2 vp = cui_viewport_size(ui);
+                    fprintf(stderr, "selftest: window clamped: %s asked, %.0fx%.0f given (botpage)\n", getenv("YCODE_WINDOW"), vp.x, vp.y);
+                    clear_env("YCODE_SELFTEST_BOTPAGE");
+                    S.step_t = yc_now() - 1.0;
+                    break;
+                }
                 ui_pref_set(PREF_LAYOUT, LAYOUT_THREAD);
                 if (second) { at = yc_now(); phase = 50; break; }
                 ui_thread_list_test_bot_card();
@@ -1776,7 +1811,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 if (S.shot_pending || yc_now() - at < 0.5) break;
                 int want = phase - 7;
                 if (ui_bot_page_test_tab(-1) == want) { tabs++; if (want == 4) shot("bot-page-settings"); phase++; at = yc_now(); if (phase <= 11) ui_bot_page_test_tab(phase - 7); }
-                else ui_bot_page_test_tab(want);
+                else if (STILL_WAITING(true, at, 10)) ui_bot_page_test_tab(want);
+                else { phase = 12; at = yc_now(); }   /* (never drawn: given up on, tabs short, the rest still run and the layout put back) */
             } else if (phase == 12) {
                 if (S.shot_pending) break;
                 ui_bot_page_test_new_main(bid);
@@ -1834,7 +1870,10 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 bool done = nb && nb->project > 0 && sh && sh->project == nb->project;
                 if (!STILL_WAITING(!done, at, 20)) { reopened = 1; phase = 21; }
             } else if (phase == 50) {   /* the second run, narrow: the panel covers the conversation */
-                if (!STILL_WAITING(!bot || bot->project <= 0, at, 15)) { bid = bot->id; bp = bot->project; ui_bot_page_open(bid); at = yc_now(); phase = 51; }
+                if (!STILL_WAITING(!bot || bot->project <= 0, at, 15)) {
+                    if (!bot) { phase = 53; break; }   /* (none: the first run did not make it) */
+                    bid = bot->id; bp = bot->project; ui_bot_page_open(bid); at = yc_now(); phase = 51;
+                }
             } else if (phase == 51) {   /* opened narrow: the conversation; its panel asked for covers it */
                 if (yc_now() - at < 1.0) break;
                 covered = ui_bot_page_test_drew() == 'o';
@@ -2295,6 +2334,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 if (th < 0 && t && t->id != first) th = t->id;
                 if (STILL_WAITING(!(w && w->turn_count >= 1 && !ui_thread_busy(w)), at, 120)) break;
                 done = w && w->turn_count >= 1;
+                ui_usage_page_part(1);   /* the quota (the page opens on the statistics) */
                 ui_settings_open(SET_PAGE_USAGE);
                 at = yc_now(); phase = 2; break;
             }
@@ -2660,14 +2700,22 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 ui_cmd(CMD_TRANSLATE, 0, th, NULL, NULL, YC_TRANSLATE_SEND_ORIGINAL, last ? last->seq : 0);
                 at = yc_now(); phase = 9; free(prompt); break;
             }
+            /* (a reply after the person's last message: its turn really over; "not busy" alone came between two of them, and
+             * the steady turn then queued behind it, the steer going into the turn before) */
+            bool replied = false, steady_tool = false;
+            for (int i = 0; x && last && i < x->nitems; i++) {
+                if (x->items[i].seq <= last->seq) continue;
+                replied |= x->items[i].kind == IT_TEXT;
+                steady_tool |= x->items[i].kind == IT_TOOL && x->items[i].title && strstr(x->items[i].title, "sleep 2");
+            }
             if (phase == 9) {
-                if (STILL_WAITING(!PROMPT_IS("失败 MOCK-FAIL 五") || busy, at, 20)) { free(prompt); break; }
+                if (STILL_WAITING(!PROMPT_IS("失败 MOCK-FAIL 五") || busy || !replied, at, 20)) { free(prompt); break; }
                 original_ok = st == YC_SEND_ORIGINAL;
                 SEND("steady");   /* a turn that takes a while: one steered into it */
                 at = yc_now(); phase = 10; free(prompt); break;
             }
-            if (phase == 10) {
-                if (STILL_WAITING(!busy, at, 10)) { free(prompt); break; }
+            if (phase == 10) {   /* steered in once the steady turn is under way (its Bash tool shown) */
+                if (STILL_WAITING(!busy || !steady_tool || !PROMPT_IS("steady"), at, 10)) { free(prompt); break; }
                 ui_cmd(CMD_PROMPT, 0, th, "插话 六", NULL, 1, 0);
                 at = yc_now(); phase = 11; free(prompt); break;
             }
@@ -3447,11 +3495,15 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 ui_tab_open_file(t->root, "app.mdsl", false);
                 at = yc_now(); phase = 1;
             } else if (phase == 1) {   /* the set swapped in, the document mydsl's */
-                if (!STILL_WAITING(strcmp(id, "mydsl") || !kw, at, 15)) {
-                    lang = 1;
-                    const yc_syn_file_result *files;
-                    int n = ui_syntax_files(&files);
-                    for (int i = 0; i < n; i++) if (!strcmp(files[i].file, "broken.json")) bad = files[i].code == YC_SYNF_UNKNOWN_KEY;
+                /* broken.json's own error (unknown key) in too: Windows' folder watch fires as a file is made, so a set read
+                 * then may have it empty or not there yet (a later read sets it right) */
+                const yc_syn_file_result *files;
+                int n = ui_syntax_files(&files);
+                bool broken_read = false;
+                for (int i = 0; i < n; i++) if (!strcmp(files[i].file, "broken.json")) broken_read = files[i].code == YC_SYNF_UNKNOWN_KEY;
+                if (!STILL_WAITING(strcmp(id, "mydsl") || !kw || !broken_read, at, 15)) {
+                    lang = !strcmp(id, "mydsl") && kw;
+                    bad = broken_read;
                     ui_settings_open(SET_PAGE_EDITOR);
                     ui_settings_test_search("languages");   /* the row with the files, in view */
                     at = yc_now(); phase = 2;
@@ -4224,7 +4276,11 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 installed = ui_skills_test() == 3;
                 char *ln = yc_printf("%s/.claude/skills/newone", getenv("HOME"));
                 uv_fs_t lr;   /* (replaced: now to the shared folder's) */
-                linked = uv_fs_readlink(NULL, &lr, ln, NULL) == 0 && lr.ptr && strstr((const char *)lr.ptr, "/.agents/skills/newone");
+                if (uv_fs_readlink(NULL, &lr, ln, NULL) == 0 && lr.ptr) {   /* (a junction reads back as C:\... on Windows) */
+                    char *to = yc_path_fwd_dup((const char *)lr.ptr);
+                    linked = strstr(to, "/.agents/skills/newone") != NULL;
+                    free(to);
+                }
                 uv_fs_req_cleanup(&lr);
                 free(ln);
                 yc_msg *m = yc_msg_new(CMD_SKILL);
@@ -4273,6 +4329,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
              * (mock-claude-starts) carry them. The page looked at (shot agent-models) */
             static int phase, listed, badmodel, badeffort, asked, dflt, started_asked, started_dflt, labeled;
             static double at;
+            static int64_t asker;   /* the thread asked to pick: read by its id (a child started may be the one selected by then) */
             if (phase == 0) {
                 if (!t) break;
                 yc_msg *m = yc_msg_new(CMD_ROLE);
@@ -4293,12 +4350,14 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 m->thread = t->id;
                 m->s1 = yc_strdup("pick models");
                 yc_core_send(m);
+                asker = t->id;
                 at = yc_now(); phase = 1; break;
             }
             if (phase == 1) {
                 const char *line = NULL;
-                for (int i = 0; t && i < t->nitems && !line; i++)
-                    if (t->items[i].kind == IT_TEXT && t->items[i].text.p && strstr(t->items[i].text.p, "pickmodel:")) line = t->items[i].text.p;
+                const ui_thread *pt = model_thread(asker);
+                for (int i = 0; pt && i < pt->nitems && !line; i++)
+                    if (pt->items[i].kind == IT_TEXT && pt->items[i].text.p && strstr(pt->items[i].text.p, "pickmodel:")) line = pt->items[i].text.p;
                 if (STILL_WAITING(!line, at, 40)) break;
                 if (line) sscanf(strstr(line, "pickmodel:"), "pickmodel: listed=%d badmodel=%d badeffort=%d asked=%d dflt=%d", &listed, &badmodel, &badeffort, &asked, &dflt);
                 at = yc_now(); phase = 2; break;
@@ -5950,10 +6009,15 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             const char *dir = cur_root ? model_root_path(cur_root) : NULL;
             if (!dir) break;
             if (phase == 0) {   /* in the folder the tree shows (a worktree's or the project's): a tracked file the pattern matches */
-                char *cmd = yc_printf("cd '%s' && printf 'k\\n' > kept.log && git add kept.log && git -c user.email=t@t -c user.name=t commit -qm kept && "
-                                      "printf 'out/\\n*.log\\n' > .gitignore && mkdir -p out && printf 'x\\n' > out/x.txt && printf 'a\\n' > a.log", dir);
-                if (system(cmd) != 0) fprintf(stderr, "selftest: ignored setup failed\n");
+                /* (files written here, git given the folder: system() is cmd on Windows; "..." is quoted the same in both) */
+                char *out = yc_printf("%s/out", dir);
+                char *cmd = yc_printf("git -C \"%s\" add kept.log && git -C \"%s\" -c user.email=t@t -c user.name=t commit -qm kept", dir, dir);
+                bool ok = test_put(dir, "kept.log", "k\n");
+                ok = system(cmd) == 0 && ok;
+                ok = test_put(dir, ".gitignore", "out/\n*.log\n") && yc_mkdirs(out) && test_put(out, "x.txt", "x\n") && test_put(dir, "a.log", "a\n") && ok;
+                if (!ok) fprintf(stderr, "selftest: ignored setup failed\n");
                 free(cmd);
+                free(out);
                 M.sidebar_view = VIEW_FILES; M.sidebar_shown = true; ui_files_refresh(); since = yc_now(); phase = 1; break;
             }
             const char *ps[] = { "out", "out/x.txt", "a.log", "kept.log", "README.md", "src" };
@@ -5962,9 +6026,14 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (!ready && yc_now() - since < 10) break;
             if (phase == 1) { shot("tree-ignored"); phase = 2; break; }
             fprintf(stderr, "selftest: ignored out=%d inner=%d log=%d tracked=%d readme=%d src=%d\n", v[0], v[1], v[2], v[3], v[4], v[5]);
-            char *cmd = yc_printf("cd '%s' && rm -rf out a.log .gitignore && git rm -q kept.log && git -c user.email=t@t -c user.name=t commit -qm unkept", dir);
-            if (system(cmd) != 0) fprintf(stderr, "selftest: ignored cleanup failed\n");
-            free(cmd);
+            char *out = yc_printf("%s/out", dir), *alog = yc_printf("%s/a.log", dir), *gi = yc_printf("%s/.gitignore", dir);
+            char *cmd = yc_printf("git -C \"%s\" rm -q kept.log && git -C \"%s\" -c user.email=t@t -c user.name=t commit -qm unkept", dir, dir);
+            bool ok = test_rm_tree(out, 0);
+            ok = remove(alog) == 0 && ok;
+            ok = remove(gi) == 0 && ok;
+            ok = system(cmd) == 0 && ok;
+            if (!ok) fprintf(stderr, "selftest: ignored cleanup failed\n");
+            free(cmd); free(out); free(alog); free(gi);
             clear_env("YCODE_SELFTEST_IGNORED");
             S.step_t = yc_now() - 1.6;
             break;
@@ -7349,10 +7418,13 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 4; break;
             }
             if (phase == 4) {
-                char want[64];
-                yc_snprintf(want, sizeof want, "/t%lld", (long long)w->id);   /* (worktree.c: <parent>/t<thread>) */
-                if (STILL_WAITING(!strstr(term_test_tail(w->root, slot), want), at, 10)) break;
-                in_worktree = strstr(term_test_tail(w->root, slot), want) != NULL;
+                char want[64], want_win[64];   /* (worktree.c: <parent>/t<thread>; PowerShell's pwd writes it with \) */
+                yc_snprintf(want, sizeof want, "/t%lld", (long long)w->id);
+                yc_snprintf(want_win, sizeof want_win, "\\t%lld", (long long)w->id);
+                const char *tail = term_test_tail(w->root, slot);
+                bool there = strstr(tail, want) || strstr(tail, want_win);
+                if (STILL_WAITING(!there, at, 10)) break;
+                in_worktree = there;
                 not_exited = !term_has_exited(w->root, slot);
                 shot("wt-term-made");
                 phase = 9;
@@ -9379,6 +9451,9 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 if (hstep == 3) {
                     cui_input_mouse_move(ui, hx, hy);
                     if (yc_now() - at < 0.8) break;
+                    /* (the card after resting CARD_DELAY: under load, 6 groups at once, the 0.8 s were not always frames enough
+                     * on Windows and macOS; up to 3 s for it) */
+                    if (!ui_dock_test_bottom_card() && yc_now() - at < 3.0) break;
                     build_ms = ui_dock_test_build_ms();
                     bottom_kept = ui_dock_test_bottom(&tiles_n, &dock_w, &handle);   /* on the Dock: still open */
                     bottom_card = ui_dock_test_bottom_card();   /* resting on a tile: its card over it */
@@ -9436,7 +9511,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     at = yc_now(); hstep = 6; break;
                 }
                 if (hstep == 6) {
-                    bool wide = cui_viewport_size(ui).x - 2 * UI_MARGIN >= 1000;
+                    bool wide = ui_dock_rail_fits(ui);   /* (the Dock's own rule: the rail's width taken) */
                     if (STILL_WAITING(ui_dock_mode(ui) != (wide ? UI_DOCK_RAIL : UI_DOCK_BOTTOM), at, 5)) break;   /* (narrow: it floats, the bottom) */
                     autoflip = 1;
                     cui_input_mouse_move(ui, 2, 2);
@@ -9509,9 +9584,9 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 phase = 1; break;
             case 1: {
                 page = !strcmp(drew, "p") && !launcher_shown;
-                /* narrower than 1000: the sidebar over the main card, which keeps the window's width; wider: beside it */
+                /* narrow (the split's own rule): the sidebar over the main card, which keeps the window's width; wider: beside it */
                 cui_rect sc = cui_get_rect(ui, cui_make_id(ui, "sidebar-card")), mc = cui_get_rect(ui, cui_make_id(ui, "main-card"));
-                bool narrow = cui_viewport_size(ui).x - 2 * UI_MARGIN < 1000;
+                bool narrow = ui_sidebar_floats(ui, ui_dock_rail_width(ui));
                 floats = narrow ? mc.x < sc.x + sc.w : mc.x >= sc.x + sc.w;
                 if (!floats) fprintf(stderr, "selftest: layoutbench sidebar x=%.0f w=%.0f main x=%.0f\n", sc.x, sc.w, mc.x);
                 shot("bench-page");
@@ -9956,15 +10031,19 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 cui_rect card, area, body, page = ui_threadpage_test_page();
                 ui_chat_test_card_fit(&card, &area, &body);
                 cui_vec2 vp = cui_viewport_size(ui);
+                bool clamped = window_clamped(ui, sizes[k][0], sizes[k][1]);   /* (a screen smaller than the size: not judged) */
                 bool beside = page.w > 0 && page.x + page.w < vp.x - 50;   /* the panel beside the page, not over it */
                 float right = beside ? page.x + page.w : vp.x;
                 bool ok = card.w > 0 && card.x + card.w <= right + 0.5f && area.x + area.w <= right + 0.5f && card.y >= 0 && card.y + card.h <= vp.y + 0.5f
                           && card.h <= area.h * 0.6f;
                 bool sc = body.h > 0 && body.h < 40 * 14;   /* the command's forty lines did not fit: it scrolls */
-                fprintf(stderr, "selftest: asklong %dx%d page %.0f+%.0f card %.0f,%.0f %.0fx%.0f area %.0fx%.0f body %.0f%s%s\n", sizes[k][0], sizes[k][1],
-                        page.x, page.w, card.x, card.y, card.w, card.h, area.w, area.h, body.h, ok ? "" : " OUT", sc ? "" : " NOSCROLL");
-                if (!ok) inside = 0;
-                if (!sc) scrolls = 0;
+                fprintf(stderr, "selftest: asklong %dx%d page %.0f+%.0f card %.0f,%.0f %.0fx%.0f area %.0fx%.0f body %.0f%s%s%s\n", sizes[k][0], sizes[k][1],
+                        page.x, page.w, card.x, card.y, card.w, card.h, area.w, area.h, body.h, ok ? "" : " OUT", sc ? "" : " NOSCROLL", clamped ? " CLAMPED" : "");
+                if (clamped) fprintf(stderr, "selftest: window clamped: %dx%d asked, %.0fx%.0f given (asklong)\n", sizes[k][0], sizes[k][1], vp.x, vp.y);
+                else {
+                    if (!ok) inside = 0;
+                    if (!sc) scrolls = 0;
+                }
                 char name[32];
                 yc_snprintf(name, sizeof name, "ask-long-%d", k);
                 if (k == 0 || k == 2 || k == 4) shot(name);
@@ -10589,31 +10668,44 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             break;
         }
         if (getenv("YCODE_SELFTEST_REALPROBE") && yc_now() - S.step_t > 1.5) {
-            /* by hand (docs/testing.md), real agents, no turn and no model called: YCODE_PROBE=claude-code,codex-cli; a draft of
-             * each has its models and the thinking levels the probe found (a data dir where neither ran) */
-            static const char *const who[] = { "claude-code", "codex-cli" };
-            static int round, phase, models[2], levels[2];
+            /* by hand (docs/testing.md), real agents, no turn and no model called: the agents of YCODE_PROBE (default
+             * claude-code,codex-cli; a profile's id too); a draft of each has its models and the thinking levels the probe
+             * found (a data dir where they never ran). A profile with its own models is not probed (catalog.c): its list is
+             * what shows, its levels models.dev's if it knows them, so its levels are waited for a little, not required */
+            static char who[4][64];
+            static int nwho, round, phase, models[4], levels[4];
             static int64_t project;
-            static double at;
+            static double at, md_at;
             if (phase == 0) {
                 if (!t) break;
+                const char *list = getenv("YCODE_PROBE") && *getenv("YCODE_PROBE") ? getenv("YCODE_PROBE") : "claude-code,codex-cli";
+                for (const char *p = list; *p && nwho < 4;) {
+                    size_t n = strcspn(p, ",");
+                    if (n && n < sizeof who[0]) { memcpy(who[nwho], p, n); who[nwho][n] = 0; nwho++; }
+                    p += n + (p[n] == ',');
+                }
                 project = t->project;
                 ui_new_thread(project, false);
-                at = yc_now(); phase = 1; break;
+                at = yc_now(); md_at = 0; phase = 1; break;
             }
             ui_thread *d = model_draft(project, false);
             const ui_config *md = d ? ui_test_config(d, "model") : NULL, *lv = d ? ui_test_config(d, "thought_level") : NULL;
-            if (phase == 1) {
+            if (phase == 1 && round < nwho) {
                 if (d) yc_replace(&d->agent, who[round]);
-                if (STILL_WAITING(!(d && d->opts_agent && !strcmp(d->opts_agent, who[round]) && md && md->nchoices > 1 && lv), at, 60)) break;
-                models[round] = md ? md->nchoices : 0;
-                levels[round] = lv ? lv->nchoices : 0;
-                fprintf(stderr, "selftest: realprobe %s model=%s level=%s\n", who[round], md && md->current ? md->current : "-", lv && lv->current ? lv->current : "-");
-                shot(round ? "real-probe-codex" : "real-probe-claude");
-                if (++round < 2) { at = yc_now(); break; }
+                bool mine = d && d->opts_agent && !strcmp(d->opts_agent, who[round]) && md && md->nchoices >= 1;
+                if (mine && !md_at) md_at = yc_now();
+                if (STILL_WAITING(!mine || (!lv && yc_now() - md_at < 5), at, 60)) break;
+                models[round] = mine ? md->nchoices : 0;
+                levels[round] = mine && lv ? lv->nchoices : 0;
+                fprintf(stderr, "selftest: realprobe %s model=%s level=%s models=%d levels=%d\n", who[round], mine && md->current ? md->current : "-",
+                        mine && lv && lv->current ? lv->current : "-", models[round], levels[round]);
+                char name[96];
+                yc_snprintf(name, sizeof name, "real-probe-%s", who[round]);
+                shot(name);
+                if (++round < nwho) { at = yc_now(); md_at = 0; break; }
                 phase = 2; break;
             }
-            fprintf(stderr, "selftest: realprobe claude models=%d levels=%d codex models=%d levels=%d\n", models[0], levels[0], models[1], levels[1]);
+            for (int i = 0; i < nwho; i++) fprintf(stderr, "selftest: realprobe %s models=%d levels=%d\n", who[i], models[i], levels[i]);
             clear_env("YCODE_SELFTEST_REALPROBE");
             S.step_t = yc_now() - 1.0;
             break;
@@ -11629,6 +11721,9 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 cui_rect close, card;
                 ui_threadpage_test_fit(&close, &card);
                 bool ok = close.w > 0 && card.w > 0 && close.x + close.w <= card.x + card.w + 0.5f && close.x >= card.x;
+                /* (the bar takes the last frame's sizes: under load the second after a resize may not have been frames enough
+                 * for it to settle; up to 3 s, then judged) */
+                if (!ok && yc_now() - at < 3.0) break;
                 if (close.w > 0) seen++;
                 cui_vec2 vp = cui_viewport_size(ui);
                 fprintf(stderr, "selftest: panelfit at %d viewport %.0f close %.0f+%.0f card %.0f+%.0f%s\n", widths[k], vp.x, close.x, close.w, card.x, card.w, ok ? "" : " OUT");
@@ -12081,8 +12176,13 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 ui_chat_test_quote_rects(&tx, &bt);
                 if (STILL_WAITING((!w || ui_thread_busy(w) || w->turns < 1 || tx.h < 100), at, 15)) break;
                 if (yc_now() - at < 1.0) break;   /* settled, scrolled to the end */
-                /* from the reply's top line ("Heading two") to its bottom: the reply ends the text in view */
-                x0 = tx.x + 1; y0 = tx.y + 2; x1 = tx.x + tx.w - 2; y1 = tx.y + tx.h - 2;
+                /* from the reply's top line ("Heading two") to its bottom: the reply ends the text in view. Its top is the reply
+                 * item's, not the view's: in a low window a tool row above it is in view, and a press there is that row's */
+                int reply = 0;
+                for (int i = 0; w && i < w->nitems; i++) if (w->items[i].kind == IT_TEXT) reply = w->items[i].seq;
+                float iy = 0, ih = 0;
+                bool placed = reply && ui_chat_test_item_y(w->id, reply, &iy, &ih);
+                x0 = tx.x + 1; y0 = (placed && iy > tx.y ? iy : tx.y) + 2; x1 = tx.x + tx.w - 2; y1 = tx.y + tx.h - 2;
                 shot("mdselect-before");
                 cui_input_mouse_move(ui, x0, y0); phase = 3; break;
             }
@@ -13432,11 +13532,12 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             if (phase == 0) {   /* the listing in */
                 static bool made;
-#ifndef _WIN32
-                if (!made) { char *cmd = yc_printf("mkdir -p '%s/kept-dir' && printf 'a\\n' > '%s/kept-dir/a.txt'", getenv("YCODE_SELFTEST"), getenv("YCODE_SELFTEST")); if (system(cmd) != 0) fprintf(stderr, "selftest: kept setup failed\n"); free(cmd); }
-#endif
+                if (!made) {   /* (written here, no shell: on Windows system() is cmd) */
+                    char *kd = yc_printf("%s/kept-dir", getenv("YCODE_SELFTEST"));
+                    if (!yc_mkdirs(kd) || !test_put(kd, "a.txt", "a\n")) fprintf(stderr, "selftest: kept setup failed\n");
+                    free(kd);
+                }
                 made = true;
-                (void)made;   /* (Windows: no setup, the listing as it is) */
                 const ui_res *r = ui_res_use(dir, YC_PRIO_VISIBLE);
                 if (STILL_WAITING(r->state != RS_READY, S.step_t, 10)) break;
                 ui_res_forget(stk);
@@ -13467,11 +13568,9 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 fresh_kept = (int)(kept_now - k0);
                 c0 = computed_now;
                 ui_res_forget(dir);
-#ifndef _WIN32
-                char *cmd = yc_printf("printf 'k\\n' > '%s/kept-dir/kept-new.txt'", getenv("YCODE_SELFTEST"));
-                if (system(cmd) != 0) fprintf(stderr, "selftest: kept write failed\n");
-                free(cmd);
-#endif
+                char *kd = yc_printf("%s/kept-dir", getenv("YCODE_SELFTEST"));
+                if (!test_put(kd, "kept-new.txt", "k\n")) fprintf(stderr, "selftest: kept write failed\n");
+                free(kd);
                 at = yc_now(); phase = 5; break;
             }
             if (phase == 5) {   /* the change seen while it lingers; asked again */
@@ -13495,9 +13594,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 7) stale_computed = (int)(computed_now - c0);
             fprintf(stderr, "selftest: kept fresh_computed=%d fresh_kept=%d fresh_ms=%d stale_shown=%d updated=%d stale_computed=%d\n",
                     fresh_computed, fresh_kept, fresh_took, stale_shown, stale_updated, stale_computed);
-#ifndef _WIN32
-            { char *cmd = yc_printf("rm -rf '%s/kept-dir'", getenv("YCODE_SELFTEST")); if (system(cmd) != 0) fprintf(stderr, "selftest: kept cleanup failed\n"); free(cmd); }
-#endif
+            { char *kd = yc_printf("%s/kept-dir", getenv("YCODE_SELFTEST")); if (!test_rm_tree(kd, 0)) fprintf(stderr, "selftest: kept cleanup failed\n"); free(kd); }
             clear_env("YCODE_SELFTEST_KEPT");
             S.step_t = yc_now() - 1.6;
             break;
@@ -13547,16 +13644,23 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 seq0 = seq;
                 y0 = ay;
                 off0 = ui_chat_test_scroll_info().y;
-                for (int i = 0; i < lt->nitems && lt->items[i].seq < seq; i++) if (lt->items[i].height > 0) { lt->items[i].height = 0; forgot++; }
+                /* (not built in the last frame either: one built then is measured again from its rectangle at once, as if
+                 * nothing were forgotten). Each one's height made wrong by a known amount, not cleared: cleared, the estimate
+                 * that takes its place can be what it measured (Windows' fonts: shift=0), and nothing above would change */
+                for (int i = 0; i < lt->nitems && lt->items[i].seq < seq; i++)
+                    if (lt->items[i].height > 0) { lt->items[i].height += 97; lt->items[i].built = 0; forgot++; }
                 phase = 3;
                 break;
             }
-            if (phase == 3) {
+            if (phase == 3) {   /* the offset's largest move over the frames (once measured again it may come back) */
+                static float shift;
                 ui_chat_test_view(&seq, &ay, &built, &loaded, &estimated);
                 if (seq == seq0) { same++; float d = ay - y0; if (d < 0) d = -d; if (d > moved) moved = d; }
+                float sh = ui_chat_test_scroll_info().y - off0;
+                if (sh < 0) sh = -sh;
+                if (sh > shift) shift = sh;
                 if (++frames < 20) break;
-                float shift = ui_chat_test_scroll_info().y - off0;
-                fprintf(stderr, "selftest: long anchor forgot=%d same=%d/%d moved=%.1f shift=%.0f\n", forgot, same, frames, moved, shift < 0 ? -shift : shift);
+                fprintf(stderr, "selftest: long anchor forgot=%d same=%d/%d moved=%.1f shift=%.0f\n", forgot, same, frames, moved, shift);
                 shot("long-anchored");
                 t0 = yc_now();
                 phase = 20;
@@ -13791,7 +13895,12 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 S.step_t = yc_now() - 1.2;
                 break;
             case 14: {   /* the right pane's tab into the left pane's middle: a strip drawn after another one handles its own drop */
-                cui_rect tb = ui_tabs_rect(b), rc = ui_pane_rect(M.tabs[c].pane);
+                cui_rect tb = ui_tabs_rect(b), rc = ui_pane_rect(M.tabs[c].pane), rb = ui_pane_rect(M.tabs[b].pane);
+                /* (its rectangle once drawn where it now is, inside its own pane: the frame after a's close may still have the
+                 * old one; on Windows the shot before took the time of the frames between) */
+                static int waited;   /* (30 frames at most: then on as before) */
+                if (!(tb.w > 0 && tb.x >= rb.x && tb.x + tb.w <= rb.x + rb.w + 1) && waited++ < 30) break;
+                waited = 0;
                 x0 = tb.x + tb.w / 2;
                 y0 = tb.y + tb.h / 2;
                 w0 = rc.x + rc.w / 2;

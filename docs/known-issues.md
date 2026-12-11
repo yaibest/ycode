@@ -9,6 +9,7 @@
 
 **悬空指针和地址复用排查（2026-12-03）之后还剩的**（排查到的都修了，见 git 记录；下面是修法留下的边界）
 - 客户端编号按环轮着给（`core/clients.c`），刚断开的那个编号要等其余 15 个都用过才再给出去；结果里只带编号、不带代次，所以理论上仍可能发错，只是要在一个任务的时限（最多 120 s）内连上断开 16 次。
+- Windows 上用量统计的“本地日”取自 CRT 的时区：用户从设了 IANA 名 `TZ`（如 `Asia/Shanghai`）的 shell 启动 ycode 时，MSVC 的 CRT 会把它当成 UTC，统计按 UTC 切分日期。不设 `TZ`（GUI 启动的常态）时是对的（2026-12-10 实测）。
 - `os/pty_win.c`：读写线程超时不结束时，这个终端的状态（`yc_pty`、它的锁和句柄）故意不释放，记一行日志（Windows 没跑过）。
 
 ## 剩余缺口
@@ -19,7 +20,7 @@
 | 希伯来文、阿拉伯文、泰文、天城文等需要整形的文字显示不对 | 字形都有了，缺的是 CUI 的整形（bidi、组合符号定位）；`CUI_TEXT_SHAPING` 是实验性的，还没在 ycode 里打开 |
 | PDF、Office 无法预览 | 用“用系统应用打开”兜底 |
 | OpenCode 2 的套餐额度没有查（第 13 批第 5 步） | 本机没装，回答的形状核不了；装上以后照 agy / omp 的做法加进 `qcli.c` |
-| Windows 只在 102windev 一台机器上跑过（2026-12-02 全量 258 通过 / 1 失败 / 6 跳过，剩下两项偶发，见 `docs/testing.md`）；Linux 只在 arm64 的 Xvfb 里跑过第一个自测场景，另外能在 Docker（AlmaLinux 8）里构建、跑单元测试并打出 x64 和 arm64 的包 | Windows 的偶发项待查；npm 的 `.cmd` 垫片已能解析后直接启动（L4，`base/cmdshim.c`，见 `docs/platform.md`） |
+| Windows 只在 102windev 一台机器上跑过（2026-12-11 全量 350 通过 / 0 失败 / 13 跳过，见 `docs/testing.md`；那台的屏幕是 1024×768，要大窗口的检查在那里跳过）；Linux 只在 arm64 的 Xvfb 里跑过第一个自测场景，另外能在 Docker（AlmaLinux 8）里构建、跑单元测试并打出 x64 和 arm64 的包 | Windows 的偶发项待查；npm 的 `.cmd` 垫片已能解析后直接启动（L4，`base/cmdshim.c`，见 `docs/platform.md`） |
 
 ## 桌面常驻（第 11 批，2026-12-04）
 

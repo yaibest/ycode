@@ -15,7 +15,7 @@ if os.environ.get("YCODE_TEXT_RUN"):   # a text job (core/agent/textjob.c: a tra
     # back as "[lang] text" in pieces; MOCK-FAIL in it: an error result; MOCK-SLOW: slow pieces (to be stopped)
     if os.environ.get("YCODE_DATA_DIR"):
         with open(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-claude-text"), "a", encoding="utf-8") as f:
-            f.write(json.dumps({"argv": sys.argv[1:], "cwd": os.getcwd()}) + "\n")
+            f.write(json.dumps({"argv": sys.argv[1:], "cwd": os.getcwd().replace(os.sep, "/")}) + "\n")   # (with /: Windows' C:\\...)
     msg = json.loads(sys.stdin.readline() or "{}").get("message", {}).get("content", "")
     import re
     m = re.search(r"<text>\n(.*)\n</text>", msg, re.S)
