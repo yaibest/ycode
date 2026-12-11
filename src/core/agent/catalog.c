@@ -354,7 +354,7 @@ char *yc_catalog_options(const char *agent, const char *model_asked, const yc_th
         const char *cands[] = { yc_jstr(wants, "thought_level"), prefs_get(pd, agent, model_key, "thought_level", "thought_level"),
                                 claude || own_model ? c->effort : NULL, claude ? "medium" : NULL };
         for (int k = 0; k < 4 && !effort; k++) if (level_of(entry, cands[k])) effort = cands[k];
-        if (a->driver == &YC_DRIVER_CLAUDE) json = yc_claude_options(c->models, NULL, model, effort);
+        if (a->driver == &YC_DRIVER_CLAUDE) json = yc_claude_options(c->models, NULL, model, effort, a->url && *a->url);
         else json = yc_codex_options(c->models, NULL, model, effort, NULL);
         yyjson_doc_free(md);
         char *mine = json ? yc_agent_config_models(a, json) : NULL;   /* a profile's models in the agent's place */

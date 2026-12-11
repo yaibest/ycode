@@ -338,6 +338,8 @@ typedef struct {
     int pane;                     /* the leaf of the pane tree it is in (panes.c) */
     bool shown;                   /* the one its pane shows */
     double opened;                /* when it was added (yc_now): it grows in (tabs.c); 0 restored, no motion */
+    uint32_t uid;                 /* its own number, never given again (ui_tab_uid): its canvas's id, which an index would
+                                   * hand to the next tab the frame after one before it closes */
 } ui_tab;
 
 typedef struct {

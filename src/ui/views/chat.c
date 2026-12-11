@@ -1665,6 +1665,12 @@ static cui_selection_where quote_where;   /* the whole of it then: where it star
 typedef struct { int64_t thread; int seq, turn; float y, h; } shown_item;
 static shown_item laid_out[SHOWN_MAX];
 static int nlaid_out;
+/* self test: where an item was laid out last frame (screen y and height), false when it was not */
+bool ui_chat_test_item_y(int64_t thread, int seq, float *y, float *h) {
+    for (int k = 0; k < nlaid_out; k++)
+        if (laid_out[k].thread == thread && laid_out[k].seq == seq) { *y = laid_out[k].y; *h = laid_out[k].h; return true; }
+    return false;
+}
 
 static bool item_at(ui_thread *t, float y, int *seq, int *turn) {
     for (int k = 0; k < nlaid_out; k++)

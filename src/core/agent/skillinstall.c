@@ -192,7 +192,8 @@ static void stage_work(void *u) {
     for (int i = 0; i < j->nclaude; i++) {   /* a link of that name in a Claude folder, pointing elsewhere: asked about */
         char *at = yc_printf("%s/%s", j->claude_dirs[i], j->name), *mine = yc_printf("%s/%s", j->dest, j->name);
         uv_fs_t lr;
-        if (uv_fs_readlink(NULL, &lr, at, NULL) == 0 && lr.ptr && strcmp((const char *)lr.ptr, mine)) {
+        /* (yc_path_same: a junction reads back as C:\... on Windows, mine is written with /) */
+        if (uv_fs_readlink(NULL, &lr, at, NULL) == 0 && lr.ptr && !yc_path_same((const char *)lr.ptr, mine)) {
             char *line = yc_printf("#link\t%s\t%s\n", at, (const char *)lr.ptr);
             yc_buf_puts(&b, line);
             free(line);

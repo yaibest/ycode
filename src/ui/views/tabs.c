@@ -136,6 +136,11 @@ static int first_mode(int kind, const char *path) {
     return kind == TAB_FILE && ui_file_markdown(path) ? ui_pref(PREF_MD_MODE) : FILE_MODE_SOURCE;
 }
 
+uint32_t ui_tab_uid(void) {   /* a tab's own number (ui_tab's uid): counted up, never reused */
+    static uint32_t next;
+    return ++next;
+}
+
 static int add_tab(int kind, int64_t thread, int64_t root, const char *path, bool preview) {
     int pane = ui_pane_focused();
     /* a new preview replaces the focused pane's old one in its place */
@@ -144,6 +149,7 @@ static int add_tab(int kind, int64_t thread, int64_t root, const char *path, boo
             if (M.tabs[i].preview && M.tabs[i].pane == pane) {
                 free(M.tabs[i].path);
                 M.tabs[i] = (ui_tab){ kind, thread, root, path ? yc_strdup(path) : NULL, true };
+                M.tabs[i].uid = ui_tab_uid();
                 M.tabs[i].pane = pane;
                 M.tabs[i].mode = first_mode(kind, path);
                 return i;
@@ -153,6 +159,7 @@ static int add_tab(int kind, int64_t thread, int64_t root, const char *path, boo
     int at = M.active_tab >= 0 && M.active_tab < M.ntabs ? M.active_tab + 1 : M.ntabs;
     memmove(&M.tabs[at + 1], &M.tabs[at], sizeof *M.tabs * (size_t)(M.ntabs - at));
     M.tabs[at] = (ui_tab){ kind, thread, root, path ? yc_strdup(path) : NULL, preview };
+    M.tabs[at].uid = ui_tab_uid();
     M.tabs[at].pane = pane;
     M.tabs[at].mode = first_mode(kind, path);
     M.tabs[at].opened = yc_now();
@@ -475,7 +482,7 @@ void ui_tabs_strip(cui_ctx *ui, int leaf, float max_w) {
         tp.busy = t->kind == TAB_THREAD && th && ui_thread_busy(th);
         tp.modified = t->kind == TAB_FILE && ui_editor_dirty(t->root, t->path);
         char id[32];
-        yc_snprintf(id, sizeof id, "tab-%d", i);
+        yc_snprintf(id, sizeof id, "tab-%u", (unsigned)t->uid);
         tp.hovered = ui_hovering(ui, id);
         tp.close_hovered = tp.hovered && mouse.x >= closes[i].x && mouse.x < closes[i].x + closes[i].w && mouse.y >= closes[i].y &&
                            mouse.y < closes[i].y + closes[i].h;
@@ -554,7 +561,7 @@ void ui_tabs_strip(cui_ctx *ui, int leaf, float max_w) {
         tab_paint tp = tps[k];
         float w = ws[k];
         char id[32];
-        yc_snprintf(id, sizeof id, "tab-%d", i);
+        yc_snprintf(id, sizeof id, "tab-%u", (unsigned)t->uid);
         if (GHOST.on && GHOST.leaf == leaf && GHOST.pos == k) tab_ghost(ui);
         drawn_last = k;
         if (overflow && w > max_w - MORE_BUTTON) w = max_w - MORE_BUTTON > 80 ? max_w - MORE_BUTTON : 80;

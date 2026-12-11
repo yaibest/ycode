@@ -25,11 +25,22 @@
 
 /* ---- which Dock, if any ---- */
 
+/* the sidebar floats over the main column (ui/layout/split.c: the room beside the rail narrower than the layout's
+ * sidebar_floats_below); rail: the rail's width taken first. One rule for the split, the Dock and the self tests */
+bool ui_sidebar_floats(cui_ctx *ui, float rail) {
+    const ui_layout *L = ui_lay();
+    return L->sidebar_floats_below > 0 && cui_viewport_size(ui).x - rail - 2 * UI_MARGIN < L->sidebar_floats_below;
+}
+
+bool ui_dock_rail_fits(cui_ctx *ui) { return !ui_sidebar_floats(ui, RAIL_W); }   /* auto's rule: the sidebar beside the rail */
+
 int ui_dock_mode(cui_ctx *ui) {
     const ui_layout *L = ui_lay();
     if (L->dock == UI_DOCK_NEVER) return UI_DOCK_NONE;
     int pick = L->dock == UI_DOCK_ALWAYS ? ui_pref(PREF_DOCK_BENCH) + 1 : ui_pref(PREF_DOCK_IDE);   /* the workbench's has no "off" */
-    bool floats = L->sidebar_floats_below > 0 && cui_viewport_size(ui).x - 2 * UI_MARGIN < L->sidebar_floats_below;
+    /* auto: the rail only where the sidebar would not float with it there (taking the rail's width; with it left out,
+     * a window a little wider than the limit had the rail and a floating sidebar both) */
+    bool floats = ui_sidebar_floats(ui, RAIL_W);
     switch (pick) {
     case 1: return UI_DOCK_RAIL;
     case 2: return UI_DOCK_BOTTOM;
