@@ -35,6 +35,7 @@ static const builtin BUILTINS[] = {
     { "codex-cli", "Codex", "codex", { "app-server" }, &YC_DRIVER_CODEX },
     { "antigravity", "Antigravity", "agy", { "acp" }, &YC_DRIVER_ACP },
     { "omp", "OMP", "omp", { "acp" }, &YC_DRIVER_ACP },
+    { "pi", "Pi", "pi", { "--mode", "rpc" }, &YC_DRIVER_PI },
     { "opencode", "OpenCode", "opencode", { "acp" }, &YC_DRIVER_ACP },
     { "cursor", "Cursor", "cursor-agent", { "acp" }, &YC_DRIVER_ACP },
     { "copilot", "GitHub Copilot", "copilot", { "--acp" }, &YC_DRIVER_ACP },
@@ -69,6 +70,7 @@ static char *detail_of(const yc_agent *a) {
 static const yc_driver *driver_named(const char *name) {
     if (name && !strcmp(name, "claude")) return &YC_DRIVER_CLAUDE;
     if (name && !strcmp(name, "codex")) return &YC_DRIVER_CODEX;
+    if (name && !strcmp(name, "pi")) return &YC_DRIVER_PI;
     return &YC_DRIVER_ACP;
 }
 

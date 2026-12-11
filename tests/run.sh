@@ -24,7 +24,7 @@ fresh() {   # a git repository and a data dir that knows the mock agent
     (cd "$WORK/proj" && printf '# demo\n' > README.md && printf 'int main(void) { return 0; }\n' > src/main.c &&
         git init -q && git add . && git -c user.email=t@t -c user.name=t commit -qm init)
     git -C "$WORK/proj" config user.email t@t && git -C "$WORK/proj" config user.name t
-    printf '[{"id":"mock","name":"Mock agent","command":"'"$PY"'","args":["-I","%s/tests/mock_acp.py"]},{"id":"mock-claude","name":"Mock Claude","command":"'"$PY"'","args":["-I","%s/tests/mock_claude.py"],"driver":"claude"},{"id":"mock-codex","name":"Mock Codex","command":"'"$PY"'","args":["-I","%s/tests/mock_codex.py"],"driver":"codex"}]' "$ROOTW" "$ROOTW" "$ROOTW" > "$WORK/data/agents.json"
+    printf '[{"id":"mock","name":"Mock agent","command":"'"$PY"'","args":["-I","%s/tests/mock_acp.py"]},{"id":"mock-claude","name":"Mock Claude","command":"'"$PY"'","args":["-I","%s/tests/mock_claude.py"],"driver":"claude"},{"id":"mock-codex","name":"Mock Codex","command":"'"$PY"'","args":["-I","%s/tests/mock_codex.py"],"driver":"codex"},{"id":"mock-pi","name":"Mock pi","command":"'"$PY"'","args":["-I","%s/tests/mock_pi.py"],"driver":"pi"}]' "$ROOTW" "$ROOTW" "$ROOTW" "$ROOTW" > "$WORK/data/agents.json"
 }
 
 run() {     # run <name> [VAR=value ...]
@@ -55,7 +55,7 @@ if [ -z "$bad" ]; then echo "ok    no rename() that would not replace a file on 
 else echo "FAIL  rename() used (yc_rename replaces on Windows too)"; head -5 <<<"$bad"; keep_out $LINENO; fail=1; fi
 # T2: every self-test option (YCODE_SELFTEST_<NAME> in selftest.c) is run here, by its whole name or as sock's <scenario>;
 # the ones only for looking by hand are listed with why
-manual="UPDATE SYNTAXES_MANY PIXEL SNAPONLY STARTFRAMES LAYOUTSHOTS MCP_REAL STICKY_Y REALDISPATCH REALBG REALBGAGENT REALPROBE REALG7 REALKEEP REALUSAGE REALMCPHTTP TERMDUMP"   # UPDATE: tools/test-update.sh runs it (a packaged app, group 28); SYNTAXES_MANY: SYNTAXES with 70 files, for a small window's shot of the list; TERMDUMP: TERMATTACH prints the terminal when it gives up (debugging); REALDISPATCH: real agents dispatch a named role, costs turns (docs/testing.md); STICKY_Y: the tree scrolled that far for STICKY's shot (a long list looked at by hand); MCP_REAL: a real agent, costs a turn; PIXEL: tests/pixel (Winc's shots); SNAPONLY: a copied data folder's restore, looked at; STARTFRAMES: the first frames' shots; LAYOUTSHOTS: tools/shot-diff.sh's pictures (batch 14: the layout refactor compared byte for byte)
+manual="UPDATE SYNTAXES_MANY PIXEL SNAPONLY STARTFRAMES LAYOUTSHOTS MCP_REAL STICKY_Y REALDISPATCH REALBG REALBGAGENT REALPROBE REALG7 REALKEEP REALUSAGE REALMCPHTTP TERMDUMP REALPI"   # REALPI: the real pi (docs/testing.md); UPDATE: tools/test-update.sh runs it (a packaged app, group 28); SYNTAXES_MANY: SYNTAXES with 70 files, for a small window's shot of the list; TERMDUMP: TERMATTACH prints the terminal when it gives up (debugging); REALDISPATCH: real agents dispatch a named role, costs turns (docs/testing.md); STICKY_Y: the tree scrolled that far for STICKY's shot (a long list looked at by hand); MCP_REAL: a real agent, costs a turn; PIXEL: tests/pixel (Winc's shots); SNAPONLY: a copied data folder's restore, looked at; STARTFRAMES: the first frames' shots; LAYOUTSHOTS: tools/shot-diff.sh's pictures (batch 14: the layout refactor compared byte for byte)
 unrun=""
 for n in $(grep -oE 'YCODE_SELFTEST_[A-Z0-9_]+' "$ROOT/src/ui/test/selftest.c" | sort -u | sed 's/^YCODE_SELFTEST_//'); do
     grep -qE "^[^#]*YCODE_SELFTEST_$n\b|^sock \"[^\"]*\" $n " "$0" || [[ " $manual " == *" $n "* ]] || unrun="$unrun $n"
@@ -1166,6 +1166,14 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: liveout grew=1 tail=1 whole=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    a command's output shown as it prints (Codex)"
 else echo "FAIL  a command's output shown as it prints"; grep "selftest: liveout\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+# pi's driver (core/agent/drv_pi.c, tests/mock_pi.py; docs/design/agent/pi.md): a command's output as it prints, the model
+# and level pickers, an extension's select as a form, a steer into a running turn, an unanswered confirm expiring, the
+# model's error. Shots pi-live-out, pi-ask
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_PIAGENT=1 "$BIN" 2>&1)
+if grep -q "selftest: pi grew=1 whole=1 configs=1 form=1 picked=1 steered=1 expired=1 failed=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    pi: output as it prints, pickers, extension dialogs, steer, errors"
+else echo "FAIL  pi's driver"; grep "selftest: pi\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # a tool's detail (core/agent/tooldetail.c, views/toolview.c): the request card shows the write's diff; opened, the
 # commands show whole and the write its diff, a command's row the agent's words for it; a read its file and line, a
 # fetch its url, another tool its arguments as rows. Shots tool-ask, tool-view

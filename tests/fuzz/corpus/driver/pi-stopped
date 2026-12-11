@@ -1,0 +1,17 @@
+ð–{"type": "extension_ui_request", "id": "e0", "method": "setStatus", "statusKey": "x", "statusText": "\u001b[31mhi\u001b[0m"}
+{"type": "response", "id": "y1", "command": "get_state", "success": true, "data": {"model": {"id": "m", "name": "M", "provider": "p", "contextWindow": 1000, "reasoning": true}, "thinkingLevel": "low", "sessionFile": "/tmp/s.jsonl", "sessionId": "s1"}}
+{"type": "response", "id": "y2", "command": "get_available_models", "success": true, "data": {"models": [{"id": "m", "name": "M", "provider": "p", "contextWindow": 1000, "reasoning": true}, {"id": "n", "provider": "p"}]}}
+{"type": "response", "id": "y3", "command": "get_commands", "success": true, "data": {"commands": [{"name": "skill:a", "description": "d", "source": "skill"}]}}
+{"type": "response", "id": "y4", "command": "get_available_thinking_levels", "success": true, "data": {"levels": ["minimal", "low"]}}
+{"type": "response", "id": "y5", "command": "prompt", "success": true, "data": {"disposition": "started"}}
+
+--
+{"type": "agent_start"}
+{"type": "message_end", "message": {"role": "assistant", "stopReason": "aborted"}}
+
+--
+{"type": "response", "id": "y8", "command": "abort", "success": true}
+{"type": "agent_settled", "aborted": true}
+
+--
+{"type": "response", "id": "y9", "command": "fork", "success": false, "error": "x"}

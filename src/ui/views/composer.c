@@ -1549,7 +1549,7 @@ void ui_composer(cui_ctx *ui, ui_thread *t) {
     }
     const char *draft = ui_draft(t);
     const ui_agent *ag = t->agent ? model_agent(t->agent) : NULL;
-    bool cannot_send_on = !ui_pref(PREF_AGENT_TOOLS) || (ag && ag->driver && !strcmp(ag->driver, "acp")) || t->origin;   /* (as core.c's J12) */
+    bool cannot_send_on = !ui_pref(PREF_AGENT_TOOLS) || (ag && ag->driver && (!strcmp(ag->driver, "acp") || !strcmp(ag->driver, "pi"))) || t->origin;   /* (as core.c's J12) */
     if (cannot_send_on && strchr(draft, '@')) {   /* J12: named, and its agent cannot send the work on: ycode will, said before it is sent */
         char *named = ui_named_in(draft);
         if (named) {

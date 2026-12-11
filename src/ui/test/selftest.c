@@ -111,6 +111,13 @@ static bool has_text(const ui_thread *w) {
     return false;
 }
 
+/* a reply of the thread's says s (PIAGENT) */
+static bool pi_said(const ui_thread *w, const char *s) {
+    for (int i = 0; w && i < w->nitems; i++)
+        if (w->items[i].kind == IT_TEXT && w->items[i].text.p && strstr(w->items[i].text.p, s)) return true;
+    return false;
+}
+
 /* T1: a wait that gives up fails the run. STILL_WAITING(not_yet, since, seconds) is true while the thing
  * waited for has not happened and the time is not up; when it is up it says what it gave up on, once for
  * each place, and finish() reports the run as failed. A step then carries on, so the rest still prints. */
@@ -3974,6 +3981,59 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             fprintf(stderr, "selftest: realkeep mode=%s after=%s model=%s after=%s kept=%d spent=%lld usd=%s\n", chosen, after, model_was, model_after, kept,
                     w ? (long long)w->spent_tokens : -1LL, w && w->spent_usd ? w->spent_usd : "-");   /* (J54: what the turns spent, as the core added it) */
             clear_env("YCODE_SELFTEST_REALKEEP");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_REALPI") && yc_now() - S.step_t > 1.5) {
+            /* pi's driver with the real pi (by hand; YCODE_AGENT=pi, YCODE_TEST_MODEL a local model costs nothing): a turn that
+             * runs a command, its output and the reply; renamed in ycode (pi says the name back); the agent hibernated
+             * (YCODE_HIBERNATE_SECONDS small) and the next message reopens its session file: it remembers the first turn */
+            static int phase, tool, replied, named, remembered;
+            static double at;
+            static int64_t th, first;
+            static char model[96];
+            ui_thread *w = th > 0 ? model_thread(th) : NULL;
+            if (phase == 0) {
+                if (!t) break;
+                first = t->id;
+                M.select_next_new = t->project;
+                yc_msg *nm = yc_msg_new(CMD_NEW_THREAD);
+                nm->project = t->project;
+                nm->s1 = yc_strdup(getenv("YCODE_AGENT"));
+                nm->s2 = yc_strdup("Use the bash tool to run: echo hello-ycode . Then reply with only the word: DONE");
+                nm->s4 = real_options();   /* the cheapest model, the lowest thinking (CLAUDE.md) */
+                yc_core_send(nm);
+                th = -1;
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if (th < 0 && t && t->id != first) th = t->id;
+                if (STILL_WAITING(!(w && w->turn_count >= 1 && !ui_thread_busy(w)), at, 600)) break;
+                for (int i = 0; i < w->nitems; i++) {
+                    tool |= w->items[i].kind == IT_TOOL && w->items[i].output && strstr(w->items[i].output, "hello-ycode");
+                    replied |= w->items[i].kind == IT_TEXT && w->items[i].text.len > 0;
+                }
+                const ui_config *mo = ui_test_config(w, "model");
+                yc_snprintf(model, sizeof model, "%s", mo && mo->current ? mo->current : "-");
+                ui_cmd(CMD_RENAME_THREAD, 0, w->id, "pi probe", NULL, 0, 0);
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {   /* named; then idle long enough to be hibernated */
+                if (STILL_WAITING(!(w->title && !strcmp(w->title, "pi probe")), at, 20)) break;
+                named = 1;
+                if (yc_now() - at < 8) break;
+                ui_cmd(CMD_PROMPT, 0, w->id, "Which single word did you reply with in your previous answer? Reply with only that word.", NULL, 0, 0);
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {
+                if (STILL_WAITING(!(w->turn_count >= 2 && !ui_thread_busy(w)), at, 600)) break;
+                for (int i = w->nitems - 1; i >= 0 && !remembered; i--)
+                    if (w->items[i].kind == IT_TEXT && w->items[i].text.p && strstr(w->items[i].text.p, "DONE")) remembered = 1;
+                phase = 9; break;
+            }
+            fprintf(stderr, "selftest: realpi tool=%d replied=%d model=%s named=%d remembered=%d spent=%lld\n", tool, replied, model, named, remembered,
+                    w ? (long long)w->spent_tokens : -1LL);
+            clear_env("YCODE_SELFTEST_REALPI");
             S.step_t = yc_now() - 1.0;
             break;
         }
@@ -10381,6 +10441,92 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             fprintf(stderr, "selftest: widecode wide=%d plain_kept=%d sideways=%d (%.0f %.0f %.0f)\n", wide > 0, fabsf(x1 - x0) < 0.5f, x2 > x1 + 10, x0, x1, x2);
             if (th > 0) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 0, 0);
             clear_env("YCODE_SELFTEST_WIDECODE");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_PIAGENT") && yc_now() - S.step_t > 1.5) {
+            /* pi's driver (core/agent/drv_pi.c) on tests/mock_pi.py: a command's output as it prints (each update all of it so
+             * far), the model and level pickers; an extension's select as a form ("2" picks Blue); a message steered into a
+             * running turn; an extension's confirm left unanswered expires on its own; the model's error ends the turn */
+            static int phase, changes, whole, configs, form, picked, steered, expired, failed;
+            static size_t last_len;
+            static int64_t th;
+            static double at;
+            ui_thread *w = th > 0 ? model_thread(th) : NULL;
+            const ui_item *cmd = NULL;
+            for (int i = 0; w && i < w->nitems; i++)
+                if (w->items[i].kind == IT_TOOL && w->items[i].loaded && w->items[i].title && strstr(w->items[i].title, "make")) cmd = &w->items[i];
+            #define PI_SAID(s) pi_said(w, s)
+            if (phase == 0) {
+                if (!t) break;
+                M.select_next_new = t->project;
+                ui_cmd(CMD_NEW_THREAD, t->project, 0, "mock-pi", "stream output", 0, 0);
+                th = -t->id;
+                ui_chat_test_open_tools(true);
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if (th < 0 && t && t->id != -th) th = t->id;
+                if (cmd && cmd->status == CUI_TASK_RUNNING && cmd->output && strlen(cmd->output) != last_len) { last_len = strlen(cmd->output); changes++; }
+                if (STILL_WAITING(!(w && w->turn_count >= 1 && !ui_thread_busy(w) && PI_SAID("All 30 steps passed.")), at, 20)) break;
+                whole = cmd && cmd->output && strstr(cmd->output, "step 01 of 30") && strstr(cmd->output, "step 30 of 30");
+                bool model = false, level = false;
+                for (int c = 0; c < w->nconfigs; c++) {
+                    const ui_config *cf = &w->configs[c];
+                    model |= cf->category && !strcmp(cf->category, "model") && cf->nchoices == 2 && cf->current && !strcmp(cf->current, "mockai/mock-big");
+                    level |= cf->category && !strcmp(cf->category, "thought_level") && cf->nchoices == 4;
+                }
+                configs = model && level;
+                shot("pi-live-out");
+                ui_cmd(CMD_PROMPT, 0, w->id, "ask me", NULL, 0, 0);
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {
+                if (STILL_WAITING((!w->ask_seq || !ui_ask_is_form(w)), at, 15)) break;
+                if (!form) { form = 1; at = yc_now(); break; }
+                if (yc_now() - at < 0.5) break;   /* (faded in) */
+                shot("pi-ask");
+                cui_input_key(ui, CUI_KEY_2, true, 0); cui_input_key(ui, CUI_KEY_2, false, 0);
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {
+                if (STILL_WAITING(!(PI_SAID("you picked Blue") && !ui_thread_busy(w)), at, 15)) break;
+                picked = 1;
+                ui_cmd(CMD_PROMPT, 0, w->id, "steady", NULL, 0, 0);
+                at = yc_now(); phase = 4; break;
+            }
+            if (phase == 4) {   /* its turn under way: the message into it */
+                if (STILL_WAITING((w->status != TH_RUNNING || yc_now() - at < 0.8), at, 10)) break;
+                ui_cmd(CMD_PROMPT, 0, w->id, "BANANA", NULL, 1, 0);
+                at = yc_now(); phase = 5; break;
+            }
+            if (phase == 5) {
+                bool row = false;
+                for (int i = 0; i < w->nitems; i++) row |= w->items[i].kind == IT_STEER && w->items[i].text.p && !strcmp(w->items[i].text.p, "BANANA");
+                if (STILL_WAITING(!(row && PI_SAID("steered: BANANA") && !ui_thread_busy(w)), at, 15)) break;
+                steered = !w->nqueue;
+                ui_cmd(CMD_PROMPT, 0, w->id, "confirm me", NULL, 0, 0);
+                at = yc_now(); phase = 6; break;
+            }
+            if (phase == 6) {   /* not answered: pi gives up at its timeout, the card expires, the turn goes on */
+                if (STILL_WAITING(!(PI_SAID("confirmed=False") && !ui_thread_busy(w)), at, 15)) break;
+                expired = !w->ask_seq;
+                ui_cmd(CMD_PROMPT, 0, w->id, "fail", NULL, 0, 0);
+                at = yc_now(); phase = 7; break;
+            }
+            if (phase == 7) {
+                bool said = false;
+                for (int i = 0; i < w->nitems; i++) said |= w->items[i].kind == IT_ERROR && w->items[i].text.p && strstr(w->items[i].text.p, "mock model refused");
+                if (STILL_WAITING(!(said && !ui_thread_busy(w)), at, 15)) break;
+                failed = 1;
+                phase = 8; break;
+            }
+            #undef PI_SAID
+            ui_chat_test_open_tools(false);
+            fprintf(stderr, "selftest: pi grew=%d whole=%d configs=%d form=%d picked=%d steered=%d expired=%d failed=%d (%d changes)\n",
+                    changes >= 3, whole, configs, form, picked, steered, expired, failed, changes);
+            if (th > 0) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 0, 0);   /* (its last turn failed on purpose) */
+            clear_env("YCODE_SELFTEST_PIAGENT");
             S.step_t = yc_now() - 1.0;
             break;
         }
