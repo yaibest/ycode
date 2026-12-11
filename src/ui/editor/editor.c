@@ -1394,6 +1394,35 @@ static void editor_wait(cui_ctx *ui) {
     kit_skeleton_box(ui, "editor-wait", CUI_FILL, CUI_FILL, KIT_SKELETON_CODE, UI_CODE_LINE, *since);
 }
 
+/* the bar's "use the disk version": D's text becomes the disk's (undo goes back to the edits) */
+static void take_disk(double now) {
+    char *theirs = D.theirs;
+    D.theirs = NULL;
+    size_t a, b;
+    yc_sync_apply(D.text, D.hist, theirs, strlen(theirs), DISK_ORIGIN, now, &D.anchor, &D.caret, &a, &b);
+    yc_highlighter_invalidate_from(D.hl, 0);
+    D.saved = yc_history_version(D.hist);
+    free(D.base);
+    D.base = theirs;
+}
+
+/* D's conflict with the disk: the disk's version (D.theirs) offered over unsaved edits that overlap it, or over
+ * restored ones made before the file changed on disk */
+void disk_bar(cui_ctx *ui) {
+    if (!D.theirs) return;
+    const yc_palette *p = ui_pal();
+    cui_row(ui, .width = CUI_FILL, .height = CUI_PX(UI_BAR_HEIGHT), .pad_x = 12, .gap = 8, .align = CUI_ALIGN_CENTER, .bg = ui_c(p->group_bg)) {
+        kit_text(ui, D.theirs_restored ? TR(editor_conflict_restored) : TR(editor_conflict), .tone = KIT_TONE_WARNING, .fill = true, .nowrap = true);
+        if (kit_button(ui, "Use the disk version", TR(editor_use_disk), KIT_BUTTON_NEUTRAL, true)) take_disk(cui_time(ui));
+        if (kit_button(ui, "Keep mine", TR(editor_keep_mine), KIT_BUTTON_GHOST, true)) {
+            yc_replace(&D.base, D.theirs);
+            free(D.theirs);
+            D.theirs = NULL;
+            D.backed = 0;   /* backed up again: over the disk text it is now */
+        }
+    }
+}
+
 void ui_editor_view(cui_ctx *ui, int64_t root) {
     D.ui = ui;
     int got = doc_sync(root, M.files.path, YC_PRIO_VISIBLE);
@@ -1811,22 +1840,7 @@ static void editor_frame(cui_ctx *ui) {
             yc_snprintf(sticky_seen + l, sizeof sticky_seen - l, "%s%d", i ? "," : "", e.sticky_line[i]);
         }
     }
-    if (D.theirs) {
-        cui_row(ui, .width = CUI_FILL, .height = CUI_PX(UI_BAR_HEIGHT), .pad_x = 12, .gap = 8, .align = CUI_ALIGN_CENTER, .bg = ui_c(p->group_bg)) {
-            kit_text(ui, TR(editor_conflict), .tone = KIT_TONE_WARNING, .fill = true, .nowrap = true);
-            if (kit_button(ui, "Use the disk version", TR(editor_use_disk), KIT_BUTTON_NEUTRAL, true)) {
-                char *theirs = D.theirs;
-                D.theirs = NULL;
-                size_t a, b;
-                yc_sync_apply(D.text, D.hist, theirs, strlen(theirs), DISK_ORIGIN, cui_time(ui), &D.anchor, &D.caret, &a, &b);
-                yc_highlighter_invalidate_from(D.hl, 0);
-                D.saved = yc_history_version(D.hist);
-                free(D.base);
-                D.base = theirs;
-            }
-            if (kit_button(ui, "Keep mine", TR(editor_keep_mine), KIT_BUTTON_GHOST, true)) { yc_replace(&D.base, D.theirs); free(D.theirs); D.theirs = NULL; }
-        }
-    }
+    disk_bar(ui);
     if (FD.open) { ed_an_collect(); find_update_frame(); }
     cui_canvas_result r;
     cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_FILL) {
@@ -2144,6 +2158,8 @@ bool ui_editor_test_char(cui_ctx *ui, const char *s) {   /* typed text as the wi
 }
 void ui_editor_test_type(cui_ctx *ui, const char *s) { ed_action a = { 0, false, false, false, s, strlen(s) }; apply_all(ui, &a, YC_EDIT_TYPING); ed_suggest_typed(); }
 void ui_editor_test_undo_one(void) { D.nex = 0; undo(false); }
+bool ui_editor_test_disk_bar(void) { return D.text && D.theirs; }
+void ui_editor_test_use_disk(void) { if (D.text && D.theirs) take_disk(D.ui ? cui_time(D.ui) : 0); }
 int ui_editor_carets(void) { return D.text ? 1 + D.nex : 0; }
 
 /* self test: ⌘/ on the caret's line; the bracket pair at the caret (-1 none) */

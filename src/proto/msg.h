@@ -175,7 +175,7 @@ enum {
     CMD_FILE_OP,           /* thread the root, i1 FILE_OP_*, s1 path, s2 the new path (rename); paths relative, inside the folder */
     CMD_SEARCH_REPLACE,    /* thread the root, s1 query, s2 the replacement ($0..$9 for a regex's groups), i1 YC_SEARCH_* flags,
                               s3 Include \t Exclude (as RK_SEARCH's) */
-    CMD_BACKUP_SAVE,       /* thread the root, s1 path, s2 the document's unsaved text (NULL: no backup any more; backup.c) */
+    CMD_BACKUP_SAVE,       /* thread the root, s1 path, s2 the document's unsaved text (NULL: no backup any more; backup.c), i1 the hash of the disk text (park.c's base_hash) it was made over */
     CMD_FORMAT,            /* thread the root, seq request, s1 path relative to its folder, s2 the editor's text: through the
                               language's formatter (format.c); EV_FORMATTED */
     CMD_UI_STATE_SAVE,     /* s1 JSON of the window: tabs, sidebar (the core keeps it, it does not read it) */

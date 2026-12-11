@@ -269,6 +269,24 @@ if [ "$backups" = 1 ] && [ "$left" = 0 ] && cmp -s "$WORK/main.before" "$WORK/pr
 then echo "ok    unsaved edits back after a crash"
 else echo "FAIL  unsaved edits back after a crash (backups=$backups left=$left)"; grep "selftest: backup\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 rm -f "$WORK/main.before"
+# the file changed on disk after the backup: the old edits are not laid over it silently, the bar offers the disk's
+# (a backup with the disk text's hash, and one from before the hash where the times decide)
+cp "$WORK/proj/src/main.c" "$WORK/main.before"
+for kind in hash old; do
+  env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_BACKUP=crash "$BIN" >/dev/null 2>&1
+  if [ $kind = old ]; then for b in "$WORK/data/backups"/*.txt; do perl -0pi -e 's/^([^\n]*)\t[0-9a-f]{8}\n/$1\n/' "$b"; done; fi
+  sleep 1; printf '/*disk*/\n' >>"$WORK/proj/src/main.c"
+  out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+        YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_BACKUP=moved "$BIN" 2>&1)
+  left=$(ls "$WORK/data/backups"/*.txt 2>/dev/null | wc -l | tr -d ' ')
+  if [ "$left" = 0 ] && grep -q "selftest: backup restored=1 dirty=1 disk_bar=1" <<<"$out" && grep -q "selftest: backup took_disk=1 dirty=0" <<<"$out" \
+     && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+  then echo "ok    a backup older than the file on disk offers both ($kind)"
+  else echo "FAIL  a backup older than the file on disk offers both ($kind, left=$left)"; grep "selftest: backup\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+  cp "$WORK/main.before" "$WORK/proj/src/main.c"
+done
+rm -f "$WORK/main.before"
 # each project keeps its own tabs: a second project, a file browsed in it, back and forth
 mkdir -p "$WORK/proj2" && echo "notes" > "$WORK/proj2/notes.txt"
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
@@ -754,7 +772,7 @@ printf '# One\n\ntext\n\n## Two\n\nmore\n\n## Three\n\nend\n' > "$WORK/proj/doc.
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=doc.md YCODE_SELFTEST_MDSPLIT=1 "$BIN" 2>&1)
 rm -f "$WORK/proj/doc.md"
-if grep -q "selftest: mdsplit live=1 disk=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+if grep -q "selftest: mdsplit live=1 disk=1 preview_disk=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    markdown split view: live text, a change on disk"
 else echo "FAIL  markdown split view"; grep "selftest: mdsplit\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # a ```mermaid mind map in the preview is drawn (a map of 17 nodes), not shown as code; shot md-mindmap

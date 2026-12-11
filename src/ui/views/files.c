@@ -767,6 +767,7 @@ static void markdown_preview(cui_ctx *ui, int64_t root, const char *path, bool f
     static double since;   /* the wait's start, 0 none */
     size_t n = 0;
     uint64_t key = 0;
+    ui_editor_follow_disk(root, path);   /* preview only: the editor is not built, its document follows the disk here */
     const char *text = ui_editor_live_text(root, path, &n, &key);
     if (!text) {
         ui_file_state fs = model_file(root, path, YC_PRIO_VISIBLE);
@@ -1171,7 +1172,10 @@ void ui_file_view(cui_ctx *ui) {
     cui_column(ui, .width = CUI_FILL, .height = CUI_FILL, .opacity = shown) {
         if (code) ui_editor_view(ui, root);   /* Winc's editor: the text right under the tabs */
         else if (text && is_csv(tab->path)) csv_preview(ui, root, tab->path);   /* F14 */
-        else if (text) markdown_preview(ui, root, tab->path, false);
+        else if (text) {
+            ui_editor_disk_bar(ui, root, tab->path);   /* unsaved edits in conflict with the disk: shown over the preview too */
+            markdown_preview(ui, root, tab->path, false);
+        }
         else preview(ui, root);
     }
 }

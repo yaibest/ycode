@@ -12,6 +12,7 @@ editor-read-only = This file is read-only.
 editor-ask-no-thread = Start a thread in this project first ({ $keys }).
 editor-ask-too-long = The selection is too long to send.
 editor-conflict = The file changed on disk, and the change overlaps your unsaved edits.
+editor-conflict-restored = Unsaved edits from last time were restored, but the file has changed on disk since.
 editor-use-disk = Use the disk version
 editor-keep-mine = Keep mine
 editor-add-bookmark = Add bookmark

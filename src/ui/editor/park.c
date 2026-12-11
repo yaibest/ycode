@@ -196,7 +196,11 @@ static void reloaded(const char *content) {
         yc_replace(&D.base, content);
         free(D.theirs);
         D.theirs = NULL;
-    } else yc_replace(&D.theirs, content);   /* a conflict: mine stays, the bar offers the disk version */
+        D.backed = 0;   /* backed up again: over the new disk text */
+    } else {
+        yc_replace(&D.theirs, content);   /* a conflict: mine stays, the bar offers the disk version */
+        D.theirs_restored = false;
+    }
 }
 
 /* ---- a large file, opened on a thread of its own ----
@@ -411,20 +415,70 @@ static void restore_backup(const char *text) {
     }
 }
 
-/* edits from before a crash or quit (RK_BACKUP), asked for once the document opened from the disk:
- * one the same as the disk is removed, another opened as an edit when there are none yet. The copy
- * is forgotten once looked at (it may be megabytes) */
+/* the disk text a backup was made over, as the backup keeps it (backup.c's first line): FNV-1a, never 0 (unknown) */
+static uint32_t base_hash(const char *s) {
+    uint32_t h = 2166136261u;
+    for (const char *p = s ? s : ""; *p; p++) h = (h ^ (uint8_t)*p) * 16777619u;
+    return h ? h : 1;
+}
+
+/* edits from before a crash or quit (RK_BACKUP: a mark line, then the text), asked for once the document
+ * opened from the disk: one the same as the disk is removed, another opened as an edit when there are none
+ * yet. When the file changed on disk after the backup (the mark is another disk text's hash, or "!"), the
+ * edits are not laid over the new text silently: the bar offers the disk's version too. The copy is
+ * forgotten once looked at (it may be megabytes) */
 static void backup_check(void) {
     if (!D.backup_pending || !D.path) return;
     yc_rkey k = { RK_BACKUP, D.root, 0, D.path };
     const ui_res *r = ui_res_use(k, YC_PRIO_VISIBLE);
     if (r->state == RS_LOADING || r->state == RS_IDLE || r->refreshing) return;
     D.backup_pending = false;
-    if (r->state == RS_READY && r->blob && *r->blob) {
-        if (D.base && !strcmp(r->blob, D.base)) ui_cmd(CMD_BACKUP_SAVE, 0, D.root, D.path, NULL, 0, 0);   /* nothing in it */
-        else if (!dirty()) restore_backup(r->blob);
+    const char *nl = r->state == RS_READY && r->blob ? strchr(r->blob, '\n') : NULL;
+    const char *text = nl ? nl + 1 : NULL;
+    if (text && *text) {
+        size_t ml = (size_t)(nl - r->blob);
+        bool moved = ml == 1 && r->blob[0] == '!';
+        if (ml == 8) {
+            char hex[9];
+            memcpy(hex, r->blob, 8);
+            hex[8] = 0;
+            moved = (uint32_t)strtoul(hex, NULL, 16) != base_hash(D.base);
+        }
+        if (D.base && !strcmp(text, D.base)) ui_cmd(CMD_BACKUP_SAVE, 0, D.root, D.path, NULL, 0, 0);   /* nothing in it */
+        else if (!dirty()) {
+            restore_backup(text);
+            if (moved && D.base) {
+                yc_replace(&D.theirs, D.base);
+                D.theirs_restored = true;
+            }
+        }
     }
     ui_res_forget(k);
+}
+
+/* a document the editor holds for (root, path), shown by a preview only (the editor not built, so doc_sync
+ * not run): a new version on disk taken in all the same, so the preview is not left on the old text */
+void ui_editor_follow_disk(int64_t root, const char *path) {
+    if (!path) return;
+    ed_doc *was = ed;
+    for (int i = 0; i < YC_EDITORS + nparked; i++) {
+        ed = i < YC_EDITORS ? &eds[i] : &parked[i - YC_EDITORS];
+        if (!D.text || D.root != root || !D.path || strcmp(D.path, path)) continue;
+        ui_file_state fs = model_file(root, path, YC_PRIO_VISIBLE);
+        if (fs.ver && fs.ver != D.disk_ver) disk_changed(&fs);
+    }
+    ed = was;
+}
+
+/* the bar of the conflict with the disk, over a preview of a document the editor holds (in the editor it is the editor's) */
+void ui_editor_disk_bar(cui_ctx *ui, int64_t root, const char *path) {
+    if (!path) return;
+    ed_doc *was = ed;
+    for (int i = 0; i < YC_EDITORS + nparked; i++) {
+        ed = i < YC_EDITORS ? &eds[i] : &parked[i - YC_EDITORS];
+        if (D.text && D.theirs && D.root == root && D.path && !strcmp(D.path, path)) { disk_bar(ui); break; }
+    }
+    ed = was;
 }
 
 /* every 2 s: each document with unsaved edits backed up when they changed; one saved or undone loses its backup */
@@ -441,7 +495,13 @@ void backup_tick(double now) {
             char *all = yc_text_dup(D.text, 0, yc_text_len(D.text));
             bool as_disk = D.base && !strcmp(all, D.base);   /* undone back to the disk's: nothing to keep */
             if (as_disk && D.backed) ui_cmd(CMD_BACKUP_SAVE, 0, D.root, D.path, NULL, 0, 0);
-            else if (!as_disk) ui_cmd(CMD_BACKUP_SAVE, 0, D.root, D.path, all, 0, 0);
+            else if (!as_disk) {
+                /* over D.base; restored edits not yet weighed against a newer disk text were not: a hash that cannot match it,
+                 * so the next start offers both again */
+                uint32_t h = base_hash(D.base);
+                if (D.theirs && D.theirs_restored) h = h ^ 1 ? h ^ 1 : 2;
+                ui_cmd(CMD_BACKUP_SAVE, 0, D.root, D.path, all, (int)h, 0);
+            }
             free(all);
             D.backed = as_disk ? 0 : v ? v : 1;
         } else if (!dirty() && D.backed) {

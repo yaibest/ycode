@@ -1331,9 +1331,26 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 0) {
                 size_t n = 0;
                 char *text = ui_editor_text(&n);
-                fprintf(stderr, "selftest: backup restored=%d dirty=%d\n", text && strstr(text, "/*kept*/") != NULL, ui_editor_dirty(tab->root, tab->path));
+                fprintf(stderr, "selftest: backup restored=%d dirty=%d disk_bar=%d\n", text && strstr(text, "/*kept*/") != NULL, ui_editor_dirty(tab->root, tab->path),
+                        ui_editor_test_disk_bar());
                 free(text);
+                if (!strcmp(getenv("YCODE_SELFTEST_BACKUP"), "moved")) {   /* the file changed on disk after the backup: both offered */
+                    shot("backup-moved");
+                    phase = 2;
+                    break;
+                }
                 ui_editor_test_undo_one();   /* back to the disk's: its backup goes at the next tick */
+                at = yc_now();
+                phase = 1;
+                break;
+            }
+            if (phase == 2) {   /* moved, a frame later (the shot has the bar): the disk's taken */
+                size_t n = 0;
+                ui_editor_test_use_disk();
+                char *after = ui_editor_text(&n);
+                fprintf(stderr, "selftest: backup took_disk=%d dirty=%d\n", after && strstr(after, "/*disk*/") && !strstr(after, "/*kept*/"),
+                        ui_editor_dirty(tab->root, tab->path));
+                free(after);
                 at = yc_now();
                 phase = 1;
                 break;
@@ -6613,10 +6630,23 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 free(full);
                 phase = 4; S.step_t = yc_now() - 0.2; break;
             }
+            if (phase == 4) {
+                ui_markdown_test_toc(&o, &pn, &hd);
+                if (STILL_WAITING(hd != 4, S.step_t, 6)) break;
+                disk = hd == 4;
+                tab->mode = FILE_MODE_PREVIEW;   /* the preview alone: the editor is not built, its document still follows the disk */
+                phase = 5; S.step_t = yc_now() - 0.8; break;
+            }
+            if (phase == 5) {
+                char *full = yc_printf("%s/%s", getenv("YCODE_SELFTEST"), tab->path);
+                FILE *f = fopen(full, "wb");
+                if (f) { fputs("# One\n\ntext\n\n## Two\n\n## Disk\n\n## Again\n\n## Three\n\nend\n", f); fclose(f); }
+                free(full);
+                phase = 6; S.step_t = yc_now() - 0.2; break;
+            }
             ui_markdown_test_toc(&o, &pn, &hd);
-            if (STILL_WAITING(hd != 4, S.step_t, 6)) break;
-            disk = hd == 4;
-            fprintf(stderr, "selftest: mdsplit live=%d disk=%d\n", live, disk);
+            if (STILL_WAITING(hd != 5, S.step_t, 6)) break;
+            fprintf(stderr, "selftest: mdsplit live=%d disk=%d preview_disk=%d\n", live, disk, hd == 5);
             tab->mode = FILE_MODE_SOURCE;
             clear_env("YCODE_SELFTEST_MDSPLIT");
             S.step_t = yc_now() - 1.6;

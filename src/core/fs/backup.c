@@ -9,6 +9,11 @@
  * text: the edits come back after a crash, a kill or a quit with them unsaved. One
  * the same as the disk is removed by the UI.
  *
+ * Since 2026-12-12 the first line also has a hash of the disk text the edits were made over
+ * ("folder \t path \t 8 hex"; park.c's base_hash): a file changed on disk after
+ * the backup is not covered silently by the old edits, the editor offers both (park.c's backup_check).
+ * A backup without it is older; for that one the backup's and the file's times decide.
+ *
  * Before 2026-11-26 a backup was a thread's: backups/<hash of thread id and path>.txt, first line
  * "thread \t path". Those are still read, for each thread on the folder (yc_backup_old_ids), and
  * go once the document is backed up again or saved.
@@ -97,7 +102,7 @@ static void backup_done(void *u, bool ran) {
 
 /* Written on the pool, not the loop (a large document is megabytes): kept at quit, and a newer
  * backup of the same document replaces one still waiting (its text is newer); one at a time per file. */
-void yc_backup_save(int64_t root, const char *rel, const char *text) {
+void yc_backup_save(int64_t root, const char *rel, const char *text, uint32_t base_hash) {
     const char *folder = yc_root_path(root);
     if (!rel || !folder || !CORE.data_dir) return;
     backup_job *j = calloc(1, sizeof *j);
@@ -105,7 +110,7 @@ void yc_backup_save(int64_t root, const char *rel, const char *text) {
     j->dir = yc_printf("%s/backups", CORE.data_dir);
     j->path = backup_path(folder, rel);
     j->text = text ? yc_strdup(text) : NULL;
-    j->head = yc_printf("%s\t%s\n", folder, rel);
+    j->head = base_hash ? yc_printf("%s\t%s\t%08x\n", folder, rel, (unsigned)base_hash) : yc_printf("%s\t%s\n", folder, rel);
     j->rel = yc_strdup(rel);
     j->root = root;
     for (yc_thread *t = CORE.threads; t && j->nolds < OLD_IDS; t = t->next)
@@ -116,38 +121,75 @@ void yc_backup_save(int64_t root, const char *rel, const char *text) {
     free(key);
 }
 
-/* a backup file's text when its first line is "key \t rel" (another file's under the same hash is not) */
-static char *read_backup(const char *path, const char *key, const char *rel, size_t max) {
+/* a backup file's text when its first line is "key \t rel" or "key \t rel \t 8 hex" (another file's under the
+ * same hash is not); *hash the hex, 0 none (an older backup) */
+static char *read_backup(const char *path, const char *key, const char *rel, size_t max, uint32_t *hash) {
     size_t n = 0;
     char *all = yc_read_file(path, max, &n);
     if (!all) return NULL;
-    size_t kn = strlen(key), rn = strlen(rel);
-    if (n < kn + 1 + rn + 1 || memcmp(all, key, kn) || all[kn] != '\t' || memcmp(all + kn + 1, rel, rn) || all[kn + 1 + rn] != '\n') {
+    size_t kn = strlen(key), rn = strlen(rel), at = kn + 1 + rn;
+    if (n < at + 1 || memcmp(all, key, kn) || all[kn] != '\t' || memcmp(all + kn + 1, rel, rn)) {
         free(all);
         return NULL;
     }
-    char *text = yc_strdup(all + kn + 1 + rn + 1);
+    *hash = 0;
+    if (all[at] == '\t' && n >= at + 10 && all[at + 9] == '\n') {
+        uint32_t h = 0;
+        bool hex = true;
+        for (size_t i = at + 1; i < at + 9 && hex; i++) {
+            char c = all[i];
+            int d = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
+            if (d < 0) hex = false;
+            else h = h << 4 | (uint32_t)d;
+        }
+        if (!hex) { free(all); return NULL; }
+        *hash = h;
+        at += 9;
+    } else if (all[at] != '\n') {
+        free(all);
+        return NULL;
+    }
+    char *text = yc_strdup(all + at + 1);
     free(all);
     return text;
 }
 
+static double mtime_of(const char *path) {
+    uv_fs_t req;
+    double t = -1;
+    if (uv_fs_stat(NULL, &req, path, NULL) == 0) t = (double)req.statbuf.st_mtim.tv_sec + req.statbuf.st_mtim.tv_nsec / 1e9;
+    uv_fs_req_cleanup(&req);
+    return t;
+}
+
 /* any thread: the backup of a folder's file, else one an old thread of it kept (old_ids:
- * yc_backup_old_ids'), NULL none */
-char *yc_backup_read(const char *folder, const char *rel, const char *old_ids, size_t max) {
+ * yc_backup_old_ids'), NULL none. *mark: "8 hex" the hash of the disk text it was made over; for an
+ * older backup without it "!" when the file on disk is newer than the backup, else "-" */
+char *yc_backup_read(const char *folder, const char *rel, const char *old_ids, size_t max, char mark[9]) {
+    strcpy(mark, "-");
     if (!rel || !folder || !CORE.data_dir) return NULL;
+    uint32_t hash = 0;
     char *path = backup_path(folder, rel);
-    char *text = read_backup(path, folder, rel, max);
-    free(path);
+    char *text = read_backup(path, folder, rel, max, &hash), *from = text ? path : NULL;
     for (const char *p = old_ids; !text && p && *p;) {
         char *end;
         long long id = strtoll(p, &end, 10);
         if (end == p) break;
         char *op = old_backup_path(id, rel), key[24];
         yc_snprintf(key, sizeof key, "%lld", id);
-        text = read_backup(op, key, rel, max);
-        free(op);
+        text = read_backup(op, key, rel, max, &hash);
+        if (text) { free(path); path = op; from = op; }
+        else free(op);
         p = end;
         while (*p == ' ') p++;
     }
+    if (text && hash) yc_snprintf(mark, 9, "%08x", (unsigned)hash);
+    else if (text) {
+        char *disk = yc_printf("%s/%s", folder, rel);
+        double dt = mtime_of(disk), bt = mtime_of(from);
+        if (dt >= 0 && bt >= 0 && dt > bt) strcpy(mark, "!");
+        free(disk);
+    }
+    free(path);
     return text;
 }
