@@ -24,6 +24,7 @@
  *     drv_acp.c       driver: Agent Client Protocol v1
  *     drv_claude.c    driver: Claude Code stream-json control protocol
  *     drv_codex.c     driver: codex app-server
+ *     drv_pi.c        driver: pi's RPC mode (pi --mode rpc)
  *     handoff.c       a thread's conversation as text for the agent it is switched to
  *     roles.c         batch 8: roles (roles.json, RK_ROLES, CMD_ROLE), what a session gets of its role
  *     roles_json.c    roles.json parsed and written (pure: fuzz_roles)
@@ -657,7 +658,7 @@ struct yc_driver {
 };
 void yc_rename_flush(yc_thread *t);   /* a driver whose session became ready: a rename made meanwhile sent (state.c) */
 
-extern const yc_driver YC_DRIVER_ACP, YC_DRIVER_CLAUDE, YC_DRIVER_CODEX;
+extern const yc_driver YC_DRIVER_ACP, YC_DRIVER_CLAUDE, YC_DRIVER_CODEX, YC_DRIVER_PI;
 
 /* ---- agents ---- */
 

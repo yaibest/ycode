@@ -1,8 +1,8 @@
-/* The agent drivers (drv_acp.c, drv_claude.c, drv_codex.c) and the core state
+/* The agent drivers (drv_acp.c, drv_claude.c, drv_codex.c, drv_pi.c) and the core state
  * they drive, fed an agent's output from the input. Nothing is spawned: the
  * transport is fake_rpc.c and the agents' command is never run.
  *
- * Input: byte 0 picks the driver, byte 1 the user actions; the rest is the
+ * Input: byte 0 picks the driver (0xF0 and up: pi's, else one of the first three by its remainder), byte 1 the user actions; the rest is the
  * agent's stdout, in up to four parts separated by "\n--\n". After each part
  * the next two bits of byte 1 say what the user does: answer the open
  * permission prompts, stop, change a config option, or send another message. */
@@ -21,7 +21,8 @@ extern yc_queue *yc_core_out;
 
 static const char *AGENTS = "[{\"id\":\"fz-acp\",\"name\":\"A\",\"command\":\"/bin/sh\",\"driver\":\"acp\"},"
                             "{\"id\":\"fz-claude\",\"name\":\"C\",\"command\":\"/bin/sh\",\"driver\":\"claude\"},"
-                            "{\"id\":\"fz-codex\",\"name\":\"X\",\"command\":\"/bin/sh\",\"driver\":\"codex\"}]";
+                            "{\"id\":\"fz-codex\",\"name\":\"X\",\"command\":\"/bin/sh\",\"driver\":\"codex\"},"
+                            "{\"id\":\"fz-pi\",\"name\":\"P\",\"command\":\"/bin/sh\",\"driver\":\"pi\"}]";
 
 static void init_once(void) {
     static int done;
@@ -111,7 +112,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     init_once();
     if (size < 2) return 0;
     static const char *ids[] = { "fz-acp", "fz-claude", "fz-codex" };
-    const char *agent = ids[data[0] % 3];
+    const char *agent = data[0] >= 0xF0 ? "fz-pi" : ids[data[0] % 3];   /* (pi added after the corpus: its own range) */
     yc_thread *t = yc_thread_alloc(yc_store_add_thread(CORE.projects->id, "New thread", agent), CORE.projects->id);
     t->agent = yc_strdup(agent);
     t->title = yc_strdup("New thread");

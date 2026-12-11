@@ -18,7 +18,7 @@
 | Git | 以子进程调用 `git` 和 `gh` CLI |
 | 界面文字（i18n） | **自己写的 Fluent 子集**（`src/ui/lang/`，照 Winc 的 winc-i18n）：文案在 `locales/<语言>/*.ftl`（en-US 是源语言，zh-CN 缺的条目显示英文），`tools/gen-i18n.py` 生成 `tr_table.c` 和 `tr_ids.h`（不要手改；改了 `.ftl` 就重新生成，`run.sh` 用 `--check` 检查）。代码里 `TR(id)` 取静态文本，`TRF`/`TRS` 代入变量（`TS` 字符串、`TN` 数字，数字参与 `[one]`/`[other]` 复数选择），`$platform` 总是可用。查找是数组下标，每帧不分配。界面上不再写英文字面量 |
 
-- 纯 C 带来的内存安全风险用这几样手段兜住：按生命周期分配的 arena；用“指针 + 长度”的切片表示字符串；开 ASan/UBSan 的调试构建；对所有解析外部输入的代码做 fuzz（`tests/fuzz/`：agent 输出分帧、三个驱动、git `-z` 输出、语法词法（`fuzz_syntax`）、用户的语言文件和它们拼出的语言（`fuzz_synlang`）、全局搜索的匹配（`fuzz_search`，含正则）、带捕获组的正则引擎（`fuzz_rx`）、大纲的符号提取和代码块划分（`fuzz_symbols`）、转到定义和查找用法（`fuzz_definition`）、文档文本的编辑和撤销（`fuzz_text`）、字体文件的 face 查找、终端字节流、运行配置（`fuzz_runconfig`：`run.json` 和用来识别命令的项目文件）、导入的会话文件（`fuzz_import`：Claude Code 和 Codex 自己存的 jsonl）、图片解码和 Markdown 里的图片路径（`fuzz_image`）、Mermaid 图（`fuzz_mermaid`：每种的解析和排版；思维导图另有 `fuzz_mindmap`）、MCP 服务的 HTTP 请求（`fuzz_http`）、供应商 API 的模型列表和列表地址（`fuzz_models`）、agent CLI 的会话日志里的用量（`fuzz_usage`））。
+- 纯 C 带来的内存安全风险用这几样手段兜住：按生命周期分配的 arena；用“指针 + 长度”的切片表示字符串；开 ASan/UBSan 的调试构建；对所有解析外部输入的代码做 fuzz（`tests/fuzz/`：agent 输出分帧、四个驱动、git `-z` 输出、语法词法（`fuzz_syntax`）、用户的语言文件和它们拼出的语言（`fuzz_synlang`）、全局搜索的匹配（`fuzz_search`，含正则）、带捕获组的正则引擎（`fuzz_rx`）、大纲的符号提取和代码块划分（`fuzz_symbols`）、转到定义和查找用法（`fuzz_definition`）、文档文本的编辑和撤销（`fuzz_text`）、字体文件的 face 查找、终端字节流、运行配置（`fuzz_runconfig`：`run.json` 和用来识别命令的项目文件）、导入的会话文件（`fuzz_import`：Claude Code 和 Codex 自己存的 jsonl）、图片解码和 Markdown 里的图片路径（`fuzz_image`）、Mermaid 图（`fuzz_mermaid`：每种的解析和排版；思维导图另有 `fuzz_mindmap`）、MCP 服务的 HTTP 请求（`fuzz_http`）、供应商 API 的模型列表和列表地址（`fuzz_models`）、agent CLI 的会话日志里的用量（`fuzz_usage`））。
 
 ## 目录
 
@@ -33,7 +33,7 @@
 | 纯库 | `src/media/` | 图片解码（`image.c`：PNG、JPEG，用 libghostty-vt.a 里的 Wuffs；按比例缩小）。core 的 `RK_IMAGE`、终端的 Kitty 图片、粘贴图片的缩略图都用它 | base |
 | 契约 | `src/proto/` | core 和 UI 之间的全部约定：`msg.h`（EV_*/CMD_* 和它们用到的枚举）、`msg.c`（`yc_msg` 和队列）、`wire.c`（帧和字节流读取）、`route.h`（每种事件发给谁）、`link.h`（UI 连接 core 的唯一入口，两种实现：`core/core.c` 的进程内、`ui/link_socket.c` 的本机套接字；`link.c` 只编进 app） | base |
 | 平台 | `src/os/` | 所有因平台而异的代码，每种能力一个头文件。core 用的：`proc`、`pty`、`env`、`trash`、`win32`、`memzone`（按生命周期的内存：大块直接映射，释放即还给系统）；UI 用的：`wake`（跨线程唤醒、Dock 徽标、任务栏闪烁）、`sysfont`（启动时的中文字体、按字符找字体）、`filemap`。实现按后缀分：`_posix`、`_win`、`_mac`、`_x11`、`_fc`、`_other` | base |
-| 服务端 | `src/core/` | core 线程（libuv 事件循环）：`core.c`、`state.c`、`store.c`，以及 `agent/`（agent 目录、ACP 传输、三个驱动）、`git/`、`fs/`（文件、备份、搜索、格式化）、`term/`（shell、运行配置）、`usage/`（用量统计：日志解析、`usage.db`、索引、查询，第 13 批）。各文件的分工见 `src/core/core_internal.h` 开头的表 | base、proto、text、syntax、media、os；**不碰 ui，也不碰 CUI** |
+| 服务端 | `src/core/` | core 线程（libuv 事件循环）：`core.c`、`state.c`、`store.c`，以及 `agent/`（agent 目录、ACP 传输、四个驱动）、`git/`、`fs/`（文件、备份、搜索、格式化）、`term/`（shell、运行配置）、`usage/`（用量统计：日志解析、`usage.db`、索引、查询，第 13 批）。各文件的分工见 `src/core/core_internal.h` 开头的表 | base、proto、text、syntax、media、os；**不碰 ui，也不碰 CUI** |
 | 客户端 | `src/ui/` | UI 线程：read model（`model.c`）、用户操作（`actions.c`，一律变成 CMD）、会话、快捷键、设置（`settings.c`）；`lang/`（界面文字）、`kit/`（视图共用的组件）、`look/`（主题、图标、字体、着色）、`layout/`（布局：每个布局的行为和几何树，分栏和区块两种容器；第 14 批）、`views/`（窗口的各个部分）、`editor/`、`term/`（终端模拟器和面板）、`test/`（自测和基准）。各文件的分工见 `src/ui/ui_internal.h` 开头的表 | base、proto、text、syntax、media、diagram、os、CUI；**不碰 core** |
 
 - 新文件放进它所属的层和子目录，同时更新这一层的文件表（`core_internal.h` 或 `ui_internal.h`）和 `CMakeLists.txt` 里这一层的列表（`YC_*`）。两边都要用的代码往下沉到 base、text 或 proto，不要让 ui 去 include core，反过来也一样。

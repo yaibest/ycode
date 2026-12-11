@@ -801,9 +801,10 @@ static void direct_dispatch(yc_thread *t, const char *who, const char *text) {
     free(note);
 }
 
-/* J12: what the main agent cannot do (dispatch): ycode's tools off, it is itself sent out, an ACP agent without MCP */
+/* J12: what the main agent cannot do (dispatch): ycode's tools off, it is itself sent out, an ACP agent without MCP, pi (no way to
+ * give it a server but its own config) */
 static bool can_dispatch(const yc_thread *t) {
-    return yc_setting_bool("agents.ycodeTools", true) && !t->driven && !t->origin && yc_acp_takes_mcp(t);
+    return yc_setting_bool("agents.ycodeTools", true) && !t->driven && !t->origin && yc_acp_takes_mcp(t) && t->driver != &YC_DRIVER_PI;
 }
 
 void yc_named_turn_ended(yc_thread *t) {
@@ -996,7 +997,7 @@ static void check_hibernation(void) {
     double now = yc_now();
     for (yc_thread *t = CORE.threads; t; t = t->next) {
         if (!t->drv || t->status != TH_IDLE || !t->idle_since || now - t->idle_since < after || !t->session) continue;
-        if (t->driver != &YC_DRIVER_CLAUDE && t->driver != &YC_DRIVER_CODEX) continue;   /* an ACP agent may not resume */
+        if (t->driver != &YC_DRIVER_CLAUDE && t->driver != &YC_DRIVER_CODEX && t->driver != &YC_DRIVER_PI) continue;   /* an ACP agent may not resume */
         bool busy = t->pending || t->bg || t->nqueue || t->limit_until;
         for (int k = 0; k < t->nsubs && !busy; k++) busy = !t->subs[k].ended_ms;
         if (busy) continue;

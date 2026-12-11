@@ -198,7 +198,7 @@ static void option_row(cui_ctx *ui, q_form *f, int o, double now) {
     cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL) {
         if (ui_painted(ui, "opt", CUI_FILL, CUI_FILL, paint_option, &op, sizeof op).clicked) choose(f, o, now);
         cui_column(ui, .width = CUI_FILL, .pad_left = 36, .pad_right = 34, .pad_y = 7, .gap = 2) {
-            kit_text(ui, q->label[o], .fill = true, .anywhere = true);
+            kit_text(ui, yc_tr_core_rot(q->label[o]), .fill = true, .anywhere = true);   /* (a driver's own labels: pi's Yes / No) */
             if (q->desc[o] && *q->desc[o]) kit_text(ui, q->desc[o], .small = true, .tone = KIT_TONE_MUTED, .fill = true, .anywhere = true);
         }
     }
