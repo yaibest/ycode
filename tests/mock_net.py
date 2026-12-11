@@ -16,8 +16,11 @@ The http cases:
   /loop                 a redirect to itself
   /gzip                 "hello " * 200, gzip'd when the client takes gzip
   /hugehead             a 70 KB header
-  /<anything>.png       the picture at $YCODE_FAKE_PNG (404 when "missing" is in the path): the self test's network picture"""
-import gzip, http.server, json, os, socket, socketserver, ssl, subprocess, sys, tempfile, threading, time
+  /<anything>.png       the picture at $YCODE_FAKE_PNG (404 when "missing" is in the path): the self test's network picture
+  /ws                   a WebSocket: each message echoed, except "frag" ("abc" in three fragments), "ping" (a ping
+                        "p1", then "pong:p1" once its pong came), "big:N" (N bytes of "x"), "close" (a close 4000
+                        "bye"), "drop" (the connection cut), "hdr" (the handshake's X-Key back); a close answered"""
+import base64, gzip, hashlib, http.server, json, os, socket, socketserver, ssl, struct, subprocess, sys, tempfile, threading, time
 from urllib.parse import urlparse, parse_qs
 
 
@@ -44,8 +47,93 @@ class H(http.server.BaseHTTPRequestHandler):
         self.wfile.write(b"%x\r\n%s\r\n" % (len(data), data))
         self.wfile.flush()
 
+    # ---- WebSocket (RFC 6455), the server's side ----
+    def ws_frame(self, op, data, fin=True):
+        n = len(data)
+        head = bytes([(0x80 if fin else 0) | op])
+        if n < 126:
+            head += bytes([n])
+        elif n < 65536:
+            head += bytes([126]) + struct.pack(">H", n)
+        else:
+            head += bytes([127]) + struct.pack(">Q", n)
+        self.wfile.write(head + data)
+        self.wfile.flush()
+
+    def ws_read(self):
+        h = self.rfile.read(2)
+        if len(h) < 2:
+            return None
+        fin, op, masked, n = h[0] & 0x80, h[0] & 0x0F, h[1] & 0x80, h[1] & 0x7F
+        if n == 126:
+            n = struct.unpack(">H", self.rfile.read(2))[0]
+        elif n == 127:
+            n = struct.unpack(">Q", self.rfile.read(8))[0]
+        mask = self.rfile.read(4) if masked else b""
+        data = self.rfile.read(n)
+        if masked:
+            m = int.from_bytes((mask * (n // 4 + 1))[:n], "big")
+            data = (int.from_bytes(data, "big") ^ m).to_bytes(n, "big") if n else b""
+        return fin, op, data
+
+    def ws(self):
+        key = self.headers.get("Sec-WebSocket-Key", "")
+        accept = base64.b64encode(hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()).decode()
+        self.send_response(101)
+        self.send_header("Upgrade", "websocket")
+        self.send_header("Connection", "Upgrade")
+        self.send_header("Sec-WebSocket-Accept", accept)
+        self.end_headers()
+        self.wfile.flush()
+        xkey = self.headers.get("X-Key", "")
+        msg, mop, want_pong = b"", 0, None
+        while True:
+            f = self.ws_read()
+            if f is None:
+                return
+            fin, op, data = f
+            if op == 8:   # their close: answered, ended
+                self.ws_frame(8, data[:2] if len(data) >= 2 else b"")
+                return
+            if op == 9:
+                self.ws_frame(10, data)
+                continue
+            if op == 10:
+                if want_pong is not None and data == want_pong:
+                    self.ws_frame(1, b"pong:" + data)
+                    want_pong = None
+                continue
+            if op in (1, 2):
+                msg, mop = data, op
+            else:
+                msg += data
+            if not fin:
+                continue
+            if mop == 1 and msg == b"frag":
+                self.ws_frame(1, b"a", fin=False)
+                self.ws_frame(0, b"b", fin=False)
+                self.ws_frame(0, b"c")
+            elif mop == 1 and msg == b"ping":
+                want_pong = b"p1"
+                self.ws_frame(9, b"p1")
+            elif mop == 1 and msg.startswith(b"big:"):
+                self.ws_frame(1, b"x" * int(msg[4:]))
+            elif mop == 1 and msg == b"close":
+                self.ws_frame(8, struct.pack(">H", 4000) + b"bye")
+            elif mop == 1 and msg == b"drop":
+                self.close_connection = True
+                self.connection.shutdown(2)
+                return
+            elif mop == 1 and msg == b"hdr":
+                self.ws_frame(1, xkey.encode())
+            else:
+                self.ws_frame(mop, msg)
+
     def handle_any(self):
         u = urlparse(self.path)
+        if u.path == "/ws" and "websocket" in (self.headers.get("Upgrade") or "").lower():
+            self.close_connection = True
+            return self.ws()
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
         body = self.body()
         p = u.path

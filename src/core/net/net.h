@@ -18,6 +18,7 @@
 #define YC_NET_H
 
 #include "os/http.h"
+#include "base/url.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -104,5 +105,11 @@ typedef struct {
 } yc_net_stats;
 void yc_net_get_stats(yc_net_stats *out);
 const char *yc_net_why_id(int err);          /* a YC_T id saying the class to a person ("core-net-dns" ...) */
+
+/* shared with ws.c: N6's proxy for a URL (NULL the system's, "" none; a malloc'd one in *own); a header's name or value
+ * fit to send (no line breaks, no control characters); the self tests' YCODE_NET_TEST_MAP applied (malloc'd) */
+const char *yc_net_proxy_choice(const yc_url *u, bool has_own, const char *own_proxy, char **own);
+bool yc_net_header_ok(const char *s, bool name);
+char *yc_net_test_map(const char *url);
 
 #endif

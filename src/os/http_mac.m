@@ -4,6 +4,7 @@
  * Callbacks come on the delegate's serial queue; core/net brings them to its loop. ARC (-fobjc-arc). */
 #import <Foundation/Foundation.h>
 #include "os/http.h"
+#include "os/http_mac.h"
 #include "base/util.h"
 #include <stdlib.h>
 #include <string.h>
@@ -27,7 +28,7 @@ static yc_http *handle_of(NSURLSessionTask *t) {
     @synchronized(g_tasks) { return (yc_http *)[g_tasks[@(t.taskIdentifier)] pointerValue]; }
 }
 
-static int class_of(NSError *e, bool *cancelled) {
+int yc_mac_net_class(NSError *e, bool *cancelled) {
     *cancelled = false;
     if ([e.domain isEqualToString:NSURLErrorDomain]) {
         switch (e.code) {
@@ -117,7 +118,7 @@ static int class_of(NSError *e, bool *cancelled) {
     h->done = true;
     if (!e) { h->cb.on_done(h->u, YC_NET_OK, 0, NULL); return; }
     bool cancelled;
-    int err = class_of(e, &cancelled);
+    int err = yc_mac_net_class(e, &cancelled);
     NSString *why = e.localizedDescription;
     h->cb.on_done(h->u, err, (long)e.code, cancelled ? NULL : why.UTF8String);
 }
@@ -139,10 +140,7 @@ static NSDictionary *proxy_dict(const char *proxy) {
               (__bridge NSString *)kCFNetworkProxiesHTTPPort: port, @"HTTPSEnable": @1, @"HTTPSProxy": u.host, @"HTTPSPort": port };
 }
 
-static NSURLSession *session_for(const char *proxy, NSString **bad) {
-    NSString *key = !proxy ? @"" : !*proxy ? @"-" : @(proxy);
-    NSURLSession *s = g_sessions[key];
-    if (s) return s;
+NSURLSessionConfiguration *yc_mac_session_config(const char *proxy, NSString **bad) {
     NSURLSessionConfiguration *c = [NSURLSessionConfiguration ephemeralSessionConfiguration];
     c.HTTPCookieStorage = nil;
     c.HTTPShouldSetCookies = NO;
@@ -159,6 +157,15 @@ static NSURLSession *session_for(const char *proxy, NSString **bad) {
         if (!d) { *bad = [NSString stringWithFormat:@"not a proxy: %s", proxy]; return nil; }
         c.connectionProxyDictionary = d;
     }
+    return c;
+}
+
+static NSURLSession *session_for(const char *proxy, NSString **bad) {
+    NSString *key = !proxy ? @"" : !*proxy ? @"-" : @(proxy);
+    NSURLSession *s = g_sessions[key];
+    if (s) return s;
+    NSURLSessionConfiguration *c = yc_mac_session_config(proxy, bad);
+    if (!c) return nil;
     s = [NSURLSession sessionWithConfiguration:c delegate:g_delegate delegateQueue:g_queue];
     g_sessions[key] = s;
     return s;

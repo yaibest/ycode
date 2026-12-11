@@ -2,7 +2,7 @@
 
 [设计总览](../README.md) · 相关：[bot 渠道的传输](../bot/channel-interface.md)（WebSocket 原来的决定在那里，本文接管）、[远程的传输](../remote/transport.md)（libnpf，不归本文）、[回复翻译](../agent/translation.md)（文本任务）
 
-**状态**：2026-12-11 定（末尾“定下来的”五条）。**同日第 1、3、4、5 步做完**（第 2 步在 API 客户端那份，第 6 步 WebSocket 随 bot 飞书做）；实现、和这里不同的地方、实测在 [`docs/network.md`](../../network.md)。模型 API 的客户端（OpenAI 等协议）在它上面，另见 [`agent/api-client.md`](../agent/api-client.md)。
+**状态**：2026-12-11 定（末尾“定下来的”五条）。**同日第 1、3、4、5、6 步做完**（第 2 步在 API 客户端那份；第 6 步 WebSocket 的 macOS、Windows 做了，Linux 按原定推后）；实现、和这里不同的地方、实测在 [`docs/network.md`](../../network.md)。模型 API 的客户端（OpenAI 等协议）在它上面，另见 [`agent/api-client.md`](../agent/api-client.md)。
 
 ## 为什么要专门设计
 

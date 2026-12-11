@@ -51,6 +51,7 @@
  *   net/              every outgoing HTTP(S) request (docs/design/os/network.md; the ways are os/http_*)
  *     net.c           the host: URLs allowed, the queue, deadlines, redirects, limits, the proxy, the pool's bridge
  *     sse.c           server-sent events, bytes in, events out (pure: fuzz_sse)
+ *     ws.c            WebSocket connections over os/wss_* (N9): the same rules, deadlines, limits, logs
  *   git/              git, on the thread pool
  *     jobs.c          work on the pool: diffs, commit, push, checkpoints
  *     gitops.c        the git and gh commands those jobs run

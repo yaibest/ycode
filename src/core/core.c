@@ -5,6 +5,7 @@
 #include "proto/link.h"
 #include "core/core_internal.h"
 #include "core/net/net.h"
+#include "core/net/ws.h"
 #ifndef _WIN32
 #include <sys/stat.h>
 #endif
@@ -1864,6 +1865,7 @@ static void cmd_quit(void) {
     yc_usage_stop();      /* batch 13: its batch stops at the next file */
     yc_quota_stop();
     yc_net_shutdown();     /* requests out: ended (their curl processes killed) */
+    yc_ws_shutdown();      /* WebSocket connections dropped */
     yc_sched_shutdown();   /* what waits goes (but saves, commits, checkpoints); running commands stop */
     if (ENV.apart && !ENV.joined) {   /* quitting before the shell answered: wait for it, then let its handle go */
         uv_thread_join(&ENV.thread);
@@ -2644,6 +2646,7 @@ static void core_setup(void) {
     uv_loop_init(&CORE.loop);
     yc_sched_init(&CORE.loop);
     yc_net_setup(&CORE.loop);   /* docs/design/os/network.md: every outgoing request */
+    yc_ws_setup(&CORE.loop);    /* (N9: WebSocket connections) */
     yc_res_init();
     yc_wire_on();   /* read YCODE_WIRE once, before the threads that ask */   /* before anything reaches the pool: it sets the pool's size */
     uv_async_init(&CORE.loop, &L.async, on_async);

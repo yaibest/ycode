@@ -1,6 +1,7 @@
 /* The core's resources (res.h). The keys a client uses are few (tens): a list, scanned. */
 #include "core/res.h"
 #include "core/net/net.h"
+#include "core/net/ws.h"
 #include "core/usage/usage.h"
 #include "proto/route.h"
 #include "core/core_internal.h"
@@ -800,6 +801,11 @@ char *yc_res_stats_now(yc_rkey key, size_t *n, char **err) {
     yc_net_get_stats(&ns);
     yc_snprintf(line, sizeof line, "net\t%lu\t%d\t%d\t%d\t%lu\t%lu\t%llu\t%lu\t%lu\t%lu\n", ns.started, ns.running, ns.waiting, ns.waiting_peak,
                 ns.redirects, ns.pauses, ns.bytes_in, ns.ends[YC_NET_OK], ns.ends[YC_NET_TIMEOUT], ns.ends[YC_NET_CANCELLED]);
+    yc_buf_puts(&b, line);
+    yc_ws_stats ws;
+    yc_ws_get_stats(&ws);
+    yc_snprintf(line, sizeof line, "ws\t%lu\t%d\t%lu\t%lu\t%lu\t%lu\t%llu\t%llu\t%lu\n", ws.opened, ws.open, ws.ended_ok, ws.ended_bad, ws.msgs_in,
+                ws.msgs_out, ws.bytes_in, ws.bytes_out, ws.sends_refused);
     yc_buf_puts(&b, line);
     int kk, kn;
     long long kid;

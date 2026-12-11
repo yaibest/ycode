@@ -14,6 +14,7 @@
 | `src/os/http_win.c` | WinHTTP，异步模式 |
 | `src/core/net/net.c` | 宿主：放行规则、队列、截止时间、重定向、上限、代理、日志、指标，以及给线程池用的阻塞桥 `yc_net_fetch` |
 | `src/core/net/sse.c` | SSE 解析，纯函数，`fuzz_sse` |
+| `src/os/wss*.h`、`wss_mac.m`、`wss_win.c`、`src/core/net/ws.c` | WebSocket，见下面“WebSocket” |
 
 `tools/check-deps.sh` 禁止 `src/ui/` include `os/http.h` 和 `os/wss.h`（N1：只有 core 上网）。
 
@@ -71,9 +72,28 @@
 - `tests/mock_net.py`：上面那些用例的服务端，外加一个只会拒绝 CONNECT 的代理和一个自签证书的 https（需要 openssl）。自测 NETIMAGE 用它的 `*.png`。
 - fuzz：`fuzz_url`、`fuzz_httphead`、`fuzz_sse`，各跑 60 s 无崩溃（12-11）。
 
+## WebSocket（N9，2026-12-11）
+
+| 文件 | 做什么 |
+|---|---|
+| `src/os/wss.h` | 接口和“必须一致的行为”：自动回 pong、分片拼成整条、单条超限关闭（1009）、发送队列 `YC_WSS_QUEUE` 1 MB、握手不跟重定向、证书不过就失败 |
+| `src/os/wss_mac.m` | `NSURLSessionWebSocketTask`；会话配置和 `http_mac.m` 共用（`os/http_mac.h` 的 `yc_mac_session_config`、`yc_mac_net_class`）。连接的状态是一个 ObjC 对象，挂起的收发 block 持有它，主人放手后也不会碰到已释放的内存 |
+| `src/os/wss_win.c` | WinHTTP：握手照 `http_win.c`（代理、证书、407 用当前身份），然后 `WinHttpWebSocketCompleteUpgrade`；一次只能有一个发送在途（WinHTTP 的规矩），其余在我们的队列里；关闭用 `WinHttpWebSocketShutdown`，对方的关闭帧在一直挂着的接收里到 |
+| Linux | 还没有（`yc_wss_native()` 为 NULL，`yc_ws_available()` 为假，打开直接报 `UNAVAILABLE`）；做 Linux 实机时用 libwebsockets 加 Mbed TLS |
+| `src/core/net/ws.c` | 宿主：`yc_ws_open` / `send` / `close` / `cancel` / `cancel_owner`。放行规则（wss；ws 只到本机，或允许时到私有地址的 IP，名字不行）、N6 的代理、同时 16 条、连接 30 s、可选的静默截止、单条 1 MB（最多可设 16 MB）、每条连接排给 loop 的消息最多 8 MB（再多关闭，TOO_LARGE）、我们的关闭 5 s 没有回应就断开、失败的一行日志、`RK_STATS` 的 `ws` 行 |
+
+和设计不同、实测出来的：
+
+- **NSURLSession 遇到代理拒绝隧道**，报的是“连接断了”（-1005），不是代理的错误。指定了代理且还没握手成功时，这种情况改报 `PROXY`。系统代理那条路认不出来，仍报 `CONNECT`。
+- **NSURLSession 收到超长的消息**，接收的错误是 POSIX 的 `EMSGSIZE`，任务本身只说“取消了”。所以在接收那里就报 `TOO_LARGE` 并发 1009。
+- **WinHTTP 的握手不是 101 时**，没有服务器证书就是代理自己的回答（`PROXY`），否则是 `PROTOCOL`，并带上状态码。
+- ws 的局域网只认 IP 写法，不像 HTTP 那样先解析名字（bot 的渠道都是公网 wss，用不上）。
+
+测试（`test_net` 的 WebSocket 部分，对着 `mock_net.py` 的 `/ws`）：回声（文本、二进制、带 NUL）、握手头（`X-Key` 带过去）、服务端分片、服务端 ping（检查收到 pong）、200 KB 的消息、发送队列满了被拒、不是 UTF-8 的文本被拒、服务端关闭（4000 "bye"）和之后没有回调、我们关闭（1000）、超长消息、连接被切断、静默超时、取消后没有回调、ws 到公网被拒、没人监听、自签证书、代理拒绝隧道。12-11：macOS（NSURLSession）和 102windev（WinHTTP）都全过；单元测试 net 一组 macOS 108 项、Windows 110 项。
+
 ## 还没做
 
-- WebSocket（`os/wss.h`，N9）：随 bot 的飞书那一步做。
+- Linux 的 WebSocket（见上）。
 - 上面七处改成异步。
 - 设置里的代理（`network.proxy`）core 已经读，界面上还没有这一项。
 - 第 0 步列的“没验证的”里，ATS 对不在 `.app` 里的开发构建管不管、PAC 下的实际行为，没有专门验证；单元测试在开发构建里连 `http://[::1]` 是通的。

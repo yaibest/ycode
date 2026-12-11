@@ -84,10 +84,10 @@ set(YC_MEDIA src/media/image.c src/media/pngwrite.c)
 set(YC_OS_CORE src/os/env.c src/os/proc.c src/os/trash_test.c src/os/http.c src/os/http_curl.c)   # (daemon_*.c: both the core and the UI's link use it; perms_*.c: the core's probes, the UI's signature)
 set(YC_OS_UI src/os/sysfont_lang.c)
 if(WIN32)
-    list(APPEND YC_OS_CORE src/os/win32.c src/os/http_win.c src/os/proc_win.c src/os/pty_win.c src/os/trash_win.c src/os/daemon_win.c src/os/selfupdate_win.c src/os/perms_other.c src/os/copy_win.c src/os/memzone.c src/os/memzone_win.c)
+    list(APPEND YC_OS_CORE src/os/win32.c src/os/http_win.c src/os/wss_win.c src/os/proc_win.c src/os/pty_win.c src/os/trash_win.c src/os/daemon_win.c src/os/selfupdate_win.c src/os/perms_other.c src/os/copy_win.c src/os/memzone.c src/os/memzone_win.c)
     list(APPEND YC_OS_UI src/os/wake_win.c src/os/sysfont_win.c src/os/filemap_win.c src/os/locale_win.c src/os/notify_other.c src/os/autostart_win.c src/os/menubar_other.c src/os/tray_win.c)
 elseif(APPLE)
-    list(APPEND YC_OS_CORE src/os/proc_posix.c src/os/pty_posix.c src/os/trash_mac.m src/os/http_mac.m src/os/daemon_posix.c src/os/selfupdate_posix.c src/os/perms_mac.c src/os/copy_posix.c src/os/memzone.c src/os/memzone_posix.c)
+    list(APPEND YC_OS_CORE src/os/proc_posix.c src/os/pty_posix.c src/os/trash_mac.m src/os/http_mac.m src/os/wss_mac.m src/os/daemon_posix.c src/os/selfupdate_posix.c src/os/perms_mac.c src/os/copy_posix.c src/os/memzone.c src/os/memzone_posix.c)
     list(APPEND YC_OS_UI src/os/wake_mac.m src/os/sysfont_mac.c src/os/filemap_posix.c src/os/locale_mac.c src/os/notify_mac.m src/os/autostart_posix.c src/os/menubar_mac.m src/os/tray_mac.m)
 else()
     list(APPEND YC_OS_CORE src/os/proc_posix.c src/os/pty_posix.c src/os/trash_posix.c src/os/daemon_posix.c src/os/selfupdate_posix.c src/os/perms_other.c src/os/copy_posix.c src/os/memzone.c src/os/memzone_posix.c)
@@ -110,7 +110,7 @@ set(YC_CORE
     src/core/fs/files.c src/core/fs/watch.c src/core/fs/backup.c src/core/fs/themes.c src/core/fs/syntaxes.c src/core/fs/attach.c src/core/fs/search.c src/core/fs/format.c src/core/fs/formatters.c src/core/fs/checkers.c src/core/fs/refs.c src/core/fs/perms.c
     src/core/term/termhost.c src/core/term/runconfig.c
     src/core/update/manifest.c src/core/update/update.c
-    src/core/net/net.c src/core/net/sse.c)
+    src/core/net/net.c src/core/net/sse.c src/core/net/ws.c)
 # ui: the client, on the UI thread
 # the tray's icon (packaging/icons/tray), 36 x 36 RGBA, as C arrays: the resident process's menu bar item (ui/tray/tray.c)
 foreach(icon template color)
@@ -183,7 +183,7 @@ target_compile_definitions(ycode PRIVATE YCODE_VERSION_TEXT="${YCODE_VERSION_FUL
 target_link_libraries(ycode PRIVATE cui::cui uv_a yyjson ycode_sqlite ycode_zstd ycode_monocypher ghostty_vt)
 if(APPLE)
     set_source_files_properties(src/os/tray_mac.m PROPERTIES COMPILE_FLAGS "-fobjc-arc")
-    set_source_files_properties(src/os/http_mac.m PROPERTIES COMPILE_FLAGS "-fobjc-arc")   # NSURLSession's objects: ARC   # its menus built again and again: ARC frees them
+    set_source_files_properties(src/os/http_mac.m src/os/wss_mac.m PROPERTIES COMPILE_FLAGS "-fobjc-arc")   # NSURLSession's objects: ARC   # its menus built again and again: ARC frees them
     set_source_files_properties(src/os/menubar_mac.m PROPERTIES COMPILE_FLAGS "-fobjc-arc")   # (its menus built again too)
 endif()
 if(MSVC)   # no console window when started from Explorer or at login; main() kept. Output a parent redirects still comes
@@ -242,11 +242,11 @@ else()
     set(YC_UNIT_OS src/os/env.c src/os/proc.c src/os/proc_posix.c src/os/pty_posix.c src/core/sched.c src/os/memzone.c src/os/memzone_posix.c)
 endif()
 # the network layer (test_net.c): the ways, the host, SSE
-list(APPEND YC_UNIT_OS src/os/http.c src/os/http_curl.c src/core/net/net.c src/core/net/sse.c)
+list(APPEND YC_UNIT_OS src/os/http.c src/os/http_curl.c src/core/net/net.c src/core/net/sse.c src/core/net/ws.c)
 if(APPLE)
-    list(APPEND YC_UNIT_OS src/os/http_mac.m)
+    list(APPEND YC_UNIT_OS src/os/http_mac.m src/os/wss_mac.m)
 elseif(WIN32)
-    list(APPEND YC_UNIT_OS src/os/http_win.c)
+    list(APPEND YC_UNIT_OS src/os/http_win.c src/os/wss_win.c)
 endif()
 add_executable(ycode_unit ${YCODE_UNIT_TESTS}
                ${YC_BASE} ${YC_PROTO} ${YC_TEXT_CORE} ${YC_TEXT_UI} ${YC_SYNTAX_CORE} ${YC_SYNTAX_UI} ${YC_MEDIA} ${YC_DIAGRAM}

@@ -8,6 +8,7 @@
 #include "base/util.h"
 #include "core/net/net.h"
 #include "core/net/sse.h"
+#include "core/net/ws.h"
 #include "core/sched.h"
 #include <signal.h>
 #include <stdlib.h>
@@ -378,6 +379,149 @@ static void mock_exit(uv_process_t *p, int64_t status, int sig) {
     printf("  net: tests/mock_net.py ended (status %lld, signal %d)\n", (long long)status, sig);
 }
 
+
+/* ---- WebSocket (core/net/ws.c over os/wss_*), against tests/mock_net.py's /ws ---- */
+
+typedef struct {
+    bool opened, closed, after_close;
+    int nmsg;
+    char last[64];
+    size_t last_n;
+    bool last_binary;
+    yc_ws_end end;
+    char reason[64];
+} wsr;
+
+static void ws_on_open(void *u, uint64_t id) { (void)id; ((wsr *)u)->opened = true; }
+static void ws_on_msg(void *u, uint64_t id, const char *p, size_t n, bool binary) {
+    (void)id;
+    wsr *x = u;
+    if (x->closed) x->after_close = true;
+    x->nmsg++;
+    x->last_n = n;
+    x->last_binary = binary;
+    size_t k = n < sizeof x->last - 1 ? n : sizeof x->last - 1;
+    memcpy(x->last, p, k);
+    x->last[k] = 0;
+}
+static void ws_on_closed(void *u, uint64_t id, const yc_ws_end *e) {
+    (void)id;
+    wsr *x = u;
+    if (x->closed) x->after_close = true;
+    x->closed = true;
+    x->end = *e;
+    yc_snprintf(x->reason, sizeof x->reason, "%s", e->reason ? e->reason : "");
+    x->end.reason = NULL;
+    x->end.why = NULL;
+}
+static const yc_ws_cb WSCB = { ws_on_open, ws_on_msg, ws_on_closed };
+
+static void ws_wait(wsr *x, bool *flag, int max_ms) {
+    uint64_t until = uv_now(&loop) + (uint64_t)max_ms;
+    while (!*flag && !x->closed && uv_now(&loop) < until) { uv_run(&loop, UV_RUN_NOWAIT); uv_sleep(2); uv_update_time(&loop); }
+}
+static void ws_pump(int ms) { for (int i = 0; i < ms / 4; i++) { uv_run(&loop, UV_RUN_NOWAIT); uv_sleep(4); } }
+
+/* sends text, waits for the next message */
+static bool ws_ask(wsr *x, uint64_t id, const char *text) {
+    int before = x->nmsg;
+    if (!yc_ws_send(id, text, strlen(text), false)) return false;
+    uint64_t until = uv_now(&loop) + 5000;
+    while (x->nmsg == before && !x->closed && uv_now(&loop) < until) { uv_run(&loop, UV_RUN_NOWAIT); uv_sleep(2); uv_update_time(&loop); }
+    return x->nmsg > before;
+}
+
+static void ws_cases(const yc_wss_impl *impl) {
+    printf("  ws: %s\n", impl->name);
+    char *u = yc_printf("ws://%s:%d/ws", HOST, P_HTTP);
+    yc_http_header hs[] = { { "X-Key", "sk-ws", true } };
+    wsr x = { 0 };
+    uint64_t id = yc_ws_open(&(yc_ws_req){ .url = u, .headers = hs, .nheaders = 1, .impl = impl }, &WSCB, &x);
+    ws_wait(&x, &x.opened, 5000);
+    CHECK(x.opened && !x.closed);
+    CHECK(ws_ask(&x, id, "hello") && !strcmp(x.last, "hello") && !x.last_binary);
+    int before = x.nmsg;
+    CHECK(yc_ws_send(id, "\x01\x02\x00", 3, true));
+    bool got = false;
+    for (int i = 0; i < 2500 && !got; i++) { uv_run(&loop, UV_RUN_NOWAIT); uv_sleep(2); got = x.nmsg > before; }
+    CHECK(got && x.last_binary && x.last_n == 3 && x.last[2] == 0);
+    CHECK(ws_ask(&x, id, "hdr") && !strcmp(x.last, "sk-ws"));
+    CHECK(ws_ask(&x, id, "frag") && !strcmp(x.last, "abc"));
+    CHECK(ws_ask(&x, id, "ping") && !strcmp(x.last, "pong:p1"));
+    CHECK(ws_ask(&x, id, "big:200000") && x.last_n == 200000);
+    char *huge = malloc(YC_WSS_QUEUE + 1000);
+    memset(huge, 'y', YC_WSS_QUEUE + 1000);
+    CHECK(!yc_ws_send(id, huge, YC_WSS_QUEUE + 1000, true));   /* past the send queue */
+    free(huge);
+    CHECK(!yc_ws_send(id, "\xff\xfe", 2, false));   /* text that is not UTF-8 */
+    yc_ws_send(id, "close", 5, false);
+    ws_wait(&x, &x.closed, 5000);
+    CHECK(x.closed && x.end.err == YC_NET_OK && x.end.code == 4000 && !strcmp(x.reason, "bye"));
+    ws_pump(100);
+    CHECK(!x.after_close);
+
+    /* our own close, answered */
+    memset(&x, 0, sizeof x);
+    id = yc_ws_open(&(yc_ws_req){ .url = u, .impl = impl }, &WSCB, &x);
+    ws_wait(&x, &x.opened, 5000);
+    yc_ws_close(id, 1000, "done");
+    ws_wait(&x, &x.closed, 7000);
+    CHECK(x.closed && x.end.err == YC_NET_OK && x.end.code == 1000);
+
+    /* a message past the limit; the connection cut; silence */
+    memset(&x, 0, sizeof x);
+    id = yc_ws_open(&(yc_ws_req){ .url = u, .impl = impl, .max_message = 1000 }, &WSCB, &x);
+    ws_wait(&x, &x.opened, 5000);
+    yc_ws_send(id, "big:5000", 8, false);
+    ws_wait(&x, &x.closed, 5000);
+    CHECK(x.closed && x.end.err == YC_NET_TOO_LARGE);
+    memset(&x, 0, sizeof x);
+    id = yc_ws_open(&(yc_ws_req){ .url = u, .impl = impl }, &WSCB, &x);
+    ws_wait(&x, &x.opened, 5000);
+    yc_ws_send(id, "drop", 4, false);
+    ws_wait(&x, &x.closed, 5000);
+    CHECK(x.closed && x.end.err != YC_NET_OK);
+    memset(&x, 0, sizeof x);
+    id = yc_ws_open(&(yc_ws_req){ .url = u, .impl = impl, .idle_ms = 300 }, &WSCB, &x);
+    ws_wait(&x, &x.closed, 3000);
+    CHECK(x.closed && x.end.err == YC_NET_TIMEOUT && x.end.ms < 2000);
+
+    /* cancelled: never a word after */
+    memset(&x, 0, sizeof x);
+    id = yc_ws_open(&(yc_ws_req){ .url = u, .impl = impl }, &WSCB, &x);
+    ws_wait(&x, &x.opened, 5000);
+    yc_ws_cancel(id);
+    ws_pump(200);
+    CHECK(x.opened && !x.closed);
+
+    /* refused, failing: ws off this computer, nothing listening, a certificate nobody signed, a proxy saying no */
+    memset(&x, 0, sizeof x);
+    yc_ws_open(&(yc_ws_req){ .url = "ws://8.8.8.8/ws", .impl = impl }, &WSCB, &x);
+    ws_wait(&x, &x.closed, 1000);
+    CHECK(x.closed && x.end.err == YC_NET_PROTOCOL);
+    memset(&x, 0, sizeof x);
+    char *nothing = yc_printf("ws://%s:9/ws", HOST);
+    yc_ws_open(&(yc_ws_req){ .url = nothing, .impl = impl }, &WSCB, &x);
+    ws_wait(&x, &x.closed, 8000);
+    CHECK(x.closed && !x.opened && (x.end.err == YC_NET_CONNECT || x.end.err == YC_NET_PROTOCOL));
+    free(nothing);
+    if (P_TLS) {
+        memset(&x, 0, sizeof x);
+        char *t = yc_printf("wss://%s:%d/ws", HOST, P_TLS);
+        yc_ws_open(&(yc_ws_req){ .url = t, .impl = impl }, &WSCB, &x);
+        ws_wait(&x, &x.closed, 5000);
+        CHECK(x.closed && !x.opened && x.end.err == YC_NET_TLS);
+        free(t);
+    }
+    memset(&x, 0, sizeof x);
+    char *px = yc_printf("http://%s:%d", HOST, P_PROXY);
+    yc_ws_open(&(yc_ws_req){ .url = "wss://example.invalid/ws", .proxy = px, .impl = impl }, &WSCB, &x);
+    ws_wait(&x, &x.closed, 5000);
+    CHECK(x.closed && !x.opened && x.end.err == YC_NET_PROXY);
+    free(px);
+    free(u);
+}
+
 static bool start_mock(uv_process_t *proc, uv_pipe_t *in, const char *portfile) {
     char *script = yc_printf("%s/tests/mock_net.py", YCODE_SOURCE_DIR);
 #ifdef _WIN32
@@ -428,6 +572,7 @@ void test_net(void) {
     uv_loop_init(&loop);
     yc_sched_init(&loop);
     yc_net_setup(&loop);
+    yc_ws_setup(&loop);
     yc_net_env_ready();
     char *portfile = yc_printf("%s/ports.json", dir);
     uv_process_t proc;
@@ -438,6 +583,14 @@ void test_net(void) {
         cases(yc_http_curl(), dir);
         test_bridge();
         if (yc_http_native() != yc_http_curl()) cases(yc_http_native(), dir);
+        if (yc_ws_available()) ws_cases(yc_wss_native());
+        else {
+            wsr x = { 0 };
+            yc_ws_open(&(yc_ws_req){ .url = "wss://example.test/" }, &WSCB, &x);
+            ws_wait(&x, &x.closed, 1000);
+            CHECK(x.closed && x.end.err == YC_NET_UNAVAILABLE);
+            printf("  ws: none on this platform\n");
+        }
         uv_process_kill(&proc, SIGTERM);
         uv_close((uv_handle_t *)&in, NULL);
         uv_close((uv_handle_t *)&proc, NULL);

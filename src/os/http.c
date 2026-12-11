@@ -1,5 +1,6 @@
 /* What the ways of making HTTP requests share (os/http.h): the ends' names, which way. */
 #include "os/http.h"
+#include "os/wss.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -31,3 +32,7 @@ const yc_http_impl *yc_http_default(void) {
     if (w && !strcmp(w, "curl")) return yc_http_curl();
     return yc_http_native();
 }
+
+#if !defined(__APPLE__) && !defined(_WIN32)
+const yc_wss_impl *yc_wss_native(void) { return NULL; }   /* Linux: none yet (network.md N9: libwebsockets and Mbed TLS, later) */
+#endif

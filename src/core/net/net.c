@@ -413,15 +413,17 @@ static const char *env_any(const char *a, const char *b) {
 }
 
 /* N6: NULL the system's way; "" none; else a proxy (malloc'd into *own) */
-static const char *proxy_for(nreq *r, char **own) {
+static const char *proxy_for(nreq *r, char **own) { return yc_net_proxy_choice(&r->pu, r->proxy_own, r->proxy, own); }
+
+const char *yc_net_proxy_choice(const yc_url *u, bool has_own, const char *own_proxy, char **own) {
     *own = NULL;
-    if (yc_host_loopback(r->pu.host)) return "";
-    if (r->proxy_own) return r->proxy;
+    if (yc_host_loopback(u->host)) return "";
+    if (has_own) return own_proxy;
     if (N.proxy && *N.proxy) return N.proxy;
     if (!yc_env_ready()) return NULL;
     const char *np = env_any("no_proxy", "NO_PROXY");
-    if (np && yc_no_proxy_match(np, r->pu.host)) return "";
-    const char *p = yc_url_secure(&r->pu) ? env_any("https_proxy", "HTTPS_PROXY") : env_any("http_proxy", "HTTP_PROXY");
+    if (np && yc_no_proxy_match(np, u->host)) return "";
+    const char *p = yc_url_secure(u) ? env_any("https_proxy", "HTTPS_PROXY") : env_any("http_proxy", "HTTP_PROXY");
     if (!p) p = env_any("all_proxy", "ALL_PROXY");
     if (!p) return NULL;
     if (!strstr(p, "://")) { *own = yc_printf("http://%s", p); return *own; }   /* "host:port", as curl takes it */
@@ -655,7 +657,7 @@ void yc_net_env_ready(void) {
 
 void yc_net_set_proxy(const char *proxy) { yc_replace(&N.proxy, proxy && *proxy ? proxy : NULL); }
 
-static bool header_ok(const char *s, bool name) {
+bool yc_net_header_ok(const char *s, bool name) {
     if (!s || (name && !*s)) return false;
     for (const char *p = s; *p; p++) {
         unsigned char c = (unsigned char)*p;
@@ -667,7 +669,7 @@ static bool header_ok(const char *s, bool name) {
 
 /* the self tests' own servers in place of the real ones: YCODE_NET_TEST_MAP="https://example.test=http://[::1]:5000"
  * (a URL starting with the first part gets the second instead); only in a self test (YCODE_SELFTEST set) */
-static char *test_map(const char *url) {
+char *yc_net_test_map(const char *url) {
     const char *map = getenv("YCODE_NET_TEST_MAP"), *st = getenv("YCODE_SELFTEST");
     const char *eq = map ? strchr(map, '=') : NULL;
     if (!eq || !st || !*st || strncmp(url, map, (size_t)(eq - map))) return yc_strdup(url);
@@ -682,14 +684,14 @@ uint64_t yc_net_start(const yc_net_req *q, const yc_net_cb *cb, void *u) {
     r->cb = *cb;
     r->u = u;
     r->method = yc_strdup(q->method && *q->method ? q->method : "GET");
-    r->url = test_map(q->url ? q->url : "");
+    r->url = yc_net_test_map(q->url ? q->url : "");
     if (q->body) { r->body = malloc(q->nbody + 1); if (!r->body) abort(); memcpy(r->body, q->body, q->nbody); r->body[q->nbody] = 0; r->nbody = q->nbody; }
     r->hdrs = calloc((size_t)q->nheaders + 1, sizeof *r->hdrs);
     if (!r->hdrs) abort();
     int bad = 0;
     bool ua = false;
     for (int i = 0; i < q->nheaders; i++) {
-        if (!header_ok(q->headers[i].name, true) || !header_ok(q->headers[i].value, false)) { bad = 1; continue; }
+        if (!yc_net_header_ok(q->headers[i].name, true) || !yc_net_header_ok(q->headers[i].value, false)) { bad = 1; continue; }
         if (same_ci(q->headers[i].name, "User-Agent")) ua = true;
         yc_http_header *h = &r->hdrs[r->nhdrs++];
         h->name = yc_strdup(q->headers[i].name);

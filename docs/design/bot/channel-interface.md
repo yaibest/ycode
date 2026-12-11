@@ -154,7 +154,7 @@ typedef struct { const char *key; int label; int kind; bool required; const char
 
 ## 传输
 
-> 2026-12-11：网络层（HTTP、流式、WebSocket）单独设计，见 [`os/network.md`](../os/network.md)（12-11 定），以那里为准：HTTP 改走 `core/net/` + 各平台原生实现，长轮询不再需要 POLL 车道，macOS 的 WebSocket 改用 `NSURLSessionWebSocketTask`。
+> 2026-12-11：网络层（HTTP、流式、WebSocket）单独设计，见 [`os/network.md`](../os/network.md)（12-11 定），以那里为准：HTTP 改走 `core/net/` + 各平台原生实现，长轮询不再需要 POLL 车道，macOS 的 WebSocket 改用 `NSURLSessionWebSocketTask`。WebSocket 客户端 12-11 已做（macOS、Windows；`core/net/ws.h`，渠道宿主直接用它，`docs/network.md`），Linux 仍推后。
 
 | 传输 | 用什么 | 给谁用 | 状态 |
 |---|---|---|---|
