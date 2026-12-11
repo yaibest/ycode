@@ -41,9 +41,9 @@ static struct {
     ui_clock slide_clock[MAX_TABS];
     int slide_ntabs;         /* M.ntabs when they were set: a tab opened or closed renumbers them, and they are dropped */
     cui_rect rects[MAX_TABS];
-    int first[YC_PANES];     /* each pane's first tab shown when they do not all fit */
-    float wheel[YC_PANES];   /* the wheel's part of a tab, kept */
+    int shown_was[YC_PANES]; /* each pane's shown tab when it was last scrolled into sight (uid + 1, 0 none) */
     cui_rect strip[YC_PANES];
+    cui_rect more[YC_PANES]; /* the menu of every tab last frame (w 0: they all fit), for the self test */
 } T = { .drag = -1 };
 
 /* a tab closed with its button: drawn a moment longer where it was, narrowing to nothing in 150 ms
@@ -52,6 +52,8 @@ static struct { bool on; int leaf, pos; float w; double at; } GHOST;
 
 /* the tab strip's tabs last frame, for the self test */
 cui_rect ui_tabs_rect(int i) { return i >= 0 && i < M.ntabs ? T.rects[i] : (cui_rect){ 0 }; }
+/* self test: a pane's menu of every tab last frame (w 0: they all fit) */
+cui_rect ui_tabs_test_more(int leaf) { return leaf >= 0 && leaf < YC_PANES ? T.more[leaf] : (cui_rect){ 0 }; }
 bool ui_tabs_test_ghost(void);
 
 /* where a tab dragged off its strip would land: another pane's strip (into that pane), else the pane under the pointer
@@ -523,37 +525,42 @@ void ui_tabs_strip(cui_ctx *ui, int leaf, float max_w) {
         tps[k] = tp;
         ws[k] = w;
     }
+    /* more than fit: every tab in a strip of the room less the menu's, scrolled smoothly by the wheel (CUI's strip
+     * scroll area); the menu and what comes after the strip stay where they are */
     int lo = 0, hi = nl - 1, ks = 0;
     for (int k = 0; k < nl; k++) if (list[k] == shown) ks = k;
-    float total = 0;
-    for (int k = 0; k < nl; k++) total += ws[k] + (k + 1 < nl ? UI_TAB_GAP : 0);
-    bool overflow = max_w > 0 && total > max_w && nl > 1;
-    if (overflow) {   /* from the first one asked for (the wheel moves it), with the shown one in */
-        float room = max_w - MORE_BUTTON - UI_TAB_GAP;
-        lo = T.first[leaf] < 0 ? 0 : T.first[leaf] >= nl ? nl - 1 : T.first[leaf];
-        if (ks < lo) lo = ks;
-        for (;;) {
-            float used = 0;
-            hi = lo - 1;
-            while (hi + 1 < nl && used + ws[hi + 1] + (hi + 1 > lo ? UI_TAB_GAP : 0) <= room) { hi++; used += ws[hi] + (hi > lo ? UI_TAB_GAP : 0); }
-            if (hi < lo) hi = lo;   /* one at least, cut */
-            if (ks <= hi || lo >= ks) break;
-            lo++;
-        }
-        T.first[leaf] = lo;
-    } else T.first[leaf] = 0;
-    char wid[24];
-    yc_snprintf(wid, sizeof wid, "strip-wheel-%d", leaf);
-    cui_id wheel_id = cui_make_id(ui, wid);
-    if (overflow) {   /* the wheel over the strip: a tab further either way */
-        cui_wheel_region(ui, wheel_id, T.strip[leaf]);
-        cui_vec2 wheel;
-        if (cui_wheel_take(ui, wheel_id, &wheel)) {
-            T.wheel[leaf] += wheel.y + wheel.x;
-            while (T.wheel[leaf] >= 1) { T.wheel[leaf] -= 1; if (T.first[leaf] > 0) T.first[leaf]--; }
-            while (T.wheel[leaf] <= -1) { T.wheel[leaf] += 1; if (T.first[leaf] + 1 < nl) T.first[leaf]++; }
-        }
+    float total = 0, at_shown = 0;
+    for (int k = 0; k < nl; k++) {
+        if (k == ks) at_shown = total;
+        total += ws[k] + (k + 1 < nl ? UI_TAB_GAP : 0);
     }
+    bool overflow = max_w > 0 && total > max_w && nl > 1;
+    float view = max_w - MORE_BUTTON - UI_TAB_GAP;
+    if (view < UI_TAB_MIN) view = UI_TAB_MIN;
+    char sid[24];
+    yc_snprintf(sid, sizeof sid, "tabs-scroll-%d", leaf);
+    int hidden = 0;
+    if (overflow) {   /* the shown tab brought into sight when it changes (opened, picked from the menu); else the wheel's */
+        cui_scroll_info si = cui_scroll_get(ui, sid);
+        int uid = ks < nl ? (int)M.tabs[list[ks]].uid + 1 : 0;
+        if (uid != T.shown_was[leaf] && si.view_w > 0) {
+            /* asked again each frame until it is there: a tab just opened is not in the last layout's content yet,
+             * and grows for TAB_GROW, so the first ask is cut to the old end */
+            float w = ws[ks] < si.view_w ? ws[ks] : si.view_w, want = si.x;
+            if (at_shown < si.x) want = at_shown;
+            else if (at_shown + w > si.x + si.view_w) want = at_shown + w - si.view_w;
+            if (fabsf(want - si.x) < 0.5f) T.shown_was[leaf] = uid;
+            else cui_scroll_to_x(ui, sid, want);
+        }
+        float pos = 0;
+        for (int k = 0; k < nl; k++) {   /* not wholly in sight: counted in the menu's tooltip */
+            if (pos < si.x - 0.5f || pos + ws[k] > si.x + si.view_w + 0.5f) hidden++;
+            pos += ws[k] + UI_TAB_GAP;
+        }
+    } else T.shown_was[leaf] = 0;
+    cui_row(ui, .gap = 0, .align = CUI_ALIGN_CENTER) {
+    if (overflow)
+        cui_scroll_begin(ui, &(cui_scroll_opts){ .id = sid, .horizontal = true, .strip = true, .width = CUI_PX(view), .height = CUI_PX(UI_TAB_HEIGHT) });
     cui_row(ui, .gap = 0, .align = CUI_ALIGN_CENTER) {   /* each tab's canvas holds the gap after it */
     for (int k = lo; k <= hi && k < nl; k++) {
         int i = list[k];
@@ -564,7 +571,7 @@ void ui_tabs_strip(cui_ctx *ui, int leaf, float max_w) {
         yc_snprintf(id, sizeof id, "tab-%u", (unsigned)t->uid);
         if (GHOST.on && GHOST.leaf == leaf && GHOST.pos == k) tab_ghost(ui);
         drawn_last = k;
-        if (overflow && w > max_w - MORE_BUTTON) w = max_w - MORE_BUTTON > 80 ? max_w - MORE_BUTTON : 80;
+        if (overflow && w > view) w = view;
         if (t->opened > 0) {   /* a new tab grows to its width (Winc's TAB_SLIDE), the ones after it making room */
             double g = (yc_now() - t->opened) / TAB_GROW;
             if (g < 1) { float e = 1 - (float)((1 - g) * (1 - g) * (1 - g)); w = roundf(w * e); cui_request_wakeup(ui, 0); }
@@ -601,10 +608,12 @@ void ui_tabs_strip(cui_ctx *ui, int leaf, float max_w) {
         if (r.hovered && !tp.close_hovered && t->kind == TAB_FILE && t->path) kit_tooltip(ui, t->path, UI_K_NONE);
     }
     if (GHOST.on && GHOST.leaf == leaf && GHOST.pos > drawn_last) tab_ghost(ui);   /* the last one closed */
+    }
+    if (overflow) cui_scroll_end(ui);
     if (overflow) {   /* every tab of the pane, those out of sight too */
         char more[24];
-        TRF(more, sizeof more, tabs_more, TN("n", nl - (hi - lo + 1)));
-
+        TRF(more, sizeof more, tabs_more, TN("n", hidden));
+        cui_gap(ui, UI_TAB_GAP);
         kit_dropdown(ui, more, .icon = CUI_ICON_ELLIPSIS, .tip = more, .placement = CUI_PLACE_BOTTOM_END, .width = 260) {
             for (int k = 0; k < nl; k++) {
                 cui_push_id_int(ui, k);
@@ -614,10 +623,15 @@ void ui_tabs_strip(cui_ctx *ui, int leaf, float max_w) {
         }
     }
     }
-    if (nl > 0) {   /* where the strip was, for the wheel next frame (a pane may have no tab yet) */
-        cui_rect a = T.rects[list[lo < nl ? lo : 0]], b = T.rects[list[hi < nl && hi >= 0 ? hi : 0]];
-        T.strip[leaf] = (cui_rect){ a.x, a.y, b.x + b.w - a.x + (overflow ? MORE_BUTTON + UI_TAB_GAP : 0), a.h };
+    if (overflow) {   /* the strip in sight (its tabs scroll inside it) and the menu */
+        cui_rect v = cui_get_rect(ui, cui_make_id(ui, sid));
+        T.strip[leaf] = (cui_rect){ v.x, v.y, v.w + UI_TAB_GAP + MORE_BUTTON, v.h };
+        T.more[leaf] = (cui_rect){ v.x + v.w + UI_TAB_GAP, v.y, MORE_BUTTON, v.h };
+    } else if (nl > 0) {   /* where the strip was, for a drag next frame (a pane may have no tab yet) */
+        cui_rect a = T.rects[list[0]], b = T.rects[list[nl - 1]];
+        T.strip[leaf] = (cui_rect){ a.x, a.y, b.x + b.w - a.x, a.h };
     } else T.strip[leaf] = (cui_rect){ 0 };
+    if (!overflow) T.more[leaf] = (cui_rect){ 0 };
     if (T.drag >= 0 && T.drag < M.ntabs && M.tabs[T.drag].pane == leaf) {   /* dragging a tab: along its strip, or out over the panes */
         int d = T.drag, at = -1;
         for (int k = 0; k < nl; k++) if (list[k] == d) at = k;

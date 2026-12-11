@@ -247,12 +247,13 @@ else echo "FAIL  editor: ask the agent about a selection"; grep "selftest: ask\|
 #@ group 21
 fresh
 run "a base for this group"
-# more tabs than the strip holds: the last opened (shown) stays in sight, the rest behind a menu and the wheel
+# more tabs than the strip holds: the last opened (shown) stays in sight, the rest behind a menu and the wheel, which
+# scrolls the strip smoothly while the menu (and the ＋ after it) stay put
 for i in $(seq 1 20); do echo "many $i" > "$WORK/proj/src/many$i.txt"; done
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_MANYTABS=1 "$BIN" 2>&1)
 rm -f "$WORK/proj/src"/many*.txt
-if grep -q "selftest: manytabs visible=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+if grep -q "selftest: manytabs visible=1 moved=1 still=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    tabs: more than the strip holds"
 else echo "FAIL  tabs: more than the strip holds"; grep "selftest: manytabs\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # unsaved edits backed up: a crash with them unsaved, then the next start has them back (and the file on disk untouched)
