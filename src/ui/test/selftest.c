@@ -1283,10 +1283,26 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 S.step_t = yc_now() - 1.0;
                 break;
             }
+            /* the strip scrolls smoothly under the wheel; its menu (and the ＋ after it) stays put */
+            static cui_rect r0, more0;
+            static int visible;
+            int pane = M.active_tab >= 0 ? M.tabs[M.active_tab].pane : 0;
             if (phase == 1) { shot("many-tabs"); phase = 2; break; }
-            cui_rect r = ui_tabs_rect(M.active_tab);
-            cui_vec2 vp = cui_viewport_size(ui);
-            fprintf(stderr, "selftest: manytabs visible=%d\n", r.w > 0 && r.x >= 0 && r.x + r.w <= vp.x);
+            if (phase == 2) {
+                r0 = ui_tabs_rect(M.active_tab);
+                more0 = ui_tabs_test_more(pane);
+                cui_vec2 vp = cui_viewport_size(ui);
+                visible = r0.w > 0 && r0.x >= 0 && r0.x + r0.w <= vp.x && more0.w > 0 && r0.x + r0.w <= more0.x;
+                cui_input_mouse_move(ui, more0.x - 60, more0.y + more0.h / 2);
+                phase = 3;
+                S.step_t = yc_now() - 1.4;
+                break;
+            }
+            if (phase == 3) { cui_input_scroll(ui, 0, 3); phase = 4; S.step_t = yc_now() - 1.0; break; }   /* up: toward the first */
+            if (phase == 4) { shot("many-tabs-scrolled"); phase = 5; break; }
+            cui_rect r1 = ui_tabs_rect(M.active_tab), more1 = ui_tabs_test_more(pane);
+            int moved = r1.x > r0.x + 20, still = more1.w > 0 && more1.x == more0.x && more1.y == more0.y;
+            fprintf(stderr, "selftest: manytabs visible=%d moved=%d still=%d\n", visible, moved, still);
             for (int i = M.ntabs - 1; i >= 0; i--)
                 if (M.tabs[i].kind == TAB_FILE && M.tabs[i].path && !strncmp(M.tabs[i].path, "src/many", 8)) ui_tab_close(i);
             clear_env("YCODE_SELFTEST_MANYTABS");
