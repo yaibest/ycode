@@ -278,6 +278,7 @@ core-turn-interrupted-ask = This turn was cut off when YCode quit, while waiting
 core-unattended-refused = Nobody answered this request within { $a } min, so YCode refused it and told the agent to do it another way or say what it needs.
 # J51: a bot's auto mode; a run's caps; J50: an automation's run cut off by a restart
 core-auto-approved = Allowed by auto mode
+core-session-approved = Allowed by YCode
 core-run-approved = Auto mode allowed { $a } request(s) in this run.
 core-run-capped-turns = This automation's run reached its limit of turns: it is not woken again, and sends out no more work.
 core-run-capped-time = This automation's run reached its time limit: it is not woken again, and sends out no more work.

@@ -279,7 +279,7 @@ void model_draft_configs(ui_thread *d, const char *json) {
 char *model_draft_choices(const ui_thread *d) {
     const ui_bot *hb = d->is_draft ? ui_bot_page_bot(d) : NULL;
     bool bot_home = hb && !hb->home_thread;   /* docs/design/bot/page.md: a bot's draft with no main conversation makes it */
-    if (!d->nconfigs && !d->role && !bot_home && !strchr(ui_draft((ui_thread *)d), '@')) return NULL;
+    if (!d->nconfigs && !d->role && !bot_home && !d->auto_approve && !strchr(ui_draft((ui_thread *)d), '@')) return NULL;
     yyjson_mut_doc *doc = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *o = yyjson_mut_obj(doc);
     if (bot_home) yyjson_mut_obj_add_bool(doc, o, "bot_home", true);
@@ -288,6 +288,7 @@ char *model_draft_choices(const ui_thread *d) {
     if (named) { yyjson_mut_obj_add_strcpy(doc, o, "named", named); free(named); }
     for (int i = 0; i < d->nconfigs; i++)
         if (d->configs[i].id && d->configs[i].current) yyjson_mut_obj_add_strcpy(doc, o, d->configs[i].id, d->configs[i].current);
+    if (d->auto_approve) yyjson_mut_obj_add_str(doc, o, YC_AUTO_OPTION, "1");   /* batch 15 AA3: the core's, taken out before the agent sees it */
     yyjson_mut_doc_set_root(doc, o);
     char *json = yyjson_mut_write(doc, 0, NULL);
     yyjson_mut_doc_free(doc);
@@ -1716,6 +1717,8 @@ void model_apply(yc_msg *m) {
         t->sent_running = (int)((m->base >> 16) & 0xffff);
         t->sent_all = (int)((m->base >> 32) & 0xffff);
         t->unseen = (m->base & YC_SUMMARY_UNSEEN) != 0;   /* 12-11: its last turn's end not looked at (ui_thread_to_review) */
+        t->auto_approve = (m->base & YC_SUMMARY_AUTO) != 0;   /* batch 15 AA */
+        t->auto_count = (int)((m->base >> YC_SUMMARY_AUTO_SHIFT) & YC_SUMMARY_AUTO_MAX);
         t->started = m->ver ? (double)m->ver / 1000.0 : 0;
         t->ask_seq = m->seq;   /* the oldest request waiting: answered from the thread list */
         yc_replace(&t->ask_title, m->s1);

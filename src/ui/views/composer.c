@@ -875,17 +875,87 @@ void ui_composer_test_pick(ui_thread *t, const char *category, int k) {
  * mode and any other its own chip; the model and its thinking level a joined pair, each its own menu
  * ("GPT-6-Sol | 中"); the speed a bolt to switch on its faster tier (the agent's words on what that
  * costs in its tip). Only what the session (or the agent's last one) reported is shown. */
+/* ---- batch 15 AA: "allowed by YCode", the thread's own (docs/design/agent/auto-approve.md) ----
+ * In the mode chip's menu, a part of its own under the agent's modes (YCode answering, not one of the agent's modes); with
+ * no mode chip a chip of its own with the same menu. Only for ACP agents: Claude and Codex have a mode that allows all of
+ * their own, pi asks nothing. Switched on, confirmed once (unless the person said not to ask again) */
+static struct { bool open, dont_ask; int64_t thread, project; } AUTO;
+
+static bool auto_offered(const ui_thread *t) {
+    const ui_agent *ag = model_agent(t->agent ? t->agent : ui_default_agent());
+    return ag && ag->driver && !strcmp(ag->driver, "acp");
+}
+
+static void auto_set(ui_thread *t, bool on) {
+    t->auto_approve = on;   /* (at once; the core's summary confirms it) */
+    if (!t->is_draft) ui_cmd(CMD_SET_CONFIG, 0, t->id, YC_AUTO_OPTION, on ? "1" : "0", 0, 0);
+}
+
+static void auto_items(cui_ctx *ui, ui_thread *t) {
+    if (kit_menu_item(ui, TR(composer_auto), .checked = t->auto_approve, .shortcut = TR(composer_auto_hint))) ui_auto_click(t);
+}
+
+/* the confirmation (view.c draws it with the other dialogs) */
+void ui_auto_dialog(cui_ctx *ui) {
+    kit_dialog(ui, TR(dialog_auto_title), &AUTO.open, .width = 460, .description = TR(dialog_auto_desc)) {
+        kit_checkbox(ui, "auto-dont-ask", TR(dialog_auto_dont_ask), &AUTO.dont_ask);
+        kit_dialog_footer(ui) {
+            if (kit_button(ui, "auto-cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) AUTO.open = false;
+            if (kit_button(ui, "auto-on", TR(dialog_auto_on), KIT_BUTTON_PRIMARY, true)) {
+                AUTO.open = false;
+                ui_thread *t = AUTO.thread > 0 ? model_thread(AUTO.thread) : model_draft(AUTO.project, false);
+                if (t) auto_set(t, true);
+                if (AUTO.dont_ask) ui_pref_set(PREF_AUTO_TOLD, 1);
+            }
+        }
+    }
+}
+bool ui_auto_test_asked(void) { return AUTO.open; }
+bool ui_auto_offered(const ui_thread *t) { return auto_offered(t); }
+static bool test_auto_menu;   /* self test: the mode chip's menu opened (its YCode part shown) */
+void ui_auto_test_menu(bool open) { test_auto_menu = open; }
+void ui_auto_test_agree(void) {   /* self test: as "Allow for this thread" */
+    AUTO.open = false;
+    ui_thread *t = AUTO.thread > 0 ? model_thread(AUTO.thread) : model_draft(AUTO.project, false);
+    if (t) auto_set(t, true);
+}
+void ui_auto_click(ui_thread *t) {
+    if (t->auto_approve) auto_set(t, false);
+    else if (ui_pref(PREF_AUTO_TOLD)) auto_set(t, true);
+    else { AUTO.open = true; AUTO.dont_ask = false; AUTO.thread = t->is_draft ? 0 : t->id; AUTO.project = t->project; }
+}
+
 static void config_pickers(cui_ctx *ui, ui_thread *t) {
     ui_config *model = config_of(t, "model"), *level = config_of(t, "thought_level"), *speed = config_of(t, "_speed");
+    bool offered = auto_offered(t), placed = false;
+    char tip[160] = "";
+    if (offered && t->auto_approve && t->auto_count > 0) {
+        char n[32];
+        kit_count_text(n, sizeof n, t->auto_count);
+        TRF(tip, sizeof tip, composer_auto_count, TS("n", n));
+    }
     for (int c = 0; c < t->nconfigs; c++) {
         ui_config *cf = &t->configs[c];
         if (!cf->nchoices || cf == model || cf == level || cf == speed) continue;
+        bool mode = offered && !placed && cf->category && !strcmp(cf->category, "mode");   /* the agent's modes, then YCode's part */
+        char label[160];
+        const char *name = choice_name(cf, cf->selected < 0 ? 0 : cf->selected);
+        if (mode && t->auto_approve) TRF(label, sizeof label, composer_auto_mark, TS("mode", name));
+        else yc_snprintf(label, sizeof label, "%s", name);
         cui_push_id(ui, cf->id);
-        if (chip_menu(ui, "config-picker", &(kit_chip_opts){ .label = choice_name(cf, cf->selected < 0 ? 0 : cf->selected), .chevron = true }, 260, NULL)) {
+        if (mode && test_auto_menu) { cui_popover_open(ui, "config-picker-menu"); test_auto_menu = false; }
+        if (chip_menu(ui, "config-picker", &(kit_chip_opts){ .label = label, .chevron = true, .tip = mode && tip[0] ? tip : NULL }, 300, NULL)) {
             choices_menu(t, cf, ui);
+            if (mode) { kit_menu_separator(ui); auto_items(ui, t); }
             kit_menu_end(ui);
         }
         cui_pop_id(ui);
+        placed |= mode;
+    }
+    if (offered && !placed && chip_menu(ui, "auto-picker", &(kit_chip_opts){ .label = t->auto_approve ? TR(composer_auto_on) : TR(composer_auto_off), .chevron = true,
+                                                                         .tip = tip[0] ? tip : NULL }, 300, NULL)) {
+        auto_items(ui, t);   /* (an agent with no modes: a chip of its own) */
+        kit_menu_end(ui);
     }
     const char *mn = model ? choice_name(model, model->selected < 0 ? 0 : model->selected) : NULL;
     const char *ln = level && level->selected >= 0 ? choice_name(level, level->selected) : NULL;

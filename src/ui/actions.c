@@ -114,6 +114,7 @@ static const char *default_agent(void) {
     for (int i = 0; i < M.nagents; i++) if (M.agents[i].available) return M.agents[i].id;
     return NULL;   /* the core picks */
 }
+const char *ui_default_agent(void) { return default_agent(); }   /* a draft's agent when it has none of its own (batch 15's composer) */
 
 /* a session in a folder that is no project yet: the folder's trust, then the import (CMD_ADD_PROJECT first) */
 /* "Quit completely" (research/ycode-core拆分设计.html 8.3): the window and the core both end, the agents and shells with

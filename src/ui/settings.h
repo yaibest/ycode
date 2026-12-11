@@ -34,6 +34,7 @@ enum {
     PREF_NOTIFY_FAILED,     /* chat.notifyFailed: when its turn fails */
     PREF_NOTIFY_WAITING,    /* chat.notifyWaiting: when it waits for your answer */
     PREF_AGENT_TOOLS,       /* agents.ycodeTools: the agents ycode runs get its MCP tools (list, read, start, wait threads) */
+    PREF_AUTO_TOLD,         /* agents.autoApproveTold (batch 15 AA2): "allowed by YCode" switched on without the confirmation */
     PREF_NAMED_NO_ASK,      /* agents.namedNoAsk: a named role's start answered by ycode (J11; the core reads it) */
     PREF_TOOL_DENSITY,      /* chat.toolCalls: all, failed (finished ones that worked hidden), none (only what runs; thoughts too) */
     PREF_BG_TOLD,           /* app.backgroundTold: the note that the core works on with the windows closed was shown (not in the window) */
@@ -100,7 +101,10 @@ void ui_zoom_step(int d);                /* the keys: a size larger (+1), smalle
  * ("" Claude, else the first Claude or Codex one installed), .model and .effort ("" the cheapest, the lowest; they go with the
  * agent chosen), .language ("" the interface's) */
 enum { PREF_TEXT_WT_LOCATION, PREF_TEXT_WT_PREFIX, PREF_TEXT_TERM_SHELL, PREF_TEXT_TR_AGENT, PREF_TEXT_TR_MODEL, PREF_TEXT_TR_EFFORT,
-       PREF_TEXT_TR_LANG, PREF_TEXT_TR_SEND_LANG, PREF_TEXTS };   /* SEND_LANG: translation.sendLanguage ("" English) */
+       PREF_TEXT_TR_LANG, PREF_TEXT_TR_SEND_LANG, PREF_TEXT_STILL_ASK, PREF_TEXTS };   /* SEND_LANG: translation.sendLanguage ("" English);
+                                                                                     * STILL_ASK: agents.stillAsk (batch 15 AA4), what
+                                                                                     * YCode still asks about when it answers for a
+                                                                                     * thread, a comma or a new line between; the core's */
 const char *ui_pref_text(int which);                       /* "" its default */
 void ui_pref_set_text(int which, const char *value);       /* "" or NULL: back to its default */
 typedef struct { char family[128], path[1024]; int face; } ui_font_pref;

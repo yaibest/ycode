@@ -1075,6 +1075,13 @@ int64_t ui_bot_test_auto_id(int i);
 bool ui_term_setup(int64_t root, char *cmd, size_t cap, bool *wait, bool *agreed);   /* termpanel.c: run.json's worktree.setup */
 void ui_term_setup_agree(int64_t root, const char *cmd);
 void ui_setup_dialog(cui_ctx *ui);                       /* actions.c: asked before a new worktree runs it */
+void ui_auto_dialog(cui_ctx *ui);                        /* composer.c: "allowed by YCode" confirmed (batch 15 AA2) */
+bool ui_auto_test_asked(void);                           /* self test: its confirmation open */
+void ui_auto_test_agree(void);                           /* self test: confirmed */
+void ui_auto_click(ui_thread *t);                        /* its item clicked (the mode menu, the request card's ▾): off, or on after the confirmation */
+bool ui_auto_offered(const ui_thread *t);                /* offered for this thread's agent (ACP agents) */
+void ui_auto_test_menu(bool open);                       /* self test: the mode chip's menu opened */
+const char *ui_default_agent(void);                      /* actions.c: a new thread's agent when the draft names none */
 void ui_setup_test_agree(void);
 bool ui_setup_test_asked(void);
 void ui_conflicts_open(int64_t root, const char *path);   /* history.c (F7): a file's conflicts, resolved one by one */

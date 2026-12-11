@@ -78,6 +78,8 @@ typedef struct {
     char *ask_title, *ask_options, *ask_detail;
     yc_review review;             /* the last turn's changes not accepted yet (turn 0 none): their counts, while "待验收" */
     bool unseen;                  /* 12-11 (EV_SUMMARY's YC_SUMMARY_UNSEEN): its last turn's end not looked at: "待验收" when idle */
+    bool auto_approve;            /* batch 15 AA (EV_SUMMARY's YC_SUMMARY_AUTO): YCode answers its requests; a draft's: sent as "_auto" */
+    int auto_count;               /* how many it answered so (YC_SUMMARY_AUTO_SHIFT) */
     char *review_list;            /* the new problems it brought (lint step 3, yc_review_list's lines), NULL none */
     bool want_focus;              /* its composer takes the keyboard next time it is built ("Continue") */
     int hist_at;                  /* Up in the composer: the draft is a message recalled, 1 + its place in the list then, 0 not */

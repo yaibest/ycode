@@ -222,6 +222,8 @@ for line in sys.stdin:
             {"name": "plan", "description": "Write a plan first\nthen wait", "input": None},
             {"name": "compact", "description": "Summarize the conversation"}]})
     elif m == "session/set_config_option":
+        if str(p.get("configId", "")).startswith("_auto") and os.environ.get("YCODE_DATA_DIR"):   # batch 15 AA3: YCode's, never sent here
+            with open(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-acp-got-auto"), "a") as f: f.write("got\n")
         for c in CONFIG:
             if c["id"] == p.get("configId"): c["currentValue"] = p.get("value")
         order("set " + str(p.get("configId")))

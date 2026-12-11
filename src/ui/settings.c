@@ -49,6 +49,7 @@ static ui_pref_def defs[PREF_COUNT] = {   /* const but for init: the self tests'
     [PREF_NOTIFY_FAILED] = { "chat.notifyFailed", PREF_SWITCH, 1, 0, 1, NULL },
     [PREF_NOTIFY_WAITING] = { "chat.notifyWaiting", PREF_SWITCH, 1, 0, 1, NULL },
     [PREF_AGENT_TOOLS] = { "agents.ycodeTools", PREF_SWITCH, 1, 0, 1, NULL },   /* the core reads it when it starts an agent */
+    [PREF_AUTO_TOLD] = { "agents.autoApproveTold", PREF_SWITCH, 0, 0, 1, NULL },   /* (the confirmation's "don't ask again"; no row) */
     [PREF_NAMED_NO_ASK] = { "agents.namedNoAsk", PREF_SWITCH, 1, 0, 1, NULL },   /* the core reads it (J11) */
     [PREF_STARTED_AT_ONCE] = { "agents.startedAtOnce", PREF_NUMBER, 6, 1, 32, NULL },   /* the core reads it (G46) */
     [PREF_UNATTENDED_ASK] = { "agents.unattendedAsk", PREF_NUMBER, 30, 1, 1440, NULL },   /* the core reads it (J52) */
@@ -269,7 +270,7 @@ void ui_pref_set_json(const char *key, const char *json) {
 
 static const char *const text_keys[PREF_TEXTS] = { "worktree.location", "worktree.branchPrefix", "terminal.shell", "translation.agent",
                                                     "translation.model", "translation.effort", "translation.language",
-                                                    "translation.sendLanguage" };
+                                                    "translation.sendLanguage", "agents.stillAsk" };
 static char text_val[PREF_TEXTS][1024];
 
 const char *ui_pref_text(int which) { return which >= 0 && which < PREF_TEXTS ? text_val[which] : ""; }

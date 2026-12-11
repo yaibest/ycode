@@ -10444,6 +10444,93 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.0;
             break;
         }
+        if (getenv("YCODE_SELFTEST_SESSIONAUTO") && yc_now() - S.step_t > 1.5) {
+            /* batch 15 AA ("allowed by YCode", docs/design/agent/auto-approve.md) on mock ACP: a thread made with the draft's "_auto"
+             * has its write answered by YCode (the card says so, the count is 1, the agent never saw "_auto"); another thread's
+             * request waiting is answered the moment the switch goes on, after its confirmation (the mode menu's YCode part shot);
+             * a request on the "still ask about" list is not answered; mock Claude's thread is not offered the switch */
+            static int phase, drafted, counted, kept_from_agent, menu, asked, at_once, still, claude_off;
+            static int64_t th, first;
+            static double at;
+            ui_thread *w = th > 0 ? model_thread(th) : NULL;
+            if (phase == 0 || phase == 3) {   /* a thread of mock ACP: "_auto" in its choices (0), none (3) */
+                if (!t) break;
+                first = t->id;
+                M.select_next_new = t->project;
+                yc_msg *nm = yc_msg_new(CMD_NEW_THREAD);
+                nm->project = t->project;
+                nm->s1 = yc_strdup("mock");
+                nm->s2 = yc_strdup("write it please");
+                if (phase == 0) nm->s4 = yc_strdup("{\"" YC_AUTO_OPTION "\":\"1\"}");
+                yc_core_send(nm);
+                th = -1;
+                at = yc_now(); phase++; break;
+            }
+            if (phase == 1) {
+                if (th < 0 && t && t->id != first) th = t->id;
+                if (STILL_WAITING(!(w && w->turn_count >= 1 && !ui_thread_busy(w) && pi_said(w, "I wrote")), at, 20)) break;
+                bool card = false;
+                for (int i = 0; i < w->nitems; i++)
+                    card |= w->items[i].kind == IT_PERMISSION && w->items[i].output && strstr(w->items[i].output, "core-session-approved");
+                drafted = w->auto_approve && card;
+                counted = w->auto_count == 1;
+                char *dir = yc_data_dir(), *got = yc_printf("%s/mock-acp-got-auto", dir);
+                kept_from_agent = !yc_file_exists(got);
+                free(got); free(dir);
+                phase = 3; break;
+            }
+            if (phase == 4) {   /* the second: its request waits; switched on from its card's ▾ (the composer is not there now) */
+                if (th < 0 && t && t->id != first) th = t->id;
+                if (STILL_WAITING(!(w && w->ask_seq), at, 20)) break;
+                menu = !w->auto_approve && ui_auto_offered(w);
+                ui_auto_click(w);
+                at = yc_now(); phase = 5; break;
+            }
+            if (phase == 5) {   /* its confirmation, faded in */
+                if (yc_now() - at < 0.5) break;
+                asked = ui_auto_test_asked();
+                shot("session-auto-confirm");
+                phase = 6; break;
+            }
+            if (phase == 6) { ui_auto_test_agree(); at = yc_now(); phase = 7; break; }
+            if (phase == 7) {   /* answered at once, the turn goes on; then the mode chip's menu with YCode's part */
+                if (STILL_WAITING(!(pi_said(w, "I wrote") && !ui_thread_busy(w)), at, 20)) break;
+                at_once = w->auto_approve && w->auto_count == 1;
+                ui_auto_test_menu(true);
+                at = yc_now(); phase = 71; break;
+            }
+            if (phase == 71) {
+                if (yc_now() - at < 0.5) break;
+                shot("session-auto-menu");
+                phase = 72; break;
+            }
+            if (phase == 72) {
+                cui_input_key(ui, CUI_KEY_ESCAPE, true, 0); cui_input_key(ui, CUI_KEY_ESCAPE, false, 0);
+                ui_pref_set_text(PREF_TEXT_STILL_ASK, "Bash, mock-output");   /* the write's title has it: asked again */
+                ui_cmd(CMD_PROMPT, 0, w->id, "write it again", NULL, 0, 0);
+                at = yc_now(); phase = 8; break;
+            }
+            if (phase == 8) {
+                if (STILL_WAITING(!w->ask_seq, at, 20)) break;
+                still = w->auto_count == 1;
+                yc_msg *m = yc_msg_new(CMD_PERMISSION); m->thread = w->id; m->seq = w->ask_seq; m->s1 = pick_allow(w->ask_options); yc_core_send(m);
+                ui_pref_set_text(PREF_TEXT_STILL_ASK, NULL);
+                at = yc_now(); phase = 9; break;
+            }
+            if (phase == 9) {
+                if (STILL_WAITING(ui_thread_busy(w), at, 20)) break;
+                ui_thread *c = NULL;   /* mock Claude's: not offered */
+                for (int i = 0; i < M.nthreads && !c; i++) { const ui_agent *a = model_agent(M.threads[i]->agent); if (a && a->driver && !strcmp(a->driver, "claude")) c = M.threads[i]; }
+                ui_thread probe = { .agent = (char *)"mock-claude" };
+                claude_off = !ui_auto_offered(c ? c : &probe);
+                phase = 10; break;
+            }
+            fprintf(stderr, "selftest: sessionauto drafted=%d counted=%d kept=%d menu=%d asked=%d at_once=%d still=%d claude_off=%d\n",
+                    drafted, counted, kept_from_agent, menu, asked, at_once, still, claude_off);
+            clear_env("YCODE_SELFTEST_SESSIONAUTO");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_PIAGENT") && yc_now() - S.step_t > 1.5) {
             /* pi's driver (core/agent/drv_pi.c) on tests/mock_pi.py: a command's output as it prints (each update all of it so
              * far), the model and level pickers; an extension's select as a form ("2" picks Blue); a message steered into a

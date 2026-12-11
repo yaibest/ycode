@@ -199,6 +199,8 @@ settings-started-at-once = agent 启动的会话同时运行的数量
 settings-started-at-once-desc = 由 agent 启动的会话，同时最多运行这么多个 agent，其余的排队等候。你自己发的消息不受限制。
 settings-unattended-ask = 没人在时请求等几分钟
 settings-unattended-ask-desc = 由别的 agent 驱动的会话、自动化跑的会话里，请求这么多分钟没人回答就拒绝，并告诉 agent 换一种做法或说明它需要什么。你自己的会话照旧等你。
+settings-still-ask = 仍然问我的
+settings-still-ask-desc = YCode 替你答复会话的请求时，碰到这些仍然问你。用逗号隔开；可以是工具名或命令里的字，不分大小写。它能拦下常见的写法，挡不住有意绕开的。
 
 ## 供应商（views/providerview.c）
 

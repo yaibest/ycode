@@ -1166,6 +1166,14 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: liveout grew=1 tail=1 whole=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    a command's output shown as it prints (Codex)"
 else echo "FAIL  a command's output shown as it prints"; grep "selftest: liveout\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+# batch 15 AA ("allowed by YCode", docs/design/agent/auto-approve.md): a thread made with the draft's "_auto" has its write answered
+# by YCode (card, count, the agent never sent "_auto"); a request waiting answered once the switch goes on (confirmed); the "still
+# ask about" list kept asking; mock Claude not offered. Shots session-auto-menu, session-auto-confirm, session-auto-card (900x700)
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 YCODE_WINDOW=900x700 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_SESSIONAUTO=1 "$BIN" 2>&1)
+if grep -q "selftest: sessionauto drafted=1 counted=1 kept=1 menu=1 asked=1 at_once=1 still=1 claude_off=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    a thread's own \"allowed by YCode\": drafted, switched on, still asking, not for Claude"
+else echo "FAIL  a thread's own \"allowed by YCode\""; grep "selftest: sessionauto\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # pi's driver (core/agent/drv_pi.c, tests/mock_pi.py; docs/design/agent/pi.md): a command's output as it prints, the model
 # and level pickers, an extension's select as a form, a steer into a running turn, an unanswered confirm expiring, the
 # model's error. Shots pi-live-out, pi-ask

@@ -157,6 +157,8 @@ typedef struct yc_thread {
     char *title, *agent, *session, *branch, *worktree;
     int status;
     int seen_turn;                         /* batch 14 D1: the last turn the person saw the end of (CMD_THREAD_SEEN) */
+    bool auto_approve;                     /* batch 15 AA3: YCode answers its requests "allow once" (threads.auto_approve) */
+    int auto_approved;                     /* AA7: how many it answered so (since loaded; EV_SUMMARY's YC_SUMMARY_AUTO_SHIFT) */
     yc_item *items;
     int nitems, cap, next_seq;
     int text_seq, thought_seq, plan_seq;   /* the open streaming items of the current turn, -1 none */

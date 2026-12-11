@@ -43,6 +43,16 @@
 - **自测 UNATTENDED**（第 8 组，`YCODE_UNATTENDED_SECS=3`）：mock Claude 开的子会话和人自己的会话都在等审批；子会话的到时被拒、有说明、接着做完、主会话收到报告；人自己的那个还在等。
 - 没核：Claude 的拒绝原因只改了 deny 里那句话的内容，没有用真实 Claude 跑（要让真实的子会话卡在审批上）。
 
+## 会话的“YCode 代为同意”（第 15 批第 1、2 步，2026-12-11）
+
+设计在 `docs/design/agent/auto-approve.md`（AA1–AA9）。一个会话自己的开关：开着时 agent 来要权限，ycode 按“允许一次”替人答，卡片上写“YCode 代为同意”（`core-session-approved`）。它不是 agent 的权限模式。
+
+- **存哪**：threads 的 `auto_approve` 列（schema 35，`yc_store_set_auto`），`yc_thread.auto_approve`；没放进 `want_config`。改动是 `CMD_SET_CONFIG` 的保留 id `_auto`（`YC_AUTO_OPTION`，s2 是 "1" / "0"），core 在调驱动之前拦下（`core.c` 的 `set_auto`），从不交给 agent；草稿的选项（`CMD_NEW_THREAD` 的 s4）里的 `_auto` 由 `take_auto` 取出并删掉，在角色之后判断（角色的模式上限低于“全部放行”时不开，toast `core-role-mode-ceiling`）。每个新会话默认关，不进选择记忆。`start_thread` 派出去的会话（`yc_new_thread` 带 origin）照抄发起者的开关。
+- **代答**：`yc_permission_auto` 的条件从“bot 自动模式的运行链”放宽为“运行链或会话的开关”：只选 `allow_once`；**问人的问题（表单，`YC_QUESTIONS_KEY`）一律不代答**（以前 bot 的自动模式会选表单单选题的第一项：表单的选项也标成 `allow_once`，这次一起改了）；“仍要问的”在运行链里用 bot 自己的列表，会话开关用设置 `agents.stillAsk`（逗号或换行隔开，最多读 `YC_STILL_ASK_LINES` 行，在标题和请求文字里不分大小写找）。打开的那一刻，正在等的请求（最多 64 个）立即过一遍。计数 `auto_approved` 在内存里。
+- **给 UI**：`EV_SUMMARY` 的 base：`YC_SUMMARY_AUTO` 是开关，`YC_SUMMARY_AUTO_SHIFT` 起是代答次数（最多 `YC_SUMMARY_AUTO_MAX`），`ui_thread.auto_approve` / `auto_count`。草稿的开关只在 UI（`ui_thread.auto_approve`），`model_draft_choices` 发出时写成 `"_auto": "1"`。
+- **界面**（`composer.c`，只给 ACP 的 agent：Claude、Codex 有自己的全部放行模式，pi 不问权限）：模式块的菜单在 agent 的模式下面隔一条线，一项“YCode 代为同意”（打勾），开着时模式块写“Ask · YCode”（中文“· 代答”），悬停提示写代答了几次；没有模式块的 agent 单独一个选择块，菜单里是同一项。**等审批时输入框被审批卡片占着**，所以卡片的 ▾ 里也有“以后由 YCode 代为同意”（`chat.c` 的 `ask_card`）。打开前确认一次（`ui_auto_dialog`，`kit_dialog`），可以勾“不再提醒”（`agents.autoApproveTold`，`PREF_AUTO_TOLD`，没有设置行）；关掉不确认。设置的“协作”一组有“仍然问我的”（`PREF_TEXT_STILL_ASK`，一行文字）。
+- **自测** SESSIONAUTO（mock ACP，900×700）：草稿带 `_auto` 建的会话，写文件被代答、卡片写着、次数 1、mock 没收到 `_auto`；另一个会话等审批时从卡片的 ▾ 打开、确认后立即代答；“仍然问我的”写了 `mock-output` 后照样问；mock Claude 的会话不提供。截图 `session-auto-confirm`、`session-auto-menu`。
+
 ## 停止和强制停止
 
 - 停止请求 `YC_STOP_GRACE`（15 s，测试用 `YCODE_STOP_GRACE`）后线程还在跑就标“无响应”（`EV_STATUS` 的 i2），输入框上方出现“强制停止”（`CMD_FORCE_STOP`：驱动 `shutdown`，杀进程组）；Codex 在这一轮还没有 id 时收到的停止先记下，拿到 id 再发。

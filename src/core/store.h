@@ -51,6 +51,7 @@ typedef struct {
     const char *spent;            /* J54: "in out cache_read cache_write usd" its agents spent (schema 29), NULL none */
     int taken;                    /* J53: the turn the person took it over at (schema 31), 0 not taken */
     int seen_turn;                /* batch 14 D1: the last turn the person saw (schema 32) */
+    bool auto_approve;            /* batch 15 AA3: YCode answers its requests (schema 35) */
 } yc_thread_row;
 
 typedef struct {
@@ -79,6 +80,7 @@ void yc_store_close(void);
 void yc_store_load(const yc_store_load_cb *cb, void *u);   /* projects (in their order) and threads, not their items */
 void yc_store_load_project(int64_t project, const yc_store_load_cb *cb, void *u);   /* 0: as yc_store_load; else that one and its threads */
 void yc_store_thread_seen(int64_t id, int turn);            /* batch 14 D1: the last turn the person saw */
+void yc_store_set_auto(int64_t id, bool on);               /* batch 15 AA3: its "allowed by YCode" switch */
 void yc_store_project_order(const int64_t *ids, int n);     /* the projects' order: these, first to last (one transaction) */
 void yc_store_project_icon(int64_t id, const char *icon);   /* D6: NULL found in its folder, "-" its initials, else a file in icons/ */
 /* Any thread (the pool): a thread's items in order, through a read-only connection of its own (WAL lets it

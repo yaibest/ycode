@@ -71,6 +71,7 @@ static const row_def ROWS[] = {
     { SET_PAGE_MCP, TR_settings_group_agent_tools, TR_settings_named_no_ask, TR_settings_named_no_ask_desc, PREF_NAMED_NO_ASK, CTL_SWITCH },
     { SET_PAGE_MCP, TR_settings_group_agent_tools, TR_settings_started_at_once, TR_settings_started_at_once_desc, PREF_STARTED_AT_ONCE, CTL_STEPPER },
     { SET_PAGE_MCP, TR_settings_group_agent_tools, TR_settings_unattended_ask, TR_settings_unattended_ask_desc, PREF_UNATTENDED_ASK, CTL_STEPPER },
+    { SET_PAGE_MCP, TR_settings_group_agent_tools, TR_settings_still_ask, TR_settings_still_ask_desc, PREF_TEXT_STILL_ASK, CTL_TEXT },   /* batch 15 AA4 */
     { SET_PAGE_MCP, TR_settings_group_agent_tools, TR_settings_run_turns, TR_settings_run_turns_desc, PREF_RUN_TURNS, CTL_STEPPER },
     { SET_PAGE_MCP, TR_settings_group_agent_tools, TR_settings_run_minutes, TR_settings_run_minutes_desc, PREF_RUN_MINUTES, CTL_STEPPER },
     { SET_PAGE_MCP, TR_settings_group_agent_tools, TR_settings_run_tokens, TR_settings_run_tokens_desc, PREF_RUN_TOKENS_K, CTL_STEPPER },
