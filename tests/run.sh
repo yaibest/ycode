@@ -55,7 +55,7 @@ if [ -z "$bad" ]; then echo "ok    no rename() that would not replace a file on 
 else echo "FAIL  rename() used (yc_rename replaces on Windows too)"; head -5 <<<"$bad"; keep_out $LINENO; fail=1; fi
 # T2: every self-test option (YCODE_SELFTEST_<NAME> in selftest.c) is run here, by its whole name or as sock's <scenario>;
 # the ones only for looking by hand are listed with why
-manual="UPDATE SYNTAXES_MANY PIXEL SNAPONLY STARTFRAMES LAYOUTSHOTS MCP_REAL STICKY_Y REALDISPATCH REALBG REALBGAGENT REALPROBE REALG7 REALKEEP REALUSAGE REALMCPHTTP TERMDUMP REALPI REALREVIEW"   # REALPI: the real pi, REALREVIEW the real agy (docs/testing.md); UPDATE: tools/test-update.sh runs it (a packaged app, group 28); SYNTAXES_MANY: SYNTAXES with 70 files, for a small window's shot of the list; TERMDUMP: TERMATTACH prints the terminal when it gives up (debugging); REALDISPATCH: real agents dispatch a named role, costs turns (docs/testing.md); STICKY_Y: the tree scrolled that far for STICKY's shot (a long list looked at by hand); MCP_REAL: a real agent, costs a turn; PIXEL: tests/pixel (Winc's shots); SNAPONLY: a copied data folder's restore, looked at; STARTFRAMES: the first frames' shots; LAYOUTSHOTS: tools/shot-diff.sh's pictures (batch 14: the layout refactor compared byte for byte)
+manual="UPDATE SYNTAXES_MANY PIXEL SNAPONLY STARTFRAMES LAYOUTSHOTS MCP_REAL STICKY_Y REALDISPATCH REALBG REALBGAGENT REALPROBE REALG7 REALKEEP REALUSAGE REALMCPHTTP TERMDUMP REALPI REALREVIEW REALSTEER"   # REALPI: the real pi, REALREVIEW the real agy, REALSTEER the real omp (docs/testing.md); UPDATE: tools/test-update.sh runs it (a packaged app, group 28); SYNTAXES_MANY: SYNTAXES with 70 files, for a small window's shot of the list; TERMDUMP: TERMATTACH prints the terminal when it gives up (debugging); REALDISPATCH: real agents dispatch a named role, costs turns (docs/testing.md); STICKY_Y: the tree scrolled that far for STICKY's shot (a long list looked at by hand); MCP_REAL: a real agent, costs a turn; PIXEL: tests/pixel (Winc's shots); SNAPONLY: a copied data folder's restore, looked at; STARTFRAMES: the first frames' shots; LAYOUTSHOTS: tools/shot-diff.sh's pictures (batch 14: the layout refactor compared byte for byte)
 unrun=""
 for n in $(grep -oE 'YCODE_SELFTEST_[A-Z0-9_]+' "$ROOT/src/ui/test/selftest.c" | sort -u | sed 's/^YCODE_SELFTEST_//'); do
     grep -qE "^[^#]*YCODE_SELFTEST_$n\b|^sock \"[^\"]*\" $n " "$0" || [[ " $manual " == *" $n "* ]] || unrun="$unrun $n"
@@ -1297,7 +1297,7 @@ else echo "FAIL  queued messages: sent after the turn, held after a stop"; grep 
 # a "Steered in" row, one turn, the reply after both. Shots steer-claude, steer-codex
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_STEER=1 "$BIN" 2>&1)
-if grep -q "selftest: steer claude=1 codex=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+if grep -q "selftest: steer claude=1 codex=1 acp=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    steering into a running turn (Claude, Codex)"
 else echo "FAIL  steering into a running turn (Claude, Codex)"; grep "selftest: steer\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # Claude Code stopped in a tool (mock_claude ends it as 2.1.319: error_during_execution, is_error, an [ede_diagnostic]

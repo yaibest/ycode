@@ -3984,6 +3984,52 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.0;
             break;
         }
+        if (getenv("YCODE_SELFTEST_REALSTEER") && yc_now() - S.step_t > 1.5) {
+            /* batch 15 AM5 with the real omp (by hand; YCODE_AGENT=omp, YCODE_TEST_MODEL its cheapest): a message steered in while
+             * its command runs goes into that turn (omp ends the running request "cancelled", the new one carries the turn on):
+             * one turn, the steered row, the reply says both */
+            static int phase, row, reply, one_turn;
+            static double at;
+            static int64_t th, first;
+            ui_thread *w = th > 0 ? model_thread(th) : NULL;
+            if (phase == 0) {
+                if (!t) break;
+                first = t->id;
+                M.select_next_new = t->project;
+                yc_msg *nm = yc_msg_new(CMD_NEW_THREAD);
+                nm->project = t->project;
+                nm->s1 = yc_strdup(getenv("YCODE_AGENT"));
+                nm->s2 = yc_strdup("Use your shell tool to run exactly: for i in 1 2 3 4 5 6 7 8; do echo step$i; sleep 1; done   Then reply with the single word FINISHED.");
+                char *o = real_options();   /* and "allowed by YCode" (batch 15 AA): its command's request answered */
+                nm->s4 = yc_printf("%.*s,\"" YC_AUTO_OPTION "\":\"1\"}", (int)(strlen(o) - 1), o);
+                free(o);
+                yc_core_send(nm);
+                th = -1;
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {   /* its command running: the message into the turn */
+                if (th < 0 && t && t->id != first) th = t->id;
+                bool tool = false;
+                for (int i = 0; w && i < w->nitems; i++) tool |= w->items[i].kind == IT_TOOL && w->items[i].status == CUI_TASK_RUNNING;
+                if (STILL_WAITING(!(w && tool), at, 180)) break;
+                ui_cmd(CMD_PROMPT, 0, w->id, "Also, at the very end, say the word BANANA.", NULL, 1, 0);
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {
+                if (STILL_WAITING(!(w->turn_count >= 1 && !ui_thread_busy(w) && yc_now() - at > 2), at, 240)) break;
+                for (int i = 0; i < w->nitems; i++) {
+                    row |= w->items[i].kind == IT_STEER && w->items[i].status == 0;
+                    reply |= w->items[i].kind == IT_TEXT && w->items[i].text.p && strstr(w->items[i].text.p, "BANANA");
+                }
+                one_turn = w->turn_count == 1 && !w->nqueue;
+                shot("steer-omp-real");
+                phase = 9; break;
+            }
+            fprintf(stderr, "selftest: realsteer row=%d reply=%d one_turn=%d\n", row, reply, one_turn);
+            clear_env("YCODE_SELFTEST_REALSTEER");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_REALREVIEW") && yc_now() - S.step_t > 1.5) {
             /* batch 15 AM4 with the real agy (by hand; YCODE_AGENT=antigravity, YCODE_TEST_MODEL its smallest): in accept-edits a
              * command is escalated by agy's own review; the card says why (its _meta); refused, the turn ends */
@@ -13384,15 +13430,21 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.0;
             break;
         }
-        if (getenv("YCODE_SELFTEST_STEER") && yc_now() - S.step_t > 1.5) {   /* a message steered into a running turn (Claude, Codex) */
-            static int phase, k, steered[2];
-            static int64_t th[2];
+        if (getenv("YCODE_SELFTEST_STEER") && yc_now() - S.step_t > 1.5) {   /* a message steered into a running turn (Claude, Codex, an ACP agent that says it takes one: batch 15 AM5) */
+            static int phase, k, steered[3];
+            static int64_t th[3];
             static double at;
             ui_thread *w = th[k] ? model_thread(th[k]) : NULL;
             if (phase == 0) {
                 if (!t) break;
                 M.select_next_new = t->project;
-                ui_cmd(CMD_NEW_THREAD, t->project, 0, k ? "mock-codex" : "mock-claude", "steady please", 0, 0);
+                if (k == 2) {   /* mock ACP says it takes a prompt while a turn runs (as omp does) */
+                    char *dir = yc_data_dir(), *f = yc_printf("%s/mock-acp-steer", dir);
+                    FILE *fp = fopen(f, "w");
+                    if (fp) fclose(fp);
+                    free(f); free(dir);
+                }
+                ui_cmd(CMD_NEW_THREAD, t->project, 0, k == 2 ? "mock" : k ? "mock-codex" : "mock-claude", "steady please", 0, 0);
                 th[k] = -t->id;
                 at = yc_now(); phase = 1; break;
             }
@@ -13413,17 +13465,22 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     const ui_item *it = &w->items[i];
                     users += it->kind == IT_USER;
                     row |= it->kind == IT_STEER && it->status == 0 && it->text.p && !strcmp(it->text.p, "BANANA");
-                    reply |= it->kind == IT_TEXT && it->text.p && strstr(it->text.p, "first / BANANA");
+                    reply |= it->kind == IT_TEXT && it->text.p && strstr(it->text.p, k == 2 ? "steered: BANANA" : "first / BANANA");
                 }
                 bool done = w && !ui_thread_busy(w) && row && reply;
                 if (STILL_WAITING(!done, at, 10)) break;
                 steered[k] = done && users == 1 && !w->nqueue;
-                shot(k ? "steer-codex" : "steer-claude");
-                if (k == 0) { k = 1; phase = 0; break; }
+                shot(k == 2 ? "steer-acp" : k ? "steer-codex" : "steer-claude");
+                if (k < 2) { k++; phase = 0; break; }
                 phase = 4; break;
             }
-            fprintf(stderr, "selftest: steer claude=%d codex=%d\n", steered[0], steered[1]);
-            for (int i = 0; i < 2; i++) if (th[i] > 0) ui_cmd(CMD_DELETE_THREAD, 0, th[i], NULL, NULL, 0, 0);
+            {
+                char *dir = yc_data_dir(), *f = yc_printf("%s/mock-acp-steer", dir);
+                remove(f);
+                free(f); free(dir);
+            }
+            fprintf(stderr, "selftest: steer claude=%d codex=%d acp=%d\n", steered[0], steered[1], steered[2]);
+            for (int i = 0; i < 3; i++) if (th[i] > 0) ui_cmd(CMD_DELETE_THREAD, 0, th[i], NULL, NULL, 0, 0);
             clear_env("YCODE_SELFTEST_STEER");
             S.step_t = yc_now() - 1.0;
             break;

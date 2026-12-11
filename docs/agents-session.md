@@ -4,7 +4,7 @@
 
 ## 排队和插话
 
-- **运行中的会话**（`research/ycode-竞品差距与借鉴.html` 第 4 节，2026-11-27）：agent 运行时发的消息默认排到这一轮之后（`PREF_FOLLOWUP`，⌘↵ 用另一种；CUI 的 `cui_composer_opts.send_while_busy` 和 `CUI_COMPOSER_ALT`），也可以插进正在进行的这一轮（`CMD_PROMPT` 的 i1 为 1；驱动的 `steer`：Claude 在这一轮进行中再写一条 user 消息，实测会被这一轮读到；Codex 用 `turn/steer`，带 `expectedTurnId`，这一轮已结束时返回错误，`yc_ev_steer_failed` 改为排到队首；ACP 不能，照样排队；“/”命令不插话）。插进去的是条目种类 `IT_STEER`（不算新的一轮）。队列在 core（每线程最多 `YC_QUEUE` 条，存在 threads 行的 `queue` 列），`EV_QUEUE` 发给 UI，对话末尾画成带编辑 / 删除 / 立即发送的气泡；一轮正常结束自动发下一条，停止或出错后暂停，按“继续”（`CMD_QUEUE` 的 `YC_QUEUE_RESUME`）。重启后：2026-12-05 起（J50、J56）只在“人停过、出错过”（`threads.queue_held`）或这一轮被中断时还暂停，其余的在环境就绪后照常发（以前一律暂停）。
+- **运行中的会话**（`research/ycode-竞品差距与借鉴.html` 第 4 节，2026-11-27）：agent 运行时发的消息默认排到这一轮之后（`PREF_FOLLOWUP`，⌘↵ 用另一种；CUI 的 `cui_composer_opts.send_while_busy` 和 `CUI_COMPOSER_ALT`），也可以插进正在进行的这一轮（`CMD_PROMPT` 的 i1 为 1；驱动的 `steer`：Claude 在这一轮进行中再写一条 user 消息，实测会被这一轮读到；Codex 用 `turn/steer`，带 `expectedTurnId`，这一轮已结束时返回错误，`yc_ev_steer_failed` 改为排到队首；ACP 的 agent 在 `initialize` 声明了插话（omp 的 `_meta.steering.supported`，第 15 批第 4 步）时一轮进行中直接发 `session/prompt`，没声明的照样排队；“/”命令不插话）。插进去的是条目种类 `IT_STEER`（不算新的一轮）。队列在 core（每线程最多 `YC_QUEUE` 条，存在 threads 行的 `queue` 列），`EV_QUEUE` 发给 UI，对话末尾画成带编辑 / 删除 / 立即发送的气泡；一轮正常结束自动发下一条，停止或出错后暂停，按“继续”（`CMD_QUEUE` 的 `YC_QUEUE_RESUME`）。重启后：2026-12-05 起（J50、J56）只在“人停过、出错过”（`threads.queue_held`）或这一轮被中断时还暂停，其余的在环境就绪后照常发（以前一律暂停）。
 
 - **发送前翻译**（2026-12-10，`docs/chat-review.md` 的“发送前翻译”）：`cmd_prompt` 先记下消息（条目、turn、`TH_STARTING`），要翻的话等翻完（`agent/sendtr.c`）才 `prompt_send` → `turn_go`；插话也先翻再插。翻译失败的消息还没发出去时，新消息进队列并暂停，失败的那条重试或发原文后队列才继续。
 

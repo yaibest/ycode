@@ -884,7 +884,7 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
         }
         bool steer = yyjson_is_true(yyjson_obj_get(args, "steer"));
         bool busy = t->status == TH_RUNNING || t->status == TH_STARTING;
-        bool can_steer = steer && busy && t->driver && strcmp(t->driver->id, "acp");
+        bool can_steer = steer && busy && t->driver && t->driver->steer && (t->driver != &YC_DRIVER_ACP || yc_acp_can_steer(t));
         t->report_quiet = false;
         yc_driven_send(t, msg, steer);
         char *text = yc_printf("Sent to thread %lld%s. Its report comes to you when the turn ends.", (long long)t->id,

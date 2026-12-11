@@ -63,7 +63,10 @@ static void command(int kind, yc_thread *t, int seq, const char *s1, const char 
 
 /* what cmd_prompt does, without its checkpoint job */
 static void prompt(yc_thread *t, const char *text) {
-    if (t->status == TH_RUNNING || t->status == TH_STARTING) return;
+    if (t->status == TH_RUNNING || t->status == TH_STARTING) {   /* running: steered in, when the driver can (batch 15 AM5) */
+        if (t->drv && t->driver->steer) t->driver->steer(t, text, NULL);
+        return;
+    }
     yc_item *u = yc_item_new(t, IT_USER);
     yc_buf_puts(&u->text, text);
     yc_item_emit(t, u);
