@@ -300,7 +300,7 @@ mkdir -p "$WORK/proj3" && echo "x" > "$WORK/proj3/x.txt"
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_PROJSUM="$WORK/proj3" "$BIN" 2>&1)
 rm -rf "$WORK/proj3"
-if grep -q "selftest: projsum arrived=1 waiting=1 listed=1 review=1 unseen=1 seen=1 moved=1 back=1" <<<"$out" && grep -q "selftest: projsum pinged=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+if grep -q "selftest: projsum arrived=1 waiting=1 listed=1 review=1 unseen=1 seen=1 moved=1 back=1" <<<"$out" && grep -q "selftest: projsum pinged=1 review_listed=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    projects' summaries: waiting, review, not seen, seen; projects moved"
 else echo "FAIL  projects' summaries"; grep "selftest: projsum\|gave up\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # batch 14 D2: the project tiles' states (shots tiles-light, tiles-dark), each change played once (tiles-playing), animations
@@ -322,12 +322,14 @@ for size in 1400x900 900x700; do
 done
 # batch 14 D4, the project Dock's rail: 60 projects; the workbench's rail, only the tiles in view prepared (shot dock-rail);
 # resting on a tile, its card (dock-rail-card); the first tile dragged two rows down: the order in the core; C: no rail; A:
-# none until turned on, then the rail (dock-rail-a); the 60 removed after
+# none until turned on, then the rail (dock-rail-a); the bottom Dock: a tile's menu keeps it, the pointer away and after an
+# item is picked (dock-bottom-menu); the 60 removed after
 for size in 1100x600 900x700; do
     rm -rf "$WORK/dockdirs"; mkdir -p "$WORK/dockdirs"
     out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
           YCODE_WINDOW=$size YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_DOCK="$WORK/dockdirs" "$BIN" 2>&1)
     if grep -q "selftest: dock made=1 rail=1 virt=1 card=1 moved=1 c_none=1 a_off=1 a_on=1" <<<"$out" && grep -q "selftest: dock bottom open=1 all=1 kept=1 card=1 shut=1 auto=1" <<<"$out" \
+       && grep -q "selftest: dock bottom menu open=1 away=1 picked=1" <<<"$out" \
        && grep -q "selftest: dock pictures found=1 bytes=1 initials=1 again=1" <<<"$out" \
        && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
     then echo "ok    the project Dock's rail at $size"
@@ -502,7 +504,13 @@ else echo "FAIL  sticky folder in the tree"; grep "selftest: sticky\|Sanitizer\|
 rm -rf "$WORK/proj/many"
 # symbolic links in the tree: a folder's opens as one, a file's as a file, a broken one says so
 mkdir -p "$WORK/proj/real" && printf 'x\n' > "$WORK/proj/real/inside.txt"
-ln -sfn real "$WORK/proj/linkdir" && ln -sfn README.md "$WORK/proj/linkfile" && ln -sfn nowhere "$WORK/proj/broken"
+if [ -n "$WINDOWS" ]; then   # MSYS' ln -s copies: junctions for the folders (a broken one to a folder not there), the file's
+    link_dir "$WORK/proj/real" "$WORK/proj/linkdir"
+    link_dir "$WORK/proj/nowhere" "$WORK/proj/broken"   # (mklink /J makes it though the target is not there)
+    cmd //c mklink "$(cygpath -w "$WORK/proj/linkfile")" README.md >/dev/null 2>&1   # a file's link: an elevated session or developer mode
+else
+    ln -sfn real "$WORK/proj/linkdir" && ln -sfn README.md "$WORK/proj/linkfile" && ln -sfn nowhere "$WORK/proj/broken"
+fi
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_SYMLINK=1 "$BIN" 2>&1)
 if grep -q "selftest: symlink dir=1/1 file=0/1 broken=0/2 folder_first=1" <<<"$out" && grep -q "selftest: symlink inside=inside.txt broken_error=.*link" <<<"$out" \
@@ -567,18 +575,40 @@ grep -q "selftest: term ime cursor_cells=2" <<<"$LAST" || { echo "FAIL  terminal
 grep -q "selftest: term ime preedit_cols=6 cursor_cells=0" <<<"$LAST" || { echo "FAIL  terminal: the composition drawn at the cursor"; grep "term ime" <<<"$LAST"; fail=1; }
 # the shell chosen in the settings (terminal.shell) runs; a program's title (OSC 2) names the tab, its notification
 # (OSC 9) goes to the system (the window is hidden: nobody looks), the bell is counted
-run "terminal: chosen shell, title and notification"   YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FOCUS=1 YCODE_SELFTEST_TERM=1 YCODE_SELFTEST_TERM_TITLE=1 \
-    YCODE_SELFTEST_TERM_SHELL=/bin/sh YCODE_SELFTEST_TERM_CMD="printf '\\033]2;build: ycode\\007\\007\\033]9;tests done\\007'; printf 'S=%s\\n' \"\$0\""$'\r'
+if [ -n "$WINDOWS" ]; then   # no /bin/sh for a native program: Git for Windows' bash, whose $0 says /usr/bin/bash (MSYS would
+    # turn that value into C:/Program Files/Git/usr/bin/bash on its way to ycode.exe: MSYS2_ENV_CONV_EXCL keeps it); its
+    # prompt would set the title again (PS1 plain), and ConPTY handles OSC 2 itself, later than it passes OSC 9 on: a pause between
+    run "terminal: chosen shell, title and notification"   YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FOCUS=1 YCODE_SELFTEST_TERM=1 YCODE_SELFTEST_TERM_TITLE=1 \
+        YCODE_SELFTEST_TERM_SHELL="$(cygpath -m /usr/bin/bash.exe)" YCODE_SELFTEST_TERM_SHELL_SAYS=/usr/bin/bash \
+        MSYS2_ENV_CONV_EXCL=YCODE_SELFTEST_TERM_SHELL_SAYS \
+        YCODE_SELFTEST_TERM_CMD="PS1='\$ '; printf '\\033]2;build: ycode\\007\\007'; sleep 0.5; printf '\\033]9;tests done\\007'; printf 'S=%s\\n' \"\$0\""$'\r'
+else
+    run "terminal: chosen shell, title and notification"   YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FOCUS=1 YCODE_SELFTEST_TERM=1 YCODE_SELFTEST_TERM_TITLE=1 \
+        YCODE_SELFTEST_TERM_SHELL=/bin/sh YCODE_SELFTEST_TERM_CMD="printf '\\033]2;build: ycode\\007\\007\\033]9;tests done\\007'; printf 'S=%s\\n' \"\$0\""$'\r'
+fi
 grep -q "selftest: term title=\[build: ycode\] titles=[1-9][0-9]* bells=[1-9][0-9]* notes=1 posted=1 post_id=term-.* post_title=\[build: ycode\] shell_ok=1" <<<"$LAST" \
     || { echo "FAIL  terminal: chosen shell, title, bell and notification"; grep "term title" <<<"$LAST"; fail=1; }
 # the wheel over a program that handles scrolling goes to it (its tty echoes what came): wheel buttons to one that
 # tracks the mouse, arrow keys to a full-screen one (alternate scroll); in the shell it scrolls the history (sent=0)
-run "terminal: the wheel to a mouse-tracking program"   YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FOCUS=1 YCODE_SELFTEST_TERM=1 YCODE_SELFTEST_TERM_WHEEL=1 \
-    YCODE_SELFTEST_TERM_CMD="clear; printf '\\033[?1049h\\033[?1000h\\033[?1006h'; sleep 20"$'\r'
-grep -q "selftest: term wheel sent=3 mouse_up=1 mouse_down=1" <<<"$LAST" || { echo "FAIL  terminal: wheel buttons to a mouse-tracking program"; grep "term wheel" <<<"$LAST"; fail=1; }
-run "terminal: the wheel to a full-screen program"   YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FOCUS=1 YCODE_SELFTEST_TERM=1 YCODE_SELFTEST_TERM_WHEEL=1 \
-    YCODE_SELFTEST_TERM_CMD="clear; printf '\\033[?1049h'; sleep 20"$'\r'
-grep -q "selftest: term wheel sent=3 .* arrow_up=1 arrow_down=1" <<<"$LAST" || { echo "FAIL  terminal: arrow keys to a full-screen program"; grep "term wheel" <<<"$LAST"; fail=1; }
+if [ -n "$WINDOWS" ]; then
+    # the terminal's shell is PowerShell: the modes written by it ([Console]::Write; MSYS' printf.exe globs an argument
+    # with [ and ? in it and loses the escapes). What came is not checked: conhost turns the input into INPUT_RECORDs,
+    # no tty echoes it back (docs/platform.md), so only that ycode sent it
+    run "terminal: the wheel to a mouse-tracking program"   YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FOCUS=1 YCODE_SELFTEST_TERM=1 YCODE_SELFTEST_TERM_WHEEL=1 \
+        YCODE_SELFTEST_TERM_CMD='clear; [Console]::Write([char]27 + "[?1049h" + [char]27 + "[?1000h" + [char]27 + "[?1006h"); Start-Sleep 20'$'\r'
+    grep -q "selftest: term wheel sent=3 " <<<"$LAST" || { echo "FAIL  terminal: wheel buttons to a mouse-tracking program"; grep "term wheel" <<<"$LAST"; fail=1; }
+    run "terminal: the wheel to a full-screen program"   YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FOCUS=1 YCODE_SELFTEST_TERM=1 YCODE_SELFTEST_TERM_WHEEL=1 \
+        YCODE_SELFTEST_TERM_CMD='clear; [Console]::Write([char]27 + "[?1049h"); Start-Sleep 20'$'\r'
+    grep -q "selftest: term wheel sent=3 " <<<"$LAST" || { echo "FAIL  terminal: arrow keys to a full-screen program"; grep "term wheel" <<<"$LAST"; fail=1; }
+    echo "skip  terminal: what the program got from the wheel (Windows: conhost echoes no input back)"
+else
+    run "terminal: the wheel to a mouse-tracking program"   YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FOCUS=1 YCODE_SELFTEST_TERM=1 YCODE_SELFTEST_TERM_WHEEL=1 \
+        YCODE_SELFTEST_TERM_CMD="clear; printf '\\033[?1049h\\033[?1000h\\033[?1006h'; sleep 20"$'\r'
+    grep -q "selftest: term wheel sent=3 mouse_up=1 mouse_down=1" <<<"$LAST" || { echo "FAIL  terminal: wheel buttons to a mouse-tracking program"; grep "term wheel" <<<"$LAST"; fail=1; }
+    run "terminal: the wheel to a full-screen program"   YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FOCUS=1 YCODE_SELFTEST_TERM=1 YCODE_SELFTEST_TERM_WHEEL=1 \
+        YCODE_SELFTEST_TERM_CMD="clear; printf '\\033[?1049h'; sleep 20"$'\r'
+    grep -q "selftest: term wheel sent=3 .* arrow_up=1 arrow_down=1" <<<"$LAST" || { echo "FAIL  terminal: arrow keys to a full-screen program"; grep "term wheel" <<<"$LAST"; fail=1; }
+fi
 run "terminal: the wheel in the shell scrolls the history"   YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FOCUS=1 YCODE_SELFTEST_TERM=1 YCODE_SELFTEST_TERM_WHEEL=1 \
     YCODE_SELFTEST_TERM_CMD="clear; seq 200"$'\r'
 grep -q "selftest: term wheel sent=0 " <<<"$LAST" || { echo "FAIL  terminal: the wheel in the shell went to it"; grep "term wheel" <<<"$LAST"; fail=1; }
@@ -1920,7 +1950,7 @@ then echo "ok    worktree: updated to its base"
 else echo "FAIL  worktree: updated to its base"; grep "selftest: wtupdate\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # U12: a find bar's search of a text over 64 KB on the analysis thread: its count back, a match typed counted once
 # typing stops, out on the thread both times (runs=2)
-python3 -c "
+"$PY" -c "
 import sys
 open(sys.argv[1], 'w').write(''.join('line %d with a needle in it\\n' % i for i in range(5000)))" "$WORK/proj/big.txt"
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
@@ -2025,12 +2055,16 @@ else echo "FAIL  bot home"; grep "selftest: bothome\|Sanitizer\|ERROR\|timeout a
 WORK_BP="$WORK/botpage"; rm -rf "$WORK_BP"; mkdir -p "$WORK_BP/data" "$WORK_BP/trash"; cp -R "$WORK/proj" "$WORK_BP/proj"; cp "$WORK/data/agents.json" "$WORK_BP/data/"
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_BP/proj" YCODE_DATA_DIR="$WORK_BP/data" YCODE_TRASH_DIR="$WORK_BP/trash" YCODE_SHOT_DIR="$WORK/shots" \
       YCODE_WINDOW=1100x600 YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_BOTPAGE=1 "$BIN" 2>&1)
+if grep -q "selftest: window clamped" <<<"$out"; then   # a screen smaller than 1100x600 (102windev's): the page another; the second run needs the first's bot
+    echo "skip  bot page (the screen is smaller than the window asked for)"
+else
 out2=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_BP/proj" YCODE_DATA_DIR="$WORK_BP/data" YCODE_TRASH_DIR="$WORK_BP/trash" YCODE_SHOT_DIR="$WORK/shots" \
       YCODE_WINDOW=900x700 YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_BOTPAGE=2 "$BIN" 2>&1)
 if grep -q "selftest: botpage row=1 drafted=1 main=1 listed=1 activity=1 tabs=3 asked=1 in_a=1 card=1 homeless=1 reopened=1" <<<"$out" && grep -q "selftest: botpage covered=1" <<<"$out2" \
    && grep -q "selftest: passed" <<<"$out" && grep -q "selftest: passed" <<<"$out2" && ! grep -q Sanitizer <<<"$out$out2"
 then echo "ok    bot page: opened from its row, its main conversation, chats, activity, tabs, A, narrow"
 else echo "FAIL  bot page"; grep "selftest: botpage\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out$out2" | head -6; keep_out $LINENO; fail=1; fi
+fi
 # bot step 2: automations on time, caught up once within the grace, missed past it, skipped by their check; one left
 # running at quit is "unknown" at the next start and nothing runs again (shot bot-automations)
 WORK_BC="$WORK/botcron"; rm -rf "$WORK_BC"; mkdir -p "$WORK_BC/data" "$WORK_BC/trash"; cp -R "$WORK/proj" "$WORK_BC/proj"; cp "$WORK/data/agents.json" "$WORK_BC/data/"
@@ -2298,11 +2332,11 @@ else echo "FAIL  editor: typing, blame"; grep "selftest: editing\|selftest: blam
 # skill, Claude's link to it, Codex's own; the Skills page lists two, the shared one seen by both (shot skills)
 FH="$WORK/home"; rm -rf "$FH"; mkdir -p "$FH/.agents/skills/pdf" "$FH/.claude/skills" "$FH/.codex/skills/own"
 printf -- '---\nname: pdf\ndescription: Read and write PDF files\n---\n' > "$FH/.agents/skills/pdf/SKILL.md"
-ln -s "$FH/.agents/skills/pdf" "$FH/.claude/skills/pdf"
+link_dir "$FH/.agents/skills/pdf" "$FH/.claude/skills/pdf"   # (a junction on Windows: MSYS' ln -s copies)
 printf -- '---\nname: own\ndescription: Only for Codex\n---\n' > "$FH/.codex/skills/own/SKILL.md"
 rm -rf "$WORK/srcskill"; mkdir -p "$WORK/srcskill"; printf -- '---\nname: newone\ndescription: Added from a folder\n---\n' > "$WORK/srcskill/SKILL.md"
 printf '#!/bin/sh\necho hi\n' > "$WORK/srcskill/run.sh"; chmod +x "$WORK/srcskill/run.sh"
-ln -s "$WORK/elsewhere/newone" "$FH/.claude/skills/newone"   # a link of that name pointing elsewhere: asked about, replaced when ticked
+link_dir "$WORK/elsewhere/newone" "$FH/.claude/skills/newone"   # a link of that name pointing elsewhere: asked about, replaced when ticked
 out=$(env HOME="$FH" YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_SKILLS=1 "$BIN" 2>&1)
 if grep -q "selftest: skills listed=2 staged=1 installed=1 linked=1 removed=1 watched=1 asked=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"

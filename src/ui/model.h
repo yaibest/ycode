@@ -172,7 +172,7 @@ typedef struct {
     /* EV_PROJECT_SUMMARY (batch 14 D1): what its threads are at, the core's count */
     int sum_running, sum_waiting, sum_review, sum_error, sum_unseen;
     uint64_t sum_ver;             /* 0: none come yet */
-    char *sum_list;               /* its threads waiting or stopped on an error: "thread \t w|e \t title" lines, NULL none */
+    char *sum_list;               /* its threads waiting, stopped on an error, to review: "thread \t w|e|r \t title" lines, NULL none */
 } ui_project;
 
 typedef struct {                  /* a bot (EV_BOT), the core's record's copy */
@@ -338,6 +338,8 @@ typedef struct {
     int pane;                     /* the leaf of the pane tree it is in (panes.c) */
     bool shown;                   /* the one its pane shows */
     double opened;                /* when it was added (yc_now): it grows in (tabs.c); 0 restored, no motion */
+    uint32_t uid;                 /* its own number, never given again (ui_tab_uid): its canvas's id, which an index would
+                                   * hand to the next tab the frame after one before it closes */
 } ui_tab;
 
 typedef struct {

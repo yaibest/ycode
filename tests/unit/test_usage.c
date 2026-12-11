@@ -309,8 +309,8 @@ static void test_index(void) {
     char *db = yc_usage_db_path(dir);
     const char *tz = getenv("TZ");
     char *keep = tz ? strdup(tz) : NULL;
-    setenv("TZ", "Asia/Shanghai", 1);   /* local days at +8, no summer time */
-    tzset();
+    unit_setenv("TZ", "CST-8");   /* local days at +8, no summer time (POSIX form: the Windows CRT reads no IANA names) */
+    unit_tzset();
     const char *json = "{\"anthropic\":{\"id\":\"anthropic\",\"models\":{\"claude-opus-5-5\":{\"id\":\"claude-opus-5-5\",\"cost\":{\"input\":5,\"output\":25,\"cache_read\":0.5}}}}}";
     yc_meta *m = yc_meta_parse(json, strlen(json));
     yc_udb *u = yc_udb_open(db, true, NULL);
@@ -396,8 +396,8 @@ static void test_index(void) {
     CHECK(d && num(yyjson_doc_get_root(d), "totals/req") == 0);
     yyjson_doc_free(d);
     free(none);
-    if (keep) { setenv("TZ", keep, 1); free(keep); } else unsetenv("TZ");
-    tzset();
+    if (keep) { unit_setenv("TZ", keep); free(keep); } else unit_unsetenv("TZ");
+    unit_tzset();
     yc_meta_free(m);
     free(db);
     unit_rmtree(dir);

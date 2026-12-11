@@ -51,3 +51,16 @@ MSVC 才暴露、Zig 的交叉检查（`tools/check-cross.sh`）查不出来的�
 - **npm 装的 CLI 是 `.cmd` 垫片**（L4，2026-12-02）：`yc_env_which` 只认 `.exe`、`.com`（且只在命令名本身带 `.exe`/`.com` 时才试空后缀，**不匹配无后缀文件**：npm 会在每个 `.cmd` 旁边同时放一个同名的 POSIX `#!/bin/sh` 脚本文档，如 `%APPDATA%\npm\codex`，匹配它会挡住 `.cmd` 解析且 Windows 无法直接执行）；找不到时 `yc_env_command` 读 PATH 上的 `<名字>.cmd`（64 KB 以内），`base/cmdshim.c` 取它最后一行带 `%*` 的、在垫片目录下（`%dp0%` / `%~dp0`）的目标：`.js`/`.cjs`/`.mjs` 用 node 跑（垫片旁边有 `node.exe` 就用它，否则 PATH 上的），`.exe` 直接跑；目标里还有变量、引号、`& | < > ^ !` 或别的扩展名就不启动。agent 的检测和启动（`agents.c`）都走它；**从不经 `cmd.exe`**。有 fuzz target（`fuzz_cmdshim`）。
 - **agent 在恢复运行之前进它的 Job**（L5）：libuv 对 detached 的进程本来就挂起创建、放进全局 Job 后再恢复，加了 `uv_win_spawn_job` 让它在恢复前放进我们给的（每个 agent 一个不允许 breakaway 的），原来是 `uv_spawn` 返回后才放，中间启动的子进程会逃出去。同时在 `third_party/libuv/src/win/process.c` 里：`UV_PROCESS_DETACHED | UV_PROCESS_WINDOWS_HIDE` 设了 `CREATE_NO_WINDOW` 时不再同时加 `DETACHED_PROCESS`（两者互斥，`DETACHED_PROCESS` 会让子进程没有任何控制台，导致它再起控制台子进程如 `codex.js` → `codex.exe` 时 Windows 弹出可见黑窗，包括启动时的 catalog 探测和会话里的 agent）。
 - **`.cmd` 和 `.bat` 不经 `yc_env_which` 交出去**：它只给 `.exe`、`.com`（直接写了 `x.cmd` 也返回 NULL），要跑 npm 装的东西走 `yc_env_command`。项目自己的 prettier 在 Windows 上是 `node_modules/.bin/prettier.cmd`（`fs/format.c`），全局的同样；格式化器的参数仍按它的名字选（`yc_format_argv`），前面换成 node 和脚本。
+
+### 第二轮实机测试查出来的（2026-12-10 / 11）
+
+写测试和平台代码时照着做：
+
+- **窗口不会大过屏幕**：CUI 的 `WM_GETMINMAXINFO` 只设了最小尺寸，系统按屏幕夹住最大尺寸。102windev 的屏幕是 1024×768，要 1400×900 的窗口实际是 1028×780，所以那台机器上的自测其实都在这个大小下跑。要大窗口的场景先用 `window_clamped` / `asked_window_clamped`（`selftest.c`）判断，夹小了就打 `selftest: window clamped` 并且不判（`run.sh` 记 skip）。
+- **MSVC 的 CRT 不认 IANA 时区名**：`TZ=Asia/Shanghai` 会被当成 UTC。测试里时区一律写成 POSIX 形式（`CST-8`），并调用 `unit_tzset`（`tests/unit/unit.h`）。
+- **MSVC 没有 `<strings.h>`、`setenv`、`unsetenv`**：`strncasecmp` 用 `base/util.h` 的映射；单元测试用 `unit_setenv` / `unit_unsetenv`。`tools/check-deps.sh` 会查这两条；`tools/check-cross.sh` 用的是 MinGW 的头文件，所以查不出前者。它现在把 `tests/unit` 也编一遍，能查出后者。
+- **`system()` 走的是 cmd**：`cd '…'`、`printf`、`mkdir -p`、`rm -rf` 都跑不了。自测里写文件用 `test_put`，删目录用 `test_rm_tree`；要调 git 只用 `git -C "<dir>"`（cmd 和 sh 都认双引号）。
+- **junction 读回来是反斜杠**：`uv_fs_readlink` 返回 `C:\…`。和自己拼出来的路径比较时用 `yc_path_same`，或者先 `yc_path_fwd_dup` 再比（`skillinstall.c` 判断“链接指向别处”就是因为这个误报的）。MSYS 的 `ln -s` 实际是复制，测试里建链接用 `link_dir`（junction），文件链接用 `mklink`（需要提权或开发者模式）。
+- **MSYS 程序会对参数做通配**：PowerShell 把不带空格的参数原样交给 `printf.exe`，MSYS 运行时会对含 `[`、`?` 的参数做通配，转义序列就丢了。在 PowerShell 里写控制序列用 `[Console]::Write([char]27 + "…")`。
+- **ConPTY 自己处理 OSC 2**：它转发标题比转发 OSC 9 晚，所以同一次写入里的通知拿到的是旧标题。conhost 把输入转成 INPUT_RECORD，程序收到的鼠标、方向键不会从 tty 回显出来，测试只能查 ycode 有没有发出去。
+- **Windows 的终端里 `pwd` 打的是 `\`**，比对路径时两种分隔符都要认。

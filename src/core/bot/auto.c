@@ -141,9 +141,12 @@ static void chains_tick(void) {
     for (int i = 0; i < nchains;) {
         yc_thread *t = yc_thread_get(chains[i].thread);
         if (!t) { chain_end(i); continue; }
-        bool busy = t->status == TH_RUNNING || t->status == TH_STARTING || (t->nqueue && !t->queue_held);
+        /* a report waiting for its git facts (mcp.c, J58: up to YC_FACTS_WAIT) is on its way to the root's queue: the chain
+         * goes on (a slow git, as on Windows, ended it in between and its later turns went uncounted) */
+        bool busy = t->status == TH_RUNNING || t->status == TH_STARTING || (t->nqueue && !t->queue_held) || t->facts_waiting;
         for (yc_thread *x = CORE.threads; x && !busy; x = x->next)
-            if (x->driven == t->id && (x->status == TH_RUNNING || x->status == TH_STARTING || (x->nqueue && !x->queue_held))) busy = true;
+            if (x->driven == t->id && (x->status == TH_RUNNING || x->status == TH_STARTING || (x->nqueue && !x->queue_held) || x->facts_waiting))
+                busy = true;
         if (!busy) { chain_end(i); continue; }
         chain_check(i, false);
         i++;

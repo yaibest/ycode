@@ -247,6 +247,7 @@ bool ui_file_markdown(const char *path);          /* files.c: a Markdown file (i
 bool ui_icon_toggle(cui_ctx *ui, const char *id, int icon, float size, const char *tip, bool on);   /* on: pressed, in selected_inactive */
 
 /* ---- tabs (tabs.c) ---- */
+uint32_t ui_tab_uid(void);                           /* a new tab's own number (never reused): its canvas id */
 
 void ui_tab_open_thread(int64_t thread);
 void ui_tab_open_file(int64_t root, const char *path, bool preview);
@@ -432,6 +433,7 @@ int ui_composer_stashed(const ui_thread *t);               /* drafts stashed for
 size_t ui_chat_test_quoted_len(const char *text);   /* self test: the bytes of the quotes a sent message starts with */
 void ui_chat_test_quote(ui_thread *t, const char *sel);     /* self test: the selection quoted into the composer */
 const char *ui_chat_test_selection(void);   /* self test: the conversation's selection (as the Quote keeps it) */
+bool ui_chat_test_item_y(int64_t thread, int seq, float *y, float *h);   /* self test: an item's place last frame (screen y, height) */
 bool ui_chat_test_quote_rects(cui_rect *text, cui_rect *button);   /* self test: the conversation's text in view; the floating Quote (false: not shown) */
 bool ui_chat_test_to_end(cui_rect *r);   /* self test: the "to the latest" button over a conversation scrolled up was shown last frame, and where */
 void ui_composer_test_paste_text(ui_thread *t, const char *text);   /* self test: long text pasted (to a file) */       /* self test: Up (-1) / Down (+1) in the composer */   /* composer.c: files (a JSON array of paths) attached */
@@ -529,6 +531,7 @@ double ui_chat_first_shown(int64_t key, double now);
 float ui_ask_body_most(const ui_thread *t);                   /* ⌘0: the threads panel */
 void ui_toggle_terminal(int64_t root);
 void ui_confirm_remove_project(int64_t project);
+bool ui_project_dialog_open(void);   /* actions.c: a project's removal or a tile's name asked (the bottom Dock stays) */
 void ui_confirm_revert(ui_thread *t, int turn);   /* back to just after `turn` */
 void ui_start_rename(ui_thread *t);
 void ui_start_tile_label(int64_t project);   /* actions.c: a Dock tile named (12-10) */
@@ -862,6 +865,8 @@ void ui_composer_test_pick_other(ui_thread *t, const char *agent, const char *mo
 void ui_chat_test_toggle_group(int64_t thread);         /* the thread's last run opens or closes as a click would */
 /* views/dock.c (batch 14): the project Dock, the rail or the bottom one, as the layout's setting says */
 enum { UI_DOCK_NONE = 0, UI_DOCK_RAIL, UI_DOCK_BOTTOM };
+bool ui_dock_rail_fits(cui_ctx *ui);                 /* dock.c: the rail and the sidebar beside it fit (auto picks the rail) */
+bool ui_sidebar_floats(cui_ctx *ui, float rail);     /* dock.c: the sidebar floats over the main column (rail: its width taken first) */
 int ui_dock_mode(cui_ctx *ui);                       /* which this frame */
 void ui_dock_rail(cui_ctx *ui);                      /* the rail's column (nothing when it does not show) */
 float ui_dock_rail_width(cui_ctx *ui);               /* its width now (opening, closing: on the way) */
@@ -869,7 +874,9 @@ void ui_dock_open(int64_t project);                  /* a tile clicked: its thre
 int ui_dock_test_rail(cui_ctx *ui);                  /* self test: tiles prepared last frame, 0 when it was not built */
 bool ui_dock_test_card(void);                        /* self test: its hover card open, as the rail saw it */
 bool ui_dock_test_bottom_card(void);                 /* self test: the bottom Dock's hover card open, as it saw it */
-void ui_dock_bottom(cui_ctx *ui, cui_rect bar);      /* the handle in the status bar's middle, the Dock over it */
+void ui_dock_bottom(cui_ctx *ui, cui_rect bar);      /* the handle in the status bar's middle, whether the Dock is up */
+void ui_dock_layer(cui_ctx *ui);                     /* the bottom Dock: a layer over the window (ui_window's last part) */
+int ui_dock_test_menu_kept(void);                    /* self test: frames the bottom Dock stayed open with a tile's menu open */
 bool ui_dock_test_bottom(int *tiles, float *width, bool *handle);   /* self test: open last frame; its tiles, width; the handle shown */
 cui_rect ui_dock_test_rect(void);                    /* self test: the open Dock's rectangle */
 double ui_dock_test_build_ms(void);                  /* self test: the open Dock's longest build since the last call */

@@ -25,11 +25,22 @@
 
 /* ---- which Dock, if any ---- */
 
+/* the sidebar floats over the main column (ui/layout/split.c: the room beside the rail narrower than the layout's
+ * sidebar_floats_below); rail: the rail's width taken first. One rule for the split, the Dock and the self tests */
+bool ui_sidebar_floats(cui_ctx *ui, float rail) {
+    const ui_layout *L = ui_lay();
+    return L->sidebar_floats_below > 0 && cui_viewport_size(ui).x - rail - 2 * UI_MARGIN < L->sidebar_floats_below;
+}
+
+bool ui_dock_rail_fits(cui_ctx *ui) { return !ui_sidebar_floats(ui, RAIL_W); }   /* auto's rule: the sidebar beside the rail */
+
 int ui_dock_mode(cui_ctx *ui) {
     const ui_layout *L = ui_lay();
     if (L->dock == UI_DOCK_NEVER) return UI_DOCK_NONE;
     int pick = L->dock == UI_DOCK_ALWAYS ? ui_pref(PREF_DOCK_BENCH) + 1 : ui_pref(PREF_DOCK_IDE);   /* the workbench's has no "off" */
-    bool floats = L->sidebar_floats_below > 0 && cui_viewport_size(ui).x - 2 * UI_MARGIN < L->sidebar_floats_below;
+    /* auto: the rail only where the sidebar would not float with it there (taking the rail's width; with it left out,
+     * a window a little wider than the limit had the rail and a floating sidebar both) */
+    bool floats = ui_sidebar_floats(ui, RAIL_W);
     switch (pick) {
     case 1: return UI_DOCK_RAIL;
     case 2: return UI_DOCK_BOTTOM;
@@ -84,7 +95,7 @@ static void initials(const char *name, char out[8]) {
 static void tile_of(cui_ctx *ui, const ui_project *p, kit_tile *t, bool hovered, cui_color under) {
     memset(t, 0, sizeof *t);
     t->key = p->id;
-    t->state = tile_state(p->sum_running, p->sum_waiting, p->sum_review, p->sum_error, p->sum_unseen);
+    t->parts = tile_parts(p->sum_running, p->sum_waiting, p->sum_review, p->sum_error, p->sum_unseen);
     t->count = p->sum_waiting;
     t->color = ui_badge_color(p);
     t->look = ui_pref(PREF_DOCK_TILES);
@@ -97,7 +108,6 @@ static void tile_of(cui_ctx *ui, const ui_project *p, kit_tile *t, bool hovered,
     const ui_project *cur = model_current_project();
     t->active = cur && cur->id == p->id;
     t->hovered = hovered;
-    t->sideways = true;
     t->under = under;
     ui_picture pic = ui_project_picture(ui, p->id, 64, YC_PRIO_VISIBLE);   /* (64: sharp at 2x for the rail's 34, the Dock's 40) */
     t->has_picture = pic.state == UI_PIC_READY;
@@ -140,27 +150,28 @@ static void summary_line(const ui_project *p, char *out, size_t cap) {
 }
 
 /* a tile's menu (right click, the rail's and the bottom Dock's): a thread, its picture or name, removed from the list.
- * True when an item was picked (the bottom Dock then goes) */
-static bool tile_menu(cui_ctx *ui, const ui_project *mp) {
-    bool picked = false;
-    if (kit_menu_item(ui, TR(cmd_new_thread), .icon = CUI_ICON_PLUS)) { ui_new_thread(mp->id, false); picked = true; }
+ * What was picked: nothing, an item, or one that opened a dialog (the bottom Dock stays while it is up) */
+enum { TILE_PICK_NONE, TILE_PICK_ITEM, TILE_PICK_DIALOG };
+static int tile_menu(cui_ctx *ui, const ui_project *mp) {
+    int picked = TILE_PICK_NONE;
+    if (kit_menu_item(ui, TR(cmd_new_thread), .icon = CUI_ICON_PLUS)) { ui_new_thread(mp->id, false); picked = TILE_PICK_ITEM; }
     kit_menu_separator(ui);
-    if (kit_menu_item(ui, TR(dock_label_set), .icon = CUI_ICON_PENCIL)) { ui_start_tile_label(mp->id); picked = true; }   /* 12-10: its name */
+    if (kit_menu_item(ui, TR(dock_label_set), .icon = CUI_ICON_PENCIL)) { ui_start_tile_label(mp->id); picked = TILE_PICK_DIALOG; }   /* 12-10: its name */
     if (kit_menu_item(ui, TR(dock_picture_choose), .icon = CUI_ICON_IMAGE)) {   /* D6: its picture */
         char path[4096];
         if (cui_app_file_dialog(NULL, &(cui_file_dialog_opts){ .kind = CUI_FILE_OPEN, .title = TR(dock_picture_choose),
                                                                .filter_name = TR(dock_picture_kinds), .filter = "png;jpg;jpeg;gif;bmp;webp" }, path, sizeof path))
             ui_cmd(CMD_PROJECT_ICON, mp->id, 0, path, NULL, 0, 0);
-        picked = true;
+        picked = TILE_PICK_ITEM;
     }
-    if (kit_menu_item(ui, TR(dock_picture_initials), .icon = CUI_ICON_TYPE)) { ui_cmd(CMD_PROJECT_ICON, mp->id, 0, "-", NULL, 0, 0); picked = true; }
-    if (kit_menu_item(ui, TR(dock_picture_folder), .icon = CUI_ICON_FOLDER_OPEN)) { ui_cmd(CMD_PROJECT_ICON, mp->id, 0, NULL, NULL, 0, 0); picked = true; }
+    if (kit_menu_item(ui, TR(dock_picture_initials), .icon = CUI_ICON_TYPE)) { ui_cmd(CMD_PROJECT_ICON, mp->id, 0, "-", NULL, 0, 0); picked = TILE_PICK_ITEM; }
+    if (kit_menu_item(ui, TR(dock_picture_folder), .icon = CUI_ICON_FOLDER_OPEN)) { ui_cmd(CMD_PROJECT_ICON, mp->id, 0, NULL, NULL, 0, 0); picked = TILE_PICK_ITEM; }
     kit_menu_separator(ui);
-    if (kit_menu_item(ui, TR(sidebar_remove_project), .icon = CUI_ICON_X, .danger = true)) { ui_confirm_remove_project(mp->id); picked = true; }
+    if (kit_menu_item(ui, TR(sidebar_remove_project), .icon = CUI_ICON_X, .danger = true)) { ui_confirm_remove_project(mp->id); picked = TILE_PICK_DIALOG; }
     return picked;
 }
 
-/* the hover card: the project's name, what its threads are at, the ones waiting or failed (a click goes there) */
+/* the hover card: the project's name, what its threads are at, the ones waiting, failed or to review (a click goes there) */
 static bool card_body(cui_ctx *ui, const ui_project *p) {   /* true: a thread in it picked (gone to) */
     char line[256];
     kit_text(ui, p->name ? p->name : "", .medium = true, .fill = true, .nowrap = true);
@@ -182,7 +193,8 @@ static bool card_body(cui_ctx *ui, const ui_project *p) {   /* true: a thread in
             size_t tl = title ? len - (size_t)(title + 1 - s) : 0;
             yc_snprintf(name, sizeof name, "%.*s", (int)tl, title ? title + 1 : "");
             cui_push_id_int(ui, (int)th);
-            if (kit_menu_item(ui, name[0] ? name : TR(common_thread), .icon = kind == 'w' ? CUI_ICON_MESSAGE_SQUARE : CUI_ICON_CIRCLE_ALERT, .danger = kind == 'e')) {
+            const char *icon = kind == 'w' ? CUI_ICON_MESSAGE_SQUARE : kind == 'e' ? CUI_ICON_CIRCLE_ALERT : CUI_ICON_CIRCLE_CHECK;
+            if (kit_menu_item(ui, name[0] ? name : TR(common_thread), .icon = icon, .danger = kind == 'e')) {
                 ui_select_thread(th);
                 picked = true;
             }
@@ -327,14 +339,25 @@ void ui_dock_rail(cui_ctx *ui) {
 int ui_dock_test_rail(cui_ctx *ui) { return R.built + 1 >= cui_frame_count(ui) ? R.drawn : 0; }   /* (built this frame or the last) */
 bool ui_dock_test_card(void) { return R.card_seen; }
 
-/* ---- the bottom Dock (D5): a handle in the status bar's middle, the Dock coming up over it ---- */
+/* ---- the bottom Dock (D5): a handle in the status bar's middle, the Dock coming up over it ----
+ *
+ * 12-10: the Dock is a layer of the window (ui_dock_layer, over the layout in a CUI_STACK), not a popover: CUI closes
+ * every popover when a menu opens or an item in one is picked, so a tile's right-click menu took the Dock with it. As a
+ * layer it stays while its menu is open, after an item is picked and while a dialog the menu opened is up; menus and
+ * cards stay popovers, over it. When it comes and goes is this file's: open on the handle (resting, a click, ⌘⌥0),
+ * kept while the pointer is on the handle, the Dock or its card, or a menu or dialog from it is up; shut DOCK_LEAVE
+ * after all that ends, at once on Esc, a click elsewhere, a tile, a thread in the card or "+". */
 
 #define HANDLE_DWELL 0.12      /* resting on the handle this long opens it (crossing the bar does not) */
 #define HANDLE_FAST 0.6f       /* points a millisecond: faster than this over the handle, crossing it */
 #define HANDLE_DOTS 16         /* a dot a project, in the Dock's order (the Nth dot is the Nth tile); past it "+N" */
 #define HANDLE_DOTS_NARROW 6   /* a status bar narrower than 600 */
+#define HANDLE_DOT_R 3.5f      /* a dot (12-11: 7 across, was 5: hard to see) */
+#define HANDLE_STEP 12.0f      /* from one dot to the next */
 #define HANDLE_H 20.0f
 #define DOCK_GROW 28.0f       /* room above the Dock for a tile growing (40 x 1.6 = 64, 24 more, and its ring) */
+#define DOCK_LEAVE 0.25        /* the pointer off the handle, the Dock and its card this long: it goes */
+#define DOCK_RISE 8.0f         /* coming up: from this far below */
 #define HANDLE_PING 0.9        /* a project starting to wait while the Dock is shut: a ring going out from the handle */
 
 static struct {
@@ -344,18 +367,30 @@ static struct {
     bool shown, opened;        /* self tests: the handle painted, the Dock open, last frame */
     int tiles;                 /* self test: tiles in the Dock last frame */
     float dock_w;              /* self test: the Dock's width as laid out */
-    cui_rect dock_r;           /* self test: its rectangle */
+    cui_rect dock_r;           /* its rectangle, as laid out last frame (the pointer on it keeps it) */
     double build_ms;           /* self test: the longest build of the open Dock since the last call */
     int pings;                 /* self test: the handle's pings since the last call */
     int64_t hot, card_for;     /* the tile under the pointer, the card's (project ids) */
     double hot_since;
     cui_rect card_anchor;      /* the card's tile, as laid out (it grows) */
-    bool was_open;             /* the Dock open last frame */
-    bool close;                /* shut it (asked from inside it) */
+    cui_rect card_r;           /* the card, as laid out last frame (zero when shut) */
+    bool open;                 /* wanted open: the layer comes up, or goes down when false */
+    bool live;                 /* the layer built this frame: the handle's state settled first (ui_dock_bottom) */
+    float bottom;              /* the Dock's bottom edge, from the window's: the handle's top */
+    bool sticky;               /* opened by ⌘⌥0, or a menu item picked or its dialog closed: it stays until the pointer has
+                                  been on it and left (or Esc, a click elsewhere) */
+    bool met;                  /* the pointer has been on the handle, the Dock or the card since then */
+    double out_since;          /* the pointer off all of it since (0: on it, or held) */
+    bool menu, menu_was;       /* a tile's menu built this frame, last frame */
+    int64_t menu_for;          /* its project */
+    float hold_x;              /* the pointer's x as the menu opened: the tiles stay grown about it */
+    bool dialog;               /* a dialog opened from the menu (a name, the removal) is up: it stays */
     bool add;                  /* "+" clicked: add a project once it is shut */
     bool card_seen;            /* self test: its card open, as its build saw it */
+    int menu_kept;             /* self test: frames the Dock stayed open with its menu open, since the last call */
 } B;
 
+/* a dot: the color of its project's most pressing state (tile_state: waiting > error > review > running > not seen) */
 typedef struct { cui_rect r; int n, more, more_state; int state[HANDLE_DOTS]; bool lit; float fade, ping; } handle_paint;
 
 static yc_color dot_color(const yc_palette *p, int st) {
@@ -378,10 +413,11 @@ static void paint_handle(cui_ctx *ui, cui_rect window, void *user) {
     }
     float x = h->r.x + 10, cy = h->r.y + h->r.h / 2;
     for (int i = 0; i < h->n; i++) {
+        cui_vec2 at = { x + HANDLE_STEP / 2 - 1, cy };
         cui_color c = ui_c(dot_color(p, h->state[i]));
         c.a = (uint8_t)(c.a * h->fade * (h->state[i] == TILE_IDLE ? 0.55f : 1));
-        cui_draw_circle(ui, (cui_vec2){ x + 2.5f, cy }, 2.5f, c);
-        x += 9;
+        cui_draw_circle(ui, at, HANDLE_DOT_R, c);
+        x += HANDLE_STEP;
     }
     if (h->more) {
         char n[16];
@@ -392,17 +428,38 @@ static void paint_handle(cui_ctx *ui, cui_rect window, void *user) {
     }
 }
 
+static bool in_rect(cui_vec2 m, cui_rect r) { return r.w > 0 && m.x >= r.x && m.x < r.x + r.w && m.y >= r.y && m.y < r.y + r.h; }
+
+static void dock_shut(void) { B.open = false; B.sticky = false; B.out_since = 0; }
+
+static void dock_stick(void) { B.sticky = true; B.met = false; B.out_since = 0; }
+
+static void dock_show(bool by_key) {
+    if (!B.open) { B.met = false; B.out_since = 0; }
+    B.open = true;
+    B.sticky = by_key;
+}
+
+/* the docked projects in the Dock's order; their waiting count */
+static int bottom_list(const ui_project **list, int *waiting) {
+    int n = 0;
+    *waiting = 0;
+    for (int i = 0; i < M.nprojects && n < UI_DOCK_PROJECTS; i++) if (docked(&M.projects[i])) { list[n++] = &M.projects[i]; *waiting += M.projects[i].sum_waiting; }
+    return n;
+}
+
+/* the handle, and whether the Dock is up: the layer (ui_dock_layer) builds what this decides */
 void ui_dock_bottom(cui_ctx *ui, cui_rect bar) {
-    B.shown = B.opened = false;
-    B.tiles = 0;
+    B.shown = false;
+    B.live = false;
     bool on = ui_dock_mode(ui) == UI_DOCK_BOTTOM;
     float fade = kit_fold_progress(ui, "dock-handle", on);   /* (comes in as the rail goes, in auto) */
-    if (fade <= 0.002f || bar.w <= 0) { if (!on) cui_popover_close(ui, "dock-bottom"); return; }
+    if (fade <= 0.002f || bar.w <= 0) { if (!on) dock_shut(); return; }
+    if (!on) dock_shut();
     /* its dots: the projects in the Dock's order, so a dot sits where its tile will (12-10: sorting the busy ones first
      * put their dots under other tiles) */
     const ui_project *list[UI_DOCK_PROJECTS];
-    int n = 0, waiting = 0;
-    for (int i = 0; i < M.nprojects && n < UI_DOCK_PROJECTS; i++) if (docked(&M.projects[i])) { list[n++] = &M.projects[i]; waiting += M.projects[i].sum_waiting; }
+    int waiting = 0, n = bottom_list(list, &waiting);
     handle_paint h;
     memset(&h, 0, sizeof h);
     int most = bar.w < 600 ? HANDLE_DOTS_NARROW : HANDLE_DOTS;
@@ -413,81 +470,132 @@ void ui_dock_bottom(cui_ctx *ui, cui_rect bar) {
         else if (st > h.more_state) h.more_state = st;   /* (TILE_* rise with how pressing they are) */
     }
     h.more = n - h.n;
-    float w = 20 + h.n * 9 + (h.more ? 26 : 0);
+    float w = 20 + h.n * HANDLE_STEP + (h.more ? 28 : 0);
     h.r = (cui_rect){ roundf(bar.x + (bar.w - w) / 2), roundf(bar.y + (bar.h - HANDLE_H) / 2), w, HANDLE_H };
     h.fade = fade;
-    /* opening: a click; or resting on it HANDLE_DWELL, not crossing it fast; it stays while the pointer is on it or the
-     * Dock, and goes a moment after it leaves both (CUI's hover card) */
+    B.bottom = cui_viewport_size(ui).y - h.r.y;
+    /* opening: a click; or resting on it HANDLE_DWELL, not crossing it fast */
     double now = cui_time(ui);
     cui_vec2 m = cui_mouse_pos(ui);
-    bool over = m.x >= h.r.x && m.x < h.r.x + h.r.w && m.y >= h.r.y && m.y < h.r.y + h.r.h;
-    bool open = cui_popover_is_open(ui, "dock-bottom");
+    bool over = in_rect(m, h.r);
     float speed = now > B.moved_at ? hypotf(m.x - B.last.x, m.y - B.last.y) / (float)((now - B.moved_at) * 1000) : 0;
     if (m.x != B.last.x || m.y != B.last.y) { B.last = m; B.moved_at = now; }
     if (!over) B.on_since = 0;
     else if (!B.on_since || speed > HANDLE_FAST) B.on_since = now;
-    if (over && cui_mouse_clicked(ui, CUI_MOUSE_LEFT)) { if (open) cui_popover_close(ui, "dock-bottom"); else cui_popover_open(ui, "dock-bottom"); open = !open; }
-    else if (over && !open && B.on_since && now - B.on_since >= HANDLE_DWELL) { cui_popover_open(ui, "dock-bottom"); open = true; }
-    else if (over && !open && B.on_since) cui_request_wakeup(ui, (float)(HANDLE_DWELL - (now - B.on_since)));
+    if (on && over && cui_mouse_clicked(ui, CUI_MOUSE_LEFT)) { if (B.open) dock_shut(); else dock_show(false); }
+    else if (on && over && !B.open && B.on_since && now - B.on_since >= HANDLE_DWELL) dock_show(false);
+    else if (on && over && !B.open && B.on_since) cui_request_wakeup(ui, (float)(HANDLE_DWELL - (now - B.on_since)));
     if (over) cui_set_cursor(ui, CUI_CURSOR_HAND);
+    /* staying: the pointer on the handle, the Dock (and the room above it a tile grows into) or its card; a menu or a
+     * dialog from it up. Going: DOCK_LEAVE after the last of them ends; Esc, a click elsewhere at once */
+    if (B.open) {
+        cui_rect d = B.dock_r;
+        if (d.w > 0) d = (cui_rect){ d.x - 8, d.y - DOCK_GROW, d.w + 16, d.h + DOCK_GROW };
+        bool pointer_on = over || in_rect(m, d) || in_rect(m, B.card_r);
+        bool released = B.dialog && !ui_project_dialog_open();   /* (its button's click, its Esc: not the Dock's) */
+        if (released) { B.dialog = false; dock_stick(); }
+        bool held = B.menu_was || B.dialog || released;
+        if (pointer_on) B.met = true;
+        if (pointer_on || held || (B.sticky && !B.met)) B.out_since = 0;
+        else if (B.out_since <= 0) B.out_since = now;
+        else if (now - B.out_since > DOCK_LEAVE) dock_shut();
+        if (B.open && B.out_since > 0) cui_request_wakeup(ui, (float)(DOCK_LEAVE - (now - B.out_since)) + 0.01f);
+        if (B.open && !held && cui_key_pressed(ui, CUI_KEY_ESCAPE)) dock_shut();
+        if (B.open && !held && !pointer_on && cui_mouse_clicked(ui, CUI_MOUSE_LEFT)) dock_shut();
+    }
     /* a project starting to wait while it is shut: the handle pings once */
-    if (waiting > B.waiting_was && !open && ui_motion_on()) { B.ping_at = now; B.pings++; }
+    if (waiting > B.waiting_was && !B.open && ui_motion_on()) { B.ping_at = now; B.pings++; }
     B.waiting_was = waiting;
     if (B.ping_at > 0 && now - B.ping_at < HANDLE_PING) { h.ping = (float)((now - B.ping_at) / HANDLE_PING); cui_request_wakeup(ui, 0); }
-    h.lit = over || open;
+    h.lit = over || B.open;
     cui_paint_overlay(ui, paint_handle, &h, sizeof h);
     B.shown = true;
-    /* the Dock: the tiles, growing under the pointer, within the window */
+    B.live = on;
+}
+
+static void paint_nothing(cui_ctx *ui, cui_rect r, void *user) { (void)ui; (void)r; (void)user; }
+
+/* the Dock: the tiles, growing under the pointer, within the window; over the layout, its last part (ui_window). The
+ * room it takes (and the room above it a tile grows into) takes the clicks; the rest of the layer lets them through */
+void ui_dock_layer(cui_ctx *ui) {
+    B.opened = false;
+    B.tiles = 0;
+    bool was_menu = B.menu;
+    B.menu_was = B.menu;
+    B.menu = false;
+    float t = kit_ease_progress(ui, "dock-bottom-open", B.live && B.open);
+    if (t <= 0.002f || !B.live) {
+        if (t <= 0.002f) { B.dock_r = (cui_rect){ 0 }; B.card_r = (cui_rect){ 0 }; B.menu_was = false; }
+        if (B.card_for) cui_popover_close(ui, "dock-bottom-card");
+        B.card_for = 0;
+        return;
+    }
+    const ui_project *list[UI_DOCK_PROJECTS];
+    int waiting = 0, n = bottom_list(list, &waiting);
+    double now = cui_time(ui);
     float vw = cui_viewport_size(ui).x;
     cui_color under = ui_c(ui_pal()->popup_bg);
-    /* bare: the Dock is its own surface (no panel around it, no second frame), and the tiles growing past its top are not
-     * cut off; the room above it is the popover's, so the pointer on a grown tile is still on it */
-    kit_popover(ui, "dock-bottom", .hover = true, .anchor = h.r, .placement = CUI_PLACE_TOP, .pad = 0.01f, .gap = 0, .bare = true) {
-        cui_box(ui, .width = CUI_PX(1), .height = CUI_PX(DOCK_GROW)) {}
-        B.opened = true;
-        double t0 = yc_now();
-        B.dock_r = cui_get_rect(ui, cui_make_id(ui, "dock"));   /* (as laid out last frame) */
-        B.dock_w = B.dock_r.w;
-        bool shut = false, add = false;   /* a tile clicked, a thread in the card picked, "+": the Dock goes */
-        if (!B.was_open) { cui_popover_close(ui, "dock-bottom-card"); B.hot = 0; }   /* just opened: no card left over */
-        kit_dock_begin(ui, "dock", &(kit_dock_opts){ .max_width = vw - 32 - 8, .scroll = true });
-        int64_t hid = 0;
-        cui_rect hr = { 0 };
-        for (int i = 0; i < n; i++) {
-            kit_tile t;
-            tile_of(ui, list[i], &t, false, under);
-            t.sideways = false;
-            cui_push_id_int(ui, (int)list[i]->id);
-            if (kit_dock_tile(ui, &t, NULL)) { ui_dock_open(list[i]->id); shut = true; }   /* (no tooltip: the card names it) */
-            if (cui_last_hovered(ui)) { hid = list[i]->id; hr = cui_last_rect(ui); }
-            kit_context_menu(ui, "tile-menu") { if (tile_menu(ui, list[i])) shut = true; }   /* (12-10: as the rail's) */
-            cui_pop_id(ui);
-            B.tiles++;
+    bool shut = false, add = false;   /* a tile clicked, a thread in the card picked, "+": the Dock goes */
+    int64_t hid = 0;
+    cui_rect hr = { 0 };
+    double t0 = yc_now();
+    cui_box(ui, .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_CENTER, .justify = CUI_JUSTIFY_END,
+            .pad_bottom = roundf(B.bottom - DOCK_RISE * (1 - t)), .opacity = t) {
+        cui_push_disabled(ui, !B.open);   /* (going down: nothing in it answers) */
+        cui_box(ui, .dir = CUI_STACK) {
+            /* the floor: the Dock's rectangle and the room above it, so a click there is not the editor's under it */
+            ui_painted(ui, "dock-floor", CUI_PX(B.dock_r.w), CUI_PX(B.dock_r.h > 0 ? B.dock_r.h + DOCK_GROW : 0), paint_nothing, NULL, 0);
+            cui_column(ui) {
+                cui_box(ui, .width = CUI_PX(1), .height = CUI_PX(DOCK_GROW)) {}
+                B.opened = B.open;
+                B.dock_r = cui_get_rect(ui, cui_make_id(ui, "dock"));   /* (as laid out last frame) */
+                B.dock_w = B.dock_r.w;
+                kit_dock_begin(ui, "dock", &(kit_dock_opts){ .max_width = vw - 32 - 8, .scroll = true, .hold = was_menu, .hold_x = B.hold_x });
+                for (int i = 0; i < n; i++) {
+                    kit_tile t1;
+                    tile_of(ui, list[i], &t1, false, under);
+                    cui_push_id_int(ui, (int)list[i]->id);
+                    if (kit_dock_tile(ui, &t1, NULL)) { ui_dock_open(list[i]->id); shut = true; }   /* (no tooltip: the card names it) */
+                    if (cui_last_hovered(ui)) { hid = list[i]->id; hr = cui_last_rect(ui); }
+                    /* its menu (12-10: as the rail's): the Dock stays while it is open, and after an item is picked */
+                    kit_context_menu(ui, "tile-menu") {
+                        if (!was_menu || B.menu_for != list[i]->id) B.hold_x = cui_mouse_pos(ui).x;   /* (just opened, on this tile) */
+                        B.menu = true;
+                        B.menu_for = list[i]->id;
+                        int picked = tile_menu(ui, list[i]);
+                        if (picked != TILE_PICK_NONE) dock_stick();   /* (the pointer is on the menu, off the Dock) */
+                        if (picked == TILE_PICK_DIALOG) B.dialog = true;
+                    }
+                    cui_pop_id(ui);
+                    B.tiles++;
+                }
+                if (kit_dock_add(ui, TR(sidebar_add_project))) { shut = true; add = true; }   /* a project added: after the Dock goes */
+                kit_dock_end(ui);
+            }
         }
-        if (kit_dock_add(ui, TR(sidebar_add_project))) { shut = true; add = true; }   /* a project added: after the Dock goes */
-        kit_dock_end(ui);
-        /* the hover card over a tile, as the rail's: after resting on it, from one to the next at once while it is open;
-         * the pointer on the card keeps it, and the Dock (a popover opened from it) */
-        bool card_open = cui_popover_is_open(ui, "dock-bottom-card");
-        B.card_seen = card_open;
-        if (hid != B.hot) { B.hot = hid; B.hot_since = now; }
-        if (hid && (card_open || now - B.hot_since >= CARD_DELAY)) {
-            B.card_for = hid;
-            B.card_anchor = hr;
-            if (!card_open) cui_popover_open(ui, "dock-bottom-card");
-        } else if (hid && !card_open) cui_request_wakeup(ui, (float)(CARD_DELAY - (now - B.hot_since)));
-        const ui_project *cp = model_project(B.card_for);
-        kit_popover(ui, "dock-bottom-card", .hover = true, .anchor = B.card_anchor, .placement = CUI_PLACE_TOP, .width = 260, .pad = 10, .gap = 2) {
-            if (cp && card_body(ui, cp)) shut = true;
-        }
-        if (shut) { cui_popover_close(ui, "dock-bottom-card"); B.close = true; }
-        if (add) B.add = true;
-        double ms = (yc_now() - t0) * 1000;
-        if (ms > B.build_ms) B.build_ms = ms;
+        cui_pop_disabled(ui);
     }
-    if (B.close) { cui_popover_close(ui, "dock-bottom"); B.close = false; B.opened = false; }   /* (in the scope it was opened in) */
-    if (B.add) { B.add = false; ui_add_project(); }   /* (the folder picker: once the Dock is shut) */
-    B.was_open = B.opened;
+    /* the hover card over a tile, as the rail's: after resting on it, from one to the next at once while it is open;
+     * none while a menu is open */
+    bool card_open = cui_popover_is_open(ui, "dock-bottom-card");
+    if (B.menu || !B.open) { hid = 0; if (card_open) { cui_popover_close(ui, "dock-bottom-card"); card_open = false; } }
+    B.card_seen = card_open;
+    if (hid != B.hot) { B.hot = hid; B.hot_since = now; }
+    if (hid && (card_open || now - B.hot_since >= CARD_DELAY)) {
+        B.card_for = hid;
+        B.card_anchor = hr;
+        if (!card_open) cui_popover_open(ui, "dock-bottom-card");
+    } else if (hid && !card_open) cui_request_wakeup(ui, (float)(CARD_DELAY - (now - B.hot_since)));
+    B.card_r = card_open ? cui_get_rect(ui, cui_make_id(ui, "dock-bottom-card")) : (cui_rect){ 0 };
+    const ui_project *cp = model_project(B.card_for);
+    kit_popover(ui, "dock-bottom-card", .hover = true, .anchor = B.card_anchor, .placement = CUI_PLACE_TOP, .width = 260, .pad = 10, .gap = 2) {
+        if (cp && card_body(ui, cp)) shut = true;
+    }
+    if (B.menu && B.open) B.menu_kept++;
+    if (shut) { cui_popover_close(ui, "dock-bottom-card"); dock_shut(); }
+    double ms = (yc_now() - t0) * 1000;
+    if (B.open && ms > B.build_ms) B.build_ms = ms;
+    if (add) ui_add_project();   /* (the folder picker: the Dock going) */
 }
 
 bool ui_dock_test_bottom(int *tiles, float *width, bool *handle) { *tiles = B.tiles; *width = B.dock_w; *handle = B.shown; return B.opened; }
@@ -495,12 +603,13 @@ cui_rect ui_dock_test_rect(void) { return B.dock_r; }
 bool ui_dock_test_bottom_card(void) { return B.card_seen; }
 double ui_dock_test_build_ms(void) { double v = B.build_ms; B.build_ms = 0; return v; }
 int ui_dock_test_pings(void) { int n = B.pings; B.pings = 0; return n; }
+int ui_dock_test_menu_kept(void) { int n = B.menu_kept; B.menu_kept = 0; return n; }
 
 /* ---- keys: the Dock, the next thread waiting, a project by its place ---- */
 
 void ui_dock_key_open(cui_ctx *ui) {
     int mode = ui_dock_mode(ui);
-    if (mode == UI_DOCK_BOTTOM) cui_popover_toggle(ui, "dock-bottom");
+    if (mode == UI_DOCK_BOTTOM) { if (B.open) dock_shut(); else dock_show(true); }
 }
 
 /* the next thread waiting for the person, across the projects (their summaries' lists, in the projects' order), after the

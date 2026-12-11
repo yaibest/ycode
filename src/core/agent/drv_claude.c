@@ -235,7 +235,7 @@ static void send_user(cl_sess *s, const char *text, const yc_files *files) {
 
 /* the options as a session with these choices would report them (mode, model, effort NULL: not chosen; an effort is
  * shown only when known and the model has levels): a session's, and the catalog's for a draft (catalog.c). malloc'd JSON */
-char *yc_claude_options(const char *models_json, const char *mode, const char *model, const char *effort) {
+char *yc_claude_options(const char *models_json, const char *mode, const char *model, const char *effort, bool literal) {
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *arr = yyjson_mut_arr(d);
     /* modes Claude Code enforces itself */
@@ -266,13 +266,14 @@ char *yc_claude_options(const char *models_json, const char *mode, const char *m
         yyjson_mut_obj_add_str(d, m, "category", "model");
         yyjson_mut_obj_add_str(d, m, "type", "select");
         /* init names the model resolved ("claude-haiku-5-5"), the list by alias ("haiku"): the entry it
-         * resolves to is the current one (an alias of its own before "default") */
+         * resolves to is the current one (an alias of its own before "default"). Not for a provider profile (literal):
+         * agents.c points all three aliases at its first model, and the model is its own id, not "opus" */
         const char *current = model ? model : "default";
         size_t i, n;
         yyjson_val *x;
         bool exact = false;
         yyjson_arr_foreach(ml, i, n, x) exact |= yc_jstr(x, "value") && !strcmp(yc_jstr(x, "value"), current);
-        if (!exact) {
+        if (!exact && !literal) {
             const char *alias = NULL;
             yyjson_arr_foreach(ml, i, n, x) {
                 const char *v = yc_jstr(x, "value"), *rm = yc_jstr(x, "resolvedModel");
@@ -340,7 +341,8 @@ char *yc_claude_options(const char *models_json, const char *mode, const char *m
 
 static void emit_config(yc_thread *t) {
     cl_sess *s = sess(t);
-    char *json = yc_claude_options(s->models_json, s->mode, s->model, s->effort);
+    const yc_agent *a = yc_agent_find(t->agent);
+    char *json = yc_claude_options(s->models_json, s->mode, s->model, s->effort, a && a->url && *a->url);
     yc_ev_config(t, json);
     free(json);
 }

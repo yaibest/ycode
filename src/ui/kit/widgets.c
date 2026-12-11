@@ -391,7 +391,7 @@ void kit_dock_begin(cui_ctx *ui, const char *id, const kit_dock_opts *o) {
     kit_dock_opts d = { 0 };
     if (!o) o = &d;
     cui_dock_begin(ui, id, &(cui_dock_opts){ .size = o->size > 0 ? o->size : 40, .magnify = KIT_DOCK_MAGNIFY, .max_width = o->max_width,
-                                             .steady = true, .scroll = o->scroll });
+                                             .steady = true, .scroll = o->scroll, .hold = o->hold, .hold_x = o->hold_x });
 }
 
 static void paint_dock_tile(cui_ctx *ui, cui_rect r, void *user) { kit_tile_paint(ui, user, r); }

@@ -326,7 +326,7 @@ enum { YC_WT_RETRY = 1, YC_WT_IN_PROJECT = 2, YC_WT_RECREATE = 3, YC_WT_APPLY = 
  * otherwise, gone with the agent's process (stopped, rewound, switched, quit, crashed) */
 enum { YC_BG_END_LEFT, YC_BG_END_DONE, YC_BG_END_FAILED, YC_BG_END_TIMEOUT, YC_BG_END_STOPPED, YC_BG_END_AGENT, YC_BG_END_KILLED,
        YC_BG_END_GONE };
-#define YC_DOCK_ASKS 5      /* EV_PROJECT_SUMMARY's threads waiting or stopped on an error, listed; past them, counted only */
+#define YC_DOCK_ASKS 5      /* EV_PROJECT_SUMMARY's threads waiting, stopped on an error or to review, listed; past them, counted only */
 #define YC_DOCK_TITLE 80    /* ...their titles cut at this many bytes (whole characters) */
 #define YC_SUBAGENTS 16     /* EV_SUMMARY's sub-agents of a turn; past them, not listed (their rows are still there) */
 #define YC_ASK_DETAIL 400   /* EV_SUMMARY s3: the rest of a long command is cut (the thread has it whole) */

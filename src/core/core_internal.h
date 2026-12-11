@@ -883,7 +883,9 @@ void yc_prefs_new_thread(yc_thread *t, const char *choices);   /* the person's d
 void yc_prefs_pending(yc_thread *t, const char *id, const char *value);   /* the person picked it: kept once taken */
 void yc_prefs_confirm(yc_thread *t, const char *config_json);   /* its agent reported: the picks it took are kept */
 /* drivers: the options a session with these choices reports, malloc'd JSON; the probes (false: not started) */
-char *yc_claude_options(const char *models_json, const char *mode, const char *model, const char *effort);
+/* literal: the model is named as init gave it, not turned back into an alias of the list (a provider profile points
+ * every alias at its own first model, so "opus" would stand for it) */
+char *yc_claude_options(const char *models_json, const char *mode, const char *model, const char *effort, bool literal);
 char *yc_codex_options(const char *models_json, const char *mode, const char *model, const char *effort, const char *tier);
 bool yc_claude_probe(const yc_agent *a);
 bool yc_codex_probe(const yc_agent *a);

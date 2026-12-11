@@ -835,7 +835,7 @@ static void status_bar(cui_ctx *ui) {
         if (r.w > 0 && m.x >= r.x && m.x < r.x + r.w && m.y >= r.y && m.y < r.y + r.h) s.hover = h;
     }
     cui_canvas_result r = ui_painted(ui, "status", CUI_FILL, CUI_PX(UI_STATUS), paint_status, &s, sizeof s);
-    ui_dock_bottom(ui, cui_get_rect(ui, cui_make_id(ui, "status")));   /* batch 14: the project Dock's handle, in the middle */
+    ui_dock_bottom(ui, cui_get_rect(ui, cui_make_id(ui, "status")));   /* batch 14: the project Dock's handle, in the middle (the Dock: ui_dock_layer) */
     if (s.hover == SB_LOCK) kit_tooltip_rect(ui, s.locked ? TR(status_read_only) : TR(status_make_read_only), UI_K_NONE, sb_hits[SB_LOCK]);
     if (s.hover == SB_GEAR) kit_tooltip_rect(ui, TR(settings_title), UI_K_SETTINGS, sb_hits[SB_GEAR]);
     if (r.clicked && s.hover == SB_GEAR) ui_settings_open(-1);
@@ -964,10 +964,14 @@ void ui_window(cui_ctx *ui) {
     /* X11 borderless windows have no DWM frame border: keep a crisp 1px edge while unmaximized */
     if (cui_app_window_state(NULL) != CUI_WINDOW_MAXIMIZED) frame_border = 1.0f;
 #endif
-    cui_column(ui, .width = CUI_FILL, .height = CUI_FILL, .bg = CUI_COLOR_BACKGROUND,
-               .border = frame_border, .border_color = ui_c(ui_pal()->separator)) {
-        if (win_titlebar()) win_caption_bar(ui);
-        ui_layout_build(ui, ui_lay()->tree);
-        status_bar(ui);
+    /* a stack: the window, and over it the bottom Dock (a layer of it, not a popover: dock.c) */
+    cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_FILL) {
+        cui_column(ui, .width = CUI_FILL, .height = CUI_FILL, .bg = CUI_COLOR_BACKGROUND,
+                   .border = frame_border, .border_color = ui_c(ui_pal()->separator)) {
+            if (win_titlebar()) win_caption_bar(ui);
+            ui_layout_build(ui, ui_lay()->tree);
+            status_bar(ui);
+        }
+        ui_dock_layer(ui);
     }
 }
