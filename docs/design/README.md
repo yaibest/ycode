@@ -67,6 +67,8 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | 布局拆成三层：组件、容器（分栏、区块栈、标签宿主、浮层）、预设（几何树静态数据 + 行为策略）；树不开放给用户；先重构再加布局，重构前后 A、C 截图逐像素一致 | 12-09 | [`product/layout-composition.md`](product/layout-composition.md) |
 | 第三种布局“工作台”：左栏 Bots + 当前项目的会话 + 文件/搜索/Git，主区对话 + 右侧编辑区（自动开合），Dock 必需；会话列表不加“所有项目”开关；C 保留且仍是默认 | 12-09 | [`product/layout-bench.md`](product/layout-bench.md) |
 | 用量统计扫本机所有 CLI 的日志（增量索引、按小时汇总）；额度由 CLI 自己报或用档案的 key 查，不读任何 CLI 的登录凭据；Gemini CLI 不做，以 agy 为准 | 12-08 | [`product/usage.md`](product/usage.md) |
+| os 网络层单独设计：只有 core 上网；HTTP 和 WebSocket 一个接口，macOS NSURLSession、Windows WinHTTP、Linux curl 子进程；流式、背压、等网络不占线程；现有七处 curl 迁过去；局域网 http 按档案开关放行、环境变量代理优先、代理只用系统身份认证、macOS 的 WebSocket 改 NSURLSession（HTTP 部分 12-11 已做，`docs/network.md`） | 12-11 | [`os/network.md`](os/network.md) |
+| 模型 API 客户端：文本任务（翻译、提交信息）可以直连档案的 OpenAI Chat Completions / Anthropic Messages 端点，不起 CLI；会话仍只由 CLI 驱动；不借用 CLI 的订阅登录（**草稿，待确认**） | 12-11 | [`agent/api-client.md`](agent/api-client.md) |
 | 明确不做或推后 | 此前 | WebView、移动端、事件日志 / projection、预测下一条消息、统一的权限分级 |
 
 ## 怎么读条目
