@@ -2,7 +2,7 @@
 
 [设计总览](../README.md) · [会话的代为同意](auto-approve.md) · [pi 驱动](pi.md)
 
-2026-12-11 定方向，**未实现**。依据：本机 `agy acp`（1.5.28）、`omp acp`（19.4.8）的 `initialize` + `session/new`（都没发提示）；agy 的 `changelog`；omp 的 ACP 源码（`@oh-my-pi/pi-coding-agent` 的 `src/modes/acp/`）；`tooldetail.c` 现在读的 `_meta.claudeCode`。
+2026-12-11 定方向。**进度**：12-11 做了第 15 批第 3 步（AM1–AM4、AM7；实现说明在 `docs/agents.md` 的 `drv_acp.c` 一条）。和下面不同的地方：agy 的 `autoReview` 已实测（形状见 `docs/agents.md`），只见到 `default_fallback` 一种触发；AM_TIER 读得到但还没接到界面；表里多了 agy 顶层的 `name` 一行（不在 `_meta` 里，语义相同）；`fuzz_acpmeta` 是单独的 target。12-11 又做了第 4 步（AM5）：omp 的真实语义和 AM5 写的不同，见下面 AM5 的“实测”。依据：本机 `agy acp`（1.5.28）、`omp acp`（19.4.8）的 `initialize` + `session/new`（都没发提示）；agy 的 `changelog`；omp 的 ACP 源码（`@oh-my-pi/pi-coding-agent` 的 `src/modes/acp/`）；`tooldetail.c` 现在读的 `_meta.claudeCode`。
 
 `_meta` 是 ACP 官方的扩展点，各家把标准里没有的东西放在里面。键由各家自己起名，语义不统一，所以**不能写成一个通用的解析器**。但可以让驱动只认语义（“能插话”“有升级原因”“能追加系统提示”），把“哪一家用哪条路径表达这个语义”收进一张表。新加一家 agent 只加表里的行，不在 `drv_acp.c` 里加 `if (agy)`。
 
@@ -64,6 +64,7 @@ ACP 标准化了某一项之后（`session/fork`、`usage_update`、`session_inf
 
 - ACP 现在不能插话，消息一律排到这一轮之后（`docs/agents-session.md` 的“排队和插话”）。`meta_caps` 有 AM_STEER 时，`drv_steer` 在一轮进行中直接发 `session/prompt`，条目是 `IT_STEER`；这个请求的回复不结束这一轮（只有原来那条 `session/prompt` 的回复结束）。
 - 打开前要用真实 omp 核对：运行中再发 `session/prompt` 是不是真的插进这一轮、回复什么时候来、停止时两个请求各回什么。核对的结果写进表的那一行。
+- **实测**（omp 19.4.8，12-11）：不是“这个请求的回复不结束这一轮”，而是**原来那条请求立刻回 `cancelled`，新那条接手这一轮**，最后由新那条回 `end_turn`；正在跑的命令被中止后重跑；插话后停止，新那条也回 `cancelled`。驱动照这个做（`docs/agents.md` 的 `drv_acp.c` 一条）。
 
 ## AM6 之后的：系统提示、分叉、MCP
 

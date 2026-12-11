@@ -4,6 +4,7 @@
  * tools. Permission requests become permission items whose token is the
  * JSON-RPC request id; config options arrive in the ACP shape the core uses. */
 #include "core/agent/acp.h"
+#include "core/agent/acp_meta.h"
 #include "core/mcp/mcp.h"
 #include "core/core_internal.h"
 #include "core/agent/tooldetail.h"
@@ -30,6 +31,9 @@ typedef struct {
     yc_files *pending_files;
     bool can_load, can_resume, replaying, images, mcp_http;   /* mcp_http: it takes HTTP MCP servers (F6) */
     bool fresh;            /* batch 8: a new session (session/new): its first message carries the role's background */
+    bool can_steer;        /* batch 15 AM5: initialize said it takes a prompt while a turn runs (acp_meta.c's AM_STEER, omp's) */
+    int64_t handover;      /* a prompt steered in: the turn's request from when the running one ends "cancelled" (0 none) */
+    char *steer_text;      /* its text: refused, the core queues it (yc_ev_steer_failed) */
 } acp_sess;
 
 static acp_sess *sess(yc_thread *t) { return t->drv; }
@@ -129,10 +133,15 @@ static void on_permission(yc_thread *t, const char *id_json, yyjson_val *params)
             if (t->items[i].kind == IT_TOOL && t->items[i].tool_id && !strcmp(t->items[i].tool_id, tid)) { title = t->items[i].title; break; }
     }
     char *options = yyjson_val_write(yyjson_obj_get(params, "options"), 0, NULL);
-    char *detail = yc_jwrite(yyjson_obj_get(tc, "rawInput"));
+    char *input = yc_jwrite(yyjson_obj_get(tc, "rawInput"));
+    /* batch 15 AM4: why it came to the person (agy's own review escalated it): the card's reason, the input after it */
+    char *why = yc_acp_review_text(yc_acp_meta(AM_REVIEW, AMW_PERMISSION, params));
+    char *detail = why ? yc_printf("%s\n\n%s", why, input ? input : "") : input;
     yc_ev_permission(t, title, detail, options, id_json);
     free(options);
-    free(detail);
+    if (detail != input) free(detail);
+    free(input);
+    free(why);
 }
 
 /* text, then each file: an image block when the agent takes images, else a resource link */
@@ -163,7 +172,15 @@ static void add_files(acp_sess *s, yyjson_mut_doc *d, yyjson_mut_val *arr, const
     }
 }
 
+static int64_t prompt_request(yc_thread *t, const char *text, const yc_files *files);
+
 static void send_prompt(yc_thread *t, const char *text, const yc_files *files) {
+    sess(t)->prompt_id = prompt_request(t, text, files);
+    yc_ev_turn_started(t);
+}
+
+/* a session/prompt with text and files; its id */
+static int64_t prompt_request(yc_thread *t, const char *text, const yc_files *files) {
     acp_sess *s = sess(t);
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *p = yyjson_mut_obj(d);
@@ -179,8 +196,7 @@ static void send_prompt(yc_thread *t, const char *text, const yc_files *files) {
     if (files && files->labels) { add_files(s, d, arr, files); yyjson_mut_arr_append(arr, blk); }   /* named pictures first, then the text */
     else { yyjson_mut_arr_append(arr, blk); add_files(s, d, arr, files); }
     yyjson_mut_obj_add_val(d, p, "prompt", arr);
-    s->prompt_id = yc_rpc_request(s->rpc, "session/prompt", d, p);
-    yc_ev_turn_started(t);
+    return yc_rpc_request(s->rpc, "session/prompt", d, p);
 }
 
 static void open_session(yc_thread *t) {
@@ -257,6 +273,7 @@ static void on_response(yc_thread *t, int64_t id, yyjson_val *msg) {
         s->can_resume = yyjson_obj_get(yyjson_obj_get(caps, "sessionCapabilities"), "resume") != NULL;
         s->images = yyjson_get_bool(yyjson_obj_get(yyjson_obj_get(caps, "promptCapabilities"), "image"));
         s->mcp_http = yyjson_get_bool(yyjson_obj_get(yyjson_obj_get(caps, "mcpCapabilities"), "http"));   /* F6 */
+        s->can_steer = yyjson_is_true(yc_acp_meta(AM_STEER, AMW_INIT, result));   /* batch 15 AM5 */
         yc_buf ab = { 0 };   /* G6: what it says to log in with, for when it refuses the session */
         size_t ai, an;
         yyjson_val *am;
@@ -316,8 +333,30 @@ static void on_response(yc_thread *t, int64_t id, yyjson_val *msg) {
             sp.cache_write = (int64_t)yyjson_get_num(yyjson_obj_get(u, "cachedWriteTokens"));
             if (sp.in >= 0 && sp.out >= 0 && sp.cache_read >= 0 && sp.cache_write >= 0) yc_ev_spent(t, &sp);
         }
+        /* AM5 (omp 19.4.8, checked 12-11): a prompt steered in ends the running request "cancelled" and carries the turn on:
+         * its request is the turn's from here. A stop meanwhile ends both "cancelled": the turn then ends with the second */
+        const char *stop = yc_jstr(result, "stopReason");
+        if (s->handover && !error && stop && !strcmp(stop, "cancelled")) {
+            s->prompt_id = s->handover;
+            s->handover = 0;
+            free(s->steer_text);
+            s->steer_text = NULL;
+            return;
+        }
         if (error) yc_ev_turn_ended(t, NULL, emsg ? emsg : YC_T("core-prompt-failed"));
-        else yc_ev_turn_ended(t, yc_jstr(result, "stopReason"), NULL);
+        else yc_ev_turn_ended(t, stop, NULL);
+        if (s->handover && t->drv == s) {   /* the turn ended as the message went in: a turn of its own (G11), unless the
+                                             * core sent its next queued message just now (that one is the turn then) */
+            if (!s->prompt_id) { s->prompt_id = s->handover; yc_ev_turn_unasked(t); }
+            s->handover = 0;
+            free(s->steer_text);
+            s->steer_text = NULL;
+        }
+    } else if (s->handover && id == s->handover) {   /* answered before it took the turn over: refused, queued */
+        s->handover = 0;
+        if (error && s->steer_text) yc_ev_steer_failed(t, s->steer_text);
+        free(s->steer_text);
+        s->steer_text = NULL;
     } else if (cfg_answered(s, id)) {   /* J59: each its own; refused, said (not asked again: apply_wanted took it) */
         if (error) yc_toast(emsg ? emsg : YC_T("core-setting-rejected"), 2);
         else take_config(t, result);
@@ -343,6 +382,7 @@ static void on_message(yc_rpc *r, yyjson_val *msg, void *u) {
 }
 
 static void free_sess(acp_sess *s) {
+    free(s->steer_text);
     free(s->auth);
     free(s->pending);
     yc_files_free(s->pending_files);
@@ -466,12 +506,26 @@ static void drv_shutdown(yc_thread *t) {
     free_sess(s);
 }
 
+/* batch 15 AM5: a prompt into the running turn, for an agent that said it takes one (AM_STEER); none other: the core queues it */
+static bool drv_steer(yc_thread *t, const char *text, const yc_files *files) {
+    acp_sess *s = sess(t);
+    if (!s || !s->can_steer || s->phase != PH_READY || !s->prompt_id || s->handover) return false;
+    s->handover = prompt_request(t, text, files);
+    yc_replace(&s->steer_text, text);
+    return s->handover != 0;
+}
+
+bool yc_acp_can_steer(const yc_thread *t) {
+    const acp_sess *s = t && t->driver == &YC_DRIVER_ACP ? t->drv : NULL;
+    return s && s->can_steer;
+}
+
 /* ACP v1 has no stable way to rewind a conversation */
 static bool drv_can_rollback(yc_thread *t) { return false; }
 static int drv_rollback(yc_thread *t, int keep) { (void)t; (void)keep; return YC_ROLLBACK_FAILED; }
 
 const yc_driver YC_DRIVER_ACP = {
-    "acp", drv_prompt, drv_cancel, drv_answer, drv_set_config, drv_shutdown, drv_can_rollback, drv_rollback,
+    "acp", drv_prompt, drv_cancel, drv_answer, drv_set_config, drv_shutdown, drv_can_rollback, drv_rollback, drv_steer, NULL, NULL,
 };
 
 /* J12: whether this thread's ACP agent takes ycode's MCP service over HTTP (F6); not known before its session: yes */

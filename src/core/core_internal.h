@@ -22,6 +22,7 @@
  *     login.c         the CLIs' logins driven from the window (claude auth, codex app-server's account methods)
  *     acp.c           JSON-RPC over a child's stdio (jsonl.c frames the lines)
  *     drv_acp.c       driver: Agent Client Protocol v1
+ *     acp_meta.c      what ACP agents put in _meta, by meaning: a table of each agent's paths (pure)
  *     drv_claude.c    driver: Claude Code stream-json control protocol
  *     drv_codex.c     driver: codex app-server
  *     drv_pi.c        driver: pi's RPC mode (pi --mode rpc)
@@ -157,6 +158,8 @@ typedef struct yc_thread {
     char *title, *agent, *session, *branch, *worktree;
     int status;
     int seen_turn;                         /* batch 14 D1: the last turn the person saw the end of (CMD_THREAD_SEEN) */
+    bool auto_approve;                     /* batch 15 AA3: YCode answers its requests "allow once" (threads.auto_approve) */
+    int auto_approved;                     /* AA7: how many it answered so (since loaded; EV_SUMMARY's YC_SUMMARY_AUTO_SHIFT) */
     yc_item *items;
     int nitems, cap, next_seq;
     int text_seq, thought_seq, plan_seq;   /* the open streaming items of the current turn, -1 none */
@@ -781,7 +784,8 @@ bool yc_thread_named(const yc_thread *t, const char *who);
 bool yc_permission_named(yc_thread *t, yc_item *it);
 void yc_thread_named_started(yc_thread *t, const char *who);   /* J12: start_thread with a named role */
 void yc_named_turn_ended(yc_thread *t);          /* J12: the named not sent: said, with "send it directly" */
-bool yc_acp_takes_mcp(const yc_thread *t);       /* drv_acp.c (J12) */   /* J11: answered here (a named role's start); true when it was */   /* J10: the person named it in their last message */
+bool yc_acp_takes_mcp(const yc_thread *t);       /* drv_acp.c (J12) */
+bool yc_acp_can_steer(const yc_thread *t);      /* drv_acp.c (batch 15 AM5): its session said it takes a prompt while a turn runs */   /* J11: answered here (a named role's start); true when it was */   /* J10: the person named it in their last message */
 void yc_ev_spent(yc_thread *t, const yc_spent *s);   /* a driver: what a turn (or a part of it) spent, added to the thread's */
 
 /* J60: a message one thread sends another (a report, a task, more work), for its card: drawn from these, apart from the text

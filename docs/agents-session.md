@@ -4,7 +4,7 @@
 
 ## 排队和插话
 
-- **运行中的会话**（`research/ycode-竞品差距与借鉴.html` 第 4 节，2026-11-27）：agent 运行时发的消息默认排到这一轮之后（`PREF_FOLLOWUP`，⌘↵ 用另一种；CUI 的 `cui_composer_opts.send_while_busy` 和 `CUI_COMPOSER_ALT`），也可以插进正在进行的这一轮（`CMD_PROMPT` 的 i1 为 1；驱动的 `steer`：Claude 在这一轮进行中再写一条 user 消息，实测会被这一轮读到；Codex 用 `turn/steer`，带 `expectedTurnId`，这一轮已结束时返回错误，`yc_ev_steer_failed` 改为排到队首；ACP 不能，照样排队；“/”命令不插话）。插进去的是条目种类 `IT_STEER`（不算新的一轮）。队列在 core（每线程最多 `YC_QUEUE` 条，存在 threads 行的 `queue` 列），`EV_QUEUE` 发给 UI，对话末尾画成带编辑 / 删除 / 立即发送的气泡；一轮正常结束自动发下一条，停止或出错后暂停，按“继续”（`CMD_QUEUE` 的 `YC_QUEUE_RESUME`）。重启后：2026-12-05 起（J50、J56）只在“人停过、出错过”（`threads.queue_held`）或这一轮被中断时还暂停，其余的在环境就绪后照常发（以前一律暂停）。
+- **运行中的会话**（`research/ycode-竞品差距与借鉴.html` 第 4 节，2026-11-27）：agent 运行时发的消息默认排到这一轮之后（`PREF_FOLLOWUP`，⌘↵ 用另一种；CUI 的 `cui_composer_opts.send_while_busy` 和 `CUI_COMPOSER_ALT`），也可以插进正在进行的这一轮（`CMD_PROMPT` 的 i1 为 1；驱动的 `steer`：Claude 在这一轮进行中再写一条 user 消息，实测会被这一轮读到；Codex 用 `turn/steer`，带 `expectedTurnId`，这一轮已结束时返回错误，`yc_ev_steer_failed` 改为排到队首；ACP 的 agent 在 `initialize` 声明了插话（omp 的 `_meta.steering.supported`，第 15 批第 4 步）时一轮进行中直接发 `session/prompt`，没声明的照样排队；“/”命令不插话）。插进去的是条目种类 `IT_STEER`（不算新的一轮）。队列在 core（每线程最多 `YC_QUEUE` 条，存在 threads 行的 `queue` 列），`EV_QUEUE` 发给 UI，对话末尾画成带编辑 / 删除 / 立即发送的气泡；一轮正常结束自动发下一条，停止或出错后暂停，按“继续”（`CMD_QUEUE` 的 `YC_QUEUE_RESUME`）。重启后：2026-12-05 起（J50、J56）只在“人停过、出错过”（`threads.queue_held`）或这一轮被中断时还暂停，其余的在环境就绪后照常发（以前一律暂停）。
 
 - **发送前翻译**（2026-12-10，`docs/chat-review.md` 的“发送前翻译”）：`cmd_prompt` 先记下消息（条目、turn、`TH_STARTING`），要翻的话等翻完（`agent/sendtr.c`）才 `prompt_send` → `turn_go`；插话也先翻再插。翻译失败的消息还没发出去时，新消息进队列并暂停，失败的那条重试或发原文后队列才继续。
 
@@ -42,6 +42,16 @@
 - **到时**：选它的“拒绝一次”（没有就“总是拒绝”，都没有就取消）照常答复（`cmd_permission`），原因告诉 agent：Claude 放在 deny 的 `message` 里（`yc_answer_reason`）；Codex 和 ACP 的拒绝不能带话，在这一轮里插一句（Codex 能插话，ACP 排到这一轮之后）。对话里加一条说明（`core-unattended-refused`），是自动化的运行就记进运行记录的备注（`yc_autos_note`）。
 - **自测 UNATTENDED**（第 8 组，`YCODE_UNATTENDED_SECS=3`）：mock Claude 开的子会话和人自己的会话都在等审批；子会话的到时被拒、有说明、接着做完、主会话收到报告；人自己的那个还在等。
 - 没核：Claude 的拒绝原因只改了 deny 里那句话的内容，没有用真实 Claude 跑（要让真实的子会话卡在审批上）。
+
+## 会话的“YCode 代为同意”（第 15 批第 1、2 步，2026-12-11）
+
+设计在 `docs/design/agent/auto-approve.md`（AA1–AA9）。一个会话自己的开关：开着时 agent 来要权限，ycode 按“允许一次”替人答，卡片上写“YCode 代为同意”（`core-session-approved`）。它不是 agent 的权限模式。
+
+- **存哪**：threads 的 `auto_approve` 列（schema 35，`yc_store_set_auto`），`yc_thread.auto_approve`；没放进 `want_config`。改动是 `CMD_SET_CONFIG` 的保留 id `_auto`（`YC_AUTO_OPTION`，s2 是 "1" / "0"），core 在调驱动之前拦下（`core.c` 的 `set_auto`），从不交给 agent；草稿的选项（`CMD_NEW_THREAD` 的 s4）里的 `_auto` 由 `take_auto` 取出并删掉，在角色之后判断（角色的模式上限低于“全部放行”时不开，toast `core-role-mode-ceiling`）。每个新会话默认关，不进选择记忆。`start_thread` 派出去的会话（`yc_new_thread` 带 origin）照抄发起者的开关。
+- **代答**：`yc_permission_auto` 的条件从“bot 自动模式的运行链”放宽为“运行链或会话的开关”：只选 `allow_once`；**问人的问题（表单，`YC_QUESTIONS_KEY`）一律不代答**（以前 bot 的自动模式会选表单单选题的第一项：表单的选项也标成 `allow_once`，这次一起改了）；“仍要问的”在运行链里用 bot 自己的列表，会话开关用设置 `agents.stillAsk`（逗号或换行隔开，最多读 `YC_STILL_ASK_LINES` 行，在标题和请求文字里不分大小写找）。打开的那一刻，正在等的请求（最多 64 个）立即过一遍。计数 `auto_approved` 在内存里。
+- **给 UI**：`EV_SUMMARY` 的 base：`YC_SUMMARY_AUTO` 是开关，`YC_SUMMARY_AUTO_SHIFT` 起是代答次数（最多 `YC_SUMMARY_AUTO_MAX`），`ui_thread.auto_approve` / `auto_count`。草稿的开关只在 UI（`ui_thread.auto_approve`），`model_draft_choices` 发出时写成 `"_auto": "1"`。
+- **界面**（`composer.c`，只给 ACP 的 agent：Claude、Codex 有自己的全部放行模式，pi 不问权限）：模式块的菜单在 agent 的模式下面隔一条线，一项“YCode 代为同意”（打勾），开着时模式块写“Ask · YCode”（中文“· 代答”），悬停提示写代答了几次；没有模式块的 agent 单独一个选择块，菜单里是同一项。**等审批时输入框被审批卡片占着**，所以卡片的 ▾ 里也有“以后由 YCode 代为同意”（`chat.c` 的 `ask_card`）。打开前确认一次（`ui_auto_dialog`，`kit_dialog`），可以勾“不再提醒”（`agents.autoApproveTold`，`PREF_AUTO_TOLD`，没有设置行）；关掉不确认。设置的“协作”一组有“仍然问我的”（`PREF_TEXT_STILL_ASK`，一行文字）。
+- **自测** SESSIONAUTO（mock ACP，900×700）：草稿带 `_auto` 建的会话，写文件被代答、卡片写着、次数 1、mock 没收到 `_auto`；另一个会话等审批时从卡片的 ▾ 打开、确认后立即代答；“仍然问我的”写了 `mock-output` 后照样问；mock Claude 的会话不提供。截图 `session-auto-confirm`、`session-auto-menu`。
 
 ## 停止和强制停止
 

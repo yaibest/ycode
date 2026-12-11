@@ -169,4 +169,9 @@ void test_tooldetail(void) {
     m = yc_detail_merge(NULL, "{\"v\":1}");
     CHECK(m && !strcmp(m, "{\"v\":1}"));
     free(m);
+    /* agy 1.5.28's command: CommandLine, its words in toolSummary; the tool's name its own field (acp_meta.c) */
+    in = parse("{\"toolCallId\":\"c\",\"name\":\"run_command\",\"kind\":\"execute\",\"rawInput\":{\"CommandLine\":\"echo hi\",\"toolSummary\":\"Say hi\"}}");
+    d = made(yc_detail_acp(root(in), "/w"));
+    CHECK(d && !strcmp(path_str(d, "/cmd/line"), "echo hi") && !strcmp(path_str(d, "/about"), "Say hi") && !strcmp(path_str(d, "/tool"), "run_command"));
+    yyjson_doc_free(d); yyjson_doc_free(in);
 }

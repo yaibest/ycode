@@ -1039,6 +1039,9 @@ static void check_stops(void) {
     }
 }
 
+static void set_auto(yc_thread *t, bool on);   /* batch 15 AA: below, with yc_permission_auto */
+static void take_auto(yc_thread *t);
+
 /* A thread, made when its first message is sent (a draft until then is the UI's): it is made, then the
  * message goes as a prompt would. With no message (the self tests), only made. */
 /* name_from: the message its worktree's branch is named from (NULL: prompt) */
@@ -1071,6 +1074,7 @@ static yc_thread *cmd_new_thread(int64_t project_id, const char *agent, bool wor
     if (choices && *choices == '{' && strlen(choices) < 4096) t->want_config = role ? yc_role_want(role, choices) : yc_strdup(choices);   /* the draft's choices */
     if (!role && bot_role && yc_role_name(bot_role)) role = yc_strdup(bot_role);
     if (role) { t->role = role; yc_store_set_role(t->id, role); }
+    take_auto(t);   /* batch 15 AA3: the draft's switch (after the role: its ceiling) */
     bool bot_home = false;   /* the bot page's draft: its main conversation when it has none */
     if (choices && *choices == '{') {
         yyjson_doc *cd = yyjson_read(choices, strlen(choices), 0);
@@ -1148,6 +1152,7 @@ yc_thread *yc_new_thread(int64_t project, const char *agent, bool worktree, cons
     t->origin = origin;
     yc_store_set_origin(t->id, origin);
     yc_thread *o = origin > 0 ? yc_thread_get(origin) : NULL;   /* sent out from a bot's home: in its page's activity */
+    if (o && o->auto_approve && !t->auto_approve) set_auto(t, true);   /* AA6: what it starts is answered for as it is */
     if (o && yc_bot_of_project(o->project)) yc_bot_activity_changed(yc_bot_of_project(o->project));
     msg_from = YC_FROM_AGENT;   /* (an agent's start_thread: not the person's words) */
     char *arr = NULL;
@@ -2076,6 +2081,7 @@ static void handle(yc_msg *m) {
     case CMD_CANCEL: if (t) cmd_cancel(t); break;
     case CMD_PERMISSION: if (t) cmd_permission(t, m->seq, m->s1); break;
     case CMD_SET_CONFIG:
+        if (t && m->s1 && !strcmp(m->s1, YC_AUTO_OPTION)) { set_auto(t, m->s2 && !strcmp(m->s2, "1")); break; }   /* batch 15 AA: YCode's, never the agent's */
         if (t && !yc_role_mode_allowed(t, m->s1, m->s2)) { yc_toast(YC_T("core-role-mode-ceiling"), 2); yc_emit_thread(t); break; }   /* batch 8 J1 */
         if (t && t->agent_next) { agent_next_put(t, m->s1, m->s2); break; }   /* a switch chosen: the next agent's choice, its start takes it */
         if (t) yc_prefs_pending(t, m->s1, m->s2);   /* the person's: kept once its agent takes it */
@@ -2292,12 +2298,36 @@ static bool unattended(const yc_thread *t) {
 
 void yc_queue_hold(yc_thread *t) { if (!t->queue_held) { t->queue_held = true; queue_emit(t); } }
 
-/* J51: a request in an unattended run whose bot (or automation) has auto mode on, within its cap: allowed once, by ycode,
- * said on its card; not one on the bot's "still ask" list, not a question (no "allow" to choose) */
+/* batch 15 AA4: the person's own list of what YCode still asks about when it answers for a thread ("agents.stillAsk", a
+ * comma or a new line between, matched without case in the request's title and text); at most YC_STILL_ASK_LINES lines are read, the rest
+ * left out (it helps with the usual ways, it stops nothing written on purpose) */
+#define YC_STILL_ASK_LINES 32
+#define YC_STILL_ASK_BYTES (YC_STILL_ASK_LINES * 201)
+static bool still_ask_listed(const char *words) {
+    char list[YC_STILL_ASK_BYTES];
+    if (!words || !yc_setting_str("agents.stillAsk", list, sizeof list)) return false;
+    int lines = 0;
+    for (char *line = list; line && *line && lines < YC_STILL_ASK_LINES; lines++) {
+        char *end = strpbrk(line, ",\n");   /* (the settings row is one line: commas between) */
+        if (end) *end = 0;
+        while (*line == ' ' || *line == '\t') line++;
+        size_t n = strlen(line);
+        while (n && (line[n - 1] == ' ' || line[n - 1] == '\t' || line[n - 1] == '\r')) line[--n] = 0;
+        for (const char *p = words; n && *p; p++) if (!strncasecmp(p, line, n)) return true;
+        line = end ? end + 1 : NULL;
+    }
+    return false;
+}
+
+/* A request YCode answers itself, "allow once", said on its card: J51's (an unattended run whose bot or automation has auto
+ * mode on, within its cap) or batch 15's (the thread's own switch, AA). Not one on the "still ask" list (the bot's, else the
+ * person's), not a question (its options are answers, not an "allow": the person answers those) */
 bool yc_permission_auto(yc_thread *t, yc_item *it) {
     bool on = false;
     int64_t bot = yc_autos_chain_bot(t, &on);
-    if (!bot || !on || !it->token) return false;
+    bool chain = bot && on;
+    if ((!chain && !t->auto_approve) || !it->token) return false;
+    if (it->text.len > 3 && !strncmp(it->text.p, "{\"" YC_QUESTIONS_KEY "\"", strlen(YC_QUESTIONS_KEY) + 3)) return false;
     const char *opt = NULL;
     yyjson_doc *d = it->input ? yyjson_read(it->input, strlen(it->input), 0) : NULL;
     size_t i, n;
@@ -2307,16 +2337,49 @@ bool yc_permission_auto(yc_thread *t, yc_item *it) {
     yyjson_doc_free(d);
     if (!option) return false;
     char *words = yc_printf("%s %.*s", it->title ? it->title : "", (int)(it->text.p ? yc_utf8_cut(it->text.p, it->text.len, 4096) : 0), it->text.p ? it->text.p : "");
-    bool ask = yc_bot_still_ask(bot, words);
+    bool ask = chain ? yc_bot_still_ask(bot, words) : still_ask_listed(words);
     free(words);
     if (ask) { free(option); return false; }
     int seq = it->seq;
     cmd_permission(t, seq, option);
     free(option);
     yc_item *x = yc_item_get(t, seq);
-    if (x) { yc_replace(&x->output, YC_T("core-auto-approved")); yc_item_emit(t, x); yc_item_save(t, x); }
-    yc_autos_approved(t);
+    if (x) { yc_replace(&x->output, chain ? YC_T("core-auto-approved") : YC_T("core-session-approved")); yc_item_emit(t, x); yc_item_save(t, x); }
+    if (chain) yc_autos_approved(t);
+    else { t->auto_approved++; yc_emit_summary(t); }   /* AA7: counted, the composer's tip says it */
     return true;
+}
+
+/* AA4: a role whose mode has a ceiling below "anything" is not answered for (its ceiling is the person's) */
+static bool auto_allowed(const yc_thread *t) { return yc_role_mode_allowed(t, "mode", "bypassPermissions"); }
+
+/* AA3, AA5: the thread's switch; on, the requests waiting now are answered at once (the person means "go ahead") */
+static void set_auto(yc_thread *t, bool on) {
+    if (on && !auto_allowed(t)) { yc_toast(YC_T("core-role-mode-ceiling"), 2); yc_emit_summary(t); return; }
+    if (t->auto_approve != on) { t->auto_approve = on; if (t->id > 0) yc_store_set_auto(t->id, on); }
+    if (on) {
+        int seqs[64], n = 0;   /* (gathered first: an answer changes the items) */
+        for (int i = 0; i < t->nitems && n < 64; i++)
+            if (t->items[i].kind == IT_PERMISSION && !t->items[i].resolved && t->items[i].token) seqs[n++] = t->items[i].seq;
+        for (int k = 0; k < n; k++) { yc_item *it = yc_item_get(t, seqs[k]); if (it && !it->resolved && it->token) yc_permission_auto(t, it); }
+    }
+    yc_emit_summary(t);
+}
+
+/* AA3: a draft's choices' "_auto": taken out (never the agent's option), the thread's switch set */
+static void take_auto(yc_thread *t) {
+    if (!t->want_config || !strstr(t->want_config, "\"" YC_AUTO_OPTION "\"")) return;
+    yyjson_doc *d = yyjson_read(t->want_config, strlen(t->want_config), 0);
+    yyjson_mut_doc *md = d ? yyjson_doc_mut_copy(d, NULL) : NULL;
+    yyjson_doc_free(d);
+    yyjson_mut_val *root = md ? yyjson_mut_doc_get_root(md) : NULL;
+    if (!yyjson_mut_is_obj(root)) { yyjson_mut_doc_free(md); return; }
+    yyjson_mut_val *v = yyjson_mut_obj_remove_key(root, YC_AUTO_OPTION);
+    bool on = v && ((yyjson_mut_is_str(v) && !strcmp(yyjson_mut_get_str(v), "1")) || yyjson_mut_is_true(v));
+    free(t->want_config);
+    t->want_config = yyjson_mut_write(md, 0, NULL);
+    yyjson_mut_doc_free(md);
+    if (on) set_auto(t, true);
 }
 static double unattended_secs(void) {
     const char *e = getenv("YCODE_UNATTENDED_SECS");
@@ -2395,6 +2458,7 @@ static void load_thread(void *u, const yc_thread_row *r) {
     yc_thread *t = yc_thread_alloc(r->id, r->project);
     t->updated = r->updated;
     t->seen_turn = r->seen_turn;
+    t->auto_approve = r->auto_approve;
     t->title = yc_strdup(r->title ? r->title : "Thread");
     t->title[yc_utf8_trim(t->title, strlen(t->title))] = 0;   /* one cut inside a character before 2026-12-07 (saved again with the thread) */
     t->agent = yc_strdup(r->agent ? r->agent : "omp");

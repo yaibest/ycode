@@ -44,7 +44,8 @@ enum {
                           "@seq \t status \t started \t ended \t steps \t tokens \t what \t step" (Unix ms, ended 0 running; tokens 0
                           not known; what the row's title, step its last), at most YC_SUBAGENTS; NULL none. base: the threads it
                           drives, waiting (bits 0-15), running (16-31), all (32-47); bit YC_SUMMARY_UNSEEN (12-11) its last turn's
-                          end not looked at yet (CMD_THREAD_SEEN): with it idle, a thread to review, or stopped on an error not seen */
+                          end not looked at yet (CMD_THREAD_SEEN): with it idle, a thread to review, or stopped on an error not seen; bit
+                          YC_SUMMARY_AUTO (batch 15) YCode answers its requests, from YC_SUMMARY_AUTO_SHIFT how many it did */
     EV_ITEM,           /* thread, seq, i1 kind, i2 tool status, s1 text, s2 title, s3 input, s4 output, i3 resolved; ver the items' version
                           (the item's own from now on); base the output's whole length when s4 is cut (proto/items.h yc_out_cut), else 0.
                           RK_ITEMS: sent only while the UI subscribes to the thread's items */
@@ -518,6 +519,10 @@ enum { GIT_COMMIT_AMEND = 1, GIT_COMMIT_PUSH = 2 };   /* CMD_GIT_COMMIT i1 */
 enum { YC_SWITCH_PLAIN, YC_SWITCH_CREATE, YC_SWITCH_TRACK, YC_SWITCH_DETACH };   /* CMD_GIT_SWITCH i1 */
 
 #define YC_SUMMARY_UNSEEN (1ull << 48)   /* EV_SUMMARY's base */
+#define YC_SUMMARY_AUTO (1ull << 49)     /* EV_SUMMARY's base: YCode answers its requests (batch 15 AA) */
+#define YC_SUMMARY_AUTO_SHIFT 50         /* EV_SUMMARY's base from this bit: how many it answered so, at most YC_SUMMARY_AUTO_MAX */
+#define YC_SUMMARY_AUTO_MAX 0x3fff
+#define YC_AUTO_OPTION "_auto"           /* CMD_SET_CONFIG's s1 (and a draft's choices' key): the switch, s2 "1" or "0"; the core's, never the agent's */
 
 typedef struct yc_msg {
     int kind;

@@ -45,6 +45,7 @@ void unit_rmtree(const char *dir);
 
 void test_regex(void);
 void test_tooldetail(void);
+void test_acp_meta(void);
 void test_fonts(void);
 void test_theme(void);
 void test_synlang(void);

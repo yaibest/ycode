@@ -201,6 +201,8 @@ settings-started-at-once = Threads agents start, working at once
 settings-started-at-once-desc = At most this many agents work at a time when an agent started the thread; the others wait their turn. Your own messages never wait.
 settings-unattended-ask = Minutes a request waits where nobody is there
 settings-unattended-ask-desc = In a thread another agent drives, or one an automation runs, a request nobody answers in this many minutes is refused, and the agent is told to do it another way or say what it needs. Your own threads wait for you.
+settings-still-ask = Still ask about
+settings-still-ask-desc = When YCode answers a thread's requests for you, it still asks about these. Commas between them; a tool's name or words in the command, any case. It catches the usual ways of writing them, not one written to get past it.
 
 ## Providers (views/providerview.c)
 

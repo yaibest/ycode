@@ -1,5 +1,6 @@
 /* A tool call's detail, from each agent's own fields (tooldetail.h). */
 #include "core/agent/tooldetail.h"
+#include "core/agent/acp_meta.h"
 #include "base/util.h"
 #include "text/linediff.h"
 #include <stdint.h>
@@ -417,12 +418,13 @@ char *yc_detail_acp(yyjson_val *u, const char *cwd) {
     if (!yyjson_is_obj(u)) return NULL;
     const char *kind = str(u, "kind");
     yyjson_val *raw = yyjson_obj_get(u, "rawInput"), *content = yyjson_obj_get(u, "content");
-    yyjson_val *meta = yyjson_obj_get(yyjson_obj_get(u, "_meta"), "claudeCode");
+    const char *tool = yyjson_get_str(yc_acp_meta(AM_TOOL_NAME, AMW_UPDATE, u));   /* claude-agent-acp's _meta, agy's own field */
     det x;
-    det_init(&x, str(meta, "toolName"));
-    bool any = str(meta, "toolName") != NULL;
+    det_init(&x, tool);
+    bool any = tool != NULL;
     if (kind && !strcmp(kind, "execute") && yyjson_is_obj(raw)) {   /* the command: a string, or a program and its arguments */
         yyjson_val *cmd = yyjson_obj_get(raw, "command");
+        if (!cmd) cmd = yyjson_obj_get(raw, "CommandLine");   /* agy 1.5.28's (with its words in toolSummary) */
         if (yyjson_is_str(cmd)) { add_str(&x, cmd_obj(&x), "line", yyjson_get_str(cmd), YC_DETAIL_LINE_MAX); any = true; }
         else if (yyjson_is_arr(cmd)) {
             yc_buf b = { 0 };
@@ -432,7 +434,7 @@ char *yc_detail_acp(yyjson_val *u, const char *cwd) {
             if (b.len) { add_str(&x, cmd_obj(&x), "line", b.p, YC_DETAIL_LINE_MAX); any = true; }
             yc_buf_free(&b);
         }
-        add_str(&x, x.root, "about", str(raw, "description"), 300);
+        add_str(&x, x.root, "about", str(raw, "description") ? str(raw, "description") : str(raw, "toolSummary"), 300);
         if (str(raw, "cwd")) add_str(&x, cmd_obj(&x), "cwd", str(raw, "cwd"), 1024);
     }
     size_t i, n;

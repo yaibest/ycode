@@ -501,7 +501,14 @@ static bool thread_row(cui_ctx *ui, ui_thread *t, int group, time_t now) {
         if (r.hovered && two && (t->ask_title || t->ask_detail)) {   /* the whole request */
             char tip[YC_ASK_DETAIL + 300];
             const char *detail = ui_ask_is_form(t) ? NULL : t->ask_detail;   /* questions: the first one's text (the title) */
-            yc_snprintf(tip, sizeof tip, "%s%s%s", t->ask_title ? yc_tr_core_rot(t->ask_title) : "", detail ? "\n" : "", detail ? detail : "");
+            char said[512];   /* its first paragraph the core's words (agy's review, batch 15): in the interface's language */
+            if (detail && detail[0] == '\x01') {
+                const char *gap = strstr(detail, "\n\n");
+                yc_snprintf(said, sizeof said, "%.*s", (int)(gap ? (size_t)(gap - detail) : strlen(detail)), detail);
+                yc_snprintf(said, sizeof said, "%s", yc_tr_core_rot(said));
+                yc_snprintf(tip, sizeof tip, "%s\n%s%s", t->ask_title ? yc_tr_core_rot(t->ask_title) : "", said, gap ? gap : "");
+            } else
+                yc_snprintf(tip, sizeof tip, "%s%s%s", t->ask_title ? yc_tr_core_rot(t->ask_title) : "", detail ? "\n" : "", detail ? detail : "");
             kit_tooltip(ui, tip, UI_K_NONE);
         }
         kit_context_menu(ui, "thread-menu") { thread_menu(ui, t); }

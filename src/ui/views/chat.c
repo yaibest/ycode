@@ -857,6 +857,7 @@ static void ask_view_of(const ui_thread *t, ask_view *v) {
         const char *gap = strstr(detail, "\n\n");
         size_t rn = gap ? (size_t)(gap - detail) : strlen(detail);
         yc_snprintf(v->reason, sizeof v->reason, "%.*s", (int)(rn < sizeof v->reason - 1 ? rn : sizeof v->reason - 1), detail);
+        if (v->reason[0] == '\x01') yc_snprintf(v->reason, sizeof v->reason, "%s", yc_tr_core_rot(v->reason));   /* the core's words (agy's review, batch 15) */
         if (gap && (gap[2] == '{' || gap[2] == '[')) json = gap + 2;
     }
     const char *obj = title_object(title);
@@ -1307,9 +1308,14 @@ static void ask_card(cui_ctx *ui, ui_thread *t, bool focused) {
         cui_row(ui, .width = CUI_FILL, .gap = 8, .justify = CUI_JUSTIFY_END, .align = CUI_ALIGN_CENTER) {
             if (reject >= 0 && wbutton_keys(ui, "ask-reject", o[reject].name, "Esc", false)) chosen = o[reject].id;
             if (allow >= 0 && wbutton_keys(ui, "ask-allow", o[allow].name, "\xe2\x86\xb5", true)) chosen = o[allow].id;
-            if (n > (allow >= 0) + (reject >= 0))
-                kit_dropdown(ui, "ask-more", .icon = CUI_ICON_CHEVRON_DOWN, .tip = TR(threads_more_options), .placement = CUI_PLACE_TOP_END, .width = 220) {
+            bool offer_auto = !t->auto_approve && ui_auto_offered(t);   /* batch 15 AA: the composer (its mode menu) is not here now */
+            if (n > (allow >= 0) + (reject >= 0) || offer_auto)
+                kit_dropdown(ui, "ask-more", .icon = CUI_ICON_CHEVRON_DOWN, .tip = TR(threads_more_options), .placement = CUI_PLACE_TOP_END, .width = 240) {
                     for (int k = 0; k < n; k++) if (k != allow && k != reject && kit_menu_item(ui, o[k].name)) chosen = o[k].id;
+                    if (offer_auto) {
+                        if (n > (allow >= 0) + (reject >= 0)) kit_menu_separator(ui);
+                        if (kit_menu_item(ui, TR(composer_auto_from_now))) ui_auto_click(t);   /* on (confirmed): this one answered too */
+                    }
                 }
         }
     }

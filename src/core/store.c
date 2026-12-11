@@ -16,7 +16,7 @@ static int newer;       /* yc_store_newer: the schema of a database a newer buil
 
 /* the schema migrate() brings a database to. A database of a higher one comes from a newer build (an update undone,
  * or an older copy started): it is not opened at all, as a write by this build could break what the newer one keeps */
-#define STORE_VERSION 34
+#define STORE_VERSION 35
 #define STORE_BACKUPS 2              /* copies kept from before a migration (backup/state-v<N>.sqlite); the oldest goes */
 #define STORE_BACKUP_MAX (1LL << 30) /* a database bigger than this is migrated without a copy (the time, the disk) */
 
@@ -377,8 +377,14 @@ static void migrate(void) {
         " at INTEGER NOT NULL, PRIMARY KEY(thread_id, seq, lang))",
         "PRAGMA user_version = 34",
     };
-    if (user_version() < 34) migrate_to(34, to34, sizeof to34 / sizeof to34[0]);
-    assert(STORE_VERSION == 34 && "store.c: STORE_VERSION is the last step's");
+    if (user_version() < 34 && !migrate_to(34, to34, sizeof to34 / sizeof to34[0])) return;
+    /* 35 (batch 15 AA3): YCode answers this thread's permission requests itself ("allow once"), switched on per thread */
+    static const char *const to35[] = {
+        "ALTER TABLE threads ADD COLUMN auto_approve INTEGER NOT NULL DEFAULT 0",
+        "PRAGMA user_version = 35",
+    };
+    if (user_version() < 35) migrate_to(35, to35, sizeof to35 / sizeof to35[0]);
+    assert(STORE_VERSION == 35 && "store.c: STORE_VERSION is the last step's");
 }
 
 /* C7: a deleted thread's items, YC_PURGE_ROWS at a time (a small write on the loop), then the thread itself (its
@@ -949,7 +955,7 @@ void yc_store_load_project(int64_t project, const yc_store_load_cb *cb, void *u)
     }
     sqlite3_finalize(st);
     st = prep("SELECT id, project_id, title, agent_id, session_id, branch, worktree, updated, turns, items, last_seq, review, usage, parent, parent_seq, queue, pinned, archived, snooze_until, handoff, handoff_from, parked, want_config, worktree_id, refs_ns, agent_next, origin, resume_at, limit_until, limit_item, (SELECT base_oid FROM worktrees WHERE worktrees.id = threads.worktree_id),"
-              " (SELECT state FROM worktrees WHERE worktrees.id = threads.worktree_id), role, driven, config_now, turn_open, queue_held, report_quiet, driven_turns, cap_wait, spent, taken, seen_turn FROM threads WHERE deleted = 0"
+              " (SELECT state FROM worktrees WHERE worktrees.id = threads.worktree_id), role, driven, config_now, turn_open, queue_held, report_quiet, driven_turns, cap_wait, spent, taken, seen_turn, auto_approve FROM threads WHERE deleted = 0"
               " AND project_id IN (SELECT id FROM projects WHERE deleted = 0) AND (?1 = 0 OR project_id = ?1)"   /* (not a set-aside project's) */
               " ORDER BY updated DESC, id DESC");
     if (st) sqlite3_bind_int64(st, 1, project);
@@ -963,6 +969,7 @@ void yc_store_load_project(int64_t project, const yc_store_load_cb *cb, void *u)
                             sqlite3_column_int(st, 35), sqlite3_column_int(st, 36) != 0, sqlite3_column_int(st, 37) != 0, sqlite3_column_int(st, 38),
                             sqlite3_column_int(st, 39) != 0, col(st, 40), sqlite3_column_int(st, 41) };
         r.seen_turn = sqlite3_column_int(st, 42);
+        r.auto_approve = sqlite3_column_int(st, 43) != 0;
         cb->thread(u, &r);
     }
     sqlite3_finalize(st);
@@ -1072,6 +1079,12 @@ int64_t yc_store_add_project(const char *name, const char *path) {
 void yc_store_thread_seen(int64_t id, int turn) {
     sqlite3_stmt *st = prep_kept("UPDATE threads SET seen_turn = ? WHERE id = ?");
     sqlite3_bind_int(st, 1, turn); sqlite3_bind_int64(st, 2, id);
+    step_kept(st);
+}
+
+void yc_store_set_auto(int64_t id, bool on) {
+    sqlite3_stmt *st = prep_kept("UPDATE threads SET auto_approve = ? WHERE id = ?");
+    sqlite3_bind_int(st, 1, on ? 1 : 0); sqlite3_bind_int64(st, 2, id);
     step_kept(st);
 }
 

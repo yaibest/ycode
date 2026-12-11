@@ -50,6 +50,12 @@ USAGE = {"inputTokens": 100, "outputTokens": 20, "totalTokens": 150, "cachedRead
 def slow_cfg():   # J59: option requests answered late (the data folder has mock-acp-slowcfg)
     return bool(os.environ.get("YCODE_DATA_DIR")) and os.path.exists(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-acp-slowcfg"))
 
+def steer_on():   # batch 15 AM5: it says it takes a prompt while a turn runs (omp's _meta.steering), when the data folder has mock-acp-steer
+    return bool(os.environ.get("YCODE_DATA_DIR")) and os.path.exists(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-acp-steer"))
+
+RUNNING = {}   # a session's turn running: the request answered at its end (a prompt steered in takes it over, as omp 19.4.8 does)
+STEERED = {}   # a session's prompts steered in, said at the turn's end
+
 def order(what):   # J59: what came in which order, while mock-acp-slowcfg is there (mock-acp-order.txt)
     if slow_cfg():
         with open(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-acp-order.txt"), "a") as f: f.write(what + "\n")
@@ -153,14 +159,17 @@ def run_prompt(rid, sid, text):
         write = {"sessionUpdate": "tool_call", "toolCallId": tc, "title": ("run: " if "unmatched" in text else "Bash: ") + cmd, "kind": "execute",
                  "status": "pending", "rawInput": {"command": cmd}}
     update(sid, write)
-    if CONFIG[0]["currentValue"] == "auto":
+    if CONFIG[0]["currentValue"] == "auto" or ("steady" in text and steer_on()):   # (AM5's steer test: nobody answers there)
         allowed = True
     else:
-        res, err = request("session/request_permission", {"sessionId": sid,
+        ask = {"sessionId": sid,
             "toolCall": {"toolCallId": tc, "title": "Bash: " + write["title"][5:] if "unmatched" in text else write["title"]},
             "options": [{"optionId": "allow", "name": "Allow once", "kind": "allow_once"},
                         {"optionId": "always", "name": "Always allow", "kind": "allow_always"},
-                        {"optionId": "reject", "name": "Reject", "kind": "reject_once"}]})
+                        {"optionId": "reject", "name": "Reject", "kind": "reject_once"}]}
+        if "reviewed" in text:   # batch 15 AM4: agy 1.5.28's own review escalated it (its shape, 2026-12-11)
+            ask["_meta"] = {"antigravity": {"autoReview": {"decision": "escalated", "mode": "accept-edits", "trigger": {"type": "default_fallback"}}}}
+        res, err = request("session/request_permission", ask)
         outcome = (res or {}).get("outcome", {})
         if outcome.get("outcome") == "cancelled":
             update(sid, {"sessionUpdate": "tool_call_update", "toolCallId": tc, "status": "failed"})
@@ -192,13 +201,16 @@ def run_prompt(rid, sid, text):
     for c in chunks:
         if sid in cancelled:
             cancelled.discard(sid)
-            send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "cancelled"}}); return
+            STEERED.pop(sid, None)
+            send({"jsonrpc": "2.0", "id": RUNNING.pop(sid, rid), "result": {"stopReason": "cancelled"}}); return
         update(sid, {"sessionUpdate": "agent_message_chunk", "messageId": mid, "content": {"type": "text", "text": c}})
         time.sleep(delay)
+    for said in STEERED.pop(sid, []):   # AM5: what was steered in, answered in this same turn
+        update(sid, {"sessionUpdate": "agent_message_chunk", "messageId": mid, "content": {"type": "text", "text": "\n\nsteered: " + said}})
     plan[1]["status"] = "completed"
     update(sid, {"sessionUpdate": "plan", "entries": plan})
     update(sid, {"sessionUpdate": "usage_update", "used": 1234, "size": 100000, "cost": {"amount": 0.01, "currency": "USD"}})
-    send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
+    send({"jsonrpc": "2.0", "id": RUNNING.pop(sid, rid), "result": {"stopReason": "end_turn"}})
 
 for line in sys.stdin:
     line = line.strip()
@@ -212,7 +224,8 @@ for line in sys.stdin:
     if m == "initialize":
         send({"jsonrpc": "2.0", "id": rid, "result": {"protocolVersion": 1, "agentInfo": {"name": "mock", "version": "1"},
               "authMethods": [], "agentCapabilities": {"loadSession": False, "sessionCapabilities": {"resume": {}},
-                                                      "mcpCapabilities": {"http": True}}}})
+                                                      "mcpCapabilities": {"http": True}},
+              **({"_meta": {"steering": {"supported": True}}} if steer_on() else {})}})
     elif m in ("session/new", "session/resume"):
         sid = p.get("sessionId") or ("mock-" + uuid.uuid4().hex[:8])
         sessions[sid] = {"cwd": p.get("cwd", "."), "new": m == "session/new", "mcp": p.get("mcpServers") or []}
@@ -222,6 +235,8 @@ for line in sys.stdin:
             {"name": "plan", "description": "Write a plan first\nthen wait", "input": None},
             {"name": "compact", "description": "Summarize the conversation"}]})
     elif m == "session/set_config_option":
+        if str(p.get("configId", "")).startswith("_auto") and os.environ.get("YCODE_DATA_DIR"):   # batch 15 AA3: YCode's, never sent here
+            with open(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-acp-got-auto"), "a") as f: f.write("got\n")
         for c in CONFIG:
             if c["id"] == p.get("configId"): c["currentValue"] = p.get("value")
         order("set " + str(p.get("configId")))
@@ -239,7 +254,17 @@ for line in sys.stdin:
                 f.write(("new " if s0.get("new") else "resumed ") + str(p.get("sessionId")) + "\n" + text)
             with open(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-acp-blocks.txt"), "w", encoding="utf-8") as f:   # the blocks' order (pictures' labels)
                 f.write(",".join(b.get("type", "?") + (":" + b.get("text", "")[:16] if b.get("type") == "text" and b.get("text", "").startswith("[") else "") for b in p.get("prompt", [])))
-        threading.Thread(target=run_prompt, args=(rid, p["sessionId"], text), daemon=True).start()
+        sid = p["sessionId"]
+        if steer_on() and sid in RUNNING:   # AM5 (omp 19.4.8): the running request ends "cancelled", the new one carries the turn on
+            send({"jsonrpc": "2.0", "id": RUNNING[sid], "result": {"stopReason": "cancelled", "usage": {"inputTokens": 10, "outputTokens": 2}}})
+            RUNNING[sid] = rid
+            STEERED.setdefault(sid, []).append(text)
+            continue
+        RUNNING[sid] = rid
+        def run_one(rid=rid, sid=sid, text=text):
+            try: run_prompt(rid, sid, text)
+            finally: RUNNING.pop(sid, None); STEERED.pop(sid, None)   # (the early answers end it too)
+        threading.Thread(target=run_one, daemon=True).start()
     elif m == "session/cancel":
         cancelled.add(p.get("sessionId"))
     elif rid is not None:

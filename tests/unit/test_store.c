@@ -25,7 +25,8 @@ static void on_project(void *u, const yc_project_row *r) {
     projects_seen.n++;
 }
 static int seen_turn_of;
-static void on_thread_seen(void *u, const yc_thread_row *r) { (void)u; if (r->id == 4) seen_turn_of = r->seen_turn; }
+static int auto_of;
+static void on_thread_seen(void *u, const yc_thread_row *r) { (void)u; if (r->id == 4) { seen_turn_of = r->seen_turn; auto_of = r->auto_approve; } }
 static int64_t aside_project;
 static int aside_threads;   /* threads loaded of aside_project */
 static void on_thread_aside(void *u, const yc_thread_row *r) { (void)u; if (r->project == aside_project) aside_threads++; }
@@ -81,7 +82,7 @@ void test_store(void) {
               "ALTER TABLE threads DROP COLUMN role; ALTER TABLE threads DROP COLUMN driven; ALTER TABLE items DROP COLUMN detail; ALTER TABLE threads DROP COLUMN config_now;"   /* 21, 22, 26, 27 */
               "ALTER TABLE threads DROP COLUMN turn_open; ALTER TABLE threads DROP COLUMN queue_held; ALTER TABLE threads DROP COLUMN report_quiet;"
               "ALTER TABLE threads DROP COLUMN driven_turns; ALTER TABLE threads DROP COLUMN cap_wait; ALTER TABLE threads DROP COLUMN spent; ALTER TABLE threads DROP COLUMN taken;"   /* 28, 29, 31 */
-              "ALTER TABLE threads DROP COLUMN seen_turn; ALTER TABLE projects DROP COLUMN sort_order; ALTER TABLE projects DROP COLUMN icon;"   /* 32, 33 */
+              "ALTER TABLE threads DROP COLUMN seen_turn; ALTER TABLE threads DROP COLUMN auto_approve; ALTER TABLE projects DROP COLUMN sort_order; ALTER TABLE projects DROP COLUMN icon;"   /* 32, 33 */
               "PRAGMA user_version = 10;"
               "INSERT INTO projects(id, name, path) VALUES(1, 'p', '/p');"
               "INSERT INTO threads(id, project_id, title, branch, worktree, created) VALUES(1, 1, 'a', 'ycode/thread-1', '/w/one', 1),"
@@ -119,6 +120,12 @@ void test_store(void) {
         CHECK(projects_seen.n == 3 && projects_seen.id[0] == r2 && projects_seen.id[1] == 1 && projects_seen.id[2] == q);
         CHECK(projects_seen.order[0] == 1 && projects_seen.order[2] == 3 && !strcmp(projects_seen.icon[2], "-"));
         CHECK(seen_turn_of == 7);
+        CHECK(auto_of == 0);   /* batch 15 AA3 (schema 35): off for every thread migrated */
+        yc_store_set_auto(4, true);
+        auto_of = -1;
+        yc_store_load(&(yc_store_load_cb){ on_project, on_thread_seen }, NULL);
+        CHECK(auto_of == 1);
+        yc_store_set_auto(4, false);
         int64_t last = yc_store_add_project("s", "/s");   /* after the highest place */
         memset(&projects_seen, 0, sizeof projects_seen);
         yc_store_load(&(yc_store_load_cb){ on_project, on_thread_seen }, NULL);
