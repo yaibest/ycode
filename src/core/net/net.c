@@ -650,6 +650,8 @@ void yc_net_setup(uv_loop_t *loop) {
     fq_made = true;
 }
 
+uv_loop_t *yc_net_loop(void) { return N.loop; }
+
 void yc_net_env_ready(void) {
     N.env_ok = true;
     admit();

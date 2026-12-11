@@ -11,6 +11,7 @@
 - **只驱动用户本机已安装、用户自己登录过、未经修改的 agent CLI。** 应用不安装也不捆绑 Node；依赖 Node 的 agent 只在检测到本机有 Node 和对应 CLI 时启用。订阅登录只由 CLI 自己做，ycode 不碰 OAuth 凭据。
 - **第三方 API 的 key 由 ycode 保存**（数据目录的 `agents.json`，0600），启动 agent 时经环境变量交给它；不进命令行参数、数据库、日志和发给窗口的消息。
 - 多账号、多供应商是“档案”（照 t3code 的 ProviderInstance），不做协议代理。
+- **文本任务可以直连模型 API**（2026-12-12，`docs/design/agent/api-client.md`）：翻译、写提交信息这类一问一答的活，可以不起 CLI，直接请求档案或“仅直连”端点的 OpenAI Chat Completions / Anthropic Messages（只用 key，不借用 CLI 的订阅登录）；会话仍只由 CLI 驱动，“仅直连”的端点不是 agent。
 - **能力如实声明**：权限模式只暴露 agent 原生支持的；按用户设置自动应答审批可以，但不把它展示成一种“原生模式”。
 - **添加项目时确认工作区信任**；来自仓库的命令（运行配置）第一次运行前和改动后都要确认。
 - 界面上不使用 “Claude Code” 作为本产品的名字；不出现 Winc 的名字、图标和主题名。

@@ -101,7 +101,7 @@ endif()
 # core: the server side, on the core thread and its pool (never CUI)
 set(YC_CORE
     src/core/core.c src/core/clients.c src/core/state.c src/core/projsum.c src/core/store.c src/core/sched.c src/core/res.c src/core/settings.c
-    src/core/agent/agents.c src/core/agent/catalog.c src/core/agent/acp.c src/core/agent/jsonl.c src/core/agent/import.c src/core/agent/import_scan.c src/core/agent/handoff.c src/core/agent/roles.c src/core/agent/roles_json.c src/core/agent/skills.c src/core/agent/skillmd.c src/core/agent/skillinstall.c src/core/agent/skillsoff.c src/core/agent/accounts.c src/core/agent/providers.c src/core/agent/modellist.c src/core/agent/modelmeta.c src/core/agent/modelmeta_state.c src/core/agent/login.c src/core/agent/tooldetail.c src/core/agent/textjob.c src/core/agent/textparse.c src/core/agent/translate.c src/core/agent/sendtr.c
+    src/core/agent/agents.c src/core/agent/catalog.c src/core/agent/acp.c src/core/agent/jsonl.c src/core/agent/import.c src/core/agent/import_scan.c src/core/agent/handoff.c src/core/agent/roles.c src/core/agent/roles_json.c src/core/agent/skills.c src/core/agent/skillmd.c src/core/agent/skillinstall.c src/core/agent/skillsoff.c src/core/agent/accounts.c src/core/agent/providers.c src/core/agent/modellist.c src/core/agent/modelmeta.c src/core/agent/modelmeta_state.c src/core/agent/login.c src/core/agent/tooldetail.c src/core/agent/textjob.c src/core/agent/direct.c src/core/agent/textparse.c src/core/agent/translate.c src/core/agent/sendtr.c
     src/core/usage/uparse.c src/core/usage/udb.c src/core/usage/uindex.c src/core/usage/uquery.c src/core/usage/qparse.c src/core/usage/quota.c src/core/usage/qcli.c src/core/usage/qsign.c
     src/core/mcp/http.c src/core/mcp/mcp.c src/core/mcp/mcplib.c src/core/mcp/mcpstate.c src/core/mcp/mcptest.c src/core/mcp/mcpoauth.c
     src/core/agent/acp_meta.c src/core/agent/drv_acp.c src/core/agent/drv_claude.c src/core/agent/drv_codex.c src/core/agent/drv_pi.c
@@ -110,7 +110,8 @@ set(YC_CORE
     src/core/fs/files.c src/core/fs/watch.c src/core/fs/backup.c src/core/fs/themes.c src/core/fs/syntaxes.c src/core/fs/attach.c src/core/fs/search.c src/core/fs/format.c src/core/fs/formatters.c src/core/fs/checkers.c src/core/fs/refs.c src/core/fs/perms.c
     src/core/term/termhost.c src/core/term/runconfig.c
     src/core/update/manifest.c src/core/update/update.c
-    src/core/net/net.c src/core/net/sse.c src/core/net/ws.c)
+    src/core/net/net.c src/core/net/sse.c src/core/net/ws.c
+    src/core/llm/llm.c src/core/llm/llm_codec.c src/core/llm/llm_chat.c src/core/llm/llm_messages.c src/core/llm/llm_quirks.c)
 # ui: the client, on the UI thread
 # the tray's icon (packaging/icons/tray), 36 x 36 RGBA, as C arrays: the resident process's menu bar item (ui/tray/tray.c)
 foreach(icon template color)
@@ -242,7 +243,8 @@ else()
     set(YC_UNIT_OS src/os/env.c src/os/proc.c src/os/proc_posix.c src/os/pty_posix.c src/core/sched.c src/os/memzone.c src/os/memzone_posix.c)
 endif()
 # the network layer (test_net.c): the ways, the host, SSE
-list(APPEND YC_UNIT_OS src/os/http.c src/os/http_curl.c src/core/net/net.c src/core/net/sse.c src/core/net/ws.c)
+list(APPEND YC_UNIT_OS src/os/http.c src/os/http_curl.c src/core/net/net.c src/core/net/sse.c src/core/net/ws.c
+     src/core/llm/llm.c src/core/llm/llm_codec.c src/core/llm/llm_chat.c src/core/llm/llm_messages.c src/core/llm/llm_quirks.c)
 if(APPLE)
     list(APPEND YC_UNIT_OS src/os/http_mac.m src/os/wss_mac.m)
 elseif(WIN32)

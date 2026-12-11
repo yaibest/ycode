@@ -149,10 +149,11 @@ const char *yc_translate_pick(char **agent, char **model, char **effort) {
     if (!a) return want[0] ? YC_T("core-translate-agent-gone") : YC_T("core-translate-no-agent");
     yc_setting_str("translation.model", model_set, sizeof model_set);
     yc_setting_str("translation.effort", effort_set, sizeof effort_set);
-    bool chosen = want[0] && !strcmp(want, a->id);   /* (the model and level go with the agent they were chosen for) */
-    *agent = yc_strdup(a->id);
-    *model = chosen && model_set[0] ? yc_strdup(model_set) : yc_textjob_default_model(a);
-    *effort = chosen && effort_set[0] ? yc_strdup(effort_set) : yc_textjob_default_effort(a, *model);
+    bool direct = !strncmp(want, "api:", 4);   /* api-client.md AP8: an endpoint asked directly */
+    bool chosen = want[0] && (direct || !strcmp(want, a->id));   /* (the model and level go with the agent they were chosen for) */
+    *agent = yc_strdup(direct ? want : a->id);
+    *model = chosen && model_set[0] ? yc_strdup(model_set) : direct ? yc_textjob_direct_model(a) : yc_textjob_default_model(a);
+    *effort = direct ? NULL : chosen && effort_set[0] ? yc_strdup(effort_set) : yc_textjob_default_effort(a, *model);
     return NULL;
 }
 

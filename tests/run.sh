@@ -55,7 +55,7 @@ if [ -z "$bad" ]; then echo "ok    no rename() that would not replace a file on 
 else echo "FAIL  rename() used (yc_rename replaces on Windows too)"; head -5 <<<"$bad"; keep_out $LINENO; fail=1; fi
 # T2: every self-test option (YCODE_SELFTEST_<NAME> in selftest.c) is run here, by its whole name or as sock's <scenario>;
 # the ones only for looking by hand are listed with why
-manual="UPDATE SYNTAXES_MANY PIXEL SNAPONLY STARTFRAMES LAYOUTSHOTS MCP_REAL STICKY_Y REALDISPATCH REALBG REALBGAGENT REALPROBE REALG7 REALKEEP REALUSAGE REALMCPHTTP TERMDUMP REALPI REALREVIEW REALSTEER"   # REALPI: the real pi, REALREVIEW the real agy, REALSTEER the real omp (docs/testing.md); UPDATE: tools/test-update.sh runs it (a packaged app, group 28); SYNTAXES_MANY: SYNTAXES with 70 files, for a small window's shot of the list; TERMDUMP: TERMATTACH prints the terminal when it gives up (debugging); REALDISPATCH: real agents dispatch a named role, costs turns (docs/testing.md); STICKY_Y: the tree scrolled that far for STICKY's shot (a long list looked at by hand); MCP_REAL: a real agent, costs a turn; PIXEL: tests/pixel (Winc's shots); SNAPONLY: a copied data folder's restore, looked at; STARTFRAMES: the first frames' shots; LAYOUTSHOTS: tools/shot-diff.sh's pictures (batch 14: the layout refactor compared byte for byte)
+manual="DIRECTREAL UPDATE SYNTAXES_MANY PIXEL SNAPONLY STARTFRAMES LAYOUTSHOTS MCP_REAL STICKY_Y REALDISPATCH REALBG REALBGAGENT REALPROBE REALG7 REALKEEP REALUSAGE REALMCPHTTP TERMDUMP REALPI REALREVIEW REALSTEER"   # DIRECTREAL: a real endpoint asked directly (docs/testing.md); REALPI: the real pi, REALREVIEW the real agy, REALSTEER the real omp (docs/testing.md); UPDATE: tools/test-update.sh runs it (a packaged app, group 28); SYNTAXES_MANY: SYNTAXES with 70 files, for a small window's shot of the list; TERMDUMP: TERMATTACH prints the terminal when it gives up (debugging); REALDISPATCH: real agents dispatch a named role, costs turns (docs/testing.md); STICKY_Y: the tree scrolled that far for STICKY's shot (a long list looked at by hand); MCP_REAL: a real agent, costs a turn; PIXEL: tests/pixel (Winc's shots); SNAPONLY: a copied data folder's restore, looked at; STARTFRAMES: the first frames' shots; LAYOUTSHOTS: tools/shot-diff.sh's pictures (batch 14: the layout refactor compared byte for byte)
 unrun=""
 for n in $(grep -oE 'YCODE_SELFTEST_[A-Z0-9_]+' "$ROOT/src/ui/test/selftest.c" | sort -u | sed 's/^YCODE_SELFTEST_//'); do
     grep -qE "^[^#]*YCODE_SELFTEST_$n\b|^sock \"[^\"]*\" $n " "$0" || [[ " $manual " == *" $n "* ]] || unrun="$unrun $n"
@@ -2295,6 +2295,20 @@ kill "$net_pid" 2>/dev/null; wait "$net_pid" 2>/dev/null
 if grep -q "selftest: netimage off=1 shown=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    Markdown's pictures from the network: off by default, shown when on"
 else echo "FAIL  network pictures"; grep "selftest: netimage\|Sanitizer\|gave up" <<<"$out" | head -3; keep_out $LINENO; fail=1; fi
+# api-client.md: an endpoint asked directly only (tests/mock_net.py's Chat Completions): added in the provider dialog,
+# tested (works; one refused, its server's words kept), the reply translation and a commit message asked of it, no CLI
+fresh
+run "base for asking directly"
+rm -f "$WORK/net-ports"
+"$PY" -I "$ROOT/tests/mock_net.py" "$WORK/net-ports" & net_pid=$!
+for _ in $(seq 1 100); do [ -s "$WORK/net-ports" ] && break; sleep 0.1; done
+net_host=$("$PY" -I -c 'import json,sys; d=json.load(open(sys.argv[1])); h=d["host"]; print("http://%s:%d" % ("[::1]" if h == "::1" else h, d["http"]))' "$WORK/net-ports")
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_TEST_NET_HOST="$net_host" YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_DIRECT=1 "$BIN" 2>&1)
+kill "$net_pid" 2>/dev/null; wait "$net_pid" 2>/dev/null
+if grep -q "selftest: direct added=1 tested=1 refused=1 translated=1 written=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    asked directly: an endpoint added, tested, refused, translating, writing a commit message"
+else echo "FAIL  asked directly"; grep "selftest: direct\|Sanitizer\|gave up\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # U19: a picture previewed in the files panel, decoded by the core (shot image-preview)
 cp "$ROOT/tests/unit/data/images/t.png" "$WORK/proj/pic.png"
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \

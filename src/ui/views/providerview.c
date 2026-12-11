@@ -49,7 +49,9 @@ static struct {
     char provider[96];    /* whose API, saved with it: the preset's name, else what it had */
     char key_hint[96];
     char models_url[512];
-    int cli, preset, wire;   /* wire: 0 responses, 1 chat */
+    int cli, preset, wire;   /* cli: 0 Claude Code, 1 Codex, 2 asked directly only (api-client.md AP3); wire: 0 responses, 1 chat */
+    int api;              /* cli 2: 0 Chat Completions, 1 Anthropic's Messages */
+    bool lan;             /* allow_lan_http: http to a private network (network.md N5) */
     char name[96], url[512], key[512], query[96], add[160];
     model_row *rows;
     int nrows;
@@ -169,12 +171,15 @@ static int picked(void) {
     return n;
 }
 
+/* whether the URL asked for is an OpenAI-style one (Codex, or a direct one on Chat Completions) */
+static bool openai_side(void) { return P.cli == 1 || (P.cli == 2 && P.api == 0); }
+
 /* the preset's endpoint for the CLI chosen, into the URL; its name when the name is empty or another preset's */
 static void apply_preset(int k, bool name_too) {
     const preset *p = &PRESETS[k];
-    const char *url = P.cli ? p->openai : p->anthropic;
+    const char *url = openai_side() ? p->openai : p->anthropic;
     if (url) yc_snprintf(P.url, sizeof P.url, "%s", url);
-    if (P.cli) P.wire = p->chat_only;
+    if (P.cli == 1) P.wire = p->chat_only;
     bool was_preset = !P.name[0];
     for (int i = 1; i < NPRESETS && !was_preset; i++) was_preset = !strcmp(P.name, PRESETS[i].name);
     if (name_too && p->name && was_preset) yc_snprintf(P.name, sizeof P.name, "%s", p->name);
@@ -184,7 +189,8 @@ void ui_provider_open(const char *id) {
     memset(P.id, 0, sizeof P.id);
     P.base[0] = P.provider[0] = 0;
     P.key_hint[0] = P.models_url[0] = P.name[0] = P.url[0] = P.key[0] = P.query[0] = P.add[0] = P.status[0] = 0;
-    P.cli = P.preset = P.wire = P.tab = P.filter = 0;
+    P.cli = P.preset = P.wire = P.tab = P.filter = P.api = 0;
+    P.lan = false;
     P.seq = 0;
     quota_from(NULL);
     memset(P.cred_a, 0, sizeof P.cred_a);
@@ -194,20 +200,23 @@ void ui_provider_open(const char *id) {
     P.qresult[0] = 0;
     rows_clear();
     const ui_agent *a = id ? model_agent(id) : NULL;
+    for (int i = 0; id && !a && i < M.ndirect; i++) if (!strcmp(M.direct[i].id, id)) a = &M.direct[i];   /* (one asked directly only) */
     if (a) {   /* its fields as they are; the key stays in the core (left empty, it is kept) */
         yc_snprintf(P.id, sizeof P.id, "%s", a->id);
         yc_snprintf(P.name, sizeof P.name, "%s", a->name ? a->name : "");
         yc_snprintf(P.url, sizeof P.url, "%s", a->url ? a->url : "");
         yc_snprintf(P.key_hint, sizeof P.key_hint, "%s", a->key_hint ? a->key_hint : "");
         yc_snprintf(P.models_url, sizeof P.models_url, "%s", a->models_url ? a->models_url : "");
-        P.cli = a->base && !strcmp(a->base, CLIS[1]);
+        P.cli = a->api ? 2 : a->base && !strcmp(a->base, CLIS[1]);
+        P.api = a->api && !strcmp(a->api, "messages");
+        P.lan = a->allow_lan;
         if (a->base && strcmp(a->base, CLIS[0]) && strcmp(a->base, CLIS[1])) yc_snprintf(P.base, sizeof P.base, "%s", a->base);
         yc_snprintf(P.provider, sizeof P.provider, "%s", a->provider ? a->provider : "");
         P.wire = a->wire && !strcmp(a->wire, "chat");
         quota_from(a->quota);
         P.qcred_set = a->quota_cred_set;
         for (int k = 1; k < NPRESETS; k++) {
-            const char *u = P.cli ? PRESETS[k].openai : PRESETS[k].anthropic;
+            const char *u = openai_side() ? PRESETS[k].openai : PRESETS[k].anthropic;
             if (u && !strcmp(u, P.url)) P.preset = k;
         }
         rows_from_json(a->models, true);
@@ -248,10 +257,12 @@ static void save(void) {
     yyjson_mut_val *o = yyjson_mut_obj(d);
     if (P.id[0]) yyjson_mut_obj_add_strcpy(d, o, "id", P.id);
     yyjson_mut_obj_add_strcpy(d, o, "name", P.name);
-    yyjson_mut_obj_add_strcpy(d, o, "base", P.base[0] ? P.base : CLIS[P.cli]);
+    if (P.cli == 2) yyjson_mut_obj_add_str(d, o, "api", P.api ? "messages" : "chat");   /* AP3: no CLI, asked directly only */
+    else yyjson_mut_obj_add_strcpy(d, o, "base", P.base[0] ? P.base : CLIS[P.cli]);
     yyjson_mut_obj_add_strcpy(d, o, "url", P.url);
     if (P.key[0]) yyjson_mut_obj_add_strcpy(d, o, "key", P.key);
-    if (P.cli) yyjson_mut_obj_add_str(d, o, "wire", P.wire ? "chat" : "responses");
+    if (P.cli == 1) yyjson_mut_obj_add_str(d, o, "wire", P.wire ? "chat" : "responses");
+    if (P.lan) yyjson_mut_obj_add_bool(d, o, "allow_lan_http", true);
     if (P.models_url[0]) yyjson_mut_obj_add_strcpy(d, o, "models_url", P.models_url);
     const char *provider = P.preset ? PRESETS[P.preset].name : P.provider;
     if (provider && *provider) yyjson_mut_obj_add_strcpy(d, o, "provider", provider);
@@ -379,9 +390,15 @@ int ui_provider_test_quota_run(char *out, size_t cap) {
 static void connection_fields(cui_ctx *ui) {
     cui_column(ui, .width = CUI_FILL, .gap = 6) {
         label(ui, TR(provider_cli));
-        const char *clis[2] = { model_agent(CLIS[0]) ? model_agent(CLIS[0])->name : "Claude Code",
-                                model_agent(CLIS[1]) ? model_agent(CLIS[1])->name : "Codex" };
-        if (kit_segmented(ui, "provider-cli", clis, 2, &P.cli) && P.preset) apply_preset(P.preset, false);
+        const char *clis[3] = { model_agent(CLIS[0]) ? model_agent(CLIS[0])->name : "Claude Code",
+                                model_agent(CLIS[1]) ? model_agent(CLIS[1])->name : "Codex", TR(provider_direct_only) };
+        if (kit_segmented(ui, "provider-cli", clis, 3, &P.cli) && P.preset) apply_preset(P.preset, false);
+        if (P.cli == 2) kit_text(ui, TR(provider_direct_only_desc), .small = true, .tone = KIT_TONE_DIM);
+    }
+    if (P.cli == 2) cui_column(ui, .width = CUI_FILL, .gap = 6) {   /* which protocol it speaks */
+        label(ui, TR(provider_api));
+        const char *apis[2] = { "Chat Completions", "Anthropic Messages" };
+        if (kit_segmented(ui, "provider-api", apis, 2, &P.api) && P.preset) apply_preset(P.preset, false);
     }
     cui_column(ui, .width = CUI_FILL, .gap = 6) {
         label(ui, TR(provider_preset));
@@ -390,7 +407,7 @@ static void connection_fields(cui_ctx *ui) {
             for (int k = 0; k < NPRESETS; k++) {
                 cui_push_id_int(ui, k);
                 if (k == 1) kit_menu_separator(ui);
-                const char *url = P.cli ? PRESETS[k].openai : PRESETS[k].anthropic;
+                const char *url = openai_side() ? PRESETS[k].openai : PRESETS[k].anthropic;
                 bool usable = !k || url;   /* a preset without this CLI's kind of endpoint is not offered for it */
                 if (kit_menu_item(ui, k ? PRESETS[k].name : TR(provider_preset_custom), .checked = k == P.preset, .disabled = !usable) && k != P.preset) {
                     P.preset = k;
@@ -405,7 +422,7 @@ static void connection_fields(cui_ctx *ui) {
         kit_input(ui, "provider-name", P.name, sizeof P.name, .framed = true, .autofocus = !P.id[0]);
     }
     cui_column(ui, .width = CUI_FILL, .gap = 6) {
-        label(ui, P.cli ? TR(provider_url_codex) : TR(provider_url_claude));
+        label(ui, P.cli == 2 ? TR(provider_url_direct) : P.cli ? TR(provider_url_codex) : TR(provider_url_claude));
         kit_input(ui, "provider-url", P.url, sizeof P.url, .framed = true, .placeholder = "https://");
     }
     cui_column(ui, .width = CUI_FILL, .gap = 6) {
@@ -415,7 +432,12 @@ static void connection_fields(cui_ctx *ui) {
         if (P.key_hint[0]) TRF(keep, sizeof keep, provider_key_keep, TS("hint", P.key_hint));
         kit_input(ui, "provider-key", P.key, sizeof P.key, .framed = true, .password = true, .placeholder = keep[0] ? keep : "sk-…");
     }
-    if (P.cli) cui_column(ui, .width = CUI_FILL, .gap = 6) {
+    cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {   /* http to a private network (a NAS's Ollama) */
+        kit_text(ui, TR(provider_lan), .small = true, .tone = KIT_TONE_DIM);
+        cui_spacer(ui);
+        if (kit_switch(ui, "provider-lan", P.lan)) P.lan = !P.lan;
+    }
+    if (P.cli == 1) cui_column(ui, .width = CUI_FILL, .gap = 6) {
         label(ui, TR(provider_wire));
         const char *wires[2] = { TR(provider_wire_responses), TR(provider_wire_chat) };
         kit_segmented(ui, "provider-wire", wires, 2, &P.wire);
@@ -511,7 +533,8 @@ void ui_provider_dialog(cui_ctx *ui) {
     float body = vp.y - DIALOG_CHROME;
     body = body < BODY_MIN ? BODY_MIN : body > BODY_MAX ? BODY_MAX : body;
     float width = vp.x - 96 < 940 ? vp.x - 96 : 940;
-    kit_dialog(ui, P.id[0] ? TR(provider_title_edit) : TR(provider_title_add), &P.open, .width = wide ? width : 600, .description = TR(provider_desc)) {
+    kit_dialog(ui, P.id[0] ? TR(provider_title_edit) : TR(provider_title_add), &P.open, .width = wide ? width : 600,
+               .description = P.cli == 2 ? TR(provider_desc_direct) : TR(provider_desc)) {
         if (wide) cui_row(ui, .width = CUI_FILL, .height = CUI_PX(body), .gap = 24, .align = CUI_ALIGN_START) {   /* one size, whatever it lists */
             cui_column(ui, .width = CUI_PX(300), .gap = 14) { connection_fields(ui); }
             models_panel(ui, 0);
@@ -540,11 +563,14 @@ void ui_provider_dialog(cui_ctx *ui) {
 
 /* ---- the Accounts page: a card for each provider ---- */
 
+/* the profiles with an API, then the endpoints asked directly only (api-client.md AP3) */
+static const ui_agent *api_nth(int i) { return i < M.nagents ? &M.agents[i] : &M.direct[i - M.nagents]; }
+
 /* a URL's host ("api.deepseek.com"), into out */
 static void host_of(const char *url, char *out, size_t cap) {
     const char *h = url ? strstr(url, "://") : NULL;
     h = h ? h + 3 : url ? url : "";
-    size_t n = strcspn(h, "/:?#");
+    size_t n = *h == '[' ? strcspn(h, "]") + (strchr(h, ']') ? 1 : 0) : strcspn(h, "/:?#");   /* ("[::1]": the brackets with it) */
     yc_snprintf(out, cap, "%.*s", (int)n, h);
 }
 
@@ -773,10 +799,11 @@ void ui_accounts_page(cui_ctx *ui) {
     /* the APIs, a card each provider: each of its profiles a row (the CLI it runs in, its key, its models) */
     char names[CARDS][96];
     int ncards = 0;
-    for (int i = 0; i < M.nagents; i++) {
-        if (!M.agents[i].url) continue;
+    for (int i = 0; i < M.nagents + M.ndirect; i++) {
+        const ui_agent *x = api_nth(i);
+        if (!x->url) continue;
         char nm[96];
-        provider_name(&M.agents[i], nm, sizeof nm);
+        provider_name(x, nm, sizeof nm);
         int k = 0;
         while (k < ncards && strcmp(names[k], nm)) k++;
         if (k == ncards && ncards < CARDS) yc_snprintf(names[ncards++], sizeof names[0], "%s", nm);
@@ -786,8 +813,8 @@ void ui_accounts_page(cui_ctx *ui) {
         cui_push_id_int(ui, 100 + k);
         const ui_agent *first = NULL;
         bool has[2] = { false, false };
-        for (int i = 0; i < M.nagents; i++) {
-            const ui_agent *a = &M.agents[i];
+        for (int i = 0; i < M.nagents + M.ndirect; i++) {
+            const ui_agent *a = api_nth(i);
             char nm[96];
             if (!a->url) continue;
             provider_name(a, nm, sizeof nm);
@@ -799,26 +826,34 @@ void ui_accounts_page(cui_ctx *ui) {
         host_of(first ? first->url : NULL, host, sizeof host);
         kit_section(ui, NULL) {
             if (card_head(ui, names[k], strcmp(host, names[k]) ? host : NULL, TR(accounts_add_here)) && first) open_like(first, has[0] && !has[1]);
-            for (int i = 0; i < M.nagents; i++) {
-                const ui_agent *a = &M.agents[i];
+            for (int i = 0; i < M.nagents + M.ndirect; i++) {
+                const ui_agent *a = api_nth(i);
                 char nm[96];
                 if (!a->url) continue;
                 provider_name(a, nm, sizeof nm);
                 if (strcmp(nm, names[k])) continue;
                 cui_push_id(ui, a->id);
                 const ui_agent *b = a->base ? model_agent(a->base) : NULL;
-                char label[200], desc[900], models[400];
-                if (strcmp(a->name, names[k])) yc_snprintf(label, sizeof label, "%s \xc2\xb7 %s", b ? b->name : "?", a->name);
-                else yc_snprintf(label, sizeof label, "%s", b ? b->name : "?");
+                const char *runs = a->api ? TR(provider_direct_only) : b ? b->name : "?";
+                char label[200], desc[1400], models[400];
+                if (strcmp(a->name, names[k])) yc_snprintf(label, sizeof label, "%s \xc2\xb7 %s", runs, a->name);
+                else yc_snprintf(label, sizeof label, "%s", runs);
                 models_line(a, models, sizeof models);
                 char url[200];
                 short_path(a->url, url, sizeof url);
                 const char *quota = ui_quota_summary(a->id);   /* batch 13: its plan or balance, a line */
                 char qline[160] = "";
                 if (quota[0]) TRF(qline, sizeof qline, provider_quota_line, TS("text", quota));
-                yc_snprintf(desc, sizeof desc, "%s%s%s%s%s%s%s", url, a->key_hint ? " \xc2\xb7 " : "", a->key_hint ? a->key_hint : "", models[0] ? "\n" : "", models,
-                            qline[0] ? "\n" : "", qline);
+                char dline[400] = "";   /* AP2: whether it can be asked directly, and what "test direct" found */
+                if (a->direct == YC_DIRECT_OK + 1) yc_snprintf(dline, sizeof dline, "%s", TR(provider_direct_ok));
+                else if (a->direct == YC_DIRECT_TESTING + 1) yc_snprintf(dline, sizeof dline, "%s", TR(provider_direct_testing));
+                else if (a->direct == YC_DIRECT_REFUSED + 1)
+                    TRF(dline, sizeof dline, provider_direct_refused, TS("why", a->direct_why ? yc_tr_core_rot(a->direct_why) : "?"));
+                yc_snprintf(desc, sizeof desc, "%s%s%s%s%s%s%s%s%s", url, a->key_hint ? " \xc2\xb7 " : "", a->key_hint ? a->key_hint : "", models[0] ? "\n" : "", models,
+                            qline[0] ? "\n" : "", qline, dline[0] ? "\n" : "", dline);
                 kit_setting_begin_ex(ui, "provider", label, &(kit_setting_opts){ .description = desc });
+                if (a->direct && kit_icon_button(ui, CUI_ICON_ZAP, TR(provider_direct_test)) && a->direct != YC_DIRECT_TESTING + 1)
+                    ui_cmd(CMD_DIRECT_TEST, 0, 0, a->id, NULL, 0, 0);
                 if (kit_icon_button(ui, CUI_ICON_PENCIL, TR(settings_provider_edit))) ui_provider_open(a->id);
                 if (kit_icon_button(ui, CUI_ICON_TRASH_2, TR(settings_provider_remove))) ui_cmd(CMD_AGENT_ACCOUNT, 0, 0, a->id, NULL, 0, 0);
                 kit_text(ui, state_of(a), .small = true, .tone = a->available ? KIT_TONE_ADDED : KIT_TONE_DIM, .nowrap = true);

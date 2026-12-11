@@ -2003,6 +2003,7 @@ static void handle(yc_msg *m) {
         else yc_translate_cmd(m);
         break;
     case CMD_UPDATE: yc_update_cmd(m->i1); break;
+    case CMD_DIRECT_TEST: yc_direct_test(m->s1); break;
     case CMD_PROJECT_ICON: {   /* batch 14 D6: its picture chosen, its initials chosen, or found in its folder again; 12-10: a name */
         yc_project *p = yc_project_get(m->project);
         bool named = m->s1 && m->s1[0] == '=';
@@ -2563,6 +2564,7 @@ static void core_main(void *arg) {
     char *db = yc_printf("%s/state.sqlite", CORE.data_dir);
     if (!yc_store_open(db)) yc_toast(yc_store_newer() ? YC_T("core-db-newer") : YC_T("core-db-failed"), 2);
     yc_agent_opts_load();
+    yc_direct_load();   /* api-client.md: what "test direct" found before */
     yc_catalog_load();
 
     free(db);

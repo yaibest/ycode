@@ -95,6 +95,7 @@ int main(void) {
     RUN(test_brandfill);
     RUN(test_items);
     RUN(test_res);
+    RUN(test_llm);
     RUN(test_net);
     RUN(test_sched);
     printf("unit: %d checks, %d failed\n", unit_checks, unit_failures);

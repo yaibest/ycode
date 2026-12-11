@@ -111,6 +111,7 @@ void test_media(void);
 void test_mindmap(void);
 void test_mermaid(void);
 void test_net(void);
+void test_llm(void);
 void test_sched(void);   /* last: it shuts the lanes down */
 
 #endif

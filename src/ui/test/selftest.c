@@ -13056,6 +13056,165 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.0;
             break;
         }
+        if (getenv("YCODE_SELFTEST_DIRECTREAL") && yc_now() - S.step_t > 1.5) {
+            /* by hand (a real endpoint, the person's key, docs/testing.md): YCODE_SELFTEST_DIRECTREAL=<profile id> tested
+             * directly, then a reply translated by it (its first model, reasoning off); what it said printed */
+            static int phase, seq;
+            static int64_t th;
+            static double at;
+            const char *id = getenv("YCODE_SELFTEST_DIRECTREAL");
+            const ui_agent *a = NULL;
+            for (int i = 0; i < M.ndirect; i++) if (!strcmp(M.direct[i].id, id)) a = &M.direct[i];
+            for (int i = 0; !a && i < M.nagents; i++) if (!strcmp(M.agents[i].id, id)) a = &M.agents[i];
+            if (phase == 0) {
+                if (!t || STILL_WAITING(!a, at ? at : (at = yc_now()), 10)) break;
+                ui_cmd(CMD_DIRECT_TEST, 0, 0, id, NULL, 0, 0);
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if (STILL_WAITING(!a || a->direct <= YC_DIRECT_TESTING + 1, at, 40)) break;
+                fprintf(stderr, "selftest: directreal test=%d why=%s\n", a ? a->direct - 1 : -1, a && a->direct_why ? a->direct_why : "");
+                char spec[160];
+                yc_snprintf(spec, sizeof spec, "api:%s", id);
+                ui_pref_set_text(PREF_TEXT_TR_AGENT, spec);
+                ui_pref_set_text(PREF_TEXT_TR_LANG, "zh-CN");
+                ui_cmd(CMD_NEW_THREAD, t->project, 0, "mock-claude", "echo: The network layer is done; next comes the API client.", 0, 0);
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {
+                th = 0; seq = 0;
+                for (int i = 0; i < M.nthreads && !th; i++) if (M.threads[i]->title && strstr(M.threads[i]->title, "The network layer is done")) th = M.threads[i]->id;
+                ui_thread *x = th ? model_thread(th) : NULL;
+                if (x && M.selected != th) ui_select_thread(th);
+                for (int i = 0; x && !ui_thread_busy(x) && i < x->nitems; i++)
+                    if (x->items[i].kind == IT_TEXT && x->items[i].loaded && x->items[i].text.len) seq = x->items[i].seq;
+                if (STILL_WAITING(!seq, at, 20)) break;
+                ui_translate_test_open(th, seq, true);
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {
+                const char *text = NULL;
+                int st = ui_translate_test_state(th, seq, &text);
+                if (STILL_WAITING(st != KIT_TR_OPEN || !text, at, 60)) break;
+                fprintf(stderr, "selftest: directreal text=%s ms=%.0f\n", text ? text : "-", (yc_now() - at) * 1000);
+                if (yc_now() - at < 0.5) break;
+                shot("direct-real");
+                phase = 4; break;
+            }
+            if (S.shot_pending) break;
+            clear_env("YCODE_SELFTEST_DIRECTREAL");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_DIRECT") && yc_now() - S.step_t > 1.5) {
+            /* docs/design/agent/api-client.md: an endpoint asked directly only (tests/mock_net.py's Chat Completions,
+             * YCODE_TEST_NET_HOST), added in the provider dialog (shot direct-dialog), tested ("echo": works; a second one whose
+             * model is "auth": refused, the server's words kept; shot direct-accounts); the reply translation asked of it (no
+             * CLI: the mock's "Hello, " before the prompt); a commit message written by it (no YCODE_TEXT_CMD) */
+            static int phase, added, tested, refused, translated, written;
+            static int64_t th, root;
+            static int seq;
+            static double at;
+            const char *host = getenv("YCODE_TEST_NET_HOST");
+            const ui_agent *good = NULL, *bad = NULL;
+            for (int i = 0; i < M.ndirect; i++) {
+                if (M.direct[i].name && !strcmp(M.direct[i].name, "Direct Mock")) good = &M.direct[i];
+                if (M.direct[i].name && !strcmp(M.direct[i].name, "Direct Bad")) bad = &M.direct[i];
+            }
+            if (phase == 0) {
+                if (!t || !host) { phase = 40; break; }
+                ui_settings_open(SET_PAGE_ACCOUNTS);
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if (yc_now() - at < 0.6) break;
+                char url[300];
+                yc_snprintf(url, sizeof url, "%s/v1", host);
+                ui_provider_test_fill("", 2, "Direct Mock", url, "sk-direct");
+                ui_provider_test_add("echo");
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {
+                if (yc_now() - at < 0.8) break;
+                shot("direct-dialog");
+                at = yc_now(); phase = 3; break;
+            }
+            if (S.shot_pending) break;
+            if (phase == 3) {
+                ui_provider_test_save();
+                char url[300];
+                yc_snprintf(url, sizeof url, "%s/v1", host);
+                ui_provider_test_fill("", 2, "Direct Bad", url, "sk-bad");
+                ui_provider_test_add("auth");
+                ui_provider_test_save();
+                at = yc_now(); phase = 4; break;
+            }
+            if (phase == 4) {
+                if (STILL_WAITING(!good || !bad, at, 10)) break;
+                added = good->api && !strcmp(good->api, "chat") && good->nmodels == 1 && good->direct == YC_DIRECT_UNTESTED + 1;
+                for (int i = 0; i < M.nagents; i++) added &= !M.agents[i].name || strcmp(M.agents[i].name, "Direct Mock");   /* (never an agent) */
+                ui_cmd(CMD_DIRECT_TEST, 0, 0, good->id, NULL, 0, 0);
+                ui_cmd(CMD_DIRECT_TEST, 0, 0, bad->id, NULL, 0, 0);
+                at = yc_now(); phase = 5; break;
+            }
+            if (phase == 5) {
+                if (STILL_WAITING(!good || !bad || good->direct <= YC_DIRECT_TESTING + 1 || bad->direct <= YC_DIRECT_TESTING + 1, at, 20)) break;
+                tested = good->direct == YC_DIRECT_OK + 1;
+                refused = bad->direct == YC_DIRECT_REFUSED + 1 && bad->direct_why && strstr(bad->direct_why, "Invalid API key");
+                if (yc_now() - at < 0.6) break;
+                shot("direct-accounts");
+                at = yc_now(); phase = 6; break;
+            }
+            if (phase == 6) {   /* the reply translation asked of it */
+                char spec[160];
+                yc_snprintf(spec, sizeof spec, "api:%s", good->id);
+                ui_pref_set_text(PREF_TEXT_TR_AGENT, spec);
+                ui_pref_set_text(PREF_TEXT_TR_MODEL, NULL);
+                ui_settings_test_close();
+                ui_cmd(CMD_NEW_THREAD, t->project, 0, "mock-claude", "echo: Hello direct translation", 0, 0);
+                at = yc_now(); phase = 7; break;
+            }
+            if (phase == 7) {
+                th = 0; seq = 0;
+                for (int i = 0; i < M.nthreads && !th; i++) if (M.threads[i]->title && strstr(M.threads[i]->title, "Hello direct translation")) th = M.threads[i]->id;
+                ui_thread *x = th ? model_thread(th) : NULL;
+                if (x && M.selected != th) ui_select_thread(th);
+                for (int i = 0; x && !ui_thread_busy(x) && i < x->nitems; i++)
+                    if (x->items[i].kind == IT_TEXT && x->items[i].loaded && x->items[i].text.len) seq = x->items[i].seq;
+                if (STILL_WAITING(!seq, at, 20)) break;
+                ui_translate_test_open(th, seq, true);
+                at = yc_now(); phase = 8; break;
+            }
+            if (phase == 8) {
+                const char *text = NULL;
+                int st = ui_translate_test_state(th, seq, &text);
+                if (STILL_WAITING(st != KIT_TR_OPEN || !text, at, 20)) break;
+                translated = text && !strncmp(text, "Hello, ", 7) && strstr(text, "Hello direct translation");
+                if (!translated) fprintf(stderr, "selftest: direct translation [%s]\n", text ? text : "-");
+                root = t->root;
+                char path[1100];   /* a change for the commit message */
+                yc_snprintf(path, sizeof path, "%s/direct.txt", getenv("YCODE_SELFTEST"));
+                FILE *f = fopen(path, "w");
+                if (f) { fputs("a change written up by the direct endpoint\n", f); fclose(f); }
+                ui_load_root_changes(root);
+                at = yc_now(); phase = 9; break;
+            }
+            if (phase == 9) {
+                if (STILL_WAITING(M.ndiff < 1, at, 10)) break;
+                ui_git_test_write_message(root);
+                at = yc_now(); phase = 10; break;
+            }
+            if (phase == 10) {
+                if (STILL_WAITING(M.git_writing, at, 20)) break;
+                written = !strncmp(M.commit_msg, "Hello, ", 7) && strstr(M.commit_msg, "commit message");
+                if (!written) fprintf(stderr, "selftest: direct commit message [%.80s]\n", M.commit_msg);
+                phase = 40; break;
+            }
+            fprintf(stderr, "selftest: direct added=%d tested=%d refused=%d translated=%d written=%d\n", added, tested, refused, translated, written);
+            clear_env("YCODE_SELFTEST_DIRECT");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_MORE") && yc_now() - S.step_t > 1.5) {   /* a project's "N more…": a popover with a search, not the list grown; a thread that works goes on top */
             static int phase, listed, built, found, none, closed, on_top, hidden;
             static int64_t project, oldest;

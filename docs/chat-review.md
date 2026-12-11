@@ -43,6 +43,8 @@
 
 ## 回复翻译（2026-12-09）
 
+（2026-12-12）翻译用的 agent 也可以是直连的端点（设置里“直连（不启动 CLI）”一组，值是 `api:<id>`；没有思考层级那一行）。见 `docs/agents.md` 的“直连模型 API”。
+
 设计在 `docs/design/agent/translation.md`。每条结束了的回复（`IT_TEXT`）的复制、点赞后面多一个“翻译”按钮（`views/translate.c` 的 `ui_reply_actions`，代替原来的 `kit_copy_action`；按钮由 `kit_reply_actions` 画：CUI 的 `cui_response_actions` 后面接一个地球图标，翻译中换成方块、点亮，出错是红色）。
 
 - **状态**：没翻译 → 点了开始、展开；翻译中 → 点了停止，收到的丢掉；已翻译 → 点了展开或收起；出错 → 点了重试。展开或收起是窗口的状态（`UI_TR_KEYS` 256 条，按最近使用淘汰）。

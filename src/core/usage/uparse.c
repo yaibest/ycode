@@ -8,7 +8,7 @@
 #include <string.h>
 #include <yyjson.h>
 
-const char *const YC_USRC_NAMES[YC_USRC_N] = { "", "claude", "codex", "omp", "agy", "opencode" };
+const char *const YC_USRC_NAMES[YC_USRC_N] = { "", "claude", "codex", "omp", "agy", "opencode", "ycode" };
 
 uint64_t yc_uparse_hash(uint64_t h, const char *s, size_t n) {
     if (!h) h = 1469598103934665603ULL;

@@ -326,3 +326,9 @@ core-net-bad-request = The request is not valid.
 core-net-http-refused = Unencrypted http is only allowed to this computer (or, when the provider allows it, the local network).
 core-net-redirects = Too many redirects.
 core-net-downgrade = The server redirected from https to http; not followed.
+
+# asked directly (docs/design/agent/api-client.md)
+core-direct-failed = The endpoint did not answer.
+core-direct-cannot = This profile cannot be asked directly (it needs a URL, on Claude Code's or Codex's protocol).
+core-direct-no-model = No model to ask: pick models for this profile first.
+core-direct-no-key = Its key could not be filled in (a variable the login shell does not have).

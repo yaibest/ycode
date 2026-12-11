@@ -12,8 +12,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
-enum { YC_USRC_NONE = 0, YC_USRC_CLAUDE, YC_USRC_CODEX, YC_USRC_OMP, YC_USRC_AGY, YC_USRC_OPENCODE, YC_USRC_N };
-extern const char *const YC_USRC_NAMES[YC_USRC_N];   /* "", "claude", "codex", "omp", "agy", "opencode" */
+enum { YC_USRC_NONE = 0, YC_USRC_CLAUDE, YC_USRC_CODEX, YC_USRC_OMP, YC_USRC_AGY, YC_USRC_OPENCODE, YC_USRC_YCODE, YC_USRC_N };
+/* "", "claude", "codex", "omp", "agy", "opencode", "ycode" (api-client.md AP9: ycode's own direct requests, no file) */
+extern const char *const YC_USRC_NAMES[YC_USRC_N];
 
 #define YC_UPARSE_STR 192     /* a model, provider, session id kept in the state, bytes; a longer one is cut (at a character) */
 #define YC_UPARSE_PATH 1024   /* a folder kept in the state, bytes; a longer one is not kept */

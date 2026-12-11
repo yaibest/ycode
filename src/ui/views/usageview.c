@@ -167,7 +167,7 @@ void ui_usage_kinds(void) {
 
 static const char *const RANGES[] = { "day", "week", "month", "year", "all" };
 static const char *const GROUPS[] = { "model", "src", "provider", "profile", "project" };
-static const char *const SOURCES[] = { "", "claude", "codex", "omp", "opencode", "agy" };
+static const char *const SOURCES[] = { "", "claude", "codex", "omp", "opencode", "agy", "ycode" };
 
 enum { R_DAY, R_WEEK, R_MONTH, R_YEAR, R_ALL, R_CUSTOM };
 
@@ -298,7 +298,7 @@ static void preset_take(int k) {
 /* one row: the kind of period, the period itself (a click picks days or a preset) with its arrows, the agent, more */
 static void controls(cui_ctx *ui, const stats *s) {
     const char *ranges[] = { TR(usage_range_day), TR(usage_range_week), TR(usage_range_month), TR(usage_range_year) };
-    const char *sources[] = { TR(usage_source_all), "Claude Code", "Codex", "omp", "OpenCode", "Antigravity" };
+    const char *sources[] = { TR(usage_source_all), "Claude Code", "Codex", "omp", "OpenCode", "Antigravity", TR(usage_source_direct) };
     cui_row(ui, .width = CUI_FILL, .gap = 6, .align = CUI_ALIGN_CENTER, .wrap = true) {
         int seg = V.range <= R_YEAR ? V.range : -1;   /* all time or days picked: no segment raised */
         if (kit_segmented(ui, "usage-range", ranges, 4, &seg)) { V.range = seg; V.back = 0; }
@@ -333,7 +333,7 @@ static void controls(cui_ctx *ui, const stats *s) {
             }
         }
         cui_spacer(ui);
-        kit_select(ui, "usage-source", sources, 6, &V.source, 100);   /* (narrow, "Antigravity" fits: the row fits a 900-wide window on one line) */
+        kit_select(ui, "usage-source", sources, 7, &V.source, 100);   /* (narrow, "Antigravity" fits: the row fits a 900-wide window on one line) */
         kit_dropdown(ui, "usage-more", .icon = CUI_ICON_ELLIPSIS, .tip = TR(usage_more)) {
             if (kit_menu_item(ui, TR(usage_rebuild))) ui_cmd(CMD_USAGE, 0, 0, NULL, NULL, 1, 0);
         }
@@ -606,7 +606,7 @@ static void progress(cui_ctx *ui, const stats *s) {
 }
 
 static void statistics(cui_ctx *ui) {
-    const char *filter = SOURCES[V.source < 0 || V.source > 5 ? 0 : V.source];
+    const char *filter = SOURCES[V.source < 0 || V.source > 6 ? 0 : V.source];
     char spec[160];
     if (V.range == R_CUSTOM)   /* days picked: their local midnights (the core's custom range; its buckets by the span) */
         yc_snprintf(spec, sizeof spec, "range=custom;from=%lld;to=%lld;group=%s%s%s", (long long)day_start(V.custom.start),

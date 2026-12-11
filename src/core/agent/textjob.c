@@ -6,12 +6,16 @@
  *   Codex        app-server: initialize, thread/start {ephemeral, baseInstructions, read-only, never asks}, turn/start;
  *                item/agentMessage/delta, then turn/completed. Its shell cannot be taken away: the sandbox is read-only,
  *                it is never asked to approve (every request of the server's is declined) and its folder is empty
+ *   "api:<id>"   no CLI (api-client.md AP8): the endpoint asked directly through core/llm (a provider profile's, or one of
+ *                the direct list): Chat Completions or Messages, streamed, reasoning off; its usage into usage.db
  *
  * Every job runs in <data dir>/agents/<folder> (an empty folder of ycode's). Children on the loop (acp.c's transport) with
  * a deadline each; at most YC_TEXTJOB_RUNNING at once, YC_TEXTJOB_QUEUE waiting; a cancel ends its process group and its
  * callback is not called again. Loop thread only. */
 #include "core/core_internal.h"
 #include "core/agent/acp.h"
+#include "core/llm/llm.h"
+#include "core/usage/usage.h"
 #include "os/env.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -24,7 +28,8 @@ typedef struct tjob {
     size_t max_out;
     yc_textjob_fn fn;
     void *u;
-    int cli;                     /* TJ_CLAUDE, TJ_CODEX */
+    int cli;                     /* TJ_CLAUDE, TJ_CODEX, TJ_HTTP */
+    uint64_t llm;                /* TJ_HTTP: its request (core/llm) */
     yc_rpc *rpc;
     int64_t init_id, thread_id_req, turn_id_req;
     char *thread;                /* Codex: its thread's id */
@@ -37,7 +42,7 @@ typedef struct tjob {
     struct tjob *next;
 } tjob;
 
-enum { TJ_CLAUDE, TJ_CODEX };
+enum { TJ_CLAUDE, TJ_CODEX, TJ_HTTP };
 
 static tjob *running, *waiting;
 static int nrunning, nwaiting;
@@ -229,7 +234,57 @@ static void on_deadline(uv_timer_t *t) {
     if (j->rpc) yc_rpc_kill(j->rpc);
 }
 
+/* ---- TJ_HTTP: asked directly (core/llm) ---- */
+
+void yc_textjob_usage_direct(const char *agent, const char *model, uint64_t in, uint64_t out) {
+    const yc_agent *a = yc_direct_resolve(agent);
+    const char *id = a ? a->id : agent && !strncmp(agent, "api:", 4) ? agent + 4 : agent;
+    yc_usage_add_direct(id, a ? a->provider : NULL, model, (int64_t)in, (int64_t)out);
+}
+
+static void on_llm(void *u, const yc_llm_event *e) {
+    tjob *j = u;
+    if (e->kind == YC_LLM_TEXT) take_delta(j, e->text, e->n);
+    else if (e->kind == YC_LLM_USAGE) {
+        if (e->in) j->usage_in = (uint64_t)e->in;
+        if (e->out) j->usage_out = (uint64_t)e->out;
+    } else if (e->kind == YC_LLM_DONE || e->kind == YC_LLM_ERROR) {
+        j->llm = 0;
+        if (e->kind == YC_LLM_DONE) take_end(j, NULL, 0);
+        else {
+            char *why = e->n ? yc_strndup(e->text, e->n) : NULL;
+            fail_with(j, why ? why : YC_T("core-direct-failed"));
+            free(why);
+        }
+        ST.tokens_in += j->usage_in;
+        ST.tokens_out += j->usage_out;
+        yc_textjob_usage_direct(j->agent, j->model, j->usage_in, j->usage_out);
+        job_release(j);
+    }
+}
+
+static void ask_direct(tjob *j) {
+    const yc_agent *a = yc_direct_resolve(j->agent);
+    char *missing = NULL;
+    char *url = a ? yc_agent_expand(a->url, &missing) : NULL, *key = a && a->key && *a->key ? yc_agent_expand(a->key, &missing) : NULL;
+    if (!a || !url || (a->key && *a->key && !key) || !j->model || !*j->model) {
+        fail_with(j, !a ? YC_T("core-direct-cannot") : !j->model || !*j->model ? YC_T("core-direct-no-model") : YC_T("core-direct-no-key"));
+        free(url); free(key); free(missing);
+        job_release(j);
+        return;
+    }
+    yc_llm_msg m[] = { { "user", j->prompt } };
+    size_t tokens = j->max_out / 2 + 256;   /* (room for the answer: a token is at least about two bytes) */
+    yc_llm_req r = { .api = yc_direct_api(a), .base_url = url, .key = key, .model = j->model, .system = j->system, .msgs = m, .nmsgs = 1,
+                     .max_tokens = tokens > 32000 ? 32000 : (int)tokens, .think = YC_LLM_THINK_OFF, .temperature = -1,
+                     .total_ms = (int)(YC_TEXTJOB_SECONDS * 1000), .idle_ms = 60000, .max_text = j->max_out + 1, .allow_lan = a->allow_lan };
+    j->llm = yc_llm_start(&r, on_llm, j);
+    if (key) memset(key, 0, strlen(key));
+    free(url); free(key); free(missing);
+}
+
 static void spawn(tjob *j) {
+    if (j->cli == TJ_HTTP) { ask_direct(j); return; }
     const yc_agent *a = yc_agent_find(j->agent);
     char *err = NULL;
     char **base = a ? yc_agent_argv(a, &err) : NULL;
@@ -330,6 +385,7 @@ static bool installed(const yc_agent *a) {
 }
 
 const yc_agent *yc_textjob_agent(const char *want) {
+    if (want && !strncmp(want, "api:", 4)) return yc_direct_resolve(want);   /* asked directly (AP8): its own, or none */
     if (want && *want) {
         const yc_agent *a = yc_agent_find(want);
         return is_text_agent(a) ? a : NULL;   /* the one chosen, or none (not another behind the person's back) */
@@ -379,6 +435,24 @@ static char *first_choice(const char *json, const char *category, bool cheap) {
     return out;
 }
 
+/* AP5: an endpoint asked directly: the first of its models whose name says it is a small one, else its first */
+char *yc_textjob_direct_model(const yc_agent *a) {
+    if (!a || !a->models) return NULL;
+    yyjson_doc *d = yyjson_read(a->models, strlen(a->models), 0);
+    char *cheap = NULL, *first = NULL;
+    size_t i, n;
+    yyjson_val *x;
+    yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, x) {
+        const char *v = yc_jstr(x, "value");
+        if (!v || !*v) continue;
+        if (!first) first = yc_strdup(v);
+        if (!cheap && cheap_name(v)) cheap = yc_strdup(v);
+    }
+    yyjson_doc_free(d);
+    if (cheap) { free(first); return cheap; }
+    return first;
+}
+
 char *yc_textjob_default_model(const yc_agent *a) {
     char *opts = yc_catalog_options(a->id, NULL, NULL);
     char *m = first_choice(opts, "model", true);
@@ -409,8 +483,9 @@ char *yc_textjob_default_effort(const yc_agent *a, const char *model) {
 /* ---- the interface ---- */
 
 uint64_t yc_textjob_start(const yc_textjob_req *r, yc_textjob_fn fn, void *u) {
-    const yc_agent *a = yc_agent_find(r->agent);
-    if (stopping || !is_text_agent(a)) return 0;
+    bool direct = r->agent && !strncmp(r->agent, "api:", 4);
+    const yc_agent *a = direct ? yc_direct_resolve(r->agent) : yc_agent_find(r->agent);
+    if (stopping || (direct ? !a : !is_text_agent(a))) return 0;
     if (nwaiting >= YC_TEXTJOB_QUEUE) { ST.refused++; return 0; }
     char *dd = yc_data_dir();
     char *folder = yc_printf("%s/agents/%s", dd, r->folder ? r->folder : "text");
@@ -419,7 +494,7 @@ uint64_t yc_textjob_start(const yc_textjob_req *r, yc_textjob_fn fn, void *u) {
     tjob *j = calloc(1, sizeof *j);
     if (!j) abort();
     j->id = ++next_id;
-    j->agent = yc_strdup(a->id);
+    j->agent = direct ? yc_strdup(r->agent) : yc_strdup(a->id);   /* ("api:<id>" kept: it is asked so) */
     j->model = yc_strdup(r->model);
     j->effort = yc_strdup(r->effort);
     j->system = yc_strdup(r->system ? r->system : "");
@@ -428,7 +503,7 @@ uint64_t yc_textjob_start(const yc_textjob_req *r, yc_textjob_fn fn, void *u) {
     j->max_out = r->max_out ? r->max_out : YC_TEXTJOB_OUT;
     j->fn = fn;
     j->u = u;
-    j->cli = a->driver == &YC_DRIVER_CLAUDE ? TJ_CLAUDE : TJ_CODEX;
+    j->cli = direct ? TJ_HTTP : a->driver == &YC_DRIVER_CLAUDE ? TJ_CLAUDE : TJ_CODEX;
     ST.bytes_in += strlen(j->prompt);
     tjob **p = &waiting;
     while (*p) p = &(*p)->next;
@@ -454,6 +529,7 @@ void yc_textjob_cancel(uint64_t id) {
             if (!j->ended) ST.cancelled++;
             j->ended = true;   /* fn is not called again */
             if (j->rpc) yc_rpc_kill(j->rpc);   /* its exit releases it */
+            if (j->llm) { yc_llm_cancel(j->llm); j->llm = 0; job_release(j); }   /* (a direct one: no exit to wait for) */
             return;
         }
 }
@@ -462,5 +538,10 @@ void yc_textjob_shutdown(void) {
     stopping = true;
     while (waiting) { tjob *j = waiting; waiting = j->next; job_free_now(j); }
     nwaiting = 0;
-    for (tjob *j = running; j; j = j->next) { j->ended = true; if (j->rpc) yc_rpc_kill(j->rpc); }
+    for (tjob *j = running, *nx; j; j = nx) {
+        nx = j->next;
+        j->ended = true;
+        if (j->rpc) yc_rpc_kill(j->rpc);
+        if (j->llm) { yc_llm_cancel(j->llm); j->llm = 0; job_release(j); }
+    }
 }

@@ -40,6 +40,7 @@
  *     tooldetail.c    a tool call's detail from each agent's own fields: a command, an edit's diffs (no I/O; fuzz_tooldetail)
  *     import_scan.c   finding those files (RK_IMPORTS) and making a thread of one (CMD_IMPORT_THREAD)
  *     textjob.c       a CLI asked once, its answer streamed, no session kept (Claude -p, Codex app-server ephemeral; TR2)
+ *     direct.c        "test direct" (CMD_DIRECT_TEST): an endpoint asked once through core/llm, what it found in direct.json
  *     textparse.c     those CLIs' messages read, the translation's prompt (pure: fuzz_textjob)
  *     translate.c     a reply translated (docs/design/agent/translation.md): CMD_TRANSLATE, RK_TRANSLATION(S), the table
  *     sendtr.c        a message of the person's translated before it is sent (translation-send.md): its item's detail
@@ -52,6 +53,12 @@
  *     net.c           the host: URLs allowed, the queue, deadlines, redirects, limits, the proxy, the pool's bridge
  *     sse.c           server-sent events, bytes in, events out (pure: fuzz_sse)
  *     ws.c            WebSocket connections over os/wss_* (N9): the same rules, deadlines, limits, logs
+ *   llm/              a model API asked directly (docs/design/agent/api-client.md): Chat Completions, Messages
+ *     llm.c           the runner: URL, headers, body, the stream through core/net, retries before a first word, limits
+ *     llm_codec.c     what the codecs share: events said once, tool calls, the dispatch, an error body (pure: fuzz_llm)
+ *     llm_chat.c      OpenAI's Chat Completions: the body, the chunks (pure)
+ *     llm_messages.c  Anthropic's Messages: the body, the events (pure)
+ *     llm_quirks.c    each provider's own ways, by host (pure)
  *   git/              git, on the thread pool
  *     jobs.c          work on the pool: diffs, commit, push, checkpoints
  *     gitops.c        the git and gh commands those jobs run
@@ -691,6 +698,9 @@ typedef struct {
     char *quota;                  /* batch 13 (usage.md Q8): how its quota is asked, agents.json's "quota" object as JSON
                                    * ({kind, path, method, header, body, fields, unit, scale}); NULL: by its URL */
     char *quota_cred;             /* another credential its quota needs (Volcengine's AK/SK; new-api's access token), as written */
+    char *api;                    /* api-client.md AP3: an endpoint asked directly only ("chat" / "messages"), no CLI: one of the
+                                   * direct list (yc_direct_*), never an agent of a thread; NULL for every agent */
+    bool allow_lan;               /* agents.json's allow_lan_http: http to a private network allowed (network.md N5) */
     bool user;                    /* from agents.json */
     bool disabled;                /* switched off (agents.json's {"id", "enabled": false}): not offered, not available */
     bool builtin;                 /* one of agents.c's own, maybe with an override in agents.json (its switch, args, env) */
@@ -700,6 +710,17 @@ typedef struct {
 void yc_agents_load(void);                     /* built ins, then <data dir>/agents.json */
 const yc_agent *yc_agent_nth(int i);           /* the catalog's i-th, NULL past its end */
 const yc_agent *yc_agent_find(const char *id);
+/* api-client.md AP2, AP3: endpoints asked directly. The direct list is agents.json's entries with an "api" and no CLI
+ * ({id, name, api: "chat" | "messages", url, key, models, allow_lan_http}); they are not agents. A provider profile
+ * (url, on Claude Code's or Codex's driver) can be asked directly too */
+const yc_agent *yc_direct_find(const char *id);   /* the direct list's */
+const yc_agent *yc_direct_nth(int i);
+int yc_direct_api(const yc_agent *a);              /* YC_LLM_CHAT / YC_LLM_MESSAGES, 0: it cannot be asked directly */
+const yc_agent *yc_direct_resolve(const char *spec);   /* "api:<id>" (or a bare id): the direct list's, else a profile that can be; NULL */
+/* agent/direct.c: "test direct" (CMD_DIRECT_TEST) and what it found, kept in <data dir>/direct.json */
+int yc_direct_state(const char *id, const char **why);
+void yc_direct_load(void);
+void yc_direct_test(const char *id);
 
 /* ---- text jobs (agent/textjob.c; docs/design/agent/translation.md TR2): an agent CLI asked once, nothing kept by it ---- */
 #define YC_TEXTJOB_RUNNING 2          /* at once; more wait */
@@ -711,7 +732,7 @@ enum { YC_TEXTJOB_DELTA, YC_TEXTJOB_DONE, YC_TEXTJOB_FAILED };
  * DONE or FAILED (or a cancel) nothing more comes */
 typedef void (*yc_textjob_fn)(void *u, int what, const char *text, size_t n, bool cut);
 typedef struct {
-    const char *agent;     /* an agent of the Claude or Codex driver (a profile too) */
+    const char *agent;     /* an agent of the Claude or Codex driver (a profile too), or "api:<id>": asked directly (AP8) */
     const char *model, *effort;   /* NULL: the CLI's own */
     const char *system;    /* its system prompt (replacing the CLI's) */
     const char *prompt;    /* the one message */
@@ -723,6 +744,9 @@ void yc_textjob_cancel(uint64_t id);   /* its process ended; fn not called again
 void yc_textjob_shutdown(void);
 const yc_agent *yc_textjob_agent(const char *want);   /* want's (when a Claude or Codex one), or "" / NULL: Claude, else the first installed */
 char *yc_textjob_default_model(const yc_agent *a);    /* its cheapest by name (haiku, luna, mini, flash ...), else its default; NULL the CLI's */
+char *yc_textjob_direct_model(const yc_agent *a);     /* asked directly: its list's cheapest by name, else its first; NULL none */
+/* a direct text job's tokens into the usage statistics (usage/udb.c's source "ycode"; agent "api:<id>") */
+void yc_textjob_usage_direct(const char *agent, const char *model, uint64_t in, uint64_t out);
 char *yc_textjob_default_effort(const yc_agent *a, const char *model);   /* the model's lowest level, else "low" */
 typedef struct {
     unsigned long started, done, failed, cancelled, timeouts, refused;

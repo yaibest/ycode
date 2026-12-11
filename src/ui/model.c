@@ -393,24 +393,32 @@ static void parse_configs(ui_thread *t, const char *json) {
     yyjson_doc_free(d);
 }
 
-static void parse_agents(const char *json) {
-    for (int i = 0; i < M.nagents; i++) {
-        ui_agent *a = &M.agents[i];
+static void free_agent_list(ui_agent *list, int n) {
+    for (int i = 0; i < n; i++) {
+        ui_agent *a = &list[i];
         free(a->id); free(a->name); free(a->detail); free(a->brand); free(a->base); free(a->home); free(a->missing);
         free(a->url); free(a->wire); free(a->models_url); free(a->key_hint); free(a->models); free(a->provider); free(a->driver); free(a->quota);
-        free(a->args_text); free(a->env_text); free(a->cmd);
+        free(a->args_text); free(a->env_text); free(a->cmd); free(a->api); free(a->direct_why);
     }
-    free(M.agents);
-    M.agents = NULL;
-    M.nagents = 0;
+    free(list);
+}
+
+static void parse_agents(const char *json) {
+    free_agent_list(M.agents, M.nagents);
+    free_agent_list(M.direct, M.ndirect);
+    M.agents = M.direct = NULL;
+    M.nagents = M.ndirect = 0;
     yyjson_doc *d = json ? yyjson_read(json, strlen(json), 0) : NULL;
     yyjson_val *arr = yyjson_doc_get_root(d);
     if (yyjson_is_arr(arr)) {
         M.agents = calloc(yyjson_arr_size(arr) + 1, sizeof(ui_agent));
+        M.direct = calloc(yyjson_arr_size(arr) + 1, sizeof(ui_agent));
+        if (!M.agents || !M.direct) abort();
         size_t i, n;
         yyjson_val *o;
         yyjson_arr_foreach(arr, i, n, o) {
-            ui_agent *a = &M.agents[M.nagents++];
+            bool direct_only = js(o, "driver") && !strcmp(js(o, "driver"), "api");   /* (AP3: never offered as an agent) */
+            ui_agent *a = direct_only ? &M.direct[M.ndirect++] : &M.agents[M.nagents++];
             a->id = yc_strdup(js(o, "id"));
             a->name = yc_strdup(js(o, "name"));
             a->detail = yc_strdup(js(o, "detail"));
@@ -443,6 +451,11 @@ static void parse_agents(const char *json) {
             yyjson_val *mv = yyjson_obj_get(o, "models");
             a->models = yyjson_is_arr(mv) ? yyjson_val_write(mv, 0, NULL) : NULL;
             a->nmodels = (int)yyjson_arr_size(mv);
+            a->api = yc_strdup(js(o, "api"));
+            a->allow_lan = yyjson_get_bool(yyjson_obj_get(o, "allow_lan"));
+            yyjson_val *dv = yyjson_obj_get(o, "direct");
+            a->direct = yyjson_is_int(dv) ? (int)yyjson_get_int(dv) + 1 : 0;
+            a->direct_why = yc_strdup(js(o, "direct_why"));
         }
     }
     yyjson_doc_free(d);

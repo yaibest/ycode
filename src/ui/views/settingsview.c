@@ -696,6 +696,61 @@ static const tr_options *tr_choices(int which, const char *path, const char *cat
     return o;
 }
 
+/* api-client.md AP8: an endpoint asked directly, "api:<id>": the direct list's, else a profile that can be (its "direct") */
+static const ui_agent *tr_direct(const char *spec) {
+    if (!spec || strncmp(spec, "api:", 4)) return NULL;
+    for (int i = 0; i < M.ndirect; i++) if (!strcmp(M.direct[i].id, spec + 4)) return &M.direct[i];
+    const ui_agent *a = model_agent(spec + 4);
+    return a && a->direct ? a : NULL;
+}
+
+/* its host, for the menu (where the text goes: AP10) */
+static void url_host(const char *url, char *out, size_t cap) {
+    const char *h = url ? strstr(url, "://") : NULL;
+    h = h ? h + 3 : url ? url : "";
+    size_t n = *h == '[' ? strcspn(h, "]") + (strchr(h, ']') ? 1 : 0) : strcspn(h, "/:?#");   /* ("[::1]": the brackets with it) */
+    yc_snprintf(out, cap, "%.*s", (int)(n < cap ? n : cap - 1), h);
+}
+
+/* a direct one's models (its own list) as the model row's choices */
+static const tr_options *tr_direct_models(const ui_agent *a) {
+    tr_options *o = &tr_opt[0];
+    char path[256];
+    yc_snprintf(path, sizeof path, "api:%s|%d", a->id, a->nmodels);
+    if (!strcmp(o->path, path)) return o;
+    tr_options_clear(o);
+    yc_snprintf(o->path, sizeof o->path, "%s", path);
+    yyjson_doc *d = a->models ? yyjson_read(a->models, strlen(a->models), 0) : NULL;
+    size_t i, n;
+    yyjson_val *x;
+    yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, x) {
+        const char *v = yyjson_get_str(yyjson_obj_get(x, "value")), *nm = yyjson_get_str(yyjson_obj_get(x, "name"));
+        if (!v || o->n == TR_CHOICES) continue;
+        o->value[o->n] = yc_strdup(v);
+        o->name[o->n] = yc_strdup(nm ? nm : v);
+        o->n++;
+    }
+    yyjson_doc_free(d);
+    return o;
+}
+
+/* one direct choice in the agent menu: its name, its host at the right, greyed out when refused or unavailable */
+static void tr_direct_item(cui_ctx *ui, const ui_agent *x, const char *cur, int key) {
+    char spec[160], host[96], right[200];
+    yc_snprintf(spec, sizeof spec, "api:%s", x->id);
+    url_host(x->url, host, sizeof host);
+    bool refused = x->direct == YC_DIRECT_REFUSED + 1, testing = x->direct == YC_DIRECT_TESTING + 1;
+    if (refused) TRF(right, sizeof right, settings_tr_direct_refused, TS("host", host));
+    else if (testing) TRF(right, sizeof right, settings_tr_direct_testing, TS("host", host));
+    else yc_snprintf(right, sizeof right, "%s", host);
+    cui_push_id_int(ui, key);
+    if (kit_menu_item(ui, x->name ? x->name : x->id, .checked = !strcmp(spec, cur), .disabled = !x->available || refused, .brand = x->brand ? x->brand : x->id,
+                      .shortcut = right) && strcmp(spec, cur)) {
+        ui_pref_set_text(PREF_TEXT_TR_AGENT, spec); ui_pref_set_text(PREF_TEXT_TR_MODEL, NULL); ui_pref_set_text(PREF_TEXT_TR_EFFORT, NULL);
+    }
+    cui_pop_id(ui);
+}
+
 static bool tr_agent_ok(const ui_agent *a) {
     return a && a->driver && (!strcmp(a->driver, "claude") || !strcmp(a->driver, "codex")) && !a->disabled;
 }
@@ -715,8 +770,10 @@ static void tr_row(cui_ctx *ui, const row_def *r) {
     kit_setting_begin_ex(ui, id, yc_tr(r->label), &(kit_setting_opts){ .description = r->desc >= 0 ? yc_tr(r->desc) : NULL, .reset = cur[0] != 0 });
     cui_box(ui, .width = CUI_PX(FONT_FIELD_W)) {
         if (k == PREF_TEXT_TR_AGENT) {
-            const ui_agent *a = cur[0] ? model_agent(cur) : NULL;
-            yc_snprintf(label, sizeof label, "%s", cur[0] ? (a && a->name ? a->name : cur) : TR(settings_tr_auto_agent));
+            const ui_agent *dx = tr_direct(cur);
+            const ui_agent *a = dx ? dx : cur[0] ? model_agent(cur) : NULL;
+            if (dx) TRF(label, sizeof label, settings_tr_direct_name, TS("name", dx->name ? dx->name : dx->id));
+            else yc_snprintf(label, sizeof label, "%s", cur[0] ? (a && a->name ? a->name : cur) : TR(settings_tr_auto_agent));
             kit_select_field(ui, "tr-agent", label) {
                 if (kit_menu_item(ui, TR(settings_tr_auto_agent), .checked = !cur[0])) {
                     ui_pref_set_text(PREF_TEXT_TR_AGENT, NULL); ui_pref_set_text(PREF_TEXT_TR_MODEL, NULL); ui_pref_set_text(PREF_TEXT_TR_EFFORT, NULL);
@@ -731,11 +788,22 @@ static void tr_row(cui_ctx *ui, const row_def *r) {
                     }
                     cui_pop_id(ui);
                 }
+                /* AP8: endpoints asked directly (a provider profile's, the direct list's): no CLI started */
+                bool any = M.ndirect > 0;
+                for (int i = 0; i < M.nagents && !any; i++) any = M.agents[i].direct && !M.agents[i].disabled;
+                if (any) {
+                    kit_menu_separator(ui);
+                    kit_menu_label(ui, TR(settings_tr_direct_group));
+                    for (int i = 0; i < M.nagents; i++) if (M.agents[i].direct && !M.agents[i].disabled) tr_direct_item(ui, &M.agents[i], cur, 1000 + i);
+                    for (int i = 0; i < M.ndirect; i++) if (!M.direct[i].disabled) tr_direct_item(ui, &M.direct[i], cur, 2000 + i);
+                }
             }
         } else if (k == PREF_TEXT_TR_MODEL || k == PREF_TEXT_TR_EFFORT) {
             bool model = k == PREF_TEXT_TR_MODEL;
             const tr_options *o = NULL;
-            if (agent[0]) {   /* the agent's models; a model's levels (its own, once one is chosen) */
+            const ui_agent *dx = tr_direct(agent);
+            if (dx) { if (model) o = tr_direct_models(dx); }   /* (asked directly: its own models; no level, reasoning off) */
+            else if (agent[0]) {   /* the agent's models; a model's levels (its own, once one is chosen) */
                 char path[256];
                 const char *m = ui_pref_text(PREF_TEXT_TR_MODEL);
                 yc_snprintf(path, sizeof path, "%s%s%s", agent, !model && m[0] ? "\t" : "", !model && m[0] ? m : "");
@@ -789,6 +857,7 @@ static void tr_row(cui_ctx *ui, const row_def *r) {
 static bool row_hidden(int i) {
     int p = ROWS[i].pref;
     return (p == PREF_DOCK_IDE && ui_pref(PREF_LAYOUT) != LAYOUT_IDE) || (p == PREF_DOCK_BENCH && ui_pref(PREF_LAYOUT) != LAYOUT_BENCH)
+        || (ROWS[i].control == CTL_TRANSLATE && p == PREF_TEXT_TR_EFFORT && !strncmp(ui_pref_text(PREF_TEXT_TR_AGENT), "api:", 4))   /* (asked directly: reasoning off, no level) */
         || (p == PREF_DOCK_TILES && ui_lay()->dock == UI_DOCK_NEVER);   /* (a layout with no Dock: nothing to look at) */
 }
 

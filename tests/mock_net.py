@@ -17,6 +17,11 @@ The http cases:
   /gzip                 "hello " * 200, gzip'd when the client takes gzip
   /hugehead             a 70 KB header
   /<anything>.png       the picture at $YCODE_FAKE_PNG (404 when "missing" is in the path): the self test's network picture
+  /.../chat/completions OpenAI's protocol, streamed; by the model: "echo" (Hello, the last user message), "echo-req"
+                        (the request's Authorization, Accept and body as the reply), "auth" 401, "server" 500,
+                        "rate-once" (429 Retry-After 1, then fine), "streamopts" (400 while stream_options is sent),
+                        "nostream" (a whole JSON answer), "long" (10 x 1000 bytes), "drop" (cut after two pieces)
+  /.../v1/messages      Anthropic's, streamed: "<auth kind>:<system>:<last user message>"; "auth" 401
   /ws                   a WebSocket: each message echoed, except "frag" ("abc" in three fragments), "ping" (a ping
                         "p1", then "pong:p1" once its pong came), "big:N" (N bytes of "x"), "close" (a close 4000
                         "bye"), "drop" (the connection cut), "hdr" (the handshake's X-Key back); a close answered"""
@@ -129,6 +134,74 @@ class H(http.server.BaseHTTPRequestHandler):
             else:
                 self.ws_frame(mop, msg)
 
+    # ---- model APIs (api-client.md AP12): what each does is chosen by the request's model ----
+    def sse_start(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Transfer-Encoding", "chunked")
+        self.end_headers()
+
+    def sse(self, obj, event=None):
+        data = (("event: %s\n" % event) if event else "") + "data: " + (obj if isinstance(obj, str) else json.dumps(obj)) + "\n\n"
+        self.chunk(data.encode())
+
+    def sse_end(self):
+        self.wfile.write(b"0\r\n\r\n")
+
+    def chat(self, body):
+        req = json.loads(body or b"{}")
+        model = req.get("model", "")
+        TRIES[model] = TRIES.get(model, 0) + 1
+        if model == "auth":
+            return self.send(401, json.dumps({"error": {"message": "Invalid API key", "type": "invalid_request_error"}}).encode())
+        if model == "server":
+            return self.send(500, json.dumps({"error": {"message": "boom"}}).encode())
+        if model == "rate-once" and TRIES[model] == 1:
+            return self.send(429, json.dumps({"error": {"message": "slow down"}}).encode(), extra=[("Retry-After", "1")])
+        if model == "streamopts" and "stream_options" in req:
+            return self.send(400, json.dumps({"error": {"message": "Unrecognized request argument supplied: stream_options"}}).encode())
+        if model == "nostream":
+            out = {"choices": [{"index": 0, "message": {"role": "assistant", "content": "whole"}, "finish_reason": "stop"}],
+                   "usage": {"prompt_tokens": 2, "completion_tokens": 1}}
+            return self.send(200, json.dumps(out).encode())
+        user = [m.get("content", "") for m in req.get("messages", []) if m.get("role") == "user"]
+        if model == "echo-req":   # the request itself (headers that matter, the body) as the reply
+            text = json.dumps({"auth": self.headers.get("Authorization", ""), "accept": self.headers.get("Accept", ""), "body": req})
+            pieces = [text]
+        elif model == "long":
+            pieces = ["x" * 1000] * 10
+        else:
+            pieces = ["Hello", ", ", user[-1] if user else ""]
+        self.sse_start()
+        for i, t in enumerate(pieces):
+            self.sse({"choices": [{"index": 0, "delta": {"content": t}, "finish_reason": None}]})
+            if model == "drop" and i == 1:
+                self.close_connection = True
+                self.connection.shutdown(2)
+                return
+        self.sse({"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]})
+        if req.get("stream_options", {}).get("include_usage"):
+            self.sse({"choices": [], "usage": {"prompt_tokens": 7, "completion_tokens": 3}})
+        self.sse("[DONE]")
+        self.sse_end()
+
+    def messages(self, body):
+        req = json.loads(body or b"{}")
+        model = req.get("model", "")
+        if model == "auth":
+            return self.send(401, json.dumps({"type": "error", "error": {"type": "authentication_error", "message": "invalid x-api-key"}}).encode())
+        user = [m.get("content", "") for m in req.get("messages", []) if m.get("role") == "user"]
+        who = "x-api-key" if self.headers.get("x-api-key") else "bearer" if self.headers.get("Authorization", "").startswith("Bearer ") else "none"
+        self.sse_start()
+        self.sse({"type": "message_start", "message": {"usage": {"input_tokens": 9, "output_tokens": 1}}}, "message_start")
+        self.sse({"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}}, "content_block_start")
+        for t in [who, ":", req.get("system", ""), ":", user[-1] if user else ""]:
+            self.sse({"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": t}}, "content_block_delta")
+        self.sse({"type": "content_block_stop", "index": 0}, "content_block_stop")
+        self.sse({"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 4}}, "message_delta")
+        self.sse({"type": "message_stop"}, "message_stop")
+        self.sse_end()
+
     def handle_any(self):
         u = urlparse(self.path)
         if u.path == "/ws" and "websocket" in (self.headers.get("Upgrade") or "").lower():
@@ -137,6 +210,10 @@ class H(http.server.BaseHTTPRequestHandler):
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
         body = self.body()
         p = u.path
+        if p.endswith("/chat/completions"):
+            return self.chat(body)
+        if p.endswith("/v1/messages"):
+            return self.messages(body)
         if p == "/echo":
             out = {"method": self.command, "path": self.path, "headers": {k.lower(): v for k, v in self.headers.items()},
                    "body": body.decode("utf-8", "replace")}
@@ -218,6 +295,7 @@ class H(http.server.BaseHTTPRequestHandler):
 
 
 SEEN = []
+TRIES = {}   # model -> requests seen (rate-once: 429 the first time)
 
 
 class Proxy(http.server.BaseHTTPRequestHandler):

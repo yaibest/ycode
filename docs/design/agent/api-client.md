@@ -2,7 +2,13 @@
 
 [设计总览](../README.md) · 下面一层：[os 网络层](../os/network.md)（本文依赖它的第 1 步） · 现在的使用方：[回复翻译](translation.md)、[发送前翻译](translation-send.md)
 
-**状态**：草稿，2026-12-11 写，**等用户确认**。末尾“要定的”定下来之前不动手。
+**状态**：2026-12-11 写，12-12 定（“要定的”六条都按建议）并做完；实现说明在 `docs/agents.md` 的“直连模型 API”、`docs/agents-accounts.md`、`docs/usage.md`。和下面不同的地方：
+
+- 基于 Codex 的档案直连时**一律用 Chat Completions**，不按它的 `wire`（这台机器上三个档案都是 `responses`，但 MiniMax、OpenCode Go 都也给 Chat Completions；行不行由“测试直连”说）。Responses 仍不做。
+- “测试直连”的结果不写进 `agents.json`，记在数据目录的 `direct.json`。
+- “仅直连”的端点在 core 和界面里都是单独一张表（`yc_direct_*`、`M.direct`），开会话的几十处选择因此不用改。
+- 写提交信息跟着翻译的 agent 选择走（文本任务共用一个设置）。
+- 每个档案同时 4 个请求的上限没做：`core/net` 已经按主机限 6 个。
 
 ## 为什么
 
