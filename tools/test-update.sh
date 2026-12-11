@@ -19,11 +19,14 @@ cleanup() { [ -n "$SRV_PID" ] && kill "$SRV_PID" 2>/dev/null || true; }
 trap cleanup EXIT
 mkdir -p "$W/app" "$W/new" "$W/srv" "$W/data" "$W/shots" "$W/proj"
 
-# the copy that runs, and the "new" one: the same app, its version marked, signed again (ad hoc)
+# the copy that runs, and the "new" one: the same app, its version marked, signed again by whoever signed it (a
+# team's app takes only its team's update, src/os/selfupdate_posix.c), ad hoc when that was ad hoc
 ditto "$SRC" "$W/app/YCode.app"
 ditto "$SRC" "$W/new/YCode.app"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString 9.9.9" "$W/new/YCode.app/Contents/Info.plist"
-codesign --force --sign - "$W/new/YCode.app" >/dev/null 2>&1
+SIGNER=$(codesign -dv --verbose=2 "$SRC" 2>&1 | sed -n 's/^Authority=//p' | head -1)
+codesign --force --sign "${SIGNER:--}" --preserve-metadata=entitlements,requirements,flags,runtime \
+    "$W/new/YCode.app" >/dev/null 2>&1 || { echo "could not sign the new app as ${SIGNER:-ad hoc}" >&2; exit 2; }
 ditto -c -k --keepParent "$W/new/YCode.app" "$W/srv/new.zip"
 SIZE=$(stat -f %z "$W/srv/new.zip")
 SHA=$(shasum -a 256 "$W/srv/new.zip" | cut -d' ' -f1)

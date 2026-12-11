@@ -39,7 +39,7 @@
 - **提示**：发现新版弹一次对话框（下载 / 以后再说 / 跳过这个版本），每次运行每个版本一次；开了自动下载并且落在灰度里（`install-id` 的随机数 % 100 < rollout）就直接下载。下完弹“已准备好”（以后再说 / 重启以更新）。设置的“关于”页一直显示状态和对应的按钮。
 - **下载**：`<数据目录>/update/<版本>/`，先 `.part`，大小和 SHA-256 对上才改名；只留一份。macOS 解压后 `codesign --verify --deep --strict`，当前 app 有签名团队时新的必须是同一个团队。
 - **安装**：只在 core 结束时（完全退出，或“重启以更新”= `CMD_UPDATE` APPLY 再 `CMD_QUIT`）。磁盘上的程序和运行中的不是同一个（`yc_build_id_now`，比如期间手动装了别的）就不装。
-  - macOS：把自己复制到 `<数据目录>/update/ycode-apply`，按 `apply.plan` 以 `--apply-update` 启动；它等 core 的进程结束（最多 20 秒），把旧 app 改名成 `YCode.app.ycode-old`、新的移进来（跨卷用 ditto），成功删掉旧的，失败改回去；要求重启时 `open` 它。日志在 `update/apply.log`。
+  - macOS：把整个 app 复制到 `<数据目录>/update/ycode-apply.app`（APFS 上是克隆，不占空间），运行其中的可执行文件，按 `apply.plan` 以 `--apply-update` 启动；它等 core 的进程结束（最多 20 秒），把旧 app 改名成 `YCode.app.ycode-old`、新的移进来（跨卷用 ditto），成功删掉旧的，失败改回去；要求重启时 `open` 它。日志在 `update/apply.log`。只复制可执行文件不行：用 Developer ID 签名、开了 hardened runtime 的可执行文件，离开它的包（Info.plist 和资源都封在签名里）一运行就被系统杀掉（SIGKILL）；ad hoc 签名时没有这个问题，所以 0.3.0 之前没发现。
   - Windows：以 `/S` 启动下载的安装包，`YCODE_UPDATE_RELAUNCH=1` 时它装完再启动 YCode（`ycode.nsi` 的 `.onInstSuccess`）；它原本就会关掉在跑的 ycode、静默卸载旧版；桌面快捷方式原来有就重建。
   - Linux、Homebrew、Scoop、zip 解压的、源码构建的：只提示怎么更新（`RK_UPDATE` 的 `how`），不自己换。
 - **数据**：数据库比程序认识的新（`user_version` > `STORE_VERSION`）时不打开、不写，提示安装新版（`core-db-newer`）；每次要迁移前先 `VACUUM INTO <数据目录>/backup/state-v<旧>.sqlite`，留两份，超过 1 GB 不拷。`usage.db` 是导出的数据，新版本的照旧重建。

@@ -1,7 +1,8 @@
 /* Putting a downloaded update in place (core/update/update.c; research/ycode-发布与更新设计.html 5.4). A program cannot
  * replace itself while it runs, so the core, as it ends, starts something else to do it:
- *   macOS    a copy of this executable as `ycode --apply-update` (main.c), which waits for the core to be gone, swaps
- *            the app (the old one kept until the new one is in), and opens it again when asked to
+ *   macOS    a copy of this app (update/ycode-apply.app; the executable alone is killed when signed with a Developer
+ *            ID) run as `ycode --apply-update` (main.c), which waits for the core to be gone, swaps the app (the old
+ *            one kept until the new one is in), and opens it again when asked to
  *   Windows  the installer itself, silent (/S): it closes ycode, replaces it, starts it again (YCODE_UPDATE_RELAUNCH)
  *   Linux    nothing: packages are the system's to update (these return false)
  * selfupdate_posix.c (macOS, Linux), selfupdate_win.c. */

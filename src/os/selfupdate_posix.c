@@ -2,7 +2,6 @@
 #include "os/selfupdate.h"
 #include "os/daemon.h"
 #include "os/proc.h"
-#include "os/copy.h"
 #include "base/util.h"
 #include <dirent.h>
 #include <errno.h>
@@ -44,6 +43,15 @@ void yc_selfupdate_rmtree(const char *path) {
 }
 
 #ifdef __APPLE__
+
+#include <copyfile.h>
+
+/* before 0.4.0 the helper was the executable alone, <data>/update/ycode-apply: removed when met */
+static void remove_old_helper(const char *dir) {
+    char *p = yc_printf("%s/ycode-apply", dir);
+    remove(p);
+    free(p);
+}
 
 static char *app_of_exe(const char *exe) {   /* ".../YCode.app/Contents/MacOS/ycode" -> ".../YCode.app" */
     const char *m = exe ? strstr(exe, ".app/Contents/MacOS/") : NULL;
@@ -96,7 +104,8 @@ bool yc_selfupdate_launch(const char *data_dir, const char *package, bool relaun
     char *self = yc_self_exe(), *app = app_of_exe(self);
     if (!app) { free(self); *why = yc_strdup("not a packaged app"); return false; }
     char *dir = yc_printf("%s/update", data_dir), *plan = yc_printf("%s/apply.plan", dir), *tmp = yc_printf("%s.tmp", plan);
-    char *helper = yc_printf("%s/ycode-apply", dir), *log = yc_printf("%s/apply.log", dir);
+    char *helper_app = yc_printf("%s/ycode-apply.app", dir), *helper = yc_printf("%s/Contents/MacOS/ycode", helper_app);
+    char *log = yc_printf("%s/apply.log", dir);
     bool ok = false;
     FILE *f = fopen(tmp, "w");
     if (f) {
@@ -104,13 +113,21 @@ bool yc_selfupdate_launch(const char *data_dir, const char *package, bool relaun
         ok = fclose(f) == 0 && yc_rename(tmp, plan);
     }
     if (!ok) { *why = yc_printf("%s: cannot be written", plan); goto out; }
-    /* the helper: a copy of this executable outside the app it replaces */
-    remove(helper);
-    bool cloned = false;   /* (no command here: this runs on the core's loop thread, as it ends) */
-    if (yc_copy_file(self, helper, &cloned) != 0 || chmod(helper, 0755) != 0) { *why = yc_strdup("the helper could not be copied"); ok = false; goto out; }
+    /* the helper: a copy of this whole app outside the one it replaces. Not the executable alone: signed with a Developer
+     * ID under the hardened runtime, its signature seals the bundle's Info.plist and resources, and the system kills
+     * it at exec outside them (SIGKILL, "invalid Info.plist"). Cloned on APFS (instant, no space), else copied
+     * (8-9 MB); in this process, no command (this runs on the core's loop thread, as it ends). */
+    remove_old_helper(dir);
+    yc_selfupdate_rmtree(helper_app);
+    if (copyfile(app, helper_app, NULL, COPYFILE_ALL | COPYFILE_RECURSIVE | COPYFILE_CLONE) != 0 || access(helper, X_OK) != 0) {
+        *why = yc_printf("the helper could not be copied: %s", strerror(errno));
+        yc_selfupdate_rmtree(helper_app);
+        ok = false;
+        goto out;
+    }
     ok = yc_spawn_detached(helper, "--apply-update", data_dir, log, why);
 out:
-    free(self); free(app); free(dir); free(plan); free(tmp); free(helper); free(log);
+    free(self); free(app); free(dir); free(plan); free(tmp); free(helper_app); free(helper); free(log);
     return ok;
 }
 
@@ -164,12 +181,13 @@ out:
         yc_run(NULL, open, NULL, NULL, 0);
     }
     char *upd = yc_printf("%s/update", dir);
-    if (rc == 0) {   /* the download's folder goes; the helper (this file) can go while it runs */
+    if (rc == 0) {   /* the download's folder goes; the helper (the app this runs from) can go while it runs */
         char *v = nw ? strrchr(nw, '/') : NULL;
         if (v) { char *vd = yc_strndup(nw, (size_t)(v - nw)); yc_selfupdate_rmtree(vd); free(vd); }
-        char *helper = yc_printf("%s/ycode-apply", upd);
-        remove(helper);
+        char *helper = yc_printf("%s/ycode-apply.app", upd);   /* (the app this runs from: it can go while it runs) */
+        yc_selfupdate_rmtree(helper);
         free(helper);
+        remove_old_helper(upd);
     }
     free(upd); free(nw); free(app); free(pid_s); free(rl); free(plan); free(path); free(dir);
     return rc;
