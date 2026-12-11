@@ -60,6 +60,9 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | 自定义高亮：主题按 token 细分配色；用户的语言文件（`yc_language` 的 JSON 形式，可继承内置语言），core 读、两边各自建表；不导入 TextMate / Sublime 语法 | 12-08 | [`editor/custom-syntax.md`](editor/custom-syntax.md)（12-08 已做） |
 | 回复翻译：每段回复的复制后面加“翻译”，流式、只在界面显示、不进对话；core 以不落盘的方式起一次 Claude 或 Codex 协议的 CLI（空目录、工具全关），设置里选 agent、模型、思考层级、目标语言 | 12-09 | [`agent/translation.md`](agent/translation.md) |
 | 发送前翻译：你发的消息先自动译成设置的语言（默认英文）再发给 agent，条目里留着原文和译文可以对照；翻译中、失败（重试或发原文）都有状态；全局开关 | 12-10 | [`agent/translation-send.md`](agent/translation-send.md) |
+| 人自己的会话也能开“ycode 代为同意”：每个会话自己的开关，放在模式块菜单里单独的一节（不画成 agent 的模式），默认关、不记住；只答“允许一次”；子会话继承。agy 先用它自己的 `auto` 模式 | 12-11 | [`agent/auto-approve.md`](agent/auto-approve.md) |
+| ACP 的 `_meta` 不为某一家写分支：驱动只认语义，各家的路径收进一张映射表；标准化后改读标准字段。agy 不另写驱动，继续走 ACP | 12-11 | [`agent/acp-meta.md`](agent/acp-meta.md) |
+| pi（`pi --mode rpc`）做原生驱动（12-11 定要做）；pi 没有审批，只做扩展对话框的显示和回答，不自带 TS 扩展 | 12-11 | [`agent/pi.md`](agent/pi.md) |
 | 项目 Dock：侧边 rail 和底部放大式 Dock，按会话状态做动画；rail 和底部不同时出现；A 里可选（默认关），工作台里必需，C 不支持；点图块进最早等你的会话，悬停列出等你和出错的会话；项目图标可从仓库固定路径自动找；快捷键 ⌘⌥1–9、⌘⌥0、⌘⌥↓ / Alt+ 同 | 12-09 | [`product/project-dock.md`](product/project-dock.md) |
 | 布局拆成三层：组件、容器（分栏、区块栈、标签宿主、浮层）、预设（几何树静态数据 + 行为策略）；树不开放给用户；先重构再加布局，重构前后 A、C 截图逐像素一致 | 12-09 | [`product/layout-composition.md`](product/layout-composition.md) |
 | 第三种布局“工作台”：左栏 Bots + 当前项目的会话 + 文件/搜索/Git，主区对话 + 右侧编辑区（自动开合），Dock 必需；会话列表不加“所有项目”开关；C 保留且仍是默认 | 12-09 | [`product/layout-bench.md`](product/layout-bench.md) |
@@ -92,6 +95,9 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | agent 核心 | [`agent/driver-turn.md`](agent/driver-turn.md) | G1–G15 驱动和轮次 |
 | | [`agent/handoff.md`](agent/handoff.md) | G20–G29 换 agent 和交接、通用回退 |
 | | [`agent/multi-agent.md`](agent/multi-agent.md) | G40–G52 多 agent，G60–G62 空闲回收 |
+| | [`agent/auto-approve.md`](agent/auto-approve.md) | AA1–AA9 会话的“代为同意”：模式菜单里的开关、存法、判断、子会话、agy 的 auto 和完全访问 |
+| | [`agent/acp-meta.md`](agent/acp-meta.md) | AM1–AM8 ACP 的 `_meta`：语义开关加各家路径的映射表（升级原因、插话、追加系统提示、分叉） |
+| | [`agent/pi.md`](agent/pi.md) | PI1–PI12 pi 的 RPC 驱动：命令和事件的对应、用量、会话文件、权限（扩展对话框）、项目信任 |
 | 工作树 | [`worktree/model-create.md`](worktree/model-create.md) | 数据模型、位置、创建 |
 | | [`worktree/delete-restore.md`](worktree/delete-restore.md) | 删除、丢失、恢复、启动时收拾 |
 | | [`worktree/bring-back-ui.md`](worktree/bring-back-ui.md) | 拿回结果、界面、健壮性、不做的 |
