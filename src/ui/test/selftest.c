@@ -278,11 +278,11 @@ static void paint_gallery(cui_ctx *ui, cui_rect r, void *user) {
 }
 static void gallery_frame(cui_ctx *ui) {
     #define G_(st) TILE_BIT(st)
-    static const unsigned parts[GALLERY] = { 0, G_(TILE_UNSEEN), G_(TILE_RUNNING), G_(TILE_REVIEW), G_(TILE_ERROR), G_(TILE_WAITING), 0,
-                                             G_(TILE_RUNNING) | G_(TILE_WAITING) | G_(TILE_REVIEW), G_(TILE_RUNNING) | G_(TILE_ERROR) | G_(TILE_UNSEEN) };
+    static const unsigned parts[GALLERY] = { 0, G_(TILE_REVIEW), G_(TILE_RUNNING), G_(TILE_REVIEW), G_(TILE_WAITING), G_(TILE_ERROR), 0,
+                                             G_(TILE_RUNNING) | G_(TILE_WAITING) | G_(TILE_REVIEW), G_(TILE_RUNNING) | G_(TILE_ERROR) | G_(TILE_REVIEW) };
     /* (CHANGED: the single ones moved on to the next state, each playing once; the last two lose their run, playing nothing) */
-    static const unsigned moved[GALLERY] = { G_(TILE_UNSEEN), G_(TILE_RUNNING), G_(TILE_REVIEW), G_(TILE_ERROR), G_(TILE_WAITING), 0, G_(TILE_UNSEEN),
-                                             G_(TILE_WAITING) | G_(TILE_REVIEW), G_(TILE_ERROR) | G_(TILE_UNSEEN) };
+    static const unsigned moved[GALLERY] = { G_(TILE_RUNNING), G_(TILE_RUNNING), G_(TILE_REVIEW), G_(TILE_WAITING), G_(TILE_ERROR), 0, G_(TILE_REVIEW),
+                                             G_(TILE_WAITING) | G_(TILE_REVIEW), G_(TILE_ERROR) | G_(TILE_REVIEW) };
     #undef G_
     static const char *names[GALLERY] = { "YC", "LN", "WE", "NO", "IN", "DO", "CU", "MX", "AB" };
     gallery_paint g;
@@ -6875,7 +6875,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         if (getenv("YCODE_SELFTEST_PROJFOCUS") && yc_now() - S.step_t > 1.5) {
             /* 12-10: a switch to a project goes to its thread to accept first of all, else its running one: by the Dock, by
              * its header in the list (ui_open_project); the thread page (C) to the running one alone; once accepted, running */
-            static int phase, dock, head, page, running, notified;
+            static int phase, dock, head, page, running, notified, order, blank, last;
             static double at;
             static int64_t p1, p2, ta, tb;
             const char *dir = getenv("YCODE_SELFTEST_PROJFOCUS");
@@ -6925,11 +6925,11 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 ui_open_project(p2);
                 page = M.selected == tb;
                 ui_pref_set(PREF_LAYOUT, LAYOUT_IDE);
-                ui_cmd(CMD_REVIEWED, 0, ta, NULL, NULL, a ? a->review.turn : 0, 0);
+                ui_cmd(CMD_THREAD_SEEN, 0, ta, NULL, NULL, a ? a->turn_count : 0, 0);   /* 12-11: looked at, no longer to review */
                 at = yc_now(); phase = 5; break;
             }
             if (phase == 5) {
-                if (STILL_WAITING(!a || a->review.turn > 0, at, 10)) break;
+                if (STILL_WAITING(!a || ui_thread_to_review(a), at, 10)) break;
                 M.current_project = p1; M.selected = 0;
                 ui_open_project(p2);
                 running = M.selected == tb;
@@ -6958,9 +6958,72 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 const ui_project *cp = model_current_project();
                 notified = M.selected == ta && M.current_project == p2 && cp && cp->id == p2 && tab && tab->kind == TAB_THREAD && tab->thread == ta;
                 if (!notified) fprintf(stderr, "selftest: projfocus notify selected=%lld project=%lld\n", (long long)M.selected, (long long)M.current_project);
+                ui_pref_set(PREF_LAYOUT, LAYOUT_BENCH);
+                phase = 60; break;
+            }
+            if (phase == 60) {   /* 12-11, the workbench: the order, on the UI's copies of the two threads (put back after) */
+                ui_project *q = model_project(p2);
+                if (!a || !b || !q) { phase = 6; break; }
+                ui_thread sa = *a, sb = *b;
+                int64_t ls = q->last_shown;
+                bool lk = q->last_known;
+                int64_t newest = 0;
+                for (int i = 0; i < M.nthreads && !newest; i++) if (M.threads[i]->project == p2 && M.threads[i]->id > 0) newest = M.threads[i]->id;
+                #define IDLE_(x) ((x)->status = TH_IDLE, (x)->unseen = false, (x)->pending = 0, (x)->sent_waiting = 0)
+                IDLE_(a); IDLE_(b);
+                int ok = 0, n = 0;
+                q->last_known = false;                     n++; ok += ui_project_focus(p2) == newest;   /* never shown: its newest */
+                q->last_known = true; q->last_shown = 0;   n++; ok += ui_project_focus(p2) == 0;        /* its blank page */
+                q->last_shown = ta;                        n++; ok += ui_project_focus(p2) == ta;
+                b->status = TH_RUNNING;                    n++; ok += ui_project_focus(p2) == tb;       /* running over the last */
+                a->unseen = true;                          n++; ok += ui_project_focus(p2) == ta;       /* to review over running */
+                b->pending = 1;                            n++; ok += ui_project_focus(p2) == tb;       /* waiting over to review */
+                a->status = TH_ERROR;                      n++; ok += ui_project_focus(p2) == ta;       /* an error not seen first */
+                a->unseen = false;                         n++; ok += ui_project_focus(p2) == tb;       /* one looked at: not gone back to */
+                b->pending = 0; a->status = TH_IDLE; a->unseen = true; q->last_shown = tb;
+                b->status = TH_IDLE; b->unseen = true;     n++; ok += ui_project_focus(p2) == tb;       /* in a tier, the last shown */
+                #undef IDLE_
+                *a = sa; *b = sb;
+                q->last_shown = ls; q->last_known = lk;
+                order = ok == n;
+                if (!order) fprintf(stderr, "selftest: projfocus order %d of %d\n", ok, n);
+                ui_cmd(CMD_CANCEL, 0, tb, NULL, NULL, 0, 0);
+                at = yc_now(); phase = 61; break;
+            }
+            if (phase == 61) {   /* both idle and looked at: nothing needs the person in it */
+                if (b && !ui_thread_busy(b) && b->unseen && b->turn_count > 0) ui_cmd(CMD_THREAD_SEEN, 0, tb, NULL, NULL, b->turn_count, 0);
+                if (a && a->unseen && a->turn_count > 0) ui_cmd(CMD_THREAD_SEEN, 0, ta, NULL, NULL, a->turn_count, 0);
+                if (STILL_WAITING(!a || !b || ui_thread_busy(b) || a->unseen || b->unseen || b->pending, at, 20)) break;
+                ui_show_draft(p2);   /* its blank page, noted at the frame's end */
+                at = yc_now(); phase = 62; break;
+            }
+            if (phase == 62) {
+                if (yc_now() - at < 0.3) break;
+                ui_open_project(p1);   /* away */
+                at = yc_now(); phase = 63; break;
+            }
+            if (phase == 63) {
+                if (yc_now() - at < 0.3) break;
+                ui_dock_open(p2);   /* back: its blank page */
+                blank = M.current_project == p2 && M.selected == 0 && M.draft_project == p2;
+                if (!blank) fprintf(stderr, "selftest: projfocus blank selected=%lld project=%lld\n", (long long)M.selected, (long long)M.current_project);
+                ui_select_thread(ta);
+                at = yc_now(); phase = 64; break;
+            }
+            if (phase == 64) {
+                if (yc_now() - at < 0.3) break;
+                ui_open_project(p1);
+                at = yc_now(); phase = 65; break;
+            }
+            if (phase == 65) {
+                if (yc_now() - at < 0.3) break;
+                ui_dock_open(p2);   /* back: the thread it showed */
+                last = M.selected == ta;
+                ui_pref_set(PREF_LAYOUT, LAYOUT_IDE);
                 phase = 6; break;
             }
             fprintf(stderr, "selftest: projfocus dock=%d head=%d page=%d running=%d notified=%d\n", dock, head, page, running, notified);
+            fprintf(stderr, "selftest: projfocus bench order=%d blank=%d last=%d\n", order, blank, last);
             ui_seen_test(-1);
             if (tb > 0) ui_cmd(CMD_CANCEL, 0, tb, NULL, NULL, 0, 0);
             ui_cmd(CMD_REMOVE_PROJECT, p2, 0, NULL, NULL, 0, 0);
@@ -9506,7 +9569,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     for (int i = 0; i < M.nprojects && k < 6; i++) {
                         ui_project *pr = &M.projects[i];
                         if (pr->bot || !pr->path || !strstr(pr->path, "/dock-")) continue;
-                        pr->sum_running = mix[k][0]; pr->sum_waiting = mix[k][1]; pr->sum_review = mix[k][2]; pr->sum_error = mix[k][3]; pr->sum_unseen = mix[k][4];
+                        pr->sum_running = mix[k][0]; pr->sum_waiting = mix[k][1]; pr->sum_review = mix[k][2] + mix[k][4]; pr->sum_error = mix[k][3];
                         k++;
                     }
                     at = yc_now(); hstep = 1; break;
@@ -9790,8 +9853,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             break;
         }
         if (getenv("YCODE_SELFTEST_PROJSUM") && yc_now() - S.step_t > 1.0) {
-            /* batch 14 D1: EV_PROJECT_SUMMARY: come at start; a request waiting counted and listed; the turn's changes to
-             * review and its end not seen (the window looking elsewhere); seen once looked at (CMD_THREAD_SEEN); a second
+            /* batch 14 D1: EV_PROJECT_SUMMARY: come at start; a request waiting counted and listed; the turn's end to review
+             * (12-11: not seen, the window looking elsewhere) with its changes; no longer once looked at (CMD_THREAD_SEEN); a second
              * project moved first and back (CMD_PROJECT_MOVE) */
             static int phase, arrived, waiting, listed, review, unseen, seen, moved, back, pinged = -1, review_listed;
             static int64_t th, p1, p2;
@@ -9830,18 +9893,18 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 2; break;
             }
             if (phase == 2) {   /* the turn over, looked at from elsewhere: its changes to review, its end not seen */
-                if (STILL_WAITING(!pr || !w || ui_thread_busy(w) || pr->sum_waiting || pr->sum_unseen == 0 || pr->sum_review == 0, at, 60)) break;   /* (its review comes after its end: the checkpoint) */
+                if (STILL_WAITING(!pr || !w || ui_thread_busy(w) || pr->sum_waiting || pr->sum_review == 0 || !w->review.turn, at, 60)) break;   /* (its changes come after its end: the checkpoint) */
                 review = pr->sum_review >= 1;
                 char want_r[40];   /* 12-11: listed for the card, as one to review */
                 yc_snprintf(want_r, sizeof want_r, "%lld\tr\t", (long long)th);
                 review_listed = pr->sum_list && strstr(pr->sum_list, want_r) != NULL;
                 pinged = ui_dock_test_pings();   /* (counted as the Dock was built, after the request's frame began) */
-                unseen = pr->sum_unseen >= 1;
+                unseen = ui_thread_to_review(w);   /* 12-11: the thread's own "not seen" bit makes it one to review */
                 ui_seen_test(1);
                 at = yc_now(); phase = 3; break;
             }
             if (phase == 3) {   /* looked at */
-                if (STILL_WAITING(pr->sum_unseen != 0, at, 10)) break;
+                if (STILL_WAITING(pr->sum_review != 0 || ui_thread_to_review(w), at, 10)) break;
                 seen = 1;
                 ui_seen_test(-1);
                 if (!dir) { phase = 9; break; }

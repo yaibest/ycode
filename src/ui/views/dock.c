@@ -95,7 +95,7 @@ static void initials(const char *name, char out[8]) {
 static void tile_of(cui_ctx *ui, const ui_project *p, kit_tile *t, bool hovered, cui_color under) {
     memset(t, 0, sizeof *t);
     t->key = p->id;
-    t->parts = tile_parts(p->sum_running, p->sum_waiting, p->sum_review, p->sum_error, p->sum_unseen);
+    t->parts = tile_parts(p->sum_running, p->sum_waiting, p->sum_review, p->sum_error);
     t->count = p->sum_waiting;
     t->color = ui_badge_color(p);
     t->look = ui_pref(PREF_DOCK_TILES);
@@ -115,19 +115,22 @@ static void tile_of(cui_ctx *ui, const ui_project *p, kit_tile *t, bool hovered,
     kit_tile_prepare(ui, t);
 }
 
-/* where a click on it goes: (not in the thread page) its first thread to accept; its thread waiting longest for the person
- * (the summary's first "w" line); else as its row (ui_open_project) */
+/* where a click on it goes. The workbench (12-11): ui_project_focus's order alone (an error not seen, waiting, to review,
+ * running, what it last showed). Else (not in the thread page) its first thread to review; its thread waiting longest for
+ * the person (the summary's first "w" line); else as its row (ui_open_project) */
 void ui_dock_open(int64_t project) {
     const ui_project *p = model_project(project);
-    if (!ui_lay()->thread_page) {   /* (12-10: one to accept first of all, then one waiting; the thread page as it was) */
+    if (ui_lay()->focus_last) { ui_open_project(project); return; }
+    if (!ui_lay()->thread_page) {   /* (12-10: one to review first of all, then one waiting; the thread page as it was) */
         int64_t th = ui_project_focus(project);
-        const ui_thread *t = model_thread(th);
-        if (t && t->review.turn > 0 && !ui_thread_busy(t)) { ui_select_thread(th); return; }
+        if (ui_thread_to_review(model_thread(th))) { ui_select_thread(th); return; }
     }
-    if (p && p->sum_list) {
+    for (const char *s = p ? p->sum_list : NULL; s && *s;) {   /* the first "w" line (12-11: the errors come before them) */
         long long th = 0;
         char kind = 0;
-        if (sscanf(p->sum_list, "%lld\t%c\t", &th, &kind) == 2 && kind == 'w' && model_thread(th)) { ui_select_thread(th); return; }
+        if (sscanf(s, "%lld\t%c\t", &th, &kind) == 2 && kind == 'w' && model_thread(th)) { ui_select_thread(th); return; }
+        s = strchr(s, '\n');
+        if (s) s++;
     }
     ui_open_project(project);
 }
@@ -137,9 +140,8 @@ static void summary_line(const ui_project *p, char *out, size_t cap) {
     char part[64];
     size_t n = 0;
     out[0] = 0;
-    struct { int v; int id; } parts[] = { { p->sum_waiting, TR_threads_waiting_count }, { p->sum_error, TR_dock_errors_count },
-                                          { p->sum_review, TR_threads_review_count }, { p->sum_running, TR_sidebar_running },
-                                          { p->sum_unseen, TR_dock_unseen_count } };
+    struct { int v; int id; } parts[] = { { p->sum_error, TR_dock_errors_count }, { p->sum_waiting, TR_threads_waiting_count },
+                                          { p->sum_review, TR_threads_review_count }, { p->sum_running, TR_sidebar_running } };
     for (size_t i = 0; i < sizeof parts / sizeof parts[0]; i++) {
         if (!parts[i].v) continue;
         yc_tr_fmt(part, sizeof part, parts[i].id, 1, (const yc_targ[]){ TN("n", parts[i].v) });
@@ -171,7 +173,7 @@ static int tile_menu(cui_ctx *ui, const ui_project *mp) {
     return picked;
 }
 
-/* the hover card: the project's name, what its threads are at, the ones waiting, failed or to review (a click goes there) */
+/* the hover card: the project's name, what its threads are at, the ones failed, waiting or to review (a click goes there) */
 static bool card_body(cui_ctx *ui, const ui_project *p) {   /* true: a thread in it picked (gone to) */
     char line[256];
     kit_text(ui, p->name ? p->name : "", .medium = true, .fill = true, .nowrap = true);
@@ -390,12 +392,12 @@ static struct {
     int menu_kept;             /* self test: frames the Dock stayed open with its menu open, since the last call */
 } B;
 
-/* a dot: the color of its project's most pressing state (tile_state: waiting > error > review > running > not seen) */
+/* a dot: the color of its project's most pressing state (tile_state: error > waiting > review > running) */
 typedef struct { cui_rect r; int n, more, more_state; int state[HANDLE_DOTS]; bool lit; float fade, ping; } handle_paint;
 
 static yc_color dot_color(const yc_palette *p, int st) {
     return st == TILE_WAITING ? p->warning : st == TILE_ERROR ? p->error : st == TILE_REVIEW ? p->git[YC_GIT_ADDED]
-         : st == TILE_RUNNING || st == TILE_UNSEEN ? p->accent : p->text_dim;
+         : st == TILE_RUNNING ? p->accent : p->text_dim;
 }
 
 static void paint_handle(cui_ctx *ui, cui_rect window, void *user) {
@@ -465,7 +467,7 @@ void ui_dock_bottom(cui_ctx *ui, cui_rect bar) {
     int most = bar.w < 600 ? HANDLE_DOTS_NARROW : HANDLE_DOTS;
     for (int i = 0; i < n; i++) {
         const ui_project *p = list[i];
-        int st = tile_state(p->sum_running, p->sum_waiting, p->sum_review, p->sum_error, p->sum_unseen);
+        int st = tile_state(p->sum_running, p->sum_waiting, p->sum_review, p->sum_error);
         if (h.n < most) h.state[h.n++] = st;
         else if (st > h.more_state) h.more_state = st;   /* (TILE_* rise with how pressing they are) */
     }

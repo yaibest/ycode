@@ -287,7 +287,7 @@ typedef struct yc_project {
     char *icon;                            /* D6: the person's picture (a whole path), "-" its initials, NULL found in its folder;
                                             * "=text" a name of the person's in place of its initials (12-10, EV_PROJECT s3) */
     /* EV_PROJECT_SUMMARY (projsum.c): what was last sent, and whether to count again at the end of this turn of the loop */
-    int sum_running, sum_waiting, sum_review, sum_error, sum_unseen;
+    int sum_running, sum_waiting, sum_review, sum_error;
     char *sum_list;
     uint64_t sum_ver;
     bool sum_dirty, sum_sent;

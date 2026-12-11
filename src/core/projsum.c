@@ -14,30 +14,31 @@ static bool running(const yc_thread *t) { return t->status == TH_RUNNING || t->s
 /* a thread of the person's own list: not a sub-agent's conversation, not one another thread drives */
 static bool counted(const yc_thread *t) { return !t->parent && !t->driven; }
 
-static bool unseen(const yc_thread *t) {
+/* 12-11: "to review" (待验收) is a turn ended that the person has not looked at yet, with or without changes: looking at
+ * it is accepting it (changes are accepted by default, a turn can be reverted). It took the place of "done, not seen". */
+static bool to_review(const yc_thread *t) {
     return t->turn > 0 && t->turn > t->seen_turn && !running(t) && t->status != TH_ERROR && t->pending == 0;
 }
 
 static void count(yc_project *p) {
-    int run = 0, wait = 0, review = 0, err = 0, fresh = 0;
+    int run = 0, wait = 0, review = 0, err = 0;
     const yc_thread *list[YC_DOCK_ASKS];
     int nlist = 0;
-    /* the waiting ones first, the oldest first (least recently updated), then the stopped ones, then (12-11) the ones
-     * whose changes wait to be reviewed (a click on the tile goes to one of them first) */
+    /* (12-11) the stopped ones first, then the waiting ones, the oldest first (least recently updated), then the ones to
+     * review: the order a switch to the project goes by (ui/actions.c ui_project_focus) */
     for (int pass = 0; pass < 3; pass++)
         for (const yc_thread *t = CORE.threads; t; t = t->next) {
             if (t->project != p->id || !counted(t)) continue;
-            bool w = t->pending > 0, e = !w && t->status == TH_ERROR, r = !w && !e && t->review.turn > 0;
+            bool w = t->pending > 0, e = !w && t->status == TH_ERROR, r = to_review(t);
             if (pass == 0) {
                 run += running(t) && !w;
                 wait += w ? t->pending : 0;
-                review += t->review.turn > 0;
+                review += r;
                 err += e;
-                fresh += unseen(t);
             }
-            if (!(pass == 0 ? w : pass == 1 ? e : r) || nlist == YC_DOCK_ASKS) continue;
+            if (!(pass == 0 ? e : pass == 1 ? w : r) || nlist == YC_DOCK_ASKS) continue;
             int at = nlist;   /* by updated, oldest first, among its pass's */
-            while (at > 0 && pass == 0 && list[at - 1]->pending > 0 && list[at - 1]->updated > t->updated) { list[at] = list[at - 1]; at--; }
+            while (at > 0 && pass == 1 && list[at - 1]->pending > 0 && list[at - 1]->updated > t->updated) { list[at] = list[at - 1]; at--; }
             list[at] = t;
             nlist++;
         }
@@ -57,9 +58,9 @@ static void count(yc_project *p) {
     }
     char *text = b.len ? yc_buf_take(&b) : (yc_buf_free(&b), NULL);
     bool same = p->sum_sent && run == p->sum_running && wait == p->sum_waiting && review == p->sum_review && err == p->sum_error &&
-                fresh == p->sum_unseen && ((!text && !p->sum_list) || (text && p->sum_list && !strcmp(text, p->sum_list)));
+                ((!text && !p->sum_list) || (text && p->sum_list && !strcmp(text, p->sum_list)));
     if (same) { free(text); return; }
-    p->sum_running = run; p->sum_waiting = wait; p->sum_review = review; p->sum_error = err; p->sum_unseen = fresh;
+    p->sum_running = run; p->sum_waiting = wait; p->sum_review = review; p->sum_error = err;
     free(p->sum_list);
     p->sum_list = text;
     p->sum_ver++;
@@ -68,7 +69,6 @@ static void count(yc_project *p) {
     m->project = p->id;
     m->i1 = run; m->i2 = wait; m->i3 = review;
     m->seq = err;
-    m->base = (uint64_t)fresh;
     m->ver = p->sum_ver;
     if (text) { m->blob = yc_strdup(text); m->nblob = strlen(text); }
     yc_emit(m);

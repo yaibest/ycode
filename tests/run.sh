@@ -285,13 +285,14 @@ rm -rf "$WORK/proj-aside"
 if grep -q "selftest: projaside gone=1 back=1 kept=1 named=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    a project removed keeps its threads, back with its folder"
 else echo "FAIL  a project removed keeps its threads"; grep "selftest: projaside\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
-# 12-10: a switch to a project goes to its thread to accept first of all, else its running one (the Dock, its header); the
-# thread page to the running one; once accepted, the running one, still so after the project's tabs came back
+# 12-10: a switch to a project goes to its thread to review first of all, else its running one (the Dock, its header); the
+# thread page to the running one; once looked at, the running one, still so after the project's tabs came back. 12-11, the
+# workbench: an error not seen > waiting > to review > running > what it last showed (its blank page, a thread)
 mkdir -p "$WORK/proj-focus" && echo "hi" > "$WORK/proj-focus/a.txt" && (cd "$WORK/proj-focus" && git init -q && git add . && git -c user.email=t@t -c user.name=t commit -qm i)
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_PROJFOCUS="$WORK/proj-focus" "$BIN" 2>&1)
 rm -rf "$WORK/proj-focus"
-if grep -q "selftest: projfocus dock=1 head=1 page=1 running=1 notified=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+if grep -q "selftest: projfocus dock=1 head=1 page=1 running=1 notified=1" <<<"$out" && grep -q "selftest: projfocus bench order=1 blank=1 last=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    a project switched to: its thread to accept, else its running one"
 else echo "FAIL  a project switched to: its thread to accept"; grep "selftest: projfocus\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # batch 14 D1: each project's summary (EV_PROJECT_SUMMARY): come at start; a request waiting counted and listed; the turn's

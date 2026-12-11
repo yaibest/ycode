@@ -1003,12 +1003,10 @@ static void review_bar(cui_ctx *ui, ui_thread *t) {
         }
         if (revert && (kit_button_ex(ui, "review-undo", TR(git_review_undo), KIT_BUTTON_GHOST, true, TR(git_review_undo_tip)) || click == 1))
             ui_confirm_revert(t, t->review.turn - 1);
-        if (kit_button_ex(ui, "review-continue", TR(git_review_continue), KIT_BUTTON_NEUTRAL, true, TR(git_review_continue_tip)) || click == 2) {
+        if (kit_button_ex(ui, "review-continue", TR(git_review_continue), KIT_BUTTON_PRIMARY, true, TR(git_review_continue_tip)) || click == 2) {
             ui_select_thread(t->id);   /* A: its tab; C: the page */
             t->want_focus = true;
         }
-        if (kit_button_ex(ui, "review-accept", TR(git_review_accept), KIT_BUTTON_PRIMARY, true, TR(git_review_accept_tip)) || click == 0)
-            ui_cmd(CMD_REVIEWED, 0, t->id, NULL, NULL, t->review.turn, 0);
     }
     kit_separator(ui);
 }

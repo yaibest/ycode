@@ -284,19 +284,63 @@ static void send_draft_with(ui_thread *d, const char *files_json, const char *se
     model_draft_drop(project);
 }
 
-/* a project's header clicked: the first of its threads running, else its blank page (the draft, made
- * a thread when its first message is sent) */
-/* the thread a switch to the project goes to (12-10): its first one whose last turn's changes wait to be accepted ("待验收",
- * first of all), else its first one running; in the list's order. The thread page (C) is not changed: its first running
- * one alone, as before. Sub-agents' conversations, threads driven by another, archived ones are not gone to. 0 none */
+/* 12-11: "to review" (待验收): its last turn ended and the person has not looked at it yet, with or without changes; idle,
+ * not stopped on an error, not waiting. Looking at it ends it (changes are accepted by default; a turn can be reverted).
+ * The core's bit (EV_SUMMARY's YC_SUMMARY_UNSEEN); the core counts the same for the project (projsum.c) */
+bool ui_thread_to_review(const ui_thread *t) {
+    return t && t->unseen && t->pending == 0 && t->sent_waiting == 0 && !ui_thread_busy(t) && t->status != TH_ERROR;
+}
+
+/* stopped on an error the person has not looked at yet (one looked at and left is not gone back to) */
+bool ui_thread_error_new(const ui_thread *t) {
+    return t && t->unseen && t->status == TH_ERROR && t->pending == 0 && t->sent_waiting == 0;
+}
+
+/* the threads a switch to a project may go to: not a sub-agent's conversation, not one another drives, not archived */
+static bool focusable(const ui_thread *t, int64_t project) {
+    return t->project == project && t->id > 0 && !t->parent && !t->driven && !t->archived;
+}
+
+/* the workbench (ui_layout.focus_last, 12-11): an error not seen, then the one waiting longest, then one to review, then one
+ * running; in each of those the one it last showed when it is one of them, else the list's first (the newest). Nothing
+ * needing the person: what it last showed (a thread still there, else its blank page); never shown: its newest thread */
+static int64_t bench_focus(int64_t project) {
+    const ui_project *p = model_project(project);
+    int64_t last = p && p->last_known ? p->last_shown : -1;
+    for (int tier = 0; tier < 4; tier++) {
+        int64_t pick = 0;
+        for (int i = 0; i < M.nthreads; i++) {
+            const ui_thread *t = M.threads[i];
+            if (!focusable(t, project)) continue;
+            bool waits = t->pending > 0 || t->sent_waiting > 0;
+            bool in = tier == 0 ? ui_thread_error_new(t) : tier == 1 ? waits : tier == 2 ? ui_thread_to_review(t) : !waits && ui_thread_busy(t);
+            if (!in) continue;
+            if (tier == 1) pick = t->id;   /* the list is newest first: the last one met has waited longest */
+            else if (t->id == last) return t->id;
+            else if (!pick) pick = t->id;
+        }
+        if (pick) return pick;
+    }
+    if (last > 0) {
+        const ui_thread *t = model_thread(last);
+        if (t && focusable(t, project)) return last;
+    }
+    if (last == 0) return 0;   /* its blank page */
+    for (int i = 0; i < M.nthreads; i++) if (focusable(M.threads[i], project)) return M.threads[i]->id;
+    return 0;
+}
+
+/* the thread a switch to the project goes to, 0 its blank page. The workbench: bench_focus. Else (12-10) its first one to
+ * review ("待验收", first of all), else its first one running; in the list's order. The thread page (C) is not changed: its
+ * first running one alone, as before */
 int64_t ui_project_focus(int64_t project) {
+    if (ui_lay()->focus_last) return bench_focus(project);
     bool page = ui_lay()->thread_page;
     for (int pass = page ? 1 : 0; pass < 2; pass++)
         for (int i = 0; i < M.nthreads; i++) {
             const ui_thread *t = M.threads[i];
-            if (t->project != project || t->id <= 0 || t->parent || t->driven || t->archived) continue;
-            bool waits = t->pending > 0 || t->sent_waiting > 0;
-            if (pass == 0 ? t->review.turn > 0 && !waits && !ui_thread_busy(t) : ui_thread_busy(t)) return t->id;
+            if (!focusable(t, project)) continue;
+            if (pass == 0 ? ui_thread_to_review(t) : ui_thread_busy(t)) return t->id;
         }
     return 0;
 }
@@ -333,6 +377,8 @@ void ui_go_to_root(int64_t root) {
 void ui_open_project(int64_t project) {
     int64_t th = ui_project_focus(project);
     if (th) { ui_select_thread(th); return; }
+    ui_thread *d = ui_lay()->focus_last ? model_draft(project, false) : NULL;
+    if (d) { ui_show_draft(project); d->want_focus = true; return; }   /* the workbench: its blank page as it was left */
     ui_new_thread(project, false);
 }
 

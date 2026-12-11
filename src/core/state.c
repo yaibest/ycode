@@ -452,6 +452,7 @@ void yc_emit_summary(yc_thread *t) {
         }
         m->base = (waiting & 0xffff) | ((running & 0xffff) << 16) | ((all & 0xffff) << 32);
     }
+    if (t->turn > t->seen_turn) m->base |= YC_SUMMARY_UNSEEN;   /* 12-11: to review, an error not seen (the UI's ui_thread_to_review) */
     if (ask) {
         m->seq = ask->seq;
         m->s1 = yc_strdup(ask->title);

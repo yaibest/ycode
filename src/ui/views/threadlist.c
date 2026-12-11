@@ -219,7 +219,7 @@ static bool row_running(const ui_thread *t) {
     return !waiting(t) && (ui_thread_busy(t) || t->nbg || t->agents_running || (test_running && t->id == test_running));
 }
 
-static bool to_review(const ui_thread *t) { return t->review.turn > 0 && !waiting(t) && !ui_thread_busy(t); }   /* the core's (EV_SUMMARY) */
+static bool to_review(const ui_thread *t) { return ui_thread_to_review(t); }   /* 12-11: a turn ended, not looked at (EV_SUMMARY) */
 
 void ui_thread_list_counts(int *wait, int *running, int *review) {
     *wait = *running = *review = 0;
@@ -356,7 +356,7 @@ static void paint_row(cui_ctx *ui, cui_rect row, void *user) {
         right -= w + 6;
         float mw = cui_measure_text(ui, CUI_FONT_MONO, UI_FONT_SMALL, r->minus, -1).width;
         float pw = cui_measure_text(ui, CUI_FONT_MONO, UI_FONT_SMALL, r->plus, -1).width;
-        if (right - mw - pw - 6 > lx + 40) {   /* the counts while there is room for the title */
+        if (r->plus[0] && right - mw - pw - 6 > lx + 40) {   /* the counts while there is room for the title */
             cui_draw_text(ui, CUI_FONT_MONO, UI_FONT_SMALL, (cui_vec2){ right - mw, ty }, ui_c(p->git[YC_GIT_DELETED]), r->minus, -1);
             cui_draw_text(ui, CUI_FONT_MONO, UI_FONT_SMALL, (cui_vec2){ right - mw - 4 - pw, ty }, ui_c(g), r->plus, -1);
             right -= mw + pw + 4 + 8;
@@ -466,7 +466,7 @@ static bool thread_row(cui_ctx *ui, ui_thread *t, int group, time_t now) {
     rp.chip = waiting(t) && !two;
     rp.review = !two && to_review(t);
     rp.review_problems = rp.review && t->review.problems > 0;
-    if (rp.review) {
+    if (rp.review && t->review.turn > 0) {   /* (a turn that changed nothing: the mark alone) */
         yc_snprintf(rp.plus, sizeof rp.plus, "+%d", t->review.added);
         yc_snprintf(rp.minus, sizeof rp.minus, "\xe2\x88\x92%d", t->review.removed);
     }
@@ -492,7 +492,7 @@ static bool thread_row(cui_ctx *ui, ui_thread *t, int group, time_t now) {
             test_open = 0;
             opened = true;
             ui_select_thread(t->id);
-            if (rp.review) {   /* its turn's changes: they are what it waits on */
+            if (rp.review && t->review.turn > 0) {   /* its turn's changes: they are what it waits on */
                 int turn = t->review.turn;
                 if (ui_lay()->thread_page) ui_panel_show_changes(t, turn);
                 else { ui_show_changes(t, turn); ui_tab_open_diff(t->id, t->root); }

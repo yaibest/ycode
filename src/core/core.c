@@ -1983,6 +1983,7 @@ static void handle(yc_msg *m) {
             t->seen_turn = turn;
             yc_store_thread_seen(t->id, turn);
             yc_project_dirty(t->project);
+            yc_emit_summary(t);   /* (12-11: its "not seen" bit, which makes it one to review) */
         }
         break;
     }

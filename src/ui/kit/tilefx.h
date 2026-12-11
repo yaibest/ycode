@@ -7,25 +7,25 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-/* in rising priority: the most pressing of a project's (the status bar handle's dot, its "+N") */
-enum { TILE_IDLE = 0, TILE_UNSEEN, TILE_RUNNING, TILE_REVIEW, TILE_ERROR, TILE_WAITING };
-int tile_state(int running, int waiting, int review, int error, int unseen);
+/* in rising priority: the most pressing of a project's (the status bar handle's dot, its "+N"). 12-11: an error above
+ * waiting; "done, not seen" is gone into "to review" (a turn ended, not looked at, with or without changes) */
+enum { TILE_IDLE = 0, TILE_RUNNING, TILE_REVIEW, TILE_WAITING, TILE_ERROR, TILE_STATES };
+int tile_state(int running, int waiting, int review, int error);
 
 /* 12-11: what a tile shows, in three places of its own, so one does not hide another (a thread running while another
  * waits to be reviewed showed only the review): running (the light round its outline), an ask in its top corner
- * (waiting over an error) and a result in its bottom corner (to review over not seen). A set of TILE_BIT(state) */
+ * (an error over waiting) and to review in its bottom corner. A set of TILE_BIT(state) */
 #define TILE_BIT(state) (1u << (state))
 #define TILE_ASKS (TILE_BIT(TILE_WAITING) | TILE_BIT(TILE_ERROR))
-#define TILE_RESULTS (TILE_BIT(TILE_REVIEW) | TILE_BIT(TILE_UNSEEN))
-unsigned tile_parts(int running, int waiting, int review, int error, int unseen);
+#define TILE_RESULTS TILE_BIT(TILE_REVIEW)
+unsigned tile_parts(int running, int waiting, int review, int error);
 int tile_top(unsigned parts);   /* its most pressing, TILE_IDLE for none */
 
 /* the one-shot animations a state starts when a project enters it */
 /* (12-11: waiting none, its badge just appears: the bounce was too much) */
-enum { TILE_FX_NONE = 0, TILE_FX_SHAKE, TILE_FX_POP, TILE_FX_RIPPLE, TILE_FX_RING_IN };
+enum { TILE_FX_NONE = 0, TILE_FX_SHAKE, TILE_FX_POP, TILE_FX_RING_IN };
 #define TILE_FX_SHAKE_S 0.32
 #define TILE_FX_POP_S 0.2
-#define TILE_FX_RIPPLE_S 0.7
 #define TILE_FX_RING_IN_S 0.2
 #define TILE_QUIET_S 1.5        /* a project's parts changing again within this: no animation (back and forth flickers) */
 #define TILE_KEYS 256           /* projects remembered (UI_DOCK_PROJECTS); past it a new one is not, and never animates */

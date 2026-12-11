@@ -2,8 +2,8 @@
  * badge color (later its picture), and what its threads are at, in three places that do not hide each other (12-11):
  * running, a crisp light going round its outline in changing colors (the composer's) and a spinner in its top corner
  * when nothing asks there (12-11: no halo, no blurred band); an ask in its top
- * corner, the waiting count's badge or the error's "!" (12-11: still, no breathing glow); a result in its bottom corner, a dot to
- * review or not seen. A part coming on plays once (tilefx.c): a shake, a pop, a ripple, the light fading in (waiting: nothing, 12-11).
+ * corner, the error's "!" or the waiting count's badge (12-11: still, no breathing glow); to review in its bottom corner, a dot
+ * (12-11: "not seen" went into it). A part coming on plays once (tilefx.c): a shake, a pop, the light fading in (waiting: nothing, 12-11).
  * Animations off, or the window not in front: the lasting ones still, and no wakeups for them. */
 #include "ui/ui_internal.h"
 #include "ui/kit/tilefx.h"
@@ -80,11 +80,6 @@ void kit_tile_paint(cui_ctx *ui, const kit_tile *t, cui_rect r) {
     float rad = d * 0.28f;
     const yc_badge *bc = &p->badges[(t->color < 0 ? 0 : t->color) % YC_BADGE_COLORS];
     cui_color surface = t->under.a ? t->under : ui_c(p->frame_bg);   /* the outlines: what it sits on */
-    if (t->fx == TILE_FX_RIPPLE) {   /* a ring going out and fading */
-        cui_color rc = ui_c(p->accent);
-        rc.a = (uint8_t)(rc.a * 0.6f * (1 - t->fx_t));
-        cui_draw_arc(ui, c, d / 2 + d * 0.3f * t->fx_t, 0, 2 * PI, 2, rc);
-    }
     /* the current project: a ring round it; close in on small tiles (the Dock's 24 sit 4 apart). Running: the composer's
      * light going slowly round the same rounded outline, a crisp line in changing colors, over the ring when both (12-11:
      * no halo behind it, no second pass making a blurred band) */
@@ -119,14 +114,14 @@ void kit_tile_paint(cui_ctx *ui, const kit_tile *t, cui_rect r) {
     }
     cui_draw_text(ui, CUI_FONT_MEDIUM, fs, (cui_vec2){ roundf(c.x - w / 2), ui_text_top(ui, CUI_FONT_MEDIUM, fs, box.y, d) }, ui_c(letters), s, -1);
     }
-    /* the bottom corner: a dot to review, or one not seen */
+    /* the bottom corner: a dot to review */
     if (result) {
         bool small = d < 30;   /* (the Dock's scrolling row of 24s clips at the tile's edge: smaller, and inside it) */
         float k = t->fx == TILE_FX_POP ? pop(t->fx_t) : 1, rr = (small ? 3.5f : 5) * k;
         cui_vec2 low = small ? (cui_vec2){ box.x + d - 5.5f, box.y + d - 5.5f } : (cui_vec2){ box.x + d - 2, box.y + d - 2 };
         if (rr > 0.3f) {
             cui_draw_circle(ui, low, rr + 2, surface);
-            cui_draw_circle(ui, low, rr, ui_c(result == TILE_REVIEW ? p->git[YC_GIT_ADDED] : p->accent));
+            cui_draw_circle(ui, low, rr, ui_c(p->git[YC_GIT_ADDED]));
         }
     }
     /* the top corner: a count to answer, an error's "!"; else, running, the spinner */

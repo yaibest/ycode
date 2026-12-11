@@ -76,7 +76,8 @@ typedef struct {
     int speakers, speakers_at;    /* batch 8 J5: who asked its turns (the agent, its roles) among the loaded items; counted at nitems */
     int ask_seq;                  /* the oldest request waiting (its item), 0 none; its title, options (ACP JSON), detail's start */
     char *ask_title, *ask_options, *ask_detail;
-    yc_review review;             /* the last turn's changes not accepted yet (turn 0 none): "待验收" */
+    yc_review review;             /* the last turn's changes not accepted yet (turn 0 none): their counts, while "待验收" */
+    bool unseen;                  /* 12-11 (EV_SUMMARY's YC_SUMMARY_UNSEEN): its last turn's end not looked at: "待验收" when idle */
     char *review_list;            /* the new problems it brought (lint step 3, yc_review_list's lines), NULL none */
     bool want_focus;              /* its composer takes the keyboard next time it is built ("Continue") */
     int hist_at;                  /* Up in the composer: the draft is a message recalled, 1 + its place in the list then, 0 not */
@@ -169,10 +170,13 @@ typedef struct {
     char where_ref[128];
     int64_t bot;                  /* a bot's folder: the bot (EV_PROJECT's i2), 0 none */
     int order;                    /* its place among the projects (EV_PROJECT's i3): M.projects is kept in it */
+    int64_t last_shown;           /* 12-11, the workbench: the thread the window last showed in it, 0 its blank page (session.c
+                                   * keeps it by its folder; ui_project_focus goes back to it when nothing in it needs the person) */
+    bool last_known;              /* last_shown noted: false, never shown yet */
     /* EV_PROJECT_SUMMARY (batch 14 D1): what its threads are at, the core's count */
-    int sum_running, sum_waiting, sum_review, sum_error, sum_unseen;
+    int sum_running, sum_waiting, sum_review, sum_error;
     uint64_t sum_ver;             /* 0: none come yet */
-    char *sum_list;               /* its threads waiting, stopped on an error, to review: "thread \t w|e|r \t title" lines, NULL none */
+    char *sum_list;               /* its threads stopped on an error, waiting, to review: "thread \t e|w|r \t title" lines, NULL none */
 } ui_project;
 
 typedef struct {                  /* a bot (EV_BOT), the core's record's copy */

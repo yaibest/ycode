@@ -67,7 +67,7 @@ static const ui_layout layouts[] = {
     [LAYOUT_THREAD] = { .id = LAYOUT_THREAD, .thread_page = true, .scope_all = true, .views_in_panel = true, .threads_key_sidebar = true,
                         .own_bars = true, .term_in_panel = true, .launcher = true, .tree = &c_tree },
     [LAYOUT_BENCH] = { .id = LAYOUT_BENCH, .thread_page = true, .threads_key_sidebar = true, .own_bars = true, .term_in_panel = true,
-                       .sidebar_bar = true, .threads_flat = true, .panel_auto = true, .sidebar_floats_below = 1000, .dock = UI_DOCK_ALWAYS, .tree = &b_tree },
+                       .sidebar_bar = true, .threads_flat = true, .focus_last = true, .panel_auto = true, .sidebar_floats_below = 1000, .dock = UI_DOCK_ALWAYS, .tree = &b_tree },
 };
 
 const ui_layout *ui_lay(void) {

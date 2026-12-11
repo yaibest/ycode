@@ -382,7 +382,10 @@ ui_thread *ui_shown_thread(void);
 void ui_open_project(int64_t project);                     /* ui_project_focus's thread, else its blank page */
 void ui_go_to_thread(int64_t thread);                     /* actions.c: its project current, it focused, the window in front (a notification) */
 void ui_go_to_root(int64_t root);                         /* actions.c: a folder's project (or a thread on it) current, the window in front */
-int64_t ui_project_focus(int64_t project);                /* actions.c: a switch to it goes to: its first to accept, else running (C: running); 0 none */
+int64_t ui_project_focus(int64_t project);                /* actions.c: the thread a switch to it goes to, 0 its blank page (the workbench: an
+                                                           * error not seen > waiting > to review > running > what it last showed) */
+bool ui_thread_to_review(const ui_thread *t);              /* actions.c: "待验收": its last turn's end not looked at, idle */
+bool ui_thread_error_new(const ui_thread *t);              /* actions.c: stopped on an error not looked at */
 void ui_thread_list_test_open_project(int64_t project);    /* self test: the project's header as clicked */                          /* the selected thread, else the draft shown */
 void ui_send_draft(ui_thread *d, const char *files_json);   /* the composer's send for a draft */
 void ui_compact(ui_thread *t);

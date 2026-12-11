@@ -29,6 +29,8 @@ typedef struct ui_layout {
     bool launcher;                /* the panel with nothing in it shows the launcher (C) */
     bool threads_flat;            /* the thread list is the current project's rows alone: no search (its "N more" popover
                                    * has one), no project header, as many rows as its height fits (the workbench) */
+    bool focus_last;              /* a switch to a project goes, past an error not seen, a thread waiting, one to review, one
+                                   * running, to what it last showed (a thread, its blank page): ui_project_focus (the workbench) */
     bool panel_auto;              /* the panel opens for a file or a diff opened, closes once its last tab is (the workbench) */
     float sidebar_floats_below;   /* a window narrower than this: the sidebar floats over the content (the workbench), 0 never */
     int dock;                     /* the project Dock (views/dock.c): UI_DOCK_NEVER (C), _OPTIONAL (A), _ALWAYS (the workbench) */

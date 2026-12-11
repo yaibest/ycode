@@ -42,7 +42,9 @@ enum {
                           then those that ended in the last YC_BG_LINGER_MS, a line each "!id \t kind \t what \t how \t since \t
                           ended \t limit" (how YC_BG_END_*, the times Unix ms), at most YC_BG_ENDED; then the sub-agents of the current turn (their rows), a line each
                           "@seq \t status \t started \t ended \t steps \t tokens \t what \t step" (Unix ms, ended 0 running; tokens 0
-                          not known; what the row's title, step its last), at most YC_SUBAGENTS; NULL none */
+                          not known; what the row's title, step its last), at most YC_SUBAGENTS; NULL none. base: the threads it
+                          drives, waiting (bits 0-15), running (16-31), all (32-47); bit YC_SUMMARY_UNSEEN (12-11) its last turn's
+                          end not looked at yet (CMD_THREAD_SEEN): with it idle, a thread to review, or stopped on an error not seen */
     EV_ITEM,           /* thread, seq, i1 kind, i2 tool status, s1 text, s2 title, s3 input, s4 output, i3 resolved; ver the items' version
                           (the item's own from now on); base the output's whole length when s4 is cut (proto/items.h yc_out_cut), else 0.
                           RK_ITEMS: sent only while the UI subscribes to the thread's items */
@@ -110,12 +112,13 @@ enum {
     EV_QUOTA_TEST,     /* batch 13 step 5: CMD_QUOTA_TEST's answer, to the client that asked: seq its, i1 1 an answer (s1 its quota
                           JSON, RK_QUOTA's shape), 0 not (s1 why: a kind as RK_QUOTA's error, s2 the provider's own words) */
     EV_PROJECT_SUMMARY,   /* batch 14 D1 (docs/design/product/project-dock.md): project, what its threads are at, counted by the core:
-                          i1 running (a turn, a background task), i2 permission requests and questions waiting, i3 turns waiting for
-                          review, seq threads stopped on an error, base threads whose last turn the person has not seen (a sub-agent's
-                          and a driven thread's not counted); ver up by one each time one of them changes; blob the threads waiting
-                          and stopped on an error, oldest waiting first, at most YC_DOCK_ASKS, a line each "thread \t w|e \t title"
-                          (the title cut at YC_DOCK_TITLE bytes); sent when they change (once a turn of the core's loop at most),
-                          and for each project at start */
+                          i1 running (a turn, a background task), i2 permission requests and questions waiting, i3 threads to
+                          review (12-11: a turn ended that the person has not looked at, with or without changes; not running, not
+                          stopped on an error, not waiting), seq threads stopped on an error (a sub-agent's and a driven thread's not
+                          counted); ver up by one each time one of them changes; blob the threads stopped on an error, then waiting
+                          (oldest first), then to review, at most YC_DOCK_ASKS, a line each "thread \t e|w|r \t title" (the title cut
+                          at YC_DOCK_TITLE bytes); sent when they change (once a turn of the core's loop at most), and for each
+                          project at start */
     EV_KINDS           /* not a kind: the count, for proto/route.c's table */
 };
 
@@ -513,6 +516,8 @@ typedef struct {
 #define YC_TERM_ACK_STEP (64u << 10)
 enum { GIT_COMMIT_AMEND = 1, GIT_COMMIT_PUSH = 2 };   /* CMD_GIT_COMMIT i1 */
 enum { YC_SWITCH_PLAIN, YC_SWITCH_CREATE, YC_SWITCH_TRACK, YC_SWITCH_DETACH };   /* CMD_GIT_SWITCH i1 */
+
+#define YC_SUMMARY_UNSEEN (1ull << 48)   /* EV_SUMMARY's base */
 
 typedef struct yc_msg {
     int kind;

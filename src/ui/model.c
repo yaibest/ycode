@@ -1572,7 +1572,6 @@ void model_apply(yc_msg *m) {
         if (!p) break;
         p->sum_running = m->i1; p->sum_waiting = m->i2; p->sum_review = m->i3;
         p->sum_error = m->seq;
-        p->sum_unseen = (int)m->base;
         p->sum_ver = m->ver;
         free(p->sum_list);
         p->sum_list = m->blob && m->nblob ? yc_strndup(m->blob, m->nblob) : NULL;
@@ -1716,6 +1715,7 @@ void model_apply(yc_msg *m) {
         t->sent_waiting = (int)(m->base & 0xffff);
         t->sent_running = (int)((m->base >> 16) & 0xffff);
         t->sent_all = (int)((m->base >> 32) & 0xffff);
+        t->unseen = (m->base & YC_SUMMARY_UNSEEN) != 0;   /* 12-11: its last turn's end not looked at (ui_thread_to_review) */
         t->started = m->ver ? (double)m->ver / 1000.0 : 0;
         t->ask_seq = m->seq;   /* the oldest request waiting: answered from the thread list */
         yc_replace(&t->ask_title, m->s1);

@@ -187,6 +187,16 @@ static char *state_json(void) {
         yyjson_mut_arr_append(where, o);
     }
     yyjson_mut_obj_add_val(d, root, "where", where);
+    yyjson_mut_val *last = yyjson_mut_arr(d);   /* 12-11, the workbench: what each project last showed (0 its blank page) */
+    for (int i = 0; i < M.nprojects; i++) {
+        const ui_project *pr = &M.projects[i];
+        if (!pr->path || !pr->last_known) continue;
+        yyjson_mut_val *o = yyjson_mut_obj(d);
+        yyjson_mut_obj_add_strcpy(d, o, "path", pr->path);
+        yyjson_mut_obj_add_int(d, o, "thread", pr->last_shown);
+        yyjson_mut_arr_append(last, o);
+    }
+    yyjson_mut_obj_add_val(d, root, "last", last);
     write_folds(d, root);
     ui_notes_save(d, root);   /* F8: the diff notes */
     char *ok = ui_term_approvals();   /* the run configurations agreed to */
@@ -434,8 +444,25 @@ static void send(char *json) {
     S.saved = json;
 }
 
+/* 12-11, the workbench (ui_layout.focus_last): what the current project shows now, its last_shown: a thread of its own
+ * list, or its blank page (none selected: the page is its draft). A sub-agent's conversation, a thread another drives, one
+ * of another project still selected while the switch goes on: not noted */
+static void note_shown(void) {
+    ui_project *cur = model_current_project();
+    if (!cur) return;
+    int64_t v = 0;
+    if (M.selected) {
+        const ui_thread *t = model_thread(M.selected);
+        if (!t || t->project != cur->id || t->parent || t->driven) return;
+        v = t->id;
+    }
+    cur->last_shown = v;
+    cur->last_known = true;
+}
+
 void ui_session_frame(cui_ctx *ui) {
     switch_root(true);
+    if (ui_lay()->focus_last) note_shown();
     hist_note();
     double now = cui_time(ui);
     if (now - S.sent_at < 1.0) return;
@@ -518,6 +545,16 @@ void ui_session_restore(const char *json) {
             pr->where_new = yyjson_get_bool(yyjson_obj_get(o, "new"));
             pr->where_base = (int)yyjson_get_int(yyjson_obj_get(o, "base"));
             yc_snprintf(pr->where_ref, sizeof pr->where_ref, "%s", yyjson_get_str(yyjson_obj_get(o, "ref")) ? yyjson_get_str(yyjson_obj_get(o, "ref")) : "");
+        }
+    }
+    yyjson_arr_foreach(yyjson_obj_get(root, "last"), idx, max, o) {   /* 12-11 */
+        const char *path = yyjson_get_str(yyjson_obj_get(o, "path"));
+        yyjson_val *th = yyjson_obj_get(o, "thread");
+        for (int i = 0; path && yyjson_is_int(th) && i < M.nprojects; i++) {
+            ui_project *pr = &M.projects[i];
+            if (!pr->path || !yc_path_same(pr->path, path)) continue;
+            pr->last_shown = yyjson_get_sint(th) > 0 ? yyjson_get_sint(th) : 0;
+            pr->last_known = true;
         }
     }
     yyjson_arr_foreach(others, idx, max, o) {

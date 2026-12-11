@@ -5,24 +5,25 @@
 #include <stdlib.h>
 
 void test_tilefx(void) {
-    /* the most pressing (the handle's dot): waiting > error > review > running > not seen > idle */
-    CHECK(tile_state(0, 0, 0, 0, 0) == TILE_IDLE);
-    CHECK(tile_state(0, 0, 0, 0, 2) == TILE_UNSEEN);
-    CHECK(tile_state(1, 0, 0, 0, 2) == TILE_RUNNING);
-    CHECK(tile_state(1, 0, 1, 0, 2) == TILE_REVIEW);
-    CHECK(tile_state(1, 0, 1, 1, 2) == TILE_ERROR);
-    CHECK(tile_state(1, 3, 1, 1, 2) == TILE_WAITING);
+    /* the most pressing (the handle's dot): error > waiting > review > running > idle (12-11: the error first; "not seen" is
+     * gone into "to review") */
+    CHECK(tile_state(0, 0, 0, 0) == TILE_IDLE);
+    CHECK(tile_state(1, 0, 0, 0) == TILE_RUNNING);
+    CHECK(tile_state(1, 0, 1, 0) == TILE_REVIEW);
+    CHECK(tile_state(1, 3, 1, 0) == TILE_WAITING);
+    CHECK(tile_state(1, 3, 1, 1) == TILE_ERROR);
     /* 12-11: the parts, each in its own place: running with a thread to review shows both (it showed only the review);
-     * one ask (waiting over an error), one result (review over not seen) */
+     * one ask (an error over waiting) */
     const unsigned RUN = TILE_BIT(TILE_RUNNING), WAIT = TILE_BIT(TILE_WAITING), ERR = TILE_BIT(TILE_ERROR),
-                   REV = TILE_BIT(TILE_REVIEW), NEW = TILE_BIT(TILE_UNSEEN);
-    CHECK(tile_parts(0, 0, 0, 0, 0) == 0 && tile_top(0) == TILE_IDLE);
-    CHECK(tile_parts(2, 0, 1, 0, 0) == (RUN | REV));
-    CHECK(tile_parts(1, 3, 1, 1, 2) == (RUN | WAIT | REV));
-    CHECK(tile_parts(1, 0, 0, 1, 2) == (RUN | ERR | NEW));
-    CHECK(tile_parts(0, 0, 0, 0, 4) == NEW && tile_top(NEW) == TILE_UNSEEN);
-    CHECK(tile_top(RUN | REV) == TILE_REVIEW && tile_top(RUN | NEW) == TILE_RUNNING);
+                   REV = TILE_BIT(TILE_REVIEW);
+    CHECK(tile_parts(0, 0, 0, 0) == 0 && tile_top(0) == TILE_IDLE);
+    CHECK(tile_parts(2, 0, 1, 0) == (RUN | REV));
+    CHECK(tile_parts(1, 3, 1, 0) == (RUN | WAIT | REV));
+    CHECK(tile_parts(1, 3, 1, 1) == (RUN | ERR | REV));
+    CHECK(tile_parts(0, 0, 4, 0) == REV && tile_top(REV) == TILE_REVIEW);
+    CHECK(tile_top(RUN | REV) == TILE_REVIEW && tile_top(RUN) == TILE_RUNNING);
     CHECK(tile_top((RUN | WAIT | REV) & (TILE_ASKS | TILE_RESULTS)) == TILE_WAITING);
+    CHECK(tile_top(WAIT | ERR) == TILE_ERROR);
 
     tile_book *b = calloc(1, sizeof *b);
     float t;
@@ -39,16 +40,15 @@ void test_tilefx(void) {
     /* back and forth within TILE_QUIET_S: no animation, only the first */
     CHECK(tile_note(b, 7, ERR, 20.0) == TILE_FX_SHAKE);
     CHECK(tile_note(b, 7, REV, 20.5) == TILE_FX_NONE);
-    CHECK(tile_note(b, 7, NEW, 21.0) == TILE_FX_NONE);
+    CHECK(tile_note(b, 7, RUN, 21.0) == TILE_FX_NONE);
     CHECK(tile_note(b, 7, REV, 23.0) == TILE_FX_POP);
-    CHECK(tile_note(b, 7, NEW, 25.0) == TILE_FX_RIPPLE);
     CHECK(tile_note(b, 7, 0, 27.0) == TILE_FX_NONE);   /* idle: none */
     /* 12-11: a part coming on beside others plays its own; several at once, the most pressing; one going, none */
     CHECK(tile_note(b, 7, RUN, 30.0) == TILE_FX_RING_IN);
     CHECK(tile_note(b, 7, RUN | REV, 32.0) == TILE_FX_POP);   /* (the running stays) */
     CHECK(tile_note(b, 7, RUN | REV | WAIT, 34.0) == TILE_FX_NONE);
     CHECK(tile_note(b, 7, REV | WAIT, 36.0) == TILE_FX_NONE);   /* the run ended: nothing plays */
-    CHECK(tile_note(b, 7, RUN | ERR | NEW, 38.0) == TILE_FX_SHAKE);
+    CHECK(tile_note(b, 7, RUN | ERR, 38.0) == TILE_FX_SHAKE);
     CHECK(tile_note(b, 7, 0, 40.0) == TILE_FX_NONE);
     CHECK(tile_note(b, 7, WAIT | REV, 42.0) == TILE_FX_POP);   /* (waiting plays nothing: the review's pop) */
     CHECK(tile_note(b, 7, 0, 44.0) == TILE_FX_NONE);

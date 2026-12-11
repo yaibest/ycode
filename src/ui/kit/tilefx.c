@@ -3,21 +3,20 @@
 #include <math.h>
 #include <string.h>
 
-int tile_state(int running, int waiting, int review, int error, int unseen) {
-    return tile_top(tile_parts(running, waiting, review, error, unseen));
+int tile_state(int running, int waiting, int review, int error) {
+    return tile_top(tile_parts(running, waiting, review, error));
 }
 
-unsigned tile_parts(int running, int waiting, int review, int error, int unseen) {
+unsigned tile_parts(int running, int waiting, int review, int error) {
     unsigned b = running > 0 ? TILE_BIT(TILE_RUNNING) : 0;
-    if (waiting > 0) b |= TILE_BIT(TILE_WAITING);   /* the top corner: one of them */
-    else if (error > 0) b |= TILE_BIT(TILE_ERROR);
-    if (review > 0) b |= TILE_BIT(TILE_REVIEW);     /* the bottom corner: one of them */
-    else if (unseen > 0) b |= TILE_BIT(TILE_UNSEEN);
+    if (error > 0) b |= TILE_BIT(TILE_ERROR);   /* the top corner: one of them (12-11: the error first) */
+    else if (waiting > 0) b |= TILE_BIT(TILE_WAITING);
+    if (review > 0) b |= TILE_BIT(TILE_REVIEW);  /* the bottom corner */
     return b;
 }
 
 int tile_top(unsigned parts) {
-    for (int st = TILE_WAITING; st > TILE_IDLE; st--) if (parts & TILE_BIT(st)) return st;
+    for (int st = TILE_STATES - 1; st > TILE_IDLE; st--) if (parts & TILE_BIT(st)) return st;
     return TILE_IDLE;
 }
 
@@ -25,7 +24,6 @@ double tile_fx_length(int fx) {
     switch (fx) {
     case TILE_FX_SHAKE: return TILE_FX_SHAKE_S;
     case TILE_FX_POP: return TILE_FX_POP_S;
-    case TILE_FX_RIPPLE: return TILE_FX_RIPPLE_S;
     case TILE_FX_RING_IN: return TILE_FX_RING_IN_S;
     default: return 0;
     }
@@ -36,7 +34,6 @@ static int entry_fx(int state) {
     case TILE_WAITING: return TILE_FX_NONE;   /* (12-11: its badge appears, no bouncing) */
     case TILE_ERROR: return TILE_FX_SHAKE;
     case TILE_REVIEW: return TILE_FX_POP;
-    case TILE_UNSEEN: return TILE_FX_RIPPLE;
     case TILE_RUNNING: return TILE_FX_RING_IN;
     default: return TILE_FX_NONE;
     }
@@ -64,7 +61,7 @@ int tile_note(tile_book *b, int64_t key, unsigned parts, double now) {
     m->parts = parts;
     m->changed = now;
     int fx = TILE_FX_NONE;   /* the most pressing of those coming on that plays something (waiting plays nothing) */
-    for (int st = TILE_WAITING; !quiet && st > TILE_IDLE && !fx; st--) if (came & TILE_BIT(st)) fx = entry_fx(st);
+    for (int st = TILE_STATES - 1; !quiet && st > TILE_IDLE && !fx; st--) if (came & TILE_BIT(st)) fx = entry_fx(st);
     if (fx) { m->fx = fx; m->fx_at = now; }
     return fx;
 }
