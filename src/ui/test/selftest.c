@@ -6727,14 +6727,22 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.6;
             break;
         }
-        if (getenv("YCODE_SELFTEST_THEMEMENU") && yc_now() - S.step_t > 1.5) {   /* to dark and back: menus follow the theme */
+        if (getenv("YCODE_SELFTEST_THEMEMENU") && yc_now() - S.step_t > 1.5) {   /* to dark and back: menus and code's surfaces follow the theme */
             static int phase;
-            static bool dark_ok;
+            static bool dark_ok, code_dark_ok;
             if (phase == 0) { ui_set_theme_mode(ui, 1); phase = 1; S.step_t = yc_now() - 0.8; break; }
-            cui_color want = ui_c(ui_pal()->popup_bg), have = cui_theme_get(ui)->menu.bg;
-            bool same = abs(want.r - have.r) <= 4 && abs(want.g - have.g) <= 4 && abs(want.b - have.b) <= 4;   /* 8-bit channels */
-            if (phase == 1) { dark_ok = same && ui_pal()->dark; ui_set_theme_mode(ui, 0); phase = 2; S.step_t = yc_now() - 0.8; break; }
-            fprintf(stderr, "selftest: thememenu dark=%d light=%d\n", dark_ok, same && !ui_pal()->dark);
+            const cui_theme *th = cui_theme_get(ui);
+            const yc_palette *p = ui_pal();
+            /* (8-bit channels, 4 apart at most: the switch's last frame of easing) */
+#define NEAR_C(w, h) (abs((w).r - (h).r) <= 4 && abs((w).g - (h).g) <= 4 && abs((w).b - (h).b) <= 4)
+            bool same = NEAR_C(ui_c(p->popup_bg), th->menu.bg);
+            /* the diff and the code editor on the editor's color, a code block on the groups', inline code as the conversation's */
+            bool code = NEAR_C(ui_c(p->editor_bg), th->code.editor_bg) && NEAR_C(ui_c(p->group_bg), th->code.block_bg) &&
+                        NEAR_C(ui_c(p->selected_inactive), th->code.inline_bg);
+#undef NEAR_C
+            if (phase == 1) { dark_ok = same && p->dark; code_dark_ok = code && p->dark; ui_set_theme_mode(ui, 0); phase = 2; S.step_t = yc_now() - 0.8; break; }
+            fprintf(stderr, "selftest: thememenu dark=%d light=%d\n", dark_ok, same && !p->dark);
+            fprintf(stderr, "selftest: themecode dark=%d light=%d\n", code_dark_ok, code && !p->dark);
             clear_env("YCODE_SELFTEST_THEMEMENU");
             S.step_t = yc_now() - 1.6;
             break;

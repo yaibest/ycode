@@ -82,6 +82,7 @@
 
 - 「日」「夜」之后再内置 20 套（`look/themes_builtin.c`），在两个主题下拉里用原名列出；默认仍是日 / 夜。IDE 自带的：VS Code Dark Modern / Light Modern、Darcula、IntelliJ Light、JetBrains Dark（新 UI）、GitHub Dark / Light、One Dark / One Light；流行主题：Dracula、Monokai、Solarized Dark / Light、Nord、Gruvbox Dark / Light、Tokyo Night / Day、Catppuccin Mocha / Latte。12 深 8 浅。
 - 每套只写 `yc_theme_tokens`（底色三层、文字三级、强调色和填充、选区、行号、错误 / 警告、git 四色、9 个语法色、需要单独配的 token、ANSI 16 色），其余照常由 `yc_palette_build` 推出。颜色取自各主题公开的源文件（VS Code 的 `theme-defaults`、intellij-community 的配色方案、github-vscode-theme 的发布版、各社区主题的调色板）；源里没有的（浮层底色、最暗一级文字、白字所在的填充色）取同一调色板里最近的颜色。JetBrains 的方案只给错误的下划线色，错误色用的是它界面里的错误文字色。出处和许可在 `NOTICE`，许可原文在 `third_party/theme-palettes/`（`THIRD-PARTY-LICENSES.txt` 收进去）。
+- 交给 CUI 的不只是 28 个颜色 token 和菜单：代码的底色也给（`cui_theme.code`，2026-12-13），所以 diff 标签和编辑器同一个底色，Markdown 的代码块和对话里的一样。CUI 组件里其余没给的颜色仍是它按 token 和深浅模式自己算的；对话框里的控件（分段、按钮、开关、下拉）是 kit 画的，用的是调色板，叠的是黑白透明色（`hover`、`group_bg` 等），带色相的主题下偏灰，要改得动 `yc_palette_build` 的派生，会连日 / 夜一起变，没做。
 - 用户主题文件可以用这些 id 作 `base`（如 `"base": "dracula"`），只改想改的颜色。同 id 的文件会盖过内置的。
 - 单元测试 `builtin_themes`：id 不重复、正文对卡片 ≥ 4:1、次要文字 ≥ 3:1、填充色上的白字 ≥ 3:1、深浅和卡片亮度一致。自测 BUILTINTHEMES（900×700）：逐个选中，等强调色和卡片色都换过来再截图 `theme-<id>`，最后打开深色主题下拉截 `themes-menu`。
 

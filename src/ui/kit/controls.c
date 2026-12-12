@@ -264,6 +264,8 @@ void kit_cui_strings(cui_ctx *ui) {
         t.prev_month = TR(cal_prev_month);
         t.next_month = TR(cal_next_month);
         t.details = TR(md_details);   /* (the Markdown preview's <details> with no <summary>) */
+        t.unchanged_line = TR(git_unchanged_line);   /* (a diff's folded rows) */
+        t.unchanged_lines = TR(git_unchanged_lines);
         built = yc_tr_locale();
     }
     cui_set_strings(ui, &t);
@@ -298,7 +300,6 @@ int kit_date_range(cui_ctx *ui, const char *id, const char *text, const char *ti
     bool open = cui_popover_is_open(ui, mid);
     if (open && !st->was_open) { st->draft = *range; st->opens++; }   /* opened: the months start on the range shown */
     st->was_open = open;
-    kit_cui_strings(ui);
     int ret = -1;
     float vw = cui_viewport_size(ui).x;
     int months = vw >= RANGE_PRESETS_W + 2 * RANGE_MONTH_W + 24 + 48 ? 2 : 1;   /* two months side by side when the window has room */

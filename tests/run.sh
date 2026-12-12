@@ -851,12 +851,12 @@ if grep -q "selftest: projname proj$" <<<"$out" && ! grep -q "selftest: projname
 then echo "ok    project name without a trailing slash"
 else echo "FAIL  project name with a trailing slash"; grep "selftest: projname\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 rm -rf "$WORK/data-slash"
-# light to dark and back: menus (the theme's menu look) follow
+# light to dark and back: menus (the theme's menu look) and code's surfaces (the diff, code blocks, inline code) follow
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_THEMEMENU=1 "$BIN" 2>&1)
-if grep -q "selftest: thememenu dark=1 light=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
-then echo "ok    menus follow the theme"
-else echo "FAIL  menus follow the theme"; grep "selftest: thememenu\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+if grep -q "selftest: thememenu dark=1 light=1" <<<"$out" && grep -q "selftest: themecode dark=1 light=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    menus and code's surfaces follow the theme"
+else echo "FAIL  menus and code's surfaces follow the theme"; grep "selftest: theme\(menu\|code\)\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # the last terminal tab closed by its button, the panel opened again: a shell runs (the old one's exit is not taken for it)
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_TERMREOPEN=1 "$BIN" 2>&1)
