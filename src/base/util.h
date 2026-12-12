@@ -73,6 +73,9 @@ char *yc_data_dir(void);                        /* ~/.ycode on every platform (Y
  * Windows' too), else libuv's (the passwd entry; Windows: USERPROFILE, the profile folder). NULL when none. Not the
  * captured login shell's (yc_env_get): that one is written by its thread until it is ready */
 const char *yc_home_dir(void);
+/* "~", "~/x", "~\\x" from yc_home_dir; any other path as it is ("~name", another person's, too: not absolute after).
+ * malloc'd; NULL stays NULL, and so does a "~" path when there is no home folder */
+char *yc_path_expand(const char *p);
 double yc_now(void);                            /* seconds, wall clock */
 char *yc_base64(const unsigned char *data, size_t len);
 const char *yc_image_mime(const char *path);    /* "image/png" ... or NULL when not an image */

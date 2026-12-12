@@ -64,3 +64,4 @@ MSVC 才暴露、Zig 的交叉检查（`tools/check-cross.sh`）查不出来的�
 - **MSYS 程序会对参数做通配**：PowerShell 把不带空格的参数原样交给 `printf.exe`，MSYS 运行时会对含 `[`、`?` 的参数做通配，转义序列就丢了。在 PowerShell 里写控制序列用 `[Console]::Write([char]27 + "…")`。
 - **ConPTY 自己处理 OSC 2**：它转发标题比转发 OSC 9 晚，所以同一次写入里的通知拿到的是旧标题。conhost 把输入转成 INPUT_RECORD，程序收到的鼠标、方向键不会从 tty 回显出来，测试只能查 ycode 有没有发出去。
 - **Windows 的终端里 `pwd` 打的是 `\`**，比对路径时两种分隔符都要认。
+- **逐级建文件夹时只看最后一级的结果**（2026-12-12）：`C:` 这一级 mkdir 既不成功也不报“已存在”（`\\server` 也是），只要中间一级失败就算失败，在 Windows 上就永远建不成（添加账号报“无法创建文件夹 C:\Users\…\.codex-…”）。`yc_mkdirs` 和 `core/agent/accounts.c` 的 `mkdirs` 都只用最后一级的结果。

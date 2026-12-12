@@ -85,12 +85,13 @@ static const yc_driver *driver_named(const char *name) {
 
 /* "~" and "~/x" from the home folder; other paths as they are */
 static char *expand_home(const char *p) {
-    if (!p || !*p) return NULL;
-    if (p[0] != '~' || (p[1] && p[1] != '/' && p[1] != '\\')) return yc_strdup(p);
-    char home[1024];
-    size_t n = sizeof home;
-    if (uv_os_homedir(home, &n) != 0) return yc_strdup(p);
-    return yc_printf("%s%s", home, p + 1);
+    return p && *p ? yc_path_expand(p) : NULL;
+}
+
+static char *expand_dir(const char *p) {   /* a folder of ours (a profile's home): with "/" (yc_path_fwd) */
+    char *d = expand_home(p);
+    if (d) yc_path_fwd(d);
+    return d;
 }
 
 /* the models of agents.json, as [{value, name}]: a string is its own name */
@@ -173,7 +174,7 @@ static bool from_json(yc_agent *a, yyjson_val *o) {
     if (!a->brand)   /* Claude Code or Codex at a path of its own: their mark; another: none of its own (its id) */
         a->brand = yc_strdup(a->driver == &YC_DRIVER_CLAUDE ? "claude-code" : a->driver == &YC_DRIVER_CODEX ? "codex-cli" : id);
     if (yc_jstr(o, "brand")) yc_replace(&a->brand, yc_jstr(o, "brand"));
-    if (yc_jstr(o, "home")) { free(a->home); a->home = expand_home(yc_jstr(o, "home")); }
+    if (yc_jstr(o, "home")) { free(a->home); a->home = expand_dir(yc_jstr(o, "home")); }
     if (yc_jstr(o, "url") && *yc_jstr(o, "url")) yc_replace(&a->url, yc_jstr(o, "url"));
     if (yc_jstr(o, "key")) yc_replace(&a->key, yc_jstr(o, "key"));
     if (yc_jstr(o, "wire")) yc_replace(&a->wire, yc_jstr(o, "wire"));
@@ -434,7 +435,7 @@ const char *yc_agent_continuation(const yc_agent *a) {
     for (int k = 0; !dir && k < YC_AGENT_ENV && a->env[k]; k++)   /* a profile's own variable */
         if (!strncmp(a->env[k], var, strlen(var)) && a->env[k][strlen(var)] == '=') dir = expand_vars(a->env[k] + strlen(var) + 1, NULL);
     if (!dir && yc_env_ready() && yc_env_get(var) && !(a->user && (a->home || a->env[0]))) dir = yc_strdup(yc_env_get(var));
-    if (!dir) dir = expand_home(a->driver == &YC_DRIVER_CLAUDE ? "~/.claude" : "~/.codex");
+    if (!dir) dir = expand_dir(a->driver == &YC_DRIVER_CLAUDE ? "~/.claude" : "~/.codex");
     char *sessions = yc_printf("%s/%s", dir, a->driver == &YC_DRIVER_CLAUDE ? "projects" : "sessions");
     uv_fs_t req;
     const char *real = sessions;

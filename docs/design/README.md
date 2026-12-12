@@ -69,6 +69,7 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | 用量统计扫本机所有 CLI 的日志（增量索引、按小时汇总）；额度由 CLI 自己报或用档案的 key 查，不读任何 CLI 的登录凭据；Gemini CLI 不做，以 agy 为准 | 12-08 | [`product/usage.md`](product/usage.md) |
 | os 网络层单独设计：只有 core 上网；HTTP 和 WebSocket 一个接口，macOS NSURLSession、Windows WinHTTP、Linux curl 子进程；流式、背压、等网络不占线程；现有七处 curl 迁过去；局域网 http 按档案开关放行、环境变量代理优先、代理只用系统身份认证、macOS 的 WebSocket 改 NSURLSession（HTTP 和 macOS、Windows 的 WebSocket 12-11 已做，`docs/network.md`） | 12-11 | [`os/network.md`](os/network.md) |
 | 模型 API 客户端：文本任务（翻译、提交信息）可以直连档案的 OpenAI Chat Completions / Anthropic Messages 端点，不起 CLI；会话仍只由 CLI 驱动；不借用 CLI 的订阅登录；仅直连的端点不是 agent；用量记进统计（12-12 定并做完） | 12-11 | [`agent/api-client.md`](agent/api-client.md) |
+| os 文件系统层（草稿，待定）：写类操作和“外面来的路径”只有一种写法；碰磁盘的进 `os/fs`，返回错误码并能说出原因；原子写建时即 0600、fsync；Windows 的目录联接、只读文件、被占用重试、长路径、保留名写在一处；`check-deps.sh` 禁止直接调写类函数 | 12-12 | [`os/fs.md`](os/fs.md) |
 | 明确不做或推后 | 此前 | WebView、移动端、事件日志 / projection、预测下一条消息、统一的权限分级 |
 
 ## 怎么读条目

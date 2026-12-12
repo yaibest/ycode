@@ -83,6 +83,7 @@ int main(void) {
     RUN(test_quota);
     RUN(test_ignorepat);
     RUN(test_path_absolute);
+    RUN(test_path_expand);
     RUN(test_path_under);
     RUN(test_cmdshim);
     RUN(test_wtname);

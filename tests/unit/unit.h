@@ -93,6 +93,7 @@ void test_usage(void);
 void test_quota(void);
 void test_ignorepat(void);
 void test_path_absolute(void);
+void test_path_expand(void);
 void test_path_under(void);
 void test_cmdshim(void);
 void test_wtname(void);

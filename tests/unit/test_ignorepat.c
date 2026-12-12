@@ -89,6 +89,18 @@ void test_path_absolute(void) {
           && !yc_path_absolute("1:/x"));
 }
 
+/* base/util.c: yc_path_expand, "~" from the home folder (an account's folder typed in the settings) */
+void test_path_expand(void) {
+    const char *h = yc_home_dir();
+    if (!h) return;
+    char *a = yc_path_expand("~"), *b = yc_path_expand("~/.codex-2"), *c = yc_path_expand("~\\.codex-2"), *d = yc_path_expand("~bob/x"),
+         *e = yc_path_expand("C:/x"), *f = yc_path_expand("rel");
+    char *wb = yc_printf("%s/.codex-2", h), *wc = yc_printf("%s\\.codex-2", h);
+    CHECK(a && !strcmp(a, h) && b && !strcmp(b, wb) && c && !strcmp(c, wc));
+    CHECK(d && !strcmp(d, "~bob/x") && !yc_path_absolute(d) && e && !strcmp(e, "C:/x") && f && !strcmp(f, "rel") && !yc_path_expand(NULL));
+    free(a); free(b); free(c); free(d); free(e); free(f); free(wb); free(wc);
+}
+
 /* base/util.c: one form for paths ("/"), a path inside a folder (an agent's "C:\\proj\\src\\a.c" on Windows), file URLs */
 void test_path_under(void) {
     char b[64];

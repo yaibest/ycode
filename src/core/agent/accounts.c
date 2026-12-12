@@ -16,6 +16,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
 #define AGENTS_JSON_MAX (1u << 20)   /* agents.json read at most; a longer one is not rewritten (an error said) */
 
@@ -27,19 +28,21 @@ typedef struct {
     char *link_name;                 /* "projects" / "sessions" */
     char *entry;                     /* a provider's entry, its id set: added, or in place of the one with that id */
     char *err;
+    char *warn;                      /* added, but its sessions folder not linked: said after */
 } account_job;
 
-static char *expand(const char *p) {
-    if (!p || p[0] != '~') return yc_strdup(p);
-    char home[1024];
-    size_t n = sizeof home;
-    if (uv_os_homedir(home, &n) != 0) return yc_strdup(p);
-    return yc_printf("%s%s", home, p + 1);
+static char *expand(const char *p) {   /* "~/x" from the home folder, with "/" (yc_path_fwd) */
+    char *d = yc_path_expand(p);
+    if (d) yc_path_fwd(d);
+    return d;
 }
 
-static bool mkdirs(const char *path) {
+/* the folder and the ones above it; 0, or the error of the folder itself. Only that one counts: a part above it may
+ * not be made and still be there (Windows' "C:" is not a folder mkdir says exists, a share's "\\server" neither; a
+ * parent the person may not write but can go through). One there already must be a folder (UV_ENOTDIR) */
+static int mkdirs(const char *path) {
     char *p = yc_strdup(path);
-    bool ok = true;
+    int err = 0;
     for (char *s = p + 1; ; s++) {
         if (*s == '/' || *s == '\\' || !*s) {
             char c = *s;
@@ -47,13 +50,21 @@ static bool mkdirs(const char *path) {
             uv_fs_t req;
             int r = uv_fs_mkdir(NULL, &req, p, 0700, NULL);
             uv_fs_req_cleanup(&req);
-            if (r != 0 && r != UV_EEXIST) ok = false;
+            bool last = !c || !s[1];   /* the end, or a separator ending the path */
+            if (last) err = r == UV_EEXIST ? 0 : r;
             *s = c;
             if (!c) break;
         }
     }
+    if (!err) {
+        uv_fs_t req;
+        int r = uv_fs_stat(NULL, &req, path, NULL);
+        if (r != 0) err = r;
+        else if ((req.statbuf.st_mode & S_IFMT) != S_IFDIR) err = UV_ENOTDIR;
+        uv_fs_req_cleanup(&req);
+    }
     free(p);
-    return ok;
+    return err;
 }
 
 /* on the pool: agents.json rewritten (a temporary file renamed over it), the folder made and linked */
@@ -101,16 +112,22 @@ static void account_work(void *u) {
         if (e) yyjson_mut_arr_append(arr, e);
     }
     if (j->add) {
-        if (!mkdirs(j->home)) { j->err = yc_t("core-mkdir-failed", j->home, NULL); yyjson_mut_doc_free(md); goto out; }
+        int me = mkdirs(j->home);
+        if (me) {
+            j->err = me == UV_ENOTDIR ? yc_t("core-account-folder-file", j->home, NULL) : yc_t("core-mkdir-failed", j->home, uv_strerror(me));
+            yyjson_mut_doc_free(md);
+            goto out;
+        }
         if (j->link_to) {   /* its sessions in the default folder: switching accounts keeps the session */
             char *mine = yc_printf("%s/%s", j->home, j->link_name);
             uv_fs_t req;
             bool there = uv_fs_lstat(NULL, &req, mine, NULL) == 0;
             uv_fs_req_cleanup(&req);
             if (!there) {
-                mkdirs(j->link_to);
-                uv_fs_symlink(NULL, &req, j->link_to, mine, UV_FS_SYMLINK_DIR | UV_FS_SYMLINK_JUNCTION, NULL);
+                int r = mkdirs(j->link_to);
+                if (!r) r = uv_fs_symlink(NULL, &req, j->link_to, mine, UV_FS_SYMLINK_DIR | UV_FS_SYMLINK_JUNCTION, NULL);
                 uv_fs_req_cleanup(&req);
+                if (r) j->warn = yc_t("core-account-link-failed", j->link_to, uv_strerror(r));   /* added all the same */
             }
             free(mine);
         }
@@ -151,8 +168,9 @@ static void account_after(void *u, bool ran) {
     if (ran && !j->err) {
         yc_agents_load();
         yc_res_invalidate((yc_rkey){ RK_AGENTS, 0, 0, NULL });
+        if (j->warn) yc_toast(j->warn, 0);
     } else if (j->err) yc_toast(j->err, 2);
-    free(j->id); free(j->name); free(j->base); free(j->home); free(j->path); free(j->link_to); free(j->link_name); free(j->err); free(j->entry);
+    free(j->id); free(j->name); free(j->base); free(j->home); free(j->path); free(j->link_to); free(j->link_name); free(j->err); free(j->warn); free(j->entry);
     free(j);
 }
 
@@ -174,9 +192,15 @@ void yc_agent_account(bool add, const char *base, const char *name, const char *
             if (!yc_agent_find(id)) j->id = id; else free(id);
         }
         if (!j->id) { free(j->path); free(j); return; }
+        j->home = expand(home);
+        if (!j->home || !yc_path_absolute(j->home)) {   /* a relative one would be the core's working folder's */
+            char *e = yc_t("core-account-folder-relative", home, NULL);
+            yc_toast(e, 2);
+            free(e); free(j->home); free(j->id); free(j->path); free(j);
+            return;
+        }
         j->name = yc_strdup(name);
         j->base = yc_strdup(b->base ? b->base : b->id);   /* a profile of the CLI itself, not of another profile */
-        j->home = expand(home);
         j->link_name = yc_strdup(claude ? "projects" : "sessions");
         /* the sessions of the agent it is added from: its own folder's (a profile's), else the CLI's default */
         char *def = b->home ? yc_strdup(b->home) : expand(claude ? "~/.claude" : "~/.codex");

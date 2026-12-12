@@ -363,6 +363,13 @@ const char *yc_home_dir(void) {
     return g_home[0] ? g_home : NULL;
 }
 
+char *yc_path_expand(const char *p) {
+    if (!p) return NULL;
+    if (p[0] != '~' || (p[1] && p[1] != '/' && p[1] != '\\')) return yc_strdup(p);
+    const char *home = yc_home_dir();
+    return home ? yc_printf("%s%s", home, p + 1) : NULL;
+}
+
 /* The data directory: ~/.ycode on every platform (2026-12-03, as other developer tools keep theirs) */
 char *yc_data_dir(void) {
     const char *over = getenv("YCODE_DATA_DIR");   /* tests and the self test use their own directory */
