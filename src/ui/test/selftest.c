@@ -1422,8 +1422,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         }
         if (getenv("YCODE_SELFTEST_BOT") && yc_now() - S.step_t > 1.5) {
             /* bot step 1: made (its folder a git repository with its files, a project of its own, a draft opened there);
-             * asked with another agent and a worktree named: its own agent, in its folder; MEMORY.md's line in AGENTS.md
-             * after the turn. The second run (=2): it is still there after the restart, then deleted: its project goes */
+             * asked with another agent and a worktree named: its own agent, in its folder; MEMORY.md's line in its first
+             * message (ACP: no system prompt), not in AGENTS.md. The second run (=2): it is still there after the restart, then deleted: its project goes */
             static int phase, made, files, opened, own_agent, memory, kept, moved, gone, follows;
             static double at;
             static int64_t bp, th;
@@ -1486,9 +1486,11 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 th = w->id;
                 own_agent = w->agent && !strcmp(w->agent, "mock") && !w->worktree;
                 size_t n = 0;
+                /* its memory comes with its instructions (ACP: the first message's opening), not in AGENTS.md (docs/bots.md) */
                 char *path = yc_printf("%s/AGENTS.md", dir), *a = yc_read_file(path, 1 << 20, &n);
-                memory = a && strstr(a, "the owner wants it short") != NULL;
-                free(path); free(a);
+                char *pp = yc_printf("%s/mock-acp-prompt.txt", getenv("YCODE_DATA_DIR")), *pr = yc_read_file(pp, 1 << 20, &n);
+                memory = a && !strstr(a, "the owner wants it short") && pr && strstr(pr, "the owner wants it short") && strstr(pr, "what is on today");
+                free(path); free(a); free(pp); free(pr);
                 shot("bot");
                 /* the bot's agent changed (its definition saved with another): the thread that has talked follows it
                  * from its next message, and its chip shows that one (the core's EV_AGENT_NEXT) */
@@ -2170,6 +2172,94 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 clear_env("YCODE_SELFTEST_BOTWORK");
                 S.step_t = yc_now() - 1.0;
             }
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_BOTDELTA") && yc_now() - S.step_t > 1.5) {
+            /* a bot's memory to its sessions (docs/bots.md, the memory's delta), mock Claude: its MEMORY.md in the system
+             * prompt of a session's start (the first message has no change before it); the owner adds a fact: the next
+             * message opens with that change only; what the bot's own turn wrote is not told back */
+            static int phase, given, fresh_clean, told, own_quiet;
+            static double at;
+            static int64_t bid, bp, root;
+            const ui_bot *bot = NULL;
+            for (int i = 0; i < M.nbots; i++) if (M.bots[i].name && !strcmp(M.bots[i].name, "Keeper")) bot = &M.bots[i];
+            char pf[700];
+            yc_snprintf(pf, sizeof pf, "%s/mock-claude-prompt.txt", getenv("YCODE_DATA_DIR"));
+            size_t pn = 0;
+            char *prompt = phase >= 3 ? yc_read_file(pf, 1 << 20, &pn) : NULL;
+            ui_thread *h = bot && bot->home_thread ? model_thread(bot->home_thread) : NULL;
+            bool idle = h && !ui_thread_busy(h);
+            if (phase == 0) {
+                ui_bot_test_create("Keeper", "mock-claude", "You keep notes.");
+                at = yc_now(); phase = 1;
+            } else if (phase == 1) {
+                if (!STILL_WAITING(!bot || bot->project <= 0 || !model_project(bot->project) || !bot->role, at, 20)) {
+                    bid = bot->id; bp = bot->project; root = model_project(bp)->root;
+                    const char *text = "- Fact: SEED-FACT one\n";
+                    ui_cmd(CMD_SAVE_FILE, 0, root, "MEMORY.md", text, (int)strlen(text), 0);
+                    at = yc_now(); phase = 2;
+                }
+            } else if (phase == 2) {
+                char rec[700];
+                yc_snprintf(rec, sizeof rec, "%s/bots/memory/%lld.md", getenv("YCODE_DATA_DIR"), (long long)bid);
+                size_t n = 0;
+                char *r = yc_read_file(rec, 1 << 20, &n);
+                bool got = r && strstr(r, "SEED-FACT");
+                free(r);
+                if (!STILL_WAITING(!got, at, 10)) {
+                    yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
+                    m->project = bp;
+                    m->s1 = yc_strdup("mock-claude");
+                    m->s2 = yc_strdup("what do you remember");
+                    m->s4 = yc_strdup("{\"bot_home\":true}");
+                    yc_core_send(m);
+                    at = yc_now(); phase = 3;
+                }
+            } else if (phase == 3) {   /* its start: the memory in its system prompt, nothing before the message */
+                if (h && M.selected != h->id) ui_select_thread(h->id);
+                if (!STILL_WAITING(!h || !idle || !pi_said(h, "remembered:"), at, 30)) {
+                    given = pi_said(h, "remembered: yes");
+                    fresh_clean = prompt && strstr(prompt, "what do you remember") && !strstr(prompt, "[ycode: your MEMORY.md");
+                    const char *text = "- Fact: SEED-FACT one\n- Fact: DELTA-FACT two\n";
+                    ui_cmd(CMD_SAVE_FILE, 0, root, "MEMORY.md", text, (int)strlen(text), 0);
+                    at = yc_now(); phase = 4;
+                }
+            } else if (phase == 4) {   /* the owner's change: the next message opens with it */
+                if (yc_now() - at < 1.5) break;
+                yc_msg *m = yc_msg_new(CMD_PROMPT);
+                m->thread = h->id;
+                m->s1 = yc_strdup("hello there");
+                yc_core_send(m);
+                at = yc_now(); phase = 5;
+            } else if (phase == 5) {
+                bool got = prompt && strstr(prompt, "hello there");
+                if (!STILL_WAITING(!got || !idle, at, 30)) {
+                    told = !strncmp(prompt, "[ycode: your MEMORY.md changed", 30) && strstr(prompt, "DELTA-FACT") && !strstr(prompt, "SEED-FACT");
+                    yc_msg *m = yc_msg_new(CMD_PROMPT);   /* its own turn writes a line */
+                    m->thread = h->id;
+                    m->s1 = yc_strdup("memory ops: [{\"write\": \"- Fact: SEED-FACT one\\n- Fact: DELTA-FACT two\\n- Fact: OWN-FACT three\\n\"}]");
+                    yc_core_send(m);
+                    at = yc_now(); phase = 6;
+                }
+            } else if (phase == 6) {
+                bool got = prompt && strstr(prompt, "memory ops:");
+                if (!STILL_WAITING(!got || !idle, at, 30)) { at = yc_now(); phase = 7; }
+            } else if (phase == 7) {   /* (its turn's end compared on the IO lane) then a message: nothing told */
+                if (yc_now() - at < 1.5) break;
+                yc_msg *m = yc_msg_new(CMD_PROMPT);
+                m->thread = h->id;
+                m->s1 = yc_strdup("fourth note");
+                yc_core_send(m);
+                at = yc_now(); phase = 8;
+            } else if (phase == 8) {
+                bool got = prompt && strstr(prompt, "fourth note");
+                if (!STILL_WAITING(!got, at, 30)) { own_quiet = !strstr(prompt, "[ycode: your MEMORY.md"); phase = 9; }
+            } else {
+                fprintf(stderr, "selftest: botdelta given=%d fresh_clean=%d told=%d own_quiet=%d\n", given, fresh_clean, told, own_quiet);
+                clear_env("YCODE_SELFTEST_BOTDELTA");
+                S.step_t = yc_now() - 1.0;
+            }
+            free(prompt);
             break;
         }
         if (getenv("YCODE_SELFTEST_BOTCRON") && yc_now() - S.step_t > 1.5) {

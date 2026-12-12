@@ -610,6 +610,9 @@ def turn(text):
         say(json.dumps({"drop": nums, "add": ["Fact: merged fact"]}))
     elif "memory ops:" in text:
         say(memory_ops(text))
+    elif "what do you remember" in text:   # a bot's memory in its system prompt (--append-system-prompt-file), BOTDELTA
+        sp = next((open(sys.argv[i + 1], encoding="utf-8").read() for i, a in enumerate(sys.argv) if a == "--append-system-prompt-file" and i + 1 < len(sys.argv)), "")
+        say("remembered: " + ("yes" if "SEED-FACT" in sp else "no"))
     elif "use ycode tools" in text:   # ycode's MCP service, for real over HTTP
         say(use_ycode_tools())
     elif "start slow child" in text:   # J50

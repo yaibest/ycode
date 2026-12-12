@@ -57,6 +57,7 @@ typedef struct {
     char *dir, *rec, *label;
     yc_mem_turn turn;
     char *a1, *a2, *a3;            /* the op's: a line, a query, a key and its new line, an undo's added, removed, later */
+    char *left;                    /* OP_TURN: the memory view of the file as the turn left it (its session saw its own writes) */
     /* out */
     yc_buf added, removed, pending, archived;   /* archived: kept out by the guard, appended to memory/archive.md once written */
     int nadded, nremoved, npending, nrestored, why;
@@ -106,7 +107,7 @@ static mem_job *job_new(int op, int64_t bot) {
 
 static void job_free(mem_job *j) {
     free(j->dir); free(j->rec); free(j->label); free((char *)j->turn.date); free((char *)j->turn.from);
-    free(j->a1); free(j->a2); free(j->a3);
+    free(j->a1); free(j->a2); free(j->a3); free(j->left);
     yc_buf_free(&j->added); yc_buf_free(&j->removed); yc_buf_free(&j->pending); yc_buf_free(&j->archived);
     free(j);
 }
@@ -222,6 +223,8 @@ static void mem_work(void *u) {
             }
             yc_write_atomic(mark, "1", 1);
         } else if (j->op == OP_TURN) {
+            free(j->left);
+            j->left = yc_bot_memory_view(F, fn);
             if (!have_rec) newR = yc_strdup(F);   /* (none yet: the file as it is) */
             else {
                 yc_mem_result r;
@@ -341,6 +344,10 @@ static void mem_after(void *u, bool ran) {
         count_again(j->bot);
     }
     if (home) { yc_res_invalidate((yc_rkey){ RK_BOT_MEMORY, j->bot, 0, NULL }); yc_bot_activity_changed(j->bot); yc_bot_changed(j->bot); }
+    if (j->op == OP_TURN && ran && j->left) {   /* what the turn wrote is known to its session: not told back as a change */
+        yc_thread *t = yc_thread_get(j->thread);
+        if (t && t->drv) { yc_bot_memory_seen(t, j->left); j->left = NULL; }
+    }
     if (j->op == OP_SAVE) {   /* as files.c's save answers */
         yc_msg *m = yc_msg_new(EV_FILE_SAVED);
         m->thread = j->root;

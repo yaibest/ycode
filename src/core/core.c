@@ -1512,6 +1512,10 @@ static void prompt_after_checkpoint(int64_t thread, void *u) {
             return;
         }
         if (!t->drv) yc_config_keep(t);   /* J59: an agent to start: what was in effect (a crash saw it not go) */
+        /* a bot's home: its MEMORY.md changed since its running session saw it: the change before the message (a session
+         * to start gets it whole with its instructions) */
+        char *delta = t->drv ? yc_bot_memory_delta(t) : NULL;
+        if (delta) { char *with = yc_printf("%s%s", delta, p->text ? p->text : ""); free(p->text); p->text = with; free(delta); }
         if (!CORE.quitting) t->driver->prompt(t, p->text, p->files.n ? &p->files : NULL);
     }
     pending_free(p);

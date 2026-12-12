@@ -327,8 +327,9 @@ static void open_thread(yc_thread *t) {
     /* the model chosen (a draft's, a provider's): the thread opens on it, else on the user's codex default, which a
      * provider's API may not have (the answer's model would then be taken for the one to use) */
     if (s->model) yyjson_mut_obj_add_strcpy(d, p, "model", s->model);
-    const char *bg = yc_role_background(t);   /* batch 8 J2: a role's background, again on a resume (it may have changed) */
+    char *bg = yc_session_instructions(t);   /* batch 8 J2: a role's background (a bot's memory with it), again on a resume (it may have changed) */
     if (bg) yyjson_mut_obj_add_strcpy(d, p, "developerInstructions", bg);
+    free(bg);
     /* batch 8: the thread's own config (checked with 0.172: this thread only, config.toml untouched): ycode's MCP library
      * (J41, its role's whitelist), the skills off (J32, J33); a role's own skills folder as an extra root (one
      * app-server a session: only this one's) */

@@ -552,7 +552,7 @@ void yc_thread_free(yc_thread *t) {
     yc_bg_free(t);
     for (int i = 0; i < t->nitems; i++) item_free(&t->items[i]);
     free(t->items);
-    free(t->title); free(t->agent); free(t->session); free(t->branch); free(t->worktree);
+    free(t->title); free(t->agent); free(t->session); free(t->branch); free(t->worktree); free(t->mem_seen);
     free(t->config_json);
     free(t->parked);
     free(t->want_config);
@@ -742,6 +742,7 @@ void yc_flush_all(void) {
             t->items = NULL;
             t->nitems = t->cap = 0;
             t->loaded = false;
+            yc_bot_memory_seen(t, NULL);   /* (no session: the next one is given its memory whole) */
             /* the index and the pages come from the database now, whose items' versions are 0: a UI that holds the index
              * of memory (versions above 0) must not be told RES_SAME, or every page it asks the database for is older
              * than its entries (model.c page_fill) and never fills in */

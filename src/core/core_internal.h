@@ -256,6 +256,8 @@ typedef struct yc_thread {
     char *agent_next_config;               /* the choices for that agent (JSON {id: value}), its session's start takes them; NULL none */
     char *pref_pending;                    /* the person's picks its agent has not taken yet (catalog.c), JSON {id: value}; not kept */
     char *role;                            /* batch 8: the role it runs as (roles.c), NULL the agent's own */
+    char *mem_seen;                        /* a bot's home: the memory view its session was given last (its instructions, a
+                                              change told, its own turn's writes), NULL not known; at most a view's size */
     int turn_from;                         /* YC_FROM_*: who started its current (or last) turn (bot memory M1) */
     int64_t driven;                        /* J15: the thread that drives it (sent out by start_thread): no prompt of the person's */
     int driven_turns;                      /* J17: turns that thread sent it since the person last spoke there (in memory) */
@@ -425,8 +427,8 @@ void yc_storage_command(int op, int64_t id, const char *path, int value);   /* g
 /* agent/roles.c (batch 8, docs/design/roles/roles.md) */
 void yc_roles_load(void);                        /* at start: roles.json */
 void yc_role_command(int op, const char *s1, const char *s2, const char *s3, const char *s4, int i2, const char *blob, size_t nblob);   /* CMD_ROLE */
-char *yc_role_background_file(const yc_thread *t);   /* Claude: its role's background as a file, NULL none */
-char *yc_role_preamble(const yc_thread *t, const char *prompt);   /* ACP: the first message with the background before it */
+char *yc_role_background_file(yc_thread *t);   /* Claude: its role's background as a file, NULL none */
+char *yc_role_preamble(yc_thread *t, const char *prompt);   /* ACP: the first message with the background before it */
 const char *yc_role_background(const yc_thread *t);  /* Codex: developerInstructions, NULL none */
 char *yc_role_want(const char *role_id, const char *draft_json);   /* a role's starting choices under the draft's */
 char *yc_role_want_on(const char *role_id, const char *agent, const char *draft_json);   /* P5b: on that agent (another: no model, effort) */
@@ -516,6 +518,11 @@ bool yc_bg_stoppable(yc_thread *t, const char *task);
 bool yc_bot_name_ok(const char *name);          /* botfiles.c: letters, digits, spaces, hyphens, CJK; 1-40 characters */
 char *yc_bot_agents_md(const char *name, const char *soul, size_t soul_n, const char *memory, size_t memory_n);
 char *yc_bot_agents_md_ex(const char *name, bool by_role, const char *soul, size_t soul_n, const char *memory, size_t memory_n);
+char *yc_bot_memory_view(const char *memory, size_t memory_n);   /* botfiles.c: what a bot is given of its MEMORY.md (its first lines, cut, noted) */
+const char *yc_bot_memory_of(const yc_thread *t);   /* bot.c: the memory view a thread of a home that is the bot gets, NULL none (or not yet read) */
+char *yc_bot_memory_delta(yc_thread *t);         /* bot.c: what changed in it since t's session saw it, as a message's opening; NULL nothing */
+void yc_bot_memory_seen(yc_thread *t, char *view);   /* bot.c: t's session has this view now (taken: freed here) */
+char *yc_session_instructions(yc_thread *t);     /* roles.c: its role's background and (a bot's home) its memory, for a system prompt; NULL none */
 enum { YC_AUTO_WAIT, YC_AUTO_RUN, YC_AUTO_MISSED };
 struct yc_cron; struct yc_cron_clock;
 /* botfiles.c: what a schedule due at next_at does now: YC_AUTO_RUN (*due the latest time due: within grace), _MISSED

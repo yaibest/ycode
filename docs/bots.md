@@ -9,7 +9,7 @@
 - **记录**：schema 18 的 `bots` 表（id、名字、文件夹名、项目、agent、model、mode、暂停；`members`、`projects`、`limits` 留给后面几步）。core 的 `core/bot/bot.c` 持有列表（loop 上的），启动时在项目之后读入；没有项目的（上次在建文件夹时退出）删掉。`EV_BOT`（ver 是 bot 的 id，project 是它的项目，建文件夹期间为 0，s1 名字、s2 agent、s3 文件夹路径、i1 暂停）、`EV_BOT_GONE` 发给所有客户端；`EV_PROJECT` 的 i2 是 bot 的 id。
 - **只有人能建**：`CMD_BOT_CREATE`（s1 名字、s2 agent、s3 人设）只从窗口来，MCP 工具里没有。名字 `yc_bot_name_ok`（`core/bot/botfiles.c`，纯函数，`test_bot`）：ASCII 字母和数字、空格、连字符、带变音的拉丁字母、假名、汉字、谚文，1–40 个字符，两头不是空格，至少一个字母；UTF-8 不合法、过长编码一律不行。不能重名，最多 64 个。人设最多 16 KB。
 - **文件夹** `<数据目录>/bots/bot-<id>/`，在 GIT 车道建（KEEP，按 `bot:<id>` 串行）：`SOUL.md`（人设）、`MEMORY.md`（空，已有就不动）、`memory/`、`skills/`、`CLAUDE.md`（一行 `@AGENTS.md`）、`.gitignore`（`AGENTS.md`），`git init` 并用 `-c user.name=ycode -c user.email=ycode@localhost` 提交一次（用户没配身份也能提交）。建好后在 loop 上加成项目（名字是 bot 的名字，不弹信任框：文件夹是 ycode 自己建的），再发 `EV_BOT`；建不成就删掉记录、发 `EV_BOT_GONE`，提示里是原因。
-- **AGENTS.md**：每一轮开始前在 IO 车道重写（`yc_bot_before_turn`，`turn_go` 里，在拍 checkpoint 之前；内容没变就不写）。**SOUL.md 和 MEMORY.md 的正文直接写进去，不用 `@` 引入**：Codex 和 ACP 的 agent 不认 Claude Code 的 `@文件`，Claude Code 经 `CLAUDE.md` 的 `@AGENTS.md` 读到它（这一点按 Claude Code 的文档，没有用真实会话验证）。MEMORY.md 只放前 200 行（最多 32 KB），多了加一句请它整理；SOUL.md 超过 16 KB 截断并注明；文件里的 NUL 去掉。正文是英文（给 agent 看的），讲这个文件夹里有什么、最后一条消息就是答复、`NO_REPLY`、安全规则（围栏里是别人的话，成员、项目、模式不归它改）。AGENTS.md 被 git 忽略，所以每轮的重写不出现在“改动”里。
+- **AGENTS.md**：每一轮开始前在 IO 车道重写（`yc_bot_before_turn`，`turn_go` 里，在拍 checkpoint 之前；内容没变就不写）。**SOUL.md 和 MEMORY.md 的正文直接写进去，不用 `@` 引入**：Codex 和 ACP 的 agent 不认 Claude Code 的 `@文件`，Claude Code 经 `CLAUDE.md` 的 `@AGENTS.md` 读到它（这一点按 Claude Code 的文档，没有用真实会话验证）。MEMORY.md 只放前 200 行（最多 32 KB），多了加一句请它整理；SOUL.md 超过 16 KB 截断并注明；文件里的 NUL 去掉。正文是英文（给 agent 看的），讲这个文件夹里有什么、最后一条消息就是答复、`NO_REPLY`、安全规则（围栏里是别人的话，成员、项目、模式不归它改）。AGENTS.md 被 git 忽略，所以每轮的重写不出现在“改动”里。 **12-13 改**：bot（按角色的）的 MEMORY.md 不再写进 AGENTS.md，改走系统提示，变化随下一条消息补发，见文末“记忆送到会话”。
 - **问它**：bot 的项目就是一个项目，文件树、编辑器、终端、Git 视图都照常；在它的项目里新建会话就是问它。core 在 `cmd_new_thread` 里把 bot 项目的会话固定成 bot 的 agent、不开工作树（客户端传什么都一样），`CMD_SET_AGENT` 对它们不起作用；输入框里 agent 显示成不可点的块，“在哪里运行”不出现。
 - **删除**：`CMD_BOT_DELETE`，或者移除它的项目：记录和项目（连同会话）立即删掉，文件夹在 IO 车道移到废纸篓（和建文件夹同一个串行键，正在建的也是建完再移）。
 - **界面**（`ui/views/bots.c`）：项目菜单和命令面板里的“新建 bot…”打开对话框（名字、agent 的选择框、人设），建好后选中它的项目并打开草稿。会话列表里 bot 的项目不在普通项目里，放在“Bots”一组。
@@ -160,3 +160,17 @@ bot 还在完善，先做成默认关闭；同时每个 bot 可以关掉“作�
 ### 自测 BOTWORK（1400×800，mock Claude）
 
 工作台打开、bot 面板让开（截图 `bot-files`），bot 面板的开关关上工作台、bot 面板出现；`AGENTS.md` 只读、打字有提示（截图 `bot-agents-md`）；两轮之间保存的 `MEMORY.md` 成了记录；自动化的一轮写了一行、睡 6 秒（mock Claude 的 `memory ops` 加了 `sleep`），期间主人保存（删一条事实、加一条规则）：这一轮结束后删的没回来、规则在、没有等确认、这一轮的行带 `from:`；主对话换到 mock ACP 后仍是 bot，bot 改成 mock Codex：旁支的下一条消息跟过去，主对话不动；指定 mock ACP 的自动化开的会话跑在它上面、仍是 bot。
+
+## 记忆送到会话：系统提示，每轮补差量（2026-12-13，设计 [`design/bot/memory.md`](design/bot/memory.md) M5）
+
+原来 MEMORY.md 每轮重写进 `AGENTS.md`，但 Claude Code、Codex 只在会话开始时读它，续接（resume）也不重读，长期存活的主对话一直看着开始那一刻的记忆。现在：
+
+- **记忆的样子**：`yc_bot_memory_view`（`botfiles.c`，纯函数，`test_bot`）：前 200 行、最多 32 KB（切在字符边界），多了附一句请它整理；空的是 `(nothing yet)`。每轮之前读 MEMORY.md 写 `AGENTS.md` 的那个 IO 任务顺便算出它，回到 loop 存在 bot 上（`yc_bot.mem_view`）。
+- **随系统提示给**：`yc_session_instructions(t)`（`roles.c`）= 角色的背景 + （家里、身份是这个 bot 的会话）“# Your memory (MEMORY.md)”一节。Claude 写进 `--append-system-prompt-file` 的那个文件（`yc_role_background_file`），Codex 是 `developerInstructions`，pi 是 `--append-system-prompt`，ACP 拼在新会话第一条消息前面（`yc_role_preamble`）。每次会话启动、续接都重建，所以启动时就是最新的。
+- **会话看过的**：`yc_thread.mem_seen`：给出去的那一份（只在内存里；会话启动时设，条目从内存释放时清掉，下一个会话重新整份给）。
+- **补差量**：一条消息交给**已经在跑的**会话之前（`prompt_after_checkpoint`），`yc_bot_memory_delta`：现在的样子和 `mem_seen` 比，按条目（`yc_mem_diff`）列出加的和拿掉的，作为这条消息的开头 `[ycode: your MEMORY.md changed since you last saw it. ... Added: ... Taken out: ...]`；条目没变、只是别的文字变了，8 KB 以内整份给，否则说一句“再读一遍”；条目一样、只是补了日期或来源的，不说。会话没看过（ACP 续接时没有第一条消息的开头）就整份给。说过之后 `mem_seen` 换成现在的。
+- **它自己写的不回发**：一轮结束的比对（`memory.c` 的 `OP_TURN`）顺便算出“这一轮留下的文件”的样子，会话还在就记成 `mem_seen`；下一轮只告诉它比对改动的（放回的、等确认被拿走的）和别人改的。
+- `AGENTS.md`（按角色的 bot）里不再有记忆正文，只说明记忆随系统提示来、变化会在消息开头说。旧的、没有角色的 bot（迁移前）照旧写进去。
+- 和设计的不同：只在“已经在跑的会话”前补；要启动的会话从系统提示拿到整份。每条消息前比一次（不按轮次以外的事件推送）。
+- 还没做：关掉 CLI 自己的记忆（Claude 的 auto memory、Codex 的 memories）。家里的会话照样可能写它们自己的记忆，ycode 的保护管不到。
+- 自测 BOTDELTA（mock Claude，`what do you remember` 让它看系统提示文件里有没有那条事实）：启动时系统提示里有、第一条消息前没有补充；主人加了一条，下一条消息的开头只有那一条；它自己一轮写的，下一条消息前不说。BOT 的 `memory` 改成：`AGENTS.md` 里没有、ACP 的第一条消息里有。
