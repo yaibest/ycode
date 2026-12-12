@@ -16,7 +16,7 @@ static int newer;       /* yc_store_newer: the schema of a database a newer buil
 
 /* the schema migrate() brings a database to. A database of a higher one comes from a newer build (an update undone,
  * or an older copy started): it is not opened at all, as a write by this build could break what the newer one keeps */
-#define STORE_VERSION 35
+#define STORE_VERSION 36
 #define STORE_BACKUPS 2              /* copies kept from before a migration (backup/state-v<N>.sqlite); the oldest goes */
 #define STORE_BACKUP_MAX (1LL << 30) /* a database bigger than this is migrated without a copy (the time, the disk) */
 
@@ -383,8 +383,16 @@ static void migrate(void) {
         "ALTER TABLE threads ADD COLUMN auto_approve INTEGER NOT NULL DEFAULT 0",
         "PRAGMA user_version = 35",
     };
-    if (user_version() < 35) migrate_to(35, to35, sizeof to35 / sizeof to35[0]);
-    assert(STORE_VERSION == 35 && "store.c: STORE_VERSION is the last step's");
+    if (user_version() < 35 && !migrate_to(35, to35, sizeof to35 / sizeof to35[0])) return;
+    /* 36 (bot page P5b): an automation's own agent, model and effort (NULL: the bot's) */
+    static const char *const to36[] = {
+        "ALTER TABLE automations ADD COLUMN agent TEXT",
+        "ALTER TABLE automations ADD COLUMN model TEXT",
+        "ALTER TABLE automations ADD COLUMN effort TEXT",
+        "PRAGMA user_version = 36",
+    };
+    if (user_version() < 36) migrate_to(36, to36, sizeof to36 / sizeof to36[0]);
+    assert(STORE_VERSION == 36 && "store.c: STORE_VERSION is the last step's");
 }
 
 /* C7: a deleted thread's items, YC_PURGE_ROWS at a time (a small write on the loop), then the thread itself (its
@@ -406,13 +414,14 @@ bool yc_store_purge_step(void) {
 /* ---- automations and runs (schema 19, core/bot/auto.c) ---- */
 int64_t yc_store_auto_save(const yc_auto_row *a) {
     sqlite3_stmt *st = a->id
-        ? prep("UPDATE automations SET bot_id = ?, name = ?, prompt = ?, schedule = ?, grace_min = ?, enabled = ?, next_at = ?, precheck = ?, runs_in = ?, auto_mode = ? WHERE id = ?")
-        : prep("INSERT INTO automations(bot_id, name, prompt, schedule, grace_min, enabled, next_at, precheck, runs_in, auto_mode, created) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+        ? prep("UPDATE automations SET bot_id = ?, name = ?, prompt = ?, schedule = ?, grace_min = ?, enabled = ?, next_at = ?, precheck = ?, runs_in = ?, auto_mode = ?, agent = ?, model = ?, effort = ? WHERE id = ?")
+        : prep("INSERT INTO automations(bot_id, name, prompt, schedule, grace_min, enabled, next_at, precheck, runs_in, auto_mode, agent, model, effort, created) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
     sqlite3_bind_int64(st, 1, a->bot); bind_text(st, 2, a->name); bind_text(st, 3, a->prompt); bind_text(st, 4, a->schedule);
     sqlite3_bind_int(st, 5, a->grace_min); sqlite3_bind_int(st, 6, a->enabled); sqlite3_bind_int64(st, 7, a->next_at); bind_text(st, 8, a->precheck);
     sqlite3_bind_int(st, 9, a->runs_in);
     sqlite3_bind_int(st, 10, a->auto_mode);
-    sqlite3_bind_int64(st, 11, a->id ? a->id : (int64_t)time(NULL));
+    bind_text(st, 11, a->agent); bind_text(st, 12, a->model); bind_text(st, 13, a->effort);
+    sqlite3_bind_int64(st, 14, a->id ? a->id : (int64_t)time(NULL));
     step_done(st);
     return a->id ? a->id : sqlite3_last_insert_rowid(db);
 }
@@ -436,11 +445,11 @@ void yc_store_bot_forget(int64_t bot) {   /* a deleted bot's automations and run
 }
 
 void yc_store_load_autos(void (*row)(void *u, const yc_auto_row *a), void *u) {
-    sqlite3_stmt *st = prep("SELECT id, bot_id, name, prompt, schedule, grace_min, enabled, next_at, precheck, runs_in, auto_mode FROM automations ORDER BY id");
+    sqlite3_stmt *st = prep("SELECT id, bot_id, name, prompt, schedule, grace_min, enabled, next_at, precheck, runs_in, auto_mode, agent, model, effort FROM automations ORDER BY id");
     while (st && sqlite3_step(st) == SQLITE_ROW) {
         yc_auto_row a = { sqlite3_column_int64(st, 0), sqlite3_column_int64(st, 1), col(st, 2), col(st, 3), col(st, 4), col(st, 8),
                           sqlite3_column_int(st, 5), sqlite3_column_int(st, 6) != 0, sqlite3_column_int64(st, 7), sqlite3_column_int(st, 9),
-                          sqlite3_column_int(st, 10) };
+                          sqlite3_column_int(st, 10), col(st, 11), col(st, 12), col(st, 13) };
         row(u, &a);
     }
     sqlite3_finalize(st);
@@ -504,7 +513,7 @@ char *yc_store_bot_json(int64_t bot, size_t *n) {
     yyjson_mut_obj_add_val(d, root, "automations", autos);
     yyjson_mut_obj_add_val(d, root, "runs", runs);
     sqlite3_stmt *st = NULL;
-    bool ok = sqlite3_prepare_v2(rd, "SELECT a.id, a.name, a.prompt, a.schedule, a.grace_min, a.enabled, a.next_at, a.precheck, a.runs_in, a.auto_mode,"
+    bool ok = sqlite3_prepare_v2(rd, "SELECT a.id, a.name, a.prompt, a.schedule, a.grace_min, a.enabled, a.next_at, a.precheck, a.runs_in, a.auto_mode, a.agent, a.model, a.effort,"
                                      " (SELECT status FROM bot_runs r WHERE r.automation_id = a.id ORDER BY r.id DESC LIMIT 1),"
                                      " (SELECT started FROM bot_runs r WHERE r.automation_id = a.id ORDER BY r.id DESC LIMIT 1)"
                                      " FROM automations a WHERE a.bot_id = ? ORDER BY a.id", -1, &st, NULL) == SQLITE_OK;
@@ -522,8 +531,10 @@ char *yc_store_bot_json(int64_t bot, size_t *n) {
             yyjson_mut_obj_add_strcpy(d, o, "precheck", col(st, 7) ? col(st, 7) : "");
             yyjson_mut_obj_add_int(d, o, "runs_in", sqlite3_column_int(st, 8));
             yyjson_mut_obj_add_int(d, o, "auto", sqlite3_column_int(st, 9));   /* J51 */
-            yyjson_mut_obj_add_int(d, o, "last_status", sqlite3_column_type(st, 10) == SQLITE_NULL ? -1 : sqlite3_column_int(st, 10));
-            yyjson_mut_obj_add_int(d, o, "last_at", sqlite3_column_int64(st, 11));
+            const char *own[3] = { "agent", "model", "effort" };   /* P5b: "" the bot's */
+            for (int k = 0; k < 3; k++) yyjson_mut_obj_add_strcpy(d, o, own[k], col(st, 10 + k) ? col(st, 10 + k) : "");
+            yyjson_mut_obj_add_int(d, o, "last_status", sqlite3_column_type(st, 13) == SQLITE_NULL ? -1 : sqlite3_column_int(st, 13));
+            yyjson_mut_obj_add_int(d, o, "last_at", sqlite3_column_int64(st, 14));
         }
         sqlite3_finalize(st);
     }

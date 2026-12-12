@@ -242,7 +242,7 @@ enum {
     CMD_DIRECT,            /* batch 8 J12: thread, s1 a role's (or agent's) id, s2 the task: its thread started by ycode itself */
     CMD_TAKEOVER,          /* batch 8 J18: thread, a thread sent out taken by the person: its composer back, its driver told */
     CMD_ROLE,              /* batch 8: i1 YC_ROLE_*: SET blob a role's JSON object; DELETE s1 its id; AGENT s1 an agent, s2 its
-                              "good at", i2 may be called */
+                              "good at", i2 may be called; BOT_AGENT (P5b) s1 a role, s2 the agent it runs on now */
     CMD_STORAGE,           /* worktree step 6: i1 YC_STORE_*, ver a worktree's row, s1 a loose folder's path (TRASH), seq KEEP's value */
     CMD_BG_STOP,           /* thread, s1 a background task's id (EV_SUMMARY's lines; one marked stoppable): stopped by its agent (F5) */
     CMD_BYE,               /* batch 11: the window goes (closed, not crashed); its connection ends after it (core/clients.c) */
@@ -283,7 +283,7 @@ enum {
 enum { YC_MCP_SET = 1, YC_MCP_DELETE, YC_MCP_ENABLE, YC_MCP_IMPORT, YC_MCP_TEST, YC_MCP_OWN, YC_MCP_LOGIN, YC_MCP_LOGIN_CANCEL };   /* LOGIN (J45): s1 a Codex agent, s2 its server */
 enum { YC_MCP_LOGIN_NONE = 0, YC_MCP_LOGIN_STARTING, YC_MCP_LOGIN_WAITING, YC_MCP_LOGIN_DONE, YC_MCP_LOGIN_FAILED };   /* RK_MCP's "login" state */   /* OWN (J43): s1 "claude" / "codex", s2 a name of its own, i2 1 on */   /* CMD_MCP's ops (TEST: s1 a library server's name) */
 enum { YC_SKILL_STAGE = 1, YC_SKILL_INSTALL, YC_SKILL_DISCARD, YC_SKILL_REMOVE, YC_SKILL_ENABLE, YC_SKILL_UPDATE, YC_SKILL_UPDATE_APPLY };   /* CMD_SKILL's ops (STAGE s2: a role's own; ENABLE s1 a name, i2 on) */   /* CMD_SKILL's ops */
-enum { YC_ROLE_SET = 1, YC_ROLE_DELETE, YC_ROLE_AGENT };   /* CMD_ROLE's ops */
+enum { YC_ROLE_SET = 1, YC_ROLE_DELETE, YC_ROLE_AGENT, YC_ROLE_BOT_AGENT };   /* CMD_ROLE's ops */
 enum { YC_STORE_KEEP = 1, YC_STORE_DELETE, YC_STORE_RESTORE, YC_STORE_TRASH };   /* CMD_STORAGE's ops */
 /* a bot's memory (core/bot/memory.c): who changed it (a history row's "by"); the window's edits (CMD_BOT_MEMORY) */
 enum { YC_MEMBY_OWNER, YC_MEMBY_BOT, YC_MEMBY_AUTO, YC_MEMBY_AGENT, YC_MEMBY_UNDO, YC_MEMBY_TIDY, YC_MEMBY_CHANNEL, YC_MEMBY_INTERRUPTED };

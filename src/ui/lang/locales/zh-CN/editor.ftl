@@ -9,6 +9,7 @@ editor-next = 下一个  { $keys }
 editor-close = 关闭  Esc
 editor-replace-regex = 替换（$1 表示第一个分组）
 editor-read-only = 这个文件是只读的。
+editor-bot-generated = 这个文件由 YCode 生成，每轮重写；bot 的人设在它的设置里改。
 editor-ask-no-thread = 请先在这个项目中新建一个会话（{ $keys }）。
 editor-ask-too-long = 选中的内容太长，无法发送。
 editor-conflict = 文件在磁盘上被改动了，而且与你未保存的修改重叠。

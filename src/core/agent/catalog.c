@@ -177,7 +177,7 @@ static bool person_thread(const yc_thread *t) {
 }
 
 void yc_prefs_pending(yc_thread *t, const char *id, const char *value) {
-    if (!person_thread(t) || !id || !value || !strcmp(id, "role") || !strcmp(id, "named") || !strcmp(id, "bot_home")) return;
+    if (!person_thread(t) || !id || !value || !strcmp(id, "role") || !strcmp(id, "named") || !strcmp(id, "bot_home") || !strcmp(id, "bot_agent")) return;
     yyjson_doc *d = t->pref_pending ? yyjson_read(t->pref_pending, strlen(t->pref_pending), 0) : NULL;
     yyjson_mut_doc *m = d ? yyjson_doc_mut_copy(d, NULL) : yyjson_mut_doc_new(NULL);
     yyjson_doc_free(d);

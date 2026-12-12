@@ -372,7 +372,7 @@ bool yc_bot_auto(int64_t id);                   /* J51: its auto mode */
 bool yc_bot_resume(int64_t id);                 /* J50: its runs cut off by a restart go on */
 void yc_bot_caps(int64_t id, int *turns, int *minutes, int *tokens_k);   /* J51: its own caps, 0 the settings' */
 bool yc_bot_still_ask(int64_t id, const char *words);   /* J51: words on its "still ask" list */
-yc_thread *yc_bot_new_thread(int64_t project, const char *title, const char *prompt);   /* core.c: a thread titled so, sent prompt */
+yc_thread *yc_bot_new_thread(int64_t project, const char *title, const char *prompt, const char *choices);   /* core.c: a thread titled so, sent prompt; choices its draft's (P5b: "bot_agent", "model", "thought_level"), NULL none */
 yc_thread *yc_bot_new_thread_as(int64_t project, const char *title, const char *prompt, int from);   /* the same, from (YC_FROM_*) */
 void yc_memory_tick(void);                      /* bot/memory.c: auto.c's tick (a tidy-up due at night) */
 /* a bot's memory (bot/memory.c, docs/design/bot/memory.md), the loop's */
@@ -387,6 +387,7 @@ void yc_bot_send(yc_thread *t, const char *text, int from);   /* core.c: a messa
 void yc_thread_take_queue(yc_thread *to, yc_thread *from);    /* core.c: from's queued messages moved after to's */                      /* bot.c: the i-th bot's id, 0 past the last */
 void yc_memory_load(void);                       /* at start, after the bots: a turn cut off reconciled */
 void yc_memory_before_turn(yc_thread *t, int64_t bot);   /* a turn in its home about to start */
+bool yc_memory_save(int64_t root, const char *rel, const char *data, size_t n);   /* P5a: CMD_SAVE_FILE in a home (false: an ordinary one) */
 void yc_memory_turn_ended(yc_thread *t);         /* state.c: any thread's; a home's reconciled */
 bool yc_memory_tool(yc_thread *t, const char *name, const char *text, const char *kind, const char *scope, char **now);   /* mcp.c */
 void yc_memory_command(int64_t bot, int op, int64_t row, const char *s1, const char *s2);   /* CMD_BOT_MEMORY */
@@ -428,6 +429,7 @@ char *yc_role_background_file(const yc_thread *t);   /* Claude: its role's backg
 char *yc_role_preamble(const yc_thread *t, const char *prompt);   /* ACP: the first message with the background before it */
 const char *yc_role_background(const yc_thread *t);  /* Codex: developerInstructions, NULL none */
 char *yc_role_want(const char *role_id, const char *draft_json);   /* a role's starting choices under the draft's */
+char *yc_role_want_on(const char *role_id, const char *agent, const char *draft_json);   /* P5b: on that agent (another: no model, effort) */
 const char *yc_role_agent(const char *role_id);  /* the agent a role runs on, NULL none */
 const char *yc_role_name(const char *role_id);   /* NULL none (or deleted) */
 /* J13, J14: who may be sent work. "role" a role's id or an agent's (its implicit role); named: the person named it
@@ -449,8 +451,8 @@ void yc_role_rename(const char *id, const char *name);   /* J7: an older bot mov
 bool yc_role_sessions(const char *id);           /* J7: used in other threads (true: none such) */
 bool yc_role_bot(const char *id);                /* (12-10) shown as a bot (true: none such) */
 const char *yc_bot_role(int64_t project);        /* bot.c: the role of the bot whose folder that is, NULL none */
-void yc_bot_threads_follow(int64_t project, const char *role);   /* core.c: its home's threads take the bot's agent */
-void yc_bot_role_changed(const char *role);      /* bot.c, J7: its home's name follows the bot's */
+void yc_bot_threads_follow(int64_t project, const char *role, const char *was);   /* core.c: its home's threads on `was` take the bot's agent */
+void yc_bot_role_changed(const char *role, const char *was_agent);   /* bot.c, J7: its home's name follows the bot's; P5b: was_agent its agent before (NULL same) */
 void yc_bot_role_gone(const char *role);         /* bot.c, J7: the bot deleted: its home goes */
 void yc_skill_command(int op, const char *s1, const char *role, int i2, int64_t root);   /* role: STAGE into its own folder */
 /* agent/skillsoff.c (J32, J33) */

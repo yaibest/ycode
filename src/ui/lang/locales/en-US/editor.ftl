@@ -9,6 +9,7 @@ editor-next = Next  { $keys }
 editor-close = Close  Esc
 editor-replace-regex = Replace  ($1 for the first group)
 editor-read-only = This file is read-only.
+editor-bot-generated = YCode writes this file again each turn. Change who the bot is in its settings.
 editor-ask-no-thread = Start a thread in this project first ({ $keys }).
 editor-ask-too-long = The selection is too long to send.
 editor-conflict = The file changed on disk, and the change overlaps your unsaved edits.

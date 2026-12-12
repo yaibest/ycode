@@ -780,10 +780,22 @@ static void agent_words_send(const char *agent, const char *skill, bool callable
 
 /* the "agent itself" row's starting model and effort: one field ("Opus 5.5 · High", or the agent's default), its menu
  * the models then the efforts the agent last reported; none reported yet: said so. True when one was picked */
+static bool start_pick_in(cui_ctx *ui, opt_set *os, const char *agent, char *model, size_t mcap, char *effort, size_t ecap);
+
 static bool agent_start_pick(cui_ctx *ui, int row, const char *agent, char *model, size_t mcap, char *effort, size_t ecap) {
     if (row < 0 || row >= AGENT_CHOICES) return false;
     if (!ROW_OPTS[row] && !(ROW_OPTS[row] = calloc(1, sizeof *ROW_OPTS[row]))) abort();
-    opt_set *os = ROW_OPTS[row];
+    return start_pick_in(ui, ROW_OPTS[row], agent, model, mcap, effort, ecap);
+}
+
+/* P5b: the same field for an automation of a bot's (bots.c), its own set of the agent's choices */
+bool ui_agent_start_pick(cui_ctx *ui, const char *agent, char *model, size_t mcap, char *effort, size_t ecap) {
+    static opt_set *os;
+    if (!os && !(os = calloc(1, sizeof *os))) abort();
+    return start_pick_in(ui, os, agent, model, mcap, effort, ecap);
+}
+
+static bool start_pick_in(cui_ctx *ui, opt_set *os, const char *agent, char *model, size_t mcap, char *effort, size_t ecap) {
     opts_into(os, agent);
     char label[200];
     if (model[0] && effort[0]) yc_snprintf(label, sizeof label, "%s \xc2\xb7 %s", opt_name(os, OPT_MODEL, model), opt_name(os, OPT_EFFORT, effort));

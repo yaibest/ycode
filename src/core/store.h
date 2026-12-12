@@ -133,6 +133,7 @@ typedef struct {
     int64_t next_at;                                   /* seconds, 0 not worked out yet */
     int runs_in;                                       /* schema 25: 0 a new thread each time, 1 the bot's main conversation */
     int auto_mode;                                     /* schema 30 (J51): -1 the bot's, 0 off, 1 on */
+    const char *agent, *model, *effort;                /* schema 36 (P5b): its own agent and its choices, NULL the bot's */
 } yc_auto_row;
 int64_t yc_store_auto_save(const yc_auto_row *a);      /* id 0: added; its id */
 void yc_store_auto_delete(int64_t id);                 /* its runs too */

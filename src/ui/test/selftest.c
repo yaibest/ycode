@@ -1980,6 +1980,198 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             break;
         }
+        if (getenv("YCODE_SELFTEST_BOTWORK") && yc_now() - S.step_t > 1.5) {
+            /* the bot page P5 (docs/design/bot/page.md), C at 1400x800 (the workbench beside the page), mock Claude: its home is a folder like any. Files
+             * open the workbench in the bot panel's place (shot bot-files), the bot panel's toggle puts it back; AGENTS.md
+             * read only (said); the owner's save of MEMORY.md between turns is the record; during an automation's turn
+             * the owner's own lines (one taken out, a rule added) are the owner's, the turn's line marked. Then the agents:
+             * the main conversation switched on its own stays the bot; the bot's agent changed: the side one follows, the
+             * switched one stays; an automation with an agent of its own runs on it, as the bot */
+            static int phase, bench, swapped, readonly, between, during, marked, kept_bot, followed, stayed, auto_agent;
+            static double at;
+            static int64_t bid, bp, root, side;
+            static char rid[33], folder[600];
+            const ui_bot *bot = NULL;
+            for (int i = 0; i < M.nbots; i++) if (M.bots[i].name && !strcmp(M.bots[i].name, "Worker")) bot = &M.bots[i];
+            char mem_path[700];
+            yc_snprintf(mem_path, sizeof mem_path, "%s/MEMORY.md", folder);
+            if (phase == 0) {
+                ui_pref_set(PREF_LAYOUT, LAYOUT_THREAD);
+                ui_bot_test_create("Worker", "mock-claude", "You keep notes.");
+                at = yc_now(); phase = 1;
+            } else if (phase == 1) {
+                if (!STILL_WAITING(!bot || bot->project <= 0 || !model_project(bot->project) || !bot->role, at, 20)) {
+                    bid = bot->id; bp = bot->project; root = model_project(bp)->root;
+                    yc_snprintf(rid, sizeof rid, "%s", bot->role);
+                    yc_snprintf(folder, sizeof folder, "%s", bot->folder ? bot->folder : "");
+                    ui_bot_page_open(bid);
+                    at = yc_now(); phase = 2;
+                }
+            } else if (phase == 2) {   /* its page, its panel; files asked for: the workbench in its place */
+                if (yc_now() - at < 0.8) break;
+                bench = ui_bot_page_test_drew() == 'p';
+                ui_panel_show_view(VIEW_FILES);
+                at = yc_now(); phase = 3;
+            } else if (phase == 3) {
+                if (yc_now() - at < 0.8) break;
+                bench = bench && M.panel_open && !ui_bot_page_panel_open();   /* (at 1100 the workbench covers the page: C's own rule) */
+                shot("bot-files");
+                phase = 4;
+            } else if (phase == 4) {   /* the bot panel's toggle: the workbench closed for it */
+                if (S.shot_pending) break;
+                ui_bot_page_toggle();
+                at = yc_now(); phase = 5;
+            } else if (phase == 5) {
+                if (yc_now() - at < 0.8) break;
+                swapped = !M.panel_open && ui_bot_page_test_drew() == 'p';
+                ui_tab_open_file(root, "AGENTS.md", false);
+                at = yc_now(); phase = 6;
+            } else if (phase == 6) {   /* AGENTS.md: read only, typing into it says why */
+                ui_doc_status ds;
+                if (!STILL_WAITING(!ui_editor_status(&ds), at, 10)) {
+                    if (yc_now() - at < 0.8) break;
+                    ui_editor_test_insert(0, "x");
+                    readonly = ds.read_only && !ds.can_lock && ds.generated && M.toast_text && !strcmp(M.toast_text, TR(editor_bot_generated));
+                    shot("bot-agents-md");
+                    phase = 7;
+                }
+            } else if (phase == 7) {   /* the owner's save between turns: the record is it */
+                if (S.shot_pending) break;
+                const char *text = "- Fact: the owner keeps notes here\n- Fact: drop me later\n";
+                ui_cmd(CMD_SAVE_FILE, 0, root, "MEMORY.md", text, (int)strlen(text), 0);
+                at = yc_now(); phase = 8;
+            } else if (phase == 8) {
+                char rec[700];
+                yc_snprintf(rec, sizeof rec, "%s/bots/memory/%lld.md", getenv("YCODE_DATA_DIR"), (long long)bid);
+                size_t n = 0;
+                char *r = yc_read_file(rec, 1 << 20, &n);
+                bool got = r && strstr(r, "drop me later");
+                free(r);
+                if (!STILL_WAITING(!got, at, 10)) {
+                    between = got;
+                    /* an automation's turn: it writes its line, then sleeps while the owner saves */
+                    char *j = yc_printf("{\"bot\":%lld,\"name\":\"Notes\",\"schedule\":\"0 3 * * *\",\"runs_in\":0,\"prompt\":\"memory ops: "
+                                        "[{\\\"write\\\": \\\"- Fact: the owner keeps notes here\\\\n- Fact: drop me later\\\\n- Fact: BOT-LINE from the run\\\\n\\\"}, {\\\"sleep\\\": 6}]\"}",
+                                        (long long)bid);
+                    yc_msg *m = yc_msg_new(CMD_AUTOMATION_SET);
+                    m->s1 = j;
+                    yc_core_send(m);
+                    at = yc_now(); phase = 9;
+                }
+            } else if (phase == 9) {
+                int na = 0, nr = 0, last = 0;
+                ui_bot_test_automations(bid, &na, &nr, &last);
+                if (!STILL_WAITING(na < 1 || !ui_bot_test_auto_id(0), at, 10)) {
+                    ui_bot_test_close_autos();
+                    yc_msg *m = yc_msg_new(CMD_AUTOMATION_RUN);
+                    m->ver = (uint64_t)ui_bot_test_auto_id(0);
+                    yc_core_send(m);
+                    at = yc_now(); phase = 10;
+                }
+            } else if (phase == 10) {   /* its line written: the owner saves (its own edit over what is on disk now) */
+                size_t n = 0;
+                char *f = yc_read_file(mem_path, 1 << 20, &n);
+                bool got = f && strstr(f, "BOT-LINE");
+                if (!STILL_WAITING(!got, at, 30)) {
+                    const char *text = "- Fact: the owner keeps notes here\n- Fact: BOT-LINE from the run\n- Rule: never deploy on Fridays\n";
+                    ui_cmd(CMD_SAVE_FILE, 0, root, "MEMORY.md", text, (int)strlen(text), 0);
+                    at = yc_now(); phase = 11;
+                }
+                free(f);
+            } else if (phase == 11) {   /* the turn's end: what the owner took out stays out, the rule is in, the turn's line marked */
+                size_t n = 0;
+                char *f = yc_read_file(mem_path, 1 << 20, &n);
+                const char *bl = f ? strstr(f, "BOT-LINE") : NULL;
+                char line[300] = "";
+                if (bl) { const char *eol = strchr(bl, '\n'); yc_snprintf(line, sizeof line, "%.*s", (int)(eol ? (size_t)(eol - bl) : strlen(bl)), bl); }
+                bool mark = strstr(line, "from:") != NULL;
+                if (!STILL_WAITING(!mark, at, 30)) {
+                    marked = mark;
+                    during = f && !strstr(f, "drop me later") && strstr(f, "never deploy on Fridays") && bot->mem_pending == 0;
+                    /* the main conversation, and a side one, on the bot's agent */
+                    yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
+                    m->project = bp;
+                    m->s1 = yc_strdup("mock-claude");
+                    m->s2 = yc_strdup("quick hello main");
+                    m->s4 = yc_strdup("{\"bot_home\":true}");
+                    yc_core_send(m);
+                    at = yc_now(); phase = 12;
+                }
+                free(f);
+            } else if (phase == 12) {
+                if (!STILL_WAITING(!bot->home_thread, at, 15)) {
+                    yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
+                    m->project = bp;
+                    m->s1 = yc_strdup("mock-claude");
+                    m->s2 = yc_strdup("quick hello side");
+                    yc_core_send(m);
+                    at = yc_now(); phase = 13;
+                }
+            } else if (phase == 13) {   /* both idle: the main one switched to mock ACP on its own, its next message takes it */
+                ui_thread *h = model_thread(bot->home_thread);
+                side = 0;
+                for (int i = 0; i < M.nthreads; i++)
+                    if (M.threads[i]->project == bp && M.threads[i]->id != bot->home_thread && M.threads[i]->title && strstr(M.threads[i]->title, "side")) side = M.threads[i]->id;
+                ui_thread *sd = side ? model_thread(side) : NULL;
+                if (!STILL_WAITING(!h || !sd || ui_thread_busy(h) || ui_thread_busy(sd), at, 30)) {
+                    ui_cmd(CMD_SET_AGENT, 0, h->id, "mock", NULL, 0, 0);
+                    yc_msg *m = yc_msg_new(CMD_PROMPT);
+                    m->thread = h->id;
+                    m->s1 = yc_strdup("quick again");
+                    yc_core_send(m);
+                    at = yc_now(); phase = 14;
+                }
+            } else if (phase == 14) {
+                ui_thread *h = model_thread(bot->home_thread);
+                if (!STILL_WAITING(!h || !h->agent || strcmp(h->agent, "mock") || ui_thread_busy(h), at, 30)) {
+                    kept_bot = h->role && !strcmp(h->role, rid);
+                    yc_msg *m = yc_msg_new(CMD_ROLE);   /* the bot's own agent: mock Codex */
+                    m->i1 = YC_ROLE_BOT_AGENT;
+                    m->s1 = yc_strdup(rid);
+                    m->s2 = yc_strdup("mock-codex");
+                    yc_core_send(m);
+                    at = yc_now(); phase = 15;
+                }
+            } else if (phase == 15) {   /* the side one follows (its next message), the main one stays on mock ACP */
+                ui_thread *h = model_thread(bot->home_thread), *sd = side ? model_thread(side) : NULL;
+                bool f = sd && sd->agent_next && strstr(sd->agent_next, rid);
+                if (!STILL_WAITING(!f || !bot->agent || strcmp(bot->agent, "mock-codex"), at, 15)) {
+                    if (yc_now() - at < 0.5) break;
+                    followed = f;
+                    stayed = h && h->agent && !strcmp(h->agent, "mock") && !h->agent_next;
+                    char *j = yc_printf("{\"bot\":%lld,\"name\":\"Own agent\",\"schedule\":\"0 3 * * *\",\"runs_in\":0,\"agent\":\"mock\",\"prompt\":\"quick from an automation\"}", (long long)bid);
+                    yc_msg *m = yc_msg_new(CMD_AUTOMATION_SET);
+                    m->s1 = j;
+                    yc_core_send(m);
+                    at = yc_now(); phase = 16;
+                }
+            } else if (phase == 16) {
+                int na = 0, nr = 0, last = 0;
+                ui_bot_test_automations(bid, &na, &nr, &last);
+                if (!STILL_WAITING(na < 2 || !ui_bot_test_auto_id(1), at, 10)) {
+                    ui_bot_test_close_autos();
+                    yc_msg *m = yc_msg_new(CMD_AUTOMATION_RUN);
+                    m->ver = (uint64_t)ui_bot_test_auto_id(1);
+                    yc_core_send(m);
+                    at = yc_now(); phase = 17;
+                }
+            } else if (phase == 17) {   /* its thread on mock ACP, still the bot */
+                ui_thread *t = NULL;
+                for (int i = 0; i < M.nthreads; i++)
+                    if (M.threads[i]->project == bp && M.threads[i]->title && strstr(M.threads[i]->title, "Own agent")) t = M.threads[i];
+                if (!STILL_WAITING(!t || !t->agent, at, 20)) {
+                    auto_agent = !strcmp(t->agent, "mock") && t->role && !strcmp(t->role, rid);
+                    phase = 18;
+                }
+            } else {
+                ui_pref_set(PREF_LAYOUT, LAYOUT_IDE);
+                fprintf(stderr, "selftest: botwork bench=%d swapped=%d readonly=%d between=%d during=%d marked=%d kept_bot=%d followed=%d stayed=%d auto_agent=%d\n",
+                        bench, swapped, readonly, between, during, marked, kept_bot, followed, stayed, auto_agent);
+                clear_env("YCODE_SELFTEST_BOTWORK");
+                S.step_t = yc_now() - 1.0;
+            }
+            break;
+        }
         if (getenv("YCODE_SELFTEST_BOTCRON") && yc_now() - S.step_t > 1.5) {
             /* bot step 2 (YCODE_BOT_TICK=1): an automation due runs on time; one due an hour ago, within its grace, is caught
              * up once; one past its grace is missed; one whose check says 1 is skipped; one left running at quit (=2: the

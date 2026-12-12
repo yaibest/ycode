@@ -619,7 +619,7 @@ bool ui_editor_contains(const char *s);
 bool ui_editor_focused(void);
 void ui_editor_focus_next(void);
 /* the status bar's document items; false when no text is shown */
-typedef struct { int line, col; size_t selected; bool crlf, tabs, read_only, can_lock; int indent; const char *language; int errors, warnings; } ui_doc_status;   /* errors, warnings: lint's */
+typedef struct { int line, col; size_t selected; bool crlf, tabs, read_only, can_lock, generated; int indent; const char *language; int errors, warnings; } ui_doc_status;   /* errors, warnings: lint's */
 bool ui_editor_status(ui_doc_status *s);
 void ui_editor_toggle_lock(void);
 const yc_symbol *ui_editor_symbols(int *n);      /* the open document's symbols (syntax/symbols.c), cached */
@@ -1037,6 +1037,7 @@ void ui_bot_memory(int64_t bot);                        /* botmemory.c: its memo
 float ui_main_width(cui_ctx *ui);                       /* threadpage.c: the main card's width (not what grew past it) */
 bool ui_cpage_panel_front(void);                        /* threadpage.c: C's panel is where the person is (M.panel_front, or it covers the page) */
 void ui_threadpage_test_press(bool panel);              /* self test: a press in the page or the panel, next frame */
+bool ui_agent_start_pick(cui_ctx *ui, const char *agent, char *model, size_t mcap, char *effort, size_t ecap);   /* roles.c: an agent's model and effort, one field (P5b: an automation's) */
 const ui_bot *ui_bot_page_bot(const ui_thread *t);       /* the bot whose home t (or its draft) is in, NULL none */
 const ui_bot *ui_bot_page_drawing(void);                 /* the bot whose page draws its conversation now (chat.c's header) */
 void ui_bot_page_open(int64_t bot);                      /* its main conversation (or its draft) shown, the panel open */

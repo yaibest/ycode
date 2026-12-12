@@ -128,6 +128,7 @@ typedef struct {
     int reveal_seq, reveal_frames;   /* the conversation goes to this item (a sub-agent's card) for so many frames, 0 none */
     uint64_t opts_ver;
     bool draft_worktree;          /* a draft's: the thread it becomes gets a worktree */
+    bool draft_agent_own;         /* P5b, a bot's draft: its agent picked (not the bot's, which it follows otherwise) */
     int draft_wt_base;            /* that worktree's start: YC_WT_BASE_* (worktree step 4) */
     char draft_wt_ref[128];       /* the branch it starts from (BASE_BRANCH) */
     bool draft_wt_carry;          /* the folder's uncommitted changes go with it */
