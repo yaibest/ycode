@@ -24,13 +24,12 @@
 
 void kit_segment_colors(uint32_t track, cui_color *raised, cui_color *edge) {
     const yc_palette *p = ui_pal();
-    yc_color white = yc_rgb_hex(0xFFFFFF), black = yc_rgb_hex(0x000000);
-    if (p->dark) {
-        uint32_t r = yc_over(track, yc_alpha(white, 0.09f)), e = yc_over(track, yc_alpha(white, 0.14f));
+    if (p->dark) {   /* (the palette's ink, white or black in the theme's hue, as its hovers and lines) */
+        uint32_t r = yc_over(track, yc_alpha(p->ink, 0.09f)), e = yc_over(track, yc_alpha(p->ink, 0.14f));
         *raised = (cui_color){ (uint8_t)(r >> 16), (uint8_t)(r >> 8), (uint8_t)r, 255 };
         *edge = (cui_color){ (uint8_t)(e >> 16), (uint8_t)(e >> 8), (uint8_t)e, 255 };
     } else {
-        uint32_t e = yc_over(track, yc_alpha(black, 0.08f));
+        uint32_t e = yc_over(track, yc_alpha(p->ink, 0.08f));
         *raised = (cui_color){ 255, 255, 255, 255 };
         *edge = (cui_color){ (uint8_t)(e >> 16), (uint8_t)(e >> 8), (uint8_t)e, 255 };
     }
