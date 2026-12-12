@@ -2127,6 +2127,14 @@ if grep -q "selftest: botwork bench=1 swapped=1 readonly=1 between=1 during=1 ma
    && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    bot home as a folder: the workbench, AGENTS.md read only, the owner's memory saves; agents switched per thread and automation"
 else echo "FAIL  bot home as a folder"; grep "selftest: botwork\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -6; keep_out $LINENO; fail=1; fi
+# a bot's memory to its sessions (docs/bots.md, the memory's delta, mock Claude): in a session's system prompt at its
+# start; the owner's change told before the next message, only it; the bot's own writes not told back
+WORK_BD="$WORK/botdelta"; rm -rf "$WORK_BD"; mkdir -p "$WORK_BD/data" "$WORK_BD/trash"; cp -R "$WORK/proj" "$WORK_BD/proj"; cp "$WORK/data/agents.json" "$WORK_BD/data/"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_BD/proj" YCODE_DATA_DIR="$WORK_BD/data" YCODE_TRASH_DIR="$WORK_BD/trash" YCODE_SHOT_DIR="$WORK/shots" \
+      YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_BOTDELTA=1 "$BIN" 2>&1)
+if grep -q "selftest: botdelta given=1 fresh_clean=1 told=1 own_quiet=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    bot memory to its sessions: in the system prompt, its changes told once, its own not told back"
+else echo "FAIL  bot memory to its sessions"; grep "selftest: botdelta\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -6; keep_out $LINENO; fail=1; fi
 # bot step 2: automations on time, caught up once within the grace, missed past it, skipped by their check; one left
 # running at quit is "unknown" at the next start and nothing runs again (shot bot-automations)
 WORK_BC="$WORK/botcron"; rm -rf "$WORK_BC"; mkdir -p "$WORK_BC/data" "$WORK_BC/trash"; cp -R "$WORK/proj" "$WORK_BC/proj"; cp "$WORK/data/agents.json" "$WORK_BC/data/"

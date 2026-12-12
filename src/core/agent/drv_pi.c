@@ -762,8 +762,9 @@ static bool start(yc_thread *t) {
     if (level && *level) argv_add(&argv, &n, "--thinking", level);
     free(model);
     free(level);
-    const char *bg = yc_role_background(t);   /* batch 8 J2: a role's background, again on a resume (it may have changed) */
+    char *bg = yc_session_instructions(t);   /* batch 8 J2: a role's background (a bot's memory with it), again on a resume (it may have changed) */
     if (bg && *bg) argv_add(&argv, &n, "--append-system-prompt", bg);
+    free(bg);
     if (t->resume_at) s->fork_at = yc_strdup(t->resume_at);   /* G8: a rollback made while it was not running */
     char **env = yc_agent_env(a, NULL, &err);
     s->rpc = env ? yc_rpc_spawn(&CORE.loop, argv, yc_thread_cwd(t), env, &RPC, t, &err) : NULL;
