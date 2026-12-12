@@ -2,6 +2,7 @@
  * a connection per task (one writer at a time: the index's tasks are serial). */
 #include "core/usage/usage.h"
 #include "base/util.h"
+#include "os/fs.h"
 #include <sqlite3.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -26,10 +27,10 @@ static const char *const SCHEMA[] = {
 char *yc_usage_db_path(const char *data_dir) { return yc_printf("%s/usage.db", data_dir); }
 
 static void remove_files(const char *path) {
-    remove(path);
+    yc_fs_remove(path, NULL);
     char *w = yc_printf("%s-wal", path), *s = yc_printf("%s-shm", path);
-    remove(w);
-    remove(s);
+    yc_fs_remove(w, NULL);
+    yc_fs_remove(s, NULL);
     free(w);
     free(s);
 }

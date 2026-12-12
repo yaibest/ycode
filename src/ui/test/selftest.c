@@ -1,3 +1,4 @@
+#include "os/fs.h"
 #include "ui/test/selftest.h"
 #include "proto/link.h"
 #include "ui/model.h"
@@ -1450,18 +1451,18 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 made = model_project(bp) && model_project(bp)->bot == bot->id;
                 opened = model_draft(bp, false) != NULL;
                 size_t n = 0;
-                char *path = yc_printf("%s/AGENTS.md", dir), *a = yc_read_file(path, 1 << 20, &n);
+                char *path = yc_printf("%s/AGENTS.md", dir), *a = yc_fs_read(path, 1 << 20, &n);
                 free(path);
                 path = yc_printf("%s/CLAUDE.md", dir);
-                char *c = yc_read_file(path, 4096, &n);
+                char *c = yc_fs_read(path, 4096, &n);
                 free(path);
                 path = yc_printf("%s/.git", dir);
                 /* step 6: who it is is its role's background (the system prompt), not SOUL.md */
                 const ui_bot *bb = M.nbots ? &M.bots[M.nbots - 1] : NULL;
                 char *soul = yc_printf("%s/SOUL.md", dir);
                 const ui_role *br = bb && bb->role ? ui_role_find(bb->role) : NULL;
-                files = a && strstr(a, "# Daily") && strstr(a, "with your system prompt") && !yc_file_exists(soul) && br && !strncmp(br->name, "Daily", 5) &&
-                        c && !strcmp(c, "@AGENTS.md\n") && yc_file_exists(path);
+                files = a && strstr(a, "# Daily") && strstr(a, "with your system prompt") && !yc_fs_exists(soul) && br && !strncmp(br->name, "Daily", 5) &&
+                        c && !strcmp(c, "@AGENTS.md\n") && yc_fs_exists(path);
                 free(soul);
                 free(path); free(a); free(c);
                 path = yc_printf("%s/MEMORY.md", dir);
@@ -1486,7 +1487,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 th = w->id;
                 own_agent = w->agent && !strcmp(w->agent, "mock") && !w->worktree;
                 size_t n = 0;
-                char *path = yc_printf("%s/AGENTS.md", dir), *a = yc_read_file(path, 1 << 20, &n);
+                char *path = yc_printf("%s/AGENTS.md", dir), *a = yc_fs_read(path, 1 << 20, &n);
                 memory = a && strstr(a, "the owner wants it short") != NULL;
                 free(path); free(a);
                 shot("bot");
@@ -1517,7 +1518,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 9) {   /* J7: its role was gone from roles.json, a SOUL.md left (run.sh): moved over, SOUL.md its background */
                 char *rjson = yc_printf("%s/roles.json", getenv("YCODE_DATA_DIR"));
                 size_t rn = 0;
-                char *rtext = yc_read_file(rjson, 1 << 20, &rn);
+                char *rtext = yc_fs_read(rjson, 1 << 20, &rn);
                 const ui_role *br = bot && bot->role ? ui_role_find(bot->role) : NULL;
                 bool done = br && !strcmp(br->name, "Daily") && rtext && strstr(rtext, "LEGACY-SOUL-7");
                 free(rjson); free(rtext);
@@ -1535,7 +1536,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 11; break;
             }
             if (phase == 11) {
-                if (STILL_WAITING(M.nbots || model_project(bp) || yc_file_exists(dir), at, 15)) break;
+                if (STILL_WAITING(M.nbots || model_project(bp) || yc_fs_exists(dir), at, 15)) break;
                 gone = 1;
                 phase = 12; break;
             }
@@ -1559,7 +1560,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             const ui_bot *bot = M.nbots ? &M.bots[M.nbots - 1] : NULL;
             char *mem = dir[0] ? yc_printf("%s/MEMORY.md", dir) : NULL;
             size_t mn = 0;
-            char *mt = mem ? yc_read_file(mem, 1 << 20, &mn) : NULL;
+            char *mt = mem ? yc_fs_read(mem, 1 << 20, &mn) : NULL;
             #define MEM_HAS(s) (mt && strstr(mt, (s)) != NULL)
             if (phase == 0) { ui_bot_test_create("Mem", "mock-claude", "You remember."); at = yc_now(); phase = 1; }
             else if (phase == 1) {
@@ -1669,7 +1670,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             } else if (phase == 10) {   /* written back within two weeks of the tidy-up: archived, not in MEMORY.md */
                 char *ap = yc_printf("%s/memory/archive.md", dir);
                 size_t an = 0;
-                char *arch = yc_read_file(ap, 1 << 20, &an);
+                char *arch = yc_fs_read(ap, 1 << 20, &an);
                 bool done = arch && strstr(arch, "auto fact") && !MEM_HAS("auto fact");
                 if (!STILL_WAITING(!done, at, 25)) { guarded = !MEM_HAS("auto fact") && MEM_HAS("merged fact"); phase = 11; }
                 free(arch); free(ap);
@@ -2076,7 +2077,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             const char *file = getenv("YCODE_TRAY_TEST");
             const ui_bot *bot = M.nbots ? &M.bots[0] : NULL;
             size_t n = 0;
-            char *menu = file ? yc_read_file(file, 1 << 16, &n) : NULL;
+            char *menu = file ? yc_fs_read(file, 1 << 16, &n) : NULL;
             if (phase == 0) {   /* there with the core, before any bot */
                 if (!at) at = yc_now();
                 if (!STILL_WAITING(!menu || !strstr(menu, "Background: idle"), at, 20)) {
@@ -2124,7 +2125,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             } else if (phase == 5) {
                 char *log = yc_printf("%s.log", file);
                 size_t ln = 0;
-                char *l = yc_read_file(log, 4096, &ln);
+                char *l = yc_fs_read(log, 4096, &ln);
                 free(log);
                 bool seen = l && strstr(l, "confirm: This stops 1 bot") != NULL;
                 free(l);
@@ -2177,7 +2178,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             const char *file = getenv("YCODE_TRAY_TEST");
             char *log = file ? yc_printf("%s.log", file) : NULL;
             size_t ln = 0;
-            char *l = log ? yc_read_file(log, 1 << 16, &ln) : NULL;
+            char *l = log ? yc_fs_read(log, 1 << 16, &ln) : NULL;
             free(log);
             if (phase == 0) {
                 if (!at) at = yc_now();
@@ -2353,7 +2354,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             static int64_t root;
             char *path = yc_printf("%s/README.md", getenv("YCODE_SELFTEST"));
             size_t n = 0;
-            char *text = yc_read_file(path, 1 << 16, &n);
+            char *text = yc_fs_read(path, 1 << 16, &n);
             bool changed = text && strstr(text, "stash me");
             free(text);
             if (phase == 0) {
@@ -2573,7 +2574,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             const char *dd = getenv("YCODE_DATA_DIR");
             char *jobs_path = yc_printf("%s/mock-claude-text", dd ? dd : ".");
             size_t jl = 0;
-            char *jobs = yc_read_file(jobs_path, 1 << 20, &jl);
+            char *jobs = yc_fs_read(jobs_path, 1 << 20, &jl);
             free(jobs_path);
             int njobs = 0;
             for (size_t i = 0; jobs && i < jl; i++) njobs += jobs[i] == '\n';
@@ -2710,7 +2711,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             const char *dd = getenv("YCODE_DATA_DIR");
             char *pp = yc_printf("%s/mock-claude-prompt.txt", dd ? dd : ".");
             size_t pl = 0;
-            char *prompt = yc_read_file(pp, 1 << 16, &pl);
+            char *prompt = yc_fs_read(pp, 1 << 16, &pl);
             free(pp);
             /* the person's last message there (seq 0 none) and how its translation went */
             const ui_item *last = NULL;
@@ -3182,7 +3183,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 if (STILL_WAITING(!noted, at, 30)) break;
                 char path[1100];
                 yc_snprintf(path, sizeof path, "%s/base-%lld.txt", w ? w->worktree : "", (long long)th);
-                updated = noted && yc_file_exists(path);
+                updated = noted && yc_fs_exists(path);
                 phase = 9; break;
             }
             fprintf(stderr, "selftest: wtrow shown=%d opened=%d updated=%d\n", shown, opened, updated);
@@ -3229,12 +3230,12 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             if (phase == 4) {
                 char *ref = yc_printf("%s/.git/refs/heads/%s", repo, branch);
-                bool there = yc_file_exists(ref);
+                bool there = yc_fs_exists(ref);
                 free(ref);
                 if (STILL_WAITING(there, at, 20)) break;
                 char *pk = yc_printf("%s/.git/packed-refs", repo);   /* (packed: looked for there too) */
                 size_t n = 0;
-                char *packed = yc_read_file(pk, 1 << 20, &n);
+                char *packed = yc_fs_read(pk, 1 << 20, &n);
                 gone = !there && !(packed && branch[0] && strstr(packed, branch));
                 free(packed);
                 free(pk);
@@ -3296,7 +3297,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 6) {
                 char *path = yc_printf("%s/README.md", getenv("YCODE_SELFTEST"));
                 size_t n = 0;
-                char *text = yc_read_file(path, 1 << 16, &n);
+                char *text = yc_fs_read(path, 1 << 16, &n);
                 free(path);
                 bool both = text && strstr(text, "from main") && strstr(text, "from other") && !strstr(text, "<<<<<<<");
                 free(text);
@@ -3322,12 +3323,12 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 0) {
                 if (!t) break;
                 yc_snprintf(path, sizeof path, "%s/export.md", getenv("YCODE_DATA_DIR"));
-                remove(path);
+                yc_fs_remove(path, NULL);
                 ui_cmd(CMD_EXPORT_THREAD, 0, t->id, path, NULL, 0, 0);
                 at = yc_now(); phase = 1; break;
             }
             size_t n = 0;
-            char *text = yc_read_file(path, 1 << 20, &n);
+            char *text = yc_fs_read(path, 1 << 20, &n);
             bool good = text && strstr(text, "## You") && strstr(text, "## Agent") && strstr(text, "**Tool:**");
             free(text);
             if (STILL_WAITING(!good, at, 10)) break;
@@ -3378,7 +3379,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             free(dir);
             if (STILL_WAITING(!found, at, 15)) break;
             size_t n = 0;
-            char *data = yc_read_file(out, 16 << 20, &n);
+            char *data = yc_fs_read(out, 16 << 20, &n);
             uint32_t w = 0, h = 0;
             if (data && n > 24 && !memcmp(data + 12, "IHDR", 4)) {
                 const uint8_t *d = (const uint8_t *)data;
@@ -3479,7 +3480,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             char *good = yc_printf("%s/ocean.json", dir);
             uint32_t acc = yc_argb(ui_pal()->accent) & 0xFFFFFF;
             if (phase == 0) {
-                yc_mkdirs(dir);
+                yc_fs_mkdirs(dir, YC_FS_SHARED, NULL);
                 FILE *f = fopen(good, "w");
                 if (f) { fputs("{\"id\":\"ocean\",\"name\":\"Ocean\",\"dark\":true,\"base\":\"night\",\"accent\":\"#FF00AA\"}", f); fclose(f); }
                 char *b = yc_printf("%s/broken.json", dir);
@@ -3520,7 +3521,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             } else if (phase == 5) {
                 if (!STILL_WAITING(acc != 0x00FF00, at, 10)) {
                     live = 1;
-                    remove(good);
+                    yc_fs_remove(good, NULL);
                     at = yc_now(); phase = 6;
                 }
             } else if (phase == 6) {
@@ -3553,7 +3554,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase > 0 && phase < 7) id = ui_editor_test_lang("app.mdsl", phase < 5 ? "rule" : "only", &kw);
             if (phase == 0) {
                 if (!t) { free(dir); free(mine); break; }
-                yc_mkdirs(dir);
+                yc_fs_mkdirs(dir, YC_FS_SHARED, NULL);
                 FILE *f = fopen(mine, "w");
                 if (f) { fputs("// mine\n{ \"id\": \"mydsl\", \"name\": \"My DSL\", \"base\": \"lua\", \"extensions\": [\"mdsl\"],\n"
                                "  \"keywords\": [\"rule\", \"when\"], \"line_comments\": [\"#\"] }\n", f); fclose(f); }
@@ -3610,7 +3611,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             } else if (phase == 5) {
                 if (!STILL_WAITING(strcmp(id, "mydsl") || !kw, at, 10)) {
                     live = 1;
-                    remove(mine);
+                    yc_fs_remove(mine, NULL);
                     at = yc_now(); phase = 6;
                 }
             } else if (phase == 6) {
@@ -3697,7 +3698,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 0 || phase == 4) {
                 if (!t) { free(rj); break; }
                 char *dir = yc_printf("%s/.ycode", getenv("YCODE_SELFTEST"));
-                yc_mkdirs(dir);
+                yc_fs_mkdirs(dir, YC_FS_SHARED, NULL);
                 free(dir);
                 FILE *f = fopen(rj, "w");
                 if (f) { fputs(phase == 0 ? "{\"worktree\": {\"setup\": \"printf %s \\\"$YCODE_WORKTREE_BRANCH\\\" > setup-ran.txt\"}}"
@@ -3726,7 +3727,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 if (!STILL_WAITING(!w || !w->worktree || w->turns < 1 || ui_thread_busy(w), at, 30)) {
                     char *ranf = yc_printf("%s/setup-ran.txt", w->worktree);
                     size_t n = 0;
-                    char *txt = yc_read_file(ranf, 256, &n);
+                    char *txt = yc_fs_read(ranf, 256, &n);
                     ran = txt && w->branch && !strcmp(txt, w->branch);
                     free(txt); free(ranf);
                     phase = 4;
@@ -3745,7 +3746,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 allow_all(w);
                 if (!STILL_WAITING(!w || w->turns < 1 || ui_thread_busy(w), at, 30)) { went = w->wt_state == YC_WT_READY; phase = 9; }
             } else {
-                remove(rj);
+                yc_fs_remove(rj, NULL);
                 fprintf(stderr, "selftest: wtsetup asked=%d ran=%d failed_card=%d went=%d\n", asked, ran, failed_card, went);
                 clear_env("YCODE_SELFTEST_WTSETUP");
                 S.step_t = yc_now() - 1.0;
@@ -4287,7 +4288,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 5) {
                 char *pj = yc_printf("%s/roles/rev/plugin/.claude-plugin/plugin.json", getenv("YCODE_DATA_DIR")),
                      *sk = yc_printf("%s/roles/rev/skills/newone/SKILL.md", getenv("YCODE_DATA_DIR"));
-                bool there = yc_file_exists(pj) && yc_file_exists(sk);
+                bool there = yc_fs_exists(pj) && yc_fs_exists(sk);
                 free(pj); free(sk);
                 if (STILL_WAITING(!there, at, 15)) break;
                 own_dir = there;
@@ -4324,7 +4325,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 8) {
                 char *path = yc_printf("%s/mock-acp-prompt.txt", getenv("YCODE_DATA_DIR"));
                 size_t n = 0;
-                char *got = yc_read_file(path, 1 << 16, &n);
+                char *got = yc_fs_read(path, 1 << 16, &n);
                 free(path);
                 bool there = got && strstr(got, "hello acp role") && strstr(got, "Skills of yours") && strstr(got, "acpone");
                 bool seen = got && strstr(got, "hello acp role");
@@ -4357,7 +4358,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 if (STILL_WAITING(lib < 1, at, 10)) break;
                 char *path = yc_printf("%s/mcp.json", getenv("YCODE_DATA_DIR"));
                 size_t n = 0;
-                char *j = yc_read_file(path, 1 << 16, &n);
+                char *j = yc_fs_read(path, 1 << 16, &n);
                 uv_fs_t st;
 #ifndef _WIN32
                 bool mode = uv_fs_stat(NULL, &st, path, NULL) == 0 && (st.statbuf.st_mode & 0777) == 0600;
@@ -4526,10 +4527,10 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 6) {
                 if (STILL_WAITING(ui_skills_test() != 2, at, 15)) break;
                 char *ln = yc_printf("%s/.claude/skills/newone", getenv("HOME"));
-                removed = ui_skills_test() == 2 && !yc_file_exists(ln);
+                removed = ui_skills_test() == 2 && !yc_fs_exists(ln);
                 free(ln);
                 char *dir = yc_printf("%s/.claude/skills/byhand", getenv("HOME"));   /* step 4's watch: a skill made by hand shows by itself */
-                yc_mkdirs(dir);
+                yc_fs_mkdirs(dir, YC_FS_SHARED, NULL);
                 char *md = yc_printf("%s/SKILL.md", dir);
                 FILE *f = fopen(md, "wb");
                 if (f) { fputs("---\nname: byhand\ndescription: made by hand\n---\nbody\n", f); fclose(f); }
@@ -4541,7 +4542,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 if (STILL_WAITING(ui_skills_test() != 3, at, 10)) break;
                 watched = ui_skills_test() == 3;
                 char *md = yc_printf("%s/.claude/skills/byhand/SKILL.md", getenv("HOME")), *dir = yc_printf("%s/.claude/skills/byhand", getenv("HOME"));
-                remove(md);   /* (gone again: the checks after this one count the skills) */
+                yc_fs_remove(md, NULL);   /* (gone again: the checks after this one count the skills) */
                 uv_fs_t rq;
                 uv_fs_rmdir(NULL, &rq, dir, NULL);
                 uv_fs_req_cleanup(&rq);
@@ -4599,7 +4600,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 2) {   /* the children started (each with its task): their flags */
                 char *path = yc_printf("%s/mock-claude-starts", getenv("YCODE_DATA_DIR"));
                 size_t n = 0;
-                char *log = yc_read_file(path, 1 << 20, &n);
+                char *log = yc_fs_read(path, 1 << 20, &n);
                 free(path);
                 started_asked = log && strstr(log, "model=default") && strstr(log, "effort=high");
                 started_dflt = log && strstr(log, "model=small");
@@ -4900,7 +4901,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 avatar = ui_role_test_avatars(false) > 0;   /* J1: its row in the list shows the role's avatar */
                 char *path = yc_printf("%s/mock-acp-prompt.txt", getenv("YCODE_DATA_DIR"));
                 size_t n = 0;
-                char *got = yc_read_file(path, 1 << 16, &n);
+                char *got = yc_fs_read(path, 1 << 16, &n);
                 got_bg = got && strstr(got, "ROLE-BG-MARK-42") && strstr(got, "[ycode role: Reviewer]") && strstr(got, "quick review this");
                 free(got);
                 free(path);
@@ -4949,7 +4950,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             char *rjson = phase >= 50 ? yc_printf("%s/roles.json", getenv("YCODE_DATA_DIR")) : NULL;
             size_t rn = 0;
-            char *rtext = rjson ? yc_read_file(rjson, 1 << 20, &rn) : NULL;
+            char *rtext = rjson ? yc_fs_read(rjson, 1 << 20, &rn) : NULL;
             bool has_mcp = rtext && strstr(rtext, "kept-mcp");
             free(rjson); free(rtext);
             const ui_role *me = ui_role_find(role_id);
@@ -4977,7 +4978,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 yc_snprintf(hdir, sizeof hdir, "%s", hb->folder ? hb->folder : "");
                 char *agents = yc_printf("%s/AGENTS.md", hdir), *soul = yc_printf("%s/SOUL.md", hdir);
                 const ui_project *pp = model_project(hp);
-                homed = pp->bot == hb->id && pp->name && !strcmp(pp->name, "Reviewer") && yc_file_exists(agents) && !yc_file_exists(soul);
+                homed = pp->bot == hb->id && pp->name && !strcmp(pp->name, "Reviewer") && yc_fs_exists(agents) && !yc_fs_exists(soul);
                 free(agents); free(soul);
                 ui_role_test_open(role_id);
                 at = yc_now(); phase = 53; break;
@@ -5001,7 +5002,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 56; break;
             }
             if (phase == 56) {
-                if (STILL_WAITING(hb || model_project(hp) || yc_file_exists(hdir), at, 15)) break;
+                if (STILL_WAITING(hb || model_project(hp) || yc_fs_exists(hdir), at, 15)) break;
                 down = me != NULL;
                 yc_msg *m = yc_msg_new(CMD_BOT_CREATE);   /* again, then the bot deleted: its home goes with it */
                 m->s4 = yc_strdup(role_id);
@@ -5019,7 +5020,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 58; break;
             }
             if (phase == 58) {
-                if (STILL_WAITING(me || hb || model_project(hp) || yc_file_exists(hdir), at, 15)) break;
+                if (STILL_WAITING(me || hb || model_project(hp) || yc_fs_exists(hdir), at, 15)) break;
                 deleted = 1;
                 phase = 59; break;
             }
@@ -5129,7 +5130,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 m->nblob = 2;
                 yc_core_send(m);
                 char *loose = yc_printf("%s/stray-%d/left", getenv("YCODE_WORKTREES_DIR"), (int)((long long)(yc_now() * 1000) % 100000));
-                yc_mkdirs(loose);
+                yc_fs_mkdirs(loose, YC_FS_SHARED, NULL);
                 free(loose);
                 at = yc_now(); phase = 1; break;
             }
@@ -5159,7 +5160,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 4) {   /* its folder gone, its row deleted (with a snapshot) */
                 int st = -1;
                 if (w && w->worktree) { ui_res_refresh((yc_rkey){ RK_STORAGE, 0, 0, NULL }); ui_storage_test_id_state(w->worktree, &st); }
-                bool gone = w && w->worktree && !yc_file_exists(w->worktree) && st == YC_WT_DELETED;
+                bool gone = w && w->worktree && !yc_fs_exists(w->worktree) && st == YC_WT_DELETED;
                 if (STILL_WAITING(!gone, at, 20)) break;
                 deleted = 1;
                 yc_msg *m = yc_msg_new(CMD_STORAGE);
@@ -5171,7 +5172,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 5) {
                 int st = -1;
                 if (w && w->worktree) { ui_res_refresh((yc_rkey){ RK_STORAGE, 0, 0, NULL }); ui_storage_test_id_state(w->worktree, &st); }
-                bool back = w && w->worktree && yc_file_exists(w->worktree) && st == YC_WT_READY;
+                bool back = w && w->worktree && yc_fs_exists(w->worktree) && st == YC_WT_READY;
                 if (STILL_WAITING(!back, at, 20)) break;
                 restored = 1;
                 ui_settings_test_close();
@@ -6265,7 +6266,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 char *cmd = yc_printf("git -C \"%s\" add kept.log && git -C \"%s\" -c user.email=t@t -c user.name=t commit -qm kept", dir, dir);
                 bool ok = test_put(dir, "kept.log", "k\n");
                 ok = system(cmd) == 0 && ok;
-                ok = test_put(dir, ".gitignore", "out/\n*.log\n") && yc_mkdirs(out) && test_put(out, "x.txt", "x\n") && test_put(dir, "a.log", "a\n") && ok;
+                ok = test_put(dir, ".gitignore", "out/\n*.log\n") && yc_fs_mkdirs(out, YC_FS_SHARED, NULL) && test_put(out, "x.txt", "x\n") && test_put(dir, "a.log", "a\n") && ok;
                 if (!ok) fprintf(stderr, "selftest: ignored setup failed\n");
                 free(cmd);
                 free(out);
@@ -6280,8 +6281,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             char *out = yc_printf("%s/out", dir), *alog = yc_printf("%s/a.log", dir), *gi = yc_printf("%s/.gitignore", dir);
             char *cmd = yc_printf("git -C \"%s\" rm -q kept.log && git -C \"%s\" -c user.email=t@t -c user.name=t commit -qm unkept", dir, dir);
             bool ok = test_rm_tree(out, 0);
-            ok = remove(alog) == 0 && ok;
-            ok = remove(gi) == 0 && ok;
+            ok = yc_fs_remove(alog, NULL) && ok;
+            ok = yc_fs_remove(gi, NULL) && ok;
             ok = system(cmd) == 0 && ok;
             if (!ok) fprintf(stderr, "selftest: ignored cleanup failed\n");
             free(cmd); free(out); free(alog); free(gi);
@@ -7053,14 +7054,14 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 phase = 3; free(file); break;
             }
             if (phase == 2) {
-                if (STILL_WAITING(!yc_file_exists(file), at, 15)) { free(file); break; }
-                installed = yc_file_exists(file);
+                if (STILL_WAITING(!yc_fs_exists(file), at, 15)) { free(file); break; }
+                installed = yc_fs_exists(file);
                 phase = 9; free(file); break;
             }
             if (phase == 3) { if (S.shot_pending) { free(file); break; } ui_skill_test_confirm(true); at = yc_now(); phase = 4; free(file); break; }
             if (phase == 4) {
                 size_t n = 0;
-                char *text = yc_read_file(file, 1 << 16, &n);
+                char *text = yc_fs_read(file, 1 << 16, &n);
                 bool has = text && strstr(text, "version two");
                 free(text);
                 if (STILL_WAITING(!has, at, 30)) { free(file); break; }
@@ -7363,7 +7364,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 if (apply) {   /* the folder's own mock-output.txt (the run's first turn wrote one): not there to be overwritten */
                     char own[1100];
                     yc_snprintf(own, sizeof own, "%s/mock-output.txt", getenv("YCODE_SELFTEST"));
-                    remove(own);
+                    yc_fs_remove(own, NULL);
                     at = yc_now(); phase = 21; break;
                 }
                 ui_composer_test_back(YC_WT_UPDATE);
@@ -7389,7 +7390,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 char path[1100];
                 if (apply) yc_snprintf(path, sizeof path, "%s/mock-output.txt", getenv("YCODE_SELFTEST"));
                 else yc_snprintf(path, sizeof path, "%s/base2.txt", w->worktree);
-                done_ok = noted && yc_file_exists(path);
+                done_ok = noted && yc_fs_exists(path);
                 if (!done_ok) for (int i = 0; w && i < w->nitems; i++) if ((w->items[i].kind == IT_INFO || w->items[i].kind == IT_ERROR) && w->items[i].text.p) fprintf(stderr, "selftest: %s note %.160s\n", apply ? "wtapply" : "wtupdate", w->items[i].text.p);
                 phase = 4; break;
             }
@@ -7481,7 +7482,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 yc_snprintf(made, sizeof made, "%s", w->worktree);
                 char side[700];
                 yc_snprintf(side, sizeof side, "%s/side.txt", w->worktree);
-                from_branch = yc_file_exists(side);
+                from_branch = yc_fs_exists(side);
                 ui_new_thread_in(w->project, made);
                 ui_project *pp = model_project(w->project);
                 ui_thread *d = pp ? model_draft(pp->id, false) : NULL;
@@ -7587,14 +7588,14 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 int ok = 0;
                 if (!strcmp(which, "base")) {
                     yc_snprintf(path, sizeof path, "%s/side.txt", w->worktree);
-                    ok = yc_file_exists(path) && w->branch && !strncmp(w->branch, "ycode/a-worktree-from-a-", 24);
-                    fprintf(stderr, "selftest: wtbase from_branch=%d named=%d (%s)\n", yc_file_exists(path), w->branch && !strncmp(w->branch, "ycode/a-worktree-from-a-", 24), w->branch ? w->branch : "-");
+                    ok = yc_fs_exists(path) && w->branch && !strncmp(w->branch, "ycode/a-worktree-from-a-", 24);
+                    fprintf(stderr, "selftest: wtbase from_branch=%d named=%d (%s)\n", yc_fs_exists(path), w->branch && !strncmp(w->branch, "ycode/a-worktree-from-a-", 24), w->branch ? w->branch : "-");
                 } else if (!strcmp(which, "carry")) {
                     yc_snprintf(path, sizeof path, "%s/README.md", w->worktree);
                     size_t n = 0;
-                    char *r = yc_read_file(path, 4096, &n);
+                    char *r = yc_fs_read(path, 4096, &n);
                     yc_snprintf(path, sizeof path, "%s/carry.txt", w->worktree);
-                    ok = r && strstr(r, "changed here") && yc_file_exists(path);
+                    ok = r && strstr(r, "changed here") && yc_fs_exists(path);
                     fprintf(stderr, "selftest: wtcarry carried=%d\n", ok);
                     free(r);
                 } else {
@@ -7604,8 +7605,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     bool noted = false;
                     for (int i = 0; i < w->nitems; i++)
                         noted |= w->items[i].kind == IT_INFO && w->items[i].loaded && w->items[i].text.p && strstr(w->items[i].text.p, "core-worktree-copied");
-                    ok = yc_file_exists(path) && !yc_file_exists(env) && noted;
-                    fprintf(stderr, "selftest: wtinclude copied=%d env_left=%d noted=%d\n", yc_file_exists(path), !yc_file_exists(env), noted);
+                    ok = yc_fs_exists(path) && !yc_fs_exists(env) && noted;
+                    fprintf(stderr, "selftest: wtinclude copied=%d env_left=%d noted=%d\n", yc_fs_exists(path), !yc_fs_exists(env), noted);
                 }
                 (void)ok;
                 ui_cmd(CMD_DELETE_THREAD, 0, w->id, NULL, NULL, 1, 0);   /* with its worktree */
@@ -7884,7 +7885,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 if (STILL_WAITING(!(w->wt_state == YC_WT_READY && texts >= 2 && !ui_thread_busy(w)), at, 30)) break;
                 back = w->wt_state == YC_WT_READY;
                 char *path = yc_printf("%s/mock-output.txt", dir);
-                file_back = yc_file_exists(path);
+                file_back = yc_fs_exists(path);
                 free(path);
                 answered = texts >= 2;
                 phase = 9;
@@ -7898,8 +7899,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             break;
           wtdel_report:
             if (!restore && phase == 6) {   /* the thread went; its folder goes in a few steps */
-                if (STILL_WAITING(yc_file_exists(dir), at, 20)) break;
-                gone = !yc_file_exists(dir);
+                if (STILL_WAITING(yc_fs_exists(dir), at, 20)) break;
+                gone = !yc_fs_exists(dir);
             }
             if (restore) fprintf(stderr, "selftest: wtrestore missing=%d back=%d file_back=%d answered=%d\n", missing, back, file_back, answered);
             else fprintf(stderr, "selftest: wtdelete gone=%d thread=%lld branch=%s\n", gone, (long long)th, branch);
@@ -8811,7 +8812,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 char path[1100];
                 yc_snprintf(path, sizeof path, "%s/mock-acp-prompt.txt", getenv("YCODE_DATA_DIR"));
                 size_t n = 0;
-                char *got = yc_read_file(path, 1 << 16, &n);
+                char *got = yc_fs_read(path, 1 << 16, &n);
                 resumed = got && !strncmp(got, "resumed ", 8) && strstr(got, "Continue where you left off");
                 if (!resumed) fprintf(stderr, "selftest: restartchain prompt: %.200s\n", got ? got : "(none)");
                 free(got);
@@ -8903,7 +8904,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 char path[1100];
                 yc_snprintf(path, sizeof path, "%s/mock-acp-prompt.txt", getenv("YCODE_DATA_DIR"));
                 size_t len = 0;
-                char *got = yc_read_file(path, 1 << 16, &len);
+                char *got = yc_fs_read(path, 1 << 16, &len);
                 went = got && strstr(got, "Continue where you left off") != NULL;
                 free(got);
                 phase = 99; break;
@@ -8928,7 +8929,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 0) {
                 if (!t || !data) { phase = 99; break; }
                 home = t->id;
-                yc_snprintf(path, sizeof path, "%s/mock-claude-lost", data); remove(path);
+                yc_snprintf(path, sizeof path, "%s/mock-claude-lost", data); yc_fs_remove(path, NULL);
                 M.select_next_new = plain_project(t);
                 yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
                 m->project = plain_project(t);
@@ -8958,8 +8959,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 3) {   /* both said a turn: their starts so far forgotten, the core killed */
                 ui_thread *a = model_thread(cl), *b = model_thread(cx);
                 if (STILL_WAITING(!(a && b && a->turn_count >= 1 && b->turn_count >= 1 && !ui_thread_busy(a) && !ui_thread_busy(b)), at, 30)) break;
-                yc_snprintf(path, sizeof path, "%s/mock-claude-starts", data); remove(path);
-                yc_snprintf(path, sizeof path, "%s/mock-codex-starts", data); remove(path);
+                yc_snprintf(path, sizeof path, "%s/mock-claude-starts", data); yc_fs_remove(path, NULL);
+                yc_snprintf(path, sizeof path, "%s/mock-codex-starts", data); yc_fs_remove(path, NULL);
                 char *dir = yc_data_dir();
                 int64_t pid = yc_core_pid(dir);
                 free(dir);
@@ -8981,10 +8982,10 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 5) {
                 ui_thread *a = model_thread(cl), *b = model_thread(cx);
                 if (STILL_WAITING(!(a && b && a->turn_count >= 2 && b->turn_count >= 2 && !ui_thread_busy(a) && !ui_thread_busy(b)), at, 30)) break;
-                yc_snprintf(path, sizeof path, "%s/mock-claude-lost", data); remove(path);
+                yc_snprintf(path, sizeof path, "%s/mock-claude-lost", data); yc_fs_remove(path, NULL);
                 size_t n = 0;
                 yc_snprintf(path, sizeof path, "%s/mock-claude-starts", data);
-                char *log = yc_read_file(path, 1 << 16, &n);
+                char *log = yc_fs_read(path, 1 << 16, &n);
                 int lines = 0, good = 0, resumed_good = 0, fresh_good = 0;   /* the resume that failed, then the new session */
                 for (char *l = log; l && *l;) {
                     char *e = strchr(l, '\n');
@@ -8998,14 +8999,14 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 claude = resumed_good >= 1;
                 lost = lines >= 2 && fresh_good >= 1 && good == lines;
                 yc_snprintf(path, sizeof path, "%s/mock-codex-starts", data);
-                log = yc_read_file(path, 1 << 16, &n);
+                log = yc_fs_read(path, 1 << 16, &n);
                 codex = log && strstr(log, "approval=untrusted resume") && !strstr(log, "approval=on-request");
                 free(log);
                 if (!claude || !lost || !codex) fprintf(stderr, "selftest: keepopts starts: claude lines=%d good=%d resumed=%d fresh=%d codex=%d\n", lines, good, resumed_good, fresh_good, codex);
                 yc_snprintf(path, sizeof path, "%s/mock-acp-slowcfg", data);   /* ACP: two options asked, answered late */
                 FILE *f = fopen(path, "w");
                 if (f) fclose(f);
-                yc_snprintf(path, sizeof path, "%s/mock-acp-order.txt", data); remove(path);
+                yc_snprintf(path, sizeof path, "%s/mock-acp-order.txt", data); yc_fs_remove(path, NULL);
                 M.select_next_new = a ? a->project : 0;
                 yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
                 m->project = a ? a->project : 0;
@@ -9026,7 +9027,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 if (STILL_WAITING(!(c && c->turn_count >= 1 && !ui_thread_busy(c)), at, 30)) break;
                 size_t n = 0;
                 yc_snprintf(path, sizeof path, "%s/mock-acp-order.txt", data);
-                char *log = yc_read_file(path, 1 << 16, &n);
+                char *log = yc_fs_read(path, 1 << 16, &n);
                 const char *pr = log ? strstr(log, "prompt") : NULL;
                 int answered = 0, after = 0;
                 for (const char *q = log; q && (q = strstr(q, "answered ")); q++) { answered++; after += pr && q > pr; }
@@ -9035,7 +9036,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 free(log);
                 const ui_config *mo = ui_test_config(c, "model"), *th = ui_test_config(c, "thought_level");
                 acp_model = mo && mo->current && !strcmp(mo->current, "mock-large") && th && th->current && !strcmp(th->current, "medium");
-                yc_snprintf(path, sizeof path, "%s/mock-acp-slowcfg", data); remove(path);
+                yc_snprintf(path, sizeof path, "%s/mock-acp-slowcfg", data); yc_fs_remove(path, NULL);
                 phase = 99; break;
             }
             fprintf(stderr, "selftest: keepopts claude=%d lost=%d codex=%d acp_order=%d acp_model=%d\n", claude, lost, codex, acp_order, acp_model);
@@ -9389,7 +9390,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 yc_snprintf(oldpath, sizeof oldpath, "%s/backups/%016llx.txt", data ? data : ".", (unsigned long long)h);
                 char dir[1024];
                 yc_snprintf(dir, sizeof dir, "%s/backups", data ? data : ".");
-                yc_mkdirs(dir);
+                yc_fs_mkdirs(dir, YC_FS_SHARED, NULL);
                 f = fopen(oldpath, "wb");
                 if (f) { fprintf(f, "%lld\tsrc/oldbak.txt\ndisk\n/*old*/\n", (long long)first); fclose(f); }
                 ui_tab_open_file(root0, "src/oldbak.txt", false);
@@ -9673,10 +9674,10 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 for (int i = 0; i < 60; i++) {
                     char p[1100];
                     yc_snprintf(p, sizeof p, "%s/dock-%02d", dir, i);
-                    yc_mkdirs(p);
+                    yc_fs_mkdirs(p, YC_FS_SHARED, NULL);
                     if (i == 0 || i == 1) {
                         yc_snprintf(f, sizeof f, "%s/assets", p);
-                        yc_mkdirs(f);
+                        yc_fs_mkdirs(f, YC_FS_SHARED, NULL);
                         yc_snprintf(f, sizeof f, i == 0 ? "%s/assets/logo.png" : "%s/assets/icon.png", p);
                         FILE *o = fopen(f, "wb");
                         if (o) { fwrite(png, 1, sizeof png, o); fclose(o); }
@@ -10077,7 +10078,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 if (pr && pr->path) {   /* the turn writes it again: a change to review */
                     char f[1100];
                     yc_snprintf(f, sizeof f, "%s/mock-output.txt", pr->path);
-                    remove(f);
+                    yc_fs_remove(f, NULL);
                 }
                 ui_cmd(CMD_PROMPT, 0, th, "tools, then the file", NULL, 0, 0);
                 at = yc_now(); phase = 1; break;
@@ -10602,7 +10603,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 drafted = w->auto_approve && card;
                 counted = w->auto_count == 1;
                 char *dir = yc_data_dir(), *got = yc_printf("%s/mock-acp-got-auto", dir);
-                kept_from_agent = !yc_file_exists(got);
+                kept_from_agent = !yc_fs_exists(got);
                 free(got); free(dir);
                 phase = 3; break;
             }
@@ -11727,7 +11728,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (pf) { size_t n = fread(got, 1, sizeof got - 1, pf); got[n] = 0; fclose(pf); }
             if (phase == 0) {
                 if (!t) break;
-                remove(path);
+                yc_fs_remove(path, NULL);
                 M.select_next_new = t->project;
                 ui_cmd(CMD_NEW_THREAD, t->project, 0, "mock", "the first question", 0, 0);
                 th = -t->id;
@@ -11912,7 +11913,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             ui_thread *w = th > 0 ? model_thread(th) : NULL, *w2 = th2 > 0 ? model_thread(th2) : NULL;
             if (phase == 0) {
                 if (!t || !port) { phase = 30; break; }
-                remove(path);
+                yc_fs_remove(path, NULL);
                 ui_settings_open(SET_PAGE_ACCOUNTS);   /* the dialog is the Accounts page's: the page first */
                 at = yc_now(); phase = 20; break;
             }
@@ -11940,7 +11941,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 char ap[1100], *json = NULL;
                 yc_snprintf(ap, sizeof ap, "%s/agents.json", data);
                 size_t n = 0;
-                json = yc_read_file(ap, 1 << 20, &n);
+                json = yc_fs_read(ap, 1 << 20, &n);
                 uv_fs_t st;
 #ifndef _WIN32
                 bool priv = uv_fs_stat(NULL, &st, ap, NULL) == 0 && (st.statbuf.st_mode & 0077) == 0;
@@ -11978,7 +11979,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 char ap[1100];
                 yc_snprintf(ap, sizeof ap, "%s/agents.json", data);
                 size_t n = 0;
-                char *json = yc_read_file(ap, 1 << 20, &n);
+                char *json = yc_fs_read(ap, 1 << 20, &n);
                 kept = fa && fa->nmodels == 3 && json && strstr(json, "\"test-key\"");
                 free(json);
                 ui_provider_test_fill("mock-claude", 0, "Wrong", url, "not-the-key");
@@ -12019,7 +12020,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 char cp[1100], *cs = NULL, want[300];
                 yc_snprintf(cp, sizeof cp, "%s/mock-codex-starts", data);
                 size_t n = 0;
-                cs = yc_read_file(cp, 1 << 16, &n);
+                cs = yc_fs_read(cp, 1 << 16, &n);
                 yc_snprintf(want, sizeof want, "model_providers.ycode.base_url=\"http://127.0.0.1:%s/v1\"", port);
                 codex = cs && strstr(cs, want) && strstr(cs, "model_provider=\"ycode\"") && strstr(cs, "key=1") && strstr(cs, "model=fake-pro");
                 if (!codex) {
@@ -12104,7 +12105,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 if (!t || !M.nagents) break;
                 const ui_agent *pd = model_agent("pd");
                 missing = pd && !pd->available && pd->missing && !strcmp(pd->missing, "YCODE_NO_SUCH_VAR");
-                remove(path); remove(spath);
+                yc_fs_remove(path, NULL); yc_fs_remove(spath, NULL);
                 M.select_next_new = t->project;
                 msg = "first on a";
                 ui_cmd(CMD_NEW_THREAD, t->project, 0, "pa", msg, 0, 0);
@@ -12453,7 +12454,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 if (!home || !proj) { phase = 9; break; }
                 char dir[1200], path[1300];
                 yc_snprintf(dir, sizeof dir, "%s/.codex/sessions/2026/11/27", home);
-                yc_mkdirs(dir);
+                yc_fs_mkdirs(dir, YC_FS_SHARED, NULL);
                 yc_snprintf(path, sizeof path, "%s/rollout-test.jsonl", dir);
                 FILE *f = fopen(path, "w");
                 if (f) {
@@ -12466,7 +12467,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     uv_fs_req_cleanup(&ut);
                 }
                 yc_snprintf(dir, sizeof dir, "%s/.claude/projects/-proj", home);
-                yc_mkdirs(dir);
+                yc_fs_mkdirs(dir, YC_FS_SHARED, NULL);
                 yc_snprintf(path, sizeof path, "%s/claude-imp-1.jsonl", dir);
                 f = fopen(path, "w");
                 if (f) {   /* written second: the newest */
@@ -12945,7 +12946,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             yc_snprintf(path, sizeof path, "%s/mock-claude-starts", getenv("YCODE_DATA_DIR"));
             if (phase == 0) {
                 if (!t) break;
-                remove(path);
+                yc_fs_remove(path, NULL);
                 M.select_next_new = t->project;
                 ui_cmd(CMD_NEW_THREAD, t->project, 0, "mock-claude", "say hi", 0, 0);
                 th = -t->id;
@@ -13078,7 +13079,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 3) {
                 if (STILL_WAITING((!M.git_fail || !strstr(M.git_fail, "hook says no")), at, 15)) break;
                 failed = M.git_fail && strstr(M.git_fail, "hook says no") && M.git_fail_root == root;
-                remove(hook);
+                yc_fs_remove(hook, NULL);
                 phase = 4; break;
             }
             fprintf(stderr, "selftest: gitgen written=%d failed=%d\n", written, failed);
@@ -13665,7 +13666,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             {
                 char *dir = yc_data_dir(), *f = yc_printf("%s/mock-acp-steer", dir);
-                remove(f);
+                yc_fs_remove(f, NULL);
                 free(f); free(dir);
             }
             fprintf(stderr, "selftest: steer claude=%d codex=%d acp=%d\n", steered[0], steered[1], steered[2]);
@@ -13690,7 +13691,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             const char *title = w && w->title ? w->title : "";
             if (phase == 0) {
                 if (!t) break;
-                remove(path);
+                yc_fs_remove(path, NULL);
                 M.select_next_new = t->project;
                 ui_cmd(CMD_NEW_THREAD, t->project, 0, k ? "mock-codex" : "mock-claude", "say hi", 0, 0);
                 th[k] = -t->id;
@@ -14240,7 +14241,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 static bool made;
                 if (!made) {   /* (written here, no shell: on Windows system() is cmd) */
                     char *kd = yc_printf("%s/kept-dir", getenv("YCODE_SELFTEST"));
-                    if (!yc_mkdirs(kd) || !test_put(kd, "a.txt", "a\n")) fprintf(stderr, "selftest: kept setup failed\n");
+                    if (!yc_fs_mkdirs(kd, YC_FS_SHARED, NULL) || !test_put(kd, "a.txt", "a\n")) fprintf(stderr, "selftest: kept setup failed\n");
                     free(kd);
                 }
                 made = true;
@@ -14490,7 +14491,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 FILE *f = fopen(p4, "ab"); if (f) { fputs("changed outside\n", f); fclose(f); }   /* tracked: its letter becomes M */
                 free(p4);
                 f = fopen(tmp, "wb"); if (f) { fputs("tab 1 changed\n", f); fclose(f); }
-                yc_rename(tmp, p1);
+                yc_fs_rename(tmp, p1, NULL);
                 f = fopen(p2, "wb"); if (f) { fputs("tab 2 changed\n", f); fclose(f); }
                 f = fopen(p3, "wb"); if (f) { fputs("new\n", f); fclose(f); }
                 free(p1); free(tmp); free(p2); free(p3);

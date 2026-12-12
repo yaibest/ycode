@@ -1,6 +1,7 @@
 #include "os/env.h"
 #include <uv.h>
 #include "base/util.h"
+#include "os/fs.h"
 #include "base/cmdshim.h"
 #include "base/envfile.h"
 #include <time.h>
@@ -148,7 +149,6 @@ static bool capture_login_env(void) {
 
 /* no login shell's environment: the common install folders that exist go after PATH (Winc's fallback) */
 static void common_path(void) {
-    const char *home = yc_home_dir();
     const char *path = NULL;
     for (int i = 0; i < g_count; i++) if (name_eq(g_env[i], "PATH=", 5)) path = g_env[i] + 5;
     yc_buf b = { 0 };
@@ -156,9 +156,8 @@ static void common_path(void) {
     yc_buf_puts(&b, path ? path : "/usr/bin:/bin:/usr/sbin:/sbin");
     const char *dirs[] = { "/opt/homebrew/bin", "/usr/local/bin", "~/.local/bin", "~/.cargo/bin", "~/bin", "~/go/bin" };
     for (size_t i = 0; i < sizeof dirs / sizeof dirs[0]; i++) {
-        char *d = dirs[i][0] == '~' ? (home ? yc_printf("%s%s", home, dirs[i] + 1) : NULL) : yc_strdup(dirs[i]);
-        struct stat st;
-        if (d && stat(d, &st) == 0 && S_ISDIR(st.st_mode)) {
+        char *d = yc_path_expand(dirs[i]);
+        if (d && yc_fs_kind_of(d, true) == YC_FS_DIR) {
             size_t n = strlen(d);
             const char *at = path ? strstr(path, d) : NULL;
             bool there = at && (at[n] == ':' || at[n] == 0);
@@ -268,7 +267,7 @@ bool yc_env_load_cache(const char *path) {
     yc_env_prepare();
     if (!path || cur()) return false;
     size_t n = 0;
-    char *buf = yc_read_file(path, YC_ENVFILE_MAX, &n);
+    char *buf = yc_fs_read(path, YC_ENVFILE_MAX, &n);
     if (!buf) return false;
     int k = yc_envfile_read(buf, n, login_shell(), (long long)time(NULL), YC_ENVFILE_MAX_AGE, cache_take, NULL);
     free(buf);
@@ -293,10 +292,8 @@ bool yc_env_save_cache(const char *path) {
     if (!path || !s || !g_captured) return false;   /* the fallback's (the shell did not answer) is not kept */
     yc_buf b = { 0 };
     yc_envfile_write(&b, login_shell(), (long long)time(NULL), s->list);
-    /* made 0600 first: yc_write_atomic keeps an existing file's mode (it holds what the shell exports: tokens too) */
-    int fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0600);
-    if (fd >= 0) close(fd);
-    bool ok = b.len <= YC_ENVFILE_MAX && yc_write_atomic(path, b.p ? b.p : "", b.len);
+    /* only its owner reads it: it holds what the shell exports, tokens too */
+    bool ok = b.len <= YC_ENVFILE_MAX && yc_fs_write_atomic(path, b.p ? b.p : "", b.len, YC_FS_FILE_PRIVATE, NULL);
     yc_buf_free(&b);
     return ok;
 #endif
@@ -329,11 +326,11 @@ char *yc_env_which(const char *cmd) {
 #ifdef _WIN32
     if (batch_file(cmd)) return NULL;   /* (yc_env_command reads an npm one instead) */
 #endif
-    if (strchr(cmd, '/') || strchr(cmd, '\\')) return yc_file_exists(cmd) ? yc_strdup(cmd) : NULL;
+    if (strchr(cmd, '/') || strchr(cmd, '\\')) return yc_fs_exists(cmd) ? yc_strdup(cmd) : NULL;
     const char *first = getenv("YCODE_TEST_BIN");   /* tests: their stand-ins (tests/fake_git.sh) before the PATH's */
     if (first && *first) {
         char *full = yc_printf("%s/%s", first, cmd);
-        if (yc_file_exists(full)) return full;
+        if (yc_fs_exists(full)) return full;
         free(full);
     }
     const char *path = yc_env_get("PATH");
@@ -363,7 +360,7 @@ char *yc_env_which(const char *cmd) {
                 struct stat st;
                 if (stat(full, &st) == 0 && S_ISREG(st.st_mode) && access(full, X_OK) == 0) return full;
 #else
-                if (yc_file_exists(full)) return full;
+                if (yc_fs_exists(full)) return full;
 #endif
                 free(full);
             }
@@ -378,14 +375,14 @@ char *yc_env_which(const char *cmd) {
 static char *which_cmd_shim(const char *cmd) {   /* <cmd>.cmd on the PATH (or cmd itself, a path to one) */
     size_t cl = strlen(cmd);
     if (strchr(cmd, '/') || strchr(cmd, '\\'))
-        return cl > 4 && !_stricmp(cmd + cl - 4, ".cmd") && yc_file_exists(cmd) ? yc_strdup(cmd) : NULL;
+        return cl > 4 && !_stricmp(cmd + cl - 4, ".cmd") && yc_fs_exists(cmd) ? yc_strdup(cmd) : NULL;
     const char *path = yc_env_get("PATH");
     for (const char *p = path; p && *p;) {
         const char *q = strchr(p, ';');
         size_t n = q ? (size_t)(q - p) : strlen(p);
         if (n) {
             char *full = yc_printf("%.*s/%s.cmd", (int)n, p, cmd);
-            if (yc_file_exists(full)) return full;
+            if (yc_fs_exists(full)) return full;
             free(full);
         }
         p += n;
@@ -414,11 +411,11 @@ char **yc_env_command(const char *cmd) {
         if (bs && (!slash || bs > slash)) slash = bs;
         char *dir = slash ? yc_strndup(shim, (size_t)(slash - shim)) : yc_strdup(".");
         char *script = kind ? yc_printf("%s/%s", dir, target) : NULL;
-        if (script && yc_file_exists(script)) {
+        if (script && yc_fs_exists(script)) {
             if (kind == YC_SHIM_EXE) { out[0] = script; script = NULL; }
             else {
                 char *own_node = own ? yc_printf("%s/node.exe", dir) : NULL;
-                if (own_node && !yc_file_exists(own_node)) { free(own_node); own_node = NULL; }
+                if (own_node && !yc_fs_exists(own_node)) { free(own_node); own_node = NULL; }
                 out[0] = own_node ? own_node : yc_env_which("node");
                 if (out[0]) { out[1] = script; script = NULL; }
             }

@@ -262,7 +262,7 @@ static void replace_work(void *u) {
             size_t out_n = 0;
             char *out = f && !memchr(buf, 0, n < 8000 ? n : 8000) ? yc_search_replace_buffer(pat, buf, n, j->repl, &out_n, &count) : NULL;
             if (out) {
-                if (yc_write_atomic(full, out, out_n)) { j->count += count; j->files++; }   /* A6 */
+                if (yc_fs_write_atomic(full, out, out_n, YC_FS_FILE_SHARED, NULL)) { j->count += count; j->files++; }   /* A6 */
                 else if (!j->err) j->err = yc_t("core-write-failed", path, NULL);
                 free(out);
             }

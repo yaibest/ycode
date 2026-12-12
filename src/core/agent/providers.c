@@ -146,7 +146,7 @@ static void sweep_work(void *u) {
         size_t len = strlen(e.name);
         if (e.type != UV_DIRENT_FILE || strncmp(e.name, "curl-", 5) || len < 9 || strcmp(e.name + len - 4, ".cfg")) continue;
         char *path = yc_printf("%s/%s", dir, e.name);
-        remove(path);
+        yc_fs_remove(path, NULL);
         free(path);
     }
     uv_fs_req_cleanup(&req);

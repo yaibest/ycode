@@ -3,6 +3,7 @@
 #include "unit.h"
 #include "os/autostart.h"
 #include "base/util.h"
+#include "os/fs.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -31,7 +32,7 @@ void test_autostart(void) {
                                ".config/autostart/ycode-tray.desktop");
 #endif
         size_t n = 0;
-        char *all = yc_read_file(path, 1 << 16, &n);
+        char *all = yc_fs_read(path, 1 << 16, &n);
         CHECK(all && strstr(all, "--core"));
         free(all);
         free(path);

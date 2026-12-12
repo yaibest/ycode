@@ -43,7 +43,7 @@ char *yc_res_themes(const char *root, yc_rkey key, const char *extra, size_t *n,
         if (i >= YC_THEME_FILES) { more++; free(names[i]); continue; }
         char *path = yc_printf("%s/%s", dir, names[i]);
         size_t len = 0;
-        char *data = yc_read_file(path, YC_THEME_BYTES, &len);
+        char *data = yc_fs_read(path, YC_THEME_BYTES, &len);
         char head[600];
         yc_snprintf(head, sizeof head, "%s\t%lld\n", names[i], data ? (long long)len : -1LL);
         yc_buf_puts(&b, head);
@@ -64,7 +64,7 @@ static void on_change(uv_fs_event_t *h, const char *file, int events, int status
 }
 
 typedef struct { char *dir; bool ok; } mkdir_job;
-static void mkdir_work(void *u) { mkdir_job *j = u; j->ok = yc_mkdirs(j->dir); }
+static void mkdir_work(void *u) { mkdir_job *j = u; j->ok = yc_fs_mkdirs(j->dir, YC_FS_SHARED, NULL); }
 static void mkdir_after(void *u, bool ran) {
     mkdir_job *j = u;
     if (ran && j->ok && !watching && uv_fs_event_init(&CORE.loop, &watch) == 0) {
@@ -110,10 +110,10 @@ static const char SAMPLE[] =
 typedef struct { char *dir, *path; } new_job;
 static void new_work(void *u) {
     new_job *j = u;
-    yc_mkdirs(j->dir);
+    yc_fs_mkdirs(j->dir, YC_FS_SHARED, NULL);
     for (int k = 1; k < 100 && !j->path; k++) {
         char *p = k == 1 ? yc_printf("%s/my-theme.json", j->dir) : yc_printf("%s/my-theme-%d.json", j->dir, k);
-        if (!yc_file_exists(p) && yc_write_atomic(p, SAMPLE, sizeof SAMPLE - 1)) j->path = p;
+        if (!yc_fs_exists(p) && yc_fs_write_atomic(p, SAMPLE, sizeof SAMPLE - 1, YC_FS_FILE_SHARED, NULL)) j->path = p;
         else free(p);
     }
 }

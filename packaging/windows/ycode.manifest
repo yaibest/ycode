@@ -1,11 +1,14 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <!-- ycode.exe and the tray: UTF-8 as the process's ANSI code page (Windows 10 1903+), so getenv, _environ, fopen and
      the C runtime's paths take and give UTF-8 like everywhere else in ycode; older Windows ignores it (os/env.c reads
-     the environment wide either way). -->
+     the environment wide either way). longPathAware: paths over 260 characters work where the person has turned
+     LongPathsEnabled on (Windows 10 1607+; ycode never changes that setting); elsewhere os/fs.c says the path is too
+     long (docs/design/os/fs.md F9). -->
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
   <application xmlns="urn:schemas-microsoft-com:asm.v3">
     <windowsSettings>
       <activeCodePage xmlns="http://schemas.microsoft.com/SMI/2019/WindowsSettings">UTF-8</activeCodePage>
+      <longPathAware xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">true</longPathAware>
     </windowsSettings>
   </application>
 </assembly>

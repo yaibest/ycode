@@ -45,7 +45,7 @@ typedef struct { char *path, *json; size_t n; } fjob;
 
 static void load_work(void *u) {
     fjob *j = u;
-    j->json = yc_read_file(j->path, 1 << 20, &j->n);
+    j->json = yc_fs_read(j->path, 1 << 20, &j->n);
 }
 
 static void load_after(void *u, bool ran) {
@@ -78,7 +78,7 @@ void yc_direct_load(void) {
 
 static void save_work(void *u) {
     fjob *j = u;
-    yc_write_atomic(j->path, j->json, j->n);
+    yc_fs_write_atomic(j->path, j->json, j->n, YC_FS_FILE_SHARED, NULL);
 }
 
 static void save_after(void *u, bool ran) { (void)ran; fjob *j = u; free(j->json); free(j->path); free(j); }

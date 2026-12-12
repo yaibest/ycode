@@ -6,6 +6,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/* an argument of a core message (yc_t) that is itself a message id: "\x0e" + the id, translated by the UI too
+ * (yc_tr_core), as os/fs.h's reasons ("could not make the folder X: <no permission>") */
+#define YC_T_REF "\x0e"
+
 char *yc_strdup(const char *s);                 /* NULL stays NULL */
 char *yc_strndup(const char *s, size_t n);
 char *yc_printf(const char *fmt, ...);
@@ -42,9 +46,6 @@ const char *yc_basename(const char *path);
  * %xx decoded, ?query and #fragment dropped, "." and ".." resolved, a leading / from the folder's top.
  * false: a URL (a scheme, "//host"), empty, or out of the folder. src is n bytes, need not end in NUL */
 bool yc_path_resolve(const char *dir, const char *src, size_t n, char *out, size_t cap);
-bool yc_file_exists(const char *path);
-char *yc_read_file(const char *path, size_t max, size_t *len);   /* NULL on error or when larger than max */
-bool yc_mkdirs(const char *path);
 bool yc_path_absolute(const char *p);   /* "/…", or Windows' "C:/…", "C:\…", "\\server\…" */
 /* Paths inside ycode use "/" on every platform: Windows takes it as well as "\\", and the code that splits paths looks for
  * "/". A path from outside (the folder dialog, an environment variable, an agent's tool call) goes through yc_path_fwd
@@ -56,9 +57,6 @@ char *yc_path_fwd_dup(const char *p);   /* malloc'd; NULL stays NULL */
 const char *yc_path_under(const char *root, const char *path, char *buf, size_t cap);
 bool yc_path_same(const char *a, const char *b);   /* one folder or file: as yc_path_under counts them, trailing separators left out */
 char *yc_file_url(const char *path);   /* "file:///a/b", Windows' "C:\\a" as "file:///C:/a" (malloc'd) */
-bool yc_rename(const char *from, const char *to);   /* replacing what is at to (Windows' rename() does not) */
-bool yc_write_atomic(const char *path, const char *data, size_t n);   /* A6: temporary file beside it, fsync, rename; links kept */
-bool yc_rmdir_empty(const char *path);
 /* raw with each ${NAME} as get(NAME) has it; NULL and *missing (the name, malloc'd) when one is not there (or empty) */
 char *yc_expand_vars(const char *raw, const char *(*get)(const char *name, void *u), void *u, char **missing);   /* removed when it is an empty folder */
 #define YC_WORKTREES_SUBDIR ".worktrees"   /* the default: <project>/.worktrees/t<thread> (2026-12-03) */
@@ -76,6 +74,14 @@ const char *yc_home_dir(void);
 /* "~", "~/x", "~\\x" from yc_home_dir; any other path as it is ("~name", another person's, too: not absolute after).
  * malloc'd; NULL stays NULL, and so does a "~" path when there is no home folder */
 char *yc_path_expand(const char *p);
+/* a path a person gave (a setting, a dialog's field, agents.json): spaces and surrounding quotes dropped, "~" expanded,
+ * "/" for "\\" (yc_path_fwd), and absolute, else NULL and why (YC_PATH_*). malloc'd */
+enum { YC_PATH_OK, YC_PATH_EMPTY, YC_PATH_RELATIVE, YC_PATH_NO_HOME };
+char *yc_path_from_user(const char *raw, int *why);
+/* a name ycode makes or lets a person type for a file or folder (one part, n bytes), good on every system: none of
+ * < > : " / \ | ? * or control characters, not ending in a space or a dot, not Windows' CON PRN AUX NUL COM1-9 LPT1-9
+ * (with any extension), not "." or "..", 1-255 bytes. Checked on every platform: a repository goes to Windows too */
+bool yc_path_name_ok(const char *name, size_t n);
 double yc_now(void);                            /* seconds, wall clock */
 char *yc_base64(const unsigned char *data, size_t len);
 const char *yc_image_mime(const char *path);    /* "image/png" ... or NULL when not an image */

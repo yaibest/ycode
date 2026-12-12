@@ -4,6 +4,7 @@
  * Reads files: RK_PROBLEMS's worker and the turn's check, never the loop. */
 #include "core/fs/checkers.h"
 #include "base/util.h"
+#include "os/fs.h"
 #include "syntax/suggest.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -18,7 +19,7 @@ static bool candidate_there(int style, const char *dir, const char *target) {
     if (!c) abort();   /* small: fatal when it fails */
     int n = yc_ref_candidates(style, dir, target, c, YC_REF_CANDIDATES);
     bool there = false;
-    for (int i = 0; i < n && !there; i++) there = yc_file_exists(c[i]);
+    for (int i = 0; i < n && !there; i++) there = yc_fs_exists(c[i]);
     free(c);
     return there;
 }
@@ -48,7 +49,7 @@ int yc_check_refs(const char *root, const char *rel, const char *text, size_t le
         const char *anchor = NULL;
         char target[512];
         yc_snprintf(target, sizeof target, "%s", r->target);
-        if (r->kind == YC_REF_FILE) { char *p = yc_printf("%s/%s", dir, target); there = yc_file_exists(p); free(p); }
+        if (r->kind == YC_REF_FILE) { char *p = yc_printf("%s/%s", dir, target); there = yc_fs_exists(p); free(p); }
         else if (r->kind == YC_REF_MODULE) there = candidate_there(YC_PATH_MODULE, dir, target);
         else if (r->kind == YC_REF_PYMOD) there = candidate_there(YC_PATH_PYMOD, dir, target);
         else if (r->kind == YC_REF_LINK) {
@@ -59,13 +60,13 @@ int yc_check_refs(const char *root, const char *rel, const char *text, size_t le
             url_decode(target);
             if (!*target) continue;
             char *p = yc_printf("%s/%s", dir, target);
-            there = yc_file_exists(p);
+            there = yc_fs_exists(p);
             size_t tl = strlen(target);
             bool md = (tl > 3 && !strcmp(target + tl - 3, ".md")) || (tl > 9 && !strcmp(target + tl - 9, ".markdown"));
             if (there && anchor && *anchor && md && read < ANCHOR_FILES) {
                 read++;
                 size_t ml = 0;
-                char *mt = yc_read_file(p, YC_LINT_MAX_BYTES, &ml);
+                char *mt = yc_fs_read(p, YC_LINT_MAX_BYTES, &ml);
                 if (mt && !yc_md_has_anchor(mt, ml, anchor)) {
                     yc_problem *q = &out[n++];
                     memset(q, 0, sizeof *q);

@@ -6,6 +6,7 @@
 #ifdef _WIN32
 #include "os/env.h"
 #include "base/util.h"
+#include "os/fs.h"
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -38,14 +39,14 @@ void test_cmdshim(void) {
     if (unit_tmpdir(dir, sizeof dir, "ycode-shim")) {
         char *bin = yc_printf("%s/bin", dir), *shim = yc_printf("%s/tool.cmd", dir), *shim2 = yc_printf("%s/native.cmd", dir);
         char *posix_shim = yc_printf("%s/tool", dir);
-        yc_mkdirs(bin);
+        yc_fs_mkdirs(bin, YC_FS_SHARED, NULL);
         char *node = yc_printf("%s/node.exe", dir), *js = yc_printf("%s/bin/tool.js", dir), *exe = yc_printf("%s/bin/native.exe", dir);
         put(node, "MZ"); put(js, "console.log(1)\n"); put(exe, "MZ");
         put(posix_shim, "#!/bin/sh\nexec node \"$0\"\n");
         put(shim, "@IF EXIST \"%~dp0\\node.exe\" (\r\n  \"%~dp0\\node.exe\"  \"%~dp0\\bin\\tool.js\" %*\r\n)\r\n");
         put(shim2, "@\"%dp0%\\bin\\native.exe\" %*\r\n");
         char **a = yc_env_command(shim), **b = yc_env_command(shim2);
-        CHECK(a && a[0] && a[1] && !a[2] && strstr(a[0], "node.exe") && strstr(a[1], "tool.js") && yc_file_exists(a[1]));
+        CHECK(a && a[0] && a[1] && !a[2] && strstr(a[0], "node.exe") && strstr(a[1], "tool.js") && yc_fs_exists(a[1]));
         CHECK(b && b[0] && !b[1] && strstr(b[0], "native.exe"));
         yc_env_free_list(a);
         yc_env_free_list(b);

@@ -84,6 +84,8 @@ int main(void) {
     RUN(test_ignorepat);
     RUN(test_path_absolute);
     RUN(test_path_expand);
+    RUN(test_fs);
+    RUN(test_path_user);
     RUN(test_path_under);
     RUN(test_cmdshim);
     RUN(test_wtname);

@@ -380,11 +380,11 @@ void yc_bot_role_gone(const char *role) {
 }
 
 /* ---- made: the folder and its files, git init and a first commit (the pool), then its project (the loop) ---- */
-typedef struct { int64_t id; char *path, *name, *soul; bool ok, by_role; char err[256]; } make_job;
+typedef struct { int64_t id; char *path, *name, *soul; bool ok, by_role; char err[256]; int why; } make_job;   /* why: a folder's error (os/fs.h) */
 
 static bool put(const char *dir, const char *name, const char *text, bool keep) {   /* keep: one there already stays */
     char *path = yc_printf("%s/%s", dir, name);
-    bool ok = (keep && yc_file_exists(path)) || yc_write_atomic(path, text, strlen(text));
+    bool ok = (keep && yc_fs_exists(path)) || yc_fs_write_atomic(path, text, strlen(text), YC_FS_FILE_SHARED, NULL);
     free(path);
     return ok;
 }
@@ -395,7 +395,7 @@ static void make_work(void *u) {
     make_job *j = u;
     /* a folder of that name already there: another (12-05: a bot's id is used again once the table is empty, and the last
      * one's folder may still be on its way to the trash: its home was made in it, and the project found by its path) */
-    for (int k = 2; yc_file_exists(j->path) && k <= BOT_FOLDER_TRIES; k++) {
+    for (int k = 2; yc_fs_exists(j->path) && k <= BOT_FOLDER_TRIES; k++) {
         char *base = yc_strdup(j->path);
         char *dash = strrchr(base, '/');
         char *again = k == 2 ? yc_printf("%s-2", base) : NULL;
@@ -404,9 +404,9 @@ static void make_work(void *u) {
         free(j->path);
         j->path = again;
     }
-    if (yc_file_exists(j->path)) { j->ok = false; yc_snprintf(j->err, sizeof j->err, "%s", j->path); return; }
+    if (yc_fs_exists(j->path)) { j->ok = false; yc_snprintf(j->err, sizeof j->err, "%s", j->path); return; }
     char *memory = yc_printf("%s/memory", j->path), *skills = yc_printf("%s/skills", j->path);
-    j->ok = yc_mkdirs(j->path) && yc_mkdirs(memory) && yc_mkdirs(skills);
+    j->ok = yc_fs_mkdirs(j->path, YC_FS_SHARED, &j->why) && yc_fs_mkdirs(memory, YC_FS_SHARED, &j->why) && yc_fs_mkdirs(skills, YC_FS_SHARED, &j->why);
     free(memory);
     free(skills);
     char *agents = j->ok ? yc_bot_agents_md_ex(j->name, j->by_role, j->soul, strlen(j->soul), "", 0) : NULL;
@@ -441,7 +441,7 @@ static void make_after(void *u, bool ran) {
         } else { j->ok = false; yc_snprintf(j->err, sizeof j->err, "%s", j->path); }
     }
     if (b && !(ran && j->ok)) {   /* not made: the record goes, the reason said */
-        char *why = yc_t("core-bot-not-made", j->err[0] ? j->err : "?", NULL);
+        char *why = j->why ? yc_t("core-bot-not-made-why", j->err, yc_fs_err_text(j->why)) : yc_t("core-bot-not-made", j->err[0] ? j->err : "?", NULL);
         yc_toast(why, 2);
         free(why);
         for (yc_bot **pp = &bots; *pp; pp = &(*pp)->next)
@@ -517,7 +517,7 @@ typedef struct { char *path; } trash_job;
 static void trash_work(void *u) {
     trash_job *j = u;
     char err[256];
-    if (yc_file_exists(j->path) && yc_trash(j->path, err, sizeof err) != 0) fprintf(stderr, "ycode: a bot's folder not trashed: %s\n", err);
+    if (yc_fs_exists(j->path) && yc_trash(j->path, err, sizeof err) != 0) fprintf(stderr, "ycode: a bot's folder not trashed: %s\n", err);
 }
 
 static void trash_after(void *u, bool ran) {
@@ -553,7 +553,7 @@ typedef struct { int64_t thread; char *path, *name; bool by_role; void (*go)(int
 
 static char *read_text(const char *dir, const char *name, size_t *n) {
     char *path = yc_printf("%s/%s", dir, name);
-    char *all = yc_read_file(path, SOUL_READ_MAX, n);
+    char *all = yc_fs_read(path, SOUL_READ_MAX, n);
     free(path);
     if (!all) *n = 0;
     return all;
@@ -566,8 +566,8 @@ static void prep_work(void *u) {
     char *text = yc_bot_agents_md_ex(j->name, j->by_role, soul, sn, memory, mn);
     char *path = yc_printf("%s/AGENTS.md", j->path);
     size_t have_n = 0;
-    char *have = yc_read_file(path, SOUL_READ_MAX * 2, &have_n);
-    if (!have || have_n != strlen(text) || memcmp(have, text, have_n)) yc_write_atomic(path, text, strlen(text));   /* (the same: not touched) */
+    char *have = yc_fs_read(path, SOUL_READ_MAX * 2, &have_n);
+    if (!have || have_n != strlen(text) || memcmp(have, text, have_n)) yc_fs_write_atomic(path, text, strlen(text), YC_FS_FILE_SHARED, NULL);   /* (the same: not touched) */
     free(have);
     free(path);
     free(text);

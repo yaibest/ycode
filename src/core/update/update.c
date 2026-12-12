@@ -350,7 +350,7 @@ static void dl_work(void *u) {
     dl_job *j = u;
     char *vdir = yc_printf("%s/%s", j->dir, j->version);
     yc_selfupdate_rmtree(j->dir);   /* one download kept: an older one's files go */
-    if (!yc_mkdirs(vdir)) { j->why = yc_printf("%s: cannot be made", vdir); j->why_id = YC_T("core-update-disk"); free(vdir); return; }
+    if (!yc_fs_mkdirs(vdir, YC_FS_SHARED, NULL)) { j->why = yc_printf("%s: cannot be made", vdir); j->why_id = YC_T("core-update-disk"); free(vdir); return; }
     bool zip = !strcmp(j->kind, "app-zip");
     char *final = yc_printf("%s/%s", vdir, zip ? "ycode.zip" : "ycode-setup.exe"), *part = yc_printf("%s.part", final);
     yc_http_header h[] = { { "User-Agent", j->ua, false } };
@@ -370,20 +370,20 @@ static void dl_work(void *u) {
     }
     yc_net_reply_free(&r);
     if (!file_sha256(part, j->size, j->sha)) { j->why = yc_printf("%s: not the file the manifest names", j->url); j->why_id = YC_T("core-update-bad-download"); goto out; }
-    if (!yc_rename(part, final)) { j->why = yc_printf("%s: cannot be kept", final); j->why_id = YC_T("core-update-disk"); goto out; }
+    if (!yc_fs_rename(part, final, NULL)) { j->why = yc_printf("%s: cannot be kept", final); j->why_id = YC_T("core-update-disk"); goto out; }
     if (zip) {
         char *why = NULL;
         char *app = yc_selfupdate_unpack(final, vdir, &why);   /* os/selfupdate: unpacked and its signature checked */
         if (!app) { j->why = why ? why : yc_strdup("the app could not be unpacked"); j->why_id = YC_T("core-update-bad-download"); goto out; }
         free(why);
-        remove(final);
+        yc_fs_remove(final, NULL);
         j->result = app;
     } else {
         j->result = final;
         final = NULL;
     }
 out:
-    if (!j->result) remove(part);
+    if (!j->result) yc_fs_remove(part, NULL);
     free(final); free(part); free(vdir);
 }
 

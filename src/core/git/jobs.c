@@ -248,19 +248,17 @@ static char *write_message(job *j, char **summary) {
     if (!diff || !*diff) { free(diff); return yc_strdup(YC_T("core-message-nothing")); }
     if (strlen(diff) > MESSAGE_DIFF) { size_t n = MESSAGE_DIFF; while (n && ((unsigned char)diff[n] & 0xC0) == 0x80) n--; diff[n] = 0; }
     char *path = yc_printf("%s/commit-message-%p.txt", CORE.data_dir, (void *)j);
-    FILE *f = fopen(path, "wb");
-    if (!f) { free(diff); free(path); return yc_strdup(YC_T("core-message-failed")); }
-    fputs(MESSAGE_ASK, f);
-    fputs(diff, f);
-    fclose(f);
+    yc_fs_part parts[2] = { { MESSAGE_ASK, strlen(MESSAGE_ASK) }, { diff, strlen(diff) } };
+    bool wrote = yc_fs_write_atomic_parts(path, parts, 2, YC_FS_FILE_PRIVATE, NULL);
     free(diff);
+    if (!wrote) { free(path); return yc_strdup(YC_T("core-message-failed")); }
     char *out = NULL;
     /* run in an empty folder of ycode's (the diff is in the prompt): not the repository's CLAUDE.md, AGENTS.md (TR9) */
     char *dd = yc_data_dir(), *cwd = yc_printf("%s/agents/commit-message", dd);
     free(dd);
-    int rc = yc_mkdirs(cwd) ? yc_run_stdin(cwd, j->argv, path, &out, 64u << 10) : -1;
+    int rc = yc_fs_mkdirs(cwd, YC_FS_SHARED, NULL) ? yc_run_stdin(cwd, j->argv, path, &out, 64u << 10) : -1;
     free(cwd);
-    remove(path);
+    yc_fs_remove(path, NULL);
     free(path);
     out = clean_message(out);
     if (rc != 0 || !out || !*out) { free(out); return yc_strdup(YC_T("core-message-failed")); }
@@ -451,14 +449,14 @@ void yc_job_stage(int64_t project, const char *repo, const char *path, const cha
 static void emit_checkpoints(yc_thread *t);
 
 static void checkpoint_work(job *j) {
-    if (!yc_file_exists(j->path)) { j->kind = -1; j->err = yc_strdup(YC_T("core-folder-gone")); return; }   /* a worktree's that went */
+    if (!yc_fs_exists(j->path)) { j->kind = -1; j->err = yc_strdup(YC_T("core-folder-gone")); return; }   /* a worktree's that went */
     if (!yc_git_is_repo(j->path)) { j->err = yc_strdup(YC_T("core-wt-not-repo")); return; }
     char *ref = checkpoint_ref(j, j->turn);
     /* K2: the folder's long-lived index (by its path's hash): git hashes only what changed since the last one */
     unsigned h = 2166136261u;
     for (const char *p = j->path; *p; p++) { h ^= (unsigned char)*p; h *= 16777619u; }
     char *dir = yc_printf("%s/checkpoint-index", CORE.data_dir);
-    yc_mkdirs(dir);
+    yc_fs_mkdirs(dir, YC_FS_SHARED, NULL);
     char *idx = yc_printf("%s/%08x.index", dir, h);
     free(dir);
     j->err = yc_git_checkpoint(j->path, ref, idx, true);
@@ -699,15 +697,12 @@ static void drop_refs_work(job *j) {
     free(prefix);
     if (rc == 0 && list && *list) {   /* one transaction: all of them or none */
         char *tmp = yc_printf("%s/drop-refs-%lld.txt", CORE.data_dir, (long long)j->thread);
-        FILE *f = fopen(tmp, "wb");
-        if (f) {
-            fputs(list, f);
-            fclose(f);
+        if (yc_fs_write_file(tmp, list, strlen(list), YC_FS_FILE_PRIVATE, NULL)) {
             char *upd[] = { "git", "update-ref", "--stdin", NULL };
             char *out = NULL;
             yc_run_stdin(j->path, upd, tmp, &out, 64u << 10);
             free(out);
-            remove(tmp);
+            yc_fs_remove(tmp, NULL);
         }
         free(tmp);
     }

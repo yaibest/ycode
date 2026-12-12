@@ -45,7 +45,7 @@ bool yc_skill_is_off(const char *name) {
 void yc_skills_off_load(void) {
     char *path = yc_printf("%s/skills-off.json", CORE.data_dir);
     size_t n = 0;
-    char *json = yc_read_file(path, 1 << 18, &n);   /* (at start, before the loop runs) */
+    char *json = yc_fs_read(path, 1 << 18, &n);   /* (at start, before the loop runs) */
     free(path);
     yyjson_doc *d = json ? yyjson_read(json, n, 0) : NULL;
     yyjson_val *v;
@@ -70,12 +70,7 @@ typedef struct { char *path, *text; size_t n; bool ok; } save_job;
 
 static void save_work(void *u) {
     save_job *j = u;
-    char *tmp = yc_printf("%s.tmp", j->path);
-    FILE *f = fopen(tmp, "wb");
-    j->ok = f && fwrite(j->text, 1, j->n, f) == j->n;
-    if (f) j->ok = fclose(f) == 0 && j->ok;
-    if (!j->ok || !yc_rename(tmp, j->path)) { j->ok = false; remove(tmp); }
-    free(tmp);
+    j->ok = yc_fs_write_atomic(j->path, j->text, j->n, YC_FS_FILE_SHARED, NULL);
 }
 
 static void save_after(void *u, bool ran) {
@@ -131,7 +126,7 @@ static char *list_of(const char *skills_dir) {   /* a role's skills, for an agen
             if (e.name[0] == '.') continue;
             char *md = yc_printf("%s/%s/SKILL.md", skills_dir, e.name);
             size_t ml = 0;
-            char *text = yc_read_file(md, YC_SKILLMD_READ, &ml);
+            char *text = yc_fs_read(md, YC_SKILLMD_READ, &ml);
             if (text) {
                 yc_skill_meta m;
                 yc_skillmd_parse(text, ml, &m);
@@ -158,7 +153,7 @@ static void scan_dir(scan_job *j, const char *dir) {
         if (e.name[0] == '.') continue;
         char *path = yc_printf("%s/%s", dir, e.name), *md = yc_printf("%s/SKILL.md", path);
         size_t ml = 0;
-        char *text = yc_read_file(md, YC_SKILLMD_READ, &ml);
+        char *text = yc_fs_read(md, YC_SKILLMD_READ, &ml);
         if (text) {
             yc_skill_meta m;
             yc_skillmd_parse(text, ml, &m);
@@ -175,19 +170,14 @@ static void scan_dir(scan_job *j, const char *dir) {
 
 static void make_plugin(const char *role_dir) {   /* Claude's plugin folder over the role's skills (J33) */
     char *meta = yc_printf("%s/plugin/.claude-plugin", role_dir), *pj = yc_printf("%s/plugin.json", meta), *ln = yc_printf("%s/plugin/skills", role_dir);
-    yc_mkdirs(meta);
-    if (!yc_file_exists(pj)) {
-        FILE *f = fopen(pj, "wb");
-        if (f) { fputs("{\"name\": \"ycode-role\", \"version\": \"1.0.0\", \"description\": \"The skills of a ycode role\"}\n", f); fclose(f); }
+    yc_fs_mkdirs(meta, YC_FS_SHARED, NULL);
+    if (!yc_fs_exists(pj)) {
+        static const char PJ[] = "{\"name\": \"ycode-role\", \"version\": \"1.0.0\", \"description\": \"The skills of a ycode role\"}\n";
+        yc_fs_write_atomic(pj, PJ, sizeof PJ - 1, YC_FS_FILE_SHARED, NULL);
     }
-    uv_fs_t lr;
-    bool there = uv_fs_lstat(NULL, &lr, ln, NULL) == 0;
-    uv_fs_req_cleanup(&lr);
-    if (!there) {
+    if (yc_fs_kind_of(ln, false) == YC_FS_NONE) {
         char *target = yc_printf("%s/skills", role_dir);
-        uv_fs_t sl;
-        uv_fs_symlink(NULL, &sl, target, ln, UV_FS_SYMLINK_JUNCTION | UV_FS_SYMLINK_DIR, NULL);
-        uv_fs_req_cleanup(&sl);
+        yc_fs_link_dir(target, ln, NULL);
         free(target);
     }
     free(meta); free(pj); free(ln);

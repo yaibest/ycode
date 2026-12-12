@@ -3,6 +3,7 @@
 #include "os/selfupdate.h"
 #include "os/daemon.h"
 #include "base/util.h"
+#include "os/fs.h"
 #include "os/win32.h"
 #include <shellapi.h>
 #include <stdio.h>
@@ -28,19 +29,7 @@ bool yc_selfupdate_launch(const char *data_dir, const char *package, bool relaun
 
 int yc_selfupdate_apply(void) { return 1; }   /* (the installer does it) */
 
-void yc_selfupdate_rmtree(const char *path) {
-    wchar_t *w = yc_wide(path);
-    if (!w) return;
-    size_t n = wcslen(w);
-    wchar_t *dbl = calloc(n + 2, sizeof(wchar_t));   /* SHFileOperation wants two NULs at the end */
-    if (!dbl) abort();
-    memcpy(dbl, w, n * sizeof(wchar_t));
-    SHFILEOPSTRUCTW op = { 0 };
-    op.wFunc = FO_DELETE;
-    op.pFrom = dbl;
-    op.fFlags = FOF_NO_UI;
-    SHFileOperationW(&op);
-    free(dbl);
-    free(w);
+void yc_selfupdate_rmtree(const char *path) {   /* (SHFileOperation took no "/" path, as ycode's all are) */
+    yc_fs_rmtree(path, 64, NULL);
 }
 #endif

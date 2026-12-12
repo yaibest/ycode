@@ -112,8 +112,8 @@ static void job_free(mem_job *j) {
 
 /* ---- on the pool ---- */
 static char *read_text(const char *path, size_t *n, bool *too_big) {   /* NULs out; NULL missing (or too big: said) */
-    char *s = yc_read_file(path, MEM_READ_MAX, n);
-    *too_big = !s && yc_file_exists(path);
+    char *s = yc_fs_read(path, MEM_READ_MAX, n);
+    *too_big = !s && yc_fs_exists(path);
     if (!s) { *n = 0; return NULL; }
     size_t k = 0;
     for (size_t i = 0; i < *n; i++) if (s[i]) s[k++] = s[i];
@@ -129,7 +129,7 @@ static bool write_if_same(const char *path, const char *was, size_t was_n, const
     char *now = read_text(path, &n, &big);
     bool same = now ? n == was_n && !memcmp(now, was, n) : was_n == 0 && !big;
     free(now);
-    return same && yc_write_atomic(path, text, strlen(text));
+    return same && yc_fs_write_atomic(path, text, strlen(text), YC_FS_FILE_SHARED, NULL);
 }
 
 static void lines_to(yc_buf *b, int *count, const char *lines) {
@@ -180,7 +180,7 @@ static void mem_work(void *u) {
     mem_job *j = u;
     if (!j->dir) { j->failed = true; return; }
     char *mpath = yc_printf("%s/MEMORY.md", j->dir), *mark = yc_printf("%s.turn", j->rec), *rdir = yc_printf("%s/bots/memory", CORE.data_dir);
-    yc_mkdirs(rdir);
+    yc_fs_mkdirs(rdir, YC_FS_SHARED, NULL);
     free(rdir);
     if (j->op == OP_UNDO) { char *a = not_later(j->a1, j->a3), *r = not_later(j->a2, j->a3); free(j->a1); free(j->a2); j->a1 = a; j->a2 = r; }
     for (int tries = 0; tries < MEM_WRITE_TRIES; tries++) {
@@ -200,7 +200,7 @@ static void mem_work(void *u) {
                 if (have_rec) yc_mem_diff(R, rn, F, fn, &j->added, &j->removed, &j->nadded, &j->nremoved);
                 newR = yc_strdup(F);
             }
-            yc_write_atomic(mark, "1", 1);
+            yc_fs_write_atomic(mark, "1", 1, YC_FS_FILE_SHARED, NULL);
         } else if (j->op == OP_TURN) {
             if (!have_rec) newR = yc_strdup(F);   /* (none yet: the file as it is) */
             else {
@@ -269,7 +269,7 @@ static void mem_work(void *u) {
             if (!newR && have_rec == false && newF) newR = yc_strdup(newF);
         }
         bool wrote = !newF || write_if_same(mpath, F, fn, newF);
-        if (wrote && newR) yc_write_atomic(j->rec, newR, strlen(newR));
+        if (wrote && newR) yc_fs_write_atomic(j->rec, newR, strlen(newR), YC_FS_FILE_SHARED, NULL);
         free(F); free(R); free(newF); free(newR);
         if (wrote && j->archived.len) {   /* M4: written back after a tidy-up took it out: into memory/archive.md instead */
             char *ap = yc_printf("%s/memory/archive.md", j->dir);
@@ -277,13 +277,13 @@ static void mem_work(void *u) {
             bool abig;
             char *old = read_text(ap, &an, &abig);
             char *all = yc_printf("%s%s%s", old ? old : "", old && an && old[an - 1] != '\n' ? "\n" : "", j->archived.p);
-            if (!abig) yc_write_atomic(ap, all, strlen(all));
+            if (!abig) yc_fs_write_atomic(ap, all, strlen(all), YC_FS_FILE_SHARED, NULL);
             free(all); free(old); free(ap);
         }
         if (wrote) break;
         if (tries == MEM_WRITE_TRIES - 1) j->failed = true;   /* (it kept changing: the record stays, the next turn's end again) */
     }
-    if (j->op == OP_TURN && j->last && !j->failed) remove(mark);
+    if (j->op == OP_TURN && j->last && !j->failed) yc_fs_remove(mark, NULL);
     free(mpath); free(mark);
 }
 
@@ -504,7 +504,7 @@ void yc_memory_load(void) {
         if (yc_bot_project(b) <= 0) continue;
         count_again(b);
         char *rec = record_path(b), *mark = yc_printf("%s.turn", rec);
-        bool cut = yc_file_exists(mark);   /* (a small stat at start, before the loop runs) */
+        bool cut = yc_fs_exists(mark);   /* (a small stat at start, before the loop runs) */
         free(rec); free(mark);
         if (!cut) continue;
         mem_job *j = job_new(OP_TURN, b);
@@ -518,7 +518,7 @@ void yc_memory_load(void) {
 }
 
 /* a home taken down: its rows now, its record and marker on the pool */
-static void forget_work(void *u) { char *rec = u, *mark = yc_printf("%s.turn", rec); remove(rec); remove(mark); free(mark); }
+static void forget_work(void *u) { char *rec = u, *mark = yc_printf("%s.turn", rec); yc_fs_remove(rec, NULL); yc_fs_remove(mark, NULL); free(mark); }
 static void forget_after(void *u, bool ran) { (void)ran; free(u); }
 
 void yc_memory_forget_bot(int64_t bot) {

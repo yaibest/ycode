@@ -1836,7 +1836,7 @@ void yc_files_free(yc_files *f) {
 char *yc_image_base64(const char *path) {
     if (!yc_image_mime(path)) return NULL;
     size_t len = 0;
-    char *data = yc_read_file(path, YC_IMAGE_MAX, &len);
+    char *data = yc_fs_read(path, YC_IMAGE_MAX, &len);
     if (!data) return NULL;
     char *b64 = yc_base64((const unsigned char *)data, len);
     free(data);

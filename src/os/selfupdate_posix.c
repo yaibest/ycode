@@ -3,6 +3,7 @@
 #include "os/daemon.h"
 #include "os/proc.h"
 #include "base/util.h"
+#include "os/fs.h"
 #include <dirent.h>
 #include <errno.h>
 #include <stdio.h>
@@ -16,30 +17,7 @@
 #define RMTREE_DEPTH 64
 
 void yc_selfupdate_rmtree(const char *path) {
-    struct stat st;
-    if (lstat(path, &st) != 0) return;
-    if (!S_ISDIR(st.st_mode)) { remove(path); return; }
-    /* depth first, without recursion's depth growing with the tree: a stack of open folders */
-    char *stack[RMTREE_DEPTH];
-    int n = 0;
-    stack[n++] = yc_strdup(path);
-    while (n > 0) {
-        char *dir = stack[n - 1];
-        DIR *d = opendir(dir);
-        bool pushed = false;
-        if (d) {
-            struct dirent *e;
-            while ((e = readdir(d))) {
-                if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
-                char *p = yc_printf("%s/%s", dir, e->d_name);
-                if (lstat(p, &st) == 0 && S_ISDIR(st.st_mode) && n < RMTREE_DEPTH) { stack[n++] = p; pushed = true; break; }
-                remove(p);
-                free(p);
-            }
-            closedir(d);
-        }
-        if (!pushed) { rmdir(dir); free(dir); n--; }
-    }
+    yc_fs_rmtree(path, RMTREE_DEPTH, NULL);   /* (an app bundle: links in it removed as links) */
 }
 
 #ifdef __APPLE__
@@ -49,7 +27,7 @@ void yc_selfupdate_rmtree(const char *path) {
 /* before 0.4.0 the helper was the executable alone, <data>/update/ycode-apply: removed when met */
 static void remove_old_helper(const char *dir) {
     char *p = yc_printf("%s/ycode-apply", dir);
-    remove(p);
+    yc_fs_remove(p, NULL);
     free(p);
 }
 
@@ -103,15 +81,13 @@ fail:
 bool yc_selfupdate_launch(const char *data_dir, const char *package, bool relaunch, char **why) {
     char *self = yc_self_exe(), *app = app_of_exe(self);
     if (!app) { free(self); *why = yc_strdup("not a packaged app"); return false; }
-    char *dir = yc_printf("%s/update", data_dir), *plan = yc_printf("%s/apply.plan", dir), *tmp = yc_printf("%s.tmp", plan);
+    char *dir = yc_printf("%s/update", data_dir), *plan = yc_printf("%s/apply.plan", dir);
     char *helper_app = yc_printf("%s/ycode-apply.app", dir), *helper = yc_printf("%s/Contents/MacOS/ycode", helper_app);
     char *log = yc_printf("%s/apply.log", dir);
     bool ok = false;
-    FILE *f = fopen(tmp, "w");
-    if (f) {
-        fprintf(f, "new=%s\napp=%s\npid=%lld\nrelaunch=%d\n", package, app, (long long)yc_self_pid(), relaunch ? 1 : 0);
-        ok = fclose(f) == 0 && yc_rename(tmp, plan);
-    }
+    char *text = yc_printf("new=%s\napp=%s\npid=%lld\nrelaunch=%d\n", package, app, (long long)yc_self_pid(), relaunch ? 1 : 0);
+    ok = yc_fs_write_atomic(plan, text, strlen(text), YC_FS_FILE_PRIVATE, NULL);
+    free(text);
     if (!ok) { *why = yc_printf("%s: cannot be written", plan); goto out; }
     /* the helper: a copy of this whole app outside the one it replaces. Not the executable alone: signed with a Developer
      * ID under the hardened runtime, its signature seals the bundle's Info.plist and resources, and the system kills
@@ -127,7 +103,7 @@ bool yc_selfupdate_launch(const char *data_dir, const char *package, bool relaun
     }
     ok = yc_spawn_detached(helper, "--apply-update", data_dir, log, why);
 out:
-    free(self); free(app); free(dir); free(plan); free(tmp); free(helper_app); free(helper); free(log);
+    free(self); free(app); free(dir); free(plan); free(helper_app); free(helper); free(log);
     return ok;
 }
 
@@ -145,8 +121,8 @@ static char *plan_value(const char *plan, const char *key) {
 int yc_selfupdate_apply(void) {
     char *dir = yc_data_dir(), *path = yc_printf("%s/update/apply.plan", dir);
     size_t n = 0;
-    char *plan = yc_read_file(path, PLAN_MAX, &n);
-    remove(path);   /* once: a swap that fails is not tried again at every start */
+    char *plan = yc_fs_read(path, PLAN_MAX, &n);
+    yc_fs_remove(path, NULL);   /* once: a swap that fails is not tried again at every start */
     char *nw = plan ? plan_value(plan, "new") : NULL, *app = plan ? plan_value(plan, "app") : NULL;
     char *pid_s = plan ? plan_value(plan, "pid") : NULL, *rl = plan ? plan_value(plan, "relaunch") : NULL;
     int rc = 1;

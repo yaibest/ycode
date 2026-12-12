@@ -49,10 +49,10 @@ if "$PY" -I "$ROOT/tools/gen-i18n.py" --check; then echo "ok    interface text t
 else echo "FAIL  interface text tables (run tools/gen-i18n.py)"; keep_out $LINENO; fail=1; fi
 if "$PY" -I "$ROOT/tools/gen-third-party-licenses.py" --check; then echo "ok    third-party licenses up to date"
 else echo "FAIL  third-party licenses (run tools/gen-third-party-licenses.py)"; keep_out $LINENO; fail=1; fi
-# rename() does not replace a file on Windows: yc_rename (base/util.c, libuv's) instead; only POSIX-only files may use it
+# rename() does not replace a file on Windows: yc_fs_rename (os/fs.c, libuv's) instead; only POSIX-only files may use it
 bad=$(grep -rnE '(^|[^_a-zA-Z>.])rename\(' "$ROOT/src" | grep -v '_posix\.c:\|yc_rename\|uv_fs_rename' || true)
 if [ -z "$bad" ]; then echo "ok    no rename() that would not replace a file on Windows"
-else echo "FAIL  rename() used (yc_rename replaces on Windows too)"; head -5 <<<"$bad"; keep_out $LINENO; fail=1; fi
+else echo "FAIL  rename() used (yc_fs_rename replaces on Windows too)"; head -5 <<<"$bad"; keep_out $LINENO; fail=1; fi
 # T2: every self-test option (YCODE_SELFTEST_<NAME> in selftest.c) is run here, by its whole name or as sock's <scenario>;
 # the ones only for looking by hand are listed with why
 manual="DIRECTREAL UPDATE SYNTAXES_MANY PIXEL SNAPONLY STARTFRAMES LAYOUTSHOTS MCP_REAL STICKY_Y REALDISPATCH REALBG REALBGAGENT REALPROBE REALG7 REALKEEP REALUSAGE REALMCPHTTP TERMDUMP REALPI REALREVIEW REALSTEER"   # DIRECTREAL: a real endpoint asked directly (docs/testing.md); REALPI: the real pi, REALREVIEW the real agy, REALSTEER the real omp (docs/testing.md); UPDATE: tools/test-update.sh runs it (a packaged app, group 28); SYNTAXES_MANY: SYNTAXES with 70 files, for a small window's shot of the list; TERMDUMP: TERMATTACH prints the terminal when it gives up (debugging); REALDISPATCH: real agents dispatch a named role, costs turns (docs/testing.md); STICKY_Y: the tree scrolled that far for STICKY's shot (a long list looked at by hand); MCP_REAL: a real agent, costs a turn; PIXEL: tests/pixel (Winc's shots); SNAPONLY: a copied data folder's restore, looked at; STARTFRAMES: the first frames' shots; LAYOUTSHOTS: tools/shot-diff.sh's pictures (batch 14: the layout refactor compared byte for byte)

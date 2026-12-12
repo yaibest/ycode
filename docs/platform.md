@@ -6,7 +6,7 @@
 
 实现文件（都在 `src/os/`）：`proc_posix.c` / `proc_win.c`、`pty_posix.c` / `pty_win.c`、`win32.c`、`env.c`。
 
-- **GUI 启动拿不到 shell 的 PATH。** 从 Dock 或开始菜单启动时，应用没有用户 shell 里的 PATH，启动时要用 `$SHELL -i -l -c` 捕获一次环境并缓存。捕获在 core 的单独线程里做（`core.c` 的 `env_thread`）。读数据库、列目录、读写文件这些用不到它的照常立即处理；要启动程序的命令（agent、终端、git、格式化、搜索、废纸篓，见 `needs_env`）在它就绪前按顺序排队，就绪后再执行；需要 git 的资源（改动行标记、分支……）先记下，就绪后再算。环境只能在 `yc_env_ready()` 之后读（它在另一个线程里写入）。shell 配置慢时（1 秒以上），会话、文件树和文件也是秒出。**上次的环境存盘**（V11，2026-12-04）：捕获到的环境（shell 自己的，或从终端启动时继承的；超时退回的那份不存）在捕获线程上写进 `<数据目录>/env.cache`（`base/envfile.c` 的格式：版本、shell 路径、写下的时间，再是每条 `名=值` 以 NUL 结尾；0600，先建空文件再 `yc_write_atomic`，因为里面有 shell 导出的 token）。core 启动时如果它可用（同一个 `$SHELL`、7 天内、不超过 1 MB、每条都完整），先用它，`yc_env_ready()` 立即为真，排队的命令和要 git 的资源不用等 shell（本机 shell 0.8–4.8 s）；shell 照常在后台捕获，回来后整份换上（`os/env.c` 的 `publish`：读的一方在锁里取当前那份，旧的不释放，一次运行最多两份，几 KB），不同的话 agent 目录和要启动程序的资源重算（`yc_res_env_changed`），再写回文件。Windows 不用（环境直接继承）。`YCODE_NO_ENV_CACHE=1` 不读它。测试：`test_envfile`、`fuzz_envfile`；`run.sh` 的“the environment kept on disk”用一个 3 s 才回答的 shell 启动两次：第一次 agent 列表约 3.3 s 才到，第二次 0 ms。
+- **GUI 启动拿不到 shell 的 PATH。** 从 Dock 或开始菜单启动时，应用没有用户 shell 里的 PATH，启动时要用 `$SHELL -i -l -c` 捕获一次环境并缓存。捕获在 core 的单独线程里做（`core.c` 的 `env_thread`）。读数据库、列目录、读写文件这些用不到它的照常立即处理；要启动程序的命令（agent、终端、git、格式化、搜索、废纸篓，见 `needs_env`）在它就绪前按顺序排队，就绪后再执行；需要 git 的资源（改动行标记、分支……）先记下，就绪后再算。环境只能在 `yc_env_ready()` 之后读（它在另一个线程里写入）。shell 配置慢时（1 秒以上），会话、文件树和文件也是秒出。**上次的环境存盘**（V11，2026-12-04）：捕获到的环境（shell 自己的，或从终端启动时继承的；超时退回的那份不存）在捕获线程上写进 `<数据目录>/env.cache`（`base/envfile.c` 的格式：版本、shell 路径、写下的时间，再是每条 `名=值` 以 NUL 结尾；0600，先建空文件再 `yc_fs_write_atomic`，因为里面有 shell 导出的 token）。core 启动时如果它可用（同一个 `$SHELL`、7 天内、不超过 1 MB、每条都完整），先用它，`yc_env_ready()` 立即为真，排队的命令和要 git 的资源不用等 shell（本机 shell 0.8–4.8 s）；shell 照常在后台捕获，回来后整份换上（`os/env.c` 的 `publish`：读的一方在锁里取当前那份，旧的不释放，一次运行最多两份，几 KB），不同的话 agent 目录和要启动程序的资源重算（`yc_res_env_changed`），再写回文件。Windows 不用（环境直接继承）。`YCODE_NO_ENV_CACHE=1` 不读它。测试：`test_envfile`、`fuzz_envfile`；`run.sh` 的“the environment kept on disk”用一个 3 s 才回答的 shell 启动两次：第一次 agent 列表约 3.3 s 才到，第二次 0 ms。
 - **Windows 子进程**：
   - 用 `STARTUPINFOEXW` 加 `PROC_THREAD_ATTRIBUTE_HANDLE_LIST` 控制句柄继承。
   - 每个 agent 一个不允许 breakaway 的 Job Object，才能杀掉整棵进程树（libuv 的全局 job 允许 breakaway）。
@@ -27,7 +27,7 @@ MSVC 才暴露、Zig 的交叉检查（`tools/check-cross.sh`）查不出来的�
 
 - **源码按系统代码页读**（中文 Windows 是 GBK），UTF-8 的字符串字面量会“常量中有换行符”：CMake 里对 MSVC 加了 `/utf-8`。
 - **`small` 是 Windows SDK 的宏**（`rpcndr.h`：`#define small char`），`uv.h` 会带进 `windows.h`：变量不叫 `small`；kit 的 `.small` 选项在 `editor_internal.h` 里 `#undef small`。
-- POSIX 的名字：`strtok_r`（`strtok_s`）、`strncasecmp`（`base/util.h` 里映射到 `_strnicmp`）、`S_ISREG`、`getpid`、`gmtime_r`/`timegm`（单元测试，`unit.h`）、`mkdtemp`/`rmdir`/`unistd.h`（单元测试改用 `unit_tmpdir`、`unit_rmtree`、`yc_mkdirs`）、`M_SQRT1_2`；`void *` 的指针运算。
+- POSIX 的名字：`strtok_r`（`strtok_s`）、`strncasecmp`（`base/util.h` 里映射到 `_strnicmp`）、`S_ISREG`、`getpid`、`gmtime_r`/`timegm`（单元测试，`unit.h`）、`mkdtemp`/`rmdir`/`unistd.h`（单元测试改用 `unit_tmpdir`、`unit_rmtree`、`yc_fs_mkdirs`）、`M_SQRT1_2`；`void *` 的指针运算。
 - **libghostty-vt 必须是 `x86_64-windows-msvc` 的**：原来 vendored 的 `-gnu` 版里，Zig 的 `compiler_rt.obj` 让 MSVC 的链接器报 LNK1143（“没有 COMDAT 节的符号”），拿掉它又缺 MinGW 的 `___chkstk_ms`（只能用汇编补，不做）。`-msvc` 目标要 Windows SDK 的头文件，所以**只能在 Windows 上编**：Zig 0.17.1 的 Windows 版和 `tools/ghostty`（不带 `.git`、`.zig-cache`；依赖在 `zig-pkg/` 里，不用联网）拷到 102windev 的 `C:\Users\visionx\ztools`，在那里 `zig build -Demit-lib-vt -Doptimize=ReleaseFast -Dsimd=false -Dtarget=x86_64-windows-msvc`，把 `zig-out/lib/ghostty-vt*.lib` 拷回 `third_party/libghostty-vt/lib/windows-x64/`。它还要 `ntdll`（Zig 的标准库直接调 `NtCreateFile`、`RtlWaitOnAddress`），CMake 里挂在 `ghostty_vt` 这个导入目标上。102windev 自己下载 ziglang.org 的文件会卡住，Zig 是在 Mac 上下载后拷过去的。
 
 
@@ -35,7 +35,7 @@ MSVC 才暴露、Zig 的交叉检查（`tools/check-cross.sh`）查不出来的�
 
 全量自测在 102windev 上跑起来以后查出来的，都是 Windows 自己的规矩，写新的平台代码时照着做：
 
-- **`rename()` 不覆盖已有的文件**：写文件一律 `yc_rename`（libuv 的，`MoveFileExW(MOVEFILE_REPLACE_EXISTING)`）；`tests/run.sh` 查有没有直接用 `rename()` 的。
+- **`rename()` 不覆盖已有的文件**：写文件一律 `yc_fs_rename`（`os/fs.c`，libuv 的，`MoveFileExW(MOVEFILE_REPLACE_EXISTING)`）；`tests/run.sh` 查有没有直接用 `rename()` 的。
 - **进程的代码页是 UTF-8**：`packaging/windows/ycode.manifest` 给 ycode 和托盘设 `activeCodePage`（Windows 10 1903 起），`getenv`、`_environ`、`fopen`、CRT 的路径都按 UTF-8。没有它时中文 Windows 是 936，变量里有代码页外的字（`YCODE_PROMPT` 里的韩文）就不是 UTF-8，libuv 的 spawn 整块拒绝（EINVAL），之后所有 agent 都起不来。`os/env.c` 无论如何都用 `GetEnvironmentStringsW` 读、转成 UTF-8。
 - **环境变量名不分大小写**（`Path`），`os/env.c` 的比较在 Windows 上不分大小写。
 - **detached 的 core 只继承自己的两个句柄**（`daemon_win.c`：`PROC_THREAD_ATTRIBUTE_HANDLE_LIST`，NUL 的输入和日志）：继承全部时它会拿到窗口的标准输出管道，被 bot 的定时任务留着常驻的 core 就一直占着，读窗口输出的人（测试的 `$(...)`）永远等不到结束。它的环境照窗口自己的（`GetEnvironmentStringsW` 加 `YCODE_DATA_DIR`），不然没有 Path、ComSpec、SystemRoot。
@@ -64,4 +64,9 @@ MSVC 才暴露、Zig 的交叉检查（`tools/check-cross.sh`）查不出来的�
 - **MSYS 程序会对参数做通配**：PowerShell 把不带空格的参数原样交给 `printf.exe`，MSYS 运行时会对含 `[`、`?` 的参数做通配，转义序列就丢了。在 PowerShell 里写控制序列用 `[Console]::Write([char]27 + "…")`。
 - **ConPTY 自己处理 OSC 2**：它转发标题比转发 OSC 9 晚，所以同一次写入里的通知拿到的是旧标题。conhost 把输入转成 INPUT_RECORD，程序收到的鼠标、方向键不会从 tty 回显出来，测试只能查 ycode 有没有发出去。
 - **Windows 的终端里 `pwd` 打的是 `\`**，比对路径时两种分隔符都要认。
-- **逐级建文件夹时只看最后一级的结果**（2026-12-12）：`C:` 这一级 mkdir 既不成功也不报“已存在”（`\\server` 也是），只要中间一级失败就算失败，在 Windows 上就永远建不成（添加账号报“无法创建文件夹 C:\Users\…\.codex-…”）。`yc_mkdirs` 和 `core/agent/accounts.c` 的 `mkdirs` 都只用最后一级的结果。
+- **写盘一律经 `os/fs.h`**（2026-12-13，设计 `docs/design/os/fs.md`）：建文件夹、原子写、改名、删除、删目录树、目录链接只有一种写法，Windows 的规矩写在 `os/fs.c` 一处；`tools/check-deps.sh` 不许在别处直接调 `remove`、`rename`、`mkdir`、`uv_fs_mkdir` / `_rename` / `_unlink` / `_rmdir` / `_symlink` 和以写方式 `fopen`（单平台的文件和测试除外）。102windev 上量到的（`tests/unit/test_fs.c` 打在日志里）：
+  - **逐级建文件夹只看最后一级**：`C:` 这一级 mkdir 既不成功也不报“已存在”（`\\server` 也是），中间一级失败就算失败时在 Windows 上永远建不成（12-12 添加账号报“无法创建文件夹 C:\Users\…\.codex-915”）。
+  - **libuv 的 `lstat` 把目录联接报成链接**（`S_IFLNK`），所以删树时不会钻进联接；但 C 库的 `remove()` 删不掉联接，原来 `skillinstall.c` 的删树会留下它。`uv_fs_unlink` 能删联接，也会先去掉只读属性再删。
+  - **被别的程序开着（不共享删除）的文件**：改名和删除报 `EBUSY`；`os/fs.c` 按 10、20、40、80、160 ms 重试，约 360 ms 后放弃。只在 Windows 上重试。
+  - **长路径**：系统没打开 `LongPathsEnabled`（默认，102windev 也是）时，超过 260 字符的路径报 `ENOENT`；`os/fs.c` 把它说成“路径太长”。清单里加了 `longPathAware`，用户打开那项设置后就能用；ycode 不替用户改。
+  - **`SHFileOperation` 不认 `/` 的路径**：原来 Windows 的更新下载目录用它删（`selfupdate_win.c`），ycode 的路径都是 `/`，删不掉；改成 `yc_fs_rmtree`。

@@ -19,6 +19,7 @@
  * windows it would open, the notifications and the windows' states logged to <file>.log, <file>.stop quits (the self
  * tests TRAY, TRAYLOST). */
 #include "base/util.h"
+#include "os/fs.h"
 #include "proto/link.h"
 #include "proto/msg.h"
 #include "os/autostart.h"
@@ -283,7 +284,7 @@ static void build(void) {
         yc_buf_puts(&b, line);
         free(line);
     }
-    yc_write_atomic(test_file, b.p ? b.p : "", b.len);
+    yc_fs_write_atomic(test_file, b.p ? b.p : "", b.len, YC_FS_FILE_SHARED, NULL);
     yc_buf_free(&b);
 }
 
@@ -391,11 +392,11 @@ static void test_loop(void) {
     double last_build = 0;
     while (!core_gone) {
         drain();
-        if (yc_file_exists(stop) && !quitting) { remove(stop); lk->send(yc_msg_new(CMD_QUIT)); quitting = true; }
+        if (yc_fs_exists(stop) && !quitting) { yc_fs_remove(stop, NULL); lk->send(yc_msg_new(CMD_QUIT)); quitting = true; }
         size_t n = 0;
-        char *c = yc_read_file(click, 256, &n);
+        char *c = yc_fs_read(click, 256, &n);
         if (c) {
-            remove(click);
+            yc_fs_remove(click, NULL);
             int id = atoi(c);
             if (!id) {   /* by the start of a label */
                 if (!strncmp(c, "quit", 4)) id = ID_QUIT;

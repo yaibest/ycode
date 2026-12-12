@@ -131,7 +131,7 @@ char *yc_res_conflicts(const char *root, yc_rkey key, const char *extra, size_t 
     if (!rel_ok(key.path)) { *n = out.len; return yc_buf_take(&out); }
     char *path = yc_printf("%s/%s", root, key.path);
     size_t len = 0;
-    char *text = yc_read_file(path, YC_CONFLICT_FILE, &len);
+    char *text = yc_fs_read(path, YC_CONFLICT_FILE, &len);
     free(path);
     if (!text) { *n = out.len; return yc_buf_take(&out); }
     yc_conflict *c = malloc(sizeof *c * YC_CONFLICTS_MAX);
@@ -162,10 +162,10 @@ static void take_work(void *u) {
     take_job *j = u;
     char *path = yc_printf("%s/%s", j->folder, j->rel);
     size_t len = 0, m = 0;
-    char *text = yc_read_file(path, YC_CONFLICT_FILE, &len);
+    char *text = yc_fs_read(path, YC_CONFLICT_FILE, &len);
     char *r = text ? yc_conflict_take(text, len, j->which, j->how, &m) : NULL;
     if (!r) j->err = yc_strdup(YC_T("core-conflict-gone"));
-    else if (!yc_write_atomic(path, r, m)) j->err = yc_t("core-write-failed", path, NULL);
+    else if (!yc_fs_write_atomic(path, r, m, YC_FS_FILE_SHARED, NULL)) j->err = yc_t("core-write-failed", path, NULL);
     else {
         yc_conflict c[1];
         if (yc_conflicts(r, m, c, 1) == 0) {   /* none left: marked resolved */

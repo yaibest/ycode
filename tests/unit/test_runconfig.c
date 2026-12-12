@@ -3,6 +3,7 @@
 #include "unit.h"
 #include "core/term/runconfig.h"
 #include "base/util.h"
+#include "os/fs.h"
 #include "proto/msg.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -49,7 +50,7 @@ void test_runconfig(void) {
 
     /* the file wins: args quoted for the shell, cwd and env kept; bad entries reported */
     char *ydir = yc_printf("%s/.ycode", dir);
-    yc_mkdirs(ydir);
+    yc_fs_mkdirs(ydir, YC_FS_SHARED, NULL);
     put(dir, ".ycode/run.json",
         "{\n  // comments allowed\n  \"configurations\": [\n"
         "    { \"name\": \"serve\", \"command\": \"python3 -m http.server\", \"args\": [\"8000\", \"it's\"], \"cwd\": \"web\", \"env\": { \"A\": \"1\", \"B\": \"two\" } },\n"

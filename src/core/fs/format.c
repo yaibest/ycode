@@ -49,7 +49,7 @@ static void format_work(void *u) {
 #else
             char *local = yc_printf("%s/node_modules/.bin/prettier", j->root);
 #endif
-            if (yc_file_exists(local)) head = yc_env_command(local);
+            if (yc_fs_exists(local)) head = yc_env_command(local);
             free(local);
         }
         if (!head) head = yc_env_command(f);
@@ -58,12 +58,7 @@ static void format_work(void *u) {
     if (!name) { j->err = yc_strdup(YC_T("core-no-formatter")); goto out; }
     if (!exe) { j->err = yc_t("core-no-formatter-installed", name, NULL); goto out; }
     char *in = yc_printf("%s/format-%d.in", CORE.data_dir, j->seq);
-    FILE *f = fopen(in, "wb");
-    if (!f) { j->err = yc_strdup(YC_T("core-format-write-failed")); free(in); goto out; }
-    size_t n = strlen(j->text);
-    bool wrote = fwrite(j->text, 1, n, f) == n;
-    fclose(f);
-    if (wrote) {
+    if (yc_fs_write_file(in, j->text, strlen(j->text), YC_FS_FILE_PRIVATE, NULL)) {
         char *fa[10], *argv[12];
         int argc = yc_format_argv(abs, exe, fa, 10), n = 0;
         for (int k = 0; head[k] && n < 2; k++) argv[n++] = head[k];
@@ -78,7 +73,7 @@ static void format_work(void *u) {
         }
     } else j->err = yc_strdup(YC_T("core-format-write-failed"));
 
-    remove(in);
+    yc_fs_remove(in, NULL);
     free(in);
 out:
     yc_env_free_list(head);

@@ -1,5 +1,6 @@
 #include "core/store.h"
 #include "base/util.h"
+#include "os/fs.h"
 #include "proto/items.h"
 #include "proto/msg.h"   /* YC_WT_* */
 #include <stdlib.h>
@@ -884,19 +885,19 @@ static void backup_before_migrate(const char *path, int from) {
     if (bs && (!slash || bs > slash)) slash = bs;
 #endif
     char *dir = slash ? yc_printf("%.*s/backup", (int)(slash - path), path) : yc_strdup("backup");
-    if (!yc_mkdirs(dir)) { free(dir); return; }
+    if (!yc_fs_mkdirs(dir, YC_FS_SHARED, NULL)) { free(dir); return; }
     for (int v = from - STORE_BACKUPS; v >= 0 && v >= from - STORE_BACKUPS - 64; v--) {   /* the older copies */
         char *old = yc_printf("%s/state-v%d.sqlite", dir, v);
-        remove(old);
+        yc_fs_remove(old, NULL);
         free(old);
     }
     char *to = yc_printf("%s/state-v%d.sqlite", dir, from);
-    remove(to);   /* (VACUUM INTO wants no file there) */
+    yc_fs_remove(to, NULL);   /* (VACUUM INTO wants no file there) */
     char *sql = sqlite3_mprintf("VACUUM INTO %Q", to);
     char *err = NULL;
     if (sql && sqlite3_exec(db, sql, NULL, NULL, &err) != SQLITE_OK) {
         fprintf(stderr, "ycode: the copy before the migration failed: %s\n", err ? err : "?");
-        remove(to);
+        yc_fs_remove(to, NULL);
     }
     sqlite3_free(err);
     sqlite3_free(sql);

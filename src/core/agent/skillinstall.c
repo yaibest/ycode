@@ -43,7 +43,7 @@ static char *record_path(void) { return yc_printf("%s/skills.json", CORE.data_di
 static yyjson_mut_doc *record_read(void) {
     char *p = record_path();
     size_t n = 0;
-    char *text = yc_read_file(p, 1 << 20, &n);
+    char *text = yc_fs_read(p, 1 << 20, &n);
     free(p);
     yyjson_doc *d = text ? yyjson_read(text, n, 0) : NULL;
     free(text);
@@ -55,15 +55,11 @@ static yyjson_mut_doc *record_read(void) {
 }
 
 static bool record_write(yyjson_mut_doc *md) {   /* (a worker's: a temporary file, renamed) */
-    char *p = record_path(), *tmp = yc_printf("%s.tmp", p);
+    char *p = record_path();
     size_t n = 0;
     char *s = yyjson_mut_write(md, YYJSON_WRITE_PRETTY, &n);
-    FILE *f = s ? fopen(tmp, "wb") : NULL;
-    bool ok = f && fwrite(s, 1, n, f) == n;
-    if (f) ok = fclose(f) == 0 && ok;
-    ok = ok && yc_rename(tmp, p);
-    if (!ok) remove(tmp);
-    free(s); free(tmp); free(p);
+    bool ok = s && yc_fs_write_atomic(p, s, n, YC_FS_FILE_SHARED, NULL);
+    free(s); free(p);
     return ok;
 }
 
@@ -103,7 +99,7 @@ static bool is_url(const char *s) { return !strncmp(s, "https://", 8) || !strncm
 
 static bool copy_tree(const char *from, const char *to, int *files, uint64_t *bytes, int depth) {
     if (depth > 16) return false;
-    yc_mkdirs(to);
+    yc_fs_mkdirs(to, YC_FS_SHARED, NULL);
     uv_fs_t req;
     if (uv_fs_scandir(NULL, &req, from, 0, NULL) < 0) { uv_fs_req_cleanup(&req); return false; }
     uv_dirent_t e;
@@ -157,7 +153,7 @@ static void list_files(const char *dir, const char *rel, yc_buf *b, int *n, int 
 
 static void stage_work(void *u) {
     skill_job *j = u;
-    yc_mkdirs(j->dest);
+    yc_fs_mkdirs(j->dest, YC_FS_SHARED, NULL);
     j->tmp = yc_printf("%s/.ycode-tmp-%llx", j->dest, (unsigned long long)((uint64_t)(yc_now() * 1000.0)));
     if (is_url(j->source)) {
         char *argv[] = { "git", "clone", "--depth", "1", "--quiet", j->source, j->tmp, NULL };
@@ -175,7 +171,7 @@ static void stage_work(void *u) {
     }
     char *mdp = yc_printf("%s/SKILL.md", j->tmp);
     size_t n = 0;
-    j->md = yc_read_file(mdp, YC_SKILLMD_READ, &n);
+    j->md = yc_fs_read(mdp, YC_SKILLMD_READ, &n);
     free(mdp);
     if (!j->md) { j->err = yc_strdup(YC_T("core-skill-no-md")); return; }
     yc_skill_meta m;
@@ -208,28 +204,13 @@ static void stage_work(void *u) {
     yc_buf_free(&b);
 }
 
-static void rmtree(const char *path, int depth) {   /* a staged folder (ours, under .ycode-tmp-) */
-    uv_fs_t req;
-    if (depth > 20 || uv_fs_scandir(NULL, &req, path, 0, NULL) < 0) { uv_fs_req_cleanup(&req); remove(path); return; }
-    uv_dirent_t e;
-    while (uv_fs_scandir_next(&req, &e) != UV_EOF) {
-        char *p = yc_printf("%s/%s", path, e.name);
-        uv_fs_t st;
-        bool dir = uv_fs_lstat(NULL, &st, p, NULL) == 0 && (st.statbuf.st_mode & 0170000) == 0040000;
-        uv_fs_req_cleanup(&st);
-        if (dir) rmtree(p, depth + 1); else remove(p);
-        free(p);
-    }
-    uv_fs_req_cleanup(&req);
-    uv_fs_t r;
-    uv_fs_rmdir(NULL, &r, path, NULL);
-    uv_fs_req_cleanup(&r);
-}
+#define STAGED_DEPTH 20   /* a staged skill folder (ours, under .ycode-tmp-) deeper than this is not one of ours: stopped there */
+
 
 static void stage_after(void *u, bool ran) {
     skill_job *j = u;
     if (!ran || j->err) {
-        if (j->tmp) rmtree(j->tmp, 0);   /* (small: what was cloned or copied before it failed) */
+        if (j->tmp) yc_fs_rmtree(j->tmp, STAGED_DEPTH, NULL);   /* (small: what was cloned or copied before it failed) */
         yc_toast(j->err ? j->err : YC_T("core-skill-clone-failed"), 2);
         job_free(j);
         return;
@@ -248,7 +229,6 @@ static void stage_after(void *u, bool ran) {
 }
 
 /* ---- install, remove ---- */
-static void unlink_link(const char *at);
 
 static void install_work(void *u) {
     skill_job *j = u;
@@ -257,25 +237,21 @@ static void install_work(void *u) {
     char *dest_dir = yc_strndup(j->tmp, (size_t)(slash - j->tmp));
     char *final = yc_printf("%s/%s", dest_dir, j->name);
     free(dest_dir);
-    if (yc_file_exists(final)) { j->err = yc_t("core-skill-exists", final, NULL); free(final); return; }
-    if (!yc_rename(j->tmp, final)) { j->err = yc_strdup(YC_T("core-skill-copy-failed")); free(final); return; }
+    if (yc_fs_exists(final)) { j->err = yc_t("core-skill-exists", final, NULL); free(final); return; }
+    if (!yc_fs_rename(j->tmp, final, NULL)) { j->err = yc_strdup(YC_T("core-skill-copy-failed")); free(final); return; }
     yyjson_mut_doc *md = record_read();
     yyjson_mut_val *root = yyjson_mut_doc_get_root(md), *rec = yyjson_mut_obj(md), *links = yyjson_mut_arr(md);
     yyjson_mut_obj_add_strcpy(md, rec, "path", final);
     yyjson_mut_obj_add_strcpy(md, rec, "source", j->source ? j->source : "");
     yc_buf said = { 0 };
     for (int i = 0; i < j->nclaude; i++) {   /* Claude reads only its own folder: a link there, a profile at a time */
-        yc_mkdirs(j->claude_dirs[i]);
+        yc_fs_mkdirs(j->claude_dirs[i], YC_FS_SHARED, NULL);
         char *at = yc_printf("%s/%s", j->claude_dirs[i], j->name);
-        uv_fs_t lr;
-        bool exists = uv_fs_lstat(NULL, &lr, at, NULL) == 0;
-        bool is_link = exists && (lr.statbuf.st_mode & 0170000) == 0120000;
-        uv_fs_req_cleanup(&lr);
-        if (is_link && j->replace_links) { unlink_link(at); exists = is_link = false; }   /* the person chose to */
+        yc_fs_kind k = yc_fs_kind_of(at, false);
+        bool exists = k != YC_FS_NONE, is_link = k == YC_FS_LINK;   /* (a junction too) */
+        if (is_link && j->replace_links) { yc_fs_remove(at, NULL); exists = is_link = false; }   /* the person chose to */
         if (!exists) {
-            uv_fs_t sl;
-            if (uv_fs_symlink(NULL, &sl, final, at, UV_FS_SYMLINK_JUNCTION | UV_FS_SYMLINK_DIR, NULL) == 0) yyjson_mut_arr_add_strcpy(md, links, at);
-            uv_fs_req_cleanup(&sl);
+            if (yc_fs_link_dir(final, at, NULL)) yyjson_mut_arr_add_strcpy(md, links, at);
         } else {   /* a folder that is not a link (a conflict), or a link elsewhere: left as it is, said */
             char *line = yc_t(is_link ? "core-skill-link-elsewhere" : "core-skill-conflict", at, NULL);
             yc_buf_puts(&said, line);
@@ -294,11 +270,6 @@ static void install_work(void *u) {
     free(final);
 }
 
-static void unlink_link(const char *at) {   /* a link to a folder: Windows' remove() refuses one, libuv's unlink does not */
-    uv_fs_t r;
-    if (uv_fs_unlink(NULL, &r, at, NULL) < 0) { uv_fs_req_cleanup(&r); uv_fs_rmdir(NULL, &r, at, NULL); }
-    uv_fs_req_cleanup(&r);
-}
 
 static void remove_work(void *u) {
     skill_job *j = u;
@@ -309,13 +280,11 @@ static void remove_work(void *u) {
     size_t i, n;
     yyjson_mut_arr_foreach(yyjson_mut_obj_get(rec, "links"), i, n, lk) {   /* only the links it made, still links */
         const char *at = yyjson_mut_get_str(lk);
-        uv_fs_t lr;
-        if (at && uv_fs_lstat(NULL, &lr, at, NULL) == 0 && (lr.statbuf.st_mode & 0170000) == 0120000) unlink_link(at);
-        uv_fs_req_cleanup(&lr);
+        if (at && yc_fs_kind_of(at, false) == YC_FS_LINK) yc_fs_remove(at, NULL);   /* the link, never what it points at */
     }
     const char *path = yyjson_mut_get_str(yyjson_mut_obj_get(rec, "path"));
     char err[256] = "";
-    if (path && yc_file_exists(path) && yc_trash(path, err, sizeof err) != 0) j->err = yc_strdup(err[0] ? err : YC_T("core-skill-copy-failed"));
+    if (path && yc_fs_exists(path) && yc_trash(path, err, sizeof err) != 0) j->err = yc_strdup(err[0] ? err : YC_T("core-skill-copy-failed"));
     yyjson_mut_obj_remove_key(root, j->name);
     record_write(md);
     yyjson_mut_doc_free(md);
@@ -428,7 +397,7 @@ static void update_apply_work(void *u) {
     if (j->err != o) free(o);
 }
 
-static void discard_work(void *u) { skill_job *j = u; if (j->tmp && strstr(j->tmp, "/.ycode-tmp-")) rmtree(j->tmp, 0); }
+static void discard_work(void *u) { skill_job *j = u; if (j->tmp && strstr(j->tmp, "/.ycode-tmp-")) yc_fs_rmtree(j->tmp, STAGED_DEPTH, NULL); }
 
 void yc_skill_command(int op, const char *s1, const char *role, int i2, int64_t root) {
     skill_job *j = calloc(1, sizeof *j);
@@ -451,7 +420,7 @@ void yc_skill_command(int op, const char *s1, const char *role, int i2, int64_t 
         j->name = NULL;
         char *mdp = yc_printf("%s/SKILL.md", s1);   /* (its name again, as staged) */
         size_t n = 0;
-        char *text = yc_read_file(mdp, YC_SKILLMD_READ, &n);
+        char *text = yc_fs_read(mdp, YC_SKILLMD_READ, &n);
         free(mdp);
         yc_skill_meta m;
         if (text) yc_skillmd_parse(text, n, &m);
@@ -490,7 +459,7 @@ static void sweep_work(void *u) {
     if (uv_fs_scandir(NULL, &req, dir, 0, NULL) >= 0) {
         uv_dirent_t e;
         while (uv_fs_scandir_next(&req, &e) != UV_EOF)
-            if (!strncmp(e.name, ".ycode-tmp-", 11)) { char *p = yc_printf("%s/%s", dir, e.name); rmtree(p, 0); free(p); }
+            if (!strncmp(e.name, ".ycode-tmp-", 11)) { char *p = yc_printf("%s/%s", dir, e.name); yc_fs_rmtree(p, STAGED_DEPTH, NULL); free(p); }
     }
     uv_fs_req_cleanup(&req);
 }

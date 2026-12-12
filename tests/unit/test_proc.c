@@ -2,6 +2,7 @@
  * git's environment. POSIX only (the commands are /bin/sh and /bin/sleep). */
 #include "unit.h"
 #include "base/util.h"
+#include "os/fs.h"
 #include "os/proc.h"
 #include "os/env.h"
 #include <errno.h>
@@ -91,16 +92,16 @@ void test_proc(void) {
         if (f) { fputs("old\n", f); fclose(f); }
         chmod(file, 0640);
         CHECK(symlink("real.txt", link) == 0);
-        CHECK(yc_write_atomic(link, "new text\n", 9));
+        CHECK(yc_fs_write_atomic(link, "new text\n", 9, YC_FS_FILE_SHARED, NULL));
         struct stat ls, fs;
         CHECK(lstat(link, &ls) == 0 && S_ISLNK(ls.st_mode));
         CHECK(stat(file, &fs) == 0 && (fs.st_mode & 0777) == 0640 && fs.st_size == 9);
         size_t n = 0;
-        char *back = yc_read_file(file, 64, &n);
+        char *back = yc_fs_read(file, 64, &n);
         CHECK(back && n == 9 && !memcmp(back, "new text\n", 9));
         free(back);
         char *fresh = yc_printf("%s/new.txt", dir);
-        CHECK(yc_write_atomic(fresh, "x", 1) && stat(fresh, &fs) == 0 && fs.st_size == 1);
+        CHECK(yc_fs_write_atomic(fresh, "x", 1, YC_FS_FILE_SHARED, NULL) && stat(fresh, &fs) == 0 && fs.st_size == 1);
         remove(fresh); remove(link); remove(file);
         free(fresh); free(file); free(link);
         rmdir(dir);

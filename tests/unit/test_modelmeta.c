@@ -1,4 +1,5 @@
 /* models.dev's table (core/agent/modelmeta.c): the answer's shapes, the lookups, the bounds and the cache's files. */
+#include "os/fs.h"
 #include "unit.h"
 #include "core/core_internal.h"
 #include "core/agent/modelmeta.h"
@@ -218,7 +219,7 @@ void test_modelmeta(void) {
         yc_buf big = { 0 };
         for (int i = 0; i < (int)(YC_META_FILE_MAX / 16) + 16; i++) yc_buf_puts(&big, "0123456789abcdef");
         char *path = yc_printf("%s/cache/models.dev.json", tmp);
-        CHECK(yc_write_atomic(path, big.p, big.len));
+        CHECK(yc_fs_write_atomic(path, big.p, big.len, YC_FS_FILE_SHARED, NULL));
         free(path);
         CHECK(yc_meta_load(tmp, NULL) == NULL);   /* larger than the cap: refused, not read into memory */
         yc_buf_free(&big);

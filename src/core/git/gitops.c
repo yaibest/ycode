@@ -1,6 +1,7 @@
 #include "core/git/gitops.h"
 #include "os/proc.h"
 #include "base/util.h"
+#include "os/fs.h"
 #include <uv.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -137,10 +138,11 @@ static char *batch_file(const void *tag) {
 /* the specs' lines ("rev:path"), each to git's stdin; false when one cannot be one (a path with a newline) */
 static bool batch_write(const char *path, char *const *specs, int n) {
     for (int i = 0; i < n; i++) if (strchr(specs[i], '\n') || strchr(specs[i], '\r')) return false;
-    FILE *f = fopen(path, "wb");
-    if (!f) return false;
-    for (int i = 0; i < n; i++) { fputs(specs[i], f); fputc('\n', f); }
-    return fclose(f) == 0;
+    yc_buf b = { 0 };
+    for (int i = 0; i < n; i++) { yc_buf_puts(&b, specs[i]); yc_buf_puts(&b, "\n"); }
+    bool ok = yc_fs_write_file(path, b.p ? b.p : "", b.len, YC_FS_FILE_PRIVATE, NULL);
+    yc_buf_free(&b);
+    return ok;
 }
 
 /* texts[i]: spec i's text (malloc'd; "(binary file)" for a binary one), NULL when it has none (missing, not a blob, over
@@ -203,7 +205,7 @@ static void show_many(const char *repo, char *const *specs, int n, char **texts)
             free(fetch);
         }
     }
-    remove(in);
+    yc_fs_remove(in, NULL);
     free(in);
     free(want);
     if (!batched) for (int i = 0; i < n; i++) {   /* as before: a git a file */
@@ -246,7 +248,7 @@ char *yc_git_changes(const char *repo, yc_git_file_cb cb, void *u) {
         if (e[i].status != 'D') {
             char *full = yc_printf("%s/%s", repo, e[i].path);
             size_t len = 0;
-            new_text = yc_read_file(full, YC_DIFF_MAX_FILE, &len);
+            new_text = yc_fs_read(full, YC_DIFF_MAX_FILE, &len);
             if (new_text && looks_binary(new_text, len)) { free(new_text); new_text = yc_strdup("(binary file)"); }
             free(full);
         }
@@ -296,7 +298,7 @@ void yc_git_worktree_rollback(const char *repo, const char *path, const char *br
     yc_run_merged(repo, rm, &out, 64u << 10);
     free(out);
     out = NULL;
-    yc_rmdir_empty(path);   /* left empty (add stopped before checking out): it goes; with files in it, it stays */
+    if (yc_fs_kind_of(path, false) == YC_FS_DIR) yc_fs_remove(path, NULL);   /* left empty (add stopped before checking out): it goes; with files in it, it stays */
     char *prune[] = { "git", "worktree", "prune", NULL };
     yc_run_merged(repo, prune, &out, 64u << 10);
     free(out);
@@ -400,17 +402,14 @@ char *yc_git_stage_text(const char *repo, const char *path, const char *text, co
     }
     static unsigned counter;
     char *tmp = yc_printf("%s/stage-%u-%u.tmp", tmp_dir, (unsigned)time(NULL), counter++);
-    FILE *f = fopen(tmp, "wb");
-    if (!f) { char *e = yc_t("core-write-failed", tmp, NULL); free(tmp); return e; }
-    size_t n = strlen(text);
-    bool ok = fwrite(text, 1, n, f) == n;
-    ok = fclose(f) == 0 && ok;
+    int we = 0;
+    bool ok = yc_fs_write_file(tmp, text, strlen(text), YC_FS_FILE_PRIVATE, &we);
     char *err = NULL;
     if (ok) {
         char *hash[] = { "git", "hash-object", "-w", "--no-filters", "--", tmp, NULL };
         if (yc_run(repo, hash, NULL, &out, 1 << 10) != 0 || !out) err = yc_t("core-git-step-failed", "hash-object", NULL);
-    } else err = yc_t("core-write-failed", tmp, NULL);
-    remove(tmp);
+    } else err = yc_t("core-write-failed-why", tmp, yc_fs_err_text(we));
+    yc_fs_remove(tmp, NULL);
     free(tmp);
     if (err) { free(out); return err; }
     char *sha = trim_line(out);
@@ -540,8 +539,8 @@ static bool copy_git_index(const char *repo, const char *to) {
     char *rel = trim_line(out);
     char *from = rel[0] == '/' ? yc_strdup(rel) : yc_printf("%s/%s", repo, rel);
     size_t n = 0;
-    char *data = yc_read_file(from, 512u << 20, &n);
-    bool ok = data && yc_write_atomic(to, data, n);
+    char *data = yc_fs_read(from, 512u << 20, &n);
+    bool ok = data && yc_fs_write_atomic(to, data, n, YC_FS_FILE_SHARED, NULL);
     free(data);
     free(from);
     free(out);
@@ -571,7 +570,7 @@ unsigned long yc_git_checkpoint_rebuilds(void) {
 }
 
 char *yc_git_checkpoint(const char *repo, const char *ref, const char *index_path, bool keep) {
-    if (keep && !yc_file_exists(index_path)) copy_git_index(repo, index_path);   /* its stat data from the start */
+    if (keep && !yc_fs_exists(index_path)) copy_git_index(repo, index_path);   /* its stat data from the start */
     char *idx = yc_printf("GIT_INDEX_FILE=%s", index_path);
     /* commits need an identity even when the user has none configured */
     char *env[] = { idx, "GIT_AUTHOR_NAME=ycode", "GIT_AUTHOR_EMAIL=ycode@localhost", "GIT_COMMITTER_NAME=ycode",
@@ -584,10 +583,10 @@ char *yc_git_checkpoint(const char *repo, const char *ref, const char *index_pat
      * fallback below then hashed every file again: 1.6 s a checkpoint on 50,000 files instead of 0.15 s (V13, 12-04) */
     char *rt_keep[] = { "git", "read-tree", "--reset", "HEAD", NULL };
     char *rt_empty[] = { "git", "read-tree", "--empty", NULL };
-    char **rt = !has_head ? rt_empty : keep && yc_file_exists(index_path) ? rt_keep : rt_head;
+    char **rt = !has_head ? rt_empty : keep && yc_fs_exists(index_path) ? rt_keep : rt_head;
     if (yc_run(repo, rt, env, NULL, 0) != 0) {
         if (rt != rt_keep) { err = yc_t("core-git-step-failed", "read-tree", NULL); goto done; }
-        remove(index_path);   /* the kept one unreadable (another git's version, broken): from nothing, as before */
+        yc_fs_remove(index_path, NULL);   /* the kept one unreadable (another git's version, broken): from nothing, as before */
         rebuilt();
         if (yc_run(repo, rt_head, env, NULL, 0) != 0) { err = yc_t("core-git-step-failed", "read-tree", NULL); goto done; }
     }
@@ -606,7 +605,7 @@ char *yc_git_checkpoint(const char *repo, const char *ref, const char *index_pat
     free(commit);
 done:
     free(out);
-    if (!keep || err) remove(index_path);   /* a kept one that failed: made again next time */
+    if (!keep || err) yc_fs_remove(index_path, NULL);   /* a kept one that failed: made again next time */
     free(idx);
     return err;
 }
@@ -656,7 +655,7 @@ char *yc_git_restore(const char *repo, const char *ref) {
             char *cat[] = { "git", "cat-file", "-e", spec, NULL };
             if (yc_run(repo, cat, NULL, NULL, 0) != 0) {   /* not in the snapshot */
                 char *full = yc_printf("%s/%s", repo, p);
-                remove(full);
+                yc_fs_remove(full, NULL);
                 free(full);
             }
             free(spec);
@@ -679,7 +678,7 @@ void yc_git_file(const char *repo, const char *a, const char *b, const char *pat
     *old_text = show(repo, "HEAD", path);
     char *full = yc_printf("%s/%s", repo, path);
     size_t len = 0;
-    *new_text = yc_read_file(full, YC_DIFF_MAX_FILE, &len);
+    *new_text = yc_fs_read(full, YC_DIFF_MAX_FILE, &len);
     if (*new_text && looks_binary(*new_text, len)) { free(*new_text); *new_text = yc_strdup("(binary file)"); }
     free(full);
     char *index = show(repo, "", path);

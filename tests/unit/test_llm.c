@@ -3,6 +3,7 @@
  * error bodies; the URL. */
 #include "unit.h"
 #include "base/util.h"
+#include "os/fs.h"
 #include "core/llm/llm.h"
 #include "core/net/sse.h"
 #include <stdlib.h>
@@ -38,7 +39,7 @@ static char *run_sample(int api, const char *name, int step) {
     char path[600];
     yc_snprintf(path, sizeof path, "%s/tests/unit/data/llm/%s", YCODE_SOURCE_DIR, name);
     size_t n = 0;
-    char *data = yc_read_file(path, 1 << 20, &n);
+    char *data = yc_fs_read(path, 1 << 20, &n);
     if (!data) return yc_strdup("(no file)");
     yc_llm_dec d = { 0 };
     d.api = api;

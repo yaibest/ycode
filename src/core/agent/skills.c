@@ -88,7 +88,7 @@ void yc_skills_watch(bool on) {
     for (const char *p = dirs; p && *p && nwatchers < DIRS_MAX;) {
         size_t n = strcspn(p, "\t\n");
         char *dir = yc_strndup(p, n);
-        if (yc_file_exists(dir)) {
+        if (yc_fs_exists(dir)) {
             uv_fs_event_t *w = malloc(sizeof *w);
             if (!w) abort();
             uv_fs_event_init(&CORE.loop, w);
@@ -202,7 +202,7 @@ char *yc_res_skills(const char *root, yc_rkey key, const char *extra, size_t *n,
         }
         if (!strcmp(dir, "#record")) {   /* the names in skills.json: their rows can be removed */
             size_t rn = 0;
-            char *rec = yc_read_file(readers, 1 << 20, &rn);
+            char *rec = yc_fs_read(readers, 1 << 20, &rn);
             yyjson_doc *rd = rec ? yyjson_read(rec, rn, 0) : NULL;
             yyjson_val *k, *v;
             size_t ri, rmax;
@@ -218,7 +218,7 @@ char *yc_res_skills(const char *root, yc_rkey key, const char *extra, size_t *n,
             if (e.name[0] == '.') continue;   /* (.system, ycode's own temporary ones) */
             char *path = yc_printf("%s/%s", dir, e.name), *md = yc_printf("%s/SKILL.md", path);
             size_t ml = 0;
-            char *text = yc_read_file(md, YC_SKILLMD_READ, &ml);
+            char *text = yc_fs_read(md, YC_SKILLMD_READ, &ml);
             if (text) {
                 yc_skill_meta m;
                 yc_skillmd_parse(text, ml, &m);
