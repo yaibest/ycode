@@ -32,6 +32,7 @@ static struct {
     int64_t ask_new;         /* "start a new main conversation?" asked for this bot, 0 none */
     char ask_home[33];       /* "give it a home?" asked for this bot (its role's id) from the sidebar, "" none */
     char wait_home[33];      /* its home asked for: its page opened when it is there */
+    bool bench_was;          /* P5a: the workbench was open the last frame drawn (closed since: the place is left empty) */
 } BP;
 
 static const ui_bot *drawing;   /* the bot whose page draws its conversation now (chat.c's header names it) */
@@ -54,8 +55,22 @@ void ui_bot_page_open(int64_t id) {
     else ui_new_thread(b->project, false);   /* its draft: the first message makes its main conversation */
 }
 
-bool ui_bot_page_panel_open(void) { return !BP.shut; }
-void ui_bot_page_toggle(void) { BP.shut = !BP.shut; }
+/* P5a: C's panel (the workbench: files, tabs, changes, the terminal) and the bot's panel take the same place: the
+ * workbench open (its state the home's root's, session.c), the bot's panel is not shown */
+static bool bench(void) { return ui_lay()->thread_page && M.panel_open; }
+
+bool ui_bot_page_panel_open(void) { return !BP.shut && !bench(); }
+
+static void show_panel(void) {   /* the bot's panel shown: the workbench (this root's) closed for it */
+    BP.shut = false;
+    if (bench()) { M.panel_open = false; M.panel_max = false; }
+    BP.bench_was = false;   /* (closed for it: not "closed", which leaves the place empty) */
+}
+
+void ui_bot_page_toggle(void) {
+    if (ui_bot_page_panel_open()) BP.shut = true;
+    else show_panel();
+}
 
 static void paint_avatar(cui_ctx *ui, cui_rect r, void *user) { ui_role_avatar(ui, user, r.x + r.w / 2, r.y + r.h / 2, r.w - 2); }
 
@@ -75,6 +90,26 @@ static void avatar(cui_ctx *ui, const char *id, const ui_bot *b, float d) {
 void ui_bot_page_header(cui_ctx *ui, ui_thread *t, const ui_bot *b) {
     avatar(ui, "bp-avatar", b, 22);
     kit_text(ui, b->name ? b->name : "", .medium = true, .nowrap = true);
+    /* P5b: the agent it runs on (its role's: the same as in its settings); its threads on it follow, those switched on
+     * their own stay */
+    const ui_agent *da = b->agent ? model_agent(b->agent) : NULL;
+    if (b->role)
+        kit_dropdown(ui, "bp-agent", .label = da ? da->name : TR(common_no_agent), .tip = TR(botpage_agent_tip), .placement = CUI_PLACE_BOTTOM_START, .width = 240) {
+            kit_menu_label(ui, TR(botpage_agent_default));
+            for (int i = 0; i < M.nagents; i++) {
+                if (!M.agents[i].available) continue;
+                cui_push_id_int(ui, i);
+                bool on = da == &M.agents[i];
+                if (kit_menu_item(ui, M.agents[i].name, .brand = M.agents[i].id, .checked = on, .shortcut = M.agents[i].detail) && !on) {
+                    yc_msg *m = yc_msg_new(CMD_ROLE);
+                    m->i1 = YC_ROLE_BOT_AGENT;
+                    m->s1 = yc_strdup(b->role);
+                    m->s2 = yc_strdup(M.agents[i].id);
+                    yc_core_send(m);
+                }
+                cui_pop_id(ui);
+            }
+        }
     bool home = t && !t->is_draft && t->id == b->home_thread;
     bool first = t && t->is_draft && !b->home_thread;   /* its draft, with no main conversation yet: it will be */
     if (home || first) kit_text(ui, TR(botpage_main), .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
@@ -97,7 +132,7 @@ void ui_bot_page_header(cui_ctx *ui, ui_thread *t, const ui_bot *b) {
     if (wait) {
         char s[48];
         TRF(s, sizeof s, botpage_waiting_n, TN("n", wait));
-        if (kit_link(ui, "bp-wait", s)) { BP.shut = false; BP.tab = b->mem_pending && !b->waiting ? TAB_MEMORY : TAB_CHATS; }
+        if (kit_link(ui, "bp-wait", s)) { show_panel(); BP.tab = b->mem_pending && !b->waiting ? TAB_MEMORY : TAB_CHATS; }
     }
 }
 
@@ -388,8 +423,11 @@ void ui_bot_page(cui_ctx *ui, ui_thread *t, const ui_bot *b) {
     uint64_t frame = cui_frame_count(ui);
     if (BP.last_bot != b->id || frame > drawn_frame + 1) { BP.fresh = true; BP.last_bot = b->id; }
     drawn_frame = frame;
-    if (BP.fresh) { BP.fresh = false; BP.shut = w < BOT_NARROW; }   /* narrow: the conversation first, the panel on asking */
-    bool open = !BP.shut, narrow = w < BOT_NARROW, cover = open && narrow;
+    bool on_bench = bench();   /* P5a: the workbench closed here: the place is empty (closing is closing), not the bot's panel */
+    if (BP.fresh) { BP.fresh = false; BP.shut = w < BOT_NARROW; BP.bench_was = on_bench; }   /* narrow: the conversation first, the panel on asking */
+    if (BP.bench_was && !on_bench) BP.shut = true;
+    BP.bench_was = on_bench;
+    bool open = !BP.shut && !on_bench, narrow = w < BOT_NARROW, cover = open && narrow;
     BP.covering = cover;
     page_drew = cover ? 'c' : open ? 'p' : 'o';
     /* opening and closing: 160 ms, as C's panel (CLAUDE.md: every open, close and switch is animated): the panel laid

@@ -369,9 +369,16 @@ int doc_sync(int64_t root, const char *path, int prio) {
 static void restore_backup(const char *text);
 
 /* D.text is in: the rest of the document */
+/* P5a: what ycode writes again in a bot's home each turn (bot.c): AGENTS.md, CLAUDE.md at its top */
+static bool generated(int64_t root, const char *path) {
+    const ui_project *p = model_root_project(root);
+    return p && p->bot && p->root == root && (!strcmp(path, "AGENTS.md") || !strcmp(path, "CLAUDE.md"));
+}
+
 static void doc_opened(int64_t root, const char *path) {
     D.root = root;
     D.path = yc_strdup(path);
+    if (generated(root, path)) D.read_only = D.generated = true;
     D.hist = yc_history_new();
     D.bm = marks_take(root, path);   /* bookmarks follow every edit, undo included */
     if (D.bm) {

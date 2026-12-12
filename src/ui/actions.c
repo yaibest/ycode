@@ -150,7 +150,8 @@ void ui_new_thread(int64_t project, bool worktree) {
     if (!d) return;
     ui_project *p = model_project(project);
     const ui_bot *bot = p && p->bot ? model_bot(p->bot) : NULL;
-    if (bot && bot->agent) yc_replace(&d->agent, bot->agent);   /* a bot's folder: its agent, in its folder (the core holds to it too) */
+    if (bot && bot->agent) yc_replace(&d->agent, bot->agent);   /* a bot's folder: its agent unless one is picked (P5b), in its folder */
+    d->draft_agent_own = false;
     if (!d->agent) yc_replace(&d->agent, default_agent());
     d->draft_worktree = !bot && worktree;   /* the project's folder unless a new worktree was asked for (12-10: the last
                                               * choice is not carried over; a new worktree is the rarer one) */

@@ -163,6 +163,9 @@ def memory_ops(text):   # bot memory (docs/design/bot/memory.md): MEMORY.md writ
         if "write" in op:
             with open("MEMORY.md", "w") as f: f.write(op["write"])
             out.append("wrote")
+        elif "sleep" in op:   # (the turn still running meanwhile: the owner's save in the editor, BOTWORK)
+            time.sleep(op["sleep"])
+            out.append("slept")
         else: out.append(op["tool"] + ": " + call(op["tool"], op.get("args", {})))
     return "memory: " + " | ".join(out)
 

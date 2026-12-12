@@ -569,6 +569,42 @@ static int role_items(cui_ctx *ui, ui_thread *t, bool draft) {
     return shown;
 }
 
+/* P5b, a thread of a bot's home: the bot on an agent. Following the bot's (its default, changed with it) or one picked
+ * for this thread only (kept when the bot's changes); started: from its next message (G20), still the bot */
+static void bot_agent_picker(cui_ctx *ui, ui_thread *t, const ui_bot *b, bool started) {
+    const char *dflt = b && b->agent ? b->agent : t->agent;
+    if (t->is_draft && !t->draft_agent_own && dflt && (!t->agent || strcmp(t->agent, dflt))) yc_replace(&t->agent, dflt);   /* (the bot's changed) */
+    const ui_role *next_role = t->agent_next ? ui_role_find(t->agent_next) : NULL;
+    const char *on = t->agent_next ? (next_role ? next_role->agent : t->agent_next) : t->agent;   /* what it runs on from now */
+    const ui_agent *a = on ? model_agent(on) : NULL, *d = dflt ? model_agent(dflt) : NULL;
+    bool own = on && dflt && strcmp(on, dflt);
+    const char *label = a ? a->name : TR(common_no_agent);
+    if (started && (ui_thread_busy(t) || t->parent) && !t->agent_next) { kit_chip(ui, "agent-shown", .label = label, .brand = on, .inert = true); return; }
+    char tip[200] = "";
+    if (own) TRF(tip, sizeof tip, composer_bot_agent_own, TS("agent", label));
+    if (test_agent_menu) { cui_popover_open(ui, "agent-bot-menu"); test_agent_menu = false; }
+    if (chip_menu(ui, "agent-bot", &(kit_chip_opts){ .label = label, .brand = on, .chevron = true, .tip = tip[0] ? tip : NULL }, 260, NULL)) {
+        kit_menu_label(ui, TR(composer_bot_agent_title));
+        char follow[160];
+        TRF(follow, sizeof follow, composer_bot_agent_follow, TS("agent", d ? d->name : "?"));
+        if (kit_menu_item(ui, follow, .brand = dflt, .checked = !own) && own) {
+            if (t->is_draft) { t->draft_agent_own = false; yc_replace(&t->agent, dflt); }
+            else if (b && b->role) { char who[48]; yc_snprintf(who, sizeof who, "role:%s", b->role); ui_cmd(CMD_SET_AGENT, 0, t->id, who, NULL, 0, 0); }
+        }
+        for (int i = 0; i < M.nagents; i++) {
+            if (!M.agents[i].available || (dflt && !strcmp(M.agents[i].id, dflt))) continue;
+            cui_push_id_int(ui, i);
+            bool here = on && !strcmp(on, M.agents[i].id);
+            if (kit_menu_item(ui, M.agents[i].name, .brand = M.agents[i].id, .checked = here, .shortcut = M.agents[i].detail) && !here) {
+                if (t->is_draft) { t->draft_agent_own = true; yc_replace(&t->agent, M.agents[i].id); }
+                else ui_cmd(CMD_SET_AGENT, 0, t->id, M.agents[i].id, NULL, 0, 0);   /* (the core keeps it the bot: who_in) */
+            }
+            cui_pop_id(ui);
+        }
+        kit_menu_end(ui);
+    }
+}
+
 /* the agent: its mark and name in one chip; a thread keeps its agent, so there it is only shown */
 static void agent_picker(cui_ctx *ui, ui_thread *t) {
     bool started = t->turn_count > 0;   /* the core's count: its items may not be here yet */
@@ -585,12 +621,7 @@ static void agent_picker(cui_ctx *ui, ui_thread *t) {
         return;
     }
     const ui_project *bot_home = model_project(t->project);
-    if (cur && bot_home && bot_home->bot) {   /* a bot's: its own agent; the bot's changed since, the one its next message goes to */
-        const ui_role *next_role = t->agent_next ? ui_role_find(t->agent_next) : NULL;
-        const ui_agent *next = t->agent_next ? model_agent(next_role ? next_role->agent : t->agent_next) : NULL;
-        kit_chip(ui, "agent-shown", .label = next_role ? next_role->name : next ? next->name : label, .brand = next ? next->id : t->agent, .inert = true);
-        return;
-    }
+    if (cur && bot_home && bot_home->bot) { bot_agent_picker(ui, t, model_bot(bot_home->bot), started); return; }
     if (started) {   /* it has talked: another agent takes it over (the conversation handed to it, core/agent/handoff.c) */
         const ui_role *next_role = t->agent_next ? ui_role_find(t->agent_next) : NULL;   /* ("role:<id>") */
         const ui_agent *next = t->agent_next ? model_agent(next_role ? next_role->agent : t->agent_next) : NULL;   /* G20: chosen, from the next message on */

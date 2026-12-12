@@ -319,7 +319,7 @@ void ui_cpage_card(cui_ctx *ui, cui_box *b) {
  * panel widens to the card, the page keeps its width, clipped and fading out */
 void ui_cpage_split(cui_ctx *ui, ui_split_opts *o) {
     float card_w = page_card_w;
-    bool open = M.panel_open && M.nprojects && !ui_bot_page_bot(page_thread);   /* (the bot page has its own panel) */
+    bool open = M.panel_open && M.nprojects;   /* (P5a: on the bot page too, in the bot's panel's place: botpage.c) */
     float k = kit_fold_progress(ui, "c-panel-fold", open);
     float kx = kit_ease_progress(ui, "c-panel-max", open && M.panel_max);
     bool cover = open && (kx >= 0.998f || card_w < PAGE_NARROW);

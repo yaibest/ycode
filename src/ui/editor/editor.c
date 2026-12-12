@@ -238,7 +238,10 @@ size_t sel_to(void) { return D.caret < D.anchor ? D.anchor : D.caret; }
 static size_t shifted(size_t pos, size_t at, size_t del, size_t ins);
 
 void replace(size_t at, size_t del, const char *s, size_t n, int kind) {
-    if (D.read_only || D.locked) return;
+    if (D.read_only || D.locked) {
+        if (D.generated) { yc_replace(&M.toast_text, TR(editor_bot_generated)); M.toast_tone = 0; }   /* P5a: why */
+        return;
+    }
     if (D.nfold) {
         size_t l0 = yc_text_line_of(D.text, at), l1 = yc_text_line_of(D.text, at + del);
         long added = 0;
@@ -1989,6 +1992,7 @@ bool ui_editor_status(ui_doc_status *s) {
     s->selected = D.caret > D.anchor ? D.caret - D.anchor : D.anchor - D.caret;
     s->read_only = D.read_only || D.locked;
     s->can_lock = !D.read_only;   /* read only by its own state (too large): no switch */
+    s->generated = D.generated;   /* P5a: shown locked, why in its tip */
     int nsp;   /* fetched here, not a pointer kept from the editor's build: that one may be freed since (see ed_problems) */
     const yc_problem *sp = ed_problems(&nsp);
     for (int k = 0; k < nsp; k++) { s->errors += sp[k].level == YC_PROB_ERROR; s->warnings += sp[k].level == YC_PROB_WARNING; }

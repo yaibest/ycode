@@ -77,7 +77,7 @@
 
 ### P2–P4 页面、面板、自测（2026-12-03）
 
-- **入口**（`views/chat.c`）：`ui_conversation_of` 画一个有焦点的会话时，会话在某个 bot 的家里（`ui_bot_page_bot`：会话或草稿的项目是有家的 bot 的）就画 bot 页（`views/botpage.c` 的 `ui_bot_page`），bot 页再用 `ui_bot_page_drawing` 标着自己去画会话本身。所以 C 的会话页和 A 的有焦点窗格都自动是 bot 页，不另加标签类型（设计里写的 A 的 `TAB_BOT` 没做：A 里就是这个会话的标签）。C 的会话页在 bot 页上不开它自己的面板（`threadpage.c`：`open` 里加 `!ui_bot_page_bot(t)`）。
+- **入口**（`views/chat.c`）：`ui_conversation_of` 画一个有焦点的会话时，会话在某个 bot 的家里（`ui_bot_page_bot`：会话或草稿的项目是有家的 bot 的）就画 bot 页（`views/botpage.c` 的 `ui_bot_page`），bot 页再用 `ui_bot_page_drawing` 标着自己去画会话本身。所以 C 的会话页和 A 的有焦点窗格都自动是 bot 页，不另加标签类型（设计里写的 A 的 `TAB_BOT` 没做：A 里就是这个会话的标签）。C 的会话页在 bot 页上不开它自己的面板（`threadpage.c`：`open` 里加 `!ui_bot_page_bot(t)`；12-13 起开，和 bot 面板占同一个位置，见 P5）。
 - **标题栏**（`chat.c` 的 `header`）：bot 页上换成 bot 的头像、名字、“主对话 / 旁支对话 / 新话题”（旁支时“回到主对话”）、“已暂停”或“下一次 18:00”（`EV_BOT` 的 i2，UI 的 `ui_bot.next_min`）、“N 项等你”（点了打开面板，只有记忆在等时到“记忆”标签），然后是会话自己的状态和上下文，最后是 bot 面板的开关。不放文件、变更、终端（同一入口只出现一次，bot 页没有这些）。
 - **宽度**：bot 页从主卡片的宽度算（`threadpage.c` 新的 `ui_main_width`：C 用 `c-card` 上一帧的宽度，否则窗口宽减侧栏），不从自己上一帧量的宽度算（第一帧按窗口宽估，FILL 的行会长到子项要的宽度，估大了就一直错，面板被挤出右边；窗格比卡片窄时取窗格的）。面板宽 340（设计写的 380 在 1100 宽的窗口里放不下：卡片约 790），会话至少 440，窄于 781 时打开的面板盖住会话；**来到 bot 页时（换了一个 bot，或者从别处回来）窄到会盖住的，面板先收起**，人先看到对话，点开关才盖上；盖住时在面板里点了一个会话或一条动态，面板收起、显示那个会话（不然选中了也看不见，它的条目也不会加载：自测 BOTMEM 在 900×700 下就因此读不到答复）。
 - **面板**：顶上 `kit_segmented_in`（kit 新加：有宽度上限，放不下时几段平分宽度、标签在各自段里裁掉）切换五个标签和一个关闭按钮。
@@ -130,3 +130,33 @@ bot 还在完善，先做成默认关闭；同时每个 bot 可以关掉“作�
   - `sessions`（在别的会话里使用）和它都关掉时，对话框下面提示“哪里都用不上”。
 - `EV_BOT` 的 i3 加了第 2 位（值 4）：这个 bot 显示（总开关开、它的角色是 bot）；托盘按它列 Bots、算退出时要确认的 bot。改总开关时 core 重发所有 `EV_BOT`（`settings.c`），改角色时 `yc_bot_role_changed` 本来就重发。窗口不用这一位，自己按 `ui_bot_shown` 算（`bots.c`），设置一改马上生效。
 - 自测 BOTSOFF（第 24 组）：关掉后 Bots 区不再构建、命令里没有 bot 的两条，设置页是角色的（截图 `roles-plain`）；这时存的角色 `bot` 是假、没有家；打开总开关并把它改成 bot 后建了家；改回只是角色，家还在、侧栏不列；再改成 bot，还是那个家，没有第二个。
+
+## 家也是一个项目；换 agent 分三层（P5，2026-12-13，设计 [`design/bot/page.md`](design/bot/page.md) P5）
+
+### P5a 文件、面板、只读、主人手改记忆
+
+- **工作台和 bot 面板占同一个位置**（`botpage.c`）：C 的面板（工作台：抽屉里的文件、搜索、Git，文件标签，终端）在 bot 页上不再关掉（`threadpage.c` 的 `ui_cpage_split` 去掉了 `!ui_bot_page_bot`）。它的开合按 root 存（`session.c`），家有自己的一份。
+  - `ui_bot_page_panel_open()` = 没收起、而且工作台没开（`bench()`：C 布局且 `M.panel_open`）。
+  - bot 面板的开关（标题栏的 `h-bot-panel`、“N 项等你”）走 `show_panel`：工作台开着就关上它（只是这个 root 的），bot 面板出现。
+  - 工作台关上（上一帧开着、这一帧关了，`BP.bench_was`）时 bot 面板也收起：关就是关，不自动换成另一种。`show_panel` 清掉 `bench_was`，自己关的不算。
+  - 窄于 `PAGE_NARROW`（900）的卡片里工作台本来就盖住整页（C 的规则），bot 页那几帧不画；回来时算“重新来到”，bot 面板按宽度决定开不开。
+- **标题栏**（`chat.c`）：普通会话的文件、变更、终端三个按钮拆成 `bench_ways`，bot 页也用（在会话状态和上下文后面、bot 面板开关前面）。普通会话的“面板”开关不放：bot 页的开关是 bot 面板的，工作台用它自己栏上的关闭。A 布局不变（文件在侧栏的视图里，本来就能用）。
+- **只读**：编辑器打开家（`model_root_project(root)->bot`，root 是项目自己的）根目录下的 `AGENTS.md`、`CLAUDE.md` 时 `D.read_only = D.generated = true`（`park.c` 的 `doc_opened`）。改的时候提示 `editor-bot-generated`（`editor.c` 的 `replace`）；状态栏照样画锁（锁着、解不开），提示是同一句（`ui_doc_status.generated`，`chrome.c`）。core 也拒绝保存这两个文件（`yc_memory_save` 回 `EV_FILE_SAVED` 失败，`core-bot-generated`）。
+- **编辑器里保存 `MEMORY.md` 是主人的**（`memory.c` 的 `yc_memory_save`、`OP_SAVE`）：`CMD_SAVE_FILE` 先问它（root 是某个家的项目文件夹本身）；`MEMORY.md` 不走 `files.c`，而是在这个家的串行键 `bot:<id>` 上：读出保存前的文件，写新的，“保存前 → 保存后”的差别（`yc_mem_diff`）记一行“你”的历史。
+  - 没有轮次在跑（没有 `<记录>.turn` 标记）：记录直接换成新的文件。
+  - 有轮次在跑：主人删的从记录里拿掉、加的并进记录（`yc_mem_undo` 反着用）；这一轮之前 bot 写进文件、还没比对的行不动，轮次结束时照旧按这一轮的身份比对（标来源、主人的类型等确认）。
+  - 回 `EV_FILE_SAVED` 和普通保存一样。文本里有 NUL 时按普通文件保存（轮次结束时再比对）。
+
+### P5b 换 agent：bot 的默认、单个会话、单个自动化
+
+- **bot 的默认**：标题栏 bot 名字后面一个 `kit_dropdown`（`bp-agent`），列出可用的 agent；选了发 `CMD_ROLE` 的 `YC_ROLE_BOT_AGENT`（`roles.c`：换 agent，清掉模型、强度、速度，头像是旧 agent 的标志就换成新的，存盘，`yc_bot_role_changed(id, 旧 agent)`）。设置里改 agent（`YC_ROLE_SET`）同样把旧 agent 传过去。
+- **跟不跟**：`yc_bot_threads_follow(project, role, was)`：家里身份是这个 bot 的会话，现在（或下一条消息要换到）的 agent 既不是 `was` 也不是新的，就是单独换过的，不动；其余照旧跟（没说过话的立刻，说过的从下一条消息起）。不另存标记：换过的会话换回 bot 当时的默认，就和没换过一样。
+- **单个会话**（`core.c`）：`CMD_SET_AGENT` 对家里的会话放开。`who_in`：家里、身份是这个 bot 的会话收到普通的 agent id，就是“这个 bot 跑在这个 agent 上”（`t->role` 保留，复制进局部缓冲再交给 `switch_agent`，免得 `yc_replace` 用到被自己释放的字符串）；`role:<bot>` 是回到 bot 的默认。`cmd_set_agent`、`agent_next_apply` 都经它。
+  - 新会话：草稿的选择里 `"bot_agent": "<id>"`（`model_draft_choices`，只在草稿上单独选过时带：`ui_thread.draft_agent_own`），`cmd_new_thread` 用它，身份仍是 bot。
+  - 起始选项：`yc_role_want_on(role, agent, draft)`：跑在别的 agent 上时不带角色的模型、强度、速度（那是它默认 agent 的），权限上限照旧；`"bot_agent"` 从选项里去掉（`catalog.c` 也不把它记成人的偏好）。
+- **界面**（`composer.c` 的 `bot_agent_picker`）：家里的会话，输入框的 agent 块可以点：“跟着 bot（X）”加上其余可用的 agent；显示 agent 的名字；单独换过的提示 `composer-bot-agent-own`。草稿没单独选时跟着 bot 现在的 agent 走。在跑的会话只显示（和别的会话一样）。
+- **单个自动化**：schema 36 给 `automations` 加 `agent`、`model`、`effort`（NULL：跟着 bot）；`CMD_AUTOMATION_SET` 的 JSON 和 `RK_BOT` 带它们（不认识的 agent 当作没填；没有 agent 时模型和强度也清掉）。跑的时候（只有“每次新会话”；主对话照它自己的 agent）`own_choices` 拼成草稿的选择（`bot_agent`、`model`、`thought_level`）交给 `yc_bot_new_thread`。自动化表单在“跑在”下面多一个“运行在”的选择，选了别的 agent 后再出模型和强度（roles.c 的 `ui_agent_start_pick`，同“agent 本身”那一行的字段）。
+
+### 自测 BOTWORK（1400×800，mock Claude）
+
+工作台打开、bot 面板让开（截图 `bot-files`），bot 面板的开关关上工作台、bot 面板出现；`AGENTS.md` 只读、打字有提示（截图 `bot-agents-md`）；两轮之间保存的 `MEMORY.md` 成了记录；自动化的一轮写了一行、睡 6 秒（mock Claude 的 `memory ops` 加了 `sleep`），期间主人保存（删一条事实、加一条规则）：这一轮结束后删的没回来、规则在、没有等确认、这一轮的行带 `from:`；主对话换到 mock ACP 后仍是 bot，bot 改成 mock Codex：旁支的下一条消息跟过去，主对话不动；指定 mock ACP 的自动化开的会话跑在它上面、仍是 bot。

@@ -369,9 +369,9 @@ void yc_bots_load(void) {
     }
 }
 
-void yc_bot_role_changed(const char *role) {
+void yc_bot_role_changed(const char *role, const char *was_agent) {
     for (yc_bot *b = bots; b && role; b = b->next)
-        if (b->role && !strcmp(b->role, role)) { follow_name(b); yc_emit_bot(b); if (b->project > 0) yc_bot_threads_follow(b->project, role); }
+        if (b->role && !strcmp(b->role, role)) { follow_name(b); yc_emit_bot(b); if (b->project > 0) yc_bot_threads_follow(b->project, role, was_agent); }
 }
 
 void yc_bot_role_gone(const char *role) {

@@ -2116,6 +2116,17 @@ if grep -q "selftest: botpage row=1 drafted=1 main=1 listed=1 activity=1 tabs=3 
 then echo "ok    bot page: opened from its row, its main conversation, chats, activity, tabs, A, narrow"
 else echo "FAIL  bot page"; grep "selftest: botpage\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out$out2" | head -6; keep_out $LINENO; fail=1; fi
 fi
+# the bot page P5 (docs/design/bot/page.md): its home a folder like any: files open the workbench in the bot panel's place
+# (shot bot-files), its toggle puts it back; AGENTS.md read only (shot bot-agents-md); the owner's MEMORY.md saves, between
+# turns and during an automation's (the owner's lines kept, the turn's marked); the main conversation switched on its own
+# stays the bot and on its agent when the bot's changes, the side one follows; an automation on an agent of its own
+WORK_BW="$WORK/botwork"; rm -rf "$WORK_BW"; mkdir -p "$WORK_BW/data" "$WORK_BW/trash"; cp -R "$WORK/proj" "$WORK_BW/proj"; cp "$WORK/data/agents.json" "$WORK_BW/data/"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_BW/proj" YCODE_DATA_DIR="$WORK_BW/data" YCODE_TRASH_DIR="$WORK_BW/trash" YCODE_SHOT_DIR="$WORK/shots" \
+      YCODE_WINDOW=1400x800 YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_BOTWORK=1 "$BIN" 2>&1)
+if grep -q "selftest: botwork bench=1 swapped=1 readonly=1 between=1 during=1 marked=1 kept_bot=1 followed=1 stayed=1 auto_agent=1" <<<"$out" \
+   && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    bot home as a folder: the workbench, AGENTS.md read only, the owner's memory saves; agents switched per thread and automation"
+else echo "FAIL  bot home as a folder"; grep "selftest: botwork\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -6; keep_out $LINENO; fail=1; fi
 # bot step 2: automations on time, caught up once within the grace, missed past it, skipped by their check; one left
 # running at quit is "unknown" at the next start and nothing runs again (shot bot-automations)
 WORK_BC="$WORK/botcron"; rm -rf "$WORK_BC"; mkdir -p "$WORK_BC/data" "$WORK_BC/trash"; cp -R "$WORK/proj" "$WORK_BC/proj"; cp "$WORK/data/agents.json" "$WORK_BC/data/"
