@@ -2804,6 +2804,11 @@ else
            && grep -q '"number":"[1-9]' "$PL/data/remote/host-status.json"
         then echo "ok    remote: through the platform (enrolled, owned, a share code paired, the relay)"
         else echo "FAIL  remote: through the platform (link $LINK)"; cat "$PL/data/remote/host-status.json" 2>/dev/null; tail -3 "$PL/data/remote-host.log"; fail=1; fi
+        # revoked on the host: its libnpf pairing goes too (the helper's request file)
+        DKEY=$(grep -o 'key:[0-9a-f]*' "$PL/data/remote/devices.json" | head -1)
+        printf 'hello local\nsendf CMD_DEVICE i1=2 s1=%s\nsend CMD_PING\nexpect EV_PONG 3000\n' "$DKEY" | "$WC" --endpoint "$PL/data/run/core.sock" --token "$(cat "$PL/data/run/core.token")" >/dev/null 2>&1
+        for i in $(seq 1 10); do grep -q "unpaired $DKEY (1 row)" "$PL/data/remote-host.log" && break; sleep 0.5; done
+        grep -q "unpaired $DKEY (1 row)" "$PL/data/remote-host.log" && echo "ok    remote: a device revoked on the host: its pairing removed in libnpf" || { echo "FAIL  remote: revoke's unpairing ($DKEY)"; tail -3 "$PL/data/remote-host.log"; fail=1; }
         export_dd disable >/dev/null 2>&1
         CP=$(cat "$PL/data/run/core.pid" 2>/dev/null); [ -n "$CP" ] && kill "$CP" 2>/dev/null
         kill $PSV 2>/dev/null

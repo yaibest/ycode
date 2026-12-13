@@ -118,6 +118,17 @@ int yc_devices_seen(const char *key, const char *name, const char *route, int sc
 
 void yc_devices_gone(void) { if (loaded) yc_res_invalidate((yc_rkey){ RK_DEVICES, 0, 0, NULL }); }   /* (its "connected") */
 
+typedef struct { char *dir; char key[96]; } unpair_job;
+static void unpair_work(void *u) {
+    unpair_job *j = u;
+    char *rd = yc_printf("%s/remote/requests", j->dir), *path = yc_printf("%s/unpair%llx.req", rd, (unsigned long long)uv_hrtime());
+    char *json = yc_printf("{\"op\":\"unpair\",\"key\":\"%s\"}", j->key);
+    yc_fs_mkdirs(rd, YC_FS_PRIVATE, NULL);
+    yc_fs_write_atomic(path, json, strlen(json), YC_FS_FILE_PRIVATE, NULL);
+    free(rd); free(path); free(json);
+}
+static void unpair_after(void *u, bool ran) { (void)ran; unpair_job *j = u; free(j->dir); free(j); }
+
 void yc_devices_command(int op, const char *key, int scope) {
     load();
     device *v = find(key);
@@ -128,6 +139,15 @@ void yc_devices_command(int op, const char *key, int scope) {
     } else if (op == YC_DEVICE_REVOKE) {
         v->revoked = true;
         yc_clients_device_drop(key);
+        if (!strncmp(v->key, "key:", 4)) {   /* paired through libnpf: the helper removes its pairing too (its request file) */
+            char *d = yc_data_dir();
+            unpair_job *j = calloc(1, sizeof *j);
+            if (!j) abort();
+            j->dir = d;
+            yc_snprintf(j->key, sizeof j->key, "%s", v->key);
+            yc_task_opts o = { .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YC_TASK_KEEP };
+            yc_sched(&o, unpair_work, unpair_after, j);
+        }
     } else if (op == YC_DEVICE_FORGET) {
         int k = (int)(v - devs);
         memmove(&devs[k], &devs[k + 1], sizeof(device) * (size_t)(ndevs - k - 1));

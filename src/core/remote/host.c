@@ -25,6 +25,7 @@
 #include "proto/platform.h"
 #include <npf.h>
 #include <npf/module.h>
+#include <npf/crypto.h>   /* (npf_fp: the "key:<fp>" a session names its peer by) */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -432,6 +433,17 @@ static void on_requests(uv_timer_t *t) {
             char err[200] = "";
             int rc = npf_share_new(H.n, &so, on_share, r, err, sizeof err);
             if (rc != NPF_OK) on_share(r, rc, NULL, NULL);
+        } else if (op && !strcmp(op, "unpair")) {   /* a device revoked on this machine (core/remote/devices.c): its pairing gone here too */
+            const char *key = yyjson_get_str(yyjson_obj_get(o, "key"));
+            unsigned long long fp = 0;
+            int removed = 0;
+            if (key && sscanf(key, "key:%16llx", &fp) == 1) {
+                static npf_pairing rows[NPF_PAIRINGS_MAX];
+                size_t count = 0;
+                if (npf_pairing_list(H.n, rows, NPF_PAIRINGS_MAX, &count) == NPF_OK)
+                    for (size_t k = 0; k < count; k++) if (npf_fp(rows[k].key) == fp && npf_pairing_remove(H.n, rows[k].row) == NPF_OK) removed++;
+            }
+            fprintf(stderr, "ycode host: unpaired %s (%d row%s)\n", key ? key : "?", removed, removed == 1 ? "" : "s");
         } else if (op && !strcmp(op, "password")) {
             const char *v = yyjson_get_str(yyjson_obj_get(o, "value"));
             char err[200] = "";
