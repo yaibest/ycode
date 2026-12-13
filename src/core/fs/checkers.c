@@ -182,7 +182,7 @@ char *yc_res_problems(const char *root, yc_rkey key, const char *extra, size_t *
     if (!*rel || rel[0] == '/' || strstr(rel, "..")) { *err = yc_strdup(YC_T("core-outside")); return NULL; }
     char *path = yc_printf("%s/%s", root, rel);
     size_t len = 0;
-    char *text = yc_read_file(path, YC_LINT_MAX_BYTES, &len);
+    char *text = yc_fs_read(path, YC_LINT_MAX_BYTES, &len);
     yc_problem *p = calloc(CHK_PROBLEMS, sizeof *p);
     if (!p) abort();   /* small: fatal when it fails */
     int k = 0;

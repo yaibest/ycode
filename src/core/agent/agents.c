@@ -216,7 +216,7 @@ void yc_agents_load(void) {
     }
     char *path = yc_printf("%s/agents.json", CORE.data_dir);
     size_t len = 0;
-    char *json = yc_read_file(path, 1 << 20, &len);
+    char *json = yc_fs_read(path, 1 << 20, &len);
     free(path);
     yyjson_doc *d = json ? yyjson_read(json, len, 0) : NULL;
     yyjson_val *arr = yyjson_doc_get_root(d);

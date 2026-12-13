@@ -59,7 +59,7 @@ static void read_files(syn_files *f) {
         char *path = yc_printf("%s/%s", dir, names[i]);
         size_t len = 0;
         f->names[f->n] = names[i];
-        f->texts[f->n] = yc_read_file(path, YC_SYN_FILE_BYTES, &len);
+        f->texts[f->n] = yc_fs_read(path, YC_SYN_FILE_BYTES, &len);
         f->lens[f->n] = len;
         f->n++;
         free(path);
@@ -187,7 +187,7 @@ static void on_change(uv_fs_event_t *h, const char *file, int events, int status
 }
 
 typedef struct { char *dir; bool ok; } mkdir_job;
-static void mkdir_work(void *u) { mkdir_job *j = u; j->ok = yc_mkdirs(j->dir); }
+static void mkdir_work(void *u) { mkdir_job *j = u; j->ok = yc_fs_mkdirs(j->dir, YC_FS_SHARED, NULL); }
 static void mkdir_after(void *u, bool ran) {
     mkdir_job *j = u;
     if (ran && j->ok && !watching && uv_fs_event_init(&CORE.loop, &watch) == 0) {
@@ -244,13 +244,13 @@ static const char SAMPLE[] =
 typedef struct { char *dir, *path; } new_job;
 static void new_work(void *u) {
     new_job *j = u;
-    yc_mkdirs(j->dir);
+    yc_fs_mkdirs(j->dir, YC_FS_SHARED, NULL);
     for (int k = 1; k < 100 && !j->path; k++) {
         char id[32];
         yc_snprintf(id, sizeof id, k == 1 ? "my-language" : "my-language-%d", k);
         char *p = yc_printf("%s/%s.json", j->dir, id);
         char *text = yc_printf(SAMPLE, id, id);
-        if (!yc_file_exists(p) && yc_write_atomic(p, text, strlen(text))) j->path = p;
+        if (!yc_fs_exists(p) && yc_fs_write_atomic(p, text, strlen(text), YC_FS_FILE_SHARED, NULL)) j->path = p;
         else free(p);
         free(text);
     }

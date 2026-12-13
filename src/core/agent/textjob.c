@@ -498,7 +498,7 @@ uint64_t yc_textjob_start(const yc_textjob_req *r, yc_textjob_fn fn, void *u) {
     char *dd = yc_data_dir();
     char *folder = yc_printf("%s/agents/%s", dd, r->folder ? r->folder : "text");
     free(dd);
-    if (!yc_mkdirs(folder)) { free(folder); return 0; }
+    if (!yc_fs_mkdirs(folder, YC_FS_SHARED, NULL)) { free(folder); return 0; }
     tjob *j = calloc(1, sizeof *j);
     if (!j) abort();
     j->id = ++next_id;

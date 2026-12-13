@@ -16,7 +16,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
 
 #define AGENTS_JSON_MAX (1u << 20)   /* agents.json read at most; a longer one is not rewritten (an error said) */
 
@@ -37,41 +36,11 @@ static char *expand(const char *p) {   /* "~/x" from the home folder, with "/" (
     return d;
 }
 
-/* the folder and the ones above it; 0, or the error of the folder itself. Only that one counts: a part above it may
- * not be made and still be there (Windows' "C:" is not a folder mkdir says exists, a share's "\\server" neither; a
- * parent the person may not write but can go through). One there already must be a folder (UV_ENOTDIR) */
-static int mkdirs(const char *path) {
-    char *p = yc_strdup(path);
-    int err = 0;
-    for (char *s = p + 1; ; s++) {
-        if (*s == '/' || *s == '\\' || !*s) {
-            char c = *s;
-            *s = 0;
-            uv_fs_t req;
-            int r = uv_fs_mkdir(NULL, &req, p, 0700, NULL);
-            uv_fs_req_cleanup(&req);
-            bool last = !c || !s[1];   /* the end, or a separator ending the path */
-            if (last) err = r == UV_EEXIST ? 0 : r;
-            *s = c;
-            if (!c) break;
-        }
-    }
-    if (!err) {
-        uv_fs_t req;
-        int r = uv_fs_stat(NULL, &req, path, NULL);
-        if (r != 0) err = r;
-        else if ((req.statbuf.st_mode & S_IFMT) != S_IFDIR) err = UV_ENOTDIR;
-        uv_fs_req_cleanup(&req);
-    }
-    free(p);
-    return err;
-}
-
 /* on the pool: agents.json rewritten (a temporary file renamed over it), the folder made and linked */
 static void account_work(void *u) {
     account_job *j = u;
     size_t len = 0;
-    char *json = yc_read_file(j->path, AGENTS_JSON_MAX, &len);
+    char *json = yc_fs_read(j->path, AGENTS_JSON_MAX, &len);
     yyjson_doc *d = json ? yyjson_read(json, len, 0) : NULL;
     if (json && !yyjson_is_arr(yyjson_doc_get_root(d))) { j->err = yc_strdup(YC_T("core-agents-json-not-list")); goto out; }
     yyjson_mut_doc *md = yyjson_mut_doc_new(NULL);
@@ -112,22 +81,18 @@ static void account_work(void *u) {
         if (e) yyjson_mut_arr_append(arr, e);
     }
     if (j->add) {
-        int me = mkdirs(j->home);
-        if (me) {
-            j->err = me == UV_ENOTDIR ? yc_t("core-account-folder-file", j->home, NULL) : yc_t("core-mkdir-failed", j->home, uv_strerror(me));
+        int me = 0;
+        if (!yc_fs_mkdirs(j->home, YC_FS_PRIVATE, &me)) {
+            j->err = me == UV_ENOTDIR ? yc_t("core-account-folder-file", j->home, NULL) : yc_t("core-mkdir-failed", j->home, yc_fs_err_text(me));
             yyjson_mut_doc_free(md);
             goto out;
         }
         if (j->link_to) {   /* its sessions in the default folder: switching accounts keeps the session */
             char *mine = yc_printf("%s/%s", j->home, j->link_name);
-            uv_fs_t req;
-            bool there = uv_fs_lstat(NULL, &req, mine, NULL) == 0;
-            uv_fs_req_cleanup(&req);
-            if (!there) {
-                int r = mkdirs(j->link_to);
-                if (!r) r = uv_fs_symlink(NULL, &req, j->link_to, mine, UV_FS_SYMLINK_DIR | UV_FS_SYMLINK_JUNCTION, NULL);
-                uv_fs_req_cleanup(&req);
-                if (r) j->warn = yc_t("core-account-link-failed", j->link_to, uv_strerror(r));   /* added all the same */
+            if (yc_fs_kind_of(mine, false) == YC_FS_NONE) {
+                int r = 0;
+                if (!yc_fs_mkdirs(j->link_to, YC_FS_PRIVATE, &r) || !yc_fs_link_dir(j->link_to, mine, &r))
+                    j->warn = yc_t("core-account-link-failed", j->link_to, yc_fs_err_text(r));   /* added all the same */
             }
             free(mine);
         }
@@ -141,22 +106,8 @@ static void account_work(void *u) {
     yyjson_mut_doc_set_root(md, arr);
     char *out = yyjson_mut_write(md, YYJSON_WRITE_PRETTY, NULL);
     yyjson_mut_doc_free(md);
-    char *tmp = yc_printf("%s.tmp", j->path);
-    uv_fs_t req;   /* only its owner reads it: it holds keys */
-    int fd = uv_fs_open(NULL, &req, tmp, UV_FS_O_WRONLY | UV_FS_O_CREAT | UV_FS_O_TRUNC, 0600, NULL);
-    uv_fs_req_cleanup(&req);
-    bool ok = fd >= 0 && out;
-    if (fd >= 0) {
-        size_t on = out ? strlen(out) : 0;
-        uv_buf_t buf = uv_buf_init(out ? out : "", (unsigned)on);
-        ok = ok && uv_fs_write(NULL, &req, fd, &buf, 1, -1, NULL) == (int)on;
-        uv_fs_req_cleanup(&req);
-        uv_fs_close(NULL, &req, fd, NULL);
-        uv_fs_req_cleanup(&req);
-    }
-    if (ok && uv_fs_rename(NULL, &req, tmp, j->path, NULL) == 0) uv_fs_req_cleanup(&req);
-    else { remove(tmp); j->err = yc_t("core-write-failed", j->path, NULL); }
-    free(tmp);
+    int we = UV_ENOMEM;   /* only its owner reads it: it holds keys */
+    if (!out || !yc_fs_write_atomic(j->path, out, strlen(out), YC_FS_FILE_PRIVATE, &we)) j->err = yc_t("core-write-failed-why", j->path, yc_fs_err_text(we));
     free(out);
 out:
     yyjson_doc_free(d);
@@ -192,8 +143,8 @@ void yc_agent_account(bool add, const char *base, const char *name, const char *
             if (!yc_agent_find(id)) j->id = id; else free(id);
         }
         if (!j->id) { free(j->path); free(j); return; }
-        j->home = expand(home);
-        if (!j->home || !yc_path_absolute(j->home)) {   /* a relative one would be the core's working folder's */
+        j->home = yc_path_from_user(home, NULL);
+        if (!j->home) {   /* a relative one would be the core's working folder's */
             char *e = yc_t("core-account-folder-relative", home, NULL);
             yc_toast(e, 2);
             free(e); free(j->home); free(j->id); free(j->path); free(j);

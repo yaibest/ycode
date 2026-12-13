@@ -123,7 +123,7 @@ static void exclude_worktrees(const char *repo) {
     if (!yc_path_absolute(dir)) { char *a = yc_printf("%s/%s", repo, dir); free(dir); dir = a; }   /* (relative to repo) */
     char *info = yc_printf("%s/info", dir), *path = yc_printf("%s/info/exclude", dir);
     size_t n = 0;
-    char *text = yc_read_file(path, EXCLUDE_MAX, &n);
+    char *text = yc_fs_read(path, EXCLUDE_MAX, &n);
     bool have = false;
     for (char *l = text; l && *l; ) {
         size_t len = strcspn(l, "\r\n");
@@ -131,11 +131,11 @@ static void exclude_worktrees(const char *repo) {
         l += len;
         while (*l == '\r' || *l == '\n') l++;
     }
-    if (!have && (text || !yc_file_exists(path))) {   /* (unreadable or too large: left alone) */
-        yc_mkdirs(info);
+    if (!have && (text || !yc_fs_exists(path))) {   /* (unreadable or too large: left alone) */
+        yc_fs_mkdirs(info, YC_FS_SHARED, NULL);
         bool nl = n && text[n - 1] != '\n';
         char *out = yc_printf("%.*s%s# ycode's worktrees\n" YC_WORKTREES_SUBDIR "/\n", (int)n, text ? text : "", nl ? "\n" : "");
-        yc_write_atomic(path, out, strlen(out));
+        yc_fs_write_atomic(path, out, strlen(out), YC_FS_FILE_SHARED, NULL);
         free(out);
     }
     free(text);
@@ -185,7 +185,7 @@ static bool lsize(const char *path, unsigned long long *size) {   /* there (a li
 static void copy_included(wt_job *j, const char *src) {
     char *inc_path = yc_printf("%s/.worktreeinclude", src);
     size_t tn = 0;
-    char *text = yc_read_file(inc_path, YC_IGNORE_TEXT_MAX, &tn);   /* larger: as if none (the defaults) */
+    char *text = yc_fs_read(inc_path, YC_IGNORE_TEXT_MAX, &tn);   /* larger: as if none (the defaults) */
     free(inc_path);
     int copied = 0, skipped = 0, failed = 0;
     unsigned long long bytes = 0;
@@ -215,7 +215,7 @@ static void copy_included(wt_job *j, const char *src) {
             else {
                 char *dir = yc_strdup(to);
                 char *slash = strrchr(dir, '/');
-                if (slash) { *slash = 0; yc_mkdirs(dir); }
+                if (slash) { *slash = 0; yc_fs_mkdirs(dir, YC_FS_SHARED, NULL); }
                 free(dir);
                 bool cloned;
                 if (yc_copy_file(from, to, &cloned) == 0) { copied++; bytes += size; }
@@ -266,7 +266,7 @@ static void create_work(void *u) {
         if (j->err) return;
     }
     char *parent = yc_worktree_parent(j->repo);
-    yc_mkdirs(parent);
+    yc_fs_mkdirs(parent, YC_FS_SHARED, NULL);
     free(parent);
     char *root = yc_worktrees_dir();
     if (!root) exclude_worktrees(j->repo);   /* (the default: inside the project) */
@@ -350,7 +350,7 @@ static void start(yc_thread *t, yc_project *p, const char *opts, const char *mes
     if (j->carry) {
         j->carry_ref = yc_printf("refs/ycode/%s/carry/t%lld", yc_install_id(), (long long)t->id);
         char *dir = yc_printf("%s/checkpoint-index", CORE.data_dir);
-        yc_mkdirs(dir);
+        yc_fs_mkdirs(dir, YC_FS_SHARED, NULL);
         j->carry_index = yc_printf("%s/carry-%lld.index", dir, (long long)t->id);
         free(dir);
     }
@@ -536,7 +536,7 @@ void yc_wt_back(yc_thread *t, int what, bool with_changes) {
     yc_wt_row_free(&r);
     j->snap_ref = yc_printf("refs/ycode/%s/apply/t%lld", yc_install_id(), (long long)t->id);
     char *dir = yc_printf("%s/checkpoint-index", CORE.data_dir);
-    yc_mkdirs(dir);
+    yc_fs_mkdirs(dir, YC_FS_SHARED, NULL);
     j->snap_index = yc_printf("%s/apply-%lld.index", dir, (long long)t->id);
     free(dir);
     t->wt_busy = true;
@@ -689,7 +689,7 @@ static void del_free(del_job *j) {
     free(j);
 }
 
-static bool dir_exists(const char *path) { return yc_file_exists(path); }
+static bool dir_exists(const char *path) { return yc_fs_exists(path); }
 
 static void del_work(void *u) {
     del_job *j = u;
@@ -701,7 +701,7 @@ static void del_work(void *u) {
         {
             char *idx = yc_printf("%s/trash-%lld.index", CORE.data_dir, (long long)j->wt);
             char *e = yc_git_checkpoint(j->path, j->trash, idx, false);
-            remove(idx);
+            yc_fs_remove(idx, NULL);
             free(idx);
             if (e) { j->ok = false; j->err = e; }   /* not deleted without its snapshot */
         }
@@ -709,7 +709,7 @@ static void del_work(void *u) {
     case DEL_REMOVE: {
         char *rm[] = { "git", "worktree", "remove", "--force", j->path, NULL };
         yc_run_merged(j->repo, rm, &out, 64u << 10);
-        yc_rmdir_empty(j->path);
+        if (yc_fs_kind_of(j->path, false) == YC_FS_DIR) yc_fs_remove(j->path, NULL);   /* (empty only: a folder with files stays) */
         if (dir_exists(j->path)) {   /* something git does not own is left in it: stop here and say so */
             j->ok = false;
             j->err = out && *out ? yc_strdup(out) : yc_strdup(YC_T("core-worktree-left"));
@@ -956,7 +956,7 @@ static void re_work(void *u) {
     free(ref);
     char *parent = yc_strdup(j->path);
     char *slash = strrchr(parent, '/');
-    if (slash) { *slash = 0; yc_mkdirs(parent); }
+    if (slash) { *slash = 0; yc_fs_mkdirs(parent, YC_FS_SHARED, NULL); }
     free(parent);
     int rc;
     if (have) {   /* its branch is there: checked out again */
@@ -1027,7 +1027,7 @@ typedef struct { int n; int64_t thread[WT_CHECK_MAX]; char *path[WT_CHECK_MAX]; 
 
 static void check_work(void *u) {
     check_job *j = u;
-    for (int i = 0; i < j->n; i++) j->gone[i] = !yc_file_exists(j->path[i]);
+    for (int i = 0; i < j->n; i++) j->gone[i] = !yc_fs_exists(j->path[i]);
 }
 
 static void check_after(void *u, bool ran) {
@@ -1103,7 +1103,7 @@ static void restore_work(void *u) {
     restore_job *j = u;
     char *parent = yc_strdup(j->path);
     char *slash = strrchr(parent, '/');
-    if (slash) { *slash = 0; yc_mkdirs(parent); }
+    if (slash) { *slash = 0; yc_fs_mkdirs(parent, YC_FS_SHARED, NULL); }
     free(parent);
     char *out = NULL;
     char *prune[] = { "git", "worktree", "prune", NULL };

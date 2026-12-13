@@ -13,6 +13,7 @@
 #include "os/env.h"
 #include "base/httphead.h"
 #include "base/util.h"
+#include "os/fs.h"
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -61,7 +62,7 @@ static const char *curl_path(void) {
 #elif defined(_WIN32)
     const char *root = getenv("SystemRoot");
     char *sys = yc_printf("%s\\System32\\curl.exe", root && *root ? root : "C:\\Windows");
-    if (yc_file_exists(sys)) path = sys;
+    if (yc_fs_exists(sys)) path = sys;
     else {
         free(sys);
         path = yc_env_ready() ? yc_env_which("curl") : NULL;
@@ -69,7 +70,7 @@ static const char *curl_path(void) {
     }
 #else
     path = yc_env_ready() ? yc_env_which("curl") : NULL;
-    if (!path && yc_file_exists("/usr/bin/curl")) path = yc_strdup("/usr/bin/curl");
+    if (!path && yc_fs_exists("/usr/bin/curl")) path = yc_strdup("/usr/bin/curl");
 #endif
     if (!path) { tried = yc_env_ready(); return "curl"; }   /* (the environment not there yet: looked up again later) */
     return path;

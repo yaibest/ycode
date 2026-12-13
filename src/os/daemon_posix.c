@@ -5,6 +5,7 @@
 #endif
 #include "os/daemon.h"
 #include "base/util.h"
+#include "os/fs.h"
 #include <uv.h>
 #include <errno.h>
 #include <stdbool.h>
@@ -103,7 +104,7 @@ char *yc_core_endpoint(const char *data_dir) {
     free(p);
     const char *tmp = getenv("TMPDIR");
     char *dir = yc_printf("%s/ycode-%d", tmp && *tmp ? tmp : "/tmp", (int)getuid());
-    mkdir(dir, 0700);
+    yc_fs_mkdir(dir, YC_FS_PRIVATE, NULL);   /* (there already: fine) */
     p = yc_printf("%s/%016llx.sock", dir, (unsigned long long)fnv(data_dir));
     if (strlen(p) >= 100) { free(p); p = yc_printf("/tmp/ycode-%d-%016llx.sock", (int)getuid(), (unsigned long long)fnv(data_dir)); }
     free(dir);

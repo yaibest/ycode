@@ -310,8 +310,8 @@ char *yc_res_shells(const char *root, yc_rkey key, const char *extra, size_t *n,
 static char *chosen_shell(void) {
     char want[1024];
     if (!yc_setting_str("terminal.shell", want, sizeof want)) return NULL;
-    const char *home = yc_home_dir();
-    char *full = want[0] == '~' && (want[1] == '/' || want[1] == '\\' || !want[1]) && home ? yc_printf("%s%s", home, want + 1) : yc_strdup(want);
+    char *full = yc_path_expand(want);   /* (a name stays a name: looked up on the PATH) */
+    if (!full) full = yc_strdup(want);
     char *found = yc_env_which(full);   /* a path: as it is when it exists; a name: on the PATH */
     if (!found) {
         char *msg = yc_t("core-shell-missing", want, NULL);
@@ -445,15 +445,12 @@ typedef struct { int64_t thread; char *root; } edit_job;
 static void edit_work(void *u) {   /* .ycode/run.json: written from the template when there is none */
     edit_job *j = u;
     char *path = yc_printf("%s/.ycode/run.json", j->root);
-    FILE *f = fopen(path, "rb");
-    if (f) fclose(f);
-    else {
+    if (!yc_fs_exists(path)) {
         char *dir = yc_printf("%s/.ycode", j->root);
-        yc_mkdirs(dir);
+        yc_fs_mkdirs(dir, YC_FS_SHARED, NULL);
         free(dir);
         char *text = yc_run_template(j->root);
-        f = fopen(path, "wb");
-        if (f) { fwrite(text, 1, strlen(text), f); fclose(f); }
+        yc_fs_write_atomic(path, text, strlen(text), YC_FS_FILE_SHARED, NULL);
         free(text);
     }
     free(path);

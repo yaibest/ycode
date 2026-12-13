@@ -119,6 +119,7 @@
 #include "proto/msg.h"
 #include "proto/items.h"   /* yc_review */
 #include "base/util.h"
+#include "os/fs.h"   /* files written, folders made, removed (docs/design/os/fs.md) */
 #include "core/agent/modelmeta.h"   /* models.dev's table (modelmeta.c, modelmeta_state.c) */
 #include <stdbool.h>
 #include <stdint.h>

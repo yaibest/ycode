@@ -178,21 +178,14 @@ char *yc_mcp_claude_config(int64_t thread) {
     const char *tok = port ? yc_mcp_token(thread) : NULL;
     if (!tok || !CORE.data_dir) return NULL;
     char *dir = yc_printf("%s/mcp", CORE.data_dir);
-    yc_mkdirs(dir);
-    char *path = yc_printf("%s/thread-%lld.json", dir, (long long)thread), *tmp = yc_printf("%s.tmp", path);
+    yc_fs_mkdirs(dir, YC_FS_PRIVATE, NULL);
+    char *path = yc_printf("%s/thread-%lld.json", dir, (long long)thread);
     free(dir);
-    FILE *f = fopen(tmp, "wb");
-    bool ok = f != NULL;
-    if (f) {
-#ifndef _WIN32
-        chmod(tmp, 0600);
-#endif
-        ok = fprintf(f, "{\"mcpServers\":{\"ycode\":{\"type\":\"http\",\"url\":\"http://127.0.0.1:%d/mcp\",\"headers\":{\"Authorization\":\"Bearer %s\"}}}}\n",
-                     port, tok) > 0;
-        ok = fclose(f) == 0 && ok;
-    }
-    if (!ok || !yc_rename(tmp, path)) { remove(tmp); free(tmp); free(path); return NULL; }
-    free(tmp);
+    char *text = yc_printf("{\"mcpServers\":{\"ycode\":{\"type\":\"http\",\"url\":\"http://127.0.0.1:%d/mcp\",\"headers\":{\"Authorization\":\"Bearer %s\"}}}}\n",
+                           port, tok);
+    bool ok = yc_fs_write_atomic(path, text, strlen(text), YC_FS_FILE_PRIVATE, NULL);
+    free(text);
+    if (!ok) { free(path); return NULL; }
     return path;
 }
 
@@ -1192,7 +1185,7 @@ void yc_mcp_stop(void) {
         uv_fs_t req;
         if (uv_fs_scandir(NULL, &req, dir, 0, NULL) >= 0) {
             uv_dirent_t e;
-            while (uv_fs_scandir_next(&req, &e) != UV_EOF) { char *p = yc_printf("%s/%s", dir, e.name); remove(p); free(p); }
+            while (uv_fs_scandir_next(&req, &e) != UV_EOF) { char *p = yc_printf("%s/%s", dir, e.name); yc_fs_remove(p, NULL); free(p); }
         }
         uv_fs_req_cleanup(&req);
         free(dir);

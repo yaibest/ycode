@@ -52,12 +52,28 @@ static char *folder_path(const char *path) {
     return p;
 }
 
+/* os/fs.h: the temporary files of writes the last run died in the middle of, in the data folder and the folders ycode
+ * writes its own files to (not the projects': who saves there sweeps there) */
+static void temps_work(void *u) {
+    static const char *const SUB[] = { "", "/run", "/mcp", "/backups", "/attachments", "/roles", "/themes", "/syntaxes", "/update" };
+    const char *dd = u;
+    int n = 0;
+    for (size_t i = 0; dd && i < sizeof SUB / sizeof SUB[0]; i++) {
+        char *d = yc_printf("%s%s", dd, SUB[i]);
+        n += yc_fs_sweep_temps(d);
+        free(d);
+    }
+    if (n) fprintf(stderr, "ycode: %d temporary files of an earlier run removed\n", n);
+}
+
+static void temps_done(void *u, bool ran) { (void)ran; free(u); }
+
 /* F9: a conversation as Markdown, written on the pool (a temporary file renamed over it) */
 typedef struct { char *path, *text, *err; } export_job;
 
 static void export_work(void *u) {
     export_job *j = u;
-    if (!yc_write_atomic(j->path, j->text, strlen(j->text))) j->err = yc_t("core-write-failed", j->path, NULL);
+    if (!yc_fs_write_atomic(j->path, j->text, strlen(j->text), YC_FS_FILE_SHARED, NULL)) j->err = yc_t("core-write-failed", j->path, NULL);
 }
 
 static void export_after(void *u, bool ran) {
@@ -95,9 +111,19 @@ static yc_project *take_back_project(const char *path, const char *name) {
     return p;
 }
 
+/* a folder given for a project: absolute, "~" expanded (yc_path_from_user); NULL told */
+static char *project_folder(const char *raw) {
+    char *full = yc_path_from_user(raw, NULL);
+    if (!full) { char *e = yc_t("core-path-not-full", raw, NULL); yc_toast(e, 2); free(e); return NULL; }
+    char *path = folder_path(full);
+    free(full);
+    return path;
+}
+
 yc_project *yc_add_project_named(const char *raw, const char *name) {
     if (!raw || !*raw) return NULL;
-    char *path = folder_path(raw);
+    char *path = project_folder(raw);
+    if (!path) return NULL;
     for (yc_project *p = CORE.projects; p; p = p->next)
         if (!strcmp(p->path, path)) { yc_toast(YC_T("core-already-project"), 0); free(path); return NULL; }
     yc_project *back = take_back_project(path, name);
@@ -126,7 +152,8 @@ void yc_project_rename(int64_t id, const char *name) {   /* J7: a bot's home, na
 void yc_project_move(int64_t id, const char *raw) {
     yc_project *p = yc_project_get(id);
     if (!p || !raw || !*raw) return;
-    char *path = folder_path(raw);
+    char *path = project_folder(raw);
+    if (!path) return;
     if ((!p->path || strcmp(p->path, path)) && yc_store_move_project(id, path)) {   /* (a project on that folder already: left as it was) */
         yc_replace(&p->path, path);
         yc_emit_project(p);
@@ -174,7 +201,7 @@ const char *yc_install_id(void) {
     if (id[0]) return id;
     char *path = yc_printf("%s/install-id", CORE.data_dir);
     size_t n = 0;
-    char *have = yc_read_file(path, 64, &n);
+    char *have = yc_fs_read(path, 64, &n);
     if (have && n >= 8) { memcpy(id, have, 8); id[8] = 0; }
     free(have);
     bool ok = strlen(id) == 8;
@@ -183,8 +210,7 @@ const char *yc_install_id(void) {
         unsigned char r[4];
         if (uv_random(NULL, NULL, r, sizeof r, 0, NULL) != 0) { uint64_t x = (uint64_t)(yc_now() * 1e6); memcpy(r, &x, 4); }
         yc_snprintf(id, sizeof id, "%02x%02x%02x%02x", r[0], r[1], r[2], r[3]);
-        FILE *f = fopen(path, "wb");
-        if (f) { fputs(id, f); fclose(f); }
+        yc_fs_write_atomic(path, id, strlen(id), YC_FS_FILE_PRIVATE, NULL);
     }
     free(path);
     return id;
@@ -2195,20 +2221,7 @@ static bool needs_env(int kind) {
 
 /* a file only its owner reads, written beside and renamed (the token, the pid) */
 static bool write_private(const char *path, const char *text) {
-    char *tmp = yc_printf("%s.tmp", path);
-    FILE *f = fopen(tmp, "wb");
-    bool ok = f != NULL;
-    if (f) {
-#ifndef _WIN32
-        chmod(tmp, 0600);
-#endif
-        ok = fputs(text, f) >= 0;
-        ok = fclose(f) == 0 && ok;
-    }
-    ok = ok && yc_rename(tmp, path);
-    if (!ok) remove(tmp);
-    free(tmp);
-    return ok;
+    return yc_fs_write_atomic(path, text, strlen(text), YC_FS_FILE_PRIVATE, NULL);
 }
 
 /* a command, from the in-process queue or a client's connection (clients.c): handled, or kept for the environment */
@@ -2585,7 +2598,7 @@ static void core_main(void *arg) {
     yc_run_forbid_here();   /* the loop never waits on a command: they go on the pool (a debug build asserts) */
     yc_env_prepare();
     CORE.data_dir = yc_data_dir();
-    yc_mkdirs(CORE.data_dir);
+    yc_fs_mkdirs(CORE.data_dir, YC_FS_SHARED, NULL);
     /* V11: the environment of the last run first (no wait of 1-5 s for the shell), the shell asked as always meanwhile */
     ENV.cache = yc_printf("%s/env.cache", CORE.data_dir);
     ENV.cached = !getenv("YCODE_NO_ENV_CACHE") && yc_env_load_cache(ENV.cache);
@@ -2621,6 +2634,7 @@ static void core_main(void *arg) {
     for (yc_thread *t = CORE.threads; t; t = t->next) if (!t->parent) yc_prune_children(t->id);
     yc_attach_sweep();
     yc_provider_sweep();
+    yc_sched(&(yc_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_BACKGROUND, .key = "fs-temps" }, temps_work, temps_done, yc_strdup(CORE.data_dir));
     yc_update_start();   /* the in-app update: its first check a minute from now */
     yc_meta_start();   /* models.dev's table from the cache (and a fetch when there is none or it is a week old) */
     yc_usage_start();  /* batch 13: the usage statistics' index, a first look a little later */
@@ -2740,7 +2754,7 @@ const yc_link_impl YC_LINK_INPROC = { inproc_start, NULL, inproc_stop, inproc_se
  * core as in process. 0 ready; else the exit status. with_inproc: the tray is a client in process too (batch 11). */
 static int serve_prepare(bool with_inproc) {
     char *dir = yc_data_dir(), *run = yc_printf("%s/run", dir);
-    yc_mkdirs(run);
+    yc_fs_mkdirs(run, YC_FS_SHARED, NULL);
     char *lock = yc_printf("%s/core.lock", run);
     if (!yc_lock_take(lock)) { fprintf(stderr, "ycode core: another core has %s\n", dir); return 3; }
     unsigned char r[32];

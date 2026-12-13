@@ -9,6 +9,7 @@
 #include "os/pty.h"
 #include "os/env.h"
 #include "base/util.h"
+#include "os/fs.h"
 #include "os/win32.h"
 #include <stdbool.h>
 #include <stdio.h>
@@ -206,7 +207,7 @@ static bool listed(char **v, int n, const char *path) {
 }
 
 static void add_shell(char **v, int *n, char *path) {   /* takes path */
-    if (path && *n < YC_PTY_SHELLS && !listed(v, *n, path) && yc_file_exists(path)) v[(*n)++] = path;
+    if (path && *n < YC_PTY_SHELLS && !listed(v, *n, path) && yc_fs_exists(path)) v[(*n)++] = path;
     else free(path);
 }
 

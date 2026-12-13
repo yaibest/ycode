@@ -278,19 +278,8 @@ typedef struct { char *path, *text; size_t n; bool write; } secrets_job;
 
 static void secrets_work(void *u) {
     secrets_job *j = u;
-    if (!j->write) { j->text = yc_read_file(j->path, 1 << 20, &j->n); return; }
-    char *tmp = yc_printf("%s.tmp", j->path);
-    FILE *f = fopen(tmp, "wb");
-    bool ok = f != NULL;
-    if (f) {
-#ifndef _WIN32
-        chmod(tmp, 0600);
-#endif
-        ok = fwrite(j->text, 1, j->n, f) == j->n;
-        ok = fclose(f) == 0 && ok;
-    }
-    if (!ok || !yc_rename(tmp, j->path)) remove(tmp);
-    free(tmp);
+    if (!j->write) { j->text = yc_fs_read(j->path, 1 << 20, &j->n); return; }
+    yc_fs_write_atomic(j->path, j->text, j->n, YC_FS_FILE_PRIVATE, NULL);   /* secrets: only its owner, from the start */
 }
 
 static void secrets_after(void *u, bool ran) {

@@ -5,6 +5,7 @@
  * index makes. The user's own index is not touched. */
 #include "unit.h"
 #include "base/util.h"
+#include "os/fs.h"
 #include "core/git/gitops.h"
 #include "os/proc.h"
 #include "os/env.h"
@@ -94,7 +95,7 @@ void test_checkpoint(void) {
         free(err);
     }
     CHECK(yc_git_checkpoint_rebuilds() == before);   /* the kept index went on: none made again */
-    CHECK(yc_file_exists(idx));
+    CHECK(yc_fs_exists(idx));
     /* the last checkpoint's tree: what a fresh index of the working tree makes */
     char *tree = line(repo, "git rev-parse 'refs/ycode-test/cp/3^{tree}'");
     char *fresh = line(repo, "cp .git/index ../fresh.index && GIT_INDEX_FILE=../fresh.index git add -A -- . && GIT_INDEX_FILE=../fresh.index git write-tree");

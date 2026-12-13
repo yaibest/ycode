@@ -1,17 +1,10 @@
 #include "base/util.h"
-#include <errno.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
-#include <sys/stat.h>
 #include <uv.h>
-#ifdef _WIN32
-#include <direct.h>
-#else
-#include <unistd.h>   /* rmdir */
-#endif
 
 char *yc_strdup(const char *s) { return s ? yc_strndup(s, strlen(s)) : NULL; }
 
@@ -111,50 +104,6 @@ const char *yc_basename(const char *path) {
     return b;
 }
 
-bool yc_file_exists(const char *path) {
-    struct stat st;
-    return stat(path, &st) == 0;
-}
-
-char *yc_read_file(const char *path, size_t max, size_t *len) {
-    FILE *f = fopen(path, "rb");
-    if (!f) return NULL;
-    yc_buf b = {0};
-    char chunk[16384];
-    size_t n;
-    while ((n = fread(chunk, 1, sizeof chunk, f)) > 0) {
-        yc_buf_append(&b, chunk, n);
-        if (b.len > max) { fclose(f); yc_buf_free(&b); return NULL; }
-    }
-    fclose(f);
-    if (len) *len = b.len;
-    return yc_buf_take(&b);
-}
-
-bool yc_mkdirs(const char *path) {
-    char tmp[4096];
-    yc_snprintf(tmp, sizeof tmp, "%s", path);
-    for (char *p = tmp + 1; *p; p++) {
-        if (*p == '/' || *p == '\\') {
-            char c = *p; *p = 0;
-#ifdef _WIN32
-            _mkdir(tmp);
-#else
-            mkdir(tmp, 0755);
-#endif
-            *p = c;
-        }
-    }
-#ifdef _WIN32
-    return _mkdir(tmp) == 0 || errno == EEXIST;
-#else
-    return mkdir(tmp, 0755) == 0 || errno == EEXIST;
-#endif
-}
-
-/* A6: written whole or not at all. A link is followed (the file it names changes, the link stays); the temporary
- * file is beside the real one (a rename never crosses a disk), synced before it takes the file's place, with the
- * file's permission bits (0644 for a new one) */
 bool yc_path_absolute(const char *p) {
     if (!p || !*p) return false;
     if (p[0] == '/' || p[0] == '\\') return true;
@@ -228,49 +177,6 @@ char *yc_file_url(const char *path) {
     return u;
 }
 
-bool yc_rename(const char *from, const char *to) {   /* libuv's: MoveFileExW(MOVEFILE_REPLACE_EXISTING) on Windows */
-    uv_fs_t req;
-    bool ok = uv_fs_rename(NULL, &req, from, to, NULL) == 0;
-    uv_fs_req_cleanup(&req);
-    return ok;
-}
-
-bool yc_write_atomic(const char *path, const char *data, size_t n) {
-    uv_fs_t req;
-    char *real = NULL;
-    if (uv_fs_realpath(NULL, &req, path, NULL) == 0 && req.ptr) real = yc_strdup(req.ptr);
-    uv_fs_req_cleanup(&req);
-    const char *target = real ? real : path;   /* not there yet: as named */
-    int mode = 0644;
-    if (uv_fs_stat(NULL, &req, target, NULL) == 0) mode = (int)(req.statbuf.st_mode & 07777);
-    uv_fs_req_cleanup(&req);
-    unsigned char r[4] = { 0 };
-    uv_random(NULL, NULL, r, sizeof r, 0, NULL);
-    char *tmp = yc_printf("%s.ycode-%02x%02x%02x%02x", target, r[0], r[1], r[2], r[3]);
-    bool ok = false;
-    int fd = uv_fs_open(NULL, &req, tmp, UV_FS_O_WRONLY | UV_FS_O_CREAT | UV_FS_O_EXCL, 0600, NULL);
-    uv_fs_req_cleanup(&req);
-    if (fd >= 0) {
-        ok = true;
-        for (size_t at = 0; ok && at < n;) {
-            size_t chunk = n - at > (1u << 30) ? (1u << 30) : n - at;
-            uv_buf_t b = uv_buf_init((char *)data + at, (unsigned)chunk);
-            int w = uv_fs_write(NULL, &req, fd, &b, 1, -1, NULL);
-            uv_fs_req_cleanup(&req);
-            if (w <= 0) ok = false; else at += (size_t)w;
-        }
-        if (ok) { ok = uv_fs_fsync(NULL, &req, fd, NULL) == 0; uv_fs_req_cleanup(&req); }
-        if (uv_fs_close(NULL, &req, fd, NULL) != 0) ok = false;
-        uv_fs_req_cleanup(&req);
-        if (ok) { uv_fs_chmod(NULL, &req, tmp, mode, NULL); uv_fs_req_cleanup(&req); }
-        if (ok) { ok = uv_fs_rename(NULL, &req, tmp, target, NULL) == 0; uv_fs_req_cleanup(&req); }
-        if (!ok) { uv_fs_unlink(NULL, &req, tmp, NULL); uv_fs_req_cleanup(&req); }
-    }
-    free(tmp);
-    free(real);
-    return ok;
-}
-
 char *yc_expand_vars(const char *raw, const char *(*get)(const char *name, void *u), void *u, char **missing) {
     if (missing) *missing = NULL;
     yc_buf b = { 0 };
@@ -286,14 +192,6 @@ char *yc_expand_vars(const char *raw, const char *(*get)(const char *name, void 
         s = close + 1;
     }
     return b.len ? yc_buf_take(&b) : yc_strdup("");
-}
-
-bool yc_rmdir_empty(const char *path) {
-#ifdef _WIN32
-    return _rmdir(path) == 0;
-#else
-    return rmdir(path) == 0;
-#endif
 }
 
 /* Worktrees go in the project: <project>/.worktrees/t<thread> (2026-12-03: one place per project, deleted with it,
@@ -368,6 +266,43 @@ char *yc_path_expand(const char *p) {
     if (p[0] != '~' || (p[1] && p[1] != '/' && p[1] != '\\')) return yc_strdup(p);
     const char *home = yc_home_dir();
     return home ? yc_printf("%s%s", home, p + 1) : NULL;
+}
+
+char *yc_path_from_user(const char *raw, int *why) {
+    if (why) *why = YC_PATH_OK;
+    const char *a = raw ? raw : "", *e = a + strlen(a);
+    while (a < e && (*a == ' ' || *a == '\t' || *a == '\n' || *a == '\r')) a++;
+    while (e > a && (e[-1] == ' ' || e[-1] == '\t' || e[-1] == '\n' || e[-1] == '\r')) e--;
+    if (e - a >= 2 && ((*a == '"' && e[-1] == '"') || (*a == '\'' && e[-1] == '\''))) { a++; e--; }   /* (Windows' "Copy as path") */
+    if (a == e) { if (why) *why = YC_PATH_EMPTY; return NULL; }
+    char *t = yc_strndup(a, (size_t)(e - a));
+    char *x = yc_path_expand(t);
+    free(t);
+    if (!x) { if (why) *why = YC_PATH_NO_HOME; return NULL; }
+    yc_path_fwd(x);
+    if (!yc_path_absolute(x)) { if (why) *why = YC_PATH_RELATIVE; free(x); return NULL; }
+    return x;
+}
+
+bool yc_path_name_ok(const char *name, size_t n) {
+    if (!name || !n || n > 255) return false;
+    if ((n == 1 && name[0] == '.') || (n == 2 && name[0] == '.' && name[1] == '.')) return false;
+    for (size_t i = 0; i < n; i++) {
+        unsigned char c = (unsigned char)name[i];
+        if (c < 0x20 || c == 0x7f || strchr("<>:\"/\\|?*", c)) return false;
+    }
+    if (name[n - 1] == ' ' || name[n - 1] == '.') return false;   /* Windows drops them: "a." is "a" */
+    size_t stem = 0;   /* the part before the first dot: CON, CON.txt, con.tar.gz are all the console */
+    while (stem < n && name[stem] != '.') stem++;
+    while (stem > 0 && name[stem - 1] == ' ') stem--;   /* ("CON .txt" too) */
+    static const char *const RESERVED[] = { "CON", "PRN", "AUX", "NUL" };
+    char up[5] = { 0 };
+    if (stem == 3 || stem == 4) {
+        for (size_t i = 0; i < stem; i++) up[i] = (char)(name[i] >= 'a' && name[i] <= 'z' ? name[i] - 32 : name[i]);
+        for (size_t i = 0; i < 4; i++) if (stem == 3 && !memcmp(up, RESERVED[i], 3)) return false;
+        if (stem == 4 && (!memcmp(up, "COM", 3) || !memcmp(up, "LPT", 3)) && up[3] >= '1' && up[3] <= '9') return false;
+    }
+    return true;
 }
 
 /* The data directory: ~/.ycode on every platform (2026-12-03, as other developer tools keep theirs) */

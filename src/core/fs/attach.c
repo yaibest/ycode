@@ -34,19 +34,7 @@ static void attach_work(void *u) {
     uv_fs_t req;
     if (uv_fs_stat(NULL, &req, j->path, NULL) == 0 && (size_t)req.statbuf.st_size == j->n) { uv_fs_req_cleanup(&req); j->ok = true; return; }
     uv_fs_req_cleanup(&req);
-    uv_fs_mkdir(NULL, &req, j->dir, 0700, NULL);
-    uv_fs_req_cleanup(&req);
-    char *tmp = yc_printf("%s.tmp", j->path);
-    FILE *f = fopen(tmp, "wb");
-    bool ok = f != NULL;
-    if (f) {
-        ok = fwrite(j->data, 1, j->n, f) == j->n;
-        ok = fclose(f) == 0 && ok;
-    }
-    if (ok && uv_fs_rename(NULL, &req, tmp, j->path, NULL) == 0) uv_fs_req_cleanup(&req);
-    else { remove(tmp); ok = false; }
-    free(tmp);
-    j->ok = ok;
+    j->ok = yc_fs_mkdirs(j->dir, YC_FS_PRIVATE, NULL) && yc_fs_write_atomic(j->path, j->data, j->n, YC_FS_FILE_PRIVATE, NULL);
 }
 
 /* on the loop: the path to the composer that asked */
@@ -98,7 +86,7 @@ static void sweep_work(void *u) {
         if (e.type != UV_DIRENT_FILE || len < 5 || (strcmp(e.name + len - 4, ".png") && strcmp(e.name + len - 4, ".tmp"))) continue;
         char *path = yc_printf("%s/%s", j->dir, e.name);
         uv_fs_t st;
-        if (uv_fs_stat(NULL, &st, path, NULL) == 0 && now - (time_t)st.statbuf.st_mtim.tv_sec > (time_t)YC_ATTACH_DAYS * 86400) remove(path);
+        if (uv_fs_stat(NULL, &st, path, NULL) == 0 && now - (time_t)st.statbuf.st_mtim.tv_sec > (time_t)YC_ATTACH_DAYS * 86400) yc_fs_remove(path, NULL);
         uv_fs_req_cleanup(&st);
         free(path);
     }
@@ -132,7 +120,7 @@ static void dec_release(void *u, uint8_t *p, size_t len) { (void)u; (void)len; f
 char *yc_attach_shrink(const char *path) {
     if (!CORE.data_dir || !path) return NULL;
     size_t n = 0;
-    char *data = yc_read_file(path, YC_IMAGE_MAX, &n);
+    char *data = yc_fs_read(path, YC_IMAGE_MAX, &n);
     if (!data) return NULL;
     uint32_t w = 0, h = 0;
     uint8_t *rgba = NULL;
@@ -151,7 +139,7 @@ char *yc_attach_shrink(const char *path) {
     free(rgba);
     if (!png) return NULL;
     char *dir = yc_printf("%s/attach", CORE.data_dir), *out = yc_printf("%s/shrunk-%016llx.png", dir, (unsigned long long)hash);
-    bool ok = yc_mkdirs(dir) && (yc_file_exists(out) || yc_write_atomic(out, (const char *)png, pn));
+    bool ok = yc_fs_mkdirs(dir, YC_FS_SHARED, NULL) && (yc_fs_exists(out) || yc_fs_write_atomic(out, (const char *)png, pn, YC_FS_FILE_SHARED, NULL));
     free(dir);
     free(png);
     if (!ok) { free(out); return NULL; }

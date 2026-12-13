@@ -109,9 +109,8 @@ static void apply_core_settings(void) {
     yc_net_set_proxy(px);
     char loc[1024];
     if (!yc_setting_str("worktree.location", loc, sizeof loc)) { yc_worktrees_dir_set(NULL); return; }
-    const char *home = yc_home_dir();
-    char *full = loc[0] == '~' && home ? yc_printf("%s%s", home, loc + 1) : yc_strdup(loc);
-    yc_worktrees_dir_set(yc_path_absolute(full) ? full : NULL);   /* (a relative one: the default) */
+    char *full = yc_path_from_user(loc, NULL);
+    yc_worktrees_dir_set(full);   /* (a relative one, "~name": the default) */
     free(full);
 }
 

@@ -5,6 +5,7 @@
  * file manager shows the folder that holds it (xdg-open). */
 #include "os/trash.h"
 #include "base/util.h"
+#include "os/fs.h"
 #include "os/proc.h"
 #include <errno.h>
 #include <fcntl.h>
@@ -15,12 +16,7 @@
 #include <time.h>
 #include <unistd.h>
 
-static void mkdirs(const char *path) {
-    char tmp[4096];
-    yc_snprintf(tmp, sizeof tmp, "%s", path);
-    for (char *p = tmp + 1; *p; p++) if (*p == '/') { *p = 0; mkdir(tmp, 0700); *p = '/'; }
-    mkdir(tmp, 0700);
-}
+static void mkdirs(const char *path) { yc_fs_mkdirs(path, YC_FS_PRIVATE, NULL); }
 
 int yc_trash(const char *path, char *err, size_t cap) {
     int tr;

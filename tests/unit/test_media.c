@@ -2,6 +2,7 @@
  * (base/util.c yc_path_resolve). */
 #include "unit.h"
 #include "base/util.h"
+#include "os/fs.h"
 #include "media/image.h"
 #include <stdlib.h>
 #include <string.h>
@@ -32,7 +33,7 @@ void test_media(void) {
     }
     char *path = yc_printf("%s/tests/unit/data/images/t.png", YCODE_SOURCE_DIR);
     size_t n = 0;
-    char *png = yc_read_file(path, 1 << 20, &n);
+    char *png = yc_fs_read(path, 1 << 20, &n);
     free(path);
     CHECK(png && yc_image_known((const uint8_t *)png, n));
     uint32_t w = 0, h = 0;
@@ -45,7 +46,7 @@ void test_media(void) {
     CHECK(!yc_decode_image((const uint8_t *)png, n / 2, &a, &w, &h, &px, &len) && !px);   /* cut in half: refused, nothing left over */
     free(png);
     path = yc_printf("%s/tests/unit/data/images/r16.jpg", YCODE_SOURCE_DIR);
-    char *jpg = yc_read_file(path, 1 << 20, &n);
+    char *jpg = yc_fs_read(path, 1 << 20, &n);
     free(path);
     px = NULL;
     CHECK(jpg && yc_decode_image((const uint8_t *)jpg, n, &a, &w, &h, &px, &len) && w == 16 && h == 16);

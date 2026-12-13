@@ -81,7 +81,7 @@ set(YC_DIAGRAM src/diagram/mindmap.c src/diagram/scene.c src/diagram/dparse.c sr
 set(YC_MEDIA src/media/image.c src/media/pngwrite.c)
 # os: all that differs per platform. The core's: commands, PTYs, the login shell's environment,
 # the trash. The UI's: waking its thread, the system's fonts, mapped files.
-set(YC_OS_CORE src/os/env.c src/os/proc.c src/os/trash_test.c src/os/http.c src/os/http_curl.c)   # (daemon_*.c: both the core and the UI's link use it; perms_*.c: the core's probes, the UI's signature)
+set(YC_OS_CORE src/os/fs.c src/os/env.c src/os/proc.c src/os/trash_test.c src/os/http.c src/os/http_curl.c)   # (daemon_*.c: both the core and the UI's link use it; perms_*.c: the core's probes, the UI's signature)
 set(YC_OS_UI src/os/sysfont_lang.c)
 if(WIN32)
     list(APPEND YC_OS_CORE src/os/win32.c src/os/http_win.c src/os/wss_win.c src/os/proc_win.c src/os/pty_win.c src/os/trash_win.c src/os/daemon_win.c src/os/selfupdate_win.c src/os/perms_other.c src/os/copy_win.c src/os/memzone.c src/os/memzone_win.c)
@@ -243,7 +243,7 @@ else()
     set(YC_UNIT_OS src/os/env.c src/os/proc.c src/os/proc_posix.c src/os/pty_posix.c src/core/sched.c src/os/memzone.c src/os/memzone_posix.c)
 endif()
 # the network layer (test_net.c): the ways, the host, SSE
-list(APPEND YC_UNIT_OS src/os/http.c src/os/http_curl.c src/core/net/net.c src/core/net/sse.c src/core/net/ws.c
+list(APPEND YC_UNIT_OS src/os/fs.c src/os/http.c src/os/http_curl.c src/core/net/net.c src/core/net/sse.c src/core/net/ws.c
      src/core/llm/llm.c src/core/llm/llm_codec.c src/core/llm/llm_chat.c src/core/llm/llm_messages.c src/core/llm/llm_quirks.c)
 if(APPLE)
     list(APPEND YC_UNIT_OS src/os/http_mac.m src/os/wss_mac.m)

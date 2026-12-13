@@ -33,7 +33,7 @@ static yc_roles *roles(void) {
 void yc_roles_load(void) {
     char *path = yc_printf("%s/roles.json", CORE.data_dir);
     size_t len = 0;
-    char *json = yc_read_file(path, YC_ROLE_BG_MAX * (YC_ROLES_MAX + 4), &len);   /* (at start, before the loop runs) */
+    char *json = yc_fs_read(path, YC_ROLE_BG_MAX * (YC_ROLES_MAX + 4), &len);   /* (at start, before the loop runs) */
     free(path);
     if (!json) return;   /* none yet */
     yc_roles *fresh = calloc(1, sizeof *fresh);
@@ -63,18 +63,7 @@ typedef struct { char *path, *text; size_t n; unsigned long no; bool ok; } save_
 
 static void save_work(void *u) {
     save_job *j = u;
-    char *tmp = yc_printf("%s.tmp", j->path);
-    FILE *f = fopen(tmp, "wb");
-    j->ok = f != NULL;
-    if (f) {
-#ifndef _WIN32
-        chmod(tmp, 0600);
-#endif
-        j->ok = fwrite(j->text, 1, j->n, f) == j->n;
-        j->ok = fclose(f) == 0 && j->ok;
-    }
-    if (!j->ok || !yc_rename(tmp, j->path)) { j->ok = false; remove(tmp); }
-    free(tmp);
+    j->ok = yc_fs_write_atomic(j->path, j->text, j->n, YC_FS_FILE_PRIVATE, NULL);
 }
 
 static void save_after(void *u, bool ran) {
@@ -184,22 +173,12 @@ char *yc_role_background_file(yc_thread *t) {
     char *text = CORE.data_dir ? yc_session_instructions(t) : NULL;
     if (!text) return NULL;
     char *dir = yc_printf("%s/run", CORE.data_dir);
-    yc_mkdirs(dir);
-    char *path = yc_printf("%s/role-%lld.md", dir, (long long)t->id), *tmp = yc_printf("%s.tmp", path);
+    yc_fs_mkdirs(dir, YC_FS_PRIVATE, NULL);
+    char *path = yc_printf("%s/role-%lld.md", dir, (long long)t->id);
     free(dir);
-    FILE *f = fopen(tmp, "wb");
-    bool ok = f != NULL;
-    if (f) {
-#ifndef _WIN32
-        chmod(tmp, 0600);
-#endif
-        size_t len = strlen(text);
-        ok = fwrite(text, 1, len, f) == len;
-        ok = fclose(f) == 0 && ok;
-    }
+    bool ok = yc_fs_write_atomic(path, text, strlen(text), YC_FS_FILE_PRIVATE, NULL);
     free(text);
-    if (!ok || !yc_rename(tmp, path)) { remove(tmp); free(tmp); free(path); return NULL; }
-    free(tmp);
+    if (!ok) { free(path); return NULL; }
     return path;
 }
 

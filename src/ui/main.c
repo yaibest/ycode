@@ -1,3 +1,4 @@
+#include "os/fs.h"
 #include "proto/link.h"
 #include "os/daemon.h"
 #include "os/selfupdate.h"
@@ -99,7 +100,7 @@ static void set_env(const char *name, const char *value) {
  * its own process; not for the self tests (two windows on one core: tests/run.sh), unless YCODE_SINGLE_INSTANCE. */
 static bool another_window(const char *arg) {
     char *dir = yc_data_dir(), *run = yc_printf("%s/run", dir), *lock = yc_printf("%s/window.lock", run);
-    yc_mkdirs(run);
+    yc_fs_mkdirs(run, YC_FS_SHARED, NULL);
     bool mine = yc_lock_take(lock);
     free(dir); free(run); free(lock);
     if (mine) return false;

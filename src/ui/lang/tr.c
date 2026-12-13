@@ -196,6 +196,13 @@ const char *yc_tr(int id) {
     return *slot;
 }
 
+static const char *arg_ref(const char *v, char *buf, size_t cap) {
+    if (v[0] != YC_T_REF[0]) return v;
+    int id = yc_tr_find(v + 1);
+    if (id < 0) return v + 1;   /* one this client does not know: its name */
+    return yc_tr_fmt(buf, cap, id, 0, NULL);
+}
+
 const char *yc_tr_core(const char *s, char *out, size_t cap) {
     if (!s || s[0] != '\x01') return s ? s : "";
     char name[96], a[512], b[512];
@@ -212,7 +219,9 @@ const char *yc_tr_core(const char *s, char *out, size_t cap) {
     }
     int id = yc_tr_find(name);
     if (id < 0) { yc_snprintf(out, cap, "%s", name); return out; }   /* an id this client does not know: its name, not nothing */
-    yc_targ args[2] = { TS("a", a), TS("b", b) };
+    char ra[512], rb[512];   /* an argument that is an id itself (YC_T_REF: a file error's reason), translated too */
+    const char *va = arg_ref(a, ra, sizeof ra), *vb = arg_ref(b, rb, sizeof rb);
+    yc_targ args[2] = { TS("a", va), TS("b", vb) };
     return yc_tr_fmt(out, cap, id, 2, args);
 }
 

@@ -67,13 +67,22 @@ while IFS= read -r hit; do
     [ $skip = 1 ] && continue
     echo "check-deps: $hit: the UI opens a file itself (CLAUDE.md R1)"
     status=1
-done < <(grep -rnE '\b(fopen|opendir|yc_read_file|yc_file_map|cui_image_load)\(|[^_a-z]stat\(' src/ui --include='*.c')
+done < <(grep -rnE '\b(fopen|opendir|yc_fs_read|yc_fs_read_err|yc_file_map|cui_image_load)\(|[^_a-z]stat\(' src/ui --include='*.c')
 
 # network.md N1: only the core makes network requests; a window asks the core (remote: the data is not where the window is)
 while IFS= read -r hit; do
     echo "check-deps: $hit: the UI makes no network request (docs/design/os/network.md N1)"
     status=1
 done < <(grep -rn '#include "os/http.h"\|#include "os/wss.h"' src/ui --include='*.c' --include='*.h' --include='*.m')
+
+# docs/design/os/fs.md F11: writing to the disk goes through os/fs.h (one way on every platform: Windows' "C:", junctions,
+# read-only files, a file held open, a key never readable while written). Not here: os/fs.c itself, the files of one
+# platform (*_posix.c, *_win.c, *_mac.*: the platform's own calls are their job), and the tests (fixtures written by hand)
+while IFS= read -r hit; do
+    echo "check-deps: $hit: write through os/fs.h (yc_fs_*), not the C library or libuv directly (docs/design/os/fs.md F11)"
+    status=1
+done < <(grep -rnE 'uv_fs_(mkdir|rename|unlink|rmdir|symlink)\(|(^|[^_a-zA-Z0-9.>])(remove|rename|unlink|rmdir|_?mkdir)\(|fopen\([^)]*"w' src --include='*.c' --include='*.m' \
+    | grep -vE '^src/os/fs\.c:|^src/os/[a-z0-9]+_(posix|win|mac|x11|fc|other)\.(c|m):|^src/ui/test/' | grep -vE '^[^:]+:[0-9]+:\s*(/?\*|//)')
 
 # A8: the core sends no English: a toast is an id (YC_T / yc_t) or an outside program's own words, never a literal
 while IFS= read -r hit; do

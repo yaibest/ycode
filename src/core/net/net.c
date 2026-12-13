@@ -7,6 +7,7 @@
 #include "base/url.h"
 #include "base/httphead.h"
 #include "base/util.h"
+#include "os/fs.h"
 #include "os/env.h"
 #include "proto/msg.h"
 #include "os/proc.h"
@@ -305,7 +306,7 @@ static void file_write_work(void *u) {
     nreq *r = w->r;   /* (only its fd and file are read here; the loop does not change them while writes are out) */
     uv_fs_t q;
     if (r->fd < 0) {
-        remove(r->file);
+        yc_fs_remove(r->file, NULL);
         int fd = uv_fs_open(NULL, &q, r->file, UV_FS_O_WRONLY | UV_FS_O_CREAT | UV_FS_O_TRUNC, 0600, NULL);
         uv_fs_req_cleanup(&q);
         if (fd < 0) { w->ok = false; return; }
@@ -349,7 +350,7 @@ static void file_close_work(void *u) {
     uv_fs_t q;
     bool ok = r->end_err == YC_NET_OK && !r->write_failed;
     if (r->fd < 0 && ok) {   /* an empty body: an empty file */
-        remove(r->file);
+        yc_fs_remove(r->file, NULL);
         int fd = uv_fs_open(NULL, &q, r->file, UV_FS_O_WRONLY | UV_FS_O_CREAT | UV_FS_O_TRUNC, 0600, NULL);
         uv_fs_req_cleanup(&q);
         if (fd < 0) r->write_failed = true;
@@ -357,7 +358,7 @@ static void file_close_work(void *u) {
     }
     if (r->fd >= 0) { uv_fs_close(NULL, &q, r->fd, NULL); uv_fs_req_cleanup(&q); }
     r->fd = -1;
-    if (!ok || r->write_failed) remove(r->file);   /* a part of a body is no file */
+    if (!ok || r->write_failed) yc_fs_remove(r->file, NULL);   /* a part of a body is no file */
 }
 
 static void file_after(void *u, bool ran) {

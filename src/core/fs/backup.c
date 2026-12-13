@@ -70,23 +70,10 @@ typedef struct { char *dir, *path, *text, *head, *rel, *olds[OLD_IDS]; int nolds
 /* on the pool: the text to a file beside the backup, then renamed over it; NULL text removes it */
 static void backup_work(void *u) {
     backup_job *j = u;
-    for (int i = 0; i < j->nolds; i++) remove(j->olds[i]);   /* the old names go: this one is newer */
-    if (!j->text) { remove(j->path); return; }
-    uv_fs_t req;
-    uv_fs_mkdir(NULL, &req, j->dir, 0700, NULL);
-    uv_fs_req_cleanup(&req);
-    char *tmp = yc_printf("%s.tmp", j->path);
-    FILE *f = fopen(tmp, "wb");
-    bool ok = f != NULL;
-    if (f) {
-        size_t hn = strlen(j->head), n = strlen(j->text);
-        ok = fwrite(j->head, 1, hn, f) == hn;
-        ok = fwrite(j->text, 1, n, f) == n && ok;
-        ok = fclose(f) == 0 && ok;
-    }
-    if (ok && uv_fs_rename(NULL, &req, tmp, j->path, NULL) == 0) uv_fs_req_cleanup(&req);
-    else remove(tmp);
-    free(tmp);
+    for (int i = 0; i < j->nolds; i++) yc_fs_remove(j->olds[i], NULL);   /* the old names go: this one is newer */
+    if (!j->text) { yc_fs_remove(j->path, NULL); return; }
+    yc_fs_part parts[2] = { { j->head, strlen(j->head) }, { j->text, strlen(j->text) } };
+    if (yc_fs_mkdirs(j->dir, YC_FS_PRIVATE, NULL)) yc_fs_write_atomic_parts(j->path, parts, 2, YC_FS_FILE_PRIVATE, NULL);
 }
 
 static void backup_done(void *u, bool ran) {
@@ -125,7 +112,7 @@ void yc_backup_save(int64_t root, const char *rel, const char *text, uint32_t ba
  * same hash is not); *hash the hex, 0 none (an older backup) */
 static char *read_backup(const char *path, const char *key, const char *rel, size_t max, uint32_t *hash) {
     size_t n = 0;
-    char *all = yc_read_file(path, max, &n);
+    char *all = yc_fs_read(path, max, &n);
     if (!all) return NULL;
     size_t kn = strlen(key), rn = strlen(rel), at = kn + 1 + rn;
     if (n < at + 1 || memcmp(all, key, kn) || all[kn] != '\t' || memcmp(all + kn + 1, rel, rn)) {

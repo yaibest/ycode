@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include "syntax/syntax.h"
 #include "base/util.h"
+#include "os/fs.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -26,7 +27,7 @@ static void put_file(const char *dir, const char *name, const char *text) {
     char *p = yc_printf("%s/%s", dir, name);
     char *slash = strrchr(p, '/');
     *slash = 0;
-    yc_mkdirs(p);
+    yc_fs_mkdirs(p, YC_FS_SHARED, NULL);
     *slash = '/';
     FILE *f = fopen(p, "wb");
     if (f) { fputs(text, f); fclose(f); }
@@ -93,7 +94,7 @@ static void doc_refs_dir(const char *root, const char *rel, int depth) {   /* yc
             else if (nl > 3 && !strcmp(e.name + nl - 3, ".md")) {
                 char *path = yc_printf("%s/%s", root, r);
                 size_t n = 0;
-                char *text = yc_read_file(path, YC_LINT_MAX_BYTES, &n);
+                char *text = yc_fs_read(path, YC_LINT_MAX_BYTES, &n);
                 yc_problem p[32];
                 int k = text ? yc_lint(text, n, yc_syn_detect(r), r, p, 32) : 0;
                 if (text) k += yc_check_refs(root, r, text, n, yc_syn_detect(r), p + k, 32 - k);
@@ -173,7 +174,7 @@ static void gate_file(const char *path) {
     if (!l || l == yc_syn_plain()) return;
     if (strstr(path, "/sources/") && !strstr(path, "/sources/Winc/")) { if (!sources_cap) return; if (sources_cap > 0) sources_cap--; }
     size_t n = 0;
-    char *text = yc_read_file(path, YC_LINT_MAX_BYTES, &n);
+    char *text = yc_fs_read(path, YC_LINT_MAX_BYTES, &n);
     if (!text) return;
     yc_problem p[16];
     bool hints = getenv("YCODE_LINT_HINTS") != NULL;   /* (to look at the hints on known code: printed, not judged) */
@@ -248,7 +249,7 @@ void test_lint(void) {
     snprintf(dir, sizeof dir, "%s/third_party/sqlite/sqlite3.c", YCODE_SOURCE_DIR);
     {   /* (over the size limit: its first 2 MB, cut at a function's end is not known: the whole file is checked in parts below) */
         size_t len = 0;
-        char *all = yc_read_file(dir, 64u << 20, &len);
+        char *all = yc_fs_read(dir, 64u << 20, &len);
         if (all) {
             size_t at = 0;
             while (at < len) {   /* pieces that end at a line "}" (a function's end at the top level) */
@@ -277,5 +278,5 @@ void test_lint(void) {
     fprintf(stderr, "  lint gate: %ld files, %ld errors, %ld warnings in ycode's code, %ld other warnings and hints\n", files_seen, errors_seen, warnings_seen, hints_seen);
     char winc[1024];   /* (without sources/, as on a machine the tree was copied to: ycode's own files only) */
     snprintf(winc, sizeof winc, "%s/sources/Winc", YCODE_SOURCE_DIR);
-    CHECK(files_seen > (yc_file_exists(winc) ? 500 : 250) && errors_seen == 0 && warnings_seen == 0);
+    CHECK(files_seen > (yc_fs_exists(winc) ? 500 : 250) && errors_seen == 0 && warnings_seen == 0);
 }

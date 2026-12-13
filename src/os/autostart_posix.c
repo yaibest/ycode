@@ -3,6 +3,7 @@
 #ifndef _WIN32
 #include "os/autostart.h"
 #include "base/util.h"
+#include "os/fs.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -68,7 +69,7 @@ bool yc_autostart_get(char **exe) {
     if (exe) *exe = NULL;
     char *path = file_path();
     size_t n = 0;
-    char *all = path ? yc_read_file(path, 64 << 10, &n) : NULL;
+    char *all = path ? yc_fs_read(path, 64 << 10, &n) : NULL;
     free(path);
     if (!all) return false;
     if (exe) {   /* the program: the first <string> in the array (macOS), Exec's last quoted word (Linux) */
@@ -110,13 +111,13 @@ bool yc_autostart_set(bool on, const char *exe) {
     char *path = file_path();
     if (!path) return false;
     bool ok;
-    if (!on) ok = unlink(path) == 0 || !yc_file_exists(path);
+    if (!on) ok = unlink(path) == 0 || !yc_fs_exists(path);
     else {
         char *dir = yc_strdup(path);
         char *slash = strrchr(dir, '/');
         if (slash) *slash = 0;
         char *text = exe ? content(exe) : NULL;
-        ok = text && yc_mkdirs(dir) && yc_write_atomic(path, text, strlen(text));
+        ok = text && yc_fs_mkdirs(dir, YC_FS_SHARED, NULL) && yc_fs_write_atomic(path, text, strlen(text), YC_FS_FILE_SHARED, NULL);
         free(text);
         free(dir);
     }
@@ -130,7 +131,7 @@ void yc_autostart_follow(const char *exe) {
     bool args = false;   /* an entry of before batch 11 (ycode-tray, no argument) is written again too */
     char *path = file_path();
     size_t n = 0;
-    char *all = path ? yc_read_file(path, 64 << 10, &n) : NULL;
+    char *all = path ? yc_fs_read(path, 64 << 10, &n) : NULL;
     args = all && strstr(all, "--core");
     free(all);
     free(path);

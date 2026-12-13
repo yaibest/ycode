@@ -1,6 +1,7 @@
 /* The trash in tests (trash.h): YCODE_TRASH_DIR's folder instead of the user's own. Every platform's yc_trash asks it first. */
 #include "os/trash.h"
 #include "base/util.h"
+#include "os/fs.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -12,7 +13,7 @@ int yc_trash_test(const char *path, char *err, size_t cap, int *r) {
     char fallback[4096];
     if ((!dir || !*dir) && getenv("YCODE_SELFTEST") && getenv("YCODE_DATA_DIR")) {   /* a self test that did not say: its data folder's, */
         yc_snprintf(fallback, sizeof fallback, "%s/test-trash", getenv("YCODE_DATA_DIR"));   /* never the user's own */
-        yc_mkdirs(fallback);
+        yc_fs_mkdirs(fallback, YC_FS_SHARED, NULL);
         dir = fallback;
     }
     if (!dir || !*dir) return 0;
@@ -28,7 +29,7 @@ int yc_trash_test(const char *path, char *err, size_t cap, int *r) {
         if (k) yc_snprintf(to, sizeof to, "%s/%s %d", dir, base, k); else yc_snprintf(to, sizeof to, "%s/%s", dir, base);
         FILE *f = fopen(to, "rb");   /* (taken: a file, or a folder on POSIX; rename refuses a folder in the way anyway) */
         if (f) { fclose(f); continue; }
-        if (yc_rename(path, to)) { *r = 0; return 1; }
+        if (yc_fs_rename(path, to, NULL)) { *r = 0; return 1; }
     }
     if (err && cap) yc_snprintf(err, cap, "could not move %s into %s", path, dir);
     return 1;

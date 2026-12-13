@@ -6,6 +6,7 @@
 #include "base/httphead.h"
 #include "base/url.h"
 #include "base/util.h"
+#include "os/fs.h"
 #include "core/net/net.h"
 #include "core/net/sse.h"
 #include "core/net/ws.h"
@@ -239,7 +240,7 @@ static void cases(const yc_http_impl *impl, const char *dir) {
     char *file = yc_printf("%s/big.bin", dir);
     get(impl, (yc_net_req){ .url = u, .to_file = file, .max_body = 8u << 20 }, &x);
     size_t flen = 0;
-    char *fdata = yc_read_file(file, 16u << 20, &flen);
+    char *fdata = yc_fs_read(file, 16u << 20, &flen);
     CHECK(x.r.err == YC_NET_OK && x.r.bytes == 3000000 && fdata && flen == 3000000);
     free(fdata);
     remove(file);
@@ -247,7 +248,7 @@ static void cases(const yc_http_impl *impl, const char *dir) {
     free(u);
     u = url("/big?n=300000");
     get(impl, (yc_net_req){ .url = u, .to_file = file, .max_body = 100000 }, &x);
-    CHECK(x.r.err == YC_NET_TOO_LARGE && !yc_file_exists(file));
+    CHECK(x.r.err == YC_NET_TOO_LARGE && !yc_fs_exists(file));
     res_free(&x);
     free(u);
     free(file);
@@ -618,9 +619,9 @@ static bool start_mock(uv_process_t *proc, uv_pipe_t *in, const char *portfile) 
     int rc = uv_spawn(&loop, proc, &o);
     free(script);
     if (rc) { uv_close((uv_handle_t *)in, NULL); return false; }
-    for (int i = 0; i < 300 && !yc_file_exists(portfile); i++) uv_sleep(50);
+    for (int i = 0; i < 300 && !yc_fs_exists(portfile); i++) uv_sleep(50);
     size_t n;
-    char *js = yc_read_file(portfile, 4096, &n);
+    char *js = yc_fs_read(portfile, 4096, &n);
     if (!js) return false;
     const char *h = strstr(js, "\"http\": "), *p = strstr(js, "\"proxy\": "), *t = strstr(js, "\"tls\": ");
     P_HTTP = h ? atoi(h + 8) : 0;

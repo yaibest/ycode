@@ -178,7 +178,7 @@ static void save_file(file_job *j) {
     yc_msg *m = yc_msg_new(EV_FILE_SAVED);
     m->thread = j->thread;
     m->s1 = yc_strdup(j->rel);
-    bool ok = yc_write_atomic(path, j->data, j->ndata);   /* A6: a link stays a link, synced, its permissions kept */
+    bool ok = yc_fs_write_atomic(path, j->data, j->ndata, YC_FS_FILE_SHARED, NULL);   /* A6: a link stays a link, synced, its permissions kept */
     if (!ok) m->s2 = yc_t("core-save-failed", j->rel, NULL);
     m->i1 = ok;
     j->reply = m;
@@ -188,12 +188,22 @@ static void save_file(file_job *j) {
 /* the folders above a new entry's path, made as needed ("a/b/c.txt": a, then a/b): the tree's
  * name field takes a path, as Winc's does */
 static void make_parents(const char *root, const char *rel) {
-    for (const char *slash = strchr(rel, '/'); slash; slash = strchr(slash + 1, '/')) {
-        char *dir = yc_printf("%s/%.*s", root, (int)(slash - rel), rel);
-        uv_fs_t req;
-        uv_fs_mkdir(NULL, &req, dir, 0755, NULL);   /* there already: fine */
-        uv_fs_req_cleanup(&req);
-        free(dir);
+    const char *slash = strrchr(rel, '/');
+    if (!slash) return;
+    char *dir = yc_printf("%s/%.*s", root, (int)(slash - rel), rel);
+    yc_fs_mkdirs(dir, YC_FS_SHARED, NULL);   /* there already: fine */
+    free(dir);
+}
+
+/* each part of a new name good on every system (docs/design/os/fs.md F10: the repository goes to Windows too) */
+static bool names_ok(const char *rel) {
+    if (!rel || !*rel) return false;
+    for (const char *a = rel; ; ) {
+        const char *e = strchr(a, '/');
+        size_t n = e ? (size_t)(e - a) : strlen(a);
+        if (!yc_path_name_ok(a, n)) return false;
+        if (!e) return true;
+        a = e + 1;
     }
 }
 
@@ -204,7 +214,17 @@ static void file_op(file_job *j) {
     m->thread = j->thread;
     m->i1 = j->req;
     uv_fs_t req;
-    int r;
+    int r = 0;
+    bool naming = j->req == FILE_OP_NEW_FILE || j->req == FILE_OP_NEW_DIR || j->req == FILE_OP_RENAME;
+    /* (a rename: its new last name; the folders it is in are there already, whatever their names) */
+    if (naming && !(j->req == FILE_OP_RENAME ? j->data && *j->data && names_ok(yc_basename(j->data)) : names_ok(j->rel))) {
+        m->s1 = yc_strdup(j->req == FILE_OP_RENAME ? j->data : j->rel);
+        m->i2 = 0;
+        m->s2 = yc_t("core-op-failed", YC_T_REF "core-fs-err-name", NULL);
+        j->reply = m;
+        free(path);
+        return;
+    }
     if (j->req == FILE_OP_NEW_FILE || j->req == FILE_OP_NEW_DIR) make_parents(j->root, j->rel);
     if (j->req == FILE_OP_NEW_FILE) {
         r = uv_fs_open(NULL, &req, path, UV_FS_O_CREAT | UV_FS_O_EXCL | UV_FS_O_WRONLY, 0644, NULL);
@@ -212,8 +232,7 @@ static void file_op(file_job *j) {
         if (r >= 0) { uv_fs_close(NULL, &req, r, NULL); uv_fs_req_cleanup(&req); }
         m->s1 = yc_strdup(j->rel);
     } else if (j->req == FILE_OP_NEW_DIR) {
-        r = uv_fs_mkdir(NULL, &req, path, 0755, NULL);
-        uv_fs_req_cleanup(&req);
+        yc_fs_mkdir(path, YC_FS_SHARED, &r);
         m->s1 = yc_strdup(j->rel);
     } else if (j->req == FILE_OP_TRASH) {
         char why[512] = "";
@@ -221,9 +240,8 @@ static void file_op(file_job *j) {
         if (test_trash && *test_trash) {
             const char *slash = strrchr(path, '/');
             char *to = yc_printf("%s/%s", test_trash, slash ? slash + 1 : path);
-            r = uv_fs_rename(NULL, &req, path, to, NULL);
-            uv_fs_req_cleanup(&req);
-            if (r < 0) yc_snprintf(why, sizeof why, YC_T("core-op-failed") "\x1f%s", uv_strerror(r));
+            yc_fs_rename(path, to, &r);
+            if (r < 0) yc_snprintf(why, sizeof why, YC_T("core-op-failed") "\x1f%s", yc_fs_err_text(r));
             free(to);
         } else r = yc_trash(path, why, sizeof why);
         m->s1 = yc_strdup(j->rel);
@@ -237,12 +255,12 @@ static void file_op(file_job *j) {
         char *to = yc_printf("%s/%s", j->root, j->data);
         r = uv_fs_stat(NULL, &req, to, NULL) == 0 ? UV_EEXIST : 0;
         uv_fs_req_cleanup(&req);
-        if (!r) { r = uv_fs_rename(NULL, &req, path, to, NULL); uv_fs_req_cleanup(&req); }
+        if (!r) yc_fs_rename(path, to, &r);
         free(to);
         m->s1 = yc_strdup(j->data);
     }
     m->i2 = r >= 0;
-    if (r < 0) m->s2 = r == UV_EEXIST ? yc_t("core-already-there", m->s1, NULL) : yc_t("core-op-failed", uv_strerror(r), NULL);
+    if (r < 0) m->s2 = r == UV_EEXIST ? yc_t("core-already-there", m->s1, NULL) : yc_t("core-op-failed", yc_fs_err_text(r), NULL);
     j->reply = m;
     free(path);
 }
@@ -774,7 +792,7 @@ char *yc_res_marks(const char *root, yc_rkey key, const char *extra, size_t *n, 
     if (!*rel || !safe_rel(rel)) { *err = yc_strdup(YC_T("core-outside")); return NULL; }
     char *path = yc_printf("%s/%s", root, rel);
     size_t cur_len = 0;
-    char *cur = yc_read_file(path, FILE_PREVIEW_MAX, &cur_len);
+    char *cur = yc_fs_read(path, FILE_PREVIEW_MAX, &cur_len);
     free(path);
     char *head = NULL;
     size_t head_len = 0;

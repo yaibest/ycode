@@ -419,7 +419,7 @@ yc_meta *yc_meta_load(const char *dir, int64_t *when) {
     if (!dir || !*dir) return NULL;
     char *mp = meta_path(dir, "models.dev.meta");
     size_t n = 0;
-    char *meta = yc_read_file(mp, 512, &n);
+    char *meta = yc_fs_read(mp, 512, &n);
     free(mp);
     if (meta) {
         yyjson_doc *d = yyjson_read(meta, n, 0);
@@ -453,11 +453,11 @@ yc_meta *yc_meta_load(const char *dir, int64_t *when) {
 bool yc_meta_store(const char *dir, const char *json, size_t len, int64_t when) {
     if (!dir || !*dir || !json || !len) return false;
     char *cdir = yc_printf("%s/cache", dir);
-    yc_mkdirs(cdir);
+    yc_fs_mkdirs(cdir, YC_FS_SHARED, NULL);
     free(cdir);
     char *jp = meta_path(dir, "models.dev.json"), *mp = meta_path(dir, "models.dev.meta");
     char *meta = yc_printf("{\"fetched_at\":%lld}", (long long)when);
-    bool ok = yc_write_atomic(jp, json, len) && yc_write_atomic(mp, meta, strlen(meta));
+    bool ok = yc_fs_write_atomic(jp, json, len, YC_FS_FILE_SHARED, NULL) && yc_fs_write_atomic(mp, meta, strlen(meta), YC_FS_FILE_SHARED, NULL);
     free(jp);
     free(mp);
     free(meta);

@@ -13,6 +13,7 @@
  * Writing on the UI thread is this mode's own exception to "no disk I/O on the UI thread": it is a test tool, and a
  * FIFO's back pressure is what keeps the recording whole (a slow encoder slows the app, nothing is dropped).
  * The frame size is fixed by the first frame; a window that changes size ends the recording with a message. */
+#include "os/fs.h"
 #include "ui/ui_internal.h"
 #include "ui/test/selftest.h"
 #include <math.h>
@@ -139,7 +140,7 @@ static bool open_out(void) {
     FILE *f = fopen(tmp, "w");
     bool ok = f && fprintf(f, "%d %d %d\n", R.w, R.h, R.fps) > 0;
     if (f) fclose(f);
-    ok = ok && yc_rename(tmp, size);
+    ok = ok && yc_fs_rename(tmp, size, NULL);
     free(size); free(tmp);
     if (ok) R.out = fopen(path, "wb");   /* a FIFO: waits here for the reader */
     if (!R.out) { fprintf(stderr, "record: cannot write %s\n", path); return false; }

@@ -299,7 +299,7 @@ bool yc_clients_listen(uv_loop_t *loop, const char *endpoint, const char *tok, v
     yc_snprintf(token, sizeof token, "%s", tok);
     on_gone = gone;
 #ifndef _WIN32
-    remove(endpoint);
+    yc_fs_remove(endpoint, NULL);
 #endif
     if (uv_pipe_init(loop, &server, 0) != 0) return false;
     if (uv_pipe_bind(&server, endpoint) != 0 || uv_listen((uv_stream_t *)&server, 16, on_connection) != 0) {

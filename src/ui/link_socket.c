@@ -11,6 +11,7 @@
  * the resource registry sends its subscriptions again itself, and what changes things is not replayed (t3code's
  * rule): the UI says it was not done. */
 #include "base/util.h"
+#include "os/fs.h"
 #include "proto/link.h"
 #include "proto/wire.h"
 #include "os/daemon.h"
@@ -301,7 +302,7 @@ static bool sock_start(yc_wake_fn wake) {
     S.out = yc_queue_new();
     S.data_dir = yc_data_dir();
     char *run = yc_printf("%s/run", S.data_dir);
-    yc_mkdirs(run);
+    yc_fs_mkdirs(run, YC_FS_SHARED, NULL);
     free(run);
     S.endpoint = yc_core_endpoint(S.data_dir);
     S.exe = getenv("YCODE_CORE_EXE") ? yc_strdup(getenv("YCODE_CORE_EXE")) : yc_self_exe();

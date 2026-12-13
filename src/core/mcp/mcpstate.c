@@ -73,7 +73,7 @@ static yc_mcp_lib *lib(void) {
 void yc_mcp_lib_load(void) {
     char *path = yc_printf("%s/mcp.json", CORE.data_dir);
     size_t n = 0;
-    char *json = yc_read_file(path, 4u << 20, &n);   /* (at start, before the loop runs) */
+    char *json = yc_fs_read(path, 4u << 20, &n);   /* (at start, before the loop runs) */
     free(path);
     if (!json) return;
     yc_mcp_lib *fresh = calloc(1, sizeof *fresh);
@@ -91,18 +91,7 @@ typedef struct { char *path, *text; size_t n; bool ok; } save_job;
 
 static void save_work(void *u) {
     save_job *j = u;
-    char *tmp = yc_printf("%s.tmp", j->path);
-    FILE *f = fopen(tmp, "wb");
-    j->ok = f != NULL;
-    if (f) {
-#ifndef _WIN32
-        chmod(tmp, 0600);
-#endif
-        j->ok = fwrite(j->text, 1, j->n, f) == j->n;
-        j->ok = fclose(f) == 0 && j->ok;
-    }
-    if (!j->ok || !yc_rename(tmp, j->path)) { j->ok = false; remove(tmp); }
-    free(tmp);
+    j->ok = yc_fs_write_atomic(j->path, j->text, j->n, YC_FS_FILE_PRIVATE, NULL);
 }
 
 static void save_after(void *u, bool ran) {
@@ -156,7 +145,7 @@ typedef struct { char *file, *project, *name; yc_mcp_server got; bool found; } i
 static void import_work(void *u) {
     import_job *j = u;
     size_t n = 0;
-    char *json = yc_read_file(j->file, MCP_CLAUDE_READ, &n);
+    char *json = yc_fs_read(j->file, MCP_CLAUDE_READ, &n);
     if (!json) return;
     yc_mcp_server *all = calloc(64, sizeof *all);
     if (!all) abort();
@@ -273,7 +262,7 @@ static void own_work(void *u) {
     size_t tn = 0;
     for (int i = 0; i < j->n; i++) {
         own_entry *e = &j->e[i];
-        if (!text_of || strcmp(text_of, e->file)) { free(text); text = yc_read_file(e->file, MCP_CLAUDE_READ, &tn); text_of = e->file; }
+        if (!text_of || strcmp(text_of, e->file)) { free(text); text = yc_fs_read(e->file, MCP_CLAUDE_READ, &tn); text_of = e->file; }
         e->s = calloc(64, sizeof *e->s);
         if (!e->s) abort();
         e->n = text ? yc_mcp_import_claude(text, tn, e->project, e->s, 64) : 0;
@@ -478,7 +467,7 @@ char *yc_res_mcp(const char *root, yc_rkey key, const char *extra, size_t *n, ch
         bool is_claude = !strcmp(line, "claude"), is_repo = !strcmp(line, "repo");
         if (!strcmp(line, "codex")) {   /* J43: its config.toml's servers, by name */
             size_t tn = 0;
-            char *toml = yc_read_file(t1 + 1, MCP_CLAUDE_READ, &tn);
+            char *toml = yc_fs_read(t1 + 1, MCP_CLAUDE_READ, &tn);
             char (*nm)[YC_MCP_NAME_MAX + 1] = toml ? calloc(64, sizeof *nm) : NULL;
             unsigned char http[64] = { 0 };
             int cn = nm ? yc_mcp_codex_names(toml, tn, nm, http, 64) : 0;
@@ -498,7 +487,7 @@ char *yc_res_mcp(const char *root, yc_rkey key, const char *extra, size_t *n, ch
         }
         if (!is_claude && !is_repo) continue;
         size_t fn = 0;
-        char *json = yc_read_file(t1 + 1, MCP_CLAUDE_READ, &fn);
+        char *json = yc_fs_read(t1 + 1, MCP_CLAUDE_READ, &fn);
         if (!json) continue;
         int k = is_claude ? yc_mcp_import_claude(json, fn, project, all, 64) : yc_mcp_import_claude(json, fn, NULL, all, 64);   /* (.mcp.json: the same "mcpServers") */
         for (int i = 0; i < k; i++) {
@@ -656,21 +645,12 @@ char *yc_mcp_lib_claude_config(const yc_thread *t, bool *strict) {
     char *text = yyjson_mut_write(d, 0, &n);
     yyjson_mut_doc_free(d);
     char *dir = yc_printf("%s/mcp", CORE.data_dir);
-    yc_mkdirs(dir);
-    char *path = yc_printf("%s/lib-%lld.json", dir, (long long)t->id), *tmp = yc_printf("%s.tmp", path);
+    yc_fs_mkdirs(dir, YC_FS_PRIVATE, NULL);
+    char *path = yc_printf("%s/lib-%lld.json", dir, (long long)t->id);
     free(dir);
-    FILE *f = text ? fopen(tmp, "wb") : NULL;   /* (small, beside ycode's own config, written the same way) */
-    bool ok = f != NULL;
-    if (f) {
-#ifndef _WIN32
-        chmod(tmp, 0600);
-#endif
-        ok = fwrite(text, 1, n, f) == n;
-        ok = fclose(f) == 0 && ok;
-    }
+    bool ok = text && yc_fs_write_atomic(path, text, n, YC_FS_FILE_PRIVATE, NULL);   /* (small, beside ycode's own config) */
     free(text);
-    if (!ok || !yc_rename(tmp, path)) { remove(tmp); free(tmp); free(path); return NULL; }
-    free(tmp);
+    if (!ok) { free(path); return NULL; }
     return path;
 }
 
