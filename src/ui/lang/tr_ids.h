@@ -657,6 +657,7 @@ enum {
     TR_core_bot_too_many,
     TR_core_bots_off,
     TR_core_busy_starting,
+    TR_core_chan_bad,
     TR_core_claude_resume_failed,
     TR_core_claude_start_failed,
     TR_core_cmd_compact,

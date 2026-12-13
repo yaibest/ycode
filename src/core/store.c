@@ -16,7 +16,7 @@ static int newer;       /* yc_store_newer: the schema of a database a newer buil
 
 /* the schema migrate() brings a database to. A database of a higher one comes from a newer build (an update undone,
  * or an older copy started): it is not opened at all, as a write by this build could break what the newer one keeps */
-#define STORE_VERSION 36
+#define STORE_VERSION 37
 #define STORE_BACKUPS 2              /* copies kept from before a migration (backup/state-v<N>.sqlite); the oldest goes */
 #define STORE_BACKUP_MAX (1LL << 30) /* a database bigger than this is migrated without a copy (the time, the disk) */
 
@@ -391,8 +391,23 @@ static void migrate(void) {
         "ALTER TABLE automations ADD COLUMN effort TEXT",
         "PRAGMA user_version = 36",
     };
-    if (user_version() < 36) migrate_to(36, to36, sizeof to36 / sizeof to36[0]);
-    assert(STORE_VERSION == 36 && "store.c: STORE_VERSION is the last step's");
+    if (user_version() < 36 && !migrate_to(36, to36, sizeof to36 / sizeof to36[0])) return;
+    /* 37 (bot step 3): a bot's channels, the events they brought (a repeat known by its key), which thread a place
+     * talks in, and the answers waiting to go (docs/bots.md, step 3) */
+    static const char *const to37[] = {
+        "CREATE TABLE IF NOT EXISTS bot_channels(id INTEGER PRIMARY KEY, bot_id INTEGER NOT NULL, kind TEXT NOT NULL,"
+        " enabled INTEGER NOT NULL DEFAULT 1, owner TEXT, members TEXT, saved TEXT, created INTEGER NOT NULL)",
+        "CREATE TABLE IF NOT EXISTS bot_events(id INTEGER PRIMARY KEY, channel_id INTEGER NOT NULL, key TEXT NOT NULL, at INTEGER,"
+        " received INTEGER NOT NULL, from_id TEXT, from_name TEXT, place TEXT, state INTEGER NOT NULL, thread_id INTEGER, UNIQUE(channel_id, key))",
+        "CREATE TABLE IF NOT EXISTS bot_places(channel_id INTEGER NOT NULL, place TEXT NOT NULL, thread_id INTEGER NOT NULL, ref TEXT,"
+        " PRIMARY KEY(channel_id, place))",
+        "CREATE INDEX IF NOT EXISTS bot_places_thread ON bot_places(thread_id)",
+        "CREATE TABLE IF NOT EXISTS bot_outbox(id INTEGER PRIMARY KEY, channel_id INTEGER NOT NULL, ref TEXT NOT NULL, text TEXT NOT NULL,"
+        " tries INTEGER NOT NULL DEFAULT 0, next_try INTEGER NOT NULL, created INTEGER NOT NULL, state INTEGER NOT NULL, why TEXT)",
+        "PRAGMA user_version = 37",
+    };
+    if (user_version() < 37) migrate_to(37, to37, sizeof to37 / sizeof to37[0]);
+    assert(STORE_VERSION == 37 && "store.c: STORE_VERSION is the last step's");
 }
 
 /* C7: a deleted thread's items, YC_PURGE_ROWS at a time (a small write on the loop), then the thread itself (its
@@ -409,6 +424,114 @@ bool yc_store_purge_step(void) {
     st = prep("DELETE FROM projects WHERE deleted = 1 AND NOT EXISTS (SELECT 1 FROM threads WHERE threads.project_id = projects.id)");
     step_done(st);
     return sqlite3_changes(db) > 0;
+}
+
+/* ---- a bot's channels (schema 37, core/bot/chanhost.c, botchan.c) ---- */
+#define YC_EVENTS_KEPT 1000   /* a channel's latest events (their keys: repeats); older ones deleted as new ones come */
+
+int64_t yc_store_chan_save(int64_t id, int64_t bot, const char *kind, bool enabled, const char *owner, const char *members) {
+    sqlite3_stmt *st = id ? prep("UPDATE bot_channels SET bot_id = ?, kind = ?, enabled = ?, owner = ?, members = ? WHERE id = ?")
+                          : prep("INSERT INTO bot_channels(bot_id, kind, enabled, owner, members, created) VALUES(?, ?, ?, ?, ?, ?)");
+    sqlite3_bind_int64(st, 1, bot); bind_text(st, 2, kind); sqlite3_bind_int(st, 3, enabled); bind_text(st, 4, owner); bind_text(st, 5, members);
+    sqlite3_bind_int64(st, 6, id ? id : (int64_t)time(NULL));
+    step_done(st);
+    return id ? id : sqlite3_last_insert_rowid(db);
+}
+
+void yc_store_chan_saved(int64_t id, const char *saved) {
+    sqlite3_stmt *st = prep("UPDATE bot_channels SET saved = ? WHERE id = ?");
+    bind_text(st, 1, saved); sqlite3_bind_int64(st, 2, id);
+    step_done(st);
+}
+
+void yc_store_chan_delete(int64_t id) {   /* its events, places and outbox with it */
+    static const char *const sql[] = { "DELETE FROM bot_events WHERE channel_id = ?", "DELETE FROM bot_places WHERE channel_id = ?",
+                                       "DELETE FROM bot_outbox WHERE channel_id = ?", "DELETE FROM bot_channels WHERE id = ?" };
+    for (size_t i = 0; i < sizeof sql / sizeof sql[0]; i++) { sqlite3_stmt *st = prep(sql[i]); sqlite3_bind_int64(st, 1, id); step_done(st); }
+}
+
+void yc_store_load_chans(void (*row)(void *u, int64_t id, int64_t bot, const char *kind, bool enabled, const char *owner, const char *members,
+                                     const char *saved), void *u) {
+    sqlite3_stmt *st = prep("SELECT id, bot_id, kind, enabled, owner, members, saved FROM bot_channels ORDER BY id");
+    while (st && sqlite3_step(st) == SQLITE_ROW)
+        row(u, sqlite3_column_int64(st, 0), sqlite3_column_int64(st, 1), col(st, 2), sqlite3_column_int(st, 3) != 0, col(st, 4), col(st, 5), col(st, 6));
+    sqlite3_finalize(st);
+}
+
+/* an event's key kept: false when it was there already (a repeat: not run again) */
+bool yc_store_event_add(int64_t chan, const char *key, int64_t at, const char *from_id, const char *from_name, const char *place, int state, int64_t *id) {
+    sqlite3_stmt *st = prep("INSERT OR IGNORE INTO bot_events(channel_id, key, at, received, from_id, from_name, place, state) VALUES(?, ?, ?, ?, ?, ?, ?, ?)");
+    sqlite3_bind_int64(st, 1, chan); bind_text(st, 2, key); sqlite3_bind_int64(st, 3, at); sqlite3_bind_int64(st, 4, (int64_t)time(NULL));
+    bind_text(st, 5, from_id); bind_text(st, 6, from_name); bind_text(st, 7, place); sqlite3_bind_int(st, 8, state);
+    step_done(st);
+    if (sqlite3_changes(db) == 0) return false;
+    *id = sqlite3_last_insert_rowid(db);
+    st = prep("DELETE FROM bot_events WHERE channel_id = ? AND id NOT IN (SELECT id FROM bot_events WHERE channel_id = ? ORDER BY id DESC LIMIT ?)");
+    sqlite3_bind_int64(st, 1, chan); sqlite3_bind_int64(st, 2, chan); sqlite3_bind_int(st, 3, YC_EVENTS_KEPT);
+    step_done(st);
+    return true;
+}
+
+void yc_store_event_set(int64_t id, int state, int64_t thread) {
+    sqlite3_stmt *st = prep("UPDATE bot_events SET state = ?, thread_id = ? WHERE id = ?");
+    sqlite3_bind_int(st, 1, state); sqlite3_bind_int64(st, 2, thread); sqlite3_bind_int64(st, 3, id);
+    step_done(st);
+}
+
+int64_t yc_store_place_thread(int64_t chan, const char *place) {   /* 0 none */
+    sqlite3_stmt *st = prep("SELECT thread_id FROM bot_places WHERE channel_id = ? AND place = ?");
+    sqlite3_bind_int64(st, 1, chan); bind_text(st, 2, place);
+    int64_t t = st && sqlite3_step(st) == SQLITE_ROW ? sqlite3_column_int64(st, 0) : 0;
+    sqlite3_finalize(st);
+    return t;
+}
+
+void yc_store_place_set(int64_t chan, const char *place, int64_t thread, const char *ref) {
+    sqlite3_stmt *st = prep("INSERT OR REPLACE INTO bot_places(channel_id, place, thread_id, ref) VALUES(?, ?, ?, ?)");
+    sqlite3_bind_int64(st, 1, chan); bind_text(st, 2, place); sqlite3_bind_int64(st, 3, thread); bind_text(st, 4, ref);
+    step_done(st);
+}
+
+/* the channel a thread talks to and the message its answer replies to; false none */
+bool yc_store_thread_place(int64_t thread, int64_t *chan, char **ref) {
+    sqlite3_stmt *st = prep("SELECT channel_id, ref FROM bot_places WHERE thread_id = ? LIMIT 1");
+    sqlite3_bind_int64(st, 1, thread);
+    bool got = st && sqlite3_step(st) == SQLITE_ROW;
+    if (got) { *chan = sqlite3_column_int64(st, 0); *ref = col(st, 1) ? yc_strdup(col(st, 1)) : NULL; }
+    sqlite3_finalize(st);
+    return got;
+}
+
+int64_t yc_store_outbox_add(int64_t chan, const char *ref, const char *text) {
+    sqlite3_stmt *st = prep("INSERT INTO bot_outbox(channel_id, ref, text, next_try, created, state) VALUES(?, ?, ?, 0, ?, 0)");
+    sqlite3_bind_int64(st, 1, chan); bind_text(st, 2, ref); bind_text(st, 3, text); sqlite3_bind_int64(st, 4, (int64_t)time(NULL));
+    step_done(st);
+    return sqlite3_last_insert_rowid(db);
+}
+
+int yc_store_outbox_count(int64_t chan) {   /* waiting to go */
+    sqlite3_stmt *st = prep("SELECT COUNT(*) FROM bot_outbox WHERE channel_id = ? AND state = 0");
+    sqlite3_bind_int64(st, 1, chan);
+    int n = st && sqlite3_step(st) == SQLITE_ROW ? sqlite3_column_int(st, 0) : 0;
+    sqlite3_finalize(st);
+    return n;
+}
+
+/* sent (state 1: the row goes), again (tries + 1, next try then), or given up (state 2, why kept) */
+void yc_store_outbox_set(int64_t id, int state, int64_t next_try, const char *why) {
+    sqlite3_stmt *st = state == 1 ? prep("DELETE FROM bot_outbox WHERE id = ?")
+                     : prep("UPDATE bot_outbox SET state = ?, tries = tries + 1, next_try = ?, why = ? WHERE id = ?");
+    if (state == 1) sqlite3_bind_int64(st, 1, id);
+    else { sqlite3_bind_int(st, 1, state); sqlite3_bind_int64(st, 2, next_try); bind_text(st, 3, why); sqlite3_bind_int64(st, 4, id); }
+    step_done(st);
+}
+
+/* the ones due (waiting, their time come), at most `most`: id, channel, ref, text, created; row() each */
+void yc_store_outbox_due(int64_t now, int most, void (*row)(void *u, int64_t id, int64_t chan, const char *ref, const char *text, int64_t created), void *u) {
+    sqlite3_stmt *st = prep("SELECT id, channel_id, ref, text, created FROM bot_outbox WHERE state = 0 AND next_try <= ? ORDER BY id LIMIT ?");
+    sqlite3_bind_int64(st, 1, now); sqlite3_bind_int(st, 2, most);
+    while (st && sqlite3_step(st) == SQLITE_ROW) row(u, sqlite3_column_int64(st, 0), sqlite3_column_int64(st, 1), col(st, 2), col(st, 3), sqlite3_column_int64(st, 4));
+    sqlite3_finalize(st);
 }
 
 /* ---- automations and runs (schema 19, core/bot/auto.c) ---- */

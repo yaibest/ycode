@@ -92,6 +92,7 @@ core-no-formatter-installed = No formatter installed for this file ({ $a }, for 
 core-format-write-failed = Could not write the text to format
 core-save-failed = Could not save { $a }.
 core-bot-generated = YCode writes { $a } again each turn: it is not saved. Change who the bot is in its settings.
+core-chan-bad = That channel could not be set: check its kind and token (and that the bot has its home).
 core-op-failed = Could not do it: { $a }.
 core-already-there = { $a } is already there.
 core-list-failed = Could not list it: { $a }.

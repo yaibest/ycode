@@ -106,7 +106,7 @@ set(YC_CORE
     src/core/mcp/http.c src/core/mcp/mcp.c src/core/mcp/mcplib.c src/core/mcp/mcpstate.c src/core/mcp/mcptest.c src/core/mcp/mcpoauth.c
     src/core/agent/acp_meta.c src/core/agent/drv_acp.c src/core/agent/drv_claude.c src/core/agent/drv_codex.c src/core/agent/drv_pi.c
     src/core/git/gitops.c src/core/git/gitrepos.c src/core/git/jobs.c src/core/git/worktree.c src/core/git/wtname.c src/core/git/history.c src/core/git/storage.c
-    src/core/bot/bot.c src/core/bot/botfiles.c src/core/bot/auto.c src/core/bot/memlines.c src/core/bot/memory.c src/core/bot/ch_telegram.c
+    src/core/bot/bot.c src/core/bot/botfiles.c src/core/bot/auto.c src/core/bot/memlines.c src/core/bot/memory.c src/core/bot/ch_telegram.c src/core/bot/chanhost.c src/core/bot/botchan.c
     src/core/fs/files.c src/core/fs/watch.c src/core/fs/backup.c src/core/fs/themes.c src/core/fs/syntaxes.c src/core/fs/attach.c src/core/fs/search.c src/core/fs/format.c src/core/fs/formatters.c src/core/fs/checkers.c src/core/fs/refs.c src/core/fs/perms.c
     src/core/term/termhost.c src/core/term/runconfig.c
     src/core/update/manifest.c src/core/update/update.c

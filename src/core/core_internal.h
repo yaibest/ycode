@@ -75,6 +75,8 @@
  *     auto.c          its automations: schedules looked at, caught up or missed, runs recorded (RK_BOT)
  *     channel.h       a channel's adapter: inputs in, actions out, no I/O (docs/design/bot/channel-interface.md)
  *     ch_telegram.c   the Telegram channel: getUpdates long polling, replies, buttons (pure: fuzz_telegram, test_telegram)
+ *     chanhost.c      the channels' host: an instance a channel, its HTTP (core/net), backing off, what it keeps, the token file
+ *     botchan.c       what a channel brings: repeats, who may ask, the thread a place talks in, the answer and its outbox
  *   fs/               the thread's folder
  *     files.c         the files panel and @ mentions: file operations; RK_FILE, RK_BACKUP, RK_DIR, RK_MARKS, RK_FILEINDEX
  *     watch.c         folder watches (FSEvents, ReadDirectoryChangesW, inotify): changes compute those resources again
@@ -373,6 +375,21 @@ void yc_bot_limits_set(int64_t id, const char *json);   /* J51: CMD_BOT_LIMITS *
 void yc_bot_projects_set(int64_t id, const char *json);   /* J55: CMD_BOT_PROJECTS */
 bool yc_bot_may_go(int64_t bot, int64_t project);   /* J55: may its home's threads work there (asked at each call) */
 bool yc_bot_auto(int64_t id);                   /* J51: its auto mode */
+/* a bot's channels (bot/chanhost.c, bot/botchan.c, docs/bots.md step 3), the loop's */
+struct yc_ch_event;
+void yc_chans_load(void);                        /* chanhost.c: at start (after the bots): the channels, their tokens read, started */
+void yc_chans_shutdown(void);
+void yc_chans_bot_changed(int64_t bot);          /* its home, its pause, bots on or off: its channels started or stopped (0: all) */
+void yc_chans_bot_gone(int64_t bot);             /* its channels deleted */
+void yc_chan_command(int64_t bot, int op, const char *json);   /* CMD_BOT_CHANNEL */
+bool yc_chan_send(int64_t chan, int64_t id, const char *ref, const char *text, const char *const *options, int noptions);   /* false: not now */
+const char *yc_chan_kind(int64_t chan);
+char *yc_chan_test_line(int64_t bot);            /* self tests: "state events sent restarts refused" of its channel */
+void yc_botchan_event(int64_t chan, int64_t bot, const char *kind, const char *owner, const char *members, const struct yc_ch_event *e);
+void yc_botchan_answer(int64_t chan, int64_t id, int choice, const char *from_id, const char *owner);
+void yc_botchan_sent(int64_t id, int result, const char *why);
+void yc_botchan_turn_ended(yc_thread *t, const char *error);   /* a turn a channel's message began: its answer sent */
+void yc_botchan_tick(void);                      /* auto.c's tick: the outbox's answers due */
 char *yc_bot_unattended_mode(int64_t id);       /* 12-13: its agent's own mode its unattended runs start in, malloc'd, NULL none */
 bool yc_bot_resume(int64_t id);                 /* J50: its runs cut off by a restart go on */
 void yc_bot_caps(int64_t id, int *turns, int *minutes, int *tokens_k);   /* J51: its own caps, 0 the settings' */

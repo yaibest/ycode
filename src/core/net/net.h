@@ -49,6 +49,7 @@ typedef struct {
     const char *to_file;               /* the body written there (IO lane; 0600, made afresh; removed when it fails); no on_data */
     bool allow_lan_http;               /* http to a private network too (a provider's switch: N5) */
     bool no_redirect;                  /* a 3xx is the answer */
+    bool secret_path;                  /* its path holds a key (Telegram's token): never logged, "/..." instead */
     const char *proxy;                 /* NULL: N6's choice; "": none; else that one */
     const yc_http_impl *impl;          /* NULL: yc_http_default() (tests choose) */
 } yc_net_req;

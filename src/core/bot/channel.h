@@ -47,7 +47,7 @@ enum { YC_CH_CONNECTING, YC_CH_CONNECTED, YC_CH_BAD_CREDENTIALS, YC_CH_ERROR }; 
 enum { YC_CH_SENT_OK, YC_CH_SENT_AGAIN, YC_CH_SENT_NEVER };                         /* SENT: done, try later, give up */
 enum { YC_CH_PRIVATE, YC_CH_GROUP };
 
-typedef struct {                      /* a message to the bot, as every channel says it */
+typedef struct yc_ch_event {          /* a message to the bot, as every channel says it */
     char *key;                        /* the source's own id: the one thing a repeat is known by */
     int64_t at;                       /* when it was sent (the source's) */
     char *from_id, *from_name;

@@ -116,6 +116,7 @@ void yc_bot_pause(int64_t id, bool paused) {   /* CMD_BOT_PAUSE: its triggers of
     b->paused = paused;
     save(b);
     yc_emit_bot(b);
+    yc_chans_bot_changed(id);   /* (its channels stop while it is paused) */
 }
 
 /* ---- J51: a home's unattended settings: {auto, still_ask [<= BOT_STILL_ASK lines], resume, turns, minutes, tokens_k} ---- */
@@ -546,6 +547,7 @@ void yc_bot_delete(int64_t id) {
         if (*pp == b) { *pp = b->next; break; }
     yc_store_delete_bot(b->id);
     yc_autos_forget_bot(b->id);
+    yc_chans_bot_gone(b->id);   /* bot step 3: its channels, their events and outbox */
     yc_memory_forget_bot(b->id);
     if (b->project > 0) yc_remove_project(b->project, false);
     yc_msg *g = yc_msg_new(EV_BOT_GONE);
