@@ -437,6 +437,7 @@ bool yc_chan_send(int64_t chan_id, int64_t id, const char *ref, const char *text
 }
 
 const char *yc_chan_kind(int64_t chan_id) { chan *c = chan_get(chan_id); return c ? c->k->id : NULL; }
+const char *yc_chan_owner(int64_t chan_id) { chan *c = chan_get(chan_id); return c ? c->owner : NULL; }
 
 /* self tests: a bot's channel's counts and state ("state events sent restarts refused"), NULL none */
 char *yc_chan_test_line(int64_t bot) {

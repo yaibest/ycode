@@ -226,10 +226,12 @@ static void http_done(tg *s, const yc_ch_input *in, yc_ch_out *out) {
     yyjson_doc_free(d);
 }
 
-/* "chat:message" (an event's ref) into the request: to that chat, a reply to that message */
+/* "chat:message" (an event's ref) into the request: to that chat, a reply to that message; "chat" alone: to that chat
+ * (a private chat's id is its person's: a question goes to the owner that way) */
 static bool put_ref(yyjson_mut_doc *d, yyjson_mut_val *o, const char *ref) {
     long long chat = 0, mid = 0;
     int used = 0;
+    if (ref && sscanf(ref, "%lld%n", &chat, &used) == 1 && !ref[used]) { yyjson_mut_obj_add_sint(d, o, "chat_id", chat); return true; }
     if (!ref || sscanf(ref, "%lld:%lld%n", &chat, &mid, &used) != 2 || ref[used]) return false;
     yyjson_mut_obj_add_sint(d, o, "chat_id", chat);
     yyjson_mut_val *rp = yyjson_mut_obj(d);

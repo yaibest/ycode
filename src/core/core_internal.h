@@ -384,6 +384,7 @@ void yc_chans_bot_gone(int64_t bot);             /* its channels deleted */
 void yc_chan_command(int64_t bot, int op, const char *json);   /* CMD_BOT_CHANNEL */
 bool yc_chan_send(int64_t chan, int64_t id, const char *ref, const char *text, const char *const *options, int noptions);   /* false: not now */
 const char *yc_chan_kind(int64_t chan);
+const char *yc_chan_owner(int64_t chan);       /* its owner's id, NULL none yet */
 void yc_chan_pairing(int64_t chan, const char *id, const char *name);   /* no owner yet: the first to write, to confirm */
 void yc_chan_request(int64_t chan, const char *id, const char *name);   /* someone not let in asked */
 char *yc_chan_test_line(int64_t bot);            /* self tests: "state events sent restarts refused" of its channel */
@@ -392,6 +393,8 @@ void yc_botchan_answer(int64_t chan, int64_t id, int choice, const char *from_id
 void yc_botchan_sent(int64_t id, int result, const char *why);
 void yc_botchan_turn_ended(yc_thread *t, const char *error);   /* a turn a channel's message began: its answer sent */
 void yc_botchan_tick(void);                      /* auto.c's tick: the outbox's answers due */
+void yc_botchan_permission(yc_thread *t, yc_item *it);   /* a channel's turn asks: the request to the bot's owner, with buttons */
+bool yc_permission_answer(yc_thread *t, int seq, const char *option, const char *said);   /* core.c: answered from elsewhere; false already */
 char *yc_bot_unattended_mode(int64_t id);       /* 12-13: its agent's own mode its unattended runs start in, malloc'd, NULL none */
 bool yc_bot_resume(int64_t id);                 /* J50: its runs cut off by a restart go on */
 void yc_bot_caps(int64_t id, int *turns, int *minutes, int *tokens_k);   /* J51: its own caps, 0 the settings' */

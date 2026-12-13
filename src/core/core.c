@@ -2355,6 +2355,17 @@ static bool still_ask_listed(const char *words) {
 /* A request YCode answers itself, "allow once", said on its card: J51's (an unattended run whose bot or automation has auto
  * mode on, within its cap) or batch 15's (the thread's own switch, AA). Not one on the "still ask" list (the bot's, else the
  * person's), not a question (its options are answers, not an "allow": the person answers those) */
+/* bot step 3: a request answered on a channel by the bot's owner (botchan.c): as the card would; false when it was
+ * answered already (or gone) */
+bool yc_permission_answer(yc_thread *t, int seq, const char *option, const char *said) {
+    yc_item *it = yc_item_get(t, seq);
+    if (!it || it->kind != IT_PERMISSION || it->resolved || !it->token) return false;
+    cmd_permission(t, seq, option);
+    yc_item *x = yc_item_get(t, seq);
+    if (x && said) { yc_replace(&x->output, said); yc_item_emit(t, x); yc_item_save(t, x); }
+    return true;
+}
+
 bool yc_permission_auto(yc_thread *t, yc_item *it) {
     bool on = false;
     int64_t bot = yc_autos_chain_bot(t, &on);
