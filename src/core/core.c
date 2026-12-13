@@ -1681,7 +1681,17 @@ static void cmd_prompt(yc_thread *t, const char *text, const char *files_json) {
 
 static void cmd_permission(yc_thread *t, int seq, const char *option) {
     yc_item *it = yc_item_get(t, seq);
+    uint32_t from = yc_requester_now();
+    if (it && it->kind == IT_PERMISSION && it->resolved && from && t->answered_seq == seq && strcmp(t->answered_by, yc_client_name(from))) {
+        /* batch 9 (remote.md "同时操作"): the first answer counted; this one's client is told, and by whom */
+        char *msg = yc_t("core-answered-elsewhere", t->answered_by[0] ? t->answered_by : "?", NULL);
+        yc_toast(msg, 0);
+        free(msg);
+        return;
+    }
     if (!it || it->kind != IT_PERMISSION || it->resolved || !it->token) return;
+    t->answered_seq = seq;
+    yc_snprintf(t->answered_by, sizeof t->answered_by, "%s", from ? yc_client_name(from) : "YCode");
     if (t->drv) t->driver->answer(t, it, option);
     free(it->token);
     it->token = NULL;

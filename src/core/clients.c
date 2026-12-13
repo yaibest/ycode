@@ -176,6 +176,8 @@ uint32_t yc_clients_local(void) {
     return m;
 }
 
+const char *yc_client_name(uint32_t id) { return id >= 1 && id <= YC_CLIENTS && names[id] ? names[id] : ""; }
+
 bool yc_client_remote(uint32_t id) { conn *c = client_conn(id); return c && c->remote; }
 int yc_client_scope(uint32_t id) { conn *c = client_conn(id); return c ? c->scope : YC_SCOPE_LOCAL; }   /* in process: local */
 

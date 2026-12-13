@@ -2691,6 +2691,15 @@ else
         if grep -q "rc=0" <<<"$out" && grep -q "got EV_STATUS i1=0" <<<"$out" && [ -f "$HD/proj/mock-output.txt" ]
         then echo "ok    remote: a turn on the core with no window (ycoded) through the bridge"
         else echo "FAIL  remote: a turn on ycoded"; tail -3 <<<"$out"; keep_out $LINENO; fail=1; fi
+        # the same request answered by two remote clients (remote.md "同时操作"): the first counts, the other told by whom
+        (printf 'hello b\nexpecti EV_SUMMARY 1 30000\npause 1500\nsendf CMD_PERMISSION thread=@ seq=@ s1=allow\nexpect EV_TOAST 5000 answered-elsewhere\n' | "$WC" --spawn "$HD/ssh" > "$HD/b.out" 2>&1; echo "rc=$?" >> "$HD/b.out") &
+        sleep 1.5
+        out=$(printf 'hello a\nsendf CMD_NEW_THREAD project=1 s1=mock s2=again\nexpecti EV_SUMMARY 1 30000\nsendf CMD_PERMISSION thread=@ seq=@ s1=allow\nexpecti EV_STATUS 0 30000\n' | "$WC" --spawn "$HD/ssh" 2>&1; echo "rc=$?")
+        wait
+        out2=$(cat "$HD/b.out")
+        if grep -q "rc=0" <<<"$out" && grep -q "got EV_TOAST" <<<"$out2" && grep -q "rc=0" <<<"$out2"
+        then echo "ok    remote: one approval answered from two clients: the first counts, the other told"
+        else echo "FAIL  remote: two clients answering one approval"; tail -3 <<<"$out$out2"; keep_out $LINENO; fail=1; fi
     else echo "skip  remote: ycoded not built"; fi
     # the window switching environments (remote.md "单窗口，窗口内切换环境"; plan 09 step 1): a fake ssh runs the bridge on a
     # data folder of its own with a project there; switched to, back to this computer and to it again: each one's tabs

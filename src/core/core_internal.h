@@ -275,6 +275,8 @@ typedef struct yc_thread {
     char named[YC_MENTIONS_MAX][40];       /* J10, J13: the roles (or agents) the person named in their last message */
     int nnamed;
     unsigned named_used;                   /* J11: the named ones already allowed a start this turn (a bit each) */
+    int answered_seq;                      /* batch 9: the request last answered, and the client whose answer counted (its name: */
+    char answered_by[48];                  /* "local", "device-<id>"), for another client answering it too ("answered elsewhere") */
     unsigned named_started;                /* J12: the named ones started this turn (start_thread with their role) */
     char *named_text;                      /* J12: the person's message that named them (the task when sent directly) */
     char *named_note;                      /* J10: appended to the next message the agent gets (taken by cmd_prompt) */
@@ -1063,6 +1065,7 @@ int yc_core_work(void);                    /* core.c: threads working and termin
 void yc_core_retire(void);                 /* core.c: a client of another build: end once idle */
 /* batch 9 (docs/design/remote/remote.md): remote clients (by CMD_BRIDGE), their grade, the hello's facts */
 bool yc_client_remote(uint32_t id);        /* came by a bridge (SSH, the remote host's helper) */
+const char *yc_client_name(uint32_t id);   /* its hello's name, "" none */
 uint32_t yc_clients_local(void);           /* the bits of the clients connected that are on this machine */
 void yc_envs_emit(void);                   /* remote/envs.c: EV_ENVS to this machine's windows */
 void yc_envs_command(int op, const char *s1, const char *s2, const char *s3);   /* CMD_ENV */

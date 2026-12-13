@@ -660,6 +660,7 @@ enum {
     TR_core_already_project,
     TR_core_already_there,
     TR_core_always_allow,
+    TR_core_answered_elsewhere,
     TR_core_approvals,
     TR_core_attach_failed,
     TR_core_auth_callback_bad,
