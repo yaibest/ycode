@@ -426,6 +426,15 @@ typedef struct {
     float bench_threads_height;   /* the workbench's threads over its files, as dragged by the edge between, 0 the default */
     bool sidebar_shown;
     float sidebar_width;          /* 0: the default */
+    /* batch 9: the core this window's current link reaches (EV_HELLO's s1) */
+    struct {
+        bool remote;              /* it came by a bridge: a core on another machine */
+        bool notify_here;         /* EV_NOTIFIER: this window posts the system notifications (always, for a local core) */
+        int scope;                /* YC_SCOPE_* this window was let in with (LOCAL for a local core) */
+        char machine[40], os[12], sep[4];
+        char *home;               /* the core's home folder (paths shown with "~" by it, not by this machine's) */
+        double clock_skew;        /* the core's clock less this one's, seconds (R7: "3 minutes ago" by the core's time) */
+    } core;
     /* toasts to show this frame */
     char *toast_text;
     int toast_tone;

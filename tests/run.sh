@@ -2668,6 +2668,16 @@ else
        && grep -q '"incompatible":true' <<<"$out2" && ! grep -q "retiring" "$RD/data/core.log"
     then echo "ok    remote: grades and versions (view refused a change, another build kept the core, protocols that do not meet told)"
     else echo "FAIL  remote: grades and versions"; head -5 <<<"$out$out2"; keep_out $LINENO; fail=1; fi
+    # system notifications among remote clients (remote.md "衔接"): both post while neither was used; the one used
+    # posts, the other is told it does not (local windows never get EV_NOTIFIER: they post as before)
+    (printf 'hello b\nexpecti EV_NOTIFIER 1 5000\nexpecti EV_NOTIFIER 0 8000\n' | "$WC" --endpoint "$EP" --token "$TOK" --bridge full > "$RD/b.out" 2>&1; echo "rc=$?" >> "$RD/b.out") &
+    sleep 0.5
+    out=$(printf 'hello a\nexpecti EV_NOTIFIER 1 5000\nsend CMD_THREAD_SEEN\npause 800\nnone EV_NOTIFIER 1000\n' | "$WC" --endpoint "$EP" --token "$TOK" --bridge full 2>&1; echo "rc=$?")
+    wait
+    out2=$(cat "$RD/b.out")
+    if grep -q "rc=0" <<<"$out" && grep -q "got EV_NOTIFIER i1=0" <<<"$out2" && grep -q "rc=0" <<<"$out2"
+    then echo "ok    remote: one remote client posts the notifications (the one used last)"
+    else echo "FAIL  remote: notifications among remote clients"; tail -3 <<<"$out$out2"; keep_out $LINENO; fail=1; fi
 fi
 
 #@ group 28

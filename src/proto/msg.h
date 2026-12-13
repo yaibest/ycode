@@ -124,6 +124,9 @@ enum {
                           (oldest first), then to review, at most YC_DOCK_ASKS, a line each "thread \t e|w|r \t title" (the title cut
                           at YC_DOCK_TITLE bytes); sent when they change (once a turn of the core's loop at most), and for each
                           project at start */
+    EV_NOTIFIER,       /* batch 9 (docs/design/remote/remote.md "衔接"), to a remote client: i1 1 it posts the system notifications,
+                          0 another remote client does (the one the person used last, within YC_NOTIFY_RECENT). Local windows never
+                          get it: they post as they always did */
     EV_KINDS           /* not a kind: the count, for proto/route.c's table */
 };
 
@@ -386,6 +389,7 @@ enum { FILE_OP_NEW_FILE = 0, FILE_OP_NEW_DIR, FILE_OP_RENAME, FILE_OP_TRASH, FIL
  * both have. COMPACT: proto/wire.c's compact frames (transport.md "帧的紧凑编码"), remote connections only */
 enum { YC_CAP_COMPACT = 1 };
 #define YC_CAPS 0u           /* this build's (none yet) */
+#define YC_NOTIFY_RECENT 300.0   /* seconds: a remote client the person used within this posts the notifications (EV_NOTIFIER) */
 #define YC_PROTO_MIN 1       /* the oldest it still speaks: a client's [lowest, newest] must meet [YC_PROTO_MIN, YC_PROTO_VERSION] */
 
 /* api-client.md AP2: what "test direct" found for an endpoint (RK_AGENTS' "direct") */

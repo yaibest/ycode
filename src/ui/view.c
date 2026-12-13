@@ -77,6 +77,7 @@ void ui_seen_test(int looking) { looking_test = looking; }
 void ui_notify_test_answer(const char *id, int action) { yc_snprintf(test_answer.id, sizeof test_answer.id, "%s", id); test_answer.action = action; }
 
 static void post(const char *id, const char *title, const char *body, bool ask) {
+    if (M.core.remote && !M.core.notify_here) return;   /* batch 9: another remote client of that core posts them (EV_NOTIFIER) */
     if (notify_sink) notify_sink(id, title, body, ask);
     else yc_notify_post(id, title, body, ask);
 }

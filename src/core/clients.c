@@ -99,6 +99,7 @@ typedef struct conn {
     char device[72];       /* the device's key fingerprint (npf), "" none */
     double last_input;     /* when it last sent a command that is the person's (not a ping, a subscription): notifications */
     yc_hold hold;          /* a remote one's events past its budget, merged */
+    int notifier;          /* EV_NOTIFIER's i1 last sent to it, -1 none yet */
     double last_drain;     /* when a write to it last finished (yc_now) */
     struct conn *next;
 } conn;
@@ -106,7 +107,8 @@ typedef struct conn {
 static conn *conns;
 static conn *by_id[YC_CLIENTS + 1];
 static conn *client_conn(uint32_t id) { return id >= 1 && id <= YC_CLIENTS ? by_id[id] : NULL; }
-static struct { size_t held, merged, closed; } RS;   /* remote backlog: events held, merged away, clients closed for it */
+static struct { size_t held, merged, closed; } RS;
+static void notifiers(void);   /* remote backlog: events held, merged away, clients closed for it */
 static void close_conn(conn *c);
 static int remotes(void) { int n = 0; for (conn *c = conns; c; c = c->next) n += c->remote && !c->closing; return n; }
 static uv_pipe_t server;
@@ -206,6 +208,27 @@ static void clients_said(void) {
 
 static void clients_changed(void) { W.sent = false; clients_said(); }
 
+/* Which remote client posts the system notifications (remote.md "衔接"): of those the person used within
+ * YC_NOTIFY_RECENT, the latest; none of them used, every one. Each told when its part changes (EV_NOTIFIER). Local
+ * windows take no part: they post as before, whatever a remote client did. */
+static void notifiers(void) {
+    if (!listening || CORE.quitting) return;
+    double now = yc_now(), best = 0;
+    conn *pick = NULL;
+    for (conn *c = conns; c; c = c->next)
+        if (c->id && c->remote && !c->closing && c->last_input && now - c->last_input < YC_NOTIFY_RECENT && c->last_input > best) { best = c->last_input; pick = c; }
+    for (conn *c = conns; c; c = c->next) {
+        if (!c->id || !c->remote || c->closing || c->raise_only) continue;
+        int part = !pick || pick == c;
+        if (part == c->notifier) continue;
+        c->notifier = part;
+        yc_msg *m = yc_msg_new(EV_NOTIFIER);
+        m->i1 = part;
+        m->to = yc_client_bit(c->id);
+        yc_emit(m);
+    }
+}
+
 /* each second (core.c's flush): which windows do not answer */
 void yc_clients_tick(void) {
     if (!listening) return;
@@ -225,6 +248,7 @@ void yc_clients_tick(void) {
         c->stuck = stuck;
     }
     clients_said();
+    notifiers();   /* (one used a while ago is not the latest any more) */
 }
 
 /* CMD_RAISE: the windows but the one that asked come to the front */
@@ -264,6 +288,7 @@ static void close_conn(conn *c) {
     uv_close((uv_handle_t *)&c->pipe, on_closed);
     if (c->id && !yc_clients_count()) alone_since = yc_now();
     if (c->id) clients_said();
+    if (c->id && c->remote) notifiers();
     if (c->id && on_gone) on_gone();
 }
 
@@ -405,7 +430,7 @@ static void on_frame(void *u, yc_msg *m) {
         return;
     }
     if (c->id && c->remote && m->kind != CMD_PING && m->kind != CMD_SUB && m->kind != CMD_UNSUB && m->kind != CMD_TERM_ACK && m->kind != CMD_UI_STATE_SAVE)
-        c->last_input = yc_now();   /* the person at that client did something (notifications go to the latest: yc_clients_notify_to) */
+        { bool first = c->last_input == 0 || yc_now() - c->last_input > 5; c->last_input = yc_now(); if (first) notifiers(); }   /* the person at that client: notifications go to the latest (notifiers) */
     if (!c->id) {
         bool ok = m->kind == CMD_HELLO && m->s1 && strlen(m->s1) == strlen(token);
         unsigned diff = 0;   /* compared whole, not stopping at the first difference */
@@ -454,14 +479,17 @@ static void on_frame(void *u, yc_msg *m) {
         if (!c->remote) c->scope = YC_SCOPE_LOCAL;
         c->raise_only = m->s2 && !strcmp(m->s2, "raise");
         by_id[id] = c;
-        if (!c->raise_only) { W.lost = false; W.lost_work = 0; clients_changed(); }   /* a window back: the one lost is not shown any more */
+        if (!c->raise_only) { W.lost = false; W.lost_work = 0; clients_changed(); }
+        c->notifier = -1;   /* a window back: the one lost is not shown any more */
         fprintf(stderr, "ycode core: client %u (%s) connected%s%s\n", id, m->s2 ? m->s2 : "?", c->remote ? " remote by " : "", c->remote ? c->route : "");
         connected |= yc_client_bit(id);
         free(m->s1);   /* the token goes no further */
         m->s1 = NULL;
     }
     m->from = c->id;
+    bool hello = m->kind == CMD_HELLO && c->remote;
     yc_core_accept(m);
+    if (hello) notifiers();   /* after its greeting: its part, and the others' again */
 }
 
 static void on_alloc(uv_handle_t *h, size_t want, uv_buf_t *b) { (void)h; (void)want; static char buf[65536]; *b = uv_buf_init(buf, sizeof buf); }

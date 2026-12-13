@@ -1,6 +1,7 @@
 #include "base/util.h"
 #include "ui/model.h"
 #include "proto/link.h"
+#include "proto/route.h"
 #include "ui/term/term.h"
 #include "proto/items.h"
 #include "ui/res.h"
@@ -1558,6 +1559,33 @@ static void thread_reorder(ui_thread *t, bool fresh) {
     M.threads[to] = t;
 }
 
+/* EV_HELLO's s1 (proto/msg.h): which machine the core is on, its paths' ways, its clock (batch 9) */
+static void hello_about(const yc_msg *m) {
+    M.core.remote = false;
+    M.core.notify_here = true;
+    M.core.scope = YC_SCOPE_LOCAL;
+    M.core.machine[0] = 0;
+#ifdef _WIN32
+    yc_snprintf(M.core.sep, sizeof M.core.sep, "\\");
+#else
+    yc_snprintf(M.core.sep, sizeof M.core.sep, "/");
+#endif
+    yyjson_doc *d = m->s1 ? yyjson_read(m->s1, strlen(m->s1), 0) : NULL;
+    yyjson_val *o = yyjson_doc_get_root(d);
+    if (yyjson_is_obj(o)) {
+        M.core.remote = yyjson_get_bool(yyjson_obj_get(o, "remote"));
+        yyjson_val *sc = yyjson_obj_get(o, "scope");
+        if (yyjson_is_int(sc)) M.core.scope = (int)yyjson_get_int(sc);
+        const char *v;
+        if ((v = yyjson_get_str(yyjson_obj_get(o, "machine")))) yc_snprintf(M.core.machine, sizeof M.core.machine, "%s", v);
+        if ((v = yyjson_get_str(yyjson_obj_get(o, "os")))) yc_snprintf(M.core.os, sizeof M.core.os, "%s", v);
+        if ((v = yyjson_get_str(yyjson_obj_get(o, "sep")))) yc_snprintf(M.core.sep, sizeof M.core.sep, "%s", v);
+        yc_replace(&M.core.home, yyjson_get_str(yyjson_obj_get(o, "home")));
+    }
+    yyjson_doc_free(d);
+    if (m->base) M.core.clock_skew = (double)m->base / 1000.0 - yc_now();
+}
+
 void model_apply(yc_msg *m) {
     if (m->kind >= 0 && m->kind < EV_KINDS) seen_kinds[m->kind]++;
     switch (m->kind) {
@@ -1781,6 +1809,8 @@ void model_apply(yc_msg *m) {
         if (t) ui_res_note_ver(ui_rkey(RK_ITEMS, t->id), m->ver);
         break;
     }
+    case EV_NOTIFIER: M.core.notify_here = m->i1 != 0 || !M.core.remote; break;
+    case EV_PONG: if (m->base) M.core.clock_skew = (double)m->base / 1000.0 - yc_now(); break;
     case EV_MARKS: {
         ui_thread *t = model_thread(m->thread);
         if (t) { t->pinned = m->i1 != 0; t->archived = m->i2 != 0; t->snooze_until = (int64_t)m->ver; }
@@ -1825,6 +1855,7 @@ void model_apply(yc_msg *m) {
     case EV_HELLO: {
         uint64_t was = ui_res_epoch();
         ui_res_apply(m);
+        hello_about(m);
         /* J50: a new core counts its items' versions from 1 again: what this window holds of before keeps its content but
          * not its version, or the new core's (an approval it found expired, a tool it found cut off) would lose to it */
         if (was && m->ver != was)

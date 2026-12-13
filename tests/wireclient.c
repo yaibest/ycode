@@ -7,6 +7,7 @@
  *   hello [name] [build] [lowest] [newest]   CMD_HELLO; waits for EV_HELLO, prints "hello <its s1>"
  *   send <KIND> [s1] [i1]                    a command (by its name, below)
  *   expect <KIND> [ms] [text]                waits for an event of that kind (s1 containing text); prints "got ..."
+ *   expecti <KIND> <i1> [ms]                 waits for an event of that kind whose i1 is that
  *   none <KIND> <ms>                         fails if one comes within ms
  *   pause <ms>                               reads nothing for ms (a slow client)
  *   drain <ms>                               reads and drops for ms, printing how many of each kind came
@@ -36,7 +37,7 @@ extern char **environ;
 static const struct { const char *name; int kind; } KINDS[] = {
     { "EV_HELLO", EV_HELLO }, { "EV_PONG", EV_PONG }, { "EV_TOAST", EV_TOAST }, { "EV_PROJECT", EV_PROJECT },
     { "EV_SETTINGS", EV_SETTINGS }, { "EV_THREAD", EV_THREAD }, { "EV_BYE", EV_BYE }, { "EV_RES", EV_RES },
-    { "EV_ITEM", EV_ITEM }, { "EV_APPEND", EV_APPEND }, { "EV_STATUS", EV_STATUS }, { "EV_SUMMARY", EV_SUMMARY },
+    { "EV_ITEM", EV_ITEM }, { "EV_NOTIFIER", EV_NOTIFIER }, { "CMD_THREAD_SEEN", CMD_THREAD_SEEN }, { "EV_APPEND", EV_APPEND }, { "EV_STATUS", EV_STATUS }, { "EV_SUMMARY", EV_SUMMARY },
     { "CMD_PING", CMD_PING }, { "CMD_QUIT", CMD_QUIT }, { "CMD_PROMPT", CMD_PROMPT }, { "CMD_ADD_PROJECT", CMD_ADD_PROJECT },
     { "CMD_RAISE", CMD_RAISE }, { "CMD_BYE", CMD_BYE }, { "CMD_UPDATE", CMD_UPDATE }, { "CMD_NEW_THREAD", CMD_NEW_THREAD },
 };
@@ -204,6 +205,13 @@ int main(int argc, char **argv) {
                     goto next;
                 }
             fprintf(stderr, "wireclient: step %d: no %s%s%s\n", step, w[1], text ? " with " : "", text ? text : "");
+            return 1;
+        } else if (!strcmp(w[0], "expecti") && nw > 2) {
+            int kind = kind_of(w[1]), want = atoi(w[2]);
+            double until = now_ms() + (nw > 3 ? atof(w[3]) : 10000);
+            for (yc_msg *m; (m = next_event(until)); yc_msg_free(m))
+                if (m->kind == kind && m->i1 == want) { printf("got %s i1=%d\n", name_of(kind), want); fflush(stdout); yc_msg_free(m); goto next; }
+            fprintf(stderr, "wireclient: step %d: no %s with i1 %d\n", step, w[1], want);
             return 1;
         } else if (!strcmp(w[0], "none") && nw > 2) {
             int kind = kind_of(w[1]);
