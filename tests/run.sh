@@ -2774,6 +2774,40 @@ else
     if [ "$H2" -gt "$H1" ] && grep -q "its core has gone: ending" "$NP/data/remote-host.log"
     then echo "ok    remote: the helper killed is started again; the core killed, its helper ends"
     else echo "FAIL  remote: the helper's watch (listening $H1 then $H2)"; tail -3 "$NP/data/remote-host.log"; fail=1; fi
+    # the platform (plan 09 step 3; ycode-platform, its own repository): its binary from YCODE_PLATFORM_BIN or beside this
+    # checkout; never the official one (a platform of its own on loopback, dev TLS). The host imports its config, enables
+    # remote, logs in to an account (the owner), enrolls (a number), makes a share code; the window pairs with the link
+    # through the platform's relay and switches as before. No binary: skipped, said so
+    PBIN=${YCODE_PLATFORM_BIN:-$ROOT/../ycode-platform/bin/ycode-platform}
+    [ -x "$PBIN" ] || PBIN=$ROOT/../../../ycode-platform/bin/ycode-platform
+    if [ -x "$PBIN" ]; then
+        PL="$WORK/plat" && rm -rf "$PL" && mkdir -p "$PL/pd" "$PL/data" "$PL/proj"
+        PP=$((18000 + $$ % 900)); PU=$((PP + 1000))
+        "$PBIN" init --data "$PL/pd" --public 127.0.0.1 --port $PP --udp-port $PU --name "Test platform" >/dev/null 2>&1
+        "$PBIN" account add --data "$PL/pd" --login me@example.com --password secret123 --name Me >/dev/null 2>&1
+        "$PBIN" config --data "$PL/pd" > "$PL/config.json" 2>/dev/null
+        "$PBIN" serve --data "$PL/pd" --listen 127.0.0.1:$PP --public 127.0.0.1 --port $PP --udp-port $PU --dev-tls > "$PL/serve.log" 2>&1 &
+        PSV=$!
+        (cd "$PL/proj" && echo "# hproj" > README.md && echo remote > REMOTE.md && git init -q && git add . && git -c user.email=t@t -c user.name=t commit -qm init)
+        printf '[{"id":"mock","name":"Mock agent","command":"%s","args":["-I","%s/tests/mock_acp.py"]}]' "$PY" "$ROOTW" > "$PL/data/agents.json"
+        printf '#!/bin/sh\nexec env YCODE_DATA_DIR="%s" "%s" --bridge\n' "$PL/data" "$BIN" > "$PL/ssh" && chmod +x "$PL/ssh"
+        export_dd() { env YCODE_DATA_DIR="$PL/data" "$BIN" remote "$@"; }
+        export_dd platform import "$PL/config.json" >/dev/null 2>&1
+        export_dd enable --port $((PP + 2000)) --host 127.0.0.1 >/dev/null 2>&1
+        export_dd login me@example.com secret123 >/dev/null 2>&1
+        for i in $(seq 1 60); do grep -q '"online":true' "$PL/data/remote/host-status.json" 2>/dev/null && grep -q '"owner":"[1-9]' "$PL/data/remote/host-status.json" && break; sleep 0.5; done
+        printf 'hello t\nsendf CMD_ADD_PROJECT s1=%s\nexpect EV_PROJECT 10000\n' "$PL/proj" | "$WC" --spawn "$PL/ssh" >/dev/null 2>&1
+        LINK=$(export_dd pair --uses 3 2>&1)
+        fresh
+        run "remote: switching to an environment on a platform (pairing link)" YCODE_SELFTEST_PLATFORM="$PL/config.json" YCODE_SELFTEST_ENVSWITCH="$LINK"
+        if grep -q "selftest: envswitch local_tab=1 remote_tab=1 home_kept=1 settings_kept=1" <<<"$LAST" && grep -q "connected remote by npf" "$PL/data/core.log" \
+           && grep -q '"number":"[1-9]' "$PL/data/remote/host-status.json"
+        then echo "ok    remote: through the platform (enrolled, owned, a share code paired, the relay)"
+        else echo "FAIL  remote: through the platform (link $LINK)"; cat "$PL/data/remote/host-status.json" 2>/dev/null; tail -3 "$PL/data/remote-host.log"; fail=1; fi
+        export_dd disable >/dev/null 2>&1
+        CP=$(cat "$PL/data/run/core.pid" 2>/dev/null); [ -n "$CP" ] && kill "$CP" 2>/dev/null
+        kill $PSV 2>/dev/null
+    else echo "skip  remote: through the platform (no ycode-platform binary: YCODE_PLATFORM_BIN)"; fi
 fi
 
 #@ group 28
