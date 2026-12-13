@@ -440,6 +440,24 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         else if (phase < 4 && !strcmp(st, "failed")) { fprintf(stderr, "selftest: update failed\n"); shot("update-failed"); phase = 4; next(99); }
         if (phase < 4) return;
     }
+    if (getenv("YCODE_SELFTEST_ENVGO") && S.step >= 1) {   /* batch 9: an environment known already, switched to: up? */
+        static int ph;
+        static double at;
+        if (!at) at = yc_now();
+        if (ph == 0 && M.nenvs && yc_now() - at > 1.0) {
+            const char *want = getenv("YCODE_SELFTEST_ENVGO");
+            bool sw = ui_env_switch(*want ? want : M.envs[0].id);
+            fprintf(stderr, "selftest: envgo switch=%d route=%s platforms=%d\n", sw, M.envs[0].route, M.nplatforms);
+            ph = 1; at = yc_now();
+        } else if (ph == 1 && ((yc_link_state() == YC_LINK_UP && M.core.remote && M.nprojects) || yc_now() - at > 45)) {
+            bool up = yc_link_state() == YC_LINK_UP && M.core.remote;
+            fprintf(stderr, "selftest: envgo up=%d seconds=%.1f projects=%d\n", up, yc_now() - at, M.nprojects);
+            ui_env_switch(NULL);
+            ph = 999;
+            next(up ? 51 : 99);
+        }
+        if (ph != 999) return;
+    }
     if (getenv("YCODE_SELFTEST_REMOTEPAGE") && S.step >= 1) {   /* batch 9: the settings page "Devices & remote", a shot */
         static int ph;
         static double at;

@@ -20,6 +20,7 @@
 
 typedef struct {
     char id[24], name[128], route[ENV_FIELD], platform[ENV_FIELD], machine[40], last_route[16];
+    char direct[ENV_FIELD];   /* offline direct (EV_DIRECT_KEY): "<addresses>|<port>|<key>", "" none */
     int64_t last_at;
 } env;
 
@@ -33,6 +34,8 @@ static int nplats;
 static char *envs_path(void) { char *d = yc_data_dir(); char *p = yc_printf("%s/remote/environments.json", d); free(d); return p; }
 
 static void field(char *out, size_t cap, const char *v) { yc_snprintf(out, cap, "%s", v ? v : ""); }
+
+static void plats_load(void);
 
 static void load(void) {
     if (loaded) return;
@@ -55,9 +58,11 @@ static void load(void) {
         field(e->platform, sizeof e->platform, yc_jstr(o, "platform"));
         field(e->machine, sizeof e->machine, yc_jstr(o, "machine"));
         field(e->last_route, sizeof e->last_route, yc_jstr(o, "last_route"));
+        field(e->direct, sizeof e->direct, yc_jstr(o, "direct"));
         e->last_at = yyjson_get_sint(yyjson_obj_get(o, "last_at"));
     }
     yyjson_doc_free(d);
+    plats_load();   /* (the platforms its environments are on) */
 }
 
 static void plats_load(void) {
@@ -116,6 +121,7 @@ static char *to_json(void) {
         yyjson_mut_obj_add_str(d, o, "machine", e->machine);
         yyjson_mut_obj_add_int(d, o, "last_at", e->last_at);
         yyjson_mut_obj_add_str(d, o, "last_route", e->last_route);
+        if (e->direct[0]) yyjson_mut_obj_add_str(d, o, "direct", e->direct);
     }
     char *json = yyjson_mut_write(d, YYJSON_WRITE_PRETTY, NULL);
     yyjson_mut_doc_free(d);
@@ -199,6 +205,7 @@ void yc_envs_command(int op, const char *s1, const char *s2, const char *s3) {
             field(e->route, sizeof e->route, yc_jstr(o, "route"));
         }
         if (yc_jstr(o, "platform")) field(e->platform, sizeof e->platform, yc_jstr(o, "platform"));
+        if (yc_jstr(o, "direct")) field(e->direct, sizeof e->direct, yc_jstr(o, "direct"));
         yyjson_doc_free(d);
         saved(NULL);
     } else if (op == YC_ENV_DELETE && s1) {

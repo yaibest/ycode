@@ -140,6 +140,7 @@ void yc_devices_command(int op, const char *key, int scope) {
         v->revoked = true;
         yc_clients_device_drop(key);
         if (!strncmp(v->key, "key:", 4)) {   /* paired through libnpf: the helper removes its pairing too (its request file) */
+            if (v->scope != YC_SCOPE_VIEW) yc_remote_rotate_key();   /* it may have had the direct key: changed */
             char *d = yc_data_dir();
             unpair_job *j = calloc(1, sizeof *j);
             if (!j) abort();

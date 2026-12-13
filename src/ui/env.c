@@ -31,6 +31,8 @@ static struct {
     bool direct;               /* the current remote one is a direct environment (libnpf), not SSH */
     bool on_platform;          /* ... one by number on a platform (libnpf too) */
     char secret[128];          /* the next platform connection's first pairing (a share code or a password), "" none */
+    double switched_at;        /* when the current remote one was switched to (yc_now) */
+    bool fallback;             /* the current platform one runs on its offline direct key now */
     bool identity_changed;     /* the current remote one said another machine id than the one kept */
     char pending_route[512];   /* "connect to" asked: the environment with this route switched to once it is listed */
     unsigned long switches;    /* (self tests) */
@@ -118,6 +120,8 @@ bool ui_env_switch(const char *id) {
     M.core.remote = false;
     E.direct = direct || plat;
     E.on_platform = plat != NULL;
+    E.switched_at = yc_now();
+    E.fallback = false;
     if (to) {
         const yc_link_impl *link = &YC_LINK_SSH;
 #ifdef YCODE_NPF
@@ -258,4 +262,55 @@ void ui_env_retry(void) {
     yc_snprintf(id, sizeof id, "%s", e->id);
     ui_env_switch(NULL);
     ui_env_switch(id);
+}
+
+/* EV_DIRECT_KEY: the host's offline direct key, kept with this environment by this computer's core (remote.md "离线直连") */
+void ui_env_direct_key(const char *addrs, int port, const char *key) {
+    const struct ui_env *e = ui_env_now();
+    if (!e || !E.on_platform || !addrs || !*addrs || !key || strlen(key) != 64 || port <= 0) return;
+    char direct[512];
+    yc_snprintf(direct, sizeof direct, "%s|%d|%s", addrs, port, key);
+    if (!strcmp(e->direct, direct)) return;
+    yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *o = yyjson_mut_obj(d);
+    yyjson_mut_doc_set_root(d, o);
+    yyjson_mut_obj_add_str(d, o, "id", e->id);
+    yyjson_mut_obj_add_str(d, o, "direct", direct);
+    char *json = yyjson_mut_write(d, 0, NULL);
+    yyjson_mut_doc_free(d);
+    yc_msg *m = yc_msg_new(CMD_ENV);
+    m->i1 = YC_ENV_SET;
+    m->s1 = json ? yc_strdup(json) : NULL;
+    free(json);
+    yc_home_send(m);
+}
+
+#define FALLBACK_AFTER 15.0   /* seconds a platform environment may take before its offline direct key is tried */
+
+void ui_env_frame(void) {
+#ifdef YCODE_NPF
+    const struct ui_env *e = ui_env_now();
+    static double told;
+    if (getenv("YCODE_TRACE_ENV") && e && yc_now() - told > 3) { told = yc_now(); fprintf(stderr, "trace: env frame on_platform=%d fallback=%d direct=%d link=%d since=%.1f\n", E.on_platform, E.fallback, e->direct[0] != 0, yc_link_state(), yc_now() - E.switched_at); }
+    if (!e || !E.on_platform || E.fallback || !e->direct[0] || yc_link_state() == YC_LINK_UP || yc_now() - E.switched_at < FALLBACK_AFTER) return;
+    char addrs[400], key[80];
+    int port = 0;
+    if (sscanf(e->direct, "%399[^|]|%d|%79s", addrs, &port, key) != 3 || strlen(key) != 64) return;
+    char *comma = strchr(addrs, ',');
+    if (comma) *comma = 0;   /* (the first address: the host's own list, its LAN one first) */
+    uint8_t psk[32];
+    for (int i = 0; i < 32; i++) { unsigned v = 0; sscanf(key + i * 2, "%2x", &v); psk[i] = (uint8_t)v; }
+    E.fallback = true;
+    fprintf(stderr, "ycode: environment %s: the platform not reached, its offline direct key tried (%s:%d)\n", e->name, addrs, port);
+    char *data = yc_data_dir(), *dir = yc_printf("%s/remote/%s/npf-direct", data, e->id);
+    yc_link_remote_stop();
+    yc_link_npf_target(addrs, port, psk, dir);
+    memset(psk, 0, sizeof psk);
+    free(dir); free(data);
+    if (yc_link_remote_start(&YC_LINK_NPF)) {
+        char name[64];
+        yc_snprintf(name, sizeof name, "device-%.32s", M.home_machine[0] ? M.home_machine : "unknown");
+        hello_to(yc_core_send, name);
+    }
+#endif
 }

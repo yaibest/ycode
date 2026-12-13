@@ -427,7 +427,7 @@ typedef struct {
     bool sidebar_shown;
     float sidebar_width;          /* 0: the default */
     /* batch 9: the environments this computer knows (EV_ENVS, from its own core), and the current one (ui/env.c) */
-    struct ui_env { char id[24], name[128], route[512], machine[40], last_route[16]; int64_t last_at; } envs[YC_ENVS];
+    struct ui_env { char id[24], name[128], route[512], machine[40], last_route[16], direct[512]; int64_t last_at; } envs[YC_ENVS];
     int nenvs;
     char env[24];                 /* the current environment's id, "" this computer */
     struct ui_platform { char id[17], name[128]; char *config; } platforms[YC_PLATFORMS];   /* (EV_ENVS s2) */

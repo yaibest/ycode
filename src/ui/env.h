@@ -22,6 +22,8 @@ void ui_env_listed(void);      /* model.c: EV_ENVS */
 void ui_env_status(char *out, size_t cap, bool *failed);
 bool ui_env_identity_changed(void);
 void ui_env_want(const char *id);   /* `--env=<id>`: that one current once this computer's core lists it */
+void ui_env_direct_key(const char *addrs, int port, const char *key);   /* EV_DIRECT_KEY (model.c) */
+void ui_env_frame(void);       /* each frame: a platform environment not reached falls back to its offline direct key */
 void ui_env_retry(void);       /* the remote link started anew */
 unsigned long ui_env_switches(void);   /* (self tests) */
 

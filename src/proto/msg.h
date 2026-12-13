@@ -135,6 +135,9 @@ enum {
                           passphrase, a host key to confirm): seq its number, s1 ssh's words; answered by yc_link_ssh_answer */
     EV_REMOTE_KEY,     /* batch 9: CMD_REMOTE KEY's answer, to the window that asked (this machine's only): s1 the direct key (64 hex);
                           i1 1: SHARE's, s1 the pairing link (ycode://pair/...), or s2 why not */
+    EV_DIRECT_KEY,     /* batch 9 (remote.md "离线直连"), to a "full" device that came through the platform: s1 the host's direct key
+                          (64 hex), i1 its port, s2 its LAN addresses (comma-separated): kept with the environment, used when the
+                          platform cannot be reached. A device revoked makes the host change the key */
     EV_KINDS           /* not a kind: the count, for proto/route.c's table */
 };
 

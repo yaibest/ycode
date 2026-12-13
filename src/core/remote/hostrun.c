@@ -24,7 +24,10 @@ static struct {
     double starts[HOST_RESTARTS];
     int nstarts;
     char why[160];               /* given up: the last exit */
-    char status[1024];           /* the helper's remote/host-status.json, read on the IO lane each 2 s while it runs */
+    char status[1024];
+    uint8_t psk[32];             /* the direct key as host.json said at the last apply (offline direct: given to "full" devices) */
+    int port;
+    bool have_psk;           /* the helper's remote/host-status.json, read on the IO lane each 2 s while it runs */
     uv_timer_t status_timer;
     bool status_timer_on;
     uv_timer_t again;
@@ -97,6 +100,8 @@ void yc_remote_host_apply(void) {
     char why[200];
     bool ok = yc_host_cfg_load(CORE.data_dir, &c, why, sizeof why);
     bool want = ok && c.enabled;
+    R.have_psk = ok;
+    if (ok) { memcpy(R.psk, c.psk, 32); R.port = c.direct_port; }
     memset(&c, 0, sizeof c);
     R.wanted = want;
     if (want && R.running) { R.why[0] = 0; R.nstarts = 0; R.restart = true; uv_process_kill(&R.proc, SIGTERM); }   /* its config read again */
@@ -267,4 +272,46 @@ void yc_remote_host_command(int op, int port) {
     memset(&c, 0, sizeof c);
     yc_task_opts o = { .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YC_TASK_KEEP, .serial = "hostcfg" };
     yc_sched(&o, save_work, save_after, j);
+}
+
+/* offline direct (remote.md): a "full" device that came through the platform gets the direct key, the port and this
+ * machine's LAN addresses, to keep with its environment for when the platform cannot be reached */
+void yc_remote_direct_key_to(uint32_t client) {
+    if (!R.have_psk || !R.running) return;
+    uv_interface_address_t *ifs = NULL;
+    int nif = 0;
+    yc_buf addrs = { 0 };
+    if (uv_interface_addresses(&ifs, &nif) == 0) {
+        for (int i = 0; i < nif && addrs.len < 400; i++) {
+            if (ifs[i].is_internal || ifs[i].address.address4.sin_family != AF_INET) continue;
+            char ip[64];
+            uv_ip4_name(&ifs[i].address.address4, ip, sizeof ip);
+            if (addrs.len) yc_buf_append(&addrs, ",", 1);
+            yc_buf_puts(&addrs, ip);
+        }
+        uv_free_interface_addresses(ifs, nif);
+    }
+    yc_msg *m = yc_msg_new(EV_DIRECT_KEY);
+    m->s1 = malloc(65);
+    if (!m->s1) abort();
+    yc_psk_hex(R.psk, m->s1);
+    m->i1 = R.port;
+    m->s2 = addrs.p ? addrs.p : yc_strdup("");
+    m->to = yc_client_bit(client);
+    yc_emit(m);
+}
+
+/* a device of the direct key revoked: the key changed (the others get the new one when they next come) */
+void yc_remote_rotate_key(void) {
+    yc_host_cfg c;
+    char why[200];
+    if (!yc_host_cfg_load(CORE.data_dir, &c, why, sizeof why)) return;
+    yc_host_cfg_new_key(&c);
+    save_job *j = malloc(sizeof *j);
+    if (!j) abort();
+    j->c = c;
+    memset(&c, 0, sizeof c);
+    yc_task_opts o = { .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YC_TASK_KEEP, .serial = "hostcfg" };
+    yc_sched(&o, save_work, save_after, j);   /* (then applied: the helper started again with the new key) */
+    fprintf(stderr, "ycode core: the direct key changed (a device revoked)\n");
 }

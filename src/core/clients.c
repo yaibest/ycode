@@ -690,6 +690,7 @@ static void on_frame(void *u, yc_msg *m) {
     }
     yc_core_accept(m);
     if (hello) notifiers();   /* after its greeting: its part, and the others' again */
+    if (hello && !strcmp(c->route, "npf") && c->scope == YC_SCOPE_FULL && !strncmp(c->device, "key:", 4)) yc_remote_direct_key_to(c->id);   /* offline direct */
     if (hello) linger_notice(c->id);
 }
 

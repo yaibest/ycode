@@ -319,6 +319,7 @@ static void pending_platform_env(void) {
 
 void ui_env_dialogs(cui_ctx *ui) {
     pending_platform_env();
+    ui_env_frame();
     if (M.askpass_seq && M.env[0]) askpass_dialog(ui);
     if (B.open && !M.core.remote) B.open = false;   /* (the environment changed meanwhile) */
     if (B.open) browse_dialog(ui);

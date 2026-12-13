@@ -2793,7 +2793,7 @@ else
         printf '#!/bin/sh\nexec env YCODE_DATA_DIR="%s" "%s" --bridge\n' "$PL/data" "$BIN" > "$PL/ssh" && chmod +x "$PL/ssh"
         export_dd() { env YCODE_DATA_DIR="$PL/data" "$BIN" remote "$@"; }
         export_dd platform import "$PL/config.json" >/dev/null 2>&1
-        export_dd enable --port $((PP + 2000)) --host 127.0.0.1 >/dev/null 2>&1
+        export_dd enable --port $((PP + 2000)) >/dev/null 2>&1   # (every address: the offline direct key is given with the LAN ones)
         export_dd login me@example.com secret123 >/dev/null 2>&1
         for i in $(seq 1 60); do grep -q '"online":true' "$PL/data/remote/host-status.json" 2>/dev/null && grep -q '"owner":"[1-9]' "$PL/data/remote/host-status.json" && break; sleep 0.5; done
         printf 'hello t\nsendf CMD_ADD_PROJECT s1=%s\nexpect EV_PROJECT 10000\n' "$PL/proj" | "$WC" --spawn "$PL/ssh" >/dev/null 2>&1
@@ -2804,6 +2804,13 @@ else
            && grep -q '"number":"[1-9]' "$PL/data/remote/host-status.json"
         then echo "ok    remote: through the platform (enrolled, owned, a share code paired, the relay)"
         else echo "FAIL  remote: through the platform (link $LINK)"; cat "$PL/data/remote/host-status.json" 2>/dev/null; tail -3 "$PL/data/remote-host.log"; fail=1; fi
+        # offline direct (remote.md): the device kept the host's direct key; the platform stopped, the same environment is
+        # reached on it after FALLBACK_AFTER
+        kill $PSV 2>/dev/null; sleep 1
+        out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_ENVGO= "$BIN" 2>&1)
+        if grep -q "selftest: envgo up=1" <<<"$out" && grep -q "offline direct key tried" <<<"$out"
+        then echo "ok    remote: the platform down, its offline direct key reached the host"
+        else echo "FAIL  remote: offline direct"; grep "envgo\|offline" <<<"$out" | head -3; keep_out $LINENO; fail=1; fi
         # revoked on the host: its libnpf pairing goes too (the helper's request file)
         DKEY=$(grep -o 'key:[0-9a-f]*' "$PL/data/remote/devices.json" | head -1)
         printf 'hello local\nsendf CMD_DEVICE i1=2 s1=%s\nsend CMD_PING\nexpect EV_PONG 3000\n' "$DKEY" | "$WC" --endpoint "$PL/data/run/core.sock" --token "$(cat "$PL/data/run/core.token")" >/dev/null 2>&1

@@ -1593,6 +1593,7 @@ static void envs_read(const char *json) {
         if ((v = js(o, "route"))) yc_snprintf(e->route, sizeof e->route, "%s", v);
         if ((v = js(o, "machine"))) yc_snprintf(e->machine, sizeof e->machine, "%s", v);
         if ((v = js(o, "last_route"))) yc_snprintf(e->last_route, sizeof e->last_route, "%s", v);
+        if ((v = js(o, "direct"))) yc_snprintf(e->direct, sizeof e->direct, "%s", v);
         e->last_at = yyjson_get_sint(yyjson_obj_get(o, "last_at"));
     }
     yyjson_doc_free(d);
@@ -1973,6 +1974,7 @@ void model_apply(yc_msg *m) {
         if (m->i1 == 1) { yc_replace(&M.remote_share, m->s1); yc_replace(&M.remote_share_error, m->s2); }
         else yc_replace(&M.remote_key, m->s1);
         break;
+    case EV_DIRECT_KEY: ui_env_direct_key(m->s2, m->i1, m->s1); break;   /* batch 9: offline direct, kept with the environment */
     case EV_ASKPASS: M.askpass_seq = m->seq; yc_replace(&M.askpass_text, m->s1); break;   /* batch 9: envview.c asks */
     case EV_SETTINGS: ui_settings_received(m->s1, m->seq, m->from == YC_FROM_HOME); break;
     case EV_ATTACHED: ui_composer_attached(m->thread, m->project, m->seq, m->s1, m->s2); break;
