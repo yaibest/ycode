@@ -3,6 +3,7 @@
  * page (proto/items.h, an EV_RES's data): read no further than they are, every string ended. */
 #include "proto/items.h"
 #include "proto/wire.h"
+#include "proto/chan.h"
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -73,10 +74,30 @@ static void compact(const uint8_t *data, size_t size) {
     }
 }
 
+/* a helper's records (proto/chan.h, batch 9): any bytes in pieces the input picks; each record within the input, its
+ * channel a known one, a credit 5 bytes; each main-channel record's bytes read as frames in a reader of their own */
+static yc_wire_reader chan_rd;
+static void on_rec(void *u, int ch, const char *p, size_t len) {
+    size_t *total = u;
+    if ((ch >= YC_CH_COUNT && ch != YC_CH_CREDIT) || (ch == YC_CH_CREDIT && len != 5)) abort();
+    *total += len;
+    if (ch == YC_CH_MAIN) (void)yc_wire_read(&chan_rd, p, len, on_msg, NULL);
+}
+static void records(const uint8_t *data, size_t size) {
+    if (!size) return;
+    size_t step = (size_t)(data[0] % 13) + 1, total = 0;
+    yc_chan_reader r = { 0 };
+    for (size_t i = 0; i < size; i += step) if (!yc_chan_read(&r, (const char *)data + i, i + step > size ? size - i : step, on_rec, &total)) break;
+    if (total > size) abort();
+    yc_chan_reader_free(&r);
+    yc_wire_reader_free(&chan_rd);
+}
+
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     items((const char *)data, size);
     stream(data, size);
     compact(data, size);
+    records(data, size);
     size_t at = 0;
     while (at < size) {
         yc_msg *m = NULL;
