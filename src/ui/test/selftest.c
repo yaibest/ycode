@@ -440,6 +440,37 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         else if (phase < 4 && !strcmp(st, "failed")) { fprintf(stderr, "selftest: update failed\n"); shot("update-failed"); phase = 4; next(99); }
         if (phase < 4) return;
     }
+    if (getenv("YCODE_SELFTEST_REMOTEBENCH") && S.step >= 1) {
+        /* batch 9 (transport.md "指标"): a remote environment through tools/remote-shaper.py (YCODE_SSH: its fake ssh): the time
+         * from switching to its first data, and from a Ctrl-C during a big terminal output to the prompt answering again */
+        static int ph;
+        static double at, sw_at, first_ms = -1, cc_at;
+        if (!at) at = yc_now();
+        int64_t root = M.nprojects ? M.projects[0].root : 0;
+        if (ph == 0 && M.nprojects && yc_now() - at > 1.0) { ui_env_add("bench", getenv("YCODE_SELFTEST_REMOTEBENCH"), true); sw_at = yc_now(); ph = 1; }
+        else if (ph == 1 && M.env[0] && M.core.remote && M.nprojects) { first_ms = (yc_now() - sw_at) * 1000; M.term_open = true; ph = 2; at = yc_now(); }
+        else if (ph == 2 && root && term_fed(root, ui_term_active_slot(root)) > 0 && yc_now() - at > 3) {
+            const char *cmd = "yes 0123456789abcdefghijklmnopqrstuvwxyz | head -c 200000000\r";
+            yc_msg *m = yc_msg_new(CMD_TERM_INPUT); m->thread = root; m->s1 = yc_strdup(cmd); m->i1 = (int)strlen(cmd); yc_core_send(m);
+            ph = 3; at = yc_now();
+        } else if (ph == 3 && yc_now() - at > 4) {   /* flooding: Ctrl-C, then a marker */
+            const char *cmd = "\x03" "echo bench-done-$((40+2))\r";
+            yc_msg *m = yc_msg_new(CMD_TERM_INPUT); m->thread = root; m->s1 = yc_strdup(cmd); m->i1 = (int)strlen(cmd); yc_core_send(m);
+            cc_at = yc_now();
+            ph = 4;
+        } else if (ph == 4) {
+            int col, row;
+            bool done = term_test_find(root, ui_term_active_slot(root), "bench-done-42", &col, &row);
+            if (done || yc_now() - cc_at > 60) {
+                fprintf(stderr, "selftest: remotebench first_ms=%.0f ctrlc_ms=%.0f done=%d\n", first_ms, (yc_now() - cc_at) * 1000, done);
+                M.term_open = false;
+                ui_env_switch(NULL);
+                ph = 999;
+                next(done ? 51 : 99);
+            }
+        } else if (ph < 4 && yc_now() - at > 60) { fprintf(stderr, "selftest: remotebench timeout in %d\n", ph); ph = 999; next(99); }
+        if (ph != 999) return;
+    }
     if (getenv("YCODE_SELFTEST_ENVGO") && S.step >= 1) {   /* batch 9: an environment known already, switched to: up? */
         static int ph;
         static double at;

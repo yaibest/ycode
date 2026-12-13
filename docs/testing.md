@@ -233,3 +233,18 @@ Codex 每在一个新文件夹开线程，会自己往 `~/.codex/config.toml` �
 - `YCODE_CLIENT_STUCK=<秒>`：core 判“窗口无响应”的两个阈值（没有帧 20 s、事件等了 30 s）都改成它；`YCODE_LINK_PING_MS`：窗口 ping 的间隔（默认 5000）。
 - `YCODE_SINGLE_INSTANCE=1`：自测里也做单实例（默认自测不做）。
 - 场景（`run.sh` 里 TRAY 后面，组 24）：TRAY（常驻进程的托盘和一个套接字窗口并存）；TRAYLOST（会话在跑时窗口把自己 SIGKILL：菜单出警告和那一行、通知、只自动重开一次；点“重新打开”；再来一个窗口清掉警告并“完全退出”，`core.pid` 的进程不在了）；TRAYHANG（UI 线程卡 4.5 s，托盘先报 `stuck=1` 再报 `stuck=0`）；SINGLE（第一个窗口拿着锁，第二个 `ycode --open-settings` 立刻以 0 退出，第一个收到 `EV_RAISE` 并打开设置）。⌘Q 本身（`cui_app_quit_asked`）没有自测覆盖：隐藏窗口的自测里发不出应用级的退出，走的是同一个 `ui_quit_all`。
+
+## 远程的指标（第 9 批，2026-12-14）
+
+量法（transport.md "指标"）：`tools/remote-shaper.py` 夹在窗口和 SSH bridge 之间（假 ssh 里：`remote-shaper.py --rate 1000 --delay 100 --loss 1 -- <假 ssh>`），1 Mbit/s、往返 200 ms、1% 丢包（按 TCP 的样子：丢一段就晚一个往返，不丢字节）。自测 `YCODE_SELFTEST_REMOTEBENCH=<目标>`（手动，`YCODE_SSH` 指向带 shaper 的假 ssh）：切到环境到第一份数据的时间；终端里 `yes … | head -c 200000000` 输出 4 s 后按 Ctrl-C 再敲一行，到它的回显出现的时间。本机回环上的进程，数字只说明相对差别。
+
+| 情况 | 到第一份数据 | Ctrl-C 到提示符 |
+|---|---|---|
+| 全开（紧凑帧、zstd、按速率的终端信用） | 440–880 ms | 340–380 ms |
+| 终端信用固定 1 MB（`YCODE_TERM_CREDIT_FIXED`，和本机一样） | 465 ms | 3442 ms |
+| 不紧凑、不压缩（`YCODE_REMOTE_CAPS=0`） | 439 ms | 393 ms |
+
+- 按速率的终端信用是这里最大的收益（设计的目标是往返 + ≤ 200 ms，即 400 ms 以内）。
+- 紧凑帧和 zstd 对这两个时间没有影响（问候很小、终端输出在信用之内）；它们的收益在字节上：切换环境的自测会话里 zstd 在紧凑帧之上压到约 40%，终端回显 1 字节从 77 字节到 12 字节。还没在“流式文字为主”的会话上量字节（设计的“比现在少一个量级”）。
+- 第一份数据的时间里包括主机上 core 第一次被 bridge 拉起的时间（800 多 ms 的那次）。
+- libnpf 路线的 UDP 限速转发器还没做；平台的中转是本机回环，没有量。

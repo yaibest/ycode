@@ -2721,6 +2721,7 @@ void yc_greet(uint32_t client, const char *name) {
     h->i3 = (int)(yc_clients_alone_for() + 0.999);   /* it ran with no window before this one (EV_HELLO's i3) */
     h->base = (uint64_t)(yc_now() * 1000.0);   /* R7: the core's clock */
     h->seq = yc_client_remote(client) ? (int)(yc_client_caps(client) & YC_CAPS) : 0;   /* (a local one keeps the plain frames) */
+    if (getenv("YCODE_REMOTE_CAPS")) h->seq &= atoi(getenv("YCODE_REMOTE_CAPS"));   /* (the comparisons' "off": docs/testing.md) */
     h->s1 = yc_hello_about(client);
     yc_emit(h);
     yc_route_only(0);

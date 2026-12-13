@@ -121,7 +121,9 @@ static void ring_free(term_ref *r) {
  * YC_TERM_REMOTE_WINDOW at the rate its acks show, within [YC_TERM_CREDIT_MIN, YC_TERM_CREDIT] -- at 1 Mbit/s the bytes in
  * flight are 150 ms, not 8 s, so a Ctrl-C after `cat` of a big file is felt at once (the rest stays in the ring) */
 static uint64_t credit_of(const term_ref *r, int c) {
-    if (!yc_client_remote((uint32_t)c + 1)) return YC_TERM_CREDIT;
+    static int fixed = -1;   /* YCODE_TERM_CREDIT_FIXED: the local credit for every client (the comparison's "off", docs/testing.md) */
+    if (fixed < 0) fixed = getenv("YCODE_TERM_CREDIT_FIXED") != NULL;
+    if (fixed || !yc_client_remote((uint32_t)c + 1)) return YC_TERM_CREDIT;
     double want = r->rate[c] > 0 ? r->rate[c] * YC_TERM_REMOTE_WINDOW : YC_TERM_CREDIT_MIN;
     if (want < YC_TERM_CREDIT_MIN) want = YC_TERM_CREDIT_MIN;
     if (want > YC_TERM_CREDIT) want = YC_TERM_CREDIT;
