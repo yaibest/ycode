@@ -1,0 +1,43 @@
+--- a/CMakeLists.txt	2026-12-14 00:33:28
++++ b/CMakeLists.txt	2026-12-14 00:33:28
+@@ -39,6 +39,17 @@
+   set(NPF_LIB_TOP ON)
+ else()
+   set(NPF_LIB_TOP OFF)
++  # ycode (patches/0001): embedded, the parent need not give these -- the common options and the sessions this
++  # node starts (NPF_PEERS on, as a top-level build has it); the version, when the parent did not say one
++  if(NOT COMMAND npf_target_options)
++    include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/NpfOptions.cmake)
++  endif()
++  if(NOT DEFINED NPF_HAS_PEERS)
++    set(NPF_HAS_PEERS ON)
++  endif()
++  if(NOT npf_VERSION)
++    set(npf_VERSION 0.9.28)
++  endif()
+ endif()
+ set(NPF_LIB_DIR ${CMAKE_CURRENT_SOURCE_DIR})
+ # the internal headers' directories, for the tests that reach into them
+@@ -66,16 +77,19 @@
+   find_package(OpenSSL 3.0 REQUIRED COMPONENTS Crypto SSL)
+ endif()
+ 
+-# Monocypher (CC0 / BSD-2): application-layer cryptography (security.md 12.1)
++# Monocypher (CC0 / BSD-2): application-layer cryptography (security.md 12.1). ycode (patches/0002): the parent's
++# own copy when it has one (a target named monocypher): one Monocypher in the program
++if(NOT TARGET monocypher)
+ add_library(monocypher STATIC
+   third_party/monocypher/monocypher.c
+   third_party/monocypher/monocypher-ed25519.c
+ )
+ target_include_directories(monocypher PUBLIC third_party/monocypher)
+-if(NPF_SMALL)
++endif()
++if(NPF_SMALL AND NOT NPF_LIB_TOP STREQUAL "OFF")
+   target_compile_definitions(monocypher PRIVATE BLAKE2_NO_UNROLLING)
+ endif()
+-if(NPF_TSAN)
++if(NPF_TSAN AND NPF_LIB_TOP)
+   target_compile_options(monocypher PRIVATE -fsanitize=thread)
+ endif()
+ 

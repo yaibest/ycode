@@ -50,6 +50,9 @@
  *   remote/           batch 9 (docs/design/remote/): this machine's core reached from another
  *     bridge.c        `ycode --bridge`: what an SSH client runs here; the line (proto/bridgeline.h), then bytes both ways
  *     browse.c        RK_BROWSE: a folder's folders, for a remote window adding a project
+ *     host.c          `ycode --remote-host`: the helper process, libnpf's; a device's service, a connection to the core
+ *     hostcfg.c       remote/host.json: on or off, the direct listener, its key
+ *     hostrun.c       the helper started, watched, started again (3 a minute at most)
  *     envs.c          the environments this computer knows (remote/environments.json), EV_ENVS, CMD_ENV, their window states
  *   mcp/              ycode's MCP service for the agents it runs
  *     http.c          just enough HTTP/1.1: requests from a connection's bytes (fuzz_http)
@@ -1070,6 +1073,11 @@ uint32_t yc_clients_local(void);           /* the bits of the clients connected 
 void yc_envs_emit(void);                   /* remote/envs.c: EV_ENVS to this machine's windows */
 void yc_envs_command(int op, const char *s1, const char *s2, const char *s3);   /* CMD_ENV */
 void yc_envs_ui_state(const char *id);     /* CMD_UI_STATE_GET */
+void yc_remote_host_init(void);            /* remote/hostrun.c: a core of its own process: remote/host.json read, its helper started */
+void yc_remote_host_apply(void);           /* ... read again (CMD_REMOTE): the helper started or ended to match */
+void yc_remote_host_stop(void);            /* at quitting */
+bool yc_remote_host_running(void);         /* remote on: the core stays (not idle) */
+const char *yc_remote_host_why(void);      /* given up on: the last exit, "" none */
 int yc_client_scope(uint32_t id);          /* YC_SCOPE_* (proto/route.h): LOCAL for a local one */
 void yc_client_set_caps(uint32_t id, uint64_t caps);   /* its hello's capability bits */
 uint64_t yc_client_caps(uint32_t id);

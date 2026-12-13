@@ -469,9 +469,11 @@ static void on_frame(void *u, yc_msg *m) {
     if (c->id && c->remote && m->kind != CMD_PING && m->kind != CMD_SUB && m->kind != CMD_UNSUB && m->kind != CMD_TERM_ACK && m->kind != CMD_UI_STATE_SAVE)
         { bool first = c->last_input == 0 || yc_now() - c->last_input > 5; c->last_input = yc_now(); if (first) notifiers(); }   /* the person at that client: notifications go to the latest (notifiers) */
     if (!c->id) {
-        bool ok = m->kind == CMD_HELLO && m->s1 && strlen(m->s1) == strlen(token);
-        unsigned diff = 0;   /* compared whole, not stopping at the first difference */
-        for (size_t i = 0; ok && token[i]; i++) diff |= (unsigned)(m->s1[i] ^ token[i]);
+        /* the token, compared whole (not stopping at the first difference); a bridged connection proved it already in its
+         * CMD_BRIDGE (the remote host's helper's devices do not know it) */
+        bool ok = m->kind == CMD_HELLO && (c->remote || (m->s1 && strlen(m->s1) == strlen(token)));
+        unsigned diff = 0;
+        for (size_t i = 0; ok && !c->remote && token[i]; i++) diff |= (unsigned)(m->s1[i] ^ token[i]);
         uint32_t id = 0;
         /* the free id after the last one given, round the ring: a task or a reply still going to a client that went (its
          * id kept in the task, in a queued message's `to`) does not reach the next one to connect, which took another */

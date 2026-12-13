@@ -64,6 +64,16 @@ else()
     target_compile_options(ycode_monocypher PRIVATE -w)
 endif()
 
+# libnpf 0.9.28 (third_party/libnpf/README.ycode.md; plan 09 step 2): the remote environments reached directly and through
+# the platform. Its AnLiu and mbedTLS are its own; its Monocypher is ours (one copy in the program)
+option(YCODE_NPF "Build the remote by libnpf (direct and through the platform)" ON)
+if(YCODE_NPF)
+    add_library(monocypher ALIAS ycode_monocypher)
+    set(NPF_BUILD_LIB OFF CACHE BOOL "" FORCE)
+    set(NPF_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    set(NPF_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+    add_subdirectory(third_party/libnpf EXCLUDE_FROM_ALL)
+endif()
 add_library(ycode_sqlite STATIC third_party/sqlite/sqlite3.c)
 target_include_directories(ycode_sqlite PUBLIC third_party/sqlite)
 target_compile_definitions(ycode_sqlite PRIVATE SQLITE_THREADSAFE=1 SQLITE_DEFAULT_WAL_SYNCHRONOUS=1 SQLITE_OMIT_LOAD_EXTENSION SQLITE_ENABLE_FTS5)   # FTS5: the conversations' search (F3)
@@ -116,7 +126,7 @@ set(YC_CORE
     src/core/bot/bot.c src/core/bot/botfiles.c src/core/bot/auto.c src/core/bot/memlines.c src/core/bot/memory.c src/core/bot/ch_telegram.c src/core/bot/chanhost.c src/core/bot/botchan.c
     src/core/fs/files.c src/core/fs/watch.c src/core/fs/backup.c src/core/fs/themes.c src/core/fs/syntaxes.c src/core/fs/attach.c src/core/fs/search.c src/core/fs/format.c src/core/fs/formatters.c src/core/fs/checkers.c src/core/fs/refs.c src/core/fs/perms.c
     src/core/term/termhost.c src/core/term/runconfig.c
-    src/core/remote/bridge.c src/core/remote/envs.c src/core/remote/browse.c
+    src/core/remote/bridge.c src/core/remote/envs.c src/core/remote/browse.c src/core/remote/hostcfg.c src/core/remote/hostrun.c src/core/remote/cli.c
     src/core/update/manifest.c src/core/update/update.c
     src/core/net/net.c src/core/net/sse.c src/core/net/ws.c
     src/core/llm/llm.c src/core/llm/llm_codec.c src/core/llm/llm_chat.c src/core/llm/llm_messages.c src/core/llm/llm_quirks.c)
@@ -190,6 +200,11 @@ set_target_properties(ycode PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
 target_include_directories(ycode PRIVATE src third_party/wuffs third_party/cui/third_party)   # (stb_image_write: media/pngwrite.c)
 target_compile_definitions(ycode PRIVATE YCODE_VERSION_TEXT="${YCODE_VERSION_FULL}" YCODE_COMMIT_TEXT="${YCODE_COMMIT}")
 target_link_libraries(ycode PRIVATE cui::cui uv_a yyjson ycode_sqlite ycode_zstd ycode_monocypher ghostty_vt)
+if(YCODE_NPF)   # batch 9 step 2: the remote host's helper (core/remote/host.c) and the client's link (ui/link_npf.c)
+    target_sources(ycode PRIVATE src/core/remote/host.c src/ui/link_npf.c)
+    target_link_libraries(ycode PRIVATE npf_common)
+    target_compile_definitions(ycode PRIVATE YCODE_NPF)
+endif()
 if(APPLE)
     set_source_files_properties(src/os/tray_mac.m PROPERTIES COMPILE_FLAGS "-fobjc-arc")
     set_source_files_properties(src/os/http_mac.m src/os/wss_mac.m PROPERTIES COMPILE_FLAGS "-fobjc-arc")   # NSURLSession's objects: ARC   # its menus built again and again: ARC frees them
@@ -290,6 +305,11 @@ if(YCODE_HEADLESS)
     target_include_directories(ycoded PRIVATE src third_party/wuffs third_party/cui/third_party)
     target_compile_definitions(ycoded PRIVATE YCODE_VERSION_TEXT="${YCODE_VERSION_FULL}" YCODE_COMMIT_TEXT="${YCODE_COMMIT}" YCODE_HEADLESS)
     target_link_libraries(ycoded PRIVATE uv_a yyjson ycode_sqlite ycode_zstd ycode_monocypher ghostty_vt)
+    if(YCODE_NPF)
+        target_sources(ycoded PRIVATE src/core/remote/host.c)
+        target_link_libraries(ycoded PRIVATE npf_common)
+        target_compile_definitions(ycoded PRIVATE YCODE_NPF)
+    endif()
     if(APPLE)
         set_source_files_properties(src/os/http_mac.m src/os/wss_mac.m PROPERTIES COMPILE_FLAGS "-fobjc-arc")
         target_link_libraries(ycoded PRIVATE "-framework Foundation" "-framework Security" "-framework ApplicationServices" "-framework CoreServices")

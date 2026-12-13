@@ -1,0 +1,810 @@
+/* UDP forwarding of a session (udpfwd.h; data-channel.md 15). */
+#ifndef _WIN32
+#define _GNU_SOURCE
+#endif
+#include "npf/sys.h"
+#include <stdlib.h>
+#include <string.h>
+
+#include "udpfwd.h"
+#include "media.h"                  /* NPF_ANL_MEDIA_WND */
+#include "npf/crypto.h"
+#include "npf/log.h"
+#include "npf/platform.h"
+#include "npf/resolve.h"
+
+#define HDR           5             /* flow(4) | flags(1) */
+#define F_TARGET      1             /* caller: the -L target follows */
+#define F_LID         2             /* callee: the -R listener's id follows */
+#define BUF_MAX       (NPF_UDP_PAYLOAD_MAX + HDR + 1 + 255 + 2 + 4)
+#define TICK_MS       5000
+#define PEND_MAX      4             /* datagrams kept while the target's name is resolved */
+#define CLOSED_RING   32            /* the peer's flows closed lately (a late frame does not open them again) */
+#define READ_BURST    64            /* datagrams read from a socket at once */
+#define WARN_EVERY_MS 10000
+#define VFD           (-2)          /* the "socket" of the virtual flows: they count as one forward's */
+
+typedef struct pend {
+    size_t   len;
+    uint8_t *d;
+} pend;
+
+/* a flow is "out" on the side whose socket the local application sent to
+ * (the caller's -L, the callee's -R listener: that socket is not the flow's,
+ * replies go to src through it) and "in" on the other side (a socket of the
+ * flow's own, connected to the target) */
+typedef struct uflow {
+    struct uflow *nid, *nsrc;       /* hash chains: by id, by source (out) */
+    npf_udpf *u;
+    uint32_t id;
+    int      out;
+    int      fd;                    /* out: the listening socket (VFD: a virtual flow); in: ours, -1 while resolving */
+    void    *vkey;                  /* out, virtual (npf_udpf_send_v): the local end's flow, replies to deliver */
+    npf_udpf_deliver deliver;
+    union {                         /* out: where the local application sends from (IPv4 / IPv6) */
+        struct sockaddr     sa;
+        struct sockaddr_in  in4;
+        struct sockaddr_in6 in6;
+    } src;
+    socklen_t srclen;
+    uint16_t port;
+    uint32_t lid;                   /* out on the callee: its -R listener, sent until OK; in on the caller: the same */
+    int      ok;                    /* out: the other side has opened it */
+    int64_t  last;                  /* the last datagram either way (ms) */
+    npf_resolve *res;               /* in: the target's name being resolved */
+    pend     q[PEND_MAX];
+    int      nq;
+    char     host[];                /* out on the caller: the target, sent until OK; in: the target
+                                     * (its own length: a flow is made with it) */
+} uflow;
+
+struct npf_udpf {
+    npf_loop    *loop;
+    anl_t       *anl;
+    int          caller;
+    npf_policy  *policy;
+    npf_udpf_io  io;
+    void        *arg;
+    anl_stream_t *s;
+    uflow       *by_id[256], *by_src[256];
+    int          nflows;
+    int          nresolving;        /* flows whose names are being resolved (UDP_RESOLVING_MAX) */
+    uint32_t     next_id;           /* the last flow id of this side's (caller odd, callee even) */
+    uint32_t     closed[CLOSED_RING];
+    unsigned     nclosed;           /* ever closed: the next goes at nclosed % CLOSED_RING */
+    npf_timer   *t_tick;
+    int          idle_ms, tick_ms;  /* NPF_UDP_IDLE_MS, TICK_MS (tests: shorter, npf_udpf_new) */
+    uint8_t     *out;               /* the frame being built (BUF_MAX) */
+    npf_udpf_stats st;
+    int64_t      warned_at;
+    npf_tunnel_shared *shared[2];   /* the node's and the caller key's descriptors, with the sublinks */
+};
+
+/* ---- the flow table ---- */
+
+static unsigned src_hash(int fd, const struct sockaddr *a)
+{
+    const uint8_t *p = (const uint8_t *)a;
+    size_t n = a->sa_family == AF_INET6 ? sizeof(struct sockaddr_in6) : sizeof(struct sockaddr_in), i;
+    unsigned h = (unsigned)fd * 2654435761u;
+    for (i = 0; i < n; i++)
+        h = (h ^ p[i]) * 16777619u;
+    return h & 255;
+}
+
+static uflow *find_id(const npf_udpf *u, uint32_t id)
+{
+    uflow *f;
+    for (f = u->by_id[id & 255]; f; f = f->nid)
+        if (f->id == id)
+            return f;
+    return NULL;
+}
+
+static uflow *find_src(const npf_udpf *u, int fd, const struct sockaddr_storage *src)
+{
+    uflow *f;
+    for (f = u->by_src[src_hash(fd, (const struct sockaddr *)src)]; f; f = f->nsrc)
+        if (f->fd == fd && npf_addr_eq(&f->src.sa, src))   /* (a virtual flow's fd: VFD) */
+            return f;
+    return NULL;
+}
+
+static unsigned key_hash(const void *key)
+{
+    uintptr_t k = (uintptr_t)key;
+    return (unsigned)((k >> 4) ^ (k >> 12)) & 255;
+}
+
+/* an out flow's chain in by_src */
+static unsigned src_slot(const uflow *f)
+{
+    return f->vkey ? key_hash(f->vkey) : src_hash(f->fd, &f->src.sa);
+}
+
+static uflow *find_key(const npf_udpf *u, const void *key)
+{
+    uflow *f;
+    for (f = u->by_src[key_hash(key)]; f; f = f->nsrc)
+        if (f->vkey == key)
+            return f;
+    return NULL;
+}
+
+static void link_flow(npf_udpf *u, uflow *f)
+{
+    f->nid = u->by_id[f->id & 255];
+    u->by_id[f->id & 255] = f;
+    if (f->out) {
+        unsigned h = src_slot(f);
+        f->nsrc = u->by_src[h];
+        u->by_src[h] = f;
+    }
+    u->nflows++;
+}
+
+static void unlink_flow(npf_udpf *u, uflow *f)
+{
+    uflow **pp;
+    for (pp = &u->by_id[f->id & 255]; *pp; pp = &(*pp)->nid)
+        if (*pp == f) {
+            *pp = f->nid;
+            break;
+        }
+    if (f->out)
+        for (pp = &u->by_src[src_slot(f)]; *pp; pp = &(*pp)->nsrc)
+            if (*pp == f) {
+                *pp = f->nsrc;
+                break;
+            }
+    u->nflows--;
+}
+
+/* OK, or CLOSE with reason (a refusal or failure counted) */
+static int unit(npf_udpf *u, int op, uint32_t id, int reason)
+{
+    uint8_t b[6];
+    if (op == NPF_UDP_CLOSE && reason > NPF_UDP_R_CLOSED)
+        u->st.ends[reason]++;
+    b[0] = (uint8_t)op;
+    npf_le32(b + 1, id);
+    b[5] = (uint8_t)reason;
+    return u->io.unit(u->arg, b, op == NPF_UDP_CLOSE ? 6 : 5);
+}
+
+/* a warning at most every WARN_EVERY_MS: a peer's flows do not flood the log */
+static int warn_due(npf_udpf *u)
+{
+    int64_t now = npf_mono_ms();
+    if (now - u->warned_at <= WARN_EVERY_MS)
+        return 0;
+    u->warned_at = now;
+    return 1;
+}
+
+static void free_flow(npf_udpf *u, uflow *f)
+{
+    int i;
+    if (!f->out && f->fd >= 0) {            /* its own socket, counted in the shares */
+        npf_loop_del(u->loop, f->fd);
+        npf_sock_close(f->fd);
+        for (i = 0; i < 2; i++)
+            if (u->shared[i])
+                u->shared[i]->subs--;
+    }
+    if (f->res) {
+        npf_resolve_cancel(f->res);
+        u->nresolving--;
+    }
+    for (i = 0; i < f->nq; i++)
+        free(f->q[i].d);
+    free(f);
+}
+
+/* the flow goes; send: tell the peer (CLOSE with reason) */
+static void drop_flow(npf_udpf *u, uflow *f, int send, int reason)
+{
+    unlink_flow(u, f);
+    if (!f->out)
+        u->closed[u->nclosed++ % CLOSED_RING] = f->id;
+    if (send)
+        unit(u, NPF_UDP_CLOSE, f->id, reason);
+    free_flow(u, f);
+}
+
+/* the flows pred(f, v) picks end (the peer told) */
+static void drop_where(npf_udpf *u, int (*pred)(const uflow *f, int64_t v), int64_t v)
+{
+    int i;
+    for (i = 0; i < 256; i++) {
+        uflow *f = u->by_id[i], *next;
+        for (; f; f = next) {
+            next = f->nid;
+            if (pred(f, v))
+                drop_flow(u, f, 1, NPF_UDP_R_CLOSED);
+        }
+    }
+}
+
+static int quiet_since(const uflow *f, int64_t t) { return f->last <= t; }
+static int of_socket(const uflow *f, int64_t fd) { return f->out && f->fd == fd; }
+static int of_mapping(const uflow *f, int64_t lid) { return !f->out && f->lid == lid; }
+
+static void tick(npf_loop *loop, void *arg);
+
+static void tick_arm(npf_udpf *u)
+{
+    if (!u->t_tick && u->nflows)
+        u->t_tick = npf_timer_add(u->loop, u->tick_ms, tick, u);
+}
+
+/* flows without a datagram for idle_ms end on this side */
+static void tick(npf_loop *loop, void *arg)
+{
+    npf_udpf *u = arg;
+    (void)loop;
+    u->t_tick = NULL;
+    drop_where(u, quiet_since, npf_mono_ms() - u->idle_ms);
+    tick_arm(u);
+}
+
+/* ---- life ---- */
+
+npf_udpf *npf_udpf_new(npf_loop *loop, anl_t *anl, int caller, npf_policy *policy, const npf_udpf_io *io, void *arg,
+                       int idle_ms)
+{
+    npf_udpf *u = calloc(1, sizeof *u);
+    if (!u)
+        return NULL;
+    u->idle_ms = idle_ms ? idle_ms : NPF_UDP_IDLE_MS;
+    u->tick_ms = idle_ms ? 500 : TICK_MS;
+    u->loop = loop;
+    u->anl = anl;
+    u->caller = caller != 0;               /* (send_out compares it) */
+    u->next_id = u->caller ? UINT32_MAX : 0;    /* the first: 1, 2 */
+    u->policy = policy;
+    u->io = *io;
+    u->arg = arg;
+    return u;
+}
+
+void npf_udpf_set_shared(npf_udpf *u, npf_tunnel_shared *node, npf_tunnel_shared *key)
+{
+    u->shared[0] = node;
+    u->shared[1] = key;
+}
+
+void npf_udpf_set_policy(npf_udpf *u, npf_policy *policy)
+{
+    u->policy = policy;
+}
+
+void npf_udpf_free(npf_udpf *u)
+{
+    int i;
+    if (!u)
+        return;
+    npf_timer_cancel(u->loop, u->t_tick);
+    for (i = 0; i < 256; i++)
+        while (u->by_id[i]) {
+            uflow *f = u->by_id[i];
+            unlink_flow(u, f);
+            free_flow(u, f);
+        }
+    /* the AnLiu stream goes with the connection */
+    free(u->out);
+    free(u);
+}
+
+void npf_udpf_get_stats(const npf_udpf *u, npf_udpf_stats *out)
+{
+    memset(out, 0, sizeof *out);
+    if (!u)
+        return;
+    *out = u->st;
+    out->flows = u->nflows;
+}
+
+/* ---- frames out ---- */
+
+/* how long AnLiu may retry a frame: room for one resend at least (2 RTT +
+ * 100 ms, 200..1000 ms). Measured 2026-10-16 on the UDP relay across the
+ * Pacific (RTT 360 ms): with 200 ms nothing was resent and 7-16 % of the
+ * datagrams were lost; with this, 498 of 500 came back. No FEC: adaptive
+ * FEC on that path (a free plan's 128 kbps relay) made the delays grow to
+ * 2 s and most datagrams expire. */
+static void stream_opts(anl_stream_opt *opt, int srtt)
+{
+    int age = srtt * 2 + 100;               /* srtt 0 (unknown): 100, the floor below */
+    age = age < NPF_UDP_MAX_AGE_MS ? NPF_UDP_MAX_AGE_MS : age > NPF_UDP_MAX_AGE_HI ? NPF_UDP_MAX_AGE_HI : age;
+    opt->prio = 1;                          /* ahead of the forwards' data (2), behind control (0) */
+    opt->max_age_ms = age;
+    opt->fec = 0;
+}
+
+/* the caller opens the stream (at its first datagram, or before it asks for
+ * a -R .../udp: the callee sends on it then); the callee takes it (accept) */
+static anl_stream_t *stream(npf_udpf *u)
+{
+    anl_stream_opt opt;
+    anl_stats st;
+    int e = 0;
+    if (u->s || !u->caller)
+        return u->s;
+    anl_stream_opt_default(&opt, ANL_SEMI);
+    opt.tag = NPF_TAG_UDP;
+    opt.rcv_wnd = NPF_ANL_MEDIA_WND;        /* a semi-reliable stream's, as a media stream's (media.h) */
+    stream_opts(&opt, anl_get_stats(u->anl, &st) == 0 ? (int)st.srtt : 0);
+    if (!(u->s = anl_stream_open(u->anl, &opt, &e))) {
+        npf_logw("udp: no AnLiu stream for the UDP forwards (%d)", e);
+    } else {
+        npf_log("udp: stream open (frames kept %d ms)", opt.max_age_ms);
+        u->io.kick(u->arg);
+    }
+    return u->s;
+}
+
+void npf_udpf_prepare(npf_udpf *u)
+{
+    if (u)
+        stream(u);
+}
+
+/* the frame in u->out (n bytes, the datagram's len of them last) to the peer */
+static int frame_send(npf_udpf *u, size_t n, size_t len)
+{
+    anl_stream_t *s = stream(u);
+    int r = s ? anl_stream_send_frame(s, 0, (const char *)u->out, (int)n, NULL) : -1;
+    u->io.kick(u->arg);
+    if (r < 0) {
+        u->st.dropped++;
+        return -1;
+    }
+    u->st.dgrams_out++;
+    u->st.bytes_out += len;
+    if (n > NPF_UDP_ONE_SEG)
+        u->st.split++;
+    return 0;
+}
+
+/* one datagram of flow f to the peer; an out flow not opened yet carries
+ * what opens it there: the caller's target, the callee's listener */
+static int frame_out(npf_udpf *u, uflow *f, const uint8_t *p, size_t len)
+{
+    size_t n = HDR;
+    int open = f->out && !f->ok;
+    if (len > NPF_UDP_PAYLOAD_MAX || (!u->out && !(u->out = malloc(BUF_MAX)))) {
+        u->st.dropped++;
+        return -1;
+    }
+    npf_le32(u->out, f->id);
+    u->out[4] = (uint8_t)(open ? (u->caller ? F_TARGET : F_LID) : 0);
+    if (open && u->caller) {
+        size_t tl = strlen(f->host);
+        u->out[5] = (uint8_t)tl;
+        memcpy(u->out + 6, f->host, tl);
+        npf_le16(u->out + 6 + tl, f->port);
+        n += 1 + tl + 2;
+    } else if (open) {
+        npf_le32(u->out + n, f->lid);
+        n += 4;
+    }
+    memcpy(u->out + n, p, len);
+    return frame_send(u, n + len, len);
+}
+
+/* ---- in flows: a socket to the target ---- */
+
+static void flow_readable(npf_loop *loop, int fd, unsigned ev, void *arg)
+{
+    uflow *f = arg;
+    npf_udpf *u = f->u;
+    int k;
+    (void)loop;
+    (void)ev;
+    if (!u->out && !(u->out = malloc(BUF_MAX)))
+        return;
+    for (k = 0; k < READ_BURST; k++) {
+        /* an in flow's frame header is fixed (its id, no flags: frame_out's
+         * for a flow not out): the reply is read in after it, no copy */
+        ssize_t r = recv(fd, u->out + HDR, NPF_UDP_PAYLOAD_MAX + 1, MSG_DONTWAIT);
+        if (r < 0) {
+            if (npf_sock_again())
+                break;
+            continue;                       /* an ICMP error of an earlier datagram (port unreachable) */
+        }
+        if (r > NPF_UDP_PAYLOAD_MAX) {
+            u->st.dropped++;
+            continue;
+        }
+        f->last = npf_mono_ms();
+        npf_le32(u->out, f->id);
+        u->out[4] = 0;
+        frame_send(u, HDR + (size_t)r, (size_t)r);
+    }
+}
+
+static void flow_send(npf_udpf *u, uflow *f, const uint8_t *p, size_t len)
+{
+    if (send(f->fd, p, len, MSG_DONTWAIT) < 0)
+        u->st.dropped++;
+}
+
+/* the target's address (check: the callee's, within its "udp" resources; the
+ * caller's -R targets are its own), a socket connected to it */
+static void flow_connect(npf_udpf *u, uflow *f, const struct sockaddr_storage *to)
+{
+    char a[64];
+    int fd, i, noroute = 0;
+    if (!u->caller && !npf_policy_udp_allowed(u->policy, (const struct sockaddr *)to)) {
+        if (warn_due(u))
+            npf_logw("udp: %s is not a published udp resource: refused", npf_addr_str(to, a, sizeof a));
+        drop_flow(u, f, 1, NPF_UDP_R_REFUSED);
+        return;
+    }
+    for (i = 0; i < 2; i++)
+        if (u->shared[i] && u->shared[i]->subs >= u->shared[i]->subs_max) {
+            /* a socket of ours for each of the peer's flows: in the same
+             * budget as the sublinks, one peer cannot take the descriptors */
+            drop_flow(u, f, 1, NPF_UDP_R_LIMIT);
+            return;
+        }
+    /* connect fails for the target (no route), the rest for this side */
+    fd = npf_socket(to->ss_family, SOCK_DGRAM, 0, 0);
+    if (fd < 0 || (noroute = connect(fd, (const struct sockaddr *)to, npf_addr_len(to)) < 0)
+        || npf_loop_add(u->loop, fd, NPF_EV_READ, flow_readable, f) < 0) {
+        npf_logw("udp: no socket to %s: %s", npf_addr_str(to, a, sizeof a), npf_sock_strerror());
+        if (fd >= 0)
+            npf_sock_close(fd);
+        drop_flow(u, f, 1, noroute ? NPF_UDP_R_TARGET : NPF_UDP_R_FAILED);
+        return;
+    }
+    f->fd = fd;
+    for (i = 0; i < 2; i++)
+        if (u->shared[i])
+            u->shared[i]->subs++;
+    unit(u, NPF_UDP_OK, f->id, 0);
+    for (i = 0; i < f->nq; i++) {
+        flow_send(u, f, f->q[i].d, f->q[i].len);
+        free(f->q[i].d);
+    }
+    f->nq = 0;
+}
+
+static void resolved(npf_resolve *r, int err, const struct sockaddr_storage *addrs, const socklen_t *lens, int n,
+                     void *arg)
+{
+    uflow *f = arg;
+    npf_udpf *u = f->u;
+    int i;
+    (void)r;
+    (void)lens;
+    f->res = NULL;
+    u->nresolving--;
+    if (err || n < 1) {
+        npf_logw("udp: %s: the name does not resolve", f->host);
+        drop_flow(u, f, 1, NPF_UDP_R_TARGET);
+        return;
+    }
+    for (i = 0; i < n && !u->caller; i++)   /* the first address the resources allow */
+        if (npf_policy_udp_allowed(u->policy, (const struct sockaddr *)&addrs[i])) {
+            flow_connect(u, f, &addrs[i]);
+            return;
+        }
+    flow_connect(u, f, &addrs[0]);          /* the callee refuses it there, with the reason logged */
+}
+
+static int closed_lately(const npf_udpf *u, uint32_t id)
+{
+    unsigned i, n = u->nclosed < CLOSED_RING ? u->nclosed : CLOSED_RING;
+    for (i = 0; i < n; i++)
+        if (u->closed[i] == id)
+            return 1;
+    return 0;
+}
+
+/* names of one session's flows being resolved at once: with the tunnel's
+ * (RESOLVING_MAX) and SESSIONS_PER_KEY sessions, one caller stays below the
+ * peers' resolver capacity (RESOLVE_PEER_CAPACITY) */
+#define UDP_RESOLVING_MAX 2
+
+/* a flow the peer opened, to host:port here (lid: the -R mapping it came through, caller) */
+static uflow *flow_open(npf_udpf *u, uint32_t id, const char *host, uint16_t port, uint32_t lid)
+{
+    struct sockaddr_storage ss;
+    size_t hl = strlen(host);
+    int name = npf_addr_ip(strcmp(host, "localhost") == 0 ? "127.0.0.1" : host, port, &ss) < 0;
+    uflow *f;
+    if (!u->caller && (!u->policy || (u->io.allowed && !u->io.allowed(u->arg)))) {
+        unit(u, NPF_UDP_CLOSE, id, NPF_UDP_R_REFUSED);
+        return NULL;
+    }
+    if (u->nflows >= NPF_UDP_FLOWS || (name && u->nresolving >= UDP_RESOLVING_MAX)
+        || !(f = calloc(1, sizeof *f + hl + 1))) {
+        unit(u, NPF_UDP_CLOSE, id, NPF_UDP_R_LIMIT);
+        return NULL;
+    }
+    f->u = u;
+    f->id = id;
+    f->fd = -1;
+    f->lid = lid;
+    f->last = npf_mono_ms();
+    memcpy(f->host, host, hl + 1);
+    f->port = port;
+    link_flow(u, f);
+    tick_arm(u);
+    if (!name) {
+        flow_connect(u, f, &ss);
+    } else if (!(f->res = npf_resolve_start_peer(u->loop, host, port, SOCK_DGRAM, resolved, f))) {
+        drop_flow(u, f, 1, NPF_UDP_R_LIMIT);    /* the peers' share of the resolver is full */
+        return NULL;
+    } else {
+        u->nresolving++;
+    }
+    return find_id(u, id);                  /* refused or failed at once: gone */
+}
+
+/* ---- frames in ---- */
+
+void npf_udpf_frame_in(npf_udpf *u, const uint8_t *p, size_t n)
+{
+    char host[256];
+    uint16_t port = 0;
+    size_t off = HDR;
+    uint32_t id, lid = 0;
+    int flags;
+    uflow *f;
+    if (n < HDR)
+        return;
+    id = npf_rd32(p);
+    flags = p[4];
+    host[0] = 0;
+    if (flags & F_TARGET) {
+        size_t tl;
+        if (n < off + 1 || (tl = p[off]) == 0 || n < off + 1 + tl + 2)
+            return;
+        memcpy(host, p + off + 1, tl);
+        host[tl] = 0;
+        if (strlen(host) != tl)
+            return;                         /* a NUL inside the name */
+        port = npf_rd16(p + off + 1 + tl);
+        off += 1 + tl + 2;
+    }
+    if (flags & F_LID) {
+        if (n < off + 4)
+            return;
+        lid = npf_rd32(p + off);
+        off += 4;
+    }
+    p += off;
+    n -= off;
+    if (n > NPF_UDP_PAYLOAD_MAX) {
+        u->st.dropped++;
+        return;
+    }
+    u->st.dgrams_in++;
+    u->st.bytes_in += n;
+    if (!(f = find_id(u, id))) {
+        /* a new flow of the peer: the caller's are odd, the callee's even;
+         * the callee opens the caller's to a target, the caller the callee's
+         * through one of its -R mappings */
+        int peers = (id & 1) == (u->caller ? 0u : 1u);
+        const char *rh;
+        if (!peers || closed_lately(u, id) || (u->caller ? !(flags & F_LID) : !(flags & F_TARGET) || !port)) {
+            unit(u, NPF_UDP_CLOSE, id, NPF_UDP_R_CLOSED);      /* the other side starts it again */
+            u->st.dropped++;
+            return;
+        }
+        if (u->caller) {
+            if (!u->io.rev || !(rh = u->io.rev(u->arg, lid, &port))) {
+                unit(u, NPF_UDP_CLOSE, id, NPF_UDP_R_REFUSED);
+                return;
+            }
+            f = flow_open(u, id, rh, port, lid);
+        } else {
+            f = flow_open(u, id, host, port, 0);
+        }
+        if (!f)
+            return;
+    }
+    f->last = npf_mono_ms();
+    if (f->out && f->vkey) {
+        f->deliver(f->vkey, p, n);
+    } else if (f->out) {
+        if (sendto(f->fd, p, n, 0, &f->src.sa, f->srclen) < 0)
+            u->st.dropped++;
+    } else if (f->fd >= 0) {
+        flow_send(u, f, p, n);
+    } else if (f->nq < PEND_MAX && (f->q[f->nq].d = malloc(n ? n : 1))) {
+        memcpy(f->q[f->nq].d, p, n);        /* the name is being resolved */
+        f->q[f->nq++].len = n;
+    } else {
+        u->st.dropped++;
+    }
+}
+
+int npf_udpf_accept(npf_udpf *u, anl_stream_t *s, anl_stream_opt *opt, int srtt)
+{
+    if (u->caller || u->s || opt->mode != ANL_SEMI || opt->rcv_wnd > NPF_ANL_MEDIA_WND)
+        return -1;
+    stream_opts(opt, srtt);                 /* this side's sending: as the caller's */
+    u->s = s;
+    return 0;
+}
+
+int npf_udpf_is_stream(const npf_udpf *u, const anl_stream_t *s)
+{
+    return u && s && u->s == s;
+}
+
+void npf_udpf_drain(npf_udpf *u, anl_stream_t *s)
+{
+    for (;;) {
+        anl_frame_info fi;
+        int sz = anl_stream_peeksize(s), r;
+        uint8_t *buf;
+        /* the peer closed it (the flows stay, a new frame opens a new
+         * stream), or a frame too large: closed before a peer-sized copy */
+        if (sz == ANL_ECLOSED || sz > BUF_MAX) {
+            u->st.dropped += sz > BUF_MAX;
+            anl_stream_close(s);
+            u->s = NULL;
+            return;
+        }
+        if (sz < 0)
+            return;
+        if (!(buf = npf_scratch((size_t)sz + 1)))  /* reused, not a malloc per datagram (nested use: its own) */
+            return;
+        r = anl_stream_recv_frame(s, (char *)buf, sz + 1, &fi);
+        if (r >= 0)
+            npf_udpf_frame_in(u, buf, (size_t)r);
+        npf_scratch_done(buf);
+        if (r < 0)
+            return;
+    }
+}
+
+void npf_udpf_unit_input(npf_udpf *u, const uint8_t *b, size_t len)
+{
+    uflow *f;
+    uint32_t id;
+    if (len < 5)
+        return;
+    id = npf_rd32(b + 1);
+    if (!(f = find_id(u, id)))
+        return;
+    if (b[0] == NPF_UDP_OK && f->out) {
+        f->ok = 1;
+    } else if (b[0] == NPF_UDP_CLOSE) {
+        /* [reason][caller]: what the other side says happened (an
+         * unknown reason counts as its failure) */
+        static const char *const why[NPF_UDP_R_N][2] = {
+            [NPF_UDP_R_REFUSED] = {"not a mapping there, refused", "not a published udp resource, refused"},
+            [NPF_UDP_R_LIMIT] = {"too many UDP flows, refused", "too many UDP flows, refused"},
+            [NPF_UDP_R_FAILED] = {"failed (a socket there)", "failed (a socket there)"},
+            [NPF_UDP_R_TARGET] = {"the target does not resolve or has no route",
+                                  "the name does not resolve or has no route"}};
+        int reason = len >= 6 ? b[5] : NPF_UDP_R_CLOSED;
+        if (reason >= NPF_UDP_R_N)
+            reason = NPF_UDP_R_FAILED;
+        if (f->out && reason > NPF_UDP_R_CLOSED) {
+            u->st.ends[reason]++;
+            if (warn_due(u)) {
+                if (u->caller)
+                    npf_logw("udp: %s:%u: %s on the other side", f->host, f->port, why[reason][1]);
+                else
+                    npf_logw("udp: reverse mapping %u: %s on the caller's side", f->lid, why[reason][0]);
+            }
+        }
+        drop_flow(u, f, 0, 0);
+    }
+}
+
+/* ---- out flows: what the local applications send ---- */
+
+/* the least recently used out flow (of the socket fd, or of any with -1) */
+static uflow *least_recent(const npf_udpf *u, int fd, int *count)
+{
+    uflow *best = NULL, *f;
+    int i, n = 0;
+    for (i = 0; i < 256; i++)
+        for (f = u->by_id[i]; f; f = f->nid)
+            if (f->out && (fd < 0 || f->fd == fd)) {
+                n++;
+                if (!best || f->last < best->last)
+                    best = f;
+            }
+    *count = n;
+    return best;
+}
+
+/* a datagram of an out flow, on the side whose it is only (caller: the
+ * -L's and the virtual ones, callee: a -R listener's) */
+static int send_out(npf_udpf *u, int caller, int lfd, const struct sockaddr_storage *src, socklen_t srclen,
+                    void *vkey, npf_udpf_deliver deliver, const char *host, uint16_t port, uint32_t lid,
+                    const uint8_t *buf, size_t len)
+{
+    uflow *f;
+    if (u->caller != caller || (lfd == VFD && !(vkey && deliver))) {
+        u->st.dropped++;
+        return -1;
+    }
+    if (!(f = vkey ? find_key(u, vkey) : find_src(u, lfd, src))) {
+        size_t hl = strlen(host);
+        uflow *old;
+        int n;
+        /* the caller's target goes in its frames until OK, with a 1-byte
+         * length; the callee's -R flows have none */
+        if (u->caller && (hl > 255 || !port)) {
+            u->st.dropped++;
+            return -1;
+        }
+        if (u->nflows >= NPF_UDP_FLOWS_FWD && (old = least_recent(u, lfd, &n)) && n >= NPF_UDP_FLOWS_FWD)
+            drop_flow(u, old, 1, NPF_UDP_R_CLOSED);     /* the forward's oldest gives way */
+        if (u->nflows >= NPF_UDP_FLOWS && (old = least_recent(u, -1, &n)))
+            drop_flow(u, old, 1, NPF_UDP_R_CLOSED);
+        if (!(f = calloc(1, sizeof *f + hl + 1))) {
+            u->st.dropped++;
+            return -1;
+        }
+        /* round the 32 bits: 0 and the ids still in use (at most
+         * NPF_UDP_FLOWS of them) skipped */
+        do
+            u->next_id += 2;
+        while (!u->next_id || find_id(u, u->next_id));
+        f->u = u;
+        f->id = u->next_id;
+        f->out = 1;
+        f->fd = lfd;
+        f->vkey = vkey;
+        f->deliver = deliver;
+        if (src) {
+            memcpy(&f->src, src, (size_t)srclen < sizeof f->src ? (size_t)srclen : sizeof f->src);
+            f->srclen = srclen;
+        }
+        memcpy(f->host, host, hl + 1);
+        f->port = port;
+        f->lid = lid;
+        link_flow(u, f);
+        tick_arm(u);
+    }
+    f->last = npf_mono_ms();
+    return frame_out(u, f, buf, len);
+}
+
+int npf_udpf_send(npf_udpf *u, int lfd, const struct sockaddr_storage *src, socklen_t srclen, const char *host,
+                  uint16_t port, const uint8_t *buf, size_t len)
+{
+    return send_out(u, 1, lfd, src, srclen, NULL, NULL, host, port, 0, buf, len);
+}
+
+int npf_udpf_send_v(npf_udpf *u, void *key, npf_udpf_deliver deliver, const char *host, uint16_t port,
+                    const uint8_t *buf, size_t len)
+{
+    return send_out(u, 1, VFD, NULL, 0, key, deliver, host, port, 0, buf, len);
+}
+
+void npf_udpf_forget_v(npf_udpf *u, const void *key)
+{
+    uflow *f;
+    if (u && key && (f = find_key(u, key)))
+        drop_flow(u, f, 1, NPF_UDP_R_CLOSED);
+}
+
+int npf_udpf_send_rev(npf_udpf *u, int lfd, const struct sockaddr_storage *src, socklen_t srclen, uint32_t lid,
+                      const uint8_t *buf, size_t len)
+{
+    return send_out(u, 0, lfd, src, srclen, NULL, NULL, "", 0, lid, buf, len);
+}
+
+void npf_udpf_forget_fd(npf_udpf *u, int lfd)
+{
+    if (u)
+        drop_where(u, of_socket, lfd);
+}
+
+void npf_udpf_rev_del(npf_udpf *u, uint32_t lid)
+{
+    if (u)
+        drop_where(u, of_mapping, lid);
+}

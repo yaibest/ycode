@@ -1,0 +1,369 @@
+/* The link to a remote environment's core through libnpf (proto/link.h; docs/design/remote/transport.md "接法"): a
+ * direct environment (plan 09 step 2: a host's address, port and pre-shared key; no platform) for now. libnpf makes
+ * and keeps the session (Noise NNpsk0 over AnLiu, UDP; it mends itself after a network change and connects again
+ * after a drop); this link asks the host for the "ycode" service (protocol "ycode/1") each time a session comes up,
+ * and the service's main channel carries the frames both ways, as SSH's standard input and output do.
+ *
+ * Threads: libnpf's callbacks run on its instance's thread and only note what happened (under S.lock) and wake the
+ * transport thread (a libuv loop of its own, as the other links have), which reads the frames, sends the commands
+ * (npf_channel_send: a full channel, NPF_EBUSY, waits for channel_writable) and tells the UI (EV_LINK). The UI thread
+ * never calls libnpf. Commands while down are dropped and counted, as with the other links. */
+#include "base/util.h"
+#include "os/fs.h"
+#include "proto/link.h"
+#include "proto/wire.h"
+#include "ui/link_npf.h"
+#include <npf.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <uv.h>
+
+#define NPF_PING 15000            /* ms between pings (transport.md "保活"); YCODE_LINK_PING_MS in tests */
+#define NPF_DEAD 45.0             /* seconds with no frame although pinged: told down (libnpf mends the session itself) */
+#define NPF_SEND_MAX (32u << 20)  /* bytes of frames waiting for the channel: past it the oldest commands go (counted) */
+#define NPF_CHUNK (1u << 20)      /* bytes handed to npf_channel_send at once (its most is NPF_CHANNEL_BUFFER) */
+#define NPF_HELD_MAX 4096
+
+static struct {
+    uv_thread_t thread;
+    bool thread_on;
+    uv_loop_t loop;
+    uv_async_t wake_tx, quit, npf_ev;
+    uv_timer_t ping;
+    npf_t *n;
+    uint32_t peer;
+    yc_queue *in_q, *out_q;
+    yc_wake_fn wake;
+    yc_wire_reader rd;
+    yc_msg *hello, *held, *held_tail;
+    int nheld;
+    int state;                     /* YC_LINK_* (written by the transport thread) */
+    bool ever_up, failed;
+    double last_rx;
+    yc_buf out;                    /* frames not yet taken by the channel (transport thread) */
+    size_t out_at;
+    unsigned long dropped;
+    char host[256], dir[1024];
+    int port;
+    uint8_t psk[32];
+    /* under lock: what libnpf's thread saw */
+    uv_mutex_t lock;
+    uint32_t session;              /* the session up now, 0 none */
+    bool session_new;              /* came up: the service to ask for */
+    uint32_t channel;              /* the service's main channel, 0 none */
+    bool channel_new, channel_gone, writable;
+    yc_buf in;                     /* the channel's bytes not yet read */
+    char status[256];
+} S;
+
+static double now_s(void) { return (double)uv_hrtime() / 1e9; }
+
+static void set_status(const char *t) { uv_mutex_lock(&S.lock); yc_snprintf(S.status, sizeof S.status, "%s", t); uv_mutex_unlock(&S.lock); }
+
+void yc_link_npf_status(char *out, size_t cap, bool *failed) {
+    uv_mutex_lock(&S.lock);
+    yc_snprintf(out, cap, "%s", S.status);
+    if (failed) *failed = S.failed;
+    uv_mutex_unlock(&S.lock);
+}
+
+static void push_event(yc_msg *m) { if (yc_queue_push(S.in_q, m) && S.wake) S.wake(); }
+
+static void link_event(int state, bool back) {
+    S.state = state;
+    yc_msg *m = yc_msg_new(EV_LINK);
+    m->i1 = state;
+    m->i2 = back;
+    push_event(m);
+}
+
+/* ---- libnpf's thread: noted, the transport woken ---- */
+
+static void cb_log(void *user, int level, const char *line) { (void)user; if (level >= NPF_LEVEL_WARN || getenv("YCODE_NPF_DEBUG")) fprintf(stderr, "ycode npf: %s\n", line); }
+
+static void cb_session(void *user, uint32_t session, int up, const char *info) {
+    (void)user;
+    if (getenv("YCODE_NPF_DEBUG")) fprintf(stderr, "ycode npf link: session %u %s %s\n", session, up ? "up" : "down", info ? info : "");
+    uv_mutex_lock(&S.lock);
+    if (up) { S.session = session; S.session_new = true; }
+    else if (S.session == session) { S.session = 0; S.channel_gone = S.channel != 0; S.channel = 0; }
+    uv_mutex_unlock(&S.lock);
+    uv_async_send(&S.npf_ev);
+}
+
+static void cb_service(void *user, int rc, uint32_t service, const char *body, const npf_slot *slots, size_t nslots, uint32_t channel) {
+    (void)user; (void)service; (void)body; (void)slots; (void)nslots;
+    if (getenv("YCODE_NPF_DEBUG")) fprintf(stderr, "ycode npf link: service rc %d channel %u\n", rc, channel);
+    uv_mutex_lock(&S.lock);
+    if (rc == NPF_OK) { S.channel = channel; S.channel_new = true; }
+    else {
+        yc_snprintf(S.status, sizeof S.status, rc == NPF_EVERSION ? "incompatible" : rc == NPF_EFORBIDDEN || rc == NPF_EUNAVAIL ? "no service" : "refused");
+        if (rc == NPF_EVERSION || rc == NPF_EFORBIDDEN) S.failed = true;
+    }
+    uv_mutex_unlock(&S.lock);
+    uv_async_send(&S.npf_ev);
+}
+
+static void cb_channel_data(void *user, uint32_t channel, const void *buf, size_t len) {
+    (void)user;
+    uv_mutex_lock(&S.lock);
+    if (channel == S.channel) yc_buf_append(&S.in, buf, len);
+    uv_mutex_unlock(&S.lock);
+    uv_async_send(&S.npf_ev);
+}
+
+static void cb_writable(void *user, uint32_t channel) {
+    (void)user;
+    uv_mutex_lock(&S.lock);
+    if (channel == S.channel) S.writable = true;
+    uv_mutex_unlock(&S.lock);
+    uv_async_send(&S.npf_ev);
+}
+
+static void cb_channel_closed(void *user, uint32_t channel) {
+    (void)user;
+    uv_mutex_lock(&S.lock);
+    if (channel == S.channel) { S.channel = 0; S.channel_gone = true; }
+    uv_mutex_unlock(&S.lock);
+    uv_async_send(&S.npf_ev);
+}
+
+/* ---- the transport thread ---- */
+
+static uint32_t chan;   /* the main channel as the transport thread knows it (0 down) */
+
+static void flush_out(void) {
+    while (chan && S.out_at < S.out.len) {
+        size_t n = S.out.len - S.out_at;
+        if (n > NPF_CHUNK) n = NPF_CHUNK;
+        int rc = npf_channel_send(S.n, chan, S.out.p + S.out_at, n);
+        if (rc == NPF_EBUSY) return;   /* channel_writable comes */
+        if (rc != NPF_OK) return;      /* (closing: channel_closed comes) */
+        S.out_at += n;
+    }
+    if (S.out_at == S.out.len) { S.out.len = 0; S.out_at = 0; }
+}
+
+static void write_msg(yc_msg *m) {
+    size_t n = 0;
+    char *f = yc_wire_encode(m, &n);
+    yc_msg_free(m);
+    if (!f) return;
+    if (S.out.len - S.out_at + n > NPF_SEND_MAX) { S.dropped++; free(f); return; }   /* the host takes nothing: dropped, counted */
+    yc_buf_append(&S.out, f, n);
+    free(f);
+    flush_out();
+}
+
+static void send_hello(void) {
+    if (!S.hello) return;
+    yc_msg *h = yc_msg_clone(S.hello);
+    free(h->s1);
+    h->s1 = NULL;   /* (the helper's CMD_BRIDGE proved the token: core/clients.c) */
+    write_msg(h);
+}
+
+static void on_wake_tx(uv_async_t *a) {
+    (void)a;
+    for (yc_msg *m = yc_queue_take_all(S.out_q), *nx; m; m = nx) {
+        nx = m->next;
+        m->next = NULL;
+        if (m->kind == CMD_QUIT || m->kind == CMD_RAISE) { yc_msg_free(m); continue; }   /* never to a remote core */
+        if (m->kind == CMD_HELLO) { if (S.hello) yc_msg_free(S.hello); S.hello = m; if (S.state == YC_LINK_UP) send_hello(); continue; }
+        if (S.state != YC_LINK_UP && !S.ever_up) {
+            if (S.nheld == NPF_HELD_MAX) { yc_msg *old = S.held; S.held = old->next; if (!S.held) S.held_tail = NULL; yc_msg_free(old); S.nheld--; S.dropped++; }
+            if (S.held_tail) S.held_tail->next = m; else S.held = m;
+            S.held_tail = m;
+            S.nheld++;
+            continue;
+        }
+        if (S.state != YC_LINK_UP) { S.dropped++; yc_msg_free(m); continue; }
+        write_msg(m);
+    }
+}
+
+static void on_frame(void *u, yc_msg *m) {
+    (void)u;
+    S.last_rx = now_s();
+    if (S.state == YC_LINK_STUCK) link_event(YC_LINK_UP, false);
+    if (m->kind == EV_HELLO && m->i1 == 0) { uv_mutex_lock(&S.lock); S.failed = true; yc_snprintf(S.status, sizeof S.status, "incompatible"); uv_mutex_unlock(&S.lock); yc_msg_free(m); return; }
+    if (m->kind == EV_BYE) { yc_msg_free(m); return; }   /* the host's complete quit is not this window's */
+    push_event(m);
+}
+
+static void on_npf_ev(uv_async_t *a) {
+    (void)a;
+    uv_mutex_lock(&S.lock);
+    uint32_t session = S.session, channel = S.channel;
+    bool session_new = S.session_new, channel_new = S.channel_new, gone = S.channel_gone, writable = S.writable;
+    S.session_new = S.channel_new = S.channel_gone = S.writable = false;
+    yc_buf in = S.in;
+    memset(&S.in, 0, sizeof S.in);
+    uv_mutex_unlock(&S.lock);
+    if (getenv("YCODE_NPF_DEBUG")) fprintf(stderr, "ycode npf link: ev session=%u new=%d channel=%u new=%d gone=%d in=%zu chan=%u state=%d\n", session, session_new, channel, channel_new, gone, in.len, chan, S.state);
+    if (gone && chan) {   /* the channel or its session ended: down until a new session's service */
+        chan = 0;
+        yc_wire_reader_free(&S.rd);
+        memset(&S.rd, 0, sizeof S.rd);
+        S.out.len = S.out_at = 0;
+        set_status("waiting");
+        if (S.state == YC_LINK_UP || S.state == YC_LINK_STUCK) link_event(YC_LINK_DOWN, false);
+        else S.state = YC_LINK_DOWN;
+    }
+    if (session_new && session) {   /* a session: the service asked for */
+        uint32_t service = 0;
+        set_status("asking");
+        int rc = npf_service_open(S.n, session, "ycode", "ycode/1", NULL, cb_service, NULL, &service);
+        if (getenv("YCODE_NPF_DEBUG")) fprintf(stderr, "ycode npf link: service asked rc %d\n", rc);
+        if (rc != NPF_OK) set_status("refused");
+    }
+    if (channel_new && channel) {   /* the service accepted: up, the hello first */
+        chan = channel;
+        S.state = YC_LINK_UP;
+        S.last_rx = now_s();
+        set_status("connected");
+        send_hello();
+        for (yc_msg *m = S.held, *nx; m; m = nx) { nx = m->next; m->next = NULL; write_msg(m); }
+        S.held = S.held_tail = NULL;
+        S.nheld = 0;
+        link_event(YC_LINK_UP, S.ever_up);
+        S.ever_up = true;
+        on_wake_tx(NULL);
+    }
+    if (in.len && chan && !yc_wire_read(&S.rd, in.p, in.len, on_frame, NULL)) {   /* not frames: the channel closed, started again */
+        npf_channel_close(S.n, chan);
+        uv_mutex_lock(&S.lock);
+        S.channel_gone = true;
+        uv_mutex_unlock(&S.lock);
+        uv_async_send(&S.npf_ev);
+    }
+    yc_buf_free(&in);
+    if (writable) flush_out();
+}
+
+static void on_ping(uv_timer_t *t) {
+    (void)t;
+    if (S.state != YC_LINK_UP && S.state != YC_LINK_STUCK) return;
+    double quiet = now_s() - S.last_rx;
+    if (quiet > NPF_DEAD / 3 && S.state == YC_LINK_UP) link_event(YC_LINK_STUCK, false);
+    write_msg(yc_msg_new(CMD_PING));
+}
+
+static void on_quit(uv_async_t *a) {
+    (void)a;
+    on_wake_tx(NULL);
+    uv_timer_stop(&S.ping);
+    uv_close((uv_handle_t *)&S.ping, NULL);
+    uv_close((uv_handle_t *)&S.wake_tx, NULL);
+    uv_close((uv_handle_t *)&S.quit, NULL);
+    uv_close((uv_handle_t *)&S.npf_ev, NULL);
+}
+
+static void transport_main(void *arg) {
+    (void)arg;
+    uv_run(&S.loop, UV_RUN_DEFAULT);
+    uv_loop_close(&S.loop);
+}
+
+void yc_link_npf_target(const char *host, int port, const uint8_t psk[32], const char *dir) {
+    yc_snprintf(S.host, sizeof S.host, "%s", host ? host : "");
+    S.port = port;
+    memcpy(S.psk, psk, 32);
+    yc_snprintf(S.dir, sizeof S.dir, "%s", dir ? dir : "");
+}
+
+static bool npf_link_start(yc_wake_fn wake) {
+    static bool lock_made;
+    if (!lock_made) { uv_mutex_init(&S.lock); lock_made = true; }
+    S.wake = wake;
+    S.in_q = yc_queue_new();
+    S.out_q = yc_queue_new();
+    S.state = YC_LINK_CONNECTING;
+    S.ever_up = S.failed = false;
+    S.hello = S.held = S.held_tail = NULL;
+    S.nheld = 0;
+    S.session = S.channel = 0;
+    S.session_new = S.channel_new = S.channel_gone = S.writable = false;
+    chan = 0;
+    memset(&S.rd, 0, sizeof S.rd);
+    set_status("starting");
+    yc_fs_mkdirs(S.dir, YC_FS_PRIVATE, NULL);
+    npf_callbacks cb;
+    npf_callbacks_init(&cb);
+    cb.log = cb_log;
+    cb.session = cb_session;
+    cb.channel_data = cb_channel_data;
+    cb.channel_writable = cb_writable;
+    cb.channel_closed = cb_channel_closed;
+    npf_setup su;
+    npf_setup_init(&su);   /* (a direct instance that only calls: no listener of its own) */
+    npf_options o;
+    npf_options_init(&o);
+    o.setup = &su;
+    o.data_dir = S.dir;
+    o.role = NPF_ROLE_DIRECT;
+    o.log_level = getenv("YCODE_NPF_DEBUG") ? NPF_LEVEL_DEBUG : NPF_LEVEL_WARN;
+    o.cb = &cb;
+    o.app_name = "ycode";
+    o.flags = NPF_OPT_NO_SAVED_OBJECTS | NPF_OPT_NO_SAVED_SETTINGS;
+    char err[256] = "";
+    if (npf_create(&o, &S.n, err, sizeof err) != NPF_OK) { char st[300]; yc_snprintf(st, sizeof st, "libnpf: %s", err); set_status(st); S.failed = true; return true; }
+    npf_peer_opt po;
+    npf_peer_opt_init(&po);
+    po.target = NPF_TARGET_DIRECT;
+    po.host = S.host;
+    po.port = (uint16_t)S.port;
+    po.psk = S.psk;
+    po.connect = NPF_CONNECT_KEEP;
+    po.flags = NPF_CONFIGURED;
+    if (npf_peer_create(S.n, &po, &S.peer, err, sizeof err) != NPF_OK) { char st[300]; yc_snprintf(st, sizeof st, "libnpf: %s", err); set_status(st); S.failed = true; }
+    memset(S.psk, 0, sizeof S.psk);   /* (libnpf's now) */
+    uv_loop_init(&S.loop);
+    uv_async_init(&S.loop, &S.wake_tx, on_wake_tx);
+    uv_async_init(&S.loop, &S.quit, on_quit);
+    uv_async_init(&S.loop, &S.npf_ev, on_npf_ev);
+    uv_timer_init(&S.loop, &S.ping);
+    const char *pe = getenv("YCODE_LINK_PING_MS");
+    uint64_t every = pe && atoi(pe) > 0 ? (uint64_t)atoi(pe) : NPF_PING;
+    uv_timer_start(&S.ping, on_ping, every, every);
+    uv_thread_create(&S.thread, transport_main, NULL);
+    S.thread_on = true;
+    if (!S.failed) { set_status("waiting"); npf_start(S.n); }
+    return true;
+}
+
+static void free_list(yc_msg *m) { for (yc_msg *nx; m; m = nx) { nx = m->next; yc_msg_free(m); } }
+
+static void npf_link_stop(void) {
+    if (S.n) { npf_stop(S.n); npf_destroy(S.n); S.n = NULL; }   /* (its callbacks end before it returns) */
+    if (S.thread_on) { uv_async_send(&S.quit); uv_thread_join(&S.thread); S.thread_on = false; }
+    free_list(S.held);
+    S.held = S.held_tail = NULL;
+    if (S.hello) { yc_msg_free(S.hello); S.hello = NULL; }
+    yc_queue_free(S.in_q);
+    yc_queue_free(S.out_q);
+    S.in_q = S.out_q = NULL;
+    yc_buf_free(&S.out);
+    S.out_at = 0;
+    yc_buf_free(&S.in);
+    yc_wire_reader_free(&S.rd);
+    S.state = YC_LINK_DOWN;
+}
+
+static void npf_link_send(yc_msg *m) {
+    if (!S.thread_on) { yc_msg_free(m); return; }
+    yc_queue_push(S.out_q, m);
+    uv_async_send(&S.wake_tx);
+}
+
+static yc_msg *npf_link_take(void) { return S.in_q ? yc_queue_take_all(S.in_q) : NULL; }
+
+static void npf_link_stats(yc_queue_stats *events, yc_queue_stats *commands) {
+    if (events) { if (S.in_q) yc_queue_get_stats(S.in_q, events); else memset(events, 0, sizeof *events); }
+    if (commands) { if (S.out_q) yc_queue_get_stats(S.out_q, commands); else memset(commands, 0, sizeof *commands); }
+}
+
+static int npf_link_state(void) { return S.state; }
+
+const yc_link_impl YC_LINK_NPF = { npf_link_start, NULL, npf_link_stop, npf_link_send, npf_link_take, npf_link_stats, npf_link_state, NULL };

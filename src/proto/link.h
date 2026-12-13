@@ -55,5 +55,7 @@ bool yc_link_remote_on(void);
 void yc_home_send(yc_msg *cmd);                     /* to this computer's core, whichever environment is current */
 int yc_core_serve(void);                 /* core/core.c: `ycode --core`, a core of its own process; its exit status */
 int yc_bridge_main(void);                /* core/remote/bridge.c: `ycode --bridge`, what an SSH client runs on the host; its exit status */
+int yc_remote_cli(int argc, char **argv);   /* core/remote/cli.c: `ycode remote …` */
+int yc_remote_host_main(void);           /* core/remote/host.c: `ycode --remote-host`, the remote host's helper (YCODE_NPF builds) */
 
 #endif

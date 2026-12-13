@@ -15,6 +15,9 @@
 #include "proto/link.h"
 #include "ui/env.h"
 #include "ui/link_ssh.h"
+#ifdef YCODE_NPF
+#include "ui/link_npf.h"
+#endif
 #include "ui/model.h"
 #include "ui/res.h"
 #include "ui/settings.h"
@@ -25,6 +28,7 @@
 #include <yyjson.h>
 
 static struct {
+    bool direct;               /* the current remote one is a direct environment (libnpf), not SSH */
     bool identity_changed;     /* the current remote one said another machine id than the one kept */
     char pending_route[512];   /* "connect to" asked: the environment with this route switched to once it is listed */
     unsigned long switches;    /* (self tests) */
@@ -54,11 +58,43 @@ static void hello_to(void (*send)(yc_msg *), const char *name) {
 /* the route's target: "ssh:<target>" */
 static const char *ssh_target(const char *route) { return route && !strncmp(route, "ssh:", 4) ? route + 4 : NULL; }
 
+/* "direct:<host>:<port>:<key, 64 hex>" (the offline direct route, plan 09 step 2): the host may be IPv6 (colons), so read
+ * from the right. False: not one */
+static bool direct_route(const char *route, char *host, size_t cap, int *port, uint8_t psk[32]) {
+    if (!route || strncmp(route, "direct:", 7)) return false;
+    const char *s = route + 7, *k = strrchr(s, ':');
+    if (!k || strlen(k + 1) != 64) return false;
+    const char *p = k - 1;
+    while (p > s && *p != ':') p--;
+    if (p <= s || *p != ':') return false;
+    *port = atoi(p + 1);
+    if (*port <= 0 || *port > 65535 || (size_t)(p - s) >= cap) return false;
+    yc_snprintf(host, cap, "%.*s", (int)(p - s), s);
+    for (int i = 0; i < 32; i++) {
+        unsigned v = 0;
+        for (int j = 0; j < 2; j++) {
+            char c = k[1 + i * 2 + j];
+            int d = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+            if (d < 0) return false;
+            v = v * 16 + (unsigned)d;
+        }
+        psk[i] = (uint8_t)v;
+    }
+    return true;
+}
+
 bool ui_env_switch(const char *id) {
     const struct ui_env *to = id && *id ? ui_env_find(id) : NULL;
     if (id && *id && !to) return false;   /* (not one this computer knows) */
     if (!strcmp(M.env, to ? to->id : "")) return true;
-    if (to && !ssh_target(to->route)) return false;   /* only SSH's routes for now (plan 09 step 1) */
+    char dhost[256];
+    int dport = 0;
+    uint8_t dpsk[32];
+    bool direct = to && direct_route(to->route, dhost, sizeof dhost, &dport, dpsk);
+#ifndef YCODE_NPF
+    direct = false;
+#endif
+    if (to && !ssh_target(to->route) && !direct) return false;   /* SSH's routes, and (libnpf builds) the direct ones */
     ui_session_flush();                   /* where the old one keeps it (session.c's send) */
     ui_editor_forget_all();               /* its documents closed, unsaved edits to its backups (on its link, still current) */
     ui_res_switch();                      /* (on the old link, still current) */
@@ -71,9 +107,20 @@ bool ui_env_switch(const char *id) {
     E.identity_changed = false;
     E.switches++;
     M.core.remote = false;
+    E.direct = direct;
     if (to) {
+        const yc_link_impl *link = &YC_LINK_SSH;
+#ifdef YCODE_NPF
+        if (direct) {
+            char *data = yc_data_dir(), *dir = yc_printf("%s/remote/%s/npf", data, to->id);
+            yc_link_npf_target(dhost, dport, dpsk, dir);
+            free(dir); free(data);
+            link = &YC_LINK_NPF;
+        } else
+#endif
         yc_link_ssh_target(ssh_target(to->route), NULL);
-        if (!yc_link_remote_start(&YC_LINK_SSH)) { M.env[0] = 0; hello_to(yc_home_send, "local"); return false; }
+        memset(dpsk, 0, sizeof dpsk);
+        if (!yc_link_remote_start(link)) { M.env[0] = 0; hello_to(yc_home_send, "local"); return false; }
         char name[64];
         yc_snprintf(name, sizeof name, "device-%.32s", M.home_machine[0] ? M.home_machine : "unknown");
         hello_to(yc_core_send, name);    /* the remote core greets it: settings, projects, threads, then EV_HELLO */
@@ -91,7 +138,7 @@ void ui_env_hello(void) {
     if (e->machine[0] && M.core.machine[0] && strcmp(e->machine, M.core.machine)) {   /* another machine than the one paired */
         E.identity_changed = true;
         fprintf(stderr, "ycode: environment %s said another identity: refused\n", e->name);
-        yc_link_ssh_fail("identity");   /* (the link stays the current one, down: nothing goes to this computer's core instead) */
+        if (!E.direct) yc_link_ssh_fail("identity");   /* (the link stays the current one, down: nothing goes to this computer's core instead) */
         ui_res_switch();
         model_forget_all();
         return;
@@ -100,7 +147,7 @@ void ui_env_hello(void) {
     s->i1 = YC_ENV_SEEN;
     s->s1 = yc_strdup(e->id);
     s->s2 = yc_strdup(M.core.machine);
-    s->s3 = yc_strdup("ssh");
+    s->s3 = yc_strdup(E.direct ? "direct" : "ssh");
     yc_home_send(s);
     yc_msg *g = yc_msg_new(CMD_UI_STATE_GET);
     g->s2 = yc_strdup(e->id);
@@ -109,7 +156,8 @@ void ui_env_hello(void) {
 
 void ui_env_add(const char *name, const char *ssh, bool then_switch) {
     char route[512];
-    yc_snprintf(route, sizeof route, "ssh:%s", ssh);
+    if (!strncmp(ssh, "direct:", 7)) yc_snprintf(route, sizeof route, "%s", ssh);   /* a direct route as it is */
+    else yc_snprintf(route, sizeof route, "ssh:%s", ssh);
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *o = yyjson_mut_obj(d);
     yyjson_mut_doc_set_root(d, o);
@@ -152,6 +200,9 @@ void ui_env_listed(void) {
 void ui_env_status(char *out, size_t cap, bool *failed) {
     if (E.identity_changed) { yc_snprintf(out, cap, "identity"); if (failed) *failed = true; return; }
     if (!yc_link_remote_on()) { yc_snprintf(out, cap, "%s", ""); if (failed) *failed = false; return; }
+#ifdef YCODE_NPF
+    if (E.direct) { yc_link_npf_status(out, cap, failed); return; }
+#endif
     yc_link_ssh_status(out, cap, failed);
 }
 

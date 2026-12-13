@@ -1,0 +1,107 @@
+/* The remote host's helper, watched by the core (docs/design/remote/remote.md "主机"): remote on (remote/host.json
+ * "enabled", core/remote/hostcfg.h), a core of its own process starts `<this program> --remote-host` and keeps it
+ * running: one that ends is started again, unless it ended HOST_RESTARTS times within HOST_WINDOW seconds -- then not,
+ * and why is kept for the status (`ycode remote status`, later the settings page). While it runs the core does not end
+ * when idle: remote clients come through it. Remote off: it is ended. Loop thread only. */
+#include "core/core_internal.h"
+#include "core/remote/hostcfg.h"
+#include "os/daemon.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define HOST_RESTARTS 3
+#define HOST_WINDOW 60.0
+
+static struct {
+    bool allowed;                /* a core of its own process (yc_remote_host_init): an in-process one runs no helper */
+    uv_process_t proc;
+    bool running, wanted, stopping;
+    double starts[HOST_RESTARTS];
+    int nstarts;
+    char why[160];               /* given up: the last exit */
+    uv_timer_t again;
+    bool timer;
+} R;
+
+static void start(void);
+
+static void on_closed(uv_handle_t *h) { (void)h; R.running = false; }
+
+static void on_exit(uv_process_t *p, int64_t status, int sig) {
+    (void)p;
+    fprintf(stderr, "ycode core: the remote host's helper ended (status %lld, signal %d)\n", (long long)status, sig);
+    uv_close((uv_handle_t *)&R.proc, on_closed);
+    if (!R.wanted || R.stopping || CORE.quitting) return;
+    double now = yc_now();
+    int recent = 0;
+    for (int i = 0; i < R.nstarts; i++) recent += now - R.starts[i] < HOST_WINDOW;
+    if (recent >= HOST_RESTARTS) {   /* crashing again and again: not started again, said why */
+        yc_snprintf(R.why, sizeof R.why, "ended %d times within %.0f s (last: status %lld, signal %d)", recent, HOST_WINDOW, (long long)status, sig);
+        fprintf(stderr, "ycode core: the remote host's helper is not started again: %s\n", R.why);
+        R.wanted = false;
+        return;
+    }
+    if (!R.timer) { uv_timer_init(&CORE.loop, &R.again); R.timer = true; }
+    uv_timer_start(&R.again, (uv_timer_cb)start, 1000, 0);   /* (in a second: a port still held, a file still written) */
+}
+
+static void start(void) {
+    if (R.running || !R.wanted || CORE.quitting) return;
+    char *exe = yc_self_exe(), *log = yc_printf("%s/remote-host.log", CORE.data_dir);
+    if (!exe) { free(log); return; }
+    uv_fs_t req;
+    uv_file fd = uv_fs_open(NULL, &req, log, UV_FS_O_WRONLY | UV_FS_O_CREAT | UV_FS_O_APPEND, 0600, NULL);   /* (once a start) */
+    uv_fs_req_cleanup(&req);
+    char *args[] = { exe, "--remote-host", NULL };
+    /* its core's pid: it ends when that one has gone (a core killed leaves no helper holding the port) */
+    extern char **environ;
+    int ne = 0;
+    while (environ[ne]) ne++;
+    char **env = calloc((size_t)ne + 2, sizeof *env);
+    if (!env) abort();
+    int k = 0;
+    for (int i = 0; i < ne; i++) if (strncmp(environ[i], "YCODE_HOST_PARENT=", 18)) env[k++] = environ[i];
+    char *parent = yc_printf("YCODE_HOST_PARENT=%lld", (long long)yc_self_pid());
+    env[k++] = parent;
+    env[k] = NULL;
+    uv_stdio_container_t io[3] = { { .flags = UV_IGNORE }, { .flags = fd >= 0 ? UV_INHERIT_FD : UV_IGNORE, .data.fd = fd },
+                                   { .flags = fd >= 0 ? UV_INHERIT_FD : UV_IGNORE, .data.fd = fd } };
+    uv_process_options_t o = { .exit_cb = on_exit, .file = exe, .args = args, .env = env, .stdio = io, .stdio_count = 3, .flags = UV_PROCESS_WINDOWS_HIDE };
+    int rc = uv_spawn(&CORE.loop, &R.proc, &o);
+    free(env);
+    free(parent);
+    if (fd >= 0) { uv_fs_close(NULL, &req, fd, NULL); uv_fs_req_cleanup(&req); }
+    free(exe);
+    free(log);
+    if (rc != 0) { yc_snprintf(R.why, sizeof R.why, "not started: %s", uv_strerror(rc)); R.wanted = false; return; }
+    R.running = true;
+    if (R.nstarts == HOST_RESTARTS) { memmove(R.starts, R.starts + 1, sizeof R.starts[0] * (HOST_RESTARTS - 1)); R.nstarts--; }
+    R.starts[R.nstarts++] = yc_now();
+    fprintf(stderr, "ycode core: the remote host's helper started (pid %d)\n", R.proc.pid);
+}
+
+/* host.json read again (at start, and CMD_REMOTE): the helper started or ended to match. A small file, once */
+void yc_remote_host_apply(void) {
+    if (!R.allowed) return;
+    yc_host_cfg c;
+    char why[200];
+    bool ok = yc_host_cfg_load(CORE.data_dir, &c, why, sizeof why);
+    bool want = ok && c.enabled;
+    memset(&c, 0, sizeof c);
+    R.wanted = want;
+    if (want) { R.why[0] = 0; R.nstarts = 0; start(); }
+    else if (R.running) { R.stopping = true; uv_process_kill(&R.proc, SIGTERM); }
+    R.stopping = false;
+}
+
+void yc_remote_host_init(void) { R.allowed = true; yc_remote_host_apply(); }
+
+void yc_remote_host_stop(void) {
+    R.wanted = false;
+    if (R.timer) { uv_timer_stop(&R.again); uv_close((uv_handle_t *)&R.again, NULL); R.timer = false; }
+    if (R.running && !uv_is_closing((uv_handle_t *)&R.proc)) uv_process_kill(&R.proc, SIGTERM);
+}
+
+bool yc_remote_host_running(void) { return R.running || R.wanted; }
+const char *yc_remote_host_why(void) { return R.why; }

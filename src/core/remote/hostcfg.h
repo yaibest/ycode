@@ -1,0 +1,27 @@
+/* This machine as a remote host (docs/design/remote/remote.md "主机"): <data>/remote/host.json (0600), what the core and
+ * its helper (core/remote/host.c) read -- remote on or off, the offline direct listener's port and address, its
+ * pre-shared key. Written by `ycode remote enable` (and later the settings page); the key made once, at random. */
+#ifndef YC_HOSTCFG_H
+#define YC_HOSTCFG_H
+#include <stdbool.h>
+#include <stdint.h>
+#include <stddef.h>
+
+#define YC_HOST_PORT 47391   /* the direct listener's port when none is set */
+
+typedef struct {
+    bool enabled;
+    int direct_port;
+    char direct_host[64];    /* "" every address */
+    uint8_t psk[32];
+} yc_host_cfg;
+
+/* read (YCODE_NPF_PORT / YCODE_NPF_PSK over it in tests); false and *why when there is none or it is not usable */
+bool yc_host_cfg_load(const char *data_dir, yc_host_cfg *out, char *why, size_t cap);
+/* written whole (beside and renamed, 0600); a new key when it has none */
+bool yc_host_cfg_save(const char *data_dir, const yc_host_cfg *c);
+void yc_host_cfg_new_key(yc_host_cfg *c);
+void yc_psk_hex(const uint8_t psk[32], char out[65]);
+bool yc_psk_parse(const char *hex, uint8_t psk[32]);
+
+#endif

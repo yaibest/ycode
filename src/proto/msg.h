@@ -303,6 +303,8 @@ enum {
                               reached by (its "last connected"; a first one keeps the machine id: another one later is a changed
                               identity, the window refuses it). EV_ENVS */
     CMD_UI_STATE_GET,      /* batch 9: s2 an environment's id: the window's state kept for it (CMD_UI_STATE_SAVE s2), as EV_UI_STATE */
+    CMD_REMOTE,            /* batch 9: this machine as a remote host: remote/host.json changed (`ycode remote enable`): read again, its
+                              helper started or ended to match */
     CMD_KINDS              /* not a kind: the count, for proto/route.c's scope table */
 };
 

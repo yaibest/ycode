@@ -1919,6 +1919,7 @@ static void cmd_quit(void) {
         yc_bg_gone(t);   /* its background tasks end with it: a note each, seen at the next start */
     }
     yc_term_close_all();
+    yc_remote_host_stop();   /* batch 9: the remote host's helper ends with the core */
     yc_mcp_stop();
     yc_mcp_lib_stop();
     yc_mcp_oauth_stop();
@@ -2215,6 +2216,7 @@ static void handle(yc_msg *m) {
         break;
     case CMD_UI_STATE_GET: yc_envs_ui_state(m->s2); break;
     case CMD_ENV: yc_envs_command(m->i1, m->s1, m->s2, m->s3); break;
+    case CMD_REMOTE: yc_remote_host_apply(); break;   /* `ycode remote enable / disable`: host.json changed */
     case CMD_QUIT: if (m->from && !CORE.quitting) yc_clients_bye(); cmd_quit(); break;   /* a client's: every client goes */
     case CMD_RAISE: yc_clients_raise(m->from, m->s1); break;
     case CMD_PING: { yc_msg *p = yc_msg_new(EV_PONG); p->base = (uint64_t)(yc_now() * 1000.0); yc_emit(p); break; }   /* to the client that asked */
@@ -2225,7 +2227,7 @@ static void handle(yc_msg *m) {
 
 static bool needs_env(int kind) {
     switch (kind) {
-    case CMD_SAVE_FILE: case CMD_BACKUP_SAVE: case CMD_UI_STATE_SAVE: case CMD_PING: case CMD_ENV: case CMD_UI_STATE_GET:
+    case CMD_SAVE_FILE: case CMD_BACKUP_SAVE: case CMD_UI_STATE_SAVE: case CMD_PING: case CMD_ENV: case CMD_UI_STATE_GET: case CMD_REMOTE:
     case CMD_RENAME_THREAD: case CMD_RUN_CONFIGS: case CMD_TERM_ACK: case CMD_QUIT: case CMD_SETTINGS_SET:
     case CMD_REVIEWED: case CMD_SUB: case CMD_UNSUB: case CMD_HELLO: case CMD_ATTACH_IMAGE: case CMD_RAISE:   /* recorded at once; kinds that need it wait inside res.c */
         return false;
@@ -2332,8 +2334,9 @@ int yc_core_work(void) {
 }
 
 static bool busy(void) {
-    /* a bot's schedule that can fire keeps a core with no tray too (headless; docs/design/product/tray-resident.md) */
-    return yc_core_work() > 0 || yc_autos_resident();
+    /* a bot's schedule that can fire keeps a core with no tray too (headless; docs/design/product/tray-resident.md);
+     * remote on: remote clients come through its helper (batch 9) */
+    return yc_core_work() > 0 || yc_autos_resident() || yc_remote_host_running();
 }
 
 static void check_linger(void) {
@@ -2657,6 +2660,7 @@ static void core_main(void *arg) {
     yc_settings_load();
     fts_backfill_start();   /* F3: the conversations of before the search, indexed a few at a time */
     yc_purge_kick();        /* C7: what the last run left deleted */
+    if (SERVE.serving) yc_remote_host_init();   /* batch 9: remote on, a core of its own process runs its helper */
     if (!ENV.apart || ENV.cached) env_arrived();   /* a client's first view is sent when it says hello (yc_greet) */
     uv_run(&CORE.loop, UV_RUN_DEFAULT);   /* commands that need the environment wait for it there (on_env_ready) */
     uv_run(&CORE.loop, UV_RUN_DEFAULT);   /* agents and shells finish exiting */

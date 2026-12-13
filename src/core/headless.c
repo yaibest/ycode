@@ -3,6 +3,8 @@
  *
  *   ycoded [--core]    the core as a process of its own on the data folder's endpoint (the default)
  *   ycoded --bridge    an SSH client's way to it (core/remote/bridge.c)
+ *   ycoded remote …    this machine as a remote host (core/remote/cli.c)
+ *   ycoded --remote-host   the remote host's helper (core/remote/host.c; the core starts it)
  *   ycoded --version   the build number (yc_build_number), what an SSH client checks before it uses this one
  *
  * The app itself (ui/main.c) has the same modes; this is the build of them that has no window. */
@@ -17,7 +19,11 @@ int main(int argc, char **argv) {
     const char *mode = argc > 1 ? argv[1] : "--core";
     if (!strcmp(mode, "--version")) { printf("%s\n", yc_build_number()); return 0; }
     if (!strcmp(mode, "--bridge")) return yc_bridge_main();
+    if (!strcmp(mode, "remote")) return yc_remote_cli(argc, argv);
+#ifdef YCODE_NPF
+    if (!strcmp(mode, "--remote-host")) return yc_remote_host_main();
+#endif
     if (!strcmp(mode, "--core")) return yc_core_serve();
-    fprintf(stderr, "usage: ycoded [--core | --bridge | --version]\n");
+    fprintf(stderr, "usage: ycoded [--core | --bridge | remote … | --version]\n");
     return 2;
 }

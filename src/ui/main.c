@@ -134,6 +134,10 @@ int main(int argc, char **argv) {
     }
     /* batch 9: an SSH client's way to this machine's core (docs/design/remote/remote.md "SSH"): bytes both ways */
     if (argc > 1 && !strcmp(argv[1], "--bridge")) return yc_bridge_main();
+    if (argc > 1 && !strcmp(argv[1], "remote")) return yc_remote_cli(argc, argv);   /* this machine as a remote host */
+#ifdef YCODE_NPF
+    if (argc > 1 && !strcmp(argv[1], "--remote-host")) return yc_remote_host_main();   /* its helper (the core starts it) */
+#endif
     double started = yc_now();   /* YCODE_BENCH=start: to the first frame built */
     /* from the tray (ui/tray/tray.c), or a second launch's (EV_RAISE): a thread to show, or the settings */
     const char *arg = argc > 1 ? argv[1] : NULL;

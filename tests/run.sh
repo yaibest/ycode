@@ -2727,6 +2727,34 @@ else
         then echo "ok    remote: ycoded sent to the host, checked, kept and run there"
         else echo "FAIL  remote: install through ssh"; grep "envswitch" <<<"$LAST" | head -3; fail=1; fi
     else echo "skip  remote: install through ssh (ycoded not built)"; fi
+    # libnpf, the direct route (plan 09 step 2; the offline direct of remote.md): `ycode remote enable` on a host data folder
+    # starts its core and the core its helper (`--remote-host`, libnpf on 127.0.0.1); the window switches to a "direct:"
+    # environment with the host's key: the same tabs and settings checks over libnpf. Then the helper is killed (-9): the
+    # core starts another; the core killed: its helper ends
+    NP="$WORK/npf" && rm -rf "$NP" && mkdir -p "$NP/data" "$NP/proj"
+    (cd "$NP/proj" && echo "# hproj" > README.md && echo remote > REMOTE.md && git init -q && git add . && git -c user.email=t@t -c user.name=t commit -qm init)
+    cp "$WORK/data/agents.json" "$NP/data/"
+    PORT=$((47100 + $$ % 800))
+    printf '#!/bin/sh\nexec env YCODE_DATA_DIR="%s" "%s" --bridge\n' "$NP/data" "$BIN" > "$NP/ssh" && chmod +x "$NP/ssh"
+    env YCODE_DATA_DIR="$NP/data" "$BIN" remote enable --port $PORT --host 127.0.0.1 >/dev/null 2>&1
+    printf 'hello t\nsendf CMD_ADD_PROJECT s1=%s\nexpect EV_PROJECT 10000\n' "$NP/proj" | "$WC" --spawn "$NP/ssh" >/dev/null 2>&1
+    KEY=$(env YCODE_DATA_DIR="$NP/data" "$BIN" remote key)
+    fresh
+    run "remote: switching to a direct environment (libnpf)" YCODE_SELFTEST_ENVSWITCH="direct:127.0.0.1:$PORT:$KEY"
+    if grep -q "selftest: envswitch local_tab=1 remote_tab=1 home_kept=1 settings_kept=1" <<<"$LAST" && grep -q "connected remote by npf" "$NP/data/core.log"
+    then echo "ok    remote: a direct environment through libnpf (the host's helper, the main channel)"
+    else echo "FAIL  remote: direct environment"; grep "envswitch" <<<"$LAST" | head -3; tail -3 "$NP/data/remote-host.log"; fail=1; fi
+    H1=$(grep -c "listening for direct" "$NP/data/remote-host.log")
+    HP=$(pgrep -f -n "$BIN --remote-host")
+    [ -n "$HP" ] && kill -9 "$HP"
+    sleep 2.5
+    H2=$(grep -c "listening for direct" "$NP/data/remote-host.log")
+    CP=$(cat "$NP/data/run/core.pid" 2>/dev/null)
+    [ -n "$CP" ] && kill -9 "$CP"
+    sleep 3
+    if [ "$H2" -gt "$H1" ] && grep -q "its core has gone: ending" "$NP/data/remote-host.log"
+    then echo "ok    remote: the helper killed is started again; the core killed, its helper ends"
+    else echo "FAIL  remote: the helper's watch (listening $H1 then $H2)"; tail -3 "$NP/data/remote-host.log"; fail=1; fi
 fi
 
 #@ group 28
