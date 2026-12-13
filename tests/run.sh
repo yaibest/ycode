@@ -2699,11 +2699,14 @@ else
     ED="$WORK/envsw" && rm -rf "$ED" && mkdir -p "$ED/rdata" "$ED/rproj"
     (cd "$ED/rproj" && echo "# rproj" > README.md && echo remote > REMOTE.md && git init -q && git add . && git -c user.email=t@t -c user.name=t commit -qm init)
     cp "$WORK/data/agents.json" "$ED/rdata/" 2>/dev/null
-    printf '#!/bin/sh\nexec env YCODE_DATA_DIR="%s" YCODE_CORE_LINGER=5 "%s" --bridge\n' "$ED/rdata" "$BIN" > "$ED/ssh"
+    printf '#!/bin/sh\nexec env YCODE_DATA_DIR="%s" YCODE_CORE_LINGER=5 "%s" --bridge\n' "$ED/rdata" "$BIN" > "$ED/ssh0"
+    chmod +x "$ED/ssh0"
+    # the window's ssh asks for a password through SSH_ASKPASS first (this program as askpass: the window's dialog answers)
+    printf '#!/bin/sh\na=$("$SSH_ASKPASS" "fake@host'"'"'s password:") || exit 255\n[ "$a" = secret ] || { echo "Permission denied (password)." >&2; exit 255; }\nexec "%s"\n' "$ED/ssh0" > "$ED/ssh"
     chmod +x "$ED/ssh"
-    printf 'hello t\nsendf CMD_ADD_PROJECT s1=%s\nexpect EV_PROJECT 10000\n' "$ED/rproj" | "$WC" --spawn "$ED/ssh" >/dev/null 2>&1
+    printf 'hello t\nsendf CMD_ADD_PROJECT s1=%s\nexpect EV_PROJECT 10000\n' "$ED/rproj" | "$WC" --spawn "$ED/ssh0" >/dev/null 2>&1
     run "remote: switching environments in the window" YCODE_SSH="$ED/ssh" YCODE_SELFTEST_ENVSWITCH=fake-host
-    grep -q "selftest: envswitch local_tab=1 remote_tab=1 home_kept=1 settings_kept=1" <<<"$LAST" && echo "ok    remote: each environment's tabs, this computer's settings in both" || { echo "FAIL  remote: environment switch"; grep "envswitch" <<<"$LAST" | head -3; fail=1; }
+    grep -q "selftest: envswitch local_tab=1 remote_tab=1 home_kept=1 settings_kept=1 switches=3 askpass=[1-9]" <<<"$LAST" && echo "ok    remote: each environment's tabs, this computer's settings in both, ssh's password asked in the window" || { echo "FAIL  remote: environment switch"; grep "envswitch" <<<"$LAST" | head -3; fail=1; }
 fi
 
 #@ group 28

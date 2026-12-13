@@ -14,5 +14,7 @@ void yc_link_ssh_target(const char *target, const char *command);
 void yc_link_ssh_status(char *out, size_t cap, bool *failed);
 /* the window refused what the core said (another identity): ssh ended, not tried again, status `why` (UI thread) */
 void yc_link_ssh_fail(const char *why);
+/* ssh's question (EV_ASKPASS seq) answered: the text, or NULL cancelled (UI thread; the text is not kept) */
+void yc_link_ssh_answer(int seq, const char *answer);
 
 #endif

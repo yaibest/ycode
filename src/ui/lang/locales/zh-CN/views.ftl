@@ -120,3 +120,5 @@ env-browse-failed = 读不了这个文件夹
 env-browse-none = 这里没有文件夹。
 env-browse-more = 还有 { $n } 个没有列出
 env-browse-add = 添加这个文件夹
+env-ask-title = { $name } 在询问
+env-ask-answer = 回答

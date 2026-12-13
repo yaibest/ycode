@@ -3,6 +3,7 @@
  *   main.c        the frame loop: events from the core, then the view; `--core` runs the core instead (no window)
  *   link_socket.c the link to a core of its own process (proto/link.h): its connection, starting it, reconnecting
  *   link_ssh.c    batch 9: the link to a remote environment's core by ssh and its bridge (ui/link_ssh.h)
+ *   askpass.c     batch 9: this program as ssh's SSH_ASKPASS: the question to the window, its answer to ssh
  *   env.c         batch 9: the window's current environment: switching (the home link kept), identity, the directory's commands
  *   model.c       the read model, built from core events
  *   res.c         the copies of resources the views use (res.h): subscribed while used, kept a while after

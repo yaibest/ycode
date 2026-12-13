@@ -431,6 +431,8 @@ typedef struct {
     int nenvs;
     char env[24];                 /* the current environment's id, "" this computer */
     char home_machine[40];        /* this computer's core's machine id (its EV_HELLO) */
+    int askpass_seq;              /* ssh's question waiting for the person (EV_ASKPASS), 0 none */
+    char *askpass_text;
     /* batch 9: the core this window's current link reaches (EV_HELLO's s1) */
     struct {
         bool remote;              /* it came by a bridge: a core on another machine */

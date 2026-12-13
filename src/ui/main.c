@@ -126,6 +126,11 @@ int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "--core")) return ui_tray_wanted() ? ui_tray_resident() : yc_core_serve();
     /* a copy of this program the core started as it ended (os/selfupdate.h): the new app put in place, nothing else */
     if (argc > 1 && !strcmp(argv[1], "--apply-update")) return yc_selfupdate_apply();
+    /* batch 9: ssh asking through SSH_ASKPASS (its question the only argument): the window that runs it asks the person */
+    if (getenv("YCODE_ASKPASS") && *getenv("YCODE_ASKPASS") && (argc < 2 || strncmp(argv[1], "--", 2))) {
+        extern int yc_askpass_main(const char *endpoint, const char *question);
+        return yc_askpass_main(getenv("YCODE_ASKPASS"), argc > 1 ? argv[1] : "");
+    }
     /* batch 9: an SSH client's way to this machine's core (docs/design/remote/remote.md "SSH"): bytes both ways */
     if (argc > 1 && !strcmp(argv[1], "--bridge")) return yc_bridge_main();
     double started = yc_now();   /* YCODE_BENCH=start: to the first frame built */

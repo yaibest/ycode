@@ -20,6 +20,7 @@
 #include "proto/link.h"
 #include "proto/wire.h"
 #include "os/daemon.h"
+#include "os/fs.h"
 #include "ui/link_ssh.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -59,7 +60,16 @@ static struct {
     size_t queued;
     unsigned long dropped;
     char target[512], command[1024];
-    uv_mutex_t lock;               /* guards status and err_tail (read by the UI thread) */
+    uv_pipe_t ask_server, ask_conn;   /* SSH_ASKPASS's questions (ui/askpass.c): one at a time */
+    bool ask_on, ask_busy;
+    char ask_path[1024];
+    char ask_in[4 + 4096];
+    size_t ask_n;
+    int ask_seq;
+    uv_async_t ask_wake;
+    char ask_answer[4096];          /* under lock: the window's answer, to write on the transport thread */
+    int ask_answered;               /* under lock: 0 none, 1 answered, -1 cancelled */
+    uv_mutex_t lock;               /* guards status, err_tail and the askpass answer (written by the UI thread) */
     char status[256];              /* the step it is at, or the reason it failed */
     char err_tail[SSH_ERR_MAX];
     size_t nerr;
@@ -304,7 +314,8 @@ static void start_proc(void) {
     char cmd[1024];
     if (S.command[0]) yc_snprintf(cmd, sizeof cmd, "%s", S.command); else default_command(cmd, sizeof cmd);
     char *exe = yc_self_exe();
-    char *askpass = exe ? yc_printf("SSH_ASKPASS=%s", exe) : NULL;
+    char *askpass = exe && S.ask_on ? yc_printf("SSH_ASKPASS=%s", exe) : NULL;
+    char *askwhere = S.ask_on ? yc_printf("YCODE_ASKPASS=%s", S.ask_path) : NULL;
     char *args[] = { (char *)prog, "-T", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3", "--", S.target, cmd, NULL };
     /* the environment as ours, and askpass: this program, which asks the window (ui/askpass.c) */
     extern char **environ;
@@ -315,8 +326,8 @@ static void start_proc(void) {
     int k = 0;
     for (int i = 0; i < ne; i++) if (strncmp(environ[i], "SSH_ASKPASS", 11) && strncmp(environ[i], "YCODE_ASKPASS", 13)) env[k++] = environ[i];
     if (askpass) env[k++] = askpass;
-    env[k++] = "SSH_ASKPASS_REQUIRE=force";
-    env[k++] = "YCODE_ASKPASS=1";
+    if (askpass) env[k++] = "SSH_ASKPASS_REQUIRE=force";
+    if (askwhere) env[k++] = askwhere;
     if (!getenv("DISPLAY")) env[k++] = "DISPLAY=ycode";   /* (an older ssh asks askpass only with a display) */
     env[k] = NULL;
     uv_pipe_init(&S.loop, &S.in, 0);
@@ -332,6 +343,7 @@ static void start_proc(void) {
     int rc = uv_spawn(&S.loop, &S.proc, &o);
     free(env);
     free(askpass);
+    free(askwhere);
     free(exe);
     S.open_handles = 4;
     S.proc_on = true;
@@ -354,6 +366,114 @@ static void start_proc(void) {
 static uv_async_t *fail_async;
 static void on_fail(uv_async_t *a) { (void)a; S.failed = true; stop_proc(); }
 
+/* ---- SSH_ASKPASS's questions: the endpoint the askpass process (ui/askpass.c) reaches ---- */
+
+static void ask_closed(uv_handle_t *h) { (void)h; S.ask_busy = false; S.ask_n = 0; }
+
+static void ask_alloc(uv_handle_t *h, size_t want, uv_buf_t *b) {
+    (void)h; (void)want;
+    *b = uv_buf_init(S.ask_in + S.ask_n, (unsigned)(sizeof S.ask_in - S.ask_n));
+}
+
+static void ask_read(uv_stream_t *s, ssize_t n, const uv_buf_t *b) {
+    (void)b;
+    if (n < 0 || (n == 0 && S.ask_n == sizeof S.ask_in)) { uv_close((uv_handle_t *)s, ask_closed); return; }
+    S.ask_n += (size_t)n;
+    if (S.ask_n < 4) return;
+    uint32_t len = (uint32_t)(unsigned char)S.ask_in[0] | (uint32_t)(unsigned char)S.ask_in[1] << 8;
+    if (len > sizeof S.ask_in - 4) { uv_close((uv_handle_t *)s, ask_closed); return; }
+    if (S.ask_n < 4 + len) return;
+    uv_read_stop(s);
+    yc_msg *m = yc_msg_new(EV_ASKPASS);
+    m->seq = ++S.ask_seq;
+    m->s1 = yc_strndup(S.ask_in + 4, len);
+    push_event(m);
+}
+
+typedef struct { uv_write_t w; char data[1 + 4 + 4096]; } ask_wreq;
+static void ask_written(uv_write_t *w, int status) {
+    (void)status;
+    memset(((ask_wreq *)w)->data, 0, sizeof ((ask_wreq *)w)->data);   /* (not kept) */
+    free(w);
+    if (!uv_is_closing((uv_handle_t *)&S.ask_conn)) uv_close((uv_handle_t *)&S.ask_conn, ask_closed);
+}
+
+static void on_ask_wake(uv_async_t *a) {
+    (void)a;
+    uv_mutex_lock(&S.lock);
+    int how = S.ask_answered;
+    ask_wreq *r = how ? calloc(1, sizeof *r) : NULL;
+    size_t len = 0;
+    if (r) {
+        len = how > 0 ? strlen(S.ask_answer) : 0;
+        r->data[0] = how > 0;
+        r->data[1] = (char)(len & 0xff); r->data[2] = (char)((len >> 8) & 0xff); r->data[3] = 0; r->data[4] = 0;
+        memcpy(r->data + 5, S.ask_answer, len);
+    }
+    memset(S.ask_answer, 0, sizeof S.ask_answer);
+    S.ask_answered = 0;
+    uv_mutex_unlock(&S.lock);
+    if (!r) return;
+    if (!S.ask_busy) { free(r); return; }
+    uv_buf_t b = uv_buf_init(r->data, (unsigned)(5 + len));
+    if (uv_write(&r->w, (uv_stream_t *)&S.ask_conn, &b, 1, ask_written) != 0) { free(r); uv_close((uv_handle_t *)&S.ask_conn, ask_closed); }
+}
+
+static void on_ask_connection(uv_stream_t *srv, int status) {
+    if (status < 0) return;
+    if (S.ask_busy) {   /* one question at a time: another is refused (its askpass says "cancelled") */
+        uv_pipe_t *extra = malloc(sizeof *extra);
+        if (!extra) abort();
+        uv_pipe_init(&S.loop, extra, 0);
+        if (uv_accept(srv, (uv_stream_t *)extra) == 0) uv_close((uv_handle_t *)extra, (uv_close_cb)free);
+        else free(extra);
+        return;
+    }
+    uv_pipe_init(&S.loop, &S.ask_conn, 0);
+    if (uv_accept(srv, (uv_stream_t *)&S.ask_conn) != 0) { uv_close((uv_handle_t *)&S.ask_conn, NULL); return; }
+    S.ask_busy = true;
+    S.ask_n = 0;
+    uv_read_start((uv_stream_t *)&S.ask_conn, ask_alloc, ask_read);
+}
+
+void yc_link_ssh_answer(int seq, const char *answer) {
+    if (!S.thread_on || seq != S.ask_seq) return;
+    uv_mutex_lock(&S.lock);
+    yc_snprintf(S.ask_answer, sizeof S.ask_answer, "%s", answer ? answer : "");
+    S.ask_answered = answer ? 1 : -1;
+    uv_mutex_unlock(&S.lock);
+    uv_async_send(&S.ask_wake);
+}
+
+static void ask_start(void) {
+#ifdef _WIN32
+    yc_snprintf(S.ask_path, sizeof S.ask_path, "\\\\.\\pipe\\ycode-askpass-%lld", (long long)yc_self_pid());
+#else
+    char *dir = yc_data_dir(), *run = yc_printf("%s/run", dir);
+    yc_fs_mkdirs(run, YC_FS_SHARED, NULL);
+    yc_snprintf(S.ask_path, sizeof S.ask_path, "%s/askpass-%lld.sock", run, (long long)yc_self_pid());
+    free(run);
+    free(dir);
+    if (strlen(S.ask_path) >= 100) {   /* a Unix socket's path is short: the temporary folder instead */
+        const char *t = getenv("TMPDIR");
+        yc_snprintf(S.ask_path, sizeof S.ask_path, "%s/ycode-askpass-%lld.sock", t && *t ? t : "/tmp", (long long)yc_self_pid());
+    }
+    yc_fs_remove(S.ask_path, NULL);
+#endif
+    uv_pipe_init(&S.loop, &S.ask_server, 0);
+    if (uv_pipe_bind(&S.ask_server, S.ask_path) || uv_listen((uv_stream_t *)&S.ask_server, 4, on_ask_connection)) {
+        uv_close((uv_handle_t *)&S.ask_server, NULL);
+        S.ask_path[0] = 0;
+        return;
+    }
+#ifndef _WIN32
+    uv_fs_t req;
+    uv_fs_chmod(NULL, &req, S.ask_path, 0600, NULL);   /* only this user's processes ask */
+    uv_fs_req_cleanup(&req);
+#endif
+    S.ask_on = true;
+}
+
 static void on_ping(uv_timer_t *t) {
     (void)t;
     if (S.state != YC_LINK_UP && S.state != YC_LINK_STUCK) return;
@@ -374,6 +494,13 @@ static void on_quit(uv_async_t *a) {
     uv_close((uv_handle_t *)&S.wake_tx, NULL);
     uv_close((uv_handle_t *)&S.quit, NULL);
     uv_close((uv_handle_t *)fail_async, NULL);
+    uv_close((uv_handle_t *)&S.ask_wake, NULL);
+    if (S.ask_busy && !uv_is_closing((uv_handle_t *)&S.ask_conn)) uv_close((uv_handle_t *)&S.ask_conn, ask_closed);
+    if (S.ask_on) { uv_close((uv_handle_t *)&S.ask_server, NULL); S.ask_on = false;
+#ifndef _WIN32
+        yc_fs_remove(S.ask_path, NULL);
+#endif
+    }
     if (S.proc_on) { uv_process_kill(&S.proc, SIGTERM); close_all(); }   /* the ssh ends: its bridge with it */
 }
 
@@ -420,6 +547,10 @@ static bool ssh_start(yc_wake_fn wake) {
     static uv_async_t fail_handle;
     fail_async = &fail_handle;
     uv_async_init(&S.loop, fail_async, on_fail);
+    uv_async_init(&S.loop, &S.ask_wake, on_ask_wake);
+    S.ask_busy = false;
+    S.ask_seq = 0;
+    ask_start();
     const char *pe = getenv("YCODE_LINK_PING_MS");
     uint64_t every = pe && atoi(pe) > 0 ? (uint64_t)atoi(pe) : SSH_PING;
     uv_timer_start(&S.ping, on_ping, every, every);

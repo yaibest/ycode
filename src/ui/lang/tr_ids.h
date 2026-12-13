@@ -1096,6 +1096,8 @@ enum {
     TR_editor_suggest_variable,
     TR_editor_suggest_word,
     TR_editor_use_disk,
+    TR_env_ask_answer,
+    TR_env_ask_title,
     TR_env_browse_add,
     TR_env_browse_failed,
     TR_env_browse_hidden,

@@ -5,6 +5,7 @@
 #include "base/util.h"
 #include "proto/link.h"
 #include "ui/env.h"
+#include "ui/link_ssh.h"
 #include "ui/kit/kit.h"
 #include "ui/lang/tr.h"
 #include "ui/model.h"
@@ -186,7 +187,38 @@ static void failed_dialog(cui_ctx *ui) {
     if (!open) { V.failed_dismissed = true; V.dismissed_switch = ui_env_switches(); }
 }
 
+/* ssh's question (a password, a passphrase, a host key to confirm), in its own words; the answer goes to ssh only */
+static void askpass_dialog(cui_ctx *ui) {
+    static char answer[1024];
+    static int shown;
+    if (shown != M.askpass_seq) { memset(answer, 0, sizeof answer); shown = M.askpass_seq; }
+    const char *q = M.askpass_text ? M.askpass_text : "";
+    bool secret = strstr(q, "assword") || strstr(q, "assphrase") || strstr(q, "PIN") || strstr(q, "Verification code");
+    bool open = true, done = false, cancel = false;
+    const struct ui_env *e = ui_env_now();
+    char title[256];
+    TRF(title, sizeof title, env_ask_title, TS("name", e ? e->name : "ssh"));
+    kit_dialog(ui, title, &open, .width = 480) {
+        kit_text(ui, q, .fill = true);
+        int ev = kit_input(ui, "ask", answer, sizeof answer, .framed = true, .autofocus = true, .password = secret);
+        if (ev & CUI_SUBMITTED) done = true;
+        kit_dialog_footer(ui) {
+            if (kit_button(ui, "cancel", TR(common_cancel), KIT_BUTTON_NEUTRAL, true)) cancel = true;
+            if (kit_button(ui, "ok", TR(env_ask_answer), KIT_BUTTON_PRIMARY, true)) done = true;
+        }
+    }
+    if (!open) cancel = true;
+    if (done || cancel) {
+        yc_link_ssh_answer(M.askpass_seq, done ? answer : NULL);
+        memset(answer, 0, sizeof answer);
+        M.askpass_seq = 0;
+        free(M.askpass_text);
+        M.askpass_text = NULL;
+    }
+}
+
 void ui_env_dialogs(cui_ctx *ui) {
+    if (M.askpass_seq && M.env[0]) askpass_dialog(ui);
     if (B.open && !M.core.remote) B.open = false;   /* (the environment changed meanwhile) */
     if (B.open) browse_dialog(ui);
     if (V.list) list_dialog(ui);

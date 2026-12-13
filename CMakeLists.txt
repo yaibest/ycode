@@ -128,7 +128,7 @@ foreach(icon template color)
     file(WRITE ${CMAKE_BINARY_DIR}/tray_${icon}.c "const unsigned char yc_tray_${icon}[] = {${arr}};\n")
 endforeach()
 set(YC_UI
-    src/proto/link.c src/ui/link_socket.c src/ui/link_ssh.c   # the link's dispatch: it names both kinds (the core's in process, the UI's socket), so only the app has it
+    src/proto/link.c src/ui/link_socket.c src/ui/link_ssh.c src/ui/askpass.c   # the link's dispatch: it names both kinds (the core's in process, the UI's socket), so only the app has it
     src/ui/main.c src/ui/env.c src/ui/model.c src/ui/res.c src/ui/actions.c src/ui/session.c src/ui/keys.c src/ui/view.c src/ui/settings.c
     src/ui/lang/tr.c src/ui/lang/tr_table.c
     src/ui/kit/kit.c src/ui/kit/widgets.c src/ui/kit/controls.c src/ui/kit/charts.c src/ui/kit/tilefx.c src/ui/kit/tile.c src/ui/kit/loaders.c

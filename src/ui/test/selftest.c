@@ -5,6 +5,7 @@
 #include "ui/term/term.h"
 #include "ui/res.h"
 #include "ui/env.h"
+#include "ui/link_ssh.h"
 #include "os/proc.h"
 #include "media/image.h"
 #include "ui/ui_internal.h"
@@ -452,6 +453,20 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         ui_res_stats rs;
         ui_res_get_stats(&rs);
         if (!at) at = yc_now();
+        static int asked;
+        if (M.askpass_seq && M.askpass_text) {   /* the fake ssh asks for a password through SSH_ASKPASS: the dialog's answer */
+            static double ask_seen;
+            if (!ask_seen) ask_seen = yc_now();
+            static bool shot_taken;
+            if (yc_now() - ask_seen > 0.6 && !asked && !shot_taken) { shot("envswitch-askpass"); shot_taken = true; }
+            else if (yc_now() - ask_seen > 0.6 && !S.shot_pending) {
+                asked++;
+                fprintf(stderr, "selftest: envswitch askpass asked=%s\n", M.askpass_text);
+                yc_link_ssh_answer(M.askpass_seq, "secret");
+                M.askpass_seq = 0;
+                ask_seen = 0;
+            }
+        }
         const ui_project *p0 = M.nprojects ? &M.projects[0] : NULL;
         if (phase == 0 && p0 && yc_now() - at > 1.0) {
             local_root = p0->root;
@@ -510,8 +525,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             remote_tab = tb && tb->path && !strcmp(tb->path, "REMOTE.md");
             settings_kept &= ui_pref(PREF_CODE_SIZE) == size0 + 1;
             ui_res_get_stats(&rs);
-            fprintf(stderr, "selftest: envswitch local_tab=%d remote_tab=%d home_kept=%d settings_kept=%d switches=%lu\n", local_tab, remote_tab,
-                    yc_link_remote_on() && rs.reconnects == reconnects0, settings_kept, ui_env_switches());
+            fprintf(stderr, "selftest: envswitch local_tab=%d remote_tab=%d home_kept=%d settings_kept=%d switches=%lu askpass=%d\n", local_tab, remote_tab,
+                    yc_link_remote_on() && rs.reconnects == reconnects0, settings_kept, ui_env_switches(), asked);
             ui_pref_set(PREF_CODE_SIZE, size0);
             ui_env_switch(NULL);
             phase = 7; at = yc_now();

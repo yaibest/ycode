@@ -1952,6 +1952,7 @@ void model_apply(yc_msg *m) {
         else if (!yc_link_remote_on()) ui_session_restore(m->s1);
         break;
     case EV_ENVS: envs_read(m->s1); break;
+    case EV_ASKPASS: M.askpass_seq = m->seq; yc_replace(&M.askpass_text, m->s1); break;   /* batch 9: envview.c asks */
     case EV_SETTINGS: ui_settings_received(m->s1, m->seq, m->from == YC_FROM_HOME); break;
     case EV_ATTACHED: ui_composer_attached(m->thread, m->project, m->seq, m->s1, m->s2); break;
     case EV_TERM_DATA: {   /* thread: the root whose shell it is (msg.h) */

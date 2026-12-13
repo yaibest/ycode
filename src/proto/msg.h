@@ -130,6 +130,8 @@ enum {
     EV_NOTIFIER,       /* batch 9 (docs/design/remote/remote.md "衔接"), to a remote client: i1 1 it posts the system notifications,
                           0 another remote client does (the one the person used last, within YC_NOTIFY_RECENT). Local windows never
                           get it: they post as they always did */
+    EV_ASKPASS,        /* batch 9: made by the client's own SSH link (ui/link_ssh.c), never sent by a core: ssh asks (a password, a key's
+                          passphrase, a host key to confirm): seq its number, s1 ssh's words; answered by yc_link_ssh_answer */
     EV_KINDS           /* not a kind: the count, for proto/route.c's table */
 };
 

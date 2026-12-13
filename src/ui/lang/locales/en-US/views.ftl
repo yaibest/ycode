@@ -129,3 +129,5 @@ env-browse-failed = This folder cannot be read
 env-browse-none = No folders here.
 env-browse-more = { $n } more not listed
 env-browse-add = Add this folder
+env-ask-title = { $name } asks
+env-ask-answer = Answer
