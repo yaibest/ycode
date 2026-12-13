@@ -5,6 +5,7 @@
 #include "os/tray.h"
 #include "os/wake.h"
 #include "ui/model.h"
+#include "ui/env.h"
 #include "ui/res.h"
 #include "ui/test/selftest.h"
 #include "ui/term/term.h"
@@ -138,6 +139,9 @@ int main(int argc, char **argv) {
     const char *arg = argc > 1 ? argv[1] : NULL;
     int64_t open_thread = arg && !strncmp(arg, "--open-thread=", 14) ? atoll(arg + 14) : 0;
     bool open_settings = arg && !strcmp(arg, "--open-settings");
+    /* batch 9: an environment to show (`--env=<id>`, `ycode://env/<id>`): switched to once this computer's core lists it */
+    if (arg && !strncmp(arg, "--env=", 6)) ui_env_want(arg + 6);
+    else if (arg && !strncmp(arg, "ycode://env/", 12)) ui_env_want(arg + 12);
     /* the link (research/ycode-core拆分设计.html 3, 5): a core of its own process, which keeps working with the window
      * closed (the resident process with its tray); in process for the self tests and benchmarks (they count on a core
      * of their own each run). Where there is no tray (Linux until its StatusNotifierItem, plan 11 step 8) the core is a
@@ -227,6 +231,8 @@ int main(int argc, char **argv) {
             const char *ra = M.raise_args;
             if (ra && !strncmp(ra, "--open-thread=", 14)) { open_thread = atoll(ra + 14); started = yc_now(); }
             if (ra && !strcmp(ra, "--open-settings")) open_settings = true;
+            if (ra && !strncmp(ra, "--env=", 6)) ui_env_want(ra + 6);
+            if (ra && !strncmp(ra, "ycode://env/", 12)) ui_env_want(ra + 12);
             selftest_raised(ra);
         }
         if (M.front) { M.front = false; cui_app_activate(app); }   /* (a notification clicked: ui_go_to_thread) */

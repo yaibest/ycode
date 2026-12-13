@@ -133,8 +133,16 @@ void ui_env_remove(const char *id) {
     yc_home_send(m);
 }
 
+static char wanted[24];   /* `--env=<id>`: switched to once it is listed */
+
+void ui_env_want(const char *id) {
+    yc_snprintf(wanted, sizeof wanted, "%s", id ? id : "");
+    if (wanted[0] && ui_env_find(wanted)) { ui_env_switch(wanted); wanted[0] = 0; }
+}
+
 /* EV_ENVS came (model.c): a "connect" waiting for its environment to be listed goes now */
 void ui_env_listed(void) {
+    if (wanted[0] && ui_env_find(wanted)) { char id[24]; yc_snprintf(id, sizeof id, "%s", wanted); wanted[0] = 0; ui_env_switch(id); }
     if (!E.pending_route[0]) return;
     for (int i = M.nenvs - 1; i >= 0; i--)
         if (!strcmp(M.envs[i].route, E.pending_route)) { E.pending_route[0] = 0; ui_env_switch(M.envs[i].id); return; }

@@ -753,6 +753,7 @@ enum {
     TR_core_import_dropped,
     TR_core_import_failed,
     TR_core_import_no_project,
+    TR_core_linger,
     TR_core_link_broken,
     TR_core_list_failed,
     TR_core_load_failed,

@@ -215,6 +215,34 @@ static void clients_said(void) {
 
 static void clients_changed(void) { W.sent = false; clients_said(); }
 
+/* Linux with logind (remote.md "衔接"): the user's linger off means the user's manager -- and a core started by
+ * `systemd-run --user` with it -- may end when their last session does. Said once a run, to the first remote client */
+static void linger_notice(uint32_t id) {
+#if !defined(_WIN32) && !defined(__APPLE__)
+    static bool told;
+    if (told) return;
+    told = true;
+    const char *user = getenv("USER");
+    if (!user || !*user) return;
+    uv_fs_t st;
+    bool logind = uv_fs_stat(NULL, &st, "/run/systemd/system", NULL) == 0;   /* (two stats, once a run) */
+    uv_fs_req_cleanup(&st);
+    if (!logind) return;
+    char *path = yc_printf("/var/lib/systemd/linger/%s", user);
+    bool linger = uv_fs_stat(NULL, &st, path, NULL) == 0;
+    uv_fs_req_cleanup(&st);
+    free(path);
+    if (linger) return;
+    yc_msg *t = yc_msg_new(EV_TOAST);
+    t->s1 = yc_t("core-linger", user, NULL);
+    t->i1 = 0;
+    t->to = yc_client_bit(id);
+    yc_emit(t);
+#else
+    (void)id;
+#endif
+}
+
 /* Which remote client posts the system notifications (remote.md "衔接"): of those the person used within
  * YC_NOTIFY_RECENT, the latest; none of them used, every one. Each told when its part changes (EV_NOTIFIER). Local
  * windows take no part: they post as before, whatever a remote client did. */
@@ -497,6 +525,7 @@ static void on_frame(void *u, yc_msg *m) {
     bool hello = m->kind == CMD_HELLO && c->remote;
     yc_core_accept(m);
     if (hello) notifiers();   /* after its greeting: its part, and the others' again */
+    if (hello) linger_notice(c->id);
 }
 
 static void on_alloc(uv_handle_t *h, size_t want, uv_buf_t *b) { (void)h; (void)want; static char buf[65536]; *b = uv_buf_init(buf, sizeof buf); }
