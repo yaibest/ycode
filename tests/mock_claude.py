@@ -610,6 +610,18 @@ def turn(text):
         say(json.dumps({"drop": nums, "add": ["Fact: merged fact"]}))
     elif "memory ops:" in text:
         say(memory_ops(text))
+    elif "reply ops:" in text:   # bot step 3: ycode's reply tool (a line to the channel's chat now), BOTTG
+        import urllib.request
+        cfg = mcp_config()
+        line = text.split("reply ops:", 1)[1].strip().splitlines()[0]
+        got = "mcp: none"
+        if cfg:
+            body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "reply", "arguments": {"text": line}}}).encode()
+            headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
+            headers.update(cfg.get("headers", {}))
+            with urllib.request.urlopen(urllib.request.Request(cfg["url"], data=body, headers=headers, method="POST"), timeout=60) as r:
+                got = json.loads(r.read() or b"{}").get("result", {}).get("content", [{}])[0].get("text", "")
+        say("replied: " + got)
     elif "what do you remember" in text:   # a bot's memory in its system prompt (--append-system-prompt-file), BOTDELTA
         sp = next((open(sys.argv[i + 1], encoding="utf-8").read() for i, a in enumerate(sys.argv) if a == "--append-system-prompt-file" and i + 1 < len(sys.argv)), "")
         say("remembered: " + ("yes" if "SEED-FACT" in sp else "no"))

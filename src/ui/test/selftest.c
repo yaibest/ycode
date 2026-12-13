@@ -2311,7 +2311,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
              * owner there; then the owner's message answered in a thread of its home, a stranger (9) told no and its
              * request let in from the card, a group message not naming it left alone, one naming it answered, a bot's
              * ignored; the owner's next message in the same thread */
-            static int phase, paired, owner, refused, let_in, group, ignored, not_bot, same_thread, asked, only_owner, approved;
+            static int phase, paired, owner, refused, let_in, group, ignored, not_bot, same_thread, asked, only_owner, approved, replied;
             static long long qid;
             static double at;
             static int64_t bid, bp;
@@ -2410,11 +2410,19 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 if (!STILL_WAITING(!done, at, 40)) {
                     only_owner = TG_SENT_TO(8, 0) >= 1 && strstr(sent, "Only the owner") != NULL;
                     approved = 1;
-                    phase = 9;
+                    /* the reply tool: the owner's thread on mock Claude now (P5b), a line sent before the answer */
+                    int64_t th = 0;
+                    for (int i = 0; i < M.nthreads; i++) if (M.threads[i]->project == bp && M.threads[i]->title && strstr(M.threads[i]->title, "Owner")) th = M.threads[i]->id;
+                    if (th) ui_cmd(CMD_SET_AGENT, 0, th, "mock-claude", NULL, 0, 0);
+                    TG_IN("{\"update_id\":11,\"message\":{\"message_id\":11,\"date\":0,\"from\":{\"id\":7,\"first_name\":\"Owner\"},\"chat\":{\"id\":7,\"type\":\"private\"},\"text\":\"reply ops: on it now\"}}");
+                    at = yc_now(); phase = 9;
                 }
+            } else if (phase == 9) {   /* "on it now" sent by the tool, then the answer ("replied: Sent.") */
+                bool done = sent && strstr(sent, "\"text\": \"on it now\"") && strstr(sent, "replied: Sent.");
+                if (!STILL_WAITING(!done, at, 40)) { replied = done; phase = 10; }
             } else {
-                fprintf(stderr, "selftest: bottg paired=%d owner=%d refused=%d let_in=%d group=%d ignored=%d not_bot=%d same_thread=%d asked=%d only_owner=%d approved=%d\n",
-                        paired, owner, refused, let_in, group, ignored, not_bot, same_thread, asked, only_owner, approved);
+                fprintf(stderr, "selftest: bottg paired=%d owner=%d refused=%d let_in=%d group=%d ignored=%d not_bot=%d same_thread=%d asked=%d only_owner=%d approved=%d replied=%d\n",
+                        paired, owner, refused, let_in, group, ignored, not_bot, same_thread, asked, only_owner, approved, replied);
                 clear_env("YCODE_SELFTEST_BOTTG");
                 S.step_t = yc_now() - 1.0;
             }
