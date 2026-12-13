@@ -483,7 +483,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         static double at;
         static int64_t local_root;
         static unsigned long reconnects0;
-        static int size0, local_tab, remote_tab, settings_kept = 1, remote_term = -1;
+        static int size0, local_tab, remote_tab, settings_kept = 1, remote_term = -1, saw_cached;
+        if (M.env_cached && M.env[0]) saw_cached = 1;   /* (the display cache drawn before the core's greeting) */
         static char local_path[1024], remote_env[24];
         ui_res_stats rs;
         ui_res_get_stats(&rs);
@@ -604,8 +605,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             remote_tab = tb && tb->path && !strcmp(tb->path, "REMOTE.md");
             settings_kept &= ui_pref(PREF_CODE_SIZE) == size0 + 1;
             ui_res_get_stats(&rs);
-            fprintf(stderr, "selftest: envswitch local_tab=%d remote_tab=%d home_kept=%d settings_kept=%d switches=%lu askpass=%d remote_term=%d\n", local_tab, remote_tab,
-                    yc_link_remote_on() && rs.reconnects == reconnects0, settings_kept, ui_env_switches(), asked, remote_term);
+            fprintf(stderr, "selftest: envswitch local_tab=%d remote_tab=%d home_kept=%d settings_kept=%d switches=%lu askpass=%d remote_term=%d cached=%d\n", local_tab, remote_tab,
+                    yc_link_remote_on() && rs.reconnects == reconnects0, settings_kept, ui_env_switches(), asked, remote_term, saw_cached);
             ui_pref_set(PREF_CODE_SIZE, size0);
             ui_env_switch(NULL);
             phase = 7; at = yc_now();

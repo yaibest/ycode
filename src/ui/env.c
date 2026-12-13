@@ -15,6 +15,8 @@
 #include "proto/link.h"
 #include "ui/env.h"
 #include "ui/link_ssh.h"
+#include "proto/hold.h"
+#include "proto/wire.h"
 #ifdef YCODE_NPF
 #include "ui/link_npf.h"
 #endif
@@ -26,6 +28,78 @@
 #include <stdlib.h>
 #include <string.h>
 #include <yyjson.h>
+
+/* the display cache (remote.md "客户端": 显示缓存): what the current remote environment's list shows -- its projects,
+ * threads, their summaries and marks -- merged to the latest of each (proto/hold.h), saved by this computer's core when
+ * the window leaves it (remote/<id>/cache.bin), drawn the next time it is switched to until its core greets the window
+ * (marked unconfirmed), then whatever its core no longer has goes. Cleared when the environment is removed (its folder) or
+ * says another identity. Conversations are not in it: they come from the core as before */
+static yc_hold cache;
+static bool cache_kind(int kind) {
+    switch (kind) {
+    case EV_PROJECT: case EV_PROJECT_GONE: case EV_THREAD: case EV_THREAD_GONE: case EV_SUMMARY: case EV_MARKS:
+    case EV_PROJECT_SUMMARY: case EV_STATUS: case EV_USAGE: case EV_BOT: case EV_BOT_GONE:
+        return true;
+    default:
+        return false;
+    }
+}
+
+void ui_env_note(const yc_msg *m) {
+    if (!M.env[0] || !cache_kind(m->kind)) return;
+    if (!yc_hold_push(&cache, yc_msg_clone(m))) yc_hold_free(&cache);   /* (past its bound: started again) */
+}
+
+static void cache_save(const char *id) {
+    yc_buf b = { 0 };
+    for (yc_msg *m = cache.head; m && b.len < YC_ENV_CACHE_MAX; m = m->next) {
+        size_t n = 0;
+        char *f = yc_wire_encode(m, &n);
+        if (f) yc_buf_append(&b, f, n);
+        free(f);
+    }
+    yc_hold_free(&cache);
+    if (!b.len || b.len > YC_ENV_CACHE_MAX) { yc_buf_free(&b); return; }
+    yc_msg *c = yc_msg_new(CMD_ENV);
+    c->i1 = YC_ENV_CACHE;
+    c->s1 = yc_strdup(id);
+    c->blob = b.p;
+    c->nblob = b.len;
+    yc_home_send(c);
+}
+
+static void cache_clear(const char *id) {
+    yc_hold_free(&cache);
+    yc_msg *c = yc_msg_new(CMD_ENV);
+    c->i1 = YC_ENV_CACHE;
+    c->s1 = yc_strdup(id);
+    yc_home_send(c);
+}
+
+/* EV_ENV_CACHE: drawn while its core has not greeted the window yet */
+void ui_env_cache_arrived(const char *id, const char *blob, size_t n) {
+    if (!id || strcmp(id, M.env) || M.core.remote || !blob || !n) return;
+    M.applying_cache = true;
+    size_t at = 0;
+    while (at < n) {
+        yc_msg *m = NULL;
+        size_t used = 0;
+        if (yc_wire_decode(blob + at, n - at, &m, &used) != 1) break;
+        model_apply(m);
+        yc_hold_push(&cache, m);   /* (kept: the next save starts from it) */
+        at += used;
+    }
+    M.applying_cache = false;
+    M.env_cached = true;
+}
+
+/* its core greeted the window: what the cache showed that it did not send again is gone */
+static void cache_prune(void) {
+    if (!M.env_cached) return;
+    M.env_cached = false;
+    for (int i = M.nthreads - 1; i >= 0; i--) if (M.threads[i]->cached) { yc_msg g = { .kind = EV_THREAD_GONE, .thread = M.threads[i]->id }; model_apply(&g); }
+    for (int i = M.nprojects - 1; i >= 0; i--) if (M.projects[i].cached) { yc_msg g = { .kind = EV_PROJECT_GONE, .project = M.projects[i].id }; model_apply(&g); }
+}
 
 static struct {
     bool direct;               /* the current remote one is a direct environment (libnpf), not SSH */
@@ -107,6 +181,9 @@ bool ui_env_switch(const char *id) {
 #endif
     if (to && !ssh_target(to->route) && !direct && !plat) return false;   /* SSH's routes, and (libnpf builds) the direct ones */
     ui_session_flush();                   /* where the old one keeps it (session.c's send) */
+    if (M.env[0] && !E.identity_changed) cache_save(M.env);   /* the old remote one's list, for the next time */
+    else yc_hold_free(&cache);
+    M.env_cached = false;
     ui_editor_forget_all();               /* its documents closed, unsaved edits to its backups (on its link, still current) */
     ui_res_switch();                      /* (on the old link, still current) */
     model_forget_all();
@@ -140,6 +217,10 @@ bool ui_env_switch(const char *id) {
         char name[64];
         yc_snprintf(name, sizeof name, "device-%.32s", M.home_machine[0] ? M.home_machine : "unknown");
         hello_to(yc_core_send, name);    /* the remote core greets it: settings, projects, threads, then EV_HELLO */
+        yc_msg *g = yc_msg_new(CMD_ENV);   /* its display cache, drawn until then */
+        g->i1 = YC_ENV_CACHE_GET;
+        g->s1 = yc_strdup(to->id);
+        yc_home_send(g);
     } else {
         hello_to(yc_home_send, "local");   /* this computer's core greets the window again: no new connection */
     }
@@ -151,9 +232,11 @@ bool ui_env_switch(const char *id) {
 void ui_env_hello(void) {
     const struct ui_env *e = ui_env_now();
     if (!e) return;
+    cache_prune();
     if (e->machine[0] && M.core.machine[0] && strcmp(e->machine, M.core.machine)) {   /* another machine than the one paired */
         E.identity_changed = true;
         fprintf(stderr, "ycode: environment %s said another identity: refused\n", e->name);
+        cache_clear(e->id);   /* (what it showed was another machine's, or this one's before: not shown again) */
         if (!E.direct) yc_link_ssh_fail("identity");   /* (the link stays the current one, down: nothing goes to this computer's core instead) */
         ui_res_switch();
         model_forget_all();

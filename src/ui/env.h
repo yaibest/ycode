@@ -3,6 +3,7 @@
 #define YC_UI_ENV_H
 #include <stdbool.h>
 #include <stddef.h>
+#include "proto/msg.h"
 
 struct ui_env;
 const struct ui_env *ui_env_find(const char *id);   /* one this computer knows (M.envs), NULL none */
@@ -23,6 +24,8 @@ void ui_env_status(char *out, size_t cap, bool *failed);
 bool ui_env_identity_changed(void);
 void ui_env_want(const char *id);   /* `--env=<id>`: that one current once this computer's core lists it */
 void ui_env_direct_key(const char *addrs, int port, const char *key);   /* EV_DIRECT_KEY (model.c) */
+void ui_env_note(const yc_msg *m);     /* model.c: an event of the remote core (the display cache) */
+void ui_env_cache_arrived(const char *id, const char *blob, size_t n);   /* EV_ENV_CACHE */
 void ui_env_frame(void);       /* each frame: a platform environment not reached falls back to its offline direct key */
 void ui_env_retry(void);       /* the remote link started anew */
 unsigned long ui_env_switches(void);   /* (self tests) */

@@ -160,6 +160,7 @@ typedef struct {
     int built_lo, built_hi;       /* the items built in the last of them */
     double wait_since;            /* placeholders shown since (cui_time; their 150 ms delay and breathing), 0 none */
     bool shown_once;              /* its chat has drawn an item's content: nothing to hold the last thread's for */
+    bool cached;                  /* batch 9: from a remote environment's display cache, not confirmed by its core yet */
 } ui_thread;
 
 typedef struct {
@@ -180,6 +181,7 @@ typedef struct {
     int sum_running, sum_waiting, sum_review, sum_error;
     uint64_t sum_ver;             /* 0: none come yet */
     char *sum_list;               /* its threads stopped on an error, waiting, to review: "thread \t e|w|r \t title" lines, NULL none */
+    bool cached;                  /* batch 9: from a remote environment's display cache, not confirmed yet */
 } ui_project;
 
 typedef struct {                  /* a bot (EV_BOT), the core's record's copy */
@@ -432,7 +434,9 @@ typedef struct {
     char env[24];                 /* the current environment's id, "" this computer */
     struct ui_platform { char id[17], name[128]; char *config; } platforms[YC_PLATFORMS];   /* (EV_ENVS s2) */
     int nplatforms;
-    char home_machine[40];        /* this computer's core's machine id (its EV_HELLO) */
+    char home_machine[40];
+    bool applying_cache;          /* (model.c: the events applied now come from the display cache) */
+    bool env_cached;              /* the remote environment shown is its display cache until its core greets the window */        /* this computer's core's machine id (its EV_HELLO) */
     char *remote_key;             /* EV_REMOTE_KEY: the direct key, copied by the settings page and forgotten */
     char *remote_share, *remote_share_error;   /* EV_REMOTE_KEY i1 1: a share code's pairing link, or why not */
     int askpass_seq;              /* ssh's question waiting for the person (EV_ASKPASS), 0 none */

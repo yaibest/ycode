@@ -11,6 +11,7 @@
 #include "core/sched.h"
 #include "core/store.h"
 #include "proto/platform.h"
+#include "proto/route.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -183,6 +184,53 @@ static void new_id(char *out, size_t cap) {
     unsigned char r[6];
     if (uv_random(NULL, NULL, r, sizeof r, 0, NULL) != 0) memset(r, 7, sizeof r);
     yc_snprintf(out, cap, "e%02x%02x%02x%02x%02x%02x", r[0], r[1], r[2], r[3], r[4], r[5]);
+}
+
+/* ---- the display cache (remote/<id>/cache.bin, 0600): written and read on the IO lane ---- */
+typedef struct { char id[24]; char *blob; size_t n; uint32_t client; } cache_job;
+static char *cache_path(const char *id) { char *d = yc_data_dir(); char *p = yc_printf("%s/remote/%s/cache.bin", d, id); free(d); return p; }
+static void cache_put_work(void *u) {
+    cache_job *j = u;
+    char *path = cache_path(j->id), *d = yc_data_dir(), *dir = yc_printf("%s/remote/%s", d, j->id);
+    if (j->n) { yc_fs_mkdirs(dir, YC_FS_PRIVATE, NULL); yc_fs_write_atomic(path, j->blob, j->n, YC_FS_FILE_PRIVATE, NULL); }
+    else yc_fs_remove(path, NULL);
+    free(path); free(d); free(dir);
+}
+static void cache_get_work(void *u) {
+    cache_job *j = u;
+    char *path = cache_path(j->id);
+    j->blob = yc_fs_read(path, YC_ENV_CACHE_MAX, &j->n);
+    free(path);
+}
+static void cache_done(void *u, bool ran) { cache_job *j = u; (void)ran; free(j->blob); free(j); }
+static void cache_get_done(void *u, bool ran) {
+    cache_job *j = u;
+    yc_msg *m = yc_msg_new(EV_ENV_CACHE);
+    m->s1 = yc_strdup(j->id);
+    if (ran && j->blob) { m->blob = j->blob; m->nblob = j->n; j->blob = NULL; }
+    m->to = yc_client_bit(j->client);
+    yc_emit(m);
+    free(j->blob);
+    free(j);
+}
+
+void yc_envs_cache(int op, const char *id, char *blob, size_t n) {
+    load();
+    if (!id || !find(id)) { free(blob); return; }
+    cache_job *j = calloc(1, sizeof *j);
+    if (!j) abort();
+    yc_snprintf(j->id, sizeof j->id, "%s", id);
+    yc_task_opts o = { .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YC_TASK_KEEP, .serial = "envcache" };
+    if (op == YC_ENV_CACHE) {
+        j->blob = n <= YC_ENV_CACHE_MAX ? blob : NULL;
+        j->n = j->blob ? n : 0;
+        if (!j->blob) free(blob);
+        yc_sched(&o, cache_put_work, cache_done, j);
+    } else {
+        free(blob);
+        j->client = yc_requester_now();
+        yc_sched(&o, cache_get_work, cache_get_done, j);
+    }
 }
 
 void yc_envs_command(int op, const char *s1, const char *s2, const char *s3) {

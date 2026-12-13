@@ -138,6 +138,8 @@ enum {
     EV_DIRECT_KEY,     /* batch 9 (remote.md "离线直连"), to a "full" device that came through the platform: s1 the host's direct key
                           (64 hex), i1 its port, s2 its LAN addresses (comma-separated): kept with the environment, used when the
                           platform cannot be reached. A device revoked makes the host change the key */
+    EV_ENV_CACHE,      /* batch 9 (remote.md "显示缓存"): CMD_ENV CACHE_GET's answer, to the window that asked: s1 the environment, blob
+                          its last known projects, threads and their summaries as frames (empty: none) */
     EV_KINDS           /* not a kind: the count, for proto/route.c's table */
 };
 
@@ -412,7 +414,9 @@ enum { FILE_OP_NEW_FILE = 0, FILE_OP_NEW_DIR, FILE_OP_RENAME, FILE_OP_TRASH, FIL
  * both have. COMPACT: proto/wire.c's compact frames (transport.md "帧的紧凑编码"), remote connections only */
 enum { YC_CAP_COMPACT = 1, YC_CAP_ZSTD = 2 };   /* ZSTD: the core's frames to it compressed (proto/zc.h), after its hello */
 #define YC_CAPS ((uint64_t)(YC_CAP_COMPACT | YC_CAP_ZSTD))   /* this build's */
-enum { YC_ENV_SET = 1, YC_ENV_DELETE, YC_ENV_SEEN, YC_ENV_PLATFORM };   /* CMD_ENV's ops (PLATFORM: s1 a platform's config or link, kept) */
+enum { YC_ENV_SET = 1, YC_ENV_DELETE, YC_ENV_SEEN, YC_ENV_PLATFORM, YC_ENV_CACHE, YC_ENV_CACHE_GET };   /* CACHE: s1 its id, blob its display
+                                                                                                    * cache (frames; empty: cleared); CACHE_GET: EV_ENV_CACHE */
+#define YC_ENV_CACHE_MAX (64u << 20)   /* an environment's display cache, bytes: a larger one is not kept */   /* CMD_ENV's ops (PLATFORM: s1 a platform's config or link, kept) */
 #define YC_PLATFORMS 8   /* platforms a device keeps (remote/platforms/<id>.json); one more replaces the one used longest ago */
 enum { YC_DEVICE_SCOPE = 1, YC_DEVICE_REVOKE, YC_DEVICE_FORGET };   /* CMD_DEVICE's ops */
 enum { YC_REMOTE_APPLY = 0, YC_REMOTE_ENABLE, YC_REMOTE_DISABLE, YC_REMOTE_KEY, YC_REMOTE_SHARE, YC_REMOTE_PLATFORM };   /* SHARE: a share code (s1 its label); PLATFORM: s1 a platform's config, this host on it (NULL: none) */   /* CMD_REMOTE's i1 (ENABLE i2 a port, 0 the one set) */

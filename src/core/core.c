@@ -2215,7 +2215,10 @@ static void handle(yc_msg *m) {
         if (m->s1) { char *key = m->s2 && *m->s2 ? yc_printf("env:%s", m->s2) : yc_window_key(m->from); yc_store_put_ui(key, m->s1); free(key); }
         break;
     case CMD_UI_STATE_GET: yc_envs_ui_state(m->s2); break;
-    case CMD_ENV: yc_envs_command(m->i1, m->s1, m->s2, m->s3); break;
+    case CMD_ENV:
+        if (m->i1 == YC_ENV_CACHE || m->i1 == YC_ENV_CACHE_GET) { yc_envs_cache(m->i1, m->s1, m->blob, m->nblob); m->blob = NULL; m->nblob = 0; }   /* (its bytes are the cache's) */
+        else yc_envs_command(m->i1, m->s1, m->s2, m->s3);
+        break;
     case CMD_REMOTE:
         if (m->i1 == YC_REMOTE_SHARE || m->i1 == YC_REMOTE_PLATFORM) yc_remote_host_text(m->i1, m->s1);
         else yc_remote_host_command(m->i1, m->i2);

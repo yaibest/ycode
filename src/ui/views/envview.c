@@ -125,6 +125,7 @@ void ui_env_banner_text(char *out, size_t cap) {
     bool failed = false;
     ui_env_status(st, sizeof st, &failed);
     TRF(out, cap, env_connecting, TS("name", e ? e->name : "?"), TS("step", step_text(st)));
+    if (M.env_cached) { size_t l = strlen(out); yc_snprintf(out + l, cap - l, " \xc2\xb7 %s", TR(env_cached)); }
 }
 
 static void list_dialog(cui_ctx *ui) {

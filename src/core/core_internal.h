@@ -1074,6 +1074,7 @@ uint32_t yc_clients_local(void);           /* the bits of the clients connected 
 void yc_envs_emit(void);                   /* remote/envs.c: EV_ENVS to this machine's windows */
 void yc_envs_command(int op, const char *s1, const char *s2, const char *s3);   /* CMD_ENV */
 void yc_envs_ui_state(const char *id);     /* CMD_UI_STATE_GET */
+void yc_envs_cache(int op, const char *id, char *blob, size_t n);   /* CMD_ENV CACHE / CACHE_GET (blob owned from now on) */
 int yc_devices_seen(const char *key, const char *name, const char *route, int scope);   /* remote/devices.c: 0 refused */
 void yc_devices_gone(void);
 void yc_devices_command(int op, const char *key, int scope);   /* CMD_DEVICE */

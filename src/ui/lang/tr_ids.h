@@ -1108,6 +1108,7 @@ enum {
     TR_env_browse_none,
     TR_env_browse_title,
     TR_env_browse_up,
+    TR_env_cached,
     TR_env_connect_desc,
     TR_env_connect_go,
     TR_env_connect_name,

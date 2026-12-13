@@ -1644,6 +1644,7 @@ static void hello_about(const yc_msg *m) {
 }
 
 void model_apply(yc_msg *m) {
+    if (yc_link_remote_on() && m->from != YC_FROM_HOME && !M.applying_cache) ui_env_note(m);   /* batch 9: the display cache */
     if (m->kind >= 0 && m->kind < EV_KINDS) seen_kinds[m->kind]++;
     switch (m->kind) {
     case EV_PROJECT: {
@@ -1658,6 +1659,7 @@ void model_apply(yc_msg *m) {
         yc_replace(&p->path, m->s2);
         yc_replace(&p->label, m->s3);
         p->root = m->i1;
+        p->cached = M.applying_cache;
         p->bot = m->i2;
         if (p->order != m->i3) {   /* its place (batch 14 D1): the list kept in the projects' order, then their ids' */
             p->order = m->i3;
@@ -1727,6 +1729,7 @@ void model_apply(yc_msg *m) {
         break;
     case EV_THREAD: {
         ui_thread *t = model_thread(m->thread);
+        if (t) t->cached = M.applying_cache;
         if (!t && m->ver > 0) {   /* a sub-agent's conversation: in a list of its own */
             t = calloc(1, sizeof *t);
             if (!t) abort();
@@ -1738,6 +1741,7 @@ void model_apply(yc_msg *m) {
             if (!M.subs) abort();
             M.subs[M.nsubs++] = t;
             th_put(t);
+            t->cached = M.applying_cache;
         }
         bool fresh = false;
         if (!t) {
@@ -1749,6 +1753,7 @@ void model_apply(yc_msg *m) {
             if (!M.threads) abort();
             M.threads[M.nthreads++] = t;   /* (placed by its time below) */
             th_put(t);
+            t->cached = M.applying_cache;
             fresh = true;
             if (M.select_next_new == m->project) { M.selected = t->id; M.select_next_new = 0; }
         }
@@ -1974,6 +1979,7 @@ void model_apply(yc_msg *m) {
         if (m->i1 == 1) { yc_replace(&M.remote_share, m->s1); yc_replace(&M.remote_share_error, m->s2); }
         else yc_replace(&M.remote_key, m->s1);
         break;
+    case EV_ENV_CACHE: ui_env_cache_arrived(m->s1, m->blob, m->nblob); break;
     case EV_DIRECT_KEY: ui_env_direct_key(m->s2, m->i1, m->s1); break;   /* batch 9: offline direct, kept with the environment */
     case EV_ASKPASS: M.askpass_seq = m->seq; yc_replace(&M.askpass_text, m->s1); break;   /* batch 9: envview.c asks */
     case EV_SETTINGS: ui_settings_received(m->s1, m->seq, m->from == YC_FROM_HOME); break;
