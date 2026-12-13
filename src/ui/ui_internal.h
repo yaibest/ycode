@@ -444,6 +444,8 @@ void ui_composer_test_history(ui_thread *t, int dir);
 #define FOLD_HIDDEN_TEST 3                                    /* chat.c's FOLD_HIDDEN, for the self test */
 bool ui_paste_submit(int seq, int64_t thread, int64_t project, unsigned char *raw, size_t n, int format);   /* U19: off the UI thread */
 bool ui_upload_submit(int seq, int64_t thread, int64_t project, const char *path);   /* a local file for a remote core */
+bool ui_open_fetched(int seq, const char *name, char *data, size_t n);   /* EV_FETCHED's bytes (handed over): written here, opened */
+long ui_open_fetched_count(const char **last);                /* self test: opened so far, the last one's path */
 void ui_upload_failed(int seq, bool too_large);               /* composer.c: said */
 void ui_paste_drain(cui_ctx *ui);                            /* each frame: the pastes done */
 long ui_paste_made(void);                                    /* (self test) */

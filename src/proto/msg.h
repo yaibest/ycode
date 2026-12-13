@@ -140,6 +140,8 @@ enum {
                           platform cannot be reached. A device revoked makes the host change the key */
     EV_ENV_CACHE,      /* batch 9 (remote.md "显示缓存"): CMD_ENV CACHE_GET's answer, to the window that asked: s1 the environment, blob
                           its last known projects, threads and their summaries as frames (empty: none) */
+    EV_FETCHED,        /* batch 9 (remote.md "用系统应用打开"): CMD_FETCH_FILE's answer, to the window that asked: seq as it asked, s1
+                          the file's name, blob its bytes (at most YC_FETCH_MAX); or s2 why not */
     EV_KINDS           /* not a kind: the count, for proto/route.c's table */
 };
 
@@ -317,6 +319,8 @@ enum {
                               first; KEY: the direct key told (EV_REMOTE_KEY) */
     CMD_DEVICE,            /* batch 9: i1 YC_DEVICE_*: SCOPE s1 a device's key, i2 the most it may (YC_SCOPE_VIEW / FULL, 0 as it comes);
                               REVOKE s1: not let in any more, its connections ended now; FORGET s1: its record gone (let in again) */
+    CMD_FETCH_FILE,        /* batch 9: thread a root, s1 a file in it (relative), seq the window's count: its bytes for the window's
+                              own computer (opened there with its system app; the core is another machine's); EV_FETCHED */
     CMD_KINDS              /* not a kind: the count, for proto/route.c's scope table */
 };
 
@@ -361,6 +365,7 @@ enum { YC_WT_RETRY = 1, YC_WT_IN_PROJECT = 2, YC_WT_RECREATE = 3, YC_WT_APPLY = 
  * (Orca's agent hibernation). YCODE_HIBERNATE_SECONDS in tests */
 #define YC_HIBERNATE_SECONDS 1800
 
+#define YC_FETCH_MAX ((size_t)64 << 20)   /* a file sent to a remote window to open with its system app; a larger one is refused */
 #define YC_ATTACH_MAX ((size_t)20 << 20)   /* a pasted picture's bytes; a larger one is refused (the clipboard read stops there too) */
 
 #define YC_BG_TASKS 32      /* EV_SUMMARY's background tasks listed; past them, not */

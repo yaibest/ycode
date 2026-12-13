@@ -92,6 +92,7 @@ typedef struct {
     size_t nraw, npng;
     char *file;                   /* a file of this computer's to upload (a remote environment's composer): its path, owned */
     bool too_large;               /* (the file: over YC_ATTACH_MAX) */
+    char *save;                   /* a remote file's bytes (png, npng) to write here and open: its name; then its path here */
     uint8_t px[THUMB_SIDE * THUMB_SIDE * 4];
     bool has_px, done;
 } paste_job;
@@ -107,6 +108,18 @@ static struct {
 } PT;
 
 static void paste_work(paste_job *j) {   /* (the worker's: no CUI context) */
+    if (j->save) {   /* a remote file to open here: <data>/open/<n>/<name> (the folder emptied at the first of a run) */
+        static bool swept;
+        char *d = yc_data_dir(), *dir = yc_printf("%s/open", d), *sub = yc_printf("%s/%d", dir, j->seq), *path = yc_printf("%s/%s", sub, j->save);
+        if (!swept) { yc_fs_rmtree(dir, 3, NULL); swept = true; }
+        bool ok = yc_fs_mkdirs(sub, 0700, NULL) && yc_fs_write_atomic(path, j->png, j->npng, 0600, NULL);
+        free(j->png); j->png = NULL;
+        free(j->save);
+        j->save = ok ? path : NULL;
+        if (!ok) free(path);
+        free(sub); free(dir); free(d);
+        return;
+    }
     if (j->file) {   /* this computer's file, its bytes for the remote core (R1: the client's own file, not the project's) */
         int err = 0;
         size_t n = 0;
@@ -141,7 +154,7 @@ static void paste_main(void *u) {
         uv_mutex_lock(&PT.lock);
         paste_job *j = NULL;
         while (!PT.quit) {
-            for (int i = 0; i < PT.n && !j; i++) if (!PT.jobs[i]->done && (PT.jobs[i]->raw || PT.jobs[i]->file)) j = PT.jobs[i];
+            for (int i = 0; i < PT.n && !j; i++) if (!PT.jobs[i]->done && (PT.jobs[i]->raw || PT.jobs[i]->file || PT.jobs[i]->save)) j = PT.jobs[i];
             if (j) break;
             uv_cond_wait(&PT.wake, &PT.lock);
         }
@@ -172,7 +185,7 @@ static bool submit(paste_job *j) {   /* (j handed over: freed with what it owns 
         uv_cond_signal(&PT.wake);
         uv_mutex_unlock(&PT.lock);
     }
-    if (!room) { free(j->raw); free(j->file); free(j); }
+    if (!room) { free(j->raw); free(j->file); free(j->save); free(j->png); free(j); }
     return room;
 }
 
@@ -191,6 +204,22 @@ bool ui_upload_submit(int seq, int64_t thread, int64_t project, const char *path
     j->seq = seq; j->thread = thread; j->project = project; j->file = yc_strdup(path);
     return submit(j);
 }
+
+/* a remote file's bytes (EV_FETCHED, handed over) written here off the UI thread, then opened with the system's app */
+static long opened;
+static char opened_path[1024];   /* the last one (the self test reads it) */
+bool ui_open_fetched(int seq, const char *name, char *data, size_t n) {
+    paste_job *j = calloc(1, sizeof *j);
+    if (!j) abort();
+    j->seq = seq; j->png = (unsigned char *)data; j->npng = n;
+    const char *base = name && *name ? name : "file";   /* (the core's name: only its last part, no leading dot) */
+    for (const char *p = base; *p; p++) if (*p == '/' || *p == '\\') base = p + 1;
+    while (*base == '.') base++;
+    j->save = yc_strdup(*base ? base : "file");
+    j->format = -1;   /* (an open's: told apart from a paste when its write failed) */
+    return submit(j);
+}
+long ui_open_fetched_count(const char **last) { if (last) *last = opened_path; return opened; }
 
 /* each frame, on the UI thread: the pastes made PNG: their thumbnails, their bytes to the core */
 void ui_paste_drain(cui_ctx *ui) {
@@ -211,6 +240,13 @@ void ui_paste_drain(cui_ctx *ui) {
             t->seq = j->seq;
             t->tex = cui_image_create(ui, THUMB_SIDE, THUMB_SIDE, j->px);
             t->used = ++clock_;
+        }
+        if (j->save || (!j->png && !j->file && !j->raw && j->format == -1)) {   /* a remote file written here: opened */
+            if (j->save) { char *url = yc_file_url(j->save); if (!getenv("YCODE_SELFTEST")) cui_app_open_url(url); free(url); opened++; yc_snprintf(opened_path, sizeof opened_path, "%s", j->save); }
+            else { yc_replace(&M.toast_text, TR(files_open_failed)); M.toast_tone = 2; }
+            free(j->save);
+            free(j);
+            continue;
         }
         if (j->png && j->file) {   /* an upload: its name with it (the core's file is named so) */
             const char *base = j->file + strlen(j->file);

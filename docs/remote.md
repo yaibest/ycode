@@ -111,7 +111,7 @@
 | 通知 | 两个远程客户端：都没用过时都发；A 发了命令，B 收到 `EV_NOTIFIER 0` |
 | ycoded | 假 ssh 跑 `ycoded --bridge`：加项目、mock agent 跑一轮、答审批、`mock-output.txt` 写出来 |
 | 切换环境 | 自测 `YCODE_SELFTEST_ENVSWITCH`：假 ssh 先经 `SSH_ASKPASS` 要密码（窗口的对话框答 `secret`），再跑另一个数据目录上的 bridge；切过去、回本机、再切过去：两边的标签各自恢复，远程打开的文件是那台机器的内容，本机设置两边一样。截图 `envswitch-askpass`、`envswitch-browse`、`envswitch-remote`、`envswitch-home` |
-| 拖进的文件 | 同一个自测：本机的一个文件当作拖进远程环境的输入框，内容传到那边 core 的 `attachments/<哈希>/upload-test.txt`，附件的路径是那边的 |
+| 拖进的文件、用系统应用打开 | 同一个自测：本机的一个文件当作拖进远程环境的输入框，内容传到那边 core 的 `attachments/<哈希>/upload-test.txt`，附件的路径是那边的；再取那边的 `REMOTE.md`，写进本机数据目录的 `open/` |
 | 装构建 | 同一个自测，假 ssh 用 `sh -c` 跑命令、临时 HOME：`ycoded` 被传上去、校验、装进 `~/.ycode/bin/<构建号>/` 并从那里跑 |
 
 | 两个客户端答一个审批 | ycoded 上两个 wireclient：先到的生效，另一个收到“已在另一台设备上答复（a）” |
@@ -128,6 +128,10 @@ Linux 上的无界面 core（计划第 0 步要先验证的）：2026-12-13 在 
 
 远程环境里，拖进输入框或从文件管理器粘贴的文件，路径在这台电脑上，那边的 core 和 agent 看不到。`composer.c` 的 `attach_local` 在 `M.env[0]` 非空时不按路径附上，而是交给粘贴的线程（`look/thumbs.c` 的 `ui_upload_submit`，和粘贴图片同一个线程、同一个上限 8 个）读出内容（最多 `YC_ATTACH_MAX` 20 MB，超过时提示“超过 20 MB”），带文件名发 `CMD_ATTACH_IMAGE`（`i1` 2，`s1` 名字）。core 存到 `attachments/<内容哈希>/<名字>`（名字只取最后一段，去掉分隔符、控制字符和开头的点，最多 120 字节），回 `EV_ATTACHED`，输入框按那边的路径附上；PNG 同时出缩略图。上传的文件夹和粘贴的图片一样 30 天后在启动时清掉。读这台电脑自己的文件是 `thumbs.c` 的 R1 例外（不是项目的文件）。文件夹拖进来读不出，提示失败。
 
+## 用系统应用打开
+
+远程环境的文件预览上，“用系统应用打开”发 `CMD_FETCH_FILE`（根、相对路径；VIEW 档也能用，只是读）。那边的 core 在 IO 车道读出（最多 `YC_FETCH_MAX` 64 MB，超过回“超过 64 MB”），`EV_FETCHED` 只回给发起的窗口。窗口在粘贴的线程上写到本机数据目录的 `open/<n>/<名字>`（这次运行第一次写之前清空 `open/`），写完用系统的应用打开。“在 Finder 中显示”远程时一律隐藏（文件树、输入框、Git、bot 页）。
+
 ## 还没做
 
 第 2 步剩下的：客户端到 core 的大内容（保存）作为上传走大块通道、命令等上传到齐（60 s）；预取通道（现在不用）；限速转发器和指标的数字；两台机器在局域网里的实测；libnpf 自己的 fuzz 目标接进 `tools/fuzz.sh`。
@@ -137,6 +141,6 @@ Linux 上的无界面 core（计划第 0 步要先验证的）：2026-12-13 在 
 第 1 步剩下的：
 
 - 环境标志放到标题栏最左（现在是状态栏的面包屑）。
-- 表里“远程时行为不同的”：大文件、图片预览改成内存解码（去掉 R1 例外）、用系统应用打开、隐藏“在 Finder 中显示”、`localhost` 链接提示、CLI 登录回调的提示、未保存备份的本地副本。
+- 表里“远程时行为不同的”：大文件、图片预览改成内存解码（去掉 R1 例外）、CLI 登录和 MCP OAuth 回调的提示、未保存备份的本地副本。
 - Windows 当客户端（`ssh.exe`、askpass 要 `.exe`）没在 Windows 上试过。
 - 真机：从 Mac 连一台 Linux 跑一轮真实 agent、开终端、看 diff、拔网线再插回。

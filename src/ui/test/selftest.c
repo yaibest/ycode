@@ -635,6 +635,20 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 remote_upload = got && n == 12 && !memcmp(got, "uploaded-42", 11) && strcmp(there, up);
                 fprintf(stderr, "selftest: envswitch upload=%d at=%s\n", remote_upload, there ? there : "-");
                 free(got);
+                yc_msg *m = yc_msg_new(CMD_FETCH_FILE);   /* "open with the system app": the remote file's bytes here first */
+                m->thread = M.projects[0].root; m->seq = 1; m->s1 = yc_strdup("REMOTE.md");
+                yc_core_send(m);
+                phase = 35; at = yc_now();
+            }
+        } else if (phase == 35) {
+            const char *last = NULL;
+            if (ui_open_fetched_count(&last) > 0 || yc_now() - at > 10) {
+                size_t n = 0;
+                char *got = last && *last ? yc_fs_read(last, 4096, &n) : NULL;
+                const char *dd = getenv("YCODE_DATA_DIR");
+                remote_upload &= got && !strncmp(got, "remote", 6) && dd && !strncmp(last, dd, strlen(dd));   /* this computer's data folder */
+                fprintf(stderr, "selftest: envswitch fetched=%d at=%s\n", got && !strncmp(got, "remote", 6), last ? last : "-");
+                free(got);
                 phase = 31;
             }
         } else if (phase == 31 && !S.shot_pending) {

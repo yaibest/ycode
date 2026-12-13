@@ -2734,7 +2734,7 @@ else
     chmod +x "$ED/ssh"
     printf 'hello t\nsendf CMD_ADD_PROJECT s1=%s\nexpect EV_PROJECT 10000\n' "$ED/rproj" | "$WC" --spawn "$ED/ssh0" >/dev/null 2>&1
     run "remote: switching environments in the window" YCODE_SSH="$ED/ssh" YCODE_SELFTEST_ENVSWITCH=fake-host
-    grep -q "selftest: envswitch local_tab=1 remote_tab=1 home_kept=1 settings_kept=1 switches=3 askpass=[1-9] remote_term=1 cached=1 upload=1" <<<"$LAST" && ls "$WORK"/data/remote/*/cache.bin >/dev/null 2>&1 && echo "ok    remote: each environment's tabs, this computer's settings in both, ssh's password asked in the window, a remote terminal, the display cache, a dropped file uploaded" || { echo "FAIL  remote: environment switch"; grep "envswitch" <<<"$LAST" | head -3; fail=1; }
+    grep -q "selftest: envswitch local_tab=1 remote_tab=1 home_kept=1 settings_kept=1 switches=3 askpass=[1-9] remote_term=1 cached=1 upload=1" <<<"$LAST" && ls "$WORK"/data/remote/*/cache.bin >/dev/null 2>&1 && echo "ok    remote: each environment's tabs, this computer's settings in both, ssh's password asked in the window, a remote terminal, the display cache, a dropped file uploaded, a remote file fetched to open here" || { echo "FAIL  remote: environment switch"; grep "envswitch" <<<"$LAST" | head -3; fail=1; }
     # the host has no ycoded of this build: the script asks for it, the window sends its own through ssh's standard input, the
     # script checks it and keeps it under ~/.ycode/bin/<build>/ (a fake ssh that runs the command with sh, as sshd would)
     if [ -x "$(dirname "$BIN")/ycoded" ]; then

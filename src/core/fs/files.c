@@ -840,3 +840,36 @@ char *yc_res_netimage(const char *root, yc_rkey key, const char *extra, size_t *
     yc_net_reply_free(&r);
     return image_blob((uint8_t *)out, len, key.n, n, err);
 }
+
+/* ---- CMD_FETCH_FILE (batch 9, remote.md "用系统应用打开"): a file's bytes for a remote window, read on the IO lane ---- */
+typedef struct { char *path, *name, *data; size_t n; int seq, err; } fetch_job;
+
+static void fetch_work(void *u) {
+    fetch_job *j = u;
+    j->data = yc_fs_read_err(j->path, YC_FETCH_MAX, &j->n, &j->err);
+}
+
+static void fetch_done(void *u, bool ran) {
+    fetch_job *j = u;
+    yc_msg *m = yc_msg_new(EV_FETCHED);
+    m->seq = j->seq;
+    m->s1 = yc_strdup(j->name);
+    if (ran && j->data) { m->blob = j->data; m->nblob = j->n; j->data = NULL; }   /* handed over */
+    else m->s2 = yc_strdup(j->err == UV_EFBIG ? YC_T("core-fetch-too-large") : YC_T("core-fetch-failed"));
+    yc_emit(m);
+    free(j->data); free(j->path); free(j->name);
+    free(j);
+}
+
+void yc_files_fetch(int64_t root, int seq, const char *rel) {
+    const char *folder = yc_root_path(root);
+    fetch_job *j = calloc(1, sizeof *j);
+    if (!j) abort();
+    j->seq = seq;
+    const char *base = rel ? rel + strlen(rel) : "";
+    while (rel && base > rel && base[-1] != '/' && base[-1] != '\\') base--;
+    j->name = yc_strdup(*base ? base : "file");
+    if (!folder || !rel || !*rel || !safe_rel(rel)) { j->err = UV_EINVAL; fetch_done(j, false); return; }
+    j->path = yc_printf("%s/%s", folder, rel);
+    yc_sched(&(yc_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = 0 }, fetch_work, fetch_done, j);
+}

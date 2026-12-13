@@ -8,7 +8,7 @@ int yc_audience(int kind) {
     case EV_WORKTREE: case EV_AGENT_NEXT: case EV_BOT: case EV_BOT_GONE: case EV_PROJECT_SUMMARY:
         return YC_AUD_ALL;
     case EV_TOAST: case EV_GIT_DONE: case EV_FILE_SAVED: case EV_FILE_OP: case EV_REPLACED: case EV_FORMATTED:
-    case EV_RUN_CONFIGS: case EV_ATTACHED: case EV_PROVIDER_MODELS: case EV_SKILL_STAGED: case EV_QUOTA_TEST:
+    case EV_RUN_CONFIGS: case EV_ATTACHED: case EV_FETCHED: case EV_PROVIDER_MODELS: case EV_SKILL_STAGED: case EV_QUOTA_TEST:
         return YC_AUD_REQUESTER;
     case EV_RES:
         return YC_AUD_SUBSCRIBERS;
@@ -41,7 +41,7 @@ int yc_cmd_scope(int kind) {
     switch (kind) {
     /* reading, and what is the client's own: its subscriptions, its window's state, its pings, a terminal it watches */
     case CMD_HELLO: case CMD_SUB: case CMD_UNSUB: case CMD_PING: case CMD_BYE: case CMD_UI_STATE_SAVE:
-    case CMD_TERM_ACK: case CMD_TERM_DETACH: case CMD_THREAD_SEEN: case CMD_USAGE: case CMD_QUOTA:
+    case CMD_TERM_ACK: case CMD_TERM_DETACH: case CMD_THREAD_SEEN: case CMD_USAGE: case CMD_QUOTA: case CMD_FETCH_FILE:
         return YC_SCOPE_VIEW;
     /* the core's machine only: a complete quit ends every agent; the window raised, the update, the file manager are
      * that machine's (remote.md "衔接"); CMD_INTERRUPTED is the core's own; CMD_BRIDGE only the first frame */

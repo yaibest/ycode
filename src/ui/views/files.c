@@ -1,6 +1,7 @@
 /* The files panel: the thread's folder as a tree, folders listed on demand by
  * the core, and a preview of the chosen file (source, rendered Markdown,
  * JSON or an image). Text files over 1 MB open in the editor too, read on a thread of their own. */
+#include "proto/link.h"
 #include "ui/res.h"
 #include "ui/ui_internal.h"
 #include "text/csv.h"
@@ -791,7 +792,13 @@ static void preview(cui_ctx *ui, int64_t root) {
     bool json = ends_with(F->path, ".json");
     cui_row(ui, .width = CUI_FILL, .pad_x = 10, .pad_y = 6, .gap = 8, .align = CUI_ALIGN_CENTER) {
         kit_text(ui, F->path, .small = true, .medium = true, .fill = true, .nowrap = true);
-        if (!M.core.remote && kit_icon_button(ui, CUI_ICON_FOLDER_OPEN, TR(files_open_system))) {   /* (a remote file is not on this computer) */
+        if (M.core.remote && kit_icon_button(ui, CUI_ICON_FOLDER_OPEN, TR(files_open_system))) {   /* another machine's: its bytes here first */
+            static int fetch_seq;
+            yc_msg *m = yc_msg_new(CMD_FETCH_FILE);
+            m->thread = root; m->seq = ++fetch_seq; m->s1 = yc_strdup(F->path);
+            yc_core_send(m);
+            yc_replace(&M.toast_text, TR(files_open_fetching)); M.toast_tone = 1;
+        } else if (!M.core.remote && kit_icon_button(ui, CUI_ICON_FOLDER_OPEN, TR(files_open_system))) {
             char *path = yc_printf("%s/%s", model_root_path(root), F->path);
             char *full = yc_file_url(path);
             cui_app_open_url(full);

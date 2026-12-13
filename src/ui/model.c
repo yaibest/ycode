@@ -1984,6 +1984,10 @@ void model_apply(yc_msg *m) {
     case EV_ASKPASS: M.askpass_seq = m->seq; yc_replace(&M.askpass_text, m->s1); break;   /* batch 9: envview.c asks */
     case EV_SETTINGS: ui_settings_received(m->s1, m->seq, m->from == YC_FROM_HOME); break;
     case EV_ATTACHED: ui_composer_attached(m->thread, m->project, m->seq, m->s1, m->s2); break;
+    case EV_FETCHED:   /* a remote file to open with this computer's app */
+        if (m->blob && ui_open_fetched(m->seq, m->s1, m->blob, m->nblob)) { m->blob = NULL; m->nblob = 0; }
+        else { yc_replace(&M.toast_text, m->s2 ? m->s2 : TR(files_open_failed)); M.toast_tone = 2; }
+        break;
     case EV_TERM_DATA: {   /* thread: the root whose shell it is (msg.h) */
         term_feed(m->thread, m->i3, m->seq, m->ver, m->s1, (size_t)m->i1);
         /* taken (fed, or dropped for a terminal that is gone): tell the core each YC_TERM_ACK_STEP, so it keeps

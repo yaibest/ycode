@@ -1049,6 +1049,7 @@ void yc_job_restore(yc_thread *t, int turn);            /* put the files back to
 /* ---- files (thread pool): saves and file operations; files, folders, marks, backups, the file index and searches are resources (res.h) ---- */
 
 void yc_files_op(int64_t root, int op, const char *rel, const char *to);   /* CMD_FILE_OP */
+void yc_files_fetch(int64_t root, int seq, const char *rel);   /* CMD_FETCH_FILE: EV_FETCHED */
 void yc_search_replace(int64_t root, const char *query, const char *repl, const char *filters, int flags);   /* CMD_SEARCH_REPLACE */
 void yc_backup_save(int64_t root, const char *rel, const char *text, uint32_t base_hash);   /* CMD_BACKUP_SAVE; NULL text removes it; base_hash: the disk text's it was made over, 0 unknown */
 /* clients.c: where events go (proto/route.h) */
