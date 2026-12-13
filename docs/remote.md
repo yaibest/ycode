@@ -2,7 +2,7 @@
 
 设计在 [`design/remote/`](design/remote/remote.md)（[传输](design/remote/transport.md)、[平台](design/remote/platform.md)），计划是[第 9 批](plans/09-remote.md)。这里写做成了什么样、和设计不同的地方、怎么测。
 
-**进度（2026-12-14）**：第 0 步做完；第 1 步（SSH）的主线做完：bridge、`link_ssh`、窗口内切换环境、askpass、同一次 ssh 会话里装主机的构建、远程时添加项目。第 2 步（libnpf）及以后还没开始。没做的列在末尾。
+**进度（2026-12-14）**：第 0 步做完；第 1 步（SSH）的主线做完：bridge、`link_ssh`、窗口内切换环境、askpass、同一次 ssh 会话里装主机的构建、远程时添加项目、同时答审批。第 2 步做了主线：libnpf 0.9.28 vendored、主机的辅助进程、窗口的直连 link（离线直连那条路）、紧凑帧。四条通道、压缩、远程终端的信用、限速转发器下的数字还没做；第 3 步（平台）及以后没开始。没做的列在末尾。
 
 ## 分层
 
@@ -19,6 +19,10 @@
 | `src/core/headless.c` | `ycoded`：不链接 CUI 的 core（`--core`、`--bridge`、`--version`） |
 | `src/os/machine.c` | `yc_machine_id`：数据目录里的 `machine.id`（随机 128 位） |
 | `src/ui/link_ssh.c` | 系统的 `ssh -T`、找 bridge 那一行、按帧说话、退避重连、askpass 的本机端点、发构建 |
+| `src/ui/link_npf.c` | 直连环境：libnpf 的直连实例、`ycode` 服务、主通道上按帧说话 |
+| `src/core/remote/host.c` | `ycode --remote-host`：主机的辅助进程（libnpf 只在这里跑） |
+| `src/core/remote/hostcfg.c`、`hostrun.c`、`cli.c` | `remote/host.json`；core 拉起、看着、重启辅助进程；`ycode remote …` |
+| `third_party/libnpf/` | libnpf 0.9.28 和它的 AnLiu、mbedTLS；补丁和说明在 `README.ycode.md` |
 | `src/ui/askpass.c` | 本程序当 `SSH_ASKPASS`：问题经 `YCODE_ASKPASS` 指的端点交给窗口，答案写到标准输出 |
 | `src/ui/env.c` | 当前环境、切换的顺序、身份检查 |
 | `src/ui/views/envview.c` | 环境列表、“连接到远程”、连不上时的对话框、ssh 的问题、远程的文件夹浏览 |
@@ -62,6 +66,15 @@
 - **远程时添加项目**：`ui_add_project` 在远程环境里打开 `RK_BROWSE` 的浏览框（那台机器的家目录起，上一级、隐藏文件夹开关），选中后照常问工作区信任。
 - “后台继续工作”的提示只对本机 core。
 
+## 第 2 步：libnpf
+
+- **vendored**：`third_party/libnpf`（`README.ycode.md`）。嵌入构建的两个问题（`npf_target_options`、`NPF_PEERS`）和“用我们的 Monocypher”是一个补丁 `patches/0001-embedded-build.patch`。`YCODE_NPF`（默认开）时 `ycode`、`ycoded` 链接 `npf_common`。只有 `host.c` 和 `link_npf.c` include `npf.h`。
+- **主机**：`ycode remote enable [--port N] [--host ADDR]` 写 `remote/host.json`（开关、直连端口、随机 32 字节密钥，0600），告诉本机 core（`CMD_REMOTE`，本机档），没有 core 就起一个。core（自己的进程，不是进程内的）在开着远程时拉起 `--remote-host`，日志在 `remote-host.log`；它结束了 1 s 后再拉，60 s 内第 3 次就不再拉（`yc_remote_host_why`）。开着远程时 core 不空闲退出。辅助进程每 2 s 看一眼它的 core（`YCODE_HOST_PARENT`），core 没了就自己退出、放开端口。
+- **辅助进程**：libnpf 直连实例（`NPF_ROLE_DIRECT`，`no_hosted_trust = 1`，不保存对象），只发布一个 app 资源 `ycode`（proto `ycode/1`）。每个被接受的服务一个本机连接：先写 `CMD_BRIDGE`（路线 `npf`、设备 = 会话的 `peer`、档 FULL：直连的密钥只给“全部”档的设备），之后两头搬字节；给 core 的积压过 4 MB 暂停通道（`npf_channel_pause`），通道满（`NPF_EBUSY`）就不读 core，等 `channel_writable`。最多 12 个设备。
+- **core 的 hello**：经 `CMD_BRIDGE` 来的连接不再要求 hello 带 token（`CMD_BRIDGE` 已经证明过；辅助进程的设备不知道 token）。
+- **窗口**：环境的路线 `direct:<主机>:<端口>:<64 位十六进制密钥>`（主机可以是 IPv6，从右边拆）。`link_npf` 建一个只主叫的直连实例（数据目录 `remote/<环境>/npf/`），对端 `NPF_CONNECT_KEEP`；每次会话起来就 `npf_service_open("ycode", "ycode/1")`，主通道就是连接。libnpf 的回调只记状态、唤醒传输线程；发命令在传输线程上（`NPF_EBUSY` 等 `channel_writable`）。连接对话框还只有 SSH，直连环境现在只能由测试或以后的设置页加。
+- **紧凑帧**：`YC_CAP_COMPACT`。core 只对选了它的远程客户端、在发完它的 `EV_HELLO` 之后用紧凑形式；客户端的读取器（`compact_after_hello`）读到选了它的 hello 后切换。客户端到 core 仍是普通帧（命令少）。终端回显 1 字节：77 → 12 字节（`test_wire_compact` 断言 ≤ 14）。`fuzz_wire` 覆盖紧凑解码（解出来的再编码再解码，和普通形式一致）。
+
 ## 测试
 
 `tests/run.sh` 第 29 组（`ONLY=29`）：
@@ -75,11 +88,23 @@
 | 切换环境 | 自测 `YCODE_SELFTEST_ENVSWITCH`：假 ssh 先经 `SSH_ASKPASS` 要密码（窗口的对话框答 `secret`），再跑另一个数据目录上的 bridge；切过去、回本机、再切过去：两边的标签各自恢复，远程打开的文件是那台机器的内容，本机设置两边一样。截图 `envswitch-askpass`、`envswitch-browse`、`envswitch-remote`、`envswitch-home` |
 | 装构建 | 同一个自测，假 ssh 用 `sh -c` 跑命令、临时 HOME：`ycoded` 被传上去、校验、装进 `~/.ycode/bin/<构建号>/` 并从那里跑 |
 
-单元：`test_route`（全部 `CMD_*` 有档、VIEW/FULL/LOCAL 的边界）、`test_hold`。fuzz：`fuzz_bridge_banner`（两种行）。
+| 两个客户端答一个审批 | ycoded 上两个 wireclient：先到的生效，另一个收到“已在另一台设备上答复（a）” |
+| 直连（libnpf） | `ycode remote enable` 起主机的 core 和辅助进程（127.0.0.1）；自测切到 `direct:` 环境，同样的标签和设置检查；core 日志有 `connected remote by npf` |
+| 辅助进程的看护 | `kill -9` 辅助进程：core 再拉一个；`kill -9` core：辅助进程自己退出 |
+
+单元：`test_route`（全部 `CMD_*` 有档、VIEW/FULL/LOCAL 的边界）、`test_hold`、`test_wire_compact`。fuzz：`fuzz_bridge_banner`（两种行）、`fuzz_wire`（含紧凑形式）。
+
+全量：2026-12-14 在第 1 步做完时的快照上跑 `tests/run.sh`：389 项通过、1 项跳过、0 失败。
 
 Linux 上的无界面 core（计划第 0 步要先验证的）：2026-12-13 在 Debian bookworm 容器（OrbStack，arm64）里从源码编 `ycoded` 和 `ycode_wireclient`，经 bridge 加项目、mock agent 跑完一轮、答审批，通过。这是 Linux 上 core 的第一次真实运行。
 
-## 还没做（第 1 步剩下的）
+## 还没做
+
+第 2 步剩下的：终端、大块、预取三条通道和跨通道的顺序；远程终端的信用（速率 × 150 ms）；zstd 压缩（现在只 vendored 了解压部分，要换成完整的 zstd）；限速转发器和指标的数字；两台机器在局域网里的实测；libnpf 自己的 fuzz 目标接进 `tools/fuzz.sh`。
+
+第 3 步及以后：平台（Go，单独的仓库）、配对和设备表、设置页“设备与远程”、显示缓存、预取、前缀增量、预置字典。
+
+第 1 步剩下的：
 
 - `--env=<id>` 启动参数和 `ycode://env/<id>`；环境标志放到标题栏最左（现在是状态栏的面包屑）。
 - Linux 上 bridge 拉 core 时用 `systemd-run --user`，linger 的提示。
